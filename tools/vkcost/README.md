@@ -16,7 +16,10 @@ before it, in the same command buffer and state, is the baseline:
 
 N is 1, 4, 16 ... 4096. Each N runs 30 times after one warm-up run, and a row gives
 the median, p5 and p95 of the runs. A sweep stops before a submit would take more
-than 300 ms (the Windows TDR is 2 s). Before the first case, 2 s of heavy dispatches
+than 300 ms (the Windows TDR is 2 s), by the timestamps and by the CPU's clock
+around the submit and its wait. On a tiling GPU (a phone's), the timestamps around
+draws in a render pass leave out most of their time: those rows are not the
+draws' cost. Before the first case, 2 s of heavy dispatches
 bring the clocks up.
 
 One process's p5..p95 is tight, but a case's median moves between processes by more
@@ -77,8 +80,8 @@ Or on its own (it needs only the Vulkan loader and headers, and `glslc`):
 cmake -S tools/vkcost -B build-vkcost -DCMAKE_BUILD_TYPE=Release && cmake --build build-vkcost
 ```
 
-On Windows, the clang, CMake, Ninja and Vulkan packages of MSYS2 ucrt64 (or the
-LunarG SDK) build it the same way.
+On Windows, the clang, CMake, Ninja and Vulkan packages of MSYS2 ucrt64 build it
+("Run it on your card" has the line that ran).
 
 ## Run
 
@@ -99,7 +102,14 @@ only the cases whose command, variant or pipeline contain it; `--quick` runs N u
 to 16 and 3 runs; `--runs N` sets the runs
 of each N (1 to 63, 30 by default); `--seed N` shuffles the cases (0, the default,
 keeps their order); `--validate` turns on `VK_LAYER_KHRONOS_validation` (use it
-with `--quick`: the layer changes the CPU times). vkcost measures the first
+with `--quick`: the layer changes the CPU times); `--driver LIBRARY` (Linux and
+Android) loads that Vulkan driver library itself, through its
+`vk_icdGetInstanceProcAddr` (or `vkGetInstanceProcAddr`, or on Android the HAL
+module its `HMI` symbol opens as `vk0`), instead of the system
+loader's driver: a Mesa driver of one's own, or Turnip on Android, whose loader
+gives a program of the shell only the system's driver. `device.txt` then says
+`driver-library:` with its path and SHA-256; a library that cannot be read, does
+not load or is no driver is refused, named, with why. vkcost measures the first
 discrete GPU, else the first GPU; `device.txt` names it. `vkcost --list` prints
 the version, the case set and every case in it, and needs no GPU.
 
@@ -127,13 +137,52 @@ python3 tools/vkcost/aggregate.py results/joined results/seed1 results/seed2 res
 python3 tools/vkcost/fit.py results/joined && python3 tools/vkcost/summarize.py results/joined
 ```
 
-Windows, in PowerShell, with MSYS2 ucrt64 or the LunarG SDK:
+Windows, in PowerShell, with MSYS2 ucrt64's `bin` on `PATH` (clang, CMake, Ninja,
+the Vulkan loader and headers, `glslc`); this build line ran on 2026-12-05 for the
+RTX 4090's results:
 
 ```powershell
-cmake -S tools\vkcost -B build-vkcost -DCMAKE_BUILD_TYPE=Release; cmake --build build-vkcost
+cmake -S tools\vkcost -B build-vkcost -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release; cmake --build build-vkcost
 foreach ($s in 1..5) { tools\vkcost\run.ps1 -Bin build-vkcost\vkcost.exe -Out results\seed$s -Extra "--seed $s" }
 python tools\vkcost\aggregate.py results\joined results\seed1 results\seed2 results\seed3 results\seed4 results\seed5
 python tools\vkcost\fit.py results\joined; python tools\vkcost\summarize.py results\joined
+```
+
+Android (arm64), from a computer with the NDK and adb, the device on adb (USB or
+wireless debugging): build with the NDK's toolchain and its `glslc`, then
+`run-adb.py` pushes the binary to a folder of its own in `/data/local/tmp`, makes
+the five runs, samples the GPU's load (and its clock, where the shell may read it)
+from `/sys/class/kgsl`, pulls the runs, removes its folder from the device and
+joins them:
+
+```sh
+NDK=$HOME/Android/Sdk/ndk/30.0.16248370
+cmake -S tools/vkcost -B build-vkcost-android -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a \
+    -DANDROID_PLATFORM=android-30 -DVulkan_GLSLC_EXECUTABLE=$NDK/shader-tools/linux-x86_64/glslc
+cmake --build build-vkcost-android
+python3 tools/vkcost/run-adb.py SERIAL build-vkcost-android/vkcost results/phone
+```
+
+`SERIAL` is the device's in `adb devices`. On Android, `device.txt` also says the
+phone (`android:` the name it is sold under, from `ro.product.marketname`, else `ro.product.vendor.marketname`, the property named, and its model, platform, SoC (`ro.soc.model`), Android version and build): a phone has
+no PCI revision, and that line, the vendorID and deviceID and the driver's build
+name it. Where adb is root, `run-adb.py` lengthens kgsl's watchdog for the runs
+(`dispatch/drawobj_timeout` to 30 s, `ft_long_ib_detect` off) and puts both back
+after, also when stopped; `device.txt`'s `kgsl:` line says so. A submit kgsl times
+out loses the device and ends the run, and a phone's GPU now and then takes a
+submit far longer than its median (the POCO M3's Adreno 610 under Turnip: 3.1 s
+for a submit whose median is 0.2 s, past kgsl's 2 s). It changes the phone's
+watchdog, not what a run measures.
+
+Android's loader gives a program of the shell the system's driver; vkcost needs
+Vulkan 1.3 and its features, which an old one may lack (vkCreateDevice says -8,
+VK_ERROR_FEATURE_NOT_PRESENT). Another driver, Turnip, is measured with
+`--driver LIBRARY`, a library on the computer that `run-adb.py` pushes beside
+vkcost:
+
+```sh
+python3 tools/vkcost/run-adb.py SERIAL build-vkcost-android/vkcost results/turnip --driver vulkan.turnip.so
 ```
 
 `vkcost --list | head -1` says the version the runs will have. One run takes 7
@@ -143,7 +192,7 @@ build nothing; an open desktop is fine. A laptop stays on its charger, in its
 performance mode.
 
 The results come in by a pull request that adds the folder `aggregate.py` names,
-`tools/vkcost/results/<vendor>/<family>/<chip>/<product>/v<case set>/reference/`
+`tools/vkcost/results/<vendor>/<family>/<chip>/<device>/<driver>/v<case set>/reference/`
 ([results/README.md](results/README.md) has the rule and the index): the files of
 `results/joined` (`device.txt`, `vkcost.csv`, `fits.csv`, `fits.md`, `prices.csv`,
 `summary.md`), each run's `clocks.csv` as `clocks-seed1.csv` to `clocks-seed5.csv`,
@@ -160,10 +209,10 @@ A run writes one folder, plain text that can be zipped and sent as it is:
 
 | file | what |
 |---|---|
-| `device.txt` | `key: value` lines: `vkcost:` (the version and the case set, below), `measured:` (when the run began, ISO 8601 in UTC), `run:` (runs, the largest N, seed, `--only`, validation), `os:`, `device:` (the driver's name for it), `ids:` (vendorID, deviceID and the PCI revision in hex, where the system gives it, and the device type), `pci:` (the device's PCI address, with VK_EXT_pci_bus_info), `driver:`, `api:`, `timestampPeriod:`, the features and extensions the cases depend on, and every extension |
+| `device.txt` | `key: value` lines, one each (a driver's value over several lines joined by `; `): `vkcost:` (the version and the case set, below), `measured:` (when the run began, ISO 8601 in UTC), `run:` (runs, the largest N, seed, `--only`, validation), `os:`, `android:` (on Android: the phone's model, platform, SoC, Android version and build), `device:` (the driver's name for it), `ids:` (vendorID, deviceID and the PCI revision in hex, where the system gives it, and the device type), `pci:` (the device's PCI address, with VK_EXT_pci_bus_info), `driver:`, `api:`, `timestampPeriod:`, the features and extensions the cases depend on, and every extension |
 | `vkcost.csv` | one row per case, metric and N: `command,variant,size,pipeline,metric,n,median_ns,p5_ns,p95_ns,runs,cases` (the metrics above; `p5_ns` and `p95_ns` are empty for `gpu_slope`; `cases` is the case set) |
 | `progress.txt`, `run.txt` | the run's own output and its exit status and seconds (`run.sh`, `run.ps1`) |
-| `clocks.csv` | the clocks every 250 ms, where the script can read them |
+| `clocks.csv` | the clocks every 250 ms, where the script can read them (`run-adb.py`: the GPU's busy and total time, and its clock where readable) |
 
 `aggregate.py OUT RUN...` writes a joined folder: `vkcost.csv` with `run_lo_ns`,
 `run_hi_ns` and `nruns` before `cases`, and `device.txt` with a `joined:` line
@@ -176,7 +225,7 @@ naming each run in place of `run:` and the first and last run's `measured:`
 
 `device.txt`'s first line says what made the results:
 
-    vkcost: version 1, cases 1 (fingerprint 7ccf5a95d58d91a6)
+    vkcost: version 2, cases 1 (fingerprint 7ccf5a95d58d91a6)
 
 **cases** numbers the case set and the method: which rows a run writes and what
 each measures. A case added, removed or changed, a new N, a new default of the
@@ -203,14 +252,19 @@ own); `vkcost_scripts` checks `aggregate.py`'s refusals, and that `fit.py` and
 |---|---|---|
 | 1 | vkcost's first version | the case set above |
 
+| version | cases | what changed |
+|---|---|---|
+| 1 | 1 | the first |
+| 2 | 1 | `driver-id:`, `android:` and `driver-library:` in device.txt, `--driver`, the folder made; for a phone's GPU, the warm-up's submits kept short and a sweep's submit kept under 300 ms by the CPU's clock too |
+
 ## Into a cost model
 
 The `reference/` of a result folder is what a GPU model uses
-(`nvidia/ada/ad102/rtx4090/v1/reference` for `ad102`, with `report.md` above
+(`nvidia/ada/ad102/2684-a1/nvidia/v1/reference` for `ad102`, with `report.md` above
 it). The `vk` field of the model's entry in `gpu_models[]`
 (`tools/costgen/costgen.c`) names it. A model goes by chip and results by product:
-another product of the chip (an RX 6750 XT beside the RX 6700 XT) adds a result
-folder, and the chip's model takes the reference its maintainers choose. costgen reads its `fits.csv` and writes one `defvkcost` form for
+another device of the chip (an RX 6750 XT, `73df-c0`, beside the RX 6700 XT's
+`73df-c5`) adds a result folder, and the chip's model takes the reference its maintainers choose. costgen reads its `fits.csv` and writes one `defvkcost` form for
 each command and group into the model's file, with the GPU
 fit and the CPU fit (`cpu_record`, or `cpu` for a call that records nothing).
 `cost-command-price` in `src/core/cost.lisp` prices a command from them

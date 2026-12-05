@@ -17,8 +17,9 @@ columns: those of vkcost.csv (median_ns the median of the run medians, p5_ns and
 device.txt: the first run's, its "run:" line replaced by a "joined:" line naming each run and its
             "measured:" line by the first and last run's, an ISO 8601 interval
 Then it says the folder of tools/vkcost/results the join goes in (results/README.md):
-<vendor>/<family>/<chip>/<product>/v<case set>/reference, the chip and family from
-src/isa/vk/gpus.lisp.
+<vendor>/<family>/<chip>/<device>/<driver>/v<case set>/reference, the chip and family from
+src/isa/vk/gpus.lisp, the device its deviceID and PCI revision (a phone's SoC), the driver device.txt's
+driver-id: line.
 """
 import csv
 import os
@@ -30,7 +31,6 @@ from collections import OrderedDict
 HERE = os.path.dirname(os.path.abspath(__file__))
 GPUS = os.path.join(HERE, "..", "..", "src", "isa", "vk", "gpus.lisp")
 VENDORS = {0x1002: "amd", 0x10de: "nvidia", 0x8086: "intel", 0x106b: "apple", 0x5143: "qualcomm", 0x13b5: "arm"}
-BRANDS = {"amd", "ati", "radeon", "nvidia", "geforce", "intel", "intel(r)", "apple"}
 
 
 def gpu_table(path=GPUS):
@@ -73,18 +73,9 @@ def chip_of(vendor, device, name, t):
     return None
 
 
-def product_of(name):
-    """the product a device name names: its words before the driver's " (", the brand words dropped, lower case,
-    letters and digits: "AMD Radeon RX 6700 XT (RADV NAVI22)" -> rx6700xt"""
-    words = name.split(" (")[0].split()
-    while words and words[0].lower() in BRANDS:
-        words.pop(0)
-    return re.sub(r"[^a-z0-9]", "", "".join(words).lower()) or "unknown"
-
-
 def result_folder(keys, t):
     """the folder of tools/vkcost/results a run of device.txt KEYS goes in, without its last part (reference,
-    cold ...): <vendor>/<family>/<chip>/<product>/v<case set>"""
+    cold ...): <vendor>/<family>/<chip>/<device>/<driver>/v<case set>, the driver its driver-id: line's"""
     m = re.search(r"vendorID 0x([0-9a-f]+), deviceID 0x([0-9a-f]+)", keys.get("ids", ""))
     vendor, device = (int(m.group(1), 16), int(m.group(2), 16)) if m else (None, None)
     name = keys.get("device", "")
@@ -95,7 +86,20 @@ def result_folder(keys, t):
     else:
         family, chip = "unknown", (f"{vendor:04x}-{device:04x}" if m else "unknown")
     vend = VENDORS.get(vendor, f"vendor-{vendor:04x}" if vendor is not None else "unknown")
-    return f"{vend}/{family}/{chip}/{product_of(name)}/v{case_set(keys)}"
+    driver = (keys.get("driver-id", "").split() or ["unknown"])[0]
+    return f"{vend}/{family}/{chip}/{device_of(keys)}/{driver}/v{case_set(keys)}"
+
+
+def device_of(keys):
+    """the device under its chip: on a phone, its SoC (device.txt's android: line, ro.soc.model, "sm6115"); else
+    its deviceID and PCI revision in lower-case hex ("73df-c5"), the deviceID alone where the revision is not known"""
+    soc = re.search(r"soc .+ (\S+) \(ro\.soc\.manufacturer, ro\.soc\.model\)", keys.get("android", ""))
+    if soc and soc.group(1) != "(none)":
+        return re.sub(r"[^a-z0-9]", "", soc.group(1).lower())
+    m = re.search(r"deviceID 0x([0-9a-f]+)(?:, revision 0x([0-9a-f]+))?", keys.get("ids", ""))
+    if not m:
+        return "unknown"
+    return m.group(1) + (f"-{m.group(2)}" if m.group(2) else "")
 
 
 def device_lines(d):
@@ -106,7 +110,7 @@ def device_lines(d):
     lines = open(path, encoding="utf-8").read().splitlines()
     keys = {}
     for line in lines:
-        m = re.match(r"([A-Za-z]+): (.*)$", line)
+        m = re.match(r"([A-Za-z][A-Za-z-]*): (.*)$", line)
         if m and m.group(1) not in keys:
             keys[m.group(1)] = m.group(2)
     return lines, keys

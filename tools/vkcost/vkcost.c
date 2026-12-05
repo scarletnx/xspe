@@ -10,7 +10,7 @@
  * CPU-only cases (submits, fences, semaphores) are the metric cpu.
  *
  * Build and run: README.md (CMake with -DXSPE_BUILD_VKCOST=ON, or this folder on its own).
- * Run:   vkcost --out DIR [--only SUBSTRING] [--quick] [--runs N] [--seed N] [--validate]
+ * Run:   vkcost --out DIR [--only SUBSTRING] [--quick] [--runs N] [--seed N] [--validate] [--driver LIBRARY]
  *        vkcost --list      (the version, the case set and its fingerprint, with no device)
  * fit.py fits cost = A + B1*C1 + ... to the rows; summarize.py makes the tables.
  *
@@ -29,10 +29,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <errno.h>
+#include <sys/stat.h>
 #ifdef _WIN32
+#include <direct.h>
 #include <windows.h>
+#include <setupapi.h>
+#include <devguid.h>
 #else
+#include <dlfcn.h>
 #include <sys/utsname.h>
+#endif
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
 #endif
 
 #define CK(x)                                                                                      \
@@ -84,14 +93,33 @@ static const uint32_t spv_heavy_comp[] =
     X(vkQueueSubmit2) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkResetCommandBuffer)        \
     X(vkWaitForFences) X(vkResetFences) X(vkGetFenceStatus) X(vkWaitSemaphores)                    \
     X(vkSignalSemaphore) X(vkGetSemaphoreCounterValue) X(vkQueueWaitIdle)                          \
-    X(vkGetQueryPoolResults) X(vkGetBufferDeviceAddress)
+    X(vkGetQueryPoolResults) X(vkGetBufferDeviceAddress) \
+    X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkAllocateMemory) X(vkMapMemory) \
+    X(vkBindBufferMemory) X(vkBindImageMemory) X(vkGetBufferMemoryRequirements) \
+    X(vkGetImageMemoryRequirements) X(vkCreateBuffer) X(vkCreateImage) X(vkCreateImageView) \
+    X(vkCreateSampler) X(vkCreateShaderModule) X(vkCreatePipelineLayout) \
+    X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkCreateDescriptorSetLayout) \
+    X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
+    X(vkCreateRenderPass) X(vkCreateFramebuffer) X(vkCreateCommandPool) \
+    X(vkAllocateCommandBuffers) X(vkCreateFence) X(vkDestroyFence) X(vkCreateSemaphore) \
+    X(vkCreateEvent) X(vkCreateQueryPool)
 #define OPTFNS(X)                                                                                  \
     X(vkCmdSetColorBlendEnableEXT) X(vkCmdSetColorWriteMaskEXT) X(vkCmdPushDescriptorSetKHR)       \
     X(vkCmdBindDescriptorBuffersEXT) X(vkCmdSetDescriptorBufferOffsetsEXT) X(vkGetDescriptorEXT)   \
     X(vkGetDescriptorSetLayoutSizeEXT) X(vkGetDescriptorSetLayoutBindingOffsetEXT)
+/* instance functions, from the driver's vkGetInstanceProcAddr: the loader's, or with --driver the library's own */
+#define INSTFNS(X)                                                                                 \
+    X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceProperties2) \
+    X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFeatures2)                        \
+    X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkEnumerateDeviceExtensionProperties)           \
+    X(vkCreateDevice) X(vkGetDeviceProcAddr)
 #define DECL(n) static PFN_##n p_##n;
 DEVFNS(DECL)
 OPTFNS(DECL)
+INSTFNS(DECL)
+static PFN_vkGetInstanceProcAddr gipa;
+static PFN_vkCreateInstance p_vkCreateInstance;
+static PFN_vkCreateInstance hal_create_instance; /* an Android HAL driver's own, where its gipa gives none */
 
 /* ---- the device ---- */
 static VkInstance inst;
@@ -117,7 +145,7 @@ static VkPhysicalDeviceDescriptorBufferPropertiesEXT dbprops = {
  * case_set_fingerprint() of that set: vkcost refuses to run when the code's set differs from it,
  * so a change to the cases cannot keep the old number. VKCOST_VERSION numbers the program: any
  * change to what it writes or how it runs, the case set's included. */
-#define VKCOST_VERSION 1
+#define VKCOST_VERSION 2
 #define VKCOST_CASES 1
 #define VKCOST_CASES_FINGERPRINT 0x7ccf5a95d58d91a6ull
 
@@ -127,6 +155,8 @@ static VkPhysicalDeviceDescriptorBufferPropertiesEXT dbprops = {
 #define VKC_NMAX 4096            /* the largest N of a sweep */
 #define VKC_WARMUP_NS 2e9        /* heavy dispatches before the first case, to bring the clocks up */
 #define VKC_SUBMIT_MAX_NS 300e6  /* a sweep stops before a submit would take longer (the Windows TDR is 2 s) */
+/* the longest submit of the warm-up; not in the fingerprint: the warm-up's shape is no row's meaning */
+#define VKC_WARMUP_SUBMIT_NS 50e6
 #define VKC_CPU_ITER 16          /* submits averaged in one run of a CPU case */
 #define VKC_CPU_BATCH 1000       /* calls that do not block, timed together */
 static const uint32_t vkc_ns[] = {1, 4, 16, 64, 256, 1024, 4096};
@@ -138,6 +168,7 @@ typedef struct {
     const char *only; /* NULL, or only the cases whose command, variant or pipeline contain it */
     unsigned seed;    /* 0: the cases in their order; else a shuffle, so that no case always follows the same one */
     int validate;     /* VK_LAYER_KHRONOS_validation */
+    const char *driver; /* NULL: the system loader's driver; else the Vulkan driver library loaded from this path */
 } VkcOptions;
 
 /* one row of vkcost.csv: a statistic of a case at one N, in ns */
@@ -207,9 +238,9 @@ static Buf mkbuf(VkDeviceSize size, VkBufferUsageFlags usage, int host)
     Buf b = {0};
     b.size = size;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = usage};
-    CK(vkCreateBuffer(dev, &bi, NULL, &b.b));
+    CK(p_vkCreateBuffer(dev, &bi, NULL, &b.b));
     VkMemoryRequirements r;
-    vkGetBufferMemoryRequirements(dev, b.b, &r);
+    p_vkGetBufferMemoryRequirements(dev, b.b, &r);
     VkMemoryAllocateFlagsInfo fi = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
                                     .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -219,10 +250,10 @@ static Buf mkbuf(VkDeviceSize size, VkBufferUsageFlags usage, int host)
                                                           host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                                                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
                                                                : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
-    CK(vkAllocateMemory(dev, &ai, NULL, &b.m));
-    CK(vkBindBufferMemory(dev, b.b, b.m, 0));
+    CK(p_vkAllocateMemory(dev, &ai, NULL, &b.m));
+    CK(p_vkBindBufferMemory(dev, b.b, b.m, 0));
     if (host)
-        CK(vkMapMemory(dev, b.m, 0, VK_WHOLE_SIZE, 0, &b.map));
+        CK(p_vkMapMemory(dev, b.m, 0, VK_WHOLE_SIZE, 0, &b.map));
     if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) {
         VkBufferDeviceAddressInfo di = {VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = b.b};
         b.addr = p_vkGetBufferDeviceAddress(dev, &di);
@@ -241,20 +272,20 @@ static Img mkimg(VkFormat f, uint32_t w, uint32_t h, VkImageUsageFlags usage, Vk
                             .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = usage, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
-    CK(vkCreateImage(dev, &ii, NULL, &im.i));
+    CK(p_vkCreateImage(dev, &ii, NULL, &im.i));
     VkMemoryRequirements r;
-    vkGetImageMemoryRequirements(dev, im.i, &r);
+    p_vkGetImageMemoryRequirements(dev, im.i, &r);
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = r.size,
                                .memoryTypeIndex =
                                    memtype(r.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
-    CK(vkAllocateMemory(dev, &ai, NULL, &im.m));
-    CK(vkBindImageMemory(dev, im.i, im.m, 0));
+    CK(p_vkAllocateMemory(dev, &ai, NULL, &im.m));
+    CK(p_vkBindImageMemory(dev, im.i, im.m, 0));
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = im.i,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = f,
                                 .subresourceRange = {asp, 0, 1, 0, 1}};
     if (usage & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                  VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
-        CK(vkCreateImageView(dev, &vi, NULL, &im.v));
+        CK(p_vkCreateImageView(dev, &vi, NULL, &im.v));
     return im;
 }
 
@@ -913,6 +944,7 @@ static void measure(const Case *c)
     for (size_t ni = 0; ni < COUNT(vkc_ns) && ns[ni] <= opt.nmax; ni++) {
         uint32_t n = ns[ni];
         int k = 0;
+        double walls = 0; /* the longest submit and wait of this N, by the CPU's clock */
         for (int r = 0; r <= opt.runs; r++) {
             begin_cb();
             p_vkCmdResetQueryPool(cb, qp, 0, 4);
@@ -927,7 +959,11 @@ static void measure(const Case *c)
             p_vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, qp, 3);
             c->teardown(cb, c, n);
             CK(p_vkEndCommandBuffer(cb));
+            double w0 = now_ns();
             submit_wait(cb);
+            double wall = now_ns() - w0;
+            if (wall > walls)
+                walls = wall;
             uint64_t t[4];
             CK(p_vkGetQueryPoolResults(dev, qp, 0, 4, sizeof t, t, 8,
                                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
@@ -950,8 +986,11 @@ static void measure(const Case *c)
         }
         prev_tot = med;
         prev_n = n;
-        /* keep one submit under VKC_SUBMIT_MAX_NS */
-        if (ni + 1 < COUNT(vkc_ns) && med * ((double)ns[ni + 1] / n) > VKC_SUBMIT_MAX_NS)
+        /* keep one submit under VKC_SUBMIT_MAX_NS, by the timestamps and by the CPU's clock: on a tiling GPU (a
+         * phone's) the timestamps around draws in a render pass leave out most of their time, and a submit that
+         * outlives the GPU's watchdog loses the device */
+        double longest = med > walls ? med : walls;
+        if (ni + 1 < COUNT(vkc_ns) && longest * ((double)ns[ni + 1] / n) > VKC_SUBMIT_MAX_NS)
             break;
     }
 }
@@ -1072,7 +1111,7 @@ static void cpu_cases(void)
     VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
     VkFence sf = VK_NULL_HANDLE;
     if (!listing)
-        CK(vkCreateFence(dev, &fi, NULL, &sf));
+        CK(p_vkCreateFence(dev, &fi, NULL, &sf));
     BATCH("vkWaitForFences", "signaled fence", p_vkWaitForFences(dev, 1, &sf, VK_TRUE, UINT64_MAX));
     BATCH("vkGetFenceStatus", "signaled fence", p_vkGetFenceStatus(dev, sf));
     BATCH("vkResetFences", "unsignaled fence", p_vkResetFences(dev, 1, &fence));
@@ -1086,7 +1125,7 @@ static void cpu_cases(void)
         BATCH("vkSignalSemaphore", "host signal", (si.value = ++tval, p_vkSignalSemaphore(dev, &si)));
     }
     if (!listing)
-        vkDestroyFence(dev, sf, NULL);
+        p_vkDestroyFence(dev, sf, NULL);
 
     /* round trips: submit an empty command buffer, then wait for it on the CPU */
     for (int mode = 0; mode < 3; mode++) {
@@ -1141,7 +1180,7 @@ static VkShaderModule mkshader(const uint32_t *code, size_t bytes)
 {
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = bytes, .pCode = code};
     VkShaderModule m;
-    CK(vkCreateShaderModule(dev, &ci, NULL, &m));
+    CK(p_vkCreateShaderModule(dev, &ci, NULL, &m));
     return m;
 }
 
@@ -1210,7 +1249,7 @@ static VkPipeline mk_gfx(VkShaderModule f, int blend, int depth, int dyn, VkPipe
                                        .pDepthStencilState = &dss, .pColorBlendState = &cbs,
                                        .pDynamicState = &dsi, .layout = lay};
     VkPipeline p;
-    CK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gi, NULL, &p));
+    CK(p_vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gi, NULL, &p));
     return p;
 }
 
@@ -1221,7 +1260,7 @@ static VkPipeline mk_comp(VkShaderModule m)
                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
                                       .layout = PL};
     VkPipeline p;
-    CK(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &ci, NULL, &p));
+    CK(p_vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &ci, NULL, &p));
     return p;
 }
 
@@ -1231,7 +1270,7 @@ static VkDescriptorSetLayout mk_dsl(const VkDescriptorSetLayoutBinding *b, uint3
     VkDescriptorSetLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = flags,
                                           .bindingCount = n, .pBindings = b};
     VkDescriptorSetLayout l;
-    CK(vkCreateDescriptorSetLayout(dev, &ci, NULL, &l));
+    CK(p_vkCreateDescriptorSetLayout(dev, &ci, NULL, &l));
     return l;
 }
 static VkPipelineLayout mk_pl(const VkDescriptorSetLayout *s, uint32_t n)
@@ -1240,7 +1279,7 @@ static VkPipelineLayout mk_pl(const VkDescriptorSetLayout *s, uint32_t n)
     VkPipelineLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = n,
                                      .pSetLayouts = s, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     VkPipelineLayout l;
-    CK(vkCreatePipelineLayout(dev, &ci, NULL, &l));
+    CK(p_vkCreatePipelineLayout(dev, &ci, NULL, &l));
     return l;
 }
 
@@ -1271,18 +1310,31 @@ static void write_sets(VkDescriptorSet s)
          .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &sb},
         {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s, .dstBinding = 2, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii}};
-    vkUpdateDescriptorSets(dev, 3, w, 0, NULL);
+    p_vkUpdateDescriptorSets(dev, 3, w, 0, NULL);
 }
 
-/* a line of device.txt */
+/* a line of device.txt: a value that runs over lines (a driverInfo) is put on this one, its lines joined by "; " */
 static void dev_line(const char *fmt, ...)
 {
-    char l[1024];
+    char l[1024], one[1024];
+    size_t o = 0;
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(l, sizeof l, fmt, ap);
     va_end(ap);
-    out.device(out.ctx, l);
+    for (const char *c = l; *c && o + 3 < sizeof one; c++) {
+        if (*c == '\n' || *c == '\r') {
+            while (o && one[o - 1] == ' ')
+                o--;
+            if (o && one[o - 1] != ' ' && c[1] && c[1] != '\n' && c[1] != '\r') {
+                one[o++] = ';';
+                one[o++] = ' ';
+            }
+        } else
+            one[o++] = *c;
+    }
+    one[o] = 0;
+    out.device(out.ctx, one);
 }
 
 static const char *devtype_name(VkPhysicalDeviceType t)
@@ -1301,11 +1353,60 @@ static const char *devtype_name(VkPhysicalDeviceType t)
     }
 }
 
+/* the short name of a VkDriverId, for device.txt's driver-id: line and the results folder of a driver
+ * (results/README.md); by its number, so that an older header still names the newer ones */
+static const char *driver_short(int id)
+{
+    static const char *const names[] = {
+        NULL,          "amd",        "amdvlk",     "radv",         "nvidia",  "intel",       "anv",   "imagination",
+        "qualcomm",    "arm",        "swiftshader", "ggp",         "broadcom", "llvmpipe",   "moltenvk", "coreavi",
+        "juice",       "verisilicon", "turnip",    "v3dv",         "panvk",   "samsung",     "venus", "dozen",
+        "nvk",         "powervr",    "honeykrisp", "vulkansc-emu", "kosmickrisp", "gfxstream", "apesoft"};
+    return id > 0 && id < (int)COUNT(names) ? names[id] : NULL;
+}
+
+/* REV: the PCI revision in a Windows PNP device id of VENDOR and DEVICE, "PCI\\VEN_10DE&DEV_2684&SUBSYS_167C10DE&REV_A1\\..."
+ * -> 1 with rev "0xa1"; 0 for an id of another device or with no REV_ */
+#if defined(_WIN32) || defined(VKCOST_TEST)
+static int pnp_revision(const char *id, unsigned vendor, unsigned device, char *rev, size_t n)
+{
+    char want[32];
+    snprintf(want, sizeof want, "VEN_%04X&DEV_%04X", vendor, device);
+    const char *at = strstr(id, want), *r = strstr(id, "&REV_");
+    if (!at || !r || !r[5] || !r[6])
+        return 0;
+    unsigned v;
+    char c[3] = {r[5], r[6], 0};
+    if (sscanf(c, "%2x", &v) != 1)
+        return 0;
+    snprintf(rev, n, "0x%02x", v);
+    return 1;
+}
+#endif
+
 /* REV: the PCI revision of the device at ADDR (domain:bus:device.function, "" for unknown), as Linux's sysfs
  * gives it ("0xc5"); "unknown" and why elsewhere. Of one deviceID it tells the products apart (libdrm's
  * amdgpu.ids: 1002:73df is an RX 6750 XT at 0xc0, an RX 6700 XT at 0xc1 or 0xc5, an RX 6700 at 0xdf ...) */
-static void pci_revision(const char *addr, char *rev, size_t n)
+static void pci_revision(const char *addr, unsigned vendor, unsigned device, char *rev, size_t n)
 {
+#ifdef _WIN32
+    /* Windows: the PNP id of the display device of VENDOR and DEVICE (SetupAPI) */
+    (void)addr;
+    snprintf(rev, n, "unknown (no display device of VEN_%04X&DEV_%04X with a REV_ in its PNP id)", vendor, device);
+    HDEVINFO set = SetupDiGetClassDevsA(&GUID_DEVCLASS_DISPLAY, NULL, NULL, DIGCF_PRESENT);
+    if (set == INVALID_HANDLE_VALUE)
+        return;
+    SP_DEVINFO_DATA d = {sizeof d};
+    char id[512];
+    for (DWORD i = 0; SetupDiEnumDeviceInfo(set, i, &d); i++)
+        if (SetupDiGetDeviceInstanceIdA(set, &d, id, sizeof id, NULL) && pnp_revision(id, vendor, device, rev, n))
+            break;
+    SetupDiDestroyDeviceInfoList(set);
+    return;
+#else
+    (void)vendor;
+    (void)device;
+#endif
     snprintf(rev, n, "unknown (%s)", *addr ? "no sysfs here" : "no PCI address");
 #ifdef __linux__
     char path[96];
@@ -1324,17 +1425,206 @@ static void pci_revision(const char *addr, char *rev, size_t n)
 #endif
 }
 
+/* the Android device: what names a phone where a PCI revision would name a card */
+static void android_words(char *w, size_t n)
+{
+#ifdef __ANDROID__
+    static const char *const keys[] = {"ro.product.marketname", "ro.product.vendor.marketname", "ro.product.model",
+                                       "ro.board.platform",     "ro.soc.manufacturer",          "ro.soc.model",
+                                       "ro.build.version.release", "ro.build.id"};
+    char v[8][PROP_VALUE_MAX];
+    for (int i = 0; i < 8; i++)
+        if (__system_property_get(keys[i], v[i]) <= 0)
+            snprintf(v[i], sizeof v[i], "(none)");
+    /* the name the phone is sold under, where it says one ("POCO M3"), and which property said it; else its model */
+    int named = strcmp(v[0], "(none)") ? 0 : strcmp(v[1], "(none)") ? 1 : -1;
+    if (named >= 0)
+        snprintf(w, n, "%s (%s), model %s (ro.product.model)", v[named], keys[named], v[2]);
+    else
+        snprintf(w, n, "%s (ro.product.model)", v[2]);
+    size_t l = strlen(w);
+    snprintf(w + l, n - l, ", platform %s (ro.board.platform), soc %s %s (ro.soc.manufacturer, ro.soc.model), "
+             "Android %s, build %s", v[3], v[4], v[5], v[6], v[7]);
+#else
+    (void)n;
+    *w = 0;
+#endif
+}
+
 /* the system: "Linux 6.18.60-gentoo-dist-bin x86_64" */
 static void os_words(char *w, size_t n)
 {
 #ifdef _WIN32
-    snprintf(w, n, "Windows");
+    /* RtlGetVersion, which GetVersionEx's compatibility shims do not change */
+    typedef LONG(WINAPI * RtlGetVersionFn)(OSVERSIONINFOW *);
+    OSVERSIONINFOW v = {sizeof v};
+    FARPROC p = GetProcAddress(GetModuleHandleA("ntdll.dll"), "RtlGetVersion");
+    RtlGetVersionFn get;
+    memcpy(&get, &p, sizeof p);
+    if (p && get(&v) == 0)
+        snprintf(w, n, "Windows %lu.%lu.%lu", (unsigned long)v.dwMajorVersion, (unsigned long)v.dwMinorVersion,
+                 (unsigned long)v.dwBuildNumber);
+    else
+        snprintf(w, n, "Windows (RtlGetVersion not found)");
 #else
     struct utsname u;
     if (uname(&u) == 0)
         snprintf(w, n, "%s %s %s", u.sysname, u.release, u.machine);
     else
         snprintf(w, n, "unknown (uname failed)");
+#endif
+}
+
+#if !defined(_WIN32) || defined(VKCOST_TEST)
+/* SHA-256 (FIPS 180-4) of the file at PATH into HEX (65 bytes) -> 1, or 0 when it cannot be read */
+static int sha256_file(const char *path, char *hex)
+{
+    static const uint32_t k[64] = {
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
+        0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+        0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
+        0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+        0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+        0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2};
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    unsigned char b[128];
+    uint64_t total = 0;
+    size_t got;
+    int last = 0;
+#define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
+    while (!last) {
+        got = fread(b, 1, 64, f);
+        total += got;
+        size_t blocks = 1;
+        if (got < 64) { /* the end: 0x80, zeros, the length in bits, in one block or two */
+            memset(b + got, 0, sizeof b - got);
+            b[got] = 0x80;
+            blocks = got < 56 ? 1 : 2;
+            uint64_t bits = total * 8;
+            for (int i = 0; i < 8; i++)
+                b[blocks * 64 - 1 - i] = (unsigned char)(bits >> (8 * i));
+            last = 1;
+        }
+        for (size_t blk = 0; blk < blocks; blk++) {
+            uint32_t w[64], a[8];
+            for (int i = 0; i < 16; i++)
+                w[i] = (uint32_t)b[blk * 64 + 4 * i] << 24 | (uint32_t)b[blk * 64 + 4 * i + 1] << 16 |
+                       (uint32_t)b[blk * 64 + 4 * i + 2] << 8 | b[blk * 64 + 4 * i + 3];
+            for (int i = 16; i < 64; i++)
+                w[i] = w[i - 16] + (ROR(w[i - 15], 7) ^ ROR(w[i - 15], 18) ^ (w[i - 15] >> 3)) + w[i - 7] +
+                       (ROR(w[i - 2], 17) ^ ROR(w[i - 2], 19) ^ (w[i - 2] >> 10));
+            memcpy(a, h, sizeof a);
+            for (int i = 0; i < 64; i++) {
+                uint32_t t1 = a[7] + (ROR(a[4], 6) ^ ROR(a[4], 11) ^ ROR(a[4], 25)) + ((a[4] & a[5]) ^ (~a[4] & a[6])) +
+                              k[i] + w[i];
+                uint32_t t2 = (ROR(a[0], 2) ^ ROR(a[0], 13) ^ ROR(a[0], 22)) + ((a[0] & a[1]) ^ (a[0] & a[2]) ^ (a[1] & a[2]));
+                memmove(a + 1, a, 7 * sizeof *a);
+                a[4] += t1;
+                a[0] = t1 + t2;
+            }
+            for (int i = 0; i < 8; i++)
+                h[i] += a[i];
+        }
+    }
+#undef ROR
+    int bad = ferror(f);
+    fclose(f);
+    for (int i = 0; i < 8; i++)
+        snprintf(hex + 8 * i, 9, "%08x", h[i]);
+    return !bad;
+}
+#endif
+
+/* the driver's vkGetInstanceProcAddr: the system loader's, or opt.driver's own -> 1; 0 with why said */
+static int load_driver(void)
+{
+    if (!opt.driver) {
+        gipa = vkGetInstanceProcAddr;
+        return 1;
+    }
+#ifdef _WIN32
+    fprintf(stderr, "vkcost: --driver %s: loading a driver library is for Linux and Android (dlopen)\n", opt.driver);
+    return 0;
+#else
+    char hex[65];
+    if (!sha256_file(opt.driver, hex)) {
+        fprintf(stderr, "vkcost: --driver %s cannot be read: %s\n", opt.driver, strerror(errno));
+        return 0;
+    }
+    void *lib = dlopen(opt.driver, RTLD_NOW | RTLD_LOCAL);
+    if (!lib) {
+        fprintf(stderr, "vkcost: --driver %s does not load: %s\n", opt.driver, dlerror());
+        return 0;
+    }
+    /* an ICD agrees its interface version with the loader first; here vkcost is the loader */
+    typedef VkResult (*Negotiate)(uint32_t *);
+    void *sym = dlsym(lib, "vk_icdNegotiateLoaderICDInterfaceVersion");
+    uint32_t version = 0;
+    if (sym) {
+        Negotiate negotiate;
+        memcpy(&negotiate, &sym, sizeof sym);
+        version = 5;
+        if (negotiate(&version) != VK_SUCCESS) {
+            fprintf(stderr, "vkcost: --driver %s refuses ICD interface version 5\n", opt.driver);
+            return 0;
+        }
+    }
+    const char *entry = "vk_icdGetInstanceProcAddr";
+    if (!(sym = dlsym(lib, entry)))
+        sym = dlsym(lib, entry = "vkGetInstanceProcAddr");
+    if (sym) {
+        memcpy(&gipa, &sym, sizeof sym);
+        dev_line("driver-library: %s (sha256 %s, %s, ICD interface %u)", opt.driver, hex, entry, version);
+        return 1;
+    }
+    /* an Android driver is a HAL module (hardware/libhardware's hardware.h and hwvulkan.h): its HMI symbol, whose
+     * open("vk0") gives the device with the driver's vkGetInstanceProcAddr */
+    struct hw_module;
+    struct hw_device {
+        uint32_t tag, version;
+        struct hw_module *module;
+        uintptr_t reserved[12];
+        int (*close)(struct hw_device *);
+    };
+    struct hw_methods {
+        int (*open)(const struct hw_module *, const char *, struct hw_device **);
+    };
+    struct hw_module {
+        uint32_t tag;
+        uint16_t module_api_version, hal_api_version;
+        const char *id, *name, *author;
+        struct hw_methods *methods;
+        void *dso;
+        uintptr_t reserved[32 - 7];
+    };
+    struct hwvulkan_device {
+        struct hw_device common;
+        PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties;
+        PFN_vkCreateInstance CreateInstance;
+        PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
+    };
+    struct hw_module *hmi = dlsym(lib, "HMI");
+    struct hw_device *hd = NULL;
+    if (!hmi) {
+        fprintf(stderr, "vkcost: --driver %s exports none of vk_icdGetInstanceProcAddr, vkGetInstanceProcAddr and HMI (an "
+                        "Android Vulkan HAL module)\n", opt.driver);
+        return 0;
+    }
+    if (!hmi->methods || !hmi->methods->open || hmi->methods->open(hmi, "vk0", &hd) != 0 || !hd) {
+        fprintf(stderr, "vkcost: --driver %s: its HAL module (HMI, id %s) does not open vk0\n", opt.driver,
+                hmi->id ? hmi->id : "(none)");
+        return 0;
+    }
+    gipa = ((struct hwvulkan_device *)hd)->GetInstanceProcAddr;
+    hal_create_instance = ((struct hwvulkan_device *)hd)->CreateInstance;
+    dev_line("driver-library: %s (sha256 %s, HMI, Android HAL module %s %s, vk0)", opt.driver, hex,
+             hmi->id ? hmi->id : "(no id)", hmi->name ? hmi->name : "(no name)");
+    return 1;
 #endif
 }
 
@@ -1346,25 +1636,38 @@ static void init(void)
     const char *layer = "VK_LAYER_KHRONOS_validation";
     VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app,
                                 .enabledLayerCount = validate ? 1u : 0u, .ppEnabledLayerNames = &layer};
-    CK(vkCreateInstance(&ici, NULL, &inst));
+    p_vkCreateInstance = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
+    if (!p_vkCreateInstance)
+        p_vkCreateInstance = hal_create_instance;
+    if (!p_vkCreateInstance) {
+        fprintf(stderr, "vkcost: the driver gives no vkCreateInstance\n");
+        exit(1);
+    }
+    CK(p_vkCreateInstance(&ici, NULL, &inst));
+#define LOADINST(n)                                                                                            \
+    if (!(p_##n = (PFN_##n)gipa(inst, #n))) {                                                                  \
+        fprintf(stderr, "vkcost: the driver gives no %s\n", #n);                                               \
+        exit(1);                                                                                               \
+    }
+    INSTFNS(LOADINST)
     uint32_t n = 0;
-    CK(vkEnumeratePhysicalDevices(inst, &n, NULL));
+    CK(p_vkEnumeratePhysicalDevices(inst, &n, NULL));
     VkPhysicalDevice pds[8];
     if (n > 8)
         n = 8;
-    CK(vkEnumeratePhysicalDevices(inst, &n, pds));
+    CK(p_vkEnumeratePhysicalDevices(inst, &n, pds));
     pd = pds[0];
     for (uint32_t i = 0; i < n; i++) {
-        vkGetPhysicalDeviceProperties(pds[i], &props);
+        p_vkGetPhysicalDeviceProperties(pds[i], &props);
         if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
             pd = pds[i];
             break;
         }
     }
     uint32_t ne = 0;
-    vkEnumerateDeviceExtensionProperties(pd, NULL, &ne, NULL);
+    p_vkEnumerateDeviceExtensionProperties(pd, NULL, &ne, NULL);
     VkExtensionProperties *ext = calloc(ne, sizeof *ext);
-    vkEnumerateDeviceExtensionProperties(pd, NULL, &ne, ext);
+    p_vkEnumerateDeviceExtensionProperties(pd, NULL, &ne, ext);
     int e_eds3 = has_ext(ext, ne, VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
     int e_eds2 = has_ext(ext, ne, VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME);
     int e_db = has_ext(ext, ne, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
@@ -1381,9 +1684,9 @@ static void init(void)
     }
     if (e_pci)
         *ptail = &pcib;
-    vkGetPhysicalDeviceProperties2(pd, &p2);
+    p_vkGetPhysicalDeviceProperties2(pd, &p2);
     props = p2.properties;
-    vkGetPhysicalDeviceMemoryProperties(pd, &memp);
+    p_vkGetPhysicalDeviceMemoryProperties(pd, &memp);
     ts_period = props.limits.timestampPeriod;
 
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT eds3 = {
@@ -1407,7 +1710,7 @@ static void init(void)
         *ftail = &dbf;
         ftail = &dbf.pNext;
     }
-    vkGetPhysicalDeviceFeatures2(pd, &f2);
+    p_vkGetPhysicalDeviceFeatures2(pd, &f2);
     has_pushdesc = has_ext(ext, ne, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
     has_eds3_blend = e_eds3 && eds3.extendedDynamicState3ColorBlendEnable;
     has_eds3_mask = e_eds3 && eds3.extendedDynamicState3ColorWriteMask;
@@ -1416,12 +1719,17 @@ static void init(void)
     char addr[32] = "", rev[48];
     if (e_pci)
         snprintf(addr, sizeof addr, "%04x:%02x:%02x.%x", pcib.pciDomain, pcib.pciBus, pcib.pciDevice, pcib.pciFunction);
-    pci_revision(addr, rev, sizeof rev);
+    pci_revision(addr, props.vendorID, props.deviceID, rev, sizeof rev);
     dev_line("device: %s", props.deviceName);
     dev_line("ids: vendorID 0x%04x, deviceID 0x%04x, revision %s, %s", props.vendorID, props.deviceID, rev,
              devtype_name(props.deviceType));
     dev_line("pci: %s", e_pci ? addr : "unknown (no VK_EXT_pci_bus_info)");
     dev_line("driver: %s %s (driverVersion 0x%08x)", drv.driverName, drv.driverInfo, props.driverVersion);
+    if (driver_short(drv.driverID))
+        dev_line("driver-id: %s (VkDriverId %d)", driver_short(drv.driverID), (int)drv.driverID);
+    else
+        dev_line("driver-id: driver%d (VkDriverId %d, a number this vkcost has no name for)", (int)drv.driverID,
+                 (int)drv.driverID);
     dev_line("api: %u.%u.%u", VK_API_VERSION_MAJOR(props.apiVersion),
             VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion));
     dev_line("timestampPeriod: %g ns, timestampComputeAndGraphics %u", ts_period,
@@ -1445,11 +1753,11 @@ static void init(void)
         dev_line("  %s %u", ext[i].extensionName, ext[i].specVersion);
 
     uint32_t nq = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, NULL);
+    p_vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, NULL);
     VkQueueFamilyProperties qfp[16];
     if (nq > 16)
         nq = 16;
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, qfp);
+    p_vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, qfp);
     for (qfam = 0; qfam < nq; qfam++)
         if ((qfp[qfam].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==
             (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
@@ -1490,40 +1798,40 @@ static void init(void)
     e10.features.multiDrawIndirect = f2.features.multiDrawIndirect;
     VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &e10, .queueCreateInfoCount = 1,
                               .pQueueCreateInfos = &qci, .enabledExtensionCount = nx, .ppEnabledExtensionNames = exts};
-    CK(vkCreateDevice(pd, &dci, NULL, &dev));
+    CK(p_vkCreateDevice(pd, &dci, NULL, &dev));
 #define LOAD(n)                                                                                                \
-    p_##n = (PFN_##n)vkGetDeviceProcAddr(dev, #n);                                                             \
+    p_##n = (PFN_##n)p_vkGetDeviceProcAddr(dev, #n);                                                           \
     if (!p_##n) {                                                                                              \
         fprintf(stderr, "no %s\n", #n);                                                                        \
         exit(1);                                                                                               \
     }
-#define LOADOPT(n) p_##n = (PFN_##n)vkGetDeviceProcAddr(dev, #n);
+#define LOADOPT(n) p_##n = (PFN_##n)p_vkGetDeviceProcAddr(dev, #n);
     DEVFNS(LOAD)
     OPTFNS(LOADOPT)
     free(ext);
-    vkGetDeviceQueue(dev, qfam, 0, &queue);
+    p_vkGetDeviceQueue(dev, qfam, 0, &queue);
 
     VkCommandPoolCreateInfo pci = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                    .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
                                    .queueFamilyIndex = qfam};
-    CK(vkCreateCommandPool(dev, &pci, NULL, &pool));
+    CK(p_vkCreateCommandPool(dev, &pci, NULL, &pool));
     VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool,
                                        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-    CK(vkAllocateCommandBuffers(dev, &cai, &cb));
+    CK(p_vkAllocateCommandBuffers(dev, &cai, &cb));
     cai.commandBufferCount = 64;
-    CK(vkAllocateCommandBuffers(dev, &cai, cbs_empty));
-    CK(vkAllocateCommandBuffers(dev, &cai, cbs_fill));
+    CK(p_vkAllocateCommandBuffers(dev, &cai, cbs_empty));
+    CK(p_vkAllocateCommandBuffers(dev, &cai, cbs_fill));
     VkFenceCreateInfo fci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    CK(vkCreateFence(dev, &fci, NULL, &fence));
+    CK(p_vkCreateFence(dev, &fci, NULL, &fence));
     VkQueryPoolCreateInfo qpi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP,
                                  .queryCount = 4};
-    CK(vkCreateQueryPool(dev, &qpi, NULL, &qp));
+    CK(p_vkCreateQueryPool(dev, &qpi, NULL, &qp));
     VkEventCreateInfo eci = {VK_STRUCTURE_TYPE_EVENT_CREATE_INFO};
-    CK(vkCreateEvent(dev, &eci, NULL, &ev));
+    CK(p_vkCreateEvent(dev, &eci, NULL, &ev));
     VkSemaphoreTypeCreateInfo sti = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
                                      .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
     VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &sti};
-    CK(vkCreateSemaphore(dev, &sci, NULL, &tsem));
+    CK(p_vkCreateSemaphore(dev, &sci, NULL, &tsem));
 
     /* buffers */
     VkBufferUsageFlags all = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
@@ -1565,7 +1873,7 @@ static void init(void)
                                .minFilter = VK_FILTER_LINEAR, .addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
                                .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
                                .addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT, .maxLod = 0};
-    CK(vkCreateSampler(dev, &sai, NULL, &samp));
+    CK(p_vkCreateSampler(dev, &sai, NULL, &samp));
 
     /* data: indices 0.., indirect commands, a pattern */
     uint32_t *h = bhost.map;
@@ -1682,14 +1990,14 @@ static void init(void)
                                   {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 4}};
     VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 16,
                                       .poolSizeCount = 4, .pPoolSizes = ps};
-    CK(vkCreateDescriptorPool(dev, &dpi, NULL, &dpool));
+    CK(p_vkCreateDescriptorPool(dev, &dpi, NULL, &dpool));
     VkDescriptorSetAllocateInfo dai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = dpool,
                                        .descriptorSetCount = 4, .pSetLayouts = l4};
-    CK(vkAllocateDescriptorSets(dev, &dai, setA));
-    CK(vkAllocateDescriptorSets(dev, &dai, setB));
+    CK(p_vkAllocateDescriptorSets(dev, &dai, setA));
+    CK(p_vkAllocateDescriptorSets(dev, &dai, setB));
     dai.descriptorSetCount = 1;
     dai.pSetLayouts = &LD;
-    CK(vkAllocateDescriptorSets(dev, &dai, &setD));
+    CK(p_vkAllocateDescriptorSets(dev, &dai, &setD));
     for (int i = 0; i < 4; i++) {
         write_sets(setA[i]);
         write_sets(setB[i]);
@@ -1698,7 +2006,7 @@ static void init(void)
     VkWriteDescriptorSet dw = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = setD, .dstBinding = 0,
                                .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
                                .pBufferInfo = &dbi};
-    vkUpdateDescriptorSets(dev, 1, &dw, 0, NULL);
+    p_vkUpdateDescriptorSets(dev, 1, &dw, 0, NULL);
 
     /* pipelines */
     vs = mkshader(spv_tri_vert, sizeof spv_tri_vert);
@@ -1748,14 +2056,14 @@ static void init(void)
                 VkRenderPassCreateInfo rpi = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
                                               .attachmentCount = (uint32_t)natt, .pAttachments = ad,
                                               .subpassCount = 1, .pSubpasses = &sd};
-                CK(vkCreateRenderPass(dev, &rpi, NULL, &rpass[l][s][m]));
+                CK(p_vkCreateRenderPass(dev, &rpi, NULL, &rpass[l][s][m]));
             }
     for (int m = 0; m < 2; m++) {
         VkImageView v[4] = {rt[0].v, rt[1].v, rt[2].v, rt[3].v};
         VkFramebufferCreateInfo fbi = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rpass[0][0][m],
                                        .attachmentCount = m ? 4u : 1u, .pAttachments = v, .width = 1024,
                                        .height = 1024, .layers = 1};
-        CK(vkCreateFramebuffer(dev, &fbi, NULL, &fb[m]));
+        CK(p_vkCreateFramebuffer(dev, &fbi, NULL, &fb[m]));
     }
 }
 
@@ -2551,19 +2859,33 @@ static int vkc_measure(const VkcOptions *o, const VkcSink *s)
     dev_line("run: runs %d, n 1 to %u, seed %u, only %s, validation %s", opt.runs, opt.nmax, opt.seed,
              opt.only ? opt.only : "(every case)", opt.validate ? "on" : "off");
     dev_line("os: %s", os);
+    if (!load_driver())
+        return 2;
+    char phone[512];
+    android_words(phone, sizeof phone);
+    if (*phone)
+        dev_line("android: %s", phone);
     init();
     build_cases();
 
-    /* warm the clocks: heavy dispatches */
+    /* warm the clocks: heavy dispatches for VKC_WARMUP_NS, in submits of up to 64 that grow from one while a submit
+     * stays under VKC_WARMUP_SUBMIT_NS: a phone's GPU takes a second over 64, and its watchdog ends the device */
     double t0 = now_ns();
+    int per = 1;
     while (now_ns() - t0 < VKC_WARMUP_NS) {
         begin_cb();
         p_vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, PL, 0, 1, &setA[0], 0, NULL);
         p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, Cp[2]);
-        for (int i = 0; i < 64; i++)
+        for (int i = 0; i < per; i++)
             p_vkCmdDispatch(cb, 16384, 1, 1);
         CK(p_vkEndCommandBuffer(cb));
+        double s0 = now_ns();
         submit_wait(cb);
+        double took = now_ns() - s0;
+        if (took < VKC_WARMUP_SUBMIT_NS / 2 && per < 64)
+            per *= 2;
+        else if (took > VKC_WARMUP_SUBMIT_NS && per > 1)
+            per /= 2;
     }
 
     static int order[COUNT(cases)];
@@ -2588,7 +2910,7 @@ static int vkc_measure(const VkcOptions *o, const VkcSink *s)
     }
     cpu_cases();
     fprintf(stderr, "%d GPU cases\n", done);
-    vkDeviceWaitIdle(dev);
+    p_vkDeviceWaitIdle(dev);
     return 0;
 }
 
@@ -2656,10 +2978,10 @@ static int arg_number(const char *name, const char *value, unsigned long lo, uns
 int main(int argc, char **argv)
 {
     static const char usage[] =
-        "usage: vkcost [--out DIR] [--only SUBSTRING] [--quick] [--runs N] [--seed N] [--validate]\n"
+        "usage: vkcost [--out DIR] [--only SUBSTRING] [--quick] [--runs N] [--seed N] [--validate] [--driver LIBRARY]\n"
         "       vkcost --list\n";
     const char *dir = "results";
-    VkcOptions o = {VKC_RUNS_DEFAULT, VKC_NMAX, NULL, 0, 0};
+    VkcOptions o = {VKC_RUNS_DEFAULT, VKC_NMAX, NULL, 0, 0, NULL};
     unsigned long n;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--list")) {
@@ -2686,6 +3008,15 @@ int main(int argc, char **argv)
             o.seed = (unsigned)n;
         } else if (!strcmp(argv[i], "--validate"))
             o.validate = 1;
+        else if (!strcmp(argv[i], "--driver") && i + 1 < argc) {
+#ifdef _WIN32
+            fprintf(stderr, "vkcost: --driver %s: loading a driver library is for Linux and Android (dlopen)\n",
+                    argv[i + 1]);
+            return 2;
+#else
+            o.driver = argv[++i];
+#endif
+        }
         else {
             fprintf(stderr, "vkcost: %s is not an option here\n%s", argv[i], usage);
             return 2;
@@ -2693,6 +3024,29 @@ int main(int argc, char **argv)
     }
     char path[512];
     Files f;
+    snprintf(path, sizeof path, "%s", dir);
+    for (char *c = path + 1;; c++) { /* DIR and the folders above it */
+        char was = *c;
+#ifdef _WIN32
+        if (was == '/' || was == '\\' || was == 0) {
+#else
+        if (was == '/' || was == 0) {
+#endif
+            *c = 0;
+#ifdef _WIN32
+            int bad = _mkdir(path) && errno != EEXIST;
+#else
+            int bad = mkdir(path, 0777) && errno != EEXIST;
+#endif
+            if (bad) {
+                fprintf(stderr, "vkcost: cannot make the folder %s: %s\n", path, strerror(errno));
+                return 1;
+            }
+            *c = was;
+        }
+        if (!was)
+            break;
+    }
     snprintf(path, sizeof path, "%s/device.txt", dir);
     f.dev = fopen(path, "w");
     snprintf(path, sizeof path, "%s/vkcost.csv", dir);
