@@ -7,7 +7,8 @@
 ;;;; a micro program (FMAC with broadcast, flags, integer ops, load/store,
 ;;;; a branch and its delay slot, the E bit's delay slot, the I bit, the
 ;;;; pair's read-before-write) on values worked by hand from [VUUM]; the
-;;;; latencies: flags 4 pairs late, Q 7 and WAITQ, a branch's old VI; VIF
+;;;; latencies: flags 4 cycles late, Q 7 and WAITQ, a branch's old VI, and
+;;;; the stalls (a read of an FMAC's lanes, FDIV after FDIV); VIF
 ;;;; codes: STCYCL, STMASK, STROW, STCOL, MPG, UNPACK in several formats
 ;;;; (signed, unsigned, V4-5, masked, skipping and filling writes, MODE
 ;;;; 1 and 2), MSCAL running the program.
@@ -238,6 +239,37 @@
                    (list (lw-iaddiu 2 0 1) (uw)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
 (vu-run *u* 0)
 (check "branch the pair after FMAND: the new VI" (vis 1 2) '(0 0))
+
+;; stalls: an ADD of the SUB's vf12.xy the pair after it waits 3 cycles for it, so the FMAND in its pair
+;; reads the SUB's MAC already; an ADD of vf12.w (not written) does not wait, its FMAND reads the old
+(setf (vu-mac *u*) 2)
+(let ((s0 (vu-stalls *u*)))
+  (put-program (list (list +lnop+ (uw :dest 12 :ft 11 :fs 10 :fd 12 :op #x2C))
+                     (list (lw-fmand 1 3) (uw :e 1 :dest 12 :ft 12 :fs 12 :fd 13 :op #x28)) (list +lnop+ (uw))))
+  (vu-run *u* 0)
+  (check "a read of an FMAC's lanes waits for them: stalls, the flags then" (list (- (vu-stalls *u*) s0) (vis 1)) '(3 (#x48))))
+(setf (vu-mac *u*) 2)
+(let ((s0 (vu-stalls *u*)))
+  (put-program (list (list +lnop+ (uw :dest 12 :ft 11 :fs 10 :fd 12 :op #x2C))
+                     (list (lw-fmand 1 3) (uw :e 1 :dest 1 :ft 12 :fs 12 :fd 13 :op #x28)) (list +lnop+ (uw))))
+  (vu-run *u* 0)
+  (check "a read of other lanes does not wait" (list (- (vu-stalls *u*) s0) (vis 1)) '(0 (2))))
+;; an FDIV issued while one is on its way waits for it (6 cycles); the MULQ after it takes the first's 8
+(setf (vu-q *u*) (f 2))
+(let ((s0 (vu-stalls *u*)))
+  (put-program (list (list (lw-div 1 3 2 0) (uw)) (list (lw-div 1 0 2 3) (uw)) (list +lnop+ (uw-mulq 13 1))
+                     (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
+  (vu-run *u* 0)
+  (check "FDIV waits for FDIV: stalls, MULQ after it, Q at the end"
+         (list (- (vu-stalls *u*) s0) (fv *u* 13 0) (bits-f32 (vu-q *u*))) '(6 8.0 0.5)))
+;; a branch whose pair stalls reads the VI new: IADDIU vi1 = 5 beside the SUB, the IBEQ beside the ADD that
+;; waits for it: not taken
+(setf (aref (vu-vi *u*) 1) 0 (aref (vu-vi *u*) 2) 0)
+(put-program (list (list (lw-iaddiu 1 0 5) (uw :dest 12 :ft 11 :fs 10 :fd 12 :op #x2C))
+                   (list (lw-ibeq 1 0 2) (uw :dest 12 :ft 12 :fs 12 :fd 13 :op #x28)) (list +lnop+ (uw))
+                   (list (lw-iaddiu 2 0 1) (uw)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
+(vu-run *u* 0)
+(check "a branch whose pair stalls: the new VI" (vis 1 2) '(5 1))
 
 ;;; ---- the VIF -------------------------------------------------------------------------------
 
