@@ -320,20 +320,34 @@
   ;; :finite: the lane cover binds it only to binary64 operands DOUBLE-FACTS
   ;; shows finite (a pair of infinities makes an invalid operation, which
   ;; the bind of one operand cannot see), and the prover leaves its result
-  ;; free where it may be a NaN (prove.lisp's floats).
+  ;; free where it may be a NaN (prove.lisp's floats). An EVEX form with
+  ;; embedded rounding (gen/avx512.lisp: x86-fp's :er) rounds in the mode
+  ;; it names, with no flag and no exception (SAE): its tile is the same
+  ;; primitive in that mode, a form only a build CPU with AVX-512F has
+  ;; (X86-FORM-HOST-P).
 
   (defun x86-reset-mxcsr-form (x)
     "X, a float form's semantics, with each x86-fp and x86-fp-fma (fp.lisp)
-     as its IEEE primitive in round to nearest even"
+     as its IEEE primitive in round to nearest even, or in the mode an EVEX
+     form's embedded rounding (:er) names"
     (cond ((or (atom x) (eq (car x) 'quote)) x)
           ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP"))
-           (destructuring-bind (op fmt args) (cdr x)
-             `(,op ,fmt :rne ,@(mapcar #'x86-reset-mxcsr-form args))))
+           (destructuring-bind (op fmt args &key (er :rne)) (cdr x)
+             `(,op ,fmt ,er ,@(mapcar #'x86-reset-mxcsr-form args))))
           ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-FMA"))
            (destructuring-bind (fmt (a b c) &rest opts) (cdr x)
-             (let ((a (x86-reset-mxcsr-form a)) (b (x86-reset-mxcsr-form b)) (c (x86-reset-mxcsr-form c)))
-               `(ffma ,fmt :rne ,(if (member :negate-product opts) `(fneg ,fmt ,a) a) ,b
+             (let ((a (x86-reset-mxcsr-form a)) (b (x86-reset-mxcsr-form b)) (c (x86-reset-mxcsr-form c))
+                   (er (or (second (member :er opts)) :rne)))
+               `(ffma ,fmt ,er ,(if (member :negate-product opts) `(fneg ,fmt ,a) a) ,b
                       ,(if (member :negate-addend opts) `(fneg ,fmt ,c) c)))))
+          ;; a conversion between formats, and one of an integer: fcvt and int-to-f (a NaN converted is
+          ;; x86's quieted one with its payload, which a :finite tile leaves free)
+          ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-CVT"))
+           (destructuring-bind (to from (a) &key (er :rne)) (cdr x)
+             `(fcvt ,to ,from ,er ,(x86-reset-mxcsr-form a))))
+          ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-FROM-INT"))
+           (destructuring-bind (to (i) &key (er :rne)) (cdr x)
+             `(int-to-f ,to ,er ,(x86-reset-mxcsr-form i))))
           ((symbolp (car x)) (cons (car x) (mapcar #'x86-reset-mxcsr-form (cdr x))))
           (t (mapcar #'x86-reset-mxcsr-form x))))
 
@@ -369,6 +383,149 @@
                                           :params (mapcar #'first params) :okinds (mapcar (constantly :v128) params)
                                           :body (cdr (assoc (first dest) env)) :lanes lanes :finite t)
                                     out))))))))))))
+
+  ;; ---- scalar float tiles ---------------------------------------------------------
+  ;; A scalar float form (ADDSD, VFMADD213SS, CVTSD2SS, CVTSI2SD) computes
+  ;; the low lane of its xmm result from its sources' low lanes. Its tile is
+  ;; of kind :f64 or :f32, a binary64 or binary32 value in the low lane of an
+  ;; xmm register (the bits above are not the value's), from operands of the
+  ;; same kinds (:i64, a GPR, for an integer source), under MXCSR's reset
+  ;; value as the lane tiles are (above): the IEEE primitive in :rne, or in
+  ;; the mode an EVEX form's embedded rounding names; :finite as they are. A
+  ;; guest's scalar float held in an xmm register (a PPU FPR) is that lane.
+  ;; An EVEX form is a tile only where the build CPU has AVX-512F
+  ;; (X86-FORM-HOST-P): code made for a CPU without it never holds one.
+
+  (defparameter *x86-scalar-float-ops* '(fadd fsub fmul ffma fdiv fsqrt fcvt int-to-f)
+    "the primitives a scalar float tile's body computes")
+
+  (defun x86-float-kind (w)
+    "the kind of a W-bit float in an xmm register's low lane, or nil"
+    (case w (64 :f64) (32 :f32) (t nil)))
+
+  (defun x86-fp-form-left-p (x)
+    "does X still hold one of fp.lisp's forms (x86-fp-to-int: no reset form for it)?"
+    (cond ((symbolp x) (let ((n (symbol-name x))) (and (>= (length n) 6) (string= (subseq n 0 6) "X86-FP"))))
+          ((consp x) (and (not (eq (car x) 'quote)) (some #'x86-fp-form-left-p x)))
+          (t nil)))
+
+  (defun x86-scalar-rename (e vecs)
+    "E, a lane's bits whose xmm operands VECS appear as (bit-field v 0 w), with each
+     such field the variable V -> E and an alist (v . w); throws NOT-LANES for an
+     operand read at another position, or at two widths"
+    (let ((widths nil))
+      (labels ((walk (x)
+                 (cond ((atom x) (if (member x vecs) (throw 'not-lanes nil) x))
+                       ((eq (car x) 'quote) x)
+                       ((and (eq (car x) 'bit-field) (member (second x) vecs))
+                        (unless (and (eql (third x) 0) (x86-float-kind (fourth x))) (throw 'not-lanes nil))
+                        (let ((seen (assoc (second x) widths)))
+                          (cond ((null seen) (push (cons (second x) (fourth x)) widths))
+                                ((/= (cdr seen) (fourth x)) (throw 'not-lanes nil))))
+                        (second x))
+                       (t (cons (car x) (mapcar #'walk (cdr x)))))))
+        (let ((body (walk e)))
+          (values body widths)))))
+
+  (defun x86-scalar-float-tile (f)
+    "form F's scalar float tile (above), or nil: F a scalar form (an SD or SS
+     mnemonic: a packed one computes the other lanes too) of xmm operands of 128
+     bits and GPR ones (an integer source), whose result's low 64 or 32 bits are
+     a float primitive of its operands' low lanes"
+    (let* ((ops (isa.x86:x86f-operands f))
+           (m (isa.x86::x86-mnemonic f))
+           (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
+           (vecs (mapcar #'first (remove-if-not #'x86-vec-operand-p ops)))
+           (gprs (loop for o in ops when (eq (x86-operand-kind o) :i64) collect (cons (first o) (fourth o)))))
+      (when (and dest (x86-vec-operand-p dest) (> (length m) 2)
+                 (member (subseq m (- (length m) 2)) '("sd" "ss") :test #'string=)
+                 (every (lambda (o) (or (x86-vec-operand-p o) (eq (x86-operand-kind o) :i64))) ops))
+        (catch 'not-lanes
+          (let* ((*x86-lane-memo* (make-hash-table :test 'eq))
+                 (forms (x86-reset-mxcsr-form (isa.x86:x86f-body f)))
+                 (env (x86-dag-run forms (mapcar (lambda (o) (cons (first o) (first o))) ops)))
+                 (e (cdr (assoc (first dest) env))))
+            ;; nothing written but the destination
+            (dolist (o ops)
+              (unless (or (eq o dest) (eq (cdr (assoc (first o) env)) (first o))) (throw 'not-lanes nil)))
+            ;; the result's low 64 bits, else its low 32 (a single's form leaves the next 32 its source's)
+            (dolist (w '(64 32))
+              (let ((tile
+                      (catch 'not-lanes
+                        (let ((lane (simp (x86-lane-field e 0 w vecs gprs))))
+                          (when (and (mentions-p lane *x86-scalar-float-ops*) (not (x86-fp-form-left-p lane))
+                                     (not (free-flags-p lane)) (not (mentions-name-p lane "UNDEFINED")))
+                            (multiple-value-bind (body widths) (x86-scalar-rename lane vecs)
+                              (let ((params (append (remove-if-not (lambda (v) (assoc v widths)) vecs)
+                                                    (remove-if-not (lambda (g) (mentions-p body (list g)))
+                                                                   (mapcar #'car gprs)))))
+                                (list :op (isa.x86:x86f-name f) :rkind (x86-float-kind w)
+                                      :params params
+                                      :okinds (mapcar (lambda (p) (if (assoc p widths)
+                                                                      (x86-float-kind (cdr (assoc p widths)))
+                                                                      :i64))
+                                                      params)
+                                      ;; a primitive's value has its format's width: no wrap of it
+                                      :body (let ((b (simp body)))
+                                              (if (and (consp b) (eq (car b) 'wrap) (eql (second b) w) (consp (third b))
+                                                       (member (car (third b)) *x86-scalar-float-ops*))
+                                                  (third b)
+                                                  b))
+                                      ;; a NaN x86 makes otherwise (an integer converted makes none)
+                                      :finite (and (mentions-p body '(fadd fsub fmul ffma fdiv fsqrt fcvt)) t)))))))))
+                (when tile (return tile)))))))))
+
+  (defvar *x86-scalar-float-tiles* nil "((form list . host features) . the tiles): X86-SCALAR-FLOAT-TILES' answer for those")
+
+  (defun x86-scalar-float-tiles ()
+    "the scalar float tiles (above) of the forms the build CPU runs and the cost model prices"
+    (let ((key (cons isa.x86::*x86-form-list* (isa.x86:x86-host-features))))
+      (unless (equal (car *x86-scalar-float-tiles*) key)
+        (setq *x86-scalar-float-tiles*
+              (cons key
+                    (loop for f in (isa.x86:x86-form-list)
+                          for tl = (and (isa.x86:x86f-float f) (null (isa.x86:x86f-unread f)) (isa.x86:x86f-body f)
+                                        (eql (isa.x86:x86f-vlen f) 128)
+                                        (isa.x86:x86-form-host-p f)
+                                        (isa.x86::x86-form-cost-units (isa.x86:x86f-name f))
+                                        (x86-scalar-float-tile f))
+                          when tl collect tl))))
+      (cdr *x86-scalar-float-tiles*)))
+
+  ;; ---- scalar floats on general registers ---------------------------------------------
+  ;; A guest's float register that is a 64-bit leaf (a PPU FPR, an :i64 the
+  ;; state holds between instructions) reaches a scalar float tile through
+  ;; general registers: X86-SCALAR-GPR-TILES makes each scalar float tile an
+  ;; :i64 one, (:xmm FORM), the same body over the operands' bits (a single's
+  ;; operand its low 32), which the emitter computes as VMOVQ (VMOVD for a
+  ;; single) of each float operand into a scratch XMM register, the form, and
+  ;; VMOVQ (VMOVD) of its result back (src/rec/gen.lisp, XMM-NODE); its price
+  ;; is theirs (X86-COST). Values stay in the kinds the cover already has,
+  ;; and a float value's tests and choices are integer ones on its bits.
+
+  (defun x86-gpr-float-body (body params widths)
+    "BODY of a scalar float tile over PARAMS read from general registers: a
+     single's operand (width 32) the low 32 bits of its register"
+    (sublis (loop for p in params for w in widths when (eql w 32) collect (cons p `(wrap 32 ,p))) body))
+
+  (defvar *x86-scalar-gpr-tiles* nil "((form list . host features) . the tiles): X86-SCALAR-GPR-TILES' answer")
+
+  (defun x86-scalar-gpr-tiles ()
+    "the scalar float tiles on general registers (above): :widths, each operand's
+     float width (64, 32) or nil for an integer one, :rwidth the result's"
+    (let ((key (cons isa.x86::*x86-form-list* (isa.x86:x86-host-features))))
+      (unless (equal (car *x86-scalar-gpr-tiles*) key)
+        (setq *x86-scalar-gpr-tiles*
+              (cons key
+                    (loop for tl in (x86-scalar-float-tiles)
+                          for params = (getf tl :params)
+                          for widths = (mapcar (lambda (k) (case k (:f64 64) (:f32 32) (t nil))) (getf tl :okinds))
+                          collect (list :op (list :xmm (getf tl :op)) :rkind :i64 :params params
+                                        :okinds (mapcar (constantly :i64) params)
+                                        :body (x86-gpr-float-body (getf tl :body) params widths)
+                                        :widths widths :rwidth (if (eq (getf tl :rkind) :f64) 64 32)
+                                        :finite (getf tl :finite))))))
+      (cdr *x86-scalar-gpr-tiles*)))
 
   (defun x86-finite-p (x)
     "is X, a binary64 lane, known finite (DOUBLE-FACTS: its exponent never 2047)?"
@@ -448,10 +605,10 @@
   (defun x86-finite-bind (outer)
     "a bind target that refuses a float tile's (:finite) operand of 64 bits
      not known finite (X86-FINITE-P), and one of 32 (no facts of a single
-     yet); OUTER otherwise"
+     yet), a lane's or a scalar's (:f64, :f32); OUTER otherwise"
     (lambda (tile var kind sub)
-      (cond ((and (getf tile :finite) (eq kind :lane64) (not (x86-finite-p sub))) :reject)
-            ((and (getf tile :finite) (eq kind :lane32)) :reject)
+      (cond ((and (getf tile :finite) (member kind '(:lane64 :f64)) (not (x86-finite-p sub))) :reject)
+            ((and (getf tile :finite) (member kind '(:lane32 :f32))) :reject)
             (outer (funcall outer tile var kind sub))
             (t sub))))
 

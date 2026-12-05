@@ -363,6 +363,19 @@ A pair passes only what it leaves out: the PowerPC its slots without FPSCR
 and VSCR, and its FPRs under the name the recompiler knows (`:fpr-compat`).
 State the pair names no leaf for makes the instruction not native.
 
+**Seeds.** A pair may name fields of slots it leaves out that a machine
+declares a value of (`guest-search :seeds`; the PPU's `*ppu-seeds*`:
+FPSCR[RN], 0 at reset and in the games seen). An instruction whose writes
+read such a slot only through the field is searched with the field folded
+to its value (`guest-seeded-effects`: the mode its float operations take
+becomes `:rne`), and its variant carries the guard `(seed fpscr 0 2 0)`
+after its field tests. The emitter tests the field when the instruction runs
+and the interpreter takes it where the field differs (docs/rec.md). The
+proof runs on the folded effects; the samples start from the reset state,
+whose field must hold the seed (`verify-guest-variant` stops with both
+values when it does not). This is Liz's reading (a) of the seeds: a test
+per instruction, no block specialized and no cache key changed.
+
 **A declared space.** A guest's `(wmem-read n a)` (the wide space) and
 `(smem-read n a BITS)` (a space of 2^BITS bytes in the state) become the
 host's `(x86-smem n (wrap BITS a) SPACE)` and `(x86-sstore ...)`
@@ -507,6 +520,35 @@ indefinite NaN may give another. The lane cover binds a `:finite` tile only
 to binary64 operands `double-facts` shows finite (`x86-finite-bind`: a pair
 of infinities is an invalid operation the bind of one operand cannot see),
 never to a whole register or a single lane (no facts of a single yet).
+
+**Scalar floats** (`x86-scalar-float-tiles`). A scalar float form (ADDSD,
+VFMADD213SS, CVTSD2SS, CVTSI2SD) computes its result's low lane from its
+sources' low lanes: its tile is of kind `:f64` or `:f32`, a float in an
+xmm register's low lane, from operands of those kinds (`:i64` for an
+integer source), the same reset form as the lanes' (conversions as `fcvt`
+and `int-to-f`), `:finite` where x86 makes another NaN. An EVEX form with
+embedded rounding (src/isa/x86/README.md, "EVEX") rounds in the mode it
+names: `vaddsd.xmm.xmm.xmm.rz-sae` is `(fadd :f64 :rtz src1 src2)`, the
+directed roundings a guest's FPSCR or FPCR asks for in one instruction.
+Its forms need AVX-512F, so they are tiles only where the build CPU has it
+(`x86-form-host-p`; `cmake/hostcpu.c` reads it with the OS's AVX-512
+state): `isel_x86scalar` lists the tiles under every feature, then under
+a CPU without AVX-512F, which has none of an EVEX form and the rest the
+same. No pair covers with them yet: the PPU's FPRs and FPSCR are the next
+user (an FPR held in an xmm register). `isel_ppu_floats` is that work's
+yardstick: for each PPU float instruction of an hle build (the kit's), whether
+the pair takes it (today it does not take one that reads FPSCR, which it leaves
+out of its slots) and, with FPSCR[RN] folded to 0 as a seed would, the parts of
+the FPR's value the cover has nothing for (the primitives at `:i64`, the NaN
+paths' `fquiet`, a single's round to odd).
+
+A guest float register that is a 64-bit leaf (a PPU FPR, which the state
+holds between instructions) reaches those tiles through general registers:
+`x86-scalar-gpr-tiles` makes each one an `:i64` tile `(:xmm form)`, the same
+body over its operands' bits, priced with a VMOVQ (VMOVD for a single) of each
+float operand into an XMM register and one of the result back, which the
+emitter writes (src/rec/gen.lisp, `xmm-node`). A value's tests and choices
+stay integer ones on its bits.
 
 A 32-bit lane map computed through binary64 (the SPU's singles: `spu-wide`,
 the operation, `spu-narrow`) is covered in 64-bit lanes

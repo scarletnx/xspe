@@ -1,0 +1,88 @@
+simp of modes as codes: (fadd :f64 :rup a b) (fcvt :f32 :f64 :rtz a) (fflags fmul :f64 :rdn a b)
+fadd: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (wrap 64 (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frb))))
+    (fadd :f64 :rne (:fpr fra) (:fpr frb))
+fadds: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (logand (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frb))) 18446744073172680704)
+    (fflags fadd :f64 :rtz (:fpr fra) (:fpr frb))
+    (fadd :f64 :rtz (:fpr fra) (:fpr frb))
+    (fadd :f64 :rne (:fpr fra) (:fpr frb))
+fsub: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (wrap 64 (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frb))))
+    (fsub :f64 :rne (:fpr fra) (:fpr frb))
+fsubs: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (logand (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frb))) 18446744073172680704)
+    (fflags fsub :f64 :rtz (:fpr fra) (:fpr frb))
+    (fsub :f64 :rtz (:fpr fra) (:fpr frb))
+    (fsub :f64 :rne (:fpr fra) (:fpr frb))
+fmul: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (wrap 64 (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frc))))
+    (fmul :f64 :rne (:fpr fra) (:fpr frc))
+fmuls: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (logand (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frc))) 18446744073172680704)
+    (fflags fmul :f64 :rtz (:fpr fra) (:fpr frc))
+    (fmul :f64 :rtz (:fpr fra) (:fpr frc))
+    (fmul :f64 :rne (:fpr fra) (:fpr frc))
+fdiv: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (wrap 64 (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frb))))
+    (fdiv :f64 :rne (:fpr fra) (:fpr frb))
+fdivs: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (logand (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (:fpr frb))) 18446744073172680704)
+    (fflags fdiv :f64 :rtz (:fpr fra) (:fpr frb))
+    (fdiv :f64 :rtz (:fpr fra) (:fpr frb))
+    (fdiv :f64 :rne (:fpr fra) (:fpr frb))
+fsqrt: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (wrap 64 (fquiet :f64 (:fpr frb)))
+    (fsqrt :f64 :rne (:fpr frb))
+fmadd: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (wrap 64 (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (if (fnan-p :f64 (:fpr frb)) (:fpr frb) (:fpr frc)))))
+    (ffma :f64 :rne (:fpr fra) (:fpr frc) (:fpr frb))
+fmadds: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (logand (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (if (fnan-p :f64 (:fpr frb)) (:fpr frb) (:fpr frc)))) 18446744073172680704)
+    (fflags ffma :f64 :rtz (:fpr fra) (:fpr frc) (:fpr frb))
+    (ffma :f64 :rtz (:fpr fra) (:fpr frc) (:fpr frb))
+    (ffma :f64 :rne (:fpr fra) (:fpr frc) (:fpr frb))
+fmsub: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (wrap 64 (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (if (fnan-p :f64 (:fpr frb)) (:fpr frb) (:fpr frc)))))
+    (ffma :f64 :rne (:fpr fra) (:fpr frc) (logxor (:fpr frb) 9223372036854775808))
+fnmadd: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (ffma :f64 :rne (:fpr fra) (:fpr frc) (:fpr frb))
+    (wrap 64 (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (if (fnan-p :f64 (:fpr frb)) (:fpr frb) (:fpr frc)))))
+fnmsubs: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (logand (fquiet :f64 (if (fnan-p :f64 (:fpr fra)) (:fpr fra) (if (fnan-p :f64 (:fpr frb)) (:fpr frb) (:fpr frc)))) 18446744073172680704)
+    (fflags ffma :f64 :rtz (:fpr fra) (:fpr frc) (logxor (:fpr frb) 9223372036854775808))
+    (ffma :f64 :rtz (:fpr fra) (:fpr frc) (logxor (:fpr frb) 9223372036854775808))
+    (ffma :f64 :rne (:fpr fra) (:fpr frc) (logxor (:fpr frb) 9223372036854775808))
+frsp: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (logand (fquiet :f64 (:fpr frb)) 18446744073172680704)
+    (fcvt :f32 :f64 :rne (:fpr frb))
+fctiwz: the pair takes it: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (fcvt-to-int :f64 :rtz (:fpr frb) -2147483648 2147483647)
+fcfid: the pair takes it under its seed: (:fpr frt)
+  with FPSCR[RN] = 0: covered
+fmr: the pair takes it: (:fpr frt)
+  with FPSCR[RN] = 0: covered
+fneg: the pair takes it: (:fpr frt)
+  with FPSCR[RN] = 0: covered
+fabs: the pair takes it: (:fpr frt)
+  with FPSCR[RN] = 0: covered
+fsel: the pair takes it: (:fpr frt)
+  with FPSCR[RN] = 0: these parts have no cover
+    (fle :f64 0 (:fpr fra))
+[exit 0]
