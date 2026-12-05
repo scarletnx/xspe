@@ -83,8 +83,31 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_blcopy.out -P ${maxwell_t}/bxref.cmake)
     set_tests_properties(maxwell_blcopy_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+# the texture headers and samplers (tex.lisp, gen/tex.lisp): hand-built words, their fields and the abstract state's
+# units; txref.c prints ScarletNX's tic_decode and tsc_decode of the same words (with a checkout), which must give the
+# lines of maxwell_tex.out before "kit:"
+xspe_eval_test(maxwell_tex ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/tex.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME maxwell_tex_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${maxwell_t}/txref.c -DLISP=${maxwell_t}/tex.lisp
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/txref
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_tex.out -P ${maxwell_t}/txref.cmake)
+    set_tests_properties(maxwell_tex_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
+# the block linear detile shader (src/present/detile.lisp from mx-bl-offset, present_mxdetile on the device) against
+# ScarletNX's blocklinear.glsl run on the CPU through its glsl.hpp, for the same surfaces (with a checkout and clang++)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    find_program(XSPE_CXX NAMES clang++)
+    if(XSPE_CXX)
+        add_test(NAME maxwell_detile_scarletnx
+            COMMAND ${CMAKE_COMMAND} -DCXX=${XSPE_CXX} -DSRC=${maxwell_t}/dtref.cpp -DSCARLETNX=${XSPE_SCARLETNX_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dtref -DGOLDEN=${XSPE_GOLDEN_DIR}/present_mxdetile.out
+                -P ${maxwell_t}/dtref.cmake)
+        set_tests_properties(maxwell_detile_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    endif()
+endif()
 # the committed class tables (src/isa/maxwell/gen/methods.lisp), formats (gen/formats.lisp) and QMD fields
-# (gen/qmd.lisp) against a fresh
+# (gen/qmd.lisp), texture header and sampler fields (gen/tex.lisp) against a fresh
 # run of tools/mxgen on the pinned open-gpu-doc (XSPE_REGEN)
 if(XSPE_REGEN AND TARGET mxgen)
     add_test(NAME maxwell_regen
@@ -101,5 +124,10 @@ if(XSPE_REGEN AND TARGET mxgen)
         COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;--qmd;-o;@OUT@;${XSPE_MXGEN_QMD_ARGS}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen-qmd/qmd.lisp
             -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/qmd.lisp
+            -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
+    add_test(NAME maxwell_tex_regen
+        COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;--tex;-o;@OUT@;${XSPE_MXGEN_TEX_ARGS}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen-tex/tex.lisp
+            -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/tex.lisp
             -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
 endif()

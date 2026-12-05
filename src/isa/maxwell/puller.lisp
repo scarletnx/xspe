@@ -126,7 +126,7 @@
 (defun mx-say-once (bit)
   "T the first time message BIT comes. The bits: 1 to 8 the puller's, 9 and 10 m3d.lisp's, 11 dma.lisp's, 12 to 16
    the refusals (MX-REFUSE-ONCE), 32 to 41 and 47 draw.lisp's, 42 to 44 blit.lisp's, 45 compute.lisp's,
-   46 src/sys/nx/gpuvk.lisp's"
+   46 and 56 to 60 src/sys/nx/gpuvk.lisp's, 48 to 55 tex.lisp's"
   (declare (type (unsigned-byte 8) bit))
   (if (logbitp bit *mx-said*) nil (progn (setq *mx-said* (logior *mx-said* (ash 1 bit))) t)))
 
@@ -144,11 +144,17 @@
     (declare (type (unsigned-byte 64) cpu))
     (if (= cpu 0) (progn (mx-unmapped gva) 0) (wmem-read 32 (ldb (byte 39 0) cpu)))))
 
+(defun mx-wrote (gva bytes)
+  "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
+   presenter's texture cache, src/sys/nx/gpuvk.lisp) defines it again"
+  (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  nil)
+
 (defun mx-write32 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
   (let ((cpu (gmmu-translate gva)))
     (declare (type (unsigned-byte 64) cpu))
-    (if (= cpu 0) (mx-unmapped gva) (wmem-write 32 (ldb (byte 39 0) cpu) v)))
+    (if (= cpu 0) (mx-unmapped gva) (progn (wmem-write 32 (ldb (byte 39 0) cpu) v) (mx-wrote gva 4))))
   nil)
 
 (defun mx-read8 (gva)
@@ -161,7 +167,7 @@
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
   (let ((cpu (gmmu-translate gva)))
     (declare (type (unsigned-byte 64) cpu))
-    (if (= cpu 0) (mx-unmapped gva) (wmem-write 8 (ldb (byte 39 0) cpu) v)))
+    (if (= cpu 0) (mx-unmapped gva) (progn (wmem-write 8 (ldb (byte 39 0) cpu) v) (mx-wrote gva 1))))
   nil)
 
 ;;; ---- channels ------------------------------------------------------------------------------------------------
