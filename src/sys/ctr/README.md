@@ -29,7 +29,7 @@ its keys are not described yet.
 
 | Area | Mode | What |
 |---|---|---|
-| `src/sys/ctr` | always | memory map (`params.lisp`); page states and FCRAM's pages, `ctr-paddr->vaddr` (`mem.lisp`); loader (`loader/`: BLZ, NCCH and ExeFS, CIA, NCSD, 3DSX, SMDH, the RomFS's place, the process's start); CPU run loop and the SVC (`cpu.lisp`); the GPU's registers, GX commands and LCDs (`gpu.lisp`, `gpulcd.lisp`), its triangles through the presenter (`gpuvk.lisp`); entry (`main.lisp`) |
+| `src/sys/ctr` | always | memory map (`params.lisp`); page states, FCRAM's pages and their aliases, `ctr-paddr->vaddr` (`mem.lisp`); loader (`loader/`: BLZ, NCCH and ExeFS, CIA, NCSD, 3DSX, SMDH, the RomFS's place, the process's start); CPU run loop and the SVC (`cpu.lisp`); the GPU's registers, GX commands and LCDs (`gpu.lisp`, `gpulcd.lisp`), its triangles through the presenter (`gpuvk.lisp`); entry (`main.lisp`) |
 | `src/sys/ctr/kernel` | hle | Horizon's kernel: SVCs, threads, synchronization objects, handles, memory, and the CTR IPC with the services (`ipc/`, `service/`) |
 
 `XSPE_MODE=lle` (`XSPE_MACHINE_HLE_AREAS`) leaves the kernel out. The machine then loads the
@@ -50,13 +50,16 @@ is ready. A frame is a vblank, 1/60 s of that clock.
 ## Memory
 
 The application's virtual space is the core's flat 4 GiB, as `params.lisp` lays it out.
-The flat space has no aliases, but the console maps every FCRAM page twice: at its mapping and
-in the linear heap. The machine keeps the linear heap's pages at the bottom of the
-application's region and other mappings' pages at its top. A physical address of the latter
-leads to the virtual address it is mapped at (`ctr-paddr->vaddr`).
+The console maps every FCRAM page twice: at its mapping and in the linear heap. The machine
+describes it with the core's flat aliases (`host-fmem-share`, `host-fmem-alias`): FCRAM at the
+linear base is one memory, and each mapping of its pages (code, stack, heap, a memory block)
+is an alias of their linear addresses. The page table keeps the FCRAM page behind each page
+below `#x20000000`, and a state load makes the aliases again from it (`mem-realias`).
 
-What needs a true alias is refused by name: `ControlMemory` MAP and UNMAP, and a memory block
-mapped at a second address.
+`ControlMemory` MAP and UNMAP (16 pairs at a time) and a memory block mapped at a second
+address (8 such mappings at a time) are aliases of the same pages, as ScarletNX's kernel does
+them. So each FCRAM page is at its linear address, and a physical address leads there
+(`ctr-paddr->vaddr`).
 
 ## IPC and the services
 

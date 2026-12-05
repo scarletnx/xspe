@@ -253,6 +253,15 @@ static inline uint64_t CTIL_N(mem_room)(uint32_t ea) { return ea > CTIL_MEM_TOP 
 uint64_t CTIL_N(host_mem_hash)(uint32_t ea, uint32_t bytes);
 /* BYTES of guest memory at EA become zero (src/core/mem.lisp) */
 void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes);
+/* two views of the same pages of guest memory (src/core/mem.lisp, HOST-FMEM-ALIAS): host_fmem_share makes the
+ * size bytes at from one memory with no file behind it, mapped there; host_fmem_alias maps the part of a shared
+ * memory at from at to as well (from not in one: it becomes a shared memory of its own), until host_fmem_unalias
+ * gives to pages of its own again, zeroed. Each argument is on a page; a size of 0 does nothing. At most
+ * CTIL_FMEM_ALIASES ranges are shared in a run. A state load forgets them all: guest memory is mapped again */
+#define CTIL_FMEM_ALIASES 16
+void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size);
+void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size);
+void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size);
 
 static inline uint8_t CTIL_N(host_mem_read8)(uint32_t ea) { return *CTIL_N(mem_at)(ea); }
 static inline void CTIL_N(host_mem_write8)(uint32_t ea, uint8_t v) { *CTIL_N(mem_at)(ea) = v; }
@@ -394,7 +403,7 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz);
  * bits before the access. Its accesses are little-endian. */
 extern uint8_t *CTIL_N(wmem);
 void CTIL_N(host_wmem_reserve)(uint8_t bits);
-/* two views of the same pages (src/sys/horizon/alias.lisp, HOST-WMEM-ALIAS): the size bytes at to are
+/* two views of the same pages (src/core/mem.lisp, HOST-WMEM-ALIAS): the size bytes at to are
  * the pages at from until host_wmem_unalias, which gives to pages of its own again, zeroed. Each argument is on
  * a page. The pages at from become one memory with no file behind it, mapped at both places; at most
  * CTIL_WMEM_ALIASES ranges are from of an alias in a run */
