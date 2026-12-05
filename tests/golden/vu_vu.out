@@ -149,6 +149,10 @@ ok branch the pair after IADDIU: the old VI
 ok branch two pairs after: the new VI
 ok branch after a chain of IADDIU: the VI from before the chain
 ok branch the pair after FMAND: the new VI
+ok a read of an FMAC's lanes waits for them: stalls, the flags then
+ok a read of other lanes does not wait
+ok FDIV waits for FDIV: stalls, MULQ after it, Q at the end
+ok a branch whose pair stalls: the new VI
 ok unpack v4-32
 ok unpack v2-16 signed
 ok unpack s-8 unsigned
