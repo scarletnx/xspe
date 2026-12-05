@@ -5,12 +5,15 @@
 # engines' methods (3D with its macro unit, src/isa/mme; compute, inline to
 # memory, 2D, copy). dispatch.lisp comes after every file that defines
 # methods. gen/methods.lisp (the classes' methods, from NVIDIA's
-# open-gpu-doc), gen/qmd.lisp (the compute launch descriptor's fields)
-# and gen/formats.lisp (the formats and their blocks) are made
-# by tools/mxgen and committed (tools/mxgen/CMakeLists.txt).
+# open-gpu-doc), gen/qmd.lisp (the compute launch descriptor's fields),
+# gen/formats.lisp (the formats and their blocks) and gen/gmmu.lisp (the
+# GMMU's entries, from nvgpu) are made by tools/mxgen and committed
+# (tools/mxgen/CMakeLists.txt). params.lisp has the bounds the build fixes.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/params.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/syncpt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gob.lisp

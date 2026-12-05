@@ -6,7 +6,15 @@
 # (ctil --eval, golden output).
 set(maxwell_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(maxwell_puller ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/puller.lisp)
+# the same in an hle build (hlebuild.lisp, right after core): the GPU's page tables in the sparse form
+xspe_eval_test(maxwell_puller_hle ${XSPE_CORE} ${maxwell_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL}
+    ${maxwell_t}/puller.lisp)
 xspe_eval_test(maxwell_engines ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/engines.lisp)
+# the GPU's page tables (mmu.lisp on src/core/pt.lisp, gen/gmmu.lisp): the fine form with no build model, its PDE
+# and PTE words against nouveau's; the sparse form in an hle build
+xspe_eval_test(maxwell_gmmu ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/gmmu.lisp)
+xspe_eval_test(maxwell_gmmu_hle ${XSPE_CORE} ${maxwell_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL}
+    ${maxwell_t}/gmmu.lisp)
 # the block linear layout (src/isa/maxwell/gob.lisp): a GOB's offsets and random surfaces' bytes, against the lines
 # blref.c prints from ScarletNX's block linear code (with XSPE_REGEN and a checkout, as the *_regen tests are)
 xspe_eval_test(maxwell_blocklinear ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/blocklin.lisp)
@@ -101,5 +109,11 @@ if(XSPE_REGEN AND TARGET mxgen)
         COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;--qmd;-o;@OUT@;${XSPE_MXGEN_QMD_ARGS}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen-qmd/qmd.lisp
             -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/qmd.lisp
+            -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
+    # the GMMU's entries (gen/gmmu.lisp) against a fresh run on the pinned nvgpu
+    add_test(NAME maxwell_gmmu_regen
+        COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;--gmmu;-o;@OUT@;${XSPE_MXGEN_GMMU_ARGS}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen-gmmu/gmmu.lisp
+            -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/gmmu.lisp
             -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
 endif()
