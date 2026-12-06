@@ -61,10 +61,8 @@
   (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0)))
 
 (defun machine-size () (+ 960 (* 65536 544)))
-(defun machine-loaded () (apply-options) (rec-reset-if-any) nil)
-(defun machine-frames () *dsp-vblanks*)
-(defun machine-insns () *cpu-insns*)
-(defun machine-clock () (floor *cpu-insns* +insns-per-usec+))
+(define-machine-counters :frames *dsp-vblanks* :insns *cpu-insns* :clock (floor *cpu-insns* +insns-per-usec+)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 (defun machine-peek (address) (declare (type u32 address)) (mem-read 32 address :le))
 
 (defun machine-boot ()
