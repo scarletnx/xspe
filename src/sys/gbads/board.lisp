@@ -15,6 +15,13 @@
 ;;;; bits). The CPU's IRQ line is IME on and IE AND IF not zero, in the bits
 ;;;; +IRQ-MASK+ keeps (the GBA's 14).
 ;;;;
+;;;; A board of +BOARD-CPUS+ CPUs (the DS's ARM9 and ARM7) gives each its own
+;;;; controller and its own four timers (timers.lisp). *IME*, *IE* and *IF*
+;;;; are the running CPU's (*RUNNING-CPU*: 0 the first, the GBA's only one);
+;;;; BOARD-CPU-SWITCH keeps them for the CPU that stops and takes the other's.
+;;;; A device raises an interrupt on its CPU (BOARD-IRQ-RAISE-CPU), which
+;;;; lands in that CPU's kept bits when another runs.
+;;;;
 ;;;; The hooks at the end are the machine's (bus.lisp, io.lisp, sched.lisp)
 ;;;; and its HLE BIOS's (bios/): each file defines them again. Their versions
 ;;;; here are what a build without them does.
@@ -30,8 +37,15 @@
 
 (declaim (type arm *cpu*))
 (defparameter *cpu* (make-arm))
+;; a board's second CPU, the DS's ARM7 that runs its program (src/sys/nds/arm7cpu.lisp)
+(defmacro define-second-cpu ()
+  (when (> +board-cpus+ 1) '(progn (declaim (type arm *arm7*)) (defparameter *arm7* (make-arm)))))
+(define-second-cpu)
 
-(defmacro gr (n) "register N of the CPU" `(aref (arm-r *cpu*) ,n))
+;; the running CPU's state (*RUNNING-CPU*, below): what the BIOS's code and the privileged state's calls work on
+(defmacro running-arm () (if (= +board-cpus+ 1) '*cpu* '(if (= *running-cpu* 0) *cpu* *arm7*)))
+
+(defmacro gr (n) "register N of the running CPU" `(aref (arm-r (running-arm)) ,n))
 
 ;;; ---- the clock and the events ----------------------------------------------------------------------------
 
@@ -75,11 +89,34 @@
 (defparameter *ie* 0)
 (defparameter *if* 0)
 
-(defun board-irq-raise (bit)
-  "interrupt BIT of IF set (a device's request)"
-  (declare (type u8 bit))
-  (setq *if* (logior *if* (ash 1 bit)))
+(declaim (type u8 *running-cpu*))
+(defparameter *running-cpu* 0)           ; the CPU running, whose IME, IE and IF are *IME*, *IE*, *IF*
+;; each CPU's IME, IE and IF while another runs: 3 words a CPU
+(defmacro define-irq-bank ()
+  `(progn (declaim (type (simple-array u32 (,(* 3 +board-cpus+))) *irq-bank*))
+          (defparameter *irq-bank* (make-array ,(* 3 +board-cpus+) :element-type 'u32 :initial-element 0))))
+(define-irq-bank)
+
+(defun board-cpu-switch (c)
+  "CPU C runs now: the running CPU's IME, IE and IF kept, C's taken"
+  (declare (type u8 c))
+  (let ((o (* 3 *running-cpu*)) (n (* 3 c)))
+    (setf (aref *irq-bank* o) *ime* (aref *irq-bank* (+ o 1)) *ie* (aref *irq-bank* (+ o 2)) *if*)
+    (setq *ime* (aref *irq-bank* n) *ie* (aref *irq-bank* (+ n 1)) *if* (aref *irq-bank* (+ n 2)) *running-cpu* c))
   nil)
+
+(defun board-irq-raise-cpu (c bit)
+  "interrupt BIT of CPU C's IF set (a device's request)"
+  (declare (type u8 c bit))
+  (if (= c *running-cpu*)
+      (setq *if* (logior *if* (ash 1 bit)))
+      (setf (aref *irq-bank* (+ (* 3 c) 2)) (logior (aref *irq-bank* (+ (* 3 c) 2)) (ash 1 bit))))
+  nil)
+
+(defun board-irq-raise (bit)
+  "interrupt BIT of the first CPU's IF set (a device's request)"
+  (declare (type u8 bit))
+  (board-irq-raise-cpu 0 bit))
 
 (defun irq-pending-p ()
   "an interrupt the CPU takes when its CPSR's I bit is clear: IME on and IE AND IF not zero"
@@ -106,7 +143,7 @@
 ;;; ---- the hooks ----------------------------------------------------------------------------------------------
 
 (declaim (notinline io-read io-write cpu-read cpu-write peek board-event bios-call bios-reset bios-say-summary
-                    timer-fifo))
+                    timer-fifo board-run-others))
 (defun io-read (width a) "a register at 04000000h read (io.lisp)" (declare (type u8 width) (type u32 a) (ignore width a)) 0)
 (defun io-write (width a v) "a register written" (declare (type u8 width) (type u32 a v) (ignore width a v)) nil)
 (defun cpu-read (width a) "the CPU's read through the bus (bus.lisp)" (declare (type u8 width) (type u32 a) (ignore width a)) 0)
@@ -125,6 +162,9 @@
 (defun timer-fifo (i)
   "timer I (0 or 1) overflowed: the sound FIFOs it clocks take a sample (the GBA's apu.lisp; the DS has none)"
   (declare (type u8 i) (ignore i))
+  nil)
+(defun board-run-others ()
+  "a board of more than one CPU: the others run up to the first's time, *CYCLES* (cpu.lisp)"
   nil)
 (defun bios-reset () nil)
 (defun bios-say-summary () nil)

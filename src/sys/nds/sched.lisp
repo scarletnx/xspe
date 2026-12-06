@@ -27,6 +27,7 @@
 (defconstant +ev-arm7-tick+ 5)           ; the HLE ARM7's sound driver's tick
 (defconstant +ev-arm7-alarm+ 6)          ; the first of its alarms due
 (defconstant +ev-ipc+ 7)                 ; the ARM7 takes the oldest word the ARM9 sent (io.lisp)
+                                         ; 8-11: the ARM7's timers (base.lisp's +EV-TIMER7+)
 
 ;;; ---- the ARM9's interrupts' bits ----------------------------------------------------------------------------
 
@@ -41,6 +42,17 @@
 (defconstant +irq-card-done+ 19)
 (defconstant +irq-card-ireq+ 20)
 (defconstant +irq-gxfifo+ 21)
+
+;;; ---- the ARM7 run from its program (arm7cpu.lisp): its state, which the bus and the registers read --------
+
+;; the ARM7's state is the board's second CPU's (src/sys/gbads/board.lisp's *ARM7*)
+(declaim (type u8 *arm7-lle* *arm7-bus* *arm7-halted*) (type u64 *arm7-cycles* *arm7-insns*) (type u16 *dispstat7*))
+(defparameter *arm7-lle* 0)              ; 1: the card's ARM7 program runs (the boot's choice, boot.lisp)
+(defparameter *arm7-bus* 0)              ; 1 while the ARM7 runs: the bus is its map (bus7.lisp)
+(defparameter *arm7-halted* 0)
+(defparameter *arm7-cycles* 0)           ; its clock, bus cycles
+(defparameter *arm7-insns* 0)
+(defparameter *dispstat7* 0)             ; the ARM7's DISPSTAT: its interrupts asked for, its VCOUNT match (lcd.lisp)
 
 ;;; ---- the HLE ARM7's hooks: the arm7/ area defines them again ------------------------------------------
 ;;;

@@ -47,11 +47,15 @@
     ((1 2 3 4) (timer-event (- slot 1) at))
     (5 (arm7-tick))
     (6 (arm7-alarm))
-    (t (ipc-event)))
+    (7 (ipc-event))
+    (t (timer-event (- slot 4) at)))         ; 8-11: the ARM7's timers, 4-7
   nil)
 
 (defun board-say-summary ()
   (bios-say-summary)
+  (when (= *arm7-lle* 1)
+    (say 0 "run: ARM7 instructions " (udec *arm7-insns*) ", its registers not described " (udec *io7-unknown*)
+         ", pc " (hex (arm-pc *arm7*) 8) ", halted " (udec *arm7-halted*)))
   (arm7-say-summary)
   (gpu-say-summary)
   (say 0 "run: ARM9 instructions " (udec *insns*) ", frames " (udec *frames*) ", bus cycles " (udec *cycles*)

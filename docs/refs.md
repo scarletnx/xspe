@@ -1099,6 +1099,15 @@ they belong to.
   register layouts, the timing, the BIOS calls) follow GBATEK
   (https://problemkaputt.de/gbatek.htm), which xspe has not read: each is
   marked *(unverified)* where it is used.
+- **[MELONDS]** melonDS, https://github.com/melonDS-emu/melonDS, commit
+  `497aa6cdd26f45f8064b78916b00a773eab4ded7` (2026-11-04),
+  GPL-3.0-or-later, Copyright 2016-2026 melonDS team. For an ARM7 that
+  runs its program: `src/NDS.cpp`'s IPC registers (`ipc.lisp` ports them,
+  its notice kept) and its ARM7 register map (`ARM7IORead`,
+  `ARM7IOWrite`: `io7.lisp` and `bus7.lisp` take the facts); `src/SPI.cpp`
+  (the SPI bus, the power chip, the firmware's flash, the touch screen:
+  `spi.lisp`) and the DS's part of `src/RTC.cpp` (`rtc.lisp`), ported with
+  their notice kept.
 
 ### Nintendo Game Boy Advance (src/sys/gba)
 
