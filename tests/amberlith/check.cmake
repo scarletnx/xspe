@@ -2,8 +2,9 @@
 # tests/amberlith/disc.cmake's hold on the image, before any run: a file whose sha256 is not the one
 # pinned, and one that is not there, each stop it with an error naming the sha256 found and the one
 # pinned, or the file and the one pinned. Then its reading of a run that gives its lines in pieces of
-# 254 bytes (PIECES=1, the PS1's): a line of over 254 bytes in two pieces, and one of exactly 254 in its
-# piece and an empty one, read back as the two cases they are, by a stand-in binary that prints them;
+# 254 bytes (PIECES=1, the PS1's): a line of over 254 bytes in two pieces, one of exactly 254 in its piece
+# and an empty one, and one whose detail has a "[" and no "]", read back as the cases they are, by a
+# stand-in binary that prints them;
 # and with CARDS=1, a run whose binary made no memory card under OUT/fs refused.
 # cmake -DSCRIPT=<disc.cmake> -DOUT=<dir> -P check.cmake
 file(REMOVE_RECURSE ${OUT})
@@ -40,10 +41,12 @@ set(second "${second_head}${name}${second_tail}")
 string(LENGTH "${first}" first_length)
 string(SUBSTRING "${first}" 0 254 first_a)
 string(SUBSTRING "${first}" 254 -1 first_b)
-file(WRITE ${OUT}/pieces.txt "${first_a}\n${first_b}\n${second}\n\n{\"type\":\"summary\",\"passed\":1,\"failed\":1,\"skipped\":0,\"crashed\":0}\n")
+# a detail with a "[" and no "]", as a detail cut at its piece's end has, before the summary
+set(bracket "{\"type\":\"case\",\"suite\":\"s\",\"name\":\"a bracket\",\"tier\":\"none\",\"result\":\"fail\",\"detail\":\"[cut\"}")
+file(WRITE ${OUT}/pieces.txt "${first_a}\n${first_b}\n${second}\n\n${bracket}\n{\"type\":\"summary\",\"passed\":1,\"failed\":2,\"skipped\":0,\"crashed\":0}\n")
 file(WRITE ${OUT}/fakekit "#!/bin/sh\ncat '${OUT}/pieces.txt'\n")
 file(CHMOD ${OUT}/fakekit PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-file(WRITE ${OUT}/want.out "summary: passed=1 failed=1 skipped=0 crashed=0\nfail s: a long line\n")
+file(WRITE ${OUT}/want.out "summary: passed=1 failed=2 skipped=0 crashed=0\nfail s: a long line\nfail s: a bracket\n")
 execute_process(COMMAND ${CMAKE_COMMAND} -DKIT=${OUT}/fakekit -DIMAGE=${OUT}/disc.iso "-DFILES=disc.iso=${found}"
     -DEXPECTED=${OUT}/want.out -DOUT=${OUT}/pieces -DFRAMES=1 -DTIMEOUT=10 -DSUMMARY=1 -DPIECES=1 -P ${SCRIPT}
     RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
@@ -55,7 +58,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -DKIT=${OUT}/fakekit -DIMAGE=${OUT}/dis
     -DEXPECTED=${OUT}/want.out -DOUT=${OUT}/cards -DFRAMES=1 -DTIMEOUT=10 -DSUMMARY=1 -DPIECES=1 -DCARDS=1 -P ${SCRIPT}
     RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 string(REGEX REPLACE "[ \t\r\n]+" " " text "${out}${err}")
-if(rc EQUAL 0 OR NOT text MATCHES "left no ${OUT}/cards/fs/ps1/card1.mcd: it had no memory card")
+if(rc EQUAL 0 OR NOT text MATCHES "left no ${OUT}/cards/fs/ps1/card1.mcd nor ${OUT}/cards/fs/ps2/mcard0.bin: it had no memory card")
     message(FATAL_ERROR "CARDS=1 and no card made: rc ${rc}, no error naming the card:\n${text}")
 endif()
 message("another image: refused naming both sha256; a missing file: refused naming it; lines in pieces of 254: read "

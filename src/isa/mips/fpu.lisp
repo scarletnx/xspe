@@ -73,11 +73,13 @@
     (logior (logand fcr (wrap 32 (lognot (ef-cur track)))) (ef-cur f) (ef-sticky f))))
 
 ;; DEST, a register ((reg fpr fd), (reg facc)), <- the low 32 bits of R (an
-;; eefloat result), the flags of TRACK updated
+;; eefloat result), the flags of TRACK updated: R's bits 32-35 the current
+;; ones (and sticky), its bits 36-39 sticky ones alone
 (defmacro fpu-set (dest r track)
   `(let ((v ,r))
      (set-reg ,@(cdr dest) (wrap 32 v))
-     (set-reg fcr31 (ee-fcr31 (reg fcr31) (bit-field v 32 4) ,track))))
+     (set-reg fcr31 (logior (ee-fcr31 (reg fcr31) (bit-field v 32 4) ,track)
+                            (ef-sticky (logand (bit-field v 36 4) ,track))))))
 
 (defconstant +ef-ou+ 3)                 ; O and U
 (defconstant +ef-di+ 12)                ; D and I
@@ -232,11 +234,16 @@
 ;; A product that overflowed is the result, +-MAX by its sign (negated by
 ;; the subtracting forms): ACC is not added to it (-MAX + MAX * MAX = MAX,
 ;; #x7F800000 - #x7F800000 * #x7F800000 = -MAX, the same lines).
+;; The current flags are the result's, the product's when the product is the
+;; result; the product's flags are sticky ones too: a product that underflows
+;; into a sum in range sets SU alone (2^-125 + 2^-126 * 0.5 = 2^-125, FCR31
+;; #x01000009 on a 90000-series console, the review of [PCSX2SF]).
 (defmacro fpu-madd (acc a b sub)
   `(let* ((p (fpu-fmul ,a ,b))
           (q (wrap 32 ,(if sub '(ee-fneg (wrap 32 p)) 'p)))
-          (r (if (= (bit-at p 32) 1) q (ee-sum ,acc q))))
-     (logior r (logand p #xF00000000))))
+          (over (= (bit-at p 32) 1))
+          (r (if over q (ee-sum ,acc q))))
+     (logior r (if over (logand p #xF00000000) 0) (ash (bit-field p 32 4) 36))))
 
 ;;; ---- moves ([EECORE] MFC1 MTC1 CFC1 CTC1 LWC1 SWC1 MOV.S) ----------------------------
 
@@ -260,20 +267,14 @@
   (fpu-set (reg fpr fd) (fpu-fdiv (reg fpr fs) (reg fpr ft)) +ef-di+))
 (defmips sqrt.s (:only :r5900) (:asm "sqrt.s" fd ft) (:doc "Floating Point Square Root")
   (fpu-set (reg fpr fd) (fpu-fsqrt (reg fpr ft)) +ef-di+))
-;; RSQRT.S updates D and I. Whether a console's also updates O and U is
-;; not settled: PCSX2's RSQRT_S [PCSX2] (pcsx2/FPU.cpp) passes no flag
-;; to its overflow and underflow checks, the suite has no line that
-;; decides [PS2AUTOTESTS] (ee_fpu/sqrt prints no flags), a 90000-series
-;; console sets neither for DIV.S, SQRT.S or RSQRT.S, and the author of
-;; [PCSX2SF] answered there that an early revision does. They are updated
-;; here, as before, but in an hle build, which leaves them as they were
-;; (docs/design.md, "HLE and LLE": float flags no game reads; the PS2's
-;; builds are hle only for now). The result is the same in both.
+;; RSQRT.S updates D and I, and leaves O and U as they were, in every
+;; build: a 90000-series console sets neither for DIV.S, SQRT.S or RSQRT.S
+;; ([PCSX2SF]'s review thread), as PCSX2's RSQRT_S [PCSX2] (pcsx2/FPU.cpp)
+;; passes no flag to its overflow and underflow checks. The author of
+;; [PCSX2SF] answered there that an early revision does set them, which no
+;; measurement here shows *(unverified)*: the 90000-series' is the rule.
 (defmips rsqrt.s (:only :r5900) (:asm "rsqrt.s" fd fs ft) (:doc "Floating Point Reciprocal Square Root")
-  (fpu-set (reg fpr fd) (fpu-frsqrt (reg fpr fs) (reg fpr ft))
-           (build-case (:hle +ef-di+)
-                       ;; LLE: O and U of the result (an open point, README.md)
-                       (t (logior +ef-ou+ +ef-di+)))))
+  (fpu-set (reg fpr fd) (fpu-frsqrt (reg fpr fs) (reg fpr ft)) +ef-di+))
 
 ;; ABS.S, NEG.S: the sign bit only; O and U cleared
 (defmips abs.s (:only :r5900) (:asm "abs.s" fd fs) (:doc "Floating Point Absolute Value")
