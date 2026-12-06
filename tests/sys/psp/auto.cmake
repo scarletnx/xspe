@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run one pspautotests program [PSPAUTOTESTS] in the PSP's emulator binary and compare what it printed (its
+# "tty: " lines) with the console's output, <name>.expected beside it, as the suite's runner compares them
+# ([PPSSPP] headless/Compare.cpp): line by line, CRLF read as LF, the blank lines at the end not counted,
+# so a last line is the same with or without its newline (31 of the suite's files end without one). The
+# log is OUT/log.txt, a mismatch's output OUT/got.txt.
+# cmake -DKIT=<binary> -DPROGRAM=<dir>/<name>.prx -DOUT=<dir> -P auto.cmake
+get_filename_component(dir ${PROGRAM} DIRECTORY)
+get_filename_component(name ${PROGRAM} NAME_WE)
+if(NOT EXISTS ${PROGRAM} OR NOT EXISTS ${dir}/${name}.expected)
+    message(FATAL_ERROR "no ${PROGRAM} or no ${name}.expected beside it")
+endif()
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+execute_process(COMMAND ${KIT} --headless --deterministic ${PROGRAM} WORKING_DIRECTORY ${OUT}
+    OUTPUT_FILE ${OUT}/log.txt ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 240)
+file(READ ${OUT}/log.txt text)
+# The program's lines are the log's "tty: " lines. While the log is a CMake list (a line an element),
+# the characters lists take apart are kept out of it.
+string(REPLACE "\\" "<backslash>" text "${text}")
+string(REPLACE ";" "<semicolon>" text "${text}")
+string(REPLACE "[" "<lbracket>" text "${text}")
+string(REPLACE "]" "<rbracket>" text "${text}")
+string(REPLACE "\n" ";" lines "${text}")
+set(got "")
+set(own "")
+foreach(line IN LISTS lines)
+    if(line MATCHES "^tty: ")
+        string(SUBSTRING "${line}" 5 -1 line)
+        string(APPEND got "${line}\n")
+    else()
+        string(APPEND own "${line}\n")
+    endif()
+endforeach()
+foreach(var got own)
+    string(REPLACE "<rbracket>" "]" ${var} "${${var}}")
+    string(REPLACE "<lbracket>" "[" ${var} "${${var}}")
+    string(REPLACE "<semicolon>" ";" ${var} "${${var}}")
+    string(REPLACE "<backslash>" "\\" ${var} "${${var}}")
+endforeach()
+message("${own}")
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "the binary failed (${rc}) ${err}; its log: ${OUT}/log.txt")
+endif()
+file(READ ${dir}/${name}.expected want)
+string(REPLACE "\r\n" "\n" want "${want}")
+string(REGEX REPLACE "\n+$" "" want_lines "${want}")
+string(REGEX REPLACE "\n+$" "" got_lines "${got}")
+if(NOT got_lines STREQUAL want_lines)
+    file(WRITE ${OUT}/got.txt "${got}")
+    execute_process(COMMAND diff -u ${dir}/${name}.expected ${OUT}/got.txt OUTPUT_VARIABLE d)
+    string(LENGTH "${d}" len)
+    if(len GREATER 6000)
+        string(SUBSTRING "${d}" 0 6000 d)
+    endif()
+    message(FATAL_ERROR "FAIL: the output differs from ${name}.expected (what a PSP printed)\n${d}")
+endif()
+message("PASS")

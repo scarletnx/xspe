@@ -328,7 +328,9 @@ they belong to.
   FCR0, CTC1's bits, the FPE's trap), `Core/MIPS/MIPS.h` (FCR31, the thread's 00000E00h), and
   `Common/Math/math_util.h` (the saturated conversion), `Core/MIPS/InterpreterVFPU.cpp` and
   `Core/MIPS/MIPSVFPUUtils.cpp` (the VFPU: its prefixes and each instruction's quirks, the measured
-  arithmetic, VDOT's sum, the random generator, the functions' interpolator). Nothing translated. The
+  arithmetic, VDOT's sum, the random generator, the functions' interpolator), `headless/Compare.cpp` (how
+  pspautotests' output is compared with its `.expected`: line by line, the blank lines at the end not
+  counted; tests/sys/psp/auto.cmake). Nothing translated. The
   functions' coefficients (`src/isa/mips/gen/vfputab.lisp`, tools/vfpugen) are MIPSVFPUUtils.cpp's arrays
   at that commit, pinned in `cpmfile.json` as `ppsspp-vfpu-utils`: PPSSPP fitted them to fp64's
   hardware-derived tables (https://github.com/hrydgard/ppsspp/issues/16946), and they reproduce them bit
@@ -339,6 +341,11 @@ they belong to.
   `vrnd.expected` (the random generator from six seeds), the expected values of the tests `mips_vfpufn` and
   `mips_vfpurnd`. The two files stay outside the tree: pinned in `cpmfile.json` (`pspautotests-vfpu-exact`,
   `pspautotests-vfpu-vrnd`), fetched with `-DXSPE_PSPAUTOTESTS=ON` and read by `tests/isa/mips/pspauto.c`.
+  The PSP machine's tests `psp_auto_*` run the suite's programs (`tests/cpu/...`, built with pspsdk) in a
+  PSP build and compare what they print with the console's `.expected` files, as the suite's own runner
+  does; the whole suite at that commit is pinned as `pspautotests` and fetched with
+  `-DXSPE_PSPAUTOTESTS_SUITE=ON`, outside the tree. Its `common/common.c` is where the emulator device the
+  programs ask (`src/sys/psp/hle/kernel.lisp`) is read from.
 - **[MIPSIV]** C. Price. *MIPS IV Instruction Set*, revision 3.2, MIPS
   Technologies, September 1995. The instruction descriptions (operation
   pseudo-code) of MIPS I-IV for 32- and 64-bit processors: the semantics in

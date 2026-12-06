@@ -183,9 +183,15 @@
   (pcx 0 :type (unsigned-byte 32))
   (npcx 0 :type (unsigned-byte 32))
   (nnpcx 0 :type (unsigned-byte 32))
-  ;; the Allegrex's (allegrex.lisp): its interrupt controller's enable (MFIC, MTIC); its VFPU's 128
+  ;; the Allegrex's (allegrex.lisp): its interrupt controller's enable (MFIC, MTIC); the FPU's
+  ;; condition before the last compare, and the steps it stays what a BC1 sees; the kind of the
+  ;; taken branch or jump whose delay slot runs next, and that slot's next address; its VFPU's 128
   ;; singles and 16 control registers (vfpu.lisp)
   (ic 0 :type (unsigned-byte 32))
+  (fcco 0 :type (unsigned-byte 8))
+  (fcch 0 :type (unsigned-byte 8))
+  (slotk 0 :type (unsigned-byte 8))
+  (slota 0 :type (unsigned-byte 32))
   (vfr (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (128)))
   (vfc (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -431,9 +437,11 @@
 
 ;; a jump's target V (a register's value, a branch's address): itself, or
 ;; with :pc64 its 32-bit pc slot value, its x word in nnpcx (vrdefs.lisp
-;; VR4300-PC-TARGET)
+;; VR4300-PC-TARGET), or with :jr-align its low two bits dropped
 (defmacro jump-target (v &environment env)
-  (if (static-value '(model-has :pc64) env) `(vr4300-pc-target cpu ,v) v))
+  (cond ((static-value '(model-has :pc64) env) `(vr4300-pc-target cpu ,v))
+        ((static-value '(model-has :jr-align) env) `(logandc2 ,v 3))
+        (t v)))
 
 ;; J's and JAL's target: "PC <- PC(GPRLEN-1)..28 || instr_index || 0^2",
 ;; PC the delay slot's (PC-REL: the next instruction's with :rel-npc), all

@@ -55,6 +55,12 @@
     (sets 10 #xFF800000) (sets 11 0)
     (vf-run cpu 'vmul.s :vd 12 :vs 10 :vt 11)
     (vf-want "vmul.s -inf * 0: FF800001h" (s 12) #xFF800001)
+    (sets 11 #x7F800000)
+    (vf-run cpu 'vadd.s :vd 12 :vs 10 :vt 11)
+    (vf-want "vadd.s -inf + inf: 7F800001h, positive" (s 12) #x7F800001)
+    (sets 10 #xFFBFFFFF) (sets 11 #x3F800000)
+    (vf-run cpu 'vsub.s :vd 12 :vs 10 :vt 11)
+    (vf-want "vsub.s of a NaN of sign 1: 7F800001h" (s 12) #x7F800001)
     ;; ---- VDOT [PPSSPP] vfpu_dot_reference: 1 + 1.5 * 2^-24 is 1.0 (IEEE: 3F800001h)
     (sets 16 #x3F800000) (sets 48 #x33C00000) (sets 17 #x3F800000) (sets 49 #x3F800000)
     (vf-run cpu 'vdot.p :vd 18 :vs 16 :vt 17)                    ; C400 . C410
@@ -82,6 +88,13 @@
     ;; ---- compares and branches
     (vf-run cpu 'vcmp.q :vcc 2 :vs 0 :vt 8)                     ; LT: (1,2,3,4) < (-3, 3.5, 5, 5)
     (vf-want "vcmp.q LT: lanes 1 2 3, any, not all" (aref (mips-vfc cpu) 3) #x1E)
+    (sets 127 1) (sets 126 #x80000000)
+    (vf-run cpu 'vcmp.s :vcc 1 :vs 127 :vt 126)                 ; EQ: a denormal and -0
+    (vf-want "vcmp.s EQ of a denormal and -0: true" (logand (aref (mips-vfc cpu) 3) 1) 1)
+    (sets 127 #x40000000)
+    (vf-run cpu 'vsgn.s :vd 126 :vs 127) (vf-want "vsgn.s 2: 1" (s 126) #x3F800000)
+    (vf-run cpu 'vpfxt :vpfx #x1E4) (vf-run cpu 'vsgn.s :vd 126 :vs 127)
+    (vf-want "vsgn.s 2, T's abs: 2 - 3, -1" (s 126) #xBF800000)
     (vf-run cpu 'bvt :vbcond 1 :offset 4)
     (vf-want "bvt on CC bit 1: taken" (mips-nnpc cpu) (+ #x08800004 16))
     ;; ---- min and max: a tie (+0, -0) gives vt's
@@ -103,11 +116,11 @@
     (vf-run cpu 'vmmul.q :vd 12 :vs 4 :vt 4)
     (vf-want "vmmul.q, S lane 3 negated: element (3, 3) -1" (s 111) #xBF800000)
     (vf-want "vmmul.q, S lane 3 negated: element (0, 0) 1" (s 12) #x3F800000)
-    ;; a D prefix that saturates hangs the console under VMIDT: refused
+    ;; under a D prefix that saturates VMIDT writes its constants and eats the prefix
     (vf-run cpu 'vpfxd :vpfx 1)
     (vf-run cpu 'vmidt.q :vd 12)
-    (vf-want "vmidt.q with a saturating D prefix: refused" (mips-why cpu) +alx-why-vfpu-pfx+)
-    (setf (aref (mips-vfc cpu) 2) 0)
+    (vf-want "vmidt.q, D [0:1]: element (0, 0) 1" (s 12) #x3F800000)
+    (vf-want "vmidt.q, D [0:1]: the prefix eaten" (aref (mips-vfc cpu) 2) 0)
     ;; ---- half floats, packed integers, colours (results in matrices 6 and 7)
     (sets 40 #x3C004000)                                        ; the halves 2.0 (low) and 1.0 (high)
     (vf-run cpu 'vh2f.s :vd 24 :vs 40)                          ; a pair: C600 = singles 24 56
@@ -144,6 +157,18 @@
     (vf-run cpu 'vcrsp.t :vd 11 :vs 3 :vt 7)                    ; C230
     (vf-want "vcrsp.t x cross y = z: lane 2" (s 75) #x3F800000)
     (vf-want "vcrsp.t x cross y = z: lane 0" (s 11) 0)
+    (sets 28 #x3F800000) (sets 60 #x40000000) (sets 92 #x40400000) ; C700 = (1, 2, 3)
+    (sets 29 #x40800000) (sets 61 #x40A00000) (sets 93 #x40C00000) ; C710 = (4, 5, 6)
+    (vf-run cpu 'vcrsp.t :vd 28 :vs 28 :vt 29)                  ; vd = vs: z, then y and x from it
+    (vf-want "vcrsp.t vd = vs: z = 1*5 - 2*4" (s 92) #xC0400000)
+    (vf-want "vcrsp.t vd = vs: y = -3*4 - 1*6, the new z" (s 60) #xC1900000)
+    (vf-want "vcrsp.t vd = vs: x = -18*6 - -3*5, the new y z" (s 28) #xC2BA0000)
+    ;; the sizes binutils' table leaves out
+    (sets 28 #x3F800000) (sets 60 #x40000000) (sets 92 #x40400000) ; C700 = (1, 2, 3)
+    (vf-run cpu 'vdot.s :vd 30 :vs 28 :vt 29) (vf-want "vdot.s 1 * 4" (s 30) #x40800000)
+    (vf-run cpu 'vdet.t :vd 30 :vs 28 :vt 29) (vf-want "vdet.t 1*5 - 2*4 + 3*6" (s 30) #x41700000)
+    (vf-run cpu 'vdet.s :vd 30 :vs 28 :vt 29) (vf-want "vdet.s: 0" (s 30) 0)
+    (vf-run cpu 'vcrsp.p :vd 30 :vs 28 :vt 29) (vf-want "vcrsp.p: zeros" (logior (s 30) (s 62)) 0)
     (sets 3 0) (sets 35 0) (sets 67 0) (sets 99 #x3F800000)     ; C030 = the identity quaternion
     (vf-run cpu 'vqmul.q :vd 7 :vs 3 :vt 0)
     (vf-want "vqmul.q identity * (1 2 3 4): lane 0" (s 7) #x3F800000)

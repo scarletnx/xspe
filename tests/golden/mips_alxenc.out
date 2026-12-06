@@ -1,4 +1,4 @@
-allegrex: encodings 425, with semantics 425
+allegrex: encodings 443, with semantics 443
   add      000000 rs:5 rt:5 rd:5 00000100000 add rd rs rt
   addi     001000 rs:5 rt:5 imm:16 addi rt rs (simm imm)
   addu     000000 rs:5 rt:5 rd:5 00000100001 addu rd rs rt
@@ -13,12 +13,12 @@ allegrex: encodings 425, with semantics 425
   ori      001101 rs:5 rt:5 imm:16 ori rt rs imm
   xori     001110 rs:5 rt:5 imm:16 xori rt rs imm
   lui      00111100000 rt:5 imm:16 lui rt imm
-  sll      00000000000 rt:5 rd:5 sa:5 000000 sll rd rt sa
-  srl      00000000000 rt:5 rd:5 sa:5 000010 srl rd rt sa
-  sra      00000000000 rt:5 rd:5 sa:5 000011 sra rd rt sa
-  sllv     000000 rs:5 rt:5 rd:5 00000000100 sllv rd rt rs
-  srlv     000000 rs:5 rt:5 rd:5 00000000110 srlv rd rt rs
-  srav     000000 rs:5 rt:5 rd:5 00000000111 srav rd rt rs
+  sll      000000 ..... rt:5 rd:5 sa:5 000000 sll rd rt sa
+  srl      000000 ....0 rt:5 rd:5 sa:5 000010 srl rd rt sa
+  sra      000000 ..... rt:5 rd:5 sa:5 000011 sra rd rt sa
+  sllv     000000 rs:5 rt:5 rd:5 ..... 000100 sllv rd rt rs
+  srlv     000000 rs:5 rt:5 rd:5 ....0 000110 srlv rd rt rs
+  srav     000000 rs:5 rt:5 rd:5 ..... 000111 srav rd rt rs
   slt      000000 rs:5 rt:5 rd:5 00000101010 slt rd rs rt
   sltu     000000 rs:5 rt:5 rd:5 00000101011 sltu rd rs rt
   slti     001010 rs:5 rt:5 imm:16 slti rt rs (simm imm)
@@ -72,21 +72,18 @@ allegrex: encodings 425, with semantics 425
   mtc1     01000100100 rt:5 fs:5 00000000000 mtc1 rt fs
   lwc1     110001 rs:5 ft:5 imm:16 lwc1 ft (simm imm) rs
   swc1     111001 rs:5 ft:5 imm:16 swc1 ft (simm imm) rs
-  bc1f     0100010100000000 offset:16 bc1f (b-rel offset)
-  bc1t     0100010100000001 offset:16 bc1t (b-rel offset)
-  bc1fl    0100010100000010 offset:16 bc1fl (b-rel offset)
-  bc1tl    0100010100000011 offset:16 bc1tl (b-rel offset)
   clo      000000 rs:5 00000 rd:5 00000010111 clo rd rs
   clz      000000 rs:5 00000 rd:5 00000010110 clz rd rs
   max      000000 rs:5 rt:5 rd:5 00000101100 max rd rs rt
   min      000000 rs:5 rt:5 rd:5 00000101101 min rd rs rt
-  seb      01111100000 rt:5 rd:5 10000100000 seb rd rt
-  seh      01111100000 rt:5 rd:5 11000100000 seh rd rt
-  wsbh     01111100000 rt:5 rd:5 00010100000 wsbh rd rt
-  wsbw     01111100000 rt:5 rd:5 00011100000 wsbw rd rt
-  bitrev   01111100000 rt:5 rd:5 10100100000 bitrev rd rt
-  ror      00000000001 rt:5 rd:5 sa:5 000010 ror rd rt sa
-  rorv     000000 rs:5 rt:5 rd:5 00001000110 rorv rd rt rs
+  sp3nop   011111 .................... 011000 sp3nop
+  seb      011111 ..... rt:5 rd:5 100.. 100000 seb rd rt
+  seh      011111 ..... rt:5 rd:5 110.. 100000 seh rd rt
+  wsbh     011111 ..... rt:5 rd:5 0...0 100000 wsbh rd rt
+  wsbw     011111 ..... rt:5 rd:5 0...1 100000 wsbw rd rt
+  bitrev   011111 ..... rt:5 rd:5 1.1.. 100000 bitrev rd rt
+  ror      000000 ....1 rt:5 rd:5 sa:5 000010 ror rd rt sa
+  rorv     000000 rs:5 rt:5 rd:5 ....1 000110 rorv rd rt rs
   ext      011111 rs:5 rt:5 rd:5 sa:5 000000 ext rt rs sa rd
   ins      011111 rs:5 rt:5 rd:5 sa:5 000100 ins rt rs sa rd
   divu     000000 rs:5 rt:5 0000000000011011 divu rs rt
@@ -150,6 +147,10 @@ allegrex: encodings 425, with semantics 425
   c.nge.s  01000110000 ft:5 fs:5 00000111101 c.nge.s fs ft
   c.le.s   01000110000 ft:5 fs:5 00000111110 c.le.s fs ft
   c.ngt.s  01000110000 ft:5 fs:5 00000111111 c.ngt.s fs ft
+  bc1f     0100010100000000 offset:16 bc1f (b-rel offset)
+  bc1t     0100010100000001 offset:16 bc1t (b-rel offset)
+  bc1fl    0100010100000010 offset:16 bc1fl (b-rel offset)
+  bc1tl    0100010100000011 offset:16 bc1tl (b-rel offset)
   cfc1     01000100010 rt:5 rd:5 00000000000 cfc1 rt rd
   ctc1     01000100110 rt:5 rd:5 00000000000 ctc1 rt rd
   mfc2     01001000000 rt:5 rd:5 00000000000 mfc2 rt rd
@@ -219,12 +220,15 @@ allegrex: encodings 425, with semantics 425
   vdiv.p   011000111 vt:7 0 vs:7 1 vd:7 vdiv.p vd vs vt
   vdiv.t   011000111 vt:7 1 vs:7 0 vd:7 vdiv.t vd vs vt
   vdiv.q   011000111 vt:7 1 vs:7 1 vd:7 vdiv.q vd vs vt
+  vdot.s   011001001 vt:7 0 vs:7 0 vd:7 vdot.s vd vs vt
   vdot.p   011001001 vt:7 0 vs:7 1 vd:7 vdot.p vd vs vt
   vdot.t   011001001 vt:7 1 vs:7 0 vd:7 vdot.t vd vs vt
   vdot.q   011001001 vt:7 1 vs:7 1 vd:7 vdot.q vd vs vt
+  vhdp.s   011001100 vt:7 0 vs:7 0 vd:7 vhdp.s vd vs vt
   vhdp.p   011001100 vt:7 0 vs:7 1 vd:7 vhdp.p vd vs vt
   vhdp.t   011001100 vt:7 1 vs:7 0 vd:7 vhdp.t vd vs vt
   vhdp.q   011001100 vt:7 1 vs:7 1 vd:7 vhdp.q vd vs vt
+  vscl.s   011001010 vt:7 0 vs:7 0 vd:7 vscl.s vd vs vt
   vscl.p   011001010 vt:7 0 vs:7 1 vd:7 vscl.p vd vs vt
   vscl.t   011001010 vt:7 1 vs:7 0 vd:7 vscl.t vd vs vt
   vscl.q   011001010 vt:7 1 vs:7 1 vd:7 vscl.q vd vs vt
@@ -260,14 +264,14 @@ allegrex: encodings 425, with semantics 425
   vsgn.p   11010000010010100 vs:7 1 vd:7 vsgn.p vd vs
   vsgn.t   11010000010010101 vs:7 0 vd:7 vsgn.t vd vs
   vsgn.q   11010000010010101 vs:7 1 vd:7 vsgn.q vd vs
-  vcmovt.s 1101001010100 vmcond:3 0 vs:7 0 vd:7 vcmovt.s vd vs vmcond
-  vcmovt.p 1101001010100 vmcond:3 0 vs:7 1 vd:7 vcmovt.p vd vs vmcond
-  vcmovt.t 1101001010100 vmcond:3 1 vs:7 0 vd:7 vcmovt.t vd vs vmcond
-  vcmovt.q 1101001010100 vmcond:3 1 vs:7 1 vd:7 vcmovt.q vd vs vmcond
-  vcmovf.s 1101001010101 vmcond:3 0 vs:7 0 vd:7 vcmovf.s vd vs vmcond
-  vcmovf.p 1101001010101 vmcond:3 0 vs:7 1 vd:7 vcmovf.p vd vs vmcond
-  vcmovf.t 1101001010101 vmcond:3 1 vs:7 0 vd:7 vcmovf.t vd vs vmcond
-  vcmovf.q 1101001010101 vmcond:3 1 vs:7 1 vd:7 vcmovf.q vd vs vmcond
+  vcmovt.s 11010010101.0 vmcond:3 0 vs:7 0 vd:7 vcmovt.s vd vs vmcond
+  vcmovt.p 11010010101.0 vmcond:3 0 vs:7 1 vd:7 vcmovt.p vd vs vmcond
+  vcmovt.t 11010010101.0 vmcond:3 1 vs:7 0 vd:7 vcmovt.t vd vs vmcond
+  vcmovt.q 11010010101.0 vmcond:3 1 vs:7 1 vd:7 vcmovt.q vd vs vmcond
+  vcmovf.s 11010010101.1 vmcond:3 0 vs:7 0 vd:7 vcmovf.s vd vs vmcond
+  vcmovf.p 11010010101.1 vmcond:3 0 vs:7 1 vd:7 vcmovf.p vd vs vmcond
+  vcmovf.t 11010010101.1 vmcond:3 1 vs:7 0 vd:7 vcmovf.t vd vs vmcond
+  vcmovf.q 11010010101.1 vmcond:3 1 vs:7 1 vd:7 vcmovf.q vd vs vmcond
   vcst.s   11010000011 vconst:5 000000000 vd:7 vcst.s vd vconst
   vcst.p   11010000011 vconst:5 000000001 vd:7 vcst.p vd vconst
   vcst.t   11010000011 vconst:5 100000000 vd:7 vcst.t vd vconst
@@ -294,6 +298,7 @@ allegrex: encodings 425, with semantics 425
   vi2f.q   11010010100 vscale:5 1 vs:7 1 vd:7 vi2f.q vd vs vscale
   viim.s   110111110 vt:7 imm:16 viim.s vt imm
   vfim.s   110111111 vt:7 vhfloat:16 vfim.s vt vhfloat
+  vmmul.s  111100000 vt:7 0 vs:7 0 vd:7 vmmul.s vd vs vt
   vmmul.p  111100000 vt:7 0 vs:7 1 vd:7 vmmul.p vd vs vt
   vmmul.t  111100000 vt:7 1 vs:7 0 vd:7 vmmul.t vd vs vt
   vmmul.q  111100000 vt:7 1 vs:7 1 vd:7 vmmul.q vd vs vt
@@ -318,7 +323,13 @@ allegrex: encodings 425, with semantics 425
   vhtfm2.p 111100001 vt:7 0 vs:7 0 vd:7 vhtfm2.p vd vs vt
   vhtfm3.t 111100010 vt:7 0 vs:7 1 vd:7 vhtfm3.t vd vs vt
   vhtfm4.q 111100011 vt:7 1 vs:7 0 vd:7 vhtfm4.q vd vs vt
-  vrnds.s  11010000001000000 vs:7 00000000 vrnds.s vs
+  vtfm2.t  111100001 vt:7 1 vs:7 0 vd:7 vtfm2.t vd vs vt
+  vtfm2.q  111100001 vt:7 1 vs:7 1 vd:7 vtfm2.q vd vs vt
+  vtfm3.s  111100010 vt:7 0 vs:7 0 vd:7 vtfm3.s vd vs vt
+  vtfm3.q  111100010 vt:7 1 vs:7 1 vd:7 vtfm3.q vd vs vt
+  vtfm4.s  111100011 vt:7 0 vs:7 0 vd:7 vtfm4.s vd vs vt
+  vtfm4.p  111100011 vt:7 0 vs:7 1 vd:7 vtfm4.p vd vs vt
+  vrnds.s  11010000001000000 vs:7 0 ....... vrnds.s vs
   vrndi.s  1101000000100001000000000 vd:7 vrndi.s vd
   vrndi.p  1101000000100001000000001 vd:7 vrndi.p vd
   vrndi.t  1101000000100001100000000 vd:7 vrndi.t vd
@@ -336,7 +347,9 @@ allegrex: encodings 425, with semantics 425
   vh2f.s   11010000001100110 vs:7 0 vd:7 vh2f.s vd vs
   vh2f.p   11010000001100110 vs:7 1 vd:7 vh2f.p vd vs
   vuc2ifs.s 11010000001110000 vs:7 0 vd:7 vuc2ifs.s vd vs
+  vuc2ifs.q 11010000001110001 vs:7 1 vd:7 vuc2ifs.q vd vs
   vc2i.s   11010000001110010 vs:7 0 vd:7 vc2i.s vd vs
+  vc2i.q   11010000001110011 vs:7 1 vd:7 vc2i.q vd vs
   vus2i.s  11010000001110100 vs:7 0 vd:7 vus2i.s vd vs
   vus2i.p  11010000001110100 vs:7 1 vd:7 vus2i.p vd vs
   vs2i.s   11010000001110110 vs:7 0 vd:7 vs2i.s vd vs
@@ -364,13 +377,18 @@ allegrex: encodings 425, with semantics 425
   vsrt3.q  11010000010010001 vs:7 1 vd:7 vsrt3.q vd vs
   vsrt4.q  11010000010010011 vs:7 1 vd:7 vsrt4.q vd vs
   vcrs.t   011001101 vt:7 1 vs:7 0 vd:7 vcrs.t vd vs vt
+  vdet.s   011001110 vt:7 0 vs:7 0 vd:7 vdet.s vd vs vt
   vdet.p   011001110 vt:7 0 vs:7 1 vd:7 vdet.p vd vs vt
+  vdet.t   011001110 vt:7 1 vs:7 0 vd:7 vdet.t vd vs vt
+  vdet.q   011001110 vt:7 1 vs:7 1 vd:7 vdet.q vd vs vt
   vfad.p   11010000010001100 vs:7 1 vd:7 vfad.p vd vs
   vfad.t   11010000010001101 vs:7 0 vd:7 vfad.t vd vs
   vfad.q   11010000010001101 vs:7 1 vd:7 vfad.q vd vs
   vavg.p   11010000010001110 vs:7 1 vd:7 vavg.p vd vs
   vavg.t   11010000010001111 vs:7 0 vd:7 vavg.t vd vs
   vavg.q   11010000010001111 vs:7 1 vd:7 vavg.q vd vs
+  vcrsp.s  111100101 vt:7 0 vs:7 0 vd:7 vcrsp.s vd vs vt
+  vcrsp.p  111100101 vt:7 0 vs:7 1 vd:7 vcrsp.p vd vs vt
   vcrsp.t  111100101 vt:7 1 vs:7 0 vd:7 vcrsp.t vd vs vt
   vqmul.q  111100101 vt:7 1 vs:7 1 vd:7 vqmul.q vd vs vt
   vrcp.s   11010000000100000 vs:7 0 vd:7 vrcp.s vd vs
@@ -426,6 +444,6 @@ allegrex: encodings 425, with semantics 425
   vsbz.s   11010000001101100 vs:7 0 vd:7 vsbz.s vd vs
 allegrex assembler: 00851820 00E83021 2549FFF9 018D5823 01F07024 02538825 02B6A026 0319B827 3062FF00 34A41234 3C068001 00083940 014B482A 01AE602B 8FAFFFF0 AFB00028 1420FFFE 10430004 08100004 0C100008 03E00008
 allegrex encoders: 00E83021 2549FFF9 8FAFFFF0 08100004
-allegrex round trips: 8500, decoded as another instruction with the word: 0
+allegrex round trips: 8860, decoded as another instruction with the word: 0
 mult: r3000a 000000 rs:5 rt:5 0000000000011000, r5900 000000 rs:5 rt:5 rd:5 00000011000
 [exit 0]

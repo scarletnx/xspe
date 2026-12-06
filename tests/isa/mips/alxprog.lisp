@@ -21,8 +21,12 @@
       (divu 1 0) (mflo 20)                                      ; by zero: FFFFFFFFh (above FFFFh)
       (lui 21 #x3FC0) (mtc1 21 1) (lui 22 #x4000) (mtc1 22 2)   ; f1 = 1.5, f2 = 2
       (add.s 3 1 2) (mul.s 4 1 2) (round.w.s 5 1) (sqrt.s 7 2)
-      (c.lt.s 1 2) (bc1t skip) (sll 0 0 0) (addiu 23 0 1)       ; taken: r23 stays 0
-      skip (mfc1 24 3) (mfc1 25 4) (mfc1 26 5) (cvt.s.w 6 5) (mfc1 27 6) (mfc1 28 7)
+      (c.lt.s 1 2) (bc1t past) (sll 0 0 0) (addiu 23 0 1)       ; right after the compare: false, r23 = 1
+      past (bc1t skip) (sll 0 0 0) (addiu 23 0 2)               ; a step later: true, taken, r23 stays 1
+      skip (j out1) (j out2)                                    ; a jump in a jump's slot: straight to out2
+      out1 (addiu 23 23 #x10)                                   ; not run: r23 = 101h
+      out2 (addiu 23 23 #x100)
+      (mfc1 24 3) (mfc1 25 4) (mfc1 26 5) (cvt.s.w 6 5) (mfc1 27 6) (mfc1 28 7)
       (cfc1 29 31)
       (lui 30 #x3F80) (mtvc 30 0) (mtvc 30 32)                  ; the VFPU: C000 = 1, 1, 2, 2
       (lui 30 #x4000) (mtvc 30 64) (mtvc 30 96)
