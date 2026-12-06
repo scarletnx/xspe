@@ -16,17 +16,24 @@
 #    amberlith_ps3_disc_full runs it to its summary in a quick mode file, hours long: registered only with
 #    -DXSPE_TEST_AMBERLITH_PS3_FULL=ON, and configure says when it is not.
 # On the Switch's machines the program is no disc but a Switch program, its report a file on the SD card
-# (tests/amberlith/horizon.cmake), run with the families of XSPE_AMBERLITH_SWITCH_MODE in its mode file;
+# (tests/amberlith/card.cmake), run with the families of XSPE_AMBERLITH_SWITCH_MODE in its mode file;
 # each mode of the build (XSPE_MODE) has its own golden file, <name>_<mode>.out:
 #  - amberlith_nx_nro (nx; XSPE_TEST_AMBERLITH_NRO, the release's amberlith-1.7.0.nro).
 #  - amberlith_ounce_exefs (ounce; XSPE_TEST_AMBERLITH_OUNCE_EXEFS, the exefs folder of the release's
 #    amberlith-ounce-1.7.0.zip, unpacked).
+# On the Vita the program is the release's VPK, its report a file on the memory card (card.cmake, at
+# ux0:data), run on the device, headless, with no mode file (its default families, graphics and libc):
+#  - amberlith_vita_vpk (vita; XSPE_TEST_AMBERLITH_VPK, the release's amberlith-1.7.0.vpk): the judge's
+#    Wimsy references take tens of billions of instructions each, so the run stops after
+#    XSPE_AMBERLITH_VITA_INSNS and every case reported by then is checked. A build with
+#    -DXSPE_MACHINE_INTERP=OFF (the recompiler, a32x86) runs the same test against the same golden file:
+#    the recompiler's check from end to end.
 add_test(NAME amberlith_disc_check
     COMMAND ${CMAKE_COMMAND} -DSCRIPT=${CMAKE_CURRENT_LIST_DIR}/disc.cmake
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amberlith_disc_check -P ${CMAKE_CURRENT_LIST_DIR}/check.cmake)
-add_test(NAME amberlith_horizon_check
-    COMMAND ${CMAKE_COMMAND} -DSCRIPT=${CMAKE_CURRENT_LIST_DIR}/horizon.cmake
-        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amberlith_horizon_check -P ${CMAKE_CURRENT_LIST_DIR}/check.cmake)
+add_test(NAME amberlith_card_check
+    COMMAND ${CMAKE_COMMAND} -DSCRIPT=${CMAKE_CURRENT_LIST_DIR}/card.cmake
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amberlith_card_check -P ${CMAKE_CURRENT_LIST_DIR}/check.cmake)
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/release.cmake)
 set(amberlith_t ${CMAKE_CURRENT_LIST_DIR})
@@ -36,13 +43,16 @@ function(amberlith_disc_test name image files)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/${name}.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${name} ${ARGN}
             ${xspe_golden_args} -P ${amberlith_t}/disc.cmake)
 endfunction()
-function(amberlith_switch_test name image files)
+function(amberlith_card_test name image files)
     add_test(NAME ${name}
         COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DIMAGE=${image}" "-DFILES=${files}"
             -DEXPECTED=${XSPE_GOLDEN_DIR}/${name}_${XSPE_MODE}.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${name}
-            "-DMODE=${XSPE_AMBERLITH_SWITCH_MODE}" -DFRAMES=36000 -DTIMEOUT=600 ${xspe_golden_args}
-            -P ${amberlith_t}/horizon.cmake)
+            ${ARGN} ${xspe_golden_args} -P ${amberlith_t}/card.cmake)
     set_tests_properties(${name} PROPERTIES TIMEOUT 700 LABELS amberlith)
+endfunction()
+function(amberlith_switch_test name image files)
+    amberlith_card_test(${name} ${image} "${files}" "-DMODE=${XSPE_AMBERLITH_SWITCH_MODE}" -DFRAMES=36000
+        -DTIMEOUT=600)
 endfunction()
 if(XSPE_MACHINE STREQUAL "ps1")
     xspe_test_input(XSPE_TEST_AMBERLITH_PS1_CUE FILEPATH
@@ -88,5 +98,14 @@ elseif(XSPE_MACHINE STREQUAL "ounce")
         amberlith_ounce_exefs)
     if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_AMBERLITH_OUNCE_EXEFS_GIVEN)
         amberlith_switch_test(amberlith_ounce_exefs ${XSPE_TEST_AMBERLITH_OUNCE_EXEFS} "${XSPE_AMBERLITH_OUNCE}")
+    endif()
+elseif(XSPE_MACHINE STREQUAL "vita")
+    xspe_test_input(XSPE_TEST_AMBERLITH_VPK FILEPATH
+        "Amberlith's VPK, amberlith-1.7.0.vpk from ${XSPE_AMBERLITH_RELEASE}" amberlith_vita_vpk)
+    if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_AMBERLITH_VPK_GIVEN)
+        amberlith_card_test(amberlith_vita_vpk ${XSPE_TEST_AMBERLITH_VPK} "${XSPE_AMBERLITH_VPK}" -DCARD=vita/ux0/data
+            -DGPU=1 -DFRAMES=1000000 -DINSNS=${XSPE_AMBERLITH_VITA_INSNS} -DTIMEOUT=600
+            "-DSTOP=^(cpu: exception |kernel: every thread waits)")
+        set_tests_properties(amberlith_vita_vpk PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "run: no presenter")
     endif()
 endif()
