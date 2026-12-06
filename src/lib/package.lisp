@@ -11,7 +11,7 @@
     #:cstr-len #:guest-zero #:guest-move #:le16 #:le32 #:bytes= #:put-literal #:upcase8
     #:bytes-equal-ci #:put-table
     ;; a machine's event slots (sched.lisp), its picture's hash and show (picture.lisp)
-    #:define-event-slots #:define-picture-hash #:define-picture-show #:picture-frame-end
+    #:define-event-slots #:run-until-frame-end #:define-picture-hash #:define-picture-show #:picture-frame-end
     ;; structs in guest memory (gstruct.lisp)
     #:define-guest-struct #:guest-sizeof #:guest-offset #:guest-ref #:guest-set
     ;; host files, the console, the command line (hosts.lisp)
@@ -24,7 +24,7 @@
     #:host-media-input #:host-media-width #:host-media-height #:host-media-image
     #:media-pixel-rgb #:media-pixel-grey #:host-media-components #:host-media-color #:media-color-other
     #:media-color-grey #:media-color-ycbcr #:media-color-rgb
-    #:host-file-open #:host-file-size #:host-file-read #:host-file-close #:host-write-bytes #:host-arg
+    #:host-file-open #:host-file-size #:host-file-read #:host-file-close #:host-write-bytes #:host-arg #:arg-file-load
     ;; pads and the audio sink (hosts.lisp)
     #:host-pad-state #:host-pad-axes #:host-pointer #:host-file-dirent #:host-audio-block #:host-audio-period
     #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*
