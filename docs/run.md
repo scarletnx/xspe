@@ -21,6 +21,7 @@
 * [The PS3](#the-ps3)
 * [The PS2](#the-ps2)
 * [The PS1](#the-ps1)
+  * [The PS1's CD drive speed](#the-ps1s-cd-drive-speed)
 * [The N64](#the-n64)
 * [The GameCube](#the-gamecube)
 * [The Atari 2600](#the-atari-2600)
@@ -708,6 +709,34 @@ build-ps1/kit --headless --deterministic --frames 3000 --present-every 100 \
 KIT_AUDIO_OUT=/tmp/vib.raw build-ps1/kit --no-gpu --deterministic --frames 3000 \
     --pad-script tests/sys/ps1/game.pad "/tank/ps1/Vib Ribbon (Europe) (En,Fr,De,Es,It)/Vib-Ribbon (Europe) (En,Fr,De,Es,It).cue"
 ```
+
+### The PS1's CD drive speed
+
+`--cd-read-speed SPEED` (setting `KIT_CD_READ_SPEED`) takes `1`, the
+console's drive (the default), `2`, `4`, `8` or `max`. Above 1, a data read
+at double speed delivers its sectors that many times as fast and seeks
+(SeekL, a read's own seek) take that fraction of their time; `max` is as fast
+as 8, and each next sector comes 2000 cycles after the program read the last
+one's data. Reads at single speed, with XA-ADPCM or CD-DA on in Setmode,
+plays, and the sectors after a real-time one (its subheader's submode bit 6)
+keep the console's pace, as streamed sound and video need it. A sector due
+while a command the program sent waits to execute comes after it: on the
+console a Pause sent after the last sector a program wants executes long
+before the next one, so that sector never arrives.
+
+The console's drive never waits for the program: it reads at 75 or 150
+sectors a second, the program only chooses the speed and pauses it, and
+programs build their own flow control on that fixed rate. At `2` the
+programs tried so far run. From `4` up, three of the four tried stop: at a
+black screen, at an assert of their own, frozen in a cutscene streamed from
+the disc. Two causes were read at `max`: a ring of sector buffers the main
+loop empties once a frame overflows, and the program pauses and restarts the
+read in a loop; and a stream parsed while the interrupt's handler fills it is
+overwritten before it is read, so its parser stops on a bad record. A program
+that only waits for its files to load runs at every value. Whoever raises the
+speed takes that risk; nothing here knows which programs do what, and a run
+above `1` says so in its first lines. The ps1cd cases of Amberlith (the
+read's rate) fail above 1, by design.
 
 Its tests (in a ps1 build): `ps1_dev` and `ps1_mdecdiff`. With the disc
 (`XSPE_TEST_PS1_CUE`) the game runs `gamerun_ps1_disc` (1000 frames of boot) and
