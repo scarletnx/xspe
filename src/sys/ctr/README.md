@@ -72,14 +72,31 @@ service's file, as ScarletNX writes them in C.
 Services: `srv:`, `APT:U`/`APT:A`/`APT:S`, `fs:USER` (with the RomFS, SDMC and save data on the
 host below `KIT_FS_ROOT`), `hid:USER`/`hid:SPVR`, `ir:rst`, `gsp::Gpu`, `cfg:u`/`cfg:s`/`cfg:i`,
 `ptm:u`/`ptm:sysm`, `ndm:u`, `ac:u`, `csnd:SND`, `y2r:u` (the Y2R engine, `y2r.lisp`, converts
-on the CPU), and `dsp::DSP`. The DSP is a named gap: its
-firmware is not loaded and nothing plays. A service name that the kit does not have gets a
-stand-in session. That session answers each command with success, and says so once per name.
+on the CPU), `dsp::DSP`, and `soc:U`/`soc:P`: the sockets of a console that is offline, which
+reach the console itself alone over 127.0.0.0/8 (`service/soc.lisp` on `src/lib/loopnet.lisp`); a
+call that would block parks its thread until a socket changes (`ipc-park`), and a name is an
+address written as numbers; `am:app` as a console with no add-on content answers it; and `frd:u`/`frd:a`, the friends
+module of a console that is offline (a login's event signalled at once, logged out); and `mic:u`,
+which samples silence into the block a game lends, at the rate it asks; and `ir:USER` with no infrared
+accessory in range (the connection status event never comes); and `cam:u`, its cameras pointed at
+nothing: black frames at each camera's frame rate. APT plays two library applets, which answer at once
+in the player's place (`service/applets.lisp`): the software keyboard (the game's own text, else the
+user name, with OK, or Cancel when it breaks the game's rule) and the Mii selector (the kit's own Mii).
+`ldr:ro` loads a game's CRO modules against its static module (`service/ldr.lisp`, `cro.lisp`): checked,
+shown at their address, rebased, linked by name, by index and anonymously, fixed, unloaded; a step that
+fails puts back every word it changed. `nwm::UDS` is the local wireless of a console with no other console
+near (`service/uds.lisp`): a scan finds no network, a network hosted has its host alone, a connection
+times out after 5 s. The DSP is a named gap: its firmware is not loaded and nothing plays. A service name that the kit does not have gets a
+stand-in session. That session answers each command with success and zeros in every other word of
+the reply, never the request's own, and says so once per name; a command a service's file does not
+describe is answered so too.
 
 ## Gaps
 
 - The PICA200 (the `pica` branch): until it lands, nothing is drawn.
-- The DSP's audio, cameras, networking, NFC and the applets.
+- The DSP's audio, NFC and the library applets but the keyboard and the Mii selector; a network beyond
+  the console's own loopback; a host microphone (mic:u samples silence) and cameras (cam:u's frames are
+  black).
 - Encrypted content: its keys and their derivation.
 - Page aliasing (see Memory).
 - A second core: application threads asking for core 1 run on core 0.

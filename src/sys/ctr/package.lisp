@@ -25,13 +25,13 @@
     #:ctr-paddr->vaddr #:ctr-vaddr->paddr #:fc-alloc #:fc-alloc-linear #:fc-alloc-sys #:fc-free
     #:fc-used #:mem-reset #:mem-set-mode #:*linear-base* #:*app-size* #:*sys-size* #:*base-size*
     #:fc-linear #:linear-p #:mem-set-linear #:fc-show #:mem-realias #:ctr-mirror #:ctr-unmirror #:ctr-alias-map
-    #:ctr-alias-unmap #:+mm-ok+ #:+mm-bad-address+ #:+mm-bad-state+ #:+mm-full+ #:+mm-no-pair+ #:view-add
+    #:ctr-alias-unmap #:heap-private-p #:+mm-ok+ #:+mm-bad-address+ #:+mm-bad-state+ #:+mm-full+ #:+mm-no-pair+ #:view-add
     #:view-find #:view-free-p #:*view-va* #:*view-size* #:*view-key* #:+views+
     #:rd8 #:rd16 #:rd32 #:rd64 #:wr8 #:wr16 #:wr32 #:wr64
     ;; the loaded program (loader/)
     #:ctr-load-image #:ctr-boot #:*title-id* #:*code-name* #:*seg-addr* #:*seg-pages* #:*seg-size* #:*bss-size*
     #:*stack-size* #:*main-prio* #:*romfs-file* #:*romfs-lv3* #:*romfs-size* #:*image-kind* #:*title-ea*
-    #:*title-len* #:*kernel-version* #:*system-mode*
+    #:*title-len* #:*kernel-version* #:*system-mode* #:shared-time
     ;; the CPU (cpu.lisp)
     #:*cpu* #:*cpu-insns* #:*ticks* #:*cpu-stopped* #:*cpu-faulted* #:*cpu-idle* #:*exit-code* #:*vblanks*
     #:*next-vblank* #:*svc-count* #:+cpu-go+ #:+cpu-stop+ #:+cpu-idle+ #:cpu-run #:ctr-start #:cpu-stop

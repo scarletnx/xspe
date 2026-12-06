@@ -647,8 +647,12 @@ they belong to.
   `thread.c` (the SVCs, the objects, the scheduler and waits, read for
   behaviour, which follows Azahar's kernel); `src/3ds/ipc/ipc.c` and
   `src/3ds/services/*.c` (srv, apt, fs, file, hid, gsp, cfg, system, ac,
-  irrst, dsp, csnd, font: what each command answers; ported from Azahar's
-  services, GPL-2.0-or-later); `src/3ds/audio/dsp.c`, `source.c`,
+  irrst, dsp, csnd, font, soc, am, frd, mic, ir, cam, swkbd, mii_selector,
+  ldr and cro (the CRO format's work, ported line for line), uds (the host's
+  address 02:53 and the console's IPv4 address, the refusals before Initialize and
+  of a bad block, command 23h's scan channels, DecryptBeaconData's NotFound)):
+  what each command answers, the applets' answers and the Mii's fields; ported from
+  Azahar's services, GPL-2.0-or-later); `src/3ds/audio/dsp.c`, `source.c`,
   `mixers.c`, `mix.c`, `csnd.c` and `internal.h` (the DSP's firmware
   pipeline in high level, its shared memory and the CSND hardware, which
   src/sys/ctr/audio ports; ported from Azahar's audio_core,
@@ -2070,7 +2074,44 @@ code is never translated or copied. Cite the file and the commit.
   (src/3ds/gpu: pica.c, pica.h, shader.c, draw.c, raster.c, texture.c,
   lighting.c, transfer.c), which names that commit (*unverified* here:
   Azahar itself was not read). src/isa/pica and src/sys/ctr/gpu*.lisp take
-  their facts from it and write them again in Lisp.
+  their facts from it and write them again in Lisp. Its kernel read
+  directly, at commit `104e0d17c225ae13f24b0362ec8b7b0b22f1250b`
+  (2026-12-05): src/core/hle/kernel/svc.cpp (GetHandleInfo, GetThreadInfo,
+  GetProcessId, GetProcessIdOfThread, Invalidate, Store and
+  FlushProcessDataCache: what each answers and the handle kind each takes;
+  GPL-3.0-or-later) and errors.h (ResultInvalidHandle 0xD8E007F7,
+  ResultInvalidEnumValue 0xD8E007ED; GPL-2.0-or-later), for
+  src/sys/ctr/kernel/svc.lisp and tests/sys/ctr/svcinfo.s; and soc:U,
+  src/core/hle/service/soc/soc_u.cpp and soc_u.h (each command's words,
+  the error_map of the console's errno numbers, its results, flags, options,
+  sockaddr, pollfd, hostent and addrinfo; GPL-3.0-or-later), for
+  src/sys/ctr/service/soc.lisp and tests/sys/ctr/socket.s; am:app,
+  src/core/hle/service/am/am.cpp and am_app.cpp (the add-on content
+  commands' answers for a title with no TMD, their results; GPL-3.0-or-later),
+  for src/sys/ctr/service/am.lisp and tests/sys/ctr/amtest.s; frd,
+  src/core/hle/service/frd/frd.cpp, frd.h and frd_u.cpp (each command's
+  layout and the account's answers; GPL-2.0-or-later),
+  for src/sys/ctr/service/frd.lisp and tests/sys/ctr/frdtest.s; mic:u,
+  src/core/hle/service/mic/mic_u.cpp and mic_u.h (the commands, their
+  replies and the settings kept; GPL-2.0-or-later), for
+  src/sys/ctr/service/mic.lisp and tests/sys/ctr/mictest.s; ir:USER,
+  src/core/hle/service/ir/ir_user.cpp and ir_user.h (the shared block's
+  header, the events, the answers with nothing connected; GPL-2.0-or-later),
+  for src/sys/ctr/service/ir.lisp and tests/sys/ctr/irtest.s; cam:u,
+  src/core/hle/service/cam/cam.cpp and cam.h (the commands, the presets,
+  the frame rates' latencies, the transfer arithmetic, the blank camera's
+  frame, the stereo calibration's values; GPL-2.0-or-later), for
+  src/sys/ctr/service/cam.lisp and tests/sys/ctr/camtest.s; ldr:ro,
+  src/core/hle/service/ldr_ro/ldr_ro.cpp (each command's words: LoadCRO's
+  eleven, the CRR's address last; GPL-2.0-or-later), for
+  src/sys/ctr/service/ldr.lisp and tests/sys/ctr/crotest.s; nwm::UDS,
+  src/core/hle/service/nwm/nwm_uds.cpp (each command's words and checks,
+  the scan's 300 ms, the connection's 5 s and its Timeout, the binds' limits;
+  GPL-3.0-or-later), nwm_uds.h and uds_beacon.h (NodeInfo, NetworkInfo,
+  ConnectionStatus, the beacon reply's header; GPL-2.0-or-later) and
+  src/core/hle/result.h (the descriptions, summaries, levels and module 68
+  that make its results; GPL-2.0-or-later), for src/sys/ctr/service/uds.lisp
+  and tests/sys/ctr/udstest.s.
 - **[NIHSTRO]** nihstro, Tony Wasserka, https://github.com/neobrain/nihstro,
   BSD-3-Clause: include/nihstro/shader_bytecode.h, the PICA200 shader's
   opcodes, instruction formats and operand descriptors, as [SCARLETNX]'s

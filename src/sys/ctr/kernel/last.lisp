@@ -13,6 +13,7 @@
 
 (defun services-reset ()
   (srv-reset) (apt-reset) (font-reset) (fs-reset) (hid-reset) (gsp-reset) (misc-reset) (y2r-reset) (audio-reset) (dsp-service-reset) (csnd-reset)
+  (soc-reset) (mic-reset) (ir-reset) (cam-reset) (applets-reset) (cro-reset) (uds-reset)
   (setq *ipc-count* 0 *ipc-unknown-count* 0 *ipc-todo-count* 0 *said-count* 0 *svc-unknown* 0)
   nil)
 
@@ -24,12 +25,15 @@
         ((or (= (oa o) (iface-of "snx::ctr::file_wire")) (= (oa o) (iface-of "xspe::ctr::dir"))) (fs-gone o)))
   nil)
 
-;; the services' own timed events: the DSP's audio frames, CSND's frames and fades, a Y2R conversion's end
-;; (HID samples at the vblank)
+;; the services' own timed events: the DSP's audio frames, CSND's frames and fades, a Y2R conversion's end,
+;; the microphone's samples, the cameras' vsyncs and frames (HID samples at the vblank)
 (defun svc-next-event ()
   (min (if (= *dsp-next* 0) #xFFFFFFFFFFFFFFFF *dsp-next*) (csnd-next-event)
-       (if (= *y2r-done* 0) #xFFFFFFFFFFFFFFFF *y2r-done*)))
-(defun svc-tick (now) (declare (type u64 now)) (dsp-frames-due now) (csnd-due now) (y2r-due now) nil)
+       (if (= *y2r-done* 0) #xFFFFFFFFFFFFFFFF *y2r-done*) (mic-next-event) (cam-next-event)))
+(defun svc-tick (now)
+  (declare (type u64 now))
+  (dsp-frames-due now) (csnd-due now) (y2r-due now) (mic-due now) (cam-due now)
+  nil)
 
 (defun hle-vblank ()
   (shared-time-update)
@@ -40,10 +44,14 @@
   nil)
 
 (defun shared-time-update ()
-  "the shared page's date and time, once a frame (the console's every second or so)"
-  (let ((a (+ +shared-page+ #x20)))
-    (wr64 a (+ (* 36524 86400000) (floor *ticks* 268112)))
-    (wr64 (+ a 8) *ticks*))
+  "the shared page's date and time, once a frame (the console's every second or so): the entry the
+   counter at the page's start does not select is written whole, then the counter moves on, so a reader
+   (libctru's osGetTimeRef: the entry of the counter's parity) switches to it [SCARLETNX
+   src/3ds/runtime/process.c, after Azahar's UpdateTimeCallback]"
+  (let ((n (rd32 +shared-page+)))
+    (declare (type u32 n))
+    (shared-time (+ +shared-page+ (if (logbitp 0 n) #x20 #x40)))
+    (wr32 +shared-page+ (wrap 32 (+ n 1))))
   nil)
 
 (defun hle-say-summary ()
@@ -55,4 +63,6 @@
        "; gsp GX commands " (udec *gsp-gx*) " (DMA " (udec *gsp-dma*) "), other registers "
        (udec *gsp-other-regs*))
   (say 0 "run: dsp frames " (udec *dsp-frames*) ", audio frames out " (udec *out-frames*) ", host periods "
-       (udec *out-periods*)))
+       (udec *out-periods*))
+  (say 0 "run: soc calls " (udec *soc-calls*) ", waits " (udec *soc-parks*) ", loopback changes "
+       (udec *loopnet-changes*)))

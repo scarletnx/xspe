@@ -7,7 +7,8 @@
 ;;;; GetServiceHandle gives the others (service/srv.lisp).
 ;;;;
 ;;;; (ipc-request h): SendSyncRequest on the session H names. The request is
-;;;; in the current thread's command buffer (*CB*); its translate words are
+;;;; in the current thread's command buffer (*CB*); a body that must wait
+;;;; parks it (IPC-PARK) unanswered, to be sent again; its translate words are
 ;;;; walked [SCARLETNX src/3ds/ipc/ipc.c] [3DBREW "IPC"] (unverified): a
 ;;;; process ID descriptor (#x20) gets the application's ID (#x10) in its
 ;;;; word; handles (copied or moved), static buffers, PXI and mapped buffers
@@ -15,18 +16,23 @@
 ;;;; command's body runs and writes the reply over the request.
 ;;;;
 ;;;; A service the kit does not have gets a stand-in session, whose every
-;;;; command answers success and nothing else, said once for each name
-;;;; (README.md, an open question: the console would not give the handle).
+;;;; command answers success and zeros in the reply's other words, said once
+;;;; for each name (README.md, an open question: the console would not give
+;;;; the handle); so does a command the kit does not describe, as ScarletNX's
+;;;; system.c answers one [SCARLETNX src/3ds/services/system.c].
 
 (in-package :sys.ctr.hle)
 
-(declaim (type u32 *cb* *ipc-obj* *ipc-cmd* *ipc-count* *ipc-unknown-count* *ipc-todo-count*))
+(declaim (type u32 *cb* *ipc-obj* *ipc-cmd* *ipc-count* *ipc-unknown-count* *ipc-todo-count* *ipc-parked*)
+         (type (simple-array u8 (32)) *ipc-timed-out*))
 (defparameter *cb* 0)                ; the command buffer of the request being answered
 (defparameter *ipc-obj* 0)           ; its session
 (defparameter *ipc-cmd* 0)           ; its command's id
 (defparameter *ipc-count* 0)
 (defparameter *ipc-unknown-count* 0)
 (defparameter *ipc-todo-count* 0)
+(defparameter *ipc-parked* 0)        ; the request's body parked its thread: no reply yet
+(defparameter *ipc-timed-out* (make-array 32 :element-type 'u8 :initial-element 0))   ; each thread's last park
 
 ;; the stand-in's interface: no command, every one answered by IPC-UNKNOWN
 (defctr-interface "xspe::ctr::standin" :services () :commands ())
@@ -78,8 +84,41 @@
             (ctr-iface-say (oa o))
             (say 3 " " (hex (rd32 *cb*) 8)))
           (translate-in)
+          (setq *ipc-parked* 0)
           (ctr-dispatch (oa o) *ipc-cmd*)
-          +ok+))))
+          (if (= *ipc-parked* 1) #xFFFFFFFF +ok+)))))
+
+;;; ---- requests that wait --------------------------------------------------------------------------
+
+(defun ipc-park (until)
+  "the request in *CB* waits, unanswered: its thread blocks with the pc back at its SVC (A32 or Thumb),
+   R0 still the session, until IPC-WAKE-PARKED or the tick UNTIL (0: none), and then sends it again"
+  (declare (type u64 until))
+  (let ((c *cpu*))
+    (setf (arm-pc c) (wrap 32 (- (arm-pc c) (if (logbitp 5 (arm-cpsr c)) 2 4)))))
+  (block-current +w-ipc+ until)
+  (setf (aref *ipc-timed-out* *cur*) 0)
+  (setq *ipc-parked* 1)
+  nil)
+
+(defun ipc-wake-parked ()
+  "every parked request is sent again"
+  (dotimes (i 32)
+    (when (and (= (aref *t-state* i) +t-waiting+) (= (aref *t-wait-kind* i) +w-ipc+)) (make-ready i)))
+  nil)
+
+(defun ipc-timed-out (i)
+  "thread I's parked request reached its time (thread.lisp's HLE-TICK): sent again, it answers"
+  (declare (type u32 i))
+  (setf (aref *ipc-timed-out* i) 1)
+  (make-ready i)
+  nil)
+
+(defun ipc-timed-out-p ()
+  "T when the current thread's request comes again because its park's time ended (asked once)"
+  (let ((r (= (aref *ipc-timed-out* *cur*) 1)))
+    (setf (aref *ipc-timed-out* *cur*) 0)
+    r))
 
 (defun ipc-error (r)
   "the reply: the result R alone"
@@ -99,27 +138,35 @@
       (ctr-iface-say (oa o)))
   nil)
 
+(defun ipc-zeros ()
+  "the reply's words after the result, 2 to 63, zeros: what a caller reads there is no word of its request"
+  (loop for k from 2 below 64 do (wr32 (+ *cb* (* 4 k)) 0))
+  nil)
+
 (defun ipc-unknown (iface cmd)
-  "a command the kit does not describe: success, the result alone; said once"
+  "a command the kit does not describe: success and zeros (IPC-ZEROS); said once"
   (declare (type u32 iface cmd))
   (setq *ipc-unknown-count* (+ *ipc-unknown-count* 1))
   (when (and (>= *fmt-verbose* 1)
              (first-time-p (logior (ash (if (= iface (iface-of "xspe::ctr::standin")) (+ #x100 (logand (oc *ipc-obj*) #xFF)) iface) 16) cmd)))
     (host-write-string "ctr: ")
     (say-session-name *ipc-obj*)
-    (say 1 " command " (hex cmd 4) " (" (hex (rd32 *cb*) 8) ") is not described: answered success (once)"))
+    (say 1 " command " (hex cmd 4) " (" (hex (rd32 *cb*) 8) ") is not described: answered success, its other "
+         "words 0 (once)"))
   (ipc-error +ok+)
+  (ipc-zeros)
   nil)
 
 (defun ipc-todo (iface cmd)
-  "a command the .swipc files lay out and the kit has no body for yet: success, said once"
+  "a command the .swipc files lay out and the kit has no body for yet: success and zeros, said once"
   (declare (type u32 iface cmd))
   (setq *ipc-todo-count* (+ *ipc-todo-count* 1))
   (when (and (>= *fmt-verbose* 1) (first-time-p (logior (ash iface 16) cmd #x80000000)))
     (host-write-string "ctr: ")
     (say-session-name *ipc-obj*)
-    (say 1 " command " (hex cmd 4) " has a layout and no body yet: answered success (once)"))
+    (say 1 " command " (hex cmd 4) " has a layout and no body yet: answered success, its other words 0 (once)"))
   (ipc-error +ok+)
+  (ipc-zeros)
   nil)
 
 (defun obj-gone (o)
@@ -137,10 +184,12 @@
 ;;; ---- buffers -------------------------------------------------------------------------------------
 
 (defun receive-buffer (id)
-  "the address of the caller's static receive buffer ID (its TLS + #x180), 0 for none"
+  "the address of the caller's static receive buffer ID (its TLS + #x180 + 8 ID), 0 for none: the
+   kernel finds it by its place, so the index the entry's own descriptor carries is not looked at
+   (libctru's RecvFrom gives its second buffer index 0) [SCARLETNX src/3ds/services/soc.c]"
   (declare (type u32 id))
   (let ((d (rd32 (+ (tls-of *cur*) #x180 (* 8 id)))))
-    (if (= (logand d #x3C0F) (logior (ash id 10) 2)) (rd32 (+ (tls-of *cur*) #x184 (* 8 id))) 0)))
+    (if (= (logand d #xF) 2) (rd32 (+ (tls-of *cur*) #x184 (* 8 id))) 0)))
 
 (defun receive-size (id)
   (declare (type u32 id))
