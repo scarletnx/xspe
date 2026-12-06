@@ -1,10 +1,11 @@
-;;;; cop1.lisp - coprocessor 1's moves, loads, stores and branches: the R5900's and the Allegrex's alike.
+;;;; cop1.lisp - coprocessor 1's moves, loads and stores (the R5900's and the Allegrex's alike), the R5900's branches.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The two single-precision FPUs (the R5900's, fpu.lisp; the Allegrex's,
 ;;;; allegrex.lisp) move words between their 32 registers (mips-fpr), the GPRs
-;;;; and memory the same way, and branch on FCR31's condition C (bit 23) the
-;;;; same way [EECORE] "COP1 instructions" [MIPSIV]: one description for both.
+;;;; and memory the same way [EECORE] "COP1 instructions" [MIPSIV]: one
+;;;; description for both. The R5900's branches on FCR31's condition C (bit 23)
+;;;; are here; the Allegrex's see a compare one instruction late (allegrex.lisp).
 
 (in-package :isa.mips)
 
@@ -25,11 +26,11 @@
 
 (defmacro fcc () `(reg-field fcr31 c))
 
-(defmips bc1f (:only :r5900 :allegrex) (:asm "bc1f" (b-rel offset)) (:doc "Branch on FP False")
+(defmips bc1f (:only :r5900) (:asm "bc1f" (b-rel offset)) (:doc "Branch on FP False")
   (when (= (fcc) 0) (branch-to (branch-target offset))))
-(defmips bc1t (:only :r5900 :allegrex) (:asm "bc1t" (b-rel offset)) (:doc "Branch on FP True")
+(defmips bc1t (:only :r5900) (:asm "bc1t" (b-rel offset)) (:doc "Branch on FP True")
   (when (= (fcc) 1) (branch-to (branch-target offset))))
-(defmips bc1fl (:only :r5900 :allegrex) (:asm "bc1fl" (b-rel offset)) (:doc "Branch on FP False Likely")
+(defmips bc1fl (:only :r5900) (:asm "bc1fl" (b-rel offset)) (:doc "Branch on FP False Likely")
   (if (= (fcc) 0) (branch-to (branch-target offset)) (nullify)))
-(defmips bc1tl (:only :r5900 :allegrex) (:asm "bc1tl" (b-rel offset)) (:doc "Branch on FP True Likely")
+(defmips bc1tl (:only :r5900) (:asm "bc1tl" (b-rel offset)) (:doc "Branch on FP True Likely")
   (if (= (fcc) 1) (branch-to (branch-target offset)) (nullify)))
