@@ -4,7 +4,8 @@
 ;; underflow to a signed zero, division by zero, the flags of FCR31.
 ;; Sums are the adder's: the smaller operand aligned with one guard bit,
 ;; then the sum truncated (src/isa/mips/eefloat.lisp, EE-ALIGN). The lines
-;; marked [PS2AUTOTESTS] are a console's (ee_fpu/arithmetic, ee_fpu/muldiv).
+;; marked [PS2AUTOTESTS] are a console's (ee_fpu/arithmetic, ee_fpu/muldiv,
+;; ee_fpu/sqrt), those marked [PCSX2SF] its multiplier's (src/isa/mips/fpu.lisp).
 (in-package :isa.mips)
 
 (defvar *fpu-fails* 0)
@@ -74,6 +75,18 @@
     (want "mul.s -2^-100 * 2^-100 = -0" (op 'mul.s #x8D800000 #x0D800000) #x80000000)
     (want "  flags U SU" (flags) #x4008)
     (want "mul.s 2^-63 * 2^-63 = 2^-126 (normal)" (op 'mul.s #x20000000 #x20000000) #x00800000)
+    ;; the multiplier does not commute: [PS2AUTOTESTS] ee_fpu/muldiv
+    (want "mul.s 1 * #x3FFFFFFF = #x3FFFFFFE" (op 'mul.s #x3F800000 #x3FFFFFFF) #x3FFFFFFE)
+    (want "mul.s #x3FFFFFFF * 1 = #x3FFFFFFF" (op 'mul.s #x3FFFFFFF #x3F800000) #x3FFFFFFF)
+    (want "mul.s 1 * MAX = #x7FFFFFFE" (op 'mul.s #x3F800000 #x7FFFFFFF) #x7FFFFFFE)
+    (want "mul.s 1 * -MAX = #xFFFFFFFE" (op 'mul.s #x3F800000 #xFFFFFFFF) #xFFFFFFFE)
+    (want "mul.s #x3FFFFFFF * #x3FFFFFFF = #x407FFFFE" (op 'mul.s #x3FFFFFFF #x3FFFFFFF) #x407FFFFE)
+    ;; [PCSX2SF]'s multiplier, no console line: an exact product one unit low (logf's 3 * ln2_hi), random
+    ;; significands one unit below the truncated product, in either order
+    (want "mul.s 3 * #x3F317180 = #x4005151F" (op 'mul.s #x40400000 #x3F317180) #x4005151F)
+    (want "mul.s #x3FE5BEE2 * #xBFA6AB62 = #xC0159394" (op 'mul.s #x3FE5BEE2 #xBFA6AB62) #xC0159394)
+    (want "mul.s #x3FA6AB62 * #xBFE5BEE2 = #xC0159394" (op 'mul.s #x3FA6AB62 #xBFE5BEE2) #xC0159394)
+    (want "mul.s #x3FD25921 * #xBF942D15 = #xBFF38123" (op 'mul.s #x3FD25921 #xBF942D15) #xBFF38123)
     ;; division by zero, 0 / 0
     (setf (mips-fcr31 cpu) 0)
     (want "div.s 1 / 0 = MAX" (op 'div.s #x3F800000 0) #x7FFFFFFF)
@@ -115,8 +128,23 @@
     (want "rsqrt.s +0 / sqrt(-0) = MAX" (op 'rsqrt.s 0 #x80000000) #x7FFFFFFF)
     (want "rsqrt.s -0 / sqrt(+0) = -MAX" (op 'rsqrt.s #x80000000 0) #xFFFFFFFF)
     (want "rsqrt.s -0 / sqrt(-0) = -MAX" (op 'rsqrt.s #x80000000 #x80000000) #xFFFFFFFF)
+    ;; I for ft -0 as for any negative ft, D for a zero: a 90000-series console ([PCSX2SF], its review)
+    (setf (mips-fcr31 cpu) 0)
+    (want "rsqrt.s #xFF3CF542 / sqrt(-0) = -MAX" (op 'rsqrt.s #xFF3CF542 #x80000000) #xFFFFFFFF)
+    (want "  flags D I SD SI" (flags) #x30060)
+    (setf (mips-fcr31 cpu) 0)
+    (want "rsqrt.s #x3F80FD6C / sqrt(#xBF83566A): I SI" (progn (op 'rsqrt.s #x3F80FD6C #xBF83566A) (flags)) #x20040)
+    (setf (mips-fcr31 cpu) 0)
+    (want "rsqrt.s 1 / sqrt(+0): D SD" (progn (op 'rsqrt.s #x3F800000 0) (flags)) #x10020)
     (want "rsqrt.s 1 / sqrt(a denormal) = MAX" (op 'rsqrt.s #x3F800000 #x00000001) #x7FFFFFFF)
     (want "rsqrt.s -MAX / sqrt(MAX)" (op 'rsqrt.s #xFFFFFFFF #x7FFFFFFF) #xDFB504F2)
+    ;; the root rounded to nearest, the quotient to nearest at 25 bits, then truncated [PS2AUTOTESTS] ee_fpu/sqrt
+    (want "rsqrt.s 1 / sqrt(25) = #x3E4CCCCD" (op 'rsqrt.s #x3F800000 #x41C80000) #x3E4CCCCD)
+    (want "rsqrt.s 1 / sqrt(#x7F800001) = #x1F800000" (op 'rsqrt.s #x3F800000 #x7F800001) #x1F800000)
+    (want "rsqrt.s 3 / sqrt(3) = #x3FDDB3D7" (op 'rsqrt.s #x40400000 #x40400000) #x3FDDB3D7)
+    (want "rsqrt.s MAX / sqrt(MAX) = #x5FB504F2" (op 'rsqrt.s #x7FFFFFFF #x7FFFFFFF) #x5FB504F2)
+    (want "rsqrt.s 1 / sqrt(#x3FFFFFFF) = #x3F3504F3" (op 'rsqrt.s #x3F800000 #x3FFFFFFF) #x3F3504F3)
+    (want "rsqrt.s MAX / sqrt(1) = MAX" (op 'rsqrt.s #x7FFFFFFF #x3F800000) #x7FFFFFFF)
     ;; abs, neg, max, min, mov
     (want "abs.s -2" (progn (setf-f 1 #xC0000000) (run 'abs.s :fd 3 :fs 1) (f 3)) #x40000000)
     (want "neg.s 2" (progn (setf-f 1 #x40000000) (run 'neg.s :fd 3 :fs 1) (f 3)) #xC0000000)
@@ -144,6 +172,13 @@
     (run 'mula.s :fs 1 :ft 2) (want "mula.s 2 * 3" (mips-facc cpu) #x40C00000)
     (run 'madda.s :fs 1 :ft 2) (want "madda.s 6 + 6" (mips-facc cpu) #x41400000)
     (run 'msuba.s :fs 1 :ft 1) (want "msuba.s 12 - 4" (mips-facc cpu) #x41000000)
+    ;; the accumulator's products are the multiplier's [PS2AUTOTESTS] ee_fpu/muldiv
+    (setf (mips-facc cpu) 0)
+    (want "madd.s 0 + 1 * #x3FFFFFFF = #x3FFFFFFE" (op 'madd.s #x3F800000 #x3FFFFFFF) #x3FFFFFFE)
+    (want "madd.s 0 + #x3FFFFFFF * 1 = #x3FFFFFFF" (op 'madd.s #x3FFFFFFF #x3F800000) #x3FFFFFFF)
+    (setf-f 1 #x3F800000) (setf-f 2 #x3FFFFFFF)
+    (run 'mula.s :fs 1 :ft 2) (want "mula.s 1 * #x3FFFFFFF = #x3FFFFFFE" (mips-facc cpu) #x3FFFFFFE)
+    (setf-f 1 #x40000000) (setf-f 2 #x40400000)
     (run 'adda.s :fs 1 :ft 2) (want "adda.s 2 + 3" (mips-facc cpu) #x40A00000)
     (run 'suba.s :fs 1 :ft 2) (want "suba.s 2 - 3" (mips-facc cpu) #xBF800000)
     ;; the accumulator's sums are the adder's too [PS2AUTOTESTS]

@@ -42,7 +42,7 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
 | `model/r5900.lisp` | the PS2's EE core: MIPS III, 64-bit, `:mmi`, `:pipe1`, `:fpu-single`, `:vu0` |
 | `model/allegrex.lisp` | the PSP's CPU: MIPS II, 32-bit, little-endian, no load delay (not a default model: its own tests) |
 | `alxenc.lisp` | the Allegrex's MADD and MADDU marked its own (`:own t`): HI:LO alone, where the R5900's write a register too |
-| `cop1.lisp` | coprocessor 1's moves, loads, stores and branches on 32 single registers, the R5900's and the Allegrex's |
+| `cop1.lisp` | coprocessor 1's moves, loads, stores and branches on 32 single registers, the R5900's and the Allegrex's (the R5900's BC1F and BC1T in a taken branch's delay slot replace it) |
 | `fcsr.lisp` | FCR31's conditions, Cause, Enables and Flags (`mips-fp-raise`, `mips-fp-flags`, `fp-rm`, `fp-clear-cause`), the VR4300's and the Allegrex's |
 | `allegrex.lisp` | the Allegrex's own instructions, its IEEE single-precision FPU, its refusals [MIPS32R2] [PPSSPP] |
 | `vfpu.lisp` | the Allegrex's VFPU (coprocessor 2): lanes of vectors and matrices, the prefixes, moves, loads and stores, the measured arithmetic and dot product, compares, conversions, matrices; the rest refused by name [PPSSPP] |
@@ -178,11 +178,17 @@ Opcodes"; compiled code has them zero).
   SQRT and RSQRT truncate and their multiply-add adds ACC to a clamped
   product: the FPU's rules there (nearest; the kept product) are a
   console's FPU lines, and no source says them of a VU.
-* **Approximate or left out** (each documented in its file): `rsqrt.s`'s
-  last place (fs / sqrt(ft) truncated once: 2 of the 39 lines of a
-  console's ee_fpu/sqrt [PS2AUTOTESTS] are one unit away) and the FPU
-  multiplier's (3 of the 36 `mul.s` lines of its ee_fpu/muldiv: 1 *
-  #x3FFFFFFF is #x3FFFFFFE on a console, #x3FFFFFFF * 1 is #x3FFFFFFF);
+* **The FPU's multiplier** (fpu.lisp) is [PCSX2SF]'s (`mul.s` does not
+  commute: 1 * #x3FFFFFFF is #x3FFFFFFE on a console,
+  #x3FFFFFFF * 1 is #x3FFFFFFF), which matched a console on 65,536
+  multiply-add vectors. The VUs keep eefloat.lisp's exact product.
+* **Fitted, not documented** (fpu.lisp): `div.s`, `sqrt.s` and
+  `rsqrt.s`'s last place, rules that give every line of a console's
+  ee_fpu/muldiv and ee_fpu/sqrt [PS2AUTOTESTS] (`rsqrt.s`: the root
+  rounded to nearest, the quotient to nearest at 25 bits, then
+  truncated), which another divider [PCSX2SF] gives as well while
+  differing on random operands.
+* **Approximate or left out** (each documented in its file):
   PMADDW's HI correction that PCSX2 applies; VU0 micro programs
   (`vcallms`/`vcallmsr` record TPC and VPU-STAT, a machine runs them);
   Count/Compare, Random, the interrupt lines, CPCOND0, address
@@ -193,11 +199,13 @@ Opcodes"; compiled code has them zero).
   takes PCSX2's _vuRSQRT (the signs' xor; 0 / 0 a zero with D and I):
   one of them is to follow the other. Whether a console's `rsqrt.s`
   updates O and U: it updates D and I; PCSX2's RSQRT_S [PCSX2] sets no
-  O or U, and the suite's ee_fpu/sqrt [PS2AUTOTESTS] prints no flags.
+  O or U, the suite's ee_fpu/sqrt [PS2AUTOTESTS] prints no flags, a
+  90000-series console sets neither ([PCSX2SF]'s review thread), and the
+  author of [PCSX2SF] answered there that an early revision does.
   The description updates them, but in an hle build (`build-case` in `fpu.lisp`), which
   leaves them as they were: the PS2's builds, hle only for now, set
-  none. A console's FCR31 after an `rsqrt.s` that overflows and one
-  that underflows would settle it.
+  none. An early revision's FCR31 after an `rsqrt.s` that overflows and
+  one that underflows would settle it.
 * **As a host**: `src/isel/mips.lisp` makes tiles from any model's
   semantics; `src/isel/mipsmips.lisp` pairs R5900 -> R5900 and R3000A ->
   R5900 (docs/isel.md), test `isel_mips`.

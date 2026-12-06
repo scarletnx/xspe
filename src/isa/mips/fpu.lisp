@@ -5,7 +5,8 @@
 ;;;; Instruction Set Manual) "COP1 instructions"; the arithmetic, which is
 ;;;; the EE's own (no infinities, NaNs or denormals, truncation, results
 ;;;; clamped to +-MAX), is eefloat.lisp's, a sum by its adder, which
-;;;; aligns the operands (EE-SUM, EE-DIFF). PCSX2 [PCSX2] (pcsx2/FPU.cpp,
+;;;; aligns the operands (EE-SUM, EE-DIFF), but for a product: the FPU's
+;;;; multiplier is its own (FPU-FMUL, below). PCSX2 [PCSX2] (pcsx2/FPU.cpp,
 ;;;; DebugTools/DisR5900asm.cpp at commit 2d5faa6) where it settles a
 ;;;; detail. The R3000A has no FPU: its table has the MIPS I COP1 encodings,
 ;;;; without semantics; every DEFMIPS here is (:only :r5900).
@@ -91,11 +92,25 @@
 ;;; the divider's own algorithm is not documented *(unverified beyond those
 ;;; lines)*. The square root of a zero is +0, of -0 too. RSQRT.S with ft a
 ;;; zero gives +-MAX by the sign of fs (+0, -0: #x7FFFFFFF; -0, +0:
-;;; #xFFFFFFFF), where PCSX2's RSQRT_S takes the sign of ft. RSQRT.S's
-;;; other results are eefloat.lisp's (fs / sqrt(ft) truncated once): 2 of
-;;; the suite's 39 lines are one unit above it (1 / sqrt(25) = #x3E4CCCCD,
-;;; 1 / sqrt(#x7F800001) = #x1F800000), and no rule of one or two
-;;; roundings gives all 39 (README.md, "Approximate or left out").
+;;; #xFFFFFFFF), where PCSX2's RSQRT_S takes the sign of ft, with D, and
+;;; with I too when ft is -0, as for any negative ft (#xFF3CF542 / sqrt(-0) =
+;;; #xFFFFFFFF with D and I on a 90000-series console, [PCSX2SF]'s review).
+;;;
+;;; RSQRT.S's other results: the suite's 25 lines with both operands nonzero
+;;; (ee_fpu/sqrt) are each fs / s with s the root of ft's magnitude rounded
+;;; to nearest (SQRT.S's), the quotient rounded to nearest at 25 bits and
+;;; then truncated to 24, and no other combination of a rounding of the root
+;;; and one of the quotient gives all 25 (each to nearest, toward zero or
+;;; up, at 24 to 29 bits): 1 / sqrt(25) = #x3E4CCCCD, 3 / sqrt(3) =
+;;; #x3FDDB3D7, MAX / sqrt(MAX) = #x5FB504F2, 1 / sqrt(#x7F800001) =
+;;; #x1F800000. That is a fit to those outputs, not a documented algorithm:
+;;; DIV.S's 36 lines are not it (1 / #x3FFFFFFF would be #x3F000000), so
+;;; the quotient of RSQRT.S is not DIV.S's *(unverified beyond those lines)*.
+;;; [PCSX2SF]'s divider (a radix-2 SRT with carry-save remainders, its
+;;; RSQRT.S that divider's quotient by its root) gives every one of those
+;;; lines too, and differs from these rules on random operands (DIV.S 14%,
+;;; SQRT.S 26%, RSQRT.S 31% of 20,000): the suite's lines do not choose
+;;; between them, a console's results for random operands would.
 
 (defun fpu-fdiv (a b)
   "A / B rounded to nearest; a zero operand as EE-FDIV"
@@ -114,20 +129,111 @@
               (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0))))
 
 (defun fpu-frsqrt (a b)
-  "A / sqrt(B) as EE-FRSQRT; B a zero: +-MAX by A's sign, with EF-D"
+  "A / sqrt(B): the root of B's magnitude rounded to nearest (FPU-FSQRT), A
+   by it rounded to nearest at 25 bits and truncated to 24, which is a
+   quarter of the last place (bit 27 of the double) added before EE-PACK's
+   truncation. B a zero: +-MAX by A's sign, with EF-D; A a zero: a zero of
+   its sign; B negative, -0 too: EF-I"
   (declare (type (unsigned-byte 32) a b))
-  (if (ef-zero-p b)
-      (logior (ash (ef-sign a) 31) +ee-max+ (ash +ef-d+ 32))
-      (ee-frsqrt a b)))
+  (let ((flag (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0)))
+    (declare (type (unsigned-byte 64) flag))
+    (cond ((ef-zero-p b) (logior (ash (ef-sign a) 31) +ee-max+ (ash +ef-d+ 32) flag))
+          ((ef-zero-p a) (logior (ash (ef-sign a) 31) flag))
+          (t (let ((s (wrap 32 (fpu-fsqrt (logand b #x7FFFFFFF)))))
+               (declare (type (unsigned-byte 32) s))
+               (logior (ee-pack (wrap 64 (+ (fdiv :f64 :rtz (ee-f64 a) (ee-f64 s)) (ash 1 27)))) flag))))))
 
-;; ACC +- fs * ft: the product truncated first, its flags kept; the sum by
+;;; ---- the multiplier ------------------------------------------------------------------
+;;; On a console [PS2AUTOTESTS] (ee_fpu/muldiv) MUL.S does not commute: 1 *
+;;; #x3FFFFFFF = #x3FFFFFFE and #x3FFFFFFF * 1 = #x3FFFFFFF, 1 * MAX =
+;;; #x7FFFFFFE; MADD.S's product the same. The exact product truncated
+;;; misses those 3 of the suite's 36 MUL.S lines. [PCSX2SF]'s multiplier
+;;; (pcsx2/PS2Float.cpp, MulMantissa) gives all 36, and matched a console on
+;;; 65,536 multiply-add vectors (its review thread, in [PCSX2SF]); it is the
+;;; rule here: ft's significand recoded radix-4 Booth into eight partial
+;;; products of fs's, which a carry-save tree sums in four steps, dropping
+;;; some of their low bits. The product is the exact one but for its bit
+;;; 15, the tree's own; where the exact product has that bit clear and the
+;;; tree's is set, the borrow lowers the bits above, and the 24 kept (from
+;;; bit 23 or 24) only when the exact product's bits 15 to 22 are all clear:
+;;; 1 * #x3FFFFFFF, 3 * #x3F317180 = #x4005151F. 0.16% of random significand
+;;; pairs give a product one unit below the truncated one, never one above.
+
+(defun fpu-booth (a b k)
+  "partial product K (0 to 7) of the significand A for B's bits 2K-1 to 2K+1, recoded: its 32 bits, and the
+   bit its negation adds above them (bit 2K, at bit 32 and up)"
+  (declare (type (unsigned-byte 32) a b) (type (unsigned-byte 8) k))
+  (let* ((test (logand (if (= k 0) (ash b 1) (ash b (- 1 (* 2 k)))) 7))
+         (x (wrap 32 (ash a (* 2 k))))
+         (x2 (if (or (= test 3) (= test 4)) (wrap 32 (* 2 x)) x))
+         (neg (if (and (>= test 4) (<= test 6)) #xFFFFFFFF 0))
+         (pos (wrap 32 (ash 1 (* 2 k))))
+         (x3 (logxor x2 (logand neg (wrap 32 (- pos)))))
+         (x4 (if (and (>= test 1) (<= test 6)) x3 0)))
+    (declare (type (unsigned-byte 32) test x x2 neg pos x3 x4))
+    (logior x4 (ash (logand neg pos) 32))))
+
+(defun fpu-add3 (a b c)
+  "a carry-save step of A, B and C (32 bits each): the sum's 32 bits, and the carries' (shifted) at bit 32 and up"
+  (declare (type (unsigned-byte 32) a b c))
+  (let ((u (logxor a b)))
+    (declare (type (unsigned-byte 32) u))
+    (logior (logxor u c) (ash (wrap 32 (ash (logior (logand u c) (logand a b)) 1)) 32))))
+
+(defun fpu-mul-significands (a b)
+  "the product of the 24-bit significands A and B as the FPU's multiplier gives it (48 bits)"
+  (declare (type (unsigned-byte 32) a b))
+  (let* ((full (* a b))
+         (p0 (fpu-booth a b 0)) (p1 (fpu-booth a b 1)) (p2 (fpu-booth a b 2)) (p3 (fpu-booth a b 3))
+         (p4 (fpu-booth a b 4)) (p5 (fpu-booth a b 5)) (p6 (fpu-booth a b 6)) (p7 (fpu-booth a b 7))
+         (d5 (wrap 32 p5))
+         ;; the first step: two sums; some adds the tree skips go in after
+         (t0 (fpu-add3 (wrap 32 p1) (wrap 32 p2) (wrap 32 p3)))
+         (t1 (fpu-add3 (logand (wrap 32 p4) (wrap 32 (lognot #x7FF))) (logand d5 (wrap 32 (lognot #xFFF)))
+                       (wrap 32 p6)))
+         (t1hi (logior (ash t1 -32) (ash p6 -32) (logand d5 #x800)))
+         (d7 (logior (wrap 32 p7) (wrap 32 (+ (logand d5 #x400) (ash p5 -32)))))
+         ;; the second, third and fourth steps
+         (t2 (fpu-add3 (wrap 32 p0) (wrap 32 t0) (ash t0 -32)))
+         (t3 (fpu-add3 d7 (wrap 32 t1) t1hi))
+         (t4 (fpu-add3 (ash t2 -32) (wrap 32 t3) (ash t3 -32)))
+         (t5 (fpu-add3 (wrap 32 t2) (wrap 32 t4) (ash t4 -32)))
+         ;; the low word, its bits below 15 dropped: its bit 15 is the product's
+         (lo (wrap 32 (+ (logand (wrap 32 t5) (wrap 32 (lognot #x7FFF)))
+                         (logand (wrap 32 (+ (ash t5 -32) (ash p7 -32))) (wrap 32 (lognot #x7FFF)))))))
+    (declare (type (unsigned-byte 64) full p0 p1 p2 p3 p4 p5 p6 p7 t0 t1 t2 t3 t4 t5)
+             (type (unsigned-byte 32) d5 t1hi d7 lo))
+    (- full (logand (logxor lo full) #x8000))))
+
+(defun fpu-fmul (a b)
+  "A * B by the FPU's multiplier (FPU-MUL-SIGNIFICANDS), truncated to 24 bits: +-MAX with EF-O above the range,
+   a zero of its sign with EF-U below 2^-126, a zero for a zero or a denormal operand"
+  (declare (type (unsigned-byte 32) a b))
+  (let ((sign (ash (logxor (ef-sign a) (ef-sign b)) 31)))
+    (declare (type (unsigned-byte 32) sign))
+    (if (or (ef-zero-p a) (ef-zero-p b))
+        sign
+        (let* ((ma (logior (bit-field a 0 23) #x800000))
+               (mb (logior (bit-field b 0 23) #x800000))
+               (full (* ma mb))
+               ;; the tree changes only bit 15 and a borrow from it: with a bit of 15 to 22 set, not the bits kept
+               (p (if (= (logand full #x7F8000) 0) (fpu-mul-significands ma mb) full))
+               (top (>= p (ash 1 47)))
+               (m (if top (ash p -24) (ash p -23)))
+               (e (+ (ef-bexp a) (ef-bexp b) -127 (if top 1 0))))
+          (declare (type (unsigned-byte 32) ma mb) (type (unsigned-byte 64) full p m) (type (signed-byte 32) e))
+          (cond ((> e 255) (logior sign +ee-max+ (ash +ef-o+ 32)))
+                ((< e 1) (logior sign (ash +ef-u+ 32)))
+                (t (logior sign (ash e 23) (logand m #x7FFFFF))))))))
+
+;; ACC +- fs * ft: the product (FPU-FMUL) truncated first, its flags kept; the sum by
 ;; the adder, eefloat.lisp's EE-SUM (#x7F800001 - 1 * 1 = #x7F800001
 ;; [PS2AUTOTESTS], ee_fpu/muldiv).
 ;; A product that overflowed is the result, +-MAX by its sign (negated by
 ;; the subtracting forms): ACC is not added to it (-MAX + MAX * MAX = MAX,
 ;; #x7F800000 - #x7F800000 * #x7F800000 = -MAX, the same lines).
 (defmacro fpu-madd (acc a b sub)
-  `(let* ((p (ee-fmul ,a ,b))
+  `(let* ((p (fpu-fmul ,a ,b))
           (q (wrap 32 ,(if sub '(ee-fneg (wrap 32 p)) 'p)))
           (r (if (= (bit-at p 32) 1) q (ee-sum ,acc q))))
      (logior r (logand p #xF00000000))))
@@ -149,15 +255,17 @@
 (defmips sub.s (:only :r5900) (:asm "sub.s" fd fs ft) (:doc "Floating Point Subtract")
   (fpu-set (reg fpr fd) (ee-diff (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips mul.s (:only :r5900) (:asm "mul.s" fd fs ft) (:doc "Floating Point Multiply")
-  (fpu-set (reg fpr fd) (ee-fmul (reg fpr fs) (reg fpr ft)) +ef-ou+))
+  (fpu-set (reg fpr fd) (fpu-fmul (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips div.s (:only :r5900) (:asm "div.s" fd fs ft) (:doc "Floating Point Divide")
   (fpu-set (reg fpr fd) (fpu-fdiv (reg fpr fs) (reg fpr ft)) +ef-di+))
 (defmips sqrt.s (:only :r5900) (:asm "sqrt.s" fd ft) (:doc "Floating Point Square Root")
   (fpu-set (reg fpr fd) (fpu-fsqrt (reg fpr ft)) +ef-di+))
 ;; RSQRT.S updates D and I. Whether a console's also updates O and U is
-;; not known: PCSX2's RSQRT_S [PCSX2] (pcsx2/FPU.cpp) passes no flag
-;; to its overflow and underflow checks, and the suite has no line that
-;; decides [PS2AUTOTESTS] (ee_fpu/sqrt prints no flags). They are updated
+;; not settled: PCSX2's RSQRT_S [PCSX2] (pcsx2/FPU.cpp) passes no flag
+;; to its overflow and underflow checks, the suite has no line that
+;; decides [PS2AUTOTESTS] (ee_fpu/sqrt prints no flags), a 90000-series
+;; console sets neither for DIV.S, SQRT.S or RSQRT.S, and the author of
+;; [PCSX2SF] answered there that an early revision does. They are updated
 ;; here, as before, but in an hle build, which leaves them as they were
 ;; (docs/design.md, "HLE and LLE": float flags no game reads; the PS2's
 ;; builds are hle only for now). The result is the same in both.
@@ -180,7 +288,7 @@
 (defmips suba.s (:only :r5900) (:asm "suba.s" fs ft) (:doc "Floating Point Subtract to Accumulator")
   (fpu-set (reg facc) (ee-diff (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips mula.s (:only :r5900) (:asm "mula.s" fs ft) (:doc "Floating Point Multiply to Accumulator")
-  (fpu-set (reg facc) (ee-fmul (reg fpr fs) (reg fpr ft)) +ef-ou+))
+  (fpu-set (reg facc) (fpu-fmul (reg fpr fs) (reg fpr ft)) +ef-ou+))
 ;; MADD.S: "fd <- ACC + fs * ft"; MSUB.S: "fd <- ACC - fs * ft"
 (defmips madd.s (:only :r5900) (:asm "madd.s" fd fs ft) (:doc "Floating Point Multiply-Add")
   (fpu-set (reg fpr fd) (fpu-madd (reg facc) (reg fpr fs) (reg fpr ft) nil) +ef-ou+))
