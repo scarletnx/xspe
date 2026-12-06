@@ -145,6 +145,19 @@
 (defhost host-pad-state ((port u32)) u64
   (if (= port 0) (ash 1 32) 0))
 
+;; (pad-map DIGITAL (BUTTON BIT) ...): a machine's buttons from HOST-PAD-STATE's digital bits, each host BUTTON
+;; named as above (select l3 r3 start up right down left l2 r2 l1 r1 triangle circle cross square) going to the
+;; machine's bit BIT
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun pad-host-bit (button)
+    (or (position (string button) '("SELECT" "L3" "R3" "START" "UP" "RIGHT" "DOWN" "LEFT" "L2" "R2" "L1" "R1"
+                                    "TRIANGLE" "CIRCLE" "CROSS" "SQUARE") :test #'string=)
+        (error "pad-map: ~S is no button of the host pad" button))))
+(defmacro pad-map (digital &rest pairs)
+  (let ((d (gensym "D")))
+    `(let ((,d ,digital))
+       (logior ,@(mapcar (lambda (p) `(if (logbitp ,(pad-host-bit (first p)) ,d) ,(ash 1 (second p)) 0)) pairs)))))
+
 ;; the sticks of pad PORT: right x, right y, left x, left y, a byte each
 ;; from the top, 0..255 centred at #x80. Reference: centred.
 (defhost host-pad-axes ((port u32)) u32
@@ -175,4 +188,24 @@
 ;; the period COUNTER ends: its mix is played (or dropped)
 (defhost host-audio-period ((counter u64)) nil
   (setq *ref-audio-periods* (+ *ref-audio-periods* 1))
+  nil)
+
+;; (audio-put LEFT RIGHT): one 48 kHz stereo frame, each side an f32 of -1 to 1, into the block of 256 that
+;; goes to the platform when full (HOST-AUDIO-BLOCK, then HOST-AUDIO-PERIOD), as every machine's sound gives it
+(declaim (type u32 *audio-buf* *audio-n*) (type u64 *audio-periods*))
+(defparameter *audio-buf* 0)
+(defparameter *audio-n* 0)
+(defparameter *audio-periods* 0)
+(defun audio-put (left right)
+  (declare (type single-float left right))
+  (when (= *audio-buf* 0) (setq *audio-buf* (stage-alloc (* 8 256))))
+  (let ((ea (+ *audio-buf* (* 8 *audio-n*))))
+    (declare (type u32 ea))
+    (mem-write 32 ea (f32-bits left))
+    (mem-write 32 (+ ea 4) (f32-bits right)))
+  (setq *audio-n* (+ *audio-n* 1))
+  (when (>= *audio-n* 256)
+    (host-audio-block 0 *audio-buf* 2 #x3F800000)
+    (host-audio-period *audio-periods*)
+    (setq *audio-periods* (+ *audio-periods* 1) *audio-n* 0))
   nil)

@@ -1,0 +1,351 @@
+;;;; dev.lisp - the NES's hardware on hand-made cases, the bus's cycles made straight from here.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; No CPU runs: each case makes the 2A03's read and write cycles (READ-CYCLE,
+;;;; WRITE-CYCLE, mem.lisp), which move the PPU's dots and the APU as the
+;;;; console's do, and reads the machine's globals. The values are [NESDEV]'s
+;;;; and AccuracyCoin's [ACCURACYCOIN] (each case names its page or test);
+;;;; each line says "ok" or what it got and expected.
+
+(in-package :sys.nes)
+
+(defparameter *fails* 0)
+
+(defun check (what got expected)
+  (if (eql got expected)
+      (format t "~A: ok~%" what)
+      (progn (setq *fails* (+ *fails* 1))
+             (format t "~A: BAD, got ~X expected ~X~%" what got expected))))
+
+(defun rd (a) (read-cycle a))
+(defun wr (a v) (write-cycle a v))
+(defun idle (n) (dotimes (i n) (rd #x0000)))
+
+(defun fresh ()
+  "power on with an NROM board of 32 KiB of PRG ROM (zeros) and 8 KiB of CHR RAM"
+  (setq *prg-size* 32768 *chr-size* 8192 *chr-ram* 1 *prg-ram-size* 0 *mapper* 0 *mirror* 1 *battery* 0 *audio-on* 0)
+  (dotimes (k 32768) (mem-write 8 (+ +prg-rom+ k) 0))
+  (dotimes (k 8192) (mem-write 8 (+ +chr+ k) 0))
+  (nes-power-on))
+
+(defun to-dot (line dot)
+  "read cycles until the PPU's next dot is LINE's DOT or past it"
+  (loop until (and (= *ppu-line* line) (>= *ppu-dot* dot)) do (rd #x0000)))
+
+;;; ---- the map, the data bus ------------------------------------------------------------------------------
+
+(fresh)
+(wr #x0001 #x5A)
+(check "RAM: $0801 is $0001" (rd #x0801) #x5A)
+(check "RAM: $1801 is $0001" (rd #x1801) #x5A)
+(wr #x3FFB #x40)                        ; $2003 eight KiB up
+(check "PPU registers mirrored every 8: OAMADDR from $3FFB" *oam-addr* #x40)
+(rd #x0001)
+(check "open bus: $4018 gives the last byte on the bus" (rd #x4018) #x5A)
+(wr #x0002 #xC3)
+(check "open bus: $5000 (nothing on NROM) gives the bus" (rd #x5000) #xC3)
+(rd #x4015)
+(check "$4015 is read inside the 2A03: the bus keeps its byte [ACCURACYCOIN Open Bus, 7]" (rd #x4018) #xC3)
+
+;;; ---- the controllers ------------------------------------------------------------------------------------
+
+(fresh)
+(setf (aref *pad-buttons* 0) #x09)       ; A and Start
+(if (get-cycle-p) (rd 0) nil)           ; the write on a get cycle: the next is a put cycle
+(wr #x4016 1)
+(rd 0)
+(wr #x4016 0)
+(rd 0)
+(let ((bits 0))
+  (dotimes (i 8) (setq bits (logior bits (ash (logand (rd #x4016) 1) i))))
+  (check "controller: A first ... Right last, A and Start pressed" bits #x09))
+(check "controller: past eight reads, 1" (logand (rd #x4016) 1) 1)
+(wr #x0000 #xE0)
+(check "controller: bits 5-7 are the bus's ($E0 last on it)" (logand (rd #x4016) #xE0) #xE0)
+
+;;; ---- the frame counter ----------------------------------------------------------------------------------
+
+(fresh)
+(loop until (not (get-cycle-p)) do (rd 0))   ; the next cycle is a get cycle
+(wr #x4017 0)                           ; on a get cycle: the reset 4 cycles later
+(idle 4)
+(check "frame counter: reset, its count 0" *fc-cycle* 0)
+(idle 29827)
+(check "frame counter: no flag at 29827 [ACCURACYCOIN Frame Counter IRQ, I]" *fc-flag* 0)
+(idle 1)
+(check "frame counter: the flag at 29828 [J]" *fc-flag* 1)
+(check "frame counter: the IRQ line" (m6502-irq *cpu*) 1)
+(idle 3)                                ; past 29829 and 29830, which set it again
+(loop until (not (get-cycle-p)) do (rd 0))
+(rd #x4015)                             ; read on a get cycle: still set over the put cycle after it
+(idle 1)
+(check "frame counter: a $4015 read clears it at the next get cycle, not before [6, 7]" *fc-flag* 1)
+(idle 1)
+(check "frame counter: cleared at that get cycle" *fc-flag* 0)
+(wr #x4017 #x40)
+(check "frame counter: inhibited, the IRQ line released" (m6502-irq *cpu*) 0)
+
+;;; ---- VBlank, the NMI, the $2002 race ----------------------------------------------------------------------
+
+(fresh)
+(to-dot 261 2)                          ; the first pre-render line: the writes taken from here
+(wr #x2000 #x80)                        ; the NMI on
+(to-dot 241 0)
+(check "VBlank: clear before line 241" *vbl* 0)
+(to-dot 241 2)
+(check "VBlank: set at line 241, dot 1" *vbl* 1)
+(rd 0)
+(check "the NMI: its edge taken at the cycle's end" (m6502-nmi *cpu*) 1)
+(to-dot 261 2)
+(check "VBlank: cleared at line 261, dot 1" *vbl* 0)
+(setf (m6502-nmi *cpu*) 0)
+;; a read whose access comes with the set's dot next: the PPU placed there, its dot 6 master clocks on
+(to-dot 241 0)
+(setq *ppu-line* 241 *ppu-dot* 1 *ppu-next* (+ *master* 6))
+(check "$2002 read the dot before the set: clear" (logand (rd #x2002) #x80) 0)
+(to-dot 241 20)
+(check "... and the flag stays clear that frame [NESDEV NMI]" *vbl* 0)
+(check "... with no NMI" (m6502-nmi *cpu*) 0)
+
+;; the NMI enabled on the cycle VBlank ends: seen when the flag clears on the cycle's last master clock, not when
+;; it clears a dot earlier, between the write and the sample [ACCURACYCOIN NMI at VBlank end]
+(dolist (c '((12 "on the cycle's last master clock" 1) (8 "a dot before the cycle's end" 0)))
+  (fresh)
+  (to-dot 261 2)
+  (to-dot 241 2)
+  (setf (m6502-nmi *cpu*) 0)
+  (setq *ppu-line* 261 *ppu-dot* 1 *ppu-next* (+ *master* (first c)))
+  (wr #x2000 #x80)
+  (check (format nil "the NMI enabled, VBlank ending ~A: NMI ~D" (second c) (third c))
+         (m6502-nmi *cpu*) (third c)))
+
+;; PPUSTATUS: VBlank latched at the read's start, the sprite flags at its end [ACCURACYCOIN $2002 flag timing]
+(fresh)
+(to-dot 261 0)
+(setq *ppu-line* 261 *ppu-dot* 1 *ppu-next* (+ *master* 12) *vbl* 1 *s0hit* 1)   ; dot 1 in the read's second half
+(let ((v (rd #x2002)))
+  (check "$2002 read across line 261's dot 1: VBlank read set, sprite 0 hit read clear" (logand v #xC0) #x80))
+
+;; the internal data bus: a DMA's byte reaches only the external one, so $4015's bit 5 is still the CPU's last
+;; byte [ACCURACYCOIN Internal Data Bus, 2]
+(fresh)
+(wr #x0000 #x20)
+(rd #x0000)
+(dma-read-cycle #x8000 #x0000)
+(check "internal data bus: a DMA reads $00, $4015's bit 5 the CPU's $20" (logand (rd #x4015) #x20) #x20)
+(check "... and the external bus keeps the DMA's $00" *bus* 0)
+;; the DMA's register decode: the CPU's bits 15-5 with the DMA's 4-0 [ACCURACYCOIN DMC DMA Bus Conflicts]
+(fresh)
+(mem-write 8 (+ +prg-rom+ #x16) #xFF)
+(mem-write 8 (+ +prg-rom+ #x15) #xA0)
+(setf (aref *pad-count* 0) 8)           ; the eight buttons read: bit 0 now 1
+(check "DMA at $8016, the CPU halted at $4000: port 1's bit 0 over the byte's 5-7" (dma-read-cycle #x8016 #x4000) #xE1)
+(check "DMA at $8016, the CPU halted at $8000: the byte" (dma-read-cycle #x8016 #x8000) #xFF)
+(setq *fc-flag* 1 *fc-clear* 0)
+(check "DMA at $8015, the CPU halted at $4000: the byte stays on the bus" (dma-read-cycle #x8015 #x4000) #xA0)
+(check "... and $4015 was read inside the 2A03: the frame flag's clear pending" *fc-clear* 1)
+
+;;; ---- the sprite DMA -------------------------------------------------------------------------------------
+
+(fresh)
+(dotimes (k 256) (wr (+ #x0200 k) k))
+(let ((c0 0))
+  (wr #x4014 2)
+  (setq c0 *cycles*)
+  (m6502-bus-read8 #x8000)              ; the CPU's next read: the DMA first
+  (check "sprite DMA: 513 or 514 cycles, then the read" (if (member (- *cycles* c0) '(514 515)) 1 0) 1))
+(check "sprite DMA: OAM byte $7F" (mem-read 8 (+ +oam+ #x7F)) #x7F)
+
+;;; ---- the palette ----------------------------------------------------------------------------------------
+
+(fresh)
+(to-dot 261 2)
+(wr #x2006 #x3F) (wr #x2006 #x10) (wr #x2007 #x21)
+(wr #x2006 #x3F) (wr #x2006 #x00)
+(check "palette: $3F10 is $3F00" (logand (rd #x2007) #x3F) #x21)
+(wr #x2001 #x01)                        ; greyscale
+(wr #x2006 #x3F) (wr #x2006 #x00)
+(check "palette: read in greyscale, its low 4 bits 0 [ACCURACYCOIN Palette RAM Quirks, 6]"
+       (logand (rd #x2007) #x3F) #x20)
+
+;;; ---- a tile and a sprite ----------------------------------------------------------------------------------
+
+(fresh)
+(to-dot 261 2)
+;; tile 1: all colour 3; the backdrop $0F, background palette 0 colour 3 $30, sprite palette 0
+;; colour 3 $16
+(wr #x2006 #x00) (wr #x2006 #x10)
+(dotimes (k 16) (wr #x2007 #xFF))       ; every row colour 3
+(wr #x2006 #x20) (wr #x2006 #x00) (wr #x2007 #x01)        ; nametable (0,0): tile 1
+(wr #x2006 #x3F) (wr #x2006 #x00) (wr #x2007 #x0F) (wr #x2007 #x00) (wr #x2007 #x00) (wr #x2007 #x30)
+(wr #x2006 #x3F) (wr #x2006 #x13) (wr #x2007 #x16)
+;; sprite 0 at X 254, its first row on line 1 (Y 0), tile 1; the background at x 248-255 is tile 1 too
+(wr #x2006 #x20) (wr #x2006 #x1F) (wr #x2007 #x01)
+(wr #x2003 0) (wr #x2004 0) (wr #x2004 1) (wr #x2004 0) (wr #x2004 254)
+(wr #x2006 0) (wr #x2006 0)
+(wr #x2001 #x1E)                        ; background and sprites, no left clip
+(to-dot 0 1)
+(to-dot 0 20)
+(check "a tile: pixel (0,0) is background colour 3, $30" (logand (mem-read 16 +screen+ :le) #x3F) #x30)
+(check "pixel (8,0) is the backdrop, $0F" (logand (mem-read 16 (+ +screen+ 16) :le) #x3F) #x0F)
+(to-dot 1 260)
+(check "sprite 0 at X 254 on line 1: pixel (254,1) is the sprite's, $16"
+       (logand (mem-read 16 (+ +screen+ (* 2 (+ 254 256))) :le) #x3F) #x16)
+(check "sprite 0 hit at X 254 [ACCURACYCOIN Sprite 0 Hit behavior, 6]" *s0hit* 1)
+
+;;; ---- the APU's length counters and the DMC ------------------------------------------------------------
+
+(fresh)
+(check "length: pulse 1 off before its $4003 write [ACCURACYCOIN APU Length Counter, 1]" (logand (rd #x4015) 1) 0)
+(wr #x4015 #x01)
+(wr #x4003 #x08)                        ; index 1: 254
+(check "length: on after $4003 [2]" (logand (rd #x4015) 1) 1)
+(check "length: the table's 254 for index 1 [APU Length Table, 3]" (aref *len* 0) 254)
+(wr #x4015 #x00)
+(check "length: cleared when the channel is disabled [6]" (aref *len* 0) 0)
+(wr #x4003 #x08)
+(check "length: not loaded while the channel is disabled [7]" (aref *len* 0) 0)
+(wr #x4010 #x8F) (wr #x4012 #x00) (wr #x4013 #x00)          ; IRQ on, the fastest rate, one byte at $C000
+(wr #x4015 #x10)
+(idle 6)
+(check "DMC: playing, $4015 bit 4 [Delta Modulation Channel, 1]" (logand (rd #x4015) #x10) #x10)
+(rd #x8000)                             ; a read cycle for the DMA to halt
+(m6502-bus-read8 #x8000)
+(check "DMC: the one byte read, the sample's end" *dmc-left* 0)
+(check "DMC: its IRQ flag at the end, IRQ on [8]" (logand (rd #x4015) #x80) #x80)
+(wr #x4015 #x00)
+(check "DMC: a $4015 write clears its IRQ flag [A]" *dmc-irq* 0)
+
+;; the DMC DMA's halt: a reload DMA's on a put (odd) cycle, a load DMA's on a get (even) one [NESDEV DMA]
+(fresh)
+(setq *dmc-left* 5 *dmc-buf-full* 0 *dmc-dma* 0)
+(dmc-want 0)
+(check "DMC: a reload DMA's halt on a put cycle" (logand *dmc-dma-at* 1) 1)
+(setq *dmc-dma* 0)
+(dmc-want 1)
+(check "DMC: a load DMA's halt on a get cycle" (logand *dmc-dma-at* 1) 0)
+(setq *dmc-dma* 0 *dmc-left* 0)
+;; the shift register's last bit with the sample stopped before it, J cycles after a put cycle: the timer at 2
+;; reloads on the third get cycle, R; a stop in the APU cycle before R (R-2, R-1) still starts the DMA, cut after
+;; its halt; one earlier drops it; one at R, after the reload scheduled it, lets it go on [NESDEV DMA, "explicit
+;; abort"; ACCURACYCOIN Explicit DMA Abort]
+(defun dmc-last-bit (timer)
+  "the DMC on its shift register's last bit, a byte in the buffer, the timer at TIMER, the next cycle a get"
+  (fresh)
+  (setq *dmc-ctrl* #x0F *dmc-left* 5 *dmc-buf-full* 1 *dmc-bits* 1 *dmc-timer* timer *dmc-dma* 0 *dmc-abort* 0)
+  (when (= (logand *cycles* 1) 0) (rd #x0000))
+  (setq *dmc-timer* timer))
+(dolist (c '((0 "R-4" 0 0) (1 "R-3" 0 0) (2 "R-2" 1 1) (3 "R-1" 1 1) (4 "R" 1 0)))
+  (dmc-last-bit 2)
+  (idle (first c))
+  (wr #x4015 0)
+  (idle (- 4 (first c)))
+  (check (format nil "DMC: stopped at ~A: a DMA ~D, cut ~D" (second c) (third c) (fourth c))
+         (+ (* 2 *dmc-dma*) *dmc-abort*) (+ (* 2 (third c)) (fourth c))))
+;; the sample's last byte read in the APU cycle before R: the same cut DMA [ACCURACYCOIN Implicit DMA Abort]
+(dmc-last-bit 1)
+(setq *dmc-left* 1 *dmc-buf-full* 0)
+(idle 2)
+(dmc-byte #x55)
+(idle 1)
+(check "DMC: a 1-byte sample read at R-1: a DMA, cut" (+ (* 2 *dmc-dma*) *dmc-abort*) 3)
+;; $4010 written in the cycle the timer reloads: the new rate's period [ACCURACYCOIN DMC Reload Timing]
+(dolist (c '((0 "in the reload's cycle" 213) (1 "a cycle after the reload" 26)))
+  (dmc-last-bit 0)
+  (setq *dmc-left* 0)
+  (idle (first c))
+  (wr #x4010 #x00)
+  (check (format nil "DMC: $4010 written ~A: the timer at ~D" (second c) (third c)) *dmc-timer* (third c)))
+(setq *dmc-dma* 0 *dmc-abort* 0 *dmc-left* 0)
+
+;; the background shifters' serial inputs: 0 into the low plane, 1 into the high one, the attribute latch into the
+;; attribute's [ACCURACYCOIN BG Serial In]
+(fresh)
+(setq *bg-lo* 0 *bg-hi* 0 *at-lo* 0 *at-hi* 0 *at-latch* 2)
+(bg-shift)
+(check "BG shifters: one shift brings in low 0, high 1, attribute 0 and 1 (the latch's %10)"
+       (logior (ash (logand *bg-lo* 1) 3) (ash (logand *bg-hi* 1) 2) (ash (logand *at-lo* 1) 1) (logand *at-hi* 1)) 5)
+
+;; the pre-render line's sprite fetch takes it as line 5: a sprite still in secondary OAM at Y 0 gives its row 5 for
+;; line 0, one out of range of line 5 gives nothing [ACCURACYCOIN Sprites On Scanline 0]
+(fresh)
+(mem-write 8 (+ +chr+ 16 5) #x80)       ; tile 1, row 5: its left pixel
+(setq *nunits* 2 *spr-y* 0 *spr-tile* 1 *spr-attr* 0 *spr-x* 40)
+(sprite-fetch 0 261)
+(setq *spr-y* 200)
+(sprite-fetch 1 261)
+(check "pre-render fetch: Y 0 is in range of line 5, its row 5" (aref *unit-lo* 0) #x80)
+(check "pre-render fetch: Y 200 is out of range, transparent" (aref *unit-lo* 1) 0)
+
+;; secondary OAM's address: its wrap past 31 raises the flag that holds it at 0 [ACCURACYCOIN Frozen OAM2 Increment]
+(fresh)
+(setq *oam2-addr* 30 *oam2-full* 0)
+(oam2-step)
+(oam2-step)
+(check "OAM2 address: 30, 31, then the wrap to 0 raises the flag" (+ *oam2-addr* (* 64 *oam2-full*)) 64)
+(oam2-step)
+(check "... and with the flag up it stays at 0" (+ *oam2-addr* (* 64 *oam2-full*)) 64)
+
+;; a PPUMASK write takes effect 3 dots later [ACCURACYCOIN Frozen OAM2 Increment, Misaligned OAM2 Address]
+(fresh)
+(setq *ppu-ready* 1 *ppu-line* 100 *ppu-dot* 10)
+(ppu-write 1 #x1E)
+(ppu-dot)
+(ppu-dot)
+(check "PPUMASK: 2 dots after the write, still the old value" *ppu-mask* 0)
+(ppu-dot)
+(check "PPUMASK: the 3rd dot takes the written $1E" *ppu-mask* #x1E)
+
+;; a sprite unit's counter runs in forced blanking, its shifter does not [ACCURACYCOIN Stale Sprite Shift Regs]
+(fresh)
+(dotimes (i 8) (setf (aref *unit-x* i) 200 (aref *unit-on* i) 0))
+(setf (aref *unit-x* 0) 2 (aref *unit-lo* 0) #x80)
+(units-step 0)
+(units-step 0)
+(check "sprite unit: rendering off, its counter 2 counted to 0" (aref *unit-x* 0) 0)
+(units-step 0)
+(check "... then it draws, its shifter held while rendering is off" (+ (* 256 (aref *unit-on* 0)) (aref *unit-lo* 0)) #x180)
+(units-step 1)
+(check "... and shifts once rendering is on" (aref *unit-lo* 0) 0)
+
+;; with secondary OAM's writes off (OAMADDR past the end), the even dots read OAM2[OAM2 address] into the buffer
+;; [ACCURACYCOIN $2004 Stress Test: "03 FF 03 FB ..."]
+(fresh)
+(setq *eval-state* 3 *oam2-addr* 2 *oam-addr* 0 *oam-buf* 0)
+(oam2-write 2 #x03)
+(eval-dot 10 100)
+(check "evaluation done: an even dot's buffer is secondary OAM's byte at its address" *oam-buf* #x03)
+
+;;; ---- sprite evaluation from a misaligned OAMADDR ----------------------------------------------------------
+
+(fresh)
+(to-dot 261 2)
+(wr #x2003 0)
+(dotimes (k 256) (wr #x2004 #xF0))      ; every sprite off the screen
+(wr #x2003 1)                           ; byte 1 (sprite 0's tile) read as the first Y
+(wr #x2004 #x00)                        ; ... in range of line 0
+(wr #x2001 #x18)
+(to-dot 0 10)                           ; after the pre-render line's fetches set OAMADDR to 0
+(wr #x2003 1)
+(to-dot 0 300)
+(check "evaluation from OAMADDR 1: the first byte read is taken as Y, four bytes copied"
+       (+ (* 256 (mem-read 8 +oam2+)) (mem-read 8 (+ +oam2+ 3))) #x00F0)
+(check "... and it is the line's sprite 0 [ACCURACYCOIN Misaligned OAM behavior, 1]" *eval-sprite0* 1)
+
+;; its X byte ($F0, byte 4) out of range of line 0: OAMADDR goes from 5 back to 4, whose $F0 is no Y in range, so the
+;; $00 at byte 5 is never taken as a Y [ACCURACYCOIN Misaligned OAM behavior, 4]
+(fresh)
+(to-dot 261 2)
+(wr #x2003 0)
+(dotimes (k 256) (wr #x2004 #xF0))
+(wr #x2003 1)
+(wr #x2004 #x00)
+(wr #x2003 5)
+(wr #x2004 #x00)
+(wr #x2001 #x18)
+(to-dot 0 10)
+(wr #x2003 1)
+(to-dot 0 300)
+(check "evaluation from OAMADDR 1, X out of range: one sprite found, byte 5's $00 not taken" *eval-found* 1)
+
+(format t "~D wrong~%" *fails*)
