@@ -40,15 +40,17 @@ The modes (`XSPE_MODE`, docs/design.md "HLE, MLE and LLE"):
 There is no `lle` mode: xspe has no description of the T239 and no boot
 chain to run on it.
 
-**The guests and the CPU model are the Switch's for now:** `a64`, `sm53`,
-`mme` and `maxwell` (the mle and hle builds load the `el0` model, as
-`nx`'s do). A window's title names the CPU `a78c`, a name only
-(`XSPE_MACHINE_CPU`: `ounce-a78c-hle`). The Switch 2 has a
+**The guests and the CPU model are the Switch's for now, but for the
+macro unit:** `a64`, `sm53`, `mme2` (the Turing macro unit, which the
+model `ga10f` names; `mme` with `-DXSPE_MAXWELL_MODEL=gm20b`) and
+`maxwell` (the mle and hle builds load the `el0` model, as `nx`'s do). A
+window's title names the CPU `a78c`, a name only (`XSPE_MACHINE_CPU`:
+`ounce-a78c-hle`). The Switch 2 has a
 Cortex-A78C and an Ampere GPU (GA10F) with SM86 shaders and Turing's macro
-unit ([SCARLETNX]). Each of those descriptions comes in a later step and
-replaces the Switch's in `machine.cmake`. Until then the GPU's methods and
-programs are read as the Switch's, which a Switch 2 program does not write,
-and nothing of the GPU is shown (the Switch's `gpuvk.lisp` is not loaded).
+unit ([SCARLETNX]). Each of the other descriptions comes in a later step
+and replaces the Switch's in `machine.cmake`. Until then the GPU's programs
+are read as the Switch's, which a Switch 2 program does not write, and
+nothing of the GPU is shown (the Switch's `gpuvk.lisp` is not loaded).
 
 ## The NPDM: which machine a program is for
 
@@ -103,8 +105,9 @@ src/isa/maxwell/model/ga10f.lisp; question 5 of the plan, answer a): the
 `maxwell` guest of this build has the Ampere's class tables (AMPERE_B,
 AMPERE_COMPUTE_B, AMPERE_DMA_COPY_B, the GPFIFO class 0xC76F) and the
 launch descriptor QMD 3.0, from NVIDIA's headers ([OPENGPUDOC]). The
-shaders are still read as SM53 and the macros run on the Switch's macro
-unit until their own steps. With the model, nvdrv answers as ScarletNX's
+shaders are still read as SM53 until their own step; the 3D engine's
+macros run on the Turing macro unit (src/isa/mme2, with its data RAM and
+the MME DMA methods: src/isa/maxwell/macro-mme2.lisp). With the model, nvdrv answers as ScarletNX's
 does for the Switch 2 ([SCARLETNX] `src/nx/hle/services/nvdrv.c`): the
 characteristics of 0xD0 bytes (the request 0xC0E04705), six TPCs, twelve
 SMs, the engine info, `/dev/nvhost-tsg-gpu` and its binds, and the GPU
@@ -134,7 +137,8 @@ of this machine (`ouncebuild.lisp`), evaluated and lowered.
 The Switch 2's plan, after this step: LSE (done: the el0 model's `:lse`,
 src/isa/a64/lse.lisp), the A78C's EL0
 model and its features, FP16, nvdrv and the Ampere GPU model, the T239's
-GOB and GMMU, the Turing macros, the Switch 2's services (gsv), then SM86
+GOB and GMMU, the Turing macros (done: src/isa/mme2), the Switch 2's
+services (gsv), then SM86
 to SPIR-V and the NVN2 hooks.
 
 ## The command line
