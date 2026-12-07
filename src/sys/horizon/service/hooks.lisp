@@ -32,7 +32,10 @@
   (hid-tick now)
   (nvdrv-tick now)
   (vi-tick now)
-  (bsd-tick)
+  ;; one poll of the host's sockets for bsd and ldn: each takes what its sockets got
+  (let ((changed (net-tick)))
+    (bsd-tick changed)
+    (ldn-tick changed))
   nil)
 
 (defun obj-freed (o)

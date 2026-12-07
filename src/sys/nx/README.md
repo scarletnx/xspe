@@ -188,7 +188,7 @@ the machine's own.
 <!-- modes -->
 Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 
-In `hle` and `mle` a build declares no option of its own; the three below are an `lle` build's.
+An `hle` or `mle` build declares `--ldn-addr`; an `lle` build declares the other three.
 
 <!-- options -->
 | Option | Default | |
@@ -196,3 +196,11 @@ In `hle` and `mle` a build declares no option of its own; the three below are an
 | `--sd FILE` | no card | only in an `lle` build: the SD card's backing image, raw or Android sparse (`img2simg`), in SDMMC1's slot; what the guest writes lasts for the run |
 | `--emmc FILE\|@SECTOR` | no eMMC | only in an `lle` build: the eMMC in SDMMC4; a file laid out as an emuMMC (BOOT0, BOOT1, the user area; its writes refused), or `@SECTOR` (decimal, or hex after `0x`): the SD card's image from that sector, its writes the card's |
 | `--keys FILE` | none | only in an `lle` build: a keys file (`name = hex`); with `tsec_key` and `tsec_root_key_0N` the TSEC answers its keygen firmware as HLE; `secure_boot_key` is the SBK in key slot 14 (zeros without it: a console of its own) |
+| `--ldn-addr WHERE` | iface | only in an `hle` or `mle` build: the address of local play (ldn) on `--net lan` and `host`: `iface`, the host's interface's (127.0.0.N when it has none); `loop`, 127.0.0.N with the first N that no other console on this host has, for several consoles on one host (`src/sys/horizon/service/ldnlan.lisp`) |
+
+Its own settings (environment variables; the Option cell has the option that sets one):
+
+<!-- settings -->
+| Variable | Option | |
+|---|---|---|
+| `KIT_LDN_ADDR` | `--ldn-addr` | the address of local play on `--net lan` and `host`: `iface` or `loop` (default iface) |

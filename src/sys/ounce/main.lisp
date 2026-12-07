@@ -32,15 +32,19 @@
 
 (declaim (type u64 *opt-tv-resolution*))
 (defparameter *opt-tv-resolution* 0)          ; 0 1080, 1 2160
+(declaim (type u64 *opt-ldn-addr*))
+(defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
 
 (define-machine-options "IMAGE: a Switch 2 program, an NRO or an ExeFS folder (main.npdm, main, subsdk*)"
-  (:word "--tv-resolution" *opt-tv-resolution* "R" "the picture am tells the game the TV in the dock shows: 1080 (1920x1080) or 2160 (3840x2160) (default 1080)" ("1080" "2160") :setting "TV_RESOLUTION"))
+  (:word "--tv-resolution" *opt-tv-resolution* "R" "the picture am tells the game the TV in the dock shows: 1080 (1920x1080) or 2160 (3840x2160) (default 1080)" ("1080" "2160") :setting "TV_RESOLUTION")
+  (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop") :setting "LDN_ADDR"))
 
-;; the TV's picture to am (src/sys/horizon/service/am.lisp), in a build with the services: am's variable is
-;; found when this expands, not named where a build without them reads it
+;; the TV's picture to am and ldn's address to ldn (src/sys/horizon/service/am.lisp, ldn.lisp), in a build with
+;; the services: their variables are found when this expands, not named where a build without them reads them
 (defmacro ounce-apply-tv ()
   (when (build-has :services)
-    `(setq ,(find-symbol "*AM-TV-2160*" "SYS.HORIZON.SERVICE") (if (= *opt-tv-resolution* 1) 1 0))))
+    `(progn (setq ,(find-symbol "*AM-TV-2160*" "SYS.HORIZON.SERVICE") (if (= *opt-tv-resolution* 1) 1 0))
+            (setq ,(find-symbol "*LDN-ADDR-LOOP*" "SYS.HORIZON.SERVICE") (if (= *opt-ldn-addr* 1) 1 0)))))
 
 ;; the save state: with the kernel, the thread machinery's too (sched's define-machine-state); sched is loaded
 ;; with the kernel only, so its macro is found when this expands, not named where a build without it reads it
