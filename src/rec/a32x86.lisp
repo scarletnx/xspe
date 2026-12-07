@@ -60,11 +60,26 @@
   `(slot-offset arm ,(intern (symbol-name slot) :isa.a32)))
 (defmacro rec-state-width (slot)
   (or (cdr (assoc slot isel::*a32-slots*)) (error "no AArch32 slot ~S" slot)))
+;; a register of a file of the state (isel's (:rf d n): a D register, N an
+;; expression of the instruction's fields): its offset, and its bits
+(defmacro rec-file-off (file n)
+  (unless (member file isel::*a32-files*) (error "no AArch32 register file ~S" file))
+  `(rec-fpr-off ,n))
+(defmacro rec-file-width (file)
+  (unless (member file isel::*a32-files*) (error "no AArch32 register file ~S" file))
+  64)
 
 (defmacro define-a32-emitters ()
   (let ((defs nil) (cases (list (list) (list) (list))) (count 0))
     (dolist (x (a32-x86-tilings))
       (destructuring-bind (name isa &rest variants) x
+        ;; a variant isel covers and the map cannot hold says so, with the numbers: where its guards hold
+        ;; the instruction is the interpreter's
+        (dolist (v variants)
+          (unless (variant-fits-p v)
+            (format t "rec ~(~A ~A~): the variant when ~(~S~) needs ~S (general scratch, XMM scratch, pool values, pool reads) of the map's ~S: not emitted~%"
+                    isa name (second v) (variant-needs v)
+                    (list +rec-nscratch+ +rec-nvscratch+ +rec-pool-insn+ +rec-pool-insn-loads+))))
         (when (some #'variant-fits-p variants)
           (let* ((insn (find-insn isa name))
                  (code (cdr (assoc isa *a32-set-codes*)))
@@ -484,6 +499,11 @@
                     ((/= (logand it 15) 0) (it-advance it))
                     (t it))))
     (when (or (= fallback 1) (/= w #x100)) (setq *rec-it-cpsr* new))
+    ;; a native instruction with a way through the interpreter (a trap
+    ;; condition) in an IT block: that way's step advanced the CPSR's IT
+    ;; bits and the native way did not, so the next sync writes them
+    (when (and (= fallback 0) (= *rec-two-ways* 1) (/= (logand it 15) 0))
+      (setq *rec-it-cpsr* #x100))
     (setq *rec-it-now* new)
     nil))
 
@@ -513,6 +533,9 @@
            t)
           (t
            (setq *rec-cond-patch* 0)
+           ;; the interpreter's way of an instruction with a trap condition:
+           ;; its step reads ITSTATE in the CPSR
+           (when (= *rec-two-ways* 1) (rec-it-sync))
            (when (< c 14)
              ;; a skipped branch leaves the next pc the next instruction
              (when (= *rec-writes-npc* 1)
@@ -533,7 +556,7 @@
   (declare (type u32 insn))
   (let ((i *rec-count-i*))
     (declare (type u32 i))
-    (setq *rec-writes-npc* 0 *rec-dead-fields* (rec-flag-mask) *rec-counting* 0)
+    (setq *rec-writes-npc* 0 *rec-two-ways* 0 *rec-dead-fields* (rec-flag-mask) *rec-counting* 0)
     (setq *rec-last-native* (if (rec-insn-plan *rec-insn-pc* insn nil) 1 0))
     (setq *rec-dead-fields* 0 *rec-counting* 1)
     (when (< i +rec-max-insns+)
@@ -546,7 +569,7 @@
    variant counted (when *REC-COUNTING*), its flag writes and CPSR read noted -> true when native"
   (declare (type u32 i dead))
   (setq *rec-it-now* (aref *rec-it-at* i) *rec-insn-pc* (aref *rec-insn-pcs* i)
-        *rec-writes-npc* 0 *rec-noted-writes* 0 *rec-noted-read* 0 *rec-dead-fields* dead)
+        *rec-writes-npc* 0 *rec-two-ways* 0 *rec-noted-writes* 0 *rec-noted-read* 0 *rec-dead-fields* dead)
   (rec-insn-plan (aref *rec-insn-pcs* i) (aref *rec-word-at* i) nil))
 
 (defun rec-block-counted (n)
@@ -593,7 +616,7 @@
   "INSN at AT, the block's I-th: native with the flags dead after it (REC-BLOCK-COUNTED: their commits left out,
    a variant made under their contract allowed), or through the interpreter -> true when native"
   (declare (type u64 at) (type u32 i insn))
-  (setq *rec-dead-fields* (if (< i +rec-max-insns+) (aref *rec-dead-at* i) 0))
+  (setq *rec-two-ways* 0 *rec-dead-fields* (if (< i +rec-max-insns+) (aref *rec-dead-at* i) 0))
   (let ((native (rec-insn-plan at insn t)))
     (setq *rec-dead-fields* 0)
     (if native

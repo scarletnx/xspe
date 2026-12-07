@@ -706,6 +706,30 @@ plan when it fails. The translator follows ITSTATE through
 the block (`it-advance`, IT's own write); the CPSR's IT bits are written
 only before an interpreted instruction and at the block's end.
 
+**Trap conditions.** An instruction that raises on what it reads (a
+doubleword's or a VFP register's access at an address that is not
+word-aligned; the VFP's data processing with a vector length or stride in
+the FPSCR) has a plan of the conditions or'ed, the write `(:trap)`
+([norm.md](norm.md), "Trap conditions in isel"; `a32-trap`,
+`symexec.lisp`'s `*trap-place*`). Its code stores every alias first
+(`rec-trap-begin`: the state is then exact), computes every value, tests
+the conditions' value before the first store and the commits
+(`rec-trap-check`), and where it is not 0 jumps to the interpreter's step
+for the instruction, which raises (`rec-trap-join`, the seeds' join). A
+condition on the fields and the pc alone is a guard instead. The
+interpreter's step reads ITSTATE in the CPSR, so the block makes it exact
+before such an instruction, and writes it again after one in an IT block
+(the two ways leave other IT bits there).
+
+**The FP registers.** A D register is `(:rf d n)`, its 64 bits in the
+state, `n` an expression of the fields (`(logior (ash d 4) vd)`); an S
+register is a half of one, read by a shift and a mask and written by a
+mask, a shift and an or of the D register. Two writes of D registers that
+may be one register are refused (`a32-targets-alias-p`: VMOV of two core
+registers to S[m] and S[m + 1], m even). Not native yet: the VFP's
+arithmetic, compares and conversions (the FP rules are functions, which
+symexec reads as effects), and VLDM and VSTM.
+
 **The run loop.** `src/sys/vita/cpu.lisp` runs the instructions at the pc
 through `cpu-steps`, which `a32x86.lisp` redefines: a block when it fits in
 what is left of the run's budget, else one interpreted step. The HLE's

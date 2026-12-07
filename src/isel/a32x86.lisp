@@ -10,8 +10,16 @@
 ;;;;    register fields nonzero and distinct), and under each with one field
 ;;;;    changed; its writes are the places to cover: a GPR (:gpr f), a
 ;;;;    register of the state (:slot s width: the CPSR, the next pc, the
-;;;;    FPSCR, the thread registers), a D register (:fpr n: its 64 bits in
-;;;;    the state), guest memory (:store);
+;;;;    FPSCR, the thread registers), a D register (:rf d n: its 64 bits in
+;;;;    the state, n an expression of the fields; an S register is a half of
+;;;;    one), guest memory (:store);
+;;;;  - an exception the instruction raises on what it reads (an access
+;;;;    that is not aligned, the VFP's data processing with a vector length
+;;;;    in the FPSCR) is a trap condition (docs/norm.md, topic 3): the
+;;;;    conditions or'ed are the write (:trap), 0 where the instruction
+;;;;    writes what the other plans compute; the recompiler tests it before
+;;;;    anything is written and leaves the instruction to the interpreter,
+;;;;    which raises;
 ;;;;  - the condition is the block's (src/rec/a32x86.lisp): an A32
 ;;;;    instruction is covered with its cond field AL (14); the recompiler
 ;;;;    tests the condition before the instruction's code and gives the
@@ -80,7 +88,7 @@
     "the width of a leaf: a guest register 32 bits, a slot its width, a field
      its own (the PowerPC's rules for the rest, PPU-UWIDTH-LEAF)"
     (cond ((and (consp x) (eq (car x) :reg)) 32)
-          ((and (consp x) (eq (car x) :fpr)) 64)
+          ((a32-d-file-p x) 64)
           ((and (consp x) (eq (car x) :slot)) (cdr (assoc (second x) *a32-slots*)))
           (t (static-uwidth-leaf x *a32-slots* 32))))
 
@@ -130,7 +138,20 @@
           (list 'dead-fields 'cpsr mask)))))
 
   (defun a32-d-file-p (x)
-    (and (consp x) (eq (car x) :rf) (string= (symbol-name (second x)) "D") (cddr x)))
+    "is X a D register, (:rf d n)?"
+    (and (consp x) (eq (car x) :rf) (string= (symbol-name (second x)) "D") (cddr x) t))
+
+  (defparameter *a32-files* '(isa.a32::d)
+    "the AArch32 state's register files plans read ((:rf d n) leaves) and write ((:rf d n) targets)")
+
+  (defparameter *a32-max-writes* 8
+    "the most writes (registers, state slots, stores) of an instruction the
+     search takes (A32-EFFECTS): a load of a register list writes each
+     register under a test of its bit, at an address the bits before it
+     choose, and the choices of sixteen bits are not searched")
+
+  (defparameter *a32-trap-place* '(:trap)
+    "the place SYMEXEC writes an instruction's trap conditions to (*TRAP-PLACE*), and the plans' target")
 
   (defun a32-state-view (x)
     "X with the guest state it reads as plan leaves: (:rf cpsr) as (:slot
@@ -210,8 +231,9 @@
 
   (defun a32-writes (insn assume itstate)
     "what INSN writes (symexec of A32-CANON under ITSTATE) under the field
-     values ASSUME, latest first, the state's readers pure"
-    (let ((*pure-fns* (a32-readers)) (*assume* assume))
+     values ASSUME, latest first, the state's readers pure, a test that
+     raises a write of the trap conditions' place (A32-EFFECTS)"
+    (let ((*pure-fns* (a32-readers)) (*assume* assume) (*trap-place* *a32-trap-place*))
       (symexec (a32-canon insn itstate))))
 
   (defun a32-default-npc (insn)
@@ -236,21 +258,32 @@
      static guards. The step sets the next pc first (step-begin), so a
      branch's npc is chosen between its target and that. TARGET: (:gpr
      field), (:slot name width), (:field slot pos width) (a field of a
-     slot), (:store). Anything else (an
-     exception, a host call, the exclusive monitor) fails"
+     slot), (:rf d n) (a D register), (:store), and first (:trap), the
+     trap conditions or'ed (A32-TRAP), when the instruction raises on what
+     it reads. Anything else (an exception on its fields alone, a host
+     call, the exclusive monitor) fails"
     (let* ((*assume* assume) (*pure-fns* (a32-readers))
-           (*static-test-p* #'static-p) (*static-guards* nil)
+           (*static-test-p* #'static-p) (*static-guards* nil) (*trap-place* *a32-trap-place*)
            (w (a32-field-writes
                (symexec (cons `(setf (,(a32-sym "ARM-NPC") ,(a32-sym "CPU")) ,(a32-default-npc insn))
                               (a32-canon insn itstate)))))
-           (seen nil) (out nil) (guards (reverse *static-guards*)))
-      (dolist (p w (values out (nreverse guards)))
+           ;; too many places written (the next pc's default and the trap conditions among
+           ;; them): none of their values is read
+           (many (> (length (remove-duplicates (mapcar #'car w) :test #'equal)) (+ *a32-max-writes* 2)))
+           (seen nil) (out nil) (trap nil) (guards (reverse *static-guards*)))
+      (dolist (p (if many nil w)
+                 (if (or many (a32-targets-alias-p out) (> (length out) *a32-max-writes*))
+                     (values :fail nil)
+                     (values (if trap (cons trap out) out) (nreverse guards))))
         (let ((place (car p)) (v (cdr p)))
           ;; the last write of a place is the instruction's; every store is one
           (unless (and (member place seen :test #'equal) (not (equal place '(:effect mem-write))))
             (push place seen)
             (let ((target
                     (cond ((eq place :unsupported) :fail)
+                          ((equal place (list :place *a32-trap-place*)) '(:trap))
+                          ((and (eq (car place) :place) (a32-d-file-p (second place)))
+                           (list :rf (second (second place)) (simp (a32-state-view (third (second place))))))
                           ((eq (car place) :reg) (list :gpr (second place)))
                           ((equal place '(:effect mem-write)) '(:store))
                           ((eq (car place) :effect) :fail)
@@ -274,6 +307,16 @@
                           (t :fail))))
               (cond ((eq target :drop))
                     ((or (eq v :unknown) (mentions-p v '(:unknown))) (return (values :fail nil)))
+                    ;; a D register the architecture leaves undefined (VTRN, VZIP and VUZP of one register
+                    ;; with itself, UNPREDICTABLE): no program runs that case, and no sample reaches it, as
+                    ;; the samples draw distinct registers; it is the interpreter's
+                    ((and (a32-d-file-p target) (a32-undefined-p v))
+                     (return (values :fail nil)))
+                    ((equal target '(:trap))
+                     (multiple-value-bind (e gs) (a32-trap (funcall memory-model (a32-state-view v)))
+                       (when (eq e :always) (return (values :fail nil)))
+                       (dolist (g gs) (push g guards))
+                       (unless (eql e 0) (setq trap (cons target e)))))
                     ((and (eq target :fail) (eq (car place) :place) (static-unchanged (second place) v))
                      (let ((g (static-unchanged (second place) v)))
                        (unless (eq g t) (push g guards))))
@@ -283,6 +326,109 @@
                                                       (a32-state-view (a32-default-npc insn))))
                            out))
                     (t (push (cons target (funcall memory-model (a32-state-view v))) out)))))))))
+
+  (defun a32-undefined-p (v)
+    "does V, a write's value, read a value the architecture leaves undefined ((undefined w): docs/norm.md,
+     topic 6)?"
+    (and (consp v)
+         (or (and (symbolp (car v)) (string= (symbol-name (car v)) "UNDEFINED"))
+             (some #'a32-undefined-p (cdr v)))))
+
+  (defun a32-never-equal-p (a b)
+    "do A and B, expressions of the fields (two register numbers), differ
+     for every value of the fields they read? Tried on each value where
+     those fields have 12 bits or fewer together; nil where they are equal
+     for one, and where it is not tried"
+    (let* ((fs (remove-if-not (lambda (f) (or (mentions-p a (list (car f))) (mentions-p b (list (car f)))))
+                              *field-widths*))
+           (bits (reduce #'+ (mapcar #'cdr fs))))
+      (and (<= bits 12)
+           (let ((fn (eval `(function (lambda ,(mapcar #'car fs)
+                                        (declare (ignorable ,@(mapcar #'car fs)))
+                                        (/= ,a ,b))))))
+             (dotimes (n (ash 1 bits) t)
+               (let ((vals nil) (k n))
+                 (dolist (f fs)
+                   (push (ldb (byte (cdr f) 0) k) vals)
+                   (setq k (ash k (- (cdr f)))))
+                 (unless (apply fn (reverse vals)) (return nil))))))))
+
+  (defun a32-targets-alias-p (effects)
+    "may two D registers that EFFECTS writes be one register? Each write's
+     value is read off the state as the instruction found it, so two writes
+     of one register would each keep the other's old bits (VMOV of two core
+     registers to S[m] and S[m + 1] where m is even)"
+    (let ((ds (loop for e in effects when (a32-d-file-p (car e)) collect (third (car e)))))
+      (loop for (a . rest) on ds
+            thereis (some (lambda (b) (not (a32-never-equal-p a b))) rest))))
+
+  (defun a32-trap-spell (e)
+    "E, the trap place's value as SYMEXEC left it ((logior before (b2i
+     test)) from the place itself), with the place 0 (no condition before
+     the first) and a test (or p q), as symexec writes it, two conditions:
+     (b2i (if p p q)) is (logior (b2i p) (b2i q))"
+    (cond ((atom e) e)
+          ((equal e *a32-trap-place*) 0)
+          ((eq (car e) 'quote) e)
+          ((and (eq (car e) 'b2i) (consp (second e)) (eq (car (second e)) 'if) (= (length (second e)) 4)
+                (or (eq (third (second e)) t) (equal (third (second e)) (second (second e)))))
+           (a32-trap-spell `(logior (b2i ,(second (second e))) (b2i ,(fourth (second e))))))
+          (t (cons (car e) (mapcar #'a32-trap-spell (cdr e))))))
+
+  (defun a32-trap-masks (terms)
+    "TERMS, trap conditions, with those that are a field of a slot not 0,
+     (b2i (/= (bit-field (:slot s) p w) 0)), joined into one test of the
+     slot's bits for each slot, (b2i (/= (logand (:slot s) mask) 0)): one
+     of the fields is not 0 exactly when the masked slot is not (the
+     FPSCR's Len and Stride are one TEST)"
+    (let ((masks nil) (rest nil))
+      (dolist (tm terms)
+        (let ((f (and (consp tm) (eq (car tm) 'b2i) (consp (second tm)) (eq (car (second tm)) '/=)
+                      (= (length (second tm)) 3) (eql (third (second tm)) 0)
+                      (second (second tm)))))
+          (if (and (consp f) (eq (car f) 'bit-field) (consp (second f)) (eq (car (second f)) :slot)
+                   (integerp (third f)) (integerp (fourth f)))
+              (let ((e (assoc (second f) masks :test #'equal))
+                    (m (ash (- (ash 1 (fourth f)) 1) (third f))))
+                (if e (setf (cdr e) (logior (cdr e) m)) (push (cons (second f) m) masks)))
+              (push tm rest))))
+      (append (mapcar (lambda (e) `(b2i (/= (logand ,(car e) ,(cdr e)) 0))) (reverse masks))
+              (reverse rest))))
+
+  (defun a32-trap (e)
+    "-> E, the trap conditions or'ed (A32-TRAP-SPELL), as STATIC-SPLIT's
+     tree less the branches where a condition holds whatever the state (the
+     value there a constant other than 0: the instruction always raises),
+     and the guards that leave those branches out; :always when no branch
+     is left. A condition on the fields and the pc alone (a literal's
+     address) is a guard too: only the others are tested when the
+     instruction runs. 0: the instruction raises nowhere under the guards"
+    (let ((guards nil))
+      (labels ((always-p (x)
+                 (or (and (integerp x) (/= x 0))
+                     (and (consp x) (eq (car x) 'logior) (some #'always-p (cdr x)))))
+               (guard (g path) (push (if path `(or (not (and ,@(reverse path))) ,g) g) guards))
+               (leaf (x path)
+                 (let* ((terms (if (and (consp x) (eq (car x) 'logior)) (cdr x) (list x)))
+                        (dynamic (a32-trap-masks (remove-if #'static-p terms))))
+                   (dolist (s terms) (when (and (static-p s) (not (eql s 0))) (guard `(= ,s 0) path)))
+                   (cond ((null dynamic) 0)
+                         ((cdr dynamic) (cons 'logior dynamic))
+                         (t (first dynamic)))))
+               (walk (x path)
+                 (cond ((and (consp x) (eq (car x) 'if) (= (length x) 4) (static-p (second x)))
+                        (let* ((c (second x))
+                               (a (walk (third x) (cons c path)))
+                               (b (walk (fourth x) (cons `(not ,c) path))))
+                          (cond ((and (eq a :always) (eq b :always)) :always)
+                                ((eq a :always) (guard `(not ,c) path) b)
+                                ((eq b :always) (guard c path) a)
+                                ((equal a b) a)
+                                (t (list 'if c a b)))))
+                       ((always-p x) :always)
+                       (t (leaf x path)))))
+        (let ((tree (walk (static-split (simp (a32-trap-spell e))) nil)))
+          (values tree (nreverse guards))))))
 
   (defun a32-npc-kept (v default)
     "V, the next pc an instruction writes, with each branch of its static
@@ -486,17 +632,25 @@
      applied to. The guest runs with its condition holding, as the
      recompiler runs a plan: its cond field AL, or a Thumb branch's own EQ
      with the CPSR's Z set (AL is no B<c>.W); the CPSR's IT bits the
-     variant's ITSTATE"
+     variant's ITSTATE. It raises exactly where the (:trap) plan's value is
+     not 0, as the recompiled code tests it"
     (destructuring-bind (cost guards writes assume) variant
       (declare (ignore cost))
       (let* ((insn (find-insn isa name)) (*pure-fns* (a32-readers))
              (itstate (or (cdr (assoc 'itstate assume)) 0))
              (cond (a32-cond-field insn))
              (own (a32-own-cond-p insn))
-             (fields (append (remove 'itstate assume :key #'car) (and cond (list (cons cond (if own 0 14)))))))
-        (verify-plans insn writes samples :guards (strip-contract-guards guards) :assume fields
+             (fields (append (remove 'itstate assume :key #'car) (and cond (list (cons cond (if own 0 14))))))
+             (trap (cdr (assoc '(:trap) writes :test #'equal)))
+             (*trap-place* *a32-trap-place*))
+        (verify-plans insn (remove '(:trap) writes :key #'car :test #'equal) samples
+                      :guards (strip-contract-guards guards) :assume fields
                       ;; the flags a variant leaves out under its contract: dead, so not compared
                       :dead (contract-dead-masks guards)
+                      :traps (and trap (list `(b2i (/= (wrap 32 ,(host-plan-expr trap (isel-host :x86)
+                                                                                 :uncovered '(throw 'uncovered :none)))
+                                                       0))))
+                      :files *a32-files* :canon (a32-canon insn itstate)
                       :host (isel-host :x86) :slots *a32-slots*
                       :statics (list (cons 'itstate itstate)) :bytes (a32-pc-len insn) :registers 15
                       :slot-value (lambda (name v)
