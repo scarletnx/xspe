@@ -45,7 +45,7 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `spl.lisp` | `csrng` and `spl:`: GenerateRandomBytes fills the buffer from `rand.lisp` |
 | `audio.lisp` | audren:u's audio device: the TV output "AudioTvOutput" with two channels, its volume and auto-tune flag, its five events; `hwopus`: the console's work buffer sizes, and each open refused (OutOfOpusDecoders: the kit has no Opus decoder); the renderer and audin:u answer as stubs, counted |
 | `ngc.lisp` | `ngc:u` and `ngct:u` with no word list: version 1, nothing found, the text given back |
-| `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `services-tick` (hid's samples, the GPU's waits, vi's frames and vsync), `obj-freed` (fsp-srv's slots, am's storages and lock accessors, bsd's descriptors, ldn's objects back when an object's last reference goes) |
+| `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `services-tick` (hid's samples, the GPU's waits, vi's frames and vsync, the poll of bsd's host sockets), `obj-freed` (fsp-srv's slots, am's storages and lock accessors, bsd's descriptors, ldn's objects back when an object's last reference goes) |
 
 To add a service: add its `.swipc` file to `XSPE_SWIPCGEN_ARGS`
 (cmake/horizon.cmake), run the target `horizon_ipc_gen` (in a build with
