@@ -43,7 +43,7 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `audio.swipc`, `ngc.swipc` | audren:u, the audio device, audin:u and hwopus, and ngc:u and ngct:u: copies of ScarletNX's at 370c8620 and b1f75bf5, before it answered them natively |
 | `accpic.lisp` | the user's picture: ScarletNX's default JPEG of 256x256, as bytes |
 | `spl.lisp` | `csrng` and `spl:`: GenerateRandomBytes fills the buffer from `rand.lisp` |
-| `audio.lisp` | audren:u's audio device: the TV output "AudioTvOutput" with two channels, its volume and auto-tune flag, its five events; `hwopus`: the console's work buffer sizes, and each open refused (OutOfOpusDecoders: the kit has no Opus decoder); the renderer and audin:u answer as stubs, counted |
+| `audio.lisp` | audren:u's audio device: the TV output "AudioTvOutput" with two channels, its volume and auto-tune flag, its five events; `hwopus`: the console's work buffer sizes, and 24 decoders (single and multistream) over one pool of 64 stream decoders of `src/lib/opus`, the 25th open or one with too few stream decoders left refused with OutOfOpusDecoders; the renderer and audin:u answer as stubs, counted |
 | `ngc.lisp` | `ngc:u` and `ngct:u` with no word list: version 1, nothing found, the text given back |
 | `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `services-tick` (hid's samples, the GPU's waits, vi's frames and vsync), `obj-freed` (fsp-srv's slots, am's storages and lock accessors, bsd's descriptors, ldn's objects back when an object's last reference goes) |
 
