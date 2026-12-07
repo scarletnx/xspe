@@ -1142,11 +1142,17 @@
                           (remove-if-not #'then-write-p rest-writes)))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
            (share (variant-share writes))
+           ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
+           ;; and where its test's jump to the interpreter's way is
+           (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-tested nil)
+           (slow (and trap (gensym "SLOW")))
            (emit nil) (commit nil) (vars nil))
       (when (> stores 1)
         (error "a variant stores ~D times into a declared space: one write hook call an instruction" stores))
       (when (> (length calls) 1)
         (error "a variant makes ~D calls: at most one defcall per instruction" (length calls)))
+      (when (and trap (find-if #'then-write-p writes))
+        (error "a variant with a trap condition and a write planned after the commits: no emitter"))
       (labels ((emit-write (w &key no-commit)
                  (let* ((target (car w)) (plan (cdr w)) (kind (plan-kind target plan)) (effect (eq kind :effect))
                         (same (and (not effect) (plan-same plan target))))
@@ -1186,6 +1192,8 @@
                                                                 (rec-file-width ,(second target)) ,root)))
                                           (:keep `((rec-keep ,(second target) ,root)))
                                           (:store nil)
+                                          ;; no place: its value is tested (below)
+                                          (:trap (setq trap-root root) nil)
                                           (t (error "no emitter for the target ~S" target)))))))
                          (if (and (not no-commit) (then-write-p w))
                              ;; after every other commit: its plan reads them
@@ -1219,6 +1227,10 @@
                                   ,nargs ,@padded)
                   emit)))
         (dolist (w order)
+          ;; the trap conditions are tested once every value is computed, before the first store
+          (when (and trap (eq (caar w) :store) (not trap-tested))
+            (push `(setq ,slow (rec-trap-check ,trap-root)) emit)
+            (setq trap-tested t))
           (emit-write w)))
       (let ((gprs (remove-duplicates
                    (append (loop for w in writes
@@ -1230,11 +1242,19 @@
                                   when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :v128))
                                     collect (second (car w)))
                             (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :v128)) writes)))))
-        (values (append (nreverse emit) (nreverse commit)
+        ;; a variant with no store: the test after its last plan
+        (when (and trap (not trap-tested))
+          (push `(setq ,slow (rec-trap-check ,trap-root)) emit))
+        (when trap (setq vars (append vars (list (cons slow 'u32)))))
+        (values (append (and trap '((rec-trap-begin)))
+                        (nreverse emit) (nreverse commit)
                         (and calls '((rec-call-result-free)))
                         ;; the space's write hook, once the instruction's writes are in the state
-                        (and (> stores 0) '((rec-space-store-check))))
-                `(,@(loop for w in writes
+                        (and (> stores 0) '((rec-space-store-check)))
+                        ;; the interpreter's way, where the trap conditions' test jumps
+                        (and trap `((rec-trap-join ,slow insn))))
+                `(,@(and trap '((setq *rec-two-ways* 1)))
+                  ,@(loop for w in writes
                           when (and (eq (caar w) :slot) (string= (symbol-name (second (car w))) "NPC"))
                             collect (let ((same (plan-same (cdr w) (car w))))
                                       (cond ((eq same t) nil)

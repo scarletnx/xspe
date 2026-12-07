@@ -13,6 +13,10 @@
 ;;;;                       DEFCONTROL's PC or NPC), w bits
 ;;;;   (:fpr n)            the PowerPC pair's name for (:rf fpr n)
 ;;;;   (:store)            memory
+;;;;   (:trap)             no place: the instruction's trap conditions or'ed
+;;;;                       (docs/norm.md, topic 3), a value of 32 bits that
+;;;;                       is 0 where the instruction raises nothing; the
+;;;;                       recompiler tests it and leaves for the interpreter
 ;;;;
 ;;;; PROVE-WRITES proves each plan equal to what the guest writes there
 ;;;; (prove.lisp), the plan read through the host's operand view (PLAN-EXPR's
@@ -70,7 +74,8 @@
       (:fpr (state-width isa :fpr))
       (:slot (third target))
       (:field (fourth target))
-      (:call-arg (fourth target))))
+      (:call-arg (fourth target))
+      (:trap 32)))
 
   (defun host-plan-expr (plan host &rest keys)
     "PLAN-EXPR of PLAN with HOST's (a table) tiles, a search's included, and
@@ -302,7 +307,7 @@
       (and acc (fboundp acc) (symbol-function acc))))
 
   (defun verify-plans (insn plans samples &key guards assume traps host (image #'identity) slots files
-                                                statics slot-value bytes registers clobbered dead)
+                                                statics slot-value bytes registers clobbered dead canon)
     "-> how many of SAMPLES random runs (header) of guest instruction INSN
      its PLANS ((target . plan) ..., of HOST's tiles: a host table) do alike,
      and how many the plans applied to (a static choice may leave the
@@ -321,7 +326,10 @@
      host layer's clobbers: the guest's value there is not covered), not
      compared; DEAD ((slot . mask) ...): bits of slots the plans leave as
      they were though the guest writes them (the fields a variant made under
-     a contract leaves out, search.lisp), not compared"
+     a contract leaves out, search.lisp), not compared; CANON: the canonical
+     body the instruction's accesses are read from, where it is not
+     INSN-CANON's (AArch32's with its static state in: a store behind the IT
+     block's test has no address there)"
     (let* ((isa (insn-isa insn))
            (gpr (gpr-file isa)) (gname (core::rf-name gpr)) (gw (state-width isa gname))
            ;; an ISA without register fields (the 6502's A, X, Y): its whole file
@@ -349,7 +357,7 @@
                                                                    :uncovered '(throw 'uncovered :none) :traps t)
                                                    isa args)))
                              plans))
-           (writes (guest-writes insn assume))
+           (writes (if canon (let ((*assume* assume)) (symexec canon)) (guest-writes insn assume)))
            (accesses (guest-accesses writes))
            (span-fns (mapcar (lambda (m) (cons (state-function (third m) isa args) (floor (second m) 8))) accesses))
            (address-fields (register-fields-read (mapcar #'third accesses) fields))
@@ -547,13 +555,14 @@
                       (cond ((not (eq raised trap)))
                             (raised (incf ok))
                             (t
-                             (let ((want (span-bytes)) (good (not trapped)) (expect nil))
+                             (let ((want (span-bytes)) (good (not trapped)) (expect nil) (stored nil))
                                (loop for (target . nil) in plans for v in results for fn in plan-fns
                                      do (cond ((member (car target) '(:store :sstore))
+                                               ;; the stores one after another, from the memory the instruction
+                                               ;; found: together they leave the guest's bytes (below)
                                                (let ((*host-trapped* nil))
-                                                 (restore before)
-                                                 (when (or (eq (apply fn host-view vals) :none) *host-trapped*
-                                                           (not (equal (span-bytes) want)))
+                                                 (unless stored (restore before) (setq stored t))
+                                                 (when (or (eq (apply fn host-view vals) :none) *host-trapped*)
                                                    (setq good nil))))
                                               ((member (car target) '(:call :call-arg)))
                                               ((and call-blocked (not (eq (car target) :slot))))
@@ -573,6 +582,7 @@
                                                                       0)
                                                                 v))
                                                      expect))))
+                               (when (and stored (not (equal (span-bytes) want))) (setq good nil))
                                (when (and call-info cpu-call)
                                  (dolist (sl-name (core:call-writes-slots call-info))
                                    (let ((sref (call-slot-reader isa sl-name)))

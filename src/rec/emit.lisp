@@ -1269,6 +1269,43 @@
   (declare (type u64 pc insn) (type u32 i) (ignore pc i insn))
   nil)
 
+;; A variant with trap conditions (isel's (:trap) write: the conditions under which the instruction raises
+;; on what it reads, or'ed; docs/norm.md, topic 3) is the instruction's native code only where their value
+;; is 0. Every value is computed first, with every alias stored before (REC-TRAP-BEGIN: nothing is
+;; committed yet, so the state is exact); then the value is tested (REC-TRAP-CHECK), before the first store
+;; and the commits, and where it is not 0 the interpreter runs the instruction instead and raises
+;; (REC-TRAP-JOIN, the seeds' join).
+
+(declaim (type u8 *rec-two-ways*))
+(defparameter *rec-two-ways* 0
+  "1: the variant an emitter's count pass chose has a way through the
+   interpreter besides its native code (a trap condition); the translator
+   clears it before the pass. A guest whose step reads state its native code
+   keeps for itself (AArch32's ITSTATE) makes that state exact before such
+   an instruction")
+
+(defun rec-trap-begin ()
+  "before a variant with trap conditions: every alias stored, as the
+   interpreter's way needs the state"
+  (rec-flush-dirty)
+  nil)
+
+(defun rec-trap-check (r)
+  "the test of the trap conditions' value in register R (its low 32 bits):
+   a jump to the interpreter's way where it is not 0 -> where that jump's
+   rel32 ends (REC-TRAP-JOIN patches it)"
+  (declare (type u8 r))
+  (rec-x86 (rec-form test.r/m32.r32) r r 0 0)
+  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+  *rec-pos*)
+
+(defun rec-trap-join (slow insn)
+  "after the native code of a variant with trap conditions: the
+   interpreter's way (SLOW, REC-TRAP-CHECK's jump, lands there), joined as
+   a seed's is"
+  (declare (type u32 slow insn))
+  (rec-seed-join slow insn))
+
 (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
   "guest instruction I of the block (at PC, the word INSN) through the
    interpreter: the state is made exact, then the guest's step entry for

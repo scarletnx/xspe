@@ -179,6 +179,13 @@
            (:true (sx (third form) env w1))
            (:false (sx (fourth form) env w1))
            (t
+            ;; a trap on data, for a front that plans the trap conditions (*TRAP-PLACE*): the
+            ;; instruction is the other branch, and the test is or'ed into the place
+            (when (and *trap-place* (not (and *static-test-p* (funcall *static-test-p* tv))))
+              (cond ((trap-raise-p (third form))
+                     (return-from sx (sx (fourth form) env (sx-trap tv w1))))
+                    ((and (cdddr form) (trap-raise-p (fourth form)))
+                     (return-from sx (sx (third form) env (sx-trap `(not ,tv) w1))))))
             (let* ((snap (snapshot env))
                    (static (and *static-test-p* (funcall *static-test-p* tv)))
                    (path *static-path*))
@@ -292,6 +299,20 @@
                                         w))))))
              (push (cons (list :effect (car form)) call) w))
            (values call w))))))
+
+  (defvar *trap-place* nil
+    "a place form, or nil. With one, SYMEXEC reads (if TEST (raise ...) ELSE)
+     whose TEST is not decided when the instruction is translated
+     (*STATIC-TEST-P*) as SPLIT-TRAPS reads every such form (docs/norm.md,
+     \"Trap conditions in isel\"): the instruction is ELSE, and the place is
+     written with its value so far (the place itself: no condition yet) or'ed
+     with (b2i TEST). A test on fields alone stays a guard (LONE-EFFECT-P)")
+
+  (defun sx-trap (test w)
+    "the writes W and one more trap condition TEST, in *TRAP-PLACE*"
+    (let* ((key (list :place *trap-place*))
+           (old (assoc key w :test #'equal)))
+      (cons (cons key `(logior ,(if old (cdr old) *trap-place*) (b2i ,test))) w)))
 
   (defvar *static-test-p* nil
     "a function (test) -> true when TEST is decided when the instruction is
