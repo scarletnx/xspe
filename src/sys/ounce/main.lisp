@@ -61,7 +61,7 @@
 
 (defun machine-size () (+ 1280 (* 65536 720)))
 (define-machine-counters :frames *ounce-frames* :insns *ounce-insns*
-                         :clock (build-case (:services (horizon-clock)) (t 0)) :loaded ((apply-options)))
+                         :clock (build-case (:services (horizon-clock)) (t 0)) :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun nro-name-p (p n)
   (declare (type u32 p n))
@@ -162,6 +162,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us) (ignorable real-us))
-  (say 0 "run: instructions " (udec *ounce-insns*) ", frames " (udec *ounce-frames*)))
+  (say 0 "run: instructions " (udec *ounce-insns*) ", frames " (udec *ounce-frames*))
+  (rec-say-summary))
 
 (define-machine-entry)
