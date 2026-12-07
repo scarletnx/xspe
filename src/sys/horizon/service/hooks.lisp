@@ -21,6 +21,7 @@
   (bsd-reset)
   (rand-reset)
   (ldn-reset)
+  (audio-reset)
   nil)
 
 (defun services-tick (now)
@@ -37,4 +38,5 @@
   (am-obj-freed o)
   (bsd-obj-freed o)
   (ldn-obj-freed o)
+  (audio-obj-freed o)
   nil)
