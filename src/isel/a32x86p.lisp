@@ -23,8 +23,12 @@
   (defun a32-proof-effects (insn guards writes assume itstate)
     "-> the guest's writes for the proof, those the variant leaves out under
      its contract left out too, and an extra assumption (nil, or the
-     variant's field values when the writes need them: pinned)"
-    (let ((loose (remove-if-not (lambda (a) (or (guest-flag-field-p insn (car a)) (= (cdr a) 0))) assume))
+     variant's field values when the writes need them: pinned). The flag
+     fields, and a field the cases are split on (A32-CASES), keep the
+     variant's values: its guards hold them"
+    (let ((loose (remove-if-not (lambda (a) (or (guest-flag-field-p insn (car a)) (a32-split-field-p insn (car a))
+                                                (= (cdr a) 0)))
+                                assume))
           (targets (mapcar #'car writes)))
       (flet ((kept (e)
                (if (eq e :fail)

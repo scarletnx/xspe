@@ -730,6 +730,15 @@ registers to S[m] and S[m + 1], m even). Not native yet: the VFP's
 arithmetic, compares and conversions (the FP rules are functions, which
 symexec reads as effects), and VLDM and VSTM.
 
+**The cases.** A plan is made under the flag fields' values, one changed
+or several set together (`a32-flag-combos`: P, U and W of a load or
+store), with the pc in each register field (`a32-pc-assumptions`: VMRS's
+APSR_nzcv), and under each value of a field of two bits where a place is
+written only under a test of it or nothing is supported without it
+(`a32-cases`: the VFP's size picks S or D registers). A load of a register
+list has no plan: it writes more than `*a32-max-writes*` registers, each
+under a test of its bit.
+
 **The run loop.** `src/sys/vita/cpu.lisp` runs the instructions at the pc
 through `cpu-steps`, which `a32x86.lisp` redefines: a block when it fits in
 what is left of the run's budget, else one interpreted step. The HLE's

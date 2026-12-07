@@ -20,6 +20,12 @@
 ;;;;    writes what the other plans compute; the recompiler tests it before
 ;;;;    anything is written and leaves the instruction to the interpreter,
 ;;;;    which raises;
+;;;;  - the cases an instruction is planned under are its flag fields' values
+;;;;    (GUEST-VARIANT-ASSUMPTIONS: one changed; A32-FLAG-COMBOS: more, as
+;;;;    P, U and W of a load or store are set together), and the values of a
+;;;;    field of two bits where a place is written only under a test of it
+;;;;    or nothing is supported without it (A32-CASES: the VFP's size picks
+;;;;    S or D registers);
 ;;;;  - the condition is the block's (src/rec/a32x86.lisp): an A32
 ;;;;    instruction is covered with its cond field AL (14); the recompiler
 ;;;;    tests the condition before the instruction's code and gives the
@@ -444,15 +450,125 @@
   (defun a32-guards (insn itstate &optional (base (guest-assumptions insn)))
     "the field tests under which INSN writes what BASE gave (under ITSTATE):
      GUEST-GUARDS, and a register field 15 (the pc: R15 reads the pc, a
-     write of it branches) for a 4-bit register field"
-    (flet ((writes (i a) (a32-writes i a itstate)))
-      (let ((guards (guest-guards insn #'writes base))
-            (w0 (writes insn base)))
-        (dolist (a base guards)
-          (let ((spec (find (car a) (insn-fields insn) :key #'first)))
-            (when (and (= (third spec) 4) (not (guest-flag-field-p insn (car a))) (/= (cdr a) 15)
-                       (not (equal (writes insn (cons (cons (car a) 15) (remove a base))) w0)))
-              (setq guards (append guards (list `(/= ,(car a) 15))))))))))
+     write of it branches) for a 4-bit register field; a field BASE holds
+     that is neither a flag nor a register (A32-CASES split on it) has its
+     value there"
+    (let* ((split (remove-if-not (lambda (a) (a32-split-field-p insn (car a))) base))
+           (base (remove-if (lambda (a) (member a split)) base)))
+      (flet ((writes (i a) (a32-writes i (append a split) itstate)))
+        (let ((guards (guest-guards insn #'writes base))
+              (w0 (writes insn base)))
+          (dolist (a base)
+            (let ((spec (find (car a) (insn-fields insn) :key #'first)))
+              (when (and (= (third spec) 4) (not (guest-flag-field-p insn (car a))) (/= (cdr a) 15)
+                         (not (equal (writes insn (cons (cons (car a) 15) (remove a base))) w0)))
+                (setq guards (append guards (list `(/= ,(car a) 15)))))
+              ;; BASE has the pc there (A32-PC-ASSUMPTIONS): the writes are another register's
+              (when (and (= (third spec) 4) (not (guest-flag-field-p insn (car a))) (= (cdr a) 15)
+                         (not (member `(= ,(car a) 15) guards :test #'equal))
+                         (let* ((ks (cdr (assoc (car a) (guest-register-specials insn))))
+                                (fresh (loop for r from 1 unless (or (member r ks) (find r base :key #'cdr)) return r)))
+                           (not (equal (writes insn (cons (cons (car a) fresh) (remove a base))) w0))))
+                (setq guards (append guards (list `(= ,(car a) 15)))))))
+          (append guards (mapcar (lambda (a) `(= ,(car a) ,(cdr a))) split))))))
+
+  (defun a32-pc-assumptions (insn)
+    "the assumptions with one 4-bit register field 15 (the pc) that
+     GUEST-VARIANT-ASSUMPTIONS has not: it takes a register field's special
+     numbers from the comparisons of the canonical body, and does not read
+     a COND clause's test (VMRS's APSR_nzcv is Rt 15). The pc is a case of
+     every register field here, as it is a guard of each (A32-GUARDS)"
+    (let ((base (guest-assumptions insn)) (have (guest-variant-assumptions insn)))
+      (loop for a in base
+            for spec = (find (car a) (insn-fields insn) :key #'first)
+            for new = (cons (cons (car a) 15) (remove a base))
+            when (and (= (third spec) 4) (not (guest-flag-field-p insn (car a))) (/= (cdr a) 15)
+                      (not (member new have :test #'equal)))
+              collect new)))
+
+  (defun a32-split-field-p (insn f)
+    "is F a field of INSN an assumption holds only after A32-CASES split on
+     it: neither a flag field nor a register field?"
+    (and (find f (insn-fields insn) :key #'first)
+         (not (guest-flag-field-p insn f))
+         (not (member f (guest-register-fields insn)))))
+
+  (defun a32-flag-combos (insn)
+    "the assumptions that set two or more of INSN's flag fields at once
+     (GUEST-VARIANT-ASSUMPTIONS changes one field): P, U and W of a load or
+     a store are set together, and with all three 0 the encoding is another
+     instruction's. Only the flag fields the body reads in a test are set
+     (a bit of a register's number changes no write's shape); none for an
+     instruction of one such field, or of more than five (64 cases and
+     more)"
+    (let* ((base (guest-assumptions insn))
+           (tested (a32-tested-fields insn))
+           (flags (remove-if-not (lambda (a) (and (guest-flag-field-p insn (car a)) (member (car a) tested)))
+                                 base)))
+      (when (<= 2 (length flags) 5)
+        (loop for bits from 0 below (ash 1 (length flags))
+              when (>= (logcount bits) 2)
+                collect (mapcar (lambda (a)
+                                  (let ((k (position a flags)))
+                                    (if (and k (logbitp k bits)) (cons (car a) 1) a)))
+                                base)))))
+
+  (defun a32-tested-fields (insn)
+    "the fields of INSN its canonical body reads in a test: IF's, WHEN's and
+     UNLESS's, a COND clause's, CASE's key"
+    (let ((fields (mapcar #'first (insn-fields insn))) (out nil))
+      (labels ((note (x) (cond ((symbolp x) (when (member x fields) (pushnew x out)))
+                               ((and (consp x) (not (eq (car x) 'quote))) (mapc #'note x))))
+               (walk (x) (when (and (consp x) (not (eq (car x) 'quote)))
+                           (cond ((member (car x) '(if when unless case ecase)) (note (second x)))
+                                 ((eq (car x) 'cond) (dolist (c (cdr x)) (when (consp c) (note (car c))))))
+                           (when (null (cdr (last x))) (mapc #'walk x)))))
+        (walk (insn-canon insn)))
+      (remove-if-not (lambda (f) (member f out)) fields)))
+
+  (defun a32-target-leaf (target)
+    "the leaf that reads TARGET's own value in a write's expression, or nil"
+    (case (car target)
+      (:gpr (list :reg (second target)))
+      (:rf target)
+      (:slot (list :slot (second target)))
+      (t nil)))
+
+  (defun a32-split-fields (insn assume effects)
+    "the fields of two bits, neither flags nor registers nor in ASSUME, on
+     which the cases of INSN are split: where EFFECTS (A32-EFFECTS under
+     ASSUME) is :fail, those its body tests (two stores of another shape
+     under a test of one have no one expression); else those read by a
+     static test under which a write other than the next pc's leaves its
+     place as it was (the place is written for some of the field's values
+     only: the VFP's size picks an S or a D register)"
+    (let ((free (remove-if-not (lambda (f)
+                                 (and (= (third (find f (insn-fields insn) :key #'first)) 2)
+                                      (not (assoc f assume)) (a32-split-field-p insn f)))
+                               (a32-tested-fields insn))))
+      (if (eq effects :fail)
+          free
+          (remove-if-not
+           (lambda (f)
+             (some (lambda (e)
+                     (let* ((leaf (and (not (equal (car e) '(:slot npc 32))) (a32-target-leaf (car e))))
+                            (g (and leaf (static-unchanged leaf (cdr e)))))
+                       (and g (not (eq g t)) (mentions-p g (list f)))))
+                   effects))
+           free))))
+
+  (defun a32-cases (insn assume itstate &optional (depth 0))
+    "-> the cases of INSN under the field values ASSUME, ((assume effects
+     static-guards) ...): A32-EFFECTS there, or with ASSUME split on a field
+     of A32-SPLIT-FIELDS, one case per value that has effects: two fields
+     deep at most, and one where nothing is supported (most instructions
+     with no effects have none under any value: an FP rule's call, a loop)"
+    (multiple-value-bind (effects static) (a32-effects insn assume itstate)
+      (let ((f (and (< depth (if (eq effects :fail) 1 2)) (first (a32-split-fields insn assume effects)))))
+        (cond (f (loop for v below 4
+                       append (a32-cases insn (append assume (list (cons f v))) itstate (1+ depth))))
+              ((eq effects :fail) nil)
+              (t (list (list assume effects static)))))))
 
   (defun a32-it-variants (insn)
     "the ITSTATE values INSN is covered under, with their guards: outside an
@@ -579,19 +695,22 @@
 
   (defun a32-front (insn)
     "the search's cases of INSN: for each ITSTATE variant and each variant
-     assumption whose effects (A32-EFFECTS) are supported and new, (assume
+     assumption (one field changed, the pc in a register field:
+     A32-PC-ASSUMPTIONS, then the flag fields set together:
+     A32-FLAG-COMBOS), its cases (A32-CASES) whose effects are new, (assume
      effects guards); ASSUME holds ITSTATE's value too"
     (let ((seen nil) (out nil))
       (dolist (iv (a32-it-variants insn) (nreverse out))
         (destructuring-bind (itstate it-guards) iv
-          (dolist (assume (guest-variant-assumptions insn))
-            (multiple-value-bind (effects static-guards) (a32-effects insn assume itstate)
-              (unless (or (eq effects :fail) (member (cons itstate effects) seen :test #'equal))
-                (push (cons itstate effects) seen)
-                (push (list (append assume (list (cons 'itstate itstate))) effects
-                            (let ((a assume) (s static-guards) (g it-guards) (it itstate))
-                              (lambda () (append g (a32-guards insn it a) s))))
-                      out))))))))
+          (dolist (base (append (guest-variant-assumptions insn) (a32-pc-assumptions insn) (a32-flag-combos insn)))
+            (dolist (c (a32-cases insn base itstate))
+              (destructuring-bind (assume effects static-guards) c
+                (unless (member (cons itstate effects) seen :test #'equal)
+                  (push (cons itstate effects) seen)
+                  (push (list (append assume (list (cons 'itstate itstate))) effects
+                              (let ((a assume) (s static-guards) (g it-guards) (it itstate))
+                                (lambda () (append g (a32-guards insn it a) s))))
+                        out)))))))))
 
   (defun a32-memo (insn memos)
     "the cover's memo table of INSN in MEMOS: one for every instruction
