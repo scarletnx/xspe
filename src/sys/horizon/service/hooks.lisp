@@ -22,6 +22,7 @@
   (bsd-reset)
   (rand-reset)
   (ldn-reset)
+  (nifm-reset)
   (audio-reset)
   nil)
 
@@ -40,5 +41,6 @@
   (am-obj-freed o)
   (bsd-obj-freed o)
   (ldn-obj-freed o)
+  (nifm-obj-freed o)
   (audio-obj-freed o)
   nil)
