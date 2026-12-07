@@ -5,13 +5,14 @@
 # comes first, XSPE_MACHINE_BASE, with this machine's parameters
 # (params.lisp, XSPE_HORIZON_PARAMS).
 #
-# The guests and the CPU model are the Switch's for now (src/sys/nx/
-# machine.cmake), but for the 3D engine's macro unit: the Switch 2's CPU is
-# a Cortex-A78C, its GPU an Ampere (GA10F) whose shaders are SM86 and whose
-# macro unit is Turing's (src/isa/mme2, before maxwell, which uses it; the
-# model ga10f names it). The other descriptions (the A78C's EL0 model, the
-# SM86 bodies) come in later steps of the plan, each one replacing the
-# Switch's here. -DXSPE_MAXWELL_MODEL=gm20b takes the GM20B's unit (src/isa/mme).
+# The CPU is a Cortex-A78C: the A64 model a78c (src/isa/a64/model/a78c.lisp),
+# the Cortex-A78C's instructions at EL0, in mle and hle. The GPU's guests are
+# the Switch's for now (src/sys/nx/machine.cmake), but for the 3D engine's
+# macro unit: the Switch 2's GPU is an Ampere (GA10F) whose shaders are SM86
+# and whose macro unit is Turing's (src/isa/mme2, before maxwell, which uses
+# it; the model ga10f names it). The SM86 bodies come in a later step of the
+# plan and replace the Switch's here. -DXSPE_MAXWELL_MODEL=gm20b takes the
+# GM20B's unit (src/isa/mme).
 # the GPU's model (src/isa/maxwell/model/ga10f.lisp): the Switch 2's Ampere
 # (GA10F) on the Switch's host unit and engines, its classes, its QMD 3.0
 # and nvdrv's answers for it (Maty's answer to Q5 of the plan: a model of
@@ -24,6 +25,11 @@ if(XSPE_MAXWELL_MODEL STREQUAL "gm20b")
 else()
     set(XSPE_GUESTS a64 sm53 mme2 maxwell)
 endif()
+# the CPU's model (src/isa/a64/model/a78c.lisp): the Cortex-A78C's
+# instructions at EL0, unless the user's -DXSPE_A64_MODEL says otherwise
+if(NOT DEFINED CACHE{XSPE_A64_MODEL})
+    set(XSPE_A64_MODEL a78c CACHE STRING "AArch64 CPU model: src/isa/a64/model/<model>.lisp (el0, a78c, a57)")
+endif()
 set(XSPE_MACHINE_INTERP ON)
 set(XSPE_MACHINE_BASE sys/horizon)
 set(XSPE_HORIZON_PARAMS ${CMAKE_CURRENT_LIST_DIR}/params.lisp)
@@ -32,10 +38,8 @@ set(XSPE_HORIZON_PARAMS ${CMAKE_CURRENT_LIST_DIR}/params.lisp)
 # functions on those. hle stays the default. No lle: xspe has no description
 # of the T239 and no boot chain to run on it.
 set(XSPE_MACHINE_MODES hle mle)
-# the main CPU's name, which a window's title names after the machine
-# (cmake/switch.cmake): a78c, the Switch 2's Cortex-A78C (Maty's answer of
-# 2026-12-06 to PR #328). It is a name only: the mle and hle builds load
-# the el0 model, as nx's do, until the A78C's EL0 model comes (above)
+# the main CPU's model, which a window's title names after the machine
+# (cmake/switch.cmake): the Cortex-A78C (above)
 set(XSPE_MACHINE_CPU a78c)
 # the system counter (CNTFRQ_EL0 and CNTPCT_EL0, src/isa/a64/sys.lisp): 31.25
 # MHz. The SDK's nn::os::GetSystemTickFrequency returns 31,250,000 as a
