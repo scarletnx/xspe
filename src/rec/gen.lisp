@@ -1196,6 +1196,8 @@
                                                         (and (eq (car p) :op) (getf (isel::x86-tile-of (second p)) :traps))))
                                   0))
                              writes)))
+           (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
+           (staged 0)
            (emit nil) (commit nil) (vars nil))
       (when (> stores 1)
         (error "a variant stores ~D times into a declared space: one write hook call an instruction" stores))
@@ -1223,7 +1225,16 @@
                          (when share
                            (dolist (d (getf (cdr share) :defs))
                              (let ((new (cdr (assoc (third d) alist)))) (when new (setf (third d) new))))))
-                       (let ((out (unless no-commit
+                         ;; A multi-target instruction with a :gpr commit may overwrite a hot GPR alias
+                         ;; before a later commit reads it: stage (:leaf (:reg ...)) roots into fresh temps
+                         (when (and has-gpr-write (not no-commit) (not (then-write-p w)) (eq kind :i64)
+                                    (consp plan) (eq (car plan) :leaf) (consp (second plan)) (eq (car (second plan)) :reg))
+                           (let ((sv (gensym "S")))
+                             (push (cons sv 'u8) vars)
+                             (setq forms (append forms `((setq ,sv (rec-temp)) (rec-mov ,sv ,root)))
+                                   root sv
+                                   staged (+ staged 1))))
+                         (let ((out (unless no-commit
                                     (if (eq kind :v128)
                                         (case (car target)
                                           (:gpr `((rec-vec-out ,(second target) ,root)))
@@ -1330,7 +1341,8 @@
                             (intersection (writes-slot-reads writes) *rec-note-slots*))
                   (rec-need-temps ,(+ (if share (getf (cdr share) :temps) (writes-temps writes))
                                       ;; a field's commit copies an alias to a temporary
-                                      (if (find :field writes :key #'caar) 1 0)))
+                                      (if (find :field writes :key #'caar) 1 0)
+                                      staged))
                   (rec-need-vtemps ,(if share (getf (cdr share) :vtemps) (writes-temps writes :v128)))
                   ,@(mapcar (lambda (g) `(rec-count ,g)) gprs)
                   ,@(mapcar (lambda (g) `(rec-vcount ,g)) vgprs))

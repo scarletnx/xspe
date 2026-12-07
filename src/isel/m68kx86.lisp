@@ -22,12 +22,11 @@
   ;; register and control-flow instructions whose coverings (including SR/CCR)
   ;; are fast to search and proved by SAT (isel_m68kx86). Instructions with
   ;; effective-address calls (mcall ea) or wide shift flag trees stay in the
-  ;; interpreter until symexec/front covers them cleanly; EXG D,D and EXG D,A
-  ;; stay in the interpreter until gen.lisp copies hot GPR alias inputs before
-  ;; writing a second target that aliases the first's source.
+  ;; interpreter until symexec/front covers them cleanly.
   (defparameter *m68k-x86-groups*
     '((:core isa.m68k::nop isa.m68k::moveq.i.d isa.m68k::extw.d isa.m68k::extl.d
-       isa.m68k::swap.d isa.m68k::exg.a.a isa.m68k::bras.rel))
+       isa.m68k::swap.d isa.m68k::exg.d.d isa.m68k::exg.a.a isa.m68k::exg.d.a
+       isa.m68k::bras.rel))
     "(group name ...) ...: the m68000 instructions the recompiler takes plans for")
 
   (defun m68k-x86-names ()
