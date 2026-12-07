@@ -167,7 +167,10 @@ if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "p
 else()
     set(xspe_present_isel present isel)
 endif()
-list(APPEND xspe_areas ${xspe_present_isel} ${XSPE_MACHINE_BASE} ${xspe_device_shared} sys/${XSPE_MACHINE} ${xspe_machine_areas} rec run)
+# The recompiler (src/rec) right after isel and before the machine's own areas: it needs none of them, and its
+# pairs' plan searches are kept under the digest of what was loaded before them (docs/isel.md, "The search
+# cache"), so a change to a system file (the kernel, an HLE module, a device) keeps the plans
+list(APPEND xspe_areas ${xspe_present_isel} rec ${XSPE_MACHINE_BASE} ${xspe_device_shared} sys/${XSPE_MACHINE} ${xspe_machine_areas} run)
 foreach(area ${xspe_areas})
     get_filename_component(name ${area} NAME)
     string(TOUPPER ${name} AREA)

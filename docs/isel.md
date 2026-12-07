@@ -403,6 +403,11 @@ as `CPM_SOURCE_CACHE` does for CPM's sources:
 * `OFF`: nothing kept, every search runs. Any other value stops the
   configure, named.
 
+In the kit the recompiler's files load right after isel, before the
+machine's own areas (`src/files.cmake`): the digest of a pair's search then
+holds no file of the machine's system, and a change to one (the kernel, an
+HLE module, a device) keeps the plans.
+
 Nothing is removed from the folder: delete it to empty it. The build's
 `kit.c` and the tests take the folder from the configure (an empty
 `XSPE_SEARCH_CACHE` when it is `OFF`), never from the environment they run
