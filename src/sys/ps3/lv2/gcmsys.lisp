@@ -243,16 +243,19 @@
 
 (defun gcm-vblank (at)
   "A vertical blank at virtual time AT (60 times a second, from the
-   platform's timer): count it, owe the vblank handler a call, and show the
+   platform's timer): count it, owe the vblank handler one call (not one per
+   vblank missed), and show the
    flip the FIFO waits at (VSYNC), at AT"
   (declare (type (unsigned-byte 64) at))
   (setq *gcm-vblank-count* (wrap 32 (+ *gcm-vblank-count* 1))
         *gcm-last-vblank-time* at)
+  ;; a vblank raised while the handler's last call has not run yet is one more call, not a call per vblank: the
+  ;; interrupt is a status bit, so a game that counts vblanks in its handler never sees its count jump by several
   (unless (or (= *gcm-vblank-handler* 0) (= *gcm-vblank-frequency* cell_gcm_display_frequency_disable))
-    (setq *gcm-vblank-handlers* (wrap 32 (+ *gcm-vblank-handlers* 1))))
+    (setq *gcm-vblank-handlers* 1))
   ;; a progressive output has one field: its second V is this vblank
   (unless (or (= *gcm-second-v-handler* 0) (= *gcm-second-v-frequency* cell_gcm_display_frequency_disable))
-    (setq *gcm-second-v-handlers* (wrap 32 (+ *gcm-second-v-handlers* 1))))
+    (setq *gcm-second-v-handlers* 1))
   (when (= *gcm-imm-flip-pending* 1)
     (setq *gcm-imm-flip-pending* 0)
     (rsx-flip *gcm-rsx* *gcm-imm-flip-id*)
