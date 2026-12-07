@@ -4,7 +4,7 @@
 ;;;;
 ;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the
 ;;;; copies of them that xspe keeps, under xspe's src/ (sys/...):
-;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc sys/horizon/service/nvdrv.swipc sys/horizon/service/native_video.swipc sys/horizon/service/gsv.swipc sys/horizon/service/bsd.swipc sys/horizon/service/misc.swipc sys/horizon/service/ldn.swipc sys/horizon/service/pctl.swipc sys/horizon/service/audio.swipc sys/horizon/service/ngc.swipc sys/horizon/service/nifm.swipc
+;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc sys/horizon/service/nvdrv.swipc sys/horizon/service/native_video.swipc sys/horizon/service/gsv.swipc sys/horizon/service/bsd.swipc sys/horizon/service/misc.swipc sys/horizon/service/ldn.swipc sys/horizon/service/pctl.swipc sys/horizon/service/audio.swipc sys/horizon/service/ngc.swipc sys/horizon/service/nifm.swipc sys/horizon/service/dns.swipc
 ;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/ipc/iface.lisp reads the forms.
@@ -6409,3 +6409,113 @@
      (applet-id "applet_id" :out :int :size 4 :signed 0 :offset 0)
      (library-applet-mode "library_applet_mode" :out :int :size 4 :signed 0 :offset 4)
      (size "size" :out :int :size 4 :signed 0 :offset 8)))))
+
+(defipc-interface "nn::socket::resolver::IResolver"
+  :services (("sfdnsres" #x736572736E646673))
+  :fallback "stub_ok"
+  :commands
+  ((2 get-host-by-name-request "GetHostByNameRequest" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 8 :out-size 12
+    :args (
+     (use-nsd-resolve "use_nsd_resolve" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (cancel-handle "cancel_handle" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (pid "pid" :in :pid :size 8 :offset 8)
+     (name "name" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (hostent "hostent" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (netdb-error "netdb_error" :out :int :size 4 :signed 0 :offset 0)
+     (bsd-errno "bsd_errno" :out :int :size 4 :signed 0 :offset 4)
+     (size "size" :out :int :size 4 :signed 0 :offset 8)))
+   (3 get-host-by-addr-request "GetHostByAddrRequest" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 12 :out-size 12
+    :args (
+     (addr-len "addr_len" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (type "type" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (cancel-handle "cancel_handle" :in :int :size 4 :signed 0 :offset 8 :tipc-offset 8)
+     (pid "pid" :in :pid :size 8 :offset 16)
+     (addr "addr" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (hostent "hostent" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (netdb-error "netdb_error" :out :int :size 4 :signed 0 :offset 0)
+     (bsd-errno "bsd_errno" :out :int :size 4 :signed 0 :offset 4)
+     (size "size" :out :int :size 4 :signed 0 :offset 8)))
+   (4 get-host-string-error-request "GetHostStringErrorRequest" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (error "error" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (text "text" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)))
+   (5 get-gai-string-error-request "GetGaiStringErrorRequest" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (error "error" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (text "text" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)))
+   (6 get-addr-info-request "GetAddrInfoRequest" :stub 0 :unsorted 0
+    :pid 1 :na 3 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 8 :out-size 12
+    :args (
+     (use-nsd-resolve "use_nsd_resolve" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (cancel-handle "cancel_handle" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (pid "pid" :in :pid :size 8 :offset 8)
+     (host "host" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (service "service" :in :buffer :list :a :index 1 :attr #x5 :fixed-size #x0 :element 1)
+     (hints "hints" :in :buffer :list :a :index 2 :attr #x5 :fixed-size #x0 :element 1)
+     (response "response" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (bsd-errno "bsd_errno" :out :int :size 4 :signed 0 :offset 0)
+     (gai-error "gai_error" :out :int :size 4 :signed 1 :offset 4)
+     (size "size" :out :int :size 4 :signed 0 :offset 8)))
+   (8 get-cancel-handle-request "GetCancelHandleRequest" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 4
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (cancel-handle "cancel_handle" :out :int :size 4 :signed 0 :offset 0)))
+   (9 cancel-request "CancelRequest" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 4 :out-size 0
+    :args (
+     (cancel-handle "cancel_handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (pid "pid" :in :pid :size 8 :offset 8)))
+   (10 get-host-by-name-request-with-options "GetHostByNameRequestWithOptions" :stub 0 :unsorted 0
+    :pid 1 :na 2 :nb 1 :nx 2 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 8 :out-size 12
+    :args (
+     (use-nsd-resolve "use_nsd_resolve" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (cancel-handle "cancel_handle" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (pid "pid" :in :pid :size 8 :offset 8)
+     (name "name" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)
+     (hostent "hostent" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)
+     (options "options" :in :buffer :list :auto-in :index 1 :index2 1 :attr #x21 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)
+     (netdb-error "netdb_error" :out :int :size 4 :signed 0 :offset 4)
+     (bsd-errno "bsd_errno" :out :int :size 4 :signed 0 :offset 8)))
+   (11 get-host-by-addr-request-with-options "GetHostByAddrRequestWithOptions" :stub 0 :unsorted 0
+    :pid 1 :na 2 :nb 1 :nx 2 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 16 :out-size 12
+    :args (
+     (addr-len "addr_len" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (type "type" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (unknown "unknown" :in :int :size 4 :signed 0 :offset 8 :tipc-offset 8)
+     (cancel-handle "cancel_handle" :in :int :size 4 :signed 0 :offset 12 :tipc-offset 12)
+     (pid "pid" :in :pid :size 8 :offset 16)
+     (addr "addr" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)
+     (hostent "hostent" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)
+     (options "options" :in :buffer :list :auto-in :index 1 :index2 1 :attr #x21 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)
+     (netdb-error "netdb_error" :out :int :size 4 :signed 0 :offset 4)
+     (bsd-errno "bsd_errno" :out :int :size 4 :signed 0 :offset 8)))
+   (12 get-addr-info-request-with-options "GetAddrInfoRequestWithOptions" :stub 0 :unsorted 0
+    :pid 1 :na 4 :nb 1 :nx 1 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 8 :out-size 16
+    :args (
+     (use-nsd-resolve "use_nsd_resolve" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (cancel-handle "cancel_handle" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (pid "pid" :in :pid :size 8 :offset 8)
+     (host "host" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (service "service" :in :buffer :list :a :index 1 :attr #x5 :fixed-size #x0 :element 1)
+     (hints "hints" :in :buffer :list :a :index 2 :attr #x5 :fixed-size #x0 :element 1)
+     (options "options" :in :buffer :list :auto-in :index 3 :index2 0 :attr #x21 :fixed-size #x0 :element 1)
+     (response "response" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)
+     (gai-error "gai_error" :out :int :size 4 :signed 1 :offset 4)
+     (netdb-error "netdb_error" :out :int :size 4 :signed 0 :offset 8)
+     (bsd-errno "bsd_errno" :out :int :size 4 :signed 0 :offset 12)))
+   (14 resolver-set-option-request "ResolverSetOptionRequest" :stub 1 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 4 :out-size 8
+    :args (
+     (unknown "unknown" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (pid "pid" :in :pid :size 8 :offset 8)
+     (options "options" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (ret "ret" :out :int :size 4 :signed 1 :offset 0)
+     (bsd-errno "bsd_errno" :out :int :size 4 :signed 0 :offset 4)))))
