@@ -10,8 +10,8 @@
 ;;;; The software keyboard (401h, 201h): StartLibraryApplet gives its
 ;;;; configuration (400h bytes: libctru's SwkbdState) and the memory block
 ;;;; its text goes in. It answers the game's own initial text, else the
-;;;; console's user name (cfg's, "xspe"), cut to the game's length, with the
-;;;; rightmost button (OK); a text that breaks the configuration's input rule
+;;;; console's user name (cfg's, "xspe"), cut to the game's length (said,
+;;;; with both lengths), with the rightmost button (OK); a text that breaks the configuration's input rule
 ;;;; or a filter (digits, @, %, \) is answered with Cancel where the keyboard
 ;;;; has one. The configuration comes back as the parameter of the applet's
 ;;;; exit (WakeupByExit, 10): the button's result at 138h, the text's offset
@@ -129,11 +129,21 @@
 
 (defun swkbd-answer ()
   "the answer in the player's place: the game's text, else the user name, with OK or Cancel"
-  (let* ((most (swkbd-most)) (n (swkbd-initial most)) (buttons (swkbd-cfg32 4)))
-    (declare (type u32 most n buttons))
-    (if (> n 0)
-        (say 1 "ctr: swkbd: the keyboard answers the game's own text (" (udec n) " characters), as no box asks the player")
-        (progn (setq n (min most (put-literal-16 *swkbd-buf*)))
+  (let* ((most (swkbd-most)) (all (swkbd-initial 2047)) (n 0) (buttons (swkbd-cfg32 4)))
+    (declare (type u32 most all n buttons))
+    (say 1 "ctr: swkbd: the game opens the software keyboard: type " (udec (swkbd-cfg32 0)) ", buttons " (udec buttons)
+         ", input rule " (udec (swkbd-cfg32 8)) ", filters " (hex (swkbd-cfg32 #x18) 1) ", up to " (udec most)
+         " characters, language " (udec (swkbd-cfg16 #x11E)) " (0: the system's)")
+    (if (> all 0)
+        (progn (setq n (min most all))
+               (when (< n all)
+                 (say 1 "ctr: swkbd: the game's own text is cut from " (udec all) " characters to the game's " (udec most)))
+               (say 1 "ctr: swkbd: the keyboard answers the game's own text (" (udec n)
+                    " characters), as no box asks the player"))
+        (progn (setq all (put-literal-16 *swkbd-buf*) n (min most all))
+               (when (< n all)
+                 (say 1 "ctr: swkbd: the console's user name is cut from " (udec all) " characters to the game's "
+                      (udec most)))
                (say 1 "ctr: swkbd: the keyboard answers the console's user name (" (udec n)
                     " characters), as no box asks the player")))
     (if (and (= (swkbd-broken n most) 1) (/= (swkbd-cancel-result buttons) #xFFFFFFFF))

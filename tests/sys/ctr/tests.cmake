@@ -307,8 +307,8 @@ string(JOIN "[^\n]*\nctr: debug: cam: " ctr_cam_re ${ctr_cam})
 set_tests_properties(ctr_cam PROPERTIES FIXTURES_REQUIRED ctr_prog
     PASS_REGULAR_EXPRESSION "ctr: srv: cam:u\nctr: debug: cam: ${ctr_cam_re}[^\n]*\nctr: the program exited")
 # the library applets the kit plays, through APT (src/sys/ctr/service/apt.lisp, applets.lisp): applets.s starts the
-# software keyboard three times (the user name "xspe" with OK, button 2; the game's own "ab"; a fixed length of 8 the
-# name breaks: Cancel, button 1) and the Mii selector (the kit's Mii, its CRC-16 B9C6, which a Python reading of
+# software keyboard four times (the user name "xspe" with OK, button 2; the game's own "ab"; a fixed length of 8 the
+# name breaks: Cancel, button 1; a max_length of 2 the name is cut to) and the Mii selector (the kit's Mii, its CRC-16 B9C6, which a Python reading of
 # ScarletNX's Mii gives too), each answer the exit parameter (signal 10); an applet the kit does not play refused.
 add_test(NAME ctr_applets COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 120
     ${ctr_out}/applets.3dsx)
@@ -320,6 +320,7 @@ set(ctr_applets
     "keyboard: the button, the length, the text's first word 00000002 00000004 00730078"
     "keyboard, the game's text: the button, the length, the text's first word 00000002 00000002 00620061"
     "keyboard, a rule broken: the button, the length 00000001 00000000 "
+    "keyboard, a length of 2: the button, the length, the text's first word 00000002 00000002 00730078"
     "Mii selector: PrepareToStartLibraryApplet 00000000 00000000 "
     "Mii selector: StartLibraryApplet 00000000 00000000 "
     "Mii selector: the exit parameter: sender, signal, size 00000402 0000000A 00000084"
@@ -331,6 +332,11 @@ set(ctr_applets
 string(JOIN "[^\n]*\n(ctr: [^d][^\n]*\n)*ctr: debug: applets: " ctr_applets_re ${ctr_applets})
 set_tests_properties(ctr_applets PROPERTIES FIXTURES_REQUIRED ctr_prog
     PASS_REGULAR_EXPRESSION "ctr: debug: applets: ${ctr_applets_re}[^\n]*\nctr: the program exited")
+# the same program's keyboard of max_length 2 says the cut, both lengths, and what the game asked of it
+add_test(NAME ctr_applets_cut COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 120
+    ${ctr_out}/applets.3dsx)
+set_tests_properties(ctr_applets_cut PROPERTIES FIXTURES_REQUIRED ctr_prog PASS_REGULAR_EXPRESSION
+    "ctr: swkbd: the game opens the software keyboard: type 0, buttons 1, input rule 0, filters 0, up to 2 characters, language 0 \\(0: the system's\\)\nctr: swkbd: the console's user name is cut from 4 characters to the game's 2\n")
 # ldr:ro and the CRO format (src/sys/ctr/service/ldr.lisp, cro.lisp): crotest.s lays out a static module exporting
 # "entry" (00100044h) and a CRO importing it into .data, with an internal relocation to its own code plus 8
 # (00900140h); a load before Initialize refused (D9612FF8), the load and its chain, the unload back to file offsets,

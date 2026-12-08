@@ -63,6 +63,7 @@ code:   sub     sp, sp, #0x3000
         add     r3, r9, #0x800
         str     r1, [r3, #TEXTBLOCK]
 
+        mov     r7, #8                  @ max_digits, max_length: 8 characters
         mov     r4, #1                  @ the keyboard: Cancel and OK, any text, no text of the game's
         mov     r5, #0
         mvn     r6, #0
@@ -110,6 +111,20 @@ code:   sub     sp, sp, #0x3000
         ldr     r1, [r9, #(GOT+0x148)]
         mov     r2, #0
         report  "keyboard, a rule broken: the button, the length"
+
+        mov     r7, #2                  @ a length of 2, which the user name "xspe" is cut to
+        mov     r4, #1
+        mov     r5, #0
+        mvn     r6, #0
+        mov     lr, pc
+        b       keyboard
+        mov     lr, pc
+        b       receive
+        ldr     r0, [r9, #(GOT+0x138)]
+        ldr     r1, [r9, #(GOT+0x148)]
+        add     r2, r9, #BLOCK
+        ldr     r2, [r2]
+        report  "keyboard, a length of 2: the button, the length, the text's first word"
 
         word    0, 0x00180040           @ PrepareToStartLibraryApplet(402h): the Mii selector
         word    1, 0x402
@@ -161,8 +176,9 @@ code:   sub     sp, sp, #0x3000
         report  "ReceiveParameter, nothing waiting"
         svc     0x03
 
-@ the keyboard: r4 its buttons word, r5 its input rule, r6 the game's text's offset (-1 none); a configuration of
-@ zeros but for those, the text block's handle copied -> StartLibraryApplet's reply in r0 to r2
+@ the keyboard: r4 its buttons word, r5 its input rule, r6 the game's text's offset (-1 none), r7 its max_length
+@ (and max_digits 0); a configuration of zeros but for those, the text block's handle copied -> StartLibraryApplet's
+@ reply in r0 to r2
 keyboard:
         push    {lr}
         mov     r0, #0
@@ -173,8 +189,7 @@ keyboard:
         bne     1b
         str     r4, [r9, #4]
         str     r5, [r9, #8]
-        mov     r0, #8                  @ max_digits, max_length: the rule's 8 characters
-        str     r0, [r9, #0x20]
+        str     r7, [r9, #0x20]
         str     r6, [r9, #0x120]
         word    0, 0x00180040           @ PrepareToStartLibraryApplet(401h)
         word    1, 0x401
