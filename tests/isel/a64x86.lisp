@@ -122,3 +122,27 @@
     (format t "the left shift's amount of 16-bit elements read as 8-bit ones' (false): ~(~A~)~%"
             (car (prove-same `(- ,hb 16) (expand '(isa.a64::lshift 8)) :fields fields
                              :assume '(= (ash isa.a64::immh -1) 1))))))
+
+;; 9. The lane alternatives themselves (X86-LANE-ALTERNATIVES) on the lanes A64's maps write (a64-vmap cuts each to
+;;    the element), at 8 bits: every spelling given for one holds the same lane bits. The halving sums and differences
+;;    (SHADD ... UHSUB) are given the and plus, or less, a halved exclusive or, which carries nothing out of the
+;;    lane; MAX, MIN, ABS, SABD and UABD the branches of a comparison, each the lane as it is and cut to the
+;;    lane, the two ways the x86 forms' lane bodies write theirs. Halving the sum of two lanes after the sum is
+;;    cut to the lane is not the halved sum.
+(let ((*x86-lane-leaves* '(x y)) (xy '((x . 8) (y . 8))) (*print-pretty* nil))
+  (dolist (c '(("SHADD" (wrap 8 (ash (+ (sext 8 x) (sext 8 y)) -1)))
+               ("UHADD" (wrap 8 (ash (+ x y) -1)))
+               ("SRHADD" (wrap 8 (ash (+ (sext 8 x) (sext 8 y) 1) -1)))
+               ("SHSUB" (wrap 8 (ash (- (sext 8 x) (sext 8 y)) -1)))
+               ("UHSUB" (wrap 8 (ash (- x y) -1)))
+               ("SMAX" (wrap 8 (max (sext 8 x) (sext 8 y))))
+               ("UMIN" (wrap 8 (min x y)))
+               ("ABS" (wrap 8 (abs (sext 8 x))))
+               ("SABD" (wrap 8 (abs (- (sext 8 x) (sext 8 y)))))
+               ("UABD" (wrap 8 (abs (- x y))))))
+    (let* ((alts (x86-lane-alternatives (second c) :lane8))
+           (bad (remove-if (lambda (a) (eq (car (prove-same (second c) `(wrap 8 ,a) :fields xy)) :proved)) alts)))
+      (format t "~A's lane: ~D spellings, ~D not the same lane~{ ~(~S~)~}~%~{  ~(~S~)~%~}"
+              (first c) (length alts) (length bad) bad alts)))
+  (show "an unsigned halved sum is not the lane's sum cut, then halved (false)"
+        (prove-same '(wrap 8 (ash (+ x y) -1)) '(wrap 8 (ash (wrap 8 (+ x y)) -1)) :fields xy)))

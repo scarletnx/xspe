@@ -1110,7 +1110,7 @@
   (defun x86-lane-alternatives (expr kind)
     "other spellings of EXPR as a lane of KIND (of width w): identities of the
      core vocabulary, true on any host, over w-bit lane values (proved in
-     tests/isel/spux86.lisp):
+     tests/isel/spux86.lisp, and on A64's lanes in tests/isel/a64x86.lisp):
        a count n >= 0 known at translation: (wrap w (ash x n)) is 0 past
        the lane, (ash x (- n)) of a w-bit x too, and (ash (sext w x) (- n))
        is the sign past it;
@@ -1120,11 +1120,17 @@
        right by as much;
        (rotl w x n) is (logior (ash x n) (ash x (- n w))) cut to the lane;
        a rounded average is the sum and 1 halved, or the or less half the exclusive or;
+       a halved sum of two lanes, x + y halved, is (logand x y) plus half of (logxor x y), and
+       a halved difference half of (logxor x y) less (logand (lognot x) y), each half signed
+       where the lanes are read so; a signed rounded one is (logior x y) less that half;
        (max x y) and (min x y) are the operand their comparison takes;
        (abs (sext w x)) is the greater of x and (- 0 x) compared as signed
        lanes, (abs (- (sext w x) (sext w y))) the signed maximum of x and y
-       less their signed minimum, and (- (sext w x)) is (- 0 x): the lane
-       holds the same bits as its sign extension"
+       less their signed minimum, (abs (- x y)) of w-bit x, y the unsigned
+       ones', each branch spelled as the lane and as the lane cut to w (the
+       forms the SDM writes lane by lane read the one, those it writes as a
+       map the other), and (- (sext w x)) is (- 0 x): the lane holds the same
+       bits as its sign extension"
     (when (and (x86-lane-kind-width kind) (consp expr))
       (let* ((w (x86-lane-kind-width kind)) (top (ash 1 (1- w)))
              ;; the float exact cases (fexact.lisp)
@@ -1209,6 +1215,33 @@
                     (push `(logxor (wrap ,w (avgr ,w (logxor ,x ,top) (logxor ,y ,top))) ,top) out)
                     (progn (push `(wrap ,w (ash (+ ,x ,y 1) -1)) out)
                            (push `(wrap ,w (- (logior ,x ,y) (ash (logxor ,x ,y) -1))) out))))))
+          ;; a halved sum or difference of two lanes, which carries a bit out of the lane before it is
+          ;; halved: the sum is twice the and plus the exclusive or, the difference the exclusive or less
+          ;; twice the and of the first's complement and the second, so the half is the half of the
+          ;; exclusive or (as signed where the lanes are read so), plus the and or less that other and; a
+          ;; sum with 1 added is the or less that half
+          (let ((hv (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
+            (when (and (consp hv) (eq (car hv) 'ash) (eql (third hv) -1) (consp (second hv))
+                       (member (car (second hv)) '(+ -)))
+              (let* ((sum (second hv)) (op (car sum)) (terms (cdr sum))
+                     (round (and (eq op '+) (= (length terms) 3) (eql (third terms) 1)))
+                     (ops (if round (butlast terms) terms)))
+                (when (= (length ops) 2)
+                  (flet ((lane (o) (cond ((and (consp o) (eq (car o) 'sext) (eql (second o) w) (fits (third o)))
+                                          (third o))
+                                         ((fits o) o))))
+                    (let* ((signed (and (consp (first ops)) (eq (car (first ops)) 'sext)))
+                           (a (lane (first ops))) (b (lane (second ops))))
+                      ;; (the unsigned sum with 1 added is the rounded average, which has its own spellings above)
+                      (when (and a b (eq signed (and (consp (second ops)) (eq (car (second ops)) 'sext)))
+                                 (or signed (not round)))
+                        (let ((half (if signed
+                                        `(ash (sext ,w (logxor ,a ,b)) -1)
+                                        `(ash (wrap ,w (logxor ,a ,b)) -1))))
+                          (push (cond (round `(wrap ,w (- (logior ,a ,b) ,half)))
+                                      ((eq op '+) `(wrap ,w (+ (logand ,a ,b) ,half)))
+                                      (t `(wrap ,w (- ,half (logand (wrap ,w (lognot ,a)) ,b)))))
+                                out)))))))))
           ;; a negation: a difference from 0
           (when (and (eq (car expr) '-) (= (length expr) 2))
             (push `(- 0 ,(second expr)) out))
@@ -1217,12 +1250,17 @@
             (when (and (consp ng) (eq (car ng) '-) (= (length ng) 2) (consp (second ng))
                        (eq (car (second ng)) 'sext) (eql (second (second ng)) w) (fits (third (second ng))))
               (push `(wrap ,w (- 0 ,(third (second ng)))) out)))
-          ;; a maximum or a minimum of two values: the one its comparison takes
+          ;; a maximum or a minimum of two values: the one its comparison takes, its bits the lane's,
+          ;; spelled both ways the x86 forms' lane bodies are: each branch the lane as it is (a form the
+          ;; SDM writes lane by lane, VPMAXUB) and cut to the lane (a form it writes as a map, VPMAXSD)
           (let ((mm (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
             (when (and (consp mm) (member (car mm) '(max min)) (= (length mm) 3))
               (destructuring-bind (a b) (cdr mm)
-                (flet ((lane (v) (if (and (consp v) (eq (car v) 'sext) (eql (second v) w)) (third v) v)))
-                  (push `(if (,(if (eq (car mm) 'max) '> '<) ,a ,b) ,(lane a) ,(lane b)) out)))))
+                (let ((op (if (eq (car mm) 'max) '> '<))
+                      (la (if (and (consp a) (eq (car a) 'sext) (eql (second a) w)) (third a) a))
+                      (lb (if (and (consp b) (eq (car b) 'sext) (eql (second b) w)) (third b) b)))
+                  (push `(if (,op ,a ,b) ,la ,lb) out)
+                  (push `(if (,op ,a ,b) (wrap ,w ,la) (wrap ,w ,lb)) out)))))
           ;; an associative operation of more than two operands: nested pairs
           (when (and (member (car expr) '(logand logior logxor + * -)) (> (length expr) 3))
             (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
@@ -1272,20 +1310,32 @@
             (when (and (consp ab) (eq (car ab) 'abs) (= (length ab) 2) (consp (second ab)))
               (let ((x (second ab)))
                 (when (and (eq (car x) 'sext) (eql (second x) w) (fits (third x)))
+                  ;; (the negation as a lane, the operand of both the test and its branch)
                   (let* ((v (third x)) (neg `(wrap ,w (- 0 ,v))))
-                    (push `(if (> (sext ,w ,v) (sext ,w ,neg)) ,v ,neg) out)))
+                    (push `(if (> (sext ,w ,v) (sext ,w ,neg)) ,v ,neg) out)
+                    (push `(if (> (sext ,w ,v) (sext ,w ,neg)) (wrap ,w ,v) ,neg) out)))
                 (when (and (eq (car x) '-) (= (length x) 3)
                            (every (lambda (o) (and (consp o) (eq (car o) 'sext) (eql (second o) w) (fits (third o))))
                                   (cdr x)))
                   (let ((a (third (second x))) (b (third (third x))))
-                    (push `(wrap ,w (- (if (> (sext ,w ,a) (sext ,w ,b)) ,a ,b) (if (< (sext ,w ,a) (sext ,w ,b)) ,a ,b)))
+                    (push `(wrap ,w (- (if (> (sext ,w ,a) (sext ,w ,b)) ,a ,b)
+                                       (if (< (sext ,w ,a) (sext ,w ,b)) ,a ,b)))
+                          out)
+                    (push `(wrap ,w (- (if (> (sext ,w ,a) (sext ,w ,b)) (wrap ,w ,a) (wrap ,w ,b))
+                                       (if (< (sext ,w ,a) (sext ,w ,b)) (wrap ,w ,a) (wrap ,w ,b))))
                           out))))))
-          ;; absolute difference of two unsigned lanes: max - min (pmaxub/pminub + psubb)
-          (when (and (eq (car expr) 'abs) (= (length expr) 2) (consp (second expr))
-                     (eq (car (second expr)) '-) (= (length (second expr)) 3)
-                     (fits (second (second expr))) (fits (third (second expr))))
-            (let ((a (second (second expr))) (b (third (second expr))))
-              (push `(wrap ,w (- (if (> ,a ,b) ,a ,b) (if (< ,a ,b) ,a ,b))) out)))
+          ;; absolute difference of two unsigned lanes: max - min (pmaxub/pminub + psubb); one already cut
+          ;; to the lane (A64's a64-vmap) the same, its branches also cut as the forms written as maps have them
+          (let ((ud (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
+            (when (and (consp ud) (eq (car ud) 'abs) (= (length ud) 2) (consp (second ud))
+                       (eq (car (second ud)) '-) (= (length (second ud)) 3)
+                       (fits (second (second ud))) (fits (third (second ud))))
+              (let ((a (second (second ud))) (b (third (second ud))))
+                (push `(wrap ,w (- (if (> ,a ,b) ,a ,b) (if (< ,a ,b) ,a ,b))) out)
+                (unless (eq ud expr)
+                  (push `(wrap ,w (- (if (> ,a ,b) (wrap ,w ,a) (wrap ,w ,b))
+                                     (if (< ,a ,b) (wrap ,w ,a) (wrap ,w ,b))))
+                        out)))))
           ;; arithmetic right shift of a signed product that fits in signed w bits (e.g. mpys)
           (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
                      (eq (car (third expr)) 'ash) (neg-count (third (third expr)))

@@ -661,7 +661,15 @@ one of the operands with their sign bits flipped; >= and <= are the other
 comparison with the outcomes swapped; a 0/1 lane is the all-ones lane shifted
 down; a complement is an exclusive or with all ones; a bit field is a shift
 and a mask; a narrow sign extension is two shifts, the top half's one; a
-rotate is two shifts; a commutative operation's operands either way round.
+rotate is two shifts; a commutative operation's operands either way round; a
+maximum or a minimum is the operand its comparison takes, an absolute value
+the greater of the lane and its negation, an absolute difference the maximum
+less the minimum, each branch spelled both as the lane and as the lane cut to
+its width (a form the SDM writes as a map reads the one, VPMAXSD, a form it
+writes lane by lane the other, VPMAXUB); a halved sum, which carries a bit out
+of the lane before it is halved, is the and plus half the exclusive or, and a
+halved difference half the exclusive or less the and of the first's
+complement and the second: neither carries.
 
 **A byte gather** (`x86-vec-gather-cover`, the same hook): a 128-bit value
 each of whose bytes is a byte of one other value or 0, by a map known at
