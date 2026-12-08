@@ -21,14 +21,30 @@
 
 (in-package :isa.cbc)
 
-;; THE NaN rule of the bitcode: RESULT, unless a source (a variable) is a NaN: the first NaN of SOURCES
-;; quieted; a result that is a NaN with no NaN source (inf - inf, 0 * inf, 0 / 0, the root of a negative
-;; number: core's default NaN) is the default NaN with its sign set
-(defmacro cbc-nan (fmt sources result)
-  (let ((r (gensym "R")))
-    `(cond ,@(loop for s in sources collect `((fnan-p ,fmt ,s) (fquiet ,fmt ,s)))
-           (t (let ((,r ,result))
-                (if (fnan-p ,fmt ,r) (fneg ,fmt (fdefault-nan ,fmt)) ,r))))))
+;; THE NaN rule of the bitcode, for OP (fadd fsub fmul fdiv fsqrt) of FMT on the sources A and B (B nil
+;; for fsqrt), variables: the first source that is a NaN, quieted; else the default NaN with its sign set
+;; (x86's indefinite) where the operation is invalid (IEEE 754 7.2: infinities of opposite signs added or
+;; of one sign subtracted, a zero times an infinity, 0 / 0 and an infinity over one, the root of a number
+;; below zero, -infinity too); else the primitive, rounded to nearest even. With no NaN source an IEEE
+;; result is a NaN exactly where its operation is invalid, so this is "a NaN result is the default NaN",
+;; written as tests of the sources, as x86's exact rule is (src/isel/x86vec.lisp, X86-EXACT-FP-BODY): a
+;; plan's proof then never reads the primitive's result where it is a NaN. The tests are nested IFs, as
+;; the isel front writes a guest's value (its symexec expands AND and OR), so that the exact tiles match
+(defmacro cbc-nan (fmt op a &optional b)
+  (let ((nan (if (eq fmt :f32) #xFFC00000 #xFFF8000000000000)))
+    (if (eq op 'fsqrt)
+        `(if (fnan-p ,fmt ,a) (fquiet ,fmt ,a)
+             (if (if (= (fsign ,fmt ,a) 1) (not (fzero-p ,fmt ,a)) nil) ,nan (fsqrt ,fmt :rne ,a)))
+        `(if (fnan-p ,fmt ,a) (fquiet ,fmt ,a)
+             (if (fnan-p ,fmt ,b) (fquiet ,fmt ,b)
+                 (if ,(ecase op
+                        (fadd `(if (finf-p ,fmt ,a) (if (finf-p ,fmt ,b) (/= (fsign ,fmt ,a) (fsign ,fmt ,b)) nil) nil))
+                        (fsub `(if (finf-p ,fmt ,a) (if (finf-p ,fmt ,b) (= (fsign ,fmt ,a) (fsign ,fmt ,b)) nil) nil))
+                        ;; an infinity is no zero: each second test only where the first's operand was neither
+                        (fmul `(if (finf-p ,fmt ,a) (fzero-p ,fmt ,b) (if (fzero-p ,fmt ,a) (finf-p ,fmt ,b) nil)))
+                        (fdiv `(if (finf-p ,fmt ,a) (finf-p ,fmt ,b) (if (fzero-p ,fmt ,a) (fzero-p ,fmt ,b) nil))))
+                     ,nan
+                     (,op ,fmt :rne ,a ,b)))))))
 
 ;; (defcbcf name op shape (:asm "name" ...) (:doc ...) body...): the instruction for binary32 and binary64,
 ;; NAME32 and NAME64, with W bound to the width in bits and FMT to the format (:f32, :f64) in the body
@@ -45,20 +61,20 @@
 
 (defcbcf fadd #x40 :dab (:asm "fadd" rd ra rb) (:doc "Add")
   (let ((a (src w ra)) (b (src w rb)))
-    (dst w (cbc-nan fmt (a b) (fadd fmt :rne a b)))))
+    (dst w (cbc-nan fmt fadd a b))))
 (defcbcf fsub #x41 :dab (:asm "fsub" rd ra rb) (:doc "Subtract")
   (let ((a (src w ra)) (b (src w rb)))
-    (dst w (cbc-nan fmt (a b) (fsub fmt :rne a b)))))
+    (dst w (cbc-nan fmt fsub a b))))
 (defcbcf fmul #x42 :dab (:asm "fmul" rd ra rb) (:doc "Multiply")
   (let ((a (src w ra)) (b (src w rb)))
-    (dst w (cbc-nan fmt (a b) (fmul fmt :rne a b)))))
+    (dst w (cbc-nan fmt fmul a b))))
 (defcbcf fdiv #x43 :dab (:asm "fdiv" rd ra rb) (:doc "Divide")
   (let ((a (src w ra)) (b (src w rb)))
-    (dst w (cbc-nan fmt (a b) (fdiv fmt :rne a b)))))
+    (dst w (cbc-nan fmt fdiv a b))))
 ;; sqrt and sqrtf (7.12.7.10; F.10.4.10): IEEE's squareRoot
 (defcbcf fsqrt #x44 :da (:asm "fsqrt" rd ra) (:doc "Square root")
   (let ((a (src w ra)))
-    (dst w (cbc-nan fmt (a) (fsqrt fmt :rne a)))))
+    (dst w (cbc-nan fmt fsqrt a))))
 
 ;;; ---- comparisons (6.5.8, 6.5.9; F.9.3): 1 or 0, a NaN unordered --------------------------------
 
