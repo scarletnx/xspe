@@ -3,9 +3,9 @@
 # --exe with no __xcc_start, translated by cbcaot, linked with the host's side aothost.c, the runtime's
 # library and a resolute whose main calls kit_main, the image's thunk; what it prints compared with EXPECTED,
 # or matched by the regular expression MATCH; its status with STATUS (0 when not given). DEFINE: a -D for
-# aotlib.c.
+# aotlib.c. With NM, the object's local symbols must name the blocks of a static and of an exported function.
 # cmake -DXCC=... -DCBCAOT=... -DLIB=libcbcaot_lib.a -DRESOLUTE=libxcc_aot_resolute.a -DCC=... -DSRC=<tests/xcc>
-#       -DOUT=base (-DEXPECTED=f.out | -DMATCH=REGEX) [-DSTATUS=N] [-DDEFINE=NAME] -P aotlib.cmake
+#       -DOUT=base (-DEXPECTED=f.out | -DMATCH=REGEX) [-DSTATUS=N] [-DDEFINE=NAME] [-DNM=nm] -P aotlib.cmake
 include(${CMAKE_CURRENT_LIST_DIR}/../goldcmp.cmake)
 if(NOT DEFINED STATUS)
     set(STATUS 0)
@@ -22,6 +22,14 @@ endif()
 execute_process(COMMAND ${CBCAOT} ${OUT}.exe OUTPUT_FILE ${OUT}.o ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cbcaot ended with ${rc}:\n${err}")
+endif()
+if(NM)
+    execute_process(COMMAND ${NM} ${OUT}.o OUTPUT_VARIABLE syms RESULT_VARIABLE rc)
+    foreach(f aot_div_loop kit_main)
+        if(NOT rc EQUAL 0 OR NOT syms MATCHES "\n[0-9a-f]+ t ${f}\\.cbc\n")
+            message(FATAL_ERROR "${OUT}.o has no local symbol ${f}.cbc (nm: ${rc}):\n${syms}")
+        endif()
+    endforeach()
 endif()
 execute_process(COMMAND ${CC} ${SRC}/aothost.c ${OUT}.o ${LIB} ${RESOLUTE} -lm -pthread -o ${OUT}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)

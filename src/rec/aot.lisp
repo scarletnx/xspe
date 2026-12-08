@@ -662,6 +662,40 @@
     (aot-symbol "cbc_aot_fns" elfout:+elf-data+ start (- elfout:*elf-ndata* start) elfout:+elf-object+ 1))
   nil)
 
+;;; ---- names for a profile and a debugger ------------------------------------------------------------
+;;; Each function of the symbol table (xcc writes the static ones too) is a local symbol of .text at the
+;;; block of its entry, NAME.cbc, apart from an exported function's thunk (NAME): perf and gdb name the C
+;;; function a sample or a frame of the blocks is in. Its size is 0, so a reader takes it to the next symbol:
+;;; the blocks are in the order of their addresses, a function's own after its entry's.
+
+(defun aot-block-at (pc)
+  "the offset in .text of the block that starts at PC, + 1; 0 where none does (cbc_aot_table)"
+  (declare (type u64 pc))
+  (let ((v 0))
+    (declare (type u64 v))
+    (when (aot-code-p pc)
+      (let ((p (+ +aot-data+ *aot-table-off* (* 4 (floor (- pc *aot-base*) 8)))))
+        (declare (type u64 p))
+        (dotimes (i 4) (setq v (logior v (ash (mem-read 8 (+ p i)) (* 8 i)))))))
+    v))
+
+(defun aot-names ()
+  "the local symbols of the functions' blocks (the comment above)"
+  (let ((at +aot-syms+))
+    (declare (type u64 at))
+    (dotimes (k *aot-nsyms*)
+      (let ((nlen (wrap 32 (aot-word (+ at 16)))) (off (aot-block-at (aot-word at))))
+        (declare (type u32 nlen) (type u64 off))
+        (when (and (= (logand (aot-word (+ at 8)) 1) 1) (> off 0))
+          (dotimes (j nlen) (mem-write 8 (+ +aot-names+ j) (mem-read 8 (+ at 32 j))))
+          (mem-write 8 (+ +aot-names+ nlen) (aot-ch #\.))
+          (mem-write 8 (+ +aot-names+ nlen 1) (aot-ch #\c))
+          (mem-write 8 (+ +aot-names+ nlen 2) (aot-ch #\b))
+          (mem-write 8 (+ +aot-names+ nlen 3) (aot-ch #\c))
+          (elfout:elf-symbol +aot-names+ (+ nlen 4) elfout:+elf-text+ (- off 1) 0 elfout:+elf-func+ 0)))
+      (setq at (aot-sym-next at))))
+  nil)
+
 ;;; ---- the image's objects, for the host ----------------------------------------------------------
 ;;; The image's words and zeroed bytes live at its base, where its code reads them (the native memory mode);
 ;;; the runtime maps the same pages over cbc_aot_home, a page-aligned block of the object's .bss
@@ -733,6 +767,7 @@
       (rec-translate (+ *aot-base* (* 8 i)))))
   (setq *rec-aot* 0)
   (aot-link-all)
+  (aot-names)
   (aot-fns)
   (if (= *aot-bad* 1)
       2

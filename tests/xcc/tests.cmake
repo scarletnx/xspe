@@ -156,7 +156,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_aotlib
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DLIB=$<TARGET_FILE:cbcaot_lib> -DRESOLUTE=$<TARGET_FILE:xcc_aot_resolute> -DCC=${CMAKE_C_COMPILER}
-                -DSRC=${cc_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_aotlib
+                -DSRC=${cc_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_aotlib -DNM=${CMAKE_NM}
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_aotlib.out -P ${cc_t}/aotlib.cmake)
         set_tests_properties(xcc_aotlib PROPERTIES LABELS golden TIMEOUT 300)
         # the same with a function of seven integer arguments given to the host, whose call is refused by name

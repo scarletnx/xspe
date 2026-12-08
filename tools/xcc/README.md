@@ -295,6 +295,8 @@ from the object's copy of the words, never from there. A function whose
 arguments the registers do not carry (more than six integer ones, or none
 the host table's letters say) is refused by name at the host's call, and the
 process ends with status 3. `xcc_aotlib` and `xcc_aotlib_noway` test both.
+Each function's blocks have a local symbol, `NAME.cbc` at its entry's block,
+so that perf and gdb name the C function a sample or a frame is in.
 
 ## Not done
 
