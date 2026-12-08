@@ -5,7 +5,8 @@
 @ NID of SceNope (logged, 0), reads TestLib's variable counter through a variable import's reference, and returns
 @ their sum: 5 + 0x1234 + 7 + 0x10000 when the thread ID is the main thread's UID (0x40010001) = 0x11240, the
 @ program's exit status; and formats a line with sceClibSnprintf (arguments in registers and on the stack) and
-@ prints it with sceClibPrintf. Our own code: no game content.
+@ prints it with sceClibPrintf. The thread ID's test and one after it are B<c>.W (T32's T3, its own condition):
+@ the first not taken, the second taken over an add that would change the sum. Our own code: no game content.
         .syntax unified
         .arch armv7-a
         .text
@@ -37,12 +38,16 @@ main_start:
         blx stub_tid
         ldr r1, =0x40010001
         cmp r0, r1
-        bne 1f
+        bne.w 1f                @ B<c>.W, not taken
         movs r0, #1
         lsls r0, r0, #16
         add r4, r4, r0          @ + 0x10000
 1:      blx stub_nope
         add r4, r4, r0          @ + 0
+        cmp r4, r4
+        beq.w 2f                @ B<c>.W, taken
+        adds r4, r4, #1         @ not run
+2:
         @ sceClibSnprintf(buf, 64, fmt, "abc", -42, 0x1f, 'z'): the last three on the stack
         sub sp, sp, #16
         mvn r0, #41

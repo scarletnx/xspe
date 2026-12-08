@@ -13,11 +13,14 @@
 ;;;; interpreted instruction and at the block's end (rec-it-sync).
 ;;;;
 ;;;; A conditional instruction (A32's cond field, a Thumb branch's own, the
-;;;; condition of an IT block) runs its plan for the condition AL behind a
-;;;; test of the condition, itself a plan (A32-COND-PLANS: CONDITION-HOLDS of
-;;;; state.lisp covered with x86 forms): TEST and JE over the instruction's
-;;;; code. An instruction without a plan calls the interpreter's step entry
-;;;; for it (rec_step_<set>_<index>), which tests its condition itself.
+;;;; condition of an IT block) runs its plan for the condition holding behind
+;;;; a test of the condition, itself a plan (A32-COND-PLANS: CONDITION-HOLDS
+;;;; of state.lisp covered with x86 forms): TEST and JE over the
+;;;; instruction's code. The emitter gets an A32 word with cond AL, a Thumb
+;;;; branch's word as it is (its plan's guards read the field: B<c>.W's cond
+;;;; 111x is another encoding's). An instruction without a plan calls the
+;;;; interpreter's step entry for it (rec_step_<set>_<index>), which tests
+;;;; its condition itself.
 ;;;;
 ;;;; The machine's run loop (src/sys/vita/cpu.lisp, src/sys/ctr/cpu.lisp)
 ;;;; steps through CPU-STEPS, which this file redefines to run a block
@@ -489,8 +492,8 @@
 
 (defun rec-insn-plan (at insn emit)
   "INSN at AT natively, under its condition: with EMIT its code (the test,
-   then the plan for AL), else count its registers -> t, or nil when it has
-   no plan (the interpreter's then)"
+   then the plan for the condition holding), else count its registers -> t,
+   or nil when it has no plan (the interpreter's then)"
   (declare (type u64 at) (type u32 insn))
   (let* ((set (rec-set-of insn))
          (idx (wrap 32 (rec-decode set insn)))
@@ -499,7 +502,7 @@
          (c (cond ((/= pos 255) (ldb (byte 4 pos) insn))
                   (in-it (ash *rec-it-now* -4))
                   (t 14)))
-         (word (if (/= pos 255) (dpb 14 (byte 4 pos) insn) insn)))
+         (word (if (and (/= pos 255) (= set 0)) (dpb 14 (byte 4 pos) insn) insn)))
     (declare (type u32 c word) (type u8 pos))
     (setq *rec-itstate* (if in-it (logior #xE0 (logand *rec-it-now* 15)) 0) *rec-insn-cond* c)
     (setq *rec-writes-npc* 0)

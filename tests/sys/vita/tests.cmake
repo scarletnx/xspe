@@ -61,13 +61,14 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
         --peek 0x71001000 ${vt_out}/app/TEST00001)
     set_tests_properties(vita_load PROPERTIES FIXTURES_REQUIRED vita_fix PASS_REGULAR_EXPRESSION "${vt_load_pass}")
     # vita_rec_counts, in a build with the recompiler (the default; not with -DXSPE_MACHINE_INTERP=ON): vita_load's
-    # run says how many guest instructions its blocks ran, and how many of them natively, neither 0; vita_interp:
-    # the same run with --interp runs no block, and its program ends as vita_load's
+    # run says how many guest instructions its blocks ran, 66, and how many of them natively: all but its PUSH and
+    # POP, which have no plan, its two B<c>.W included; vita_interp: the same run with --interp runs no
+    # block, and its program ends as vita_load's
     if(NOT XSPE_MACHINE_INTERP)
         add_test(NAME vita_rec_counts COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
             --insns 1M ${vt_out}/app/TEST00001)
         set_tests_properties(vita_rec_counts PROPERTIES FIXTURES_REQUIRED vita_fix
-            PASS_REGULAR_EXPRESSION "run: instructions in blocks [1-9][0-9]*, native [1-9]")
+            PASS_REGULAR_EXPRESSION "run: instructions in blocks 66, native 64\n")
         add_test(NAME vita_interp COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --interp
             --insns 1M --peek 0x71001000 ${vt_out}/app/TEST00001)
         set_tests_properties(vita_interp PROPERTIES FIXTURES_REQUIRED vita_fix

@@ -685,11 +685,15 @@ ends the block there. Thumb-1's data processing always sets the flags, so on
 the GBA most of a block's flags go. `run: instructions emitted without their
 dead flags N` (verbose) counts the variants under a contract emitted.
 
-**Conditions and the IT block.** A plan is made for the condition AL (A32's
-cond field 14; a Thumb instruction's ITSTATE with its condition AL). Before a
-conditional instruction's plan the block tests its condition, itself a plan
-(`a32-cond-plans`: `condition-holds` covered with BT, SETcc, CMP, AND), and
-jumps over the plan when it fails. The translator follows ITSTATE through
+**Conditions and the IT block.** A plan is made for the condition holding:
+A32's cond field 14, AL (the emitter gets the word with it); a Thumb
+instruction's ITSTATE with its condition AL; B<c>'s T1 and T3, whose cond
+field is their own, with `condition-holds` of it true and the field as it
+is (the emitter gets the word as it is: T3's cond 111x is another
+encoding's, a guard of its plan). Before a conditional instruction's plan
+the block tests its condition, itself a plan (`a32-cond-plans`:
+`condition-holds` covered with BT, SETcc, CMP, AND), and jumps over the
+plan when it fails. The translator follows ITSTATE through
 the block (`it-advance`, IT's own write); the CPSR's IT bits are written
 only before an interpreted instruction and at the block's end.
 

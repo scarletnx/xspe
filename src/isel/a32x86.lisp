@@ -13,10 +13,13 @@
 ;;;;    FPSCR, the thread registers), a D register (:fpr n: its 64 bits in
 ;;;;    the state), guest memory (:store);
 ;;;;  - the condition is the block's (src/rec/a32x86.lisp): an A32
-;;;;    instruction is covered with its cond field AL (14), as is a Thumb
-;;;;    branch with a cond field of its own; the recompiler tests the
-;;;;    condition before the instruction's code and gives the emitter the
-;;;;    word with cond AL. The same for the IT block: the reads of ITSTATE
+;;;;    instruction is covered with its cond field AL (14); the recompiler
+;;;;    tests the condition before the instruction's code and gives the
+;;;;    emitter the word with cond AL. A Thumb branch with a cond field of
+;;;;    its own (B<c>'s T1 and T3) is covered with its condition holding and
+;;;;    the field as it is, for its other reads (T3's cond 111x is another
+;;;;    encoding's, a guard: AL is no B<c>.W), and the emitter gets the word
+;;;;    as it is (A32-OWN-COND-P). The same for the IT block: the reads of ITSTATE
 ;;;;    (the CPSR's IT bits) are the static value ITSTATE, which the
 ;;;;    recompiler knows when it translates (it follows the IT block through
 ;;;;    its block), with its condition AL; a Thumb instruction has a variant
@@ -176,14 +179,31 @@
                      (t (mapcar #'walk x)))))
       (walk x)))
 
+  (defun a32-own-cond-p (insn)
+    "is INSN's cond field its own condition, a Thumb branch's (B<c>'s T1 and
+     T3: (:own-cond t), src/isa/a32/defa.lisp), not A32's?"
+    (and (a32-cond-field insn) (not (eq (insn-isa insn) 'isa.a32::a32))))
+
+  (defun a32-cond-passed-canon (insn)
+    "the canonical body of INSN, a Thumb branch with a condition of its own,
+     with that condition holding: each (condition-holds cond) of its body
+     true, the field left for its other reads"
+    (let ((*isa-context* (insn-isa insn))
+          (test (list (a32-sym "CONDITION-HOLDS") (a32-cond-field insn))))
+      (mapcar #'canon (subst t test (insn-body insn) :test #'equal))))
+
   (defvar *a32-canon* (make-hash-table :test 'equal) "(name isa itstate) -> A32-CANON")
 
   (defun a32-canon (insn itstate)
-    "INSN's canonical body (INSN-CANON) with its cond field AL and ITSTATE
+    "INSN's canonical body (INSN-CANON) with its condition holding (A32's
+     cond field AL; a Thumb branch's own, A32-COND-PASSED-CANON) and ITSTATE
      the value ITSTATE (A32-STATIC-VIEW)"
     (let ((k (list (insn-name insn) (insn-isa insn) itstate)))
       (or (gethash k *a32-canon*)
-          (setf (gethash k *a32-canon*) (a32-static-view (insn-canon insn) (a32-cond-field insn) itstate)))))
+          (setf (gethash k *a32-canon*)
+                (if (a32-own-cond-p insn)
+                    (a32-static-view (a32-cond-passed-canon insn) nil itstate)
+                    (a32-static-view (insn-canon insn) (a32-cond-field insn) itstate))))))
 
   (defun a32-field-widths (insn)
     (list* (cons 'pc 32) (cons 'itstate 8) (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
@@ -463,14 +483,17 @@
   (defun verify-a32 (isa name variant samples)
     "VERIFY-PLANS of VARIANT's plans of instruction NAME of ISA on the
      x86-64 tiles: how many of SAMPLES do alike, and how many the plans
-     applied to. The guest runs with its cond field AL and the CPSR's IT
-     bits the variant's ITSTATE, as the recompiler runs a plan"
+     applied to. The guest runs with its condition holding, as the
+     recompiler runs a plan: its cond field AL, or a Thumb branch's own EQ
+     with the CPSR's Z set (AL is no B<c>.W); the CPSR's IT bits the
+     variant's ITSTATE"
     (destructuring-bind (cost guards writes assume) variant
       (declare (ignore cost))
       (let* ((insn (find-insn isa name)) (*pure-fns* (a32-readers))
              (itstate (or (cdr (assoc 'itstate assume)) 0))
              (cond (a32-cond-field insn))
-             (fields (append (remove 'itstate assume :key #'car) (and cond (list (cons cond 14))))))
+             (own (a32-own-cond-p insn))
+             (fields (append (remove 'itstate assume :key #'car) (and cond (list (cons cond (if own 0 14)))))))
         (verify-plans insn writes samples :guards (strip-contract-guards guards) :assume fields
                       ;; the flags a variant leaves out under its contract: dead, so not compared
                       :dead (contract-dead-masks guards)
@@ -478,7 +501,8 @@
                       :statics (list (cons 'itstate itstate)) :bytes (a32-pc-len insn) :registers 15
                       :slot-value (lambda (name v)
                                     (if (string= (symbol-name name) "CPSR")
-                                        (dpb (ash itstate -2) (byte 6 10) (dpb (logand itstate 3) (byte 2 25) v))
+                                        (dpb (ash itstate -2) (byte 6 10)
+                                             (dpb (logand itstate 3) (byte 2 25) (if own (logior v (ash 1 30)) v)))
                                         v))))))
 
   (defun print-a32-x86 (&optional (samples 0))
