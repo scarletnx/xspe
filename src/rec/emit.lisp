@@ -176,6 +176,16 @@
 (defparameter *rec-aot-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535)
   "the frame's guest GPR of each alias register (*rec-alias-regs*' order), 65535 none")
 (defparameter *rec-aot-inner* 0 "where the block's prologue ends: its entry from its frame's blocks")
+(declaim (type u8 *rec-aot-ended*))
+(defparameter *rec-aot-ended* 0
+  "1: an instruction the object writes itself (aot.lisp, rec-aot-own) ended the block with its own jumps")
+
+;; a pc the block's normal end goes on to within its function's frame needs no place in the state: the
+;; frame's block there knows its own (aot.lisp's own definition)
+(declaim (notinline rec-aot-frame-pc-p))
+(defun rec-aot-frame-pc-p (pc)
+  (declare (type u64 pc) (ignore pc))
+  nil)
 
 (declaim (type u8 *rec-temps-max* *rec-npush*) (type (simple-array u8 (8)) *rec-push*))
 (defparameter *rec-temps-max* 0 "the most scratch registers an instruction of the block may take")
@@ -693,6 +703,7 @@
     (rec-x86 (rec-form mov.r64.imm64) 0 r 0 v)
     r))
 
+
 (defun rec-gpr-want (g)
   "where the result for guest GPR G is best computed: its alias, or +no-reg+"
   (declare (type u16 g))
@@ -1074,7 +1085,7 @@
 (defun rec-emit-prologue ()
   "-> the entry offset. The exit sequence comes first, so that early exits
    jump back to a known place"
-  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0)
+  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0)
   (rec-choose-saved)
   (rec-emit-epilogue)
   (let ((entry *rec-pos*) (pad (rec-stack-pad)))
@@ -1112,11 +1123,15 @@
    glue wrote the pc (rec-block-end-pc). A linked block takes COST from
    its run's budget (rec-emit-link)"
   (declare (type u64 pc) (type u32 n cost))
+  (when (= *rec-aot-ended* 1)
+    (rec-pool-flush)
+    (return-from rec-emit-end nil))
   ;; in a function's frame a jump to its own blocks keeps the aliases; aot.lisp stores them at an exit
   (unless (= *rec-aot-frame* 1)
     (rec-flush-dirty))
   (cond
     (done nil)
+    ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
     ((= *rec-npc-set* 1)
       (if (= *rec-pc-bytes* 8)
           (progn (rec-x86-ctx (rec-form mov.r64.r/m64) 0 (rec-npc-off))

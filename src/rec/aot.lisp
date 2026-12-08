@@ -475,13 +475,58 @@
 (defun rec-aot-own-p (insn)
   (declare (type u64 insn))
   (let ((op (ldb (byte 8 56) insn)))
-    (or (= op #x37) (and (>= op #x24) (<= op #x2A)))))
+    (or (= op #x37) (and (>= op #x24) (<= op #x2A))
+        (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x32)))))
 
 (defun rec-aot-own (pc i insn)
   (declare (type u64 pc insn) (type u32 i))
-  (if (= (ldb (byte 8 56) insn) #x37)
-      (rec-aot-hcall pc i insn)
-      (rec-aot-atomic insn)))
+  (let ((op (ldb (byte 8 56) insn)))
+    (declare (type u8 op))
+    (cond ((= op #x37) (rec-aot-hcall pc i insn))
+          ((and (>= op #x30) (<= op #x32)) (rec-aot-branch pc i insn))
+          (t (rec-aot-atomic insn)))))
+
+(defun rec-aot-frame-pc-p (pc)
+  (declare (type u64 pc))
+  (aot-frame-p pc))
+
+(defun aot-go (pc n)
+  "on to the block at PC from the end of a block cbcaot writes itself, N instructions run: a block of the
+   code by aot-link; out of the code, back to the runtime with pc and npc in the state, the aliases stored"
+  (declare (type u64 pc) (type u32 n))
+  (if (aot-code-p pc)
+      (aot-link pc)
+      (progn (rec-store-pc (rec-pc-off) pc)
+             (rec-store-pc (rec-npc-off) pc)
+             (aot-frame-store)
+             (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
+             (rec-emit-epilogue)))
+  nil)
+
+;; br, bnz and bz in a function's frame, the block's last instruction: the jumps themselves, to the target's
+;; block and (bnz, bz) on to the next word's, within the frame past the prologue with no pc in the state
+;; (aot-link), instead of the plan's next pc stored and compared
+(defun rec-aot-branch (pc i insn)
+  (declare (type u64 pc insn) (type u32 i))
+  (let ((op (ldb (byte 8 56) insn)) (target (wrap 64 (+ pc (sext 32 (ldb (byte 32 0) insn)))))
+        (fall (wrap 64 (+ pc 8))) (n (+ i 1)))
+    (declare (type u8 op) (type u64 target fall) (type u32 n))
+    (if (= op #x30)
+        (aot-go target n)
+        (let ((x (rec-gpr-in (ldb (byte 8 32) insn))))
+          (declare (type u8 x))
+          (rec-x86 (rec-form test.r/m64.r64) x x 0 0)
+          (if (aot-frame-p target)
+              (progn (rec-x86 (if (= op #x31) (rec-form jne.rel32) (rec-form je.rel32)) 0 0 0 0)
+                     (rec-aot-note target 5))
+              (progn (rec-x86 (if (= op #x31) (rec-form je.rel32) (rec-form jne.rel32)) 0 0 0 0)
+                     (let ((over *rec-pos*))
+                       (declare (type u32 over))
+                       (aot-go target n)
+                       (rec-patch-rel32 over))))
+          (aot-go fall n)))
+    (setq *rec-aot-ended* 1))
+  nil)
 
 (defun aot-atomic-m (form reg)
   "FORM with REG and the memory operand [membase + rdx]"
