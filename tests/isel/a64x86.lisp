@@ -103,3 +103,22 @@
       (prove-same '(wrap 8 (- (sext 8 (:reg a)))) '(wrap 8 (- 0 (:reg a)))))
 (show "the absolute value is not the lane where it is negative (false)"
       (prove-same '(wrap 8 (abs (sext 8 (:reg a)))) '(wrap 8 (:reg a))))
+
+;; 8. The shift amounts of the shifts by an immediate (src/isa/a64/vshift.lisp), written as immh's bits below its
+;;    highest set bit, then immb, so that their range shows: the Sail's immh:immb - ESIZE (left) and
+;;    2 ESIZE - immh:immb (right) for every encoding of each element size, immh's highest set bit ESIZE / 8.
+(labels ((expand (x)
+           (cond ((atom x) x)
+                 ((member (car x) '(isa.a64::lshift isa.a64::rshift isa.a64::immhb)) (expand (macroexpand-1 x)))
+                 (t (mapcar #'expand x)))))
+  (let ((fields '((isa.a64::immh . 4) (isa.a64::immb . 3)))
+        (hb '(logior (ash isa.a64::immh 3) isa.a64::immb)))
+    (dolist (esize '(8 16 32 64))
+      (let ((size `(= (ash isa.a64::immh ,(- 1 (integer-length (floor esize 8)))) 1)))
+        (format t "~D-bit elements: the left shift's amount ~(~A~), the right shift's ~(~A~)~%" esize
+                (car (prove-same `(- ,hb ,esize) (expand `(isa.a64::lshift ,esize)) :fields fields :assume size))
+                (car (prove-same `(- ,(* 2 esize) ,hb) (expand `(isa.a64::rshift ,esize)) :fields fields
+                                 :assume size)))))
+    (format t "the left shift's amount of 16-bit elements read as 8-bit ones' (false): ~(~A~)~%"
+            (car (prove-same `(- ,hb 16) (expand '(isa.a64::lshift 8)) :fields fields
+                             :assume '(= (ash isa.a64::immh -1) 1))))))

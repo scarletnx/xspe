@@ -51,10 +51,11 @@
      (t ,@(sublis '((fmt . :f64) (esize . 64)) body))))
 
 ;; (a64-vmap esize (bindings...) expr): V[d] at the datasize, its element e
-;; (the variable E) EXPR. A binding (X REG) binds X to element e of the
-;; register REG's value, (X REG :raw) to the value. The elements are one
-;; VLANES-LE of the arrangement's own count, so that instruction selection
-;; reads the 128-bit arrangement as a lane map (src/isel/match.lisp); the
+;; (the variable E) EXPR cut to ESIZE bits. A binding (X REG) binds X to
+;; element e of the register REG's value, (X REG :raw) to the value. The
+;; elements are one VLANES-LE of the arrangement's own count, so that
+;; instruction selection reads the 128-bit arrangement as a lane map, the
+;; cut written in it as the x86 forms write theirs (src/isel/match.lisp); the
 ;; 64-bit one has half of them, and EXPR (which may set FPSR.QC) runs for no
 ;; element the arrangement does not have. Only the registers EXPR names are
 ;; read.
@@ -71,7 +72,7 @@
                           (let* (,@(mapcar (lambda (g b)
                                              `(,(first b) ,(if (eq (third b) :raw) g `(el ,esize ,g e))))
                                            gs used))
-                            ,expr)))))
+                            (wrap ,esize ,expr))))))
       `(let (,@(mapcar (lambda (g b) `(,g (vreg ,(second b)))) gs used))
          (set-reg vreg rd (if (= q 1) ,(funcall elements (* 2 n)) ,(funcall elements n)))))))
 

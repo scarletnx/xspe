@@ -29,8 +29,11 @@
                                   '(raise :illegal))))
      (t ,(if (eq kind :scalar) '(raise :illegal) '(adv-simd-imm)))))
 (defmacro immhb () '(logior (ash immh 3) immb))
-(defmacro rshift (esize) `(- ,(* 2 esize) (immhb)))
-(defmacro lshift (esize) `(- (immhb) ,esize))
+;; immh:immb - ESIZE, the left shifts' amount, 0 to ESIZE - 1, and 2 ESIZE - immh:immb, the right shifts',
+;; 1 to ESIZE. ESIZE is 8 times immh's highest set bit (BY-IMMH), so the first is the bits of immh below
+;; that one, then immb: written so, each amount says its range without the test that chose ESIZE
+(defmacro lshift (esize) `(logior (ash (ldb (byte ,(1- (integer-length (floor esize 8))) 0) immh) 3) immb))
+(defmacro rshift (esize) `(- ,esize (lshift ,esize)))
 
 ;; V >> SH (an integer V; SH 1 to 64), rounded where ROUND (+ 2^(SH - 1))
 (defmacro shr-int (v sh round)
