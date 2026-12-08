@@ -274,13 +274,13 @@ static int64_t cbc_err(int e)
 /* map in the native memory mode: pages in order from one reservation, which the system gives memory when they
  * are touched, as the flat memory's map gives them from 1 GiB up (unix.h) */
 #define CBC_MAP_ROOM ((uint64_t)1 << 36)
+static uint64_t cbc_map_base, cbc_map_next; /* map's reservation and its next free page */
 uint64_t CTIL_N(cbc_map)(uint64_t n)
 {
-	static uint64_t base, next;
 	uint64_t size = (n + 0xFFFFu) & ~(uint64_t)0xFFFFu, at;
 	void *m;
 
-	if (base == 0) {
+	if (cbc_map_base == 0) {
 		m = mmap(NULL, (size_t)(CBC_MAP_ROOM + 0x10000u), PROT_READ | PROT_WRITE,
 			 MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 		if (m == MAP_FAILED) {
@@ -288,13 +288,13 @@ uint64_t CTIL_N(cbc_map)(uint64_t n)
 			    "failed: %s\n", CBC_MAP_ROOM, strerror(errno));
 			return 0;
 		}
-		base = ((uint64_t)(uintptr_t)m + 0xFFFFu) & ~(uint64_t)0xFFFFu;
-		next = base;
+		cbc_map_base = ((uint64_t)(uintptr_t)m + 0xFFFFu) & ~(uint64_t)0xFFFFu;
+		cbc_map_next = cbc_map_base;
 	}
-	if (size < n || size > base + CBC_MAP_ROOM - next)
+	if (size < n || size > cbc_map_base + CBC_MAP_ROOM - cbc_map_next)
 		return 0;
-	at = next;
-	next += size;
+	at = cbc_map_next;
+	cbc_map_next += size;
 	return at;
 }
 
@@ -372,8 +372,18 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 
 		return at ? (int64_t)at : cbc_err(ENOMEM);
 	}
-	case 11: /* unmap: map never gives the pages again, so they stay as they are */
+	case 11: /* unmap: map never gives the pages again */
+#if CTIL_WMEM_NATIVE
+		/* in the native memory mode they are the host's own pages, in map's reservation: their memory goes
+		 * back, so that a program's freed blocks do not stay resident; their addresses stay unused, as map
+		 * takes pages in order */
+		if (a1 == 0 || (a0 & 0xFFFFu) || a0 < cbc_map_base || a0 >= cbc_map_next || a1 > cbc_map_next - a0)
+			return cbc_err(EINVAL);
+		return munmap((void *)(uintptr_t)a0, (size_t)((a1 + 0xFFFFu) & ~(uint64_t)0xFFFFu)) == 0
+			? 0 : cbc_err(errno);
+#else
 		return 0;
+#endif
 	case 12: /* arg: the command line's argument a0 after the kit's name (host_arg's; the bitcode's
 		  * sys maps the program's index to it: src/isa/cbc/sys.lisp) */
 	case 13: { /* env: the environment's a0 */

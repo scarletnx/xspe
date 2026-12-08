@@ -195,6 +195,30 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DRT=$<TARGET_FILE:cbcaot_rt> -DCC=${CMAKE_C_COMPILER} "-DFILES=${cc_self_files}"
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_self -P ${cc_t}/self.cmake)
         set_tests_properties(xcc_self PROPERTIES TIMEOUT 1500)
+        # programs ahead of time alone, with the library (their memory is the host's, past what the
+        # bitcode's own machine and its interpreter have): xcc_<name>_aot against golden/xcc_<name>.out
+        macro(xcc_aot_only name file)
+            set(cc_only_files ${cc_t}/${file})
+            foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
+                list(APPEND cc_only_files ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
+            endforeach()
+            set(cc_only ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}_aot.exe)
+            add_custom_command(OUTPUT ${cc_only}
+                COMMAND xcc --native --exe ${cc_only} ${cc_only_files}
+                DEPENDS xcc ${cc_only_files}
+                COMMENT "xcc: tests/xcc/${file} as a native program for cbcaot"
+                VERBATIM)
+            list(APPEND cc_images ${cc_only})
+            add_test(NAME xcc_${name}_aot
+                COMMAND ${CMAKE_COMMAND} -DCBCAOT=$<TARGET_FILE:cbcaot> -DRT=$<TARGET_FILE:cbcaot_rt>
+                    -DCC=${CMAKE_C_COMPILER} -DIMAGE=${cc_only} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}_aot
+                    -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_${name}.out -P ${cc_t}/aot.cmake)
+            set_tests_properties(xcc_${name}_aot PROPERTIES LABELS golden TIMEOUT 300)
+        endmacro()
+        # a freed large block's memory goes back to the host (unmap.c reads Linux's /proc)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            xcc_aot_only(unmap unmap.c)
+        endif()
     endif()
     xcc_program(agg agg.c)
     xcc_program(flt flt.c)

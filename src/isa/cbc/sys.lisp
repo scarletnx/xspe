@@ -25,7 +25,10 @@
 ;;;;                                   64-bit words, seconds then nanoseconds
 ;;;;   9 getpid ()                  -> the process's id
 ;;;;  10 map (n)                    -> n bytes of zeros aligned to 64 KiB, or -ENOMEM
-;;;;  11 unmap (addr n)             -> 0; map never gives those pages again
+;;;;  11 unmap (addr n)             -> 0; map never gives those pages again, and
+;;;;                                   in the native memory mode their memory goes
+;;;;                                   back to the host (pages map did not give:
+;;;;                                   -EINVAL)
 ;;;;  12 arg (i buf max)            -> the length of the program's argument I
 ;;;;                                   (0 its name), its bytes and a zero at buf
 ;;;;                                   when they fit max; -ENOENT past the last.
