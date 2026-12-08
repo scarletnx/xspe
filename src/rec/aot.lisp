@@ -150,11 +150,12 @@
                 ((or (< size (+ +aot-head+ (* 8 *aot-words*))) (> *aot-ncode* *aot-words*)
                      (> (* 8 *aot-words*) (- +aot-text+ +aot-load+))
                      (> (- size (+ +aot-head+ (* 8 *aot-words*))) (- +aot-load+ +aot-syms+))
-                     (< *aot-base* #x10000) (>= (+ *aot-base* (* 8 *aot-words*) *aot-bss*) #x80000000))
+                     (< *aot-base* #x10000) (/= (logand *aot-base* #xFFF) 0)
+                     (>= (+ *aot-base* (* 8 *aot-words*) *aot-bss*) #x80000000))
                  (aot-refuse-start) (host-write-string "the image's words (") (host-write-udec *aot-words*)
                  (host-write-string ", ") (host-write-udec *aot-ncode*)
                  (host-write-string " of code) and its symbols do not fit its file of ") (host-write-udec size)
-                 (host-write-string " bytes, this tool's room or the addresses from 2^16 to 2^31 from its base ")
+                 (host-write-string " bytes, this tool's room or the addresses from 2^16 to 2^31 from its base, on a page, ")
                  (host-write-hex *aot-base* 8) (host-newline))
                 ((/= (lib::host-file-read h +aot-head+ +aot-load+ (wrap 32 (* 8 *aot-words*))) (* 8 *aot-words*))
                  (aot-refuse-start) (host-write-string "the image's words do not read") (host-newline))
@@ -602,6 +603,34 @@
       (setq at (aot-sym-next at))))
   nil)
 
+;;; ---- the image's objects, for the host ----------------------------------------------------------
+;;; The image's words and zeroed bytes live at its base, where its code reads them (the native memory mode);
+;;; the runtime maps the same pages over cbc_aot_home, a page-aligned block of the object's .bss
+;;; (runtime.c), so each object the image exports is a symbol of .bss at its place there: the host reads and
+;;; writes the bytes the bitcode does, through any relocation.
+
+(defun aot-home-size ()
+  "the image's words and zeroed bytes, in whole pages"
+  (wrap 32 (* 4096 (ceiling (+ (* 8 *aot-words*) *aot-bss*) 4096))))
+
+(defun aot-data-symbols (home)
+  "each object the symbol table names (flags bit 0 clear) as a symbol of .bss at its place in the home at HOME"
+  (declare (type u32 home))
+  (let ((at +aot-syms+) (top (+ *aot-base* (* 8 *aot-words*) *aot-bss*)))
+    (declare (type u64 at top))
+    (dotimes (k *aot-nsyms*)
+      (let ((v (aot-word at)) (nlen (wrap 32 (aot-word (+ at 16)))))
+        (declare (type u64 v) (type u32 nlen))
+        (when (= (logand (aot-word (+ at 8)) 1) 0)
+          (if (and (>= v *aot-base*) (< v top))
+              (elfout:elf-symbol (+ at 32) nlen elfout:+elf-bss+ (+ home (- v *aot-base*)) 0 elfout:+elf-object+ 1)
+              (progn (aot-refuse-start) (host-write-string "the object ")
+                     (dotimes (j nlen) (run:host-write-char (mem-read 8 (+ at 32 j))))
+                     (host-write-string " at ") (host-write-hex v 8)
+                     (host-write-string " is outside the image's words and zeroed bytes") (host-newline)))))
+      (setq at (aot-sym-next at))))
+  nil)
+
 ;;; ---- the object --------------------------------------------------------------------------------
 
 (defun aot-data-word (w)
@@ -631,6 +660,13 @@
       (aot-symbol "cbc_aot_desc" elfout:+elf-data+ desc 64 elfout:+elf-object+ 1)
       (setq *aot-text-sym* (aot-symbol "cbc_aot_text" elfout:+elf-text+ 0 0 elfout:+elf-func+ 1))
       (aot-host-objects image)))
+  ;; the image's home: pages of .bss the runtime maps the image's own over (runtime.c), so that its objects
+  ;; have names the host links to (an image without an entry: aot-data-symbols)
+  (let ((home (elfout:elf-bss (aot-home-size) 4096)))
+    (declare (type u32 home))
+    (aot-symbol "cbc_aot_home" elfout:+elf-bss+ home (aot-home-size) elfout:+elf-object+ 1)
+    (when (= *aot-entry* 0)
+      (aot-data-symbols home)))
   (aot-mark-all)
   (setq *rec-aot* 1 *rec-chain* 0)
   (dotimes (i *aot-ncode*)

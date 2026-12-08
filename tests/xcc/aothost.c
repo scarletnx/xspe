@@ -17,8 +17,21 @@ double aot_mix(double a, float b, int c);
 unsigned char aot_byte(unsigned v);
 int aot_tls_bump(void);
 void aot_count(int n, int bit);
+extern int aot_shared[4];
+extern long aot_zeroed;
 
 int host_twice(int x) { return 2 * x; }
+
+/* the image's objects by name: the sum of what it wrote, then writes of the host's own */
+long
+host_shared(void)
+{
+	long sum = aot_shared[0] + aot_shared[1] + aot_shared[2] + aot_shared[3];
+
+	aot_shared[0] = 100;
+	aot_zeroed += 7;
+	return sum;
+}
 double host_scale(double x, float f) { return x * f + aot_mix(0.5, 2.0f, 1); }
 int host_call_back(int x) { return aot_square(x) + aot_byte(255); }
 void host_say(const char *s, long v) { printf("%s %ld\n", s, v); }

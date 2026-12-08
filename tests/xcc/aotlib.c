@@ -3,7 +3,8 @@
  * the thunks of its functions, as a kit's C is: the resolute's main calls kit_main. It calls host functions
  * of each class, one that calls its functions back from within, reads and writes a host object, keeps a
  * thread-local count, and has a second host thread run on a state of its own; host threads at once count
- * on its atomics, which must lose no step. */
+ * on its atomics, which must lose no step. Its objects are the host's by name too (as a kit's state table
+ * is its resolute's): each side reads what the other wrote. */
 extern int host_counter;
 int host_twice(int x);
 double host_scale(double x, float f);
@@ -11,6 +12,11 @@ int host_call_back(int x);
 void host_say(const char *s, long v);
 void host_threads(void);
 void host_race(void);
+long host_shared(void);
+
+/* read and written by the host by name */
+int aot_shared[4] = {1, 2, 3, 4};
+long aot_zeroed;
 long aot_added(void);
 long aot_swapped(void);
 unsigned aot_bits(void);
@@ -69,4 +75,7 @@ kit_main(void)
 	host_say("added", aot_added());
 	host_say("swapped", aot_swapped());
 	host_say("bits", (long)aot_bits());
+	aot_shared[3] = 40;
+	host_say("host's sum", host_shared());
+	host_say("host's writes", aot_shared[0] + aot_zeroed);
 }

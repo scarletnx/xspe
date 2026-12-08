@@ -2,10 +2,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The object cbcaot wrote (src/rec/aot.lisp) holds the image's words, a descriptor of it, the blocks, a
- * 32-bit word per code word naming the block that starts there, and a thunk per exported function. Here
- * the words are mapped at their base (the native memory mode: an address of the bitcode is the host's),
+ * 32-bit word per code word naming the block that starts there, a thunk per exported function and the
+ * image's home, a page-aligned block of .bss where its exported objects have their names. Here the words
+ * are put at their base (the native memory mode: an address of the bitcode is the host's) in one memory
+ * mapped there and over the home, so the host and the bitcode read and write the same bytes, before main;
  * a block is found and run (a function (state, membase), membase 0 as the wide space's base is), each host
  * thread gets a slot (a state of runtime.lisp's), and a thunk's call runs its function there. */
+#define _GNU_SOURCE /* memfd_create */
 #include <errno.h>
 #include <inttypes.h>
 #include <pthread.h>
@@ -14,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include "runtime.h"
 
 /* the object's (aot.lisp, aot-run) */
@@ -21,6 +25,7 @@ extern const uint8_t cbc_aot_image[];
 extern const uint64_t cbc_aot_desc[8]; /* base, entry, words, code words, zeroed bytes, TLS size, init, init size */
 extern const uint32_t cbc_aot_table[];
 extern const uint8_t cbc_aot_text[];
+extern uint8_t cbc_aot_home[]; /* the image's words and zeroed bytes in whole pages, page-aligned */
 
 /* runtime.lisp's entry for a thunk */
 uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t regs, uint64_t fault);
@@ -34,25 +39,44 @@ static void load(void)
 {
 	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
 	uint64_t page = 4096, size = (8 * words + bss + page - 1) & ~(page - 1);
-	void *want = (void *)(uintptr_t)base, *m;
-	int flags = MAP_PRIVATE | MAP_ANON;
+	void *want = (void *)(uintptr_t)base, *m, *h;
+	int flags = MAP_SHARED, fd;
 
 #if defined(MAP_FIXED_NOREPLACE)
 	flags |= MAP_FIXED_NOREPLACE;
 #elif defined(MAP_EXCL)
 	flags |= MAP_FIXED | MAP_EXCL;
 #endif
-	m = mmap(want, (size_t)size, PROT_READ | PROT_WRITE, flags, -1, 0);
+	fd = memfd_create("cbcaot-image", MFD_CLOEXEC);
+	if (fd < 0 || ftruncate(fd, (off_t)size) != 0) {
+		fprintf(stderr, "cbcaot: the image's memory of 0x%" PRIx64 " bytes: %s\n", size, strerror(errno));
+		if (fd >= 0)
+			close(fd);
+		return;
+	}
+	m = mmap(want, (size_t)size, PROT_READ | PROT_WRITE, flags, fd, 0);
 	if (m != want) {
 		fprintf(stderr, "cbcaot: the image's 0x%" PRIx64 " bytes at its base 0x%" PRIx64 " do not map there: %s\n",
 			size, base, m == MAP_FAILED ? strerror(errno) : "the host gave another address");
 		if (m != MAP_FAILED)
 			munmap(m, (size_t)size);
+		close(fd);
+		return;
+	}
+	/* the same pages over the home, where the host's names for the image's objects are */
+	h = mmap(cbc_aot_home, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0);
+	close(fd);
+	if (h != (void *)cbc_aot_home) {
+		fprintf(stderr, "cbcaot: the image's 0x%" PRIx64 " bytes over its home at %p do not map: %s\n", size,
+			(void *)cbc_aot_home, h == MAP_FAILED ? strerror(errno) : "the host gave another address");
 		return;
 	}
 	memcpy(m, cbc_aot_image, (size_t)(8 * words));
 	load_status = 0;
 }
+
+/* the image in place before main: the host may read one of its objects before it calls a function */
+__attribute__((constructor)) static void load_early(void) { pthread_once(&load_once, load); }
 
 int32_t CTIL_N(host_aot_load)(void)
 {
