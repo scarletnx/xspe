@@ -49,7 +49,7 @@ endif()
 set(ctr_out ${CMAKE_CURRENT_BINARY_DIR}/ctr)
 add_test(NAME ctr_programs
     COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DSRC=${ctr_t} -DOUT=${ctr_out}
-        "-DPROGS=svcinfo;socket;timeref;amtest;frdtest;unknown;mictest;irtest;camtest;applets;crotest;udstest;aptprep;aptclose" -P ${ctr_t}/mk3dsx.cmake)
+        "-DPROGS=svcinfo;socket;timeref;amtest;frdtest;unknown;mictest;irtest;camtest;applets;crotest;udstest;aptprep;aptclose;hidtest" -P ${ctr_t}/mk3dsx.cmake)
 set_tests_properties(ctr_programs PROPERTIES FIXTURES_SETUP ctr_prog)
 add_test(NAME ctr_svc_info COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 30
     ${ctr_out}/svcinfo.3dsx)
@@ -559,3 +559,28 @@ ctr_load_test(ctr_load_notupdate
 ctr_load_test(ctr_load_notdlc
     "ctr: ${ctr_load}/update.cia \\(--dlc\\) is the title 0004000E0F800100, not this game's add-on content \\(0004008C0F800100\\)"
     --keys ${ctr_load}/aes_keys.txt --dlc ${ctr_load}/update.cia ${ctr_load}/game.cxi)
+# hid:USER's sensors, touch screen and circle pad (src/sys/ctr/service/hid.lisp): hidtest.s, driven by hid.pad, maps
+# the block, reads the gyroscope's calibration (Azahar's 0, 6700, -6700 on each axis), enables the accelerometer and
+# the gyroscope and waits for each one's event, reads their last entries at rest (gravity along -y, 512 a g; no turn)
+# and their raw entries (-2x, -2z, 2y; x, z, -y), then the touch screen's last entry after the pen let go (its place
+# kept, not valid: the script's .5 .75 is 160, 119 of the lower screen through the window's 65535ths) and the circle
+# pad pushed right (Azahar's rim, 9Ah).
+add_test(NAME ctr_hid COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 90
+    --pad-script ${ctr_t}/hid.pad ${ctr_out}/hidtest.3dsx)
+set(ctr_hid
+    "ctr: debug: hid: hid:USER from srv:, a session 00000001 00000000 00000000"
+    "ctr: debug: hid: GetIPCHandles 00000000 00000000 00000000"
+    "ctr: debug: hid: MapMemoryBlock 00000000 00000000 00000000"
+    "ctr: debug: hid: the gyroscope's calibration, words 0 to 2 1A2C0000 0000E5D4 E5D41A2C"
+    "ctr: debug: hid: words 3 and 4 1A2C0000 0000E5D4 00000000"
+    "ctr: debug: hid: the accelerometer's event, 100 ms at most 00000000 00000000 00000000"
+    "ctr: debug: hid: the accelerometer's last entry 00000000 FFFFFE00 00000000"
+    "ctr: debug: hid: its raw entry 00000000 00000000 FFFFFC00"
+    "ctr: debug: hid: the gyroscope's event, 100 ms at most 00000000 00000000 00000000"
+    "ctr: debug: hid: the gyroscope's last entry 00000000 00000000 00000000"
+    "ctr: debug: hid: its raw entry 00000000 00000000 00000000"
+    "ctr: debug: hid: the touch screen after a release: x, y, valid 000000A0 00000077 00000000"
+    "ctr: debug: hid: the circle pad pushed right: x, y 0000009A 00000000 00000000"
+    "ctr: the program exited")
+string(JOIN "\n" ctr_hid_re ${ctr_hid})
+set_tests_properties(ctr_hid PROPERTIES FIXTURES_REQUIRED ctr_prog PASS_REGULAR_EXPRESSION "${ctr_hid_re}")

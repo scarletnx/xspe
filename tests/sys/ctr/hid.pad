@@ -1,0 +1,4 @@
+# ctr_hid's pad script (hidtest.s): the circle pad right, the lower screen's middle touched and let go
+5  stick L 1 0
+10 touch front .5 .75
+14 untouch front

@@ -78,7 +78,8 @@ makes it again. The commands that the `.swipc` files do not list are written in 
 service's file, as ScarletNX writes them in C.
 
 Services: `srv:`, `APT:U`/`APT:A`/`APT:S`, `fs:USER` (with the RomFS, SDMC and save data on the
-host below `KIT_FS_ROOT`), `hid:USER`/`hid:SPVR`, `ir:rst`, `gsp::Gpu`, `cfg:u`/`cfg:s`/`cfg:i`,
+host below `KIT_FS_ROOT`), `hid:USER`/`hid:SPVR` (the pad, the touch screen, and the accelerometer and gyroscope of a console
+at rest), `ir:rst`, `gsp::Gpu`, `cfg:u`/`cfg:s`/`cfg:i`,
 `ptm:u`/`ptm:sysm`, `ndm:u`, `ac:u`, `csnd:SND`, `y2r:u` (the Y2R engine, `y2r.lisp`, converts
 on the CPU), `dsp::DSP`, and `soc:U`/`soc:P`: the sockets of a console that is offline, which
 reach the console itself alone over 127.0.0.0/8 (`service/soc.lisp` on the network state, `src/lib/net.lisp`, with `--net loop`); a
