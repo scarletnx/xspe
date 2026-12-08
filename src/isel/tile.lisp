@@ -1191,6 +1191,22 @@
                          `(logior (wrap 64 (ash ,v ,c)) (ash ,v (- (bit-field (wrap 64 (- ,r)) 0 6))))
                          `(wrap ,n (logior (wrap 64 (ash ,v ,c)) (ash ,v (- (- ,n ,c))))))
                      out))))
+         ;; and a rotate the other way: the value shifted down by the count, or'ed with its low n bits
+         ;; shifted up by n - count (none for a count of 0, where the shift up by n leaves no bit of the
+         ;; n): no wrap of the whole, which a cover would make a move of its own; the count at most n - 1
+         (when (and (eq (car expr) 'rotr) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 64)
+                    (not (static-p (fourth expr))))
+           (let* ((n (second expr)) (x (third expr)) (c (fourth expr)) (cw (uwidth c))
+                  (v (if (let ((u (uwidth x))) (and u (<= u n))) x `(wrap ,n ,x)))
+                  (r (if (and (consp c) (eq (car c) 'bit-field) (eql (third c) 0) (eql (fourth c) 6)
+                              (let ((u (uwidth (second c)))) (and u (<= u 64))))
+                         (second c)
+                         c)))
+             (when (and cw (<= (ash 1 cw) n))
+               (push (if (= n 64)
+                         `(logior (ash ,v (- ,c)) (wrap 64 (ash ,v (bit-field (wrap 64 (- ,r)) 0 6))))
+                         `(logior (ash ,v (- ,c)) (wrap ,n (ash ,v (- ,n ,c)))))
+                     out))))
          ;; a flag that two tests make, (b2i (and p q)) as IF-FORMS writes it: q's flag where p holds
          (when (and (eq (car expr) 'b2i) (= (length expr) 2) (consp (second expr)) (eq (car (second expr)) 'if)
                     (= (length (second expr)) 4) (null (fourth (second expr))))
