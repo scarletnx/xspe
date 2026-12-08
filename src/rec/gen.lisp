@@ -1032,13 +1032,25 @@
            (<= (getf (cdr share) :values) +rec-pool-insn+) (<= (getf (cdr share) :loads) +rec-pool-insn-loads+)
            share)))
 
+  (defun needs-over (needs)
+    "how far need list NEEDS is past what the map and the pool give, in thousandths: the sum, over each
+     bound it passes, of the need over the bound; 0 when it fits"
+    (loop for need in needs
+          for have in (list +rec-nscratch+ +rec-nvscratch+ +rec-pool-insn+ +rec-pool-insn-loads+)
+          when (> need have) sum (floor (* 1000 need) (max have 1))))
+
   (defun needs-before (a b)
-    "does need list A ask less than B: fewer XMM scratch registers, then fewer general ones?"
-    (or (< (second a) (second b)) (and (= (second a) (second b)) (< (first a) (first b)))))
+    "is need list A nearer to fitting than B (NEEDS-OVER), then with fewer XMM scratch registers, then
+     fewer general ones? Trees that hold fewer XMM but read the pool thousands of times, their subplans
+     computed again at each reader, are not what keeps a variant interpreted when its shared plans are near"
+    (let ((oa (needs-over a)) (ob (needs-over b)))
+      (or (< oa ob)
+          (and (= oa ob)
+               (or (< (second a) (second b)) (and (= (second a) (second b)) (< (first a) (first b))))))))
 
   (defun variant-needs (variant)
-    "what the variant's plans need, as the emitter would write them at its
-     cheapest in the operand and write orders that ask least (NEEDS-BEFORE):
+    "what the variant's plans need, as the emitter would write them in the
+     operand and write orders nearest to fitting (NEEDS-BEFORE):
      (general-scratch xmm-scratch pool-values pool-reads)"
     (first (sort (loop for ws in (write-orders (third variant))
                        append (mapcar (lambda (o)
@@ -1050,23 +1062,23 @@
 
   (defun variant-needs-1 (variant)
     "VARIANT-NEEDS in the operand order bound: the shared plans' where they
-     share and hold fewer XMM registers than the trees"
+     share, unless the trees are nearer to fitting (NEEDS-BEFORE) and read
+     no guest memory twice. As WRITES-FIT-P takes them, the trees' every
+     read of the pool may be a value of its own"
     (let* ((writes (writes-pool-operands (third variant)))
            (reads (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)))
            (tree (list (writes-temps writes) (writes-temps writes :v128) reads reads))
            (share (variant-share-need (third variant)))
            (shared (and share (list (getf (cdr share) :temps) (getf (cdr share) :vtemps)
                                     (getf (cdr share) :values) (getf (cdr share) :loads)))))
-      (if (and shared (or (trees-reread-p writes)
-                          (< (second shared) (second tree))
-                          (and (= (second shared) (second tree)) (<= (first shared) (first tree)))))
+      (if (and shared (or (trees-reread-p writes) (not (needs-before tree shared))))
           shared
           tree)))
 
   (defun rec-unfit-line (insn variants)
     "nil when a variant of INSN fits the map (or isel covers none); else the
-     line that says the instruction stays interpreted, with what its least
-     demanding variant needs beside what the map and the pool give"
+     line that says the instruction stays interpreted, with what its variant
+     nearest to fitting needs beside what the map and the pool give"
     (and variants (notany #'variant-fits-p variants)
          (let* ((needs (mapcar #'variant-needs variants))
                 (best (first (sort (copy-list needs) #'needs-before)))

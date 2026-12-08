@@ -27,3 +27,17 @@
   (format t "no variant (isel does not cover it): ~A~%" (rec-unfit-line insn nil))
   (format t "said where the emitters are generated, and the instruction left out: ~A~%"
           (rec-say-unfit insn (list wide))))
+
+;; (ra & c0 & ... & c23) read four times, each xored with a constant of its own, the four or'ed: as trees the
+;; chain is computed again at each reader, 3 XMM and 100 reads of the pool (each, as WRITES-FIT-P takes trees,
+;; a value of its own); shared, 4 XMM and 28 values read once each. Neither fits, and the line says the shared
+;; plans', the nearer to fitting: the SPU's fa holds 13 XMM and reads the pool 49926 times as trees, 22 and 142
+;; shared
+(let* ((insn (find-insn 'isa.spu::spu 'isa.spu::a))
+       (x (let ((x '(:leaf (:reg isa.spu::ra))))
+            (dotimes (i 24 x) (setq x (op-node 'isa.x86::pand.xmm.xmm/m128 x (list :leaf (+ #x10000 i)))))))
+       (r (reduce (lambda (a b) (op-node 'isa.x86::por.xmm.xmm/m128 a b))
+                  (loop for j from 0 below 4
+                        collect (op-node 'isa.x86::pxor.xmm.xmm/m128 x (list :leaf (+ #x20000 j))))))
+       (deep (list 0 nil (list (cons '(:gpr isa.spu::rt) r)) nil)))
+  (format t "trees far past the pool, shared plans nearer: ~A~%" (rec-unfit-line insn (list deep))))
