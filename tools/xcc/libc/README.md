@@ -14,11 +14,11 @@ standard and IEEE 754 allow, not bit for bit another library's.
 
 | File | What it gives |
 | --- | --- |
-| `string.c` | `<string.h>`: the `mem*` and `str*` functions, `strtok_r`, `memmem` |
+| `string.c` | `<string.h>`: the `mem*` and `str*` functions, `strtok_r`, `memmem`, `strerror` (glibc's texts) |
 | `ctype.c` | `<ctype.h>` in the "C" locale, the only one: ASCII |
 | `stdlib.c` | `strtol` and its family (C23's `0b` too), `atoi`, `abs`, `qsort`, `bsearch`, `errno` |
 | `malloc.c` | `malloc`, `free`, `calloc`, `realloc`: size classes in slabs of 64 KiB, no header on a small block |
-| `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `getpid`, `getenv`, `clock_gettime` |
+| `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `getpid`, `getenv`, `clock_gettime`, `time`, and `open`, `read`, `write`, `close`, `lseek`, `unlink` over the sys call's files |
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |
 | `math.c` | the `<math.h>` functions ctil calls, within the error the file states |
 | `stdio.c` | `<stdio.h>`: streams over the sys call's files, and the printf family, its floating conversions exact |
@@ -60,7 +60,8 @@ built-in headers (`tools/xcc/pp.c`).
 `tests/xcc/libc.c` and `tests/xcc/malloc.c`, each lowered with the library and
 run by the bitcode's interpreter, and built by the build's C compiler with
 the host's C library: one golden file for both (`xcc_libc`, `xcc_malloc`).
-`tests/xcc/printf.c`, `tests/xcc/scanf.c` and `tests/xcc/strtod.c` the same way, against glibc;
+`tests/xcc/printf.c`, `tests/xcc/scanf.c`, `tests/xcc/strtod.c` and `tests/xcc/unistd.c` (the file calls,
+`time`, `strerror`) the same way, against glibc;
 `tests/xcc/math.c` checks each function within its bound of a table of
 glibc's values.
 `tests/xcc/sys.c` (`xcc_sys`) is lowered only: its calls go to the unix

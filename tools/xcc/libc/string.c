@@ -267,3 +267,44 @@ strtok(char *restrict s, const char *restrict d)
 
 	return strtok_r(s, d, &save);
 }
+
+/* glibc's texts for Linux's numbers, the ones every sys call answers in (src/isa/cbc/sys.lisp): 1 to 34 of
+ * <asm-generic/errno-base.h>, then the file system's 35 to 40 and EOVERFLOW */
+static const char *const errtext[] = {
+	"Success", "Operation not permitted", "No such file or directory", "No such process",
+	"Interrupted system call", "Input/output error", "No such device or address", "Argument list too long",
+	"Exec format error", "Bad file descriptor", "No child processes", "Resource temporarily unavailable",
+	"Cannot allocate memory", "Permission denied", "Bad address", "Block device required",
+	"Device or resource busy", "File exists", "Invalid cross-device link", "No such device", "Not a directory",
+	"Is a directory", "Invalid argument", "Too many open files in system", "Too many open files",
+	"Inappropriate ioctl for device", "Text file busy", "File too large", "No space left on device",
+	"Illegal seek", "Read-only file system", "Too many links", "Broken pipe", "Numerical argument out of domain",
+	"Numerical result out of range", "Resource deadlock avoided", "File name too long", "No locks available",
+	"Function not implemented", "Directory not empty", "Too many levels of symbolic links",
+};
+
+/* any other number as glibc says it, "Unknown error N", in a buffer the next call writes over */
+char *
+strerror(int e)
+{
+	static char unknown[32];
+	char digits[12];
+	unsigned u = e < 0 ? 0u - (unsigned)e : (unsigned)e;
+	size_t n = 0, i;
+
+	if (e >= 0 && (size_t)e < sizeof errtext / sizeof errtext[0])
+		return (char *)errtext[e];
+	if (e == 75)
+		return (char *)"Value too large for defined data type";
+	do
+		digits[n++] = (char)('0' + u % 10);
+	while ((u /= 10) != 0);
+	memcpy(unknown, "Unknown error ", 14);
+	i = 14;
+	if (e < 0)
+		unknown[i++] = '-';
+	while (n)
+		unknown[i++] = digits[--n];
+	unknown[i] = 0;
+	return unknown;
+}

@@ -204,6 +204,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(strtod strtod.c libc/strtod.c libc/string.c libc/ctype.c libc/stdlib.c)
     xcc_program(scanf scanf.c libc/scanf.c libc/strtod.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c
         libc/ctype.c libc/stdlib.c)
+    xcc_program(unistd unistd.c libc/sys.c libc/stdio.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c)
     xcc_program(jmp jmp.c)
     # 1 MiB and 8000 bytes nothing initialises: the image file stays under 64 KiB
     xcc_program(bss bss.c)

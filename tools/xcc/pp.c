@@ -1581,7 +1581,7 @@ static const struct {
 	{"fcntl.h",
 	    "#include <sys/types.h>\n"
 	    "int open(const char *p, int f, ...); int fcntl(int fd, int c, ...);\n"
-	    "#define O_RDONLY 0\n#define O_WRONLY 1\n#define O_RDWR 2\n"
+	    "#define O_RDONLY 0\n#define O_WRONLY 1\n#define O_RDWR 2\n#define O_ACCMODE 3\n"
 	    "#define O_CREAT 0100\n#define O_EXCL 0200\n#define O_TRUNC 01000\n"
 	    "#define O_APPEND 02000\n#define O_NONBLOCK 04000\n"
 	    "#define O_CLOEXEC 02000000\n"},

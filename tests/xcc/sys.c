@@ -4,6 +4,7 @@
  * lowered only, since a native build has no __xcc_sys. check(k) is one
  * answer each (tests/xcc/runfile.lisp); what write(1, ...) writes comes first. */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +12,7 @@
 #include <unistd.h>
 #include <xcc/sys.h>
 
-const int ncheck = 11;
+const int ncheck = 12;
 
 uint64_t
 check(int k)
@@ -72,6 +73,11 @@ check(int k)
 	case 10:
 		/* a seek origin past 2: EINVAL, not the end */
 		return (uint64_t)(__xcc_sys(XCC_SYS_SEEK, 0, 0, 3, 0, 0, 0) == -EINVAL);
+	case 11:
+		/* the library's open refuses O_EXCL itself, with errno EINVAL */
+		errno = 0;
+		return (uint64_t)(open("xcc-sys-excl.tmp", O_WRONLY | O_CREAT | O_EXCL, 0644) == -1) +
+		    (uint64_t)(errno == EINVAL) * 10;
 	}
 	return 0;
 }
