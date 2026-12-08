@@ -182,6 +182,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(flt flt.c)
     xcc_program(vararg vararg.c libc/string.c)
     xcc_program(statics statics.c)
+    # what cbcaot's aotopt (src/rec/aot.lisp) changes in a block, each answer the C compiler's
+    xcc_program(aotopt aotopt.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing

@@ -40,7 +40,8 @@
 (defconstant +aot-strtab+ #xA0000000)
 (defconstant +aot-mark+ #xB0000000)     ; a byte per code word: bit 0 where a block starts, bit 1 where the code
                                         ; or the data holds its address (aot-mark-taken), bit 2 where a function
-                                        ; of the symbol table starts (its frame: aot-frame-begin)
+                                        ; of the symbol table starts (its frame: aot-frame-begin), bit 3 a word
+                                        ; aotopt emptied
 (defconstant +aot-out+ #xC0000000)      ; the object, up to the top of the 4 GiB
 (defconstant +aot-top+ #x100000000)
 (defconstant +aot-uses+ #x2000)         ; a function's register counts, 256 of 32 bits (aot-frame-begin)
@@ -475,17 +476,23 @@
 ;;; hcall, and the atomics: their plans are the one-thread values (src/isa/cbc/atomic.lisp), and the
 ;;; threads of a host program share an image, so each is a locked instruction here
 
+(defun aot-emptied-p (pc)
+  "true when aotopt emptied the word at PC"
+  (declare (type u64 pc))
+  (and (aot-code-p pc) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- pc *aot-base*) 8))) 8) 0)))
+
 (defun rec-aot-own-p (insn)
   (declare (type u64 insn))
   (let ((op (ldb (byte 8 56) insn)))
-    (or (= op #x37) (and (>= op #x24) (<= op #x2A))
+    (or (= op #x37) (and (>= op #x24) (<= op #x2A)) (aot-emptied-p *rec-insn-pc*)
         (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x32)))))
 
 (defun rec-aot-own (pc i insn)
   (declare (type u64 pc insn) (type u32 i))
   (let ((op (ldb (byte 8 56) insn)))
     (declare (type u8 op))
-    (cond ((= op #x37) (rec-aot-hcall pc i insn))
+    (cond ((aot-emptied-p pc) nil)                       ; aotopt dropped it: nothing
+          ((= op #x37) (rec-aot-hcall pc i insn))
           ((and (>= op #x30) (<= op #x32)) (rec-aot-branch pc i insn))
           (t (rec-aot-atomic insn)))))
 
@@ -827,6 +834,237 @@
   (declare (type u64 w))
   (dotimes (i 8) (elfout:elf-data-byte (ldb (byte 8 (* 8 i)) w))))
 
+;;; ---- a block's words simplified (aotopt) -----------------------------------------------------------
+;;; Liz's E1 on #214 (notas DESENHO-EGRAPH.md): before the blocks are translated, each segment of the code (the
+;;; words between two places a block may start, cut before an instruction the pass does not model) goes
+;;; through the e-graph's store (src/isel/egcore.lisp): each value it computes a class, its operands the
+;;; classes of its registers, memory a version that each store moves on; equal terms share a class (CSE). Then:
+;;;   - an operand reads the first register that held its class, while that one still does (copy propagation);
+;;;   - an instruction whose class a register already holds becomes a copy from it;
+;;;   - a write that no kept instruction reads before the register is written again is dropped, every register
+;;;     being live at the segment's end (the words after it, and a block that starts there, see them all).
+;;; The words are rewritten where cbcaot reads them (+aot-load+; the object's copy of the image, which the
+;;; runtime runs and interprets, was written before); a dropped one is emptied (+aot-mark+ bit 3) and its
+;;; block writes nothing for it (rec-aot-own). Without axioms the store only shares equal terms: proved
+;;; identities come with the next step.
+
+(defconstant +aot-opt-max+ 64 "a segment's most words: a block's (block.lisp, +rec-max-insns+)")
+(declaim (type (simple-array u32 (256)) *aot-opt-reg*)
+         (type (simple-array u16 (16384)) *aot-opt-holder*)
+         (type (simple-array u8 (64)) *aot-opt-kind* *aot-opt-dst*)
+         (type (simple-array u32 (64)) *aot-opt-src*)
+         (type (simple-array u64 (64)) *aot-opt-imm*)
+         (type u32 *aot-opt-mem* *aot-opt-nimm* *aot-opt-dropped* *aot-opt-copied*)
+         (type u8 *aot-opt-failed*) (type (simple-array u64 (4)) *aot-opt-live*))
+(defparameter *aot-opt-failed* 0 "1: the store failed in this segment: its operands rewritten so far stand, nothing dropped")
+(defparameter *aot-opt-live* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+  "a bit per register, read before its next write (the backward pass)")
+(defparameter *aot-opt-reg* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+  "each register's class + 1 at the segment's word being read, 0 not read yet")
+(defparameter *aot-opt-holder* (make-array 16384 :element-type '(unsigned-byte 16) :initial-element 256)
+  "each class's first register that still holds it, 256 none")
+(defparameter *aot-opt-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+  "each word's: 0 kept as it is, 1 a copy (zext64) of the source *aot-opt-src*, 2 a store")
+(defparameter *aot-opt-dst* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0) "the register it writes")
+(defparameter *aot-opt-src* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *aot-opt-imm* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the segment's immediates, each a leaf once (+aot-opt-imm-leaf+ + its place)")
+(defparameter *aot-opt-mem* 0 "the memory's version in the segment: a store moves it on")
+(defparameter *aot-opt-nimm* 0)
+(defparameter *aot-opt-dropped* 0 "words emptied, the whole image")
+(defparameter *aot-opt-copied* 0 "words made a copy, the whole image")
+(defconstant +aot-opt-mem-leaf+ 256 "the leaf of memory version v: 256 + v")
+(defconstant +aot-opt-imm-leaf+ 65536 "the leaf of an immediate: 65536 + its place in *aot-opt-imm*")
+
+(defun aot-opt-pure-p (op w)
+  "an instruction the pass models as a value of its operands: ALU and compares (but division and remainder,
+   which the interpreter's step runs and may raise), the extensions, li, lih, addi, ld"
+  (declare (type u8 op w) (ignore w))
+  (or (and (>= op #x01) (<= op #x03)) (and (>= op #x08) (<= op #x0D)) (and (>= op #x10) (<= op #x15))
+      (= op #x18) (= op #x19) (= op #x1A) (= op #x1B) (= op #x1C) (= op #x20)))
+
+(defun aot-opt-modelled-p (op w)
+  "an instruction a segment holds: a modelled value, or a store"
+  (declare (type u8 op w))
+  (or (aot-opt-pure-p op w) (= op #x21)))
+
+(defun aot-opt-answer (status)
+  "the store's question on a leaf answered until it is done -> the term's class, or 65535 when the store failed"
+  (declare (type u32 status))
+  (let ((st status))
+    (declare (type u32 st))
+    (loop
+      (cond ((= st isel::+eg-done+) (return (isel::egc-result)))
+            ((= st isel::+eg-ask-leaf+)
+             (let ((x (isel::egc-ask-x)))
+               (declare (type u32 x))
+               ;; an immediate is static, a register or a memory version not; none folds
+               (isel::egc-tell-leaf (if (>= x +aot-opt-imm-leaf+) 1 0) 0 0 0 0))
+             (setq st (isel::egc-run)))
+            (t (return 65535))))))
+
+(defun aot-opt-reg-class (r)
+  "the class of register R's value at the word being read: its leaf the first time"
+  (declare (type u32 r))
+  (when (= (aref *aot-opt-reg* r) 0)
+    (let ((from (isel::egc-program)))
+      (declare (type u32 from))
+      (isel::egc-instruction isel::+ins-leaf+ r 0)
+      (let ((c (aot-opt-answer (isel::egc-add from))))
+        (declare (type u32 c))
+        (setf (aref *aot-opt-reg* r) (+ c 1))
+        (when (and (< c 16384) (= (aref *aot-opt-holder* c) 256)) (setf (aref *aot-opt-holder* c) r)))))
+  (- (aref *aot-opt-reg* r) 1))
+
+(defun aot-opt-imm-leaf (v)
+  "the leaf of immediate V in the segment"
+  (declare (type u64 v))
+  (let ((k 0))
+    (declare (type u32 k))
+    (loop while (and (< k *aot-opt-nimm*) (/= (aref *aot-opt-imm* k) v)) do (setq k (+ k 1)))
+    (when (= k *aot-opt-nimm*)
+      (setf (aref *aot-opt-imm* k) v)
+      (setq *aot-opt-nimm* (+ k 1)))
+    (+ +aot-opt-imm-leaf+ k)))
+
+(defun aot-opt-term (op w a b imm nimm)
+  "the class of op OP (width W) on classes A and B (65535: none), the immediate IMM when NIMM is 1, and the
+   memory's version for a load"
+  (declare (type u8 op w nimm) (type u32 a b) (type u64 imm))
+  (let ((from (isel::egc-program)) (n 0) (code (+ (* 4 op) w)))
+    (declare (type u32 from n code))
+    (when (/= a 65535) (isel::egc-instruction isel::+ins-class+ a 0) (setq n (+ n 1)))
+    (when (/= b 65535) (isel::egc-instruction isel::+ins-class+ b 0) (setq n (+ n 1)))
+    (when (= nimm 1) (isel::egc-instruction isel::+ins-leaf+ (aot-opt-imm-leaf imm) 0) (setq n (+ n 1)))
+    (when (= op #x20) (isel::egc-instruction isel::+ins-leaf+ (+ +aot-opt-mem-leaf+ *aot-opt-mem*) 0) (setq n (+ n 1)))
+    (isel::egc-op code 0 0)
+    (isel::egc-instruction isel::+ins-node+ code n)
+    (aot-opt-answer (isel::egc-add from))))
+
+(defun aot-opt-set-field (k shift r)
+  "word K of the segment at LO (+aot-load+), its register field at bit SHIFT, to R"
+  (declare (type u64 k) (type u8 shift) (type u32 r))
+  (mem-write 8 (+ k (floor shift 8)) r)
+  nil)
+
+(defun aot-opt-live (r v)
+  "register R read before its next write (V 1) or not (0)"
+  (declare (type u64 r) (type u8 v))
+  (let ((k (ash (logand r 255) -6)) (m (ash 1 (logand r 63))))
+    (declare (type u32 k) (type u64 m))
+    (setf (aref *aot-opt-live* k) (if (= v 1) (logior (aref *aot-opt-live* k) m) (logandc2 (aref *aot-opt-live* k) m))))
+  nil)
+
+(defun aot-opt-live-p (r)
+  (declare (type u64 r))
+  (logbitp (logand r 63) (aref *aot-opt-live* (ash (logand r 255) -6))))
+
+(defun aot-opt-segment (lo n)
+  "the N words from code word LO (the comment above)"
+  (declare (type u32 lo n))
+  ;; the last segment's classes, which this e-graph numbers again from 0, hold nothing here
+  (dotimes (c (min (isel::egc-classes) 16384)) (setf (aref *aot-opt-holder* c) 256))
+  (isel::egc-reset)
+  (dotimes (r 256) (setf (aref *aot-opt-reg* r) 0))
+  (setq *aot-opt-mem* 0 *aot-opt-nimm* 0 *aot-opt-failed* 0)
+  ;; forward: classes, operands to their first holder, repeats made copies
+  (dotimes (i n)
+    (when (= *aot-opt-failed* 0)
+    (let* ((at (+ +aot-load+ (* 8 (+ lo i)))) (w (aot-word at)) (op (ldb (byte 8 56) w)) (wc (ldb (byte 4 52) w))
+           (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w)) (imm16 (ldb (byte 16 0) w))
+           (imm32 (ldb (byte 32 0) w)) (c 65535) (ca 65535) (cb 65535))
+      (declare (type u64 at w d a b imm16 imm32) (type u8 op wc) (type u32 c ca cb))
+      (setf (aref *aot-opt-kind* i) 0 (aref *aot-opt-dst* i) d)
+      ;; the sources: each read as its class's first holder
+      (cond ((or (and (>= op #x01) (<= op #x15)))                        ; d = a op b
+             (setq ca (aot-opt-reg-class a) cb (aot-opt-reg-class b)))
+            ((or (= op #x18) (= op #x19) (= op #x1C) (= op #x20))           ; d = f(a), addi and ld an immediate
+             (setq ca (aot-opt-reg-class a)))
+            ((= op #x1B) (setq ca (aot-opt-reg-class d)))                    ; lih reads d
+            ((= op #x21) (setq ca (aot-opt-reg-class a) cb (aot-opt-reg-class b))))  ; st: base a, value b
+      ;; lih reads and writes d: its field stays
+      (when (and (/= ca 65535) (< ca 16384) (/= op #x1B))
+        (let ((h (aref *aot-opt-holder* ca)))
+          (declare (type u16 h))
+          (when (and (< h 256) (/= h a))
+            (aot-opt-set-field at 16 h))))
+      (when (and (/= cb 65535) (< cb 16384) (/= op #x1C) (/= op #x20))
+        (let ((h (aref *aot-opt-holder* cb)))
+          (declare (type u16 h))
+          (when (and (< h 256) (/= h b)) (aot-opt-set-field at 0 h))))
+      ;; the value
+      (cond ((= op #x21)
+             (setf (aref *aot-opt-kind* i) 2)
+             (setq *aot-opt-mem* (+ *aot-opt-mem* 1)))
+            ((or (and (= op #x18) (= wc 3)) (and (= op #x1C) (= imm16 0)))  ; zext64, addi 0: a copy
+             (setq c ca))
+            ((or (and (>= op #x01) (<= op #x15)))
+             (setq c (aot-opt-term op wc ca cb 0 0)))
+            ((or (= op #x18) (= op #x19)) (setq c (aot-opt-term op wc ca 65535 0 0)))
+            ((or (= op #x1C) (= op #x20)) (setq c (aot-opt-term op wc ca 65535 imm16 1)))
+            ((= op #x1A) (setq c (aot-opt-term op 0 65535 65535 imm32 1)))
+            ((= op #x1B) (setq c (aot-opt-term op 0 ca 65535 imm32 1))))
+      (when (and (/= op #x21) (< c 16384))
+        (let ((h (aref *aot-opt-holder* c)) (old (aref *aot-opt-reg* d)))
+          (declare (type u16 h) (type u32 old))
+          ;; a value a register already holds: a copy from it (or nothing to do, d holding it)
+          (when (and (< h 256) (/= h d))
+            (setf (aref *aot-opt-kind* i) 1 (aref *aot-opt-src* i) h))
+          (when (and (< h 256) (= h d) (/= op #x1B))
+            (setf (aref *aot-opt-kind* i) 3))
+          ;; d's old value: d no longer holds it
+          (when (and (/= old 0) (< (- old 1) 16384) (= (aref *aot-opt-holder* (- old 1)) d))
+            (setf (aref *aot-opt-holder* (- old 1)) 256))
+          (setf (aref *aot-opt-reg* d) (+ c 1))
+          (when (= (aref *aot-opt-holder* c) 256) (setf (aref *aot-opt-holder* c) d))))
+      (when (and (/= op #x21) (>= c 16384))
+        ;; the store failed (full): what was rewritten stands, each a register that held the value
+        (setq *aot-opt-failed* 1)))))
+  (when (= *aot-opt-failed* 1)
+    (return-from aot-opt-segment nil))
+  ;; backward: every register live at the end; a write no kept word reads before the next one is dropped
+  (dotimes (k 4) (setf (aref *aot-opt-live* k) (ldb (byte 64 0) -1)))
+  (dotimes (k n)
+    (let* ((q (- n 1 k)) (at (+ +aot-load+ (* 8 (+ lo q)))) (w (aot-word at)) (op (ldb (byte 8 56) w))
+           (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w)) (kind (aref *aot-opt-kind* q)))
+      (declare (type u32 q) (type u64 at w d a b) (type u8 op kind))
+      (cond ((= kind 2)                                                ; a store: kept
+             (aot-opt-live a 1) (aot-opt-live b 1))
+            ((or (= kind 3) (not (aot-opt-live-p d)))                   ; d holds it already, or nobody reads it
+             (mem-write 8 (+ +aot-mark+ (+ lo q)) (logior (mem-read 8 (+ +aot-mark+ (+ lo q))) 8))
+             (setq *aot-opt-dropped* (+ *aot-opt-dropped* 1)))
+            ((= kind 1)                                                ; a copy from its holder
+             (let ((src (aref *aot-opt-src* q)))
+               (declare (type u32 src))
+               (dotimes (j 8)
+                 (mem-write 8 (+ at j) (ldb (byte 8 (* 8 j)) (logior (ash #x18 56) (ash 3 52) (ash d 32) (ash src 16)))))
+               (setq *aot-opt-copied* (+ *aot-opt-copied* 1))
+               (aot-opt-live d 0) (aot-opt-live src 1)))
+            (t
+             (aot-opt-live d 0)
+             (cond ((and (>= op #x01) (<= op #x15)) (aot-opt-live a 1) (aot-opt-live b 1))
+                   ((or (= op #x18) (= op #x19) (= op #x1C) (= op #x20)) (aot-opt-live a 1))
+                   ((= op #x1B) (aot-opt-live d 1)))))))
+  nil)
+
+(defun aot-opt-all ()
+  "every segment of the code simplified (the comment above): a segment runs from a word to the next place a
+   block may start (+aot-mark+ bit 0) or an instruction it does not model, which ends it"
+  (let ((lo 0) (n 0))
+    (declare (type u32 lo n))
+    (dotimes (i *aot-ncode*)
+      (let* ((w (aot-word (+ +aot-load+ (* 8 i)))) (op (ldb (byte 8 56) w)) (wc (ldb (byte 4 52) w))
+             (m (mem-read 8 (+ +aot-mark+ i))))
+        (declare (type u64 w) (type u8 op wc m))
+        (when (and (> n 0) (or (/= (logand m 1) 0) (not (aot-opt-modelled-p op wc)) (>= n +aot-opt-max+)))
+          (when (> n 1) (aot-opt-segment lo n))
+          (setq n 0))
+        (if (aot-opt-modelled-p op wc)
+            (progn (when (= n 0) (setq lo i)) (setq n (+ n 1)))
+            (setq n 0))))
+    (when (> n 1) (aot-opt-segment lo n)))
+  nil)
+
 ;;; ---- a function's frame ------------------------------------------------------------------------------
 ;;; The blocks of one function of the symbol table share a frame: the same callee-saved registers pushed and
 ;;; the same guest registers in the alias registers (the function's most used, *rec-aot-plan*), so that a jump
@@ -915,6 +1153,7 @@
     (when (= *aot-entry* 0)
       (aot-data-symbols home)))
   (aot-mark-all)
+  (aot-opt-all)
   (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0)
   (dotimes (i *aot-ncode*)
     (let ((m (mem-read 8 (+ +aot-mark+ i))))
