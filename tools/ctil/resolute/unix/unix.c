@@ -539,6 +539,27 @@ int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
 	return -1;
 }
 
+/* where ScarletNX reads the 3DS keys ([SCARLETNX] setup.c, snx_ctr_keys_path): ~/.3ds/aes_keys.txt (%USERPROFILE%
+ * where there is no HOME, as on Windows), as the Switch's are in ~/.switch -> the length of the path written at EA (at most MAX bytes) when it is a file, or -1
+ * (src/sys/ctr/loader/crypt.lisp) */
+int32_t CTIL_N(host_ctr_keys_path)(uint32_t ea, uint32_t max)
+{
+	const char *home = getenv("HOME");
+	char path[4096];
+	struct stat st;
+	int n;
+	if (!home || !*home)
+		home = getenv("USERPROFILE");
+	if (!home || !*home)
+		return -1;
+	n = snprintf(path, sizeof path, "%s/.3ds/aes_keys.txt", home);
+	/* a path cut short would name another file */
+	if (n < 0 || (size_t)n >= sizeof path || (uint32_t)n > max || stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+		return -1;
+	CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
+	return n;
+}
+
 /* ---- the host interfaces of src/sys/ps3/lv2 (hosts.lisp, fsdir.lisp, audio.lisp) ---- */
 
 void CTIL_N(host_hle_log)(uint32_t what, const char *module, const char *name, uint32_t id)

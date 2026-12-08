@@ -6,13 +6,23 @@
 ;;;; An archive is opened by its ID and a path; a file or a directory is a
 ;;;; session of its own (its object's B: 1 + its slot below). The archives:
 ;;;;
-;;;;   3 SelfNCCH  the application's own content: path type 0, the RomFS (its
-;;;;               level 3, read where it lies in the image: loader/ncch.lisp)
+;;;;   3 SelfNCCH  the application's own content: file path type 0, the
+;;;;               game's RomFS (its level 3, read where it lies in the image:
+;;;;               loader/ncch.lisp), 5 its update's, the game's when there is
+;;;;               no update with one ([AZAHAR] self_ncch_archive.cpp,
+;;;;               ReadUpdateRomFS; [SCARLETNX] fs.c, open_self)
 ;;;;   4 SaveData  the application's save data: /3ds/save/<title ID>/ below the
 ;;;;               host's KIT_FS_ROOT, made when it is first opened (it is then
 ;;;;               never "not formatted")
 ;;;;   6, 7 ExtSaveData: /3ds/extdata/<its ID>/
 ;;;;   9 SDMC      the SD card: /3ds/sdmc/
+;;;;   2345678Ah NCCH a title's content [AZAHAR] ncch_archive.cpp [SCARLETNX]
+;;;;               fs.c, open_ncch: its archive path the title ID, a media
+;;;;               type and a word (16 bytes); its file path the open type, the
+;;;;               content's place in the TMD, the section (0 the RomFS) and an
+;;;;               ExeFS name (20 bytes). The game's own title gives its RomFS,
+;;;;               its DLC's (--dlc: loader/dlc.lisp) the content's; a title
+;;;;               that is not installed (a system archive) is not found
 ;;;;
 ;;;; A path is binary (1, 2), ASCII (3) or UTF-16 (4), whose characters past
 ;;;; ASCII become ?. The FS's results: 0xC8804478 not found, 0xC82044BE it
@@ -36,6 +46,8 @@
 (defctr-interface "xspe::ctr::dir" :services () :commands ())
 
 (defconstant +fs-not-found+ #xC8804478)
+(defconstant +fs-romfs-not-found+ #xC8804464)
+(defconstant +ncch-archive+ #x2345678A)
 (defconstant +fs-exists+ #xC82044BE)
 (defconstant +fs-bad-path+ #xE0E046BE)
 (defconstant +fs-dirent-dir+ #x10000)
@@ -44,9 +56,13 @@
 (defconstant +path-max+ 512)
 
 (declaim (type (simple-array u32 (32)) *ar-id* *f-kind* *f-host* *f-ar* *d-index* *d-len*)
+         (type (simple-array u64 (32)) *ar-title*)
          (type u32 *fs-paths* *fs-buf* *fs-name* *fs-reads* *fs-opens*))
 (defparameter *ar-id* (make-array 32 :element-type 'u32 :initial-element 0))     ; an archive: its ID + 1
-(defparameter *f-kind* (make-array 32 :element-type 'u32 :initial-element 0))    ; 0 free, 1 RomFS, 2 host
+(defparameter *ar-title* (make-array 32 :element-type 'u64 :initial-element 0))  ; the NCCH archive's title
+;; 0 free, 1 RomFS, 2 host, 3 a DLC content's RomFS
+(defparameter *f-kind* (make-array 32 :element-type 'u32 :initial-element 0))
+;; a file's host file (2), the view whose RomFS it is (1: loader/ncch.lisp, ROMFS-READ), or its DLC content (3)
 (defparameter *f-host* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *f-ar* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *d-index* (make-array 32 :element-type 'u32 :initial-element 0))   ; a directory's next entry
@@ -135,16 +151,21 @@
   (let ((a (archive-slot archive)))
     (if (= a +fs-slots+) +r-invalid-handle+ (progn (setf (aref *ar-id* a) 0) +ok+))))
 
-(defun archive-open (id)
-  "archive ID opened -> its slot, 32 when it is not one the kit has (said once) or the table is full"
-  (declare (type u32 id))
+(defun archive-open (id ptype paddr psize)
+  "archive ID opened, its path of PTYPE (PSIZE bytes at PADDR) -> its slot, 32 when it is not one the kit has
+   (said once) or the table is full"
+  (declare (type u32 id ptype paddr psize))
   (let ((a (free-slot *ar-id*)))
-    (cond ((not (or (= id 3) (= id 4) (= id 6) (= id 7) (= id 9)))
-           (when (first-time-p (+ #x30000000 id))
+    (cond ((not (or (= id 3) (= id 4) (= id 6) (= id 7) (= id 9) (= id +ncch-archive+)))
+           (when (first-time-p (+ #x30000000 (logand id #xFFFFFF)))
              (say 0 "ctr: fs: archive " (hex id 8) " is not described yet: not found (once)"))
            +fs-slots+)
+          ((and (= id +ncch-archive+) (or (/= ptype 2) (< psize 16)))
+           (say 0 "ctr: fs: the NCCH archive's path is of type " (udec ptype) ", " (udec psize)
+                " bytes: it takes a binary one of 16 (a title ID, a media type, a word): not found")
+           +fs-slots+)
           ((= a +fs-slots+) a)
-          (t (setf (aref *ar-id* a) (+ id 1))
+          (t (setf (aref *ar-id* a) (+ id 1) (aref *ar-title* a) (if (= id +ncch-archive+) (rd64 paddr) 0))
              ;; save data is there from its first opening
              (when (= id 4)
                (let ((n (archive-root 4 0)))
@@ -156,7 +177,7 @@
 
 ;; OpenArchive(ID, path type, path size, the path as static buffer 0) -> the handle (u64)
 (defctr-command "snx::ctr::fs_wire" #x80C (3 0)
-  (let ((a (archive-open (in 1))))
+  (let ((a (archive-open (in 1) (in 2) (in 5) (in 3))))
     (if (= a +fs-slots+)
         +fs-not-found+
         (progn (out 2 (+ a 1)) (out 3 0) +ok+))))
@@ -185,17 +206,48 @@
   (declare (type u32 flags))
   (logior (if (logbitp 1 flags) 2 0) (if (logbitp 2 flags) #o100 0)))
 
+(defun open-ncch (ar type addr size)
+  "the NCCH archive's file of the guest path in slot AR: a title's content's RomFS -> a result"
+  (declare (type u32 ar type addr size))
+  (let ((title (aref *ar-title* ar)))
+    (declare (type u64 title))
+    (cond ((or (/= type 2) (< size #x14) (/= (rd32 addr) 0) (/= (rd32 (+ addr 8)) 0))
+           (say 0 "ctr: fs: the NCCH archive's file (open type " (hex (if (>= size 4) (rd32 addr) 0) 1)
+                ", section " (hex (if (>= size 12) (rd32 (+ addr 8)) 0) 1)
+                ") is not described yet (a content's RomFS, 0 and 0, is): not found")
+           +fs-not-found+)
+          ((= title *title-id*)
+           (cond ((/= (rd32 (+ addr 4)) 0)
+                  (say 0 "ctr: fs: the game's own content " (udec (rd32 (+ addr 4))) " is not described yet (its"
+                       " RomFS, 0, is): not found")
+                  +fs-not-found+)
+                 ((= (romfs-size 0) 0) +fs-romfs-not-found+)
+                 (t (file-session 1 0 ar))))
+          ((and (/= *dlc-title* 0) (= title *dlc-title*))
+           (let ((k (dlc-find (rd32 (+ addr 4)))))
+             (declare (type u32 k))
+             (cond ((or (= k #xFFFFFFFF) (= (aref *dc-present* k) 0)) +fs-not-found+)
+                   ((= (dlc-romfs-size k) 0) +fs-romfs-not-found+)
+                   (t (file-session 3 k ar)))))
+          (t (when (first-time-p (+ #x31000000 (logand title #xFFFFFF)))
+               (say 0 "ctr: fs: the game reads the title " (hex title 16) ", which is not installed: not found (once)"))
+             +fs-not-found+))))
+
 (defun open-in (ar type addr size flags)
   "the file of the guest path in archive slot AR opened as a session -> a result"
   (declare (type u32 ar type addr size flags))
   (let ((id (- (aref *ar-id* ar) 1)))
     (cond ((= id 3)
-           (cond ((or (/= type 2) (< size 4) (/= (rd32 addr) 0))
-                  (say 0 "ctr: fs: SelfNCCH's file " (hex (if (>= size 4) (rd32 addr) 0) 1)
-                       " is not described yet (the RomFS, 0, is): not found")
-                  +fs-not-found+)
-                 ((= *romfs-file* #xFFFFFFFF) (say 0 "ctr: fs: the image has no RomFS") +fs-not-found+)
-                 (t (file-session 1 0 ar))))
+           (let* ((kind (if (and (= type 2) (>= size 4)) (rd32 addr) #xFFFFFFFF))
+                  (v (if (and (= kind 5) (> (romfs-size 1) 0)) 1 0)))
+             (declare (type u32 kind v))
+             (cond ((not (or (= kind 0) (= kind 5)))
+                    (say 0 "ctr: fs: SelfNCCH's file " (hex (if (>= size 4) (rd32 addr) 0) 1)
+                         " is not described yet (the RomFS, 0, and the update's, 5, are): not found")
+                    +fs-not-found+)
+                   ((= (romfs-size v) 0) (say 0 "ctr: fs: the image has no RomFS") +fs-not-found+)
+                   (t (file-session 1 v ar)))))
+          ((= id +ncch-archive+) (open-ncch ar type addr size))
           (t (let ((n (host-path ar type addr size)))
                (if (= n 0)
                    +fs-bad-path+
@@ -212,7 +264,7 @@
 ;; OpenFileDirectly(transaction, archive ID, its path's type and size, the file path's type and size,
 ;; flags, attributes, the archive's path as static buffer 2, the file's as 0) -> a moved handle
 (defctr-command "snx::ctr::fs_wire" #x803 (1 2)
-  (let ((a (archive-open (in 2))))
+  (let ((a (archive-open (in 2) (in 3) (in 10) (in 4))))
     (if (= a +fs-slots+)
         +fs-not-found+
         (let ((r (open-in a (in 5) (in 12) (in 6) (in 7))))
@@ -298,9 +350,11 @@
 
 (defun file-size (f)
   (declare (type u32 f))
-  (if (= (aref *f-kind* f) 1)
-      *romfs-size*
-      (let ((s (host-fs-size (aref *f-host* f)))) (if (< s 0) 0 s))))
+  (case (aref *f-kind* f)
+    (1 (romfs-size (aref *f-host* f)))
+    (3 (dlc-romfs-size (aref *f-host* f)))
+    (t
+      (let ((s (host-fs-size (aref *f-host* f)))) (if (< s 0) 0 s)))))
 
 (defun file-read (f off ea n)
   "N bytes of file F from OFF to EA -> how many"
@@ -309,7 +363,8 @@
     (declare (type u64 size k))
     (setq *fs-reads* (+ *fs-reads* 1))
     (cond ((= k 0) 0)
-          ((= (aref *f-kind* f) 1) (max 0 (host-file-read *romfs-file* (+ *romfs-lv3* off) ea k)))
+          ((= (aref *f-kind* f) 1) (romfs-read (aref *f-host* f) off ea (wrap 32 k)))
+          ((= (aref *f-kind* f) 3) (dlc-romfs-read (aref *f-host* f) off ea (wrap 32 k)))
           (t (host-fs-seek (aref *f-host* f) off 0)
              (max 0 (host-fs-read (aref *f-host* f) ea k))))))
 

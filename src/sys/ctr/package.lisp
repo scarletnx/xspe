@@ -30,8 +30,11 @@
     #:rd8 #:rd16 #:rd32 #:rd64 #:wr8 #:wr16 #:wr32 #:wr64
     ;; the loaded program (loader/)
     #:ctr-load-image #:ctr-boot #:*title-id* #:*code-name* #:*seg-addr* #:*seg-pages* #:*seg-size* #:*bss-size*
-    #:*stack-size* #:*main-prio* #:*romfs-file* #:*romfs-lv3* #:*romfs-size* #:*image-kind* #:*title-ea*
-    #:*title-len* #:*kernel-version* #:*system-mode* #:shared-time
+    #:*stack-size* #:*main-prio* #:romfs-read #:romfs-size #:*image-kind* #:*title-ea*
+    #:*title-len* #:*kernel-version* #:*system-mode* #:shared-time #:*has-update* #:keys-options #:host-ctr-keys-path
+    #:*ref-ctr-keys-path* #:*v-key* #:*v-tkey* #:*ck-x* #:*ck-common* #:*ck-gen* #:*ck-t* #:*sc-y* #:*sc-out* #:*dc-key* #:*dlc-tkey*
+    #:*dlc-title* #:*dlc-count* #:*dlc-version* #:*dlc-type* #:*dc-index* #:*dc-type* #:*dc-id* #:*dc-size*
+    #:*dc-present* #:dlc-find #:dlc-romfs-size #:dlc-romfs-read
     ;; the CPU (cpu.lisp)
     #:*cpu* #:*cpu-insns* #:*ticks* #:*cpu-stopped* #:*cpu-faulted* #:*cpu-idle* #:*exit-code* #:*vblanks*
     #:*next-vblank* #:*svc-count* #:+cpu-go+ #:+cpu-stop+ #:+cpu-idle+ #:cpu-run #:ctr-start #:cpu-stop #:cpu-code-changed

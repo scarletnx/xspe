@@ -1,7 +1,9 @@
 ;;;; boot.lisp - the process as the kernel starts it: the configuration and shared pages, the main stack, the entry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; (ctr-boot path len): the image at the host path PATH loaded (cia.lisp),
+;;;; (ctr-boot path len update update-len dlc dlc-len): the image at the host
+;;;; path PATH loaded (cia.lisp), with the update at UPDATE laid over it and
+;;;; the DLC at DLC beside it (dlc.lisp),
 ;;;; then what the kernel gives a new process [SCARLETNX
 ;;;; src/3ds/runtime/process.c] (unverified against the console):
 ;;;;
@@ -69,11 +71,12 @@
     (page-ro a))
   nil)
 
-(defun ctr-boot (path len)
-  "the program at the host path PATH (LEN bytes) loaded and its process made, the CPU at its entry -> FMT-OK
-   or an error (said)"
-  (declare (type u32 path len))
-  (let ((r (ctr-load-image path len)))
+(defun ctr-boot (path len update update-len dlc dlc-len)
+  "the program at the host path PATH (LEN bytes) loaded, the update at UPDATE (UPDATE-LEN bytes, 0: none) laid
+   over it, the DLC at DLC (DLC-LEN bytes, 0: none) beside it, and its process made, the CPU at its entry ->
+   FMT-OK or an error (said)"
+  (declare (type u32 path len update update-len dlc dlc-len))
+  (let ((r (ctr-load-image path len update update-len dlc dlc-len)))
     (when (= r fmt-ok)
       (say-title)
       (config-init)

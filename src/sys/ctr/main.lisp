@@ -4,18 +4,25 @@
 ;;;; The 3DS's part of the emulator binary of XSPE_MACHINE=ctr (README.md);
 ;;;; the shared options, the run loop and save states are the run interface's
 ;;;; (src/run/machine.lisp). IMAGE is an application: a CIA (.cia), an NCSD
-;;;; (.3ds, .cci), an NCCH (.cxi) or a 3DSX (.3dsx), not encrypted. Frames are
-;;;; vblanks, 60 a second of the guest's clock (268111856 ticks a second).
+;;;; (.3ds, .cci), an NCCH (.cxi) or a 3DSX (.3dsx), decrypted or encrypted
+;;;; (with the user's keys: loader/crypt.lisp). Frames are vblanks, 60 a
+;;;; second of the guest's clock (268111856 ticks a second).
 
 (defpackage :sys.ctr.main
   (:use :cl :core :lib :isa.a32 :sys.ctr :run))
 
 (in-package :sys.ctr.main)
 
-(declaim (type u64 *opt-state-hash*))
+(declaim (type u64 *opt-state-hash*) (type u32 *opt-keys* *opt-update* *opt-dlc*))
 (defparameter *opt-state-hash* 0)
+(defparameter *opt-keys* arg-none)
+(defparameter *opt-update* arg-none)
+(defparameter *opt-dlc* arg-none)
 
-(define-machine-options "IMAGE: a 3DS application, not encrypted: .cia, .3ds/.cci, .cxi or .3dsx"
+(define-machine-options "IMAGE: a 3DS application: .cia, .3ds/.cci, .cxi (decrypted, or encrypted with the keys) or .3dsx"
+  (:path "--keys" *opt-keys* "FILE" "aes_keys.txt (Azahar's format, from your own console), read in place for an encrypted IMAGE (default: ~/.3ds/aes_keys.txt)")
+  (:path "--update" *opt-update* "FILE" "an update's CIA, NCSD or NCCH, laid over the game's (default: the one a cartridge image holds, if any)")
+  (:path "--dlc" *opt-dlc* "FILE" "a DLC's CIA, the game's add-on content (default: none)")
   (:flag "--state-hash" *opt-state-hash* "at the end: a hash of the CPU's registers and of the code and heap"))
 
 (defmacro hash-mix (h w) `(setq ,h (wrap 64 (* (logxor ,h ,w) #x100000001B3))))
@@ -32,7 +39,8 @@
              (setq a (+ a 8)))
     h))
 
-(define-state :packages (:sys.ctr))
+;; the keys the load read and made (loader/crypt.lisp) are left out: a state is a file
+(define-state :packages (:sys.ctr) :except (*v-key* *v-tkey* *ck-x* *ck-common* *ck-gen* *ck-t* *sc-y* *sc-out* *dc-key* *dlc-tkey*))
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
@@ -44,11 +52,27 @@
 ;; a block translated from a CRO's pages must not run once ldr:ro takes them away or shows others there
 (defun sys.ctr::cpu-code-changed () (rec-reset-if-any) nil)
 
+(declaim (type u32 *path-arg-len*))
+(defparameter *path-arg-len* 0)
+(defun stage-path-arg (i)
+  "command-line argument I staged, a path -> its address, its length in *PATH-ARG-LEN* (0 when I is ARG-NONE)"
+  (declare (type u32 i))
+  (let ((p (stage-alloc 4096)))
+    (setq *path-arg-len* (if (= i arg-none) 0 (wrap 32 (max 0 (host-arg i p 4096)))))
+    p))
+
 (defun machine-boot ()
   (apply-options)
   (stage-reset)
   (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096)))
-    (if (<= n 0) fmt-e-io (ctr-boot p (wrap 32 n)))))
+    (if (<= n 0)
+        fmt-e-io
+        (let* ((k (stage-path-arg *opt-keys*)) (kn *path-arg-len*)
+               (u (stage-path-arg *opt-update*)) (un *path-arg-len*)
+               (d (stage-path-arg *opt-dlc*)) (dn *path-arg-len*))
+          (declare (type u32 k kn u un d dn))
+          (keys-options k kn)
+          (ctr-boot p (wrap 32 n) u un d dn)))))
 
 (defun machine-run (until)
   "the CPU to the next vblank, then the vblank"

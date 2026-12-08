@@ -459,3 +459,103 @@ set(ctr_apt_close
     "ctr: APT: the application closed itself \\(CloseApplication\\) and no Home Menu takes it back: the run ends, as the console ends its process")
 string(JOIN "\n" ctr_apt_close_re ${ctr_apt_close})
 set_tests_properties(ctr_apt_close PROPERTIES FIXTURES_REQUIRED ctr_prog PASS_REGULAR_EXPRESSION "${ctr_apt_close_re}")
+# The loader (src/sys/ctr/loader: crypt.lisp, ncch.lisp, cia.lisp, tar.lisp, z3ds.lisp, dlc.lisp) on mkctr.c's images
+# (mkload.cmake; made-up keys, ctrload.s as their code): each image's code says which NCCH it came from, then what
+# fs:USER reads of SelfNCCH's RomFS (0) and the update's (5) at 0 and at 1003h, what am:app says of the game's DLC,
+# and what the NCCH archive reads of the game's RomFS and of the DLC's contents 1, 2 (left out of its CIA) and 0.
+# The same lines from the plain NCCH, the encrypted one (crypto method 01, version 2's counters), the CIA (its CBC
+# layer, method 00, version 1's counters), the bundle of that CIA, the cartridge image (method 0A) with its update
+# in partition 7 (0B) and the same as a z3ds (zstd frames of 16 KiB, checksums), the CIA with --update and the
+# encrypted NCCH with --dlc; the keys from --keys, from a plain
+# key dump's names, and from ~/.3ds; then each refusal by its line: no keys, wrong keys, no generator, seed crypto,
+# an update and a DLC of another title. mkctr's layers are held to the openssl command's AES by no test here: see
+# the PR (check-fix.py); mkctr's ciphers are tools/emummc's, which tools_emummc holds to known answers.
+set(ctr_load ${CMAKE_CURRENT_BINARY_DIR}/ctrload)
+add_test(NAME ctr_load_images
+    COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DCC=${CMAKE_C_COMPILER} -DSRC=${ctr_t}
+        -DEMUMMC=${PROJECT_SOURCE_DIR}/tools/emummc -DOUT=${ctr_load} -P ${ctr_t}/mkload.cmake)
+set_tests_properties(ctr_load_images PROPERTIES FIXTURES_SETUP ctr_load)
+set(ctr_kit $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 30)
+# the lines of a run: its code's (WHO: game or update), SelfNCCH's two RomFSs (UPD5: whose RomFS type 5 is), am:app's
+# (DLC: the count and the list's three words, then each content's open and reads, as ctr_load_dlc_lines makes them)
+function(ctr_load_lines out who upd5 count listed entry dlc)
+    set(l
+        "ctr: debug: ctrload: code from ${who}"
+        "ctr: srv: fs:USER"
+        "ctr: debug: ctrload: OpenFileDirectly SelfNCCH, the type 00000000 00000000 00000000"
+        "ctr: debug: ctrload: game RomFS at 0"
+        "ctr: debug: ctrload: game RomFS at 1003"
+        "ctr: debug: ctrload: OpenFileDirectly SelfNCCH, the type 00000000 00000000 00000005"
+        "ctr: debug: ctrload: ${upd5} RomFS at 0"
+        "ctr: debug: ctrload: ${upd5} RomFS at 1003"
+        "ctr: srv: am:app"
+        "ctr: debug: ctrload: GetDLCContentInfoCount 00000000 00000000 ${count}"
+        "ctr: debug: ctrload: ListDLCContentInfos 00000000 00000000 ${listed}"
+        "ctr: debug: ctrload: the second entry, its state, the third's state ${entry}"
+        "ctr: debug: ctrload: OpenFileDirectly NCCH, the content 00000000 00000000 00000000"
+        "ctr: debug: ctrload: game RomFS at 0"
+        "ctr: debug: ctrload: game RomFS at 1003"
+        ${dlc}
+        "ctr: the program exited")
+    string(JOIN "\n" re ${l})
+    set(${out} "${re}" PARENT_SCOPE)
+endfunction()
+set(ctr_load_nodlc
+    "ctr: fs: the game reads the title 0004008C0F800100, which is not installed: not found \\(once\\)"
+    "ctr: debug: ctrload: OpenFileDirectly NCCH, the content 00000000 C8804478 00000001"
+    "ctr: debug: ctrload: OpenFileDirectly NCCH, the content 00000000 C8804478 00000002"
+    "ctr: debug: ctrload: OpenFileDirectly NCCH, the content 00000000 C8804478 00000000")
+set(ctr_load_dlc
+    "ctr: debug: ctrload: OpenFileDirectly NCCH, the content 00000000 00000000 00000001"
+    "ctr: debug: ctrload: dlc 1 RomFS at 0"
+    "ctr: debug: ctrload: dlc 1 RomFS at 1003"
+    "ctr: debug: ctrload: OpenFileDirectly NCCH, the content 00000000 C8804478 00000002"
+    "ctr: debug: ctrload: OpenFileDirectly NCCH, the content 00000000 00000000 00000000"
+    "ctr: debug: ctrload: dlc 0 RomFS at 0"
+    "ctr: debug: ctrload: dlc 0 RomFS at 1003")
+ctr_load_lines(ctr_load_game game game 00000001 00000000 "00000000 00000000 00000000" "${ctr_load_nodlc}")
+ctr_load_lines(ctr_load_upd update update 00000001 00000000 "00000000 00000000 00000000" "${ctr_load_nodlc}")
+ctr_load_lines(ctr_load_withdlc game game 00000003 00000003 "00010001 00000003 00000002" "${ctr_load_dlc}")
+# NAME, the lines' regex, then the kit's arguments
+function(ctr_load_test name re)
+    add_test(NAME ${name} COMMAND ${ctr_kit} ${ARGN})
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED ctr_load PASS_REGULAR_EXPRESSION "${re}"
+        ENVIRONMENT "HOME=${ctr_load}/nohome")
+endfunction()
+ctr_load_test(ctr_load_plain "${ctr_load_game}" ${ctr_load}/plain.cxi)
+ctr_load_test(ctr_load_cxi "ctr: title ctrload game\n.*${ctr_load_game}" --keys ${ctr_load}/aes_keys.txt
+    ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_cia "${ctr_load_game}" --keys ${ctr_load}/aes_keys.txt ${ctr_load}/game.cia)
+ctr_load_test(ctr_load_bundle "ctr: the bundle's game is game.cia, [0-9]+ bytes at 600\n.*${ctr_load_game}"
+    --keys ${ctr_load}/aes_keys.txt ${ctr_load}/game.bcia)
+ctr_load_test(ctr_load_cci "ctr: NCSD, the game's update in partition 7 at .*ctr: title ctrload update\n.*${ctr_load_upd}"
+    --keys ${ctr_load}/aes_keys.txt ${ctr_load}/game.cci)
+ctr_load_test(ctr_load_z3ds "ctr: z3ds, 100352 bytes of game in 7 frames of 16384 bytes at most\n.*ctr: NCSD, the game's update in partition 7 at .*${ctr_load_upd}"
+    --keys ${ctr_load}/aes_keys.txt ${ctr_load}/game.z3ds)
+ctr_load_test(ctr_load_update "ctr: the update 0004000E0F800100 laid over the game\n.*${ctr_load_upd}"
+    --keys ${ctr_load}/aes_keys.txt --update ${ctr_load}/update.cia ${ctr_load}/game.cia)
+ctr_load_test(ctr_load_dlc "ctr: the DLC 0004008C0F800100, 3 contents\n.*${ctr_load_withdlc}"
+    --keys ${ctr_load}/aes_keys.txt --dlc ${ctr_load}/dlc.cia ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_keydump "${ctr_load_game}" --keys ${ctr_load}/dump.txt ${ctr_load}/game.cxi)
+# the default place: ~/.3ds/aes_keys.txt
+add_test(NAME ctr_load_home COMMAND ${ctr_kit} ${ctr_load}/game.cxi)
+set_tests_properties(ctr_load_home PROPERTIES FIXTURES_REQUIRED ctr_load PASS_REGULAR_EXPRESSION "${ctr_load_game}"
+    ENVIRONMENT "HOME=${ctr_load}/home")
+# the refusals
+ctr_load_test(ctr_load_nohome "ctr: the image is encrypted, and there are no 3DS keys: ~/.3ds/aes_keys.txt is not there"
+    ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_nokeys "ctr: the 3DS keys ${ctr_load}/none.txt \\(--keys\\) cannot be opened"
+    --keys ${ctr_load}/none.txt ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_wrongkeys
+    "ctr: the game's NCCH's ExHeader does not read as its hash says: are the 3DS keys ${ctr_load}/wrong.txt \\(--keys\\) your console's\\?"
+    --keys ${ctr_load}/wrong.txt ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_nogen "ctr: the 3DS keys ${ctr_load}/nogen.txt \\(--keys\\) have no generator"
+    --keys ${ctr_load}/nogen.txt ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_seed "ctr: the NCCH uses seed crypto \\(a title's seed, from the system's seeddb\\): not described yet"
+    --keys ${ctr_load}/aes_keys.txt ${ctr_load}/seed.cxi)
+ctr_load_test(ctr_load_notupdate
+    "ctr: ${ctr_load}/game.cia \\(--update\\) is the title 000400000F800100, not this game's update \\(0004000E0F800100\\)"
+    --keys ${ctr_load}/aes_keys.txt --update ${ctr_load}/game.cia ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_notdlc
+    "ctr: ${ctr_load}/update.cia \\(--dlc\\) is the title 0004000E0F800100, not this game's add-on content \\(0004008C0F800100\\)"
+    --keys ${ctr_load}/aes_keys.txt --dlc ${ctr_load}/update.cia ${ctr_load}/game.cxi)

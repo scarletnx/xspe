@@ -1,4 +1,4 @@
-;;;; am.lisp - am:app, an application asking about its add-on content, on a console with none installed.
+;;;; am.lisp - am:app, an application asking about its add-on content: its DLC's (--dlc), else none installed.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Azahar's core/hle/service/am/am.cpp for a title with no TMD [AZAHAR], as
@@ -16,6 +16,15 @@
 ;;;;     InvalidTIDInList; the two buffers handed back
 ;;;;   ListDataTitleTicketInfos (1007h): no ticket; a title that is neither DLC
 ;;;;     nor data is refused, InvalidTIDInList, the result alone
+;;;;
+;;;; A DLC the game plays with (--dlc: loader/dlc.lisp) is answered from its
+;;;; TMD as Azahar answers for an installed one ([AZAHAR] am.cpp at 6e42de8,
+;;;; as [SCARLETNX] am.c ports it): GetDLCContentInfoCount gives its contents,
+;;;; ListDLCContentInfos lists them from the start asked (24 bytes each: the
+;;;; place in the TMD, the type, the ID, the size and the state, owned (2) and
+;;;; downloaded (1) when the CIA holds it), and GetDLCTitleInfos gives its
+;;;; title info when each title asked is one it has (24 bytes: the title ID,
+;;;; the main content's size, the title version and type).
 ;;;;
 ;;;; Each body reads the request before it writes the reply over it.
 
@@ -35,27 +44,54 @@
   (out 1 result)
   nil)
 
+;; the DLC the game plays with, by its title ID
+(defun am-given-p (low high)
+  (declare (type u32 low high))
+  (and (/= *dlc-title* 0) (= (logior low (ash high 32)) *dlc-title*)))
+
 ;; GetDLCContentInfoCount(media, title low, title high)
 (defun ipc-am-1001 ()
-  (let ((dlc (= (in 3) +am-dlc+)))
+  (let ((dlc (= (in 3) +am-dlc+)) (given (am-given-p (in 2) (in 3))))
     (am-reply 2 0 (if dlc +ok+ +am-invalid-tid+))
-    (out 2 (if dlc 1 0)))
+    (out 2 (cond (given *dlc-count*) (dlc 1) (t 0))))
   nil)
 
 ;; ListDLCContentInfos(count, media, title low, title high, start; the buffer)
 (defun ipc-am-1003 ()
-  (let ((dlc (= (in 4) +am-dlc+)))
+  (let ((dlc (= (in 4) +am-dlc+)) (given (am-given-p (in 3) (in 4))) (want (in 1)) (start (in 5))
+        (room (ash (in 6) -4)) (ea (in 7)) (listed 0))
+    (declare (type u32 want start room ea listed))
+    (when given
+      (loop for k from start below *dlc-count*
+            while (and (< listed want) (<= (* 24 (+ listed 1)) room))
+            do (let ((e (+ ea (* 24 listed))))
+                 (declare (type u32 e))
+                 (guest-zero e 24)
+                 (wr16 e k) (wr16 (+ e 2) (aref *dc-type* k)) (wr32 (+ e 4) (aref *dc-id* k))
+                 (wr64 (+ e 8) (aref *dc-size* k)) (wr8 (+ e 16) (if (= (aref *dc-present* k) 1) 3 2))
+                 (setq listed (+ listed 1)))))
     (am-reply 2 0 (if dlc +ok+ +am-invalid-tid-in-list+))
-    (out 2 0))
+    (out 2 listed))
   nil)
 
 ;; GetDLCTitleInfos(media, count; the titles' buffer, the infos' buffer)
 (defun ipc-am-1005 ()
-  (let ((count (in 2)) (titles-desc (in 3)) (titles (in 4)) (infos-desc (in 5)) (infos (in 6)) (other nil))
+  (let ((count (in 2)) (titles-desc (in 3)) (titles (in 4)) (infos-desc (in 5)) (infos (in 6)) (other nil)
+        (all (and (> (in 2) 0) (<= (in 2) 256))))
     (declare (type u32 count titles-desc titles infos-desc infos))
     (dotimes (k (min count 256))
-      (unless (= (rd32 (+ titles (* 8 k) 4)) +am-dlc+) (setq other t)))
-    (am-reply 1 4 (cond (other +am-invalid-tid-in-list+) ((> count 0) +am-not-found+) (t +ok+)))
+      (unless (= (rd32 (+ titles (* 8 k) 4)) +am-dlc+) (setq other t))
+      (unless (am-given-p (rd32 (+ titles (* 8 k))) (rd32 (+ titles (* 8 k) 4))) (setq all nil)))
+    ;; written only when each title is one the game has, in the order asked
+    (when (and all (not other))
+      (dotimes (k count)
+        (let ((e (+ infos (* 24 k))))
+          (declare (type u32 e))
+          (guest-zero e 24)
+          (wr64 e *dlc-title*) (wr64 (+ e 8) (if (> *dlc-count* 0) (aref *dc-size* 0) 0))
+          (wr16 (+ e 16) *dlc-version*) (wr32 (+ e 20) *dlc-type*))))
+    (am-reply 1 4 (cond (other +am-invalid-tid-in-list+) ((and all (not other)) +ok+) ((> count 0) +am-not-found+)
+                        (t +ok+)))
     (out 2 titles-desc) (out 3 titles) (out 4 infos-desc) (out 5 infos))
   nil)
 

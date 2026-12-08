@@ -12,9 +12,17 @@ cmake --build build-ctr
 build-ctr/kit.ctr.arm11.hle --headless --deterministic --frames 300 Game.cia
 ```
 
-`IMAGE` is a CIA (`.cia`), an NCSD (`.3ds`, `.cci`), an NCCH (`.cxi`) or a 3DSX (`.3dsx`).
-It must not be encrypted. The loader refuses an encrypted NCCH or CIA content by name, because
-its keys are not described yet.
+`IMAGE` is a CIA (`.cia`), an NCSD (`.3ds`, `.cci`), an NCCH (`.cxi`) or a 3DSX (`.3dsx`),
+or a bundle of one (a tar of the game beside other files, Azahar's `.bcia`, `.bcci`, `.bcxi`:
+`loader/tar.lisp`), or a z3ds of one (Azahar's compressed game: a zstd seekable stream, each frame
+unpacked as a read reaches it, `loader/z3ds.lisp` on `src/lib/zstd.lisp`). It is read where it lies, decrypted or encrypted: an encrypted CIA content
+and NCCH are decrypted as they are read (`loader/crypt.lisp`, ported from ScarletNX's
+`decrypt.c`), with the user's own keys: an `aes_keys.txt` in Azahar's format, from `--keys`, else
+`~/.3ds/aes_keys.txt`. Keys that are not the console's are said by the ExHeader's hash. NCCH seed
+crypto (a title's seed from the system's seeddb) and a system title's fixed key are refused by name.
+`--update FILE` lays an update over the game (its ExHeader, code and RomFS; a cartridge image's
+own update partition is taken so), and `--dlc FILE` gives it its add-on content: am:app lists the
+DLC's contents and fs:USER's NCCH archive reads them (`loader/dlc.lisp`).
 
 ## The hardware
 
@@ -29,7 +37,7 @@ its keys are not described yet.
 
 | Area | Mode | What |
 |---|---|---|
-| `src/sys/ctr` | always | memory map (`params.lisp`); page states, FCRAM's pages and their aliases, `ctr-paddr->vaddr` (`mem.lisp`); loader (`loader/`: BLZ, NCCH and ExeFS, CIA, NCSD, 3DSX, SMDH, the RomFS's place, the process's start); CPU run loop and the SVC (`cpu.lisp`); the GPU's registers, GX commands and LCDs (`gpu.lisp`, `gpulcd.lisp`), its triangles through the presenter (`gpuvk.lisp`); entry (`main.lisp`) |
+| `src/sys/ctr` | always | memory map (`params.lisp`); page states, FCRAM's pages and their aliases, `ctr-paddr->vaddr` (`mem.lisp`); loader (`loader/`: BLZ, bundles, the decryption, NCCH and ExeFS, CIA, NCSD, 3DSX, SMDH, the RomFS's place, an update, a DLC, the process's start); CPU run loop and the SVC (`cpu.lisp`); the GPU's registers, GX commands and LCDs (`gpu.lisp`, `gpulcd.lisp`), its triangles through the presenter (`gpuvk.lisp`); entry (`main.lisp`) |
 | `src/sys/ctr/kernel` | hle | Horizon's kernel: SVCs, threads, synchronization objects, handles, memory, and the CTR IPC with the services (`ipc/`, `service/`) |
 
 `XSPE_MODE=lle` (`XSPE_MACHINE_HLE_AREAS`) leaves the kernel out. The machine then loads the
@@ -75,7 +83,8 @@ host below `KIT_FS_ROOT`), `hid:USER`/`hid:SPVR`, `ir:rst`, `gsp::Gpu`, `cfg:u`/
 on the CPU), `dsp::DSP`, and `soc:U`/`soc:P`: the sockets of a console that is offline, which
 reach the console itself alone over 127.0.0.0/8 (`service/soc.lisp` on the network state, `src/lib/net.lisp`, with `--net loop`); a
 call that would block parks its thread until a socket changes (`ipc-park`), and a name is an
-address written as numbers; `am:app` as a console with no add-on content answers it; and `frd:u`/`frd:a`, the friends
+address written as numbers; `am:app`, which answers for the DLC `--dlc` gives, else as a console
+with no add-on content; and `frd:u`/`frd:a`, the friends
 module of a console that is offline (a login's event signalled at once, logged out); and `mic:u`,
 which samples silence into the block a game lends, at the rate it asks; and `ir:USER` with no infrared
 accessory in range (the connection status event never comes); and `cam:u`, its cameras pointed at
@@ -99,7 +108,7 @@ describe is answered so too.
 - The DSP's audio, NFC and the library applets but the keyboard and the Mii selector; a network beyond
   the console's own loopback; a host microphone (mic:u samples silence) and cameras (cam:u's frames are
   black).
-- Encrypted content: its keys and their derivation.
+- NCCH seed crypto and a system title's fixed key.
 - Page aliasing (see Memory).
 - A second core: application threads asking for core 1 run on core 0.
 
@@ -121,4 +130,7 @@ Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
 <!-- options -->
 | Option | Default | |
 |---|---|---|
+| `--keys FILE` | `~/.3ds/aes_keys.txt` | aes_keys.txt (Azahar's format, from your own console), read in place for an encrypted `IMAGE` |
+| `--update FILE` | the update a cartridge image holds, if any | an update's CIA, NCSD or NCCH, laid over the game's |
+| `--dlc FILE` | none | a DLC's CIA, the game's add-on content |
 | `--state-hash` | off | at the end: a hash of the CPU's registers and of the code and heap |

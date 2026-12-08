@@ -8,8 +8,12 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/blz.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/loader/z3ds.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/loader/tar.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/loader/crypt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/ncch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/cia.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/loader/dlc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/boot.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpu.lisp

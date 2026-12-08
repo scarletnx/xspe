@@ -2724,6 +2724,15 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   offsets (3.1.1.5); src/lib/zstd.lisp. Its decoder's output is held to the
   zstd CLI's (zstd 1.5.7, the Zstandard Authors, BSD-3-Clause or GPL-2.0)
   inputs in tests/lib/zstd.lisp.
+- **[ZSTDSEEK]** The Zstandard Authors. *Zstandard Seekable Format*,
+  `contrib/seekable_format/zstd_seekable_compression_format.md` of
+  https://github.com/facebook/zstd (BSD-3-Clause or GPL-2.0): frames, then
+  the seek table in a skippable frame (magic 184D2A5Eh): each frame's
+  compressed and decompressed size and, with the descriptor's bit 7, its
+  XXH64's low 32 bits; the frames' count, the descriptor and the magic
+  8F92EAB1h *(unverified: as ScarletNX's z3ds.c and Azahar's
+  file_derived.h use it, not read itself)*. The stream of Azahar's z3ds
+  (src/sys/ctr/loader/z3ds.lisp).
 - **[XXHASH]** Y. Collet. *xxHash*, https://github.com/Cyan4973/xxHash,
   BSD-2-Clause: XXH64 (its primes, rounds, merge and avalanche, as
   `doc/xxhash_spec.md` gives them; written from memory *(unverified)*, held
@@ -2915,6 +2924,22 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   "Memory layout", "Configuration Memory", "SVC", "IPC", "HID Shared
   Memory", "Filesystem services". The layouts of src/sys/ctr's loader and
   of its kernel's pages and IPC words *(unverified against the console)*.
+- **[SCARLETNX]** ScarletNX, https://github.com/scarletnx/ScarletNX, commit
+  `c2057750a376efca3f983cdadb2c5ad6b060ab1f` (2026-12-06), GPL-3.0-or-later: the 3DS's loader,
+  `src/3ds/loader/decrypt.c` (the aes_keys.txt names and the first value kept, the key scrambler, the
+  CIA's CBC layer and its title key, the NCCH's AES-CTR layer: its sections, keys and counters; seed
+  crypto and a system title's fixed key refused), `tar.c` (a bundle, with the POSIX ustar header it reads
+  as Azahar's TarArchive does), `dlc.c`, `mapped.c` and `ncsd.c` (an update laid over the game, a
+  cartridge's update partition, the DLC's contents), `services/am.c` and `fs.c` (am:app's answers for a
+  DLC, SelfNCCH's update RomFS, the NCCH archive), `services/hid.c` (the sensors' sections and their
+  entries at rest), `services/swkbd.c` (the keyboard's cut text) and `kernel/kernel.c` (GetSystemInfo,
+  GetProcessInfo, the resource limit's calls, Break 3 and 4, OutputDebugString), ported as Lisp in
+  src/sys/ctr (loader/crypt.lisp, tar.lisp, dlc.lisp, cia.lisp, ncch.lisp; service/am.lisp, fs.lisp,
+  hid.lisp, applets.lisp; kernel/svc.lisp). Its hid.c is checked against [AZAHAR]'s hid.cpp and hid.h at
+  commit `6c025867e35223037590c4b366142f2748e436a5` (2026-12-08; hid.cpp last changed at `c3f3d1f`):
+  MAX_CIRCLEPAD_POS 0x9A, CIRCLE_PAD_AVERAGING 3, the touch entry's place kept with valid 0 after a
+  release, accelerometer_coef 512, gyroscope_coef 14.375, the raw entries, the calibration's stand-in
+  {0, 6700, -6700} on each axis.
 - **[CMAKE]** Kitware. *CMake 3.31 Documentation*, as installed with
   CMake 3.31.12 (FreeBSD packages cmake-core-3.31.12 and cmake-doc-3.31.12,
   /usr/local/share/doc/cmake/html): cmake-language(7) (the arguments,
