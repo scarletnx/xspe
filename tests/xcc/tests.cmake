@@ -248,6 +248,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     if(TARGET cbcaot AND TARGET ctil AND kit_c)
         get_target_property(cc_ctil_objs ctil_objs SOURCES)
         get_target_property(cc_ctil_engines ctil_engines3 SOURCES)
+        # the engines' include directories (tools/ctil/src and the resolutes' common headers) serve every file; the
+        # Vulkan ones of ctil_objs are left out, as is CTIL_HAVE_VULKAN
+        get_target_property(cc_ctil_incs ctil_engines3 INCLUDE_DIRECTORIES)
         set(cc_ctil_aot_srcs)
         foreach(f ${cc_ctil_objs} ${cc_ctil_engines} src/paths.c)
             if(f MATCHES "\\.c$")
@@ -270,7 +273,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_custom_command(OUTPUT ${cc_ctil_aot}
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DRT=$<TARGET_FILE:cbcaot_rt> -DCC=${CMAKE_C_COMPILER} "-DDEFS=${cc_ctil_aot_defs}"
-                "-DINCS=${PROJECT_SOURCE_DIR}/tools/ctil/src;${CMAKE_BINARY_DIR}/tools/ctil"
+                "-DINCS=${cc_ctil_incs}"
                 "-DSRCS=${cc_ctil_aot_srcs}" "-DLIBC=${cc_ctil_aot_lib}" -DOUT=${cc_ctil_aot} -P ${cc_t}/ctilaot.cmake
             DEPENDS xcc cbcaot cbcaot_rt ${cc_ctil_aot_srcs} ${cc_ctil_aot_lib} ${cc_t}/ctilaot.cmake
             COMMENT "xcc: ctil's C and the library, ahead of time (cbcaot), linked"
