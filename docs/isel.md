@@ -536,7 +536,9 @@ searches read it (`isel_searchcache` tests the cache).
 files its tests read up to the search, and stops the configure when one of
 the tests does not read them first (its search would be another entry):
 `rec_search` (the rec tests in the build's selection), `rec_search_pinned`
-(rec_enc, rec_vmoves, rec_place: the pinned selection), `rec_spuenc_search`,
+(rec_enc, rec_vmoves, rec_place: the pinned selection),
+`rec_search_pinned_mode` (rec_regmapmix, rec_regmapvec, rec_lcodemach: the
+pinned selection in the build's mode, on every host), `rec_spuenc_search`,
 `rec_spuvec_search`, `rec_spuchan_search`, `rec_spuvecf_search` and
 `rec_spuvecd_search` (the single and the double precision instructions
 alone), and `isel_a32_search` (`isel_a32` and `isel_prove_a32`, the

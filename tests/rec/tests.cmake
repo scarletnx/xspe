@@ -222,6 +222,20 @@ xspe_eval_test(rec_vmoves ${rec_lisp_pinned} ${rec_t}/vmoves.lisp)
 xspe_eval_test(rec_place ${rec_lisp_pinned} ${rec_t}/place.lisp)
 # the SPU plan search these three share (src/rec/spux86.lisp's define-rec-guest, in the pinned selection)
 xspe_search_fixture(rec_search_pinned TESTS rec_enc rec_vmoves rec_place INPUT ${rec_lisp_pinned})
+# the refusals below, on every host: the pinned selection in the build's mode (gen/build.lisp), whose warnings come
+# before them as they come before the kit's
+set(rec_lisp_pinned_mode ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86}
+    ${isel_ppu_plans} ${rec_x86})
+# a second guest's map that differs in a shared role: refused, both said
+xspe_eval_test(rec_regmapmix ${rec_lisp_pinned_mode} ${rec_t}/regmapmix.lisp)
+# the vector scratch, all sixteen XMM registers, shared by the build's guests
+xspe_eval_test(rec_regmapvec ${rec_lisp_pinned_mode} ${rec_t}/regmapvec.lisp)
+# fewer instances in the table than the machine runs: refused, both counts said
+xspe_eval_test(rec_lcodemach ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
+# the SPU plan search these three share
+xspe_search_fixture(rec_search_pinned_mode TESTS rec_regmapmix rec_regmapvec rec_lcodemach
+    INPUT ${rec_lisp_pinned_mode})
 set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/guest.lisp ${rec_t}/spuglue.lisp)
@@ -290,12 +304,6 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_diff rec_diff ${rec_lisp_build} ${rec_t}/diff.lisp)
     # four host threads run one program's blocks at once, translating them as they meet them
     xspe_lower_run(rec_threads rec_threads ${rec_lisp_build} ${rec_t}/threads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
-    # the refusals below come after the warnings of the build's selection (its mode, its CPU's features): they
-    # read it, as the kit does
-    # a second guest's map that differs in a shared role: refused, both said
-    xspe_eval_test(rec_regmapmix ${rec_lisp_build} ${rec_t}/regmapmix.lisp)
-    # the vector scratch, all sixteen XMM registers, shared by the build's guests
-    xspe_eval_test(rec_regmapvec ${rec_lisp_build} ${rec_t}/regmapvec.lisp)
     # 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
     # x86-64 table, emitted from its plan and run against the interpreter (the recompiler's core with the
     # test's own SPU glue: the build's PowerPC pair is not in it)
@@ -364,8 +372,6 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_lcode rec_lcode ${rec_lisp_build} ${rec_t}/lcode.lisp)
     # the same table found, filled and written by four host threads at once
     xspe_lower_run(rec_lcode_threads rec_lcode_threads ${rec_lisp_build} ${rec_t}/lcodethreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
-    # fewer instances in the table than the machine runs: refused, both counts said
-    xspe_eval_test(rec_lcodemach ${rec_lisp_build} ${rec_t}/lcodemach.lisp)
     # the SPU recompiled (spux86.lisp) against interpreted: every slot of the
     # state after each program, and each block in lockstep
     xspe_lower_run(rec_spudiff rec_spudiff ${rec_lisp_build} ${rec_t}/spudiff.lisp)
@@ -376,8 +382,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_threads rec_regmapmix rec_regmapvec rec_lcode rec_lcode_threads rec_lcodemach
-        rec_spudiff rec_spupagelinks rec_sputhreads)
+    set(rec_search_tests rec_diff rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads)
     if(XSPE_ISEL_RECPLANS)
         xspe_search_fixture(rec_search TESTS rec_recplans ${rec_search_tests} INPUT ${rec_isel})
     else()
