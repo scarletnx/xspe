@@ -97,6 +97,20 @@ if(TARGET ${XSPE_PREFIX} AND NOT XSPE_PLATFORM STREQUAL "dos")
     set_tests_properties(kit_options PROPERTIES TIMEOUT 300)
 endif()
 
+# A save state through the kit's control mode and --load-state (state.cmake): the JVM's, the one machine whose
+# image the tests make (JvmTest, tests/isa/jvm/jvmtest.lisp). The twin's (kit.c by xcc) is xcc_kit_state.
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "jvm" AND NOT XSPE_PLATFORM STREQUAL "dos")
+    xspe_jvm_files(kit_state_jvm "se21")
+    find_program(XSPE_PYTHON3 python3)
+    set(kit_state_input ${XSPE_CORE} ${kit_state_jvm} ${PROJECT_SOURCE_DIR}/tests/isa/jvm/jvmtest.lisp
+        ${PROJECT_SOURCE_DIR}/tests/isa/jvm/dumpclass.lisp)
+    add_test(NAME kit_state
+        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DCTIL=$<TARGET_FILE:ctil>
+            "-DINPUT=${kit_state_input}" -DPYTHON=${XSPE_PYTHON3} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/kit_state
+            -P ${CMAKE_CURRENT_LIST_DIR}/state.cmake)
+    set_tests_properties(kit_state PROPERTIES TIMEOUT 600)
+endif()
+
 # --explore (src/run/explore.lisp, docs/run.md "Explore"), in a kit with the explore switch: a program of the
 # machine's main CPU (tests/run/explore/<machine>.s, ours, its words checked with llvm-mc) through the kit's
 # recompiler, the host code it writes against a golden file (the host addresses a block holds, the interpreter's

@@ -158,7 +158,9 @@ also makes the kit's twin, `<name>.xcc` beside the binary (target
 make. `xcc_kit_twin` runs both on the command lines `kit_options` and the
 network refusals use, and wants the same exit status and output, so a
 machine whose kit no longer builds or answers with xcc shows in its own
-tree. The twin costs such a build xcc, cbcaot and a second link.
+tree; in a JVM build `xcc_kit_state` also saves a state on each and loads
+each one's in the other ([Save states](#save-states)). The twin costs such
+a build xcc, cbcaot and a second link.
 
 In a build with `-DXSPE_BUILD_XCC=ON`, `--target kit_cc_report` compiles
 the tree's kit.c with xcc (and cbcaot), clang -O2 and gcc -O2 and compares
@@ -727,7 +729,8 @@ shot
 
 A save state is the machine at a frame: `save FILE` in the control mode
 writes it, `load FILE` or `--load-state FILE` (setting `LOAD_STATE`) goes on
-from it. The image is booted first either way (the loader's state is the
+from it (`kit_state`, in a JVM build: JvmTest saved at its start and run from
+the state, `tests/run/state.cmake`). The image is booted first either way (the loader's state is the
 image's), then the state replaces the machine's:
 
 ```sh
