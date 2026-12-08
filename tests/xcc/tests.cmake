@@ -219,6 +219,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             xcc_aot_only(unmap unmap.c)
         endif()
+        # middle-sized blocks taken and freed by the million within the addresses map has
+        xcc_aot_only(churn churn.c)
     endif()
     xcc_program(agg agg.c)
     xcc_program(flt flt.c)

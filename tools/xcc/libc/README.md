@@ -35,11 +35,16 @@ built-in headers (`tools/xcc/pp.c`).
   merges by rotations (SymMerge, [SYMMERGE] in `docs/refs.md`), O(n log^2 n)
   comparisons and no memory. A stable sort's order is unique, so it is the
   order of any other stable sort (glibc's merge sort's) whatever the ties.
-* `malloc` keeps no header on a block up to 2048 bytes: a slab of 64 KiB,
+* `malloc` keeps no header on a block up to 16 KiB: a slab of 64 KiB,
   aligned to its size, holds one size class and says which in its first 16
   bytes, so `free` finds the class from the address. It asks the page source
   `__xcc_pages` for slabs, never gives a small slab back, and serves a larger
-  request with slabs of its own. A block is aligned as C asks for its size
+  request with slabs of its own, which `free` keeps for a later request they
+  fit (up to twice its size) while 16 MiB of them are kept, then gives back.
+  The page source never gives an address twice (the sys call `map`): xcc
+  built by xcc, on the nx kit's C, asked it for 4.6 million single slabs
+  (290 GiB of addresses) while each block over 2048 bytes had its own, 8 GiB
+  with the classes to 16 KiB. A block is aligned as C asks for its size
   (8 bytes up to 8, 16 above). Why: ctil, the first program, makes about
   200,000 requests a run of its isel tests, 64% of them for 8 bytes or less,
   and frees a quarter (counted with an `LD_PRELOAD` counter on ctil built by

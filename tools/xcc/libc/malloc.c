@@ -8,7 +8,14 @@
  * bytes say which, so free() finds a block's class from its address alone.
  * Each class keeps a list of its free blocks, linked through their first 8
  * bytes, and a slab it carves new blocks from. A request above the largest
- * class has slabs of its own, its size in their header.
+ * class (16 KiB) has slabs of its own, their count and the size asked in
+ * their header; freed, they wait in a list for a request they fit (up to
+ * twice its slabs) while the list holds less than BIG_KEEP, and go back to
+ * the page source past it. The page source never gives an address twice
+ * (the sys call map): a program that takes and frees middle-sized blocks by
+ * the million (xcc on the nx kit's C) would use up its addresses with a
+ * block of its own for each. The list is small, as what it keeps stays
+ * resident.
  *
  * Why so: ctil asks for some 200,000 small blocks a run, frees a quarter
  * (tools/xcc/libc/README.md has the counts); a header of 16 bytes on a block
@@ -27,6 +34,7 @@
 #define SLAB 65536u		/* a slab's size and alignment */
 #define HEAD 16u		/* its header */
 #define BIG 0xFFFFFFFFu		/* the class of a slab of one large block */
+#define BIG_KEEP (16u << 20)	/* the bytes of freed large blocks kept for later requests */
 
 /* the program's page source: n bytes (a multiple of SLAB) of zeros aligned
  * to SLAB, or NULL; and their return */
@@ -35,13 +43,14 @@ void __xcc_unpages(void *p, size_t n);
 
 static const uint32_t class_size[] = {
 	8, 16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512,
-	640, 768, 896, 1024, 1280, 1536, 1792, 2048
+	640, 768, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 5120,
+	6144, 7168, 8192, 10240, 12288, 16384
 };
 #define NCLASS (sizeof class_size / sizeof class_size[0])
 
 struct slab {
 	uint32_t cls;		/* the class, or BIG */
-	uint32_t pad;
+	uint32_t slabs;		/* BIG: its slabs; else unused */
 	size_t size;		/* BIG: the bytes asked; else unused */
 };
 
@@ -49,6 +58,8 @@ static struct {
 	void *free[NCLASS];	/* each class's free blocks */
 	char *next[NCLASS];	/* where the next new block is carved */
 	char *end[NCLASS];	/* the end of that slab */
+	struct slab *big;	/* freed large blocks, linked through their first 8 bytes after the header */
+	size_t big_kept;	/* their bytes */
 } g_malloc;
 
 static uint32_t
@@ -75,11 +86,25 @@ malloc(size_t n)
 
 	if (n > class_size[NCLASS - 1]) {
 		size_t whole = (n + HEAD + SLAB - 1) / SLAB * SLAB;
-		struct slab *s;
+		struct slab *s, **at;
 
-		if (n > SIZE_MAX - HEAD - SLAB || (s = __xcc_pages(whole)) == NULL) {
+		if (n > SIZE_MAX - HEAD - SLAB || whole / SLAB > UINT32_MAX) {
 			errno = ENOMEM;
 			return NULL;
+		}
+		/* a kept block it fits, at most twice its size */
+		for (at = &g_malloc.big; *at; at = (struct slab **)((char *)*at + HEAD))
+			if ((size_t)(*at)->slabs * SLAB >= whole && (size_t)(*at)->slabs * SLAB / 2 <= whole)
+				break;
+		if (*at) {
+			s = *at;
+			*at = *(struct slab **)((char *)s + HEAD);
+			g_malloc.big_kept -= (size_t)s->slabs * SLAB;
+		} else if ((s = __xcc_pages(whole)) == NULL) {
+			errno = ENOMEM;
+			return NULL;
+		} else {
+			s->slabs = (uint32_t)(whole / SLAB);
 		}
 		s->cls = BIG;
 		s->size = n;
@@ -117,7 +142,15 @@ free(void *p)
 		return;
 	s = slab_of(p);
 	if (s->cls == BIG) {
-		__xcc_unpages(s, (s->size + HEAD + SLAB - 1) / SLAB * SLAB);
+		size_t whole = (size_t)s->slabs * SLAB;
+
+		if (g_malloc.big_kept + whole <= BIG_KEEP) {
+			*(struct slab **)p = g_malloc.big;
+			g_malloc.big = s;
+			g_malloc.big_kept += whole;
+		} else {
+			__xcc_unpages(s, whole);
+		}
 		return;
 	}
 	*(void **)p = g_malloc.free[s->cls];
@@ -157,7 +190,7 @@ realloc(void *p, size_t n)
 	s = slab_of(p);
 	if (s->cls == BIG) {
 		have = s->size;
-		if (n <= (have + HEAD + SLAB - 1) / SLAB * SLAB - HEAD && n > class_size[NCLASS - 1]) {
+		if (n <= (size_t)s->slabs * SLAB - HEAD && n > class_size[NCLASS - 1]) {
 			s->size = n;
 			return p;
 		}
