@@ -40,12 +40,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # initialisers with braces left out
     xcc_program(elide elide.c)
     add_custom_target(xcc_kitc_images ALL DEPENDS ${cc_images})
-    # this tree's kit.c, every function lowered (kitc_check.cmake)
+    # this tree's kit.c, every function lowered, as the bitcode's program and
+    # as an ahead-of-time kit's (kitc_check.cmake), with the kit's own
+    # definitions and include directories
     if(TARGET ${XSPE_PREFIX} AND XSPE_PLATFORM STREQUAL "unix")
         add_test(NAME xcc_kitc
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DKITC=${PROJECT_BINARY_DIR}/${XSPE_PREFIX}.c
-                "-DINC=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>" -DLIMIT=600
+                "-DINC=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>"
+                "-DDEFS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},COMPILE_DEFINITIONS>,|>" -DLIMIT=600
                 -P ${cc_t}/kitc_check.cmake)
-        set_tests_properties(xcc_kitc PROPERTIES TIMEOUT 900)
+        set_tests_properties(xcc_kitc PROPERTIES TIMEOUT 1500)
     endif()
 endif()
