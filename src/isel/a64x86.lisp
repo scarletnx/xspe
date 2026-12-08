@@ -80,11 +80,14 @@
       ;; Advanced SIMD's integer forms (src/isa/a64/vint.lisp), scalar and vector: the maps of whole
       ;; registers' elements (a64-vmap, simd.lisp), each a lane map the x86 lane tiles take, in both
       ;; arrangements (the 64-bit one is the whole map cut to its low half: match.lisp, VLANES-LE);
-      ;; MAX, MIN, ABS and the negation of a sign-extended lane through their lane alternatives
-      ;; (x86vec.lisp); SABA and UABA proved at 20 times the prover's budget (isel_a64x86). Not yet,
-      ;; no covering: the halving sums and differences, PMUL, CLS, RBIT, the scalar ABS, the pairwise
-      ;; forms of a vector, the across-lanes forms but ADDV and UADDLV, and the saturating forms
-      ;; (FPSR.QC is set inside the lane)
+      ;; MAX, MIN, ABS, the negation of a sign-extended lane and the halving sums and differences
+      ;; through their lane alternatives (x86vec.lisp); SABA and UABA proved at 20 times the prover's
+      ;; budget (isel_a64x86). Then the vector shifts by an immediate (vshift.lisp: the amount's range
+      ;; is the field's), DUP of a general register, TRN1 and TRN2 (vperm.lisp), FABS and FNEG of a
+      ;; vector (vfp.lisp). Not yet, no covering: PMUL, CLS, RBIT, the scalar ABS, the pairwise forms
+      ;; of a vector, the across-lanes forms but ADDV and UADDLV, the saturating forms (FPSR.QC is set
+      ;; inside the lane), the rounding shifts and the shifts by a register; SMOV and UMOV only where
+      ;; they write nothing (Rd 31), left out
       (:advsimd isa.a64::add-advsimd isa.a64::add-advsimd-single-simd isa.a64::sub-advsimd
        isa.a64::sub-advsimd-single-simd isa.a64::urhadd-advsimd isa.a64::smax-advsimd isa.a64::smin-advsimd
        isa.a64::umax-advsimd isa.a64::umin-advsimd isa.a64::sabd-advsimd isa.a64::uabd-advsimd
@@ -102,7 +105,14 @@
        isa.a64::cmgt-advsimd-zero isa.a64::cmgt-advsimd-zero-bulk-simd isa.a64::cmge-advsimd-zero
        isa.a64::cmge-advsimd-zero-bulk-simd isa.a64::cmeq-advsimd-zero isa.a64::cmeq-advsimd-zero-bulk-simd
        isa.a64::cmle-advsimd isa.a64::cmle-advsimd-bulk-simd isa.a64::cmlt-advsimd
-       isa.a64::cmlt-advsimd-lessthan-simd))
+       isa.a64::cmlt-advsimd-lessthan-simd
+       isa.a64::shadd-advsimd isa.a64::uhadd-advsimd isa.a64::srhadd-advsimd isa.a64::shsub-advsimd
+       isa.a64::uhsub-advsimd
+       isa.a64::shl-advsimd-left-simd isa.a64::sli-advsimd-insert-simd isa.a64::sri-advsimd-insert-simd
+       isa.a64::sshr-advsimd-right-simd isa.a64::ushr-advsimd-right-simd isa.a64::ssra-advsimd-right-simd
+       isa.a64::usra-advsimd-right-simd
+       isa.a64::dup-advsimd-gen isa.a64::trn1-advsimd isa.a64::trn2-advsimd isa.a64::fabs-advsimd
+       isa.a64::fneg-advsimd))
     "(group name ...) ...: the A64 instructions the recompiler takes plans for")
 
   (defun a64-x86-names ()
