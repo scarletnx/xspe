@@ -182,6 +182,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(flt flt.c)
     xcc_program(vararg vararg.c libc/string.c)
     xcc_program(statics statics.c)
+    # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
+    xcc_program(inline inline.c)
+    add_test(NAME xcc_inline_listing
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -P ${cc_t}/inline.cmake)
     xcc_program(link link_a.c link_b.c)
     xcc_program(libc libc.c libc/string.c libc/ctype.c libc/stdlib.c)
     # NO_KIT: its own __xcc_pages stands for libc/sys.c's, which the kit's program holds

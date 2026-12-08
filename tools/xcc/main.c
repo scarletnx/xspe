@@ -269,6 +269,9 @@ code(struct cf_unit **u, uint32_t nu, const struct cc_target *tg, uint64_t base,
 		fprintf(stderr, "%s\n", sb_str(&err));
 		return !i;
 	}
+	/* the notes of a lowering that went through (an always_inline call left a call) */
+	if (err.n)
+		fprintf(stderr, "%s\n", sb_str(&err));
 	if (exe_file)
 		return write_exe(&img) ? 0 : 1;
 	if (lisp && image_file) {

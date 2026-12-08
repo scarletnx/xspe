@@ -12,11 +12,12 @@
  * when no constant is negative, else int (as GCC and clang choose);
  * long double is 16 bytes (x87 extended, opaque here).
  *
- * Accepted and ignored: __extension__, inline, __inline, _Noreturn,
- * register, auto, __restrict, and the attributes that change nothing a
- * correct program computes (attr_kept); constructor is kept on its function
- * (S.ctor), and _Thread_local, thread_local and __thread on their objects
- * (S.tls). Not accepted: any other attribute, K&R definitions, bit-fields'
+ * Accepted and ignored: __extension__, _Noreturn, register, auto,
+ * __restrict, and the attributes that change nothing a correct program
+ * computes (attr_kept); constructor is kept on its function (S.ctor), inline
+ * (and __inline), always_inline and noinline on theirs (S.inl, which the
+ * lowering's inliner reads), and _Thread_local, thread_local and __thread on
+ * their objects (S.tls). Not accepted: any other attribute, K&R definitions, bit-fields'
  * layout (parsed; the struct is opaque to the lowering), _Complex, VLAs
  * (parsed as arrays of unknown size), asm other than an empty template
  * with no operands (which is no instruction).
@@ -638,6 +639,8 @@ static struct {
 	uint32_t fn_sym;	/* the function being parsed */
 	uint32_t ctor;		/* __attribute__((constructor)) in the
 				 * declaration: its S.ctor value */
+	uint8_t inl;		/* always_inline and noinline in the
+				 * declaration: their S.inl bits */
 	uint32_t *lbuf;		/* list building */
 	uint32_t nlbuf, lbcap;
 } PS;
@@ -788,6 +791,7 @@ sym_new(uint32_t name, uint32_t ty, int kind)
 		S->addr_taken = xrealloc(S->addr_taken, S->cap);
 		S->tls = xrealloc(S->tls, S->cap);
 		S->ctor = xrealloc(S->ctor, S->cap * sizeof *S->ctor);
+		S->inl = xrealloc(S->inl, S->cap);
 		S->assigned = xrealloc(S->assigned, S->cap);
 		S->val = xrealloc(S->val, S->cap * sizeof *S->val);
 		S->decl = xrealloc(S->decl, S->cap * sizeof *S->decl);
@@ -802,6 +806,7 @@ sym_new(uint32_t name, uint32_t ty, int kind)
 	S->assigned[i] = 0;
 	S->tls[i] = 0;
 	S->ctor[i] = 0;
+	S->inl[i] = 0;
 	S->val[i] = 0;
 	S->decl[i] = 0;
 	return i;
@@ -945,6 +950,10 @@ attribute(uint32_t i, int c23)
 		n -= 4;
 	}
 	snprintf(name, sizeof name, "%.*s", (int)n, w);
+	if (!strcmp(name, "always_inline"))
+		PS.inl |= CS_INL_ALWAYS;
+	if (!strcmp(name, "noinline"))
+		PS.inl |= CS_INL_NEVER;
 	for (k = 0; attr_kept[k]; k++)
 		if (!strcmp(name, attr_kept[k]))
 			return;
@@ -1990,12 +1999,12 @@ decl_spec(struct dspec *d)
 		if (accept("extern")) { d->stc = 'e'; any = 1; continue; }
 		if (accept("static")) { d->stc = 's'; any = 1; continue; }
 		if (accept("auto") || accept("register")) { any = 1; continue; }
-		if (accept("inline") || accept("__inline") ||
-		    accept("__inline__") || accept("_Noreturn")) {
+		if (accept("inline") || accept("__inline") || accept("__inline__")) {
 			d->inl = 1;
 			any = 1;
 			continue;
 		}
+		if (accept("_Noreturn")) { any = 1; continue; }
 		if (accept("const")) { q |= CQ_CONST; any = 1; continue; }
 		if (accept("volatile")) { q |= CQ_VOLATILE; any = 1; continue; }
 		if (accept("restrict") || accept("__restrict") ||
@@ -2749,6 +2758,7 @@ declaration(int top)
 	if (static_assert_decl())
 		return node(CA_EMPTY, t0);
 	PS.ctor = 0;
+	PS.inl = 0;
 	decl_spec(&d);
 	if (accept(";")) {
 		n = node(CA_EMPTY, t0);
@@ -2780,6 +2790,7 @@ declaration(int top)
 				sc_bind(name, s, 0);
 			}
 			U->S.stclass[s] = linkage(s == prev, U->S.stclass[s], d.stc);
+			U->S.inl[s] |= (uint8_t)(PS.inl | (d.inl ? CS_INL_KEYWORD : 0));
 			if (PS.ctor) {
 				if (CT.nf[ty] != 0 || CT.variadic[ty])
 					perr("the constructor %s takes arguments", sym_str(name));
@@ -3162,6 +3173,7 @@ cf_unit_free(struct cf_unit *u)
 	free(S->decl);
 	free(S->tls);
 	free(S->ctor);
+	free(S->inl);
 	free(u->fns);
 	free(u->includes.p);
 	free(u->err.p);

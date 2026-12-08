@@ -20,6 +20,11 @@
  * same number of words: a constant's length depends on its value alone, and
  * an address is always one li.
  *
+ * A call of a function this unit defines with always_inline, or declared
+ * static inline with a body of at most INL_SMALL nodes, is lowered in place
+ * ("inlining" below), from what the tree says alone, so that both passes
+ * choose the same.
+ *
  * What it cannot lower it refuses, with a name.
  */
 #include <setjmp.h>
@@ -84,6 +89,9 @@ static const struct {
 #define NOOFF 0xffffffffu
 /* the alignment of the zeroed data after the image (bss_base), the largest an object there takes */
 #define BSS_ALIGN 64u
+#define INL_SMALL 40		/* the nodes of a static inline body lowered in place */
+#define INL_NEST 8		/* bodies in place within one another */
+#define INL_SELF 2		/* of one function, its own recursion */
 
 /* a unit's own tables, indexed by its symbols and nodes */
 struct lunit {
@@ -183,9 +191,21 @@ static struct {
 	uint32_t *gname, *glab, ngoto, cgoto;	/* the function's labels */
 	uint32_t brk[64], cnt[64];
 	int nbrk, ncnt;
+	/* inlining: the depth statements work at (0 outside an inlined body),
+	 * the bodies being lowered in place, innermost last, and the symbols
+	 * whose register they changed, with the one to give back */
+	int db;
+	struct linl {
+		uint32_t sym, fty, lab, res;	/* res: an aggregate result's frame place */
+		uint32_t pos;			/* the outermost call's position (keep) */
+		int d;				/* its result's depth */
+	} inl[INL_NEST];
+	int ninl;
+	uint32_t *isym, nisym, cisym;
+	uint8_t *ireg;
 	const char *fname;
 	jmp_buf jb;
-	struct sbuf *err;
+	struct sbuf *err, *note;	/* note: what does not stop the lowering (inl_note) */
 } L;
 
 #define A_ (L.u->A)
@@ -1731,7 +1751,8 @@ analyse(uint32_t fn)
 static void
 keep(uint32_t n, int op)
 {
-	uint32_t k, p = L.npos[n], live[R_OBJ_END - R_OBJ], nlive = 0, r, i;
+	/* a call in a body in place is where the caller's call is */
+	uint32_t k, p = L.ninl ? L.inl[0].pos : L.npos[n], live[R_OBJ_END - R_OBJ], nlive = 0, r, i;
 	const uint32_t *first = L.kfirst + L.fi * (R_OBJ_END - R_OBJ + 1);
 
 	if (L.fregs[L.fi + 1] - L.fregs[L.fi] <= R_OBJ_END - R_OBJ) {
@@ -2674,6 +2695,226 @@ atomic_call(uint32_t n, int d)
 #undef NARGS
 }
 
+/* ---- inlining ----
+ *
+ * A call of a function of this unit with always_inline, or declared static
+ * inline with a body of at most INL_SMALL nodes, is lowered in place: each
+ * argument is worked out to the value register its parameter then is (to a
+ * frame slot, for a parameter whose address is taken or a struct's address),
+ * the body's statements work above them (L.db), each of its scalar objects
+ * takes the next register, and a return gives the result to the call's
+ * register (an aggregate to a frame place, whose address it is) and goes to
+ * the body's end. A call in the body keeps the caller's objects as the call
+ * in place would (keep). It stays a call when the body has a label, a goto,
+ * a static object or setjmp, when the function takes variable arguments or
+ * more than MAXARG, when it is INL_SELF deep in its own bodies or bodies are
+ * INL_NEST deep, or when its registers would pass the deepest value; for an
+ * always_inline function the second pass says so in a note.
+ */
+struct inl_scan {
+	uint32_t nodes, decls;
+	int bad;
+};
+
+/* n's nodes and objects into sc, and whether something keeps it a call ->
+ * how many value registers above its own depth its working out may take (a
+ * bound: 4 for each level, and a child's place among its siblings) */
+static uint32_t
+inl_scan(uint32_t n, struct inl_scan *sc)
+{
+	uint32_t kids[3], nk = 0, i, m = 0, b;
+	const char *name;
+
+	if (n == 0)
+		return 0;
+	sc->nodes++;
+	switch (A_.kind[n]) {
+	case CA_NUM: case CA_FNUM: case CA_CHARLIT: case CA_STR: case CA_SIZEOF_T: case CA_ID:
+	case CA_BREAK: case CA_CONTINUE: case CA_EMPTY: case CA_TYPEDEF:
+		return 2;
+	case CA_LABEL: case CA_GOTO:
+		sc->bad = 1;
+		return 0;
+	case CA_DECL: case CA_GDECL:
+		if (S_.kind[A_.iv[n]] == CS_GLOBAL)
+			sc->bad = 1;
+		if (S_.kind[A_.iv[n]] == CS_LOCAL)
+			sc->decls++;
+		return 4 + inl_scan(A_.a[n], sc);
+	case CA_BLOCK: case CA_INIT:
+		for (i = 0; i < A_.b[n]; i++) {
+			b = inl_scan(A_.lst[A_.a[n] + i], sc);
+			m = b > m ? b : m;
+		}
+		return 4 + m;
+	case CA_CALL:
+		name = A_.kind[A_.a[n]] == CA_ID && S_.kind[A_.iv[A_.a[n]]] == CS_FUNC ?
+		    sym_str(S_.name[A_.iv[A_.a[n]]]) : "";
+		if (strcmp(name, "setjmp") == 0 || strcmp(name, "_setjmp") == 0)
+			sc->bad = 1;
+		for (i = 0; i < A_.c[n]; i++) {
+			b = i + inl_scan(A_.lst[A_.b[n] + i], sc);
+			m = b > m ? b : m;
+		}
+		b = A_.c[n] + inl_scan(A_.a[n], sc);
+		m = b > m ? b : m;
+		return 4 + (m > A_.c[n] + 1 ? m : A_.c[n] + 1);
+	case CA_WHILE: case CA_DO: case CA_FOR: case CA_COND: case CA_IF:
+		kids[nk++] = A_.a[n];
+		kids[nk++] = A_.b[n];
+		if (A_.kind[n] == CA_FOR || A_.kind[n] == CA_COND || A_.kind[n] == CA_IF)
+			kids[nk++] = A_.c[n];
+		if (A_.kind[n] == CA_FOR)
+			m = inl_scan(A_.d[n], sc);
+		break;
+	case CA_INDEX: case CA_BIN: case CA_LAND: case CA_LOR: case CA_ASSIGN: case CA_COMMA:
+	case CA_SWITCH:
+		kids[nk++] = A_.a[n];
+		kids[nk++] = A_.b[n];
+		break;
+	default:
+		kids[nk++] = A_.a[n];
+		break;
+	}
+	for (i = 0; i < nk; i++) {
+		b = i + inl_scan(kids[i], sc);
+		m = b > m ? b : m;
+	}
+	return 4 + m;
+}
+
+/* s's register for as long as the body in place is lowered; inl_unbind
+ * gives back each register changed since mark */
+static void
+inl_bind(uint32_t s, uint32_t r)
+{
+	if (L.nisym == L.cisym) {
+		L.cisym = newcap(L.cisym, L.nisym + 1);
+		L.isym = xrealloc(L.isym, L.cisym * sizeof *L.isym);
+		L.ireg = xrealloc(L.ireg, L.cisym);
+	}
+	L.isym[L.nisym] = s;
+	L.ireg[L.nisym++] = L.symreg[s];
+	L.symreg[s] = (uint8_t)r;
+}
+
+static void
+inl_unbind(uint32_t mark)
+{
+	while (L.nisym > mark) {
+		L.nisym--;
+		L.symreg[L.isym[L.nisym]] = L.ireg[L.nisym];
+	}
+}
+
+/* a note of the second pass, for an always_inline function that stays a call */
+static void
+inl_note(uint32_t s, const char *why)
+{
+	if (L.pass == 2 && (S_.inl[s] & CS_INL_ALWAYS))
+		sb_printf(L.note, "%s%s: in %s, the call of %s stays a call: %s", L.note->n ? "\n" : "",
+		    L.u->path, L.fname ? L.fname : "?", sym_str(S_.name[s]), why);
+}
+
+/* the call n, at depth d, lowered in place: 1, or 0 for a call */
+static int
+inl_call(uint32_t n, int d)
+{
+	uint32_t callee = A_.a[n], s, fn, ft, np, i, rt, mark = L.nisym, regs, self = 0;
+	struct inl_scan sc = {0};
+	struct linl *in;
+	int db = L.db, k;
+	char why[96];
+
+	if (A_.kind[callee] != CA_ID || S_.kind[A_.iv[callee]] != CS_FUNC)
+		return 0;
+	s = (uint32_t)A_.iv[callee];
+	fn = S_.decl[s];
+	if (fn == 0 || A_.kind[fn] != CA_FUNC || (S_.inl[s] & CS_INL_NEVER) ||
+	    !(S_.inl[s] & (CS_INL_ALWAYS | CS_INL_KEYWORD)))
+		return 0;
+	ft = ct_unqual(S_.ty[s]);
+	np = A_.d[fn];
+	rt = CT.base[ft];
+	regs = inl_scan(A_.a[fn], &sc);
+	if (!(S_.inl[s] & CS_INL_ALWAYS) && (S_.stclass[s] != 's' || sc.nodes > INL_SMALL))
+		return 0;
+	if (sc.bad || CT.variadic[ft] || np > MAXARG || np != A_.c[n]) {
+		inl_note(s, sc.bad ? "its body has a label, a goto, a static object or setjmp" :
+		    "it takes variable arguments, or more than 8");
+		return 0;
+	}
+	for (k = 0; k < L.ninl; k++)
+		self += L.inl[k].sym == s;
+	if (self >= INL_SELF || L.ninl == INL_NEST) {
+		snprintf(why, sizeof why, "%s %d deep", self >= INL_SELF ? "it is in its own bodies" :
+		    "bodies in place are", self >= INL_SELF ? INL_SELF : INL_NEST);
+		inl_note(s, why);
+		return 0;
+	}
+	if ((uint32_t)d + np + sc.decls + regs + 5 > MAXD) {
+		snprintf(why, sizeof why, "its body would take value registers to %u, past %d",
+		    (uint32_t)d + np + sc.decls + regs, MAXD - 5);
+		inl_note(s, why);
+		return 0;
+	}
+	deep(d + (int)np + 1);
+	for (i = 0; i < np; i++)
+		argument(n, ft, i, d + (int)i);
+	for (i = 0; i < np; i++) {
+		uint32_t ps = A_.lst[A_.c[fn] + i];
+
+		if (S_.addr_taken[ps] || byref(ps) || !candidate(ps)) {
+			int w = byref(ps) ? wcode(L.tg->size_ptr) : need(S_.ty[ps], NULL, "a parameter");
+
+			L.symoff[ps] = frame_alloc(1u << w, 1u << w);
+			inl_bind(ps, 0);
+			mem(O_ST, w, R(d + (int)i), R_SP, local_off(ps));
+		} else {
+			inl_bind(ps, R(d + (int)i));
+		}
+	}
+	in = &L.inl[L.ninl];
+	in->sym = s;
+	in->fty = ft;
+	in->lab = newlab();
+	in->res = isagg(rt) ? frame_alloc(CT.size[ct_unqual(rt)], CT.align[ct_unqual(rt)]) : 0;
+	in->pos = L.ninl ? L.inl[0].pos : L.npos[n];
+	in->d = d;
+	L.ninl++;
+	L.db = d + (int)np;
+	stmt(A_.a[fn]);
+	setlab(in->lab);
+	if (isagg(rt))
+		mem(O_ADDI, 0, R(d), R_SP, frame_off(in->res));
+	L.ninl--;
+	L.db = db;
+	inl_unbind(mark);
+	return 1;
+}
+
+/* return a; in a body in place: its value to the call's register, an
+ * aggregate's to the call's frame place, then to the body's end */
+static void
+inl_return(uint32_t a)
+{
+	const struct linl *in = &L.inl[L.ninl - 1];
+	uint32_t rt = CT.base[in->fty];
+
+	if (a) {
+		if (isagg(rt)) {
+			gen(a, L.db);
+			mem(O_ADDI, 0, R(L.db + 1), R_SP, frame_off(in->res));
+			copy(R(L.db + 1), R(L.db), CT.size[ct_unqual(rt)], CT.align[ct_unqual(rt)], L.db + 2);
+		} else if (CT.kind[ct_unqual(rt)] != CT_VOID) {
+			move(R(in->d), cv(val(a, L.db), R(L.db), A_.ty[a], rt, R(L.db + 1)));
+		} else {
+			gen(a, L.db);
+		}
+	}
+	branch(O_BR, 0, in->lab);
+}
+
 static void
 call(uint32_t n, int d)
 {
@@ -2682,7 +2923,7 @@ call(uint32_t n, int d)
 	int j, direct_call, host_call;
 
 	if (va_area(n, d) || sys_call(n, d) || jmp_call(n, d) || sqrt_call(n, d) ||
-	    fcmp_call(n, d) || bswap_call(n, d) || atomic_call(n, d))
+	    fcmp_call(n, d) || bswap_call(n, d) || atomic_call(n, d) || inl_call(n, d))
 		return;
 	if (CT.kind[ft] == CT_PTR)
 		ft = ct_unqual(CT.base[ft]);
@@ -3100,18 +3341,28 @@ decl(uint32_t n)
 	if (S_.kind[s] != CS_LOCAL)
 		return;				/* a function, an enum constant */
 	L.symoff[s] = frame_alloc(objsize(t, "an object"), CT.align[ct_unqual(t)]);
+	if (L.ninl) {
+		/* an inlined body's object: the next value register, else the frame
+		 * (inl_fits counted it) */
+		if (candidate(s) && !(init && (A_.kind[init] == CA_INIT || A_.kind[init] == CA_STR))) {
+			inl_bind(s, R(L.db));
+			L.db++;
+		} else {
+			inl_bind(s, 0);
+		}
+	}
 	if (init == 0)
 		return;
 	if (L.symreg[s]) {
-		gen(init, 0);
-		conv(R(0), A_.ty[init], t, R(1));
-		move(L.symreg[s], R(0));
+		gen(init, L.db);
+		conv(R(L.db), A_.ty[init], t, R(L.db + 1));
+		move(L.symreg[s], R(L.db));
 		return;
 	}
 	/* the members with no initialiser are zero */
 	if (A_.kind[init] == CA_INIT || A_.kind[init] == CA_STR)
-		zero_fill(local_off(s), CT.size[ct_unqual(t)], CT.align[ct_unqual(t)], 0);
-	init_local(t, init, local_off(s), 0);
+		zero_fill(local_off(s), CT.size[ct_unqual(t)], CT.align[ct_unqual(t)], L.db);
+	init_local(t, init, local_off(s), L.db);
 }
 
 /* a label for each case and default of the switch whose body is n */
@@ -3214,10 +3465,10 @@ test(uint32_t n)
 {
 	need(A_.ty[n], NULL, "a test");
 	if (isflt(A_.ty[n])) {
-		truth(n, 0);
-		return R(0);
+		truth(n, L.db);
+		return R(L.db);
 	}
-	return val(n, 0);
+	return val(n, L.db);
 }
 
 static void
@@ -3230,7 +3481,7 @@ stmt(uint32_t n)
 	a = A_.a[n];
 	b = A_.b[n];
 	if (A_.kind[n] < CA_BLOCK) {
-		gen(n, 0);
+		gen(n, L.db);
 		return;
 	}
 	switch (A_.kind[n]) {
@@ -3240,7 +3491,7 @@ stmt(uint32_t n)
 		return;
 	case CA_EXPR:
 		if (a)
-			gen(a, 0);
+			gen(a, L.db);
 		return;
 	case CA_EMPTY: case CA_TYPEDEF:
 		return;
@@ -3282,7 +3533,7 @@ stmt(uint32_t n)
 		L.ncnt--;
 		setlab(l2);
 		if (A_.kind[n] == CA_FOR && A_.c[n])
-			gen(A_.c[n], 0);
+			gen(A_.c[n], L.db);
 		setlab(l4);
 		if (cond) {
 			branch(O_BNZ, test(cond), l1);
@@ -3293,6 +3544,10 @@ stmt(uint32_t n)
 		return;
 	}
 	case CA_RETURN:
+		if (L.ninl) {
+			inl_return(a);
+			return;
+		}
 		if (a) {
 			uint32_t rt = CT.base[L.fty];
 
@@ -3330,13 +3585,13 @@ stmt(uint32_t n)
 		if (L.nbrk == 64)
 			refuse("loops nested deeper than 64");
 		need(tp, &sg, "a switch");
-		gen(a, 0);
-		conv(R(0), A_.ty[a], tp, R(1));
+		gen(a, L.db);
+		conv(R(L.db), A_.ty[a], tp, R(L.db + 1));
 		/* each case's constant is compared as a 64-bit value: the
 		 * controlling value gets its sign above its width */
 		if (sg && tw(tp, NULL) < 3)
-			word(O_SEXT, tw(tp, NULL), R(0), R(0), 0);
-		cases(b, 0, &deflab);
+			word(O_SEXT, tw(tp, NULL), R(L.db), R(L.db), 0);
+		cases(b, L.db, &deflab);
 		branch(O_BR, 0, deflab ? deflab : l3);
 		L.brk[L.nbrk++] = l3;
 		stmt(b);
@@ -3367,6 +3622,10 @@ function(uint32_t fn)
 	uint32_t s = (uint32_t)A_.iv[fn], np = A_.d[fn], i, frame;
 
 	L.fname = sym_str(S_.name[s]);
+	/* a refusal (-k) may have left a body in place */
+	L.ninl = 0;
+	L.db = 0;
+	inl_unbind(0);
 	L.fty = ct_unqual(A_.ty[fn]);
 	L.floc = 0;
 	L.fsave = 0;
@@ -3738,6 +3997,7 @@ cc_lower(struct cf_unit **units, uint32_t nunit, const struct cc_target *tg,
 	L.base = base;
 	L.lst = listing;
 	L.err = err;
+	L.note = err;
 	L.keep_going = (flags & CC_LOWER_KEEP_GOING) != 0;
 	L.host = (flags & CC_LOWER_HOST) != 0;
 	L.hostoff = NOOFF;

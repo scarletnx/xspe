@@ -190,9 +190,13 @@ struct cf_syms {
 	uint8_t *tls;			/* an object of thread storage duration */
 	uint32_t *ctor;			/* a constructor function: its priority
 					 * + 1, CS_CTOR_LAST without one; 0 not */
+	uint8_t *inl;			/* a function's CS_INL_* bits */
 	uint32_t n, cap;
 };
 #define CS_CTOR_LAST 65537u
+#define CS_INL_KEYWORD 1	/* declared inline */
+#define CS_INL_ALWAYS 2		/* __attribute__((always_inline)) */
+#define CS_INL_NEVER 4		/* __attribute__((noinline)) */
 
 /* one translation unit */
 struct cf_unit {

@@ -199,7 +199,19 @@ order a program's start calls them (a lower N first, those without one
 last, then in the order of the files and of their definitions), ended by a
 null pointer. An attribute that changes nothing a correct program computes
 (`always_inline`, `unused`, `noreturn`, `format` ...; `attr_kept` in
-`parse.c`) is accepted; any other is refused with its name. An `asm`
+`parse.c`) is accepted; any other is refused with its name.
+
+A call of a function the same file defines is lowered in place when the
+function has `always_inline`, or is `static inline` with a body of at most
+40 nodes of the tree (`INL_SMALL`); `noinline` keeps the call. The arguments
+are worked out to the registers its parameters then are, its scalar objects
+take the next registers, and a `return` gives the call's value and goes to
+the body's end. It stays a call when the body has a label, a goto, a static
+object or `setjmp`, when the function takes variable arguments or more than
+eight, when it is two deep in its own bodies or bodies are eight deep, or
+when its registers would pass the deepest value; for an `always_inline`
+function a note on stderr says which and why (`xcc_inline_listing`). The
+function stays callable through its address. An `asm`
 statement with an empty template and no operands is no instruction; any
 other `asm` is refused.
 
