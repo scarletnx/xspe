@@ -28,6 +28,11 @@ xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
 set(lib_zstd ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/zstd.lisp)
 xspe_eval_test(lib_zstd ${lib_zstd} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_zstd lib_zstd ${lib_zstd})
+# The keys-file reader every machine's keys files go through (src/lib/keyfile.lisp): a key found by its name in a
+# made-up text, the names' and the values' forms it takes and refuses; evaluated and lowered (both print the same)
+set(lib_keyfile ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/keyfile.lisp)
+xspe_eval_test(lib_keyfile ${lib_keyfile} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_keyfile lib_keyfile ${lib_keyfile})
 # The XDVDFS reader (src/lib/xdvdfs.lisp) on an XISO the test makes: lookups by name and path, the refusals, the
 # preorder walk, the reads, an image that is not one.
 xspe_eval_test(lib_xdvdfs ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/xdvdfs.lisp)

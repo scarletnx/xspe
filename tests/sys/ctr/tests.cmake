@@ -557,6 +557,9 @@ ctr_load_test(ctr_load_wrongkeys
     --keys ${ctr_load}/wrong.txt ${ctr_load}/game.cxi)
 ctr_load_test(ctr_load_nogen "ctr: the 3DS keys ${ctr_load}/nogen.txt \\(--keys\\) have no generator"
     --keys ${ctr_load}/nogen.txt ${ctr_load}/game.cxi)
+ctr_load_test(ctr_load_emptykeys
+    "ctr: the 3DS keys ${ctr_load}/empty.txt \\(--keys\\) are not a keys file: one is from 1 to 1048576 bytes"
+    --keys ${ctr_load}/empty.txt ${ctr_load}/game.cxi)
 ctr_load_test(ctr_load_seed "ctr: the NCCH uses seed crypto \\(a title's seed, from the system's seeddb\\): not described yet"
     --keys ${ctr_load}/aes_keys.txt ${ctr_load}/seed.cxi)
 ctr_load_test(ctr_load_notupdate

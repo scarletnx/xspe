@@ -3,7 +3,8 @@
 ;;;;
 ;;;; A dump's NCAs are encrypted with the console's keys, which the user
 ;;;; dumps from a console (Lockpick_RCM writes prod.keys and title.keys):
-;;;; lines "name = hex". The kit reads them where they are, from the options
+;;;; lines "name = hex", read by lib's keyfile.lisp (every machine's keys
+;;;; files' one reader). The kit reads them where they are, from the options
 ;;;; --keys and --title-keys (KEYS-OPTIONS, the machine's main.lisp), else
 ;;;; where ScarletNX reads them (HOST-NX-KEYS-PATH: its data folder, then
 ;;;; ~/.switch, as hactool keeps them; [SCARLETNX] setup.c, snx_keys_found).
@@ -129,20 +130,12 @@
         (setq n (host-nx-keys-path w p keys-path-max)))
     (if (<= n 0)
         (setf (aref *keys-state* w) -1)
-        (let ((h (host-file-open p n)))
-          (declare (type (signed-byte 32) h))
-          (setf (aref *keys-path* w) p (aref *keys-path-len* w) n (aref *keys-state* w) -2)
-          (when (>= h 0)
-            (let ((size (host-file-size h)))
-              (declare (type (signed-byte 64) size))
-              (setf (aref *keys-size* w) size)
-              (if (or (<= size 0) (> size keys-file-max))
-                  (setf (aref *keys-state* w) -3)
-                  (let ((t2 (stage-alloc (wrap 32 size))))
-                    (if (and (/= t2 0) (= (host-file-read (wrap 32 h) 0 t2 (wrap 32 size)) size))
-                        (setf (aref *keys-text* w) t2 (aref *keys-len* w) (wrap 32 size) (aref *keys-state* w) 1)
-                        (setf (aref *keys-state* w) -4))))
-              (host-file-close (wrap 32 h)))))))
+        ;; lib's reader (keyfile.lisp) stages the file: its state is this file's
+        (let ((text (keyfile-stage p (wrap 32 n) keys-file-max)))
+          (declare (type u32 text))
+          (setf (aref *keys-path* w) p (aref *keys-path-len* w) n (aref *keys-state* w) *keyfile-state*
+                (aref *keys-size* w) *keyfile-size*)
+          (unless (= text 0) (setf (aref *keys-text* w) text (aref *keys-len* w) *keyfile-len*)))))
   nil)
 
 (defun keys-say (w)
@@ -169,53 +162,11 @@
 
 ;;; ---- a line's key -------------------------------------------------------------------------
 
-(defun hex-value (c)
-  "the value of the hex digit C, or 16 when it is not one"
-  (declare (type u8 c))
-  (cond ((and (>= c 48) (<= c 57)) (- c 48))
-        ((and (>= c 97) (<= c 102)) (- c 87))
-        ((and (>= c 65) (<= c 70)) (- c 55))
-        (t 16)))
-
 (defun keys-find (w out nbytes)
   "the key *KEYS-NAME* in the keys file W, its NBYTES bytes to OUT -> 1; 0 when no line names it; -1 when its
-   line's value is not NBYTES * 2 hex digits"
+   line's value is not NBYTES * 2 hex digits (lib's KEYFILE-FIND: a name without case, its first line)"
   (declare (type u32 w out nbytes))
-  (let ((text (aref *keys-text* w)) (len (aref *keys-len* w)) (at 0) (r 0))
-    (declare (type u32 text len at) (type (signed-byte 32) r))
-    (loop while (and (< at len) (= r 0)) do
-      (let ((e at) (i at))
-        (declare (type u32 e i))
-        (loop while (and (< e len) (/= (mem-read 8 (+ text e)) 10)) do (setq e (+ e 1)))
-        (loop while (and (< i e) (or (= (mem-read 8 (+ text i)) 32) (= (mem-read 8 (+ text i)) 9))) do (setq i (+ i 1)))
-        ;; the name, without case
-        (when (<= (+ i *keys-name-len*) e)
-          (let ((same 1))
-            (declare (type u32 same))
-            (dotimes (k *keys-name-len*)
-              (when (/= (upcase8 (mem-read 8 (+ text i k))) (upcase8 (mem-read 8 (+ *keys-name* k)))) (setq same 0)))
-            (when (= same 1)
-              (let ((j (+ i *keys-name-len*)))
-                (declare (type u32 j))
-                (loop while (and (< j e) (or (= (mem-read 8 (+ text j)) 32) (= (mem-read 8 (+ text j)) 9)))
-                      do (setq j (+ j 1)))
-                (when (and (< j e) (= (mem-read 8 (+ text j)) 61))           ; =: the name ends here
-                  (setq j (+ j 1))
-                  (loop while (and (< j e) (or (= (mem-read 8 (+ text j)) 32) (= (mem-read 8 (+ text j)) 9)))
-                        do (setq j (+ j 1)))
-                  (let ((d 0) (end e))
-                    (declare (type u32 d end))
-                    (loop while (and (> end j) (<= (mem-read 8 (+ text (- end 1))) 32)) do (setq end (- end 1)))
-                    (loop while (and (< (+ j d) end) (< (hex-value (mem-read 8 (+ text j d))) 16)) do (setq d (+ d 1)))
-                    (if (or (/= d (* 2 nbytes)) (/= (+ j d) end))
-                        (setq r -1)
-                        (progn
-                          (dotimes (k nbytes)
-                            (mem-write 8 (+ out k) (logior (ash (hex-value (mem-read 8 (+ text j (* 2 k)))) 4)
-                                                           (hex-value (mem-read 8 (+ text j (* 2 k) 1))))))
-                          (setq r 1)))))))))
-        (setq at (+ e 1))))
-    r))
+  (keyfile-find (aref *keys-text* w) (aref *keys-len* w) *keys-name* *keys-name-len* out nbytes))
 
 (defmacro key-name (prefix &optional gen)
   "*KEYS-NAME*: the literal PREFIX, then GEN as two lowercase hex digits when given"

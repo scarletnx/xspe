@@ -64,68 +64,38 @@
 
 ;;; ---- keys: what a TSEC keygen firmware would leave (an HLE answer, an open issue) ---------------
 
-(defmacro bytes-at-p (ea str)
-  "the bytes of STR (ASCII, known when compiled) at flat EA"
-  `(and ,@(loop for ch across str for i from 0 collect `(= (mem-read 8 (+ ,ea ,i)) ,(char-code ch)))))
-
-(defun hex-digit (c)
-  "the value of hex digit C, 16 when it is none"
-  (declare (type u32 c))
-  (cond ((and (>= c 48) (<= c 57)) (- c 48))
-        ((and (>= c 97) (<= c 102)) (- c 87))
-        ((and (>= c 65) (<= c 70)) (- c 55))
-        (t 16)))
-
-(defun keys-value (ea end k)
-  "the 16-byte key after the name at EA (spaces, =, 32 hex digits) into *TSEC-KEYS* words K..K+3 -> 1, 0 when
-   the line has no such key"
-  (declare (type u32 ea end k))
-  (let ((p ea) (ok 1))
-    (loop while (and (< p end) (or (= (mem-read 8 p) 32) (= (mem-read 8 p) 61) (= (mem-read 8 p) 9))) do (setq p (+ p 1)))
-    (if (> (+ p 32) end)
-        0
-        (progn
-          (dotimes (i 4)
-            (let ((w 0))
-              (dotimes (j 4)
-                (let ((hi (hex-digit (mem-read 8 (+ p (* 8 i) (* 2 j))))) (lo (hex-digit (mem-read 8 (+ p (* 8 i) (* 2 j) 1)))))
-                  (when (or (= hi 16) (= lo 16)) (setq ok 0))
-                  (setq w (logior w (ash (logior (ash (logand hi 15) 4) (logand lo 15)) (* 8 j))))))
-              (setf (aref *tsec-keys* (+ k i)) (wrap 32 w))))
-          ok))))
-
-(defun name-end-p (ea)
-  "a key's name ends at EA: a space, a tab or ="
-  (declare (type u32 ea))
-  (let ((c (mem-read 8 ea))) (or (= c 32) (= c 9) (= c 61))))
+(defmacro keys-words (text len name k)
+  "the 16-byte key NAME (a literal) of the staged keys file TEXT (LEN bytes, lib's KEYFILE-FIND) into *TSEC-KEYS*
+   words K to K+3, its bytes little-endian -> 1, 0 when the file has no such key"
+  (let ((b (gensym "B")) (r (gensym "R")) (top (gensym "TOP")))
+    `(let* ((,top *stage-top*) (,b (stage-alloc 16)) (,r (keyfile-find-name ,text ,len ,name ,b 16)))
+       (declare (type u32 ,top ,b) (type (signed-byte 32) ,r))
+       (when (= ,r 1) (dotimes (i 4) (setf (aref *tsec-keys* (+ ,k i)) (mem-read 32 (+ ,b (* 4 i)) :le))))
+       (dotimes (i 16) (mem-write 8 (+ ,b i) 0))
+       (setq *stage-top* ,top)
+       (if (= ,r 1) 1 0))))
 
 (defun nx-load-keys (path len)
   "the TSEC key and TSEC root key from the keys file named by the LEN bytes at flat PATH (lines name = hex,
-   as Lockpick_RCM writes them: tsec_key, and the newest of tsec_root_key_02, _01, _00) -> 1 when both are
-   there; the TSEC then answers STARTCPU (HLE, an open issue: dev/tegra/tsec.lisp). A secure_boot_key line
-   gives key slot 14 (SOC-SBK), zeros without one"
+   as Lockpick_RCM writes them, read by lib's keyfile.lisp: tsec_key, and the newest of tsec_root_key_02, _01,
+   _00) -> 1 when both are there; the TSEC then answers STARTCPU (HLE, an open issue: dev/tegra/tsec.lisp). A
+   secure_boot_key line gives key slot 14 (SOC-SBK), zeros without one"
   (declare (type u32 path len))
-  (let ((h (host-file-open path len)))
-    (if (< h 0)
-        (progn (say 0 "nx: the keys file cannot be opened") 0)
-        (let* ((size (min (host-file-size h) 65536)) (buf (stage-alloc 65600)) (end (+ buf size))
-               (tsec 0) (root 0) (sbk 0) (p buf))
-          (host-file-read h 0 buf size)
-          (host-file-close h)
-          (loop while (< p end) do
-            (cond ((and (bytes-at-p p "secure_boot_key") (name-end-p (+ p 15)))
-                   (setq sbk (keys-value (+ p 15) end 8)))
-                  ((and (bytes-at-p p "tsec_key") (name-end-p (+ p 8)))
-                   (setq tsec (keys-value (+ p 8) end 0)))
-                  ((and (< root 3) (bytes-at-p p "tsec_root_key_02") (name-end-p (+ p 16)))
-                   (when (= (keys-value (+ p 16) end 4) 1) (setq root 3)))
-                  ((and (< root 2) (bytes-at-p p "tsec_root_key_01") (name-end-p (+ p 16)))
-                   (when (= (keys-value (+ p 16) end 4) 1) (setq root 2)))
-                  ((and (< root 1) (bytes-at-p p "tsec_root_key_00") (name-end-p (+ p 16)))
-                   (when (= (keys-value (+ p 16) end 4) 1) (setq root 1))))
-            ;; the next line
-            (loop while (and (< p end) (/= (mem-read 8 p) 10)) do (setq p (+ p 1)))
-            (setq p (+ p 1)))
+  (let ((text (keyfile-stage path len #x100000)))
+    (declare (type u32 text))
+    (if (= text 0)
+        (progn (if (= *keyfile-state* -2)
+                   (say 0 "nx: the keys file cannot be opened")
+                   (say 0 "nx: the keys file is " (dec *keyfile-size*) " bytes, or not read whole: a keys file is"
+                        " from 1 to " (udec #x100000)))
+               0)
+        (let* ((n *keyfile-len*) (sbk (keys-words text n "secure_boot_key" 8)) (tsec (keys-words text n "tsec_key" 0))
+               (root (cond ((= (keys-words text n "tsec_root_key_02" 4) 1) 3)
+                           ((= (keys-words text n "tsec_root_key_01" 4) 1) 2)
+                           ((= (keys-words text n "tsec_root_key_00" 4) 1) 1)
+                           (t 0))))
+          (declare (type u32 n sbk tsec root))
+          (guest-zero text n)
           (unless (= sbk 1) (dotimes (i 4) (setf (aref *tsec-keys* (+ 8 i)) 0)))
           (soc-sbk)
           (if (= sbk 1)

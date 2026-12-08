@@ -27,15 +27,15 @@
 ;;;; big-endian numbers: ((KeyX <<< 2) ^ KeyY) + C <<< 87, C its generator
 ;;;; constant. Every key and C come from the user's aes_keys.txt, Azahar's
 ;;;; format: lines "name=32 hex digits" (generatorConstant, or generator as
-;;;; the plain key dumps name it; slot0xNNKeyX; common0 to common5); any other
-;;;; line (a comment, a section, an RSA key) is not a key read here. It is read
+;;;; the plain key dumps name it; slot0xNNKeyX; common0 to common5), read by
+;;;; lib's keyfile.lisp, every machine's keys files' one reader. It is read
 ;;;; in place, from --keys or else ~/.3ds/aes_keys.txt (HOST-CTR-KEYS-PATH,
 ;;;; ScarletNX's place), and only when an image is encrypted: a decrypted image
-;;;; or a 3DSX needs no keys. A name met twice keeps its first value, so that a
-;;;; file with a retail block, then a dev one, keeps the retail keys. No key is
-;;;; ever said; the file's text and the keys read from it are zeroed after the
-;;;; load (CTR-KEYS-FORGET), and the keys the views keep are no save state's
-;;;; (main.lisp).
+;;;; or a 3DSX needs no keys. A name met twice keeps its first value (lib's
+;;;; rule), so that a file with a retail block, then a dev one, keeps the
+;;;; retail keys. No key is ever said; the file's text and the keys read from
+;;;; it are zeroed after the load (CTR-KEYS-FORGET), and the keys the views
+;;;; keep are no save state's (main.lisp).
 ;;;;
 ;;;; A view (*V-...*) is a program's NCCH in its host file: where it starts,
 ;;;; its CIA content's CBC layer (the title key, the IV), its NCCH's keys and
@@ -65,12 +65,9 @@
 (defconstant +crypt-chunk+ #x10000)     ; a CBC read, a piece at a time through the staging area
 
 ;; the keys file: its path, the keys read from it (KeyX of each slot, the common keys' KeyY, the generator)
-(declaim (type u32 *keys-opt* *keys-opt-len* *keys-path* *keys-path-len* *keys-given* *ck-common-have* *ck-gen-have*
+(declaim (type u32 *keys-opt* *keys-opt-len* *keys-path* *keys-path-len* *keys-given* *ck-text* *ck-len*
                *crypt-buf*)
          (type (signed-byte 32) *keys-state*)
-         (type u64 *ck-x-have*)
-         (type (simple-array u8 (1024)) *ck-x*)
-         (type (simple-array u8 (96)) *ck-common*)
          (type (simple-array u8 (16)) *ck-gen* *ck-t*))
 (defparameter *keys-opt* 0)       ; --keys's path, staged (main.lisp), and its length (0: not given)
 (defparameter *keys-opt-len* 0)
@@ -78,15 +75,13 @@
 (defparameter *keys-path-len* 0)
 (defparameter *keys-given* 0)     ; 1: --keys named it
 ;; 0 not read yet, 1 read, below 0 why it is not: -1 none found, -2 it cannot be opened, -3 its size is not a keys
-;; file's, -4 it could not be read whole, -5 it has no generator
+;; file's, -4 it could not be read whole, -5 it has no generator, -6 its generator is not 32 hex digits
 (defparameter *keys-state* 0)
-(defparameter *ck-x* (make-array 1024 :element-type 'u8 :initial-element 0))     ; slot I's KeyX at 16 I
-(defparameter *ck-x-have* 0)
-(defparameter *ck-common* (make-array 96 :element-type 'u8 :initial-element 0))  ; common I at 16 I
-(defparameter *ck-common-have* 0)
+;; the file's text, staged for the load (KEYFILE-STAGE), and the keys read from it: the generator, a slot's KeyX
+(defparameter *ck-text* 0)
+(defparameter *ck-len* 0)
 (defparameter *ck-gen* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *ck-gen-have* 0)
-(defparameter *ck-t* (make-array 16 :element-type 'u8 :initial-element 0))       ; a line's key, as read
+(defparameter *ck-t* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *crypt-buf* 0)      ; +CRYPT-CHUNK+ + 16 staged bytes: a CBC piece and the block before it
 
 ;; the views: 16 bytes of a CBC title key, 32 of NCCH keys (primary, secondary) and a range's counter each
@@ -143,80 +138,14 @@
   (when (= *keys-given* 1) (say-on 0 " (--keys)"))
   nil)
 
-(defun hex-digit (c)
-  "the value of the hex digit C, or 16 when it is not one"
-  (declare (type u32 c))
-  (cond ((and (>= c 48) (<= c 57)) (- c 48))
-        ((and (>= c 97) (<= c 102)) (- c 87))
-        ((and (>= c 65) (<= c 70)) (- c 55))
-        (t 16)))
-
-(defun key-value (text at end)
-  "the 32 hex digits at AT of the staged TEXT, the line ending at END (spaces after them taken) -> 1 with the 16
-   bytes in *CK-T*, else 0"
-  (declare (type u32 text at end))
-  (let ((d 0) (e end))
-    (declare (type u32 d e))
-    (loop while (and (> e at) (<= (rd8 (+ text (- e 1))) 32)) do (setq e (- e 1)))
-    (loop while (and (< (+ at d) e) (< (hex-digit (rd8 (+ text at d))) 16)) do (setq d (+ d 1)))
-    (if (or (/= d 32) (/= (+ at d) e))
-        0
-        (progn
-          (dotimes (k 16)
-            (setf (aref *ck-t* k) (logior (ash (hex-digit (rd8 (+ text at (* 2 k)))) 4)
-                                          (hex-digit (rd8 (+ text at (* 2 k) 1))))))
-          1))))
-
-(defmacro name= (text at n literal)
-  "T when the N bytes at AT of TEXT are the string LITERAL"
-  (let ((len (length literal)))
-    `(and (= ,n ,len)
-          ,@(loop for c across literal for k from 0 collect `(= (rd8 (+ ,text ,at ,k)) ,(char-code c))))))
-
-(defun key-line (text at end)
-  "the line from AT to END of the staged TEXT: a key the 3DS needs, taken when its name has no value yet"
-  (declare (type u32 text at end))
-  (let ((sep at))
-    (declare (type u32 sep))
-    (loop while (and (< sep end) (/= (rd8 (+ text sep)) 61)) do (setq sep (+ sep 1)))
-    (when (and (< sep end) (= (key-value text (+ sep 1) end) 1))
-      (let ((n (- sep at)))
-        (declare (type u32 n))
-        (cond ((or (name= text at n "generatorConstant") (name= text at n "generator"))
-               (when (= *ck-gen-have* 0)
-                 (dotimes (k 16) (setf (aref *ck-gen* k) (aref *ck-t* k)))
-                 (setq *ck-gen-have* 1)))
-              ((and (= n 7) (name= text at 6 "common") (>= (rd8 (+ text at 6)) 48) (<= (rd8 (+ text at 6)) 53))
-               (let ((i (- (rd8 (+ text at 6)) 48)))
-                 (declare (type u32 i))
-                 (unless (logbitp i *ck-common-have*)
-                   (dotimes (k 16) (setf (aref *ck-common* (+ (* 16 i) k)) (aref *ck-t* k)))
-                   (setq *ck-common-have* (logior *ck-common-have* (ash 1 i))))))
-              ;; slot0xNNKeyX: NN two hex digits below #x40
-              ((and (= n 12) (name= text at 6 "slot0x") (name= text (+ at 8) 4 "KeyX")
-                    (< (hex-digit (rd8 (+ text at 6))) 4) (< (hex-digit (rd8 (+ text at 7))) 16))
-               (let ((s (+ (* 16 (hex-digit (rd8 (+ text at 6)))) (hex-digit (rd8 (+ text at 7))))))
-                 (declare (type u32 s))
-                 (unless (logbitp s *ck-x-have*)
-                   (dotimes (k 16) (setf (aref *ck-x* (+ (* 16 s) k)) (aref *ck-t* k)))
-                   (setq *ck-x-have* (logior *ck-x-have* (ash 1 s)))))))))
-    (dotimes (k 16) (setf (aref *ck-t* k) 0)))
-  nil)
-
-(defun keys-parse (text len)
-  (declare (type u32 text len))
-  (let ((at 0))
-    (declare (type u32 at))
-    (loop while (< at len) do
-      (let ((e at))
-        (declare (type u32 e))
-        (loop while (and (< e len) (/= (rd8 (+ text e)) 10)) do (setq e (+ e 1)))
-        (key-line text at e)
-        (setq at (+ e 1)))))
-  nil)
+(defun key-get (name n out)
+  "the 16-byte key whose name is the N bytes staged at NAME, from the keys file, to the staged OUT -> 1, 0 when
+   the file has none, -1 when its value is not 32 hex digits (lib's KEYFILE-FIND)"
+  (declare (type u32 name n out))
+  (keyfile-find *ck-text* *ck-len* name n out 16))
 
 (defun keys-load ()
-  "the keys file read into the key tables, its staged text zeroed: *KEYS-STATE* 1, or below 0 why not"
+  "the keys file staged (lib's KEYFILE-STAGE) and its generator read: *KEYS-STATE* 1, or below 0 why not"
   (let ((p (stage-alloc +keys-path-max+)) (n 0))
     (declare (type u32 p) (type (signed-byte 32) n))
     (if (/= *keys-opt-len* 0)
@@ -225,21 +154,18 @@
         (setq n (host-ctr-keys-path p +keys-path-max+)))
     (if (<= n 0)
         (setq *keys-state* -1)
-        (let ((h (host-file-open p n)))
-          (declare (type (signed-byte 32) h))
-          (setq *keys-path* p *keys-path-len* n *keys-state* -2)
-          (when (>= h 0)
-            (let ((size (host-file-size h)))
-              (declare (type (signed-byte 64) size))
-              (if (or (<= size 0) (> size +keys-file-max+))
-                  (setq *keys-state* -3)
-                  (let ((text (stage-alloc (wrap 32 size))))
-                    (if (and (/= text 0) (= (host-file-read (wrap 32 h) 0 text (wrap 32 size)) size))
-                        (progn (keys-parse text (wrap 32 size))
-                               (guest-zero text (wrap 32 size))
-                               (setq *keys-state* (if (= *ck-gen-have* 1) 1 -5)))
-                        (setq *keys-state* -4))))
-              (host-file-close (wrap 32 h)))))))
+        (let ((text (keyfile-stage p (wrap 32 n) +keys-file-max+)))
+          (declare (type u32 text))
+          (setq *keys-path* p *keys-path-len* n *keys-state* *keyfile-state*)
+          (unless (= text 0)
+            (setq *ck-text* text *ck-len* *keyfile-len*)
+            ;; generatorConstant, else generator as the plain key dumps name it
+            (let* ((g (stage-alloc 16)) (r (keyfile-find-name text *keyfile-len* "generatorConstant" g 16)))
+              (declare (type u32 g) (type (signed-byte 32) r))
+              (when (= r 0) (setq r (keyfile-find-name text *keyfile-len* "generator" g 16)))
+              (dotimes (i 16) (setf (aref *ck-gen* i) (rd8 (+ g i))))
+              (guest-zero g 16)
+              (setq *keys-state* (case r (1 1) (0 -5) (t -6))))))))
   nil)
 
 (defun keys-ready ()
@@ -258,15 +184,15 @@
                 (cond ((= s -2) (say 0 " cannot be opened"))
                       ((= s -3) (say 0 " are not a keys file: one is from 1 to " (udec +keys-file-max+) " bytes"))
                       ((= s -4) (say 0 " could not be read whole"))
+                      ((= s -6) (say 0 " have a generator (generatorConstant= or generator=) that is not 32 hex digits"))
                       (t (say 0 " have no generator (generatorConstant= or generator=)")))))
           0))))
 
 (defun ctr-keys-forget ()
-  "the keys read from the file zeroed: the views keep the normal keys the load made"
-  (dotimes (i 1024) (setf (aref *ck-x* i) 0))
-  (dotimes (i 96) (setf (aref *ck-common* i) 0))
+  "the keys file's staged text and the keys read from it zeroed: the views keep the normal keys the load made"
+  (unless (= *ck-text* 0) (guest-zero *ck-text* *ck-len*))
   (dotimes (i 16) (setf (aref *ck-gen* i) 0 (aref *ck-t* i) 0))
-  (setq *ck-x-have* 0 *ck-common-have* 0 *ck-gen-have* 0 *keys-state* 0)
+  (setq *ck-text* 0 *ck-len* 0 *keys-state* 0)
   nil)
 
 ;;; ---- the key scrambler ------------------------------------------------------------------------
@@ -288,28 +214,51 @@
   (declare (type u64 hi lo) (type u32 n))
   (wrap 64 (logior (ash hi n) (ash lo (- n 64)))))
 
+(defun slot-x (slot)
+  "SLOT's KeyX (the line slot0xNNKeyX, NN two hex digits) into *CK-T* -> 1, 0 when the file has none, -1 when
+   its value is not 32 hex digits"
+  (declare (type u32 slot))
+  (let* ((top *stage-top*) (name (stage-alloc 12)) (out (stage-alloc 16)) (r 0))
+    (declare (type u32 top name out) (type (signed-byte 32) r))
+    (put-literal name "slot0x")
+    (dotimes (k 2)
+      (let ((d (ldb (byte 4 (- 4 (* 4 k))) slot)))
+        (declare (type u32 d))
+        (wr8 (+ name 6 k) (if (< d 10) (+ 48 d) (+ 55 d)))))
+    (put-literal (+ name 8) "KeyX")
+    (setq r (key-get name 12 out))
+    (dotimes (i 16) (setf (aref *ck-t* i) (if (= r 1) (rd8 (+ out i)) 0)))
+    (guest-zero out 16)
+    (setq *stage-top* top)
+    r))
+
 (defun slot-key (slot)
   "the normal key of SLOT's KeyX and the KeyY in *SC-Y*, to *SC-OUT* [3DBREW \"AES Registers\"] -> 1, else 0 with
    the missing KeyX said"
   (declare (type u32 slot))
-  (if (logbitp slot *ck-x-have*)
-      (let* ((xh (be-half *ck-x* (* 16 slot))) (xl (be-half *ck-x* (+ (* 16 slot) 8)))
-             ;; X <<< 2, then XOR Y
-             (h (logxor (rol128-hi xh xl 2) (be-half *sc-y* 0)))
-             (l (logxor (rol128-hi xl xh 2) (be-half *sc-y* 8)))
-             ;; + C, carried
-             (cl (be-half *ck-gen* 8)) (sl (wrap 64 (+ l cl)))
-             (sh (wrap 64 (+ h (be-half *ck-gen* 0) (if (< sl cl) 1 0))))
-             ;; <<< 87: the halves swapped, then <<< 23
-             (rh (rol128-hi sl sh 23)) (rl (rol128-hi sh sl 23)))
-        (declare (type u64 xh xl h l cl sl sh rh rl))
-        (dotimes (i 8)
-          (setf (aref *sc-out* i) (ldb (byte 8 (- 56 (* 8 i))) rh)
-                (aref *sc-out* (+ 8 i)) (ldb (byte 8 (- 56 (* 8 i))) rl)))
-        1)
-      (progn (say-on 0 "ctr: the 3DS keys ") (say-keys-file)
-             (say 0 " have no slot0x" (hex slot 2) "KeyX, which the image needs")
-             0)))
+  (let ((r (slot-x slot)))
+    (declare (type (signed-byte 32) r))
+    (if (= r 1)
+        (let* ((xh (be-half *ck-t* 0)) (xl (be-half *ck-t* 8))
+               ;; X <<< 2, then XOR Y
+               (h (logxor (rol128-hi xh xl 2) (be-half *sc-y* 0)))
+               (l (logxor (rol128-hi xl xh 2) (be-half *sc-y* 8)))
+               ;; + C, carried
+               (cl (be-half *ck-gen* 8)) (sl (wrap 64 (+ l cl)))
+               (sh (wrap 64 (+ h (be-half *ck-gen* 0) (if (< sl cl) 1 0))))
+               ;; <<< 87: the halves swapped, then <<< 23
+               (rh (rol128-hi sl sh 23)) (rl (rol128-hi sh sl 23)))
+          (declare (type u64 xh xl h l cl sl sh rh rl))
+          (dotimes (i 8)
+            (setf (aref *sc-out* i) (ldb (byte 8 (- 56 (* 8 i))) rh)
+                  (aref *sc-out* (+ 8 i)) (ldb (byte 8 (- 56 (* 8 i))) rl)))
+          (dotimes (i 16) (setf (aref *ck-t* i) 0))
+          1)
+        (progn (say-on 0 "ctr: the 3DS keys ") (say-keys-file)
+               (if (= r 0)
+                   (say 0 " have no slot0x" (hex slot 2) "KeyX, which the image needs")
+                   (say 0 " have a slot0x" (hex slot 2) "KeyX that is not 32 hex digits"))
+               0))))
 
 (defun scratch-forget ()
   (dotimes (i 16) (setf (aref *sc-y* i) 0 (aref *sc-out* i) 0))
@@ -324,6 +273,21 @@
   (dotimes (i 16) (setf (aref *v-tkey* (+ (* 16 v) i)) (rd8 (+ tkey-ea i))))
   nil)
 
+(defun common-y (i)
+  "the common key I (0 to 5; the line commonN) into *SC-Y*, slot 3Dh's KeyY -> 1, else 0 or -1 (KEY-GET)"
+  (declare (type u32 i))
+  (if (> i 5)
+      0
+      (let* ((top *stage-top*) (name (stage-alloc 8)) (out (stage-alloc 16)) (r 0))
+        (declare (type u32 top name out) (type (signed-byte 32) r))
+        (put-literal name "common")
+        (wr8 (+ name 6) (+ 48 i))
+        (setq r (key-get name 7 out))
+        (dotimes (k 16) (setf (aref *sc-y* k) (if (= r 1) (rd8 (+ out k)) 0)))
+        (guest-zero out 16)
+        (setq *stage-top* top)
+        r)))
+
 (defun title-key (ticket body out)
   "the title key of the ticket staged at TICKET (its body at BODY), decrypted to the staged OUT -> 1, else 0 with
    why said"
@@ -331,13 +295,11 @@
   (let ((common (rd8 (+ ticket body #xB1))))
     (declare (type u32 common))
     (cond ((= (keys-ready) 0) 0)
-          ((or (> common 5) (not (logbitp common *ck-common-have*)))
+          ((/= (common-y common) 1)
            (say-on 0 "ctr: the 3DS keys ") (say-keys-file)
-           (say 0 " have no common" (udec common) ", which the CIA's ticket names")
+           (say 0 " have no common" (udec common) " of 32 hex digits, which the CIA's ticket names")
            0)
-          ((progn (dotimes (i 16) (setf (aref *sc-y* i) (aref *ck-common* (+ (* 16 common) i))))
-                  (= (slot-key #x3D) 0))
-           (scratch-forget) 0)
+          ((= (slot-key #x3D) 0) (scratch-forget) 0)
           (t (aes-set-key-table *sc-out* 0 128)
              (aes-set-iv-zero)
              (dotimes (i 8) (setf (aref *aes-iv* i) (rd8 (+ ticket body #x9C i))))

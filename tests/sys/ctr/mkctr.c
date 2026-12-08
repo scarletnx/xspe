@@ -13,6 +13,7 @@
      dump.txt      the same keys as a plain key dump names them: generator= in place of generatorConstant=
      wrong.txt     aes_keys.txt with another slot0x2CKeyX
      nogen.txt     aes_keys.txt without the generator
+     empty.txt     no byte: no keys file
      plain.cxi     the game's NCCH, NoCrypto (title 000400000F800100; its read-only segment says "game")
      game.cxi      the same, encrypted: crypto method 01 (secondary key slot 25), NCCH version 2's counters
      game.cia      a CIA of the game's NCCH encrypted with method 00 (slot 2C) and version 1's counters, the content
@@ -624,6 +625,7 @@ int main(int argc, char **argv)
     keys_file("dump.txt", 1, "generator", K_2C);
     keys_file("wrong.txt", 1, "generatorConstant", K_DEV);
     keys_file("nogen.txt", 0, "generatorConstant", K_2C);
+    put("empty.txt", "", 0);
 
     g = ncch(GAME, code, code_n, "game", 0x11);
     put("plain.cxi", g.b, g.n);

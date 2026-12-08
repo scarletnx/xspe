@@ -32,7 +32,7 @@
     #:ctr-load-image #:ctr-boot #:*title-id* #:*code-name* #:*seg-addr* #:*seg-pages* #:*seg-size* #:*bss-size*
     #:*stack-size* #:*main-prio* #:romfs-read #:romfs-size #:*image-kind* #:*title-ea*
     #:*title-len* #:*kernel-version* #:*system-mode* #:shared-time #:*has-update* #:keys-options #:host-ctr-keys-path
-    #:*ref-ctr-keys-path* #:*v-key* #:*v-tkey* #:*ck-x* #:*ck-common* #:*ck-gen* #:*ck-t* #:*sc-y* #:*sc-out* #:*dc-key* #:*dlc-tkey*
+    #:*ref-ctr-keys-path* #:*v-key* #:*v-tkey* #:*ck-gen* #:*ck-t* #:*sc-y* #:*sc-out* #:*dc-key* #:*dlc-tkey*
     #:*dlc-title* #:*dlc-count* #:*dlc-version* #:*dlc-type* #:*dc-index* #:*dc-type* #:*dc-id* #:*dc-size*
     #:*dc-present* #:dlc-find #:dlc-romfs-size #:dlc-romfs-read
     ;; the CPU (cpu.lisp)

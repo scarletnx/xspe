@@ -1,0 +1,9 @@
+generatorConstant: 1 00 .. FF ok
+generator, which only starts generatorConstant's name: 0 ok
+HEADER_KEY, spaces around, in other case: 1 00 .. 1F ok
+slot0x2cKeyX, tabs around and a CR after: 1 F0 .. 00 ok
+common0, given twice: the first: 1 11 .. 11 ok
+short, a digit short: -1 ok
+secureInfoExp, not 16 bytes: -1 ok
+common1, not in the file: 0 ok
+all ok

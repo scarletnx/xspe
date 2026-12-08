@@ -40,7 +40,7 @@
     h))
 
 ;; the keys the load read and made (loader/crypt.lisp) are left out: a state is a file
-(define-state :packages (:sys.ctr) :except (*v-key* *v-tkey* *ck-x* *ck-common* *ck-gen* *ck-t* *sc-y* *sc-out* *dc-key* *dlc-tkey*))
+(define-state :packages (:sys.ctr) :except (*v-key* *v-tkey* *ck-gen* *ck-t* *sc-y* *sc-out* *dc-key* *dlc-tkey*))
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
