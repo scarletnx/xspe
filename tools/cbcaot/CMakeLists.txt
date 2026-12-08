@@ -54,3 +54,13 @@ set_source_files_properties(${cbcaot_gen}/cbcaot.c PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable")
 set_source_files_properties(${cbcaot_gen}/cbcaot_rt.c ${cbcaot_gen}/cbcaot_lib.c PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable;-include;${CMAKE_CURRENT_SOURCE_DIR}/runtime.h")
+# cbcaot_bench (not built by default): bench/*.c by the build's C compiler at -O2, gcc at -O2 and xcc + cbcaot,
+# their instructions:u and outputs side by side (bench.cmake) in xcc-bench/report.{csv,md,png}
+add_custom_target(cbcaot_bench
+    COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+        -DRT=$<TARGET_FILE:cbcaot_rt> -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/xcc-bench
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/bench.cmake
+    DEPENDS xcc cbcaot cbcaot_rt
+    COMMENT "cbcaot: bench/*.c by cc -O2, gcc -O2 and xcc + cbcaot"
+    USES_TERMINAL
+    VERBATIM)

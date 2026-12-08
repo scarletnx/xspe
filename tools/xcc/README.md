@@ -292,7 +292,13 @@ The runtime's C names take a prefix of their own, `aot_`, so that it links
 with a kit, whose names (`kit_rec_step`, `kit_state`) and resolute are its
 own; `libcbcaot_lib.a`, for a kit, carries the runtime's resolute without a
 `main`.
-`xcc_<name>_aot` runs each test program this way.
+`xcc_<name>_aot` runs each test program this way. The target `cbcaot_bench`
+(not built by default) is #214's comparison: each program of
+`tools/cbcaot/bench` built by the build's C compiler at `-O2`, by gcc at
+`-O2` (both `-march=native`, as the kits are) and by xcc and cbcaot, run once
+under `perf stat`; their instructions:u side by side, the outputs checked
+equal, in `xcc-bench/report.csv`, `report.md` and `report.png` of the build
+tree.
 
 A host may be given the address of one of the image's functions and call
 it (a kit hands its recompiler the steps its blocks call): the address stays
