@@ -171,18 +171,37 @@ is native through it. Not shared: a variant with a result in an implicit
 register (`rec-mul-high` takes its operands' registers) or with a write
 left out under a static test.
 
+**The spill area.** A variant whose plans fit neither as trees nor shared
+keeps what they hold past the map's scratch registers in the guest state's
+spill area (`vec.lisp`; `variant-spill`, `spill-temps`): `rec-spill`, 128
+slots of 16 bytes in the SPU's and the PPU's state, at the context register
+plus `*rec-spill-base*`, dead at the instruction's end (the lockstep
+mirror does not compare it). The least level that fits is taken: memory
+costs cycles. Each level copies every static 128-bit value read twice or
+more there first (`rec-spill-const`, the pool read once for it), read where
+the copy lies (`rec-x86-spill`); level 0 keeps the shared plans in their
+registers (what kept them out was the pool's reads); level 1 also stores
+the fewest subplans read again that let the rest fit (`spill-select`: the
+ones computed first first; not a leaf, nor a write's result, held for the
+commits) at their first reader (`rec-spill-out`) and loads each into a
+register of its own for each other (`rec-spill-in`); level 2 stores all of
+them, and each form's operands but the last one computed as soon as each
+is computed, loaded back for the form (outside the static choices). What fits as trees or shared is emitted as
+before.
+
 **An instruction that does not fit.** isel may cover an instruction with
-plans the map's scratch registers or an instruction's share of the pool
-cannot hold; it then has no emitter and the interpreter runs it. Where the
-emitters are generated that is said, once an instruction, with the numbers
+plans that neither the map's scratch registers and an instruction's share
+of the pool nor the spill area can hold; it then has no emitter and the
+interpreter runs it. Where the emitters are generated that is said, once
+an instruction, with what its variant nearest to fitting needs
 (`rec-say-unfit`): `rec spu fms: covered by isel, no variant fits the
-map's 8 scratch XMM (needs 15): interpreted`. The SPU's float plans need up
-to 15 XMM temporaries; a map gives all 16 as `:vec-scratch` while no guest
-register is kept in one (`:vec-alias` empty, or the sixteen above them:
-below). An instruction that asks for a temporary while it holds every one,
-which the counts above keep it from, stops the run with its address and
-the map's count (`rec-scratch-exhausted`; `rec_scratchfull`,
-`rec_scratchfullg`) rather than be given a register it still holds.
+map's 8 scratch XMM (needs 15): interpreted`. A map gives all 16 XMM as
+`:vec-scratch` while no guest register is kept in one (`:vec-alias` empty,
+or the sixteen above them: below). An instruction that asks for a temporary
+while it holds every one, which the counts above keep it from, stops the run
+with its address and the map's count (`rec-scratch-exhausted`;
+`rec_scratchfull`, `rec_scratchfullg`) rather than be given a register it
+still holds.
 
 **128-bit operands** (`vec.lisp`). An operand of isel's kind `:v128` is in
 an XMM register, the result of a form of that kind too; each class has its
@@ -628,6 +647,7 @@ native whichever way its test takes.
 | `rec_spuvec` | the recompiler's core with a test's own SPU glue (`define-rec-emitters`): each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
 | `rec_unfit` | an instruction isel covers whose plans a one-XMM map cannot hold: the line that says it stays interpreted, with what it needs and what the map gives |
 | `rec_scratchfull`, `rec_scratchfullg` | every XMM, every general scratch register held, one more asked for: the run stops, the instruction and the map's count said |
+| `rec_spill` | a variant past the XMM temporaries and the pool: interpreted with no spill area, native with one, its subplans stored and loaded back, its pool values copied once |
 | `rec_spuvecf` | the SPU's single-precision instructions (fm, fa, fs, fma, fms, fnms) in an hle build, recompiled against interpreted: random states, every pair of 16 edge lanes, squares, the result over an operand |
 | `rec_poolfull` | the constant pool filled past its end: the run stops and says the counts |
 | `rec_poolreads` | one pool value read more often than a block may: the same |

@@ -4,6 +4,10 @@
 ;; rec-unfit-line). The map here has one XMM temporary (unfitm.lisp).
 (in-package :rec)
 
+;; no spill area, as a guest's state without one: the lines of what stays interpreted (rec_spill has the
+;; spill's)
+(setq *rec-gen-spill-slots* 0)
+
 (defun op-node (op &rest children)
   (let ((tile (or (isel::x86-tile-of op) (error "no x86 tile ~S" op))))
     (list* :op op (getf tile :rkind) (getf tile :okinds) children)))

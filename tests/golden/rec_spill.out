@@ -1,0 +1,7 @@
+the map's scratch XMM: 16, an instruction's pool: 32 values 96 reads
+no spill area: rec spu a: covered by isel, no variant fits an instruction's 32 pool values (needs 40): interpreted
+a spill area of 64 slots: fits
+the spill holds 16 XMM, reads 10 values 10 times, takes 18 slots
+its code: 8 subplans stored, 8 loaded back, 10 values copied, 20 forms on a copy
+a spill area of 8 slots: rec spu a: covered by isel, no variant fits an instruction's 32 pool values (needs 40): interpreted
+[exit 0]
