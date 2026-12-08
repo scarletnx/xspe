@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # xcc's inlining in its listing (tools/xcc/lower.c, "inlining"): inline_list.c's caller holds no call of
 # twice, which is always_inline, and its call of never, noinline, stays; recursive's fact, always_inline and
-# calling itself, is lowered in place to its depth, then stays a call, which a note says.
+# calling itself, is lowered in place to its depth, then stays a call, which a note says; plain_caller holds no
+# call of plus1, static and small, nor shared_caller of counter, whose body has a static object.
 # cmake -DXCC=... -DSRC=<tests/xcc> -P inline.cmake
 execute_process(COMMAND ${XCC} --bitcode ${SRC}/inline_list.c OUTPUT_VARIABLE out ERROR_VARIABLE err
     RESULT_VARIABLE rc)
@@ -9,13 +10,13 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc --bitcode inline_list.c ended with ${rc}:\n${err}")
 endif()
 # each function's address: the word after its name's line
-string(REGEX MATCHALL "\n[a-z_]+:\n[0-9a-f]+ " heads "\n${out}")
+string(REGEX MATCHALL "\n[a-z_0-9]+:\n[0-9a-f]+ " heads "\n${out}")
 set(bad)
 foreach(h ${heads})
-    string(REGEX MATCH "([a-z_]+):\n([0-9a-f]+)" m "${h}")
+    string(REGEX MATCH "([a-z_0-9]+):\n([0-9a-f]+)" m "${h}")
     set(at_${CMAKE_MATCH_1} ${CMAKE_MATCH_2})
 endforeach()
-foreach(f twice never caller fact)
+foreach(f twice never caller fact plus1 plain_caller counter shared_caller)
     if(NOT at_${f})
         string(APPEND bad "no function ${f} in the listing\n")
     endif()
@@ -26,6 +27,14 @@ if(body MATCHES "call ${at_twice}")
 endif()
 if(NOT body MATCHES "call ${at_never}")
     string(APPEND bad "caller no longer calls never (at ${at_never}), which is noinline:\n${body}\n")
+endif()
+string(REGEX MATCH "\nplain_caller:\n[^:]*" pbody "\n${out}")
+if(pbody MATCHES "call ${at_plus1}")
+    string(APPEND bad "plain_caller still calls plus1 (at ${at_plus1}), static and small:\n${pbody}\n")
+endif()
+string(REGEX MATCH "\nshared_caller:\n[^:]*" sbody "\n${out}")
+if(sbody MATCHES "call ${at_counter}")
+    string(APPEND bad "shared_caller still calls counter (at ${at_counter}), whose body has a static object:\n${sbody}\n")
 endif()
 if(NOT err MATCHES "in recursive, the call of fact stays a call: it is in its own bodies 2 deep")
     string(APPEND bad "no note of recursive's fact cut at its depth; xcc said:\n${err}\n")

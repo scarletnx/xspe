@@ -20,8 +20,9 @@
  * same number of words: a constant's length depends on its value alone, and
  * an address is always one li.
  *
- * A call of a function this unit defines with always_inline, or declared
- * static inline with a body of at most INL_SMALL nodes, is lowered in place
+ * A call of a function this unit defines with always_inline, declared static
+ * inline with a body of at most INL_SMALL nodes, or static with one of at
+ * most INL_STATIC, is lowered in place
  * ("inlining" below), from what the tree says alone, so that both passes
  * choose the same.
  *
@@ -90,6 +91,7 @@ static const struct {
 /* the alignment of the zeroed data after the image (bss_base), the largest an object there takes */
 #define BSS_ALIGN 64u
 #define INL_SMALL 40		/* the nodes of a static inline body lowered in place */
+#define INL_STATIC 40		/* of a static function's not declared inline */
 #define INL_NEST 8		/* bodies in place within one another */
 #define INL_SELF 2		/* of one function, its own recursion */
 
@@ -2697,16 +2699,18 @@ atomic_call(uint32_t n, int d)
 
 /* ---- inlining ----
  *
- * A call of a function of this unit with always_inline, or declared static
- * inline with a body of at most INL_SMALL nodes, is lowered in place: each
+ * A call of a function of this unit with always_inline, declared static
+ * inline with a body of at most INL_SMALL nodes, or static with one of at most
+ * INL_STATIC, is lowered in place: each
  * argument is worked out to the value register its parameter then is (to a
  * frame slot, for a parameter whose address is taken or a struct's address),
  * the body's statements work above them (L.db), each of its scalar objects
  * takes the next register, and a return gives the result to the call's
  * register (an aggregate to a frame place, whose address it is) and goes to
  * the body's end. A call in the body keeps the caller's objects as the call
- * in place would (keep). It stays a call when the body has a label, a goto,
- * a static object or setjmp, when the function takes variable arguments or
+ * in place would (keep); a static object of the body is one, placed once
+ * (data_addr). It stays a call when the body has a label, a goto or setjmp,
+ * when the function takes variable arguments or
  * more than MAXARG, when it is INL_SELF deep in its own bodies or bodies are
  * INL_NEST deep, or when its registers would pass the deepest value; for an
  * always_inline function the second pass says so in a note.
@@ -2736,8 +2740,7 @@ inl_scan(uint32_t n, struct inl_scan *sc)
 		sc->bad = 1;
 		return 0;
 	case CA_DECL: case CA_GDECL:
-		if (S_.kind[A_.iv[n]] == CS_GLOBAL)
-			sc->bad = 1;
+		/* a static object stays one: its declaration in each body in place places it once (data_addr) */
 		if (S_.kind[A_.iv[n]] == CS_LOCAL)
 			sc->decls++;
 		return 4 + inl_scan(A_.a[n], sc);
@@ -2831,16 +2834,17 @@ inl_call(uint32_t n, int d)
 	s = (uint32_t)A_.iv[callee];
 	fn = S_.decl[s];
 	if (fn == 0 || A_.kind[fn] != CA_FUNC || (S_.inl[s] & CS_INL_NEVER) ||
-	    !(S_.inl[s] & (CS_INL_ALWAYS | CS_INL_KEYWORD)))
+	    (!(S_.inl[s] & (CS_INL_ALWAYS | CS_INL_KEYWORD)) && S_.stclass[s] != 's'))
 		return 0;
 	ft = ct_unqual(S_.ty[s]);
 	np = A_.d[fn];
 	rt = CT.base[ft];
 	regs = inl_scan(A_.a[fn], &sc);
-	if (!(S_.inl[s] & CS_INL_ALWAYS) && (S_.stclass[s] != 's' || sc.nodes > INL_SMALL))
+	if (!(S_.inl[s] & CS_INL_ALWAYS) && (S_.stclass[s] != 's' ||
+	    sc.nodes > ((S_.inl[s] & CS_INL_KEYWORD) ? INL_SMALL : INL_STATIC)))
 		return 0;
 	if (sc.bad || CT.variadic[ft] || np > MAXARG || np != A_.c[n]) {
-		inl_note(s, sc.bad ? "its body has a label, a goto, a static object or setjmp" :
+		inl_note(s, sc.bad ? "its body has a label, a goto or setjmp" :
 		    "it takes variable arguments, or more than 8");
 		return 0;
 	}

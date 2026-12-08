@@ -106,6 +106,26 @@ ALWAYS double half(double x) { return x / 2.0; }
 
 static uint64_t (*volatile twice_ptr)(uint64_t) = twice;
 
+/* static, not declared inline, small: lowered in place too */
+static int32_t sq_plus(int32_t v) { return v * v + 1; }
+
+/* a static object in a body in place: one object for every place */
+static inline int32_t *
+tally(void)
+{
+	static int32_t n;
+
+	return &n;
+}
+
+static int32_t
+tally_twice(void)
+{
+	++*tally();
+	++*tally();
+	return *tally();
+}
+
 /* objects live across a body in place that makes a call */
 static int32_t
 live_across(int32_t a)
@@ -126,7 +146,7 @@ in_loop(void)
 	return acc;
 }
 
-const int ncheck = 18;
+const int ncheck = 20;
 
 uint64_t
 check(int k)
@@ -159,6 +179,8 @@ check(int k)
 	case 15: return (uint64_t)(half(9.0) * 10);
 	case 16: return twice(twice(twice(twice(twice(twice(1))))));
 	case 17: return (uint64_t)in_loop();
+	case 18: return (uint64_t)(sq_plus(7) + sq_plus(-3));
+	case 19: tally_twice(); return (uint64_t)tally_twice();
 	}
 	return 0;
 }
