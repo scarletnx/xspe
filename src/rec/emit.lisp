@@ -121,7 +121,8 @@
        (declaim (type (simple-array u8 (,gprs)) *rec-alias* *rec-uses*)
                 (type (simple-array u8 (,aliases)) *rec-alias-regs*)
                 (type u16 *rec-gprs*)
-                (type u8 *rec-gprs-held* *rec-vgprs* *rec-gpr-bytes* *rec-pc-bytes* *rec-nalias*)
+                (type u16 *rec-gprs-held*)
+                (type u8 *rec-vgprs* *rec-gpr-bytes* *rec-pc-bytes* *rec-nalias*)
                 (type u32 *rec-gpr-base* *rec-fpr-base* *rec-pc-at* *rec-npc-at*))
        (defparameter *rec-alias* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 255)
          "guest GPR -> its host alias in this block, or 255")
@@ -133,8 +134,8 @@
          "the translated guest's alias registers")
        (defparameter *rec-nalias* ,(length first) "how many it has")
        (defparameter *rec-gprs* (rec-ngprs) "the translated guest's GPRs")
-       (defparameter *rec-gprs-held* (min (rec-ngprs) 64)
-         "the first of them host registers may hold (a bit each in *rec-dirty*), the rest in the state")
+       (defparameter *rec-gprs-held* (rec-ngprs)
+         "the first of them host registers may hold, the rest in the state")
        (defparameter *rec-vgprs* (rec-nvgprs) "the translated guest's 128-bit GPRs XMM aliases may hold")
        (defparameter *rec-gpr-bytes* (/ (rec-gpr-bits) 8) "the size of one of its GPRs")
        (defparameter *rec-gpr-base* 0 "where its GPRs start in its state")
@@ -165,7 +166,8 @@
    rec_spuenc check every emitter under it)")
 (defparameter *rec-pos* 0 "the write position in *rec-code*")
 (defparameter *rec-exit* 0 "where the block's exit sequence starts")
-(defparameter *rec-dirty* 0 "a bit per guest GPR whose alias holds a value not yet stored")
+(defparameter *rec-dirty* 0
+  "a bit per alias register (its place in *rec-alias-regs*) whose guest GPR it holds is not yet stored")
 (defparameter *rec-ntemp* 0 "scratch registers taken by the current guest instruction")
 
 (declaim (type u8 *rec-temps-max* *rec-npush*) (type (simple-array u8 (8)) *rec-push*))
@@ -780,9 +782,18 @@
   (let ((a (aref *rec-alias* g)))
     (if (/= a +no-reg+)
         (progn (rec-mov a r)
-               (setq *rec-dirty* (logior *rec-dirty* (ash 1 g))))
+               (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot a)))))
         (rec-store-gpr g r))
     nil))
+
+(defun rec-alias-slot (r)
+  "alias register R's place in *rec-alias-regs*: its bit in *rec-dirty*, which a guest of more than 64 GPRs
+   (the C bitcode's 256) could not give each of them"
+  (declare (type u8 r))
+  (let ((k 0))
+    (declare (type u8 k))
+    (dotimes (i *rec-nalias*) (when (= (aref *rec-alias-regs* i) r) (setq k i)))
+    k))
 
 ;;; ---- hot registers ---------------------------------------------------------------------------------
 
@@ -820,8 +831,9 @@
 (defun rec-flush-dirty ()
   "store the aliases whose guest register was written"
   (dotimes (g *rec-gprs-held*)
-    (when (logbitp g *rec-dirty*)
-      (rec-store-gpr g (aref *rec-alias* g))))
+    (let ((a (aref *rec-alias* g)))
+      (when (and (/= a +no-reg+) (logbitp (rec-alias-slot a) *rec-dirty*))
+        (rec-store-gpr g a))))
   (setq *rec-dirty* 0)
   (rec-vflush-dirty)
   nil)
