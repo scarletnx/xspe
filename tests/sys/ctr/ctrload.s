@@ -236,13 +236,13 @@ miiread:
         mov     r1, #0
         mov     lr, pc
         b       binread
-        ldr     r0, [r9, #0x1C0]        @ the RomFS header's size (28h), its data's place
-        ldr     r4, [r9, #(0x1C0+36)]
-        mov     r1, r4
+        ldr     r0, [r9, #0x1C0]        @ the RomFS header's size (28h), its data's place (in r5: REPORT takes r4)
+        ldr     r5, [r9, #(0x1C0+36)]
+        mov     r1, r5
         mov     r2, #0
         report  "the Mii data archive's RomFS: its header, its data"
         mov     r0, r7
-        mov     r1, r4
+        mov     r1, r5
         mov     lr, pc
         b       binread
         ldr     r0, [r9, #0x1C0]        @ CFL_Res.dat's sections (20) and version (509h)
@@ -253,17 +253,17 @@ miiread:
         svc     0x23
         pop     {r4-r7, pc}
 
-@ 32 bytes of the file session r0 at offset r1 read to r9 + 1C0h
+@ 64 bytes of the file session r0 at offset r1 read to r9 + 1C0h (a RomFS header's 28h whole)
 binread:
         push    {r4-r6, lr}
-        ldr     r2, =0x080200C2         @ Read(offset, 32; the buffer)
+        ldr     r2, =0x080200C2         @ Read(offset, 64; the buffer)
         str     r2, [r10, #0x80]
         str     r1, [r10, #0x84]
         mov     r2, #0
         str     r2, [r10, #0x88]
-        mov     r2, #32
+        mov     r2, #64
         str     r2, [r10, #0x8C]
-        ldr     r2, =(32<<4)|0xC
+        ldr     r2, =(64<<4)|0xC
         str     r2, [r10, #0x90]
         add     r2, r9, #0x1C0
         str     r2, [r10, #0x94]
