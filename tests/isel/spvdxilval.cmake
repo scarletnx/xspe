@@ -2,7 +2,7 @@
 # Translate SPIR-V -> DXIL with ctil, compare byte for byte against golden .dxo,
 # and validate with dxc -dumpbin and dxil.dll IDxcValidator when present.
 file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/out-ctil.lisp "(defvar isel::*spvdxil-out* \"${OUT}/spvdxil-ctil.dxo\")\n")
+file(WRITE ${OUT}/out-ctil.lisp "(setf (symbol-value (quote isel::*spvdxil-out*)) \"${OUT}/spvdxil-ctil.dxo\")\n")
 file(REMOVE ${OUT}/spvdxil-ctil.dxo)
 list(POP_BACK INPUT test)
 execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/out-ctil.lisp ${test}

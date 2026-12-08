@@ -2,7 +2,7 @@
 # Translate DXBC -> SPIR-V with ctil, compare byte for byte against golden .spv,
 # and validate with spirv-val --target-env vulkan1.1 when found.
 file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/out-ctil.lisp "(defvar isel::*dxbcspv-out* \"${OUT}/dxbcspv-ctil.spv\")\n")
+file(WRITE ${OUT}/out-ctil.lisp "(setf (symbol-value (quote isel::*dxbcspv-out*)) \"${OUT}/dxbcspv-ctil.spv\")\n")
 file(REMOVE ${OUT}/dxbcspv-ctil.spv)
 list(POP_BACK INPUT test)
 execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/out-ctil.lisp ${test}

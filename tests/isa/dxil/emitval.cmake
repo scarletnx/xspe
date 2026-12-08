@@ -3,7 +3,7 @@
 # byte against tests/golden/dxil_emit_val.dxo (-DACCEPT=ON writes it), and
 # validate with dxc -dumpbin and dxil.dll IDxcValidator when found.
 file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/out-ctil.lisp "(defvar isa.dxil::*dxil-out* \"${OUT}/shader-ctil.dxo\")\n")
+file(WRITE ${OUT}/out-ctil.lisp "(setf (symbol-value (quote isa.dxil::*dxil-out*)) \"${OUT}/shader-ctil.dxo\")\n")
 file(REMOVE ${OUT}/shader-ctil.dxo)
 list(POP_BACK INPUT test)
 execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/out-ctil.lisp ${test}

@@ -3,7 +3,7 @@
 # src/isa/air, validate offline with metal-readobj and llvm-dis, and run
 # val_test.m on Apple Metal 4 hardware under strict MTL_DEBUG_LAYER=1.
 file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/set-outdir.lisp "(defparameter isa.air::*air-out-dir* \"${OUT}\")\n")
+file(WRITE ${OUT}/set-outdir.lisp "(setf (symbol-value (quote isa.air::*air-out-dir*)) \"${OUT}\")\n")
 
 execute_process(COMMAND ${CTIL} --eval ${LISP} ${OUT}/set-outdir.lisp ${EMIT}
     OUTPUT_VARIABLE emit_out ERROR_VARIABLE emit_err RESULT_VARIABLE emit_rc)

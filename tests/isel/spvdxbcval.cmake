@@ -2,7 +2,7 @@
 # Translate SPIR-V -> DXBC with ctil, compare byte for byte against golden .dxbc,
 # and validate with fxc /dumpbin and d3dcompiler_47.dll D3DDisassemble when present.
 file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/out-ctil.lisp "(defvar isel::*spvdxbc-out* \"${OUT}/spvdxbc-ctil.dxbc\")\n")
+file(WRITE ${OUT}/out-ctil.lisp "(setf (symbol-value (quote isel::*spvdxbc-out*)) \"${OUT}/spvdxbc-ctil.dxbc\")\n")
 file(REMOVE ${OUT}/spvdxbc-ctil.dxbc)
 list(POP_BACK INPUT test)
 execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/out-ctil.lisp ${test}

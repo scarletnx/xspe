@@ -2,7 +2,7 @@
 # Emit strict-IEEE f32 and f16 AIR compute modules and verify exact NaN, Inf,
 # signed zero, non-contracted a*b+c, and denormal behavior on Apple GPU hardware.
 file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/set-outdir.lisp "(defparameter isa.air::*air-math-out-dir* \"${OUT}\")\n")
+file(WRITE ${OUT}/set-outdir.lisp "(setf (symbol-value (quote isa.air::*air-math-out-dir*)) \"${OUT}\")\n")
 
 execute_process(COMMAND ${CTIL} --eval ${LISP} ${OUT}/set-outdir.lisp ${GEN}
     OUTPUT_VARIABLE gen_out ERROR_VARIABLE gen_err RESULT_VARIABLE gen_rc)

@@ -3,7 +3,7 @@
 # byte against tests/golden/dxbc_emit_val.dxbc (-DACCEPT=ON writes it), and
 # validate with fxc /dumpbin and d3dcompiler_47.dll D3DDisassemble when found.
 file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/out-ctil.lisp "(defvar isa.dxbc::*dxbc-out* \"${OUT}/shader-ctil.dxbc\")\n")
+file(WRITE ${OUT}/out-ctil.lisp "(setf (symbol-value (quote isa.dxbc::*dxbc-out*)) \"${OUT}/shader-ctil.dxbc\")\n")
 file(REMOVE ${OUT}/shader-ctil.dxbc)
 list(POP_BACK INPUT test)
 execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/out-ctil.lisp ${test}
