@@ -17,6 +17,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xspe_cc_test(xcc_tree --tree tree.c)
     xspe_cc_test(xcc_refuse --tree refuse.c)
     xspe_cc_test(xcc_options "-D WIDTH=3 -DFLAG -I ${cc_t}/inc --tree" options.c)
+    # the POSIX declarations of ctil's unix path: each call a name no file defines
+    xspe_cc_test(xcc_posix "-k --bitcode" posix.c)
     foreach(target x86_64-sysv aarch64-aapcs mipsel-o32 arm-aapcs)
         string(REPLACE "-" "_" cc_target_id ${target})
         xspe_cc_test(xcc_layout_${cc_target_id} "-t ${target} --tree" layout.c)

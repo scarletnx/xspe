@@ -1,0 +1,8 @@
+undefined: opendir
+undefined: stat
+undefined: readdir
+undefined: closedir
+undefined: futimens
+undefined: getppid
+2 of 2 functions lowered, 6 names undefined
+[exit 1]

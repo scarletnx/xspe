@@ -1541,7 +1541,7 @@ static const struct {
 	    "int dup(int fd); int dup2(int a, int b); pid_t fork(void); "
 	    "int execv(const char *p, char *const a[]); "
 	    "int execvp(const char *f, char *const a[]); "
-	    "_Noreturn void _exit(int s); pid_t getpid(void); "
+	    "_Noreturn void _exit(int s); pid_t getpid(void); pid_t getppid(void); "
 	    "int isatty(int fd); int access(const char *p, int m); "
 	    "int unlink(const char *p); int rmdir(const char *p); "
 	    "int chdir(const char *p); char *getcwd(char *b, size_t n); "
@@ -1594,12 +1594,20 @@ static const struct {
 	    "long __unused[3]; }; "
 	    "int stat(const char *restrict p, struct stat *restrict b); "
 	    "int fstat(int fd, struct stat *b); int mkdir(const char *p, mode_t m); "
-	    "mode_t umask(mode_t m);\n"
+	    "mode_t umask(mode_t m); int futimens(int fd, const struct timespec t[2]);\n"
+	    "#define st_atime st_atim.tv_sec\n#define st_mtime st_mtim.tv_sec\n"
+	    "#define st_ctime st_ctim.tv_sec\n"
 	    "#define S_IFMT 0170000\n#define S_IFDIR 0040000\n"
 	    "#define S_IFREG 0100000\n#define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)\n"
 	    "#define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)\n"
 	    "#define S_IRWXU 0700\n#define S_IRUSR 0400\n#define S_IWUSR 0200\n"
 	    "#define S_IXUSR 0100\n"},
+	{"dirent.h",
+	    "#include <sys/types.h>\n"
+	    "typedef struct __dirstream DIR; "
+	    "struct dirent { ino_t d_ino; off_t d_off; unsigned short d_reclen; "
+	    "unsigned char d_type; char d_name[256]; }; "
+	    "DIR *opendir(const char *p); struct dirent *readdir(DIR *d); int closedir(DIR *d);\n"},
 	{"sys/wait.h",
 	    "#include <sys/types.h>\n"
 	    "pid_t wait(int *s); pid_t waitpid(pid_t p, int *s, int o);\n"
