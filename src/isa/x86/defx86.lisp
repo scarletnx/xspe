@@ -87,7 +87,7 @@
   ;; EVEX set and VEX not; its pp, map, W, LIG (EVEX's LLIG) are VEX's fields; EVEXB its EVEX.b and RC the
   ;; EVEX.RC (EVEX.L'L) of its embedded rounding: 0 RN, 1 RD, 2 RU, 3 RZ (Table 2-38)
   ;; REGCLS, RMCLS and VVVVCLS the class of the register each of those roles takes (a +r opcode's is RMCLS),
-  ;; 0 for none: what the emitter checks a register number against (enc.lisp, X86-FITS)
+  ;; 0 for none: what the emitter checks a register number against (encfit.lisp, X86-UNFIT-P)
   (defparameter *x86-enc-fields*
     '((opc 8 0) (map 2 8) (p66 1 10) (rep 2 11) (rexw 1 13) (vex 1 14) (vexl 1 15) (pp 2 16)
       (vexw 1 18) (modrm 4 19) (plusr 1 23) (imm 4 24) (imm2 4 28) (extra 9 32) (byte 1 41)
