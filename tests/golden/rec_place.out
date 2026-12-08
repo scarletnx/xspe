@@ -1,3 +1,16 @@
+rec spu fa: covered by isel, no variant fits the map's 16 scratch XMM (needs 22) and an instruction's 96 pool reads (needs 142): interpreted
+rec spu fs: covered by isel, no variant fits the map's 16 scratch XMM (needs 22) and an instruction's 96 pool reads (needs 144): interpreted
+rec spu fm: covered by isel, no variant fits the map's 16 scratch XMM (needs 22) and an instruction's 96 pool reads (needs 132): interpreted
+rec spu fma: covered by isel, no variant fits the map's 16 scratch XMM (needs 25) and an instruction's 96 pool reads (needs 178): interpreted
+rec spu fms: covered by isel, no variant fits the map's 16 scratch XMM (needs 25) and an instruction's 96 pool reads (needs 180): interpreted
+rec spu fnms: covered by isel, no variant fits the map's 16 scratch XMM (needs 25) and an instruction's 96 pool reads (needs 180): interpreted
+rec spu dfa: covered by isel, no variant fits the map's 8 general scratch registers (needs 22): interpreted
+rec spu dfs: covered by isel, no variant fits the map's 8 general scratch registers (needs 22): interpreted
+rec spu dfm: covered by isel, no variant fits the map's 8 general scratch registers (needs 21): interpreted
+rec spu dfma: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 17): interpreted
+rec spu dfms: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 17): interpreted
+rec spu dfnms: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 18): interpreted
+rec spu dfnma: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 18): interpreted
 an interpreter call: 3927 units
 a x86 4304 gpu 4006
 ah x86 4304 gpu -
@@ -22,7 +35,7 @@ mpyh x86 4930 gpu -
 mpys x86 4930 gpu -
 mpyhh x86 4930 gpu -
 mpyhha x86 4930 gpu -
-mpyhhu x86 4930 gpu -
+mpyhhu x86 4930 gpu 28026
 mpyhhau x86 4930 gpu -
 clz x86 4554 gpu -
 cntb x86 4554 gpu -
@@ -138,13 +151,13 @@ cflts x86 4933 gpu -
 cfltu x86 4933 gpu -
 csflt x86 4932 gpu -
 cuflt x86 4932 gpu -
-dfa x86 4930 gpu -
-dfs x86 4930 gpu -
-dfm x86 4930 gpu -
-dfma x86 4930 gpu -
-dfms x86 4930 gpu -
-dfnms x86 4930 gpu -
-dfnma x86 4930 gpu -
+dfa x86 4430 gpu -
+dfs x86 4430 gpu -
+dfm x86 4431 gpu -
+dfma x86 4431 gpu -
+dfms x86 4431 gpu -
+dfnms x86 4431 gpu -
+dfnma x86 4431 gpu -
 fesd x86 4931 gpu -
 frds x86 4931 gpu -
 fscrrd x86 4304 gpu -
@@ -193,7 +206,7 @@ mtspr x86 4304 gpu -
 rdch x86 4304 gpu -
 wrch x86 4304 gpu -
 rchcnt x86 4304 gpu -
-spu: 194 instructions, 28 with a GPU price
+spu: 194 instructions, 29 with a GPU price
 byte loop, 10 words, 1 instances:
 place: program at 04C00, 10 instructions in 2 blocks: x86 44038, not on the gpu: lqd at 04C00: x86
   window 4096 bytes, gpu cheaper: 0
