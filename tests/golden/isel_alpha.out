@@ -88,8 +88,8 @@ srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
 sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
 amask [1001] (%1 amask (reg rb)) when (/= rc 31) verified 50/50
-amask.i [1001] (%1 amask.i lit) when (/= rc 31) verified 50/50
-implver [1001] (%1 implver) when (/= rc 31) verified 50/50
+amask.i [1001] (leaf (wrap 64 (logandc2 lit 4871))) when (/= rc 31) verified 50/50
+implver [1001] (leaf 2) when (/= rc 31) verified 50/50
 lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
 ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
 ldl [1005] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
@@ -260,6 +260,8 @@ srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
 sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
 amask [1001] (%1 andnot.i (reg rb) 0) when (/= rc 31) verified 50/50
+amask.i [1001] (leaf (wrap 64 (logandc2 lit 0))) when (/= rc 31) verified 50/50
+implver [1001] (leaf 0) when (/= rc 31) verified 50/50
 lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
 ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
 ldl [1005] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
@@ -334,8 +336,8 @@ ldf [1005] (%1 ldf (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+
 stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
 ldg [1005] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
 stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
-ev4: 153 instructions with one register result or a store, 151 covered
-not covered: amask.i implver
+ev4: 153 instructions with one register result or a store, 153 covered
+not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
 ev56 -> ev67: 180 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -415,6 +417,8 @@ srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
 sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
 amask [1001] (%1 andnot.i (reg rb) 1) when (/= rc 31) verified 50/50
+amask.i [1001] (leaf (wrap 64 (logandc2 lit 1))) when (/= rc 31) verified 50/50
+implver [1001] (leaf 1) when (/= rc 31) verified 50/50
 lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
 ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
 ldl [1005] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
@@ -495,8 +499,8 @@ ldf [1005] (%1 ldf (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+
 stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
 ldg [1005] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
 stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
-ev56: 159 instructions with one register result or a store, 157 covered
-not covered: amask.i implver
+ev56: 159 instructions with one register result or a store, 159 covered
+not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
 ev5 -> ev5: 153 ev5 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -576,8 +580,8 @@ srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
 sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
 amask [1001] (%1 andnot.i (reg rb) 0) when (/= rc 31) verified 50/50
-amask.i [1001] (%1 amask.i lit) when (/= rc 31) verified 50/50
-implver [1001] (%1 implver) when (/= rc 31) verified 50/50
+amask.i [1001] (leaf (wrap 64 (logandc2 lit 0))) when (/= rc 31) verified 50/50
+implver [1001] (leaf 1) when (/= rc 31) verified 50/50
 lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
 ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
 ldl [1004] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50

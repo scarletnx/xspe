@@ -42,7 +42,7 @@
      store: (name cost plan dest guards traps), cost and plan nil when the
      tiles of model HOST cover none"
     (with-insn-canon-memo
-      (insn-pair-tilings guest (alpha-host host) :result #'alpha-guest-result :uwidth t)))
+      (insn-pair-tilings guest (alpha-host host) :result #'alpha-guest-result :uwidth t :static-fields t)))
 
   (defun verify-alpha (guest host name plan dest traps samples)
     "VERIFY-INSN-PAIR of GUEST instruction NAME's PLAN on HOST"
@@ -77,7 +77,7 @@
         (when (second x)
           (let ((i (find-insn guest (first x))))
             (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ unless~{ ~(~A~)~}~]~:[~; lock not covered~]~:[~; fpcr not covered~]~@[ verified ~A~]~%"
-                    (first x) (second x) (plan-ssa (third x)) (fifth x)
+                    (first x) (second x) (or (plan-ssa (third x)) (list (third x))) (fifth x)
                     (mapcar (lambda (tr) (if (and (consp tr) (eq (car tr) 'b2i)) (second tr) tr)) (sixth x))
                     (member :lock (nth-value 3 (alpha-insn-result i)))
                     (member :fpcr (nth-value 3 (alpha-insn-result i)))

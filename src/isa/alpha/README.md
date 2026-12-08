@@ -82,15 +82,19 @@ leaves the destination UNPREDICTABLE, written as `(undefined 64)`.
   plus the latency, from the same tables (not core's generic CPU model).
 
 - Tiles: `src/isel/alpha.lisp` takes each instruction's one write from
-  its semantics (`symexec`). The cycle counter's write and a store's
-  clearing of the lock fall away from it as clobbers (`:pcc`, `:lock`).
+  its semantics (`symexec`). The cycle counter's write, a store's
+  clearing of the lock and an FP operation's FPCR bits fall away from it
+  as clobbers (`:pcc`, `:lock`, `:fpcr`); the F registers are the
+  matcher's second register class.
+- Constants: a value of the instruction's fields alone (IMPLVER's, AMASK's
+  of another model) is a leaf the translator loads from R31, priced as
+  LDA, LDAH and LDA, or the five instructions of a 64-bit value
+  (`alpha-leaf-p`, `alpha-leaf-cost`).
 - The pair Alpha -> Alpha: `src/isel/alphaalpha.lisp`, test `isel_alpha`
   (EV67 on itself, EV4 and EV56 on EV67, EV5 on itself).
 
-Gaps: no FP instruction is a tile (F is not a GPR class of the matcher,
-and an FP operation also writes FPCR and the trap state). A /V
-instruction on a model before EV6 holds its trap in the shadow and is
-no tile. There is no Alpha recompiler back end (`src/rec`) and no
+Gaps: a /V instruction on a model before EV6 holds its trap in the
+shadow and is no tile. There is no Alpha recompiler back end (`src/rec`) and no
 `XSPE_HOST=alpha` build.
 
 ## HLE and LLE
