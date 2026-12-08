@@ -4,6 +4,7 @@
 
 * [Building](#building)
   * [The binary's name](#the-binarys-name)
+  * [The kit's compiler](#the-kits-compiler)
 * [Usage](#usage)
 * [Mode, time and guest threads](#mode-time-and-guest-threads)
 * [Options of every machine](#options-of-every-machine)
@@ -125,6 +126,29 @@ Vulkan limits are build-time constants (`XSPE_VK_LIMITS=device|spec`,
 `<build>/gen/vklimits.{lisp,h}`). In a `device` build the binary opens
 the GPU the limits were taken from (`XSPE_VK_GPU`); `KIT_VK_DEVICE` still
 overrides it. Copy a binary only to a system with the same CPU and GPU.
+
+### The kit's compiler
+
+`XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`):
+
+| Value | What compiles kit.c |
+|---|---|
+| `cc` (the default) | the build's C compiler (`CMAKE_C_COMPILER`) |
+| `xcc` | `tools/xcc --native --exe` into an image of the C bitcode, then `tools/cbcaot` into an object of its blocks, linked in kit.c's place with the runtime's library (`cbcaot_lib`) |
+
+With `xcc` the resolutes are still compiled by the build's C compiler, and
+the binary keeps its name, so every test of the tree runs on the kit that
+xcc built. It needs `-DXSPE_BUILD_XCC=ON`, and runs where `tools/cbcaot`
+builds: x86-64 with the unix resolute. The configure refuses the rest,
+naming the value given: `XSPE_KIT_CC=gcc is not one of: cc (the build's C
+compiler, ...), xcc (tools/xcc and tools/cbcaot)`, `XSPE_KIT_CC=xcc needs
+-DXSPE_BUILD_XCC=ON (given OFF)`, and `XSPE_KIT_CC=xcc needs tools/cbcaot,
+which builds on x86-64 with the unix resolute; this build is aarch64,
+XSPE_PLATFORM=unix` (`kit_cc_*` in `tests/xcc/kitcc.cmake`).
+
+```sh
+cmake -S . -B build-xcc -G Ninja -DXSPE_BUILD_XCC=ON -DXSPE_KIT_CC=xcc && cmake --build build-xcc --target kit
+```
 
 ## Usage
 

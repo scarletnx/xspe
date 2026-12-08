@@ -310,6 +310,17 @@ process ends with status 3. `xcc_aotlib` and `xcc_aotlib_noway` test both.
 Each function's blocks have a local symbol, `NAME.cbc` at its entry's block,
 so that perf and gdb name the C function a sample or a frame is in.
 
+## A kit built by xcc
+
+`-DXSPE_KIT_CC=xcc` (with `-DXSPE_BUILD_XCC=ON`, docs/run.md "The kit's
+compiler") builds the emulator binary this way: `cmake/kitcc-aot.cmake`
+runs `xcc --native --exe` on the tree's kit.c, with the definitions and
+include directories the C compiler would have given it, then `cbcaot` on
+the image; the object links in kit.c's place with `cbcaot_lib` and the
+resolutes. The resolute's `main` calls the image's `kit_main` through its
+thunk, as `xcc_aotlib` does. `xcc_kitc` checks that a tree's kit.c lowers
+both ways, the plain one and `--native`.
+
 ## Not done
 
 - Each item that the lowering refuses. Liveness is by position in the text,

@@ -29,6 +29,8 @@ if(NOT xspe_kit_model)
 endif()
 string(TOLOWER "${XSPE_PREFIX}.${XSPE_MACHINE}.${xspe_kit_model}.${XSPE_MODE}" XSPE_KIT_NAME)
 set(xspe_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
+# the compiler of kit.c: the build's (cc) or tools/xcc with tools/cbcaot (xcc)
+include(${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 
 find_path(XSPE_VULKAN_INCLUDE vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include")
 if(WIN32)
@@ -271,7 +273,25 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     else()
         set(xspe_os_rt ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/net.c)
     endif()
-    add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_os_rt} ${xspe_gpu_rt})
+    if(XSPE_KIT_CC STREQUAL "xcc")
+        # kit.c by xcc and cbcaot (cmake/kitcc-aot.cmake): the object of its image's blocks in its place, made
+        # with the definitions and include directories the C compiler would have given it
+        set(kit_aot ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.aot.o)
+        file(GLOB kit_rt_headers ${xspe_rt}/*/*.h)
+        add_custom_command(OUTPUT ${kit_aot}
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> -DKITC=${kit_c}
+                -DIMAGE=${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.img -DOUT=${kit_aot}
+                "-DDEFS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},COMPILE_DEFINITIONS>,|>"
+                "-DINCS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>"
+                -P ${PROJECT_SOURCE_DIR}/cmake/kitcc-aot.cmake
+            DEPENDS xcc cbcaot ${kit_c} ${kit_rt_headers} ${PROJECT_SOURCE_DIR}/cmake/kitcc-aot.cmake
+            COMMENT "xcc and cbcaot: the ${XSPE_MACHINE} machine's C to an object"
+            VERBATIM)
+        add_executable(${XSPE_PREFIX} ${kit_aot} ${xspe_os_rt} ${xspe_gpu_rt})
+        target_link_libraries(${XSPE_PREFIX} PRIVATE cbcaot_lib)
+    else()
+        add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_os_rt} ${xspe_gpu_rt})
+    endif()
     set_target_properties(${XSPE_PREFIX} PROPERTIES OUTPUT_NAME ${XSPE_KIT_NAME})
     # Through ccache (cmake/ccache.cmake), kit.c's compile names no path outside the build tree: the resolutes'
     # headers by a link in the tree, so that the object is the same compilation in every tree whose kit.c

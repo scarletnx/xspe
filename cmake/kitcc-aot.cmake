@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The kit's C by xcc (XSPE_KIT_CC=xcc, cmake/kitcc.cmake): KITC by xcc --native --exe, with the kit's compile
+# definitions and include directories, into the image IMAGE; IMAGE by cbcaot into the object OUT, which links
+# in kit.c's place. Each step that fails stops the build with what it said.
+# cmake -DXCC=... -DCBCAOT=... -DKITC=kit.c -DIMAGE=kit.img -DOUT=kit.aot.o -DDEFS="A|B=1|..." -DINCS="dir|..."
+#       -P kitcc-aot.cmake
+string(REPLACE "|" ";" defs "${DEFS}")
+string(REPLACE "|" ";" incs "${INCS}")
+set(args)
+foreach(d ${defs})
+    list(APPEND args -D ${d})
+endforeach()
+foreach(i ${incs})
+    list(APPEND args -I ${i})
+endforeach()
+execute_process(COMMAND ${XCC} --native --exe ${IMAGE} ${args} ${KITC} RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc --native --exe on ${KITC} ended with ${rc}:\n${err}")
+endif()
+if(err)
+    message("${err}")
+endif()
+execute_process(COMMAND ${CBCAOT} ${IMAGE} OUTPUT_FILE ${OUT}.part RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    file(REMOVE ${OUT}.part)
+    message(FATAL_ERROR "cbcaot on ${IMAGE} ended with ${rc}:\n${err}")
+endif()
+if(err)
+    message("${err}")
+endif()
+file(RENAME ${OUT}.part ${OUT})
