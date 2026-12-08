@@ -14,6 +14,7 @@ no IPC. The behaviour is ScarletNX's `src/nx/hle/filesystem/fs.c` and
 | `host.lisp` | the platform's file system (the `host-fs-` interfaces, as the PS3's lv2 declares them, and `host-fs-name-max`), with a reference in memory for the tests |
 | `path.lisp` | fs's results; a guest's path read from its buffer and normalized (separators, `.`, `..`, the refusals) into one of two slots |
 | `romfs.lisp` | the game's RomFS: a dump's, decrypted from its NCA as it is read (src/sys/horizon/loader/dump.lisp), its folder's `romfs.bin` read in place, or an image made from its `romfs/` folder (the header and tables in the staging area, sized when the folder is read; each file's data read from its host file) |
+| `sysdata.lisp` | the system data a program opens by its id (fsp-srv's OpenDataStorageByDataId): the MiiModel (0100000000000802, `src/lib/mii`'s six files) in a RomFS image made at its first open, any other id an archive with no file |
 | `files.lisp` | the file systems of folders: the saves (`/nx/save/<title>/<kind>`) and the SD card (`/nx/sdmc`) below the platform's file system root, their open files and directories |
 
 The RomFS's tables are sized when its folder is read: a first walk counts
