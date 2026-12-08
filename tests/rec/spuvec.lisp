@@ -167,7 +167,8 @@
   ;; the interpreter)
   (defparameter *first-sample*
     (mapcar (lambda (n) (list n 'isa.spu::rb 0))
-            '(isa.spu::iret isa.spu::bi isa.spu::bisl isa.spu::biz isa.spu::binz isa.spu::bihz isa.spu::bihnz)))
+            '(isa.spu::iret isa.spu::bi isa.spu::bisl isa.spu::bisled isa.spu::biz isa.spu::binz isa.spu::bihz
+              isa.spu::bihnz)))
   (defun word (name k)
     "the K-th sample word of instruction NAME: random fields; in the third
      sample every register field is one register"

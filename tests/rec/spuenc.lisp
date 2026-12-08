@@ -62,22 +62,51 @@
                          (list (second op) (third op) 'isa.x86::movzx.r32.r/m8)
                          (list (second op) (third op))))
                     ((and (consp op) (member (car op) '(:mem :smem))) (list (second op)))
+                    ;; a result in an implicit register: its form (RAX and RDX moved around it)
+                    ((and (consp op) (eq (car op) :out)) (list (second op)))
+                    ;; one form's carry or overflow: the form, SETB or SETO, MOVZX
+                    ((and (consp op) (eq (car op) :cfout1))
+                     (list (second op) 'isa.x86::setb.r/m8 'isa.x86::movzx.r32.r/m8))
+                    ((and (consp op) (eq (car op) :ofout1))
+                     (list (second op) 'isa.x86::seto.r/m8 'isa.x86::movzx.r32.r/m8))
+                    ;; a scalar float form on general registers (the doubles' directed roundings): each float
+                    ;; operand's move into an XMM register, the form, the result's move out
+                    ((and (consp op) (eq (car op) :xmm))
+                     (let ((tile (isel::x86-tile-of op)))
+                       (append (loop for w in (getf tile :widths)
+                                     when w collect (if (= w 64) 'isa.x86::vmovq.xmm.r64/m64 'isa.x86::vmovd.xmm.r32/m32))
+                               (list (second op)
+                                     (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)))))
                     ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
                     (t (list op))))
             ops)))
 
+;; a seeded variant's way to the interpreter when its seed does not hold (the doubles' rounding modes: gen.lisp,
+;; SEEDED-EMIT), after its plans
+(defvar *seed-forms* '(isa.x86::jmp.rel32 isa.x86::push.r64 isa.x86::pop.r64 isa.x86::mov.r64.imm64
+                       isa.x86::mov.r32.imm32 isa.x86::call.r/m64 isa.x86::test.r/m8.r8 isa.x86::je.rel8
+                       isa.x86::add.r/m32.imm32 isa.x86::mov.r/m64.r64 isa.x86::mov.r/m32.imm32 isa.x86::jmp.rel8))
+
 (defun check-plan (name forms)
   "are FORMS NAME's plans' forms in order, with only moves between (some of
-   them, with a static choice)?"
+   them, with a static choice; a seeded variant: its seed's test and jump
+   first, its interpreter's way after)?"
   (let* ((want (plan-forms name)) (got (mapcar #'first forms))
          (has-call (find :call (third (second (assoc name *tilings*))) :key #'caar))
-         (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*))))))
+         (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*)))))
+         (seeded (some #'isel::seed-guard-p (second (second (assoc name *tilings*))))))
+    (when seeded
+      (unless (and (eq (first got) 'isa.x86::test.r/m32.imm32)
+                   (member (second got) '(isa.x86::jne.rel32 isa.x86::je.rel32)))
+        (return-from check-plan nil))
+      (setq got (cddr got)))
     (loop for g in got
           do (cond ((and want (eq g (car want))) (pop want))
                    ((member g *moves*))
                    ((and has-call (member g *call-seq*)))
                    ((and (null want) (member g *hook-call*)))
                    ((and static (member g want)) (setq want (cdr (member g want))))
+                   ((and seeded (null want) (member g *seed-forms*)))
                    (t (return-from check-plan nil))))
     (or static (null want))))
 

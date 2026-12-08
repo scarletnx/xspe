@@ -193,14 +193,15 @@
           ;; that NaN), frB and frC both NaNs (the PowerPC's result is frB's, x86's its second factor's), a
           ;; sum only one rounding gets right ((1 + 2^-52)^2 - (1 + 2^-51) is 2^-104; with the product
           ;; rounded first, 0), a subtract form's NaN frB kept as it is, the negated forms (a NaN stays, an
-          ;; exact zero's sign flips), the single forms, the root of a negative, of +infinity and of zero
+          ;; exact zero's sign flips), the single forms (the negated ones through the spill area where
+          ;; their plans pass the map), the root of a negative, of +infinity and of zero
           (append '((mtfsfi 7 0))
                   (fp-constants '(#x7FF0000000000000 0 #x7FF8000000000042 #xFFF8000000000123 #x3FF0000000000000
                                   #x3FF0000000000001 #xBFF0000000000002 #xC000000000000000))
                   '((fmadd 11 1 2 5) (fmadd 12 1 2 3) (fmadd 13 5 4 3) (fmadd 14 6 6 7) (fmsub 15 6 6 7)
                     (fmsub 16 5 5 3) (fnmadd 17 5 5 5) (fnmadd 18 5 5 3) (fnmsub 19 5 5 5) (fmadds 20 6 6 7)
                     (fnmsubs 21 5 5 5) (fmadds 22 5 4 3) (fsqrt 23 8) (fsqrt 24 1) (fsqrts 25 6) (frsp 26 6)
-                    (frsp 27 4) (fsqrt 28 2))))))
+                    (frsp 27 4) (fsqrt 28 2) (fnmadds 29 6 6 7) (fnmsubs 30 6 6 7))))))
 
 (defmacro define-programs ()
   (let* ((main (all-programs))

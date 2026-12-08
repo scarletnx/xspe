@@ -340,6 +340,16 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         ${rec_t}/spuglue.lisp ${rec_t}/spuvec.lisp)
     # its search (spufloat.lisp, PAIR-SEARCH)
     xspe_search_fixture(rec_spuvecf_search TESTS rec_spuvecf INPUT ${rec_spuf_search})
+    # the singles again with no build model (the FPSCR's flags kept, as an lle build keeps them): their plans hold
+    # more XMM than the map's scratch and read the pool more often than an instruction's share, so they run
+    # through the state's spill area (src/rec/vec.lisp)
+    set(rec_spufl_search ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_t}/spufloat.lisp)
+    xspe_lower_run(rec_spuvecfl rec_spuvecfl ${rec_spufl_search}
+        ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp
+        ${rec_core}/emit.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_core}/gen.lisp ${rec_core}/guest.lisp
+        ${rec_t}/spuglue.lisp ${rec_t}/spuvec.lisp)
+    xspe_search_fixture(rec_spuvecfl_search TESTS rec_spuvecfl INPUT ${rec_spufl_search})
     # the same on the double-precision instructions alone, in an hle build: each on every pair of edge doublewords,
     # to nearest natively and, the arithmetic, with the FPSCR's modes toward zero (the seed's test, the interpreter); the
     # model with the optional compares and dftsv (pxc8i), so that theirs are proved too
