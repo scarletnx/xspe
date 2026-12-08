@@ -7,3 +7,4 @@ vex mov vmovdqa.xmm.xmm/m128: a form
 sse load movdqu.xmm.xmm/m128: a form
 sse store movdqu.xmm/m128.xmm: a form
 sse mov movdqa.xmm.xmm/m128: a form
+[exit 0]

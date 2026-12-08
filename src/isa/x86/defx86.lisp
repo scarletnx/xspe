@@ -271,6 +271,11 @@
   (defun find-x86-form (name &optional (mode (x86-mode)))
     (or (gethash name (x86-mode-forms mode)) (error "unknown x86 form ~S" name)))
 
+  (defun x86-form-named (name &optional (mode (x86-mode)))
+    "the form NAME names in MODE, or nil: NAME read in any package, as a recompiler's form names are read in its
+     own (X86-FORM-INDEX)"
+    (gethash (intern (symbol-name name) :isa.x86) (x86-mode-forms mode)))
+
   (defun x86-form-list (&optional (mode (x86-mode))) (reverse (x86-mode-list mode)))
 
   (defun x86-body-symbols (form written all)

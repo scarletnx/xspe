@@ -35,7 +35,7 @@
 (defmacro x86-form-index (name)
   "the index of form NAME, a constant; NAME may be read in any package"
   (let ((n (if (and (consp name) (eq (car name) 'quote)) (second name) name)))
-    (x86f-index (find-x86-form (intern (symbol-name n) :isa.x86)))))
+    (x86f-index (or (x86-form-named n) (error "unknown x86 form ~S" n)))))
 
 (defmacro define-x86-tables ()
   '(define-x86-mode-tables x86-form-list *x86-enc* *x86-names* *x86-name-at* +x86-forms+))

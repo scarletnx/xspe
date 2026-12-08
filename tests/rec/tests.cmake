@@ -214,14 +214,12 @@ block(PROPAGATE rec_x86)
 endblock()
 set(rec_lisp_pinned ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${isel_ppu_plans} ${rec_x86})
 xspe_eval_test(rec_enc ${rec_lisp_pinned} ${rec_t}/enc.lisp)
-# each host's 128-bit moves name forms the x86 description has (vec.lisp)
-xspe_eval_test(rec_vmoves ${rec_lisp_pinned} ${rec_t}/vmoves.lisp)
 # each SPU instruction's price on the CPU host and on the GPU, and programs
 # priced whole at a job chain's parallelism (place.lisp), in the
 # pinned selection: the prices are the same on any building CPU
 xspe_eval_test(rec_place ${rec_lisp_pinned} ${rec_t}/place.lisp)
-# the SPU plan search these three share (src/rec/spux86.lisp's define-rec-guest, in the pinned selection)
-xspe_search_fixture(rec_search_pinned TESTS rec_enc rec_vmoves rec_place INPUT ${rec_lisp_pinned})
+# the SPU plan search these two share (src/rec/spux86.lisp's define-rec-guest, in the pinned selection)
+xspe_search_fixture(rec_search_pinned TESTS rec_enc rec_place INPUT ${rec_lisp_pinned})
 # the refusals below, on every host: the pinned selection in the build's mode (gen/build.lisp), whose warnings come
 # before them as they come before the kit's
 set(rec_lisp_pinned_mode ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86}
@@ -253,6 +251,10 @@ set(rec_spu_full ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
 xspe_eval_test(rec_spuchan ${rec_spu_full} ${rec_t}/spuchan.lisp)
 # its SPU plan search (src/rec/spux86.lisp's define-rec-guest)
 xspe_search_fixture(rec_spuchan_search TESTS rec_spuchan INPUT ${rec_spu_full})
+# each host's 128-bit moves name forms the x86 description has (vec.lisp)
+xspe_eval_test(rec_vmoves ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
+    ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp
+    ${rec_t}/vmoves.lisp)
 # a full constant pool stops the run with its counts
 xspe_eval_test(rec_poolfull ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp
