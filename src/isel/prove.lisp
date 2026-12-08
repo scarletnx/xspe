@@ -1077,8 +1077,10 @@
           (when case (pushnew case *prove-exact* :test #'string=))
           (return-from blast-float (blast alt env nil))))
       (case op
-        ;; an integer operand is no float: only its exact spellings (above) are known
-        ((int-to-f fcvt-to-int) (unprovable "a conversion with no exact spelling" x))
+        ;; an integer converted: a function of the integer (BLAST-INT-TO-F); a float converted to an
+        ;; integer, only its exact spellings (above) are known
+        (int-to-f (blast-int-to-f x env w))
+        (fcvt-to-int (unprovable "a conversion with no exact spelling" x))
         (fneg (let ((v (blast (third x) env w)))
                 (bv-make (1+ w) (lambda (i) (cond ((= i (1- w)) (logxor 1 (bv-bit v i))) ((< i w) (bv-bit v i)) (t 0))))))
         (fabs (let ((v (blast (third x) env w)))
@@ -1147,6 +1149,22 @@
                             (t (bv-mux other (bv-input rw) result nil)))))
              (push (list key operands result *prove-host* out other) *prove-floats*)
              out)))))))
+
+  (defun blast-int-to-f (x env w)
+    "(int-to-f FMT MODE V), an integer converted to a float, as a float operation (BLAST-FLOAT): a function of
+     V's value, read as a 65-bit two's complement integer so that a signed source and an unsigned one of
+     the same bits are other operands, one input per application (FLOAT-ACKERMANN); its result W bits and
+     no NaN, on either side (IEEE 754, 5.4.1: every integer converts to a number)"
+    (let* ((operand (bv-low (blast (fourth x) env 65) 65))
+           (key (list 'int-to-f (second x) (third x)))
+           (same (find-if (lambda (e) (and (equal (first e) key) (eq (fourth e) *prove-host*)
+                                           (lits-equal (first (second e)) operand)))
+                          *prove-floats*)))
+      (when same (return-from blast-int-to-f (fifth same)))
+      (let ((result (bv-input w)))
+        (push (logxor 1 (bv-fnan result w)) *prove-float-facts*)
+        (push (list key (list operand) result *prove-host* result 0) *prove-floats*)
+        result)))
 
   (defun blast-fcvt (x env)
     "(fcvt TO FROM MODE A), a conversion between formats, as a float operation (BLAST-FLOAT): a function

@@ -94,6 +94,10 @@ fdiv32 [3020] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::DIVSS.XMM.XMM/M32) (:REG IS
 fdiv64 [5023] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::DIVSD.XMM.XMM/M64) (:REG ISA.CBC::RA) (:REG ISA.CBC::RB)) verified 64/64
 fsqrt32 [5024] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::SQRTSS.XMM.XMM/M32) (:REG ISA.CBC::RA)) verified 64/64
 fsqrt64 [9030] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::SQRTSD.XMM.XMM/M64) (:REG ISA.CBC::RA)) verified 64/64
+itof32 [1385] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::CVTSI2SS.XMM.R/M64) (:REG ISA.CBC::RA)) verified 64/64
+itof64 [1385] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::CVTSI2SD.XMM.R/M64) (:REG ISA.CBC::RA)) verified 64/64
+utof32 [1385] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::VCVTUSI2SS.XMM.XMM.R64.RN-SAE) (:REG ISA.CBC::RA)) verified 64/64
+utof64 [1385] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::VCVTUSI2SD.XMM.XMM.R64.RN-SAE) (:REG ISA.CBC::RA)) verified 64/64
 lda8 [382] (:GPR ISA.CBC::RD): (%1 (:SMEM ISA.X86::MOVZX.R32.R/M8) (:REG ISA.CBC::RA) :WIDE) verified 64/64
 lda16 [382] (:GPR ISA.CBC::RD): (%1 (:SMEM ISA.X86::MOVZX.R32.R/M16) (:REG ISA.CBC::RA) :WIDE) verified 64/64
 lda32 [382] (:GPR ISA.CBC::RD): (%1 (:SMEM ISA.X86::MOV.R32.R/M32) (:REG ISA.CBC::RA) :WIDE) verified 64/64
@@ -123,8 +127,8 @@ amoxchg16 [884] (:STORE): (%2 (:SMEM ISA.X86::MOV.R/M16.R16) (:REG ISA.CBC::RB) 
 amoxchg32 [884] (:STORE): (%2 (:SMEM ISA.X86::MOV.R/M32.R32) (:REG ISA.CBC::RB) (:REG ISA.CBC::RA) :WIDE) (:GPR ISA.CBC::RD): (%1 (:SMEM ISA.X86::MOV.R32.R/M32) (:REG ISA.CBC::RA) :WIDE) verified 64/64
 amoxchg64 [884] (:STORE): (%2 (:SMEM ISA.X86::MOV.R/M64.R64) (:REG ISA.CBC::RB) (:REG ISA.CBC::RA) :WIDE) (:GPR ISA.CBC::RD): (%1 (:SMEM ISA.X86::MOV.R64.R/M64) (:REG ISA.CBC::RA) :WIDE) verified 64/64
 fence [0] verified 64/64
-cbc: 165 instructions, 124 with native code
-not native: divu8 divu16 divu32 divu64 divs8 divs16 divs32 divs64 remu8 remu16 remu32 remu64 rems8 rems16 rems32 rems64 halt feq32 feq64 fne32 fne64 flt32 flt64 fle32 fle64 fcvt32 fcvt64 itof32 itof64 utof32 utof64 ftoi32 ftoi64 ftou32 ftou64 sys cas8 cas16 cas32 cas64 hcall
+cbc: 165 instructions, 128 with native code
+not native: divu8 divu16 divu32 divu64 divs8 divs16 divs32 divs64 remu8 remu16 remu32 remu64 rems8 rems16 rems32 rems64 halt feq32 feq64 fne32 fne64 flt32 flt64 fle32 fle64 fcvt32 fcvt64 ftoi32 ftoi64 ftou32 ftou64 sys cas8 cas16 cas32 cas64 hcall
 add8: proved
 add16: proved
 add32: proved
@@ -220,6 +224,10 @@ fdiv32: proved, a host float result may be a NaN
 fdiv64: proved, a host float result may be a NaN
 fsqrt32: proved, a host float result may be a NaN
 fsqrt64: proved, a host float result may be a NaN, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
+itof32: proved, host float results no NaN
+itof64: proved, host float results no NaN
+utof32: proved, host float results no NaN
+utof64: proved, host float results no NaN
 lda8: proved
 lda16: proved
 lda32: proved
@@ -249,6 +257,6 @@ amoxchg16: proved
 amoxchg32: proved
 amoxchg64: proved
 fence: proved
-cbc -> x86-64: 124 coverings, 124 proved, 0 refuted, 0 unknown, 0 unsupported
+cbc -> x86-64: 128 coverings, 128 proved, 0 refuted, 0 unknown, 0 unsupported
 cbc -> x86-64: 0 proved only under the variant's register numbers
 [exit 0]

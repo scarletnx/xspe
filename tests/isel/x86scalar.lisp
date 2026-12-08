@@ -45,6 +45,15 @@
           (funcall bind add 'isa.x86::src1 :f64 #x3FF0000000000000)
           (funcall bind adds 'isa.x86::src1 :f32 #x3F800000)))
 
+;; an integer converted to a float is a function of the integer's value (prove.lisp, BLAST-INT-TO-F): the same
+;; conversion of the same value is proved, the conversion of a 64-bit value and of its low 32 bits (VCVTUSI2SS's
+;; r32 form) or of a signed and an unsigned reading of the same bits is not
+(let ((x '(:reg 1)))
+  (format t "int-to-f of the same 64 bits: ~(~S~); of 64 bits and their low 32: ~(~S~); signed and unsigned: ~(~S~)~%"
+          (car (prove-same `(int-to-f :f32 :rne (wrap 64 ,x)) `(int-to-f :f32 :rne (wrap 64 ,x))))
+          (car (prove-same `(int-to-f :f32 :rne (wrap 64 ,x)) `(int-to-f :f32 :rne (wrap 32 ,x))))
+          (car (prove-same `(int-to-f :f64 :rne (sext 64 ,x)) `(int-to-f :f64 :rne (wrap 64 ,x))))))
+
 (defmodel host :family x86 :isa x86 :role :host :vendor "AuthenticAMD" :cpu-family 25 :cpu-model 33 :march "znver3"
   :source "tests/isel/x86scalar.lisp"
   :features (:sse :sse2 :sse3 :ssse3 :sse4-1 :sse4-2 :popcnt :pclmulqdq :aes :avx :avx2 :fma :f16c :bmi1 :bmi2 :lzcnt

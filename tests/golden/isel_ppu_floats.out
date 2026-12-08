@@ -75,7 +75,7 @@ fctidz: the pair takes it: (:fpr frt)
     (fcvt-to-int :f64 :rtz (:fpr frb) -9223372036854775808 9223372036854775807)
 fcfid: the pair takes it under its seed: (:fpr frt)
   with FPSCR[RN] = 0: covered
-  its variant: (xmm cvtsi2sd.xmm.r/m64), unsupported
+  its variant: (xmm cvtsi2sd.xmm.r/m64), proved
 fcmpu: the pair takes it: (:slot isel::cr 32)
 fcmpo: the pair takes it: (:slot isel::cr 32)
 fmr: the pair takes it: (:fpr frt)
