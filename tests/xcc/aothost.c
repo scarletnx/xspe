@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The host side of xcc_aotlib (aotlib.cmake): the functions and the object aotlib.c's image calls and reads,
  * built by the system's C compiler; it calls the image's functions back through their thunks, from within a
- * call of its own and from a second thread. */
+ * call of its own and from a second thread, and through the addresses the image gives it. */
 #include <pthread.h>
 #include <stdio.h>
 
@@ -35,6 +35,46 @@ host_shared(void)
 double host_scale(double x, float f) { return x * f + aot_mix(0.5, 2.0f, 1); }
 int host_call_back(int x) { return aot_square(x) + aot_byte(255); }
 void host_say(const char *s, long v) { printf("%s %ld\n", s, v); }
+
+long host_apply(long (*f)(long), long x) { return f(x) + 1; }
+double host_apply_fp(double (*f)(double, float), double a, float b) { return f(a, b); }
+long host_apply7(long (*f)(long, long, long, long, long, long, long)) { return f(1, 2, 3, 4, 5, 6, 7); }
+unsigned long host_apply_div(unsigned long (*f)(unsigned long, unsigned long), unsigned long n, unsigned long d)
+{
+	return f(n, d);
+}
+long host_same(long (*f)(long), long (*g)(long)) { return f == g; }
+
+long
+host_call_void(void (*f)(void))
+{
+	f();
+	f();
+	return 2;
+}
+
+static long (*kept)(long);
+
+void host_keep(long (*f)(long)) { kept = f; }
+long (*host_kept(void))(long) { return kept; }
+
+static void *
+kept_main(void *p)
+{
+	*(long *)p = kept(*(long *)p);
+	return NULL;
+}
+
+/* the kept function from a thread of the host's that has not run bitcode yet */
+long
+host_kept_in_thread(long x)
+{
+	pthread_t t;
+
+	pthread_create(&t, NULL, kept_main, &x);
+	pthread_join(t, NULL);
+	return x;
+}
 
 static void *
 thread_main(void *p)

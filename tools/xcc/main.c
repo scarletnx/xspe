@@ -170,26 +170,30 @@ static const char *image_file;
  * the words that start as zeros, the host table's address and its number of
  * entries, the number of code words, the place in the file of the symbol
  * table and its number of entries), then the words, then the symbol table,
- * which is not loaded: for each name that is not static its value, its
- * flags (bit 0 a function), its length, its signature's length (a
+ * which is not loaded: for each name that is not static, and each static
+ * function, its value, its flags (bit 0 a function, bit 1 a static one), its
+ * length, its signature's length (a
  * function's in the host table's letters, 0 for none), then its bytes and
  * the signature's, each to a multiple of 8. With --native and no
  * __xcc_start the entry is 0: an image the host enters through its
  * functions (an ahead-of-time object's thunks).
  * Flags bit 0 (--native): the native memory mode of an ahead-of-time image,
  * C's own, not the bitcode's (mod 2^32), which the machine refuses it for;
- * 0 unless asked */
+ * 0 unless asked. Bit 1, with it: the data starts on the 4096-byte page after
+ * the code's last word, zeros between (an ahead-of-time runtime makes the
+ * code's pages executable) */
 static const char *exe_file;
 static int native_memory;
 #define EXE_MAGIC 0x3430455845434243ull	/* "CBCEXE04", little-endian */
 #define EXE_HEAD 14
 #define EXE_NATIVE_MEMORY 1u
+#define EXE_CODE_PAGE 2u	/* the data starts on the page after the code's last, zeros between */
 
 static int
 write_exe(const struct cc_image *img)
 {
 	uint64_t head[EXE_HEAD] = {EXE_MAGIC, img->base, 0, img->nword,
-	    native_memory ? EXE_NATIVE_MEMORY : 0, img->tls_size, img->tls_init,
+	    native_memory ? EXE_NATIVE_MEMORY | EXE_CODE_PAGE : 0, img->tls_size, img->tls_init,
 	    img->tls_init_size, img->bss, img->hosts, img->nhosts, img->ncode,
 	    8ull * EXE_HEAD + 8ull * img->nword, img->nsym};
 	FILE *fp;
@@ -213,8 +217,8 @@ write_exe(const struct cc_image *img)
 		for (k = 0; ok && k < 8; k++)
 			ok = putc((int)(img->word[i] >> (8 * k) & 0xFF), fp) != EOF;
 	for (i = 0; ok && i < img->nsym; i++) {
-		uint64_t w[4] = {img->sym[i].addr, img->sym[i].func ? 1u : 0u, strlen(img->sym[i].name),
-		    strlen(img->sym[i].sig)};
+		uint64_t w[4] = {img->sym[i].addr, (img->sym[i].func ? 1u : 0u) | (img->sym[i].local ? 2u : 0u),
+		    strlen(img->sym[i].name), strlen(img->sym[i].sig)};
 		size_t j;
 
 		for (j = 0; ok && j < 32; j++)
@@ -298,6 +302,9 @@ code(struct cf_unit **u, uint32_t nu, const struct cc_target *tg, uint64_t base,
 	}
 	if (lisp) {
 		for (i = 0; i < img.nsym; i++) {
+			/* two units may each have a static function of one name */
+			if (img.sym[i].local)
+				continue;
 			sb_puts(&out, "(defconstant ");
 			lisp_name(&out, img.sym[i].name);
 			sb_printf(&out, " #x%llX)\n", (unsigned long long)img.sym[i].addr);
@@ -307,8 +314,9 @@ code(struct cf_unit **u, uint32_t nu, const struct cc_target *tg, uint64_t base,
 			sb_printf(&out, "%08llx %016llx  data\n", (unsigned long long)
 			    (base + 8ull * i), (unsigned long long)img.word[i]);
 		for (i = 0; i < img.nsym; i++)
-			sb_printf(&out, "%s %s %08llx\n", img.sym[i].func ? "function" :
-			    "object", img.sym[i].name, (unsigned long long)img.sym[i].addr);
+			sb_printf(&out, "%s %s %08llx\n", img.sym[i].local ? "static function" :
+			    img.sym[i].func ? "function" : "object", img.sym[i].name,
+			    (unsigned long long)img.sym[i].addr);
 		if (img.tls_size)
 			sb_printf(&out, "thread-local block %u bytes, aligned to %u, its first %u "
 			    "from %08llx\n", img.tls_size, img.tls_align, img.tls_init_size,

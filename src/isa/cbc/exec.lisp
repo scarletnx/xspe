@@ -21,14 +21,18 @@
   (declare (type (unsigned-byte 64) addr))
   (cbc-load 64 addr))
 
+(defun cbc-step-word (cpu insn)
+  "one step at pc of INSN, the word there as the caller read it (tools/cbcaot reads its own copy of the code)"
+  (declare (type cbc cpu) (type (unsigned-byte 64) insn))
+  (with-isa (cbc)
+    (step-begin)
+    (cbc-execute cpu insn)
+    (when (= (cbc-exc cpu) 0)
+      (step-end))))
+
 (defun cbc-step (cpu)
   (declare (type cbc cpu))
-  (with-isa (cbc)
-    (let ((insn (cbc-fetch (insn-pc))))
-      (step-begin)
-      (cbc-execute cpu insn)
-      (when (= (cbc-exc cpu) 0)
-        (step-end)))))
+  (cbc-step-word cpu (cbc-fetch (cbc-pc cpu))))
 
 (defun cbc-step-leaves (cpu)
   "one step at pc for recompiled code (src/rec/cbcx86.lisp, tools/cbcaot): true when its block must be left,

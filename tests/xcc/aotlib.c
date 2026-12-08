@@ -4,7 +4,12 @@
  * of each class, one that calls its functions back from within, reads and writes a host object, keeps a
  * thread-local count, and has a second host thread run on a state of its own; host threads at once count
  * on its atomics, which must lose no step. Its objects are the host's by name too (as a kit's state table
- * is its resolute's): each side reads what the other wrote. */
+ * is its resolute's): each side reads what the other wrote. It gives the host its functions' addresses,
+ * which the host calls (as a kit hands its recompiler the steps its blocks call): a static one, one from a
+ * table in the data, one of floating arguments, one the host keeps and calls from a thread of its own and
+ * gives back, one whose loop goes back to a division (the interpreter's step), and the last function of the
+ * code, an empty one; two pointers to one function are equal on both sides.
+ * Built with AOT_NO_WAY it gives one of seven integer arguments, which the host's call must refuse by name. */
 extern int host_counter;
 int host_twice(int x);
 double host_scale(double x, float f);
@@ -13,6 +18,15 @@ void host_say(const char *s, long v);
 void host_threads(void);
 void host_race(void);
 long host_shared(void);
+long host_apply(long (*f)(long), long x);
+double host_apply_fp(double (*f)(double, float), double a, float b);
+void host_keep(long (*f)(long));
+long (*host_kept(void))(long);
+long host_kept_in_thread(long x);
+long host_apply7(long (*f)(long, long, long, long, long, long, long));
+unsigned long host_apply_div(unsigned long (*f)(unsigned long, unsigned long), unsigned long n, unsigned long d);
+long host_same(long (*f)(long), long (*g)(long));
+long host_call_void(void (*f)(void));
 
 /* read and written by the host by name */
 int aot_shared[4] = {1, 2, 3, 4};
@@ -56,6 +70,26 @@ aot_count(int n, int bit)
 	__atomic_fetch_or(&bits, 1u << bit, __ATOMIC_SEQ_CST);
 }
 
+/* given to the host by their addresses */
+static long aot_triple(long x) { return 3 * x + aot_square(2); }
+static long aot_negate(long x) { return -x; }
+static double aot_hyp(double a, float b) { return a * a + b * b; }
+long aot_sum7(long a, long b, long c, long d, long e, long f, long g) { return a + b + c + d + e + f + g; }
+
+static long (*const aot_table[2])(long) = {aot_negate, aot_triple};
+
+/* its loop goes back to a division, which no block plans (the interpreter's step) */
+static unsigned long
+aot_div_loop(unsigned long n, unsigned long d)
+{
+	do
+		n /= d;
+	while (n > d);
+	return n;
+}
+
+static void aot_last(void);
+
 long aot_added(void) { return added; }
 long aot_swapped(void) { return swapped; }
 unsigned aot_bits(void) { return bits; }
@@ -78,4 +112,21 @@ kit_main(void)
 	aot_shared[3] = 40;
 	host_say("host's sum", host_shared());
 	host_say("host's writes", aot_shared[0] + aot_zeroed);
+	host_say("pointer", host_apply(aot_triple, 14));
+	host_say("pointer from the data", host_apply(aot_table[0], 9));
+	host_say("pointer x1000", (long)(host_apply_fp(aot_hyp, 1.5, 2.0f) * 1000));
+	host_keep(aot_triple);
+	host_say("pointer kept is ours", host_kept() == aot_triple);
+	host_say("pointer in a thread", host_kept_in_thread(5));
+	host_say("pointer back, called here", host_kept()(3));
+	host_say("two pointers equal here", aot_table[1] == aot_triple);
+	host_say("two pointers equal there", host_same(aot_table[1], aot_triple));
+	host_say("pointer to a loop", (long)host_apply_div(aot_div_loop, 100, 3));
+	host_say("pointer to one word", host_call_void(aot_last));
+#ifdef AOT_NO_WAY
+	host_say("pointer of seven", host_apply7(aot_sum7));
+#endif
 }
+
+/* the shortest function xcc makes (its frame and its return: five words), the last of the code */
+static void aot_last(void) {}

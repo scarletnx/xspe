@@ -19,7 +19,10 @@
 ;;;; (runtime.c's cbc_aot_call), its arguments from the SysV registers the thunk
 ;;;; saved, by the function's signature, and returns r0. A call from within a
 ;;;; host function the bitcode called (a callback) runs on the same state, below
-;;;; the caller's stack, and gives back what the caller had.
+;;;; the caller's stack, and gives back what the caller had. A host given a
+;;;; function's address calls it there: runtime.c writes the way in over the
+;;;; function's first word in the image's memory, so an instruction is never
+;;;; read from there but from the object's copy of the words.
 
 (defpackage :cbcaot
   (:use :cl :core :lib :isa.cbc))
@@ -33,6 +36,7 @@
 (defhost host-aot-run ((off u32) (cpu cbc)) u32 (declare (ignore off cpu)) 0)
 (defhost host-aot-map ((n u64)) u64 (declare (ignore n)) 0)
 (defhost host-aot-slot () u32 0)
+(defhost host-aot-word ((pc u64)) u64 (cbc-fetch pc))
 
 ;; a character's code, as a constant
 (defmacro aot-ch (c) (char-code c))
@@ -61,11 +65,14 @@
 (defun aot-say-begin () (run:host-console-error 1))
 (defun aot-say-end () (run:host-console-error *aot-console-error*))
 
-;; the step the blocks call (src/rec/aot.lisp names it): one instruction at pc; true when the block must be
-;; left (an exception, or it went elsewhere than the next word)
+;; the step the blocks call (src/rec/aot.lisp names it): the instruction INSN at pc, the word the object
+;; read; true when the block must be left (an exception, or it went elsewhere than the next word)
 (define-entry rec-step "rec_step" (cpu insn)
-  (declare (type cbc cpu) (type u64 insn) (ignore insn))
-  (cbc-step-leaves cpu))
+  (declare (type cbc cpu) (type u64 insn))
+  (let ((pc (cbc-pc cpu)))
+    (declare (type u64 pc))
+    (cbc-step-word cpu insn)
+    (or (/= (cbc-exc cpu) 0) (/= (cbc-pc cpu) (wrap 64 (+ pc 8))))))
 
 (defun aot-thread (slot)
   "SLOT's stack, TLS block and halt, once -> 1, or 0 after saying why"
@@ -109,7 +116,7 @@
               (host-write-string "cbcaot: no block starts at pc ") (host-write-hex (cbc-pc cpu) 8)
               (host-write-string ": the instructions from there run in the interpreter") (host-newline)
               (aot-say-end))
-            (cbc-step cpu) (setq *aot-stepped* (+ *aot-stepped* 1)))
+            (cbc-step-word cpu (host-aot-word (cbc-pc cpu))) (setq *aot-stepped* (+ *aot-stepped* 1)))
           (host-aot-run (- off 1) cpu))))
   nil)
 

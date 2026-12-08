@@ -78,16 +78,20 @@ of the first word (`0x10000`). The image is the code, then the data.
 (`src/sys/cbc`, `kit [options] OUT [-- ARGS]`): fourteen 64-bit little-endian
 words, the magic `CBCEXE04`, the base, the entry, the number of words, the
 flags (bit 0, `--native`: the native memory mode of an ahead-of-time image,
-C's own, not the bitcode's; 0 unless asked), the size of the TLS block and
+C's own, not the bitcode's, and bit 1 with it: the data from the page after
+the code; 0 unless asked), the size of the TLS block and
 the address and size of its initial values (below), the bytes after the words
 that start as zeros, the host table's address and its number of entries
 (`--native`, "Calls of the host"), the number of code words, the place in the
 file of the symbol table and its number of entries, then the words, then the
-symbol table, which is not loaded: for each name that is not static its
-value, its flags (bit 0 a function), its length, its signature's length (a
-function's, in the host table's letters, 0 for one they cannot say), then
-its bytes and the signature's, each to a multiple of 8 (what an ahead-of-time
-object exports, with a thunk by the signature). An object with static storage that nothing
+symbol table, which is not loaded: for each name that is not static, and
+each static function, its value, its flags (bit 0 a function, bit 1 a static
+one), its length, its signature's length (a function's, in the host table's
+letters, 0 for one they cannot say), then its bytes and the signature's,
+each to a multiple of 8 (what an ahead-of-time object exports, and the
+signature by which a host calls a function whose address it was given). With
+`--native` the data starts on the 4096-byte page after the code's last word,
+zeros between (flags bit 1), so that no data shares a page with code. An object with static storage that nothing
 initialises has its place in those zeroed bytes, from a 64-byte boundary after
 the words: the image holds their size, not their zeros (an object aligned to
 more than 64 bytes there is refused). The entry is `__xcc_start` (`libc/start.c`, which calls
@@ -277,6 +281,20 @@ with a kit, whose names (`kit_rec_step`, `kit_state`) and resolute are its
 own; `libcbcaot_lib.a`, for a kit, carries the runtime's resolute without a
 `main`.
 `xcc_<name>_aot` runs each test program this way.
+
+A host may be given the address of one of the image's functions and call
+it (a kit hands its recompiler the steps its blocks call): the address stays
+the bitcode's own, and the runtime makes it callable. For each function
+whose address a `li` or a data word holds, the object lists its address,
+signature and name (`cbc_aot_fns`); at load the runtime writes `call
+[rip+slot]` over the function's first word in the image's memory, the slot
+naming one shared entry that runs the function on the thread's state as a
+thunk does, and the code's pages become executable, no longer writable
+(which is why `--native` starts the data on the next page). An instruction is read
+from the object's copy of the words, never from there. A function whose
+arguments the registers do not carry (more than six integer ones, or none
+the host table's letters say) is refused by name at the host's call, and the
+process ends with status 3. `xcc_aotlib` and `xcc_aotlib_noway` test both.
 
 ## Not done
 

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # xcc --exe's header (tools/xcc/README.md): the magic CBCEXE04, the flags 0
-# unless --native asks for bit 0, and the thread-local block of exe.c (4
-# bytes of initial values, then 8 zero, 16 in all); the library's buffers in
-# the zeroed bytes after the words, and no host table (its address and count
-# 0); --native with neither --exe nor --bitcode is refused, saying so.
+# unless --native asks for bit 0 (and bit 1, its data from the page after
+# the code), and the thread-local block of exe.c (4 bytes of initial values,
+# then 8 zero, 16 in all); the library's buffers in the zeroed bytes after
+# the words, and no host table (its address and count 0); --native with
+# neither --exe nor --bitcode is refused, saying so.
 # cmake -DXCC=... -DSRC=<the source tree> -DOUT=DIR -P exehead.cmake
 set(lib)
 foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
@@ -44,8 +45,8 @@ endif()
 if(NOT flags STREQUAL "0000000000000000")
     string(APPEND bad "the flags are ${flags} without --native, not 0\n")
 endif()
-if(NOT nflags STREQUAL "0100000000000000")
-    string(APPEND bad "the flags are ${nflags} with --native, not 1\n")
+if(NOT nflags STREQUAL "0300000000000000")
+    string(APPEND bad "the flags are ${nflags} with --native, not 3 (bit 1: the data from the page after the code)\n")
 endif()
 if(NOT size STREQUAL "1000000000000000")
     string(APPEND bad "the thread-local block is ${size} (little-endian), not 16 bytes\n")

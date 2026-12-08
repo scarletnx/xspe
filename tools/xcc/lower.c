@@ -3832,12 +3832,18 @@ cc_lower(struct cf_unit **units, uint32_t nunit, const struct cc_target *tg,
 			continue;
 		}
 		if (L.pass == 1) {
-			L.codewords = L.nw;
+			/* with --native the data starts on the page after the code's last, so that an
+			 * ahead-of-time runtime can make the code's pages executable apart from the data's
+			 * (tools/cbcaot/runtime.c) */
+			L.codewords = L.host ? (L.nw + 511) / 512 * 512 : L.nw;
 			L.ndata_fixed = L.ndata;
 		}
 	}
 	if (L.ndata != L.ndata_fixed)
 		refuse("the data grew in the second pass: %u bytes, %u in the first", L.ndata, L.ndata_fixed);
+	if (L.nw > L.codewords)
+		refuse("the code grew in the second pass: %u words, past the %u the first left it", L.nw,
+		    L.codewords);
 	if (L.keep_going) {
 		for (i = 0; i < L.nundef; i++)
 			sb_printf(L.err, "%sundefined: %s", L.err->n ? "\n" : "",
@@ -3856,14 +3862,18 @@ cc_lower(struct cf_unit **units, uint32_t nunit, const struct cc_target *tg,
 		struct cf_syms *S = &units[k]->S;
 
 		for (i = 1; i < S->n; i++) {
-			/* a thread-local object has no address but its
-			 * place in each thread's block */
-			if (S->stclass[i] == 's' || S->tls[i] || L.units[k].def[i] == 0 ||
-			    L.defs[L.units[k].def[i]].unit != k ||
-			    L.defs[L.units[k].def[i]].sym != i)
+			/* a static function too, local: the host may be given its address (an ahead-of-time
+			 * object's way in, tools/cbcaot/runtime.c) and a profile names it; a thread-local
+			 * object has no address but its place in each thread's block */
+			int local = S->stclass[i] == 's' && S->kind[i] == CS_FUNC && L.units[k].fnlab[i] != 0;
+
+			if ((S->stclass[i] == 's' && !local) || S->tls[i] ||
+			    (!local && (L.units[k].def[i] == 0 || L.defs[L.units[k].def[i]].unit != k ||
+			    L.defs[L.units[k].def[i]].sym != i)))
 				continue;
 			img->sym[img->nsym].name = sym_str(S->name[i]);
 			img->sym[img->nsym].sig = "";
+			img->sym[img->nsym].local = local;
 			if (S->kind[i] == CS_FUNC) {
 				char sig[2 + 2 + MAXARG];
 
@@ -3890,12 +3900,12 @@ cc_lower(struct cf_unit **units, uint32_t nunit, const struct cc_target *tg,
 		host_fill();
 	/* the code, the data, then the thread-local objects' initial values */
 	img->ncode = L.nw;
-	img->nword = L.nw + (L.ndata + 7) / 8 + (L.ntinit + 7) / 8;
+	img->nword = L.codewords + (L.ndata + 7) / 8 + (L.ntinit + 7) / 8;
 	img->word = xcalloc(img->nword + 1, sizeof *img->word);
 	memcpy(img->word, L.w, L.nw * sizeof *L.w);
 	for (i = 0; i < L.ndata; i++)
-		img->word[L.nw + i / 8] |= (uint64_t)L.data[i] << (8 * (i % 8));
-	j = L.nw + (L.ndata + 7) / 8;
+		img->word[L.codewords + i / 8] |= (uint64_t)L.data[i] << (8 * (i % 8));
+	j = L.codewords + (L.ndata + 7) / 8;
 	for (i = 0; i < L.ntinit; i++)
 		img->word[j + i / 8] |= (uint64_t)L.tls[i] << (8 * (i % 8));
 	img->tls_init = L.ntinit ? base + 8ull * j : 0;

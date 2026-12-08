@@ -263,13 +263,14 @@ int cf_const_int(struct cf_unit *u, uint32_t n, int64_t *v);
 /* lower.c: the tree as words of the C bitcode (src/isa/cbc) */
 struct cc_image {
 	uint64_t base;
-	uint64_t *word;			/* the code, then the data */
+	uint64_t *word;			/* the code, then the data (with --native from a page on, zeros between) */
 	uint32_t nword, ncode;
 	struct cc_image_sym {
 		const char *name;
 		uint64_t addr;
 		int func;
 		const char *sig;	/* a function's in the host table's letters, "" for none */
+		int local;		/* a static function (not in --lisp's constants) */
 	} *sym;				/* what is not static */
 	uint32_t nsym;
 	/* thread storage: each thread's block is tls_size bytes, aligned to

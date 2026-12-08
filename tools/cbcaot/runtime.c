@@ -7,7 +7,14 @@
  * are put at their base (the native memory mode: an address of the bitcode is the host's) in one memory
  * mapped there and over the home, so the host and the bitcode read and write the same bytes, before main;
  * a block is found and run (a function (state, membase), membase 0 as the wide space's base is), each host
- * thread gets a slot (a state of runtime.lisp's), and a thunk's call runs its function there. */
+ * thread gets a slot (a state of runtime.lisp's), and a thunk's call runs its function there.
+ *
+ * A host may be given the address of a function of the image (a kit hands its recompiler the steps its blocks
+ * call) and call it: load writes `call [rip+slot]` over the first word of each function the object lists
+ * (cbc_aot_fns: one whose address the code or the data holds), in pages it maps after the image, the slot
+ * holding cbc_aot_enter and the function's descriptor; the code's pages are then executable and no longer
+ * writable. The address stays the bitcode's own, so the host and the bitcode compare, store and call the same
+ * value; an instruction is read from the object's copy of the words, never from there. */
 #define _GNU_SOURCE /* memfd_create */
 #include <errno.h>
 #include <inttypes.h>
@@ -26,6 +33,9 @@ extern const uint64_t cbc_aot_desc[8]; /* base, entry, words, code words, zeroed
 extern const uint32_t cbc_aot_table[];
 extern const uint8_t cbc_aot_text[];
 extern uint8_t cbc_aot_home[]; /* the image's words and zeroed bytes in whole pages, page-aligned */
+/* their number, then each descriptor: the function's address, its signature (the host table's letters) and
+ * its name, each ended by a zero, the whole to a multiple of 8 (aot.lisp, aot-fns) */
+extern const uint64_t cbc_aot_fns[];
 
 /* runtime.lisp's entry for a thunk */
 uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t regs, uint64_t fault);
@@ -34,6 +44,113 @@ uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t reg
 
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
 static int32_t load_status = -1;
+
+uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs);
+
+/* the way in from a host's call of a function's address: the call [rip+slot] that load wrote there pushed
+ * the word's address + 6, which tells the slot, whose second word is the descriptor; then as a thunk
+ * (aot.lisp, aot-thunk): rdi to r9 and xmm0 to xmm7 saved below rsp, cbc_aot_call, r0 in rax and xmm0. The
+ * pop leaves the host's return address on top, rsp 8 past a multiple of 16, as at any function's start */
+__attribute__((visibility("hidden"))) void cbc_aot_enter(void);
+__asm__(".text\n"
+	".p2align 4\n"
+	".globl cbc_aot_enter\n"
+	".hidden cbc_aot_enter\n"
+	".type cbc_aot_enter, @function\n"
+	"cbc_aot_enter:\n"
+	"	pop %r11\n"
+	"	movslq -4(%r11), %rax\n"
+	"	mov 8(%r11,%rax), %rax\n"
+	"	sub $120, %rsp\n"
+	"	mov %rdi, 0(%rsp)\n"
+	"	mov %rsi, 8(%rsp)\n"
+	"	mov %rdx, 16(%rsp)\n"
+	"	mov %rcx, 24(%rsp)\n"
+	"	mov %r8, 32(%rsp)\n"
+	"	mov %r9, 40(%rsp)\n"
+	"	movsd %xmm0, 48(%rsp)\n"
+	"	movsd %xmm1, 56(%rsp)\n"
+	"	movsd %xmm2, 64(%rsp)\n"
+	"	movsd %xmm3, 72(%rsp)\n"
+	"	movsd %xmm4, 80(%rsp)\n"
+	"	movsd %xmm5, 88(%rsp)\n"
+	"	movsd %xmm6, 96(%rsp)\n"
+	"	movsd %xmm7, 104(%rsp)\n"
+	"	mov %rax, %rdi\n"
+	"	mov %rsp, %rsi\n"
+	"	call cbc_aot_call@PLT\n"
+	"	movq %rax, %xmm0\n"
+	"	add $120, %rsp\n"
+	"	ret\n"
+	".size cbc_aot_enter, .-cbc_aot_enter\n");
+
+/* the descriptor after D (cbc_aot_fns) */
+static const uint8_t *desc_next(const uint8_t *d)
+{
+	size_t n = 8 + strlen((const char *)d + 8) + 1;
+
+	n += strlen((const char *)d + n) + 1;
+	return d + ((n + 7) & ~(size_t)7);
+}
+
+/* the ways in (the comment at the top), in pages at AFTER, past the image's memory at BASE -> 0, or -1
+ * after saying why */
+static int ways_in(uint64_t base, uint64_t after, int noreplace)
+{
+	uint64_t n = cbc_aot_fns[0], code = 8 * cbc_aot_desc[3], room = (16 * n + 4095) & ~(uint64_t)4095, i;
+	uint64_t pages = (code + 4095) & ~(uint64_t)4095; /* to the data's page (cbcaot checks the image's flags) */
+	const uint8_t *d = (const uint8_t *)&cbc_aot_fns[1];
+	void *want = (void *)(uintptr_t)after, *m;
+	uint64_t *slot;
+
+	if (n == 0)
+		return 0;
+	m = mmap(want, (size_t)room, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | noreplace, -1, 0);
+	if (m != want) {
+		fprintf(stderr, "cbcaot: the slots of %" PRIu64 " functions a host may call, 0x%" PRIx64 " bytes, do "
+			"not map at 0x%" PRIx64 ", after the image: %s\n", n, room, after,
+			m == MAP_FAILED ? strerror(errno) : "the host gave another address");
+		if (m != MAP_FAILED)
+			munmap(m, (size_t)room);
+		return -1;
+	}
+	slot = m;
+	for (i = 0; i < n; i++, d = desc_next(d)) {
+		uint64_t pc;
+		int64_t disp;
+		int32_t d32;
+		uint8_t *at;
+
+		memcpy(&pc, d, 8);
+		disp = (int64_t)((uint64_t)(uintptr_t)&slot[2 * i] - (pc + 6));
+		if (pc < base || pc - base >= code || (pc & 7) != 0 || disp != (int32_t)disp) {
+			fprintf(stderr, "cbcaot: the function %s at 0x%" PRIx64 " is no word of the code from 0x%" PRIx64
+				" to 0x%" PRIx64 " within 2 GiB of its slot at %p\n", (const char *)d + 8 +
+				strlen((const char *)d + 8) + 1, pc, base, base + code, (void *)&slot[2 * i]);
+			return -1;
+		}
+		slot[2 * i] = (uint64_t)(uintptr_t)cbc_aot_enter;
+		slot[2 * i + 1] = (uint64_t)(uintptr_t)d;
+		at = (uint8_t *)(uintptr_t)pc;
+		d32 = (int32_t)disp;
+		/* call [rip+disp32]: 6 bytes, inside the function's own first word of 8, so never over the next
+		 * function; the blocks and the interpreter never read it (the comment at the top) */
+		at[0] = 0xFF;
+		at[1] = 0x15;
+		memcpy(at + 2, &d32, 4);
+	}
+	if (mprotect(m, (size_t)room, PROT_READ) != 0) {
+		fprintf(stderr, "cbcaot: the slots at %p, 0x%" PRIx64 " bytes, do not become read-only: %s\n", m, room,
+			strerror(errno));
+		return -1;
+	}
+	if (mprotect((void *)(uintptr_t)base, (size_t)pages, PROT_READ | PROT_EXEC) != 0) {
+		fprintf(stderr, "cbcaot: the image's code at 0x%" PRIx64 ", 0x%" PRIx64 " bytes, does not become "
+			"executable: %s\n", base, pages, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
 
 static void load(void)
 {
@@ -47,7 +164,16 @@ static void load(void)
 #elif defined(MAP_EXCL)
 	flags |= MAP_FIXED | MAP_EXCL;
 #endif
-	fd = memfd_create("cbcaot-image", MFD_CLOEXEC);
+#if defined(MFD_EXEC)
+	/* the code's pages become executable when a host may call into them (ways_in); a kernel older than
+	 * MFD_EXEC refuses the flag with EINVAL and makes every memfd executable */
+	if (cbc_aot_fns[0] != 0) {
+		fd = memfd_create("cbcaot-image", MFD_CLOEXEC | MFD_EXEC);
+		if (fd < 0 && errno == EINVAL)
+			fd = memfd_create("cbcaot-image", MFD_CLOEXEC);
+	} else
+#endif
+		fd = memfd_create("cbcaot-image", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, (off_t)size) != 0) {
 		fprintf(stderr, "cbcaot: the image's memory of 0x%" PRIx64 " bytes: %s\n", size, strerror(errno));
 		if (fd >= 0)
@@ -72,6 +198,8 @@ static void load(void)
 		return;
 	}
 	memcpy(m, cbc_aot_image, (size_t)(8 * words));
+	if (ways_in(base, base + size, flags & ~MAP_SHARED) != 0)
+		return;
 	load_status = 0;
 }
 
@@ -102,6 +230,17 @@ uint32_t CTIL_N(host_aot_run)(uint32_t off, void *cpu)
 	return fn(cpu, NULL);
 }
 
+uint64_t CTIL_N(host_aot_word)(uint64_t pc)
+{
+	uint64_t at = pc - cbc_aot_desc[0], w;
+
+	if (pc >= cbc_aot_desc[0] && at / 8 < cbc_aot_desc[3])
+		memcpy(&w, cbc_aot_image + (at & ~(uint64_t)7), 8);
+	else
+		memcpy(&w, (const void *)(uintptr_t)pc, 8);
+	return w;
+}
+
 uint64_t CTIL_N(host_aot_map)(uint64_t n)
 {
 	void *m = mmap(NULL, (size_t)n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -127,20 +266,34 @@ uint32_t CTIL_N(host_aot_slot)(void)
 	return slot_1 - 1;
 }
 
-/* a thunk's call (aot.lisp writes the thunk): DESC the function's address in the image, then its signature;
- * REGS rdi to r9, then xmm0 to xmm7, as the thunk saved them -> r0, which the thunk gives as rax and xmm0. A
- * run that ends otherwise than by the function's return was said: the process ends with status 3 */
+/* a thunk's call, or cbc_aot_enter's: DESC the function's descriptor (cbc_aot_fns); REGS rdi to r9, then
+ * xmm0 to xmm7, as the thunk saved them -> r0, which the thunk gives as rax and xmm0. A function whose
+ * arguments the registers do not carry, or a run that ends otherwise than by the function's return, is said:
+ * the process ends with status 3 */
 uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 {
+	const char *sig = (const char *)desc + 8, *c;
 	uint64_t pc, r, fault = 0;
-	uint32_t slot;
+	uint32_t slot, ni = 0;
 
+	memcpy(&pc, desc, 8);
+	for (c = sig + 1; *c; c++)
+		ni += *c == 'i';
+	if (sig[0] == 0 || ni > 6) {
+		fprintf(stderr, "cbcaot: the host called %s at 0x%" PRIx64 ", whose ", sig + strlen(sig) + 1, pc);
+		if (sig[0] == 0)
+			fprintf(stderr, "arguments or result have no letters in the host table (variable arguments, more "
+				"than 8, or one that is no integer, pointer or floating value)\n");
+		else
+			fprintf(stderr, "signature %s passes the seventh of its %" PRIu32 " integer arguments on the "
+				"stack, which no way in reads\n", sig, ni);
+		exit(3);
+	}
 	if (CTIL_N(host_aot_load)() != 0)
 		exit(2);
 	slot = CTIL_N(host_aot_slot)();
 	if (slot >= CBC_AOT_THREADS)
 		exit(3);
-	memcpy(&pc, desc, 8);
 	r = CTIL_N(aot_call)(slot, pc, (uint64_t)(uintptr_t)(desc + 8), (uint64_t)(uintptr_t)regs,
 			     (uint64_t)(uintptr_t)&fault);
 	if (fault)

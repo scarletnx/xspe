@@ -17,4 +17,6 @@ uint32_t CTIL_N(host_aot_run)(uint32_t off, void *cpu);
 uint64_t CTIL_N(host_aot_map)(uint64_t n);
 /* this host thread's slot, a state of runtime.lisp's, given at its first ask (CBC_AOT_THREADS of them) */
 uint32_t CTIL_N(host_aot_slot)(void);
+/* the instruction word at PC as the object holds it (the image's memory has the ways in over some) */
+uint64_t CTIL_N(host_aot_word)(uint64_t pc);
 #endif

@@ -159,6 +159,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DSRC=${cc_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_aotlib
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_aotlib.out -P ${cc_t}/aotlib.cmake)
         set_tests_properties(xcc_aotlib PROPERTIES LABELS golden TIMEOUT 300)
+        # the same with a function of seven integer arguments given to the host, whose call is refused by name
+        add_test(NAME xcc_aotlib_noway
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                -DLIB=$<TARGET_FILE:cbcaot_lib> -DRESOLUTE=$<TARGET_FILE:xcc_aot_resolute> -DCC=${CMAKE_C_COMPILER}
+                -DSRC=${cc_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_aotlib_noway -DDEFINE=AOT_NO_WAY -DSTATUS=3
+                "-DMATCH=pointer to one word 2\ncbcaot: the host called aot_sum7 at 0x[0-9a-f]+, whose signature i:iiiiiii passes the seventh of its 7 integer arguments on the stack, which no way in reads\n$"
+                -P ${cc_t}/aotlib.cmake)
+        set_tests_properties(xcc_aotlib_noway PROPERTIES LABELS golden TIMEOUT 300)
         # the unix resolute's header built by xcc, its image entered by the resolute's own main: the host's
         # thread-local objects a kit's C reaches, from host threads at once, and a host function that takes
         # and gives structs (resolute.c)
