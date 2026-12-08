@@ -14,6 +14,13 @@
 
 static uint32_t done, wrong;
 
+/* the one object of a kit the resolute names (unix.c's state save and load, not run here): this image has no
+ * kit state, so a function of that name stands for it, as in aothost.c */
+void
+CTIL_N(state)(void)
+{
+}
+
 static void
 say(const char *s, uint64_t v)
 {
