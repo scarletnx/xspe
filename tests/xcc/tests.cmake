@@ -160,7 +160,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_aotlib.out -P ${cc_t}/aotlib.cmake)
         set_tests_properties(xcc_aotlib PROPERTIES LABELS golden TIMEOUT 300)
         # the unix resolute's header built by xcc, its image entered by the resolute's own main: the host's
-        # thread-local objects a kit's C reaches, from host threads at once (resolute.c)
+        # thread-local objects a kit's C reaches, from host threads at once, and a host function that takes
+        # and gives structs (resolute.c)
         add_test(NAME xcc_resolute
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DLIB=$<TARGET_FILE:cbcaot_lib> -DRESOLUTE=$<TARGET_FILE:xcc_aot_resolute> -DCC=${CMAKE_C_COMPILER}

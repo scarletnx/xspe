@@ -3,7 +3,8 @@
  * built by xcc (__xspe_cc__) into an image whose CTIL_N(main) the resolute's main calls. What the clang-built
  * kit keeps in the host's thread-local objects, which an image cannot reach by name: the recompiler's
  * counters, from host threads at once and summed by the host, and the local code table's armed instance,
- * each thread its own. The kit's prefix (CTIL_PREFIX) comes from the command line, as the resolute's. */
+ * each thread its own; then the wide space's 16-byte compare-and-swap, which takes and gives structs, through
+ * addresses. The kit's prefix (CTIL_PREFIX) comes from the command line, as the resolute's. */
 #include <stdint.h>
 #include "ctilrt.h"
 #include "unix.h"
@@ -42,6 +43,7 @@ CTIL_N(sched_thread)(uint32_t slot)
 void
 CTIL_N(main)(void)
 {
+	CTIL_N(u128) v, c, old;
 	uint32_t slot;
 
 	CTIL_N(host_lcode_arm)(7);
@@ -55,4 +57,18 @@ CTIL_N(main)(void)
 	say("count 5", CTIL_N(host_rec_count)(5));
 	say("steps whose instance or mark was another thread's", wrong);
 	say("main's instance", CTIL_N(host_lcode_unit)());
+
+	CTIL_N(host_wmem_reserve)(32);
+	CTIL_N(host_wmem_write64)(16, 0x1111);
+	CTIL_N(host_wmem_write64)(24, 0x2222);
+	c = CTIL_N(mk128)(0x2222, 0x1111);
+	v = CTIL_N(mk128)(0x4444, 0x3333);
+	old = CTIL_N(host_wmem_cmpxchg128)(16, v, c);
+	say("swapped, it held lo", old.lo);
+	say("swapped, it held hi", old.hi);
+	old = CTIL_N(host_wmem_cmpxchg128)(16, CTIL_N(mk128)(0x6666, 0x5555), c);
+	say("not swapped, it holds lo", old.lo);
+	say("not swapped, it holds hi", old.hi);
+	say("at 16", CTIL_N(host_wmem_read64)(16));
+	say("at 24", CTIL_N(host_wmem_read64)(24));
 }

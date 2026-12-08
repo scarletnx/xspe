@@ -1071,7 +1071,18 @@ CTIL_RMW_FN(16, uint16_t, int16_t, CTIL_WMEM_LE16)
 CTIL_RMW_FN(32, uint32_t, int32_t, CTIL_WMEM_LE32)
 CTIL_RMW_FN(64, uint64_t, int64_t, CTIL_WMEM_LE64)
 /* the 16 bytes at EA, 16-aligned, the low doubleword first: a compare-and-swap, -> what they held (unix.c) */
+/* the same through the values' addresses, for tools/xcc, which passes no struct to a host function */
+void CTIL_N(host_wmem_cmpxchg128_at)(uint64_t ea, const CTIL_N(u128) *v, const CTIL_N(u128) *c, CTIL_N(u128) *old);
+#ifdef __xspe_cc__
+static inline CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u128) c)
+{
+	CTIL_N(u128) old;
+	CTIL_N(host_wmem_cmpxchg128_at)(ea, &v, &c, &old);
+	return old;
+}
+#else
 CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u128) c);
+#endif
 
 /* a device node's driver (src/core/kmd.lisp's defhosts): open, ioctl and mmap, over an argument block this file
  * owns, so that a GPU host talks to the kernel's driver with no library between (src/isa/i915/drm.lisp) */

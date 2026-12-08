@@ -2,3 +2,9 @@ count 3 40002
 count 5 100000
 steps whose instance or mark was another thread's 0
 main's instance 7
+swapped, it held lo 4369
+swapped, it held hi 8738
+not swapped, it holds lo 13107
+not swapped, it holds hi 17476
+at 16 13107
+at 24 17476

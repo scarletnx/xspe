@@ -3274,6 +3274,11 @@ CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u1
 	return old;
 }
 
+void CTIL_N(host_wmem_cmpxchg128_at)(uint64_t ea, const CTIL_N(u128) *v, const CTIL_N(u128) *c, CTIL_N(u128) *old)
+{
+	*old = CTIL_N(host_wmem_cmpxchg128)(ea, *v, *c);
+}
+
 /* N bytes at EA, a range that runs past the top: a byte at a time, as the reference does (past a window's
  * top the first byte stops the program; the whole 32-bit space wraps to offset 0) */
 void CTIL_N(host_mem_get_wrapped)(uint8_t *dst, uint32_t ea, uint32_t n)
