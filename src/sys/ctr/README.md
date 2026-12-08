@@ -18,7 +18,9 @@ or a bundle of one (a tar of the game beside other files, Azahar's `.bcia`, `.bc
 unpacked as a read reaches it, `loader/z3ds.lisp` on `src/lib/zstd.lisp`). It is read where it lies, decrypted or encrypted: an encrypted CIA content
 and NCCH are decrypted as they are read (`loader/crypt.lisp`, ported from ScarletNX's
 `decrypt.c`), with the user's own keys: an `aes_keys.txt` in Azahar's format, from `--keys`, else
-`~/.3ds/aes_keys.txt`. Keys that are not the console's are said by the ExHeader's hash. NCCH seed
+`~/.3ds/aes_keys.txt`. Keys that are not the console's are said by the ExHeader's hash. A name given
+again with another value (a dev console's block after the retail one) keeps its first line, and the
+load says so with both lines, never a value (`src/lib/keyfile.lisp`, every machine's keys files' reader). NCCH seed
 crypto (a title's seed from the system's seeddb) and a system title's fixed key are refused by name.
 `--update FILE` lays an update over the game (its ExHeader, code and RomFS; a cartridge image's
 own update partition is taken so), and `--dlc FILE` gives it its add-on content: am:app lists the

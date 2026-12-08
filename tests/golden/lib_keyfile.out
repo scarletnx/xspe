@@ -2,7 +2,14 @@ generatorConstant: 1 00 .. FF ok
 generator, which only starts generatorConstant's name: 0 ok
 HEADER_KEY, spaces around, in other case: 1 00 .. 1F ok
 slot0x2cKeyX, tabs around and a CR after: 1 F0 .. 00 ok
+keys: common0 is on line 6, and again on line 7 with another value: line 6's is taken
 common0, given twice: the first: 1 11 .. 11 ok
+common0 asked again: the first, said once: 1 11 .. 11 ok
+slot0x25KeyX, twice with one value in other case: nothing said: 1 AA .. 99 ok
+keys: slot0x18KeyX is on line 12, and again on line 13 and 1 more line with other values: line 12's is taken
+slot0x18KeyX, another value on 2 of 3 later lines: 1 33 .. 33 ok
+keys: slot0x1BKeyX is on line 16, and again on line 17 and 2 more lines with other values: line 16's is taken
+slot0x1BKeyX, another value on its 3 later lines: 1 66 .. 66 ok
 short, a digit short: -1 ok
 secureInfoExp, not 16 bytes: -1 ok
 common1, not in the file: 0 ok

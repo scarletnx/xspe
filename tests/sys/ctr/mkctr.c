@@ -1,18 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* mkctr - the synthetic 3DS images the loader's tests read (src/sys/ctr/loader: crypt.lisp, ncch.lisp, cia.lisp,
-   tar.lisp, dlc.lisp): no key and no content of a console or of a game. The keys are made up (key K is K's 16
-   bytes K*16+0 to K*16+15, the generator's too), the code is ctrload.s's (CODE, one page at most), the RomFSs are a
-   few lines of text at known places.
+   tar.lisp, dlc.lisp): no key and no content of a console or of a game. The keys are made up (key K is the 16
+   bytes K*16+21h to K*16+30h, the generator's too), the code is ctrload.s's (CODE, one page at most), the RomFSs
+   are a few lines of text at known places.
 
      mkctr CODE OUT
 
    writes into OUT:
      aes_keys.txt  in Azahar's format: a comment, an :AES section, generatorConstant, the KeyX of slots 2C, 25, 18,
-                   1B and 3D, common0 and common1; then a second block (a dev console's) with other values for the
-                   same names, which a reader must not take, and an RSA line
+                   1B and 3D, common0 and common1; then a second block (a dev console's) with other values for
+                   four of the names, which a reader must not take (and says it passed by), and an RSA line
      dump.txt      the same keys as a plain key dump names them: generator= in place of generatorConstant=
      wrong.txt     aes_keys.txt with another slot0x2CKeyX
      nogen.txt     aes_keys.txt without the generator
+     same.txt      aes_keys.txt whose second block gives the retail values again, in lowercase digits
      empty.txt     no byte: no keys file
      plain.cxi     the game's NCCH, NoCrypto (title 000400000F800100; its read-only segment says "game")
      game.cxi      the same, encrypted: crypto method 01 (secondary key slot 25), NCCH version 2's counters
@@ -116,17 +117,23 @@ static void slot_key(int k, const uint8_t y[16], uint8_t out[16])
     scramble(x, y, out);
 }
 
-static void hex_line(FILE *f, const char *name, int k)
+static void hex_line_case(FILE *f, const char *name, int k, int lower)
 {
     uint8_t v[16];
     key_of(k, v);
     fprintf(f, "%s=", name);
     for (int i = 0; i < 16; i++)
-        fprintf(f, "%02X", v[i]);
+        fprintf(f, lower ? "%02x" : "%02X", v[i]);
     fprintf(f, "\n");
 }
 
-static void keys_file(const char *file, int generator, const char *gen_name, int x2c)
+static void hex_line(FILE *f, const char *name, int k)
+{
+    hex_line_case(f, name, k, 0);
+}
+
+/* SAME: the second block gives the first's values again (lowercase), else a dev console's other values */
+static void keys_file(const char *file, int generator, const char *gen_name, int x2c, int same)
 {
     char path[4096];
     FILE *f;
@@ -146,13 +153,13 @@ static void keys_file(const char *file, int generator, const char *gen_name, int
     hex_line(f, "slot0x3DKeyX", K_3D);
     hex_line(f, "common0", K_COMMON0);
     hex_line(f, "common1", K_COMMON1);
-    /* a dev console's block after the retail one: every name again, other values */
-    fprintf(f, "# dev\n");
+    /* a dev console's block after the retail one: names again, other values; or the retail values again */
+    fprintf(f, same ? "# again\n" : "# dev\n");
     if (generator)
-        hex_line(f, gen_name, K_DEV);
-    hex_line(f, "slot0x2CKeyX", K_DEV);
-    hex_line(f, "slot0x25KeyX", K_DEV);
-    hex_line(f, "common0", K_DEV);
+        hex_line_case(f, gen_name, same ? K_GEN : K_DEV, same);
+    hex_line_case(f, "slot0x2CKeyX", same ? x2c : K_DEV, same);
+    hex_line_case(f, "slot0x25KeyX", same ? K_25 : K_DEV, same);
+    hex_line_case(f, "common0", same ? K_COMMON0 : K_DEV, same);
     fprintf(f, ":RSA\nsecureInfoExp=010001\n");
     if (fclose(f)) {
         fprintf(stderr, "mkctr: cannot write %s\n", path);
@@ -621,10 +628,11 @@ int main(int argc, char **argv)
         tkey_update[i] = (uint8_t)(0xB0 + i);
         tkey_dlc[i] = (uint8_t)(0xC0 + i);
     }
-    keys_file("aes_keys.txt", 1, "generatorConstant", K_2C);
-    keys_file("dump.txt", 1, "generator", K_2C);
-    keys_file("wrong.txt", 1, "generatorConstant", K_DEV);
-    keys_file("nogen.txt", 0, "generatorConstant", K_2C);
+    keys_file("aes_keys.txt", 1, "generatorConstant", K_2C, 0);
+    keys_file("dump.txt", 1, "generator", K_2C, 0);
+    keys_file("wrong.txt", 1, "generatorConstant", K_DEV, 0);
+    keys_file("nogen.txt", 0, "generatorConstant", K_2C, 0);
+    keys_file("same.txt", 1, "generatorConstant", K_2C, 1);
     put("empty.txt", "", 0);
 
     g = ncch(GAME, code, code_n, "game", 0x11);

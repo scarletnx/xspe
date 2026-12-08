@@ -558,6 +558,33 @@ ctr_load_test(ctr_load_update "ctr: the update 0004000E0F800100 laid over the ga
 ctr_load_test(ctr_load_dlc "ctr: the DLC 0004008C0F800100, 3 contents\n.*${ctr_load_withdlc}"
     --keys ${ctr_load}/aes_keys.txt --dlc ${ctr_load}/dlc.cia ${ctr_load}/game.cxi)
 ctr_load_test(ctr_load_keydump "${ctr_load_game}" --keys ${ctr_load}/dump.txt ${ctr_load}/game.cxi)
+# a name given again with another value (aes_keys.txt's dev block): its first line is taken, and that is said once
+# for each name the load asks, with both lines and never a value (no 16 digits of one, in either case); the same
+# values again (same.txt, in lowercase) say nothing
+set(ctr_load_twice)
+foreach(k "generatorConstant 3 12" "slot0x2CKeyX 4 13" "slot0x25KeyX 5 14")
+    separate_arguments(k)
+    list(GET k 0 name)
+    list(GET k 1 first)
+    list(GET k 2 again)
+    list(APPEND ctr_load_twice
+        "keys: ${ctr_load}/aes_keys.txt: ${name} is on line ${first}, and again on line ${again} with another value: line ${first}'s is taken")
+endforeach()
+string(JOIN "\n" ctr_load_twice_re ${ctr_load_twice})
+# each value's first and last 16 digits (mkctr's generator, slot 2C's, slot 25's, the dev block's), both cases
+set(ctr_load_key_digits 2122232425262728 292A2B2C2D2E2F30 3132333435363738 393A3B3C3D3E3F40 4142434445464748
+    494A4B4C4D4E4F50 A1A2A3A4A5A6A7A8 A9AAABACADAEAFB0)
+foreach(d IN LISTS ctr_load_key_digits)
+    string(TOLOWER "${d}" dl)
+    list(APPEND ctr_load_key_digits ${dl})
+endforeach()
+list(REMOVE_DUPLICATES ctr_load_key_digits)
+string(JOIN "|" ctr_load_key_digits ${ctr_load_key_digits})
+ctr_load_test(ctr_load_twicekeys "${ctr_load_twice_re}\n.*${ctr_load_game}" --keys ${ctr_load}/aes_keys.txt
+    ${ctr_load}/game.cxi)
+set_tests_properties(ctr_load_twicekeys PROPERTIES FAIL_REGULAR_EXPRESSION "${ctr_load_key_digits}")
+ctr_load_test(ctr_load_samekeys "${ctr_load_game}" --keys ${ctr_load}/same.txt ${ctr_load}/game.cxi)
+set_tests_properties(ctr_load_samekeys PROPERTIES FAIL_REGULAR_EXPRESSION "is on line|${ctr_load_key_digits}")
 # the default place: ~/.3ds/aes_keys.txt
 add_test(NAME ctr_load_home COMMAND ${ctr_kit} ${ctr_load}/game.cxi)
 set_tests_properties(ctr_load_home PROPERTIES FIXTURES_REQUIRED ctr_load PASS_REGULAR_EXPRESSION "${ctr_load_game}"
