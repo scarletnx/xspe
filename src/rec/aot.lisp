@@ -838,7 +838,8 @@
 ;;; Liz's E1 on #214 (notas DESENHO-EGRAPH.md): before the blocks are translated, each segment of the code (the
 ;;; words between two places a block may start, cut before an instruction the pass does not model) goes
 ;;; through the e-graph's store (src/isel/egcore.lisp): each value it computes a class, its operands the
-;;; classes of its registers, memory a version that each store moves on; equal terms share a class (CSE). Then:
+;;; classes of its registers, memory a version that each store moves on (a load of what the last store wrote,
+;;; at the version it left, is that value); equal terms share a class (CSE). Then:
 ;;;   - an operand reads the first register that held its class, while that one still does (copy propagation);
 ;;;   - an instruction whose class a register already holds becomes a copy from it;
 ;;;   - a write that no kept instruction reads before the register is written again is dropped, every register
@@ -855,7 +856,14 @@
          (type (simple-array u32 (64)) *aot-opt-src*)
          (type (simple-array u64 (64)) *aot-opt-imm*)
          (type u32 *aot-opt-mem* *aot-opt-nimm* *aot-opt-dropped* *aot-opt-copied*)
-         (type u8 *aot-opt-failed*) (type (simple-array u64 (4)) *aot-opt-live*))
+         (type u8 *aot-opt-failed*) (type (simple-array u64 (4)) *aot-opt-live*)
+         (type u32 *aot-opt-fwd-a* *aot-opt-fwd-v* *aot-opt-fwd-mem*) (type u64 *aot-opt-fwd-off*) (type u8 *aot-opt-fwd-w*))
+(defparameter *aot-opt-fwd-a* 65535 "the last store's address class, 65535 none: a load of the same address,
+   offset and width at the memory version it left reads its value")
+(defparameter *aot-opt-fwd-off* 0)
+(defparameter *aot-opt-fwd-w* 0)
+(defparameter *aot-opt-fwd-v* 0 "the value class it stored")
+(defparameter *aot-opt-fwd-mem* 0 "the memory version it left")
 (defparameter *aot-opt-failed* 0 "1: the store failed in this segment: its operands rewritten so far stand, nothing dropped")
 (defparameter *aot-opt-live* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "a bit per register, read before its next write (the backward pass)")
@@ -966,7 +974,7 @@
   (dotimes (c (min (isel::egc-classes) 16384)) (setf (aref *aot-opt-holder* c) 256))
   (isel::egc-reset)
   (dotimes (r 256) (setf (aref *aot-opt-reg* r) 0))
-  (setq *aot-opt-mem* 0 *aot-opt-nimm* 0 *aot-opt-failed* 0)
+  (setq *aot-opt-mem* 0 *aot-opt-nimm* 0 *aot-opt-failed* 0 *aot-opt-fwd-a* 65535)
   ;; forward: classes, operands to their first holder, repeats made copies
   (dotimes (i n)
     (when (= *aot-opt-failed* 0)
@@ -995,7 +1003,14 @@
       ;; the value
       (cond ((= op #x21)
              (setf (aref *aot-opt-kind* i) 2)
-             (setq *aot-opt-mem* (+ *aot-opt-mem* 1)))
+             (setq *aot-opt-mem* (+ *aot-opt-mem* 1))
+             ;; st's offset is its d field's 16 bits (xcc's word: off, base, value)
+             (setq *aot-opt-fwd-a* ca *aot-opt-fwd-off* (ldb (byte 16 32) w) *aot-opt-fwd-w* wc *aot-opt-fwd-v* cb
+                   *aot-opt-fwd-mem* *aot-opt-mem*))
+            ((and (= op #x20) (/= *aot-opt-fwd-a* 65535) (= *aot-opt-fwd-mem* *aot-opt-mem*) (= ca *aot-opt-fwd-a*)
+                  (= imm16 *aot-opt-fwd-off*) (= wc *aot-opt-fwd-w*) (< *aot-opt-fwd-v* 16384))
+             ;; the value just stored there: itself at 64 bits, else its low bits zero-extended
+             (setq c (if (= wc 3) *aot-opt-fwd-v* (aot-opt-term #x18 wc *aot-opt-fwd-v* 65535 0 0))))
             ((or (and (= op #x18) (= wc 3)) (and (= op #x1C) (= imm16 0)))  ; zext64, addi 0: a copy
              (setq c ca))
             ((or (and (>= op #x01) (<= op #x15)))
