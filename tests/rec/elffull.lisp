@@ -14,7 +14,7 @@
   (elf-reset #x10000000 #x20000000 #x30000000 16 64 4096)
   (dotimes (i 4040) (elf-text-byte #x90))
   (dotimes (i 8) (elf-data-byte i))
-  (mem-write 8 +names+ (char-code #\f))
+  (mem-write 8 +names+ #x66)                    ; the symbol's name, "f"
   (elf-symbol +names+ 1 +elf-text+ 0 4040 +elf-func+ 1)
   (let ((size (elf-write +out+ 65536)))
     (run:host-exit-status (if (= size 0) 2 0))
