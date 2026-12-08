@@ -16,7 +16,7 @@ standard and IEEE 754 allow, not bit for bit another library's.
 | --- | --- |
 | `string.c` | `<string.h>`: the `mem*` and `str*` functions, `strtok_r`, `memmem`, `strerror` (glibc's texts) |
 | `ctype.c` | `<ctype.h>` in the "C" locale, the only one: ASCII |
-| `stdlib.c` | `strtol` and its family (C23's `0b` too), `atoi`, `abs`, `qsort`, `bsearch`, `errno` |
+| `stdlib.c` | `strtol` and its family (C23's `0b` too), `atoi`, `abs`, `qsort`, `bsearch`, `errno` (with `--native` the host's, which the resolute gives) |
 | `malloc.c` | `malloc`, `free`, `calloc`, `realloc`: size classes in slabs of 64 KiB, no header on a small block |
 | `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `getpid`, `getenv`, `clock_gettime`, `time`, and `open`, `read`, `write`, `close`, `lseek`, `unlink` over the sys call's files |
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |

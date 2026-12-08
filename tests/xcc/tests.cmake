@@ -64,36 +64,43 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # the program; the native build takes the host's C library instead.
     # XCC_ONLY: no native build (the program calls the bitcode's own sys)
     # NO_KIT: no run on the kit of XSPE_MACHINE=cbc (the program stands in for a part of the library)
+    # NATIVE_ONLY: only the native build and the ahead-of-time one (the program calls the host by name, which only
+    # --native lowers)
     macro(xcc_program name)
         set(cc_srcs)
         set(cc_lib)
         set(cc_native ON)
         set(cc_kit ON)
+        set(cc_lowered ON)
         foreach(f ${ARGN})
             if(f STREQUAL "XCC_ONLY")
                 set(cc_native OFF)
             elseif(f STREQUAL "NO_KIT")
                 set(cc_kit OFF)
+            elseif(f STREQUAL "NATIVE_ONLY")
+                set(cc_lowered OFF)
             elseif(f MATCHES "^libc/")
                 list(APPEND cc_lib ${PROJECT_SOURCE_DIR}/tools/xcc/${f})
             else()
                 list(APPEND cc_srcs ${cc_t}/${f})
             endif()
         endforeach()
-        set(cc_image ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.lisp)
-        add_custom_command(OUTPUT ${cc_image} ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.bin
-            COMMAND xcc --lisp -o ${cc_image} --image ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.bin
-                ${cc_srcs} ${cc_lib}
-            DEPENDS xcc ${cc_srcs} ${cc_lib}
-            COMMENT "xcc: tests/xcc ${ARGN} as bitcode"
-            VERBATIM)
-        list(APPEND cc_images ${cc_image})
-        # lowered to C by ctil and run, the words read from their file: the
-        # evaluator runs the bitcode at some 20,000 instructions a second,
-        # which the library's tests outgrow
-        xspe_lower_run(xcc_${name} xcc_${name} ${XSPE_CORE} ${XSPE_CBC}
-            ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
-            ${cc_image} ${cc_t}/runfile.lisp NO_ECL)
+        if(cc_lowered)
+            set(cc_image ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.lisp)
+            add_custom_command(OUTPUT ${cc_image} ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.bin
+                COMMAND xcc --lisp -o ${cc_image} --image ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.bin
+                    ${cc_srcs} ${cc_lib}
+                DEPENDS xcc ${cc_srcs} ${cc_lib}
+                COMMENT "xcc: tests/xcc ${ARGN} as bitcode"
+                VERBATIM)
+            list(APPEND cc_images ${cc_image})
+            # lowered to C by ctil and run, the words read from their file: the
+            # evaluator runs the bitcode at some 20,000 instructions a second,
+            # which the library's tests outgrow
+            xspe_lower_run(xcc_${name} xcc_${name} ${XSPE_CORE} ${XSPE_CBC}
+                ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+                ${cc_image} ${cc_t}/runfile.lisp NO_ECL)
+        endif()
         if(cc_native AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             add_executable(xcc_${name}_cc ${cc_t}/driver.c ${cc_srcs})
             target_compile_options(xcc_${name}_cc PRIVATE -w)
@@ -106,7 +113,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # in a build of the C bitcode's own machine (XSPE_MACHINE=cbc), a third way: the files with
         # driver.c and the library's start, stdio and system calls as one program (xcc --exe), run by
         # the kit, recompiled
-        if(cc_kit AND XSPE_MACHINE STREQUAL "cbc" AND TARGET ${XSPE_PREFIX})
+        if(cc_kit AND cc_lowered AND XSPE_MACHINE STREQUAL "cbc" AND TARGET ${XSPE_PREFIX})
             set(cc_kit_lib ${cc_lib})
             foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
                 list(APPEND cc_kit_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
@@ -204,6 +211,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(strtod strtod.c libc/strtod.c libc/string.c libc/ctype.c libc/stdlib.c)
     xcc_program(scanf scanf.c libc/scanf.c libc/strtod.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c
         libc/ctype.c libc/stdlib.c)
+    xcc_program(errno errno.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c
+        NATIVE_ONLY)
     xcc_program(unistd unistd.c libc/sys.c libc/stdio.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c)
     xcc_program(jmp jmp.c)
     # 1 MiB and 8000 bytes nothing initialises: the image file stays under 64 KiB

@@ -1296,7 +1296,8 @@ static const struct {
 	    "int iscntrl(int c); int isgraph(int c); int isblank(int c); "
 	    "int toupper(int c); int tolower(int c);\n"},
 	{"errno.h",
-	    "extern int errno;\n#define EDOM 33\n#define ERANGE 34\n"
+	    "#ifdef __xspe_cc_native__\nint *__xcc_errno(void);\n#define errno (*__xcc_errno())\n"
+	    "#else\nextern int errno;\n#endif\n#define EDOM 33\n#define ERANGE 34\n"
 	    "#define EINVAL 22\n#define ENOMEM 12\n#define EINTR 4\n"
 	    "#define EAGAIN 11\n#define ENOENT 2\n#define EEXIST 17\n"
 	    "#define EPIPE 32\n#define EACCES 13\n#define EIO 5\n#define EBADF 9\n"

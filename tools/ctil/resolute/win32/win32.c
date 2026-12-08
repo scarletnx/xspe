@@ -1320,6 +1320,12 @@ int64_t CTIL_N(host_file_write)(uint32_t h, uint64_t off, uint32_t ea, uint32_t 
  * buffer here. A result is a value or minus one of the bitcode's error numbers (tools/xcc's <errno.h>, Linux's),
  * which the runtime's <errno.h> names map to. */
 
+/* the C runtime's errno, for a program xcc made with --native (unix.h) */
+int *__xcc_errno(void)
+{
+	return &errno;
+}
+
 static int64_t cbc_err(int e)
 {
 	static const struct { int host, cbc; } t[] = {

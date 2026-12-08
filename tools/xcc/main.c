@@ -442,6 +442,9 @@ main(int argc, char **argv)
 		    want_tree ? "--tree" : want_code == 2 ? "--lisp" : image_file ? "--image" : "-o");
 		return usage();
 	}
+	/* <errno.h> names the host's errno there (tools/xcc/README.md, "Calls of the host") */
+	if (native_memory)
+		define(&defs, "__xspe_cc_native__");
 	cf_pp_incdirs = incdir;
 	cf_pp_defines = defs.n ? sb_str(&defs) : NULL;
 	u = xcalloc(npath, sizeof *u);

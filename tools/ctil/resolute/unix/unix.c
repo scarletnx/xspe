@@ -297,6 +297,11 @@ uint64_t CTIL_N(cbc_map)(uint64_t n)
 	next += size;
 	return at;
 }
+
+int *__xcc_errno(void)
+{
+	return &errno;
+}
 #endif
 
 int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,

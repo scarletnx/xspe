@@ -274,7 +274,10 @@ state is the image's own thread-local object (only the kit uses it), the
 recompiler's counters are reached through their address, which the host
 gives once per thread (`rec_counts_here`) and the image keeps in its own
 block, and `host_wmem_cmpxchg128` calls the host with the values'
-addresses (`host_wmem_cmpxchg128_at`); `xcc_resolute` runs them. The machine of `src/sys/cbc` calls no host function: it
+addresses (`host_wmem_cmpxchg128_at`); `xcc_resolute` runs them. With `--native` xcc also defines
+`__xspe_cc_native__`, and `<errno.h>` makes `errno` the host's own object, whose address each resolute gives
+(`__xcc_errno`): the host's calls by name and the library's sys calls set one errno (`xcc_errno`). The machine of
+`src/sys/cbc` calls no host function: it
 refuses an image with a host table. Without `--native` such a call is refused
 as a name no file defines.
 

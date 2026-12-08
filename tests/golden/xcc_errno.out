@@ -1,0 +1,4 @@
+check 0 000000000000005B
+check 1 000000000000005B
+dup(-1) = -1: Bad file descriptor
+check 2 0000000000000009

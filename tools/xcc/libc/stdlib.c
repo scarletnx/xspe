@@ -11,7 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* with --native, errno is the host's (<errno.h>, __xcc_errno) */
+#ifndef __xspe_cc_native__
 int errno;
+#endif
 
 /* strtoull's digits of s in base b with the sign: the magnitude, saturated
  * at max (+1 for a negative's least value), ERANGE past it; *end after the

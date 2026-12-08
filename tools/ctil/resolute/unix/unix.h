@@ -448,6 +448,12 @@ static inline uint64_t CTIL_N(mem_room)(uint32_t ea) { return ea > CTIL_MEM_TOP 
  * A pointer is a guest address, taken mod 2^32 as the bitcode's memory takes it; in the native memory mode
  * (CTIL_WMEM_NATIVE) a host pointer. */
 
+/* the host's errno, for a program xcc made with --native: its <errno.h> names this object, so that the host's
+ * calls by name and the library's sys calls set one errno. Not prefixed, as the program names it; the unix
+ * resolute defines it in its native memory mode only, the one copy in a binary that runs such a program (a kit's
+ * xcc twin links a second resolute beside it) */
+int *__xcc_errno(void);
+
 /* open's FLAGS one every host maps: an access mode (0 to 2), O_CREAT #x40, O_TRUNC #x200, O_APPEND #x400 and
  * nothing else; a host gives -EINVAL for any other rather than open without it */
 static inline int CTIL_N(cbc_open_flags_ok)(uint64_t flags)

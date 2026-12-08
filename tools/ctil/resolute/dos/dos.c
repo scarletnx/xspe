@@ -600,6 +600,14 @@ static int64_t cbc_dos_err(int32_t r)
 	return -5;
 }
 
+/* a program xcc made with --native keeps its errno here (unix.h): DOS has no C library with one */
+int *__xcc_errno(void)
+{
+	static int e;
+
+	return &e;
+}
+
 int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
                              uint64_t a5)
 {
