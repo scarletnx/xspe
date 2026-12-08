@@ -1957,8 +1957,11 @@ void CTIL_N(host_audio_period)(uint64_t counter)
  * default: the reference resamples; os: the ring is at the mixer's own rate and SDL's stream resamples, to the
  * device or, with KIT_AUDIO_OUT, to KIT_AUDIO_RATE in the file). -- */
 
-static uint32_t aout_rate = 48000, aout_period = 256, aout_periods = 8, aout_interp, aout_os, aout_ring_rate;
+static uint32_t aout_rate = 48000, aout_period = 256, aout_periods = 8, aout_interp, aout_ring_rate;
+#ifdef CTIL_HAVE_SDL3
+static uint32_t aout_os;        /* KIT_AUDIO_MIX=os: the OS mixer, which is SDL's */
 static int aout_conv;           /* os with a file: SDL's conversion to KIT_AUDIO_RATE */
+#endif
 static int aout_read;
 
 static uint32_t aout_number(const char *setting, uint32_t lo, uint32_t hi, uint32_t dflt)
@@ -2001,7 +2004,12 @@ static void aout_settings(void)
 	v = getenv(CTIL_ENV("AUDIO_MIX"));
 	if (v && *v) {
 		if (!strcmp(v, "os"))
+#ifdef CTIL_HAVE_SDL3
 			aout_os = 1;
+#else
+			fprintf(stderr, CTIL_NAME ": " CTIL_ENV_PREFIX "AUDIO_MIX=os: the OS mixer is SDL 3's, which this build "
+				"lacks: ref is taken\n");
+#endif
 		else if (strcmp(v, "ref"))
 			fprintf(stderr, CTIL_NAME ": " CTIL_ENV_PREFIX "AUDIO_MIX=%s: ref or os is wanted: ref is taken\n", v);
 	}
@@ -2041,7 +2049,9 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 }
 
 static uint64_t aout_played;     /* frames given back to the mixer: written, played or dropped */
+#ifdef CTIL_HAVE_SDL3
 static uint32_t aout_released;   /* sdl3_audio_released at the last look */
+#endif
 
 uint64_t CTIL_N(host_audio_played)(void)
 {
