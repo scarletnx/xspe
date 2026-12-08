@@ -19,6 +19,10 @@
 ;;;;     the game's (201), with program index 0 (205): the RomFS. A game with
 ;;;;     no RomFS gets a storage of size 0 (said once). Another program or
 ;;;;     index: TargetNotFound.
+;;;;   * OpenDataStorageByDataId (202): a system data's RomFS image
+;;;;     (src/sys/horizon/fs/sysdata.lisp: the MiiModel made in code, any
+;;;;     other an archive with no file); TargetNotFound, said, when the
+;;;;     staging area has no room for it.
 ;;;;   * The file systems and storages of other partitions (0, 2, 7, 8, 9,
 ;;;;     11, 12, 17, 19, 30, 31, 36, 100, 110, 203, 204, 206, 1008):
 ;;;;     PartitionNotFound, as on a console with no such content (204 with
@@ -32,8 +36,8 @@
 ;;;;
 ;;;; Not ported yet: the save data info readers (60, 61, 62) and their extra
 ;;;; data (71), the device operator (400), the event notifiers (500, 501,
-;;;; 510), the multi-commit manager (1200), the transfer prohibiter (83), a
-;;;; storage by data id (202): answered as stubs, counted and said once.
+;;;; 510), the multi-commit manager (1200), the transfer prohibiter (83):
+;;;; answered as stubs, counted and said once.
 
 (in-package :sys.horizon.service)
 
@@ -41,6 +45,7 @@
 
 (defun fsp-reset ()
   (fs-files-reset)
+  (sysdata-reset)
   (setq *fsp-said* 0)
   nil)
 
@@ -81,6 +86,18 @@
   (let ((s (gensym "S")))
     `(let ((,s (fsp-storage)))
        (if (= ,s 0) rc-out-of-handles (progn (setq ,var ,s) rc-ok)))))
+
+(defun fsp-give-sysdata (data-id)
+  "an IStorage of the system data DATA-ID (sysdata.lisp: the MiiModel, or an archive with no file) -> an object's
+   index + 1; 0 with no object free; #xFFFFFFFF when its image could not be made"
+  (declare (type u64 data-id))
+  (let ((which (sysdata-open data-id)))
+    (declare (type u32 which))
+    (if (= which +sd-none+)
+        #xFFFFFFFF
+        (let ((o (obj-new (iface-of "nn::fssrv::sf::IStorage") 0)))
+          (declare (type u32 o))
+          (if (= o obj-max) 0 (progn (setf (aref *obj-data* o) which) (+ o 1)))))))
 
 (defun fsp-check-transfer (offset size buffer-size)
   "a transfer of SIZE bytes at OFFSET (signed) through a buffer of
@@ -123,17 +140,28 @@
   (open-data-storage-with-program-index
    (if (/= program-index 0) rc-fs-target-not-found (fsp-give-storage storage)))
   (open-data-storage-by-path rc-fs-partition-not-found)
+  (open-data-storage-by-data-id
+   (let ((s (fsp-give-sysdata data-id)))
+     (declare (type u32 s))
+     (cond ((= s 0) rc-out-of-handles)
+           ((= s #xFFFFFFFF) rc-fs-target-not-found)
+           (t (setq storage s) rc-ok))))
   (is-sd-card-accessible (setq accessible 1) rc-ok)
   (open-registered-update-partition rc-fs-partition-not-found)
   (get-program-index-for-access-log (setq program-index 0 program-count 1) rc-ok))
 
-;;; ---- IStorage: the RomFS ----------------------------------------------------------------
+;;; ---- IStorage: the RomFS, or a system data's (its object's data: 0, or sysdata.lisp's) -------
 
 (defservice storage "nn::fssrv::sf::IStorage"
   (read
-   (let ((r (fsp-check-transfer offset size buffer-size)))
+   (let ((r (fsp-check-transfer offset size buffer-size)) (which (aref *obj-data* self)))
+     (declare (type u32 which))
      (cond ((/= r rc-ok) r)
            ((= size 0) rc-ok)
+           ((/= which 0)
+            (if (> (+ offset size) (sysdata-size which))
+                rc-fs-out-of-range
+                (progn (sysdata-read which offset buffer size) rc-ok)))
            ((> (+ offset size) *romfs-size*) rc-fs-out-of-range)
            ((/= (romfs-read offset buffer size) 0) rc-fs-out-of-range)
            (t rc-ok))))
@@ -142,7 +170,9 @@
      (if (/= r rc-ok) r rc-fs-unsupported-operation)))
   (flush rc-ok)
   (set-size (if (< size 0) rc-fs-invalid-size rc-fs-unsupported-operation))
-  (get-size (setq size *romfs-size*) rc-ok)
+  (get-size
+   (setq size (if (= (aref *obj-data* self) 0) *romfs-size* (sysdata-size (aref *obj-data* self))))
+   rc-ok)
   (operate-range rc-ok))
 
 ;;; ---- IFileSystem, IFile, IDirectory: the folders --------------------------------------------

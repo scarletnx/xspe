@@ -6,4 +6,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/path.lisp
     ${CMAKE_CURRENT_LIST_DIR}/romfs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sysdata.lisp
     ${CMAKE_CURRENT_LIST_DIR}/files.lisp)

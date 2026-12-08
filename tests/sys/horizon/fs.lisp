@@ -4,9 +4,10 @@
 ;; reader), read through fsp-srv's IStorage; a synthetic save folder that the
 ;; test makes, opened, read, written and listed through IFileSystem, IFile
 ;; and IDirectory, with the refusals; the SD card; the saves' names on a
-;; host with 8.3 names; a romfs.bin read in place;
-;; a game with no RomFS. Each line: what was sent, the SVC's result, then the
-;; reply's words from the CmifOutHeader's result on.
+;; host with 8.3 names; a romfs.bin read in place; a system data the kit has
+;; none of, an archive with no file; a game with no RomFS. Each line: what
+;; was sent, the SVC's result, then the reply's words from the CmifOutHeader's
+;; result on.
 (in-package :sys.horizon.ipc)
 
 (defconstant +p0+ #x06300000)       ; a path
@@ -163,6 +164,17 @@
 (call *rom* "SetSize 5: UnsupportedOperation" 1)
 (request 4 2 '())
 (call *rom* "Flush" 1)
+
+(format t "~%---- IStorage of a system data the kit has none of~%")
+;; OpenDataStorageByDataId: its storage id (a byte), then the data id at 8; the MiiModel's (0100000000000802) is
+;; lower_horizon_sysdata's, which takes minutes evaluated
+(request 4 202 (list 0 0 (lo #x0100000000000823) (hi #x0100000000000823)))
+(defparameter *empty* (call *fsp* "OpenDataStorageByDataId 0100000000000823: an archive with no file" 1))
+(request 4 4 '())
+(call *empty* "GetSize: the data's start, 200h" 3)
+(storage-read *empty* "Read its header" 0 #x50 #x50)
+(show-bytes +buf+ #x50)
+(storage-read *empty* "Read past its end: OutOfRange" #x1FE 4 4)
 
 ;;; ---- a save ---------------------------------------------------------------------------------
 
@@ -324,7 +336,7 @@
         while (/= h 0) do (push h opened))
   (format t "~D more files opened~%" (length opened))
   (dolist (o opened) (handle-close o)))
-(dolist (h (list *f* *w* *wa* *d* *d2* *d3* *fs* *rom* *rom2* *rom3*)) (handle-close h))
+(dolist (h (list *f* *w* *wa* *d* *d2* *d3* *fs* *rom* *rom2* *rom3* *empty*)) (handle-close h))
 (format t "after the handles are closed:~%")
 (fs-tables)
 

@@ -1,0 +1,14 @@
+fs: the system data 0100000000000802 (MiiModel) is the kit's own Mii parts, made in code (2153096 bytes)
+the MiiModel, 0100000000000802: made: ok
+its header: 50h, the tables in order, the data at a multiple of 200h past them: ok
+the root folder, its files from table offset 0: ok
+six files in the SDK's names: ok
+their data at 16 in the image, each the file its header says (NFTR, NFSR): ok
+the file table's chain, the last with none after it: ok
+each file in its name's hash bucket: ok
+the Low SRGB file the Low Linear one's bytes: ok
+the same id again: the image already made: ok
+fs: the system data 0100000000000823 is none the kit has: an archive with no file
+another id: an archive with no file: ok
+its root folder has no file, its size its data's start: ok
+all ok
