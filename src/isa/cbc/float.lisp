@@ -90,13 +90,14 @@
 ;;; ---- conversions (6.3.1.4, 6.3.1.5; F.4, F.5) ------------------------------------------------
 
 ;; the other format's value in ra to this one, rounded; a NaN keeps its sign and the high bits of its
-;; payload, quieted (as CVTSD2SS and CVTSS2SD do)
+;; payload, quieted (as CVTSD2SS and CVTSS2SD do), the default NaN's bits written as the number they are, as
+;; a host's form spells them once its own macros are expanded
 (defmacro cbc-fcvt (bits)
   (let* ((to (if (= bits 64) :f64 :f32)) (from (if (= bits 64) :f32 :f64)) (fb (if (= bits 64) 32 64))
          (fm (second (float-format from))) (tm (second (float-format to))))
     `(let ((a (src ,fb ra)))
        (dst ,bits (if (fnan-p ,from a)
-                      (logior (fdefault-nan ,to) (ash (fsign ,from a) ,(float-sign-bit to))
+                      (logior ,(macroexpand-1 `(fdefault-nan ,to)) (ash (fsign ,from a) ,(float-sign-bit to))
                               ,(if (> tm fm)
                                    `(ash (bit-field a 0 ,fm) ,(- tm fm))
                                    `(bit-field a ,(- fm tm) ,tm)))
