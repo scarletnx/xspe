@@ -8,9 +8,10 @@
 ;;;; ([ELF64] the System V ABI's gABI, and its AMD64 supplement for the
 ;;;; relocation types).
 ;;;;
-;;;;   (elf-reset text data strtab)         an empty object, its .text, .data and
+;;;;   (elf-reset text data strtab text-room data-room strtab-room)
+;;;;                                        an empty object, its .text, .data and
 ;;;;                                        string table built in guest memory at
-;;;;                                        those addresses (2^28 bytes room each)
+;;;;                                        those addresses, each with its room
 ;;;;   (elf-text-byte b) (elf-data-byte b)  append a byte -> its offset
 ;;;;   (elf-bss n align)                    N zeroed bytes at ALIGN -> their offset
 ;;;;   (elf-symbol name len section value size kind global)
@@ -25,10 +26,13 @@
 ;;;;                                        address + ADDEND in 8 bytes,
 ;;;;                                        +r-x86-64-plt32+ a call's 4 bytes,
 ;;;;                                        +r-x86-64-pc32+ a relative address's
-;;;;   (elf-write ea)                       the object at guest address EA -> its size
+;;;;   (elf-write ea room)                  the object at guest address EA, in ROOM
+;;;;                                        bytes -> its size
 ;;;;
-;;;; Every count has a fixed room (+elf-max-...+): one past it is said with the
-;;;; count and the room, the thing is not added, and elf-write writes nothing
+;;;; Every count has its room: the caller's for the bytes, a fixed one for the
+;;;; symbols and relocations (+elf-max-...+). Past it nothing more is stored, but
+;;;; the count goes on, so that elf-write says once, for each room that was too
+;;;; small and for the object's own, what was needed and the room, writes nothing
 ;;;; and answers 0.
 
 (defpackage :elfout
@@ -49,15 +53,13 @@
 (defconstant +r-x86-64-pc32+ 2)
 (defconstant +r-x86-64-plt32+ 4)
 
-(defconstant +elf-max-text+ (ash 1 28))
-(defconstant +elf-max-data+ (ash 1 28))
-(defconstant +elf-max-strtab+ (ash 1 28))
 (defconstant +elf-max-syms+ (ash 1 17))
 (defconstant +elf-max-relocs+ (ash 1 20))
 
 (defmacro declare-elf-tables ()
-  `(declaim (type u64 *elf-text* *elf-data* *elf-strtab*)
-            (type u32 *elf-ntext* *elf-ndata* *elf-nbss* *elf-bss-align* *elf-nstrtab* *elf-nsyms* *elf-nrel*)
+  `(declaim (type u64 *elf-text* *elf-data* *elf-strtab* *elf-text-room* *elf-data-room* *elf-strtab-room*
+                  *elf-ntext* *elf-ndata* *elf-nstrtab*)
+            (type u32 *elf-nbss* *elf-bss-align* *elf-nsyms* *elf-nrel*)
             (type (simple-array u32 (,+elf-max-syms+)) *elf-sym-name* *elf-sym-file*)
             (type (simple-array u8 (,+elf-max-syms+)) *elf-sym-info* *elf-sym-sec*)
             (type (simple-array u64 (,+elf-max-syms+)) *elf-sym-value* *elf-sym-size*)
@@ -68,6 +70,9 @@
 (defparameter *elf-text* 0 "the guest address where .text is built")
 (defparameter *elf-data* 0 "where .data is")
 (defparameter *elf-strtab* 0 "where the string table is")
+(defparameter *elf-text-room* 0 "the bytes .text may take from *elf-text*")
+(defparameter *elf-data-room* 0)
+(defparameter *elf-strtab-room* 0)
 (defparameter *elf-ntext* 0)
 (defparameter *elf-ndata* 0)
 (defparameter *elf-nbss* 0)
@@ -76,7 +81,7 @@
 (defparameter *elf-nsyms* 1)
 (defparameter *elf-nrel* 0)
 (declaim (type u8 *elf-failed*))
-(defparameter *elf-failed* 0 "1 once something did not fit: elf-write refuses the object")
+(defparameter *elf-failed* 0 "1 once something did not fit: elf-write says what and refuses the object")
 (defparameter *elf-sym-name* (make-array +elf-max-syms+ :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *elf-sym-info* (make-array +elf-max-syms+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *elf-sym-sec* (make-array +elf-max-syms+ :element-type '(unsigned-byte 8) :initial-element 0))
@@ -89,20 +94,22 @@
 (defparameter *elf-rel-addend* (make-array +elf-max-relocs+ :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun elf-full (what n room)
+  "WHAT needed N, and its room is ROOM: said once, by elf-write, when N is past it"
   (declare (type string what) (type u64 n room))
-  (host-write-string "elfout: ")
-  (host-write-string what)
-  (host-write-string " past its room: ")
-  (host-write-udec n)
-  (host-write-string " of ")
-  (host-write-udec room)
-  (host-newline)
-  (setq *elf-failed* 1)
+  (when (> n room)
+    (host-write-string "elfout: ")
+    (host-write-string what)
+    (host-write-string " needed ")
+    (host-write-udec n)
+    (host-write-string ", past their room of ")
+    (host-write-udec room)
+    (host-newline))
   nil)
 
-(defun elf-reset (text data strtab)
-  (declare (type u64 text data strtab))
-  (setq *elf-text* text *elf-data* data *elf-strtab* strtab)
+(defun elf-reset (text data strtab text-room data-room strtab-room)
+  (declare (type u64 text data strtab text-room data-room strtab-room))
+  (setq *elf-text* text *elf-data* data *elf-strtab* strtab
+        *elf-text-room* text-room *elf-data-room* data-room *elf-strtab-room* strtab-room)
   (setq *elf-ntext* 0 *elf-ndata* 0 *elf-nbss* 0 *elf-bss-align* 1 *elf-nstrtab* 1 *elf-nsyms* 1 *elf-nrel* 0
         *elf-failed* 0)
   (mem-write 8 *elf-strtab* 0)
@@ -110,19 +117,19 @@
 
 (defun elf-text-byte (b)
   (declare (type u8 b))
-  (if (>= *elf-ntext* +elf-max-text+)
-      (progn (elf-full ".text's bytes" *elf-ntext* +elf-max-text+) 0)
-      (progn (mem-write 8 (+ *elf-text* *elf-ntext*) b)
-             (setq *elf-ntext* (+ *elf-ntext* 1))
-             (- *elf-ntext* 1))))
+  (if (< *elf-ntext* *elf-text-room*)
+      (mem-write 8 (+ *elf-text* *elf-ntext*) b)
+      (setq *elf-failed* 1))
+  (setq *elf-ntext* (+ *elf-ntext* 1))
+  (- *elf-ntext* 1))
 
 (defun elf-data-byte (b)
   (declare (type u8 b))
-  (if (>= *elf-ndata* +elf-max-data+)
-      (progn (elf-full ".data's bytes" *elf-ndata* +elf-max-data+) 0)
-      (progn (mem-write 8 (+ *elf-data* *elf-ndata*) b)
-             (setq *elf-ndata* (+ *elf-ndata* 1))
-             (- *elf-ndata* 1))))
+  (if (< *elf-ndata* *elf-data-room*)
+      (mem-write 8 (+ *elf-data* *elf-ndata*) b)
+      (setq *elf-failed* 1))
+  (setq *elf-ndata* (+ *elf-ndata* 1))
+  (- *elf-ndata* 1))
 
 (defun elf-bss (n align)
   (declare (type u32 n align))
@@ -134,18 +141,18 @@
   "the LEN bytes at guest address EA and a zero into the string table -> their offset"
   (declare (type u64 ea) (type u32 len))
   (let ((at *elf-nstrtab*))
-    (if (>= (+ at len 1) +elf-max-strtab+)
-        (progn (elf-full "the string table's bytes" at +elf-max-strtab+) 0)
+    (if (> (+ at len 1) *elf-strtab-room*)
+        (setq *elf-failed* 1)
         (progn (dotimes (i len) (mem-write 8 (+ *elf-strtab* at i) (mem-read 8 (+ ea i))))
-               (mem-write 8 (+ *elf-strtab* at len) 0)
-               (setq *elf-nstrtab* (+ at len 1))
-               at))))
+               (mem-write 8 (+ *elf-strtab* at len) 0)))
+    (setq *elf-nstrtab* (+ at len 1))
+    at))
 
 (defun elf-symbol (name len section value size kind global)
   (declare (type u64 name value size) (type u32 len) (type u8 section kind global))
   (let ((k *elf-nsyms*))
     (when (>= k +elf-max-syms+)
-      (elf-full "symbols" k +elf-max-syms+)
+      (setq *elf-failed* 1 *elf-nsyms* (+ k 1))
       (return-from elf-symbol 0))
     (setf (aref *elf-sym-name* k) (elf-string name len)
           (aref *elf-sym-info* k) (logior (ash (if (= global 1) 1 0) 4) (if (= section +elf-undef+) 0 kind))
@@ -159,7 +166,7 @@
   (declare (type u8 section type) (type u64 offset addend) (type u32 symbol))
   (let ((k *elf-nrel*))
     (when (>= k +elf-max-relocs+)
-      (elf-full "relocations" k +elf-max-relocs+)
+      (setq *elf-failed* 1 *elf-nrel* (+ k 1))
       (return-from elf-reloc nil))
     (setf (aref *elf-rel-sec* k) section (aref *elf-rel-offset* k) offset (aref *elf-rel-sym* k) symbol
           (aref *elf-rel-type* k) type (aref *elf-rel-addend* k) addend)
@@ -196,11 +203,29 @@
   (elf-put 8 (+ ea 48) align) (elf-put 8 (+ ea 56) entsize)
   nil)
 
-(defun elf-write (ea)
-  "the object at guest address EA -> its size in bytes, 0 when something did not fit (said then)"
-  (declare (type u64 ea))
-  (unless (= *elf-failed* 0)
-    (return-from elf-write 0))
+(defun elf-size ()
+  "the object's bytes: the header, the sections' bytes, the symbols, the strings, the relocations, the names and
+   the section headers, each at its alignment"
+  (let* ((off-data (elf-align (+ 64 *elf-ntext*) 16)) (off-sym (elf-align (+ off-data *elf-ndata*) 8))
+         (off-rt (elf-align (+ off-sym (* 24 *elf-nsyms*) *elf-nstrtab*) 8))
+         (off-sh (+ off-rt (* 24 *elf-nrel*))))
+    (declare (type u64 off-data off-sym off-rt off-sh))
+    (+ (elf-align (+ off-sh +elf-shstrtab-len+) 8) (* 10 64))))
+
+(defun elf-write (ea room)
+  "the object at guest address EA, in ROOM bytes -> its size in bytes, 0 when something did not fit, said once
+   then: each room too small, with what it needed"
+  (declare (type u64 ea room))
+  (let ((size (elf-size)))
+    (declare (type u64 size))
+    (when (or (= *elf-failed* 1) (> size room))
+      (elf-full ".text's bytes" *elf-ntext* *elf-text-room*)
+      (elf-full ".data's bytes" *elf-ndata* *elf-data-room*)
+      (elf-full "the string table's bytes" *elf-nstrtab* *elf-strtab-room*)
+      (elf-full "the symbols" *elf-nsyms* +elf-max-syms+)
+      (elf-full "the relocations" *elf-nrel* +elf-max-relocs+)
+      (elf-full "the object's bytes" size room)
+      (return-from elf-write 0)))
   (let* ((ntext *elf-ntext*) (ndata *elf-ndata*) (nsyms *elf-nsyms*)
          (nloc 1) (off-text 64) (off-data (elf-align (+ off-text ntext) 16))
          (off-sym (elf-align (+ off-data ndata) 8)) (off-str (+ off-sym (* 24 nsyms)))

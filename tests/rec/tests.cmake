@@ -177,6 +177,13 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_PLATFORM STR
             -DDRIVER=${CMAKE_CURRENT_LIST_DIR}/elfdrv.c -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_elfout.out
             -P ${CMAKE_CURRENT_LIST_DIR}/elfout.cmake)
     set_tests_properties(rec_elfout PROPERTIES LABELS golden)
+    # past a room: said in one line, with what was needed, and no object (elffull.lisp)
+    add_test(NAME rec_elffull
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/elffull
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/lib/package.lisp;${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp;${PROJECT_SOURCE_DIR}/src/run/package.lisp;${PROJECT_SOURCE_DIR}/src/run/hosts.lisp;${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp;${CMAKE_CURRENT_LIST_DIR}/elffull.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_elffull.out -P ${CMAKE_CURRENT_LIST_DIR}/elffull.cmake)
+    set_tests_properties(rec_elffull PROPERTIES LABELS golden TIMEOUT 300)
 endif()
 
 # The C bitcode recompiled onto x86-64 (src/rec/cbcx86.lisp, cbcx86m.lisp) against its interpreter (cbcdiff.lisp),

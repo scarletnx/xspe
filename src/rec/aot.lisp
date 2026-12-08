@@ -28,18 +28,21 @@
 
 (in-package :rec)
 
-;;; where things sit in this program's flat memory
+;;; where things sit in this program's flat memory, its 4 GiB: each place's room is up to the next, and elfout
+;;; says once, with what it needed, the room the object's .text, .data, string table or whole outgrew (the nx
+;;; kit's .text is past 2^28 bytes)
 (defconstant +aot-stage+ #x1000)        ; the image's path, then its header
 (defconstant +aot-names+ #x100000)      ; names this program writes for elf-symbol
 (defconstant +aot-syms+ #x1000000)      ; the image's symbol table (the file's trailer), up to the words
 (defconstant +aot-load+ #x10000000)     ; the image's words, up to .text
 (defconstant +aot-text+ #x40000000)     ; the object's .text, .data and string table (elfout)
-(defconstant +aot-data+ #x50000000)
-(defconstant +aot-strtab+ #x60000000)
-(defconstant +aot-mark+ #x70000000)     ; a byte per code word: bit 0 where a block starts, bit 1 where the code
+(defconstant +aot-data+ #x80000000)
+(defconstant +aot-strtab+ #xA0000000)
+(defconstant +aot-mark+ #xB0000000)     ; a byte per code word: bit 0 where a block starts, bit 1 where the code
                                         ; or the data holds its address (aot-mark-taken), bit 2 where a function
                                         ; of the symbol table starts (its frame: aot-frame-begin)
-(defconstant +aot-out+ #x80000000)      ; the object
+(defconstant +aot-out+ #xC0000000)      ; the object, up to the top of the 4 GiB
+(defconstant +aot-top+ #x100000000)
 (defconstant +aot-uses+ #x2000)         ; a function's register counts, 256 of 32 bits (aot-frame-begin)
 (defconstant +aot-magic+ #x3430455845434243) ; "CBCEXE04"
 (defconstant +aot-head+ 112)
@@ -886,7 +889,8 @@
   (declare (type u32 arg))
   (when (= (aot-load arg) 0)
     (return-from aot-run 2))
-  (elfout:elf-reset +aot-text+ +aot-data+ +aot-strtab+)
+  (elfout:elf-reset +aot-text+ +aot-data+ +aot-strtab+ (- +aot-data+ +aot-text+) (- +aot-strtab+ +aot-data+)
+                    (- +aot-mark+ +aot-strtab+))
   (setq *aot-step-sym* (aot-step-symbol))
   ;; .data: the table, the image's words, the descriptor
   (setq *aot-table-off* 0)
@@ -925,7 +929,7 @@
   (aot-fns)
   (if (= *aot-bad* 1)
       2
-      (let ((size (elfout:elf-write +aot-out+)))
+      (let ((size (elfout:elf-write +aot-out+ (- +aot-top+ +aot-out+))))
         (if (= size 0)
             2
             (progn (lib::host-write-bytes +aot-out+ size) 0)))))

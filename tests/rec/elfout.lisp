@@ -17,7 +17,7 @@
   `(progn ,@(mapcar (lambda (b) `(elf-text-byte ,b)) bs) nil))
 
 (define-entry main "main" ()
-  (elf-reset #x10000000 #x20000000 #x30000000)
+  (elf-reset #x10000000 #x20000000 #x30000000 #x10000000 #x10000000 #x10000000)
   ;; aot_answer: mov eax, 42; ret
   (bytes #xB8 42 0 0 0 #xC3)
   (loop while (< *elf-ntext* 16) do (elf-text-byte #xCC))
@@ -40,5 +40,5 @@
     (sym "aot_zero" +elf-bss+ (elf-bss 64 16) 64 +elf-object+ 1)
     (elf-reloc +elf-text+ 47 host +r-x86-64-plt32+ (ldb (byte 64 0) -4))
     (elf-reloc +elf-text+ 66 value +r-x86-64-64+ 0))
-  (lib::host-write-bytes +out+ (elf-write +out+))
+  (lib::host-write-bytes +out+ (elf-write +out+ #x100000))
   nil)
