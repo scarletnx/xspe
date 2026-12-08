@@ -425,6 +425,31 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endforeach()
         target_link_libraries(${XSPE_PREFIX}_xcc PRIVATE cbcaot_lib)
     endif()
+    # the kit compile report (tools/xcc/kitreport.py, tools/xcc/README.md): this kit.c by xcc and cbcaot, clang
+    # -O2 and gcc -O2, with the kit's definitions, include directories and C flags, into <build>/kitcc-report
+    if(XSPE_BUILD_XCC AND xspe_kit_cc_aot_here)
+        find_program(XSPE_PYTHON3 python3)
+        if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+            set(kit_report_clang ${CMAKE_C_COMPILER})
+        else()
+            find_program(kit_report_clang clang)
+        endif()
+        if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+            set(kit_report_gcc ${CMAKE_C_COMPILER})
+        else()
+            find_program(kit_report_gcc gcc)
+        endif()
+        add_custom_target(kit_cc_report
+            COMMAND ${XSPE_PYTHON3} ${PROJECT_SOURCE_DIR}/tools/xcc/kitreport.py --kitc ${kit_c}
+                --xcc $<TARGET_FILE:xcc> --cbcaot $<TARGET_FILE:cbcaot> --clang ${kit_report_clang}
+                --gcc ${kit_report_gcc} --out ${CMAKE_BINARY_DIR}/kitcc-report --label ${XSPE_MACHINE}
+                "-D$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},COMPILE_DEFINITIONS>,;-D>"
+                "-I$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,;-I>"
+                --flag=-std=c99 --flag=-ffp-contract=off "$<LIST:TRANSFORM,${XSPE_NATIVE_CFLAGS},PREPEND,--flag=>"
+            DEPENDS xcc cbcaot ${kit_c}
+            COMMENT "the ${XSPE_MACHINE} kit's C by xcc, clang -O2 and gcc -O2: kitcc-report/report.md"
+            COMMAND_EXPAND_LISTS VERBATIM)
+    endif()
 else()
     message(STATUS "no Vulkan headers or loader: the emulator binary is not built")
 endif()

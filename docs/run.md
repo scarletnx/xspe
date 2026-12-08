@@ -160,6 +160,10 @@ network refusals use, and wants the same exit status and output, so a
 machine whose kit no longer builds or answers with xcc shows in its own
 tree. The twin costs such a build xcc, cbcaot and a second link.
 
+In a build with `-DXSPE_BUILD_XCC=ON`, `--target kit_cc_report` compiles
+the tree's kit.c with xcc (and cbcaot), clang -O2 and gcc -O2 and compares
+them ([tools/xcc/README.md](../tools/xcc/README.md#the-kit-compile-report)).
+
 ## Usage
 
 ```

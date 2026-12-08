@@ -321,6 +321,21 @@ resolutes. The resolute's `main` calls the image's `kit_main` through its
 thunk, as `xcc_aotlib` does. `xcc_kitc` checks that a tree's kit.c lowers
 both ways, the plain one and `--native`.
 
+## The kit compile report
+
+`kitreport.py` compiles one kit.c three ways and writes `report.md`,
+`report.csv` and `report.svg` (a bar chart, lower is better in each panel):
+xcc then cbcaot (the two steps of `XSPE_KIT_CC=xcc`), clang -O2 and gcc -O2,
+with the kit's definitions and include directories and its flags
+(`-std=c99 -ffp-contract=off` and `XSPE_NATIVE_CFLAGS`). For each: the
+instructions it ran in user mode (`perf stat -e instructions:u`, which a
+loaded machine does not change, unlike seconds), the peak memory of its
+largest process (GNU time), and the object's text, data and bss. In a build
+with `-DXSPE_BUILD_XCC=ON` the target `kit_cc_report` runs it on the tree's
+kit.c into `<build>/kitcc-report/`; it needs perf (with
+`perf_event_paranoid` at 2 or below), GNU time, clang and gcc, and stops
+naming the one it lacks.
+
 ## Not done
 
 - Each item that the lowering refuses. Liveness is by position in the text,
