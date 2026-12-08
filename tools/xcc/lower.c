@@ -3874,8 +3874,9 @@ cc_lower(struct cf_unit **units, uint32_t nunit, const struct cc_target *tg,
 				    L.lab[L.units[k].fnlab[i]];
 				img->sym[img->nsym++].func = 1;
 			} else if (L.units[k].symoff[i] != NOOFF) {
-				img->sym[img->nsym].addr = base + 8ull * L.codewords +
-				    L.units[k].symoff[i];
+				/* an object nothing initialises is in the zeroed bytes after the words (data_addr) */
+				img->sym[img->nsym].addr = L.units[k].inbss[i] ? bss_base() + L.units[k].symoff[i] :
+				    base + 8ull * L.codewords + L.units[k].symoff[i];
 				img->sym[img->nsym++].func = 0;
 			}
 		}
