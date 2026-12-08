@@ -193,6 +193,12 @@ struct CTIL_N(rec_counts) {
 extern CTIL_THREAD_OWN struct CTIL_N(rec_counts) CTIL_N(rec_counts_mine);
 void CTIL_N(rec_counts_join)(void);
 uint64_t CTIL_N(host_rec_count)(uint32_t k);
+/* this host thread's counters, joined: an image of the C bitcode (tools/xcc), which reaches no host thread's own
+ * object by its name, asks for them once and keeps their address in its own thread-local block */
+struct CTIL_N(rec_counts) *CTIL_N(rec_counts_here)(void);
+#ifdef __xspe_cc__
+static CTIL_THREAD_OWN struct CTIL_N(rec_counts) *CTIL_N(rec_counts_at);
+#endif
 /* a local code table (src/rec/lcode.lisp): its tags as the block table's, and
  * this host thread's armed instance (stored + 1, so 0 is none: +lcode-none+)
  * and its mark to leave the block */
@@ -208,7 +214,13 @@ struct CTIL_N(lcode_thread) {
 	uint32_t unit_1; /* the armed instance + 1, 0: none */
 	uint8_t leave;
 };
+#ifdef __xspe_cc__
+/* only the kit reads and writes it: an image of the C bitcode (tools/xcc), which reaches no host thread's own
+ * object, keeps it in its own thread-local block */
+static CTIL_THREAD_OWN struct CTIL_N(lcode_thread) CTIL_N(lcode_mine);
+#else
 extern CTIL_THREAD_OWN struct CTIL_N(lcode_thread) CTIL_N(lcode_mine);
+#endif
 static inline uint32_t CTIL_N(host_lcode_unit)(void) { return CTIL_N(lcode_mine).unit_1 - 1u; }
 static inline void CTIL_N(host_lcode_arm)(uint32_t inst)
 {
@@ -221,10 +233,17 @@ static inline void CTIL_N(host_lcode_leave_set)(uint8_t v) { CTIL_N(lcode_mine).
 /* only this thread writes its counters: a plain add, stored whole for the summing reader */
 static inline void CTIL_N(host_rec_count_add)(uint32_t k, uint64_t n)
 {
+#ifdef __xspe_cc__
+	struct CTIL_N(rec_counts) *c = CTIL_N(rec_counts_at);
+	CTIL_CHECK(k < REC_COUNTS, "rec counter out of range", "CTIL_N(host_rec_count_add)");
+	if (!c)
+		c = CTIL_N(rec_counts_at) = CTIL_N(rec_counts_here)();
+#else
 	struct CTIL_N(rec_counts) *c = &CTIL_N(rec_counts_mine);
 	CTIL_CHECK(k < REC_COUNTS, "rec counter out of range", "CTIL_N(host_rec_count_add)");
 	if (!c->joined)
 		CTIL_N(rec_counts_join)();
+#endif
 #if UINTPTR_MAX > 0xFFFFFFFFu
 	__atomic_store_n(&c->n[k], c->n[k] + n, __ATOMIC_RELAXED);
 #else

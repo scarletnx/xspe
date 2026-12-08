@@ -240,7 +240,14 @@ struct in or out. An object that no file defines is the host's too: its entry's
 signature is `*` and its third word its address, which an ahead-of-time
 object's link fills; the code reads the address there. A thread-local one is
 refused by name (each host thread has its own), and so is a static object's
-initialiser that takes one's address. The machine of `src/sys/cbc` calls no host function: it
+initialiser that takes one's address. The unix resolute's header
+(`tools/ctil/resolute/unix/unix.h`) takes another path where xcc compiles
+it (`__xspe_cc__`, which xcc defines), so that a kit's C asks for no host
+thread-local object: the local code table's state is the image's own
+thread-local object (only the kit uses it), and the recompiler's counters
+are reached through their address, which the host gives once per thread
+(`rec_counts_here`) and the image keeps in its own block; `xcc_resolute`
+runs them. The machine of `src/sys/cbc` calls no host function: it
 refuses an image with a host table. Without `--native` such a call is refused
 as a name no file defines.
 

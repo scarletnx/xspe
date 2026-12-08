@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The bitcode side of xcc_resolute (resolute.cmake): the unix resolute's header as a kit's C includes it,
+ * built by xcc (__xspe_cc__) into an image whose CTIL_N(main) the resolute's main calls. What the clang-built
+ * kit keeps in the host's thread-local objects, which an image cannot reach by name: the recompiler's
+ * counters, from host threads at once and summed by the host, and the local code table's armed instance,
+ * each thread its own. The kit's prefix (CTIL_PREFIX) comes from the command line, as the resolute's. */
+#include <stdint.h>
+#include "ctilrt.h"
+#include "unix.h"
+
+#define THREADS 4
+#define STEPS 10000
+
+static uint32_t done, wrong;
+
+static void
+say(const char *s, uint64_t v)
+{
+	CTIL_N(host_write_string)(s);
+	CTIL_N(host_write_string)(" ");
+	CTIL_N(host_write_udec)(v);
+	CTIL_N(host_newline)();
+}
+
+/* each host thread: its counts, and its own armed instance and mark through all of them */
+void
+CTIL_N(sched_thread)(uint32_t slot)
+{
+	uint32_t i;
+
+	CTIL_N(host_lcode_arm)(100 + slot);
+	CTIL_N(host_lcode_leave_set)((uint8_t)slot);
+	for (i = 0; i < STEPS; i++) {
+		CTIL_N(host_rec_count_add)(3, 1);
+		CTIL_N(host_rec_count_add)(5, slot + 1);
+		if (CTIL_N(host_lcode_unit)() != 100 + slot || CTIL_N(host_lcode_leave)() != slot)
+			__atomic_fetch_add(&wrong, 1, __ATOMIC_SEQ_CST);
+	}
+	__atomic_fetch_add(&done, 1, __ATOMIC_SEQ_CST);
+}
+
+void
+CTIL_N(main)(void)
+{
+	uint32_t slot;
+
+	CTIL_N(host_lcode_arm)(7);
+	CTIL_N(host_rec_count_add)(3, 2);
+	for (slot = 0; slot < THREADS; slot++)
+		if (CTIL_N(host_sched_start)(slot) != 0)
+			say("no thread for slot", slot);
+	while (__atomic_load_n(&done, __ATOMIC_SEQ_CST) < THREADS)
+		CTIL_N(host_sleep_usec)(1000);
+	say("count 3", CTIL_N(host_rec_count)(3));
+	say("count 5", CTIL_N(host_rec_count)(5));
+	say("steps whose instance or mark was another thread's", wrong);
+	say("main's instance", CTIL_N(host_lcode_unit)());
+}

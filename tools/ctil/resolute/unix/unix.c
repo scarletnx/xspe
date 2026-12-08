@@ -2112,6 +2112,13 @@ void CTIL_N(rec_counts_join)(void)
 		CTIL_N(trap)("pthread_setspecific for the rec counters failed", "CTIL_N(rec_counts_join)");
 }
 
+struct CTIL_N(rec_counts) *CTIL_N(rec_counts_here)(void)
+{
+	if (!CTIL_N(rec_counts_mine).joined)
+		CTIL_N(rec_counts_join)();
+	return &CTIL_N(rec_counts_mine);
+}
+
 uint64_t CTIL_N(host_rec_count)(uint32_t k)
 {
 	struct CTIL_N(rec_counts) *c;
