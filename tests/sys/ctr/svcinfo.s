@@ -111,6 +111,161 @@ code:   ldr     r1, =PROCESS
         mov     r2, #0
         svc     0x94
         report  "InvalidateEntireInstructionCache"
+
+        ldr     r1, =0x10000            @ Luma's: the application region's size, a New 3DS or not
+        mov     r2, #0x80
+        svc     0x2A
+        report  "GetSystemInfo 10000 80"
+        ldr     r1, =0x10000
+        ldr     r2, =0x201
+        svc     0x2A
+        report  "GetSystemInfo 10000 201"
+        ldr     r1, =0x10001            @ a New 3DS's information, which an Old 3DS refuses
+        mov     r2, #0
+        svc     0x2A
+        report  "GetSystemInfo 10001 0"
+        mov     r1, #0
+        mov     r2, #1
+        svc     0x2A
+        mov     r9, r1                  @ the application's memory in use, for the line after
+        mov     r1, #0
+        mov     r2, #0
+        svc     0x2A
+        eor     r1, r1, r9
+        report  "GetSystemInfo 0 0 less 0 1"
+
+        ldr     r1, =PROCESS
+        ldr     r2, =0x10005
+        svc     0x2B
+        report  "GetProcessInfo process 10005"
+        ldr     r1, =PROCESS
+        ldr     r2, =0x10002
+        svc     0x2B
+        report  "GetProcessInfo process 10002"
+        ldr     r1, =PROCESS
+        ldr     r2, =0x10004
+        svc     0x2B
+        report  "GetProcessInfo process 10004"
+        ldr     r1, =PROCESS
+        mov     r2, #22
+        svc     0x2B
+        report  "GetProcessInfo process 22"
+        ldr     r1, =PROCESS
+        mov     r2, #9
+        svc     0x2B
+        report  "GetProcessInfo process 9"
+        ldr     r1, =THREAD
+        mov     r2, #0
+        svc     0x2B
+        report  "GetProcessInfo thread 0"
+
+        ldr     r1, =THREAD
+        svc     0x38
+        report  "GetResourceLimit thread"
+        ldr     r1, =PROCESS
+        svc     0x38
+        mov     r8, r1                  @ the limit's handle, kept
+        mov     r1, #0
+        report  "GetResourceLimit process"
+        sub     sp, sp, #32             @ the names at sp, the values from sp + 8
+        mov     r0, #2
+        str     r0, [sp]
+        mov     r0, #10
+        str     r0, [sp, #4]
+        add     r0, sp, #8
+        mov     r1, r8
+        mov     r2, sp
+        mov     r3, #1
+        svc     0x39
+        ldr     r1, [sp, #8]
+        ldr     r2, [sp, #12]
+        report  "GetResourceLimitLimitValues 2"
+        add     r0, sp, #8
+        mov     r1, r8
+        add     r2, sp, #4
+        mov     r3, #1
+        svc     0x39
+        mov     r1, #0
+        mov     r2, #0
+        report  "GetResourceLimitLimitValues 10"
+        add     r0, sp, #8
+        mov     r1, r11
+        mov     r2, sp
+        mov     r3, #1
+        svc     0x39
+        mov     r1, #0
+        mov     r2, #0
+        report  "GetResourceLimitLimitValues event"
+        add     sp, sp, #32
+        mov     r0, r8
+        svc     0x23
+
+        mov     r0, #3                  @ USERBREAK_LOAD_RO: a debugger told of a CRO, none attached
+        mov     r1, #0
+        mov     r2, #0
+        svc     0x3C
+        report  "Break 3"
+        mov     r0, #0x00100000
+        mvn     r1, #0
+        svc     0x3D
+        report  "OutputDebugString length -1"
+        mov     r0, #0x04000000         @ nothing is mapped there
+        mov     r1, #4
+        svc     0x3D
+        report  "OutputDebugString unmapped"
+
+        @ code written at run time, as a JIT's: a heap page made executable, a function written in it and
+        @ called, then written again and called after each instruction cache call
+        mov     r0, #3                  @ COMMIT, read and write
+        ldr     r1, =0x08000000
+        mov     r2, #0
+        mov     r3, #0x1000
+        mov     r4, #3
+        svc     0x01
+        mov     r0, #6                  @ PROTECT, read, write and execute
+        ldr     r1, =0x08000000
+        mov     r2, #0
+        mov     r3, #0x1000
+        mov     r4, #7
+        svc     0x01
+        ldr     r5, =0x08000000
+        ldr     r0, =0xE3A00001         @ mov r0, #1
+        str     r0, [r5]
+        ldr     r0, =0xE12FFF1E         @ bx lr
+        str     r0, [r5, #4]
+        mov     r6, #4                  @ called four times, so that a translation would be made and kept
+1:      mov     lr, pc
+        mov     pc, r5
+        subs    r6, r6, #1
+        bne     1b
+        mov     r1, #0
+        mov     r2, #0
+        report  "code written at run time"
+        ldr     r0, =0xE3A00002         @ mov r0, #2
+        str     r0, [r5]
+        mov     r0, r5
+        mov     r1, #8
+        svc     0x93
+        mov     r6, #4
+1:      mov     lr, pc
+        mov     pc, r5
+        subs    r6, r6, #1
+        bne     1b
+        mov     r1, #0
+        mov     r2, #0
+        report  "written again, InvalidateInstructionCacheRange"
+        ldr     r0, =0xE3A00003         @ mov r0, #3
+        str     r0, [r5]
+        svc     0x94
+        mov     r6, #4
+1:      mov     lr, pc
+        mov     pc, r5
+        subs    r6, r6, #1
+        bne     1b
+        mov     r1, #0
+        mov     r2, #0
+        report  "written again, InvalidateEntireInstructionCache"
+
         mov     r0, r11
         svc     0x23
         report  "CloseHandle event"

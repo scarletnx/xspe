@@ -31,8 +31,12 @@ xspe_eval_test(ctr_alias ${ctr_alias} ${ctr_t}/aliasr.lisp)
 xspe_lower_run(lower_ctr_alias ctr_alias ${ctr_alias})
 # The kernel's SVCs from A32 code (src/sys/ctr/kernel/svc.lisp), in a build of the machine: ctr_svc_info runs
 # svcinfo.s, a 3DSX made with no linker (mk3dsx.cmake), which calls GetProcessId, GetProcessIdOfThread,
-# GetThreadInfo, GetHandleInfo and the process's cache calls, each with a handle of the kind it takes and one of
-# another kind, and says what each left in R0 to R2; the lines are Azahar's kernel's answers ([AZAHAR], svc.cpp).
+# GetThreadInfo, GetHandleInfo, GetSystemInfo, GetProcessInfo, the resource limit's calls and the process's cache
+# calls, each with a handle of the kind it takes and one of another kind, Break for a CRO's debugger and
+# OutputDebugString with a length and a text it refuses, and says what each left in R0 to R2; the lines are Azahar's
+# kernel's answers ([AZAHAR], svc.cpp) and ScarletNX's ([SCARLETNX], kernel.c). Then it writes a function in a
+# heap page, calls it, writes it again and calls it after each instruction cache call (Luma3DS's): what it gives
+# must be what was written last, which a recompiled build only does if the call drops its translation.
 if(NOT XSPE_MACHINE STREQUAL "ctr" OR NOT TARGET ${XSPE_PREFIX})
     return()
 endif()
@@ -75,6 +79,27 @@ set(ctr_svcinfo
     "StoreProcessDataCache event D8E007F7 "
     "InvalidateInstructionCacheRange 00000000 "
     "InvalidateEntireInstructionCache 00000000 "
+    "GetSystemInfo 10000 80 00000000 04000000 00000000"
+    "GetSystemInfo 10000 201 00000000 00000000 00000000"
+    "GetSystemInfo 10001 0 D8E007ED 00000000 00000000"
+    "GetSystemInfo 0 0 less 0 1 00000000 00000000 00000000"
+    "GetProcessInfo process 10005 00000000 00100000 00000000"
+    "GetProcessInfo process 10002 00000000 00001000 00000000"
+    "GetProcessInfo process 10004 00000000 00001000 00000000"
+    "GetProcessInfo process 22 F8C007F4 00000000 00000000"
+    "GetProcessInfo process 9 D8E007ED 00000000 00000000"
+    "GetProcessInfo thread 0 D8E007F7 00000000 00000000"
+    "GetResourceLimit thread D8E007F7 00000000 "
+    "GetResourceLimit process 00000000 00000000 "
+    "GetResourceLimitLimitValues 2 00000000 00000020 00000000"
+    "GetResourceLimitLimitValues 10 D8E007ED 00000000 00000000"
+    "GetResourceLimitLimitValues event D8E007F7 00000000 00000000"
+    "Break 3 00000000 00000000 00000000"
+    "OutputDebugString length -1 00000000 FFFFFFFF "
+    "OutputDebugString unmapped E0E01BF5 00000004 "
+    "code written at run time 00000001 00000000 00000000"
+    "written again, InvalidateInstructionCacheRange 00000002 00000000 00000000"
+    "written again, InvalidateEntireInstructionCache 00000003 00000000 00000000"
     "CloseHandle event 00000000 ")
 string(JOIN "[^\n]*\nctr: debug: svcinfo: " ctr_svcinfo_re ${ctr_svcinfo})
 # in a build with the recompiler (the default; not with -DXSPE_MACHINE_INTERP=ON) the program runs in recompiled

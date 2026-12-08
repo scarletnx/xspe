@@ -393,22 +393,42 @@
           (t (put-u64 1 (tls-of i)) +ok+))))
 
 (defun svc-get-system-info ()
-  "GetSystemInfo(R1 type, R2 parameter) -> R1:R2: 0 the memory a region uses (1 the application's), 26 the
-   processes the system started (5)"
-  (put-u64 1 (case (r 1)
-               (0 (if (= (r 2) 1) (fc-used) 0))
-               (26 5)
-               (t 0)))
-  +ok+)
+  "GetSystemInfo(R1 type, R2 parameter) -> R1:R2 [AZAHAR] [SCARLETNX]: type 0 the memory a region uses (0 all of
+   them, 1 the application's; the system's and the base's hold none here), 26 the processes the system started
+   (5); Luma3DS's 10000h, parameter 80h the application region's size and 201h 1 on a New 3DS (0: the kit is an
+   Old 3DS); 10001h, a New 3DS's information, refused on an Old 3DS. Another type gives 0. 0 with a refusal"
+  (let ((type (r 1)) (p (r 2)))
+    (put-u64 1 0)
+    (cond ((= type 0) (when (<= p 1) (put-u64 1 (fc-used))) +ok+)
+          ((= type 26) (put-u64 1 5) +ok+)
+          ((= type #x10000) (when (= p #x80) (put-u64 1 *app-size*)) +ok+)
+          ((= type #x10001) +r-invalid-enum+)
+          (t +ok+))))
+
+(defun segment-bytes (i)
+  "the process's segment I's size (0 text, 1 read-only, 2 data with its BSS), in whole pages"
+  (declare (type u32 i))
+  (+ (* (aref *seg-pages* i) +page+) (if (= i 2) (* +page+ (ceiling *bss-size* +page+)) 0)))
 
 (defun svc-get-process-info ()
-  "GetProcessInfo(R1 process, R2 type) -> R1:R2: 0, 2 the memory used, 20 the physical address less the
-   virtual one of the linear heap"
-  (put-u64 1 (case (r 2)
-               ((0 2) (fc-used))
-               (20 (wrap 32 (- +fcram-phys+ *linear-base*)))
-               (t 0)))
-  +ok+)
+  "GetProcessInfo(R1 process, R2 type) -> R1:R2 [AZAHAR] [SCARLETNX]: 0 and 2 the memory used, 20 the physical
+   address less the virtual one of the linear heap, 21 to 23 (QTM's) not implemented; Luma3DS's 10000h the code
+   set's name (its 8 bytes), 10001h the title ID, 10002h to 10004h the text, read-only and data segments' sizes
+   (the data's with its BSS), 10005h to 10007h their addresses; 1 and 3 to 8 give 0, another type is refused.
+   0 with a refusal"
+  (let ((type (r 2)) (process (handle-of-kind (r 1) +o-process+)))
+    ;; both read before R1:R2 is cleared for the answer
+    (put-u64 1 0)
+    (cond ((= process 0) +r-invalid-handle+)
+          ((or (= type 0) (= type 2)) (put-u64 1 (fc-used)) +ok+)
+          ((= type 20) (put-u64 1 (wrap 32 (- +fcram-phys+ *linear-base*))) +ok+)
+          ((and (>= type 21) (<= type 23)) +r-not-implemented+)
+          ((= type #x10000) (put-u64 1 *code-name*) +ok+)
+          ((= type #x10001) (put-u64 1 *title-id*) +ok+)
+          ((and (>= type #x10002) (<= type #x10004)) (put-u64 1 (segment-bytes (- type #x10002))) +ok+)
+          ((and (>= type #x10005) (<= type #x10007)) (put-u64 1 (aref *seg-addr* (- type #x10005))) +ok+)
+          ((<= type 8) +ok+)
+          (t +r-invalid-enum+))))
 
 (defun limit-value (name current)
   "a resource's limit (CURRENT 0) or its use: 0 priority, 1 memory, 2 threads, 3 events, 4 mutexes,
@@ -419,18 +439,46 @@
       (case name (0 #x18) (1 (fc-used)) (2 (live-threads)) (t *objects-live*))))
 
 (defun svc-limit-values (current)
-  "GetResourceLimitLimitValues / CurrentValues(R0 values, R1 limit, R2 names, R3 count)"
+  "GetResourceLimitLimitValues / CurrentValues(R0 values, R1 limit, R2 names, R3 count): a limit's names are
+   0 to 9, another refused [SCARLETNX]; a handle of another kind is refused"
   (declare (type u32 current))
-  (dotimes (k (r 3))
-    (wr64 (+ (r 0) (* 8 k)) (limit-value (rd32 (+ (r 2) (* 4 k))) current)))
-  +ok+)
+  (if (= (handle-of-kind (r 1) +o-limit+) 0)
+      +r-invalid-handle+
+      (let ((res +ok+))
+        (declare (type u32 res))
+        (dotimes (k (r 3))
+          (let ((name (rd32 (+ (r 2) (* 4 k)))))
+            (cond ((/= res +ok+) nil)
+                  ((and (= current 0) (>= name 10)) (setq res +r-invalid-enum+))
+                  (t (wr64 (+ (r 0) (* 8 k)) (limit-value name current))))))
+        res)))
+
+(defconstant +debug-text-max+ 4096)     ; the longest OutputDebugString the log takes
 
 (defun svc-output-debug-string ()
-  (when (and (> (r 1) 0) (< (r 1) 4096))
-    (say 1 "ctr: debug: " (text (r 0) (r 1))))
-  +ok+)
+  "OutputDebugString(R0 text, R1 length): the text to its first NUL in the log. A negative length writes
+   nothing [AZAHAR]; text not all mapped is refused [SCARLETNX]; past +DEBUG-TEXT-MAX+ bytes it is cut, and
+   the line says so"
+  (let ((n (min (r 1) +debug-text-max+)) (used 0))
+    (declare (type u32 n used))
+    (cond ((logbitp 31 (r 1)) +ok+)
+          ((and (> n 0) (not (ctr-range-mapped-p (r 0) n))) +r-invalid-address+)
+          (t (loop while (and (< used n) (/= (rd8 (+ (r 0) used)) 0)) do (setq used (+ used 1)))
+             (when (> used 0)
+               (if (and (= used +debug-text-max+) (> (r 1) used))
+                   (say 1 "ctr: debug: " (text (r 0) used) " (cut: " (udec used) " of its " (udec (r 1)) " bytes)")
+                   (say 1 "ctr: debug: " (text (r 0) used))))
+             +ok+))))
 
 (defun svc-break ()
+  "Break(R0 reason): 3 and 4 (USERBREAK_LOAD_RO, UNLOAD_RO) tell a debugger that ldr:ro loaded or unloaded a CRO,
+   and with none attached they return [SCARLETNX] [AZAHAR]; another reason (0 panic, 1 assert, 2 user) ends the
+   run"
+  (if (or (= (r 0) 3) (= (r 0) 4))
+      +ok+
+      (svc-break-stop)))
+
+(defun svc-break-stop ()
   (say 0 "ctr: the program called Break (" (hex (r 0) 1) ") at " (hex (arm-pc *cpu*) 8) ", lr " (hex (r 14) 8))
   (say-regs)
   (setq *cpu-faulted* 1)
@@ -493,7 +541,10 @@
             (setf (r 1) (if ok #x10 0)) (if ok +ok+ +r-invalid-handle+)))
     (#x37 (let ((i (thread-of-handle (r 1))))
             (if (= i 32) +r-invalid-handle+ (progn (setf (r 1) (aref *t-id* i)) +ok+))))
-    (#x38 (let ((h (handle-new *limit-obj*))) (setf (r 1) h) (if (= h 0) +r-out-of-handles+ +ok+)))
+    ;; GetResourceLimit(R1 process) -> R1 a handle of its limit
+    (#x38 (if (= (handle-of-kind (r 1) +o-process+) 0)
+              (progn (setf (r 1) 0) +r-invalid-handle+)
+              (let ((h (handle-new *limit-obj*))) (setf (r 1) h) (if (= h 0) +r-out-of-handles+ +ok+))))
     (#x39 (svc-limit-values 0))
     (#x3A (svc-limit-values 1))
     (#x3C (svc-break))
@@ -501,9 +552,9 @@
     ;; a process's data caches (InvalidateProcessDataCache, StoreProcessDataCache, FlushProcessDataCache:
     ;; process R0, address R1, size R2): the host's memory is coherent, the process is checked [AZAHAR]
     ((#x52 #x53 #x54) (if (= (handle-of-kind (r 0) +o-process+) 0) +r-invalid-handle+ +ok+))
-    ;; Luma3DS's InvalidateInstructionCacheRange and InvalidateEntireInstructionCache: the interpreter reads
-    ;; the code from memory at every instruction
-    ((#x93 #x94) +ok+)
+    ;; Luma3DS's InvalidateInstructionCacheRange and InvalidateEntireInstructionCache: code written since its
+    ;; translation must run as written, so a build that keeps translated code drops it
+    ((#x93 #x94) (cpu-code-changed) +ok+)
     (t (svc-unknown n))))
 
 (defun ctr-svc (cpu n)
