@@ -51,7 +51,11 @@
   (export '(synth-cover *synth-bound* *synth-samples* *synth-stats*))
 
   (defvar *synth-samples* 6 "random samples to start from")
-  (defvar *synth-bound* 6000 "cost units: a program at least this dear is not worth more than the interpreter")
+  (defvar *synth-bound* 1000000
+    "cost units: a program at least this dear is not worth more than the interpreter. The interpreter is
+     priced at about a thousand native instructions of one cycle each (docs/cost.md: 1000 units a cycle),
+     so that a native plan is taken wherever one is found: the goal is the most native coverage there can
+     be")
   (defvar *synth-iterations* 8 "counterexamples before giving up")
   (defvar *synth-pool* 24 "starting values kept (the cheapest)")
   (defvar *synth-stats* nil "(candidates proofs refutations) of the last SYNTH-COVER")
