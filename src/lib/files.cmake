@@ -15,6 +15,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/inflate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/zstd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/keyfile.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mii.lisp
     ${CMAKE_CURRENT_LIST_DIR}/png.lisp
     ${CMAKE_CURRENT_LIST_DIR}/elf.lisp
     ${CMAKE_CURRENT_LIST_DIR}/jclass.lisp

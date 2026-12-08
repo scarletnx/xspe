@@ -25,8 +25,8 @@
 ;;;;
 ;;;; The Mii selector (402h, 202h): StartLibraryApplet gives its
 ;;;; configuration (104h bytes); it answers at once with a Mii of the
-;;;; console's database, the kit's own (ScarletNX's Baguette, made of its
-;;;; fields: no console's), its author the console's user name: the result
+;;;; console's database, the kit's own (lib's first, ScarletNX's Baguette:
+;;;; src/lib/mii.lisp; no console's), its author the console's user name: the result
 ;;;; (84h bytes, its words big-endian) not cancelled, no Guest Mii, the Mii
 ;;;; with its CRC-16 (XMODEM) at 6Ah.
 
@@ -265,55 +265,13 @@
 
 ;;; ---- the Mii selector ----------------------------------------------------------------------------
 
-;; Baguette's fields, in the order of 3dbrew's Mii page (face, skin, wrinkles, makeup; hair; eyes; eyebrows; nose;
-;; mouth; mustache and beard; glasses; mole; height, width; sex, favourite colour, favourite), and where each goes:
-;; its first bit from the Mii's first byte and its bits [SCARLETNX src/3ds/services/mii_selector.c]
-(declaim (type (simple-array u32 (47)) *mii-values* *mii-bits* *mii-widths*))
-(defparameter *mii-values*
-  (make-array 47 :element-type 'u32
-                 :initial-contents '(0 0 0 0 112 2 0 28 2 4 3 4 2 12 1 2 4 3 6 2 10 1 4 9 22 2 4 3 13 0 0 2 4 10 0 0 4
-                                     10 0 4 2 20 50 64 1 0 1)))
-(defparameter *mii-bits*
-  (make-array 47 :element-type 'u32
-                 :initial-contents '(#x181 #x185 #x188 #x18c #x190 #x198 #x19b #x1a0 #x1a6 #x1a9 #x1ad #x1b0 #x1b5 #x1b9
-                                     #x1c0 #x1c5 #x1c8 #x1cc #x1d0 #x1d5 #x1d9 #x1e0 #x1e5 #x1e9 #x1f0 #x1f6 #x1f9 #x1fd
-                                     #x200 #x205 #x210 #x213 #x216 #x21a #x220 #x224 #x227 #x22b #x230 #x231 #x235 #x23a
-                                     #x170 #x178 #x0c0 #x0ca #x0ce)))
-(defparameter *mii-widths*
-  (make-array 47 :element-type 'u32
-                 :initial-contents '(4 3 4 4 8 3 1 6 3 4 3 5 4 5 5 3 4 3 5 4 5 5 4 5 6 3 4 3 5 3 3 3 4 5 4 3 4 5 1 4 5 5
-                                     8 8 1 4 1)))
-
-(defun mii-crc16 (ea n)
-  "CRC-16/XMODEM of the N bytes at EA (polynomial 1021h, from 0), the Mii's checksum"
-  (declare (type u32 ea n))
-  (let ((crc 0))
-    (declare (type u32 crc))
-    (dotimes (i n)
-      (setq crc (logxor crc (ash (rd8 (+ ea i)) 8)))
-      (dotimes (j 8)
-        (setq crc (logand (logxor (ash crc 1) (if (logbitp 15 crc) #x1021 0)) #xFFFF))))
-    crc))
-
 (defun mii-make (m)
-  "the kit's Mii at M (5Ch bytes): version 3, made on a 3DS, Baguette, her author the console's user name"
+  "the kit's Mii at M (5Ch bytes): the console's personal Mii, lib's database's first (Baguette) in the 3DS's
+   form (src/lib/mii.lisp), her author the console's user name, as a Mii made on the console has it"
   (declare (type u32 m))
-  (host-mem-zero m #x5C)
-  (wr8 m 3) (wr8 (+ m 3) #x30)
-  ;; her system's ID, her Mii ID (big-endian), her maker's address: ScarletNX's
-  (wr32 (+ m 4) #x41ABB381) (wr32 (+ m 8) #xD30CFEF9)
-  (wr32 (+ m #xC) #x80F4D59F)
-  (wr32 (+ m #x10) #xF1E80D26) (wr16 (+ m #x14) #xDF9D)
-  ;; "Baguette"
-  (wr16 (+ m #x1A) 66) (wr16 (+ m #x1C) 97) (wr16 (+ m #x1E) 103) (wr16 (+ m #x20) 117)
-  (wr16 (+ m #x22) 101) (wr16 (+ m #x24) 116) (wr16 (+ m #x26) 116) (wr16 (+ m #x28) 101)
+  (mii-ctr-build 0)
+  (dotimes (i mii-ctr-size) (wr8 (+ m i) (aref *mii-ctr* i)))
   (put-literal-16 (+ m #x48))
-  (dotimes (f 47)
-    (dotimes (b (aref *mii-widths* f))
-      (when (logbitp b (aref *mii-values* f))
-        (let ((at (+ (aref *mii-bits* f) b)))
-          (declare (type u32 at))
-          (wr8 (+ m (ash at -3)) (logior (rd8 (+ m (ash at -3))) (ash 1 (logand at 7))))))))
   nil)
 
 (defun mii-selector-start (src size)
@@ -331,7 +289,9 @@
         (host-mem-zero r #x84)
         (wr32 (+ r 8) #xFFFFFFFF)                      ; no Guest Mii
         (mii-make (+ r #xC))
-        (let ((crc (mii-crc16 (+ r #xC) #x5E)))
+        ;; the CRC of the Mii as written, its author too (MII-CTR-CRC's form has none)
+        (dotimes (i mii-ctr-size) (setf (aref *mii-ctr* i) (rd8 (+ r #xC i))))
+        (let ((crc (mii-ctr-crc)))
           (declare (type u32 crc))
           (wr8 (+ r #x6A) (ash crc -8)) (wr8 (+ r #x6B) (logand crc #xFF)))
         (say 1 "ctr: mii selector: it answers with the kit's own Mii, Baguette, as no box asks the player")
