@@ -22,6 +22,7 @@ standard and IEEE 754 allow, not bit for bit another library's.
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |
 | `math.c` | the `<math.h>` functions ctil calls, within the error the file states |
 | `stdio.c` | `<stdio.h>`: streams over the sys call's files, and the printf family, its floating conversions exact |
+| `scanf.c` | `sscanf` and `vsscanf`, every C23 conversion but `long double`'s (no value in the bitcode: the scan stops there); it calls `strtod.c` |
 | `strtod.c` | `strtod`, `strtof`, `atof`, correctly rounded ([CLINGER90]) |
 
 A program takes the library by naming its files with its own:
@@ -59,7 +60,7 @@ built-in headers (`tools/xcc/pp.c`).
 `tests/xcc/libc.c` and `tests/xcc/malloc.c`, each lowered with the library and
 run by the bitcode's interpreter, and built by the build's C compiler with
 the host's C library: one golden file for both (`xcc_libc`, `xcc_malloc`).
-`tests/xcc/printf.c` and `tests/xcc/strtod.c` the same way, against glibc;
+`tests/xcc/printf.c`, `tests/xcc/scanf.c` and `tests/xcc/strtod.c` the same way, against glibc;
 `tests/xcc/math.c` checks each function within its bound of a table of
 glibc's values.
 `tests/xcc/sys.c` (`xcc_sys`) is lowered only: its calls go to the unix
@@ -67,5 +68,6 @@ resolute.
 
 ## Not done
 
-* `scanf`, the rest of `<math.h>`, `pow`'s error for an exponent that is not
-  an integer (it grows with |y log x|).
+* `scanf` and `fscanf` (only the string's are done), the rest of `<math.h>`,
+  `pow`'s error for an exponent that is not an integer (it grows with
+  |y log x|).
