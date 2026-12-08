@@ -17,15 +17,15 @@
 ;;;; X86-EMIT-MEM's r/m is memory: BASE 0-15, or 16 for RIP; INDEX 0-15 but 4,
 ;;;; or 16 for none; SCALE 1, 2, 4, 8; DISP a signed 32-bit displacement.
 ;;;; A value the form's encoding cannot hold is refused, never masked into its
-;;;; field: a register past what its role's field holds in the
-;;;; form's encoding (VEX's 4 bits stop at xmm15, EVEX's 5 at xmm31; a GPR at
-;;;; r15, an opmask, MMX or x87 register at 7, a segment register at 5), one
-;;;; given for a role the form has not, an immediate its bytes cannot hold
-;;;; (signed or not), a base, an index or a scale that SIB cannot name, a
-;;;; memory r/m for a form whose r/m is a register (or none) and the other way
-;;;; round. The refusal says the value, the field and the form, then stops the
-;;;; run (encfit.lisp, X86-UNFIT-P: an index past the end of *X86-UNFIT*, as
-;;;; lowered code has no other error).
+;;;; field: a register past what its role's field holds in the form's encoding
+;;;; (VEX's 4 bits stop at xmm15, EVEX's 5 at xmm31; a GPR at r15, an opmask,
+;;;; MMX or x87 register at 7, a segment register at 5), one given for a role
+;;;; the form has not, an immediate its bytes cannot hold (signed or not), a
+;;;; base, an index or a scale that SIB cannot name, a displacement past 32
+;;;; bits, a memory r/m for a form whose r/m is a register (or none) and the
+;;;; other way round. The refusal says the value, the field and the form, then
+;;;; stops the run (encfit.lisp, X86-UNFIT-P: an index past the end of
+;;;; *X86-UNFIT*, as lowered code has no other error).
 ;;;; The decoder finds the first form whose encoding the bytes have (the
 ;;;; aliases, SAL and SHL, CMOVB and CMOVC, decode as the first defined) and
 ;;;; fills an X86-INSN with what the emitter takes.
@@ -118,15 +118,15 @@
 (defun x86-byte-reg-p (e n)
   (and (= (x86e byte e) 1) (>= n 4) (< n 8)))
 
-(defun x86-check (who form reg rm vvvv imm base index scale)
+(defun x86-check (who form reg rm vvvv imm base index scale disp)
   "x86-emit's and x86-emit-mem's values (WHO 0 or 1) for FORM: the run stops on one the form cannot hold, said"
-  (declare (type u8 who reg rm vvvv base index scale) (type u32 form) (type u64 imm))
+  (declare (type u8 who reg rm vvvv base index scale) (type u32 form) (type u64 imm) (type (signed-byte 64) disp))
   (if (>= form +x86-forms+)
       (progn (x86-say-who who) (host-write-string "form ") (host-write-udec form)
              (host-write-string " is no form (0 to ") (host-write-udec (- +x86-forms+ 1)) (host-write-string ")")
              (host-newline)
              (x86-unfit-stop))
-      (when (x86-unfit-p who (aref *x86-enc* form) reg rm vvvv imm base index scale)
+      (when (x86-unfit-p who (aref *x86-enc* form) reg rm vvvv imm base index scale disp)
         (x86-say-name *x86-names* *x86-name-at* form)
         (host-newline)
         (x86-unfit-stop)))
@@ -135,7 +135,7 @@
 (defun x86-emit (buf pos form reg rm vvvv imm)
   "form FORM with a register r/m: the position after its bytes"
   (declare (type u32 pos form) (type u8 reg rm vvvv) (type u64 imm))
-  (x86-check 0 form reg rm vvvv imm 0 16 1)
+  (x86-check 0 form reg rm vvvv imm 0 16 1 0)
   (let* ((e (aref *x86-enc* form))
          (evex (= (x86e evex e) 1))
          (regbit (if (= (x86e modrm e) 9) (logand (ash reg -3) 1) 0))
@@ -161,9 +161,9 @@
 
 (defun x86-emit-mem (buf pos form reg base index scale disp vvvv imm)
   "form FORM with a memory r/m [base + index * scale + disp]: the position after"
-  (declare (type u32 pos form) (type u8 reg base index vvvv scale) (type (signed-byte 32) disp)
+  (declare (type u32 pos form) (type u8 reg base index vvvv scale) (type (signed-byte 64) disp)
            (type u64 imm))
-  (x86-check 1 form reg 0 vvvv imm base index scale)
+  (x86-check 1 form reg 0 vvvv imm base index scale disp)
   (let* ((e (aref *x86-enc* form))
          (evex (= (x86e evex e) 1))
          (regbit (if (= (x86e modrm e) 9) (logand (ash reg -3) 1) 0))

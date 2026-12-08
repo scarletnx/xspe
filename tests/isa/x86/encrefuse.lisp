@@ -10,21 +10,21 @@
 (defvar *taken* 0)
 (defvar *wrong* 0)
 
-;; (refuses who form reg rm vvvv imm base index scale): said, the form's name after
-(defmacro refuses (who form reg rm vvvv imm &optional (base 0) (index 16) (scale 1))
+;; (refuses who form reg rm vvvv imm base index scale disp): said, the form's name after
+(defmacro refuses (who form reg rm vvvv imm &optional (base 0) (index 16) (scale 1) (disp 0))
   `(let ((i (x86-form-index ,form)))
-     (if (x86-unfit-p ,who (aref *x86-enc* i) ,reg ,rm ,vvvv ,imm ,base ,index ,scale)
+     (if (x86-unfit-p ,who (aref *x86-enc* i) ,reg ,rm ,vvvv ,imm ,base ,index ,scale ,disp)
          (progn (x86-say-name *x86-names* *x86-name-at* i) (host-newline) (setq *refused* (+ *refused* 1)))
          (progn (format t "NOT REFUSED: ~(~A~)~%" ',form) (setq *wrong* (+ *wrong* 1))))))
 
 ;; (takes who form ...): emitted, nothing said
-(defmacro takes (who form reg rm vvvv imm &optional (base 0) (index 16) (scale 1))
+(defmacro takes (who form reg rm vvvv imm &optional (base 0) (index 16) (scale 1) (disp 0))
   `(let ((i (x86-form-index ,form)))
-     (if (x86-unfit-p ,who (aref *x86-enc* i) ,reg ,rm ,vvvv ,imm ,base ,index ,scale)
+     (if (x86-unfit-p ,who (aref *x86-enc* i) ,reg ,rm ,vvvv ,imm ,base ,index ,scale ,disp)
          (progn (format t "~(~A~) REFUSED, which it holds~%" ',form) (setq *wrong* (+ *wrong* 1)))
          (progn (if (= ,who 0)
                     (x86-emit *buf* 0 i ,reg ,rm ,vvvv ,imm)
-                    (x86-emit-mem *buf* 0 i ,reg ,base ,index ,scale 0 ,vvvv ,imm))
+                    (x86-emit-mem *buf* 0 i ,reg ,base ,index ,scale ,disp ,vvvv ,imm))
                 (setq *taken* (+ *taken* 1))))))
 
 ;; registers past their field: VEX's 4 bits, legacy's, EVEX's 5, a GPR's, an opmask's, x87's, a segment's
@@ -52,11 +52,14 @@
 (refuses 0 enter.imm16.imm8 0 0 0 #x10000000010)
 (refuses 0 enter.imm16.imm8 0 0 0 #x10000)
 (refuses 0 vpblendvb.xmm.xmm.xmm/m128.xmm 0 2 1 #x100)
-;; memory: a base, an index or a scale SIB cannot name; memory for a register-only r/m or a form with none
+;; memory: a base, an index or a scale SIB cannot name, a displacement past 32 bits; memory for a register-only r/m
+;; or a form with none
 (refuses 1 add.r/m64.r64 1 0 0 0 17 16 1)
 (refuses 1 add.r/m64.r64 1 0 0 0 0 4 2)
 (refuses 1 add.r/m64.r64 1 0 0 0 0 17 2)
 (refuses 1 add.r/m64.r64 1 0 0 0 0 3 3)
+(refuses 1 add.r/m64.r64 1 0 0 0 0 16 1 #x80000000)
+(refuses 1 add.r/m64.r64 1 0 0 0 0 16 1 -2147483649)
 (refuses 1 movhlps.xmm.xmm 1 0 0 0 0 16 1)
 (refuses 1 ret 0 0 0 0 0 16 1)
 (refuses 0 lea.r64.m 1 2 0 0)
@@ -78,6 +81,8 @@
 (takes 0 vpblendvb.xmm.xmm.xmm/m128.xmm 0 2 1 #xF0)
 (takes 1 add.r/m64.r64 1 16 0 0 16 16 1)
 (takes 1 add.r/m64.r64 1 12 0 0 12 12 8)
+(takes 1 add.r/m64.r64 1 0 0 0 0 16 1 #x7FFFFFFF)
+(takes 1 add.r/m64.r64 1 0 0 0 0 16 1 -2147483648)
 (format t "refused ~D, taken ~D, wrong ~D~%" *refused* *taken* *wrong*)
 
 ;; through x86-emit: said, then the run stops

@@ -306,7 +306,8 @@ check each register against what its role's field holds in that encoding
 (VEX's 4 bits stop at xmm15, EVEX's 5 at xmm31, a GPR at r15, or r7 in 32-bit
 mode, an opmask, MMX or x87 register at 7, a segment register at 5), a
 register given for a role the form has not, each immediate against its bytes
-(signed or not), SIB's base, index and scale, and a memory r/m against a form
+(signed or not), SIB's base, index and scale, a displacement against its 32
+bits, and a memory r/m against a form
 whose r/m is a register (or none), and the other way round. The refusal says
 the value, the field and the form (`x86-emit: xmm17 cannot be encoded in VEX
 (4 bits: xmm0 to xmm15) as ModRM.reg: VPCMPEQD.XMM.XMM.XMM/M128`), then stops

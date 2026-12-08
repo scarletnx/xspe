@@ -70,16 +70,16 @@
     (declare (type u32 p))
     (i386-put buf p (i386e imm2 e) (ash imm -32))))
 
-(defun i386-check (who form reg rm imm base index scale)
+(defun i386-check (who form reg rm imm base index scale disp)
   "i386-emit's and i386-emit-mem's values (WHO 2 or 3, isa.x86's X86-UNFIT-P) for FORM: the run stops on one the
    form cannot hold, said"
-  (declare (type u8 who reg rm base index scale) (type u32 form) (type u64 imm))
+  (declare (type u8 who reg rm base index scale) (type u32 form) (type u64 imm) (type (signed-byte 64) disp))
   (if (>= form +i386-forms+)
       (progn (isa.x86::x86-say-who who) (host-write-string "form ") (host-write-udec form)
              (host-write-string " is no form (0 to ") (host-write-udec (- +i386-forms+ 1)) (host-write-string ")")
              (host-newline)
              (isa.x86::x86-unfit-stop))
-      (when (isa.x86::x86-unfit-p who (aref *i386-enc* form) reg rm 0 imm base index scale)
+      (when (isa.x86::x86-unfit-p who (aref *i386-enc* form) reg rm 0 imm base index scale disp)
         (isa.x86::x86-say-name *i386-names* *i386-name-at* form)
         (host-newline)
         (isa.x86::x86-unfit-stop)))
@@ -102,7 +102,7 @@
 (defun i386-emit (buf pos form reg rm imm)
   "form FORM with a register r/m: the position after its bytes"
   (declare (type u32 pos form) (type u8 reg rm) (type u64 imm))
-  (i386-check 2 form reg rm imm 0 8 1)
+  (i386-check 2 form reg rm imm 0 8 1 0)
   (let* ((e (aref *i386-enc* form))
          (p (i386-emit-head buf pos e)))
     (declare (type u32 p))
@@ -119,9 +119,9 @@
 
 (defun i386-emit-mem (buf pos form reg base index scale disp imm)
   "form FORM with a memory r/m [base + index * scale + disp]: the position after"
-  (declare (type u32 pos form) (type u8 reg base index scale) (type (signed-byte 32) disp)
+  (declare (type u32 pos form) (type u8 reg base index scale) (type (signed-byte 64) disp)
            (type u64 imm))
-  (i386-check 3 form reg 0 imm base index scale)
+  (i386-check 3 form reg 0 imm base index scale disp)
   (let* ((e (aref *i386-enc* form))
          (p (i386-emit-head buf pos e))
          (r (i386-modrm-reg e reg))

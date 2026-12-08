@@ -24,11 +24,13 @@ x86-emit-mem: base 17 cannot be encoded (r0 to r15, or 16 for rip): ADD.R/M64.R6
 x86-emit-mem: index 4 cannot be encoded: SIB's index holds r0 to r15 but r4 (100b is no index), or 16 for none: ADD.R/M64.R64
 x86-emit-mem: index 17 cannot be encoded: SIB's index holds r0 to r15 but r4 (100b is no index), or 16 for none: ADD.R/M64.R64
 x86-emit-mem: scale 3 cannot be encoded in SIB.scale (1, 2, 4 or 8): ADD.R/M64.R64
+x86-emit-mem: the displacement 2147483648 cannot be encoded in 4 bytes (-2147483648 to 2147483647): ADD.R/M64.R64
+x86-emit-mem: the displacement -2147483649 cannot be encoded in 4 bytes (-2147483648 to 2147483647): ADD.R/M64.R64
 x86-emit-mem: the r/m is a register only, which x86-emit writes: MOVHLPS.XMM.XMM
 x86-emit-mem: the form has no ModRM r/m for memory, x86-emit writes it: RET
 x86-emit: the r/m is memory only, which x86-emit-mem writes: LEA.R64.M
 i386-emit: 32-bit mode has no VEX or EVEX form: VPCMPEQD.XMM.XMM.XMM/M128
-refused 30, taken 14, wrong 0
+refused 32, taken 16, wrong 0
 x86-emit: xmm17 cannot be encoded in VEX (4 bits: xmm0 to xmm15) as ModRM.reg: VPCMPEQD.XMM.XMM.XMM/M128
 ctil: <src>/tools/ctil/lisp/prelude.lisp:<line>: index 1 out of range: (%SET-SVREF COMMON-LISP::A (CAR COMMON-LISP::SUBS) COMMON-LISP::V)
 [exit 1]

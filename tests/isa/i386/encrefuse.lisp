@@ -10,19 +10,19 @@
 (defvar *taken* 0)
 (defvar *wrong* 0)
 
-(defmacro refuses (who form reg rm imm &optional (base 0) (index 8) (scale 1))
+(defmacro refuses (who form reg rm imm &optional (base 0) (index 8) (scale 1) (disp 0))
   `(let ((i (i386-form-index ,form)))
-     (if (isa.x86::x86-unfit-p ,who (aref *i386-enc* i) ,reg ,rm 0 ,imm ,base ,index ,scale)
+     (if (isa.x86::x86-unfit-p ,who (aref *i386-enc* i) ,reg ,rm 0 ,imm ,base ,index ,scale ,disp)
          (progn (isa.x86::x86-say-name *i386-names* *i386-name-at* i) (host-newline) (setq *refused* (+ *refused* 1)))
          (progn (format t "NOT REFUSED: ~(~A~)~%" ',form) (setq *wrong* (+ *wrong* 1))))))
 
-(defmacro takes (who form reg rm imm &optional (base 0) (index 8) (scale 1))
+(defmacro takes (who form reg rm imm &optional (base 0) (index 8) (scale 1) (disp 0))
   `(let ((i (i386-form-index ,form)))
-     (if (isa.x86::x86-unfit-p ,who (aref *i386-enc* i) ,reg ,rm 0 ,imm ,base ,index ,scale)
+     (if (isa.x86::x86-unfit-p ,who (aref *i386-enc* i) ,reg ,rm 0 ,imm ,base ,index ,scale ,disp)
          (progn (format t "~(~A~) REFUSED, which it holds~%" ',form) (setq *wrong* (+ *wrong* 1)))
          (progn (if (= ,who 2)
                     (i386-emit *buf* 0 i ,reg ,rm ,imm)
-                    (i386-emit-mem *buf* 0 i ,reg ,base ,index ,scale 0 ,imm))
+                    (i386-emit-mem *buf* 0 i ,reg ,base ,index ,scale ,disp ,imm))
                 (setq *taken* (+ *taken* 1))))))
 
 ;; registers past 32-bit mode's 3 bits: a GPR, an XMM register, an MMX one; one for a role the form has not
@@ -36,11 +36,13 @@
 (refuses 2 add.r/m32.imm8 0 3 #x1FF)
 (refuses 2 mov.r/m32.imm32 0 3 #x100000000)
 (refuses 2 add.r/m32.r32 1 0 1)
-;; memory: a base past r7 (8 is none), index 4 or past r7, a scale SIB cannot name, memory for a register-only r/m
+;; memory: a base past r7 (8 is none), index 4 or past r7, a scale SIB cannot name, a displacement past 32 bits,
+;; memory for a register-only r/m
 (refuses 3 add.r/m32.r32 1 0 0 9 8 1)
 (refuses 3 add.r/m32.r32 1 0 0 0 4 2)
 (refuses 3 add.r/m32.r32 1 0 0 0 9 2)
 (refuses 3 add.r/m32.r32 1 0 0 0 3 5)
+(refuses 3 add.r/m32.r32 1 0 0 8 8 1 #x80000000)
 (refuses 3 movhlps.xmm.xmm 1 0 0 0 8 1)
 (refuses 3 ret 0 0 0 0 8 1)
 (refuses 2 lea.r32.m 1 2 0)
@@ -52,6 +54,7 @@
 (takes 2 mov.r/m32.imm32 0 3 #xFFFFFFFF)
 (takes 3 add.r/m32.r32 1 0 0 8 8 1)
 (takes 3 add.r/m32.r32 1 0 0 7 7 8)
+(takes 3 add.r/m32.r32 1 0 0 8 8 1 -2147483648)
 (format t "refused ~D, taken ~D, wrong ~D~%" *refused* *taken* *wrong*)
 
 ;; a recompiler's vvvv of 0 (rec-emit-r on IA-32) passes: novvvv.lisp has the other

@@ -159,10 +159,10 @@
                    (host-write-udec (- (ash 1 (* 8 nbytes)) 1)) (host-write-string "): ")))
         t)))
 
-(defun x86-unfit-p (who e reg rm vvvv imm base index scale)
+(defun x86-unfit-p (who e reg rm vvvv imm base index scale disp)
   "does a value WHO (above) was given not fit the field encoding E holds it in? -> t, said up to the form's
-   name, which the caller says. BASE, INDEX and SCALE are a memory r/m's (WHO odd)"
-  (declare (type u8 who reg rm vvvv base index scale) (type u64 e imm))
+   name, which the caller says. BASE, INDEX, SCALE and DISP are a memory r/m's (WHO odd)"
+  (declare (type u8 who reg rm vvvv base index scale) (type u64 e imm) (type (signed-byte 64) disp))
   (let* ((mem (logand who 1))
          (ia32 (if (>= who 2) 1 0))
          (modrm (x86e modrm e))
@@ -205,6 +205,10 @@
       ((and (= mem 1) (/= scale 1) (/= scale 2) (/= scale 4) (/= scale 8))
        (x86-say-who who) (host-write-string "scale ") (host-write-udec scale)
        (host-write-string " cannot be encoded in SIB.scale (1, 2, 4 or 8): ")
+       t)
+      ((and (= mem 1) (or (< disp -2147483648) (> disp 2147483647)))
+       (x86-say-who who) (host-write-string "the displacement ") (host-write-dec disp)
+       (host-write-string " cannot be encoded in 4 bytes (-2147483648 to 2147483647): ")
        t)
       ((= (x86e is4 e) 1)
        (if (< imm 256)
