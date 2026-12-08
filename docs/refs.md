@@ -2717,6 +2717,19 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   Specification version 3.3*. RFC 1950, 1996.
 - **[RFC1951]** P. Deutsch. *DEFLATE Compressed Data Format Specification
   version 1.3*. RFC 1951, 1996. Compressed SELF segments (src/lib/inflate.lisp).
+- **[RFC8878]** Y. Collet, M. Kucherawy. *Zstandard Compression and the
+  'application/zstd' Media Type*. RFC 8878, February 2021: the frame, the
+  blocks, the literals (Huffman, 4.2), the sequences and FSE (4.1), the
+  predefined distributions and the codes' baselines (3.1.1.3.2), the repeated
+  offsets (3.1.1.5); src/lib/zstd.lisp. Its decoder's output is held to the
+  zstd CLI's (zstd 1.5.7, the Zstandard Authors, BSD-3-Clause or GPL-2.0)
+  inputs in tests/lib/zstd.lisp.
+- **[XXHASH]** Y. Collet. *xxHash*, https://github.com/Cyan4973/xxHash,
+  BSD-2-Clause: XXH64 (its primes, rounds, merge and avalanche, as
+  `doc/xxhash_spec.md` gives them; written from memory *(unverified)*, held
+  to the answers of xxh64sum 0.8.3 on 0, 3 and 100 bytes and to the
+  checksums of zstd's frames); the frame checksum of [RFC8878] 3.1.1 is its
+  low 32 bits with seed 0.
 - **[RFC6716]** J-M. Valin, K. Vos, T. Terriberry. *Definition of the Opus
   Audio Codec*. RFC 6716, September 2012, https://www.rfc-editor.org/rfc/rfc6716.txt
   (cpmfile.json `rfc6716`, its SHA-512). The decoder (sections 3, 4 and 6,

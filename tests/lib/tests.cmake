@@ -22,6 +22,12 @@ xspe_lower_run(lower_lib_loopnet lib_loopnet ${lib_loopnet})
 set(lib_cipher ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/cipher.lisp)
 xspe_eval_test(lib_cipher ${lib_cipher} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
+# The Zstandard decoder (src/lib/zstd.lisp) on frames of zstd 1.5.7 and frames written by hand (each frame's size
+# and SHA-256 held to its content's), XXH64 against xxh64sum's answers, and its refusals; evaluated and lowered
+# (both print the same)
+set(lib_zstd ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/zstd.lisp)
+xspe_eval_test(lib_zstd ${lib_zstd} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_zstd lib_zstd ${lib_zstd})
 # The XDVDFS reader (src/lib/xdvdfs.lisp) on an XISO the test makes: lookups by name and path, the refusals, the
 # preorder walk, the reads, an image that is not one.
 xspe_eval_test(lib_xdvdfs ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/xdvdfs.lisp)

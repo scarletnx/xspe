@@ -1,0 +1,19 @@
+XXH64 of 0 bytes: EF46DB3751D8E999 ok
+XXH64 of abc: 44BC2CF5AD770999 ok
+XXH64 of 100 bytes: 6525380034ABEF2A ok
+a raw block, checksum (zstd -19): 3 bytes, 16 taken, SHA-256 BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD ok
+raw literals, predefined and RLE tables (zstd -1): 3510 bytes, 25 taken, SHA-256 1FBE4155CA931EAD5260AD63A73BFFE00F7EFE4C56744B52AF86EABB4E4EF2B4 ok
+raw literals, predefined tables, checksum (zstd -19): 3510 bytes, 29 taken, SHA-256 1FBE4155CA931EAD5260AD63A73BFFE00F7EFE4C56744B52AF86EABB4E4EF2B4 ok
+Huffman literals in 1 stream, FSE tables (zstd -19): 5373 bytes, 1004 taken, SHA-256 80C22A070CE73BB07499BAAC09CEA1C4839D47356D6E2E9469EDE7DA0BA65706 ok
+Huffman literals in 4 streams, no sequence (zstd -19): 6000 bytes, 3271 taken, SHA-256 DCB0E7A06DB8E97B69623AAFE7173602C4E8EF4BF625B19C86F1F72E34BEFF70 ok
+4 streams, predefined tables (zstd -19): 4000 bytes, 545 taken, SHA-256 8506DD11DC83F6FEAB982EA122719728491C407F4C9A82877724D32497B93031 ok
+an RLE block between two (zstd -19): 300003 bytes, 43 taken, SHA-256 1D1FF45D31A31B16026EF3E2EBF9C7CEE815F38C44DBA9F34ECE1A2146FF4EBF ok
+raw literals, 182 sequences (zstd -1): 2824 bytes, 1056 taken, SHA-256 A6A01DE555AE26471A1A433989F654E09557EB2C3E4B4E8B877803789215AD84 ok
+by hand: RLE tables, then the same tables repeated: 14 bytes, 31 taken, SHA-256 AFDC35C0C91F89D9B137AB216769B7D7FC1CA0A274E23C182D8FAAB25024B2D2 ok
+by hand: RLE literals, a tree of direct weights, then the tree again: 129 bytes, 93 taken, SHA-256 B24F02727BA7E758464617050B4A2B65B99A623F9F7D05737E023C4EC1C14DF0 ok
+a skippable frame: 0 bytes, 12 taken ok
+a checksum that is not the content's: -4 ok
+a dictionary: -7 ok
+a frame cut short: -2 ok
+all ok
+[exit 0]
