@@ -538,6 +538,16 @@
         (let ((body (walk e)))
           (values body widths)))))
 
+  (defun x86-read-narrow-p (var form w)
+    "is every read of VAR in FORM the operand of a (wrap k VAR) or (sext k VAR), k <= W: its low W bits
+     alone?"
+    (labels ((walk (x)
+               (cond ((eq x var) nil)
+                     ((atom x) t)
+                     ((and (member (car x) '(wrap sext)) (integerp (second x)) (eq (third x) var)) (<= (second x) w))
+                     (t (every #'walk (cdr x))))))
+      (walk form)))
+
   (defun x86-scalar-float-tile (f)
     "form F's scalar float tile (above), or nil: F a scalar form (an SD or SS
      mnemonic: a packed one computes the other lanes too) of xmm operands of 128
@@ -576,8 +586,14 @@
                                                                       (x86-float-kind (cdr (assoc p widths)))
                                                                       :i64))
                                                       params)
-                                      ;; a primitive's value has its format's width: no wrap of it
-                                      :body (let ((b (simp body)))
+                                      ;; a primitive's value has its format's width: no wrap of it. A GPR
+                                      ;; operand narrower than its register (VCVTUSI2SS's r32) is its low
+                                      ;; bits, unless the body reads it so already (a signed one's sext)
+                                      :body (let ((b (simp (sublis (loop for (g . gw) in gprs
+                                                                         when (and (< gw 64) (mentions-p body (list g))
+                                                                                   (not (x86-read-narrow-p g body gw)))
+                                                                           collect (cons g `(wrap ,gw ,g)))
+                                                                   body))))
                                               (if (and (consp b) (eq (car b) 'wrap) (eql (second b) w) (consp (third b))
                                                        (member (car (third b)) *x86-scalar-float-ops*))
                                                   (third b)
