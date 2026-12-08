@@ -242,6 +242,48 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DXCC=$<TARGET_FILE:xcc>
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${cc_t}/kithost.cmake)
     endif()
+    # xcc builds ctil (#967): the ctil target's own C and the library, --native, through cbcaot and the runtime into a
+    # binary that lowers this tree's machine to the kit.c the build's ctil wrote, byte for byte. Without __unix__: the
+    # worker processes and the run cache are the unix path (#967 item 8)
+    if(TARGET cbcaot AND TARGET ctil AND kit_c)
+        get_target_property(cc_ctil_objs ctil_objs SOURCES)
+        get_target_property(cc_ctil_engines ctil_engines3 SOURCES)
+        set(cc_ctil_aot_srcs)
+        foreach(f ${cc_ctil_objs} ${cc_ctil_engines} src/paths.c)
+            if(f MATCHES "\\.c$")
+                if(NOT IS_ABSOLUTE ${f})
+                    set(f ${PROJECT_SOURCE_DIR}/tools/ctil/${f})
+                endif()
+                list(APPEND cc_ctil_aot_srcs ${f})
+            endif()
+        endforeach()
+        set(cc_ctil_aot_lib)
+        foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c strtod.c math.c)
+            list(APPEND cc_ctil_aot_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
+        endforeach()
+        set(cc_ctil_aot_defs "CTIL_PRELUDE=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp\""
+            "CTIL_CLSYMS=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp\"")
+        if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+            list(APPEND cc_ctil_aot_defs NDEBUG)
+        endif()
+        set(cc_ctil_aot ${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil_aot)
+        add_custom_command(OUTPUT ${cc_ctil_aot}
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                -DRT=$<TARGET_FILE:cbcaot_rt> -DCC=${CMAKE_C_COMPILER} "-DDEFS=${cc_ctil_aot_defs}"
+                "-DINCS=${PROJECT_SOURCE_DIR}/tools/ctil/src;${CMAKE_BINARY_DIR}/tools/ctil"
+                "-DSRCS=${cc_ctil_aot_srcs}" "-DLIBC=${cc_ctil_aot_lib}" -DOUT=${cc_ctil_aot} -P ${cc_t}/ctilaot.cmake
+            DEPENDS xcc cbcaot cbcaot_rt ${cc_ctil_aot_srcs} ${cc_ctil_aot_lib} ${cc_t}/ctilaot.cmake
+            COMMENT "xcc: ctil's C and the library, ahead of time (cbcaot), linked"
+            VERBATIM)
+        list(APPEND cc_images ${cc_ctil_aot})
+        add_test(NAME xcc_ctil_kit
+            COMMAND ${CMAKE_COMMAND} -DCTIL=${cc_ctil_aot} -DKITC=${kit_c} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctil_kit
+                -DSEARCH=${xspe_search_cache}
+                "-DARGS=-R;${xspe_resolutes};--prefix;${XSPE_PREFIX};${kit_lisp};${XSPE_MAIN}"
+                -P ${cc_t}/ctilkit.cmake)
+        # ctil by xcc is slow yet (#967 item 4): the ps1 kit takes about 11 minutes here
+        set_tests_properties(xcc_ctil_kit PROPERTIES TIMEOUT 14400)
+    endif()
     add_custom_target(xcc_run_images ALL DEPENDS ${cc_images})
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/kitc.cmake)
