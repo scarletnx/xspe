@@ -10,7 +10,8 @@
 ;;;; runtime.c maps. A run goes from pc until an exception: each turn runs the
 ;;;; block at pc, which cbc_aot_table names, or interprets one instruction where
 ;;;; no block starts (a place the object's scan of the code did not take for
-;;;; one). The blocks call rec_step, the interpreter's step at pc, for the
+;;;; one). The blocks call aot_rec_step (rec_step in the runtime's own prefix,
+;;;; aot: tools/cbcaot/CMakeLists.txt), the interpreter's step at pc, for the
 ;;;; instructions they have no plan for.
 ;;;;
 ;;;; Two ways in: main (runtime-main.lisp) runs an image from its entry, as a

@@ -19,7 +19,7 @@
 ;;;;   cbc_aot_desc   the image's base, entry, words, code words, zeroed bytes,
 ;;;;                  TLS block size, its initial values' address and size
 ;;;;
-;;;; and calls kit_rec_step (the interpreter's step at pc, for what has no
+;;;; and calls aot_rec_step (the interpreter's step at pc, for what has no
 ;;;; plan) and each host function an hcall names, by the SysV convention from
 ;;;; its signature (rec-aot-hcall). The runtime that runs the blocks is
 ;;;; another file's (tools/cbcaot).
@@ -54,7 +54,7 @@
 (defparameter *aot-tls-init-size* 0)
 (defparameter *aot-nsyms* 0)
 (defparameter *aot-table-off* 0 "cbc_aot_table's place in .data")
-(defparameter *aot-step-sym* 0 "kit_rec_step's symbol")
+(defparameter *aot-step-sym* 0 "aot_rec_step's symbol")
 (declaim (type u32 *aot-table-sym* *aot-text-sym*))
 (defparameter *aot-table-sym* 0 "cbc_aot_table's symbol")
 (defparameter *aot-text-sym* 0 "cbc_aot_text's symbol")
@@ -106,10 +106,10 @@
   `(progn ,@(loop for c across name for i from 0 collect `(mem-write 8 (+ +aot-names+ ,i) ,(char-code c)))
           (elfout:elf-symbol +aot-names+ ,(length name) ,section ,value ,size ,kind ,global)))
 
-;; the runtime's step entry, cbcx86.lisp's rec-step as the runtime defines it: its C name takes the
-;; generated code's prefix (ctil --prefix, XSPE_PREFIX), which the tool's build model gives
+;; the runtime's step entry (tools/cbcaot/runtime.lisp's rec-step), whose C takes the runtime's own prefix,
+;; aot, apart from a kit's (tools/cbcaot/CMakeLists.txt)
 (defmacro aot-step-symbol ()
-  `(aot-symbol ,(format nil "~A_rec_step" (build-value :prefix "kit")) elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))
+  `(aot-symbol "aot_rec_step" elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))
 
 ;; a character's code, as a constant
 (defmacro aot-ch (c) (char-code c))

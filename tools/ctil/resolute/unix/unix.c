@@ -2586,6 +2586,9 @@ void CTIL_N(host_mem_alias)(uint64_t ea)
 #define STOP_XSTR(x) STOP_STR(x)
 static volatile sig_atomic_t stop_signal;
 
+/* CTIL_NO_MAIN: a resolute linked into a program that has its own main (the ahead-of-time runtime's library,
+ * tools/cbcaot) leaves out main and the stop signals' handlers it sets */
+#ifndef CTIL_NO_MAIN
 static void stop_late(int s)
 {
 	static const char m[] = CTIL_NAME ": still running " STOP_XSTR(STOP_GRACE) " s after the stop signal: ended\n";
@@ -2614,12 +2617,14 @@ static void stop_handlers(void)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 }
+#endif
 
 int32_t CTIL_N(host_stop_requested)(void) { return stop_signal; }
 
 /* the entry the description defines with (define-entry ... "main" ...) */
 void CTIL_N(main)(void);
 
+#ifndef CTIL_NO_MAIN
 int main(int argc, char **argv)
 {
 	if (mem_map(0) != 0) {
@@ -2639,6 +2644,7 @@ int main(int argc, char **argv)
 	fflush(stdout);
 	return exit_status;
 }
+#endif
 
 /* ---- the wide space (src/core/mem.lisp) ---- */
 

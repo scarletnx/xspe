@@ -264,6 +264,10 @@ are mapped at their base, an address being the host's own (the native
 memory mode); the stack, the TLS block and the pages `map` gives come from
 the host. The instructions without a plan (division, the floating ones, sys)
 call the interpreter's step; an `hcall` calls its host function by SysV.
+The runtime's C names take a prefix of their own, `aot_`, so that it links
+with a kit, whose names (`kit_rec_step`, `kit_state`) and resolute are its
+own; `libcbcaot_lib.a`, for a kit, carries the runtime's resolute without a
+`main`.
 `xcc_<name>_aot` runs each test program this way.
 
 ## Not done

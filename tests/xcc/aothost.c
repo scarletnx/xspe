@@ -7,6 +7,11 @@
 
 int host_counter = 10;
 
+/* what a kit with a recompiler defines (the ps1 kit's kit_rec_step and kit_state): the runtime's own C takes
+ * another prefix, so the two link together; never called here */
+int kit_rec_step(void *cpu, unsigned long long insn) { (void)cpu; (void)insn; return 0; }
+void kit_state(void) {}
+
 int aot_square(int x);
 double aot_mix(double a, float b, int c);
 unsigned char aot_byte(unsigned v);
