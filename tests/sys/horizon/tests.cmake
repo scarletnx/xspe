@@ -282,7 +282,7 @@ xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc
 # the system data by its id (src/sys/horizon/fs/sysdata.lisp): the MiiModel's RomFS image, its six files, and an
 # empty archive for another id; lowered only (the MiiModel takes minutes evaluated)
 xspe_lower_run(lower_horizon_sysdata horizon_sysdata ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
-    ${hz_t}/sysdata.lisp NO_ECL)
+    ${hz_kernel_ipc} ${hz_t}/sysdata.lisp NO_ECL)
 # a RomFS of more than 4096 files, its tables sized when the folder is read
 xspe_eval_test(horizon_fs_big ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/fsbig.lisp)
