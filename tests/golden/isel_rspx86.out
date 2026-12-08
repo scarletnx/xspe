@@ -47,8 +47,9 @@ addi [252] when (/= rt 0)
   (gpr rt): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
 sub [252] when (/= rd 0)
   (gpr rd): (%1 sub.r/m32.r32 (reg rs) (reg rt))
-rsp: 30 instructions with one GPR result, 24 covered
-not covered: lb lbu lh lhu lw lwu
+rsp: 30 instructions with one GPR result, 30 covered
+covered as window loads (their plans below): lb lbu lh lhu lw lwu
+not covered:
 to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu add addi sub lb lbu lh lhu lw lwu
 addu: proved
 addiu: proved

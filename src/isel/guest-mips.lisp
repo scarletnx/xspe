@@ -680,11 +680,28 @@
     (dolist (w writes)
       (format t "  ~(~A~):~{ ~(~A~)~}~%" (car w) (plan-ssa (cdr w)))))
 
+  (defun mips-rec-window-loads (key guest rows)
+    "the names of the rows of ROWS (MIPS-REC-VARIANTS) the tiles do not
+     cover that are loads of a window whose offset and value plans host
+     KEY's tiles cover (MIPS-REC-WINDOW-VARIANTS): a block runs those by
+     their access, which it tests before the instruction's own plans
+     (src/rec/mips.lisp's DEFINE-MIPS-BLOCK-GLUE), natively"
+    (let ((loads (remove-if-not (lambda (x) (window-load-info (find-insn guest (first x))))
+                                (remove-if #'mips-rec-covered-p rows))))
+      (when loads
+        (let ((windows (mips-rec-window-variants key guest)))
+          (loop for x in loads
+                for w = (find (first x) windows :key #'first)
+                when (and w (eq (second w) :load) (fourth w) (fifth w))
+                  collect (first x))))))
+
   (defun print-mips-rec (key guest)
     "every instruction of the MIPS model GUEST with one GPR result: its
-     cheapest variant's plans on host KEY's build model, proved; the
-     instructions with none"
-    (let ((rows (mips-rec-variants key guest)) (*print-pretty* nil))
+     cheapest variant's plans on host KEY's build model, proved; those a
+     block runs as window loads (MIPS-REC-WINDOW-LOADS, their plans in
+     PRINT-MIPS-REC-WINDOWS); the instructions with none"
+    (let* ((rows (mips-rec-variants key guest)) (*print-pretty* nil)
+           (windowed (mips-rec-window-loads key guest rows)))
       (format t "~(~A~) -> ~A, cost model ~(~A~)~@[, ~A~]~%" guest (mips-rec-title key guest) *cost-cpu*
               (mips-rec-host key guest :note))
       (dolist (x rows)
@@ -694,8 +711,11 @@
                     (mapcar (lambda (tr) (if (and (consp tr) (eq (car tr) 'b2i)) (second tr) tr)) (third x)))
             (print-mips-rec-writes (third v)))))
       (format t "~(~A~): ~D instructions with one GPR result, ~D covered~%"
-              guest (length rows) (count-if #'mips-rec-covered-p rows))
-      (format t "not covered:~{ ~(~A~)~}~%" (mapcar #'first (remove-if #'mips-rec-covered-p rows)))
+              guest (length rows) (+ (count-if #'mips-rec-covered-p rows) (length windowed)))
+      (when windowed
+        (format t "covered as window loads (their plans below):~{ ~(~A~)~}~%" windowed))
+      (format t "not covered:~{ ~(~A~)~}~%"
+              (mapcar #'first (remove-if (lambda (x) (or (mips-rec-covered-p x) (member (first x) windowed))) rows)))
       ;; symexec with the result's field 0 wrote nothing: those forms take no code
       (format t "to r0, nothing written (no code):~{ ~(~A~)~}~%"
               (mapcar #'first (remove-if-not (lambda (x) (some #'mips-noop-variant-p (second x))) rows)))
