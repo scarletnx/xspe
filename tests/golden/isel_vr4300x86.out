@@ -27,10 +27,18 @@ xori [252] when (/= rt 0)
   (gpr rt): (%1 xor.r/m64.imm32 (reg rs) imm)
 lui [252] when (/= rt 0)
   (gpr rt):
+sll [504] when (/= rd 0)
+  (gpr rd): (%1 sal.r/m64.imm8 (reg rt) sa) (%2 movsxd.r64.r/m32 %1)
 srl [504] when (/= rd 0)
   (gpr rd): (%1 shr.r/m32.imm8 (reg rt) sa) (%2 movsxd.r64.r/m32 %1)
+sra [504] when (/= rd 0)
+  (gpr rd): (%1 sar.r/m64.imm8 (reg rt) sa) (%2 movsxd.r64.r/m32 %1)
+sllv [756] when (/= rd 0)
+  (gpr rd): (%1 and.r/m64.imm32 (reg rs) 31) (%2 shlx.r64a.r/m64.r64b (reg rt) %1) (%3 movsxd.r64.r/m32 %2)
 srlv [1007] when (/= rd 0)
   (gpr rd): (%1 mov.r/m32.r32 (reg rt)) (%2 and.r/m64.imm32 (reg rs) 31) (%3 shrx.r64a.r/m64.r64b %1 %2) (%4 movsxd.r64.r/m32 %3)
+srav [756] when (/= rd 0)
+  (gpr rd): (%1 and.r/m64.imm32 (reg rs) 31) (%2 sarx.r64a.r/m64.r64b (reg rt) %1) (%3 movsxd.r64.r/m32 %2)
 slt [756] when (/= rd 0)
   (gpr rd): (%1 (cc cmp.r/m64.r64 setl.r/m8) (reg rs) (reg rt))
 sltu [756] when (/= rd 0)
@@ -69,8 +77,8 @@ dsrlv [502] when (/= rd 0)
   (gpr rd): (%1 shrx.r64a.r/m64.r64b (reg rt) (reg rs))
 dsrav [502] when (/= rd 0)
   (gpr rd): (%1 sarx.r64a.r/m64.r64b (reg rt) (reg rs))
-vr4300: 39 instructions with one GPR result, 35 covered
-not covered: sll sra sllv srav
+vr4300: 39 instructions with one GPR result, 39 covered
+not covered:
 to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu daddu daddiu dsubu dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav
 add: proved
 addi: proved
@@ -86,8 +94,12 @@ andi: proved
 ori: proved
 xori: proved
 lui: proved
+sll: proved
 srl: proved
+sra: proved
+sllv: proved
 srlv: proved
+srav: proved
 slt: proved
 sltu: proved
 slti: proved
@@ -107,7 +119,7 @@ dsra32: proved
 dsllv: proved
 dsrlv: proved
 dsrav: proved
-vr4300 -> x86-64: 35 coverings, 35 proved, 0 refuted, 0 unknown, 0 unsupported
+vr4300 -> x86-64: 39 coverings, 39 proved, 0 refuted, 0 unknown, 0 unsupported
 beq: when (= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 64 (+ (wrap 64 (sext 32 (isa.mips:mips-npc cpu))) (sext 18 (ash isa.mips::offset 2))))
 bne: when (/= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 64 (+ (wrap 64 (sext 32 (isa.mips:mips-npc cpu))) (sext 18 (ash isa.mips::offset 2))))
 blez: when (<= (sext 64 (:reg isa.mips::rs)) 0), target (wrap 64 (+ (wrap 64 (sext 32 (isa.mips:mips-npc cpu))) (sext 18 (ash isa.mips::offset 2))))

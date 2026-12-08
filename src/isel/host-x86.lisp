@@ -137,12 +137,14 @@
                 (return c))))))))
 
   (defun modular-only-p (var form &optional (max-width 64))
-    "is every use of VAR in FORM under (wrap w ...) (w <= MAX-WIDTH) through
-     + - *, the logic operations and left shifts only?"
+    "is every use of VAR in FORM under (wrap w ...) or (sext w ...) (w <=
+     MAX-WIDTH) through + - *, the logic operations and left shifts only?
+     A sign extension from bit w reads the low w bits alone, as a wrap
+     does (MOVSXD's (sext 32 v))"
     (labels ((walk (x modular)
                (cond ((eq x var) modular)
                      ((atom x) t)
-                     ((and (eq (car x) 'wrap) (integerp (second x)) (<= (second x) max-width))
+                     ((and (member (car x) '(wrap sext)) (integerp (second x)) (<= (second x) max-width))
                       (walk (third x) t))
                      ((member (car x) '(+ - * logand logior logxor lognot))
                       (every (lambda (y) (walk y modular)) (cdr x)))
