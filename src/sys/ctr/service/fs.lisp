@@ -21,8 +21,11 @@
 ;;;;               type and a word (16 bytes); its file path the open type, the
 ;;;;               content's place in the TMD, the section (0 the RomFS) and an
 ;;;;               ExeFS name (20 bytes). The game's own title gives its RomFS,
-;;;;               its DLC's (--dlc: loader/dlc.lisp) the content's; a title
-;;;;               that is not installed (a system archive) is not found
+;;;;               its DLC's (--dlc: loader/dlc.lisp) the content's; the Mii
+;;;;               data archive (0004009B00010202) the kit's own CFL_Res.dat
+;;;;               (src/lib/mii/cfl.lisp, made at its first open, as
+;;;;               ScarletNX's fs.c gives it); another title that is not
+;;;;               installed (a system archive) is not found
 ;;;;
 ;;;; A path is binary (1, 2), ASCII (3) or UTF-16 (4), whose characters past
 ;;;; ASCII become ?. The FS's results: 0xC8804478 not found, 0xC82044BE it
@@ -60,7 +63,7 @@
          (type u32 *fs-paths* *fs-buf* *fs-name* *fs-reads* *fs-opens*))
 (defparameter *ar-id* (make-array 32 :element-type 'u32 :initial-element 0))     ; an archive: its ID + 1
 (defparameter *ar-title* (make-array 32 :element-type 'u64 :initial-element 0))  ; the NCCH archive's title
-;; 0 free, 1 RomFS, 2 host, 3 a DLC content's RomFS
+;; 0 free, 1 RomFS, 2 host, 3 a DLC content's RomFS, 4 the Mii data archive's RomFS
 (defparameter *f-kind* (make-array 32 :element-type 'u32 :initial-element 0))
 ;; a file's host file (2), the view whose RomFS it is (1: loader/ncch.lisp, ROMFS-READ), or its DLC content (3)
 (defparameter *f-host* (make-array 32 :element-type 'u32 :initial-element 0))
@@ -72,12 +75,36 @@
 (defparameter *fs-name* 0)           ; an entry's name
 (defparameter *fs-reads* 0)
 (defparameter *fs-opens* 0)
+(defconstant +mii-archive+ #x0004009B00010202)   ; the Mii data archive, CFL_Res.dat in its RomFS
+(defconstant +mii-archive-room+ #x400000)        ; its image's most (ours: 677200 bytes)
+(declaim (type u32 *mii-rom* *mii-rom-size*))
+(defparameter *mii-rom* 0)           ; its RomFS image, staged at its first open
+(defparameter *mii-rom-size* 0)
 
 (defun fs-reset ()
   (dotimes (i +fs-slots+) (setf (aref *ar-id* i) 0 (aref *f-kind* i) 0 (aref *d-len* i) 0))
   (setq *fs-paths* (stage-alloc (* +fs-slots+ +path-max+)) *fs-buf* (stage-alloc +path-max+)
-        *fs-name* (stage-alloc 512) *fs-reads* 0 *fs-opens* 0)
+        *fs-name* (stage-alloc 512) *fs-reads* 0 *fs-opens* 0 *mii-rom* 0 *mii-rom-size* 0)
   nil)
+
+(defun mii-archive-ready ()
+  "the Mii data archive's RomFS made, at its first open, the staging area kept to its size -> 1, or 0 when it
+   could not be made (said)"
+  (when (= *mii-rom* 0)
+    (let* ((top *stage-top*) (b (stage-alloc +mii-archive-room+))
+           (n (if (= b 0) 0 (mm-cfl-romfs b +mii-archive-room+))))
+      (declare (type u32 top b n))
+      (if (= n 0)
+          (progn (setq *stage-top* top)
+                 (if (= b 0)
+                     (say 0 "ctr: fs: the Mii data archive (0004009B00010202) could not be made: the staging area "
+                          "has no room for " (udec +mii-archive-room+) " bytes")
+                     (say 0 "ctr: fs: the Mii data archive (0004009B00010202) could not be made: its parts did not fit "
+                          (udec +mii-archive-room+) " bytes")))
+          (progn (setq *mii-rom* b *mii-rom-size* n *stage-top* (+ b (* 64 (ceiling n 64))))
+                 (say 1 "ctr: fs: the Mii data archive (0004009B00010202) is the kit's own Mii parts, made in code ("
+                      (udec n) " bytes)")))))
+  (if (= *mii-rom* 0) 0 1))
 
 (defun free-slot (table)
   (declare (type (simple-array u32 (32)) table))
@@ -223,6 +250,8 @@
                   +fs-not-found+)
                  ((= (romfs-size 0) 0) +fs-romfs-not-found+)
                  (t (file-session 1 0 ar))))
+          ((and (= title +mii-archive+) (= (rd32 (+ addr 4)) 0))
+           (if (= (mii-archive-ready) 1) (file-session 4 0 ar) +fs-not-found+))
           ((and (/= *dlc-title* 0) (= title *dlc-title*))
            (let ((k (dlc-find (rd32 (+ addr 4)))))
              (declare (type u32 k))
@@ -353,6 +382,7 @@
   (case (aref *f-kind* f)
     (1 (romfs-size (aref *f-host* f)))
     (3 (dlc-romfs-size (aref *f-host* f)))
+    (4 *mii-rom-size*)
     (t
       (let ((s (host-fs-size (aref *f-host* f)))) (if (< s 0) 0 s)))))
 
@@ -365,6 +395,7 @@
     (cond ((= k 0) 0)
           ((= (aref *f-kind* f) 1) (romfs-read (aref *f-host* f) off ea (wrap 32 k)))
           ((= (aref *f-kind* f) 3) (dlc-romfs-read (aref *f-host* f) off ea (wrap 32 k)))
+          ((= (aref *f-kind* f) 4) (guest-move ea (+ *mii-rom* (wrap 32 off)) (wrap 32 k)) (wrap 32 k))
           (t (host-fs-seek (aref *f-host* f) off 0)
              (max 0 (host-fs-read (aref *f-host* f) ea k))))))
 

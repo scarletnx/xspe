@@ -5,4 +5,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/db.lisp
     ${CMAKE_CURRENT_LIST_DIR}/model.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tex.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/file.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/file.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/cfl.lisp)

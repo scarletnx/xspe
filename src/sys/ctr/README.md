@@ -24,7 +24,9 @@ load says so with both lines, never a value (`src/lib/keyfile.lisp`, every machi
 crypto (a title's seed from the system's seeddb) and a system title's fixed key are refused by name.
 `--update FILE` lays an update over the game (its ExHeader, code and RomFS; a cartridge image's
 own update partition is taken so), and `--dlc FILE` gives it its add-on content: am:app lists the
-DLC's contents and fs:USER's NCCH archive reads them (`loader/dlc.lisp`).
+DLC's contents and fs:USER's NCCH archive reads them (`loader/dlc.lisp`). The NCCH archive also gives the
+Mii data archive (0004009B00010202), whose CFL_Res.dat a game builds its Miis' heads from: the kit's own parts
+(`src/lib/mii/cfl.lisp`), made at its first open.
 
 ## The hardware
 

@@ -483,7 +483,8 @@ set_tests_properties(ctr_apt_close PROPERTIES FIXTURES_REQUIRED ctr_prog PASS_RE
 # The loader (src/sys/ctr/loader: crypt.lisp, ncch.lisp, cia.lisp, tar.lisp, z3ds.lisp, dlc.lisp) on mkctr.c's images
 # (mkload.cmake; made-up keys, ctrload.s as their code): each image's code says which NCCH it came from, then what
 # fs:USER reads of SelfNCCH's RomFS (0) and the update's (5) at 0 and at 1003h, what am:app says of the game's DLC,
-# and what the NCCH archive reads of the game's RomFS and of the DLC's contents 1, 2 (left out of its CIA) and 0.
+# and what the NCCH archive reads of the game's RomFS and of the DLC's contents 1, 2 (left out of its CIA) and 0, and
+# of the Mii data archive (src/lib/mii/cfl.lisp: its RomFS's header, CFL_Res.dat's first word).
 # The same lines from the plain NCCH, the encrypted one (crypto method 01, version 2's counters), the CIA (its CBC
 # layer, method 00, version 1's counters), the bundle of that CIA, the cartridge image (method 0A) with its update
 # in partition 7 (0B) and the same as a z3ds (zstd frames of 16 KiB, checksums), the CIA with --update and the
@@ -517,6 +518,10 @@ function(ctr_load_lines out who upd5 count listed entry dlc)
         "ctr: debug: ctrload: game RomFS at 0"
         "ctr: debug: ctrload: game RomFS at 1003"
         ${dlc}
+        "ctr: fs: the Mii data archive \\(0004009B00010202\\) is the kit's own Mii parts, made in code \\(677200 bytes\\)"
+        "ctr: debug: ctrload: OpenFileDirectly NCCH, the Mii data archive 00000000 00000000 00000000"
+        "ctr: debug: ctrload: the Mii data archive's RomFS: its header, its data 00000028 00000090 00000000"
+        "ctr: debug: ctrload: CFL_Res.dat's sections and version 05090014 00000000 00000000"
         "ctr: the program exited")
     string(JOIN "\n" re ${l})
     set(${out} "${re}" PARENT_SCOPE)

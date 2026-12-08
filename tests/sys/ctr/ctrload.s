@@ -8,7 +8,8 @@
 @   - SelfNCCH's RomFS (file path type 0) and the update's (5): the bytes at 0 and at 1003h of level 3, where mkctr
 @     writes what they are;
 @   - am:app's GetDLCContentInfoCount and ListDLCContentInfos for the game's DLC title, and the NCCH archive's
-@     read of the game's own RomFS and of the DLC's contents 1, 2 (which the CIA leaves out) and 0.
+@     read of the game's own RomFS and of the DLC's contents 1, 2 (which the CIA leaves out) and 0;
+@   - the NCCH archive's Mii data archive (0004009B00010202): its RomFS's header and CFL_Res.dat's first word.
 @ REPORT says "ctrload: <what> R0 R1 R2": the SVC's result, the reply's result and the word the line names.
         .syntax unified
         .arm
@@ -106,6 +107,8 @@ code:   sub     sp, sp, #0x200
         mov     r6, #0
         mov     lr, pc
         b       ncchread
+        mov     lr, pc
+        b       miiread
         svc     0x03
 
 @ SelfNCCH's file of type r4, opened; 32 bytes read at 0 and at 1003h and said
@@ -192,6 +195,80 @@ ncchread:
         mov     r0, r7
         svc     0x23
         pop     {r4-r7, pc}
+
+@ the Mii data archive (the NCCH archive's title 0004009B00010202 on the NAND, content 0, its RomFS) opened: its
+@ RomFS header's size and its data's place, then the first word of CFL_Res.dat there (its sections and version)
+miiread:
+        push    {r4-r7, lr}
+        ldr     r0, =0x00010202         @ the archive's path: the title, media 0 (the NAND), a word
+        str     r0, [r9, #0x100]
+        ldr     r0, =0x0004009B
+        str     r0, [r9, #0x104]
+        mov     r0, #0
+        str     r0, [r9, #0x108]
+        str     r0, [r9, #0x10C]
+        str     r0, [r9, #0x110]        @ the file's path: open type 0, content 0, section 0, no name
+        str     r0, [r9, #0x114]
+        str     r0, [r9, #0x118]
+        str     r0, [r9, #0x11C]
+        str     r0, [r9, #0x120]
+        word    0, 0x08030204           @ OpenFileDirectly(0, the NCCH archive, binary of 16, binary of 20, read, 0)
+        word    1, 0
+        word    2, 0x2345678A
+        word    3, 2
+        word    4, 16
+        word    5, 2
+        word    6, 0x14
+        word    7, 1
+        word    8, 0
+        word    9, (16<<14)|0x802
+        wordr9  10, 0x100
+        word    11, (0x14<<14)|2
+        wordr9  12, 0x110
+        request r11
+        ldr     r7, [r10, #0x8C]
+        mov     r12, r1
+        mov     r2, #0
+        report  "OpenFileDirectly NCCH, the Mii data archive"
+        cmp     r12, #0
+        popne   {r4-r7, pc}
+        mov     r0, r7
+        mov     r1, #0
+        mov     lr, pc
+        b       binread
+        ldr     r0, [r9, #0x1C0]        @ the RomFS header's size (28h), its data's place
+        ldr     r4, [r9, #(0x1C0+36)]
+        mov     r1, r4
+        mov     r2, #0
+        report  "the Mii data archive's RomFS: its header, its data"
+        mov     r0, r7
+        mov     r1, r4
+        mov     lr, pc
+        b       binread
+        ldr     r0, [r9, #0x1C0]        @ CFL_Res.dat's sections (20) and version (509h)
+        mov     r1, #0
+        mov     r2, #0
+        report  "CFL_Res.dat's sections and version"
+        mov     r0, r7
+        svc     0x23
+        pop     {r4-r7, pc}
+
+@ 32 bytes of the file session r0 at offset r1 read to r9 + 1C0h
+binread:
+        push    {r4-r6, lr}
+        ldr     r2, =0x080200C2         @ Read(offset, 32; the buffer)
+        str     r2, [r10, #0x80]
+        str     r1, [r10, #0x84]
+        mov     r2, #0
+        str     r2, [r10, #0x88]
+        mov     r2, #32
+        str     r2, [r10, #0x8C]
+        ldr     r2, =(32<<4)|0xC
+        str     r2, [r10, #0x90]
+        add     r2, r9, #0x1C0
+        str     r2, [r10, #0x94]
+        svc     0x32
+        pop     {r4-r6, pc}
 
 @ 32 bytes of the file session r0 at offset r1 read and said (to their first NUL)
 fileread:

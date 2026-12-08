@@ -1,0 +1,162 @@
+;;;; cfl.lisp - the 3DS's Mii data archive (src/lib/mii/cfl.lisp) read back as the face library's layout says.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Lowered to C (lower_lib_miicfl). After ScarletNX's tests/mii_cfl.c [SCARLETNX], with its own copy of the
+;;;; part list: the RomFS around CFL_Res.dat (its header, the name's slot holding the file, its name, the file's
+;;;; size); the 20 sections in order with no gap, each one's item count, table and largest item; an empty item for
+;;;; an absent part and only for it, an item the same as an earlier one pointing at one with data of its own; every
+;;;; mesh's counts (3 to 256 vertices, a normal each, texture coordinates but for the hair, one list of triangles),
+;;;; its normals 256 long, its byte indices inside its vertices, its triangles facing their normals, a mask's cover,
+;;;; a faceline's nose above the chin and in front; every texture's size (8 to 64, a power of two), format RGBA4 and
+;;;; something drawn. What each part draws is held to ScarletNX's own (the textures the same bytes, the meshes but a
+;;;; step of their encoding): see the PR.
+(in-package :lib.mii)
+
+(declaim (type u32 *mc-fails*))
+(defparameter *mc-fails* 0)
+
+(defun mc-fail (what s i)
+  (declare (type u32 s i))
+  (setq *mc-fails* (+ *mc-fails* 1))
+  (when (< *mc-fails* 20)
+    (host-write-string what) (host-write-string ": section ") (host-write-udec s) (host-write-string " item ")
+    (host-write-udec i) (host-newline)))
+
+(defun mc16 (ea) (declare (type u32 ea)) (logior (mem-read 8 ea) (ash (mem-read 8 (+ ea 1)) 8)))
+(defun mc32 (ea) (declare (type u32 ea)) (logior (mc16 ea) (ash (mc16 (+ ea 2)) 16)))
+(defun mcs16 (ea)
+  (declare (type u32 ea))
+  (let ((v (mc16 ea))) (declare (type u32 v)) (if (>= v #x8000) (- v #x10000) v)))
+
+(declaim (type (simple-array u32 (20)) *mc-items*))
+(defparameter *mc-items* (make-array 20 :element-type 'u32
+                                        :initial-contents '(4 264 12 264 1 264 12 18 18 132 62 24 3 12 12 9 2 37 6 18)))
+(defmacro mc-in (i &rest list) `(or ,@(mapcar (lambda (v) `(= ,i ,v)) list)))
+(defun mc-present (s i)
+  "whether section S's item I is a part of the console's list"
+  (declare (type u32 s i))
+  (let ((cap (>= i 132)) (p (if (>= i 132) (- i 132) i)))
+    (declare (type u32 p))
+    (case s
+      (0 (/= i 0))
+      (1 (if cap (mc-in p 9 84 97 130) (mc-in p 9 26 34 46 57 61 77 78 84 97 109 114 126 130)))
+      (3 (not (if cap
+                  (mc-in p 13 33 37 79 91 100 107 112 115 119 120 123)
+                  (mc-in p 13 33 34 37 100 107 112 115 119 120))))
+      (5 (/= p 30))
+      (8 (and (/= i 0) (/= i 2)))
+      (9 (mc-in i 9 26 34 46 57 61 77 78 84 97 109 114 126 130))
+      (11 (/= i 23)) ((13 14 15 18) (/= i 0)) (16 (= i 1))
+      (t t))))
+
+(defun mc-mesh (s i p size)
+  "mesh S's item I at P (SIZE bytes)"
+  (declare (type u32 s i p size))
+  (let* ((anchors (cond ((= s 2) 9) ((= s 5) 18) (t 0))) (q (+ p (* 4 anchors))) (c (mc16 q)) (n (mc16 (+ q 2)))
+         (tc (mc16 (+ q 4))) (lists (mc16 (+ q 6))) (per (if (= tc 0) 12 16)) (v (+ q 8)) (l (+ v (* per c)))
+         (count (mc16 (+ l 2))) (idx (+ l 4)))
+    (declare (type u32 anchors q c n tc lists per v l count idx))
+    (dotimes (k anchors)
+      (let ((e (ldb (byte 8 23) (mc32 (+ p (* 4 k))))))
+        (declare (type u32 e))
+        (when (= e 255) (mc-fail "a place not finite" s i))))
+    (when (and (= s 2) (not (and (> (bits-f32 (mc32 (+ p 16))) 0.0) (> (bits-f32 (mc32 (+ p 20))) 0.0))))
+      (mc-fail "a faceline's nose not above the chin and in front" s i))
+    (unless (and (>= c 3) (<= c 256) (= n c) (or (= tc c) (= tc 0)) (= lists 1)) (mc-fail "a mesh's counts" s i))
+    (unless (or (and (/= tc 0) (/= s 5)) (and (= tc 0) (= s 5)))
+      (mc-fail "texture coordinates where the kind has none, or none where it has" s i))
+    (unless (and (= (mc16 l) 4) (> count 0) (= (mod count 3) 0)) (mc-fail "a mesh's list" s i))
+    (when (> (- (+ idx count (if (= s 6) (floor (* 2 count) 3) 0)) p) size) (mc-fail "a mesh past its item" s i))
+    ;; the normals 256 long, within 4
+    (dotimes (k c)
+      (let* ((nx (float (mcs16 (+ v (* per k) 6)))) (ny (float (mcs16 (+ v (* per k) 8))))
+             (nz (float (mcs16 (+ v (* per k) 10)))) (len (sqrt (+ (* nx nx) (* ny ny) (* nz nz)))))
+        (declare (type single-float nx ny nz len))
+        (when (> (abs (- len 256.0)) 4.0) (mc-fail "a normal not 256 long" s i))))
+    ;; the indices inside the vertices; each triangle facing its vertices' normals, but a few at a pole or a tip
+    (let ((facing 0) (solid 0))
+      (declare (type u32 facing solid))
+      (dotimes (j (floor count 3))
+        (let ((a (mem-read 8 (+ idx (* 3 j)))) (b (mem-read 8 (+ idx (* 3 j) 1))) (cc (mem-read 8 (+ idx (* 3 j) 2))))
+          (declare (type u32 a b cc))
+          (if (or (>= a c) (>= b c) (>= cc c))
+              (mc-fail "an index past the vertices" s i)
+              (macrolet ((co (vtx k) `(float (mcs16 (+ v (* per ,vtx) ,(* 2 k))))))
+                (let* ((ux (- (co b 0) (co a 0))) (uy (- (co b 1) (co a 1))) (uz (- (co b 2) (co a 2)))
+                       (wx (- (co cc 0) (co a 0))) (wy (- (co cc 1) (co a 1))) (wz (- (co cc 2) (co a 2)))
+                       (fx (- (* uy wz) (* uz wy))) (fy (- (* uz wx) (* ux wz))) (fz (- (* ux wy) (* uy wx)))
+                       (nx (+ (co a 3) (co b 3) (co cc 3))) (ny (+ (co a 4) (co b 4) (co cc 4)))
+                       (nz (+ (co a 5) (co b 5) (co cc 5))))
+                  (declare (type single-float ux uy uz wx wy wz fx fy fz nx ny nz))
+                  (when (> (sqrt (+ (* fx fx) (* fy fy) (* fz fz))) 1e-3)
+                    (setq solid (+ solid 1))
+                    (when (> (+ (* fx nx) (* fy ny) (* fz nz)) 0.0) (setq facing (+ facing 1)))))))))
+      (when (> (* solid 50) (* facing 51)) (mc-fail "triangles not facing their normals" s i)))
+    (when (= s 6)                                  ; a mask's cover: all of its grid
+      (dotimes (j (floor count 3))
+        (unless (and (= (mem-read 8 (+ idx count (* 2 j))) #x0F) (= (mem-read 8 (+ idx count (* 2 j) 1)) #x0F))
+          (mc-fail "a mask's cover" s i))))))
+
+(defun mc-tex (s i p)
+  "texture S's item I at P"
+  (declare (type u32 s i p))
+  (let ((w (mc16 p)) (h (mc16 (+ p 2))) (alpha 0))
+    (declare (type u32 w h alpha))
+    (unless (and (mc-in w 8 16 32 64) (mc-in h 8 16 32 64)) (mc-fail "a texture's size" s i))
+    (unless (and (= (mem-read 8 (+ p 4)) 1) (= (mem-read 8 (+ p 5)) 10) (<= (mem-read 8 (+ p 6)) 2)
+                 (= (mem-read 8 (+ p 7)) 0))
+      (mc-fail "a texture's level, format or wrap" s i))
+    (dotimes (k (* w h)) (setq alpha (max alpha (logand (mc16 (+ p 8 (* 2 k))) 15))))
+    (when (= alpha 0) (mc-fail "a texture with nothing drawn" s i))))
+
+(define-entry main "main" ()
+  (stage-reset)
+  (let* ((room #x400000) (r (stage-alloc room)) (n (mm-cfl-romfs r room)) (data (mc32 (+ r 36)))
+         (fhash (mc32 (+ r 20))) (meta (mc32 (+ r 28))) (size (mc32 (+ r meta 16))) (f (+ r data)) (at 84)
+         (h (logxor 0 123456789)))
+    (declare (type u32 room r n data fhash meta size f at h))
+    ;; the RomFS: its header, the name's slot holding the file, its name, the file at the data's start
+    (macrolet ((name-hash () `(progn ,@(loop for c across "CFL_Res.dat"
+                                             collect `(setq h (logxor (rotr 32 h 5) ,(char-code c)))))))
+      (name-hash))
+    (unless (and (= (mc32 r) #x28) (= (mc32 (+ r 4)) #x28) (= (mc32 (+ r 8)) 12) (= (mod data 16) 0)
+                 (= (mc32 (+ r fhash (* 4 (mod h 3)))) 0) (= (mc32 (+ r meta 28)) 22) (= (mc32 (+ r meta 8)) 0)
+                 (= n (+ data (logand (+ size 15) (lognot 15)))))
+      (mc-fail "the RomFS" 0 0))
+    (host-write-string "the RomFS: ") (host-write-udec n) (host-write-string " bytes, CFL_Res.dat ")
+    (host-write-udec size) (host-newline)
+    (unless (and (= (mc16 f) 20) (= (mc16 (+ f 2)) #x509)) (mc-fail "the file's header" 0 0))
+    (dotimes (s 20)
+      (let* ((rel (mc32 (+ f 4 (* 4 s)))) (head (+ f rel)) (items (mc16 head)) (base (+ head 4 (* 4 (+ items 1))))
+             (most 0) (parts 0))
+        (declare (type u32 rel head items base most parts))
+        (unless (and (= rel at) (= items (aref *mc-items* s))) (mc-fail "a section's place or count" s 0))
+        (dotimes (i items)
+          (let* ((o (mc32 (+ head 4 (* 4 i)))) (from (logand o #x3FFFFF)) (same (ash o -22))
+                 (to (logand (mc32 (+ head 8 (* 4 i))) #x3FFFFF)) (item (- to from)))
+            (declare (type u32 o from same to item))
+            (if (/= same 0)
+                ;; the same as an earlier item with data of its own
+                (let ((j (- same 1)))
+                  (declare (type u32 j))
+                  (unless (and (= item 0) (< j i) (= (ash (mc32 (+ head 4 (* 4 j))) -22) 0)
+                               (> (logand (mc32 (+ head 8 (* 4 j))) #x3FFFFF)
+                                  (logand (mc32 (+ head 4 (* 4 j))) #x3FFFFF)))
+                    (mc-fail "an item the same as one without data" s i)))
+                (when (> item 0)
+                  (setq parts (+ parts 1))
+                  (if (< s 9) (mc-mesh s i (+ base from) item) (mc-tex s i (+ base from)))))
+            (let ((has (or (> item 0) (/= same 0))))
+              (unless (if has (mc-present s i) (not (mc-present s i)))
+                (mc-fail "a part present or absent wrongly" s i)))
+            (setq most (max most item))))
+        (unless (= (mc16 (+ head 2)) most) (mc-fail "a section's largest" s 0))
+        (setq at (+ (- base f) (logand (mc32 (+ head 4 (* 4 items))) #x3FFFFF)))
+        (host-write-string "section ") (host-write-udec s) (host-write-string ": ") (host-write-udec items)
+        (host-write-string " items, ") (host-write-udec parts) (host-write-string " with data of their own")
+        (host-newline)))
+    (unless (= at size) (mc-fail "the file's end" 0 0)))
+  (if (= *mc-fails* 0)
+      (host-write-string "all ok")
+      (progn (host-write-udec *mc-fails*) (host-write-string " WRONG")))
+  (host-newline))

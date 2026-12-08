@@ -46,6 +46,9 @@ xspe_lower_run(lower_lib_mii lib_mii ${lib_mii})
 # the MiiModel's six files (src/lib/mii/file.lisp) against the layout the SDK reads: the console's part list, each
 # part's stream inflated, the textures' sizes and the shapes' attributes; lowered only (evaluated, minutes)
 xspe_lower_run(lower_lib_miimodel lib_miimodel ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MII} ${CMAKE_CURRENT_LIST_DIR}/mii/model.lisp)
+# the 3DS's Mii data archive (src/lib/mii/cfl.lisp) read back as the face library's layout says: its RomFS, the
+# sections, items, meshes and textures; lowered only
+xspe_lower_run(lower_lib_miicfl lib_miicfl ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MII} ${CMAKE_CURRENT_LIST_DIR}/mii/cfl.lisp)
 # The XDVDFS reader (src/lib/xdvdfs.lisp) on an XISO the test makes: lookups by name and path, the refusals, the
 # preorder walk, the reads, an image that is not one.
 xspe_eval_test(lib_xdvdfs ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/xdvdfs.lisp)

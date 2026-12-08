@@ -11,4 +11,6 @@
     #:*mii-ci* #:*mii-id* #:*mii-given* #:mii-build #:mii-color #:mii-ctr-size #:*mii-ctr* #:mii-ctr-build
     #:mii-ctr-crc
     ;; the Switch's MiiModel files (file.lisp)
-    #:mm-model-files #:mm-model-file #:mm-model-same #:mm-model-name))
+    #:mm-model-files #:mm-model-file #:mm-model-same #:mm-model-name
+    ;; the 3DS's CFL_Res.dat in its archive's RomFS (cfl.lisp)
+    #:mm-cfl-romfs #:mm-cfl-write))
