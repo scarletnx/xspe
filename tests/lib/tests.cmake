@@ -43,6 +43,9 @@ xspe_lower_run(lower_lib_deflate lib_deflate ${lib_deflate})
 set(lib_mii ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MII} ${CMAKE_CURRENT_LIST_DIR}/mii/db.lisp)
 xspe_eval_test(lib_mii ${lib_mii} ${CMAKE_CURRENT_LIST_DIR}/mii/run.lisp)
 xspe_lower_run(lower_lib_mii lib_mii ${lib_mii})
+# the MiiModel's six files (src/lib/mii/file.lisp) against the layout the SDK reads: the console's part list, each
+# part's stream inflated, the textures' sizes and the shapes' attributes; lowered only (evaluated, minutes)
+xspe_lower_run(lower_lib_miimodel lib_miimodel ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MII} ${CMAKE_CURRENT_LIST_DIR}/mii/model.lisp)
 # The XDVDFS reader (src/lib/xdvdfs.lisp) on an XISO the test makes: lookups by name and path, the refusals, the
 # preorder walk, the reads, an image that is not one.
 xspe_eval_test(lib_xdvdfs ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/xdvdfs.lisp)
