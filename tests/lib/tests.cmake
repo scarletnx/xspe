@@ -33,6 +33,11 @@ xspe_lower_run(lower_lib_zstd lib_zstd ${lib_zstd})
 set(lib_keyfile ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/keyfile.lisp)
 xspe_eval_test(lib_keyfile ${lib_keyfile} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_keyfile lib_keyfile ${lib_keyfile})
+# lib's DEFLATE compression (src/lib/deflate.lisp): inputs compressed and inflated back by lib's own inflate, from
+# nothing to 64 KiB, literals, overlapping and far matches, and a room too small; evaluated and lowered
+set(lib_deflate ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/deflate.lisp)
+xspe_eval_test(lib_deflate ${lib_deflate} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_deflate lib_deflate ${lib_deflate})
 # lib's Mii (src/lib/mii.lisp): the database's first Mii in the 3DS's form, held field by field to 3dbrew's table
 # and its CRC-16 to one computed bit by bit, a Mii already in the 3DS's colours kept as it is; evaluated and lowered
 set(lib_mii ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/mii.lisp)
