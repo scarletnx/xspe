@@ -8,11 +8,16 @@
 
 (defvar *names* (let ((v (make-array isa.x86::+x86-forms+ :initial-element nil)))
                   (dolist (f (x86-form-list) v) (setf (aref v (x86f-index f)) (x86f-name f)))))
-(defvar *moves* '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
-                  isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32 isa.x86::mov.r/m32.imm32 isa.x86::mov.r32.imm32
-                  isa.x86::movdqu.xmm.xmm/m128 isa.x86::movdqu.xmm/m128.xmm isa.x86::movdqa.xmm.xmm/m128
-                  isa.x86::vmovdqu.xmm.xmm/m128 isa.x86::vmovdqu.xmm/m128.xmm isa.x86::vmovdqa.xmm.xmm/m128
-                  isa.x86::vmovdqu32.xmm.xmm/m128 isa.x86::vmovdqu32.xmm/m128.xmm isa.x86::vmovdqa32.xmm.xmm/m128))
+;; between the plans' forms: a GPR's load, store or constant, and a 128-bit register's load, store or copy,
+;; the recompiler's moves on each kind of host (vec.lisp's *REC-VMOVE-FORMS*), named as X86-FORM-INDEX finds them
+(defvar *moves* (append '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
+                          isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32 isa.x86::mov.r/m32.imm32
+                          isa.x86::mov.r32.imm32)
+                        (loop for tier in *rec-vmove-forms*
+                              append (loop for k in (cdr tier)
+                                           collect (x86f-name (or (x86-form-named (cdr k))
+                                                                  (error "rec_spuenc: the move ~S is no x86 form"
+                                                                         (cdr k))))))))
 ;; after a store into the space: the write filter's test (defmem spu: no call when its register is
 ;; 0), the write hook's call and the block left on a true result
 (defvar *hook-call* '(isa.x86::cmp.r/m64.imm8 isa.x86::je.rel32
