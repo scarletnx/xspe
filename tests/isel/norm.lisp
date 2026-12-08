@@ -65,6 +65,17 @@
       (let ((w (symexec body)))
         (format t "static: writes ~S guards ~S~%" (reverse w) (reverse *static-guards*))))))
 
+;; A raise under a test that reads nothing and is false (a qualifier the
+;; encoding lacks: the EV6's plain CVTQL, (when (= 0 1) ...) under a test of
+;; its operand) is no trap: no condition, and not the unknown a raise in one
+;; branch of a data test would make; a live one beside it is kept
+(dolist (body '(((when (/= (:reg 1) 0) (setf (:reg 2) 1) (when (= 0 1) (core::raise :overflow))) (setf (:reg 3) 4))
+                ((if (= 0 1) (core::raise :trap) (setf (:reg 1) 5)))
+                ((if (= 1 1) (core::raise :trap) (setf (:reg 1) 5)))
+                ((when (= 0 1) (core::raise :trap)) (when (= (:reg 1) 0) (core::raise :trap)) (setf (:reg 2) 6))))
+  (multiple-value-bind (w traps) (symexec-traps body)
+    (format t "dead raise: writes ~S traps ~S~%" (reverse w) traps)))
+
 ;; A local variable named as a flag field (core::c here, a 6502 body's V) is
 ;; not read in the place (:flag F f): the flag written and the flag read stay c
 (let ((*print-pretty* nil))

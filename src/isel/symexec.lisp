@@ -501,16 +501,19 @@
 
   (defun split-traps (forms)
     "FORMS with each (if TEST (raise ...) ELSE) replaced by (progn
-     (trap-cond TEST) ELSE), and (when TEST (raise ...)) by (trap-cond TEST)"
-    (labels ((walk (x)
+     (trap-cond TEST) ELSE), and (when TEST (raise ...)) by (trap-cond TEST);
+     a raise whose TEST is false with no input read (an Alpha /V qualifier
+     the encoding lacks: (when (= 0 1) ...)) is no trap, only ELSE"
+    (labels ((never (test) (let ((*assume* nil)) (eq (fold-test test) :false)))
+             (walk (x)
                (cond ((atom x) x)
                      ((eq (car x) 'quote) x)
                      ((and (eq (car x) 'if) (= (length x) 4) (trap-raise-p (third x)))
-                      (list 'progn (list 'trap-cond (walk (second x))) (walk (fourth x))))
-                     ((and (eq (car x) 'if) (= (length x) 3) (trap-raise-p (third x)))
-                      (list 'trap-cond (walk (second x))))
-                     ((and (eq (car x) 'when) (= (length x) 3) (trap-raise-p (third x)))
-                      (list 'trap-cond (walk (second x))))
+                      (if (never (second x))
+                          (walk (fourth x))
+                          (list 'progn (list 'trap-cond (walk (second x))) (walk (fourth x)))))
+                     ((and (member (car x) '(if when)) (= (length x) 3) (trap-raise-p (third x)))
+                      (if (never (second x)) nil (list 'trap-cond (walk (second x)))))
                      (t (mapcar #'walk x)))))
       (mapcar #'walk forms)))
 

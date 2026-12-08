@@ -362,7 +362,10 @@ Because every ISA spells a trap so, one recognizer serves all:
 `split-traps` (`src/isel/symexec.lisp`) reads `(if TEST (raise ...)
 ELSE)` as ELSE under the trap condition TEST: the instruction's value is
 ELSE's when no TEST holds, and the plan carries the conditions (a
-recompiler tests them and leaves for the interpreter, which raises).
+recompiler tests them and leaves for the interpreter, which raises). A
+TEST that reads nothing and is false (a qualifier the encoding lacks:
+Alpha's `(when (= (q-u %q) 1) ...)` in a plain CVTQL) raises never, so it
+is no condition: only ELSE.
 `(raise ...)` anywhere else is an effect (the instruction is not a tile).
 It also recognizes the pre-norm spelling `(setf (X-exc cpu) code)` and a
 `progn` of state writes ending in a raise, for an ISA not converted yet;
