@@ -355,6 +355,15 @@ kit.c into `<build>/kitcc-report/`; it needs perf (with
 `perf_event_paranoid` at 2 or below), GNU time, clang and gcc, and stops
 naming the one it lacks.
 
+## xcc built by xcc
+
+xcc's own C and its library are a program it lowers whole (no name left to
+the host), so `xcc --native --exe` makes an image of xcc, and `cbcaot` and
+the runtime make that image an xcc of its own. `xcc_self` builds it and has
+it compile the same files again: the second image is the first one's bytes,
+the bootstrap's fixed point (a compiler right about its own C gives the
+same words whichever compiler built it).
+
 ## Not done
 
 - Each item that the lowering refuses. Liveness is by position in the text,

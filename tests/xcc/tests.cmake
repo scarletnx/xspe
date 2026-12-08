@@ -186,6 +186,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DPREFIX=${XSPE_PREFIX} -DENV=${xspe_env_prefix}_ -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_resolute
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_resolute.out -P ${cc_t}/resolute.cmake)
         set_tests_properties(xcc_resolute PROPERTIES LABELS golden TIMEOUT 300)
+        # xcc built by xcc (self.cmake): tools/xcc's C and its library ahead of time, then that xcc on the same
+        # files gives the same image, byte for byte (the bootstrap's fixed point)
+        file(GLOB cc_self_files ${PROJECT_SOURCE_DIR}/tools/xcc/*.c ${PROJECT_SOURCE_DIR}/tools/xcc/libc/*.c)
+        list(SORT cc_self_files)
+        add_test(NAME xcc_self
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                -DRT=$<TARGET_FILE:cbcaot_rt> -DCC=${CMAKE_C_COMPILER} "-DFILES=${cc_self_files}"
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_self -P ${cc_t}/self.cmake)
+        set_tests_properties(xcc_self PROPERTIES TIMEOUT 1500)
     endif()
     xcc_program(agg agg.c)
     xcc_program(flt flt.c)
