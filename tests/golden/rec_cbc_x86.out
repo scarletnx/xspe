@@ -119,4 +119,4 @@ prog 39 budget 10000: 40 steps to word 48 exception 3, state C3A072EA729FC381 sa
 prog 39 budget 10000: 40 steps to word 48 exception 3, state C3A072EA729FC381 same
 prog 39 budget 5: 40 steps to word 48 exception 3, state C3A072EA729FC381 same
 prog 0 budget 10000 interpreted: 40 steps to word 48 exception 3, state 0B8C36D2AA7E7177 same
-blocks 730, run 592, went on through a link 58; translated native 2696, interpreted 929; run in blocks 3504, native 2666
+blocks 730, run 592, went on through a link 58; translated native 2930, interpreted 695; run in blocks 3504, native 2869
