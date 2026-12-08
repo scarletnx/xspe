@@ -928,6 +928,8 @@
   (defvar *x86-vec-rw* nil "(form-list . table): X86-VEC-RW-P's answers for that form list")
 
   (defun x86-vec-rw-form-p (op)
+    "the place, among the operands of a plan node of OP (its tile's parameters), of the vector register OP
+     writes over after reading it (:rw); nil for any other form"
     (let* ((mem (and (consp op) (member (car op) '(:mem :smem))))
            (name (if mem (second op) (and (symbolp op) op)))
            (f (and name (isa.x86:find-x86-form name))))
@@ -940,11 +942,12 @@
                (not (and mem (member :mem (cdddr dest))))
                (let ((tl (x86-tile-of op)))
                  (if tl
-                     (and (member (first dest) (getf tl :params)) t)
-                     (and (mentions-p (isa.x86:x86f-body f) (list (first dest))) t))))))))
+                     (position (first dest) (getf tl :params))
+                     (and (mentions-p (isa.x86:x86f-body f) (list (first dest))) 0))))))))
 
   (defun x86-vec-rw-p (op)
-    "does OP write a vector register destructively (:rw and read as an input)?"
+    "the place of the vector register OP writes destructively (:rw, read as an input) among a node's operands
+     (X86-VEC-RW-FORM-P), or nil"
     (let ((memo *x86-vec-rw*))
       (unless (and memo (eq (car memo) isa.x86::*x86-form-list*))
         (setq memo (setq *x86-vec-rw* (cons isa.x86::*x86-form-list* (make-hash-table :test 'equal)))))
@@ -952,6 +955,34 @@
         (if found
             hit
             (setf (gethash op (cdr memo)) (x86-vec-rw-form-p op))))))
+
+  (defun x86-plan-reads (plans)
+    "-> the times a walk of PLANS meets each of their subplans, an EQL table by the ids of PLAN-ID-TABLE (the
+     second value: structurally equal subplans have one), a repeated subplan's operands not walked again: as
+     the emitter counts the values it computes once and holds in their register (gen.lisp, PATH-USES), its
+     static choices' paths not told apart"
+    (let ((ids (plan-id-table plans)) (reads (make-hash-table :test 'eql)))
+      (labels ((walk (p)
+                 (when (consp p)
+                   (when (and (= (incf (gethash (gethash p ids) reads 0)) 1)
+                              (not (member (car p) '(:leaf :call))))
+                     (dolist (c (if (eq (car p) :static) (cddr p) (cddddr p)))
+                       (walk c))))))
+        (dolist (p plans) (walk p)))
+      (values reads ids)))
+
+  (defun x86-vec-copy-p (p reads ids)
+    "does form node P copy the operand it writes over before it (MOVDQA, a destructive vector form): only when
+     the plan reads that operand again (READS and IDS, X86-PLAN-READS), which the emitter then holds in its
+     register (REC-VDEST copies a pinned input). A value read once is a register of its own there, the form's
+     destination already: a form's result, or a guest register read into a temporary (vec.lisp); a constant is
+     loaded for each form that reads it (gen.lisp's POOL-LEAF-P)"
+    (let ((i (x86-vec-rw-p (second p))))
+      (and i
+           (let ((c (nth i (cddddr p))))
+             (and (consp c)
+                  (not (and (eq (car c) :leaf) (not (and (consp (second c)) (keywordp (car (second c)))))))
+                  (> (gethash (gethash c ids) reads 0) 1))))))
 
   (defvar *x86-vec-penalties* nil
     "((form-list avx evex) . table): X86-VEC-ENCODING-PENALTY's answers")
@@ -987,26 +1018,27 @@
 
   (defun x86-plan-scalar-cost (plan &optional (kind :i64))
     "Additive scalar cost of PLAN using X86-COST and X86-LEAF-COST."
-    (let ((memo (make-hash-table :test 'eq)))
-      (labels ((walk (p k)
-                 (cond
-                   ((null p) 0)
-                   ((eq (car p) :leaf) (x86-leaf-cost (second p) k))
-                   (t (let ((hit (assoc k (gethash p memo))))
-                        (if hit
-                            (cdr hit)
-                            (let ((v (if (eq (car p) :static)
-                                         (max (walk (third p) k) (walk (fourth p) k))
-                                         (+ (x86-cost (second p) (third p))
-                                            (if (x86-vec-rw-p (second p))
-                                                (x86-cost 'isa.x86::movdqa.xmm.xmm/m128 nil)
-                                                0)
-                                            (x86-vec-encoding-penalty (second p))
-                                            (loop for c in (cddddr p) for ck in (fourth p)
-                                                  sum (walk c ck))))))
-                              (push (cons k v) (gethash p memo))
-                              v)))))))
-        (walk plan kind))))
+    (multiple-value-bind (reads ids) (x86-plan-reads (list plan))
+      (let ((memo (make-hash-table :test 'eq)))
+        (labels ((walk (p k)
+                   (cond
+                     ((null p) 0)
+                     ((eq (car p) :leaf) (x86-leaf-cost (second p) k))
+                     (t (let ((hit (assoc k (gethash p memo))))
+                          (if hit
+                              (cdr hit)
+                              (let ((v (if (eq (car p) :static)
+                                           (max (walk (third p) k) (walk (fourth p) k))
+                                           (+ (x86-cost (second p) (third p))
+                                              (if (x86-vec-copy-p p reads ids)
+                                                  (x86-cost 'isa.x86::movdqa.xmm.xmm/m128 nil)
+                                                  0)
+                                              (x86-vec-encoding-penalty (second p))
+                                              (loop for c in (cddddr p) for ck in (fourth p)
+                                                    sum (walk c ck))))))
+                                (push (cons k v) (gethash p memo))
+                                v)))))))
+          (walk plan kind)))))
 
   (defun x86-note-plan-forms-fallback (plan model-name)
     "Record every x86 form in PLAN as having fallen back because MODEL-NAME lacks MCA."
@@ -1072,6 +1104,8 @@
         (dolist (pk pairs) (x86-note-plan-forms-fallback (car pk) (costm-name (find-cost-model model))))
         (return-from x86-lower-mca (values nil (loop for pk in pairs sum (x86-plan-scalar-cost (car pk) (cdr pk))))))
       (let* ((insns nil) (n 0) (extra 0) (seen (and share (make-hash-table :test 'equal))) (added nil)
+             ;; the values the plans read again, which a destructive form copies before writing over one
+             (copy-reads (multiple-value-list (x86-plan-reads (mapcar #'car pairs))))
              ;; unshared, a subplan the plan holds more than once is lowered each time it is reached, as a
              ;; tree. Such a subplan (REACH, from one walk of the plans) keeps where its instructions were
              ;; first put; reached again, they are put again with their producers moved and its fallbacks
@@ -1157,6 +1191,14 @@
                        (x86-mca-note-fallback fallback-form)
                        (incf extra (x86-cost-1 fallback-form))
                        -1))))
+             (copy-dest (p op deps)
+               "DEPS, the producers of form node P's operands, with the one OP writes over first copied (MOVDQA)
+                where X86-VEC-COPY-P says the plan reads it again"
+               (let ((i (and (x86-vec-copy-p p (first copy-reads) (second copy-reads)) (x86-vec-rw-p op))))
+                 (if (and i (< i (length deps)))
+                     (loop for d in deps for j from 0
+                           collect (if (= j i) (emit-form 'isa.x86::movdqa.xmm.xmm/m128 (list d)) d))
+                     deps)))
              (lower-1 (p k)
                (cond
                  ((null p) -1)
@@ -1260,16 +1302,10 @@
                                   -1)))
                            (t
                             (let ((ld (emit-class :load :x (list addr-dep) 'isa.x86::mov.r64.r/m64))
-                                  (odeps (if (and (x86-vec-rw-p op) other-deps)
-                                             (cons (emit-form 'isa.x86::movdqa.xmm.xmm/m128 (list (first other-deps)))
-                                                   (cdr other-deps))
-                                             other-deps)))
+                                  (odeps (copy-dest p op other-deps)))
                               (emit-form form (append odeps (list ld))))))))
                       (t
-                       (let ((deps (if (and (x86-vec-rw-p op) cdeps)
-                                       (cons (emit-form 'isa.x86::movdqa.xmm.xmm/m128 (list (first cdeps))) (cdr cdeps))
-                                       cdeps)))
-                         (emit-form op deps)))))))))
+                       (emit-form op (copy-dest p op cdeps)))))))))
           (dolist (pk pairs) (lower (car pk) (cdr pk)))
           (values (nreverse insns) extra)))))
 
@@ -1412,22 +1448,26 @@
 
   (defun x86-plan-block-key (plan)
     "PLAN as its lowering for MCA reads it: a form by what the simulated block takes of it (its MCA entry,
-     the class of what it writes, whether it reads its destination), so that forms the model prices alike
-     (an instruction's VEX and EVEX encodings, which the cover tries one after the other) give one key; a
-     form MCA cannot price (its name is noted), a static choice (its branch is chosen by the whole price)
-     and what is no form, as they are"
-    (let ((memo (make-hash-table :test 'eq)))
-      (labels ((key (p)
-                 (cond ((or (atom p) (member (car p) '(:leaf :call :static))) p)
-                       (t (multiple-value-bind (hit found) (gethash p memo)
-                            (if found
-                                hit
-                                (setf (gethash p memo)
-                                      (let* ((op (second p))
-                                             (e (and (symbolp op) (x86-mca-form-entry op))))
-                                        (list* :op (if e (list :block e (x86-mca-result-class op) (x86-vec-rw-p op)) op)
-                                               (third p) (fourth p) (mapcar #'key (cddddr p)))))))))))
-        (key plan))))
+     the class of what it writes, whether a copy of what it writes over comes first: X86-VEC-COPY-P, which
+     the plan's other reads decide), so that forms the model prices alike (an instruction's VEX and EVEX
+     encodings, which the cover tries one after the other) give one key; a form MCA cannot price (its name
+     is noted), a static choice (its branch is chosen by the whole price) and what is no form, as they are"
+    (multiple-value-bind (reads ids) (x86-plan-reads (list plan))
+      (let ((memo (make-hash-table :test 'eq)))
+        (labels ((key (p)
+                   (cond ((or (atom p) (member (car p) '(:leaf :call :static))) p)
+                         (t (multiple-value-bind (hit found) (gethash p memo)
+                              (if found
+                                  hit
+                                  (setf (gethash p memo)
+                                        (let* ((op (second p))
+                                               (e (and (symbolp op) (x86-mca-form-entry op))))
+                                          (list* :op (if e
+                                                         (list :block e (x86-mca-result-class op)
+                                                               (and (x86-vec-copy-p p reads ids) t))
+                                                         op)
+                                                 (third p) (fourth p) (mapcar #'key (cddddr p)))))))))))
+          (key plan)))))
 
   (defun x86-plan-block-units (plan kind model)
     "-> the MCA units of PLAN's simulated block, nil when it has no instruction, and the scalar cost of the

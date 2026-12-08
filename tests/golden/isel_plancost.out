@@ -11,4 +11,9 @@ add over cpuid, 8 levels: price 3205880 the tree copy's (T), fallbacks the same 
 a new plan over their subplan of 6 forms: the penalty walks 1 of its 7
 the next scope, the first plan again: priced 1 times
 vpsubd's VEX and EVEX over one subplan: prices 32011 and 32010, each the one it gets alone (T); lowered 1 times for both
+VPTERNLOGD over a register read once: scalar price 251, 1 instructions in its simulated block
+VPTERNLOGD over a register it reads again: scalar price 502, 2 instructions in its simulated block
+PXOR over a sum read once: scalar price 505, 2 instructions in its simulated block
+PXOR over a sum the plan reads again: scalar price 1259, 5 instructions in its simulated block
+PXOR over a constant: scalar price 504, 1 instructions in its simulated block
 [exit 0]

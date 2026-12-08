@@ -266,7 +266,17 @@ one front-end per pair:
   what its first written operand is (`x86-mca-result-class`: a general,
   an XMM or an opmask register); the x86-64 plans are priced with
   `*x86-plan-registers*`, the rec's scratch registers (8 general, 16 XMM,
-  7 opmask);
+  7 opmask). A destructive vector form, which writes over a register it
+  reads (PXOR, VPTERNLOGD), is priced with a MOVDQA of that register
+  before it only where the plan reads the register again
+  (`x86-vec-copy-p`), as the emitter copies an input it holds for a later
+  reader (`rec-vdest`). Read once, the register is the form's destination
+  already: a form's result, a guest register read into a temporary, a
+  constant loaded for it. The price cannot see the block's vector aliases
+  (a guest register the block names twice or more may be held in an XMM
+  register, vec.lisp, and a form writing over it copies it first), two
+  fields that name one register, or which reader of a held value comes
+  last (that one takes its register with no copy);
 * `search.lisp`: one search driver for every pair (`search-variants`): a
   pair's front gives an instruction's cases (the field values, the writes
   in the host's terms, the guards), and a strategy plans each write: the

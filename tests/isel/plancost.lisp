@@ -97,3 +97,21 @@
         (let ((both (first r)))
           (format t "vpsubd's VEX and EVEX over one subplan: prices ~D and ~D, each the one it gets alone (~A); lowered ~D times for both~%"
                   (first both) (second both) (and (= (first both) alone-vex) (= (second both) alone-evex)) lowered))))))
+;; 6. a destructive form (one that writes over a vector register it reads, :rw) costs the copy of that register
+;;    (MOVDQA) only where the plan reads it again (X86-VEC-COPY-P). Read once, the register is the form's
+;;    destination already: a form's result, a guest register read into a temporary, a constant loaded for it.
+;;    The scalar price and the simulated block's instructions, each with the copy or without
+(let* ((ra '(:leaf (:reg ra))) (rb '(:leaf (:reg rb))) (rc '(:leaf (:reg rc)))
+       (ab (list :op 'isa.x86::vpaddd.xmm.xmm.xmm/m128 :v128 '(:v128 :v128) ra rb))
+       (tern (lambda (d s) (list :op 'isa.x86::vpternlogd.xmm.xmm.xmm/m128.imm8 :v128 '(:v128 :v128 :v128 (:imm 8 :zext))
+                                 d s rb '(:leaf 145))))
+       (pxor (lambda (d) (list :op 'isa.x86::pxor.xmm.xmm/m128 :v128 '(:v128 :v128) d rc))))
+  (dolist (c (list (list "VPTERNLOGD over a register read once" (funcall tern ra rb))
+                   (list "VPTERNLOGD over a register it reads again" (funcall tern ra ra))
+                   (list "PXOR over a sum read once" (funcall pxor ab))
+                   (list "PXOR over a sum the plan reads again"
+                         (list :op 'isa.x86::vpord.xmm.xmm.xmm/m128 :v128 '(:v128 :v128) (funcall pxor ab) ab))
+                   (list "PXOR over a constant" (funcall pxor '(:leaf (vsplat 32 1))))))
+    (setq *x86-plan-costs* nil *x86-plan-blocks* nil)
+    (format t "~A: scalar price ~D, ~D instructions in its simulated block~%" (first c)
+            (x86-plan-scalar-cost (second c) :v128) (length (x86-plan-lower-mca (second c) :v128)))))
