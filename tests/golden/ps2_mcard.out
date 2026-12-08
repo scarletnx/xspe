@@ -1,3 +1,4 @@
+ok before any open, both cards' bytes are FFh, erased
 ok no card: FF, RECV1 #x1D100
 ok 11h probe: 00 00 2B 55, RECV1 #x1100
 ok 28h: 2B, the terminator twice

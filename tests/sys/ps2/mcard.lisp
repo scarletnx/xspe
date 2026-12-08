@@ -35,6 +35,7 @@
   (iop-cpu-reset)
   (iop-io-write32 #x1F808268 #x3BC)
   (mc-reset)
+  (check "before any open, both cards' bytes are FFh, erased" (list (aref *mc-data* 0) (aref *mc-data* 17301503)) '(#xFF #xFF))
   (check "no card: FF, RECV1 #x1D100" (xfer 2 '(#x81 #x11) 4) '((#xFF #xFF #xFF #xFF) #x1D100))
   (mc-open 0)
   (check "11h probe: 00 00 2B 55, RECV1 #x1100" (xfer 2 '(#x81 #x11) 4) '((0 0 #x2B #x55) #x1100))
