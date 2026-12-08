@@ -126,4 +126,4 @@ prog 38 budget 4: 35 steps to word 48 exception 3, state DC1E4DE0FA7FE673 same
 prog 39 budget 10000: 35 steps to word 48 exception 3, state F1CE35CA707C65FF same
 prog 39 budget 10000: 35 steps to word 48 exception 3, state F1CE35CA707C65FF same
 prog 39 budget 5: 35 steps to word 48 exception 3, state F1CE35CA707C65FF same
-blocks 787, run 684, went on through a link 68; translated native 2942, interpreted 578; run in blocks 3722, native 3145
+blocks 787, run 684, went on through a link 68; translated native 2972, interpreted 548; run in blocks 3722, native 3170

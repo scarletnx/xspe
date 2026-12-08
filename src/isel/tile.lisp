@@ -1207,6 +1207,25 @@
                          `(logior (ash ,v (- ,c)) (wrap 64 (ash ,v (bit-field (wrap 64 (- ,r)) 0 6))))
                          `(logior (ash ,v (- ,c)) (wrap ,n (ash ,v (- ,n ,c)))))
                      out))))
+         ;; a bit reversal of a whole number of bytes (under a wrap that keeps its n bits, as a guest's
+         ;; result writes it): the bits of each byte reversed by three swaps (neighbouring bits, then pairs,
+         ;; then nibbles: each half of a group under its alternating mask moved to the other half), then the
+         ;; bytes reversed
+         (let ((r (if (and (eq (car expr) 'wrap) (integerp (second expr)) (consp (third expr))
+                           (eq (car (third expr)) 'bitrev) (integerp (second (third expr)))
+                           (>= (second expr) (second (third expr))))
+                      (third expr)
+                      expr)))
+           (when (and (eq (car r) 'bitrev) (= (length r) 3) (member (second r) '(8 16 32 64)))
+             (let* ((n (second r)) (x (third r))
+                    (v (if (let ((u (uwidth x))) (and u (<= u n))) x `(wrap ,n ,x))))
+               (dolist (k '(1 2 4))
+                 (let ((m (loop for i below n when (evenp (floor i k)) sum (ash 1 i))))
+                   ;; the half moved up stays within the n bits (the mask's top k bits are 0): a wrap only
+                   ;; where a register needs one to hold it, as a cover would make a wrap a move of its own
+                   (setq v `(logior (logand (ash ,v ,(- k)) ,m)
+                                    ,(if (= n 64) `(wrap 64 (ash (logand ,v ,m) ,k)) `(ash (logand ,v ,m) ,k))))))
+               (push (if (= n 8) v `(bswap ,n ,v)) out))))
          ;; a flag that two tests make, (b2i (and p q)) as IF-FORMS writes it: q's flag where p holds
          (when (and (eq (car expr) 'b2i) (= (length expr) 2) (consp (second expr)) (eq (car (second expr)) 'if)
                     (= (length (second expr)) 4) (null (fourth (second expr))))

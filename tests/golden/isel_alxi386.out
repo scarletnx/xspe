@@ -39,12 +39,13 @@ seb [502] (%1 movsx.r32.r/m8 (reg rt)) verified 50/50
 seh [502] (%1 movsx.r32.r/m16 (reg rt)) verified 50/50
 wsbh [2508] (%1 and.r/m32.imm32 (reg rt) 16711935) (%2 sal.r/m32.imm8 %1 8) (%3 shr.r/m32.imm8 (reg rt) 8) (%4 and.r/m32.imm32 %3 16711935) (%5 or.r/m32.r32 %2 %4) verified 50/50
 wsbw [502] (%1 bswap.r32 (reg rt)) verified 50/50
+bitrev [4026] (%1 shr.r/m32.imm8 (reg rt) 1) (%2 and.r/m32.imm32 %1 1431655765) (%3 and.r/m32.imm32 (reg rt) 1431655765) (%4 sal.r/m32.imm8 %3 1) (%5 or.r/m32.r32 %2 %4) (%6 shr.r/m32.imm8 %5 2) (%7 and.r/m32.imm32 %6 858993459) (%8 and.r/m32.imm32 %5 858993459) (%9 sal.r/m32.imm8 %8 2) (%10 or.r/m32.r32 %7 %9) (%11 shr.r/m32.imm8 %10 4) (%12 and.r/m32.imm32 %11 252645135) (%13 and.r/m32.imm32 %10 252645135) (%14 sal.r/m32.imm8 %13 4) (%15 or.r/m32.r32 %12 %14) (%16 bswap.r32 %15) verified 50/50
 ror [1002] (%1 ror.r/m32.imm8 (reg rt) sa) verified 50/50
 rorv [1002] (%1 ror.r/m32.cl (reg rt) (reg rs)) verified 50/50
 ext [1004] (%1 shr.r/m32.imm8 (reg rs) sa) (%2 and.r/m32.imm32 %1 (- (ash 1 (+ rd 1)) 1)) verified 50/50
 ins [2509] (%1 and.r/m32.imm32 (reg rt) (logxor (wrap 32 (ash (ash (- (ash 1 (+ rd 1)) 1) (- sa)) sa)) 4294967295)) (%2 and.r/m32.r32 (reg rs) (wrap 32 (ash (- (ash 1 (+ rd 1)) 1) (- sa)))) (%3 sal.r/m32.imm8 %2 sa) (%4 or.r/m32.r32 %1 %3) verified 50/50
-allegrex: 51 instructions with one GPR result or a store, 44 covered
-not covered: lwl lwr swl swr clo clz bitrev
+allegrex: 51 instructions with one GPR result or a store, 45 covered
+not covered: lwl lwr swl swr clo clz
 add: proved
 addi: proved
 addu: proved
@@ -85,16 +86,17 @@ seb: proved
 seh: proved
 wsbh: proved
 wsbw: proved
+bitrev: proved
 ror: proved
 rorv: proved
 ext: proved
 ins: proved
-allegrex -> i386 (i686): 44 coverings, 44 proved, 0 refuted, 0 unknown, 0 unsupported
+allegrex -> i386 (i686): 45 coverings, 45 proved, 0 refuted, 0 unknown, 0 unsupported
 forms of the plans: add.r/m32.imm32 add.r/m32.r32 and.r/m32.imm32 and.r/m32.r32 bswap.r32 cmove.r32.r/m32 cmovg.r32.r/m32 cmovl.r32.r/m32 cmovne.r32.r/m32 cmp.r/m32.imm32 cmp.r/m32.r32 mov.r/m16.r16 mov.r/m32.r32 mov.r/m8.r8 mov.r32.imm32 mov.r32.r/m32 movsx.r32.r/m16 movsx.r32.r/m8 movzx.r32.r/m16 movzx.r32.r/m8 not.r/m32 or.r/m32.imm32 or.r/m32.r32 ror.r/m32.cl ror.r/m32.imm8 sal.r/m32.cl sal.r/m32.imm8 sar.r/m32.cl sar.r/m32.imm8 setb.r/m8 setl.r/m8 shr.r/m32.cl shr.r/m32.imm8 sub.r/m32.r32 xor.r/m32.imm32 xor.r/m32.r32
 forms the model i686 has not:
-allegrex -> i386 (i686), the CPU's own instructions: 44 of 99 instructions covered
+allegrex -> i386 (i686), the CPU's own instructions: 45 of 99 instructions covered
 allegrex -> i386 (i686), coprocessor 0 (system control): 0 of 14 instructions covered
 allegrex -> i386 (i686), coprocessor 1 (the FPU): 0 of 41 instructions covered
 allegrex -> i386 (i686), coprocessor 2 (the VFPU): 0 of 289 instructions covered
-allegrex -> i386 (i686): 44 of 443 instructions covered
+allegrex -> i386 (i686): 45 of 443 instructions covered
 [exit 0]

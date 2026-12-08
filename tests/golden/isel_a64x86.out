@@ -170,8 +170,10 @@ clz-int-32 [0] when (= ISA.A64::RD 31) verified 8/8
 clz-int-64 [252] (:GPR ISA.A64::RD): (%1 ISA.X86::LZCNT.R64.R/M64 (:REG ISA.A64::RN)) when (/= ISA.A64::RN 31) (/= ISA.A64::RD 31) verified 8/8
 clz-int-64 [252] (:GPR ISA.A64::RD): (:LEAF (CLZ 64 0)) when (= ISA.A64::RN 31) (/= ISA.A64::RD 31) verified 8/8
 clz-int-64 [0] when (= ISA.A64::RD 31) verified 8/8
+rbit-int-32 [4050] (:GPR ISA.A64::RD): (%1 ISA.X86::SHR.R/M32.IMM8 (:REG ISA.A64::RN) 1) (%2 ISA.X86::AND.R/M32.IMM32 %1 1431655765) (%3 ISA.X86::AND.R/M32.IMM32 (:REG ISA.A64::RN) 1431655765) (%4 ISA.X86::SAL.R/M64.IMM8 %3 1) (%5 ISA.X86::OR.R/M32.R32 %2 %4) (%6 ISA.X86::AND.R/M32.IMM32 %5 858993459) (%7 ISA.X86::SAL.R/M64.IMM8 %6 2) (%8 ISA.X86::VMOVQ.XMM.R64/M64 %7) (%9 ISA.X86::SHR.R/M32.IMM8 %5 2) (%10 ISA.X86::VMOVQ.XMM.R64/M64 %9) (%11 ISA.X86::VPAND.XMM.XMM.XMM/M128 858993459 %10) (%12 ISA.X86::VPOR.XMM.XMM.XMM/M128 %8 %11) (%13 ISA.X86::VMOVQ.R64/M64.XMM %12) (%14 ISA.X86::SHR.R/M32.IMM8 %13 4) (%15 ISA.X86::AND.R/M32.IMM32 %14 252645135) (%16 ISA.X86::VMOVQ.XMM.XMM/M64 %12) (%17 ISA.X86::VPAND.XMM.XMM.XMM/M128 252645135 %16) (%18 ISA.X86::VMOVQ.R64/M64.XMM %17) (%19 ISA.X86::SAL.R/M64.IMM8 %18 4) (%20 ISA.X86::OR.R/M32.R32 %15 %19) (%21 ISA.X86::BSWAP.R32 %20) when (/= ISA.A64::RN 31) (/= ISA.A64::RD 31) verified 8/8
 rbit-int-32 [252] (:GPR ISA.A64::RD): (:LEAF (WRAP 32 (BITREV 32 0))) when (= ISA.A64::RN 31) (/= ISA.A64::RD 31) verified 8/8
 rbit-int-32 [0] when (= ISA.A64::RD 31) verified 8/8
+rbit-int-64 [4933] (:GPR ISA.A64::RD): (%1 ISA.X86::SHR.R/M64.IMM8 (:REG ISA.A64::RN) 1) (%2 ISA.X86::AND.R/M64.R64 %1 6148914691236517205) (%3 ISA.X86::AND.R/M64.R64 (:REG ISA.A64::RN) 6148914691236517205) (%4 ISA.X86::SAL.R/M64.IMM8 %3 1) (%5 ISA.X86::OR.R/M64.R64 %2 %4) (%6 ISA.X86::SHR.R/M64.IMM8 %5 2) (%7 ISA.X86::VMOVQ.XMM.R64/M64 %6) (%8 ISA.X86::VPAND.XMM.XMM.XMM/M128 3689348814741910323 %7) (%9 ISA.X86::VMOVQ.R64/M64.XMM %8) (%10 ISA.X86::OR.R/M64.R64 %4 %2) (%11 ISA.X86::VMOVQ.XMM.R64/M64 %10) (%12 ISA.X86::VMOVQ.XMM.XMM/M64 %11) (%13 ISA.X86::VPAND.XMM.XMM.XMM/M128 3689348814741910323 %12) (%14 ISA.X86::VMOVQ.R64/M64.XMM %13) (%15 ISA.X86::SAL.R/M64.IMM8 %14 2) (%16 ISA.X86::OR.R/M64.R64 %9 %15) (%17 ISA.X86::SHR.R/M64.IMM8 %16 4) (%18 ISA.X86::AND.R/M64.R64 %17 1085102592571150095) (%19 ISA.X86::AND.R/M64.R64 %16 1085102592571150095) (%20 ISA.X86::SAL.R/M64.IMM8 %19 4) (%21 ISA.X86::OR.R/M64.R64 %18 %20) (%22 ISA.X86::BSWAP.R64 %21) when (/= ISA.A64::RN 31) (/= ISA.A64::RD 31) verified 8/8
 rbit-int-64 [252] (:GPR ISA.A64::RD): (:LEAF (WRAP 64 (BITREV 64 0))) when (= ISA.A64::RN 31) (/= ISA.A64::RD 31) verified 8/8
 rbit-int-64 [0] when (= ISA.A64::RD 31) verified 8/8
 rev-64 [252] (:GPR ISA.A64::RD): (%1 ISA.X86::BSWAP.R64 (:REG ISA.A64::RN)) when (/= ISA.A64::RN 31) (/= ISA.A64::RD 31) verified 8/8
@@ -768,8 +770,10 @@ clz-int-64/2: proved
 clz-int-64/3: proved
 rbit-int-32: proved
 rbit-int-32/2: proved
+rbit-int-32/3: proved
 rbit-int-64: proved
 rbit-int-64/2: proved
+rbit-int-64/3: proved
 rev-64: proved
 rev-64/2: proved
 rev-64/3: proved
@@ -1193,9 +1197,9 @@ fabs-advsimd: proved
 fabs-advsimd/2: proved
 fneg-advsimd: proved
 fneg-advsimd/2: proved
-a64 -> x86-64: 594 coverings, 594 proved, 0 refuted, 0 unknown, 0 unsupported
+a64 -> x86-64: 596 coverings, 596 proved, 0 refuted, 0 unknown, 0 unsupported
 a64 -> x86-64: 0 proved only under the variant's register numbers
-a64 -> x86-64: 594 variants, 0 fail a sample
+a64 -> x86-64: 596 variants, 0 fail a sample
 ands when (/= ISA.A64::RM 31) (/= ISA.A64::RN 31) (/= ISA.A64::RD 31): cost 4045 with NZCV live, 752 dead (writes left: (:GPR ISA.A64::RD))
 ands when (= ISA.A64::RM 31) (/= ISA.A64::RN 31) (/= ISA.A64::RD 31): cost 4296 with NZCV live, 502 dead (writes left: (:GPR ISA.A64::RD))
 ands when (= ISA.A64::RN 31) (/= ISA.A64::RM 31) (/= ISA.A64::RD 31): cost 5045 with NZCV live, 1003 dead (writes left: (:GPR ISA.A64::RD))
