@@ -684,12 +684,15 @@
   (defconstant +x86-indefinite-f32+ #xFFC00000 "x86's default NaN of a binary32 result: the QNaN indefinite")
 
   (defun x86-fp-invalid (op a b &optional (fmt :f64))
-    "the test that OP (fadd fsub fmul fdiv) of A and B of format FMT, neither a NaN, is invalid"
+    "the test that OP (fadd fsub fmul fdiv) of A and B of format FMT, neither a NaN, is invalid: nested IFs, as
+     the front writes a guest's value (its symexec expands AND and OR), so that a guest that spells its NaN rule
+     so (src/isa/cbc/float.lisp) matches the exact tiles"
     (ecase op
-      (fadd `(and (finf-p ,fmt ,a) (finf-p ,fmt ,b) (/= (fsign ,fmt ,a) (fsign ,fmt ,b))))
-      (fsub `(and (finf-p ,fmt ,a) (finf-p ,fmt ,b) (= (fsign ,fmt ,a) (fsign ,fmt ,b))))
-      (fmul `(or (and (finf-p ,fmt ,a) (fzero-p ,fmt ,b)) (and (fzero-p ,fmt ,a) (finf-p ,fmt ,b))))
-      (fdiv `(or (and (finf-p ,fmt ,a) (finf-p ,fmt ,b)) (and (fzero-p ,fmt ,a) (fzero-p ,fmt ,b))))))
+      (fadd `(if (finf-p ,fmt ,a) (if (finf-p ,fmt ,b) (/= (fsign ,fmt ,a) (fsign ,fmt ,b)) nil) nil))
+      (fsub `(if (finf-p ,fmt ,a) (if (finf-p ,fmt ,b) (= (fsign ,fmt ,a) (fsign ,fmt ,b)) nil) nil))
+      ;; an infinity is no zero: each second test only where the first's operand was neither
+      (fmul `(if (finf-p ,fmt ,a) (fzero-p ,fmt ,b) (if (fzero-p ,fmt ,a) (finf-p ,fmt ,b) nil)))
+      (fdiv `(if (finf-p ,fmt ,a) (finf-p ,fmt ,b) (if (fzero-p ,fmt ,a) (fzero-p ,fmt ,b) nil)))))
 
   (defun x86-exact-fp-body (op mode a b &optional (fmt :f64))
     "the value of x86's OP (fadd fsub fmul fdiv) in MODE of A (SRC1) and B of format FMT (:f64, :f32), NaNs
@@ -704,7 +707,7 @@
     "the value of x86's square root in MODE of B of format FMT (:f64, :f32), NaNs included: a NaN quieted, the
      indefinite NaN for a negative B that is no zero (-infinity too), else the primitive (-0 gives -0)"
     (simp `(if (fnan-p ,fmt ,b) (fquiet ,fmt ,b)
-               (if (and (= (fsign ,fmt ,b) 1) (not (fzero-p ,fmt ,b)))
+               (if (if (= (fsign ,fmt ,b) 1) (not (fzero-p ,fmt ,b)) nil)
                    ,(if (eq fmt :f32) +x86-indefinite-f32+ +x86-indefinite-f64+)
                    (fsqrt ,fmt ,mode ,b)))))
 
