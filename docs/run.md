@@ -117,7 +117,9 @@ two modes can be in one folder. The CMake target is always `kit`
 
 An option that changes the model (`-DXSPE_PPC_MODEL`, `-DXSPE_A32_MODELS`)
 changes the name too. On MS-DOS the binary has the same name and no `.elf`
-([MS-DOS](#ms-dos)).
+([MS-DOS](#ms-dos)). A build with `-DXSPE_BUILD_XCC=ON` has the kit's twin
+beside it, `<name>.xcc` (`kit.ps3.cell.hle.xcc`, target `kit_xcc`; [The
+kit's compiler](#the-kits-compiler)).
 
 A build is specific to the system that makes it (README, "Builds are
 specific to the building system"): the C is compiled with
@@ -149,6 +151,14 @@ XSPE_PLATFORM=unix` (`kit_cc_*` in `tests/xcc/kitcc.cmake`).
 ```sh
 cmake -S . -B build-xcc -G Ninja -DXSPE_BUILD_XCC=ON -DXSPE_KIT_CC=xcc && cmake --build build-xcc --target kit
 ```
+
+A build with `-DXSPE_BUILD_XCC=ON` and `cc`, where `tools/cbcaot` builds,
+also makes the kit's twin, `<name>.xcc` beside the binary (target
+`kit_xcc`): the same binary but for kit.c's object, which xcc and cbcaot
+make. `xcc_kit_twin` runs both on the command lines `kit_options` and the
+network refusals use, and wants the same exit status and output, so a
+machine whose kit no longer builds or answers with xcc shows in its own
+tree. The twin costs such a build xcc, cbcaot and a second link.
 
 ## Usage
 

@@ -51,4 +51,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -P ${cc_t}/kitc_check.cmake)
         set_tests_properties(xcc_kitc PROPERTIES TIMEOUT 1500)
     endif()
+    # the kit's twin (kit.c by xcc and cbcaot, cmake/kit.cmake) answers as the kit does (kittwin.cmake)
+    if(TARGET ${XSPE_PREFIX}_xcc)
+        add_test(NAME xcc_kit_twin
+            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DTWIN=$<TARGET_FILE:${XSPE_PREFIX}_xcc>
+                -DCASES=${PROJECT_SOURCE_DIR}/tests/sys/${XSPE_MACHINE}/kitopts.txt -P ${cc_t}/kittwin.cmake)
+        set_tests_properties(xcc_kit_twin PROPERTIES TIMEOUT 900)
+    endif()
 endif()

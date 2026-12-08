@@ -273,7 +273,12 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     else()
         set(xspe_os_rt ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/net.c)
     endif()
-    if(XSPE_KIT_CC STREQUAL "xcc")
+    # a cc build with tools/xcc, where tools/cbcaot builds: the kit's twin beside it, kit.c by xcc (below)
+    set(kit_twin OFF)
+    if(XSPE_KIT_CC STREQUAL "cc" AND XSPE_BUILD_XCC AND xspe_kit_cc_aot_here)
+        set(kit_twin ON)
+    endif()
+    if(XSPE_KIT_CC STREQUAL "xcc" OR kit_twin)
         # kit.c by xcc and cbcaot (cmake/kitcc-aot.cmake): the object of its image's blocks in its place, made
         # with the definitions and include directories the C compiler would have given it
         set(kit_aot ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.aot.o)
@@ -287,6 +292,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             DEPENDS xcc cbcaot ${kit_c} ${kit_rt_headers} ${PROJECT_SOURCE_DIR}/cmake/kitcc-aot.cmake
             COMMENT "xcc and cbcaot: the ${XSPE_MACHINE} machine's C to an object"
             VERBATIM)
+    endif()
+    if(XSPE_KIT_CC STREQUAL "xcc")
         add_executable(${XSPE_PREFIX} ${kit_aot} ${xspe_os_rt} ${xspe_gpu_rt})
         target_link_libraries(${XSPE_PREFIX} PRIVATE cbcaot_lib)
     else()
@@ -395,6 +402,28 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             DEPENDS ${PROJECT_SOURCE_DIR}/dist/mascot.svg ${PROJECT_SOURCE_DIR}/cmake/icon.cmake VERBATIM)
         target_sources(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/xspe_icon.h)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_SDL3_ICON)
+    endif()
+    # The twin (docs/run.md, "The kit's compiler"): ${XSPE_PREFIX}_xcc, <binary>.xcc, the kit with kit.c's
+    # object made by xcc and cbcaot, every other source, definition, include directory, option, library and
+    # dependency the kit's own; xcc_kit_twin runs both and wants the same answers
+    if(kit_twin)
+        get_target_property(kit_srcs ${XSPE_PREFIX} SOURCES)
+        list(FIND kit_srcs ${kit_c} at)
+        list(REMOVE_AT kit_srcs ${at})
+        add_executable(${XSPE_PREFIX}_xcc ${kit_aot} ${kit_srcs})
+        set_target_properties(${XSPE_PREFIX}_xcc PROPERTIES OUTPUT_NAME ${XSPE_KIT_NAME}.xcc)
+        foreach(p COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_OPTIONS LINK_LIBRARIES
+                MANUALLY_ADDED_DEPENDENCIES)
+            get_target_property(v ${XSPE_PREFIX} ${p})
+            if(NOT v)
+                continue()
+            elseif(p STREQUAL "MANUALLY_ADDED_DEPENDENCIES")
+                add_dependencies(${XSPE_PREFIX}_xcc ${v})
+            else()
+                set_property(TARGET ${XSPE_PREFIX}_xcc PROPERTY ${p} "${v}")
+            endif()
+        endforeach()
+        target_link_libraries(${XSPE_PREFIX}_xcc PRIVATE cbcaot_lib)
     endif()
 else()
     message(STATUS "no Vulkan headers or loader: the emulator binary is not built")

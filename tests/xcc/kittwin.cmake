@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# xcc_kit_twin: the kit (kit.c by the build's C compiler) and its twin (kit.c by xcc and cbcaot, cmake/kit.cmake)
+# give the same answers, each command line run on both: --help, the options every kit refuses
+# (tests/run/kitopts.cmake's), the machine's own (CASES, its kitopts.txt, the arguments before each |), and a
+# network the run refuses before any image. The same exit status, stdout and stderr, the twin's path read as
+# the kit's; the first difference of each is said, and all of them fail the test.
+# cmake -DKIT=<kit> -DTWIN=<kit>.xcc [-DCASES=<kitopts.txt>] -P kittwin.cmake
+set(lines "--help" "--bioses|x|no-such-image" "--headles|no-such-image" "--frames|abc|no-such-image" "--frames"
+    "--no-gpu" "one-image|another-image" "--explore|prog.s" "--no-gpu|--deterministic|--net|host|image"
+    "--no-gpu|--deterministic|--net|lan|image")
+if(CASES AND EXISTS "${CASES}")
+    file(STRINGS "${CASES}" cases)
+    foreach(c ${cases})
+        if(c MATCHES "^#" OR NOT c MATCHES "[|]")
+            continue()
+        endif()
+        string(REGEX REPLACE "^>" "" c "${c}")
+        string(REGEX REPLACE "[|].*" "" args "${c}")
+        string(STRIP "${args}" args)
+        string(REPLACE " " "|" args "${args}")
+        list(APPEND lines "${args}")
+    endforeach()
+endif()
+set(failed "")
+set(n 0)
+foreach(line ${lines})
+    string(REPLACE "|" ";" args "${line}")
+    execute_process(COMMAND ${KIT} ${args} OUTPUT_VARIABLE out1 ERROR_VARIABLE err1 RESULT_VARIABLE rc1 TIMEOUT 60)
+    execute_process(COMMAND ${TWIN} ${args} OUTPUT_VARIABLE out2 ERROR_VARIABLE err2 RESULT_VARIABLE rc2 TIMEOUT 60)
+    foreach(v out2 err2)
+        string(REPLACE "${TWIN}" "${KIT}" ${v} "${${v}}")
+        get_filename_component(tn "${TWIN}" NAME)
+        get_filename_component(kn "${KIT}" NAME)
+        string(REPLACE "${tn}" "${kn}" ${v} "${${v}}")
+    endforeach()
+    if(NOT rc1 STREQUAL rc2)
+        string(APPEND failed "\n  ${args}: exit ${rc1} from the kit, ${rc2} from the twin")
+    elseif(NOT out1 STREQUAL out2)
+        string(APPEND failed "\n  ${args}: stdout differs\n    kit:  [${out1}]\n    twin: [${out2}]")
+    elseif(NOT err1 STREQUAL err2)
+        string(APPEND failed "\n  ${args}: stderr differs\n    kit:  [${err1}]\n    twin: [${err2}]")
+    endif()
+    math(EXPR n "${n} + 1")
+endforeach()
+if(failed)
+    message(FATAL_ERROR "the twin answers otherwise than the kit:${failed}")
+endif()
+message(STATUS "${n} command lines, the same answers from ${KIT} and ${TWIN}")
