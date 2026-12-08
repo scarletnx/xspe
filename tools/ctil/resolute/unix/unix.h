@@ -447,6 +447,13 @@ static inline uint64_t CTIL_N(mem_room)(uint32_t ea) { return ea > CTIL_MEM_TOP 
 /* ---- what every resolute's answer to the C bitcode's sys shares (host_cbc_sys, src/isa/cbc/sys.lisp) ----
  * A pointer is a guest address, taken mod 2^32 as the bitcode's memory takes it; in the native memory mode
  * (CTIL_WMEM_NATIVE) a host pointer. */
+
+/* open's FLAGS one every host maps: an access mode (0 to 2), O_CREAT #x40, O_TRUNC #x200, O_APPEND #x400 and
+ * nothing else; a host gives -EINVAL for any other rather than open without it */
+static inline int CTIL_N(cbc_open_flags_ok)(uint64_t flags)
+{
+	return (flags & 3) != 3 && (flags & ~(uint64_t)0x643) == 0;
+}
 #if CTIL_WMEM_NATIVE
 /* the N bytes at EA, of which one host read or write takes at most 1 GiB -> their count, the span in *P */
 static inline uint32_t CTIL_N(cbc_span)(uint64_t ea, uint64_t n, uint8_t **p)

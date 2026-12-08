@@ -327,6 +327,8 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		n = write((int)a0, p, m);
 		return n < 0 ? cbc_err(errno) : n;
 	case 3: /* open: the bitcode's flags are Linux's */
+		if (!CTIL_N(cbc_open_flags_ok)(a1))
+			return cbc_err(EINVAL);
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 			return cbc_err(ENAMETOOLONG);
 		flags = (a1 & 3) == 0 ? O_RDONLY : (a1 & 3) == 1 ? O_WRONLY : O_RDWR;
@@ -336,6 +338,8 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	case 4: /* close */
 		return close((int)a0) < 0 ? cbc_err(errno) : 0;
 	case 5: /* seek */
+		if (a2 > 2)
+			return cbc_err(EINVAL);
 		off = lseek((int)a0, (off_t)(int64_t)a1, a2 == 0 ? SEEK_SET : a2 == 1 ? SEEK_CUR : SEEK_END);
 		return off < 0 ? cbc_err(errno) : (int64_t)off;
 	case 6: /* unlink */

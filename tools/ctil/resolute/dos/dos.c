@@ -622,6 +622,8 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return r < 0 ? cbc_dos_err(r) : r;
 	case 3: /* open: O_CREAT and O_TRUNC by int 21h 3Ch (create, or truncate), then the access asked;
 		 * O_APPEND by a seek to the end */
+		if (!CTIL_N(cbc_open_flags_ok)(a1))
+			return -22;                     /* EINVAL */
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 			return -36;
 		if (a1 & 0x200 || a1 & 0x40) {
@@ -641,6 +643,8 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		r = dos_sys(DOS_SYS_CLOSE, (uint32_t)a0, 0, 0, 0);
 		return r < 0 ? cbc_dos_err(r) : 0;
 	case 5: /* seek: DOS's offsets are 32 bits */
+		if (a2 > 2)
+			return -22;                     /* EINVAL */
 		if ((int64_t)a1 != (int32_t)a1)
 			return -75;                     /* EOVERFLOW */
 		r = dos_sys(DOS_SYS_LSEEK, (uint32_t)a0, (uint32_t)a1, (uint32_t)a2, 0);

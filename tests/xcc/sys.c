@@ -3,6 +3,7 @@
  * (tools/xcc/libc/sys.c) and <xcc/sys.h>, answered by the unix resolute: run
  * lowered only, since a native build has no __xcc_sys. check(k) is one
  * answer each (tests/xcc/runfile.lisp); what write(1, ...) writes comes first. */
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +11,7 @@
 #include <unistd.h>
 #include <xcc/sys.h>
 
-const int ncheck = 9;
+const int ncheck = 11;
 
 uint64_t
 check(int k)
@@ -62,6 +63,15 @@ check(int k)
 		return (uint64_t)(clock_gettime(CLOCK_REALTIME, &t) == 0) + (uint64_t)(t.tv_sec > 1700000000) * 10 +
 		    (uint64_t)(t.tv_nsec >= 0 && t.tv_nsec < 1000000000) * 100;
 	}
+	case 9:
+		/* an open flag the sys call does not carry, O_EXCL (#x80), and access mode 3: refused by the host with
+		 * EINVAL, never opened without it; the path would be made */
+		r = __xcc_sys(XCC_SYS_OPEN, (long long)(uintptr_t)"xcc-sys-excl.tmp", 0x41 | 0x80, 0644, 0, 0, 0);
+		return (uint64_t)(r == -EINVAL) +
+		    (uint64_t)(__xcc_sys(XCC_SYS_OPEN, (long long)(uintptr_t)"xcc-sys-excl.tmp", 3, 0, 0, 0, 0) == -EINVAL) * 10;
+	case 10:
+		/* a seek origin past 2: EINVAL, not the end */
+		return (uint64_t)(__xcc_sys(XCC_SYS_SEEK, 0, 0, 3, 0, 0, 0) == -EINVAL);
 	}
 	return 0;
 }
