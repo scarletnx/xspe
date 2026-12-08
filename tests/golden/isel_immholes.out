@@ -1,5 +1,5 @@
-xor [252]: pxor.xmm.xmm/m128, no immediate solved
-andc [252]: pandn.xmm.xmm/m128, no immediate solved
+xor [252]: vpxord.xmm.xmm.xmm/m128, no immediate solved
+andc [252]: vpandnd.xmm.xmm.xmm/m128, no immediate solved
 orc [252]: vpternlogd.xmm.xmm.xmm/m128.imm8 of ra rb rb imm 91; the SDM's table from the interpreter: 91 on the 4 entries determined: the same
 nand [252]: vpternlogd.xmm.xmm.xmm/m128.imm8 of ra rb rb imm 19; the SDM's table from the interpreter: 19 on the 4 entries determined: the same
 nor [252]: vpternlogd.xmm.xmm.xmm/m128.imm8 of ra rb rb imm 01; the SDM's table from the interpreter: 01 on the 4 entries determined: the same
