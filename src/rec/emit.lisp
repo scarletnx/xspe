@@ -169,6 +169,13 @@
 (defparameter *rec-dirty* 0
   "a bit per alias register (its place in *rec-alias-regs*) whose guest GPR it holds is not yet stored")
 (defparameter *rec-ntemp* 0 "scratch registers taken by the current guest instruction")
+(declaim (type u8 *rec-aot-frame*) (type u32 *rec-aot-inner*) (type (simple-array u16 (16)) *rec-aot-plan*))
+(defparameter *rec-aot-frame* 0
+  "1: the block is one of an ahead-of-time function's frame: its aliases the function's, its pushes all the
+   callee-saved registers, its other blocks jumping in past its prologue (aot.lisp)")
+(defparameter *rec-aot-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535)
+  "the frame's guest GPR of each alias register (*rec-alias-regs*' order), 65535 none")
+(defparameter *rec-aot-inner* 0 "where the block's prologue ends: its entry from its frame's blocks")
 
 (declaim (type u8 *rec-temps-max* *rec-npush*) (type (simple-array u8 (8)) *rec-push*))
 (defparameter *rec-temps-max* 0 "the most scratch registers an instruction of the block may take")
@@ -802,9 +809,17 @@
    register the map gives both roles (an alias and a scratch one, regmap.lisp)
    is the block's temporary when its instructions need that many at once (the
    first pass's *rec-temps-max*: rec-temp takes the scratch registers in
-   order), else an alias"
+   order), else an alias. A block of an ahead-of-time function's frame takes
+   the function's (*rec-aot-plan*)"
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-alias* g) +no-reg+))
   (setq *rec-alias-scratch* 0)
+  (when (= *rec-aot-frame* 1)
+    (dotimes (k *rec-nalias*)
+      (let ((g (aref *rec-aot-plan* k)))
+        (when (< g *rec-gprs-held*)
+          (setf (aref *rec-alias* g) (aref *rec-alias-regs* k)))))
+    (rec-choose-vhot)
+    (return-from rec-choose-hot nil))
   (dotimes (k *rec-nalias*)
     (let ((r (aref *rec-alias-regs* k)) (idx +rec-nscratch+))
       (dotimes (i +rec-nscratch+) (when (= (aref *rec-scratch* i) r) (setq idx i)))
@@ -850,10 +865,11 @@
     used))
 
 (defun rec-choose-saved ()
-  "the callee-saved registers the block's trampolines save: those it uses"
+  "the callee-saved registers the block's trampolines save: those it uses; every one in an ahead-of-time
+   function's frame, whose blocks jump to each other past this"
   (setq *rec-npush* 0)
   (dotimes (i (length *rec-saved*))
-    (when (rec-reg-used-p (aref *rec-saved* i))
+    (when (or (= *rec-aot-frame* 1) (rec-reg-used-p (aref *rec-saved* i)))
       (setf (aref *rec-push* *rec-npush*) (aref *rec-saved* i))
       (setq *rec-npush* (+ *rec-npush* 1))))
   nil)
@@ -1079,6 +1095,10 @@
       ;; cdecl: the state is the first argument, above the return address
       :i386 ((rec-emit-m (rec-form mov.r32.r/m32) (rec-reg :context) 4 8 1 (+ pad (* 4 *rec-npush*) 4) 0 0)))
     (rec-load-hot)
+    ;; a block of a function's frame is entered here from the function's other blocks, which may have written
+    ;; any alias: each is stored at an exit
+    (when (= *rec-aot-frame* 1)
+      (setq *rec-aot-inner* *rec-pos* *rec-dirty* (1- (ash 1 *rec-nalias*))))
     entry))
 
 (defun rec-emit-jmp (target)
@@ -1092,7 +1112,9 @@
    glue wrote the pc (rec-block-end-pc). A linked block takes COST from
    its run's budget (rec-emit-link)"
   (declare (type u64 pc) (type u32 n cost))
-  (rec-flush-dirty)
+  ;; in a function's frame a jump to its own blocks keeps the aliases; aot.lisp stores them at an exit
+  (unless (= *rec-aot-frame* 1)
+    (rec-flush-dirty))
   (cond
     (done nil)
     ((= *rec-npc-set* 1)

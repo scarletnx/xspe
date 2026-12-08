@@ -37,8 +37,10 @@
 (defconstant +aot-data+ #x50000000)
 (defconstant +aot-strtab+ #x60000000)
 (defconstant +aot-mark+ #x70000000)     ; a byte per code word: bit 0 where a block starts, bit 1 where the code
-                                        ; or the data holds its address (aot-mark-taken)
+                                        ; or the data holds its address (aot-mark-taken), bit 2 where a function
+                                        ; of the symbol table starts (its frame: aot-frame-begin)
 (defconstant +aot-out+ #x80000000)      ; the object
+(defconstant +aot-uses+ #x2000)         ; a function's register counts, 256 of 32 bits (aot-frame-begin)
 (defconstant +aot-magic+ #x3430455845434243) ; "CBCEXE04"
 (defconstant +aot-head+ 112)
 
@@ -207,7 +209,12 @@
   (let ((at +aot-syms+))
     (declare (type u64 at))
     (dotimes (k *aot-nsyms*)
-      (when (= (logand (aot-word (+ at 8)) 1) 1) (aot-mark (aot-word at)))
+      (when (= (logand (aot-word (+ at 8)) 1) 1)
+        (aot-mark (aot-word at))
+        (when (aot-code-p (aot-word at))
+          (let ((m (+ +aot-mark+ (floor (- (aot-word at) *aot-base*) 8))))
+            (declare (type u64 m))
+            (mem-write 8 m (logior (mem-read 8 m) 4)))))
       (setq at (aot-sym-next at))))
   (dotimes (i *aot-words*)
     (let* ((pc (+ *aot-base* (* 8 i))) (w (aot-word (+ +aot-load+ (* 8 i)))) (op (ldb (byte 8 56) w))
@@ -243,6 +250,21 @@
     (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
     (host-write-string " calls more than 256 runtime entries") (host-newline)
     (return-from rec-aot-commit 0))
+  ;; the blocks of a function's frame share one prologue's length, which a jump within it passes
+  (when (= *rec-aot-frame* 1)
+    (let ((k (- *rec-aot-inner* entry)))
+      (declare (type u32 k))
+      (cond ((= *aot-fn-k* 0) (setq *aot-fn-k* k))
+            ((/= *aot-fn-k* k)
+             (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
+             (host-write-string " has a prologue of ") (host-write-udec k)
+             (host-write-string " bytes, its function's others ") (host-write-udec *aot-fn-k*) (host-newline)
+             (return-from rec-aot-commit 0)))
+      (when (> k 255)
+        (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
+        (host-write-string " has a prologue of ") (host-write-udec k)
+        (host-write-string " bytes, past the 255 a jump within its frame passes") (host-newline)
+        (return-from rec-aot-commit 0))))
   (loop while (/= (logand elfout:*elf-ntext* 15) 0) do (elfout:elf-text-byte #xCC))
   (let ((at elfout:*elf-ntext*))
     (declare (type u32 at))
@@ -259,6 +281,8 @@
                (host-newline))
               ((= kind 3)
                (aot-fix (+ at (aref *rec-aot-rel-pos* k)) (aref *rec-aot-rel-addr* k)))
+              ((= kind 5)
+               (aot-fix (+ at (aref *rec-aot-rel-pos* k)) (aref *rec-aot-rel-addr* k) *aot-fn-k*))
               ((= kind 4)
                (elfout:elf-reloc elfout:+elf-text+ (+ at (aref *rec-aot-rel-pos* k)) (wrap 32 (aref *rec-aot-rel-addr* k))
                                  elfout:+r-x86-64-pc32+ (ldb (byte 64 0) -4)))
@@ -320,10 +344,13 @@
   "each jump's rel32, its place in .text")
 (defparameter *aot-fix-pc* (make-array 2097152 :element-type '(unsigned-byte 64) :initial-element 0)
   "the pc of the block it goes to")
+(declaim (type (simple-array u8 (2097152)) *aot-fix-add*))
+(defparameter *aot-fix-add* (make-array 2097152 :element-type '(unsigned-byte 8) :initial-element 0)
+  "the bytes past that block's entry it goes to: its prologue, for a jump within a function's frame")
 
-(defun aot-fix (at pc)
-  "the rel32 at AT of .text goes to the block at PC (aot-link-all)"
-  (declare (type u32 at) (type u64 pc))
+(defun aot-fix (at pc &optional (add 0))
+  "the rel32 at AT of .text goes to the block at PC (aot-link-all), ADD bytes past its entry"
+  (declare (type u32 at add) (type u64 pc))
   (if (>= *aot-nfix* +aot-max-fixes+)
       (progn (when (= *aot-nfix* +aot-max-fixes+)
                (aot-refuse-start) (host-write-string "more than ") (host-write-udec +aot-max-fixes+)
@@ -331,12 +358,31 @@
              (setq *aot-nfix* (+ +aot-max-fixes+ 1)))
       (setf (aref *aot-fix-at* *aot-nfix*) at
             (aref *aot-fix-pc* *aot-nfix*) pc
+            (aref *aot-fix-add* *aot-nfix*) add
             *aot-nfix* (+ *aot-nfix* 1)))
   nil)
 
-(defun aot-link (pc)
-  "the jump to the block at PC: its entry takes the state in rdi and the memory in rsi, this frame undone"
+(defun aot-frame-p (pc)
+  "true when PC is a word of the function whose frame the block is in"
   (declare (type u64 pc))
+  (and (= *rec-aot-frame* 1) (>= pc *aot-fn-lo*) (< pc *aot-fn-hi*)))
+
+(defun aot-frame-store ()
+  "before an exit from a function's frame: every alias stored (another block of the frame may have written it)"
+  (when (= *rec-aot-frame* 1)
+    (setq *rec-dirty* (1- (ash 1 *rec-nalias*)))
+    (rec-flush-dirty))
+  nil)
+
+(defun aot-link (pc)
+  "the jump to the block at PC: within the function's frame past its prologue, the aliases kept; else to its
+   entry, which takes the state in rdi and the memory in rsi, the aliases stored and this frame undone"
+  (declare (type u64 pc))
+  (when (aot-frame-p pc)
+    (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+    (rec-aot-note pc 5)
+    (return-from aot-link nil))
+  (aot-frame-store)
   (rec-mov 7 (rec-reg :context))
   (rec-mov 6 (rec-reg :membase))
   (rec-emit-pops)
@@ -359,6 +405,7 @@
   "the jump to the block cbc_aot_table names at the stored next pc (rax), when one starts there: rcx the
    word's index, ecx its entry (its offset in .text + 1), rdx the block; past the code or 0: on to what
    follows (the return)"
+  (aot-frame-store)
   (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
   (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 *aot-base*)
   (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 *aot-ncode*))
@@ -388,7 +435,7 @@
   (if (= *rec-npc-set* 0)
       (if (aot-code-p pc)
           (aot-link pc)
-          (progn (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n) (rec-emit-epilogue)))
+          (progn (aot-frame-store) (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n) (rec-emit-epilogue)))
       (let* ((w *rec-insn-word*) (at *rec-insn-pc*) (op (ldb (byte 8 56) w))
              (target (wrap 64 (+ at (sext 32 (ldb (byte 32 0) w))))))
         (declare (type u64 w at target) (type u8 op))
@@ -399,6 +446,7 @@
           (aot-link-if (+ at 8)))
         (when (or (= op #x34) (= op #x35))
           (aot-link-indirect))
+        (aot-frame-store)
         (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
         (rec-emit-epilogue)))
   nil)
@@ -415,7 +463,7 @@
           (progn (aot-refuse-start) (host-write-string "a jump at .text+") (host-write-hex at 8)
                  (host-write-string " to pc ") (host-write-hex pc 8)
                  (host-write-string ", where no block starts") (host-newline))
-          (let ((rel (wrap 32 (- (- e 1) (+ at 4)))))
+          (let ((rel (wrap 32 (- (+ (- e 1) (aref *aot-fix-add* k)) (+ at 4)))))
             (declare (type u32 rel))
             (dotimes (i 4) (mem-write 8 (+ +aot-text+ at i) (ldb (byte 8 (* 8 i)) rel)))))))
   nil)
@@ -731,6 +779,63 @@
   (declare (type u64 w))
   (dotimes (i 8) (elfout:elf-data-byte (ldb (byte 8 (* 8 i)) w))))
 
+;;; ---- a function's frame ------------------------------------------------------------------------------
+;;; The blocks of one function of the symbol table share a frame: the same callee-saved registers pushed and
+;;; the same guest registers in the alias registers (the function's most used, *rec-aot-plan*), so that a jump
+;;; between them goes past the target's prologue with the aliases as they are; an exit from the frame (a call,
+;;; a return, the runtime, another function) stores every alias first. A block is still entered from outside
+;;; (the runtime, a thunk, the table of jr and callr) at its entry, whose prologue loads them.
+
+(declaim (type u64 *aot-fn-lo* *aot-fn-hi*) (type u32 *aot-fn-k*))
+(defparameter *aot-fn-lo* 0 "the frame's function: its first word's address")
+(defparameter *aot-fn-hi* 0 "past its last word")
+(defparameter *aot-fn-k* 0 "its blocks' prologue length, 0 before its first block")
+
+(defun aot-reg-use (r)
+  "a use of guest register R in the frame's count (at +aot-uses+)"
+  (declare (type u64 r))
+  (let ((p (+ +aot-uses+ (* 4 (logand r 255)))))
+    (declare (type u64 p))
+    (mem-write 32 p (+ (mem-read 32 p) 1)))
+  nil)
+
+(defun aot-frame-begin (i)
+  "the frame of the function whose first word is code word I: its extent, up to the next function's first
+   word, and its plan: each of its registers counted by the fields its instructions read and write (xcc's
+   shapes, tools/xcc/lower.c), the most used to the alias registers"
+  (declare (type u32 i))
+  (let ((j (+ i 1)))
+    (declare (type u32 j))
+    (loop while (and (< j *aot-ncode*) (= (logand (mem-read 8 (+ +aot-mark+ j)) 4) 0)) do (setq j (+ j 1)))
+    (setq *aot-fn-lo* (+ *aot-base* (* 8 i)) *aot-fn-hi* (+ *aot-base* (* 8 j)) *aot-fn-k* 0 *rec-aot-frame* 1)
+    (dotimes (r 256) (mem-write 32 (+ +aot-uses+ (* 4 r)) 0))
+    (dotimes (q (- j i))
+      (let* ((w (aot-word (+ +aot-load+ (* 8 (+ i q))))) (op (ldb (byte 8 56) w))
+             (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w)))
+        (declare (type u64 w d a b) (type u8 op))
+        (cond ((or (and (>= op #x01) (<= op #x0D)) (and (>= op #x10) (<= op #x15)) (and (>= op #x24) (<= op #x29))
+                   (and (>= op #x40) (<= op #x43)) (and (>= op #x48) (<= op #x4B)))
+               (aot-reg-use d) (aot-reg-use a) (aot-reg-use b))            ; d, a, b
+              ((or (= op #x18) (= op #x19) (= op #x22) (= op #x44) (and (>= op #x4C) (<= op #x50))
+                   (= op #x1C) (= op #x20))
+               (aot-reg-use d) (aot-reg-use a))                            ; d, a (addi, ld: an immediate)
+              ((= op #x21) (aot-reg-use a) (aot-reg-use b))                ; st: base, value
+              ((= op #x23) (aot-reg-use a) (aot-reg-use b))                ; stl
+              ((or (= op #x1A) (= op #x1B) (= op #x31) (= op #x32)) (aot-reg-use d)) ; li lih bnz bz
+              ((or (= op #x34) (= op #x35)) (aot-reg-use a)))))            ; callr jr
+    (dotimes (k 16) (setf (aref *rec-aot-plan* k) 65535))
+    (dotimes (k *rec-nalias*)
+      (let ((best 256) (most 1))
+        (declare (type u32 best most))
+        (dotimes (r 256)
+          (let ((c (mem-read 32 (+ +aot-uses+ (* 4 r)))))
+            (declare (type u32 c))
+            (when (> c most) (setq best r most c))))
+        (when (< best 256)
+          (setf (aref *rec-aot-plan* k) best)
+          (mem-write 32 (+ +aot-uses+ (* 4 best)) 0)))))
+  nil)
+
 (defun aot-run (arg)
   "the object of the image named by command-line argument ARG to stdout -> the process's status"
   (declare (type u32 arg))
@@ -761,11 +866,15 @@
     (when (= *aot-entry* 0)
       (aot-data-symbols home)))
   (aot-mark-all)
-  (setq *rec-aot* 1 *rec-chain* 0)
+  (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0)
   (dotimes (i *aot-ncode*)
-    (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 1) 0)
-      (rec-translate (+ *aot-base* (* 8 i)))))
-  (setq *rec-aot* 0)
+    (let ((m (mem-read 8 (+ +aot-mark+ i))))
+      (declare (type u8 m))
+      (when (/= (logand m 4) 0)
+        (aot-frame-begin i))
+      (when (/= (logand m 1) 0)
+        (rec-translate (+ *aot-base* (* 8 i))))))
+  (setq *rec-aot* 0 *rec-aot-frame* 0)
   (aot-link-all)
   (aot-names)
   (aot-fns)
