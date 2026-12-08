@@ -91,7 +91,7 @@ which samples silence into the block a game lends, at the rate it asks; and `ir:
 accessory in range (the connection status event never comes); and `cam:u`, its cameras pointed at
 nothing: black frames at each camera's frame rate. APT plays two library applets, which answer at once
 in the player's place (`service/applets.lisp`): the software keyboard (the game's own text, else the
-user name, with OK, or Cancel when it breaks the game's rule) and the Mii selector (the kit's own Mii).
+user name, with OK, or Cancel when it breaks the game's rule; `--swkbd-text` gives it the text to answer) and the Mii selector (the kit's own Mii).
 An application that closes itself through APT (PrepareToCloseApplication, CloseApplication) ends the
 run at the next vblank: no Home Menu takes it back, and a game's own close never returns.
 `ldr:ro` loads a game's CRO modules against its static module (`service/ldr.lisp`, `cro.lisp`): checked,
@@ -134,4 +134,10 @@ Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
 | `--keys FILE` | `~/.3ds/aes_keys.txt` | aes_keys.txt (Azahar's format, from your own console), read in place for an encrypted `IMAGE` |
 | `--update FILE` | the update a cartridge image holds, if any | an update's CIA, NCSD or NCCH, laid over the game's |
 | `--dlc FILE` | none | a DLC's CIA, the game's add-on content |
+| `--swkbd-text TEXT` | none: the game's own text, else the user name | the text the software keyboard answers in the player's place, UTF-8 |
 | `--state-hash` | off | at the end: a hash of the CPU's registers and of the code and heap |
+
+<!-- settings -->
+| Variable | Option | |
+|---|---|---|
+| `KIT_SWKBD_TEXT` | `--swkbd-text` | the text the software keyboard answers in the player's place, UTF-8 (default: none) |

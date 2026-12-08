@@ -332,6 +332,21 @@ set(ctr_applets
 string(JOIN "[^\n]*\n(ctr: [^d][^\n]*\n)*ctr: debug: applets: " ctr_applets_re ${ctr_applets})
 set_tests_properties(ctr_applets PROPERTIES FIXTURES_REQUIRED ctr_prog
     PASS_REGULAR_EXPRESSION "ctr: debug: applets: ${ctr_applets_re}[^\n]*\nctr: the program exited")
+# the same program with --swkbd-text: each keyboard answers that text (UTF-8, its first units 68h and E9h), the game's own
+# text too; the fixed length of 8 it breaks is cancelled; the max_length of 2 cuts it, said with both lengths
+# "hello" with its e as U+00E9, C3h A9h in UTF-8 (string(ASCII) writes the bytes as given)
+string(ASCII 104 195 169 108 108 111 ctr_swkbd_text)
+add_test(NAME ctr_applets_text COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 120
+    --swkbd-text ${ctr_swkbd_text} ${ctr_out}/applets.3dsx)
+set(ctr_applets_text
+    "ctr: swkbd: the keyboard answers the --swkbd-text text \\(5 characters\\), as no box asks the player"
+    "ctr: debug: applets: keyboard: the button, the length, the text's first word 00000002 00000005 00E90068"
+    "ctr: debug: applets: keyboard, the game's text: the button, the length, the text's first word 00000002 00000005 00E90068"
+    "ctr: debug: applets: keyboard, a rule broken: the button, the length 00000001 00000000 "
+    "ctr: swkbd: the --swkbd-text text is cut from 5 characters to the game's 2"
+    "ctr: debug: applets: keyboard, a length of 2: the button, the length, the text's first word 00000002 00000002 00E90068")
+string(JOIN ".*" ctr_applets_text_re ${ctr_applets_text})
+set_tests_properties(ctr_applets_text PROPERTIES FIXTURES_REQUIRED ctr_prog PASS_REGULAR_EXPRESSION "${ctr_applets_text_re}")
 # the same program's keyboard of max_length 2 says the cut, both lengths, and what the game asked of it
 add_test(NAME ctr_applets_cut COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 120
     ${ctr_out}/applets.3dsx)

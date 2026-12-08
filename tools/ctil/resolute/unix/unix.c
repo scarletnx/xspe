@@ -560,6 +560,22 @@ int32_t CTIL_N(host_ctr_keys_path)(uint32_t ea, uint32_t max)
 	return n;
 }
 
+/* the text the 3DS's software keyboard answers in the player's place, $KIT_SWKBD_TEXT (--swkbd-text): its bytes
+ * (UTF-8, as given) at EA, MAX at most -> how many it has, more than MAX when it is longer, or -1 when it is not set
+ * (src/sys/ctr/service/applets.lisp) */
+int32_t CTIL_N(host_swkbd_text)(uint32_t ea, uint32_t max)
+{
+	const char *t = getenv(CTIL_ENV("SWKBD_TEXT"));
+	size_t n;
+	if (!t)
+		return -1;
+	n = strlen(t);
+	if (n > 0x7FFFFFFF)
+		n = 0x7FFFFFFF;
+	CTIL_N(mem_copy_to)(ea, (const uint8_t *)t, (uint32_t)(n < max ? n : max));
+	return (int32_t)n;
+}
+
 /* ---- the host interfaces of src/sys/ps3/lv2 (hosts.lisp, fsdir.lisp, audio.lisp) ---- */
 
 void CTIL_N(host_hle_log)(uint32_t what, const char *module, const char *name, uint32_t id)

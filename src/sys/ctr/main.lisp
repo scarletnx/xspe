@@ -23,6 +23,7 @@
   (:path "--keys" *opt-keys* "FILE" "aes_keys.txt (Azahar's format, from your own console), read in place for an encrypted IMAGE (default: ~/.3ds/aes_keys.txt)")
   (:path "--update" *opt-update* "FILE" "an update's CIA, NCSD or NCCH, laid over the game's (default: the one a cartridge image holds, if any)")
   (:path "--dlc" *opt-dlc* "FILE" "a DLC's CIA, the game's add-on content (default: none)")
+  (:setting "--swkbd-text" "SWKBD_TEXT" "TEXT" "the text the software keyboard answers in the player's place, UTF-8 (default: none: the game's own text, else the user name)")
   (:flag "--state-hash" *opt-state-hash* "at the end: a hash of the CPU's registers and of the code and heap"))
 
 (defmacro hash-mix (h w) `(setq ,h (wrap 64 (* (logxor ,h ,w) #x100000001B3))))

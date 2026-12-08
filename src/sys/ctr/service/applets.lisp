@@ -9,7 +9,9 @@
 ;;;;
 ;;;; The software keyboard (401h, 201h): StartLibraryApplet gives its
 ;;;; configuration (400h bytes: libctru's SwkbdState) and the memory block
-;;;; its text goes in. It answers the game's own initial text, else the
+;;;; its text goes in. It answers the text the player gave ahead (--swkbd-text,
+;;;; KIT_SWKBD_TEXT: UTF-8, U+FFFD for a byte that makes no character, as
+;;;; ScarletNX's swkbd_text), else the game's own initial text, else the
 ;;;; console's user name (cfg's, "xspe"), cut to the game's length (said,
 ;;;; with both lengths), with the rightmost button (OK); a text that breaks the configuration's input rule
 ;;;; or a filter (digits, @, %, \) is answered with Cancel where the keyboard
@@ -30,15 +32,29 @@
 
 (in-package :sys.ctr.hle)
 
-(declaim (type u32 *swkbd-config* *swkbd-text* *swkbd-buf* *mii-result*))
+(declaim (type u32 *swkbd-config* *swkbd-text* *swkbd-buf* *swkbd-given* *mii-result*))
 (defparameter *swkbd-config* 0)       ; the configuration (400h bytes of the staging area)
 (defparameter *swkbd-text* 0)         ; the text block while the keyboard runs, 0 when closed
 (defparameter *swkbd-buf* 0)          ; the answer's text being made (1000h bytes)
+(defparameter *swkbd-given* 0)        ; the text the player gave ahead, as UTF-8 (2000h bytes)
+
+(defconstant +swkbd-given-max+ #x2000) ; 2047 UTF-16 units take 8188 bytes of UTF-8 at most
+
+;; the platform's KIT_SWKBD_TEXT (--swkbd-text): its UTF-8 bytes at EA (at most MAX) -> how many it has (more than
+;; MAX when it is longer), or -1 when it is not set. The reference: *REF-SWKBD-TEXT*, set by the tests
+(defvar *ref-swkbd-text* nil "Reference only: the text --swkbd-text gives, as a string of bytes")
+(defhost host-swkbd-text ((ea u32) (max u32)) s32
+  (let ((tx *ref-swkbd-text*))
+    (if (null tx)
+        -1
+        (progn (dotimes (i (min max (length tx))) (mem-write 8 (+ ea i) (char-code (char tx i))))
+               (length tx)))))
 (defparameter *mii-result* 0)         ; the Mii selector's result (84h bytes)
 
 (defun applets-reset ()
   (when (= *swkbd-config* 0)
-    (setq *swkbd-config* (stage-alloc #x400) *swkbd-buf* (stage-alloc #x1004) *mii-result* (stage-alloc #x84)))
+    (setq *swkbd-config* (stage-alloc #x400) *swkbd-buf* (stage-alloc #x1004) *mii-result* (stage-alloc #x84)
+          *swkbd-given* (stage-alloc +swkbd-given-max+)))
   (setq *swkbd-text* 0)
   nil)
 
@@ -127,25 +143,75 @@
     (apt-send applet +apt-wakeup-by-exit+ 0 *swkbd-config* #x400))
   nil)
 
+(defun utf8-units (src n dst most)
+  "the UTF-8 of N bytes at SRC as UTF-16 units at DST, MOST of them at most, a pair never split: a byte that starts
+   no character, a sequence cut short, an overlong form or a surrogate each U+FFFD [SCARLETNX swkbd.c] -> the units
+   the whole text makes"
+  (declare (type u32 src n dst most))
+  (let ((i 0) (all 0) (put 0))
+    (declare (type u32 i all put))
+    (loop while (< i n) do
+      (let ((c (rd8 (+ src i))) (need 0))
+        (declare (type u32 c need))
+        (setq i (+ i 1))
+        (when (>= c #x80)
+          (setq need (cond ((and (>= c #xC2) (<= c #xDF)) 1) ((and (>= c #xE0) (<= c #xEF)) 2)
+                           ((and (>= c #xF0) (<= c #xF4)) 3) (t 0)))
+          (if (= need 0)
+              (setq c #xFFFD)
+              (let ((k 0))
+                (declare (type u32 k))
+                (setq c (logand c (ash #x3F (- need))))
+                (loop while (and (< k need) (< (+ i k) n) (= (logand (rd8 (+ src i k)) #xC0) #x80))
+                      do (setq c (logior (ash c 6) (logand (rd8 (+ src i k)) #x3F)) k (+ k 1)))
+                (setq i (+ i k))
+                (when (or (< k need) (and (= need 2) (< c #x800)) (and (= need 3) (or (< c #x10000) (> c #x10FFFF)))
+                          (and (>= c #xD800) (< c #xE000)))
+                  (setq c #xFFFD)))))
+        (let ((units (if (>= c #x10000) 2 1)))
+          (declare (type u32 units))
+          (when (<= (+ put units) most)
+            (if (= units 2)
+                (progn (wr16 (+ dst (* 2 put)) (+ #xD800 (ash (- c #x10000) -10)))
+                       (wr16 (+ dst (* 2 put) 2) (+ #xDC00 (logand (- c #x10000) #x3FF))))
+                (wr16 (+ dst (* 2 put)) c))
+            (setq put (+ put units)))
+          (setq all (+ all units)))))
+    all))
+
 (defun swkbd-answer ()
-  "the answer in the player's place: the game's text, else the user name, with OK or Cancel"
-  (let* ((most (swkbd-most)) (all (swkbd-initial 2047)) (n 0) (buttons (swkbd-cfg32 4)))
-    (declare (type u32 most all n buttons))
+  "the answer in the player's place: the text given ahead, else the game's text, else the user name, with OK or
+   Cancel"
+  (let* ((most (swkbd-most)) (given (host-swkbd-text *swkbd-given* +swkbd-given-max+)) (all 0) (n 0)
+         (buttons (swkbd-cfg32 4)))
+    (declare (type (signed-byte 32) given) (type u32 most all n buttons))
     (say 1 "ctr: swkbd: the game opens the software keyboard: type " (udec (swkbd-cfg32 0)) ", buttons " (udec buttons)
          ", input rule " (udec (swkbd-cfg32 8)) ", filters " (hex (swkbd-cfg32 #x18) 1) ", up to " (udec most)
          " characters, language " (udec (swkbd-cfg16 #x11E)) " (0: the system's)")
-    (if (> all 0)
-        (progn (setq n (min most all))
-               (when (< n all)
-                 (say 1 "ctr: swkbd: the game's own text is cut from " (udec all) " characters to the game's " (udec most)))
-               (say 1 "ctr: swkbd: the keyboard answers the game's own text (" (udec n)
-                    " characters), as no box asks the player"))
-        (progn (setq all (put-literal-16 *swkbd-buf*) n (min most all))
-               (when (< n all)
-                 (say 1 "ctr: swkbd: the console's user name is cut from " (udec all) " characters to the game's "
-                      (udec most)))
-               (say 1 "ctr: swkbd: the keyboard answers the console's user name (" (udec n)
-                    " characters), as no box asks the player")))
+    (cond ((>= given 0)
+           (when (> given +swkbd-given-max+)
+             (say 1 "ctr: swkbd: the --swkbd-text text is " (dec given) " bytes: the keyboard reads its first "
+                  (udec +swkbd-given-max+)))
+           (setq all (utf8-units *swkbd-given* (min (wrap 32 given) +swkbd-given-max+) *swkbd-buf* 2047)
+                 n (min most all 2047))
+           (when (< n all)
+             (say 1 "ctr: swkbd: the --swkbd-text text is cut from " (udec all) " characters to the game's "
+                  (udec (min most 2047))))
+           (say 1 "ctr: swkbd: the keyboard answers the --swkbd-text text (" (udec n)
+                " characters), as no box asks the player"))
+          ((> (setq all (swkbd-initial 2047)) 0)
+           (setq n (min most all))
+           (when (< n all)
+             (say 1 "ctr: swkbd: the game's own text is cut from " (udec all) " characters to the game's " (udec most)))
+           (say 1 "ctr: swkbd: the keyboard answers the game's own text (" (udec n)
+                " characters), as no box asks the player"))
+          (t
+           (setq all (put-literal-16 *swkbd-buf*) n (min most all))
+           (when (< n all)
+             (say 1 "ctr: swkbd: the console's user name is cut from " (udec all) " characters to the game's "
+                  (udec most)))
+           (say 1 "ctr: swkbd: the keyboard answers the console's user name (" (udec n)
+                " characters), as no box asks the player")))
     (if (and (= (swkbd-broken n most) 1) (/= (swkbd-cancel-result buttons) #xFFFFFFFF))
         (progn (say 1 "ctr: swkbd: so the keyboard is cancelled") (swkbd-put 0 (swkbd-cancel-result buttons)))
         (swkbd-put n (swkbd-ok-result buttons))))
