@@ -396,10 +396,12 @@
   nil)
 
 (defun rec-store-u64 (off v)
-  "[context + OFF] = V, through rax"
+  "[context + OFF] = V, through rax; ahead of time one MOV of a sign-extended 32-bit immediate where V is one"
   (declare (type u32 off) (type u64 v))
-  (rec-x86 (rec-form mov.r64.imm64) 0 0 0 v)
-  (rec-x86-ctx (rec-form mov.r/m64.r64) 0 off))
+  (if (and (= *rec-aot* 1) (or (< v #x80000000) (>= v #xFFFFFFFF80000000)))
+      (rec-x86-ctx-imm (rec-form mov.r/m64.imm32) off v)
+      (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 v)
+             (rec-x86-ctx (rec-form mov.r/m64.r64) 0 off))))
 
 (defmacro rec-npc-sync (pc)
   "for a guest with delay slots (the register map's :npc-step, the bytes
@@ -696,11 +698,21 @@
               (rec-load-gpr r g)
               r)))))
 
+(defun rec-mov-imm (r v)
+  "host register R = V: ahead of time the shortest move that gives it (5 bytes for one of 32 bits, which the
+   move zero-extends; 7 for a sign-extended one) instead of the 10 of MOVABS; the flags kept, as by MOVABS. The
+   JIT's code keeps MOVABS, which its blocks' tests read"
+  (declare (type u8 r) (type u64 v))
+  (cond ((and (= *rec-aot* 1) (< v #x100000000)) (rec-x86 (rec-form mov.r32.imm32) 0 r 0 v))
+        ((and (= *rec-aot* 1) (>= v #xFFFFFFFF80000000)) (rec-x86 (rec-form mov.r/m64.imm32) 0 r 0 v))
+        (t (rec-x86 (rec-form mov.r64.imm64) 0 r 0 v)))
+  nil)
+
 (defun rec-const-in (v)
   "a temporary holding the constant V"
   (declare (type u64 v))
   (let ((r (rec-temp)))
-    (rec-x86 (rec-form mov.r64.imm64) 0 r 0 v)
+    (rec-mov-imm r v)
     r))
 
 
