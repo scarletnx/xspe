@@ -540,6 +540,20 @@
   (declare (type u8 r))
   (and (< r 16) (logbitp r *rec-pinned*)))
 
+(defun rec-scratch-exhausted (kind)
+  "say that the instruction being translated holds more registers of KIND (0 general, 1 XMM) at once than
+   the map's scratch, which gen.lisp's count of its plans keeps it within, and stop the run (an index past
+   *rec-scratch*'s end: lowered code has no other error), rather than reuse a register still held"
+  (declare (type u8 kind))
+  (host-write-string "rec: the instruction at ")
+  (host-write-hex *rec-insn-pc* 16)
+  (host-write-string " holds more registers at once than the map's ")
+  (host-write-udec (if (= kind 1) +rec-nvscratch+ +rec-nscratch+))
+  (host-write-string (if (= kind 1) " scratch XMM" " general scratch registers"))
+  (host-newline)
+  (setf (aref *rec-scratch* (+ +rec-nscratch+ kind)) 0)
+  nil)
+
 (defun rec-temp ()
   "a scratch register for the current guest instruction: the free one
    first in *rec-scratch*. A plan's temporaries are freed by the form that
@@ -548,6 +562,7 @@
   (let ((i 0))
     (declare (type u8 i))
     (loop (when (or (logbitp i *rec-tfree*) (>= i +rec-nscratch+)) (return)) (setq i (+ i 1)))
+    (when (>= i +rec-nscratch+) (rec-scratch-exhausted 0))
     (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
     (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
     (aref *rec-scratch* i)))
@@ -583,6 +598,7 @@
                     (and (logbitp i *rec-tfree*) (/= (aref *rec-scratch* i) x) (/= (aref *rec-scratch* i) y)))
             (return))
           (setq i (+ i 1)))
+    (when (>= i +rec-nscratch+) (rec-scratch-exhausted 0))
     (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
     (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
     (aref *rec-scratch* i)))

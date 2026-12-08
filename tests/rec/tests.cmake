@@ -255,6 +255,13 @@ xspe_search_fixture(rec_spuchan_search TESTS rec_spuchan INPUT ${rec_spu_full})
 xspe_eval_test(rec_vmoves ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp
     ${rec_t}/vmoves.lisp)
+# an instruction holding every scratch register asks for one more: the run stops, saying so
+xspe_eval_test(rec_scratchfull ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
+    ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp
+    ${rec_core}/space.lisp ${rec_t}/scratchfull.lisp)
+xspe_eval_test(rec_scratchfullg ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
+    ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp
+    ${rec_core}/space.lisp ${rec_t}/scratchfullg.lisp)
 # a full constant pool stops the run with its counts
 xspe_eval_test(rec_poolfull ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp

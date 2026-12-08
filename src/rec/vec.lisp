@@ -197,7 +197,8 @@
    (gen.lisp's variant-fits-p keeps an instruction within them)"
   (let ((i 0))
     (declare (type u8 i))
-    (loop (when (or (logbitp i *rec-vfree*) (>= (+ i 1) +rec-nvscratch+)) (return)) (setq i (+ i 1)))
+    (loop (when (or (logbitp i *rec-vfree*) (>= i +rec-nvscratch+)) (return)) (setq i (+ i 1)))
+    (when (>= i +rec-nvscratch+) (rec-scratch-exhausted 1))
     (setq *rec-vfree* (logand *rec-vfree* (lognot (ash 1 i))))
     (aref *rec-vscratch* i)))
 

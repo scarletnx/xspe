@@ -179,7 +179,10 @@ emitters are generated that is said, once an instruction, with the numbers
 map's 8 scratch XMM (needs 15): interpreted`. The SPU's float plans need up
 to 15 XMM temporaries; a map gives all 16 as `:vec-scratch` while no guest
 register is kept in one (`:vec-alias` empty, or the sixteen above them:
-below).
+below). An instruction that asks for a temporary while it holds every one,
+which the counts above keep it from, stops the run with its address and
+the map's count (`rec-scratch-exhausted`; `rec_scratchfull`,
+`rec_scratchfullg`) rather than be given a register it still holds.
 
 **128-bit operands** (`vec.lisp`). An operand of isel's kind `:v128` is in
 an XMM register, the result of a form of that kind too; each class has its
@@ -623,6 +626,7 @@ native whichever way its test takes.
 | `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; then with links (no stop): each program run twice, the second time through the cells the first filled, the stride loop at every budget from 1 to 80, code rewritten and dropped after its blocks were linked, and a fault in a chain's second block; the C (real x86-64) against golden output (and ECL under the oracle) |
 | `rec_spuvec` | the recompiler's core with a test's own SPU glue (`define-rec-emitters`): each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
 | `rec_unfit` | an instruction isel covers whose plans a one-XMM map cannot hold: the line that says it stays interpreted, with what it needs and what the map gives |
+| `rec_scratchfull`, `rec_scratchfullg` | every XMM, every general scratch register held, one more asked for: the run stops, the instruction and the map's count said |
 | `rec_spuvecf` | the SPU's single-precision instructions (fm, fa, fs, fma, fms, fnms) in an hle build, recompiled against interpreted: random states, every pair of 16 edge lanes, squares, the result over an operand |
 | `rec_poolfull` | the constant pool filled past its end: the run stops and says the counts |
 | `rec_poolreads` | one pool value read more often than a block may: the same |
