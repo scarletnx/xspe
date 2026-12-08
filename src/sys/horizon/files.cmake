@@ -7,6 +7,8 @@ if(NOT XSPE_HORIZON_PARAMS)
 endif()
 # the Opus decoder (src/lib/opus), which hwopus uses (service/audio.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/../../lib/opus/files.cmake)
+# the Mii (src/lib/mii), which mii's services use (service/mii.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/../../lib/mii/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_HORIZON_PARAMS}

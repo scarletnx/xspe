@@ -167,6 +167,10 @@ endforeach()
 set(XSPE_LISP)
 include(${CMAKE_CURRENT_LIST_DIR}/lib/opus/files.cmake)
 set(XSPE_OPUS ${XSPE_LISP})
+# XSPE_MII: the Mii (src/lib/mii), which uses LIB: the machines with Miis and their tests load it after XSPE_LIB.
+set(XSPE_LISP)
+include(${CMAKE_CURRENT_LIST_DIR}/lib/mii/files.cmake)
+set(XSPE_MII ${XSPE_LISP})
 set(XSPE_LISP ${xspe_lisp_saved})
 
 # XSPE_<AREA>: the files one area adds (tests load core + their area + its

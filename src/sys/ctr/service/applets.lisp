@@ -25,8 +25,8 @@
 ;;;;
 ;;;; The Mii selector (402h, 202h): StartLibraryApplet gives its
 ;;;; configuration (104h bytes); it answers at once with a Mii of the
-;;;; console's database, the kit's own (lib's first, ScarletNX's Baguette:
-;;;; src/lib/mii.lisp; no console's), its author the console's user name: the result
+;;;; console's database, the kit's own (the Mii database's first, Baguette:
+;;;; src/lib/mii; no console's), its author the console's user name: the result
 ;;;; (84h bytes, its words big-endian) not cancelled, no Guest Mii, the Mii
 ;;;; with its CRC-16 (XMODEM) at 6Ah.
 
@@ -266,8 +266,8 @@
 ;;; ---- the Mii selector ----------------------------------------------------------------------------
 
 (defun mii-make (m)
-  "the kit's Mii at M (5Ch bytes): the console's personal Mii, lib's database's first (Baguette) in the 3DS's
-   form (src/lib/mii.lisp), her author the console's user name, as a Mii made on the console has it"
+  "the kit's Mii at M (5Ch bytes): the console's personal Mii, the Mii database's first (Baguette) in the 3DS's
+   form (src/lib/mii/db.lisp), her author the console's user name, as a Mii made on the console has it"
   (declare (type u32 m))
   (mii-ctr-build 0)
   (dotimes (i mii-ctr-size) (wr8 (+ m i) (aref *mii-ctr* i)))

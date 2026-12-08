@@ -10,7 +10,7 @@
 ;;;;
 ;;;; The interfaces are misc.swipc's (a copy of ScarletNX's, here;
 ;;;; src/sys/horizon/ipc/gen/ifaces.lisp). The Miis and their CharInfo are
-;;;; lib's (src/lib/mii.lisp: the 3DS gives the same Miis in its form).
+;;;; src/lib/mii's (db.lisp: the 3DS gives the same Miis in its form).
 ;;;;
 ;;;;   * GetDatabaseService: a database for each key code.
 ;;;;   * Source Database (flag 1): ScarletNX's eleven Miis, pre-baked and never
@@ -57,7 +57,7 @@
 (defconstant mii-source-default 2)
 (defconstant mii-element 92)                       ; CharInfoElement: the CharInfo and its source
 
-;; the database, CharInfo and MII-BUILD are lib's (src/lib/mii.lisp), which the 3DS shares
+;; the database, CharInfo and MII-BUILD are src/lib/mii's (db.lisp), which the 3DS shares
 
 (defun mii-new-id ()
   "*MII-ID*: a new create id, a version 4 UUID from the services' sequence, its first byte never 0 (the invalid
@@ -85,7 +85,7 @@
 (defconstant mii-own-odds 30)                      ; of these draws, the first MII-DB-OWN are our own Miis
 
 ;; the eyes' and the eyebrows' rotation of each type [EDEN raw_data.cpp: EyeRotateLookup, EyebrowRotateLookup]; the
-;; tables' colours are the 3DS's, which lib's MII-COLOR gives as the Switch's (Eden's Ver3*ColorTable)
+;; tables' colours are the 3DS's, which src/lib/mii's MII-COLOR gives as the Switch's (Eden's Ver3*ColorTable)
 (declaim (type (simple-array (unsigned-byte 8) (62)) *mii-eye-rotate*)
          (type (simple-array (unsigned-byte 8) (24)) *mii-eyebrow-rotate*))
 (defparameter *mii-eye-rotate*

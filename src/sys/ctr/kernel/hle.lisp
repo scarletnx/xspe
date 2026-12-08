@@ -28,7 +28,7 @@
 ;;;; the current thread.
 
 (defpackage :sys.ctr.hle
-  (:use :cl :core :lib :isa.a32 :sys.ctr))
+  (:use :cl :core :lib :lib.mii :isa.a32 :sys.ctr))
 
 (in-package :sys.ctr.hle)
 

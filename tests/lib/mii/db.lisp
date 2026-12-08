@@ -1,4 +1,4 @@
-;;;; mii.lisp - lib's Mii (src/lib/mii.lisp): the database's first Mii in the 3DS's form, field by field.
+;;;; db.lisp - the Mii (src/lib/mii/db.lisp): the database's first Mii in the 3DS's form, field by field.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Evaluated (lib_mii) and lowered to C (lower_lib_mii); both print the same. After ScarletNX's
@@ -7,7 +7,7 @@
 ;;;; 3, made on a 3DS, a Mii ID not special, not temporary, not a DSi's, her name, her fields with the Switch's
 ;;;; colours taken down to the 3DS's (crimson hair red, red eyes brown), and the CRC-16 computed bit by bit. Then
 ;;;; the last Mii of the database, in the 3DS's colours already, keeps its fields as they are and is no favourite.
-(in-package :lib)
+(in-package :lib.mii)
 
 (declaim (type u32 *mt-fails*))
 (defparameter *mt-fails* 0)

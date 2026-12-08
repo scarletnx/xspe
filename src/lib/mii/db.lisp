@@ -1,4 +1,4 @@
-;;;; mii.lisp - the Mii every machine of the family shares: the console's database, its default Miis, CharInfo, the 3DS's form.
+;;;; db.lisp - the Miis the consoles share: the database, the default Miis, CharInfo, the 3DS's form.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/common/utilities/mii_db.c and
@@ -31,7 +31,7 @@
 ;;;; crimson hair and red eyes, which the 3DS has not, become its red and
 ;;;; brown, as ScarletNX's 3DS Mii selector gives her).
 
-(in-package :lib)
+(in-package :lib.mii)
 
 (defconstant mii-fields 49)
 (defconstant mii-db-count 11)

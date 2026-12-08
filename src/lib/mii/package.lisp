@@ -1,0 +1,12 @@
+;;;; package.lisp - the LIB.MII package: the Mii the 3DS and the Switch share.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Not an area of every build: the machines with Miis (src/sys/horizon's, src/sys/ctr) load it after LIB.
+
+(defpackage :lib.mii
+  (:use :cl :core :lib)
+  (:export
+    ;; the database, CharInfo and the 3DS's form (db.lisp)
+    #:mii-fields #:mii-db-count #:mii-db-own #:mii-defaults #:mii-charinfo #:mii-name #:mii-type #:*mii-db-ids*
+    #:*mii-ci* #:*mii-id* #:*mii-given* #:mii-build #:mii-color #:mii-ctr-size #:*mii-ctr* #:mii-ctr-build
+    #:mii-ctr-crc))

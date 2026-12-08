@@ -3,6 +3,8 @@
 # its hooks, the process's start, the PICA200 (its registers, the GX commands, the LCDs, and its triangles through
 # the presenter: gpuvk.lisp, after src/isel/picavk.lisp), the Y2R engine (y2r.lisp). The kernel and the services
 # are their own area (kernel/files.cmake); the entry (main.lisp) is XSPE_MACHINE_MAIN.
+# the Mii (src/lib/mii), which the Mii selector uses (service/applets.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/../../lib/mii/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
