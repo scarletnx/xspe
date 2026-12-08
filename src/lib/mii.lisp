@@ -52,7 +52,7 @@
          (type (simple-array (unsigned-byte 8) (176)) *mii-db-ids*)
          (type (simple-array (unsigned-byte 8) (121)) *mii-db-names*)
          (type (simple-array (unsigned-byte 8) (539)) *mii-db-fields*)
-         (type (simple-array (unsigned-byte 8) (49)) *mii-char-offset* *mii-color-kind*)
+         (type (simple-array (unsigned-byte 8) (49)) *mii-char-offset* *mii-color-kind* *mii-given*)
          (type (simple-array (unsigned-byte 8) (88)) *mii-ci*)
          (type (simple-array (unsigned-byte 8) (16)) *mii-id*))
 ;; the six default Miis' fields, 49 each, in the order of mii-db.c's comment (MII-FIELDS)
@@ -111,6 +111,8 @@
   (make-array 49 :element-type '(unsigned-byte 8) :initial-contents
    '(0 1 0 0 0 2 0 0 3 0 0 0 0 0 0 2 0 0 0 0 0 0 0 0 0 4 0 0 0 0 0 2 0 0 0 5 0 0 0 0 0 0 0 0 0 0 0 0 0)))
 (defparameter *mii-ci* (make-array 88 :element-type '(unsigned-byte 8) :initial-element 0))
+;; a Mii a machine makes (a random one: src/sys/horizon/service/mii.lisp), its fields in MII-FIELDS' order
+(defparameter *mii-given* (make-array 49 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *mii-id* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun mii-color (kind v)
@@ -130,8 +132,9 @@
   (make-array 7 :element-type '(unsigned-byte 8) :initial-contents '(110 111 32 110 97 109 101)))
 
 (defun mii-build (fields at name names common)
-  "*MII-CI*: the CharInfo of the fields at AT of FIELDS (*MII-DEFAULTS* 0, *MII-DB-FIELDS* 1), the create id
-   *MII-ID*, the name at NAME of NAMES (1: *MII-DB-NAMES*, 0: \"no name\"), the colours as given when COMMON"
+  "*MII-CI*: the CharInfo of the fields at AT of FIELDS (*MII-DEFAULTS* 0, *MII-DB-FIELDS* 1, *MII-GIVEN* 2),
+   the create id *MII-ID*, the name at NAME of NAMES (1: *MII-DB-NAMES*, 0: \"no name\"), the colours as given
+   when COMMON"
   (declare (type (unsigned-byte 32) fields at name names common))
   (dotimes (i mii-charinfo) (setf (aref *mii-ci* i) 0))
   (dotimes (i 16) (setf (aref *mii-ci* i) (aref *mii-id* i)))
@@ -139,7 +142,10 @@
       (dotimes (i 11) (setf (aref *mii-ci* (+ mii-name (* 2 i))) (aref *mii-db-names* (+ name i))))
       (dotimes (i 7) (setf (aref *mii-ci* (+ mii-name (* 2 i))) (aref *mii-no-name* i))))
   (dotimes (i mii-fields)
-    (let ((v (if (= fields 0) (aref *mii-defaults* (+ at i)) (aref *mii-db-fields* (+ at i)))))
+    (let ((v (case fields
+               (0 (aref *mii-defaults* (+ at i)))
+               (1 (aref *mii-db-fields* (+ at i)))
+               (t (aref *mii-given* (+ at i))))))
       (declare (type (unsigned-byte 8) v))
       (setf (aref *mii-ci* (aref *mii-char-offset* i))
             (if (= common 1) v (mii-color (aref *mii-color-kind* i) v)))))

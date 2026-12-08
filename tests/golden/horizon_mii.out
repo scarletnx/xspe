@@ -50,4 +50,26 @@ UpdateLatest: 67E
 ok: UpdateLatest of the database's own: NotUpdated
 GetIndex of another: 87E
 ok: GetIndex of another: NotFound
+
+---- StoreData
+Get3 Database: 0 0000000B
+ok: eleven
+ok: Baguette's create id after CoreData, her name in it
+ok: her hair 112 in word 0, her eyebrows' height 10 as CoreData's 7
+ok: the data's CRC over CoreData, the create id and itself: 0
+ok: the device's over those and the data's, from the author id's (zeros): 0
+ok: Riley's too
+Get2 Default: 0 00000006
+ok: six, each StoreData and its source Default
+Get2 Default into five: 47E
+ok: no room for the sixth: BufferTooSmall
+
+---- BuildRandom
+BuildRandom 4 0 0: 27E
+ok: an age past All: Invalid
+BuildRandom 0 3 0: 27E
+ok: a gender past All: Invalid
+ok: 24 young men of the first race, each as the tables make him
+ok: 60 of any age, gender and race, each field in its range
+ok: our own among 120 young women, never under her database id
 [exit 0]

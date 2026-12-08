@@ -37,7 +37,7 @@
     #:keyfile-stage #:keyfile-find #:keyfile-find-name #:keyfile-hex #:*keyfile-len* #:*keyfile-size* #:*keyfile-state*
     ;; the Mii (mii.lisp)
     #:mii-fields #:mii-db-count #:mii-db-own #:mii-defaults #:mii-charinfo #:mii-name #:mii-type #:*mii-db-ids*
-    #:*mii-ci* #:*mii-id* #:mii-build #:mii-ctr-size #:*mii-ctr* #:mii-ctr-build #:mii-ctr-crc
+    #:*mii-ci* #:*mii-id* #:*mii-given* #:mii-build #:mii-color #:mii-ctr-size #:*mii-ctr* #:mii-ctr-build #:mii-ctr-crc
     ;; PNG (png.lisp)
     #:png-parse #:png-raw-size #:png-decode #:png-crc #:*png-width* #:*png-height* #:*png-depth*
     #:*png-ctype* #:*png-interlace* #:*png-idat-size* #:*png-chunks-head* #:*png-chunks* #:*png-text*

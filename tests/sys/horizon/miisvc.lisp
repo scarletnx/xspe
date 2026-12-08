@@ -1,7 +1,8 @@
 ;; mii:u (src/sys/horizon/service/mii.lisp) through sm, as Amberlith's mii
 ;; cases and a game's Mii pick ask it: the counts of each source, the
 ;; database's Miis, the six defaults as BuildDefault builds them, the state of
-;; the database, and the refusals. Each "ok" line checks a value against
+;; the database, the refusals, the Miis as StoreData (Get2, Get3: their
+;; checksums computed here bit by bit) and random Miis (BuildRandom). Each "ok" line checks a value against
 ;; ScarletNX's misc.c and mii_db.c (at 6954af42) with its first user.
 (in-package :sys.horizon.ipc)
 
@@ -67,3 +68,80 @@
 (check "UpdateLatest of the database's own: NotUpdated" (ask *db* "UpdateLatest" 0) #x67E)
 (request 4 21 (make-list 22 :initial-element 7))
 (check "GetIndex of another: NotFound" (ask *db* "GetIndex of another" 0) #x87E)
+
+(format t "~%---- StoreData~%")
+;; CRC-16/XMODEM over N bytes at A from CRC, a bit at a time (a StoreData's checksums: each over what it covers and
+;; itself, big-endian, is zero)
+(defun crc-at (a n crc)
+  (dotimes (i (* 8 n) crc)
+    (let ((bit (ldb (byte 1 (- 7 (mod i 8))) (wr8 (+ a (floor i 8))))) (top (ldb (byte 1 15) crc)))
+      (setq crc (logxor (ldb (byte 16 0) (ash crc 1)) (if (/= (logxor top bit) 0) #x1021 0))))))
+(defun word-at (a w) (wr32 (+ a (* 4 w))))
+(request 4 9 '(1) :b (list (list +buf+ (* 11 68))))
+(ask *db* "Get3 Database" 1)
+(check "eleven" (reply32 0) 11)
+(check "Baguette's create id after CoreData, her name in it"
+       (list (loop for i below 4 collect (wr8 (+ +buf+ #x30 i)))
+             (map 'string #'code-char (loop for i below 8 collect (wr8 (+ +buf+ #x1c (* 2 i))))))
+       '((#xa9 #x36 #x9a #x34) "Baguette"))
+(check "her hair 112 in word 0, her eyebrows' height 10 as CoreData's 7"
+       (list (ldb (byte 8 0) (word-at +buf+ 0)) (ldb (byte 4 12) (word-at +buf+ 6))) '(112 7))
+(check "the data's CRC over CoreData, the create id and itself: 0" (crc-at +buf+ #x42 0) 0)
+(check "the device's over those and the data's, from the author id's (zeros): 0" (crc-at +buf+ #x44 0) 0)
+(check "Riley's too" (list (crc-at (+ +buf+ (* 10 68)) #x42 0) (crc-at (+ +buf+ (* 10 68)) #x44 0)) '(0 0))
+(request 4 8 '(2) :b (list (list +buf+ (* 6 72))))
+(ask *db* "Get2 Default" 1)
+(check "six, each StoreData and its source Default"
+       (list (reply32 0) (loop for i below 6 count (= (wr32 (+ +buf+ (* i 72) 68)) 1))
+             (loop for i below 6 count (= (crc-at (+ +buf+ (* i 72)) #x44 0) 0)))
+       '(6 6 6))
+(request 4 8 '(2) :b (list (list +buf+ (* 5 72))))
+(check "no room for the sixth: BufferTooSmall" (ask *db* "Get2 Default into five" 1) #x47E)
+
+(format t "~%---- BuildRandom~%")
+;; ASK without its line, for the many draws below -> the result
+(defun ask-quiet (h)
+  (ipc-request h +msg+ +msg-size+)
+  (wr32 (+ +msg+ (reply-data) 8)))
+(request 4 6 '(4 0 0))
+(check "an age past All: Invalid" (ask *db* "BuildRandom 4 0 0" 0) #x27E)
+(request 4 6 '(0 3 0))
+(check "a gender past All: Invalid" (ask *db* "BuildRandom 0 3 0" 0) #x27E)
+;; a young man of the first race: never one of our own; his face of the first row of the faceline table, his hair
+;; colour the Switch's of a 3DS one, no name, a version 4 create id
+(let ((ok 0))
+  (dotimes (k 24)
+    (request 4 6 '(0 0 0))
+    (let* ((rc (ask-quiet *db*)) (d (+ +msg+ (reply-data) 16)))
+      (when (and (= rc 0) (member (wr8 (+ d #x2d)) '(0 1 2 3 4 5 9))
+                 (member (wr8 (+ d #x32)) '(8 1 2 3 4 5 6 7))
+                 (= (wr8 (+ d #x28)) 0)
+                 (string= (name-at d) "no name")
+                 (= (ash (wr8 (+ d 6)) -4) 4))
+        (incf ok))))
+  (check "24 young men of the first race, each as the tables make him" ok 24))
+;; any Mii: each field within the Switch's ranges
+(let ((ok 0))
+  (dotimes (k 60)
+    (request 4 6 '(3 2 3))
+    (let* ((rc (ask-quiet *db*)) (d (+ +msg+ (reply-data) 16)))
+      ;; face, hair, eye, eyebrow, nose, mouth and glasses types, gender, favourite colour, an ordinary Mii
+      (when (and (= rc 0) (< (wr8 (+ d #x2d)) 12) (< (wr8 (+ d #x31)) 132) (< (wr8 (+ d #x34)) 60)
+                 (< (wr8 (+ d #x3b)) 24) (< (wr8 (+ d #x42)) 18) (< (wr8 (+ d #x45)) 36) (< (wr8 (+ d #x4f)) 20)
+                 (< (wr8 (+ d #x28)) 2) (< (wr8 (+ d #x27)) 12) (= (wr8 (+ d #x2b)) 0))
+        (incf ok))))
+  (check "60 of any age, gender and race, each field in its range" ok 60))
+;; a young woman of the second race: one of our own about one time in ten (no one of 120 draws: 0.9^120, 3e-6),
+;; each under a create id of her own
+(let ((own 0) (fresh t))
+  (dotimes (k 120)
+    (request 4 6 '(0 1 1))
+    (let* ((rc (ask-quiet *db*)) (d (+ +msg+ (reply-data) 16)))
+      (when (and (= rc 0) (member (name-at d) '("Baguette" "Leek Girl" "Phone Girl") :test #'string=))
+        (incf own)
+        ;; the database's ids of the three begin a9369a34, 2e1c52ad, 0443e170
+        (when (member (loop for i below 4 collect (wr8 (+ d i))) '((#xa9 #x36 #x9a #x34) (#x2e #x1c #x52 #xad)
+                                                                    (#x04 #x43 #xe1 #x70))
+                      :test #'equal)
+          (setq fresh nil)))))
+  (check "our own among 120 young women, never under her database id" (list (< 0 own 40) fresh) '(t t)))
