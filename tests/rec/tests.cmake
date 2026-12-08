@@ -397,6 +397,14 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
             "-DINPUT=${rec_lisp_build};${rec_t}/bench.lisp" -P ${rec_t}/bench.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
 
+    # the same for the SPU's single-precision multiply-adds (spubench.lisp): `ninja rec_spubench`
+    add_custom_target(rec_spubench
+        COMMAND ${CMAKE_COMMAND} -E env CTIL_WORKERS=${XSPE_CTIL_WORKERS} XSPE_SEARCH_CACHE=${xspe_search_cache}
+            ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spubench
+            "-DINPUT=${rec_lisp_build};${rec_t}/spubench.lisp" -P ${rec_t}/bench.cmake
+        DEPENDS ctil USES_TERMINAL VERBATIM)
+
     # blocks of code in a guest's own memory (lcode.lisp), found by content, on
     # SPU local stores: jobs loaded over each other, writes told and not told
     xspe_lower_run(rec_lcode rec_lcode ${rec_lisp_build} ${rec_t}/lcode.lisp)
