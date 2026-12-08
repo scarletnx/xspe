@@ -1142,7 +1142,14 @@
          (when (and (eq (car expr) 'wrap) (integerp (second expr)) (<= (second expr) 64)
                     (consp (third expr)) (eq (car (third expr)) 'logand) (= (length (third expr)) 3))
            (let ((w (second expr)))
-             (flet ((narrow (x) (if (or (static-p x) (let ((u (uwidth x))) (and u (<= u w)))) x `(wrap ,w ,x))))
+             (flet ((narrow (x)
+                      ;; an operand already wrapped to w bits or fewer is its own low w bits, whatever UWIDTH says
+                      ;; of it (a whole register's leaf answers 128): wrapped again, each spelling would make one
+                      ;; more, a cover that never ends (#781)
+                      (if (or (static-p x) (let ((u (uwidth x))) (and u (<= u w)))
+                              (and (consp x) (eq (car x) 'wrap) (integerp (second x)) (<= (second x) w)))
+                          x
+                          `(wrap ,w ,x))))
                (let ((alt `(wrap ,w (logand ,(narrow (second (third expr))) ,(narrow (third (third expr)))))))
                  (unless (equal alt expr) (push alt out))))))
          ;; a count of leading zeros reads its operand's low n bits: of a wider value (a 64-bit register
