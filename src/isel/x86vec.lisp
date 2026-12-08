@@ -632,18 +632,27 @@
                           for params = (getf tl :params)
                           for widths = (mapcar (lambda (k) (case k (:f64 64) (:f32 32) (t nil))) (getf tl :okinds))
                           for body = (x86-gpr-float-body (getf tl :body) params widths)
-                          ;; a double sum, difference, product or quotient, or a conversion between the two
-                          ;; formats: its exact body, NaNs included (below)
+                          ;; a sum, difference, product or quotient of doubles or singles, or a conversion
+                          ;; between the two formats: its exact body, NaNs included (below); a single's operand
+                          ;; is the low 32 bits of its register (X86-GPR-FLOAT-BODY)
                           for exact = (cond ((and (consp body) (member (car body) '(fadd fsub fmul fdiv)) (= (length body) 5)
                                                   (eq (second body) :f64) (keywordp (third body))
                                                   (equal (cdddr body) params) (equal widths '(64 64)))
                                              (x86-exact-fp-body (first body) (third body) (fourth body) (fifth body)))
-                                            ;; a double root, and a fused multiply-add of its three operands as
-                                            ;; they are (a form that negates one first is left :finite)
+                                            ((and (consp body) (member (car body) '(fadd fsub fmul fdiv)) (= (length body) 5)
+                                                  (eq (second body) :f32) (keywordp (third body))
+                                                  (equal (cdddr body) (x86-singles params)) (equal widths '(32 32)))
+                                             (x86-exact-fp-body (first body) (third body) (fourth body) (fifth body) :f32))
+                                            ;; a root, and a fused multiply-add of its three doubles as they are (a
+                                            ;; form that negates one first is left :finite)
                                             ((and (consp body) (eq (car body) 'fsqrt) (= (length body) 4)
                                                   (eq (second body) :f64) (keywordp (third body))
                                                   (equal (cdddr body) params) (equal widths '(64)))
                                              (x86-exact-sqrt-body (third body) (fourth body)))
+                                            ((and (consp body) (eq (car body) 'fsqrt) (= (length body) 4)
+                                                  (eq (second body) :f32) (keywordp (third body))
+                                                  (equal (cdddr body) (x86-singles params)) (equal widths '(32)))
+                                             (x86-exact-sqrt-body (third body) (fourth body) :f32))
                                             ((and (consp body) (eq (car body) 'ffma) (= (length body) 6)
                                                   (eq (second body) :f64) (keywordp (third body))
                                                   (equal widths '(64 64 64)) (subsetp (cdddr body) params)
@@ -691,12 +700,17 @@
                        ,(if (eq fmt :f32) +x86-indefinite-f32+ +x86-indefinite-f64+)
                        (,op ,fmt ,mode ,a ,b))))))
 
-  (defun x86-exact-sqrt-body (mode b)
-    "the value of x86's square root in MODE of the binary64 B, NaNs included: a NaN quieted, the indefinite
-     NaN for a negative B that is no zero (-infinity too), else the primitive (-0 gives -0)"
-    (simp `(if (fnan-p :f64 ,b) (fquiet :f64 ,b)
-               (if (and (= (fsign :f64 ,b) 1) (not (fzero-p :f64 ,b))) ,+x86-indefinite-f64+
-                   (fsqrt :f64 ,mode ,b)))))
+  (defun x86-exact-sqrt-body (mode b &optional (fmt :f64))
+    "the value of x86's square root in MODE of B of format FMT (:f64, :f32), NaNs included: a NaN quieted, the
+     indefinite NaN for a negative B that is no zero (-infinity too), else the primitive (-0 gives -0)"
+    (simp `(if (fnan-p ,fmt ,b) (fquiet ,fmt ,b)
+               (if (and (= (fsign ,fmt ,b) 1) (not (fzero-p ,fmt ,b)))
+                   ,(if (eq fmt :f32) +x86-indefinite-f32+ +x86-indefinite-f64+)
+                   (fsqrt ,fmt ,mode ,b)))))
+
+  (defun x86-singles (params)
+    "PARAMS as a single's operands read from general registers: each its low 32 bits"
+    (mapcar (lambda (p) `(wrap 32 ,p)) params))
 
   (defun x86-exact-cvt-body (to from mode x &optional (simplify t))
     "the value of x86's conversion of X between binary64 and binary32 (CVTSD2SS, CVTSS2SD) in MODE,
