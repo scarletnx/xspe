@@ -99,7 +99,11 @@
   ;; to the table; and the pages of the last store that hit code
   (code-pages 0 :type (unsigned-byte 64))
   (written-pages 0 :type (unsigned-byte 64))
-  (wanted-pages 0 :type (unsigned-byte 64)))
+  (wanted-pages 0 :type (unsigned-byte 64))
+  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
+  ;; registers, dead at the instruction's end; the interpreter never reads it
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128))))
 
 ;;; ---- registers and accessors used by semantics bodies (CPU is the spu) ---------
 

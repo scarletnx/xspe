@@ -1061,6 +1061,38 @@
            (<= (getf (cdr share) :values) +rec-pool-insn+) (<= (getf (cdr share) :loads) +rec-pool-insn-loads+)
            share)))
 
+  ;; ---- the spill (vec.lisp's spill area) ----------------------------------------------------------
+
+  (defun rec-spill-slot (state)
+    "the slot of guest state STATE that is its spill area: REC-SPILL, in STATE's package"
+    (intern "REC-SPILL" (symbol-package state)))
+
+  (defun rec-spill-slots (state)
+    "how many 16-byte slots STATE's spill area has: its REC-SPILL, an array of 128-bit values; 0 when it
+     has none"
+    (let ((spec (find (symbol-name (rec-spill-slot state)) (core::struct-slot-specs state)
+                      :key (lambda (sp) (symbol-name (first sp))) :test #'string=)))
+      (cond ((null spec) 0)
+            ((let ((ty (second spec)))
+               (and (consp ty) (eq (car ty) 'simple-array) (equal (second ty) '(unsigned-byte 128))
+                    (consp (third ty)) (= (length (third ty)) 1) (integerp (first (third ty)))))
+             (first (third (second spec))))
+            (t (error "~S's ~S has the type ~S: a spill area is a (simple-array (unsigned-byte 128) (n))"
+                      state (first spec) (second spec))))))
+
+  (defvar *rec-gen-spill-slots* nil
+    "the spill slots of the guest whose emitters are generated (REC-SPILL-SLOTS of its state, which
+     REC-GUEST-EMITTERS binds), or nil: REC-GEN-SPILL-SLOTS's")
+
+  (defun rec-gen-spill-slots ()
+    "the spill slots a variant may take: the generated guest's (*REC-GEN-SPILL-SLOTS*), else, for a glue
+     that asks before its emitters are generated, the fewest of the build's guests' (0 when one has no
+     spill area)"
+    (or *rec-gen-spill-slots*
+        (if *rec-guest-states*
+            (reduce #'min (mapcar (lambda (e) (rec-spill-slots (cdr e))) *rec-guest-states*))
+            0)))
+
   (defun needs-over (needs)
     "how far need list NEEDS is past what the map and the pool give, in thousandths: the sum, over each
      bound it passes, of the need over the bound; 0 when it fits"

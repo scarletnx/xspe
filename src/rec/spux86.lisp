@@ -110,8 +110,9 @@
 (defparameter *spu-rec-pre-index* 0 "the instruction whose entry the call was")
 
 (define-state-mirror spu-mirror-copy spu-mirror-same isa.spu:spu
-  ;; the write filter's pages (defmem spu): the run loop's, which an interpreter alone keeps none of
-  :unchecked (code-pages written-pages wanted-pages))
+  ;; the write filter's pages (defmem spu): the run loop's, which an interpreter alone keeps none of; the
+  ;; recompiler's spill area
+  :unchecked (code-pages written-pages wanted-pages rec-spill))
 
 (defmacro spu-step-body (fn)
   "one SPU instruction (its function FN) as spu-step runs it, the decoding

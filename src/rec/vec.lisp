@@ -407,3 +407,51 @@
             (setf (aref *rec-code* (+ at b)) (ldb (byte 8 (* 8 b)) d)))))))
   (setq *rec-npool* 0 *rec-nfix* 0)
   nil)
+
+;;; ---- the spill area ---------------------------------------------------------------------
+;;;
+;;; A variant whose plans hold more values at once than the map's scratch registers, or read the
+;;; pool more often than an instruction's share, keeps values in its state's spill area instead
+;;; (gen.lisp, VARIANT-SPILL): 16-byte slots from *REC-SPILL-BASE*, the state's REC-SPILL, dead at
+;;; the end of the instruction. Each static 128-bit value its plans read is copied there first, read
+;;; once from the pool; each subplan they read again is stored there by its first reader and loaded
+;;; back for the others. KIND is 0 for a general register's 64 bits, 1 for an XMM register's 128.
+
+(defun rec-spill-off (slot)
+  "the offset in the state of spill slot SLOT"
+  (declare (type u32 slot))
+  (+ *rec-spill-base* (* 16 slot)))
+
+(defun rec-spill-out (slot kind r)
+  "spill slot SLOT = register R, a value of KIND"
+  (declare (type u32 slot) (type u8 kind r))
+  (if (= kind 1)
+      (rec-vstate-out (rec-spill-off slot) r)
+      (rec-x86-ctx (rec-form mov.r/m64.r64) r (rec-spill-off slot)))
+  nil)
+
+(defun rec-spill-in (slot kind)
+  "a temporary loaded with spill slot SLOT, a value of KIND"
+  (declare (type u32 slot) (type u8 kind))
+  (if (= kind 1)
+      (rec-vstate-in (rec-spill-off slot))
+      (let ((r (rec-temp)))
+        (declare (type u8 r))
+        (rec-x86-ctx (rec-form mov.r64.r/m64) r (rec-spill-off slot))
+        r)))
+
+(defun rec-x86-spill (form reg slot vvvv)
+  "form FORM (no immediate) with the memory operand spill slot SLOT, where a pool value lies once
+   REC-SPILL-CONST copied it"
+  (declare (type u32 form slot) (type u8 reg vvvv))
+  (rec-emit-m form reg (rec-reg :context) (rec-no-index) 1 (rec-spill-off slot) vvvv 0)
+  nil)
+
+(defun rec-spill-const (slot hi lo)
+  "spill slot SLOT = the 128-bit constant HI:LO, read once from the block's pool through an XMM temporary"
+  (declare (type u32 slot) (type u64 hi lo))
+  (let ((r (rec-vconst-in hi lo)))
+    (declare (type u8 r))
+    (rec-vstate-out (rec-spill-off slot) r)
+    (rec-vtemp-free r +no-reg+))
+  nil)

@@ -59,7 +59,11 @@
   (reserve-data 0 :type (unsigned-byte 64))   ; value loaded by lwarx/ldarx
   (vrsave 0 :type (unsigned-byte 32))
   (exc 0 :type (unsigned-byte 8))       ; pending exception, see util.lisp
-  (fpx 0 :type (unsigned-byte 8)))      ; scratch: flags of the last FP operation (fpu.lisp)
+  (fpx 0 :type (unsigned-byte 8))       ; scratch: flags of the last FP operation (fpu.lisp)
+  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
+  ;; registers, dead at the instruction's end; the interpreter never reads it
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128))))
 
 ;; The registers as docs/norm.md declares them: the struct's slots, the CR's
 ;; fields (CR0 the most significant nibble; CRB the 32 bits in the manual's

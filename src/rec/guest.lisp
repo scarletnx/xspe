@@ -103,7 +103,8 @@
     "GUEST's emitters from PLANS ((name variant...) ...): (values the
      definitions, the native dispatch's cases, the names covered)"
     (let ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil)
-          (*rec-gen-word-type* (rec-word-type guest (getf (guest-context guest) :insn-bytes))))
+          (*rec-gen-word-type* (rec-word-type guest (getf (guest-context guest) :insn-bytes)))
+          (*rec-gen-spill-slots* (rec-spill-slots (getf (guest-context guest) :state))))
       (dolist (x plans)
         (destructuring-bind (name &rest variants) x
           ;; one that isel covers and the map cannot hold says so, with the numbers
@@ -145,6 +146,7 @@
                  *rec-gpr-bytes* ,(getf c :gpr-bytes)
                  *rec-gpr-base* (slot-offset ,state ,(getf c :gpr-slot))
                  *rec-fpr-base* ,(if (getf c :fpr-slot) `(slot-offset ,state ,(getf c :fpr-slot)) 0)
+                 *rec-spill-base* ,(if (> (rec-spill-slots state) 0) `(slot-offset ,state ,(rec-spill-slot state)) 0)
                  *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))
                  *rec-npc-at* (slot-offset ,state ,(getf c :npc-slot))
                  *rec-pc-bytes* ,(getf c :pc-bytes)
