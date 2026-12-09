@@ -362,7 +362,8 @@ the host), so `xcc --native --exe` makes an image of xcc, and `cbcaot` and
 the runtime make that image an xcc of its own. `xcc_self` builds it and has
 it compile the same files again: the second image is the first one's bytes,
 the bootstrap's fixed point (a compiler right about its own C gives the
-same words whichever compiler built it).
+same words whichever compiler built it). `-DXSPE_TOOLS_CC=xcc` builds a
+tree's own xcc and ctil this way ([docs/run.md](../../docs/run.md#the-tools-compiler)).
 
 ## Not done
 

@@ -1,6 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # xcc: C source to the C bitcode of src/isa/cbc (tools/xcc/README.md). Built only
 # with -DXSPE_BUILD_XCC=ON: tests use it to build a program without a toolchain.
-add_executable(xcc main.c pp.c parse.c lower.c util.c)
-set_target_properties(xcc PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_compile_options(xcc PRIVATE -Wall -Wextra -Wno-unused-parameter)
+set(xcc_srcs main.c pp.c parse.c lower.c util.c)
+# XSPE_TOOLS_CC=xcc (cmake/kitcc.cmake): the build's C compiler makes xcc_cc, and xcc_cc the xcc every other
+# step runs (cmake/toolscc.cmake), the bootstrap's second stage
+if(XSPE_TOOLS_CC STREQUAL "xcc")
+    set(xcc_first xcc_cc)
+else()
+    set(xcc_first xcc)
+endif()
+add_executable(${xcc_first} ${xcc_srcs})
+set_target_properties(${xcc_first} PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(${xcc_first} PRIVATE -Wall -Wextra -Wno-unused-parameter)
+if(XSPE_TOOLS_CC STREQUAL "xcc")
+    include(${PROJECT_SOURCE_DIR}/cmake/toolscc.cmake)
+    list(TRANSFORM xcc_srcs PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
+    xspe_tools_cc_program(xcc xcc_cc SRCS ${xcc_srcs})
+endif()

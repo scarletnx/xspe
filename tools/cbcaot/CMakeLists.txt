@@ -25,12 +25,19 @@ set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.l
 set(cbcaot_prefix_cbcaot ${XSPE_PREFIX})
 set(cbcaot_prefix_cbcaot_rt aot)
 set(cbcaot_prefix_cbcaot_lib aot)
+# with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2, the same program by the build's C compiler,
+# lowers cbcaot and its runtimes (tools/ctil/CMakeLists.txt)
+if(XSPE_TOOLS_CC STREQUAL "xcc")
+    set(cbcaot_ctil ctil2)
+else()
+    set(cbcaot_ctil ctil)
+endif()
 foreach(t cbcaot cbcaot_rt cbcaot_lib)
     add_custom_command(OUTPUT ${cbcaot_gen}/${t}.c
         COMMAND ${CMAKE_COMMAND} -E env CTIL_WORKERS=${XSPE_CTIL_WORKERS} XSPE_SEARCH_CACHE=${xspe_search_cache}
-            $<TARGET_FILE:ctil> --emit ${cbcaot_gen}/${t}.c ${xspe_ctil_cache_args} --prefix ${cbcaot_prefix_${t}}
-            ${${t}_lisp}
-        DEPENDS ctil ${${t}_lisp} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+            $<TARGET_FILE:${cbcaot_ctil}> --emit ${cbcaot_gen}/${t}.c ${xspe_ctil_cache_args}
+            --prefix ${cbcaot_prefix_${t}} ${${t}_lisp}
+        DEPENDS ${cbcaot_ctil} ${${t}_lisp} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         COMMENT "ctil: ${t} to C"
         VERBATIM)
 endforeach()

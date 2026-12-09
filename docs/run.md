@@ -5,6 +5,7 @@
 * [Building](#building)
   * [The binary's name](#the-binarys-name)
   * [The kit's compiler](#the-kits-compiler)
+  * [The tools' compiler](#the-tools-compiler)
 * [Usage](#usage)
 * [Mode, time and guest threads](#mode-time-and-guest-threads)
 * [Options of every machine](#options-of-every-machine)
@@ -174,6 +175,42 @@ a build xcc, cbcaot and a second link.
 In a build with `-DXSPE_BUILD_XCC=ON`, `--target kit_cc_report` compiles
 the tree's kit.c with xcc (and cbcaot), clang -O2 and gcc -O2 and compares
 them ([tools/xcc/README.md](../tools/xcc/README.md#the-kit-compile-report)).
+
+### The tools' compiler
+
+`XSPE_TOOLS_CC` chooses what compiles the build's own compilers, `tools/xcc`
+and `tools/ctil` (`cmake/kitcc.cmake`, `cmake/toolscc.cmake`):
+
+| Value | What compiles xcc and ctil |
+|---|---|
+| `cc` (the default) | the build's C compiler (`CMAKE_C_COMPILER`) |
+| `xcc` | xcc: the build's C compiler makes `xcc_cc`, which compiles xcc's C and `tools/xcc/libc` with `--native --exe` into an image of the C bitcode, which `tools/cbcaot` makes an object linked with its runtime (`cbcaot_rt`). ctil: that xcc makes `ctil` and `ctil_moved` from ctil's third stage the same way |
+
+`cc` stays the default until the tools xcc builds are as fast as the build's
+C compiler's, or faster. Today they are not: xcc built by xcc runs about 15
+times the instructions of xcc built by clang -O2 on a kit's C, and ctil built
+by xcc about 12 times those of clang's, so the build's own lowering is that
+much slower: a JVM tree's kit.c takes ctil built by xcc 461 billion
+instructions against 40 billion (22.8 s against 2.3 s here), and its tests'
+PPU plans 764 s against 162 s. The gap is the code `tools/cbcaot` makes of
+the bitcode.
+
+With `xcc` every later step of the build and every test runs the xcc and ctil
+that xcc made (`tools_cc_built` checks it). The bootstrap's own stages stay
+the build's C compiler's: `xcc_cc`, ctil's first two stages, and
+`tools/cbcaot` with its runtimes, which ctil's second stage lowers (the same
+program as the third). ctil built by xcc has no Vulkan backend for its STOKE
+search, which would call the host's Vulkan. The option needs what
+`XSPE_KIT_CC=xcc` needs, and the configure refuses the rest in the same
+words: `XSPE_TOOLS_CC=gcc is not one of: cc (the build's C compiler, ...),
+xcc (tools/xcc and tools/cbcaot)`, `XSPE_TOOLS_CC=xcc needs
+-DXSPE_BUILD_XCC=ON (given OFF)`, and `XSPE_TOOLS_CC=xcc needs tools/cbcaot,
+which builds on x86-64 with the unix resolute; this build is aarch64,
+XSPE_PLATFORM=unix` (`tools_cc_*` in `tests/xcc/kitcc.cmake`).
+
+```sh
+cmake -S . -B build-tools-xcc -G Ninja -DXSPE_BUILD_XCC=ON -DXSPE_TOOLS_CC=xcc && cmake --build build-tools-xcc
+```
 
 ## Usage
 
