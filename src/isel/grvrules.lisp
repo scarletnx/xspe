@@ -167,6 +167,9 @@
         (if (getf host :bool-mask)
             (grv-mask-lambda name)
             (values (grv-kind-lambda name) (grv-kind-prop name :okinds) (grv-kind-prop name :type)))
+      ;; a host that flushes f32 denormals: a float kind's meaning as it computes it (src/isel/ir3.lisp)
+      (when (and (getf host :flush-meaning) (grv-kind-prop name :float))
+        (setq lam (funcall (host-entry host :flush-meaning) lam)))
       (multiple-value-bind (c plan status)
           (if (getf host :spellings)
               (grv-host-cheapest name lam rkind okinds host)
@@ -359,7 +362,7 @@
   (defun grv-dump-host-plans (name host &optional (macro 'define-grv-host-plans))
     "print (MACRO NAME KINDS FUSIONS) of HOST (MACRO: the back end's); DEFINE-GRV-HOST-PLANS (gen 9's) has
      the float kinds' plans too, then the kinds expanded"
-    (let* ((floats (eq macro 'define-grv-host-plans))
+    (let* ((floats (or (eq macro 'define-grv-host-plans) (getf host :floats)))
            (rules (grv-prove-rules)) (kinds (grv-host-kind-plans host floats))
            (fusions (grv-host-fusions host (remove-if (lambda (k) (grv-kind-prop (first k) :float)) kinds)))
            (*print-pretty* nil))

@@ -61,7 +61,8 @@
   (defun ad-form-word (op)
     "the fixed word of form OP (ir3.lisp's tile) and its category: 2 a cat2 of two sources, 1 a cat2 of one,
      3 a cat3 (sources all registers)"
-    (destructuring-bind (name cond) (ir3-tile-emit op)
+    (destructuring-bind (name cond &rest more) (ir3-tile-emit op)
+      (declare (ignore more))
       (let* ((leaf (isa.adreno:ir3-leaf name))
              (chain (isa.adreno::ir3-leaf-prop leaf :chain))
              (cat3 (member "#instruction-cat3" chain :test #'string=))
@@ -87,9 +88,11 @@
 
   (defun ad-emit-call (plan x bind)
     (destructuring-bind (word cat) (ad-form-word (first plan))
-      (let ((refs (mapcar (lambda (s) (ad-ref-form s bind)) (rest plan))))
-        `(ad-form ,word ,cat ,(if (ad-commutative-p (first plan)) 1 0) ,x ,(or (first refs) 0) ,(or (second refs) 0)
-                  ,(or (third refs) 0)))))
+      (destructuring-bind (name cond fl negs) (ir3-tile-emit (first plan))
+        (declare (ignore name cond))
+        (let ((refs (mapcar (lambda (s) (ad-ref-form s bind)) (rest plan))))
+          `(ad-form ,word ,(+ cat (* 4 fl) (* 8 negs)) ,(if (ad-commutative-p (first plan)) 1 0) ,x ,(or (first refs) 0)
+                    ,(or (second refs) 0) ,(or (third refs) 0))))))
 
   (defun ad-pattern-tests (p x)
     "the tests of fusion pattern P on node X, and the leaves' forms -> (values tests leaves inner-form)"
@@ -484,12 +487,13 @@
   (declare (type u32 x))
   (aref *ad-reg* (aref *ad-alias* x)))
 
-(defun ad-form (word cat comm x r0 r1 r2)
-  "node X by an ir3 form: its fixed WORD, its category CAT (2 a cat2 of two sources, 1 of one, 3 a cat3),
-   COMM 1 when its sources commute, the operands R0 R1 R2"
-  (declare (type u64 word r0 r1 r2) (type u32 cat comm x))
-  (let ((d (ad-dst x)))
-    (declare (type u32 d))
+(defun ad-form (word kind comm x r0 r1 r2)
+  "node X by an ir3 form: its fixed WORD; KIND its category (bits 0-1: 2 a cat2 of two sources, 1 of one, 3 a
+   cat3), bit 2 a float form (no immediate: ir3 reads one as no f32), bits 3-5 its sources' (neg); COMM 1 when its
+   sources commute, the operands R0 R1 R2"
+  (declare (type u64 word r0 r1 r2) (type u32 kind comm x))
+  (let ((d (ad-dst x)) (cat (logand kind 3)) (fl (logand (ash kind -2) 1)) (negs (ash kind -3)))
+    (declare (type u32 d cat fl negs))
     (cond
       ((= cat 3)
        (let ((a (ad-in-reg r0)) (b (ad-in-reg r1)) (c (ad-in-reg r2)))
@@ -499,21 +503,25 @@
            (ad-read ca) (ad-read cb) (ad-read cc)
            (ad-write d 4)
            (ad-put (logior word (ash d 32) (isa.adreno:ir3-encode "#cat3-src-gpr" :src ca) (ash cb 47)
-                           (ash (isa.adreno:ir3-encode "#cat3-src-gpr" :src cc) 16))))
+                           (ash (isa.adreno:ir3-encode "#cat3-src-gpr" :src cc) 16)
+                           (if (/= (logand negs 1) 0) (ash 1 14) 0) (if (/= (logand negs 2) 0) (ash 1 30) 0)
+                           (if (/= (logand negs 4) 0) (ash 1 31) 0))))
          (ad-free-tmp c r2) (ad-free-tmp b r1) (ad-free-tmp a r0)))
       ((= cat 1)
-       (let ((s (ad-src16 r0 0)))
-         (declare (type u64 s))
+       (let* ((a (if (= fl 1) (ad-in-reg r0) r0)) (s (logior (ad-src16 a 0) (if (/= (logand negs 1) 0) (ash 1 14) 0))))
+         (declare (type u64 a s))
          (ad-write d 4)
-         (ad-put (logior word (ash d 32) s))))
+         (ad-put (logior word (ash d 32) s))
+         (ad-free-tmp a r0)))
       (t
        (let ((a r0) (b r1))
          (declare (type u64 a b))
          ;; an immediate only second: a commutative form's sources swapped; a 32-bit one in a register
          (when (and (= (ad-imm-ref-p a) 1) (= (ad-imm-ref-p b) 0) (= comm 1)) (setq a r1 b r0))
          (let* ((ta (if (= (ad-imm-ref-p a) 1) (ad-in-reg a) a))
-                (tb (if (and (= (ad-imm-ref-p b) 1) (= (ad-imm11-p (ad-imm-value b)) 0)) (ad-in-reg b) b))
-                (s1 (ad-src16 ta 0)) (s2 (ad-src16 tb 1)))
+                (tb (if (and (= (ad-imm-ref-p b) 1) (or (= fl 1) (= (ad-imm11-p (ad-imm-value b)) 0))) (ad-in-reg b) b))
+                (s1 (logior (ad-src16 ta 0) (if (/= (logand negs 1) 0) (ash 1 14) 0)))
+                (s2 (logior (ad-src16 tb (- 1 fl)) (if (/= (logand negs 2) 0) (ash 1 14) 0))))
            (declare (type u64 ta tb s1 s2))
            (ad-write d 4)
            (ad-put (logior word (ash d 32) s1 (ash s2 16)))
@@ -891,9 +899,6 @@
   "the graph (its roots given) as an ir3 compute program in *AD-CODE* -> its instructions, or 0 (*GRVADRENO-WHY*)"
   (setq *ad-why* 0)
   (grv-dead)
-  (dotimes (x *grv-n*)
-    (when (and (grv-live-p x) (= (aref *grv-kind-float* (aref *grv-kind* x)) 1)) (ad-refuse 1)
-      (setq *grvadreno-why-kind* (aref *grv-kind* x))))
   (ad-outs)
   (grv-uniform)
   (ad-fuse)

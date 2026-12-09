@@ -13,13 +13,34 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ir3-expand (x)
+    "X with alu.lisp's own macros (IR3-FRES, IR3-FIN, IR3-FMIN ...) expanded, the core's vocabulary kept as the
+     kinds' meanings spell it"
+    (cond ((atom x) x)
+          ((and (symbolp (car x)) (eq (symbol-package (car x)) (find-package :isa.adreno)) (macro-function (car x)))
+           (ir3-expand (macroexpand-1 x)))
+          (t (cons (ir3-expand (car x)) (mapcar #'ir3-expand (cdr x))))))
+
+  (defun ir3-simplify (x)
+    "X with each one-binding LET of a symbol substituted and each IF on (= K1 K2) of constants taken: what (sat) 0
+     leaves of alu.lisp's IR3-FRES"
+    (cond ((atom x) x)
+          ((and (eq (car x) 'let) (= (length (second x)) 1) (symbolp (first (first (second x)))) (= (length x) 3))
+           (let ((v (first (first (second x)))) (e (ir3-simplify (second (first (second x))))))
+             (ir3-simplify (subst e v (third x)))))
+          ((and (eq (car x) 'if) (consp (second x)) (eq (car (second x)) '=)
+                (integerp (second (second x))) (integerp (third (second x))))
+           (ir3-simplify (if (= (second (second x)) (third (second x))) (third x) (fourth x))))
+          (t (cons (ir3-simplify (car x)) (ir3-simplify (cdr x))))))
+
   (defun ir3-tile (spec)
     "the tile of SPEC (an entry of *IR3-TILE-SPECS*)"
-    (destructuring-bind (op name cond rkind okinds &key (cost 1)) spec
-      (declare (ignore cost))
+    (destructuring-bind (op name cond rkind okinds &key (cost 1) float mods) spec
+      (declare (ignore cost float))
       (let* ((sem (or (isa.adreno:find-ir3-sem name 32) (error "ir3.lisp: no semantics of ~A at 32 bits" name)))
              (params (subseq '(s0 s1 s2) 0 (length okinds)))
-             (body (ir3-cond-select (isa.adreno:ir3-sem-form sem :srcs params :sat 0 :cond (or cond 0))))
+             (body (ir3-simplify (ir3-expand
+                    (ir3-cond-select (isa.adreno:ir3-sem-form sem :srcs params :mods mods :sat 0 :cond (or cond 0))))))
              ;; a bool operand is 0 or 1: sel.b32's test of not zero is grv's (= c 1); a bool's result its b2i
              (body (if (string= op "sel.b32") '(if (= s1 1) s0 s2) body)))
         (list :op op :rkind rkind :params params :okinds okinds
@@ -35,6 +56,31 @@
     (declare (ignore kind))
     (or (getf (nthcdr 5 (assoc op *ir3-tile-specs* :test #'string=)) :cost) 1))
 
+  ;; A float kind's meaning on a host that flushes f32 denormals (Liz's (a), 09/12): each float primitive's
+  ;; operands read as alu.lisp's IR3-FIN reads them (FDAZ) and its result written as IR3-FOUT writes it (FFTZ),
+  ;; so a kind's plan is proved against what the hardware computes. Comparisons and conversions to integers take
+  ;; the operands' flush alone.
+  ;; each float primitive: whether its result is a float (flushed), and which of its arguments after the format
+  ;; are float values (flushed); a rounding mode, an integer or a bound is as it is
+  (defparameter *ir3-float-prims*
+    '((fadd t 1 2) (fsub t 1 2) (fmul t 1 2) (fdiv t 1 2) (ffma t 1 2 3) (fsqrt t 1) (fminnum t 0 1) (fmaxnum t 0 1)
+      (fround-int t 1) (fexp2 t 0) (flog2 t 0) (fsin t 0) (fcos t 0) (fpow t 0 1) (int-to-f t)
+      (flt nil 0 1) (fle nil 0 1) (feq nil 0 1) (funord nil 0 1) (fcvt-to-int nil 1)))
+
+  (defun ir3-flush-form (x)
+    (let ((p (and (consp x) (assoc (car x) *ir3-float-prims*))))
+      (cond ((atom x) x)
+            (p (let* ((fmt (second x))
+                      (args (loop for a in (cddr x) for i from 0
+                                  collect (if (member i (cddr p)) `(fdaz ,fmt ,(ir3-flush-form a)) (ir3-flush-form a))))
+                      (call `(,(car x) ,fmt ,@args)))
+                 (if (second p) `(fftz ,fmt ,call) call)))
+            (t (cons (ir3-flush-form (car x)) (mapcar #'ir3-flush-form (cdr x)))))))
+
+  (defun ir3-flush-meaning (lam)
+    "the meaning LAM ((lambda params body)) of a float kind as a host that flushes f32 denormals computes it"
+    (list (first lam) (second lam) (ir3-flush-form (third lam))))
+
   (defun ir3-leaf-p (expr kind leaves)
     (or (and (eq kind :u32) (or (member expr leaves) (integerp expr)))
         (and (eq kind :bool) (or (member expr leaves) (eql expr 0) (eql expr 1)))))
@@ -43,4 +89,5 @@
     (if (eq kind :u32) `(wrap 32 ,x) x))
 
   (define-isel-host :ir3-scalar
-    :tiles ir3-tiles :leaf-p ir3-leaf-p :cost ir3-tile-cost :operand ir3-operand-value :partial t :expand t))
+    :tiles ir3-tiles :leaf-p ir3-leaf-p :cost ir3-tile-cost :operand ir3-operand-value :partial t :expand t
+    :floats t :flush-meaning ir3-flush-meaning))
