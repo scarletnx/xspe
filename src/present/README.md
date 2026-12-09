@@ -9,7 +9,9 @@ dx12hosts.lisp, dx12shader.lisp and dx12frame.lisp. On Metal 4,
 `-DXSPE_GPU=mtl`, it is
 mtlpkg.lisp, mtlhosts.lisp, mtlshade.lisp, state.lisp, mtlstate.lisp, common.lisp
 and mtlframe.lisp. On the CPU, `-DXSPE_GPU=sw`, it is swpkg.lisp, vdhosts.lisp,
-swframe.lisp, swshade.lisp and swraster.lisp: "On the CPU" below.)
+swframe.lisp, swshade.lisp and swraster.lisp: "On the CPU" below. On an Adreno,
+`-DXSPE_GPU=adreno`, the same with a8hosts.lisp in vdhosts.lisp's place: the
+pictures through KGSL, src/isa/adreno/README.md, "The Adreno screen".)
 
 The presenter draws what the abstract graphics state says
 (`src/core/gfx.lisp`, [docs/gfx.md](../../docs/gfx.md)), whatever GPU
