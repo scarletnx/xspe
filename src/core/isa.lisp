@@ -36,6 +36,13 @@
 ;;;; F as a register field under the assumption that the mode is 0, and
 ;;;; tries each register it may name (src/isel/guest.lisp).
 ;;;;
+;;;; A specifier whose mode and register are two fields (the 680x0's em and
+;;;; er) is declared by its mode field: (m :mode-of f :modes (k ...))
+;;;; says that field M is the addressing mode of register field F, and
+;;;; that in each mode K the body uses F as a register (the 680x0's Dn and
+;;;; An). Instruction selection plans F as a register field under each
+;;;; mode K, and guards the plan with (= m k).
+;;;;
 ;;;; (define-executor ppu-execute ppu :illegal ppu-illegal) defines
 ;;;; (ppu-execute cpu insn), which decodes insn and runs its semantics; and
 ;;;; (define-decoder ppu-decode ppu) defines (ppu-decode insn) -> the insn's
@@ -224,7 +231,15 @@
      field of ISA (DEFSPECIFIERS), or nil"
     (let ((s (find (symbol-name field) (gethash (isa-key isa) *specifiers*)
                    :key (lambda (x) (symbol-name (car x))) :test #'string=)))
-      (and s (values (getf (cdr s) :reg) (getf (cdr s) :mode)))))
+      (and s (getf (cdr s) :reg) (values (getf (cdr s) :reg) (getf (cdr s) :mode)))))
+
+  (defun find-mode-field (isa field)
+    "-> the name of the register field whose addressing mode FIELD is, and
+     the modes in which it is a register, when FIELD is a mode field of
+     ISA (DEFSPECIFIERS' :mode-of); else nil"
+    (let ((s (find (symbol-name field) (gethash (isa-key isa) *specifiers*)
+                   :key (lambda (x) (symbol-name (car x))) :test #'string=)))
+      (and s (getf (cdr s) :mode-of) (values (getf (cdr s) :mode-of) (getf (cdr s) :modes)))))
 
   (defun isa-key (isa)
     "the symbol the ISA's declarations are kept under: its state type when
@@ -272,10 +287,13 @@
   `(macrolet ((%isa () '',isa)) ,@body))
 
 (defmacro defspecifiers (state &rest specs)
-  "declare STATE's operand specifier fields (the header): (f :reg r :mode m) ..."
+  "declare STATE's operand specifier fields (the header): (f :reg r :mode m)
+   or (m :mode-of f :modes (k ...)) ..."
   (dolist (x specs)
-    (unless (and (integerp (getf (cdr x) :reg)) (integerp (getf (cdr x) :mode)))
-      (error "DEFSPECIFIERS ~S: ~S needs :reg and :mode bits" state x)))
+    (unless (or (and (integerp (getf (cdr x) :reg)) (integerp (getf (cdr x) :mode)))
+                (and (symbolp (getf (cdr x) :mode-of)) (getf (cdr x) :mode-of)
+                     (consp (getf (cdr x) :modes)) (every #'integerp (getf (cdr x) :modes))))
+      (error "DEFSPECIFIERS ~S: ~S needs :reg and :mode bits, or :mode-of a field and :modes" state x)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',state *specifiers*) ',specs)
      ',state))

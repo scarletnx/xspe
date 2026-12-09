@@ -198,6 +198,12 @@
                       (dolist (b (second x))
                         (when (consp b) (dolist (init (cdr b)) (walk init w))))
                       (dolist (f (cddr x)) (walk f w)))
+                     ;; a MACROLET: each definition's body and its own body, a definition
+                     ;; no call (the 680x0's WITH-EA defines %EA-FIELDS, a global macro too)
+                     ((eq (car x) 'macrolet)
+                      (dolist (d (second x))
+                        (when (consp d) (dolist (f (cddr d)) (walk f w))))
+                      (dolist (f (cddr x)) (walk f w)))
                      ((member (car x) '(dotimes dolist))
                       (when (consp (second x))
                         (dolist (e (cdr (second x))) (walk e w)))

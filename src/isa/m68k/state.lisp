@@ -192,6 +192,12 @@
 
 (defcontrol m68k :pc (m68k-pc cpu) :npc (m68k-npc cpu) :addr-width 32 :insn-bytes :variable :rel-base :pc)
 
+;; a general operand's mode and register are two fields (gen/opcodes.lisp):
+;; em and er, and MOVE's destination dm and dr. In mode 0 (Dn) and mode 1
+;; (An) the register field is the register (ea.lisp, WITH-EA); MOVE's
+;; destination has no An mode (MOVEA is its own instruction)
+(defspecifiers m68k (em :mode-of er :modes (0 1)) (dm :mode-of dr :modes (0)))
+
 ;;; ---- exceptions --------------------------------------------------------------------
 ;;;
 ;;; docs/norm.md, topic 3, with the kinds of the 680x0 beyond the standard

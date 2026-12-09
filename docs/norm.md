@@ -167,6 +167,17 @@ guard `(< dd 8)`, and tries each register the field may name (a guard
 `(/= dd 7)` where R7, the PC, differs). A field with no mode bits is a
 plain register field whose values are all tried.
 
+A specifier whose mode and register are two fields, as the 680x0 draws
+its effective address (Mode, Register), is declared by its mode field:
+`(defspecifiers m68k (em :mode-of er :modes (0 1)) (dm :mode-of dr
+:modes (0)))`. In each listed mode the body reads and writes the
+register field as a register, `(reg d er)` in mode 0 and `(reg a er)`
+in mode 1 (the 680x0's `with-ea`, as the PDP-11's `with-operand`, binds
+a `macrolet` that names the fields). isel plans the instruction under
+each listed mode, with the guard `(= em 0)` or `(= em 1)`, and the
+proof keeps the mode fixed and the register fields free. Another mode
+has no plan: the recompiler runs it in the interpreter.
+
 ### Reading and writing
 
 | Form | Expands to | Notes |

@@ -35,7 +35,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(guest-register-fields guest-register-specials guest-flag-field-p guest-assumptions
+  (export '(guest-register-fields guest-register-specials guest-flag-field-p guest-mode-field-p guest-assumptions
             guest-variant-assumptions guest-combined-assumptions guest-writes guest-guards field-position
             merge-field-writes
             guest-uwidth-leaf guest-scratch-registers static-uwidth-leaf static-unchanged lane-write lane-map
@@ -160,28 +160,48 @@
                                          :test #'string=)
                       #'string<)))))
 
+  (defun guest-mode-field-p (insn f)
+    "is field F of INSN the addressing mode of one of its register fields (DEFSPECIFIERS' :mode-of)?"
+    (and (find-mode-field (insn-isa insn) f)
+         (find (find-mode-field (insn-isa insn) f) (insn-fields insn)
+               :key (lambda (x) (symbol-name (first x))) :test #'string=)
+         t))
+
+  (defun guest-mode-field-modes (insn f)
+    "the modes of mode field F of INSN in which its register field is a register"
+    (nth-value 1 (find-mode-field (insn-isa insn) f)))
+
   (defun guest-assumptions (insn)
     "the base assumptions ((field . value) ...), in INSN's field order: a
      register field its value (the place of its name among the ISA's
-     register field names, from 1), a flag field 0"
+     register field names, from 1), a flag field 0, a mode field its first
+     register mode"
     (let ((regs (guest-register-fields insn)) (names (register-field-names (insn-isa insn))))
       (loop for f in (insn-fields insn)
             when (member (first f) regs)
               collect (cons (first f) (1+ (position (symbol-name (first f)) names :test #'string=)))
-            else when (guest-flag-field-p insn (first f)) collect (cons (first f) 0))))
+            else when (guest-flag-field-p insn (first f)) collect (cons (first f) 0)
+            else when (guest-mode-field-p insn (first f))
+                   collect (cons (first f) (first (guest-mode-field-modes insn (first f)))))))
 
   (defun guest-variant-assumptions (insn)
     "the assumptions plans are made under: the base ones, and each with one
      field changed (a flag field set, a register field set to each special
-     constant it tests, e.g. 0 for PowerPC (RA|0) or 31 for A64 XZR)"
+     constant it tests, e.g. 0 for PowerPC (RA|0) or 31 for A64 XZR, a mode
+     field set to each other mode of its register field: the 680x0's An)"
     (let ((base (guest-assumptions insn))
           (specials (guest-register-specials insn)))
       (cons base
             (loop for a in base
-                  append (if (guest-flag-field-p insn (car a))
-                             (list (cons (cons (car a) 1) (remove a base)))
-                             (loop for k in (cdr (assoc (car a) specials))
-                                   collect (cons (cons (car a) k) (remove a base))))))))
+                  append (cond ((guest-flag-field-p insn (car a))
+                                (list (cons (cons (car a) 1) (remove a base))))
+                               ((guest-mode-field-p insn (car a))
+                                (loop for k in (guest-mode-field-modes insn (car a))
+                                      unless (= k (cdr a))
+                                        collect (cons (cons (car a) k) (remove a base))))
+                               (t
+                                (loop for k in (cdr (assoc (car a) specials))
+                                      collect (cons (cons (car a) k) (remove a base)))))))))
 
   (defun guest-combined-assumptions (base changes most &optional named)
     "BASE with every set of 2 to MOST of CHANGES ((field . value) ...) at once, no two on one field, and with
@@ -257,9 +277,11 @@
      of the instruction and the assumptions) is what the assumptions BASE
      gave: each assumption is changed in turn (a flag to its other value, a
      register field to each special constant it tests and to each other
-     register field, a special constant to a fresh non-special register), and
-     one that changes the writes becomes a guard: (= rc 0), (/= ra 0),
-     (/= rd 31), (/= ra rt), (= ra 0), (= rd 31)"
+     register field, a special constant to a fresh non-special register, a
+     mode field to each other mode), and one that changes the writes becomes
+     a guard: (= rc 0), (/= ra 0), (/= rd 31), (/= ra rt), (= ra 0),
+     (= rd 31), (= em 1). A mode field is no register: no register field is
+     tried at its value"
     (let ((w0 (funcall writes insn base))
           (specials (guest-register-specials insn))
           (guards nil))
@@ -271,6 +293,11 @@
                                (alpha-equal (funcall writes insn (cons (cons f alt) (remove a base))) w0))
                      (push guard guards))))
             (cond ((guest-flag-field-p insn f) (try (- 1 v) `(= ,f ,v)))
+                  ;; a mode field: each other mode of its width
+                  ((guest-mode-field-p insn f)
+                   (let ((w (third (find f (insn-fields insn) :key #'first))))
+                     (dotimes (k (ash 1 w))
+                       (unless (= k v) (try k `(= ,f ,v))))))
                   ;; an operand specifier: its mode 0, and each other
                   ;; register its low bits can name (the PDP-11's R7, the PC)
                   ((find-specifier (insn-isa insn) f)
@@ -280,7 +307,8 @@
                      (dotimes (k n)
                        (unless (= k v)
                          (let ((b (find-if (lambda (b) (and (not (eq b a)) (= (cdr b) k)
-                                                            (not (guest-flag-field-p insn (car b)))))
+                                                            (not (guest-flag-field-p insn (car b)))
+                                                            (not (guest-mode-field-p insn (car b)))))
                                            base)))
                            (try k (cond ((null b) `(/= ,f ,k))
                                         ((string< (symbol-name f) (symbol-name (car b))) `(/= ,f ,(car b)))
@@ -294,7 +322,8 @@
                    (dolist (k ks) (try k `(/= ,f ,k)))
                    (dolist (b base)
                      (let ((bks (cdr (assoc (car b) specials))))
-                       (unless (or (eq b a) (guest-flag-field-p insn (car b)) (member (cdr b) bks))
+                       (unless (or (eq b a) (guest-flag-field-p insn (car b)) (guest-mode-field-p insn (car b))
+                                   (member (cdr b) bks))
                          (try (cdr b) (if (string< (symbol-name f) (symbol-name (car b)))
                                           `(/= ,f ,(car b))
                                           `(/= ,(car b) ,f)))))))))))))
