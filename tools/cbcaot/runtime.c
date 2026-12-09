@@ -5,7 +5,8 @@
  * 32-bit word per code word naming the block that starts there, a thunk per exported function and the
  * image's home, a page-aligned block of .bss where its exported objects have their names. Here the words
  * are put at their base (the native memory mode: an address of the bitcode is the host's) in one memory
- * mapped there and over the home, so the host and the bitcode read and write the same bytes, before main;
+ * mapped there and over the home, so the host and the bitcode read and write the same bytes, before main (a
+ * fork's child takes a copy of its own, fork_child);
  * a block is found and run (a function (state, membase), membase 0 as the wide space's base is), each host
  * thread gets a slot (a state of runtime.lisp's), and a thunk's call runs its function there.
  *
@@ -152,6 +153,26 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 	return 0;
 }
 
+/* the image's memory, made executable where a host may call into it (load) */
+static int image_memfd(void)
+{
+	int fd;
+
+#if defined(MFD_EXEC)
+	/* the code's pages become executable when a host may call into them (ways_in); a kernel older than
+	 * MFD_EXEC refuses the flag with EINVAL and makes every memfd executable */
+	if (cbc_aot_fns[0] != 0) {
+		fd = memfd_create("cbcaot-image", MFD_CLOEXEC | MFD_EXEC);
+		if (fd < 0 && errno == EINVAL)
+			fd = memfd_create("cbcaot-image", MFD_CLOEXEC);
+		return fd;
+	}
+#endif
+	return memfd_create("cbcaot-image", MFD_CLOEXEC);
+}
+
+static void fork_child(void);
+
 static void load(void)
 {
 	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
@@ -164,16 +185,7 @@ static void load(void)
 #elif defined(MAP_EXCL)
 	flags |= MAP_FIXED | MAP_EXCL;
 #endif
-#if defined(MFD_EXEC)
-	/* the code's pages become executable when a host may call into them (ways_in); a kernel older than
-	 * MFD_EXEC refuses the flag with EINVAL and makes every memfd executable */
-	if (cbc_aot_fns[0] != 0) {
-		fd = memfd_create("cbcaot-image", MFD_CLOEXEC | MFD_EXEC);
-		if (fd < 0 && errno == EINVAL)
-			fd = memfd_create("cbcaot-image", MFD_CLOEXEC);
-	} else
-#endif
-		fd = memfd_create("cbcaot-image", MFD_CLOEXEC);
+	fd = image_memfd();
 	if (fd < 0 || ftruncate(fd, (off_t)size) != 0) {
 		fprintf(stderr, "cbcaot: the image's memory of 0x%" PRIx64 " bytes: %s\n", size, strerror(errno));
 		if (fd >= 0)
@@ -200,7 +212,56 @@ static void load(void)
 	memcpy(m, cbc_aot_image, (size_t)(8 * words));
 	if (ways_in(base, base + size, flags & ~MAP_SHARED) != 0)
 		return;
+	if (pthread_atfork(NULL, NULL, fork_child) != 0) {
+		fprintf(stderr, "cbcaot: no handler for a fork's child (pthread_atfork): a child would share the image's "
+			"memory with its parent\n");
+		return;
+	}
 	load_status = 0;
+}
+
+/* A fork's child: the image's memory is one shared mapping, under the base and over the home, so a child and
+ * its parent would write the same objects. The child takes a memory of its own with the bytes it has now,
+ * under both views, the code's pages executable again as ways_in left them; when it cannot, it says why and
+ * ends, as running on would change its parent's objects. */
+static void fork_child(void)
+{
+	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
+	uint64_t page = 4096, size = (8 * words + bss + page - 1) & ~(page - 1), done = 0;
+	uint64_t code = (8 * cbc_aot_desc[3] + page - 1) & ~(page - 1);
+	const char *why = NULL;
+	int fd;
+
+	if (load_status != 0)
+		return;
+	fd = image_memfd();
+	if (fd < 0 || ftruncate(fd, (off_t)size) != 0)
+		why = "a memory for the image";
+	while (!why && done < size) {
+		ssize_t n = pwrite(fd, (const uint8_t *)(uintptr_t)base + done, (size_t)(size - done), (off_t)done);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			why = "the image's bytes copied";
+		else
+			done += (uint64_t)n;
+	}
+	if (!why && mmap((void *)(uintptr_t)base, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0)
+	    != (void *)(uintptr_t)base)
+		why = "the image's own memory at its base";
+	if (!why && mmap(cbc_aot_home, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) !=
+	    (void *)cbc_aot_home)
+		why = "the image's own memory over its home";
+	if (!why && cbc_aot_fns[0] != 0 && mprotect((void *)(uintptr_t)base, (size_t)code, PROT_READ | PROT_EXEC) != 0)
+		why = "the image's code executable again";
+	if (fd >= 0)
+		close(fd);
+	if (why) {
+		fprintf(stderr, "cbcaot: a fork's child, pid %ld, gets no %s (%s): it would share the image's memory "
+			"with its parent, and ends\n", (long)getpid(), why, strerror(errno));
+		_exit(127);
+	}
 }
 
 /* the image in place before main: the host may read one of its objects before it calls a function */
