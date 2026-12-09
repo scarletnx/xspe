@@ -1455,6 +1455,23 @@
   (defvar *rec-gen-word-type* 'u32
     "the type of the instruction word of the guest GEN-EMITTER writes for (REC-WORD-TYPE)")
 
+  (defun gen-native-test (fn insn variants)
+    "(FN insn) for INSN's VARIANTS: true when the guards of one that fits
+     hold, the test by which (P-NATIVE insn emit) picks a variant
+     (GEN-EMITTER), with nothing emitted and no register counted"
+    (let ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn)))
+      `(defun ,fn (insn)
+         (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
+         (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
+               ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields))
+           (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
+                    (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
+           (cond
+             ,@(loop for v in variants
+                     when (variant-fits-p v)
+                       collect `((and ,@(mapcar #'gen-guard (remove-if #'isel::seed-guard-p (second v)))) t))
+             (t nil))))))
+
   (defun gen-emitter (fn insn variants)
     "(FN insn emit) for INSN's VARIANTS ((cost guards writes assume) ...):
      the first whose guards hold emits (EMIT) or counts its registers -> t;
