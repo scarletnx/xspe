@@ -142,7 +142,7 @@
                        (unless (logbitp (+ (* 8 mode) reg) (ea-category-mask kind)) (fail))
                        (if (char= place #\d)
                            (progn (field "dm" mode) (field "dr" reg))
-                           (field "ea" (+ (* 8 mode) reg)))
+                           (progn (field "em" mode) (field "er" reg)))
                        (more ws)))
                     ((char= kind #\D)
                      (unless (asm-reg op :d) (fail))

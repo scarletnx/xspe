@@ -13,8 +13,8 @@
 ;;;; which (loc-read sz loc) and (loc-write sz loc v) then read and write,
 ;;;; so that a read-modify-write instruction computes its address once.
 ;;;; (with-ea (loc field bytes) body) binds LOC for the general operand in
-;;;; FIELD (ea, or MOVE's destination (dest-ea)), BYTES the operand's size
-;;;; (1 2 4, or 8 12 for the FPU's).
+;;;; FIELD (ea: the fields em and er; MOVE's destination dest-ea: dm and
+;;;; dr), BYTES the operand's size (1 2 4, or 8 12 for the FPU's).
 ;;;;
 ;;;; The modes [M68000PM] table 2-4:
 ;;;;   0 Dn  1 An  2 (An)  3 (An)+  4 -(An)  5 (d16,An)  6 (d8,An,Xn) / full
@@ -105,20 +105,50 @@
                 (make-loc 3 (if (= bytes 1) (+ at 1) at))))
            (t (progn (raise :illegal) 0)))))))
 
-;; the general operand in FIELD: EA (bits 5-0, mode then register) or
-;; DEST-EA (MOVE's bits 11-6, register then mode)
-(defmacro with-ea ((loc field bytes) &body body)
-  (multiple-value-bind (mode r)
-      (if (eq field 'dest-ea) (values 'dm 'dr) (values `(bit-field ,field 3 3) `(bit-field ,field 0 3)))
-    `(let ((,loc (mcall ea ,mode ,r ,bytes)))
-       (exit-if-raised)
-       ,@body)))
+;; The LOC of an operand that WITH-EA bound from fields knows them: in mode
+;; 0 (Dn) and mode 1 (An) the register is the register field itself
+;; ((reg d er), (reg a er)), and the mode is the mode field. Instruction
+;; selection then sees a register field in those modes (DEFSPECIFIERS
+;; below; src/isel/guest.lisp, the mode fields), as the PDP-11's
+;; WITH-OPERAND gives it its ss and dd.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ea-fields (env)
+    "the LOCs WITH-EA bound around ENV from fields: ((loc mode-field . register-field) ...)"
+    (let ((x (macroexpand-1 '(%ea-fields) env)))
+      (if (and (consp x) (eq (car x) 'quote)) (second x) nil))))
+
+(defmacro %ea-fields () ''())
+
+;; LOC's kind (bits 33-32), and the register of a kind 0 or 1
+(defmacro loc-kind-of (loc &environment env)
+  (let ((f (cdr (assoc loc (ea-fields env)))))
+    (if f `(if (< ,(car f) 2) ,(car f) (loc-kind ,loc)) `(loc-kind ,loc))))
+
+(defmacro loc-rn (loc &environment env)
+  (let ((f (cdr (assoc loc (ea-fields env)))))
+    (if f (cdr f) `(wrap 3 ,loc))))
+
+;; the general operand in FIELD: EA (the fields em and er, mode then
+;; register), DEST-EA (MOVE's dm and dr, register then mode), or a 6-bit
+;; form, mode then register (ABCD's (logior #o40 ay)). Modes 0 and 1 make
+;; no call: their LOC is the register's.
+(defmacro with-ea ((loc field bytes) &body body &environment env)
+  (case field
+    ((ea dest-ea)
+     (multiple-value-bind (mode r) (if (eq field 'ea) (values 'em 'er) (values 'dm 'dr))
+       `(let ((,loc (if (< ,mode 2) (make-loc ,mode ,r) (mcall ea ,mode ,r ,bytes))))
+          (when (>= ,mode 2) (exit-if-raised))
+          (macrolet ((%ea-fields () '',(acons loc (cons mode r) (remove loc (ea-fields env) :key #'car))))
+            ,@body))))
+    (t `(let ((,loc (mcall ea (bit-field ,field 3 3) (bit-field ,field 0 3) ,bytes)))
+          (exit-if-raised)
+          ,@body))))
 
 ;; the SZ-bit value at LOC
 (defmacro loc-read (sz loc)
-  `(case (loc-kind ,loc)
-     (0 (wrap ,sz (reg d (wrap 3 ,loc))))
-     (1 (wrap ,sz (reg a (wrap 3 ,loc))))
+  `(case (loc-kind-of ,loc)
+     (0 (wrap ,sz (reg d (loc-rn ,loc))))
+     (1 (wrap ,sz (reg a (loc-rn ,loc))))
      (2 (rd ,sz (loc-val ,loc)))
      (t (rd-fc ,sz (loc-val ,loc) (prog-fc)))))
 
@@ -126,9 +156,9 @@
 ;; address register takes 32 bits (the instructions that write An extend
 ;; first); program space is not writable (the categories exclude it)
 (defmacro loc-write (sz loc v)
-  `(case (loc-kind ,loc)
-     (0 (set-reg-ext d (wrap 3 ,loc) ,sz ,v :keep))
-     (1 (set-reg a (wrap 3 ,loc) (wrap 32 ,v)))
+  `(case (loc-kind-of ,loc)
+     (0 (set-reg-ext d (loc-rn ,loc) ,sz ,v :keep))
+     (1 (set-reg a (loc-rn ,loc) (wrap 32 ,v)))
      (t (wr ,sz (loc-val ,loc) ,v))))
 
 ;; the address of a control mode operand (LEA, PEA, JMP, JSR, MOVEM ...)

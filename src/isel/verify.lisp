@@ -395,9 +395,10 @@
     (let* ((isa (insn-isa insn))
            (gpr (gpr-file isa)) (gname (core::rf-name gpr)) (gw (state-width isa gname))
            ;; an ISA without register fields (the 6502's A, X, Y): its whole file
+           ;; at most the file's last register: the 680x0's 7 register field names and its 8 data registers
            (nregs (or registers
                       (if (register-field-names isa)
-                          (1+ (length (register-field-names isa)))
+                          (min (1+ (length (register-field-names isa))) (1- (core::rf-count gpr)))
                           (1- (core::rf-count gpr)))))
            (zero (core::rf-zero gpr))
            (fixed-gprs (loop for (target . nil) in plans

@@ -25,16 +25,16 @@
              (:doc ,doc)
              (let ((num ,(if (eq name name-d) '(reg d dx) '(wrap 8 (next-word)))))
                (with-ea (loc ea 1)
-                 (let* ((sz (if (= (loc-kind loc) 0) 32 8))
+                 (let* ((sz (if (= (loc-kind-of loc) 0) 32 8))
                         (bit (logand num (- sz 1)))
-                        (v (if (= sz 32) (reg d (wrap 3 loc)) (loc-read 8 loc))))
+                        (v (if (= sz 32) (reg d (loc-rn loc)) (loc-read 8 loc))))
                    (set-reg-field sr z (- 1 (bit-at v bit)))
                    ,@(when op
                        `((let ((r ,(ecase op
                                      (:chg '(logxor v (ash 1 bit)))
                                      (:clr '(logand v (lognot (ash 1 bit))))
                                      (:set '(logior v (ash 1 bit))))))
-                           (if (= sz 32) (set-reg d (wrap 3 loc) (wrap 32 r)) (loc-write 8 loc (wrap 8 r)))))))))))
+                           (if (= sz 32) (set-reg d (loc-rn loc) (wrap 32 r)) (loc-write 8 loc (wrap 8 r)))))))))))
         (list name-d name-i))))
 
 (def-bitop btst.d.ea btst.i.ea nil "BTST: Z <- not the bit")
@@ -64,9 +64,9 @@
     `(let ((,off (bf-offset)) (,w (bf-width)))
        (feature-case
          (:full-ext
-          (if (= (bit-field ea 3 3) 0)
+          (if (= em 0)
               ;; Dn: the field from bit 31 - offset down, wrapping
-              (let* ((rn (bit-field ea 0 3))
+              (let* ((rn er)
                      (rot (rotl 32 (reg d rn) (wrap 5 ,off)))
                      (,old (ash rot (- (- 32 ,w)))))
                 ,@body
