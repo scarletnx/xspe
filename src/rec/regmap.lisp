@@ -66,10 +66,16 @@
 
   (defparameter *i386-gpr-names* '("EAX" "ECX" "EDX" "EBX" "ESP" "EBP" "ESI" "EDI"))
 
+  (defparameter *a64-gpr-names*
+    (loop for i below 31 collect (format nil "X~D" i))
+    "A64's general registers by number (X31 is the zero register or SP by the form, never a map's)")
+
   ;; what a called C function must preserve: SysV AMD64, and cdecl (the
   ;; System V i386 ABI's)
   (defparameter *sysv-callee-saved* '("RBX" "RBP" "R12" "R13" "R14" "R15"))
   (defparameter *cdecl-callee-saved* '("EBX" "EBP" "ESI" "EDI"))
+  ;; AAPCS64's: X19 to X28 (X29, the frame pointer, and X30, the link register, are the frame's: emita64.lisp)
+  (defparameter *aapcs64-callee-saved* '("X19" "X20" "X21" "X22" "X23" "X24" "X25" "X26" "X27" "X28"))
 
   (defun regmap-value (key default)
     "the guest's value KEY of the map (:gpr-bits: the width of its GPRs in
@@ -80,9 +86,13 @@
 
   (defun rec-i386-p () (eq (rec-host-key) :i386))
 
-  (defun host-gpr-names () (if (rec-i386-p) *i386-gpr-names* *x86-gpr-names*))
+  (defun rec-a64-p () (eq (rec-host-key) :a64))
 
-  (defun host-callee-saved () (if (rec-i386-p) *cdecl-callee-saved* *sysv-callee-saved*))
+  (defun host-gpr-names ()
+    (cond ((rec-i386-p) *i386-gpr-names*) ((rec-a64-p) *a64-gpr-names*) (t *x86-gpr-names*)))
+
+  (defun host-callee-saved ()
+    (cond ((rec-i386-p) *cdecl-callee-saved*) ((rec-a64-p) *aapcs64-callee-saved*) (t *sysv-callee-saved*)))
 
   (defun host-reg-number (name)
     "the encoding number of host register NAME (a GPR or an xmm)"
@@ -176,15 +186,21 @@
                                                       :test #'string=))
                                   (regmap-opt :gpr-alias))
                        (regmap :scratch))))
-    (unless (member (rec-host-key) '(:x86-64 :i386))
-      (error "*rec-regmap*: no host ~S" (rec-host-key)))
+    (unless (member (rec-host-key) '(:x86-64 :i386 :a64))
+      (error "*rec-regmap*: no host ~S (the hosts: :x86-64, :i386, :a64)" (rec-host-key)))
     (unless (or (rec-i386-p) (regmap-opt :membase))
-      (error "*rec-regmap*: an x86-64 map needs a membase"))
+      (error "*rec-regmap*: a ~(~A~) map needs a membase" (rec-host-key)))
     (unless (= (length (remove-duplicates (mapcar #'symbol-name gprs) :test #'string=)) (length gprs))
       (error "*rec-regmap*: a GPR has two roles"))
     (when (member (if (rec-i386-p) "ESP" "RSP") gprs :key #'symbol-name :test #'string=)
       (error "*rec-regmap*: the stack pointer has a role"))
-    (dolist (r (if (rec-i386-p) '("EAX" "ECX" "EDX") '("RAX" "RDI")))
+    ;; A64: X0 is the calls' argument and result, X16 and X17 the emitter's, X18 the platform's, X29 and X30
+    ;; the frame's (emita64.lisp): no role
+    (when (rec-a64-p)
+      (dolist (r '("X0" "X16" "X17" "X18" "X29" "X30"))
+        (when (member r gprs :key #'symbol-name :test #'string=)
+          (error "*rec-regmap*: ~A has a role, and an A64 block keeps it for itself (emita64.lisp)" r))))
+    (dolist (r (cond ((rec-i386-p) '("EAX" "ECX" "EDX")) ((rec-a64-p) nil) (t '("RAX" "RDI"))))
       (unless (member r (regmap :scratch) :key #'symbol-name :test #'string=)
         (error "*rec-regmap*: ~A must be scratch" r)))
     (when (< (length (regmap :scratch)) (if (rec-i386-p) 3 6))
