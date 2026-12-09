@@ -3,7 +3,8 @@
  * offset and a constant index taken by the load or store itself, below and above the address and past 16
  * bits; members of members, of arrays and through pointers, assigned, compound-assigned and incremented; an
  * aggregate member's address; integer constant expressions of every operator, signed and unsigned, wide and
- * narrow. check(k) is one answer each (driver.c). */
+ * narrow; and masks of the low 8, 16 and 32 bits on wider and as wide types. check(k) is one answer each
+ * (driver.c). */
 #include <stdint.h>
 
 struct inner {
@@ -60,7 +61,17 @@ middle(struct outer *o)
 	return m->half + t[2];
 }
 
-const int ncheck = 10;
+static uint64_t
+masks(uint64_t x, uint32_t y, int32_t s)
+{
+	uint64_t a = x & 0xff, b = 0xffff & x, c = x & 0xffffffffu;
+	uint32_t d = y & 0xff, e = y & 0xffffffffu;
+	int32_t f = s & 0xff;
+
+	return (a ^ b ^ c) + d + e + (uint64_t)(uint32_t)f;
+}
+
+const int ncheck = 12;
 
 uint64_t
 check(int k)
@@ -84,6 +95,8 @@ check(int k)
 	case 7: return (uint64_t)(unsigned char)300 + (uint64_t)(signed char)200 * 1000 + (uint64_t)(uint16_t)-1;
 	case 8: return (uint64_t)((5 > 3) + (2 >= 9) * 10 + (0u - 1 > 1) * 100 + (-1 < 0u) * 1000 + !7 + (4 && 0) + (0 || 3));
 	case 9: return (uint64_t)((int64_t)-8 >> 1) ^ (0xffffffffffffffffull >> 60) ^ (uint64_t)(-8 >> 1);
+	case 10: return masks(0x1234567890abcdefull, 0xdeadbeefu, -5);
+	case 11: return masks(0xffffffffffffffffull, 0xffffffffu, -1);
 	}
 	return 0;
 }

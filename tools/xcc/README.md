@@ -137,7 +137,9 @@ A load or a store takes a member's offset and a constant index (-32768 to
 32767 bytes in all) as its own offset, so `p->x` and `a[-1]` are one word,
 and a larger one is added first. An integer constant expression is one
 constant (`li`, then `lih` past 32 bits), however C writes it (`-1`, `1 << 4`,
-`(unsigned char)300`) (`xcc_fold_listing`).
+`(unsigned char)300`). `x & 0xff`, `0xffff` or `0xffffffff` in a wider type
+is a zero-extension (`zext8`, `zext16`, `zext32`): no mask in a register
+(`xcc_fold_listing`).
 `--frame` keeps each object in the frame.
 
 A conversion is `zext` (to a narrower type) or `sext` (from a signed type to

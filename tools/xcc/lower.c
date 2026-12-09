@@ -3136,8 +3136,20 @@ gen(uint32_t n, int d)
 		word(isflt(A_.ty[a]) ? O_FEQ : O_EQ, w, R(d), R(d), R(d + 1));
 		return;
 	case CA_BIN: {
-		uint32_t ra, rb;
+		uint32_t ra, rb, x = a, tu = ct_usual(A_.ty[a], A_.ty[b]);
+		int64_t m = 0;
 
+		/* x & 0xff, 0xffff or 0xffffffff in a wider type: x's low bits zero-extended, no mask in a register */
+		if (A_.iv[n] == '&' && ct_is_int(ct_unqual(tu)) && !isbool(tu) &&
+		    (cf_const_int(L.u, b, &m) || (cf_const_int(L.u, a, &m) && (x = b, 1))) &&
+		    (m == 0xff || m == 0xffff || m == 0xffffffffll) &&
+		    (m == 0xff ? 0 : m == 0xffff ? 1 : 2) < need(tu, NULL, "a mask")) {
+			gen(x, d);
+			conv(R(d), A_.ty[x], tu, R(d + 1));
+			word(O_ZEXT, m == 0xff ? 0 : m == 0xffff ? 1 : 2, R(d), R(d), 0);
+			conv(R(d), tu, t, R(d + 1));
+			return;
+		}
 		/* the left operand's register is read after the right one
 		 * is worked out: only where that changes nothing */
 		if (simple(b)) {
