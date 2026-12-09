@@ -1098,6 +1098,8 @@
     (let* ((specials (guest-register-specials insn))
            (loose (remove-if-not (lambda (a)
                                    (or (guest-flag-field-p insn (car a))
+                                       ;; a mode field stays its mode: the plan is the register's
+                                       (guest-mode-field-p insn (car a))
                                        (member (cdr a) (cdr (assoc (car a) specials)))))
                                  assume))
            (targets (mapcar #'car writes))

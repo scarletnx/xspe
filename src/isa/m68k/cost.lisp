@@ -20,8 +20,10 @@
   (let ((i (if (symbolp insn)
                (find insn (isa-insn-list (m68k-model-isa m)) :key #'insn-name)
                insn)))
+    ;; the model's ISA in scope: its body's MCALLs expand to its functions
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model))))
+      (let ((core::*isa-context* (insn-isa i)))
+        (cost-sem-entry (insn-body i) model)))))
 
 (defun m68k-insn-cost-units (m insn &optional (model 'generic-cpu))
   "INSN's price in model M as the matcher sums it (COST-UNITS); nil without semantics"
