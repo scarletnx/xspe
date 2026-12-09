@@ -414,6 +414,8 @@ L list2(L a, L b);
 L list3(L a, L b, L c);
 L list4(L a, L b, L c, L d);
 int list_length(L x); /* -1 if not a proper list */
+/* an IF form with a test, a then form and no more than an else form, else an error: the rest would be dropped */
+void ctil_check_if(L form);
 L nreverse(L x);
 L append2(L a, L b);
 int is_keyword(L x);

@@ -1261,6 +1261,13 @@ jmp_buf *ctil_err_jmp;
 char ctil_err_msg[1024];
 L ctil_cur_form = ABSENT;
 
+void ctil_check_if(L form)
+{
+	int n = list_length(form);
+	if (n < 3 || n > 4)
+		ctil_error(form, "IF takes a test, a then form and an optional else form, not %d forms", n - 1);
+}
+
 void ctil_error(L form, const char *fmt, ...)
 {
 	va_list ap;
