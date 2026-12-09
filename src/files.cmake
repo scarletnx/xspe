@@ -267,8 +267,9 @@ endif()
 # (on the Voodoo the presenter comes after isel: it plans with src/isel/vd.lisp's combine match,
 # and no pair of isel uses it; on the SGX it covers its programs with src/isel/usse.lisp;
 # on the PICA200 the presenter's vertex program is covered by src/isel/pica.lisp; on an Intel GPU its
-# shaders are grv graphs that src/isel/grvi915.lisp lowers)
-if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915")
+# shaders are grv graphs that src/isel/grvi915.lisp lowers; the Adreno's, src/isel/grvadreno.lisp)
+if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915"
+   OR XSPE_GPU STREQUAL "adreno")
     set(xspe_present_isel isel present)
 else()
     set(xspe_present_isel present isel)
