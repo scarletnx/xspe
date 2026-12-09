@@ -34,23 +34,6 @@
   (defun x86-flag-p (x)
     (and (symbolp x) (member (symbol-name x) *x86-flag-names* :test #'string=)))
 
-  (defun strip-operand-wraps (e ops)
-    "drop (wrap w o) of an operand O where only its low w bits are used
-     anyway (under a (wrap v ...), v <= w, through modular operations)"
-    (labels ((walk (x m)
-               (cond ((atom x) x)
-                     ((and (eq (car x) 'wrap) (integerp (second x)) (symbolp (third x))
-                           (member (third x) ops) m (<= m (second x)))
-                      (third x))
-                     ((and (eq (car x) 'wrap) (integerp (second x)))
-                      (list 'wrap (second x) (walk (third x) (if m (min m (second x)) (second x)))))
-                     ((member (car x) '(+ - * logand logior logxor lognot))
-                      (cons (car x) (mapcar (lambda (y) (walk y m)) (cdr x))))
-                     ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
-                      (list 'ash (walk (second x) m) (third x)))
-                     (t (cons (car x) (mapcar (lambda (y) (walk y nil)) (cdr x)))))))
-      (walk e nil)))
-
   (defun x86-weakly-ordered-p (f)
     "a non-temporal or direct store (MOVNTI, MOVDIRI, ...): the same value,
      but outside the ordering of ordinary stores, which the semantics do not
@@ -82,14 +65,6 @@
               (values (- (ash 1 (1- width))) (1- (ash 1 (1- width))))
               (values 0 (1- (ash 1 width))))
           (values 0 (1- (ash 1 (min width 64)))))))
-
-  (defun x86-cc-candidates (x y w)
-    "canonical comparisons of operands X and Y read at width W"
-    (let* ((a `(wrap ,w ,x)) (b `(wrap ,w ,y)) (sa `(sext ,w ,a)) (sb `(sext ,w ,b)) (ab `(logand ,a ,b)))
-      (list `(< ,sa ,sb) `(<= ,sa ,sb) `(> ,sa ,sb) `(>= ,sa ,sb)
-            `(< ,a ,b) `(<= ,a ,b) `(> ,a ,b) `(>= ,a ,b) `(= ,a ,b) `(/= ,a ,b)
-            `(= ,ab 0) `(/= ,ab 0) `(< (sext ,w ,ab) 0) `(>= (sext ,w ,ab) 0)
-            `(= (bit-at ,a (logand ,y ,(1- w))) 1) `(= (bit-at ,a (logand ,y ,(1- w))) 0))))
 
   (defun x86-cc-samples (o)
     "edge and random values for operand O"
@@ -135,47 +110,6 @@
               (when (loop for p in pairs for v in want
                           always (= v (funcall g (car p) (cdr p))))
                 (return c))))))))
-
-  (defun modular-only-p (var form &optional (max-width 64))
-    "is every use of VAR in FORM under (wrap w ...) or (sext w ...) (w <=
-     MAX-WIDTH) through + - *, the logic operations and left shifts only?
-     A sign extension from bit w reads the low w bits alone, as a wrap
-     does (MOVSXD's (sext 32 v))"
-    (labels ((walk (x modular)
-               (cond ((eq x var) modular)
-                     ((atom x) t)
-                     ((and (member (car x) '(wrap sext)) (integerp (second x)) (<= (second x) max-width))
-                      (walk (third x) t))
-                     ((member (car x) '(+ - * logand logior logxor lognot))
-                      (every (lambda (y) (walk y modular)) (cdr x)))
-                     ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
-                      (walk (second x) modular))
-                     (t (every (lambda (y) (walk y nil)) (cdr x))))))
-      (walk form nil)))
-
-  (defun modular-width (var form)
-    "w when every use of VAR in FORM is under a (wrap v ...), v <= w, through
-     + - *, the logic operations and left shifts only (the largest such v);
-     else nil"
-    (let ((most 0))
-      (labels ((walk (x m)
-                 (cond ((eq x var) (if m (progn (setq most (max most m)) t) nil))
-                       ((atom x) t)
-                       ((and (eq (car x) 'wrap) (integerp (second x)))
-                        (walk (third x) (if m (min m (second x)) (second x))))
-                       ((member (car x) '(+ - * logand logior logxor lognot))
-                        (every (lambda (y) (walk y m)) (cdr x)))
-                       ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
-                        (walk (second x) m))
-                       (t (every (lambda (y) (walk y nil)) (cdr x))))))
-        (and (walk form nil) (> most 0) most))))
-
-  (defun signed-only-p (var w form)
-    "is every use of VAR in FORM as (sext W VAR)?"
-    (cond ((eq form var) nil)
-          ((atom form) t)
-          ((and (eq (car form) 'sext) (eql (second form) w) (eq (third form) var)) t)
-          (t (every (lambda (y) (signed-only-p var w y)) (cdr form)))))
 
   (defun signed-64-only-p (var form) (signed-only-p var 64 form))
 

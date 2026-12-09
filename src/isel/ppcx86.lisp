@@ -7,36 +7,10 @@
   ;; for the recompiler (src/rec/ppcx86.lisp)
   (export '(ppu-x86-tilings ppu-writes ppu-guards print-ppu-x86 dump-ppu-x86-tilings))
 
-  (defparameter *ppu-slots*
-    (guest-slots 'isa.ppc::ppu :exclude '(fpscr))
-    "the PPU state slots plans read and write, derived from DEFREGS and DEFCONTROL: all but FPSCR, whose
-     flags every float operation writes. VSCR is one, which mfvscr and mtvscr read and write whole, and
-     its NJ is also a seed, so the floats that read it only there are planned under NJ = 1")
-
-  (defparameter *ppu-files* '(fpr vr)
-    "the PPU register files plans read and write: the FPRs (named (:fpr n), as the recompiler knows them) and
-     the vector registers ((:rf vr n), 128 bits)")
-
-  (defparameter *ppu-seeds* '((fpscr 0 2 0) (vscr 16 1 1))
-    "the fields of FPSCR, which the pair leaves out, and of VSCR, which it holds, that a plan may take as a
-     seed (front.lisp), checked when the instruction runs: FPSCR[RN] (bits 0-1: 0 round to nearest, FPSCR's
-     reset value, and the mode games run in) and VSCR[NJ] (bit 16: 1, denormals flushed, as lv2 starts every
-     thread: src/sys/ps3/lv2/thread.lisp)")
-
-  (defun ppu-uwidth-leaf (x)
-    (funcall (guest-uwidth-leaf-for 'isa.ppc::ppu :slots *ppu-slots*) x))
-
   (defun ppu-effects (insn assume)
     "GUEST-EFFECTS of PPU instruction INSN under ASSUME, in the x86-64 host's terms"
     (guest-effects 'isa.ppc::ppu insn assume :host (isel-host :x86) :slots *ppu-slots* :files *ppu-files*
                    :extra-readers *ppu-extra-readers* :fpr-compat t))
-
-  (defun ppu-guards (insn &optional (base (guest-assumptions insn)))
-    "GUEST-GUARDS of INSN's PPU-WRITES under BASE"
-    (guest-guards insn #'ppu-writes base))
-
-  (defun ppu-field-widths (insn)
-    (guest-field-widths 'isa.ppc::ppu insn))
 
   (defvar *ppu-x86-tilings* nil
     "the plans, when a build computed them before (<build>/gen/ppcx86pl.lisp,

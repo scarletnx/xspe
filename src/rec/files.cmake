@@ -26,16 +26,32 @@ if(xspe_rec_pairs)
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}m.lisp)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}m.lisp)
     endif()
+    # the host's layer after the neutral emitter: emitx86.lisp writes x86-64 and IA-32 (with their 128-bit
+    # registers, vec.lisp, a guest's secondary space, space.lisp, and the SPU's placement, place.lisp, which
+    # reads x86-64 code), emita64.lisp A64; gen<family>.lisp, after gen.lisp, turns a plan into the host's forms
+    if(XSPE_HOST STREQUAL "a64")
+        set(xspe_rec_family a64)
+    else()
+        set(xspe_rec_family x86)
+    endif()
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/hosts.lisp
         ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/vec.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/space.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}.lisp)
+    if(xspe_rec_family STREQUAL "x86")
+        list(APPEND XSPE_LISP
+            ${CMAKE_CURRENT_LIST_DIR}/vec.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/space.lisp)
+    endif()
+    list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/gen.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gen${xspe_rec_family}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/place.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/guest.lisp)
+    if(xspe_rec_family STREQUAL "x86")
+        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/place.lisp)
+    endif()
     # --explore's share (explore.lisp), before the glue whose DEFINE-REC-GUEST expands it: a build with the
     # explore switch (cmake/switch.cmake)
     if(XSPE_WITH_EXPLORE)

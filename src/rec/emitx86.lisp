@@ -1,0 +1,896 @@
+;;;; emitx86.lisp - writing a block's x86-64 or IA-32 code: the forms, trampolines, fallbacks.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The host layer of emit.lisp (its header) for the x86 family. Every byte
+;;;; goes through the host's emitter (x86-emit, x86-emit-mem:
+;;;; src/isa/x86/enc.lisp; i386-emit, i386-emit-mem: src/isa/i386/enc.lisp),
+;;;; from the forms' encodings. The code here names x86-64's forms; on IA-32
+;;;; (the register map's :host) a form of the word's width (r64, r/m64,
+;;;; imm64) is its 32-bit one (REC-FORM), and the trampolines follow cdecl.
+;;;;
+;;;; A block is a function uint32_t block(state *cpu, uint8_t *mem):
+;;;;
+;;;;   exit:   add rsp, 8; pop r15 ... pop rbx; ret     <- early exits jump here
+;;;;   entry:  push rbx ... push r15; sub rsp, 8        (the SysV callee-saved
+;;;;           mov context, rdi; mov membase, rsi        ones it uses; rsp
+;;;;                                                     16-aligned)
+;;;;           mov alias, [context + gpr]  (each hot guest GPR)
+;;;;           ... one guest instruction after the other ...
+;;;;           mov [context + gpr], alias  (each one written)
+;;;;           pc = npc = the next guest address; eax = instructions run
+;;;;           add rsp, 8; pop ...; ret
+;;;;
+;;;; On IA-32 (cdecl: the arguments on the stack, EBX ESI EDI EBP the
+;;;; callee's to keep) the same, with no membase: entry pushes the
+;;;; callee-saved registers the block uses, pads the stack so that a call
+;;;; with two arguments finds it 16-aligned, and loads context from its
+;;;; first argument; an interpreter call pushes the instruction word and
+;;;; the state and pops them after.
+;;;; A linked block (define-rec-guest :chain t) takes a third argument, its host
+;;;; thread's chain record (hosts.lisp), and keeps it at [rsp] (sub rsp, 16 after
+;;;; the alignment), passing it on in rdx to the block it goes on to. On IA-32
+;;;; it stays the third argument on the stack: a link pops the frame and jumps,
+;;;; so the next block finds the caller's arguments as its own (rec-chain-arg).
+
+(in-package :rec)
+
+;;; ---- the host's forms and emitter ------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun i386-sym (name) (or (find-symbol name :isa.i386) (error "no ~A in ISA.I386" name)))
+
+  (defun rec-word-name (name)
+    "x86-64 form NAME as the host has it: on IA-32 its word-width operands
+     (r64, r/m64, imm64) 32 bits"
+    (if (rec-i386-p)
+        (let ((s (symbol-name name)))
+          (dolist (x '(("R/M64" . "R/M32") ("R64" . "R32") ("IMM64" . "IMM32")) s)
+            (loop for at = (search (car x) s)
+                  while at
+                  do (setq s (concatenate 'string (subseq s 0 at) (cdr x) (subseq s (+ at (length (car x))))))))
+          s)
+        (symbol-name name))))
+
+(defmacro rec-form (name)
+  "the index of form NAME (an x86-64 form's name, quoted or not) on the host:
+   on IA-32 its word-width operands 32 bits (REC-WORD-NAME)"
+  (let ((n (if (and (consp name) (eq (car name) 'quote)) (second name) name)))
+    (if (rec-i386-p)
+        (list (i386-sym "I386-FORM-INDEX") (intern (rec-word-name n) :isa.i386))
+        `(x86-form-index ,n))))
+
+(defmacro rec-form-exact (name)
+  "the index of the host's form NAME (a plan's: the host's own name)"
+  (if (rec-i386-p)
+      (list (i386-sym "I386-FORM-INDEX") (intern (symbol-name name) :isa.i386))
+      `(x86-form-index ,name)))
+
+(defmacro rec-host-case (&key x86-64 i386)
+  "the forms of the host's case"
+  `(progn ,@(if (rec-i386-p) i386 x86-64)))
+
+(defmacro rec-no-index ()
+  "an emitter's index for none"
+  (if (rec-i386-p) 8 16))
+
+(defmacro rec-emit-r (form reg rm vvvv imm)
+  (if (rec-i386-p)
+      `(progn (,(i386-sym "I386-NO-VVVV") ,form ,vvvv)
+              (setq *rec-pos* (,(i386-sym "I386-EMIT") *rec-code* *rec-pos* ,form ,reg ,rm ,imm)))
+      `(setq *rec-pos* (x86-emit *rec-code* *rec-pos* ,form ,reg ,rm ,vvvv ,imm))))
+
+(defmacro rec-emit-m (form reg base index scale disp vvvv imm)
+  (if (rec-i386-p)
+      `(progn (,(i386-sym "I386-NO-VVVV") ,form ,vvvv)
+              (setq *rec-pos* (,(i386-sym "I386-EMIT-MEM") *rec-code* *rec-pos* ,form ,reg ,base ,index ,scale
+                                                           ,disp ,imm)))
+      `(setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* ,form ,reg ,base ,index ,scale ,disp ,vvvv ,imm))))
+
+;;; ---- bytes ------------------------------------------------------------------------------------
+
+(defun rec-x86 (form reg rm vvvv imm)
+  "form FORM with register operands"
+  (declare (type u32 form) (type u8 reg rm vvvv) (type u64 imm))
+  (rec-emit-r form reg rm vvvv imm)
+  nil)
+
+(defun rec-byte-other (a b c d)
+  "a register with a byte form (EAX ECX EDX EBX) that is none of A B C D"
+  (declare (type u8 a b c d))
+  (let ((x 0))
+    (declare (type u8 x))
+    (loop (when (and (/= x a) (/= x b) (/= x c) (/= x d)) (return)) (setq x (+ x 1)))
+    x))
+
+(defun rec-x86-byte (form reg rm vvvv imm b8 mem addr)
+  "form FORM whose operands B8 names (bit 0: REG, bit 1: RM) are 8-bit
+   registers: on IA-32 a register without a byte form (ESI, EDI: their
+   number as a byte operand is DH's or BH's) is copied into one of EAX ECX
+   EDX EBX that no other operand names, kept on the stack around the form
+   (PUSH, MOV and POP keep the flags). MEM: 0 registers (rec-x86), 1 guest
+   memory at ADDR (rec-x86-mem; RM unused)"
+  (declare (type u32 form) (type u8 reg rm vvvv b8 mem addr) (type u64 imm))
+  (let ((xr reg) (xm rm) (sr 0) (sm 0))
+    (declare (type u8 xr xm sr sm))
+    (when (and (logbitp 0 b8) (not (rec-byte-reg-p reg)))
+      (setq xr (rec-byte-other rm vvvv addr reg) sr 1)
+      (rec-x86 (rec-form push.r64) 0 xr 0 0)
+      (rec-mov xr reg))
+    (when (and (logbitp 1 b8) (= mem 0) (not (rec-byte-reg-p rm)))
+      (setq xm (rec-byte-other xr reg vvvv rm) sm 1)
+      (rec-x86 (rec-form push.r64) 0 xm 0 0)
+      (rec-mov xm rm))
+    (if (= mem 0)
+        (rec-x86 form xr xm vvvv imm)
+        (rec-x86-mem form xr addr vvvv imm))
+    (when (= sm 1) (rec-x86 (rec-form pop.r64) 0 xm 0 0))
+    (when (= sr 1) (rec-x86 (rec-form pop.r64) 0 xr 0 0))
+    nil))
+
+(defun rec-x86-ctx (form reg disp)
+  "form FORM with the memory operand [context + DISP]"
+  (declare (type u32 form disp) (type u8 reg))
+  (rec-emit-m form reg (rec-reg :context) (rec-no-index) 1 disp 0 0)
+  nil)
+
+(defun rec-x86-at (form reg base disp imm)
+  "form FORM with the memory operand [BASE + DISP], BASE a host register"
+  (declare (type u32 form) (type u8 reg base) (type (signed-byte 32) disp) (type u64 imm))
+  (rec-emit-m form reg base (rec-no-index) 1 disp 0 imm)
+  nil)
+
+(defun rec-patch-rel32 (at)
+  "the rel32 ending at AT jumps to the current position"
+  (declare (type u32 at))
+  (let ((d (wrap 32 (- *rec-pos* at))))
+    (dotimes (k 4) (setf (aref *rec-code* (- at (- 4 k))) (ldb (byte 8 (* 8 k)) d))))
+  nil)
+
+(defun rec-x86-mem (form reg addr vvvv imm)
+  "form FORM with the memory operand [membase + ADDR] (IA-32: [ADDR +
+   guest memory's host address]): guest memory at the 32-bit guest address
+   in register ADDR"
+  (declare (type u32 form) (type u8 reg addr vvvv) (type u64 imm))
+  (rec-host-case
+    :x86-64 ((rec-emit-m form reg (rec-reg :membase) addr 1 0 vvvv imm))
+    ;; IA-32: no membase (regmap.lisp): [ADDR + the host address of guest address 0], one
+    ;; displacement (hosts.lisp, host-mem-base: a DOS window's 40000000h, 0 for DOS's regions), as the
+    ;; signed value the encoder takes
+    :i386 ((rec-emit-m form reg addr (rec-no-index) 1 (sext 32 (host-mem-base)) vvvv imm)))
+  nil)
+
+(defun rec-mov (dst src)
+  (declare (type u8 dst src))
+  (unless (= dst src)
+    (rec-x86 (rec-form mov.r/m64.r64) src dst 0 0)))
+
+(defun rec-x86-ctx-imm (form disp imm)
+  "form FORM with the memory operand [context + DISP] and the immediate IMM"
+  (declare (type u32 form disp) (type u64 imm))
+  (rec-emit-m form 0 (rec-reg :context) (rec-no-index) 1 disp 0 imm)
+  nil)
+
+;; a guest GPR narrower than 64 bits is held zero-extended: MOV r32, r/m32 clears the high half
+(defun rec-load-gpr (r g)
+  (declare (type u8 r) (type u16 g))
+  (rec-x86-ctx (if (= *rec-gpr-bytes* 8) (rec-form mov.r64.r/m64) (rec-form mov.r32.r/m32))
+               r (rec-gpr-off g)))
+
+(defun rec-store-gpr (g r)
+  (declare (type u8 r) (type u16 g))
+  (rec-x86-ctx (if (= *rec-gpr-bytes* 8) (rec-form mov.r/m64.r64) (rec-form mov.r/m32.r32))
+               r (rec-gpr-off g)))
+
+;; a guest register wider than the host's held as 32-bit words (the SPU on
+;; IA-32: src/isel/spui386.lisp): word W is at byte 4W of the GPR file, on
+;; a little-endian host. No alias holds one
+(defun rec-word-in (w)
+  "a temporary loaded with word W of the translated guest's GPR file"
+  (declare (type u32 w))
+  (let ((r (rec-temp)))
+    (rec-x86-ctx (rec-form mov.r32.r/m32) r (+ *rec-gpr-base* (* 4 w)))
+    r))
+
+(defun rec-word-out (w r)
+  "word W of the translated guest's GPR file = register R"
+  (declare (type u32 w) (type u8 r))
+  (rec-x86-ctx (rec-form mov.r/m32.r32) r (+ *rec-gpr-base* (* 4 w)))
+  nil)
+
+(defun rec-state-in (off width)
+  "a temporary loaded with the WIDTH-bit state slot at OFF, zero-extended: a slot of 8 bits or fewer is
+   a byte of the state, one of 16 or fewer a halfword (an A64 NZCV of 4 bits is a uint8_t), one of 32
+   or fewer a word"
+  (declare (type u32 off) (type u8 width))
+  (let ((r (rec-temp)))
+    (rec-x86-ctx (cond ((> width 32) (rec-form mov.r64.r/m64))
+                       ((> width 16) (rec-form mov.r32.r/m32))
+                       ((> width 8) (rec-form movzx.r32.r/m16))
+                       (t (rec-form movzx.r32.r/m8)))
+                 r off)
+    r))
+
+(defun rec-state-out (off width r)
+  "the WIDTH-bit state slot at OFF = register R. A slot narrower than its storage (rec-state-in's byte,
+   halfword or word) gets R's low WIDTH bits and 0 above them, as the interpreter keeps it (a plan is
+   proved on the slot's bits only): the storage is written, then its bits above WIDTH cleared in place,
+   so R, which may be a guest register's alias, is left as it is and no temporary is taken"
+  (declare (type u32 off) (type u8 width r))
+  (let ((store (cond ((> width 32) 64) ((> width 16) 32) ((> width 8) 16) (t 8))))
+    (declare (type u8 store))
+    (cond ((= store 64) (rec-x86-ctx (rec-form mov.r/m64.r64) r off))
+          ((= store 32) (rec-x86-ctx (rec-form mov.r/m32.r32) r off))
+          ((= store 16) (rec-x86-ctx (rec-form mov.r/m16.r16) r off))
+          (t (rec-host-case
+               :x86-64 ((rec-x86-ctx (rec-form mov.r/m8.r8) r off))
+               ;; IA-32: ESI, EDI and EBP have no byte form, so R goes through AL: EAX and R swapped
+               ;; around the store (XCHG keeps the flags), both as they were after it
+               :i386 ((if (rec-byte-reg-p r)
+                          (rec-x86-ctx (rec-form mov.r/m8.r8) r off)
+                          (progn (rec-x86 (rec-form xchg.r/m64.r64) 0 r 0 0)
+                                 (rec-x86-ctx (rec-form mov.r/m8.r8) 0 off)
+                                 (rec-x86 (rec-form xchg.r/m64.r64) 0 r 0 0)))))))
+    (when (< width store)
+      (rec-x86-ctx-imm (cond ((= store 32) (rec-form and.r/m32.imm32))
+                             ((= store 16) (rec-form and.r/m16.imm16))
+                             (t (rec-form and.r/m8.imm8)))
+                       off (- (ash 1 width) 1))))
+  (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))
+  nil)
+
+(defun rec-store-u64 (off v)
+  "[context + OFF] = V, through rax; ahead of time one MOV of a sign-extended 32-bit immediate where V is one"
+  (declare (type u32 off) (type u64 v))
+  (if (and (= *rec-aot* 1) (or (< v #x80000000) (>= v #xFFFFFFFF80000000)))
+      (rec-x86-ctx-imm (rec-form mov.r/m64.imm32) off v)
+      (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 v)
+             (rec-x86-ctx (rec-form mov.r/m64.r64) 0 off))))
+
+(defun rec-store-pc (off v)
+  "the guest's pc or npc at [context + OFF] = V, at its width"
+  (declare (type u32 off) (type u64 v))
+  (if (= *rec-pc-bytes* 8)
+      (rec-store-u64 off v)
+      (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) off (wrap 32 v))))
+
+(defun rec-state-field-out (off pos width r bit)
+  "the WIDTH-bit field at POS of the 32-bit state slot at OFF = register R
+   (BIT 1: R holds 0 or 1 already, a SETcc's); the other bits kept. R is a
+   plan's result: a temporary is shifted in place; an alias, or a pinned
+   temporary (a repeated subplan another commit reads again: MOVS's N and C
+   with a rotated immediate are both its bit 31), is copied first, into the
+   one temporary a field's commit is counted (gen.lisp), freed after. A
+   field of the slot a guest's glue follows that a later instruction of the
+   block writes before anything reads it (*REC-DEAD-FIELDS*) is left out"
+  (declare (type u32 off) (type u8 pos width r bit))
+  (let ((v r) (copy 0) (mask (wrap 32 (ash (- (ash 1 width) 1) pos))))
+    (declare (type u8 v copy) (type u64 mask))
+    (if (rec-field-dead-p off (wrap 32 mask))
+        (setq *rec-field-dead* (+ *rec-field-dead* 1))
+        (progn
+          (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
+          (unless (and (rec-temp-p r) (not (rec-pinned-p r)))
+            (setq v (rec-temp) copy 1)
+            (rec-mov v r))
+          (when (and (= bit 0) (< width 32))
+            (rec-x86 (rec-form and.r/m32.imm32) 0 v 0 (- (ash 1 width) 1)))
+          (when (> pos 0) (rec-x86 (rec-form shl.r/m32.imm8) 0 v 0 pos))
+          (rec-x86-ctx-imm (rec-form and.r/m32.imm32) off (wrap 32 (lognot mask)))
+          (rec-x86-ctx (rec-form or.r/m32.r32) v off)
+          (when (= copy 1) (rec-temp-free v 255))))
+    nil))
+
+(defun rec-mul-high (form want a b hi)
+  "FORM, a one-operand multiply (MUL or IMUL r/m64: rdx:rax <- rax * r/m),
+   of the registers A and B (the product is the same either way round),
+   and -> a register holding its high half (HI 1: rdx) or its low (rax):
+   WANT when it is neither of them, else a temporary. Temporaries the
+   instruction holds in RAX and RDX, other than A and B, keep their values
+   (push and pop around it)"
+  (declare (type u32 form) (type u8 want a b hi))
+  (let ((save-ax (and (rec-taken-p 0) (/= a 0) (/= b 0)))
+        (save-dx (and (rec-taken-p 2) (/= a 2) (/= b 2)))
+        (m 0) (r 0))
+    (declare (type u8 m r))
+    (when save-ax (rec-x86 (rec-form push.r64) 0 0 0 0))
+    (when save-dx (rec-x86 (rec-form push.r64) 0 2 0 0))
+    (cond ((= b 0) (setq m a))
+          ((= a 0) (setq m b))
+          (t (rec-mov 0 a) (setq m b)))
+    (rec-x86 form 0 m 0 0)
+    (setq r (if (and (/= want +no-reg+) (/= want 0) (/= want 2)) want (rec-temp-avoiding 0 2)))
+    (rec-mov r (if (= hi 1) 2 0))
+    (when save-dx (rec-x86 (rec-form pop.r64) 0 2 0 0))
+    (when save-ax (rec-x86 (rec-form pop.r64) 0 0 0 0))
+    r))
+
+(defun rec-div (form want a b signed hi)
+  "FORM, a division (DIV or IDIV r/m64, DIV r/m32: RDX:RAX by r/m, the quotient into RAX, the
+   remainder into RDX), of the register A by the register B, RDX first 0 (XOR) or, SIGNED 1, RAX's
+   sign (CQO), -> a register holding the quotient (HI 0) or the remainder (HI 1): WANT when it is
+   neither RAX nor RDX, else a temporary. B in RAX or RDX is copied to a temporary first; every
+   temporary the instruction holds in RAX and RDX keeps its value (push and pop around it), A's and
+   B's too. The plan's trap test ran before (isel's (:trap), REC-TRAP-CHECK): no #DE here"
+  (declare (type u32 form) (type u8 want a b signed hi))
+  (let ((save-ax (rec-taken-p 0))
+        (save-dx (rec-taken-p 2))
+        (d b) (moved 0) (r 0))
+    (declare (type u8 d moved r))
+    (when save-ax (rec-x86 (rec-form push.r64) 0 0 0 0))
+    (when save-dx (rec-x86 (rec-form push.r64) 0 2 0 0))
+    (when (or (= b 0) (= b 2))
+      (setq d (rec-temp-avoiding 0 2) moved 1)
+      (rec-mov d b))
+    (rec-mov 0 a)
+    (if (= signed 1)
+        (rec-x86 (rec-form cqo) 0 0 0 0)
+        (rec-x86 (rec-form xor.r32.r/m32) 2 2 0 0))
+    (rec-x86 form 0 d 0 0)
+    (setq r (if (and (/= want +no-reg+) (/= want 0) (/= want 2)) want (rec-temp-avoiding 0 2)))
+    (rec-mov r (if (= hi 1) 2 0))
+    (when (= moved 1) (rec-temp-free d r))
+    (when save-dx (rec-x86 (rec-form pop.r64) 0 2 0 0))
+    (when save-ax (rec-x86 (rec-form pop.r64) 0 0 0 0))
+    r))
+
+(defun rec-fixed-form (form want a c f)
+  "FORM, a two-address form (r/m32) whose other operand is the fixed
+   register F (a shift or rotate by CL: i386.lisp's :fixed), of A by C ->
+   the register holding its result: WANT when it is neither F nor C, else
+   A when it is a free temporary, else a new one (not F or C). A is copied
+   into the result first, then C into F; a temporary F holds for another
+   value keeps it (push and pop around the form, which keep no flag the
+   plans read after it)"
+  (declare (type u32 form) (type u8 want a c f))
+  (let ((save (and (/= c f) (rec-taken-p f)))
+        (r 0))
+    (declare (type u8 r))
+    (setq r (cond ((and (/= want +no-reg+) (/= want f) (/= want c)) want)
+                  ((and (rec-temp-p a) (not (rec-pinned-p a)) (/= a f) (/= a c)) a)
+                  (t (rec-temp-avoiding f c))))
+    (rec-mov r a)
+    (when save (rec-x86 (rec-form push.r64) 0 f 0 0))
+    (rec-mov f c)
+    (rec-x86 form 0 r 0 0)
+    (when save (rec-x86 (rec-form pop.r64) 0 f 0 0))
+    r))
+
+(defun rec-mov-imm (r v)
+  "host register R = V: ahead of time the shortest move that gives it (5 bytes for one of 32 bits, which the
+   move zero-extends; 7 for a sign-extended one) instead of the 10 of MOVABS; the flags kept, as by MOVABS. The
+   JIT's code keeps MOVABS, which its blocks' tests read"
+  (declare (type u8 r) (type u64 v))
+  (cond ((and (= *rec-aot* 1) (< v #x100000000)) (rec-x86 (rec-form mov.r32.imm32) 0 r 0 v))
+        ((and (= *rec-aot* 1) (>= v #xFFFFFFFF80000000)) (rec-x86 (rec-form mov.r/m64.imm32) 0 r 0 v))
+        (t (rec-x86 (rec-form mov.r64.imm64) 0 r 0 v)))
+  nil)
+
+(defun rec-cc-dest (want a b)
+  "the register SETcc then MOVZX write (rec-setcc), after the compare of A
+   and B: WANT, else A or B when it is a temporary (the compare has read
+   it) that no later form reads again (rec-pin), else a new temporary; of
+   those, on IA-32, one of EAX ECX EDX EBX (a byte form) first"
+  (declare (type u8 want a b))
+  (let ((w (and (/= want +no-reg+) (/= want a) (/= want b)))
+        (ta (and (rec-temp-p a) (not (rec-pinned-p a))))
+        (tb (and (/= b +no-reg+) (rec-temp-p b) (not (rec-pinned-p b)))))
+    ;; one with a byte form first (rec-setcc takes another through EAX); never a new
+    ;; temporary when one of these may be had (gen.lisp's plan-temps counts none)
+    (cond ((and w (rec-byte-reg-p want)) want)
+          ((and ta (rec-byte-reg-p a)) a)
+          ((and tb (rec-byte-reg-p b)) b)
+          (w want)
+          (ta a)
+          (tb b)
+          (t (rec-temp-byte)))))
+
+(defun rec-byte-reg-p (r)
+  "has host register R a byte form? (IA-32: EAX ECX EDX EBX only)"
+  (declare (type u8 r))
+  (rec-host-case :x86-64 (t) :i386 ((< r 4))))
+
+(defun rec-temp-byte ()
+  "a temporary for SETcc's result: on IA-32 one of EAX ECX EDX EBX, the
+   free one first in *rec-scratch* among those (ESI and EDI, which a map
+   may make temporaries, have none: ppci386m.lisp), else any (rec-setcc
+   goes through EAX)"
+  (rec-host-case
+    :x86-64 ((rec-temp))
+    :i386 ((let ((i 0))
+             (declare (type u8 i))
+             (loop (when (or (>= i +rec-nscratch+)
+                             (and (logbitp i *rec-tfree*) (< (aref *rec-scratch* i) 4)))
+                     (return))
+                   (setq i (+ i 1)))
+             (if (>= i +rec-nscratch+)
+                 (rec-temp)
+                 (progn
+                   (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
+                   (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
+                   (aref *rec-scratch* i)))))))
+
+(defun rec-setcc (form r)
+  "SETcc FORM, then MOVZX r32, r/m8: R 0 or 1 from the flags. A register
+   without a byte form (IA-32's ESI, EDI) takes it through EAX, kept on the
+   stack (PUSH, POP and MOVZX keep the flags)"
+  (declare (type u32 form) (type u8 r))
+  (if (rec-byte-reg-p r)
+      (progn (rec-x86 form 0 r 0 0)
+             (rec-x86 (rec-form movzx.r32.r/m8) r r 0 0))
+      (progn (rec-x86 (rec-form push.r64) 0 0 0 0)
+             (rec-x86 form 0 0 0 0)
+             (rec-x86 (rec-form movzx.r32.r/m8) r 0 0 0)
+             (rec-x86 (rec-form pop.r64) 0 0 0 0)))
+  nil)
+
+(defun rec-dest-cmov (want dest a b src)
+  "the register CMOVcc writes: DEST copied in first (a move keeps the
+   flags), so it may not be A, B (the producer's) or SRC; WANT preferred"
+  (declare (type u8 want dest a b src))
+  (let ((r (cond ((and (/= want +no-reg+) (or (= want dest) (and (/= want a) (/= want b) (/= want src))))
+                  want)
+                 ((and (rec-temp-p dest) (not (rec-pinned-p dest)) (/= dest a) (/= dest b) (/= dest src)) dest)
+                 (t (rec-temp)))))
+    (rec-mov r dest)
+    r))
+
+(defun rec-choose-saved ()
+  "the callee-saved registers the block's trampolines save: those it uses; every one in an ahead-of-time
+   function's frame, whose blocks jump to each other past this"
+  (setq *rec-npush* 0)
+  (dotimes (i (length *rec-saved*))
+    (when (or (= *rec-aot-frame* 1) (rec-reg-used-p (aref *rec-saved* i)))
+      (setf (aref *rec-push* *rec-npush*) (aref *rec-saved* i))
+      (setq *rec-npush* (+ *rec-npush* 1))))
+  nil)
+
+(defmacro rec-stack-pad ()
+  "the bytes below the pushes that keep the stack aligned for a call: on
+   x86-64 8 when the pushes are even (the call pushed 8); on IA-32 what
+   makes esp 8 mod 16 (entry: 12 mod 16), so that a call that pushes two
+   arguments finds it 16-aligned"
+  (if (rec-i386-p)
+      '(logand (- 4 (* 4 *rec-npush*)) 15)
+      '(if (evenp *rec-npush*) 8 0)))
+
+(defun rec-chain-arg ()
+  "where a linked block's chain record's address is, from the stack pointer after the entry: x86-64
+   at [rsp] (rec-emit-prologue), IA-32 its third argument, above the pushes, the alignment, the
+   return address and the two others"
+  (rec-host-case
+    :x86-64 (0)
+    :i386 ((+ (rec-stack-pad) (* 4 *rec-npush*) 12))))
+
+(defun rec-emit-pops ()
+  "undo the entry's pushes and alignment"
+  ;; a linked block's frame holds the chain record's address on x86-64 (rec-emit-prologue)
+  (when (= *rec-chain* 1) (rec-host-case :x86-64 ((rec-x86 (rec-form add.r/m64.imm8) 0 4 0 16)) :i386 (nil)))
+  (let ((pad (rec-stack-pad)))
+    (declare (type u8 pad))
+    (when (> pad 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 pad)))
+  (dotimes (i *rec-npush*)
+    (rec-x86 (rec-form pop.r64) 0 (aref *rec-push* (- *rec-npush* 1 i)) 0 0))
+  nil)
+
+(defun rec-emit-epilogue ()
+  ;; a linked block returns the instructions of the blocks the chain ran before it too
+  (when (= *rec-chain* 1)
+    (rec-x86-at (rec-form mov.r64.r/m64) 1 4 (rec-chain-arg) 0)             ; rcx: the chain record
+    (rec-x86-at (rec-form add.r32.r/m32) 0 1 0 0))                          ; eax += its total
+  (rec-emit-pops)
+  (rec-x86 (rec-form ret) 0 0 0 0))
+
+(declaim (type u32 *rec-cell-imm*))
+(defparameter *rec-cell-imm* 0 "where the immediate of the cell's address in the block's link ends (rec-emit-link)")
+
+(defun rec-cell-repatch (cell)
+  "the block being written (its link written: rec-emit-link) names cell CELL in place of the one it was written
+   with: a block that did not fit, and goes into the region its drop emptied, takes a new cell"
+  (declare (type u32 cell))
+  (let ((a (host-code-link-at cell)) (w (rec-host-case :x86-64 (8) :i386 (4))))
+    (declare (type u64 a) (type u32 w))
+    (dotimes (k w) (setf (aref *rec-code* (+ (- *rec-cell-imm* w) k)) (ldb (byte 8 (* 8 k)) a))))
+  nil)
+
+(declaim (notinline rec-emit-link-guard))
+(defun rec-emit-link-guard ()
+  "a guest's own test before a linked block's exit goes on (its machine's glue redefines it): code, after the
+   chain record's address in RCX and the cell's in RDX, which it keeps, that ends in a jcc rel32 taken where the
+   exit must return to the run loop -> where that rel32 ends; 0, no code: none. x86-64 code: on IA-32 an exit
+   whose glue has one always returns to the run loop (rec-emit-link)"
+  0)
+
+(declaim (notinline rec-emit-link-key-test))
+(defun rec-emit-link-key-test ()
+  "a linked block's exit, RDX the cell's address (RCX the chain record, both kept; RAX and R8 free): code that
+   jumps (a jcc rel32 last) where the block the cell names is not the one the guest goes on to -> where that
+   rel32 ends. The cell's key (u64 at 8) is its block's guest address, compared with the guest's pc; a guest
+   whose blocks are keyed by more than their address (a mode) redefines it to compare the key it gives
+   rec-link-after with the one its state makes (x86-64)"
+  (rec-x86-at (rec-form mov.r64.r/m64) 8 2 8 0)                                ; r8: the cell's key
+  (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-form cmp.r64.r/m64) (rec-form cmp.r32.r/m32)) 8 (rec-pc-off))
+  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+  *rec-pos*)
+
+(defun rec-emit-link (n cost)
+  "a linked block's normal end, its pc stored: N added to the chain's total and COST (N, or the
+   share of a budget the guest counts in another unit: rec-chain-cost) taken from what is left;
+   then straight on to the block its cell names when there is one, the guest's pc is its and its
+   share fits in what is left; else return, with the cell recorded for the run loop"
+  (declare (type u32 n cost))
+  (rec-host-case
+    :x86-64 (
+      (rec-x86-at (rec-form mov.r64.r/m64) 1 4 0 0)                             ; rcx: the chain record
+      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 0 n)                           ; total += n
+      (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 cost)                        ; left -= its cost
+      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
+      (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*)) ; rdx: the cell
+      (setq *rec-cell-imm* *rec-pos*)
+      (when (>= *rec-chain-guard* 0)
+        (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)       ; the guard byte set:
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)                                 ; back to the run loop
+        (setq *rec-guard-jump* *rec-pos*))
+      (setq *rec-guard-own* (rec-emit-link-guard))                             ; the guest's own test
+      (when (= *rec-cell-per-inst* 1)
+        (rec-x86-at (rec-form mov.r32.r/m32) 0 1 40 0)                          ; eax: the instance
+        (rec-x86 (rec-form shl.r/m64.imm8) 0 0 0 5)                             ; its cell, 32 bytes each
+        (rec-x86 (rec-form add.r64.r/m64) 2 0 0 0))
+      (rec-x86-at (rec-form mov.r64.r/m64) 0 2 0 0)                             ; rax: its entry
+      (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
+      (rec-x86 (rec-form je.rel32) 0 0 0 0)
+      (let ((guard (if (>= *rec-chain-guard* 0) *rec-guard-jump* 0)) (none *rec-pos*)
+            (stale0 0) (stale1 0) (short 0) (other 0))
+        (when (= *rec-cell-per-inst* 1)
+          (rec-x86-at (rec-form mov.r64.r/m64) 8 2 24 0)                        ; r8: the epoch it was filled in
+          (rec-x86-at (rec-form mov.r64.r/m64) 6 1 48 0)                        ; rsi: this instance's page stamps
+          (rec-x86-at (rec-form movzx.r32.r/m8) 7 2 20 0)                       ; edi: target block's first page
+          (rec-emit-m (rec-form cmp.r64.r/m64) 8 6 7 8 0 0 0)                   ; filled epoch < stamps[p0]?
+          (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+          (setq stale0 *rec-pos*)
+          (rec-x86-at (rec-form movzx.r32.r/m8) 7 2 21 0)                       ; edi: target block's last page
+          (rec-emit-m (rec-form cmp.r64.r/m64) 8 6 7 8 0 0 0)                   ; filled epoch < stamps[p1]?
+          (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+          (setq stale1 *rec-pos*))
+        (rec-x86-at (rec-form mov.r32.r/m32) 8 2 16 0)                         ; r8d: its length
+        (rec-x86-at (rec-form cmp.r/m32.r32) 8 1 4 0)                          ; left < length?
+        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+        (setq short *rec-pos*)
+        (setq other (rec-emit-link-key-test))                                  ; the cell's block is the next?
+        ;; the next block's entry takes the state and memory where a call would pass them
+        (rec-mov 7 (rec-reg :context))
+        (rec-mov 6 (rec-reg :membase))
+        (rec-x86-at (rec-form mov.r64.r/m64) 2 4 0 0)                         ; rdx: the chain record
+        (rec-emit-pops)
+        (rec-x86 (rec-form jmp.r/m64) 0 0 0 0)
+        (rec-patch-rel32 none)
+        (unless (= guard 0) (rec-patch-rel32 guard))
+        (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
+        (unless (= stale0 0) (rec-patch-rel32 stale0))
+        (unless (= stale1 0) (rec-patch-rel32 stale1))
+        (rec-patch-rel32 short)
+        (rec-patch-rel32 other)
+        (rec-x86-at (rec-form mov.r/m64.r64) 2 1 8 0)                          ; the cell, for the run loop
+        (rec-x86 (rec-form mov.r32.imm32) 0 0 0 0)                              ; n is in the total
+        (rec-emit-jmp *rec-exit*)))
+    ;; IA-32: the same with ECX the chain record and EDX the cell, EAX the value compared; a 64-bit
+    ;; field's address in its low word (tools/ctil/resolute/dos). The next block's entry finds the
+    ;; caller's three arguments where its own call left them: the pops, then JMP. No local table
+    ;; links here (*rec-cell-per-inst*: the SPU's map, spui386.lisp, :chain nil)
+    :i386 (
+      (rec-x86-at (rec-form mov.r32.r/m32) 1 4 (rec-chain-arg) 0)               ; ecx: the chain record
+      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 0 n)                           ; total += n
+      (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 cost)                        ; left -= its cost
+      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
+      (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (wrap 32 (host-code-link-at *rec-cell-now*))) ; edx: the cell
+      (setq *rec-cell-imm* *rec-pos*)
+      (when (>= *rec-chain-guard* 0)
+        (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+        (setq *rec-guard-jump* *rec-pos*))
+      ;; the guest's own test is x86-64 code: where a glue has one, its IA-32 exits return to the run loop
+      ;; (its bytes taken back, a jump to the return in their place)
+      (let ((at *rec-pos*))
+        (declare (type u32 at))
+        (if (= (rec-emit-link-guard) 0)
+            (setq *rec-guard-own* 0)
+            (progn (setq *rec-pos* at)
+                   (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+                   (setq *rec-guard-own* *rec-pos*))))
+      (rec-x86-at (rec-form mov.r32.r/m32) 0 2 0 0)                             ; eax: its entry
+      (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
+      (rec-x86 (rec-form je.rel32) 0 0 0 0)
+      (let ((guard (if (>= *rec-chain-guard* 0) *rec-guard-jump* 0)) (none *rec-pos*)
+            (short 0) (other 0) (other-hi 0))
+        (rec-x86-at (rec-form mov.r32.r/m32) 0 2 16 0)                          ; eax: its length
+        (rec-x86-at (rec-form cmp.r/m32.r32) 0 1 4 0)                           ; left < length?
+        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+        (setq short *rec-pos*)
+        (rec-x86-at (rec-form mov.r32.r/m32) 0 2 8 0)                           ; eax: its guest pc
+        (rec-x86-ctx (rec-form cmp.r32.r/m32) 0 (rec-pc-off))
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+        (setq other *rec-pos*)
+        (when (= *rec-pc-bytes* 8)
+          (rec-x86-at (rec-form mov.r32.r/m32) 0 2 12 0)                        ; its high word
+          (rec-x86-ctx (rec-form cmp.r32.r/m32) 0 (+ (rec-pc-off) 4))
+          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+          (setq other-hi *rec-pos*))
+        (rec-x86-at (rec-form mov.r32.r/m32) 0 2 0 0)                           ; eax: its entry
+        (rec-emit-pops)
+        (rec-x86 (rec-form jmp.r/m64) 0 0 0 0)                                  ; jmp eax
+        (rec-patch-rel32 none)
+        (unless (= guard 0) (rec-patch-rel32 guard))
+        (rec-patch-rel32 short)
+        (rec-patch-rel32 other)
+        (unless (= other-hi 0) (rec-patch-rel32 other-hi))
+        (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
+        (rec-x86-at (rec-form mov.r/m32.r32) 2 1 8 0)                           ; the cell, for the run loop
+        (rec-x86 (rec-form mov.r32.imm32) 0 0 0 0)                              ; n is in the total
+        (rec-emit-jmp *rec-exit*))))
+  nil)
+
+(defun rec-emit-prologue ()
+  "-> the entry offset. The exit sequence comes first, so that early exits
+   jump back to a known place"
+  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0)
+  (rec-choose-saved)
+  (rec-emit-epilogue)
+  (let ((entry *rec-pos*) (pad (rec-stack-pad)))
+    (declare (type u8 pad))
+    (dotimes (i *rec-npush*)
+      (rec-x86 (rec-form push.r64) 0 (aref *rec-push* i) 0 0))
+    (when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))
+    ;; rdx: this host thread's chain record (host-code-run-chain), kept in the frame (x86-64)
+    (when (= *rec-chain* 1)
+      (rec-host-case
+        :x86-64 ((rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 16)
+                 (rec-x86-at (rec-form mov.r/m64.r64) 2 4 0 0))
+        ;; IA-32: it stays the third argument (rec-chain-arg)
+        :i386 (nil)))
+    (rec-host-case
+      :x86-64 ((rec-mov (rec-reg :context) 7)                    ; rdi: the state
+               (rec-mov (rec-reg :membase) 6))                   ; rsi: guest memory
+      ;; cdecl: the state is the first argument, above the return address
+      :i386 ((rec-emit-m (rec-form mov.r32.r/m32) (rec-reg :context) 4 8 1 (+ pad (* 4 *rec-npush*) 4) 0 0)))
+    (rec-load-hot)
+    ;; a block of a function's frame is entered here from the function's other blocks, which may have written
+    ;; any alias: each is stored at an exit
+    (when (= *rec-aot-frame* 1)
+      (setq *rec-aot-inner* *rec-pos* *rec-dirty* (1- (ash 1 *rec-nalias*))))
+    entry))
+
+(defun rec-emit-jmp (target)
+  "jmp rel32 to TARGET in the block"
+  (declare (type u32 target))
+  (rec-x86 (rec-form jmp.rel32) 0 0 0 (wrap 32 (- target (+ *rec-pos* 5)))))
+
+(defun rec-emit-end (pc n done &optional (cost n))
+  "the block's normal end: store what was written, pc = npc = PC, N run;
+   after a native branch (it set npc), pc = npc; DONE true: the guest's
+   glue wrote the pc (rec-block-end-pc). A linked block takes COST from
+   its run's budget (rec-emit-link)"
+  (declare (type u64 pc) (type u32 n cost))
+  (when (= *rec-aot-ended* 1)
+    (rec-pool-flush)
+    (return-from rec-emit-end nil))
+  ;; in a function's frame a jump to its own blocks keeps the aliases; aot.lisp stores them at an exit
+  (unless (= *rec-aot-frame* 1)
+    (rec-flush-dirty))
+  (cond
+    (done nil)
+    ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
+    ((= *rec-npc-set* 1)
+      (if (= *rec-pc-bytes* 8)
+          (progn (rec-x86-ctx (rec-form mov.r64.r/m64) 0 (rec-npc-off))
+                 (rec-x86-ctx (rec-form mov.r/m64.r64) 0 (rec-pc-off)))
+          (progn (rec-x86-ctx (rec-form mov.r32.r/m32) 0 (rec-npc-off))
+                 (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-pc-off)))))
+    (t (rec-store-pc (rec-pc-off) pc)
+       (rec-store-pc (rec-npc-off) pc)
+       (rec-npc-sync pc)))
+  (cond ((= *rec-chain* 1) (rec-emit-link n cost))
+        ;; an ahead-of-time block goes straight on to the block its next pc names (aot.lisp)
+        ((= *rec-aot* 1) (rec-aot-end pc n))
+        (t (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
+           (rec-emit-epilogue)))
+  ;; the block's 128-bit constants, after its last instruction (vec.lisp)
+  (rec-pool-flush))
+
+;; A seeded variant (isel's front.lisp: a field of a slot the pair leaves out taken at a value the machine
+;; declares, FPSCR[RN] = 0) is the instruction's native code only where the field has that value: the field is
+;; tested first, the native code runs, and where it differs the interpreter runs the instruction instead
+;; (REC-EMIT-FALLBACK). Both ways start and end with every alias stored (REC-FLUSH-DIRTY; the fallback reloads
+;; them), so the code after them sees the guest registers alike.
+
+(defun rec-seed-check (off mask set)
+  "the test of a seed: TEST dword [context + OFF], MASK (the field's bits),
+   then a jump to the interpreter's way where the field is not the seed's:
+   JNZ for a seed of 0, JZ for one whose field is all ones (SET 1) -> where
+   that jump's rel32 ends (REC-SEED-JOIN patches it)"
+  (declare (type u32 off mask) (type u8 set))
+  (rec-flush-dirty)
+  (rec-x86-ctx-imm (rec-form test.r/m32.imm32) off mask)
+  (if (= set 1)
+      (rec-x86 (rec-form je.rel32) 0 0 0 0)
+      (rec-x86 (rec-form jne.rel32) 0 0 0 0))
+  *rec-pos*)
+
+(defun rec-seed-join (slow insn)
+  "after a seeded variant's native code: a jump past the interpreter's way,
+   the interpreter's way (SLOW, REC-SEED-CHECK's jump, lands there), and the
+   two joined; INSN the guest's word, 64 bits for the C bitcode's (REC-EMIT-FALLBACK's)"
+  (declare (type u32 slow) (type u64 insn))
+  (rec-flush-dirty)
+  (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+  (let ((done *rec-pos*))
+    (declare (type u32 done))
+    (rec-patch-rel32 slow)
+    (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+    (rec-patch-rel32 done))
+  nil)
+
+(defun rec-sysv-arg-reg (k)
+  "the SysV x86-64 register number for call argument K after cpu in RDI"
+  (declare (type u8 k))
+  (case k (0 6) (1 2) (2 1) (3 8) (t 9)))
+
+(defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
+  "emit a native call to defcall entry ADDR (with NARGS scalar args in
+   A0..A4). Flushes dirty aliases and sets pc/npc first, invokes
+   *REC-CALL-HOOK* when enabled (lockstep), passes cpu in RDI and args in
+   SysV RSI..R9, captures RAX if HAS-RET = 1, exits the block when
+   ([context + EXIT-OFF] & EXIT-MASK) /= 0, and reloads hot aliases."
+  (declare (type u64 addr) (type u32 exit-off exit-mask)
+           (type u8 has-ret nargs a0 a1 a2 a3 a4))
+  (rec-flush-dirty)
+  (rec-host-case
+    :x86-64 (
+      (rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
+      (rec-x86 (rec-form push.r64) 0 (rec-reg :context) 0 0)
+      ;; Save evaluated arg registers before pc/npc store or call-hook can touch RAX/regs
+      (dotimes (j nargs)
+        (let ((k (- nargs 1 j)))
+          (declare (type u8 k))
+          (rec-x86 (rec-form push.r64) 0 (rec-call-arg-reg k a0 a1 a2 a3 a4) 0 0)))
+      (rec-store-pc (rec-pc-off) *rec-insn-pc*)
+      (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*)))
+      (when (/= *rec-call-hook-on* 0)
+        (when (oddp nargs) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 8))
+        (rec-mov 7 (rec-reg :context))
+        (rec-insn-arg *rec-insn-word*)
+        (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-call-hook*)
+        (rec-x86 (rec-form call.r/m64) 0 0 0 0)
+        (when (oddp nargs) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)))
+      (dotimes (k nargs)
+        (rec-x86 (rec-form pop.r64) 0 (rec-sysv-arg-reg k) 0 0))
+      (rec-x86-at (rec-form mov.r64.r/m64) 7 4 0 0)
+      (rec-emit-entry-call addr 1)
+      (rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
+      (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0))
+    :i386 ((error "rec-emit-call: no native defcall lowering on IA-32 yet")))
+  (dotimes (k nargs)
+    (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
+  (when (= has-ret 1)
+    (let ((res (rec-temp)))
+      (declare (type u8 res))
+      (rec-mov res 0)
+      (setq *rec-call-result* res)))
+  (when (/= exit-mask 0)
+    (rec-x86-ctx-imm (rec-form test.r/m32.imm32) exit-off exit-mask)
+    (rec-x86 (rec-form je.rel32) 0 0 0 0)
+    (let ((cont *rec-pos*))
+      (declare (type u32 cont))
+      (if (= *rec-pc-bytes* 8)
+          (progn (rec-x86-ctx (rec-form mov.r64.r/m64) 0 (rec-npc-off))
+                 (rec-x86-ctx (rec-form mov.r/m64.r64) 0 (rec-pc-off)))
+          (progn (rec-x86-ctx (rec-form mov.r32.r/m32) 0 (rec-npc-off))
+                 (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-pc-off))))
+      (when (= *rec-chain* 1)
+        (rec-x86-at (rec-form mov.r64.r/m64) 1 4 (rec-chain-arg) 0)
+        (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 (+ *rec-native-before* 1)))
+      (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (+ *rec-insn-index* 1))
+      (rec-emit-jmp *rec-exit*)
+      (rec-patch-rel32 cont)))
+  (rec-load-hot)
+  nil)
+
+(defun rec-insn-arg (insn)
+  "the instruction word INSN into rsi, a C call's second argument: its 32 bits into esi (the upper half
+   cleared), or the 64 of a guest whose words have 8 bytes"
+  (declare (type u64 insn))
+  (if (= *rec-insn-bytes* 8)
+      (rec-x86 (rec-form mov.r64.imm64) 0 6 0 insn)
+      (rec-x86 (rec-form mov.r32.imm32) 0 6 0 (ldb (byte 32 0) insn))))
+
+(defun rec-emit-entry-call (addr kind)
+  "call the runtime entry at ADDR: mov rax, imm64 and call rax, or in an ahead-of-time block a call rel32
+   noted as KIND (rec-aot-note)"
+  (declare (type u64 addr) (type u8 kind))
+  (if (= *rec-aot* 1)
+      (progn (rec-x86 (rec-form call.rel32) 0 0 0 0)
+             (rec-aot-note addr kind))
+      (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 addr)
+             (rec-x86 (rec-form call.r/m64) 0 0 0 0)))
+  nil)
+
+;; an ahead-of-time block's end, its pc stored (and in rax after a branch): aot.lisp redefines it; here, a return
+(declaim (notinline rec-aot-end))
+(defun rec-aot-end (pc n)
+  (declare (type u64 pc) (type u32 n) (ignore pc))
+  (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
+  (rec-emit-epilogue)
+  nil)
+
+(defun rec-trap-check (r)
+  "the test of the trap conditions' value in register R (its low 32 bits):
+   a jump to the interpreter's way where it is not 0 -> where that jump's
+   rel32 ends (REC-TRAP-JOIN patches it)"
+  (declare (type u8 r))
+  (rec-x86 (rec-form test.r/m32.r32) r r 0 0)
+  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+  *rec-pos*)
+
+(defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
+  "guest instruction I of the block (at PC, the word INSN) through the
+   interpreter: the state is made exact, then the guest's step entry for
+   INSN (at STEP; a guest through block.lisp's hooks: its rec-step-address's) runs it; a nonzero result (it branched or raised an
+   exception) leaves the block with I + 1 run. With *rec-step-pos* the entry's third argument is the
+   instructions the run ran before this one"
+  (declare (type u64 pc step insn) (type u32 i))
+  (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
+    (return-from rec-emit-fallback (rec-aot-own pc i insn)))
+  (rec-flush-dirty)
+  (rec-store-pc (rec-pc-off) pc)
+  (if (= *rec-no-sync* 1)
+      (setq *rec-no-sync* 0)
+      (rec-npc-sync pc))
+  (rec-host-case
+    ;; SysV: membase and context are caller-saved; two pushes keep rsp aligned
+    :x86-64 ((rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
+             (rec-x86 (rec-form push.r64) 0 (rec-reg :context) 0 0)
+             (rec-mov 7 (rec-reg :context))                                  ; rdi: the state
+             (when (= *rec-step-pos* 1)
+               ;; edx: the run's instructions before this one (the chain record's total past the two pushes)
+               (if (= *rec-chain* 1)
+                   (progn (rec-x86-at (rec-form mov.r64.r/m64) 2 4 (+ (rec-chain-arg) 16) 0)
+                          (rec-x86-at (rec-form mov.r32.r/m32) 2 2 0 0)
+                          (rec-x86 (rec-form add.r/m32.imm32) 0 2 0 i))
+                   (rec-x86 (rec-form mov.r32.imm32) 0 2 0 i)))
+             (rec-insn-arg insn)                                             ; rsi: the instruction word
+             (rec-emit-entry-call step 0)
+             (rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
+             (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0))
+    ;; cdecl: the arguments pushed right to left, popped by the caller;
+    ;; context (callee-saved) survives the call. With a third argument, the
+    ;; run's place (*rec-step-pos*), a word of padding where the three do not
+    ;; fill 16 bytes, so that the call finds the stack as aligned as with two
+    :i386 ((let* ((wb (if (= *rec-insn-bytes* 8) 8 4))
+                  (pad (if (and (= *rec-step-pos* 1) (= wb 4)) 4 0)))
+             (declare (type u32 wb pad))
+             (when (= *rec-step-pos* 1)
+               (if (= *rec-chain* 1)
+                   (progn (rec-x86-at (rec-form mov.r32.r/m32) 0 4 (rec-chain-arg) 0)
+                          (rec-x86-at (rec-form mov.r32.r/m32) 0 0 0 0)
+                          (rec-x86 (rec-form add.r/m32.imm32) 0 0 0 i))
+                   (rec-x86 (rec-form mov.r32.imm32) 0 0 0 i))
+               (when (> pad 0) (rec-x86 (rec-form sub.r/m32.imm8) 0 4 0 pad))
+               (rec-x86 (rec-form push.r32) 0 0 0 0))
+             (when (= wb 8)
+               (rec-x86 (rec-form push.imm32) 0 0 0 (ldb (byte 32 32) insn)))   ; a 64-bit word's high half
+             (rec-x86 (rec-form push.imm32) 0 0 0 (ldb (byte 32 0) insn))
+             (rec-x86 (rec-form push.r32) 0 (rec-reg :context) 0 0)
+             (rec-x86 (rec-form mov.r32.imm32) 0 0 0 step)
+             (rec-x86 (rec-form call.r/m32) 0 0 0 0)
+             (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 (+ 4 wb (if (= *rec-step-pos* 1) 4 0) pad)))))
+  (rec-x86 (rec-form test.r/m8.r8) 0 0 0 0)                ; the result is a C bool in al
+  (rec-x86 (rec-form je.rel8) 0 0 0 0)
+  (let ((patch (- *rec-pos* 1)))
+    (when (= *rec-chain* 1)
+      ;; the native instructions before this one, in the chain record (on IA-32 the block's third argument)
+      (rec-x86-at (rec-form mov.r64.r/m64) 1 4 (rec-chain-arg) 0)
+      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*))
+    (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (+ i 1))
+    (rec-emit-jmp *rec-exit*)
+    (setf (aref *rec-code* patch) (- *rec-pos* (+ patch 1))))
+  ;; the instruction may have written any guest register
+  (rec-load-hot)
+  nil)

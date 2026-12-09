@@ -1,6 +1,6 @@
 ;; A field of a state register committed from a temporary another commit of the instruction reads again (pinned:
 ;; gen.lisp computes a repeated subplan once, as MOVS's N and C with a rotated immediate, both its bit 31): the
-;; commit works on a copy of it, so the next one reads the value (src/rec/emit.lisp, REC-STATE-FIELD-OUT). Two
+;; commit works on a copy of it, so the next one reads the value (src/rec/emitx86.lisp, REC-STATE-FIELD-OUT). Two
 ;; commits of one pinned temporary, then one of a temporary no other reads, which is shifted in place; their
 ;; forms decoded with x86-decode, and which of them write the temporary.
 (in-package :rec)

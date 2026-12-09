@@ -1,5 +1,5 @@
 ;; Which operands of a form may be read from the block's constant pool
-;; (src/rec/gen.lisp's pool-operands).
+;; (src/rec/genx86.lisp's pool-operands).
 (in-package :rec)
 
 ;; a pool value as a form's memory operand (gen.lisp's pool-operands): only
