@@ -16,4 +16,5 @@ SP_PS_INITIAL_TEX_LOAD_CNTL: ours 1FF7FC0, turnip's 1FF7FD1
 SP_PS_INITIAL_TEX_LOAD[0].CMD: ours unwritten, turnip's 6784004
 SP_PS_INITIAL_TEX_INDEX[0].CMD: ours unwritten, turnip's 1
 draw: 631 dwords; 266 of turnip's 282 registers the same, 16 differ
+depth and blending: no a830 capture yet
 [exit 0]

@@ -533,12 +533,18 @@ What the device showed (the M3, 09/12):
 | `CP_DRAW_INDX_OFFSET` auto-indexed | three payload dwords; a fourth (`FIRST_INDX`, an indexed draw's) is the next header to the CP, which then took a TS event's address as an opcode ("CP opcode error interrupt", the GPU hung after most of the draw) |
 | a6xx programs | loaded into their stages by `CP_LOAD_STATE6` (`SS6_INDIRECT`), as turnip; the a8xx fetches from `SP_*_BASE` |
 | sysmem | `CP_SET_VISIBILITY_OVERRIDE 1` and `CP_SET_MODE 0` before the draw, as turnip's sysmem pass |
+| a depth buffer and blending | turnip's registers for them (`tudraw ... zblend` on the M3): `RB_DEPTH_CNTL`, the D32 buffer's info, pitch and base, `RB_DEPTH_BOUND_MAX`, `SP_BLEND_CNTL`, `RB_BLEND_CNTL`, target 0's blend; no LRZ |
 
 `drawrun` (built as computerun, run on the phone) draws a target-wide quad of an interpolated colour and checks
 every pixel; `drawrun W H 1` copies the target with the 2D engine first and checks the copy; `drawrun W H 0 N`
 submits the stream's first N dwords alone (the bisection that found the draw packet). On the M3: every pixel at
 64 x 64, 300 x 200 and 1280 x 720, directly and through the 2D copy, no GPU fault. The a830's draw is the same
 code; its device run waits for the F8.
+
+The depth buffer and blending (`adreno-draw`'s ZB, a vector of 8 words, 0 for neither): `adreno_draw_a610` holds the
+12 registers to turnip's zblend capture; `drawzrun [W [H]]` chains four target-wide quads in one submit (a clear at
+z = 1 with ALWAYS, one drawn with LESS, one hidden behind it, one blended at alpha 1/2) and checks every pixel. On the
+M3: every pixel at 64 x 64, 300 x 200, 1280 x 720 and 33 x 17. The a830's registers wait for its capture on the F8.
 
 ## grv's fragment stage
 

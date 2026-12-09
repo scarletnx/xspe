@@ -53,7 +53,7 @@
   ;; vertices 0x..56000, VS 0x..35680, FS 0x..35d80, descriptors 0x..62000
   (let* ((hi (if (= (adreno-chip) 8) #x4000000000 #x500000000))
          (end (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi #x35680) 16 (+ hi #x35d80) 16 2 0 0 4 *adr-no-consts* 0 0
-                           (+ hi #x62000))))
+                           (+ hi #x62000) *adr-no-zb*)))
     (if (= end 0)
         (format t "draw: refused~%")
         (let* ((w (stream-writes 0 end)) (same 0) (differ 0) (lines *tudraw*))
@@ -68,3 +68,30 @@
                          (format t "~A: ours ~A, turnip's ~X~%" name (if ours (format nil "~X" ours) "unwritten") v)))))
           (format t "draw: ~D dwords; ~D of turnip's ~D registers the same, ~D differ~%" end same (length lines)
                   differ)))))
+
+;; the depth buffer and the blending (ZB) against turnip's zblend draw on the M3 (tudraw ... direct zblend: a D32
+;; buffer at 0x5_0006_2000, 256 bytes a row, 64 rows, test LESS with writes, SRC_ALPHA / ONE_MINUS_SRC_ALPHA): each
+;; register the last value the stream writes, as the capture's; the a830's capture waits for the F8
+(if (/= (adreno-chip) 6)
+    (format t "depth and blending: no a830 capture yet~%")
+    (let* ((zb (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+           (want '(("GRAS_SU_DEPTH_CNTL" . #x1) ("GRAS_SU_DEPTH_BUFFER_INFO" . #x4) ("RB_DEPTH_BUFFER_INFO" . #x4)
+                   ("RB_DEPTH_CNTL" . #x47) ("RB_DEPTH_BUFFER_PITCH" . #x4) ("RB_DEPTH_BUFFER_ARRAY_PITCH" . #x100)
+                   ("RB_DEPTH_BUFFER_BASE" . #x00062000) ("RB_DEPTH_BOUND_MAX" . #x3f800000) ("SP_BLEND_CNTL" . #x101)
+                   ("RB_BLEND_CNTL" . #xffff0101) ("RB_MRT[0].CONTROL" . #x7e3) ("RB_MRT[0].BLEND_CONTROL" . #x10706)))
+           (end 0) (last (make-hash-table)) (bad 0))
+      (setf (aref zb +adr-zb-func+) 2 (aref zb +adr-zb-write+) 1 (aref zb +adr-zb-lo+) #x00062000
+            (aref zb +adr-zb-hi+) 5 (aref zb +adr-zb-pitch+) 256 (aref zb +adr-zb-rows+) 64
+            (aref zb +adr-zb-blend+) #x10706)
+      (setq end (adreno-draw *k* 0 0 #x50005d000 256 64 64 #x500056000 6 1 #x500035680 16 #x500035d80 16 2 0 0 4
+                             *adr-no-consts* 0 0 #x500062000 zb))
+      (dolist (w (stream-writes 0 end)) (setf (gethash (car w) last) (cdr w)))
+      (dolist (r want)
+        (let ((got (gethash (reg-offset (car r)) last)))
+          (unless (eql got (cdr r))
+            (format t "depth and blending: ~A ~:[unwritten~;~:*~8,'0X~], turnip's ~8,'0X~%" (car r) got (cdr r))
+            (incf bad))))
+      (format t "depth and blending: ~D of ~D registers turnip's~%" (- (length want) bad) (length want))
+      (setf (aref zb +adr-zb-pitch+) 200)
+      (format t "a pitch of 200: ~D~%" (adreno-draw *k* 0 0 #x50005d000 256 64 64 #x500056000 6 1 #x500035680 16
+                                                    #x500035d80 16 2 0 0 4 *adr-no-consts* 0 0 #x500062000 zb))))

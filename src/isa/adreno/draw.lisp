@@ -12,7 +12,7 @@
 ;;;; outputs name as they are.
 ;;;;
 ;;;;   (adreno-draw k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs fs-stack
-;;;;                fs-quad fs-out fs-consts fs-nconsts rt descriptors)
+;;;;                fs-quad fs-out fs-consts fs-nconsts rt descriptors zb)
 ;;;;       the commands from the command buffer's dword AT: COUNT vertices at VBUF (a triangle list: 4 + 4 NVARY
 ;;;;       floats a vertex, the position in clip space) drawn into the target at TARGET (RT 0: RGBA8 unorm, 4 bytes
 ;;;;       a pixel; RT 1: RGBA32 uint, 16 bytes a pixel, the colour register's bits as they are; PITCH bytes a row,
@@ -22,7 +22,14 @@
 ;;;;       run whole: LODPIXMASK, Mesa's need_full_quad), the first FS-NCONSTS words of FS-CONSTS its constants c[0] on,
 ;;;;       the
 ;;;;       barycentrics in r0.x and r0.y, its colour in register FS-OUT), the bindless descriptor set 0 at
-;;;;       DESCRIPTORS (0: none) -> the dword after them, or 0 and why
+;;;;       DESCRIPTORS (0: none), the depth buffer and the blending ZB says (+ADR-ZB-...+: a vector of 8 words, all 0
+;;;;       for neither) -> the dword after them, or 0 and why
+;;;;
+;;;; ZB, as turnip writes them on the M3 (tudraw zblend, artifacts of xspe-ubwc): word +ADR-ZB-FUNC+ 0 for no depth
+;;;; buffer, else 1 + the test's adreno_compare_func (2 LESS); +ADR-ZB-WRITE+ 1 to write depth; the D32 buffer at
+;;;; +ADR-ZB-LO+/+ADR-ZB-HI+ (64-byte aligned, GPU memory alone: the RB lays it out its own way), +ADR-ZB-PITCH+ bytes a
+;;;; row (a multiple of 256) for +ADR-ZB-ROWS+ rows (a multiple of 32); +ADR-ZB-BLEND+ 0 for no blending, else target
+;;;; 0's RB_MRT BLEND_CONTROL (its factors and operations as the register holds them). No LRZ.
 ;;;;
 ;;;; The a8xx's and the a6xx's state each from its own capture (tudraw-a830- and tudraw-a610-sysmem-noubwc); the draw's
 ;;;; own values are the same registers on both. A chip with neither capture is refused, said.
@@ -73,6 +80,16 @@
 (defvar *adr-no-consts* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
   "a fragment program's constants when it takes none")
 
+(defconstant +adr-zb-func+ 0)
+(defconstant +adr-zb-write+ 1)
+(defconstant +adr-zb-lo+ 2)
+(defconstant +adr-zb-hi+ 3)
+(defconstant +adr-zb-pitch+ 4)
+(defconstant +adr-zb-rows+ 5)
+(defconstant +adr-zb-blend+ 6)
+(declaim (type (simple-array (unsigned-byte 32) (8)) *adr-no-zb*))
+(defvar *adr-no-zb* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) "no depth buffer, no blending")
+
 (defmacro adr-rt-format (rt reg &rest fields)
   "REG's value with the colour format of target kind RT (0 RGBA8 unorm, 1 RGBA32 uint) and FIELDS"
   `(if (= ,rt 1)
@@ -80,11 +97,11 @@
        (adreno-reg-value ,reg :color_format "FMT6_8_8_8_8_UNORM" ,@fields)))
 
 (defun adreno-draw (k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs
-                    fs-stack fs-quad fs-out fs-consts fs-nconsts rt descriptors)
+                    fs-stack fs-quad fs-out fs-consts fs-nconsts rt descriptors zb)
   "the commands of a draw of COUNT shaded vertices, from the command buffer's dword AT -> the dword after them, or
    0 and why"
   (declare (type kmd k) (type (unsigned-byte 32) at pitch width height count nvary vs-instr fs-instr fs-regs fs-stack fs-quad fs-out fs-nconsts rt)
-           (type (simple-array (unsigned-byte 32) (1024)) fs-consts)
+           (type (simple-array (unsigned-byte 32) (1024)) fs-consts) (type (simple-array (unsigned-byte 32) (8)) zb)
            (type (unsigned-byte 64) scratch target vbuf vs fs descriptors))
   (cond
     ((and (/= +apr-chip+ 6) (/= +apr-chip+ 8))
@@ -99,6 +116,17 @@
      (host-write-udec height) (host-write-string ", ") (host-write-udec pitch)
      (host-write-string " bytes a row, is refused: 1 to 16384 a side, rows 64-byte aligned and holding the width")
      (host-newline) 0)
+    ((and (/= (aref zb +adr-zb-func+) 0)
+          (or (> (aref zb +adr-zb-func+) 8) (> (aref zb +adr-zb-write+) 1) (/= (logand (aref zb +adr-zb-lo+) 63) 0)
+              (/= (logand (aref zb +adr-zb-pitch+) 255) 0) (< (aref zb +adr-zb-pitch+) (* 4 width))
+              (>= (aref zb +adr-zb-pitch+) 1048576) (/= (logand (aref zb +adr-zb-rows+) 31) 0)
+              (< (aref zb +adr-zb-rows+) height)))
+     (host-write-string "adreno: a depth buffer of test ") (host-write-udec (aref zb +adr-zb-func+))
+     (host-write-string ", write ") (host-write-udec (aref zb +adr-zb-write+)) (host-write-string ", ")
+     (host-write-udec (aref zb +adr-zb-pitch+)) (host-write-string " bytes a row and ") (host-write-udec (aref zb +adr-zb-rows+))
+     (host-write-string " rows at ") (host-write-hex (logior (ash (aref zb +adr-zb-hi+) 32) (aref zb +adr-zb-lo+)) 16)
+     (host-write-string " is refused: test 1 to 8, write 0 or 1, the base 64-byte aligned, rows a multiple of 256 bytes")
+     (host-write-string " under 1 MiB holding the width, a multiple of 32 of them holding the height") (host-newline) 0)
     ((> fs-nconsts 1024)
      (host-write-string "adreno: a fragment program of ") (host-write-udec fs-nconsts)
      (host-write-string " constant words is refused: 1024 at most (c0 .. c255)") (host-newline) 0)
@@ -612,6 +640,29 @@
        (apr-reg m (adreno-reg "RB_MRT" 0 "ARRAY_PITCH") (ash (* pitch height) -6))
        (adr-put64 m (adreno-reg "RB_MRT" 0 "BASE") target)
        (adr-put64 m (adreno-reg "RB_COLOR_FLAG_BUFFER" 0 "ADDR") target)
+       ;; the depth buffer and the blending, after the chip's zeros (turnip's zblend draw's values)
+       (unless (= (aref zb +adr-zb-func+) 0)
+         (let ((zbase (logior (ash (aref zb +adr-zb-hi+) 32) (aref zb +adr-zb-lo+))))
+           (declare (type (unsigned-byte 64) zbase))
+           (apr-reg m (adreno-reg "GRAS_SU_DEPTH_CNTL") (adreno-reg-value "GRAS_SU_DEPTH_CNTL" :z_test_enable 1))
+           (apr-reg m (adreno-reg "GRAS_SU_DEPTH_BUFFER_INFO")
+                    (adreno-reg-value "GRAS_SU_DEPTH_BUFFER_INFO" :depth_format "DEPTH6_32"))
+           (apr-reg m (adreno-reg "RB_DEPTH_BUFFER_INFO") (adreno-reg-value "RB_DEPTH_BUFFER_INFO" :depth_format "DEPTH6_32"))
+           (apr-reg m (adreno-reg "RB_DEPTH_CNTL")
+                    (adreno-reg-value "RB_DEPTH_CNTL" :z_test_enable 1 :z_write_enable (aref zb +adr-zb-write+)
+                                      :zfunc (- (aref zb +adr-zb-func+) 1) :z_read_enable 1))
+           (apr-reg m (adreno-reg "RB_DEPTH_BUFFER_PITCH") (ash (aref zb +adr-zb-pitch+) -6))
+           (apr-reg m (adreno-reg "RB_DEPTH_BUFFER_ARRAY_PITCH") (ash (* (aref zb +adr-zb-pitch+) (aref zb +adr-zb-rows+)) -6))
+           (adr-put64 m (adreno-reg "RB_DEPTH_BUFFER_BASE") zbase)
+           (apr-reg m (adreno-reg "RB_DEPTH_BOUND_MAX") #x3f800000)))
+       (unless (= (aref zb +adr-zb-blend+) 0)
+         (apr-reg m (adreno-reg "SP_BLEND_CNTL") (adreno-reg-value "SP_BLEND_CNTL" :enable_blend 1 :independent_blend_en 1))
+         (apr-reg m (adreno-reg "RB_BLEND_CNTL")
+                  (adreno-reg-value "RB_BLEND_CNTL" :blend_reads_dest 1 :independent_blend 1 :sample_mask #xffff))
+         (apr-reg m (adreno-reg "RB_MRT" 0 "CONTROL")
+                  (adreno-reg-value ("RB_MRT" "CONTROL") :color_blend_en 1 :alpha_blend_en 1 :rop_code "ROP_COPY"
+                                    :component_enable #xf))
+         (apr-reg m (adreno-reg "RB_MRT" 0 "BLEND_CONTROL") (aref zb +adr-zb-blend+)))
        ;; the vertices: NATTR vec4 floats each, attribute I at 16 I into rI
        (adr-put64 m (adreno-reg "VFD_VERTEX_BUFFER" 0 "BASE") vbuf)
        (apr-reg m (adreno-reg "VFD_VERTEX_BUFFER" 0 "SIZE") (* count stride))
