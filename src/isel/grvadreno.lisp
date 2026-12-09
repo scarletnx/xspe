@@ -207,9 +207,9 @@
 (defparameter *ad-footprint* 1 "full registers the program uses")
 (defparameter *ad-maxcomp* 2)
 (defparameter *ad-why* 0 "0, or why the graph was not lowered: 1 a kind with no form, 2 registers, 3 the program's
-  size, 4 the graph's capacity, 5 a node kind the back end does not take, 6 a graphics stage's kind in a compute program (or an output slot past the counted), 7 a constant bank's word at a computed index (or past the constants), 8 a sample the stage does not take")
+  size, 4 the graph's capacity, 5 a node kind the back end does not take, 6 a graphics stage's kind in a compute program (or an output slot past the counted), 7 a constant bank's word at a computed index (or past the constants), 8 a sample the stage does not take, 9 an input the draw does not give (*AD-INLOC*)")
 (defparameter *grvadreno-why* 0)
-(defparameter *grvadreno-why-kind* 0 "why 1, 6, 7 or 8: the kind of the node refused")
+(defparameter *grvadreno-why-kind* 0 "why 1, 6, 7, 8 or 9: the kind of the node refused")
 
 ;; a work group of 64 invocations (src/isa/adreno/compute.lisp's dispatch)
 (setq *grv-group-log2* 6)
@@ -898,7 +898,8 @@
 
 ;;; ---- the fragment stage (grvadreno-compile-fs): the barycentrics come in r0.x and r0.y (SP_REG_PROG_ID_1, the
 ;;; raw draw's: src/isa/adreno/draw.lisp); an input is bary.f of its component (an INPUT node's IMM: slot IMM >> 2,
-;;; component IMM & 3), every one at the program's start, wherever its node is, so that every fiber runs the last
+;;; component IMM & 3; its VPC location *AD-INLOC*'s, which a presenter sets to where its varyings are), every one at
+;;; the program's start, wherever its node is, so that every fiber runs the last
 ;;; one's (ei); output slot S is r(1 + S), component C its .C, moved there where the OUTPUT node is; a kill is kill
 ;;; on p0.x, whose lanes run on for the derivatives (grvrun.lisp's meaning); ddx and ddy are the quad's fine ones
 ;;; (grvrun.lisp's), Mesa's pair for them: dsxpp.1 then dsxpp.1.p (ir3_legalize.c's apply_fine_deriv_macro), dsypp.1
@@ -925,6 +926,10 @@
 (declaim (type u32 *ad-full-quad*))
 (defparameter *ad-full-quad* 0 "1: the fragment program takes a fine derivative, its quads run whole")
 (defconstant +ad-fs-out+ 4 "r1.x: output slot 0's first component")
+(defconstant +ad-no-inloc+ 255 "an input the draw does not give")
+(defvar *ad-inloc* (let ((a (make-array 64 :element-type 'u8 :initial-element 0))) (dotimes (k 64 a) (setf (aref a k) k)))
+  "input component k's VPC location (bary.f's): k unless a presenter places its varyings otherwise; +AD-NO-INLOC+ for
+   one the draw does not give")
 (defconstant +ad-cb-base+ 16 "c4.x: a fragment program's first bank word (c0 .. c3 the parameters)")
 (defconstant +ad-cb-max+ 1008 "the bank words a fragment program takes: c4 .. c255")
 (declaim (type u32 *ad-cb-n*))
@@ -961,7 +966,8 @@
     (setq *ad-input-at* (+ *ad-input-at* 1))
     (ad-write d 6)
     (ad-put (isa.adreno:ir3-encode "bary.f" :full 1 :ei last :dst d
-                                   :src1 (isa.adreno:ir3-encode "#mulitsrc-immed" :immed (logand (grv-imm-of x) 63))
+                                   :src1 (isa.adreno:ir3-encode "#mulitsrc-immed"
+                                                                :immed (aref *ad-inloc* (logand (grv-imm-of x) 63)))
                                    :src2 (isa.adreno:ir3-encode "#multisrc-gpr" :src 0))))
   nil)
 
@@ -1097,7 +1103,9 @@
                (= k (ad-k "state0")) (= k (ad-k "out")) (= k (ad-k "arg")) (= k (ad-k "join")))
            nil)
           ((= k (ad-k "load")) (ad-use (grv-arg-of x 1)) (ad-def x) (when (= *ad-mode* 1) (ad-load x)))
-          ((= k (ad-k "input")) (when (= *ad-stage* 0) (ad-refuse-kind x 6)))
+          ((= k (ad-k "input"))
+           (cond ((= *ad-stage* 0) (ad-refuse-kind x 6))
+                 ((= (aref *ad-inloc* (logand (grv-imm-of x) 63)) +ad-no-inloc+) (ad-refuse-kind x 9))))
           ((= k (ad-k "output"))
            (if (and (= *ad-stage* 1) (< (ash (logand (grv-imm-of x) 63) -2) *ad-fs-slots*))
                (progn (ad-use (grv-arg-of x 1)) (when (= *ad-mode* 1) (ad-output x)))
