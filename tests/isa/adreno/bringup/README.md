@@ -9,6 +9,8 @@ same stream sent by us. None of these is a ctest: each runs on a phone over adb.
 | `../ahbprobe.c` | what gralloc gives android_sc's buffers at each size: linear or UBWC, its stride and size, the handle's UBWC bit |
 | `ubwcvk.c` | where the phone's own Vulkan driver puts a UBWC buffer's planes: it writes random bytes, reads them back, and counts the written bytes in each region `ubwc.lisp` computes |
 | `tucap.c` | Mesa's turnip opened through its `HMI` symbol (no system loader): a buffer copied into an image and an image cleared, read back; with `FD_RD_DUMP=full` turnip writes its command streams as `.rd` files |
+| `tucomp.c` with `tucomp.comp` | turnip's compute dispatch (a storage buffer, 3 I + 7 into word I), read back; with `FD_RD_DUMP=full` its stream and the shader's ir3: the CS state, the bindless descriptor, `CP_EXEC_CS` |
+| `tuhal.h` | what `tucap.c` and `tucomp.c` share: turnip opened as the HAL module, the device and its queue, buffers |
 | `kgslblit.c` | the C prototype of the writer: a stream sent through KGSL with no Vulkan driver, read back by the phone's Vulkan |
 | `android-aarch64.cross` | meson's cross file for Mesa with the NDK (`@NDK_BIN@`: the NDK's `toolchains/llvm/prebuilt/linux-x86_64/bin`) |
 | `../ahbcheck.c` with `../presentrun.lisp` | the writer itself on the phone ("The raw present" in `src/isa/adreno/README.md`) |
@@ -40,9 +42,12 @@ Then on the phone (libc++_shared.so from the NDK's sysroot beside turnip):
 
 ```sh
 CC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
-$CC -std=c99 -O2 tucap.c -ldl -o tucap
-adb push tucap /path/mesa-android/src/freedreno/vulkan/libvulkan_freedreno.so libc++_shared.so /data/local/tmp/tu/
+$CC -std=gnu23 -O2 tucap.c -ldl -o tucap
+$CC -std=gnu23 -O2 tucomp.c -ldl -o tucomp
+$NDK/shader-tools/linux-x86_64/glslc -o tucomp.spv tucomp.comp
+adb push tucap tucomp tucomp.spv /path/mesa-android/src/freedreno/vulkan/libvulkan_freedreno.so libc++_shared.so /data/local/tmp/tu/
 adb shell 'cd /data/local/tmp/tu && LD_LIBRARY_PATH=. FD_RD_DUMP=full FD_RD_DUMP_PATH=/data/local/tmp/tu ./tucap ./libvulkan_freedreno.so 256 64'
+adb shell 'cd /data/local/tmp/tu && LD_LIBRARY_PATH=. FD_RD_DUMP=full FD_RD_DUMP_PATH=/data/local/tmp/tu/comp ./tucomp ./tucomp.spv ./libvulkan_freedreno.so 4'
 adb pull /data/local/tmp/tu/ .
 /path/mesa-tools/src/freedreno/decode/cffdump --no-color tu/*.rd > decode.txt
 ```

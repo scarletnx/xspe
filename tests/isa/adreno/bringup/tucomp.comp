@@ -1,0 +1,10 @@
+// tucomp.comp - tucomp.c's compute shader: invocation I writes 3 I + 7 into word I of the storage buffer.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 450
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) buffer Out { uint v[]; } o;
+void main()
+{
+	uint i = gl_GlobalInvocationID.x;
+	o.v[i] = i * 3u + 7u;
+}
