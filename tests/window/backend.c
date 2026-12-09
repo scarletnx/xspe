@@ -17,6 +17,7 @@
  *   Present     (CTIL_TEST_PRESENT: x11_raw, x11_xcb) the shows completed: the vsync stamp (UST) and MSC set,
  *               the MSC rising; the connection's fd given (CTIL_WIN_NATIVE_FD)
  */
+#define _XOPEN_SOURCE 700 /* struct timespec and nanosleep under -std=c99, as tests/audio/oss.c */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

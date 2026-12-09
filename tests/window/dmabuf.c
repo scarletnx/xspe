@@ -7,6 +7,7 @@
  * no VK_EXT_external_memory_dma_buf nor VK_EXT_image_drm_format_modifier), a server without DRI3 (Xvfb). The import
  * is still asked on a server without DRI3, which must refuse it.
  */
+#define _XOPEN_SOURCE 700 /* struct timespec and nanosleep under -std=c99, as tests/audio/oss.c */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
