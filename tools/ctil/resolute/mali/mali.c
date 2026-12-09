@@ -7,6 +7,9 @@
  * with no kbase (no /dev/mali0) the open answers ENOENT and the description says so. A bad map access
  * is a trap, never a write elsewhere.
  */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE   /* O_CLOEXEC under c99 (glibc) */
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>

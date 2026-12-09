@@ -11,6 +11,12 @@
 #ifndef CTIL_MALI_H
 #define CTIL_MALI_H
 
+/* mali.c's O_CLOEXEC under c99: glibc shows it with _GNU_SOURCE defined before the first system header, which
+   is this one's where a lowered program includes mali.h before mali.c */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include <stdint.h>
 
 #include "ctilrt.h"
