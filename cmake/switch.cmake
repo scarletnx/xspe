@@ -169,7 +169,7 @@ xspe_switch(hexagon-bus VAR XSPE_HEXAGON_BUS
     DOC "Hexagon's loads, stores and fetches go through the machine's memory map (src/isa/hexagon/bus.lisp, core's defbus)")
 xspe_switch(ppc-bus VAR XSPE_PPC_BUS
     DOC "the PowerPC's loads, stores and fetches go through the machine's memory map (src/isa/ppc/bus.lisp)")
-include(${PROJECT_SOURCE_DIR}/cmake/hostrow.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)
 # the platform the binary runs on: unix (a POSIX system), dos (MS-DOS under the loader XSPE.COM,
 # tools/dosload; cmake/dosplat.cmake) or android (Android: the unix resolute and the android back
 # ends, the kit alone compiled by the NDK's clang; cmake/android.cmake, docs/android.md). DOS has no threads: a
