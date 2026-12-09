@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Usage: media_target DATA-DIR (tests/media/data)
  */
+#define _ISOC11_SOURCE /* glibc: aligned_alloc under -std=c99 */
 #include "medtest.h"
 #include <libavutil/pixdesc.h>
 
