@@ -255,8 +255,9 @@
           (gs sampler 0 mag-filter) (if (= (gd-mmag d) 1) (gfx-code filter linear) (gfx-code filter nearest))
           (gs sampler 0 min-filter) (if (= (gd-mmag d) 1) (gfx-code filter linear) (gfx-code filter nearest))
           (gs sampler 0 mipmap-mode) (gfx-code mipmap-mode none))
-    ;; the CLUT buffer, when an indexed texture reads it and a load changed it since it was last said
-    (when (and indexed (= (gd-tme d) 1) (/= (gsm-clut-said g) (gsm-clut-loads g)))
+    ;; the CLUT buffer, when an indexed texture reads it and a load changed it since it was last said (not
+    ;; while a presenter holds it: said when it comes back)
+    (when (and indexed (= (gd-tme d) 1) (/= (gsm-clut-said g) (gsm-clut-loads g)) (= (gsm-clut-there g) 0))
       (dotimes (i 256) (setf (gs clut i value) (aref (gsm-clut g) i)))
       (setf (gsm-clut-said g) (gsm-clut-loads g)))
     (gfx-draw gfx (gfx-code draw-kind direct) n 1 0 0 0))
@@ -638,6 +639,9 @@
     (when (= elsewhere 1)
       (setf (gsm-draws g) (wrap 64 (+ (gsm-draws g) 1)))
       (return-from gs-draw-prim nil))
+    ;; the reference reads the CLUT a presenter loaded: it comes back first
+    (when (and (= (gd-tme d) 1) (gs-indexed-p (gd-tpsm d)))
+      (gs-clut-back g))
     (case (logand attr 7)
       (0 (gs-pixel g d (ash (+ (aref (gsm-vx g) 0) 8) -4) (ash (+ (aref (gsm-vy g) 0) 8) -4)
                    (aref (gsm-vz g) 0)
@@ -678,6 +682,14 @@
       (let* ((four (= (gs-psm-bits psm) 4)) (n (if four 16 256)) (base (if four (* 16 csa) 0))
              (tc (greg texclut)) (cbw (gsf tc 0 6)) (cou (gsf tc 6 6)) (cov (gsf tc 12 10)))
         (setf (gsm-clut-loads g) (wrap 32 (+ (gsm-clut-loads g) 1)))
+        ;; a presenter that keeps local memory may load it from its own copy, in its order
+        (let ((elsewhere (gs-clut-loaded-elsewhere g csm cbp (if (= csm 0) 1 cbw) cpsm-full (if (= csm 0) 0 (* cou 16))
+                                                   (if (= csm 0) 0 cov) (if four 1 0) base)))
+          (when (= elsewhere 1)
+            (setf (gsm-clut-there g) 1)
+            (return-from gs-clut-load nil))
+          ;; the entries a 4-bit load leaves are the presenter's
+          (gs-clut-back g))
         ;; what it reads: CSM1's 16 x 16 (8 x 2) block at the origin, CSM2's row at TEXCLUT's place
         (if (= csm 0)
             (gs-reading g cbp 1 cpsm-full 0 0 (if four 7 15) (if four 1 15))

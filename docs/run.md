@@ -1217,7 +1217,7 @@ build-ps2/kit.ps2.r5900.hle --headless --deterministic --frames 1800 --dump-fram
 
 The summary: instructions, vertical blanks, pictures, threads, syscalls;
 with `--gs gpu` the primitives drawn on the device and those left to the
-reference, the dispatches, the pixels transferred there, the transfers left
+reference, the dispatches (the CLUT loads among them), the pixels transferred there, the transfers left
 to the CPU's copy, the pages uploaded from it and the reads back (with
 `check`, the pictures checked and the words that differed, near and far);
 the GS's primitives,

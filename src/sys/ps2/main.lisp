@@ -61,10 +61,12 @@
   nil)
 
 (defun machine-before-save ()
-  "a state is about to be saved: the GS's pages newer on the device come back into the machine's memory"
+  "a state is about to be saved: the GS's pages newer on the device come back into the machine's memory, and
+   the CLUT the device loaded into the machine's"
   (when (= sys.ps2::*gs-mode* 1)
     (sys.ps2::gs-want-all)
-    (sys.ps2::gs-pull))
+    (sys.ps2::gs-pull)
+    (isa.gs:gs-clut-back sys.ps2:*gsm*))
   nil)
 
 (defun machine-title-id ()

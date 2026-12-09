@@ -71,6 +71,12 @@
   (sync)
   (if (= (gsvk-draw g) 1) 2 0))
 
+(defun gs-clut-loaded-elsewhere (g csm bp bw psm x y four base)
+  (declare (type gsm g) (type u32 bp bw x y base) (type u8 csm psm four) (ignorable g))
+  (sync)
+  (gsvk-clut-load csm bp bw psm x y four base)
+  2)
+
 ;;; ---- a random state and primitive -----------------------------------------------------------------------
 
 (defun fbits (lo hi)

@@ -75,7 +75,7 @@ hardware's exact texel and line rules.
 ## What a presenter is told
 
 A machine that keeps local memory on a GPU (src/sys/ps2/show.lisp, with
-src/isel/gsvk.lisp) defines three functions again (state.lisp, notinline,
+src/isel/gsvk.lisp) defines these functions again (state.lisp, notinline,
 nothing by default): `gs-written`, the rectangle of a buffer the reference
 wrote (each primitive's bounding box within the scissor, for FRAME and for
 ZBUF when depth is written; a local to local transfer's destination);
@@ -86,9 +86,16 @@ CLUT load, a local to host transfer, a copy's source and destination), so
 a presenter that has them newer gives them back first; `gs-drawn-elsewhere`,
 the primitive `gs-state` said is about to be drawn: 1 when the presenter
 drew it and the reference does not, 0 when the reference draws it, 2 when
-both do (a check). `gs-state` also says the CLUT buffer (the abstract
+both do (a check); `gs-clut-loaded-elsewhere`, a CLUT load about to read
+its entries (CSM, CBP, the width, CPSM, CSM2's first pixel, 16 or 256
+entries, the first entry): 1 when the presenter loaded them from its own
+copy of local memory and the reference does not, 0 when the reference
+loads them, 2 when both do. While the presenter holds the CLUT, the
+reference's is behind: `gs-clut-back` brings it back through
+`gs-clut-wanted` before the reference draws with it (and before a machine
+saves a state). `gs-state` also says the CLUT buffer (the abstract
 state's `clut` group) when an indexed texture reads it and a load changed
-it.
+it, and the reference has it.
 
 ## Tests
 

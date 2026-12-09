@@ -18,7 +18,11 @@
 ;;;;     top bits) is changed by atomic AND and OR of each pixel's bits;
 ;;;;   - the picture: the display circuits' read of DISPFB1/2 and their merge
 ;;;;     by PMODE (src/isa/gs/priv.lisp, GS-DISPLAY-PIXEL), into the
-;;;;     presenter's output image, shown without a read back.
+;;;;     presenter's output image, shown without a read back;
+;;;;   - a CLUT load: TEX0's entries read from the memory there, in the
+;;;;     queue's order, into the GS's CLUT buffer, kept as row 1024 of the
+;;;;     image (the memory is opened 2048 rows high, a power of two; the
+;;;;     GS's words are rows 0 to 1023), which the primitives' shaders read.
 ;;;;
 ;;;; What the reference writes otherwise reaches the device as whole pages
 ;;;; from the machine's copy (GSVK-UPLOAD-PAGE); the machine decides when
@@ -32,7 +36,8 @@
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1 #:gsvk-drawn-fbp #:gsvk-drawn-fbw
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
            #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-read #:gsvk-word
-           #:gsvk-dispatches #:gsvk-clut-copies #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined))
+           #:gsvk-dispatches #:gsvk-clut-load #:gsvk-clut-loads #:gsvk-clut-read #:gsvk-clut-put
+           #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined))
 
 (in-package :gsvk)
 
@@ -45,6 +50,9 @@
 (define-sx-params (96 :gp-en1) :gp-en2 :gp-alpha :gp-mmod
                   :gp-bp1 :gp-bw1 :gp-kind1 :gp-z1 :gp-s1 :gp-shift1 :gp-mask1 :gp-c1 :gp-x1 :gp-y1
                   :gp-bp2 :gp-bw2 :gp-kind2 :gp-z2 :gp-s2 :gp-shift2 :gp-mask2 :gp-c2 :gp-x2 :gp-y2)
+;; the CLUT load: CSM, the entries' buffer (layout kind, PSMCT16S's block order, the mask of an entry, base,
+;; width), CSM2's first pixel, FOUR 1: 16 entries from BASE, else 256
+(define-sx-params (96 :gc-csm) :gc-kind :gc-s :gc-mask :gc-bp :gc-bw :gc-x :gc-y :gc-four :gc-base)
 
 ;;; ---- gs-swizzle in SX: the bit interleavings of texfmt.lisp, on ids ------------------------------
 
@@ -233,13 +241,33 @@
     (sx-when-end merge))
   (sx-end))
 
+(defconstant +clut-row+ 1024)  ; the row of the memory the GS's CLUT buffer is kept in
+
+(defun gsvk-clut-shader ()
+  "a CLUT load (src/isa/gs/draw.lisp, GS-CLUT-LOAD): invocation I reads entry I's pixel, CSM1's 8 x 2 (a
+   4-bit texture's) or 16 x 16 block (8-bit indices with bits 3 and 4 exchanged) from (0, 0), or CSM2's row
+   from (:GC-X, :GC-Y), and stores it as entry (:GC-BASE + I) mod 256 of the CLUT row"
+  (sx-begin)
+  (let* ((i (sx-gid 0))
+         (four (sx (= (param :gc-four) 1)))
+         (k (sx (logior (logand i #xE7) (shl (logand i 8) 1) (lsr (logand i 16) 1))))
+         (csm1 (sx (= (param :gc-csm) 0)))
+         (x (sx (if csm1 (if four (logand i 7) (logand k 15)) (+ (param :gc-x) i))))
+         (y (sx (if csm1 (if four (lsr i 3) (lsr k 4)) (param :gc-y))))
+         (e (gs-field-read (sx (param :gc-kind)) (sx-const 0) (sx (param :gc-s)) (sx-const 0) (sx (param :gc-mask))
+                           (sx (param :gc-bp)) (sx (param :gc-bw)) x y))
+         (merge (sx-when-begin (sx (< i (param :w))))))
+    (sx-mem-write (sx (logand (+ (param :gc-base) i) 255)) (sx-const +clut-row+) e)
+    (sx-when-end merge))
+  (sx-end))
+
 ;;; ---- drawing: the reference's primitives and pixel pipeline (draw.lisp), with the GPU's floats ----------
 ;;; HLE semantics (docs/gfx.md, "Exactness"; the maintainer's answer of 2026-12-05): every integer step as
 ;;; the reference's, its single and double float steps in the GPU's own floats, OpFDiv's 2.5 ULP included,
 ;;; so a value the reference floors may land one apart. Coverage, texels, tests and blending are integers.
 ;;; A dispatch draws one primitive; its parameters are the context's decoded registers (*GD*'s) and the
 ;;; primitive's set-up the CPU made as the reference makes it (the sprite's sorted corners and coordinates,
-;;; the triangle's vertex order, area and top-left edges); the CLUT is bulk data.
+;;; the triangle's vertex order, area and top-left edges); the CLUT is the memory's CLUT row.
 
 (define-sx-params (8 :gd-fbp) :gd-fbw :gd-fkind :gd-fs :gd-fpsm :gd-fbmsk :gd-zbp :gd-zkind :gd-zs :gd-zpsm
                   :gd-zwrite :gd-zte :gd-ztst :gd-ate :gd-atst :gd-aref :gd-afail :gd-date :gd-datm :gd-abe
@@ -247,7 +275,7 @@
                   :gd-fge :gd-fogcol :gd-tme :gd-tfx :gd-tcc :gd-tbp :gd-tbw :gd-tkind :gd-tz :gd-ts :gd-tshift
                   :gd-tmask :gd-tpsm :gd-tw :gd-th :gd-cpsm :gd-csa :gd-wms :gd-wmt :gd-minu :gd-maxu :gd-minv
                   :gd-maxv :gd-ta0 :gd-ta1 :gd-aem :gd-fst :gd-iip :gd-mmag :gd-scx0 :gd-scx1 :gd-scy0 :gd-scy1
-                  :gd-scanmsk :gd-clut :gd-ox :gd-oy
+                  :gd-scanmsk :gd-ox :gd-oy
                   ;; the primitive: integers, and floats as their bits
                   :pv-x0 :pv-y0 :pv-x1 :pv-y1 :pv-x2 :pv-y2 :pv-z0 :pv-z1 :pv-z2 :pv-c0 :pv-c1 :pv-c2
                   :pv-f0 :pv-f1 :pv-f2 :pv-u0 :pv-u1 :pv-u2 :pv-v0 :pv-v1 :pv-v2
@@ -283,7 +311,7 @@
 (defun gs-clut-color (i)
   "CLUT entry I as A8B8G8R8"
   (declare (type u32 i))
-  (let ((e (sx (up (+ (pf :gd-clut) (logand i 255))))))
+  (let ((e (sx (mem (logand i 255) (sx-const +clut-row+)))))
     (sx (if (= (pf :gd-cpsm) 0) e (gs-expand16 (sx (logand e #xFFFF)))))))
 
 (defun gs-wrap (c size mode lo hi)
@@ -556,12 +584,7 @@
   ;; of rows is several dispatches of one set of them); banded 1: draw it so
   (sh (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (256)))
   (banded 0 :type u8) (bands 0 :type u64)
-  ;; the CLUT the primitives read (clut-on 1: this one does), and its copy in the upload space: the block it
-  ;; follows (#xFFFFFFFF: none, or the CLUT changed since) and the space's count of new beginnings then
-  ;; (PRESENT-RASTER-DATA-KEPT); a block takes the copy while it is there, so a CLUT goes up once a change
-  ;; (and once a frame or a chunk of the space), not once a dispatch
-  (shc (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (256)))
-  (clut-on 0 :type u8) (clut-at #xFFFFFFFF :type u32) (clut-uploads 0 :type u32) (clut-copies 0 :type u64)
+  (clut 0 :type u64) (clut-loads 0 :type u64)                      ; the CLUT load's pipeline; loads made
   ;; what the device last drew on each page: 0 32- or 24-bit colours, 1 16-bit colours, 2 32- or 24-bit depths,
   ;; 3 16-bit depths (a check's near words are counted by it)
   (page-kind (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -608,9 +631,8 @@
   (let ((v *gv*))
     (cond ((= (gv-open v) 1) 0)
           ((= (host-vkp-shader-int64) 0) -1)
-          ((/= (present-raster-memory 1024 1024 32) 0) -2)
+          ((/= (present-raster-memory 1024 2048 32) 0) -2)
           (t
-           (setf (gv-clut-at v) #xFFFFFFFF)            ; no copy of a CLUT in this presenter's space yet
            (gsvk-xfer-shader)
            (setf (gv-xfer v) (built "transfer"))
            (gsvk-picture-shader)
@@ -621,13 +643,16 @@
            (setf (gv-triangle v) (built "triangle"))
            (gs-line-shader)
            (setf (gv-line v) (built "line"))
-           (if (or (= (gv-xfer v) 0) (= (gv-picture v) 0) (= (gv-sprite v) 0) (= (gv-triangle v) 0) (= (gv-line v) 0))
+           (gsvk-clut-shader)
+           (setf (gv-clut v) (built "CLUT load"))
+           (if (or (= (gv-xfer v) 0) (= (gv-picture v) 0) (= (gv-sprite v) 0) (= (gv-triangle v) 0) (= (gv-line v) 0)
+                   (= (gv-clut v) 0))
                -3
                (progn (setf (gv-open v) 1) 0))))))
 
 (defun gsvk-open-p () (= (gv-open *gv*) 1))
 (defun gsvk-dispatches () (gv-dispatches *gv*))
-(defun gsvk-clut-copies () (gv-clut-copies *gv*))
+(defun gsvk-clut-loads () (gv-clut-loads *gv*))
 (defun gsvk-uploaded-pages () (gv-uploaded *gv*))
 (defun gsvk-xfer-pixels () (gv-xfer-pixels *gv*))
 (defun gsvk-xfer-declined () (gv-declined *gv*))
@@ -1080,19 +1105,11 @@
       (when (= zw 1)
         (gsvk-pages-of (gv-page-kind v) zbp fbw zpsm px0 py0 px1 py1 (if (or (= zpsm #x32) (= zpsm #x3A)) 3 2)))
       (gsvk-xfer-flush)
-      (let* ((at 0) (indexed (if (= (gfx-ref g texture 0 clut-format) 0) 0 1))
-             (dimx-lo 0) (dimx-hi 0))
+      (let* ((at 0) (dimx-lo 0) (dimx-hi 0))
         (declare (type u32 dimx-lo dimx-hi))
         (dotimes (k 8)
           (setq dimx-lo (logior dimx-lo (ash (logand (gfx-ref g dither-matrix k value) 7) (* 4 k)))
                 dimx-hi (logior dimx-hi (ash (logand (gfx-ref g dither-matrix (+ k 8) value) 7) (* 4 k)))))
-        (setf (gv-clut-on v) (if (and (= tme 1) (= indexed 1)) 1 0))
-        ;; a CLUT that differs from the one copied: copied again at the next dispatch
-        (when (= (gv-clut-on v) 1)
-          (dotimes (i 256)
-            (let ((c (gfx-ref g clut i value)))
-              (unless (= c (aref (gv-shc v) i))
-                (setf (aref (gv-shc v) i) c (gv-clut-at v) #xFFFFFFFF)))))
         (pv! at :gd-fbp fbp) (pv! at :gd-fbw fbw) (pv! at :gd-fkind (gs-psm-kind fpsm)) (pv! at :gd-fs (gs-psm-s fpsm))
         (pv! at :gd-fpsm fpsm) (pv! at :gd-fbmsk (lognot (gfx-ref g blend 0 write-bits)))
         (pv! at :gd-zbp zbp) (pv! at :gd-zkind (gs-psm-kind zpsm)) (pv! at :gd-zs (gs-psm-s zpsm)) (pv! at :gd-zpsm zpsm)
@@ -1345,33 +1362,56 @@
   (setf (gv-drawn v) (+ (gv-drawn v) 1))
   1)
 
-(defun clut-block (v)
-  "a block with room for the CLUT, the CLUT copied after it -> the block's offset, or #xFFFFFFFF (said)"
-  (declare (type gsvk v))
-  (let ((b (present-raster-block-data 1024)))
-    (unless (= b #xFFFFFFFF)
-      (host-vkp-put-words (+ b 1024) (gv-shc v) 0 256)
-      (setf (gv-clut-at v) b (gv-clut-uploads v) (present-raster-uploads)
-            (gv-clut-copies v) (+ (gv-clut-copies v) 1)))
-    b))
-
 (defun dispatch (v pipeline at w h)
   "PIPELINE over W x H invocations with a block of the primitive's parameters -> 1, or 0 when the upload
-   space has no room (said by PRESENT-RASTER-BLOCK-DATA). A primitive with a CLUT reads its copy: the one
-   kept in the space when the block can reach it, else a copy made after this block"
+   space has no room (said by PRESENT-RASTER-BLOCK-DATA)"
   (declare (type gsvk v) (type u64 pipeline) (type u32 at w h) (ignorable at))
-  (let* ((sh (gv-sh v)) (clut (gv-clut-on v))
-         (b (if (and (= clut 1) (= (present-raster-data-kept (gv-clut-at v) (gv-clut-uploads v) #xFFFFFFFF) 0))
-                (clut-block v)
-                (present-raster-block-data 0))))
+  (let ((sh (gv-sh v)) (b (present-raster-block-data 0)))
     (declare (type u32 b))
     (when (= b #xFFFFFFFF) (return-from dispatch 0))
-    ;; the block began a frame or a chunk the copy is not in (the block is left unused): a copy again
-    (when (and (= clut 1) (= (present-raster-data-kept (gv-clut-at v) (gv-clut-uploads v) b) 0))
-      (setq b (clut-block v))
-      (when (= b #xFFFFFFFF) (return-from dispatch 0)))
-    (setf (aref sh (sx-param-index :gd-clut)) (if (= clut 1) (present-raster-data-word (gv-clut-at v)) 0))
     (host-vkp-put-words (+ b 20) sh 5 (- (sx-param-index :pv-th16) 4))
     (present-raster-dispatch pipeline b w h)
     (setf (gv-dispatches v) (+ (gv-dispatches v) 1)))
   1)
+
+;;; ---- the CLUT buffer: loaded there, read back or put there when the reference has it ----------------------
+
+(defun gsvk-clut-load (csm bp bw psm x y four base)
+  "a CLUT load (GS-CLUT-LOADED-ELSEWHERE's arguments: PSM is the entries' format, PSMCT32, PSMCT16 or
+   PSMCT16S) from the device's memory into its CLUT row, after what was sent before it -> 1, or 0 when the
+   upload space has no room for its block (said by PRESENT-RASTER-BLOCK-DATA)"
+  (declare (type u32 csm bp bw x y four base) (type u8 psm))
+  (let ((v *gv*))
+    (if (= (gv-open v) 0)
+        0
+        (progn
+          (gsvk-xfer-flush)
+          (let ((at (present-raster-block-data 0)))
+            (if (= at #xFFFFFFFF)
+                0
+                (progn
+                  (bp! at :gc-csm csm) (bp! at :gc-kind (gs-psm-kind psm)) (bp! at :gc-s (gs-psm-s psm))
+                  (bp! at :gc-mask (gs-psm-mask psm)) (bp! at :gc-bp bp) (bp! at :gc-bw bw) (bp! at :gc-x x)
+                  (bp! at :gc-y y) (bp! at :gc-four four) (bp! at :gc-base base)
+                  (present-raster-dispatch (gv-clut v) at (if (= four 1) 16 256) 1)
+                  (setf (gv-dispatches v) (+ (gv-dispatches v) 1) (gv-clut-loads v) (+ (gv-clut-loads v) 1))
+                  1)))))))
+
+(defun gsvk-clut-read (g)
+  "the device's CLUT row into G's CLUT, read back (a wait) -> 0, or -1"
+  (declare (type gsm g))
+  (if (or (= (gv-open *gv*) 0) (/= (present-raster-read 0 +clut-row+ 256 1) 0))
+      -1
+      (let ((c (gsm-clut g)))
+        (dotimes (i 256) (setf (aref c i) (host-vkp-get (* 4 i) 4)))
+        0)))
+
+(defun gsvk-clut-put (g)
+  "G's CLUT onto the device's CLUT row (the machine's memory became the truth: a state loaded)"
+  (declare (type gsm g))
+  (when (= (gv-open *gv*) 1)
+    (gsvk-xfer-flush)
+    (let ((at (present-raster-upload-begin 256 1)) (c (gsm-clut g)))
+      (dotimes (i 256) (host-vkp-put32 (+ at (* 4 i)) (aref c i)))
+      (present-raster-upload 0 +clut-row+ 256 1 at)))
+  nil)

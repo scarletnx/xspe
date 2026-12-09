@@ -346,20 +346,6 @@
   (declare (type u32 at))
   (floor (present-upload-local *present* (+ at 1024)) 4))
 
-(defun present-raster-data-kept (at uploads block)
-  "1 when the data of the block at AT (PRESENT-RASTER-BLOCK-DATA), written while the upload space's count
-   PR-UPLOADS was UPLOADS, is still there for a shader that has the block at BLOCK (#xFFFFFFFF: the next
-   block, at the space's next offset), else 0: no frame has begun since (a frame begins its slot's space
-   again) and BLOCK is in AT's chunk, the shader's (UP K)"
-  (declare (type u32 at uploads block))
-  (let* ((p *present*) (chunk (max 1 (pr-upload-chunk p))) (b (if (= block #xFFFFFFFF) (pr-upload p) block)))
-    (if (and (/= at #xFFFFFFFF) (/= (pr-cb p) 0) (= uploads (pr-uploads p)) (= (floor at chunk) (floor b chunk)))
-        1 0)))
-
-(defun present-raster-uploads ()
-  "the upload space's count of new beginnings (PR-UPLOADS), for PRESENT-RASTER-DATA-KEPT"
-  (pr-uploads *present*))
-
 (defun present-raster-block ()
   "the next parameter block in the upload buffer -> its offset (RASTER-BLOCK)"
   (raster-block))

@@ -18,11 +18,15 @@
 ;;;; host to local transfer's words go to the device as they come and to the
 ;;;; machine's copy; what the reference writes otherwise (a declined
 ;;;; primitive, a copy) marks its pages newer here (*GS-NEWER*), and those go
-;;;; up whole before the device next draws or shows. What the reference
-;;;; reads (a CLUT load, a local to host transfer, a copy's source and
-;;;; destination) comes back first when it is newer there: one wait for the
-;;;; device each time. The picture is made on the device and shown without a
-;;;; read back; its hash only when asked (--frame-hashes, the summary's).
+;;;; up whole before the device next draws or shows. A CLUT load is made on
+;;;; the device, from its memory, in the queue's order, into the CLUT the
+;;;; device's primitives read (GS-CLUT-LOADED-ELSEWHERE): the reference's
+;;;; CLUT comes back only when the reference draws with it, or before a state
+;;;; is saved. What the reference reads otherwise (a local to host transfer,
+;;;; a copy's source and destination) comes back first when it is newer
+;;;; there: one wait for the device each time. The picture is made on the
+;;;; device and shown without a read back; its hash only when asked
+;;;; (--frame-hashes, the summary's).
 ;;;;
 ;;;; --gs check: both draw every primitive; at every picture the CPU's picture
 ;;;; is made too, and the device's memory read back and compared word for
@@ -58,16 +62,18 @@
   "a save state was loaded: mark all GS pages newer on the CPU so they re-upload to the device"
   (unless (= *gs-mode* 0)
     (dotimes (p 512) (setf (aref *gs-newer* p) 1 (aref *gs-older* p) 0))
-    (setq *gs-any-newer* 1))
+    (setq *gs-any-newer* 1)
+    (gsvk:gsvk-clut-put *gsm*))
   nil)
 
 (defun gs-open ()
   "the local memory on the device -> 0, or what GSVK-OPEN refused with"
   (let ((r (gsvk:gsvk-open)))
     (when (= r 0)
-      ;; the device's memory starts as the machine's: all of it goes up before the first read
+      ;; the device's memory starts as the machine's: all of it goes up before the first read; its CLUT too
       (dotimes (p 512) (setf (aref *gs-newer* p) 1))
       (setq *gs-any-newer* 1)
+      (gsvk:gsvk-clut-put *gsm*)
       (setq *pic-cpu* (if (= *gs-mode* 2) 1 0)))
     r))
 
@@ -180,6 +186,28 @@
                 (gs-pull))
               0)))))
 
+;;; ---- the CLUT ------------------------------------------------------------------------------------------
+
+(defun gs-clut-loaded-elsewhere (g csm bp bw psm x y four base)
+  "a CLUT load made on the device, from its memory, after the pages newer here went up (gpu: and not by the
+   reference, whose CLUT is then behind; check: by both)"
+  (declare (type gsm g) (type u32 bp bw x y base) (type u8 csm psm four) (ignorable g))
+  (if (= *gs-mode* 0)
+      0
+      (progn
+        (gs-sync)
+        ;; no room for its block is said by the presenter
+        (gsvk:gsvk-clut-load csm bp bw psm x y four base)
+        (if (= *gs-mode* 1) 1 2))))
+
+(defun gs-clut-wanted (g)
+  "the reference reads the CLUT the device loaded: read back (a wait)"
+  (declare (type gsm g))
+  (setq *gs-pulls* (+ *gs-pulls* 1))
+  (unless (= (gsvk:gsvk-clut-read g) 0)
+    (say 0 "gs: the CLUT was not read back from the device: the reference reads an older one"))
+  nil)
+
 ;;; ---- host to local transfers -------------------------------------------------------------------------
 
 (defun gs-transfer-begun (g)
@@ -244,9 +272,10 @@
       (setq *gs-check-pictures* (+ *gs-check-pictures* 1))
       (say 1 "gs check picture " (udec *pictures*) ": the device's picture hashes " (hex hash 16)
            ", the machine's " (hex *pic-hash* 16)))
-    ;; each picture's differences its own: the device starts the next from the machine's memory
+    ;; each picture's differences its own: the device starts the next from the machine's memory and CLUT
     (dotimes (p 512) (setf (aref *gs-newer* p) 1))
-    (setq *gs-any-newer* 1))
+    (setq *gs-any-newer* 1)
+    (gsvk:gsvk-clut-put *gsm*))
   nil)
 
 (defun ps2-show ()
@@ -279,7 +308,7 @@
        " left to the CPU (" (udec (gsvk:gsvk-declined-sampling)) " sample pages they write, " (udec (gsvk:gsvk-declined-targets))
        " write FRAME and ZBUF on a shared page, " (udec (gsvk:gsvk-declined-psm)) " name a PSM with no format), "
        (udec (gsvk:gsvk-dispatches))
-       " dispatches (" (udec (gsvk:gsvk-clut-copies)) " CLUTs copied for them), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
+       " dispatches (" (udec (gsvk:gsvk-clut-loads)) " of them CLUT loads), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
        " transfers left to the CPU's copy (their pixels may share words), " (udec (gsvk:gsvk-uploaded-pages))
        " pages uploaded from it, " (udec *gs-pulls*) " reads back")
   nil)

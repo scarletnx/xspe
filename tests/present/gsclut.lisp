@@ -1,14 +1,15 @@
-;;;; gsclut.lisp - the GS's CLUT on the device: copied once a change, not once a primitive
+;;;; gsclut.lisp - the GS's CLUT on the device: loaded there, not copied into the upload space
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
 ;; Sprites of indexed textures (src/isel/gsvk.lisp, GSVK-DRAW and DISPATCH) drawn on the device and by the
 ;; reference (src/isa/gs/draw.lisp), through GS register writes: local memory filled with random words, then
 ;; 100 sprites of a PSMT8 texture whose TEX0 loads CLUT A again before each one (the same entries each time),
-;; 50 sprites with no texture, 100 sprites of a PSMT4 texture with CLUT B (16-bit entries, CSA 5). The bytes
-;; of the upload space those 250 dispatches took are the count this test is for: a block of parameters each
-;; (512 bytes) and a copy of a CLUT each time it changed (2 copies), not 1 KiB of CLUT room each dispatch.
-;; Then the frame is submitted (as a picture or a full space does), so the copy is gone: 50 sprites with CLUT
-;; B copy it again, and 50 with CLUT A loaded again copy that one (4 copies in all). The device's memory is
+;; 50 sprites with no texture, 100 sprites of a PSMT4 texture with CLUT B (16-bit entries, CSA 5). Each CLUT
+;; load is a dispatch on the device (GSVK-CLUT-LOAD, 101 of them) that reads the entries from the device's
+;; memory into its CLUT row; the bytes of the upload space those 351 dispatches took are a block of
+;; parameters each (512 bytes): no CLUT goes into the upload space, not 1 KiB of CLUT room each dispatch.
+;; Then the frame is submitted (as a picture or a full space does): 50 sprites with CLUT B, CLUT A loaded
+;; again, 50 sprites with it (102 loads in all), the CLUT row kept over the frame. The device's memory is
 ;; read back and compared with the reference's word for word: the sprites map texels one to one at their
 ;; centres, so no float step of the device moves a texel, and the memory is equal. Lowered with the unix and
 ;; vulkan resolutes and run on the real device (gpu.cmake); prints SKIP without one or without shaderInt64
@@ -67,6 +68,12 @@
   (declare (type gsm g))
   (sync)
   (if (= (gsvk-draw g) 1) 2 0))
+
+(defun gs-clut-loaded-elsewhere (g csm bp bw psm x y four base)
+  (declare (type gsm g) (type u32 bp bw x y base) (type u8 csm psm four) (ignorable g))
+  (sync)
+  (gsvk-clut-load csm bp bw psm x y four base)
+  2)
 
 ;;; ---- the primitives ------------------------------------------------------------------------------------
 
@@ -151,13 +158,13 @@
        (host-write-string "dispatches ") (host-write-udec (- (gsvk-dispatches) d0))
        (host-write-string ", upload space taken ") (host-write-udec (- (pr-upload *present*) at0))
        (host-write-string " bytes") (host-newline))
-     ;; the frame submitted: each CLUT copied again in the next one
+     ;; the frame submitted: the CLUT row stays
      (present-flush *present*)
      (dotimes (i 50) (sprite 1))
      (tex0-a)
      (dotimes (i 50) (sprite 1))
      (host-write-string "drawn there ") (host-write-udec (gsvk-drawn)) (host-write-string ", declined ")
-     (host-write-udec (gsvk-declined)) (host-write-string ", CLUTs copied ") (host-write-udec (gsvk-clut-copies))
+     (host-write-udec (gsvk-declined)) (host-write-string ", CLUT loads ") (host-write-udec (gsvk-clut-loads))
      (host-newline)
      (check)
      (present-close))))

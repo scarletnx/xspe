@@ -88,6 +88,7 @@
    :type (simple-array (unsigned-byte 32) (256)))
   (clut-loads 0 :type (unsigned-byte 32)) ; CLUT loads made, and the count GS-STATE last said the CLUT at
   (clut-said #xFFFFFFFF :type (unsigned-byte 32))
+  (clut-there 0 :type (unsigned-byte 8))  ; 1: a presenter loaded the CLUT; CLUT is behind (GS-CLUT-BACK)
   (cbp0 0 :type (unsigned-byte 32))       ; the CLUT base pointers CLD 2..5 compare with
   (cbp1 0 :type (unsigned-byte 32))
   (gfx (make-gfx) :type gfx)
@@ -107,7 +108,8 @@
 ;;; A machine defines these again to keep a copy of local memory on a GPU (src/sys/ps2/show.lisp): what
 ;;; the reference wrote, and the words of a host to local transfer, each before the reference takes it.
 
-(declaim (notinline gs-written gs-transfer-begun gs-transfer-word gs-reading gs-drawn-elsewhere gs-traced))
+(declaim (notinline gs-written gs-transfer-begun gs-transfer-word gs-reading gs-drawn-elsewhere gs-traced
+                    gs-clut-loaded-elsewhere gs-clut-wanted))
 
 (defun gs-traced (g attr)
   "the primitive of attributes ATTR whose vertices are queued is about to be drawn (a machine's trace says it)"
@@ -127,6 +129,30 @@
    presenter drew it and the reference draws it too, to compare, saying nothing"
   (declare (type gsm g) (ignorable g))
   0)
+
+(defun gs-clut-loaded-elsewhere (g csm bp bw psm x y four base)
+  "a CLUT load (TEX0's CLD) is about to read its entries: 16 (FOUR 1) or 256 pixels of format PSM of the
+   buffer at block BP, BW * 64 wide, from (X, Y) as CSM says (0: CSM1's block order from (0, 0), BW 1; 1:
+   CSM2's row), into the CLUT from entry BASE -> 1 when a presenter loaded them into its own CLUT, and the
+   reference does not (its CLUT is behind until GS-CLUT-WANTED); 0 when the reference loads them; 2 when a
+   presenter loaded them and the reference loads them too"
+  (declare (type gsm g) (type (unsigned-byte 32) bp bw x y base) (type (unsigned-byte 8) csm psm four)
+           (ignorable g csm bp bw psm x y four base))
+  0)
+
+(defun gs-clut-wanted (g)
+  "the reference is about to read the CLUT a presenter loaded (GS-CLUT-LOADED-ELSEWHERE 1): its 256 entries
+   into G's CLUT"
+  (declare (type gsm g) (ignorable g))
+  nil)
+
+(defun gs-clut-back (g)
+  "G's CLUT as the loads left it: brought back from the presenter that loaded it, if one did"
+  (declare (type gsm g))
+  (when (= (gsm-clut-there g) 1)
+    (gs-clut-wanted g)
+    (setf (gsm-clut-there g) 0))
+  nil)
 
 (defun gs-written (g bp bw psm x0 y0 x1 y1)
   "pixels X0..X1, Y0..Y1 (inclusive, each 0..2047) of the buffer at block BP, BW * 64 wide, of format PSM were

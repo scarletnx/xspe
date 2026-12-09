@@ -215,7 +215,8 @@ A texture is a format (`texfmt.lisp` code), an address, a layout, a pitch
 and a size. Indexed formats (`index4`, `index8`, `index8h`, `index4hl`,
 `index4hh`) look up a CLUT (`clut-format`, `clut-address`, `clut-offset`:
 the GS's CLUT buffer holds what was loaded from local memory; a presenter
-uploads the buffer). What a texel does: `function` (modulate: Ct * Cf >> 7,
+uploads the buffer, or makes the loads itself from its own copy of local
+memory: `gs-clut-loaded-elsewhere`). What a texel does: `function` (modulate: Ct * Cf >> 7,
 saturated; decal; highlight; highlight2), `use-alpha`; `zero-discard` (the
 PS1's texel 0000h), `alpha0`/`alpha1`/`black-clear` (the GS's TEXA for
 formats without a full alpha). Coordinates wrap by `sampler`'s address
@@ -320,8 +321,8 @@ reference does, so its VRAM on the device equals the reference's
 except for a primitive that samples texels it draws itself
 ([src/present/README.md](../src/present/README.md)). The GS's local memory
 is kept on Vulkan (src/isel/gsvk.lisp, the PS2's `--gs`): its transfers are
-unpacked there and its picture made there, each word as the reference
-writes it, and its primitives drawn there by compute shaders that repeat
+unpacked there, its CLUT loads made there and its picture made there, each
+word as the reference writes it, and its primitives drawn there by compute shaders that repeat
 the reference's steps. In an HLE build its float steps are the GPU's own
 floats, OpFDiv's 2.5 ULP included (the maintainer's choice):
 on lavapipe, whose floats are IEEE's, the device's memory equals the
