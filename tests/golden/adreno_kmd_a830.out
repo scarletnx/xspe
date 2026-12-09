@@ -17,6 +17,7 @@ IOCTL_KGSL_GPU_COMMAND: C040094A
 IOCTL_KGSL_TIMESTAMP_EVENT: C0200933
 IOCTL_KGSL_GPUOBJ_INFO: C0300947
 IOCTL_KGSL_GPUOBJ_IMPORT: C0200948
+IOCTL_KGSL_GPUMEM_SYNC_CACHE: 40200937
 drm_version: 64 bytes version_major@0 version_minor@4 version_patchlevel@8 name_len@16 name@24 date_len@32 date@40 desc_len@48 desc@56
 drm_gem_close: 8 bytes handle@0 pad@4
 drm_msm_timespec: 16 bytes tv_sec@0 tv_nsec@8
@@ -42,6 +43,8 @@ kgsl_timestamp_event_fence: 4 bytes fence_fd@0
 kgsl_gpuobj_info: 48 bytes gpuaddr@0 flags@8 size@16 va_len@24 va_addr@32 id@40
 kgsl_gpuobj_import: 32 bytes priv@0 priv_len@8 flags@16 type@24 id@28
 kgsl_gpuobj_import_dma_buf: 4 bytes fd@0
+kgsl_gpuobj_import_useraddr: 8 bytes virtaddr@0
+kgsl_gpumem_sync_cache: 32 bytes gpuaddr@0 id@8 op@12 offset@16 length@24
 kgsl_command_syncpoint: 24 bytes priv@0 size@8 type@16
 kgsl_cmd_syncpoint_fence: 4 bytes fd@0
 
