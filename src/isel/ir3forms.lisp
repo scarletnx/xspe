@@ -1,0 +1,48 @@
+;;;; ir3forms.lisp - the ir3 forms grv's Adreno plans name: each form's instruction and condition (ir3.lisp's tiles, grvadreno.lisp's emission).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Data alone, so the run time (grvadreno.lisp, its plans file) reads it without isel's core; ir3.lisp makes
+;;;; the tiles from it at build time.
+
+(in-package :isel)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(ir3-tile ir3-tiles ir3-tile-cost ir3-tile-emit))
+
+  (defparameter *ir3-conds* '(("lt" . 0) ("le" . 1) ("gt" . 2) ("ge" . 3) ("eq" . 4) ("ne" . 5))
+    "the #cond enum's values (alu.lisp's IR3-COND-VALUE)")
+
+  (defun ir3-cond-select (form)
+    "FORM with each (ir3-cond-value K lt eq ordered) of a constant K replaced by its clause"
+    (cond ((atom form) form)
+          ((and (eq (car form) 'isa.adreno::ir3-cond-value) (integerp (second form)))
+           (destructuring-bind (k lt eq o) (mapcar #'ir3-cond-select (rest form))
+             (ecase k
+               (0 lt) (1 `(logior ,lt ,eq)) (2 `(logand ,o (logxor 1 (logior ,lt ,eq))))
+               (3 `(logand ,o (logxor 1 ,lt))) (4 eq) (5 `(logxor 1 ,eq)))))
+          (t (cons (ir3-cond-select (car form)) (ir3-cond-select (cdr form))))))
+
+  ;; the tiles: (op ir3-name cond rkind okinds &key cost); the sources named s0 s1 s2 in the semantics' order
+  (defparameter *ir3-tile-specs*
+    (append
+     '(("add.u" "add.u" nil :u32 (:u32 :u32)) ("sub.u" "sub.u" nil :u32 (:u32 :u32))
+       ("min.u" "min.u" nil :u32 (:u32 :u32)) ("max.u" "max.u" nil :u32 (:u32 :u32))
+       ("min.s" "min.s" nil :u32 (:u32 :u32)) ("max.s" "max.s" nil :u32 (:u32 :u32))
+       ("and.b" "and.b" nil :u32 (:u32 :u32)) ("or.b" "or.b" nil :u32 (:u32 :u32))
+       ("xor.b" "xor.b" nil :u32 (:u32 :u32)) ("not.b" "not.b" nil :u32 (:u32))
+       ("shl.b" "shl.b" nil :u32 (:u32 :u32)) ("shr.b" "shr.b" nil :u32 (:u32 :u32))
+       ("ashr.b" "ashr.b" nil :u32 (:u32 :u32)) ("bfrev.b" "bfrev.b" nil :u32 (:u32))
+       ("clz.b" "clz.b" nil :u32 (:u32))
+       ("mull.u" "mull.u" nil :u32 (:u32 :u32) :cost 2)
+       ("madsh.m16" "madsh.m16" nil :u32 (:u32 :u32 :u32) :cost 2)
+       ("sel.b32" "sel.b32" nil :u32 (:u32 :bool :u32))
+       ("and.bool" "and.b" nil :bool (:bool :bool)) ("or.bool" "or.b" nil :bool (:bool :bool))
+       ("xor.bool" "xor.b" nil :bool (:bool :bool)))
+     (loop for (c . k) in *ir3-conds*
+           collect (list (format nil "cmps.u.~A" c) "cmps.u" k :bool '(:u32 :u32))
+           collect (list (format nil "cmps.s.~A" c) "cmps.s" k :bool '(:u32 :u32)))))
+
+  (defun ir3-tile-emit (op)
+    "(ir3-name cond) of form OP: the instruction grvadreno.lisp writes, its #cond (nil: none)"
+    (let ((s (or (assoc op *ir3-tile-specs* :test #'string=) (error "ir3.lisp: no form ~A" op))))
+      (list (second s) (third s)))))

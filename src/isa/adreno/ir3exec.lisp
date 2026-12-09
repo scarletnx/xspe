@@ -1,0 +1,115 @@
+;;;; ir3exec.lisp - a guest Adreno's compute: an ir3 program run on a work group's fibers in lockstep, by the instructions' described meanings.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The reference the raw back end (src/isel/grvadreno.lisp) is checked against without a device, as
+;;;; src/isa/i915/euexec.lisp is gen 9's. Evaluated only (tests load it after the model's files): each word is
+;;;; decoded by ir3-decode, its fields read by name from the leaf (gen/ir3.lisp), and an ALU instruction's value
+;;;; is its DEFIR3SEM's (alu.lisp) at 32 bits, made once a form into a function.
+;;;;
+;;;; The fibers of a work group run in lockstep: each step takes the lowest program counter among the fibers that
+;;;; run, and every fiber there executes that instruction (lane order, for memory and atomics): a branch sends
+;;;; each its own way, and they meet again where their counters do (Mesa's (jp) points), as the hardware's
+;;;; branch stack has them. A fiber at bar waits until every fiber that has not ended is at one. Timing is not
+;;;; modelled: nops, (rpt), (sy), (ss) and (jp) do nothing here, so a program this passes may still need the
+;;;; device for its latencies (tests/isa/adreno/grvkdev.lisp).
+;;;;
+;;;; A fiber's registers: 256 components (r0.x .. r63.w; p0.x is 248). At the start r0.x is its id in the
+;;;; group, r48.x the group's id; everything else 0. The constants c[] are given; UAV U of bindless base 0 is
+;;;; the words of MEM from BASES[U], element I its word I. atomic.b.add's first source is a pair (Mesa's
+;;;; emit_intrinsic_atomic_ssbo, and the F8: the value is the register after the result's).
+;;;;
+;;;;   (ir3-exec code n groups local consts mem bases) -> 1, or 0 after saying why (an instruction it does not
+;;;;                                                     take, a counter out of the program, a step limit)
+
+(in-package :isa.adreno)
+
+(defvar *ix-fns* (make-hash-table :test 'equal) "\"name/cond\" -> the function of the ALU value")
+
+(defun ix-field (leaf name word)
+  "field NAME of WORD (LEAF's), or nil when the leaf has none"
+  (let ((f (find name (ir3-leaf-fields leaf) :key #'first :test #'string=)))
+    (and f (ldb (byte (1+ (- (third f) (second f))) (second f)) word))))
+
+(defun ix-alu-fn (name cond)
+  (let ((key (format nil "~A/~D" name cond)))
+    (or (gethash key *ix-fns*)
+        (let ((sem (find-ir3-sem name 32)))
+          (unless sem (error "ir3exec: ~A has no semantics at 32 bits" name))
+          (setf (gethash key *ix-fns*)
+                (eval `(lambda (s0 s1 s2) (declare (ignorable s0 s1 s2))
+                         ,(ir3-sem-form sem :srcs '(s0 s1 s2) :sat 0 :cond cond))))))))
+
+(defun ix-multisrc (v regs consts)
+  "a cat2 #multisrc's value: an 11-bit immediate, a constant, or a register"
+  (cond ((= (logand v #x3800) #x2000) (wrap 32 (sext 11 (logand v #x7FF))))
+        ((= (logand v #x1800) #x1000) (aref consts (logand v #x7FF)))
+        (t (aref regs (logand v #xFF)))))
+
+(defun ix-cat3src (v regs consts)
+  "a cat3 #cat3-src's value: a register, or a constant"
+  (if (= (logand v #x1000) #x1000) (aref consts (logand v #x7FF)) (aref regs (logand v #xFF))))
+
+(defun ir3-exec (code n groups local consts mem bases)
+  (let ((regs (make-array local)) (pcs (make-array local)) (state (make-array local)) (steps 0))
+    (dotimes (g groups 1)
+      (dotimes (l local)
+        (let ((r (make-array 256 :initial-element 0)))
+          (setf (aref r 0) l (aref r #xc0) g (aref regs l) r (aref pcs l) 0 (aref state l) 0)))
+      ;; state: 0 runs, 1 at bar, 2 ended
+      (loop
+        (let ((pc nil))
+          (dotimes (l local) (when (= (aref state l) 0) (setq pc (if pc (min pc (aref pcs l)) (aref pcs l)))))
+          (unless pc
+            ;; none runs: all ended, or the rest at bar (released together)
+            (if (some (lambda (s) (= s 1)) state)
+                (dotimes (l local) (when (= (aref state l) 1) (setf (aref state l) 0) (incf (aref pcs l))))
+                (return)))
+          (when pc
+            (when (or (>= pc n) (> (incf steps) 50000000))
+              (format t "ir3exec: group ~D: ~A~%" g (if (>= pc n) (format nil "counter ~D past the program's ~D" pc n)
+                                                        "past 50000000 steps"))
+              (return-from ir3-exec 0))
+            (let* ((word (aref code pc)) (i (ir3-decode (ldb (byte 32 0) word) (ldb (byte 32 32) word)))
+                   (leaf (and (>= i 0) (nth i (ir3-leaves)))) (name (and leaf (ir3-leaf-name leaf))))
+              (unless leaf
+                (format t "ir3exec: word ~D ~16,'0X decodes to no instruction (~D)~%" pc word i)
+                (return-from ir3-exec 0))
+              (dotimes (l local)
+                (when (and (= (aref state l) 0) (= (aref pcs l) pc))
+                  (let ((r (aref regs l)) (next (+ pc 1)))
+                    (flet ((f (fname) (ix-field leaf fname word)))
+                      (cond
+                        ((member name '("nop" "fence") :test #'string=))
+                        ((string= name "end") (setf (aref state l) 2))
+                        ((string= name "bar") (setf (aref state l) 1 next pc))
+                        ((string= name "jump") (setq next (+ pc (sext 32 (f "IMMED")))))
+                        ((string= name "br")
+                         (let ((p (/= (aref r (+ #xf8 (f "COMP1"))) 0)))
+                           (when (if (= (f "INV1") 1) (not p) p) (setq next (+ pc (sext 32 (f "IMMED")))))))
+                        ((string= name "mov-immed") (setf (aref r (f "DST")) (f "SRC")))
+                        ((string= name "mov-const") (setf (aref r (f "DST")) (aref consts (f "SRC"))))
+                        ((string= name "mov-gpr") (setf (aref r (f "DST")) (aref r (f "SRC"))))
+                        ((member name '("ldib.b" "stib.b" "atomic.b.add") :test #'string=)
+                         (let* ((at (+ (aref bases (f "UAV")) (aref r (f "SRC2")))) (d (f "SRC1")))
+                           (when (>= at (length mem))
+                             (format t "ir3exec: ~A at word ~D past the memory's ~D~%" name at (length mem))
+                             (return-from ir3-exec 0))
+                           (cond ((string= name "ldib.b") (setf (aref r d) (aref mem at)))
+                                 ((string= name "stib.b") (setf (aref mem at) (aref r d)))
+                                 ;; an atomic's first source is a pair: .x gets the old value, .y is added
+                                 (t (let ((old (aref mem at)))
+                                      (setf (aref mem at) (wrap 32 (+ old (aref r (+ d 1)))) (aref r d) old))))))
+                        ((member "#instruction-cat3" (ir3-leaf-prop leaf :chain) :test #'string=)
+                         (setf (aref r (f "DST"))
+                               (wrap 32 (funcall (ix-alu-fn name 0) (ix-cat3src (f "SRC1") r consts) (aref r (f "SRC2"))
+                                                 (ix-cat3src (f "SRC3") r consts)))))
+                        ((member "#instruction-cat2" (ir3-leaf-prop leaf :chain) :test #'string=)
+                         (unless (= (or (f "FULL") 1) 1)
+                           (format t "ir3exec: word ~D: a half-register ~A~%" pc name)
+                           (return-from ir3-exec 0))
+                         (setf (aref r (f "DST"))
+                               (wrap 32 (funcall (ix-alu-fn name (or (f "COND") 0)) (ix-multisrc (f "SRC1") r consts)
+                                                 (if (f "SRC2") (ix-multisrc (f "SRC2") r consts) 0) 0))))
+                        (t (format t "ir3exec: word ~D: ~A is not taken here~%" pc name)
+                           (return-from ir3-exec 0))))
+                    (when (= (aref state l) 0) (setf (aref pcs l) next))))))))))))
