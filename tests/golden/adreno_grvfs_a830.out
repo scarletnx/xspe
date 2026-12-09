@@ -1,0 +1,7 @@
+graph 0: 42 instructions, 0 constants, killed 07: grvrun's
+graph 1: 752 instructions, 0 constants, killed 00: grvrun's
+graph 2: 3290 instructions, 0 constants, killed 00: grvrun's
+graph 3: 45 instructions, 0 constants, killed 07: grvrun's
+graph 4: 11 instructions, 0 constants, killed 00: grvrun's
+graph 5: 29 instructions, 3 constants, killed 00: grvrun's
+[exit 0]

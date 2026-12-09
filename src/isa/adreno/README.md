@@ -540,6 +540,40 @@ submits the stream's first N dwords alone (the bisection that found the draw pac
 64 x 64, 300 x 200 and 1280 x 720, directly and through the 2D copy, no GPU fault. The a830's draw is the same
 code; its device run waits for the F8.
 
+## grv's fragment stage
+
+`grvadreno-compile-fs` lowers a grv graphics graph (src/isel/grvrun.lisp's kinds) as an ir3 fragment program for
+the raw draw: the barycentrics in r0.x and r0.y; input k (an INPUT node's IMM) is `bary.f` of VPC location k, every
+one at the program's start so that every fiber runs the last one's `(ei)`; output slot s, component c, is r(1 + s).c
+(the draw's colour register r1 for slot 0); a kill is `kill` on p0.x; ddx and ddy are the quad's fine differences,
+grvrun's, as Mesa makes them (`dsxpp.1` then `dsxpp.1.p`, `dsypp.1` likewise, the draw's `LODPIXMASK` set). A constant
+bank (why 7) and a sample (why 8) are refused, said, until the stage has constants and textures; an input, output,
+kill or derivative in a compute program is refused (why 6, its kind named).
+
+What the device showed (the M3, 09/12):
+
+| Fact | Value |
+|---|---|
+| `dsx`, `dsy` | coarse: every lane of a quad gets its top row's difference (`dsx`) or its left column's (`dsy`); a graph's ddx was 3216/4096 where the fine one is 3248/4096 |
+| `dsxpp.1` with its `.p` half | the fine difference, each row (column) its own |
+| `kill` | the lane writes nothing and still runs for its quad's derivatives (Mesa emits demote as the same instruction) |
+
+`tests/isa/adreno/fsgraphs.lisp` holds six graphs (blends, a loop, kills, derivatives, the integer kinds, the float
+forms, an input read only in a branch's arm, the inputs as they come, a bank's words at constant indices). `adreno_grvfs_a610` and `_a830` run them on the
+guest Adreno (`ir3exec.lisp`, 8 lanes in two quads) against grvrun; on a device, `adreno_grvfsdev_<model>` draws one
+triangle past a 64 x 64 RGBA32 uint target's corners, reads each pixel's interpolated inputs back (graph 4), and
+checks every pixel of every graph's every slot against grvrun run on those inputs, quad by quad:
+
+```
+ninja -C build adreno_grvfsdev_a610
+$CC -std=gnu23 -O1 -w -DCTIL_PREFIX=kit '-DCTIL_ENV_PREFIX="KIT_"' -I$R/common -I$R/unix -I$R/adreno \
+  build/tests/adreno_grvfsdev_a610.c $R/unix/unix.c $R/unix/media.c $R/adreno/adreno.c -lm -o grvfsdev
+adb -s $PHONE push grvfsdev /data/local/tmp/ && adb -s $PHONE shell /data/local/tmp/grvfsdev
+```
+
+On the M3 (09/12): "grvfsdev: PASS", every pixel of the six draws grvrun's (1536 and 1280 of them killed in two),
+the constants loaded inline (`CP_LOAD_STATE6`, `ST6_CONSTANTS`) read as written.
+
 ## The Adreno screen
 
 `-DXSPE_GPU=adreno` is a kit's GPU host: the presenter's screen (`host-scr-*`) is src/present/a8hosts.lisp, the raw

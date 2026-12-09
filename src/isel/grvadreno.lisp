@@ -207,14 +207,20 @@
 (defparameter *ad-footprint* 1 "full registers the program uses")
 (defparameter *ad-maxcomp* 2)
 (defparameter *ad-why* 0 "0, or why the graph was not lowered: 1 a kind with no form, 2 registers, 3 the program's
-  size, 4 the graph's capacity, 5 a node kind the back end does not take")
+  size, 4 the graph's capacity, 5 a node kind the back end does not take, 6 a graphics stage's kind in a compute program (or an output slot past the counted), 7 a constant bank's word at a computed index (or past the constants), 8 a sample")
 (defparameter *grvadreno-why* 0)
-(defparameter *grvadreno-why-kind* 0 "why 1: the kind of node no ir3 form lowers")
+(defparameter *grvadreno-why-kind* 0 "why 1, 6 or 7: the kind of the node refused")
 
 ;; a work group of 64 invocations (src/isa/adreno/compute.lisp's dispatch)
 (setq *grv-group-log2* 6)
 
 (defun ad-refuse (why) (declare (type u32 why)) (when (= *ad-why* 0) (setq *ad-why* why)) nil)
+
+(defun ad-refuse-kind (x why)
+  "AD-REFUSE of WHY, node X's kind kept for the saying (*GRVADRENO-WHY-KIND*)"
+  (declare (type u32 x why))
+  (when (= *ad-why* 0) (setq *grvadreno-why-kind* (aref *grv-kind* x)))
+  (ad-refuse why))
 
 (defmacro ad-k (name) `(grv-kind ,name))
 
@@ -853,6 +859,97 @@
           (setf (aref *ad-end* o) (max (aref *ad-end* o) *ad-p*))))))
   nil)
 
+;;; ---- the fragment stage (grvadreno-compile-fs): the barycentrics come in r0.x and r0.y (SP_REG_PROG_ID_1, the
+;;; raw draw's: src/isa/adreno/draw.lisp); an input is bary.f of its component (an INPUT node's IMM: slot IMM >> 2,
+;;; component IMM & 3), every one at the program's start, wherever its node is, so that every fiber runs the last
+;;; one's (ei); output slot S is r(1 + S), component C its .C, moved there where the OUTPUT node is; a kill is kill
+;;; on p0.x, whose lanes run on for the derivatives (grvrun.lisp's meaning); ddx and ddy are the quad's fine ones
+;;; (grvrun.lisp's), Mesa's pair for them: dsxpp.1 then dsxpp.1.p (ir3_legalize.c's apply_fine_deriv_macro), dsypp.1
+;;; likewise (cat5: their results under (sy)); a program with one runs its quads whole (*AD-FULL-QUAD*: the draw's
+;;; LODPIXMASK). dsx and dsy alone are coarse: the device gave a quad's every lane its top row's difference. A
+;;; constant bank's word at a constant index (the RSX's inline constants: bank 1, the program's own words, which a
+;;; game rewrites between draws) is a constant of the program's: the n-th one asked is c[+AD-CB-BASE+ + n], its
+;;; bank and index *AD-CB-SRC*'s n-th (bank << 16 | index), *AD-CB-N* of them, for the draw to load; one at an
+;;; index the program computes is refused (why 7), and so is a sample (why 8) until the stage has textures.
+
+(declaim (type u32 *ad-stage* *ad-ninputs* *ad-input-at* *ad-fs-slots*))
+(defparameter *ad-stage* 0 "0 a compute program, 1 a fragment program")
+(defparameter *ad-ninputs* 0 "the fragment stage's inputs, counted by walk 0")
+(defparameter *ad-input-at* 0 "the inputs walk 1 wrote")
+(defparameter *ad-fs-slots* 0 "the output slots the fragment program writes")
+(declaim (type u32 *ad-full-quad*))
+(defparameter *ad-full-quad* 0 "1: the fragment program takes a fine derivative, its quads run whole")
+(defconstant +ad-fs-out+ 4 "r1.x: output slot 0's first component")
+(defconstant +ad-cb-base+ 16 "c4.x: a fragment program's first bank word (c0 .. c3 the parameters)")
+(defconstant +ad-cb-max+ 1008 "the bank words a fragment program takes: c4 .. c255")
+(declaim (type u32 *ad-cb-n*))
+(defparameter *ad-cb-n* 0 "the bank words the program reads")
+(defvar *ad-cb-src* (make-array 1008 :element-type 'u32 :initial-element 0) "each one's bank << 16 | index")
+
+(defun ad-cb-slot (bank index)
+  "the program's constant for BANK's word INDEX (taken once) -> its c component, or +GRV-NONE+ when there are too many"
+  (declare (type u32 bank index))
+  (let ((key (logior (ash bank 16) (logand index #xFFFF))) (at +grv-none+))
+    (declare (type u32 key at))
+    (dotimes (i *ad-cb-n*) (when (= (aref *ad-cb-src* i) key) (setq at i)))
+    (when (and (= at +grv-none+) (< *ad-cb-n* +ad-cb-max+))
+      (setf (aref *ad-cb-src* *ad-cb-n*) key)
+      (setq at *ad-cb-n* *ad-cb-n* (+ *ad-cb-n* 1)))
+    (if (= at +grv-none+) +grv-none+ (+ +ad-cb-base+ at))))
+
+(defun ad-cbank (x)
+  "a bank's word at a constant index: mov from its constant"
+  (declare (type u32 x))
+  (let ((c (ad-cb-slot (logand (grv-imm-of x) 1) (logand (ad-imm-value (grv-arg-of x 0)) 2047))) (d (ad-dst x)))
+    (declare (type u32 c d))
+    (if (= c +grv-none+)
+        (ad-refuse 7)
+        (progn (ad-write d 4)
+               (ad-put (isa.adreno:ir3-encode "mov-const" :src_type 3 :dst_type 3 :dst d :src c)))))
+  nil)
+
+(defun ad-input (x)
+  "bary.f of input X's component at the barycentrics in r0.x; the last input (ei)"
+  (declare (type u32 x))
+  (let ((d (ad-dst x)) (last (if (= (+ *ad-input-at* 1) *ad-ninputs*) 1 0)))
+    (declare (type u32 d last))
+    (setq *ad-input-at* (+ *ad-input-at* 1))
+    (ad-write d 6)
+    (ad-put (isa.adreno:ir3-encode "bary.f" :full 1 :ei last :dst d
+                                   :src1 (isa.adreno:ir3-encode "#mulitsrc-immed" :immed (logand (grv-imm-of x) 63))
+                                   :src2 (isa.adreno:ir3-encode "#multisrc-gpr" :src 0))))
+  nil)
+
+(defun ad-output (x)
+  "output X's value into its slot's component"
+  (declare (type u32 x))
+  (ad-mov-to (+ +ad-fs-out+ (logand (grv-imm-of x) 63)) (grv-arg-of x 1))
+  nil)
+
+(defun ad-kill (x)
+  "the lanes where kill X's predicate holds end"
+  (declare (type u32 x))
+  (ad-pred (grv-arg-of x 1) 0)
+  (ad-put (isa.adreno:ir3-encode "kill" :comp1 0))
+  nil)
+
+(defun ad-derivative (x dy)
+  "the fine ddx (DY 0) or ddy (DY 1) of X's operand, an f32: the pair dsxpp.1, dsxpp.1.p (dsypp.1)"
+  (declare (type u32 x dy))
+  (let* ((v (ad-in-reg (grv-arg-of x 0))) (s (ad-comp-of v)) (d (ad-dst x)))
+    (declare (type u64 v) (type u32 s d))
+    (ad-read s)
+    (ad-write d 1)
+    (setq *ad-full-quad* 1)
+    (if (= dy 0)
+        (progn (ad-put (isa.adreno:ir3-encode "dsxpp.1" :full 1 :type 1 :wrmask 1 :dst d :src1 s))
+               (ad-put (isa.adreno:ir3-encode "dsxpp.1" :full 1 :type 1 :wrmask 1 :p 1 :dst d :src1 s)))
+        (progn (ad-put (isa.adreno:ir3-encode "dsypp.1" :full 1 :type 1 :wrmask 1 :dst d :src1 s))
+               (ad-put (isa.adreno:ir3-encode "dsypp.1" :full 1 :type 1 :wrmask 1 :p 1 :dst d :src1 s))))
+    (setf (aref *ad-sy* d) 1)
+    (ad-free-tmp v (grv-arg-of x 0)))
+  nil)
+
 (defun ad-node (x)
   (declare (type u32 x))
   (let ((k (aref *grv-kind* x)))
@@ -862,6 +959,25 @@
                (= k (ad-k "state0")) (= k (ad-k "out")) (= k (ad-k "arg")) (= k (ad-k "join")))
            nil)
           ((= k (ad-k "load")) (ad-use (grv-arg-of x 1)) (ad-def x) (when (= *ad-mode* 1) (ad-load x)))
+          ((= k (ad-k "input")) (when (= *ad-stage* 0) (ad-refuse-kind x 6)))
+          ((= k (ad-k "output"))
+           (if (and (= *ad-stage* 1) (< (ash (logand (grv-imm-of x) 63) -2) *ad-fs-slots*))
+               (progn (ad-use (grv-arg-of x 1)) (when (= *ad-mode* 1) (ad-output x)))
+               (ad-refuse-kind x 6)))
+          ((= k (ad-k "kill"))
+           (if (= *ad-stage* 1)
+               (progn (ad-use (grv-arg-of x 1)) (when (= *ad-mode* 1) (ad-kill x)))
+               (ad-refuse-kind x 6)))
+          ((or (= k (ad-k "ddx")) (= k (ad-k "ddy")))
+           (if (= *ad-stage* 1)
+               (progn (ad-uses-of x) (ad-def x)
+                      (when (= *ad-mode* 1) (ad-derivative x (if (= k (ad-k "ddx")) 0 1))))
+               (ad-refuse-kind x 6)))
+          ((= k (ad-k "cbank"))
+           (if (and (= *ad-stage* 1) (= (ad-imm-ref-p (grv-arg-of x 0)) 1))
+               (progn (ad-def x) (when (= *ad-mode* 1) (ad-cbank x)))
+               (ad-refuse-kind x 7)))
+          ((= k (ad-k "sample")) (ad-refuse 8))
           ((= k (ad-k "store")) (ad-use (grv-arg-of x 1)) (ad-use (grv-arg-of x 2)) (when (= *ad-mode* 1) (ad-store x)))
           ((or (= k (ad-k "image-load")) (= k (ad-k "image-store"))) (ad-refuse 5))
           ((= k (ad-k "gamma")) (ad-gamma x))
@@ -893,10 +1009,36 @@
 (defun ad-walk (mode)
   (setq *ad-mode* mode *ad-p* 0 *ad-pc* 0 *ad-cycle* 0 *ad-nact* 0 *ad-flags* 0 *ad-depth* 0 *ad-stack* 0
         *ad-maxcomp* 2)
+  ;; r0.x .. r0.z the ids (compute) or the barycentrics (fragment); a fragment program's output slots after them
   (dotimes (c 256)
-    (setf (aref *ad-slot* c) (if (< c 3) 1 0) (aref *ad-ready* c) 0 (aref *ad-sy* c) 0 (aref *ad-war* c) 0))
+    (setf (aref *ad-slot* c) (if (or (< c 3) (and (>= c +ad-fs-out+) (< c (+ +ad-fs-out+ (* 4 *ad-fs-slots*))))) 1 0)
+          (aref *ad-ready* c) 0 (aref *ad-sy* c) 0 (aref *ad-war* c) 0))
+  (setq *ad-input-at* 0 *ad-cb-n* 0)
+  (when (= mode 0) (setq *ad-ninputs* 0))
+  ;; a fragment program's inputs first
+  (when (= *ad-stage* 1)
+    (dotimes (x *grv-n*)
+      (when (and (grv-live-p x) (= (aref *grv-kind* x) (ad-k "input")))
+        (ad-def x)
+        (if (= mode 0) (setq *ad-ninputs* (+ *ad-ninputs* 1)) (ad-input x)))))
   (ad-region 0 0 *grv-n*)
   nil)
+
+(defun grvadreno-compile-fs ()
+  "the graph, a fragment stage's (inputs, outputs, kill, derivatives), as an ir3 fragment program in *AD-CODE*:
+   its colour in r1 (+AD-FS-OUT+), the barycentrics in r0.x -> its instructions, or 0 (*GRVADRENO-WHY*)"
+  ;; the live outputs, counted before grvadreno-compile's own pass marks them
+  (grv-dead)
+  (let ((slots 0))
+    (declare (type u32 slots))
+    (dotimes (x *grv-n*)
+      (when (and (grv-live-p x) (= (aref *grv-kind* x) (ad-k "output")))
+        (setq slots (max slots (+ (ash (logand (grv-imm-of x) 63) -2) 1)))))
+    (setq *ad-stage* 1 *ad-fs-slots* (max 1 slots) *ad-full-quad* 0))
+  (let ((n (grvadreno-compile)))
+    (declare (type u32 n))
+    (setq *ad-stage* 0 *ad-fs-slots* 0)
+    n))
 
 (defun grvadreno-compile ()
   "the graph (its roots given) as an ir3 compute program in *AD-CODE* -> its instructions, or 0 (*GRVADRENO-WHY*)"
@@ -911,6 +1053,6 @@
   ;; every store issued before the end
   (ad-join)
   (ad-put (isa.adreno:ir3-encode "end"))
-  (setq *ad-footprint* (+ (ash *ad-maxcomp* -2) 1))
+  (setq *ad-footprint* (+ (ash (max *ad-maxcomp* (+ +ad-fs-out+ (* 4 *ad-fs-slots*) -1)) -2) 1))
   (setq *grvadreno-why* *ad-why*)
   (if (= *ad-why* 0) *ad-pc* 0))

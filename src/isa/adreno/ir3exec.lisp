@@ -18,8 +18,17 @@
 ;;;; the words of MEM from BASES[U], element I its word I. atomic.b.add's first source is a pair (Mesa's
 ;;;; emit_intrinsic_atomic_ssbo, and the F8: the value is the register after the result's).
 ;;;;
-;;;;   (ir3-exec code n groups local consts mem bases) -> 1, or 0 after saying why (an instruction it does not
-;;;;                                                     take, a counter out of the program, a step limit)
+;;;;   (ir3-exec code n groups local consts mem bases &optional inputs) -> 1, or 0 after saying why (an instruction
+;;;;                                                     it does not take, a counter out of the program, a step limit)
+;;;;
+;;;; A fragment program (INPUTS given: grvrun.lisp's frame layout, input component k of lane l at k * 8 + l, at most
+;;;; 8 lanes): bary.f of component k is the lane's input k (the interpolation is the caller's); the lanes are 2x2
+;;;; quads (lane 4q + i: i 0 at (x, y), 1 at (x + 1, y), 2 at (x, y + 1), 3 at (x + 1, y + 1)); dsxpp.1 (and its .p
+;;;; half: Mesa's pair) the fine difference, the lane's row's right lane less its left, dsypp.1 its column's bottom
+;;;; less its top; dsx and dsy the coarse one, lane 1 less lane 0 and lane 2 less lane 0 for the whole quad (what the
+;;;; a610 gave); each an f32 difference as ir3 computes one (denormals flushed: alu.lisp's); kill marks the lanes p0 holds for (their bits in *IX-KILLED*), which run on for their quad's
+;;;; derivatives and write no memory: the hardware's kill is Mesa's demote too (ir3_compiler_nir.c emits both as
+;;;; OPC_KILL, instr-a3xx.h's OPC_DEMOTE being a logical opcode). The lanes' registers at the end are *IX-REGS*'.
 
 (in-package :isa.adreno)
 
@@ -49,8 +58,21 @@
   "a cat3 #cat3-src's value: a register, or a constant"
   (if (= (logand v #x1000) #x1000) (aref consts (logand v #x7FF)) (aref regs (logand v #xFF))))
 
-(defun ir3-exec (code n groups local consts mem bases)
+(defvar *ix-killed* 0 "the lanes a fragment program killed (a bit a lane)")
+(defvar *ix-regs* nil "the lanes' registers when the last group ended")
+
+(defun ix-derivative (name vals l)
+  "dsx, dsy (coarse), dsxpp.1 or dsypp.1 (fine: NAME) at lane L from the quad's values VALS (one a lane)"
+  (let* ((q (* 4 (floor l 4))) (i (if (member name '("dsx" "dsy") :test #'string=) 0 (- l q)))
+         (x (member name '("dsx" "dsxpp.1") :test #'string=))
+         (hi (aref vals (+ q (if x (logior i 1) (logior i 2)))))
+         (lo (aref vals (+ q (if x (logand i 2) (logand i 1))))))
+    (fdaz :f32 (fsub :f32 :rne (fdaz :f32 hi) (fdaz :f32 lo)))))
+
+(defun ir3-exec (code n groups local consts mem bases &optional inputs)
+  (setq *ix-killed* 0)
   (let ((regs (make-array local)) (pcs (make-array local)) (state (make-array local)) (steps 0))
+    (setq *ix-regs* regs)
     (dotimes (g groups 1)
       (dotimes (l local)
         (let ((r (make-array 256 :initial-element 0)))
@@ -74,7 +96,12 @@
               (unless leaf
                 (format t "ir3exec: word ~D ~16,'0X decodes to no instruction (~D)~%" pc word i)
                 (return-from ir3-exec 0))
-              (let ((fields nil) (fn nil))
+              (let ((fields nil) (fn nil)
+                    ;; a derivative reads the quad's values before any lane writes its own
+                    (vals (and (member name '("dsx" "dsy" "dsxpp.1" "dsypp.1") :test #'string=)
+                               (let ((v (make-array local :initial-element 0)))
+                                 (dotimes (l local v)
+                                   (setf (aref v l) (aref (aref regs l) (ix-field leaf "SRC1" word))))))))
                ;; the word's fields read once a step, its ALU function made once a step
                (flet ((f (fname) (let ((c (assoc fname fields :test #'string=)))
                                    (if c (cdr c)
@@ -91,6 +118,17 @@
                         ((string= name "br")
                          (let ((p (/= (aref r (+ #xf8 (f "COMP1"))) 0)))
                            (when (if (= (f "INV1") 1) (not p) p) (setq next (+ pc (sext 32 (f "IMMED")))))))
+                        ((string= name "bary.f")
+                         (unless inputs
+                           (format t "ir3exec: word ~D: bary.f in a program given no inputs~%" pc)
+                           (return-from ir3-exec 0))
+                         (setf (aref r (f "DST")) (aref inputs (+ (* 8 (ix-multisrc (f "SRC1") r consts)) l))))
+                        ((string= name "kill")
+                         (let ((p (/= (aref r (+ #xf8 (f "COMP1"))) 0)))
+                           (when (if (= (f "INV1") 1) (not p) p)
+                             (setq *ix-killed* (logior *ix-killed* (ash 1 l))))))
+                        ((member name '("dsx" "dsy" "dsxpp.1" "dsypp.1") :test #'string=)
+                         (setf (aref r (f "DST")) (ix-derivative name vals l)))
                         ((string= name "mov-immed") (setf (aref r (f "DST")) (f "SRC")))
                         ((string= name "mov-const") (setf (aref r (f "DST")) (aref consts (f "SRC"))))
                         ((string= name "mov-gpr") (setf (aref r (f "DST")) (aref r (f "SRC"))))
@@ -100,6 +138,8 @@
                              (format t "ir3exec: ~A at word ~D past the memory's ~D~%" name at (length mem))
                              (return-from ir3-exec 0))
                            (cond ((string= name "ldib.b") (setf (aref r d) (aref mem at)))
+                                 ;; a killed lane stores nothing
+                                 ((logbitp l *ix-killed*))
                                  ((string= name "stib.b") (setf (aref mem at) (aref r d)))
                                  ;; an atomic's first source is a pair: .x gets the old value, .y is added
                                  (t (let ((old (aref mem at)))
