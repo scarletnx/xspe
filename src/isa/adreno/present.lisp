@@ -23,7 +23,8 @@
 (defconstant +apr-linear+ 1)
 (defconstant +apr-ubwc+ 2)
 
-;; the CCU's layout in sysmem mode, the model's (0: none known): turnip's config_sysmem for that GPU
+;; the build's chip, and the CCU's layout in sysmem mode, the model's (0: none known): turnip's config_sysmem
+(defconstant +apr-chip+ (adreno-chip))
 (defconstant +apr-ccu-color+ (getf (find-model (adreno-model)) :ccu-sysmem-color-offset 0))
 (defconstant +apr-ccu-depth+ (getf (find-model (adreno-model)) :ccu-sysmem-depth-offset 0))
 
@@ -78,9 +79,9 @@
 (defun adreno-present-init (k)
   "the context's state a 2D copy reads, from the command buffer's dword 0 -> the dwords written, or 0 and why"
   (declare (type kmd k))
-  (if (or (/= (adreno-chip) 8) (= +apr-ccu-color+ 0))
+  (if (or (/= +apr-chip+ 8) (= +apr-ccu-color+ 0))
       (progn (host-write-string "adreno: the raw present describes the a8xx alone (the a830): this build's chip is A")
-             (host-write-udec (adreno-chip)) (host-write-string "XX") (host-newline) 0)
+             (host-write-udec +apr-chip+) (host-write-string "XX") (host-newline) 0)
       (let ((m (aref (kmd-map k) 0)))
         (declare (type (unsigned-byte 32) m))
         (setq *apr-at* 0)
