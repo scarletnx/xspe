@@ -361,8 +361,11 @@
 ;;; ---- the scoreboard and the words
 
 (defun ad-put (word)
-  "WORD at *AD-PC* (walk 1) with the pending sync flags; one cycle"
+  "WORD at *AD-PC* (walk 1) with the pending sync flags; one cycle. A cat6 word has no (ss) (its bit 44 is the
+   UAV's): a pending (ss) goes on a nop before it"
   (declare (type u64 word))
+  (when (and (= (ldb (byte 3 61) word) 6) (/= (logand *ad-flags* 2) 0))
+    (ad-put (isa.adreno:ir3-encode "nop")))
   (when (= *ad-mode* 1)
     (if (>= *ad-pc* +ad-max-instr+)
         (ad-refuse 3)
