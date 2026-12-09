@@ -99,10 +99,11 @@
       (t (error "the recompiler takes instruction words of 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
                 guest ib))))
 
-  (defun rec-guest-emitters (guest isa prefix plans)
+  (defun rec-guest-emitters (guest isa prefix plans &optional native-p)
     "GUEST's emitters from PLANS ((name variant...) ...): (values the
-     definitions, the native dispatch's cases, the names covered)"
-    (let ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil)
+     definitions, the native dispatch's cases, the names covered, and with
+     NATIVE-P the cases of the guards' test, P-NATIVE-P)"
+    (let ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil) (tests nil)
           (*rec-gen-word-type* (rec-word-type guest (getf (guest-context guest) :insn-bytes)))
           (*rec-gen-spill-slots* (rec-spill-slots (getf (guest-context guest) :state))))
       (dolist (x plans)
@@ -113,8 +114,12 @@
                   (fn (rec-guest-name prefix (format nil "NATIVE/~A" (symbol-name name)))))
               (push (rec-guest-slots (gen-emitter fn insn variants) state) defs)
               (push `(,(insn-index insn) (,fn insn emit)) cases)
+              (when native-p
+                (let ((test (rec-guest-name prefix (format nil "NATIVE-P/~A" (symbol-name name)))))
+                  (push (rec-guest-slots (gen-native-test test insn variants) state) defs)
+                  (push `(,(insn-index insn) (,test insn)) tests)))
               (push name names)))))
-      (values (nreverse defs) (sort cases #'< :key #'car) (reverse names)))))
+      (values (nreverse defs) (sort cases #'< :key #'car) (reverse names) (sort tests #'< :key #'car)))))
 
 (defun rec-room-p ()
   "is there room in *rec-code* (up to *rec-code-limit*) and in the block's
@@ -127,16 +132,19 @@
        (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
        (<= (+ *rec-nfix* +rec-pool-insn+) +rec-pool-max+)))
 
-(defmacro define-rec-emitters (guest &key isa prefix decode plans)
+(defmacro define-rec-emitters (guest &key isa prefix decode plans native-p)
   "GUEST's emitter context and emitters alone (P-begin, P-native,
    P-native/NAME, P-covered-names; the file's header): what a test that
-   writes its blocks itself needs"
+   writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
+   insn), true when P-native would take INSN, with nothing emitted or
+   counted (a guest whose plans have guards on a mode, the 68000's: its
+   block ends at an instruction no plan takes)"
   (let* ((c (guest-context guest))
          (state (getf c :state))
          (aliases (getf c :aliases)))
     (when (> (length aliases) (length (remove-duplicates aliases)))
       (error "define-rec-guest: ~S names an alias register twice" guest))
-    (multiple-value-bind (defs cases names) (rec-guest-emitters guest isa prefix (eval plans))
+    (multiple-value-bind (defs cases names tests) (rec-guest-emitters guest isa prefix (eval plans) native-p)
       `(progn
          (defun ,(rec-guest-name prefix "BEGIN") ()
            "the emitter's guest context: this guest's"
@@ -166,6 +174,13 @@
            (case (,decode insn)
              ,@cases
              (t nil)))
+         ,@(when native-p
+             `((defun ,(rec-guest-name prefix "NATIVE-P") (insn)
+                 "true when INSN has a native plan whose guards hold (P-NATIVE's test, nothing emitted)"
+                 (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn))
+                 (case (,decode insn)
+                   ,@tests
+                   (t nil)))))
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (defun ,(rec-guest-name prefix "COVERED-NAMES") () ',names))))))
 
