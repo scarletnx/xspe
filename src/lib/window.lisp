@@ -252,6 +252,42 @@
 (defhost host-win-ring-ns ((i u32)) u64 (aref *ref-win-ns* (mod i 64)))
 (storeless-hosts host-win-now host-win-get host-win-stamp host-win-ring-kind host-win-ring-arg host-win-ring-ns)
 
+;; HOST-WIN-OPEN's flags (window.h's CTIL_WIN_OPEN_*): full screen, and a window whose pictures are scanout buffers
+(defconstant win-open-fullscreen 1)
+(defconstant win-open-scanout 16)
+
+;; window W opened, WIDTH x HEIGHT (logical; a back end whose window is given, Android's, takes its own), with FLAGS
+;; -> 0, or -1 said. The reference's window system opens none (the none back end's: window.c)
+(defhost host-win-open ((w u32) (width u32) (height u32) (flags u32)) s32
+  (host-write-string "window: the reference's window system opens no window (window ")
+  (host-write-udec w) (host-write-string ")") (host-newline)
+  -1)
+(defhost host-win-close ((w u32)) nil nil)
+
+;; HOST-WIN-SCANOUT-INFO's WHAT
+(defconstant win-scanout-stride 0)
+(defconstant win-scanout-offset 1)
+(defconstant win-scanout-modifier 2)
+(defconstant win-scanout-size 3)
+;; a scanout buffer's layouts (DRM's modifiers): linear, and the Adreno's UBWC (DRM_FORMAT_MOD_QCOM_COMPRESSED)
+(defconstant win-mod-linear 0)
+(defconstant win-mod-qcom-compressed #x0500000000000001)
+
+;; the scanout buffers a raw GPU writes and the window shows (window.h, win_scanout_get; docs/android.md, "Raw GPU
+;; present"): buffer I (0 .. 2) of window W, WIDTH x HEIGHT in FOURCC (DRM's), laid out as MODIFIER asks -> its
+;; dma-buf (the back end's), or -1 said; what the back end gave (the layout may differ: the writer follows it) by
+;; HOST-WIN-SCANOUT-INFO. The reference's window system has none
+(defhost host-win-scanout-get ((w u32) (i u32) (width u32) (height u32) (fourcc u32) (modifier u64)) s32
+  (host-write-string "window: the reference's window system has no scanout buffers (buffer ")
+  (host-write-udec i) (host-write-string ")") (host-newline)
+  -1)
+(defhost host-win-scanout-info ((w u32) (i u32) (what u32)) u64
+  0)
+;; buffer I shown once ACQUIRE-FENCE-FD (a sync file, -1 none; the back end's to close) signals -> the release fence
+;; of the buffer shown before (the caller's to close), or -1
+(defhost host-win-scanout-show ((w u32) (i u32) (acquire-fence-fd s32)) s32
+  -1)
+
 ;; window W's WHAT (WIN-WANT-*) is VALUE from the next pump on
 (defhost host-win-want ((w u32) (what u32) (value u32)) nil
   (let ((want (aref *ref-win-want* (ref-win-i w))))
