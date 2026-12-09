@@ -515,6 +515,20 @@ On the POCO F8 Pro (09/12): "grvkdev: PASS", every word of kernels 1, 2, 4 and 5
 the 15 float kernels' lines the guest's (`tests/golden/adreno_grvfk_a830.out`) to the checksum: every lane the
 flushed meaning; the lanes unlike the exact meaning are the subnormal ones the flush moves.
 
+## The Adreno screen
+
+`-DXSPE_GPU=adreno` is a kit's GPU host: the presenter's screen (`host-scr-*`) is src/present/a8hosts.lisp, the raw
+present of presentwin.lisp under vdhosts.lisp's interface. A picture is written into a KGSL buffer the CPU maps and
+copied by the 2D engine into the next of the window's three scanout buffers, in the model's layout (UBWC on the a610
+and the a830); the copy waits on the GPU for the display's release fence, its sync file the show's acquire fence. The
+buffers are the picture's size and the composer scales them into the window in their aspect. When the activity's
+surface goes (another app or an overlay in front), the show says -2 and the next takes the buffers again, the old
+imports given back (`kmd-free-from`). The pictures themselves are still the software rasterizer's: the RSX's draws in
+ir3 come next.
+
+On the F8 (09/12) the PS3 kit ran Amberlith 1.32.0 so (docs/android.md, "A kit on a phone"): its start, running and
+results screens, the window sent behind the launcher and brought back with its pictures.
+
 ## The models
 
 `-DXSPE_ADRENO_MODEL=<model>` picks `model/<model>.lisp` (a610 by default). A model is the chip the

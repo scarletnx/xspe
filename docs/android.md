@@ -13,6 +13,7 @@ level, the ABI, rooted or not, and the window, audio and input back ends. Nothin
 - [Audio](#audio)
 - [Input](#input)
 - [App](#app)
+- [A kit on a phone](#a-kit-on-a-phone)
 - [Raw GPU present](#raw-gpu-present)
 - [Blocking points](#blocking-points)
 - [No Vulkan loader](#no-vulkan-loader)
@@ -202,7 +203,34 @@ thread of its own, with the arguments from the intent's string extra `args`:
 adb shell am start -n <package>/android.app.NativeActivity --es args '--headless ...'
 ```
 
-The kit's stdout and stderr go to `<external files>/kit.log`.
+The kit's stdout and stderr go to `<external files>/kit.log`. The app's working folder is `/`, which it cannot
+write: give `--fs-root` a folder under its external files (the kit makes it), never one made by `adb shell`, whose
+owner the app is refused (the kit says so: `fs: the root ... cannot be made`).
+
+## A kit on a phone
+
+The PS3 kit ran Amberlith 1.32.0 on the POCO F8 Pro (2026-12-09): the PPU and the SPUs interpreted (no A64
+recompiler: `cpu interpreted (no recompiler for this machine on a64)`), the RSX drawn by the software rasterizer.
+Two GPU hosts:
+
+| `XSPE_GPU` | The picture | On the F8 |
+|---|---|---|
+| `sw` | the window's own CPU buffer (`ANativeWindow_lock`), a buffer of the window's aspect with the picture centred | 721 cases passed, 0 failed, in the first minutes |
+| `adreno` | a KGSL buffer the CPU writes, copied by the 2D engine into the window's UBWC scanout buffers (src/present/a8hosts.lisp), the composer scaling them in their aspect | the start, running and results screens; its window lost behind an overlay and taken again |
+
+```
+cmake -S . -B build-android-ps3 -G Ninja -DXSPE_PLATFORM=android -DXSPE_ANDROID_NDK=$HOME/Android/Sdk/ndk/<version> \
+  -DXSPE_ANDROID_API=33 -DXSPE_ANDROID_ROOTED=OFF -DXSPE_MACHINE=ps3 -DXSPE_GPU=adreno -DXSPE_ADRENO_MODEL=a830
+ninja -C build-android-ps3 kit
+tools/android/apk.sh build-android-ps3/libkit.ps3.cell.hle.so ps3adreno out
+adb install -r out/ps3adreno.apk
+adb push amberlith-ps3.iso /sdcard/Android/data/dev.xspe.ps3adreno/files/
+adb shell am start -n dev.xspe.ps3adreno/android.app.NativeActivity \
+  --es args "'--fs-root /sdcard/Android/data/dev.xspe.ps3adreno/files/fs /sdcard/Android/data/dev.xspe.ps3adreno/files/amberlith-ps3.iso'"
+```
+
+apk.sh's app opens in landscape (`sensorLandscape`), as consoles are; touches are read on the picture, not the
+window (app.h's `pic_rect`).
 
 ## Raw GPU present
 
@@ -264,7 +292,7 @@ fence of the buffer before. This is FIFO-like pacing. `ASurfaceTransaction_setOn
 
 ## No Vulkan loader
 
-With a raw GPU (`XSPE_GPU_RAW`: voodoo, sgx, pica, i915, sw; adreno and mali when they exist), the kit must not
+With a raw GPU (`XSPE_GPU_RAW`: voodoo, sgx, pica, i915, sw, adreno; mali when it exists), the kit must not
 load libvulkan. The test `kit_no_vulkan_loader` (tests/run/novk.cmake) checks that the kit has no libvulkan in its
 NEEDED entries and no "libvulkan" string (a dlopen name). On a unix build it also looks at the libraries' closure
 and reports (not fails) a library that names libvulkan for its own dlopen (libSDL3 does; it loads it only for
@@ -295,10 +323,9 @@ libtinfo.so.5 linked to the linuxulator's .so.6 files, given as `XSPE_ANDROID_LD
 
 ## What needs a device
 
-The kit has not run on a phone yet (the raw present's own APK has, above). A device would be needed for:
-- the app: an APK with the kit's library (aapt2 and apksigner from the SDK), installed and started with `am start`.
-  The raw present's own APK (tests/isa/adreno/presentwin.lisp, packed by tests/isa/adreno/bringup/presentapk.sh)
-  ran on the F8 and the M3, UBWC and linear;
+The app ran (above, "A kit on a phone"), and the raw present's own APK (tests/isa/adreno/presentwin.lisp, packed
+by tests/isa/adreno/bringup/presentapk.sh through tools/android/apk.sh) on the F8 and the M3, UBWC and linear. A
+device is still needed for:
 - AAudio's MMAP grant, OpenSL ES's fast track, the latencies in the tables above;
 - android_sc's overlay, the release fence timing;
 - the rooted back ends: KMS on the phone's display (SurfaceFlinger stopped), tinyalsa's routes, evdev's devices;
