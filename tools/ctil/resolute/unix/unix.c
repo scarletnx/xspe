@@ -2036,6 +2036,8 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 	/* the OS mixer: the ring at the mixer's own rate, SDL's stream resamples */
 	if (aout_os && rate)
 		aout_ring_rate = rate;
+#else
+	(void)rate; /* only the OS mixer runs the ring at the caller's rate */
 #endif
 	if (!audio_opened)
 		audio_open_rate(aout_ring_rate);
