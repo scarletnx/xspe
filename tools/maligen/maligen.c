@@ -28,6 +28,7 @@
    the same file, that an instruction's fields and reserved bits cover its 64 bits once each, and that an
    exact value names a value of its type's enumeration on each architecture of the instruction. The output
    depends only on the input: a rerun gives identical bytes. */
+#define _POSIX_C_SOURCE 200809L   /* strdup, strtok_r under c99 */
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>

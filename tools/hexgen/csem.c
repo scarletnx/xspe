@@ -31,6 +31,7 @@
 
    An identifier keeps its case (the Lisp reader folds it); t and nil,
    which would read as CL's, are written c-t and c-nil. */
+#define _POSIX_C_SOURCE 200809L   /* strdup, strtok_r under c99 */
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
