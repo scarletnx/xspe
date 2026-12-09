@@ -72,6 +72,18 @@ ok context
 ok handle
 ok unlock before register
 ok game info before register
+trophy: no TROPHY.TRP in the game's folder or on the disc (/dev_bdvd/PS3_GAME/TROPDIR/NPWR00001_00/TROPHY.TRP: 80010006): SCE_NP_TROPHY_ERROR_CONF_DOES_NOT_EXIST
+ok no TROPHY.TRP
+trophy: /dev_hdd0/game/TEST00001/TROPDIR/NPWR00001_00/TROPHY.TRP: 3 trophies
+ok status callback args
+ok status callback args
+ok status callback args
+ok status callback args
+ok status callback args
+ok status callback args
+ok status callback args
+ok status callback args
+ok status callback args
 ok status callback args
 ok status callback args
 ok status callback args
@@ -79,13 +91,28 @@ ok status callback args
 ok statuses
 ok registered
 ok disk space
-ok no trophies
-ok unknown context
+ok trophy 1
+ok a hidden trophy, locked
+ok trophy 3: none
+ok trophy 128: past the 128
+ok trophy info, nothing to fill
 ok game info
 ok game info, nothing to fill
+ok the platinum by hand
+trophy: 1 unlocked (grade 4)
+ok unlock 1: no platinum yet
+ok unlock 1 again
+trophy: 2 unlocked (grade 2)
+trophy: 0 unlocked (grade 1)
+ok unlock 2: the platinum comes
+ok unlock 3: none
+ok unknown context
+ok the hidden one, unlocked
+ok unlocked counts
 ok unlock state
 ok unlock state, no flags
 ok unlock state, unknown handle
+trophy: /dev_hdd0/game/TEST00001/TROPDIR/NPWR00001_00/TROPHY.TRP: 3 trophies
 ok aborted
 ok term
 [exit 0]
