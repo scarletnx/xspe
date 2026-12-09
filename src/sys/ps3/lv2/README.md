@@ -31,7 +31,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `sched.lisp` | LV2's policy for the thread machinery (src/sched): the pick, the timeouts, the calls, the SPUs; `sched-run`; the watchdog's dump (each thread's state and wait, an lwmutex or lwcond with its struct's guest address) |
 | `sysutil.lisp` | cellSysutil callbacks + system params, cellSysmodule |
 | `vidout.lisp`, `pad.lisp`, `gcmsys.lisp`, `fs.lisp` | cellVideoOut, cellPad (sys_io), cellGcmSys, cellFs (sys_fs) |
-| `kbmouse.lisp` | cellKb and cellMouse (sys_io): no keyboard or mouse connected |
+| `kbmouse.lisp` | cellKb and cellMouse (sys_io): no keyboard or mouse connected (a keyboard's configuration is CELL_KB_ERROR_NO_DEVICE) |
 | `rtc.lisp` | cellRtc: the current clock, ticks and dates, time_t, weekdays |
 | `net.lisp` | sys_net (libnet) and cellNetCtl: no network, the state Disconnected (cellNetCtlGetInfo: a made-up ethernet address, every other piece not connected); libnet's BSD calls on the network state (src/lib/net.lisp, loop by default), inet_addr, inet_pton and gethostbyname through its resolver (src/lib/netdns.lisp) |
 | `np.lisp` | sceNp, sceNp2 (Init and Term, sceNp under it) and sceNpCommerce2: signed out of PSN (SCE_NP_MANAGER_STATUS_OFFLINE) |

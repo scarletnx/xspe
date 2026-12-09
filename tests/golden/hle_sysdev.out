@@ -36,6 +36,8 @@ ok kb bad code type
 ok kb read mode
 ok kb bad port
 ok kb read: none
+ok kb configuration: none
+ok kb configuration: a bad port
 ok kb clear: none
 ok kb end
 ok kb end twice

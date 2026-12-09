@@ -76,6 +76,13 @@
         ((or (>= port cell_kb_max_keyboards) (> rmode cell_kb_rmode_packet)) cell_kb_error_invalid_parameter)
         (t cell_ok)))
 
+;; CellKbConfig {arrange, read_mode, code_type}: with no keyboard, a port's configuration is
+;; CELL_KB_ERROR_NO_DEVICE, which RPCS3 answers before it looks at CONFIG
+(defhle "sys_io" "cellKbGetConfiguration" ((port u32) (config u32))
+  (cond ((= *kb-max-connect* 0) cell_kb_error_uninitialized)
+        ((>= port cell_kb_max_keyboards) cell_kb_error_invalid_parameter)
+        (t cell_kb_error_no_device)))
+
 ;;; ---- cellMouse ---------------------------------------------------------------------
 
 (defhle "sys_io" "cellMouseInit" ((max-connect u32))
