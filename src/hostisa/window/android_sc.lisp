@@ -1,4 +1,4 @@
-;;;; android.lisp - the Android window back end (branch android): ASurfaceTransaction and AChoreographer. Declared.
+;;;; android_sc.lisp - the Android window back end android_sc (tools/ctil/resolute/window/winand.c): ASurfaceTransaction and AChoreographer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; docs/hostisa.md. The NDK's surface control (API 29+): ASurfaceTransaction_setBuffer with the frame's acquire
@@ -6,13 +6,15 @@
 ;;;; ASurfaceTransaction_apply (issues); its OnComplete callback the present's stamp (ASurfaceTransactionStats_
 ;;;; getLatchTime / getPresentFenceFd), the release fence the buffer back. AChoreographer_postVsyncCallback (API 33,
 ;;;; its frame time and the next vsyncs' expected times) the vblank's source, on a looper whose fd joins the deadline
-;;;; wait (ALooper_addFd / ALooper_pollOnce with the deadline). Declared only: the android branch must expose these
-;;;; (docs/hostisa.md, "What the android branch must expose").
+;;;; wait (ALooper_addFd / ALooper_pollOnce with the deadline). winand.c does the show as one call (win_scanout_show:
+;;;; setBuffer, setDesiredPresentTime, apply, then the wait for the transaction before's OnComplete); on two phones
+;;;; that call took a vsync, median 16.5 ms on the F8 and 15.7 ms on the M3 (tests/isa/adreno/presentwin.lisp, UBWC,
+;;;; 2026-12-09): the wait, not the calls, which are not timed apart yet.
 
 (in-package :isel)
 
 (defhostisa android-surface
-  :row ("XSPE_WINDOW_HOST" "android")
+  :row ("XSPE_WINDOW_HOST" "android_sc")
   :clock :monotonic
   :presents t
   :shows-picture t
