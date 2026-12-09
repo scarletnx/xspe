@@ -3033,8 +3033,11 @@ void CTIL_N(host_mem_alias)(uint64_t ea)
 /* SIGTERM and SIGINT ask the run to stop (host_stop_requested), whatever
    SDL does with them (its handlers only queue an event, which nobody reads
    while the guest does not flip). If the run has not ended STOP_GRACE
-   seconds later, the binary ends anyway, and a second signal ends it at once. */
+   seconds later, the binary ends anyway, and a second signal ends it at once.
+   One within STOP_SAME_MS of the first is the same request: coreutils'
+   timeout signals the program, then its process group. */
 #define STOP_GRACE 5
+#define STOP_SAME_MS 200
 #define STOP_STR(x) #x
 #define STOP_XSTR(x) STOP_STR(x)
 static volatile sig_atomic_t stop_signal;
@@ -3044,6 +3047,8 @@ static volatile sig_atomic_t stop_signal;
  * never asks host_stop_requested (a C program built ahead of time, tools/cbcaot's runtime) sets none either, so
  * that the signals end it at once, as they end the same program built by a C compiler */
 #if !defined(CTIL_NO_MAIN) && !defined(CTIL_NO_STOP_GRACE)
+static volatile sig_atomic_t stop_ms;   /* the first signal's monotonic clock in ms, its low 31 bits */
+
 static void stop_late(int s)
 {
 	static const char m[] = CTIL_NAME ": still running " STOP_XSTR(STOP_GRACE) " s after the stop signal: ended\n";
@@ -3054,10 +3059,43 @@ static void stop_late(int s)
 	_exit(128 + stop_signal);
 }
 
+/* V in decimal, written back from END (async-signal-safe) -> its first character */
+static char *stop_dec(char *end, uint32_t v)
+{
+	do
+		*--end = (char)('0' + v % 10);
+	while (v /= 10);
+	return end;
+}
+
 static void stop_asked(int s)
 {
-	stop_signal = s;
-	alarm(STOP_GRACE);
+	static const char m1[] = CTIL_NAME ": a second stop signal (", m2[] = "), ", m3[] = " ms after the first: ended at once\n";
+	struct timespec t;
+	uint32_t now, gap;
+	char sig[12], ms[12];
+	char *a, *b;
+	ssize_t r;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	now = (uint32_t)(((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u) & 0x7FFFFFFFu);
+	if (!__atomic_load_n(&stop_signal, __ATOMIC_ACQUIRE)) {
+		__atomic_store_n(&stop_ms, (sig_atomic_t)now, __ATOMIC_RELAXED);
+		__atomic_store_n(&stop_signal, s, __ATOMIC_RELEASE);
+		alarm(STOP_GRACE);
+		return;
+	}
+	gap = (now - (uint32_t)__atomic_load_n(&stop_ms, __ATOMIC_RELAXED)) & 0x7FFFFFFFu;
+	if (gap < STOP_SAME_MS)
+		return;
+	a = stop_dec(sig + sizeof sig, (uint32_t)s);
+	b = stop_dec(ms + sizeof ms, gap);
+	r = write(2, m1, sizeof m1 - 1);
+	r = write(2, a, (size_t)(sig + sizeof sig - a));
+	r = write(2, m2, sizeof m2 - 1);
+	r = write(2, b, (size_t)(ms + sizeof ms - b));
+	r = write(2, m3, sizeof m3 - 1);
+	(void)r;
+	_exit(128 + s);
 }
 
 static void stop_handlers(void)
@@ -3068,7 +3106,6 @@ static void stop_handlers(void)
 	sa.sa_handler = stop_late;
 	sigaction(SIGALRM, &sa, NULL);
 	sa.sa_handler = stop_asked;
-	sa.sa_flags = SA_RESETHAND;     /* the second one is the default: the binary ends */
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 }

@@ -495,7 +495,8 @@ The run ends at a limit, when the process exits, at a fault, at a deadlock
 (every thread waits on something nothing will do), when the window is
 closed (also while the program does not flip), or on SIGTERM or SIGINT
 (`run: stopped by signal 15`). A run that does not get back to its loop
-within 5 s of the signal ends anyway, and a second signal ends it at once.
+within 5 s of the signal ends anyway, and a second signal ends it at once, saying so; one within 200 ms of the
+first is the same request (coreutils' `timeout` signals the program, then its process group).
 It ends with a summary:
 
 ```

@@ -3,7 +3,9 @@
 # resolutes, no GPU used) is sent SIGTERM: it must end with status 143 and
 # say so, from its run loop; with --stuck (a run that never returns to the
 # loop) it must end anyway, 5 s later, saying that it was still running; a
-# second SIGTERM ends it at once.
+# second SIGTERM ends it at once, saying so. Two back to back (coreutils'
+# timeout signals the program, then its process group) are one request: the
+# run stops from its loop, as with one.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files" -DOUT=dir -P stop.cmake
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
@@ -24,13 +26,22 @@ endif()
 # group too, which is two), KILL 20 s later if the binary is still there
 # (then the status is 137 and the test fails)
 set(one_term "\"$0\" --no-gpu $1 image & p=$!; sleep 1; kill -TERM $p; (sleep 20; kill -KILL $p) >/dev/null 2>&1 & k=$!; wait $p; r=$?; kill $k 2>/dev/null; exit $r")
-foreach(mode run stuck twice)
+set(modes run stuck twice double)
+find_program(XSPE_TIMEOUT timeout)
+if(XSPE_TIMEOUT)
+    list(APPEND modes timeout)
+endif()
+foreach(mode ${modes})
     set(arg)
     set(script ${one_term})
     if(mode STREQUAL "stuck")
         set(arg --stuck)
     elseif(mode STREQUAL "twice")
         set(script "\"$0\" --no-gpu --stuck image & p=$!; sleep 1; kill -TERM $p; sleep 1; kill -TERM $p; wait $p")
+    elseif(mode STREQUAL "double")
+        set(script "\"$0\" --no-gpu image & p=$!; sleep 1; kill -TERM $p; kill -TERM $p; (sleep 20; kill -KILL $p) >/dev/null 2>&1 & k=$!; wait $p; r=$?; kill $k 2>/dev/null; exit $r")
+    elseif(mode STREQUAL "timeout")
+        set(script "\"${XSPE_TIMEOUT}\" --preserve-status -k 20 1 \"$0\" --no-gpu image")
     endif()
     string(TIMESTAMP t0 "%s")
     execute_process(COMMAND sh -c "${script}" ${OUT}/stop ${arg}
@@ -41,14 +52,18 @@ foreach(mode run stuck twice)
     if(NOT rc EQUAL 143)
         message(FATAL_ERROR "${mode}: the binary ended with status ${rc}, not 143 (SIGTERM's)")
     endif()
-    if(mode STREQUAL "run" AND NOT out MATCHES "run: stopped by signal 15")
-        message(FATAL_ERROR "run: no \"run: stopped by signal 15\" in its output")
+    if((mode STREQUAL "run" OR mode STREQUAL "double" OR mode STREQUAL "timeout")
+       AND NOT out MATCHES "run: stopped by signal 15\n")
+        message(FATAL_ERROR "${mode}: no \"run: stopped by signal 15\" in its output: the run did not stop from its loop")
+    endif()
+    if(mode STREQUAL "twice" AND NOT err MATCHES "a second stop signal \\(15\\), [0-9]+ ms after the first: ended at once")
+        message(FATAL_ERROR "twice: no \"a second stop signal (15), N ms after the first: ended at once\" on the error stream")
     endif()
     if(mode STREQUAL "stuck" AND NOT err MATCHES "still running 5 s after the stop signal: ended")
         message(FATAL_ERROR "stuck: no \"still running 5 s after the stop signal: ended\" on the error stream")
     endif()
-    if(mode STREQUAL "run" AND took GREATER 4)
-        message(FATAL_ERROR "run: ${took} s after the signal: the run loop did not stop at once")
+    if((mode STREQUAL "run" OR mode STREQUAL "double" OR mode STREQUAL "timeout") AND took GREATER 4)
+        message(FATAL_ERROR "${mode}: ${took} s after the signal: the run loop did not stop at once")
     endif()
     if(mode STREQUAL "stuck" AND (took LESS 5 OR took GREATER 10))
         message(FATAL_ERROR "stuck: ended after ${took} s, not after its grace of 5 s")
