@@ -394,6 +394,16 @@ static inline uint8_t *CTIL_N(mem_at)(uint32_t ea)
 	return CTIL_MEM_PTR(ea);
 }
 /* the host pointer for N contiguous bytes at EA when they sit in one backing block, else NULL */
+static inline uint8_t *CTIL_N(mem_span)(uint32_t ea, uint32_t n);
+/* P, from mem_span, is a span. Without the software page table mem_span cannot fail: this is the constant 1,
+ * and the byte-at-a-time path after it is not compiled. A test of P against NULL is wrong there: in the regions
+ * layout (CTIL_N(mem) is 0) the span at offset 0 is the host address 0, and gcc 16 took the path where P is
+ * NULL for one that reads at address 0 (-Werror=array-bounds in lower_m68k_a) */
+#if CTIL_SOFT_ALIAS
+#define CTIL_MEM_SPAN_OK(p) ((p) != NULL)
+#else
+#define CTIL_MEM_SPAN_OK(p) 1
+#endif
 static inline uint8_t *CTIL_N(mem_span)(uint32_t ea, uint32_t n)
 {
 #if CTIL_SOFT_ALIAS
@@ -413,7 +423,7 @@ static inline uint8_t *CTIL_N(mem_span)(uint32_t ea, uint32_t n)
 static inline void CTIL_N(mem_copy_from)(uint8_t *dst, uint32_t ea, uint32_t n)
 {
 	uint8_t *p = CTIL_N(mem_span)(ea, n);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 		memcpy(dst, p, n);
 		return;
 	}
@@ -430,7 +440,7 @@ static inline void CTIL_N(mem_copy_from)(uint8_t *dst, uint32_t ea, uint32_t n)
 static inline void CTIL_N(mem_copy_to)(uint32_t ea, const uint8_t *src, uint32_t n)
 {
 	uint8_t *p = CTIL_N(mem_span)(ea, n);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 		memcpy(p, src, n);
 		return;
 	}
@@ -517,7 +527,7 @@ static inline uint32_t CTIL_N(cbc_span)(uint64_t ea, uint64_t n, uint8_t **p)
 		n = room;
 	m = n > 0x40000000u ? 0x40000000u : (uint32_t)n;
 	*p = CTIL_N(mem_span)(at, m);
-	if (*p == NULL) {
+	if (!CTIL_MEM_SPAN_OK(*p)) {
 		m = m < 4096u - (at & 4095u) ? m : 4096u - (at & 4095u);
 		*p = CTIL_N(mem_at)(at);
 	}
@@ -627,7 +637,7 @@ static inline uint16_t CTIL_N(host_mem_read16)(uint32_t ea)
 	uint16_t v;
 	if (CTIL_MEM_FITS(ea, 2)) {
 		uint8_t *p = CTIL_N(mem_span)(ea, 2);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 			memcpy(&v, p, 2);
 			return __builtin_bswap16(v);
 		}
@@ -640,7 +650,7 @@ static inline uint32_t CTIL_N(host_mem_read32)(uint32_t ea)
 	uint32_t v;
 	if (CTIL_MEM_FITS(ea, 4)) {
 		uint8_t *p = CTIL_N(mem_span)(ea, 4);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 			memcpy(&v, p, 4);
 			return __builtin_bswap32(v);
 		}
@@ -653,7 +663,7 @@ static inline uint64_t CTIL_N(host_mem_read64)(uint32_t ea)
 	uint64_t v;
 	if (CTIL_MEM_FITS(ea, 8)) {
 		uint8_t *p = CTIL_N(mem_span)(ea, 8);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 			memcpy(&v, p, 8);
 			return __builtin_bswap64(v);
 		}
@@ -665,7 +675,7 @@ static inline void CTIL_N(host_mem_write16)(uint32_t ea, uint16_t v)
 {
 	if (CTIL_MEM_FITS(ea, 2)) {
 		uint8_t *p = CTIL_N(mem_span)(ea, 2);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 			v = __builtin_bswap16(v);
 			memcpy(p, &v, 2);
 			return;
@@ -679,7 +689,7 @@ static inline void CTIL_N(host_mem_write32)(uint32_t ea, uint32_t v)
 {
 	if (CTIL_MEM_FITS(ea, 4)) {
 		uint8_t *p = CTIL_N(mem_span)(ea, 4);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 			v = __builtin_bswap32(v);
 			memcpy(p, &v, 4);
 			return;
@@ -693,7 +703,7 @@ static inline void CTIL_N(host_mem_write64)(uint32_t ea, uint64_t v)
 {
 	if (CTIL_MEM_FITS(ea, 8)) {
 		uint8_t *p = CTIL_N(mem_span)(ea, 8);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
 			v = __builtin_bswap64(v);
 			memcpy(p, &v, 8);
 			return;
