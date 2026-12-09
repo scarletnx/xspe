@@ -5,7 +5,7 @@
 ;;;; [BINUTILS]) through tools/m68kgen, one line per encoding and set of
 ;;;; models,
 ;;;;
-;;;;   (defm68kenc addb.ea.d "1101 dx:3 000 ea:6 | ................" :in (:m68000 ...)
+;;;;   (defm68kenc addb.ea.d "1101 dx:3 000 em:3 er:3 | ................" :in (:m68000 ...)
 ;;;;     :args ";bDd" :words 1)
 ;;;;
 ;;;; in definsn's notation over the first two opcode words (the decoder sees
@@ -91,12 +91,23 @@
             when (ea-category-p k) do (push (list k p) out))
       (nreverse out)))
 
+  (defun ea-mode-masks (c)
+    "-> (values mode-mask m7-mask) for category C: 7-bit mask of allowed modes 0..6,
+     and 8-bit mask of allowed mode-7 registers 0..4"
+    (let ((e (assoc c *ea-categories*)) (mm 0) (m7 0))
+      (unless e (error "unknown effective address category ~S" c))
+      (dolist (mode (second e)) (setq mm (logior mm (ash 1 mode))))
+      (dolist (r (third e)) (setq m7 (logior m7 (ash 1 r))))
+      (values mm m7)))
+
   (defun m68k-ea-checks (args)
     "the test that every general operand of ARGS has a mode it allows"
     (let ((tests (mapcar (lambda (op)
                            (destructuring-bind (c p) op
-                             (let ((idx (if (char= p #\d) '(logior (ash dm 3) dr) 'ea)))
-                               `(logbitp ,idx ,(ea-category-mask c)))))
+                             (multiple-value-bind (mm m7) (ea-mode-masks c)
+                               (let ((m (if (char= p #\d) 'dm 'em))
+                                     (r (if (char= p #\d) 'dr 'er)))
+                                 `(if (< ,m 7) (logbitp ,m ,mm) (logbitp ,r ,m7))))))
                          (m68k-ea-operands args))))
       (cond ((null tests) t) ((null (cdr tests)) (car tests)) (t `(and ,@tests)))))
 

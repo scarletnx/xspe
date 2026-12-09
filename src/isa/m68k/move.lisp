@@ -96,15 +96,15 @@
 
 (defm68k* (movemw.ea.list moveml.ea.list)
   (:doc "MOVEM <ea>,<list>: a control mode or (An)+")
-  (let ((list (next-word)) (post (= (bit-field ea 3 3) 3)))
+  (let ((list (next-word)) (post (= em 3)))
     (let ((at (if post
-                  (reg a (bit-field ea 0 3))
+                  (reg a er)
                   (with-ea (loc ea 4) (ea-address loc)))))
       (dotimes (i 16)
         (when (= (bit-at list i) 1)
           (set-movem-reg i (wrap 32 (sext sz (rd sz at))))
           (setq at (wrap 32 (+ at (ash sz -3))))))
-      (when post (set-reg a (bit-field ea 0 3) at)))))
+      (when post (set-reg a er at)))))
 
 ;;; ---- MOVEP: alternate bytes, the high one first [M68000PM] "MOVEP" ----------
 

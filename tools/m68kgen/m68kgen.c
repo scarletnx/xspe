@@ -8,7 +8,7 @@
    config.h is ours, an empty one, for its sysdep.h), and reads the table m68k_opcodes[]
    itself. It writes FILE: one
 
-     (defm68kenc addb.ea.d "1101 dx:3 000 ea:6 | ................" :in (:m68000 ...)
+     (defm68kenc addb.ea.d "1101 dx:3 000 em:3 er:3 | ................" :in (:m68000 ...)
                  :args ";bDd" :words 1)
 
    per encoding of the targets. The encoding is the instruction's first two
@@ -22,7 +22,8 @@
 
    Fields, from binutils' places (include/opcode/m68k.h and the
    disassembler's fetch_arg) and its kinds' widths:
-     ea:6        a general effective address (mode bits 5-3, register 2-0)
+     em:3 er:3   a general effective address (mode bits 5-3, register 2-0),
+                 two fields as [M68000PM] draws them (Mode, Register)
      dr:3 dm:3   MOVE's destination (register bits 11-9, mode 8-6)
      dy dx       a data register at bits 2-0 (place s) / 11-9 (place d);
      ay ax       an address register likewise (also (An), (An)+, -(An), d16(An))
@@ -408,8 +409,10 @@ static void build(struct entry *e, const struct m68k_opcode *op, int index)
 			if (p == 'd') {
 				add_field(e, "dr", 0, 16 + 9, 3);
 				add_field(e, "dm", 0, 16 + 6, 3);
-			} else if (place_lo(p) == 16 || p == '/')
-				add_field(e, "ea", 0, 16, 6);
+			} else if (place_lo(p) == 16 || p == '/') {
+				add_field(e, "em", 0, 16 + 3, 3);
+				add_field(e, "er", 0, 16, 3);
+			}
 			else
 				die("%s %s: general operand at place %c", op->name, op->args, p);
 			continue;
