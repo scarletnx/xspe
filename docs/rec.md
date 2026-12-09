@@ -25,6 +25,7 @@
 * [The Gekko (the GameCube)](#the-gekko-the-gamecube)
 * [The R5900 on x86-64 (the PS2)](#the-r5900-on-x86-64-the-ps2)
 * [The PPU on IA-32 (the PS3 on MS-DOS)](#the-ppu-on-ia-32-the-ps3-on-ms-dos)
+* [The PPU on A64 (the PS3 on Android)](#the-ppu-on-a64-the-ps3-on-android)
 * [A64 (the Switch and the Switch 2)](#a64-the-switch-and-the-switch-2)
 * [Next](#next)
 
@@ -1272,6 +1273,26 @@ natively, and its blocks entered from the run loop go from 14467523 to
 1777288 with the links (16.3 s to 8.2 s). The SPU's blocks do not link on
 IA-32 yet: a local table's cells (their epochs and page stamps,
 `rec-emit-link`'s `*rec-cell-per-inst*` way) have no IA-32 code.
+
+## The PPU on A64 (the PS3 on Android)
+
+Status: not complete. An Android build (`XSPE_PLATFORM=android`, `XSPE_HOST=a64`) recompiles the PPU onto A64; the
+SPUs run in their interpreter (no SPU pair onto A64 yet).
+
+| Part | Where |
+|---|---|
+| the host layer split from the neutral emitter: each host writes its own forms, the rest is shared | `emit.lisp` + `emitx86.lisp` / `emita64.lisp`, `gen.lisp` + `genx86.lisp` / `gena64.lisp` (`files.cmake`) |
+| the tiles: each an encoding of `src/isa/a64` with fields fixed or taken as immediates, its body what the encoding's semantics writes to Rd (`guest-writes`), folded and put in the guests' shapes by exact identities (UBFM's rotate and mask as a shift, SBFM's sign fill as `sext`, AddWithCarry as a subtraction, EXTR as a rotate) | `src/isel/a64.lisp` |
+| comparisons: CMP or TST, then CSET or CSEL, one tile per canonical comparison (`x86-cc-candidates`) | `a64-cc-tiles` |
+| memory: `[membase, Waddr, UXTW]` loads and stores; guest memory flat (the PS3 makes no software alias, `CTIL_SOFT_ALIAS`) | `a64-memory-tiles`, `rec-a64-mem` |
+| the block: AAPCS64, the ten callee-saved registers saved, the state in X19, guest memory in X20, hot GPRs in X21-X28, temporaries X9-X15 and X1-X8; X16 and X17 the emitter's, X18 the platform's | `ppca64m.lisp`, `emita64.lisp` |
+| every word from `isa/a64`'s encodings (`a64w`), a branch's immediate patched once its target is known | `emita64.lisp` |
+| no links yet: each block returns to the run loop, its native instructions counted from its mask | `ppca64.lisp`, `rec-run-one` |
+
+Covered: 104 of the PPU's 376 instructions have plans (x86-64: 268), the integer core: add, addi, subf, mulld,
+the logical forms, extsw, rlwinm, rlwimi, the loads and stores of bytes and words, the branches. Not yet: the
+comparisons into CR, the shifts by a register, XER's carries, the halfword stores, the FPU and VMX (no 128-bit
+register layer on A64 yet). Amberlith on a Poco M3 (Adreno 610) runs with the PPU recompiled.
 
 ## A64 (the Switch and the Switch 2)
 
