@@ -22,7 +22,7 @@ foreach(m a610 a830)
     xspe_eval_test(adreno_ubwc_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/ubwc.lisp)
     # the present's frame on the command-ISA solver (docs/hostisa.md): the model's measured KGSL calls, android_sc's show
     xspe_eval_test(adreno_hostisa_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
-        ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+        ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
         ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/adreno.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/window/android_sc.lisp
         ${PROJECT_SOURCE_DIR}/tests/hostisa/adreno.lisp)
     # the raw present writer's stream against turnip's own on the a830 (its capture), word for word; the a610 refused
@@ -99,11 +99,17 @@ foreach(m a610 a830)
             ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
             ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
             ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/grvk.lisp)
+        # the float kernels, judged by the flushed meaning (fkref.lisp)
+        xspe_eval_test(adreno_grvfk_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
+            ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/fkref.lisp
+            ${adreno_t}/grvfk.lisp)
     endif()
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
-            ${adreno_grv_${m}} ${adreno_t}/grvkdev.lisp
-        DEPENDS ctil ${adreno_grv_${m}} ${adreno_t}/grvkdev.lisp
+            ${adreno_grv_${m}} ${adreno_t}/fkref.lisp ${adreno_t}/grvkdev.lisp
+        DEPENDS ctil ${adreno_grv_${m}} ${adreno_t}/fkref.lisp ${adreno_t}/grvkdev.lisp
         COMMENT "the grv kernels' device run's C for the ${m} model")
     add_custom_target(adreno_grvkdev_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c)
     # the whole present in an app's window (bringup/presentapk.sh builds its APK)

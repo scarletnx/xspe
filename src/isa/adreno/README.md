@@ -477,14 +477,22 @@ SX's shaders) to an ir3 compute program, as `grvi915.lisp` lowers one to gen 9's
 
 | Piece | File | What |
 |---|---|---|
-| forms | `src/isel/ir3forms.lisp`, `src/isel/ir3.lisp` | ir3's integer ALU instructions at 32 bits as tiles (alu.lisp's semantics), the host table `:ir3-scalar` |
+| forms | `src/isel/ir3forms.lisp`, `src/isel/ir3.lisp` | ir3's ALU instructions at 32 bits as tiles (alu.lisp's semantics): the integer ones, and add.f, mul.f, mad.f32, min.f, max.f, floor/ceil/rndne/trunc.f and cmps.f; the host table `:ir3-scalar` |
 | plans | `cmake/grvadreno.lisp` | grvrules.lisp proves each kind's form and the two-node fusions by SAT, once a build; the kinds ir3 has no form of (division, popcnt, clz) are grvexp.lisp's expansions |
 | back end | `src/isel/grvadreno.lisp` | a component per value, sources in the forms ir3 takes, the latencies and (sy)/(ss) by a scoreboard, γ as sel.b32 or a branch, θ as a loop, ldib/stib/atomic on bindless UAVs, the barrier |
 | guest | `ir3exec.lisp` | a work group's 64 fibers in lockstep by the instructions' semantics: the reference without a device |
-| kernels | `tests/grv/kernels.lisp` | gen 9's kernels, shared: division, loops, branches, the order of loads and stores, atomics and a barrier |
+| kernels | `tests/grv/kernels.lisp` | gen 9's kernels, shared: division, loops, branches, the order of loads and stores, atomics and a barrier; and the float kernels (a kind over 26 IEEE specials' pairs and random words) |
+| float judge | `tests/isa/adreno/fkref.lisp` | each float lane against the flushed meaning, a line per kernel, the same on the guest (`grvfk.lisp`) and on a device |
 
-Not yet: images (kernel 3 is refused, said) and the float kinds, which wait for the float model of a host that
-flushes f32 denormals (Liz's (a), 09/12): until then a graph of one is refused.
+ir3 flushes f32 denormals (alu.lisp's `ir3-fin` and `ir3-fout`), so the host table carries `:flush-meaning`
+(Liz's (a), 09/12): a float kind is proved against its meaning with each float primitive's operands read through
+FDAZ and its result written through FFTZ, which is what an ir3 form computes. fadd, fmul, ffloor, ftrunc, fround and
+the compares plan to forms; fmad, fsub, fmin2, fmax2, fne and ffract are grvexp.lisp's expansions over them, fdiv and
+frcp its integer division (exact). A float form takes no immediate (ir3 reads one as no f32). Not yet: images
+(kernel 3 is refused, said), fsqrt and the transcendentals (cat4), and the conversions.
+
+A cat6 word has no (ss): its bit 44 is part of the UAV (Mesa's ir3-disasm read a float kernel's ldib, (ss) set, as
+UAV 8), so a pending (ss) goes on a nop before one.
 
 What the device showed (09/12, the F8):
 
@@ -503,7 +511,9 @@ $CC -std=gnu23 -O1 -w -DCTIL_PREFIX=kit '-DCTIL_ENV_PREFIX="KIT_"' -I$R/common -
 adb -s $PHONE push grvkdev /data/local/tmp/ && adb -s $PHONE shell /data/local/tmp/grvkdev
 ```
 
-On the POCO F8 Pro (09/12): "grvkdev: PASS", every word of kernels 1, 2, 4 and 5 Lisp's, over 37 to 200 lanes.
+On the POCO F8 Pro (09/12): "grvkdev: PASS", every word of kernels 1, 2, 4 and 5 Lisp's, over 37 to 200 lanes, and
+the 15 float kernels' lines the guest's (`tests/golden/adreno_grvfk_a830.out`) to the checksum: every lane the
+flushed meaning; the lanes unlike the exact meaning are the subnormal ones the flush moves.
 
 ## The models
 
