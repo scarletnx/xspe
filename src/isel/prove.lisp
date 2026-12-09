@@ -1589,6 +1589,51 @@
          (poly-identity-p a (third b) (second b)))
         (t nil))))
 
+  (defun pure-call-term-p (x)
+    "is X a call of a function the prover does not blast but whose definition is a function of values
+     (symexec.lisp's PURE-DEFINITION-P: the CDC 6600's floating point, of its package)?"
+    (and (consp x) (symbolp (car x)) (not (keywordp (car x)))
+         (let ((p (symbol-package (car x))))
+           (and p (not (member (package-name p) '("COMMON-LISP" "CORE" "ISEL") :test #'string=))))
+         (pure-definition-p (car x))))
+
+  (defun abstract-pure-calls (a b)
+    "-> A and B with each distinct call of a pure function (PURE-CALL-TERM-P) a fresh variable of 64 bits, the
+     variables ((name . 64) ...), and the test that two calls of one function on equal arguments are equal
+     (Ackermann's): the same function applied the same way gives the same value on both sides, whatever it
+     computes; inner calls first"
+    (let ((terms nil) (n 0))
+      (labels ((walk (x)
+                 (cond ((atom x) x)
+                       ((eq (car x) 'quote) x)
+                       ;; a plan's LET (its tiles' operands bound, PLAN-EXPR) put in, so that a call's arguments
+                       ;; are the values themselves on both sides; a plan node marks no value
+                       ((and (member (car x) '(let let*)) (consp (cdr x)) (consp (cddr x)) (null (cdddr x)))
+                        (let ((env nil))
+                          (dolist (bnd (second x))
+                            (let ((v (if (consp bnd) (car bnd) bnd)) (e (if (consp bnd) (second bnd) nil)))
+                              (push (cons v (sublis (if (eq (car x) 'let*) env nil) e)) env)))
+                          (walk (sublis env (third x)))))
+                       ((eq (car x) '%plan-node) (walk (third x)))
+                       (t (let ((y (cons (car x) (mapcar #'walk (cdr x)))))
+                            (if (pure-call-term-p y)
+                                (let ((hit (assoc y terms :test #'equal)))
+                                  (if hit
+                                      (cdr hit)
+                                      (let ((v (intern (format nil "%CALL~D" (incf n)) :isel)))
+                                        (push (cons y v) terms)
+                                        v)))
+                                y))))))
+        (let* ((a2 (walk a)) (b2 (walk b))
+               (vars (mapcar (lambda (tv) (cons (cdr tv) 64)) terms))
+               (same (loop for (t1 . v1) in terms
+                           append (loop for (t2 . v2) in terms
+                                        when (and (string< (symbol-name v1) (symbol-name v2)) (eq (car t1) (car t2))
+                                                  (= (length t1) (length t2)))
+                                          collect `(or (not (and ,@(mapcar (lambda (x y) `(= ,x ,y)) (cdr t1) (cdr t2))))
+                                                       (= ,v1 ,v2))))))
+          (values a2 b2 vars (and same `(and ,@same)))))))
+
   (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "-> (:proved), (:refuted counterexample [:values (a b)] [:fed forms]
      [:other t] [:sampled t] [:unpaired counts] [:not-run why]), (:unknown [why]) or
@@ -1601,6 +1646,11 @@
     (when (and *prove-poly-enabled* (prove-poly-fast a b))
       (incf *prove-poly-hits*)
       (return-from prove-same '(:proved)))
+    ;; a pure function the prover does not know: one variable per distinct call (ABSTRACT-PURE-CALLS)
+    (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
+      (when vars
+        (setq a a2 b b2 fields (append fields vars)
+              assume (if assume (if same `(and ,assume ,same) assume) same))))
     (with-prover (fields reg-width slots isa)
       (let* ((va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil)))
              (pre (if assume (blast-bool assume nil) 1)))
