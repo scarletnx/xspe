@@ -13,6 +13,7 @@
  * Prints the latency: min, median, p99, max from the fake input's request (the clock read before it is encoded)
  * to the HID state that has it, microseconds: the server's handling, its event's write, our read and parse.
  */
+#define _XOPEN_SOURCE 700 /* struct timespec and nanosleep under -std=c99, as tests/audio/oss.c */
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
