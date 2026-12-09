@@ -24,6 +24,8 @@ the cross-check for registers and packets; it has no shader ISA.
 | `format.lisp` | the colour, texture and vertex formats: every `a6xx_format` value read from its name (the components' widths from bit 0 up and their kind; the codecs named as Vulkan's classes), under each `a3xx_color_swap`, as src/core/texfmt.lisp host formats, codes `#x1A000` + 1024 scaled + 256 swap + format; `adreno-format`, `adreno-vertex-format` (a register's fields to a code), `adreno-formats-not-described` (each value it leaves out, with why) |
 | `host.lisp` | the a6xx as an abstract graphics host: `defa6xx` (a register's value as effects on the abstract graphics state, src/core/gfx.lisp), the reference command processor `a6xx-cp-run`; isel's search over its state groups is `src/isel/adreno.lisp` |
 | `kmd.lisp` | the kernel's devices: msm DRM and KGSL's argument structs, ioctl numbers and steps, over the adreno resolute (below) |
+| `ubwc.lisp` | UBWC's layout of a one-level colour buffer: the flag plane, then the colour plane (Mesa's fd6 rules, checked against gralloc on the POCO F8 Pro) |
+| `present.lisp` | the raw present writer: the 2D engine's copy of a frame into a scanout buffer, linear or UBWC ("The raw present") |
 | `alu.lisp` | ir3's ALU semantics: `defir3sem` (the value of a cat2, cat3 or cat4 instruction at each width, in the core vocabulary), `defir3cov` (the conversions, cat1), the source modifiers, `ir3-sem-form`, `ir3-alu-not-described` |
 | `ir3.lisp` | ir3's decoder for the model's generation (`ir3-decode`: core's decision tree over the leaves' fixed bits; `ir3-decode-type` for a field's sub-encoding), `ir3-say-op`, the encoder macro `ir3-encode` and `ir3-field` |
 
@@ -359,8 +361,51 @@ On the Poco M3 (LineageOS, Android 17, SELinux enforcing; 07/12) it prints `adre
 went through for adb's shell user (uid 2000, context `u:r:shell:s0`). KGSL's node
 `/dev/kgsl-3d0` is `crw-rw-rw- system system`, so any user may open it, and the context, the two
 allocations, the submit and the wait were all granted; `/dev/dri/card0` and `renderD128` are there too
-(`crw-rw-rw- root graphics`), not used by the run. The POCO F8 Pro was not attached that day: its run
-is still to do.
+(`crw-rw-rw- root graphics`), not used by the run. On the POCO F8 Pro (Adreno 830v2, Android 16; 09/12) the
+a830 build prints `adreno: PASS` the same way.
+
+## The raw present
+
+`present.lisp` writes a frame into a scanout buffer with the GPU's 2D engine, the way turnip copies a buffer into an
+image: `adreno-present-init` puts the context's state a 2D copy reads (thread control, the CCU, LRZ and cache
+invalidates, `SP_UPDATE_CNTL`, the CCU's layout in sysmem mode) at the command buffer's start, and
+`adreno-present-copy` the copy of a W x H RGBA8 frame from a linear buffer into the destination, linear or UBWC
+(`ubwc.lisp`: the flag plane first, the colour plane after it), the caches cleaned and invalidated around it. An
+a8xx only for now (the a830); an a6xx is refused, said.
+
+The stream is turnip's own on the a830. Mesa 26.3.1 (the pinned source) built for Android with the NDK (turnip
+alone, KGSL, the Android stubs), opened through its `HMI` symbol on the POCO F8 Pro, ran a `vkCmdCopyBufferToImage`
+into a UBWC image with `FD_RD_DUMP=full`; Mesa's `cffdump` decoded the capture. The facts it gave:
+
+| What | Value on the a830 |
+|---|---|
+| the context's opening | `CP_THREAD_CONTROL` both; `CCU_INVALIDATE_COLOR`, `_DEPTH`, `LRZ_CACHE_INVALIDATE`, `CACHE_INVALIDATE7`; WFI; `SP_UPDATE_CNTL` 3f; WFI |
+| the CCU in sysmem mode | `RB_CCU_CACHE_CNTL` 087009f0: colour at 9f0000, depth at 870000, both full (the model's `:ccu-sysmem-color-offset`, `-depth-offset`) |
+| around each copy | `CCU_CLEAN_COLOR`, `_DEPTH`, `CCU_INVALIDATE_COLOR`, `_DEPTH`, `CACHE_CLEAN`, `CACHE_INVALIDATE7`; the bindless invalidates; `CP_WAIT_MEM_WRITES`, WFI, `CP_WAIT_FOR_ME` |
+| a UBWC destination | `RB_A2D_DEST_BUFFER_INFO` 1330 (`FMT6_8_8_8_8_UNORM`, `TILE6_3`, `FLAGS`); its pitch in 64 bytes; the flag plane's base, its pitch in 64 bytes and its array pitch the plane's size in dwords in 128s |
+| a linear source | `TPL1_A2D_BLT_CNTL` `A6XX_TEX_IMG_BUFFER`; `TPL1_A2D_SRC_TEXTURE_INFO` 500030 (with `UNK20`, `UNK22`); the pitch in bytes |
+
+`tests/isa/adreno/present.lisp` checks the writer's dwords against the capture's word for word (the copy into a
+UBWC image at the capture's addresses: 75 dwords).
+
+On the device: `presentrun.lisp` (lowered with the adreno resolute) takes a dma-buf's fd and copies a frame into it;
+`ahbcheck.c` allocates the buffer as android_sc does (an AHardwareBuffer, with `VENDOR_0` for UBWC), runs
+presentrun, and reads the buffer back through the phone's own Vulkan driver, which decompresses UBWC:
+
+```sh
+cmake --build build --target adreno_presentrun_a830
+R=tools/ctil/resolute
+CC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
+$CC -std=c99 -O2 -DCTIL_PREFIX=kit '-DCTIL_ENV_PREFIX="KIT_"' -I$R/common -I$R/unix -I$R/adreno \
+  build/tests/adreno_presentrun_a830.c $R/unix/unix.c $R/unix/media.c $R/adreno/adreno.c -lm -o presentrun
+$CC -std=c99 -O2 tests/isa/adreno/ahbcheck.c -landroid -lvulkan -o ahbcheck
+adb -s $PHONE push presentrun ahbcheck /data/local/tmp/
+adb -s $PHONE shell 'cd /data/local/tmp && ./ahbcheck ./presentrun 1280 720 ubwc && ./ahbcheck ./presentrun 1280 720 linear'
+```
+
+On the POCO F8 Pro (09/12) both pass at 17x5, 100x100, 256x64, 1280x720, 2400x1080, 2712x1220, 1220x2712 and
+4096x2160. `ahbprobe.c` says what gralloc gives android_sc's usage there: linear (stride x align(h, 32)); with
+`VENDOR_0` UBWC, its size and pitch `ubwc.lisp`'s at eleven sizes (a 1 x 1 one stays linear).
 
 ## The models
 
