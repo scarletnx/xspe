@@ -12,6 +12,12 @@
 # came out in <expected>.got under the build directory's tests/golden, or,
 # with -DGOT=<name>, in <name>.got there: a test that shares another's
 # golden file names its own, or the other's pass removes what it left.
+#
+# -DKEEP=<regex>: a build that runs part of what the golden file holds
+# (a machine's narrowed list of CPU models) compares only that part. The
+# golden file is records, a line in column 0 and the indented lines after
+# it; the records whose first line matches <regex> are kept. Such a run
+# cannot accept: it would cut the golden file down to its own part.
 function(golden_check text expected)
     if(BIN)
         string(REPLACE "${BIN}" "<bin>" text "${text}")
@@ -19,6 +25,10 @@ function(golden_check text expected)
     if(SRC)
         string(REPLACE "${SRC}" "<src>" text "${text}")
         string(REGEX REPLACE "(<src>/[^:\n ]+):[0-9]+:" "\\1:<line>:" text "${text}")
+    endif()
+    if(ACCEPT AND KEEP)
+        message(FATAL_ERROR "this run holds part of ${expected} (KEEP ${KEEP}): accept it in a build "
+            "with all of it")
     endif()
     if(ACCEPT)
         file(WRITE "${expected}" "${text}")
@@ -40,6 +50,24 @@ function(golden_check text expected)
             "configure with -DXSPE_ACCEPT=ON and run the test to write it")
     endif()
     file(READ "${expected}" want)
+    if(KEEP)
+        set(kept "")
+        set(keeping OFF)
+        string(REGEX MATCHALL "[^\n]*\n" lines "${want}")
+        foreach(line IN LISTS lines)
+            if(NOT line MATCHES "^[ \t]")
+                if(line MATCHES "${KEEP}")
+                    set(keeping ON)
+                else()
+                    set(keeping OFF)
+                endif()
+            endif()
+            if(keeping)
+                string(APPEND kept "${line}")
+            endif()
+        endforeach()
+        set(want "${kept}")
+    endif()
     if(NOT text STREQUAL want)
         file(WRITE "${got}" "${text}")
         message(FATAL_ERROR "output differs from ${expected}\n  got: ${got}\n  diff -u ${expected} ${got}")

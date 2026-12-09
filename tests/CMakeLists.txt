@@ -328,16 +328,21 @@ endif()
 # general form, for tests named otherwise; NO_ECL leaves out the ECL run of a
 # program whose output only the unix resolute gives.
 # GOLDEN file: the expected output, where it is not the golden directory's <test>.out
+# KEEP regex: compare only the golden file's records that match it (goldcmp.cmake), for a build that runs part
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN" "")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP" "")
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
+    endif()
+    set(keep)
+    if(run_KEEP)
+        set(keep "-DKEEP=${run_KEEP}")
     endif()
     set(args -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}"
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower)
     add_test(NAME ${test}
         COMMAND ${CMAKE_COMMAND} ${args} "-DINPUT=${run_UNPARSED_ARGUMENTS}" -DNAME=${name}
-            -DEXPECTED=${run_GOLDEN} ${xspe_golden_args} -P ${xspe_tests}/lowcmp.cmake)
+            -DEXPECTED=${run_GOLDEN} ${keep} ${xspe_golden_args} -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(${test} PROPERTIES LABELS golden)
     set_property(GLOBAL PROPERTY xspe_input_${test} "${run_UNPARSED_ARGUMENTS}")
     if(XSPE_ECL_ORACLE AND NOT run_NO_ECL)
