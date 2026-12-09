@@ -1,0 +1,691 @@
+;;;; draw.lisp - a draw on the raw host: triangles of vertices already shaded, rasterized by the Adreno and shaded by an ir3 fragment program, through KGSL with no driver.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The stream is the one Mesa's turnip sends on the a830 for a draw in sysmem (direct rendering), read from its
+;;;; own capture on the POCO F8 Pro (tests/isa/adreno/bringup/tudraw.c, FD_RD_DUMP, Mesa's cffdump; notas' artifact
+;;;; tudraw-a830-sysmem-noubwc): every register of the draw's state written, by its name in the database and its
+;;;; value by field where the database has the field, raw where cffdump prints a float, a count or an unnamed field,
+;;;; the zeros by name (a new context's registers are no promise). Where it differs from turnip's: the colour target
+;;;; is linear (the CPU and the 2D engine read it), there is no preamble, no texture prefetch and no constants, and
+;;;; the vertex stage is a pass-through: the vertices come shaded (the presenter's vertex programs run before), each
+;;;; a vec4 position and N vec4 varyings, fetched as floats into r0 (the position) and r1 .. rN, which the stage's
+;;;; outputs name as they are.
+;;;;
+;;;;   (adreno-draw k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs fs-out
+;;;;                descriptors)
+;;;;       the commands from the command buffer's dword AT: COUNT vertices at VBUF (a triangle list: 4 + 4 NVARY
+;;;;       floats a vertex, the position in clip space) drawn into the RGBA8 target at TARGET (PITCH bytes a row,
+;;;;       WIDTH x HEIGHT, the viewport and the scissor its whole), the vertex program VS (VS-INSTR instructions:
+;;;;       none needed but its end) and the fragment program FS (FS-INSTR instructions, FS-REGS full registers, the
+;;;;       barycentrics in r0.x and r0.y, its colour in register FS-OUT), the bindless descriptor set 0 at
+;;;;       DESCRIPTORS (0: none) -> the dword after them, or 0 and why
+;;;;
+;;;; The a8xx's and the a6xx's state each from its own capture (tudraw-a830- and tudraw-a610-sysmem-noubwc); the draw's
+;;;; own values are the same registers on both. A chip with neither capture is refused, said.
+
+(in-package :isa.adreno)
+
+(defconstant +adr-r63x+ #xfc)                    ; no register: the value is not given
+
+(defmacro adr-zeros (m &rest regs)
+  "each of REGS (a name, or (array index member)) written 0, a 64-bit one in two dwords"
+  `(progn
+     ,@(loop for r in regs
+             collect (let* ((spec (if (consp r) (adreno-member-spec (first r) (third r)) (adreno-reg-spec r)))
+                            (off (if (consp r) `(adreno-reg ,(first r) ,(second r) ,(third r)) `(adreno-reg ,r)))
+                            (wide (> (fourth spec) 32)))
+                       (if wide
+                           `(progn (apr-put ,m (adreno-pkt4 ,off 2)) (apr-put ,m 0) (apr-put ,m 0))
+                           `(apr-reg ,m ,off 0))))))
+
+(defun adr-put64 (m reg v)
+  "a 64-bit register REG written with V"
+  (declare (type (unsigned-byte 32) m reg) (type (unsigned-byte 64) v))
+  (apr-put m (adreno-pkt4 reg 2))
+  (apr-put m (ldb (byte 32 0) v))
+  (apr-put m (ldb (byte 32 32) v)))
+
+(defun adr-disabled (first n)
+  "the VPC's transfer-disable word of components 32 FIRST .. 32 FIRST + 31: a bit set for each component not among
+   the N carried"
+  (declare (type (unsigned-byte 32) first n))
+  (let ((w 0))
+    (declare (type (unsigned-byte 32) w))
+    (dotimes (b 32)
+      (when (>= (+ (* 32 first) b) n) (setq w (logior w (ash 1 b)))))
+    w))
+
+;; STATE-BLOCK a string literal: a macro, as adreno-reg-value takes its enum values when it expands
+(defmacro adr-load-program (m op state-block program instructions)
+  "the program at PROGRAM (INSTRUCTIONS of ir3) loaded into STATE-BLOCK by OP, a CP_LOAD_STATE6_*"
+  `(progn (apr-put ,m (adreno-pkt7 ,op 3))
+          (apr-put ,m (adreno-reg-value (:packet "CP_LOAD_STATE6" "0") :state_type "ST6_SHADER"
+                                        :state_src "SS6_INDIRECT" :state_block ,state-block
+                                        :num_unit (ash (+ ,instructions 15) -4)))
+          (apr-put ,m (ldb (byte 32 0) ,program))
+          (apr-put ,m (ldb (byte 32 32) ,program))))
+
+(defun adreno-draw (k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs fs-out
+                    descriptors)
+  "the commands of a draw of COUNT shaded vertices, from the command buffer's dword AT -> the dword after them, or
+   0 and why"
+  (declare (type kmd k) (type (unsigned-byte 32) at pitch width height count nvary vs-instr fs-instr fs-regs fs-out)
+           (type (unsigned-byte 64) scratch target vbuf vs fs descriptors))
+  (cond
+    ((and (/= +apr-chip+ 6) (/= +apr-chip+ 8))
+     (host-write-string "adreno: the draw has a state for the a6xx and the a8xx (their captures): this build's chip is A")
+     (host-write-udec +apr-chip+) (host-write-string "XX") (host-newline) 0)
+    ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0) (< pitch (* 4 width)))
+     (host-write-string "adreno: a draw's target of ") (host-write-udec width) (host-write-string "x")
+     (host-write-udec height) (host-write-string ", ") (host-write-udec pitch)
+     (host-write-string " bytes a row, is refused: 1 to 16384 a side, rows 64-byte aligned and holding the width")
+     (host-newline) 0)
+    ((> nvary 15)
+     (host-write-string "adreno: a draw of ") (host-write-udec nvary)
+     (host-write-string " varyings is refused: 15 vec4s at most (the vertex fetch's 16 attributes, the position one)")
+     (host-newline) 0)
+    (t
+     (let ((m (aref (kmd-map k) 0)) (nattr (+ nvary 1)) (stride (* 16 (+ nvary 1)))
+           (vx (f32-bits (* 0.5 (float width)))) (vy (f32-bits (* 0.5 (float height)))))
+       (declare (type (unsigned-byte 32) m nattr stride vx vy))
+       (setq *apr-at* at)
+       ;; the chip's state: turnip's draw's zeros (depth, stencil, LRZ, blending off, the other stages), then its
+       ;; registers as turnip has them; the draw's own values after them
+       (apr-chip-case
+        (8 (apr-put m (adreno-pkt7 (adreno-op "CP_THREAD_CONTROL") 1))
+           (apr-put m (adreno-reg-value (:packet "CP_THREAD_CONTROL" "0") :thread "CP_SET_THREAD_BR"
+                                        :concurrent_bin_disable 1))
+           ;; every stage's cached state dropped, as turnip's init does: the programs below are loaded anew
+           (apr-reg m (adreno-reg "SP_UPDATE_CNTL")
+                    (adreno-reg-value "SP_UPDATE_CNTL" :vs_state 1 :hs_state 1 :ds_state 1 :gs_state 1 :fs_state 1
+                                      :cs_state 1))
+           (adr-zeros m
+              "GRAS_SU_DEPTH_CNTL"
+              "GRAS_SU_STENCIL_CNTL"
+              "GRAS_SU_RENDER_CNTL"
+              "GRAS_SU_DEPTH_PLANE_CNTL"
+              "GRAS_SU_POLY_OFFSET_SCALE"
+              "GRAS_SU_POLY_OFFSET_OFFSET"
+              "GRAS_SU_POLY_OFFSET_OFFSET_CLAMP"
+              "GRAS_SU_DEPTH_BUFFER_INFO"
+              "GRAS_QUALITY_BUFFER_INFO"
+              "GRAS_QUALITY_BUFFER_DIMENSION"
+              "GRAS_QUALITY_BUFFER_BASE"
+              "GRAS_QUALITY_BUFFER_PITCH"
+              ("GRAS_CL_VIEWPORT_ZCLAMP" 0 "MIN")
+              "GRAS_LRZ_CB_CNTL"
+              "GRAS_LRZ_PS_INPUT_CNTL"
+              "GRAS_LRZ_BUFFER_BASE"
+              "GRAS_LRZ_FAST_CLEAR_BUFFER_BASE"
+              "GRAS_LRZ_BUFFER_PITCH"
+              "GRAS_LRZ_PS_SAMPLEFREQ_CNTL"
+              "GRAS_LRZ_CNTL2"
+              "GRAS_LRZ_DEPTH_BUFFER_INFO"
+              "GRAS_LRZ_BUFFER_SLICE_PITCH"
+              "GRAS_CL_VS_CLIP_CULL_DISTANCE"
+              "GRAS_CL_ARRAY_SIZE"
+              "GRAS_BIN_FOVEAT"
+              "GRAS_VRS_CONFIG"
+              "GRAS_SU_STEREO_CNTL"
+              "GRAS_SU_CONSERVATIVE_RAS_CNTL"
+              "GRAS_SU_VS_SIV_CNTL"
+              "GRAS_LRZ_CNTL"
+              "GRAS_SC_CNTL"
+              "GRAS_SC_RAS_MSAA_CNTL"
+              "GRAS_SC_WINDOW_SCISSOR_TL"
+              "GRAS_SC_MSAA_SAMPLE_POS_CNTL"
+              ("GRAS_SC_SCREEN_SCISSOR" 0 "TL")
+              ("GRAS_SC_VIEWPORT_SCISSOR" 0 "TL")
+              ("GRAS_CL_VIEWPORT" 0 "ZOFFSET")
+              "GRAS_A2D_SCISSOR_TL"
+              "RB_RENDER_CNTL"
+              "RB_RAS_MSAA_CNTL"
+              "RB_MSAA_SAMPLE_POS_CNTL"
+              "RB_PS_INPUT_CNTL"
+              "RB_PS_OUTPUT_CNTL"
+              "RB_DITHER_CNTL"
+              "RB_SRGB_CNTL"
+              "RB_PS_SAMPLEFREQ_CNTL"
+              "RB_DEPTH_GMEM_DIMENSION"
+              "RB_STENCIL_GMEM_DIMENSION"
+              ("RB_MRT" 0 "BLEND_CONTROL")
+              ("RB_MRT" 0 "BASE_GMEM")
+              ("RB_MRT" 1 "BUF_INFO")
+              ("RB_MRT" 1 "PITCH")
+              ("RB_MRT" 1 "ARRAY_PITCH")
+              ("RB_MRT" 1 "BASE")
+              ("RB_MRT" 1 "BASE_GMEM")
+              ("RB_MRT" 2 "BUF_INFO")
+              ("RB_MRT" 2 "PITCH")
+              ("RB_MRT" 2 "ARRAY_PITCH")
+              ("RB_MRT" 2 "BASE")
+              ("RB_MRT" 2 "BASE_GMEM")
+              ("RB_MRT" 3 "BUF_INFO")
+              ("RB_MRT" 3 "PITCH")
+              ("RB_MRT" 3 "ARRAY_PITCH")
+              ("RB_MRT" 3 "BASE")
+              ("RB_MRT" 3 "BASE_GMEM")
+              ("RB_MRT" 4 "BUF_INFO")
+              ("RB_MRT" 4 "PITCH")
+              ("RB_MRT" 4 "ARRAY_PITCH")
+              ("RB_MRT" 4 "BASE")
+              ("RB_MRT" 4 "BASE_GMEM")
+              ("RB_MRT" 5 "BUF_INFO")
+              ("RB_MRT" 5 "PITCH")
+              ("RB_MRT" 5 "ARRAY_PITCH")
+              ("RB_MRT" 5 "BASE")
+              ("RB_MRT" 5 "BASE_GMEM")
+              ("RB_MRT" 6 "BUF_INFO")
+              ("RB_MRT" 6 "PITCH")
+              ("RB_MRT" 6 "ARRAY_PITCH")
+              ("RB_MRT" 6 "BASE")
+              ("RB_MRT" 6 "BASE_GMEM")
+              ("RB_MRT" 7 "BUF_INFO")
+              ("RB_MRT" 7 "PITCH")
+              ("RB_MRT" 7 "ARRAY_PITCH")
+              ("RB_MRT" 7 "BASE")
+              ("RB_MRT" 7 "BASE_GMEM")
+              "RB_BLEND_CONSTANT_RED_FP32"
+              "RB_BLEND_CONSTANT_GREEN_FP32"
+              "RB_BLEND_CONSTANT_BLUE_FP32"
+              "RB_BLEND_CONSTANT_ALPHA_FP32"
+              "RB_DEPTH_PLANE_CNTL"
+              "RB_DEPTH_CNTL"
+              "RB_DEPTH_BUFFER_INFO"
+              "RB_DEPTH_BUFFER_PITCH"
+              "RB_DEPTH_BUFFER_ARRAY_PITCH"
+              "RB_DEPTH_BUFFER_BASE"
+              "RB_DEPTH_GMEM_BASE"
+              "RB_DEPTH_BOUND_MIN"
+              "RB_DEPTH_BOUND_MAX"
+              "RB_STENCIL_CNTL"
+              "RB_STENCIL_BUFFER_INFO"
+              "RB_STENCIL_REF_CNTL"
+              "RB_STENCIL_MASK"
+              "RB_STENCIL_WRITE_MASK"
+              "RB_WINDOW_OFFSET"
+              "RB_LRZ_CNTL"
+              ("RB_VIEWPORT_ZCLAMP_MIN" 0 "REG")
+              "RB_RESOLVE_CNTL_3"
+              "RB_RESOLVE_WINDOW_OFFSET"
+              "RB_CLEAR_TARGET"
+              "RB_VRS_CONFIG"
+              "RB_BIN_FOVEAT"
+              ("RB_COLOR_FLAG_BUFFER" 0 "PITCH")
+              ("RB_MRT_GMEM_DIMENSION" 0 "REG")
+              ("RB_MRT_GMEM_DIMENSION" 1 "REG")
+              ("RB_MRT_GMEM_DIMENSION" 2 "REG")
+              ("RB_MRT_GMEM_DIMENSION" 3 "REG")
+              ("RB_MRT_GMEM_DIMENSION" 4 "REG")
+              ("RB_MRT_GMEM_DIMENSION" 5 "REG")
+              ("RB_MRT_GMEM_DIMENSION" 6 "REG")
+              ("RB_MRT_GMEM_DIMENSION" 7 "REG")
+              "VPC_STEREO_RENDERING_VIEWMASK"
+              "VPC_SO_MAPPING_WPTR"
+              ("VPC_VARYING_INTERP_MODE" 0 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 0 "MODE")
+              "VPC_SO_CNTL"
+              "VPC_RAST_STREAM_CNTL"
+              "VPC_PC_CNTL"
+              "VPC_UNKNOWN_CNTL"
+              "PC_CNTL"
+              "PC_PS_CNTL"
+              "PC_DGEN_SU_CONSERVATIVE_RAS_CNTL"
+              "PC_DGEN_SO_CNTL"
+              "PC_DS_PARAM"
+              "PC_RESTART_INDEX"
+              "VFD_CNTL_6"
+              "VFD_INDEX_OFFSET"
+              "VFD_INSTANCE_START_OFFSET"
+              "SP_VS_PROGRAM_COUNTER_OFFSET"
+              "SP_VS_PVT_MEM_PARAM"
+              "SP_VS_PVT_MEM_BASE"
+              "SP_VS_PVT_MEM_SIZE"
+              "SP_VS_PVT_MEM_STACK_OFFSET"
+              "SP_VS_VGS_CNTL"
+              "SP_HS_CONFIG"
+              "SP_HS_CONST_CONFIG"
+              "SP_DS_CONFIG"
+              "SP_DS_CONST_CONFIG"
+              "SP_GS_CONFIG"
+              "SP_GS_CONST_CONFIG"
+              "SP_PS_PROGRAM_COUNTER_OFFSET"
+              "SP_PS_PVT_MEM_PARAM"
+              "SP_PS_PVT_MEM_BASE"
+              "SP_PS_PVT_MEM_SIZE"
+              "SP_SRGB_CNTL"
+              ("SP_PS_MRT" 1 "REG")
+              ("SP_PS_MRT" 2 "REG")
+              ("SP_PS_MRT" 3 "REG")
+              ("SP_PS_MRT" 4 "REG")
+              ("SP_PS_MRT" 5 "REG")
+              ("SP_PS_MRT" 6 "REG")
+              ("SP_PS_MRT" 7 "REG")
+              "SP_PS_PVT_MEM_STACK_OFFSET"
+              "SP_RENDER_CNTL"
+              "SP_DITHER_CNTL"
+              "SP_VRS_CONFIG"
+              "SP_PS_VGS_CNTL"
+              "SP_PS_OUTPUT_CONST_CNTL"
+              "SP_PS_OUTPUT_CONST_MASK"
+              "SP_BIN_SIZE"
+              "SP_WINDOW_OFFSET"
+              "SP_UPDATE_CNTL"
+              "TPL1_A2D_WINDOW_OFFSET"
+              "TPL1_A2D_BIN_SIZE"
+              "TPL1_RAS_MSAA_CNTL"
+              "TPL1_BIN_SIZE"
+              "TPL1_WINDOW_OFFSET")
+           (apr-reg m (adreno-reg "GRAS_CL_INTERP_CNTL") (adreno-reg-value "GRAS_CL_INTERP_CNTL" :ij_persp_pixel 1))
+           (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT_ZCLAMP" 0 "MAX") #x3f800000)  ; 1.000000
+           (apr-reg m (adreno-reg "GRAS_LRZ_MRT_BUFFER_INFO_0") (adreno-reg-value "GRAS_LRZ_MRT_BUFFER_INFO_0" :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "GRAS_CL_CNTL") (adreno-reg-value "GRAS_CL_CNTL" :z_clamp_enable 1 :zero_gb_scale_z 1 :vp_clip_code_ignore 1))
+           (apr-reg m (adreno-reg "GRAS_CL_GUARDBAND_CLIP_ADJ") (adreno-reg-value "GRAS_CL_GUARDBAND_CLIP_ADJ" :horz 511 :vert 511))
+           (apr-reg m (adreno-reg "GRAS_SU_CNTL") #x00002010)
+           (apr-reg m (adreno-reg "GRAS_SU_POINT_MINMAX") #xffc00001)
+           (apr-reg m (adreno-reg "GRAS_SU_POINT_SIZE") #x00000010)  ; 1.000000
+           (apr-reg m (adreno-reg "GRAS_RAST_CNTL") (adreno-reg-value "GRAS_RAST_CNTL" :mode "POLYMODE6_TRIANGLES"))
+           (apr-reg m (adreno-reg "GRAS_MODE_CNTL") #x00000002)  ; 0x2
+           (apr-reg m (adreno-reg "GRAS_SC_BIN_CNTL") (adreno-reg-value "GRAS_SC_BIN_CNTL" :render_mode "RENDERING_PASS" :lrz_feedback_zmode_mask "LRZ_FEEDBACK_EARLY_Z_OR_EARLY_Z_LATE_Z"))
+           (apr-reg m (adreno-reg "GRAS_SC_DEST_MSAA_CNTL") (adreno-reg-value "GRAS_SC_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
+           (apr-reg m (adreno-reg "RB_CNTL") (adreno-reg-value "RB_CNTL" :render_mode "RENDERING_PASS" :lrz_feedback_zmode_mask "LRZ_FEEDBACK_EARLY_Z_OR_EARLY_Z_LATE_Z"))
+           (apr-reg m (adreno-reg "RB_DEST_MSAA_CNTL") (adreno-reg-value "RB_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
+           (apr-reg m (adreno-reg "RB_INTERP_CNTL") (adreno-reg-value "RB_INTERP_CNTL" :ij_persp_pixel 1 :interp_en 1))
+           (apr-reg m (adreno-reg "RB_PS_MRT_CNTL") (adreno-reg-value "RB_PS_MRT_CNTL" :mrt 1))
+           (apr-reg m (adreno-reg "RB_PS_OUTPUT_MASK") (adreno-reg-value "RB_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "RB_BUFFER_CNTL") (adreno-reg-value "RB_BUFFER_CNTL" :z_sysmem 1 :s_sysmem 1 :rt0_sysmem 1 :rt1_sysmem 1 :rt2_sysmem 1 :rt3_sysmem 1 :rt4_sysmem 1 :rt5_sysmem 1 :rt6_sysmem 1 :rt7_sysmem 1))
+           (apr-reg m (adreno-reg "RB_PS_CNTL") (adreno-reg-value "RB_PS_CNTL" :pixlodenable 1))
+           (apr-reg m (adreno-reg "RB_BLEND_CNTL") (adreno-reg-value "RB_BLEND_CNTL" :independent_blend 1 :sample_mask #xffff))
+           (apr-reg m (adreno-reg "RB_LB_PARAM_LIMIT") (adreno-reg-value "RB_LB_PARAM_LIMIT" :primallocthreshold 7))
+           (apr-reg m (adreno-reg "RB_VIEWPORT_ZCLAMP_MAX" 0 "REG") #x3f800000)  ; 1.000000
+           (apr-reg m (adreno-reg "VPC_SO_OVERRIDE") (adreno-reg-value "VPC_SO_OVERRIDE" :disable 1))
+           (apr-reg m (adreno-reg "VPC_PS_RAST_CNTL") (adreno-reg-value "VPC_PS_RAST_CNTL" :mode "POLYMODE6_TRIANGLES"))
+           (apr-reg m (adreno-reg "VPC_VS_CLIP_CULL_CNTL") (adreno-reg-value "VPC_VS_CLIP_CULL_CNTL" :clip_dist_03_loc 255 :clip_dist_47_loc 255))
+           (apr-reg m (adreno-reg "VPC_VS_SIV_CNTL") (adreno-reg-value "VPC_VS_SIV_CNTL" :layerloc 255 :viewloc 255 :shadingrateloc 255))
+           (apr-reg m (adreno-reg "VPC_RAST_CNTL") (adreno-reg-value "VPC_RAST_CNTL" :mode "POLYMODE6_TRIANGLES"))
+           (apr-reg m (adreno-reg "VPC_STEREO_RENDERING_CNTL") (adreno-reg-value "VPC_STEREO_RENDERING_CNTL" :disablemultipos 1 :views 1))
+           (apr-reg m (adreno-reg "PC_DGEN_RAST_CNTL") (adreno-reg-value "PC_DGEN_RAST_CNTL" :mode "POLYMODE6_TRIANGLES"))
+           (apr-reg m (adreno-reg "PC_MODE_CNTL") #x00003f00)  ; 0x3f00
+           (apr-reg m (adreno-reg "PC_STEREO_RENDERING_CNTL") (adreno-reg-value "PC_STEREO_RENDERING_CNTL" :disablemultipos 1 :views 1))
+           (apr-reg m (adreno-reg "VFD_CNTL_1") (adreno-reg-value "VFD_CNTL_1" :regid4vtx #xfc :regid4inst #xfc :regid4primid #xfc :regid4viewid #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_2") (adreno-reg-value "VFD_CNTL_2" :regid_hsrelpatchid #xfc :regid_invocationid #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_3") (adreno-reg-value "VFD_CNTL_3" :regid_dsprimid #xfc :regid_dsrelpatchid #xfc :regid_tessx #xfc :regid_tessy #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_4") (adreno-reg-value "VFD_CNTL_4" :regid_dsviewid #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_5") (adreno-reg-value "VFD_CNTL_5" :regid_gsheader #xfc :regid_gsviewid #xfc))
+           (apr-reg m (adreno-reg "VFD_STEREO_RENDERING_CNTL") (adreno-reg-value "VFD_STEREO_RENDERING_CNTL" :disablemultipos 1 :views 1))
+           (apr-reg m (adreno-reg "SP_BLEND_CNTL") (adreno-reg-value "SP_BLEND_CNTL" :independent_blend_en 1))
+           (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "SP_PS_OUTPUT_CNTL") (adreno-reg-value "SP_PS_OUTPUT_CNTL" :depth_regid #xfc :sampmask_regid #xfc :stencilref_regid #xfc))
+           (apr-reg m (adreno-reg "SP_PS_MRT_CNTL") (adreno-reg-value "SP_PS_MRT_CNTL" :mrt 1))
+           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adreno-reg-value ("SP_PS_MRT" "REG") :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "SP_PS_CNTL_1") (adreno-reg-value "SP_PS_CNTL_1" :sysval_regs_count 2 :defer_wave_alloc_dis 1 :evict_buf_mode #x1))
+           (apr-reg m (adreno-reg "SP_PS_WAVE_CNTL") (adreno-reg-value "SP_PS_WAVE_CNTL" :varyings 1))
+           (apr-reg m (adreno-reg "SP_LB_PARAM_LIMIT") (adreno-reg-value "SP_LB_PARAM_LIMIT" :primallocthreshold 7))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_0") (adreno-reg-value "SP_REG_PROG_ID_0" :faceregid #xfc :sampleid #xfc :samplemask #xfc :centerrhw #xfc))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_1") (adreno-reg-value "SP_REG_PROG_ID_1" :ij_persp_pixel #x0 :ij_linear_pixel #xfc :ij_persp_centroid #xfc :ij_linear_centroid #xfc))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_2") (adreno-reg-value "SP_REG_PROG_ID_2" :ij_persp_sample #xfc :ij_linear_sample #xfc :xycoordregid #xfc :zwcoordregid #xfc))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_3") (adreno-reg-value "SP_REG_PROG_ID_3" :linelengthregid #xfc :foveationqualityregid #xfc))
+           (apr-reg m (adreno-reg "SP_MRT_BLEND_CNTL" 0 "REG") (adreno-reg-value ("SP_MRT_BLEND_CNTL" "REG") :component_write_mask #xf))
+           (apr-reg m (adreno-reg "SP_MODE_CNTL") (adreno-reg-value "SP_MODE_CNTL" :constant_demotion_enable 1 :isammode "ISAMMODE_GL"))
+           (apr-reg m (adreno-reg "TPL1_DEST_MSAA_CNTL") (adreno-reg-value "TPL1_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
+           ;; no texture prefetch
+           (apr-reg m (adreno-reg "SP_PS_INITIAL_TEX_LOAD_CNTL")
+                    (adreno-reg-value "SP_PS_INITIAL_TEX_LOAD_CNTL" :constslotid 511 :constslotid4coord 511)))
+        (6 ;; turnip's init of the a6xx (tu6_init_hw), as it writes it: the 3D pipe's modes and tunings no context
+           ;; promises (the vertex fetch's and the RB's modes, the UCHE's and the HLSQ's), raw where cffdump names no field
+           (apr-reg m (adreno-reg "TPL1_DBG_ECO_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "GRAS_DBG_ECO_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "SP_CHICKEN_BITS") #x00000000)
+           (apr-reg m (adreno-reg "SP_DBG_ECO_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "HLSQ_DBG_ECO_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "VPC_DBG_ECO_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "UCHE_UNKNOWN_0E12") #x10000000)
+           (apr-reg m (adreno-reg "RB_RBP_CNTL") #x00000001)
+           (apr-reg m (adreno-reg "RB_DBG_ECO_CNTL") #x04100000)
+           (apr-reg m (adreno-reg "SP_NC_MODE_CNTL_2") #x00000000)
+           (apr-reg m (adreno-reg "TPL1_UNKNOWN_B605") #x00000044)
+           (apr-reg m (adreno-reg "HLSQ_UNKNOWN_BE00") #x00000080)
+           (apr-reg m (adreno-reg "HLSQ_UNKNOWN_BE01") #x00000000)
+           (apr-reg m (adreno-reg "SP_GFX_USIZE") #x00000000)
+           (apr-reg m (adreno-reg "TPL1_PS_ROTATION_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "SP_UNKNOWN_A9A8") #x00000000)
+           (apr-reg m (adreno-reg "VFD_MODE_CNTL") #x00000003)
+           (apr-reg m (adreno-reg "RB_MODE_CNTL") #x00000010)
+           (apr-reg m (adreno-reg "GRAS_MODE_CNTL") #x00000002)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_8818") #x00000000)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_8819") #x00000000)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_881A") #x00000000)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_881B") #x00000000)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_881C") #x00000000)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_881D") #x00000000)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_881E") #x00000000)
+           (apr-reg m (adreno-reg "RB_UNKNOWN_88F0") #x00000000)
+           (apr-reg m (adreno-reg "VPC_REPLACE_MODE_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "VPC_ROTATION_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "TPL1_PS_SWIZZLE_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "GRAS_SC_SCREEN_SCISSOR_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "GRAS_SU_CONSERVATIVE_RAS_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "PC_DGEN_SU_CONSERVATIVE_RAS_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "VPC_UNKNOWN_9210") #x00000000)
+           (apr-reg m (adreno-reg "VPC_UNKNOWN_9211") #x00000000)
+           (apr-reg m (adreno-reg "VPC_LB_MODE_CNTL") #x00000000)
+           (apr-reg m (adreno-reg "PC_CONTEXT_SWITCH_GFX_PREEMPTION_MODE") #x00000000)
+           (apr-reg m (adreno-reg "TPL1_MODE_CNTL") #x000000a2)
+           (apr-reg m (adreno-reg "VFD_RENDER_MODE") #x00000000)
+           (apr-reg m (adreno-reg "RB_ALPHA_TEST_CNTL") #x00000000)
+           ;; every stage's cached state dropped, as turnip's init does: the programs below are loaded anew
+           (apr-reg m (adreno-reg "SP_UPDATE_CNTL")
+                    (adreno-reg-value "SP_UPDATE_CNTL" :vs_state 1 :hs_state 1 :ds_state 1 :gs_state 1 :fs_state 1
+                                      :cs_state 1 :cs_uav 1 :gfx_uav 1 :cs_shared_const 1 :gfx_shared_const 1
+                                      :cs_bindless 31 :gfx_bindless 31))
+           (adr-zeros m
+              "GRAS_CL_VS_CLIP_CULL_DISTANCE"
+              "GRAS_CL_ARRAY_SIZE"
+              ("GRAS_CL_VIEWPORT" 0 "ZOFFSET")
+              ("GRAS_CL_VIEWPORT_ZCLAMP" 0 "MIN")
+              "GRAS_SU_DEPTH_PLANE_CNTL"
+              "GRAS_SU_POLY_OFFSET_SCALE"
+              "GRAS_SU_POLY_OFFSET_OFFSET"
+              "GRAS_SU_POLY_OFFSET_OFFSET_CLAMP"
+              "GRAS_SU_DEPTH_BUFFER_INFO"
+              "GRAS_SU_VS_SIV_CNTL"
+              "GRAS_SC_RAS_MSAA_CNTL"
+              "GRAS_SC_MSAA_SAMPLE_POS_CNTL"
+              ("GRAS_SC_SCREEN_SCISSOR" 0 "TL")
+              ("GRAS_SC_VIEWPORT_SCISSOR" 0 "TL")
+              "GRAS_SC_WINDOW_SCISSOR_TL"
+              "GRAS_LRZ_CNTL"
+              "GRAS_LRZ_PS_INPUT_CNTL"
+              "GRAS_LRZ_BUFFER_BASE"
+              "GRAS_LRZ_BUFFER_PITCH"
+              "GRAS_LRZ_FAST_CLEAR_BUFFER_BASE"
+              "GRAS_LRZ_PS_SAMPLEFREQ_CNTL"
+              "GRAS_SU_DEPTH_CNTL"
+              "GRAS_SU_STENCIL_CNTL"
+              "GRAS_A2D_SCISSOR_TL"
+              "RB_RAS_MSAA_CNTL"
+              "RB_MSAA_SAMPLE_POS_CNTL"
+              "RB_PS_INPUT_CNTL"
+              "RB_PS_OUTPUT_CNTL"
+              "RB_DITHER_CNTL"
+              "RB_SRGB_CNTL"
+              "RB_PS_SAMPLEFREQ_CNTL"
+              ("RB_MRT" 0 "BLEND_CONTROL")
+              ("RB_MRT" 0 "BASE_GMEM")
+              ("RB_MRT" 1 "BUF_INFO")
+              ("RB_MRT" 1 "PITCH")
+              ("RB_MRT" 1 "ARRAY_PITCH")
+              ("RB_MRT" 1 "BASE")
+              ("RB_MRT" 1 "BASE_GMEM")
+              ("RB_MRT" 2 "BUF_INFO")
+              ("RB_MRT" 2 "PITCH")
+              ("RB_MRT" 2 "ARRAY_PITCH")
+              ("RB_MRT" 2 "BASE")
+              ("RB_MRT" 2 "BASE_GMEM")
+              ("RB_MRT" 3 "BUF_INFO")
+              ("RB_MRT" 3 "PITCH")
+              ("RB_MRT" 3 "ARRAY_PITCH")
+              ("RB_MRT" 3 "BASE")
+              ("RB_MRT" 3 "BASE_GMEM")
+              ("RB_MRT" 4 "BUF_INFO")
+              ("RB_MRT" 4 "PITCH")
+              ("RB_MRT" 4 "ARRAY_PITCH")
+              ("RB_MRT" 4 "BASE")
+              ("RB_MRT" 4 "BASE_GMEM")
+              ("RB_MRT" 5 "BUF_INFO")
+              ("RB_MRT" 5 "PITCH")
+              ("RB_MRT" 5 "ARRAY_PITCH")
+              ("RB_MRT" 5 "BASE")
+              ("RB_MRT" 5 "BASE_GMEM")
+              ("RB_MRT" 6 "BUF_INFO")
+              ("RB_MRT" 6 "PITCH")
+              ("RB_MRT" 6 "ARRAY_PITCH")
+              ("RB_MRT" 6 "BASE")
+              ("RB_MRT" 6 "BASE_GMEM")
+              ("RB_MRT" 7 "BUF_INFO")
+              ("RB_MRT" 7 "PITCH")
+              ("RB_MRT" 7 "ARRAY_PITCH")
+              ("RB_MRT" 7 "BASE")
+              ("RB_MRT" 7 "BASE_GMEM")
+              "RB_BLEND_CONSTANT_RED_FP32"
+              "RB_BLEND_CONSTANT_GREEN_FP32"
+              "RB_BLEND_CONSTANT_BLUE_FP32"
+              "RB_BLEND_CONSTANT_ALPHA_FP32"
+              "RB_DEPTH_PLANE_CNTL"
+              "RB_DEPTH_CNTL"
+              "RB_DEPTH_BUFFER_INFO"
+              "RB_DEPTH_BUFFER_PITCH"
+              "RB_DEPTH_BUFFER_ARRAY_PITCH"
+              "RB_DEPTH_BUFFER_BASE"
+              "RB_DEPTH_GMEM_BASE"
+              "RB_DEPTH_BOUND_MIN"
+              "RB_DEPTH_BOUND_MAX"
+              "RB_STENCIL_CNTL"
+              "RB_STENCIL_BUFFER_INFO"
+              "RB_STENCIL_REF_CNTL"
+              "RB_STENCIL_MASK"
+              "RB_STENCIL_WRITE_MASK"
+              "RB_WINDOW_OFFSET"
+              "RB_LRZ_CNTL"
+              "RB_VIEWPORT_ZCLAMP_MIN"
+              "RB_RESOLVE_CNTL_3"
+              "RB_RESOLVE_WINDOW_OFFSET"
+              ("RB_COLOR_FLAG_BUFFER" 0 "PITCH")
+              "VPC_RAST_STREAM_CNTL"
+              ("VPC_VARYING_INTERP_MODE" 0 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 0 "MODE")
+              "VPC_SO_MAPPING_WPTR"
+              "VPC_SO_CNTL"
+              "PC_DS_PARAM"
+              "PC_RESTART_INDEX"
+              "PC_POWER_CNTL"
+              "PC_PS_CNTL"
+              "PC_RAST_STREAM_CNTL"
+              "PC_CNTL"
+              "VFD_CNTL_6"
+              "VFD_INDEX_OFFSET"
+              "VFD_INSTANCE_START_OFFSET"
+              "VFD_POWER_CNTL"
+              "SP_VS_PROGRAM_COUNTER_OFFSET"
+              "SP_VS_PVT_MEM_PARAM"
+              "SP_VS_PVT_MEM_BASE"
+              "SP_VS_PVT_MEM_SIZE"
+              "SP_VS_PVT_MEM_STACK_OFFSET"
+              "SP_HS_CONFIG"
+              "SP_DS_CONFIG"
+              "SP_GS_CONFIG"
+              "SP_PS_PROGRAM_COUNTER_OFFSET"
+              "SP_PS_PVT_MEM_PARAM"
+              "SP_PS_PVT_MEM_BASE"
+              "SP_PS_PVT_MEM_SIZE"
+              "SP_SRGB_CNTL"
+              ("SP_PS_OUTPUT" 0 "REG")
+              ("SP_PS_MRT" 1 "REG")
+              ("SP_PS_MRT" 2 "REG")
+              ("SP_PS_MRT" 3 "REG")
+              ("SP_PS_MRT" 4 "REG")
+              ("SP_PS_MRT" 5 "REG")
+              ("SP_PS_MRT" 6 "REG")
+              ("SP_PS_MRT" 7 "REG")
+              "SP_PS_INITIAL_TEX_LOAD_CNTL"
+              "SP_PS_PVT_MEM_STACK_OFFSET"
+              "TPL1_RAS_MSAA_CNTL"
+              "TPL1_MSAA_SAMPLE_POS_CNTL"
+              "TPL1_WINDOW_OFFSET"
+              "SP_WINDOW_OFFSET"
+              "SP_HS_CONST_CONFIG"
+              "SP_DS_CONST_CONFIG"
+              "SP_GS_CONST_CONFIG"
+              "HLSQ_SHARED_CONSTS")
+           (apr-reg m (adreno-reg "GRAS_CL_CNTL") (adreno-reg-value "GRAS_CL_CNTL" :zero_gb_scale_z 1 :vp_clip_code_ignore 1))
+           (apr-reg m (adreno-reg "GRAS_CL_INTERP_CNTL") (adreno-reg-value "GRAS_CL_INTERP_CNTL" :ij_persp_pixel 1))
+           (apr-reg m (adreno-reg "GRAS_CL_GUARDBAND_CLIP_ADJ") (adreno-reg-value "GRAS_CL_GUARDBAND_CLIP_ADJ" :horz 511 :vert 511))
+           (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT_ZCLAMP" 0 "MAX") #x3f800000)  ; 1.000000
+           (apr-reg m (adreno-reg "GRAS_SU_CNTL") #x00002010)
+           (apr-reg m (adreno-reg "GRAS_SU_POINT_MINMAX") #xffc00001)
+           (apr-reg m (adreno-reg "GRAS_SU_POINT_SIZE") #x00000010)  ; 1.000000
+           (apr-reg m (adreno-reg "GRAS_SC_CNTL") (adreno-reg-value "GRAS_SC_CNTL" :ccusinglecachelinesize #x2 :single_prim_mode "NO_FLUSH" :raster_mode "TYPE_TILED" :raster_direction "LR_TB" :sequenced_thread_distribution "DIST_SCREEN_COORD"))
+           (apr-reg m (adreno-reg "GRAS_SC_BIN_CNTL") (adreno-reg-value "GRAS_SC_BIN_CNTL" :render_mode "RENDERING_PASS" :force_lrz_write_dis 1 :buffers_location "BUFFERS_IN_SYSMEM" :lrz_feedback_zmode_mask "LRZ_FEEDBACK_NONE"))
+           (apr-reg m (adreno-reg "GRAS_SC_DEST_MSAA_CNTL") (adreno-reg-value "GRAS_SC_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
+           (apr-reg m (adreno-reg "GRAS_LRZ_MRT_BUFFER_INFO_0") (adreno-reg-value "GRAS_LRZ_MRT_BUFFER_INFO_0" :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "RB_CNTL") (adreno-reg-value "RB_CNTL" :render_mode "RENDERING_PASS" :force_lrz_write_dis 1 :buffers_location "BUFFERS_IN_SYSMEM" :lrz_feedback_zmode_mask "LRZ_FEEDBACK_NONE"))
+           (apr-reg m (adreno-reg "RB_RENDER_CNTL") (adreno-reg-value "RB_RENDER_CNTL" :ccusinglecachelinesize #x2 :raster_mode "TYPE_TILED" :raster_direction "LR_TB"))
+           (apr-reg m (adreno-reg "RB_DEST_MSAA_CNTL") (adreno-reg-value "RB_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
+           (apr-reg m (adreno-reg "RB_INTERP_CNTL") (adreno-reg-value "RB_INTERP_CNTL" :ij_persp_pixel 1 :interp_en 1))
+           (apr-reg m (adreno-reg "RB_PS_MRT_CNTL") (adreno-reg-value "RB_PS_MRT_CNTL" :mrt 1))
+           (apr-reg m (adreno-reg "RB_PS_OUTPUT_MASK") (adreno-reg-value "RB_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "RB_BLEND_CNTL") (adreno-reg-value "RB_BLEND_CNTL" :independent_blend 1 :sample_mask #xffff))
+           (apr-reg m (adreno-reg "RB_VIEWPORT_ZCLAMP_MAX") #x3f800000)  ; 1.000000
+           (apr-reg m (adreno-reg "VPC_VS_CLIP_CULL_CNTL") (adreno-reg-value "VPC_VS_CLIP_CULL_CNTL" :clip_dist_03_loc 255 :clip_dist_47_loc 255))
+           (apr-reg m (adreno-reg "VPC_VS_SIV_CNTL") #x00ffffff)
+           (apr-reg m (adreno-reg "VPC_RAST_CNTL") (adreno-reg-value "VPC_RAST_CNTL" :mode "POLYMODE6_TRIANGLES"))
+           (apr-reg m (adreno-reg "VPC_SO_OVERRIDE") (adreno-reg-value "VPC_SO_OVERRIDE" :disable 1))
+           (apr-reg m (adreno-reg "VPC_VS_CLIP_CULL_CNTL_V2") (adreno-reg-value "VPC_VS_CLIP_CULL_CNTL_V2" :clip_dist_03_loc 255 :clip_dist_47_loc 255))
+           (apr-reg m (adreno-reg "VPC_VS_SIV_CNTL_V2") #x00ffffff)
+           (apr-reg m (adreno-reg "PC_MODE_CNTL") (adreno-reg-value "PC_MODE_CNTL" :count1 15))
+           (apr-reg m (adreno-reg "PC_DGEN_RAST_CNTL") (adreno-reg-value "PC_DGEN_RAST_CNTL" :mode "POLYMODE6_TRIANGLES"))
+           (apr-reg m (adreno-reg "PC_STEREO_RENDERING_CNTL") (adreno-reg-value "PC_STEREO_RENDERING_CNTL" :disablemultipos 1 :views 1))
+           (apr-reg m (adreno-reg "VFD_CNTL_1") (adreno-reg-value "VFD_CNTL_1" :regid4vtx #xfc :regid4inst #xfc :regid4primid #xfc :regid4viewid #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_2") (adreno-reg-value "VFD_CNTL_2" :regid_hsrelpatchid #xfc :regid_invocationid #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_3") (adreno-reg-value "VFD_CNTL_3" :regid_dsprimid #xfc :regid_dsrelpatchid #xfc :regid_tessx #xfc :regid_tessy #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_4") (adreno-reg-value "VFD_CNTL_4" :regid_dsviewid #xfc))
+           (apr-reg m (adreno-reg "VFD_CNTL_5") (adreno-reg-value "VFD_CNTL_5" :regid_gsheader #xfc :regid_gsviewid #xfc))
+           (apr-reg m (adreno-reg "VFD_STEREO_RENDERING_CNTL") (adreno-reg-value "VFD_STEREO_RENDERING_CNTL" :disablemultipos 1 :views 1))
+           (apr-reg m (adreno-reg "SP_BLEND_CNTL") (adreno-reg-value "SP_BLEND_CNTL" :independent_blend_en 1))
+           (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "SP_PS_OUTPUT_CNTL") (adreno-reg-value "SP_PS_OUTPUT_CNTL" :depth_regid #xfc :sampmask_regid #xfc :stencilref_regid #xfc))
+           (apr-reg m (adreno-reg "SP_PS_MRT_CNTL") (adreno-reg-value "SP_PS_MRT_CNTL" :mrt 1))
+           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adreno-reg-value ("SP_PS_MRT" "REG") :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "SP_MODE_CNTL") (adreno-reg-value "SP_MODE_CNTL" :constant_demotion_enable 1 :isammode "ISAMMODE_GL"))
+           (apr-reg m (adreno-reg "TPL1_DEST_MSAA_CNTL") (adreno-reg-value "TPL1_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
+           (apr-reg m (adreno-reg "SP_PS_WAVE_CNTL") (adreno-reg-value "SP_PS_WAVE_CNTL" :threadsize "THREAD64" :varyings 1))
+           (apr-reg m (adreno-reg "SP_LB_PARAM_LIMIT") (adreno-reg-value "SP_LB_PARAM_LIMIT" :primallocthreshold 7))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_0") (adreno-reg-value "SP_REG_PROG_ID_0" :faceregid #xfc :sampleid #xfc :samplemask #xfc :centerrhw #xfc))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_1") (adreno-reg-value "SP_REG_PROG_ID_1" :ij_persp_pixel #x0 :ij_linear_pixel #xfc :ij_persp_centroid #xfc :ij_linear_centroid #xfc))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_2") (adreno-reg-value "SP_REG_PROG_ID_2" :ij_persp_sample #xfc :ij_linear_sample #xfc :xycoordregid #xfc :zwcoordregid #xfc))
+           (apr-reg m (adreno-reg "SP_REG_PROG_ID_3") (adreno-reg-value "SP_REG_PROG_ID_3" :linelengthregid #xfc :foveationqualityregid #xfc))
+           (apr-reg m (adreno-reg "SP_UPDATE_CNTL") (adreno-reg-value "SP_UPDATE_CNTL" :gfx_bindless #x1f))))
+       ;; direct rendering: the target in memory, the scissors and the viewport the whole of it
+       (apr-chip-case
+        (8 (apr-reg m (adreno-reg "RB_CLEAR_TARGET") (adreno-reg-value "RB_CLEAR_TARGET" :clear_mode "CLEAR_MODE_SYSMEM"))))
+       (apr-reg m (adreno-reg "GRAS_SC_WINDOW_SCISSOR_TL") 0)
+       (apr-reg m (adreno-reg "GRAS_SC_WINDOW_SCISSOR_BR")
+                (adreno-reg-value "GRAS_SC_WINDOW_SCISSOR_BR" :x (- width 1) :y (- height 1)))
+       (apr-reg m (adreno-reg "GRAS_SC_SCREEN_SCISSOR" 0 "BR")
+                (adreno-reg-value ("GRAS_SC_SCREEN_SCISSOR" "BR") :x (- width 1) :y (- height 1)))
+       (apr-reg m (adreno-reg "GRAS_SC_VIEWPORT_SCISSOR" 0 "BR")
+                (adreno-reg-value ("GRAS_SC_VIEWPORT_SCISSOR" "BR") :x (- width 1) :y (- height 1)))
+       (apr-reg m (adreno-reg "GRAS_A2D_SCISSOR_BR") (adreno-reg-value "GRAS_A2D_SCISSOR_BR" :x (- width 1) :y (- height 1)))
+       (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "XOFFSET") vx)
+       (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "XSCALE") vx)
+       (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "YOFFSET") vy)
+       (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "YSCALE") vy)
+       (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "ZSCALE") #x3f800000)  ; 1.0
+       ;; the colour target: RGBA8, linear; PITCH counts 64 bytes, ARRAY_PITCH a layer's bytes in 64s
+       (apr-reg m (adreno-reg "RB_MRT" 0 "CONTROL")
+                (adreno-reg-value ("RB_MRT" "CONTROL") :rop_code "ROP_COPY" :component_enable #xf))
+       (apr-reg m (adreno-reg "RB_MRT" 0 "BUF_INFO")
+                (adreno-reg-value ("RB_MRT" "BUF_INFO") :color_format "FMT6_8_8_8_8_UNORM"
+                                  :color_tile_mode "TILE6_LINEAR" :color_swap "WZYX"))
+       (apr-reg m (adreno-reg "RB_MRT" 0 "PITCH") (ash pitch -6))
+       (apr-reg m (adreno-reg "RB_MRT" 0 "ARRAY_PITCH") (ash (* pitch height) -6))
+       (adr-put64 m (adreno-reg "RB_MRT" 0 "BASE") target)
+       (adr-put64 m (adreno-reg "RB_COLOR_FLAG_BUFFER" 0 "ADDR") target)
+       ;; the vertices: NATTR vec4 floats each, attribute I at 16 I into rI
+       (adr-put64 m (adreno-reg "VFD_VERTEX_BUFFER" 0 "BASE") vbuf)
+       (apr-reg m (adreno-reg "VFD_VERTEX_BUFFER" 0 "SIZE") (* count stride))
+       (apr-reg m (adreno-reg "VFD_VERTEX_BUFFER" 0 "STRIDE") stride)
+       (dotimes (i nattr)
+         (apr-reg m (adreno-reg "VFD_FETCH_INSTR" i "INSTR")
+                  (logior (adreno-reg-value ("VFD_FETCH_INSTR" "INSTR") :offset (* 16 i)
+                                            :format "FMT6_32_32_32_32_FLOAT" :swap "WZYX" :float 1)
+                          (ash 1 30)))                  ; UNK30, as turnip's
+         (apr-reg m (adreno-reg "VFD_FETCH_INSTR" i "STEP_RATE") 1)
+         (apr-reg m (adreno-reg "VFD_DEST_CNTL" i "INSTR")
+                  (adreno-reg-value ("VFD_DEST_CNTL" "INSTR") :writemask #xf :regid (* 4 i))))
+       (apr-reg m (adreno-reg "VFD_CNTL_0") (adreno-reg-value "VFD_CNTL_0" :fetch_cnt nattr :decode_cnt nattr))
+       (apr-chip-case
+        (8 (apr-reg m (adreno-reg "PC_VS_INPUT_CNTL") (adreno-reg-value "PC_VS_INPUT_CNTL" :instr_cnt nattr))))
+       ;; the vertex stage's outputs: the varyings rI at 4 (I - 1), the position r0 after them
+       (let ((nout (+ nvary 1)) (posloc (* 4 nvary)))
+         (declare (type (unsigned-byte 32) nout posloc))
+         (apr-reg m (adreno-reg "SP_VS_OUTPUT_CNTL") nout)
+         (dotimes (j (ash (+ nout 1) -1))
+           (let* ((a (+ (* 2 j) 1)) (b (+ (* 2 j) 2))
+                  (ra (if (<= a nvary) (* 4 a) 0)) (rb (if (<= b nvary) (* 4 b) 0)))
+             (declare (type (unsigned-byte 32) a b ra rb))
+             ;; the position (r0) is the last output: after varying NVARY
+             (when (= a nout) (setq ra 0))
+             (when (= b nout) (setq rb 0))
+             (apr-reg m (adreno-reg "SP_VS_OUTPUT" j "REG")
+                      (adreno-reg-value ("SP_VS_OUTPUT" "REG") :a_regid ra :a_compmask #xf :b_regid rb
+                                        :b_compmask (if (<= b nout) #xf 0)))))
+         (dotimes (j (ash (+ nout 3) -2))
+           (let ((w 0))
+             (declare (type (unsigned-byte 32) w))
+             (dotimes (q 4)
+               (let ((o (+ (* 4 j) q)))
+                 (declare (type (unsigned-byte 32) o))
+                 (when (< o nout) (setq w (logior w (ash (* 4 o) (* 8 q)))))))
+             (apr-reg m (adreno-reg "SP_VS_VPC_DEST" j "REG") w)))
+         (apr-reg m (adreno-reg "VPC_VS_CNTL")
+                  (adreno-reg-value "VPC_VS_CNTL" :stride_in_vpc (+ posloc 4) :positionloc posloc :psizeloc 255))
+         (apr-reg m (adreno-reg "PC_VS_CNTL") (adreno-reg-value "PC_VS_CNTL" :stride_in_vpc (+ posloc 4)))
+         (apr-reg m (adreno-reg "VPC_PS_CNTL")
+                  (adreno-reg-value "VPC_PS_CNTL" :numnonposvar posloc :primidloc 255 :varying 1 :viewidloc 255))
+         (dotimes (j 4)
+           (apr-reg m (adreno-reg "VPC_VARYING_LM_TRANSFER_CNTL" j "DISABLE") (adr-disabled j posloc))))
+       ;; the vertex program: no preamble, registers r0 .. rN
+       (apr-reg m (adreno-reg "SP_VS_CNTL_0")
+                (adreno-reg-value "SP_VS_CNTL_0" :mergedregs 1 :threadmode "MULTI" :fullregfootprint nattr
+                                  :branchstack 0))
+       (apr-reg m (adreno-reg "SP_VS_CONFIG") (adreno-reg-value "SP_VS_CONFIG" :enabled 1))
+       (apr-reg m (adreno-reg "SP_VS_CONST_CONFIG") (adreno-reg-value "SP_VS_CONST_CONFIG" :enabled 1))
+       (apr-reg m (adreno-reg "SP_VS_INSTR_SIZE") (ash (+ vs-instr 15) -4))
+       (adr-put64 m (adreno-reg "SP_VS_BASE") vs)
+       ;; the fragment program: the barycentrics in r0.x (SP_REG_PROG_ID_1), its colour in FS-OUT
+       (apr-reg m (adreno-reg "SP_PS_CNTL_0")
+                (adreno-reg-value "SP_PS_CNTL_0" :threadsize "THREAD64" :varying 1 :inoutregoverlap 1
+                                  :pixlodenable 1 :mergedregs 1 :threadmode "MULTI" :fullregfootprint fs-regs))
+       (apr-reg m (adreno-reg "SP_PS_CONFIG")
+                (adreno-reg-value "SP_PS_CONFIG" :bindless_tex 1 :bindless_samp 1 :enabled 1))
+       (apr-reg m (adreno-reg "SP_PS_CONST_CONFIG") (adreno-reg-value "SP_PS_CONST_CONFIG" :enabled 1))
+       (apr-reg m (adreno-reg "SP_PS_INSTR_SIZE") (ash (+ fs-instr 15) -4))
+       (adr-put64 m (adreno-reg "SP_PS_BASE") fs)
+       ;; the a6xx loads each program into its stage from memory (turnip's CP_LOAD_STATE6, SS6_INDIRECT); the a8xx
+       ;; fetches it from SP_*_BASE itself
+       (apr-chip-case
+        (6 (adr-load-program m (adreno-op "CP_LOAD_STATE6_GEOM") "SB6_VS_SHADER" vs vs-instr)
+           (adr-load-program m (adreno-op "CP_LOAD_STATE6_FRAG") "SB6_FS_SHADER" fs fs-instr)))
+       (apr-reg m (adreno-reg "SP_PS_OUTPUT" 0 "REG") (adreno-reg-value ("SP_PS_OUTPUT" "REG") :regid fs-out))
+       (when (/= descriptors 0)
+         (adr-put64 m (adreno-reg "SP_GFX_BINDLESS_BASE" 0 "DESCRIPTOR")
+                    (logior descriptors (adreno-reg-value ("SP_GFX_BINDLESS_BASE" "DESCRIPTOR")
+                                                          :desc_size "BINDLESS_DESCRIPTOR_64B")))
+         ;; the a6xx's HLSQ keeps a copy of it, as turnip writes it there too
+         (apr-chip-case
+          (6 (adr-put64 m (adreno-reg "HLSQ_BINDLESS_BASE" 0 "DESCRIPTOR")
+                        (logior descriptors (adreno-reg-value ("HLSQ_BINDLESS_BASE" "DESCRIPTOR")
+                                                              :desc_size "BINDLESS_DESCRIPTOR_64B"))))))
+       (apr-reg m (adreno-reg "SP_GFX_BINDLESS_INVALIDATE") 1)
+       ;; direct rendering, the caches clean before and after
+       (apr-put m (adreno-pkt7 (adreno-op "CP_SET_MARKER") 1))
+       (apr-put m (adreno-reg-value (:packet "CP_SET_MARKER" "0") :marker_mode "SET_RENDER_MODE"
+                                    :mode "RM6_DIRECT_RENDER"))
+       (apr-caches m scratch)
+       ;; no visibility stream in direct rendering: every draw is drawn (turnip's sysmem pass)
+       (apr-put m (adreno-pkt7 (adreno-op "CP_SET_VISIBILITY_OVERRIDE") 1))
+       (apr-put m 1)
+       (apr-put m (adreno-pkt7 (adreno-op "CP_SET_MODE") 1))
+       (apr-put m 0)
+       ;; auto-indexed: the initiator, the instances, the indices (turnip's three; a fourth dword, FIRST_INDX, is an
+       ;; indexed draw's: the CP took it as the next packet's header and faulted on the TS address after it)
+       (apr-put m (adreno-pkt7 (adreno-op "CP_DRAW_INDX_OFFSET") 3))
+       (apr-put m (adreno-reg-value (:packet "CP_DRAW_INDX_OFFSET" "0") :prim_type "DI_PT_TRILIST"
+                                    :source_select "DI_SRC_SEL_AUTO_INDEX" :vis_cull "USE_VISIBILITY"
+                                    :index_size 3))
+       (apr-put m 1)
+       (apr-put m count)
+       ;; the target out of the caches before the CPU or the 2D engine reads it
+       (apr-caches m scratch)
+       *apr-at*))))

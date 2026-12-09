@@ -515,6 +515,30 @@ On the POCO F8 Pro (09/12): "grvkdev: PASS", every word of kernels 1, 2, 4 and 5
 the 15 float kernels' lines the guest's (`tests/golden/adreno_grvfk_a830.out`) to the checksum: every lane the
 flushed meaning; the lanes unlike the exact meaning are the subnormal ones the flush moves.
 
+## The raw draw
+
+`draw.lisp` draws a triangle list through KGSL with no driver (`adreno-draw`): vertices already shaded (a vec4
+position in clip space and N vec4 varyings, floats), a pass-through vertex program, an ir3 fragment program, an
+RGBA8 linear target in sysmem. Its state is turnip's draw's, register by register, from turnip's own captures
+(`bringup/tudraw.c`): the a830's 282 registers and the a610's 236, plus the a6xx's init (`tu6_init_hw`); the draw's
+own values (target, viewport and scissors, vertex fetch, the stages' outputs and the VPC's locations, programs) are
+the same registers on both chips. `tests/isa/adreno/draw.lisp` holds ours to turnip's: the a830 266 of 282 the
+same, the a610 222 of 236, every difference the design's (one varying, the linear target, no preamble).
+
+What the device showed (the M3, 09/12):
+
+| Fact | Value |
+|---|---|
+| `CP_DRAW_INDX_OFFSET` auto-indexed | three payload dwords; a fourth (`FIRST_INDX`, an indexed draw's) is the next header to the CP, which then took a TS event's address as an opcode ("CP opcode error interrupt", the GPU hung after most of the draw) |
+| a6xx programs | loaded into their stages by `CP_LOAD_STATE6` (`SS6_INDIRECT`), as turnip; the a8xx fetches from `SP_*_BASE` |
+| sysmem | `CP_SET_VISIBILITY_OVERRIDE 1` and `CP_SET_MODE 0` before the draw, as turnip's sysmem pass |
+
+`drawrun` (built as computerun, run on the phone) draws a target-wide quad of an interpolated colour and checks
+every pixel; `drawrun W H 1` copies the target with the 2D engine first and checks the copy; `drawrun W H 0 N`
+submits the stream's first N dwords alone (the bisection that found the draw packet). On the M3: every pixel at
+64 x 64, 300 x 200 and 1280 x 720, directly and through the 2D copy, no GPU fault. The a830's draw is the same
+code; its device run waits for the F8.
+
 ## The Adreno screen
 
 `-DXSPE_GPU=adreno` is a kit's GPU host: the presenter's screen (`host-scr-*`) is src/present/a8hosts.lisp, the raw
