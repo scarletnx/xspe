@@ -136,7 +136,7 @@
   0)
 
 (defun present-a8-varying (slot)
-  "the software varying at the draw's varying SLOT (0 .. 14), or 255 past the last"
+  "the software varying at the draw's varying SLOT (0 .. 14; 16 the vertex's clip w), or 255 past the last"
   (declare (type u32 slot) (ignorable slot))
   255)
 
@@ -496,7 +496,9 @@ the kernel maps none (the copies from then on, said)"
               (declare (type u32 v))
               (dotimes (j 4)
                 (isa.adreno::host-adreno-map-write32 m (+ at 16 (* 16 s) (* 4 j))
-                                                     (if (>= v 16) 0 (f32-bits (sw-v r (+ 4 (* 4 v) j))))))))
+                                                     (cond ((= v 16) (f32-bits (sw-v r 3)))
+                                                           ((> v 16) 0)
+                                                           (t (f32-bits (sw-v r (+ 4 (* 4 v) j)))))))))
           (setq k (+ k 1)))))
     k))
 

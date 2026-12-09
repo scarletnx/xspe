@@ -629,13 +629,23 @@
 
 ;;; ---- sources (FP-OPERAND, FP-INPUT) and conditions
 
+(declaim (type u32 *rsxgrv-wpos-w-input*))
+(defparameter *rsxgrv-wpos-w-input* 0
+  "0: WPOS.w is input 3, the window position's as the rasterizer gives it (1 / w, linear on the screen); else the
+   reciprocal of input N: a GPU host that interpolates each vertex's clip w with perspective there (presenta8.lisp),
+   whose interpolation of w is 1 / (1 / w linear)")
+
+(defun rg-wpos-w ()
+  "WPOS.w, the input FP-INPUT multiplies a perspective texture coordinate by"
+  (if (= *rsxgrv-wpos-w-input* 0) (grv "input" :imm 3) (grv "frcp" (grv "input" :imm *rsxgrv-wpos-w-input*))))
+
 (defun rg-input-raw (i c insn)
   "component C of input I as FP-INPUT gives it (I < 15)"
   (declare (type u32 i c) (type (unsigned-byte 128) insn))
-  (let ((v (grv "input" :imm (+ (* 4 i) c))))
+  (let ((v (if (and (= i 0) (= c 3)) (rg-wpos-w) (grv "input" :imm (+ (* 4 i) c)))))
     (declare (type u32 v))
     (cond ((or (= i 1) (= i 2)) (rsxgrv-lane-rsxgrv-sat v))
-          ((and (>= i 4) (<= i 13) (= (ldb (byte 1 31) insn) 1)) (rsxgrv-lane-rsxgrv-persp v (grv "input" :imm 3)))
+          ((and (>= i 4) (<= i 13) (= (ldb (byte 1 31) insn) 1)) (rsxgrv-lane-rsxgrv-persp v (rg-wpos-w)))
           (t v))))
 
 (defun rg-src (insn k)

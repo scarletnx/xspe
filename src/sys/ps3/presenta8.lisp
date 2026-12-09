@@ -30,7 +30,9 @@
 (defun present::present-a8-varying (slot)
   "the software varying at the draw's varying SLOT, or 255 past the last"
   (declare (type u32 slot))
-  (case slot (0 0) (1 1) (2 4) (3 5) (4 6) (5 7) (6 8) (7 9) (8 10) (9 11) (10 12) (11 13) (12 14) (otherwise 255)))
+  (case slot (0 0) (1 1) (2 4) (3 5) (4 6) (5 7) (6 8) (7 9) (8 10) (9 11) (10 12) (11 13) (12 14)
+    ;; the vertex's clip w (a8raster's 16), interpolated with perspective: WPOS.w is its reciprocal (rsxgrv.lisp)
+    (13 16) (otherwise 255)))
 
 
 (defun pa8-varying-slot (v)
@@ -55,10 +57,24 @@
     (let* ((v (ps3sw-attr-varying (ash k -2) 0)) (s (if (= v 255) 255 (pa8-varying-slot v))))
       (declare (type u32 v s))
       (setf (aref isel::*ad-inloc* k) (if (= s 255) isel::+ad-no-inloc+ (+ (* 4 s) (logand k 3))))))
-  (let ((n (if (= (isel::rsxgrv-fp-graph *ps3sw-fp* *ps3sw-control*) 1) (isel::grvadreno-compile-fs) 0)))
-    (declare (type u32 n))
+  ;; input 63 (no RSX attribute's) is slot 13's clip w
+  (setf (aref isel::*ad-inloc* 63) (* 4 13))
+  (setq isel::*rsxgrv-wpos-w-input* 63)
+  (let* ((g (isel::rsxgrv-fp-graph *ps3sw-fp* *ps3sw-control*)) (n (if (= g 1) (isel::grvadreno-compile-fs) 0)))
+    (declare (type u32 g n))
+    (setq isel::*rsxgrv-wpos-w-input* 0)
     (dotimes (k 64) (setf (aref isel::*ad-inloc* k) k))
-    (if (= n 0) (setq *pa8-refused* (+ *pa8-refused* 1)) (setq *pa8-compiled* (+ *pa8-compiled* 1)))
+    (if (= n 0)
+        (progn
+          (setq *pa8-refused* (+ *pa8-refused* 1))
+          ;; each refusal once (a8raster keeps it): why the CPU draws this program
+          (host-write-string "present: an RSX fragment program refused for the Adreno: ")
+          (if (= g 0)
+              (progn (host-write-string "rsxgrv's why ") (host-write-udec isel::*rsxgrv-why*))
+              (progn (host-write-string "grvadreno's why ") (host-write-udec isel::*grvadreno-why*)
+                     (host-write-string ", node kind ") (host-write-udec isel::*grvadreno-why-kind*)))
+          (host-write-string "; control ") (host-write-hex *ps3sw-control* 8) (host-newline))
+        (setq *pa8-compiled* (+ *pa8-compiled* 1)))
     n))
 
 (defun present::present-a8-constants (gfx key)
