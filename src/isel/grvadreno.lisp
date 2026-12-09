@@ -207,9 +207,9 @@
 (defparameter *ad-footprint* 1 "full registers the program uses")
 (defparameter *ad-maxcomp* 2)
 (defparameter *ad-why* 0 "0, or why the graph was not lowered: 1 a kind with no form, 2 registers, 3 the program's
-  size, 4 the graph's capacity, 5 a node kind the back end does not take, 6 a graphics stage's kind in a compute program (or an output slot past the counted), 7 a constant bank's word at a computed index (or past the constants), 8 a sample")
+  size, 4 the graph's capacity, 5 a node kind the back end does not take, 6 a graphics stage's kind in a compute program (or an output slot past the counted), 7 a constant bank's word at a computed index (or past the constants), 8 a sample the stage does not take")
 (defparameter *grvadreno-why* 0)
-(defparameter *grvadreno-why-kind* 0 "why 1, 6 or 7: the kind of the node refused")
+(defparameter *grvadreno-why-kind* 0 "why 1, 6, 7 or 8: the kind of the node refused")
 
 ;; a work group of 64 invocations (src/isa/adreno/compute.lisp's dispatch)
 (setq *grv-group-log2* 6)
@@ -259,6 +259,18 @@
               (setf (aref *grv-flags* o) (logior (aref *grv-flags* o) +grv-live+))))
           (setq *ad-nouts* (+ *ad-nouts* nv))
           (setq *grv-cur* cur))))
+    ;; a sample's outputs: OUT k of it where the graph has one, else none
+    (dotimes (g n)
+      (when (and (grv-live-p g) (= (aref *grv-kind* g) (ad-k "sample")))
+        (if (> (+ *ad-nouts* 4) 65536)
+            (ad-refuse 4)
+            (progn (setf (aref *ad-out-at* g) *ad-nouts*)
+                   (dotimes (k 4) (setf (aref *ad-outs-tab* (+ *ad-nouts* k)) +grv-none+))
+                   (setq *ad-nouts* (+ *ad-nouts* 4))))))
+    (dotimes (o n)
+      (when (and (grv-live-p o) (= (aref *grv-kind* o) (ad-k "out"))
+                 (= (aref *grv-kind* (grv-arg-of o 0)) (ad-k "sample")) (< (grv-imm-of o) 4))
+        (setf (aref *ad-outs-tab* (+ (aref *ad-out-at* (grv-arg-of o 0)) (grv-imm-of o))) o)))
     (dotimes (x *grv-n*)
       (when (>= x n) (setf (aref *ad-alias* x) x))
       ;; an atomic's old values are its own component
@@ -635,6 +647,22 @@
         (return c))
       (setq c (+ c 1)))))
 
+(defun ad-alloc-run (n)
+  "N free components in a row -> the first, or +GRV-NONE+ (why 2)"
+  (declare (type u32 n))
+  (let ((c 3))
+    (declare (type u32 c))
+    (loop
+      (when (> (+ c n) +ad-comps+) (ad-refuse 2) (return +grv-none+))
+      (let ((free 1))
+        (declare (type u32 free))
+        (dotimes (i n) (unless (= (aref *ad-slot* (+ c i)) 0) (setq free 0)))
+        (when (= free 1)
+          (dotimes (i n) (setf (aref *ad-slot* (+ c i)) 1))
+          (when (> (+ c n -1) *ad-maxcomp*) (setq *ad-maxcomp* (+ c n -1)))
+          (return c)))
+      (setq c (+ c 1)))))
+
 (defun ad-atomic (x)
   "X := each lane's old dword at its address, V added there. Its first source is a pair (Mesa's
    emit_intrinsic_atomic_ssbo): .x the old value's register, .y the value added"
@@ -879,7 +907,15 @@
 ;;; constant bank's word at a constant index (the RSX's inline constants: bank 1, the program's own words, which a
 ;;; game rewrites between draws) is a constant of the program's: the n-th one asked is c[+AD-CB-BASE+ + n], its
 ;;; bank and index *AD-CB-SRC*'s n-th (bank << 16 | index), *AD-CB-N* of them, for the draw to load; one at an
-;;; index the program computes is refused (why 7), and so is a sample (why 8) until the stage has textures.
+;;; index the program computes is refused (why 7).
+;;;
+;;; A sample (grv.lisp's SAMPLE: unit, dimension, level-of-detail kind, flags; its operands s t r q, then the
+;;; level's) is Mesa's emit_tex: the coordinates in consecutive registers, a bias or a level in a register of its
+;;; own (samb, saml), a gradient's dP/dx and dP/dy after the coordinates padded to 4 (samgq); a projected one's s
+;;; and t multiplied by rcp of q first, as Mesa's lower_txp ("a4xx seems to have *no* sam.p": the M3 sampled s as
+;;; it was), the texel the hardware's fixed point picks; unit u's texture the bindless set 0's slot u and its sampler slot
+;;; 8 + u (tex.lisp writes them), by immediate indices; its four results in consecutive registers, OUT k the k-th.
+;;; A 2D texture of units 0 to 7 alone, with no shadow compare and no layers (why 8 otherwise, its kind named).
 
 (declaim (type u32 *ad-stage* *ad-ninputs* *ad-input-at* *ad-fs-slots*))
 (defparameter *ad-stage* 0 "0 a compute program, 1 a fragment program")
@@ -959,6 +995,99 @@
     (ad-free-tmp v (grv-arg-of x 0)))
   nil)
 
+(defun ad-sample-ok (x)
+  "1 when sample X is one the stage takes: a 2D texture of units 0 to 7, projected or not, its operands there"
+  (declare (type u32 x))
+  (let* ((imm (grv-imm-of x)) (lk (logand (ash imm -12) 15)) (n (aref *grv-nargs* x)))
+    (declare (type u32 imm lk n))
+    (if (and (= (logand (ash imm -8) 15) (gfx-code shade-dim dim-2d)) (< (logand imm 255) 8)
+             (= (logand (ash imm -16) (lognot +shade-sample-project+)) 0)
+             (>= n (cond ((= lk (gfx-code shade-lod gradient)) 9)
+                         ((or (= lk (gfx-code shade-lod bias)) (= lk (gfx-code shade-lod explicit))) 5)
+                         ((logtest (ash imm -16) +shade-sample-project+) 4)
+                         (t 2))))
+        1 0)))
+
+(defun ad-sample-out (x k)
+  "sample X's output K when the graph reads it, else +GRV-NONE+"
+  (declare (type u32 x k))
+  (let ((o (ad-out x k)))
+    (declare (type u32 o))
+    (if (and (/= o +grv-none+) (grv-live-p o)) o +grv-none+)))
+
+(defun ad-sample (x)
+  "sample X: its operands into a run of registers, then sam, samb, saml or samgq into four; each output read is
+   its component"
+  (declare (type u32 x))
+  (ad-free-expired)
+  (let* ((imm (grv-imm-of x)) (u (logand imm 255)) (lk (logand (ash imm -12) 15))
+         (proj (if (logtest (ash imm -16) +shade-sample-project+) 1 0))
+         (gq (if (= lk (gfx-code shade-lod gradient)) 1 0))
+         (one (if (or (= lk (gfx-code shade-lod bias)) (= lk (gfx-code shade-lod explicit))) 1 0))
+         (m (if (= gq 1) 8 2)) (src (ad-alloc-run m)) (lod 0) (dst 0) (mask 0))
+    (declare (type u32 imm u lk proj gq one m src lod dst mask))
+    (when (= src +grv-none+) (return-from ad-sample nil))
+    (ad-mov-to src (grv-arg-of x 0))
+    (ad-mov-to (+ src 1) (grv-arg-of x 1))
+    (when (= proj 1)
+      (let ((qt (ad-temp)) (rq (ad-temp)))
+        (declare (type u32 qt rq))
+        (ad-mov-to qt (grv-arg-of x 3))
+        (ad-read-far qt)
+        (ad-write rq 1)
+        (ad-put (isa.adreno:ir3-encode "rcp" :full 1 :dst rq :src (isa.adreno:ir3-encode "#multisrc-gpr" :src qt)))
+        (dotimes (i 2)
+          (ad-read (+ src i))
+          ;; the reciprocal is the SFU's: read under (ss)
+          (setq *ad-flags* (logior *ad-flags* 2))
+          (ad-write (+ src i) 4)
+          (ad-put (isa.adreno:ir3-encode "mul.f" :full 1 :dst (+ src i)
+                                         :src1 (isa.adreno:ir3-encode "#multisrc-gpr" :src (+ src i))
+                                         :src2 (isa.adreno:ir3-encode "#multisrc-gpr" :src rq))))
+        (ad-temp-free qt) (ad-temp-free rq)))
+    (when (= gq 1)
+      (ad-mov-to (+ src 2) #x100000000)
+      (ad-mov-to (+ src 3) #x100000000)
+      (ad-mov-to (+ src 4) (grv-arg-of x 4)) (ad-mov-to (+ src 5) (grv-arg-of x 5))
+      (ad-mov-to (+ src 6) (grv-arg-of x 7)) (ad-mov-to (+ src 7) (grv-arg-of x 8)))
+    (when (= one 1)
+      (setq lod (ad-temp))
+      (ad-mov-to lod (grv-arg-of x 4)))
+    (dotimes (k 4) (unless (= (ad-sample-out x k) +grv-none+) (setq mask (logior mask (ash 1 k)))))
+    (setq dst (ad-alloc-run 4))
+    (when (= dst +grv-none+) (return-from ad-sample nil))
+    (dotimes (i m) (ad-read-far (+ src i)))
+    (when (= one 1) (ad-read-far lod))
+    (dotimes (k 4) (ad-write (+ dst k) 1))
+    ;; bindless by immediate indices (CAT5_BINDLESS_IMM, 6, in bits 29 to 31: the plain TEX field's top three), set 0
+    (let ((tx (logior u #x60)))
+      (declare (type u32 tx))
+      (cond ((= gq 1)
+             (ad-put (isa.adreno:ir3-encode "samgq" :full 1 :type 1 :wrmask mask :dst dst :src1 src
+                                            :s2en_bindless 1 :samp (+ 8 u) :tex tx)))
+            ((= lk (gfx-code shade-lod bias))
+             (ad-put (isa.adreno:ir3-encode "samb" :full 1 :type 1 :wrmask mask :dst dst :src1 src :src2 lod
+                                            :s2en_bindless 1 :samp (+ 8 u) :tex tx)))
+            ((= lk (gfx-code shade-lod explicit))
+             (ad-put (isa.adreno:ir3-encode "saml" :full 1 :type 1 :wrmask mask :dst dst :src1 src :src2 lod
+                                            :s2en_bindless 1 :samp (+ 8 u) :tex tx)))
+            (t
+             (ad-put (isa.adreno:ir3-encode "sam" :full 1 :type 1 :wrmask mask :dst dst :src1 src
+                                            :s2en_bindless 1 :samp (+ 8 u) :tex tx)))))
+    ;; the results under (sy); the sources are read after the issue: a write to one waits (as a load's)
+    (dotimes (k 4) (setf (aref *ad-sy* (+ dst k)) 1))
+    (dotimes (i m) (ad-mem-pending (+ src i)) (ad-temp-free (+ src i)))
+    (when (= one 1) (ad-mem-pending lod) (ad-temp-free lod))
+    (dotimes (k 4)
+      (let ((o (ad-sample-out x k)))
+        (declare (type u32 o))
+        (if (= o +grv-none+)
+            (ad-temp-free (+ dst k))
+            (if (>= *ad-nact* 1024)
+                (ad-refuse 2)
+                (setf (aref *ad-reg* o) (+ dst k) (aref *ad-act* *ad-nact*) o *ad-nact* (+ *ad-nact* 1))))))
+    nil))
+
 (defun ad-node (x)
   (declare (type u32 x))
   (let ((k (aref *grv-kind* x)))
@@ -986,7 +1115,16 @@
            (if (and (= *ad-stage* 1) (= (ad-imm-ref-p (grv-arg-of x 0)) 1))
                (progn (ad-def x) (when (= *ad-mode* 1) (ad-cbank x)))
                (ad-refuse-kind x 7)))
-          ((= k (ad-k "sample")) (ad-refuse 8))
+          ((= k (ad-k "sample"))
+           (if (and (= *ad-stage* 1) (= (ad-sample-ok x) 1))
+               (progn (ad-uses-of x)
+                      (if (= *ad-mode* 0)
+                          (dotimes (j 4)
+                            (let ((o (ad-sample-out x j)))
+                              (declare (type u32 o))
+                              (unless (= o +grv-none+) (ad-def o))))
+                          (ad-sample x)))
+               (ad-refuse-kind x 8)))
           ((= k (ad-k "store")) (ad-use (grv-arg-of x 1)) (ad-use (grv-arg-of x 2)) (when (= *ad-mode* 1) (ad-store x)))
           ((or (= k (ad-k "image-load")) (= k (ad-k "image-store"))) (ad-refuse 5))
           ((= k (ad-k "gamma")) (ad-gamma x))
