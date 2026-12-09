@@ -222,6 +222,20 @@
   (check "list: 65 modules are refused"
          (sys.ps3.lv2::call-lv2 "_sys_prx_load_module_list" *cpu* 65 #x56000000 0 0 #x56000100) sys.ps3.lv2::cell_einval))
 
+;; _sys_prx_register_library (486): a library of the process's own (one libent entry) is linked into the
+;; executable's stub of the same library and FNID, unbound at boot; no library is a fault
+(flet ((put-path (ea s) (dotimes (i (length s)) (w8 (+ ea i) (char-code (char s i)))) (w8 (+ ea (length s)) 0)))
+  (check "register: boot" (ldr-boot-literal *cpu* "/test/PRXGAME.ELF") 0)
+  (put-path #x56000600 "testPrxLib")
+  (dotimes (i #x1C) (w8 (+ #x56000400 i) 0))
+  (w8 #x56000400 #x1C) (w16 #x56000404 1) (w16 #x56000406 1)
+  (w32 #x56000410 #x56000600) (w32 #x56000414 #x56000700) (w32 #x56000418 #x56000710)
+  (w32 #x56000700 *test-prx-nid*) (w32 #x56000710 #x56000800)
+  (check "register: linked" (list (sys.ps3.lv2::call-lv2 "_sys_prx_register_library" *cpu* #x56000400)
+                                  (mem-read 32 #x20054))
+         (list 0 #x56000800))
+  (check "register: no library" (sys.ps3.lv2::call-lv2 "_sys_prx_register_library" *cpu* 0) sys.ps3.lv2::cell_efault))
+
 ;; a module that is not there: sys_fs's error, the slot given back
 (sys.ps3.lv2::ref-fs-reset)
 (put-test-flash)

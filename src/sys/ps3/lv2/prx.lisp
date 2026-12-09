@@ -532,6 +532,21 @@
                       " is kept by no one: a call through an unlinked stub is the HLE's unknown NID"))
            cell_ok))))
 
+;; The process registers a library of its own, one libent entry (0x1C bytes) at LIBRARY: its functions are
+;; linked into the import stubs of the executable and of every module loaded, as a started module's are
+;; ([RPCS3] sys_prx.cpp, _sys_prx_register_library; facts only). Unregistering (487) is not modelled.
+(deflv2 486 "_sys_prx_register_library" ((library u32))
+  (when (= library 0) (return-from hle cell_efault))
+  (let ((n (prx-link-library library *prx-main-imports* *prx-main-imports-end*)))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i prx-max)
+      (when (/= (aref *prx-state* i) prx-free)
+        (setq n (+ n (prx-link-library library (aref *prx-imports* i) (aref *prx-imports-end* i))))))
+    (let ((name (guest-ref prx-lib name library)))
+      (lib:say 1 "prx: _sys_prx_register_library of " (text name (lib:cstr-len name 128)) ": "
+               (udec n) " import slots linked to it"))
+    cell_ok))
+
 ;; The id of the loaded module whose module information names it NAME (28 bytes at most, as the
 ;; module information holds it), or CELL_PRX_ERROR_UNKNOWN_MODULE; a module the host answers in mle has
 ;; no module information and no name ([RPCS3] sys_prx.cpp, facts only).
