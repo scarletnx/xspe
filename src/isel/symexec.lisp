@@ -308,7 +308,9 @@
            ;; a call that may have an effect (a host function such as a
            ;; memory write, or any function that is neither CL's nor the core
            ;; vocabulary's) is recorded as a write, so it is never dropped
-           (when (effectful-p (car form))
+           ;; a call that is given the state (CPU) reads it through it whatever its definition: an effect too
+           (when (or (effectful-p (car form))
+                     (and (consp call) (some (lambda (a) (and (symbolp a) (string= (symbol-name a) "CPU"))) (cdr call))))
              (let ((c (core:find-call (car form))))
                (when c
                  (let ((written (core:call-writes-slots c)))
@@ -454,8 +456,73 @@
      :unknown (a translator follows a control stack's push and pop under
      their conditions: spvxl.lisp)")
 
+  (defvar *pure-defs* (make-hash-table :test 'eq)
+    "a function name -> :pure, :impure, or :pending while its definition is read (PURE-DEFINITION-P)")
+
+  (defun pure-definition-p (f)
+    "is F a function of values: its Lisp definition (%FN-LAMBDA) reads no state, writes nothing but its own
+     variables and calls only such functions (the CDC 6600's floating point: (cdc60-fadd v1 v2 round double
+     f175))? A call of one is a value for symexec, not an effect. A function that reads a global variable that
+     is no constant, or names the state (CPU), is not; one being read is taken as pure (a recursion)"
+    (let ((known (gethash f *pure-defs*)))
+      (cond ((eq known :impure) nil)
+            (known t)
+            (t (let ((def (and (symbolp f) (fboundp f) #+ctil (%fn-lambda f) #-ctil nil)))
+                 (setf (gethash f *pure-defs*) :pending)
+                 (let ((ok (and def (pure-forms-p (cdr def) (lambda-list-variables (car def))))))
+                   (setf (gethash f *pure-defs*) (if ok :pure :impure))
+                   ok))))))
+
+  (defun lambda-list-variables (ll)
+    "the variables a lambda list binds (its keywords left out, a default's form not read)"
+    (loop for x in ll
+          unless (member x '(&optional &rest &key &aux &body &allow-other-keys))
+            collect (if (consp x) (if (consp (car x)) (second (car x)) (car x)) x)))
+
+  (defun pure-forms-p (forms locals)
+    (every (lambda (x) (pure-form-p x locals)) forms))
+
+  (defun pure-form-p (x locals)
+    "does X, a form with the variables LOCALS bound, compute a value with no effect and no read of state?"
+    (cond ((symbolp x) (or (null x) (eq x t) (keywordp x) (member x locals) (constantp x)))
+          ((atom x) t)
+          ((eq (car x) 'quote) t)
+          ((member (car x) '(declare)) t)
+          ((eq (car x) 'the) (pure-form-p (third x) locals))
+          ((member (car x) '(progn if block)) (pure-forms-p (if (eq (car x) 'block) (cddr x) (cdr x)) locals))
+          ((member (car x) '(return-from)) (pure-forms-p (cddr x) locals))
+          ((member (car x) '(let let*))
+           (let ((vars (mapcar (lambda (b) (if (consp b) (car b) b)) (second x))))
+             (and (every (lambda (b) (or (atom b) (pure-form-p (second b) (if (eq (car x) 'let*) (append vars locals) locals))))
+                         (second x))
+                  (pure-forms-p (cddr x) (append vars locals)))))
+          ((eq (car x) 'setq)
+           (loop for (v e) on (cdr x) by #'cddr always (and (member v locals) (pure-form-p e locals))))
+          ((eq (car x) 'tagbody) (every (lambda (y) (or (atom y) (pure-form-p y locals))) (cdr x)))
+          ((eq (car x) 'go) t)
+          ((not (symbolp (car x))) nil)
+          ((special-operator-p (car x)) nil)
+          ((macro-function (car x)) (pure-form-p (macroexpand-1 x) locals))
+          ;; a read of a mutable object it was given (a structure's slot, an array's element: the state passed
+          ;; in, a CPU) is a read of state
+          ((member (symbol-name (car x)) '("%STRUCT-REF" "AREF" "SVREF" "ELT" "SCHAR" "CHAR" "BIT" "SBIT")
+                   :test #'string=)
+           nil)
+          ;; a call: its arguments, and a function that is CL's or the vocabulary's without effect, or one whose
+          ;; own definition is pure
+          (t (and (pure-forms-p (cdr x) locals)
+                  (not (member (symbol-name (car x)) *effectful-vocabulary* :test #'string=))
+                  (let ((p (symbol-package (car x))))
+                    (if (and p (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=))
+                        (not (host-function-p (car x)))
+                        (pure-definition-p (car x))))))))
+
   (defun effectful-p (f)
     (and (symbolp f) (not (keywordp f)) (not (member f *pure-fns*))
+         (not (and (not (core:find-call f))
+                   (let ((p (symbol-package f)))
+                     (not (and p (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=))))
+                   (pure-definition-p f)))
          (or (core:find-call f)
              (member (symbol-name f) *effectful-vocabulary* :test #'string=)
              (let ((p (symbol-package f)))

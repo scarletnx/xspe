@@ -2092,6 +2092,19 @@ static L p_fn_name_sym(L args, L form)
 	return fn_name_sym(car(args));
 }
 
+/* (%FN-LAMBDA F): (params . body) of F's Lisp definition (F a symbol naming a function, or a function), or NIL for a
+ * primitive or a name with no function: what an analysis of the definition reads (isel's purity of a call) */
+static L p_fn_lambda(L args, L form)
+{
+	L f = car(args);
+	(void)form;
+	if (SYMBOLP(f))
+		f = (SYM_FLAGS(f) & SF_FBOUND) && !(SYM_FLAGS(f) & SF_MACRO) ? SYM_FN(f) : NIL;
+	if (f == NIL || KIND(f) != K_FN)
+		return NIL;
+	return cons(FN_PARAMS(f), FN_BODY(f));
+}
+
 /* (%DECLAIM-TYPES SPECS): a DECLAIM's (TYPE type var...) specs against the type each variable was declaimed with
  * before (its %TYPE property): one that says another type, deftype names expanded (prelude.lisp's %TYPE-NORMAL), is
  * refused with both places; the place of a variable's first type kept (#798). DECLAIM calls it before
@@ -2168,6 +2181,7 @@ void eval_prims_init(void)
 	defprim("%DESTRUCTURE-VALUES", p_destructure_values, 3, 3);
 	defprim("%ESTACK-DEPTH", p_estack_depth, 0, 0);
 	defprim("%FN-NAME-SYM", p_fn_name_sym, 1, 1);
+	defprim("%FN-LAMBDA", p_fn_lambda, 1, 1);
 	defprim("%DEFINE-VARIABLE", p_define_variable, 2, 2);
 	defprim("%DECLAIM-TYPES", p_declaim_types, 1, 1);
 	gc_root(&mv_list);
