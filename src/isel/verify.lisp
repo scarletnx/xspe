@@ -470,9 +470,9 @@
                              slots))
                  (fl (loop for name in files
                            append (let* ((w (state-width isa name)) (f (core::regs-file isa name))
-                                         (z (core::rf-zero f)))
-                                    ;; a file of one register (no count): register 0; one that reads 0 (the CDC
-                                    ;; 6600's B0, DEFREGS :zero) holds 0, as the guest reads it
+                                         (z (and *sx-state-view* (core::rf-zero f))))
+                                    ;; a file of one register (no count): register 0; under *SX-STATE-VIEW* one that
+                                    ;; reads 0 (the CDC 6600's B0, DEFREGS :zero) holds 0, as the guest reads it
                                     (loop for r below (or (core::rf-count f) 1)
                                           collect (cons (cons name r) (if (eql r z) 0 (rnd w)))))))
                  ;; every sampled register: ((name . n) . value), names as strings
@@ -598,11 +598,14 @@
                                        (not (eql (funcall exc-read cpu)
                                                  (if cpu-call (funcall exc-read cpu-call) exc0)))))
                           (trap (and trap-fn (apply trap-fn host-view vals) t)))
-                      ;; a trap condition holds: the interpreter runs the instruction, whatever it does (it
-                      ;; raises, or keeps a rare path's state, symexec.lisp's *SX-RARE-TRAPS*); none holds: the
-                      ;; guest must not raise, and the plans must do what it does
-                      (cond (trap (incf ok))
-                            (raised)
+                      ;; under *SX-STATE-VIEW*, a trap condition holds: the interpreter runs the instruction,
+                      ;; whatever it does (it raises, or keeps a rare path's state, symexec.lisp's
+                      ;; *SX-RARE-TRAPS*); none holds: the guest must not raise, and the plans must do what it
+                      ;; does. Else a trap exactly where the guest raises
+                      (cond ((if *sx-state-view* trap (not (eq raised trap)))
+                             (when *sx-state-view* (incf ok)))
+                            ;; raised: under the view with no trap condition (a miss), else with one
+                            (raised (unless *sx-state-view* (incf ok)))
                             (t
                              (let ((want (span-bytes)) (good (not trapped)) (expect nil) (stored nil))
                                (loop for (target . nil) in plans for v in results for fn in plan-fns

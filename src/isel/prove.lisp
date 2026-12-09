@@ -1646,18 +1646,23 @@
     (when (and *prove-poly-enabled* (prove-poly-fast a b))
       (incf *prove-poly-hits*)
       (return-from prove-same '(:proved)))
-    ;; a pure function the prover does not know: one variable per distinct call (ABSTRACT-PURE-CALLS)
-    (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
-      (when vars
-        (setq a a2 b b2 fields (append fields vars)
-              assume (if assume (if same `(and ,assume ,same) assume) same))))
-    (with-prover (fields reg-width slots isa)
-      (let* ((va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil)))
-             (pre (if assume (blast-bool assume nil) 1)))
-        (miter (logxor 1 (bv-eq va vb)) pre
-               :assume-test assume
-               :sides (lambda () (list (bv-constant (blast a nil nil))
-                                       (let ((*prove-host* t)) (bv-constant (blast b nil nil)))))))))
+    (flet ((attempt (a b fields assume)
+             (with-prover (fields reg-width slots isa)
+               (let* ((va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil)))
+                      (pre (if assume (blast-bool assume nil) 1)))
+                 (miter (logxor 1 (bv-eq va vb)) pre
+                        :assume-test assume
+                        :sides (lambda () (list (bv-constant (blast a nil nil))
+                                                (let ((*prove-host* t)) (bv-constant (blast b nil nil))))))))))
+      (let ((r (attempt a b fields assume)))
+        ;; unsupported, and a pure function the prover does not know is called: again, one variable per
+        ;; distinct call (ABSTRACT-PURE-CALLS); a proof the calls themselves allow stays as it was
+        (if (eq (car r) :unsupported)
+            (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
+              (if vars
+                  (attempt a2 b2 (append fields vars) (if assume (if same `(and ,assume ,same) assume) same))
+                  r))
+            r))))
 
   (defun prove-store-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "as PROVE-SAME for two stores: the same bytes at the same addresses in the same space"

@@ -88,6 +88,15 @@
           (cond ((null x) :false) ((eq x t) :true) ((integerp x) :true) (t :unknown))
           (if (eval x) :true :false))))
 
+  (defvar *sx-state-view* nil
+    "the generic DEFINSN pair's wider view of an instruction, for a pair that binds it (c60c60.lisp): every
+     operand file a class of operands (host.lisp's OPERAND-FILE), a scalar field of the state a slot
+     (*SX-STATE-FIELDS*), DEFCONTROL's places PC and the slot NPC (*SX-CONTROL*), a call of a function whose
+     definition is pure a value (PURE-DEFINITION-P), an exit of the instruction a raise, a rare path's slot
+     a trap condition, and verification by the trap conditions (verify.lisp). A pair that binds it samples
+     that state too (GUEST-SLOTS, OPERAND-FILES under it). Nil, every other reader (a front, a recompiler,
+     the other pairs) keeps the places as the description writes them")
+
   (defvar *sx-state-fields* nil
     "((accessor . slot) ...): the scalar fields of the guest's state that no DEFREGS file or DEFCONTROL names
      (GUEST.LISP's STATE-FIELDS), each read (accessor cpu) as the leaf (:slot slot) and written as that place")
@@ -322,9 +331,10 @@
            ;; a call that may have an effect (a host function such as a
            ;; memory write, or any function that is neither CL's nor the core
            ;; vocabulary's) is recorded as a write, so it is never dropped
-           ;; a call that is given the state (CPU) reads it through it whatever its definition: an effect too
-           (when (or (effectful-p (car form))
-                     (and (consp call) (some (lambda (a) (and (symbolp a) (string= (symbol-name a) "CPU"))) (cdr call))))
+           ;; a call that is given the state (CPU) may read it through it: its definition does not make it a value
+           (when (if (and (consp call) (some (lambda (a) (and (symbolp a) (string= (symbol-name a) "CPU"))) (cdr call)))
+                     (effectful-by-name-p (car form))
+                     (effectful-p (car form)))
              (let ((c (core:find-call (car form))))
                (when c
                  (let ((written (core:call-writes-slots c)))
@@ -532,17 +542,24 @@
                         (not (host-function-p (car x)))
                         (pure-definition-p (car x))))))))
 
-  (defun effectful-p (f)
+  (defun effectful-by-name-p (f)
+    "may a call of F have an effect, from what F is (a host function, the effectful vocabulary, any
+     function outside CL and the core vocabulary), its definition not read"
     (and (symbolp f) (not (keywordp f)) (not (member f *pure-fns*))
-         (not (and (not (core:find-call f))
-                   (let ((p (symbol-package f)))
-                     (not (and p (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=))))
-                   (pure-definition-p f)))
          (or (core:find-call f)
              (member (symbol-name f) *effectful-vocabulary* :test #'string=)
              (let ((p (symbol-package f)))
                (not (and p (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=)
                          (not (host-function-p f))))))))
+
+  (defun effectful-p (f)
+    "may a call of F have an effect: EFFECTFUL-BY-NAME-P, unless, under *SX-STATE-VIEW*, F is a function of
+     the description (no host function, none of isel's own: TRAP-COND is a marker whose body does nothing)
+     whose definition is pure (PURE-DEFINITION-P)"
+    (and (effectful-by-name-p f)
+         (not (and *sx-state-view* (not (core:find-call f))
+                   (not (eq (symbol-package f) (find-package :isel)))
+                   (pure-definition-p f)))))
 
   (defun host-function-p (f)
     (member f core::*ctil-hosts* :key #'car))
@@ -634,7 +651,7 @@
   (defun instruction-exit-p (x)
     "is X a RETURN-FROM of a block the instruction's body does not make (*SX-OWN-BLOCKS*): the instruction ends
      there (the CDC 6600's error exit ends its step so), what it wrote before kept"
-    (and (consp x) (eq (car x) 'return-from) (consp (cdr x)) (not (member (second x) *sx-own-blocks*))))
+    (and *sx-state-view* (consp x) (eq (car x) 'return-from) (consp (cdr x)) (not (member (second x) *sx-own-blocks*))))
 
   (defun trap-record-p (y)
     "is Y a write a raise records before it raises: a SETF, a memory write, or such writes under a test (the
@@ -662,7 +679,9 @@
              (instruction-exit-p x)
              (and (eq (car x) 'progn) (cdr x)
                   (trap-raise-p (car (last x)))
-                  (every #'trap-record-p (butlast (cdr x)))))))
+                  ;; the writes before: under *SX-STATE-VIEW* any a raise records (TRAP-RECORD-P), else SETFs
+                  (every (if *sx-state-view* #'trap-record-p (lambda (y) (and (consp y) (eq (car y) 'setf))))
+                         (butlast (cdr x)))))))
 
   (defun trap-cond (test)
     "a marker: symexec records the call (with TEST over the instruction's
@@ -698,7 +717,7 @@
   (defun symexec-traps (forms)
     "what the canonical FORMS write when no trap condition holds (SYMEXEC of
      SPLIT-TRAPS), latest first, and their trap conditions in order"
-    (let ((w (let ((*sx-rare-traps* t)) (symexec (split-traps forms)))))
+    (let ((w (let ((*sx-rare-traps* *sx-state-view*)) (symexec (split-traps forms)))))
       (values (remove-if (lambda (x) (equal (car x) '(:effect trap-cond))) w)
               (loop for x in (reverse w)
                     when (equal (car x) '(:effect trap-cond))

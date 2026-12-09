@@ -65,10 +65,13 @@
 
   (defun operand-file (name isa)
     "ISA's register file NAME when it is a class of operands besides the GPRs: a file with storage of its own,
-     not the :gpr file (the :fpr file, or one of no role: the CDC 6600's A and B), else nil"
+     not the :gpr file (the :fpr file; under *SX-STATE-VIEW* also one of no role: the CDC 6600's A and B),
+     else nil"
     (let ((f (and isa (core::find-regs isa nil)
                   (find name (core::find-regs isa nil) :key #'core::rf-name))))
-      (and f (not (eq (core::rf-role f) :gpr)) (not (core::rf-view-p f)) f)))
+      (and f (not (eq (core::rf-role f) :gpr)) (not (core::rf-view-p f))
+           (or *sx-state-view* (eq (core::rf-role f) :fpr))
+           f)))
 
   (defun operand-files (isa)
     "the names of ISA's operand files besides the GPRs (OPERAND-FILE), in DEFREGS order"

@@ -127,8 +127,10 @@
                                         (normal-cover-strategy
                                          (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
                     (push (list (insn-name insn) cost plan dest guards traps) out))))
-              ;; an instruction of two or more results: a host instruction that makes them all
-              (unless e
+              ;; an instruction of two or more results: a host instruction that makes them all, for a pair
+              ;; that reads its instructions whole (*SX-STATE-VIEW*; its printer and verification take the
+              ;; plans of every result)
+              (when (and (not e) *sx-state-view*)
                 (multiple-value-bind (ws traps) (insn-results insn)
                   (when ws
                     (let ((*uwidth-leaf* (cond ((functionp uwidth) (funcall uwidth insn))

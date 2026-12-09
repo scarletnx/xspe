@@ -228,10 +228,12 @@
   (defun guest-writes (insn assume &key traps)
     "what INSN writes (symexec of its canonical body) under the field values
      ASSUME, latest first; with TRAPS, SYMEXEC-TRAPS's: the writes when no
-     trap condition holds, and those conditions. A scalar field of the state (STATE-FIELDS) is a slot"
+     trap condition holds, and those conditions. Under *SX-STATE-VIEW* a scalar field of the state
+     (STATE-FIELDS) is a slot and DEFCONTROL's places are PC and the slot NPC"
     (let* ((*assume* assume)
-           (*sx-state-fields* (mapcar (lambda (f) (cons (first f) (second f))) (state-fields (insn-isa insn))))
-           (ctrl (find-control (insn-isa insn) nil))
+           (view *sx-state-view*)
+           (*sx-state-fields* (and view (mapcar (lambda (f) (cons (first f) (second f))) (state-fields (insn-isa insn)))))
+           (ctrl (and view (find-control (insn-isa insn) nil)))
            (*sx-control* (and ctrl (consp (getf ctrl :pc)) (consp (getf ctrl :npc))
                               (cons (getf ctrl :pc) (getf ctrl :npc)))))
       (if traps (symexec-traps (insn-canon insn)) (symexec (insn-canon insn)))))

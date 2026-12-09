@@ -12,34 +12,39 @@
   (export '(c60-c60-tilings verify-c60 print-c60-c60))
 
   (defun c60-c60-tilings (guest host)
-    (insn-pair-tilings guest (c60-host host) :uwidth t))
+    ;; the pair reads the 6600 whole: its A and B files, RA and FL, the jumps' next pc, its floating point
+    ;; (symexec.lisp's *SX-STATE-VIEW*), here and in VERIFY-C60 and PRINT-C60-C60
+    (let ((*sx-state-view* t))
+      (insn-pair-tilings guest (c60-host host) :uwidth t)))
 
   (defun verify-c60 (guest host name plan dest traps samples)
-    (verify-insn-pair guest (c60-host host) name plan dest traps samples :files (operand-files guest)
-                      :slots (guest-slots guest)))
+    (let ((*sx-state-view* t))
+      (verify-insn-pair guest (c60-host host) name plan dest traps samples :files (operand-files guest)
+                        :slots (guest-slots guest))))
 
   (defun print-c60-c60 (guest host &optional (samples 0))
     "every plan of GUEST on HOST (model ISAs), verified on SAMPLES random inputs and proved"
-    (let* ((ts (c60-c60-tilings guest host)) (*print-pretty* nil)
-           (proofs (prove-insn-pair guest (c60-host host) ts)))
-      (format t "~(~A -> ~A~): ~D ~(~A~) tiles (prices: the 6600's unit times)~%"
-              guest host (length (c60-tiles host)) host)
-      (dolist (x ts)
-        (when (second x)
-          (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ verified ~A~] ~(~A~)~%"
-                  (first x) (second x)
-                  ;; an instruction of several results: each one's plan, one host instruction for all
-                  (if (eq (fourth x) :writes)
-                      (loop for (tg . p) in (cdr (third x)) append (cons tg (plan-ssa p)))
-                      (plan-ssa (third x)))
-                  (fifth x)
-                  (and (> samples 0)
-                       (format nil "~D/~D" (verify-c60 guest host (first x) (third x) (fourth x) (sixth x) samples)
-                               samples))
-                  (second (find (first x) proofs :key #'first)))))
-      (format t "~(~A~): ~D instructions with results (X, A or B registers, or a store), ~D covered~%"
-              guest (length ts) (count-if #'second ts))
-      (format t "not covered:~{ ~(~A~)~}~%" (mapcar #'first (remove-if #'second ts)))
-      (format t "~D others: no results to cover~{ ~(~A~)~}~%"
-              (count-if-not (lambda (i) (find (insn-name i) ts :key #'first)) (isa-insn-list guest))
-              (mapcar #'insn-name (remove-if (lambda (i) (find (insn-name i) ts :key #'first)) (isa-insn-list guest)))))))
+    (let ((*sx-state-view* t))
+      (let* ((ts (c60-c60-tilings guest host)) (*print-pretty* nil)
+             (proofs (prove-insn-pair guest (c60-host host) ts)))
+        (format t "~(~A -> ~A~): ~D ~(~A~) tiles (prices: the 6600's unit times)~%"
+                guest host (length (c60-tiles host)) host)
+        (dolist (x ts)
+          (when (second x)
+            (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ verified ~A~] ~(~A~)~%"
+                    (first x) (second x)
+                    ;; an instruction of several results: each one's plan, one host instruction for all
+                    (if (eq (fourth x) :writes)
+                        (loop for (tg . p) in (cdr (third x)) append (cons tg (plan-ssa p)))
+                        (plan-ssa (third x)))
+                    (fifth x)
+                    (and (> samples 0)
+                         (format nil "~D/~D" (verify-c60 guest host (first x) (third x) (fourth x) (sixth x) samples)
+                                 samples))
+                    (second (find (first x) proofs :key #'first)))))
+        (format t "~(~A~): ~D instructions with results (X, A or B registers, or a store), ~D covered~%"
+                guest (length ts) (count-if #'second ts))
+        (format t "not covered:~{ ~(~A~)~}~%" (mapcar #'first (remove-if #'second ts)))
+        (format t "~D others: no results to cover~{ ~(~A~)~}~%"
+                (count-if-not (lambda (i) (find (insn-name i) ts :key #'first)) (isa-insn-list guest))
+                (mapcar #'insn-name (remove-if (lambda (i) (find (insn-name i) ts :key #'first)) (isa-insn-list guest))))))))
