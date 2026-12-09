@@ -10,7 +10,8 @@ same stream sent by us. None of these is a ctest: each runs on a phone over adb.
 | `ubwcvk.c` | where the phone's own Vulkan driver puts a UBWC buffer's planes: it writes random bytes, reads them back, and counts the written bytes in each region `ubwc.lisp` computes |
 | `tucap.c` | Mesa's turnip opened through its `HMI` symbol (no system loader): a buffer copied into an image and an image cleared, read back; with `FD_RD_DUMP=full` turnip writes its command streams as `.rd` files |
 | `tucomp.c` with `tucomp.comp` | turnip's compute dispatch (a storage buffer, 3 I + 7 into word I), read back; with `FD_RD_DUMP=full` its stream and the shader's ir3: the CS state, the bindless descriptor, `CP_EXEC_CS` |
-| `tuhal.h` | what `tucap.c` and `tucomp.c` share: turnip opened as the HAL module, the device and its queue, buffers |
+| `tudraw.c` with `tudraw.vert`, `tudraw.frag` | turnip's draw: a full-target quad, a colour per vertex times a 2x2 texture sampled nearest, into an RGBA8 target, read back at each quadrant and the texture as held; with `FD_RD_DUMP=enable,full` its stream (`CP_DRAW_INDX_OFFSET`, the draw's state groups, its bindless descriptors). On the 830 (09/12, Mesa 26.3.1) turnip samples a UBWC texture as 0 when it renders in sysmem (its default for a small target): `TU_DEBUG=sysmem,noubwc` and `gmem` pass, and Qualcomm's own driver passes, so the capture is taken with `TU_DEBUG=sysmem,noubwc` |
+| `tuhal.h` | what `tucap.c`, `tucomp.c` and `tudraw.c` share: turnip opened as the HAL module, the device and its queue, buffers |
 | `kgslblit.c` | the C prototype of the writer: a stream sent through KGSL with no Vulkan driver, read back by the phone's Vulkan |
 | `android-aarch64.cross` | meson's cross file for Mesa with the NDK (`@NDK_BIN@`: the NDK's `toolchains/llvm/prebuilt/linux-x86_64/bin`) |
 | `../ahbcheck.c` with `../presentrun.lisp` | the writer itself on the phone ("The raw present" in `src/isa/adreno/README.md`) |
@@ -45,9 +46,12 @@ CC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
 $CC -std=gnu23 -O2 tucap.c -ldl -o tucap
 $CC -std=gnu23 -O2 tucomp.c -ldl -o tucomp
 $NDK/shader-tools/linux-x86_64/glslc -o tucomp.spv tucomp.comp
-adb push tucap tucomp tucomp.spv /path/mesa-android/src/freedreno/vulkan/libvulkan_freedreno.so libc++_shared.so /data/local/tmp/tu/
+$CC -std=gnu23 -O2 tudraw.c -ldl -o tudraw
+$NDK/shader-tools/linux-x86_64/glslc -o tudraw.vert.spv tudraw.vert && $NDK/shader-tools/linux-x86_64/glslc -o tudraw.frag.spv tudraw.frag
+adb push tucap tucomp tucomp.spv tudraw tudraw.vert.spv tudraw.frag.spv /path/mesa-android/src/freedreno/vulkan/libvulkan_freedreno.so libc++_shared.so /data/local/tmp/tu/
 adb shell 'cd /data/local/tmp/tu && LD_LIBRARY_PATH=. FD_RD_DUMP=full FD_RD_DUMP_PATH=/data/local/tmp/tu ./tucap ./libvulkan_freedreno.so 256 64'
 adb shell 'cd /data/local/tmp/tu && LD_LIBRARY_PATH=. FD_RD_DUMP=full FD_RD_DUMP_PATH=/data/local/tmp/tu/comp ./tucomp ./tucomp.spv ./libvulkan_freedreno.so 4'
+adb shell 'cd /data/local/tmp/tu && LD_LIBRARY_PATH=. TU_DEBUG=sysmem,noubwc FD_RD_DUMP=enable,full FD_RD_DUMP_PATH=/data/local/tmp/tu/draw ./tudraw tudraw.vert.spv tudraw.frag.spv ./libvulkan_freedreno.so 64 64'
 adb pull /data/local/tmp/tu/ .
 /path/mesa-tools/src/freedreno/decode/cffdump --no-color tu/*.rd > decode.txt
 ```
