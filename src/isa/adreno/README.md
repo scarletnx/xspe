@@ -470,6 +470,41 @@ adb -s $PHONE push computerun /data/local/tmp/ && adb -s $PHONE shell /data/loca
 On the POCO F8 Pro (09/12) every word is right at 1, 4, 64, 1024 and 16384 workgroups (64 to 1048576 invocations),
 read back through the buffer's own KGSL mapping.
 
+## grv on the Adreno
+
+`src/isel/grvadreno.lisp` lowers a grv graph (src/isel/grv.lisp: the RSX's programs as rsxgrv.lisp makes them,
+SX's shaders) to an ir3 compute program, as `grvi915.lisp` lowers one to gen 9's EU; `compute.lisp` dispatches it.
+
+| Piece | File | What |
+|---|---|---|
+| forms | `src/isel/ir3forms.lisp`, `src/isel/ir3.lisp` | ir3's integer ALU instructions at 32 bits as tiles (alu.lisp's semantics), the host table `:ir3-scalar` |
+| plans | `cmake/grvadreno.lisp` | grvrules.lisp proves each kind's form and the two-node fusions by SAT, once a build; the kinds ir3 has no form of (division, popcnt, clz) are grvexp.lisp's expansions |
+| back end | `src/isel/grvadreno.lisp` | a component per value, sources in the forms ir3 takes, the latencies and (sy)/(ss) by a scoreboard, γ as sel.b32 or a branch, θ as a loop, ldib/stib/atomic on bindless UAVs, the barrier |
+| guest | `ir3exec.lisp` | a work group's 64 fibers in lockstep by the instructions' semantics: the reference without a device |
+| kernels | `tests/grv/kernels.lisp` | gen 9's kernels, shared: division, loops, branches, the order of loads and stores, atomics and a barrier |
+
+Not yet: images (kernel 3 is refused, said) and the float kinds, which wait for the float model of a host that
+flushes f32 denormals (Liz's (a), 09/12): until then a graph of one is refused.
+
+What the device showed (09/12, the F8):
+
+| Fact | Value |
+|---|---|
+| `atomic.b.add`'s first source | a pair: `.x` gets the old value, `.y` is the value added (Mesa's `emit_intrinsic_atomic_ssbo`) |
+| `SP_CS_INSTR_SIZE` | 16 instructions a unit: a program of 786 cut at 32 a unit ran half and wrote nothing |
+| shared registers `r48`-`r55` | never written by the program: the group id read where the hardware put it |
+
+`adreno_grv_a610` and `_a830` run the kernels on the guest; on a device:
+
+```
+ninja -C build adreno_grvkdev_a830
+$CC -std=gnu23 -O1 -w -DCTIL_PREFIX=kit '-DCTIL_ENV_PREFIX="KIT_"' -I$R/common -I$R/unix -I$R/adreno \
+  build/tests/adreno_grvkdev_a830.c $R/unix/unix.c $R/unix/media.c $R/adreno/adreno.c -lm -o grvkdev
+adb -s $PHONE push grvkdev /data/local/tmp/ && adb -s $PHONE shell /data/local/tmp/grvkdev
+```
+
+On the POCO F8 Pro (09/12): "grvkdev: PASS", every word of kernels 1, 2, 4 and 5 Lisp's, over 37 to 200 lanes.
+
 ## The models
 
 `-DXSPE_ADRENO_MODEL=<model>` picks `model/<model>.lisp` (a610 by default). A model is the chip the

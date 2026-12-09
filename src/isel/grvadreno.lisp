@@ -1,0 +1,908 @@
+;;;; grvadreno.lisp - the Adreno back end of grv: a graph of grv.lisp lowered to an ir3 compute program, by the build's proved tables.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; grvi915.lisp's sibling (read it first: the passes are the same). What the kit's build decides:
+;;;; grvrules.lisp proves each node kind's ir3 form and the two-node fusions on the :ir3-scalar host
+;;;; (src/isel/ir3.lisp; cmake/grvadreno.lisp writes them), and DEFINE-GRVADRENO-PLANS turns that file into
+;;;; GRVADRENO-EMIT-KIND and the fusions' switches. What the run time does, in linear passes over the graph:
+;;;;
+;;;;   1. the structures' outputs (an OUT node for each γ and θ value), dead nodes, uniform values (grv.lisp);
+;;;;   2. fusion: each node tried against the fusions of its kind; an inner node only the fusion reads is
+;;;;      not emitted;
+;;;;   3. positions and last uses (a walk in emission order; a value read in a loop lives to its end);
+;;;;   4. the same walk again: a full register component per value by linear scan, the instructions written
+;;;;      by ir3-encode (src/isa/adreno/ir3.lisp's leaves, Mesa's ir3 description).
+;;;;
+;;;; ir3 runs each invocation as a fiber of a wave (SIMT): an instruction is one lane's, so there is no scalar
+;;;; and vector class as on the EU; every value is one 32-bit component (r0.x .. r47.w). A bool is a
+;;;; component of 0 or 1 (cmps writes them; sel.b32 tests one). Reserved: r0.x .. r0.z the invocation's local
+;;;; id (SP_CS_WIE_CNTL_0's LOCALIDREGID), r48.x .. r48.z the work group's id: shared registers, read here and
+;;;; never written (a write reaches a later read only after (ss): src/isa/adreno/README.md, "The raw compute
+;;;; dispatch"). A parameter word K is the constant c[K] (src/isa/adreno/compute.lisp loads them).
+;;;;
+;;;; Sources: a cat2 instruction's are a register, a constant c[K], or an 11-bit immediate (the second
+;;;; source alone: a commutative form's sources swapped, else the value moved to a temporary); a cat3
+;;;; instruction's are registers (its second can be nothing else; the others are moved too). A constant past
+;;;; 11 bits is a mov of its 32 bits.
+;;;;
+;;;; Latency (Mesa's ir3_legalize.c and ir3_delay.c, kept simple): an ALU result is read three cycles after
+;;;; its instruction at the soonest, a predicate (p0.x) by a branch six; nops fill the gap ((rptN)nop). A load's
+;;;; or an atomic's result is read under (sy); a register a pending load, store or atomic reads is written
+;;;; under (ss)(sy). Each is a scoreboard of components, in cycles.
+;;;;
+;;;; Control flow: a γ is sel.b32 when its arms are a few nodes without effects and it carries no state, else
+;;;; br !p0.x to its else arm, a jump over it at the then arm's end, (jp) at both joins; a θ is a loop whose br
+;;;; p0.x goes back while its predicate holds, (jp) at its top and after it. Its values live in one component
+;;;; each from before the loop to their last use; a γ's outputs in one component written at each arm's end.
+;;;; BRANCHSTACK (SP_CS_CNTL_0) is the deepest nesting.
+;;;;
+;;;; Memory: binding B's dword at byte address A is element A / 4 of UAV B of bindless base 0 (a descriptor of
+;;;; 32-bit elements a binding: compute.lisp's ADRENO-BUFFER-DESCRIPTOR): ldib.b, stib.b, atomic.b.add (its first
+;;;; source a pair: the old value's register, then the value added). A barrier is fence.g.r.w then bar, as Mesa writes a workgroup
+;;;; barrier. Images are not written yet: refused (why 5).
+;;;;
+;;;;   (grvadreno-compile)  the graph made (roots given) -> the program's instructions in *AD-CODE*, or 0
+;;;;                        (*GRVADRENO-WHY* says why); *AD-FOOTPRINT* its full registers, *AD-STACK* its
+;;;;                        branch stack
+
+(in-package :isel)
+
+;;; ---- build time: the plans file's form
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ad-leaf-fields-at (name fields)
+    "check that ir3 leaf NAME has FIELDS ((name low high) ...) where the emitters put them"
+    (let ((leaf (isa.adreno:ir3-leaf name)))
+      (dolist (f fields name)
+        (let ((g (find (first f) (isa.adreno:ir3-leaf-fields leaf) :key #'first :test #'string=)))
+          (unless (and g (= (second g) (second f)) (= (third g) (third f)))
+            (error "grvadreno: ~A's field ~A is not at ~D..~D (gen/ir3.lisp)" name (first f) (second f) (third f)))))))
+
+  (defun ad-form-word (op)
+    "the fixed word of form OP (ir3.lisp's tile) and its category: 2 a cat2 of two sources, 1 a cat2 of one,
+     3 a cat3 (sources all registers)"
+    (destructuring-bind (name cond) (ir3-tile-emit op)
+      (let* ((leaf (isa.adreno:ir3-leaf name))
+             (chain (isa.adreno::ir3-leaf-prop leaf :chain))
+             (cat3 (member "#instruction-cat3" chain :test #'string=))
+             (one (member "#instruction-cat2-1src" chain :test #'string=)))
+        (if cat3
+            (progn (ad-leaf-fields-at name '(("DST" 32 39) ("SRC1" 0 12) ("SRC2" 47 54) ("SRC3" 16 28)))
+                   (list (isa.adreno:ir3-encode-ct name) 3))
+            (progn (ad-leaf-fields-at name '(("DST" 32 39) ("SRC1" 0 15) ("FULL" 52 52)))
+                   (unless one (ad-leaf-fields-at name '(("SRC2" 16 31))))
+                   (list (if cond
+                             (isa.adreno:ir3-encode-ct name :full 1 :cond cond)
+                             (isa.adreno:ir3-encode-ct name :full 1))
+                         (if one 1 2)))))))
+
+  (defun ad-commutative-p (op)
+    (member (first (ir3-tile-emit op)) '("add.u" "and.b" "or.b" "xor.b" "min.u" "max.u" "min.s" "max.s") :test #'string=))
+
+  (defun ad-ref-form (spec bind)
+    "an operand of a plan: a leaf (BIND gives its node's form) or (:const n) -> the form of its ref"
+    (cond ((integerp spec) (funcall bind spec))
+          ((and (consp spec) (eq (car spec) :const)) `(logior #x100000000 ,(second spec)))
+          (t (error "grvadreno: a plan of more than one form (~S): ir3.lisp's forms give none yet" spec))))
+
+  (defun ad-emit-call (plan x bind)
+    (destructuring-bind (word cat) (ad-form-word (first plan))
+      (let ((refs (mapcar (lambda (s) (ad-ref-form s bind)) (rest plan))))
+        `(ad-form ,word ,cat ,(if (ad-commutative-p (first plan)) 1 0) ,x ,(or (first refs) 0) ,(or (second refs) 0)
+                  ,(or (third refs) 0)))))
+
+  (defun ad-pattern-tests (p x)
+    "the tests of fusion pattern P on node X, and the leaves' forms -> (values tests leaves inner-form)"
+    (let ((tests nil) (leaves nil) (inner nil))
+      (loop for o in (rest p) for i from 0
+            do (let ((at `(grv-arg-of ,x ,i)))
+                 (cond ((consp o)
+                        (if (eq (car o) :const)
+                            (push `(and (grv-const-p ,at) (= (grv-imm-of ,at) ,(second o))) tests)
+                            (progn
+                              (setq inner at)
+                              (push `(= (aref *grv-kind* ,at) ,(grv-kind-number (first o))) tests)
+                              (loop for o2 in (rest o) for j from 0
+                                    do (let ((at2 `(grv-arg-of ,at ,j)))
+                                         (cond ((and (consp o2) (eq (car o2) :const))
+                                                (push `(and (grv-const-p ,at2) (= (grv-imm-of ,at2) ,(second o2))) tests))
+                                               ((assoc o2 leaves) (push `(= ,at2 ,(cdr (assoc o2 leaves))) tests))
+                                               (t (setq leaves (acons o2 at2 leaves)))))))))
+                       ((assoc o leaves) (push `(= ,at ,(cdr (assoc o leaves))) tests))
+                       (t (setq leaves (acons o at leaves))))))
+      (values (nreverse tests) leaves inner))))
+
+(defmacro define-grvadreno-plans (host kinds fusions &optional expand)
+  "the back end's switches from grvrules.lisp's plans (the file cmake/grvadreno.lisp writes); EXPAND the kinds of
+   no form that grvexp.lisp expands (division, popcnt, clz); a kind of no plan and no expansion has no form here
+   (the back end's own: mul; else refused)"
+  (declare (ignore host))
+  `(progn
+     (defparameter *grvadreno-expanded* (grv-expand-set ,@expand) "the kinds the back end has expanded")
+     (defun grvadreno-emit-kind (x)
+       "node X by its kind's form -> 1, or 0: no form"
+       (declare (type u32 x))
+       (let ((k (aref *grv-kind* x)))
+         (declare (type u32 k))
+         (cond ,@(loop for (name cost plan) in kinds
+                       when plan
+                         collect `((= k ,(grv-kind-number name))
+                                   ,(ad-emit-call plan 'x (lambda (n) `(grv-arg-of x ,n)))
+                                   1))
+               (t 0))))
+     (defun grvadreno-fuse-match (x)
+       "the fusion (its number + 1) whose pattern node X is the root of, or 0"
+       (declare (type u32 x))
+       (let ((k (aref *grv-kind* x)))
+         (declare (type u32 k))
+         (cond ,@(loop for (p cost plan) in fusions for i from 1
+                       collect `((and (= k ,(grv-kind-number (first p))) ,@(nth-value 0 (ad-pattern-tests p 'x))) ,i))
+               (t 0))))
+     (defun grvadreno-fuse-inner (x n)
+       (declare (type u32 x n))
+       (cond ,@(loop for (p cost plan) in fusions for i from 1
+                     collect `((= n ,i) ,(nth-value 2 (ad-pattern-tests p 'x))))
+             (t 0)))
+     (defun grvadreno-fuse-emit (x n)
+       (declare (type u32 x n))
+       (cond ,@(loop for (p cost plan) in fusions for i from 1
+                     collect (let ((leaves (nth-value 1 (ad-pattern-tests p 'x))))
+                               `((= n ,i) ,(ad-emit-call plan 'x (lambda (l) (cdr (assoc l leaves)))))))
+             (t nil))
+       nil)
+     (defun grvadreno-fuse-leaf (x n k)
+       (declare (type u32 x n k))
+       (cond ,@(loop for (p cost plan) in fusions for i from 1
+                     collect (let ((leaves (nth-value 1 (ad-pattern-tests p 'x))))
+                               `((= n ,i) (cond ,@(loop for (l . f) in leaves collect `((= k ,l) ,f)) (t +grv-none+)))))
+             (t +grv-none+)))))
+
+;;; ---- the run time's state
+
+(defconstant +ad-max-instr+ 8192 "the program's words at most")
+(defconstant +ad-comps+ 192 "r0.x .. r47.w")
+(defconstant +ad-p0+ #xf8 "p0.x")
+(defconstant +ad-wgid+ #xc0 "r48.x: the work group's id")
+
+(declaim (type (simple-array (unsigned-byte 8) (65536)) *ad-absorbed*)
+         (type (simple-array (unsigned-byte 16) (65536)) *ad-fuse* *ad-uses*)
+         (type (simple-array (unsigned-byte 32) (65536)) *ad-reg* *ad-pos* *ad-end* *ad-alias* *ad-out-at* *ad-outs-tab*)
+         (type (simple-array (unsigned-byte 8) (256)) *ad-slot* *ad-sy* *ad-war*)
+         (type (simple-array (unsigned-byte 32) (256)) *ad-ready*)
+         (type (simple-array (unsigned-byte 32) (1024)) *ad-act*)
+         (type (simple-array (unsigned-byte 64) (8192)) *ad-code*)
+         (type u32 *ad-mode* *ad-p* *ad-pc* *ad-cycle* *ad-nact* *ad-why* *ad-nouts* *ad-flags* *ad-depth* *ad-stack*
+               *ad-footprint* *ad-maxcomp*))
+(defvar *ad-absorbed* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *ad-fuse* (make-array 65536 :element-type '(unsigned-byte 16) :initial-element 0))
+(defvar *ad-uses* (make-array 65536 :element-type '(unsigned-byte 16) :initial-element 0))
+(defvar *ad-reg* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0) "a value's component")
+(defvar *ad-pos* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *ad-end* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0) "its last use")
+(defvar *ad-alias* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0)
+  "the node whose component a value is: a θ's argument its output's; else itself")
+(defvar *ad-out-at* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *ad-outs-tab* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *ad-slot* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "1: the component is taken")
+(defvar *ad-sy* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "1: a pending load writes it")
+(defvar *ad-war* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "1: a pending memory op reads it")
+(defvar *ad-ready* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) "the cycle it may be read at")
+(defvar *ad-act* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0) "the values in components")
+(defvar *ad-code* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0) "the program's words")
+(declaim (type (simple-array (unsigned-byte 32) (64)) *ad-tmps*))
+(defvar *ad-tmps* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+  "a θ's next values that are arguments, copied first")
+(defparameter *ad-nouts* 0)
+(defparameter *ad-mode* 0 "0 the walk that numbers, 1 the walk that writes")
+(defparameter *ad-p* 0 "the position")
+(defparameter *ad-pc* 0 "the next instruction")
+(defparameter *ad-cycle* 0 "the next instruction's cycle")
+(defparameter *ad-nact* 0)
+(defparameter *ad-flags* 0 "the sync flags the next instruction takes: 1 (sy), 2 (ss), 4 (jp)")
+(defparameter *ad-depth* 0)
+(defparameter *ad-stack* 0 "the deepest nesting of branches")
+(defparameter *ad-footprint* 1 "full registers the program uses")
+(defparameter *ad-maxcomp* 2)
+(defparameter *ad-why* 0 "0, or why the graph was not lowered: 1 a kind with no form, 2 registers, 3 the program's
+  size, 4 the graph's capacity, 5 a node kind the back end does not take")
+(defparameter *grvadreno-why* 0)
+(defparameter *grvadreno-why-kind* 0 "why 1: the kind of node no ir3 form lowers")
+
+;; a work group of 64 invocations (src/isa/adreno/compute.lisp's dispatch)
+(setq *grv-group-log2* 6)
+
+(defun ad-refuse (why) (declare (type u32 why)) (when (= *ad-why* 0) (setq *ad-why* why)) nil)
+
+(defmacro ad-k (name) `(grv-kind ,name))
+
+;;; ---- 1. the structures' outputs (grvi915.lisp's BE-OUTS)
+
+(defun ad-out-type (g k)
+  (declare (type u32 g k))
+  (if (= (aref *grv-kind* g) (ad-k "gamma"))
+      (aref *grv-type* (grv-result (logand (aref *grv-imm* g) #xFFFF) k))
+      (aref *grv-type* (grv-arg-of g k))))
+
+(defun ad-out (g k)
+  (declare (type u32 g k))
+  (aref *ad-outs-tab* (+ (aref *ad-out-at* g) k)))
+
+(defun ad-outs ()
+  "every live γ's and θ's outputs as OUT nodes, live; each θ argument's alias its output"
+  (let ((n *grv-n*))
+    (declare (type u32 n))
+    (setq *ad-nouts* 0)
+    (dotimes (x n) (setf (aref *ad-alias* x) x))
+    (dotimes (g n)
+      (when (and (grv-live-p g) (or (= (aref *grv-kind* g) (ad-k "gamma")) (= (aref *grv-kind* g) (ad-k "theta"))))
+        (let ((nv (if (= (aref *grv-kind* g) (ad-k "gamma"))
+                      (aref *grv-rg-nres* (logand (aref *grv-imm* g) #xFFFF))
+                      (aref *grv-nargs* g)))
+              (cur *grv-cur*))
+          (declare (type u32 nv cur))
+          (setq *grv-cur* (aref *grv-region* g))
+          (when (> (+ *ad-nouts* nv) 65536) (ad-refuse 4) (setq nv 0))
+          (setf (aref *ad-out-at* g) *ad-nouts*)
+          (dotimes (k nv)
+            (let ((o (grv-out g k (ad-out-type g k))))
+              (declare (type u32 o))
+              (setf (aref *ad-outs-tab* (+ *ad-nouts* k)) o)
+              (setf (aref *grv-flags* o) (logior (aref *grv-flags* o) +grv-live+))))
+          (setq *ad-nouts* (+ *ad-nouts* nv))
+          (setq *grv-cur* cur))))
+    (dotimes (x *grv-n*)
+      (when (>= x n) (setf (aref *ad-alias* x) x))
+      ;; an atomic's old values are its own component
+      (when (and (= (aref *grv-kind* x) (ad-k "out")) (= (aref *grv-kind* (grv-arg-of x 0)) (ad-k "atomic-add"))
+                 (= (grv-imm-of x) 0))
+        (setf (aref *ad-alias* x) (grv-arg-of x 0)))
+      (when (= (aref *grv-kind* x) (ad-k "arg"))
+        (let* ((r (logand (ash (aref *grv-imm* x) -16) #xFFFF)) (th (aref *grv-rg-owner* r)))
+          (declare (type u32 r th))
+          (unless (= th +grv-none+)
+            (setf (aref *ad-alias* x) (ad-out th (logand (aref *grv-imm* x) #xFFFF)))))))
+    (when (= *grv-full* 1) (ad-refuse 4))
+    nil))
+
+;;; ---- 2. fusion
+
+(defun ad-fuse ()
+  (dotimes (x *grv-n*) (setf (aref *ad-uses* x) 0 (aref *ad-absorbed* x) 0 (aref *ad-fuse* x) 0))
+  (dotimes (x *grv-n*)
+    (when (grv-live-p x)
+      (dotimes (k (if (= (aref *grv-kind-weak* (aref *grv-kind* x)) 1) (min 1 (aref *grv-nargs* x)) (aref *grv-nargs* x)))
+        (let ((o (grv-arg-of x k)))
+          (setf (aref *ad-uses* o) (min 65535 (+ (aref *ad-uses* o) 1)))))))
+  (dotimes (r *grv-nregions*)
+    (dotimes (k (aref *grv-rg-nres* r))
+      (let ((o (grv-result r k))) (setf (aref *ad-uses* o) (min 65535 (+ (aref *ad-uses* o) 1))))))
+  (dotimes (x *grv-n*)
+    (when (grv-live-p x)
+      (let ((f (grvadreno-fuse-match x)))
+        (declare (type u32 f))
+        (when (/= f 0)
+          (setf (aref *ad-fuse* x) f)
+          (let ((in (grvadreno-fuse-inner x f)))
+            (declare (type u32 in))
+            (when (and (= (aref *ad-uses* in) 1) (= (aref *grv-region* in) (aref *grv-region* x)))
+              (setf (aref *ad-absorbed* in) 1)))))))
+  nil)
+
+;;; ---- components
+
+(defun ad-valued-p (x)
+  "1 when node X's value takes a component of its own (not a constant, a parameter, an id, a state; an atomic's
+   tuple has one: its old values, OUT 0's alias)"
+  (declare (type u32 x))
+  (let ((k (aref *grv-kind* x)) (ty (aref *grv-type* x)))
+    (declare (type u32 k ty))
+    (if (and (/= k (ad-k "atomic-add")) (or (= k (ad-k "const")) (= k (ad-k "param")) (= k (ad-k "group-id")) (= k (ad-k "local-id"))
+            (= k (ad-k "arg")) (= ty +grv-state+) (= ty +grv-tuple+)))
+        0 1)))
+
+(defun ad-free-expired ()
+  (let ((j 0))
+    (declare (type u32 j))
+    (dotimes (i *ad-nact*)
+      (let ((x (aref *ad-act* i)))
+        (declare (type u32 x))
+        (if (< (aref *ad-end* x) *ad-p*)
+            (setf (aref *ad-slot* (aref *ad-reg* x)) 0)
+            (progn (setf (aref *ad-act* j) x) (setq j (+ j 1))))))
+    (setq *ad-nact* j))
+  nil)
+
+(defun ad-alloc ()
+  "a free component, from r0.w -> it, or +GRV-NONE+"
+  (let ((c 3))
+    (declare (type u32 c))
+    (loop
+      (when (>= c +ad-comps+) (return +grv-none+))
+      (when (= (aref *ad-slot* c) 0)
+        (setf (aref *ad-slot* c) 1)
+        (when (> c *ad-maxcomp*) (setq *ad-maxcomp* c))
+        (return c))
+      (setq c (+ c 1)))))
+
+(defun ad-def (x)
+  "value X made here: its position (walk 0), its component (walk 1)"
+  (declare (type u32 x))
+  (if (= *ad-mode* 0)
+      (setf (aref *ad-pos* x) *ad-p* (aref *ad-end* x) (max (aref *ad-end* x) *ad-p*))
+      (when (= (ad-valued-p x) 1)
+        (ad-free-expired)
+        (let ((c (ad-alloc)))
+          (declare (type u32 c))
+          (if (or (= c +grv-none+) (>= *ad-nact* 1024))
+              (ad-refuse 2)
+              (setf (aref *ad-reg* x) c (aref *ad-act* *ad-nact*) x *ad-nact* (+ *ad-nact* 1))))))
+  nil)
+
+(defun ad-use (x)
+  (declare (type u32 x))
+  (when (= *ad-mode* 0)
+    (let ((a (aref *ad-alias* x)))
+      (declare (type u32 a))
+      (setf (aref *ad-end* a) (max (aref *ad-end* a) *ad-p*))))
+  nil)
+
+(defun ad-temp ()
+  "a component for one instruction (freed by AD-TEMP-FREE)"
+  (let ((c (ad-alloc)))
+    (declare (type u32 c))
+    (when (= c +grv-none+) (ad-refuse 2) (setq c 3))
+    c))
+
+(defun ad-temp-free (c) (declare (type u32 c)) (setf (aref *ad-slot* c) 0) nil)
+
+;;; ---- the scoreboard and the words
+
+(defun ad-put (word)
+  "WORD at *AD-PC* (walk 1) with the pending sync flags; one cycle"
+  (declare (type u64 word))
+  (when (= *ad-mode* 1)
+    (if (>= *ad-pc* +ad-max-instr+)
+        (ad-refuse 3)
+        (setf (aref *ad-code* *ad-pc*)
+              (logior word (if (/= (logand *ad-flags* 1) 0) (ash 1 60) 0) (if (/= (logand *ad-flags* 2) 0) (ash 1 44) 0)
+                      (if (/= (logand *ad-flags* 4) 0) (ash 1 59) 0)))))
+  (setq *ad-flags* 0 *ad-pc* (+ *ad-pc* 1) *ad-cycle* (+ *ad-cycle* 1))
+  nil)
+
+(defun ad-nops-to (cycle)
+  "nops until CYCLE: (rptN)nop, eight cycles at most each"
+  (declare (type u32 cycle))
+  (loop
+    (when (>= *ad-cycle* cycle) (return))
+    (let ((n (min 8 (- cycle *ad-cycle*))))
+      (declare (type u32 n))
+      (ad-put (isa.adreno:ir3-encode "nop" :repeat (- n 1)))
+      (setq *ad-cycle* (+ *ad-cycle* (- n 1)))))
+  nil)
+
+(defun ad-read (c)
+  "component C read by the next instruction: wait for it, (sy) when a load writes it"
+  (declare (type u32 c))
+  (when (< c 256)
+    (when (= (aref *ad-sy* c) 1)
+      (setq *ad-flags* (logior *ad-flags* 1))
+      (dotimes (i 256) (setf (aref *ad-sy* i) 0)))
+    (ad-nops-to (aref *ad-ready* c)))
+  nil)
+
+(defun ad-write (c delay)
+  "component C written by the next instruction, readable DELAY cycles after it; (ss)(sy) when a pending
+   memory op reads it"
+  (declare (type u32 c delay))
+  (when (< c 256)
+    (when (= (aref *ad-war* c) 1)
+      (setq *ad-flags* (logior *ad-flags* 3))
+      (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0)))
+    (setf (aref *ad-ready* c) (+ *ad-cycle* delay)))
+  nil)
+
+;;; ---- operands
+
+(defun ad-imm-ref-p (ref)
+  "1 when REF is an immediate: a constant node or a value (bit 32)"
+  (declare (type u64 ref))
+  (cond ((>= ref #x200000000) 0)
+        ((or (>= ref #x100000000) (grv-const-p (wrap 32 ref))) 1)
+        (t 0)))
+
+(defun ad-imm-value (ref)
+  (declare (type u64 ref))
+  (if (>= ref #x100000000) (wrap 32 ref) (grv-imm-of (wrap 32 ref))))
+
+(defun ad-imm11-p (v)
+  "1 when V (32 bits) is an 11-bit signed immediate"
+  (declare (type u32 v))
+  (if (or (< v 1024) (>= v #xFFFFFC00)) 1 0))
+
+(defun ad-comp-of (ref)
+  "REF's register component (a value's, an id's), or +GRV-NONE+ (a constant, a parameter)"
+  (declare (type u64 ref))
+  (if (>= ref #x200000000)
+      (wrap 32 ref)
+      (let* ((x (aref *ad-alias* (wrap 32 ref))) (k (aref *grv-kind* x)))
+        (declare (type u32 x k))
+        (cond ((= k (ad-k "local-id")) (min 2 (grv-imm-of x)))
+              ((= k (ad-k "group-id")) (+ +ad-wgid+ (min 2 (grv-imm-of x))))
+              ((or (= k (ad-k "const")) (= k (ad-k "param"))) +grv-none+)
+              (t (aref *ad-reg* x))))))
+
+(defun ad-param-p (ref)
+  (declare (type u64 ref))
+  (if (and (< ref #x100000000) (= (aref *grv-kind* (aref *ad-alias* (wrap 32 ref))) (ad-k "param"))) 1 0))
+
+(defun ad-mov-to (c ref)
+  "component C := REF (an immediate, a parameter or a register)"
+  (declare (type u32 c) (type u64 ref))
+  (cond ((= (ad-imm-ref-p ref) 1)
+         (ad-write c 4)
+         (ad-put (isa.adreno:ir3-encode "mov-immed" :src_type 3 :dst_type 3 :dst c :src (ad-imm-value ref))))
+        ((= (ad-param-p ref) 1)
+         (ad-write c 4)
+         (ad-put (isa.adreno:ir3-encode "mov-const" :src_type 3 :dst_type 3 :dst c :src (grv-imm-of (aref *ad-alias* (wrap 32 ref))))))
+        (t (let ((s (ad-comp-of ref)))
+             (declare (type u32 s))
+             (ad-read s)
+             (ad-write c 4)
+             (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type 3 :dst_type 3 :dst c :src s)))))
+  nil)
+
+(defun ad-src16 (ref imm-ok)
+  "the 16-bit #multisrc of REF for a cat2 source: a register, c[K], or (IMM-OK 1) an 11-bit immediate; the caller
+   moved anything else to a register. Its read waited for"
+  (declare (type u64 ref) (type u32 imm-ok))
+  (cond ((and (= imm-ok 1) (= (ad-imm-ref-p ref) 1))
+         (isa.adreno:ir3-encode "#mulitsrc-immed" :immed (ad-imm-value ref)))
+        ((= (ad-param-p ref) 1)
+         (isa.adreno:ir3-encode "#multisrc-const" :src (grv-imm-of (aref *ad-alias* (wrap 32 ref)))))
+        (t (let ((c (ad-comp-of ref)))
+             (declare (type u32 c))
+             (ad-read c)
+             (isa.adreno:ir3-encode "#multisrc-gpr" :src c)))))
+
+(defun ad-in-reg (ref)
+  "REF as a register: itself, or a temporary it was moved to (bit 33)"
+  (declare (type u64 ref))
+  (if (and (< ref #x200000000) (or (= (ad-imm-ref-p ref) 1) (= (ad-param-p ref) 1)))
+      (let ((t0 (ad-temp)))
+        (declare (type u32 t0))
+        (ad-mov-to t0 ref)
+        (logior #x200000000 t0))
+      ref))
+
+(defun ad-free-tmp (ref old)
+  (declare (type u64 ref old))
+  (unless (= ref old) (ad-temp-free (wrap 32 ref)))
+  nil)
+
+(defun ad-dst (x)
+  "node X's component"
+  (declare (type u32 x))
+  (aref *ad-reg* (aref *ad-alias* x)))
+
+(defun ad-form (word cat comm x r0 r1 r2)
+  "node X by an ir3 form: its fixed WORD, its category CAT (2 a cat2 of two sources, 1 of one, 3 a cat3),
+   COMM 1 when its sources commute, the operands R0 R1 R2"
+  (declare (type u64 word r0 r1 r2) (type u32 cat comm x))
+  (let ((d (ad-dst x)))
+    (declare (type u32 d))
+    (cond
+      ((= cat 3)
+       (let ((a (ad-in-reg r0)) (b (ad-in-reg r1)) (c (ad-in-reg r2)))
+         (declare (type u64 a b c))
+         (let ((ca (ad-comp-of a)) (cb (ad-comp-of b)) (cc (ad-comp-of c)))
+           (declare (type u32 ca cb cc))
+           (ad-read ca) (ad-read cb) (ad-read cc)
+           (ad-write d 4)
+           (ad-put (logior word (ash d 32) (isa.adreno:ir3-encode "#cat3-src-gpr" :src ca) (ash cb 47)
+                           (ash (isa.adreno:ir3-encode "#cat3-src-gpr" :src cc) 16))))
+         (ad-free-tmp c r2) (ad-free-tmp b r1) (ad-free-tmp a r0)))
+      ((= cat 1)
+       (let ((s (ad-src16 r0 0)))
+         (declare (type u64 s))
+         (ad-write d 4)
+         (ad-put (logior word (ash d 32) s))))
+      (t
+       (let ((a r0) (b r1))
+         (declare (type u64 a b))
+         ;; an immediate only second: a commutative form's sources swapped; a 32-bit one in a register
+         (when (and (= (ad-imm-ref-p a) 1) (= (ad-imm-ref-p b) 0) (= comm 1)) (setq a r1 b r0))
+         (let* ((ta (if (= (ad-imm-ref-p a) 1) (ad-in-reg a) a))
+                (tb (if (and (= (ad-imm-ref-p b) 1) (= (ad-imm11-p (ad-imm-value b)) 0)) (ad-in-reg b) b))
+                (s1 (ad-src16 ta 0)) (s2 (ad-src16 tb 1)))
+           (declare (type u64 ta tb s1 s2))
+           (ad-write d 4)
+           (ad-put (logior word (ash d 32) s1 (ash s2 16)))
+           (ad-free-tmp tb b) (ad-free-tmp ta a))))))
+  nil)
+
+(defun ad-mul (x a b)
+  "node X := A * B, 32 bits: mull.u, then madsh.m16 twice (Mesa's ir3_nir_imul.py: the low halves' product,
+   each cross product's low half shifted up 16)"
+  (declare (type u32 x) (type u64 a b))
+  (let* ((ra (ad-in-reg a)) (rb (ad-in-reg b)) (ca (ad-comp-of ra)) (cb (ad-comp-of rb)) (d (ad-dst x)) (t0 (ad-temp)))
+    (declare (type u64 ra rb) (type u32 ca cb d t0))
+    (ad-read ca) (ad-read cb)
+    (ad-write t0 4)
+    (ad-put (isa.adreno:ir3-encode "mull.u" :full 1 :dst t0 :src1 (isa.adreno:ir3-encode "#multisrc-gpr" :src ca)
+                        :src2 (isa.adreno:ir3-encode "#multisrc-gpr" :src cb)))
+    (ad-read t0)
+    (ad-write t0 4)
+    (ad-put (isa.adreno:ir3-encode "madsh.m16" :dst t0 :src1 (isa.adreno:ir3-encode "#cat3-src-gpr" :src ca) :src2 cb
+                        :src3 (isa.adreno:ir3-encode "#cat3-src-gpr" :src t0)))
+    (ad-read t0)
+    (ad-write d 4)
+    (ad-put (isa.adreno:ir3-encode "madsh.m16" :dst d :src1 (isa.adreno:ir3-encode "#cat3-src-gpr" :src cb) :src2 ca
+                        :src3 (isa.adreno:ir3-encode "#cat3-src-gpr" :src t0)))
+    (ad-temp-free t0)
+    (ad-free-tmp rb b) (ad-free-tmp ra a))
+  nil)
+
+(defun ad-pred (c inv)
+  "p0.x := bool C is 1 (INV 1: is 0), ready for a branch"
+  (declare (type u64 c) (type u32 inv))
+  (let ((s (ad-src16 (ad-in-reg c) 0)))
+    (declare (type u64 s))
+    (ad-write +ad-p0+ 7)
+    (ad-put (isa.adreno:ir3-encode "cmps.u" :full 1 :cond (if (= inv 1) 4 5) :dst +ad-p0+ :src1 s
+                        :src2 (isa.adreno:ir3-encode "#mulitsrc-immed" :immed 0)))
+    (ad-read +ad-p0+))
+  nil)
+
+;;; ---- memory: element A / 4 of UAV B of bindless base 0
+
+(defun ad-index (a)
+  "a temporary := byte address A / 4 -> it"
+  (declare (type u64 a))
+  (let ((t0 (ad-temp)))
+    (declare (type u32 t0))
+    (if (= (ad-imm-ref-p a) 1)
+        (ad-mov-to t0 (logior #x100000000 (ash (ad-imm-value a) -2)))
+        (let ((s (ad-src16 a 0)))
+          (declare (type u64 s))
+          (ad-write t0 4)
+          (ad-put (isa.adreno:ir3-encode "shr.b" :full 1 :dst t0 :src1 s :src2 (isa.adreno:ir3-encode "#mulitsrc-immed" :immed 2)))))
+    (ad-read t0)
+    t0))
+
+(defun ad-mem-pending (c)
+  "component C read by a memory op now issued: written again only under (ss)(sy)"
+  (declare (type u32 c))
+  (when (< c 256) (setf (aref *ad-war* c) 1))
+  nil)
+
+(defun ad-load (x)
+  (declare (type u32 x))
+  (let ((t0 (ad-index (grv-arg-of x 1))) (d (ad-dst x)))
+    (declare (type u32 t0 d))
+    (ad-write d 1)
+    (ad-put (isa.adreno:ir3-encode "ldib.b" :type 3 :src1 d :src2 t0 :bindless 1 :base 0 :uav (logand (grv-imm-of x) #xFF)))
+    (setf (aref *ad-sy* d) 1)
+    (ad-mem-pending t0)
+    (ad-temp-free t0))
+  nil)
+
+(defun ad-store (x)
+  (declare (type u32 x))
+  (let* ((t0 (ad-index (grv-arg-of x 1))) (v (ad-in-reg (grv-arg-of x 2))) (cv (ad-comp-of v)))
+    (declare (type u32 t0 cv) (type u64 v))
+    (ad-read cv)
+    (ad-put (isa.adreno:ir3-encode "stib.b" :type 3 :src1 cv :src2 t0 :bindless 1 :base 0 :uav (logand (grv-imm-of x) #xFF)))
+    (ad-mem-pending t0) (ad-mem-pending cv)
+    (ad-free-tmp v (grv-arg-of x 2))
+    (ad-temp-free t0))
+  nil)
+
+(defun ad-alloc-pair ()
+  "two free components in a row (a register's .x .y, or any neighbours) -> the first"
+  (let ((c 3))
+    (declare (type u32 c))
+    (loop
+      (when (>= (+ c 1) +ad-comps+) (ad-refuse 2) (return 3))
+      (when (and (= (aref *ad-slot* c) 0) (= (aref *ad-slot* (+ c 1)) 0))
+        (setf (aref *ad-slot* c) 1 (aref *ad-slot* (+ c 1)) 1)
+        (when (> (+ c 1) *ad-maxcomp*) (setq *ad-maxcomp* (+ c 1)))
+        (return c))
+      (setq c (+ c 1)))))
+
+(defun ad-atomic (x)
+  "X := each lane's old dword at its address, V added there. Its first source is a pair (Mesa's
+   emit_intrinsic_atomic_ssbo): .x the old value's register, .y the value added"
+  (declare (type u32 x))
+  (let* ((n (- (aref *grv-nargs* x) 2)) (t0 (ad-index (grv-arg-of x n))) (p (ad-alloc-pair)) (d (ad-dst x)))
+    (declare (type u32 n t0 p d))
+    (ad-mov-to (+ p 1) (grv-arg-of x (+ n 1)))
+    (ad-read (+ p 1))
+    (ad-write p 1)
+    (ad-put (isa.adreno:ir3-encode "atomic.b.add" :type 3 :src1 p :src2 t0 :bindless 1 :base 0
+                        :uav (logand (grv-imm-of x) #xFF)))
+    (setf (aref *ad-sy* p) 1)
+    (ad-mem-pending t0) (ad-mem-pending p) (ad-mem-pending (+ p 1))
+    (ad-mov-to d (logior #x200000000 p))
+    (ad-temp-free p) (ad-temp-free (+ p 1))
+    (ad-temp-free t0))
+  nil)
+
+(defun ad-barrier ()
+  "the work group's barrier: its memory fence, then bar, as Mesa writes it"
+  (setq *ad-flags* (logior *ad-flags* 3))
+  (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0))
+  (ad-put (isa.adreno:ir3-encode "fence" :g 1 :r 1 :w 1))
+  (ad-put (isa.adreno:ir3-encode "bar"))
+  nil)
+
+;;; ---- branches
+
+(defun ad-branch (inv)
+  "br !p0.x (INV 1) or br p0.x, its target patched later -> its index"
+  (declare (type u32 inv))
+  (let ((k *ad-pc*))
+    (declare (type u32 k))
+    (ad-put (isa.adreno:ir3-encode "br" :inv1 inv :comp1 0 :immed 0))
+    k))
+
+(defun ad-jump ()
+  (let ((k *ad-pc*))
+    (declare (type u32 k))
+    (ad-put (isa.adreno:ir3-encode "jump" :immed 0))
+    k))
+
+(defun ad-patch (k target)
+  "branch K's offset: TARGET - K instructions"
+  (declare (type u32 k target))
+  (when (and (= *ad-mode* 1) (< k +ad-max-instr+))
+    (setf (aref *ad-code* k) (logior (logand (aref *ad-code* k) #xFFFFFFFF00000000) (wrap 32 (- target k)))))
+  nil)
+
+(defun ad-join ()
+  "the next instruction is a join: (jp); every value is waited for (the paths' scoreboards differ)"
+  (let ((m 0))
+    (declare (type u32 m))
+    (dotimes (c 256) (setq m (max m (aref *ad-ready* c))))
+    (ad-nops-to m))
+  (setq *ad-flags* (logior *ad-flags* 7))
+  (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0))
+  nil)
+
+;;; ---- the walk
+
+(defun ad-uses-of (x)
+  (declare (type u32 x))
+  (let ((f (aref *ad-fuse* x)))
+    (declare (type u32 f))
+    (if (and (/= f 0) (= (aref *ad-absorbed* (grvadreno-fuse-inner x f)) 1))
+        (dotimes (k 3)
+          (let ((l (grvadreno-fuse-leaf x f k)))
+            (declare (type u32 l))
+            (unless (= l +grv-none+) (ad-use l))))
+        (dotimes (k (aref *grv-nargs* x)) (ad-use (grv-arg-of x k)))))
+  nil)
+
+(defun ad-gamma-sel-p (g)
+  "1 when γ G is sel.b32s: no state carried, its arms a few nodes of no effect, no loads, no regions"
+  (declare (type u32 g))
+  (let ((ok 1) (count 0))
+    (declare (type u32 ok count))
+    (dotimes (a 2)
+      (let ((r (logand (ash (aref *grv-imm* g) (if (= a 0) 0 -16)) #xFFFF)))
+        (declare (type u32 r))
+        (dotimes (k (aref *grv-rg-nres* r))
+          (when (and (= (aref *grv-type* (grv-result r k)) +grv-state+)
+                     (/= (grv-result (logand (aref *grv-imm* g) #xFFFF) k)
+                         (grv-result (logand (ash (aref *grv-imm* g) -16) #xFFFF) k)))
+            (setq ok 0)))
+        (let ((x (aref *grv-rg-first* r)))
+          (declare (type u32 x))
+          (loop
+            (when (>= x (aref *grv-rg-end* r)) (return))
+            (when (grv-live-p x)
+              (setq count (+ count 1))
+              (let ((k (aref *grv-kind* x)))
+                (declare (type u32 k))
+                (when (or (= (aref *grv-kind-effect* k) 1) (= k (ad-k "load")) (= k (ad-k "gamma"))
+                          (= k (ad-k "theta")) (/= (aref *grv-region* x) r))
+                  (setq ok 0))))
+            (setq x (+ x 1))))))
+    (if (and (= ok 1) (<= count 6)) 1 0)))
+
+(defun ad-region (r first end)
+  (declare (type u32 r first end))
+  (let ((x first))
+    (declare (type u32 x))
+    (loop
+      (when (>= x end) (return))
+      (when (and (= (aref *grv-region* x) r) (grv-live-p x) (= (aref *ad-absorbed* x) 0))
+        (ad-node x))
+      (setq x (+ x 1))))
+  nil)
+
+(defun ad-arm (r)
+  (declare (type u32 r))
+  (ad-region r (aref *grv-rg-first* r) (aref *grv-rg-end* r)))
+
+(defun ad-outs-write (g r)
+  "γ G's outputs := region R's results"
+  (declare (type u32 g r))
+  (dotimes (k (aref *grv-rg-nres* r))
+    (let ((res (grv-result r k)))
+      (declare (type u32 res))
+      (unless (= (aref *grv-type* res) +grv-state+)
+        (ad-use res)
+        (when (= *ad-mode* 1) (ad-mov-to (aref *ad-reg* (ad-out g k)) res)))))
+  nil)
+
+(defun ad-gamma (g)
+  (declare (type u32 g))
+  (let* ((then (logand (aref *grv-imm* g) #xFFFF)) (else (logand (ash (aref *grv-imm* g) -16) #xFFFF))
+         (p (grv-arg-of g 0)) (nv (aref *grv-rg-nres* then)) (sel (ad-gamma-sel-p g)))
+    (declare (type u32 then else p nv sel))
+    (ad-use p)
+    (if (= sel 1)
+        (progn
+          (ad-arm then)
+          (ad-arm else)
+          (setq *ad-p* (+ *ad-p* 1))
+          (ad-use p)
+          (dotimes (k nv)
+            (let* ((a (grv-result then k)) (b (grv-result else k)) (o (ad-out g k)))
+              (declare (type u32 a b o))
+              (unless (= (aref *grv-type* a) +grv-state+)
+                (ad-use a) (ad-use b) (ad-def o)
+                (when (= *ad-mode* 1)
+                  (ad-form (isa.adreno:ir3-encode "sel.b32") 3 0 o a p b))))))
+        (let ((br 0) (jmp 0))
+          (declare (type u32 br jmp))
+          (dotimes (k nv)
+            (unless (= (aref *grv-type* (grv-result then k)) +grv-state+)
+              (ad-def (ad-out g k))))
+          (when (= *ad-mode* 1) (ad-pred p 0))
+          (setq br (ad-branch 1))
+          (setq *ad-depth* (+ *ad-depth* 1) *ad-stack* (max *ad-stack* *ad-depth*))
+          (setq *ad-p* (+ *ad-p* 1))
+          (ad-arm then)
+          (setq *ad-p* (+ *ad-p* 1))
+          (ad-outs-write g then)
+          (setq jmp (ad-jump))
+          (ad-join)
+          (ad-patch br *ad-pc*)
+          (setq *ad-p* (+ *ad-p* 1))
+          (ad-arm else)
+          (setq *ad-p* (+ *ad-p* 1))
+          (ad-outs-write g else)
+          (dotimes (k nv)
+            (unless (= (aref *grv-type* (grv-result then k)) +grv-state+)
+              (ad-use (ad-out g k))))
+          (setq *ad-depth* (- *ad-depth* 1))
+          (ad-join)
+          (ad-patch jmp *ad-pc*))))
+  nil)
+
+(defun ad-theta (th)
+  (declare (type u32 th))
+  (let* ((r (wrap 32 (aref *grv-imm* th))) (n (aref *grv-nargs* th)) (start 0) (top 0))
+    (declare (type u32 r n start top))
+    (setq *ad-p* (+ *ad-p* 1) start *ad-p*)
+    (dotimes (k n)
+      (let* ((init (grv-arg-of th k)) (o (ad-out th k)))
+        (declare (type u32 init o))
+        (unless (= (aref *grv-type* init) +grv-state+)
+          (ad-use init)
+          (ad-def o)
+          (when (= *ad-mode* 1) (ad-mov-to (aref *ad-reg* o) init)))))
+    (ad-join)
+    (setq top *ad-pc*)
+    (setq *ad-depth* (+ *ad-depth* 1) *ad-stack* (max *ad-stack* *ad-depth*))
+    (setq *ad-p* (+ *ad-p* 1))
+    (ad-arm r)
+    (setq *ad-p* (+ *ad-p* 1))
+    ;; the next values: an argument among them first copied (they are read before any is written)
+    (let ((tmps *ad-tmps*))
+      (declare (type (simple-array (unsigned-byte 32) (64)) tmps))
+      (dotimes (k 64) (setf (aref tmps k) +grv-none+))
+      (dotimes (k (min n 64))
+        (let ((nx (grv-result r k)))
+          (declare (type u32 nx))
+          (ad-use nx)
+          (when (and (= *ad-mode* 1) (= (aref *grv-kind* nx) (ad-k "arg")) (/= (aref *grv-type* nx) +grv-state+)
+                     (/= (aref *ad-alias* nx) (ad-out th k)))
+            (let ((t0 (ad-temp)))
+              (declare (type u32 t0))
+              (ad-mov-to t0 nx)
+              (setf (aref tmps k) t0)))))
+      (when (= *ad-mode* 1)
+        (dotimes (k (min n 64))
+          (let ((nx (grv-result r k)) (o (ad-out th k)))
+            (declare (type u32 nx o))
+            (if (/= (aref tmps k) +grv-none+)
+                (progn (ad-mov-to (aref *ad-reg* o) (logior #x200000000 (aref tmps k)))
+                       (ad-temp-free (aref tmps k)))
+                (unless (or (= (aref *ad-alias* nx) o) (= (aref *grv-type* nx) +grv-state+))
+                  (ad-mov-to (aref *ad-reg* o) nx)))))))
+    (when (> n 64) (ad-refuse 5))
+    ;; back while the predicate holds
+    (let ((p (grv-result r n)))
+      (declare (type u32 p))
+      (ad-use p)
+      (when (= *ad-mode* 1) (ad-pred p 0))
+      (let ((b (ad-branch 0)))
+        (declare (type u32 b))
+        (ad-patch b top)))
+    (setq *ad-depth* (- *ad-depth* 1))
+    (ad-join)
+    (when (= *ad-mode* 0)
+      (dotimes (x *grv-n*)
+        (when (and (< (aref *ad-pos* x) start) (>= (aref *ad-end* x) start) (/= (aref *ad-pos* x) +grv-none+))
+          (setf (aref *ad-end* x) (max (aref *ad-end* x) *ad-p*))))
+      (dotimes (k n)
+        (let ((o (ad-out th k)))
+          (setf (aref *ad-end* o) (max (aref *ad-end* o) *ad-p*))))))
+  nil)
+
+(defun ad-node (x)
+  (declare (type u32 x))
+  (let ((k (aref *grv-kind* x)))
+    (declare (type u32 k))
+    (setq *ad-p* (+ *ad-p* 1))
+    (cond ((or (= k (ad-k "const")) (= k (ad-k "param")) (= k (ad-k "group-id")) (= k (ad-k "local-id"))
+               (= k (ad-k "state0")) (= k (ad-k "out")) (= k (ad-k "arg")) (= k (ad-k "join")))
+           nil)
+          ((= k (ad-k "load")) (ad-use (grv-arg-of x 1)) (ad-def x) (when (= *ad-mode* 1) (ad-load x)))
+          ((= k (ad-k "store")) (ad-use (grv-arg-of x 1)) (ad-use (grv-arg-of x 2)) (when (= *ad-mode* 1) (ad-store x)))
+          ((or (= k (ad-k "image-load")) (= k (ad-k "image-store"))) (ad-refuse 5))
+          ((= k (ad-k "gamma")) (ad-gamma x))
+          ((= k (ad-k "theta")) (ad-theta x))
+          ((= k (ad-k "barrier")) (when (= *ad-mode* 1) (ad-barrier)))
+          ((= k (ad-k "atomic-add"))
+           (let ((n (- (aref *grv-nargs* x) 2)))
+             (declare (type u32 n))
+             (ad-use (grv-arg-of x n))
+             (ad-use (grv-arg-of x (+ n 1)))
+             (ad-def x)
+             (when (= *ad-mode* 1) (ad-atomic x))))
+          ((= k (ad-k "mul"))
+           (ad-uses-of x) (ad-def x)
+           (when (= *ad-mode* 1) (ad-mul x (grv-arg-of x 0) (grv-arg-of x 1))))
+          (t
+           (ad-uses-of x)
+           (ad-def x)
+           (when (= *ad-mode* 1)
+             (let ((f (aref *ad-fuse* x)))
+               (declare (type u32 f))
+               (if (and (/= f 0) (= (aref *ad-absorbed* (grvadreno-fuse-inner x f)) 1))
+                   (grvadreno-fuse-emit x f)
+                   (when (= (grvadreno-emit-kind x) 0)
+                     (when (= *ad-why* 0) (setq *grvadreno-why-kind* (aref *grv-kind* x)))
+                     (ad-refuse 1))))))))
+  nil)
+
+(defun ad-walk (mode)
+  (setq *ad-mode* mode *ad-p* 0 *ad-pc* 0 *ad-cycle* 0 *ad-nact* 0 *ad-flags* 0 *ad-depth* 0 *ad-stack* 0
+        *ad-maxcomp* 2)
+  (dotimes (c 256)
+    (setf (aref *ad-slot* c) (if (< c 3) 1 0) (aref *ad-ready* c) 0 (aref *ad-sy* c) 0 (aref *ad-war* c) 0))
+  (ad-region 0 0 *grv-n*)
+  nil)
+
+(defun grvadreno-compile ()
+  "the graph (its roots given) as an ir3 compute program in *AD-CODE* -> its instructions, or 0 (*GRVADRENO-WHY*)"
+  (setq *ad-why* 0)
+  (grv-dead)
+  (dotimes (x *grv-n*)
+    (when (and (grv-live-p x) (= (aref *grv-kind-float* (aref *grv-kind* x)) 1)) (ad-refuse 1)
+      (setq *grvadreno-why-kind* (aref *grv-kind* x))))
+  (ad-outs)
+  (grv-uniform)
+  (ad-fuse)
+  (dotimes (x *grv-n*) (setf (aref *ad-pos* x) +grv-none+ (aref *ad-end* x) 0))
+  (ad-walk 0)
+  (ad-walk 1)
+  ;; every store issued before the end
+  (ad-join)
+  (ad-put (isa.adreno:ir3-encode "end"))
+  (setq *ad-footprint* (+ (ash *ad-maxcomp* -2) 1))
+  (setq *grvadreno-why* *ad-why*)
+  (if (= *ad-why* 0) *ad-pc* 0))

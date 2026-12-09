@@ -75,6 +75,37 @@ foreach(m a610 a830)
         DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/computerun.lisp
         COMMENT "the raw compute dispatch's device run's C for the ${m} model")
     add_custom_target(adreno_computerun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_computerun_${m}.c)
+    # grv on the Adreno (src/isel/grvadreno.lisp): its plans on the model's ir3 forms (src/isel/grvrules.lisp, proved
+    # by SAT), written once a build as a kit's would be; the shared kernels (tests/grv/kernels.lisp) through it, run
+    # on the guest Adreno (src/isa/adreno/ir3exec.lisp); and on a device (adreno_grvkdev_${m}: README.md)
+    set(adreno_grvplans_${m} ${CMAKE_CURRENT_BINARY_DIR}/grvadrenopl_${m}.lisp)
+    set(adreno_grvplans_in_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+    add_custom_command(OUTPUT ${adreno_grvplans_${m}}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${adreno_grvplans_in_${m}}"
+            -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp -DOUT=${adreno_grvplans_${m}}
+            -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        DEPENDS ctil ${adreno_grvplans_in_${m}} ${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        COMMENT "isel: grv's plans on the ${m}'s ir3"
+        VERBATIM)
+    add_custom_target(adreno_grvplans_${m} ALL DEPENDS ${adreno_grvplans_${m}})
+    set(adreno_grv_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}}
+        ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    # registered once the plans exist (a build that made them, then cmake again), as i915's
+    if(EXISTS ${adreno_grvplans_${m}})
+        xspe_eval_test(adreno_grv_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
+            ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/grvk.lisp)
+    endif()
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
+            ${adreno_grv_${m}} ${adreno_t}/grvkdev.lisp
+        DEPENDS ctil ${adreno_grv_${m}} ${adreno_t}/grvkdev.lisp
+        COMMENT "the grv kernels' device run's C for the ${m} model")
+    add_custom_target(adreno_grvkdev_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c)
     # the whole present in an app's window (bringup/presentapk.sh builds its APK)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno

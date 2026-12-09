@@ -1,0 +1,16 @@
+grv: kernel 1: 786 instructions, 4 registers, branch stack 1
+grv: kernel 1 over 37 lanes: 0 words unlike Lisp's
+grv: kernel 1: 786 instructions, 4 registers, branch stack 1
+grv: kernel 1 over 200 lanes: 0 words unlike Lisp's
+grv: kernel 2: 66 instructions, 3 registers, branch stack 2
+grv: kernel 2 over 37 lanes: 0 words unlike Lisp's
+grv: kernel 2: 66 instructions, 3 registers, branch stack 2
+grv: kernel 2 over 150 lanes: 0 words unlike Lisp's
+grv: kernel 3 was not lowered, why 5
+grv: kernel 4: 30 instructions, 3 registers, branch stack 1
+grv: kernel 4 over 37 lanes: 0 words unlike Lisp's
+grv: kernel 5: 42 instructions, 3 registers, branch stack 1
+grv: kernel 5 over 37 lanes: 0 words unlike Lisp's
+grv: kernel 5: 42 instructions, 3 registers, branch stack 1
+grv: kernel 5 over 130 lanes: 0 words unlike Lisp's
+[exit 0]
