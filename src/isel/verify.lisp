@@ -81,13 +81,35 @@
       (:call-arg (fourth target))
       (:trap 32)))
 
+  (defun host-plan-tiles (host)
+    "HOST's (a table) tiles a plan may use: a search's, an instruction's results taken together (host.lisp's
+     projections), and those that trap (:trap-tiles)"
+    (append (funcall (host-entry host :search-tiles (host-entry host :tiles)))
+            (funcall (host-entry host :projections (lambda () nil)))
+            (let ((traps (host-entry host :trap-tiles nil))) (and traps (funcall traps)))))
+
   (defun host-plan-expr (plan host &rest keys)
-    "PLAN-EXPR of PLAN with HOST's (a table) tiles, a search's included, and
-     operand view; KEYS as PLAN-EXPR's"
-    (apply #'plan-expr plan (append (funcall (host-entry host :search-tiles (host-entry host :tiles)))
-                                    ;; an instruction's results taken together (host.lisp's projections)
-                                    (funcall (host-entry host :projections (lambda () nil))))
-           (host-entry host :operand) keys))
+    "PLAN-EXPR of PLAN with HOST's (a table) tiles (HOST-PLAN-TILES) and operand view; KEYS as PLAN-EXPR's"
+    (apply #'plan-expr plan (host-plan-tiles host) (host-entry host :operand) keys))
+
+  (defun plan-trap-exprs (plan host)
+    "for each node of PLAN whose tile traps itself (its :traps, each 1 where it traps: x86's DIV), those
+     conditions or'ed over what the node's operands compute (PLAN-EXPR); a node under a static choice as
+     if the choice took it"
+    (let ((tiles (host-plan-tiles host)) (operand (host-entry host :operand)) (out nil))
+      (labels ((walk (p)
+                 (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
+                       ((eq (car p) :static) (walk (third p)) (walk (fourth p)))
+                       (t
+                        (let ((tile (find (second p) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
+                          (when (and tile (getf tile :traps))
+                            (push `(let ,(loop for prm in (getf tile :params) for k in (fourth p) for c in (cddddr p)
+                                               collect (list prm (funcall operand k (plan-expr c tiles operand))))
+                                     (logior ,@(getf tile :traps)))
+                                  out)))
+                        (mapc #'walk (cddddr p))))))
+        (walk plan)
+        (nreverse out))))
 
   (defun prove-call-target (target guest plan)
     "Verify a :call target against its DEFCALL declaration and side-effect summary."
@@ -601,8 +623,10 @@
                       ;; under *SX-STATE-VIEW*, a trap condition holds: the interpreter runs the instruction,
                       ;; whatever it does (it raises, or keeps a rare path's state, symexec.lisp's
                       ;; *SX-RARE-TRAPS*); none holds: the guest must not raise, and the plans must do what it
-                      ;; does. Else a trap exactly where the guest raises
-                      (cond ((if *sx-state-view* trap (not (eq raised trap)))
+                      ;; does. Else a trap wherever the guest raises; where one holds and it raises nothing
+                      ;; (x86's own trap conditions, X86-TRAP-EXTEND), the interpreter's result is the guest's
+                      (cond ((and trap (not raised)) (incf ok))
+                            ((if *sx-state-view* trap (not (eq raised trap)))
                              (when *sx-state-view* (incf ok)))
                             ;; raised: under the view with no trap condition (a miss), else with one
                             (raised (unless *sx-state-view* (incf ok)))

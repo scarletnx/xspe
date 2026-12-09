@@ -20,7 +20,15 @@
 ;;;;     dead flag writes emit zero host operations at zero cost;
 ;;;;   - PROVE-GUEST-VARIANT / PROVE-GUEST-TILINGS prove every covering by SAT
 ;;;;     against raw guest semantics (memory model, byte order, :space
-;;;;     wrapping, 128-bit lanes and flags included).
+;;;;     wrapping, 128-bit lanes and flags included);
+;;;;   - for a guest whose pair plans them (*TRAP-GUESTS*), an instruction
+;;;;     that raises on what it reads (cbc's division by zero) writes its
+;;;;     trap conditions or'ed, (:trap), docs/norm.md's "Trap conditions in
+;;;;     isel": its other writes are what it does where they are 0, a host
+;;;;     tile that traps itself (x86's DIV) covers it only (the host's
+;;;;     :trap-tiles), and the prover holds that tile's conditions to 0 where
+;;;;     the guest's are. The recompiler tests the (:trap) plan's value and
+;;;;     leaves the instruction to the interpreter, which raises.
 
 (in-package :isel)
 
@@ -315,12 +323,27 @@
           (t (cons (subst-call-expr (car x) call-form repl)
                    (subst-call-expr (cdr x) call-form repl)))))
 
+  (defvar *trap-guests* nil
+    "the guest ISAs (their symbols, as GUEST-EFFECTS takes them) whose pair plans an instruction's trap
+     conditions on what it reads (above): its recompiler tests the (:trap) plan and runs the instruction in
+     the interpreter where it is not 0. A pair names its guest here when it loads (cbcx86.lisp)")
+
+  (defparameter *guest-trap-place* '(:trap)
+    "the place SYMEXEC writes a trap guest's conditions to (*TRAP-PLACE*), and their write's target")
+
+  (defun guest-trap-value (v)
+    "the trap conditions or'ed in V, the trap place's value (SX-TRAP: the place itself where no condition
+     was or'ed before): 0 for that place"
+    (let ((c (simp (subst 0 *guest-trap-place* v :test #'equal))))
+      (if (and (consp c) (eq (car c) 'logior) (= (length c) 3) (eql (second c) 0)) (third c) c)))
+
   (defun guest-effects (isa insn assume &key host (memory-model nil mp) slots files extra-readers drop-flags fpr-compat)
     "-> ((target . expr) ...) and static guards for INSN of ISA under ASSUME,
      or (values :fail nil). Targets: (:gpr f), (:rf F idx) (or (:fpr idx)),
      (:slot s width), (:store), (:call-arg fn k width), (:call fn). Scratch
      registers and unchanged default NPC are dropped; with DROP-FLAGS,
-     :role :flags slots are dropped too.
+     :role :flags slots are dropped too. A guest of *TRAP-GUESTS* that raises
+     on what it reads writes (:trap) first, the conditions or'ed (above).
      MEMORY-MODEL translates guest accesses to HOST's (default:
      HOST-MEMORY-MODEL; the prover passes #'identity)."
     (let* ((sl (or slots (guest-slots isa)))
@@ -335,6 +358,7 @@
            (*pure-fns* (guest-readers isa :extra extra-readers))
            (*static-test-p* #'static-p)
            (*static-guards* nil)
+           (*trap-place* (and (member isa *trap-guests*) *guest-trap-place*))
            (body (if (and npc-place def-npc)
                      (cons `(setf ,npc-place ,def-npc) (insn-canon insn))
                      (insn-canon insn)))
@@ -349,7 +373,7 @@
            (call-entry (and (= (length call-entries) 1) (first call-entries)))
            (call-info (and call-entry (core:find-call (second (car call-entry)))))
            (call-form (and call-entry (cdr call-entry)))
-           (seen nil) (out nil) (guards (reverse *static-guards*)))
+           (seen nil) (out nil) (trap nil) (guards (reverse *static-guards*)))
       (when (> (length call-entries) 1)
         (return-from guest-effects (values :fail nil)))
       (when (and call-entry
@@ -369,6 +393,7 @@
             (push place seen)
             (let ((target
                     (cond ((eq place :unsupported) :fail)
+                          ((and *trap-place* (equal place (list :place *trap-place*))) *guest-trap-place*)
                           ((eq (car place) :reg) (list :gpr (second place)))
                           ((and (eq (car place) :effect)
                                 (member (second place) '(mem-write wmem-write smem-write)))
@@ -406,6 +431,13 @@
               (cond ((eq target :drop))
                     ((eq target :call))
                     ((or (eq v :unknown) (mentions-p v '(:unknown))) (return-from guest-effects (values :fail nil)))
+                    ;; the trap conditions: none left (0), or a write of the state they read
+                    ((equal target *guest-trap-place*)
+                     (let* ((c (guest-trap-value v))
+                            (view (guest-state-view isa c :slots sl :files fl :fpr-compat fpr-compat)))
+                       (unless (eql c 0)
+                         (when (guest-unnamed-state-p view sl fl) (return-from guest-effects (values :fail nil)))
+                         (setq trap (cons target (funcall mmodel view))))))
                     ((and (eq target :fail) (eq (car place) :place)
                           (static-unchanged (second place) v))
                      (let ((g (static-unchanged (second place) v)))
@@ -450,7 +482,11 @@
                                               (core:call-result-bits call-info)
                                               (core:call-side-effects-summary call-info))))
                             out))))
-      (values out (nreverse guards))))
+      ;; the host's own conditions where it leaves the instruction to the interpreter (x86: a quotient
+      ;; IDIV cannot hold)
+      (when (and trap host (host-entry host :trap-extend nil))
+        (setq trap (cons (car trap) (funcall (host-entry host :trap-extend) (cdr trap) out))))
+      (values (if trap (cons trap out) out) (nreverse guards))))
 
   ;; ---- control summaries (step 9's gap G5) ----------------------------------------
   ;; What an instruction does to the control, read from its body as its writes
@@ -986,6 +1022,14 @@
           (setq narrow-source (if (or (not narrow-scalar) (eq (funcall pair-source) (funcall narrow-source)))
                                   nil
                                   narrow-source))
+          ;; a host's tiles that trap themselves (x86's DIV), for an instruction with trap conditions alone
+          ;; (*TRAP-GUESTS*), with memos of their own
+          (let* ((trap-tiles (and (member isa *trap-guests*) (host-entry host :trap-tiles nil)))
+                 (trap-source (and trap-tiles
+                                   (let ((mine nil))
+                                     (lambda () (or mine (setq mine (append (funcall pair-source) (funcall trap-tiles))))))))
+                 (trap-memos (make-hash-table :test 'equal))
+                 (trap-port-memo (make-hash-table :test 'equal)))
           (let* ((todo (remove-if-not (lambda (i) (or (null names) (member (insn-name i) names)))
                                       (isa-insn-list isa)))
                  (total (length todo)))
@@ -1009,15 +1053,19 @@
                                                             (:synth (synth-strategy :slots sl :isa isa)))))))
                                 (cons (insn-name insn)
                                       ;; each set with memos of its own: one holds what that set's cover found
-                                      (if (or (null narrow-source) (guest-wide-state-p isa items sl fl))
-                                          (search-with pair-source memos port-memo)
-                                          (search-with narrow-source narrow-memos narrow-port-memo)))))))
+                                      (cond ((and trap-source
+                                                  (some (lambda (it) (assoc *guest-trap-place* (second it) :test #'equal))
+                                                        items))
+                                             (search-with trap-source trap-memos trap-port-memo))
+                                            ((or (null narrow-source) (guest-wide-state-p isa items sl fl))
+                                             (search-with pair-source memos port-memo))
+                                            (t (search-with narrow-source narrow-memos narrow-port-memo))))))))
                         (loop for insn in todo for done from 0 collect (cons done insn))
                         :what (format nil "the ~(~A~) plan search" (core::isa-key isa))
-                        :name (lambda (x) (insn-name (cdr x))))))))))
+                        :name (lambda (x) (insn-name (cdr x)))))))))))
 
   (defun verify-guest-variant (isa host name variant samples &key slots files extra-readers)
-    "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST"
+    "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST; a (:trap) plan's value its trap conditions"
     (let ((sl (or slots (guest-slots isa)))
           (fl (if files files (guest-files isa))))
       (destructuring-bind (cost guards writes assume) variant
@@ -1030,16 +1078,23 @@
                                    for s = (find-if (lambda (x) (core::same-name-p (car x) (first sd))) (guest-slots isa))
                                    unless s do (error "the seed ~S: ~A is no slot of ~A" sd (first sd) (core::isa-key isa))
                                    unless (assoc (car s) sl) collect s)))
-            (verify-plans (find-insn isa name) writes samples :guards (remove-if #'seed-guard-p guards)
+            (verify-plans (find-insn isa name) (remove *guest-trap-place* writes :key #'car :test #'equal) samples
+                          :guards (remove-if #'seed-guard-p guards)
                           :assume assume :host host :slots (append sl seed-slots) :files fl
+                          ;; a trap guest's (:trap) plan, as the recompiled code tests it (REC-TRAP-CHECK)
+                          :traps (let ((trap (cdr (assoc *guest-trap-place* writes :test #'equal))))
+                                   (and trap (list `(b2i (/= (wrap 32 ,(host-plan-expr trap host
+                                                                                        :uncovered '(throw 'uncovered :none)))
+                                                             0)))))
                           :slot-value (and seeds
                                            (lambda (slot v)
                                              (dolist (sd seeds v)
                                                (when (core::same-name-p slot (first sd))
                                                  (setq v (dpb (fourth sd) (byte (third sd) (second sd)) v))))))))))))
 
-  (defun guest-proof-effects (isa insn guards writes assume &key slots files extra-readers fpr-compat)
-    "-> guest writes for SAT proof (memory-model = #'identity) and optional pin assumption"
+  (defun guest-proof-effects (isa insn guards writes assume &key host slots files extra-readers fpr-compat)
+    "-> guest writes for SAT proof (memory-model = #'identity) and optional pin assumption; HOST's own trap
+     conditions in a (:trap) write (GUEST-EFFECTS)"
     (let* ((specials (guest-register-specials insn))
            (loose (remove-if-not (lambda (a)
                                    (or (guest-flag-field-p insn (car a))
@@ -1055,12 +1110,12 @@
                               #'guest-effects))
            (guards (remove-if #'seed-guard-p guards)))
       (multiple-value-bind (e static)
-          (funcall guest-effects isa insn loose :memory-model #'identity :slots slots :files files
+          (funcall guest-effects isa insn loose :host host :memory-model #'identity :slots slots :files files
                    :extra-readers extra-readers :fpr-compat fpr-compat)
         (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets)
                  (every (lambda (g) (member g guards :test #'equal)) static))
             (values e nil)
-            (values (funcall guest-effects isa insn assume :memory-model #'identity :slots slots :files files
+            (values (funcall guest-effects isa insn assume :host host :memory-model #'identity :slots slots :files files
                              :extra-readers extra-readers :fpr-compat fpr-compat)
                     `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume)))))))
 
@@ -1076,18 +1131,53 @@
                (*field-widths* (guest-field-widths isa insn))
                (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl)))
           (multiple-value-bind (effects pin)
-              (guest-proof-effects isa insn guards writes assume :slots sl :files fl
+              (guest-proof-effects isa insn guards writes assume :host host :slots sl :files fl
                                    :extra-readers extra-readers :fpr-compat fpr-compat)
-            (if (or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
-                (values (list :unsupported "symexec gives other writes") nil)
-                ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans
-                (values (prove-writes effects writes :host host
-                                                     :fields (guest-field-widths isa insn)
-                                                     :slots sl
-                                                     :assume `(and ,@(remove-if #'seed-guard-p guards)
-                                                                   ,@(and pin (list pin)))
-                                                     :isa isa)
-                        pin)))))))
+            (cond ((or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
+                   (values (list :unsupported "symexec gives other writes") nil))
+                  ;; trap conditions: their plan first, then the rest where they are 0 (PROVE-TRAP-WRITES)
+                  ((assoc *guest-trap-place* effects :test #'equal)
+                   (values (prove-trap-writes effects writes host (guest-field-widths isa insn) sl
+                                              `(and ,@(remove-if #'seed-guard-p guards) ,@(and pin (list pin)))
+                                              isa)
+                           pin))
+                  ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans
+                  (t
+                   (values (prove-writes effects writes :host host
+                                                        :fields (guest-field-widths isa insn)
+                                                        :slots sl
+                                                        :assume `(and ,@(remove-if #'seed-guard-p guards)
+                                                                      ,@(and pin (list pin)))
+                                                        :isa isa)
+                           pin))))))))
+
+  (defun prove-trap-writes (effects writes host fields slots assume isa)
+    "PROVE-WRITES of a variant with trap conditions, (:trap) among EFFECTS and WRITES: its plan's low 32 bits
+     (what the recompiler tests, emit.lisp's REC-TRAP-CHECK) not 0 exactly where the conditions are not;
+     the other writes where they are 0; and where they are 0, no host tile of any plan traps itself (its
+     :traps, PLAN-TRAP-EXPRS): the instruction runs natively only where the plans compute it"
+    (let* ((guest-trap (cdr (assoc *guest-trap-place* effects :test #'equal)))
+           (plan-trap (cdr (assoc *guest-trap-place* writes :test #'equal)))
+           (operand (host-entry host :operand))
+           (host-trap (catch 'unprovable (host-plan-expr plan-trap host)))
+           (keys (list :fields fields :slots slots :isa isa :reg-width (target-width isa '(:gpr nil))))
+           (quiet `(and ,assume (= ,guest-trap 0))))
+      (when (and (consp host-trap) (eq (car host-trap) :unsupported))
+        (return-from prove-trap-writes host-trap))
+      (let ((r (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap 32 ,(funcall operand :i64 host-trap)) 0))
+                      :assume assume keys)))
+        (unless (eq (car r) :proved) (return-from prove-trap-writes r)))
+      (dolist (w writes)
+        (unless (equal (car w) *guest-trap-place*)
+          (let ((trs (catch 'unprovable (plan-trap-exprs (cdr w) host))))
+            (when (and (consp trs) (eq (car trs) :unsupported)) (return-from prove-trap-writes trs))
+            (dolist (tr trs)
+              (let ((r (apply #'prove-same tr 0 :assume quiet keys)))
+                (unless (eq (car r) :proved)
+                  (return-from prove-trap-writes (list* (car r) :host-tile-traps (cdr r)))))))))
+      (prove-writes (remove *guest-trap-place* effects :key #'car :test #'equal)
+                    (remove *guest-trap-place* writes :key #'car :test #'equal)
+                    :host host :fields fields :slots slots :assume quiet :isa isa)))
 
   (defun prove-guest-tilings (isa host tilings &key slots files extra-readers fpr-compat)
     "-> (values rows pinned-count) for every variant of TILINGS, the instructions in WORKER-COUNT

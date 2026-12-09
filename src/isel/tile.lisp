@@ -167,6 +167,12 @@
   ;;                  order O, at addresses of N bits (HOST-MEMORY-MODEL)
   ;;   :write-kind    (target) -> the cover's kind of a write to TARGET
   ;;                  (WRITE-KIND); absent: the kind from the target's form
+  ;;   :trap-tiles    () -> tiles that trap themselves (their :traps: x86's
+  ;;                  DIV), offered only to an instruction with trap
+  ;;                  conditions (front.lisp, *TRAP-GUESTS*); absent: none
+  ;;   :trap-extend   (trap effects) -> TRAP, an instruction's trap conditions,
+  ;;                  with the host's own where it leaves the instruction to
+  ;;                  the interpreter (x86: -2^63 by -1); absent: TRAP
   ;;   :emitter       what writes a plan as host code (x86: the recompiler's
   ;;                  GEN-EMITTER; SPIR-V: one SSA step's instruction)
   ;;   :fenv :policy  a SPIR-V host's float environment and policy (spv.lisp),

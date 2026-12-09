@@ -16,6 +16,10 @@
   (defvar *cbc-x86-tilings* nil
     "precomputed cbc -> x86-64 plans when generated at build time")
 
+  ;; the bitcode's division by zero raises: its plans test it, and its recompiler (src/rec/cbcx86.lisp) runs
+  ;; the instruction in the interpreter there (front.lisp, *TRAP-GUESTS*)
+  (pushnew 'isa.cbc::cbc *trap-guests*)
+
   (defun cbc-x86-search (&optional names (strategy :cover))
     "cbc -> x86-64 variants via the generic DEFINSN front (GUEST-SEARCH): every instruction but hcall, or
      NAMES. hcall has no plan: the JIT runs it in the interpreter (no host function there), and an

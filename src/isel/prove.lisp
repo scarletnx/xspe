@@ -1729,7 +1729,7 @@
      static choice (:static test a b) is (if test a b); a branch with no
      cover (nil) is UNCOVERED, 0 for a proof (the guards exclude it). With
      TRAPS, a tile whose trap conditions (its :traps, each 1 when it traps)
-     hold sets *HOST-TRAPPED* when the expression runs."
+     hold sets *HOST-TRAPPED* when the expression runs, and gives 0."
     (let ((memo (make-hash-table :test 'eq)) (uses (make-hash-table :test 'eq)))
     (labels ((count-uses (p)
                (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
@@ -1753,20 +1753,23 @@
                   (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
                     (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
                     ;; a space operand names a memory, it is no value: written into the body
-                    `(let ,(loop for p in (getf tile :params)
-                                 for k in (fourth plan)
-                                 for c in (cddddr plan)
-                                 unless (eq k :space)
-                                   collect (list p (funcall operand k (expr c))))
-                       ,@(when (and traps (getf tile :traps))
-                           `((when (or ,@(mapcar (lambda (tr) `(= ,tr 1)) (getf tile :traps)))
-                               (setq *host-trapped* t))))
-                       ,(sublis (loop for p in (getf tile :params)
-                                      for k in (fourth plan)
-                                      for c in (cddddr plan)
-                                      when (eq k :space)
-                                        collect (cons p (expr c)))
-                                (getf tile :body))))))
+                    (let ((body (sublis (loop for p in (getf tile :params)
+                                              for k in (fourth plan)
+                                              for c in (cddddr plan)
+                                              when (eq k :space)
+                                                collect (cons p (expr c)))
+                                        (getf tile :body))))
+                      `(let ,(loop for p in (getf tile :params)
+                                   for k in (fourth plan)
+                                   for c in (cddddr plan)
+                                   unless (eq k :space)
+                                     collect (list p (funcall operand k (expr c))))
+                         ;; where the tile traps it gives no value (a division by zero has none): 0
+                         ,(if (and traps (getf tile :traps))
+                              `(if (or ,@(mapcar (lambda (tr) `(= ,tr 1)) (getf tile :traps)))
+                                   (progn (setq *host-trapped* t) 0)
+                                   ,body)
+                              body))))))
       (count-uses plan)
       (expr plan))))
 

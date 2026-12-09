@@ -371,6 +371,15 @@ It also recognizes the pre-norm spelling `(setf (X-exc cpu) code)` and a
 `progn` of state writes ending in a raise, for an ISA not converted yet;
 MIPS, converted, reads its traps through it (`symexec-traps`).
 
+The generic front (`src/isel/front.lisp`) plans them for a guest whose
+pair names it in `*trap-guests*` (the C bitcode's division by zero): the
+instruction writes `(:trap)`, its conditions or'ed, and its other writes
+are what it does where they are 0. A host tile that traps itself (x86's
+DIV and IDIV, `:traps`) is offered to such an instruction alone; the host
+may or its own conditions into `(:trap)` (x86: -2^63 by -1, which IDIV
+cannot hold), and the prover holds every such tile's conditions to 0
+wherever `(:trap)` is.
+
 ## 4. Control flow and delay slots
 
 ### Declaring
