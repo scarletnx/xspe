@@ -805,6 +805,11 @@
          (stop (if (= *opt-control* 1) (control-loop) (run-loop)))
          (real (wrap 64 (- (host-real-usec) t0))))
     (when (= stop +run-exit+) (say 1 "run: the program ended"))
+    ;; a close the presenter's pump saw first is still in the window's ring, its stamp unread
+    (window-events)
+    ;; the control mode says its own close
+    (when (and (= *opt-control* 0) (= stop +run-go+) (window-closed-p))
+      (say 0 "run: the window was asked to close: the run ends at frame " (udec (machine-frames))))
     ;; the window's close, from the window system's stamp of it to here: how long the run took to stop
     (unless (= *win-close-ns* 0)
       (say 1 "run: the window was closed, " (udec (floor (wrap 64 (- (host-win-now) *win-close-ns*)) 1000))

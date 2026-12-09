@@ -3,7 +3,7 @@
 # script drives pad 0 and KIT_PAD_LIVE, the tests' hand, presses over it. The guest must get the live press merged
 # over the script, each live press said on the error stream, the run's "run: touched by hand: N presses", and in
 # KIT_PAD_ROUTE the route as the guest got it, a pad script; that route, replayed alone, must give the guest the same
-# input, touched by hand 0 times.
+# input, touched by hand 0 times. A close by the hand ends a run that says so, with its frame.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files" -DOUT=dir -P padlive.cmake
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
@@ -81,4 +81,13 @@ string(REGEX MATCHALL "pad: frame [^\n]*" got2 "${out2}")
 string(REPLACE ";" "\n" got2 "${got2}")
 if(NOT rc EQUAL 0 OR NOT got2 STREQUAL got OR NOT out2 MATCHES "run: touched by hand: 0 presses")
     message(FATAL_ERROR "the route replayed (exit ${rc}) gave the guest\n${got2}\nnot what the merged run got\n${got}\n${out2}${err2}")
+endif()
+# a close by the hand during a run (not the control mode): the run ends there and says so
+file(WRITE ${OUT}/close.pad "7 close\n")
+execute_process(COMMAND ${CMAKE_COMMAND} -E env KIT_PAD_LIVE=${OUT}/close.pad
+        ${OUT}/padlive --no-gpu --deterministic --frames 40 --pad-script ${OUT}/script.pad image
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+message("closed run: exit ${rc}\n${out}${err}")
+if(NOT rc EQUAL 0 OR NOT out MATCHES "\nrun: the window was asked to close: the run ends at frame [78]\n")
+    message(FATAL_ERROR "a close by the hand (exit ${rc}) is not said with its frame:\n${out}")
 endif()
