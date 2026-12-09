@@ -148,14 +148,14 @@ them out with no GPU composition pass. When SurfaceFlinger composes them with th
 too many layers, an unsupported format), that is one more GPU read and write per frame, about one frame of latency.
 This cannot be seen from the app.
 
-UBWC: Qualcomm's gralloc lays out a GPU buffer UBWC-compressed when it can. The buffers are UBWC: they do not
-ask `AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN`, so gralloc is free to compress them, and the display pipe can overlay
-them (the maintainer's choice).
-
-**Known open problem, do not run on a device until it is fixed:** our raw GPU writer does not do UBWC yet. On a
-device where gralloc chooses UBWC, the writer puts linear bytes into a compressed buffer. The picture is wrong, and
-the display or GPU can fault and crash the device. The fix is the UBWC layout in the raw writer (Adreno); another
-contributor owns it.
+UBWC: Qualcomm's gralloc lays a scanout buffer out UBWC-compressed when it is asked with its private usage
+`AHARDWAREBUFFER_USAGE_VENDOR_0` (PRIVATE_ALLOC_UBWC), linear otherwise (the POCO F8 Pro's and the Poco M3's,
+measured: tests/isa/adreno/ahbprobe.c). The writer asks the layout its GPU's model bakes (`:scanout-ubwc`,
+src/isa/adreno/present.lisp) through `win_scanout_get`'s modifier (`DRM_FORMAT_MOD_QCOM_COMPRESSED` or linear);
+android_sc asks VENDOR_0 for UBWC alone, reads what gralloc gave from the handle's flags (bit 0x08000000) and gives it
+back, with the buffer's size; the writer follows what it got, and a layout other than the one asked is said. UBWC
+is the faster on the M3 (58 frames a second against 47 linear in the window, 1080x2340), the same on the F8 (60:
+the display's pace).
 
 android_kms: the first connected connector, its preferred mode, a CRTC its encoders can drive, the CRTC's primary
 plane. All through the DRM ioctls, no libdrm. A show is an atomic commit with `DRM_MODE_ATOMIC_NONBLOCK |
@@ -209,10 +209,13 @@ The kit's stdout and stderr go to `<external files>/kit.log`.
 The present path for a raw GPU on Android (Adreno first, KGSL):
 
 1. `win_scanout_get` gives buffer I as a dma-buf (android_sc: an AHardwareBuffer's handle; android_kms: a dumb
-   buffer by PRIME).
+   buffer by PRIME), in the layout asked when the back end has it (android_sc: UBWC or linear; android_kms: linear),
+   with the layout it has and its size. A program reaches it through `HOST-WIN-SCANOUT-GET` (src/lib/window.lisp).
 2. `kmd-import-dmabuf` (src/isa/adreno/kmd.lisp) imports it with `IOCTL_KGSL_GPUOBJ_IMPORT`
    (`KGSL_USER_MEM_TYPE_DMABUF`) and reads its GPU address with `IOCTL_KGSL_GPUOBJ_INFO`.
-3. The GPU host's submission writes it.
+3. The GPU host's submission writes it: the 2D engine's copy (src/isa/adreno/present.lisp), submitted with the
+   display's release fence of that buffer as its syncpoint (`kmd-submit-after`: `KGSL_CMD_SYNCPOINT_TYPE_FENCE`,
+   msm's `MSM_SUBMIT_FENCE_FD_IN`), so the GPU waits for the display, not the CPU.
 4. `kmd-fence-fd` turns the submission's timestamp into a sync file (`IOCTL_KGSL_TIMESTAMP_EVENT`,
    `KGSL_TIMESTAMP_EVENT_FENCE`).
 5. `win_scanout_show` takes that sync file as the acquire fence.
@@ -292,10 +295,11 @@ libtinfo.so.5 linked to the linuxulator's .so.6 files, given as `XSPE_ANDROID_LD
 
 ## What needs a device
 
-Nothing here has run on a phone. A device would be needed for:
-- the app: an APK with the kit's library (aapt2 and apksigner from the SDK in ~/.cache/android/sdk), installed and
-  started with `am start`;
+The kit has not run on a phone yet (the raw present's own APK has, above). A device would be needed for:
+- the app: an APK with the kit's library (aapt2 and apksigner from the SDK), installed and started with `am start`.
+  The raw present's own APK (tests/isa/adreno/presentwin.lisp, packed by tests/isa/adreno/bringup/presentapk.sh)
+  ran on the F8 and the M3, UBWC and linear;
 - AAudio's MMAP grant, OpenSL ES's fast track, the latencies in the tables above;
-- android_sc's overlay and UBWC/linear behaviour, the release fence timing;
+- android_sc's overlay, the release fence timing;
 - the rooted back ends: KMS on the phone's display (SurfaceFlinger stopped), tinyalsa's routes, evdev's devices;
 - KGSL's import of an AHardwareBuffer's dma-buf and the timestamp fence.
