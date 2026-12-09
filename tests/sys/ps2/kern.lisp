@@ -14,7 +14,9 @@
 ;;;;    Status with IE clear as a handler in the kernel's memory may: the
 ;;;;    interrupted thread has its own Status back);
 ;;;;  - SetSyscall installs a function as syscall #x80, which main then
-;;;;    calls: it runs as a call, its result in v0, ra kept;
+;;;;    calls: it runs as a call, its result in v0, ra kept, with Status's
+;;;;    EXL set (it keeps the Status it sees); main's Status after it is
+;;;;    as before (EXL clear);
 ;;;;  - then Exit.
 
 (in-package :sys.ps2)
@@ -70,7 +72,7 @@
        ;; SetSyscall(#x80, custom), then syscall #x80 with a0 20
        (addiu 4 0 #x80) (lui 5 #x10) (ori 5 5 #x3000) (addiu 3 0 #x74) (syscall 0)
        (addiu 31 0 #x1234) (addiu 4 0 20) (addiu 3 0 #x80) (syscall 0)
-       (sw 2 #x210 16) (sw 31 #x214 16)
+       (sw 2 #x210 16) (sw 31 #x214 16) (mfc0 8 12) (sw 8 #x228 16)
        ;; GetThreadId, then Exit
        (addiu 3 0 #x2F) (syscall 0) (sw 2 #x218 16)
        (addiu 3 0 4) (syscall 0))
@@ -94,7 +96,7 @@
        (jr 31) (addiu 2 0 0))
      #x102000))
   (defparameter *custom*
-    (isa.mips:mips-assemble :r5900 '((jr 31) (addiu 2 4 22)) #x103000)))
+    (isa.mips:mips-assemble :r5900 '((mfc0 8 12) (lui 9 #x20) (sw 8 #x224 9) (jr 31) (addiu 2 4 22)) #x103000)))
 
 (define-entry main "main" ()
   (put *main* +org+)
@@ -117,6 +119,8 @@
   (check "Status after the handlers: the thread's, IE set" (aref (mips-cop0 *ee*) 12) #x70030C01)
   (check "custom syscall: v0" (ram-read32 #x200210) 42)
   (check "custom syscall: ra kept" (ram-read32 #x200214) #x1234)
+  (check "custom syscall: its function runs with EXL set" (logand (ram-read32 #x200224) 2) 2)
+  (check "custom syscall: Status after it as before, EXL clear" (ram-read32 #x200228) #x70030C01)
   (check "GetThreadId in main" (ram-read32 #x200218) 1)
   (check "the thread exited: dormant" (aref *thr-status* 2) 16)
   (check "nothing todo or unknown" (+ *kern-todo* *kern-unknown*) 0)

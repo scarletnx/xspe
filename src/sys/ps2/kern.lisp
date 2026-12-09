@@ -176,7 +176,7 @@
 (defun kern-reschedule ()
   "after a syscall: run the thread that should run now (the current one unless it waits or one
    goes before it); not while handlers run. A thread that still may run and has interrupts disabled (Status's IE
-   or EIE clear: DI) keeps the processor, as Play!'s ThreadShakeAndBake [PLAY] does not switch then: it is in the
+   or EIE clear: DI; or EXL set: in a custom syscall's function) keeps the processor, as Play!'s ThreadShakeAndBake [PLAY] does not switch then: it is in the
    middle of what another thread must not see. The thread that goes before it runs at the next switch (*(unverified)*
    for the console; Play! does not switch away from a thread that waits either, which here gives up the processor)"
   (when (= *in-irq* 0)
@@ -186,7 +186,7 @@
              (unless (= cur 0) (ctx-save cur))
              (setq *cur* 0))
             ((or (= cur 0) (/= (aref *thr-status* cur) 1)
-                 (and (thr-before-p best cur) (= (logand (aref (mips-cop0 *ee*) 12) #x10001) #x10001)))
+                 (and (thr-before-p best cur) (status-interrupts-on-p)))
              (unless (= cur 0) (ctx-save cur))
              (ctx-load best)
              (setq *cur* best)))))
@@ -363,10 +363,13 @@
       (irq-end))
   nil)
 
+(defun status-interrupts-on-p ()
+  "Status lets interrupts in: IE and EIE set, EXL clear (a custom syscall's function runs with EXL set, sys.lisp)"
+  (let ((s (aref (mips-cop0 *ee*) 12)))
+    (and (logbitp 0 s) (logbitp 16 s) (not (logbitp 1 s)))))
+
 (defun interrupts-enabled-p ()
-  (or (= *cur* 0)
-      (let ((s (aref (mips-cop0 *ee*) 12)))
-        (and (logbitp 0 s) (logbitp 16 s)))))
+  (or (= *cur* 0) (status-interrupts-on-p)))
 
 (declaim (type (simple-array (unsigned-byte 8) (15)) *intc-order*))
 (defparameter *intc-order*

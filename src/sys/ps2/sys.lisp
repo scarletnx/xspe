@@ -45,14 +45,18 @@
 ;; SetSyscall's handlers: a syscall a game installed runs its function in place of the kernel's,
 ;; as a call, returning to a stub that comes back here. The table is in RAM at #x10000, one word
 ;; per number, where Play!'s is: libkernel finds the kernel's table by searching kernel memory
-;; for the functions it installed (FindAddress), and patches it
+;; for the functions it installed (FindAddress), and patches it. The function runs with Status's
+;; EXL set, as in the exception Play!'s handler runs it from [PLAY] (ERET clears it): no interrupt
+;; is taken and no other thread runs until it returns, so the calls nest on one stack; Status
+;; is given back as it was at the return
 (defconstant +stub-custom-ret+ #x00001020)
 (defconstant +custom-table+ #x00010000)
 (declaim (type (simple-array (unsigned-byte 64) (16)) *custom-ra*)
-         (type (simple-array (unsigned-byte 32) (16)) *custom-pc*)
+         (type (simple-array (unsigned-byte 32) (16)) *custom-pc* *custom-sr*)
          (type (unsigned-byte 32) *custom-depth*))
 (defparameter *custom-ra* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *custom-pc* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *custom-sr* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *custom-depth* 0)
 
 ;; DECI2, the development kit's channel to a host debugger: Deci2Call's functions (ps2sdk deci2.h, deci2.c
@@ -182,7 +186,10 @@
     (loop for id from 1 below +max-thr+ do
       (unless (= id c) (setf (aref *thr-status* id) 0 (aref *thr-wait* id) 0)))
     (dotimes (h +max-handlers+) (setf (aref *h-kind* h) 0))
-    (setq *intc-mask* 0)
+    ;; no custom syscall's function is still running (its frames dropped, EXL clear); the table stays, as the
+    ;; kernel's patches do
+    (setq *intc-mask* 0 *custom-depth* 0)
+    (setf (aref (mips-cop0 *ee*) 12) (logand (aref (mips-cop0 *ee*) 12) (lognot 2)))
     (setf (aref *thr-status* c) 1 (aref *thr-wait* c) 0 (aref *thr-prio* c) 0 (aref *thr-init-prio* c) 0
           (aref *thr-entry* c) entry (aref *thr-gp* c) gp)
     (setq *cur* c)
@@ -218,12 +225,15 @@
     (when (= n -4097)                   ; a custom syscall's function returned: ra and pc again
       (when (> *custom-depth* 0)
         (setq *custom-depth* (- *custom-depth* 1))
-        (setf (aref (mips-gpr *ee*) 31) (aref *custom-ra* *custom-depth*))
+        (setf (aref (mips-gpr *ee*) 31) (aref *custom-ra* *custom-depth*)
+              (aref (mips-cop0 *ee*) 12) (aref *custom-sr* *custom-depth*))
         (isa.mips:mips-reset *ee* (aref *custom-pc* *custom-depth*)))
       (return-from kern-syscall nil))
     (when (and (< an 256) (/= (ram-read32 (+ +custom-table+ (* 4 an))) 0) (< *custom-depth* 16))
       (setf (aref *custom-ra* *custom-depth*) (aref (mips-gpr *ee*) 31)
-            (aref *custom-pc* *custom-depth*) (wrap 32 (+ pc 4)))
+            (aref *custom-pc* *custom-depth*) (wrap 32 (+ pc 4))
+            (aref *custom-sr* *custom-depth*) (aref (mips-cop0 *ee*) 12))
+      (setf (aref (mips-cop0 *ee*) 12) (logior (aref (mips-cop0 *ee*) 12) 2))
       (setq *custom-depth* (+ *custom-depth* 1))
       (setf (aref (mips-gpr *ee*) 31) +stub-custom-ret+)
       (isa.mips:mips-reset *ee* (ram-read32 (+ +custom-table+ (* 4 an))))

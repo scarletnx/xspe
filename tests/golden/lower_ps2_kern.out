@@ -7,7 +7,9 @@ ok the handler ran three times
 ok Status after the handlers: the thread's, IE set
 ok custom syscall: v0
 ok custom syscall: ra kept
+ok custom syscall: its function runs with EXL set
+ok custom syscall: Status after it as before, EXL clear
 ok GetThreadId in main
 ok the thread exited: dormant
 ok nothing todo or unknown
-instructions 2355 syscalls 18 cycles 4710
+instructions 2360 syscalls 18 cycles 4720
