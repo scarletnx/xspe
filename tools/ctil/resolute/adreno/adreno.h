@@ -26,6 +26,8 @@ uint32_t CTIL_N(host_adreno_arg_get32)(uint32_t off);
 uint64_t CTIL_N(host_adreno_arg_get64)(uint32_t off);
 /* the block's address plus OFF: a pointer an argument struct holds */
 uint64_t CTIL_N(host_adreno_arg_addr)(uint32_t off);
+/* guest EA's address in this process: a machine's memory the GPU maps in place (kmd-map-user-mem) */
+uint64_t CTIL_N(host_adreno_guest_addr)(uint32_t ea);
 /* 1 when the block holds TEXT and a 0 at OFF */
 uint32_t CTIL_N(host_adreno_arg_is)(uint32_t off, const char *text);
 /* mmap(FD, OFFSET, SIZE), read-write, shared: a map number from 1, 0 when it fails (see _errno) */
