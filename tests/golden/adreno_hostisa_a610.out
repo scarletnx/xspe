@@ -1,0 +1,64 @@
+the KGSL calls' CPU on a610: submit 386459 ns, sync file 109323 ns, wait 83542 ns
+== adreno-6ms: 15 choices, the best first
+vblank in-frame mux: repeats 0, latency 7729.9 us, waste 0.0 us, cpu 0.0 us, lead 7729.9 us
+vblank in-frame poll: repeats 0, latency 7729.9 us, waste 0.0 us, cpu 0.0 us, lead 7729.9 us
+vblank in-frame fiber: repeats 0, latency 7729.9 us, waste 0.0 us, cpu 0.0 us, lead 7729.9 us
+vblank in-frame block: repeats 0, latency 7729.9 us, waste 0.0 us, cpu 1.3 us, lead 7729.9 us
+vblank in-frame helper: repeats 0, latency 7729.9 us, waste 0.0 us, cpu 8.1 us, lead 7729.9 us
+pace in-frame mux: repeats 0, latency 14829.1 us, waste 0.0 us, cpu 0.0 us, lead 6495.7 us
+pace in-frame poll: repeats 0, latency 14829.1 us, waste 0.0 us, cpu 0.0 us, lead 6495.7 us
+pace in-frame fiber: repeats 0, latency 14829.1 us, waste 0.0 us, cpu 0.0 us, lead 6495.7 us
+pace in-frame helper: repeats 0, latency 14829.1 us, waste 0.0 us, cpu 8.1 us, lead 6495.7 us
+pace in-frame block: repeats 0, latency 14829.1 us, waste 8333.3 us, cpu 1.3 us, lead 6495.7 us
+completion in-frame helper: repeats 0, latency 16662.6 us, waste 10166.8 us, cpu 8.1 us, lead 6495.7 us
+completion in-frame mux: repeats 0, latency 16666.6 us, waste 10170.8 us, cpu 0.0 us, lead 6495.7 us
+completion in-frame poll: repeats 0, latency 16666.6 us, waste 10170.8 us, cpu 0.0 us, lead 6495.7 us
+completion in-frame fiber: repeats 0, latency 16666.6 us, waste 10170.8 us, cpu 0.0 us, lead 6495.7 us
+completion in-frame block: repeats 0, latency 16666.6 us, waste 10170.8 us, cpu 1.3 us, lead 6495.7 us
+--- C
+/* hostisa: the kit's frame on android-surface, made by src/isel/hostisa.lisp (cmake/hostisa.cmake): do not edit */
+#define HOSTISA_KIT 1
+#define HOSTISA_PRESENT "android-surface"
+#define HOSTISA_VBLANK 1
+#define HOSTISA_REFRESH_NS 16666667ull
+#define HOSTISA_REAL_LATCH_VERIFIED 0
+enum { HA_VBLANK, HA_COMPLETION, HA_PACE };
+enum { HW_BLOCK, HW_HELPER, HW_FIBER, HW_POLL, HW_MUX };
+struct hostisa_row { unsigned char anchor, way, mix_after; unsigned long long guest_ns, rest_ns, latch_ns, margin_ns; };
+static const struct hostisa_row hostisa_rows[2] = {
+	{ HA_VBLANK, HW_MUX, 0, 6000000ull, 1729960ull, 0ull, 1234178ull }, /* fake: latency 7729.9 us, waste 0.0 us, cpu 0.0 us */
+	{ HA_VBLANK, HW_MUX, 0, 6000000ull, 2729960ull, 1000000ull, 1234178ull }, /* real: latency 8729.9 us, waste 0.0 us, cpu 0.0 us */
+};
+--- C
+== adreno-14ms: 15 choices, the best first
+vblank in-frame mux: repeats 0, latency 15729.9 us, waste 0.0 us, cpu 0.0 us, lead 15729.9 us
+vblank in-frame poll: repeats 0, latency 15729.9 us, waste 0.0 us, cpu 0.0 us, lead 15729.9 us
+vblank in-frame fiber: repeats 0, latency 15729.9 us, waste 0.0 us, cpu 0.0 us, lead 15729.9 us
+vblank in-frame block: repeats 0, latency 15729.9 us, waste 0.0 us, cpu 1.3 us, lead 15729.9 us
+vblank in-frame helper: repeats 0, latency 15729.9 us, waste 0.0 us, cpu 8.1 us, lead 15729.9 us
+completion in-frame helper: repeats 0, latency 16662.6 us, waste 2166.8 us, cpu 8.1 us, lead 14495.7 us
+completion in-frame mux: repeats 0, latency 16666.6 us, waste 2170.8 us, cpu 0.0 us, lead 14495.7 us
+completion in-frame poll: repeats 0, latency 16666.6 us, waste 2170.8 us, cpu 0.0 us, lead 14495.7 us
+completion in-frame fiber: repeats 0, latency 16666.6 us, waste 2170.8 us, cpu 0.0 us, lead 14495.7 us
+completion in-frame block: repeats 0, latency 16666.6 us, waste 2170.8 us, cpu 1.3 us, lead 14495.7 us
+pace in-frame mux: repeats 0, latency 22829.1 us, waste 0.0 us, cpu 0.0 us, lead 14495.7 us
+pace in-frame poll: repeats 0, latency 22829.1 us, waste 0.0 us, cpu 0.0 us, lead 14495.7 us
+pace in-frame fiber: repeats 0, latency 22829.1 us, waste 0.0 us, cpu 0.0 us, lead 14495.7 us
+pace in-frame helper: repeats 0, latency 22829.1 us, waste 0.0 us, cpu 8.1 us, lead 14495.7 us
+pace in-frame block: repeats 0, latency 22829.1 us, waste 8333.3 us, cpu 1.3 us, lead 14495.7 us
+--- C
+/* hostisa: the kit's frame on android-surface, made by src/isel/hostisa.lisp (cmake/hostisa.cmake): do not edit */
+#define HOSTISA_KIT 1
+#define HOSTISA_PRESENT "android-surface"
+#define HOSTISA_VBLANK 1
+#define HOSTISA_REFRESH_NS 16666667ull
+#define HOSTISA_REAL_LATCH_VERIFIED 0
+enum { HA_VBLANK, HA_COMPLETION, HA_PACE };
+enum { HW_BLOCK, HW_HELPER, HW_FIBER, HW_POLL, HW_MUX };
+struct hostisa_row { unsigned char anchor, way, mix_after; unsigned long long guest_ns, rest_ns, latch_ns, margin_ns; };
+static const struct hostisa_row hostisa_rows[2] = {
+	{ HA_VBLANK, HW_MUX, 0, 14000000ull, 1729960ull, 0ull, 1234178ull }, /* fake: latency 15729.9 us, waste 0.0 us, cpu 0.0 us */
+	{ HA_COMPLETION, HW_HELPER, 0, 14000000ull, 1495782ull, 1000000ull, 0ull }, /* real: latency 16662.6 us, waste 2166.8 us, cpu 8.1 us */
+};
+--- C
+[exit 0]
