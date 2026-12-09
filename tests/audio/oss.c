@@ -18,6 +18,13 @@
  * A device that is not there (or busy) answers 77: ctest's SKIP_RETURN_CODE. Nothing here plays a sound: every
  * frame is zero.
  */
+#if defined(__FreeBSD__)
+/* FreeBSD: _XOPEN_SOURCE leaves __BSD_VISIBLE 0, which hides the u_int and u_long that
+ * <sys/soundcard.h>'s ioctl numbers are made of */
+#define __BSD_VISIBLE 1
+#endif
+#define _XOPEN_SOURCE 700 /* struct timespec and nanosleep under -std=c99 and c23 */
+#define _DEFAULT_SOURCE   /* glibc: the mmap flags */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
