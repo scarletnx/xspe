@@ -183,7 +183,8 @@
     "((kind cost plan) ...) of every kind with a meaning on HOST; a kind not matched is named in the error,
      or, on a host table with :partial, has no plan (cost and plan nil: the back end refuses a graph of it).
      FLOATS (gen 9's back end): the float kinds too, a kind of no plan an expansion (*GRV-HOST-EXPAND*,
-     grvexp.lisp) or none (*GRV-HOST-NONE*: refused at run time); under the unsafe float model a kind of
+     grvexp.lisp) or none (*GRV-HOST-NONE*: refused at run time); a host of :expand t has its integer kinds of no
+     plan expanded too (grvexp.lisp's division, popcnt, clz); under the unsafe float model a kind of
      :contract takes its sibling's plan when that is cheaper"
     (setq *grv-host-expand* nil *grv-host-none* nil)
     (let* ((partial (getf host :partial))
@@ -197,7 +198,8 @@
           (when (and sib (or (null p) (< (first sib) (first p))))
             (setq p sib))
           (cond (p (push (cons name p) out))
-                ((and floats (member name (grv-expansion-kinds) :test #'string=)) (push name *grv-host-expand*))
+                ((and (or floats (getf host :expand)) (member name (grv-expansion-kinds) :test #'string=))
+                 (push name *grv-host-expand*))
                 ((and floats (grv-kind-prop name :float)) (push name *grv-host-none*))
                 (partial (push (list name nil nil) out))
                 (t (error "grvrules: the kind ~A has no plan on this host" name)))))))
@@ -370,5 +372,9 @@
                     macro name kinds fusions (reverse *grv-host-expand*)))
           (progn
             (format t ";;;; grv.lisp's ~D rules proved~%" rules)
-            (format t "(in-package :isel)~%(~(~A~) ~S~%  (~{~S~^~%   ~})~%  (~{~S~^~%   ~}))~%"
-                    macro name kinds fusions))))))
+            ;; a host that expands integer kinds (:expand t) has them listed after its fusions
+            (if *grv-host-expand*
+                (format t "(in-package :isel)~%(~(~A~) ~S~%  (~{~S~^~%   ~})~%  (~{~S~^~%   ~})~%  (~{~S~^ ~}))~%"
+                        macro name kinds fusions (reverse *grv-host-expand*))
+                (format t "(in-package :isel)~%(~(~A~) ~S~%  (~{~S~^~%   ~})~%  (~{~S~^~%   ~}))~%"
+                        macro name kinds fusions)))))))
