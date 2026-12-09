@@ -119,6 +119,12 @@ foreach(m a610 a830)
             ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
             ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/fkref.lisp
             ${adreno_t}/grvfk.lisp)
+        # the fragment stage (grvadreno-compile-fs): graphics graphs on the guest's quads against grvrun.lisp
+        xspe_eval_test(adreno_grvfs_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
+            ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp ${adreno_t}/fsgraphs.lisp
+            ${adreno_t}/grvfs.lisp)
     endif()
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
@@ -126,6 +132,17 @@ foreach(m a610 a830)
         DEPENDS ctil ${adreno_grv_${m}} ${adreno_t}/fkref.lisp ${adreno_t}/grvkdev.lisp
         COMMENT "the grv kernels' device run's C for the ${m} model")
     add_custom_target(adreno_grvkdev_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c)
+    # the fragment stage's graphs (fsgraphs.lisp) drawn on a device, every pixel against grvrun.lisp (README.md)
+    set(adreno_grvfsdev_in_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
+        ${adreno_t}/csprog.lisp ${adreno_t}/drawprog.lisp ${adreno_t}/fsgraphs.lisp ${adreno_t}/grvfsdev.lisp)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvfsdev_${m}.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvfsdev_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
+            ${adreno_grvfsdev_in_${m}}
+        DEPENDS ctil ${adreno_grvfsdev_in_${m}}
+        COMMENT "the fragment stage's device run's C for the ${m} model")
+    add_custom_target(adreno_grvfsdev_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvfsdev_${m}.c)
     # the whole present in an app's window (bringup/presentapk.sh builds its APK)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno

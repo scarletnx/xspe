@@ -1,0 +1,71 @@
+;;;; grvfs.lisp - fsgraphs.lisp's graphs through grvadreno.lisp's fragment stage, run on the guest Adreno against grvrun.lisp.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Eight lanes, two 2x2 quads, the last two helpers; lane l's input 0 the float l (graph 2: l / 2 + 1), input 1
+;;;; 10 - l, input 2 the word 3 l, input 3 the float l * l; constant bank 1's word i the float i / 4 (GFS-BANK-WORD),
+;;;; each the program asks for at its constant (*AD-CB-SRC*). grvrun.lisp's outputs and killed lanes are the reference;
+;;;; ir3exec.lisp runs the fragment program (bary.f giving each lane its inputs, dsx and dsy the quad's differences,
+;;;; kill a demote) and its outputs are the registers r1 .. of the lanes covered and not killed. A line a graph: its
+;;;; instructions and "grvrun's" when every output the graph writes and the killed lanes are the same, else the first
+;;;; differences.
+
+(in-package :present)
+
+(defvar *gfs-frame* (make-array 8192 :element-type 'u32 :initial-element 0))
+(defvar *gfs-ref* (make-array 8192 :element-type 'u32 :initial-element 0))
+(defvar *gfs-banks* (make-array 4096 :element-type 'u32 :initial-element 0))
+(dotimes (i 2048) (setf (aref *gfs-banks* (+ 2048 i)) (gfs-bank-word i)))
+
+(defun gfs-input (g)
+  (dotimes (l 8)
+    (setf (aref *gfs-frame* (+ isel::+gf-in+ l))
+          (if (= g 2) (fadd :f32 :rne (fdiv :f32 :rne (gfs-f l) #x40000000) #x3F800000) (gfs-f l))
+          (aref *gfs-frame* (+ isel::+gf-in+ 8 l)) (gfs-f (- 10 l))
+          (aref *gfs-frame* (+ isel::+gf-in+ 16 l)) (* 3 l)
+          (aref *gfs-frame* (+ isel::+gf-in+ 24 l)) (gfs-f (* l l))))
+  (dotimes (i 64) (setf (aref *gfs-frame* (+ isel::+gf-out+ i)) #xDEAD))
+  (setf (aref *gfs-frame* isel::+gf-ctl+) 255 (aref *gfs-frame* (+ isel::+gf-ctl+ 1)) 63
+        (aref *gfs-frame* (+ isel::+gf-ctl+ 2)) 0))
+
+(dotimes (g +gfs-graphs+)
+  (gfs-graph g +gfs-all+)
+  (isel::grv-dead)
+  (gfs-input g)
+  (isel::grvrun *gfs-frame* *gfs-banks*)
+  (dotimes (i 8192) (setf (aref *gfs-ref* i) (aref *gfs-frame* i)))
+  (gfs-graph g +gfs-all+)
+  (let ((n (isel::grvadreno-compile-fs)))
+    (format t "graph ~D: " g)
+    (if (= n 0)
+        (format t "refused, why ~D (kind ~D)~%" isel::*grvadreno-why* isel::*grvadreno-why-kind*)
+        (let ((code (make-array n)) (inputs (make-array 512 :initial-element 0)) (bad 0)
+              (covered 63) (killed-ref (aref *gfs-ref* (+ isel::+gf-ctl+ 2)))
+              ;; the output components the graph writes
+              (outs (let ((o nil))
+                      (dotimes (x isel::*grv-n* o)
+                        (when (and (isel::grv-live-p x) (= (aref isel::*grv-kind* x) (isel::grv-kind "output")))
+                          (push (logand (isel::grv-imm-of x) 63) o))))))
+          (dotimes (i n) (setf (aref code i) (aref isel::*ad-code* i)))
+          (dotimes (i 512) (setf (aref inputs i) (aref *gfs-frame* (+ isel::+gf-in+ i))))
+          (if (= (isa.adreno::ir3-exec code n 1 8
+                                      (let ((c (make-array 1024 :initial-element 0)))
+                                        (dotimes (s isel::*ad-cb-n* c)
+                                          (let ((key (aref isel::*ad-cb-src* s)))
+                                            (setf (aref c (+ isel::+ad-cb-base+ s))
+                                                  (aref *gfs-banks* (+ (* 2048 (ash key -16)) (logand key 2047)))))))
+                                      (make-array 16 :initial-element 0) (vector 0 0 0 0) inputs) 0)
+              (format t "the guest stopped~%")
+              (progn
+                (dolist (k (sort outs #'<))
+                  (dotimes (l 8)
+                    (when (and (logbitp l covered) (not (logbitp l killed-ref)))
+                      (let ((ours (aref (aref isa.adreno::*ix-regs* l) (+ isel::+ad-fs-out+ k)))
+                            (ref (aref *gfs-ref* (+ isel::+gf-out+ (* 8 k) l))))
+                        (unless (= ours ref)
+                          (when (< bad 4) (format t "[output ~D lane ~D: ~8,'0X not ~8,'0X] " k l ours ref))
+                          (incf bad))))))
+                (unless (= (logand isa.adreno::*ix-killed* covered) (logand killed-ref covered))
+                  (format t "[killed ~2,'0X not ~2,'0X] " (logand isa.adreno::*ix-killed* covered) (logand killed-ref covered))
+                  (incf bad))
+                (format t "~D instructions, ~D constants, killed ~2,'0X: ~:[~D differ~;grvrun's~]~%" n isel::*ad-cb-n*
+                        (logand killed-ref covered) (= bad 0) bad)))))))
