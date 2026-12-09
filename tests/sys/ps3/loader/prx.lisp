@@ -201,6 +201,27 @@
   (check "not resident: sys_prx_start_module's result word is module_start's 1" (gpr 28) 1)
   (check "not resident: the module is unloaded" (sys.ps3.lv2::process-object-count #x23) *lv2-modules*))
 
+;; _sys_prx_load_module_list (465): two paths, each a 64-bit pointer, both loaded with their ids; then a
+;; list whose second path is not there: the first is given back, every id is -1, and sys_fs's error is the
+;; result; a count past the modules loaded at once is refused
+(flet ((put-path (ea s) (dotimes (i (length s)) (w8 (+ ea i) (char-code (char s i)))) (w8 (+ ea (length s)) 0))
+       (ids () (list (mem-read 32 #x56000100) (mem-read 32 #x56000104))))
+  (check "list: boot" (ldr-boot-literal *cpu* "/test/PRXGAME.ELF") 0)
+  (put-path #x56000200 "/dev_hdd0/test.sprx")
+  (put-path #x56000300 "/dev_hdd0/none.sprx")
+  (w64 #x56000000 #x56000200) (w64 #x56000008 #x56000200)
+  (check "list: two loaded" (sys.ps3.lv2::call-lv2 "_sys_prx_load_module_list" *cpu* 2 #x56000000 0 0 #x56000100) 0)
+  (check "list: their ids" (ids) (list (+ #x23000001 *lv2-modules*) (+ #x23000002 *lv2-modules*)))
+  (check "list: two PRX objects more" (sys.ps3.lv2::process-object-count #x23) (+ 2 *lv2-modules*))
+  (check "list: boot again" (ldr-boot-literal *cpu* "/test/PRXGAME.ELF") 0)
+  (w64 #x56000008 #x56000300)
+  (check "list: the second path is not there: ENOENT"
+         (sys.ps3.lv2::call-lv2 "_sys_prx_load_module_list" *cpu* 2 #x56000000 0 0 #x56000100) #x80010006)
+  (check "list: every id is -1" (ids) '(#xFFFFFFFF #xFFFFFFFF))
+  (check "list: the first is given back" (sys.ps3.lv2::process-object-count #x23) *lv2-modules*)
+  (check "list: 65 modules are refused"
+         (sys.ps3.lv2::call-lv2 "_sys_prx_load_module_list" *cpu* 65 #x56000000 0 0 #x56000100) sys.ps3.lv2::cell_einval))
+
 ;; a module that is not there: sys_fs's error, the slot given back
 (sys.ps3.lv2::ref-fs-reset)
 (put-test-flash)

@@ -10,6 +10,8 @@
 ;;;;                                its segments in the PRX arena (alloc.lisp),
 ;;;;                                relocated, its module information read, its
 ;;;;                                own imports bound; -> the module's id
+;;;;   _sys_prx_load_module_list    (465) COUNT paths, each loaded as 480 does, their
+;;;;                                ids written; one that fails gives the others back
 ;;;;   _sys_prx_start_module (481)  command 1: the module's exports are linked
 ;;;;                                (below) and the option gets its module_start
 ;;;;                                OPD, or -1; command 2: module_start's result,
@@ -443,6 +445,28 @@
 
 (deflv2 480 "_sys_prx_load_module" ((path u32) (flags u64) (opt u32))
   (prx-load-module cpu path flags))
+
+;; A list of modules at once (the firmware's libsysmodule loads its libraries so in newer SDKs): COUNT
+;; paths, each a 64-bit pointer in the array at LIST, each loaded as _sys_prx_load_module does, their ids
+;; written to IDS. A load that fails gives back the ones the call loaded before it, writes -1 to every
+;; id, and is the call's result ([RPCS3] sys_prx.cpp, prx_load_module_list; facts only).
+(deflv2 465 "_sys_prx_load_module_list" ((count u32) (list u32) (flags u64) (opt u32) (ids u32))
+  (when (> count prx-max)
+    (lib:say 1 "prx: _sys_prx_load_module_list of " (udec count) " modules, past the " (udec prx-max)
+             " loaded at once: CELL_EINVAL")
+    (return-from hle cell_einval))
+  (when (and (> count 0) (or (= list 0) (= ids 0))) (return-from hle cell_efault))
+  (dotimes (i count cell_ok)
+    (let ((r (prx-load-module cpu (wrap 32 (mem-read 64 (+ list (* 8 i)))) flags)))
+      (declare (type (unsigned-byte 32) r))
+      (when (logbitp 31 r)
+        (dotimes (j i)
+          (let ((slot (prx-slot (mem-read 32 (+ ids (* 4 j))))))
+            (declare (type (unsigned-byte 32) slot))
+            (when (< slot prx-max) (prx-free-slot slot))))
+        (dotimes (j count) (mem-write 32 (+ ids (* 4 j)) #xFFFFFFFF))
+        (return-from hle r))
+      (mem-write 32 (+ ids (* 4 i)) r))))
 
 (defun prx-boot-liblv2 (cpu)
   "mle: the firmware's liblv2.sprx, loaded for the process's start and started without its

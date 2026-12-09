@@ -100,6 +100,45 @@ prx: /dev_flash/sys/external/liblv2.sprx is module 23000001 at 00030000
 prx: module 23000001 starts, 0 import slots linked to it
 boot: the process enters through liblv2.sprx's start 00040000
 boot: main thread 01000000 stack D0000000+010000 r13 00000000 pc 00030000
+ok list: boot
+prx: module testPrx, toc 00060080, module_start 00060008
+prx: /dev_hdd0/test.sprx is module 23000002 at 00050000
+prx: module testPrx, toc 00080080, module_start 00080008
+prx: /dev_hdd0/test.sprx is module 23000003 at 00070000
+ok list: two loaded
+ok list: their ids
+ok list: two PRX objects more
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library testPrxLib is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 1 not in the HLE
+prx: module liblv2, toc 00040080, module_start 00040000
+prx: /dev_flash/sys/external/liblv2.sprx is module 23000001 at 00030000
+prx: module 23000001 starts, 0 import slots linked to it
+boot: the process enters through liblv2.sprx's start 00040000
+boot: main thread 01000000 stack D0000000+010000 r13 00000000 pc 00030000
+ok list: boot again
+prx: module testPrx, toc 00060080, module_start 00060008
+prx: /dev_hdd0/test.sprx is module 23000002 at 00050000
+prx: /dev_hdd0/none.sprx is not loaded: 80010006
+ok list: the second path is not there: ENOENT
+ok list: every id is -1
+ok list: the first is given back
+prx: _sys_prx_load_module_list of 65 modules, past the 64 loaded at once: CELL_EINVAL
+ok list: 65 modules are refused
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library testPrxLib is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 1 not in the HLE
+prx: module liblv2, toc 00040080, module_start 00040000
+prx: /dev_flash/sys/external/liblv2.sprx is module 23000001 at 00030000
+prx: module 23000001 starts, 0 import slots linked to it
+boot: the process enters through liblv2.sprx's start 00040000
+boot: main thread 01000000 stack D0000000+010000 r13 00000000 pc 00030000
 ok missing: boot
 prx: /dev_hdd0/test.sprx is not loaded: 80010006
 hle: unknown NID ? 0x1234ABCD
