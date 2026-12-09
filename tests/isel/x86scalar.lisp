@@ -54,6 +54,21 @@
           (car (prove-same `(int-to-f :f32 :rne (wrap 64 ,x)) `(int-to-f :f32 :rne (wrap 32 ,x))))
           (car (prove-same `(int-to-f :f64 :rne (sext 64 ,x)) `(int-to-f :f64 :rne (wrap 64 ,x))))))
 
+;; a float truncated to an integer, by its bits: x86's conversion (its indefinite for a NaN or a value out of
+;; range) with the indefinite replaced by 0 for a NaN, else by the bound on the operand's side, is the saturated
+;; conversion; without the NaN's 0, or with its bounds one apart, it is not
+(let* ((x '(:reg 1))
+       (sat `(fcvt-to-int :f64 :rtz ,x ,(- (ash 1 63)) ,(1- (ash 1 63))))
+       (v `(fcvt-to-int :f64 :rtz ,x ,(- -1 (ash 1 63)) ,(ash 1 63)))
+       (x86 `(if (fnan-p :f64 ,x) ,(ash 1 63) (if (< ,v ,(- (ash 1 63))) ,(ash 1 63)
+                                                  (if (> ,v ,(1- (ash 1 63))) ,(ash 1 63) (wrap 64 ,v)))))
+       (side `(if (> ,x ,(1- (ash 1 63))) ,(ash 1 63) ,(1- (ash 1 63)))))
+  (format t "truncated and saturated as x86's, fixed: ~(~S~); without the NaN's 0: ~(~S~); to bounds one apart: ~(~S~)~%"
+          (car (prove-same `(wrap 64 ,sat)
+                           `(if (= ,x86 ,(ash 1 63)) (if (> (logand ,x ,(1- (ash 1 63))) #x7FF0000000000000) 0 ,side) ,x86)))
+          (car (prove-same `(wrap 64 ,sat) `(if (= ,x86 ,(ash 1 63)) ,side ,x86)))
+          (car (prove-same `(wrap 64 ,sat) `(wrap 64 (fcvt-to-int :f64 :rtz ,x ,(- (ash 1 63)) ,(- (ash 1 63) 2)))))))
+
 (defmodel host :family x86 :isa x86 :role :host :vendor "AuthenticAMD" :cpu-family 25 :cpu-model 33 :march "znver3"
   :source "tests/isel/x86scalar.lisp"
   :features (:sse :sse2 :sse3 :ssse3 :sse4-1 :sse4-2 :popcnt :pclmulqdq :aes :avx :avx2 :fma :f16c :bmi1 :bmi2 :lzcnt

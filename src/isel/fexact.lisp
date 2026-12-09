@@ -577,6 +577,37 @@
                         `(if (= (fle :f64 ,(integer-double-bits (1+ hi)) ,d) 1) ,hi
                              (if (= (fle :f64 ,d ,(integer-double-bits (1- lo))) 1) ,lo (sext 64 ,tr)))))))))))
 
+  (defparameter *fexact-truncate-bits-case* "a truncation to an integer by the operand's bits"
+    "the case the prover cites for FEXACT-TRUNCATE-BITS' spelling (prove.lisp, BLAST-FLOAT)")
+
+  (defconstant +fexact-truncate-bits-max+ 126
+    "the widest bound FEXACT-TRUNCATE-BITS spells, in bits: its shift count is 7 bits (WRAP 7)")
+
+  (defun fexact-truncate-bits (expr)
+    "(fcvt-to-int FMT :rtz A LO HI), FMT :f64 or :f32, LO and HI constants of at most
+     +FEXACT-TRUNCATE-BITS-MAX+ bits, as integer operations on A's bits: 0 for a NaN; LO..HI's value
+     nearest 0 where |A| < 1; LO or HI by A's sign where |A| >= 2^K, K one bit past the wider bound,
+     which takes the infinities; else the significand, its leading 1 written, shifted by the exponent
+     less the bias, negated for a negative A, and saturated to [LO, HI]. nil for another form"
+    (when (and (consp expr) (eq (car expr) 'fcvt-to-int) (= (length expr) 6) (member (second expr) '(:f64 :f32))
+               (member (third expr) '(:rtz 2)) (integerp (fifth expr)) (integerp (sixth expr)) (<= (fifth expr) (sixth expr)))
+      (destructuring-bind (fmt rm a lo hi) (cdr expr)
+        (declare (ignore rm))
+        (let ((k (1+ (max (integer-length (abs lo)) (integer-length (abs hi))))))
+          (when (<= k +fexact-truncate-bits-max+)
+            (multiple-value-bind (w fw bias) (if (eq fmt :f64) (values 64 52 1023) (values 32 23 127))
+              (let* ((bits `(wrap ,w ,a))
+                     (e `(logand (ash ,bits ,(- fw)) ,(1- (ash 1 (- w fw 1)))))
+                     (m `(logior (logand ,bits ,(1- (ash 1 fw))) ,(ash 1 fw)))
+                     (mag `(ash (ash ,m (wrap 7 (- ,e ,bias))) ,(- fw)))
+                     (neg `(logbitp ,(1- w) ,bits)))
+                `(if (> (logand ,bits ,(1- (ash 1 (1- w)))) ,(ash (1- (ash 1 (- w fw 1))) fw)) 0
+                     (if (< ,e ,bias) ,(max lo (min hi 0))
+                         (if (>= ,e ,(+ bias k)) (if ,neg ,lo ,hi)
+                             (if ,neg
+                                 (if (> ,mag ,(- lo)) ,lo (if (< ,mag ,(- hi)) ,hi (- 0 ,mag)))
+                                 (if (> ,mag ,hi) ,hi (if (< ,mag ,lo) ,lo ,mag)))))))))))))
+
   (defun fexact-rtz-quotient (expr)
     "a finite nonzero constant divided toward zero by a finite value: the
      nearest-even quotient q, stepped one unit toward zero when it rounded
@@ -1100,6 +1131,27 @@
                         (loop for op in '(flt fle feq)
                               append (loop for (u v) in '((x y) (y x) (x x) (x (logxor x #x80000000)))
                                            collect (let ((e `(,op :f32 ,u ,v))) (list e (fexact-f32-compare e)))))))
+                 ;; a truncation by the operand's bits, on doubles whose exponent is one of sixteen (zeros
+                 ;; and denormals, about 1, the integers' end at 2^52, about 2^63, 2^64 and 2^65, the
+                 ;; greatest, infinities and NaNs), and on singles of every class and about the same powers,
+                 ;; saturated to signed and unsigned 64-bit bounds, x86's (one past each end) and small ones
+                 (cons *fexact-truncate-bits-case*
+                       (fexact-differences
+                        (loop with dd = '(logior (ash (bit-at x 31) 63)
+                                                 (ash (nth (bit-field y 23 4)
+                                                           '(0 1 1022 1023 1024 1074 1075 1076 1085 1086 1087 1088 1089 2046 2047 2047))
+                                                      52)
+                                                 (ash (bit-field x 0 23) 29) (if (logbitp 30 x) (bit-field y 0 23) 0))
+                              with ds = '(logior (ash (bit-at x 31) 31)
+                                                 (ash (nth (bit-field y 23 4) '(0 1 126 127 128 149 150 151 189 190 191 192 193 254 255 255))
+                                                      23)
+                                                 (bit-field x 0 23))
+                              for (lo hi) in (list (list (- (ash 1 63)) (1- (ash 1 63))) (list 0 (1- (ash 1 64)))
+                                                   (list (- -1 (ash 1 63)) (ash 1 63)) (list -1 (ash 1 64))
+                                                   '(-5 10) '(3 7) '(-9 -2))
+                              append (loop for (fmt v) in (list (list :f64 dd) (list :f32 ds) (list :f32 'x))
+                                           collect (let ((e `(fcvt-to-int ,fmt :rtz ,v ,lo ,hi)))
+                                                     (list e (fexact-truncate-bits e)))))))
                  (cons "exact integer conversion"
                        (fexact-differences (loop for v in '((sext 32 x) (wrap 32 x))
                                                  collect (let ((e `(int-to-f :f64 :rne ,v))) (list e (funcall spell e))))))

@@ -1077,10 +1077,13 @@
           (when case (pushnew case *prove-exact* :test #'string=))
           (return-from blast-float (blast alt env nil))))
       (case op
-        ;; an integer converted: a function of the integer (BLAST-INT-TO-F); a float converted to an
-        ;; integer, only its exact spellings (above) are known
+        ;; an integer converted: a function of the integer (BLAST-INT-TO-F); a float truncated to an
+        ;; integer, by its bits (FEXACT-TRUNCATE-BITS), where no spelling above was taken
         (int-to-f (blast-int-to-f x env w))
-        (fcvt-to-int (unprovable "a conversion with no exact spelling" x))
+        (fcvt-to-int (let ((bits (fexact-truncate-bits x)))
+                       (unless bits (unprovable "a conversion with no exact spelling" x))
+                       (pushnew *fexact-truncate-bits-case* *prove-exact* :test #'string=)
+                       (blast bits env nil)))
         (fneg (let ((v (blast (third x) env w)))
                 (bv-make (1+ w) (lambda (i) (cond ((= i (1- w)) (logxor 1 (bv-bit v i))) ((< i w) (bv-bit v i)) (t 0))))))
         (fabs (let ((v (blast (third x) env w)))
