@@ -118,6 +118,7 @@
   (gx-int-kind "popcnt" (grv-kind "popcnt") 1)
   (gx-int-kind "clz" (grv-kind "clz") 1)
   (gx-kind "fmad" (grv-kind "fmad") 3)
+  (gx-kind "fsub" (grv-kind "fsub") 2)
   (gx-kind "fmin2" (grv-kind "fmin2") 2)
   (gx-kind "fmax2" (grv-kind "fmax2") 2)
   (gx-kind "fne" (grv-kind "fne") 2)

@@ -9,6 +9,7 @@
 ;;;; GRV-NODE makes the expansion in place of such a node (after folding: a kind on constants is folded).
 ;;;;
 ;;;;   fmad      fadd(fmul a b, c): two roundings (a host's MAD is fused: ffma)
+;;;;   fsub      fadd(a, -b): B's sign flipped (IEEE 754's subtraction; a NaN result the kit's quiet NaN either way)
 ;;;;   fmin2     select(flt b a, b, a); fmax2 select(flt a b, b, a): a compare and a blend, A when a NaN is
 ;;;;   fne       flt a b or flt b a (ordered, unequal)
 ;;;;   ffract    a - floor(a), the kind's two roundings
@@ -52,6 +53,7 @@
 ;;; ---- comparisons, rounding, binary16
 
 (defgrv-expand "fmad" (a b c) (grv "fadd" (grv "fmul" a b) c))
+(defgrv-expand "fsub" (a b) (grv "fadd" a (grv "xor" b (gx #x80000000))))
 (defgrv-expand "fmin2" (a b) (grv "select" (grv "flt" b a) b a))
 (defgrv-expand "fmax2" (a b) (grv "select" (grv "flt" a b) b a))
 (defgrv-expand "fne" (a b) (grv "bor" (grv "flt" a b) (grv "flt" b a)))

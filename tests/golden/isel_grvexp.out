@@ -5,6 +5,7 @@ srem: cases 1261, differ 0
 popcnt: cases 822, differ 0
 clz: cases 822, differ 0
 fmad: cases 1476, differ 0
+fsub: cases 1476, differ 0
 fmin2: cases 1476, differ 0
 fmax2: cases 1476, differ 0
 fne: cases 1476, differ 0
