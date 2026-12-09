@@ -812,6 +812,17 @@
       ;; sceCdTrayReq(param, traychk): a check (2) gives "not changed" (0: the disc stays in, no tray here,
       ;; cdvdman.c's mediactl); open (0) and close (1) answer done, the disc still in (unverified)
       (14 (when (= a0 2) (iop-mem-write32 a1 0)) (iop-return 1))
+      ;; sceCdRI(buffer, status): S-command #x12, the console's i.LINK ID, 8 bytes ([PS2SDK] cdvdman.c), and status
+      ;; 0. The kit's own fixed ID: 08 00 46 (Sony's IEEE OUI, unverified), then 00 00 00 00 01
+      (22 (dotimes (i 8) (iop-bus-write 8 (+ a0 i) (case i (0 #x08) (2 #x46) (7 1) (t 0))))
+          (iop-mem-write32 a1 0) (iop-return 1))
+      ;; sceCdRM(buffer, status): the console's model name, 16 bytes ([PS2SDK] cdvdman.c, S-command #x17 twice).
+      ;; The kit's: "SCPH-7000" and the region's digit (J 0, A 1, E 4, H 6, C 9), zeros after, status 0, as a
+      ;; console of ROMVER's 2.20 would be (unverified)
+      (64 (let ((d (case (boot-region) (74 48) (65 49) (69 52) (72 54) (t 57))))
+            (dotimes (i 16)
+              (iop-bus-write 8 (+ a0 i) (case i (0 83) (1 67) (2 80) (3 72) (4 45) (5 55) ((6 7 8) 48) (9 d) (t 0))))
+            (iop-mem-write32 a1 0) (iop-return 1)))
       ((15 39) (iop-return 1))                                                  ; sceCdStop, sceCdBreak
       (24 (iop-cd-clock a0) (iop-return 1))                                     ; sceCdReadClock
       (28 (iop-return #x0A))                                                    ; sceCdStatus: paused, spinning

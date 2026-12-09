@@ -158,6 +158,7 @@
   (iop-lib-add #x70766874 #x006C6F6F #x0101 0 0 20)         ; thvpool (iopk2.lisp)
   (iop-timrman-reset)
   (iop-vblank-reset)
+  (iop-bootmode-reset)
   (dotimes (k 32) (setf (aref *fpl-used* k) 0 (aref *vpl-used* k) 0))
   (setq *cd-callback* 0 *cd-cmdfunc* 0 *iodrvs* 0 *ioman-refused* 0)
   ;; cdvdman's handler holds the CDVD line, enabled
@@ -495,11 +496,51 @@
                (setq *iop-halt* 1)
                +iop-sink-flat+))))
 
+;; loadcore's boot modes ([PS2SDK] loadcore.c): entries of {word 0: a value (bits 0-15), the id (16-23), the words
+;; after it (24-31); those words}, packed, a 0 after the last; the table in the kernel's RAM, its start and end
+;; (the last entry) at #x3F0 and #x3F4 as loadcore keeps them. None at boot: the mode IOPBOOT gives loadcore (4) is
+;; not known here (Play!'s QueryBootMode answers none for every mode [PLAY])
+(defconstant +iop-bootmodes+ #x400)     ; 17 words, as loadcore.c's
+(defconstant +iop-bootmodes-words+ 17)
+
+(defun iop-bootmode-reset ()
+  (dotimes (i +iop-bootmodes-words+) (iop-mem-write32 (+ +iop-bootmodes+ (* 4 i)) 0))
+  (iop-mem-write32 #x3F0 +iop-bootmodes+) (iop-mem-write32 #x3F4 +iop-bootmodes+)
+  nil)
+
+(defun iop-bootmode-query (mode)
+  "QueryBootMode(mode) -> the entry of MODE, or 0"
+  (declare (type (unsigned-byte 32) mode))
+  (let ((p +iop-bootmodes+))
+    (declare (type (unsigned-byte 32) p))
+    (loop
+      (let ((w (iop-mem32 p)))
+        (cond ((or (= w 0) (>= p (+ +iop-bootmodes+ (* 4 +iop-bootmodes-words+)))) (return 0))
+              ((= (ldb (byte 8 16) w) (logand mode #xFF)) (return p))
+              (t (setq p (+ p (* 4 (+ (ldb (byte 8 24) w) 1))))))))))
+
+(defun iop-bootmode-register (b)
+  "RegisterBootMode(b): B's entry after the table's last, the end pointer at it, when the table has room
+   (unverified: [PS2SDK] loadcore.c writes at the end pointer and leaves it, so that a second entry would take the
+   first's place)"
+  (declare (type (unsigned-byte 32) b))
+  (let ((dst +iop-bootmodes+) (n (+ (ldb (byte 8 24) (iop-mem32 b)) 1)))
+    (declare (type (unsigned-byte 32) dst n))
+    (loop while (and (/= (iop-mem32 dst) 0) (< dst (+ +iop-bootmodes+ (* 4 +iop-bootmodes-words+)))) do
+      (setq dst (+ dst (* 4 (+ (ldb (byte 8 24) (iop-mem32 dst)) 1)))))
+    (when (<= (+ (- dst +iop-bootmodes+) (* 4 (+ n 1))) (* 4 +iop-bootmodes-words+))
+      (dotimes (i n) (iop-mem-write32 (+ dst (* 4 i)) (iop-mem32 (+ b (* 4 i)))))
+      (iop-mem-write32 (+ dst (* 4 n)) 0)
+      (iop-mem-write32 #x3F4 dst)))
+  nil)
+
 (defun iop-loadcore (fn)
   (declare (type (unsigned-byte 16) fn))
   (case fn
     ((4 5) (iop-return 0))                                   ; FlushIcache, FlushDcache: nothing cached here
     (6 (iop-return (wrap 32 (iop-register-library (iop-gpr 4)))))
+    (12 (iop-return (iop-bootmode-query (iop-gpr 4))))       ; QueryBootMode(mode) -> its entry or 0
+    (13 (iop-bootmode-register (iop-gpr 4)) (iop-return 0))  ; RegisterBootMode(b)
     (t (iop-not-there "loadcore" fn))))
 
 (defun iop-sysclib (fn)

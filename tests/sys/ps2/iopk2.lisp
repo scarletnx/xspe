@@ -90,6 +90,13 @@
              '(("deadbeef" 8) ("DEADBEEF" 8) ("00000017" 8) ("       c" 8)))
       (check "%p of #x01234567: 1234567, as %x" (sprintf "%p" #x01234567) '("1234567" 7))
       (check "%c" (sprintf "%c" 106) '("j" 1))))
+  ;; ---- loadcore (1): boot modes ([PS2SDK] loadcore.c): none at boot; two registered, each found, a third not
+  (check "QueryBootMode(4) at boot: none" (kcall 1 12 4) 0)
+  (iop-put #x61800 #x00031234) (iop-put #x61810 #x01050000) (iop-put #x61814 #x61900)
+  (kcall 1 13 #x61800) (kcall 1 13 #x61810)
+  (check "RegisterBootMode twice: mode 3 at the table's start, mode 5 (one word more) after it, 0 for mode 6"
+         (list (kcall 1 12 3) (kcall 1 12 5) (iop-ram (+ (kcall 1 12 5) 4)) (kcall 1 12 6) (iop-ram #x3F0))
+         (list #x400 #x404 #x61900 0 #x400))
   ;; ---- thbase (3): GetSystemTimeLow, the system clock's low word
   (let ((was *iop-cycles*))
     (setq *iop-cycles* #x123456789)
@@ -199,6 +206,14 @@
                       (lw 31 0 29) (sll 0 0 0) (jr 31) (addiu 29 29 8)))
   (iop-mem-write32 #x61700 #xDEAD)
   (check "sceCdTrayReq(check): 1, the tray not changed" (list (kcall 17 14 2 #x61700) (iop-ram #x61700)) '(1 0))
+  (check "sceCdRI: 1, status 0, the kit's i.LINK ID"
+         (list (kcall 17 22 #x61710 #x61700) (iop-ram #x61700) (iop-ram #x61710) (iop-ram #x61714))
+         (list 1 0 #x00460008 #x01000000))
+  (check "sceCdRM: 1, status 0, a model name of the disc's region"
+         (list (kcall 17 64 #x61720 #x61700) (iop-ram #x61700)
+               (coerce (loop for i below 10 collect (code-char (ram-read8 (+ +iop-flat+ #x61720 i)))) 'string)
+               (iop-ram #x6172C))
+         (list 1 0 (format nil "SCPH-7000~C" (code-char (case (boot-region) (74 48) (65 49) (69 52) (72 54) (t 57)))) 0))
   (check "sceCdCallback: the old one, 0" (kcall 17 37 #x60100) 0)
   (check "sceCdRead(lsn, 2, buf): 1" (kcall 17 6 (iop-ram #x61600) 2 #x62000 0) 1)
   (check "its bytes: 0 1 2 3 ... 255 0" (list (ram-read8 (+ +iop-flat+ #x62000 3)) (ram-read8 (+ +iop-flat+ #x62000 256))) '(3 0))
