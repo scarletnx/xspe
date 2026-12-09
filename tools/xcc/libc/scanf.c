@@ -14,8 +14,8 @@
  * input, none included; any other character but '%' matches itself; a conversion skips leading white space
  * (but for %c, %[ and %n), reads at most its width, converts and assigns unless '*' says not to. The integers
  * are strtoll's and strtoull's numbering for their base (%i takes C's prefixes), the floating ones strtod's
- * and strtof's, read from a copy of the field cut at the width. The result is the number of assignments, or
- * EOF when the input ends before the first conversion. */
+ * and strtof's, read from a copy of the field cut at the width, of any length (SC_FIELD). The result is the
+ * number of assignments, or EOF when the input ends before the first conversion. */
 
 static int
 sc_space(int c)
@@ -63,17 +63,50 @@ sc_int_len(const char *s, size_t w, int base)
 	return any ? i : 0;
 }
 
-/* the length of the longest prefix of S (at most W bytes) that strtod takes */
+#define SC_FIELD 512 /* a field this long or longer is copied to the heap, not cut */
+
+/* the N bytes at S as a string: in BUF (SC_FIELD bytes) when they fit, else in a block of the heap that
+ * sc_field_end frees -> NULL when there is no such block */
+static char *
+sc_field(const char *s, size_t n, char *buf)
+{
+	char *f = n < SC_FIELD ? buf : malloc(n + 1);
+
+	if (f) {
+		memcpy(f, s, n);
+		f[n] = 0;
+	}
+	return f;
+}
+
+static void
+sc_field_end(char *f, char *buf)
+{
+	if (f != buf)
+		free(f);
+}
+
+/* the length of the longest prefix of S (at most W bytes, all of it for (size_t)-1) that strtod takes; 0
+ * when the field cut at W has no room on the heap */
 static size_t
 sc_float_len(const char *s, size_t w)
 {
-	char buf[512];
-	char *end;
-	size_t n = w < sizeof buf - 1 ? w : sizeof buf - 1;
-	memcpy(buf, s, n);
-	buf[n] = 0;
-	(void)strtod(buf, &end);
-	return (size_t)(end - buf);
+	char buf[SC_FIELD], *f, *end;
+	size_t n;
+
+	if (w == (size_t)-1) {
+		(void)strtod(s, &end);
+		return (size_t)(end - s);
+	}
+	for (n = 0; n < w && s[n]; n++)
+		;
+	f = sc_field(s, n, buf);
+	if (!f)
+		return 0;
+	(void)strtod(f, &end);
+	n = (size_t)(end - f);
+	sc_field_end(f, buf);
+	return n;
 }
 
 int
@@ -85,7 +118,7 @@ vsscanf(const char *restrict s, const char *restrict f, va_list a)
 	while (*f) {
 		int suppress = 0, len = 0, conv;
 		size_t width = (size_t)-1, n;
-		char field[512];
+		char field[SC_FIELD], *fv;
 
 		if (sc_space((unsigned char)*f)) {
 			while (sc_space((unsigned char)*f))
@@ -210,18 +243,22 @@ vsscanf(const char *restrict s, const char *restrict f, va_list a)
 		}
 		if (conv == 'd' || conv == 'i' || conv == 'u' || conv == 'o' || conv == 'x' || conv == 'X' || conv == 'p') {
 			int base = conv == 'd' || conv == 'u' ? 10 : conv == 'i' ? 0 : conv == 'o' ? 8 : 16;
+			unsigned long long uv;
+			long long sv;
+
 			n = sc_int_len(in, width, base);
-			if (n == 0 || n >= sizeof field)
+			if (n == 0 || !(fv = sc_field(in, n, field)))
 				return assigned;
-			memcpy(field, in, n);
-			field[n] = 0;
+			uv = strtoull(fv, NULL, base);
+			sv = strtoll(fv, NULL, base);
+			sc_field_end(fv, field);
 			in += n;
 			if (suppress)
 				continue;
 			if (conv == 'p') {
-				*va_arg(a, void **) = (void *)(uintptr_t)strtoull(field, NULL, 16);
+				*va_arg(a, void **) = (void *)(uintptr_t)uv;
 			} else if (conv == 'd' || conv == 'i') {
-				long long v = strtoll(field, NULL, base);
+				long long v = sv;
 				void *p = va_arg(a, void *);
 				switch (len) {
 				case 2: *(signed char *)p = (signed char)v; break;
@@ -234,7 +271,7 @@ vsscanf(const char *restrict s, const char *restrict f, va_list a)
 				default: *(int *)p = (int)v; break;
 				}
 			} else {
-				unsigned long long v = strtoull(field, NULL, base);
+				unsigned long long v = uv;
 				void *p = va_arg(a, void *);
 				switch (len) {
 				case 2: *(unsigned char *)p = (unsigned char)v; break;
@@ -252,18 +289,22 @@ vsscanf(const char *restrict s, const char *restrict f, va_list a)
 		}
 		if ((conv == 'e' || conv == 'E' || conv == 'f' || conv == 'F' || conv == 'g' || conv == 'G' ||
 		    conv == 'a' || conv == 'A') && len != 8) { /* long double has no value in the bitcode */
+			double d;
+			float fl;
+
 			n = sc_float_len(in, width);
-			if (n == 0 || n >= sizeof field)
+			if (n == 0 || !(fv = sc_field(in, n, field)))
 				return assigned;
-			memcpy(field, in, n);
-			field[n] = 0;
+			d = strtod(fv, NULL);
+			fl = strtof(fv, NULL);
+			sc_field_end(fv, field);
 			in += n;
 			if (suppress)
 				continue;
 			if (len == 3)
-				*va_arg(a, double *) = strtod(field, NULL);
+				*va_arg(a, double *) = d;
 			else
-				*va_arg(a, float *) = strtof(field, NULL);
+				*va_arg(a, float *) = fl;
 			assigned++;
 			continue;
 		}

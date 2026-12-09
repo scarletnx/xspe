@@ -8,8 +8,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
-const int ncheck = 7;
+const int ncheck = 8;
 
 static uint64_t
 run(int k)
@@ -69,6 +70,20 @@ run(int k)
 		/* widths cut the fields; '*' scans and assigns nothing */
 		r = sscanf("123456 abcdef", "%3d%2d%*d %3s%n", &i1, &i2, s1, &used);
 		printf("%d %d [%s] %d\n", i1, i2, s1, used);
+		break;
+	case 7:
+		/* fields longer than any buffer: a double of 606 characters (1, 600 zeros, e-600) and an integer of
+		 * 600 digits (598 zeros, 42); each is read whole, never cut */
+		{
+			static char text[1300];
+
+			memset(text, '0', sizeof text);
+			text[0] = '1';
+			memcpy(text + 601, "e-600 ", 6);
+			memcpy(text + 1205, "42", 3);
+			r = sscanf(text, "%lf %d%n", &d1, &i1, &used);
+			printf("%.17g %d %d\n", d1, i1, used);
+		}
 		break;
 	}
 	return (uint64_t)(int64_t)r;
