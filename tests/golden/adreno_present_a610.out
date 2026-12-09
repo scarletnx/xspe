@@ -1,0 +1,3 @@
+adreno: the raw present describes the a8xx alone (the a830): this build's chip is A6XX
+init: 0 dwords
+[exit 0]

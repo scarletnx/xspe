@@ -8,7 +8,8 @@
 ;;;; 32 KiB of compute shared memory, wave granularity 2, 4096 fibers per SP. :f16-denormals: an a8xx keeps
 ;;;; 16-bit denormals (turnip's shaderDenormPreserveFloat16, tu_device.cc); 32-bit ones flush on every chip.
 ;;;; :dp4acc-compliant is a7xx_gen3's has_compliant_dp4acc: dp4acc with a signed second source and a (sat)
-;;;; that works for unsigned bytes (alu.lisp).
+;;;; that works for unsigned bytes (alu.lisp). :ccu-sysmem-color-offset and :ccu-sysmem-depth-offset are the CCU's layout
+;;;; in sysmem mode turnip writes on this GPU (RB_CCU_CACHE_CNTL 0x087009f0 in its capture on the POCO F8 Pro; present.lisp).
 
 (in-package :isa.adreno)
 
@@ -17,4 +18,4 @@
   :chip 8 :isa-gen 800 :chip-id #x44050001
   :num-ccu 6 :num-slices 3 :tile-align-w 96 :tile-align-h 32 :tile-max-w 16416 :tile-max-h 16384
   :num-vsc-pipes 32 :cs-shared-mem-size 32768 :wave-granularity 2 :fibers-per-sp 4096
-  :f16-denormals :keep :dp4acc-compliant t)
+  :f16-denormals :keep :dp4acc-compliant t :ccu-sysmem-color-offset #x9F0000 :ccu-sysmem-depth-offset #x870000)
