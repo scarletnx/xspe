@@ -42,6 +42,8 @@ kgsl_timestamp_event_fence: 4 bytes fence_fd@0
 kgsl_gpuobj_info: 48 bytes gpuaddr@0 flags@8 size@16 va_len@24 va_addr@32 id@40
 kgsl_gpuobj_import: 32 bytes priv@0 priv_len@8 flags@16 type@24 id@28
 kgsl_gpuobj_import_dma_buf: 4 bytes fd@0
+kgsl_command_syncpoint: 24 bytes priv@0 size@8 type@16
+kgsl_cmd_syncpoint_fence: 4 bytes fd@0
 
 kernel none:
 adreno: /dev/kgsl-3d0: No such file or directory (errno 2)
