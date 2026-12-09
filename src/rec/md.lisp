@@ -118,10 +118,9 @@
             (/= (ldb (byte 1 15) (isa.m68k::m68k-sr cpu)) 0)  ; SR.T1 trace
             (rec-irq-pending-p cpu)
             (not (rec-code-p a))
-            ;; Only enter a block when the first instruction is native
-            (not (rec-native-idx-p (isa.m68k::m68000-decode
-                                    (logior (ash (sys.md::md-peek16 a) 16)
-                                            (sys.md::md-peek16 (logand (+ a 2) #xFFFFFF)))))))
+            ;; Only enter a block when a plan takes the first instruction
+            (not (rec-native-p (logior (ash (sys.md::md-peek16 a) 16)
+                                       (sys.md::md-peek16 (logand (+ a 2) #xFFFFFF))))))
         (sys.md::md-step cpu)
         (progn
           (rec-code-check)
