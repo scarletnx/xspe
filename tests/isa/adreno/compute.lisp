@@ -44,7 +44,8 @@
                      (t (format t "dword ~D: ~8,'0X is no packet~%" i h) (setq i to)))))
     (nreverse out)))
 
-(let ((end (adreno-compute-dispatch *k* 0 0 #x4000035680 34 #x4000056000 4)))
+;; 18 instructions: turnip's count before it pads them with nops (its program's listing, shps to end)
+(let ((end (adreno-compute-dispatch *k* 0 0 #x4000035680 18 #x4000056000 4 1 2 *acs-no-consts* 0)))
   (if (= end 0)
       (format t "dispatch: refused~%")
       (let ((w (stream-writes 0 end)) (bad 0))

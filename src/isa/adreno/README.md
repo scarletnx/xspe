@@ -452,7 +452,7 @@ preamble (`EARLYPREAMBLE` off) and no driver-params UBO, since the program reads
 | Fact | Value | From |
 |---|---|---|
 | CS registers | turnip's values but `SP_CS_CNTL_0`'s `EARLYPREAMBLE` | the capture |
-| program size | `SP_CS_INSTR_SIZE` in 32 instructions (256 bytes) | turnip's 34 instructions give 2 |
+| program size | `SP_CS_INSTR_SIZE` in 16 instructions (128 bytes), counted before the nops that pad it | Mesa's `instr_align` and `instrlen`; turnip's 18 instructions give 2 |
 | descriptor | 16 dwords: base, `A6XX_TEX_BUFFER` with 1 texel a struct, the 16-bit element count, `FMT6_16_UINT` | the capture file |
 | shared registers | `r48`-`r55`: an ALU write reaches a later read only after `(ss)` | the F8: nops alone gave each workgroup its first word |
 

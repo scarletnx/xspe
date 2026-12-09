@@ -10,11 +10,13 @@
 ;;;;   (adreno-buffer-descriptor m off addr bytes)   the 64-byte storage-buffer descriptor (A8XX_TEX_MEMOBJ, turnip's
 ;;;;                                                 DESC_BUFFER: 16-bit elements) of BYTES at ADDR, written at
 ;;;;                                                 byte OFF of map M: 1, or 0 and why
-;;;;   (adreno-compute-dispatch k at scratch program instructions descriptors groups)
+;;;;   (adreno-compute-dispatch k at scratch program instructions descriptors groups regs stack consts n)
 ;;;;                                                 the commands from the command buffer's dword AT: the CS state
-;;;;                                                 for PROGRAM (INSTRUCTIONS of ir3 at that address), the bindless
-;;;;                                                 descriptor set 0 at DESCRIPTORS, GROUPS workgroups of 64 on X,
-;;;;                                                 the caches cleaned after -> the dword after them, or 0 and why
+;;;;                                                 for PROGRAM (INSTRUCTIONS of ir3 at that address, REGS full
+;;;;                                                 registers, a branch stack of STACK), the bindless descriptor
+;;;;                                                 set 0 at DESCRIPTORS, the first N words of CONSTS as the
+;;;;                                                 constants c[0] on, GROUPS workgroups of 64 on X, the caches
+;;;;                                                 cleaned after -> the dword after them, or 0 and why
 ;;;;
 ;;;; The program's registers, as turnip lays them: the workgroup's ID in r48.x, the invocation's local ID in r0.x;
 ;;;; one full register (r0) in its footprint. An a8xx only: an a6xx's CS state is other registers, refused, said.
@@ -25,6 +27,8 @@
 (defconstant +acs-r48x+ #xc0)
 (defconstant +acs-r63x+ #xfc)                    ; none: the ID is not given
 (defconstant +acs-local+ 64)                     ; invocations a workgroup, on X
+(declaim (type (simple-array (unsigned-byte 32) (64)) *acs-no-consts*))
+(defvar *acs-no-consts* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0) "a dispatch of none")
 
 (defun adreno-buffer-descriptor (m off addr bytes)
   "the storage-buffer descriptor of BYTES at ADDR at byte OFF of map M: 16 dwords -> 1, or 0 and why"
@@ -52,10 +56,11 @@
   (loop for i from 4 below 16 do (host-adreno-map-write32 m (+ off (* 4 i)) 0))
   nil)
 
-(defun adreno-compute-dispatch (k at scratch program instructions descriptors groups)
+(defun adreno-compute-dispatch (k at scratch program instructions descriptors groups regs stack consts n)
   "the commands of a dispatch of GROUPS workgroups of PROGRAM, from the command buffer's dword AT -> the dword after
    them, or 0 and why"
-  (declare (type kmd k) (type (unsigned-byte 32) at instructions groups)
+  (declare (type kmd k) (type (unsigned-byte 32) at instructions groups regs stack n)
+           (type (simple-array (unsigned-byte 32) (64)) consts)
            (type (unsigned-byte 64) scratch program descriptors))
   (if (/= +apr-chip+ 8)
       (progn (host-write-string "adreno: the compute dispatch describes the a8xx alone (the a830): this build's chip is A")
@@ -71,15 +76,16 @@
             (apr-reg m (adreno-reg "SP_UPDATE_CNTL") (adreno-reg-value "SP_UPDATE_CNTL" :cs_state 1))
             (apr-reg m (adreno-reg "SP_MODE_CNTL")
                      (adreno-reg-value "SP_MODE_CNTL" :constant_demotion_enable 1 :isammode "ISAMMODE_GL"))
-            ;; CONSTLEN 4 vec4s (its field counts 4s), as turnip's
-            (apr-reg m (adreno-reg "SP_CS_CONST_CONFIG") (adreno-reg-value "SP_CS_CONST_CONFIG" :constlen 1 :enabled 1))
+            ;; CONSTLEN: the constants' vec4s, its field counting 4s (4 at least, as turnip's)
+            (apr-reg m (adreno-reg "SP_CS_CONST_CONFIG")
+                     (adreno-reg-value "SP_CS_CONST_CONFIG" :constlen (max 1 (ash (+ n 15) -4)) :enabled 1))
             (apr-reg m (adreno-reg "SP_CS_CONFIG")
                      (adreno-reg-value "SP_CS_CONFIG" :bindless_tex 1 :bindless_uav 1 :enabled 1))
             (apr-reg m (adreno-reg "SP_CS_CNTL_0")
                      (adreno-reg-value "SP_CS_CNTL_0" :threadsize "THREAD128" :mergedregs 1 :threadmode "MULTI"
-                                       :fullregfootprint 1 :branchstack 2))
-            ;; the program's size in 32 instructions (256 bytes)
-            (apr-reg m (adreno-reg "SP_CS_INSTR_SIZE") (ash (+ instructions 31) -5))
+                                       :fullregfootprint regs :branchstack stack))
+            ;; the program's size in 16 instructions (128 bytes: Mesa's instr_align and instrlen)
+            (apr-reg m (adreno-reg "SP_CS_INSTR_SIZE") (ash (+ instructions 15) -4))
             (apr-reg m (adreno-reg "SP_CS_PROGRAM_COUNTER_OFFSET") 0)
             (apr-put m (adreno-pkt4 (adreno-reg "SP_CS_BASE") 2))
             (apr-put m (ldb (byte 32 0) program))
@@ -105,6 +111,16 @@
                      (adreno-reg-value "SP_CS_WIE_CNTL_1" :linearlocalidregid +acs-r63x+ :threadsize "THREAD128"
                                        :workitemrastorder "WORKITEMRASTORDER_TILED"))
             (apr-reg m (adreno-reg "SP_CS_HYSTERESIS") 0)
+            ;; the constants, inline: c[0] on, a vec4 a unit
+            (when (> n 0)
+              (let ((units (ash (+ n 3) -2)))
+                (declare (type (unsigned-byte 32) units))
+                (apr-put m (adreno-pkt7 (adreno-op "CP_LOAD_STATE6_FRAG") (+ 3 (* 4 units))))
+                (apr-put m (adreno-reg-value (:packet "CP_LOAD_STATE6" "0") :dst_off 0 :state_type "ST6_CONSTANTS"
+                                             :state_src "SS6_DIRECT" :state_block "SB6_CS_SHADER" :num_unit units))
+                (apr-put m 0)
+                (apr-put m 0)
+                (dotimes (i (* 4 units)) (apr-put m (if (< i n) (aref consts i) 0)))))
             ;; the bindless descriptor set 0: the storage buffer the program's stib names (base 0, UAV 0)
             (apr-put m (adreno-pkt4 (adreno-reg "SP_CS_BINDLESS_BASE" 0 "DESCRIPTOR") 2))
             (apr-put m (logior (ldb (byte 32 0) descriptors)
