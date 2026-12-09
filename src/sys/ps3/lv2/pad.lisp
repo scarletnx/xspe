@@ -5,7 +5,10 @@
 ;;;; connection and the digital buttons, host-pad-axes the two sticks (the
 ;;;; unix resolute has no input devices; with SDL 3 the keyboard and the
 ;;;; first gamepad are pad 0, docs/run.md). The pressure of a pressed
-;;;; button is full (255) in press mode; the motion sensors are at rest.
+;;;; button is full (255) in press mode; the motion sensors are at rest. A pad
+;;;; is a standard one as RPCS3's handlers make it: press and sensor modes, the
+;;;; high-precision sticks and the actuators (RPCS3's Input/*_handler.cpp and
+;;;; Modules/cellPad.cpp [RPCS3], facts only).
 
 (in-package :sys.ps3.lv2)
 
@@ -25,6 +28,11 @@
 (defconstant cell_pad_max_codes 64)
 (defconstant cell_pad_status_connected 1)
 (defconstant cell_pad_capability_ps3_conformity 1)
+(defconstant cell_pad_capability_press_mode 2)
+(defconstant cell_pad_capability_sensor_mode 4)
+(defconstant cell_pad_capability_hp_analog_stick 8)
+(defconstant cell_pad_capability_actuator 16)
+(defconstant pad-capability #x1F)          ; all five: a standard pad
 (defconstant cell_pad_dev_type_standard 0)
 
 (define-guest-struct cell-pad-data
@@ -105,7 +113,7 @@
              (when (and (< p *pad-max-connect*) (pad-connected p))
                (setq now (+ now 1))
                (guest-set cell-pad-info2 port-status info p cell_pad_status_connected)
-               (guest-set cell-pad-info2 device-capability info p cell_pad_capability_ps3_conformity)
+               (guest-set cell-pad-info2 device-capability info p pad-capability)
                (guest-set cell-pad-info2 device-type info p cell_pad_dev_type_standard))
              (when (< p *pad-max-connect*)
                (guest-set cell-pad-info2 port-setting info p (aref *pad-setting* p))))
@@ -124,7 +132,35 @@
         ((or (>= port-no *pad-max-connect*) (not (pad-connected port-no))) cell_pad_error_no_device)
         (t cell_ok)))
 
+;; Press and sensor modes: a port past the 7 is CELL_OK and changes nothing; a mode other than 0 or 1
+;; is refused. The Info calls answer whether a connected pad has the mode (1 or 0), CELL_PAD_ERROR_NO_DEVICE
+;; for a port past the max connect or with no pad.
+(defmacro pad-set-mode (port-no mode bit)
+  `(cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
+         ((or (>= ,port-no cell_max_pads) (> ,mode 1)) cell_pad_error_invalid_parameter)
+         ((>= ,port-no cell_pad_max_port_num) cell_ok)
+         (t (setf (aref *pad-setting* ,port-no)
+                  (if (= ,mode 1) (logior (aref *pad-setting* ,port-no) ,bit)
+                      (logand (aref *pad-setting* ,port-no) (lognot ,bit))))
+            cell_ok)))
+
+(defmacro pad-info-mode (port-no capability)
+  `(cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
+         ((>= ,port-no cell_max_pads) cell_pad_error_invalid_parameter)
+         ((or (>= ,port-no *pad-max-connect*) (not (pad-connected ,port-no))) cell_pad_error_no_device)
+         (t (if (logtest pad-capability ,capability) 1 0))))
+
+(defhle "sys_io" "cellPadSetPressMode" ((port-no u32) (mode u32))
+  (pad-set-mode port-no mode cell_pad_setting_press_on))
+
+(defhle "sys_io" "cellPadSetSensorMode" ((port-no u32) (mode u32))
+  (pad-set-mode port-no mode cell_pad_setting_sensor_on))
+
+(defhle "sys_io" "cellPadInfoPressMode" ((port-no u32))
+  (pad-info-mode port-no cell_pad_capability_press_mode))
+
+(defhle "sys_io" "cellPadInfoSensorMode" ((port-no u32))
+  (pad-info-mode port-no cell_pad_capability_sensor_mode))
+
 (defhle-todo "sys_io"
-  "cellPadClearBuf" "cellPadGetInfo"
-  "cellPadGetCapabilityInfo" "cellPadInfoPressMode" "cellPadInfoSensorMode"
-  "cellPadSetPressMode" "cellPadSetSensorMode" "cellPadGetDataExtra" "cellPadGetRawData")
+  "cellPadClearBuf" "cellPadGetInfo" "cellPadGetCapabilityInfo" "cellPadGetDataExtra" "cellPadGetRawData")

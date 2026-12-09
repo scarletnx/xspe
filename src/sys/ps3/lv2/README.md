@@ -243,7 +243,7 @@ background music (never playing); cellSysmodule; cellSync's mutex;
 sceNp's manager callback and basic handler (kept, never called while
 signed out), its score board's start and end, the upgrade licence of a
 trial (never there, said once);
-cellVideoOut state/resolution/configure; cellPad init/data/info2; cellGcmSys
+cellVideoOut state/resolution/configure; cellPad init/data/info2, the press and sensor modes (set and asked; a standard pad has both); cellGcmSys
 (the RSX's driver: init, the system mode's IO space of 256 or 512 MiB, IO map, labels and reports, the command buffer
 and its wrap, display buffers, flips and flip status, handlers, tiles,
 z-cull; `gcm-service` runs the FIFO, see src/isa/rsx/README.md); cellFs
