@@ -940,10 +940,18 @@
                   *sw-has-stencil* (ldb (byte 1 16) d)))))))
   1)
 
+;; a GPU host that mirrors the surfaces (the Adreno build's: a8raster.lisp): their copies brought back before the CPU
+;; reads or writes them, its depth told of a clear
+(declaim (notinline present-sw-gpu-sync present-sw-gpu-cleared present-sw-gpu-summary))
+(defun present-sw-gpu-summary () "the GPU host's counts, when the presenter closes" nil)
+(defun present-sw-gpu-sync () "the surfaces a GPU host holds, brought back to the CPU's memory" nil)
+(defun present-sw-gpu-cleared () "the CPU cleared the draw's surfaces" nil)
+
 (defun present-sw-clear (gfx)
   "the state's clear event: its rectangle of the colour attachment (its channels) and of the depth and stencil"
   (declare (type gfx gfx))
   (when (or (= (sw-targets gfx) 0) (/= (gs clear layer) 0)) (return-from present-sw-clear nil))
+  (present-sw-gpu-sync)
   (let ((aspects (gs clear aspects)) (x0 (max 0 (gs clear x))) (y0 (max 0 (gs clear y)))
         (smask (gs clear stencil-mask)))
     (declare (type u8 aspects smask) (type s32 x0 y0))
@@ -984,6 +992,7 @@
                             s
                             (logior (logand s smask) (logand (aref *sw-stencil* at) (lognot smask))))))))))))
     (setq *sw-clears* (wrap 32 (+ *sw-clears* 1))))
+  (present-sw-gpu-cleared)
   nil)
 
 (defun sw-take-state (gfx)
@@ -1152,6 +1161,7 @@
 (defun present-sw-surface-pixel (address x y)
   "pixel X Y of the colour surface at guest ADDRESS as #xAABBGGRR (8 bits a channel), 0 for none"
   (declare (type u64 address) (type u32 x y))
+  (present-sw-gpu-sync)
   (dotimes (i 16)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address)
                (< x (aref *sw-sf-width* i)) (< y (aref *sw-sf-height* i)))
@@ -1182,6 +1192,7 @@
   "the colour surface that holds guest ADDRESS, when drawn since it was last written back, stored into guest
    memory at its pitch -> 1, or 0 (no such surface, or nothing new)"
   (declare (type u64 address))
+  (present-sw-gpu-sync)
   (dotimes (i 16)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-dirty* i) 1)
                (>= address (aref *sw-sf-address* i))
@@ -1206,6 +1217,7 @@
 (defun present-sw-flip (address width height)
   "the colour surface at guest ADDRESS shown, WIDTH x HEIGHT of it -> 1, or 0 when there is none"
   (declare (type u64 address) (type u32 width height))
+  (present-sw-gpu-sync)
   (dotimes (i 16)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address))
       (let ((w (min width (aref *sw-sf-width* i))) (h (min height (aref *sw-sf-height* i))))

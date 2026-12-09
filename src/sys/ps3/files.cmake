@@ -11,11 +11,15 @@ elseif(XSPE_GPU STREQUAL "i915")
 elseif(XSPE_GPU STREQUAL "amdgpu")
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentam.lisp)
 elseif(XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "adreno")
-    # on an Adreno too, until the RSX's draws are lowered to ir3: the software rasterizer's pictures, shown by KGSL
+    # on an Adreno too: the software rasterizer's state and vertices, its triangles drawn by the Adreno
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentsw.lisp)
     # its fragment programs as AVX2 code on the rasterizer's quads, where the build has the CPU back end
     if(XSPE_GRVX64)
         list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${CMAKE_CURRENT_LIST_DIR}/presentswgrv.lisp)
+    endif()
+    # on an Adreno, its fragment programs as ir3 for the Adreno's draws (a8raster.lisp)
+    if(XSPE_GPU STREQUAL "adreno")
+        list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${CMAKE_CURRENT_LIST_DIR}/presenta8.lisp)
     endif()
 elseif(XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "d3dkmt_nv")
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentgen.lisp)

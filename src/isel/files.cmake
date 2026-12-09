@@ -74,6 +74,11 @@ list(APPEND XSPE_LISP ${XSPE_ISEL_CORE})
 if(XSPE_GPU STREQUAL "i915" AND XSPE_I915_MODEL STREQUAL "cfl")
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvi915.lisp)
 endif()
+# on an Adreno (XSPE_GPU=adreno) a machine's fragment programs are grv graphs lowered to ir3 (grvadreno.lisp, its forms
+# ir3forms.lisp); its plans the build's (cmake/kit.cmake runs cmake/grvadreno.lisp), right after it
+if(XSPE_GPU STREQUAL "adreno")
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/ir3forms.lisp ${CMAKE_CURRENT_LIST_DIR}/grvadreno.lisp)
+endif()
 # the software presenter on an x86-64 host runs its shaders as grv graphs on the CPU's AVX2 lanes: grv.lisp,
 # its interpreter (grvrun.lisp, the reference and fallback) and the back end, whose plans come right after it
 # (cmake/kit.cmake, cmake/grvx64.lisp)

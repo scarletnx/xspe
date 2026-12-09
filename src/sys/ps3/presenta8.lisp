@@ -1,0 +1,69 @@
+;;;; presenta8.lisp - the RSX's fragment programs as ir3 for the Adreno's draws (XSPE_GPU=adreno): rsxgrv.lisp's graphs through grvadreno.lisp's fragment stage, for src/present/a8raster.lisp.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; presentsw.lisp's pair takes the draw's state as on the CPU; where the Adreno draws, a8raster.lisp asks these
+;;;; hooks for the fragment program. The program is RSXGRV-FP-GRAPH's graph (as presentswgrv.lisp's on x86-64),
+;;;; compiled by GRVADRENO-COMPILE-FS, its identity RSXGRV-FP-HASH; its constants bank 1 (RSXGRV-FP-CONSTANTS).
+;;;;
+;;;; The draw's varyings, in a fixed order: the software varyings 0, 1, 4, 5 and 6 to 14 (13 of the 15 the draw
+;;;; takes); an input attribute's components at its varying's slot (*AD-INLOC*), by the pair's one table
+;;;; (PS3SW-ATTR-VARYING, presentsw.lisp: FP-RUN's and the CPU's lanes' too). The
+;;;; window position (attribute 0) and the facing (14) have no varying here: a program that reads them is refused
+;;;; (grvadreno's why 9) and the CPU draws it; so does a two-sided one (its back faces' colours) and one that writes
+;;;; depth.
+
+(in-package :sys.ps3.present)
+
+(declaim (type (simple-array u32 (4096)) *pa8-banks*) (type u32 *pa8-compiled* *pa8-refused*))
+(defvar *pa8-banks* (make-array 4096 :element-type 'u32 :initial-element 0))
+(defparameter *pa8-compiled* 0)
+(defparameter *pa8-refused* 0)
+
+(defun present::present-a8-varying (slot)
+  "the software varying at the draw's varying SLOT, or 255 past the last"
+  (declare (type u32 slot))
+  (case slot (0 0) (1 1) (2 4) (3 5) (4 6) (5 7) (6 8) (7 9) (8 10) (9 11) (10 12) (11 13) (12 14) (otherwise 255)))
+
+
+(defun pa8-varying-slot (v)
+  "software varying V's slot in the draw, or 255"
+  (declare (type u32 v))
+  (case v (0 0) (1 1) (4 2) (5 3) (6 4) (7 5) (8 6) (9 7) (10 8) (11 9) (12 10) (13 11) (14 12) (otherwise 255)))
+
+(defun present::present-a8-fragment-hash (gfx)
+  "the draw's fragment program's identity, or 0 when the CPU draws it (none, two-sided, depth written)"
+  (declare (type gfx gfx) (ignorable gfx))
+  (if (or (= *ps3sw-fp* 0) (= *ps3sw-two-side* 1) (logtest *ps3sw-control* #x0E))
+      0
+      (let ((h (isel::rsxgrv-fp-hash *ps3sw-fp* *ps3sw-control*)))
+        (declare (type u64 h))
+        (if (= h 0) 1 h))))
+
+(defun present::present-a8-fragment-compile (gfx)
+  "the draw's fragment program as ir3 (isel::*ad-code*) -> its instructions, or 0 refused"
+  (declare (type gfx gfx) (ignorable gfx))
+  ;; attribute a's component c at its varying's slot, 4 slot + c
+  (dotimes (k 64)
+    (let* ((v (ps3sw-attr-varying (ash k -2) 0)) (s (if (= v 255) 255 (pa8-varying-slot v))))
+      (declare (type u32 v s))
+      (setf (aref isel::*ad-inloc* k) (if (= s 255) isel::+ad-no-inloc+ (+ (* 4 s) (logand k 3))))))
+  (let ((n (if (= (isel::rsxgrv-fp-graph *ps3sw-fp* *ps3sw-control*) 1) (isel::grvadreno-compile-fs) 0)))
+    (declare (type u32 n))
+    (dotimes (k 64) (setf (aref isel::*ad-inloc* k) k))
+    (if (= n 0) (setq *pa8-refused* (+ *pa8-refused* 1)) (setq *pa8-compiled* (+ *pa8-compiled* 1)))
+    n))
+
+(defun present::present-a8-constants (gfx key)
+  "KEY #xFFFFFFFF: the draw's constants made (bank 1); else the word KEY names (bank << 16 | index)"
+  (declare (type gfx gfx) (type u32 key) (ignorable gfx))
+  (if (= key #xFFFFFFFF)
+      (progn (unless (= *ps3sw-fp* 0) (isel::rsxgrv-fp-constants *ps3sw-fp* *pa8-banks*)) 0)
+      (aref *pa8-banks* (+ (* 2048 (logand (ash key -16) 1)) (logand key 2047)))))
+
+(defun present::present-sw-gpu-summary ()
+  "the Adreno's draws and the fragment programs it compiled, when the presenter closes"
+  (present::present-a8-summary)
+  (host-write-string "present: RSX fragment programs as ir3: ") (host-write-udec *pa8-compiled*)
+  (host-write-string " compiled, ") (host-write-udec *pa8-refused*) (host-write-string " refused (the CPU drew them)")
+  (host-newline)
+  nil)
