@@ -106,6 +106,8 @@ foreach(m a610 a830)
     set(adreno_grvplans_${m} ${CMAKE_CURRENT_BINARY_DIR}/grvadrenopl_${m}.lisp)
     set(adreno_grvplans_in_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+    # the GPU's plans under the unsafe float model, as the kit's (cmake/kit.cmake)
+    list(TRANSFORM adreno_grvplans_in_${m} REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
     add_custom_command(OUTPUT ${adreno_grvplans_${m}}
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${adreno_grvplans_in_${m}}"
             -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp -DOUT=${adreno_grvplans_${m}}

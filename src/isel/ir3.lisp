@@ -35,15 +35,20 @@
 
   (defun ir3-tile (spec)
     "the tile of SPEC (an entry of *IR3-TILE-SPECS*)"
-    (destructuring-bind (op name cond rkind okinds &key (cost 1) float mods) spec
+    (destructuring-bind (op name cond rkind okinds &key (cost 1) float mods approx) spec
       (declare (ignore cost float))
       (let* ((sem (or (isa.adreno:find-ir3-sem name 32) (error "ir3.lisp: no semantics of ~A at 32 bits" name)))
              (params (subseq '(s0 s1 s2) 0 (length okinds)))
-             (body (ir3-simplify (ir3-expand
-                    (ir3-cond-select (isa.adreno:ir3-sem-form sem :srcs params :mods mods :sat 0 :cond (or cond 0))))))
+             (body (if approx
+                       ;; computed only near: its kind's meaning as a host that flushes computes it, as gen 9's MATH
+                       ;; is its kind's (eusem.lisp); alu.lisp's FAPPROX states the bound
+                       (ir3-flush-form (sublis (mapcar #'cons (grv-kind-prop approx :params) params)
+                                               (grv-kind-prop approx :body)))
+                       (ir3-simplify (ir3-expand
+                        (ir3-cond-select (isa.adreno:ir3-sem-form sem :srcs params :mods mods :sat 0 :cond (or cond 0)))))))
              ;; a bool operand is 0 or 1: sel.b32's test of not zero is grv's (= c 1); a bool's result its b2i
              (body (if (string= op "sel.b32") '(if (= s1 1) s0 s2) body)))
-        (list :op op :rkind rkind :params params :okinds okinds
+        (list :op op :rkind rkind :params params :okinds okinds :approx (and approx t)
               :body (canon (let-inline (explicit-conditions body))) :lanes 1))))
 
   (defvar *ir3-tiles* nil)
@@ -71,8 +76,13 @@
     (let ((p (and (consp x) (assoc (car x) *ir3-float-prims*))))
       (cond ((atom x) x)
             (p (let* ((fmt (second x))
+                      ;; an operand that is a flushed result is read as it is: FDAZ of FFTZ is FFTZ (no subnormal left
+                      ;; to flush), so mad.f32's product, flushed once, is fmad's
                       (args (loop for a in (cddr x) for i from 0
-                                  collect (if (member i (cddr p)) `(fdaz ,fmt ,(ir3-flush-form a)) (ir3-flush-form a))))
+                                  collect (let ((f (ir3-flush-form a)))
+                                            (if (and (member i (cddr p)) (not (and (consp f) (eq (car f) 'fftz))))
+                                                `(fdaz ,fmt ,f)
+                                                f))))
                       (call `(,(car x) ,fmt ,@args)))
                  (if (second p) `(fftz ,fmt ,call) call)))
             (t (cons (ir3-flush-form (car x)) (mapcar #'ir3-flush-form (cdr x)))))))
@@ -90,4 +100,7 @@
 
   (define-isel-host :ir3-scalar
     :tiles ir3-tiles :leaf-p ir3-leaf-p :cost ir3-tile-cost :operand ir3-operand-value :partial t :expand t
-    :floats t :flush-meaning ir3-flush-meaning))
+    :floats t :flush-meaning ir3-flush-meaning
+    ;; binary16 through a half register by cat1's cov, two instructions (grvadreno.lisp's AD-HALF); a division as the
+    ;; SFU's reciprocal times the dividend (AD-FDIV), the GPU's draws native (DraVee, 09/12)
+    :own ("f2h" "h2f" "fquant16" "fdiv")))

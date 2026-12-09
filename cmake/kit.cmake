@@ -228,6 +228,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endforeach()
         set(kit_grvadrenoplans_in ${XSPE_CORE} ${kit_adreno_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
             ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+        # the GPU's draws native (DraVee, 09/12: "Tudo nativo, de preferencia pra GPU"): its plans under the unsafe float
+        # model whatever XSPE_FLOAT_MODEL is, so the SFU's approximate functions serve; the CPU keeps the build's
+        list(TRANSFORM kit_grvadrenoplans_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
         add_custom_command(OUTPUT ${kit_grvadrenoplans}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvadrenoplans_in}"
                 -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp -DOUT=${kit_grvadrenoplans}
