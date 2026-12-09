@@ -29,7 +29,7 @@
           (let* ((scratch (+ (aref (kmd-iova k) 0) 16380)) (at (adreno-present-init k scratch))
                  (end (if (= at 0) 0
                           (adreno-compute-dispatch k at scratch (aref (kmd-iova k) 1) ins (aref (kmd-iova k) 2)
-                                                   groups))))
+                                                   groups 1 2 *acs-no-consts* 0))))
             (declare (type (unsigned-byte 32) at end))
             (when (and (/= end 0) (= (kmd-submit k 0 end) 1) (= (kmd-wait k 2000) 1))
               ;; read twice, the second 200 ms on: a count that falls is a write still landing after the wait
