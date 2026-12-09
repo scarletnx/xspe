@@ -80,6 +80,7 @@ xspe_eval_test(ps2_iopcnt ${ps2_files} ${ps2_t}/iopcnt.lisp)
 xspe_eval_test(ps2_spu2 ${ps2_files} ${ps2_t}/spu2.lisp)
 # the USB host controller on the bus, its line 22, its channel's enable in DPCR2 and its clock
 xspe_eval_test(ps2_usb ${ps2_files} ${ps2_t}/usb.lisp)
+xspe_eval_test(ps2_ilink ${ps2_files} ${ps2_t}/ilink.lisp)
 # dmacman, vblank, thfpool, modload, secrman, timrman, cdvdman and ioman, called as imports
 xspe_eval_test(ps2_iopk2 ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopk2.lisp)
 

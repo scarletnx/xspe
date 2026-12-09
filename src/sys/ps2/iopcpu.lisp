@@ -18,7 +18,8 @@
 ;;;;               I_STAT & I_MASK /= 0 with I_CTRL set. The DMA controller's
 ;;;;               registers, kept (IOP-DMA-WRITE); the root counters
 ;;;;               (iopcnt.lisp); the SIO2 (sio2.lisp); the USB host
-;;;;               controller (usb.lisp). Other registers read 0
+;;;;               controller (usb.lisp); the i.LINK controller
+;;;;               (ilink.lisp). Other registers read 0
 ;;;;               and keep nothing: counted, and said at --log 1 (TODO: SIF,
 ;;;;               SPU2, CDVD, each with its step)
 ;;;;   #x1FC00000  the boot ROM: absent (the kernel is HLE), reads 0
@@ -263,6 +264,7 @@
                ((< c 6) (icnt-read c (logand p 15)))
                ((and (>= p #x1F808200) (< p #x1F808284)) (sio2-read32 p))
                ((and (>= p #x1F801600) (< p #x1F80165C)) (iop-usb-read32 p))
+               ((and (>= p +ilink-base+) (< p +ilink-end+)) (ilink-read32 p))
                (t (iop-io-unmodelled p 0) 0))))))
 
 (defun iop-io-write32 (p v)
@@ -277,6 +279,7 @@
                ((< c 6) (icnt-write c (logand p 15) v))
                ((and (>= p #x1F808200) (< p #x1F808284)) (sio2-write32 p v))
                ((and (>= p #x1F801600) (< p #x1F80165C)) (iop-usb-write32 p v #xFFFFFFFF))
+               ((and (>= p +ilink-base+) (< p +ilink-end+)) (ilink-write32 p v))
                (t (iop-io-unmodelled p 1))))))
   nil)
 
@@ -501,6 +504,7 @@
   (sio2-reset)
   (iop-spu2-reset)
   (iop-usb-reset)
+  (ilink-reset)
   ;; the exception vector, #x80000080: j #x1000; nop
   (iop-bus-write 32 #x80 (logior #x08000000 (ash +iop-trap-exception+ -2)))
   (iop-bus-write 32 #x84 0)

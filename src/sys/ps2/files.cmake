@@ -17,6 +17,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/iopcnt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spu2io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/usb.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ilink.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sio2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ds2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mcard.lisp

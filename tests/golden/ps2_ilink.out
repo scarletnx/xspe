@@ -1,0 +1,11 @@
+ok control 2 reads 0 at reset, 8 (SCLK OK) after any write
+ok the node ID and 7Ch
+ok control 0 kept, its bus reset bit (23) cleared
+ok none of these counts as a register not modelled
+ok a PHY write: bits 30 and 0-15 cleared
+ok a PHY read without RRx's mask: register 10's 5Ch, its number, no interrupt
+ok with the mask: RRx (interrupt 0's bit 30), line 24
+ok interrupt 0 cleared by a write of its 1s; the mask kept
+ok another register kept as written
+ok the IOP's reset clears the registers and the PHY's
+[exit 0]
