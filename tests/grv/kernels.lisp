@@ -137,3 +137,88 @@
              (loop (setq j (+ j 1)) (when (>= j (logand w 7)) (return)))
              (if (= kernel 2) (wrap 32 (+ s (* 16 j))) (if (= (logand w 1) 1) (logxor s j) 0))))))
 
+
+;;; ---- float kernels: lane w < n: out[w] = KIND(a[w], b[w], c[w]), a bool 1 or 0
+;;;
+;;; The operands: every pair of 26 IEEE special values (zeros, subnormals, the normal extremes, one, infinities,
+;;; quiet and signaling NaNs, values at rounding boundaries; c a special too), then random words. The parameter
+;;; block: words 0 n, 1 A, 2 B, 3 C, 4 OUT.
+
+(defconstant +grvk-flanes+ 1000)
+(defconstant +grvk-fkinds+ 15)
+
+(declaim (type (simple-array u32 (26)) *grvk-fspecial*))
+(defparameter *grvk-fspecial*
+  (make-array 26 :element-type 'u32
+                 :initial-contents '(0 #x80000000 1 #x80000001 #x007FFFFF #x00800000 #x00400000 #x3F800000 #xBF800000
+                                     #x3FC00000 #x40000000 #x40400000 #x3F7FFFFF #x7F7FFFFF #xFF7FFFFF #x7F800000
+                                     #xFF800000 #x7FC00000 #x7F800001 #xFFC12345 #x437F0000 #x477FFF00 #x4B000000
+                                     #x3F000000 #x0DA24260 #x4F000000)))
+
+(declaim (type (simple-array u32 (3000)) *grvk-fops*))
+(defvar *grvk-fops* (make-array 3000 :element-type 'u32 :initial-element 0) "lane w's operand k at 3 w + k")
+
+(defun grvk-fops ()
+  "the lanes' operands: the specials' pairs, then random words"
+  (let ((seed 13579))
+    (declare (type u32 seed))
+    (dotimes (w +grvk-flanes+)
+      (if (< w 676)
+          (setf (aref *grvk-fops* (* 3 w)) (aref *grvk-fspecial* (floor w 26))
+                (aref *grvk-fops* (+ (* 3 w) 1)) (aref *grvk-fspecial* (mod w 26))
+                (aref *grvk-fops* (+ (* 3 w) 2)) (aref *grvk-fspecial* (mod (* 7 w) 26)))
+          (dotimes (k 3)
+            (setq seed (wrap 32 (+ (* seed 1664525) 1013904223)))
+            (setf (aref *grvk-fops* (+ (* 3 w) k)) seed)))))
+  nil)
+
+(defun grvk-fkind (k)
+  "float kernel K's kind's number"
+  (declare (type u32 k))
+  (case k
+    (0 (isel::grv-kind "fadd")) (1 (isel::grv-kind "fmul")) (2 (isel::grv-kind "ffloor")) (3 (isel::grv-kind "ftrunc"))
+    (4 (isel::grv-kind "fround")) (5 (isel::grv-kind "flt")) (6 (isel::grv-kind "fle")) (7 (isel::grv-kind "feq"))
+    (8 (isel::grv-kind "fmad")) (9 (isel::grv-kind "fdiv")) (10 (isel::grv-kind "fmin2")) (11 (isel::grv-kind "fmax2"))
+    (12 (isel::grv-kind "frcp")) (13 (isel::grv-kind "ffract")) (t (isel::grv-kind "fne"))))
+
+(defun grvk-fsay (k)
+  "float kernel K's kind's name, written"
+  (declare (type u32 k))
+  (case k
+    (0 (host-write-string "fadd")) (1 (host-write-string "fmul")) (2 (host-write-string "ffloor"))
+    (3 (host-write-string "ftrunc")) (4 (host-write-string "fround")) (5 (host-write-string "flt"))
+    (6 (host-write-string "fle")) (7 (host-write-string "feq")) (8 (host-write-string "fmad"))
+    (9 (host-write-string "fdiv")) (10 (host-write-string "fmin2")) (11 (host-write-string "fmax2"))
+    (12 (host-write-string "frcp")) (13 (host-write-string "ffract")) (t (host-write-string "fne"))))
+
+(defun grvk-fbool-p (k) (declare (type u32 k)) (if (or (and (>= k 5) (<= k 7)) (= k 14)) 1 0))
+
+(defun grvk-fnode (k a b c)
+  (declare (type u32 k a b c))
+  (case k
+    (0 (isel::grv "fadd" a b)) (1 (isel::grv "fmul" a b)) (2 (isel::grv "ffloor" a)) (3 (isel::grv "ftrunc" a))
+    (4 (isel::grv "fround" a)) (5 (isel::grv "flt" a b)) (6 (isel::grv "fle" a b)) (7 (isel::grv "feq" a b))
+    (8 (isel::grv "fmad" a b c)) (9 (isel::grv "fdiv" a b)) (10 (isel::grv "fmin2" a b)) (11 (isel::grv "fmax2" a b))
+    (12 (isel::grv "frcp" a)) (13 (isel::grv "ffract" a)) (t (isel::grv "fne" a b))))
+
+(defun grvk-build-float (k)
+  "float kernel K's graph"
+  (declare (type u32 k))
+  (sxg-begin)
+  (let* ((w (sxg-gid 0)) (m (sxg-when-begin (sx (< w (param 0))))))
+    (declare (type u32 w m))
+    (let* ((a (sxg-load 0 (sx (+ (param 1) (ash w 2))))) (b (sxg-load 0 (sx (+ (param 2) (ash w 2)))))
+           (c (sxg-load 0 (sx (+ (param 3) (ash w 2))))) (r (grvk-fnode k a b c)))
+      (declare (type u32 a b c r))
+      (sxg-store 0 (sx (+ (param 4) (ash w 2)))
+                 (if (= (grvk-fbool-p k) 1) (isel::grv "select" r (sxg-const 1) (sxg-const 0)) r)))
+    (sxg-when-end m))
+  (sxg-end))
+
+(defun grvk-fexact (k w)
+  "lane W's word of float kernel K by GRV-FOLD (the exact meaning); FFFFFFFFh where it is undefined"
+  (declare (type u32 k w))
+  (let ((v (isel::grv-fold (grvk-fkind k) (aref *grvk-fops* (* 3 w)) (aref *grvk-fops* (+ (* 3 w) 1))
+                           (aref *grvk-fops* (+ (* 3 w) 2)))))
+    (declare (type u64 v))
+    (if (= v 0) #xFFFFFFFF (wrap 32 v))))
