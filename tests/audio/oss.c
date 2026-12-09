@@ -133,6 +133,7 @@ static long sndstat_hw(int unit, int print)
 static long sndstat_hw(int unit, int print)
 {
 	(void)unit;
+	(void)watch_pid; /* only the sndstat reader looks for the watched process */
 	if (print)
 		printf("  (no /dev/sndstat in this build: the device's own buffer is not measured)\n");
 	return -1;
