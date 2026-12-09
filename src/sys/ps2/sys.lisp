@@ -34,6 +34,13 @@
 (defparameter *vsync-csr* 0)
 (defparameter *boot-path* 0)           ; the executable's path (staging), argv[0]
 (defparameter *boot-path-len* 0)
+;; ExecPS2's arguments, kept for the next program's SetupThread (Play!'s m_currentArguments): their strings, each
+;; with its 0, in staging; 0 of them until a program calls ExecPS2, when argv is the boot path alone
+(declaim (type (unsigned-byte 32) *exec-args* *exec-argc* *exec-args-len*))
+(defparameter *exec-args* 0)
+(defparameter *exec-argc* 0)
+(defparameter *exec-args-len* 0)
+(defconstant +exec-args-max+ 1024)      ; the bytes of the strings kept; the arguments past them are not
 
 ;; SetSyscall's handlers: a syscall a game installed runs its function in place of the kernel's,
 ;; as a call, returning to a stub that comes back here. The table is in RAM at #x10000, one word
@@ -133,12 +140,55 @@
   (let* ((top (if (= stack #xFFFFFFFF) (- +ram-size+ 4096) (+ stack size))) (c (max 1 *cur*)))
     (setf (aref *thr-stack* c) (- top size) (aref *thr-stack-size* c) size)
     (unless (= args 0)
-      ;; argc 1, argv[0] the boot path, argv[1] 0
-      (let ((s (+ args 12)))
-        (poke32 args 1) (poke32 (+ args 4) s) (poke32 (+ args 8) 0)
-        (dotimes (i *boot-path-len*) (ram-write8 (ee-addr (+ s i)) (mem-read 8 (+ *boot-path* i))))
-        (ram-write8 (ee-addr (+ s *boot-path-len*)) 0)))
+      (if (= *exec-argc* 0)
+          ;; argc 1, argv[0] the boot path, argv[1] 0
+          (let ((s (+ args 12)))
+            (poke32 args 1) (poke32 (+ args 4) s) (poke32 (+ args 8) 0)
+            (dotimes (i *boot-path-len*) (ram-write8 (ee-addr (+ s i)) (mem-read 8 (+ *boot-path* i))))
+            (ram-write8 (ee-addr (+ s *boot-path-len*)) 0))
+          ;; ExecPS2's: argc, argv[0..argc-1], argv[argc] 0, then the strings (Play!)
+          (let ((s (+ args 8 (* 4 *exec-argc*))) (i 0))
+            (declare (type (unsigned-byte 32) s i))
+            (poke32 args *exec-argc*) (poke32 (+ args 4 (* 4 *exec-argc*)) 0)
+            (dotimes (k *exec-argc*)
+              (poke32 (+ args 4 (* 4 k)) (+ s i))
+              (loop (let ((b (mem-read 8 (+ *exec-args* i))))
+                      (ram-write8 (ee-addr (+ s i)) b)
+                      (setq i (+ i 1))
+                      (when (= b 0) (return))))))))
     (- top +stackres+)))
+
+(defun sc-exec-ps2 (entry gp argc argv)
+  "ExecPS2(entry, gp, argc, argv): the program in memory starts at ENTRY with GP, in the calling thread, as
+   Play!'s sc_ExecPS2: the old program's INTC handlers removed, every interrupt masked; its arguments kept for
+   SetupThread. The old program's other threads and DMAC handlers removed too: their code is gone (unverified)"
+  (declare (type (unsigned-byte 32) entry gp argc argv))
+  (let ((c (max 1 *cur*)) (i 0) (n 0))
+    (declare (type (unsigned-byte 32) c i n))
+    ;; the strings first: the new program's own start may write over them
+    (loop while (< n (min argc 64)) do
+      (let ((a (peek32 (+ argv (* 4 n)))) (j 0))
+        (declare (type (unsigned-byte 32) a j))
+        (when (>= (+ i 1) +exec-args-max+)
+          (say 0 "kern: ExecPS2's arguments past " (udec +exec-args-max+) " bytes are not kept: " (udec (- argc n))
+               " of " (udec argc) " lost")
+          (return))
+        (loop (let ((b (if (>= (+ i 1) +exec-args-max+) 0 (ram-read8 (ee-addr (+ a j))))))
+                (mem-write 8 (+ *exec-args* i) b)
+                (setq i (+ i 1) j (+ j 1))
+                (when (= b 0) (return))))
+        (setq n (+ n 1))))
+    (setq *exec-argc* n *exec-args-len* i)
+    (loop for id from 1 below +max-thr+ do
+      (unless (= id c) (setf (aref *thr-status* id) 0 (aref *thr-wait* id) 0)))
+    (dotimes (h +max-handlers+) (setf (aref *h-kind* h) 0))
+    (setq *intc-mask* 0)
+    (setf (aref *thr-status* c) 1 (aref *thr-wait* c) 0 (aref *thr-prio* c) 0 (aref *thr-init-prio* c) 0
+          (aref *thr-entry* c) entry (aref *thr-gp* c) gp)
+    (setq *cur* c)
+    (setf (aref (mips-gpr *ee*) 28) gp (aref (mips-gpr *ee*) 29) (- +ram-size+ #x100))
+    (isa.mips:mips-reset *ee* entry))
+  nil)
 
 ;;; ---- semaphores (sc_CreateSema ... sc_ReferSemaStatus) -------------------------------------
 
@@ -186,7 +236,10 @@
            (video-mode-set (logand (arg 1) #xFF))))
       (4 (setq *kern-exit* 1) (setq set 0))                ; Exit
       ((5 8 9) nil)
-      ((6 7) (kern-todo n))                                ; LoadExecPS2, ExecPS2
+      (6 (kern-todo n))                                    ; LoadExecPS2
+      (7 (sc-exec-ps2 (arg 0) (arg 1) (arg 2) (arg 3)) (setq set 0))   ; ExecPS2(entry, gp, argc, argv)
+      (#x0A (kern-todo n))                                 ; AddSbusIntcHandler: no SBUS interrupt here yet
+      (#x0B (setq r 0))                                    ; RemoveSbusIntcHandler: none was added (0: unverified)
       ((#x0D #x0E #x0F) (setq r 0))                        ; Set*Handler: the kernel's vectors
       (#x10 (setq r (handler-add 1 (arg 0) (arg 1) (arg 2) (arg 3))))          ; AddIntcHandler
       (#x12 (setq r (handler-add 2 (arg 0) (arg 1) (arg 2) (arg 3))))          ; AddDmacHandler
@@ -392,6 +445,7 @@
   (setf (d-ctrl) 1)
   (dmac-cpcond0)
   (setq *iop-last-module* (stage-alloc 96) *iop-last-module-len* 0)
+  (setq *exec-args* (stage-alloc +exec-args-max+) *exec-argc* 0 *exec-args-len* 0)
   ;; the IOP: its kernel, nothing of the game's on it yet
   (iop-cpu-reset)
   (iop-kernel-reset)

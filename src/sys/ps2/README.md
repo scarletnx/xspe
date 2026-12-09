@@ -71,8 +71,11 @@ the SIF syscalls, GetOsdConfigParam (Japanese, 4:3), Deci2Call as a
 console with no DECI2 host (sockets open, sends refused with
 DECI2_ERR_NOROUTE, kputs to the log). Handlers return to
 `addiu v1, zero, -#x1000; syscall` at `#x1000`, threads' functions to
-ExitThread at `#x1010`, custom syscalls to `#x1020`. Not done: event
-flags (counted as TODO calls), ExecPS2/LoadExecPS2, the TLB syscalls.
+ExitThread at `#x1010`, custom syscalls to `#x1020`. ExecPS2 starts the
+program in memory in the calling thread, as Play!'s does: the old
+program's threads and handlers gone, INTC masked, its argv kept for the
+next SetupThread. Not done: event flags and AddSbusIntcHandler (counted
+as TODO calls), LoadExecPS2, the TLB syscalls.
 
 ## The IOP (`iop.lisp`)
 

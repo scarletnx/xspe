@@ -1,0 +1,14 @@
+ok stopped at the exit
+ok the old program's rest not run
+ok the second program's gp: ExecPS2's
+ok it runs in thread 1
+ok SetupThread's argc
+ok argv[0]: after argv's 0
+ok argv[0]'s string kept, its 0
+ok argv[1]: right after it
+ok argv[1]'s string kept
+ok argv[2] 0
+ok the old thread deleted, never run
+ok the old handler removed
+ok INTC masked
+ok nothing todo or unknown
