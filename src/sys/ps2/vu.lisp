@@ -11,7 +11,8 @@
 ;;;;    tags and data until a tag with EOP;
 ;;;;  - XTOP/XITOP read VIF1's TOP and ITOP;
 ;;;;  - a VIF code with the interrupt bit raises INTC line 4 (VIF0) or 5
-;;;;    (VIF1); the VIF does not stall (TODO: STAT.INT and FBRST.STC);
+;;;;    (VIF1); the VIF stalls until FBRST's STC, and its DMA channel with
+;;;;    it (dmac.lisp);
 ;;;;  - MSCAL starts the program, which runs to its end at once.
 ;;;;
 ;;;; VU0's registers are also the EE's COP2 (src/isa/mips/vu0.lisp keeps
@@ -40,6 +41,11 @@
       (isa.vu:vif-word *vif1* *vu1* w))
   nil)
 
+(defun vif-stalled-p (n)
+  "VIF N is stalled"
+  (declare (type (unsigned-byte 8) n))
+  (/= (isa.vu:vif-stall (if (= n 0) *vif0* *vif1*)) 0))
+
 (defun vif-fifo-qword (n lo hi)
   (declare (type (unsigned-byte 8) n) (type (unsigned-byte 64) lo hi))
   (vif-fifo-word n (ldb (byte 32 0) lo)) (vif-fifo-word n (ldb (byte 32 32) lo))
@@ -58,11 +64,15 @@
         (aref (isa.vu:vif-regs *vif1*) i))))
 
 (defun vif-reg-write (p v)
-  "VIF registers: FBRST's RST (bit 0) resets the VIF; STC (bit 3) clears its stall; MARK,
-   the row and column registers are writable"
+  "VIF registers: FBRST's RST (bit 0) resets the VIF; STC (bit 3) cancels its stall, and its DMA channel, stopped
+   there, goes on (dmac.lisp); ERR (its 3 bits), MARK, the row and column registers are writable"
   (declare (type (unsigned-byte 32) p v))
-  (let* ((i (isa.vu:vif-reg-index (logand p #x3FF))) (vif (if (< p #x10003C00) *vif0* *vif1*)))
-    (cond ((= i 1) (when (logbitp 0 v) (isa.vu:vif-reset vif)))
+  (let* ((i (isa.vu:vif-reg-index (logand p #x3FF))) (n (if (< p #x10003C00) 0 1)) (vif (if (= n 0) *vif0* *vif1*)))
+    (cond ((= i 1)
+           (when (logbitp 0 v) (isa.vu:vif-reset vif))
+           (when (and (logbitp 3 v) (= (isa.vu:vif-cancel-stall vif (if (= n 0) *vu0* *vu1*)) 1))
+             (dma-vif-resume n)))
+          ((= i 2) (setf (aref (isa.vu:vif-regs vif) i) (logand v 7)))
           ((or (= i 3) (>= i 16)) (setf (aref (isa.vu:vif-regs vif) i) v))
           (t nil)))
   nil)

@@ -25,6 +25,16 @@
 ;;;; 2 accumulates into ROW, 3 sets ROW; the MASK register (m set) chooses
 ;;;; per element and cycle row data, ROW, COL or no write.
 ;;;;
+;;;; A code with the interrupt bit, at its end (its data words taken):
+;;;; unless ERR's MII (bit 0) masks it, STAT's INT (bit 11) and VIS (10)
+;;;; are set, the machine's line is raised, and the VIF stalls before its
+;;;; next code; FBRST's STC clears VSS, VFS, VIS, INT, ER0 and ER1 (STAT
+;;;; bits 8-13) and the VIF goes on [VUUM] "VIF1_STAT", "VIF1_FBRST";
+;;;; [PCSX2] Vif_Transfer.cpp vifTransferLoop and vifTransfer, Vif.cpp
+;;;; vif1FBRST. The words that come while it is stalled wait in the VIF
+;;;; (its FIFO; 64 here, the rest counted as lost) until then: the
+;;;; machine's DMA stops at a stall, so at most a quadword's rest waits.
+;;;;
 ;;;; The machine provides what a VIF reaches beyond its VU, by defining
 ;;;; again: VIF-DIRECT-QWORD (DIRECT's quadwords to the GIF's PATH2),
 ;;;; VIF-START-MICRO (MSCAL/MSCNT: run the micro program, by default to its
@@ -33,6 +43,7 @@
 (in-package :isa.vu)
 
 (defconstant +vif-stat+ 0)
+(defconstant +vif-err+ 2)
 (defconstant +vif-mark+ 3)
 (defconstant +vif-cycle+ 4)
 (defconstant +vif-mode+ 5)
@@ -210,7 +221,7 @@
            (vif-unpack v u))))
       (t (setf (vif-unknown v) (wrap 32 (+ (vif-unknown v) 1)))))
     (when (and (logbitp 31 w) (= (vif-left v) 0))
-      (vif-raise v)))
+      (vif-interrupt v)))
   nil)
 
 (defun vif-data (v u w)
@@ -234,13 +245,44 @@
       (when (>= code #x60)
         (vif-unpack v u))
       (when (logbitp 31 (vif-cmd v))
-        (vif-raise v))))
+        (vif-interrupt v))))
   nil)
 
-(defun vif-word (v u w)
-  "the next word of the VIF's stream"
+(defun vif-interrupt (v)
+  "a code with the interrupt bit has ended: unless ERR's MII masks it, STAT's INT and VIS, the stall, the line"
+  (declare (type vif v))
+  (unless (logbitp 0 (vreg v +vif-err+))
+    (setf (vreg v +vif-stat+) (logior (vreg v +vif-stat+) #xC00) (vif-stall v) 1)
+    (vif-raise v))
+  nil)
+
+(defun vif-take (v u w)
   (declare (type vif v) (type vu u) (type (unsigned-byte 32) w))
   (if (> (vif-left v) 0)
       (vif-data v u w)
       (vif-code v u w))
   nil)
+
+(defun vif-word (v u w)
+  "the next word of the VIF's stream: taken, or held while the VIF is stalled"
+  (declare (type vif v) (type vu u) (type (unsigned-byte 32) w))
+  (cond ((= (vif-stall v) 0) (vif-take v u w))
+        ((< (vif-nheld v) 64) (setf (aref (vif-held v) (vif-nheld v)) w (vif-nheld v) (+ (vif-nheld v) 1)))
+        (t (setf (vif-lost v) (wrap 32 (+ (vif-lost v) 1)))))
+  nil)
+
+(defun vif-cancel-stall (v u)
+  "FBRST's STC: STAT's VSS, VFS, VIS, INT, ER0 and ER1 cleared; the held words taken in order, until one stalls
+   the VIF again -> 1 when the VIF is no longer stalled"
+  (declare (type vif v) (type vu u))
+  (setf (vreg v +vif-stat+) (logand (vreg v +vif-stat+) (lognot #x3F00)) (vif-stall v) 0)
+  (let ((i 0) (n (vif-nheld v)))
+    (declare (type (unsigned-byte 32) i n))
+    (loop while (and (< i n) (= (vif-stall v) 0)) do
+      (vif-take v u (aref (vif-held v) i))
+      (setq i (+ i 1)))
+    ;; the words not taken move to the front
+    (dotimes (k (- n i))
+      (setf (aref (vif-held v) k) (aref (vif-held v) (+ k i))))
+    (setf (vif-nheld v) (- n i)))
+  (if (= (vif-stall v) 0) 1 0))

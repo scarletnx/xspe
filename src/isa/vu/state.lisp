@@ -97,6 +97,11 @@
    :type (simple-array (unsigned-byte 32) (4)))  ; DIRECT: a quadword being assembled
   (buf (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (1024)))  ; UNPACK's data
+  (stall 0 :type (unsigned-byte 8))         ; 1: stalled after a code with the interrupt bit, until FBRST's STC
+  (held (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))  ; the words that came while stalled, in order
+  (nheld 0 :type (unsigned-byte 32))
+  (lost 0 :type (unsigned-byte 32))         ; words that came while stalled with HELD full
   (codes 0 :type (unsigned-byte 64))
   (unpacks 0 :type (unsigned-byte 64))
   (unknown 0 :type (unsigned-byte 32)))
@@ -104,5 +109,5 @@
 (defun vif-reset (v)
   (declare (type vif v))
   (let ((a (vif-regs v))) (dotimes (i (length a)) (setf (aref a i) 0)))
-  (setf (vif-left v) 0 (vif-pos v) 0 (vif-cmd v) 0)
+  (setf (vif-left v) 0 (vif-pos v) 0 (vif-cmd v) 0 (vif-stall v) 0 (vif-nheld v) 0)
   nil)

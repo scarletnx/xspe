@@ -24,7 +24,10 @@
 ;;;;   3 ref   ADDR; next follows the tag  7 end   after the tag; then end
 ;;;;
 ;;;; With TTE a VIF channel sends the tag's upper 64 bits to the VIF
-;;;; first (the GIF never takes tags). IRQ with TIE stops the chain. An
+;;;; first (the GIF never takes tags). IRQ with TIE stops the chain. A VIF
+;;;; channel stops where its VIF stalls (a code with the interrupt bit,
+;;;; vu.lisp), STR still set, MADR and QWC at the data left, and goes on
+;;;; at FBRST's STC. An
 ;;;; address with bit 31 (SPR) is the scratchpad. Stall control and the
 ;;;; MFIFO (D_CTRL STS, STD, MFD) are not modelled yet. The toIPU channel
 ;;;; alone does not run to its end at once: the IPU's input FIFO takes its
@@ -57,6 +60,8 @@
 (declaim (type (unsigned-byte 64) *dma-qwords*) (type (unsigned-byte 32) *dma-busy*))
 (defparameter *dma-qwords* 0)          ; quadwords moved, for the summary
 (defparameter *dma-busy* 0)            ; channels running (bits): a write of STR then does not start again
+(declaim (type (unsigned-byte 32) *dma-chain-last*))
+(defparameter *dma-chain-last* 0)      ; channels (bits) stopped by a VIF's stall in the data of their chain's last tag
 
 (defun dma-flat (addr)
   "the flat address of DMA address ADDR: the scratchpad (bit 31) or RAM"
@@ -81,20 +86,27 @@
     (t nil))
   nil)
 
-(defun dma-feed (ch madr qwc)
-  "QWC quadwords at MADR to channel CH's peripheral -> the address after them"
-  (declare (type (unsigned-byte 8) ch) (type (unsigned-byte 32) madr qwc))
-  (let ((a madr))
-    (declare (type (unsigned-byte 32) a))
-    (dotimes (i qwc)
-      (let ((f (dma-flat a)))
-        (dma-sink ch (qword-lo f) (qword-hi f)))
-      (setq a (wrap 32 (+ a 16))))
-    (setq *dma-qwords* (+ *dma-qwords* qwc))
-    a))
+(defun dma-vif-stalled-p (ch)
+  "channel CH feeds a VIF that is stalled (vu.lisp)"
+  (declare (type (unsigned-byte 8) ch))
+  (and (<= ch 1) (vif-stalled-p ch)))
+
+(defun dma-send (ch)
+  "channel CH's QWC quadwords from MADR to its peripheral, MADR and QWC following them, until they are sent or
+   the VIF it feeds stalls -> 1 when sent"
+  (declare (type (unsigned-byte 8) ch))
+  (loop
+    (when (= (d-qwc ch) 0) (return 1))
+    (when (dma-vif-stalled-p ch) (return 0))
+    (let ((f (dma-flat (d-madr ch))))
+      (dma-sink ch (qword-lo f) (qword-hi f)))
+    (setf (d-madr ch) (wrap 32 (+ (d-madr ch) 16)) (d-qwc ch) (- (d-qwc ch) 1))
+    (setq *dma-qwords* (+ *dma-qwords* 1))))
 
 (defun dma-source-chain (ch)
-  "run channel CH's source chain from TADR to its end -> 1 when it ended at an IRQ tag"
+  "run channel CH's source chain from TADR: each tag sets MADR and QWC to its data and TADR to the next tag (or
+   leaves it at an end), then the data go -> 0 at the chain's end, 1 at an IRQ tag with TIE, 2 when the VIF the
+   channel feeds stalled (the tag's data left in MADR and QWC; *DMA-CHAIN-LAST* says the chain ends after them)"
   (declare (type (unsigned-byte 8) ch))
   (let ((tte (logbitp 6 (d-chcr ch))) (tie (logbitp 7 (d-chcr ch))) (n 0))
     (declare (type (unsigned-byte 32) n))
@@ -103,40 +115,47 @@
       (setq n (+ n 1))
       (let* ((tadr (d-tadr ch)) (f (dma-flat tadr)) (lo (qword-lo f)) (hi (qword-hi f))
              (qwc (ldb (byte 16 0) lo)) (id (ldb (byte 3 28) lo)) (irq (logbitp 31 lo))
-             (addr (ldb (byte 32 32) lo)) (after (wrap 32 (+ tadr 16))) (end nil))
+             (addr (ldb (byte 32 32) lo)) (after (wrap 32 (+ tadr 16))) (data after) (next tadr) (end nil))
+        (declare (type (unsigned-byte 32) tadr qwc id addr after data next))
         (setf (d-chcr ch) (dpb (ldb (byte 16 16) lo) (byte 16 16) (d-chcr ch)))
+        (case id
+          (0 (setq data addr next after end t))                                   ; refe
+          (1 (setq next (wrap 32 (+ after (* 16 qwc)))))                          ; cnt
+          (2 (setq next addr))                                                    ; next
+          ((3 4) (setq data addr next after))                                     ; ref, refs
+          (5 (let ((asp (ldb (byte 2 4) (d-chcr ch))))                            ; call
+               (if (>= asp 2)
+                   (setq end t)
+                   (progn
+                     (setf (dreg ch (+ #x40 (* #x10 asp))) (wrap 32 (+ after (* 16 qwc)))
+                           (d-chcr ch) (dpb (+ asp 1) (byte 2 4) (d-chcr ch)))
+                     (setq next addr)))))
+          (6 (let ((asp (ldb (byte 2 4) (d-chcr ch))))                            ; ret
+               (if (= asp 0)
+                   (setq end t)
+                   (progn
+                     (setf (d-chcr ch) (dpb (- asp 1) (byte 2 4) (d-chcr ch)))
+                     (setq next (dreg ch (+ #x40 (* #x10 (- asp 1)))))))))
+          (t (setq end t)))                                                       ; end
+        (setf (d-madr ch) data (d-qwc ch) qwc (d-tadr ch) next)
         (when (and tte (<= ch 1))
           (vif-fifo-word ch (ldb (byte 32 0) hi))
           (vif-fifo-word ch (ldb (byte 32 32) hi)))
         (when (and tte (= ch 9))
           (dma-sink 9 lo hi))
-        (case id
-          (0 (dma-feed ch addr qwc) (setf (d-tadr ch) after) (setq end t))
-          (1 (setf (d-tadr ch) (dma-feed ch after qwc)))
-          (2 (dma-feed ch after qwc) (setf (d-tadr ch) addr))
-          ((3 4) (dma-feed ch addr qwc) (setf (d-tadr ch) after))
-          (5 (let ((ret (dma-feed ch after qwc)) (asp (ldb (byte 2 4) (d-chcr ch))))
-               (if (>= asp 2)
-                   (setq end t)
-                   (progn
-                     (setf (dreg ch (+ #x40 (* #x10 asp))) ret
-                           (d-chcr ch) (dpb (+ asp 1) (byte 2 4) (d-chcr ch))
-                           (d-tadr ch) addr)))))
-          (6 (dma-feed ch after qwc)
-             (let ((asp (ldb (byte 2 4) (d-chcr ch))))
-               (if (= asp 0)
-                   (setq end t)
-                   (setf (d-chcr ch) (dpb (- asp 1) (byte 2 4) (d-chcr ch))
-                         (d-tadr ch) (dreg ch (+ #x40 (* #x10 (- asp 1))))))))
-          (t (dma-feed ch after qwc) (setq end t)))
-        (setf (d-qwc ch) 0)
+        (let ((last (or end (and irq tie))))
+          (when (or (= (dma-send ch) 0) (and (not last) (dma-vif-stalled-p ch)))
+            (setq *dma-chain-last* (if last (logior *dma-chain-last* (ash 1 ch))
+                                       (logand *dma-chain-last* (lognot (ash 1 ch)))))
+            (return 2)))
         (when (and irq tie) (return 1))
         (when end (return 0))))))
 
 (defun dma-run (ch)
-  "run channel CH to its end"
+  "run channel CH to its end -> 1, or 0 when the VIF it feeds stalled (it goes on at the stall's cancel)"
   (declare (type (unsigned-byte 8) ch))
-  (let* ((chcr (d-chcr ch)) (mode (ldb (byte 2 2) chcr)) (from-memory (logbitp 0 chcr)))
+  (let* ((chcr (d-chcr ch)) (mode (ldb (byte 2 2) chcr)) (from-memory (logbitp 0 chcr)) (done 1))
+    (declare (type (unsigned-byte 32) done))
     (case ch
       ((0 1 2 9)
        (if (and (= ch 1) (not from-memory))
@@ -148,12 +167,13 @@
                  (mem-write 64 (+ f 8) (bswap 64 (gs-xfer-read *gsm*))))
                (setq a (wrap 32 (+ a 16))))
              (setf (d-madr 1) a (d-qwc 1) 0))
-           (progn
-             ;; the quadwords left at MADR (normal mode, or a chain's current tag)
-             (when (> (d-qwc ch) 0)
-               (setf (d-madr ch) (dma-feed ch (d-madr ch) (d-qwc ch)) (d-qwc ch) 0))
-             (when (= mode 1)
-               (dma-source-chain ch)))))
+           ;; the quadwords left at MADR (normal mode, a chain's current tag, or what a stall left), then the
+           ;; chain's next tags unless the tag they came from was its last
+           (cond ((= (dma-send ch) 0) (setq done 0))
+                 ((/= mode 1))
+                 ((logbitp ch *dma-chain-last*)
+                  (setq *dma-chain-last* (logand *dma-chain-last* (lognot (ash 1 ch)))))
+                 ((= (dma-source-chain ch) 2) (setq done 0)))))
       (8 ;; fromSPR, normal mode: SADR to MADR
        (let ((a (d-madr 8)))
          (dotimes (i (d-qwc 8))
@@ -162,8 +182,8 @@
              (setf (d-sadr 8) (logand (+ (d-sadr 8) 16) #x3FF0)))
            (setq a (wrap 32 (+ a 16))))
          (setf (d-madr 8) a (d-qwc 8) 0)))
-      (t (setf (d-qwc ch) 0))))
-  nil)
+      (t (setf (d-qwc ch) 0)))
+    done))
 
 (defun dma-enabled-p ()
   (and (logbitp 0 (d-ctrl)) (not (logbitp 16 (io-reg #x1000F590)))))
@@ -178,13 +198,21 @@
       ;; each ends there (ipu.lisp)
       ((= ch 4) (ipu-dma-start))
       ((= ch 3) (ipu-dma-out-start))
-      (t (progn
-          (setq *dma-busy* (logior *dma-busy* (ash 1 ch)))
-          (dma-run ch)
-          (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
-          (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
-          (setf (d-stat) (logior (d-stat) (ash 1 ch)))
-          (dmac-cpcond0)))))
+      ;; a VIF channel stopped by its VIF's stall keeps STR until the stall's cancel (DMA-VIF-RESUME)
+      (t (setq *dma-busy* (logior *dma-busy* (ash 1 ch)))
+         (let ((done (dma-run ch)))
+           (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
+           (when (= done 1)
+             (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
+             (setf (d-stat) (logior (d-stat) (ash 1 ch)))
+             (dmac-cpcond0))))))
+  nil)
+
+(defun dma-vif-resume (n)
+  "VIF N's stall cancelled: its channel (0 or 1), stopped there with STR set, goes on"
+  (declare (type (unsigned-byte 8) n))
+  (when (logbitp 8 (d-chcr n))
+    (dma-start n))
   nil)
 
 (defun dmac-kick-all ()

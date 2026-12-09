@@ -7,7 +7,8 @@
 ;;;; away, before the codes after it); GIF_STAT says the mask (M3R
 ;;;; bit 0, M3P bit 1) and, while the channel waits, its request (P3Q) and
 ;;;; the quadwords in the GIF's FIFO (FQC: what the channel has to send, up
-;;;; to 16) [EEUM] "GIF_STAT", "MSKPATH3". Then the control mode's trace of
+;;;; to 16) [EEUM] "GIF_STAT", "MSKPATH3". A VIF1 chain stopped by a code
+;;;; with the interrupt bit, and going on at FBRST's STC. Then the control mode's trace of
 ;;;; the GS's primitives (src/sys/ps2/present.lisp).
 
 (in-package :sys.ps2)
@@ -110,6 +111,49 @@
   (check "refe of 40: FQC 16, the FIFO full" (ldb (byte 5 24) (io-read32 #x10003020)) 16)
   (vif1-codes #x06000000 0 0 0)
   (check "it ran" (ldb (byte 1 8) (io-read32 #x1000A000)) 0)
+  ;; a code with the interrupt bit in a VIF1 chain: the VIF stalls (STAT's INT and VIS), INTC line 5 rises, the
+  ;; channel stops with STR set and no CIS, the rest of the quadword held; FBRST's STC goes on to the chain's end
+  (flet ((vif1-base () (io-read32 #x10003CA0))
+         (str1 () (ldb (byte 1 8) (io-read32 #x10009000)))
+         (cis1 () (ldb (byte 1 1) (io-read32 #x1000E010))))
+    (io-write32 #x1000F000 (io-read32 #x1000F000))                          ; I_STAT cleared
+    (io-write32 #x1000E010 2)                                               ; CIS 1 of the transfers above
+    (ram-write64 #x85000 (logior 1 (ash 1 28))) (ram-write64 #x85008 0)    ; cnt, 1 quadword
+    (ram-write64 #x85010 (logior #x83000005 (ash #x03000006 32))) (ram-write64 #x85018 0) ; BASE 5 (i), BASE 6
+    (ram-write64 #x85020 (logior 1 (ash 7 28))) (ram-write64 #x85028 0)    ; end, 1 quadword
+    (ram-write64 #x85030 #x03000008) (ram-write64 #x85038 0)                ; BASE 8
+    (io-write32 #x10009030 #x85000) (io-write32 #x10009020 0) (io-write32 #x10009000 #x105)
+    (check "VIF1's interrupt bit: stopped, STR set, no CIS, STAT's INT and VIS, line 5, BASE 5, TADR at the next tag"
+           (list (str1) (cis1) (ldb (byte 2 10) (io-read32 #x10003C00)) (ldb (byte 1 5) (io-read32 #x1000F000))
+                 (vif1-base) (io-read32 #x10009030))
+           '(1 0 3 1 5 #x85020))
+    (io-write32 #x10003C10 8)                                               ; FBRST: STC
+    (check "STC: the held BASE 6, then the end tag's BASE 8; STR clear, CIS"
+           (list (str1) (cis1) (ldb (byte 2 10) (io-read32 #x10003C00)) (vif1-base)) '(0 1 0 8))
+    (io-write32 #x1000E010 2)
+    ;; in the end tag's data, a quadword left: at STC that quadword goes and the channel ends, the next tag unread
+    (ram-write64 #x86000 (logior 2 (ash 7 28))) (ram-write64 #x86008 0)    ; end, 2 quadwords
+    (ram-write64 #x86010 #x83000009) (ram-write64 #x86018 0)                ; BASE 9 (i)
+    (ram-write64 #x86020 #x0300000A) (ram-write64 #x86028 0)                ; BASE 10
+    (ram-write64 #x86030 (logior 1 (ash 7 28))) (ram-write64 #x86038 0)    ; not to be read
+    (ram-write64 #x86040 #x0300000B) (ram-write64 #x86048 0)
+    (io-write32 #x10009030 #x86000) (io-write32 #x10009020 0) (io-write32 #x10009000 #x105)
+    (check "stalled in the end tag's data: it waits, QWC 1" (list (str1) (cis1) (vif1-base) (io-read32 #x10009020))
+           '(1 0 9 1))
+    (io-write32 #x10003C10 8)
+    (check "STC: its last quadword, then it ends" (list (str1) (cis1) (vif1-base) (io-read32 #x10009030))
+           '(0 1 10 #x86000))
+    (io-write32 #x1000E010 2)
+    ;; at the chain's last quadword: the channel ends, the VIF stays stalled until STC ([PCSX2] Vif1_Dma.cpp)
+    (ram-write64 #x86000 (logior 1 (ash 7 28)))                             ; end, 1 quadword
+    (ram-write64 #x86010 #x8300000C)                                        ; BASE 12 (i)
+    (io-write32 #x10009030 #x86000) (io-write32 #x10009020 0) (io-write32 #x10009000 #x105)
+    (check "stalled at the chain's last quadword: the channel ends, the VIF stalled"
+           (list (str1) (cis1) (ldb (byte 2 10) (io-read32 #x10003C00)) (vif1-base)) '(0 1 3 12))
+    (io-write32 #x10003C10 8)
+    (check "STC: the stall cancelled" (ldb (byte 2 10) (io-read32 #x10003C00)) 0)
+    (io-write32 #x1000E010 2)
+    (io-write32 #x1000F000 (io-read32 #x1000F000)))
   ;; VIF0 has no MSKPATH3
   (io-write128 #x10004000 #x06008000 0)
   (check "VIF0's code #x06 masks nothing" (io-read32 #x10003020) 0)

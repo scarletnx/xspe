@@ -162,5 +162,10 @@ ok vu1 programs
 ok vif unpacks
 ok top, tops after mscal
 ok unpack flg + tops
-vu steps 4 vif codes 24
+ok interrupt bit: stalled, INT and VIS, the next code held
+ok stall cancelled: the held code taken
+ok interrupt bit with data: stalled after them
+ok two interrupt codes: a stall for each
+ok ERR.MII: no stall
+vu steps 4 vif codes 33
 [exit 0]
