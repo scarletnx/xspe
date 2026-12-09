@@ -80,6 +80,8 @@ endforeach()
 # stream, #806) is copied before the collection its object's making may run
 ctil_golden(eval_strgc_gc --eval ${xspe_tests}/eval/strgc.out ${xspe_tests}/eval/strgc.lisp)
 set_tests_properties(eval_strgc_gc PROPERTIES ENVIRONMENT CTIL_GC_STRESS=1 TIMEOUT 300)
+# ctil's own primitive: no ECL oracle
+ctil_golden(eval_fnlambda --eval ${xspe_tests}/eval/fnlambda.out ${xspe_tests}/eval/fnlambda.lisp)
 # %INPUT-DIGEST over what an evaluation read, and the cache's file reads and writes (tools/ctil/src/digest.c);
 # the digest the same from the ctil of another tree (ctil_moved: tools/ctil/src/paths.c)
 add_test(NAME eval_digest COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DMOVED=$<TARGET_FILE:ctil_moved>

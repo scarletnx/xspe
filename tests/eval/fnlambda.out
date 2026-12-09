@@ -1,0 +1,8 @@
+a defun by name: ((A B) (BLOCK FNL-ADD (BLOCK FNL-ADD (+ A B))))
+the same function object: T
+a lambda: ((X &OPTIONAL (Y 3)) (LIST X Y))
+a primitive: NIL
+a macro: NIL
+an unbound name: NIL
+a number: NIL
+[exit 0]
