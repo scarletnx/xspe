@@ -1,0 +1,5 @@
+adreno: the compute dispatch describes the a8xx alone (the a830): this build's chip is A6XX
+dispatch: refused
+adreno: the storage-buffer descriptor is the a8xx's alone (A8XX_TEX_MEMOBJ): this build's chip is A6XX
+descriptor: refused
+[exit 0]

@@ -1,0 +1,30 @@
+shl.b r48.x, r48.x, 6: turnip's word
+(ss)(nop3) add.u r0.x, r48.x, (last)r0.x: turnip's word
+(rpt2)nop (its second): turnip's word
+stib.b.untyped.1d.u32.1.imm.base0 r0.w, r0.x, 0 (its store): turnip's word
+end (its last): turnip's word
+dispatch: 102 dwords, every CS register turnip's
+SP_UPDATE_CNTL in order: 20 0
+packet 46: 00000021
+packet 46: 00000020
+packet 46: 00000019
+packet 46: 00000018
+packet 46: 00000031
+packet 46: 00000033
+packet 12:
+packet 26:
+packet 13:
+packet 17: 08000001
+packet 65: 00000008
+packet 33: 00000000 00000004 00000001 00000001
+packet 46: 00000021
+packet 46: 00000020
+packet 46: 00000019
+packet 46: 00000018
+packet 46: 00000031
+packet 46: 00000033
+packet 12:
+packet 26:
+packet 13:
+descriptor: turnip's 16 dwords
+[exit 0]
