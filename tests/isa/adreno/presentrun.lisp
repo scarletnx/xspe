@@ -30,7 +30,9 @@
 
 (define-entry main "main" ()
   (let* ((k *dev*) (fd (arg-num 0)) (w (arg-num 1)) (h (arg-num 2)) (layout (arg-num 3))
-         (pitch (if (= layout +apr-ubwc+) (ubwc-pitch w 4) (arg-num 4))) (src-pitch (* w 4)))
+         (pitch (if (= layout +apr-ubwc+) (ubwc-pitch w 4) (arg-num 4)))
+         ;; the frame's rows 64-byte aligned, as turnip's buffers: an a6xx's source pitch counts 64 bytes
+         (src-pitch (logand (+ (* w 4) 63) (lognot 63))))
     (declare (type (unsigned-byte 32) fd w h layout pitch src-pitch))
     (when (and (= (kmd-open-kgsl k) 1) (= (kmd-check-chip k) 1) (= (kmd-context k) 1)
                (= (kmd-alloc k 16384) 0) (= (kmd-alloc k (* src-pitch h)) 1) (= (kmd-import-dmabuf k fd) 2))
@@ -44,13 +46,14 @@
                                                (ash (logand (logxor (+ b 1) (* 29 y)) 255) 8)
                                                (ash (logand (logxor (+ b 2) (* 29 y)) 255) 16)
                                                (ash (logand (logxor (+ b 3) (* 29 y)) 255) 24)))))))
-      (let ((n (adreno-present-init k)))
+      ;; the a6xx's timestamped cache events write into the command buffer's last dword
+      (let* ((scratch (+ (aref (kmd-iova k) 0) 16380)) (n (adreno-present-init k scratch)))
         (declare (type (unsigned-byte 32) n))
         (unless (= n 0)
-          (let ((end (adreno-present-copy k n (aref (kmd-iova k) 1) src-pitch w h (aref (kmd-iova k) 2) pitch layout
+          (let ((end (adreno-present-copy k n scratch (aref (kmd-iova k) 1) src-pitch w h (aref (kmd-iova k) 2) pitch layout
                                           (ubwc-flag-pitch w 4) (ubwc-flag-size w h 4))))
             (declare (type (unsigned-byte 32) end))
-            (when (and (= (kmd-submit k 0 end) 1) (= (kmd-wait k 2000) 1))
+            (when (and (/= end 0) (= (kmd-submit k 0 end) 1) (= (kmd-wait k 2000) 1))
               (host-write-string "presentrun: done, ")
               (host-write-udec end)
               (host-write-string " dwords")

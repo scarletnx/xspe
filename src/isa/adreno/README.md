@@ -370,10 +370,11 @@ a830 build prints `adreno: PASS` the same way.
 image: `adreno-present-init` puts the context's state a 2D copy reads (thread control, the CCU, LRZ and cache
 invalidates, `SP_UPDATE_CNTL`, the CCU's layout in sysmem mode) at the command buffer's start, and
 `adreno-present-copy` the copy of a W x H RGBA8 frame from a linear buffer into the destination, linear or UBWC
-(`ubwc.lisp`: the flag plane first, the colour plane after it), the caches cleaned and invalidated around it. An
-a8xx only for now (the a830); an a6xx is refused, said.
+(`ubwc.lisp`: the flag plane first, the colour plane after it), the caches cleaned and invalidated around it. The
+a6xx (the a610) and the a8xx (the a830); a model with no CCU layout is refused, said, and so is a frame whose
+pitch the chip's source pitch cannot hold (an a6xx's counts 64 bytes).
 
-The stream is turnip's own on the a830. Mesa 26.3.1 (the pinned source) built for Android with the NDK (turnip
+The stream is turnip's own on each chip (the a610 on the Poco M3 too, the same way). Mesa 26.3.1 (the pinned source) built for Android with the NDK (turnip
 alone, KGSL, the Android stubs), opened through its `HMI` symbol on the POCO F8 Pro, ran a `vkCmdCopyBufferToImage`
 into a UBWC image with `FD_RD_DUMP=full`; Mesa's `cffdump` decoded the capture. The facts it gave:
 
@@ -385,8 +386,13 @@ into a UBWC image with `FD_RD_DUMP=full`; Mesa's `cffdump` decoded the capture. 
 | a UBWC destination | `RB_A2D_DEST_BUFFER_INFO` 1330 (`FMT6_8_8_8_8_UNORM`, `TILE6_3`, `FLAGS`); its pitch in 64 bytes; the flag plane's base, its pitch in 64 bytes and its array pitch the plane's size in dwords in 128s |
 | a linear source | `TPL1_A2D_BLT_CNTL` `A6XX_TEX_IMG_BUFFER`; `TPL1_A2D_SRC_TEXTURE_INFO` 500030 (with `UNK20`, `UNK22`); the pitch in bytes |
 
-`tests/isa/adreno/present.lisp` checks the writer's dwords against the capture's word for word (the copy into a
-UBWC image at the capture's addresses: 75 dwords).
+Where the a610 differs: `CP_EVENT_WRITE` (not `_7`), with the CCU and cache cleans timestamped into a scratch
+dword; `RB_CCU_CNTL` 01000001 for the sysmem CCU (`GMEM_FAST_CLEAR_DISABLE`, colour at 2000); `SP_UPDATE_CNTL`'s
+bindless fields around each copy; no `CP_WAIT_FOR_ME`, no `TPL1_A2D_BLT_CNTL`; the source pitch in 64 bytes (the
+field's own shift, read from the database by `apr-shr`).
+
+`tests/isa/adreno/present.lisp` checks the writer's dwords against each capture's word for word (the copy into a
+UBWC image at the capture's addresses: 75 dwords on the a830, 91 on the a610).
 
 On the device: `presentrun.lisp` (lowered with the adreno resolute) takes a dma-buf's fd and copies a frame into it;
 `ahbcheck.c` allocates the buffer as android_sc does (an AHardwareBuffer, with `VENDOR_0` for UBWC), runs
@@ -403,8 +409,8 @@ adb -s $PHONE push presentrun ahbcheck /data/local/tmp/
 adb -s $PHONE shell 'cd /data/local/tmp && ./ahbcheck ./presentrun 1280 720 ubwc && ./ahbcheck ./presentrun 1280 720 linear'
 ```
 
-On the POCO F8 Pro (09/12) both pass at 17x5, 100x100, 256x64, 1280x720, 2400x1080, 2712x1220, 1220x2712 and
-4096x2160. `ahbprobe.c` says what gralloc gives android_sc's usage there: linear (stride x align(h, 32)); with
+On the POCO F8 Pro and the Poco M3 (09/12) both pass at 17x5, 100x100, 256x64, 1280x720, 1080x2400, 2400x1080,
+2712x1220, 2049x129 and 4096x2160 (build `adreno_presentrun_a610` for the M3). `ahbprobe.c` says what gralloc gives android_sc's usage there: linear (stride x align(h, 32)); with
 `VENDOR_0` UBWC, its size and pitch `ubwc.lisp`'s at eleven sizes (a 1 x 1 one stays linear).
 
 ## The models
