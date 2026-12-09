@@ -365,9 +365,9 @@
     (host-newline)))
 
 ;; A block that would not fit: 64 of the largest plan (addic.), translated
-;; under a code limit of 4096 bytes, ends before the instruction that might
-;; not fit with the block's end, and runs the same; then under the full
-;; buffer.
+;; under a code limit 4 KiB past an instruction's bound (20480 bytes), ends
+;; before the instruction that might not fit with the block's end, and runs
+;; the same; then under the full buffer.
 (defmacro define-big ()
   (let ((w (ppu-assemble (loop repeat 64 collect '(addic. 3 3 1)) +org+)))
     `(progn
@@ -388,7 +388,7 @@
     (setq n1 (ppu-run *a* end 100000))
     (init *b* 0)
     (setq n2 (rec-run *b* end 100000))
-    (setq *rec-code-limit* 16384)
+    (setq *rec-code-limit* (length *rec-code*))
     (host-write-string "64 addic. under a code limit of ") (host-write-udec limit)
     (host-write-string ": the first block ") (host-write-udec len)
     (host-write-string " instructions, ") (host-write-udec size)
@@ -634,8 +634,8 @@
   (run-one 0 (+ +org+ 36) 100000)
   (dotimes (k 8) (run-one (+ k 2) 0 (+ 3 (* 4 k))))
   (run-stride)
-  (run-big 4096)
-  (run-big 16384)
+  (run-big 20480)
+  (run-big 65536)
   (run-budget 0 7)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string ", run ") (host-write-udec (rec-entered))

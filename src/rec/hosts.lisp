@@ -44,7 +44,7 @@
 ;; game's blocks pass 64 MiB
 (defconstant +code-size+ (* 256 1024 1024))
 (defconstant +code-full+ #xFFFFFFFF)
-(defconstant +code-block-max+ 16384)
+(defconstant +code-block-max+ 65536)
 
 (defvar *ref-code-used* 0 "reference only: bytes of the region in use")
 
@@ -55,7 +55,7 @@
 (defhost host-code-used () u32
   *ref-code-used*)
 
-(defhost host-code-commit ((buf (simple-array (unsigned-byte 8) (16384))) (len u32)) u32
+(defhost host-code-commit ((buf (simple-array (unsigned-byte 8) (65536))) (len u32)) u32
   (declare (ignore buf))
   (let ((at *ref-code-used*))
     (if (> (+ at len) +code-size+)

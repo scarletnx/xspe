@@ -151,20 +151,21 @@
 
 (define-rec-context)
 
-(declaim (type (simple-array (unsigned-byte 8) (16384)) *rec-code*)
+(declaim (type (simple-array (unsigned-byte 8) (65536)) *rec-code*)
          (type u32 *rec-pos* *rec-exit*)
          (type u64 *rec-dirty*)
          (type u8 *rec-ntemp*))
 
-(defparameter *rec-code* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *rec-code* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written")
 (declaim (type u32 *rec-code-limit*))
-(defparameter *rec-code-limit* 16384
+(defparameter *rec-code-limit* 65536
   "the bytes of *rec-code* a block may take (its size; a test sets less): a translator ends a block before
    an instruction that might not fit with the block's end and pool (guest.lisp, rec-room-p)")
-(defconstant +rec-insn-max-bytes+ 2048
+(defconstant +rec-insn-max-bytes+ 16384
   "the most code one guest instruction may take, its plan's or its interpreter call's (rec_enc and
-   rec_spuenc check every emitter under it)")
+   rec_spuenc check every emitter under it): a plan through the spill area (gen.lisp) writes up to some
+   9 KiB")
 (defparameter *rec-pos* 0 "the write position in *rec-code*")
 (defparameter *rec-exit* 0 "where the block's exit sequence starts")
 (defparameter *rec-dirty* 0
