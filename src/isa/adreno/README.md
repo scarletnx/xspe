@@ -546,9 +546,15 @@ code; its device run waits for the F8.
 the raw draw: the barycentrics in r0.x and r0.y; input k (an INPUT node's IMM) is `bary.f` of VPC location k, every
 one at the program's start so that every fiber runs the last one's `(ei)`; output slot s, component c, is r(1 + s).c
 (the draw's colour register r1 for slot 0); a kill is `kill` on p0.x; ddx and ddy are the quad's fine differences,
-grvrun's, as Mesa makes them (`dsxpp.1` then `dsxpp.1.p`, `dsypp.1` likewise, the draw's `LODPIXMASK` set). A constant
-bank (why 7) and a sample (why 8) are refused, said, until the stage has constants and textures; an input, output,
-kill or derivative in a compute program is refused (why 6, its kind named).
+grvrun's, as Mesa makes them (`dsxpp.1` then `dsxpp.1.p`, `dsypp.1` likewise, the draw's `LODPIXMASK` set); a
+constant bank's word at a constant index (the RSX's inline constants) is c[16 + n], loaded by the draw; a sample of a
+2D texture is Mesa's `emit_tex` (`sam`, `samb`, `saml`, `samgq` by bindless immediate indices: unit u's texture
+the set's slot u, its sampler slot 8 + u; a projected one's s and t times `rcp` of q first). A bank word at a
+computed index (why 7), another sample (why 8: 1D, 3D, cube, shadow, layers, units past 7) and an input, output, kill
+or derivative in a compute program (why 6) are refused, each with its kind named.
+
+`tex.lisp` writes a texture's and a sampler's descriptors (a linear 2D RGBA8 texture, nearest or linear, the wraps)
+in the a6xx's and the a8xx's layouts, as Mesa's `fd6_view.cc`; `adreno_tex_<model>` reads them back field by field.
 
 What the device showed (the M3, 09/12):
 
@@ -557,9 +563,12 @@ What the device showed (the M3, 09/12):
 | `dsx`, `dsy` | coarse: every lane of a quad gets its top row's difference (`dsx`) or its left column's (`dsy`); a graph's ddx was 3216/4096 where the fine one is 3248/4096 |
 | `dsxpp.1` with its `.p` half | the fine difference, each row (column) its own |
 | `kill` | the lane writes nothing and still runs for its quad's derivatives (Mesa emits demote as the same instruction) |
+| `sam.p` | no projection: s was sampled as it was (Mesa: "a4xx seems to have *no* sam.p", its `lower_txp`) |
+| an ALU result read by `rcp` 3 slots on | the register's old value: a cat4, cat5 or cat6 reader waits 6 slots (Mesa's `ir3_delayslots`, `non_alu`); ir3exec checks every program the guest tests make |
 
-`tests/isa/adreno/fsgraphs.lisp` holds six graphs (blends, a loop, kills, derivatives, the integer kinds, the float
-forms, an input read only in a branch's arm, the inputs as they come, a bank's words at constant indices). `adreno_grvfs_a610` and `_a830` run them on the
+`tests/isa/adreno/fsgraphs.lisp` holds eight graphs (blends, a loop, kills, derivatives, the integer kinds, the float
+forms, an input read only in a branch's arm, the inputs as they come, a bank's words at constant indices, the five
+ways of sampling). `adreno_grvfs_a610` and `_a830` run them on the
 guest Adreno (`ir3exec.lisp`, 8 lanes in two quads) against grvrun; on a device, `adreno_grvfsdev_<model>` draws one
 triangle past a 64 x 64 RGBA32 uint target's corners, reads each pixel's interpolated inputs back (graph 4), and
 checks every pixel of every graph's every slot against grvrun run on those inputs, quad by quad:
@@ -571,8 +580,10 @@ $CC -std=gnu23 -O1 -w -DCTIL_PREFIX=kit '-DCTIL_ENV_PREFIX="KIT_"' -I$R/common -
 adb -s $PHONE push grvfsdev /data/local/tmp/ && adb -s $PHONE shell /data/local/tmp/grvfsdev
 ```
 
-On the M3 (09/12): "grvfsdev: PASS", every pixel of the six draws grvrun's (1536 and 1280 of them killed in two),
-the constants loaded inline (`CP_LOAD_STATE6`, `ST6_CONSTANTS`) read as written.
+On the M3 (09/12): "grvfsdev: PASS", every pixel of the eight draws grvrun's (1536 and 1280 of them killed in two),
+the constants loaded inline (`CP_LOAD_STATE6`, `ST6_CONSTANTS`) read as written, a 16x16 texture sampled nearest by
+the hardware as Lisp reads it (471 components whose coordinate lies within 1/64 texel of an edge, the hardware's
+fixed point's to round, not compared).
 
 ## The Adreno screen
 

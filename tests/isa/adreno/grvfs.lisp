@@ -3,13 +3,47 @@
 ;;;;
 ;;;; Eight lanes, two 2x2 quads, the last two helpers; lane l's input 0 the float l (graph 2: l / 2 + 1), input 1
 ;;;; 10 - l, input 2 the word 3 l, input 3 the float l * l; constant bank 1's word i the float i / 4 (GFS-BANK-WORD),
-;;;; each the program asks for at its constant (*AD-CB-SRC*). grvrun.lisp's outputs and killed lanes are the reference;
+;;;; each the program asks for at its constant (*AD-CB-SRC*); the texture units a fake that shows where each operand
+;;;; went (GFS-FAKE-TEXEL), the same for grvrun and for ir3exec. grvrun.lisp's outputs and killed lanes are the reference;
 ;;;; ir3exec.lisp runs the fragment program (bary.f giving each lane its inputs, dsx and dsy the quad's differences,
 ;;;; kill a demote) and its outputs are the registers r1 .. of the lanes covered and not killed. A line a graph: its
 ;;;; instructions and "grvrun's" when every output the graph writes and the killed lanes are the same, else the first
 ;;;; differences.
 
 (in-package :present)
+
+;; the guest's texture unit, the same on both sides: texel k of unit u at (s, t) is k + 100 u + S + 1000 T + extra,
+;; S and T the coordinates in 1/256 units (floored, as the hardware's fixed point addresses a texture; 99999 for
+;; one not finite), s and t divided by q first when projected (the code multiplies by rcp of q: an ulp apart, the
+;; same fixed point), EXTRA the level or the bias, or dS/dx + dT/dy; it shows where each operand went
+(defun gfs-fixed (w)
+  (if (= (ldb (byte 8 23) w) 255) 99999 (floor (* 256 (bits-f32 w)))))
+
+(defun gfs-fake-texel (u s tt q proj extra k)
+  (let ((ps (if (= proj 1) (fdiv :f32 :rne s q) s)) (pt (if (= proj 1) (fdiv :f32 :rne tt q) tt)))
+    (fadd :f32 :rne (f32-bits (float (+ k (* 100 u) (gfs-fixed ps) (* 1000 (gfs-fixed pt))) 1.0)) extra)))
+
+(defun isel::grvrun-sample (frame imm n mask)
+  (declare (ignore n))
+  (let* ((u (logand imm 255)) (lk (logand (ash imm -12) 15)) (proj (logand (ash imm -16) 1)) (sa isel::+gf-sarg+))
+    (dotimes (l 8)
+      (when (logbitp l mask)
+        (flet ((op (j) (aref frame (+ sa (* 8 j) l))))
+          (let ((extra (cond ((= lk (gfx-code shade-lod gradient)) (fadd :f32 :rne (op 4) (op 8)))
+                             ((= lk (gfx-code shade-lod implicit)) 0)
+                             (t (op 4)))))
+            (dotimes (k 4)
+              (setf (aref frame (+ isel::+gf-sres+ (* 8 k) l)) (gfs-fake-texel u (op 0) (op 1) (op 3) proj extra k)))))))))
+
+(setq isa.adreno::*ix-sampler*
+      (lambda (name tex samp srcs second p lane)
+        (declare (ignore lane))
+        (let ((extra (cond ((string= name "samgq") (fadd :f32 :rne (nth 4 srcs) (nth 7 srcs)))
+                           ((string= name "sam") 0)
+                           (t second))))
+          (loop for k below 4
+                collect (if (= samp (+ tex 8)) (gfs-fake-texel tex (nth 0 srcs) (nth 1 srcs) (nth 2 srcs) p extra k)
+                            #xBAD)))))
 
 (defvar *gfs-frame* (make-array 8192 :element-type 'u32 :initial-element 0))
 (defvar *gfs-ref* (make-array 8192 :element-type 'u32 :initial-element 0))

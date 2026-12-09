@@ -29,6 +29,11 @@
 ;;;; a610 gave); each an f32 difference as ir3 computes one (denormals flushed: alu.lisp's); kill marks the lanes p0 holds for (their bits in *IX-KILLED*), which run on for their quad's
 ;;;; derivatives and write no memory: the hardware's kill is Mesa's demote too (ir3_compiler_nir.c emits both as
 ;;;; OPC_KILL, instr-a3xx.h's OPC_DEMOTE being a logical opcode). The lanes' registers at the end are *IX-REGS*'.
+;;;; A sample (sam, samb, saml, samgq) is the caller's *IX-SAMPLER*: (funcall *ix-sampler* name tex samp sources
+;;;; second p lane) -> the four result words, SOURCES the first source's words (2 coordinates, a third when P, which
+;;;; no a6xx divides by; samgq's 8), SECOND the second source's word (samb's bias, saml's level; 0 for the others),
+;;;; TEX and SAMP the bindless immediate indices (CAT5_BINDLESS_IMM: the plain TEX field's top bits 6); the words
+;;;; WRMASK names are written from DST on.
 
 (in-package :isa.adreno)
 
@@ -59,6 +64,7 @@
   (if (= (logand v #x1000) #x1000) (aref consts (logand v #x7FF)) (aref regs (logand v #xFF))))
 
 (defvar *ix-killed* 0 "the lanes a fragment program killed (a bit a lane)")
+(defvar *ix-sampler* nil "a fragment program's texture unit: (name tex samp sources second p lane) -> 4 words")
 (defvar *ix-regs* nil "the lanes' registers when the last group ended")
 
 (defun ix-derivative (name vals l)
@@ -171,6 +177,19 @@
                              (setq *ix-killed* (logior *ix-killed* (ash 1 l))))))
                         ((member name '("dsx" "dsy" "dsxpp.1" "dsypp.1") :test #'string=)
                          (setf (aref r (f "DST")) (ix-derivative name vals l)))
+                        ((member name '("sam" "samb" "saml" "samgq") :test #'string=)
+                         (unless (and *ix-sampler* (= (f "S2EN_BINDLESS") 1) (= (ash (f "TEX") -4) 6))
+                           (format t "ir3exec: word ~D: ~A with no sampler given or not by bindless immediate indices~%"
+                                   pc name)
+                           (return-from ir3-exec 0))
+                         (let* ((p (f "P")) (src (f "SRC1"))
+                                (m (if (string= name "samgq") 8 (+ 2 p)))
+                                (res (funcall *ix-sampler* name (logand (f "TEX") 15) (f "SAMP")
+                                              (loop for i below m collect (aref r (+ src i)))
+                                              (if (member name '("samb" "saml") :test #'string=) (aref r (f "SRC2")) 0)
+                                              p l)))
+                           (dotimes (k 4)
+                             (when (logbitp k (f "WRMASK")) (setf (aref r (+ (f "DST") k)) (nth k res))))))
                         ((string= name "mov-immed") (setf (aref r (f "DST")) (f "SRC")))
                         ((string= name "mov-const") (setf (aref r (f "DST")) (aref consts (f "SRC"))))
                         ((string= name "mov-gpr") (setf (aref r (f "DST")) (aref r (f "SRC"))))
@@ -191,6 +210,9 @@
                                (wrap 32 (funcall (or fn (setq fn (ix-alu-fn name 0)))
                                                  (ix-cat3src (f "SRC1") r consts) (aref r (f "SRC2"))
                                                  (ix-cat3src (f "SRC3") r consts)))))
+                        ((member "#instruction-cat4" (ir3-leaf-prop leaf :chain) :test #'string=)
+                         (setf (aref r (f "DST"))
+                               (wrap 32 (funcall (or fn (setq fn (ix-alu-fn name 0))) (ix-multisrc (f "SRC") r consts) 0 0))))
                         ((member "#instruction-cat2" (ir3-leaf-prop leaf :chain) :test #'string=)
                          (unless (= (or (f "FULL") 1) 1)
                            (format t "ir3exec: word ~D: a half-register ~A~%" pc name)

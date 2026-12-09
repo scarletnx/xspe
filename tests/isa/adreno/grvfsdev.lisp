@@ -9,8 +9,11 @@
 ;;;; (GFS-BANK-WORD), each word a program asks for loaded at its constant. Then each graph's each output
 ;;;; slot, drawn alone at slot 0 over a target first written 0xEEEEEEEE: grvrun.lisp runs the graph on every pair of
 ;;;; quads with the inputs read back (the quad's lanes as grvrun has them), and each pixel's words are its outputs,
-;;;; the components the graph writes, or the mark where grvrun killed it. A line a draw, then "grvfsdev: PASS" when
-;;;; every pixel of every draw is grvrun's.
+;;;; the components the graph writes, or the mark where grvrun killed it. Texture units 0 and 1 are one 16x16 RGBA8
+;;;; texture (texel (x, y): 17 x, 17 y, 17 ((x + y) mod 16), 255 - 17 x), sampled nearest with repeat; grvrun's sampler
+;;;; reads the same texel in Lisp, each byte b the f32 b / 255; a coordinate within 1/64 texel of an edge, or past 64
+;;;; texels, is the hardware's fixed point's to round: those components are not compared, and counted. A line a
+;;;; draw, then "grvfsdev: PASS" when every pixel of every draw is grvrun's.
 
 (in-package :present)
 
@@ -19,6 +22,7 @@
 (defconstant +gfd-pitch+ 1024 "16 bytes a pixel")
 (defconstant +gfd-fs+ 4096 "the fragment program's first byte in bo 1")
 (defconstant +gfd-mark+ #xEEEEEEEE "the target before a draw: what a killed pixel keeps")
+(defconstant +gfd-edge+ #xFFFFFFFE "grvrun's texel where a coordinate is at an edge: not compared")
 
 (defvar *gfd* (isa.adreno::make-kmd))
 (declaim (type isa.adreno::kmd *gfd*))
@@ -30,6 +34,40 @@
 (defvar *gfd-banks* (make-array 4096 :element-type 'u32 :initial-element 0))
 (declaim (type (simple-array u32 (1024)) *gfd-consts*))
 (defvar *gfd-consts* (make-array 1024 :element-type 'u32 :initial-element 0) "the fragment program's constants")
+
+(defun gfd-texel-byte (x y c)
+  "byte C of the test texture's texel (X, Y)"
+  (declare (type u32 x y c))
+  (cond ((= c 0) (* 17 x)) ((= c 1) (* 17 y)) ((= c 2) (* 17 (logand (+ x y) 15))) (t (- 255 (* 17 x)))))
+
+(defun gfd-texel-coord (v)
+  "texel coordinate V (floats, 16 texels a unit) wrapped by repeat -> the texel, or 16 at an edge or past 64"
+  (declare (type single-float v))
+  (let ((u (* v 16.0)))
+    (declare (type single-float u))
+    ;; past 64 texels (or not a number) first: floor takes no larger value
+    (if (< (abs u) 64.0)
+        (let* ((i (floor u)) (f (- u (float i 1.0))))
+          (declare (type s32 i) (type single-float f))
+          (if (or (< f 0.015625) (> f 0.984375)) 16 (logand i 15)))
+        16)))
+
+(defun isel::grvrun-sample (frame imm n mask)
+  "the test texture's nearest texel at each lane's (s, t), projected when the sample is"
+  (declare (type (simple-array u32 (8192)) frame) (type u32 imm n mask) (ignore n))
+  (let ((proj (logand (ash imm -16) 1)) (sa isel::+gf-sarg+))
+    (declare (type u32 proj sa))
+    (dotimes (l 8)
+      (when (logbitp l mask)
+        (let* ((q (bits-f32 (aref frame (+ sa 24 l))))
+               (s (if (= proj 1) (/ (bits-f32 (aref frame (+ sa l))) q) (bits-f32 (aref frame (+ sa l)))))
+               (tt (if (= proj 1) (/ (bits-f32 (aref frame (+ sa 8 l))) q) (bits-f32 (aref frame (+ sa 8 l)))))
+               (x (gfd-texel-coord s)) (y (gfd-texel-coord tt)))
+          (declare (type single-float q s tt) (type u32 x y))
+          (dotimes (c 4)
+            (setf (aref frame (+ isel::+gf-sres+ (* 8 c) l))
+                  (if (or (= x 16) (= y 16)) +gfd-edge+
+                      (fdiv :f32 :rne (int-to-f :f32 :rne (gfd-texel-byte x y c)) #x437F0000)))))))))
 
 (defun gfd-plane (k x y)
   "input K's plane at clip-space X, Y"
@@ -73,7 +111,8 @@
                     (isa.adreno::adreno-draw k at scratch (aref iova 3) +gfd-pitch+ +gfd-w+ +gfd-h+ (aref iova 2) 3 1
                                              (aref iova 1) vs-n (+ (aref iova 1) +gfd-fs+) (+ ninstr 64)
                                              isel::*ad-footprint* (max 2 (+ isel::*ad-stack* 1)) isel::*ad-full-quad*
-                                             isel::+ad-fs-out+ *gfd-consts* (+ isel::+ad-cb-base+ isel::*ad-cb-n*) 1 0))))
+                                             isel::+ad-fs-out+ *gfd-consts* (+ isel::+ad-cb-base+ isel::*ad-cb-n*) 1
+                                             (aref iova 5)))))
       (declare (type u32 at end))
       (if (and (/= end 0) (= (isa.adreno::kmd-submit k 0 end) 1) (= (isa.adreno::kmd-wait k 2000) 1)) 1 0))))
 
@@ -108,8 +147,8 @@
 (defun gfd-check (g slot)
   "graph G's slot SLOT just drawn, against grvrun on the inputs read back -> the pixels that differ"
   (declare (type u32 g slot))
-  (let ((bad 0) (killed 0) (mask 0))
-    (declare (type u32 bad killed mask))
+  (let ((bad 0) (killed 0) (mask 0) (edges 0))
+    (declare (type u32 bad killed mask edges))
     (gfs-graph g slot)
     (isel::grv-dead)
     (dotimes (x isel::*grv-n*)
@@ -136,6 +175,7 @@
                 (let ((got (gfd-word x y c)) (want (aref *gfd-frame* (+ isel::+gf-out+ (* 8 c) l))))
                   (declare (type u32 got want))
                   (cond (dead (unless (= got +gfd-mark+) (setq wrong (+ wrong 1))))
+                        ((and (logbitp c mask) (= want +gfd-edge+)) (setq edges (+ edges 1)))
                         ((logbitp c mask) (unless (= got want) (setq wrong (+ wrong 1)))))))
               (when (> wrong 0)
                 (when (< bad 4)
@@ -155,7 +195,10 @@
                   (host-newline))
                 (setq bad (+ bad 1))))))))
     (host-write-string "grvfsdev: graph ") (host-write-udec g) (host-write-string " slot ") (host-write-udec slot)
-    (host-write-string ", ") (host-write-udec killed) (host-write-string " killed: ")
+    (host-write-string ", ") (host-write-udec killed) (host-write-string " killed")
+    (when (> edges 0)
+      (host-write-string ", ") (host-write-udec edges) (host-write-string " texel components at an edge not compared"))
+    (host-write-string ": ")
     (if (= bad 0) (host-write-string "every pixel grvrun's")
         (progn (host-write-udec bad) (host-write-string " pixels differ")))
     (host-newline)
@@ -167,7 +210,8 @@
     (if (not (and (= (isa.adreno::kmd-open-kgsl k) 1) (= (isa.adreno::kmd-check-chip k) 1)
                   (= (isa.adreno::kmd-context k) 1) (= (isa.adreno::kmd-alloc k 16384) 0)
                   (= (isa.adreno::kmd-alloc k 73728) 1) (= (isa.adreno::kmd-alloc k 4096) 2)
-                  (= (isa.adreno::kmd-alloc k (* +gfd-pitch+ +gfd-h+)) 3)))
+                  (= (isa.adreno::kmd-alloc k (* +gfd-pitch+ +gfd-h+)) 3) (= (isa.adreno::kmd-alloc k 4096) 4)
+                  (= (isa.adreno::kmd-alloc k 4096) 5)))
         (progn (host-write-string "grvfsdev: no device") (host-newline))
         (let* ((pm (aref (isa.adreno::kmd-map k) 1)) (vm (aref (isa.adreno::kmd-map k) 2))
                (vs-n (isa.adreno::drp-write pm 0 (isa.adreno::drp-vs))))
@@ -175,6 +219,20 @@
           ;; one triangle over the whole target: (-1,-1) (3,-1) (-1,3)
           (gfd-vertex vm 0 -1.0 -1.0) (gfd-vertex vm 1 3.0 -1.0) (gfd-vertex vm 2 -1.0 3.0)
           (dotimes (i 2048) (setf (aref *gfd-banks* (+ 2048 i)) (gfs-bank-word i)))
+          ;; the texture in bo 4 (64 bytes a row), units 0 and 1 its descriptors in bo 5's slots 0 and 1, their
+          ;; samplers (nearest, repeat) in slots 8 and 9
+          (let ((xm (aref (isa.adreno::kmd-map k) 4)) (dm (aref (isa.adreno::kmd-map k) 5)))
+            (declare (type u32 xm dm))
+            (dotimes (y 16)
+              (dotimes (x 16)
+                (isa.adreno::host-adreno-map-write32
+                 xm (+ (* 64 y) (* 4 x))
+                 (logior (gfd-texel-byte x y 0) (ash (gfd-texel-byte x y 1) 8) (ash (gfd-texel-byte x y 2) 16)
+                         (ash (gfd-texel-byte x y 3) 24)))))
+            (dotimes (u 2)
+              (unless (and (= (isa.adreno::adreno-texture-descriptor dm (* 64 u) (aref (isa.adreno::kmd-iova k) 4) 16 16 64) 1)
+                           (= (isa.adreno::adreno-sampler-descriptor dm (* 64 (+ 8 u)) 0 0 0) 1))
+                (setq fails (+ fails 1)))))
           ;; the inputs first, then every other graph
           (dotimes (g +gfs-graphs+)
             (let ((gg (cond ((= g 0) +gfs-inputs+) ((<= g +gfs-inputs+) (- g 1)) (t g))))

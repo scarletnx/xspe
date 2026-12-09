@@ -80,6 +80,8 @@ foreach(m a610 a830)
     # the raw draw (draw.lisp) against turnip's own (its capture's 282 or 236 registers), and its bary.f
     xspe_eval_test(adreno_draw_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/csprog.lisp ${adreno_t}/drawprog.lisp
         ${adreno_t}/tudraw-${m}.lisp ${adreno_t}/draw.lisp)
+    # a texture's and a sampler's descriptors (tex.lisp), read back field by field
+    xspe_eval_test(adreno_tex_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/tex.lisp)
     # the raw draw (draw.lisp): a target-wide quad through KGSL, our programs (drawprog.lisp), every pixel checked
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawrun_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawrun_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
