@@ -40,9 +40,20 @@
        ("xor.bool" "xor.b" nil :bool (:bool :bool)))
      (loop for (c . k) in *ir3-conds*
            collect (list (format nil "cmps.u.~A" c) "cmps.u" k :bool '(:u32 :u32))
-           collect (list (format nil "cmps.s.~A" c) "cmps.s" k :bool '(:u32 :u32)))))
+           collect (list (format nil "cmps.s.~A" c) "cmps.s" k :bool '(:u32 :u32)))
+     ;; floats (f32 patterns in 32-bit lanes; a :float form takes no immediate: ir3 reads one as no f32)
+     '(("add.f" "add.f" nil :u32 (:u32 :u32) :float t) ("sub.f" "add.f" nil :u32 (:u32 :u32) :float t :mods (nil (:fneg)))
+       ("mul.f" "mul.f" nil :u32 (:u32 :u32) :float t) ("min.f" "min.f" nil :u32 (:u32 :u32) :float t)
+       ("max.f" "max.f" nil :u32 (:u32 :u32) :float t) ("mad.f32" "mad.f32" nil :u32 (:u32 :u32 :u32) :float t)
+       ("floor.f" "floor.f" nil :u32 (:u32) :float t) ("ceil.f" "ceil.f" nil :u32 (:u32) :float t)
+       ("rndne.f" "rndne.f" nil :u32 (:u32) :float t) ("trunc.f" "trunc.f" nil :u32 (:u32) :float t))
+     (loop for (c . k) in *ir3-conds*
+           collect (list (format nil "cmps.f.~A" c) "cmps.f" k :bool '(:u32 :u32) :float t))))
 
   (defun ir3-tile-emit (op)
-    "(ir3-name cond) of form OP: the instruction grvadreno.lisp writes, its #cond (nil: none)"
-    (let ((s (or (assoc op *ir3-tile-specs* :test #'string=) (error "ir3.lisp: no form ~A" op))))
-      (list (second s) (third s)))))
+    "(ir3-name cond float negs) of form OP: the instruction grvadreno.lisp writes, its #cond (nil: none), 1 when it
+     is a float form (no immediate), its sources' (neg) as bits (1 the first, 2 the second, 4 the third)"
+    (let* ((s (or (assoc op *ir3-tile-specs* :test #'string=) (error "ir3.lisp: no form ~A" op)))
+           (k (nthcdr 5 s)))
+      (list (second s) (third s) (if (getf k :float) 1 0)
+            (loop for m in (getf k :mods) for i from 0 sum (if (member :fneg m) (ash 1 i) 0))))))
