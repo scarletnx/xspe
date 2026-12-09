@@ -15,7 +15,8 @@
 ;;;; a6xx gen 1 low tier neither dot product at all: has_dp2acc and has_dp4acc are unset).
 
 ;;;; :ccu-sysmem-color-offset, -depth-offset and :ccu-gmem-fast-clear-disable are the CCU's layout in sysmem mode turnip
-;;;; writes on this GPU (RB_CCU_CNTL 0x01000001 in its capture on the Poco M3; present.lisp).
+;;;; writes on this GPU (RB_CCU_CNTL 0x01000001 in its capture on the Poco M3; present.lisp). :scanout-ubwc: the
+;;;; display's buffers asked UBWC, as gralloc gives them on the M3 (tests/isa/adreno/ahbprobe.c).
 
 (in-package :isa.adreno)
 
@@ -25,4 +26,5 @@
   :num-ccu 1 :tile-align-w 32 :tile-align-h 16 :tile-max-w 1024 :tile-max-h 1024 :num-vsc-pipes 16
   :cs-shared-mem-size 16384 :wave-granularity 1 :fibers-per-sp 2048 :gmem-size 135168
   :f16-denormals :flush :dp4acc-compliant nil
-  :ccu-sysmem-color-offset #x2000 :ccu-sysmem-depth-offset 0 :ccu-gmem-fast-clear-disable t)
+  :ccu-sysmem-color-offset #x2000 :ccu-sysmem-depth-offset 0 :ccu-gmem-fast-clear-disable t
+  :scanout-ubwc t)
