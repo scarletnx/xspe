@@ -153,10 +153,14 @@ if(XSPE_TOOLS_CC STREQUAL "xcc")
         endif()
     endforeach()
     set(ctil_incs ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common)
-    # what the build's C compiler defines on a unix host, xcc does not: ctil's worker processes and run cache
+    # what the build's C compiler defines on a unix host, xcc does not: ctil's worker processes and run cache,
+    # and on Linux the workers' end with ctil
     set(ctil_unix)
     if(UNIX)
-        set(ctil_unix __unix__)
+        list(APPEND ctil_unix __unix__)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        list(APPEND ctil_unix __linux__)
     endif()
     foreach(name ctil ctil_moved)
         if(name STREQUAL "ctil")
