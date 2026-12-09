@@ -1098,6 +1098,13 @@
           (t (sw-refuse +sw-r-topology+))))
   nil)
 
+;; the GPU host's draw of the triangles SW-ASSEMBLE made (the Adreno build's: a8raster.lisp), else the CPU's tiles
+(declaim (notinline present-sw-gpu-draw))
+(defun present-sw-gpu-draw (gfx)
+  "the draw's assembled triangles drawn by the GPU host -> 1, or 0: the CPU's tiles draw them"
+  (declare (type gfx gfx) (ignorable gfx))
+  0)
+
 (defun present-sw-draw (gfx)
   "the state's draw event, drawn -> 1, or 0 (skipped, its reason said)"
   (declare (type gfx gfx))
@@ -1130,8 +1137,8 @@
           (sw-shade-vertex gfx i)))
     (setq *sw-nvert* count *sw-ntri* 0)
     (sw-assemble gfx count))
-  ;; the pixels: the tiles of the area, on the workers
-  (when (and (> *sw-ntri* 0) (< *sw-rx0* *sw-rx1*) (< *sw-ry0* *sw-ry1*))
+  ;; the pixels: the GPU host's, or the tiles of the area on the workers
+  (when (and (> *sw-ntri* 0) (< *sw-rx0* *sw-rx1*) (< *sw-ry0* *sw-ry1*) (= (present-sw-gpu-draw gfx) 0))
     (setq *sw-tiles-x* (ceiling (- *sw-rx1* *sw-rx0*) +sw-tile+))
     (dotimes (w 32) (setf (aref *sw-frags* w) 0))
     (dotimes (tile (* *sw-tiles-x* (ceiling (- *sw-ry1* *sw-ry0*) +sw-tile+)))
