@@ -148,11 +148,14 @@
                        (and (eq dkind :v128) (not mem) (list :lanes (x86-form-lanes f)))))))))))
 
   (defun x86-tile (f)
-    "the tiles of form F: with registers, with its flat memory operand, and
-     with a declared secondary space memory operand"
+    "the tiles of form F: with registers, with its flat memory operand, with a
+     declared secondary space memory operand, and for a scalar form with the
+     wide space's base plus a displacement (the C bitcode's native loads and
+     stores; no vector guest addresses a 64-bit wide space)"
     (let* ((m (find-if #'x86-mem-operand-p (isa.x86:x86f-operands f)))
            (mt (and m (x86-tile-variant f m))))
-      (remove nil (list (x86-tile-variant f nil) mt (x86-smem-tile mt)))))
+      (remove nil (list (x86-tile-variant f nil) mt (x86-smem-tile mt)
+                        (and (not (x86-vector-form-p f)) (x86-smem-disp-tile mt))))))
 
   ;; ---- flags as tile operands -------------------------------------------------
   ;; A form that only sets flags (CMP, TEST, BT: a producer) and one that

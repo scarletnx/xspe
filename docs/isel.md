@@ -621,7 +621,12 @@ guest's access to a space of 2^BITS bytes wraps at its end byte by byte;
 the host's is `[base + addr]` and does not, so a covering is proved only
 where the guest's access stays inside (the SPU's quadwords, at addresses
 masked to 16 bytes). The wide space's address is taken to its bits by a
-mask (ADD, AND, the access).
+mask (ADD, AND, the access). A 64-bit wide space (the C bitcode's native
+memory) has no mask, and its address wraps at 64 bits as an x86-64
+effective address does, so each scalar memory form gives a fourth tile,
+`(:smem form :disp)`: `[membase + addr + disp32]`, the body
+`(x86-smem n (wrap 64 (+ addr (sext 32 disp))) :wide)`. A base plus an
+offset is then one form, with no ADD into a temporary first.
 
 **128-bit values.** An x86 form with XMM operands is a tile of kind
 `:v128`, priced by the cost model like any other; a value crosses between

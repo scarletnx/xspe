@@ -310,4 +310,29 @@
             :params (append (getf mem-tile :params) '(space))
             :okinds (append (getf mem-tile :okinds) '(:space))
             :mem (getf mem-tile :mem)
-            :body (x86-smem-body (getf mem-tile :body))))))
+            :body (x86-smem-body (getf mem-tile :body)))))
+
+  (defun x86-smem-disp-body (e)
+    "E with (le-mem w addr) -> (x86-smem w (wrap 64 (+ addr (sext 32 disp))) :wide), and le-store likewise"
+    (cond ((atom e) e)
+          ((eq (car e) 'quote) e)
+          ((member (car e) '(le-mem le-store))
+           (list* (if (eq (car e) 'le-mem) 'x86-smem 'x86-sstore) (second e)
+                  `(wrap 64 (+ ,(x86-smem-disp-body (third e)) (sext 32 disp)))
+                  (append (mapcar #'x86-smem-disp-body (cdddr e)) '(:wide))))
+          (t (cons (car e) (mapcar #'x86-smem-disp-body (cdr e))))))
+
+  ;; The wide space's addresses wrap at 64 bits, as an x86-64 effective address does, so its
+  ;; [membase + addr + disp32] takes a guest's base-plus-offset address whole: the add that
+  ;; would put it in a register first is not made. A space narrower than 64 bits masks the sum,
+  ;; which no displacement can do: its tiles stay X86-SMEM-TILE's.
+  (defun x86-smem-disp-tile (mem-tile)
+    "the wide space's counterpart (:smem name :disp) of a flat memory tile (:mem name) whose
+     operand is [membase + addr + disp32]"
+    (when (and mem-tile (mentions-p (getf mem-tile :body) '(le-mem le-store)))
+      (list :op (list :smem (second (getf mem-tile :op)) :disp)
+            :rkind (getf mem-tile :rkind)
+            :params (append (getf mem-tile :params) '(disp))
+            :okinds (append (getf mem-tile :okinds) '((:imm 32 :sext)))
+            :mem (getf mem-tile :mem)
+            :body (x86-smem-disp-body (getf mem-tile :body))))))

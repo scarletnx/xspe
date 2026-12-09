@@ -42,7 +42,9 @@
 ;;;;                       address (rec-x86-space, the guest's
 ;;;;                       define-rec-space); after a store's instruction is
 ;;;;                       committed the space's write hook hears of it
-;;;;                       (rec-space-store-check)
+;;;;                       (rec-space-store-check). (:smem form :disp): the
+;;;;                       wide space at a register plus a 32-bit
+;;;;                       displacement, the instruction's offset
 ;;;;   static choice       (if test ...): decided when the instruction is
 ;;;;                       translated (its fields, its address PC)
 ;;;;
@@ -521,6 +523,8 @@
                              (ops (x86f-operands form))
                              (mem (getf tile :mem))
                              (addr (and mem (nth (position 'isel::addr params) args)))
+                             ;; the wide space's displacement ((:smem name :disp)), its value at translation
+                             (disp (let ((i (position 'isel::disp params))) (if i `(sext 64 ,(nth i args)) 0)))
                              (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
                              (store (and mem (eq mem (first dest))))
                              (vec (eq rkind :v128))
@@ -580,9 +584,9 @@
                                        `(rec-x86-pool (x86-form-index ,name) ,(role :reg)
                                                       (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c) ,(role :vvvv)))
                                       (space
-                                       ;; the r/m is the declared space at addr
+                                       ;; the r/m is the declared space at addr (+ disp)
                                        `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
-                                                       ,(role :vvvv) ,(role :imm)))
+                                                       ,(role :vvvv) ,(role :imm) ,disp))
                                       ((and mem (/= (byte-operands ops t) 0))
                                        ;; an 8-bit register operand (STB's): REC-X86-BYTE
                                        `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) 0 ,(role :vvvv) ,(role :imm)

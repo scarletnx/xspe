@@ -47,7 +47,9 @@
 ;;;; host-code-run-wide, hosts.lisp), so a plan's (:smem form) is the form
 ;;;; with the r/m [membase + addr]: isel masked the address to the space's
 ;;;; bits, and the host reserves a page past the space's end for an access
-;;;; at its top. A store there calls nothing: the wide space's write hook is
+;;;; at its top. A 64-bit space (the C bitcode's native memory) masks
+;;;; nothing, so a base plus an offset is (:smem form :disp), the r/m
+;;;; [membase + addr + disp32]. A store there calls nothing: the wide space's write hook is
 ;;;; DEFMEM's own, which does nothing, and no table keeps code by content in
 ;;;; the wide space (its blocks are found by address, as the PPU's are).
 
@@ -98,10 +100,11 @@
                                                 (rec-reg :context) 16 1 ,off 0 ,next))
                  `(rec-store-u64 ,off ,next))))
       `(progn
-         (defun rec-x86-space (form reg addr vvvv imm)
-           "form FORM with the memory operand [context + the space + ADDR]"
-           (declare (type u32 form) (type u8 reg addr vvvv) (type u64 imm))
-           (rec-emit-m form reg (rec-reg :context) addr 1 (slot-offset ,state ,slot) vvvv imm)
+         (defun rec-x86-space (form reg addr vvvv imm disp)
+           "form FORM with the memory operand [context + the space + ADDR + DISP] (DISP 0: no tile of a
+            space narrower than 64 bits has one)"
+           (declare (type u32 form) (type u8 reg addr vvvv) (type u64 imm) (type (signed-byte 64) disp))
+           (rec-emit-m form reg (rec-reg :context) addr 1 (+ (slot-offset ,state ,slot) disp) vvvv imm)
            nil)
          ;; the space's write hook, called from recompiled code: true when
          ;; the block must be left
@@ -157,12 +160,13 @@
       (error "define-rec-wide-space: ~S's memory is not the wide space (DEFMEM :space with no :slot): ~S"
              state m))
     `(progn
-       (defun rec-x86-space (form reg addr vvvv imm)
-         "form FORM with the memory operand [membase + ADDR]: the wide space's byte at the address in
-          register ADDR, which the plan masked to the space's bits"
-         (declare (type u32 form) (type u8 reg addr vvvv) (type u64 imm))
+       (defun rec-x86-space (form reg addr vvvv imm disp)
+         "form FORM with the memory operand [membase + ADDR + DISP]: the wide space's byte at the address
+          in register ADDR, which the plan masked to the space's bits, plus a 32-bit displacement (a
+          64-bit space's base and offset, isel's (:smem name :disp))"
+         (declare (type u32 form) (type u8 reg addr vvvv) (type u64 imm) (type (signed-byte 64) disp))
          (rec-host-case
-           :x86-64 ((rec-emit-m form reg (rec-reg :membase) addr 1 0 vvvv imm))
+           :x86-64 ((rec-emit-m form reg (rec-reg :membase) addr 1 disp vvvv imm))
            :i386 ((error "rec-x86-space: no base of the wide space on IA-32 (host-code-run-wide is x86-64's)")))
          nil)
        (defun rec-space-store-check ()
