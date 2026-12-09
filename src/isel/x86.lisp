@@ -395,6 +395,127 @@
                               :body (second r))
                         out)))))))))
 
+  ;; ---- divisions: tiles that trap ---------------------------------------------------
+  ;; DIV and IDIV raise #DE for a zero divisor or a quotient past the result's width. Their tiles,
+  ;; (:div form result), are the quotient (RAX) or the remainder (RDX) of the dividend in RAX by the
+  ;; operand, RDX first 0 (an unsigned division) or RAX's sign (a signed one, CQO), with :traps the
+  ;; conditions under which the form raises, each (b2i test), written with no division: a zero divisor,
+  ;; and for the signed one the only quotient past 64 bits, -2^63 by -1 (|q| <= |RAX| otherwise), which
+  ;; X86-DIV-TILES checks against the form's own conditions on samples. They are no tiles of X86-TILES: a
+  ;; pair offers them only to a guest instruction with trap conditions of its own (front.lisp,
+  ;; *TRAP-GUESTS*, the host's :trap-tiles), whose (:trap) plan holds theirs (X86-TRAP-EXTEND, the
+  ;; prover). IDIV r/m32 is left out: -2^31 by -1 raises there, where a guest's 32-bit division wraps
+  ;; (the C bitcode's), and IDIV r/m64 of the operands sign-extended never overflows.
+
+  (defparameter *x86-div-forms*
+    '((isa.x86::div.r/m64 :unsigned) (isa.x86::div.r/m32 :unsigned) (isa.x86::idiv.r/m64 :signed))
+    "the divisions X86-DIV-TILES makes tiles of, with their signedness (above)")
+
+  (defvar *x86-div-tiles* nil "((form list . host features) . the tiles): X86-DIV-TILES' answer")
+
+  (defun x86-div-tile-results (f signedness)
+    "-> the quotient's and the remainder's expressions of division form F (above) over RAX and its
+     operand, and its trap conditions: the dividend RDX:RAX (EDX:EAX) read as RAX alone, zero-extended (an
+     unsigned division, RDX 0) or sign-extended (a signed one, RDX its sign), and an unsigned division's
+     FLOOR and MOD of those values that are never negative as TRUNCATE and REM, the guests' spelling"
+    (let* ((op (first (isa.x86:x86f-operands f)))
+           (w (fourth op))
+           (rax (find-symbol "RAX" :isa.x86)) (rdx (find-symbol "RDX" :isa.x86))
+           (wide (if (= w 64) `(logior (ash ,rdx 64) ,rax) `(logior (ash (wrap 32 ,rdx) 32) (wrap 32 ,rax))))
+           (dividend (if (eq signedness :signed) `(sext 64 ,rax) (if (= w 64) rax `(wrap 32 ,rax))))
+           (w-env (symexec (split-traps (isa.x86:x86f-body f))
+                           (list (cons (first op) (if (= w 64) (first op) `(wrap ,w ,(first op)))))))
+           (q (cdr (assoc rax w-env))) (r (cdr (assoc rdx w-env)))
+           (traps (loop for x in (reverse w-env)
+                        when (equal (car x) '(:effect trap-cond))
+                          collect (if (eq (cdr x) :unknown) :unknown (second (cdr x))))))
+      (flet ((read-rax (e)
+               (let ((e (subst dividend (if (eq signedness :signed) `(sext 128 ,wide) wide) e :test #'equal)))
+                 (when (mentions-p e (list rdx))
+                   (error "the division ~S: RDX read other than as the dividend's high half: ~S" (isa.x86:x86f-name f) e))
+                 (if (eq signedness :signed)
+                     e
+                     (sublis '((floor . truncate) (mod . rem)) e)))))
+        (values (read-rax q) (read-rax r) (mapcar #'read-rax traps)))))
+
+  (defun x86-div-high-form (op)
+    "the form that sets RDX (EDX) before division OP, (:div form result): CQO for a signed one, else XOR
+     of the register with itself"
+    (if (eq (second (assoc (second op) *x86-div-forms*)) :signed) 'isa.x86::cqo 'isa.x86::xor.r32.r/m32))
+
+  (defparameter *x86-div-check-values*
+    '(0 1 2 3 7 -1 -2 -3 -7 #x7FFFFFFF #x80000000 #xFFFFFFFF #x100000000 #x7FFFFFFFFFFFFFFF #x8000000000000000
+      #xFFFFFFFF80000000 #x123456789ABCDEF0 #xFEDCBA9876543210)
+    "the operand values X86-DIV-TILES checks a division's trap conditions on, each pair of them (as 64-bit
+     patterns)")
+
+  (defun x86-div-traps (f signedness)
+    "the trap conditions of division form F (above), each (b2i test), with no division: a zero divisor, and
+     for a signed one -2^63 by -1"
+    (let* ((op (first (isa.x86:x86f-operands f)))
+           (w (fourth op))
+           (rax (find-symbol "RAX" :isa.x86))
+           (d (if (= w 64) (first op) `(wrap ,w ,(first op)))))
+      (cons `(b2i (= ,d 0))
+            (and (eq signedness :signed)
+                 (list `(logand (b2i (= (wrap 64 ,rax) ,(ash 1 63))) (b2i (= (wrap 64 ,d) ,(1- (ash 1 64))))))))))
+
+  (defun x86-div-traps-check (f traps written)
+    "an error unless the form's TRAPS (symexec's, X86-DIV-TILE-RESULTS) and the conditions WRITTEN
+     (X86-DIV-TRAPS) agree on every pair of *X86-DIV-CHECK-VALUES* as RAX and the operand"
+    (let* ((rax (find-symbol "RAX" :isa.x86)) (d (first (first (isa.x86:x86f-operands f))))
+           (form (lambda (conds)
+                   (eval `(function (lambda (,rax ,d) (declare (ignorable ,rax ,d))
+                                      (if (or ,@(mapcar (lambda (c) `(/= ,c 0)) conds)) 1 0))))))
+           (a (funcall form (mapcar (lambda (tr) `(b2i ,tr)) traps))) (b (funcall form written)))
+      (dolist (x *x86-div-check-values*)
+        (dolist (y *x86-div-check-values*)
+          (let ((x (ldb (byte 64 0) x)) (y (ldb (byte 64 0) y)))
+            (unless (= (funcall a x y) (funcall b x y))
+              (error "the division ~S: its trap conditions ~S give ~D for RAX ~X and operand ~X, the conditions written ~S give ~D"
+                     (isa.x86:x86f-name f) traps (funcall a x y) x y written (funcall b x y))))))))
+
+  (defun x86-div-tiles ()
+    "the division tiles (above) of the forms the build CPU runs and the cost model prices"
+    (let ((key (cons isa.x86::*x86-form-list* (isa.x86:x86-host-features))))
+      (unless (equal (car *x86-div-tiles*) key)
+        (setq *x86-div-tiles*
+              (cons key
+                    (loop for (name signedness) in *x86-div-forms*
+                          for f = (isa.x86:find-x86-form name)
+                          when (and f (isa.x86:x86-form-host-p f) (isa.x86::x86-form-cost-units name))
+                            append (multiple-value-bind (q r traps) (x86-div-tile-results f signedness)
+                                     (when (or (null q) (null r) (member :unknown (list* q r traps))
+                                               (mentions-p (list q r traps) '(:unknown)))
+                                       (error "the division ~S: no quotient, remainder or trap condition symexec reads (~S ~S ~S)"
+                                              name q r traps))
+                                     (let ((params (list (find-symbol "RAX" :isa.x86) (first (first (isa.x86:x86f-operands f)))))
+                                           (written (x86-div-traps f signedness)))
+                                       (x86-div-traps-check f traps written)
+                                       (loop for (result body) in (list (list :rax q) (list :rdx r))
+                                             collect (list :op (list :div name result) :rkind :i64 :cover-only t
+                                                           :params params :okinds '(:i64 :i64)
+                                                           :body (simp `(wrap 64 ,body)) :traps written))))))))
+      (cdr *x86-div-tiles*)))
+
+  (defun x86-trap-extend (trap effects)
+    "TRAP, an instruction's trap conditions or'ed (front.lisp, (:trap)), or'ed with x86's own where its
+     EFFECTS ((target . expr) ...) divide a 64-bit signed value: -2^63 by -1, whose quotient IDIV r/m64
+     cannot hold (above); the interpreter computes it there"
+    (let ((conds nil))
+      (labels ((walk (x)
+                 (when (consp x)
+                   (when (and (member (car x) '(truncate rem)) (= (length x) 3)
+                              (consp (second x)) (eq (car (second x)) 'sext) (eql (second (second x)) 64)
+                              (consp (third x)) (eq (car (third x)) 'sext) (eql (second (third x)) 64))
+                     ;; a product of flags, as the cover reads one (SETE twice and AND)
+                     (pushnew `(logand (b2i (= (wrap 64 ,(third (second x))) ,(ash 1 63)))
+                                       (b2i (= (wrap 64 ,(third (third x))) ,(1- (ash 1 64)))))
+                              conds :test #'equal))
+                   (mapc #'walk (cdr x)))))
+        (dolist (e effects) (walk (cdr e))))
+      (if conds `(logior ,trap ,@(reverse conds)) trap)))
+
   (defun x86-out-emitted-p (tile)
     "does the recompiler emit TILE, (:out form result): a one-operand MUL's
      or IMUL's (r/m64) high half (RDX) or low (RAX), its other operand RAX
@@ -512,8 +633,10 @@
     (third (x86-all-tiles-memo)))
 
   (defun x86-tile-of-op (op)
-    "the first tile of X86-ALL-TILES whose operation is OP (EQUAL), nil when none"
-    (values (gethash op (fourth (x86-all-tiles-memo)))))
+    "the first tile of X86-ALL-TILES whose operation is OP (EQUAL), else the division tile (X86-DIV-TILES),
+     nil when none"
+    (or (values (gethash op (fourth (x86-all-tiles-memo))))
+        (and (consp op) (eq (car op) :div) (find op (x86-div-tiles) :key (lambda (tl) (getf tl :op)) :test #'equal))))
 
   (defun x86-operand-value (kind x)
     "operand X as an x86 form sees it, for an operand of KIND (PLAN-EXPR's
@@ -555,7 +678,8 @@
     (or (cdr (assoc op *x86-plan-tiles* :test #'equal))
         (values (gethash op (cdr (setq *x86-scalar-tiles-by-op*
                                        (x86-tiles-by-op (x86-scalar-tiles) *x86-scalar-tiles-by-op*)))))
-        (values (gethash op (cdr (setq *x86-tiles-by-op* (x86-tiles-by-op (x86-tiles) *x86-tiles-by-op*)))))))
+        (values (gethash op (cdr (setq *x86-tiles-by-op* (x86-tiles-by-op (x86-tiles) *x86-tiles-by-op*)))))
+        (and (consp op) (eq (car op) :div) (find op (x86-div-tiles) :key (lambda (tl) (getf tl :op)) :test #'equal))))
 
   (defun x86-plan-ops (plan)
     "the tile names a plan uses"
@@ -771,6 +895,11 @@
             (if (x86-xmm-to-gpr-p op)
                 0
                 (x86-cost (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm) nil)))))
+      ;; a division: the dividend's MOV into RAX, RDX's XOR or CQO, the form, and the result's MOV out
+      ((and (consp op) (eq (car op) :div))
+       (+ (x86-cost (second op) nil)
+          (* 2 (x86-cost 'isa.x86::mov.r64.r/m64 nil))
+          (x86-cost (x86-div-high-form op) nil)))
       ;; a result in an implicit register: a MOV into each implicit register
       ;; read and one out of the result's
       ((and (consp op) (eq (car op) :out))
@@ -1073,7 +1202,7 @@
                      ((and (consp op) (member (car op) '(:cc :cf :cfout :ofout)))
                       (incf (gethash (second op) form-counts 0) n)
                       (incf (gethash (third op) form-counts 0) n))
-                     ((and (consp op) (member (car op) '(:mem :out :xmm)))
+                     ((and (consp op) (member (car op) '(:mem :out :xmm :div)))
                       (incf (gethash (second op) form-counts 0) n)))))
           (topo plan)
           (setf (gethash plan mult) 1)
@@ -1282,6 +1411,12 @@
                              qidx
                              (emit-form (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
                                         (list qidx)))))
+                      ;; a division: the dividend into RAX, RDX's XOR or CQO, the form, the result out
+                      ((and (consp op) (eq (car op) :div))
+                       (let* ((a (emit-form 'isa.x86::mov.r64.r/m64 (list (first cdeps))))
+                              (h (emit-form (x86-div-high-form op) (list a)))
+                              (q (emit-form (second op) (list a h (second cdeps)))))
+                         (emit-form 'isa.x86::mov.r64.r/m64 (list q))))
                       ((and (consp op) (eq (car op) :out))
                        (let* ((form (second op))
                               (reg (third op))
@@ -1575,7 +1710,7 @@
   ;; the host table (tile.lisp): what a pair onto x86-64 binds and emits with
   (define-isel-host :x86
     :tiles x86-tiles :narrow-tiles x86-scalar-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost
-    :alternatives x86-scalar-alternatives
+    :alternatives x86-scalar-alternatives :trap-tiles x86-div-tiles :trap-extend x86-trap-extend
     :plan-cost x86-plan-cost :share-saving x86-share-saving :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target
     :operand x86-operand-value :lane-cover x86-vec-lane-cover :imm-forms x86-imm-forms
     :memory (:order :le :read le-mem :write le-store :address-width 32 :space-read x86-smem :space-write x86-sstore)

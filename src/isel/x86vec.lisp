@@ -1127,20 +1127,34 @@
                                            (if (> ,bits ,(if (= w 64) #x7FF0000000000000 #x7F800000)) 0 ,(1- (ash 1 64)))
                                            ,v)))))))))))
 
+  (defun x86-division-alternatives (expr kind)
+    "a signed quotient or remainder of W-bit values, W < 64 ((truncate (sext W A) (sext W B)), (rem ...), or
+     its 64 bits), as
+     the same of their 64-bit registers sign-extended: IDIV r/m64's (x86.lisp, X86-DIV-TILES), which never
+     overflows on them"
+    ;; a value of kind :i64 is its 64 bits: the quotient as it is or under (wrap 64 ...), as IDIV's tile body is
+    (let ((q (if (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 64)) (third expr) expr)))
+      (when (and (eq kind :i64) (consp q) (member (car q) '(truncate rem)) (= (length q) 3))
+        (flet ((narrow-signed (x) (and (consp x) (eq (car x) 'sext) (integerp (second x)) (< (second x) 64))))
+          (when (and (narrow-signed (second q)) (narrow-signed (third q)))
+            (list `(wrap 64 (,(car q) (sext 64 (wrap 64 ,(second q))) (sext 64 (wrap 64 ,(third q)))))))))))
+
   (defun x86-scalar-alternatives (expr kind)
     "the x86 host's alternatives for the scalar cover: the core's (VOCABULARY-ALTERNATIVES), a guest
      NaN rule as x86's (X86-NAN-RULE-ALTERNATIVES, X86-SINGLE-RULE-ALTERNATIVES,
      X86-ROUND-SINGLE-ALTERNATIVES), a choice on a float flag as one on x86's exact values
      (X86-FLAG-ALTERNATIVES), a 128-bit shift by under 64 bits in 64-bit lanes
      (X86-FUNNEL-ALTERNATIVES), a float comparison as a value as a comparison tile's mask
-     (X86-SCALAR-CMP-ALTERNATIVES) and a saturating truncation as x86's conversion, its indefinite
-     replaced (X86-SATURATING-CVT-ALTERNATIVES)"
+     (X86-SCALAR-CMP-ALTERNATIVES), a saturating truncation as x86's conversion, its indefinite
+     replaced (X86-SATURATING-CVT-ALTERNATIVES), and a narrow signed division as one of 64 bits
+     (X86-DIVISION-ALTERNATIVES)"
     (append (vocabulary-alternatives expr kind) (x86-nan-rule-alternatives expr kind)
             (x86-single-rule-alternatives expr kind) (x86-round-single-alternatives expr kind)
             (x86-flag-alternatives expr kind)
             (x86-funnel-alternatives expr kind)
             (x86-scalar-cmp-alternatives expr kind)
-            (x86-saturating-cvt-alternatives expr kind)))
+            (x86-saturating-cvt-alternatives expr kind)
+            (x86-division-alternatives expr kind)))
 
   (defun x86-finite-p (x)
     "is X, a binary64 lane, known finite (DOUBLE-FACTS: its exponent never 2047)?"

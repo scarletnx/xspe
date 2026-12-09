@@ -69,6 +69,21 @@
           (car (prove-same `(wrap 64 ,sat) `(if (= ,x86 ,(ash 1 63)) ,side ,x86)))
           (car (prove-same `(wrap 64 ,sat) `(wrap 64 (fcvt-to-int :f64 :rtz ,x ,(- (ash 1 63)) ,(- (ash 1 63) 2)))))))
 
+;; x86's divisions as tiles that trap (x86.lisp, X86-DIV-TILES): each one's body and trap conditions, written with
+;; no division (checked against the form's own when the tiles are made). IDIV r/m64's conditions are not 0 wherever
+;; a guest's 64-bit signed division's are (a zero divisor alone), and are once x86's -2^63 by -1 is or'ed in
+;; (X86-TRAP-EXTEND): the recompiler leaves that case to the interpreter
+(dolist (tl (x86-div-tiles))
+  (format t "~(~S~): ~(~S~)~%  traps ~(~S~)~%" (getf tl :op) (getf tl :body) (getf tl :traps)))
+(let* ((a '(:reg 1)) (b '(:reg 2))
+       (idiv (find '(:div isa.x86::idiv.r/m64 :rax) (x86-div-tiles) :key (lambda (tl) (getf tl :op)) :test #'equal))
+       (traps `(let ((isa.x86::rax (wrap 64 ,a)) (isa.x86::src (wrap 64 ,b))) (logior ,@(getf idiv :traps))))
+       (zero `(b2i (= (wrap 64 ,b) 0)))
+       (extended (x86-trap-extend zero (list (cons '(:gpr 0) `(wrap 64 (truncate (sext 64 ,a) (sext 64 ,b))))))))
+  (format t "IDIV r/m64 traps where only a zero divisor is left to the interpreter: ~(~S~); with -2^63 by -1 too: ~(~S~)~%"
+          (car (prove-same traps 0 :assume `(= ,zero 0)))
+          (car (prove-same traps 0 :assume `(= ,extended 0)))))
+
 (defmodel host :family x86 :isa x86 :role :host :vendor "AuthenticAMD" :cpu-family 25 :cpu-model 33 :march "znver3"
   :source "tests/isel/x86scalar.lisp"
   :features (:sse :sse2 :sse3 :ssse3 :sse4-1 :sse4-2 :popcnt :pclmulqdq :aes :avx :avx2 :fma :f16c :bmi1 :bmi2 :lzcnt

@@ -648,6 +648,35 @@
     (when save-ax (rec-x86 (rec-form pop.r64) 0 0 0 0))
     r))
 
+(defun rec-div (form want a b signed hi)
+  "FORM, a division (DIV or IDIV r/m64, DIV r/m32: RDX:RAX by r/m, the quotient into RAX, the
+   remainder into RDX), of the register A by the register B, RDX first 0 (XOR) or, SIGNED 1, RAX's
+   sign (CQO), -> a register holding the quotient (HI 0) or the remainder (HI 1): WANT when it is
+   neither RAX nor RDX, else a temporary. B in RAX or RDX is copied to a temporary first; every
+   temporary the instruction holds in RAX and RDX keeps its value (push and pop around it), A's and
+   B's too. The plan's trap test ran before (isel's (:trap), REC-TRAP-CHECK): no #DE here"
+  (declare (type u32 form) (type u8 want a b signed hi))
+  (let ((save-ax (rec-taken-p 0))
+        (save-dx (rec-taken-p 2))
+        (d b) (moved 0) (r 0))
+    (declare (type u8 d moved r))
+    (when save-ax (rec-x86 (rec-form push.r64) 0 0 0 0))
+    (when save-dx (rec-x86 (rec-form push.r64) 0 2 0 0))
+    (when (or (= b 0) (= b 2))
+      (setq d (rec-temp-avoiding 0 2) moved 1)
+      (rec-mov d b))
+    (rec-mov 0 a)
+    (if (= signed 1)
+        (rec-x86 (rec-form cqo) 0 0 0 0)
+        (rec-x86 (rec-form xor.r32.r/m32) 2 2 0 0))
+    (rec-x86 form 0 d 0 0)
+    (setq r (if (and (/= want +no-reg+) (/= want 0) (/= want 2)) want (rec-temp-avoiding 0 2)))
+    (rec-mov r (if (= hi 1) 2 0))
+    (when (= moved 1) (rec-temp-free d r))
+    (when save-dx (rec-x86 (rec-form pop.r64) 0 2 0 0))
+    (when save-ax (rec-x86 (rec-form pop.r64) 0 0 0 0))
+    r))
+
 (defun rec-fixed-form (form want a c f)
   "FORM, a two-address form (r/m32) whose other operand is the fixed
    register F (a shift or rotate by CL: i386.lisp's :fixed), of A by C ->
@@ -1199,8 +1228,8 @@
 (defun rec-seed-join (slow insn)
   "after a seeded variant's native code: a jump past the interpreter's way,
    the interpreter's way (SLOW, REC-SEED-CHECK's jump, lands there), and the
-   two joined"
-  (declare (type u32 slow insn))
+   two joined; INSN the guest's word, 64 bits for the C bitcode's (REC-EMIT-FALLBACK's)"
+  (declare (type u32 slow) (type u64 insn))
   (rec-flush-dirty)
   (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
   (let ((done *rec-pos*))
@@ -1382,7 +1411,7 @@
   "after the native code of a variant with trap conditions: the
    interpreter's way (SLOW, REC-TRAP-CHECK's jump, lands there), joined as
    a seed's is"
-  (declare (type u32 slow insn))
+  (declare (type u32 slow) (type u64 insn))
   (rec-seed-join slow insn))
 
 (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))

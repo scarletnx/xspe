@@ -348,6 +348,22 @@
                            when (eq k :i64)
                              do (push `(rec-temp-free ,x ,r) forms))
                      r)))
+               (div-node (p want)
+                 "a division (:div form result): DIV or IDIV of its first operand (into RAX) by
+                  its second, RDX cleared or CQO's, its quotient (RAX) or remainder (RDX)
+                  (REC-DIV, x86.lisp's X86-DIV-TILES)"
+                 (destructuring-bind ((o form result) rkind okinds &rest children) (cdr p)
+                   (declare (ignore o rkind children))
+                   (let* ((args (operands p (lambda (c k) (node c k 255))))
+                          (signed (if (eq (second (assoc form isel::*x86-div-forms*)) :signed) 1 0))
+                          (r (new-var 'u8)))
+                     (push `(setq ,r (rec-div (rec-form-exact ,form) ,want ,(first args) ,(second args) ,signed
+                                              ,(if (eq result :rdx) 1 0)))
+                           forms)
+                     (loop for x in args for k in okinds
+                           when (eq k :i64)
+                             do (push `(rec-temp-free ,x ,r) forms))
+                     r)))
                (flag-node (p want)
                  "one form's carry or overflow (:cfout1 form), (:ofout1 form):
                   the form on the operands, its destination (if it has one)
@@ -505,6 +521,8 @@
                     (carry-node p want))
                    ((and (consp (second p)) (eq (car (second p)) :out))
                     (out-node p want))
+                   ((and (consp (second p)) (eq (car (second p)) :div))
+                    (div-node p want))
                    ((and (consp (second p)) (member (car (second p)) '(:cfout1 :ofout1)))
                     (flag-node p want))
                    ((and (consp (second p)) (eq (car (second p)) :xmm))
@@ -685,6 +703,8 @@
                                    ;; RAX and RDX, which a result in an implicit register
                                    ;; passes over (REC-TEMP-AVOIDING)
                                    ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
+                                   ;; and a division's divisor copied out of them (REC-DIV)
+                                   ((and (consp (second plan)) (eq (car (second plan)) :div)) (values (max need (+ held 4)) 1))
                                    ;; a form with a fixed register (a shift by CL): its result
                                    ;; passes over the fixed one (REC-FIXED-FORM, REC-TEMP-AVOIDING)
                                    ((getf (tile-of (second plan)) :fixed) (values (max need (+ held 3)) 1))
@@ -709,7 +729,7 @@
      xmm16..xmm31 inputs when EVEX vector aliases are configured"
     (let ((op (second plan)))
       (if (and (> +rec-nvalias-extra+ 0)
-               (not (and (consp op) (member (car op) '(:cc :cf :cfout :ofout :out :cfout1 :ofout1 :xmm)))))
+               (not (and (consp op) (member (car op) '(:cc :cf :cfout :ofout :out :div :cfout1 :ofout1 :xmm)))))
           (let* ((name (if (consp op) (second op) op))
                  (form (rec-find-form name)))
             (if (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 0)
@@ -1015,7 +1035,7 @@
                    writes)
            (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
                                                         (declare (ignore kind))
-                                                        (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :out))))
+                                                        (and (eq (car p) :op) (consp (second p)) (member (car (second p)) '(:out :div)))))
                                   0))
                    writes)
            (let ((temps (shared-temps writes kinds uses :i64)) (vtemps (shared-temps writes kinds uses :v128))
@@ -1167,6 +1187,15 @@
            ;; and where its test's jump to the interpreter's way is
            (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-tested nil)
            (slow (and trap (gensym "SLOW")))
+           ;; a host form that traps itself where the instruction's conditions hold (x86's DIV: isel's
+           ;; :traps tiles) runs only once they are tested: the trap condition's plan first, and its test
+           (early (and trap
+                       (some (lambda (w)
+                               (> (plan-count (cdr w) (lambda (p kind)
+                                                        (declare (ignore kind))
+                                                        (and (eq (car p) :op) (getf (isel::x86-tile-of (second p)) :traps))))
+                                  0))
+                             writes)))
            (emit nil) (commit nil) (vars nil))
       (when (> stores 1)
         (error "a variant stores ~D times into a declared space: one write hook call an instruction" stores))
@@ -1247,12 +1276,17 @@
                                   ,(if em (second em) 0)
                                   ,nargs ,@padded)
                   emit)))
-        (dolist (w order)
-          ;; the trap conditions are tested once every value is computed, before the first store
+        (dolist (w (if early (cons (find :trap order :key #'caar) (remove :trap order :key #'caar)) order))
+          ;; the trap conditions are tested once every value is computed, before the first store; first,
+          ;; where a host form would trap itself (EARLY), and their register is free again then
           (when (and trap (eq (caar w) :store) (not trap-tested))
             (push `(setq ,slow (rec-trap-check ,trap-root)) emit)
             (setq trap-tested t))
-          (emit-write w)))
+          (emit-write w)
+          (when (and early (eq (caar w) :trap))
+            (push `(setq ,slow (rec-trap-check ,trap-root)) emit)
+            (push `(rec-temp-free ,trap-root 255) emit)
+            (setq trap-tested t))))
       (let ((gprs (remove-duplicates
                    (append (loop for w in writes
                                  when (and (member (caar w) '(:gpr :gpr-then)) (eq (plan-kind (car w) (cdr w)) :i64))
