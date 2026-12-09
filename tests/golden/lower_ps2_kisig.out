@@ -1,0 +1,4 @@
+ok stopped at the exit
+ok after iSignalSema the thread ran later: it saw main's mark
+ok after SignalSema it ran at once: before the mark 2
+ok nothing todo or unknown

@@ -14,6 +14,8 @@ xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp)
 # ExecPS2: the next program in memory starts in thread 1 with its gp and argv, the old program's threads and
 # handlers gone
 xspe_lower_test(ps2_kexec ${ps2_files} ${ps2_t}/kexec.lisp)
+# an i-variant syscall (iSignalSema) from a thread switches no thread; SignalSema does
+xspe_lower_test(ps2_kisig ${ps2_files} ${ps2_t}/kisig.lisp)
 # the EE's clocks in the middle of a run: a timer and Count read twice move as the instructions between take, the
 # performance counters count the cycles of the modes they are set for, and a timer's MODE written again drops no tick
 xspe_lower_test(ps2_clocks ${ps2_files} ${ps2_t}/clocks.lisp)

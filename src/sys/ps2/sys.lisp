@@ -415,7 +415,10 @@
        (setq *kern-unknown* (+ *kern-unknown* 1))
        (say 0 "kern: unknown syscall " (dec n) " at " (hex pc 8))))
     (when (= set 1) (set-v0 r))
-    (kern-reschedule))
+    ;; an i-variant (libkernel's negative numbers: iSignalSema, iWakeupThread ...) switches no thread, as Play!'s
+    ;; (isInt): a thread calls one with interrupts disabled, in the middle of what another thread must not see;
+    ;; the thread it readied runs at the next switch (a handler's end, a syscall that may switch)
+    (unless (< n 0) (kern-reschedule)))
   nil)
 
 (defun kern-boot-idle ()
