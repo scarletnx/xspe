@@ -978,10 +978,10 @@ xspe_host_option(XSPE_WAIT_HOST ${xspe_wait_default}
     "the run loop's deadline wait (the default: auto, the platform's best)"
     ROWS
     "kevent|unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD,unix:Darwin|kqueue's kevent: the fds' EVFILT_READ changes and the wait in one call, the deadline its timeout"
-    "epoll|unix:Linux|epoll_pwait2 with a timespec deadline"
+    "epoll|unix:Linux,android>=35|epoll_pwait2 with a timespec deadline (bionic has it from API 35)"
     "io_uring|unix:Linux|io_uring: the fds' POLL_ADD and a TIMEOUT for the deadline in one io_uring_enter, completions from the CQ ring (declared)"
-    "poll|unix|poll(2) with a millisecond timeout, the last millisecond slept by clock_nanosleep: the portable floor"
-    "select|unix|select(2) with a timeval: the oldest floor"
+    "poll|unix,android|poll(2) with a millisecond timeout, the last millisecond slept by clock_nanosleep: the portable floor"
+    "select|unix,android|select(2) with a timeval: the oldest floor"
     "port|unix:SunOS|Solaris and illumos event ports: port_associate, port_getn with a timespec (declared)"
     "devpoll|unix:SunOS|Solaris's /dev/poll: DP_POLL with a millisecond timeout (declared)"
     "pollset|unix:AIX|AIX's pollset_poll (declared)"
