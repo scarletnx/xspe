@@ -352,6 +352,20 @@
           ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-FROM-INT"))
            (destructuring-bind (to (i) &key (er :rne)) (cdr x)
              `(int-to-f ,to ,er ,(x86-reset-mxcsr-form i))))
+          ;; a conversion to a W-bit integer: toward zero (:truncate) or in the mode named, a NaN or a value
+          ;; out of range the integer indefinite (fp.lisp, X86-FP-TO-INT)
+          ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-TO-INT"))
+           (destructuring-bind (from w signedness &rest options-and-args) (cdr x)
+             (let* ((a (x86-reset-mxcsr-form (first (car (last options-and-args)))))
+                    (mode (cond ((member :truncate options-and-args) :rtz)
+                                ((member :er options-and-args) (second (member :er options-and-args)))
+                                (t :rne)))
+                    (signed (eq signedness :signed))
+                    (lo (if signed (- (ash 1 (- w 1))) 0))
+                    (hi (if signed (- (ash 1 (- w 1)) 1) (- (ash 1 w) 1)))
+                    (indefinite (if signed (ash 1 (- w 1)) (- (ash 1 w) 1)))
+                    (v `(fcvt-to-int ,from ,mode ,a ,(- lo 1) ,(+ hi 1))))
+               `(if (fnan-p ,from ,a) ,indefinite (if (< ,v ,lo) ,indefinite (if (> ,v ,hi) ,indefinite (wrap ,w ,v)))))))
           ((symbolp (car x)) (cons (car x) (mapcar #'x86-reset-mxcsr-form (cdr x))))
           (t (mapcar #'x86-reset-mxcsr-form x))))
 
@@ -504,10 +518,12 @@
   ;; value as the lane tiles are (above): the IEEE primitive in :rne, or in
   ;; the mode an EVEX form's embedded rounding names; :finite as they are. A
   ;; guest's scalar float held in an xmm register (a PPU FPR) is that lane.
-  ;; An EVEX form is a tile only where the build CPU has AVX-512F
-  ;; (X86-FORM-HOST-P): code made for a CPU without it never holds one.
+  ;; A conversion to an integer (CVTTSD2SI, VCVTTSS2USI) writes a 64-bit GPR:
+  ;; its tile is of kind :i64, the integer x86 gives for the low lane, its
+  ;; indefinite included. An EVEX form is a tile only where the build CPU has
+  ;; AVX-512F (X86-FORM-HOST-P): code made for a CPU without it never holds one.
 
-  (defparameter *x86-scalar-float-ops* '(fadd fsub fmul ffma fdiv fsqrt fcvt int-to-f)
+  (defparameter *x86-scalar-float-ops* '(fadd fsub fmul ffma fdiv fsqrt fcvt int-to-f fcvt-to-int)
     "the primitives a scalar float tile's body computes")
 
   (defun x86-float-kind (w)
@@ -552,14 +568,19 @@
     "form F's scalar float tile (above), or nil: F a scalar form (an SD or SS
      mnemonic: a packed one computes the other lanes too) of xmm operands of 128
      bits and GPR ones (an integer source), whose result's low 64 or 32 bits are
-     a float primitive of its operands' low lanes"
+     a float primitive of its operands' low lanes; or a scalar conversion to an
+     integer (SD2 or SS2 in its mnemonic) whose 64-bit GPR result is one"
     (let* ((ops (isa.x86:x86f-operands f))
            (m (isa.x86::x86-mnemonic f))
            (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
+           (to-gpr (and dest (eq (x86-operand-kind dest) :i64) (eql (fourth dest) 64)
+                        (or (search "sd2" m) (search "ss2" m))))
            (vecs (mapcar #'first (remove-if-not #'x86-vec-operand-p ops)))
-           (gprs (loop for o in ops when (eq (x86-operand-kind o) :i64) collect (cons (first o) (fourth o)))))
-      (when (and dest (x86-vec-operand-p dest) (> (length m) 2)
-                 (member (subseq m (- (length m) 2)) '("sd" "ss") :test #'string=)
+           (gprs (loop for o in ops when (and (eq (x86-operand-kind o) :i64) (not (and to-gpr (eq o dest))))
+                       collect (cons (first o) (fourth o)))))
+      (when (and dest (> (length m) 2)
+                 (or to-gpr
+                     (and (x86-vec-operand-p dest) (member (subseq m (- (length m) 2)) '("sd" "ss") :test #'string=)))
                  (every (lambda (o) (or (x86-vec-operand-p o) (eq (x86-operand-kind o) :i64))) ops))
         (catch 'not-lanes
           (let* ((*x86-lane-memo* (make-hash-table :test 'eq))
@@ -569,8 +590,9 @@
             ;; nothing written but the destination
             (dolist (o ops)
               (unless (or (eq o dest) (eq (cdr (assoc (first o) env)) (first o))) (throw 'not-lanes nil)))
-            ;; the result's low 64 bits, else its low 32 (a single's form leaves the next 32 its source's)
-            (dolist (w '(64 32))
+            ;; the result's low 64 bits, else its low 32 (a single's form leaves the next 32 its source's); a
+            ;; GPR's 64
+            (dolist (w (if to-gpr '(64) '(64 32)))
               (let ((tile
                       (catch 'not-lanes
                         (let ((lane (simp (x86-lane-field e 0 w vecs gprs))))
@@ -580,7 +602,7 @@
                               (let ((params (append (remove-if-not (lambda (v) (assoc v widths)) vecs)
                                                     (remove-if-not (lambda (g) (mentions-p body (list g)))
                                                                    (mapcar #'car gprs)))))
-                                (list :op (isa.x86:x86f-name f) :rkind (x86-float-kind w)
+                                (list :op (isa.x86:x86f-name f) :rkind (if to-gpr :i64 (x86-float-kind w))
                                       :params params
                                       :okinds (mapcar (lambda (p) (if (assoc p widths)
                                                                       (x86-float-kind (cdr (assoc p widths)))
@@ -683,7 +705,7 @@
                           collect (list* :op (list :xmm (getf tl :op)) :rkind :i64 :params params
                                          :okinds (mapcar (constantly :i64) params)
                                          :body (or exact body)
-                                         :widths widths :rwidth (if (eq (getf tl :rkind) :f64) 64 32)
+                                         :widths widths :rwidth (if (eq (getf tl :rkind) :f32) 32 64)
                                          (if exact '(:exact t) (list :finite (getf tl :finite))))))))
       (cdr *x86-scalar-gpr-tiles*)))
 

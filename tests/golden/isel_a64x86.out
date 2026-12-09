@@ -2,7 +2,7 @@ a load in the wide space is the host's at the masked address: proved
 the same without the mask (false): refuted
 the wide space is not the flat memory (false): refuted
 a store in the wide space: proved
-x86 tiles: 2764 (cost model znver4)
+x86 tiles: 2788 (cost model znver4)
 add-addsub-imm-32 [252] (:GPR ISA.A64::RD): (%1 ISA.X86::ADD.R/M32.IMM32 (:REG ISA.A64::RN) (ASH ISA.A64::IMM12 (* 12 ISA.A64::SH))) verified 8/8
 add-addsub-imm-64 [252] (:GPR ISA.A64::RD): (%1 ISA.X86::ADD.R/M64.IMM32 (:REG ISA.A64::RN) (ASH ISA.A64::IMM12 (* 12 ISA.A64::SH))) verified 8/8
 adds-addsub-imm-32 [6806] (:SLOT NZCV 4): (%1 ISA.X86::ADD.R/M64.IMM32 (:REG ISA.A64::RN) (ASH ISA.A64::IMM12 (* 12 ISA.A64::SH))) (%2 (:CC ISA.X86::CMP.R/M32.IMM32 ISA.X86::SETE.R/M8) %1 0) (%3 ISA.X86::SAL.R/M64.IMM8 %2 2) (%4 ISA.X86::VMOVQ.XMM.R64/M64 %3) (%5 (:CC ISA.X86::BT.R/M32.IMM8 ISA.X86::SETB.R/M8) %1 31) (%6 ISA.X86::SAL.R/M64.IMM8 %5 3) (%7 ISA.X86::OR.R/M32.R32 (LOGAND 0 (WRAP 64 (LOGNOT 8))) %6) (%8 ISA.X86::VMOVQ.XMM.R64/M64 %7) (%9 ISA.X86::VPAND.XMM.XMM.XMM/M128 (WRAP 64 (LOGNOT 4)) %8) (%10 ISA.X86::VPOR.XMM.XMM.XMM/M128 %4 %9) (%11 ISA.X86::VMOVQ.R64/M64.XMM %10) (%12 ISA.X86::AND.R/M64.R64 %11 (WRAP 64 (LOGNOT 2))) (%13 ISA.X86::MOV.R/M32.R32 (:REG ISA.A64::RN)) (%14 (:CFOUT1 ISA.X86::ADD.R/M32.IMM32) %13 (ASH ISA.A64::IMM12 (* 12 ISA.A64::SH))) (%15 ISA.X86::SAL.R/M64.IMM8 %14 1) (%16 ISA.X86::OR.R/M32.R32 %12 %15) (%17 ISA.X86::AND.R/M64.R64 %16 (WRAP 64 (LOGNOT 1))) (%18 (:OFOUT1 ISA.X86::ADD.R/M32.IMM32) %13 (ASH ISA.A64::IMM12 (* 12 ISA.A64::SH))) (%19 ISA.X86::SAL.R/M64.IMM8 %18 0) (%20 ISA.X86::OR.R/M32.R32 %17 %19) (:GPR ISA.A64::RD): (%21 ISA.X86::ADD.R/M32.IMM32 (:REG ISA.A64::RN) (ASH ISA.A64::IMM12 (* 12 ISA.A64::SH))) when (/= ISA.A64::RD 31) verified 8/8

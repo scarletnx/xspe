@@ -700,6 +700,12 @@
                 (char/= (char m 0) #\p)
                 (member (subseq m (- n 2)) '("ps" "pd" "ss" "sd") :test #'string=)))))
 
+  (defun x86-xmm-to-gpr-p (op)
+    "does OP, (:xmm form), write a general register itself (a conversion to an integer, X86-SCALAR-FLOAT-TILE),
+     not an XMM register the emitter copies out?"
+    (let ((dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) (isa.x86:x86f-operands (isa.x86:find-x86-form (second op))))))
+      (and dest (eq (third dest) 'isa.x86::gpr))))
+
   (defun x86-cost (op kind)
     "OP's price in the build's cost model (X86-COST-OF), kept (*X86-COST-ANSWERS*) by operation and KIND: the search
      asks it of the same operations over and over. A :out operation's is not kept, since it reads its tile, which
@@ -761,7 +767,10 @@
             (loop for w in (getf tile :widths)
                   sum (case w (64 (x86-cost 'isa.x86::vmovq.xmm.r64/m64 nil)) (32 (x86-cost 'isa.x86::vmovd.xmm.r32/m32 nil))
                         (t 0)))
-            (x86-cost (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm) nil))))
+            ;; a conversion to an integer writes the general register itself
+            (if (x86-xmm-to-gpr-p op)
+                0
+                (x86-cost (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm) nil)))))
       ;; a result in an implicit register: a MOV into each implicit register
       ;; read and one out of the result's
       ((and (consp op) (eq (car op) :out))
@@ -1269,8 +1278,10 @@
                                                      (32 (emit-form 'isa.x86::vmovd.xmm.r32/m32 (list d)))
                                                      (t d))))
                               (qidx (emit-form (second op) mdeps)))
-                         (emit-form (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
-                                    (list qidx))))
+                         (if (x86-xmm-to-gpr-p op)
+                             qidx
+                             (emit-form (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
+                                        (list qidx)))))
                       ((and (consp op) (eq (car op) :out))
                        (let* ((form (second op))
                               (reg (third op))

@@ -396,7 +396,8 @@
                   register of its own operand, else of the first float one,
                   else a new one; an operand the low lane does not read, the
                   merged source of VSQRTSD, that one too), its result copied
-                  back (VMOVQ, VMOVD) into a general register"
+                  back (VMOVQ, VMOVD) into a general register; a conversion to
+                  an integer (CVTTSD2SI) writes that register itself"
                  (destructuring-bind ((x name) rkind okinds &rest children) (cdr p)
                    (declare (ignore x rkind okinds children))
                    (let* ((tile (tile-of (second p)))
@@ -409,6 +410,7 @@
                           (xs (loop for w in widths collect (and w (new-var 'u8))))
                           (di (position (first dest) params))
                           (d (if (and di (nth di xs)) (nth di xs) (new-var 'u8)))
+                          (to-gpr (not (eq (third dest) 'isa.x86::vec)))
                           (r (new-var 'u8)))
                      (loop for a in args for w in widths for x in xs
                            when w
@@ -419,18 +421,21 @@
                                 (push `(rec-temp-free ,a 255) forms))
                      (unless (member d xs)
                        (push `(setq ,d ,(or (find-if #'identity xs) '(rec-vtemp))) forms))
+                     (when to-gpr
+                       (push `(setq ,r (rec-dest ,want 255 255 255)) forms))
                      (push (form-call name (mapcar (lambda (o)
                                                      (let ((i (position (first o) params)))
-                                                       (cond ((eq o dest) d)
+                                                       (cond ((eq o dest) (if to-gpr r d))
                                                              (i (or (nth i xs) (nth i args)))
                                                              ((eq (third o) 'isa.x86::vec) d)
                                                              (t 0))))
                                                    ops))
                            forms)
-                     (push `(setq ,r (rec-dest ,want 255 255 255)) forms)
-                     (push (form-call (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
-                                      (list r d))
-                           forms)
+                     (unless to-gpr
+                       (push `(setq ,r (rec-dest ,want 255 255 255)) forms)
+                       (push (form-call (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
+                                        (list r d))
+                             forms))
                      (loop for a in args for w in widths
                            unless w do (push `(rec-temp-free ,a ,r) forms))
                      (dolist (x (remove-duplicates (cons d (remove nil xs))))
