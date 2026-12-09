@@ -1,78 +1,14 @@
-/* tucap.c - Mesa's turnip (its Android HAL module, dlopened, no system loader) on the F8: a buffer copied into a
+/* tucap.c - Mesa's turnip (tuhal.h: its Android HAL module, no system loader) on a phone: a buffer copied into a
  * UBWC-able RGBA8 image and a solid clear of another, both by turnip's 2D engine, read back and checked. Run with
- * FD_RD_DUMP=enable, turnip writes its command streams to /data/local/tmp as .rd files: what the a830 takes for a
+ * FD_RD_DUMP=enable, turnip writes its command streams to /data/local/tmp as .rd files: what the GPU takes for a
  * context's init and a 2D blit into a UBWC target, decoded on the PC by Mesa's cffdump.
+ *   tucap [LIB [W H]]
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-#include <dlfcn.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#define VK_NO_PROTOTYPES 1
-#include <vulkan/vulkan.h>
+#include "tuhal.h"
 
-/* Android's HAL module and Vulkan device (hardware/hardware.h, hardware/hwvulkan.h): only what is used */
-struct hw_module_t;
-struct hw_device_t {
-	uint32_t tag, version;
-	struct hw_module_t *module;
-	uint64_t reserved[12];
-	int (*close)(struct hw_device_t *);
-};
-struct hw_module_methods_t {
-	int (*open)(const struct hw_module_t *, const char *, struct hw_device_t **);
-};
-struct hw_module_t {
-	uint32_t tag;
-	uint16_t module_api_version, hal_api_version;
-	const char *id, *name, *author;
-	struct hw_module_methods_t *methods;
-	void *dso;
-	uint64_t reserved[32 - 7];
-};
-struct hwvulkan_device_t {
-	struct hw_device_t common;
-	PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties;
-	PFN_vkCreateInstance CreateInstance;
-	PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
-};
-
-#define CHECK(x)                                                                    \
-	do {                                                                        \
-		VkResult r_ = (x);                                                  \
-		if (r_ != VK_SUCCESS) {                                             \
-			printf("%s:%d: %s: VkResult %d\n", __FILE__, __LINE__, #x, r_); \
-			exit(2);                                                    \
-		}                                                                   \
-	} while (0)
-
-static PFN_vkGetInstanceProcAddr gipa;
-static VkInstance inst;
-static VkPhysicalDevice phys;
-static VkDevice dev;
-static VkQueue queue;
-#define F(name) static PFN_##name name
-F(vkEnumeratePhysicalDevices); F(vkGetPhysicalDeviceProperties); F(vkGetPhysicalDeviceQueueFamilyProperties);
-F(vkCreateDevice); F(vkGetDeviceQueue); F(vkGetPhysicalDeviceMemoryProperties); F(vkCreateImage);
-F(vkGetImageMemoryRequirements); F(vkAllocateMemory); F(vkBindImageMemory); F(vkCreateBuffer);
-F(vkGetBufferMemoryRequirements); F(vkBindBufferMemory); F(vkMapMemory); F(vkCreateCommandPool);
-F(vkAllocateCommandBuffers); F(vkBeginCommandBuffer); F(vkEndCommandBuffer); F(vkCmdPipelineBarrier);
-F(vkCmdCopyBufferToImage); F(vkCmdCopyImageToBuffer); F(vkCmdClearColorImage); F(vkQueueSubmit);
-F(vkQueueWaitIdle); F(vkGetDeviceProcAddr);
-#define I(name) name = (PFN_##name)gipa(inst, #name)
-
-static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want)
-{
-	VkPhysicalDeviceMemoryProperties mp;
-	uint32_t i;
-	vkGetPhysicalDeviceMemoryProperties(phys, &mp);
-	for (i = 0; i < mp.memoryTypeCount; i++)
-		if ((bits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & want) == want)
-			return i;
-	printf("no memory type in %08x with %08x\n", bits, want);
-	exit(2);
-}
+F(vkCreateImage); F(vkGetImageMemoryRequirements); F(vkBindImageMemory); F(vkCmdCopyBufferToImage);
+F(vkCmdCopyImageToBuffer); F(vkCmdClearColorImage);
 
 static VkImage make_image(uint32_t w, uint32_t h)
 {
@@ -96,26 +32,6 @@ static VkImage make_image(uint32_t w, uint32_t h)
 	return img;
 }
 
-static void *make_buffer(VkDeviceSize size, VkBuffer *b)
-{
-	VkBufferCreateInfo bi = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, size,
-				  VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-				  VK_SHARING_MODE_EXCLUSIVE, 0, NULL };
-	VkMemoryRequirements r;
-	VkMemoryAllocateInfo ai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, NULL, 0, 0 };
-	VkDeviceMemory m;
-	void *p;
-	CHECK(vkCreateBuffer(dev, &bi, NULL, b));
-	vkGetBufferMemoryRequirements(dev, *b, &r);
-	ai.allocationSize = r.size;
-	ai.memoryTypeIndex = mem_type(r.memoryTypeBits,
-				      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-	CHECK(vkAllocateMemory(dev, &ai, NULL, &m));
-	CHECK(vkBindBufferMemory(dev, *b, m, 0));
-	CHECK(vkMapMemory(dev, m, 0, size, 0, &p));
-	return p;
-}
-
 static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImageLayout to)
 {
 	VkImageMemoryBarrier b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_MEMORY_WRITE_BIT,
@@ -128,31 +44,17 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImage
 
 int main(int argc, char **argv)
 {
-	const char *lib = argc > 1 ? argv[1] : "./libvulkan_freedreno.so";
-	uint32_t w = 256, h = 64, n = 1, nq = 0, i, bad = 0;
-	void *so = dlopen(lib, RTLD_NOW | RTLD_LOCAL);
-	struct hw_module_t *mod;
-	struct hwvulkan_device_t *hv = NULL;
-	VkApplicationInfo app = { VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL, "tucap", 1, NULL, 0, VK_API_VERSION_1_1 };
-	VkInstanceCreateInfo ici = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, NULL, 0, &app, 0, NULL, 0, NULL };
-	VkQueueFamilyProperties qp[8];
-	float prio = 1.0f;
-	VkDeviceQueueCreateInfo dq = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, 0, 1, &prio };
-	VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, NULL, 0, 1, &dq, 0, NULL, 0, NULL, NULL };
-	VkCommandPoolCreateInfo pci = { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, 0, 0 };
-	VkCommandPool pool;
+	uint32_t w = 256, h = 64, i, bad = 0;
 	VkCommandBuffer cb;
-	VkCommandBufferAllocateInfo cai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, 0,
-					    VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1 };
 	VkCommandBufferBeginInfo cbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, 0, NULL };
-	VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, NULL, 0, NULL };
-	VkPhysicalDeviceProperties pp;
+	VkSubmitInfo si;
 	VkBuffer sb, rb, cb2;
 	uint8_t *sp, *rp, *cp;
 	VkImage copied, cleared;
 	VkBufferImageCopy bic = { 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { 0, 0, 0 }, { 0, 0, 1 } };
 	VkClearColorValue cc = { .float32 = { 1.0f, 0.5f, 0.25f, 1.0f } };
 	VkImageSubresourceRange all = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+	VkBufferUsageFlags tr = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 	size_t bytes;
 	if (argc > 3) {
 		w = (uint32_t)atoi(argv[2]);
@@ -161,47 +63,15 @@ int main(int argc, char **argv)
 	bytes = (size_t)w * h * 4;
 	bic.imageExtent.width = w;
 	bic.imageExtent.height = h;
-	if (!so) {
-		printf("dlopen %s: %s\n", lib, dlerror());
-		return 2;
-	}
-	mod = (struct hw_module_t *)dlsym(so, "HMI");
-	if (!mod || mod->methods->open(mod, "vk0", (struct hw_device_t **)&hv) != 0 || !hv) {
-		printf("the HAL module's open failed\n");
-		return 2;
-	}
-	gipa = hv->GetInstanceProcAddr;
-	CHECK(hv->CreateInstance(&ici, NULL, &inst));
-	I(vkEnumeratePhysicalDevices); I(vkGetPhysicalDeviceProperties); I(vkGetPhysicalDeviceQueueFamilyProperties);
-	I(vkCreateDevice); I(vkGetDeviceProcAddr); I(vkGetPhysicalDeviceMemoryProperties);
-	CHECK(vkEnumeratePhysicalDevices(inst, &n, &phys));
-	vkGetPhysicalDeviceProperties(phys, &pp);
-	printf("turnip: %s, api %u.%u\n", pp.deviceName, VK_VERSION_MAJOR(pp.apiVersion), VK_VERSION_MINOR(pp.apiVersion));
-	vkGetPhysicalDeviceQueueFamilyProperties(phys, &nq, NULL);
-	if (nq > 8)
-		nq = 8;
-	vkGetPhysicalDeviceQueueFamilyProperties(phys, &nq, qp);
-	for (i = 0; i < nq && !(qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT); i++)
-		;
-	dq.queueFamilyIndex = i;
-	pci.queueFamilyIndex = i;
-	CHECK(vkCreateDevice(phys, &dci, NULL, &dev));
-#define D(name) name = (PFN_##name)vkGetDeviceProcAddr(dev, #name)
-	D(vkGetDeviceQueue); D(vkCreateImage); D(vkGetImageMemoryRequirements); D(vkAllocateMemory);
-	D(vkBindImageMemory); D(vkCreateBuffer); D(vkGetBufferMemoryRequirements); D(vkBindBufferMemory); D(vkMapMemory);
-	D(vkCreateCommandPool); D(vkAllocateCommandBuffers); D(vkBeginCommandBuffer); D(vkEndCommandBuffer);
-	D(vkCmdPipelineBarrier); D(vkCmdCopyBufferToImage); D(vkCmdCopyImageToBuffer); D(vkCmdClearColorImage);
-	D(vkQueueSubmit); D(vkQueueWaitIdle);
-	vkGetDeviceQueue(dev, i, 0, &queue);
-	CHECK(vkCreateCommandPool(dev, &pci, NULL, &pool));
-	cai.commandPool = pool;
-	CHECK(vkAllocateCommandBuffers(dev, &cai, &cb));
-	si.pCommandBuffers = &cb;
+	tu_open(argc > 1 ? argv[1] : "./libvulkan_freedreno.so");
+	D(vkCreateImage); D(vkGetImageMemoryRequirements); D(vkBindImageMemory); D(vkCmdCopyBufferToImage);
+	D(vkCmdCopyImageToBuffer); D(vkCmdClearColorImage);
+	cb = tu_command_buffer(&si);
 	copied = make_image(w, h);
 	cleared = make_image(w, h);
-	sp = make_buffer(bytes, &sb);
-	rp = make_buffer(bytes, &rb);
-	cp = make_buffer(bytes, &cb2);
+	sp = make_buffer(bytes, tr, &sb);
+	rp = make_buffer(bytes, tr, &rb);
+	cp = make_buffer(bytes, tr, &cb2);
 	srand(12345);
 	for (i = 0; i < bytes; i++)
 		sp[i] = (uint8_t)(rand() >> 7);
