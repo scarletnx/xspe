@@ -227,7 +227,7 @@ liblv2's, `sync.lisp` says how they hand the lwmutex over),
 queues and ports), 141, 142, 144, 145, 147 (time), 329-332, 334, 335,
 337 (mmapper; the areas skip the loader's staging area at 0x60000000,
 one mapping of a memory object at a time), 324, 325 (memory containers:
-made and destroyed, nothing allocated from one yet), 348, 349, 352, 403,
+made and destroyed, nothing allocated from one yet), 348, 349, 351 (a page's attributes: its size from what holds it), 352, 403,
 988 (the process's PPU exception handler: answered, never called);
 165, 170-173, 177, 178, 185, 186, 191, 192, 251, 252 (SPU thread groups); 465, 480, 481, 482, 483, 484, 486, 496 (PRX
 modules: 64 at once; 482 and 483 stop a started module in liblv2's two commands and unload it; 465 a list of them, given back whole when one fails; 486 a library of the process's own,

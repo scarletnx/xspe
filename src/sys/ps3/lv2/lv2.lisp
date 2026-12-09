@@ -112,6 +112,10 @@
   "the bytes of user memory neither sys_memory_allocate nor the mmapper holds"
   (- (arena-size *user-arena*) (arena-used-bytes *user-arena*) *mm-used*))
 
+;; each granule of user memory: 1 when the allocation holding it asked for 1 MiB pages (sys_memory_get_page_attribute)
+(declaim (type (simple-array (unsigned-byte 8) (4096)) *user-page-1m*))
+(defparameter *user-page-1m* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+
 (deflv2 348 "sys_memory_allocate" ((size u64) (flags u64) (alloc-addr u32))
   (let ((align (cond ((or (= flags 0) (= flags sys_memory_page_size_1m)) #x100000)
                      ((= flags sys_memory_page_size_64k) #x10000)
@@ -123,10 +127,21 @@
           ((= alloc-addr 0) cell_efault)
           (t (let ((a (arena-alloc *user-arena* size align)))
                (cond ((= a 0) cell_enomem)
-                     (t (mem-write 32 alloc-addr a) cell_ok)))))))
+                     (t (let ((g (ash (- a (arena-base *user-arena*)) -16)))
+                          (declare (type (unsigned-byte 32) g))
+                          (dotimes (k (ash (+ size #xFFFF) -16))
+                            (setf (aref *user-page-1m* (+ g k)) (if (= align #x100000) 1 0))))
+                        (mem-write 32 alloc-addr a) cell_ok)))))))
 
 (deflv2 349 "sys_memory_free" ((addr u32))
-  (if (= (arena-free *user-arena* addr) 0) cell_einval cell_ok))
+  (let ((n (arena-free *user-arena* addr)))
+    (declare (type (unsigned-byte 32) n))
+    (if (= n 0)
+        cell_einval
+        (let ((g (ash (- addr (arena-base *user-arena*)) -16)))
+          (declare (type (unsigned-byte 32) g))
+          (dotimes (k (ash n -16)) (setf (aref *user-page-1m* (+ g k)) 0))
+          cell_ok))))
 
 (deflv2 352 "sys_memory_get_user_memory_size" ((mem-info u32))
   (if (= mem-info 0)
@@ -138,5 +153,4 @@
 
 (deflv2-todo
   (350 "sys_memory_allocate_from_container")
-  (351 "sys_memory_get_page_attribute")
   (353 "sys_memory_get_user_memory_stat"))

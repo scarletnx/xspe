@@ -94,6 +94,13 @@
         (setf (arena-used-bytes a) (- (arena-used-bytes a) (ash n (arena-shift a))))
         (ash n (arena-shift a)))))
 
+(defun arena-holds (a addr)
+  "T when ADDR lies inside an allocation of A"
+  (declare (type arena a) (type (unsigned-byte 32) addr))
+  (and (>= addr (arena-base a))
+       (< (- addr (arena-base a)) (arena-size a))
+       (/= (aref (arena-used a) (ash (- addr (arena-base a)) (- (arena-shift a)))) 0)))
+
 ;; HLE-internal allocation, zero-filled; 0 when out of room
 (defun hle-alloc (size align)
   (declare (type (unsigned-byte 32) size align))

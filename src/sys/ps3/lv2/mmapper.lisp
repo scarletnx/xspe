@@ -302,3 +302,45 @@
           (t (setq *mm-used* (- *mm-used* (mc-size s)))
              (obj-delete s)
              cell_ok))))
+
+;;; ---- a page's attributes ---------------------------------------------------------------------
+;;;; sys_memory_get_page_attribute (351) writes sys_page_attr_t {u64 attribute; u64 access_right; u32
+;;;; page_size; u32 pad} for the page at ADDR, as RPCS3's sys_memory.cpp and vm.cpp have them (facts
+;;;; only): read-write (0x40000) always; a thread stack's page (0xD...) 4 KiB and the PPU threads' (access
+;;;; right 8), every other one any unit's (0xF); RSX local memory's region (0xC0000000, 256 MiB, all of it
+;;;; mapped) 64 KiB; user memory the 64 KiB or 1 MiB its allocation asked for; a memory object mapped in an
+;;;; mmapper area its area's; the main region (the executable, the PRX modules, the HLE's objects) 64 KiB.
+;;;; An address nothing holds is CELL_EINVAL, said at log level 2.
+
+(defconstant sys_memory_prot_read_write #x40000)
+(defconstant sys_memory_access_right_any #xF)
+(defconstant sys_memory_access_right_ppu_thr #x8)
+
+(defun page-size-at (addr)
+  "the page size of the mapped page at ADDR (see above), or 0 when nothing holds it"
+  (declare (type (unsigned-byte 32) addr))
+  (let ((region (ash addr -28)) (a (mm-area-of addr)))
+    (declare (type (unsigned-byte 32) region a))
+    (cond ((= region #xD) (if (arena-holds *stack-arena* addr) #x1000 0))
+          ((= region #xC) #x10000)
+          ((arena-holds *user-arena* addr)
+           (if (/= (aref *user-page-1m* (ash (- addr (arena-base *user-arena*)) -16)) 0) #x100000 #x10000))
+          ((/= a mm-area-max) (if (mm-range-free-p addr 1) 0 (mm-area-page a)))
+          ((or (and (>= addr #x10000) (< addr (arena-base *prx-arena*)))      ; the executable, below the PRX arena
+               (arena-holds *prx-arena* addr) (arena-holds *sys-arena* addr))
+           #x10000)
+          (t 0))))
+
+(deflv2 351 "sys_memory_get_page_attribute" ((addr u32) (attr u32))
+  (let ((page (page-size-at addr)))
+    (declare (type (unsigned-byte 32) page))
+    (cond ((= page 0)
+           (lib:say 2 "lv2: sys_memory_get_page_attribute of " (hex addr 8) ", which nothing holds: CELL_EINVAL")
+           cell_einval)
+          ((= attr 0) cell_efault)
+          (t (mem-write 64 attr sys_memory_prot_read_write)
+             (mem-write 64 (+ attr 8) (if (= page #x1000) sys_memory_access_right_ppu_thr sys_memory_access_right_any))
+             (mem-write 32 (+ attr 16) page)
+             (mem-write 32 (+ attr 20) 0)
+             cell_ok))))
+
