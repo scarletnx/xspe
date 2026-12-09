@@ -120,6 +120,12 @@ clgtb: 3 of 3 same
 clgti: 3 of 3 same
 clgthi: 3 of 3 same
 clgtbi: 3 of 3 same
+fa: 3 of 3 same
+fs: 3 of 3 same
+fm: 3 of 3 same
+fma: 3 of 3 same
+fms: 3 of 3 same
+fnms: 3 of 3 same
 frest: 3 of 3 same
 frsqest: 3 of 3 same
 fi: 3 of 3 same
@@ -131,6 +137,13 @@ cflts: 3 of 3 same
 cfltu: 3 of 3 same
 csflt: 3 of 3 same
 cuflt: 3 of 3 same
+dfa: 3 of 3 same
+dfs: 3 of 3 same
+dfm: 3 of 3 same
+dfma: 3 of 3 same
+dfms: 3 of 3 same
+dfnms: 3 of 3 same
+dfnma: 3 of 3 same
 fscrrd: 3 of 3 same
 fscrwr: 3 of 3 same
 lqd: 3 of 3 same
@@ -149,12 +162,12 @@ brz: 3 of 3 same
 brnz: 3 of 3 same
 brhz: 3 of 3 same
 brhnz: 3 of 3 same
-bi: 1 of 1 same (2 sample not native: a guard on its fields)
-bisl: 2 of 2 same (1 sample not native: a guard on its fields)
-iret: 1 of 1 same (2 sample not native: a guard on its fields)
-bisled: 2 of 2 same (1 sample not native: a guard on its fields)
+bi: 2 of 2 same (1 sample not native: a guard on its fields)
+bisl: 3 of 3 same
+iret: 2 of 2 same (1 sample not native: a guard on its fields)
+bisled: 1 of 1 same (2 sample not native: a guard on its fields)
 biz: 1 of 1 same (2 sample not native: a guard on its fields)
-binz: 2 of 2 same (1 sample not native: a guard on its fields)
+binz: 1 of 1 same (2 sample not native: a guard on its fields)
 bihz: 1 of 1 same (2 sample not native: a guard on its fields)
 bihnz: 1 of 1 same (2 sample not native: a guard on its fields)
 hbr: 3 of 3 same
@@ -198,6 +211,6 @@ shufb, 111xxxxx: 0x80: same
 shufb, every kind in one control: same
 shufb, a random control: same
 shufb, another random control: same
-covered by isel, no variant fits the scratch registers: 13 fa fs fm fma fms fnms dfa dfs dfm dfma dfms dfnms dfnma
+covered by isel, no variant fits the scratch registers: 0
 block end, FPSCR all ones: ran 1, pc 00104, npc 00104, FPSCR low word FFFFFFFF, same
 failures: 0

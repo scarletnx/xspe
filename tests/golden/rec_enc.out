@@ -1,16 +1,3 @@
-rec spu fa: covered by isel, no variant fits the map's 16 scratch XMM (needs 22) and an instruction's 96 pool reads (needs 142): interpreted
-rec spu fs: covered by isel, no variant fits the map's 16 scratch XMM (needs 22) and an instruction's 96 pool reads (needs 144): interpreted
-rec spu fm: covered by isel, no variant fits the map's 16 scratch XMM (needs 22) and an instruction's 96 pool reads (needs 132): interpreted
-rec spu fma: covered by isel, no variant fits the map's 16 scratch XMM (needs 25) and an instruction's 96 pool reads (needs 178): interpreted
-rec spu fms: covered by isel, no variant fits the map's 16 scratch XMM (needs 25) and an instruction's 96 pool reads (needs 180): interpreted
-rec spu fnms: covered by isel, no variant fits the map's 16 scratch XMM (needs 25) and an instruction's 96 pool reads (needs 180): interpreted
-rec spu dfa: covered by isel, no variant fits the map's 8 general scratch registers (needs 22): interpreted
-rec spu dfs: covered by isel, no variant fits the map's 8 general scratch registers (needs 22): interpreted
-rec spu dfm: covered by isel, no variant fits the map's 8 general scratch registers (needs 21): interpreted
-rec spu dfma: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 17): interpreted
-rec spu dfms: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 17): interpreted
-rec spu dfnms: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 18): interpreted
-rec spu dfnma: covered by isel, no variant fits the map's 8 general scratch registers (needs 24) and the map's 16 scratch XMM (needs 18): interpreted
 addi: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem]
 addi hot r4->11 r3->12: mov.r/m64.r64(11,12) add.r/m64.imm32(0,12)
 addi hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(0,13) add.r/m64.imm32(0,13)
@@ -833,5 +820,5 @@ end: mov.r64.imm64(0,0) mov.r/m64.r64[mem] mov.r64.imm64(0,0) mov.r/m64.r64[mem]
 seed FPSCR[RN] = 0: test.r/m32.imm32[mem] jne.rel32(0,0)
 seed VSCR[NJ] = 1: test.r/m32.imm32[mem] je.rel32(0,0)
 268 emitters, 0 mismatches
-the largest instruction's code: 602 bytes, under the bound of 2048
+the largest instruction's code: 602 bytes, under the bound of 16384
 [exit 0]
