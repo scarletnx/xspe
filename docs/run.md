@@ -187,13 +187,13 @@ and `tools/ctil` (`cmake/kitcc.cmake`, `cmake/toolscc.cmake`):
 | `xcc` | xcc: the build's C compiler makes `xcc_cc`, which compiles xcc's C and `tools/xcc/libc` with `--native --exe` into an image of the C bitcode, which `tools/cbcaot` makes an object linked with its runtime (`cbcaot_rt`). ctil: that xcc makes `ctil` and `ctil_moved` from ctil's third stage the same way |
 
 `cc` stays the default until the tools xcc builds are as fast as the build's
-C compiler's, or faster. Today they are not: xcc built by xcc runs about 15
-times the instructions of xcc built by clang -O2 on a kit's C, and ctil built
-by xcc about 12 times those of clang's, so the build's own lowering is that
-much slower: a JVM tree's kit.c takes ctil built by xcc 461 billion
-instructions against 40 billion (22.8 s against 2.3 s here), and its tests'
-PPU plans 764 s against 162 s. The gap is the code `tools/cbcaot` makes of
-the bitcode.
+C compiler's, or faster. Today (2026-12-09) they are not: xcc built by xcc
+runs about 11 times the instructions of xcc built by clang -O2 on a kit's
+C, and ctil built by xcc about 9 times those of clang's, so the build's own
+lowering is that much slower: a JVM tree's kit.c takes ctil built by xcc
+371 billion instructions against 41 billion (31.0 s against 4.1 s here),
+and its tests' PPU plans 540 s against 76 s. The gap is the code
+`tools/cbcaot` makes of the bitcode.
 
 With `xcc` every later step of the build and every test runs the xcc and ctil
 that xcc made (`tools_cc_built` checks it). The bootstrap's own stages stay
