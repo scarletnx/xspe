@@ -9,7 +9,7 @@
 (in-package :isel)
 
 (defun adreno-frame (name guest-ns)
-  (eval `(defhostframe ,name :isa android-surface :threads unix :cpu arm64 :refresh 16666667
+  (eval `(defhostframe ,name :isa android-surface :threads android :cpu arm64 :refresh 16666667
            :steps ((guest :work ,guest-ns :jitter 0)
                    (call1 :cmd (adreno-kgsl "IOCTL_KGSL_GPU_COMMAND"))
                    (call2 :cmd (adreno-kgsl "IOCTL_KGSL_TIMESTAMP_EVENT"))
