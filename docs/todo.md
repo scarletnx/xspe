@@ -270,12 +270,10 @@ boots to the UEFI shell, q35_long64 and q35_pm86 pass.
 
 [docs/android.md](android.md).
 
-1. **UBWC in the raw GPU writer (Adreno).** The android_sc buffers may be UBWC-compressed, and the raw writer
-   writes linear bytes. On such a device the picture is wrong and the device can crash. Do not run on a device
-   until this is fixed.
-2. **Runs on a device.** Everything on a device is compiled only. First the rooted kit through `adb push` and
-   `adb shell` (headless), then an APK (no manifest or packaging exists yet).
-3. **XSPE_ANDROID_CPU.** Set `-mcpu` when the target phone is known.
+1. **Runs on a device.** The kit is compiled only. First the rooted kit through `adb push` and `adb shell`
+   (headless), then an APK: tests/isa/adreno/bringup/presentapk.sh packs the raw present's (the manifest, aapt2,
+   apksigner), which ran on two phones; the kit's own is the same steps over its library.
+2. **XSPE_ANDROID_CPU.** Set `-mcpu` when the target phone is known.
 
 ## a32 host
 
