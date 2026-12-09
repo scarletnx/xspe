@@ -518,8 +518,9 @@ flushed meaning; the lanes unlike the exact meaning are the subnormal ones the f
 ## The raw draw
 
 `draw.lisp` draws a triangle list through KGSL with no driver (`adreno-draw`): vertices already shaded (a vec4
-position in clip space and N vec4 varyings, floats), a pass-through vertex program, an ir3 fragment program, an
-RGBA8 linear target in sysmem. Its state is turnip's draw's, register by register, from turnip's own captures
+position in clip space and N vec4 varyings, floats), a pass-through vertex program, an ir3 fragment program (its
+branch stack, whether its quads run whole, its constants given), a linear target in sysmem, RGBA8 unorm or RGBA32 uint (the
+colour register's bits as they are). Its state is turnip's draw's, register by register, from turnip's own captures
 (`bringup/tudraw.c`): the a830's 282 registers and the a610's 236, plus the a6xx's init (`tu6_init_hw`); the draw's
 own values (target, viewport and scissors, vertex fetch, the stages' outputs and the VPC's locations, programs) are
 the same registers on both chips. `tests/isa/adreno/draw.lisp` holds ours to turnip's: the a830 266 of 282 the

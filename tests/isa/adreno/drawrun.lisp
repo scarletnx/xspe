@@ -56,7 +56,7 @@
         (let* ((scratch (+ (aref (kmd-iova k) 0) 16320)) (at (adreno-present-init k scratch))
                (drawn (if (= at 0) 0
                           (adreno-draw k at scratch (aref (kmd-iova k) 3) pitch w h (aref (kmd-iova k) 2) 6 1
-                                       (aref (kmd-iova k) 1) vs-n (+ (aref (kmd-iova k) 1) 1024) fs-n 2 4 0)))
+                                       (aref (kmd-iova k) 1) vs-n (+ (aref (kmd-iova k) 1) 1024) fs-n 2 0 0 4 *adr-no-consts* 0 0 0)))
                (end (if (or (= drawn 0) (/= (arg-num 2) 1)) drawn
                         (adreno-present-copy k drawn scratch (aref (kmd-iova k) 3) pitch w h (aref (kmd-iova k) 4)
                                              pitch +apr-linear+ 0 0))))
