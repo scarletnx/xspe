@@ -7,6 +7,9 @@
  * i915 (CTIL_MEDIA_I915): ../media/medmfx.c, H.264 on the GPU's video engine (gen/mfxcmd.h, gen/mfmt.h), no
  * library. none: media.c's own, every open answering HOST-MEDIA-UNBUILT, nothing of FFmpeg compiled or linked (the lowered tests too).
  */
+#ifdef CTIL_MEDIA_I915
+#define _XOPEN_SOURCE 700 /* medmfx.c's O_CLOEXEC under -std=c99 (glibc): before the first system header */
+#endif
 #include "unix.h"
 
 #include "../media/media.h"
