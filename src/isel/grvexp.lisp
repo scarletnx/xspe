@@ -14,6 +14,8 @@
 ;;;;   fne       flt a b or flt b a (ordered, unequal)
 ;;;;   ffract    a - floor(a), the kind's two roundings
 ;;;;   fquant16  h2f(f2h(a))
+;;;;   fmin fmax minNum and maxNum: flt and feq, NaNs by their bits (a signaling one, or two, the kit's quiet NaN)
+;;;;   h2f f2h   binary16 and binary32 in integers: rebiased, subnormals by clz or a shift, to nearest even
 ;;;;   fdiv      integers: the significands' quotient by four integer divisions (26 bits and a sticky
 ;;;;             bit), rounded to nearest even, subnormal and overflowing results, the special operands
 ;;;;             (IEEE 754-2019 7.2 and 7.3; a NaN result the kit's quiet NaN, docs/float.md "NaN results")
@@ -56,9 +58,67 @@
 (defgrv-expand "fsub" (a b) (grv "fadd" a (grv "xor" b (gx #x80000000))))
 (defgrv-expand "fmin2" (a b) (grv "select" (grv "flt" b a) b a))
 (defgrv-expand "fmax2" (a b) (grv "select" (grv "flt" a b) b a))
+
+(defun grvx-minmax (a b max)
+  "IEEE 754-2008 minNum (MAX 0) or maxNum (1) as the core's: a quiet NaN gives the other operand, a signaling NaN
+   or two NaNs the kit's quiet NaN; of two equal values the sign's -0 below +0 (their bits' or, their bits' and)"
+  (declare (type u32 a b max))
+  (flet ((nan (x) (grv "ult" (gx #x7F800000) (grv "and" x (gx #x7FFFFFFF))))
+         (quiet (x) (grv "ne" (grv "and" x (gx #x400000)) (gx 0))))
+    (let* ((an (nan a)) (bn (nan b))
+           (bad (grv "bor" (grv "band" an bn)
+                     (grv "bor" (grv "band" an (grv "bnot" (quiet a))) (grv "band" bn (grv "bnot" (quiet b))))))
+           (pick (if (= max 1) (grv "select" (grv "flt" a b) b a) (grv "select" (grv "flt" b a) b a)))
+           (same (grv "select" (grv "feq" a b) (if (= max 1) (grv "and" a b) (grv "or" a b)) pick)))
+      (declare (type u32 an bn bad pick same))
+      (grv "select" bad (gx #x7FC00000) (grv "select" an b (grv "select" bn a same))))))
+
+;; minNum and maxNum, for a host whose min and max differ on NaNs or zeros
+(defgrv-expand "fmin" (a b) (grvx-minmax a b 0))
+(defgrv-expand "fmax" (a b) (grvx-minmax a b 1))
 (defgrv-expand "fne" (a b) (grv "bor" (grv "flt" a b) (grv "flt" b a)))
 (defgrv-expand "ffract" (a) (grv "fsub" a (grv "ffloor" a)))
 (defgrv-expand "fquant16" (a) (grv "h2f" (grv "f2h" a)))
+
+;; binary16 to binary32, exact: a normal rebiased (127 - 15), a subnormal m * 2^-24 normalized by its leading bit
+;; p = 31 - clz(m) (the exponent p + 103), infinities kept, every NaN the kit's quiet NaN
+(defgrv-expand "h2f" (a)
+  (let* ((zero (gx 0))
+         (x (grv "and" a (gx #xFFFF)))
+         (s (grv "shl" (grv "and" x (gx #x8000)) (gx 16)))
+         (e (grv "and" (grv "shr" x (gx 10)) (gx 31)))
+         (m (grv "and" x (gx #x3FF)))
+         (norm (grv "or" (grv "shl" (grv "add" e (gx 112)) (gx 23)) (grv "shl" m (gx 13))))
+         (lz (grv "clz" m))
+         (sub (grv "or" (grv "shl" (grv "sub" (gx 134) lz) (gx 23))
+                   (grv "and" (grv "shl" m (grv "sub" lz (gx 8))) (gx #x7FFFFF))))
+         (finite (grv "select" (grv "eq" e zero) (grv "select" (grv "eq" m zero) zero sub) norm))
+         (special (grv "select" (grv "eq" m zero) (grv "or" s (gx #x7F800000)) (gx #x7FC00000))))
+    (declare (type u32 zero x s e m norm lz sub finite special))
+    (grv "select" (grv "eq" e (gx 31)) special (grv "or" s finite))))
+
+;; binary32 to binary16, to nearest, ties to even, in integers (a host that flushes binary32 subnormals gives the
+;; same: they all round to a zero): a normal half (biased exponent 113 to 142) keeps 10 of the 23 bits, a subnormal
+;; one (102 to 112) the whole significand shifted by 126 - e; a carry out of the significand moves the exponent, past
+;; the largest into infinity; 143 up overflows; every NaN the kit's quiet NaN, unsigned
+(defgrv-expand "f2h" (a)
+  (let* ((zero (gx 0)) (one (gx 1))
+         (s (grv "and" (grv "shr" a (gx 16)) (gx #x8000)))
+         (e (grv "and" (grv "shr" a (gx 23)) (gx 255)))
+         (m (grv "and" a (gx #x7FFFFF)))
+         (normal (grv "ule" (gx 113) e))
+         (sh (grv "sub" (gx 126) e))
+         (mf (grv "or" m (gx #x800000)))
+         (n (grv "select" normal (grv "or" (grv "shl" (grv "sub" e (gx 112)) (gx 10)) (grv "shr" m (gx 13)))
+                 (grv "shr" mf sh)))
+         (rem (grv "select" normal (grv "and" m (gx #x1FFF)) (grv "and" mf (grv "sub" (grv "shl" one sh) one))))
+         (half (grv "select" normal (gx #x1000) (grv "shl" one (grv "sub" sh one))))
+         (up (grv "bor" (grv "ult" half rem) (grv "band" (grv "eq" rem half) (grv "ne" (grv "and" n one) zero))))
+         (r1 (grv "add" n (grv "select" up one zero)))
+         (r2 (grv "select" (grv "ule" (gx 102) e) r1 zero))
+         (r3 (grv "select" (grv "ule" (gx 143) e) (gx #x7C00) r2)))
+    (declare (type u32 zero one s e m normal sh mf n rem half up r1 r2 r3))
+    (grv "select" (grv "band" (grv "eq" e (gx 255)) (grv "ne" m zero)) (gx #x7E00) (grv "or" s r3))))
 
 ;;; ---- integers
 
