@@ -1,37 +1,48 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ctil built by xcc (#967) lowers this tree's machine (ARGS, the kit.c command's own, with XSPE_SEARCH_CACHE=SEARCH) to
-# OUT/kit.c, which must be KITC, the build's kit.c that the build's ctil wrote, byte for byte; on a difference the
-# sizes and the first lines that differ are said. One worker and no run cache: a cached run would give the stored C
-# without lowering, and the workers' fork is the unix path that ctil by xcc leaves out (#967 item 8).
-# cmake -DCTIL=... -DKITC=... -DOUT=dir -DSEARCH=dir "-DARGS=..." -P ctilkit.cmake
-file(MAKE_DIRECTORY ${OUT})
+# ctil built by xcc (#967) lowers this tree's machine (ARGS, the kit.c command's own, with XSPE_SEARCH_CACHE=SEARCH and
+# CTIL_WORKERS=WORKERS) to OUT/kit.c, which must be KITC, the build's kit.c that the build's ctil wrote, byte for byte;
+# on a difference the sizes and the first lines that differ are said. It runs twice with a run cache of its own
+# (OUT/cache, emptied first): the first run lowers and keeps the run, the second gives it back from the cache, and
+# both must be KITC.
+# cmake -DCTIL=... -DKITC=... -DOUT=dir -DSEARCH=dir -DWORKERS=n "-DARGS=..." -P ctilkit.cmake
+file(REMOVE_RECURSE ${OUT}/cache)
+file(MAKE_DIRECTORY ${OUT}/cache)
 set(ENV{XSPE_SEARCH_CACHE} "${SEARCH}")
-unset(ENV{CTIL_WORKERS})
-execute_process(COMMAND ${CTIL} --emit ${OUT}/kit.c ${ARGS}
-    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
-if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "ctil by xcc ended with ${rc}:\n${out}${err}")
-endif()
-file(SIZE ${KITC} want)
-file(SIZE ${OUT}/kit.c got)
-execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${KITC} ${OUT}/kit.c RESULT_VARIABLE same)
-if(NOT same EQUAL 0)
-    file(STRINGS ${KITC} a)
-    file(STRINGS ${OUT}/kit.c b)
-    list(LENGTH a na)
-    list(LENGTH b nb)
-    set(i 0)
-    set(where "")
-    while(i LESS na AND i LESS nb)
-        list(GET a ${i} la)
-        list(GET b ${i} lb)
-        if(NOT la STREQUAL lb)
-            math(EXPR n "${i} + 1")
-            set(where "first difference at line ${n}:\n  build's: ${la}\n  xcc's:   ${lb}")
-            break()
-        endif()
-        math(EXPR i "${i} + 1")
-    endwhile()
-    message(FATAL_ERROR "${OUT}/kit.c (${got} bytes) differs from ${KITC} (${want} bytes); ${where}")
-endif()
-message(STATUS "ctil by xcc: ${got} bytes of kit C, the build's own")
+set(ENV{CTIL_WORKERS} "${WORKERS}")
+foreach(run lowered cached)
+    file(REMOVE ${OUT}/kit.c)
+    execute_process(COMMAND ${CTIL} --emit ${OUT}/kit.c --cache ${OUT}/cache ${ARGS}
+        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "ctil by xcc (${run} run) ended with ${rc}:\n${out}${err}")
+    endif()
+    # the run cache's own words (tools/ctil/src/runcache.c): kept by the first run, given back to the second
+    if(run STREQUAL "lowered" AND NOT "${out}${err}" MATCHES "this run is kept in the run cache")
+        message(FATAL_ERROR "ctil by xcc's first run kept nothing in the run cache ${OUT}/cache:\n${out}${err}")
+    elseif(run STREQUAL "cached" AND NOT "${out}${err}" MATCHES "the run cache had this run")
+        message(FATAL_ERROR "ctil by xcc's second run did not come from the run cache ${OUT}/cache:\n${out}${err}")
+    endif()
+    file(SIZE ${KITC} want)
+    file(SIZE ${OUT}/kit.c got)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${KITC} ${OUT}/kit.c RESULT_VARIABLE same)
+    if(NOT same EQUAL 0)
+        file(STRINGS ${KITC} a)
+        file(STRINGS ${OUT}/kit.c b)
+        list(LENGTH a na)
+        list(LENGTH b nb)
+        set(i 0)
+        set(where "")
+        while(i LESS na AND i LESS nb)
+            list(GET a ${i} la)
+            list(GET b ${i} lb)
+            if(NOT la STREQUAL lb)
+                math(EXPR n "${i} + 1")
+                set(where "first difference at line ${n}:\n  build's: ${la}\n  xcc's:   ${lb}")
+                break()
+            endif()
+            math(EXPR i "${i} + 1")
+        endwhile()
+        message(FATAL_ERROR "the ${run} run's ${OUT}/kit.c (${got} bytes) differs from ${KITC} (${want} bytes); ${where}")
+    endif()
+    message(STATUS "ctil by xcc, ${run}: ${got} bytes of kit C, the build's own")
+endforeach()

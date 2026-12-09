@@ -274,13 +274,17 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             endif()
         endforeach()
         set(cc_ctil_aot_lib)
-        foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c strtod.c math.c)
+        foreach(f start.c stdio.c scanf.c sys.c malloc.c string.c ctype.c stdlib.c strtod.c math.c)
             list(APPEND cc_ctil_aot_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
         endforeach()
         set(cc_ctil_aot_defs "CTIL_PRELUDE=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp\""
             "CTIL_CLSYMS=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp\"")
         if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
             list(APPEND cc_ctil_aot_defs NDEBUG)
+        endif()
+        # what the build's C compiler defines on a unix host, xcc does not: ctil's worker processes and run cache
+        if(UNIX)
+            list(APPEND cc_ctil_aot_defs __unix__)
         endif()
         set(cc_ctil_aot ${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil_aot)
         add_custom_command(OUTPUT ${cc_ctil_aot}
@@ -294,10 +298,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         list(APPEND cc_images ${cc_ctil_aot})
         add_test(NAME xcc_ctil_kit
             COMMAND ${CMAKE_COMMAND} -DCTIL=${cc_ctil_aot} -DKITC=${kit_c} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctil_kit
-                -DSEARCH=${xspe_search_cache}
+                -DSEARCH=${xspe_search_cache} -DWORKERS=${XSPE_CTIL_WORKERS}
                 "-DARGS=-R;${xspe_resolutes};--prefix;${XSPE_PREFIX};${kit_lisp};${XSPE_MAIN}"
                 -P ${cc_t}/ctilkit.cmake)
-        # ctil by xcc is slow yet (#967 item 4): the ps1 kit takes about 11 minutes here
+        # ctil by xcc is slow yet (#967 item 4): ten times clang's on the ps1 kit, its search cache warm or not
         set_tests_properties(xcc_ctil_kit PROPERTIES TIMEOUT 14400)
     endif()
     add_custom_target(xcc_run_images ALL DEPENDS ${cc_images})
