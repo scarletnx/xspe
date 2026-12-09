@@ -1609,6 +1609,11 @@ static const struct {
 	    "struct dirent { ino_t d_ino; off_t d_off; unsigned short d_reclen; "
 	    "unsigned char d_type; char d_name[256]; }; "
 	    "DIR *opendir(const char *p); struct dirent *readdir(DIR *d); int closedir(DIR *d);\n"},
+	/* prctl takes variable arguments; a call by name passes its five words in registers, where the host's
+	 * reads them, so it is declared with them (a variadic host call is refused with --native) */
+	{"sys/prctl.h",
+	    "int prctl(int o, unsigned long a, unsigned long b, unsigned long c, unsigned long d);\n"
+	    "#define PR_SET_PDEATHSIG 1\n"},
 	{"sys/wait.h",
 	    "#include <sys/types.h>\n"
 	    "pid_t wait(int *s); pid_t waitpid(pid_t p, int *s, int o);\n"
