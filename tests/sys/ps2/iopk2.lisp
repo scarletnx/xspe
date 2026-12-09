@@ -1,4 +1,4 @@
-;;;; iopk2.lisp - tests of the IOP kernel's dmacman, vblank, thfpool, modload, secrman, timrman, cdvdman and ioman.
+;;;; iopk2.lisp - tests of the IOP kernel's dmacman, vblank (its waits and handler lists), thfpool, modload, secrman, timrman, cdvdman and ioman.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each library's functions called as a module's import calls them (the
@@ -197,6 +197,8 @@
                       (jal ,(trap-of 6 23)) (sll 0 0 0)
                       (lui 8 6) (sw 2 #x1410 8) (lw 4 4 29) (sll 0 0 0) (sw 4 #x1408 8)
                       (lw 31 0 29) (sll 0 0 0) (jr 31) (addiu 29 29 8)))
+  (iop-mem-write32 #x61700 #xDEAD)
+  (check "sceCdTrayReq(check): 1, the tray not changed" (list (kcall 17 14 2 #x61700) (iop-ram #x61700)) '(1 0))
   (check "sceCdCallback: the old one, 0" (kcall 17 37 #x60100) 0)
   (check "sceCdRead(lsn, 2, buf): 1" (kcall 17 6 (iop-ram #x61600) 2 #x62000 0) 1)
   (check "its bytes: 0 1 2 3 ... 255 0" (list (ram-read8 (+ +iop-flat+ #x62000 3)) (ram-read8 (+ +iop-flat+ #x62000 256))) '(3 0))
@@ -231,6 +233,44 @@
     (iop-intc-raise 11) (iop-run 1000)
     (check "VBLANK end wakes no one waiting for the start" (iop-ram #x6140C) 3))
   (check "RegisterIntrHandler on line 0: the kernel's (KE_FOUND_HANDLER)" (kcall 6 4 0 0 #x60000 0) (wrap 32 -104))
+  ;; ---- vblank's handlers ([PS2SDK] vblank.c): each handler makes #x61A00 = #x61A00 * 10 + its argument, so the
+  ;; number tells the order of the calls; H1 and H2 return 1, H3 returns 0 (taken off after its call)
+  (flet ((handler (at ret)
+           (put-code at `((lui 8 6) (lw 9 #x1A00 8) (sll 0 0 0) (sll 10 9 3) (sll 9 9 1) (addu 9 9 10)
+                          (addu 9 9 4) (sw 9 #x1A00 8) (jr 31) (addiu 2 0 ,ret)))))
+    (handler #x60400 1) (handler #x60440 1) (handler #x60480 0))
+  (iop-put #x61A00 0)
+  (check "RegisterVblankHandler: H1 priority 64, H2 200, H3 64 (after H1), on the start"
+         (list (kcall 12 8 0 64 #x60400 1) (kcall 12 8 0 200 #x60440 2) (kcall 12 8 0 64 #x60480 3)) '(0 0 0))
+  (check "H1 again on the start: KE_FOUND_HANDLER" (kcall 12 8 0 10 #x60400 9) (wrap 32 -104))
+  (let ((w (iop-ram #x6140C)))
+    (iop-intc-raise 0) (iop-run 1000)
+    (check "the start calls H1, H3, vblank's own, H2: 1 3 2" (iop-ram #x61A00) 132)
+    (check "vblank's own readied the thread waiting for the start" (iop-ram #x6140C) (+ w 1))
+    (iop-intc-raise 0) (iop-run 1000)
+    (check "H3 returned 0: the next start calls H1, H2" (iop-ram #x61A00) 13212))
+  (check "WaitVblank in a VBLANK: no wait" (kcall 12 6) 0)
+  (check "ReleaseVblankHandler: H2 not on the end's list (KE_NOTFOUND_HANDLER), on the start's (0), then not"
+         (list (kcall 12 9 1 #x60440) (kcall 12 9 0 #x60440) (kcall 12 9 0 #x60440))
+         (list (wrap 32 -105) 0 (wrap 32 -105)))
+  (check "H3, taken off by its 0, is on no list" (kcall 12 9 0 #x60480) (wrap 32 -105))
+  (iop-put #x61A00 0)
+  (check "H2 on the end (edge 1)" (kcall 12 8 1 0 #x60440 2) 0)
+  (iop-intc-raise 11) (iop-run 1000)
+  (check "the end calls H2 alone" (iop-ram #x61A00) 2)
+  (check "WaitNonVblank after the end: no wait" (kcall 12 7) 0)
+  ;; 16 entries: vblank's own 2, H1, H2 and 12 more; then none
+  (check "12 more handlers on the end: each 0"
+         (loop for i below 12 collect (kcall 12 8 1 0 (+ #x60800 (* 4 i)) 0)) (make-list 12 :initial-element 0))
+  (check "the 17th: KE_NO_MEMORY" (kcall 12 8 1 0 #x60900 0) (wrap 32 -400))
+  (check "a release makes room again"
+         (list (kcall 12 9 1 #x60800) (kcall 12 8 1 0 #x60900 0)) '(0 0))
+  (dotimes (i 11) (kcall 12 9 1 (+ #x60804 (* 4 i))))
+  (kcall 12 9 1 #x60900)
+  (setq *iop-in-intr* 1)
+  (check "in an interrupt: register, release, wait answer KE_ILLEGAL_CONTEXT"
+         (list (kcall 12 8 0 1 #x60440 0) (kcall 12 9 0 #x60400) (kcall 12 6)) (make-list 3 :initial-element (wrap 32 -100)))
+  (setq *iop-in-intr* 0)
   nil)
 
 (iopk2-main)

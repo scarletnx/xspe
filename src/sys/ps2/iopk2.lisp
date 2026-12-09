@@ -15,10 +15,18 @@
 ;;;;   bit 28, USB at DPCR2 bit 24), DICR/DICR2; sceSetSliceDMA(ch, addr,
 ;;;;   size, count, dir): MADR addr & #xFFFFFF, BCR size | count << 16, CHCR
 ;;;;   dir | #x200 (and #x40000000 to memory); sceStartDMA sets CHCR's bit 24.
-;;;; - vblank (12): WaitVblankStart and WaitVblankEnd wait for the next
-;;;;   edge of the IOP's VBLANK lines (0 and 11), whose handlers are vblank's
-;;;;   own, intrman entries a module may release and take: vblank.c sets its
-;;;;   flag's bit at the edge and clears it at once.
+;;;; - vblank (12): an edge's handlers (0 the VBLANK start, line 0; 1
+;;;;   its end, line 11), RegisterVblankHandler's in the order of their
+;;;;   priorities, a new one after those of its priority, 16 entries for the
+;;;;   two of which vblank's own take 2 (priority 128); ReleaseVblankHandler.
+;;;;   At the edge, vblank's handler of the line calls each with its
+;;;;   argument, in the interrupt, and takes off a handler that returns 0;
+;;;;   vblank's own entry readies WaitVblankStart's and WaitVblank's threads
+;;;;   at the start, WaitVblankEnd's and WaitNonVblank's at the end
+;;;;   (vblank.c's event flag: the start and end bits set and cleared at
+;;;;   once, the VBLANK bit set from the start to the end and the non-VBLANK
+;;;;   bit from the end to the start). vblank's handlers are intrman entries
+;;;;   a module may release and take.
 ;;;; - thfpool (13): fixed-size block pools in sysmem memory (from the top
 ;;;;   with attribute #x200), their free blocks a ring in the blocks' first
 ;;;;   words, taken from the front and given back at the back.
@@ -115,24 +123,132 @@
 
 ;;; ---- vblank ----------------------------------------------------------------------------------
 
-(defun iop-vblank-intr (which)
-  "vblank's handler of the VBLANK start (WHICH 0) or end (1) line, at its trap: the threads waiting for it ready;
-   it returns 1, which keeps the line on"
-  (declare (type (unsigned-byte 32) which))
-  (loop for i from 1 below +iop-thr-max+ do
-    (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vblank+)
-               (= (aref *ithr-wid* i) which))
-      (iop-release i 0)))
-  (iop-set-gpr 2 1)
-  (mips-reset *iop* +iop-trap-return+)
+;; vblank's handler lists, as [PS2SDK] vblank.c keeps them: an edge's (0 the VBLANK start, 1 its end) in the order of
+;; their priorities, a new one after those of its priority; 16 entries for the two, two of them vblank's own (priority
+;; 128 each), which ready the threads waiting for the edge. An entry's function +vbl-own+ is vblank's own.
+(defconstant +vbl-max+ 16)
+(defconstant +vbl-own+ #xFFFFFFFF)
+(defconstant +iop-cont-vblank+ 10)        ; a module's handler, called by vblank's of a VBLANK line (iopcpu.lisp)
+(declaim (type (simple-array (unsigned-byte 32) (32)) *vbl-func* *vbl-arg* *vbl-prio*)
+         (type (simple-array (unsigned-byte 8) (2)) *vbl-n*)
+         (type (unsigned-byte 8) *vbl-edge* *vbl-pos* *vbl-level*))
+(defparameter *vbl-func* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)) ; edge * 16 + i
+(defparameter *vbl-arg* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *vbl-prio* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *vbl-n* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *vbl-edge* 0)                ; the edge whose list runs
+(defparameter *vbl-pos* 0)                 ; the entry of it being called
+(defparameter *vbl-level* 0)               ; 1 between a VBLANK's start and its end, 2 after its end, 0 before any
+
+(defun iop-vblank-reset ()
+  "vblank's start: each list holds vblank's own entry alone"
+  (dotimes (e 2)
+    (setf (aref *vbl-n* e) 1 (aref *vbl-func* (* e 16)) +vbl-own+ (aref *vbl-arg* (* e 16)) 0
+          (aref *vbl-prio* (* e 16)) 128))
+  (setq *vbl-edge* 0 *vbl-pos* 0 *vbl-level* 0)
   nil)
+
+(defun iop-vblank-find (edge func)
+  "the index in EDGE's list of the entry of FUNC, or 16"
+  (declare (type (unsigned-byte 32) edge func))
+  (let ((r 16))
+    (declare (type (unsigned-byte 32) r))
+    (dotimes (i (aref *vbl-n* edge) r)
+      (when (and (= r 16) (= (aref *vbl-func* (+ (* edge 16) i)) func)) (setq r i)))))
+
+(defun iop-vblank-remove (edge i)
+  "entry I of EDGE's list taken out, those after it moved up"
+  (declare (type (unsigned-byte 32) edge i))
+  (let ((b (* edge 16)) (n (aref *vbl-n* edge)))
+    (loop for j from i below (- n 1) do
+      (setf (aref *vbl-func* (+ b j)) (aref *vbl-func* (+ b j 1))
+            (aref *vbl-arg* (+ b j)) (aref *vbl-arg* (+ b j 1))
+            (aref *vbl-prio* (+ b j)) (aref *vbl-prio* (+ b j 1))))
+    (setf (aref *vbl-n* edge) (- n 1)))
+  nil)
+
+(defun iop-vblank-register (edge prio func arg)
+  "RegisterVblankHandler(edge, priority, handler, arg): 0, KE_ILLEGAL_CONTEXT in an interrupt, KE_NO_MEMORY with
+   the 16 entries taken, KE_FOUND_HANDLER with HANDLER already on the edge's list. An edge other than 0 is the end
+   (vblank.c's test); the priority compares signed"
+  (declare (type (unsigned-byte 32) edge prio func arg))
+  (let ((e (if (= edge 0) 0 1)))
+    (cond ((= *iop-in-intr* 1) (wrap 32 +ke-illegal-context+))
+          ((>= (+ (aref *vbl-n* 0) (aref *vbl-n* 1)) +vbl-max+) (wrap 32 +ke-no-memory+))
+          ((< (iop-vblank-find e func) 16) (wrap 32 +ke-found-handler+))
+          (t (let* ((b (* e 16)) (n (aref *vbl-n* e)) (at n))
+               (declare (type (unsigned-byte 32) b n at))
+               ;; before the first entry of a greater priority
+               (dotimes (i n)
+                 (when (and (= at n) (< (sext 32 prio) (sext 32 (aref *vbl-prio* (+ b i))))) (setq at i)))
+               (dotimes (d (- n at))           ; those from AT move down one, the last first
+                 (let ((j (- n d)))
+                   (declare (type (unsigned-byte 32) j))
+                   (setf (aref *vbl-func* (+ b j)) (aref *vbl-func* (+ b j -1))
+                         (aref *vbl-arg* (+ b j)) (aref *vbl-arg* (+ b j -1))
+                         (aref *vbl-prio* (+ b j)) (aref *vbl-prio* (+ b j -1)))))
+               (setf (aref *vbl-func* (+ b at)) func (aref *vbl-arg* (+ b at)) arg (aref *vbl-prio* (+ b at)) prio
+                     (aref *vbl-n* e) (+ n 1))
+               0)))))
+
+(defun iop-vblank-release (edge func)
+  "ReleaseVblankHandler(edge, handler): 0, KE_ILLEGAL_CONTEXT in an interrupt, KE_NOTFOUND_HANDLER with HANDLER
+   not on the edge's list"
+  (declare (type (unsigned-byte 32) edge func))
+  (let* ((e (if (= edge 0) 0 1)) (i (iop-vblank-find e func)))
+    (cond ((= *iop-in-intr* 1) (wrap 32 +ke-illegal-context+))
+          ((or (= i 16) (= func +vbl-own+)) (wrap 32 +ke-notfound-handler+))
+          (t (iop-vblank-remove e i) 0))))
+
+(defun iop-vblank-step ()
+  "the entries of *VBL-EDGE*'s list from *VBL-POS*: vblank's own readies the threads waiting for the edge, a
+   module's is called with its argument (IOP-VBLANK-RETURNED goes on); after the last, vblank's handler returns 1,
+   which keeps the line on"
+  (let ((e *vbl-edge*))
+    (loop
+      (when (>= *vbl-pos* (aref *vbl-n* e))
+        (iop-set-gpr 2 1)
+        (mips-reset *iop* +iop-trap-return+)
+        (return))
+      (let ((k (+ (* e 16) *vbl-pos*)))
+        (if (= (aref *vbl-func* k) +vbl-own+)
+            (progn
+              ;; WaitVblankStart and WaitVblank (wait 0) at the start, WaitVblankEnd and WaitNonVblank (1) at the end
+              (loop for i from 1 below +iop-thr-max+ do
+                (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vblank+)
+                           (= (aref *ithr-wid* i) e))
+                  (iop-release i 0)))
+              (setq *vbl-level* (+ e 1) *vbl-pos* (+ *vbl-pos* 1)))
+            (progn
+              (iop-call-guest (aref *vbl-func* k) (aref *vbl-arg* k) 0 0 +iop-cont-vblank+)
+              (return))))))
+  nil)
+
+(defun iop-vblank-intr (which)
+  "vblank's handler of the VBLANK start (WHICH 0) or end (1) line, at its trap: the edge's list runs. The first
+   start's setting of the system status flag's bit #x200 is not modelled: the HLE has no such flag"
+  (declare (type (unsigned-byte 32) which))
+  (setq *vbl-edge* which *vbl-pos* 0)
+  (iop-vblank-step))
+
+(defun iop-vblank-returned (v)
+  "a module's handler returned V: 0 takes it off its list, as vblank.c does; then the next entry"
+  (declare (type (unsigned-byte 32) v))
+  (if (= v 0)
+      (iop-vblank-remove *vbl-edge* *vbl-pos*)
+      (setq *vbl-pos* (+ *vbl-pos* 1)))
+  (iop-vblank-step))
 
 (defun iop-vblank (fn)
   (declare (type (unsigned-byte 16) fn))
   (case fn
-    ((4 5) (if (= *iop-in-intr* 1)                                             ; WaitVblankStart, WaitVblankEnd
-               (iop-return (wrap 32 +ke-illegal-context+))
-               (iop-wait +tsw-vblank+ (- fn 4) 0)))
+    ((4 5 6 7)                       ; WaitVblankStart, WaitVblankEnd, WaitVblank, WaitNonVblank
+     (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))
+           ;; WaitVblank in a VBLANK, WaitNonVblank after one: its event flag's bit is set, no wait
+           ((or (and (= fn 6) (= *vbl-level* 1)) (and (= fn 7) (= *vbl-level* 2))) (iop-return 0))
+           (t (iop-wait +tsw-vblank+ (if (or (= fn 4) (= fn 6)) 0 1) 0))))
+    (8 (iop-return (iop-vblank-register (iop-gpr 4) (iop-gpr 5) (iop-gpr 6) (iop-gpr 7))))
+    (9 (iop-return (iop-vblank-release (iop-gpr 4) (iop-gpr 5))))
     (t (iop-not-there "vblank" fn)))
   nil)
 
@@ -693,6 +809,9 @@
                 (iop-return 0))))
       (12 (iop-return *disc-type*))                                             ; sceCdGetDiskType
       (13 (iop-return 2))                                                       ; sceCdDiskReady: ready
+      ;; sceCdTrayReq(param, traychk): a check (2) gives "not changed" (0: the disc stays in, no tray here,
+      ;; cdvdman.c's mediactl); open (0) and close (1) answer done, the disc still in (unverified)
+      (14 (when (= a0 2) (iop-mem-write32 a1 0)) (iop-return 1))
       ((15 39) (iop-return 1))                                                  ; sceCdStop, sceCdBreak
       (24 (iop-cd-clock a0) (iop-return 1))                                     ; sceCdReadClock
       (28 (iop-return #x0A))                                                    ; sceCdStatus: paused, spinning

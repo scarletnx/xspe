@@ -62,6 +62,7 @@ ok StopHardTimer of a stopped one: -156
 ok FreeHardTimer, then the id unknown
 ok then counter 4 is taken again
 ok sceCdSearchFile: found, its size
+ok sceCdTrayReq(check): 1, the tray not changed
 ok sceCdCallback: the old one, 0
 ok sceCdRead(lsn, 2, buf): 1
 ok its bytes: 0 1 2 3 ... 255 0
@@ -77,4 +78,19 @@ ok the thread waits for VBLANK
 ok three VBLANK starts, three wakes
 ok VBLANK end wakes no one waiting for the start
 ok RegisterIntrHandler on line 0: the kernel's (KE_FOUND_HANDLER)
+ok RegisterVblankHandler: H1 priority 64, H2 200, H3 64 (after H1), on the start
+ok H1 again on the start: KE_FOUND_HANDLER
+ok the start calls H1, H3, vblank's own, H2: 1 3 2
+ok vblank's own readied the thread waiting for the start
+ok H3 returned 0: the next start calls H1, H2
+ok WaitVblank in a VBLANK: no wait
+ok ReleaseVblankHandler: H2 not on the end's list (KE_NOTFOUND_HANDLER), on the start's (0), then not
+ok H3, taken off by its 0, is on no list
+ok H2 on the end (edge 1)
+ok the end calls H2 alone
+ok WaitNonVblank after the end: no wait
+ok 12 more handlers on the end: each 0
+ok the 17th: KE_NO_MEMORY
+ok a release makes room again
+ok in an interrupt: register, release, wait answer KE_ILLEGAL_CONTEXT
 [exit 0]

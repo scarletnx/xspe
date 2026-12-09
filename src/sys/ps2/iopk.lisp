@@ -157,6 +157,7 @@
   (iop-lib-add #x736D6874 #x00786267 #x0101 0 0 19)         ; thmsgbx (iopthr.lisp)
   (iop-lib-add #x70766874 #x006C6F6F #x0101 0 0 20)         ; thvpool (iopk2.lisp)
   (iop-timrman-reset)
+  (iop-vblank-reset)
   (dotimes (k 32) (setf (aref *fpl-used* k) 0 (aref *vpl-used* k) 0))
   (setq *cd-callback* 0 *cd-cmdfunc* 0 *iodrvs* 0 *ioman-refused* 0)
   ;; cdvdman's handler holds the CDVD line, enabled

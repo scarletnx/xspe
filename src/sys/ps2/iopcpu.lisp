@@ -312,6 +312,7 @@
 (defconstant +iop-cont-dmach+ 7)         ; a DMA channel's handler, called by intrman's of the DMA line (iopk.lisp)
 (defconstant +iop-cont-sifcmd+ 8)        ; a module's SIF command handler, called by sifcmd's (iopsif.lisp)
 (defconstant +iop-cont-sifdma+ 9)        ; sceSifSetDmaIntr's function, called by sifman's (iopsif.lisp)
+;; 10: a module's VBLANK handler, called by vblank's of a VBLANK line (iopk2.lisp's +IOP-CONT-VBLANK+)
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
          (type (unsigned-byte 8) *iop-cont-depth* *iop-halt* *iop-idle* *iop-intr-idle*)
          (type (unsigned-byte 32) *iop-result*))
@@ -455,6 +456,7 @@
           (7 (iop-dma-handler-returned (iop-gpr 2)))
           (8 (iop-sifcmd-intr-end))
           (9 (iop-sifman-intr))
+          (10 (iop-vblank-returned (iop-gpr 2)))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 
