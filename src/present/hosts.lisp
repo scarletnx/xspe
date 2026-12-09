@@ -105,8 +105,13 @@
 (defhost host-vkp-put8 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put16 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put32 ((offset u32) (value u32)) nil nil)
+;; COUNT words of WORDS from word FROM into the upload buffer at OFFSET: a block of a shader's parameters
+;; or its bulk data in one call, not a call each word (nothing when FROM + COUNT is past the 256 words)
+(defhost host-vkp-put-words ((offset u32) (words (simple-array (unsigned-byte 32) (256))) (from u32) (count u32)) nil
+  (declare (ignore words))
+  nil)
 ;; the upload buffer is the host's: nothing of the description reads it back
-(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32)
+(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put-words)
 
 ;; the frame's command buffer, recording (waits for the last frame first)
 (defhost host-vkp-frame-begin () u64

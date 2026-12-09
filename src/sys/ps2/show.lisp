@@ -279,7 +279,7 @@
        " left to the CPU (" (udec (gsvk:gsvk-declined-sampling)) " sample pages they write, " (udec (gsvk:gsvk-declined-targets))
        " write FRAME and ZBUF on a shared page, " (udec (gsvk:gsvk-declined-psm)) " name a PSM with no format), "
        (udec (gsvk:gsvk-dispatches))
-       " dispatches, " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
+       " dispatches (" (udec (gsvk:gsvk-clut-copies)) " CLUTs copied for them), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
        " transfers left to the CPU's copy (their pixels may share words), " (udec (gsvk:gsvk-uploaded-pages))
        " pages uploaded from it, " (udec *gs-pulls*) " reads back")
   nil)

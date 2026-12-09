@@ -32,7 +32,7 @@
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1 #:gsvk-drawn-fbp #:gsvk-drawn-fbw
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
            #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-read #:gsvk-word
-           #:gsvk-dispatches #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined))
+           #:gsvk-dispatches #:gsvk-clut-copies #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined))
 
 (in-package :gsvk)
 
@@ -552,11 +552,16 @@
   (decl-tex 0 :type u64) (decl-fz 0 :type u64) (decl-psm 0 :type u64)  ; declined: by sampling, FRAME/ZBUF, PSM
   (tu0 0 :type u32) (tv0 0 :type u32) (tu1 0 :type u32) (tv1 0 :type u32)  ; the texels it may sample
   (ru0 0 :type s32) (rv0 0 :type s32) (ru1 0 :type s32) (rv1 0 :type s32)  ; their coordinates' range, gathered
-  ;; the primitive's parameters and CLUT, written here and copied into a block a dispatch (a primitive drawn
-  ;; in bands of rows is several dispatches of one set of them); banded 1: draw it so
+  ;; the primitive's parameters, written here and copied into a block a dispatch (a primitive drawn in bands
+  ;; of rows is several dispatches of one set of them); banded 1: draw it so
   (sh (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (256)))
+  (banded 0 :type u8) (bands 0 :type u64)
+  ;; the CLUT the primitives read (clut-on 1: this one does), and its copy in the upload space: the block it
+  ;; follows (#xFFFFFFFF: none, or the CLUT changed since) and the space's count of new beginnings then
+  ;; (PRESENT-RASTER-DATA-KEPT); a block takes the copy while it is there, so a CLUT goes up once a change
+  ;; (and once a frame or a chunk of the space), not once a dispatch
   (shc (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (256)))
-  (clut-on 0 :type u8) (banded 0 :type u8) (bands 0 :type u64)
+  (clut-on 0 :type u8) (clut-at #xFFFFFFFF :type u32) (clut-uploads 0 :type u32) (clut-copies 0 :type u64)
   ;; what the device last drew on each page: 0 32- or 24-bit colours, 1 16-bit colours, 2 32- or 24-bit depths,
   ;; 3 16-bit depths (a check's near words are counted by it)
   (page-kind (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -605,6 +610,7 @@
           ((= (host-vkp-shader-int64) 0) -1)
           ((/= (present-raster-memory 1024 1024 32) 0) -2)
           (t
+           (setf (gv-clut-at v) #xFFFFFFFF)            ; no copy of a CLUT in this presenter's space yet
            (gsvk-xfer-shader)
            (setf (gv-xfer v) (built "transfer"))
            (gsvk-picture-shader)
@@ -621,6 +627,7 @@
 
 (defun gsvk-open-p () (= (gv-open *gv*) 1))
 (defun gsvk-dispatches () (gv-dispatches *gv*))
+(defun gsvk-clut-copies () (gv-clut-copies *gv*))
 (defun gsvk-uploaded-pages () (gv-uploaded *gv*))
 (defun gsvk-xfer-pixels () (gv-xfer-pixels *gv*))
 (defun gsvk-xfer-declined () (gv-declined *gv*))
@@ -1080,8 +1087,12 @@
           (setq dimx-lo (logior dimx-lo (ash (logand (gfx-ref g dither-matrix k value) 7) (* 4 k)))
                 dimx-hi (logior dimx-hi (ash (logand (gfx-ref g dither-matrix (+ k 8) value) 7) (* 4 k)))))
         (setf (gv-clut-on v) (if (and (= tme 1) (= indexed 1)) 1 0))
+        ;; a CLUT that differs from the one copied: copied again at the next dispatch
         (when (= (gv-clut-on v) 1)
-          (dotimes (i 256) (setf (aref (gv-shc v) i) (gfx-ref g clut i value))))
+          (dotimes (i 256)
+            (let ((c (gfx-ref g clut i value)))
+              (unless (= c (aref (gv-shc v) i))
+                (setf (aref (gv-shc v) i) c (gv-clut-at v) #xFFFFFFFF)))))
         (pv! at :gd-fbp fbp) (pv! at :gd-fbw fbw) (pv! at :gd-fkind (gs-psm-kind fpsm)) (pv! at :gd-fs (gs-psm-s fpsm))
         (pv! at :gd-fpsm fpsm) (pv! at :gd-fbmsk (lognot (gfx-ref g blend 0 write-bits)))
         (pv! at :gd-zbp zbp) (pv! at :gd-zkind (gs-psm-kind zpsm)) (pv! at :gd-zs (gs-psm-s zpsm)) (pv! at :gd-zpsm zpsm)
@@ -1334,16 +1345,33 @@
   (setf (gv-drawn v) (+ (gv-drawn v) 1))
   1)
 
+(defun clut-block (v)
+  "a block with room for the CLUT, the CLUT copied after it -> the block's offset, or #xFFFFFFFF (said)"
+  (declare (type gsvk v))
+  (let ((b (present-raster-block-data 1024)))
+    (unless (= b #xFFFFFFFF)
+      (host-vkp-put-words (+ b 1024) (gv-shc v) 0 256)
+      (setf (gv-clut-at v) b (gv-clut-uploads v) (present-raster-uploads)
+            (gv-clut-copies v) (+ (gv-clut-copies v) 1)))
+    b))
+
 (defun dispatch (v pipeline at w h)
-  "PIPELINE over W x H invocations with a block of the primitive's parameters (and its CLUT) -> 1, or 0 when
-   the upload space has no room (said by PRESENT-RASTER-BLOCK-DATA)"
+  "PIPELINE over W x H invocations with a block of the primitive's parameters -> 1, or 0 when the upload
+   space has no room (said by PRESENT-RASTER-BLOCK-DATA). A primitive with a CLUT reads its copy: the one
+   kept in the space when the block can reach it, else a copy made after this block"
   (declare (type gsvk v) (type u64 pipeline) (type u32 at w h) (ignorable at))
-  (let ((b (present-raster-block-data 1024)) (sh (gv-sh v)))
+  (let* ((sh (gv-sh v)) (clut (gv-clut-on v))
+         (b (if (and (= clut 1) (= (present-raster-data-kept (gv-clut-at v) (gv-clut-uploads v) #xFFFFFFFF) 0))
+                (clut-block v)
+                (present-raster-block-data 0))))
+    (declare (type u32 b))
     (when (= b #xFFFFFFFF) (return-from dispatch 0))
-    (setf (aref sh (sx-param-index :gd-clut)) (present-raster-data-word b))
-    (loop for i from 5 to (sx-param-index :pv-th16) do (host-vkp-put32 (+ b (* 4 i)) (aref sh i)))
-    (when (= (gv-clut-on v) 1)
-      (dotimes (i 256) (host-vkp-put32 (+ b 1024 (* 4 i)) (aref (gv-shc v) i))))
+    ;; the block began a frame or a chunk the copy is not in (the block is left unused): a copy again
+    (when (and (= clut 1) (= (present-raster-data-kept (gv-clut-at v) (gv-clut-uploads v) b) 0))
+      (setq b (clut-block v))
+      (when (= b #xFFFFFFFF) (return-from dispatch 0)))
+    (setf (aref sh (sx-param-index :gd-clut)) (if (= clut 1) (present-raster-data-word (gv-clut-at v)) 0))
+    (host-vkp-put-words (+ b 20) sh 5 (- (sx-param-index :pv-th16) 4))
     (present-raster-dispatch pipeline b w h)
     (setf (gv-dispatches v) (+ (gv-dispatches v) 1)))
   1)

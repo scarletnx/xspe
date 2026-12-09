@@ -1943,6 +1943,17 @@ void CTIL_N(host_vkp_put32)(uint32_t offset, uint32_t value)
 		memcpy(q, &value, 4);
 }
 
+/* COUNT of the 256 WORDS from word FROM at OFFSET: a parameter block or its bulk data in one copy */
+void CTIL_N(host_vkp_put_words)(uint32_t offset, const uint32_t *words, uint32_t from, uint32_t count)
+{
+	uint8_t *q;
+	if (from > 256 || count > 256 - from)
+		return;
+	q = up_at(offset, count * 4);
+	if (q)
+		memcpy(q, words + from, (size_t)count * 4);
+}
+
 /* ---- frames --------------------------------------------------------------------------------- */
 
 uint64_t CTIL_N(host_vkp_frame_begin)(void)

@@ -318,7 +318,8 @@
 (defun present-raster-block-data (bytes)
   "a parameter block followed by BYTES of data in the same chunk of the upload buffer, within the range
    a shader reaches (HOST-VKP-RASTER-DATA-RANGE) -> the block's offset (data at 1024 bytes past it:
-   PRESENT-RASTER-DATA-WORD), or #xFFFFFFFF when BYTES are more than that range holds (said)"
+   PRESENT-RASTER-DATA-WORD), or #xFFFFFFFF when BYTES are more than that range holds (said). BYTES 0: the
+   block alone, +RASTER-PARAM-BYTES+ of the space as RASTER-BLOCK's (its binding's 1024 bytes in the chunk)"
   (declare (type u32 bytes))
   (let* ((p *present*) (need (+ 1024 bytes +raster-param-bytes+))
          (range (min (pr-upload-chunk p) (host-vkp-raster-data-range))))
@@ -337,13 +338,27 @@
             (present-upload-chunk-at p (pr-upload-size p))
             (progn (present-flush p) (present-frame p)))
         (setq at (logand (+ (pr-upload p) (- +raster-param-bytes+ 1)) (lognot (- +raster-param-bytes+ 1)))))
-      (setf (pr-upload p) (+ at 1024 bytes))
+      (setf (pr-upload p) (if (= bytes 0) (+ at +raster-param-bytes+) (+ at 1024 bytes)))
       at)))
 
 (defun present-raster-data-word (at)
   "the index, among the words of its chunk (a shader's (UP K)), of the first data word of the block at AT"
   (declare (type u32 at))
   (floor (present-upload-local *present* (+ at 1024)) 4))
+
+(defun present-raster-data-kept (at uploads block)
+  "1 when the data of the block at AT (PRESENT-RASTER-BLOCK-DATA), written while the upload space's count
+   PR-UPLOADS was UPLOADS, is still there for a shader that has the block at BLOCK (#xFFFFFFFF: the next
+   block, at the space's next offset), else 0: no frame has begun since (a frame begins its slot's space
+   again) and BLOCK is in AT's chunk, the shader's (UP K)"
+  (declare (type u32 at uploads block))
+  (let* ((p *present*) (chunk (max 1 (pr-upload-chunk p))) (b (if (= block #xFFFFFFFF) (pr-upload p) block)))
+    (if (and (/= at #xFFFFFFFF) (/= (pr-cb p) 0) (= uploads (pr-uploads p)) (= (floor at chunk) (floor b chunk)))
+        1 0)))
+
+(defun present-raster-uploads ()
+  "the upload space's count of new beginnings (PR-UPLOADS), for PRESENT-RASTER-DATA-KEPT"
+  (pr-uploads *present*))
 
 (defun present-raster-block ()
   "the next parameter block in the upload buffer -> its offset (RASTER-BLOCK)"

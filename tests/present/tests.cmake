@@ -275,6 +275,16 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${present_t}/gsraster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsraster -DVALIDATE=ON
             -P ${present_t}/gpu.cmake)
     set_tests_properties(present_gsraster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # the GS's CLUT on the device (gsclut.lisp): sprites sharing a CLUT take a copy of it, made once a change
+    # (and once a frame), not 1 KiB of it each dispatch; the upload space's bytes and the copies counted, the
+    # memory equal to the reference's
+    add_test(NAME present_gsclut
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_GSVK};${present_t}/gsclut.lisp"
+            -DEXPECTED=${present_t}/gsclut.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsclut -DVALIDATE=ON
+            -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_gsclut PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # GX's draws through the pair GX -> Vulkan, each compared with the reference rasterizer's (--raster-check 1:
     # "raster check copy C: EFB equal") and the pixel the CPU then reads (gxgpu.lisp); in a build with GX
     if(XSPE_ISEL_GXVK)

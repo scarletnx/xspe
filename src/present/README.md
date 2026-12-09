@@ -273,10 +273,12 @@ The shaders are built once at `present-raster-open` with `sx`
 (`sx.lisp`): integer forms whose operations become SPIR-V instructions.
 Their parameters are blocks of the upload buffer (`define-sx-params`
 names the words), bound at a dynamic offset. Bulk data (a transfer's words,
-a CLUT) follows its block in the same chunk (`present-raster-block-data`),
-which a shader reads as `(up k)`: binding 3 is the whole chunk, or its first
-maxStorageBufferRange bytes when the device's range is less (lavapipe: 128
-MiB of 256). Values are i32 or i64 (`(i64 x)`, `(u64 x)`, `(i32 x)`; an
+a CLUT) follows its block in the same chunk (`present-raster-block-data`;
+a block with no data takes 512 bytes). Later blocks of the chunk can use it
+too while no frame has begun (`present-raster-data-kept`: the GS's CLUT is
+copied once a change, not once a dispatch). A shader reads it as `(up k)`:
+binding 3 is the whole chunk, or its first maxStorageBufferRange bytes
+when the device's range is less (lavapipe: 128 MiB of 256). Values are i32 or i64 (`(i64 x)`, `(u64 x)`, `(i32 x)`; an
 operation on both is an i64), so a form computes what Lisp computes on the
 same integers; the 64-bit type and capability are declared at their first
 use, on a device with shaderInt64 (`host-vkp-shader-int64`), and a module

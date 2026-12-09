@@ -38,7 +38,7 @@
     #:present-raster-want-w #:present-raster-want-h
     #:rs-skipped #:rs-dispatches
     #:present-raster-memory #:present-raster-module-pipeline #:present-raster-block #:present-raster-block-data
-    #:present-raster-data-word #:present-raster-dispatch #:rs-bits #:present-raster-output
+    #:present-raster-data-word #:present-raster-data-kept #:present-raster-uploads #:present-raster-dispatch #:rs-bits #:present-raster-output
     ;; integer shader expressions (sx.lisp), for a GPU's pair that writes its own shaders
     #:sx #:define-sx #:define-sx-params #:sx-param-index #:param #:up #:i64 #:i32 #:shl #:shr #:lsr #:clamp
     #:bits-f32 #:f+ #:f- #:f* #:f/ #:f< #:f<= #:f> #:f>= #:f= #:fmax #:fabs #:ffloor #:floor-i32
@@ -51,7 +51,7 @@
     #:host-vkp-image #:host-vkp-image-view #:host-vkp-upload-buffer #:host-vkp-upload-size #:host-vkp-upload-chunk
     #:host-vkp-in-flight
     #:host-vkp-read-barrier
-    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-frame-begin #:host-vkp-pass-barrier
+    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put-words #:host-vkp-frame-begin #:host-vkp-pass-barrier
     #:host-vkp-frame-end #:host-vkp-pixel #:host-vkp-dump #:host-vkp-texture #:host-vkp-image-free
     #:host-vkp-image-handle #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-put-guest #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices
     #:host-vkp-read-image #:host-vkp-wait #:host-vkp-get-guest #:host-vkp-get #:host-vkp-bind-programs #:host-vkp-bind-gcn
