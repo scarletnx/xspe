@@ -26,6 +26,8 @@
     ;; the formats (format.lisp)
     #:adreno-format #:adreno-vertex-format #:adreno-format-rows #:adreno-formats-not-described
     #:adreno-format-parse #:adreno-swap-channels
+    ;; the UBWC layout (ubwc.lisp)
+    #:ubwc-cpp-p #:ubwc-flag-pitch #:ubwc-flag-rows #:ubwc-flag-size #:ubwc-pitch #:ubwc-rows #:ubwc-size
     ;; the graphics host (host.lisp)
     #:a6xx #:make-a6xx #:a6xx-regs #:a6xx-gfx #:a6xx-draws #:a6xx-indices #:a6xx-unknown #:a6xx-bad
     #:defa6xx #:a6xx-apply #:a6xx-cp-run #:a6xx-sems #:a6xx-state-value #:a6xx-dynamic-place-p #:adreno->gfx #:adreno-packet-field
