@@ -1,0 +1,8 @@
+mkdir /dev_hdd0/x: -8
+again: -8
+kit: fs: the root /dev/null/xspe-root cannot be made: Not a directory
+kit: fs: /dev/null/xspe-root/dev_hdd0 (/dev_hdd0) cannot be made: Not a directory
+kit: fs: /dev/null/xspe-root/dev_hdd1 (/dev_hdd1) cannot be made: Not a directory
+kit: fs: /dev/null/xspe-root/dev_usb000 (/dev_usb000) cannot be made: Not a directory
+kit: fs: /dev/null/xspe-root/dev_bdvd (/dev_bdvd) cannot be made: Not a directory
+kit: fs: /dev/null/xspe-root/app_home (/app_home) cannot be made: Not a directory
