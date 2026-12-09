@@ -11,7 +11,8 @@ foreach(m a610 a830)
     set(XSPE_ADRENO_${M} ${adreno_src}/package.lisp ${adreno_src}/model/${m}.lisp ${adreno_src}/defregs.lisp
         ${adreno_src}/gen/regs.lisp ${adreno_src}/defir3.lisp ${adreno_src}/gen/ir3.lisp ${adreno_src}/pm4.lisp
         ${adreno_src}/ir3.lisp ${adreno_src}/alu.lisp ${adreno_src}/format.lisp ${adreno_src}/ubwc.lisp ${adreno_src}/host.lisp
-        ${adreno_src}/kmd.lisp ${adreno_src}/wait.lisp ${adreno_src}/present.lisp ${adreno_src}/compute.lisp)
+        ${adreno_src}/kmd.lisp ${adreno_src}/wait.lisp ${adreno_src}/present.lisp ${adreno_src}/compute.lisp
+        ${adreno_src}/draw.lisp)
     xspe_eval_test(adreno_tables_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/tables.lisp)
     xspe_eval_test(adreno_ir3_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/ir3.lisp)
     xspe_eval_test(adreno_host_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ADRENO}
@@ -76,6 +77,18 @@ foreach(m a610 a830)
         DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/computerun.lisp
         COMMENT "the raw compute dispatch's device run's C for the ${m} model")
     add_custom_target(adreno_computerun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_computerun_${m}.c)
+    # the raw draw (draw.lisp) against turnip's own (its capture's 282 or 236 registers), and its bary.f
+    xspe_eval_test(adreno_draw_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/csprog.lisp ${adreno_t}/drawprog.lisp
+        ${adreno_t}/tudraw-${m}.lisp ${adreno_t}/draw.lisp)
+    # the raw draw (draw.lisp): a target-wide quad through KGSL, our programs (drawprog.lisp), every pixel checked
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawrun_${m}.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawrun_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
+            ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/drawprog.lisp
+            ${adreno_t}/drawrun.lisp
+        DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/drawprog.lisp
+            ${adreno_t}/drawrun.lisp
+        COMMENT "the raw draw's device run's C for the ${m} model")
+    add_custom_target(adreno_drawrun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawrun_${m}.c)
     # grv on the Adreno (src/isel/grvadreno.lisp): its plans on the model's ir3 forms (src/isel/grvrules.lisp, proved
     # by SAT), written once a build as a kit's would be; the shared kernels (tests/grv/kernels.lisp) through it, run
     # on the guest Adreno (src/isa/adreno/ir3exec.lisp); and on a device (adreno_grvkdev_${m}: README.md)

@@ -1,0 +1,17 @@
+(rpt3)bary.f (ei)r1.x, (r)0, r0.x: turnip's word
+RB_MRT[0].BUF_INFO: ours 30, turnip's 330
+VPC_VARYING_LM_TRANSFER_CNTL[0].DISABLE: ours FFFFFFF0, turnip's FFFFFFC0
+VPC_VS_CNTL: ours FF0408, turnip's FF060A
+VPC_PS_CNTL: ours FF01FF04, turnip's FF01FF06
+PC_VS_CNTL: ours 8, turnip's A
+SP_VS_CNTL_0: ours 100100, turnip's 100180
+SP_VS_OUTPUT_CNTL: ours 2, turnip's 3
+SP_VS_OUTPUT[0].REG: ours F000F04, turnip's 3080F04
+SP_VS_OUTPUT[0x1].REG: ours unwritten, turnip's F00
+SP_VS_VPC_DEST[0].REG: ours 400, turnip's 60400
+SP_PS_CNTL_0: ours 85400100, turnip's 85400180
+SP_PS_OUTPUT[0].REG: ours 4, turnip's 0
+SP_VS_CONST_CONFIG: ours 100, turnip's 102
+SP_UPDATE_CNTL: ours 7FE00, turnip's 7C000
+draw: 649 dwords; 222 of turnip's 236 registers the same, 14 differ
+[exit 0]
