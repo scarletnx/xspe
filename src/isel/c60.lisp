@@ -19,28 +19,14 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(c60-insn-result c60-host c60-tiles))
-
-  (defun c60-insn-result (insn)
-    "-> the key of INSN's one write ((:reg f) of the X file, or (:effect
-     mem-write)), its value and no traps; nil when it writes anything else
-     or reads other state"
-    (let ((w (guest-writes insn (guest-assumptions insn))))
-      (when (and (listp w) (= (length w) 1) (consp (car w)) (consp (caar w)))
-        (let ((key (car (first w))) (e (cdr (first w))))
-          (when (and (not (eq e :unknown)) (not (reads-other-state-p e))
-                     (or (and (eq (car key) :reg) (symbolp (second key)))
-                         (and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))))
-            (values key e nil nil))))))
+  (export '(c60-host c60-tiles))
 
   (defvar *c60-tiles* (make-hash-table :test 'eq) "a model's ISA -> its tiles")
 
   (defun c60-tiles (isa)
+    "the tiles of model ISA: each instruction with one result (INSN-TILE: an X, A or B register, or a store)"
     (or (gethash isa *c60-tiles*)
-        (setf (gethash isa *c60-tiles*)
-              (loop for i in (isa-insn-list isa)
-                    for tl = (insn-tile i #'c60-insn-result)
-                    when tl collect tl))))
+        (setf (gethash isa *c60-tiles*) (remove nil (mapcar #'insn-tile (isa-insn-list isa))))))
 
   (defun c60-tile-cost (isa)
     (let ((m (intern (symbol-name isa) :keyword)))

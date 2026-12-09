@@ -382,7 +382,9 @@
                            (funcall *plan-cost* lp kind)
                            (if *leaf-cost* (funcall *leaf-cost* expr kind) 0))
                   best-plan lp)))
-        (when (and (consp kind) (null best)) ; an immediate that does not fit
+        ;; an immediate that does not fit; a register of an operand file (a kind (:rf F w), host.lisp) is
+        ;; covered by tiles as a GPR is
+        (when (and (consp kind) (not (eq (car kind) :rf)) (null best))
           (setf (gethash key memo) (cons nil nil) *cover-cycle* outer)
           (return-from cover-1 (values nil nil)))
         ;; a choice made when the instruction is translated

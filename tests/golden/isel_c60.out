@@ -1,58 +1,109 @@
-cdc6600 -> cdc6600: 15 cdc6600 tiles (prices: the 6600's unit times)
-bx [3] (%1 bx (reg j)) verified 50/50
-bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50
-bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50
-bxxor [3] (%1 bxxor (reg j) (reg k)) verified 50/50
-bxnot [3] (%1 bxnot (reg k)) verified 50/50
-bxandn [3] (%1 bxandn (reg j) (reg k)) verified 50/50
-bxorn [3] (%1 bxorn (reg j) (reg k)) verified 50/50
-bxxorn [3] (%1 bxxorn (reg j) (reg k)) verified 50/50
-lx [3] (%1 lx (reg i) jk) verified 50/50
-ax [3] (%1 ax (reg i) jk) verified 50/50
-mx [3] (%1 mx jk) verified 50/50
-ix [3] (%1 ix (reg j) (reg k)) verified 50/50
-ixs [3] (%1 ixs (reg j) (reg k)) verified 50/50
-cx [8] (%1 cx (reg k)) verified 50/50
-sx-xk [3] (%1 sx-xk (reg j) q) verified 50/50
-cdc6600: 15 instructions with one X result or a store, 15 covered
+cdc6600 -> cdc6600: 32 cdc6600 tiles (prices: the 6600's unit times)
+bx [3] (%1 bx (reg j)) verified 50/50 (proved)
+bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50 (proved)
+bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50 (proved)
+bxxor [3] (%1 bxxor (reg j) (reg k)) verified 50/50 (proved)
+bxnot [3] (%1 bxnot (reg k)) verified 50/50 (proved)
+bxandn [3] (%1 bxandn (reg j) (reg k)) verified 50/50 (proved)
+bxorn [3] (%1 bxorn (reg j) (reg k)) verified 50/50 (proved)
+bxxorn [3] (%1 bxxorn (reg j) (reg k)) verified 50/50 (proved)
+lx [3] (%1 lx (reg i) jk) verified 50/50 (proved)
+ax [3] (%1 ax (reg i) jk) verified 50/50 (proved)
+lxb [4] (%1 lxb (reg k) (rf breg j)) verified 50/50 (proved)
+axb [4] (%1 axb (reg k) (rf breg j)) verified 50/50 (proved)
+mx [3] (%1 mx jk) verified 50/50 (proved)
+ix [3] (%1 ix (reg j) (reg k)) verified 50/50 (proved)
+ixs [3] (%1 ixs (reg j) (reg k)) verified 50/50 (proved)
+cx [8] (%1 cx (reg k)) verified 50/50 (proved)
+sb-ak [3] (%1 sb-ak (rf areg j) q) when (/= i 0) verified 50/50 (proved)
+sb-bk [3] (%1 sb-bk (rf breg j) q) when (/= i 0) verified 50/50 (proved)
+sb-xk [3] (%1 sb-xk (reg j) q) when (/= i 0) verified 50/50 (proved)
+sb-xb [3] (%1 sb-xb (reg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-ab [3] (%1 sb-ab (rf areg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-amb [3] (%1 sb-amb (rf areg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-bb [3] (%1 sb-bb (rf breg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-bmb [3] (%1 sb-bmb (rf breg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sx-ak [3] (%1 sx-ak (rf areg j) q) verified 50/50 (proved)
+sx-bk [3] (%1 sx-bk (rf breg j) q) verified 50/50 (proved)
+sx-xk [3] (%1 sx-xk (reg j) q) verified 50/50 (proved)
+sx-xb [3] (%1 sx-xb (reg j) (rf breg k)) verified 50/50 (proved)
+sx-ab [3] (%1 sx-ab (rf areg j) (rf breg k)) verified 50/50 (proved)
+sx-amb [3] (%1 sx-amb (rf areg j) (rf breg k)) verified 50/50 (proved)
+sx-bb [3] (%1 sx-bb (rf breg j) (rf breg k)) verified 50/50 (proved)
+sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
+cdc6600: 32 instructions with one result (an X, A or B register, or a store), 32 covered
 not covered:
-60 others: no result to cover (floating point calls, A and B, control flow)
-cyber865 -> cyber865: 15 cyber865 tiles (prices: the 6600's unit times)
-bx [3] (%1 bx (reg j)) verified 50/50
-bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50
-bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50
-bxxor [3] (%1 bxxor (reg j) (reg k)) verified 50/50
-bxnot [3] (%1 bxnot (reg k)) verified 50/50
-bxandn [3] (%1 bxandn (reg j) (reg k)) verified 50/50
-bxorn [3] (%1 bxorn (reg j) (reg k)) verified 50/50
-bxxorn [3] (%1 bxxorn (reg j) (reg k)) verified 50/50
-lx [3] (%1 lx (reg i) jk) verified 50/50
-ax [3] (%1 ax (reg i) jk) verified 50/50
-mx [3] (%1 mx jk) verified 50/50
-ix [3] (%1 ix (reg j) (reg k)) verified 50/50
-ixs [3] (%1 ixs (reg j) (reg k)) verified 50/50
-cx [8] (%1 cx (reg k)) verified 50/50
-sx-xk [3] (%1 sx-xk (reg j) q) verified 50/50
-cyber865: 15 instructions with one X result or a store, 15 covered
+43 others: no one result to cover ps rj rl wl xj jp jzr jnz jpl jng jir jor jdf jid jeq jne jge jlt nx zx ux px fx fxs dx dxs rx rxs fm rm dm fd rd no nocmu sa-ak sa-bk sa-xk sa-xb sa-ab sa-amb sa-bb sa-bmb
+cyber865 -> cyber865: 32 cyber865 tiles (prices: the 6600's unit times)
+bx [3] (%1 bx (reg j)) verified 50/50 (proved)
+bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50 (proved)
+bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50 (proved)
+bxxor [3] (%1 bxxor (reg j) (reg k)) verified 50/50 (proved)
+bxnot [3] (%1 bxnot (reg k)) verified 50/50 (proved)
+bxandn [3] (%1 bxandn (reg j) (reg k)) verified 50/50 (proved)
+bxorn [3] (%1 bxorn (reg j) (reg k)) verified 50/50 (proved)
+bxxorn [3] (%1 bxxorn (reg j) (reg k)) verified 50/50 (proved)
+lx [3] (%1 lx (reg i) jk) verified 50/50 (proved)
+ax [3] (%1 ax (reg i) jk) verified 50/50 (proved)
+lxb [4] (%1 lxb (reg k) (rf breg j)) verified 50/50 (proved)
+axb [4] (%1 axb (reg k) (rf breg j)) verified 50/50 (proved)
+mx [3] (%1 mx jk) verified 50/50 (proved)
+ix [3] (%1 ix (reg j) (reg k)) verified 50/50 (proved)
+ixs [3] (%1 ixs (reg j) (reg k)) verified 50/50 (proved)
+cx [8] (%1 cx (reg k)) verified 50/50 (proved)
+sb-ak [3] (%1 sb-ak (rf areg j) q) when (/= i 0) verified 50/50 (proved)
+sb-bk [3] (%1 sb-bk (rf breg j) q) when (/= i 0) verified 50/50 (proved)
+sb-xk [3] (%1 sb-xk (reg j) q) when (/= i 0) verified 50/50 (proved)
+sb-xb [3] (%1 sb-xb (reg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-ab [3] (%1 sb-ab (rf areg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-amb [3] (%1 sb-amb (rf areg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-bb [3] (%1 sb-bb (rf breg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-bmb [3] (%1 sb-bmb (rf breg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sx-ak [3] (%1 sx-ak (rf areg j) q) verified 50/50 (proved)
+sx-bk [3] (%1 sx-bk (rf breg j) q) verified 50/50 (proved)
+sx-xk [3] (%1 sx-xk (reg j) q) verified 50/50 (proved)
+sx-xb [3] (%1 sx-xb (reg j) (rf breg k)) verified 50/50 (proved)
+sx-ab [3] (%1 sx-ab (rf areg j) (rf breg k)) verified 50/50 (proved)
+sx-amb [3] (%1 sx-amb (rf areg j) (rf breg k)) verified 50/50 (proved)
+sx-bb [3] (%1 sx-bb (rf breg j) (rf breg k)) verified 50/50 (proved)
+sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
+cyber865: 32 instructions with one result (an X, A or B register, or a store), 32 covered
 not covered:
-63 others: no result to cover (floating point calls, A and B, control flow)
-cdc6600 -> cyber865: 15 cyber865 tiles (prices: the 6600's unit times)
-bx [3] (%1 bx (reg j)) verified 50/50
-bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50
-bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50
-bxxor [3] (%1 bxxor (reg j) (reg k)) verified 50/50
-bxnot [3] (%1 bxnot (reg k)) verified 50/50
-bxandn [3] (%1 bxandn (reg j) (reg k)) verified 50/50
-bxorn [3] (%1 bxorn (reg j) (reg k)) verified 50/50
-bxxorn [3] (%1 bxxorn (reg j) (reg k)) verified 50/50
-lx [3] (%1 lx (reg i) jk) verified 50/50
-ax [3] (%1 ax (reg i) jk) verified 50/50
-mx [3] (%1 mx jk) verified 50/50
-ix [3] (%1 ix (reg j) (reg k)) verified 50/50
-ixs [3] (%1 ixs (reg j) (reg k)) verified 50/50
-cx [8] (%1 cx (reg k)) verified 50/50
-sx-xk [3] (%1 sx-xk (reg j) q) verified 50/50
-cdc6600: 15 instructions with one X result or a store, 15 covered
+46 others: no one result to cover ps rj rl wl xj rxe wxe rc jp jzr jnz jpl jng jir jor jdf jid jeq jne jge jlt nx zx ux px fx fxs dx dxs rx rxs fm rm dm fd rd no nocmu sa-ak sa-bk sa-xk sa-xb sa-ab sa-amb sa-bb sa-bmb
+cdc6600 -> cyber865: 32 cyber865 tiles (prices: the 6600's unit times)
+bx [3] (%1 bx (reg j)) verified 50/50 (proved)
+bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50 (proved)
+bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50 (proved)
+bxxor [3] (%1 bxxor (reg j) (reg k)) verified 50/50 (proved)
+bxnot [3] (%1 bxnot (reg k)) verified 50/50 (proved)
+bxandn [3] (%1 bxandn (reg j) (reg k)) verified 50/50 (proved)
+bxorn [3] (%1 bxorn (reg j) (reg k)) verified 50/50 (proved)
+bxxorn [3] (%1 bxxorn (reg j) (reg k)) verified 50/50 (proved)
+lx [3] (%1 lx (reg i) jk) verified 50/50 (proved)
+ax [3] (%1 ax (reg i) jk) verified 50/50 (proved)
+lxb [4] (%1 lxb (reg k) (rf breg j)) verified 50/50 (proved)
+axb [4] (%1 axb (reg k) (rf breg j)) verified 50/50 (proved)
+mx [3] (%1 mx jk) verified 50/50 (proved)
+ix [3] (%1 ix (reg j) (reg k)) verified 50/50 (proved)
+ixs [3] (%1 ixs (reg j) (reg k)) verified 50/50 (proved)
+cx [8] (%1 cx (reg k)) verified 50/50 (proved)
+sb-ak [3] (%1 sb-ak (rf areg j) q) when (/= i 0) verified 50/50 (proved)
+sb-bk [3] (%1 sb-bk (rf breg j) q) when (/= i 0) verified 50/50 (proved)
+sb-xk [3] (%1 sb-xk (reg j) q) when (/= i 0) verified 50/50 (proved)
+sb-xb [3] (%1 sb-xb (reg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-ab [3] (%1 sb-ab (rf areg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-amb [3] (%1 sb-amb (rf areg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-bb [3] (%1 sb-bb (rf breg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sb-bmb [3] (%1 sb-bmb (rf breg j) (rf breg k)) when (/= i 0) verified 50/50 (proved)
+sx-ak [3] (%1 sx-ak (rf areg j) q) verified 50/50 (proved)
+sx-bk [3] (%1 sx-bk (rf breg j) q) verified 50/50 (proved)
+sx-xk [3] (%1 sx-xk (reg j) q) verified 50/50 (proved)
+sx-xb [3] (%1 sx-xb (reg j) (rf breg k)) verified 50/50 (proved)
+sx-ab [3] (%1 sx-ab (rf areg j) (rf breg k)) verified 50/50 (proved)
+sx-amb [3] (%1 sx-amb (rf areg j) (rf breg k)) verified 50/50 (proved)
+sx-bb [3] (%1 sx-bb (rf breg j) (rf breg k)) verified 50/50 (proved)
+sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
+cdc6600: 32 instructions with one result (an X, A or B register, or a store), 32 covered
 not covered:
-60 others: no result to cover (floating point calls, A and B, control flow)
+43 others: no one result to cover ps rj rl wl xj jp jzr jnz jpl jng jir jor jdf jid jeq jne jge jlt nx zx ux px fx fxs dx dxs rx rxs fm rm dm fd rd no nocmu sa-ak sa-bk sa-xk sa-xb sa-ab sa-amb sa-bb sa-bmb
 [exit 0]

@@ -100,15 +100,16 @@
     "the fields of INSN that BODY uses as register numbers (directly or through
      LET aliases such as A64's xreg/set-x), in field order"
     (let ((fields (mapcar #'first (insn-fields insn))) (ld (load-delay-place insn)) (used nil)
-          (fname (fpr-file-name (insn-isa insn))))
+          (isa (insn-isa insn)))
       (walk-with-field-aliases
        body fields
        (lambda (x aliases)
          (cond ((eq (car x) :reg)
                 (let ((f (resolve-field-alias (second x) aliases fields)))
                   (when f (pushnew f used))))
-               ;; a register of the :fpr file (host.lisp, a second class)
-               ((and fname (eq (car x) :rf) (eq (second x) fname) (consp (cddr x)))
+               ;; a register of another operand file (host.lisp: the :fpr file, the CDC 6600's A and B)
+               ((and (eq (car x) :rf) (consp (cdr x)) (symbolp (second x)) (consp (cddr x))
+                     (operand-file (second x) isa))
                 (let ((f (resolve-field-alias (third x) aliases fields)))
                   (when f (pushnew f used))))
                ((and ld (eq (car x) 'setf))

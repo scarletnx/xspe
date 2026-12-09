@@ -23,17 +23,17 @@
 
   (defun insn-pair-result (insn)
     "-> the register field INSN writes (nil for a store; the target (:rf F
-     f) for a register of the :fpr file, host.lisp), its value in normal
+     f) for a register of another operand file, host.lisp), its value in normal
      form (WIDTH-NORMAL), its trap conditions likewise; nil when it writes
      anything else (INSN-RESULT)"
     (multiple-value-bind (key e traps) (insn-result insn)
       (when key
-        (values (case (car key) (:reg (second key)) (:rf key) (t nil)) (width-normal e insn)
+        (values (case (car key) (:reg (second key)) (:rf key) (t nil)) (width-normal e insn key)
                 (mapcar (lambda (tr) (width-normal `(b2i ,tr) insn)) traps)))))
 
   (defun dest-target (dest)
     "the target of a result's DEST: a register field (:gpr f), a target
-     itself ((:rf F f): the :fpr file), nil a store"
+     itself ((:rf F f): another operand file's), nil a store"
     (cond ((consp dest) dest) (dest (list :gpr dest)) (t '(:store))))
 
   (defun insn-pair-guards (insn)

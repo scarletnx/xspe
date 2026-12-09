@@ -455,10 +455,12 @@
                                  (cons (car x) (if slot-value (funcall slot-value (car x) v) v))))
                              slots))
                  (fl (loop for name in files
-                           append (let ((w (state-width isa name)))
-                                    ;; a file of one register (no count): register 0
-                                    (loop for r below (or (core::rf-count (core::regs-file isa name)) 1)
-                                          collect (cons (cons name r) (rnd w))))))
+                           append (let* ((w (state-width isa name)) (f (core::regs-file isa name))
+                                         (z (core::rf-zero f)))
+                                    ;; a file of one register (no count): register 0; one that reads 0 (the CDC
+                                    ;; 6600's B0, DEFREGS :zero) holds 0, as the guest reads it
+                                    (loop for r below (or (core::rf-count f) 1)
+                                          collect (cons (cons name r) (if (eql r z) 0 (rnd w)))))))
                  ;; every sampled register: ((name . n) . value), names as strings
                  (state (append (mapcar (lambda (r) (cons (cons (symbol-name gname) (car r)) (cdr r))) regs)
                                 (mapcar (lambda (x) (cons (cons (symbol-name (car x)) 0) (cdr x))) sl)

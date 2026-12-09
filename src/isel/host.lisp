@@ -24,7 +24,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(fpr-file-name fpr-place-p tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
+  (export '(fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
             insn-leaf-p insn-tile-cost insn-operand-value insn-host le-mem le-store narrow-masks))
 
   ;; ---- an x86 host's accesses to guest memory ------------------------------------
@@ -63,12 +63,37 @@
       (and name (consp x) (eq (car x) :rf) (eq (second x) name) (consp (cddr x))
            (symbolp (third x)) (third x) (null (cdddr x)))))
 
+  (defun operand-file (name isa)
+    "ISA's register file NAME when it is a class of operands besides the GPRs: a file with storage of its own,
+     not the :gpr file (the :fpr file, or one of no role: the CDC 6600's A and B), else nil"
+    (let ((f (and isa (core::find-regs isa nil)
+                  (find name (core::find-regs isa nil) :key #'core::rf-name))))
+      (and f (not (eq (core::rf-role f) :gpr)) (not (core::rf-view-p f)) f)))
+
+  (defun operand-files (isa)
+    "the names of ISA's operand files besides the GPRs (OPERAND-FILE), in DEFREGS order"
+    (loop for f in (core::find-regs isa nil)
+          when (operand-file (core::rf-name f) isa) collect (core::rf-name f)))
+
+  (defun file-place-p (x isa)
+    "is X a register of one of ISA's operand files (OPERAND-FILE) numbered by a field, (:rf F f)?"
+    (and (consp x) (eq (car x) :rf) (consp (cdr x)) (symbolp (second x)) (consp (cddr x))
+         (symbolp (third x)) (third x) (null (cdddr x)) (operand-file (second x) isa) t))
+
+  (defun file-kind (name isa)
+    "the operand kind of a register of ISA's operand file NAME: :fpr for its :fpr file (64 bits, as before),
+     (:rf NAME width) for another, its registers WIDTH bits wide"
+    (let ((f (operand-file name isa)))
+      (if (eq (core::rf-role f) :fpr)
+          :fpr
+          (list :rf name (let ((core::*isa-context* isa)) (core::static-value (core::rf-width f) nil))))))
+
   (defun reads-other-state-p (x &optional isa)
     "does X read a register other than a GPR ((:rf F ...), (:flag F ...)),
-     which tiles do not carry as operands? With ISA, a register of its :fpr
-     file numbered by a field is an operand, not other state"
+     which tiles do not carry as operands? With ISA, a register of one of its
+     operand files numbered by a field (FILE-PLACE-P) is an operand, not other state"
     (and (consp x) (not (eq (car x) 'quote))
-         (not (fpr-place-p x isa))
+         (not (file-place-p x isa))
          (or (member (car x) '(:rf :flag)) (some (lambda (y) (reads-other-state-p y isa)) x))))
 
   (defun strip-low (x n)
@@ -118,9 +143,9 @@
 
   (defun result-key (w isa)
     "the key of the write W as a result reads it: (:rf F f) for a write of
-     ISA's :fpr file ((:place (:rf F f))), else W's own key"
+     one of ISA's operand files ((:place (:rf F f)), FILE-PLACE-P), else W's own key"
     (let ((k (car w)))
-      (if (and (consp k) (eq (car k) :place) (fpr-place-p (second k) isa)) (second k) k)))
+      (if (and (consp k) (eq (car k) :place) (file-place-p (second k) isa)) (second k) k)))
 
   (defun result-key-p (key e)
     "is KEY, with value E, a result a tile can be: a GPR, a register of the
@@ -129,16 +154,19 @@
         (eq (car key) :rf)
         (and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))))
 
-  (defun width-normal (e insn)
+  (defun width-normal (e insn &optional key)
     "E, a register value or a store (mem-write n a v) of INSN, in normal form:
-     a GPR is its slot's width, a field of INSN as wide as it is"
+     a GPR is its slot's width (and so the :fpr file's), a register of another operand file KEY ((:rf F f))
+     its file's width, a field of INSN as wide as it is"
     (let ((*uwidth-leaf* (guest-uwidth-leaf insn)))
       (flet ((norm (x) (let ((y (simp (width-tidy (simp x)))))
                          (loop for z = (simp (width-tidy y)) until (equal z y) do (setq y z))
                          y)))
-        (if (and (consp e) (eq (car e) 'mem-write))
-            (list (first e) (second e) (norm (third e)) (norm `(wrap ,(second e) ,(fourth e))))
-            (norm `(wrap ,(gpr-slot-width insn) ,e))))))
+        (let ((k (and (consp key) (eq (car key) :rf) (file-kind (second key) (insn-isa insn)))))
+          (cond ((and (consp e) (eq (car e) 'mem-write))
+                 (list (first e) (second e) (norm (third e)) (norm `(wrap ,(second e) ,(fourth e)))))
+                ((consp k) (norm `(wrap ,(third k) ,e)))
+                (t (norm `(wrap ,(gpr-slot-width insn) ,e))))))))
 
   (defun insn-result (insn)
     "-> the key of INSN's one write ((:reg f), (:rf F f) of the :fpr file, or
@@ -158,30 +186,31 @@
     (multiple-value-bind (key e traps) (funcall result insn)
       (when key
         (let* ((store (eq (car key) :effect))
-               (fname (fpr-file-name (insn-isa insn)))
-               (body (width-normal e insn))
+               (isa (insn-isa insn))
+               (files (operand-files isa))
+               (body (width-normal e insn key))
                (tr (mapcar (lambda (x) (width-normal `(b2i ,x) insn)) traps))
                (regs (loop for f in (insn-fields insn)
                            when (or (tree-has (list :reg (first f)) body) (tree-has (list :reg (first f)) tr))
                              collect (first f)))
-               ;; the :fpr file's registers it reads (header)
-               (fregs (and fname
-                           (loop for f in (insn-fields insn)
-                                 when (and (not (member (first f) regs))
-                                           (or (tree-has (list :rf fname (first f)) body)
-                                               (tree-has (list :rf fname (first f)) tr)))
-                                   collect (first f))))
+               ;; the registers of the other operand files it reads, (field . file), each field once
+               (fregs (loop for f in (insn-fields insn)
+                            for file = (and (not (member (first f) regs))
+                                            (find-if (lambda (fl) (or (tree-has (list :rf fl (first f)) body)
+                                                                      (tree-has (list :rf fl (first f)) tr)))
+                                                     files))
+                            when file collect (cons (first f) file)))
                (imms (loop for f in (insn-fields insn)
-                           when (and (not (member (first f) regs)) (not (member (first f) fregs))
+                           when (and (not (member (first f) regs)) (not (assoc (first f) fregs))
                                      (or (tree-has (first f) body) (tree-has (first f) tr)))
                              collect f))
                (vars (append (mapcar (lambda (r) (cons (list :reg r) r)) regs)
-                             (mapcar (lambda (r) (cons (list :rf fname r) r)) fregs))))
+                             (mapcar (lambda (r) (cons (list :rf (cdr r) (car r)) (car r))) fregs))))
           (list :op (insn-name insn)
-                :rkind (cond (store :effect) ((eq (car key) :rf) :fpr) (t :i64))
-                :params (append regs fregs (mapcar #'first imms))
+                :rkind (cond (store :effect) ((eq (car key) :rf) (file-kind (second key) isa)) (t :i64))
+                :params (append regs (mapcar #'car fregs) (mapcar #'first imms))
                 :okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
-                                (mapcar (lambda (r) (declare (ignore r)) :fpr) fregs)
+                                (mapcar (lambda (r) (file-kind (cdr r) isa)) fregs)
                                 (mapcar (lambda (f) (list :field (third f))) imms))
                 :body (sublis vars body :test #'equal)
                 :traps (sublis vars tr :test #'equal))))))
@@ -202,6 +231,10 @@
     (cond ((eq kind :i64) (and (consp expr) (eq (car expr) :reg)))
           ;; the :fpr file's register numbered by a field (header)
           ((eq kind :fpr) (and (consp expr) (eq (car expr) :rf) (consp (cddr expr)) (symbolp (third expr))))
+          ;; another operand file's register numbered by a field (FILE-KIND: (:rf F width))
+          ((and (consp kind) (eq (car kind) :rf))
+           (and (consp expr) (eq (car expr) :rf) (eq (second expr) (second kind)) (consp (cddr expr))
+                (symbolp (third expr))))
           ((and (consp kind) (eq (car kind) :field))
            (or (and (integerp expr) (<= 0 expr) (< expr (ash 1 (second kind))))
                (and (symbolp expr) (let ((w (cdr (assoc expr fields)))) (and w (<= w (second kind)))))))
@@ -212,6 +245,7 @@
      (PLAN-EXPR's OPERAND): a register its 64 bits, a field of w bits its
      low w bits"
     (cond ((member kind '(:i64 :fpr)) `(wrap 64 ,x))
+          ((and (consp kind) (eq (car kind) :rf)) `(wrap ,(third kind) ,x))
           ((and (consp kind) (eq (car kind) :field)) `(wrap ,(second kind) ,x))
           (t x)))
 
