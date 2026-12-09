@@ -91,6 +91,15 @@ foreach(m a610 a830)
             ${adreno_t}/drawrun.lisp
         COMMENT "the raw draw's device run's C for the ${m} model")
     add_custom_target(adreno_drawrun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawrun_${m}.c)
+    # the depth buffer and blending (draw.lisp's ZB): four quads chained, every pixel checked
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawzrun_${m}.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawzrun_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
+            ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/drawprog.lisp
+            ${adreno_t}/drawzrun.lisp
+        DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/drawprog.lisp
+            ${adreno_t}/drawzrun.lisp
+        COMMENT "the depth and blending device run's C for the ${m} model")
+    add_custom_target(adreno_drawzrun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_drawzrun_${m}.c)
     # grv on the Adreno (src/isel/grvadreno.lisp): its plans on the model's ir3 forms (src/isel/grvrules.lisp, proved
     # by SAT), written once a build as a kit's would be; the shared kernels (tests/grv/kernels.lisp) through it, run
     # on the guest Adreno (src/isa/adreno/ir3exec.lisp); and on a device (adreno_grvkdev_${m}: README.md)
