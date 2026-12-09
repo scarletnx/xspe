@@ -26,6 +26,11 @@
  * the first open, _NET_SUPPORTING_WM_CHECK only for a window opened full screen, and a segment's last use before
  * its shmdt (a size change, a close). None in a frame.
  */
+/* xraw.c's set (glibc's default: getaddrinfo, the CMSG_* macros), defined before this file's own headers, which
+   come before xraw.c's */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
