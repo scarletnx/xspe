@@ -1,0 +1,4 @@
+init: 16 dwords, turnip's
+copy into UBWC: 75 dwords, turnip's
+copy into linear: 71 dwords, the destination 408C1704 00000030 00090000 00000040 00000010
+[exit 0]
