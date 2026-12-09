@@ -19,6 +19,14 @@
 (defparameter *pa8-compiled* 0)
 (defparameter *pa8-refused* 0)
 
+;; the RSX's surfaces drawn in place, in its local memory (its base and size: presenta8mem.lisp, after LV2)
+(defun present::present-a8-guest-argb (code)
+  "1 for the RSX's 32-bit surfaces, A8R8G8B8 and X8R8G8B8: bytes A (or X) R G B in its memory"
+  (declare (type u32 code))
+  (if (or (= code (texfmt-code rsx-surf-a8r8g8b8)) (= code (texfmt-code rsx-surf-x8r8g8b8-z))
+          (= code (texfmt-code rsx-surf-x8r8g8b8-o)))
+      1 0))
+
 (defun present::present-a8-varying (slot)
   "the software varying at the draw's varying SLOT, or 255 past the last"
   (declare (type u32 slot))

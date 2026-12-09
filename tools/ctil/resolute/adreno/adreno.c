@@ -59,6 +59,8 @@ uint64_t CTIL_N(host_adreno_arg_get64)(uint32_t off)
 
 uint64_t CTIL_N(host_adreno_arg_addr)(uint32_t off) { return (uint64_t)(uintptr_t)arg_at(off, 0); }
 
+uint64_t CTIL_N(host_adreno_guest_addr)(uint32_t ea) { return (uint64_t)(uintptr_t)CTIL_N(mem_at)(ea); }
+
 uint32_t CTIL_N(host_adreno_arg_is)(uint32_t off, const char *text)
 {
     size_t n = strlen(text);

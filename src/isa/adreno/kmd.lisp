@@ -68,6 +68,7 @@
 (defkmd-struct kgsl_gpuobj_import (priv :u64) (priv_len :u64) (flags :u64) (type :uint) (id :uint))
 (defkmd-struct kgsl_gpuobj_import_dma_buf (fd :int))
 (defkmd-struct kgsl_gpuobj_import_useraddr (virtaddr :u64))
+(defkmd-struct kgsl_gpumem_sync_cache (gpuaddr :ulong) (id :uint) (op :uint) (offset :size) (length :size))
 ;; a submission that waits for a sync file first (the display's release fence of the buffer it writes)
 (defkmd-struct kgsl_command_syncpoint (priv :u64) (size :u64) (type :uint))
 (defkmd-struct kgsl_cmd_syncpoint_fence (fd :int))
@@ -95,7 +96,8 @@
       ("IOCTL_KGSL_GPU_COMMAND" :rw #x09 #x4A "kgsl_gpu_command")
       ("IOCTL_KGSL_TIMESTAMP_EVENT" :rw #x09 #x33 "kgsl_timestamp_event")
       ("IOCTL_KGSL_GPUOBJ_INFO" :rw #x09 #x47 "kgsl_gpuobj_info")
-      ("IOCTL_KGSL_GPUOBJ_IMPORT" :rw #x09 #x48 "kgsl_gpuobj_import"))
+      ("IOCTL_KGSL_GPUOBJ_IMPORT" :rw #x09 #x48 "kgsl_gpuobj_import")
+      ("IOCTL_KGSL_GPUMEM_SYNC_CACHE" :w #x09 #x37 "kgsl_gpumem_sync_cache"))
     "the ioctls the steps take, as the headers define them")
 
   (defun kmd-ioctl-number (name)
@@ -112,7 +114,8 @@
       ("KGSL_PROP_DEVICE_INFO" #x1) ("KGSL_CONTEXT_SAVE_GMEM" #x1) ("KGSL_CONTEXT_NO_GMEM_ALLOC" #x2)
       ("KGSL_CONTEXT_PREAMBLE" #x10) ("KGSL_CACHEMODE_WRITECOMBINE" 0) ("KGSL_CACHEMODE_SHIFT" 26)
       ("KGSL_CMDLIST_IB" #x1) ("KGSL_CMDBATCH_SUBMIT_IB_LIST" #x4)
-      ("KGSL_TIMESTAMP_EVENT_FENCE" 2) ("KGSL_USER_MEM_TYPE_DMABUF" 3) ("KGSL_USER_MEM_TYPE_ADDR" 2) ("KGSL_CMD_SYNCPOINT_TYPE_FENCE" 1))
+      ("KGSL_TIMESTAMP_EVENT_FENCE" 2) ("KGSL_USER_MEM_TYPE_DMABUF" 3) ("KGSL_USER_MEM_TYPE_ADDR" 2) ("KGSL_CMD_SYNCPOINT_TYPE_FENCE" 1)
+      ("KGSL_CACHEMODE_WRITEBACK" 3) ("KGSL_GPUMEM_CACHE_CLEAN" 1) ("KGSL_GPUMEM_CACHE_INV" 2))
     "the constants the steps take, as the headers define them")
 
   (defun kmd-constant (name)
@@ -222,6 +225,8 @@
 (defhost host-adreno-arg-get32 ((off u32)) u32 (kmd-ref-get off 4))
 (defhost host-adreno-arg-get64 ((off u32)) u64 (kmd-ref-get off 8))
 (defhost host-adreno-arg-addr ((off u32)) u64 (+ +kmd-arg-base+ off))
+;; guest EA's address in this process (the guest model's: a fixed base)
+(defhost host-adreno-guest-addr ((ea u32)) u64 (+ #x700000000000 ea))
 (defhost host-adreno-arg-is ((off u32) (text string)) u32
   (if (and (every (lambda (c k) (= (char-code c) (aref *kmd-arg* (+ off k)))) text
                   (loop for k from 0 below (length text) collect k))
@@ -251,7 +256,11 @@
    GPUId(610) takes any patch level of 6.1.0")
 (defconstant +kmd-msm+ 1)
 (defconstant +kmd-kgsl+ 2)
-(defconstant +kmd-bos+ 8)
+(defconstant +kmd-bos+ 16 "a device's buffers: the rasterizer's 7 and 8 windows of guest memory in place (a8raster.lisp)")
+
+(defun kmd-say-full ()
+  (host-write-string "adreno: a buffer past the device's ") (host-write-udec +kmd-bos+) (host-write-string " is refused")
+  (host-newline))
 
 (defstruct (kmd (:conc-name kmd-))
   (kind 0 :type (unsigned-byte 8))                     ; +kmd-msm+, +kmd-kgsl+, 0 none
@@ -259,10 +268,10 @@
   (queue 0 :type (unsigned-byte 32))                   ; msm's submitqueue, KGSL's context
   (chip 0 :type (unsigned-byte 64))                    ; the chip id the kernel reported
   (nbos 0 :type (unsigned-byte 8))
-  (handle (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
-  (iova (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (8)))
-  (bytes (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (8)))
-  (map (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
+  (handle (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (16)))
+  (iova (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (16)))
+  (bytes (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (16)))
+  (map (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (16)))
   (fence 0 :type (unsigned-byte 32)))
 
 (defun kmd-say-failed (what e)
@@ -360,7 +369,7 @@
   (let ((i (kmd-nbos k)) (rc 0) (offset 0))
     (declare (type (signed-byte 32) rc) (type (unsigned-byte 64) offset))
     (if (>= i +kmd-bos+)
-        (progn (host-write-string "adreno: more than 8 buffers") (host-newline) -1)
+        (progn (kmd-say-full) -1)
         (progn
           (host-adreno-arg-clear)
           (if (= (kmd-kind k) +kmd-msm+)
@@ -408,7 +417,7 @@ why. KGSL only: msm's PRIME import is not described yet"
   (declare (type kmd k) (type (signed-byte 32) fd))
   (let ((i (kmd-nbos k)) (rc 0))
     (declare (type (signed-byte 32) rc))
-    (cond ((>= i +kmd-bos+) (host-write-string "adreno: more than 8 buffers") (host-newline) -1)
+    (cond ((>= i +kmd-bos+) (kmd-say-full) -1)
           ((/= (kmd-kind k) +kmd-kgsl+)
            (host-write-string "adreno: a dma-buf's import is KGSL's only for now") (host-newline) -1)
           (t
@@ -434,25 +443,31 @@ why. KGSL only: msm's PRIME import is not described yet"
                             (kmd-nbos k) (1+ i))
                       i))))))
 
-(defun kmd-import-useraddr (k addr)
-  "the process's own memory at ADDR (page-aligned, the whole mapping KGSL pins: a machine's display memory) as GPU
-memory, the CPU's pointer still its own: its number (from 0), or -1 and why (a kernel that takes no user address
-says so: the caller copies instead). KGSL only"
-  (declare (type kmd k) (type (unsigned-byte 64) addr))
+(defun kmd-import-useraddr (k addr size)
+  "the process's own memory at ADDR, SIZE bytes (both page-aligned; KGSL pins every page of it), as GPU memory, the
+CPU's pointer still its own: its number (from 0), or -1 and why (a kernel that takes no user address says so: the
+caller copies instead). The CPU's pages are cached: the CPU's writes reach the GPU through KMD-SYNC-CACHE. KGSL only"
+  (declare (type kmd k) (type (unsigned-byte 64) addr size))
   (let ((i (kmd-nbos k)) (rc 0))
     (declare (type (signed-byte 32) rc))
-    (cond ((>= i +kmd-bos+) (host-write-string "adreno: more than 8 buffers") (host-newline) -1)
+    (cond ((>= i +kmd-bos+) (kmd-say-full) -1)
           ((/= (kmd-kind k) +kmd-kgsl+)
            (host-write-string "adreno: a user address's import is KGSL's only") (host-newline) -1)
+          ((or (/= (logand addr 4095) 0) (/= (logand size 4095) 0) (= size 0))
+           (host-write-string "adreno: a user address's import at ") (host-write-hex addr 16)
+           (host-write-string ", ") (host-write-udec size)
+           (host-write-string " bytes, is refused: both page-aligned, the size not 0") (host-newline) -1)
           (t
            (host-adreno-arg-clear)
-           ;; the import's private block at 256: the address
+           ;; the import's private block at 256: the address; its length is the import's PRIV_LEN, as KGSL reads it
+           ;; for a user address (kgsl.c, _gpuobj_map_useraddr)
            (kmd-put 256 "kgsl_gpuobj_import_useraddr" "virtaddr" addr)
            (kmd-put 0 "kgsl_gpuobj_import" "priv" (host-adreno-arg-addr 256))
-           (kmd-put 0 "kgsl_gpuobj_import" "priv_len" (kmd-sizeof "kgsl_gpuobj_import_useraddr"))
+           (kmd-put 0 "kgsl_gpuobj_import" "priv_len" size)
            (kmd-put 0 "kgsl_gpuobj_import" "type" (kmd-const "KGSL_USER_MEM_TYPE_ADDR"))
+           ;; writeback, as the CPU maps its own pages: KGSL skips the cache's syncs on a write-combined buffer
            (kmd-put 0 "kgsl_gpuobj_import" "flags"
-                    (ash (kmd-const "KGSL_CACHEMODE_WRITECOMBINE") (kmd-const "KGSL_CACHEMODE_SHIFT")))
+                    (ash (kmd-const "KGSL_CACHEMODE_WRITEBACK") (kmd-const "KGSL_CACHEMODE_SHIFT")))
            (setq rc (host-adreno-ioctl (kmd-fd k) (kmd-ioctl "IOCTL_KGSL_GPUOBJ_IMPORT")))
            (when (= rc 0)
              (setf (aref (kmd-handle k) i) (kmd-get 0 "kgsl_gpuobj_import" "id"))
@@ -466,6 +481,20 @@ says so: the caller copies instead). KGSL only"
                             (aref (kmd-map k) i) 0
                             (kmd-nbos k) (1+ i))
                       i))))))
+
+(defun kmd-sync-cache (k i offset length op)
+  "buffer I's bytes OFFSET to OFFSET+LENGTH through the CPU's caches: OP 1 cleans them (the CPU's writes reach
+memory, for the GPU to read), 2 invalidates them (the GPU's writes are what the CPU reads next). 1 when done, else
+0 and why. KGSL only; a buffer of the process's own memory (kmd-import-useraddr)"
+  (declare (type kmd k) (type (unsigned-byte 32) i offset length op))
+  (host-adreno-arg-clear)
+  (kmd-put 0 "kgsl_gpumem_sync_cache" "gpuaddr" (aref (kmd-iova k) i))
+  (kmd-put 0 "kgsl_gpumem_sync_cache" "op" op)
+  (kmd-put 0 "kgsl_gpumem_sync_cache" "offset" offset)
+  (kmd-put 0 "kgsl_gpumem_sync_cache" "length" length)
+  (let ((rc (host-adreno-ioctl (kmd-fd k) (kmd-ioctl "IOCTL_KGSL_GPUMEM_SYNC_CACHE"))))
+    (declare (type (signed-byte 32) rc))
+    (if (< rc 0) (progn (kmd-say-failed "the cache's sync" (- rc)) 0) 1)))
 
 (defun kmd-free-from (k first)
   "the imported buffers from number FIRST on given back (KGSL's GPUMEM_FREE_ID by their ids), their numbers free

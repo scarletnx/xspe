@@ -20,6 +20,8 @@ elseif(XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "adreno")
     # on an Adreno, its fragment programs as ir3 for the Adreno's draws (a8raster.lisp)
     if(XSPE_GPU STREQUAL "adreno")
         list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${CMAKE_CURRENT_LIST_DIR}/presenta8.lisp)
+        # the RSX's local memory, drawn in place: LV2 gives its place, so after LV2, before main.lisp
+        list(INSERT XSPE_MACHINE_MAIN 0 ${CMAKE_CURRENT_LIST_DIR}/presenta8mem.lisp)
     endif()
 elseif(XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "d3dkmt_nv")
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentgen.lisp)

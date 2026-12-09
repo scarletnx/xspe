@@ -9,6 +9,15 @@
 ;;;; the software path reads) into RGBA8 with their samplers (tex.lisp). The Adreno's rules are Vulkan's, as the
 ;;;; software rasterizer's.
 ;;;;
+;;;; In place, where the GPU shares the CPU's memory: the machine names the guest memory its surfaces live in
+;;;; (PRESENT-A8-GUEST-BASE, -SIZE: the PS3's RSX local memory) and which colour formats are 32-bit A R G B bytes
+;;;; (PRESENT-A8-GUEST-ARGB). A target in that memory, of such a format, is drawn where the guest has it: its pages
+;;;; mapped for the GPU as it is first drawn (kmd-import-useraddr; a window of its own rows, as KGSL pins every page
+;;;; it maps: never the machine's whole memory), up to 8 windows, all given back when a ninth is needed; no copy, the
+;;;; CPU's floats loaded from and stored to guest memory instead of a copy's, its cache cleaned before the GPU's
+;;;; draw and invalidated before the CPU reads. Where the kernel maps no user memory, or the machine names none, the
+;;;; copies below; the way taken is said.
+;;;;
 ;;;; Surfaces: each colour surface of the software path has a copy in GPU memory, RGBA8 (an 8-bit format only:
 ;;;; another is drawn by the CPU), and each depth surface a D32 buffer the GPU alone reads; a mark says where a
 ;;;; colour surface's truth is. A GPU draw uploads a target the CPU holds first; anything of the CPU's that reads a
@@ -35,7 +44,20 @@
 (defconstant +a8r-nvary-max+ 15)
 (defconstant +a8r-programs+ 256)
 
-(declaim (type u32 *a8r-state* *a8r-said*))
+(declaim (type u32 *a8r-state* *a8r-said* *a8r-inplace* *a8r-gbase* *a8r-gsize* *a8r-win-first* *a8r-nwin*
+               *a8r-wins-made*))
+(defparameter *a8r-inplace* 0 "1: the machine's surfaces drawn where they are, in guest memory")
+(defparameter *a8r-gbase* 0)
+(defparameter *a8r-gsize* 0)
+(defparameter *a8r-win-first* 0 "the device's buffer number of the first window of guest memory")
+(defparameter *a8r-nwin* 0 "windows mapped now")
+(defparameter *a8r-wins-made* 0 "windows mapped since the device opened")
+(defvar *a8r-win-ea* (make-array 8 :element-type 'u32 :initial-element 0) "a window's first guest byte")
+(defvar *a8r-win-size* (make-array 8 :element-type 'u32 :initial-element 0) "its bytes")
+(defvar *a8r-sf-inplace* (make-array 16 :element-type 'u8 :initial-element 0) "1: the GPU drew the surface in place")
+(defvar *a8r-sf-win* (make-array 16 :element-type 'u8 :initial-element 0) "the window the surface was drawn through")
+(declaim (type (simple-array u32 (8)) *a8r-win-ea* *a8r-win-size*)
+         (type (simple-array u8 (16)) *a8r-sf-inplace* *a8r-sf-win*))
 (defparameter *a8r-state* 0 "0 not opened, 1 on, 2 off for the run")
 (defparameter *a8r-said* 0)
 (defvar *a8r-k* (isa.adreno::make-kmd))
@@ -105,6 +127,14 @@
   "the draw's constant bank word KEY names (bank << 16 | index)"
   (declare (type gfx gfx) (type u32 key) (ignorable gfx key))
   0)
+(declaim (notinline present-a8-guest-base present-a8-guest-size present-a8-guest-argb))
+(defun present-a8-guest-base () "the guest memory the machine's surfaces live in: its first byte" 0)
+(defun present-a8-guest-size () "its size, 0 for none (the copies)" 0)
+(defun present-a8-guest-argb (code)
+  "1 when colour format CODE is 32-bit, its bytes A R G B in guest memory (drawn there in place)"
+  (declare (type u32 code) (ignorable code))
+  0)
+
 (defun present-a8-varying (slot)
   "the software varying at the draw's varying SLOT (0 .. 14), or 255 past the last"
   (declare (type u32 slot) (ignorable slot))
@@ -139,7 +169,112 @@
                (isa.adreno::host-adreno-map-write32 pm (* 8 i) (if (= i 0) (ldb (byte 32 0) w) 0))
                (isa.adreno::host-adreno-map-write32 pm (+ (* 8 i) 4) (if (= i 0) (ldb (byte 32 32) w) 0))))
            (setq *a8r-vs-n* 16 *a8r-state* 1)
+           ;; the machine's guest memory in place, each target's window mapped as it is drawn; else the copies
+           (let ((base (present-a8-guest-base)) (size (present-a8-guest-size)))
+             (declare (type u32 base size))
+             (setq *a8r-win-first* (isa.adreno::kmd-nbos k) *a8r-nwin* 0)
+             (if (= size 0)
+                 (progn (host-write-string "present: the Adreno draws into copies: the machine names no guest memory")
+                        (host-newline))
+                 (progn (setq *a8r-inplace* 1 *a8r-gbase* base *a8r-gsize* size)
+                        (host-write-string "present: the Adreno draws in place, in guest memory at ")
+                        (host-write-hex base 8) (host-write-string " (") (host-write-udec (ash size -20))
+                        (host-write-string " MiB), shared with the CPU: each target's rows mapped as it is drawn")
+                        (host-newline))))
            1))))
+
+(defun a8r-gpitch (slot)
+  "colour surface SLOT's row bytes in guest memory"
+  (declare (type u32 slot))
+  (if (= (aref *sw-sf-pitch* slot) 0) (* 4 (aref *sw-sf-width* slot)) (aref *sw-sf-pitch* slot)))
+
+(defun a8r-inplace-ok (slot)
+  "1 when colour surface SLOT is drawn in place: mapped guest memory, A R G B bytes, rows the GPU's alignment"
+  (declare (type u32 slot))
+  (let ((ea (ldb (byte 32 0) (aref *sw-sf-address* slot))) (pitch (a8r-gpitch slot)))
+    (declare (type u32 ea pitch))
+    (if (and (= *a8r-inplace* 1) (= (present-a8-guest-argb (aref *sw-sf-format* slot)) 1)
+             (= (logand pitch 63) 0) (= (logand ea 63) 0) (>= ea *a8r-gbase*)
+             (<= (+ (- ea *a8r-gbase*) (* pitch (aref *sw-sf-height* slot))) *a8r-gsize*))
+        1 0)))
+
+(defun a8r-window (slot)
+  "the window of guest memory colour surface SLOT is drawn through: one mapped already that holds its rows, else a
+new one of its pages (every window given back first when 8 are mapped, the GPU's surfaces read back before); 8 when
+the kernel maps none (the copies from then on, said)"
+  (declare (type u32 slot))
+  (let* ((ea (ldb (byte 32 0) (aref *sw-sf-address* slot)))
+         (start (logand ea #xFFFFF000))
+         (end (logand (+ ea (* (a8r-gpitch slot) (aref *sw-sf-height* slot)) 4095) #x1FFFFF000)))
+    (declare (type u32 ea start) (type (unsigned-byte 33) end))
+    (dotimes (i *a8r-nwin*)
+      (when (and (<= (aref *a8r-win-ea* i) start) (<= end (+ (aref *a8r-win-ea* i) (aref *a8r-win-size* i))))
+        (return-from a8r-window i)))
+    (when (= *a8r-nwin* 8)
+      (present-sw-gpu-sync)
+      (when (= (isa.adreno::kmd-free-from *a8r-k* *a8r-win-first*) 0)
+        (setq *a8r-inplace* 0)
+        (host-write-string "present: the Adreno draws into copies from now: its windows of guest memory were not given back")
+        (host-newline)
+        (return-from a8r-window 8))
+      (setq *a8r-nwin* 0))
+    (let ((b (isa.adreno::kmd-import-useraddr *a8r-k* (isa.adreno::host-adreno-guest-addr start) (- end start))))
+      (declare (type (signed-byte 32) b))
+      (when (< b 0)
+        (setq *a8r-inplace* 0)
+        (host-write-string "present: the Adreno draws into copies from now: guest memory at ") (host-write-hex start 8)
+        (host-write-string ", ") (host-write-udec (- end start)) (host-write-string " bytes, was not mapped in place")
+        (host-newline)
+        (return-from a8r-window 8))
+      (setf (aref *a8r-win-ea* *a8r-nwin*) start (aref *a8r-win-size* *a8r-nwin*) (- end start))
+      (incf *a8r-wins-made*)
+      (incf *a8r-nwin*)
+      (1- *a8r-nwin*))))
+
+(defun a8r-target-iova (slot)
+  "colour surface SLOT's first byte for the GPU, through its window"
+  (declare (type u32 slot))
+  (let ((w (aref *a8r-sf-win* slot)))
+    (+ (aref (isa.adreno::kmd-iova *a8r-k*) (+ *a8r-win-first* w))
+       (- (ldb (byte 32 0) (aref *sw-sf-address* slot)) (aref *a8r-win-ea* w)))))
+
+(defun a8r-sync-guest (slot op)
+  "colour surface SLOT's rows in guest memory through the CPU's caches (OP 1 clean, 2 invalidate), by its window"
+  (declare (type u32 slot op))
+  (let ((w (aref *a8r-sf-win* slot)))
+    (isa.adreno::kmd-sync-cache *a8r-k* (+ *a8r-win-first* w)
+                                (- (ldb (byte 32 0) (aref *sw-sf-address* slot)) (aref *a8r-win-ea* w))
+                                (* (a8r-gpitch slot) (aref *sw-sf-height* slot)) op)))
+
+(defun a8r-load-guest (slot)
+  "colour surface SLOT's floats from its pixels in guest memory (A R G B bytes)"
+  (declare (type u32 slot))
+  (let ((ea (ldb (byte 32 0) (aref *sw-sf-address* slot))) (w (aref *sw-sf-width* slot)) (h (aref *sw-sf-height* slot))
+        (base (aref *sw-sf-base* slot)) (pitch (a8r-gpitch slot)))
+    (declare (type u32 ea w h base pitch))
+    (dotimes (y h)
+      (dotimes (x w)
+        (let ((at (+ ea (* y pitch) (* 4 x))) (p (+ base (* 4 (+ (* y w) x)))))
+          (declare (type u32 at p))
+          (setf (aref *sw-color* p) (/ (float (mem-read 8 (+ at 1)) 1.0) 255.0)
+                (aref *sw-color* (+ p 1)) (/ (float (mem-read 8 (+ at 2)) 1.0) 255.0)
+                (aref *sw-color* (+ p 2)) (/ (float (mem-read 8 (+ at 3)) 1.0) 255.0)
+                (aref *sw-color* (+ p 3)) (/ (float (mem-read 8 at) 1.0) 255.0)))))))
+
+(defun a8r-store-guest (slot)
+  "colour surface SLOT's floats into its pixels in guest memory (A R G B bytes)"
+  (declare (type u32 slot))
+  (let ((ea (ldb (byte 32 0) (aref *sw-sf-address* slot))) (w (aref *sw-sf-width* slot)) (h (aref *sw-sf-height* slot))
+        (base (aref *sw-sf-base* slot)) (pitch (a8r-gpitch slot)))
+    (declare (type u32 ea w h base pitch))
+    (dotimes (y h)
+      (dotimes (x w)
+        (let ((at (+ ea (* y pitch) (* 4 x))) (p (+ base (* 4 (+ (* y w) x)))))
+          (declare (type u32 at p))
+          (mem-write 8 at (sw-unorm-int (aref *sw-color* (+ p 3)) 8))
+          (mem-write 8 (+ at 1) (sw-unorm-int (aref *sw-color* p) 8))
+          (mem-write 8 (+ at 2) (sw-unorm-int (aref *sw-color* (+ p 1)) 8))
+          (mem-write 8 (+ at 3) (sw-unorm-int (aref *sw-color* (+ p 2)) 8)))))))
 
 (defun a8r-submit (end)
   "the commands up to dword END run and waited for -> 1, or 0 (off, said)"
@@ -226,7 +361,7 @@
   (when (= *a8r-state* 1)
     (dotimes (i 16)
       (when (= (aref *a8r-sf-gpu* i) 1)
-        (a8r-download i)
+        (if (= (aref *a8r-sf-inplace* i) 1) (progn (a8r-sync-guest i 2) (a8r-load-guest i)) (a8r-download i))
         (setf (aref *a8r-sf-gpu* i) 0))))
   nil)
 
@@ -428,7 +563,15 @@
       (when (and (= zon 1) (= (aref *a8r-sf-zclear* zslot) 1))
         (setq at (a8r-depth-clear gfx slot zslot at scratch))
         (setf (aref *a8r-sf-zclear* zslot) 0))
-      (when (= (aref *a8r-sf-gpu* slot) 0) (a8r-upload slot))
+      ;; the target where the guest has it (its CPU floats stored there first), or the copy
+      (setf (aref *a8r-sf-inplace* slot) (a8r-inplace-ok slot))
+      (when (= (aref *a8r-sf-inplace* slot) 1)
+        (let ((w (a8r-window slot)))
+          (if (= w 8) (setf (aref *a8r-sf-inplace* slot) 0) (setf (aref *a8r-sf-win* slot) w))))
+      (when (= (aref *a8r-sf-gpu* slot) 0)
+        (if (= (aref *a8r-sf-inplace* slot) 1)
+            (progn (a8r-store-guest slot) (a8r-sync-guest slot 1))
+            (a8r-upload slot)))
       (dotimes (i 16) (setf (aref st i) 0))
       (when (= zon 1)
         (let ((dz (+ (aref iova 5) (aref *a8r-sf-at* zslot))))
@@ -455,13 +598,17 @@
         (dotimes (j (aref *a8r-p-cbn* p))
           (setf (aref *a8r-consts* (+ isel::+ad-cb-base+ j)) (present-a8-constants gfx (aref *a8r-p-cb* (+ (* 1008 p) j)))))
         (setq at (if (= at 0) 0
-                     (isa.adreno::adreno-draw *a8r-k* at scratch (+ (aref iova 4) (aref *a8r-sf-at* slot)) (a8r-pitch slot)
+                     (isa.adreno::adreno-draw *a8r-k* at scratch
+                                              (if (= (aref *a8r-sf-inplace* slot) 1)
+                                                  (a8r-target-iova slot)
+                                                  (+ (aref iova 4) (aref *a8r-sf-at* slot)))
+                                              (if (= (aref *a8r-sf-inplace* slot) 1) (a8r-gpitch slot) (a8r-pitch slot))
                                               (aref *sw-sf-width* slot) (aref *sw-sf-height* slot) (aref iova 2) count nvary
                                               (aref iova 1) *a8r-vs-n* (+ (aref iova 1) (aref *a8r-p-at* p))
                                               (+ (aref *a8r-p-n* p) 64) (aref *a8r-p-regs* p) (aref *a8r-p-stack* p)
                                               (aref *a8r-p-quad* p) isel::+ad-fs-out+ *a8r-consts*
                                               (if (= (aref *a8r-p-cbn* p) 0) 0 (+ isel::+ad-cb-base+ (aref *a8r-p-cbn* p)))
-                                              0 (aref iova 3) st))))
+                                              (if (= (aref *a8r-sf-inplace* slot) 1) 2 0) (aref iova 3) st))))
       (when (= (a8r-submit at) 0) (present-sw-gpu-sync) (return-from present-sw-gpu-draw 0))
       (setf (aref *a8r-sf-gpu* slot) 1)
       (when (and (= zon 1) (= *sw-depth-write* 1)) (setf (aref *a8r-sf-zgpu* zslot) 1))
@@ -479,5 +626,7 @@
       (host-write-string " ") (host-write-udec (aref *a8r-why* r))))
   (unless (= *a8r-zlost* 0)
     (host-write-string "; depth the CPU drew after the GPU, not carried: ") (host-write-udec *a8r-zlost*))
+  (host-write-string (if (= *a8r-inplace* 1) "; in place, " "; into copies, "))
+  (host-write-udec *a8r-wins-made*) (host-write-string " windows of guest memory mapped")
   (host-newline)
   nil)

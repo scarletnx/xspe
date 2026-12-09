@@ -15,7 +15,8 @@
 ;;;;                fs-quad fs-out fs-consts fs-nconsts rt descriptors st)
 ;;;;       the commands from the command buffer's dword AT: COUNT vertices at VBUF (a triangle list: 4 + 4 NVARY
 ;;;;       floats a vertex, the position in clip space) drawn into the target at TARGET (RT 0: RGBA8 unorm, 4 bytes
-;;;;       a pixel; RT 1: RGBA32 uint, 16 bytes a pixel, the colour register's bits as they are; PITCH bytes a row,
+;;;;       a pixel; RT 1: RGBA32 uint, 16 bytes a pixel, the colour register's bits as they are; RT 2: RGBA8 unorm in
+;;;;       the bytes A R G B (a console's A8R8G8B8 in its own memory: swap ZYXW, as Mesa's A8R8G8B8); PITCH bytes a row,
 ;;;;       WIDTH x HEIGHT, the viewport and the scissor its whole), the vertex program VS (VS-INSTR instructions:
 ;;;;       none needed but its end) and the fragment program FS (FS-INSTR instructions, FS-REGS full registers, a branch
 ;;;;       stack FS-STACK deep (0 for a program with no branch), FS-QUAD 1 when it takes a fine derivative (its quads
@@ -120,9 +121,9 @@
     ((and (/= +apr-chip+ 6) (/= +apr-chip+ 8))
      (host-write-string "adreno: the draw has a state for the a6xx and the a8xx (their captures): this build's chip is A")
      (host-write-udec +apr-chip+) (host-write-string "XX") (host-newline) 0)
-    ((> rt 1)
+    ((> rt 2)
      (host-write-string "adreno: a draw's target kind ") (host-write-udec rt)
-     (host-write-string " is refused: 0 (RGBA8 unorm) or 1 (RGBA32 uint)") (host-newline) 0)
+     (host-write-string " is refused: 0 (RGBA8 unorm), 1 (RGBA32 uint) or 2 (RGBA8 unorm, bytes A R G B)") (host-newline) 0)
     ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0)
          (< pitch (* (if (= rt 1) 16 4) width)))
      (host-write-string "adreno: a draw's target of ") (host-write-udec width) (host-write-string "x")
@@ -670,7 +671,9 @@
        (apr-reg m (adreno-reg "RB_MRT" 0 "CONTROL")
                 (adreno-reg-value ("RB_MRT" "CONTROL") :rop_code "ROP_COPY" :component_enable #xf))
        (apr-reg m (adreno-reg "RB_MRT" 0 "BUF_INFO")
-                (adr-rt-format rt ("RB_MRT" "BUF_INFO") :color_tile_mode "TILE6_LINEAR" :color_swap "WZYX"))
+                (if (= rt 2)
+                    (adr-rt-format rt ("RB_MRT" "BUF_INFO") :color_tile_mode "TILE6_LINEAR" :color_swap "ZYXW")
+                    (adr-rt-format rt ("RB_MRT" "BUF_INFO") :color_tile_mode "TILE6_LINEAR" :color_swap "WZYX")))
        (apr-reg m (adreno-reg "RB_MRT" 0 "PITCH") (ash pitch -6))
        (apr-reg m (adreno-reg "RB_MRT" 0 "ARRAY_PITCH") (ash (* pitch height) -6))
        (adr-put64 m (adreno-reg "RB_MRT" 0 "BASE") target)
