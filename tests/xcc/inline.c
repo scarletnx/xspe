@@ -3,7 +3,8 @@
  * ones lowered in place, each answer the one a call gives: struct arguments and results, locals and a loop,
  * a parameter assigned or whose address is taken, several returns, a switch, a narrow result, bodies in
  * bodies, a call in a body while the caller's objects are live, a recursion cut, a pointer to an
- * always_inline function, one inside a loop. check(k) is one answer each (driver.c). */
+ * always_inline function, one inside a loop, labels and gotos in bodies in bodies. check(k) is one answer each
+ * (driver.c). */
 #include <stdint.h>
 
 #define ALWAYS static inline __attribute__((always_inline))
@@ -126,6 +127,39 @@ tally_twice(void)
 	return *tally();
 }
 
+/* labels and gotos in a body in place, as generated C writes them: a loop by a goto back, a way out by one
+ * forward; labels_twice's labels, of the same names, are other places, and so are those of each body in it */
+ALWAYS int32_t
+gcd_goto(int32_t a, int32_t b)
+{
+	int32_t t;
+
+	if (b == 0)
+		goto B2;
+B4:;
+	t = a % b;
+	a = b;
+	b = t;
+	if (b != 0)
+		goto B4;
+B2:;
+	return a;
+}
+
+ALWAYS int32_t
+labels_twice(int32_t n)
+{
+	int32_t acc = 0;
+
+B4:;
+	acc += gcd_goto(n * 6, 9) + gcd_goto(n, 0);
+	if (--n > 0)
+		goto B4;
+	goto B2;
+B2:;
+	return acc;
+}
+
 /* objects live across a body in place that makes a call */
 static int32_t
 live_across(int32_t a)
@@ -146,7 +180,7 @@ in_loop(void)
 	return acc;
 }
 
-const int ncheck = 20;
+const int ncheck = 21;
 
 uint64_t
 check(int k)
@@ -181,6 +215,7 @@ check(int k)
 	case 17: return (uint64_t)in_loop();
 	case 18: return (uint64_t)(sq_plus(7) + sq_plus(-3));
 	case 19: tally_twice(); return (uint64_t)tally_twice();
+	case 20: return (uint64_t)(labels_twice(4) * 100 + gcd_goto(84, 36));
 	}
 	return 0;
 }

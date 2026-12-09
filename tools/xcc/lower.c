@@ -190,7 +190,8 @@ static struct {
 	int big_new;
 	uint32_t fty, retlab;
 	uint32_t fres, fva;		/* the frame slots of R_RES and R_VA */
-	uint32_t *gname, *glab, ngoto, cgoto;	/* the function's labels */
+	/* the function's labels; from gfirst on, those of the innermost body in place */
+	uint32_t *gname, *glab, ngoto, cgoto, gfirst;
 	uint32_t brk[64], cnt[64];
 	int nbrk, ncnt;
 	/* inlining: the depth statements work at (0 outside an inlined body),
@@ -1799,6 +1800,7 @@ keep(uint32_t n, int op)
 static void gen(uint32_t n, int d);
 static void stmt(uint32_t n);
 static void compound(uint32_t n, int d);
+static void labels(uint32_t n);
 static void init_local(uint32_t t, uint32_t n, int64_t off, int d);
 
 #define R(d) ((uint32_t)(R_T + (d)))
@@ -2709,8 +2711,9 @@ atomic_call(uint32_t n, int d)
  * register (an aggregate to a frame place, whose address it is) and goes to
  * the body's end. A call in the body keeps the caller's objects as the call
  * in place would (keep); a static object of the body is one, placed once
- * (data_addr). It stays a call when the body has a label, a goto or setjmp,
- * when the function takes variable arguments or
+ * (data_addr); its labels are code labels of this place alone (gfirst). It
+ * stays a call when the body calls setjmp, when the function takes variable
+ * arguments or
  * more than MAXARG, when it is INL_SELF deep in its own bodies or bodies are
  * INL_NEST deep, or when its registers would pass the deepest value; for an
  * always_inline function the second pass says so in a note.
@@ -2736,9 +2739,8 @@ inl_scan(uint32_t n, struct inl_scan *sc)
 	case CA_NUM: case CA_FNUM: case CA_CHARLIT: case CA_STR: case CA_SIZEOF_T: case CA_ID:
 	case CA_BREAK: case CA_CONTINUE: case CA_EMPTY: case CA_TYPEDEF:
 		return 2;
-	case CA_LABEL: case CA_GOTO:
-		sc->bad = 1;
-		return 0;
+	case CA_GOTO:
+		return 2;
 	case CA_DECL: case CA_GDECL:
 		/* a static object stays one: its declaration in each body in place places it once (data_addr) */
 		if (S_.kind[A_.iv[n]] == CS_LOCAL)
@@ -2824,6 +2826,7 @@ static int
 inl_call(uint32_t n, int d)
 {
 	uint32_t callee = A_.a[n], s, fn, ft, np, i, rt, mark = L.nisym, regs, self = 0;
+	uint32_t ngoto = L.ngoto, gfirst = L.gfirst;
 	struct inl_scan sc = {0};
 	struct linl *in;
 	int db = L.db, k;
@@ -2844,7 +2847,7 @@ inl_call(uint32_t n, int d)
 	    sc.nodes > ((S_.inl[s] & CS_INL_KEYWORD) ? INL_SMALL : INL_STATIC)))
 		return 0;
 	if (sc.bad || CT.variadic[ft] || np > MAXARG || np != A_.c[n]) {
-		inl_note(s, sc.bad ? "its body has a label, a goto or setjmp" :
+		inl_note(s, sc.bad ? "its body calls setjmp" :
 		    "it takes variable arguments, or more than 8");
 		return 0;
 	}
@@ -2887,12 +2890,17 @@ inl_call(uint32_t n, int d)
 	in->d = d;
 	L.ninl++;
 	L.db = d + (int)np;
+	/* the body's labels are its own: a name the caller or another body uses too is another place */
+	L.gfirst = L.ngoto;
+	labels(A_.a[fn]);
 	stmt(A_.a[fn]);
 	setlab(in->lab);
 	if (isagg(rt))
 		mem(O_ADDI, 0, R(d), R_SP, frame_off(in->res));
 	L.ninl--;
 	L.db = db;
+	L.ngoto = ngoto;
+	L.gfirst = gfirst;
 	inl_unbind(mark);
 	return 1;
 }
@@ -3423,7 +3431,7 @@ labels(uint32_t n)
 			labels(A_.lst[A_.a[n] + i]);
 		return;
 	case CA_LABEL:
-		for (i = 0; i < L.ngoto; i++)
+		for (i = L.gfirst; i < L.ngoto; i++)
 			if (L.gname[i] == (uint32_t)A_.iv[n])
 				refuse("the label %s twice", sym_str((uint32_t)A_.iv[n]));
 		if (L.ngoto == L.cgoto) {
@@ -3457,7 +3465,7 @@ goto_label(uint32_t name)
 {
 	uint32_t i;
 
-	for (i = 0; i < L.ngoto; i++)
+	for (i = L.gfirst; i < L.ngoto; i++)
 		if (L.gname[i] == name)
 			return L.glab[i];
 	refuse("a goto to %s, which is no label of this function", sym_str(name));
@@ -3638,7 +3646,7 @@ function(uint32_t fn)
 		need(CT.base[L.fty], NULL, "a function's result");
 	setlab(L.fnlab[s]);
 	L.retlab = newlab();
-	L.ngoto = 0;
+	L.ngoto = L.gfirst = 0;
 	labels(A_.a[fn]);
 	frame = L.pass == 2 ? (8 + 8 * L.saves[L.fi] + L.locs[L.fi] + 15) / 16 * 16 : 16;
 	if (L.pass == 2 && L.lst)

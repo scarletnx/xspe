@@ -206,9 +206,10 @@ function has `always_inline`, is `static inline` with a body of at most 40
 nodes of the tree (`INL_SMALL`), or `static` with one of at most 40
 (`INL_STATIC`); `noinline` keeps the call. The arguments are worked out to the
 registers its parameters then are, its scalar objects take the next registers,
-a static object of the body stays one object, and a `return` gives the call's
-value and goes to the body's end. It stays a call when the body has a label, a
-goto or `setjmp`, when the function takes variable arguments or more than
+a static object of the body stays one object, its labels and `goto`s are its
+own (a name the caller uses too is another place), and a `return` gives the
+call's value and goes to the body's end. It stays a call when the body calls
+`setjmp`, when the function takes variable arguments or more than
 eight, when it is two deep in its own bodies or bodies are eight deep, or
 when its registers would pass the deepest value; for an `always_inline`
 function a note on stderr says which and why (`xcc_inline_listing`). The

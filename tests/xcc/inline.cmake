@@ -2,7 +2,8 @@
 # xcc's inlining in its listing (tools/xcc/lower.c, "inlining"): inline_list.c's caller holds no call of
 # twice, which is always_inline, and its call of never, noinline, stays; recursive's fact, always_inline and
 # calling itself, is lowered in place to its depth, then stays a call, which a note says; plain_caller holds no
-# call of plus1, static and small, nor shared_caller of counter, whose body has a static object.
+# call of plus1, static and small, nor shared_caller of counter, whose body has a static object, nor
+# label_caller of pick, whose body has labels and gotos.
 # cmake -DXCC=... -DSRC=<tests/xcc> -P inline.cmake
 execute_process(COMMAND ${XCC} --bitcode ${SRC}/inline_list.c OUTPUT_VARIABLE out ERROR_VARIABLE err
     RESULT_VARIABLE rc)
@@ -16,7 +17,7 @@ foreach(h ${heads})
     string(REGEX MATCH "([a-z_0-9]+):\n([0-9a-f]+)" m "${h}")
     set(at_${CMAKE_MATCH_1} ${CMAKE_MATCH_2})
 endforeach()
-foreach(f twice never caller fact plus1 plain_caller counter shared_caller)
+foreach(f twice never caller fact plus1 plain_caller counter shared_caller pick label_caller)
     if(NOT at_${f})
         string(APPEND bad "no function ${f} in the listing\n")
     endif()
@@ -35,6 +36,10 @@ endif()
 string(REGEX MATCH "\nshared_caller:\n[^:]*" sbody "\n${out}")
 if(sbody MATCHES "call ${at_counter}")
     string(APPEND bad "shared_caller still calls counter (at ${at_counter}), whose body has a static object:\n${sbody}\n")
+endif()
+string(REGEX MATCH "\nlabel_caller:\n[^:]*" lbody "\n${out}")
+if(lbody MATCHES "call ${at_pick}")
+    string(APPEND bad "label_caller still calls pick (at ${at_pick}), whose body has labels and gotos:\n${lbody}\n")
 endif()
 if(NOT err MATCHES "in recursive, the call of fact stays a call: it is in its own bodies 2 deep")
     string(APPEND bad "no note of recursive's fact cut at its depth; xcc said:\n${err}\n")
