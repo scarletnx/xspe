@@ -190,9 +190,11 @@
   "the run ended for a reason other than a limit or the exit"
   (declare (type u8 what))
   (cond ((= what sched-stop-exception)
-         (let ((c (sched-current-cpu)))
-           (say 0 "run: exception " (dec (ppu-exc c)) " at pc " (hex (ppu-pc c) 8)
-                " insn " (hex *sched-insn* 8) " lr " (hex (ppu-lr c) 8))))
+         (let ((c (sched-stop-cpu)))
+           (say 0 "run: exception " (dec (ppu-exc c)) " in thread " (hex (ppu-thread-id (sched-stop-thread)) 8)
+                " at pc " (hex (ppu-pc c) 8) " insn " (hex (sched-stop-insn) 8) " lr " (hex (ppu-lr c) 8))
+           ;; what a call through a pointer read from memory (an OPD, a vtable) came from
+           (ppu-say-gprs c)))
         ((= what sched-stop-deadlock) (say 0 "run: deadlock: every thread waits"))
         (t (say 0 "run: stopped (" (dec what) ")"))))
 

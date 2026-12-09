@@ -287,6 +287,36 @@
   "the ppu of the running (or last run) thread"
   (thr-cpu *thr-current*))
 
+(defun sched-stop-cpu ()
+  "the ppu of the thread whose own stop ended the run (its fault, its call), else of the thread that ran last"
+  (thr-cpu (sched-stop-thread)))
+
+(defun ppu-say-gprs (cpu)
+  "CPU's registers, four a line from r0 to r31, then ctr, lr, cr and xer, each line opened by \"run:\""
+  (declare (type ppu cpu))
+  (dotimes (row 8)
+    (host-write-string "run:  ")
+    (dotimes (k 4)
+      (let ((i (+ (* row 4) k)))
+        (host-write-string (if (< i 10) "  r" " r"))
+        (host-write-udec i)
+        (host-write-string " ")
+        (host-write-hex (aref (ppu-gpr cpu) i) 16)))
+    (host-newline))
+  (host-write-string "run:    ctr ")
+  (host-write-hex (ppu-ctr cpu) 16)
+  (host-write-string " lr ")
+  (host-write-hex (ppu-lr cpu) 16)
+  (host-write-string " cr ")
+  (host-write-hex (ppu-cr cpu) 8)
+  (host-write-string " xer ")
+  (host-write-hex (ppu-xer cpu) 16)
+  (host-newline))
+
+(defun sched-stop-insn ()
+  "the word the stop is at: the deterministic scheduler's last read, else the word at the stopping thread's pc"
+  (if (sched-host-mode-p) (mem-read 32 (ppu-pc (sched-stop-cpu))) *sched-insn*))
+
 (defun sched-report ()
   (host-write-string "sched: ")
   (host-write-udec *sched-ran*)
@@ -297,13 +327,13 @@
   (host-write-string " us, threads created ")
   (host-write-udec *thr-created*)
   (host-write-string ", thread ")
-  (host-write-hex (ppu-thread-current-id) 8)
+  (host-write-hex (ppu-thread-id (sched-stop-thread)) 8)
   (host-write-string " pc ")
-  (host-write-hex (ppu-pc (thr-cpu *thr-current*)) 8)
+  (host-write-hex (ppu-pc (sched-stop-cpu)) 8)
   (host-write-string " insn ")
-  (host-write-hex *sched-insn* 8)
+  (host-write-hex (sched-stop-insn) 8)
   (host-write-string " lr ")
-  (host-write-hex (ppu-lr (thr-cpu *thr-current*)) 8)
+  (host-write-hex (ppu-lr (sched-stop-cpu)) 8)
   (host-newline)
   ;; the threads, when the run ends for another reason than a missing function
   (dotimes (i (if (or (< *sched-stop* sched-stop-hle-todo) (> *sched-stop* sched-stop-syscall-unknown))

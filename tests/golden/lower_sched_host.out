@@ -80,3 +80,7 @@ sent back 00000009
 sent back 00000333
 join cause 00000002
 exit status, the words' sum 00000029
+stop 1 threads 2
+the stop's thread is the one that faulted 00000001
+its exception 00000002
+the word at its pc 00000000

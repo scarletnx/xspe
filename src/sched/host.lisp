@@ -228,6 +228,13 @@
     (setq *sched-stop* code))
   (host-sched-signal thread-max))
 
+(defun sched-thread-stop (slot code)
+  "the run stops with CODE, thread SLOT's own (its fault, a call it made): SLOT is kept when the stop is the first"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 8) code))
+  (when (= *sched-stop* sched-stop-running)
+    (setq *sched-stop-slot* (+ slot 1)))
+  (sched-host-stop code))
+
 ;; A guest thread's timed wait (a sleep, a call's timeout) is the HLE's: weak,
 ;; it may end late (src/core/wait.lisp). Its thread waits for the deadline
 ;; itself and ends the wait there, so neither the run loop's turn nor its
@@ -307,14 +314,14 @@
          (cond ((sched-weak-held-p slot)
                 ;; that call is done (sched-host-weak counted it): what follows any call
                 (setf (aref *thr-weak* slot) 0)
-                (unless (= (aref *thr-weak-stop* slot) 0) (sched-host-stop (aref *thr-weak-stop* slot)))
+                (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
                 (sched-host-spawn)
                 (when (os-exit-p) (host-sched-signal thread-max)))
-               ((os-fault-p slot) (sched-host-stop sched-stop-exception))
+               ((os-fault-p slot) (sched-thread-stop slot sched-stop-exception))
                ((os-call-p slot)
                 (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
                 (let ((r (os-call slot)))
-                  (unless (= r 0) (sched-host-stop r)))
+                  (unless (= r 0) (sched-thread-stop slot r)))
                 (sched-host-spawn)
                 (when (os-exit-p) (host-sched-signal thread-max))))))))
   (setf (aref *thr-host* slot) 0)
@@ -337,7 +344,7 @@
   "the host mode's loop, on the binary's main thread"
   (declare (type (unsigned-byte 64) max))
   (host-sched-lock)
-  (setq *sched-stop* sched-stop-running *sched-ran* 0 *sched-idle* 0)
+  (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0)
   (host-sched-broadcast)                  ; the threads a previous stop put to sleep go on
   (loop
     (when (os-exit-p)

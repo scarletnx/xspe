@@ -97,7 +97,7 @@
 (defun fault-trace (cpu)
   (declare (type a64 cpu))
   (host-write-string "nx: [trace] thread ")
-  (host-write-udec (aref *k-id* *thr-current*))
+  (host-write-udec (aref *k-id* (sched-stop-thread)))
   (host-write-string ", exception at ")
   (host-write-hex (a64-pc cpu) 10)
   (host-write-string ", lr ")
@@ -120,7 +120,8 @@
 (defun horizon-say-stop (stop)
   "the run stopped for STOP, which is not a limit or the exit"
   (declare (type (unsigned-byte 32) stop))
-  (let* ((cpu (aref *k-cpu* *thr-current*)) (pc (a64-pc cpu)))
+  ;; the thread whose own stop it was: on host threads another one may have run since
+  (let* ((cpu (aref *k-cpu* (sched-stop-thread))) (pc (a64-pc cpu)))
     (cond ((or (= stop sched-stop-syscall-todo) (= stop sched-stop-syscall-unknown))
            ;; os-call moved the pc past the SVC
            (let ((n (ldb (byte 16 5) (wr32 (wrap 64 (- pc 4))))))

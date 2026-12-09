@@ -8,6 +8,8 @@
 ;;      the receiver sums them and stops on a receive timeout
 ;;   C  mutex + cond: two workers wait for a flag; main sets it,
 ;;      signal_all, the workers take the mutex in priority order
+;;   X  main starts a thread whose first word is illegal and spins with no
+;;      call: the run stops for the thread's fault, main having run last
 ;; Each main thread ends with _sys_ppu_thread_exit: the run stops when no
 ;; thread is left (SCHED-STOP-EXIT) without calling host-process-exit.
 (in-package :sys.ps3.lv2)
@@ -115,7 +117,17 @@
       (lwz 5 #x54 30) (addi 5 5 1) (stw 5 #x54 30)
       (mulli 27 5 10) (add 27 27 28)
       (lwz 3 0 30) ,@(syscall 104)
-      (mr 3 27) (mtlr 31) (blr)))
+      (mr 3 27) (mtlr 31) (blr)
+
+      main-x
+      (lis 30 4)
+      (addi 3 30 #x60) (addi 4 30 #x70) (li 5 0) (li 6 500) (lis 7 1) (li 8 1) (addi 9 30 #x90)
+      ,@(hcall "sys_ppu_thread_create")
+      x-spin
+      (addi 29 29 1) (b x-spin)
+
+      faulter
+      0))
 
   (defun asm-label (program label org)
     "the address of LABEL in PROGRAM placed at ORG"
@@ -162,6 +174,9 @@
     (mem-write 32 (+ prog-data #x0C) sys_ppu_queue)
     (mem-write 32 (+ prog-data #x28) (prog-label receiver)))
   ;; C: mutex attr (priority, not recursive), cond attr, worker OPD
+  ;; X: the faulting thread's OPD
+  (when (= entry (prog-label main-x))
+    (mem-write 32 (+ prog-data #x70) (prog-label faulter)))
   (when (= entry (prog-label main-c))
     (mem-write 32 (+ prog-data #xA0) sys_sync_priority)
     (mem-write 32 (+ prog-data #xA4) sys_sync_not_recursive)

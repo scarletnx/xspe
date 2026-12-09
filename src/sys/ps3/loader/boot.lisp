@@ -256,11 +256,11 @@
    an exception, an HLE function or syscall that is not implemented, the
    process's exit or a deadlock -> the number of instructions run, with the
    reason in *RUN-STOP* (the scheduler's stop codes are the same). CPU gets
-   a copy of the registers of the thread that ran last."
+   a copy of the registers of the thread whose own stop ended the run, else of the thread that ran last."
   (declare (type ppu cpu) (type u64 max))
   (let ((n (sched-run cpu max)))
-    (setq *run-stop* *sched-stop* *run-steps* n *run-insn* *sched-insn*)
-    (ppu-copy-state cpu (sched-current-cpu))
+    (setq *run-stop* *sched-stop* *run-steps* n *run-insn* (sched-stop-insn))
+    (ppu-copy-state cpu (sched-stop-cpu))
     (let ((c cpu))
       (say 1 "run: " (udec *run-steps*) " instructions, stop " (dec *run-stop*)
            " at pc " (hex (ppu-pc c) 8) " insn " (hex *run-insn* 8) " lr " (hex (ppu-lr c) 8)))

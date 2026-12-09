@@ -27,6 +27,18 @@
 (check "C count" (mem-read 32 (data #x54)) 2)
 (check "C priority order" (list (mem-read 64 (data #x78)) (mem-read 64 (data #x80))) '(11 22))
 
+;; X: a started thread's illegal word while main spins. On host threads another thread may run after the fault
+;; (a wait's end sets *THR-CURRENT*), so the report takes the stop's own thread: main made current again here
+(sched-program *cpu* (prog-label main-x))
+(sched-run *cpu* 1000000)
+(check "X stops for the fault" *sched-stop* sched-stop-exception)
+(setq *thr-current* 0)
+(check "X: the stop's thread, its exception and its word, main current since"
+       (list (= (ppu-thread-id (sched-stop-thread)) (mem-read 64 (data #x60))) (ppu-exc (sched-stop-cpu))
+             (sched-stop-insn))
+       (list t 2 0))
+(ppu-say-gprs (sched-stop-cpu))
+
 ;;; ---- direct calls: thread slots acting in turn -----------------------------------------
 
 ;; three threads: 0 (prio 1000), 1 (prio 500), 2 (prio 2000), all ready

@@ -50,6 +50,10 @@
 (defparameter *sched-stamp* 0)           ; slices run, the "last run" order
 (defparameter *sched-last* 64)           ; the slot of the last slice (THREAD-MAX: none)
 (defparameter *sched-idle* 0)
+;; the slot + 1 of the thread whose own stop ended the run (its fault, a call it made), 0 for a stop of the loop's;
+;; on host threads another thread may have run last, so a report reads this and not *thr-current*
+(declaim (type (unsigned-byte 32) *sched-stop-slot*))
+(defparameter *sched-stop-slot* 0)
 ;; 1: the host mode's loop runs os-stall-dump in its next turn, after a wait, so the units are seen at work
 ;; rather than parked between runs
 (declaim (type (unsigned-byte 8) *sched-dump*))
@@ -59,8 +63,12 @@
 ;; once the clock reaches it, and an idle clock jumps no further than it
 (defparameter *sched-until* #xFFFFFFFFFFFFFFFF)
 
+(defun sched-stop-thread ()
+  "the slot of the thread whose own stop ended the run, else of the thread that ran last"
+  (if (= *sched-stop-slot* 0) *thr-current* (- *sched-stop-slot* 1)))
+
 (defun sched-reset ()
-  (setq *sched-stop* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0
+  (setq *sched-stop* 0 *sched-stop-slot* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0
         *sched-world-stop* 0 *sched-unlocked* 0))
 
 ;;; ---- deadlines ------------------------------------------------------------------------------
@@ -110,10 +118,10 @@
       (setq ran 1)
       (if (os-call-p slot)
           (let ((r (os-call slot)))
-            (unless (= r 0) (setq *sched-stop* r)))
+            (unless (= r 0) (setq *sched-stop* r *sched-stop-slot* (+ slot 1))))
           (progn
             (setq ran (os-step slot (- budget n)))
-            (when (os-fault-p slot) (setq *sched-stop* sched-stop-exception))))
+            (when (os-fault-p slot) (setq *sched-stop* sched-stop-exception *sched-stop-slot* (+ slot 1)))))
       (setq n (+ n ran) *sched-steps* (wrap 64 (+ *sched-steps* ran))))
     n))
 
@@ -122,7 +130,7 @@
 (defun sched-loop-sched (max)
   "the deterministic loop"
   (declare (type (unsigned-byte 64) max))
-  (setq *sched-stop* sched-stop-running *sched-ran* 0 *sched-idle* 0)
+  (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0)
   (loop
     (when (os-exit-p)
       (sched-kill-all)

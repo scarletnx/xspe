@@ -83,4 +83,13 @@
   ;; M (sputhrprg.lisp): what a PPU thread sends one SPU thread, which polls for it on its host thread
   (show-word "the events sent back" (run-program-m *cpu* 100000000))
   (show-stop)
-  (show-program-m))
+  (show-program-m)
+  ;; X (schedprg.lisp): a thread's illegal word while main spins: the stop is that thread's (its id, its
+  ;; exception, the word), though main ran last
+  (sched-program *cpu* (prog-label main-x))
+  (sched-run *cpu* 100000000)
+  (show-stop)
+  (show-word "the stop's thread is the one that faulted"
+             (if (= (ppu-thread-id (sched-stop-thread)) (mem-read 64 (+ prog-data #x60))) 1 0))
+  (show-word "its exception" (ppu-exc (sched-stop-cpu)))
+  (show-word "the word at its pc" (sched-stop-insn)))
