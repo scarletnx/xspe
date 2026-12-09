@@ -4,7 +4,10 @@
  * draw's command stream and both stages' ir3 to /data/local/tmp as .rd files: what the GPU takes for a graphics
  * pipeline (the vertex fetch, the stages, their varyings, the rasterizer, the render target, the sampler's
  * descriptors), decoded on the PC by Mesa's cffdump.
- *   tudraw VERT FRAG [LIB [W H]]   VERT, FRAG tudraw.vert and tudraw.frag compiled (glslc), W x H the target (64)
+ *   tudraw VERT FRAG [LIB [W H [direct]]]   VERT, FRAG tudraw.vert and tudraw.frag compiled (glslc), W x H the target
+ *                                          (64); direct: the target linear in host-visible memory, read by the CPU
+ *                                          after a colour-write to host-read barrier, with no copy (the raw path's
+ *                                          own case: src/isa/adreno/draw.lisp's target is read so)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "tuhal.h"
@@ -14,6 +17,7 @@ F(vkCmdCopyBufferToImage); F(vkCmdCopyImageToBuffer); F(vkCreateShaderModule); F
 F(vkCreatePipelineLayout); F(vkCreateGraphicsPipelines); F(vkCreateRenderPass); F(vkCreateFramebuffer);
 F(vkCreateDescriptorPool); F(vkAllocateDescriptorSets); F(vkUpdateDescriptorSets); F(vkCmdBindPipeline);
 F(vkCmdBindDescriptorSets); F(vkCmdBindVertexBuffers); F(vkCmdBeginRenderPass); F(vkCmdEndRenderPass); F(vkCmdDraw);
+F(vkGetImageSubresourceLayout);
 
 static uint32_t *read_spv(const char *path, size_t *bytes)
 {
@@ -44,10 +48,14 @@ static VkShaderModule module(const char *path)
 	return m;
 }
 
-static VkImage make_image(uint32_t w, uint32_t h, VkImageUsageFlags usage)
+static void *image_map;
+
+/* an RGBA8 image; LINEAR: linear tiling in host-visible memory, mapped at image_map */
+static VkImage make_image(uint32_t w, uint32_t h, VkImageUsageFlags usage, int linear)
 {
 	VkImageCreateInfo ici = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM,
-				  { w, h, 1 }, 1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL, usage,
+				  { w, h, 1 }, 1, 1, VK_SAMPLE_COUNT_1_BIT,
+				  linear ? VK_IMAGE_TILING_LINEAR : VK_IMAGE_TILING_OPTIMAL, usage,
 				  VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED };
 	VkMemoryRequirements r;
 	VkMemoryAllocateInfo ai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, NULL, 0, 0 };
@@ -56,9 +64,13 @@ static VkImage make_image(uint32_t w, uint32_t h, VkImageUsageFlags usage)
 	CHECK(vkCreateImage(dev, &ici, NULL, &img));
 	vkGetImageMemoryRequirements(dev, img, &r);
 	ai.allocationSize = r.size;
-	ai.memoryTypeIndex = mem_type(r.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	ai.memoryTypeIndex = mem_type(r.memoryTypeBits, linear ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+								   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+							 : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 	CHECK(vkAllocateMemory(dev, &ai, NULL, &m));
 	CHECK(vkBindImageMemory(dev, img, m, 0));
+	if (linear)
+		CHECK(vkMapMemory(dev, m, 0, r.size, 0, &image_map));
 	return img;
 }
 
@@ -88,6 +100,8 @@ static const uint8_t texel[4][4] = { { 255, 255, 255, 255 }, { 255, 0, 0, 255 },
 int main(int argc, char **argv)
 {
 	uint32_t w = 64, h = 64, bad = 0;
+	int direct = argc > 6 && !strcmp(argv[6], "direct");
+	VkDeviceSize row = 0;
 	VkCommandBuffer cb;
 	VkCommandBufferBeginInfo cbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, 0, NULL };
 	VkSubmitInfo si;
@@ -128,7 +142,7 @@ int main(int argc, char **argv)
 	VkBufferImageCopy rcopy = { 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { 0, 0, 0 }, { 0, 0, 1 } };
 	VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT };
 	if (argc < 3) {
-		printf("usage: tudraw VERT FRAG [LIB [W H]]\n");
+		printf("usage: tudraw VERT FRAG [LIB [W H [direct]]]\n");
 		return 2;
 	}
 	if (argc > 5) {
@@ -143,7 +157,7 @@ int main(int argc, char **argv)
 	D(vkCreatePipelineLayout); D(vkCreateGraphicsPipelines); D(vkCreateRenderPass); D(vkCreateFramebuffer);
 	D(vkCreateDescriptorPool); D(vkAllocateDescriptorSets); D(vkUpdateDescriptorSets); D(vkCmdBindPipeline);
 	D(vkCmdBindDescriptorSets); D(vkCmdBindVertexBuffers); D(vkCmdBeginRenderPass); D(vkCmdEndRenderPass);
-	D(vkCmdDraw);
+	D(vkCmdDraw); D(vkGetImageSubresourceLayout);
 	/* two triangles over the whole target, each vertex the same colour: the interpolation keeps it */
 	{
 		static const float xy[6][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } };
@@ -161,13 +175,23 @@ int main(int argc, char **argv)
 	xp = make_buffer(16, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &xb);
 	memset(xp, 0xEE, 16);
 	memset(rp, 0xEE, (size_t)w * h * 4);
-	target = make_image(w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-	tex = make_image(2, 2, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+	target = make_image(w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, direct);
+	if (direct) {
+		VkImageSubresource sub = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 };
+		VkSubresourceLayout lay;
+		vkGetImageSubresourceLayout(dev, target, &sub, &lay);
+		row = lay.rowPitch;
+		memset(image_map, 0xEE, (size_t)(row * h));
+		printf("direct: the target linear, %llu bytes a row\n", (unsigned long long)row);
+	}
+	tex = make_image(2, 2, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0);
 	tv = make_view(target);
 	xv = make_view(tex);
 	CHECK(vkCreateSampler(dev, &sci, NULL, &smp));
 	CHECK(vkCreateDescriptorSetLayout(dev, &dli, NULL, &dl));
 	CHECK(vkCreatePipelineLayout(dev, &pli, NULL, &pl));
+	if (direct)
+		ad.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
 	CHECK(vkCreateRenderPass(dev, &rpi, NULL, &rp_));
 	{
 		VkFramebufferCreateInfo fi = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, NULL, 0, rp_, 1, &tv, w, h, 1 };
@@ -231,8 +255,16 @@ int main(int argc, char **argv)
 	vkCmdBindVertexBuffers(cb, 0, 1, &vb, &zero);
 	vkCmdDraw(cb, 6, 1, 0, 0);
 	vkCmdEndRenderPass(cb);
-	vkCmdCopyImageToBuffer(cb, target, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rb, 1, &rcopy);
-	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+	if (direct) {
+		VkMemoryBarrier hb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+				       VK_ACCESS_HOST_READ_BIT };
+		vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hb,
+				     0, NULL, 0, NULL);
+	} else {
+		vkCmdCopyImageToBuffer(cb, target, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rb, 1, &rcopy);
+		vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0,
+				     NULL);
+	}
 	CHECK(vkEndCommandBuffer(cb));
 	CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
 	CHECK(vkQueueWaitIdle(queue));
@@ -242,9 +274,18 @@ int main(int argc, char **argv)
 	printf("%s\n", memcmp(xp, texel, 16) ? " (not what was uploaded)" : "");
 	bad += memcmp(xp, texel, 16) != 0;
 	/* each quadrant's centre is its texel times the vertex colour (vuv = xy / 2 + 1/2: the texture's u follows x) */
+	if (direct) {
+		/* every pixel written: none left at the 0xEE the CPU put there */
+		uint32_t unwritten = 0;
+		for (uint32_t y = 0; y < h; y++)
+			for (uint32_t x = 0; x < w; x++)
+				unwritten += *(const uint32_t *)((const uint8_t *)image_map + y * row + x * 4) == 0xEEEEEEEEu;
+		printf("direct: %u of %u pixels unwritten\n", unwritten, w * h);
+		bad += unwritten != 0;
+	}
 	for (int q = 0; q < 4; q++) {
 		uint32_t x = (q & 1) ? w * 3 / 4 : w / 4, y = (q & 2) ? h * 3 / 4 : h / 4;
-		const uint8_t *px = rp + ((size_t)y * w + x) * 4;
+		const uint8_t *px = direct ? (const uint8_t *)image_map + y * row + x * 4 : rp + ((size_t)y * w + x) * 4;
 		for (int c = 0; c < 4; c++) {
 			int want = (int)(vcol[c] * texel[q][c] + 0.5f);
 			if (abs(px[c] - want) > 1) {
