@@ -34,7 +34,8 @@ sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
 cdc6600: 32 instructions with one result (an X, A or B register, or a store), 32 covered
 not covered:
 43 others: no one result to cover ps rj rl wl xj jp jzr jnz jpl jng jir jor jdf jid jeq jne jge jlt nx zx ux px fx fxs dx dxs rx rxs fm rm dm fd rd no nocmu sa-ak sa-bk sa-xk sa-xb sa-ab sa-amb sa-bb sa-bmb
-cyber865 -> cyber865: 32 cyber865 tiles (prices: the 6600's unit times)
+cyber865 -> cyber865: 33 cyber865 tiles (prices: the 6600's unit times)
+rc [1] (%1 rc) verified 50/50 (proved)
 bx [3] (%1 bx (reg j)) verified 50/50 (proved)
 bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50 (proved)
 bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50 (proved)
@@ -67,10 +68,10 @@ sx-ab [3] (%1 sx-ab (rf areg j) (rf breg k)) verified 50/50 (proved)
 sx-amb [3] (%1 sx-amb (rf areg j) (rf breg k)) verified 50/50 (proved)
 sx-bb [3] (%1 sx-bb (rf breg j) (rf breg k)) verified 50/50 (proved)
 sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
-cyber865: 32 instructions with one result (an X, A or B register, or a store), 32 covered
+cyber865: 33 instructions with one result (an X, A or B register, or a store), 33 covered
 not covered:
-46 others: no one result to cover ps rj rl wl xj rxe wxe rc jp jzr jnz jpl jng jir jor jdf jid jeq jne jge jlt nx zx ux px fx fxs dx dxs rx rxs fm rm dm fd rd no nocmu sa-ak sa-bk sa-xk sa-xb sa-ab sa-amb sa-bb sa-bmb
-cdc6600 -> cyber865: 32 cyber865 tiles (prices: the 6600's unit times)
+45 others: no one result to cover ps rj rl wl xj rxe wxe jp jzr jnz jpl jng jir jor jdf jid jeq jne jge jlt nx zx ux px fx fxs dx dxs rx rxs fm rm dm fd rd no nocmu sa-ak sa-bk sa-xk sa-xb sa-ab sa-amb sa-bb sa-bmb
+cdc6600 -> cyber865: 33 cyber865 tiles (prices: the 6600's unit times)
 bx [3] (%1 bx (reg j)) verified 50/50 (proved)
 bxand [3] (%1 bxand (reg j) (reg k)) verified 50/50 (proved)
 bxor [3] (%1 bxor (reg j) (reg k)) verified 50/50 (proved)

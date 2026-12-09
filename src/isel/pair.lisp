@@ -75,17 +75,17 @@
                                          (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
                     (push (list (insn-name insn) cost plan dest guards traps) out))))))))))
 
-  (defun verify-insn-pair (guest host name plan dest traps samples &key (image #'identity) files clobbered)
+  (defun verify-insn-pair (guest host name plan dest traps samples &key (image #'identity) files slots clobbered)
     "how many of SAMPLES random runs of GUEST instruction NAME agree with
      PLAN on HOST (a host table) (VERIFY-PLANS): the trap conditions TRAPS
      hold exactly when the guest raises, and when it does not, the plan
      traps nowhere and gives the same value of register field DEST (IMAGE:
      a guest register's value as the host holds it) or (DEST nil) the same
-     bytes in memory. FILES and CLOBBERED as VERIFY-PLANS's"
+     bytes in memory. FILES, SLOTS and CLOBBERED as VERIFY-PLANS's"
     (let ((insn (find-insn guest name)))
       (values (verify-plans insn (list (cons (dest-target dest) plan)) samples
                             :guards (insn-pair-guards insn) :assume (guest-assumptions insn) :traps traps
-                            :host host :image image :files files :clobbered clobbered))))
+                            :host host :image image :files files :slots slots :clobbered clobbered))))
 
   (defun prove-insn-pair (guest host tilings)
     "((name status microseconds) ...) for every covering of TILINGS

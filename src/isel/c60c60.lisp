@@ -15,7 +15,8 @@
     (insn-pair-tilings guest (c60-host host) :uwidth t))
 
   (defun verify-c60 (guest host name plan dest traps samples)
-    (verify-insn-pair guest (c60-host host) name plan dest traps samples :files (operand-files guest)))
+    (verify-insn-pair guest (c60-host host) name plan dest traps samples :files (operand-files guest)
+                      :slots (guest-slots guest)))
 
   (defun print-c60-c60 (guest host &optional (samples 0))
     "every plan of GUEST on HOST (model ISAs), verified on SAMPLES random inputs and proved"

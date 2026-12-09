@@ -60,10 +60,13 @@
   (defun state-width (isa name)
     "the width of ISA's register NAME (any package): its DEFREGS file's, for
      ISA's model, or DEFCONTROL's address width for PC and NPC"
-    (let ((f (core::regs-file isa name nil)) (c (find-control isa nil)))
+    (let ((f (core::regs-file isa name nil)) (c (find-control isa nil))
+          (sf (find (symbol-name name) (state-fields isa) :key (lambda (x) (symbol-name (second x))) :test #'string=)))
       (cond (f (let ((core::*isa-context* isa)) (core::static-value (core::rf-width f) nil)))
             ((and c (member (symbol-name name) '("PC" "NPC") :test #'string=)) (getf c :addr-width))
-            (t (error "~S declares no register ~S: no DEFREGS file, and not PC or NPC of its DEFCONTROL"
+            (sf (cddr sf))
+            (t (error "~S declares no register ~S: no DEFREGS file, not PC or NPC of its DEFCONTROL, and no ~
+                       integer field of its state"
                       isa name)))))
 
   (defun target-width (isa target)
@@ -185,7 +188,14 @@
                              (f `(,(core::rf-slot f) cpu))
                              ((and c (member (symbol-name name) '("PC" "NPC") :test #'string=))
                               (getf c (intern (symbol-name name) :keyword)))
-                             (t (error "~S declares no register ~S: no DEFREGS file, and not PC or NPC of its DEFCONTROL"
+                             ;; a scalar field of the state (STATE-FIELDS)
+                             ((find (symbol-name name) (state-fields isa) :key (lambda (x) (symbol-name (second x)))
+                                    :test #'string=)
+                              (list (first (find (symbol-name name) (state-fields isa)
+                                                 :key (lambda (x) (symbol-name (second x))) :test #'string=))
+                                    'cpu))
+                             (t (error "~S declares no register ~S: no DEFREGS file, not PC or NPC of its ~
+                                        DEFCONTROL, and no integer field of its state"
                                        isa name)))))
             (multiple-value-bind (r w) (place-function form '(n))
               (setf (gethash key *state-access*) (cons r w))

@@ -88,6 +88,16 @@
           (cond ((null x) :false) ((eq x t) :true) ((integerp x) :true) (t :unknown))
           (if (eval x) :true :false))))
 
+  (defvar *sx-state-fields* nil
+    "((accessor . slot) ...): the scalar fields of the guest's state that no DEFREGS file or DEFCONTROL names
+     (GUEST.LISP's STATE-FIELDS), each read (accessor cpu) as the leaf (:slot slot) and written as that place")
+
+  (defun sx-state-field (x)
+    "the slot of X when X is (accessor cpu) of a field of *SX-STATE-FIELDS*, else nil"
+    (and (consp x) (symbolp (car x)) (consp (cdr x)) (null (cddr x)) (symbolp (second x))
+         (string= (symbol-name (second x)) "CPU")
+         (cdr (assoc (car x) *sx-state-fields*))))
+
   (defun state-name-arg-p (form k)
     "is the K-th argument of FORM a name: the file of (:rf F n) or (:flag F
      f [i]), the field of the latter (docs/norm.md: names, not values)"
@@ -164,6 +174,8 @@
                do (multiple-value-setq (v w) (sx e env w))
                   (let ((where (cond ((and (consp place) (eq (car place) :reg))
                                       (list :reg (sx (second place) env w)))
+                                     ;; a scalar field of the state: its slot
+                                     ((sx-state-field place) (list :place (list :slot (sx-state-field place))))
                                      ;; the place itself, its arguments evaluated (a
                                      ;; register's and a field's names are names)
                                      ((consp place)
@@ -259,6 +271,11 @@
       ;; them is also what keeps results the same everywhere)
       ((and (symbolp (car form)) (special-operator-p (car form)))
        (throw 'unsupported :unsupported))
+      ;; a scalar field of the state read: its slot, what was written there before if anything
+      ((sx-state-field form)
+       (let* ((leaf (list :slot (sx-state-field form)))
+              (written (assoc (list :place leaf) w :test #'equal)))
+         (values (if written (cdr written) leaf) w)))
       (t
        (let ((args nil) (k 0))
          (dolist (a (cdr form))
