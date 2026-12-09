@@ -152,7 +152,7 @@
     (setf (aref *iop-ctx* (+ b 4)) (aref *call-fn* k) (aref *iop-ctx* (+ b 5)) (aref *srv-buf* srv)
           (aref *iop-ctx* (+ b 6)) (aref *call-size* k) (aref *iop-ctx* (+ b 31)) ra
           (aref *iop-ctx* (+ b 34)) (aref *srv-func* srv)
-          (aref *call-used* k) 2 (aref *ithr-evbits* th) k))
+          (aref *call-used* k) 2 (aref *ithr-rpc-call* th) k))
   nil)
 
 (defun iop-rpc-answer (k reply)
@@ -170,7 +170,7 @@
 
 (defun iop-rpc-done ()
   "the trap after a server's func in sceSifRpcLoop: answer the call, then the next one, or wait for one"
-  (let* ((th *iop-cur*) (k (aref *ithr-evbits* th)) (q (aref *srv-q* (aref *call-srv* k))))
+  (let* ((th *iop-cur*) (k (aref *ithr-rpc-call* th)) (q (aref *srv-q* (aref *call-srv* k))))
     (declare (type (unsigned-byte 32) th k q))
     (iop-rpc-answer k (iop-gpr 2))
     ;; func has returned, so sp is the loop's again; the context's sp is wherever func last waited
@@ -433,7 +433,7 @@
                   ;; returns to the caller (kept in the thread's evmode)
                   (iop-return 0)
                   (iop-thr-save th)
-                  (setf (aref *ithr-evmode* th) (iop-gpr 31))
+                  (setf (aref *ithr-rpc-ra* th) (iop-gpr 31))
                   (iop-rpc-start-func th k +iop-trap-exec-return+)
                   (iop-thr-load th)))))
       (22 (let ((qi (iop-queue-index a0)))                                  ; RpcLoop(qd): never returns
@@ -448,10 +448,10 @@
 
 (defun iop-exec-returned ()
   "func of sceSifExecRequest returned: the call answered, back to ExecRequest's caller"
-  (let* ((th *iop-cur*) (k (aref *ithr-evbits* th)))
+  (let* ((th *iop-cur*) (k (aref *ithr-rpc-call* th)))
     (iop-rpc-answer k (iop-gpr 2))
     (iop-set-gpr 2 0)
-    (mips-reset *iop* (aref *ithr-evmode* th)))
+    (mips-reset *iop* (aref *ithr-rpc-ra* th)))
   nil)
 
 (defun iop-sifman (fn)

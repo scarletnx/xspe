@@ -16,6 +16,8 @@
 ;;;;    in the EE's receive buffer, with an RPC_END each;
 ;;;;  - a call whose func waits (DelayThread) inside its own frame, and the
 ;;;;    call after it: both funcs start on the stack the loop calls from;
+;;;;  - a call whose func waits on an event flag (another thread sets it)
+;;;;    before it answers: the RPC_END is that call's own;
 ;;;;  - an IOP reset leaves no module, server or thread, and sysmem as it was
 ;;;;    before the module; a bind of the module's server is then none.
 
@@ -43,19 +45,35 @@
     (:la 4 sd) (:li 5 #x12345) (:la 6 func) (:la 7 rbuf) (:call sceSifRegisterRpc)
     (:la 4 qd) (:call sceSifRpcLoop)
     (lw 31 36 29) (addiu 29 29 40) (jr 31) (sll 0 0 0)
-    ;; func(number, buffer, size): call 5 first waits in DelayThread inside a frame of its own
-    func (:store 29 fsp) (addiu 8 0 5) (bne 4 8 fbody) (sll 0 0 0)
+    ;; func(number, buffer, size): call 5 first waits in DelayThread inside a frame of its own; call 6 first waits
+    ;; on an event flag that thread E sets after a delay
+    func (:store 29 fsp) (addiu 8 0 6) (beq 4 8 evwait) (sll 0 0 0) (addiu 8 0 5) (bne 4 8 fbody) (sll 0 0 0)
     (addiu 29 29 -64) (sw 31 60 29) (sw 4 56 29) (sw 5 52 29) (sw 6 48 29)
     (addiu 4 0 200) (:call DelayThread)
+    (lw 31 60 29) (lw 4 56 29) (lw 5 52 29) (lw 6 48 29) (addiu 29 29 64)
+    (beq 0 0 fbody) (sll 0 0 0)
+    evwait (addiu 29 29 -64) (sw 31 60 29) (sw 4 56 29) (sw 5 52 29) (sw 6 48 29)
+    (:la 4 efp) (:call CreateEventFlag) (:store 2 efid)
+    (:la 4 thE) (:call CreateThread) (addu 4 2 0) (addiu 5 0 0) (:call StartThread)
+    (:load 4 efid) (addiu 5 0 1) (addiu 6 0 0) (addiu 7 0 0) (:call WaitEventFlag)
     (lw 31 60 29) (lw 4 56 29) (lw 5 52 29) (lw 6 48 29) (addiu 29 29 64)
     fbody (:store 6 lastsize) (addiu 8 0 0)
     floop (beq 8 6 fdone) (sll 0 0 0)
     (addu 9 5 8) (lbu 10 0 9) (sll 0 0 0) (addu 10 10 4) (sb 10 0 9) (addiu 8 8 1) (beq 0 0 floop) (sll 0 0 0)
     fdone (jr 31) (addu 2 5 0)
+    ;; thread E: a delay, then the event flag's bit 1
+    emain (addiu 29 29 -24) (sw 31 20 29)
+    (addiu 4 0 200) (:call DelayThread)
+    (:load 4 efid) (addiu 5 0 1) (:call SetEventFlag)
+    (lw 31 20 29) (addiu 29 29 24) (jr 31) (addiu 2 0 0)
+    (:import "thevent" #x0101 (4 CreateEventFlag) (6 SetEventFlag) (10 WaitEventFlag))
     (:import "thbase" #x0101 (4 CreateThread) (6 StartThread) (20 GetThreadId) (33 DelayThread))
     (:import "sifman" #x0101 (7 sceSifSetDma))
     (:import "sifcmd" #x0101 (12 sceSifSendCmd) (17 sceSifRegisterRpc) (19 sceSifSetRpcQueue) (22 sceSifRpcLoop))
     thS #x02000000 0 (:ptr srvmain) #x800 30
+    thE #x02000000 0 (:ptr emain) #x800 20
+    efp 0 0 0
+    efid 0
     dmat (:ptr msg) #x00150000 16 0
     msg (:asciz "sent by sifman!")
     pkt 0 0 0 0
@@ -150,7 +168,16 @@
             (iop-run 100000)
             (check "the next call: its func on the same stack, not 64 bytes under it"
                    (list (ee-bytes #x165000 4) (format nil "~8,'0X" (iop-ram (lab 'fsp))))
-                   (list '(31 31 31 31) (format nil "~8,'0X" sp0)))))
+                   (list '(31 31 31 31) (format nil "~8,'0X" sp0))))
+          ;; call 6's func waits on an event flag (WaitEventFlag of bit 1) before it answers: the answer is still
+          ;; call 6's, whatever the wait left in the thread's event flag fields
+          (dotimes (i 4) (ram-write8 (+ #x170000 i) 40))
+          (sif-dma #x170000 (lab 'rbuf) 4 0)
+          (send-packet (list 56 0 #x8000000A 0 #xA1 #x40000 #xA2 #xA3 6 4 #x166000 4 0 (lab 'sd)))
+          (iop-run 100000)
+          (check "a call whose func waits on an event flag: answered, its own RPC_END"
+                 (list (ee-bytes #x166000 4) (sif-packet 0))
+                 (list '(46 46 46 46) (list 48 0 #x80000008 0 #xA1 #x40000 #xA2 #xA3 #x8000000A 0 0 0))))
         ;; an IOP reset (SifIopReset's command, no image): the IOP starts again, empty
         (dotimes (i 16) (ram-write32 (+ #x41000 (* 4 i)) 0))
         (ram-write32 #x41008 #x80000003)

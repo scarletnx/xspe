@@ -116,6 +116,10 @@
 (defithr *ithr-wid*) (defithr *ithr-wakeups*) (defithr *ithr-seq*) (defithr *ithr-evbits*) (defithr *ithr-evmode*)
 (declaim (type (simple-array (unsigned-byte 32) (128)) *ithr-lastcall*))
 (defithr *ithr-lastcall*)                ; the last kernel function the thread called: library * 256 + function
+;; the SIF RPC call a thread's server function serves (iopsif.lisp), and where sceSifExecRequest returns to: their
+;; own, not the event flag's wait fields, which the server function's own waits change
+(declaim (type (simple-array (unsigned-byte 32) (128)) *ithr-rpc-call* *ithr-rpc-ra*))
+(defithr *ithr-rpc-call*) (defithr *ithr-rpc-ra*)
 (defparameter *ithr-wake* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *iop-ctx* (make-array 5120 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-cur* 0)               ; the thread running, 0 none
