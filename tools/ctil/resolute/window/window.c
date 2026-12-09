@@ -372,6 +372,56 @@ uint32_t CTIL_N(host_win_pump)(void)
 	return CTIL_N(win_pump)();
 }
 
+int32_t CTIL_N(host_win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
+{
+	return CTIL_N(win_open)(w, width, height, flags);
+}
+
+void CTIL_N(host_win_close)(uint32_t w)
+{
+	CTIL_N(win_close)(w);
+}
+
+#if CTIL_WIN_SYSTEM
+#include <stdio.h>
+#endif
+
+/* what each scanout buffer's last get gave: its stride, offset, layout and bytes */
+static uint64_t scanout_info[CTIL_WIN_N][3][4];
+
+int32_t CTIL_N(host_win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc,
+				     uint64_t modifier)
+{
+	int fd = -1;
+	uint32_t stride = 0, offset = 0;
+	uint64_t size = 0;
+	if (w >= CTIL_WIN_N || i > 2) {
+		/* (the none back end alone, freestanding on DOS, has no stdio and no scanout buffers to name) */
+#if CTIL_WIN_SYSTEM
+		fprintf(stderr, "window: scanout buffer %u of window %u: the windows are 0 .. %u, the buffers 0 .. 2\n",
+			i, w, CTIL_WIN_N - 1);
+#endif
+		return -1;
+	}
+	if (CTIL_N(win_scanout_get)(w, i, width, height, fourcc, &fd, &stride, &offset, &modifier, &size) != 0)
+		return -1;
+	scanout_info[w][i][CTIL_WIN_SCANOUT_STRIDE] = stride;
+	scanout_info[w][i][CTIL_WIN_SCANOUT_OFFSET] = offset;
+	scanout_info[w][i][CTIL_WIN_SCANOUT_MODIFIER] = modifier;
+	scanout_info[w][i][CTIL_WIN_SCANOUT_SIZE] = size;
+	return fd;
+}
+
+uint64_t CTIL_N(host_win_scanout_info)(uint32_t w, uint32_t i, uint32_t what)
+{
+	return w < CTIL_WIN_N && i < 3 && what < 4 ? scanout_info[w][i][what] : 0;
+}
+
+int32_t CTIL_N(host_win_scanout_show)(uint32_t w, uint32_t i, int32_t acquire_fence_fd)
+{
+	return CTIL_N(win_scanout_show)(w, i, acquire_fence_fd);
+}
+
 /* ---- the none back end ---- */
 #if !defined(CTIL_WINDOW_SDL) && !defined(CTIL_WINDOW_X11) && !defined(CTIL_WINDOW_WIN) && !defined(CTIL_WINDOW_ANDROID)
 
@@ -518,7 +568,7 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
 }
 
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-			    uint32_t *stride, uint32_t *offset)
+			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size)
 {
 	(void)w;
 	(void)i;
@@ -527,7 +577,7 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 	(void)fourcc;
 	(void)fd;
 	(void)stride;
-	(void)offset;
+	(void)offset, (void)modifier, (void)size;
 	return -1;
 }
 

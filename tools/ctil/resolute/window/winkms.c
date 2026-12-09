@@ -555,7 +555,7 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
 }
 
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-			    uint32_t *stride, uint32_t *offset)
+			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size)
 {
 	(void)w;
 #ifdef CTIL_WINDOW_ANDROID_KMS
@@ -570,12 +570,18 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 			return wk_fail("PRIME_HANDLE_TO_FD");
 		wk.prime[i] = ph.fd;
 	}
+	if (*modifier != 0)
+		fprintf(stderr, "window: android_kms: buffer %u asked in layout %016llx, a dumb buffer is linear (0)\n",
+			i, (unsigned long long)*modifier);
 	*fd = wk.prime[i];
 	*stride = wk.pitch;
 	*offset = 0;
+	*modifier = 0;
+	*size = wk.size[i];
 	return 0;
 #else
 	(void)i, (void)width, (void)height, (void)fourcc, (void)fd, (void)stride, (void)offset;
+	(void)modifier, (void)size;
 	fprintf(stderr, "window: android_fbdev has no scanout buffers (android_kms has)\n");
 	return -1;
 #endif

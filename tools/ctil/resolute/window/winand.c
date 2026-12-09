@@ -12,9 +12,8 @@
  * through AHardwareBuffer_sendHandleToUnixSocket and SCM_RIGHTS [AOSP-AHB-SOCKET]) that a raw GPU host imports.
  * A show is a transaction: setBuffer with the GPU's acquire fence, setDesiredPresentTime one vsync after the
  * last AChoreographer frame [NDK-CHOREO], apply. Its OnComplete gives the release fence of the buffer shown before.
- * The buffers do not ask the CPU's write usage, so gralloc may lay them out UBWC-compressed. The GPU host's raw
- * writer does not do UBWC yet: on such a device it writes wrong bytes, which can crash the device (docs/android.md,
- * "UBWC", a known open problem).
+ * The buffers ask no CPU usage. UBWC asked (win_scanout_get's modifier) is Qualcomm gralloc's VENDOR_0; each
+ * buffer's layout, as the handle's flags say, goes back with it, the writer following it.
  *
  * The command ISA (docs/hostisa.md): issue = ASurfaceTransaction_apply (no wait: SurfaceFlinger latches it later),
  * wait = the OnComplete futex in win_scanout_show (the one blocking point, 100 ms at most), poll = the
@@ -76,6 +75,8 @@ static struct {
 	AHardwareBuffer *buf[3];
 	int fd[3];
 	uint32_t bw, bh, bfourcc, bstride;
+	uint64_t basked;              /* the layout asked of gralloc (DRM's modifier) */
+	uint64_t mod[3], size[3];    /* each buffer's layout as gralloc gave it and its bytes */
 	_Atomic uint32_t done;        /* the futex word: OnComplete's count */
 	_Atomic int release_fd;       /* the previous buffer's release fence, from OnComplete */
 #endif
@@ -382,11 +383,20 @@ static uint32_t wa_format(uint32_t fourcc)
 	}
 }
 
-/* the buffer's dma-buf: its native handle sent over a socket pair, the first fd received [AOSP-AHB-SOCKET] */
-static int wa_dmabuf(AHardwareBuffer *b)
+/* Qualcomm gralloc's UBWC bit in its private handle's flags (PRIV_FLAGS_UBWC_ALIGNED), as two of its versions
+   place the flags: after the magic 'gmsm' (the Poco M3's LineageOS gralloc, the layout Mesa's u_gralloc reads), else
+   in the handle's third int (the POCO F8 Pro's); tests/isa/adreno/bringup, "What the phones gave" */
+#define WA_GMSM 0x676D736Du
+#define WA_UBWC_ALIGNED 0x08000000u
+#define WA_MOD_QCOM_COMPRESSED 0x0500000000000001ull   /* fourcc_mod_code(QCOM, 1) */
+
+/* the buffer's dma-buf: its native handle sent over a socket pair, the first fd received [AOSP-AHB-SOCKET]; *UBWC
+   1 when the handle's flags say gralloc laid it out UBWC. The flattened handle: 13 words of GraphicBuffer's, the
+   fds' count at 10 and the ints' at 11, then the ints */
+static int wa_dmabuf(AHardwareBuffer *b, int *ubwc)
 {
 	int sv[2], fd = -1;
-	char data[512];
+	uint32_t data[128];
 	union { struct cmsghdr h; char c[CMSG_SPACE(sizeof(int) * 8)]; } u;
 	struct iovec io = { data, sizeof data };
 	struct msghdr m;
@@ -398,7 +408,13 @@ static int wa_dmabuf(AHardwareBuffer *b)
 		m.msg_iovlen = 1;
 		m.msg_control = u.c;
 		m.msg_controllen = sizeof u.c;
-		if (recvmsg(sv[1], &m, MSG_CMSG_CLOEXEC) >= 0) {
+		ssize_t got = recvmsg(sv[1], &m, MSG_CMSG_CLOEXEC);
+		*ubwc = 0;
+		if (got >= (ssize_t)(16 * 4) && data[11] >= 3) {
+			uint32_t flags = data[13] == WA_GMSM ? data[14] : data[15];
+			*ubwc = (flags & WA_UBWC_ALIGNED) != 0;
+		}
+		if (got >= 0) {
 			struct cmsghdr *c = CMSG_FIRSTHDR(&m);
 			if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
 				int n = (int)((c->cmsg_len - CMSG_LEN(0)) / sizeof(int)), k, *fds = (int *)CMSG_DATA(c);
@@ -414,17 +430,23 @@ static int wa_dmabuf(AHardwareBuffer *b)
 }
 
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-			    uint32_t *stride, uint32_t *offset)
+			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size)
 {
 	AHardwareBuffer_Desc d;
 	uint32_t k;
+	uint64_t asked = *modifier;
 	(void)w;
+	if (asked != 0 && asked != WA_MOD_QCOM_COMPRESSED) {
+		fprintf(stderr, "window: android_sc: buffer %u asked in layout %016llx: linear (0) or UBWC (%016llx) "
+			"only\n", i, (unsigned long long)asked, (unsigned long long)WA_MOD_QCOM_COMPRESSED);
+		return -1;
+	}
 	if (!wa.sc || i > 2 || !wa_format(fourcc)) {
 		fprintf(stderr, "window: android_sc: buffer %u of %ux%u in %08x refused (no surface, or a format other than "
 			"XB24, AB24, RG16)\n", i, width, height, fourcc);
 		return -1;
 	}
-	if (wa.bw != width || wa.bh != height || wa.bfourcc != fourcc)
+	if (wa.bw != width || wa.bh != height || wa.bfourcc != fourcc || wa.basked != asked)
 		for (k = 0; k < 3; k++) {
 			if (wa.fd[k] >= 0)
 				close(wa.fd[k]);
@@ -439,29 +461,44 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 		d.height = height;
 		d.layers = 1;
 		d.format = wa_format(fourcc);
-		/* the composer's overlay where it can (no GPU composition pass). No CPU write usage: gralloc may choose
-		   UBWC, which the raw writer does not do yet; on such a device this writes wrong bytes and can crash it
-		   (docs/android.md, "UBWC", open) */
+		/* the composer's overlay where it can (no GPU composition pass), no CPU usage. UBWC asked (a raw writer
+		   whose model bakes it: src/isa/adreno/present.lisp) is Qualcomm gralloc's private usage VENDOR_0
+		   (PRIVATE_ALLOC_UBWC); what gralloc gave comes back in *MODIFIER, and the writer follows it */
 		d.usage = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
 			  AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+		if (asked == WA_MOD_QCOM_COMPRESSED)
+			d.usage |= AHARDWAREBUFFER_USAGE_VENDOR_0;
 		if (AHardwareBuffer_allocate(&d, &wa.buf[i]) != 0) {
 			fprintf(stderr, "window: AHardwareBuffer_allocate %ux%u refused\n", width, height);
 			return -1;
 		}
 		AHardwareBuffer_describe(wa.buf[i], &d);
-		wa.fd[i] = wa_dmabuf(wa.buf[i]);
-		if (wa.fd[i] < 0) {
-			fprintf(stderr, "window: the buffer's dma-buf did not come through the socket\n");
-			return -1;
+		{
+			int ubwc = 0;
+			off_t bytes;
+			wa.fd[i] = wa_dmabuf(wa.buf[i], &ubwc);
+			if (wa.fd[i] < 0) {
+				fprintf(stderr, "window: the buffer's dma-buf did not come through the socket\n");
+				return -1;
+			}
+			bytes = lseek(wa.fd[i], 0, SEEK_END);
+			wa.mod[i] = ubwc ? WA_MOD_QCOM_COMPRESSED : 0;
+			wa.size[i] = bytes > 0 ? (uint64_t)bytes : 0;
+			if ((ubwc != 0) != (asked != 0))
+				fprintf(stderr, "window: android_sc: buffer %u of %ux%u asked %s, gralloc gave it %s\n",
+					i, width, height, asked ? "UBWC" : "linear", ubwc ? "UBWC" : "linear");
 		}
 		wa.bw = width;
 		wa.bh = height;
 		wa.bfourcc = fourcc;
+		wa.basked = asked;
 		wa.bstride = d.stride * (fourcc == 0x36314752 ? 2u : 4u);
 	}
 	*fd = wa.fd[i];
 	*stride = wa.bstride;
 	*offset = 0;
+	*modifier = wa.mod[i];
+	*size = wa.size[i];
 	return 0;
 }
 
@@ -504,9 +541,10 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 }
 #else
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-			    uint32_t *stride, uint32_t *offset)
+			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size)
 {
 	(void)w, (void)i, (void)width, (void)height, (void)fourcc, (void)fd, (void)stride, (void)offset;
+	(void)modifier, (void)size;
 	fprintf(stderr, "window: android_ndk has no scanout buffers (android_sc, API 29, has)\n");
 	return -1;
 }

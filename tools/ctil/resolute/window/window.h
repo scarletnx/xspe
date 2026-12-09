@@ -60,6 +60,7 @@ enum {
 
 	/* win_open's flags */
 	CTIL_WIN_OPEN_FULLSCREEN = 1, CTIL_WIN_OPEN_VULKAN = 2, CTIL_WIN_OPEN_PICTURE = 4, CTIL_WIN_OPEN_METAL = 8,
+	CTIL_WIN_OPEN_SCANOUT = 16,
 
 	/* the back ends, host-win-get 10 */
 	CTIL_WIN_HOST_NONE = 0, CTIL_WIN_HOST_SDL = 1, CTIL_WIN_HOST_X11 = 2, CTIL_WIN_HOST_WIN = 3,
@@ -248,6 +249,19 @@ uint32_t CTIL_N(host_win_pump)(void);
    events; every back end takes them, noted at the next pump); NS 0: the pump's now */
 void CTIL_N(host_win_inject)(uint32_t kind, uint32_t arg, uint64_t ns);
 
+/* window W opened for a program (src/lib/window.lisp, HOST-WIN-OPEN: win_open below) -> 0, or -1 said; closed */
+int32_t CTIL_N(host_win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags);
+void CTIL_N(host_win_close)(uint32_t w);
+
+/* a program's scanout buffers (src/lib/window.lisp, HOST-WIN-SCANOUT-*, over win_scanout_get and _show below):
+   buffer I of window W laid out as MODIFIER asks -> its dma-buf, or -1 said; what the back end gave by WHAT
+   (CTIL_WIN_SCANOUT_STRIDE ... _SIZE: its stride, offset, layout and bytes); the show -> the release fence */
+enum { CTIL_WIN_SCANOUT_STRIDE, CTIL_WIN_SCANOUT_OFFSET, CTIL_WIN_SCANOUT_MODIFIER, CTIL_WIN_SCANOUT_SIZE };
+int32_t CTIL_N(host_win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc,
+				     uint64_t modifier);
+uint64_t CTIL_N(host_win_scanout_info)(uint32_t w, uint32_t i, uint32_t what);
+int32_t CTIL_N(host_win_scanout_show)(uint32_t w, uint32_t i, int32_t acquire_fence_fd);
+
 /* ---- the back end's side ---- */
 
 /* the transitions (window.c): the back end's events into the state, with their stamps; a change is a ring entry,
@@ -338,14 +352,16 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
 
 /* Scanout buffers the back end owns (x11 through DRI3 PixmapFromBuffers + Present, i915, android_kms, the
  * Android SurfaceControl): buffer I (0 .. 2) of window W, WIDTH x HEIGHT in FOURCC (DRM's), as a dma-buf, made at
- * the first call (again when the size or format changes) -> 0 with its FD (the back end's: not closed by the
- * caller), STRIDE and OFFSET, or -1 said (a back end without them refuses). A GPU host renders into it (imported:
+ * the first call (again when the size, format or layout asked changes) -> 0 with its FD (the back end's: not closed by
+ * the caller), STRIDE and OFFSET, its SIZE in bytes, or -1 said (a back end without them refuses). *MODIFIER is the
+ * layout asked (DRM's: 0 linear, DRM_FORMAT_MOD_QCOM_COMPRESSED UBWC), then the one given, which the writer follows:
+ * a back end that gives another says so. A GPU host renders into it (imported:
  * VK_EXT_external_memory_dma_buf) and shows it: buffer I shown once ACQUIRE_FENCE_FD (a sync file, -1 for none,
  * the back end's to close) signals -> the release fence (a sync file) of the buffer shown before it, the caller's
  * to wait on and close before writing that buffer again, or -1 (free now, or refused). No copy: the display
  * scans the buffer out, or the compositor samples it. */
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-			    uint32_t *stride, uint32_t *offset);
+			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size);
 int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
 
 /* A GPU host's own dma-bufs shown with no WSI (x11_raw: DRI3 PixmapFromBuffers + Present; docs/window.md, "Vulkan on
