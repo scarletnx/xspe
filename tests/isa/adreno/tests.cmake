@@ -68,6 +68,13 @@ foreach(m a610 a830)
     # the raw compute dispatch against turnip's on the a830 (its capture): the CS registers, the descriptor, the
     # instructions both programs share; the a610 refused
     xspe_eval_test(adreno_compute_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/csprog.lisp ${adreno_t}/compute.lisp)
+    # the dispatch on a device: our own ir3 program through KGSL (not a ctest: README.md, "The raw compute dispatch")
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_computerun_${m}.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_computerun_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
+            ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/computerun.lisp
+        DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/csprog.lisp ${adreno_t}/computerun.lisp
+        COMMENT "the raw compute dispatch's device run's C for the ${m} model")
+    add_custom_target(adreno_computerun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_computerun_${m}.c)
     # the whole present in an app's window (bringup/presentapk.sh builds its APK)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno

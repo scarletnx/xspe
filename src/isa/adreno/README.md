@@ -437,6 +437,39 @@ The F8 runs at the display's pace either way; the M3's GPU writes the compressed
 match the pattern to the unit in every layout; the F8's are identical in every layout, its colour mode moving them
 all alike (the bytes themselves `ahbcheck` checks, above).
 
+## The raw compute dispatch
+
+`compute.lisp` sends a compute dispatch through KGSL with no driver: the CS state for an ir3 program, a bindless
+descriptor set with the storage buffer's descriptor (`A8XX_TEX_MEMOBJ`, 16-bit elements as turnip's), the grid
+(`SP_CS_NDRANGE_*`) and `CP_EXEC_CS`, the caches cleaned after. An a8xx only for now (the a830); an a6xx's CS state
+is other registers, refused, said.
+
+The stream is turnip's own for `vkCmdDispatch` on the a830 (`tests/isa/adreno/bringup/tucomp.c` under
+`FD_RD_DUMP=full`, decoded by `cffdump`; the descriptor's bytes read from the capture file). Two differences: no
+preamble (`EARLYPREAMBLE` off) and no driver-params UBO, since the program reads only the IDs the hardware gives
+(the workgroup's in `r48.x`, the invocation's in `r0.x`).
+
+| Fact | Value | From |
+|---|---|---|
+| CS registers | turnip's values but `SP_CS_CNTL_0`'s `EARLYPREAMBLE` | the capture |
+| program size | `SP_CS_INSTR_SIZE` in 32 instructions (256 bytes) | turnip's 34 instructions give 2 |
+| descriptor | 16 dwords: base, `A6XX_TEX_BUFFER` with 1 texel a struct, the 16-bit element count, `FMT6_16_UINT` | the capture file |
+| shared registers | `r48`-`r55`: an ALU write reaches a later read only after `(ss)` | the F8: nops alone gave each workgroup its first word |
+
+`tests/isa/adreno/csprog.lisp` is the program (word I of the buffer is 3 I + 7), encoded by `ir3-encode-ct` from
+Mesa's ir3 description; `tests/isa/adreno/compute.lisp` checks the dispatch's registers, the descriptor and five
+instruction words against turnip's. The device run:
+
+```
+ninja -C build adreno_computerun_a830
+$CC -std=gnu23 -O2 -DCTIL_PREFIX=kit '-DCTIL_ENV_PREFIX="KIT_"' -I$R/common -I$R/unix -I$R/adreno \
+  build/tests/adreno_computerun_a830.c $R/unix/unix.c $R/unix/media.c $R/adreno/adreno.c -lm -o computerun
+adb -s $PHONE push computerun /data/local/tmp/ && adb -s $PHONE shell /data/local/tmp/computerun 1024
+```
+
+On the POCO F8 Pro (09/12) every word is right at 1, 4, 64, 1024 and 16384 workgroups (64 to 1048576 invocations),
+read back through the buffer's own KGSL mapping.
+
 ## The models
 
 `-DXSPE_ADRENO_MODEL=<model>` picks `model/<model>.lisp` (a610 by default). A model is the chip the
