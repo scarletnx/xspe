@@ -1,0 +1,12 @@
+[binaries]
+c = '@NDK_BIN@/aarch64-linux-android30-clang'
+cpp = '@NDK_BIN@/aarch64-linux-android30-clang++'
+ar = '@NDK_BIN@/llvm-ar'
+strip = '@NDK_BIN@/llvm-strip'
+pkg-config = '/bin/false'
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8'
+endian = 'little'

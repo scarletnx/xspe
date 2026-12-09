@@ -140,6 +140,8 @@ int main(void)
 			size = lseek(g.fd, 0, SEEK_END);
 			if (size == (off_t)d.stride * 4 * align(h, 32) || size == (off_t)align(d.stride * 4 * align(h, 32), 4096))
 				kind = "linear (stride x align(h, 32))";
+			else if (size == (off_t)align(d.stride * 4 * h, 4096))
+				kind = "linear (stride x h)";
 			else if (size == (off_t)total && d.stride * 4 == pitch)
 				kind = "UBWC as the layout computes it";
 			else {
@@ -154,6 +156,6 @@ int main(void)
 			close(g.fd);
 			AHardwareBuffer_release(b);
 		}
-	printf("ahbprobe: %u buffers of neither layout\n", bad);
+	printf("ahbprobe: %u buffers of no layout it knows\n", bad);
 	return bad ? 1 : 0;
 }
