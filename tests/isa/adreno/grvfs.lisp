@@ -46,6 +46,9 @@
                         (when (and (isel::grv-live-p x) (= (aref isel::*grv-kind* x) (isel::grv-kind "output")))
                           (push (logand (isel::grv-imm-of x) 63) o))))))
           (dotimes (i n) (setf (aref code i) (aref isel::*ad-code* i)))
+          (dolist (d (isa.adreno::ir3-check-delays code n))
+            (format t "[word ~D reads word ~D's result ~D slots after it, not 6] " (first d) (second d) (third d))
+            (incf bad))
           (dotimes (i 512) (setf (aref inputs i) (aref *gfs-frame* (+ isel::+gf-in+ i))))
           (if (= (isa.adreno::ir3-exec code n 1 8
                                       (let ((c (make-array 1024 :initial-element 0)))
