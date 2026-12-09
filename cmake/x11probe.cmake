@@ -3,8 +3,10 @@
 # XSPE_WINDOW_MODEL=native): tools/x11probe compiled and run against XSPE_X11_DISPLAY (else DISPLAY), its facts
 # written to <build>/gen/x11facts.h for the window back end to bake (tools/ctil/resolute/window/xfacts.h). Probed
 # again when the display, the probe or xraw.c changes, or the file is gone (delete it to probe again). The probe
-# opens no window: it connects, asks, and disconnects. A server that cannot be reached is an error that says the
-# way out (XSPE_WINDOW_MODEL=dynamic: every fact asked at run time), never a quiet build without the facts.
+# opens no window: it connects, asks, and disconnects. With no server named (XSPE_X11_DISPLAY and DISPLAY empty: a
+# headless machine, CI) the tree's facts are dynamic, asked at run time, and the configure says so; a server named
+# that cannot be reached is an error that says the way out (XSPE_WINDOW_MODEL=dynamic), never a quiet build without
+# the facts.
 # Sets XSPE_X11_FACTS_BAKED, XSPE_X11_FACTS_DIR, XSPE_X11_PROBED, XSPE_X11_HAS_XI2.
 macro(xspe_x11_probe)
     set(xspe_xp_dir ${CMAKE_BINARY_DIR}/gen)
@@ -14,46 +16,48 @@ macro(xspe_x11_probe)
         set(xspe_xp_display "$ENV{DISPLAY}")
     endif()
     if(NOT xspe_xp_display)
-        message(FATAL_ERROR "XSPE_WINDOW_MODEL=native and no X server to probe: give "
-            "-DXSPE_X11_DISPLAY=:n (the server the kit will run on), or -DXSPE_WINDOW_MODEL=dynamic (every fact asked at "
-            "run time)")
-    endif()
-    file(SHA256 ${xspe_xp_src} xspe_xp_h1)
-    file(SHA256 ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window/xraw.c xspe_xp_h2)
-    file(SHA256 ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window/xfacts.h xspe_xp_h3)
-    set(xspe_xp_key "${xspe_xp_display} ${xspe_xp_h1} ${xspe_xp_h2} ${xspe_xp_h3}")
-    if(NOT EXISTS ${xspe_xp_dir}/x11facts.h OR NOT "${XSPE_X11_PROBE_KEY}" STREQUAL "${xspe_xp_key}")
-        file(MAKE_DIRECTORY ${xspe_xp_dir})
-        execute_process(COMMAND ${CMAKE_C_COMPILER} -std=c99 -O1 ${xspe_xp_src} -o ${xspe_xp_dir}/x11probe
-            ERROR_VARIABLE xspe_xp_err RESULT_VARIABLE xspe_xp_rc)
-        if(NOT xspe_xp_rc EQUAL 0)
-            message(FATAL_ERROR "tools/x11probe does not build: ${xspe_xp_err}")
+        message(NOTICE "XSPE_WINDOW_MODEL=native and no X server to probe (XSPE_X11_DISPLAY and DISPLAY are empty): this "
+            "tree's X11 facts are dynamic, every one asked at run time; -DXSPE_X11_DISPLAY=:n bakes the server the kit "
+            "will run on")
+        set(XSPE_X11_FACTS_BAKED OFF)
+    else()
+        file(SHA256 ${xspe_xp_src} xspe_xp_h1)
+        file(SHA256 ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window/xraw.c xspe_xp_h2)
+        file(SHA256 ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window/xfacts.h xspe_xp_h3)
+        set(xspe_xp_key "${xspe_xp_display} ${xspe_xp_h1} ${xspe_xp_h2} ${xspe_xp_h3}")
+        if(NOT EXISTS ${xspe_xp_dir}/x11facts.h OR NOT "${XSPE_X11_PROBE_KEY}" STREQUAL "${xspe_xp_key}")
+            file(MAKE_DIRECTORY ${xspe_xp_dir})
+            execute_process(COMMAND ${CMAKE_C_COMPILER} -std=c99 -O1 ${xspe_xp_src} -o ${xspe_xp_dir}/x11probe
+                ERROR_VARIABLE xspe_xp_err RESULT_VARIABLE xspe_xp_rc)
+            if(NOT xspe_xp_rc EQUAL 0)
+                message(FATAL_ERROR "tools/x11probe does not build: ${xspe_xp_err}")
+            endif()
+            execute_process(COMMAND ${xspe_xp_dir}/x11probe ${xspe_xp_display}
+                OUTPUT_FILE ${xspe_xp_dir}/x11facts.h.new ERROR_VARIABLE xspe_xp_err RESULT_VARIABLE xspe_xp_rc TIMEOUT 30)
+            if(NOT xspe_xp_rc EQUAL 0)
+                file(REMOVE ${xspe_xp_dir}/x11facts.h.new)
+                message(FATAL_ERROR "XSPE_WINDOW_MODEL=native: the X server ${xspe_xp_display} cannot be probed (${xspe_xp_err}): "
+                    "-DXSPE_X11_DISPLAY=:n for the server the kit will run on, or -DXSPE_WINDOW_MODEL=dynamic (every fact asked "
+                    "at run time)")
+            endif()
+            file(RENAME ${xspe_xp_dir}/x11facts.h.new ${xspe_xp_dir}/x11facts.h)
+            set(XSPE_X11_PROBE_KEY "${xspe_xp_key}" CACHE INTERNAL "what the X server's facts were probed from")
+            string(REGEX MATCHALL "x11probe: [^\n]*" xspe_xp_lines "${xspe_xp_err}")
+            foreach(l ${xspe_xp_lines})
+                message(STATUS "${l}")
+            endforeach()
         endif()
-        execute_process(COMMAND ${xspe_xp_dir}/x11probe ${xspe_xp_display}
-            OUTPUT_FILE ${xspe_xp_dir}/x11facts.h.new ERROR_VARIABLE xspe_xp_err RESULT_VARIABLE xspe_xp_rc TIMEOUT 30)
-        if(NOT xspe_xp_rc EQUAL 0)
-            file(REMOVE ${xspe_xp_dir}/x11facts.h.new)
-            message(FATAL_ERROR "XSPE_WINDOW_MODEL=native: the X server ${xspe_xp_display} cannot be probed (${xspe_xp_err}): "
-                "-DXSPE_X11_DISPLAY=:n for the server the kit will run on, or -DXSPE_WINDOW_MODEL=dynamic (every fact asked "
-                "at run time)")
+        file(READ ${xspe_xp_dir}/x11facts.h xspe_xp_facts)
+        set(XSPE_X11_FACTS_BAKED ON)
+        set(XSPE_X11_FACTS_DIR ${xspe_xp_dir})
+        string(REGEX MATCH "Probed: [^*]*" XSPE_X11_PROBED "${xspe_xp_facts}")
+        # XI 2.0 or later: the XInputExtension row's version (the 5th and 6th numbers)
+        set(XSPE_X11_HAS_XI2 OFF)
+        if(xspe_xp_facts MATCHES "{ 1, [0-9]+, [0-9]+, [0-9]+, ([0-9]+), [0-9]+ },? /\\* XInputExtension")
+            if(CMAKE_MATCH_1 GREATER_EQUAL 2)
+                set(XSPE_X11_HAS_XI2 ON)
+            endif()
         endif()
-        file(RENAME ${xspe_xp_dir}/x11facts.h.new ${xspe_xp_dir}/x11facts.h)
-        set(XSPE_X11_PROBE_KEY "${xspe_xp_key}" CACHE INTERNAL "what the X server's facts were probed from")
-        string(REGEX MATCHALL "x11probe: [^\n]*" xspe_xp_lines "${xspe_xp_err}")
-        foreach(l ${xspe_xp_lines})
-            message(STATUS "${l}")
-        endforeach()
+        message(STATUS "X11 facts baked (${XSPE_X11_PROBED}from ${xspe_xp_display}): ${xspe_xp_dir}/x11facts.h")
     endif()
-    file(READ ${xspe_xp_dir}/x11facts.h xspe_xp_facts)
-    set(XSPE_X11_FACTS_BAKED ON)
-    set(XSPE_X11_FACTS_DIR ${xspe_xp_dir})
-    string(REGEX MATCH "Probed: [^*]*" XSPE_X11_PROBED "${xspe_xp_facts}")
-    # XI 2.0 or later: the XInputExtension row's version (the 5th and 6th numbers)
-    set(XSPE_X11_HAS_XI2 OFF)
-    if(xspe_xp_facts MATCHES "{ 1, [0-9]+, [0-9]+, [0-9]+, ([0-9]+), [0-9]+ },? /\\* XInputExtension")
-        if(CMAKE_MATCH_1 GREATER_EQUAL 2)
-            set(XSPE_X11_HAS_XI2 ON)
-        endif()
-    endif()
-    message(STATUS "X11 facts baked (${XSPE_X11_PROBED}from ${xspe_xp_display}): ${xspe_xp_dir}/x11facts.h")
 endmacro()

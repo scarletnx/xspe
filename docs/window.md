@@ -207,7 +207,9 @@ CopyArea / Composite into the window, and a GetInputFocus reply is the free sign
 With the window build model native (`XSPE_WINDOW_MODEL=native`, the default of `XSPE_BUILD_MODEL=native`;
 docs/build-models.md), configure probes the target X server and the kit bakes what it
 finds:
-- **The target**: `XSPE_X11_DISPLAY`, else `DISPLAY`.
+- **The target**: `XSPE_X11_DISPLAY`, else `DISPLAY`. With neither (a headless machine, CI) the tree's facts are
+  dynamic, as with `XSPE_WINDOW_MODEL=dynamic`, and the configure says so; a server named that cannot be probed is an
+  error.
 - **The probe**: tools/x11probe, xraw.c's own code. It opens no window: it connects, asks and disconnects.
 - **What is baked** (`<build>/gen/x11facts.h`):
   - each extension's presence, major opcode, first event, first error and agreed version;

@@ -184,8 +184,8 @@ no dynamic form yet: the run does not ask the device.
 ## Window
 
 `XSPE_WINDOW_MODEL` is the key for the window system's facts. The X11 probe (cmake/x11probe.cmake, docs/window.md "Build-time X11 facts") keys on it: `native`
-probes the X server at configure time and bakes the answers; `dynamic` asks at run time (`KIT_MODEL_WINDOW_DYNAMIC`
-in C). `XSPE_X11_PROBE` is read once as the family's value and leaves the cache.
+probes the X server at configure time and bakes the answers (with no server named, the facts are dynamic and the
+configure says so); `dynamic` asks at run time (`KIT_MODEL_WINDOW_DYNAMIC` in C). `XSPE_X11_PROBE` is read once as the family's value and leaves the cache.
 
 ## The other facts of a build
 
