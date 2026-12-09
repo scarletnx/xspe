@@ -1070,18 +1070,77 @@
                                     `(logand ,(sublis (list (cons a (reg x)) (cons b (reg y)) (cons imm p)) (getf tl :body))
                                              1)))))))))))
 
+  ;; ---- saturating conversions to an integer ---------------------------------------------
+  ;; A guest's float truncated to a 64-bit integer saturates and takes a NaN to 0 (cbc's ftoi, A64's
+  ;; FCVTZS); x86's conversion gives its integer indefinite for a NaN or a value out of range (fp.lisp,
+  ;; X86-FP-TO-INT). The saturated value is x86's where that is no indefinite, else read from the
+  ;; operand's bits: 0 for a NaN, else the bound on its side (X86-SATURATING-CVT-ALTERNATIVES).
+
+  (defun x86-truncate-tile-signedness (tl fmt)
+    "TL's signedness, :signed or :unsigned, when it is a conversion on general registers of a FMT value
+     toward zero to a 64-bit integer (CVTTSD2SI, VCVTSD2USI's {rz-sae}), else nil"
+    (let ((body (getf tl :body)))
+      (when (and (eql (getf tl :rwidth) 64) (equal (getf tl :widths) (list (if (eq fmt :f64) 64 32)))
+                 (consp body) (eq (car body) 'if) (consp (second body)) (eq (car (second body)) 'fnan-p)
+                 (eq (second (second body)) fmt))
+        (labels ((cvt (x) (cond ((atom x) nil)
+                                ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)) x)
+                                (t (some #'cvt (cdr x))))))
+          (let ((c (cvt body)))
+            (when (and c (eq (second c) fmt) (eq (third c) :rtz))
+              (cond ((and (eql (fifth c) (- -1 (ash 1 63))) (eql (sixth c) (ash 1 63)) (eql (third body) (ash 1 63)))
+                     :signed)
+                    ((and (eql (fifth c) -1) (eql (sixth c) (ash 1 64)) (eql (third body) (1- (ash 1 64))))
+                     :unsigned))))))))
+
+  (defun x86-saturating-cvt-alternatives (expr kind)
+    "a FMT value truncated to an integer saturated to the signed or the unsigned 64-bit range, 0 for a
+     NaN ((fcvt-to-int FMT :rtz A LO HI), or its 64-bit wrap), as each conversion tile of that
+     signedness (above) of A, its indefinite replaced: by 0 where A is a NaN, else by the bound on A's
+     side"
+    (when (eq kind :i64)
+      (let ((c (if (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 64)) (third expr) expr)))
+        (when (and (consp c) (eq (car c) 'fcvt-to-int) (= (length c) 6) (member (second c) '(:f64 :f32))
+                   (eq (third c) :rtz))
+          (destructuring-bind (fmt rm a lo hi) (cdr c)
+            (declare (ignore rm))
+            (let* ((w (if (eq fmt :f64) 64 32))
+                   (signedness (cond ((and (eql lo (- (ash 1 63))) (eql hi (1- (ash 1 63)))) :signed)
+                                     ((and (eql lo 0) (eql hi (1- (ash 1 64)))) :unsigned)))
+                   ;; the operand's register: a single's tile reads its low 32 bits already; a wrap a
+                   ;; register's width makes no copy
+                   (reg (simp (if (and (= w 32) (consp a) (eq (car a) 'wrap) (eql (second a) 32)) (third a) a)))
+                   (bits (simp `(wrap ,w ,a)))
+                   (nan `(> (logand ,bits ,(1- (ash 1 (1- w))))
+                            ,(if (= w 64) #x7FF0000000000000 #x7F800000))))
+              (when signedness
+                (loop for tl in (x86-scalar-gpr-tiles)
+                      when (eq (x86-truncate-tile-signedness tl fmt) signedness)
+                        collect (let ((v (sublis (list (cons (first (getf tl :params)) reg)) (getf tl :body))))
+                                  (if (eq signedness :signed)
+                                      ;; a negative operand's bits are above a positive's as unsigned
+                                      `(if (= ,v ,(ash 1 63))
+                                           (if ,nan 0 (if (> ,bits ,(1- (ash 1 (1- w)))) ,(ash 1 63) ,(1- (ash 1 63))))
+                                           ,v)
+                                      ;; a negative operand's bits are above any NaN's as unsigned: 0 too
+                                      `(if (= ,v ,(1- (ash 1 64)))
+                                           (if (> ,bits ,(if (= w 64) #x7FF0000000000000 #x7F800000)) 0 ,(1- (ash 1 64)))
+                                           ,v)))))))))))
+
   (defun x86-scalar-alternatives (expr kind)
     "the x86 host's alternatives for the scalar cover: the core's (VOCABULARY-ALTERNATIVES), a guest
      NaN rule as x86's (X86-NAN-RULE-ALTERNATIVES, X86-SINGLE-RULE-ALTERNATIVES,
      X86-ROUND-SINGLE-ALTERNATIVES), a choice on a float flag as one on x86's exact values
      (X86-FLAG-ALTERNATIVES), a 128-bit shift by under 64 bits in 64-bit lanes
-     (X86-FUNNEL-ALTERNATIVES) and a float comparison as a value as a comparison tile's mask
-     (X86-SCALAR-CMP-ALTERNATIVES)"
+     (X86-FUNNEL-ALTERNATIVES), a float comparison as a value as a comparison tile's mask
+     (X86-SCALAR-CMP-ALTERNATIVES) and a saturating truncation as x86's conversion, its indefinite
+     replaced (X86-SATURATING-CVT-ALTERNATIVES)"
     (append (vocabulary-alternatives expr kind) (x86-nan-rule-alternatives expr kind)
             (x86-single-rule-alternatives expr kind) (x86-round-single-alternatives expr kind)
             (x86-flag-alternatives expr kind)
             (x86-funnel-alternatives expr kind)
-            (x86-scalar-cmp-alternatives expr kind)))
+            (x86-scalar-cmp-alternatives expr kind)
+            (x86-saturating-cvt-alternatives expr kind)))
 
   (defun x86-finite-p (x)
     "is X, a binary64 lane, known finite (DOUBLE-FACTS: its exponent never 2047)?"
