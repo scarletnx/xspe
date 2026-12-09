@@ -12,6 +12,7 @@ same stream sent by us. None of these is a ctest: each runs on a phone over adb.
 | `kgslblit.c` | the C prototype of the writer: a stream sent through KGSL with no Vulkan driver, read back by the phone's Vulkan |
 | `android-aarch64.cross` | meson's cross file for Mesa with the NDK (`@NDK_BIN@`: the NDK's `toolchains/llvm/prebuilt/linux-x86_64/bin`) |
 | `../ahbcheck.c` with `../presentrun.lisp` | the writer itself on the phone ("The raw present" in `src/isa/adreno/README.md`) |
+| `presentapk.sh` with `../presentwin.lisp` | the whole present in an app's window: the APK (NDK, aapt2, zipalign, apksigner with Android Studio's Java), the window's own three scanout buffers in the model's layout (or linear, or UBWC, asked), each frame copied after the display's release fence and shown with the copy's sync file |
 
 ## Turnip on the phone, and its streams
 

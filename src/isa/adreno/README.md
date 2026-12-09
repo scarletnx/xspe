@@ -413,6 +413,30 @@ On the POCO F8 Pro and the Poco M3 (09/12) both pass at 17x5, 100x100, 256x64, 1
 2712x1220, 2049x129 and 4096x2160 (build `adreno_presentrun_a610` for the M3). `ahbprobe.c` says what gralloc gives android_sc's usage there: linear (stride x align(h, 32)); with
 `VENDOR_0` UBWC, its size and pitch `ubwc.lisp`'s at eleven sizes (a 1 x 1 one stays linear).
 
+The whole present in an app's window, no Vulkan anywhere: `tests/isa/adreno/presentwin.lisp`, packed into an APK by
+`tests/isa/adreno/bringup/presentapk.sh`. It opens the activity's window (android_sc), takes its three scanout
+buffers in the layout the model bakes (`:scanout-ubwc`: UBWC on both phones; an argument asks linear or UBWC
+instead), imports them, and each frame copies a scrolling pattern into the next one, the copy waiting on the GPU
+for the display's release fence of that buffer (`kmd-submit-after`), the show taking the copy's sync file:
+
+```
+tests/isa/adreno/bringup/presentapk.sh build a830 OUT     # after ninja -C build adreno_presentwin_a830
+adb -s $PHONE install -r OUT/presentwin-a830.apk
+adb -s $PHONE shell am start -n dev.xspe.presentwin/android.app.NativeActivity --es args "'300 0'"
+adb -s $PHONE shell cat /sdcard/Android/data/dev.xspe.presentwin/files/kit.log
+```
+
+On 09/12, 300 frames each, the gralloc buffers exactly `ubwc-size` (UBWC) or at least stride x h (linear):
+
+| Phone | Window | UBWC | linear |
+|---|---|---|---|
+| POCO F8 Pro (a830) | 1156 x 2510 | 60.1 frames a second | 60.2 |
+| Poco M3 (a610) | 1080 x 2340 | 58.0 | 47.2 |
+
+The F8 runs at the display's pace either way; the M3's GPU writes the compressed buffer faster. Its screenshots
+match the pattern to the unit in every layout; the F8's are identical in every layout, its colour mode moving them
+all alike (the bytes themselves `ahbcheck` checks, above).
+
 ## The models
 
 `-DXSPE_ADRENO_MODEL=<model>` picks `model/<model>.lisp` (a610 by default). A model is the chip the
