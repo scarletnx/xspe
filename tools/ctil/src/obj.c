@@ -817,10 +817,18 @@ L mk_flt(double v, int dbl)
 
 L mk_str(const char *p, size_t n)
 {
-	L o = new_obj(K_STR);
-	STR_P(o) = malloc(n + 1);
-	memcpy(STR_P(o), p, n);
-	STR_P(o)[n] = 0;
+	/* the characters copied before the object is made: making it may collect, and P may be the storage of
+	   an object that only this call still reads (FORMAT NIL's stream, #806), which the collection frees */
+	char *q = malloc(n + 1);
+	L o;
+	if (!q) {
+		fprintf(stderr, "ctil: out of memory for a string of %zu characters\n", n);
+		exit(2);
+	}
+	memcpy(q, p, n);
+	q[n] = 0;
+	o = new_obj(K_STR);
+	STR_P(o) = q;
 	STR_N(o) = n;
 	return o;
 }

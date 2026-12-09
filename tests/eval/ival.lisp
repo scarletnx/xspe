@@ -1,6 +1,6 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; ctil's 512-bit integers (tools/ctil/src/ival.c) against their definitions written in Lisp, about each word's edge.
-;; Not under CTIL_GC_STRESS (eval_basic_gc) while #806 makes one of these comparisons fail there.
+;; Under CTIL_GC_STRESS too (eval_ival_gc).
 ;; integer-length, logcount and ~X ~D ~B against their definitions, about each word's edge of the 512-bit integers
 (defun ref-length (x) (let ((n 0)) (loop until (or (= x 0) (= x -1)) do (setq x (ash x -1) n (+ n 1))) n))
 (defun ref-logcount (x)

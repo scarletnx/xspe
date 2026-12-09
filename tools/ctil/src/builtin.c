@@ -1917,11 +1917,21 @@ static L stdout_stream = ABSENT;
 
 L mk_string_stream(int input, const char *s, size_t n)
 {
-	L o = obj_new(K_STREAM);
+	/* S copied before the stream is made, as mk_str does: making it may collect S's string */
+	char *buf = NULL;
+	L o;
+	if (s) {
+		buf = malloc(n + 1);
+		if (!buf) {
+			fprintf(stderr, "ctil: out of memory for a string stream of %zu characters\n", n);
+			exit(2);
+		}
+		memcpy(buf, s, n);
+	}
+	o = obj_new(K_STREAM);
 	STREAM_INPUT(o) = input;
 	if (s) {
-		STREAM_BUF(o) = malloc(n + 1);
-		memcpy(STREAM_BUF(o), s, n);
+		STREAM_BUF(o) = buf;
 		STREAM_N(o) = n;
 		STREAM_CAP(o) = n + 1;
 	}

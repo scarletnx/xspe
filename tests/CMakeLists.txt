@@ -57,7 +57,7 @@ foreach(f ${reader_rejects})
     get_filename_component(t ${f} NAME_WE)
     ctil_golden(reader_${t} --read ${xspe_tests}/reader/${t}.out ${xspe_tests}/reader/${f})
 endforeach()
-foreach(t basic package menv shadow native estack coerce exits closures circle bounds ival)
+foreach(t basic package menv shadow native estack coerce exits closures circle bounds ival strgc)
     ctil_golden(eval_${t} --eval ${xspe_tests}/eval/${t}.out ${xspe_tests}/eval/${t}.lisp)
     if(XSPE_ECL_ORACLE)
         add_test(NAME eval_${t}_ecl
@@ -72,10 +72,14 @@ ctil_golden(eval_estack_gc --eval ${xspe_tests}/eval/estack.out ${xspe_tests}/ev
 set_tests_properties(eval_estack_gc PROPERTIES ENVIRONMENT CTIL_GC_STRESS=2000)
 # and every 300 objects: an object the compiler keeps only as its index (the kind's bits masked off) or as
 # a field's address is still kept by the scan of the C stack
-foreach(t basic native coerce)
+foreach(t basic native coerce ival)
     ctil_golden(eval_${t}_gc --eval ${xspe_tests}/eval/${t}.out ${xspe_tests}/eval/${t}.lisp)
     set_tests_properties(eval_${t}_gc PROPERTIES ENVIRONMENT CTIL_GC_STRESS=300 TIMEOUT 300)
 endforeach()
+# and at every allocation: a string made from storage that only the call making it still reads (FORMAT NIL's
+# stream, #806) is copied before the collection its object's making may run
+ctil_golden(eval_strgc_gc --eval ${xspe_tests}/eval/strgc.out ${xspe_tests}/eval/strgc.lisp)
+set_tests_properties(eval_strgc_gc PROPERTIES ENVIRONMENT CTIL_GC_STRESS=1 TIMEOUT 300)
 # %INPUT-DIGEST over what an evaluation read, and the cache's file reads and writes (tools/ctil/src/digest.c);
 # the digest the same from the ctil of another tree (ctil_moved: tools/ctil/src/paths.c)
 add_test(NAME eval_digest COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DMOVED=$<TARGET_FILE:ctil_moved>
