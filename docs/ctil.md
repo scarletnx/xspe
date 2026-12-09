@@ -77,8 +77,11 @@ writes what each item printed in that order, and adds the counts of
 `*worker-counts*`. A worker that fails stops the others, and ctil stops
 with the item and the worker's error. A function that leaves the map in a
 worker (a `throw` or a `return-from` to a place outside it) is such an
-error. When ctil itself ends (killed, a timeout), each worker stops at the
-item under way and says so on stderr.
+error. When ctil itself ends (killed, a timeout, a crash), the system ends
+each worker with it at once, in the middle of its item (Linux's
+`PR_SET_PDEATHSIG`, FreeBSD's `PROC_PDEATHSIG_CTL`), so none is left at work;
+elsewhere (macOS) each worker stops at the item under way and says so on
+stderr.
 
 * `CTIL_WORKERS=N` (1 to 256) gives the count. Not set, it is 1: the search
   runs in ctil alone. Where there is no `fork` or Win32 worker spawning

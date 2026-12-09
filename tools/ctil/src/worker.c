@@ -12,8 +12,10 @@
  *                           N-1) in the worker K
  *   (%WORKER-NEXT)          in a worker: the next item that no worker took yet, or NIL when there is none.
  *                           The items wait in one pipe that all the workers read, so a worker that ends
- *                           an item early takes the next one. When ctil itself has ended, the worker
- *                           takes no item: it says so on stderr and ends (status 3)
+ *                           an item early takes the next one. When ctil itself ends, the system ends
+ *                           each worker at once (SIGKILL: Linux's PR_SET_PDEATHSIG, FreeBSD's
+ *                           PROC_PDEATHSIG_CTL), whatever it was doing; where it cannot (macOS) the
+ *                           worker takes no item after: it says so on stderr and ends (status 3)
  *   (%WORKER-DONE STRING)   in a worker: writes STRING to its pipe and ends the worker (status 0)
  *   (%WORKER-RESULTS)       in ctil: reads each worker's pipe to its end and waits for it; returns
  *                           ((status item . text) ...) in worker order. Status 0: TEXT is what the worker
@@ -41,6 +43,11 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#elif defined(__FreeBSD__)
+#include <sys/procctl.h>
+#endif
 #elif defined(_WIN32)
 #define CTIL_HAVE_WIN32 1
 #define CTIL_HAVE_WORKERS 1
@@ -323,6 +330,23 @@ static int wait_for(pid_t pid)
 	return WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? -WTERMSIG(st) : 127;
 }
 
+/* the system ends this worker when its ctil ends, by SIGKILL, so that none is left at work under init (a
+ * handler cannot put it off: a program built ahead of time, tools/cbcaot, gives SIGTERM 5 s of grace) ->
+ * 0, or the errno of the system's refusal; 0 where the system has no such way (macOS: the worker ends at its
+ * next item, p_worker_next) */
+static int end_with_ctil(void)
+{
+#if defined(__linux__)
+	return prctl(PR_SET_PDEATHSIG, (unsigned long)SIGKILL, 0UL, 0UL, 0UL) == 0 ? 0 : errno;
+#elif defined(__FreeBSD__)
+	int sig = SIGKILL;
+
+	return procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == 0 ? 0 : errno;
+#else
+	return 0;
+#endif
+}
+
 /* stop the workers that still run (another worker failed, or a fork failed) */
 static void stop_all(void)
 {
@@ -373,7 +397,18 @@ DEF(p_worker_fork)
 			ctil_error(form, "%%worker-fork: cannot start worker %d of %d: %s", k + 1, n, strerror(e));
 		}
 		if (pid == 0) {
-			int j;
+			int j, e = end_with_ctil();
+			if (e) {
+				fprintf(stderr, "ctil: worker %d of %d cannot be made to end with ctil (pid %ld): %s\n", k + 1,
+					n, (long)ctil, strerror(e));
+				_exit(2);
+			}
+			/* ctil ended before the line above: the system would not end this worker */
+			if (getppid() != ctil) {
+				fprintf(stderr, "ctil: worker %d of %d stops: the ctil that started it (pid %ld) has ended\n",
+					k + 1, n, (long)ctil);
+				_exit(3);
+			}
 			for (j = 0; j < k; j++)
 				close(worker_in[j]);
 			close(p[0]);

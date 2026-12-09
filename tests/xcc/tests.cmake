@@ -282,9 +282,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
             list(APPEND cc_ctil_aot_defs NDEBUG)
         endif()
-        # what the build's C compiler defines on a unix host, xcc does not: ctil's worker processes and run cache
+        # what the build's C compiler defines on a unix host, xcc does not: ctil's worker processes and run cache,
+        # and on Linux the workers' end with ctil
         if(UNIX)
             list(APPEND cc_ctil_aot_defs __unix__)
+        endif()
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            list(APPEND cc_ctil_aot_defs __linux__)
         endif()
         set(cc_ctil_aot ${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil_aot)
         add_custom_command(OUTPUT ${cc_ctil_aot}
@@ -303,6 +307,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -P ${cc_t}/ctilkit.cmake)
         # ctil by xcc is slow yet (#967 item 4): ten times clang's on the ps1 kit, its search cache warm or not
         set_tests_properties(xcc_ctil_kit PROPERTIES TIMEOUT 14400)
+        # its workers end with it when it is killed (tools/ctil/src/worker.c), as clang's ctil's (core_workkill)
+        if(UNIX)
+            add_test(NAME xcc_ctil_workkill
+                COMMAND sh ${PROJECT_SOURCE_DIR}/tests/core/workkill.sh ${cc_ctil_aot} ${XSPE_CORE}
+                    ${PROJECT_SOURCE_DIR}/tests/core/workkill.lisp)
+            set_tests_properties(xcc_ctil_workkill PROPERTIES ENVIRONMENT CTIL_WORKERS=3 TIMEOUT 120)
+        endif()
     endif()
     add_custom_target(xcc_run_images ALL DEPENDS ${cc_images})
 endif()

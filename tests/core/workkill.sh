@@ -1,8 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# workkill.sh CTIL INPUT... - ctil is killed while its 3 workers search 60 items of half a second each
-# (tests/core/workkill.lisp, the last INPUT; CTIL_WORKERS=3). Each worker must stop at the item under
-# way and say so, and not search the items that are left with nobody to read the results.
+# workkill.sh CTIL INPUT... - ctil is killed (SIGTERM) while its 3 workers search 12 items of 30 seconds each
+# (tests/core/workkill.lisp, the last INPUT; CTIL_WORKERS=3). Linux and FreeBSD end each worker with ctil
+# (tools/ctil/src/worker.c, end_with_ctil): every one must be gone within 5 s, in the middle of its item, none
+# left under init. Elsewhere (macOS) a worker stops at the item under way and says so. Either way the items
+# that are left are not searched.
 ctil=$1
 shift
 dir=$(mktemp -d) || exit 2
@@ -39,12 +41,34 @@ if ! kill $pid 2> /dev/null; then
     exit 1
 fi
 wait $pid 2> /dev/null
-wait $reader
-began=$(ls "$dir/marks" | wc -l)
-said=$(grep -c 'a worker stops with items left' "$dir/err.txt")
-echo "items begun: $began of 60; workers that said that they stop: $said"
-if [ "$said" -lt 1 ] || [ "$began" -ge 60 ]; then
-    echo "workkill: the workers went on after ctil ended"
-    cat "$dir/err.txt"
-    exit 1
-fi
+case $(uname -s) in
+Linux|FreeBSD)
+    # the fifo's reader ends when the last worker has: within 5 s, far inside an item of 30
+    i=0
+    while kill -0 $reader 2> /dev/null; do
+        i=$((i + 1))
+        if [ $i -gt 50 ]; then
+            echo "workkill: workers still run 5 s after ctil ended:"
+            ps -o pid,ppid,etime,args -p "$(pgrep -d, -f "$dir/marks.lisp")"
+            pkill -f "$dir/marks.lisp"
+            exit 1
+        fi
+        sleep 0.1
+    done
+    wait $reader
+    began=$(ls "$dir/marks" | wc -l)
+    echo "items begun: $began of 12; every worker ended with ctil within $((i / 10)).$((i % 10)) s"
+    [ "$began" -lt 12 ] || { echo "workkill: every item began"; exit 1; }
+    ;;
+*)
+    wait $reader
+    began=$(ls "$dir/marks" | wc -l)
+    said=$(grep -c 'a worker stops with items left' "$dir/err.txt")
+    echo "items begun: $began of 12; workers that said that they stop: $said"
+    if [ "$said" -lt 1 ] || [ "$began" -ge 12 ]; then
+        echo "workkill: the workers went on after ctil ended"
+        cat "$dir/err.txt"
+        exit 1
+    fi
+    ;;
+esac
