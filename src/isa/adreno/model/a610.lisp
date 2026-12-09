@@ -27,4 +27,8 @@
   :cs-shared-mem-size 16384 :wave-granularity 1 :fibers-per-sp 2048 :gmem-size 135168
   :f16-denormals :flush :dp4acc-compliant nil
   :ccu-sysmem-color-offset #x2000 :ccu-sysmem-depth-offset 0 :ccu-gmem-fast-clear-disable t
-  :scanout-ubwc t)
+  :scanout-ubwc t
+  ;; the present's KGSL calls, their CPU on the calling thread (median, p99 ns): tests/isa/adreno/presentwin.lisp on
+  ;; the M3, 600 frames into UBWC buffers, 2026-12-09. The wait's is a retired copy's: the call alone
+  :kgsl-calls (("IOCTL_KGSL_GPU_COMMAND" 386459 1128385) ("IOCTL_KGSL_TIMESTAMP_EVENT" 109323 431250)
+               ("IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID" 83542 338958)))
