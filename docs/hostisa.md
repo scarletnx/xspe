@@ -725,7 +725,8 @@ The present's calls on lavapipe (KIT_FRAME_STATS=2): acquire with timeout
 | sw + x11_xcb | measured; table-driven; no vblank (CopyArea) until Present |
 | Vulkan | measured on lavapipe; table-driven; present_wait stamps written, not exercised (lavapipe lacks it) |
 | i915 raw (KMS) | declared (`gpu/i915.lisp`, `src/isa/i915/wait.lisp`); never driven here |
-| Adreno, Mali raw | declared (`src/isa/{adreno,mali}/wait.lisp`) |
+| Adreno raw (KGSL) | measured on two phones (`src/isa/adreno/wait.lisp`, the model's `:kgsl-calls`; `gpu/adreno.lisp`) |
+| Mali raw | declared (`src/isa/mali/wait.lisp`) |
 | Metal | declared (`src/isa/mtl/wait.lisp`, `gpu/mtl.lisp`); compiled nowhere here |
 | DOS VBE / retrace | declared (`platform/dos.lisp`); dos.c has no frame wait yet |
 | Android (android_sc) | the show measured as one call (`window/android_sc.lisp`) |
