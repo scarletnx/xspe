@@ -58,6 +58,8 @@ xspe_eval_test(ps2_iopwup ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopwup.lisp)
 xspe_eval_test(ps2_iopstk ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopstk.lisp)
 # sifcmd and sifman: an RPC server run by an IRX, called from the EE's side
 xspe_eval_test(ps2_iopsif ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopsif.lisp)
+# sifrpc as a client: a module binds and calls a server on the EE (the test answers as the EE), and sysclib's setjmp
+xspe_eval_test(ps2_iopcli ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopcli.lisp)
 # intrman's DMA channel interrupts, sifcmd's command handlers, sifman's SetDmaIntr and cdvdman's version, by an IRX
 xspe_eval_test(ps2_iopdma ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopdma.lisp)
 # an IRX given as the program, run by the IOP alone as ps2link's execiop does

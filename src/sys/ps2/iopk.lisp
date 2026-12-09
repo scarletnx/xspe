@@ -897,10 +897,20 @@
                 (progn (iop-bus-write 8 p 0) (setq *iop-strtok* (+ p 1)))))))
     tok))
 
+;; a jmp_buf's 12 words: ra, sp, fp, s0-s7, gp (Play!'s Iop_Sysclib JMP_BUF [PLAY]; 12 words in [PS2SDK] setjmp.h)
+(defun iop-jmpbuf-reg (i)
+  "the register of a jmp_buf's word I"
+  (declare (type (unsigned-byte 8) i))
+  (case i (0 31) (1 29) (2 30) (11 28) (t (+ 13 i))))
+
 (defun iop-sysclib-more (fn a0 a1 a2)
   "sysclib's functions past the first few"
   (declare (type (unsigned-byte 16) fn) (type (unsigned-byte 32) a0 a1 a2))
   (case fn
+    (4 (dotimes (i 12) (iop-mem-write32 (+ a0 (* 4 i)) (iop-gpr (iop-jmpbuf-reg i))))  ; setjmp(env) -> 0
+       (iop-return 0))
+    (5 (dotimes (i 12) (iop-set-gpr (iop-jmpbuf-reg i) (iop-mem32 (+ a0 (* 4 i)))))     ; longjmp(env, val): setjmp
+       (iop-return a1))                                                                ; returns val (Play!'s)
     (6 (iop-return (if (and (>= (logand a0 #xFF) 97) (<= (logand a0 #xFF) 122)) (- (logand a0 #xFF) 32) (logand a0 #xFF))))
     (7 (iop-return (if (and (>= (logand a0 #xFF) 65) (<= (logand a0 #xFF) 90)) (+ (logand a0 #xFF) 32) (logand a0 #xFF))))
     (8 (iop-return (iop-ctype (logand a0 #xFF))))                             ; look_ctype_table

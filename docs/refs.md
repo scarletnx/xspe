@@ -6050,8 +6050,9 @@ code is never translated or copied. Cite the file and the commit.
   interrupt dispatch, the custom syscall table at #x10000), `SIF.cpp`,
   `Source/SifDefs.h` (the SIF command protocol), `Source/iop/Iop_Cdvdfsv.cpp`,
   `Iop_FileIoHandler1000.cpp`, `Iop_Loadcore.cpp` (the RPC servers);
-  `Iop_Timrman.cpp`, `Iop_Modload.cpp`, `Iop_Cdvdman.cpp`, `IopBios.cpp`
-  (the IOP kernel's libraries, where [PS2SDK]'s reading is in doubt);
+  `Iop_Timrman.cpp`, `Iop_Modload.cpp`, `Iop_Cdvdman.cpp`, `Iop_Sysclib.cpp`,
+  `IopBios.cpp` (the IOP kernel's libraries, where [PS2SDK]'s reading is in
+  doubt);
   `Source/ee/IPU.cpp` (IDEC's steps and its quantiser step taken as a
   code: src/sys/ps2/ipu.lisp).
 - **[PS2SDK]** ps2sdk, https://github.com/ps2dev/ps2sdk, commit

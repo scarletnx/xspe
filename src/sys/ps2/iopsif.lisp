@@ -78,12 +78,25 @@
 (defparameter *sifd-n* 0)
 (defparameter *sifd-i* 0)                 ; the next one sifman's handler calls
 (defparameter *sif-said* 0)               ; what was said once: 1 a full buffer, 2 a system table moved, 4 a system
-                                          ; command past 31, 8 a user table not set, 16 too many SetDmaIntr
+                                          ; command past 31, 8 a user table not set, 16 too many SetDmaIntr,
+                                          ; 32 a module's 33rd request to the EE, 64 an RPC_END of no request
+;; the modules' requests to the EE's servers (sceSifBindRpc, sceSifCallRpc), each until the EE's RPC_END: its kind
+;; (0 free, 1 bind, 2 call), its client data (IOP), its rpc_id, the thread that waits for it (#xFFFFFFFF none)
+(defconstant +cli-max+ 32)                ; sifrpc.c's packets, 32 of them
+(defconstant +tsw-rpcc+ 10)               ; a thread's wait for its request's RPC_END (the HLE's, an event flag's there)
+(defconstant +iop-cont-rpcend+ 11)        ; a call's end_function, called by sifcmd's handler (iopcpu.lisp)
+(declaim (type (simple-array (unsigned-byte 32) (32)) *cli-kind* *cli-cd* *cli-id* *cli-thread*)
+         (type (unsigned-byte 32) *cli-next-id* *cli-ending*))
+(defsrv *cli-kind* 32) (defsrv *cli-cd* 32) (defsrv *cli-id* 32) (defsrv *cli-thread* 32)
+(defparameter *cli-next-id* 0)
+(defparameter *cli-ending* 0)             ; the request whose end_function runs
 
 (defun iop-sif-reset ()
   (setq *srvs* 0 *rqs* 0 *call-seq-next* 1 *iop-lle-on* 0 *iop-cmd-lost* 0
         *sif-usr-table* 0 *sif-usr-n* 0 *sifc-head* 0 *sifc-tail* 0 *sifd-n* 0 *sifd-i* 0)
-  (dotimes (i 32) (setf (aref *call-used* i) 0 (aref *sif-sys-func* i) 0 (aref *sif-sys-harg* i) 0))
+  (dotimes (i 32) (setf (aref *call-used* i) 0 (aref *sif-sys-func* i) 0 (aref *sif-sys-harg* i) 0
+                         (aref *cli-kind* i) 0))
+  (setq *cli-next-id* 0)
   nil)
 
 (defun iop-server-of-sid (sid)
@@ -336,9 +349,9 @@
              (f (iop-sif-handler cid)))
         (declare (type (unsigned-byte 32) pkt cid f))
         (setq *sifc-head* (wrap 32 (+ *sifc-head* 1)))
-        (if (= f 0)
-            (iop-sifcmd-intr-end)
-            (iop-call-guest f pkt (iop-sif-harg cid) 0 +iop-cont-sifcmd+))))
+        (cond ((/= f 0) (iop-call-guest f pkt (iop-sif-harg cid) 0 +iop-cont-sifcmd+))
+              ((= cid #x80000008) (iop-rpcc-end pkt))                     ; sifrpc's own: _request_end
+              (t (iop-sifcmd-intr-end)))))
   nil)
 
 (defun iop-sifcmd-intr-end ()
@@ -358,6 +371,89 @@
       (progn (setq *sifd-n* 0 *sifd-i* 0)
              (iop-set-gpr 2 1)
              (mips-reset *iop* +iop-trap-return+)))
+  nil)
+
+;;; ---- the modules' requests to the EE's servers ---------------------------------------------------
+;;; sceSifBindRpc and sceSifCallRpc as [PS2SDK] sifrpc.c's: a packet to the EE (#x80000009 bind {cd, sid},
+;;; #x8000000A call {cd, number, send size, receive buffer, its size, rmode, sd}, a call's data first to cd's
+;;; buf), each a packet of sifrpc's 32; without SIF_RPC_M_NOWAIT the thread waits for the EE's RPC_END
+;;; (#x80000008), which sifcmd's handler takes as _request_end does: a bind's server and buffer to cd, a call's
+;;; end_function called, the thread released, cd's packet address 0. The packet is the HLE's: cd's pkt_addr
+;;; holds its number + 1
+
+(defun iop-rpcc-alloc (cd kind)
+  "a request of KIND (1 bind, 2 call) for client data CD: its packet number, rpc_id and packet in CD's header ->
+   the number, or +CLI-MAX+ when sifrpc's 32 are taken"
+  (declare (type (unsigned-byte 32) cd kind))
+  (let ((k +cli-max+) (i 0))
+    (declare (type (unsigned-byte 32) k i))
+    (loop while (< i +cli-max+) do (when (= (aref *cli-kind* i) 0) (setq k i) (return)) (setq i (+ i 1)))
+    (if (= k +cli-max+)
+        (iop-sif-say-once 32 "iop: a module's request to the EE with sifrpc's 32 packets waiting for their end: "
+                          "it returns -1")
+        (progn (setq *cli-next-id* (if (= *cli-next-id* #xFFFFFFFF) 1 (+ *cli-next-id* 1)))
+               (setf (aref *cli-kind* k) kind (aref *cli-cd* k) cd (aref *cli-id* k) *cli-next-id*
+                     (aref *cli-thread* k) #xFFFFFFFF)
+               (iop-mem-write32 cd (+ k 1)) (iop-mem-write32 (+ cd 4) *cli-next-id*)))
+    k))
+
+(defun iop-rpcc-send (k cid dst size nowait)
+  "request K's packet to the EE (its words from 8 in the stage), with SIZE bytes of data sent to DST; then the
+   thread waits for its end, or (NOWAIT 1) returns 0"
+  (declare (type (unsigned-byte 32) k cid dst size nowait))
+  (let ((s *sifq-stage*) (cd (aref *cli-cd* k)))
+    (setf (aref s 0) (logior 64 (ash (logand size #xFFFFFF) 8)) (aref s 1) dst (aref s 2) cid (aref s 3) 0
+          (aref s 4) (logior (ash k 16) 6) (aref s 5) (+ k 1) (aref s 6) (aref *cli-id* k) (aref s 7) cd)
+    (sifq-push 16)
+    (if (= nowait 1)
+        (progn (iop-mem-write32 (+ cd 8) #xFFFFFFFF) (iop-return 0))
+        (progn (iop-mem-write32 (+ cd 8) k)
+               (setf (aref *cli-thread* k) *iop-cur*)
+               (iop-wait +tsw-rpcc+ k 0))))
+  nil)
+
+(defun iop-rpcc-check (cd)
+  "sceSifCheckStatRpc: is CD's request still waiting for its end -> 1 or 0"
+  (declare (type (unsigned-byte 32) cd))
+  (let ((tok (iop-mem32 cd)))
+    (declare (type (unsigned-byte 32) tok))
+    (if (and (>= tok 1) (<= tok +cli-max+) (/= (aref *cli-kind* (- tok 1)) 0) (= (aref *cli-cd* (- tok 1)) cd)
+             (= (aref *cli-id* (- tok 1)) (iop-mem32 (+ cd 4))))
+        1 0)))
+
+(defun iop-rpcc-end (pkt)
+  "the EE's RPC_END at PKT (IOP, in sifcmd's buffer), in sifcmd's handler: its request's end (_request_end)"
+  (declare (type (unsigned-byte 32) pkt))
+  ;; the request by its packet (pkt_addr, the HLE's number + 1) and cd, which the EE's sifrpc.c echoes; not by
+  ;; rpc_id, which its _request_bind leaves as the reply packet had it
+  (let* ((cd (iop-mem32 (+ pkt 28))) (tok (iop-mem32 (+ pkt 20))) (cid (iop-mem32 (+ pkt 32)))
+         (k (if (and (>= tok 1) (<= tok +cli-max+) (/= (aref *cli-kind* (- tok 1)) 0) (= (aref *cli-cd* (- tok 1)) cd))
+                (- tok 1)
+                +cli-max+)))
+    (declare (type (unsigned-byte 32) cd tok cid k))
+    (cond ((= k +cli-max+)
+           (iop-sif-say-once 64 "iop: an RPC_END from the EE for no module's request (client " (hex cd 8)
+                             "): dropped")
+           (iop-sifcmd-intr-end))
+          (t (when (= cid #x80000009)
+               (iop-mem-write32 (+ cd 36) (iop-mem32 (+ pkt 36))) (iop-mem-write32 (+ cd 20) (iop-mem32 (+ pkt 40))))
+             (setq *cli-ending* k)
+             (let ((ef (iop-mem32 (+ cd 28))))
+               (if (and (= cid #x8000000A) (/= ef 0))
+                   (iop-call-guest ef (iop-mem32 (+ cd 32)) 0 0 +iop-cont-rpcend+)
+                   (iop-rpcc-ended k))))))
+  nil)
+
+(defun iop-rpcc-ended (k)
+  "request K ended: its thread released (0), cd's packet address 0, the packet free; sifcmd's handler goes on"
+  (declare (type (unsigned-byte 32) k))
+  (let ((th (aref *cli-thread* k)))
+    (when (and (< th +iop-thr-max+) (= (aref *ithr-status* th) +ths-wait+) (= (aref *ithr-wtype* th) +tsw-rpcc+)
+               (= (aref *ithr-wid* th) k))
+      (iop-release th 0)))
+  (iop-mem-write32 (aref *cli-cd* k) 0)
+  (setf (aref *cli-kind* k) 0)
+  (iop-sifcmd-intr-end)
   nil)
 
 (defun iop-sifcmd (fn)
@@ -405,7 +501,29 @@
                        (iop-mem-write32 (+ sd 64) (iop-mem32 (+ (iop-gpr 29) 24)))
                        (when (>= *kern-log* 1) (say 0 "iop: RPC server " (hex a1 8) " registered"))
                        (iop-return 0))))))
-      (18 (iop-return 0))                                                   ; CheckStatRpc: nothing pending
+      (15 (iop-mem-write32 (+ a0 16) 0) (iop-mem-write32 (+ a0 36) 0)       ; BindRpc(cd, sid, mode)
+          (let ((k (iop-rpcc-alloc a0 1)))
+            (if (= k +cli-max+)
+                (iop-return #xFFFFFFFF)
+                (let ((s *sifq-stage*))
+                  (dotimes (i 16) (setf (aref s i) 0))
+                  (setf (aref s 8) a1)
+                  (iop-rpcc-send k #x80000009 0 0 (logand a2 1))))))
+      (16 (let* ((sp (iop-gpr 29)) (ssize (iop-mem32 (+ sp 16))) (recv (iop-mem32 (+ sp 20)))   ; CallRpc(cd, number,
+                 (rsize (iop-mem32 (+ sp 24))) (ef (iop-mem32 (+ sp 28))) (ep (iop-mem32 (+ sp 32)))  ; mode, send, ssize,
+                 (buf (iop-mem32 (+ a0 20))) (k (iop-rpcc-alloc a0 2)))      ; recv, rsize, end_function, end_param)
+            (declare (type (unsigned-byte 32) sp ssize recv rsize ef ep buf k))
+            (if (= k +cli-max+)
+                (iop-return #xFFFFFFFF)
+                (let ((s *sifq-stage*))
+                  (iop-mem-write32 (+ a0 28) ef) (iop-mem-write32 (+ a0 32) ep)
+                  (unless (or (= ssize 0) (= buf 0) (= (ee-addr buf) 0))
+                    (guest-move (ee-addr buf) (iop-cstr a3) ssize))
+                  (dotimes (i 16) (setf (aref s i) 0))
+                  (setf (aref s 8) a1 (aref s 9) ssize (aref s 10) recv (aref s 11) rsize
+                        (aref s 12) (if (or (= (logand a2 1) 0) (/= ef 0)) 1 0) (aref s 13) (iop-mem32 (+ a0 36)))
+                  (iop-rpcc-send k #x8000000A buf ssize (logand a2 1))))))
+      (18 (iop-return (iop-rpcc-check a0)))                                 ; CheckStatRpc(cd)
       (19 (if (>= (iop-queue-index a0) 0)                                   ; SetRpcQueue(qd, thread)
               (progn (setf (aref *rq-thread* (iop-queue-index a0)) a1) (iop-return 0))
               (if (>= *rqs* 32)

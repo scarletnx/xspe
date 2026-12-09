@@ -83,9 +83,12 @@ The IOP in LLE: its R3000A runs the game's own IRX modules, which
 LOADFILE loads from the disc and starts (it answers the EE when a
 module's start returns), beside the EE at an eighth of its clock; the
 kernel is HLE (`iopcpu.lisp`, `iopk.lisp`, `iopthr.lisp`, `iopsif.lisp`,
-`iopk2.lisp`): loadcore, sysclib, threads and their alarms, semaphores,
-event flags, message boxes, intrman, sysmem, stdio, sifcmd's RPC servers, sifman, dmacman, vblank,
-thfpool, modload, secrman, timrman, cdvdman, ioman. The hardware under
+`iopk2.lisp`): loadcore, sysclib (setjmp and longjmp too), threads and
+their alarms, semaphores, event flags, message boxes, intrman, sysmem,
+stdio, sifcmd's RPC servers and its clients of the EE's servers (bind,
+call, CheckStatRpc, the EE's RPC_END in sifcmd's handler), sifman,
+dmacman, vblank (its handler lists in priority order, the waits for
+either edge), thfpool, modload, secrman, timrman, cdvdman, ioman. The hardware under
 them is described: the interrupt controller, the DMA controller's
 registers (no device takes a transfer yet: said once per channel), the
 the SIO2 and its DMA channels (`sio2.lisp`), the six root counters

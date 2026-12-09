@@ -1,0 +1,14 @@
+ok the module loads
+ok the bind's packet: 64 bytes, cid, its cd, the sid
+ok the thread waits for its end
+ok CheckStatRpc's view meanwhile: cd's packet and rpc_id set
+ok bound: 0, cd's server and buffer, then CheckStatRpc 0
+ok the call's packet: data size 8 to the buffer, number, sizes, receive buffer, rmode 1, sd
+ok its data on the EE
+ok the thread waits
+ok called: 0, the answer, the end function with its parameter, then the thread
+ok the call without a wait: 0 at once, rmode 0, CheckStatRpc 1
+ok it polls until the end
+ok after its RPC_END: CheckStatRpc 0
+ok longjmp: setjmp returns 3, s0 as at setjmp
+[exit 0]

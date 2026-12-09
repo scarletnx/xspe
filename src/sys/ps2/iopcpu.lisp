@@ -313,6 +313,7 @@
 (defconstant +iop-cont-sifcmd+ 8)        ; a module's SIF command handler, called by sifcmd's (iopsif.lisp)
 (defconstant +iop-cont-sifdma+ 9)        ; sceSifSetDmaIntr's function, called by sifman's (iopsif.lisp)
 ;; 10: a module's VBLANK handler, called by vblank's of a VBLANK line (iopk2.lisp's +IOP-CONT-VBLANK+)
+;; 11: a call's end_function, called by sifcmd's handler at the EE's RPC_END (iopsif.lisp's +IOP-CONT-RPCEND+)
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
          (type (unsigned-byte 8) *iop-cont-depth* *iop-halt* *iop-idle* *iop-intr-idle*)
          (type (unsigned-byte 32) *iop-result*))
@@ -457,6 +458,7 @@
           (8 (iop-sifcmd-intr-end))
           (9 (iop-sifman-intr))
           (10 (iop-vblank-returned (iop-gpr 2)))
+          (11 (iop-rpcc-ended *cli-ending*))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 

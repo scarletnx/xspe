@@ -291,7 +291,8 @@
   "a command packet at flat P: to the handler a module set for its command (iopsif.lisp), else the HLE's"
   (declare (type (unsigned-byte 32) p))
   (let ((cid (ram-read32 (+ p 8))))
-    (if (/= (iop-sif-handler cid) 0)
+    ;; an RPC_END (#x80000008) answers a module's request: sifcmd's handler takes it (iopsif.lisp)
+    (if (or (/= (iop-sif-handler cid) 0) (= cid #x80000008))
         (iop-sif-to-module p)
         (sif-command-hle p cid)))
   nil)
