@@ -24,6 +24,13 @@
  *
  * Built only with CTIL_HAVE_OSS (cmake: <sys/soundcard.h> is there).
  */
+#if defined(__FreeBSD__)
+/* FreeBSD: _XOPEN_SOURCE leaves __BSD_VISIBLE 0, which hides the u_int and u_long that
+ * <sys/soundcard.h>'s ioctl numbers are made of */
+#define __BSD_VISIBLE 1
+#endif
+#define _XOPEN_SOURCE 700 /* O_CLOEXEC, clock_gettime and nanosleep under -std=c23 */
+#define _DEFAULT_SOURCE   /* glibc: the mmap flags under -std=c23 */
 #include "oss.h"
 
 #ifdef CTIL_HAVE_OSS
