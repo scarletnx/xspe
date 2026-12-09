@@ -941,7 +941,17 @@ static int fs_error(int e)
 	case EINVAL: return FS_EINVAL;
 	case ENOTDIR: return FS_ENOTDIR;
 	case ENOTEMPTY: return FS_ENOTEMPTY;
-	default: return FS_EIO;
+	default:
+		/* the guests' codes have no room for it: said once for each errno, so the cause is not lost */
+		if (e > 0 && e < 128) {
+			static uint8_t said[16];
+			if (!(said[e >> 3] & (1u << (e & 7)))) {
+				said[e >> 3] |= (uint8_t)(1u << (e & 7));
+				fprintf(stderr, CTIL_NAME ": fs: the host's %s (errno %d) is given to the guest as EIO\n",
+					strerror(e), e);
+			}
+		}
+		return FS_EIO;
 	}
 }
 
@@ -956,10 +966,12 @@ static const char *fs_root(void)
 		static const char *mounts[] = {"/dev_hdd0", "/dev_hdd1", "/dev_usb000", "/dev_bdvd", "/app_home"};
 		unsigned i;
 		made = 1;
-		mkdir(root, 0777);
+		if (mkdir(root, 0777) != 0 && errno != EEXIST)
+			fprintf(stderr, CTIL_NAME ": fs: the root %s cannot be made: %s\n", root, strerror(errno));
 		for (i = 0; i < sizeof mounts / sizeof *mounts; i++) {
 			snprintf(p, sizeof p, "%s%s", root, mounts[i]);
-			mkdir(p, 0777);
+			if (mkdir(p, 0777) != 0 && errno != EEXIST)
+				fprintf(stderr, CTIL_NAME ": fs: %s (%s) cannot be made: %s\n", p, mounts[i], strerror(errno));
 		}
 	}
 	return root;
