@@ -29,6 +29,8 @@
 (defconstant +apr-chip+ (adreno-chip))
 (defconstant +apr-ccu-color+ (getf (find-model (adreno-model)) :ccu-sysmem-color-offset 0))
 (defconstant +apr-ccu-depth+ (getf (find-model (adreno-model)) :ccu-sysmem-depth-offset 0))
+;; the layout the build's GPU asks of the window's scanout buffers: UBWC where the model says its gralloc gives it
+(defconstant +apr-scanout-ubwc+ (if (getf (find-model (adreno-model)) :scanout-ubwc) 1 0))
 (defconstant +apr-ccu-fast-clear-off+ (if (getf (find-model (adreno-model)) :ccu-gmem-fast-clear-disable) 1 0))
 
 (defmacro apr-chip-case (&rest clauses)
