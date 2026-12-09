@@ -56,10 +56,17 @@ foreach(m a610 a830)
     # the raw present writer's device run (presentrun.lisp, with ahbcheck.c on the phone)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentrun_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentrun_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
-            ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/presentrun.lisp
-        DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/presentrun.lisp
+            ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/presentrun.lisp
+        DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/presentrun.lisp
         COMMENT "the raw present writer's device run's C for the ${m} model")
     add_custom_target(adreno_presentrun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentrun_${m}.c)
+    # the whole present in an app's window (bringup/presentapk.sh builds its APK)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
+            ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/presentwin.lisp
+        DEPENDS ctil ${XSPE_LIB} ${XSPE_ADRENO_${M}} ${adreno_t}/devargs.lisp ${adreno_t}/presentwin.lisp
+        COMMENT "the raw present in an app's window, C for the ${m} model")
+    add_custom_target(adreno_presentwin_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentwin_${m}.c)
 endforeach()
 if(XSPE_REGEN AND TARGET adrenogen)
     add_test(NAME adreno_regen

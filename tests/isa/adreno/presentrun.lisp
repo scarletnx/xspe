@@ -8,22 +8,9 @@
 ;;;;                                      ubwc.lisp's layout)
 ;;;; It opens KGSL, checks the chip, makes a context, fills a W x H RGBA8 frame in GPU memory (byte X of row Y is
 ;;;; (X xor 29 Y) mod 256), imports the dma-buf, and submits the writer's init and copy; "presentrun: done" when
-;;;; the GPU retired them.
+;;;; the GPU retired them. Its arguments' reader is devargs.lisp's.
 
 (in-package :isa.adreno)
-
-(defhost host-arg-byte ((i u32) (k u32)) s32 (declare (ignore i k)) -2)
-
-(defun arg-num (i)
-  "argument I as a decimal number (0 when it is missing or not one)"
-  (declare (type (unsigned-byte 32) i))
-  (let ((v 0) (k 0))
-    (declare (type (unsigned-byte 32) v k))
-    (loop
-      (let ((c (host-arg-byte i k)))
-        (declare (type (signed-byte 32) c))
-        (when (or (< c 48) (> c 57)) (return v))
-        (setq v (+ (* v 10) (- c 48)) k (+ k 1))))))
 
 (defvar *dev* (make-kmd))
 (declaim (type kmd *dev*))
