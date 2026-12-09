@@ -67,6 +67,9 @@
 (defkmd-struct kgsl_gpuobj_info (gpuaddr :u64) (flags :u64) (size :u64) (va_len :u64) (va_addr :u64) (id :uint))
 (defkmd-struct kgsl_gpuobj_import (priv :u64) (priv_len :u64) (flags :u64) (type :uint) (id :uint))
 (defkmd-struct kgsl_gpuobj_import_dma_buf (fd :int))
+;; a submission that waits for a sync file first (the display's release fence of the buffer it writes)
+(defkmd-struct kgsl_command_syncpoint (priv :u64) (size :u64) (type :uint))
+(defkmd-struct kgsl_cmd_syncpoint_fence (fd :int))
 
 ;;; ---- ioctl numbers ----------------------------------------------------------------------------------
 
@@ -103,11 +106,12 @@
       ("MSM_PIPE_3D0" #x10) ("MSM_PARAM_GPU_ID" #x01) ("MSM_PARAM_GMEM_SIZE" #x02) ("MSM_PARAM_CHIP_ID" #x03)
       ("MSM_BO_WC" #x00020000) ("MSM_INFO_GET_OFFSET" #x00) ("MSM_INFO_GET_IOVA" #x01)
       ("MSM_SUBMIT_CMD_BUF" #x0001) ("MSM_SUBMIT_BO_READ" #x0001) ("MSM_SUBMIT_BO_WRITE" #x0002)
+      ("MSM_SUBMIT_FENCE_FD_IN" #x40000000)
       ;; msm_kgsl.h
       ("KGSL_PROP_DEVICE_INFO" #x1) ("KGSL_CONTEXT_SAVE_GMEM" #x1) ("KGSL_CONTEXT_NO_GMEM_ALLOC" #x2)
       ("KGSL_CONTEXT_PREAMBLE" #x10) ("KGSL_CACHEMODE_WRITECOMBINE" 0) ("KGSL_CACHEMODE_SHIFT" 26)
       ("KGSL_CMDLIST_IB" #x1) ("KGSL_CMDBATCH_SUBMIT_IB_LIST" #x4)
-      ("KGSL_TIMESTAMP_EVENT_FENCE" 2) ("KGSL_USER_MEM_TYPE_DMABUF" 3))
+      ("KGSL_TIMESTAMP_EVENT_FENCE" 2) ("KGSL_USER_MEM_TYPE_DMABUF" 3) ("KGSL_CMD_SYNCPOINT_TYPE_FENCE" 1))
     "the constants the steps take, as the headers define them")
 
   (defun kmd-constant (name)
@@ -452,6 +456,12 @@ why. KGSL only: msm's PRIME import is not described yet"
 (defun kmd-submit (k bo dwords)
   "submit DWORDS of buffer BO as an indirect buffer: 1 (KMD-FENCE the fence or timestamp), or 0 and why"
   (declare (type kmd k) (type (unsigned-byte 8) bo) (type (unsigned-byte 32) dwords))
+  (kmd-submit-after k bo dwords -1))
+
+(defun kmd-submit-after (k bo dwords wait-fd)
+  "submit DWORDS of buffer BO as an indirect buffer the GPU runs once the sync file WAIT-FD signals (-1: at once; the
+   caller keeps it and may close it after): 1 (KMD-FENCE the fence or timestamp), or 0 and why"
+  (declare (type kmd k) (type (unsigned-byte 8) bo) (type (unsigned-byte 32) dwords) (type (signed-byte 32) wait-fd))
   (host-adreno-arg-clear)
   (let ((rc 0))
     (declare (type (signed-byte 32) rc))
@@ -463,7 +473,10 @@ why. KGSL only: msm's PRIME import is not described yet"
           (kmd-put 512 "drm_msm_gem_submit_cmd" "type" (kmd-const "MSM_SUBMIT_CMD_BUF"))
           (kmd-put 512 "drm_msm_gem_submit_cmd" "submit_idx" 0)
           (kmd-put 512 "drm_msm_gem_submit_cmd" "size" (* 4 dwords))
-          (kmd-put 0 "drm_msm_gem_submit" "flags" (kmd-const "MSM_PIPE_3D0"))
+          (kmd-put 0 "drm_msm_gem_submit" "flags"
+                   (logior (kmd-const "MSM_PIPE_3D0") (if (>= wait-fd 0) (kmd-const "MSM_SUBMIT_FENCE_FD_IN") 0)))
+          (when (>= wait-fd 0)
+            (kmd-put 0 "drm_msm_gem_submit" "fence_fd" wait-fd))
           (kmd-put 0 "drm_msm_gem_submit" "nr_bos" 1)
           (kmd-put 0 "drm_msm_gem_submit" "nr_cmds" 1)
           (kmd-put 0 "drm_msm_gem_submit" "bos" (host-adreno-arg-addr 256))
@@ -471,8 +484,16 @@ why. KGSL only: msm's PRIME import is not described yet"
           (kmd-put 0 "drm_msm_gem_submit" "queueid" (kmd-queue k))
           (setq rc (host-adreno-ioctl (kmd-fd k) (kmd-ioctl "DRM_IOCTL_MSM_GEM_SUBMIT")))
           (setf (kmd-fence k) (kmd-get 0 "drm_msm_gem_submit" "fence")))
-        ;; the command at 0, its one IB at 256
+        ;; the command at 0, its one IB at 256, its syncpoint at 512 and the syncpoint's fence at 768
         (progn
+          (when (>= wait-fd 0)
+            (kmd-put 768 "kgsl_cmd_syncpoint_fence" "fd" wait-fd)
+            (kmd-put 512 "kgsl_command_syncpoint" "priv" (host-adreno-arg-addr 768))
+            (kmd-put 512 "kgsl_command_syncpoint" "size" (kmd-sizeof "kgsl_cmd_syncpoint_fence"))
+            (kmd-put 512 "kgsl_command_syncpoint" "type" (kmd-const "KGSL_CMD_SYNCPOINT_TYPE_FENCE"))
+            (kmd-put 0 "kgsl_gpu_command" "synclist" (host-adreno-arg-addr 512))
+            (kmd-put 0 "kgsl_gpu_command" "syncsize" (kmd-sizeof "kgsl_command_syncpoint"))
+            (kmd-put 0 "kgsl_gpu_command" "numsyncs" 1))
           (kmd-put 256 "kgsl_command_object" "gpuaddr" (aref (kmd-iova k) bo))
           (kmd-put 256 "kgsl_command_object" "size" (* 4 dwords))
           (kmd-put 256 "kgsl_command_object" "flags" (kmd-const "KGSL_CMDLIST_IB"))
