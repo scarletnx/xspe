@@ -9,9 +9,9 @@
 ;;;; field, the picture; VBLANK end some lines later, line 3),
 ;;;; the timers' compares and overflows (io.lisp) and the kernel's alarms.
 ;;;; The EE runs in slices that end at the next event, at a syscall or an
-;;;; exception; between slices interrupts are taken (kern.lisp) and the
-;;;; IOP's queued answers delivered (iop.lisp); the IOP catches up to the
-;;;; EE's clock at an eighth of it (IOP-CATCH-UP). While an INTC line waits for
+;;;; exception; between slices the IOP catches up to the EE's clock at an
+;;;; eighth of it (IOP-CATCH-UP), then the events due are raised, interrupts
+;;;; taken (kern.lisp) and the IOP's queued answers delivered (iop.lisp). While an INTC line waits for
 ;;;; its interrupt (io.lisp), a slice is one instruction. With no thread
 ;;;; ready and no handler running, the clock jumps to the next event.
 
@@ -94,6 +94,15 @@
   (sif-deliver)
   nil)
 
+(defun run-between-slices ()
+  "between two slices of the EE: the IOP first catches up to the EE's clock, then the events due now (a VBLANK's
+   edges) are raised and the EE's interrupts taken. When the EE idled to the next event, the IOP so runs the time
+   before it without the event's line already raised"
+  (iop-catch-up)
+  (run-events)
+  (kern-interrupts)
+  nil)
+
 (defun say-exception ()
   (let ((c *ee*))
     (say 0 "run: exception " (udec (mips-exc c)) " at pc " (hex (mips-pc c) 8) " insn "
@@ -119,9 +128,7 @@
               (>= *ee-cycles* until))
       (when (= *kern-exit* 1) (setq *run-stop* 1))
       (return *run-stop*))
-    (run-events)
-    (kern-interrupts)
-    (iop-catch-up)
+    (run-between-slices)
     (if (or (/= *cur* 0) (= *in-irq* 1))
         (let* ((ev (min (next-event) until))
                (room (if (> ev *ee-cycles*) (floor (- ev *ee-cycles*) +ee-cpi+) 0))

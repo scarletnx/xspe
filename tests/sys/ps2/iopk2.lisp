@@ -246,7 +246,19 @@
     (dotimes (k 3) (iop-intc-raise 0) (iop-run 1000))
     (check "three VBLANK starts, three wakes" (iop-ram #x6140C) 3)
     (iop-intc-raise 11) (iop-run 1000)
-    (check "VBLANK end wakes no one waiting for the start" (iop-ram #x6140C) 3))
+    (check "VBLANK end wakes no one waiting for the start" (iop-ram #x6140C) 3)
+    ;; the machine's step between the EE's slices (run.lisp) after the EE idled to a VBLANK start: the IOP runs up
+    ;; to it first, the thread still waiting; the line is raised after, so the thread wakes in the IOP's next time
+    (iop-run 1000)
+    (let ((lle *iop-lle-on*) (c0 *iop-cycles*))
+      (setq *iop-lle-on* 1 *iop-ee-mark* 0 *ee-cycles* 800000 *next-vblank* 800000 *next-vblank-end* #xFFFFFFFFFFFFFFFF)
+      (run-between-slices)
+      (check "the step at a VBLANK start: the IOP ran up to it first, the thread still waiting, then the line"
+             (list (- *iop-cycles* c0) (iop-ram #x6140C) (aref *ithr-status* th) (ldb (byte 1 0) *iop-istat*))
+             (list 100000 3 +ths-wait+ 1))
+      (iop-run 1000)
+      (check "then the thread wakes" (iop-ram #x6140C) 4)
+      (setq *iop-lle-on* lle)))
   (check "RegisterIntrHandler on line 0: the kernel's (KE_FOUND_HANDLER)" (kcall 6 4 0 0 #x60000 0) (wrap 32 -104))
   ;; ---- vblank's handlers ([PS2SDK] vblank.c): each handler makes #x61A00 = #x61A00 * 10 + its argument, so the
   ;; number tells the order of the calls; H1 and H2 return 1, H3 returns 0 (taken off after its call)

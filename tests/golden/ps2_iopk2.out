@@ -82,6 +82,8 @@ ok open on a device ioman does not reach: -19
 ok the thread waits for VBLANK
 ok three VBLANK starts, three wakes
 ok VBLANK end wakes no one waiting for the start
+ok the step at a VBLANK start: the IOP ran up to it first, the thread still waiting, then the line
+ok then the thread wakes
 ok RegisterIntrHandler on line 0: the kernel's (KE_FOUND_HANDLER)
 ok RegisterVblankHandler: H1 priority 64, H2 200, H3 64 (after H1), on the start
 ok H1 again on the start: KE_FOUND_HANDLER
