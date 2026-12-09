@@ -30,8 +30,9 @@
 
   (defun cbc-x86-proved (tilings)
     "TILINGS with every variant the prover did not prove taken out; an instruction left with none (its name
-     kept, as the search gives it) runs in the interpreter. The samples alone passed utof32 (from 64 bits) onto VCVTUSI2SS's 32-bit form, which
-     converts the low half: rec_cbc_x86 showed it, and the prover has no spelling for that conversion"
+     kept, as the search gives it) runs in the interpreter. The samples alone once passed utof32 (from 64
+     bits) onto VCVTUSI2SS's 32-bit form, which converts the low half: rec_cbc_x86 showed it, and the
+     prover refutes it"
     (loop for (name . variants) in tilings
           for kept = (remove-if-not (lambda (v)
                                       (eq (car (prove-guest-variant 'isa.cbc::cbc (isel-host :x86) name v)) :proved))
