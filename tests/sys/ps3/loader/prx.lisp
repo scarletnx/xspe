@@ -236,6 +236,40 @@
          (list 0 #x56000800))
   (check "register: no library" (sys.ps3.lv2::call-lv2 "_sys_prx_register_library" *cpu* 0) sys.ps3.lv2::cell_efault))
 
+;; _sys_prx_stop_module (482) and _sys_prx_unload_module (483): a started module stops in two commands
+;; (its module_stop given and no epilogue, then its exports unlinked) and is unloaded; each state's refusal
+(flet ((put-path (ea s) (dotimes (i (length s)) (w8 (+ ea i) (char-code (char s i)))) (w8 (+ ea (length s)) 0)))
+  (check "stop: boot" (ldr-boot-literal *cpu* "/test/PRXGAME.ELF") 0)
+  (put-path #x56000200 "/dev_hdd0/test.sprx")
+  (let* ((opt #x56000900) (unbound (mem-read 32 #x20054))
+         (id (sys.ps3.lv2::call-lv2 "_sys_prx_load_module" *cpu* #x56000200 0 0))
+         (slot (sys.ps3.lv2::prx-slot id)))
+    (flet ((cmd (name c res)
+             (dotimes (i 5) (w64 (+ opt (* 8 i)) 0))
+             (w64 opt #x28) (w64 (+ opt 8) c) (w64 (+ opt 24) res)
+             (if (string= name "_sys_prx_stop_module")
+                 (sys.ps3.lv2::call-lv2 "_sys_prx_stop_module" *cpu* id 0 opt)
+                 (sys.ps3.lv2::call-lv2 "_sys_prx_start_module" *cpu* id 0 opt)))
+           (unload () (sys.ps3.lv2::call-lv2 "_sys_prx_unload_module" *cpu* id 0 0)))
+      (check "stop: a module not started" (cmd "_sys_prx_stop_module" 1 0) sys.ps3.lv2::cell_prx_error_not_started)
+      (check "stop: started, its export linked"
+             (list (cmd "_sys_prx_start_module" 1 0) (cmd "_sys_prx_start_module" 2 0) (/= (mem-read 32 #x20054) unbound))
+             (list 0 0 t))
+      (check "unload: a started module is not removable" (unload) sys.ps3.lv2::cell_prx_error_not_removable)
+      (setf (aref sys.ps3.lv2::*prx-stop* slot) #x40100)
+      (check "stop: command 1 gives module_stop and no epilogue"
+             (list (cmd "_sys_prx_stop_module" 1 0) (mem-read 64 (+ opt 16)) (mem-read 64 (+ opt 32)))
+             (list 0 #x40100 #xFFFFFFFFFFFFFFFF))
+      (check "stop: command 1 again, stopping" (cmd "_sys_prx_stop_module" 1 0) sys.ps3.lv2::cell_prx_error_already_stopping)
+      (check "stop: liblv2's result 1" (cmd "_sys_prx_stop_module" 2 1) sys.ps3.lv2::cell_prx_error_can_not_stop)
+      (check "stop: command 2 unlinks its export"
+             (list (cmd "_sys_prx_stop_module" 2 0) (mem-read 32 #x20054)) (list 0 unbound))
+      (check "stop: once stopped" (cmd "_sys_prx_stop_module" 1 0) sys.ps3.lv2::cell_prx_error_already_stopped)
+      (check "stop: command 4 is refused" (cmd "_sys_prx_stop_module" 4 0) sys.ps3.lv2::cell_prx_error_error)
+      (check "unload: the stopped module goes"
+             (list (unload) (sys.ps3.lv2::process-object-count #x23)) (list 0 *lv2-modules*))
+      (check "unload: then it is unknown" (unload) sys.ps3.lv2::cell_prx_error_unknown_module))))
+
 ;; a module that is not there: sys_fs's error, the slot given back
 (sys.ps3.lv2::ref-fs-reset)
 (put-test-flash)

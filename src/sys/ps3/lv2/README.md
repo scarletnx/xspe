@@ -229,8 +229,8 @@ queues and ports), 141, 142, 144, 145, 147 (time), 329-332, 334, 335,
 one mapping of a memory object at a time), 324, 325 (memory containers:
 made and destroyed, nothing allocated from one yet), 348, 349, 352, 403,
 988 (the process's PPU exception handler: answered, never called);
-165, 170-173, 177, 178, 185, 186, 191, 192, 251, 252 (SPU thread groups); 465, 480, 481, 484, 486, 496 (PRX
-modules: 64 at once; 465 a list of them, given back whole when one fails; 486 a library of the process's own,
+165, 170-173, 177, 178, 185, 186, 191, 192, 251, 252 (SPU thread groups); 465, 480, 481, 482, 483, 484, 486, 496 (PRX
+modules: 64 at once; 482 and 483 stop a started module in liblv2's two commands and unload it; 465 a list of them, given back whole when one fails; 486 a library of the process's own,
 linked into every import stub of it; one whose module_start does not stay resident is unloaded, its exports leaving the
 slots they took); 865 (random numbers, sys_get_random_number's sequence); 871 (the process's program authority
 ID);

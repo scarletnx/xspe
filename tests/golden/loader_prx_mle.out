@@ -154,6 +154,35 @@ prx: /dev_flash/sys/external/liblv2.sprx is module 23000001 at 00030000
 prx: module 23000001 starts, 0 import slots linked to it
 boot: the process enters through liblv2.sprx's start 00040000
 boot: main thread 01000000 stack D0000000+010000 r13 00000000 pc 00030000
+ok stop: boot
+prx: module testPrx, toc 00060080, module_start 00060008
+prx: /dev_hdd0/test.sprx is module 23000002 at 00050000
+ok stop: a module not started
+prx: module 23000002 starts, 1 import slots linked to it
+ok stop: started, its export linked
+ok unload: a started module is not removable
+ok stop: command 1 gives module_stop and no epilogue
+ok stop: command 1 again, stopping
+ok stop: liblv2's result 1
+prx: module 23000002 stops, 1 import slots given back
+ok stop: command 2 unlinks its export
+ok stop: once stopped
+prx: _sys_prx_stop_module's command 4 for module 23000002, none of 1 and 2 (liblv2's): CELL_PRX_ERROR_ERROR
+ok stop: command 4 is refused
+prx: module 23000002 unloaded
+ok unload: the stopped module goes
+ok unload: then it is unknown
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library testPrxLib is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 1 not in the HLE
+prx: module liblv2, toc 00040080, module_start 00040000
+prx: /dev_flash/sys/external/liblv2.sprx is module 23000001 at 00030000
+prx: module 23000001 starts, 0 import slots linked to it
+boot: the process enters through liblv2.sprx's start 00040000
+boot: main thread 01000000 stack D0000000+010000 r13 00000000 pc 00030000
 ok missing: boot
 prx: /dev_hdd0/test.sprx is not loaded: 80010006
 hle: unknown NID ? 0x1234ABCD

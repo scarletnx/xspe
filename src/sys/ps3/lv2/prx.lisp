@@ -33,8 +33,10 @@
 ;;;; (attribute 0x8000 without bit 0) holds module_start (NID 0xBC9A0086) and
 ;;;; module_stop (0xAB779874). Layouts, NIDs and codes: RPCS3's
 ;;;; Emu/Cell/PPUModule.cpp, lv2/sys_prx.cpp and Modules/sys_prx_.cpp (facts
-;;;; only). Not modelled: unloading, stopping, fixed addresses (flags),
-;;;; exported variables.
+;;;; only). A module stops as it starts, in two commands of _sys_prx_stop_module (482): the first gives
+;;;; its module_stop, the second, after liblv2 called it, unlinks its exports; _sys_prx_unload_module (483)
+;;;; then gives its memory back. Not modelled: fixed addresses (flags), exported variables, a module's
+;;;; prologue and epilogue.
 
 (in-package :sys.ps3.lv2)
 
@@ -49,6 +51,11 @@
 (defconstant cell_prx_error_error #x80011001)
 (defconstant cell_prx_error_unknown_module #x8001112E)
 (defconstant cell_prx_error_already_started #x80011133)
+(defconstant cell_prx_error_not_started #x80011134)
+(defconstant cell_prx_error_already_stopped #x80011135)
+(defconstant cell_prx_error_can_not_stop #x80011136)
+(defconstant cell_prx_error_not_removable #x80011138)
+(defconstant cell_prx_error_already_stopping #x8001113F)
 (defconstant cell_prx_error_unsupported_prx_type #x80011148)
 (defconstant cell_prx_error_unsupported_elf_type #x80011901)
 (defconstant cell_prx_error_unsupported_relocation_type #x80011905)
@@ -58,6 +65,7 @@
 (defconstant prx-free 0)
 (defconstant prx-loaded 1)
 (defconstant prx-starting 2)
+(defconstant prx-stopping 5)
 (defconstant prx-started 3)
 (defconstant prx-stopped 4)
 
@@ -577,6 +585,58 @@
                     r))
                (2 (prx-start-end slot (wrap 32 (mem-read 64 (+ opt 24)))))
                (t cell_prx_error_error))))))
+
+;; Stopping, as RPCS3's _sys_prx_stop_module does it (facts only): command 1 of a started module gives
+;; its module_stop (entry, or ~0 for none) and no epilogue (entry2 ~0, unless the option is 0x20 bytes),
+;; the module stopping; command 2 with liblv2's result 0 unlinks its exports and the module is stopped,
+;; result 1 is CELL_PRX_ERROR_CAN_NOT_STOP, another result changes nothing. Commands 4 and 8, which
+;; liblv2 does not send, are refused and said.
+(deflv2 482 "_sys_prx_stop_module" ((id u32) (flags u64) (opt u32))
+  (let ((slot (prx-slot id)))
+    (cond ((= slot prx-max) cell_esrch)
+          ((= opt 0) cell_einval)
+          (t
+           (let ((cmd (logand (mem-read 64 (+ opt 8)) #xF)) (state (aref *prx-state* slot)))
+             (declare (type (unsigned-byte 32) cmd state))
+             (case cmd
+               (1 (cond ((= state prx-loaded) cell_prx_error_not_started)
+                        ((= state prx-stopped) cell_prx_error_already_stopped)
+                        ((= state prx-stopping) cell_prx_error_already_stopping)
+                        ((/= state prx-started) cell_prx_error_error)
+                        (t (setf (aref *prx-state* slot) prx-stopping)
+                           (mem-write 64 (+ opt 16) (if (= (aref *prx-stop* slot) 0)
+                                                        #xFFFFFFFFFFFFFFFF
+                                                        (aref *prx-stop* slot)))
+                           (unless (= (mem-read 64 opt) #x20) (mem-write 64 (+ opt 32) #xFFFFFFFFFFFFFFFF))
+                           cell_ok)))
+               (2 (case (mem-read 64 (+ opt 24))
+                    (0 (if (/= state prx-stopping)
+                           (progn (lib:say 1 "prx: _sys_prx_stop_module's second command for module " (hex id 8)
+                                           ", not stopping (state " (udec state) "): CELL_PRX_ERROR_ERROR")
+                                  cell_prx_error_error)
+                           (let ((n (prx-unlink-exports slot)))
+                             (declare (type (unsigned-byte 32) n))
+                             (setf (aref *prx-state* slot) prx-stopped)
+                             (lib:say 1 "prx: module " (hex id 8) " stops, " (udec n) " import slots given back")
+                             cell_ok)))
+                    (1 cell_prx_error_can_not_stop)
+                    (t cell_ok)))
+               (t (lib:say 1 "prx: _sys_prx_stop_module's command " (udec cmd) " for module " (hex id 8)
+                           ", none of 1 and 2 (liblv2's): CELL_PRX_ERROR_ERROR")
+                  cell_prx_error_error)))))))
+
+;; A module loaded and never started, or stopped, gives its memory and its slot back; another is
+;; CELL_PRX_ERROR_NOT_REMOVABLE ([RPCS3] sys_prx.cpp, _sys_prx_unload_module; facts only).
+(deflv2 483 "_sys_prx_unload_module" ((id u32) (flags u64) (opt u32))
+  (let ((slot (prx-slot id)))
+    (cond ((= slot prx-max)
+           (lib:say 2 "prx: _sys_prx_unload_module of " (hex id 8) ", no module: CELL_PRX_ERROR_UNKNOWN_MODULE")
+           cell_prx_error_unknown_module)
+          ((and (/= (aref *prx-state* slot) prx-loaded) (/= (aref *prx-state* slot) prx-stopped))
+           cell_prx_error_not_removable)
+          (t (prx-free-slot slot)
+             (lib:say 1 "prx: module " (hex id 8) " unloaded")
+             cell_ok))))
 
 (defhle "sysPrxForUser" "sys_prx_load_module" ((path u32) (flags u64) (opt u32))
   (call-lv2 "_sys_prx_load_module" cpu path flags opt))
