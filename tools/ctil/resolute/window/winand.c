@@ -543,7 +543,8 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 	if (!wa.sc || i > 2 || !wa.buf[i]) {
 		if (acquire_fence_fd >= 0)
 			close(acquire_fence_fd);
-		return -1;
+		/* -2: the buffer is not there (never taken, or gone with the activity's surface): the caller takes it again */
+		return i > 2 ? -1 : -2;
 	}
 	t = ASurfaceTransaction_create();
 	ASurfaceTransaction_setBuffer(t, wa.sc, wa.buf[i], acquire_fence_fd);

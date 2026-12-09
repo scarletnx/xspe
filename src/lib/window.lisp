@@ -284,7 +284,8 @@
 (defhost host-win-scanout-info ((w u32) (i u32) (what u32)) u64
   0)
 ;; buffer I shown once ACQUIRE-FENCE-FD (a sync file, -1 none; the back end's to close) signals -> the release fence
-;; of the buffer shown before (the caller's to close), or -1
+;; of the buffer shown before (the caller's to close), or -1; -2 when buffer I is not there (never taken, or gone with
+;; the window's surface): the caller takes it again (HOST-WIN-SCANOUT-GET)
 (defhost host-win-scanout-show ((w u32) (i u32) (acquire-fence-fd s32)) s32
   -1)
 
