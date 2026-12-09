@@ -36,4 +36,11 @@ ok commerce2 init twice
 ok commerce2 term
 ok np term
 ok np term twice
+ok np2 term before init
+ok np2 init
+ok np2 init started sceNp
+ok np2 init twice
+ok np2 term
+ok np2 term ended sceNp
+ok np2 init over a started sceNp
 [exit 0]

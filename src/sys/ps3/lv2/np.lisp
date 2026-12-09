@@ -39,11 +39,15 @@
 (defparameter *np-basic-arg* 0)
 (defparameter *np-upgrade-said* 0)
 
+(declaim (type (unsigned-byte 32) *np2-init*))
+(defparameter *np2-init* 0)              ; 1 while sceNp2 is started (sceNp2Init below)
+
 (defun np-reset ()
-  (setq *np-init* 0 *np-commerce2-init* 0 *np-manager-cb* 0 *np-manager-cb-arg* 0 *np-score-init* 0
+  (setq *np-init* 0 *np2-init* 0 *np-commerce2-init* 0 *np-manager-cb* 0 *np-manager-cb-arg* 0 *np-score-init* 0
         *np-basic-handler* 0 *np-basic-context* 0 *np-basic-arg* 0 *np-upgrade-said* 0))
 
-(defhle "sceNp" "sceNpInit" ((poolsize u32) (pool u32))
+(defun np-init (poolsize pool)
+  (declare (type (unsigned-byte 32) poolsize pool))
   (cond ((= *np-init* 1) sce_np_error_already_initialized)
         ((or (= poolsize 0) (= pool 0)) sce_np_error_invalid_argument)
         ((< poolsize sce_np_min_pool_size) sce_np_error_insufficient_buffer)
@@ -51,11 +55,33 @@
 
 ;; the end of sceNp drops the handlers the game gave it (RPCS3's
 ;; rpcs3/Emu/NP/np_handler.cpp, terminate_NP [RPCS3], facts only)
-(defhle "sceNp" "sceNpTerm" ()
+(defun np-term ()
   (cond ((= *np-init* 0) sce_np_error_not_initialized)
         (t (setq *np-init* 0 *np-manager-cb* 0 *np-manager-cb-arg* 0
                  *np-basic-handler* 0 *np-basic-context* 0 *np-basic-arg* 0)
            cell_ok)))
+
+(defhle "sceNp" "sceNpInit" ((poolsize u32) (pool u32))
+  (np-init poolsize pool))
+
+(defhle "sceNp" "sceNpTerm" ()
+  (np-term))
+
+;; sceNp2 starts sceNp under it (sceNp already started is no error) and ends it ([RPCS3] sceNp2.cpp,
+;; sceNp2Init and sceNp2Term; facts only); NP matching 2 is not modelled
+(defhle "sceNp2" "sceNp2Init" ((poolsize u32) (pool u32))
+  (if (= *np2-init* 1)
+      sce_np_error_already_initialized
+      (let ((r (np-init poolsize pool)))
+        (declare (type (unsigned-byte 32) r))
+        (if (and (/= r cell_ok) (/= r sce_np_error_already_initialized))
+            r
+            (progn (setq *np2-init* 1) cell_ok)))))
+
+(defhle "sceNp2" "sceNp2Term" ()
+  (if (= *np2-init* 0)
+      sce_np_error_not_initialized
+      (progn (np-term) (setq *np2-init* 0) cell_ok)))
 
 (defhle "sceNp" "sceNpManagerGetStatus" ((status u32))
   (cond ((= *np-init* 0) sce_np_error_not_initialized)
