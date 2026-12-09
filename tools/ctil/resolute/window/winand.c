@@ -63,6 +63,7 @@ static struct {
 	int is_locked;
 	uint32_t *own;                /* the picture when the buffer's stride is not its width */
 	uint32_t own_px;
+	uint32_t ox, oy;                /* the picture's corner in the locked buffer (the aspect's bars) */
 	/* the choreographer: its frame times, the last and the period measured */
 	ALooper *looper;
 #ifdef WA_CHOREO
@@ -280,14 +281,29 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 	(void)w;
 	if (!wa.window || !width || !height)
 		return NULL;
+	uint32_t bw = width, bh = height;
 	if (wa.is_locked)
 		ANativeWindow_unlockAndPost(wa.window);
 	wa.is_locked = 0;
-	ANativeWindow_setBuffersGeometry(wa.window, (int32_t)width, (int32_t)height, WINDOW_FORMAT_RGBX_8888);
+	/* the compositor scales the buffer to the whole window: a buffer of the window's aspect with the picture
+	   centred in it keeps the picture's aspect, the rest black bars */
+	if (wa.width && wa.height) {
+		if ((uint64_t)wa.width * height > (uint64_t)wa.height * width)
+			bw = (uint32_t)(((uint64_t)height * wa.width + wa.height - 1) / wa.height);
+		else if ((uint64_t)wa.width * height < (uint64_t)wa.height * width)
+			bh = (uint32_t)(((uint64_t)width * wa.height + wa.width - 1) / wa.width);
+	}
+	wa.ox = (bw - width) / 2;
+	wa.oy = (bh - height) / 2;
+	atomic_store_explicit(&ctil_android_app.pic_rect[0], (uint32_t)((uint64_t)wa.ox * wa.width / bw), memory_order_relaxed);
+	atomic_store_explicit(&ctil_android_app.pic_rect[1], (uint32_t)((uint64_t)wa.oy * wa.height / bh), memory_order_relaxed);
+	atomic_store_explicit(&ctil_android_app.pic_rect[2], (uint32_t)((uint64_t)width * wa.width / bw), memory_order_relaxed);
+	atomic_store_explicit(&ctil_android_app.pic_rect[3], (uint32_t)((uint64_t)height * wa.height / bh), memory_order_relaxed);
+	ANativeWindow_setBuffersGeometry(wa.window, (int32_t)bw, (int32_t)bh, WINDOW_FORMAT_RGBX_8888);
 	if (ANativeWindow_lock(wa.window, &wa.locked, NULL) != 0)
 		return NULL;
 	wa.is_locked = 1;
-	if ((uint32_t)wa.locked.stride == width && (uint32_t)wa.locked.width == width)
+	if (!wa.ox && !wa.oy && (uint32_t)wa.locked.stride == width && (uint32_t)wa.locked.width == width)
 		return wa.locked.bits;
 	/* the buffer's rows are longer than the picture's: the picture in our memory, copied at the show */
 	if (wa.own_px < width * height) {
@@ -303,12 +319,23 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 	(void)w;
 	if (!wa.is_locked)
 		return -1;
-	if (wa.locked.bits != NULL && (uint32_t)wa.locked.stride != width && wa.own) {
-		uint32_t y, rows = height < (uint32_t)wa.locked.height ? height : (uint32_t)wa.locked.height;
-		uint32_t cols = width < (uint32_t)wa.locked.width ? width : (uint32_t)wa.locked.width;
-		for (y = 0; y < rows; y++)
-			memcpy((uint32_t *)wa.locked.bits + (size_t)y * (uint32_t)wa.locked.stride, wa.own + (size_t)y * width,
-			       (size_t)cols * 4);
+	if (wa.locked.bits != NULL && wa.own &&
+	    (wa.ox || wa.oy || (uint32_t)wa.locked.stride != width || (uint32_t)wa.locked.width != width)) {
+		uint32_t lw = (uint32_t)wa.locked.width, lh = (uint32_t)wa.locked.height, st = (uint32_t)wa.locked.stride;
+		uint32_t *px = wa.locked.bits, y;
+		uint32_t ox = wa.ox < lw ? wa.ox : lw, oy = wa.oy < lh ? wa.oy : lh;
+		uint32_t rows = height < lh - oy ? height : lh - oy, cols = width < lw - ox ? width : lw - ox;
+		/* the bars black each frame: a locked buffer holds whatever it showed last */
+		for (y = 0; y < lh; y++) {
+			uint32_t *row = px + (size_t)y * st;
+			if (y < oy || y >= oy + rows) {
+				memset(row, 0, (size_t)lw * 4);
+				continue;
+			}
+			memset(row, 0, (size_t)ox * 4);
+			memcpy(row + ox, wa.own + (size_t)(y - oy) * width, (size_t)cols * 4);
+			memset(row + ox + cols, 0, (size_t)(lw - ox - cols) * 4);
+		}
 	}
 	wa.is_locked = 0;
 	return ANativeWindow_unlockAndPost(wa.window) == 0 ? 0 : -1;
