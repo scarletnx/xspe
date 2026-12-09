@@ -41,4 +41,22 @@ ok a P2P socket
 ok a descriptor that is none
 ok connect to an address of family 24
 ok connect with an address of 8 bytes
+ok inet_addr: four parts
+ok inet_addr: two parts, the last fills three bytes
+ok inet_addr: hexadecimal and octal parts
+ok inet_addr: a part past 255
+ok inet_addr: what may follow
+ok inet_addr: nothing
+ok inet_pton: AF_INET
+ok inet_pton: a leading zero is no address
+ps3: sys_net: inet_pton of family 24, not AF_INET (2), the one the console reads: EAFNOSUPPORT
+ok inet_pton: another family
+ok gethostbyname: localhost
+ok gethostbyname: a dotted address
+ok gethostbyname: another name with no connection is TRY_AGAIN
+ok netctl info before init
+ps3: cellNetCtlGetInfo answers a made-up ethernet address 02:00:00:00:00:01 (no console's to read)
+ok netctl info: the ethernet address
+ok netctl info: the MTU, with the cable out
+ok netctl info: no address
 [exit 0]

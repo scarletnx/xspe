@@ -471,6 +471,129 @@
           ((net-waited-p cpu us) (net-select-scan rd wr ex top 1))
           (t (hle-retry cpu net-retry-key)))))
 
+;;; ---- addresses and host names ------------------------------------------------------------------
+;;;; inet_addr reads BSD's forms (inet_aton's: one to four parts, each decimal, octal after a 0 or
+;;;; hexadecimal after 0x, the last filling the bytes left, then the string's end or a space) and answers
+;;;; the address in the network's order, the machine's own, or INADDR_NONE (0xFFFFFFFF). inet_pton reads
+;;;; AF_INET's form alone (four decimal parts of 0 to 255): 1 and the four bytes at DST, 0 when SRC is not
+;;;; one, -1 with EAFNOSUPPORT for another family. gethostbyname asks the network state's resolver
+;;;; (src/lib/netdns.lisp: a dotted address, localhost, the host's resolver on --net host, none on the other
+;;;; modes) and answers its hostent, kept for the process as BSD keeps it, or NULL with h_errno: TRY_AGAIN
+;;;; (2) for EAI_AGAIN, HOST_NOT_FOUND (1) for EAI_NONAME, NO_DATA (4) for EAI_NODATA, NO_RECOVERY (3) for
+;;;; the others (POSIX's netdb.h and the BSD resolver; RPCS3 leaves these to the firmware's libnet).
+
+(defconstant net-inaddr-none #xFFFFFFFF)
+(defconstant net-af-inet 2)
+
+(defun net-inet-aton (cp)
+  "BSD's inet_aton of the string at CP -> the address, or #x100000000 when it is not one"
+  (declare (type (unsigned-byte 32) cp))
+  (let ((i 0) (n 0) (p0 0) (p1 0) (p2 0) (v 0) (base 10) (digits 0) (bad 0) (done 0))
+    (declare (type (unsigned-byte 32) i n p0 p1 p2 base digits bad done) (type (unsigned-byte 64) v))
+    (loop while (and (= done 0) (= bad 0) (< i 256)) do
+      (setq v 0 base 10 digits 0)
+      (when (= (mem-read 8 (+ cp i)) 48)
+        (setq base 8 digits 1 i (+ i 1))
+        (when (or (= (mem-read 8 (+ cp i)) 120) (= (mem-read 8 (+ cp i)) 88)) (setq base 16 digits 0 i (+ i 1))))
+      (loop while (and (= bad 0) (< i 256)) do
+        (let* ((c (mem-read 8 (+ cp i)))
+               (d (cond ((and (>= c 48) (<= c 57)) (- c 48))
+                        ((and (= base 16) (>= c 97) (<= c 102)) (- c 87))
+                        ((and (= base 16) (>= c 65) (<= c 70)) (- c 55))
+                        (t 99))))
+          (declare (type (unsigned-byte 32) c d))
+          (when (>= d base) (return))
+          (setq v (+ (* v base) d) i (+ i 1) digits (+ digits 1))
+          (when (> v #xFFFFFFFF) (setq bad 1))))
+      (cond ((= digits 0) (setq bad 1))
+            ((= (mem-read 8 (+ cp i)) 46)
+             (if (>= n 3)
+                 (setq bad 1)
+                 (progn (case n (0 (setq p0 (wrap 32 v))) (1 (setq p1 (wrap 32 v))) (t (setq p2 (wrap 32 v))))
+                        (setq n (+ n 1) i (+ i 1)))))
+            (t (setq done 1))))
+    (let ((c (mem-read 8 (+ cp i))))
+      (declare (type (unsigned-byte 32) c))
+      (unless (or (= c 0) (= c 32) (and (>= c 9) (<= c 13))) (setq bad 1)))
+    (cond ((= bad 1) #x100000000)
+          ((= n 0) v)
+          ((= n 1) (if (or (> p0 255) (> v #xFFFFFF)) #x100000000 (logior (ash p0 24) v)))
+          ((= n 2) (if (or (> p0 255) (> p1 255) (> v #xFFFF)) #x100000000 (logior (ash p0 24) (ash p1 16) v)))
+          (t (if (or (> p0 255) (> p1 255) (> p2 255) (> v 255))
+                 #x100000000
+                 (logior (ash p0 24) (ash p1 16) (ash p2 8) v))))))
+
+(defhle "sys_net" "inet_addr" ((cp u32))
+  (:returns u32)
+  (if (= cp 0)
+      net-inaddr-none
+      (let ((a (net-inet-aton cp)))
+        (declare (type (unsigned-byte 64) a))
+        (if (> a #xFFFFFFFF) net-inaddr-none (wrap 32 a)))))
+
+(defun net-name-from (ea)
+  "the NUL-ended string at EA as the resolver's name -> its length, or 256 when it is longer than 255"
+  (declare (type (unsigned-byte 32) ea))
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (loop while (and (< n 256) (/= (mem-read 8 (+ ea n)) 0)) do
+      (when (< n 255) (setf (aref lib:*net-name* n) (mem-read 8 (+ ea n))))
+      (setq n (+ n 1)))
+    (setq lib:*net-name-len* (min n 255))
+    n))
+
+(defhle "sys_net" "inet_pton" ((af s32) (src u32) (dst u32))
+  (:returns s32)
+  (cond ((/= af net-af-inet)
+         (lib:say 1 "ps3: sys_net: inet_pton of family " (dec af) ", not AF_INET (2), the one the console reads: "
+                  "EAFNOSUPPORT")
+         (wrap 32 (net-fail-with cpu net-eafnosupport)))
+        ((or (= src 0) (= dst 0) (> (net-name-from src) 255)) 0)
+        (t (let ((a (lib:net-name-ipv4)))
+             (declare (type (unsigned-byte 64) a))
+             (if (> a #xFFFFFFFF)
+                 0
+                 (progn (dotimes (k 4) (mem-write 8 (+ dst k) (ldb (byte 8 (- 24 (* 8 k))) a))) 1))))))
+
+;; the hostent kept for the process: hostent {h_name, h_aliases, h_addrtype, h_length, h_addr_list} at 0,
+;; the empty alias list at 32, the address list at 40 (16 and its end), the addresses at 112, the name at 176
+(declaim (type (unsigned-byte 32) *net-hostent*))
+(defparameter *net-hostent* 0)
+
+(defun net-h-fail (cpu h)
+  "NULL, with H in libnet's h_errno"
+  (declare (type ppu cpu) (type (unsigned-byte 32) h))
+  (mem-write 32 (wrap 32 (+ (- (hle-gpr cpu 13) tls-system-area tls-r13-bias) #x28)) h)
+  0)
+
+(defhle "sys_net" "gethostbyname" ((name u32))
+  (:returns u32)
+  (cond ((or (= name 0) (> (net-name-from name) 255)) (net-h-fail cpu 1))
+        (t (let ((g (lib:net-resolve 0 0)))
+             (declare (type (unsigned-byte 32) g))
+             (cond ((= g lib::+eai-again+) (net-h-fail cpu 2))
+                   ((= g lib::+eai-noname+) (net-h-fail cpu 1))
+                   ((= g lib::+eai-nodata+) (net-h-fail cpu 4))
+                   ((/= g 0) (net-h-fail cpu 3))
+                   (t (when (= *net-hostent* 0) (setq *net-hostent* (hle-alloc 512 16)))
+                      (if (= *net-hostent* 0)
+                          (progn (lib:say 0 "ps3: sys_net: no room in HLE memory for gethostbyname's hostent: "
+                                          "NO_RECOVERY")
+                                 (net-h-fail cpu 3))
+                          (let ((h *net-hostent*) (n (min lib:*net-naddr* 16)))
+                            (declare (type (unsigned-byte 32) h n))
+                            (guest-fill h 512 0)
+                            (dotimes (i lib:*net-name-len*) (mem-write 8 (+ h 176 i) (aref lib:*net-name* i)))
+                            (mem-write 32 h (+ h 176))
+                            (mem-write 32 (+ h 4) (+ h 32))
+                            (mem-write 32 (+ h 8) net-af-inet)
+                            (mem-write 32 (+ h 12) 4)
+                            (mem-write 32 (+ h 16) (+ h 40))
+                            (dotimes (k n)
+                              (mem-write 32 (+ h 112 (* 4 k)) (aref lib:*net-addrs* k))
+                              (mem-write 32 (+ h 40 (* 4 k)) (+ h 112 (* 4 k))))
+                            h))))))))
+
 ;;; ---- cellNetCtl ---------------------------------------------------------------------------
 
 (defconstant cell_net_ctl_error_not_initialized #x80130101)
@@ -478,6 +601,8 @@
 (defconstant cell_net_ctl_error_invalid_addr #x80130107)
 (defconstant cell_net_ctl_error_handler_max #x80130103)
 (defconstant cell_net_ctl_state_disconnected 0)
+(defconstant cell_net_ctl_error_not_connected #x80130108)
+(defconstant cell_net_ctl_info_ether_addr 2)
 (defconstant net-ctl-handler-max 4)            ; handler ids are 0..3
 
 (declaim (type (unsigned-byte 32) *netctl-init*)
@@ -516,3 +641,20 @@
                (setf (aref *netctl-handler* i) handler)
                (mem-write 32 hid i)
                (return cell_ok))))))
+
+;; With the cable out, every piece of information but the console's ethernet address is
+;; CELL_NET_CTL_ERROR_NOT_CONNECTED, as RPCS3's cellNetCtlGetInfo answers a disconnected console (facts only).
+;; There is no console's address to read: the answer is a made-up 02:00:00:00:00:01 (a locally
+;; administered one), said once.
+(defhle "cellNetCtl" "cellNetCtlGetInfo" ((code s32) (info u32))
+  (cond ((= *netctl-init* 0) cell_net_ctl_error_not_initialized)
+        ((= info 0) cell_net_ctl_error_invalid_addr)
+        ((= code cell_net_ctl_info_ether_addr)
+         (when (net-first-time-p #x45544852)
+           (lib:say 1 "ps3: cellNetCtlGetInfo answers a made-up ethernet address 02:00:00:00:00:01 (no console's "
+                    "to read)"))
+         (mem-write 8 info 2)
+         (dotimes (k 4) (mem-write 8 (+ info 1 k) 0))
+         (mem-write 8 (+ info 5) 1)
+         cell_ok)
+        (t cell_net_ctl_error_not_connected)))
