@@ -52,7 +52,7 @@
   ;; the capture's addresses (the a830's at 0x40_0000_0000, the a610's at 0x5_0000_0000): target 0x..5d000 (256 bytes a row),
   ;; vertices 0x..56000, VS 0x..35680, FS 0x..35d80, descriptors 0x..62000
   (let* ((hi (if (= (adreno-chip) 8) #x4000000000 #x500000000))
-         (end (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi #x35680) 16 (+ hi #x35d80) 16 2 4
+         (end (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi #x35680) 16 (+ hi #x35d80) 16 2 0 0 4 *adr-no-consts* 0 0
                            (+ hi #x62000))))
     (if (= end 0)
         (format t "draw: refused~%")

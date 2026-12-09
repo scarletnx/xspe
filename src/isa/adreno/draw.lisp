@@ -11,12 +11,16 @@
 ;;;; a vec4 position and N vec4 varyings, fetched as floats into r0 (the position) and r1 .. rN, which the stage's
 ;;;; outputs name as they are.
 ;;;;
-;;;;   (adreno-draw k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs fs-out
-;;;;                descriptors)
+;;;;   (adreno-draw k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs fs-stack
+;;;;                fs-quad fs-out fs-consts fs-nconsts rt descriptors)
 ;;;;       the commands from the command buffer's dword AT: COUNT vertices at VBUF (a triangle list: 4 + 4 NVARY
-;;;;       floats a vertex, the position in clip space) drawn into the RGBA8 target at TARGET (PITCH bytes a row,
+;;;;       floats a vertex, the position in clip space) drawn into the target at TARGET (RT 0: RGBA8 unorm, 4 bytes
+;;;;       a pixel; RT 1: RGBA32 uint, 16 bytes a pixel, the colour register's bits as they are; PITCH bytes a row,
 ;;;;       WIDTH x HEIGHT, the viewport and the scissor its whole), the vertex program VS (VS-INSTR instructions:
-;;;;       none needed but its end) and the fragment program FS (FS-INSTR instructions, FS-REGS full registers, the
+;;;;       none needed but its end) and the fragment program FS (FS-INSTR instructions, FS-REGS full registers, a branch
+;;;;       stack FS-STACK deep (0 for a program with no branch), FS-QUAD 1 when it takes a fine derivative (its quads
+;;;;       run whole: LODPIXMASK, Mesa's need_full_quad), the first FS-NCONSTS words of FS-CONSTS its constants c[0] on,
+;;;;       the
 ;;;;       barycentrics in r0.x and r0.y, its colour in register FS-OUT), the bindless descriptor set 0 at
 ;;;;       DESCRIPTORS (0: none) -> the dword after them, or 0 and why
 ;;;;
@@ -65,21 +69,39 @@
           (apr-put ,m (ldb (byte 32 0) ,program))
           (apr-put ,m (ldb (byte 32 32) ,program))))
 
-(defun adreno-draw (k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs fs-out
-                    descriptors)
+(declaim (type (simple-array (unsigned-byte 32) (1024)) *adr-no-consts*))
+(defvar *adr-no-consts* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+  "a fragment program's constants when it takes none")
+
+(defmacro adr-rt-format (rt reg &rest fields)
+  "REG's value with the colour format of target kind RT (0 RGBA8 unorm, 1 RGBA32 uint) and FIELDS"
+  `(if (= ,rt 1)
+       (adreno-reg-value ,reg :color_format "FMT6_32_32_32_32_UINT" ,@fields)
+       (adreno-reg-value ,reg :color_format "FMT6_8_8_8_8_UNORM" ,@fields)))
+
+(defun adreno-draw (k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs
+                    fs-stack fs-quad fs-out fs-consts fs-nconsts rt descriptors)
   "the commands of a draw of COUNT shaded vertices, from the command buffer's dword AT -> the dword after them, or
    0 and why"
-  (declare (type kmd k) (type (unsigned-byte 32) at pitch width height count nvary vs-instr fs-instr fs-regs fs-out)
+  (declare (type kmd k) (type (unsigned-byte 32) at pitch width height count nvary vs-instr fs-instr fs-regs fs-stack fs-quad fs-out fs-nconsts rt)
+           (type (simple-array (unsigned-byte 32) (1024)) fs-consts)
            (type (unsigned-byte 64) scratch target vbuf vs fs descriptors))
   (cond
     ((and (/= +apr-chip+ 6) (/= +apr-chip+ 8))
      (host-write-string "adreno: the draw has a state for the a6xx and the a8xx (their captures): this build's chip is A")
      (host-write-udec +apr-chip+) (host-write-string "XX") (host-newline) 0)
-    ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0) (< pitch (* 4 width)))
+    ((> rt 1)
+     (host-write-string "adreno: a draw's target kind ") (host-write-udec rt)
+     (host-write-string " is refused: 0 (RGBA8 unorm) or 1 (RGBA32 uint)") (host-newline) 0)
+    ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0)
+         (< pitch (* (if (= rt 1) 16 4) width)))
      (host-write-string "adreno: a draw's target of ") (host-write-udec width) (host-write-string "x")
      (host-write-udec height) (host-write-string ", ") (host-write-udec pitch)
      (host-write-string " bytes a row, is refused: 1 to 16384 a side, rows 64-byte aligned and holding the width")
      (host-newline) 0)
+    ((> fs-nconsts 1024)
+     (host-write-string "adreno: a fragment program of ") (host-write-udec fs-nconsts)
+     (host-write-string " constant words is refused: 1024 at most (c0 .. c255)") (host-newline) 0)
     ((> nvary 15)
      (host-write-string "adreno: a draw of ") (host-write-udec nvary)
      (host-write-string " varyings is refused: 15 vec4s at most (the vertex fetch's 16 attributes, the position one)")
@@ -278,7 +300,7 @@
               "TPL1_WINDOW_OFFSET")
            (apr-reg m (adreno-reg "GRAS_CL_INTERP_CNTL") (adreno-reg-value "GRAS_CL_INTERP_CNTL" :ij_persp_pixel 1))
            (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT_ZCLAMP" 0 "MAX") #x3f800000)  ; 1.000000
-           (apr-reg m (adreno-reg "GRAS_LRZ_MRT_BUFFER_INFO_0") (adreno-reg-value "GRAS_LRZ_MRT_BUFFER_INFO_0" :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "GRAS_LRZ_MRT_BUFFER_INFO_0") (adr-rt-format rt "GRAS_LRZ_MRT_BUFFER_INFO_0"))
            (apr-reg m (adreno-reg "GRAS_CL_CNTL") (adreno-reg-value "GRAS_CL_CNTL" :z_clamp_enable 1 :zero_gb_scale_z 1 :vp_clip_code_ignore 1))
            (apr-reg m (adreno-reg "GRAS_CL_GUARDBAND_CLIP_ADJ") (adreno-reg-value "GRAS_CL_GUARDBAND_CLIP_ADJ" :horz 511 :vert 511))
            (apr-reg m (adreno-reg "GRAS_SU_CNTL") #x00002010)
@@ -317,7 +339,7 @@
            (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 #xf))
            (apr-reg m (adreno-reg "SP_PS_OUTPUT_CNTL") (adreno-reg-value "SP_PS_OUTPUT_CNTL" :depth_regid #xfc :sampmask_regid #xfc :stencilref_regid #xfc))
            (apr-reg m (adreno-reg "SP_PS_MRT_CNTL") (adreno-reg-value "SP_PS_MRT_CNTL" :mrt 1))
-           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adreno-reg-value ("SP_PS_MRT" "REG") :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adr-rt-format rt ("SP_PS_MRT" "REG") :color_uint rt))
            (apr-reg m (adreno-reg "SP_PS_CNTL_1") (adreno-reg-value "SP_PS_CNTL_1" :sysval_regs_count 2 :defer_wave_alloc_dis 1 :evict_buf_mode #x1))
            (apr-reg m (adreno-reg "SP_PS_WAVE_CNTL") (adreno-reg-value "SP_PS_WAVE_CNTL" :varyings 1))
            (apr-reg m (adreno-reg "SP_LB_PARAM_LIMIT") (adreno-reg-value "SP_LB_PARAM_LIMIT" :primallocthreshold 7))
@@ -527,7 +549,7 @@
            (apr-reg m (adreno-reg "GRAS_SC_CNTL") (adreno-reg-value "GRAS_SC_CNTL" :ccusinglecachelinesize #x2 :single_prim_mode "NO_FLUSH" :raster_mode "TYPE_TILED" :raster_direction "LR_TB" :sequenced_thread_distribution "DIST_SCREEN_COORD"))
            (apr-reg m (adreno-reg "GRAS_SC_BIN_CNTL") (adreno-reg-value "GRAS_SC_BIN_CNTL" :render_mode "RENDERING_PASS" :force_lrz_write_dis 1 :buffers_location "BUFFERS_IN_SYSMEM" :lrz_feedback_zmode_mask "LRZ_FEEDBACK_NONE"))
            (apr-reg m (adreno-reg "GRAS_SC_DEST_MSAA_CNTL") (adreno-reg-value "GRAS_SC_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
-           (apr-reg m (adreno-reg "GRAS_LRZ_MRT_BUFFER_INFO_0") (adreno-reg-value "GRAS_LRZ_MRT_BUFFER_INFO_0" :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "GRAS_LRZ_MRT_BUFFER_INFO_0") (adr-rt-format rt "GRAS_LRZ_MRT_BUFFER_INFO_0"))
            (apr-reg m (adreno-reg "RB_CNTL") (adreno-reg-value "RB_CNTL" :render_mode "RENDERING_PASS" :force_lrz_write_dis 1 :buffers_location "BUFFERS_IN_SYSMEM" :lrz_feedback_zmode_mask "LRZ_FEEDBACK_NONE"))
            (apr-reg m (adreno-reg "RB_RENDER_CNTL") (adreno-reg-value "RB_RENDER_CNTL" :ccusinglecachelinesize #x2 :raster_mode "TYPE_TILED" :raster_direction "LR_TB"))
            (apr-reg m (adreno-reg "RB_DEST_MSAA_CNTL") (adreno-reg-value "RB_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
@@ -555,7 +577,7 @@
            (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 #xf))
            (apr-reg m (adreno-reg "SP_PS_OUTPUT_CNTL") (adreno-reg-value "SP_PS_OUTPUT_CNTL" :depth_regid #xfc :sampmask_regid #xfc :stencilref_regid #xfc))
            (apr-reg m (adreno-reg "SP_PS_MRT_CNTL") (adreno-reg-value "SP_PS_MRT_CNTL" :mrt 1))
-           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adreno-reg-value ("SP_PS_MRT" "REG") :color_format "FMT6_8_8_8_8_UNORM"))
+           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adr-rt-format rt ("SP_PS_MRT" "REG") :color_uint rt))
            (apr-reg m (adreno-reg "SP_MODE_CNTL") (adreno-reg-value "SP_MODE_CNTL" :constant_demotion_enable 1 :isammode "ISAMMODE_GL"))
            (apr-reg m (adreno-reg "TPL1_DEST_MSAA_CNTL") (adreno-reg-value "TPL1_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
            (apr-reg m (adreno-reg "SP_PS_WAVE_CNTL") (adreno-reg-value "SP_PS_WAVE_CNTL" :threadsize "THREAD64" :varyings 1))
@@ -581,12 +603,11 @@
        (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "YOFFSET") vy)
        (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "YSCALE") vy)
        (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "ZSCALE") #x3f800000)  ; 1.0
-       ;; the colour target: RGBA8, linear; PITCH counts 64 bytes, ARRAY_PITCH a layer's bytes in 64s
+       ;; the colour target, linear; PITCH counts 64 bytes, ARRAY_PITCH a layer's bytes in 64s
        (apr-reg m (adreno-reg "RB_MRT" 0 "CONTROL")
                 (adreno-reg-value ("RB_MRT" "CONTROL") :rop_code "ROP_COPY" :component_enable #xf))
        (apr-reg m (adreno-reg "RB_MRT" 0 "BUF_INFO")
-                (adreno-reg-value ("RB_MRT" "BUF_INFO") :color_format "FMT6_8_8_8_8_UNORM"
-                                  :color_tile_mode "TILE6_LINEAR" :color_swap "WZYX"))
+                (adr-rt-format rt ("RB_MRT" "BUF_INFO") :color_tile_mode "TILE6_LINEAR" :color_swap "WZYX"))
        (apr-reg m (adreno-reg "RB_MRT" 0 "PITCH") (ash pitch -6))
        (apr-reg m (adreno-reg "RB_MRT" 0 "ARRAY_PITCH") (ash (* pitch height) -6))
        (adr-put64 m (adreno-reg "RB_MRT" 0 "BASE") target)
@@ -646,10 +667,14 @@
        ;; the fragment program: the barycentrics in r0.x (SP_REG_PROG_ID_1), its colour in FS-OUT
        (apr-reg m (adreno-reg "SP_PS_CNTL_0")
                 (adreno-reg-value "SP_PS_CNTL_0" :threadsize "THREAD64" :varying 1 :inoutregoverlap 1
-                                  :pixlodenable 1 :mergedregs 1 :threadmode "MULTI" :fullregfootprint fs-regs))
+                                  :pixlodenable 1 :mergedregs 1 :threadmode "MULTI" :fullregfootprint fs-regs
+                                  :branchstack fs-stack :lodpixmask fs-quad))
        (apr-reg m (adreno-reg "SP_PS_CONFIG")
                 (adreno-reg-value "SP_PS_CONFIG" :bindless_tex 1 :bindless_samp 1 :enabled 1))
-       (apr-reg m (adreno-reg "SP_PS_CONST_CONFIG") (adreno-reg-value "SP_PS_CONST_CONFIG" :enabled 1))
+       ;; CONSTLEN: the constants' vec4s, its field counting 4s (as the compute's)
+       (apr-reg m (adreno-reg "SP_PS_CONST_CONFIG")
+                (adreno-reg-value "SP_PS_CONST_CONFIG" :constlen (if (= fs-nconsts 0) 0 (ash (+ fs-nconsts 15) -4))
+                                  :enabled 1))
        (apr-reg m (adreno-reg "SP_PS_INSTR_SIZE") (ash (+ fs-instr 15) -4))
        (adr-put64 m (adreno-reg "SP_PS_BASE") fs)
        ;; the a6xx loads each program into its stage from memory (turnip's CP_LOAD_STATE6, SS6_INDIRECT); the a8xx
@@ -657,6 +682,16 @@
        (apr-chip-case
         (6 (adr-load-program m (adreno-op "CP_LOAD_STATE6_GEOM") "SB6_VS_SHADER" vs vs-instr)
            (adr-load-program m (adreno-op "CP_LOAD_STATE6_FRAG") "SB6_FS_SHADER" fs fs-instr)))
+       ;; the fragment program's constants, inline: c[0] on, a vec4 a unit
+       (when (> fs-nconsts 0)
+         (let ((units (ash (+ fs-nconsts 3) -2)))
+           (declare (type (unsigned-byte 32) units))
+           (apr-put m (adreno-pkt7 (adreno-op "CP_LOAD_STATE6_FRAG") (+ 3 (* 4 units))))
+           (apr-put m (adreno-reg-value (:packet "CP_LOAD_STATE6" "0") :dst_off 0 :state_type "ST6_CONSTANTS"
+                                        :state_src "SS6_DIRECT" :state_block "SB6_FS_SHADER" :num_unit units))
+           (apr-put m 0)
+           (apr-put m 0)
+           (dotimes (i (* 4 units)) (apr-put m (if (< i fs-nconsts) (aref fs-consts i) 0)))))
        (apr-reg m (adreno-reg "SP_PS_OUTPUT" 0 "REG") (adreno-reg-value ("SP_PS_OUTPUT" "REG") :regid fs-out))
        (when (/= descriptors 0)
          (adr-put64 m (adreno-reg "SP_GFX_BINDLESS_BASE" 0 "DESCRIPTOR")
