@@ -2253,15 +2253,16 @@ sys_call(uint32_t n, int d)
 
 /* setjmp and longjmp ([C23] 7.13), which no file defines: lowered in place.
  * setjmp(b) keeps in b the stack pointer and the address of the code after
- * it, with the values a call keeps kept in the frame as across a call; it
- * gives 0. longjmp(b, v) puts them back and goes there, giving v, or 1 for
- * a v of 0. Objects in registers come back as they were at the setjmp:
- * those changed since are indeterminate in C (7.13.2.1), the volatile ones
- * live in the frame. */
+ * it, with the values below its depth kept in frame places of its own (a
+ * call after it keeps its values in the frame's first slots, and a longjmp
+ * from that call comes back here); it gives 0. longjmp(b, v) puts them back
+ * and goes there, giving v, or 1 for a v of 0. Objects in registers come
+ * back as they were at the setjmp: those changed since are indeterminate in
+ * C (7.13.2.1), the volatile ones live in the frame. */
 static int
 jmp_call(uint32_t n, int d)
 {
-	uint32_t callee = A_.a[n], na = A_.c[n], back;
+	uint32_t callee = A_.a[n], na = A_.c[n], back, kept;
 	const char *name;
 	int j, pw = wcode(L.tg->size_ptr);
 
@@ -2274,10 +2275,9 @@ jmp_call(uint32_t n, int d)
 			refuse("%s with %u arguments: it takes one", name, na);
 		deep(d + 3);
 		gen(A_.lst[A_.b[n]], d);
+		kept = d ? frame_alloc(8 * (uint32_t)d, 8) : 0;
 		for (j = 0; j < d; j++)
-			mem(O_ST, 3, R(j), R_SP, 8 + 8 * j);
-		if ((uint32_t)d > L.fsave)
-			L.fsave = (uint32_t)d;
+			mem(O_ST, 3, R(j), R_SP, frame_off(kept + 8 * (uint32_t)j));
 		keep(n, O_ST);
 		back = newlab();
 		mem(O_ST, pw, R_SP, R(d), 0);
@@ -2288,7 +2288,7 @@ jmp_call(uint32_t n, int d)
 		move(R(d), 0);
 		keep(n, O_LD);
 		for (j = 0; j < d; j++)
-			mem(O_LD, 3, R(j), R_SP, 8 + 8 * j);
+			mem(O_LD, 3, R(j), R_SP, frame_off(kept + 8 * (uint32_t)j));
 		return 1;
 	}
 	if (strcmp(name, "longjmp") == 0 || strcmp(name, "_longjmp") == 0) {

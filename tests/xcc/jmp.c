@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* tools/xcc's setjmp and longjmp, lowered in place: the first return gives 0,
- * a longjmp gives its value (1 for 0), from any depth of calls, and volatile
- * objects keep what they held (tests/xcc/runfile.lisp, driver.c). */
+ * a longjmp gives its value (1 for 0), from any depth of calls and of the
+ * expression, and volatile objects keep what they held (tests/xcc/runfile.lisp,
+ * driver.c). */
 #include <setjmp.h>
 #include <stdint.h>
 
@@ -32,7 +33,28 @@ catch_value(int depth, int v)
 	return r * 1000 + g_depth;
 }
 
-const int ncheck = 5;
+/* a value worked out before the setjmp (r's address), then a call from depth 2 that longjmps: that call keeps
+ * its values in the frame, and the setjmp's must still be there when it comes back */
+static __attribute__((noinline)) int
+jump_with(int v)
+{
+	longjmp(g_env, v);
+}
+
+static int
+deep_after_setjmp(int v)
+{
+	int r, x;
+
+	r = setjmp(g_env);
+	if (r == 0) {
+		x = 5 + jump_with(v);
+		return x;
+	}
+	return r;
+}
+
+const int ncheck = 6;
 
 uint64_t
 check(int k)
@@ -53,6 +75,7 @@ check(int k)
 		}
 		return (uint64_t)count;
 	case 4: return (uint64_t)(setjmp(here) == 0) * 10 + (uint64_t)catch_value(1, 2);
+	case 5: return (uint64_t)deep_after_setjmp(9);
 	}
 	return 0;
 }
