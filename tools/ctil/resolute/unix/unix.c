@@ -654,9 +654,14 @@ static int asset_dir_from_self(char *out, size_t size)
 				while (*p) {
 					const char *colon = strchr(p, ':');
 					size_t len = colon ? (size_t)(colon - p) : strlen(p);
-					if (len > 0 && len + 1 + strlen(a0) + 1 <= sizeof exe) {
-						char cand[4096];
-						snprintf(cand, sizeof cand, "%.*s/%s", (int)len, p, a0);
+					size_t alen = strlen(a0);
+					if (len > 0 && len + 1 + alen + 1 <= sizeof exe) {
+						/* DIR/A0 with its terminator: at most sizeof exe bytes, as checked
+						 * (snprintf's %.*s let gcc 16 see 8190, -Werror=format-truncation) */
+						char cand[sizeof exe];
+						memcpy(cand, p, len);
+						cand[len] = '/';
+						memcpy(cand + len + 1, a0, alen + 1);
 						if (access(cand, X_OK) == 0) {
 							snprintf(exe, sizeof exe, "%s", cand);
 							break;
