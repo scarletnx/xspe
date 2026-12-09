@@ -1794,7 +1794,9 @@ L eval(L form, L env, L fenv)
 		if (op == S_QUOTE)
 			r = car(CDR(form));
 		else if (op == S_IF) {
-			L test = eval(car(CDR(form)), env, fenv);
+			L test;
+			ctil_check_if(form);
+			test = eval(car(CDR(form)), env, fenv);
 			r = eval(test != NIL ? car(CDR(CDR(form))) : car(CDR(CDR(CDR(form)))), env, fenv);
 		} else if (op == S_PROGN)
 			r = eval_body(CDR(form), env, fenv);

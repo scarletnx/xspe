@@ -1420,7 +1420,9 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 		return 1;
 	}
 	if (CAR(form) == intern("IF")) {
-		int t = const_bool_d(c, car(CDR(form)), depth + 1);
+		int t;
+		ctil_check_if(form);
+		t = const_bool_d(c, car(CDR(form)), depth + 1);
 		if (t < 0)
 			return 0;
 		return const_int_d(c, t ? car(CDR(CDR(form))) : car(CDR(CDR(CDR(form)))), out, depth + 1);
@@ -1502,7 +1504,9 @@ static int const_bool_d(fctx *c, L form, int depth)
 		return r < 0 ? -1 : !r;
 	}
 	if (CAR(form) == intern("IF")) {
-		int t = const_bool_d(c, car(CDR(form)), depth + 1);
+		int t;
+		ctil_check_if(form);
+		t = const_bool_d(c, car(CDR(form)), depth + 1);
 		if (t < 0)
 			return -1;
 		return const_bool_d(c, t ? car(CDR(CDR(form))) : car(CDR(CDR(CDR(form)))), depth + 1);
@@ -2777,7 +2781,9 @@ static int paren_depth(const char *e)
 static cv lw_if(fctx *c, L form, int want)
 {
 	L thenf = car(CDR(CDR(form))), elsef = car(CDR(CDR(CDR(form))));
-	int kb = const_bool(c, car(CDR(form)));
+	int kb;
+	ctil_check_if(form);
+	kb = const_bool(c, car(CDR(form)));
 	cv test;
 	if (kb >= 0) /* a test known at compile time: only the live branch */
 		return lw_tail(c, kb ? thenf : elsef, want);

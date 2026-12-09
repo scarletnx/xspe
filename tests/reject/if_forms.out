@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/if_forms.lisp:<line>: IF takes a test, a then form and an optional else form, not 4 forms: (IF (= CORE::X 0) (CORE:HOST-WRITE-DEC 1) (CORE:HOST-WRITE-DEC 2) (CORE:HOST-NEWLINE))
+[exit 1]
