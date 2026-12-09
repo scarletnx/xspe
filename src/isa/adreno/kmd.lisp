@@ -116,12 +116,13 @@
 (defmacro kmd-ioctl (name) (kmd-ioctl-number name))
 (defmacro kmd-const (name) (kmd-constant name))
 
-;; the argument block: a struct at BASE (its byte offset in the block)
+;; the argument block: a struct at BASE (its byte offset in the block); VALUE's bytes of the field's width, as C stores
+;; it (a signed field's -1 is all ones)
 (defmacro kmd-put (base struct field value)
   (destructuring-bind (off bytes) (kmd-field struct field)
     (ecase bytes
-      (4 `(host-adreno-arg-set32 (+ ,base ,off) ,value))
-      (8 `(host-adreno-arg-set64 (+ ,base ,off) ,value)))))
+      (4 `(host-adreno-arg-set32 (+ ,base ,off) (ldb (byte 32 0) ,value)))
+      (8 `(host-adreno-arg-set64 (+ ,base ,off) (ldb (byte 64 0) ,value))))))
 
 (defmacro kmd-get (base struct field)
   (destructuring-bind (off bytes) (kmd-field struct field)
@@ -147,6 +148,10 @@
   (defun kmd-ref-get (off bytes)
     (let ((v 0)) (dotimes (i bytes v) (setq v (logior v (ash (aref *kmd-arg* (+ off i)) (* 8 i)))))))
   (defun kmd-ref-set (off bytes v)
+    ;; the lowered setter takes an unsigned value of its width and traps on any other: the reference refuses it too
+    (unless (<= 0 v (1- (ash 1 (* 8 bytes))))
+      (error "host-adreno-arg-set~D at ~D: ~D is outside 0 .. 2^~D - 1 (the lowered call traps)" (* 8 bytes) off v
+             (* 8 bytes)))
     (dotimes (i bytes) (setf (aref *kmd-arg* (+ off i)) (ldb (byte 8 (* 8 i)) v))))
   (defun kmd-ioctl-named (request)
     (or (find request *kmd-ioctls* :key (lambda (i) (apply #'kmd-ioc (rest i))))
