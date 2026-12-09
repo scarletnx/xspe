@@ -15,7 +15,7 @@ if(NOT XSPE_HOSTISA_GUEST_US MATCHES "^[1-9][0-9]*$")
 endif()
 
 function(xspe_hostisa_table target)
-    set(files)
+    set(files ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp)
     set(rows)
     foreach(pair "platform;XSPE_PLATFORM;${XSPE_PLATFORM}" "gpu;XSPE_GPU;${XSPE_GPU}"
             "window;XSPE_WINDOW_HOST;${XSPE_WINDOW_HOST_IS}" "input;XSPE_INPUT_HOST;${XSPE_INPUT_HOST_IS}"

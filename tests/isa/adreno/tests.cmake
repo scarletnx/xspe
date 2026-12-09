@@ -20,9 +20,10 @@ foreach(m a610 a830)
     xspe_eval_test(adreno_formats_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/formats.lisp)
     # the UBWC layout against Mesa's fd6 cases and gralloc's buffers on the POCO F8 Pro
     xspe_eval_test(adreno_ubwc_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/ubwc.lisp)
-    # the present's frame on the command-ISA solver (docs/hostisa.md): the model's measured KGSL calls, android_sc's show
+    # the present's frame on the command-ISA solver (docs/hostisa.md): the model's measured KGSL calls, android_sc's show,
+    # the threads and waits of Android's platform table (measured on the F8)
     xspe_eval_test(adreno_hostisa_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
-        ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+        ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/android.lisp
         ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/adreno.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/window/android_sc.lisp
         ${PROJECT_SOURCE_DIR}/tests/hostisa/adreno.lisp)
     # the raw present writer's stream against turnip's own on the a830 (its capture), word for word; the a610 refused
