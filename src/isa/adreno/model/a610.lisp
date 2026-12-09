@@ -14,6 +14,9 @@
 ;;;; before the a8xx (tu_device.cc). :dp4acc-compliant is Mesa's has_compliant_dp4acc (its table gives the
 ;;;; a6xx gen 1 low tier neither dot product at all: has_dp2acc and has_dp4acc are unset).
 
+;;;; :ccu-sysmem-color-offset, -depth-offset and :ccu-gmem-fast-clear-disable are the CCU's layout in sysmem mode turnip
+;;;; writes on this GPU (RB_CCU_CNTL 0x01000001 in its capture on the Poco M3; present.lisp).
+
 (in-package :isa.adreno)
 
 (defmodel a610 :family adreno :isa adreno :role :gpu
@@ -21,4 +24,5 @@
   :chip 6 :isa-gen 600 :gpu-id 610 :chip-id #x06010000
   :num-ccu 1 :tile-align-w 32 :tile-align-h 16 :tile-max-w 1024 :tile-max-h 1024 :num-vsc-pipes 16
   :cs-shared-mem-size 16384 :wave-granularity 1 :fibers-per-sp 2048 :gmem-size 135168
-  :f16-denormals :flush :dp4acc-compliant nil)
+  :f16-denormals :flush :dp4acc-compliant nil
+  :ccu-sysmem-color-offset #x2000 :ccu-sysmem-depth-offset 0 :ccu-gmem-fast-clear-disable t)
