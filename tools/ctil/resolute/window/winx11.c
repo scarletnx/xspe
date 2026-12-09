@@ -984,7 +984,7 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
 }
 
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-			    uint32_t *stride, uint32_t *offset)
+			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size)
 {
 	(void)w;
 	(void)i;
@@ -993,7 +993,7 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 	(void)fourcc;
 	(void)fd;
 	(void)stride;
-	(void)offset;
+	(void)offset, (void)modifier, (void)size;
 	fprintf(stderr, "window: scanout buffers on X11 (DRI3 PixmapFromBuffers + Present) are not done yet\n");
 	return -1;
 }
