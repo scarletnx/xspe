@@ -188,6 +188,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -P ${cc_t}/inline.cmake)
+    # offsets taken by the loads and stores, constants folded, masks as zero-extensions (lower.c, addr_off and
+    # gen), each answer the C compiler's; the listing with the folded words
+    xcc_program(fold fold.c)
+    add_test(NAME xcc_fold_listing
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -P ${cc_t}/fold.cmake)
     xcc_program(link link_a.c link_b.c)
     xcc_program(libc libc.c libc/string.c libc/ctype.c libc/stdlib.c)
     # NO_KIT: its own __xcc_pages stands for libc/sys.c's, which the kit's program holds

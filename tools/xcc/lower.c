@@ -1812,11 +1812,38 @@ deep(int d)
 		refuse("an expression deeper than %d values", MAXD - 5);
 }
 
+static int64_t addr_off(uint32_t n, int d);
+
+/* R(d) plus off, as an offset a load or a store takes: off, or 0 with off
+ * added to R(d) when it is past 16 bits */
+static int64_t
+disp(int64_t off, int d)
+{
+	if (off >= -32768 && off <= 32767)
+		return off;
+	konst(R(d + 1), (uint64_t)off);
+	word(O_ADD, wcode(L.tg->size_ptr), R(d), R(d), R(d + 1));
+	return 0;
+}
+
 /* the address of an lvalue to R(d) */
 static void
 addr(uint32_t n, int d)
 {
+	int64_t off = addr_off(n, d);
+
+	if (off)
+		mem(O_ADDI, 0, R(d), R(d), off);
+}
+
+/* the address of an lvalue as R(d) plus a constant from -32768 to 32767,
+ * which a load or a store takes as its offset -> that constant: a member's
+ * offset and a constant index are not added by words of their own */
+static int64_t
+addr_off(uint32_t n, int d)
+{
 	uint32_t s, f;
+	int64_t off = 0, k;
 
 	deep(d);
 	switch (A_.kind[n]) {
@@ -1828,37 +1855,37 @@ addr(uint32_t n, int d)
 				mem(O_LD, wcode(L.tg->size_ptr), R(d), R_SP, local_off(s));
 			else
 				mem(O_ADDI, 0, R(d), R_SP, local_off(s));
-			return;
+			return 0;
 		case CS_GLOBAL:
 			if (S_.tls[s]) {
-				int64_t off = tls_off(s);
+				int64_t toff = tls_off(s);
 
-				if (off <= 32767) {
-					mem(O_ADDI, 0, R(d), R_TP, off);
+				if (toff <= 32767) {
+					mem(O_ADDI, 0, R(d), R_TP, toff);
 				} else {
-					konst(R(d), (uint64_t)off);
+					konst(R(d), (uint64_t)toff);
 					word(O_ADD, wcode(L.tg->size_ptr), R(d), R(d), R_TP);
 				}
-				return;
+				return 0;
 			}
 			if (host_object_p(s)) {
 				address(R(d), host_slot(host_object(s)));
 				mem(O_LD, wcode(L.tg->size_ptr), R(d), R(d), 0);
-				return;
+				return 0;
 			}
 			address(R(d), data_addr(s));
-			return;
+			return 0;
 		case CS_FUNC:
 			address(R(d), L.base + 8ull * L.lab[fnlabel(s)]);
-			return;
+			return 0;
 		}
 		break;
 	case CA_DEREF:
 		gen(A_.a[n], d);
-		return;
+		return 0;
 	case CA_STR:
 		address(R(d), string_addr(n));
-		return;
+		return 0;
 	case CA_INDEX: {
 		uint32_t a = A_.a[n], b = A_.b[n], size;
 
@@ -1868,6 +1895,10 @@ addr(uint32_t n, int d)
 		}
 		size = objsize(A_.ty[n], "an element");
 		gen(a, d);
+		/* a constant index, as the pointer-sized integer conv() would make it */
+		if (cf_const_int(L.u, b, &k) && (ct_is_signed(ct_unqual(A_.ty[b])) || k >= 0) &&
+		    k >= -32768 && k <= 32767)
+			return disp(k * (int64_t)size, d);
 		gen(b, d + 1);
 		conv(R(d + 1), A_.ty[b], ptrint(), R(d + 2));
 		if (size != 1) {
@@ -1875,7 +1906,7 @@ addr(uint32_t n, int d)
 			word(O_MUL, wcode(L.tg->size_ptr), R(d + 1), R(d + 1), R(d + 2));
 		}
 		word(O_ADD, wcode(L.tg->size_ptr), R(d), R(d), R(d + 1));
-		return;
+		return 0;
 	}
 	case CA_MEMBER: case CA_ARROW:
 		f = (uint32_t)A_.iv[n];
@@ -1884,42 +1915,40 @@ addr(uint32_t n, int d)
 		if (A_.kind[n] == CA_ARROW)
 			gen(A_.a[n], d);
 		else
-			addr(A_.a[n], d);
-		if (CT.foff[f]) {
-			konst(R(d + 1), CT.foff[f]);
-			word(O_ADD, wcode(L.tg->size_ptr), R(d), R(d), R(d + 1));
-		}
-		return;
+			off = addr_off(A_.a[n], d);
+		return disp(off + CT.foff[f], d);
 	case CA_CAST:
 		/* an array or a function that decays */
-		if (isptr(A_.ty[A_.a[n]]) && CT.kind[ct_unqual(A_.ty[A_.a[n]])] != CT_PTR) {
-			addr(A_.a[n], d);
-			return;
-		}
+		if (isptr(A_.ty[A_.a[n]]) && CT.kind[ct_unqual(A_.ty[A_.a[n]])] != CT_PTR)
+			return addr_off(A_.a[n], d);
 		break;
 	case CA_COMPOUND:
 		compound(n, d);
-		return;
+		return 0;
 	}
 	/* a struct or union that is not an object (a call's result, a?b:c, an
 	 * assignment): its value is the address of its bytes */
 	if (isagg(A_.ty[n])) {
 		gen(n, d);
-		return;
+		return 0;
 	}
 	refuse("the address of this kind of expression (%d)", A_.kind[n]);
+	return 0;
 }
 
-/* an object of type t at the address in R(d): its value, or for an array, a
- * struct or a function the address itself */
+/* an object of type t at the address R(d) + off: its value, or for an array,
+ * a struct or a function the address itself */
 static void
-load(uint32_t t, int d)
+load(uint32_t t, int d, int64_t off)
 {
 	int k = CT.kind[ct_unqual(t)];
 
-	if (k == CT_ARRAY || k == CT_FUNC || k == CT_STRUCT || k == CT_UNION)
+	if (k == CT_ARRAY || k == CT_FUNC || k == CT_STRUCT || k == CT_UNION) {
+		if (off)
+			mem(O_ADDI, 0, R(d), R(d), off);
 		return;
-	mem(O_LD, need(t, NULL, "a value"), R(d), R(d), 0);
+	}
+	mem(O_LD, need(t, NULL, "a value"), R(d), R(d), off);
 }
 
 /* whether the scalar n is not zero, to R(d): its value, or for a floating
@@ -3026,6 +3055,7 @@ gen(uint32_t n, int d)
 {
 	uint32_t t = A_.ty[n], a = A_.a[n], b = A_.b[n], l1, l2, tr;
 	int k = A_.kind[n], w, sg;
+	int64_t off;
 
 	deep(d);
 	switch (k) {
@@ -3050,12 +3080,10 @@ gen(uint32_t n, int d)
 			mem(O_LD, tw(t, NULL), R(d), R_SP, local_off((uint32_t)A_.iv[n]));
 			return;
 		}
-		addr(n, d);
-		load(t, d);
+		load(t, d, addr_off(n, d));
 		return;
 	case CA_INDEX: case CA_MEMBER: case CA_ARROW: case CA_DEREF:
-		addr(n, d);
-		load(t, d);
+		load(t, d, addr_off(n, d));
 		return;
 	case CA_ADDR:
 		addr(a, d);
@@ -3178,17 +3206,17 @@ gen(uint32_t n, int d)
 			move(r, R(d));
 			return;
 		}
-		addr(a, d);
+		off = addr_off(a, d);
 		if (A_.iv[n] == '=' || A_.iv[n] == 0) {
 			gen(b, d + 1);
 			conv(R(d + 1), A_.ty[b], A_.ty[a], R(d + 2));
 		} else {
-			mem(O_LD, w, R(d + 1), R(d), 0);
+			mem(O_LD, w, R(d + 1), R(d), off);
 			gen(b, d + 2);
 			tr = binary(A_.iv[n], A_.ty[a], A_.ty[b], d + 1, R(d + 1), R(d + 2));
 			conv(R(d + 1), tr, A_.ty[a], R(d + 2));
 		}
-		mem(O_ST, w, R(d + 1), R(d), 0);
+		mem(O_ST, w, R(d + 1), R(d), off);
 		move(R(d), R(d + 1));
 		return;
 	case CA_PREINC: case CA_PREDEC: case CA_POSTINC: case CA_POSTDEC:
@@ -3206,13 +3234,13 @@ gen(uint32_t n, int d)
 			move(R(d), k == CA_PREINC || k == CA_PREDEC ? r : R(d + 1));
 			return;
 		}
-		addr(a, d);
-		mem(O_LD, w, R(d + 1), R(d), 0);
+		off = addr_off(a, d);
+		mem(O_LD, w, R(d + 1), R(d), off);
 		konst(R(d + 2), step(A_.ty[a]));
 		word(isflt(A_.ty[a]) ? (k == CA_PREINC || k == CA_POSTINC ? O_FADD : O_FSUB) :
 		    k == CA_PREINC || k == CA_POSTINC ? O_ADD : O_SUB, w, R(d + 3),
 		    R(d + 1), R(d + 2));
-		mem(O_ST, w, R(d + 3), R(d), 0);
+		mem(O_ST, w, R(d + 3), R(d), off);
 		move(R(d), k == CA_PREINC || k == CA_PREDEC ? R(d + 3) : R(d + 1));
 		return;
 	case CA_STR:
@@ -3220,7 +3248,7 @@ gen(uint32_t n, int d)
 		return;
 	case CA_COMPOUND:
 		compound(n, d);
-		load(t, d);
+		load(t, d, 0);
 		return;
 	case CA_FNUM:
 		need(t, NULL, "a constant");

@@ -132,6 +132,10 @@ a register, `r80` to `r251`, for as long as it is live. The analysis is in
 
 An operator reads an object's register directly where that is safe. Other
 expressions still copy the value to an expression register first.
+
+A load or a store takes a member's offset and a constant index (-32768 to
+32767 bytes in all) as its own offset, so `p->x` and `a[-1]` are one word,
+and a larger one is added first (`xcc_fold_listing`).
 `--frame` keeps each object in the frame.
 
 A conversion is `zext` (to a narrower type) or `sext` (from a signed type to
