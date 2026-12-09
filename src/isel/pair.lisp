@@ -28,7 +28,13 @@
      anything else (INSN-RESULT)"
     (multiple-value-bind (key e traps) (insn-result insn)
       (when key
-        (values (case (car key) (:reg (second key)) (:rf key) (t nil)) (width-normal e insn key)
+        (values (case (car key)
+                  (:reg (second key))
+                  (:rf key)
+                  ;; a slot: its target with its width (a jump's next pc)
+                  (:slot (list :slot (second key) (cdr (assoc (second key) (guest-slots (insn-isa insn))))))
+                  (t nil))
+                (width-normal e insn key)
                 (mapcar (lambda (tr) (width-normal `(b2i ,tr) insn)) traps)))))
 
   (defun dest-target (dest)
@@ -36,10 +42,14 @@
      itself ((:rf F f): another operand file's), nil a store"
     (cond ((consp dest) dest) (dest (list :gpr dest)) (t '(:store))))
 
-  (defun key-target (key)
+  (defun key-target (key &optional (isa *prove-isa*))
     "the target of a result KEY (INSN-RESULTS): (:gpr f) for (:reg f), the key of a register of another
      operand file, (:store) for a store"
-    (case (car key) (:reg (list :gpr (second key))) (:rf key) (t '(:store))))
+    (case (car key)
+      (:reg (list :gpr (second key)))
+      (:rf key)
+      (:slot (list :slot (second key) (cdr (assoc (second key) (guest-slots isa)))))
+      (t '(:store))))
 
   (defun joint-cover (writes traps projections leaves)
     "-> cost and ((target . plan) ...) of WRITES ((key . value) ..., an instruction's results, INSN-RESULTS)
@@ -156,12 +166,13 @@
                           (let* ((insn (find-insn guest name))
                                  ;; what it writes where no trap condition holds, the plan's domain
                                  (ws (guest-writes insn (guest-assumptions insn) :traps t))
-                                 (fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn)))
+                                 ;; the fields, and the instruction's address (a return jump stores P + 1)
+                                 (fields (guest-field-widths guest insn))
                                  (slots (guest-slots guest)))
                             (if (eq dest :writes)
                                 ;; each result against its plan: the first that is not proved, else proved
                                 (or (loop for (target . p) in (cdr plan)
-                                          for w = (find target ws :key (lambda (x) (key-target (result-key x guest)))
+                                          for w = (find target ws :key (lambda (x) (key-target (result-key x guest) guest))
                                                                   :test #'equal)
                                           for r = (if w
                                                       (prove-write target (cdr w) p :host host :fields fields :slots slots

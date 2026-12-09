@@ -145,13 +145,19 @@
     "the key of the write W as a result reads it: (:rf F f) for a write of
      one of ISA's operand files ((:place (:rf F f)), FILE-PLACE-P), else W's own key"
     (let ((k (car w)))
-      (if (and (consp k) (eq (car k) :place) (file-place-p (second k) isa)) (second k) k)))
+      (if (and (consp k) (eq (car k) :place)
+               (or (file-place-p (second k) isa)
+                   ;; a slot (a scalar field of the state, the next pc: symexec's (:slot s))
+                   (and (consp (second k)) (eq (car (second k)) :slot))))
+          (second k)
+          k)))
 
   (defun result-key-p (key e)
-    "is KEY, with value E, a result a tile can be: a GPR, a register of the
-     :fpr file (RESULT-KEY), or a store"
+    "is KEY, with value E, a result a tile can be: a GPR, a register of
+     another operand file (RESULT-KEY), a slot (the next pc, a scalar field), or a store"
     (or (and (eq (car key) :reg) (symbolp (second key)))
         (eq (car key) :rf)
+        (eq (car key) :slot)
         (and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))))
 
   (defun width-normal (e insn &optional key)
@@ -162,19 +168,30 @@
       (flet ((norm (x) (let ((y (simp (width-tidy (simp x)))))
                          (loop for z = (simp (width-tidy y)) until (equal z y) do (setq y z))
                          y)))
-        (let ((k (and (consp key) (eq (car key) :rf) (file-kind (second key) (insn-isa insn)))))
+        (let ((k (and (consp key) (eq (car key) :rf) (file-kind (second key) (insn-isa insn))))
+              (sw (and (consp key) (eq (car key) :slot) (cdr (assoc (second key) (guest-slots (insn-isa insn)))))))
           (cond ((and (consp e) (eq (car e) 'mem-write))
                  (list (first e) (second e) (norm (third e)) (norm `(wrap ,(second e) ,(fourth e)))))
                 ((consp k) (norm `(wrap ,(third k) ,e)))
+                (sw (norm `(wrap ,sw ,e)))
                 (t (norm `(wrap ,(gpr-slot-width insn) ,e))))))))
+
+  (defun latest-writes (w)
+    "W (symexec's writes, latest first) with each place's latest write only: what the place holds after the
+     instruction (a later write's value already reads an earlier one's)"
+    (let ((seen nil))
+      (loop for x in w
+            unless (member (car x) seen :test #'equal)
+              collect (progn (push (car x) seen) x))))
 
   (defun insn-result (insn)
     "-> the key of INSN's one write ((:reg f), (:rf F f) of the :fpr file, or
      (:effect mem-write)), its value, and the trap conditions (GUEST-WRITES
      with the traps apart); nil when it writes anything else, or reads a
      register other than a GPR or the :fpr file's"
-    (multiple-value-bind (w traps) (guest-writes insn (guest-assumptions insn) :traps t)
-      (let* ((isa (insn-isa insn)) (key (and w (result-key (first w) isa))) (e (cdr (first w))))
+    (multiple-value-bind (w0 traps) (guest-writes insn (guest-assumptions insn) :traps t)
+      (let* ((w (latest-writes w0))
+             (isa (insn-isa insn)) (key (and w (result-key (first w) isa))) (e (cdr (first w))))
         (when (and (= (length w) 1) (not (eq e :unknown)) (consp key) (not (member :unknown traps))
                    (not (reads-other-state-p e isa)) (notany (lambda (tr) (reads-other-state-p tr isa)) traps)
                    (result-key-p key e))
@@ -219,8 +236,8 @@
     "-> ((key . value) ...) of INSN's writes when it has two or more and each is a result (RESULT-KEY-P: a
      register of an operand class, or a store), in the order it makes them, each value in normal form, and its
      trap conditions; nil otherwise (one write is INSN-RESULT's)"
-    (multiple-value-bind (w traps) (guest-writes insn (guest-assumptions insn) :traps t)
-      (let ((isa (insn-isa insn)))
+    (multiple-value-bind (w0 traps) (guest-writes insn (guest-assumptions insn) :traps t)
+      (let ((isa (insn-isa insn)) (w (latest-writes w0)))
         (when (and (>= (length w) 2) (not (member :unknown traps))
                    (notany (lambda (tr) (reads-other-state-p tr isa)) traps)
                    (every (lambda (x)

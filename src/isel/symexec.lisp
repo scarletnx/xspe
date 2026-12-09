@@ -92,6 +92,11 @@
     "((accessor . slot) ...): the scalar fields of the guest's state that no DEFREGS file or DEFCONTROL names
      (GUEST.LISP's STATE-FIELDS), each read (accessor cpu) as the leaf (:slot slot) and written as that place")
 
+  (defvar *sx-control* nil
+    "(pc-place . npc-place): the guest's DEFCONTROL places, or nil. Symexec reads the PC's as PC (the
+     instruction's address, known when it is translated) and the NPC's as the slot (:slot npc), and writes the
+     NPC's as that slot: a jump's target is a value as any result is")
+
   (defun sx-state-field (x)
     "the slot of X when X is (accessor cpu) of a field of *SX-STATE-FIELDS*, else nil"
     (and (consp x) (symbolp (car x)) (consp (cdr x)) (null (cddr x)) (symbolp (second x))
@@ -176,6 +181,9 @@
                                       (list :reg (sx (second place) env w)))
                                      ;; a scalar field of the state: its slot
                                      ((sx-state-field place) (list :place (list :slot (sx-state-field place))))
+                                     ;; the next pc (DEFCONTROL): the slot NPC
+                                     ((and *sx-control* (equal place (cdr *sx-control*)))
+                                      (list :place (list :slot 'npc)))
                                      ;; the place itself, its arguments evaluated (a
                                      ;; register's and a field's names are names)
                                      ((consp place)
@@ -220,9 +228,10 @@
                                (push (path-guard path tv) *static-guards*)
                                (return-from sx (values a wa))))))
                     ;; a rare path (*SX-RARE-TRAPS*): a branch of a test on data that writes a slot the other
-                    ;; branch does not (the CDC 6600's exit conditions, kept only where an address is out of
+                    ;; branch does not (the CDC 6600 keeps an exit condition only where an address is out of
                     ;; range or an operand infinite) is the interpreter's, a trap condition, and the instruction
-                    ;; is the other branch
+                    ;; is the other branch. The next pc is no such slot: a conditional jump writes it on one
+                    ;; branch, and that is the jump (SX-LONE-SLOT-WRITES)
                     (when (and *sx-rare-traps* (not static))
                       (let ((ra (sx-lone-slot-writes wa wb w1)) (rb (sx-lone-slot-writes wb wa w1)))
                         (cond ((and ra (not rb))
@@ -285,6 +294,11 @@
       ;; them is also what keeps results the same everywhere)
       ((and (symbolp (car form)) (special-operator-p (car form)))
        (throw 'unsupported :unsupported))
+      ;; the instruction's address (DEFCONTROL's PC): PC, known when it is translated; the next pc: its slot
+      ((and *sx-control* (equal form (car *sx-control*))) (values 'pc w))
+      ((and *sx-control* (equal form (cdr *sx-control*)))
+       (let ((written (assoc '(:place (:slot npc)) w :test #'equal)))
+         (values (if written (cdr written) '(:slot npc)) w)))
       ;; a scalar field of the state read: its slot, what was written there before if anything
       ((sx-state-field form)
        (let* ((leaf (list :slot (sx-state-field form)))
@@ -346,6 +360,7 @@
     (let ((nb (sx-writes-after wb base)))
       (loop for p in (sx-writes-after wa base)
             when (and (consp (car p)) (eq (caar p) :place) (consp (second (car p))) (eq (car (second (car p))) :slot)
+                      (not (eq (second (second (car p))) 'npc))
                       (not (assoc (car p) nb :test #'equal)))
               collect (car p))))
 
