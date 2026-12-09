@@ -138,7 +138,7 @@ if(DEFINED XSPE_ISEL_I915)
     set(i915_grv ${i915_src}/euenc.lisp ${i915_src}/eusem.lisp ${i915_src}/gpgpu.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
         ${i915_grvplans} ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-        ${i915_t}/grvk.lisp)
+        ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${i915_t}/grvk.lisp)
     # two kernels (SX and grv's regions) lowered to the EU, the batch checked, run on the EU guest
     if(EXISTS ${i915_grvplans})
         xspe_eval_test(i915_grv ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euexec.lisp ${i915_grv} ${i915_t}/grv.lisp)

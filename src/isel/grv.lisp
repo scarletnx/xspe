@@ -415,6 +415,9 @@
 (defparameter *grv-nargs-used* 0)
 (defparameter *grv-nroots* 0)
 (defparameter *grv-full* 0 "1 once a capacity was reached")
+(declaim (type u32 *grv-group-log2*))
+(defparameter *grv-group-log2* 4
+  "a work group's invocations, log2: the back end's (gen 9's SIMD16 thread, 4; the Adreno's dispatch, 6)")
 (defparameter *grv-cse* 0 "nodes found already made")
 (defparameter *grv-folded* 0 "nodes folded to a constant")
 (defparameter *grv-ruled* 0 "nodes a rule made another (or a γ an arm)")

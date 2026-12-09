@@ -22,7 +22,7 @@
 ;;;; state (the loads before each end joined first: a store after the γ comes after them).
 ;;;;
 ;;;;   (sxg-begin)                        an empty graph, every binding at its first state
-;;;;   (sxg-gid k)                        component K of the invocation's global id (x: group * 16 + lane)
+;;;;   (sxg-gid k)                        component K of the invocation's global id (x: group * its lanes + lane)
 ;;;;   (sxg-load binding addr)            the dword at byte ADDR of BINDING
 ;;;;   (sxg-store binding addr v)         V to it
 ;;;;   (sxg-image-load b u v)             texel (U, V) of image B (binding table index B: a surface)
@@ -72,10 +72,12 @@
 (defun sxg-const (v) (declare (type u32 v)) (sxg-node "const" :imm v))
 
 (defun sxg-gid (k)
-  "component K of the invocation's global id: x the group's 16 lanes after the groups before, y the group's"
+  "component K of the invocation's global id: x the group's lanes (2^ISEL::*GRV-GROUP-LOG2*: the back end's) after
+   the groups before, y the group's"
   (declare (type u32 k))
   (if (= k 0)
-      (sxg-node "add" (sxg-node "shl" (sxg-node "group-id" :imm 0) (sxg-const 4)) (sxg-node "local-id" :imm 0))
+      (sxg-node "add" (sxg-node "shl" (sxg-node "group-id" :imm 0) (sxg-const isel::*grv-group-log2*))
+                (sxg-node "local-id" :imm 0))
       (sxg-node "group-id" :imm k)))
 
 ;; SX's own names (sx.lisp's), for the forms both sinks share (detilebody.lisp)
