@@ -105,4 +105,17 @@ ok a file cache of 1024 bytes
 ok no configuration: no library
 ok a library of the main region, zeroed
 ok ended: its place given again
+ok aio: no init
+ok aio: init
+ok aio: the first request starts the thread
+ok aio: the second request
+ok aio: 3 bytes at 5, then its callback
+ok aio: then 2 bytes at 0
+ok aio: none left, the thread ends
+ok aio: the file's position kept
+ok aio: a write to a read-only file
+ok aio: no such descriptor
+ok aio: no request
+ok aio: cancel
+ok aio: after finish
 [exit 0]

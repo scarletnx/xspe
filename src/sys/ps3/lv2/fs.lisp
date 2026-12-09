@@ -61,6 +61,7 @@
 
 (defun fs-reset ()
   (setq *fs-path-norm* 0 *np-klic-count* 0 *edat-scratch* 0)
+  (fs-aio-reset)
   (dotimes (i fs-fd-max)
     (setf (aref *fs-fd-host* i) -1 (aref *fs-fd-disc* i) 0)))
 
@@ -521,8 +522,125 @@
   "cellFsOpendir" "cellFsReaddir" "cellFsClosedir" "cellFsRename" "cellFsRmdir" "cellFsUnlink"
   "cellFsTruncate" "cellFsFtruncate" "cellFsUtime" "cellFsChmod"
   "cellFsGetBlockSize" "cellFsFGetBlockSize"
-  "cellFsReadWithOffset" "cellFsWriteWithOffset" "cellFsGetDirectoryEntries"
-  "cellFsAioInit" "cellFsAioFinish" "cellFsAioRead" "cellFsAioWrite" "cellFsAioCancel")
+  "cellFsReadWithOffset" "cellFsWriteWithOffset" "cellFsGetDirectoryEntries")
+
+;;; ---- asynchronous I/O ----------------------------------------------------------------------
+;;;; cellFsAioRead and cellFsAioWrite queue a request, CellFsAio {u32 fd; u64 offset; u32 buf; u64 size;
+;;;; u64 user_data}, for the AIO thread, which takes them in order: the I/O at the request's offset, the
+;;;; file's own position kept, then func(aio, error, xid, size) on that thread. error is CELL_EBADF for a
+;;;; descriptor that is none, a read of one open write-only or a write of one open read-only; the ids
+;;;; count from 1. With no cellFsAioInit a request is CELL_ENXIO; cellFsAioCancel is CELL_EINVAL
+;;;; ([RPCS3] cellFs.cpp and cellFs.h, fs_aio_thread; facts only). The AIO thread here is a PPU thread the
+;;;; first request starts (priority 1000 and 64 KiB of stack, the kit's) and that ends when none is left;
+;;;; one request's I/O is one HLE call, so no other call moves the file's position meanwhile. A request
+;;;; with no CellFsAio, id or callback is CELL_EFAULT (the kit's: RPCS3 writes through them).
+
+(defconstant fs-aio-max 64)
+(declaim (type (simple-array (unsigned-byte 32) (64)) *fs-aio-ea* *fs-aio-func* *fs-aio-xid* *fs-aio-type*)
+         (type (unsigned-byte 32) *fs-aio-init* *fs-aio-head* *fs-aio-count* *fs-aio-next-id* *fs-aio-thread*)
+         (type (unsigned-byte 64) *fs-aio-size*))
+(defparameter *fs-aio-ea* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fs-aio-func* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fs-aio-xid* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fs-aio-type* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; 1 read, 2 write
+(defparameter *fs-aio-init* 0)
+(defparameter *fs-aio-head* 0)      ; the oldest request's slot
+(defparameter *fs-aio-count* 0)     ; the requests waiting
+(defparameter *fs-aio-next-id* 0)
+(defparameter *fs-aio-thread* 0)    ; 1 while the AIO thread runs
+(defparameter *fs-aio-size* 0)      ; the bytes the last request moved
+
+(defun fs-aio-reset ()
+  (setq *fs-aio-init* 0 *fs-aio-head* 0 *fs-aio-count* 0 *fs-aio-next-id* 0 *fs-aio-thread* 0 *fs-aio-size* 0))
+
+(defun fs-aio-io (cpu aio type)
+  "the I/O of the request at AIO (TYPE 1 read, 2 write) at its offset, the file's position kept -> CELL_OK
+   or CELL_EBADF, *FS-AIO-SIZE* the bytes moved"
+  (declare (type ppu cpu) (type (unsigned-byte 32) aio type))
+  (let ((fd (mem-read 32 aio)) (w (+ (fs-scratch) #xBC0)))
+    (declare (type (unsigned-byte 32) fd w))
+    (setq *fs-aio-size* 0)
+    (if (< (fs-host fd) 0)
+        cell_ebadf
+        (let ((acc (logand (aref *fs-fd-flags* (- fd fs-fd-base)) cell_fs_o_accmode)))
+          (declare (type (unsigned-byte 32) acc))
+          (if (or (and (= type 1) (= acc cell_fs_o_wronly)) (and (= type 2) (= acc cell_fs_o_rdonly)))
+              cell_ebadf
+              (progn
+                (mem-write 64 w 0)
+                (call-lv2 "sys_fs_lseek" cpu fd 0 cell_fs_seek_cur w)
+                (let ((old (mem-read 64 w)))
+                  (declare (type (unsigned-byte 64) old))
+                  (call-lv2 "sys_fs_lseek" cpu fd (mem-read 64 (+ aio 8)) cell_fs_seek_set (+ w 8))
+                  (mem-write 64 w 0)
+                  (if (= type 1)
+                      (call-lv2 "sys_fs_read" cpu fd (mem-read 32 (+ aio 16)) (mem-read 64 (+ aio 24)) w)
+                      (call-lv2 "sys_fs_write" cpu fd (mem-read 32 (+ aio 16)) (mem-read 64 (+ aio 24)) w))
+                  (setq *fs-aio-size* (mem-read 64 w))
+                  (call-lv2 "sys_fs_lseek" cpu fd old cell_fs_seek_set (+ w 8))
+                  cell_ok)))))))
+
+;; The AIO thread's entry, and where each callback returns: the next request's I/O and callback, or the
+;; thread's end when none is left
+(defhle "sys_fs" "_xspe_fs_aio_thread" ((arg u64))
+  (:returns void)
+  (if (= *fs-aio-count* 0)
+      (progn (setq *fs-aio-thread* 0)
+             (setf (hle-gpr cpu 3) 0
+                   (ppu-npc cpu) (hle-thunk-address (hle-index "sysPrxForUser" "sys_ppu_thread_exit"))))
+      (let* ((s *fs-aio-head*) (aio (aref *fs-aio-ea* s)) (func (aref *fs-aio-func* s))
+             (xid (aref *fs-aio-xid* s)) (e (fs-aio-io cpu aio (aref *fs-aio-type* s))))
+        (declare (type (unsigned-byte 32) s aio func xid e))
+        (setq *fs-aio-head* (mod (+ s 1) fs-aio-max) *fs-aio-count* (- *fs-aio-count* 1))
+        (hle-tail-call cpu func (hle-thunk-address (hle-index "sys_fs" "_xspe_fs_aio_thread"))
+                       aio (wrap 64 (sext 32 e)) xid *fs-aio-size*))))
+
+(defun fs-aio-queue (cpu aio id func type)
+  "queue the request at AIO (TYPE 1 read, 2 write), its id written at ID -> the call's answer"
+  (declare (type ppu cpu) (type (unsigned-byte 32) aio id func type))
+  (cond
+    ((= *fs-aio-init* 0) cell_enxio)
+    ((or (= aio 0) (= id 0) (= func 0)) cell_efault)
+    ((>= *fs-aio-count* fs-aio-max)
+     (lib:say 1 "fs: an AIO request with " (udec *fs-aio-count*) " waiting, the kit's " (udec fs-aio-max)
+              " at most: CELL_EBUSY")
+     cell_ebusy)
+    (t
+     (when (= *fs-aio-thread* 0)
+       (let ((param (+ (fs-scratch) #xBD0)) (tid (+ (fs-scratch) #xBD8)) (tls (tls-alloc)))
+         (declare (type (unsigned-byte 32) param tid tls))
+         (guest-set ppu-thread-param entry param (hle-opd-address (hle-index "sys_fs" "_xspe_fs_aio_thread")))
+         (guest-set ppu-thread-param tls param (tls-r13 tls))
+         (let ((r (call-lv2 "_sys_ppu_thread_create" cpu tid param 0 0 1000 #x10000 0 0)))
+           (declare (type (unsigned-byte 32) r))
+           (when (/= r cell_ok)
+             (when (/= tls 0) (tls-free (tls-r13 tls)))
+             (lib:say 1 "fs: the AIO thread could not be made (" (hex r 8) "), the request answers it")
+             (return-from fs-aio-queue r))
+           (call-lv2 "sys_ppu_thread_start" cpu (mem-read 64 tid))
+           (setq *fs-aio-thread* 1))))
+     (let ((s (mod (+ *fs-aio-head* *fs-aio-count*) fs-aio-max)))
+       (declare (type (unsigned-byte 32) s))
+       (setq *fs-aio-next-id* (+ *fs-aio-next-id* 1) *fs-aio-count* (+ *fs-aio-count* 1))
+       (setf (aref *fs-aio-ea* s) aio (aref *fs-aio-func* s) func (aref *fs-aio-xid* s) *fs-aio-next-id*
+             (aref *fs-aio-type* s) type)
+       (mem-write 32 id *fs-aio-next-id*)
+       cell_ok))))
+
+(defhle "sys_fs" "cellFsAioInit" ((mount-point u32))
+  (if (= mount-point 0) cell_efault (progn (setq *fs-aio-init* 1) cell_ok)))
+
+(defhle "sys_fs" "cellFsAioFinish" ((mount-point u32))
+  (if (= mount-point 0) cell_efault (progn (setq *fs-aio-init* 0) cell_ok)))
+
+(defhle "sys_fs" "cellFsAioRead" ((aio u32) (id u32) (func u32))
+  (fs-aio-queue cpu aio id func 1))
+
+(defhle "sys_fs" "cellFsAioWrite" ((aio u32) (id u32) (func u32))
+  (fs-aio-queue cpu aio id func 2))
+
+(defhle "sys_fs" "cellFsAioCancel" ((id s32))
+  cell_einval)
 
 ;;; ---- fsync and free space ----------------------------------------------------------
 ;;;; As RPCS3's sys_fs.cpp and cellFs.cpp read them [RPCS3] (facts only):
