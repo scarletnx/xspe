@@ -3024,8 +3024,10 @@ void CTIL_N(host_mem_alias)(uint64_t ea)
 static volatile sig_atomic_t stop_signal;
 
 /* CTIL_NO_MAIN: a resolute linked into a program that has its own main (the ahead-of-time runtime's library,
- * tools/cbcaot) leaves out main and the stop signals' handlers it sets */
-#ifndef CTIL_NO_MAIN
+ * tools/cbcaot) leaves out main and the stop signals' handlers it sets. CTIL_NO_STOP_GRACE: a main whose entry
+ * never asks host_stop_requested (a C program built ahead of time, tools/cbcaot's runtime) sets none either, so
+ * that the signals end it at once, as they end the same program built by a C compiler */
+#if !defined(CTIL_NO_MAIN) && !defined(CTIL_NO_STOP_GRACE)
 static void stop_late(int s)
 {
 	static const char m[] = CTIL_NAME ": still running " STOP_XSTR(STOP_GRACE) " s after the stop signal: ended\n";
@@ -3076,7 +3078,9 @@ int main(int argc, char **argv)
 	   least there is (0 asks for the default again); the threads started from here on inherit it. */
 	prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
 #endif
+#ifndef CTIL_NO_STOP_GRACE
 	stop_handlers();
+#endif
 	CTIL_N(main)();
 	fflush(stdout);
 	return exit_status;
