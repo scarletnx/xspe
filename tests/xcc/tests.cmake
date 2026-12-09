@@ -196,7 +196,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_self -P ${cc_t}/self.cmake)
         set_tests_properties(xcc_self PROPERTIES TIMEOUT 1500)
         # programs ahead of time alone, with the library (their memory is the host's, past what the
-        # bitcode's own machine and its interpreter have): xcc_<name>_aot against golden/xcc_<name>.out
+        # bitcode's own machine and its interpreter have): xcc_<name>_aot against golden/xcc_<name>.out, any
+        # further arguments given to xcc
         macro(xcc_aot_only name file)
             set(cc_only_files ${cc_t}/${file})
             foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
@@ -204,7 +205,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             endforeach()
             set(cc_only ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}_aot.exe)
             add_custom_command(OUTPUT ${cc_only}
-                COMMAND xcc --native --exe ${cc_only} ${cc_only_files}
+                COMMAND xcc --native --exe ${cc_only} ${ARGN} ${cc_only_files}
                 DEPENDS xcc ${cc_only_files}
                 COMMENT "xcc: tests/xcc/${file} as a native program for cbcaot"
                 VERBATIM)
@@ -221,6 +222,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         endif()
         # middle-sized blocks taken and freed by the million within the addresses map has
         xcc_aot_only(churn churn.c)
+        # the allocator's slab table at a small limit
+        xcc_aot_only(mallocmax mallocmax.c -DXCC_MALLOC_SLABS=8)
     endif()
     xcc_program(agg agg.c)
     xcc_program(flt flt.c)

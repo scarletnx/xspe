@@ -1,0 +1,5 @@
+100000 bytes with every index in use: NULL, ENOMEM
+16 bytes, from the 16-byte class's slab: a block
+100000 bytes, one of them freed: the kept block
+100000 bytes, the 20 MiB block freed: a block
+malloc: 100000 bytes asked, refused: the slab table holds 8 slabs, each one in use (XCC_MALLOC_SLABS)

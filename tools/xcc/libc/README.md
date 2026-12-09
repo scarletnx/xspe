@@ -37,18 +37,24 @@ built-in headers (`tools/xcc/pp.c`).
   order of any other stable sort (glibc's merge sort's) whatever the ties.
 * `malloc` keeps no header on a block up to 16 KiB: a slab of 64 KiB,
   aligned to its size, holds one size class and says which in its first 16
-  bytes, so `free` finds the class from the address. It asks the page source
-  `__xcc_pages` for slabs, never gives a small slab back, and serves a larger
-  request with slabs of its own, which `free` keeps for a later request they
-  fit (up to twice its size) while 16 MiB of them are kept, then gives back.
-  The page source never gives an address twice (the sys call `map`): xcc
-  built by xcc, on the nx kit's C, asked it for 4.6 million single slabs
-  (290 GiB of addresses) while each block over 2048 bytes had its own, 8 GiB
-  with the classes to 16 KiB. A block is aligned as C asks for its size
-  (8 bytes up to 8, 16 above). Why: ctil, the first program, makes about
-  200,000 requests a run of its isel tests, 64% of them for 8 bytes or less,
-  and frees a quarter (counted with an `LD_PRELOAD` counter on ctil built by
-  gcc, 2026-12-07). One thread only, for now.
+  bytes, with the slab's index, so `free` finds both from the address. It
+  asks the page source `__xcc_pages` for slabs, never gives a small slab
+  back, and serves a larger request with slabs of its own, which `free`
+  keeps for a later request they fit (up to twice its size) while the kept
+  ones span at most 16 MiB, then gives back. Its state is tables (index 0
+  is none): a slab is a u32 index, a block a u32 handle (the slab's index
+  and its place in it), a class's free blocks a list of handles. Its limits,
+  each refused with ENOMEM and a line on stderr naming the request and the
+  limit: 524,287 slabs at once (`XCC_MALLOC_SLABS`; 32 GiB of small slabs),
+  2^32 slabs in one block, addresses below 2^48. The page source never
+  gives an address twice (the sys call `map`): xcc built by xcc, on the nx
+  kit's C, asked it for 4.6 million single slabs (290 GiB of addresses)
+  while each block over 2048 bytes had its own, 8 GiB with the classes to
+  16 KiB. A block is aligned as C asks for its size (8 bytes up to 8, 16
+  above). Why: ctil, the first program, makes about 200,000 requests a run
+  of its isel tests, 64% of them for 8 bytes or less, and frees a quarter
+  (counted with an `LD_PRELOAD` counter on ctil built by gcc, 2026-12-07).
+  One thread only, for now.
 * `realloc(p, 0)`, which C23 leaves undefined, frees `p` and returns `NULL`,
   as glibc does.
 * The printf family writes a double's exact value in base 10^9 (at most 767
