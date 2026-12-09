@@ -454,7 +454,9 @@ the kernel maps none (the copies from then on, said)"
   (let ((h (present-a8-fragment-hash gfx)))
     (declare (type u64 h))
     (when (= h 0) (return-from a8r-program #xFFFFFFFF))
-    (dotimes (i *a8r-nprog*) (when (= (aref *a8r-p-hash* i) h) (return-from a8r-program i)))
+    ;; a program refused before is kept with no instructions: still refused, never drawn
+    (dotimes (i *a8r-nprog*)
+      (when (= (aref *a8r-p-hash* i) h) (return-from a8r-program (if (= (aref *a8r-p-n* i) 0) #xFFFFFFFF i))))
     (let ((n (present-a8-fragment-compile gfx)))
       (declare (type u32 n))
       (when (= n 0)
