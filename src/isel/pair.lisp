@@ -97,8 +97,9 @@
             collect (multiple-value-bind (r us)
                         (timed
                           (let ((insn (find-insn guest name)))
+                            ;; what it writes where no trap condition holds, the plan's domain
                             (prove-write (dest-target dest)
-                                         (cdr (first (guest-writes insn (guest-assumptions insn))))
+                                         (cdr (first (guest-writes insn (guest-assumptions insn) :traps t)))
                                          plan :host host
                                          :fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
                                          :isa guest)))

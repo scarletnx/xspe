@@ -28,8 +28,9 @@
 ;;;; (DEFREGS's files, DEFCONTROL's PC and NPC), and the plans by their tiles'
 ;;;; bodies (PLAN-EXPR, compiled once into a function of a state reader and
 ;;;; the fields), then compares the whole sampled state: what the plans write
-;;;; and that nothing else moved, the bytes stored, and that a trap happens
-;;;; exactly when the guest raises (DEFEXCEPTIONS's place changes). A sample:
+;;;; and that nothing else moved, the bytes stored, and that the guest raises
+;;;; (DEFEXCEPTIONS's place changes) only where a trap condition holds: there
+;;;; the interpreter runs the instruction, so nothing is compared. A sample:
 ;;;;
 ;;;;   - the fields: the assumed ones, the others random, drawn again (up to
 ;;;;     256 times) until the guards hold; the PC random, NPC the next
@@ -349,7 +350,8 @@
      and how many the plans applied to (a static choice may leave the
      instruction to the interpreter). ASSUME: the fields' fixed values;
      GUARDS: the field tests the plans hold under; TRAPS: the plans' trap
-     conditions (each 1 when the guest raises); IMAGE: a guest register's
+     conditions (each 1 where the interpreter takes the instruction: the
+     guest raises only where one holds); IMAGE: a guest register's
      value as the host holds it; SLOTS ((name . width) ...) and FILES
      (names; a file of one register too): the other state the plans read or write; STATICS ((name .
      value) ...): values the plans and the guards hold besides the fields
@@ -594,8 +596,11 @@
                                        (not (eql (funcall exc-read cpu)
                                                  (if cpu-call (funcall exc-read cpu-call) exc0)))))
                           (trap (and trap-fn (apply trap-fn host-view vals) t)))
-                      (cond ((not (eq raised trap)))
-                            (raised (incf ok))
+                      ;; a trap condition holds: the interpreter runs the instruction, whatever it does (it
+                      ;; raises, or keeps a rare path's state, symexec.lisp's *SX-RARE-TRAPS*); none holds: the
+                      ;; guest must not raise, and the plans must do what it does
+                      (cond (trap (incf ok))
+                            (raised)
                             (t
                              (let ((want (span-bytes)) (good (not trapped)) (expect nil) (stored nil))
                                (loop for (target . nil) in plans for v in results for fn in plan-fns
