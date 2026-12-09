@@ -175,14 +175,18 @@
 
 (defun kern-reschedule ()
   "after a syscall: run the thread that should run now (the current one unless it waits or one
-   goes before it); not while handlers run"
+   goes before it); not while handlers run. A thread that still may run and has interrupts disabled (Status's IE
+   or EIE clear: DI) keeps the processor, as Play!'s ThreadShakeAndBake [PLAY] does not switch then: it is in the
+   middle of what another thread must not see. The thread that goes before it runs at the next switch (*(unverified)*
+   for the console; Play! does not switch away from a thread that waits either, which here gives up the processor)"
   (when (= *in-irq* 0)
     (let ((best (thr-pick)) (cur *cur*))
       (cond ((= best cur))
             ((= best 0)
              (unless (= cur 0) (ctx-save cur))
              (setq *cur* 0))
-            ((or (= cur 0) (/= (aref *thr-status* cur) 1) (thr-before-p best cur))
+            ((or (= cur 0) (/= (aref *thr-status* cur) 1)
+                 (and (thr-before-p best cur) (= (logand (aref (mips-cop0 *ee*) 12) #x10001) #x10001)))
              (unless (= cur 0) (ctx-save cur))
              (ctx-load best)
              (setq *cur* best)))))

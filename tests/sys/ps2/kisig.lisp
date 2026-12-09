@@ -1,4 +1,4 @@
-;;;; kisig.lisp - tests of the EE kernel HLE: an i-variant syscall (iSignalSema) called by a thread switches no thread.
+;;;; kisig.lisp - tests of the EE kernel HLE: an i-variant syscall (iSignalSema) switches no thread, nor does a syscall of a thread with interrupts disabled.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A small EE program, assembled from the R5900's DEFMIPS encodings, run by
@@ -9,7 +9,9 @@
 ;;;;    thread does with interrupts disabled, and writes a mark;
 ;;;;  - the thread, once it runs, keeps the mark it sees: 1, so it ran
 ;;;;    after main's mark, at main's next syscall (GetThreadId), not at
-;;;;    iSignalSema; then SignalSema (#x42) from main switches at once.
+;;;;    iSignalSema; then SignalSema (#x42) from main switches at once;
+;;;;  - main disables interrupts (DI) and calls SignalSema again: the thread
+;;;;    runs only after main's mark 3, at main's syscall after EI.
 
 (in-package :sys.ps2)
 
@@ -31,7 +33,7 @@
 (defconstant +org+ #x100000)
 (defconstant +worker+ #x101000)
 ;; data at #x200000: +0 the sema param, +#x100 the thread param, +#x200 the mark, +#x204 what the thread saw the
-;; first time, +#x208 the second time, +#x20C main's mark after SignalSema, +#x220 the semaphore
+;; first time, +#x208 the second time, +#x210 the third time, +#x220 the semaphore
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *main*
     (isa.mips:mips-assemble
@@ -54,6 +56,10 @@
        ;; SignalSema(s1): the thread runs at once, before the mark 2
        (addiu 4 17 0) (addiu 3 0 #x42) (syscall 0)
        (addiu 8 0 2) (sw 8 #x200 16)
+       ;; DI, SignalSema(s1), the mark 3, EI: the thread runs at GetThreadId, after the mark
+       (di) (addiu 4 17 0) (addiu 3 0 #x42) (syscall 0)
+       (addiu 8 0 3) (sw 8 #x200 16)
+       (ei) (addiu 3 0 #x2F) (syscall 0)
        (addiu 3 0 4) (syscall 0))
      #x100000))
   (defparameter *worker*
@@ -64,6 +70,8 @@
        (lw 8 #x200 16) (sw 8 #x204 16)
        (addiu 4 17 0) (addiu 3 0 #x44) (syscall 0)        ; WaitSema again
        (lw 8 #x200 16) (sw 8 #x208 16)
+       (addiu 4 17 0) (addiu 3 0 #x44) (syscall 0)        ; and a third time
+       (lw 8 #x200 16) (sw 8 #x210 16)
        (jr 31) (sll 0 0 0))
      #x101000)))
 
@@ -72,6 +80,7 @@
   (put *worker* +worker+)
   (ram-write32 #x200204 #xDEAD)
   (ram-write32 #x200208 #xDEAD)
+  (ram-write32 #x200210 #xDEAD)
 
   (stage-reset)
   (isa.gs:gs-reset *gsm*)
@@ -82,6 +91,8 @@
   (check "stopped at the exit" *run-stop* 1)
   (check "after iSignalSema the thread ran later: it saw main's mark" (ram-read32 #x200204) 1)
   (check "after SignalSema it ran at once: before the mark 2" (ram-read32 #x200208) 1)
+  (check "after SignalSema with interrupts disabled it ran at the syscall after EI: it saw the mark 3"
+         (ram-read32 #x200210) 3)
   (check "nothing todo or unknown" (+ *kern-todo* *kern-unknown*) 0)
   nil)
 
