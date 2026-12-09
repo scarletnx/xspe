@@ -33,4 +33,5 @@
     #:defa6xx #:a6xx-apply #:a6xx-cp-run #:a6xx-sems #:a6xx-state-value #:a6xx-dynamic-place-p #:adreno->gfx #:adreno-packet-field
     #:*a6xx-unknown-values*
     ;; the raw present writer (present.lisp)
+    #:adreno-buffer-descriptor #:adreno-compute-dispatch
     #:+apr-linear+ #:+apr-ubwc+ #:+apr-scanout-ubwc+ #:adreno-present-init #:adreno-present-copy))
