@@ -15,9 +15,9 @@ needed or read.
 | `bus0.lisp` | loaded before the ISAs: the EE's loads, stores and fetches go through the bus (`src/isa/mips/state.lisp`, "A machine's bus") |
 | `mem.lisp` | the EE's memory map (RAM and its mirrors, kseg0/1, the kernel's fixed TLB mappings, scratchpad, VU memories, IOP RAM, the registers, the GS) and the bus functions; the 256-byte lines of RAM a recompiled block holds code of, unmarked by any write of the machine (its `mem-write`, `guest-move`, `guest-zero` and `iso-read-raw` shadow core's and lib's) |
 | `io.lisp` | the registers at `#x10000000`: INTC, the four timers, GIF/VIF/DMAC registers, the FIFOs, SIF, KPUTCHAR |
-| `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths, PATH3's mask (GIF_MODE's M3R, VIF1's MSKPATH3: the GIF channel waits for it, GIF_STAT's P3Q and FQC say its FIFO); CPCOND0 (BC0T/BC0F) from D_STAT's CIS and D_PCR's CPC |
+| `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ; a VIF channel stopped by its VIF's stall goes on at STC), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths, PATH3's mask (GIF_MODE's M3R, VIF1's MSKPATH3: the GIF channel waits for it, GIF_STAT's P3Q and FQC say its FIFO); CPCOND0 (BC0T/BC0F) from D_STAT's CIS and D_PCR's CPC |
 | `ipu.lisp` | the IPU at 10002000h: IPU_CMD, IPU_CTRL, IPU_BP, IPU_TOP, the input FIFO fed by DMA channel 4 a quadword at a time, the bit stream, its ten commands (BCLR, IDEC, BDEC, VDEC, FDEC, SETIQ, SETVQ, CSC, PACK, SETTH), the output by DMA channel 3; a code that is no command is said and keeps the unit busy |
-| `vu.lisp` | VU0/VU1 and VIF0/VIF1 in the machine: PATH1 (XGKICK), PATH2 (DIRECT), VIF interrupts, VU0 shared with the EE's COP2 (VCALLMS) |
+| `vu.lisp` | VU0/VU1 and VIF0/VIF1 in the machine: PATH1 (XGKICK), PATH2 (DIRECT), VIF interrupts (the VIF stalls at a code with the interrupt bit, STAT's INT and VIS, until FBRST's STC), VU0 shared with the EE's COP2 (VCALLMS) |
 | `kern.lisp` | the EE kernel: threads, the scheduler, semaphores, interrupt handlers and their dispatch, alarms |
 | `sys.lisp` | the syscalls (numbers as ps2sdk's `syscallnr.h`), the custom syscall table |
 | `load.lisp` | disc images (2048 or raw 2352-byte sectors), `cdrom0:` paths, SYSTEM.CNF's BOOT2, ELF32 |
@@ -27,6 +27,7 @@ needed or read.
 | `iopsif.lisp` | the IOP kernel's sifcmd and sifman: RPC servers run by IOP modules (queue, register, sceSifRpcLoop or GetNextRequest/ExecRequest), bound and called from the EE's side; SIF DMA and commands to the EE |
 | `iopcnt.lisp` | the IOP's six root counters (the PS1's three and three of 32 bits), a bank of src/dev/rcnt: their clocks and prescales, gates and interrupt lines; each with its event cycle; counter 5 is the kernel's timer |
 | `spu2io.lisp` | the SPU2 (src/dev/spu2: its registers, 2 MiB of sound RAM, the transfer port, DMA, AutoDMA's buffers, the interrupt at IRQA; its 48 voices, two banks of src/dev/spu, and their dry mix with the sound data input; no effects yet) on the IOP: its registers at `#x1F900000`, the DMA channels 4 and 7, line 9, its clock of 768 IOP cycles a sample, its output in blocks of 256 frames to the platform's audio |
+| `ilink.lisp` | the IOP's i.LINK (IEEE 1394) link controller at 1F808400h, as a ready one with nothing on the bus ([PCSX2] FW.cpp): its node ID, PHY register access, its interrupt registers and line 24 |
 | `usb.lisp` | the USB host controller (src/dev/ohci: an OpenHCI one, its registers, root hub with two ports, frames, lists and done queue; no device on a port yet) on the IOP: its registers at `#x1F801600`, line 22, its DMA channel's enable in DPCR2's bit 27 (clear: its clock held), its clock of 125 bit times in 384 IOP cycles |
 | `sio2.lisp` | the IOP's SIO2, the pads' and memory cards' serial port: its registers, the queue of transfers run on its start, bytes by PIO or by the DMA channels 11 and 12 (a block a transfer), the end's interrupt; the ports' devices |
 | `ds2.lisp` | the DualShock 2 on the SIO2's pad ports: its modes (digital, analog, with pressures), config mode and its commands, the host's buttons and sticks |
@@ -141,8 +142,8 @@ the picture is uploaded), bilinear filtering and mipmaps, the EE's read of
 the IPU's output FIFO (10007000h) and the time the IPU's commands take, the
 SPU2's effects (reverb) and its capture areas (its voices
 and dry mix are there, `spu2io.lisp`), the CDVD's
-timing, the memory cards' paths through FILEIO from 2200, event flags, VU pipelines and
-VIF stalls, DMAC stall control and MFIFO, bus timing, the IOP in LLE,
+timing, the memory cards' paths through FILEIO from 2200, event flags, VU pipelines,
+the VIF's stalls other than the interrupt bit's (STOP, ForceBreak, errors), DMAC stall control and MFIFO, bus timing, the IOP in LLE,
 USB devices (the host controller is there with nothing on its ports,
 `usb.lisp`).
 

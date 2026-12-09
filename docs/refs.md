@@ -1080,8 +1080,12 @@ they belong to.
   (the layouts of src/isa/gs/lmem.lisp were checked against them),
   `GS/GSRegs.h`, `GS/GSState.cpp` (the vertex queue, PACKED registers),
   `Gif*.cpp`, `Vif_Codes.cpp`, `Vif_Unpack.cpp` (UNPACK's V2/V3 writes,
-  filling, MODE 3), `VUops.cpp` (the micro decode tables), `Dmac.h`,
-  `Hw.h`, `Counters.cpp`. For the SPU2 (src/dev/spu2), of the same
+  filling, MODE 3), `Vif_Transfer.cpp`, `Vif.cpp`, `Vif1_Dma.cpp` (the
+  stall at a code with the interrupt bit, STAT's INT and VIS, ERR.MII,
+  FBRST's STC, a stall on a channel's last quadword), `VUops.cpp` (the
+  micro decode tables), `Dmac.h`, `Hw.h`, `Counters.cpp`, `FW.cpp` and
+  `FW.h` (the IOP's i.LINK link controller: its node ID, PHY access,
+  interrupt registers). For the SPU2 (src/dev/spu2), of the same
   commit and read the same way: `pcsx2/SPU2/spu2sys.cpp` (a core's
   reset, the writes of ATTR, ADMAS, ENDX and the port at 1ACh, STATX's
   bit 7 on ATTR's transfer mode, SetIrqCall and IRQINFO), `Dma.cpp` (a
