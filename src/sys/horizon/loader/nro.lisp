@@ -9,7 +9,8 @@
 ;;;; segment's offset and size at 0x20 + 8 i, the BSS size at 0x38, the
 ;;;; module id at 0x40. The segments must cover the image one after another
 ;;;; (ScarletNX's loader.c, decode_nro). The assets after the image (icon,
-;;;; NACP, RomFS) are not mapped.
+;;;; NACP, RomFS) are not mapped; the RomFS among them is kept for the launch
+;;;; (nro-assets), which reads it in place from the NRO's file.
 
 (in-package :sys.horizon)
 
@@ -37,3 +38,39 @@
                              (aref *mod-ro* m) ro (aref *mod-ro-size* m) ro-size
                              (aref *mod-data* m) data (aref *mod-data-size* m) data-size)
                        m))))))))
+
+;; An NRO's assets follow its image (Switchbrew "NRO", the asset section): "ASET", its version, then the
+;; icon's, the NACP's and the RomFS's offset and size, u64 each, from the section's start (0x38 bytes in
+;; all). The RomFS's place in the file and the file's path are kept here; fs-launch mounts it, read in place
+;; (src/sys/horizon/fs/romfs.lisp, romfs-init-nro). Slot 0 of the path is unused when its length is 0: none.
+(defconstant nro-path-max 512)
+(declaim (type (unsigned-byte 64) *nro-romfs-off* *nro-romfs-size*) (type (unsigned-byte 32) *nro-path-len*)
+         (type (simple-array (unsigned-byte 8) (512)) *nro-path*))
+(defparameter *nro-romfs-off* 0)
+(defparameter *nro-romfs-size* 0)
+(defparameter *nro-path* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nro-path-len* 0)
+
+(defun nro-f64 (f off)
+  (declare (type u32 f off))
+  (logior (f32 f off) (ash (f32 f (+ off 4)) 32)))
+
+(defun nro-assets (f size name namelen)
+  "the RomFS among the assets of the NRO of SIZE bytes staged at F, whose file is named by the NAMELEN bytes
+   at NAME: kept for the launch, or none"
+  (declare (type u32 f size) (type u64 name namelen))
+  (setq *nro-romfs-off* 0 *nro-romfs-size* 0 *nro-path-len* 0)
+  (let ((image (f32 f #x18)))
+    (declare (type u32 image))
+    (when (and (<= (+ image #x38) size) (bytes= (+ f image) "ASET"))
+      (let ((off (nro-f64 f (+ image #x28))) (len (nro-f64 f (+ image #x30))))
+        (declare (type (unsigned-byte 64) off len))
+        (cond ((= len 0) nil)
+              ((> (+ image off len) size)
+               (say 0 "nx: the NRO's RomFS, " (udec len) " bytes at " (udec off) " of its assets, passes its file ("
+                    (udec size) " bytes): no RomFS"))
+              ((> namelen nro-path-max)
+               (say 0 "nx: the NRO's path is " (udec namelen) " bytes, past the kit's " (udec nro-path-max)
+                    ": its RomFS is not mounted"))
+              (t (setq *nro-romfs-off* (+ image off) *nro-romfs-size* len *nro-path-len* (wrap 32 namelen))
+                 (dotimes (k namelen) (setf (aref *nro-path* k) (mem-read 8 (+ name k))))))))))

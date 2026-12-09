@@ -14,6 +14,9 @@
 ;;;; file's data read from its host file when the game reads that part. No
 ;;;; romfs.bin and nothing in romfs/: no RomFS (said once).
 ;;;;
+;;;; (romfs-init-nro): an NRO's RomFS, among the assets after its image, read in
+;;;; place from the NRO's file at *romfs-base* (the loader keeps its place).
+;;;;
 ;;;; The image (the format as ScarletNX and Eden build it; the hash and the
 ;;;; bucket counts are the format's, which the game's own tables use): a header of
 ;;;; ten u64s (its size 0x50, then the offset and size of the directory
@@ -78,7 +81,9 @@
 (defparameter *romfs-files* 0)
 (defparameter *romfs-game* (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *romfs-game-len* 0)
-(defparameter *romfs-h* 0)               ; romfs.bin's host handle + 1
+(defparameter *romfs-h* 0)               ; romfs.bin's host handle + 1, or the NRO's
+(declaim (type u64 *romfs-base*))
+(defparameter *romfs-base* 0)            ; where the image starts in that file (an NRO's assets), else 0
 (defparameter *romfs-open* 0)            ; the node whose host file is open + 1
 (defparameter *romfs-open-h* 0)          ; and its handle
 (defparameter *romfs-path-len* 0)
@@ -443,7 +448,7 @@
   (romfs-close-open)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
   (setq *romfs-kind* +romfs-none+ *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0 *romfs-files* 0
-        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-game-len* (min len romfs-game-max))
+        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* (min len romfs-game-max))
   (dotimes (i *romfs-game-len*) (setf (aref *romfs-game* i) (mem-read 8 (+ dir i))))
   (let* ((top *stage-top*) (p (romfs-stage-game 10)) (h 0))
     (declare (type (signed-byte 32) h))
@@ -474,12 +479,30 @@
   (romfs-close-open)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
   (setq *romfs-kind* +romfs-none+ *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0 *romfs-files* 0
-        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-game-len* 0)
+        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
   (if (= *dump-romfs* 1)
       (progn (setq *romfs-kind* +romfs-dump+ *romfs-size* *dump-romfs-size*)
              (say 1 "fs: the RomFS: the dump's, " (udec *romfs-size*) " bytes, read in place"))
       (say 1 "fs: the dump's program has no RomFS"))
   nil)
+
+(defun romfs-init-nro ()
+  "the RomFS among the assets of the program's NRO (src/sys/horizon/loader/nro.lisp): an image read in place
+   from the NRO's file, at its offset there"
+  (romfs-close-open)
+  (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
+  (setq *romfs-kind* +romfs-none+ *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0 *romfs-files* 0
+        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
+  (let* ((top *stage-top*) (p (stage-alloc *nro-path-len*)) (h 0))
+    (declare (type u32 p) (type (signed-byte 32) h))
+    (dotimes (k *nro-path-len*) (mem-write 8 (+ p k) (aref *nro-path* k)))
+    (setq h (host-file-open p *nro-path-len*))
+    (setq *stage-top* top)
+    (if (< h 0)
+        (say 0 "fs: the NRO's file could not be opened again for its RomFS (" (hex (wrap 32 h) 8) "): no RomFS")
+        (progn (setq *romfs-kind* +romfs-image+ *romfs-h* (+ h 1) *romfs-size* *nro-romfs-size* *romfs-base* *nro-romfs-off*)
+               (say 1 "fs: the RomFS: the NRO's, " (udec *romfs-size*) " bytes at " (udec *romfs-base*) " of its file")))
+    nil))
 
 (defun romfs-file-read (c rel dst n)
   "N bytes of file node C at REL into the wide space at DST -> 0, or -1"
@@ -503,7 +526,7 @@
     (declare (type (signed-byte 32) r) (type u64 o d left))
     (cond
       ((= *romfs-kind* +romfs-image+)
-       (setq r (host-file-to-wide (- *romfs-h* 1) off dst size)))
+       (setq r (host-file-to-wide (- *romfs-h* 1) (+ *romfs-base* off) dst size)))
       ((= *romfs-kind* +romfs-dump+)
        ;; through the staging area, a piece at a time, as host-file-to-wide
        (let ((top *stage-top*) (buf (stage-alloc romfs-chunk)))

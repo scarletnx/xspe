@@ -382,6 +382,38 @@
 (storage-read *bin* "Read 16 at 290: OutOfRange" 290 16 16)
 (handle-close *bin*)
 
+;;; An NRO's RomFS among its assets: an image of 0x100 bytes, then "ASET" with the RomFS's offset and size
+;;; (u64 each, little-endian, at 0x28 and 0x30 of the section); the same 300 bytes as romfs.bin's above, so the
+;;; read at 290 gives the same 8.
+(defun le-bytes (x n) (loop for i below n collect (ldb (byte 8 (* 8 i)) x)))
+(defun nro-bytes (off size data)
+  (append (loop repeat #x10 collect 0) (map 'list #'char-code "NRO0") (loop repeat 4 collect 0) (le-bytes #x100 4)
+          (loop repeat (- #x100 #x1C) collect 0) (map 'list #'char-code "ASET") (loop repeat (- #x28 4) collect 0)
+          (le-bytes off 8) (le-bytes size 8) data))
+(defun nro-launch (path bytes)
+  "the NRO's file put on the host, its assets read as program-load-nro does, then fs-launch as for an NRO"
+  (ref-host-file-put path bytes)
+  (let ((top *stage-top*) (f (stage-alloc (length bytes))))
+    (loop for b in bytes for i from 0 do (mem-write 8 (+ f i) b))
+    (sys.horizon::nro-assets f (length bytes) (stage-string path) (length path))
+    (setq *stage-top* top))
+  (sys.horizon.fs:fs-launch 0 0))
+
+(format t "~%---- an NRO's RomFS, among its assets, read in place~%")
+(nro-launch "/hb/app.nro" (nro-bytes #x38 300 (loop for i below 300 collect (logand (* i 7) 255))))
+(request 4 200 '())
+(defparameter *nro* (call *fsp* "OpenDataStorageByCurrentProcess" 1))
+(request 4 4 '())
+(call *nro* "GetSize" 3)
+(storage-read *nro* "Read 8 at 290" 290 8 8)
+(show-bytes +buf+ 8)
+(storage-read *nro* "Read 16 at 290: OutOfRange" 290 16 16)
+(handle-close *nro*)
+
+(format t "~%---- an NRO whose RomFS passes its file, and one with no assets~%")
+(nro-launch "/hb/cut.nro" (nro-bytes #x38 400 (loop for i below 300 collect i)))
+(nro-launch "/hb/bare.nro" (loop repeat #x100 collect 0))
+
 (format t "~%---- a game with no RomFS~%")
 (romfs-init-at "/game3")
 (request 4 200 '())

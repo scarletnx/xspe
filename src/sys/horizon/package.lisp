@@ -39,6 +39,7 @@
     ;; dump.lisp); *NCA-KEY* and *TIK-KEY* hold keys, which a save state leaves out
     #:host-nx-keys-path #:*ref-nx-keys-paths* #:*nca-key* #:*tik-key* #:dump-options #:dump-romfs-read
     #:*program-dump* #:*dump-romfs* #:*dump-romfs-size*
+    #:*nro-romfs-off* #:*nro-romfs-size* #:*nro-path* #:*nro-path-len* #:nro-path-max
     ;; programs (loader/program.lisp)
     #:program-load-nro #:program-load-exefs #:program-load-dump #:program-load-image #:program-game-dir
     #:*game-dir-len* #:*program-kind* #:+program-nro+ #:+program-exefs+ #:+program-dump+ #:*program-entry*

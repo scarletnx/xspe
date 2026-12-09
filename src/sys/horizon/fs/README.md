@@ -13,7 +13,7 @@ no IPC. The behaviour is ScarletNX's `src/nx/hle/filesystem/fs.c` and
 | `package.lisp` | `SYS.HORIZON.FS` |
 | `host.lisp` | the platform's file system (the `host-fs-` interfaces, as the PS3's lv2 declares them, and `host-fs-name-max`), with a reference in memory for the tests |
 | `path.lisp` | fs's results; a guest's path read from its buffer and normalized (separators, `.`, `..`, the refusals) into one of two slots |
-| `romfs.lisp` | the game's RomFS: a dump's, decrypted from its NCA as it is read (src/sys/horizon/loader/dump.lisp), its folder's `romfs.bin` read in place, or an image made from its `romfs/` folder (the header and tables in the staging area, sized when the folder is read; each file's data read from its host file) |
+| `romfs.lisp` | the game's RomFS: a dump's, decrypted from its NCA as it is read (src/sys/horizon/loader/dump.lisp), an NRO's, among its assets, read in place from the NRO's file (`romfs-init-nro`), its folder's `romfs.bin` read in place, or an image made from its `romfs/` folder (the header and tables in the staging area, sized when the folder is read; each file's data read from its host file) |
 | `sysdata.lisp` | the system data a program opens by its id (fsp-srv's OpenDataStorageByDataId): the MiiModel (0100000000000802, `src/lib/mii`'s six files) in a RomFS image made at its first open, any other id an archive with no file |
 | `files.lisp` | the file systems of folders: the saves (`/nx/save/<title>/<kind>`) and the SD card (`/nx/sdmc`) below the platform's file system root, their open files and directories |
 
@@ -40,8 +40,11 @@ kit binary (src/sys/horizon/kernel/boot.lisp, from src/sys/nx/main.lisp)
 empties the program's temporary storage, as the console does at each
 launch, then mounts the RomFS: a dump's (`romfs-init-dump`, read from its
 NCA), else the game folder's (`romfs-init`): the parent of the ExeFS folder,
-as the extraction leaves it. An NRO has no game folder, so no RomFS (said
-once). The maintainer chose this (PR #119, answer 6).
+as the extraction leaves it. An NRO has no game folder: its RomFS is the one
+among its assets, after its image (`romfs-init-nro`, its place kept by
+src/sys/horizon/loader/nro.lisp), read in place from the NRO's file; an NRO
+with none has no RomFS (said once). The game folder is the maintainer's
+choice (PR #119, answer 6).
 
 Not done: the names that a game gives its own files in a save are kept
 as they are, also on an 8.3 host. The maintainer chose this for now (PR

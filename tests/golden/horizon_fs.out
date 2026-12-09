@@ -465,6 +465,23 @@ Read 8 at 290: 0
 Read 16 at 290: OutOfRange: 0
    00177A02
 
+---- an NRO's RomFS, among its assets, read in place
+fs: the RomFS: the NRO's, 300 bytes at 312 of its file
+OpenDataStorageByCurrentProcess: 0
+   00000000 (a handle)
+GetSize: 0
+   00000000 00001234 0000012C
+Read 8 at 290: 0
+   00000000
+   bytes EE F5 FC 03 0A 11 18 1F
+Read 16 at 290: OutOfRange: 0
+   00177A02
+
+---- an NRO whose RomFS passes its file, and one with no assets
+nx: the NRO's RomFS, 400 bytes at 56 of its assets, passes its file (612 bytes): no RomFS
+fs: an NRO has no game folder: no RomFS
+fs: an NRO has no game folder: no RomFS
+
 ---- a game with no RomFS
 fs: the game has no RomFS (no romfs.bin, nothing in romfs/)
 fsp-srv: the game has no RomFS: its storage is empty

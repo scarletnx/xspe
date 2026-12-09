@@ -69,6 +69,7 @@
     (if (= f 0)
         fmt-e-io
         (let ((m (nro-load f *staged-size* path len)))
+          (when (>= m 0) (nro-assets f *staged-size* path len))
           (if (< m 0) m (program-finish))))))
 
 
