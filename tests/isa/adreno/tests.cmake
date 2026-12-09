@@ -12,7 +12,7 @@ foreach(m a610 a830)
         ${adreno_src}/gen/regs.lisp ${adreno_src}/defir3.lisp ${adreno_src}/gen/ir3.lisp ${adreno_src}/pm4.lisp
         ${adreno_src}/ir3.lisp ${adreno_src}/alu.lisp ${adreno_src}/format.lisp ${adreno_src}/ubwc.lisp ${adreno_src}/host.lisp
         ${adreno_src}/kmd.lisp ${adreno_src}/wait.lisp ${adreno_src}/present.lisp ${adreno_src}/compute.lisp
-        ${adreno_src}/draw.lisp)
+        ${adreno_src}/draw.lisp ${adreno_src}/tex.lisp)
     xspe_eval_test(adreno_tables_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/tables.lisp)
     xspe_eval_test(adreno_ir3_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/ir3.lisp)
     xspe_eval_test(adreno_host_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ADRENO}
