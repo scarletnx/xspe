@@ -53,6 +53,13 @@ foreach(m a610 a830)
         DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/devrun.lisp
         COMMENT "the Adreno device run's C for the ${m} model")
     add_custom_target(adreno_devrun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_devrun_${m}.c)
+    # the raw present writer's device run (presentrun.lisp, with ahbcheck.c on the phone)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentrun_${m}.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentrun_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
+            ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/presentrun.lisp
+        DEPENDS ctil ${XSPE_ADRENO_${M}} ${adreno_t}/presentrun.lisp
+        COMMENT "the raw present writer's device run's C for the ${m} model")
+    add_custom_target(adreno_presentrun_${m} DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/adreno_presentrun_${m}.c)
 endforeach()
 if(XSPE_REGEN AND TARGET adrenogen)
     add_test(NAME adreno_regen
