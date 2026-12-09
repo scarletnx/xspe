@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# apk.cmake - tools/android/apk.sh's refusals, with no SDK: what it is given wrong is named, with its exit (2 a wrong
+# argument, 1 a missing file), and nothing is made.
+#   cmake -DSRC=<source> -DOUT=<folder> -P apk.cmake
+set(apk ${SRC}/tools/android/apk.sh)
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+file(WRITE ${OUT}/libok.so "")
+set(fails 0)
+function(case name want_rc want_text)
+    execute_process(COMMAND sh ${apk} ${ARGN} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    string(FIND "${err}" "${want_text}" at)
+    if(NOT rc EQUAL want_rc OR at EQUAL -1)
+        message(SEND_ERROR "apk.sh ${name}: exit ${rc} (wanted ${want_rc}), said: ${err}(wanted it to say: ${want_text})")
+    else()
+        message(STATUS "apk.sh ${name}: exit ${rc}, ${err}")
+    endif()
+endfunction()
+case("no arguments" 2 "usage: apk.sh LIB NAME OUT")
+case("a library not named lib<x>.so" 2 "LIB ${OUT}/kit.so: a lib<name>.so" ${OUT}/kit.so ps3 ${OUT}/apk)
+case("a missing library" 1 "no ${OUT}/libnone.so" ${OUT}/libnone.so ps3 ${OUT}/apk)
+case("a name with a capital" 2 "NAME Ps3: lower-case letters" ${OUT}/libok.so Ps3 ${OUT}/apk)
+case("a name that begins with a digit" 2 "NAME 3ds: lower-case letters" ${OUT}/libok.so 3ds ${OUT}/apk)
+if(EXISTS ${OUT}/apk)
+    message(SEND_ERROR "apk.sh: a refused call made ${OUT}/apk")
+endif()
