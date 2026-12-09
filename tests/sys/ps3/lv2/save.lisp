@@ -371,8 +371,10 @@
   (call cpu tr (nid "sceNpTrophyRegisterContext") 1 1 cb #xABCD 0)
   (check "no TROPHY.TRP" (list (r3 cpu) (ppu-npc cpu)) (list sce_np_trophy_error_conf_does_not_exist *lr*))
   (ref-fs-put "/dev_hdd0/game/TEST00001/TROPDIR/NPWR00001_00/TROPHY.TRP"
-              (trp-string (list (cons "TROPCONF.SFM" "<trophyconf/>") (cons "TROP.SFM" (trop-sfm "fallback"))
-                                (cons "TROP_01.SFM" (trop-sfm "en")))))
+              ;; a set's icons first, past the 64 files a small set has, then its SFMs
+              (trp-string (append (loop for i below 120 collect (cons (format nil "TROP~3,'0D.PNG" i) "png"))
+                                  (list (cons "TROPCONF.SFM" "<trophyconf/>") (cons "TROP.SFM" (trop-sfm "fallback"))
+                                        (cons "TROP_01.SFM" (trop-sfm "en"))))))
   ;; register: SETUP 0-3 of 3, PROGRESS 0-2 of 2, FINALIZE 0-4 of 4 (max(2, 9) - 5), COMPLETE 0 of 0
   (setf (ppu-lr cpu) *lr*)
   (call cpu tr (nid "sceNpTrophyRegisterContext") 1 1 cb #xABCD 0)

@@ -51,8 +51,10 @@
 (defconstant trp-magic #xDCA24D00)
 (defconstant trp-header-size #x40)
 (defconstant trp-entry-size #x40)
-(defconstant trp-entries-max 64)
 (defconstant trophy-sfm-max #x40000)   ; the SFM kept, 256 KiB at most
+;; the table is read into the SFM's buffer: a file a trophy's icon, a group's, and an SFM a language (122 files in a
+;; set of 50 trophies)
+(defconstant trp-entries-max (floor trophy-sfm-max trp-entry-size))
 (defconstant trophy-id-max 128)        ; a set's trophies, ids 0 to 127
 
 (declaim (type (simple-array (unsigned-byte 8) (64)) *trophy-comm*)
@@ -336,8 +338,8 @@
       (declare (type (unsigned-byte 32) n esz))
       (unless (and (> n 0) (<= n trp-entries-max) (= esz trp-entry-size)
                    (trophy-read cpu fd trp-header-size b (* n trp-entry-size) w))
-        (lib:say 1 "trophy: " (text path len) "'s table: " (udec n) " files of " (udec esz)
-                 " bytes, not 1 to 64 of 64, or cut short: SCE_NP_TROPHY_ERROR_ILLEGAL_UPDATE")
+        (lib:say 1 "trophy: " (text path len) "'s table: " (udec n) " files of " (udec esz) " bytes, not 1 to "
+                 (udec trp-entries-max) " of " (udec trp-entry-size) ", or cut short: SCE_NP_TROPHY_ERROR_ILLEGAL_UPDATE")
         (return-from trophy-load sce_np_trophy_error_illegal_update))
       (let ((k (trophy-pick-entry n)))
         (declare (type (unsigned-byte 32) k))
