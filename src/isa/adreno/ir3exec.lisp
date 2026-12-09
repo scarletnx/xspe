@@ -69,6 +69,48 @@
          (lo (aref vals (+ q (if x (logand i 2) (logand i 1))))))
     (fdaz :f32 (fsub :f32 :rne (fdaz :f32 hi) (fdaz :f32 lo)))))
 
+;;; Timing is not run, but one rule is checked: an ALU result (cat1, cat2, cat3) read by an instruction that is not
+;;; the ALU's (cat4, cat5, cat6) waits 6 slots (Mesa's ir3_delayslots: the a6xx's non_alu; "worst case is cat1-3
+;;; (alu) -> cat4/5 needing 6 cycles"); the M3's rcp read the old value 3 slots after a mov. A branch, or a jump's
+;;; target, ends what the check knows of the writes.
+
+(defun ix-reads (name f)
+  "the registers instruction NAME (its fields F) reads, for the delay check: the non-ALU ones grvadreno writes"
+  (flet ((gpr (v) (if (or (= (logand v #x3800) #x2000) (= (logand v #x1800) #x1000)) nil (list (logand v #xFF)))))
+    (cond ((member name '("rcp" "rsq" "sqrt" "log2" "exp2" "sin" "cos") :test #'string=) (gpr (funcall f "SRC")))
+          ((member name '("dsx" "dsy" "dsxpp.1" "dsypp.1") :test #'string=) (list (funcall f "SRC1")))
+          ((member name '("sam" "samb" "saml" "samgq") :test #'string=)
+           (append (loop for i below (if (string= name "samgq") 8 2) collect (+ (funcall f "SRC1") i))
+                   (when (member name '("samb" "saml") :test #'string=) (list (funcall f "SRC2")))))
+          ((string= name "ldib.b") (list (funcall f "SRC2")))
+          ((string= name "stib.b") (list (funcall f "SRC1") (funcall f "SRC2")))
+          ((string= name "atomic.b.add") (list (1+ (funcall f "SRC1")) (funcall f "SRC2"))))))
+
+(defun ir3-check-delays (code n)
+  "every non-ALU read of an ALU result fewer than 6 slots after it -> a list of (reader writer slots), nil when none"
+  (let ((written (make-hash-table)) (targets (make-hash-table)) (cycle 0) (bad nil))
+    (flet ((decode (pc)
+             (let* ((word (aref code pc)) (i (ir3-decode (ldb (byte 32 0) word) (ldb (byte 32 32) word)))
+                    (leaf (and (>= i 0) (nth i (ir3-leaves)))))
+               (values leaf (and leaf (ir3-leaf-name leaf)) (lambda (fname) (ix-field leaf fname word))))))
+      (dotimes (pc n)
+        (multiple-value-bind (leaf name f) (decode pc)
+          (when (and leaf (member name '("br" "jump") :test #'string=))
+            (setf (gethash (+ pc (sext 32 (funcall f "IMMED"))) targets) t))))
+      (dotimes (pc n (nreverse bad))
+        (multiple-value-bind (leaf name f) (decode pc)
+          (when (gethash pc targets) (clrhash written))
+          (when leaf
+            (let ((chain (ir3-leaf-prop leaf :chain)))
+              (dolist (r (ix-reads name f))
+                (let ((w (gethash r written)))
+                  (when (and w (< (- cycle (cdr w)) 7)) (push (list pc (car w) (- cycle (cdr w) 1)) bad))))
+              (when (and (intersection chain '("#instruction-cat1" "#instruction-cat2" "#instruction-cat3") :test #'string=)
+                         (funcall f "DST") (< (funcall f "DST") 248))
+                (setf (gethash (funcall f "DST") written) (cons pc cycle)))
+              (incf cycle (if (string= name "nop") (1+ (or (funcall f "REPEAT") 0)) 1))
+              (when (member name '("br" "jump") :test #'string=) (clrhash written)))))))))
+
 (defun ir3-exec (code n groups local consts mem bases &optional inputs)
   (setq *ix-killed* 0)
   (let ((regs (make-array local)) (pcs (make-array local)) (state (make-array local)) (steps 0))

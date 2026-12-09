@@ -402,6 +402,15 @@
     (ad-nops-to (aref *ad-ready* c)))
   nil)
 
+(defun ad-read-far (c)
+  "component C read by the next instruction, one that is not the ALU's (cat4, cat5, cat6): Mesa's ir3_delayslots
+   gives an ALU result 6 slots before one (the a6xx's non_alu), 3 more than before an ALU instruction; an rcp read
+   3 slots after a mov took the register's old value on the M3"
+  (declare (type u32 c))
+  (ad-read c)
+  (when (< c 256) (ad-nops-to (+ (aref *ad-ready* c) 3)))
+  nil)
+
 (defun ad-write (c delay)
   "component C written by the next instruction, readable DELAY cycles after it; (ss)(sy) when a pending
    memory op reads it"
@@ -583,7 +592,7 @@
           (declare (type u64 s))
           (ad-write t0 4)
           (ad-put (isa.adreno:ir3-encode "shr.b" :full 1 :dst t0 :src1 s :src2 (isa.adreno:ir3-encode "#mulitsrc-immed" :immed 2)))))
-    (ad-read t0)
+    (ad-read-far t0)
     t0))
 
 (defun ad-mem-pending (c)
@@ -607,7 +616,7 @@
   (declare (type u32 x))
   (let* ((t0 (ad-index (grv-arg-of x 1))) (v (ad-in-reg (grv-arg-of x 2))) (cv (ad-comp-of v)))
     (declare (type u32 t0 cv) (type u64 v))
-    (ad-read cv)
+    (ad-read-far cv)
     (ad-put (isa.adreno:ir3-encode "stib.b" :type 3 :src1 cv :src2 t0 :bindless 1 :base 0 :uav (logand (grv-imm-of x) #xFF)))
     (ad-mem-pending t0) (ad-mem-pending cv)
     (ad-free-tmp v (grv-arg-of x 2))
@@ -633,7 +642,7 @@
   (let* ((n (- (aref *grv-nargs* x) 2)) (t0 (ad-index (grv-arg-of x n))) (p (ad-alloc-pair)) (d (ad-dst x)))
     (declare (type u32 n t0 p d))
     (ad-mov-to (+ p 1) (grv-arg-of x (+ n 1)))
-    (ad-read (+ p 1))
+    (ad-read-far (+ p 1))
     (ad-write p 1)
     (ad-put (isa.adreno:ir3-encode "atomic.b.add" :type 3 :src1 p :src2 t0 :bindless 1 :base 0
                         :uav (logand (grv-imm-of x) #xFF)))
@@ -938,7 +947,7 @@
   (declare (type u32 x dy))
   (let* ((v (ad-in-reg (grv-arg-of x 0))) (s (ad-comp-of v)) (d (ad-dst x)))
     (declare (type u64 v) (type u32 s d))
-    (ad-read s)
+    (ad-read-far s)
     (ad-write d 1)
     (setq *ad-full-quad* 1)
     (if (= dy 0)
