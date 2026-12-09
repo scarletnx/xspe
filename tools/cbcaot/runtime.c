@@ -45,6 +45,7 @@ uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t reg
 
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
 static int32_t load_status = -1;
+static int image_fd = -1; /* the image's memory, kept for a fork's child (fork_child) */
 
 uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs);
 
@@ -203,7 +204,7 @@ static void load(void)
 	}
 	/* the same pages over the home, where the host's names for the image's objects are */
 	h = mmap(cbc_aot_home, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0);
-	close(fd);
+	image_fd = fd;
 	if (h != (void *)cbc_aot_home) {
 		fprintf(stderr, "cbcaot: the image's 0x%" PRIx64 " bytes over its home at %p do not map: %s\n", size,
 			(void *)cbc_aot_home, h == MAP_FAILED ? strerror(errno) : "the host gave another address");
@@ -223,13 +224,15 @@ static void load(void)
 /* A fork's child: the image's memory is one shared mapping, under the base and over the home, so a child and
  * its parent would write the same objects. The child takes a memory of its own with the bytes it has now,
  * under both views, the code's pages executable again as ways_in left them; when it cannot, it says why and
- * ends, as running on would change its parent's objects. */
+ * ends, as running on would change its parent's objects. Only the pages the memory holds are copied (SEEK_DATA):
+ * the zeroed bytes no one wrote stay a hole, a program's large static heap among them. */
 static void fork_child(void)
 {
 	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
-	uint64_t page = 4096, size = (8 * words + bss + page - 1) & ~(page - 1), done = 0;
+	uint64_t page = 4096, size = (8 * words + bss + page - 1) & ~(page - 1);
 	uint64_t code = (8 * cbc_aot_desc[3] + page - 1) & ~(page - 1);
 	const char *why = NULL;
+	off_t at = 0, end;
 	int fd;
 
 	if (load_status != 0)
@@ -237,15 +240,30 @@ static void fork_child(void)
 	fd = image_memfd();
 	if (fd < 0 || ftruncate(fd, (off_t)size) != 0)
 		why = "a memory for the image";
-	while (!why && done < size) {
-		ssize_t n = pwrite(fd, (const uint8_t *)(uintptr_t)base + done, (size_t)(size - done), (off_t)done);
+	while (!why && (uint64_t)at < size) {
+		at = lseek(image_fd, at, SEEK_DATA);
+		if (at < 0) {
+			if (errno != ENXIO) /* ENXIO: no data past AT */
+				why = "the image's written pages (SEEK_DATA)";
+			break;
+		}
+		end = lseek(image_fd, at, SEEK_HOLE);
+		if (end < 0) {
+			why = "the image's written pages (SEEK_HOLE)";
+			break;
+		}
+		if ((uint64_t)end > size)
+			end = (off_t)size;
+		while (!why && at < end) {
+			ssize_t n = pwrite(fd, (const uint8_t *)(uintptr_t)base + at, (size_t)(end - at), at);
 
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0)
-			why = "the image's bytes copied";
-		else
-			done += (uint64_t)n;
+			if (n < 0 && errno == EINTR)
+				continue;
+			if (n <= 0)
+				why = "the image's bytes copied";
+			else
+				at += n;
+		}
 	}
 	if (!why && mmap((void *)(uintptr_t)base, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0)
 	    != (void *)(uintptr_t)base)
@@ -255,13 +273,14 @@ static void fork_child(void)
 		why = "the image's own memory over its home";
 	if (!why && cbc_aot_fns[0] != 0 && mprotect((void *)(uintptr_t)base, (size_t)code, PROT_READ | PROT_EXEC) != 0)
 		why = "the image's code executable again";
-	if (fd >= 0)
-		close(fd);
 	if (why) {
 		fprintf(stderr, "cbcaot: a fork's child, pid %ld, gets no %s (%s): it would share the image's memory "
 			"with its parent, and ends\n", (long)getpid(), why, strerror(errno));
 		_exit(127);
 	}
+	/* the child's own, for its own children */
+	close(image_fd);
+	image_fd = fd;
 }
 
 /* the image in place before main: the host may read one of its objects before it calls a function */
