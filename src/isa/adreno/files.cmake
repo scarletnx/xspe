@@ -3,7 +3,8 @@
 # from Mesa's freedreno XML (gen/, tools/adrenogen), their lookups (defregs.lisp, defir3.lisp), the packet
 # headers (pm4.lisp), ir3's decoder and encoder (ir3.lisp), its ALU semantics (alu.lisp), the formats
 # (format.lisp), the a6xx as an abstract graphics host (host.lisp), the UBWC layout (ubwc.lisp), the
-# kernel's devices (kmd.lisp: msm DRM, KGSL; the resolute tools/ctil/resolute/adreno).
+# kernel's devices (kmd.lisp: msm DRM, KGSL; the resolute tools/ctil/resolute/adreno), the raw present writer
+# (present.lisp: the 2D engine's copy of a frame into a scanout buffer).
 # XSPE_ADRENO_MODEL: the GPU the build describes (model/<name>.lisp, a core defmodel of role :gpu): a610
 # (a6xx, the Snapdragon 662's) by default, a830 (a8xx, the Snapdragon 8 Elite's).
 file(GLOB xspe_adreno_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
@@ -27,4 +28,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/ubwc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/kmd.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/wait.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/wait.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/present.lisp)
