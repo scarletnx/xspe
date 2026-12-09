@@ -56,8 +56,8 @@ fnmsubs: the pair takes it under its seed: (:fpr frt)
 fres: not taken
 frsqrte: not taken
 fsel: the pair takes it: (:fpr frt)
-  with FPSCR[RN] = 0: these parts have no cover
-    (fle :f64 0 (:fpr fra))
+  with FPSCR[RN] = 0: covered
+  its variant: cmp.r/m8.imm8 and.r/m64.imm32 (xmm cmpsd.xmm.xmm/m64.imm8), proved
 frsp: the pair takes it under its seed: (:fpr frt)
   with FPSCR[RN] = 0: covered
   its variant: (xmm cvtss2sd.xmm.xmm/m32) (xmm cvtsd2ss.xmm.xmm/m64), proved
@@ -90,7 +90,7 @@ fabs: the pair takes it: (:fpr frt)
 fnabs: the pair takes it: (:fpr frt)
   with FPSCR[RN] = 0: covered
   its variant: or.r/m64.r64, proved
-ppu -> x86-64 in an hle build (the FPSCR's flags left out), under the seed: 24 of the 33 scalar float instructions have native code
+ppu -> x86-64 in an hle build (the FPSCR's flags left out), under the seed: 25 of the 33 scalar float instructions have native code
 fadds' plan with its sum toward zero rounded to nearest even (wrong): unknown
 vaddfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
 vsubfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved

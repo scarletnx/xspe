@@ -248,8 +248,8 @@
               (append (mapcan #'x86-tile (remove-if #'x86-vector-form-p (isa.x86:x86-form-list)))
                       (x86-cc-tiles) (x86-carry-tiles) (x86-flag-out-tiles)
                       (remove-if-not #'x86-out-emitted-p (x86-out-tiles))
-                      ;; the scalar float forms on general registers (x86vec.lisp)
-                      (x86-scalar-gpr-tiles)))))
+                      ;; the scalar float forms on general registers, and their comparisons (x86vec.lisp)
+                      (x86-scalar-gpr-tiles) (x86-cmp-gpr-tiles)))))
 
   (defun x86-tiles ()
     (or *x86-tiles*

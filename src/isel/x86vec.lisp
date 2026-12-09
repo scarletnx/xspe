@@ -979,16 +979,87 @@
                                           ,tiny-test))))))
                       (t nil)))))))))))
 
+  ;; ---- scalar comparisons on general registers ----------------------------------------
+  ;; CMPSS's and CMPSD's low lane (VCMPSS's, VCMPSD's) is all ones where their predicate holds, else 0
+  ;; (fp.lisp, X86-FP-CMP), the predicate an immediate no lane body the SDM's text gives a cover can bind.
+  ;; Their tile on general registers is written from the predicate table, as the packed one's lane is
+  ;; (X86-CMP-LANE-BODY): an (:xmm FORM) tile of the two operands' bits (a single's its low 32) and the
+  ;; immediate. A guest's comparison, 1 or 0, is that mask's low bit under the predicate whose truth is
+  ;; the guest's (X86-SCALAR-CMP-ALTERNATIVES); the prover reads both by the operands' bits
+  ;; (fexact.lisp, FEXACT-F32-COMPARE, FEXACT-F64-COMPARE).
+
+  (defun x86-cmp-scalar-body (fmt a b imm mask)
+    "a FMT value's mask of the comparison of A and B by the predicate IMM (its low bits, MASK): all ones of
+     the format's width where it holds, else 0"
+    `(if (= (bit-at ,(x86-cmp-truth-table)
+                    (+ (* (logand ,imm ,mask) 4)
+                       (if (= (funord ,fmt ,a ,b) 1) 0 (if (= (flt ,fmt ,a ,b) 1) 1 (if (= (feq ,fmt ,a ,b) 1) 2 3)))))
+            1)
+         ,(1- (ash 1 (if (eq fmt :f64) 64 32)))
+         0))
+
+  (defvar *x86-cmp-gpr-tiles* nil "((form list . host features) . the tiles): X86-CMP-GPR-TILES' answer")
+
+  (defun x86-cmp-gpr-tiles ()
+    "the scalar comparisons on general registers (above) of the forms the build CPU runs and the cost model
+     prices: :widths and :rwidth as X86-SCALAR-GPR-TILES' (the immediate's width nil)"
+    (let ((key (cons isa.x86::*x86-form-list* (isa.x86:x86-host-features))))
+      (unless (equal (car *x86-cmp-gpr-tiles*) key)
+        (setq *x86-cmp-gpr-tiles*
+              (cons key
+                    (loop for (name fmt a b imm mask)
+                            in '((isa.x86::cmpss.xmm.xmm/m32.imm8 :f32 isa.x86::dest isa.x86::src1 isa.x86::src2 7)
+                                 (isa.x86::cmpsd.xmm.xmm/m64.imm8 :f64 isa.x86::dest isa.x86::src1 isa.x86::src2 7)
+                                 (isa.x86::vcmpss.xmm.xmm.xmm/m32.imm8 :f32 isa.x86::src1 isa.x86::src2 isa.x86::src3 31)
+                                 (isa.x86::vcmpsd.xmm.xmm.xmm/m64.imm8 :f64 isa.x86::src1 isa.x86::src2 isa.x86::src3 31))
+                          for f = (isa.x86::find-x86-form name)
+                          when (and f (isa.x86:x86-form-host-p f) (isa.x86::x86-form-cost-units name))
+                            collect (let* ((w (if (eq fmt :f64) 64 32))
+                                           (ra (if (= w 32) `(wrap 32 ,a) a))
+                                           (rb (if (= w 32) `(wrap 32 ,b) b)))
+                                      (list :op (list :xmm name) :rkind :i64 :params (list a b imm)
+                                            :okinds '(:i64 :i64 (:imm 8 :zext))
+                                            :body (x86-cmp-scalar-body fmt ra rb imm mask)
+                                            :widths (list w w nil) :rwidth w :exact t))))))
+      (cdr *x86-cmp-gpr-tiles*)))
+
+  (defun x86-scalar-cmp-alternatives (expr kind)
+    "a guest's float comparison as a value, 1 or 0 ((flt FMT X Y), (fle ...), (feq ...) or (- 1 (feq ...)),
+     not equal or unordered), as the low bit of each comparison tile's mask (above) of X, Y and the
+     predicate whose truth is the guest's, written as that body is so that the tile's unify binds its
+     immediate"
+    (when (and (eq kind :i64) (consp expr))
+      (let* ((neq (and (eq (car expr) '-) (= (length expr) 3) (eql (second expr) 1)
+                       (consp (third expr)) (eq (car (third expr)) 'feq)))
+             (c (if neq (third expr) expr)))
+        (when (and (consp c) (member (car c) '(flt fle feq)) (= (length c) 4) (member (second c) '(:f32 :f64)))
+          (destructuring-bind (op fmt x y) c
+            (let* ((nibble (if neq #b1011 (ecase op (flt #b0010) (fle #b0110) (feq #b0100))))
+                   (p (loop for k from 0 below 8
+                            when (= (ldb (byte 4 (* 4 k)) (x86-cmp-truth-table)) nibble) return k)))
+              (when p
+                (loop for tl in (x86-cmp-gpr-tiles)
+                      when (eql (first (getf tl :widths)) (if (eq fmt :f64) 64 32))
+                        collect (destructuring-bind (a b imm) (getf tl :params)
+                                  ;; a single's operand is its register's low 32 bits in the body already
+                                  (flet ((reg (v) (if (and (eq fmt :f32) (consp v) (eq (car v) 'wrap) (eql (second v) 32))
+                                                      (third v)
+                                                      v)))
+                                    `(logand ,(sublis (list (cons a (reg x)) (cons b (reg y)) (cons imm p)) (getf tl :body))
+                                             1)))))))))))
+
   (defun x86-scalar-alternatives (expr kind)
     "the x86 host's alternatives for the scalar cover: the core's (VOCABULARY-ALTERNATIVES), a guest
      NaN rule as x86's (X86-NAN-RULE-ALTERNATIVES, X86-SINGLE-RULE-ALTERNATIVES,
      X86-ROUND-SINGLE-ALTERNATIVES), a choice on a float flag as one on x86's exact values
-     (X86-FLAG-ALTERNATIVES) and a 128-bit shift by under 64 bits in 64-bit lanes
-     (X86-FUNNEL-ALTERNATIVES)"
+     (X86-FLAG-ALTERNATIVES), a 128-bit shift by under 64 bits in 64-bit lanes
+     (X86-FUNNEL-ALTERNATIVES) and a float comparison as a value as a comparison tile's mask
+     (X86-SCALAR-CMP-ALTERNATIVES)"
     (append (vocabulary-alternatives expr kind) (x86-nan-rule-alternatives expr kind)
             (x86-single-rule-alternatives expr kind) (x86-round-single-alternatives expr kind)
             (x86-flag-alternatives expr kind)
-            (x86-funnel-alternatives expr kind)))
+            (x86-funnel-alternatives expr kind)
+            (x86-scalar-cmp-alternatives expr kind)))
 
   (defun x86-finite-p (x)
     "is X, a binary64 lane, known finite (DOUBLE-FACTS: its exponent never 2047)?"
