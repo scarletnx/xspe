@@ -84,7 +84,9 @@
   (defun host-plan-expr (plan host &rest keys)
     "PLAN-EXPR of PLAN with HOST's (a table) tiles, a search's included, and
      operand view; KEYS as PLAN-EXPR's"
-    (apply #'plan-expr plan (funcall (host-entry host :search-tiles (host-entry host :tiles)))
+    (apply #'plan-expr plan (append (funcall (host-entry host :search-tiles (host-entry host :tiles)))
+                                    ;; an instruction's results taken together (host.lisp's projections)
+                                    (funcall (host-entry host :projections (lambda () nil))))
            (host-entry host :operand) keys))
 
   (defun prove-call-target (target guest plan)

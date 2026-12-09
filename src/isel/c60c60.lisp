@@ -27,14 +27,19 @@
       (dolist (x ts)
         (when (second x)
           (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ verified ~A~] ~(~A~)~%"
-                  (first x) (second x) (plan-ssa (third x)) (fifth x)
+                  (first x) (second x)
+                  ;; an instruction of several results: each one's plan, one host instruction for all
+                  (if (eq (fourth x) :writes)
+                      (loop for (tg . p) in (cdr (third x)) append (cons tg (plan-ssa p)))
+                      (plan-ssa (third x)))
+                  (fifth x)
                   (and (> samples 0)
                        (format nil "~D/~D" (verify-c60 guest host (first x) (third x) (fourth x) (sixth x) samples)
                                samples))
                   (second (find (first x) proofs :key #'first)))))
-      (format t "~(~A~): ~D instructions with one result (an X, A or B register, or a store), ~D covered~%"
+      (format t "~(~A~): ~D instructions with results (X, A or B registers, or a store), ~D covered~%"
               guest (length ts) (count-if #'second ts))
       (format t "not covered:~{ ~(~A~)~}~%" (mapcar #'first (remove-if #'second ts)))
-      (format t "~D others: no one result to cover~{ ~(~A~)~}~%"
+      (format t "~D others: no results to cover~{ ~(~A~)~}~%"
               (count-if-not (lambda (i) (find (insn-name i) ts :key #'first)) (isa-insn-list guest))
               (mapcar #'insn-name (remove-if (lambda (i) (find (insn-name i) ts :key #'first)) (isa-insn-list guest)))))))

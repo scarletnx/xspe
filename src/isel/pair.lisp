@@ -36,6 +36,49 @@
      itself ((:rf F f): another operand file's), nil a store"
     (cond ((consp dest) dest) (dest (list :gpr dest)) (t '(:store))))
 
+  (defun key-target (key)
+    "the target of a result KEY (INSN-RESULTS): (:gpr f) for (:reg f), the key of a register of another
+     operand file, (:store) for a store"
+    (case (car key) (:reg (list :gpr (second key))) (:rf key) (t '(:store))))
+
+  (defun joint-cover (writes traps projections leaves)
+    "-> cost and ((target . plan) ...) of WRITES ((key . value) ..., an instruction's results, INSN-RESULTS)
+     taken by one host instruction whose results (PROJECTIONS: host.lisp's tiles of each, :op (name . k)) are
+     the same values on the same kinds of register, its operands bound the same way in all of them (one
+     unification); a host instruction that may trap only for an instruction that may. An operand that is no
+     leaf of its kind is covered as any value is (COVER, LEAVES the free operands): another host instruction
+     makes it first. Nil when none does: the instruction finds itself here, or a host instruction that does
+     the same"
+    (let ((best nil) (best-plans nil)
+          (groups nil))
+      (dolist (tl projections)
+        (let ((g (assoc (car (getf tl :op)) groups)))
+          (if g (push tl (cdr g)) (push (list (car (getf tl :op)) tl) groups))))
+      (dolist (g groups (and best (values best best-plans)))
+        (let ((tiles (sort (copy-list (cdr g)) #'< :key (lambda (tl) (cdr (getf tl :op))))))
+          (when (and (= (length tiles) (length writes))
+                     (or traps (notany (lambda (tl) (getf tl :traps)) tiles))
+                     (every (lambda (w tl) (equal (car (key-target (car w))) (car (key-target (getf tl :key)))))
+                            writes tiles))
+            (let* ((params (getf (first tiles) :params))
+                   (b (unify (mapcar (lambda (tl) (getf tl :body)) tiles) (mapcar #'cdr writes) params nil)))
+              (when (and (not (eq b :fail)) (every (lambda (p) (assoc p b)) params))
+                (let ((cost (funcall *tile-cost* (car (getf (first tiles) :op)) (getf (first tiles) :rkind)))
+                      (args nil))
+                  ;; each operand: a leaf of its kind, or what the cover makes of it
+                  (loop for p in params for k in (getf (first tiles) :okinds)
+                        do (multiple-value-bind (c plan) (cover (cdr (assoc p b)) k leaves (make-hash-table :test 'equal))
+                             (if c (progn (incf cost c) (push plan args)) (return (setq cost nil)))))
+                  (when (and cost (or (null best) (< cost best)))
+                    (setq args (nreverse args)
+                          best cost
+                          best-plans
+                          (loop for w in writes for tl in tiles
+                                collect (cons (key-target (car w))
+                                              ;; a plan node as the cover makes one (tile.lisp): op, kind, the
+                                              ;; operands' kinds, the operands' plans
+                                              (list* :op (getf tl :op) (getf tl :rkind) (getf tl :okinds) args)))))))))))))
+
   (defun insn-pair-guards (insn)
     "GUEST-GUARDS of what INSN writes when no trap condition holds"
     (guest-guards insn (lambda (i a) (guest-writes i a :traps t))))
@@ -73,7 +116,21 @@
                                                                 (lambda () (insn-pair-guards i)))))
                                         (normal-cover-strategy
                                          (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
-                    (push (list (insn-name insn) cost plan dest guards traps) out))))))))))
+                    (push (list (insn-name insn) cost plan dest guards traps) out))))
+              ;; an instruction of two or more results: a host instruction that makes them all
+              (unless e
+                (multiple-value-bind (ws traps) (insn-results insn)
+                  (when ws
+                    (let ((*uwidth-leaf* (cond ((functionp uwidth) (funcall uwidth insn))
+                                               (uwidth (guest-uwidth-leaf insn))
+                                               (t *uwidth-leaf*))))
+                      (let ((ntraps (mapcar (lambda (tr) (width-normal `(b2i ,tr) insn)) traps)))
+                        (multiple-value-bind (cost plans)
+                            (joint-cover ws ntraps (funcall (host-entry host :projections (lambda () nil)))
+                                         (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn)))
+                          (push (list (insn-name insn) cost (and plans (cons :writes plans)) :writes
+                                      (and plans (insn-pair-guards insn)) ntraps)
+                                out)))))))))))))
 
   (defun verify-insn-pair (guest host name plan dest traps samples &key (image #'identity) files slots clobbered)
     "how many of SAMPLES random runs of GUEST instruction NAME agree with
@@ -83,7 +140,7 @@
      a guest register's value as the host holds it) or (DEST nil) the same
      bytes in memory. FILES, SLOTS and CLOBBERED as VERIFY-PLANS's"
     (let ((insn (find-insn guest name)))
-      (values (verify-plans insn (list (cons (dest-target dest) plan)) samples
+      (values (verify-plans insn (if (eq dest :writes) (cdr plan) (list (cons (dest-target dest) plan))) samples
                             :guards (insn-pair-guards insn) :assume (guest-assumptions insn) :traps traps
                             :host host :image image :files files :slots slots :clobbered clobbered))))
 
@@ -96,13 +153,24 @@
           when plan
             collect (multiple-value-bind (r us)
                         (timed
-                          (let ((insn (find-insn guest name)))
-                            ;; what it writes where no trap condition holds, the plan's domain
-                            (prove-write (dest-target dest)
-                                         (cdr (first (guest-writes insn (guest-assumptions insn) :traps t)))
-                                         plan :host host
-                                         :fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
-                                         :isa guest)))
+                          (let* ((insn (find-insn guest name))
+                                 ;; what it writes where no trap condition holds, the plan's domain
+                                 (ws (guest-writes insn (guest-assumptions insn) :traps t))
+                                 (fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn)))
+                                 (slots (guest-slots guest)))
+                            (if (eq dest :writes)
+                                ;; each result against its plan: the first that is not proved, else proved
+                                (or (loop for (target . p) in (cdr plan)
+                                          for w = (find target ws :key (lambda (x) (key-target (result-key x guest)))
+                                                                  :test #'equal)
+                                          for r = (if w
+                                                      (prove-write target (cdr w) p :host host :fields fields :slots slots
+                                                                   :isa guest)
+                                                      (list :unsupported (format nil "no write of ~S" target)))
+                                          unless (eq (car r) :proved) return r)
+                                    '(:proved))
+                                (prove-write (dest-target dest) (cdr (first ws)) plan :host host :fields fields
+                                             :slots slots :isa guest))))
                       (list name r us))))
 
   ;; ---- a lane guest -------------------------------------------------------------------

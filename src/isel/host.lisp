@@ -24,7 +24,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
+  (export '(fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind insn-results insn-projection-tiles insn-projections tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
             insn-leaf-p insn-tile-cost insn-operand-value insn-host le-mem le-store narrow-masks))
 
   ;; ---- an x86 host's accesses to guest memory ------------------------------------
@@ -215,6 +215,61 @@
                 :body (sublis vars body :test #'equal)
                 :traps (sublis vars tr :test #'equal))))))
 
+  (defun insn-results (insn)
+    "-> ((key . value) ...) of INSN's writes when it has two or more and each is a result (RESULT-KEY-P: a
+     register of an operand class, or a store), in the order it makes them, each value in normal form, and its
+     trap conditions; nil otherwise (one write is INSN-RESULT's)"
+    (multiple-value-bind (w traps) (guest-writes insn (guest-assumptions insn) :traps t)
+      (let ((isa (insn-isa insn)))
+        (when (and (>= (length w) 2) (not (member :unknown traps))
+                   (notany (lambda (tr) (reads-other-state-p tr isa)) traps)
+                   (every (lambda (x)
+                            (let ((key (result-key x isa)) (e (cdr x)))
+                              (and (consp key) (not (eq e :unknown)) (not (reads-other-state-p e isa))
+                                   (result-key-p key e))))
+                          w))
+          (values (mapcar (lambda (x) (let ((key (result-key x isa))) (cons key (width-normal (cdr x) insn key))))
+                          (reverse w))
+                  traps)))))
+
+  (defun insn-projection-tiles (insn)
+    "the tiles of INSN, a host instruction of two or more results (INSN-RESULTS): one per result, its :op
+     (name . k), all of them with the same parameters (what any result reads), :projection the results'
+     count. A plan takes them together or not at all (PAIR.LISP's JOINT-COVER): the instruction writes
+     every one"
+    (multiple-value-bind (ws traps) (insn-results insn)
+      (when ws
+        (let* ((isa (insn-isa insn)) (files (operand-files isa))
+               (bodies (mapcar #'cdr ws))
+               (tr (mapcar (lambda (x) (width-normal `(b2i ,x) insn)) traps))
+               (all (append bodies tr))
+               (regs (loop for f in (insn-fields insn)
+                           when (some (lambda (b) (tree-has (list :reg (first f)) b)) all) collect (first f)))
+               (fregs (loop for f in (insn-fields insn)
+                            for file = (and (not (member (first f) regs))
+                                            (find-if (lambda (fl) (some (lambda (b) (tree-has (list :rf fl (first f)) b)) all))
+                                                     files))
+                            when file collect (cons (first f) file)))
+               (imms (loop for f in (insn-fields insn)
+                           when (and (not (member (first f) regs)) (not (assoc (first f) fregs))
+                                     (some (lambda (b) (tree-has (first f) b)) all))
+                             collect f))
+               (vars (append (mapcar (lambda (r) (cons (list :reg r) r)) regs)
+                             (mapcar (lambda (r) (cons (list :rf (cdr r) (car r)) (car r))) fregs)))
+               (params (append regs (mapcar #'car fregs) (mapcar #'first imms)))
+               (okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
+                               (mapcar (lambda (r) (file-kind (cdr r) isa)) fregs)
+                               (mapcar (lambda (f) (list :field (third f))) imms))))
+          (loop for (key . body) in ws for k from 0
+                collect (list :op (cons (insn-name insn) k)
+                              :rkind (cond ((eq (car key) :effect) :effect)
+                                           ((eq (car key) :rf) (file-kind (second key) isa))
+                                           (t :i64))
+                              :key key :projection (length ws)
+                              :params params :okinds okinds
+                              :body (sublis vars body :test #'equal)
+                              :traps (sublis vars tr :test #'equal)))))))
+
   (defvar *insn-tiles* (make-hash-table :test 'eq) "an ISA -> its tiles")
 
   (defun insn-tiles (isa &optional (result #'insn-result))
@@ -223,6 +278,15 @@
     (or (gethash isa *insn-tiles*)
         (setf (gethash isa *insn-tiles*)
               (remove nil (mapcar (lambda (i) (insn-tile i result)) (isa-insn-list isa))))))
+
+  (defvar *insn-projections* (make-hash-table :test 'eq) "an ISA -> its INSN-PROJECTION-TILES, all instructions'")
+
+  (defun insn-projections (isa)
+    "the projection tiles of every instruction of ISA with two or more results (INSN-PROJECTION-TILES), apart
+     from its tiles: no cover takes one alone"
+    (or (gethash isa *insn-projections*)
+        (setf (gethash isa *insn-projections*)
+              (loop for i in (isa-insn-list isa) append (insn-projection-tiles i)))))
 
   (defun insn-leaf-p (expr kind fields)
     "is EXPR a free operand of KIND: a register for :i64; for (:field w) a
@@ -263,5 +327,6 @@
      ISA's own layer: MIPS's bind target). Its memory is the guest's: the
      same accesses, no map"
     (append entries
-            (list :tiles (lambda () (insn-tiles isa)) :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)
+            (list :tiles (lambda () (insn-tiles isa)) :projections (lambda () (insn-projections isa))
+                  :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)
                   :operand #'insn-operand-value))))
