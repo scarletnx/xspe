@@ -22,6 +22,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
+#define _GNU_SOURCE /* glibc: REG_RIP in <sys/ucontext.h> */
 #define __BSD_VISIBLE 1
 #include <signal.h>
 #include <sys/time.h>
