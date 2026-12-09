@@ -6,7 +6,8 @@
 ;;;; values near a rounding boundary), then on random pairs (all 32 bits random, and random significands
 ;;;; of exponents near each other: quotients near 1, results near the subnormal range and the overflow),
 ;;;; and its constant compared with GRV-FOLD of the kind on the same operands. The integer expansions (division,
-;;;; popcnt, clz) on edge values and random ones, where the kind is defined.
+;;;; popcnt, clz) on edge values and random ones, where the kind is defined. h2f on every 16-bit pattern, f2h at
+;;;; halves and the midpoints between them.
 
 (in-package :isel)
 
@@ -121,9 +122,27 @@
   (gx-kind "fsub" (grv-kind "fsub") 2)
   (gx-kind "fmin2" (grv-kind "fmin2") 2)
   (gx-kind "fmax2" (grv-kind "fmax2") 2)
+  (gx-kind "fmin" (grv-kind "fmin") 2)
+  (gx-kind "fmax" (grv-kind "fmax") 2)
   (gx-kind "fne" (grv-kind "fne") 2)
   (gx-kind "ffract" (grv-kind "ffract") 1)
   (gx-kind "fquant16" (grv-kind "fquant16") 1)
+  (gx-kind "f2h" (grv-kind "f2h") 1)
+  ;; h2f on every 16-bit pattern; f2h on every 16th half's value and the midpoints to the next half, one ulp either
+  ;; side and on it (the ties)
+  (let ((bad 0) (hbad 0))
+    (declare (type u32 bad hbad))
+    (dotimes (i 65536)
+      (setq hbad (+ hbad (- 1 (gx-one (grv-kind "h2f") i 0 0 1))))
+      (when (and (= (logand i 15) 3) (< (logand i #x7FFF) #x7BFF))
+        (let* ((lo (ldb (byte 32 0) (grv-fold (grv-kind "h2f") i 0 0)))
+               (hi (ldb (byte 32 0) (grv-fold (grv-kind "h2f") (+ i 1) 0 0)))
+               (mid (ldb (byte 32 0) (fmul :f32 :rne (fadd :f32 :rne lo hi) #x3F000000))))
+          (declare (type u32 lo hi mid))
+          (dolist (f (list lo mid (- mid 1) (+ mid 1)))
+            (setq bad (+ bad (- 1 (gx-one (grv-kind "f2h") f 0 0 1))))))))
+    (host-write-string "h2f of every 16-bit pattern: differ ") (host-write-udec hbad) (host-newline)
+    (host-write-string "f2h at every 16th half and its midpoints: differ ") (host-write-udec bad) (host-newline))
   (gx-kind "fdiv" (grv-kind "fdiv") 2)
   (gx-kind "frcp" (grv-kind "frcp") 1)
   (gx-kind "funpack-unorm8" (grv-kind "funpack-unorm8") 1)

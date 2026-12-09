@@ -8,9 +8,14 @@ fmad: cases 1476, differ 0
 fsub: cases 1476, differ 0
 fmin2: cases 1476, differ 0
 fmax2: cases 1476, differ 0
+fmin: cases 1476, differ 0
+fmax: cases 1476, differ 0
 fne: cases 1476, differ 0
 ffract: cases 826, differ 0
 fquant16: cases 826, differ 0
+f2h: cases 826, differ 0
+h2f of every 16-bit pattern: differ 0
+f2h at every 16th half and its midpoints: differ 0
 fdiv: cases 1476, differ 0
 frcp: cases 826, differ 0
 funpack-unorm8: cases 826, differ 0
