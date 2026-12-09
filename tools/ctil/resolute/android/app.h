@@ -28,6 +28,8 @@ struct ctil_android_app {
 	_Atomic uint32_t window_user;           /* a window back end draws to WINDOW: its release is waited for */
 	_Atomic uint32_t window_done;           /* the futex word of the window's release */
 	_Atomic uint32_t serial;                /* bumped after each store above */
+	_Atomic uint32_t pic_rect[4];           /* the picture's x, y, width, height in the window's pixels, as the
+	                                           window back end shows it (its aspect kept); width 0: the window */
 	int api;                                /* the device's API level (AConfiguration's SDK version) */
 };
 extern struct ctil_android_app ctil_android_app;

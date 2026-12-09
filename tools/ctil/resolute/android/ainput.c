@@ -212,10 +212,16 @@ static void ain_motion(const AInputEvent *e)
 		int32_t act = AMotionEvent_getAction(e) & AMOTION_EVENT_ACTION_MASK;
 		ANativeWindow *w = atomic_load_explicit(&ctil_android_app.window, memory_order_acquire);
 		float ww = w ? (float)ANativeWindow_getWidth(w) : 0, wh = w ? (float)ANativeWindow_getHeight(w) : 0;
+		/* the picture's rectangle when the window shows it with bars (its aspect kept), else the window */
+		float px = (float)atomic_load_explicit(&ctil_android_app.pic_rect[0], memory_order_relaxed), py = (float)atomic_load_explicit(&ctil_android_app.pic_rect[1], memory_order_relaxed);
+		float pw = (float)atomic_load_explicit(&ctil_android_app.pic_rect[2], memory_order_relaxed), ph = (float)atomic_load_explicit(&ctil_android_app.pic_rect[3], memory_order_relaxed);
 		ain.touching = act != AMOTION_EVENT_ACTION_UP && act != AMOTION_EVENT_ACTION_CANCEL;
-		if (ww > 0 && wh > 0) {
-			ain.tx = AMotionEvent_getX(e, 0) / ww;
-			ain.ty = AMotionEvent_getY(e, 0) / wh;
+		if (pw <= 0 || ph <= 0)
+			px = 0, py = 0, pw = ww, ph = wh;
+		if (pw > 0 && ph > 0) {
+			float x = (AMotionEvent_getX(e, 0) - px) / pw, y = (AMotionEvent_getY(e, 0) - py) / ph;
+			ain.tx = x < 0 ? 0 : x > 1 ? 1 : x;
+			ain.ty = y < 0 ? 0 : y > 1 ? 1 : y;
 		}
 		ain.stamp[0] = ns;
 	}
