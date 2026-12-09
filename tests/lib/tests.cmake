@@ -112,6 +112,11 @@ if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
     target_compile_definitions(hid_latency_sdl3 PRIVATE CTIL_INPUT_SDL3 CTIL_INPUT_EXTERN CTIL_SDL3_NO_VULKAN)
     target_include_directories(hid_latency_sdl3 PRIVATE ${hid_rt}/common ${hid_rt}/sdl3 ${XSPE_SDL3_INCLUDE})
     target_link_libraries(hid_latency_sdl3 PRIVATE ${XSPE_SDL3_LIBRARY})
+    # a static SDL 3 (one built from source, as where none is installed) needs the C library's math
+    find_library(XSPE_LIBM m)
+    if(XSPE_LIBM)
+        target_link_libraries(hid_latency_sdl3 PRIVATE ${XSPE_LIBM})
+    endif()
     add_test(NAME hid_latency_sdl3 COMMAND hid_latency_sdl3 2000)
     set_tests_properties(hid_latency_sdl3 PROPERTIES LABELS bench ENVIRONMENT "SDL_VIDEODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "queued: 0 changes")
