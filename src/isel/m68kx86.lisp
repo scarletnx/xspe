@@ -18,15 +18,36 @@
   (defvar *m68k-x86-tilings* nil
     "precomputed m68000 -> x86-64 plans when generated at build time")
 
-  ;; The 68000 instructions the recompiler takes plans for, by group: single-word
-  ;; register and control-flow instructions whose coverings (including SR/CCR)
-  ;; are fast to search and proved by SAT (isel_m68kx86). Instructions with
-  ;; effective-address calls (mcall ea) or wide shift flag trees stay in the
-  ;; interpreter until symexec/front covers them cleanly.
+  ;; The 68000 instructions the recompiler takes plans for, by group. An
+  ;; instruction with a general operand has plans in its register modes, Dn
+  ;; and An (the mode fields em and dm, DEFSPECIFIERS in
+  ;; src/isa/m68k/state.lisp), each guarded by its mode: another mode runs in
+  ;; the interpreter, with its extension words and bus accesses. Every
+  ;; covering, SR (CCR) included, is proved by SAT (isel_m68kx86).
   (defparameter *m68k-x86-groups*
     '((:core isa.m68k::nop isa.m68k::moveq.i.d isa.m68k::extw.d isa.m68k::extl.d
        isa.m68k::swap.d isa.m68k::exg.d.d isa.m68k::exg.a.a isa.m68k::exg.d.a
-       isa.m68k::bras.rel))
+       isa.m68k::bras.rel)
+      (:move isa.m68k::moveb.ea.ea isa.m68k::movew.ea.ea isa.m68k::movel.ea.ea
+       isa.m68k::moveaw.ea.a isa.m68k::moveal.ea.a)
+      (:arith isa.m68k::addb.ea.d isa.m68k::addw.ea.d isa.m68k::addl.ea.d
+       isa.m68k::subb.ea.d isa.m68k::subw.ea.d isa.m68k::subl.ea.d
+       isa.m68k::addaw.ea.a isa.m68k::addal.ea.a
+       isa.m68k::subaw.ea.a isa.m68k::subal.ea.a
+       isa.m68k::addqb.i.ea isa.m68k::addqw.i.ea isa.m68k::addql.i.ea
+       isa.m68k::subqb.i.ea isa.m68k::subqw.i.ea isa.m68k::subql.i.ea
+       isa.m68k::addxl.d.d)
+      (:logic isa.m68k::andb.ea.d isa.m68k::andw.ea.d isa.m68k::andl.ea.d
+       isa.m68k::orb.ea.d isa.m68k::orw.ea.d isa.m68k::orl.ea.d
+       isa.m68k::eorb.d.ea isa.m68k::eorw.d.ea isa.m68k::eorl.d.ea
+       isa.m68k::clrb.ea isa.m68k::clrw.ea isa.m68k::clrl.ea
+       isa.m68k::notb.ea isa.m68k::notw.ea isa.m68k::notl.ea
+       isa.m68k::negb.ea isa.m68k::negw.ea isa.m68k::negl.ea)
+      (:cmp isa.m68k::cmpb.ea.d isa.m68k::cmpw.ea.d isa.m68k::cmpl.ea.d
+       isa.m68k::cmpaw.ea.a isa.m68k::cmpal.ea.a
+       isa.m68k::tstb.ea isa.m68k::tstw.ea isa.m68k::tstl.ea
+       isa.m68k::btst.d.ea isa.m68k::bclr.d.ea)
+      (:shift isa.m68k::lsll.i.d isa.m68k::lsrl.i.d isa.m68k::roll.i.d))
     "(group name ...) ...: the m68000 instructions the recompiler takes plans for")
 
   (defun m68k-x86-names ()

@@ -80,11 +80,28 @@ The 680x0 is also a host (`-DXSPE_HOST=m68k`). The parts:
   (`generic-cpu`). There is no cycle-count model of a 680x0 yet (gap).
 - The pair 680x0 -> 680x0: `src/isel/m68km68k.lisp`, test `isel_m68k`.
 
-Gaps: only 41 instructions have a tile (EXT, SWAP, MOVEQ, the register
-shifts and rotates). An instruction with an effective address operand has
-no symbolic result: its mode is a run-time field. The guest's CCR result is
-not covered (the tiles drop the CCR). There is no 680x0 recompiler
-(`src/rec`) back end yet.
+A general operand is two fields, its mode `em` and its register `er`
+(MOVE's destination `dm` and `dr`), declared as mode fields
+(`defspecifiers` in `state.lisp`, `docs/norm.md`). An instruction with one
+has a tile in its register modes (Dn, and An where its category allows
+it), guarded by the mode.
+
+Gaps: 82 instructions have a tile on the 68020 (EXT, SWAP, MOVEQ, the
+register shifts and rotates, and the data register mode of MOVE, ADD,
+SUB, AND, OR, EOR, NEG, NOT, CLR, ADDQ, SUBQ, MULU, MULS, BCHG, BCLR,
+BSET, SF, ST and TAS). A memory mode has no symbolic result: it reads and writes
+through `m-ea`. The guest's CCR result is not covered (the tiles drop the
+CCR).
+
+## As a guest of the recompiler
+
+The 68000 on x86-64 (`src/isel/m68kx86.lisp`, `src/rec/m68kx86.lisp`, the
+Mega Drive's `src/rec/md.lisp`): the plans of `*m68k-x86-groups*` cover the
+CCR (the 16-bit SR) and are proved by SAT (`isel_m68kx86`). An instruction
+with a general operand has plans in its register modes; in a memory mode
+no guard holds (`rec-native-p`), so the block ends there and the
+interpreter runs it with its extension words and bus cycles.
+`rec_m68000_md` runs the same programs interpreted and recompiled.
 
 ## Regenerating gen/
 

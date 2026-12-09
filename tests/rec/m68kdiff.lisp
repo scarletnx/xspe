@@ -5,13 +5,19 @@
 ;;;; machine (src/sys/md) with *REC-ENABLED* = 0 (interpreter) and 1
 ;;;; (recompiler), from the same initial state, and verifies identical
 ;;;; D0-D7, A0-A7, USP, ISP, SR, PC, EXC, STOP, *NOW*, *INSNS* and Work RAM.
-;;;; Includes all 9 native instructions (NOP, MOVEQ, EXT.W, EXT.L, SWAP,
+;;;; Includes the 9 register instructions (NOP, MOVEQ, EXT.W, EXT.L, SWAP,
 ;;;; EXG D/D, EXG A/A, EXG D/A, BRA.S), mixed native + fallback sequences
-;;;; (ADD, SUB, MOVE, VDP/RAM accesses), and Work RAM self-modifying code.
+;;;; (ADD, SUB, MOVE, VDP/RAM accesses), and Work RAM self-modifying code;
+;;;; then programs of the instructions with a general operand in a register
+;;;; mode (Dn, An: MOVE, MOVEA, ADD, SUB, ADDA, ADDQ, SUBQ, ADDX, AND, OR,
+;;;; EOR, CMP, CMPA, TST, NEG, NOT, CLR, BTST, BCLR, LSL, LSR, ROL), D0 and
+;;;; aliased registers among them, with the same instructions' memory modes,
+;;;; which no plan takes, between them.
 
 (in-package :rec)
 
 (defconstant +md-diff-nprogs+ 16)
+(defconstant +md-diff-ea-nprogs+ 16)
 (defconstant +md-diff-steps+ 800)
 
 (declaim (type (simple-array u32 (8)) *ref-d* *ref-a*)
@@ -163,6 +169,58 @@
     (diff-write-rom16 a (logior #x6000 (logand (- #x200 (+ a 2)) #xFF))))
   nil)
 
+(defun diff-emit-ea-prog (seed)
+  "fill ROM 0200h..027Eh with instructions whose general operand is a data
+   or address register (each a native plan's register mode), with memory
+   modes of the same instructions between them, and a BRA.S loop back to
+   0200h. Only the odd address registers A1, A3, A5 are written: the even
+   ones stay word-aligned Work RAM addresses for the memory modes"
+  (declare (type u32 seed))
+  (diff-setup-base)
+  (setq *diff-seed* seed)
+  (let ((a #x200))
+    (declare (type u32 a))
+    (dotimes (i 48)
+      (let* ((k (diff-rand 28))
+             (rx (diff-rand 8))
+             (ry (diff-rand 8))
+             (ax (+ 1 (* 2 (diff-rand 3))))
+             (x (ash rx 9))
+             (w (case k
+                  (0 (logior #xD040 x ry))                    ; ADD.W Dy, Dx
+                  (1 (logior #xD088 x ry))                    ; ADD.L Ay, Dx
+                  (2 (logior #x9048 x ry))                    ; SUB.W Ay, Dx
+                  (3 (logior #xD1C0 (ash ax 9) ry))           ; ADDA.L Dy, Ax
+                  (4 (logior #x3048 (ash ax 9) ry))           ; MOVEA.W Ay, Ax
+                  (5 (logior #x2040 (ash ax 9) ry))           ; MOVEA.L Dy, Ax
+                  (6 (logior #x2000 x ry))                    ; MOVE.L Dy, Dx
+                  (7 (logior #x3008 x ry))                    ; MOVE.W Ay, Dx
+                  (8 (logior #x1000 x ry))                    ; MOVE.B Dy, Dx
+                  (9 (logior #xB080 x ry))                    ; CMP.L Dy, Dx
+                  (10 (logior #xB1C0 x ry))                   ; CMPA.L Dy, Ax
+                  (11 (logior #x4A40 ry))                     ; TST.W Dy
+                  (12 (logior #x4400 ry))                     ; NEG.B Dy
+                  (13 (logior #x4680 ry))                     ; NOT.L Dy
+                  (14 (logior #x4240 ry))                     ; CLR.W Dy
+                  (15 (logior #xC080 x ry))                   ; AND.L Dy, Dx
+                  (16 (logior #x8040 x ry))                   ; OR.W Dy, Dx
+                  (17 (logior #xB100 x ry))                   ; EOR.B Dx, Dy
+                  (18 (logior #xE188 x ry))                   ; LSL.L #q, Dy (q 0 is 8)
+                  (19 (logior #xE088 x ry))                   ; LSR.L #q, Dy
+                  (20 (logior #xE198 x ry))                   ; ROL.L #q, Dy
+                  (21 (logior #xD180 x ry))                   ; ADDX.L Dy, Dx
+                  (22 (logior #x0100 x ry))                   ; BTST Dx, Dy
+                  (23 (logior #x0180 x ry))                   ; BCLR Dx, Dy
+                  (24 (logior #x5180 x ry))                   ; SUBQ.L #q, Dy
+                  (25 (logior #x5088 x ax))                   ; ADDQ.L #q, Ax
+                  (26 (logior #xD050 x (logand ry 6)))        ; ADD.W (Ay), Dx (memory: fallback)
+                  (t (logior #x3080 (ash (logand rx 6) 9) ry))))) ; MOVE.W Dy, (Ax) (memory: fallback)
+        (declare (type u32 k rx ry ax x) (type u16 w))
+        (diff-write-rom16 a w)
+        (setq a (+ a 2))))
+    (diff-write-rom16 a (logior #x6000 (logand (- #x200 (+ a 2)) #xFF))))
+  nil)
+
 (declaim (type (simple-array u16 (17)) *selfmod-words*))
 (defparameter *selfmod-words*
   (make-array 17 :element-type '(unsigned-byte 16)
@@ -208,6 +266,25 @@
     (host-write-string " programs, ") (host-write-udec *diff-fails*)
     (host-write-string " failures, wram resets ") (host-write-udec *rec-code-resets*)
     (host-newline)
+    ;; the register-mode programs: their instructions run native, the memory modes between them do not
+    (let ((fails *diff-fails*) (ea-native 0))
+      (declare (type u32 fails) (type u64 ea-native))
+      (dotimes (p +md-diff-ea-nprogs+)
+        (let ((seed (+ 5000 (* p 7919))))
+          (declare (type u32 seed))
+          (diff-emit-ea-prog seed)
+          (diff-run-prog 0 (+ seed 1) +md-diff-steps+)
+          (diff-save-ref)
+          (diff-run-prog 1 (+ seed 1) +md-diff-steps+)
+          (diff-compare (+ 100 p))
+          (setq ea-native (+ ea-native (rec-ran-native)))))
+      (host-write-string "m68kdiff: ") (host-write-udec +md-diff-ea-nprogs+)
+      (host-write-string " register-mode programs, ") (host-write-udec (- *diff-fails* fails))
+      (host-write-string " failures, native instructions run ") (host-write-udec ea-native)
+      (host-newline)
+      (when (= ea-native 0)
+        (host-write-string "FAIL: no register-mode instruction ran native") (host-newline)
+        (return-from main 1)))
     (when (or (/= *diff-fails* 0) (= total-native 0) (= total-blocks 0) (= *rec-code-resets* 0))
       (host-write-string "FAIL") (host-newline)
       (return-from main 1))

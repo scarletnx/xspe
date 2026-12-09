@@ -6,12 +6,14 @@
 ;;;; loaded after this). Emitters come from the SAT-proved isel plans
 ;;;; (src/isel/m68kx86.lisp, M68K-X86-TILINGS).
 ;;;;
-;;;; Every native instruction in M68K-X86-TILINGS is a single-word (2-byte)
-;;;; register or short-branch instruction with no data bus access. Any
-;;;; instruction without a native plan ends its block after running through
-;;;; the interpreter entry (REC-STEP), so variable-length extension words
-;;;; and effective-address bus accesses are always handled with exact
-;;;; semantics and exact bus-cycle timing.
+;;;; Every native plan in M68K-X86-TILINGS is of a single-word (2-byte)
+;;;; instruction with no data bus access: a register or short-branch
+;;;; instruction, or one with a general operand in a register mode (Dn,
+;;;; An), its plans guarded by the mode. An instruction that no plan takes
+;;;; (REC-NATIVE-P: none, or no guard holds, as for a memory mode) ends its
+;;;; block after running through the interpreter entry (REC-STEP), so
+;;;; variable-length extension words and effective-address bus accesses
+;;;; are always handled with exact semantics and exact bus-cycle timing.
 
 (in-package :rec)
 
@@ -19,28 +21,15 @@
   (use-package :isa.m68k :rec))
 
 (define-rec-emitters :m68k :isa isa.m68k::m68000 :prefix rec
-  :decode isa.m68k::m68000-decode :plans (m68k-x86-tilings))
+  :decode isa.m68k::m68000-decode :plans (m68k-x86-tilings) :native-p t)
 
 (defmacro define-m68k-block-preds ()
-  (let* ((covered (rec-covered-names))
-         (native-idxs (loop for name in covered
-                            for insn = (find-insn 'isa.m68k::m68000 name)
-                            when insn collect (insn-index insn)))
-         (branch-idx (insn-index (find-insn 'isa.m68k::m68000 'isa.m68k::bras.rel))))
-    `(progn
-       (defun rec-native-idx-p (idx)
-         "is decoded instruction index IDX one of the native 2-byte plans?"
-         (declare (type u32 idx))
-         (case idx
-           (,native-idxs t)
-           (t nil)))
-       (defun rec-ends-block-p (insn)
-         "true when INSN ends a block: any non-native instruction (which may
-          have extension words or bus accesses) or a native branch (BRA.S)"
-         (declare (type u32 insn))
-         (let ((idx (isa.m68k::m68000-decode insn)))
-           (declare (type u32 idx))
-           (or (= idx ,branch-idx) (not (rec-native-idx-p idx))))))))
+  (let ((branch-idx (insn-index (find-insn 'isa.m68k::m68000 'isa.m68k::bras.rel))))
+    `(defun rec-ends-block-p (insn)
+       "true when INSN ends a block: one that no plan takes (which may have
+        extension words or bus accesses) or a native branch (BRA.S)"
+       (declare (type u32 insn))
+       (or (= (isa.m68k::m68000-decode insn) ,branch-idx) (not (rec-native-p insn))))))
 
 (define-m68k-block-preds)
 
