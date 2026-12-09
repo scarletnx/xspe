@@ -216,6 +216,32 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvx64plans})
     endif()
+    # grv's plans on the Adreno's ir3 (src/isel/grvrules.lisp, cmake/grvadreno.lisp), the same way, after grvadreno.lisp:
+    # searched with the model's own files (the kit's src/isa/adreno ones)
+    if(XSPE_GPU STREQUAL "adreno")
+        set(kit_grvadrenoplans ${XSPE_GEN_DIR}/grvadrenopl.lisp)
+        set(kit_adreno_files)
+        foreach(f ${kit_lisp})
+            if(f MATCHES "/src/isa/adreno/")
+                list(APPEND kit_adreno_files ${f})
+            endif()
+        endforeach()
+        set(kit_grvadrenoplans_in ${XSPE_CORE} ${kit_adreno_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+        add_custom_command(OUTPUT ${kit_grvadrenoplans}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvadrenoplans_in}"
+                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp -DOUT=${kit_grvadrenoplans}
+                ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            DEPENDS ctil ${kit_grvadrenoplans_in} ${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            COMMENT "isel: grv's plans on the Adreno's ir3"
+            VERBATIM)
+        list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp at)
+        if(at LESS 0)
+            message(FATAL_ERROR "kit.cmake: no src/isel/grvadreno.lisp in XSPE_LISP")
+        endif()
+        math(EXPR at "${at} + 1")
+        list(INSERT kit_lisp ${at} ${kit_grvadrenoplans})
+    endif()
     # the PPU -> IA-32 plans (src/isel/ppci386.lisp), the same way: searched with what the kit
     # loads up to that file
     if("ppci386" IN_LIST xspe_isel_host_pairs)

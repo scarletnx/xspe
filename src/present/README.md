@@ -362,6 +362,30 @@ Nothing is shown through the GPU: no mode setting, no scanout buffer, no dma-buf
 with `--headless` the screen resolute opens no window and no connection to the display server. The
 context has the priority LOW, and every wait has a timeout of one second.
 
+## On an Adreno (`-DXSPE_GPU=adreno`: the software path, `a8raster.lisp`)
+
+The software path takes the state, shades the vertices and assembles the triangles as on the CPU; where the draw is
+one the Adreno takes, `a8raster.lisp` draws those triangles through KGSL (`src/isa/adreno/draw.lisp`) in place of
+the CPU's tiles (`present-sw-gpu-draw`). It knows no machine: the surfaces are the software path's, mirrored in GPU
+memory (RGBA8 copies of the 8-bit colour formats, D32 depth buffers) and brought back whenever the CPU reads or writes
+them (`present-sw-gpu-sync`: its tiles, a clear, a write-back, a flip, a pixel asked); the draw's state (depth,
+blending, viewport, scissor) is the software path's; the textures are its units' texels (`sw-texel`: every format it
+reads) uploaded as RGBA8 with their samplers (`src/isa/adreno/tex.lisp`). What it does not take (each reason counted in
+the closing summary) the CPU draws.
+
+A machine joins with its pair (the PS3's: `src/sys/ps3/presenta8.lisp`), four hooks:
+
+| Hook | What it gives |
+|---|---|
+| `present-a8-fragment-hash` | the draw's fragment program's identity (0: none, the CPU draws) |
+| `present-a8-fragment-compile` | that program as a grv graph lowered by `grvadreno-compile-fs`, its inputs placed by `*ad-inloc*` at the draw's varyings |
+| `present-a8-constants` | the program's constant words (`*ad-cb-src*`'s keys), made once a draw |
+| `present-a8-varying` | the software varying at each of the draw's 15 varying slots |
+
+A machine whose shading is fixed function builds the graph from its state (as `sxgrv.lisp` builds SX's forms); the
+graph, its kinds and the rest are shared with the CPU's lanes (`presentswgrv.lisp`), so a pair's table of inputs (the
+PS3's `ps3sw-attr-varying`) serves every path.
+
 ## Tests (`tests/present`)
 
 | Test | What |

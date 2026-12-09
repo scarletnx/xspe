@@ -79,15 +79,17 @@ set(XSPE_PRESENT_AM
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp)
-# on an Adreno (XSPE_GPU=adreno): the software rasterizer's lists, the pictures shown through KGSL by the 2D engine into
-# the window's scanout buffers (a8hosts.lisp in vdhosts.lisp's place)
+# on an Adreno (XSPE_GPU=adreno): the software rasterizer's vertices and triangles, drawn by the Adreno where it takes
+# them (a8raster.lisp), the pictures shown through KGSL by the 2D engine into the window's scanout buffers (a8hosts.lisp
+# in vdhosts.lisp's place)
 set(XSPE_PRESENT_A8
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a8hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/a8raster.lisp)
 # on the CPU (XSPE_GPU=sw): the software rasterizer over the abstract state (swraster.lisp), the machine's
 # programs on core's shading machine (swshade.lisp), block-compressed texels by core's decoders (bc.lisp), pictures
 # to the platform's screen (vdhosts.lisp's)

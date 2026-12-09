@@ -121,6 +121,16 @@
         (setf (present:sw-vs-out w slot c) (bits-f32 (aref (sh-out sh) (+ (* 4 slot) c)))))))
   nil)
 
+;; the fragment program's input attributes from the rasterizer's varyings, one table for every path that runs the
+;; program (FP-RUN here, the CPU's lanes in presentswgrv.lisp, the Adreno in presenta8.lisp): attribute ATTR's varying,
+;; BACK 1 on a back face of a two-sided draw (COL0 and COL1 then varyings 2 and 3); 255 for an attribute the
+;; rasterizer does not interpolate (0 the window position, 14 the facing: each path gives those itself)
+(defun ps3sw-attr-varying (attr back)
+  (declare (type u32 attr back))
+  (case attr
+    (1 (if (= back 1) 2 0)) (2 (if (= back 1) 3 1)) (3 4) (4 6) (5 7) (6 8) (7 9) (8 10) (9 11) (10 12) (11 13) (12 14)
+    (13 5) (otherwise 255)))
+
 (defmacro ps3sw-in-from (w sh attr varying)
   `(dotimes (c 4)
      (setf (aref (sh-in ,sh) (+ (* 4 ,attr) c)) (f32-bits (present:sw-fs-in ,w ,varying c)))))
@@ -138,13 +148,9 @@
     (shade-reset sh)
     (setf (aref (sh-in sh) 0) (f32-bits (present:sw-fs-x w)) (aref (sh-in sh) 1) (f32-bits (present:sw-fs-y w))
           (aref (sh-in sh) 2) (f32-bits (present:sw-fs-z w)) (aref (sh-in sh) 3) (f32-bits (present:sw-fs-w w)))
-    (if (and (= *ps3sw-two-side* 1) (= back 1))
-        (progn (ps3sw-in-from w sh 1 2) (ps3sw-in-from w sh 2 3))
-        (progn (ps3sw-in-from w sh 1 0) (ps3sw-in-from w sh 2 1)))
-    (ps3sw-in-from w sh 3 4)
-    (dotimes (t8 8) (ps3sw-in-from w sh (+ 4 t8) (+ 6 t8)))
-    (ps3sw-in-from w sh 12 14)
-    (ps3sw-in-from w sh 13 5)
+    (let ((b (if (and (= *ps3sw-two-side* 1) (= back 1)) 1 0)))
+      (declare (type u32 b))
+      (loop for a from 1 to 13 do (ps3sw-in-from w sh a (ps3sw-attr-varying a b))))
     (let ((f (if (= back 1) #xBF800000 #x3F800000)))
       (dotimes (c 4) (setf (aref (sh-in sh) (+ 56 c)) f)))
     ;; 65536 steps: the interpreter's own guard against a program that does not end. The compiled path
@@ -238,7 +244,8 @@
   "the pair's counts, when the presenter closes"
   (host-write-string "present: RSX on the CPU: flips ") (host-write-udec *ps3sw-flips*)
   (host-write-string ", shown from guest memory ") (host-write-udec *ps3sw-shown-guest*)
-  (host-newline))
+  (host-newline)
+  (present::present-sw-gpu-summary))
 
 (defun ps3-present-forget-uploads ()
   "a state was loaded: the rasterizer keeps no copy of guest memory"
