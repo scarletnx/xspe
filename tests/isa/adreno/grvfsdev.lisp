@@ -112,7 +112,7 @@
                                              (aref iova 1) vs-n (+ (aref iova 1) +gfd-fs+) (+ ninstr 64)
                                              isel::*ad-footprint* (max 2 (+ isel::*ad-stack* 1)) isel::*ad-full-quad*
                                              isel::+ad-fs-out+ *gfd-consts* (+ isel::+ad-cb-base+ isel::*ad-cb-n*) 1
-                                             (aref iova 5) isa.adreno::*adr-no-zb*))))
+                                             (aref iova 5) isa.adreno::*adr-no-st*))))
       (declare (type u32 at end))
       (if (and (/= end 0) (= (isa.adreno::kmd-submit k 0 end) 1) (= (isa.adreno::kmd-wait k 2000) 1)) 1 0))))
 

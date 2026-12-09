@@ -541,10 +541,12 @@ submits the stream's first N dwords alone (the bisection that found the draw pac
 64 x 64, 300 x 200 and 1280 x 720, directly and through the 2D copy, no GPU fault. The a830's draw is the same
 code; its device run waits for the F8.
 
-The depth buffer and blending (`adreno-draw`'s ZB, a vector of 8 words, 0 for neither): `adreno_draw_a610` holds the
-12 registers to turnip's zblend capture; `drawzrun [W [H]]` chains four target-wide quads in one submit (a clear at
-z = 1 with ALWAYS, one drawn with LESS, one hidden behind it, one blended at alpha 1/2) and checks every pixel. On the
-M3: every pixel at 64 x 64, 300 x 200, 1280 x 720 and 33 x 17. The a830's registers wait for its capture on the F8.
+The draw's state (`adreno-draw`'s ST, a vector of 16 words, all 0 for no depth buffer, no blending, the whole target):
+a D32 depth buffer, target 0's blending, the viewport (Vulkan's offsets and scales) and the scissor. `adreno_draw_a610`
+holds the depth and blending registers to turnip's zblend capture; `drawzrun [W [H]]` chains five target-wide quads in
+one submit (a clear at z = 1 with ALWAYS, one drawn with LESS, one hidden behind it, one blended at alpha 1/2, one in
+a scissor of the left half through a given viewport) and checks every pixel. On the M3: every pixel at 64 x 64,
+300 x 200, 1280 x 720 and 33 x 17. The a830's registers wait for its capture on the F8.
 
 ## grv's fragment stage
 
