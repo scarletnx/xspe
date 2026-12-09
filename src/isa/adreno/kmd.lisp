@@ -433,6 +433,28 @@ why. KGSL only: msm's PRIME import is not described yet"
                             (kmd-nbos k) (1+ i))
                       i))))))
 
+(defun kmd-free-from (k first)
+  "the imported buffers from number FIRST on given back (KGSL's GPUMEM_FREE_ID by their ids), their numbers free
+   again for the next imports -> 1, or 0 and why. Imports only: they are not mapped. KGSL only, as the import"
+  (declare (type kmd k) (type (unsigned-byte 32) first))
+  (when (/= (kmd-kind k) +kmd-kgsl+)
+    (host-write-string "adreno: a buffer's free is KGSL's only for now") (host-newline)
+    (return-from kmd-free-from 0))
+  (let ((n (kmd-nbos k)))
+    (declare (type (unsigned-byte 32) n))
+    (when (< first n)
+      (dotimes (j (- n first))
+        (let ((i (+ first j)) (rc 0))
+          (declare (type (unsigned-byte 32) i) (type (signed-byte 32) rc))
+          (host-adreno-arg-clear)
+          (kmd-put 0 "kgsl_gpumem_free_id" "id" (aref (kmd-handle k) i))
+          (setq rc (host-adreno-ioctl (kmd-fd k) (kmd-ioctl "IOCTL_KGSL_GPUMEM_FREE_ID")))
+          (when (< rc 0)
+            (kmd-say-failed "an imported buffer's free" (- rc))
+            (return-from kmd-free-from 0))))
+      (setf (kmd-nbos k) (ldb (byte 8 0) first))))
+  1)
+
 (defun kmd-fence-fd (k)
   "the last submission's timestamp as a sync file (KGSL_TIMESTAMP_EVENT_FENCE): its fd, or -1 and why"
   (declare (type kmd k))
