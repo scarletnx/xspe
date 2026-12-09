@@ -74,6 +74,13 @@ lv2: sys_get_random_number answers a SplitMix64 sequence seeded with the guest's
 ok random: no bytes
 ok random: 20 bytes
 ok random: 4096 bytes, the sequence goes on
+ok ss random: 8 bytes
+lv2: sys_ss_random_number_generator of 268435457 bytes, past its 268435456: 80010501
+ok ss random: past 0x10000000 bytes
+ok ss random: no buffer
+ok ss random: package 1 is a root process's
+lv2: sys_ss_random_number_generator of package 0000000000000003, none of 1 and 2: 80010500
+ok ss random: package 3 is refused
 ok two heaps
 ok malloc and memalign
 lv2: _sys_heap_free of 01000000 (heap 1): no block starts there; nothing is freed

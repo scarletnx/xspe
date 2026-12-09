@@ -185,6 +185,19 @@
   (call cpu px (nid "sys_get_random_number") buf 4096)
   (check "random: 4096 bytes, the sequence goes on" (list (r3 cpu) (hexs (mem-read 32 buf))) (list cell_ok "EC814C72")))
 
+;;; sys_ss_random_number_generator (865): package 2 fills from the same sequence; 0x10000000 bytes at most;
+;;; package 1 is a root process's (CELL_ENOSYS for a game); another package is refused
+(let ((cpu (make-cpu)) (buf (+ *m* #xA00)))
+  (guest-fill buf 64 #x55)
+  (setq *random-state* 0)
+  (check "ss random: 8 bytes" (list (call-lv2 "sys_ss_random_number_generator" cpu 2 buf 8)
+                                    (hexs (mem-read 32 buf)) (hexs (mem-read 32 (+ buf 4))) (mem-read 8 (+ buf 8)))
+         (list cell_ok "AFCD1D7B" "39A820E2" #x55))
+  (check "ss random: past 0x10000000 bytes" (call-lv2 "sys_ss_random_number_generator" cpu 2 buf #x10000001) #x80010501)
+  (check "ss random: no buffer" (call-lv2 "sys_ss_random_number_generator" cpu 2 0 8) #x80010509)
+  (check "ss random: package 1 is a root process's" (call-lv2 "sys_ss_random_number_generator" cpu 1 buf 8) cell_enosys)
+  (check "ss random: package 3 is refused" (call-lv2 "sys_ss_random_number_generator" cpu 3 buf 8) #x80010500))
+
 ;;; the heap functions: ids from 1, blocks of the main region (here from #x01000000), memalign at 64 KiB
 ;;; at least, a freed block's place given again, no room said and answered 0
 (let ((cpu (make-cpu)) (px (hle-module "sysPrxForUser")))

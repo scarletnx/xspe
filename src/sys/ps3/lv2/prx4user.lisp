@@ -450,18 +450,26 @@
     (declare (type (unsigned-byte 64) z))
     (logxor z (ash z -31))))
 
+(defun random-fill (addr size who)
+  "SIZE bytes of the sequence at ADDR, seeded at the first call of either generator; WHO names it in the
+   line said once: 0 sys_get_random_number, 1 sys_ss_random_number_generator (proc.lisp)"
+  (declare (type (unsigned-byte 32) addr who) (type (unsigned-byte 64) size))
+  (when (= *random-seeded* 0)
+    (setq *random-seeded* 1 *random-state* (wrap 64 (+ *clock-epoch* (clock-now))))
+    (if (= who 0)
+        (lib:say 0 "lv2: sys_get_random_number answers a SplitMix64 sequence seeded with the guest's date "
+                 (udec *random-state*) " us (no console's generator to read)")
+        (lib:say 0 "lv2: sys_ss_random_number_generator answers a SplitMix64 sequence seeded with the guest's date "
+                 (udec *random-state*) " us (no console's generator to read)")))
+  (let ((word 0))
+    (declare (type (unsigned-byte 64) word))
+    (dotimes (i size)
+      (when (= (logand i 7) 0) (setq word (random-next)))
+      (mem-write 8 (+ addr i) (ldb (byte 8 0) (ash word (- (* 8 (logand i 7)))))))))
+
 (defhle "sysPrxForUser" "sys_get_random_number" ((addr u32) (size u64))
   (cond ((> size random-number-max-size) cell_einval)
-        (t (when (= *random-seeded* 0)
-             (setq *random-seeded* 1 *random-state* (wrap 64 (+ *clock-epoch* (clock-now))))
-             (lib:say 0 "lv2: sys_get_random_number answers a SplitMix64 sequence seeded with the guest's date "
-                      (udec *random-state*) " us (no console's generator to read)"))
-           (let ((word 0))
-             (declare (type (unsigned-byte 64) word))
-             (dotimes (i size)
-               (when (= (logand i 7) 0) (setq word (random-next)))
-               (mem-write 8 (+ addr i) (ldb (byte 8 0) (ash word (- (* 8 (logand i 7))))))))
-           cell_ok)))
+        (t (random-fill addr size 0) cell_ok)))
 
 ;;; ---- the heap functions ---------------------------------------------------------------------------
 ;;;; As RPCS3 has them (Modules/sys_heap.cpp [RPCS3], facts only): a heap is an id (1 to 1023) whose

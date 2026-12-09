@@ -123,6 +123,27 @@
                     ", none of 1, 2 and 3: 8001051D")
            ss-error-package)))
 
+;; sys_ss_random_number_generator: package 2 fills SIZE bytes at BUF from LV2's generator (the same
+;; sequence as sys_get_random_number's, prx4user.lisp), 0x10000000 at most; package 1 is a root process's,
+;; CELL_ENOSYS for a game; any other package is SYS_SS_RNG_ERROR_INVALID_PKG ([RPCS3] lv2/sys_ss.cpp and
+;; sys_ss.h, facts only).
+(defconstant ss-rng-error-invalid-pkg #x80010500)
+(defconstant ss-rng-error-enomem #x80010501)
+(defconstant ss-rng-error-efault #x80010509)
+(defconstant ss-rng-max #x10000000)
+
+(deflv2 865 "sys_ss_random_number_generator" ((pkg u64) (buf u32) (size u64))
+  (cond ((= pkg 2)
+         (cond ((> size ss-rng-max)
+                (lib:say 1 "lv2: sys_ss_random_number_generator of " (udec size) " bytes, past its "
+                         (udec ss-rng-max) ": 80010501")
+                ss-rng-error-enomem)
+               ((and (= buf 0) (> size 0)) ss-rng-error-efault)
+               (t (random-fill buf size 1) cell_ok)))
+        ((= pkg 1) cell_enosys)
+        (t (lib:say 1 "lv2: sys_ss_random_number_generator of package " (hex pkg 16) ", none of 1 and 2: 80010500")
+           ss-rng-error-invalid-pkg)))
+
 ;; 64 bytes: 0, then the TITLE_ID of the game's PARAM.SFO; a process
 ;; started without one (from /app_home) has none to give
 (defconstant process-paramsfo-size #x40)
