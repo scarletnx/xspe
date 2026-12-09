@@ -35,6 +35,7 @@ vitof0 (2^31-1 truncated)          41800000 C2000000 4EFFFFFF 3F800000
 vitof15 w: 2^-15                   38000000
 vclipw: +x -y                      00000009
 vclipw: shifted                    00000249
+vclipw dest xyz, then xyzw         00000249
 vopmula ACC                        41400000 41400000 40A00000
 vopmsub: the cross product         C0400000 40C00000 C0400000
 viaddi vi1 = 0 + -1                0000FFFF

@@ -76,6 +76,11 @@
     (setf (aref (mips-cop2c cpu) 18) 0)
     (run 'vclipw.xyz :fs 10 :ft 10) (want "vclipw: +x -y" (c2 18) #b001001)
     (run 'vclipw.xyz :fs 10 :ft 10) (want "vclipw: shifted" (c2 18) #b001001001001)
+    ;; dest is not decoded ([PCSX2] R5900OpcodeTables.cpp): binutils' xyz (1110), and 1111 as a game has it
+    (setf (aref (mips-cop2c cpu) 18) 0)
+    (r5900-execute cpu (logior (isa-encode 'r5900 'vclipw.xyz :fs 10 :ft 10) (ash #b1110 21)))
+    (r5900-execute cpu (logior (isa-encode 'r5900 'vclipw.xyz :fs 10 :ft 10) (ash #b1111 21)))
+    (want "vclipw dest xyz, then xyzw" (c2 18) #b001001001001)
     ;; outer product: (1 2 3) x (4 5 6) = (-3 6 -3)
     (setv 11 #x40800000 #x40A00000 #x40C00000 0)
     (run 'vopmula.xyz :fs 1 :ft 11) (want "vopmula ACC" (subseq (acc) 0 3) '(#x41400000 #x41400000 #x40A00000))
