@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* tools/xcc's addresses with an offset (lower.c, addr_off): a member's offset and a constant index taken by
- * the load or store itself, below and above the address and past 16 bits; members of members, of arrays and
- * through pointers, assigned, compound-assigned and incremented; an aggregate member's address. check(k) is
- * one answer each (driver.c). */
+/* tools/xcc's addresses with an offset and its folded constants (lower.c, addr_off and gen): a member's
+ * offset and a constant index taken by the load or store itself, below and above the address and past 16
+ * bits; members of members, of arrays and through pointers, assigned, compound-assigned and incremented; an
+ * aggregate member's address; integer constant expressions of every operator, signed and unsigned, wide and
+ * narrow. check(k) is one answer each (driver.c). */
 #include <stdint.h>
 
 struct inner {
@@ -59,7 +60,7 @@ middle(struct outer *o)
 	return m->half + t[2];
 }
 
-const int ncheck = 6;
+const int ncheck = 10;
 
 uint64_t
 check(int k)
@@ -79,6 +80,10 @@ check(int k)
 		g_arr[7] = -9;
 		g_arr[0] += g_arr[7];
 		return (uint64_t)g_arr[0];
+	case 6: return (uint64_t)(-1 + (int64_t)~0u + (3 << 4) + (100 / 7) + (-100 % 7) + (1 ? 2 : 3));
+	case 7: return (uint64_t)(unsigned char)300 + (uint64_t)(signed char)200 * 1000 + (uint64_t)(uint16_t)-1;
+	case 8: return (uint64_t)((5 > 3) + (2 >= 9) * 10 + (0u - 1 > 1) * 100 + (-1 < 0u) * 1000 + !7 + (4 && 0) + (0 || 3));
+	case 9: return (uint64_t)((int64_t)-8 >> 1) ^ (0xffffffffffffffffull >> 60) ^ (uint64_t)(-8 >> 1);
 	}
 	return 0;
 }

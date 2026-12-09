@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# xcc's folding in its listing (tools/xcc/lower.c, addr_off): fold_list.c's loads and stores take a constant
-# index or a member's offset as their own.
+# xcc's folding in its listing (tools/xcc/lower.c, addr_off and gen): fold_list.c's loads and stores take a
+# constant index or a member's offset as their own, and a constant expression is one li.
 # cmake -DXCC=... -DSRC=<tests/xcc> -P fold.cmake
 execute_process(COMMAND ${XCC} --bitcode ${SRC}/fold_list.c OUTPUT_VARIABLE out ERROR_VARIABLE err
     RESULT_VARIABLE rc)
@@ -19,6 +19,12 @@ foreach(case "back|ld64 r[0-9]+, -8\\(r[0-9]+\\)" "far|ld32 r[0-9]+, 32000\\(r[0
         string(APPEND bad "${fn} has no word like '${want}':\n${body}\n")
     endif()
 endforeach()
+string(REGEX MATCH "\nminus_one:\n[^:]*" body "\n${out}")
+string(REGEX MATCHALL " (li|lih|sub(32|64)) " words "${body}")
+list(LENGTH words n)
+if(NOT n EQUAL 1)
+    string(APPEND bad "minus_one works -1 out in ${n} words, not one li:\n${body}\n")
+endif()
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()

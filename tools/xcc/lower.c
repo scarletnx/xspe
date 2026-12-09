@@ -3055,9 +3055,17 @@ gen(uint32_t n, int d)
 {
 	uint32_t t = A_.ty[n], a = A_.a[n], b = A_.b[n], l1, l2, tr;
 	int k = A_.kind[n], w, sg;
-	int64_t off;
+	int64_t off, kv;
 
 	deep(d);
+	/* an integer constant expression: its value, not the words that work it out */
+	if ((k == CA_BIN || k == CA_NEG || k == CA_BNOT || k == CA_LNOT || k == CA_CAST || k == CA_PLUS ||
+	    k == CA_COND || k == CA_LAND || k == CA_LOR) && ct_is_int(ct_unqual(t)) && !isbool(t) &&
+	    cf_const_int(L.u, n, &kv)) {
+		w = need(t, NULL, "a constant");
+		konst(R(d), w == 3 ? (uint64_t)kv : (uint64_t)kv & ((1ull << (8 << w)) - 1));
+		return;
+	}
 	switch (k) {
 	case CA_NUM: case CA_CHARLIT:
 		w = need(t, NULL, "a constant");

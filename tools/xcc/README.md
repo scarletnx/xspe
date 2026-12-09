@@ -135,7 +135,9 @@ expressions still copy the value to an expression register first.
 
 A load or a store takes a member's offset and a constant index (-32768 to
 32767 bytes in all) as its own offset, so `p->x` and `a[-1]` are one word,
-and a larger one is added first (`xcc_fold_listing`).
+and a larger one is added first. An integer constant expression is one
+constant (`li`, then `lih` past 32 bits), however C writes it (`-1`, `1 << 4`,
+`(unsigned char)300`) (`xcc_fold_listing`).
 `--frame` keeps each object in the frame.
 
 A conversion is `zext` (to a narrower type) or `sext` (from a signed type to
