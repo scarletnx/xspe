@@ -219,6 +219,20 @@
                                (restore env after-a)
                                (push (path-guard path tv) *static-guards*)
                                (return-from sx (values a wa))))))
+                    ;; a rare path (*SX-RARE-TRAPS*): a branch of a test on data that writes a slot the other
+                    ;; branch does not (the CDC 6600's exit conditions, kept only where an address is out of
+                    ;; range or an operand infinite) is the interpreter's, a trap condition, and the instruction
+                    ;; is the other branch
+                    (when (and *sx-rare-traps* (not static))
+                      (let ((ra (sx-lone-slot-writes wa wb w1)) (rb (sx-lone-slot-writes wb wa w1)))
+                        (cond ((and ra (not rb))
+                               (return-from sx (values b (cons (cons (list :effect 'trap-cond) (list 'trap-cond tv))
+                                                               wb))))
+                              ((and rb (not ra))
+                               (restore env after-a)
+                               (return-from sx (values a (cons (cons (list :effect 'trap-cond)
+                                                                     (list 'trap-cond `(not ,tv)))
+                                                               wa)))))))
                     ;; variables: equal in both branches, or chosen by the test
                     (loop for cell in env for x in after-a
                           unless (equal (car (cdr cell)) (cdr x))
@@ -316,6 +330,22 @@
                                         w))))))
              (push (cons (list :effect (car form)) call) w))
            (values call w))))))
+
+  (defvar *sx-rare-traps* nil
+    "with it (SYMEXEC-TRAPS), a branch of a test on data that writes a slot the other does not is a trap
+     condition (SX-LONE-SLOT-WRITES): what a rare path keeps beside the result is the interpreter's")
+
+  (defun sx-writes-after (w base)
+    "the writes W made after BASE (W is BASE with them pushed on)"
+    (loop for tail on w until (eq tail base) collect (car tail)))
+
+  (defun sx-lone-slot-writes (wa wb base)
+    "the slots ((:place (:slot s))) WA writes after BASE that WB does not"
+    (let ((nb (sx-writes-after wb base)))
+      (loop for p in (sx-writes-after wa base)
+            when (and (consp (car p)) (eq (caar p) :place) (consp (second (car p))) (eq (car (second (car p))) :slot)
+                      (not (assoc (car p) nb :test #'equal)))
+              collect (car p))))
 
   (defvar *trap-place* nil
     "a place form, or nil. With one, SYMEXEC reads (if TEST (raise ...) ELSE)
@@ -586,7 +616,7 @@
   (defun symexec-traps (forms)
     "what the canonical FORMS write when no trap condition holds (SYMEXEC of
      SPLIT-TRAPS), latest first, and their trap conditions in order"
-    (let ((w (symexec (split-traps forms))))
+    (let ((w (let ((*sx-rare-traps* t)) (symexec (split-traps forms)))))
       (values (remove-if (lambda (x) (equal (car x) '(:effect trap-cond))) w)
               (loop for x in (reverse w)
                     when (equal (car x) '(:effect trap-cond))
