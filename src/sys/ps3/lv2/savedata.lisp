@@ -7,7 +7,9 @@
 ;;;; SAVEDATA_LIST_PARAM, ATTRIBUTE, PARENTAL_LEVEL, CATEGORY "SD").
 ;;;;
 ;;;; An operation is a dialogue with the game's callbacks: funcList (list
-;;;; operations) sees the saves matching the game's prefixes, funcStat sees
+;;;; operations) sees the saves matching the game's prefixes, or funcFixed
+;;;; (the fixed and list-auto operations) sees them and names the save itself
+;;;; in fixedSet, which no dialog confirms; funcStat sees
 ;;;; the chosen save and may set its parameters, funcFile is called until
 ;;;; it finishes, each time naming one file to read, write or delete;
 ;;;; funcDone ends a delete. Each callback is a guest call: the HLE function
@@ -72,9 +74,27 @@
 ;; the operations (the PS3's numbering)
 (defconstant sd-op-auto-save 0)
 (defconstant sd-op-auto-load 1)
+(defconstant sd-op-list-auto-save 2)
+(defconstant sd-op-list-auto-load 3)
 (defconstant sd-op-list-save 4)
 (defconstant sd-op-list-load 5)
+(defconstant sd-op-fixed-save 6)
+(defconstant sd-op-fixed-load 7)
 (defconstant sd-op-list-delete 13)
+(defconstant sd-op-fixed-delete 14)
+
+(defun sd-fixed-op-p (op)
+  "the operations whose save funcFixed names"
+  (declare (type (unsigned-byte 32) op))
+  (or (= op sd-op-list-auto-save) (= op sd-op-list-auto-load) (= op sd-op-fixed-save) (= op sd-op-fixed-load)
+      (= op sd-op-fixed-delete)))
+
+(defun sd-delete-op-p (op)
+  (declare (type (unsigned-byte 32) op))
+  (or (= op sd-op-list-delete) (= op sd-op-fixed-delete)))
+
+(defconstant cell_savedata_option_none 0)
+(defconstant cell_savedata_option_noconfirm 1)
 
 ;;; ---- guest structures -------------------------------------------------------------
 
@@ -89,6 +109,7 @@
   (focus-position u32) (focus-dir-name u32) (fixed-list-num u32) (fixed-list u32) (new-data u32)
   (reserved u32))
 (define-guest-struct sd-list-new-data (icon-position u32) (dir-name u32) (icon u32) (reserved u32))
+(define-guest-struct sd-fixed-set (dir-name u32) (new-icon u32) (option u32))
 (define-guest-struct sd-sys-param
   (title u8 128) (sub-title u8 128) (detail u8 1024) (attribute u32) (parental-level u32)
   (list-param u8 8) (reserved u8 256))
@@ -120,6 +141,7 @@
 (defconstant sd-file-get #x0180)
 (defconstant sd-file-set #x0200)
 (defconstant sd-done-get #x0240)
+(defconstant sd-fixed-set #x02C0)
 (defconstant sd-stat-get #x0400)
 (defconstant sd-dirname #x0C00)       ; the chosen directory name, NUL-terminated
 (defconstant sd-name #x0C40)          ; a name being looked at
@@ -137,9 +159,10 @@
 (defconstant sd-stage-stat 2)
 (defconstant sd-stage-file 3)
 (defconstant sd-stage-done 4)
+(defconstant sd-stage-fixed 5)
 
 (declaim (type (unsigned-byte 32) *sd-ctx* *sd-stage* *sd-op* *sd-set-list* *sd-set-buf*
-               *sd-func-list* *sd-func-stat* *sd-func-file* *sd-func-done* *sd-entry-count*
+               *sd-func-list* *sd-func-fixed* *sd-func-stat* *sd-func-file* *sd-func-done* *sd-entry-count*
                *sd-is-new* *sd-userdata-flag* *sd-ret-thunk*)
          (type (unsigned-byte 64) *sd-ret-lr*))
 (defparameter *sd-ctx* 0)
@@ -148,6 +171,7 @@
 (defparameter *sd-set-list* 0)
 (defparameter *sd-set-buf* 0)
 (defparameter *sd-func-list* 0)
+(defparameter *sd-func-fixed* 0)
 (defparameter *sd-func-stat* 0)
 (defparameter *sd-func-file* 0)
 (defparameter *sd-func-done* 0)
@@ -281,6 +305,11 @@
         ((= op sd-op-auto-load) (lib:say-on 0 "the auto load: "))
         ((= op sd-op-list-save) (lib:say-on 0 "the list save: "))
         ((= op sd-op-list-load) (lib:say-on 0 "the list load: "))
+        ((= op sd-op-list-auto-save) (lib:say-on 0 "the list auto save: "))
+        ((= op sd-op-list-auto-load) (lib:say-on 0 "the list auto load: "))
+        ((= op sd-op-fixed-save) (lib:say-on 0 "the fixed save: "))
+        ((= op sd-op-fixed-load) (lib:say-on 0 "the fixed load: "))
+        ((= op sd-op-fixed-delete) (lib:say-on 0 "the fixed delete: "))
         (t (lib:say-on 0 "the list delete: ")))
   nil)
 
@@ -300,8 +329,9 @@
           (1 (lib:say-on 0 "funcList"))
           (2 (lib:say-on 0 "funcStat"))
           (3 (lib:say-on 0 "funcFile"))
+          (5 (lib:say-on 0 "funcFixed"))
           (t (lib:say-on 0 "funcDone")))
-        (if (= *sd-stage* sd-stage-stat)
+        (if (or (= *sd-stage* sd-stage-stat) (= *sd-stage* sd-stage-fixed))
             (lib:say 0 " answered " (dec code) ", none of 0 (OK_NEXT), 1 (OK_LAST) and the errors -1 to -5: "
                      "CELL_SAVEDATA_ERROR_PARAM")
             (lib:say 0 " answered " (dec code) ", none of 0 to 2 (OK_NEXT, OK_LAST, OK_LAST_NOCONFIRM) and the "
@@ -737,6 +767,34 @@
                                 (guest-ref sd-set-buf buf-size *sd-set-buf*) 0))
                   (sd-stat cpu))))))))))
 
+;; funcFixed names the save in fixedSet: OK_LAST ends the operation with CELL_OK (OK_LAST_NOCONFIRM is no
+;; answer of it), a name that is none is refused, option NONE would ask the user to confirm and is taken as
+;; a yes (no dialog), NOCONFIRM goes on; a delete then deletes and calls funcDone, the others go to funcStat
+;; ([RPCS3] cellSaveData.cpp, savedata_op's funcFixed; facts only).
+(defun sd-after-fixed (cpu)
+  (declare (type ppu cpu))
+  (let* ((r (sd-result)) (fs (sd sd-fixed-set)) (d (guest-ref sd-fixed-set dir-name fs))
+         (opt (guest-ref sd-fixed-set option fs)))
+    (cond
+      ((= r cell_savedata_cbresult_ok_last) (sd-finish cpu cell_ok))
+      ((/= r cell_savedata_cbresult_ok_next) (sd-finish cpu (sd-cb-error r)))
+      ((or (= d 0) (not (sd-dir-name-ok d))) (sd-finish cpu (sd-dir-refused *sd-op* 0 d)))
+      ((> opt cell_savedata_option_noconfirm)
+       (sd-finish cpu (sd-param *sd-op* "fixedSet's option " (udec opt) " is none of 0 (NONE) and 1 (NOCONFIRM)")))
+      (t
+       (guest-fill (sd sd-dirname) cell_savedata_dirname_size 0)
+       (guest-copy (sd sd-dirname) d (guest-strnlen d cell_savedata_dirname_size))
+       (if (= *sd-op* sd-op-fixed-delete)
+           (progn
+             (sd-delete-chosen)
+             (sd-clear-result)
+             (setq *sd-stage* sd-stage-done)
+             (sd-callback cpu *sd-func-done* (sd sd-result) (sd sd-done-get)))
+           (progn
+             (when (/= (guest-ref sd-list-get dir-num (sd sd-list-get)) 0)
+               (guest-fill (guest-ref sd-set-buf buf *sd-set-buf*) (guest-ref sd-set-buf buf-size *sd-set-buf*) 0))
+             (sd-stat cpu)))))))
+
 (defun sd-after-done (cpu)
   (declare (type ppu cpu))
   (let ((r (sd-result)))
@@ -758,19 +816,23 @@
     (1 (sd-after-list cpu))
     (2 (sd-after-stat cpu))
     (3 (sd-after-file cpu))
+    (5 (sd-after-fixed cpu))
     (t (sd-after-done cpu))))
 
-(defun sd-begin (cpu thunk op flag set-list set-buf func-list func-stat func-file func-done userdata)
+(defun sd-begin (cpu thunk op flag set-list set-buf func-list func-stat func-file func-done userdata func-fixed)
   "check the arguments and set the operation up -> CELL_OK, or an error to return"
   (declare (type ppu cpu)
            (type (unsigned-byte 32) thunk op flag set-list set-buf func-list func-stat func-file
-                 func-done userdata))
+                 func-done userdata func-fixed))
   (cond
     ((= set-buf 0) (sd-param op "setBuf is 0"))
-    ((and (/= op sd-op-list-delete) (or (= func-stat 0) (= func-file 0)))
+    ((and (not (sd-delete-op-p op)) (or (= func-stat 0) (= func-file 0)))
      (sd-param op "funcStat " (hex func-stat 8) " and funcFile " (hex func-file 8) " are both needed"))
-    ((and (= op sd-op-list-delete) (= func-done 0)) (sd-param op "funcDone is 0"))
-    ((and (/= op sd-op-auto-save) (/= op sd-op-auto-load) (or (= set-list 0) (= func-list 0)))
+    ((and (sd-delete-op-p op) (= func-done 0)) (sd-param op "funcDone is 0"))
+    ((and (sd-fixed-op-p op) (or (= set-list 0) (= func-fixed 0)))
+     (sd-param op "setList " (hex set-list 8) " and funcFixed " (hex func-fixed 8) " are both needed"))
+    ((and (/= op sd-op-auto-save) (/= op sd-op-auto-load) (not (sd-fixed-op-p op))
+          (or (= set-list 0) (= func-list 0)))
      (sd-param op "setList " (hex set-list 8) " and funcList " (hex func-list 8) " are both needed"))
     ((/= *sd-stage* sd-stage-idle) cell_savedata_error_busy)
     (t
@@ -780,7 +842,7 @@
          (progn
            (guest-fill *sd-ctx* sd-entries 0)
            (setq *sd-op* op *sd-userdata-flag* flag *sd-set-list* set-list *sd-set-buf* set-buf
-                 *sd-func-list* func-list *sd-func-stat* func-stat *sd-func-file* func-file
+                 *sd-func-list* func-list *sd-func-fixed* func-fixed *sd-func-stat* func-stat *sd-func-file* func-file
                  *sd-func-done* func-done *sd-ret-lr* (ppu-lr cpu) *sd-ret-thunk* thunk)
            (guest-set sd-cb-result userdata (sd sd-result) userdata)
            cell_ok)))))
@@ -789,7 +851,7 @@
 ;;   func-stat func-file func-done userdata dir-name): an operation's function
 (defmacro define-savedata-entry (name op flag params &key (set-list 0) (set-buf 0) (func-list 0)
                                                         (func-stat 0) (func-file 0) (func-done 0)
-                                                        (userdata 0) (dir-name 0))
+                                                        (userdata 0) (dir-name 0) (func-fixed 0))
   `(defhle "cellSysutil" ,name ,params
      (:returns void)
      (let ((thunk (hle-thunk-address (hle-index "cellSysutil" ,name))))
@@ -798,7 +860,7 @@
                (sd-continue cpu)
                (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_savedata_error_busy))))
            (let ((e (sd-begin cpu thunk ,op ,flag ,set-list ,set-buf ,func-list ,func-stat ,func-file
-                              ,func-done ,userdata)))
+                              ,func-done ,userdata ,func-fixed)))
              (cond
                ((/= e cell_ok) (setf (hle-gpr cpu 3) (wrap 64 (sext 32 e))))
                ((or (= ,op sd-op-auto-save) (= ,op sd-op-auto-load))
@@ -808,6 +870,12 @@
                       (guest-fill (sd sd-dirname) cell_savedata_dirname_size 0)
                       (guest-copy (sd sd-dirname) ,dir-name (guest-strnlen ,dir-name cell_savedata_dirname_size))
                       (sd-stat cpu))))
+               ((sd-fixed-op-p ,op)
+                (sd-build-list)
+                (sd-clear-result)
+                (guest-fill (sd sd-fixed-set) (guest-sizeof sd-fixed-set) 0)
+                (setq *sd-stage* sd-stage-fixed)
+                (sd-callback cpu *sd-func-fixed* (sd sd-result) (sd sd-list-get) (sd sd-fixed-set)))
                (t
                 (sd-build-list)
                 (sd-clear-result)
@@ -856,6 +924,45 @@
      (container u32))
   :dir-name dir-name :set-buf set-buf :func-stat func-stat :func-file func-file)
 
+;; the fixed and list-auto operations: funcFixed names the save ([RPCS3] cellSaveData.cpp, the signatures)
+(define-savedata-entry "cellSaveDataFixedSave2" sd-op-fixed-save 1
+    ((version u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32) (func-file u32)
+     (container u32) (userdata u32))
+  :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
+  :userdata userdata)
+
+(define-savedata-entry "cellSaveDataFixedLoad2" sd-op-fixed-load 1
+    ((version u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32) (func-file u32)
+     (container u32) (userdata u32))
+  :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
+  :userdata userdata)
+
+(define-savedata-entry "cellSaveDataFixedSave" sd-op-fixed-save 0
+    ((version u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32) (func-file u32)
+     (container u32))
+  :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file)
+
+(define-savedata-entry "cellSaveDataFixedLoad" sd-op-fixed-load 0
+    ((version u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32) (func-file u32)
+     (container u32))
+  :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file)
+
+(define-savedata-entry "cellSaveDataListAutoSave" sd-op-list-auto-save 1
+    ((version u32) (err-dialog u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32)
+     (func-file u32) (container u32) (userdata u32))
+  :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
+  :userdata userdata)
+
+(define-savedata-entry "cellSaveDataListAutoLoad" sd-op-list-auto-load 1
+    ((version u32) (err-dialog u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32)
+     (func-file u32) (container u32) (userdata u32))
+  :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
+  :userdata userdata)
+
+(define-savedata-entry "cellSaveDataFixedDelete" sd-op-fixed-delete 1
+    ((set-list u32) (set-buf u32) (func-fixed u32) (func-done u32) (container u32) (userdata u32))
+  :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-done func-done :userdata userdata)
+
 ;; exported by the cellSaveData library, not cellSysutil
 (defhle "cellSaveData" "cellSaveDataListDelete"
     ((set-list u32) (set-buf u32) (func-list u32) (func-done u32) (container u32) (userdata u32))
@@ -865,7 +972,7 @@
         (if (= (ppu-npc cpu) thunk)
             (sd-continue cpu)
             (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_savedata_error_busy))))
-        (let ((e (sd-begin cpu thunk sd-op-list-delete 1 set-list set-buf func-list 0 0 func-done userdata)))
+        (let ((e (sd-begin cpu thunk sd-op-list-delete 1 set-list set-buf func-list 0 0 func-done userdata 0)))
           (if (/= e cell_ok)
               (setf (hle-gpr cpu 3) (wrap 64 (sext 32 e)))
               (progn
@@ -875,9 +982,7 @@
                 (sd-callback cpu *sd-func-list* (sd sd-result) (sd sd-list-get) (sd sd-list-set))))))))
 
 (defhle-todo "cellSysutil"
-  "cellSaveDataFixedSave2" "cellSaveDataFixedLoad2" "cellSaveDataFixedSave" "cellSaveDataFixedLoad"
-  "cellSaveDataListAutoSave" "cellSaveDataListAutoLoad" "cellSaveDataDelete2" "cellSaveDataDelete"
-  "cellSaveDataFixedDelete" "cellSaveDataUserListSave" "cellSaveDataUserListLoad"
+  "cellSaveDataDelete2" "cellSaveDataDelete" "cellSaveDataUserListSave" "cellSaveDataUserListLoad"
   "cellSaveDataUserFixedSave" "cellSaveDataUserFixedLoad" "cellSaveDataUserAutoSave"
   "cellSaveDataUserAutoLoad" "cellSaveDataUserListAutoSave" "cellSaveDataUserListAutoLoad"
   "cellSaveDataUserFixedDelete" "cellSaveDataEnableOverlay" "cellSaveDataGetEnableOverlay")

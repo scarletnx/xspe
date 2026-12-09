@@ -18,9 +18,26 @@ ok read
 ok read a missing file
 ok list save: new data
 ok list save: stopped at stat
+ok list auto load: funcFixed sees the list
+ok list auto load: the named save's stat
+ok list auto load done
+ok fixed load: a name no save has is a new save
+ok fixed load done
+ok funcFixed's OK_LAST ends it
+savedata: the fixed save: funcFixed answered 2, none of 0 (OK_NEXT), 1 (OK_LAST) and the errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM
+ok funcFixed's OK_LAST_NOCONFIRM is refused
+savedata: the fixed save: fixedSet's option 2 is none of 0 (NONE) and 1 (NOCONFIRM): CELL_SAVEDATA_ERROR_PARAM
+ok fixedSet's option 2 is refused
+savedata: the fixed save: dirName is 0: CELL_SAVEDATA_ERROR_PARAM
+ok fixedSet's dirName 0 is refused
+savedata: the fixed load: setList 00500140 and funcFixed 00000000 are both needed: CELL_SAVEDATA_ERROR_PARAM
+ok no funcFixed is refused
 ok delete: list
 ok delete: done callback
 ok delete done
+ok fixed delete: funcFixed
+ok fixed delete: funcDone, no such save
+ok fixed delete done
 ok empty list
 ok cancel
 savedata: the list load: funcStat 00000000 and funcFile 00500020 are both needed: CELL_SAVEDATA_ERROR_PARAM

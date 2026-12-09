@@ -15,7 +15,8 @@
 (defparameter *f-stat* (+ *m* #x18))
 (defparameter *f-file* (+ *m* #x20))
 (defparameter *f-done* (+ *m* #x28))
-(loop for opd in (list *f-list* *f-stat* *f-file* *f-done*) for k from 0 do
+(defparameter *f-fixed* (+ *m* #x30))
+(loop for opd in (list *f-list* *f-stat* *f-file* *f-done* *f-fixed*) for k from 0 do
   (mem-write 32 opd (+ #x7100 (* #x100 k)))
   (mem-write 32 (+ opd 4) #x9000))
 
@@ -172,6 +173,56 @@
   (cb-return cpu 1)
   (check "list save: stopped at stat" (r3 cpu) cell_ok))
 
+;;; the fixed operations: funcFixed sees the list and names the save in fixedSet (dirName, newIcon, option);
+;;; the save it names goes to funcStat. cellSaveDataListAutoLoad's ninth argument (userdata) is on the stack.
+(defun start9 (cpu name userdata &rest args)
+  (setf (aref (ppu-gpr cpu) 1) (+ *m* #x5000))
+  (mem-write 64 (+ *m* #x5000 #x70) userdata)
+  (apply #'start cpu name args))
+
+(defun fixed-set (cpu dir option)
+  (let ((fs (cb-set cpu))) (mem-write 32 fs dir) (mem-write 32 (+ fs 4) 0) (mem-write 32 (+ fs 8) option)))
+
+(let ((cpu (make-cpu)))
+  (start9 cpu "cellSaveDataListAutoLoad" #x77 0 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
+  (check "list auto load: funcFixed sees the list"
+         (list (in-callback cpu *f-fixed*) (mem-read 32 (cb-get cpu)) (peek-string *buf* 9)
+               (mem-read 32 (+ (cb-result cpu) 16)))
+         (list t 1 "GTASA0001" #x77))
+  (fixed-set cpu *dirname* cell_savedata_option_noconfirm)
+  (cb-return cpu 0)
+  (check "list auto load: the named save's stat"
+         (list (in-callback cpu *f-stat*) (mem-read 32 (+ (cb-get cpu) 4)) (peek-string (+ (cb-get cpu) 32) 9))
+         (list t 0 "GTASA0001"))
+  (cb-return cpu 1)
+  (check "list auto load done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
+  ;; option NONE asks the user on the PS3: no dialog here, taken as a yes; a name no save has is a new save
+  (poke-string (+ *m* #x2C0) "SAVE0004")
+  (start cpu "cellSaveDataFixedLoad2" 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0 0)
+  (fixed-set cpu (+ *m* #x2C0) cell_savedata_option_none)
+  (cb-return cpu 0)
+  (check "fixed load: a name no save has is a new save"
+         (list (in-callback cpu *f-stat*) (mem-read 32 (+ (cb-get cpu) 4)) (peek-string (+ (cb-get cpu) 32) 8))
+         (list t 1 "SAVE0004"))
+  (cb-return cpu 1)
+  (check "fixed load done" (r3 cpu) cell_ok)
+  (start9 cpu "cellSaveDataListAutoLoad" 0 0 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
+  (cb-return cpu 1)
+  (check "funcFixed's OK_LAST ends it" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
+  ;; refusals, each said with its value
+  (start cpu "cellSaveDataFixedSave" 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
+  (cb-return cpu 2)
+  (check "funcFixed's OK_LAST_NOCONFIRM is refused" (r3 cpu) cell_savedata_error_param)
+  (start cpu "cellSaveDataFixedSave" 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
+  (fixed-set cpu *dirname* 2)
+  (cb-return cpu 0)
+  (check "fixedSet's option 2 is refused" (r3 cpu) cell_savedata_error_param)
+  (start cpu "cellSaveDataFixedSave" 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
+  (cb-return cpu 0)
+  (check "fixedSet's dirName 0 is refused" (r3 cpu) cell_savedata_error_param)
+  (start cpu "cellSaveDataFixedLoad" 0 *set-list* *set-buf* 0 *f-stat* *f-file* 0)
+  (check "no funcFixed is refused" (list (r3 cpu) (ppu-npc cpu)) (list cell_savedata_error_param *lr*)))
+
 ;;; list delete
 (let ((cpu (make-cpu)))
   (setf (ppu-lr cpu) *lr*)
@@ -190,6 +241,18 @@
   (mem-write 32 (aref (ppu-gpr cpu) 3) 1)
   (hle-call cpu (hle-module "cellSaveData") (nid "cellSaveDataListDelete"))
   (check "delete done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*)))
+
+;;; fixed delete of the save list delete took: funcDone sees it gone (NODATA)
+(let ((cpu (make-cpu)))
+  (start cpu "cellSaveDataFixedDelete" *set-list* *set-buf* *f-fixed* *f-done* 0 0)
+  (check "fixed delete: funcFixed" (in-callback cpu *f-fixed*) t)
+  (fixed-set cpu *dirname* cell_savedata_option_noconfirm)
+  (cb-return cpu 0)
+  (check "fixed delete: funcDone, no such save"
+         (list (in-callback cpu *f-done*) (mem-read 32 (cb-get cpu)) (peek-string (+ (cb-get cpu) 4) 9))
+         (list t cell_savedata_error_nodata "GTASA0001"))
+  (cb-return cpu 1)
+  (check "fixed delete done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*)))
 
 ;;; list load with nothing to choose: the user can only cancel
 (let ((cpu (make-cpu)))
