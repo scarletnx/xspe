@@ -764,19 +764,22 @@ The present's calls on lavapipe (KIT_FRAME_STATS=2): acquire with timeout
 | Adreno, Mali raw | declared (`src/isa/{adreno,mali}/wait.lisp`) |
 | Metal | declared (`src/isa/mtl/wait.lisp`, `gpu/mtl.lisp`); compiled nowhere here |
 | DOS VBE / retrace | declared (`platform/dos.lisp`); dos.c has no frame wait yet |
-| Android | declared (`window/android.lisp`) |
+| Android (android_sc) | the show measured as one call (`window/android_sc.lisp`) |
 | sdl3 window, none | declared (`window/{sdl3,none}.lisp`) |
 | input none, sdl3 | declared (`input/*.lisp`), costs estimates |
 
 ### What the android branch must expose
 
-A window back end `android` (`XSPE_WINDOW_HOST=android`) with: the
-looper's fd for the deadline wait (`frame_watch_fd`), or its own wait
-that takes a deadline; `ASurfaceTransaction_setBuffer` with the frame's
-acquire fence, `setDesiredPresentTime` taking the schedule's target (a
-CLOCK_MONOTONIC ns), `apply`; the OnComplete's present fence or latch
-time as `frame_vblank`; `AChoreographer_postVsyncCallback`'s frame time
-and next expected vsyncs as the grid; `frame_crtc(1)`.
+The window back end `android_sc` (`XSPE_WINDOW_HOST=android_sc`,
+`window/android_sc.lisp`) has `ASurfaceTransaction_setBuffer` with the
+frame's acquire fence, `setDesiredPresentTime` and `apply`, and the
+OnComplete's release fence (winand.c, its show measured on two phones).
+Still to expose: the looper's fd for the deadline wait
+(`frame_watch_fd`), or its own wait that takes a deadline; the
+schedule's target given to `setDesiredPresentTime` (a CLOCK_MONOTONIC
+ns); the OnComplete's present fence or latch time as `frame_vblank`;
+`AChoreographer_postVsyncCallback`'s frame time and next expected
+vsyncs as the grid; `frame_crtc(1)`.
 
 ### Input back ends as hostisas
 
