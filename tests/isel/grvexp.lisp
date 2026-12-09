@@ -5,7 +5,8 @@
 ;;;; operands (zeros, subnormals, the normal extremes, one, halves, infinities, quiet and signaling NaNs,
 ;;;; values near a rounding boundary), then on random pairs (all 32 bits random, and random significands
 ;;;; of exponents near each other: quotients near 1, results near the subnormal range and the overflow),
-;;;; and its constant compared with GRV-FOLD of the kind on the same operands.
+;;;; and its constant compared with GRV-FOLD of the kind on the same operands. The integer expansions (division,
+;;;; popcnt, clz) on edge values and random ones, where the kind is defined.
 
 (in-package :isel)
 
@@ -86,8 +87,36 @@
     (host-write-udec bad)
     (host-newline)))
 
+(defun gx-int-kind (name kind n)
+  "KIND's integer expansion on edge and random operands where the kind is defined: one line"
+  (declare (type string name) (type u32 kind n))
+  (let ((cases 0) (bad 0)
+        (edge '(0 1 2 3 5 7 31 32 33 255 256 65535 65536 #x7FFFFFFF #x80000000 #x80000001 #xFFFFFFFE #xFFFFFFFF
+                #x12345678 #x9ABCDEF0 #x55555555 #xAAAAAAAA)))
+    (declare (type u32 cases bad))
+    (flet ((one (a b)
+             (declare (type u32 a b))
+             ;; only where the meaning is defined (GRV-FOLD's 0): a division by 0 has no value to match
+             (when (/= (grv-fold kind a b 0) 0)
+               (setq cases (+ cases 1))
+               (when (= (gx-one kind a b 0 n) 0) (setq bad (+ bad 1))))))
+      (dolist (a edge) (if (= n 2) (dolist (b edge) (one a b)) (one a 0)))
+      (dotimes (i (* 4 *gx-n*)) (one (gx-rnd) (if (= n 2) (logior 1 (ash (gx-rnd) (- (mod (gx-rnd) 32)))) 0))))
+    (host-write-string name)
+    (host-write-string ": cases ")
+    (host-write-udec cases)
+    (host-write-string ", differ ")
+    (host-write-udec bad)
+    (host-newline)))
+
 (defun gx-test ()
   (grv-reset)
+  (gx-int-kind "udiv" (grv-kind "udiv") 2)
+  (gx-int-kind "urem" (grv-kind "urem") 2)
+  (gx-int-kind "sdiv" (grv-kind "sdiv") 2)
+  (gx-int-kind "srem" (grv-kind "srem") 2)
+  (gx-int-kind "popcnt" (grv-kind "popcnt") 1)
+  (gx-int-kind "clz" (grv-kind "clz") 1)
   (gx-kind "fmad" (grv-kind "fmad") 3)
   (gx-kind "fmin2" (grv-kind "fmin2") 2)
   (gx-kind "fmax2" (grv-kind "fmax2") 2)

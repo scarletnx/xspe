@@ -1,4 +1,4 @@
-;;;; grvexp.lisp - grv's expansions: a float kind as a graph of other kinds with its exact meaning, for a back end with no form of it.
+;;;; grvexp.lisp - grv's expansions: a kind as a graph of other kinds with its exact meaning, for a back end with no form of it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A back end whose host has no exact form of a float kind (gen 9's MATH is not correctly rounded; its cmp
@@ -18,6 +18,14 @@
 ;;;;             (IEEE 754-2019 7.2 and 7.3; a NaN result the kit's quiet NaN, docs/float.md "NaN results")
 ;;;;   frcp      fdiv(1, a);  frsq  fdiv(1, fsqrt(a));  funpack-unorm8  fdiv(u2f(a & 255), 255)
 ;;;;   fpack-unorm8  fsat, * 255, then to the nearest integer, ties to even, from trunc and the fraction
+;;;; and the integer kinds a host with no divider or bit counter lacks (the Adreno's ir3), for a host table that
+;;;; asks for them (:expand t, src/isel/grvrules.lisp):
+;;;;   udiv urem  restoring division, 32 steps: the remainder shifted in a bit at a time, the divisor taken away
+;;;;              where it fits (a remainder past 2^31 always fits: its bit 32 is the carry)
+;;;;   sdiv srem  the magnitudes' quotient and remainder, the quotient negated where the signs differ, the
+;;;;              remainder given the dividend's sign
+;;;;   popcnt     the pairs', nibbles' and bytes' counts summed in place
+;;;;   clz        a binary search over halves (16 8 4 2 1), 32 for 0
 ;;;; Each is checked against GRV-FOLD of its kind on IEEE's special operands and random ones (isel_grvexp:
 ;;;; an expansion of constants folds to a constant), and run on the EU guest and the device
 ;;;; (tests/isa/i915/grvf*.lisp).
@@ -49,6 +57,63 @@
 (defgrv-expand "fne" (a b) (grv "bor" (grv "flt" a b) (grv "flt" b a)))
 (defgrv-expand "ffract" (a) (grv "fsub" a (grv "ffloor" a)))
 (defgrv-expand "fquant16" (a) (grv "h2f" (grv "f2h" a)))
+
+;;; ---- integers
+
+(defparameter *grvx-q* 0 "GRVX-UDIVREM's quotient")
+
+(defun grvx-udivrem (a b)
+  "the quotient (*GRVX-Q*) and the remainder of A / B, unsigned, by restoring division -> the remainder"
+  (declare (type u32 a b))
+  (let ((r (gx 0)) (q (gx 0)) (one (gx 1)) (zero (gx 0)))
+    (declare (type u32 r q one zero))
+    (loop for i from 31 downto 0
+          do (let* ((top (grv "ne" (grv "shr" r (gx 31)) zero))
+                    (r2 (grv "or" (grv "shl" r one) (grv "and" (grv "shr" a (gx i)) one)))
+                    (ge (grv "bor" top (grv "ule" b r2))))
+               (declare (type u32 top r2 ge))
+               (setq r (grv "select" ge (grv "sub" r2 b) r2))
+               (setq q (grv "or" q (grv "select" ge (gx (ash 1 i)) zero)))))
+    (setq *grvx-q* q)
+    r))
+
+(defun grvx-abs (a s)
+  "A's magnitude, S its sign's mask (asr a 31)"
+  (declare (type u32 a s))
+  (grv "sub" (grv "xor" a s) s))
+
+(defgrv-expand "udiv" (a b) (progn (grvx-udivrem a b) *grvx-q*))
+(defgrv-expand "urem" (a b) (grvx-udivrem a b))
+(defgrv-expand "sdiv" (a b)
+  (let* ((sa (grv "asr" a (gx 31))) (sb (grv "asr" b (gx 31))) (s (grv "xor" sa sb)))
+    (declare (type u32 sa sb s))
+    (grvx-udivrem (grvx-abs a sa) (grvx-abs b sb))
+    (grv "sub" (grv "xor" *grvx-q* s) s)))
+(defgrv-expand "srem" (a b)
+  (let* ((sa (grv "asr" a (gx 31))) (sb (grv "asr" b (gx 31))))
+    (declare (type u32 sa sb))
+    (grvx-abs (grvx-udivrem (grvx-abs a sa) (grvx-abs b sb)) sa)))
+(defgrv-expand "popcnt" (a)
+  (let* ((v1 (grv "sub" a (grv "and" (grv "shr" a (gx 1)) (gx #x55555555))))
+         (v2 (grv "add" (grv "and" v1 (gx #x33333333)) (grv "and" (grv "shr" v1 (gx 2)) (gx #x33333333))))
+         (v3 (grv "and" (grv "add" v2 (grv "shr" v2 (gx 4))) (gx #x0F0F0F0F)))
+         (v4 (grv "add" v3 (grv "shr" v3 (gx 8)))))
+    (declare (type u32 v1 v2 v3 v4))
+    (grv "and" (grv "add" v4 (grv "shr" v4 (gx 16))) (gx 63))))
+(defgrv-expand "clz" (a)
+  (let ((x a) (n (gx 0)) (zero (gx 0)))
+    (declare (type u32 x n zero))
+    ;; halves of 16, 8, 4, 2, 1 bits
+    (let ((s 16))
+      (declare (type u32 s))
+      (loop
+        (when (= s 0) (return))
+        (let ((z (grv "eq" (grv "shr" x (gx (- 32 s))) zero)))
+          (declare (type u32 z))
+          (setq n (grv "add" n (grv "select" z (gx s) zero)))
+          (setq x (grv "select" z (grv "shl" x (gx s)) x)))
+        (setq s (ash s -1))))
+    (grv "select" (grv "eq" a zero) (gx 32) n)))
 
 ;;; ---- division
 

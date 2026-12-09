@@ -1,3 +1,9 @@
+udiv: cases 1262, differ 0
+urem: cases 1262, differ 0
+sdiv: cases 1261, differ 0
+srem: cases 1261, differ 0
+popcnt: cases 822, differ 0
+clz: cases 822, differ 0
 fmad: cases 1476, differ 0
 fmin2: cases 1476, differ 0
 fmax2: cases 1476, differ 0
