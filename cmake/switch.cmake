@@ -954,7 +954,10 @@ xspe_switch(window-mux VAR XSPE_WINDOW_MUXED DOC "a window a screen (XSPE_WINDOW
 # never a run-time switch; each row a command table src/hostisa/wait/<host>.lisp the frame's solver prices.
 # Implemented here: kevent, epoll, poll, select (tools/ctil/resolute/unix/framewait.h); the others are declared rows
 # (their tables), refused until written. Windows keeps its waits (win32.c), DOS its polling (dos.c).
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(XSPE_PLATFORM STREQUAL "android")
+    # bionic's poll and clock_nanosleep; its epoll_pwait2 is newer than the levels an app is built for
+    set(xspe_wait_auto =poll)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(xspe_wait_auto =io_uring,epoll,poll)
 elseif(CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly|NetBSD|OpenBSD|Darwin)$")
     set(xspe_wait_auto =kevent,poll)
@@ -980,7 +983,7 @@ xspe_host_option(XSPE_WAIT_HOST ${xspe_wait_default}
     "kevent|unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD,unix:Darwin|kqueue's kevent: the fds' EVFILT_READ changes and the wait in one call, the deadline its timeout"
     "epoll|unix:Linux|epoll_pwait2 with a timespec deadline"
     "io_uring|unix:Linux|io_uring: the fds' POLL_ADD and a TIMEOUT for the deadline in one io_uring_enter, completions from the CQ ring (declared)"
-    "poll|unix|poll(2) with a millisecond timeout, the last millisecond slept by clock_nanosleep: the portable floor"
+    "poll|unix,android|poll(2) with a millisecond timeout, the last millisecond slept by clock_nanosleep: the portable floor"
     "select|unix|select(2) with a timeval: the oldest floor"
     "port|unix:SunOS|Solaris and illumos event ports: port_associate, port_getn with a timespec (declared)"
     "devpoll|unix:SunOS|Solaris's /dev/poll: DP_POLL with a millisecond timeout (declared)"
