@@ -423,7 +423,9 @@ static inline uint8_t *CTIL_N(mem_span)(uint32_t ea, uint32_t n)
 static inline void CTIL_N(mem_copy_from)(uint8_t *dst, uint32_t ea, uint32_t n)
 {
 	uint8_t *p = CTIL_N(mem_span)(ea, n);
-	if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
+	/* p != NULL also where CTIL_MEM_SPAN_OK is 1: a caller that saw a NULL span comes here with it known
+	   (vulkan/present.c's put_guest and get_guest), and gcc 16 refuses memcpy of a known NULL (-Wnonnull) */
+	if (__builtin_expect(p != NULL && CTIL_MEM_SPAN_OK(p), 1)) {
 		memcpy(dst, p, n);
 		return;
 	}
@@ -440,7 +442,9 @@ static inline void CTIL_N(mem_copy_from)(uint8_t *dst, uint32_t ea, uint32_t n)
 static inline void CTIL_N(mem_copy_to)(uint32_t ea, const uint8_t *src, uint32_t n)
 {
 	uint8_t *p = CTIL_N(mem_span)(ea, n);
-	if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
+	/* p != NULL also where CTIL_MEM_SPAN_OK is 1: a caller that saw a NULL span comes here with it known
+	   (vulkan/present.c's put_guest and get_guest), and gcc 16 refuses memcpy of a known NULL (-Wnonnull) */
+	if (__builtin_expect(p != NULL && CTIL_MEM_SPAN_OK(p), 1)) {
 		memcpy(p, src, n);
 		return;
 	}
