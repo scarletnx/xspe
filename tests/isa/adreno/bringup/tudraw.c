@@ -4,10 +4,13 @@
  * draw's command stream and both stages' ir3 to /data/local/tmp as .rd files: what the GPU takes for a graphics
  * pipeline (the vertex fetch, the stages, their varyings, the rasterizer, the render target, the sampler's
  * descriptors), decoded on the PC by Mesa's cffdump.
- *   tudraw VERT FRAG [LIB [W H [direct]]]   VERT, FRAG tudraw.vert and tudraw.frag compiled (glslc), W x H the target
- *                                          (64); direct: the target linear in host-visible memory, read by the CPU
- *                                          after a colour-write to host-read barrier, with no copy (the raw path's
- *                                          own case: src/isa/adreno/draw.lisp's target is read so)
+ *   tudraw VERT FRAG [LIB [W H [WORD...]]]  VERT, FRAG tudraw.vert and tudraw.frag compiled (glslc), W x H the target
+ *                                          (64); the words: direct, the target linear in host-visible memory, read by
+ *                                          the CPU after a colour-write to host-read barrier, with no copy (the raw
+ *                                          path's own case: src/isa/adreno/draw.lisp's target is read so); zblend, a
+ *                                          D32 depth attachment cleared to 1 with the test LESS and writes, and the
+ *                                          colour blended by its alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA: the source's
+ *                                          alpha is 1, so the values checked are the same)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "tuhal.h"
@@ -83,6 +86,32 @@ static VkImageView make_view(VkImage img)
 	return v;
 }
 
+/* a D32 depth attachment in device memory, and its view */
+static VkImageView make_depth(uint32_t w, uint32_t h)
+{
+	VkImageCreateInfo ici = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, VK_FORMAT_D32_SFLOAT,
+				  { w, h, 1 }, 1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL,
+				  VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL,
+				  VK_IMAGE_LAYOUT_UNDEFINED };
+	VkMemoryRequirements r;
+	VkMemoryAllocateInfo ai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, NULL, 0, 0 };
+	VkImage img;
+	VkDeviceMemory m;
+	VkImageView v;
+	CHECK(vkCreateImage(dev, &ici, NULL, &img));
+	vkGetImageMemoryRequirements(dev, img, &r);
+	ai.allocationSize = r.size;
+	ai.memoryTypeIndex = mem_type(r.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	CHECK(vkAllocateMemory(dev, &ai, NULL, &m));
+	CHECK(vkBindImageMemory(dev, img, m, 0));
+	{
+		VkImageViewCreateInfo vi = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, img, VK_IMAGE_VIEW_TYPE_2D,
+					     VK_FORMAT_D32_SFLOAT, { 0, 0, 0, 0 }, { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 } };
+		CHECK(vkCreateImageView(dev, &vi, NULL, &v));
+	}
+	return v;
+}
+
 static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImageLayout to)
 {
 	VkImageMemoryBarrier b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_MEMORY_WRITE_BIT,
@@ -100,7 +129,7 @@ static const uint8_t texel[4][4] = { { 255, 255, 255, 255 }, { 255, 0, 0, 255 },
 int main(int argc, char **argv)
 {
 	uint32_t w = 64, h = 64, bad = 0;
-	int direct = argc > 6 && !strcmp(argv[6], "direct");
+	int direct = 0, zblend = 0, i;
 	VkDeviceSize row = 0;
 	VkCommandBuffer cb;
 	VkCommandBufferBeginInfo cbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, 0, NULL };
@@ -126,9 +155,17 @@ int main(int argc, char **argv)
 				       VK_ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
 				       VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED,
 				       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL };
+	VkAttachmentDescription zad = { 0, VK_FORMAT_D32_SFLOAT, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_CLEAR,
+					VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+					VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED,
+					VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
+	VkAttachmentDescription ads[2];
 	VkAttachmentReference ar = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+	VkAttachmentReference zr = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
 	VkSubpassDescription sd = { 0, VK_PIPELINE_BIND_POINT_GRAPHICS, 0, NULL, 1, &ar, NULL, NULL, 0, NULL };
 	VkRenderPassCreateInfo rpi = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, NULL, 0, 1, &ad, 1, &sd, 0, NULL };
+	VkClearValue clears[2];
+	VkImageView zv = VK_NULL_HANDLE;
 	VkRenderPass rp_;
 	VkFramebuffer fb;
 	VkPipeline pipe;
@@ -148,6 +185,16 @@ int main(int argc, char **argv)
 	if (argc > 5) {
 		w = (uint32_t)atoi(argv[4]);
 		h = (uint32_t)atoi(argv[5]);
+	}
+	for (i = 6; i < argc; i++) {
+		if (!strcmp(argv[i], "direct")) {
+			direct = 1;
+		} else if (!strcmp(argv[i], "zblend")) {
+			zblend = 1;
+		} else {
+			printf("tudraw: the word %s is refused: direct or zblend\n", argv[i]);
+			return 2;
+		}
 	}
 	rcopy.imageExtent.width = w;
 	rcopy.imageExtent.height = h;
@@ -192,9 +239,19 @@ int main(int argc, char **argv)
 	CHECK(vkCreatePipelineLayout(dev, &pli, NULL, &pl));
 	if (direct)
 		ad.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+	if (zblend) {
+		ads[0] = ad;
+		ads[1] = zad;
+		rpi.attachmentCount = 2;
+		rpi.pAttachments = ads;
+		sd.pDepthStencilAttachment = &zr;
+		zv = make_depth(w, h);
+	}
 	CHECK(vkCreateRenderPass(dev, &rpi, NULL, &rp_));
 	{
-		VkFramebufferCreateInfo fi = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, NULL, 0, rp_, 1, &tv, w, h, 1 };
+		VkImageView views[2] = { tv, zv };
+		VkFramebufferCreateInfo fi = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, NULL, 0, rp_, zblend ? 2u : 1u, views,
+					       w, h, 1 };
 		CHECK(vkCreateFramebuffer(dev, &fi, NULL, &fb));
 	}
 	{
@@ -221,11 +278,23 @@ int main(int argc, char **argv)
 		VkPipelineMultisampleStateCreateInfo ms = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, NULL, 0,
 							    VK_SAMPLE_COUNT_1_BIT, VK_FALSE, 0, NULL, VK_FALSE, VK_FALSE };
 		VkPipelineColorBlendAttachmentState cba = { VK_FALSE, 0, 0, 0, 0, 0, 0, 0xF };
+		VkPipelineDepthStencilStateCreateInfo dss = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, NULL,
+							      0, VK_TRUE, VK_TRUE, VK_COMPARE_OP_LESS, VK_FALSE, VK_FALSE,
+							      { 0 }, { 0 }, 0.0f, 1.0f };
 		VkPipelineColorBlendStateCreateInfo cbs = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, NULL, 0,
 							    VK_FALSE, VK_LOGIC_OP_COPY, 1, &cba, { 0, 0, 0, 0 } };
 		VkGraphicsPipelineCreateInfo gpi = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, NULL, 0, 2, st, &vis,
-						     &ias, NULL, &vps, &rs, &ms, NULL, &cbs, NULL, pl, rp_, 0,
+						     &ias, NULL, &vps, &rs, &ms, zblend ? &dss : NULL, &cbs, NULL, pl, rp_, 0,
 						     VK_NULL_HANDLE, -1 };
+		if (zblend) {
+			cba.blendEnable = VK_TRUE;
+			cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+			cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+			cba.colorBlendOp = VK_BLEND_OP_ADD;
+			cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+			cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+			cba.alphaBlendOp = VK_BLEND_OP_ADD;
+		}
 		CHECK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi, NULL, &pipe));
 	}
 	CHECK(vkCreateDescriptorPool(dev, &dpi, NULL, &dp));
@@ -247,7 +316,9 @@ int main(int argc, char **argv)
 	barrier(cb, tex, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	{
 		VkRenderPassBeginInfo rbi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, NULL, rp_, fb, { { 0, 0 }, { w, h } },
-					      0, NULL };
+					      zblend ? 2u : 0u, clears };
+		memset(clears, 0, sizeof clears);
+		clears[1].depthStencil.depth = 1.0f;
 		vkCmdBeginRenderPass(cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
 	}
 	vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
