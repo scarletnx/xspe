@@ -201,6 +201,8 @@
           (when (and sib (or (null p) (< (first sib) (first p))))
             (setq p sib))
           (cond (p (push (cons name p) out))
+                ;; a kind the back end writes itself (:own): no plan, not expanded
+                ((member name (getf host :own) :test #'string=) (push (list name nil nil) out))
                 ((and (or floats (getf host :expand)) (member name (grv-expansion-kinds) :test #'string=))
                  (push name *grv-host-expand*))
                 ((and floats (grv-kind-prop name :float)) (push name *grv-host-none*))

@@ -22,7 +22,8 @@
                (3 `(logand ,o (logxor 1 ,lt))) (4 eq) (5 `(logxor 1 ,eq)))))
           (t (cons (ir3-cond-select (car form)) (ir3-cond-select (cdr form))))))
 
-  ;; the tiles: (op ir3-name cond rkind okinds &key cost); the sources named s0 s1 s2 in the semantics' order
+  ;; the tiles: (op ir3-name cond rkind okinds &key cost float mods approx); the sources named s0 s1 s2 in the
+  ;; semantics' order
   (defparameter *ir3-tile-specs*
     (append
      '(("add.u" "add.u" nil :u32 (:u32 :u32)) ("sub.u" "sub.u" nil :u32 (:u32 :u32))
@@ -47,6 +48,13 @@
        ("max.f" "max.f" nil :u32 (:u32 :u32) :float t) ("mad.f32" "mad.f32" nil :u32 (:u32 :u32 :u32) :float t)
        ("floor.f" "floor.f" nil :u32 (:u32) :float t) ("ceil.f" "ceil.f" nil :u32 (:u32) :float t)
        ("rndne.f" "rndne.f" nil :u32 (:u32) :float t) ("trunc.f" "trunc.f" nil :u32 (:u32) :float t))
+     ;; the SFU's functions (cat4), approximate: each is the grv kind it computes near (:approx), a plan only for a kind
+     ;; of :approx-ok under the unsafe float model, the Adreno's own (DraVee, 09/12: "Tudo nativo, de preferencia pra
+     ;; GPU"); the CPU's draws keep the exact ones
+     '(("rcp" "rcp" nil :u32 (:u32) :float t :approx "frcp" :cost 4) ("rsq" "rsq" nil :u32 (:u32) :float t :approx "frsq" :cost 4)
+       ("sqrt" "sqrt" nil :u32 (:u32) :float t :approx "fsqrt" :cost 4) ("log2" "log2" nil :u32 (:u32) :float t :approx "flg2" :cost 4)
+       ("exp2" "exp2" nil :u32 (:u32) :float t :approx "fex2" :cost 4) ("sin" "sin" nil :u32 (:u32) :float t :approx "fsin" :cost 4)
+       ("cos" "cos" nil :u32 (:u32) :float t :approx "fcos" :cost 4))
      (loop for (c . k) in *ir3-conds*
            collect (list (format nil "cmps.f.~A" c) "cmps.f" k :bool '(:u32 :u32) :float t))))
 

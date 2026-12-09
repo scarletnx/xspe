@@ -60,13 +60,17 @@
 
   (defun ad-form-word (op)
     "the fixed word of form OP (ir3.lisp's tile) and its category: 2 a cat2 of two sources, 1 a cat2 of one,
-     3 a cat3 (sources all registers)"
+     3 a cat3 (sources all registers), 0 a cat4 (the SFU's: one source, a register)"
     (destructuring-bind (name cond &rest more) (ir3-tile-emit op)
       (declare (ignore more))
       (let* ((leaf (isa.adreno:ir3-leaf name))
              (chain (isa.adreno::ir3-leaf-prop leaf :chain))
              (cat3 (member "#instruction-cat3" chain :test #'string=))
+             (cat4 (member "#instruction-cat4" chain :test #'string=))
              (one (member "#instruction-cat2-1src" chain :test #'string=)))
+        (when cat4
+          (ad-leaf-fields-at name '(("DST" 32 39) ("SRC" 0 15) ("FULL" 52 52)))
+          (return-from ad-form-word (list (isa.adreno:ir3-encode-ct name :full 1) 0)))
         (if cat3
             (progn (ad-leaf-fields-at name '(("DST" 32 39) ("SRC1" 0 12) ("SRC2" 47 54) ("SRC3" 16 28)))
                    (list (isa.adreno:ir3-encode-ct name) 3))
@@ -170,7 +174,7 @@
 (declaim (type (simple-array (unsigned-byte 8) (65536)) *ad-absorbed*)
          (type (simple-array (unsigned-byte 16) (65536)) *ad-fuse* *ad-uses*)
          (type (simple-array (unsigned-byte 32) (65536)) *ad-reg* *ad-pos* *ad-end* *ad-alias* *ad-out-at* *ad-outs-tab*)
-         (type (simple-array (unsigned-byte 8) (256)) *ad-slot* *ad-sy* *ad-war*)
+         (type (simple-array (unsigned-byte 8) (256)) *ad-slot* *ad-sy* *ad-war* *ad-ss*)
          (type (simple-array (unsigned-byte 32) (256)) *ad-ready*)
          (type (simple-array (unsigned-byte 32) (1024)) *ad-act*)
          (type (simple-array (unsigned-byte 64) (8192)) *ad-code*)
@@ -189,6 +193,7 @@
 (defvar *ad-slot* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "1: the component is taken")
 (defvar *ad-sy* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "1: a pending load writes it")
 (defvar *ad-war* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "1: a pending memory op reads it")
+(defvar *ad-ss* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "1: a pending SFU op (cat4) writes it")
 (defvar *ad-ready* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) "the cycle it may be read at")
 (defvar *ad-act* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0) "the values in components")
 (defvar *ad-code* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0) "the program's words")
@@ -405,12 +410,15 @@
   nil)
 
 (defun ad-read (c)
-  "component C read by the next instruction: wait for it, (sy) when a load writes it"
+  "component C read by the next instruction: wait for it, (sy) when a load writes it, (ss) when the SFU does"
   (declare (type u32 c))
   (when (< c 256)
     (when (= (aref *ad-sy* c) 1)
       (setq *ad-flags* (logior *ad-flags* 1))
       (dotimes (i 256) (setf (aref *ad-sy* i) 0)))
+    (when (= (aref *ad-ss* c) 1)
+      (setq *ad-flags* (logior *ad-flags* 2))
+      (dotimes (i 256) (setf (aref *ad-ss* i) 0)))
     (ad-nops-to (aref *ad-ready* c)))
   nil)
 
@@ -430,7 +438,7 @@
   (when (< c 256)
     (when (= (aref *ad-war* c) 1)
       (setq *ad-flags* (logior *ad-flags* 3))
-      (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0)))
+      (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0 (aref *ad-ss* i) 0)))
     (setf (aref *ad-ready* c) (+ *ad-cycle* delay)))
   nil)
 
@@ -519,12 +527,23 @@
 
 (defun ad-form (word kind comm x r0 r1 r2)
   "node X by an ir3 form: its fixed WORD; KIND its category (bits 0-1: 2 a cat2 of two sources, 1 of one, 3 a
-   cat3), bit 2 a float form (no immediate: ir3 reads one as no f32), bits 3-5 its sources' (neg); COMM 1 when its
+   cat3, 0 a cat4), bit 2 a float form (no immediate: ir3 reads one as no f32), bits 3-5 its sources' (neg); COMM 1 when its
    sources commute, the operands R0 R1 R2"
   (declare (type u64 word r0 r1 r2) (type u32 kind comm x))
   (let ((d (ad-dst x)) (cat (logand kind 3)) (fl (logand (ash kind -2) 1)) (negs (ash kind -3)))
     (declare (type u32 d cat fl negs))
     (cond
+      ((= cat 0)
+       ;; the SFU's: its source read as by a non-ALU instruction (6 slots after an ALU result), its result read under
+       ;; (ss), its source not written again before an (ss) either (the SFU may read it late)
+       (let* ((a (ad-in-reg r0)) (ca (ad-comp-of a)))
+         (declare (type u64 a) (type u32 ca))
+         (ad-read-far ca)
+         (ad-write d 1)
+         (ad-put (logior word (ash d 32) (isa.adreno:ir3-encode "#multisrc-gpr" :src ca)))
+         (when (< d 256) (setf (aref *ad-ss* d) 1))
+         (when (< ca 256) (setf (aref *ad-war* ca) 1))
+         (ad-free-tmp a r0)))
       ((= cat 3)
        (let ((a (ad-in-reg r0)) (b (ad-in-reg r1)) (c (ad-in-reg r2)))
          (declare (type u64 a b c))
@@ -556,6 +575,50 @@
            (ad-write d 4)
            (ad-put (logior word (ash d 32) s1 (ash s2 16)))
            (ad-free-tmp tb b) (ad-free-tmp ta a))))))
+  nil)
+
+(defun ad-half (x k)
+  "node X of kind K, f2h, h2f or fquant16, by two cat1 covs through a half register (Mesa's f2f16_rtne: (even)):
+   f2h f32 to f16 then u16 to u32 (the bits, zero-extended), h2f u32 to u16 (the low bits) then f16 to f32, fquant16
+   f32 to f16 to f32. The half register is the temporary's (merged registers: half number 2c shares full component
+   c, ir3_ra.h), both covs on the same one, whichever half it is"
+  (declare (type u32 x k))
+  (let* ((a (grv-arg-of x 0)) (ra (ad-in-reg a)) (ca (ad-comp-of ra)) (d (ad-dst x)) (t0 (ad-temp)) (h (* 2 t0))
+         (h2f (if (= k (ad-k "h2f")) 1 0)) (f2h (if (= k (ad-k "f2h")) 1 0)))
+    (declare (type u64 ra) (type u32 a ca d t0 h h2f f2h))
+    (if (>= h 256)
+        (ad-refuse 2)
+        (progn
+          (ad-read ca)
+          (ad-write t0 4)
+          ;; types: f16 0, f32 1, u16 2, u32 3 (instr-a3xx.h)
+          (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type (if (= h2f 1) 3 1) :dst_type (if (= h2f 1) 2 0)
+                                         :round (if (= h2f 1) 0 1) :dst h :src ca))
+          (ad-read t0)
+          (ad-write d 4)
+          (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type (if (= f2h 1) 2 0) :dst_type (if (= f2h 1) 3 1)
+                                         :dst d :src h))))
+    (ad-temp-free t0)
+    (ad-free-tmp ra a))
+  nil)
+
+(defun ad-fdiv (x a b)
+  "node X := A / B as the GPU computes it: the SFU's rcp of B (read under (ss)), times A (approximate: fdiv's
+   :approx-ok, the Adreno's draws native)"
+  (declare (type u32 x) (type u64 a b))
+  (let* ((ra (ad-in-reg a)) (rb (ad-in-reg b)) (ca (ad-comp-of ra)) (cb (ad-comp-of rb)) (d (ad-dst x)) (t0 (ad-temp)))
+    (declare (type u64 ra rb) (type u32 ca cb d t0))
+    (ad-read-far cb)
+    (ad-write t0 1)
+    (ad-put (isa.adreno:ir3-encode "rcp" :full 1 :dst t0 :src (isa.adreno:ir3-encode "#multisrc-gpr" :src cb)))
+    (when (< t0 256) (setf (aref *ad-ss* t0) 1))
+    (when (< cb 256) (setf (aref *ad-war* cb) 1))
+    (ad-read ca) (ad-read t0)
+    (ad-write d 4)
+    (ad-put (isa.adreno:ir3-encode "mul.f" :full 1 :dst d :src1 (isa.adreno:ir3-encode "#multisrc-gpr" :src ca)
+                                   :src2 (isa.adreno:ir3-encode "#multisrc-gpr" :src t0)))
+    (ad-temp-free t0)
+    (ad-free-tmp rb b) (ad-free-tmp ra a))
   nil)
 
 (defun ad-mul (x a b)
@@ -684,7 +747,7 @@
 (defun ad-barrier ()
   "the work group's barrier: its memory fence, then bar, as Mesa writes it"
   (setq *ad-flags* (logior *ad-flags* 3))
-  (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0))
+  (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0 (aref *ad-ss* i) 0))
   (ad-put (isa.adreno:ir3-encode "fence" :g 1 :r 1 :w 1))
   (ad-put (isa.adreno:ir3-encode "bar"))
   nil)
@@ -719,7 +782,7 @@
     (dotimes (c 256) (setq m (max m (aref *ad-ready* c))))
     (ad-nops-to m))
   (setq *ad-flags* (logior *ad-flags* 7))
-  (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0))
+  (dotimes (i 256) (setf (aref *ad-war* i) 0 (aref *ad-sy* i) 0 (aref *ad-ss* i) 0))
   nil)
 
 ;;; ---- the walk
@@ -1148,6 +1211,12 @@
           ((= k (ad-k "mul"))
            (ad-uses-of x) (ad-def x)
            (when (= *ad-mode* 1) (ad-mul x (grv-arg-of x 0) (grv-arg-of x 1))))
+          ((or (= k (ad-k "f2h")) (= k (ad-k "h2f")) (= k (ad-k "fquant16")))
+           (ad-uses-of x) (ad-def x)
+           (when (= *ad-mode* 1) (ad-half x k)))
+          ((= k (ad-k "fdiv"))
+           (ad-uses-of x) (ad-def x)
+           (when (= *ad-mode* 1) (ad-fdiv x (grv-arg-of x 0) (grv-arg-of x 1))))
           (t
            (ad-uses-of x)
            (ad-def x)
@@ -1167,7 +1236,7 @@
   ;; r0.x .. r0.z the ids (compute) or the barycentrics (fragment); a fragment program's output slots after them
   (dotimes (c 256)
     (setf (aref *ad-slot* c) (if (or (< c 3) (and (>= c +ad-fs-out+) (< c (+ +ad-fs-out+ (* 4 *ad-fs-slots*))))) 1 0)
-          (aref *ad-ready* c) 0 (aref *ad-sy* c) 0 (aref *ad-war* c) 0))
+          (aref *ad-ready* c) 0 (aref *ad-sy* c) 0 (aref *ad-war* c) 0 (aref *ad-ss* c) 0))
   (setq *ad-input-at* 0 *ad-cb-n* 0)
   (when (= mode 0) (setq *ad-ninputs* 0))
   ;; a fragment program's inputs first
