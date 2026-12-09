@@ -361,7 +361,8 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
  * a back end that gives another says so. A GPU host renders into it (imported:
  * VK_EXT_external_memory_dma_buf) and shows it: buffer I shown once ACQUIRE_FENCE_FD (a sync file, -1 for none,
  * the back end's to close) signals -> the release fence (a sync file) of the buffer shown before it, the caller's
- * to wait on and close before writing that buffer again, or -1 (free now, or refused). No copy: the display
+ * to wait on and close before writing that buffer again, or -1 (free now, or refused), or -2: buffer I is not there
+ * (never taken, or gone with the window's surface, as an Android activity's goes behind another): take it again. No copy: the display
  * scans the buffer out, or the compositor samples it. */
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
 			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size);
