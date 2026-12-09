@@ -499,9 +499,28 @@
   ;; is BODY's when no TEST holds and the plan carries the conditions (a
   ;; recompiler tests them and leaves for the interpreter, which raises).
 
+  (defvar *sx-own-blocks* nil
+    "the names of the blocks SPLIT-TRAPS is inside of: a RETURN-FROM to any other block leaves the instruction")
+
+  (defun instruction-exit-p (x)
+    "is X a RETURN-FROM of a block the instruction's body does not make (*SX-OWN-BLOCKS*): the instruction ends
+     there (the CDC 6600's error exit ends its step so), what it wrote before kept"
+    (and (consp x) (eq (car x) 'return-from) (consp (cdr x)) (not (member (second x) *sx-own-blocks*))))
+
+  (defun trap-record-p (y)
+    "is Y a write a raise records before it raises: a SETF, a memory write, or such writes under a test (the
+     CDC 6600 writes its exit word only where RA is in memory)"
+    (or (atom y) ; a value left: no effect (the CDC 6600's branch-to ends in NIL)
+        (and (consp y)
+         (or (eq (car y) 'setf)
+             (and (symbolp (car y)) (member (symbol-name (car y)) '("MEM-WRITE") :test #'string=))
+             (and (member (car y) '(when if)) (cddr y) (every #'trap-record-p (cddr y)))
+             (and (eq (car y) 'progn) (every #'trap-record-p (cdr y)))))))
+
   (defun trap-raise-p (x)
     "a raise: core's (raise kind ...); the pre-norm (setf (X-exc cpu) code)
-     of an ISA's own RAISE once expanded; or a PROGN of state writes ending
+     of an ISA's own RAISE once expanded; an exit of the instruction
+     (INSTRUCTION-EXIT-P); or a PROGN of state writes (TRAP-RECORD-P) ending
      in one (MIPS's RAISE-ADDRESS: BadVAddr, then the exception): what the
      exception records happens only when it is raised, so it belongs to the
      trap, not to the instruction's result"
@@ -511,9 +530,10 @@
              (and (eq (car x) 'setf) (= (length x) 3) (consp (second x)) (symbolp (car (second x)))
                   (let ((n (symbol-name (car (second x)))))
                     (and (> (length n) 4) (string= (subseq n (- (length n) 4)) "-EXC"))))
+             (instruction-exit-p x)
              (and (eq (car x) 'progn) (cdr x)
                   (trap-raise-p (car (last x)))
-                  (every (lambda (y) (and (consp y) (eq (car y) 'setf))) (butlast (cdr x)))))))
+                  (every #'trap-record-p (butlast (cdr x)))))))
 
   (defun trap-cond (test)
     "a marker: symexec records the call (with TEST over the instruction's
@@ -529,6 +549,10 @@
              (walk (x)
                (cond ((atom x) x)
                      ((eq (car x) 'quote) x)
+                     ;; a block inside the body: a RETURN-FROM to it does not leave the instruction
+                     ((and (eq (car x) 'block) (consp (cdr x)))
+                      (let ((*sx-own-blocks* (cons (second x) *sx-own-blocks*)))
+                        (list* 'block (second x) (mapcar #'walk (cddr x)))))
                      ((and (eq (car x) 'if) (= (length x) 4) (trap-raise-p (third x)))
                       (if (never (second x))
                           (walk (fourth x))
@@ -536,7 +560,11 @@
                      ((and (member (car x) '(if when)) (= (length x) 3) (trap-raise-p (third x)))
                       (if (never (second x)) nil (list 'trap-cond (walk (second x)))))
                      (t (mapcar #'walk x)))))
-      (mapcar #'walk forms)))
+      ;; a body that is one block is the instruction's own (the CDC 6600's C60-SEM): a RETURN-FROM to it ends
+      ;; the instruction, so it is no block of the body's
+      (if (and (= (length forms) 1) (consp (first forms)) (eq (car (first forms)) 'block) (consp (cdr (first forms))))
+          (list (list* 'block (second (first forms)) (mapcar #'walk (cddr (first forms)))))
+          (mapcar #'walk forms))))
 
   (defun symexec-traps (forms)
     "what the canonical FORMS write when no trap condition holds (SYMEXEC of
