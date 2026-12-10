@@ -131,7 +131,7 @@ struct target {
 };
 
 #define RASTER_PIPES 8 /* the rasterizers' compute pipelines kept (raster.lisp makes 4) */
-#define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists in window mode */
+#define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
    its submits, presents and waits one at a time: each takes this lock for the call alone. */
@@ -1513,7 +1513,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 	pi.queueFamilyIndex = P.family;
 	vkCreateCommandPool(P.dev, &pi, NULL, &P.pool);
-	P.in_flight = P.window ? FRAMES_IN_FLIGHT : 1u;
+	/* headless too: a frame records while the device runs the one before (host_vkp_frame_end) */
+	P.in_flight = FRAMES_IN_FLIGHT;
 	P.slot = 0;
 	memset(&ai, 0, sizeof ai);
 	ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -2828,6 +2829,13 @@ static void dump_frame(void)
 	CTIL_N(host_vkp_dump)(path);
 }
 
+/* headless: the frames submitted run to completion before the shown frame's pixels are read */
+static void settle(void)
+{
+	if (P.submitted[0] || P.submitted[1])
+		CTIL_N(host_vkp_wait)();
+}
+
 int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 {
 	VkSubmitInfo si;
@@ -2919,12 +2927,15 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 				fail("vkQueueSubmit", r);
 				return -1;
 			}
-			/* headless: the frame is read back before anyone looks at it */
-			vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
-			vkResetFences(P.dev, 1, &P.fence[s]);
-			drain_retire(s);
+			/* headless: the frame is not waited for here. The next one records into the other slot while the
+			   device runs this one; its slot's next frame_begin waits for it, and so does a reader of its
+			   pixels (host_vkp_pixel, host_vkp_dump: settle) or of the write-back buffer (host_vkp_wait).
+			   Frame N+1's commands follow N's in the queue, after frame_begin's barrier */
+			P.submitted[s] = 1;
 			P.frames++;
 			dump_frame();
+			if (P.in_flight > 1u)
+				P.slot ^= 1u;
 			return 0;
 		}
 	}
@@ -2937,6 +2948,7 @@ uint32_t CTIL_N(host_vkp_pixel)(uint32_t x, uint32_t y)
 	const uint8_t *p;
 	if (!P.read_ptr || x >= P.width || y >= P.height)
 		return 0;
+	settle();
 	p = P.read_ptr + ((size_t)y * P.width + x) * 4;
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
@@ -2948,6 +2960,7 @@ int32_t CTIL_N(host_vkp_dump)(const char *path)
 	uint32_t x, y;
 	if (!P.read_ptr)
 		return -1;
+	settle();
 	f = fopen(path, "wb");
 	if (!f)
 		return -1;
