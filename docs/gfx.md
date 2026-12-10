@@ -351,3 +351,8 @@ memory draw it first, but a CLUT load: each load makes the next row of a
 ring of 1024 CLUT rows, and each queued primitive reads the row that was
 the CLUT when it was queued, so a load draws the batch first only when the
 batch writes a page the load reads, or reads the row the load makes.
+Transfers are queued as chunks and dispatched together, one invocation a
+pixel; a transfer that may write bits a queued one writes (on its page
+through another buffer, or on its pixels) dispatches the queue first, and
+the queue goes before each batch, before a CLUT load of one of its pages
+and before every other command.

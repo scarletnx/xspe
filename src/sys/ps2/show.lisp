@@ -311,7 +311,8 @@
        " write FRAME and ZBUF on a shared page, " (udec (gsvk:gsvk-declined-psm)) " name a PSM with no format), "
        (udec (gsvk:gsvk-dispatches))
        " dispatches (" (udec (gsvk:gsvk-clut-loads)) " of them CLUT loads, " (udec (gsvk:gsvk-batches)) " batches of "
-       (udec (gsvk:gsvk-batched)) " primitives), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
+       (udec (gsvk:gsvk-batched)) " primitives, " (udec (gsvk:gsvk-xfer-dispatches)) " of transfers' "
+       (udec (gsvk:gsvk-xfer-chunks)) " chunks), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
        " transfers left to the CPU's copy (their pixels may share words), " (udec (gsvk:gsvk-uploaded-pages))
        " pages uploaded from it, " (udec *gs-pulls*) " reads back")
   ;; the batches by what drew them (gsvk.lisp's +WHY-...+)
@@ -322,4 +323,7 @@
        (udec (gsvk:gsvk-batch-why 6)) " a full queue, " (udec (gsvk:gsvk-batch-why 7)) " a span of 512 pages, "
        (udec (gsvk:gsvk-batch-why 8)) " a page sampled and written, " (udec (gsvk:gsvk-batch-why 9))
        " a page reached through two buffers, " (udec (gsvk:gsvk-batch-why 10)) " a line or a primitive in bands")
+  (say 0 "run: gs transfers dispatched before: " (udec (gsvk:gsvk-xfer-why 0)) " a transfer that may write bits another one writes, "
+       (udec (gsvk:gsvk-xfer-why 1)) " no room, " (udec (gsvk:gsvk-xfer-why 2)) " a CLUT load of their pages, "
+       (udec (gsvk:gsvk-xfer-why 3)) " a batch or another command")
   nil)

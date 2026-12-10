@@ -1,6 +1,6 @@
 ;; the GS's local memory on the device (src/isel/gsvk.lisp) against the reference's (src/isa/gs): all 4 MiB
 ;; filled by one transfer, then rounds of random host to local transfers (every format, sizes, places,
-;; widths, their words cut into pieces dispatched apart), local to local copies and sprites the reference
+;; widths, their words cut into pieces queued apart), local to local copies and sprites the reference
 ;; draws (their pages marked and uploaded, as src/sys/ps2/show.lisp does), and pictures of random display
 ;; settings (both circuits, their merge, every display format) made on the device. At each checkpoint the
 ;; device's memory is read back and compared with the reference's word for word, and each picture pixel for
@@ -85,7 +85,7 @@
 
 (defun transfer (psm bp bw dx dy w h extra cut)
   "a host to local transfer of random data, W x H pixels of PSM at (DX, DY), EXTRA words past its end; CUT
-   1: a dispatch every few words, as a picture or an upload in the middle of a transfer makes"
+   1: its held pixels queued every few words, as a picture or an upload in the middle of a transfer does"
   (declare (type u32 psm bp bw dx dy w h extra cut))
   (gs-write *g* #x50 (logior (ash bp 32) (ash bw 48) (ash psm 56)))
   (gs-write *g* #x51 (logior (ash dx 32) (ash dy 48)))
