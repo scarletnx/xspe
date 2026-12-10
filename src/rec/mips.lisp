@@ -758,6 +758,17 @@
         ((string= (symbol-name slot) "LDV") '(rec-ldv-off))
         (t (error "a MIPS plan writes no state slot ~S but nnpc and ldv" slot))))
 (defmacro rec-state-width (slot) (if (string= (symbol-name slot) "LDV") 64 32))
+;; a register of a file of the state, isel's (:rf FILE n) (the R5900's gprhi, a GPR's high 64 bits, which a
+;; multimedia instruction's plans read and write): its offset, N an expression of the fields, and its bits, from
+;; DEFREGS (as guest.lisp's REC-GUEST-SLOTS gives them)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-mips-file (file)
+    (or (find (symbol-name file) (find-regs 'isa.mips::mips) :key (lambda (r) (symbol-name (rf-name r))) :test #'string=)
+        (error "the MIPS state has no register file ~S (DEFREGS)" file))))
+(defmacro rec-file-off (file n)
+  (let ((f (rec-mips-file file)))
+    `(+ (slot-offset isa.mips::mips ,(state-slot 'isa.mips::mips (rf-slot f))) (* ,(floor (rf-width f) 8) ,n))))
+(defmacro rec-file-width (file) (rf-width (rec-mips-file file)))
 
 ;; the translator's hooks (block.lisp): every instruction is a word, one
 ;; mode (the key is the address), no static state

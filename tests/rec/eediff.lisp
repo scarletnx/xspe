@@ -20,7 +20,10 @@
 ;; of its own loop each time round (a store into translated code: the block leaves, its line's blocks are dropped
 ;; and made again from the new word), and an address error in the delay slot of a branch not taken, then taken,
 ;; and a loop that rewrites a block that a block of another line goes on into (the blocks link: the cell that
-;; names the dropped block is emptied, or the old code runs). Each line says how many times blocks were entered
+;; names the dropped block is emptied, or the old code runs). Then the multimedia programs: straight code of the
+;; 128-bit instructions (*MMI-NAMES*: those that read and write both halves of their GPRs, the plans of a
+;; build's wide results, src/isel/guest-mips.lisp's MIPS-GUEST-WIDE, among them), with ADDU OR DSLL32 DSRA (a low
+;; half alone) and LQ and SQ at r29 drawn among them. Each line says how many times blocks were entered
 ;; from the run loop and how many of those runs went on into another block through a link. The last line counts
 ;; the interpreter calls a block makes through the step that fetches and decodes again: none, since every word of
 ;; the programs decodes, so each call goes to its instruction's own entry (src/rec/mips.lisp,
@@ -150,10 +153,54 @@
                loop (addiu 1 0 0) (addu 6 6 1) (j far) (sll 0 0 0))
              (loop repeat 56 collect 0)
              '(far (addiu 3 3 1) (addu 5 4 3) (sw 5 #x10 20) (addu 7 7 6) (j loop) (sll 0 0 0)))
-     #x00904000)))
+     #x00904000))
+
+  ;; the multimedia programs: straight code of the 128-bit instructions (a fixed list, as *DRAWN-NAMES*), with
+  ;; 64-bit ones that write a GPR's low half only and LQ and SQ at r29 among them
+  (defconstant +nmmi+ 8)
+  (defparameter *mmi-names*
+    '("PADDW" "PADDH" "PADDB" "PSUBW" "PSUBH" "PSUBB" "PADDSH" "PADDSB" "PSUBSH" "PSUBSB" "PADDUH" "PADDUB"
+      "PSUBUH" "PSUBUB" "PCEQW" "PCEQH" "PCEQB" "PCGTW" "PCGTH" "PCGTB" "PMAXW" "PMAXH" "PMINW" "PMINH" "PABSW"
+      "PABSH" "PAND" "POR" "PXOR" "PNOR" "PSLLH" "PSRLH" "PSRAH" "PSLLW" "PSRLW" "PSRAW" "PEXTLB" "PEXTUB"
+      "PEXTLH" "PEXTUH" "PEXTLW" "PEXTUW" "PPACB" "PPACH" "PPACW" "PCPYLD" "PCPYUD" "PCPYH" "PEXT5" "PPAC5"
+      "PADDSW" "PSUBUW"))
+  (defparameter *mmi-other-names* '("ADDU" "OR" "DSLL32" "DSRA" "LQ" "SQ"))
+
+  (defun random-mmi-insn ()
+    (let* ((names (append *mmi-names* *mmi-names* *mmi-other-names*))
+           (insn (find-insn 'isa.mips::r5900 (intern (nth (lcg (length names)) names) :isa.mips)))
+           (mem (member (symbol-name (insn-name insn)) '("LQ" "SQ") :test #'string=)))
+      (apply #'isa-encode 'isa.mips::r5900 (insn-name insn)
+             (loop for (f nil w) in (insn-fields insn)
+                   for n = (symbol-name f)
+                   append (list (intern n :keyword)
+                                (cond ((and mem (string= n "RS")) 29)
+                                      ((and mem (string= n "IMM")) (* 16 (lcg 32)))
+                                      ((member n '("RS" "RT" "RD") :test #'string=)
+                                       (if (= (lcg 8) 0) 0 (1+ (lcg 25))))
+                                      (t (lcg (ash 1 w)))))))))
+
+  (defun mmi-programs ()
+    "straight code, then J back to its start and a NOP"
+    (loop for k below +nmmi+
+          collect (let ((org (program-org k)))
+                    (append (loop for i below (- +rlen+ 2) collect (random-mmi-insn))
+                            (isa.mips::mips-assemble :r5900 (list (list 'j org) '(sll 0 0 0))
+                                                     (+ org (* 4 (- +rlen+ 2))))))))
+
+  (defun random-registers (n)
+    "N programs' registers (half of them sign-extended 32-bit values), then their high halves"
+    (loop repeat (* 64 n)
+          collect (let ((lo (lcg (ash 1 32))) (hi (lcg (ash 1 32))))
+                    (if (= (lcg 2) 0)
+                        (ldb (byte 64 0) (- lo (if (logbitp 31 lo) (ash 1 32) 0)))
+                        (logior (ash hi 32) lo))))))
 
 (defmacro define-programs ()
-  (let* ((progs (all-programs)) (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far*)))
+  ;; drawn in this order: the multimedia programs after the others' registers, which stay as they were
+  (let* ((progs (all-programs)) (init (random-registers (length progs)))
+         (mmi (mmi-programs)) (mmi-init (random-registers +nmmi+))
+         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi))))
     `(progn
        (defconstant +nprogs+ ,(length progs))
        (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
@@ -163,17 +210,16 @@
        (defconstant +selfmod-far-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*))
          "the far self-modifying loop's words")
        (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
+       (defconstant +mmi-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*))
+         "the multimedia programs' words")
        (declaim (type (simple-array u32 (,(length words))) *words*)
-                (type (simple-array u64 (,(* 64 (length progs)))) *init*))
+                (type (simple-array u64 (,(* 64 (+ (length progs) +nmmi+)))) *init*))
        (defparameter *words* (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))
-       ;; each program's 32 registers (half of them sign-extended 32-bit values) then their 32 high halves
+       ;; each program's 32 registers (half of them sign-extended 32-bit values) then their 32 high halves, the
+       ;; multimedia programs' last
        (defparameter *init*
-         (make-array ,(* 64 (length progs)) :element-type '(unsigned-byte 64)
-                     :initial-contents ',(loop repeat (* 64 (length progs))
-                                               collect (let ((lo (lcg (ash 1 32))) (hi (lcg (ash 1 32))))
-                                                         (if (= (lcg 2) 0)
-                                                             (ldb (byte 64 0) (- lo (if (logbitp 31 lo) (ash 1 32) 0)))
-                                                             (logior (ash hi 32) lo)))))))))
+         (make-array ,(* 64 (+ (length progs) +nmmi+)) :element-type '(unsigned-byte 64)
+                     :initial-contents ',(append init mmi-init))))))
 
 (define-programs)
 
@@ -315,6 +361,9 @@
   (compare #x00903100 (+ +slotexc-at+ +slotexc-len+) +slotexc-len+ -1)
   (host-write-string "a loop rewritten from another line")
   (compare #x00904000 +selfmod-far-at+ +selfmod-far-len+ -1)
+  (dotimes (k +nmmi+)
+    (host-write-string "multimedia prog ") (host-write-dec k)
+    (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (+ +mmi-at+ (* k +rlen+)) +rlen+ (+ +nprogs+ k)))
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)

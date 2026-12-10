@@ -1225,7 +1225,8 @@ interpreted one instruction for instruction.
 
 | Part | Where |
 |---|---|
-| the pair: the VR4300's terms, a GPR's low 64 bits a host register; the high 64 (`gprhi`) are never held in a host register: the multimedia instructions that use them call the interpreter (PLZCW, of the low 64 bits only, is native); a native SQ reads them from the state (`rec-store-high`) and a native LQ writes them there (`rec-load-high`, the 128-bit read's high half: `mips-load-info`'s `:high`) | `src/isel/mipsx86.lisp` (`define-mips-rec-host :x86 :r5900`), `src/rec/mipsx86m.lisp` |
+| the pair: the VR4300's terms, a GPR's low 64 bits a host register; the high 64 (`gprhi`) are never held in a host register: a plan reads and writes them in the state, `(:rf gprhi f)` (`rec-file-off`); a native SQ reads them from the state (`rec-store-high`) and a native LQ writes them there (`rec-load-high`, the 128-bit read's high half: `mips-load-info`'s `:high`) | `src/isel/mipsx86.lisp` (`define-mips-rec-host :x86 :r5900`), `src/rec/mipsx86m.lisp` |
+| a multimedia instruction whose result is a whole 128-bit GPR (`mips-guest-wide`: it writes the GPR and gprhi's register of the same field, and reads GPRs and gprhi alone): its two writes, the low 64 bits and the high 64, covered by the tiles as one value (the pair's `:wide`): on x86-64 the operands put together in an XMM register (VMOVQ, VMOVQ, VPUNPCKLQDQ), one SSE form for the lane map (VPADDW, VPMAXSW, VPSRLW ...), and the halves taken out (VMOVQ, VPEXTRQ) | `guest-mips.lisp`, `mipsx86.lisp` |
 | branches as the VR4300's; a delay slot the interpreter runs gets bd the condition (the step leaves bd jmp: `rec-mips-bd-jmp-if`) | `rec-emit-one` |
 | loads (LQ too) from RAM: the address a plan, aligned, through the segments 00000000h and 20000000h (bits 31, 30 and 28 clear: any of RAM's mirrors there), a load from guest memory at the address AND 1FFFFFFh; the scratchpad (70000000h, 16 KiB, held in guest memory at that address) natively too, by the `(:window B S)` step; the registers and the other segments through the interpreter in the block. Stores (SB, SH, SW, SD, SQ: their address and value plans, `isel_r5900x86`) natively where a load reads, by the same steps in `define-rec-ram-write`, aligned: to the scratchpad by the window step (no block runs from it, so a store there changes no code), to RAM after the `(:code :sys.ps2)` step tests its 256-byte code line (a line a block holds code of goes through the interpreter, whose store drops the blocks); a store elsewhere through the interpreter in the block | `mips-load-info`, ps2.lisp's `rec-mem-read` |
 | an interpreted instruction: its own entry (`rec_step_<index>`), its word decoded when the block was made, around the instruction's function as the step runs it, so no fetch and no decoding switch at run time (the whole step only for a word no instruction decodes); a long game run (about 1.6 G interpreter calls) took 8.5% less time than with the whole step | `define-mips-rec-steps` (`mips.lisp`), `rec-step-body` |
@@ -1235,17 +1236,21 @@ interpreted one instruction for instruction.
 | blocks link (above, "A guest through block.lisp's hooks") within what is left of the slice: a normal end leaves no delay slot, no VU0 program waiting and no store into code (an instruction that would leaves) | `sys.ps2::cpu-steps` |
 | code written in RAM drops the blocks that can hold it, per 256-byte line: every writer of guest memory in `sys.ps2` (its `mem-write`, `guest-move`, `guest-zero`, `iso-read-raw`, which shadow core's and lib's: the EE's stores, DMA, the IPU, the SIF, the IOP's modules, the kernel's calls, the disc); a block's store into one leaves it | `src/sys/ps2/mem.lisp` (`code-write`), `rec-code-check` |
 
-**Coverage** (`isel_r5900x86`, every plan proved by SAT): 38 of 42
-instructions with one GPR result: ADD ADDI ADDU ADDIU SUB SUBU AND OR XOR
-NOR ANDI ORI XORI LUI SRL SRLV SLT SLTU SLTI SLTIU DADD DADDU DADDI DADDIU
+**Coverage** (`isel_r5900x86`, every plan proved by SAT): 80 of 108
+instructions with one GPR result or a whole 128-bit one: ADD ADDI ADDU ADDIU SUB SUBU AND OR XOR
+NOR ANDI ORI XORI LUI SLL SRL SRA SLLV SRLV SRAV SLT SLTU SLTI SLTIU DADD DADDU DADDI DADDIU
 DSUB DSUBU DSLL DSRL DSRA DSLL32 DSRL32 DSRA32 DSLLV DSRLV DSRAV MOVN MOVZ
-PLZCW; not covered: SLL, SRA, SLLV, SRAV (as the VR4300's). The
+PLZCW, and the multimedia lane maps PADDW/H/B PSUBW/H/B PADDSH/B PSUBSH/B
+PADDUH/B PSUBUH/B PCEQW/H/B PCGTW/H/B PMAXW/H PMINW/H PABSW/H PAND POR PXOR
+PNOR PSLLH PSRLH PSRAH PSLLW PSRLW PSRAW PEXT5 PPAC5; not covered: the
+saturating word forms (PADDSW PSUBSW PADDUW PSUBUW, no SSE form), PADSBH,
+the variable shifts PSLLVW PSRLVW PSRAVW and the multimedia moves of
+elements (PEXT*, PPAC*, PINTH, PINTEH, PCPY*, PEXC*, PEXE*, PREVH, PROT3W). The
 emitters take the 32 without an overflow trap, and those that cannot trap
 take no code in their forms to r0 (`mips-r0-noop`). Also proved: the 16
 branch conditions (likely ones and those that link; J and JAL need none;
 BC1FL and BC1TL not covered) and 7 loads (LB LBU LH LHU LW LWU LD: the
-address, the value and the address error). Natively, 57 of the CPU's 125
-instructions; stores, LWL LWR LDL LDR, LQ and SQ, JR and JALR (outside a
+address, the value and the address error). LWL LWR LDL LDR, JR and JALR (outside a
 block), SYSCALL and BREAK, the multipliers, the other multimedia instructions,
 the FPU, COP0 and VU0's macro mode call the interpreter.
 
@@ -1258,7 +1263,9 @@ forward branches and jumps, likely ones too), each run for 6000
 instructions or to its first exception by the machine's `cpu-steps`, a
 loop that rewrites its own code, an address error in the delay slot of a
 branch not taken, then taken, and a loop that rewrites a block that a block
-of the next line goes on into: the recompiled machine ends in the
+of the next line goes on into, and 8 programs of the 128-bit instructions
+(the multimedia lane maps and moves, with 64-bit ones, LQ and SQ among
+them, the high halves random): the recompiled machine ends in the
 interpreted machine's state (the high halves, the second pipeline's HI
 and LO, SA, bd and the instructions retired included).
 
@@ -1487,6 +1494,7 @@ thin glue, and the table says so ("glue").
 | Code lines and self-modifying code (mark the lines a block reads, queue a write to a marked line, drop the blocks that may hold it under each view of that memory, reset on overflow) | memory: physical base and size of the RAM code runs from, the line size; the views (virtual windows: KSEG0/KSEG1/KUSEG, the PSP's segments) from the platform's memory map; a block's widest span (`+rec-max-insns+` x `defcontrol` :insn-bytes) | sys side: `sys/ps1/sched.lisp:68`, `sys/ps2/mem.lisp:41`, `sys/psp/bus.lisp:27`, `sys/n64/rdram.lisp:171`, `sys/gc/bus.lisp:126`, `sys/md/mem.lisp:52`, gba/nds `bus.lisp`; rec side `rec-code-check` in `n64.lisp:170`, `ps1.lisp:361`, `ps2.lisp:142`, `psp.lisp:131`, `md.lisp:93`, `ppc.lisp` (gc), `a32x86.lisp` (board): 7 + 7 copies | extracted: `define-code-watch` (`core/mem.lisp`) and `define-rec-code-check` (`block.lisp`), used by the N64, PS1, PS2 and PSP; the GameCube, MD, GBA and DS keep their own protocols (open) |
 | Code views (`rec-phys`, `rec-fetch` marking its line) | the same memory-map facts as above, plus alignment (`defcontrol` :align) | `n64.lisp:23`, `ps1.lisp:69`, `ps2.lisp:45`, `psp.lisp:42`, `md.lisp:25`, gc `code-block-p`, gba/nds `code-block-p` | open: `rec-phys` stays per machine; `rec-fetch`'s mark is `code-mark` from `define-code-watch` |
 | Memory access lowering (fast path: address plan, range and alignment test, mask, host base, byte swap; else interpreter) | `defmem` (order, space, address width), the machine's RAM ranges and mirrors, the host's byte order | `rec-mem-read` in `n64.lisp:54`, `ps1.lisp:93`, `ps2.lisp:69`, `psp.lisp:66`; `rec-emit-load` (`mips.lisp:1009`); `space.lisp` (declared spaces, wide space); `a64-memory-tiles` | extracted: `define-rec-ram-read` (`mips.lisp`, steps :below :clear :align :mask :in :window) for the PS1, PS2 and PSP; its write side `define-rec-ram-write` (the same steps; a store's address and value plans from isel's `mips-rec-store-variants`, a pair's `:stored`) for a window (the PS2's scratchpad) and, after its `(:code M)` step (the line in the machine's `define-code-watch` memory holds no block's code), RAM: the PS2's; the PS1, PSP and N64 give no step yet; the N64's (sign-extended address, byte swap, two hosts) stays glue until the steps say those |
+| Wide results (a register wider than a host register, held as a register of each of two files: the R5900's 128-bit GPRs, gpr and gprhi) | the semantics' writes (a GPR and the same-numbered register of another file, `mips-guest-wide`); `defregs` widths | none before (the multimedia instructions called the interpreter) | shared for the MIPS pairs: a pair's `:wide` (`guest-mips.lisp`), the tiles choose how the halves meet; the R5900 on x86-64 gives it |
 | Interpreter fallback in a block (direct call of the instruction's entry, aliases stored and reloaded, leave when the step says so) | the step body per instruction; what an instruction writes (symexec) | shared (`rec-emit-fallback`, emitx86/emita64); the step-body macros `ppu-step-body`, `a64-step-body`, `cbc-step-body`, `spu-step-body`, mips `rec-step` are near copies | extracted: `rec-step-body-of` and `define-rec-step-entry` (`guest.lisp`) for the PPU (in `ppc.lisp`, one copy for its three hosts), A64 and cbc; MIPS: an entry per instruction from `define-mips-rec-steps` (`mips.lisp`), the R5900's and the RSP's (the R3000A and the Allegrex keep the whole step: a load delay, a delay slot's record); the SPU's step entries stay glue (their own exit rules) |
 | Leave-the-block tests in a step (`rec-io-p`, `*rec-unrun*`) | the bus map: which ranges are devices | `n64.lisp:109`, `ps1.lisp:280` | open |
 | Flag liveness and dead state | `defregs` flag fields; each instruction's reads and writes (symexec); isel's `(dead-fields slot mask)` contract | `a32x86.lisp` (`rec-block-counted`, `a32-live-mask`) only; PPC CR/XER, A64 NZCV, m68k CCR not yet | extracted: `define-rec-fields-backward` (`block.lisp`), its hooks in `a32x86.lisp`; PPC CR/XER, A64 NZCV, m68k CCR can give the hooks |

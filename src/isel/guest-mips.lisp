@@ -55,6 +55,54 @@
                      ((and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))
                       (values nil e traps t)))))))))))
 
+;; A register wider than a host's: the R5900's GPRs are 128 bits, a register
+;; of the gpr file (its low 64 bits) and the same-numbered one of the gprhi
+;; file (its high 64: src/isa/mips/ee.lisp, GPRQ and SET-GPRQ). Its
+;; multimedia instructions (mmi.lisp) read them as (logior (ash (:rf gprhi
+;; r) 64) (:reg r)) and write both halves: a result of two writes, the GPR
+;; and the file's register of the same field. A pair whose host holds the
+;; 128 bits whole (:wide) covers both with one value: the tiles choose how
+;; the halves meet (on x86-64 an XMM register, VMOVQ and VPUNPCKLQDQ in,
+;; VMOVQ and VPEXTRQ out).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(mips-guest-wide mips-file-width))
+
+  (defun mips-file-width (file isa)
+    "the bits of a register of ISA's register file FILE (DEFREGS), nil when it has none of that name"
+    (let ((f (find (symbol-name file) (core::find-regs isa nil)
+                   :key (lambda (r) (symbol-name (core::rf-name r))) :test #'string=)))
+      (and f (integerp (core::rf-width f)) (core::rf-width f))))
+
+  (defun mips-guest-wide (insn)
+    "-> the register field F INSN writes, the value of its GPR F, the
+     register file FILE whose register F it writes too, that register's
+     value, its trap conditions, all in the guest's terms: an instruction
+     whose result is a GPR and the same-numbered register of another file
+     (above), and which reads no state but GPRs and FILE's registers
+     numbered by a field; nil for another"
+    (multiple-value-bind (w traps) (mips-writes insn)
+      (let* ((w (drop-place-reads w))
+             (lo (find-if (lambda (x) (and (consp (car x)) (eq (car (car x)) :reg) (symbolp (second (car x))))) w))
+             (hi (find-if (lambda (x) (let ((k (car x)))
+                                        (and (consp k) (eq (car k) :place) (consp (second k))
+                                             (eq (car (second k)) :rf) (= (length (second k)) 3)
+                                             (symbolp (second (second k))) (symbolp (third (second k))))))
+                          w)))
+        (when (and lo hi (= (length w) 2) (not (member :unknown traps))
+                   (eq (second (car lo)) (third (second (car hi))))
+                   (not (eq (cdr lo) :unknown)) (not (eq (cdr hi) :unknown)))
+          (let ((file (second (second (car hi)))))
+            (labels ((other-p (e)
+                       ;; state other than the GPRs and FILE's registers numbered by a field
+                       (cond ((atom e) nil)
+                             ((eq (car e) 'quote) nil)
+                             ((and (eq (car e) :rf) (= (length e) 3) (eq (second e) file) (symbolp (third e))) nil)
+                             ((member (car e) '(:rf :flag)) t)
+                             (t (some #'other-p e)))))
+              (unless (or (other-p (cdr lo)) (other-p (cdr hi)) (some #'other-p traps)
+                          (null (mips-file-width file (insn-isa insn))))
+                (values (second (car lo)) (cdr lo) file (cdr hi) traps t)))))))))
+
 ;; A MIPS model's branches and loads as a recompiled block holds them, whatever
 ;; the host: what each pair (mipsi386.lisp, mipsx86.lisp) covers in its own
 ;; terms. The VR4300's (an N64's) and the R3000A's (a PS1's) read the same
@@ -366,9 +414,11 @@
             mips-field-widths))
 
   (defun mips-uwidth (insn bits)
-    "the leaves' widths in a host's terms: a register BITS, a field its own"
+    "the leaves' widths in a host's terms: a register BITS, a register of
+     another file (:rf FILE f) its file's, a field its own"
     (lambda (x)
       (cond ((and (consp x) (eq (car x) :reg)) bits)
+            ((and (consp x) (eq (car x) :rf) (symbolp (second x))) (mips-file-width (second x) (insn-isa insn)))
             ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
             (t nil))))
 
@@ -399,6 +449,11 @@
        :inflight (insn e) -> the writes of E, the value a load puts in
                  flight (the R3000A's load delay), in the host's terms
                  (absent: the model has no load delay)
+       :wide     (insn dest lo file hi) -> the writes of an instruction
+                 whose result is GPR field DEST, LO, and FILE's register of
+                 that field, HI (MIPS-GUEST-WIDE: the R5900's 128-bit
+                 results), in the host's terms; nil when it has none
+                 (absent: the host leaves them to the interpreter)
        :cond     (insn c) -> (b2i C) in the host's terms, nil when none
        :address  (insn va base) -> the writes of a load's address VA, BASE
                  its base register field (nil for a window's: the RSP's),
@@ -450,19 +505,36 @@
                            (lambda (i) (list (list (guest-assumptions i) writes (lambda () (insn-pair-guards i)))))
                            (normal-cover-strategy (mips-field-widths insn)))))))
 
+  (defun mips-rec-dest (insn)
+    "the GPR field of INSN's result: of its one GPR (MIPS-GUEST-RAW), or of a wide one (MIPS-GUEST-WIDE); nil
+     for none"
+    (multiple-value-bind (dest e traps ok) (mips-guest-raw insn)
+      (declare (ignore e traps))
+      (if ok dest (nth-value 0 (mips-guest-wide insn)))))
+
   (defun mips-rec-writes (key insn)
     "-> the writes ((target . host expression) ...) of MIPS instruction
      INSN with one GPR result in host KEY's terms, its value in the guest's,
      and its trap conditions in the host's; nil for another instruction (a
      load in flight among them: a block holds it as a load), or one the
-     host's terms do not hold"
+     host's terms do not hold. An instruction with a wide result
+     (MIPS-GUEST-WIDE) on a host that takes one (:wide): its writes, and
+     its value ((target . guest expression) ...), each write's"
     (multiple-value-bind (dest e traps ok) (mips-guest-raw insn)
-      (when (and ok dest (not (mips-inflight-p insn)))
-        (let* ((isa (insn-isa insn))
-               (writes (funcall (mips-rec-host key isa :value) insn dest e))
-               (ts (mapcar (lambda (tr) (funcall (mips-rec-host key isa :cond) insn tr)) traps)))
-          (when (and writes (every #'identity ts))
-            (values writes e ts))))))
+      (if (and ok dest (not (mips-inflight-p insn)))
+          (let* ((isa (insn-isa insn))
+                 (writes (funcall (mips-rec-host key isa :value) insn dest e))
+                 (ts (mapcar (lambda (tr) (funcall (mips-rec-host key isa :cond) insn tr)) traps)))
+            (when (and writes (every #'identity ts))
+              (values writes e ts)))
+          (let ((wide (mips-rec-host key (insn-isa insn) :wide)))
+            (when wide
+              (multiple-value-bind (dest lo file hi traps ok) (mips-guest-wide insn)
+                (let* ((isa (insn-isa insn))
+                       (writes (and ok (funcall wide insn dest lo file hi)))
+                       (ts (mapcar (lambda (tr) (funcall (mips-rec-host key isa :cond) insn tr)) traps)))
+                  (when (and writes (every #'identity ts))
+                    (values writes `(((:gpr ,dest) . ,lo) ((:rf ,file ,dest) . ,hi)) ts)))))))))
 
   ;; An instruction whose one result goes to r0 (its field 0) and that
   ;; cannot trap writes nothing: the description's r0 keeps 0 (DEFREGS
@@ -501,7 +573,7 @@
                                  (multiple-value-bind (writes v traps) (mips-rec-writes key insn)
                                    (declare (ignore v))
                                    (when writes
-                                     (let ((noop (and (null traps) (mips-r0-noop insn (mips-guest-raw insn)))))
+                                     (let ((noop (and (null traps) (mips-r0-noop insn (mips-rec-dest insn)))))
                                        (list (insn-name insn)
                                              (append (mips-rec-search key insn writes (if traps :all :safe))
                                                      (and noop (list noop)))
@@ -680,12 +752,22 @@
     (loop for (name variants) in rows
           for insn = (find-insn guest name)
           for (dest e) = (multiple-value-list (mips-guest-raw insn))
+          for wide = (and (null dest) (with-mips-rec-leaves (key insn) (nth-value 1 (mips-rec-writes key insn))))
           for v = (sublis (mips-rec-view key insn) e :test #'equal)
           for cover = (find-if-not #'mips-noop-variant-p variants)
           when cover
             collect (multiple-value-bind (r us)
                         (timed (mips-rec-prove-writes key guest insn (third cover)
-                                                      (mips-rec-value-want key guest dest v) dest v))
+                                                      (if wide
+                                                          ;; a wide result: each write its own value (MIPS-REC-WRITES)
+                                                          (lambda (target)
+                                                            (let ((x (cdr (assoc target wide :test #'equal))))
+                                                              `(wrap ,(if (eq (car target) :rf)
+                                                                          (mips-file-width (second target) guest)
+                                                                          (mips-rec-host key guest :bits))
+                                                                     ,(sublis (mips-rec-view key insn) x :test #'equal))))
+                                                          (mips-rec-value-want key guest dest v))
+                                                      dest v))
                       (list name r us))))
 
   (defun prove-mips-rec-branches (key guest rows)

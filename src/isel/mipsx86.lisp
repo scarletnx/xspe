@@ -28,10 +28,14 @@
 ;;;;    itself (a sign-extended 32-bit KSEG0 or KSEG1 address, aligned, in
 ;;;;    RDRAM), and the value V, the loaded bits as the register (:reg +LOADED-REG+).
 ;;;;
-;;;; The R5900's terms are the VR4300's: its GPRs are 128 bits, but no
-;;;; plan reads or writes the high 64 (the state's gprhi: the multimedia
-;;;; instructions that use them stay the interpreter's), so a GPR is its
-;;;; low 64 bits, a host register. A store to the machine's memory
+;;;; The R5900's terms are the VR4300's: its GPRs are 128 bits, a GPR's
+;;;; low 64 bits a host register and its high 64 (the state's gprhi) a
+;;;; register of a file, (:rf gprhi f), which the block reads from and
+;;;; writes to the state. A multimedia instruction writes both halves
+;;;; (guest-mips.lisp, MIPS-GUEST-WIDE): the low into the GPR, (wrap 64 LO),
+;;;; and the high into gprhi's register, (wrap 64 HI), the plans of one
+;;;; 128-bit value the tiles find (an XMM register the halves are put
+;;;; together in and taken out of). A store to the machine's memory
 ;;;; (guest-mips.lisp, MIPS-STORE-INFO): the address VA into (:keep 0), as
 ;;;; a load's, and the value whose low bits it writes into (:keep 1). SQ's
 ;;;; value is the register's low 64 bits, and the block reads the high 64
@@ -94,7 +98,10 @@
     :value #'mips-x86-64-value
     :cond #'mips-x86-64-cond
     :address #'mips-x86-64-address
-    :stored (lambda (insn x) (list (cons '(:keep 1) (mips-normal `(wrap 64 ,x) insn 64)))))
+    :stored (lambda (insn x) (list (cons '(:keep 1) (mips-normal `(wrap 64 ,x) insn 64))))
+    :wide (lambda (insn dest lo file hi)
+            (list (cons (list :gpr dest) (mips-normal `(wrap 64 ,lo) insn 64))
+                  (cons (list :rf file dest) (mips-normal `(wrap 64 ,hi) insn 64)))))
 
   (defun r3000a-x86-view (insn)
     "((guest (:reg f)) . (wrap 32 (:reg f))) for each register field of

@@ -81,11 +81,125 @@ movn [504] when (/= rd 0)
   (gpr rd): (%1 (cc cmp.r/m64.imm32 cmovne.r64.r/m64) (reg rt) 0 (reg rs) (reg rd))
 movz [504] when (/= rd 0)
   (gpr rd): (%1 (cc cmp.r/m64.imm32 cmove.r64.r/m64) (reg rt) 0 (reg rs) (reg rd))
+paddw [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddd.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddd.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+paddh [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+paddb [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+psubw [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubd.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubd.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+psubh [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+psubb [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+paddsh [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddsw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddsw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+paddsb [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddsb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddsb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+psubsh [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubsw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubsw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+psubsb [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubsb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubsb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+padduh [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddusw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddusw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+paddub [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddusb.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpaddusb.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+psubuh [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubusw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubusw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+psubub [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubusb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpsubusb.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pceqw [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpeqd.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpeqd.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pceqh [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpeqw.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpeqw.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pceqb [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpeqb.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpeqb.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pcgtw [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpgtd.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpgtd.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pcgth [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpgtw.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpgtw.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pcgtb [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpgtb.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpcmpgtb.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pmaxw [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpmaxsd.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpmaxsd.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pmaxh [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpmaxsw.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpmaxsw.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pminw [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpminsd.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpminsd.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pminh [5045] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpminsw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rs)) (%2 vmovq.xmm.r64/m64 (rf gprhi rs)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rt)) (%5 vmovq.xmm.r64/m64 (rf gprhi rt)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpminsw.xmm.xmm.xmm/m128~2 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pabsw [3061] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpcmpeqd.xmm.xmm.xmm/m128 %3 (vsplat 32 2147483648)) (%5 vpabsd.xmm.xmm/m128 %3) (%6 vpandnd.xmm.xmm.xmm/m128 %4 %5) (%7 vpandd.xmm.xmm.xmm/m128 (vsplat 32 2147483647) %4) (%8 vpord.xmm.xmm.xmm/m128 %6 %7) (%9 vmovq.r64/m64.xmm %8)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpcmpeqd.xmm.xmm.xmm/m128 %3 (vsplat 32 2147483648)) (%5 vpabsd.xmm.xmm/m128 %3) (%6 vpandnd.xmm.xmm.xmm/m128 %4 %5) (%7 vpandd.xmm.xmm.xmm/m128 (vsplat 32 2147483647) %4) (%8 vpord.xmm.xmm.xmm/m128 %6 %7) (%9 vpextrq.r64/m64.xmm.imm8 %8 1)
+pabsh [3061] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpcmpeqw.xmm.xmm.xmm/m128 %3 (vsplat 16 32768)) (%5 vpabsw.xmm.xmm/m128 %3) (%6 vpandnd.xmm.xmm.xmm/m128 %4 %5) (%7 vpandd.xmm.xmm.xmm/m128 (vsplat 16 32767) %4) (%8 vpord.xmm.xmm.xmm/m128 %6 %7) (%9 vmovq.r64/m64.xmm %8)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpcmpeqw.xmm.xmm.xmm/m128 %3 (vsplat 16 32768)) (%5 vpabsw.xmm.xmm/m128 %3) (%6 vpandnd.xmm.xmm.xmm/m128 %4 %5) (%7 vpandd.xmm.xmm.xmm/m128 (vsplat 16 32767) %4) (%8 vpord.xmm.xmm.xmm/m128 %6 %7) (%9 vpextrq.r64/m64.xmm.imm8 %8 1)
+pand [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpand.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpand.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+por [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpor.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpor.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pxor [5047] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpxor.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpxor.xmm.xmm.xmm/m128 %3 %6) (%8 vpextrq.r64/m64.xmm.imm8 %7 1)
+pnor [5052] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpor.xmm.xmm.xmm/m128 %3 %6) (%8 vmovq.r64/m64.xmm %7) (%9 not.r/m64 %8)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vmovq.xmm.r64/m64 (reg rs)) (%5 vmovq.xmm.r64/m64 (rf gprhi rs)) (%6 vpunpcklqdq.xmm.xmm.xmm/m128 %4 %5) (%7 vpor.xmm.xmm.xmm/m128 %3 %6) (%8 vpxor.xmm.xmm.xmm/m128 340282366920938463463374607431768211455 %7) (%9 vpextrq.r64/m64.xmm.imm8 %8 1)
+psllh [3535] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsllvw.xmm.xmm.xmm/m128 %3 (vsplat 16 (wrap 4 sa))) (%5 vmovq.r64/m64.xmm %4)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsllvw.xmm.xmm.xmm/m128 %3 (vsplat 16 (wrap 4 sa))) (%5 vpextrq.r64/m64.xmm.imm8 %4 1)
+psrlh [3535] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvw.xmm.xmm.xmm/m128 %3 (vsplat 16 (wrap 4 sa))) (%5 vmovq.r64/m64.xmm %4)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvw.xmm.xmm.xmm/m128 %3 (vsplat 16 (wrap 4 sa))) (%5 vpextrq.r64/m64.xmm.imm8 %4 1)
+psrah [3535] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsravw.xmm.xmm.xmm/m128 %3 (vsplat 16 (wrap 4 sa))) (%5 vmovq.r64/m64.xmm %4)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsravw.xmm.xmm.xmm/m128 %3 (vsplat 16 (wrap 4 sa))) (%5 vpextrq.r64/m64.xmm.imm8 %4 1)
+psllw [3535] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsllvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 sa)) (%5 vmovq.r64/m64.xmm %4)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsllvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 sa)) (%5 vpextrq.r64/m64.xmm.imm8 %4 1)
+psrlw [3535] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 sa)) (%5 vmovq.r64/m64.xmm %4)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 sa)) (%5 vpextrq.r64/m64.xmm.imm8 %4 1)
+psraw [3535] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsravd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 sa)) (%5 vmovq.r64/m64.xmm %4)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsravd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 sa)) (%5 vpextrq.r64/m64.xmm.imm8 %4 1)
 plzcw [3284] when (/= rd 0)
   (gpr rd): (%1 shr.r/m64.imm8 (reg rs) 32) (%2 not.r/m64 %1) (%3 (cc bt.r/m32.imm8 cmovb.r64.r/m64) %1 31 %2 %1) (%4 lzcnt.r32.r/m32 %3) (%5 dec.r/m32 %4) (%6 sal.r/m64.imm8 %5 32) (%7 vmovq.xmm.r64/m64 %6) (%8 mov.r/m32.r32 (reg rs)) (%9 not.r/m64 %8) (%10 (cc bt.r/m32.imm8 cmovb.r64.r/m64) (reg rs) 31 %9 %8) (%11 lzcnt.r32.r/m32 %10) (%12 dec.r/m64 %11) (%13 vmovd.xmm.r32/m32 %12) (%14 vpor.xmm.xmm.xmm/m128 %7 %13) (%15 vmovq.r64/m64.xmm %14)
-r5900: 42 instructions with one GPR result, 42 covered
-not covered:
-to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu daddu daddiu dsubu dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav movn movz plzcw
+pext5 [4576] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 15)) (%5 vpandd.xmm.xmm.xmm/m128 (vsplat 32 1) %4) (%6 vpsllvd.xmm.xmm.xmm/m128~2 %5 (vsplat 32 31)) (%7 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 10)) (%8 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %7) (%9 vpsllvd.xmm.xmm.xmm/m128~2 %8 (vsplat 32 19)) (%10 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 5)) (%11 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %10) (%12 vpsllvd.xmm.xmm.xmm/m128~2 %11 (vsplat 32 11)) (%13 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %3) (%14 vpsllvd.xmm.xmm.xmm/m128~2 %13 (vsplat 32 3)) (%15 vpord.xmm.xmm.xmm/m128 %12 %14) (%16 vpord.xmm.xmm.xmm/m128 %9 %15) (%17 vpord.xmm.xmm.xmm/m128 %6 %16) (%18 vmovq.r64/m64.xmm %17)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 15)) (%5 vpandd.xmm.xmm.xmm/m128 (vsplat 32 1) %4) (%6 vpsllvd.xmm.xmm.xmm/m128~2 %5 (vsplat 32 31)) (%7 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 10)) (%8 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %7) (%9 vpsllvd.xmm.xmm.xmm/m128~2 %8 (vsplat 32 19)) (%10 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 5)) (%11 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %10) (%12 vpsllvd.xmm.xmm.xmm/m128~2 %11 (vsplat 32 11)) (%13 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %3) (%14 vpsllvd.xmm.xmm.xmm/m128~2 %13 (vsplat 32 3)) (%15 vpord.xmm.xmm.xmm/m128 %12 %14) (%16 vpord.xmm.xmm.xmm/m128 %9 %15) (%17 vpord.xmm.xmm.xmm/m128 %6 %16) (%18 vpextrq.r64/m64.xmm.imm8 %17 1)
+ppac5 [4576] when (/= rd 0)
+  (gpr rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 31)) (%5 vpandd.xmm.xmm.xmm/m128 (vsplat 32 1) %4) (%6 vpsllvd.xmm.xmm.xmm/m128~2 %5 (vsplat 32 15)) (%7 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 19)) (%8 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %7) (%9 vpsllvd.xmm.xmm.xmm/m128~2 %8 (vsplat 32 10)) (%10 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 11)) (%11 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %10) (%12 vpsllvd.xmm.xmm.xmm/m128~2 %11 (vsplat 32 5)) (%13 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 3)) (%14 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %13) (%15 vpord.xmm.xmm.xmm/m128 %12 %14) (%16 vpord.xmm.xmm.xmm/m128 %9 %15) (%17 vpord.xmm.xmm.xmm/m128 %6 %16) (%18 vmovq.r64/m64.xmm %17)
+  (rf gprhi rd): (%1 vmovq.xmm.r64/m64 (reg rt)) (%2 vmovq.xmm.r64/m64 (rf gprhi rt)) (%3 vpunpcklqdq.xmm.xmm.xmm/m128 %1 %2) (%4 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 31)) (%5 vpandd.xmm.xmm.xmm/m128 (vsplat 32 1) %4) (%6 vpsllvd.xmm.xmm.xmm/m128~2 %5 (vsplat 32 15)) (%7 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 19)) (%8 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %7) (%9 vpsllvd.xmm.xmm.xmm/m128~2 %8 (vsplat 32 10)) (%10 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 11)) (%11 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %10) (%12 vpsllvd.xmm.xmm.xmm/m128~2 %11 (vsplat 32 5)) (%13 vpsrlvd.xmm.xmm.xmm/m128~2 %3 (vsplat 32 3)) (%14 vpandd.xmm.xmm.xmm/m128 (vsplat 32 31) %13) (%15 vpord.xmm.xmm.xmm/m128 %12 %14) (%16 vpord.xmm.xmm.xmm/m128 %9 %15) (%17 vpord.xmm.xmm.xmm/m128 %6 %16) (%18 vpextrq.r64/m64.xmm.imm8 %17 1)
+r5900: 108 instructions with one GPR result, 80 covered
+not covered: paddsw psubsw padduw psubuw padsbh psllvw psrlvw psravw pextlw pextuw pextlh pextuh pextlb pextub ppacw ppach ppacb pinth pinteh pcpyld pcpyud pcpyh pexch pexcw pexeh pexew prevh prot3w
+to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu daddu daddiu dsubu dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav movn movz paddw paddh paddb psubw psubh psubb paddsw paddsh paddsb psubsw psubsh psubsb padduw padduh paddub psubuw psubuh psubub padsbh pceqw pceqh pceqb pcgtw pcgth pcgtb pmaxw pmaxh pminw pminh pabsw pabsh pand por pxor pnor psllh psrlh psrah psllw psrlw psraw psllvw psrlvw psravw plzcw pextlw pextuw pextlh pextuh pextlb pextub ppacw ppach ppacb pinth pinteh pcpyld pcpyud pcpyh pexch pexcw pexeh pexew prevh prot3w pext5 ppac5
 add: proved
 addi: proved
 addu: proved
@@ -127,8 +241,46 @@ dsrlv: proved
 dsrav: proved
 movn: proved
 movz: proved
+paddw: proved
+paddh: proved
+paddb: proved
+psubw: proved
+psubh: proved
+psubb: proved
+paddsh: proved
+paddsb: proved
+psubsh: proved
+psubsb: proved
+padduh: proved
+paddub: proved
+psubuh: proved
+psubub: proved
+pceqw: proved
+pceqh: proved
+pceqb: proved
+pcgtw: proved
+pcgth: proved
+pcgtb: proved
+pmaxw: proved
+pmaxh: proved
+pminw: proved
+pminh: proved
+pabsw: proved
+pabsh: proved
+pand: proved
+por: proved
+pxor: proved
+pnor: proved
+psllh: proved
+psrlh: proved
+psrah: proved
+psllw: proved
+psrlw: proved
+psraw: proved
 plzcw: proved
-r5900 -> x86-64: 42 coverings, 42 proved, 0 refuted, 0 unknown, 0 unsupported
+pext5: proved
+ppac5: proved
+r5900 -> x86-64: 80 coverings, 80 proved, 0 refuted, 0 unknown, 0 unsupported
 beq: when (= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 bne: when (/= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 blez: when (<= (sext 64 (:reg isa.mips::rs)) 0), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
@@ -252,8 +404,9 @@ sw (32 bits)
 sd (64 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (keep 1):
-swc1 (32 bits) not covered
+swc1 (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+  (keep 1):
 sq (128 bits, the high 64 from the state)
   (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 and.r/m32.imm32 %1 4294967280)
   (keep 1):
@@ -265,7 +418,9 @@ sw address: proved
 sw register: proved
 sd address: proved
 sd register: proved
+swc1 address: proved
+swc1 register: proved
 sq address: proved
 sq register: proved
-r5900 -> x86-64, stores: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
+r5900 -> x86-64, stores: 12 coverings, 12 proved, 0 refuted, 0 unknown, 0 unsupported
 [exit 0]
