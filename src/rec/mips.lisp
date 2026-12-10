@@ -1322,6 +1322,43 @@
     (rec-patch-rel32 done))
   t)
 
+;;; ---- an instruction's own interpreter entry ---------------------------------------------------------------
+;;; (define-mips-rec-steps M ENTRY BODY [:prefix P] [:pos T]): for each instruction of model M (a keyword), an
+;;; entry (C name p_<index>, P's name in lower case: rec_step_<index> by default) of (cpu insn pos), or of (cpu
+;;; insn) with :pos nil, whose word was decoded when its block was translated: BODY, a macro of one form, around
+;;; the instruction's function as M's step runs it (exec.lisp, MIPS-INSN-STEP: no fetch and no decoding switch);
+;;; and P-ADDRESS (REC-STEP-ADDRESS), which gives it, or ENTRY (the machine's step that fetches and decodes) for a
+;;; word that no instruction decodes, counted in *REC-DECODING-STEPS* (the interpreter calls translated to the
+;;; step that decodes). The CPU's (the PS2's R5900) and a second MIPS guest's (the N64's RSP) are made so. A block's pc is code
+;;; its machine fetches as data (the CPU's REC-PHYS: aligned RAM; the RSP's IMEM), so the fetch that this skips
+;;; raises nothing and reads the word the block was made from (a write of it drops the block first). Only for a
+;;; model whose step keeps no record of what an instruction wrote (MIPS-INSN-STEP: no load delay, no delay-slot
+;;; record, no 64-bit pc).
+
+(declaim (type u64 *rec-decoding-steps*))
+(defparameter *rec-decoding-steps* 0 "interpreter calls translated to the step that decodes, not to an own entry (above)")
+
+(defmacro define-mips-rec-steps (m entry body &key (prefix "REC-STEP") (pos t))
+  (let* ((isa (isa.mips:mips-model-isa m))
+         (insns (isa-insn-list isa))
+         (decode (intern (format nil "~A-DECODE" (symbol-name m)) :isa.mips))
+         (c (substitute #\_ #\- (string-downcase prefix))))
+    (flet ((name (i) (intern (format nil "~A/~A" prefix (symbol-name (insn-name i))) :rec)))
+      `(progn
+         ,@(loop for i in insns
+                 collect `(define-entry ,(name i) ,(format nil "~A_~D" c (insn-index i))
+                              ,(if pos '(cpu insn pos) '(cpu insn))
+                            (declare (type isa.mips::mips cpu) (type u32 insn ,@(when pos '(pos))))
+                            (,body (isa.mips::mips-insn-step ,m (,(insn-fn i) cpu insn)))))
+         (defun ,(intern (format nil "~A-ADDRESS" prefix) :rec) (insn)
+           "the interpreter entry for INSN: its instruction's own, else the step that decodes (above)"
+           (declare (type u32 insn))
+           (case (,decode insn)
+             ,@(loop for i in insns
+                     collect `(,(insn-index i) (entry-address ,(name i))))
+             (t (setq *rec-decoding-steps* (+ *rec-decoding-steps* 1))
+                (entry-address ,entry))))))))
+
 (define-mips-block-glue rec :step-address rec-step-address :cpu t
   :access-p rec-native-access-p :count-access rec-access-count :emit-access rec-emit-access)
 

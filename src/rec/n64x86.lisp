@@ -181,23 +181,9 @@
 
 ;; each instruction's own entry (C name rsp_rec_step_<index>), its word
 ;; decoded when the block was translated: the step around the instruction's
-;; function (exec.lisp, MIPS-INSN-STEP), no fetch and no decoding
-(defmacro define-rsp-rec-steps ()
-  (let ((insns (isa-insn-list 'isa.mips::rsp)))
-    (flet ((name (i) (intern (format nil "RSP-REC-STEP/~A" (symbol-name (insn-name i))) :rec)))
-      `(progn
-         ,@(loop for i in insns
-                 collect `(define-entry ,(name i) ,(format nil "rsp_rec_step_~D" (insn-index i)) (cpu insn)
-                            (declare (type isa.mips::mips cpu) (type u32 insn))
-                            (rsp-rec-step-body (isa.mips::mips-insn-step :rsp (,(insn-fn i) cpu insn)))))
-         (defun rsp-rec-step-address (insn)
-           "the interpreter entry for INSN: (cpu insn) -> true to leave the block"
-           (declare (type u32 insn))
-           (case (isa.mips::rsp-decode insn)
-             ,@(loop for i in insns collect `(,(insn-index i) (entry-address ,(name i))))
-             (t (entry-address rsp-rec-step))))))))
-
-(define-rsp-rec-steps)
+;; function, no fetch and no decoding (mips.lisp, DEFINE-MIPS-REC-STEPS);
+;; RSP-REC-STEP-ADDRESS picks it
+(define-mips-rec-steps :rsp rsp-rec-step rsp-rec-step-body :prefix "RSP-REC-STEP" :pos nil)
 
 ;;; ---- translating ---------------------------------------------------------------------------------
 
