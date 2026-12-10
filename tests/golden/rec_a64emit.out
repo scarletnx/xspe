@@ -1,0 +1,14 @@
+sth: REV16 W17, W9; STRH W17, [X20, W10, UXTW]
+5AC00531
+782A4A91
+sld X11 = X9 << X10's low 7 bits
+9ACA2131
+D3461950
+D1000610
+8A10022B
+srd X9 = X9 >> X10's low 7 bits (the result over its source)
+9ACA2531
+D3461950
+D1000610
+8A100229
+[exit 0]

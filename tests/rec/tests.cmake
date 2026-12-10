@@ -221,6 +221,11 @@ block(PROPAGATE rec_x86)
 endblock()
 set(rec_lisp_pinned ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${isel_ppu_plans} ${rec_x86})
 xspe_eval_test(rec_enc ${rec_lisp_pinned} ${rec_t}/enc.lisp)
+# the A64 emitter's composite forms word by word (the halfword store with REV16, the 7-bit shifts), on any host
+xspe_eval_test(rec_a64emit ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_core}/ppca64m.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_core}/emita64.lisp ${rec_t}/a64emit.lisp)
 # each SPU instruction's price on the CPU host and on the GPU, and programs
 # priced whole at a job chain's parallelism (place.lisp), in the
 # pinned selection: the prices are the same on any building CPU
