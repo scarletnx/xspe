@@ -406,13 +406,24 @@
             collect (list :op (list :mem :store-swap w) :rkind :effect :params '(v addr) :okinds '(:i64 :i64)
                           :body `(le-store ,w addr (bswap ,w v)) :insn store :mem-width w)))
 
+  ;; ---- shifts by a 7-bit amount: LSLV or LSRV, zero past 63 -------------------------------------------------
+  ;; A 64-bit guest shift by a register's low 7 bits (the PowerPC's sld, srd) is 0 for an amount of 64 or more,
+  ;; where LSLV and LSRV take the amount modulo 64; the emitter masks their result with bit 6 of the amount (UBFX,
+  ;; SUB 1, AND: rec-a64-shift7), so the tile's body is the guest's whole shift.
+
+  (defun a64-shift7-tiles ()
+    (list (list :op '(:shift7 :left) :rkind :i64 :params '(s0 s1) :okinds '(:i64 :i64)
+                :body '(wrap 64 (ash s0 (bit-field s1 0 7))) :insn 'isa.a64::lslv-64 :consumer 'isa.a64::and-log-shift-64)
+          (list :op '(:shift7 :right) :rkind :i64 :params '(s0 s1) :okinds '(:i64 :i64)
+                :body '(ash s0 (- (bit-field s1 0 7))) :insn 'isa.a64::lsrv-64 :consumer 'isa.a64::and-log-shift-64)))
+
   (defvar *a64-tiles* nil)
   (defvar *a64-tile-index* nil "the tiles by their :op (EQUAL)")
 
   (defun a64-tiles ()
     "every A64 tile: the forms of *A64-TILE-SPECS*, the comparisons and the loads and stores"
     (or *a64-tiles*
-        (let ((ts (append (mapcar #'a64-tile *a64-tile-specs*) (a64-cc-tiles) (a64-memory-tiles)))
+        (let ((ts (append (mapcar #'a64-tile *a64-tile-specs*) (a64-cc-tiles) (a64-memory-tiles) (a64-shift7-tiles)))
               (h (make-hash-table :test #'equal)))
           (dolist (tl ts) (setf (gethash (getf tl :op) h) tl))
           (setq *a64-tile-index* h *a64-tiles* ts))))

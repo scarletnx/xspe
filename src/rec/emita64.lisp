@@ -214,6 +214,15 @@
 
 ;;; ---- guest memory: [membase + the 32-bit address] ------------------------------------------------
 
+(defun rec-a64-shift7 (left rd rn rm)
+  "Xrd = Xrn shifted left (LEFT 1) or right by Xrm's low 7 bits, 0 for 64 or more: LSLV/LSRV into X17 (modulo 64),
+   X16 = bit 6 of Xrm minus 1 (0 past 63, all ones below), then AND; RD may be RN or RM, read before it is written"
+  (declare (type u8 left rd rn rm))
+  (rec-a64 (if (= left 1) (a64w lslv-64 :rd 17 :rn rn :rm rm) (a64w lsrv-64 :rd 17 :rn rn :rm rm)))
+  (rec-a64 (a64w ubfm-64 :rd 16 :rn rm :n 1 :immr 6 :imms 6))
+  (rec-a64 (a64w sub-addsub-imm-64 :rd 16 :rn 16 :sh 0 :imm12 1))
+  (rec-a64 (a64w and-log-shift-64 :rd rd :rn 17 :rm 16 :shift 0 :imm6 0)))
+
 (defun rec-a64-rev16 (dst src)
   "REV16 Wdst, Wsrc: each halfword's two bytes swapped (X17, the emitter's scratch, takes a swapped store's value)"
   (declare (type u8 dst src))
