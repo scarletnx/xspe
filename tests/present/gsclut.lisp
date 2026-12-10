@@ -6,13 +6,11 @@
 ;; then 100 sprites of a PSMT8 texture whose TEX0 loads CLUT A again before each one (the same entries each
 ;; time), 50 sprites with no texture, 100 sprites of a PSMT4 texture with CLUT B (16-bit entries, CSA 5). Each
 ;; CLUT load is a dispatch on the device (GSVK-CLUT-LOAD, 101 of them) that reads the entries from the
-;; device's memory into its CLUT row, after the batch of the sprites queued before it (100 batches: 99 of one
-;; sprite, one of a sprite and the 50 with no texture; the last 100 sprites stay queued). The bytes of the
-;; upload space those 201 dispatches took: a block of parameters (512 bytes) for each CLUT load, and for each
-;; batch a block, its sprites' records (51 words each) and their state blocks (65 words each, one a change),
-;; 1536 bytes for one sprite: no CLUT goes into the upload space, not 1 KiB of CLUT room each dispatch.
+;; device's memory into the next CLUT row of its ring; the sprites read their own rows, so all 250 stay
+;; queued. The bytes of the upload space those 101 dispatches took: a block of parameters (512 bytes) for
+;; each CLUT load: no CLUT goes into the upload space, not 1 KiB of CLUT room each dispatch.
 ;; Then the frame is submitted (as a picture or a full space does): 50 sprites with CLUT B, CLUT A loaded
-;; again, 50 sprites with it (102 loads in all), the CLUT row kept over the frame. The device's memory is
+;; again, 50 sprites with it (102 loads in all), the CLUT rows kept over the frame. The device's memory is
 ;; read back and compared with the reference's word for word: the sprites map texels one to one at their
 ;; centres, so no float step of the device moves a texel, and the memory is equal. Lowered with the unix and
 ;; vulkan resolutes and run on the real device (gpu.cmake); prints SKIP without one or without shaderInt64

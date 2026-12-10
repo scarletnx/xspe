@@ -1,0 +1,2 @@
+words apart from the reference's 0, the device's memory hashes 6CF4629FA4345CDC
+primitives 1501, declined 0, CLUT loads 1201, dispatches 1204 (batches 3: before a CLUT load of pages they write 1, before a CLUT load into a row they read 1)
