@@ -44,14 +44,15 @@
     #:bits-f32 #:f+ #:f- #:f* #:f/ #:f< #:f<= #:f> #:f>= #:f= #:fmax #:fabs #:ffloor #:floor-i32
     #:floor-i64
     #:sx-begin #:sx-end #:sx-gid #:sx-const #:sx-param #:sx-mem-write #:sx-mem-and #:sx-mem-or #:sx-out-write
-    #:sx-when-begin #:sx-when-end #:sx-op-banned-p #:sx-rem-sdiv
+    #:sx-when-begin #:sx-when-end #:sx-op-banned-p #:sx-rem-sdiv #:sx-private #:sx-load #:sx-store #:sx-ctl-if
+    #:sx-ctl-else #:sx-ctl-end #:sx-loop-enter #:sx-loop-cond #:sx-loop-cont #:sx-loop-exit
     ;; the device layer (hosts.lisp), declared once for every machine
     #:host-vkp-title #:host-vkp-title-fact #:*ref-title* #:host-vkp-video-mode #:host-vkp-surface-size
     #:*ref-surface-size* #:host-vkp-show-rect #:host-vkp-open #:host-vkp-close #:host-vkp-device #:host-vkp-pipeline-layout #:host-vkp-format-features #:host-vkp-key-off #:host-vkp-say #:*ref-missing-formats* #:host-vkp-say-depth-formats #:host-vkp-texture-pool #:host-vkp-texture-set-layout #:host-vkp-poll
     #:host-vkp-image #:host-vkp-image-view #:host-vkp-upload-buffer #:host-vkp-upload-size #:host-vkp-upload-chunk
     #:host-vkp-in-flight
     #:host-vkp-read-barrier
-    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put-words #:host-vkp-frame-begin #:host-vkp-pass-barrier
+    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put-words #:host-vkp-put-span #:+put-span-words+ #:host-vkp-frame-begin #:host-vkp-pass-barrier
     #:host-vkp-frame-end #:host-vkp-pixel #:host-vkp-dump #:host-vkp-texture #:host-vkp-image-free
     #:host-vkp-image-handle #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-put-guest #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices
     #:host-vkp-read-image #:host-vkp-wait #:host-vkp-get-guest #:host-vkp-get #:host-vkp-bind-programs #:host-vkp-bind-gcn

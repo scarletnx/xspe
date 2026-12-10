@@ -52,7 +52,7 @@ areas, before `src/isel` (whose pairs use it).
 
 | The GS's pair (`src/isel`) | Role |
 |---|---|
-| `gsvk.lisp` | the package `GSVK`: the GS's 4 MiB local memory as the raster memory 32 bits wide, the gs-swizzle layouts as `sx` forms, host to local transfers unpacked by a shader from their words (bulk data), pages uploaded from the machine's copy, the display circuits' picture made into the output image, read backs; the primitives the abstract state holds (`gs-corners`) drawn by a shader each for sprites, triangles, lines and points, the reference's pixel pipeline in `sx` with the GPU's floats for its float steps (`gsvk-open`, `gsvk-xfer-*`, `gsvk-upload-pages`, `gsvk-draw`, `gsvk-picture`, `gsvk-read`) |
+| `gsvk.lisp` | the package `GSVK`: the GS's 4 MiB local memory as the raster memory 32 bits wide, the gs-swizzle layouts as `sx` forms, host to local transfers unpacked by a shader from their words (bulk data), pages uploaded from the machine's copy, the display circuits' picture made into the output image, read backs; the primitives the abstract state holds (`gs-corners`) queued and drawn in batches (sprites, triangles, points: `gsvk-flush`, a pixel walking the batch's primitives in order) or by a dispatch each (lines, primitives drawn in bands), the reference's pixel pipeline in `sx` with the GPU's floats for its float steps (`gsvk-open`, `gsvk-xfer-*`, `gsvk-upload-pages`, `gsvk-draw`, `gsvk-picture`, `gsvk-read`) |
 
 The PS3 machine defines `rsx-event` again over `present-clear`,
 `present-draw` and `present-flip` (`src/sys/ps3/present.lisp`); the PS1
@@ -251,8 +251,17 @@ for a memory of words (`present-raster-memory 1024 1024 32`: the GS's 4 MiB,
 word i at (i mod 1024, i div 1024)), one a run; and draws each primitive with
 a compute shader over the pixels it may cover; every pixel is computed as
 the rules say, integer for integer, so the image equals the memory the
-GPU's reference rasterizer draws. One dispatch per triangle, rectangle or
-line, a barrier after each.
+GPU's reference rasterizer draws. A barrier follows each dispatch. The
+PS1's primitives are one dispatch each. The GS's are queued and drawn in
+batches (src/isel/gsvk.lisp, `gsvk-flush`), one dispatch each, whose
+invocation for a pixel walks the batch's primitives in the queue's order:
+each pixel gets them in the reference's order with no barrier between them.
+A batch holds only primitives whose pixels own their words (the pages it
+reaches through FRAME and ZBUF are reached through one buffer each, and no
+page it samples is written in it); the next one that does not fit, a line,
+a primitive drawn in bands, and every other command on the memory (a
+transfer, an upload, a CLUT load, a read back, the picture, a frame's end)
+draw the batch first.
 
 Why not Vulkan's own rasterization: its coverage (pixel centres, its edge
 arithmetic), its attribute interpolation and its blending (no 5-bit

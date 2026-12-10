@@ -777,6 +777,12 @@
   (declare (type u8 kind))
   (isa.spirv:spv-op-in *present-spv* :code OpVariable (sx-fn-ptr kind) :new 'Function))
 
+(defun sx-private (kind)
+  "a variable of width KIND (0 i32, 5 u32) at the module's scope, Private (one an invocation), so a value
+   stored in a branch is read after its merge -> its id"
+  (declare (type u8 kind))
+  (isa.spirv:spv-op-in *present-spv* :types OpVariable (sx-priv-ptr kind) :new 'Private))
+
 (defun sx-load (kind ptr)
   (declare (type u8 kind) (type u32 ptr))
   (sx-note (isa.spirv:spv-op *present-spv* OpLoad (sx-type kind) :new ptr) kind))

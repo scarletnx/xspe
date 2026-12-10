@@ -339,4 +339,12 @@ has no MLE or LLE build. A primitive that samples pages it writes, or
 writes FRAME and ZBUF on a shared page, is drawn by the reference, unless
 it is a sprite or a triangle whose pages meet only between bands of its
 frame's page rows: the device then draws it band after band, top first,
-as the reference walks its rows.
+as the reference walks its rows. The other sprites, triangles and points
+are queued and drawn in batches, one dispatch each: a batch's invocation
+for a pixel walks its primitives in the queue's order, so each pixel gets
+them in the reference's order with no barrier between them. A batch holds
+only primitives whose pixels own their words (the pages it reaches through
+FRAME and ZBUF are reached through one buffer each, spanning fewer than 512
+pages; no page it samples is written in it); a primitive that breaks this,
+a line, a banded primitive, a full queue and every other command on the
+memory draw it first.

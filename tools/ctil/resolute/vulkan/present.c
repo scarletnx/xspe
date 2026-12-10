@@ -1954,6 +1954,19 @@ void CTIL_N(host_vkp_put_words)(uint32_t offset, const uint32_t *words, uint32_t
 		memcpy(q, words + from, (size_t)count * 4);
 }
 
+/* COUNT words of WORDS, a span of PUT_SPAN_WORDS (hosts.lisp's +PUT-SPAN-WORDS+), from word FROM into the
+   upload buffer at OFFSET: bulk data gathered over many calls, in one copy */
+#define PUT_SPAN_WORDS 262144u
+void CTIL_N(host_vkp_put_span)(uint32_t offset, const uint32_t *words, uint32_t from, uint32_t count)
+{
+	uint8_t *q;
+	if (from > PUT_SPAN_WORDS || count > PUT_SPAN_WORDS - from)
+		return;
+	q = up_at(offset, count * 4);
+	if (q)
+		memcpy(q, words + from, (size_t)count * 4);
+}
+
 /* ---- frames --------------------------------------------------------------------------------- */
 
 uint64_t CTIL_N(host_vkp_frame_begin)(void)

@@ -22,7 +22,28 @@
 ;;;;   - a CLUT load: TEX0's entries read from the memory there, in the
 ;;;;     queue's order, into the GS's CLUT buffer, kept as row 1024 of the
 ;;;;     image (the memory is opened 2048 rows high, a power of two; the
-;;;;     GS's words are rows 0 to 1023), which the primitives' shaders read.
+;;;;     GS's words are rows 0 to 1023), which the primitives' shaders read;
+;;;;   - the primitives: queued as records (their kind, their pixels' box,
+;;;;     their set-up; the context's registers a state block, stored once a
+;;;;     change), and drawn in batches, one dispatch each (GSVK-FLUSH).
+;;;;
+;;;; Order. The reference draws the primitives one after another, and what
+;;;; a primitive writes at a pixel depends only on what the ones before it
+;;;; left at that pixel's words of FRAME and ZBUF, and on the texels and
+;;;; the CLUT it samples. A batch's invocation (x, y) walks the batch's
+;;;; records in the queue's order and draws pixel (x, y) of each one whose
+;;;; box holds it, so each pixel gets its primitives in the reference's
+;;;; order with no barrier between them, and one barrier follows the batch.
+;;;; For that, no invocation may touch words another one writes: in a
+;;;; batch, the pages reached through FRAME or ZBUF are reached through one
+;;;; buffer each and span fewer than 512 pages (so a pixel's words are its
+;;;; own; the two pixels of a 16-bit word each change their own half
+;;;; atomically and read only it), and no page a record samples is written
+;;;; in the batch. A primitive that breaks this, a full queue, and every
+;;;; other command on the memory (a transfer's dispatch, pages uploaded, a
+;;;; CLUT load or put, a read back, the picture, a frame's end) flush the
+;;;; batch first. A line (invoked by its steps, not its pixels) and a
+;;;; primitive drawn in bands are dispatches of their own after a flush.
 ;;;;
 ;;;; What the reference writes otherwise reaches the device as whole pages
 ;;;; from the machine's copy (GSVK-UPLOAD-PAGE); the machine decides when
@@ -37,7 +58,7 @@
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
            #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-read #:gsvk-word
            #:gsvk-dispatches #:gsvk-clut-load #:gsvk-clut-loads #:gsvk-clut-read #:gsvk-clut-put
-           #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined))
+           #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined #:gsvk-flush #:gsvk-batches #:gsvk-batched))
 
 (in-package :gsvk)
 
@@ -265,9 +286,10 @@
 ;;; HLE semantics (docs/gfx.md, "Exactness"; the maintainer's answer of 2026-12-05): every integer step as
 ;;; the reference's, its single and double float steps in the GPU's own floats, OpFDiv's 2.5 ULP included,
 ;;; so a value the reference floors may land one apart. Coverage, texels, tests and blending are integers.
-;;; A dispatch draws one primitive; its parameters are the context's decoded registers (*GD*'s) and the
-;;; primitive's set-up the CPU made as the reference makes it (the sprite's sorted corners and coordinates,
-;;; the triangle's vertex order, area and top-left edges); the CLUT is the memory's CLUT row.
+;;; A primitive's parameters are the context's decoded registers (*GD*'s) and the primitive's set-up the CPU
+;;; made as the reference makes it (the sprite's sorted corners and coordinates, the triangle's vertex order,
+;;; area and top-left edges); the CLUT is the memory's CLUT row. A batch's shader reads them from its records
+;;; (GS-PF); a line's, and a banded primitive's, dispatch from its block.
 
 (define-sx-params (8 :gd-fbp) :gd-fbw :gd-fkind :gd-fs :gd-fpsm :gd-fbmsk :gd-zbp :gd-zkind :gd-zs :gd-zpsm
                   :gd-zwrite :gd-zte :gd-ztst :gd-ate :gd-atst :gd-aref :gd-afail :gd-date :gd-datm :gd-abe
@@ -283,7 +305,28 @@
                   :pv-tl0 :pv-tl1 :pv-tl2 :pv-area-lo :pv-area-hi :pv-n :pv-cf
                   :pv-fu0 :pv-fu1 :pv-fv0 :pv-fv1 :pv-fdx :pv-fdy :pv-tw16 :pv-th16)
 
-(defmacro pf (name) `(sx-param (sx-const (sx-param-index ,name))))
+;; A batch (GSVK-FLUSH) draws queued primitives in one dispatch: each one's words are a record of the bulk
+;; data (binding 3), its kind, its pixels' box and its state block's number, then its words from :PV-X0 to
+;; :PV-TH16; the context's words (:GD-FBP to :GD-SCANMSK) are a state block, stored once a change.
+(define-sx-params (8 :gb-n) :gb-base :gb-sbase :gb-ox :gb-oy)
+(defconstant +gb-head+ 6)                                     ; kind, x0, y0, x1, y1 (the box, ends excluded), state
+(defconstant +gb-rec-words+ (+ +gb-head+ 1 (- (sx-param-index :pv-th16) (sx-param-index :pv-x0))))
+(defconstant +gb-state-words+ (+ 1 (- (sx-param-index :gd-scanmsk) (sx-param-index :gd-fbp))))
+
+(declaim (type u32 *gs-rec* *gs-state*))
+(defparameter *gs-rec* 0)    ; in a batch's shader: the id of the record's first word (0: a dispatch's block)
+(defparameter *gs-state* 0)  ; and of its state block's first word
+
+(defun gs-pf (k)
+  "the primitive's parameter word K (an id): the dispatch's block, or in a batch its state block's or its
+   record's word (:GD-OX and :GD-OY are not in a record: a batch's shader gives each pixel itself)"
+  (declare (type u32 k))
+  (cond ((= *gs-rec* 0) (sx-param (sx-const k)))
+        ((<= k (sx-param-index :gd-scanmsk))
+         (sx (up (+ *gs-state* (sx-const (- k (sx-param-index :gd-fbp)))))))
+        (t (sx (up (+ *gs-rec* (sx-const (+ +gb-head+ (- k (sx-param-index :pv-x0))))))))))
+
+(defmacro pf (name) `(gs-pf (sx-param-index ,name)))
 
 (defun gs-field-read (kind z s shift mask bp bw x y)
   "the stored bits of pixel (X, Y) of a buffer read through its layout (all ids)"
@@ -480,20 +523,38 @@
   (declare (type u32 s q size16))
   (gs-texel-floor (sx (if (f= q (f32 0)) (f32 0) (f* (f/ s q) size16)))))
 
-(defun gs-sprite-shader ()
-  "a sprite over its pixels from :GD-OX, :GD-OY: corners and coordinates sorted by the CPU (GS-SPRITE)"
-  (sx-begin)
-  (let* ((px (sx (+ (pf :gd-ox) (sx-gid 0)))) (py (sx (+ (pf :gd-oy) (sx-gid 1))))
-         (inv (sx (and (< (sx-gid 0) (param :w)) (< (sx-gid 1) (param :h)))))
-         (fy (sx (f/ (f32 (- (* py 16) (pf :pv-y0))) (bits-f32 (pf :pv-fdy)))))
+(declaim (type u32 *gf-px* *gf-py* *gf-z* *gf-color* *gf-iu* *gf-iv* *gf-fog* *gf-cover*))
+;; a primitive's fragment at a pixel (ids, set by GS-SPRITE-FRAG ...): the pixel, its depth, its colour before
+;; the texture function, its texel coordinates in sixteenths, its fog, and whether the primitive covers it
+(defparameter *gf-px* 0) (defparameter *gf-py* 0) (defparameter *gf-z* 0) (defparameter *gf-color* 0)
+(defparameter *gf-iu* 0) (defparameter *gf-iv* 0) (defparameter *gf-fog* 0) (defparameter *gf-cover* 0)
+
+(defun gs-frag-pipeline ()
+  "the fragment through the texture function and the pixel pipeline"
+  (gs-pixel-pipeline *gf-px* *gf-py* *gf-z* (gs-shade *gf-color* *gf-iu* *gf-iv*) *gf-fog* *gf-cover*))
+
+(defun gs-sprite-frag (px py inv)
+  "the sprite's fragment at pixel (PX, PY), INV (a bool id) false outside its pixels: corners and coordinates
+   sorted by the CPU (GS-SPRITE)"
+  (declare (type u32 px py inv))
+  (let* ((fy (sx (f/ (f32 (- (* py 16) (pf :pv-y0))) (bits-f32 (pf :pv-fdy)))))
          (fv0 (sx (bits-f32 (pf :pv-fv0)))) (tv (sx (f+ fv0 (f* (f- (bits-f32 (pf :pv-fv1)) fv0) fy))))
          (fx (sx (f/ (f32 (- (* px 16) (pf :pv-x0))) (bits-f32 (pf :pv-fdx)))))
          (fu0 (sx (bits-f32 (pf :pv-fu0)))) (tu (sx (f+ fu0 (f* (f- (bits-f32 (pf :pv-fu1)) fu0) fx))))
          (fst (sx (= (pf :gd-fst) 1)))
          (iu (sx (if fst (floor-i32 tu) (sx (gs-texel-floor (sx (f* tu (bits-f32 (pf :pv-tw16)))))))))
-         (iv (sx (if fst (floor-i32 tv) (sx (gs-texel-floor (sx (f* tv (bits-f32 (pf :pv-th16)))))))))
-         (color (gs-shade (pf :pv-c1) iu iv)))
-    (gs-pixel-pipeline px py (pf :pv-z1) color (pf :pv-f1) inv))
+         (iv (sx (if fst (floor-i32 tv) (sx (gs-texel-floor (sx (f* tv (bits-f32 (pf :pv-th16))))))))))
+    (setq *gf-px* px *gf-py* py *gf-z* (pf :pv-z1) *gf-color* (pf :pv-c1) *gf-iu* iu *gf-iv* iv *gf-fog* (pf :pv-f1)
+          *gf-cover* inv))
+  nil)
+
+(defun gs-sprite-shader ()
+  "a sprite over its pixels from :GD-OX, :GD-OY (GS-SPRITE-FRAG)"
+  (sx-begin)
+  (let* ((px (sx (+ (pf :gd-ox) (sx-gid 0)))) (py (sx (+ (pf :gd-oy) (sx-gid 1))))
+         (inv (sx (and (< (sx-gid 0) (param :w)) (< (sx-gid 1) (param :h))))))
+    (gs-sprite-frag px py inv)
+    (gs-frag-pipeline))
   (sx-end))
 
 (defun gs-edge (ax ay bx by px py)
@@ -501,13 +562,11 @@
   (declare (type u32 ax ay bx by px py))
   (sx (- (* (i64 (- bx ax)) (i64 (- py ay))) (* (i64 (- by ay)) (i64 (- px ax))))))
 
-(defun gs-triangle-shader ()
-  "a triangle over its bounding box from :GD-OX, :GD-OY: vertices 0, 1, 2 in the reference's order, its
-   area and top-left edges from the CPU (GS-TRIANGLE)"
-  (sx-begin)
-  (let* ((px (sx (+ (pf :gd-ox) (sx-gid 0)))) (py (sx (+ (pf :gd-oy) (sx-gid 1))))
-         (inv (sx (and (< (sx-gid 0) (param :w)) (< (sx-gid 1) (param :h)))))
-         (sxp (sx (* px 16))) (syp (sx (* py 16)))
+(defun gs-triangle-frag (px py inv)
+  "the triangle's fragment at pixel (PX, PY), INV (a bool id) false outside its bounding box: vertices 0, 1,
+   2 in the reference's order, its area and top-left edges from the CPU (GS-TRIANGLE)"
+  (declare (type u32 px py inv))
+  (let* ((sxp (sx (* px 16))) (syp (sx (* py 16)))
          (x0 (pf :pv-x0)) (y0 (pf :pv-y0)) (x1 (pf :pv-x1)) (y1 (pf :pv-y1)) (x2 (pf :pv-x2)) (y2 (pf :pv-y2))
          (e0 (gs-edge x1 y1 x2 y2 sxp syp)) (e1 (gs-edge x2 y2 x0 y0 sxp syp)) (e2 (gs-edge x0 y0 x1 y1 sxp syp))
          (cover (sx (and inv (or (> e0 (i64 0)) (and (= e0 (i64 0)) (= (pf :pv-tl0) 1)))
@@ -532,9 +591,17 @@
          (fst (sx (= (pf :gd-fst) 1)))
          (tw16 (sx (bits-f32 (pf :pv-tw16)))) (th16 (sx (bits-f32 (pf :pv-th16))))
          (iu (sx (if fst (floor-i32 u) (gs-texcoord s q tw16))))
-         (iv (sx (if fst (floor-i32 v) (gs-texcoord tt q th16))))
-         (shaded (gs-shade color iu iv)))
-    (gs-pixel-pipeline px py z shaded fog cover))
+         (iv (sx (if fst (floor-i32 v) (gs-texcoord tt q th16)))))
+    (setq *gf-px* px *gf-py* py *gf-z* z *gf-color* color *gf-iu* iu *gf-iv* iv *gf-fog* fog *gf-cover* cover))
+  nil)
+
+(defun gs-triangle-shader ()
+  "a triangle over its bounding box from :GD-OX, :GD-OY (GS-TRIANGLE-FRAG)"
+  (sx-begin)
+  (let* ((px (sx (+ (pf :gd-ox) (sx-gid 0)))) (py (sx (+ (pf :gd-oy) (sx-gid 1))))
+         (inv (sx (and (< (sx-gid 0) (param :w)) (< (sx-gid 1) (param :h))))))
+    (gs-triangle-frag px py inv)
+    (gs-frag-pipeline))
   (sx-end))
 
 (defun gs-line-shader ()
@@ -564,6 +631,71 @@
          (color (gs-shade (sx (if point (pf :pv-c0) lc)) (sx (if point (pf :pv-u0) iu)) (sx (if point (pf :pv-v0) iv)))))
     (gs-pixel-pipeline px py z color (sx (if point (pf :pv-f0) (pf :pv-f1))) inv))
   (sx-end))
+
+(defun gs-point-frag (px py inv)
+  "the point's fragment at pixel (PX, PY): vertex 0's pixel alone, its U V as they are (GS-LINE's point)"
+  (declare (type u32 px py inv))
+  (setq *gf-px* px *gf-py* py *gf-z* (pf :pv-z0) *gf-color* (pf :pv-c0) *gf-iu* (pf :pv-u0) *gf-iv* (pf :pv-v0)
+        *gf-fog* (pf :pv-f0)
+        *gf-cover* (sx (and inv (= px (ash (+ (pf :pv-x0) 8) -4)) (= py (ash (+ (pf :pv-y0) 8) -4)))))
+  nil)
+
+(defconstant +gb-sprite+ 0)
+(defconstant +gb-triangle+ 1)
+(defconstant +gb-point+ 2)
+
+(defun gsvk-batch-shader ()
+  "a batch: invocation (x, y) is pixel (:GB-OX + x, :GB-OY + y); it walks the :GB-N records from word :GB-BASE
+   of the bulk data in their order, and draws as each one whose box holds its pixel (sprite, triangle or
+   point: its fragment, then the texture function and the pixel pipeline), so each pixel gets the
+   primitives in the queue's order, as the reference's"
+  (sx-begin)
+  (let* ((gx (sx-gid 0)) (gy (sx-gid 1))
+         (px (sx (+ (param :gb-ox) gx))) (py (sx (+ (param :gb-oy) gy)))
+         (inv (sx (and (< gx (param :w)) (< gy (param :h)))))
+         (iv (sx-private 0)) (fz (sx-private 0)) (fc (sx-private 0)) (fu (sx-private 0)) (fv (sx-private 0))
+         (ff (sx-private 0)) (fk (sx-private 0)))
+    (sx-store iv 0 (sx-const 0))
+    (sx-loop-enter)
+    (let ((i (sx-load 0 iv)))
+      (sx-loop-cond (sx (< i (param :gb-n))))
+      (let* ((rec (sx (+ (param :gb-base) (* i (sx-const +gb-rec-words+)))))
+             (hit (sx (and inv (>= px (up (+ rec 1))) (>= py (up (+ rec 2))) (< px (up (+ rec 3))) (< py (up (+ rec 4))))))
+             (kind (sx (up rec))))
+        (sx-ctl-if hit)
+        (setq *gs-rec* rec
+              *gs-state* (sx (+ (param :gb-sbase) (* (up (+ rec 5)) (sx-const +gb-state-words+)))))
+        ;; the kind's fragment into the variables, then one pipeline for all kinds
+        (sx-ctl-if (sx (= kind (sx-const +gb-sprite+))))
+        (gs-sprite-frag px py hit)
+        (gb-frag-store fz fc fu fv ff fk)
+        (sx-ctl-else)
+        (sx-ctl-if (sx (= kind (sx-const +gb-triangle+))))
+        (gs-triangle-frag px py hit)
+        (gb-frag-store fz fc fu fv ff fk)
+        (sx-ctl-else)
+        (gs-point-frag px py hit)
+        (gb-frag-store fz fc fu fv ff fk)
+        (sx-ctl-end)
+        (sx-ctl-end)
+        (setq *gf-px* px *gf-py* py *gf-z* (sx-load 0 fz) *gf-color* (sx-load 0 fc) *gf-iu* (sx-load 0 fu)
+              *gf-iv* (sx-load 0 fv) *gf-fog* (sx-load 0 ff))
+        (setq *gf-cover* (sx (/= (sx-load 0 fk) 0)))
+        (gs-frag-pipeline)
+        (setq *gs-rec* 0 *gs-state* 0)
+        (sx-ctl-else)
+        (sx-ctl-end))
+      (sx-loop-cont)
+      (sx-store iv 0 (sx (+ i 1))))
+    (sx-loop-exit))
+  (sx-end))
+
+(defun gb-frag-store (fz fc fu fv ff fk)
+  "the fragment's values into the batch shader's variables (FK: the cover, 1 or 0)"
+  (declare (type u32 fz fc fu fv ff fk))
+  (sx-store fz 0 *gf-z*) (sx-store fc 0 *gf-color*) (sx-store fu 0 *gf-iu*) (sx-store fv 0 *gf-iv*)
+  (sx-store ff 0 *gf-fog*) (sx-store fk 0 (sx (if *gf-cover* 1 0)))
+  nil)
 
 ;;; ---- the pair's state ------------------------------------------------------------------------------
 
@@ -608,8 +740,26 @@
   (buf (make-array 524288 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (524288)))
   (words 0 :type u32)
+  ;; the batch (GSVK-FLUSH): its pipeline; the queued records (QN of them, QW words) and state blocks (QS, QSW
+  ;; words); the union of their boxes; what its pages hold (a page's buffer key in OWNER, 1 in WR when
+  ;; written, in TEX when sampled; ZR the Z pages a primitive only tests), the span of buffer pages its targets
+  ;; reach (QLO to QHI), DIRTY 1 when the marks are not clear
+  (batch 0 :type u64)
+  (recs (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (262144)))
+  (states (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (262144)))
+  (qn 0 :type u32) (qw 0 :type u32) (qs 0 :type u32) (qsw 0 :type u32)
+  (qx0 0 :type s32) (qy0 0 :type s32) (qx1 0 :type s32) (qy1 0 :type s32)
+  (owner (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (wr (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (512)))
+  (tex (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (512)))
+  (zr (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (512)))
+  (qlo 0 :type s32) (qhi 0 :type s32) (dirty 0 :type u8)
   ;; counters
-  (dispatches 0 :type u64) (uploaded 0 :type u64) (xfer-pixels 0 :type u64) (declined 0 :type u64))
+  (dispatches 0 :type u64) (uploaded 0 :type u64) (xfer-pixels 0 :type u64) (declined 0 :type u64)
+  (batches 0 :type u64) (batched 0 :type u64))
 
 (declaim (type gsvk *gv*))
 (defvar *gv* (make-gsvk))
@@ -645,8 +795,10 @@
            (setf (gv-line v) (built "line"))
            (gsvk-clut-shader)
            (setf (gv-clut v) (built "CLUT load"))
+           (gsvk-batch-shader)
+           (setf (gv-batch v) (built "batch"))
            (if (or (= (gv-xfer v) 0) (= (gv-picture v) 0) (= (gv-sprite v) 0) (= (gv-triangle v) 0) (= (gv-line v) 0)
-                   (= (gv-clut v) 0))
+                   (= (gv-clut v) 0) (= (gv-batch v) 0))
                -3
                (progn (setf (gv-open v) 1) 0))))))
 
@@ -656,6 +808,8 @@
 (defun gsvk-uploaded-pages () (gv-uploaded *gv*))
 (defun gsvk-xfer-pixels () (gv-xfer-pixels *gv*))
 (defun gsvk-xfer-declined () (gv-declined *gv*))
+(defun gsvk-batches () (gv-batches *gv*))
+(defun gsvk-batched () (gv-batched *gv*))
 
 (defmacro bp! (at name value)
   "parameter NAME of the block at AT"
@@ -670,6 +824,7 @@
   (declare (type gsm g) (type u32 first n))
   (when (and (= (gv-open *gv*) 1) (> n 0))
     (gsvk-xfer-flush)
+    (gsvk-flush)
     (let* ((m (gsm-mem g)) (at (present-raster-upload-begin 1024 (* 2 n))) (w0 (* first 2048)))
       (dotimes (i (* n 2048))
         (host-vkp-put32 (+ at (* 4 i)) (aref m (+ w0 i))))
@@ -727,6 +882,8 @@
       (let* ((bits (gv-bits v)) (have (min (gv-total v) (+ (gv-p0 v) (floor (- (gv-got v) (gv-sbit v)) bits))))
              (n (- have (gv-p0 v))))
         (when (> n 0)
+          ;; the queued primitives came before these words
+          (gsvk-flush)
           (let ((at (present-raster-block-data (* 8 (+ n-words 1)))) (bb (gv-bb v)) (pos (gv-pos v)))
             (if (= at #xFFFFFFFF)
                 (setf (gv-on v) 0)          ; said by PRESENT-RASTER-BLOCK-DATA; the machine's copy has them
@@ -785,6 +942,7 @@
         (let ((image (present-raster-output w h)))
           (unless (= image 0)
             (gsvk-xfer-flush)
+            (gsvk-flush)
             (let ((at (present-raster-block)) (pmode (aref (gsm-priv g) 0)))
               (bp! at :gp-en1 (ldb (byte 1 0) pmode)) (bp! at :gp-en2 (ldb (byte 1 1) pmode))
               (bp! at :gp-mmod (ldb (byte 1 5) pmode)) (bp! at :gp-alpha (gsf pmode 8 8))
@@ -822,6 +980,7 @@
   (if (= (gv-open *gv*) 0)
       -1
       (progn (gsvk-xfer-flush)
+             (gsvk-flush)
              (present-raster-read 0 (* 2 first) 1024 (* 2 n)))))
 
 (defun gsvk-word (i)
@@ -1105,6 +1264,11 @@
       (when (= zw 1)
         (gsvk-pages-of (gv-page-kind v) zbp fbw zpsm px0 py0 px1 py1 (if (or (= zpsm #x32) (= zpsm #x3A)) 3 2)))
       (gsvk-xfer-flush)
+      ;; a line, or a primitive drawn in bands, is a dispatch of its own (or several) after the batch's; the
+      ;; rest join the batch, which is drawn first when it may not take them
+      (if (or (= (gv-banded v) 1) (= top (gfx-code topology line-list)))
+          (gsvk-flush)
+          (batch-admit v fbp fbw fpsm zbp zpsm zte zw tme px0 py0 px1 py1))
       (let* ((at 0) (dimx-lo 0) (dimx-hi 0))
         (declare (type u32 dimx-lo dimx-hi))
         (dotimes (k 8)
@@ -1309,7 +1473,7 @@
            (pv! at :pv-fdy (f32-bits (float (max 1 (- y1 y0)) 1.0)))
            (pv! at :gd-ox px0)
            (if (= (gv-banded v) 0)
-               (progn (pv! at :gd-oy py0) (dispatch v (gv-sprite v) at (- px1 px0) (- py1 py0)))
+               (progn (pv! at :gd-oy py0) (queue v +gb-sprite+ px0 py0 px1 py1))
                ;; in the bands of FRAME's page rows, top first: the reference's row order between them
                (let ((ph (page-h (gv-fpsm v))) (r py0))
                  (declare (type s32 r))
@@ -1340,7 +1504,7 @@
              (pv! at :pv-cf (gfx-ref g immediate 2 color))
              (pv! at :gd-ox bx0)
              (if (= (gv-banded v) 0)
-                 (progn (pv! at :gd-oy by0) (dispatch v (gv-triangle v) at (+ 1 (- bx1 bx0)) (+ 1 (- by1 by0))))
+                 (progn (pv! at :gd-oy by0) (queue v +gb-triangle+ bx0 by0 (+ bx1 1) (+ by1 1)))
                  ;; in the bands of FRAME's page rows, top first, as the sprite's
                  (let ((ph (page-h (gv-fpsm v))) (r by0))
                    (declare (type s32 r))
@@ -1357,8 +1521,12 @@
        (pv! at :pv-n steps)
        (dispatch v (gv-line v) at steps 1)))
     (t
-     (pv! at :pv-n 0)
-     (dispatch v (gv-line v) at 1 1)))
+     ;; a point: its pixel, when the scissor (within 0 to 2047) may take it
+     (let ((x (ash (+ (gfx-ref g immediate 0 x) 8) -4)) (y (ash (+ (gfx-ref g immediate 0 y) 8) -4)))
+       (declare (type s32 x y))
+       (pv! at :pv-n 0)
+       (when (and (>= x 0) (< x 2048) (>= y 0) (< y 2048))
+         (queue v +gb-point+ x y (+ x 1) (+ y 1))))))
   (setf (gv-drawn v) (+ (gv-drawn v) 1))
   1)
 
@@ -1374,6 +1542,120 @@
     (setf (gv-dispatches v) (+ (gv-dispatches v) 1)))
   1)
 
+;;; ---- the batch: queued primitives drawn in one dispatch ---------------------------------------------
+;;; The order and when a batch is drawn: the header, "Order". BATCH-ADMIT keeps the batch's rules over its
+;;; pages: OWNER (the buffer each page is reached through), WR and TEX (pages written and sampled), QLO and
+;;; QHI (the span of the targets' pages); QUEUE writes the record; GSVK-FLUSH dispatches the batch.
+
+(defun batch-key (bp bw psm)
+  "the key of a buffer: base, width and format (a page reached through one key has its pixels' words)"
+  (declare (type u32 bp bw) (type u8 psm))
+  (+ 1 bp (ash bw 14) (ash psm 20)))
+
+(defun buf-page (bw psm x y)
+  "the page pixel (X, Y) of a buffer lies on, counted from the buffer's first"
+  (declare (type u32 bw) (type u8 psm) (type s32 x y))
+  (let* ((pw (if (or (= psm #x13) (= psm #x14)) 128 64)) (across (if (= pw 128) (ash bw -1) bw)))
+    (+ (* (floor y (page-h psm)) across) (floor x pw))))
+
+(defun batch-reset (v)
+  "the batch's marks cleared"
+  (declare (type gsvk v))
+  (when (= (gv-dirty v) 1)
+    (let ((owner (gv-owner v)) (wr (gv-wr v)) (tex (gv-tex v)))
+      (dotimes (p 512) (setf (aref owner p) 0 (aref wr p) 0 (aref tex p) 0)))
+    (setf (gv-dirty v) 0))
+  nil)
+
+(defun batch-admit (v fbp fbw fpsm zbp zpsm zte zw tme px0 py0 px1 py1)
+  "the primitive GSVK-DRAW looked at (its pages in PAGES, ZPAGES, TPAGES) into the batch: the batch is drawn
+   first when it samples a page the batch writes, writes a page the batch samples, reaches a page the batch
+   reaches through another buffer, takes the targets' pages to a span of 512 or more, or when the queue is
+   full; then its pages are the batch's"
+  (declare (type gsvk v) (type u32 fbp fbw zbp zte zw tme) (type u8 fpsm zpsm) (type s32 px0 py0 px1 py1))
+  (let* ((fkey (batch-key fbp fbw fpsm)) (zkey (batch-key zbp fbw zpsm))
+         (zread (if (and (= zte 1) (= zw 0)) 1 0))
+         (pages (gv-pages v)) (zp (gv-zpages v)) (tp (gv-tpages v)) (zr (gv-zr v))
+         (owner (gv-owner v)) (wr (gv-wr v)) (tex (gv-tex v))
+         (lo (buf-page fbw fpsm px0 py0)) (hi (buf-page fbw fpsm px1 py1)) (clash 0))
+    (declare (type u32 fkey zkey) (type s32 lo hi))
+    (when (or (= zw 1) (= zread 1))
+      (setq lo (min lo (buf-page fbw zpsm px0 py0)) hi (max hi (buf-page fbw zpsm px1 py1))))
+    (dotimes (p 512) (setf (aref zr p) 0))
+    (when (= zread 1) (gsvk-pages-of zr zbp fbw zpsm px0 py0 px1 py1 1))
+    (if (= (gv-qn v) 0)
+        (progn (batch-reset v) (setf (gv-qlo v) lo (gv-qhi v) hi))
+        (progn
+          (when (or (> (+ (gv-qw v) +gb-rec-words+) +put-span-words+)
+                    (> (+ (gv-qsw v) +gb-state-words+) +put-span-words+)
+                    (>= (- (max hi (gv-qhi v)) (min lo (gv-qlo v))) 512))
+            (setq clash 1))
+          (dotimes (p 512)
+            (let ((f (aref pages p)) (z (if (= zw 1) (aref zp p) 0)) (r (aref zr p)) (tt (if (= tme 1) (aref tp p) 0))
+                  (o (aref owner p)))
+              (when (or (and (= tt 1) (= (aref wr p) 1))
+                        (and (or (= f 1) (= z 1)) (= (aref tex p) 1))
+                        (and (= f 1) (/= o 0) (/= o fkey))
+                        (and (or (= z 1) (= r 1)) (/= o 0) (/= o zkey)))
+                (setq clash 1))))
+          (if (= clash 1)
+              (progn (gsvk-flush) (setf (gv-qlo v) lo (gv-qhi v) hi))
+              (setf (gv-qlo v) (min lo (gv-qlo v)) (gv-qhi v) (max hi (gv-qhi v))))))
+    (dotimes (p 512)
+      (when (and (= tme 1) (= (aref tp p) 1)) (setf (aref tex p) 1))
+      (when (= (aref pages p) 1) (setf (aref owner p) fkey (aref wr p) 1))
+      (when (and (= zw 1) (= (aref zp p) 1)) (setf (aref owner p) zkey (aref wr p) 1))
+      (when (= (aref zr p) 1) (setf (aref owner p) zkey)))
+    (setf (gv-dirty v) 1))
+  nil)
+
+(defun queue (v kind x0 y0 x1 y1)
+  "the primitive whose words GV-SH holds as the batch's next record: KIND (+GB-SPRITE+ ...), its pixels X0 to
+   X1 - 1 and Y0 to Y1 - 1; its context's words a new state block when they are not the last one's"
+  (declare (type gsvk v) (type u32 kind) (type s32 x0 y0 x1 y1))
+  (let* ((sh (gv-sh v)) (st (gv-states v)) (rc (gv-recs v)) (s0 (sx-param-index :gd-fbp)) (k (gv-qs v))
+         (same (if (= k 0) 0 1)) (i 0) (b (if (= k 0) 0 (* (- k 1) +gb-state-words+))))
+    (declare (type u32 same i))
+    (loop while (and (= same 1) (< i +gb-state-words+)) do
+      (unless (= (aref st (+ b i)) (aref sh (+ s0 i))) (setq same 0))
+      (setq i (+ i 1)))
+    (when (= same 0)
+      (let ((w (gv-qsw v)))
+        (dotimes (j +gb-state-words+) (setf (aref st (+ w j)) (aref sh (+ s0 j))))
+        (setf (gv-qs v) (+ k 1) (gv-qsw v) (+ w +gb-state-words+))))
+    (let ((w (gv-qw v)) (p0 (sx-param-index :pv-x0)))
+      (setf (aref rc w) kind (aref rc (+ w 1)) (wrap 32 x0) (aref rc (+ w 2)) (wrap 32 y0)
+            (aref rc (+ w 3)) (wrap 32 x1) (aref rc (+ w 4)) (wrap 32 y1) (aref rc (+ w 5)) (- (gv-qs v) 1))
+      (dotimes (j (- +gb-rec-words+ +gb-head+))
+        (setf (aref rc (+ w +gb-head+ j)) (aref sh (+ p0 j))))
+      (setf (gv-qw v) (+ w +gb-rec-words+)))
+    (if (= (gv-qn v) 0)
+        (setf (gv-qx0 v) x0 (gv-qy0 v) y0 (gv-qx1 v) x1 (gv-qy1 v) y1)
+        (setf (gv-qx0 v) (min x0 (gv-qx0 v)) (gv-qy0 v) (min y0 (gv-qy0 v))
+              (gv-qx1 v) (max x1 (gv-qx1 v)) (gv-qy1 v) (max y1 (gv-qy1 v))))
+    (setf (gv-qn v) (+ (gv-qn v) 1) (gv-batched v) (+ (gv-batched v) 1)))
+  1)
+
+(defun gsvk-flush ()
+  "the queued primitives drawn: one dispatch over their boxes' union (GSVK-BATCH-SHADER), its records and
+   state blocks as its bulk data; nothing when none is queued"
+  (let ((v *gv*))
+    (when (> (gv-qn v) 0)
+      (let* ((rw (gv-qw v)) (sw (gv-qsw v)) (at (present-raster-block-data (* 4 (+ rw sw)))))
+        (declare (type u32 rw sw at))
+        ;; no room is said by PRESENT-RASTER-BLOCK-DATA (the records are far under a chunk)
+        (unless (= at #xFFFFFFFF)
+          (host-vkp-put-span (+ at 1024) (gv-recs v) 0 rw)
+          (host-vkp-put-span (+ at 1024 (* 4 rw)) (gv-states v) 0 sw)
+          (let ((base (present-raster-data-word at)))
+            (bp! at :gb-n (gv-qn v)) (bp! at :gb-base base) (bp! at :gb-sbase (+ base rw))
+            (bp! at :gb-ox (gv-qx0 v)) (bp! at :gb-oy (gv-qy0 v))
+            (present-raster-dispatch (gv-batch v) at (- (gv-qx1 v) (gv-qx0 v)) (- (gv-qy1 v) (gv-qy0 v)))
+            (setf (gv-dispatches v) (+ (gv-dispatches v) 1) (gv-batches v) (+ (gv-batches v) 1)))))
+      (setf (gv-qn v) 0 (gv-qw v) 0 (gv-qs v) 0 (gv-qsw v) 0))
+    (batch-reset v))
+  nil)
+
 ;;; ---- the CLUT buffer: loaded there, read back or put there when the reference has it ----------------------
 
 (defun gsvk-clut-load (csm bp bw psm x y four base)
@@ -1386,6 +1668,8 @@
         0
         (progn
           (gsvk-xfer-flush)
+          ;; the queued primitives read the CLUT row this load writes
+          (gsvk-flush)
           (let ((at (present-raster-block-data 0)))
             (if (= at #xFFFFFFFF)
                 0
@@ -1411,6 +1695,7 @@
   (declare (type gsm g))
   (when (= (gv-open *gv*) 1)
     (gsvk-xfer-flush)
+    (gsvk-flush)
     (let ((at (present-raster-upload-begin 256 1)) (c (gsm-clut g)))
       (dotimes (i 256) (host-vkp-put32 (+ at (* 4 i)) (aref c i)))
       (present-raster-upload 0 +clut-row+ 256 1 at)))

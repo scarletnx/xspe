@@ -294,6 +294,16 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${present_t}/gsclutd.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsclutd -DVALIDATE=ON
             -P ${present_t}/gpu.cmake)
     set_tests_properties(present_gsclutd PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # the GS's primitives queued and drawn in batches (gsbatch.lisp): overlapping ones with the depth test and
+    # blending, 32- and 16-bit frames, points, a sprite sampling pages the batch wrote; the memory equal to the
+    # reference's, 801 primitives in 3 dispatches
+    add_test(NAME present_gsbatch
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_GSVK};${present_t}/gsbatch.lisp"
+            -DEXPECTED=${present_t}/gsbatch.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsbatch -DVALIDATE=ON
+            -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_gsbatch PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # GX's draws through the pair GX -> Vulkan, each compared with the reference rasterizer's (--raster-check 1:
     # "raster check copy C: EFB equal") and the pixel the CPU then reads (gxgpu.lisp); in a build with GX
     if(XSPE_ISEL_GXVK)

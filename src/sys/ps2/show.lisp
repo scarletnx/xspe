@@ -293,6 +293,8 @@
         (when (and (= *pic-log* 1) (= *gs-mode* 1) (/= *gs-image* 0))
           (setq *pic-hash* (gsvk:gsvk-picture-hash *gs-image* *pic-w* *pic-h*) *gs-hash-stale* 0)
           (pic-say))
+        ;; the queued primitives before the frame ends (the picture drew them first when there was one)
+        (gsvk:gsvk-flush)
         (present:present-frame-end present:*present* *gs-image*)))
   nil)
 
@@ -308,7 +310,8 @@
        " left to the CPU (" (udec (gsvk:gsvk-declined-sampling)) " sample pages they write, " (udec (gsvk:gsvk-declined-targets))
        " write FRAME and ZBUF on a shared page, " (udec (gsvk:gsvk-declined-psm)) " name a PSM with no format), "
        (udec (gsvk:gsvk-dispatches))
-       " dispatches (" (udec (gsvk:gsvk-clut-loads)) " of them CLUT loads), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
+       " dispatches (" (udec (gsvk:gsvk-clut-loads)) " of them CLUT loads, " (udec (gsvk:gsvk-batches)) " batches of "
+       (udec (gsvk:gsvk-batched)) " primitives), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
        " transfers left to the CPU's copy (their pixels may share words), " (udec (gsvk:gsvk-uploaded-pages))
        " pages uploaded from it, " (udec *gs-pulls*) " reads back")
   nil)

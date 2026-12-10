@@ -110,8 +110,14 @@
 (defhost host-vkp-put-words ((offset u32) (words (simple-array (unsigned-byte 32) (256))) (from u32) (count u32)) nil
   (declare (ignore words))
   nil)
+;; COUNT words of WORDS (a span of +PUT-SPAN-WORDS+, the device layer's PUT_SPAN_WORDS) from word FROM into
+;; the upload buffer at OFFSET: bulk data gathered over many calls (the GS's queued primitives) in one copy
+(defconstant +put-span-words+ 262144)
+(defhost host-vkp-put-span ((offset u32) (words (simple-array (unsigned-byte 32) (262144))) (from u32) (count u32)) nil
+  (declare (ignore words))
+  nil)
 ;; the upload buffer is the host's: nothing of the description reads it back
-(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put-words)
+(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put-words host-vkp-put-span)
 
 ;; the frame's command buffer, recording (waits for the last frame first)
 (defhost host-vkp-frame-begin () u64

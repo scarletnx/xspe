@@ -27,9 +27,14 @@
 ;;;; texels of index4, index8 or a1b5g5r5 in the same memory. Other rules
 ;;;; and targets are counted as skipped (the GS's: TODO).
 ;;;;
-;;;; Order. One dispatch per triangle, rectangle or line, a barrier after
-;;;; each: a primitive covers a pixel once, so the result does not depend on
-;;;; the order of the invocations; the primitives are applied in order.
+;;;; Order. A barrier follows each dispatch (PRESENT-RASTER-DISPATCH), so a
+;;;; dispatch sees all that the ones before it wrote. The PS1's primitives
+;;;; are one dispatch each: a primitive covers a pixel once, so the result
+;;;; does not depend on the order of the invocations, and the primitives are
+;;;; applied in order. The GS's (src/isel/gsvk.lisp) are queued and drawn in
+;;;; batches, one dispatch each, whose invocation for a pixel walks the
+;;;; batch's primitives in their order: the order holds per pixel, with no
+;;;; barrier between them (gsvk.lisp's header says when a batch is drawn).
 
 (in-package :present)
 
