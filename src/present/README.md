@@ -211,7 +211,9 @@ a frame:
   host-visible buffer; the frame's end does not wait for it, so the next
   frame records while the device runs it. The slot's next frame, a read
   back (`host-vkp-wait`), `host-vkp-pixel` and `host-vkp-dump` wait for it
-  first;
+  first. A read back's pixels are hashed in one call, `host-vkp-hash-rgb`
+  (the PS2's picture hash, the FNV-1a of each pixel's R G B as the CPU makes
+  it), not read a `host-vkp-get` a pixel;
 * window (built with `-DCTIL_HAVE_SDL3` and `tools/ctil/resolute/sdl3`):
   SDL3 opens the window and gives the instance extensions and the surface;
   `host-vkp-poll` handles the window's events. The end of a frame blits

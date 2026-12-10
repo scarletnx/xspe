@@ -1151,7 +1151,8 @@
 
 (defun gsvk-picture-hash (image w h)
   "the 64-bit FNV-1a of the picture IMAGE (W x H) as src/sys/ps2/present.lisp makes it of the CPU's (each
-   pixel's R G B bytes), read back: the frame is submitted and waited for"
+   pixel's R G B bytes, as the word R << 16 | G << 8 | B), read back: the frame is submitted and waited for,
+   and the device layer hashes the write-back buffer (HOST-VKP-HASH-RGB, one call)"
   (declare (type u32 image w h))
   (present-frame *present*)
   (if (/= (host-vkp-read-image image w h 0 4) 0)
@@ -1159,14 +1160,7 @@
       (progn
         (present-flush *present*)
         (host-vkp-wait)
-        (let ((hash #xCBF29CE484222325))
-          (declare (type u64 hash))
-          (dotimes (i (* w h))
-            ;; the image's bytes R G B A: hashed as the CPU's word R << 24 | G << 16 | B << 8 | FF, its top 24 bits
-            (let* ((p (host-vkp-get (* 4 i) 4))
-                   (rgb (logior (ash (ldb (byte 8 0) p) 16) (ash (ldb (byte 8 8) p) 8) (ldb (byte 8 16) p))))
-              (setq hash (wrap 64 (* (logxor hash rgb) #x100000001B3)))))
-          hash))))
+        (host-vkp-hash-rgb 0 (* w h)))))
 
 ;;; ---- reading the device's memory back (checks, readbacks) --------------------------------------------
 

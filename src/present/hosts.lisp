@@ -253,6 +253,9 @@
 
 ;; a little-endian word of BYTES (1, 2, 4) of the write-back buffer
 (defhost host-vkp-get ((offset u32) (bytes u32)) u32 0)
+;; the 64-bit FNV-1a of PIXELS RGBA8 pixels of the write-back buffer at OFFSET, each pixel's R G B as one
+;; word R << 16 | G << 8 | B (the PS2's picture hash, src/sys/ps2/present.lisp); 0 when they do not fit
+(defhost host-vkp-hash-rgb ((offset u32) (pixels u32)) u64 0)
 
 ;; the constant banks of the translated programs for the draws that follow:
 ;; set 1's dynamic offsets into the upload buffer (vertex, fragment)
