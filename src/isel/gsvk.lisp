@@ -15,7 +15,9 @@
 ;;;;     pixels they hold (32, 24, 16, 8 or 4 bits, packed from the low bits
 ;;;;     up across words) into the destination buffer, one invocation a pixel.
 ;;;;     A word shared by several pixels (16, 8, 4 bits, and the H formats'
-;;;;     top bits) is changed by atomic AND and OR of each pixel's bits;
+;;;;     top bits) is changed by atomic AND and OR of each pixel's bits. The
+;;;;     transfers are queued as chunks (a record each: its registers, its
+;;;;     pixels, where its words start) and dispatched together (XQ-DISPATCH);
 ;;;;   - the picture: the display circuits' read of DISPFB1/2 and their merge
 ;;;;     by PMODE (src/isa/gs/priv.lisp, GS-DISPLAY-PIXEL), into the
 ;;;;     presenter's output image, shown without a read back;
@@ -42,14 +44,25 @@
 ;;;; own; the two pixels of a 16-bit word each change their own half
 ;;;; atomically and read only it), and no page a record samples is written
 ;;;; in the batch. A primitive that breaks this, a full queue, and every
-;;;; other command on the memory (a transfer's dispatch, pages uploaded, a
+;;;; other command on the memory (a transfer's chunk, pages uploaded, a
 ;;;; CLUT put, a read back, the picture, a frame's end) flush the batch
 ;;;; first. A CLUT load does not: it writes a row of the ring no queued
 ;;;; record reads, and the batch, drawn after it, reads its records' rows.
 ;;;; It flushes the batch only when the batch writes a page it reads (the
 ;;;; load must see those words), or a queued record reads the row it makes
-;;;; (the ring went round in one batch). A line (invoked by its steps, not its pixels) and a
-;;;; primitive drawn in bands are dispatches of their own after a flush.
+;;;; (the ring went round in one batch). A line (invoked by its steps, not
+;;;; its pixels) and a primitive drawn in bands are dispatches of their own
+;;;; after a flush.
+;;;;
+;;;; The transfers' queue keeps their order the same way: one invocation a
+;;;; pixel, and no two of its pixels on a word's same bits. A transfer's
+;;;; own pixels never are (XFER-ALONE-P), nor two transfers' through one
+;;;; buffer (base, width, format) onto other pixels of it, all on fewer
+;;;; than 512 of its pages; a transfer that meets a queued one otherwise on
+;;;; a page dispatches the queue first. The queue is dispatched
+;;;; before each batch (which holds only primitives queued after its
+;;;; transfers: a chunk flushes a batch that is not empty), before a CLUT
+;;;; load that reads one of its pages, and before every other command.
 ;;;;
 ;;;; What the reference writes otherwise reaches the device as whole pages
 ;;;; from the machine's copy (GSVK-UPLOAD-PAGE); the machine decides when
@@ -65,15 +78,15 @@
            #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-read #:gsvk-word
            #:gsvk-dispatches #:gsvk-clut-load #:gsvk-clut-loads #:gsvk-clut-read #:gsvk-clut-put
            #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined #:gsvk-flush #:gsvk-batches #:gsvk-batched
-           #:gsvk-batch-why))
+           #:gsvk-batch-why #:gsvk-xfer-dispatches #:gsvk-xfer-chunks
+           #:gsvk-xfer-why))
 
 (in-package :gsvk)
 
 ;;; ---- the shaders' parameters (words of a block; :W and :H are raster.lisp's, set by its dispatch) ----
 
-;; the transfer shader
-(define-sx-params (96 :gx-kind) :gx-z :gx-s :gx-shift :gx-mask :gx-bits :gx-bp :gx-bw :gx-dx :gx-dy :gx-tw
-                  :gx-p0 :gx-sbit :gx-base :gx-n)
+;; the transfer shader: where its bulk data's words, records and rows start (GSVK-XFER-SHADER)
+(define-sx-params (96 :gx-words) :gx-recs :gx-rows)
 ;; the picture shader: each circuit's DISPFB (base, width, format, the display's corner) and what it reads
 (define-sx-params (96 :gp-en1) :gp-en2 :gp-alpha :gp-mmod
                   :gp-bp1 :gp-bw1 :gp-kind1 :gp-z1 :gp-s1 :gp-shift1 :gp-mask1 :gp-c1 :gp-x1 :gp-y1
@@ -201,29 +214,42 @@
 
 ;;; ---- the shaders ---------------------------------------------------------------------------------
 
+(defconstant +gx-rec-words+ 16)  ; a chunk's record: the words below
+(defconstant +gx-row+ 64)        ; invocations a row
+;; a record's words: the destination's layout kind, Z, S, the field's shift and mask, the bits a pixel, its
+;; base and width, the rectangle's corner and width, the chunk's first pixel P0 among the transfer's, the bit
+;; of its first word that pixel starts at, its first word (its index among the words, 32-bit), its pixels,
+;; and its first row
+(defconstant +gx-n+ 14) (defconstant +gx-row0+ 15)
+
 (defun gsvk-xfer-shader ()
-  "a host to local transfer: invocation k (rows of :W invocations, :GX-N of them) stores pixel P0 + K of
-   the transfer, whose bits start at bit SBIT + K * BITS of the bulk words from BASE"
+  "host to local transfers, queued (GSVK-XFER-FLUSH, XQ-DISPATCH): row GY of the dispatch (of +GX-ROW+
+   invocations) belongs to the chunk whose record number is word GY of the rows (:GX-ROWS); invocation K of
+   that chunk's rows stores its pixel P0 + K, whose bits start at bit SBIT + K * BITS of the chunk's words"
   (sx-begin)
   (let* ((gx (sx-gid 0)) (gy (sx-gid 1))
-         (k (sx (+ (* gy (param :w)) gx)))
-         (bits (sx (param :gx-bits)))
-         (pos (sx (+ (param :gx-sbit) (* k bits))))
-         (wi (sx (+ (param :gx-base) (lsr pos 5))))
+         (row (sx (min gy (- (param :h) 1))))
+         (rec (sx (+ (param :gx-recs) (* (up (+ (param :gx-rows) row)) (sx-const +gx-rec-words+)))))
+         (k (sx (+ (* (- gy (up (+ rec (sx-const +gx-row0+)))) (sx-const +gx-row+)) gx)))
+         (bits (sx (up (+ rec 5))))
+         (pos (sx (+ (up (+ rec 12)) (* k bits))))
+         (wi (sx (+ (param :gx-words) (up (+ rec 13)) (lsr pos 5))))
          (sh (sx (logand pos 31)))
          (w0 (sx (up wi))) (w1 (sx (up (+ wi 1))))
+         (mask (sx (up (+ rec 4))))
          ;; a pixel across two words (24 bits); a shift by 32 is not defined: the second word only when needed
-         (v (sx (logand (logior (lsr w0 sh) (if (= sh 0) 0 (shl w1 (- 32 sh)))) (param :gx-mask))))
-         (i (sx (+ (param :gx-p0) k)))
-         (tw (sx (param :gx-tw)))
-         (x (sx (logand (+ (param :gx-dx) (rem i tw)) 2047)))
-         (y (sx (logand (+ (param :gx-dy) (truncate i tw)) 2047))))
-    (let* ((word (gs-pixel-word (sx (param :gx-kind)) (sx (param :gx-z)) (sx (param :gx-s)) (sx (param :gx-bp))
-                                (sx (param :gx-bw)) x y))
+         (v (sx (logand (logior (lsr w0 sh) (if (= sh 0) 0 (shl w1 (- 32 sh)))) mask)))
+         (i (sx (+ (up (+ rec 11)) k)))
+         (tw (sx (up (+ rec 10))))
+         (x (sx (logand (+ (up (+ rec 8)) (rem i tw)) 2047)))
+         (y (sx (logand (+ (up (+ rec 9)) (truncate i tw)) 2047))))
+    (let* ((word (gs-pixel-word (sx (up rec)) (sx (up (+ rec 1))) (sx (up (+ rec 2))) (sx (up (+ rec 6)))
+                                (sx (up (+ rec 7))) x y))
            (bit *gs-bit*))
-      (let* ((at (sx (+ bit (param :gx-shift))))
-             (field (sx (shl (param :gx-mask) at)))
-             (merge (sx-when-begin (sx (and (< gx (param :w)) (< k (param :gx-n)))))))
+      (let* ((at (sx (+ bit (up (+ rec 3)))))
+             (field (sx (shl mask at)))
+             (merge (sx-when-begin (sx (and (< gx (sx-const +gx-row+)) (< gy (param :h))
+                                            (< k (up (+ rec (sx-const +gx-n+)))))))))
         (sx-mem-and (sx (logand word 1023)) (sx (lsr word 10)) (sx (lognot field)))
         (sx-mem-or (sx (logand word 1023)) (sx (lsr word 10)) (sx (shl v at)))
         (sx-when-end merge))))
@@ -723,6 +749,9 @@
 (defconstant +why-end+ 0) (defconstant +why-xfer+ 1) (defconstant +why-upload+ 2) (defconstant +why-clut+ 3)
 (defconstant +why-ring+ 4) (defconstant +why-put+ 5) (defconstant +why-full+ 6) (defconstant +why-span+ 7)
 (defconstant +why-sample+ 8) (defconstant +why-key+ 9) (defconstant +why-own+ 10)
+;; what dispatched the transfer queue (GV-XWHY's index): a transfer on a page another queued one writes, no
+;; room, a CLUT load of their pages, a batch or another command
+(defconstant +xwhy-page+ 0) (defconstant +xwhy-full+ 1) (defconstant +xwhy-clut+ 2) (defconstant +xwhy-batch+ 3)
 
 (defstruct (gsvk (:conc-name gv-))
   (open 0 :type u8)
@@ -741,12 +770,10 @@
   (banded 0 :type u8) (bands 0 :type u64)
   (clut 0 :type u64) (clut-loads 0 :type u64)                      ; the CLUT load's pipeline; loads made
   ;; the CLUT row now (+CLUT-ROW+ to +CLUT-ROW+ + +CLUT-ROWS+ - 1); for each row of the ring, the number of the
-  ;; last batch a record of which reads it (QSER: the batch being queued's); the pages a CLUT load reads
+  ;; last batch a record of which reads it (QSER: the batch being queued's)
   (crow +clut-row+ :type u32) (qser 1 :type u32)
   (rowref (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)  ; +clut-rows+
    :type (simple-array (unsigned-byte 32) (1024)))
-  (cpages (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (512)))
   ;; what the device last drew on each page: 0 32- or 24-bit colours, 1 16-bit colours, 2 32- or 24-bit depths,
   ;; 3 16-bit depths (a check's near words are counted by it)
   (page-kind (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -762,14 +789,42 @@
   (tpages (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (512)))
   ;; the transfer being sent: on (0 none), its registers, its pixel count and bits, the pixels already
-  ;; dispatched, the bits received after the first word held (BUF), and the bit of BUF its next pixel
-  ;; starts at; the words are held here and copied to the upload space when they are dispatched, so no
-  ;; space is kept between two of the presenter's other uses of it (a frame's end resets it)
+  ;; queued, the bits received after the first word held, and the bit of that word its next pixel starts
+  ;; at; the words held are WORDS from BUF's word HS. The words are kept here and copied to the upload space
+  ;; when they are dispatched, so no space is kept between two of the presenter's other uses of it (a
+  ;; frame's end resets it)
   (on 0 :type u8) (bb 0 :type u64) (pos 0 :type u64) (reg 0 :type u64)
   (total 0 :type u32) (bits 32 :type u32) (p0 0 :type u32) (got 0 :type u64) (sbit 0 :type u32)
   (buf (make-array 524288 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (524288)))
-  (words 0 :type u32)
+  (words 0 :type u32) (hs 0 :type u32)
+  ;; the transfer queue (XQ-ADD, XQ-DISPATCH): its chunks' records (XNR of them) and rows (XNROW), their words
+  ;; BUF's first XW; for each page the number of the last transfer queued on it (XOWN; XSER the transfer's
+  ;; now, XS0 the first one still queued); the pages of the transfer now (XPL, XPN of them) and of a CLUT load
+  (xrec (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (262144)))
+  (xrow (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (262144)))
+  (xnr 0 :type u32) (xnrow 0 :type u32) (xw 0 :type u32)
+  (xown (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (xser 0 :type u32) (xs0 1 :type u32)
+  ;; for each page the buffer key of the transfers queued on it; the transfers queued (XTN): their keys,
+  ;; rectangles and numbers (XTS; XTREG: the number of the last one listed)
+  (xkey (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (xtk (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4096)))
+  (xtx0 (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4096)))
+  (xty0 (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4096)))
+  (xtx1 (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4096)))
+  (xty1 (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4096)))
+  (xts (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4096)))
+  (xtn 0 :type u32) (xtreg 0 :type u32)
+  (xpl (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (xpn 0 :type u32)
+  (cpl (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
   ;; the batch (GSVK-FLUSH): its pipeline; the queued records (QN of them, QW words) and state blocks (QS, QSW
   ;; words); the union of their boxes; what its pages hold (a page's buffer key in OWNER, 1 in WR when
   ;; written, in TEX when sampled; ZR the Z pages a primitive only tests), the span of buffer pages its targets
@@ -789,9 +844,11 @@
   (qlo 0 :type s32) (qhi 0 :type s32) (dirty 0 :type u8)
   ;; counters
   (dispatches 0 :type u64) (uploaded 0 :type u64) (xfer-pixels 0 :type u64) (declined 0 :type u64)
-  (batches 0 :type u64) (batched 0 :type u64)
+  (batches 0 :type u64) (batched 0 :type u64) (xdispatches 0 :type u64) (xchunks 0 :type u64)
   ;; the batches drawn, by what drew them (+WHY-...+)
-  (why (make-array 11 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (11))))
+  (why (make-array 11 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (11)))
+  ;; the transfer queue's dispatches, by what dispatched it (+XWHY-...+)
+  (xwhy (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (4))))
 
 (declaim (type gsvk *gv*))
 (defvar *gv* (make-gsvk))
@@ -839,6 +896,9 @@
 (defun gsvk-clut-loads () (gv-clut-loads *gv*))
 (defun gsvk-uploaded-pages () (gv-uploaded *gv*))
 (defun gsvk-xfer-pixels () (gv-xfer-pixels *gv*))
+(defun gsvk-xfer-dispatches () (gv-xdispatches *gv*))
+(defun gsvk-xfer-chunks () (gv-xchunks *gv*))
+(defun gsvk-xfer-why (k) (declare (type u32 k)) (aref (gv-xwhy *gv*) k))
 (defun gsvk-xfer-declined () (gv-declined *gv*))
 (defun gsvk-batches () (gv-batches *gv*))
 (defun gsvk-batched () (gv-batched *gv*))
@@ -875,25 +935,50 @@
    pixels may share a word's bits, and the reference's later one wins, an order the device's parallel
    invocations do not keep"
   (declare (type u64 bb pos reg))
-  (let* ((psm (gsf bb 56 6)) (bw (gsf bb 48 6)) (dx (gsf pos 32 11)) (dy (gsf pos 48 11))
-         (w (gsf reg 0 12)) (h (gsf reg 32 12))
-         (pw (case psm ((#x13 #x14) 128) (t 64)))
-         (ph (case psm ((#x02 #x0A #x32 #x3A #x13) 64) (#x14 128) (t 32)))
+  (let ((dx (gsf pos 32 11)) (dy (gsf pos 48 11)) (w (gsf reg 0 12)) (h (gsf reg 32 12)))
+    (and (<= (+ dx w) 2048) (<= (+ dy h) 2048) (> w 0) (> h 0)
+         (span-alone-p (gsf bb 48 6) (gsf bb 56 6) dx dy (+ dx w -1) (+ dy h -1)))))
+
+(defun span-alone-p (bw psm x0 y0 x1 y1)
+  "do pixels X0..X1, Y0..Y1 of a buffer of width BW and format PSM each have bits of their own: within its
+   width, on fewer pages than local memory has"
+  (declare (type u32 bw x0 y0 x1 y1) (type u8 psm))
+  (let* ((pw (if (or (= psm #x13) (= psm #x14)) 128 64)) (ph (page-h psm))
          (across (if (= pw 128) (ash bw -1) bw)))
-    (and (> across 0) (<= (+ dx w) (* pw across)) (<= (+ dx w) 2048) (<= (+ dy h) 2048)
-         (< (* across (+ 1 (- (floor (+ dy h -1) ph) (floor dy ph)))) 512))))
+    (and (> across 0) (< x1 (* pw across)) (< (* across (+ 1 (- (floor y1 ph) (floor y0 ph)))) 512))))
+
+(defun page-list (pl bp bw psm x0 y0 x1 y1)
+  "the pages pixels X0..X1, Y0..Y1 of a buffer lie on (as GSVK-PAGES-OF finds them) into PL -> their count
+   (at most 1024: the rest are not listed)"
+  (declare (type (simple-array (unsigned-byte 32) (1024)) pl) (type u32 bp bw x0 y0 x1 y1) (type u8 psm))
+  (let* ((pw (if (or (= psm #x13) (= psm #x14)) 128 64)) (ph (page-h psm))
+         (across (if (= pw 128) (ash bw -1) bw)) (base (ash bp -5)) (two (/= (logand bp 31) 0)) (n 0))
+    (declare (type u32 n))
+    (loop for py from (floor y0 ph) to (floor y1 ph) do
+      (loop for px from (floor x0 pw) to (floor x1 pw) do
+        (let ((p (logand (+ base (* py across) px) 511)))
+          (when (< n 1024) (setf (aref pl n) p) (setq n (+ n 1)))
+          (when (and two (< n 1024)) (setf (aref pl n) (logand (+ p 1) 511)) (setq n (+ n 1))))))
+    n))
 
 (defun gsvk-xfer-begin (bb pos reg)
   "a host to local transfer begins with registers BITBLTBUF, TRXPOS and TRXREG (the one before is
-   dispatched first) -> 0, or 1 when the device does not take it (XFER-ALONE-P): the machine's copy is then
+   queued first) -> 0, or 1 when the device does not take it (XFER-ALONE-P): the machine's copy is then
    the one to upload its pages from"
   (declare (type u64 bb pos reg))
   (let ((v *gv*) (n (* (gsf reg 0 12) (gsf reg 32 12))))
     (gsvk-xfer-flush)
+    ;; the words the one before left held (a pixel it did not complete) are dropped
     (setf (gv-on v) 0 (gv-bb v) bb (gv-pos v) pos (gv-reg v) reg (gv-total v) n
-          (gv-bits v) (gs-psm-bits (gsf bb 56 6)) (gv-p0 v) 0 (gv-got v) 0 (gv-sbit v) 0 (gv-words v) 0)
+          (gv-bits v) (gs-psm-bits (gsf bb 56 6)) (gv-p0 v) 0 (gv-got v) 0 (gv-sbit v) 0 (gv-words v) 0
+          (gv-hs v) (gv-xw v))
     (cond ((= n 0) 0)
-          ((xfer-alone-p bb pos reg) (setf (gv-on v) 1) 0)
+          ((xfer-alone-p bb pos reg)
+           (let ((dx (gsf pos 32 11)) (dy (gsf pos 48 11)))
+             (setf (gv-on v) 1 (gv-xser v) (+ (gv-xser v) 1)
+                   (gv-xpn v) (page-list (gv-xpl v) (gsf bb 32 14) (gsf bb 48 6) (gsf bb 56 6) dx dy
+                                         (+ dx (gsf reg 0 12) -1) (+ dy (gsf reg 32 12) -1))))
+           0)
           (t (setf (gv-declined v) (+ (gv-declined v) 1)) 1))))
 
 (defun gsvk-xfer-word (value)
@@ -902,47 +987,126 @@
   (let ((v *gv*))
     (when (= (gv-on v) 0)
       (return-from gsvk-xfer-word 1))
-    (when (= (gv-words v) +xfer-buffer-words+)
-      (gsvk-xfer-flush))
-    (setf (aref (gv-buf v) (gv-words v)) value
+    (when (= (+ (gv-hs v) (gv-words v)) +xfer-buffer-words+)
+      ;; the buffer full: what is complete queued, the queue dispatched (the words held move to its start)
+      (gsvk-xfer-flush)
+      (xq-dispatch v +xwhy-full+))
+    (setf (aref (gv-buf v) (+ (gv-hs v) (gv-words v))) value
           (gv-words v) (+ (gv-words v) 1) (gv-got v) (+ (gv-got v) 64))
     0))
 
 (defun gsvk-xfer-flush ()
-  "dispatch the pixels the held words complete; the word a pixel not complete begins in stays held"
-  (let* ((v *gv*) (n-words (gv-words v)))
-    (when (and (= (gv-on v) 1) (> n-words 0))
+  "queue the pixels the held words complete (XQ-ADD); the word a pixel not complete begins in stays held"
+  (let* ((v *gv*))
+    (when (and (= (gv-on v) 1) (> (gv-words v) 0))
       (let* ((bits (gv-bits v)) (have (min (gv-total v) (+ (gv-p0 v) (floor (- (gv-got v) (gv-sbit v)) bits))))
              (n (- have (gv-p0 v))))
         (when (> n 0)
-          ;; the queued primitives came before these words
-          (batch-flush v +why-xfer+)
-          (let ((at (present-raster-block-data (* 8 (+ n-words 1)))) (bb (gv-bb v)) (pos (gv-pos v)))
-            (if (= at #xFFFFFFFF)
-                (setf (gv-on v) 0)          ; said by PRESENT-RASTER-BLOCK-DATA; the machine's copy has them
-                (let* ((psm (gsf bb 56 6)) (kind (gs-psm-kind psm)) (z (gs-psm-z psm)) (s (gs-psm-s psm))
-                       (shift (gs-psm-shift psm)) (mask (gs-psm-mask psm)))
-                  (dotimes (i n-words)
-                    (let ((o (+ at 1024 (* 8 i))) (w (aref (gv-buf v) i)))
-                      (host-vkp-put32 o (ldb (byte 32 0) w))
-                      (host-vkp-put32 (+ o 4) (ldb (byte 32 32) w))))
-                  (bp! at :gx-kind kind) (bp! at :gx-z z) (bp! at :gx-s s) (bp! at :gx-shift shift)
-                  (bp! at :gx-mask mask) (bp! at :gx-bits bits) (bp! at :gx-bp (gsf bb 32 14))
-                  (bp! at :gx-bw (gsf bb 48 6)) (bp! at :gx-dx (gsf pos 32 11)) (bp! at :gx-dy (gsf pos 48 11))
-                  (bp! at :gx-tw (gsf (gv-reg v) 0 12)) (bp! at :gx-p0 (gv-p0 v)) (bp! at :gx-sbit (gv-sbit v))
-                  (bp! at :gx-base (present-raster-data-word at)) (bp! at :gx-n n)
-                  (present-raster-dispatch (gv-xfer v) at (min n 1024) (floor (+ n 1023) 1024))
-                  (setf (gv-dispatches v) (+ (gv-dispatches v) 1) (gv-xfer-pixels v) (+ (gv-xfer-pixels v) n))))))
-        (if (or (= (gv-on v) 0) (>= have (gv-total v)))
-            (setf (gv-on v) 0 (gv-words v) 0)
-            ;; the bits after pixel HAVE: fewer than a pixel's, all in the last word held; it stays, as the
-            ;; first word of what comes next
-            (let ((left (- (gv-got v) (gv-sbit v) (* (- have (gv-p0 v)) bits))))
-              (setf (gv-p0 v) have)
-              (if (= left 0)
-                  (setf (gv-words v) 0 (gv-got v) 0 (gv-sbit v) 0)
-                  (setf (aref (gv-buf v) 0) (aref (gv-buf v) (- n-words 1))
-                        (gv-words v) 1 (gv-got v) 64 (gv-sbit v) (- 64 left))))))))
+          (xq-add v n))
+        ;; XQ-ADD may have moved the words held to the buffer's start
+        (let ((hs (gv-hs v)) (n-words (gv-words v)))
+          (if (>= have (gv-total v))
+              (setf (gv-on v) 0 (gv-hs v) (+ hs n-words) (gv-words v) 0)
+              ;; the bits after pixel HAVE: fewer than a pixel's, all in the last word held; it stays, as the
+              ;; first word of what comes next (the chunk just queued reads it too)
+              (let ((left (- (gv-got v) (gv-sbit v) (* (- have (gv-p0 v)) bits))))
+                (setf (gv-p0 v) have)
+                (if (= left 0)
+                    (setf (gv-hs v) (+ hs n-words) (gv-words v) 0 (gv-got v) 0 (gv-sbit v) 0)
+                    (setf (gv-hs v) (+ hs n-words -1) (gv-words v) 1 (gv-got v) 64
+                          (gv-sbit v) (- 64 left)))))))))
+  nil)
+
+;;; ---- the transfer queue: chunks of transfers dispatched together ------------------------------------
+;;; A chunk is the pixels of a transfer its held words complete (GSVK-XFER-FLUSH). Chunks queue in the
+;;; transfers' order and are drawn in one dispatch (XQ-DISPATCH), one invocation a pixel: that keeps the
+;;; reference's order while no two of them write a word's same bits. A transfer's own pixels never do
+;;; (XFER-ALONE-P), nor two transfers' through one buffer onto other pixels of it (SPAN-ALONE-P of the two);
+;;; two transfers otherwise on one page are kept apart: the second's chunk dispatches the queue first.
+;;; The queue is dispatched before the batch (BATCH-FLUSH), and a chunk draws a non-empty batch first: so
+;;; each transfer is on the device before the primitives queued after it and after the ones before it.
+;;; A CLUT load, dispatched at once, dispatches it first when it reads one of its pages.
+
+(defun xq-add (v n)
+  "the next N pixels of the transfer now, from the words held, as a chunk of the queue"
+  (declare (type gsvk v) (type u32 n))
+  ;; the primitives queued came before these pixels
+  (when (> (gv-qn v) 0)
+    (batch-flush v +why-xfer+))
+  (let* ((rows (floor (+ n (- +gx-row+ 1)) +gx-row+)) (own (gv-xown v)) (pl (gv-xpl v)) (clash 0) (same 0)
+         (bb (gv-bb v)) (pos (gv-pos v)) (bw (gsf bb 48 6)) (psm (gsf bb 56 6)) (key (batch-key (gsf bb 32 14) bw psm))
+         (x0 (gsf pos 32 11)) (y0 (gsf pos 48 11)) (x1 (+ x0 (gsf (gv-reg v) 0 12) -1))
+         (y1 (+ y0 (gsf (gv-reg v) 32 12) -1)))
+    (declare (type u32 rows clash same key x0 y0 x1 y1))
+    ;; another queued transfer on one of its pages: through another buffer, a clash; through the same one, a
+    ;; clash when it holds one of these pixels or when the two lie on 512 pages or more (their pixels may then
+    ;; share bits)
+    (dotimes (j (gv-xpn v))
+      (let ((p (aref pl j)))
+        (when (and (>= (aref own p) (gv-xs0 v)) (/= (aref own p) (gv-xser v)))
+          (if (= (aref (gv-xkey v) p) key) (setq same 1) (setq clash 1)))))
+    (when (and (= clash 0) (= same 1))
+      (let ((bx0 x0) (by0 y0) (bx1 x1) (by1 y1))
+        (declare (type u32 bx0 by0 bx1 by1))
+        (dotimes (k (gv-xtn v))
+          (when (and (= (aref (gv-xtk v) k) key) (/= (aref (gv-xts v) k) (gv-xser v)))
+            (let ((tx0 (aref (gv-xtx0 v) k)) (ty0 (aref (gv-xty0 v) k)) (tx1 (aref (gv-xtx1 v) k)) (ty1 (aref (gv-xty1 v) k)))
+              (when (and (<= tx0 x1) (<= x0 tx1) (<= ty0 y1) (<= y0 ty1))
+                (setq clash 1))
+              (setq bx0 (min bx0 tx0) by0 (min by0 ty0) bx1 (max bx1 tx1) by1 (max by1 ty1)))))
+        (unless (span-alone-p bw psm bx0 by0 bx1 by1) (setq clash 1))))
+    (cond ((= clash 1) (xq-dispatch v +xwhy-page+))
+          ((or (> (+ (gv-xnr v) 1) (floor +put-span-words+ +gx-rec-words+)) (> (+ (gv-xnrow v) rows) +put-span-words+)
+               (and (/= (gv-xtreg v) (gv-xser v)) (= (gv-xtn v) 4096)))
+           (xq-dispatch v +xwhy-full+)))
+    ;; the transfer listed, once a queue
+    (when (/= (gv-xtreg v) (gv-xser v))
+      (let ((k (gv-xtn v)))
+        (setf (aref (gv-xtk v) k) key (aref (gv-xtx0 v) k) x0 (aref (gv-xty0 v) k) y0 (aref (gv-xtx1 v) k) x1
+              (aref (gv-xty1 v) k) y1 (aref (gv-xts v) k) (gv-xser v) (gv-xtn v) (+ k 1) (gv-xtreg v) (gv-xser v))))
+    (let* ((rc (gv-xrec v)) (w (* (gv-xnr v) +gx-rec-words+)) (xr (gv-xrow v)) (r0 (gv-xnrow v)) (k (gv-xnr v)))
+      (setf (aref rc w) (gs-psm-kind psm) (aref rc (+ w 1)) (gs-psm-z psm) (aref rc (+ w 2)) (gs-psm-s psm)
+            (aref rc (+ w 3)) (gs-psm-shift psm) (aref rc (+ w 4)) (gs-psm-mask psm) (aref rc (+ w 5)) (gv-bits v)
+            (aref rc (+ w 6)) (gsf bb 32 14) (aref rc (+ w 7)) (gsf bb 48 6) (aref rc (+ w 8)) (gsf pos 32 11)
+            (aref rc (+ w 9)) (gsf pos 48 11) (aref rc (+ w 10)) (gsf (gv-reg v) 0 12) (aref rc (+ w 11)) (gv-p0 v)
+            (aref rc (+ w 12)) (gv-sbit v) (aref rc (+ w 13)) (* 2 (gv-hs v)) (aref rc (+ w +gx-n+)) n
+            (aref rc (+ w +gx-row0+)) r0)
+      (dotimes (r rows) (setf (aref xr (+ r0 r)) k))
+      (dotimes (j (gv-xpn v)) (setf (aref own (aref pl j)) (gv-xser v) (aref (gv-xkey v) (aref pl j)) key))
+      (setf (gv-xnr v) (+ k 1) (gv-xnrow v) (+ r0 rows) (gv-xw v) (+ (gv-hs v) (gv-words v))
+            (gv-xchunks v) (+ (gv-xchunks v) 1) (gv-xfer-pixels v) (+ (gv-xfer-pixels v) n))))
+  nil)
+
+(defun xq-dispatch (v why)
+  "the queued chunks dispatched (their words, records and rows the bulk data), and the words held moved to
+   the buffer's start; nothing is dispatched when none is queued. WHY (+XWHY-...+): the reason, counted"
+  (declare (type gsvk v) (type u32 why))
+  (when (> (gv-xnr v) 0)
+    (setf (aref (gv-xwhy v) why) (+ (aref (gv-xwhy v) why) 1))
+    (let* ((xw (gv-xw v)) (nr (* (gv-xnr v) +gx-rec-words+)) (nrow (gv-xnrow v))
+           (at (present-raster-block-data (* 4 (+ (* 2 xw) nr nrow 2)))))
+      (declare (type u32 xw nr nrow at))
+      ;; no room is said by PRESENT-RASTER-BLOCK-DATA; the machine's copy has the pixels
+      (unless (= at #xFFFFFFFF)
+        (dotimes (i xw)
+          (let ((o (+ at 1024 (* 8 i))) (w (aref (gv-buf v) i)))
+            (host-vkp-put32 o (ldb (byte 32 0) w))
+            (host-vkp-put32 (+ o 4) (ldb (byte 32 32) w))))
+        ;; two words past the words: a 24-bit pixel's second word is read, not used
+        (host-vkp-put32 (+ at 1024 (* 8 xw)) 0) (host-vkp-put32 (+ at 1028 (* 8 xw)) 0)
+        (host-vkp-put-span (+ at 1032 (* 8 xw)) (gv-xrec v) 0 nr)
+        (host-vkp-put-span (+ at 1032 (* 8 xw) (* 4 nr)) (gv-xrow v) 0 nrow)
+        (let ((d (present-raster-data-word at)))
+          (bp! at :gx-words d) (bp! at :gx-recs (+ d (* 2 xw) 2)) (bp! at :gx-rows (+ d (* 2 xw) 2 nr))
+          (present-raster-dispatch (gv-xfer v) at +gx-row+ nrow)
+          (setf (gv-dispatches v) (+ (gv-dispatches v) 1) (gv-xdispatches v) (+ (gv-xdispatches v) 1)))))
+    (setf (gv-xnr v) 0 (gv-xnrow v) 0 (gv-xtn v) 0 (gv-xtreg v) 0
+          (gv-xs0 v) (if (= (gv-on v) 1) (gv-xser v) (+ (gv-xser v) 1))))
+  (let ((hs (gv-hs v)) (buf (gv-buf v)))
+    (when (> hs 0)
+      (dotimes (i (gv-words v)) (setf (aref buf i) (aref buf (+ hs i))))
+      (setf (gv-hs v) 0)))
+  (setf (gv-xw v) 0)
   nil)
 
 ;;; ---- the picture -----------------------------------------------------------------------------------
@@ -1680,10 +1844,12 @@
   (batch-flush *gv* +why-end+))
 
 (defun batch-flush (v why)
-  "the queued primitives drawn: one dispatch over their boxes' union (GSVK-BATCH-SHADER), its records and
-   state blocks as its bulk data; nothing when none is queued. WHY (+WHY-...+): the reason, counted"
+  "the queued transfers dispatched (XQ-DISPATCH), then the queued primitives drawn: one dispatch over their
+   boxes' union (GSVK-BATCH-SHADER), its records and state blocks as its bulk data; nothing when none is
+   queued. WHY (+WHY-...+): the reason, counted"
   (declare (type gsvk v) (type u32 why))
   (progn
+    (xq-dispatch v +xwhy-batch+)
     (when (> (gv-qn v) 0)
       (setf (aref (gv-why v) why) (+ (aref (gv-why v) why) 1) (gv-qser v) (+ (gv-qser v) 1))
       (let* ((rw (gv-qw v)) (sw (gv-qsw v)) (at (present-raster-block-data (* 4 (+ rw sw)))))
@@ -1714,17 +1880,22 @@
     (if (= (gv-open v) 0)
         0
         (let* ((n (if (= four 1) 16 256)) (next (logand (+ (- (gv-crow v) +clut-row+) 1) (- +clut-rows+ 1)))
-               (cp (gv-cpages v)) (wr (gv-wr v)))
+               (pl (gv-cpl v)) (wr (gv-wr v)) (own (gv-xown v))
+               ;; the pages it reads, as the reference's GS-READING names them
+               (np (if (= csm 0)
+                       (page-list pl bp bw psm 0 0 (if (= four 1) 7 15) (if (= four 1) 1 15))
+                       (page-list pl bp bw psm x y (+ x n -1) y))))
+          (declare (type u32 np))
           (gsvk-xfer-flush)
+          ;; the queued transfers first when it reads one of their pages
+          (when (> (gv-xnr v) 0)
+            (let ((meet 0))
+              (dotimes (j np) (when (>= (aref own (aref pl j)) (gv-xs0 v)) (setq meet 1)))
+              (when (= meet 1) (xq-dispatch v +xwhy-clut+))))
           (when (> (gv-qn v) 0)
-            ;; the pages it reads, as the reference's GS-READING names them
-            (dotimes (p 512) (setf (aref cp p) 0))
-            (if (= csm 0)
-                (gsvk-pages-of cp bp bw psm 0 0 (if (= four 1) 7 15) (if (= four 1) 1 15) 1)
-                (gsvk-pages-of cp bp bw psm x y (+ x n -1) y 1))
             (let ((clash 0))
-              (dotimes (p 512)
-                (when (and (= (aref cp p) 1) (= (aref wr p) 1)) (setq clash 1)))
+              (dotimes (j np)
+                (when (= (aref wr (aref pl j)) 1) (setq clash 1)))
               (cond ((= clash 1) (batch-flush v +why-clut+))
                     ((= (aref (gv-rowref v) next) (gv-qser v)) (batch-flush v +why-ring+)))))
           (let ((at (present-raster-block-data 0)))

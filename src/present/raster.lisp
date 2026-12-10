@@ -35,6 +35,9 @@
 ;;;; batches, one dispatch each, whose invocation for a pixel walks the
 ;;;; batch's primitives in their order: the order holds per pixel, with no
 ;;;; barrier between them (gsvk.lisp's header says when a batch is drawn).
+;;;; The GS's host to local transfers are queued too, and dispatched
+;;;; together before the next batch or other command: no two of a queue's
+;;;; pixels land on a word's same bits, so the order needs no barrier.
 
 (in-package :present)
 
