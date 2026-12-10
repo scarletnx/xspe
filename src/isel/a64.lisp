@@ -387,7 +387,12 @@
           ;; front writes (le-store 32 a (bswap 32 v)), no wrap around it)
           when (> w 8)
             collect (list :op (list :mem :store-whole w) :rkind :effect :params '(v addr) :okinds '(:i64 :i64)
-                          :body `(le-store ,w addr v) :insn store :mem-width w)))
+                          :body `(le-store ,w addr v) :insn store :mem-width w)
+          ;; a big-endian guest's halfword store, (le-store 16 a (bswap 16 v)): REV16 into the emitter's scratch,
+          ;; then STRH, which stores only the low half REV16 swapped (rec-a64-rev16)
+          when (= w 16)
+            collect (list :op (list :mem :store-swap w) :rkind :effect :params '(v addr) :okinds '(:i64 :i64)
+                          :body `(le-store ,w addr (bswap ,w v)) :insn store :mem-width w)))
 
   (defvar *a64-tiles* nil)
   (defvar *a64-tile-index* nil "the tiles by their :op (EQUAL)")

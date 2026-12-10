@@ -12,7 +12,7 @@
 ;;;;                but a tied one
 ;;;;   a comparison (:cc producer width cond imm consumer): CMP (SUBS) or TST (ANDS) of the first two operands,
 ;;;;                its Rd the zero register, then CSET (CSINC Rd, ZR, ZR, the inverse condition) or CSEL
-;;;;   memory       (:mem :load w), (:mem :store w), (:mem :store-whole w): the register-offset forms at
+;;;;   memory       (:mem :load w), (:mem :store w), (:mem :store-whole w), (:mem :store-swap 16): the register-offset forms at
 ;;;;                [membase, Waddr, UXTW] (emita64.lisp's REC-A64-MEM)
 ;;;;
 ;;;; Every operand is computed in the tile's order. A subplan the variant repeats (gen.lisp's VARIANT-SHARE) is
@@ -159,7 +159,9 @@
                            (free-operands args okinds r)
                            r)
                          (progn
-                           (push `(rec-a64-mem 0 ,w ,(first args) ,(second args)) forms)
+                           (if (eq what :store-swap)
+                               (push `(progn (rec-a64-rev16 17 ,(first args)) (rec-a64-mem 0 ,w 17 ,(second args))) forms)
+                               (push `(rec-a64-mem 0 ,w ,(first args) ,(second args)) forms))
                            (free-operands args okinds 255)
                            nil)))))
                (form-node (p want)

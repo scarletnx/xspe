@@ -214,6 +214,11 @@
 
 ;;; ---- guest memory: [membase + the 32-bit address] ------------------------------------------------
 
+(defun rec-a64-rev16 (dst src)
+  "REV16 Wdst, Wsrc: each halfword's two bytes swapped (X17, the emitter's scratch, takes a swapped store's value)"
+  (declare (type u8 dst src))
+  (rec-a64 (a64w rev16-int-32 :rd dst :rn src)))
+
 (defun rec-a64-mem (load width r addr)
   "a load (LOAD 1, zero-extended) or store of WIDTH bits of register R at guest address register ADDR (its low
    32 bits): [membase, Waddr, UXTW]"
