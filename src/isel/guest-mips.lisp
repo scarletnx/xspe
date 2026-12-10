@@ -138,17 +138,23 @@
   (defun mips-load-info (insn)
     "for a load that writes one register (or puts it in flight) from one
      memory read at its address: (:dest field :n bits :va expression :value
-     V with the read as (:reg +LOADED-REG+) :inflight T-or-nil :traps conditions); nil
-     for another instruction"
+     V with the read as (:reg +LOADED-REG+) :inflight T-or-nil :traps conditions
+     :high H); nil for another instruction. A 128-bit read (the R5900's LQ)
+     writes its low 64 bits to the register (V) and its high 64 to H, (:rf
+     FILE field), which the block writes in the state"
     (multiple-value-bind (w traps) (mips-writes insn)
       (let* ((w (drop-place-reads w))
              (ldr (find '(:place (isa.mips:mips-ldr cpu)) w :key #'car :test #'equal))
              (ldv (find '(:place (isa.mips:mips-ldv cpu)) w :key #'car :test #'equal))
-             (rt nil) (ok t))
+             (rt nil) (high nil) (ok t))
         (dolist (x w)
           (let ((k (car x)))
             (cond ((or (eq x ldr) (eq x ldv)))
                   ((and (consp k) (eq (car k) :reg) (null rt) (null ldr)) (setq rt x))
+                  ;; a 128-bit read's high 64 bits to a register of a file (the R5900's LQ: gprhi), checked below
+                  ((and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) :rf)
+                        (= (length (second k)) 3) (symbolp (third (second k))) (null high))
+                   (setq high x))
                   ((and (consp k) (eq (car k) :effect)
                         (member (symbol-name (second k)) '("MIPS-EXC" "VR4300-TRANSLATE") :test #'string=)))
                   ;; the bus read's own effect: a device's, never the memory's the native way reads
@@ -168,7 +174,7 @@
                          ;; a read of the machine's bus (src/isa/mips/state.lisp's
                          ;; *MIPS-BUS*): (PREFIX-READn a), n bits as the CPU sees them
                          (and (symbolp (car e)) isa.mips::*mips-bus* (= (length e) 2)
-                              (loop for n in '(8 16 32 64)
+                              (loop for n in '(8 16 32 64 128)
                                     thereis (and (string= (symbol-name (car e))
                                                           (format nil "~A-READ~D" (symbol-name isa.mips::*mips-bus*) n))
                                                  n))))
@@ -188,11 +194,15 @@
                                  (and (eql acc 0) (eql (* 8 size) n) (equal va fault) va)))
                               ;; the address as it is (a model that does not translate: the R3000A, the Allegrex)
                               (t a))))
-                    (when va
+                    ;; a 128-bit read: its low 64 bits the loaded bits, its high 64 the file's register
+                    (when (and va (if high
+                                      (and (= n 128) (equal (cdr high) `(wrap 64 (ash ,form -64))))
+                                      (/= n 128)))
                       (list :dest (if ldr (cdr ldr) (second (car rt))) :n n :va va
-                            :value (subst (if (= n 64) `(:reg ,+loaded-reg+) `(wrap ,n (:reg ,+loaded-reg+)))
+                            :value (subst (if (>= n 64) `(:reg ,+loaded-reg+) `(wrap ,n (:reg ,+loaded-reg+)))
                                           form v :test #'equal)
-                            :inflight (and ldr t) :traps traps)))))))))))
+                            :inflight (and ldr t) :traps traps
+                            :high (and high (second (car high))))))))))))))
 
   (defun mips-base (va)
     "the base register field of address VA, (+ (:reg f) static) under wraps
@@ -538,7 +548,7 @@
      whose address is not a base register and an offset, or one with a trap
      condition other than its alignment"
     (let* ((info (mips-load-info insn))
-           (base (and info (mips-load-align-p info) (mips-base (getf info :va)))))
+           (base (and info (mips-load-align-p info) (mips-access-base (getf info :va)))))
       (when base
         (let* ((isa (insn-isa insn))
                (addr (funcall (mips-rec-host key isa :address) insn (getf info :va) base))
@@ -564,9 +574,9 @@
                              (mips-rec-search key insn addr) (mips-rec-search key insn value))
                        out)))))))))
 
-  (defun mips-store-base (va)
-    "the base register field of a store's address VA: MIPS-BASE's, or of (logand A M) under wraps of 32 or 64
-     bits, M a number (SQ's address, its low bits ignored): A's"
+  (defun mips-access-base (va)
+    "the base register field of a load's or store's address VA: MIPS-BASE's, or of (logand A M) under wraps of
+     32 or 64 bits, M a number (LQ's and SQ's address, its low bits ignored): A's"
     (let ((x va))
       (loop while (and (consp x) (eq (car x) 'wrap) (member (second x) '(32 64))) do (setq x (third x)))
       (if (and (consp x) (eq (car x) 'logand) (= (length x) 3) (integerp (third x)))
@@ -578,7 +588,7 @@
      another instruction, a store whose address is not a base register and an offset, one with a trap condition
      other than its alignment, or a host with no store (:stored)"
     (let* ((info (mips-store-info insn))
-           (base (and info (mips-load-align-p info) (mips-store-base (getf info :va))))
+           (base (and info (mips-load-align-p info) (mips-access-base (getf info :va))))
            (isa (insn-isa insn)))
       (when (and base (mips-rec-host key isa :stored))
         (let ((addr (funcall (mips-rec-host key isa :address) insn (getf info :va) base))
@@ -715,7 +725,7 @@
           for info = (mips-load-info insn)
           for dest = (getf info :dest)
           for view = (mips-rec-view key insn t)
-          for base = (let ((*field-widths* (mips-field-widths insn))) (mips-base (getf info :va)))
+          for base = (let ((*field-widths* (mips-field-widths insn))) (mips-access-base (getf info :va)))
           for va = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :va) :test #'equal))
           for v = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :value) :test #'equal))
           when (and avs vvs)
@@ -752,7 +762,7 @@
           for info = (mips-store-info insn)
           for view = (mips-rec-view key insn nil)
           for bits = (mips-rec-host key guest :bits)
-          for base = (let ((*field-widths* (mips-field-widths insn))) (mips-store-base (getf info :va)))
+          for base = (let ((*field-widths* (mips-field-widths insn))) (mips-access-base (getf info :va)))
           for va = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :va) :test #'equal))
           for v = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :value) :test #'equal))
           when (and avs vvs)
@@ -886,7 +896,8 @@
     (let ((rows (mips-rec-load-variants key guest)) (*print-pretty* nil))
       (dolist (x rows)
         (destructuring-bind (name n avs vvs) x
-          (format t "~(~A~) (~D bits)~:[ not covered~;~]~%" name n (and avs vvs))
+          (format t "~(~A~) (~D bits~:[~;, the high 64 to the state~])~:[ not covered~;~]~%" name n
+                  (getf (mips-load-info (find-insn guest name)) :high) (and avs vvs))
           (dolist (v (list (first avs) (first vvs)))
             (when v (print-mips-rec-writes (third v))))))
       (prove-report (format nil "~(~A~) -> ~A, loads" guest (mips-rec-title key guest))

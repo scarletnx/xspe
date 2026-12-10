@@ -137,11 +137,12 @@
 ;;; (src/isel/mipsi386.lisp), tests the guard, and reads a doubleword as two
 ;;; words, the loaded bits' halves (:reg +LOADED-REG+) and (:reg
 ;;; +LOADED-HIGH-REG+).
-(defun rec-mem-read (n)
+(defun rec-mem-read (n high)
   "the N-bit load at the address in the kept register (REC-LOAD-ADDR's, on
    IA-32 the base's guard in the second): out to the interpreter's way (REC-
-   OUT) unless the address is RDRAM's as above; read into the kept register"
-  (declare (type u32 n))
+   OUT) unless the address is RDRAM's as above; read into the kept register
+   (HIGH: no load of the VR4300 is of 128 bits)"
+  (declare (type u32 n high) (ignore high))
   ;; K1: the offset in RDRAM, on IA-32 after the guard it holds
   (let* ((k0 (aref *rec-kept* 0)) (k1 (rec-host-case :x86-64 ((rec-temp)) :i386 ((aref *rec-kept* 1)))))
     (declare (type u8 k0 k1))

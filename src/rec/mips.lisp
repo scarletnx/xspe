@@ -202,19 +202,29 @@
      with (:reg +LOADED-HIGH-REG+) their high word on a host that holds them
      as halves: to the
      register, or into flight, (:slot ldv 64))"
-    (let ((defs nil) (bits nil) (addrs nil) (values nil) (isa (rec-mips-isa)))
+    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (isa (rec-mips-isa)))
       (dolist (row (isel:mips-rec-load-variants (rec-mips-isel-host) isa))
         (destructuring-bind (name n avs vvs) row
           (when (and (some #'variant-fits-p avs) (some #'variant-fits-p vvs))
             (let* ((i (find-insn isa name)) (k (insn-index i))
+                   (high (getf (isel:mips-load-info i) :high))
                    (fa (intern (format nil "REC-LOAD-ADDR/~A" (symbol-name name)) :rec))
                    (fv (intern (format nil "REC-LOAD-VALUE/~A" (symbol-name name)) :rec)))
               (push (gen-emitter fa i avs) defs)
               (push (gen-emitter fv i vvs) defs)
               (push `(,k ,n) bits)
               (push `(,k (,fa insn emit)) addrs)
-              (push `(,k (,fv insn emit)) values)))))
+              (push `(,k (,fv insn emit)) values)
+              ;; (:rf FILE field): its register's 64 bits in the state
+              (when high
+                (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
+                      highs))))))
       `(,@(nreverse defs)
+        (defun rec-load-high (insn)
+          "a 128-bit load's high 64 bits: the state offset of the register they go to (MIPS-LOAD-INFO's :high),
+           0 none"
+          (declare (type u32 insn) (ignorable insn))
+          (case (rec-mips-decode insn) ,@(nreverse highs) (t 0)))
         (defun rec-load-bits (insn)
           (declare (type u32 insn))
           (case (rec-mips-decode insn) ,@(nreverse bits) (t 0)))
@@ -1418,10 +1428,10 @@
                    (rec-patch-rel32 past))))))))
 
 (defmacro define-rec-ram-read (&rest steps)
-  `(defun rec-mem-read (n)
+  `(defun rec-mem-read (n high)
      "the N-bit load at the address in the kept register: RAM's, by the memory map's steps (mips.lisp), else
-      the interpreter's way"
-     (declare (type u32 n))
+      the interpreter's way; N 128: the low 64 bits to the kept register, the high 64 to the state at HIGH"
+     (declare (type u32 n high) (ignorable high))
      (let ((k0 (aref *rec-kept* 0)) (k1 (rec-temp)) (windows 0) (past 0))
        (declare (type u8 k0 k1) (type u32 windows past) (ignorable windows past))
        ,@(ram-step-forms 'define-rec-ram-read steps)
@@ -1429,7 +1439,12 @@
          (8 (rec-x86-mem (rec-form movzx.r32.r/m8) k0 k1 0 0))
          (16 (rec-x86-mem (rec-form movzx.r32.r/m16) k0 k1 0 0))
          (32 (rec-x86-mem (rec-form mov.r32.r/m32) k0 k1 0 0))
-         (t (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0))))
+         (64 (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0))
+         ;; the low 64 bits, then the high 64 at the next 8 bytes to the state
+         (t (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
+            (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
+            (rec-x86-mem (rec-form mov.r64.r/m64) k1 k1 0 0)
+            (rec-x86-ctx (rec-form mov.r/m64.r64) k1 high))))
      nil))
 
 (defmacro define-rec-ram-write (&rest steps)
@@ -1474,7 +1489,7 @@
     (setq *rec-reserved* 0 *rec-nouts* 0)
     (rec-begin-insn)
     (rec-load-addr insn t)
-    (rec-mem-read n)
+    (rec-mem-read n (rec-load-high insn))
     ;; the value's plans
     (setf (aref *rec-loaded* 0) (aref *rec-kept* 0))
     (setq *rec-reserved* 0)

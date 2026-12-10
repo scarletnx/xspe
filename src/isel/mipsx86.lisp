@@ -30,12 +30,13 @@
 ;;;;
 ;;;; The R5900's terms are the VR4300's: its GPRs are 128 bits, but no
 ;;;; plan reads or writes the high 64 (the state's gprhi: the multimedia
-;;;; instructions that use them and LQ stay the interpreter's), so a GPR is
-;;;; its low 64 bits, a host register. A store to the machine's memory
+;;;; instructions that use them stay the interpreter's), so a GPR is its
+;;;; low 64 bits, a host register. A store to the machine's memory
 ;;;; (guest-mips.lisp, MIPS-STORE-INFO): the address VA into (:keep 0), as
-;;;; a load's, and the value whose low bits it writes into (:keep 1); SQ's
+;;;; a load's, and the value whose low bits it writes into (:keep 1). SQ's
 ;;;; value is the register's low 64 bits, and the block reads the high 64
-;;;; from the state.
+;;;; from the state; LQ's value is the read's low 64 bits, and the block
+;;;; writes the high 64 to the state.
 ;;;;
 ;;;; The R3000A's terms. A guest GPR is 32 bits [R3000]; a host register of
 ;;;; 64 holds it in its low half, and its high half is not the guest's: the
