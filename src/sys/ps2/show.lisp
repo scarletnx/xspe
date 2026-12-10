@@ -314,4 +314,12 @@
        (udec (gsvk:gsvk-batched)) " primitives), " (udec (gsvk:gsvk-xfer-pixels)) " pixels transferred there, " (udec (gsvk:gsvk-xfer-declined))
        " transfers left to the CPU's copy (their pixels may share words), " (udec (gsvk:gsvk-uploaded-pages))
        " pages uploaded from it, " (udec *gs-pulls*) " reads back")
+  ;; the batches by what drew them (gsvk.lisp's +WHY-...+)
+  (say 0 "run: gs batches drawn before: " (udec (gsvk:gsvk-batch-why 0)) " the picture, a read back or a frame's end, "
+       (udec (gsvk:gsvk-batch-why 1)) " a transfer, " (udec (gsvk:gsvk-batch-why 2)) " pages uploaded, "
+       (udec (gsvk:gsvk-batch-why 3)) " a CLUT load of pages they write, " (udec (gsvk:gsvk-batch-why 4))
+       " a CLUT load into a row they read, " (udec (gsvk:gsvk-batch-why 5)) " a CLUT put, "
+       (udec (gsvk:gsvk-batch-why 6)) " a full queue, " (udec (gsvk:gsvk-batch-why 7)) " a span of 512 pages, "
+       (udec (gsvk:gsvk-batch-why 8)) " a page sampled and written, " (udec (gsvk:gsvk-batch-why 9))
+       " a page reached through two buffers, " (udec (gsvk:gsvk-batch-why 10)) " a line or a primitive in bands")
   nil)

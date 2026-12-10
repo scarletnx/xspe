@@ -20,9 +20,11 @@
 ;;;;     by PMODE (src/isa/gs/priv.lisp, GS-DISPLAY-PIXEL), into the
 ;;;;     presenter's output image, shown without a read back;
 ;;;;   - a CLUT load: TEX0's entries read from the memory there, in the
-;;;;     queue's order, into the GS's CLUT buffer, kept as row 1024 of the
-;;;;     image (the memory is opened 2048 rows high, a power of two; the
-;;;;     GS's words are rows 0 to 1023), which the primitives' shaders read;
+;;;;     queue's order, into the GS's CLUT buffer, kept as a row of a ring
+;;;;     (rows 1024 to 2047 of the image: the memory is opened 2048 rows
+;;;;     high, a power of two; the GS's words are rows 0 to 1023). Each load
+;;;;     makes the next row, its other entries the row's before, and each
+;;;;     primitive reads the row that was the CLUT when it was queued;
 ;;;;   - the primitives: queued as records (their kind, their pixels' box,
 ;;;;     their set-up; the context's registers a state block, stored once a
 ;;;;     change), and drawn in batches, one dispatch each (GSVK-FLUSH).
@@ -41,8 +43,12 @@
 ;;;; atomically and read only it), and no page a record samples is written
 ;;;; in the batch. A primitive that breaks this, a full queue, and every
 ;;;; other command on the memory (a transfer's dispatch, pages uploaded, a
-;;;; CLUT load or put, a read back, the picture, a frame's end) flush the
-;;;; batch first. A line (invoked by its steps, not its pixels) and a
+;;;; CLUT put, a read back, the picture, a frame's end) flush the batch
+;;;; first. A CLUT load does not: it writes a row of the ring no queued
+;;;; record reads, and the batch, drawn after it, reads its records' rows.
+;;;; It flushes the batch only when the batch writes a page it reads (the
+;;;; load must see those words), or a queued record reads the row it makes
+;;;; (the ring went round in one batch). A line (invoked by its steps, not its pixels) and a
 ;;;; primitive drawn in bands are dispatches of their own after a flush.
 ;;;;
 ;;;; What the reference writes otherwise reaches the device as whole pages
@@ -58,7 +64,8 @@
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
            #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-read #:gsvk-word
            #:gsvk-dispatches #:gsvk-clut-load #:gsvk-clut-loads #:gsvk-clut-read #:gsvk-clut-put
-           #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined #:gsvk-flush #:gsvk-batches #:gsvk-batched))
+           #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined #:gsvk-flush #:gsvk-batches #:gsvk-batched
+           #:gsvk-batch-why))
 
 (in-package :gsvk)
 
@@ -72,8 +79,10 @@
                   :gp-bp1 :gp-bw1 :gp-kind1 :gp-z1 :gp-s1 :gp-shift1 :gp-mask1 :gp-c1 :gp-x1 :gp-y1
                   :gp-bp2 :gp-bw2 :gp-kind2 :gp-z2 :gp-s2 :gp-shift2 :gp-mask2 :gp-c2 :gp-x2 :gp-y2)
 ;; the CLUT load: CSM, the entries' buffer (layout kind, PSMCT16S's block order, the mask of an entry, base,
-;; width), CSM2's first pixel, FOUR 1: 16 entries from BASE, else 256
-(define-sx-params (96 :gc-csm) :gc-kind :gc-s :gc-mask :gc-bp :gc-bw :gc-x :gc-y :gc-four :gc-base)
+;; width), CSM2's first pixel, FOUR 1: 16 entries from BASE, else 256; the CLUT row it makes (ROW) and the one
+;; it keeps the other entries of (PREV)
+(define-sx-params (96 :gc-csm) :gc-kind :gc-s :gc-mask :gc-bp :gc-bw :gc-x :gc-y :gc-four :gc-base :gc-row
+                  :gc-prev)
 
 ;;; ---- gs-swizzle in SX: the bit interleavings of texfmt.lisp, on ids ------------------------------
 
@@ -262,23 +271,28 @@
     (sx-when-end merge))
   (sx-end))
 
-(defconstant +clut-row+ 1024)  ; the row of the memory the GS's CLUT buffer is kept in
+(defconstant +clut-row+ 1024)   ; the first row of the memory the GS's CLUT buffer is kept in
+(defconstant +clut-rows+ 1024)  ; the ring of CLUT rows: rows 1024 to 2047, all the rows past the GS's words
 
 (defun gsvk-clut-shader ()
-  "a CLUT load (src/isa/gs/draw.lisp, GS-CLUT-LOAD): invocation I reads entry I's pixel, CSM1's 8 x 2 (a
-   4-bit texture's) or 16 x 16 block (8-bit indices with bits 3 and 4 exchanged) from (0, 0), or CSM2's row
-   from (:GC-X, :GC-Y), and stores it as entry (:GC-BASE + I) mod 256 of the CLUT row"
+  "a CLUT load (src/isa/gs/draw.lisp, GS-CLUT-LOAD) into a new CLUT row (:GC-ROW): invocation E makes entry E.
+   The load's entry I is entry (:GC-BASE + I) mod 256, I below 16 (:GC-FOUR 1) or 256: it reads that
+   entry's pixel, CSM1's 8 x 2 (a 4-bit texture's) or 16 x 16 block (8-bit indices with bits 3 and 4
+   exchanged) from (0, 0), or CSM2's row from (:GC-X, :GC-Y). An entry the load does not make is the one of
+   the CLUT row before (:GC-PREV), as the GS's CLUT buffer keeps it"
   (sx-begin)
-  (let* ((i (sx-gid 0))
+  (let* ((e (sx-gid 0))
+         (i (sx (logand (- e (param :gc-base)) 255)))
          (four (sx (= (param :gc-four) 1)))
          (k (sx (logior (logand i #xE7) (shl (logand i 8) 1) (lsr (logand i 16) 1))))
          (csm1 (sx (= (param :gc-csm) 0)))
          (x (sx (if csm1 (if four (logand i 7) (logand k 15)) (+ (param :gc-x) i))))
          (y (sx (if csm1 (if four (lsr i 3) (lsr k 4)) (param :gc-y))))
-         (e (gs-field-read (sx (param :gc-kind)) (sx-const 0) (sx (param :gc-s)) (sx-const 0) (sx (param :gc-mask))
-                           (sx (param :gc-bp)) (sx (param :gc-bw)) x y))
-         (merge (sx-when-begin (sx (< i (param :w))))))
-    (sx-mem-write (sx (logand (+ (param :gc-base) i) 255)) (sx-const +clut-row+) e)
+         (loaded (gs-field-read (sx (param :gc-kind)) (sx-const 0) (sx (param :gc-s)) (sx-const 0) (sx (param :gc-mask))
+                                (sx (param :gc-bp)) (sx (param :gc-bw)) x y))
+         (kept (sx (mem e (param :gc-prev))))
+         (merge (sx-when-begin (sx (< e (param :w))))))
+    (sx-mem-write e (sx (param :gc-row)) (sx (if (or (not four) (< i 16)) loaded kept)))
     (sx-when-end merge))
   (sx-end))
 
@@ -303,14 +317,15 @@
                   :pv-f0 :pv-f1 :pv-f2 :pv-u0 :pv-u1 :pv-u2 :pv-v0 :pv-v1 :pv-v2
                   :pv-s0 :pv-s1 :pv-s2 :pv-t0 :pv-t1 :pv-t2 :pv-q0 :pv-q1 :pv-q2
                   :pv-tl0 :pv-tl1 :pv-tl2 :pv-area-lo :pv-area-hi :pv-n :pv-cf
-                  :pv-fu0 :pv-fu1 :pv-fv0 :pv-fv1 :pv-fdx :pv-fdy :pv-tw16 :pv-th16)
+                  :pv-fu0 :pv-fu1 :pv-fv0 :pv-fv1 :pv-fdx :pv-fdy :pv-tw16 :pv-th16
+                  :pv-crow)  ; the CLUT row it reads (the ring's, GSVK-CLUT-LOAD)
 
 ;; A batch (GSVK-FLUSH) draws queued primitives in one dispatch: each one's words are a record of the bulk
 ;; data (binding 3), its kind, its pixels' box and its state block's number, then its words from :PV-X0 to
-;; :PV-TH16; the context's words (:GD-FBP to :GD-SCANMSK) are a state block, stored once a change.
+;; :PV-CROW; the context's words (:GD-FBP to :GD-SCANMSK) are a state block, stored once a change.
 (define-sx-params (8 :gb-n) :gb-base :gb-sbase :gb-ox :gb-oy)
 (defconstant +gb-head+ 6)                                     ; kind, x0, y0, x1, y1 (the box, ends excluded), state
-(defconstant +gb-rec-words+ (+ +gb-head+ 1 (- (sx-param-index :pv-th16) (sx-param-index :pv-x0))))
+(defconstant +gb-rec-words+ (+ +gb-head+ 1 (- (sx-param-index :pv-crow) (sx-param-index :pv-x0))))
 (defconstant +gb-state-words+ (+ 1 (- (sx-param-index :gd-scanmsk) (sx-param-index :gd-fbp))))
 
 (declaim (type u32 *gs-rec* *gs-state*))
@@ -352,9 +367,9 @@
                    24))))
 
 (defun gs-clut-color (i)
-  "CLUT entry I as A8B8G8R8"
+  "CLUT entry I as A8B8G8R8, from the primitive's CLUT row"
   (declare (type u32 i))
-  (let ((e (sx (mem (logand i 255) (sx-const +clut-row+)))))
+  (let ((e (sx (mem (logand i 255) (pf :pv-crow)))))
     (sx (if (= (pf :gd-cpsm) 0) e (gs-expand16 (sx (logand e #xFFFF)))))))
 
 (defun gs-wrap (c size mode lo hi)
@@ -701,6 +716,14 @@
 
 (defconstant +xfer-buffer-words+ 524288)  ; 4 MiB of a transfer's words held before they go to the device
 
+;; what drew a batch (GV-WHY's index): a command from outside (the picture, a read back, a frame's end), a
+;; transfer's dispatch, pages uploaded, a CLUT load that reads pages the batch writes, a CLUT load into a
+;; row the batch reads (the ring went round), a CLUT put, a full queue, a span of 512 pages, a page sampled
+;; and written, a page reached through two buffers, a line or a primitive drawn in bands
+(defconstant +why-end+ 0) (defconstant +why-xfer+ 1) (defconstant +why-upload+ 2) (defconstant +why-clut+ 3)
+(defconstant +why-ring+ 4) (defconstant +why-put+ 5) (defconstant +why-full+ 6) (defconstant +why-span+ 7)
+(defconstant +why-sample+ 8) (defconstant +why-key+ 9) (defconstant +why-own+ 10)
+
 (defstruct (gsvk (:conc-name gv-))
   (open 0 :type u8)
   (xfer 0 :type u64) (picture 0 :type u64)                          ; pipelines
@@ -717,6 +740,13 @@
   (sh (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (256)))
   (banded 0 :type u8) (bands 0 :type u64)
   (clut 0 :type u64) (clut-loads 0 :type u64)                      ; the CLUT load's pipeline; loads made
+  ;; the CLUT row now (+CLUT-ROW+ to +CLUT-ROW+ + +CLUT-ROWS+ - 1); for each row of the ring, the number of the
+  ;; last batch a record of which reads it (QSER: the batch being queued's); the pages a CLUT load reads
+  (crow +clut-row+ :type u32) (qser 1 :type u32)
+  (rowref (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)  ; +clut-rows+
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (cpages (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (512)))
   ;; what the device last drew on each page: 0 32- or 24-bit colours, 1 16-bit colours, 2 32- or 24-bit depths,
   ;; 3 16-bit depths (a check's near words are counted by it)
   (page-kind (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -759,7 +789,9 @@
   (qlo 0 :type s32) (qhi 0 :type s32) (dirty 0 :type u8)
   ;; counters
   (dispatches 0 :type u64) (uploaded 0 :type u64) (xfer-pixels 0 :type u64) (declined 0 :type u64)
-  (batches 0 :type u64) (batched 0 :type u64))
+  (batches 0 :type u64) (batched 0 :type u64)
+  ;; the batches drawn, by what drew them (+WHY-...+)
+  (why (make-array 11 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (11))))
 
 (declaim (type gsvk *gv*))
 (defvar *gv* (make-gsvk))
@@ -810,6 +842,7 @@
 (defun gsvk-xfer-declined () (gv-declined *gv*))
 (defun gsvk-batches () (gv-batches *gv*))
 (defun gsvk-batched () (gv-batched *gv*))
+(defun gsvk-batch-why (k) (declare (type u32 k)) (aref (gv-why *gv*) k))
 
 (defmacro bp! (at name value)
   "parameter NAME of the block at AT"
@@ -824,7 +857,7 @@
   (declare (type gsm g) (type u32 first n))
   (when (and (= (gv-open *gv*) 1) (> n 0))
     (gsvk-xfer-flush)
-    (gsvk-flush)
+    (batch-flush *gv* +why-upload+)
     (let* ((m (gsm-mem g)) (at (present-raster-upload-begin 1024 (* 2 n))) (w0 (* first 2048)))
       (dotimes (i (* n 2048))
         (host-vkp-put32 (+ at (* 4 i)) (aref m (+ w0 i))))
@@ -883,7 +916,7 @@
              (n (- have (gv-p0 v))))
         (when (> n 0)
           ;; the queued primitives came before these words
-          (gsvk-flush)
+          (batch-flush v +why-xfer+)
           (let ((at (present-raster-block-data (* 8 (+ n-words 1)))) (bb (gv-bb v)) (pos (gv-pos v)))
             (if (= at #xFFFFFFFF)
                 (setf (gv-on v) 0)          ; said by PRESENT-RASTER-BLOCK-DATA; the machine's copy has them
@@ -1267,7 +1300,7 @@
       ;; a line, or a primitive drawn in bands, is a dispatch of its own (or several) after the batch's; the
       ;; rest join the batch, which is drawn first when it may not take them
       (if (or (= (gv-banded v) 1) (= top (gfx-code topology line-list)))
-          (gsvk-flush)
+          (batch-flush v +why-own+)
           (batch-admit v fbp fbw fpsm zbp zpsm zte zw tme px0 py0 px1 py1))
       (let* ((at 0) (dimx-lo 0) (dimx-hi 0))
         (declare (type u32 dimx-lo dimx-hi))
@@ -1305,6 +1338,7 @@
         (pv! at :gd-scx0 scx0) (pv! at :gd-scx1 scx1) (pv! at :gd-scy0 scy0) (pv! at :gd-scy1 scy1)
         (pv! at :gd-scanmsk (gfx-ref g raster line-skip))
         (pv! at :pv-tw16 (f32-bits (float (* 16 tw) 1.0))) (pv! at :pv-th16 (f32-bits (float (* 16 th) 1.0)))
+        (pv! at :pv-crow (gv-crow v))
         (draw-primitive v g at top n scx0 scy0 scx1 scy1)))))
 
 (defun put-vertex (at g dst src)
@@ -1537,7 +1571,7 @@
   (let ((sh (gv-sh v)) (b (present-raster-block-data 0)))
     (declare (type u32 b))
     (when (= b #xFFFFFFFF) (return-from dispatch 0))
-    (host-vkp-put-words (+ b 20) sh 5 (- (sx-param-index :pv-th16) 4))
+    (host-vkp-put-words (+ b 20) sh 5 (- (sx-param-index :pv-crow) 4))
     (present-raster-dispatch pipeline b w h)
     (setf (gv-dispatches v) (+ (gv-dispatches v) 1)))
   1)
@@ -1586,20 +1620,24 @@
     (if (= (gv-qn v) 0)
         (progn (batch-reset v) (setf (gv-qlo v) lo (gv-qhi v) hi))
         (progn
-          (when (or (> (+ (gv-qw v) +gb-rec-words+) +put-span-words+)
-                    (> (+ (gv-qsw v) +gb-state-words+) +put-span-words+)
-                    (>= (- (max hi (gv-qhi v)) (min lo (gv-qlo v))) 512))
-            (setq clash 1))
+          (cond ((or (> (+ (gv-qw v) +gb-rec-words+) +put-span-words+)
+                     (> (+ (gv-qsw v) +gb-state-words+) +put-span-words+))
+                 (setq clash +why-full+))
+                ((>= (- (max hi (gv-qhi v)) (min lo (gv-qlo v))) 512)
+                 (setq clash +why-span+)))
           (dotimes (p 512)
             (let ((f (aref pages p)) (z (if (= zw 1) (aref zp p) 0)) (r (aref zr p)) (tt (if (= tme 1) (aref tp p) 0))
                   (o (aref owner p)))
-              (when (or (and (= tt 1) (= (aref wr p) 1))
-                        (and (or (= f 1) (= z 1)) (= (aref tex p) 1))
-                        (and (= f 1) (/= o 0) (/= o fkey))
-                        (and (or (= z 1) (= r 1)) (/= o 0) (/= o zkey)))
-                (setq clash 1))))
-          (if (= clash 1)
-              (progn (gsvk-flush) (setf (gv-qlo v) lo (gv-qhi v) hi))
+              (when (and (= clash 0)
+                         (or (and (= tt 1) (= (aref wr p) 1))
+                             (and (or (= f 1) (= z 1)) (= (aref tex p) 1))))
+                (setq clash +why-sample+))
+              (when (and (= clash 0)
+                         (or (and (= f 1) (/= o 0) (/= o fkey))
+                             (and (or (= z 1) (= r 1)) (/= o 0) (/= o zkey))))
+                (setq clash +why-key+))))
+          (if (/= clash 0)
+              (progn (batch-flush v clash) (setf (gv-qlo v) lo (gv-qhi v) hi))
               (setf (gv-qlo v) (min lo (gv-qlo v)) (gv-qhi v) (max hi (gv-qhi v))))))
     (dotimes (p 512)
       (when (and (= tme 1) (= (aref tp p) 1)) (setf (aref tex p) 1))
@@ -1633,14 +1671,21 @@
         (setf (gv-qx0 v) x0 (gv-qy0 v) y0 (gv-qx1 v) x1 (gv-qy1 v) y1)
         (setf (gv-qx0 v) (min x0 (gv-qx0 v)) (gv-qy0 v) (min y0 (gv-qy0 v))
               (gv-qx1 v) (max x1 (gv-qx1 v)) (gv-qy1 v) (max y1 (gv-qy1 v))))
-    (setf (gv-qn v) (+ (gv-qn v) 1) (gv-batched v) (+ (gv-batched v) 1)))
+    (setf (aref (gv-rowref v) (- (gv-crow v) +clut-row+)) (gv-qser v)
+          (gv-qn v) (+ (gv-qn v) 1) (gv-batched v) (+ (gv-batched v) 1)))
   1)
 
 (defun gsvk-flush ()
+  "the queued primitives drawn before a command from outside (the picture, a frame's end)"
+  (batch-flush *gv* +why-end+))
+
+(defun batch-flush (v why)
   "the queued primitives drawn: one dispatch over their boxes' union (GSVK-BATCH-SHADER), its records and
-   state blocks as its bulk data; nothing when none is queued"
-  (let ((v *gv*))
+   state blocks as its bulk data; nothing when none is queued. WHY (+WHY-...+): the reason, counted"
+  (declare (type gsvk v) (type u32 why))
+  (progn
     (when (> (gv-qn v) 0)
+      (setf (aref (gv-why v) why) (+ (aref (gv-why v) why) 1) (gv-qser v) (+ (gv-qser v) 1))
       (let* ((rw (gv-qw v)) (sw (gv-qsw v)) (at (present-raster-block-data (* 4 (+ rw sw)))))
         (declare (type u32 rw sw at))
         ;; no room is said by PRESENT-RASTER-BLOCK-DATA (the records are far under a chunk)
@@ -1660,16 +1705,28 @@
 
 (defun gsvk-clut-load (csm bp bw psm x y four base)
   "a CLUT load (GS-CLUT-LOADED-ELSEWHERE's arguments: PSM is the entries' format, PSMCT32, PSMCT16 or
-   PSMCT16S) from the device's memory into its CLUT row, after what was sent before it -> 1, or 0 when the
-   upload space has no room for its block (said by PRESENT-RASTER-BLOCK-DATA)"
+   PSMCT16S) from the device's memory into the next CLUT row of the ring, after what was sent before it -> 1,
+   or 0 when the upload space has no room for its block (said by PRESENT-RASTER-BLOCK-DATA). The queued
+   primitives read the rows before it, so the batch stays queued, but is drawn first when it writes a page
+   the load reads, or reads the row the ring comes back to"
   (declare (type u32 csm bp bw x y four base) (type u8 psm))
   (let ((v *gv*))
     (if (= (gv-open v) 0)
         0
-        (progn
+        (let* ((n (if (= four 1) 16 256)) (next (logand (+ (- (gv-crow v) +clut-row+) 1) (- +clut-rows+ 1)))
+               (cp (gv-cpages v)) (wr (gv-wr v)))
           (gsvk-xfer-flush)
-          ;; the queued primitives read the CLUT row this load writes
-          (gsvk-flush)
+          (when (> (gv-qn v) 0)
+            ;; the pages it reads, as the reference's GS-READING names them
+            (dotimes (p 512) (setf (aref cp p) 0))
+            (if (= csm 0)
+                (gsvk-pages-of cp bp bw psm 0 0 (if (= four 1) 7 15) (if (= four 1) 1 15) 1)
+                (gsvk-pages-of cp bp bw psm x y (+ x n -1) y 1))
+            (let ((clash 0))
+              (dotimes (p 512)
+                (when (and (= (aref cp p) 1) (= (aref wr p) 1)) (setq clash 1)))
+              (cond ((= clash 1) (batch-flush v +why-clut+))
+                    ((= (aref (gv-rowref v) next) (gv-qser v)) (batch-flush v +why-ring+)))))
           (let ((at (present-raster-block-data 0)))
             (if (= at #xFFFFFFFF)
                 0
@@ -1677,26 +1734,29 @@
                   (bp! at :gc-csm csm) (bp! at :gc-kind (gs-psm-kind psm)) (bp! at :gc-s (gs-psm-s psm))
                   (bp! at :gc-mask (gs-psm-mask psm)) (bp! at :gc-bp bp) (bp! at :gc-bw bw) (bp! at :gc-x x)
                   (bp! at :gc-y y) (bp! at :gc-four four) (bp! at :gc-base base)
-                  (present-raster-dispatch (gv-clut v) at (if (= four 1) 16 256) 1)
-                  (setf (gv-dispatches v) (+ (gv-dispatches v) 1) (gv-clut-loads v) (+ (gv-clut-loads v) 1))
+                  (bp! at :gc-prev (gv-crow v)) (bp! at :gc-row (+ +clut-row+ next))
+                  (present-raster-dispatch (gv-clut v) at 256 1)
+                  (setf (gv-crow v) (+ +clut-row+ next)
+                        (gv-dispatches v) (+ (gv-dispatches v) 1) (gv-clut-loads v) (+ (gv-clut-loads v) 1))
                   1)))))))
 
 (defun gsvk-clut-read (g)
-  "the device's CLUT row into G's CLUT, read back (a wait) -> 0, or -1"
+  "the device's CLUT row now into G's CLUT, read back (a wait) -> 0, or -1"
   (declare (type gsm g))
-  (if (or (= (gv-open *gv*) 0) (/= (present-raster-read 0 +clut-row+ 256 1) 0))
+  (if (or (= (gv-open *gv*) 0) (/= (present-raster-read 0 (gv-crow *gv*) 256 1) 0))
       -1
       (let ((c (gsm-clut g)))
         (dotimes (i 256) (setf (aref c i) (host-vkp-get (* 4 i) 4)))
         0)))
 
 (defun gsvk-clut-put (g)
-  "G's CLUT onto the device's CLUT row (the machine's memory became the truth: a state loaded)"
+  "G's CLUT onto the device's CLUT row now (the machine's memory became the truth: a state loaded), after the
+   queued primitives, which may read that row"
   (declare (type gsm g))
   (when (= (gv-open *gv*) 1)
     (gsvk-xfer-flush)
-    (gsvk-flush)
+    (batch-flush *gv* +why-put+)
     (let ((at (present-raster-upload-begin 256 1)) (c (gsm-clut g)))
       (dotimes (i 256) (host-vkp-put32 (+ at (* 4 i)) (aref c i)))
-      (present-raster-upload 0 +clut-row+ 256 1 at)))
+      (present-raster-upload 0 (gv-crow *gv*) 256 1 at)))
   nil)
