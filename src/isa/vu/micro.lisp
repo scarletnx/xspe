@@ -24,23 +24,25 @@
 ;;;; writes; when both write the same register the upper's result stays
 ;;;; [VUUM] "Micro Instruction Execution".
 ;;;;
-;;;; The latencies, in cycles, a pair issued a cycle after the one before
-;;;; unless it stalls (PCSX2's VU interpreter [PCSX2] pcsx2/VUops.cpp: the
-;;;; FMAC and FDIV pipes, _vuTestFMACStalls, _vuBackupVI; [PS2TEK] "VU
-;;;; Pipelining"): an FMAC's MAC, status and clip flags reach FMAND FMEQ
-;;;; FMOR, FSAND FSEQ FSOR and FCAND FCEQ FCOR FCGET 4 cycles after its issue
-;;;; (a pair's lower reads them as they were before its upper); DIV's and
-;;;; SQRT's result reaches Q 7 cycles after it, RSQRT's 13, WAITQ and the
-;;;; program's end take it at once, and an FDIV issued while one is on its
-;;;; way waits for that one; a branch a cycle after an integer op (IADD
-;;;; IADDI IADDIU IAND IOR ISUB ISUBIU MTIR, LQI LQD SQI SQD's step) reads
-;;;; that VI as it was before it, before a chain of them to it (a flag read
-;;;; or ILW written VI is read new). A pair that reads a VF lane an FMAC
-;;;; (an upper op, LQ LQI LQD MOVE MR32 MFIR MFP RGET RNEXT) wrote less than
-;;;; 4 cycles before waits until it is written (VF0 is never waited on, nor
-;;;; ACC, I, Q, P, R: VU-PAIR-READY). A game's VU1 culling reads its cross
-;;;; product's sign so, and projects with a Q a DIV left before. Not
-;;;; modelled yet: P's latencies, and the EFU's own approximations (host
+;;;; The latencies, in cycles ([VUUM] the micro mode's pipeline,
+;;;; *unverified*: no copy at hand; as PCSX2's VU interpreter [PCSX2]
+;;;; pcsx2/VUops.cpp has them: _vuTestPipes, _vuFMACflush, _vuFDIVflush,
+;;;; _vuBackupVI, VU1microInterp.cpp's _vu1Exec). A pair issues a cycle
+;;;; after the one before, or later when it waits (the pipeline's section
+;;;; below): a pair that reads a VF lane an FMAC result has not yet reached
+;;;; (4 cycles after its issue) waits for it, and an FDIV op (DIV SQRT RSQRT
+;;;; WAITQ) waits for the FDIV result still on its way. An FMAC's MAC,
+;;;; status and clip flags reach FMAND FMEQ FMOR, FSAND FSEQ FSOR and FCAND
+;;;; FCEQ FCOR FCGET 4 cycles after its issue (a pair's lower reads them as
+;;;; they were before its upper); DIV's and SQRT's result reaches Q 7
+;;;; cycles after it, RSQRT's 13, and the program's end waits for it; a
+;;;; branch a cycle after an integer op (IADD IADDI IADDIU IAND IOR ISUB
+;;;; ISUBIU MTIR, LQI LQD SQI SQD's step) reads that VI as it was before
+;;;; it, before a chain of them to it (a flag read or ILW written VI is
+;;;; read new). A game's VU1 culling reads its cross product's sign so, and
+;;;; projects with a Q a DIV left before. Not modelled yet: the EFU's
+;;;; latencies (P, WAITP), status D and I reaching the flags with Q (they
+;;;; are set at the FDIV's issue), and the EFU's own approximations (host
 ;;;; floats, then the EE's rules).
 
 (in-package :isa.vu)
@@ -304,11 +306,9 @@
   (let ((q (wrap 16 (- (vi it) 1))))
     (set-vib it q)
     (dotimes (l 4) (when (= (ldb (byte 1 (- 3 l)) dest) 1) (set-dmem q l (vf fs l))))))
-;; FDIV's result reaches Q CYCLES after its issue; one still on its way lands first (VU-PAIR-READY waited for it)
+;; FDIV's result reaches Q CYCLES after its issue (its pair waited for the one before: the pipeline's header)
 (defmacro vu-q-issue (value cycles)
-  `(progn
-     (when (= (vu-q-pending cpu) 1) (setf (vu-q cpu) (vu-q-next cpu)))
-     (setf (vu-q-next cpu) ,value (vu-q-ready cpu) (+ (vu-cycle cpu) ,cycles) (vu-q-pending cpu) 1)))
+  `(setf (vu-q-next cpu) ,value (vu-q-ready cpu) (+ (vu-cycle cpu) ,cycles) (vu-q-pending cpu) 1))
 (defmacro vu-q-land ()
   `(when (= (vu-q-pending cpu) 1) (setf (vu-q cpu) (vu-q-next cpu) (vu-q-pending cpu) 0)))
 ;; FDIV: Q <- fs.fsf / ft.ftf, sqrt ft.ftf, fs.fsf / sqrt ft.ftf
@@ -407,22 +407,109 @@
   (declare (type vu cpu) (type (unsigned-byte 8) which) (ignore cpu which))
   0)
 
-;;; ---- the pair, the program --------------------------------------------------------------------
+;;; ---- the pipeline: what each instruction reads and writes, its unit (build-time tables) ------------
+;;; An FMAC result (an upper op's, and LQ LQI LQD MOVE MR32 MFIR MFP RGET RNEXT's) is readable 4 cycles
+;;; after its issue; a pair that reads one of its VF lanes earlier waits for it. An FDIV op (DIV SQRT RSQRT
+;;; WAITQ) issued while an FDIV result is on its way waits for it to land in Q. [VUUM] (the micro mode's
+;;; pipeline and its stalls; *unverified*, no copy at hand) as [PCSX2] VUops.cpp's _vuRegs* (VFread0,
+;;; VFread1, VFwrite and their lanes, the pipe) and _vuTestFMACStalls, _vuTestFDIVStalls, _vuAddFMACStalls
+;;; have it. VF0 is never waited on, nor ACC, I, Q, P or R.
+;;;
+;;; (names . facts): :fs and :ft the lanes read of that VF field (:dest the dest lanes, (:lane f) the one
+;;; lane field f selects, (:lanes l ...) those lanes, 0 x .. 3 w, :mr32 the dest lanes rotated, each
+;;; lane's next); :to (f lanes) the VF field written through the FMAC pipe; :unit :fdiv. An instruction
+;;; not named reads and writes no VF through the pipe.
 
-;;; ---- the stalls: what a pair reads and writes in the FMAC pipe ------------------------------------
-;;; From its words' fields (dest 24-21, ft 20-16, fs 15-11, fd 10-6; a lane mask has x at bit 3): the
-;;; upper's FMAC families read fs's lanes of dest and ft's (or ft's broadcast lane), OPMULA OPMSUB fs and
-;;; ft's xyz, CLIP fs's xyz and ft's w; the lower's SQ SQI SQD read fs, MOVE fs and MR32 fs a lane on, DIV
-;;; RSQRT fs.fsf and ft.ftf, SQRT ft.ftf, MTIR RINIT RXOR and the EFU's one-lane ops fs.fsf, ESADD ERSADD
-;;; ELENG ERLENG fs's xyz, EATANxy and EATANxz two lanes, ESUM all four.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vu-pipe-facts*
+    '((vu-upper
+       ((addbc subbc maddbc msubbc maxbc minibc mulbc) :fs :dest :ft (:lane bc) :to (fd :dest))
+       ((addabc subabc maddabc msubabc mulabc) :fs :dest :ft (:lane bc))
+       ((mulq maxi muli minii addq maddq addi maddi subq msubq subi msubi) :fs :dest :to (fd :dest))
+       ((mulaq mulai addaq maddaq addai maddai subaq msubaq subai msubai) :fs :dest)
+       ((add madd mul max sub msub mini) :fs :dest :ft :dest :to (fd :dest))
+       ((adda madda mula suba msuba) :fs :dest :ft :dest)
+       ((opmsub) :fs (:lanes 0 1 2) :ft (:lanes 0 1 2) :to (fd (:lanes 0 1 2)))
+       ((opmula) :fs (:lanes 0 1 2) :ft (:lanes 0 1 2))
+       ((itof ftoi abs) :fs :dest :to (ft :dest))
+       ((clip) :fs (:lanes 0 1 2) :ft (:lanes 3)))
+      (vu-lower
+       ((lq lqi lqd mfir mfp rnext rget) :to (ft :dest))
+       ((sq sqi sqd) :fs :dest)
+       ((move) :fs :dest :to (ft :dest))
+       ((mr32) :fs :mr32 :to (ft :dest))
+       ((div rsqrt) :fs (:lane fsf) :ft (:lane ftf) :unit :fdiv)
+       ((sqrt) :ft (:lane ftf) :unit :fdiv)
+       ((waitq) :unit :fdiv)
+       ((mtir rinit rxor esqrt ersqrt ercpr esin eatan eexp) :fs (:lane fsf))
+       ((esadd ersadd eleng erleng) :fs (:lanes 0 1 2))
+       ((eatanxy) :fs (:lanes 0 1))
+       ((eatanxz) :fs (:lanes 0 2))
+       ((esum) :fs (:lanes 0 1 2 3)))))
 
-(defun vu-lane-bit (k)
-  "the lane mask bit of lane K (0 x .. 3 w)"
-  (declare (type (unsigned-byte 32) k))
-  (case k (0 8) (1 4) (2 2) (t 1)))
+  (defun vu-pipe-field (insn name width)
+    "the position of INSN's field NAME, which must be WIDTH bits"
+    (let ((f (find (symbol-name name) (insn-fields insn) :key (lambda (x) (symbol-name (first x))) :test #'string=)))
+      (unless (and f (= (third f) width))
+        (error "vu pipe: ~S has no ~D-bit field ~S" (insn-name insn) width name))
+      (second f)))
+
+  (defun vu-pipe-lanes (insn spec)
+    "a read or write of SPEC as a byte: kind (bits 2-0: 1 dest, 2 one lane by a field, 3 fixed lanes, 4 dest
+     rotated) and its argument (bits 7-3: the field's position, the lane mask)"
+    (flet ((dest () (unless (= (vu-pipe-field insn 'dest 4) 21) (error "vu pipe: ~S's dest" (insn-name insn)))))
+      (cond ((null spec) 0)
+            ((eq spec :dest) (dest) 1)
+            ((eq spec :mr32) (dest) 4)
+            ((eq (first spec) :lane) (logior 2 (ash (vu-pipe-field insn (second spec) 2) 3)))
+            ((eq (first spec) :lanes) (logior 3 (ash (reduce #'logior (mapcar (lambda (l) (ash 8 (- l))) (rest spec))) 3)))
+            (t (error "vu pipe: ~S" spec)))))
+
+  (defun vu-pipe-entry (insn facts)
+    "INSN's word of FACTS: bits 7-0 the read of fs, 15-8 of ft, 23-16 the write, 25-24 the written field
+     (1 fd, 2 ft), 26 the FDIV unit"
+    (flet ((reg (name pos) (unless (= (vu-pipe-field insn name 5) pos) (error "vu pipe: ~S's ~S" (insn-name insn) name))))
+      (when (getf facts :fs) (reg 'fs 11))
+      (when (getf facts :ft) (reg 'ft 16))
+      (let ((to (getf facts :to)))
+        (when to (reg (first to) (if (string= (symbol-name (first to)) "FD") 6 16)))
+        (logior (vu-pipe-lanes insn (getf facts :fs))
+                (ash (vu-pipe-lanes insn (getf facts :ft)) 8)
+                (if to (ash (vu-pipe-lanes insn (second to)) 16) 0)
+                (if to (ash (if (string= (symbol-name (first to)) "FD") 1 2) 24) 0)
+                (if (eq (getf facts :unit) :fdiv) (ash 1 26) 0))))))
+
+(defmacro define-vu-pipe (var isa)
+  "VAR: ISA's pipeline facts (*VU-PIPE-FACTS*), one word for each instruction by its decoder's index"
+  (let* ((insns (isa-insn-list isa)) (v (make-list (length insns) :initial-element 0)))
+    (dolist (group (rest (assoc isa *vu-pipe-facts*)))
+      (dolist (name (first group))
+        (let ((insn (find-insn isa name)))
+          (setf (nth (insn-index insn) v) (vu-pipe-entry insn (rest group))))))
+    `(progn
+       (declaim (type (simple-array (unsigned-byte 32) (,(length v))) ,var))
+       (defparameter ,var (make-array ,(length v) :element-type '(unsigned-byte 32) :initial-contents ',v)))))
+(define-vu-pipe *vu-upper-pipe* vu-upper)
+(define-vu-pipe *vu-lower-pipe* vu-lower)
+
+;; TABLE's word for the decoder's index I (-1, an illegal word: no facts)
+(defmacro vu-pipe-of (table i)
+  `(let ((j ,i)) (if (< j 0) 0 (aref ,table j))))
+
+(defun vu-lane-mask (spec w)
+  "the lanes (x at bit 3) of a read or write SPEC (a byte of a pipe word) in the word W"
+  (declare (type (unsigned-byte 32) spec w))
+  (let ((arg (ldb (byte 5 3) spec)) (d (ldb (byte 4 21) w)))
+    (declare (type (unsigned-byte 32) arg d))
+    (case (ldb (byte 3 0) spec)
+      (1 d)
+      (2 (case (logand (ash w (- arg)) 3) (0 8) (1 4) (2 2) (t 1)))
+      (3 arg)
+      (4 (logior (ash d -1) (logand (ash d 3) 8)))
+      (t 0))))
 
 (defun vu-lanes-ready (cpu r mask now)
-  "NOW, or later when a lane of MASK of VF R is not yet written"
+  "NOW, or the cycle VF R's lanes of MASK are written when later"
   (declare (type vu cpu) (type (unsigned-byte 32) r mask) (type (unsigned-byte 64) now))
   (let ((n now))
     (declare (type (unsigned-byte 64) n))
@@ -432,97 +519,27 @@
           (setq n (max n (aref (vu-vf-ready cpu) (+ (* 4 r) l)))))))
     n))
 
-(defun vu-lanes-written (cpu r mask at)
-  "VF R's lanes of MASK readable from cycle AT"
-  (declare (type vu cpu) (type (unsigned-byte 32) r mask) (type (unsigned-byte 64) at))
-  (dotimes (l 4)
-    (when (logbitp (- 3 l) mask)
-      (setf (aref (vu-vf-ready cpu) (+ (* 4 r) l)) at)))
+(defun vu-word-ready (cpu e w now)
+  "NOW after the stalls of word W, of pipe word E"
+  (declare (type vu cpu) (type (unsigned-byte 32) e w) (type (unsigned-byte 64) now))
+  (let ((n (vu-lanes-ready cpu (ldb (byte 5 16) w) (vu-lane-mask (ldb (byte 8 8) e) w)
+                           (vu-lanes-ready cpu (ldb (byte 5 11) w) (vu-lane-mask (ldb (byte 8 0) e) w) now))))
+    (declare (type (unsigned-byte 64) n))
+    (if (and (logbitp 26 e) (= (vu-q-pending cpu) 1)) (max n (vu-q-ready cpu)) n)))
+
+(defun vu-word-written (cpu e w at)
+  "word W's VF write through the FMAC pipe (pipe word E), readable from cycle AT"
+  (declare (type vu cpu) (type (unsigned-byte 32) e w) (type (unsigned-byte 64) at))
+  (let ((r (case (ldb (byte 2 24) e) (1 (ldb (byte 5 6) w)) (2 (ldb (byte 5 16) w)) (t 0)))
+        (mask (vu-lane-mask (ldb (byte 8 16) e) w)))
+    (declare (type (unsigned-byte 32) r mask))
+    (unless (= r 0)
+      (dotimes (l 4)
+        (when (logbitp (- 3 l) mask)
+          (setf (aref (vu-vf-ready cpu) (+ (* 4 r) l)) at)))))
   nil)
 
-(defun vu-upper-ready (cpu u now)
-  "NOW after the upper word U's stalls"
-  (declare (type vu cpu) (type (unsigned-byte 32) u) (type (unsigned-byte 64) now))
-  (let* ((op (ldb (byte 6 0) u)) (dest (ldb (byte 4 21) u)) (ft (ldb (byte 5 16) u)) (fs (ldb (byte 5 11) u))
-         (sub (ldb (byte 5 6) u)) (bc (vu-lane-bit (ldb (byte 2 0) u))))
-    (declare (type (unsigned-byte 32) op dest ft fs sub bc))
-    (cond
-      ;; the broadcast forms, then MULq MAXi MULi MINIi ADDq ... MSUBi, then ADD ... MINI and OPMSUB
-      ((< op #x1C) (vu-lanes-ready cpu ft bc (vu-lanes-ready cpu fs dest now)))
-      ((< op #x28) (vu-lanes-ready cpu fs dest now))
-      ((= op #x2E) (vu-lanes-ready cpu ft 14 (vu-lanes-ready cpu fs 14 now)))
-      ((< op #x30) (vu-lanes-ready cpu ft dest (vu-lanes-ready cpu fs dest now)))
-      ((< op #x3C) now)
-      ;; the ACC forms and the rest by bits 10-6
-      ((or (< sub 4) (= sub 6)) (vu-lanes-ready cpu ft bc (vu-lanes-ready cpu fs dest now)))
-      ((or (= sub 4) (= sub 5) (= sub 8) (= sub 9)) (vu-lanes-ready cpu fs dest now))
-      ((= sub 7) (if (= (ldb (byte 2 0) u) 3)
-                     (vu-lanes-ready cpu ft 1 (vu-lanes-ready cpu fs 14 now))
-                     (vu-lanes-ready cpu fs dest now)))
-      ((= sub 10) (if (= (ldb (byte 2 0) u) 3) now (vu-lanes-ready cpu ft dest (vu-lanes-ready cpu fs dest now))))
-      ((= sub 11) (case (ldb (byte 2 0) u)
-                    ((0 1) (vu-lanes-ready cpu ft dest (vu-lanes-ready cpu fs dest now)))
-                    (2 (vu-lanes-ready cpu ft 14 (vu-lanes-ready cpu fs 14 now)))
-                    (t now)))
-      (t now))))
-
-(defun vu-mr32-mask (dest)
-  "the lanes MR32 reads for DEST: each lane's next (x reads y ... w reads x)"
-  (declare (type (unsigned-byte 32) dest))
-  (logior (if (logbitp 3 dest) 4 0) (if (logbitp 2 dest) 2 0) (if (logbitp 1 dest) 1 0) (if (logbitp 0 dest) 8 0)))
-
-(defun vu-lower-ready (cpu w now)
-  "NOW after the lower word W's stalls (FDIV's included: another FDIV or WAITQ waits for the one on its way)"
-  (declare (type vu cpu) (type (unsigned-byte 32) w) (type (unsigned-byte 64) now))
-  (let* ((op7 (ldb (byte 7 25) w)) (dest (ldb (byte 4 21) w)) (ft (ldb (byte 5 16) w)) (fs (ldb (byte 5 11) w))
-         (fn (ldb (byte 6 0) w)) (sub (ldb (byte 5 6) w))
-         (fsf1 (vu-lane-bit (ldb (byte 2 21) w))) (ftf1 (vu-lane-bit (ldb (byte 2 23) w)))
-         (fsf2 (vu-lane-bit (ldb (byte 2 22) w)))
-         (q (if (= (vu-q-pending cpu) 1) (vu-q-ready cpu) 0)))
-    (declare (type (unsigned-byte 32) op7 dest ft fs fn sub fsf1 ftf1 fsf2) (type (unsigned-byte 64) q))
-    (cond
-      ((= op7 1) (vu-lanes-ready cpu fs dest now))
-      ((or (/= op7 #x40) (< fn #x3C)) now)
-      ((= sub 12) (vu-lanes-ready cpu fs (if (= fn #x3D) (vu-mr32-mask dest) dest) now))
-      ((= sub 13) (if (logbitp 0 fn) (vu-lanes-ready cpu fs dest now) now))
-      ((= sub 14) (case fn
-                    ((#x3C #x3E) (max q (vu-lanes-ready cpu ft ftf1 (vu-lanes-ready cpu fs fsf1 now))))
-                    (#x3D (max q (vu-lanes-ready cpu ft ftf1 now)))
-                    (t (max q now))))
-      ((= sub 15) (if (= fn #x3C) (vu-lanes-ready cpu fs fsf2 now) now))
-      ((= sub 16) (if (>= fn #x3E) (vu-lanes-ready cpu fs fsf2 now) now))
-      ((= sub 28) (vu-lanes-ready cpu fs 14 now))
-      ((= sub 29) (vu-lanes-ready cpu fs (case fn (#x3C 12) (#x3D 10) (t 15)) now))
-      ((or (= sub 30) (= sub 31)) (if (= fn #x3F) now (vu-lanes-ready cpu fs fsf2 now)))
-      (t now))))
-
-(defun vu-pair-ready (cpu upper lower now)
-  "the cycle the pair of words UPPER and LOWER issues at, from NOW: after every stall (an I bit's lower is a value)"
-  (declare (type vu cpu) (type (unsigned-byte 32) upper lower) (type (unsigned-byte 64) now))
-  (let ((n (vu-upper-ready cpu upper now)))
-    (if (logbitp 31 upper) n (vu-lower-ready cpu lower n))))
-
-(defun vu-pair-written (cpu upper lower at)
-  "the VF lanes the pair writes through the FMAC pipe, readable from cycle AT: the upper's fd (ITOF FTOI ABS
-   their ft, OPMSUB fd's xyz; the ACC forms, CLIP, NOP none), the lower's ft for LQ LQI LQD MOVE MR32 MFIR
-   MFP RNEXT RGET"
-  (declare (type vu cpu) (type (unsigned-byte 32) upper lower) (type (unsigned-byte 64) at))
-  (let* ((op (ldb (byte 6 0) upper)) (dest (ldb (byte 4 21) upper)) (sub (ldb (byte 5 6) upper)))
-    (declare (type (unsigned-byte 32) op dest sub))
-    (cond ((< op #x30) (vu-lanes-written cpu (ldb (byte 5 6) upper) dest at))
-          ((< op #x3C) nil)
-          ((or (= sub 4) (= sub 5) (and (= sub 7) (= (ldb (byte 2 0) upper) 1)))
-           (vu-lanes-written cpu (ldb (byte 5 16) upper) dest at))))
-  (unless (logbitp 31 upper)
-    (let* ((op7 (ldb (byte 7 25) lower)) (dest (ldb (byte 4 21) lower)) (ft (ldb (byte 5 16) lower))
-           (fn (ldb (byte 6 0) lower)) (sub (ldb (byte 5 6) lower)))
-      (declare (type (unsigned-byte 32) op7 dest ft fn sub))
-      (when (or (= op7 0)
-                (and (= op7 #x40) (>= fn #x3C)
-                     (or (= sub 12) (and (= sub 13) (not (logbitp 0 fn))) (and (= sub 15) (= fn #x3D))
-                         (and (= sub 16) (< fn #x3E)) (and (= sub 25) (= fn #x3C)))))
-        (vu-lanes-written cpu ft dest at))))
-  nil)
+;;; ---- the pair, the program --------------------------------------------------------------------
 
 (defun vu-step (cpu)
   "the pair at TPC -> 1 when the program has ended (the pair after one with E has run)"
@@ -531,20 +548,31 @@
          (a (+ (vu-micro-base cpu) (logand pc (vu-micro-mask cpu))))
          (lower (with-isa (vu) (mem 32 a)))
          (upper (with-isa (vu) (mem 32 (+ a 4))))
-         (end 0) (now (vu-pair-ready cpu upper lower (vu-cycle cpu))))
-    ;; the pair issues at NOW, after its stalls: the flags out of the FMAC pipe by then, FDIV's result if it
-    ;; landed, the branch rule's window less the cycles gone by
-    (setf (vu-stalls cpu) (+ (vu-stalls cpu) (- now (vu-cycle cpu))) (vu-cycle cpu) now)
-    (loop while (and (> (vu-fq-n cpu) 0) (<= (+ (aref (vu-fq-cyc cpu) (vu-fq-head cpu)) 4) now)) do
-      (let ((h (vu-fq-head cpu)))
-        (setf (vu-mac-seen cpu) (aref (vu-fq-mac cpu) h) (vu-status-seen cpu) (aref (vu-fq-status cpu) h)
-              (vu-clip-seen cpu) (aref (vu-fq-clip cpu) h)
-              (vu-fq-head cpu) (logand (+ h 1) 7) (vu-fq-n cpu) (- (vu-fq-n cpu) 1))))
+         (ue (vu-pipe-of *vu-upper-pipe* (vu-decode-upper upper)))
+         ;; an I bit's lower word is a value
+         (le (if (logbitp 31 upper) 0 (vu-pipe-of *vu-lower-pipe* (vu-decode-lower lower))))
+         (cyc (vu-cycle cpu))
+         ;; the pair issues at NOW, the cycle after the last pair's unless it waits (the pipeline's header)
+         (now (vu-word-ready cpu le lower (vu-word-ready cpu ue upper cyc)))
+         (gone (+ (- now cyc) 1))
+         (end 0))
+    (declare (type (unsigned-byte 64) cyc now gone))
+    ;; the flags ring holds the flags after each cycle, at its cycle's slot (mod 4): the cycles it waited
+    ;; get the last pair's; this pair reads those of 4 cycles before
+    (let ((c (if (> (- now cyc) 4) (- now 4) cyc)))
+      (declare (type (unsigned-byte 64) c))
+      (loop while (< c now) do
+        (setf (aref (vu-mac-hist cpu) (logand c 3)) (vu-mac cpu) (aref (vu-status-hist cpu) (logand c 3)) (vu-status cpu)
+              (aref (vu-clip-hist cpu) (logand c 3)) (vu-clip cpu))
+        (setq c (+ c 1))))
+    (let ((k (logand now 3)))
+      (setf (vu-mac-seen cpu) (aref (vu-mac-hist cpu) k) (vu-status-seen cpu) (aref (vu-status-hist cpu) k)
+            (vu-clip-seen cpu) (aref (vu-clip-hist cpu) k)))
+    ;; FDIV's result if its cycles have gone by; the branch rule's window less the cycles since the last pair
     (when (and (= (vu-q-pending cpu) 1) (>= now (vu-q-ready cpu)))
       (setf (vu-q cpu) (vu-q-next cpu) (vu-q-pending cpu) 0))
-    (setf (vu-vi-bk-left cpu) (if (> (- now (vu-bk-last cpu)) (vu-vi-bk-left cpu)) 0
-                                  (- (vu-vi-bk-left cpu) (- now (vu-bk-last cpu))))
-          (vu-bk-last cpu) now)
+    (setf (vu-vi-bk-left cpu) (if (> gone (vu-vi-bk-left cpu)) 0 (- (vu-vi-bk-left cpu) gone))
+          (vu-stalls cpu) (wrap 64 (+ (vu-stalls cpu) (- now cyc))) (vu-cycle cpu) now)
     (with-isa (vu) (step-begin))
     ;; the upper's destination keeps its old value for the lower, and wins over it
     (let* ((special (= (ldb (byte 4 2) upper) 15))
@@ -561,11 +589,12 @@
             (vu-lower-execute cpu lower)
             (setf (aref (vu-vf cpu) (* 4 d)) n0 (aref (vu-vf cpu) (+ 1 (* 4 d))) n1
                   (aref (vu-vf cpu) (+ 2 (* 4 d))) n2 (aref (vu-vf cpu) (+ 3 (* 4 d))) n3))))
-    ;; this pair's flags into the FMAC pipe, its FMAC writes readable 4 cycles on; the next pair a cycle later
-    (let ((tl (logand (+ (vu-fq-head cpu) (vu-fq-n cpu)) 7)))
-      (setf (aref (vu-fq-cyc cpu) tl) now (aref (vu-fq-mac cpu) tl) (vu-mac cpu) (aref (vu-fq-status cpu) tl) (vu-status cpu)
-            (aref (vu-fq-clip cpu) tl) (vu-clip cpu) (vu-fq-n cpu) (+ (vu-fq-n cpu) 1)))
-    (vu-pair-written cpu upper lower (+ now 4))
+    ;; this cycle's flags; the pair's FMAC results readable 4 cycles on; the next pair a cycle later at least
+    (let ((k (logand now 3)))
+      (setf (aref (vu-mac-hist cpu) k) (vu-mac cpu) (aref (vu-status-hist cpu) k) (vu-status cpu)
+            (aref (vu-clip-hist cpu) k) (vu-clip cpu)))
+    (vu-word-written cpu ue upper (+ now 4))
+    (vu-word-written cpu le lower (+ now 4))
     (setf (vu-cycle cpu) (+ now 1))
     (setf (vu-steps cpu) (wrap 64 (+ (vu-steps cpu) 1)))
     ;; E: the next pair is the last; a branch taken here jumps after the next pair
@@ -579,11 +608,11 @@
 (defun vu-run (cpu pc)
   "run the micro program at PC (bytes) to its end (at most 16M pairs)"
   (declare (type vu cpu) (type (unsigned-byte 32) pc))
-  ;; the pipeline ran out between programs: their flags are the registers', every VF readable, the branch rule's
-  ;; window gone
-  (setf (vu-mac-seen cpu) (vu-mac cpu) (vu-status-seen cpu) (vu-status cpu) (vu-clip-seen cpu) (vu-clip cpu)
-        (vu-fq-n cpu) 0 (vu-vi-bk-left cpu) 0 (vu-bk-last cpu) (vu-cycle cpu))
-  (dotimes (j 128) (setf (aref (vu-vf-ready cpu) j) 0))
+  ;; the pipeline ran out between programs: their flags are the registers', the branch rule's window gone
+  (dotimes (j 4)
+    (setf (aref (vu-mac-hist cpu) j) (vu-mac cpu) (aref (vu-status-hist cpu) j) (vu-status cpu)
+          (aref (vu-clip-hist cpu) j) (vu-clip cpu)))
+  (setf (vu-vi-bk-left cpu) 0)
   (setf (vu-tpc cpu) (logand pc (vu-micro-mask cpu)) (vu-running cpu) 1
         (vu-npc cpu) (wrap 32 (+ (vu-tpc cpu) 8)) (vu-programs cpu) (wrap 64 (+ (vu-programs cpu) 1)))
   (let ((n 0))
@@ -592,6 +621,10 @@
       (when (or (= (vu-step cpu) 1) (>= n #xFFFFFF)) (return))
       (setq n (+ n 1))))
   (setf (vu-running cpu) 0)
-  ;; an FDIV still on its way finishes while the unit idles
+  ;; the program's end waits for the pipes ([PCSX2] _vuFlushAll): the last FMAC results (the last pair's
+  ;; 4 cycles), an FDIV still on its way
+  (setf (vu-cycle cpu) (+ (vu-cycle cpu) 3))
+  (when (and (= (vu-q-pending cpu) 1) (> (vu-q-ready cpu) (vu-cycle cpu)))
+    (setf (vu-cycle cpu) (vu-q-ready cpu)))
   (vu-q-land)
   nil)

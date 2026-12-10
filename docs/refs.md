@@ -1061,7 +1061,10 @@ they belong to.
   GPL-3.0-or-later; the files `pcsx2/R5900OpcodeTables.cpp` (SHA-256
   `b2ca3198b76b5bb152dfab9e46e049c0eaef9b9d94584c122af98726e6c05af0`),
   `R5900OpcodeImpl.cpp`, `MMI.cpp`, `FPU.cpp`, `R5900.cpp`, `COP2.cpp`,
-  `VU0.cpp`, `VUops.cpp`, `VUflags.cpp`, `DebugTools/DisR5900asm.cpp`,
+  `VU0.cpp`, `VUops.cpp` (the VUs' pipes and stalls: _vuTestPipes,
+  _vuTestFMACStalls, _vuTestFDIVStalls, _vuAddFMACStalls, the _vuRegs
+  tables), `VU1microInterp.cpp` (_vu1Exec: the order of a pair's stalls),
+  `VUflags.cpp`, `DebugTools/DisR5900asm.cpp`,
   `x86/iFPUd.cpp` (FPU_ADD_SUB: the FPU adder's single guard bit),
   `x86/microVU_Misc.inl` (ADD_SS_Single_Guard_Bit: the VUs' adder),
   `x86/microVU_Lower.inl` (mVU_SQRT), `Pcsx2Config.cpp` (the rounding

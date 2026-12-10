@@ -240,36 +240,72 @@
 (vu-run *u* 0)
 (check "branch the pair after FMAND: the new VI" (vis 1 2) '(0 0))
 
-;; stalls: an ADD of the SUB's vf12.xy the pair after it waits 3 cycles for it, so the FMAND in its pair
-;; reads the SUB's MAC already; an ADD of vf12.w (not written) does not wait, its FMAND reads the old
+;; ---- the stalls (micro.lisp's pipeline), counted in cycles
+(defun run-stalls (pairs)
+  "the cycles PAIRS waited, run as a program"
+  (let ((s0 (vu-stalls *u*))) (put-program pairs) (vu-run *u* 0) (- (vu-stalls *u*) s0)))
+(defconstant +usub12+ (uw :dest 12 :ft 11 :fs 10 :fd 12 :op #x2C))     ; vf12.xy = vf10 - vf11: MAC #x48
+(defun uw-add13 (dest) (uw :dest dest :ft 12 :fs 12 :fd 13 :op #x28))   ; vf13 = vf12 + vf12
+(defun nops (n) (loop repeat n collect (list +lnop+ (uw))))
+;; the SUB's vf12.xy read 1, 2, 3 and 4 pairs after it: the reader waits 3, 2, 1 and 0 cycles, and the
+;; FMAND in its pair reads the SUB's MAC (cycle 4), not the 2 from before
+(check "an FMAC result read 1, 2, 3, 4 pairs on: the cycles waited, the MAC then"
+       (loop for k from 1 to 4
+             collect (progn (setf (vu-mac *u*) 2 (aref (vu-vi *u*) 1) 0)
+                            (list (run-stalls (append (list (list +lnop+ +usub12+)) (nops (- k 1))
+                                                      (list (list (lw-fmand 1 3) (uw-add13 12))
+                                                            (list +lnop+ (uw :e 1)) (list +lnop+ (uw)))))
+                                  (aref (vu-vi *u*) 1))))
+       '((3 #x48) (2 #x48) (1 #x48) (0 #x48)))
 (setf (vu-mac *u*) 2)
-(let ((s0 (vu-stalls *u*)))
-  (put-program (list (list +lnop+ (uw :dest 12 :ft 11 :fs 10 :fd 12 :op #x2C))
-                     (list (lw-fmand 1 3) (uw :e 1 :dest 12 :ft 12 :fs 12 :fd 13 :op #x28)) (list +lnop+ (uw))))
-  (vu-run *u* 0)
-  (check "a read of an FMAC's lanes waits for them: stalls, the flags then" (list (- (vu-stalls *u*) s0) (vis 1)) '(3 (#x48))))
-(setf (vu-mac *u*) 2)
-(let ((s0 (vu-stalls *u*)))
-  (put-program (list (list +lnop+ (uw :dest 12 :ft 11 :fs 10 :fd 12 :op #x2C))
-                     (list (lw-fmand 1 3) (uw :e 1 :dest 1 :ft 12 :fs 12 :fd 13 :op #x28)) (list +lnop+ (uw))))
-  (vu-run *u* 0)
-  (check "a read of other lanes does not wait" (list (- (vu-stalls *u*) s0) (vis 1)) '(0 (2))))
-;; an FDIV issued while one is on its way waits for it (6 cycles); the MULQ after it takes the first's 8
+(check "a read of other lanes (vf12.w) does not wait: the MAC from before"
+       (list (run-stalls (list (list +lnop+ +usub12+) (list (lw-fmand 1 3) (uw-add13 1)) (list +lnop+ (uw :e 1))
+                               (list +lnop+ (uw))))
+             (vis 1))
+       '(0 (2)))
+;; the lower's reads and writes: SQ of the SUB's vf12 waits 3; an ADD of LQ's vf12 the pair after it 3
+(check "SQ of an FMAC result, an upper read of LQ's: the cycles waited"
+       (list (run-stalls (list (list +lnop+ +usub12+) (list (lw-sq 12 12 0 5) (uw :e 1)) (list +lnop+ (uw))))
+             (run-stalls (list (list (lw-lq 15 12 0 5) (uw)) (list +lnop+ (uw-add13 15)) (list +lnop+ (uw :e 1))
+                               (list +lnop+ (uw)))))
+       '(3 3))
+;; status after a stall: the SUB at cycle 0 (Z S, sticky: #xC3), the ADD of its vf12.y at cycle 4 (-2: S,
+;; #xC2); FSAND 1, 3 and 4 pairs after the ADD (cycles 5, 7, 8) reads the SUB's, the SUB's, the ADD's
+(set-v *u* 10 1 1 0 0)
+(set-v *u* 11 1 2 0 0)
+(setf (vu-status *u*) 0)
+(put-program (list (list +lnop+ +usub12+) (list +lnop+ (uw-add13 4)) (list (lw-fsand 6 #xFFF) (uw)) (list +lnop+ (uw))
+                   (list (lw-fsand 7 #xFFF) (uw)) (list (lw-fsand 8 #xFFF) (uw :e 1)) (list +lnop+ (uw))))
+(vu-run *u* 0)
+(check "status after a stall, 4 cycles late" (vis 6 7 8) '(#xC3 #xC3 #xC2))
+;; DIV then DIV: the second waits 6 cycles for the first, so the FMAND after it (cycle 8) reads the SUB's
+;; MAC; the MULQ beside the FMAND takes the first's 8, the program's end the second's 0.5
+(setf (vu-q *u*) (f 2) (vu-mac *u*) 2)
+(check "DIV then DIV: the cycles waited, the MAC then, MULQ, Q at the end"
+       (list (run-stalls (list (list (lw-div 1 3 2 0) +usub12+) (list (lw-div 1 0 2 3) (uw))
+                               (list (lw-fmand 1 3) (uw-mulq 13 1)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
+             (fv *u* 13 0) (bits-f32 (vu-q *u*)))
+       '(6 8.0 0.5))
+(check "FMAND in the pair after the second DIV" (vis 1) '(#x48))
+;; RSQRT then WAITQ: 12 cycles
+(defun lw-rsqrt (fs fsf ft ftf) (logior (lo40 #x3E 14) (ash ftf 23) (ash fsf 21) (ash ft 16) (ash fs 11)))
+(check "RSQRT then WAITQ: the cycles waited"
+       (run-stalls (list (list (lw-rsqrt 1 3 2 3) (uw)) (list +lwaitq+ (uw :e 1)) (list +lnop+ (uw)))) 12)
+;; DIV 4 / 0.5 with no WAITQ, a pair after it that waits 3 cycles: MULQ 2 pairs after the DIV (cycle 5)
+;; takes the old Q (2), 4 pairs after it (cycle 7) the new (8), where counting pairs would wait for 7
 (setf (vu-q *u*) (f 2))
-(let ((s0 (vu-stalls *u*)))
-  (put-program (list (list (lw-div 1 3 2 0) (uw)) (list (lw-div 1 0 2 3) (uw)) (list +lnop+ (uw-mulq 13 1))
-                     (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
-  (vu-run *u* 0)
-  (check "FDIV waits for FDIV: stalls, MULQ after it, Q at the end"
-         (list (- (vu-stalls *u*) s0) (fv *u* 13 0) (bits-f32 (vu-q *u*))) '(6 8.0 0.5)))
-;; a branch whose pair stalls reads the VI new: IADDIU vi1 = 5 beside the SUB, the IBEQ beside the ADD that
+(put-program (list (list (lw-div 1 3 2 0) +usub12+) (list +lnop+ (uw-add13 12)) (list +lnop+ (uw-mulq 14 1))
+                   (list +lnop+ (uw)) (list +lnop+ (uw-mulq 15 1)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
+(vu-run *u* 0)
+(check "Q 7 cycles late after a stall: MULQ 2, then 4 pairs after the DIV" (list (fv *u* 14 0) (fv *u* 15 0)) '(2.0 8.0))
+;; a branch whose pair waits reads the VI new: IADDIU vi1 = 5 beside the SUB, the IBEQ beside the ADD that
 ;; waits for it: not taken
 (setf (aref (vu-vi *u*) 1) 0 (aref (vu-vi *u*) 2) 0)
-(put-program (list (list (lw-iaddiu 1 0 5) (uw :dest 12 :ft 11 :fs 10 :fd 12 :op #x2C))
-                   (list (lw-ibeq 1 0 2) (uw :dest 12 :ft 12 :fs 12 :fd 13 :op #x28)) (list +lnop+ (uw))
+(put-program (list (list (lw-iaddiu 1 0 5) +usub12+)
+                   (list (lw-ibeq 1 0 2) (uw-add13 12)) (list +lnop+ (uw))
                    (list (lw-iaddiu 2 0 1) (uw)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
 (vu-run *u* 0)
-(check "a branch whose pair stalls: the new VI" (vis 1 2) '(5 1))
+(check "a branch whose pair waits: the new VI" (vis 1 2) '(5 1))
 
 ;;; ---- the VIF -------------------------------------------------------------------------------
 

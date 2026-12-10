@@ -149,10 +149,15 @@ ok branch the pair after IADDIU: the old VI
 ok branch two pairs after: the new VI
 ok branch after a chain of IADDIU: the VI from before the chain
 ok branch the pair after FMAND: the new VI
-ok a read of an FMAC's lanes waits for them: stalls, the flags then
-ok a read of other lanes does not wait
-ok FDIV waits for FDIV: stalls, MULQ after it, Q at the end
-ok a branch whose pair stalls: the new VI
+ok an FMAC result read 1, 2, 3, 4 pairs on: the cycles waited, the MAC then
+ok a read of other lanes (vf12.w) does not wait: the MAC from before
+ok SQ of an FMAC result, an upper read of LQ's: the cycles waited
+ok status after a stall, 4 cycles late
+ok DIV then DIV: the cycles waited, the MAC then, MULQ, Q at the end
+ok FMAND in the pair after the second DIV
+ok RSQRT then WAITQ: the cycles waited
+ok Q 7 cycles late after a stall: MULQ 2, then 4 pairs after the DIV
+ok a branch whose pair waits: the new VI
 ok unpack v4-32
 ok unpack v2-16 signed
 ok unpack s-8 unsigned

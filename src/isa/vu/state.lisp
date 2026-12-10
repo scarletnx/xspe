@@ -46,25 +46,22 @@
   (data-mask #xFFF :type (unsigned-byte 32))
   (steps 0 :type (unsigned-byte 64))
   (programs 0 :type (unsigned-byte 64))
-  ;; the latencies and stalls (micro.lisp's header), in cycles: the pair's issue cycle; when each VF lane's
-  ;; last FMAC write can be read
+  ;; the latencies and stalls (micro.lisp's header), in cycles: the cycle the next pair issues at, unless it
+  ;; waits; the cycle each VF lane's last FMAC result is readable at
   (cycle 0 :type (unsigned-byte 64))
   (vf-ready (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (128)))
-  ;; the flags after each pair still in the FMAC pipe (its issue cycle, MAC, status, clip; a ring), and those
-  ;; out of it, which FM*, FS* and FC* read
-  (fq-cyc (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (8)))
-  (fq-mac (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
-  (fq-status (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
-  (fq-clip (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
-  (fq-head 0 :type (unsigned-byte 8)) (fq-n 0 :type (unsigned-byte 8))
+  ;; the MAC, status and clip flags after each of the last 4 cycles (at the cycle's slot, mod 4), and those
+  ;; of 4 cycles back, which FM*, FS* and FC* read
+  (mac-hist (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
+  (status-hist (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
+  (clip-hist (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
   (mac-seen 0 :type (unsigned-byte 32)) (status-seen 0 :type (unsigned-byte 32)) (clip-seen 0 :type (unsigned-byte 32))
   ;; FDIV's result on its way to Q, and the cycle it lands at
   (q-next 0 :type (unsigned-byte 32)) (q-ready 0 :type (unsigned-byte 64)) (q-pending 0 :type (unsigned-byte 8))
-  ;; the VI an integer op wrote, its value before, the cycles a branch still reads that value, the last pair's cycle
+  ;; the VI an integer op wrote, its value before, and the cycles a branch still reads that value
   (vi-bk-reg 0 :type (unsigned-byte 8)) (vi-bk-old 0 :type (unsigned-byte 32)) (vi-bk-left 0 :type (unsigned-byte 8))
-  (bk-last 0 :type (unsigned-byte 64))
-  (stalls 0 :type (unsigned-byte 64)))   ; cycles stalled, all programs
+  (stalls 0 :type (unsigned-byte 64)))   ; the cycles pairs waited, all programs
 
 ;;; registers (docs/norm.md, topic 1): vf's lanes x y z w are vf r's 4 r .. 4 r + 3
 ;;; (vf0 reads 0 0 0 1.0: micro.lisp's VF); vi0 reads 0 and drops writes; MAC
