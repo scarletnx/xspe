@@ -91,6 +91,9 @@
 ;;; is the host's (little-endian). The read is zero-extended, as the value's
 ;;; plans take it (:reg +LOADED-REG+).
 (define-rec-ram-read (:below #xC0000000) (:clear #x1F800000) :align (:mask #x1FFFFF))
+;; A store through the map: none (mips.lisp, DEFINE-REC-RAM-WRITE: RAM holds code); a store through the stack
+;; pointer is native, the direct stack's (below)
+(define-rec-ram-write)
 
 ;;; ---- the direct stack (mips.lisp, "The direct guest stack") ------------------------------------------
 

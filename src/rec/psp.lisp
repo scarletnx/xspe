@@ -64,6 +64,8 @@
 ;;; the host's (little-endian). The read is zero-extended, as the value's
 ;;; plans take it (:reg +LOADED-REG+).
 (define-rec-ram-read :align (:mask #x1FFFFFFF) (:in #x08000000 #x0A000000)) ; sys.psp:+ram-base+, +ram-end+
+;; a store through the map: none (mips.lisp, DEFINE-REC-RAM-WRITE: RAM holds code)
+(define-rec-ram-write)
 
 ;;; ---- the step entry ----------------------------------------------------------------------------------
 

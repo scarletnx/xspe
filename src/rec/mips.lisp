@@ -225,6 +225,42 @@
           (declare (type u32 insn))
           (case (rec-mips-decode insn) ,@(nreverse values) (t nil))))))
 
+  (defun store-defs ()
+    "the stores a block runs natively (the pair's store plans, isel's MIPS-REC-STORE-VARIANTS): REC-STORE-BITS
+     (the access's bits, 0 none), REC-STORE-ADDR (the address plans, into (:keep 0), which the machine's
+     REC-MEM-WRITE tests), REC-STORE-VALUE (the value plans, into (:keep 1)) and REC-STORE-HIGH (a 128-bit
+     store's high 64 bits, a register of a file the plans do not hold: its offset in the state, 0 none)"
+    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (isa (rec-mips-isa)))
+      (dolist (row (isel:mips-rec-store-variants (rec-mips-isel-host) isa))
+        (destructuring-bind (name n avs vvs) row
+          (when (and (some #'variant-fits-p avs) (some #'variant-fits-p vvs))
+            (let* ((i (find-insn isa name)) (k (insn-index i))
+                   (high (getf (isel:mips-store-info i) :high))
+                   (fa (intern (format nil "REC-STORE-ADDR/~A" (symbol-name name)) :rec))
+                   (fv (intern (format nil "REC-STORE-VALUE/~A" (symbol-name name)) :rec)))
+              (push (gen-emitter fa i avs) defs)
+              (push (gen-emitter fv i vvs) defs)
+              (push `(,k ,n) bits)
+              (push `(,k (,fa insn emit)) addrs)
+              (push `(,k (,fv insn emit)) values)
+              ;; (:rf FILE field): its register's 64 bits in the state
+              (when high
+                (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
+                      highs))))))
+      `(,@(nreverse defs)
+        (defun rec-store-bits (insn)
+          (declare (type u32 insn))
+          (case (rec-mips-decode insn) ,@(nreverse bits) (t 0)))
+        (defun rec-store-addr (insn emit)
+          (declare (type u32 insn) (ignorable insn emit))
+          (case (rec-mips-decode insn) ,@(nreverse addrs) (t nil)))
+        (defun rec-store-value (insn emit)
+          (declare (type u32 insn) (ignorable insn emit))
+          (case (rec-mips-decode insn) ,@(nreverse values) (t nil)))
+        (defun rec-store-high (insn)
+          (declare (type u32 insn) (ignorable insn))
+          (case (rec-mips-decode insn) ,@(nreverse highs) (t 0))))))
+
   (defun vaddr-defs ()
     "REC-VADDR: the address a load or store accesses (64 bits on the
      VR4300, 32 on the R3000A), 1 for another instruction (no access is at
@@ -460,6 +496,7 @@
        ,@(ecase access
            (:memory `(,@(vaddr-defs)
                       ,@(load-defs)
+                      ,@(store-defs)
                       ,@(delay-defs)
                       ,@(and (regmap-opt :stack-host) (stack-defs))
                       ;; a machine may end blocks at a word of its own (the N64's libultra sites: n64.lisp)
@@ -1174,27 +1211,69 @@
    nil)
   t)
 
-(defun rec-native-access-p (insn)
-  "is INSN a load with a native way (REC-NATIVE-LOAD-P), or a store through the stack pointer a block makes
-   natively?"
+(defun rec-native-store-p (insn)
+  "is INSN a store with plans that the machine's map may write natively (DEFINE-REC-RAM-WRITE)? (Its address
+   plans counted)"
   (declare (type u32 insn))
-  (or (rec-native-load-p insn) (rec-stack-store-p insn)))
+  (and (/= (rec-store-bits insn) 0) (rec-ram-writes-p) (rec-store-addr insn nil) t))
+
+(defun rec-store-count (insn)
+  "the value's plans of a store the first pass counts (its address's REC-NATIVE-STORE-P counted)"
+  (declare (type u32 insn))
+  (rec-store-value insn nil)
+  (rec-need-temps 3)
+  nil)
+
+;;; A store in a block (header of DEFINE-REC-RAM-WRITE). The block computes the address (REC-STORE-ADDR, plans)
+;;; and the value (REC-STORE-VALUE), and the machine's REC-MEM-WRITE writes it where its map's steps hold, its
+;;; jumps out to the interpreter's way recorded (REC-OUT); the interpreter's way gets the state before the store,
+;;; as a load's. A value in flight (a load delay) lands after the store, which read the register's old value.
+(defun rec-emit-store (at i insn prev)
+  "store INSN at AT, the block's I-th, PREV the GPR a value is in flight to (0 none): to the machine's memory
+   natively, else through the interpreter"
+  (declare (type u64 at) (type u32 i insn) (type u8 prev))
+  (let ((done 0))
+    (declare (type u32 done))
+    ;; the interpreter's way reads the state
+    (rec-flush-dirty)
+    (setq *rec-reserved* 0 *rec-nouts* 0)
+    (rec-begin-insn)
+    (rec-store-addr insn t)
+    (rec-store-value insn t)
+    (rec-mem-write (rec-store-bits insn) (rec-store-high insn))
+    (setq *rec-reserved* 0)
+    (unless (= prev 0) (rec-land prev insn))
+    (let ((dirty *rec-dirty*))
+      (declare (type u64 dirty))
+      (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+      (setq done *rec-pos*)
+      (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
+      (rec-emit-fallback at i insn)
+      (setq *rec-dirty* dirty))
+    (rec-patch-rel32 done))
+  t)
+
+(defun rec-native-access-p (insn)
+  "is INSN a load with a native way (REC-NATIVE-LOAD-P), a store through the stack pointer a block makes
+   natively, or a store the machine's map may write (REC-NATIVE-STORE-P)?"
+  (declare (type u32 insn))
+  (or (rec-native-load-p insn) (rec-stack-store-p insn) (rec-native-store-p insn)))
 
 (defun rec-access-count (insn)
   (declare (type u32 insn))
-  (rec-stack-if
-   (if (/= (rec-load-bits insn) 0)
-       (rec-load-count insn)
-       (progn (rec-count (rec-acc-src insn)) (rec-need-temps 3) nil))
-   (rec-load-count insn)))
+  (cond ((/= (rec-load-bits insn) 0) (rec-load-count insn))
+        ((rec-stack-store-p insn)
+         (rec-stack-if (progn (rec-count (rec-acc-src insn)) (rec-need-temps 3) nil) nil))
+        (t (rec-store-count insn))))
 
 (defun rec-emit-access (at i insn prev)
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
-  (rec-stack-if
-   (cond ((/= (rec-load-bits insn) 0)
-          (if (rec-stack-access-p insn) (rec-emit-stack-load at i insn prev) (rec-emit-load at i insn prev)))
-         (t (rec-emit-stack-store at i insn prev)))
-   (rec-emit-load at i insn prev)))
+  (cond ((/= (rec-load-bits insn) 0)
+         (rec-stack-if
+          (if (rec-stack-access-p insn) (rec-emit-stack-load at i insn prev) (rec-emit-load at i insn prev))
+          (rec-emit-load at i insn prev)))
+        ((rec-stack-store-p insn) (rec-emit-stack-store at i insn prev))
+        (t (rec-emit-store at i insn prev))))
 
 (defun rec-native-load-p (insn)
   "is INSN a load with a native way whose address plan holds under its fields? (A value plan that does not, a
@@ -1249,6 +1328,65 @@
 ;;;   (:in LO HI)     that offset is in [LO, HI)
 ;;;   (:window B S)   an address in [B, B + S) is another memory the map holds at that same offset in guest memory
 ;;;                   (the PS2's scratchpad): read there, past the steps after this one
+;;;
+;;; A store (DEFINE-REC-RAM-WRITE): REC-MEM-WRITE, the same steps for a store's address (REC-STORE-ADDR's), the
+;;; value's low N bits (REC-STORE-VALUE's, and a 128-bit store's high 64 from the state: REC-STORE-HIGH) written
+;;; there. A store must not change code a block was made from without the blocks knowing (the code lines), and no
+;;; step tells them yet: so the write's steps name only memories that hold no code, a window (no block runs from
+;;; it: the machine's REC-PHYS), and every other address goes the interpreter's way. A machine whose stores all
+;;; go that way gives no step.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ram-step-forms (who steps)
+    "the code of the memory map's STEPS (above) for WHO (a macro's name, for its errors): K1 the offset in guest
+     memory of the address in K0, else a jump out (REC-OUT); a store's steps (WHO DEFINE-REC-RAM-WRITE) send
+     every address no window holds out"
+    (let ((window-p (find-if (lambda (st) (and (consp st) (eq (car st) :window))) steps))
+          (store-p (eq who 'define-rec-ram-write)))
+      (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
+        (error "~(~A~): one (:window B S) step at most" who))
+      `(,@(loop for st in steps
+                append (cond ((and (consp st) (eq (car st) :window))
+                              ;; k1 = the address - B; below S: the window, its offset in guest memory the address
+                              `((rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
+                                (rec-x86 (rec-form sub.r/m32.imm32) 0 k1 0 ,(second st))
+                                (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
+                                (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+                                (setq windows *rec-pos*)))
+                             ((eq st :align)
+                              '((when (> n 8)
+                                  (rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 (- (ash n -3) 1))
+                                  (rec-out (rec-form jne.rel32)))))
+                             (store-p
+                              (error "~(~A~): a store into a memory that may hold code needs the code lines, ~
+                                      which no step tells yet: ~S" who st))
+                             ((eq (car st) :below)
+                              `((rec-x86 (rec-form cmp.r/m32.imm32) 0 k0 0 ,(second st))
+                                (rec-out (rec-form jae.rel32))))
+                             ((eq (car st) :clear)
+                              `((rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 ,(second st))
+                                (rec-out (rec-form jne.rel32))))
+                             ((eq (car st) :mask)
+                              `((rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
+                                (rec-x86 (rec-form and.r/m32.imm32) 0 k1 0 ,(second st))))
+                             ((eq (car st) :in)
+                              `((rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(second st))
+                                (rec-out (rec-form jb.rel32))
+                                (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
+                                (rec-out (rec-form jae.rel32))))
+                             (t (error "~(~A~): no step ~S" who st))))
+        ,@(cond (store-p
+                 ;; past the window (or with none), the interpreter's way
+                 `((rec-out (rec-form jmp.rel32))
+                   ,@(when window-p
+                       '((rec-patch-rel32 windows)
+                         (rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)))))
+                (window-p
+                 '((rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+                   (setq past *rec-pos*)
+                   (rec-patch-rel32 windows)
+                   (rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
+                   (rec-patch-rel32 past))))))))
+
 (defmacro define-rec-ram-read (&rest steps)
   `(defun rec-mem-read (n)
      "the N-bit load at the address in the kept register: RAM's, by the memory map's steps (mips.lisp), else
@@ -1256,47 +1394,39 @@
      (declare (type u32 n))
      (let ((k0 (aref *rec-kept* 0)) (k1 (rec-temp)) (windows 0) (past 0))
        (declare (type u8 k0 k1) (type u32 windows past) (ignorable windows past))
-       ,@(loop for st in steps
-               append (cond ((and (consp st) (eq (car st) :window))
-                             ;; k1 = the address - B; below S: the window, its offset in guest memory the address
-                             `((rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
-                               (rec-x86 (rec-form sub.r/m32.imm32) 0 k1 0 ,(second st))
-                               (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
-                               (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-                               (setq windows *rec-pos*)))
-                            ((eq st :align)
-                             '((when (> n 8)
-                                 (rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 (- (ash n -3) 1))
-                                 (rec-out (rec-form jne.rel32)))))
-                            ((eq (car st) :below)
-                             `((rec-x86 (rec-form cmp.r/m32.imm32) 0 k0 0 ,(second st))
-                               (rec-out (rec-form jae.rel32))))
-                            ((eq (car st) :clear)
-                             `((rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 ,(second st))
-                               (rec-out (rec-form jne.rel32))))
-                            ((eq (car st) :mask)
-                             `((rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
-                               (rec-x86 (rec-form and.r/m32.imm32) 0 k1 0 ,(second st))))
-                            ((eq (car st) :in)
-                             `((rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(second st))
-                               (rec-out (rec-form jb.rel32))
-                               (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
-                               (rec-out (rec-form jae.rel32))))
-                            (t (error "define-rec-ram-read: no step ~S" st))))
-       ,@(when (find-if (lambda (st) (and (consp st) (eq (car st) :window))) steps)
-           (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
-             (error "define-rec-ram-read: one (:window B S) step at most"))
-           '((rec-x86 (rec-form jmp.rel32) 0 0 0 0)
-             (setq past *rec-pos*)
-             (rec-patch-rel32 windows)
-             (rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
-             (rec-patch-rel32 past)))
+       ,@(ram-step-forms 'define-rec-ram-read steps)
        (case n
          (8 (rec-x86-mem (rec-form movzx.r32.r/m8) k0 k1 0 0))
          (16 (rec-x86-mem (rec-form movzx.r32.r/m16) k0 k1 0 0))
          (32 (rec-x86-mem (rec-form mov.r32.r/m32) k0 k1 0 0))
          (t (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0))))
      nil))
+
+(defmacro define-rec-ram-write (&rest steps)
+  `(progn
+     (defun rec-ram-writes-p ()
+       "may a store's way be native (DEFINE-REC-RAM-WRITE: the map gives a step)?"
+       ,(if steps t nil))
+     (defun rec-mem-write (n high)
+       "the N-bit store of the value in the second kept register (and, N 128, the high 64 bits at HIGH, their
+        offset in the state) at the address in the first: where the memory map's steps (mips.lisp) hold, else
+        the interpreter's way"
+       (declare (type u32 n high) (ignorable high))
+       (let ((k0 (aref *rec-kept* 0)) (v (aref *rec-kept* 1)) (k1 (rec-temp)) (windows 0) (past 0))
+         (declare (type u8 k0 v k1) (type u32 windows past) (ignorable k0 v windows past))
+         ,@(ram-step-forms 'define-rec-ram-write steps)
+         ,@(when steps
+             '((case n
+                 (8 (rec-x86-mem (rec-form mov.r/m8.r8) v k1 0 0))
+                 (16 (rec-x86-mem (rec-form mov.r/m16.r16) v k1 0 0))
+                 (32 (rec-x86-mem (rec-form mov.r/m32.r32) v k1 0 0))
+                 (64 (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0))
+                 ;; the low 64 bits, then the high 64 from the state at the next 8 bytes
+                 (t (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0)
+                    (rec-x86-ctx (rec-form mov.r64.r/m64) v high)
+                    (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
+                    (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0))))))
+       nil)))
 
 (defun rec-emit-load (at i insn prev)
   "load INSN at AT, the block's I-th, PREV the GPR a value is in flight to

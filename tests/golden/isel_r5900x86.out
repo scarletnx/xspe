@@ -235,4 +235,32 @@ ld value: proved
 lwu address: proved
 lwu value: proved
 r5900 -> x86-64, loads: 14 coverings, 14 proved, 0 refuted, 0 unknown, 0 unsupported
+sb (8 bits)
+  (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+  (keep 1): (%1 mov.r/m32.r32 (reg rt))
+sh (16 bits)
+  (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+  (keep 1): (%1 mov.r/m32.r32 (reg rt))
+sw (32 bits)
+  (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+  (keep 1): (%1 mov.r/m32.r32 (reg rt))
+sd (64 bits)
+  (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+  (keep 1):
+swc1 (32 bits) not covered
+  (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+sq (128 bits, the high 64 from the state)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 and.r/m32.imm32 %1 4294967280)
+  (keep 1):
+sb address: proved
+sb register: proved
+sh address: proved
+sh register: proved
+sw address: proved
+sw register: proved
+sd address: proved
+sd register: proved
+sq address: proved
+sq register: proved
+r5900 -> x86-64, stores: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
 [exit 0]

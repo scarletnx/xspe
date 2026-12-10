@@ -122,6 +122,9 @@
     :i386 (nil))
   nil)
 
+;; a store through the map: none (mips.lisp, DEFINE-REC-RAM-WRITE: RDRAM holds code)
+(define-rec-ram-write)
+
 ;;; A load from RDRAM. The machine's host map (src/sys/n64/rdram.lisp): a
 ;;; KSEG0 or KSEG1 address whose physical one is in RDRAM is at guest
 ;;; memory's host address + (address AND 1FFFFFFFh) (REC-X86-MEM's operand),
