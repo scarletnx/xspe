@@ -401,7 +401,7 @@
        " a CLUT load into a row they read, " (udec (gsvk:gsvk-batch-why 5)) " a CLUT put, "
        (udec (gsvk:gsvk-batch-why 6)) " a full queue, " (udec (gsvk:gsvk-batch-why 7)) " a span of 512 pages, "
        (udec (gsvk:gsvk-batch-why 8)) " a page sampled and written, " (udec (gsvk:gsvk-batch-why 9))
-       " a page reached through two buffers, " (udec (gsvk:gsvk-batch-why 10)) " a line or a primitive in bands")
+       " a page reached through two buffers, " (udec (gsvk:gsvk-batch-why 10)) " a line or a primitive in bands or page by page")
   (say 0 "run: gs transfers dispatched before: " (udec (gsvk:gsvk-xfer-why 0)) " a transfer that may write bits another one writes, "
        (udec (gsvk:gsvk-xfer-why 1)) " no room, " (udec (gsvk:gsvk-xfer-why 2)) " a CLUT load of their pages, "
        (udec (gsvk:gsvk-xfer-why 3)) " a batch or another command")

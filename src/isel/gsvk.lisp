@@ -76,7 +76,7 @@
   (:use :cl :core :isa.gs :present)
   (:export #:gsvk-open #:gsvk-open-p #:gsvk-upload-pages #:gsvk-draw #:gsvk-pages-of #:gsvk-drawn #:gsvk-declined
            #:gsvk-page-mark #:gsvk-pages-clear
-           #:gsvk-declined-sampling #:gsvk-declined-targets #:gsvk-pages-needed #:gsvk-bands
+           #:gsvk-declined-sampling #:gsvk-declined-targets #:gsvk-pages-needed #:gsvk-bands #:gsvk-paged
            #:gsvk-near-p #:gsvk-near-kind-p #:gsvk-page-kind
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1 #:gsvk-drawn-fbp #:gsvk-drawn-fbw
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
@@ -102,6 +102,10 @@
 ;; it keeps the other entries of (PREV)
 (define-sx-params (96 :gc-csm) :gc-kind :gc-s :gc-mask :gc-bp :gc-bw :gc-x :gc-y :gc-four :gc-base :gc-row
                   :gc-prev)
+;; a primitive drawn page by page (GS-PAGED-SHADER), in words of its block no other parameter takes: the far
+;; corner of its pixels' box (ends excluded; :GD-OX and :GD-OY are the near one) and its kind (+GB-SPRITE+ or
+;; +GB-TRIANGLE+)
+(define-sx-params (5 :ps-x1) :ps-y1 :ps-kind)
 
 ;;; ---- gs-swizzle in SX: the bit interleavings of texfmt.lisp, on ids ------------------------------
 
@@ -765,6 +769,47 @@
     (sx-loop-exit))
   (sx-end))
 
+(defun gs-paged-shader ()
+  "a primitive whose FRAME and ZBUF have one base, walked page by page: invocation (i, j) takes the page of
+   column i and row j of the pages its box (from :GD-OX, :GD-OY to :PS-X1, :PS-Y1) lies on (64 pixels wide,
+   64 rows high in the 16-bit formats, else 32), and walks its pixels within the box row by row, as the
+   reference walks the primitive's, drawing each (the kind's fragment, the texture function and the pixel
+   pipeline). A pixel's colour and depth words lie on its own page, whose words no other page's pixels
+   write: each word gets its writes, and each read the words it reads, in the reference's order"
+  (sx-begin)
+  (let* ((fpsm (pf :gd-fpsm))
+         (tall (sx (or (= fpsm #x02) (= fpsm #x0A) (= fpsm #x32) (= fpsm #x3A))))
+         (ph (sx (if tall 64 32)))
+         (ox (pf :gd-ox)) (oy (pf :gd-oy)) (x1 (sx (param :ps-x1))) (y1 (sx (param :ps-y1)))
+         (inv (sx (and (< (sx-gid 0) (param :w)) (< (sx-gid 1) (param :h)))))
+         (tx (sx (+ (lsr ox 6) (sx-gid 0)))) (ty (sx (+ (if tall (lsr oy 6) (lsr oy 5)) (sx-gid 1))))
+         (xs (sx (max ox (* tx 64)))) (xe (sx (min x1 (* (+ tx 1) 64))))
+         (ys (sx (max oy (* ty ph)))) (ye (sx (if inv (min y1 (* (+ ty 1) ph)) ys)))
+         (kind (sx (param :ps-kind)))
+         (vy (sx-private 0)) (vx (sx-private 0)))
+    (sx-store vy 0 ys)
+    (sx-loop-enter)
+    (let ((y (sx-load 0 vy)))
+      (sx-loop-cond (sx (< y ye)))
+      (sx-store vx 0 xs)
+      (sx-loop-enter)
+      (let ((x (sx-load 0 vx)))
+        (sx-loop-cond (sx (< x xe)))
+        (sx-ctl-if (sx (= kind (sx-const +gb-sprite+))))
+        (gs-sprite-frag x y inv)
+        (gs-frag-pipeline)
+        (sx-ctl-else)
+        (gs-triangle-frag x y inv)
+        (gs-frag-pipeline)
+        (sx-ctl-end)
+        (sx-loop-cont)
+        (sx-store vx 0 (sx (+ x 1))))
+      (sx-loop-exit)
+      (sx-loop-cont)
+      (sx-store vy 0 (sx (+ y 1))))
+    (sx-loop-exit))
+  (sx-end))
+
 (defun gb-frag-store (fz fc fu fv ff fk)
   "the fragment's values into the batch shader's variables (FK: the cover, 1 or 0)"
   (declare (type u32 fz fc fu fv ff fk))
@@ -780,7 +825,7 @@
 ;; what drew a batch (GV-WHY's index): a command from outside (the picture, a read back, a frame's end), a
 ;; transfer's dispatch, pages uploaded, a CLUT load that reads pages the batch writes, a CLUT load into a
 ;; row the batch reads (the ring went round), a CLUT put, a full queue, a span of 512 pages, a page sampled
-;; and written, a page reached through two buffers, a line or a primitive drawn in bands
+;; and written, a page reached through two buffers, a line or a primitive drawn in bands or page by page
 (defconstant +why-end+ 0) (defconstant +why-xfer+ 1) (defconstant +why-upload+ 2) (defconstant +why-clut+ 3)
 (defconstant +why-ring+ 4) (defconstant +why-put+ 5) (defconstant +why-full+ 6) (defconstant +why-span+ 7)
 (defconstant +why-sample+ 8) (defconstant +why-key+ 9) (defconstant +why-own+ 10)
@@ -791,18 +836,20 @@
 (defstruct (gsvk (:conc-name gv-))
   (open 0 :type u8)
   (xfer 0 :type u64) (picture 0 :type u64)                          ; pipelines
-  (sprite 0 :type u64) (triangle 0 :type u64) (line 0 :type u64)
+  (sprite 0 :type u64) (triangle 0 :type u64) (line 0 :type u64) (paged 0 :type u64)
   ;; the last primitive drawn (GSVK-DRAW): the pixels it may have written, its buffers; counts
   (dx0 0 :type u32) (dy0 0 :type u32) (dx1 0 :type u32) (dy1 0 :type u32)
   (fbp 0 :type u32) (fbw 0 :type u32) (fpsm 0 :type u8) (zbp 0 :type u32) (zpsm 0 :type u8) (zw 0 :type u8)
   (drawn 0 :type u64) (declined-draws 0 :type u64)
   (decl-tex 0 :type u64) (decl-fz 0 :type u64)  ; declined: by sampling, by FRAME and ZBUF
   (tu0 0 :type u32) (tv0 0 :type u32) (tu1 0 :type u32) (tv1 0 :type u32)  ; the texels it may sample
+  (bx0 0 :type s32) (by0 0 :type s32) (bx1 0 :type s32) (by1 0 :type s32)  ; the pixels it covers (PRIM-BOX)
   (ru0 0 :type s32) (rv0 0 :type s32) (ru1 0 :type s32) (rv1 0 :type s32)  ; their coordinates' range, gathered
   ;; the primitive's parameters, written here and copied into a block a dispatch (a primitive drawn in bands
-  ;; of rows is several dispatches of one set of them); banded 1: draw it so
+  ;; of rows is several dispatches of one set of them); banded 1: draw it so, 2: page by page (GS-PAGED-SHADER),
+;; NPAGED of them
   (sh (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (256)))
-  (banded 0 :type u8) (bands 0 :type u64)
+  (banded 0 :type u8) (bands 0 :type u64) (npaged 0 :type u64)
   (clut 0 :type u64) (clut-loads 0 :type u64)                      ; the CLUT load's pipeline; loads made
   ;; the CLUT row now (+CLUT-ROW+ to +CLUT-ROW+ + +CLUT-ROWS+ - 1); for each row of the ring, the number of the
   ;; last batch a record of which reads it (QSER: the batch being queued's)
@@ -928,8 +975,10 @@
            (setf (gv-clut v) (built "CLUT load"))
            (gsvk-batch-shader)
            (setf (gv-batch v) (built "batch"))
+           (gs-paged-shader)
+           (setf (gv-paged v) (built "paged"))
            (if (or (= (gv-xfer v) 0) (= (gv-picture v) 0) (= (gv-sprite v) 0) (= (gv-triangle v) 0) (= (gv-line v) 0)
-                   (= (gv-clut v) 0) (= (gv-batch v) 0))
+                   (= (gv-clut v) 0) (= (gv-batch v) 0) (= (gv-paged v) 0))
                -3
                (progn (setf (gv-open v) 1) 0))))))
 
@@ -1330,6 +1379,7 @@
   (declare (type u32 word dev ref))
   (gsvk-near-kind-p (gsvk-page-kind (ash word -11)) dev ref))
 (defun gsvk-bands () (gv-bands *gv*))
+(defun gsvk-paged () (gv-npaged *gv*))
 (defun gsvk-declined-sampling () (gv-decl-tex *gv*))
 (defun gsvk-declined-targets () (gv-decl-fz *gv*))
 
@@ -1461,9 +1511,11 @@
 (defun gsvk-draw (gs)
   "draw the primitive GS's abstract state holds (GS-STATE), as the reference would -> 1 drawn (or nothing
    to draw), 0 declined: a primitive that samples pages it writes, or writes FRAME and ZBUF on a page they
-   share (the reference's pixel order decides those, which parallel invocations do not keep), but a sprite
-   or a triangle where that happens only between bands of FRAME's page rows, drawn band after band. Every
-   PSM is drawn, those the GS does not name as the reference does (+PSM-NONE+)"
+   share or tests ZBUF on one by GEQUAL or GREATER (the reference's pixel order decides those, which
+   parallel invocations do not keep), but a sprite or a triangle where that happens only between bands of FRAME's page rows, drawn band
+   after band, one whose FRAME and ZBUF have one base, drawn page by page (PAGED-P), and a point (its one
+   pixel's depth, then its colour). Every PSM is drawn, those the GS does not name as the reference does
+   (+PSM-NONE+)"
   (declare (type gsm gs))
   (let* ((v *gv*) (g (gsm-gfx gs)) (n (gfx-ref g immediate count)) (top (gfx-ref g primitive topology))
          (fpsm (psm-of (gfx-ref g color-target 0 format) (gfx-ref g attachment 0 layout)))
@@ -1471,6 +1523,8 @@
          (fbp (floor (gfx-ref g attachment 0 address) 256)) (fbw (floor (gfx-ref g attachment 0 pitch) 64))
          (zbp (floor (gfx-ref g depth-attachment address) 256))
          (zte (gfx-ref g depth test)) (zw (if (and (= zte 1) (= (gfx-ref g depth write) 1)) 1 0))
+         ;; ZBUF read: written, or a test that compares (ALWAYS and NEVER read nothing that decides)
+         (zt (if (or (= zw 1) (and (= zte 1) (>= (compare-code (gfx-ref g depth compare) 1) 2))) 1 0))
          (tme (gfx-ref g texture 0 enable))
          (tpsm (psm-of (gfx-ref g texture 0 format) (gfx-ref g texture 0 layout)))
          (tbp (floor (gfx-ref g texture 0 address) 256)) (tbw (floor (gfx-ref g texture 0 pitch) 64))
@@ -1497,14 +1551,17 @@
         ;; the last primitive's pages cleared through their lists, then its own marked and listed
         (gsvk-pages-clear pages fl (gv-fpn v)) (gsvk-pages-clear zp zl (gv-zpn v)) (gsvk-pages-clear tp tl (gv-tpn v))
         (setf (gv-fpn v) (gsvk-page-mark pages fl 0 fbp fbw fpsm px0 py0 px1 py1) (gv-zpn v) 0 (gv-tpn v) 0)
-        (when (= zw 1) (setf (gv-zpn v) (gsvk-page-mark zp zl 0 zbp fbw zpsm px0 py0 px1 py1)))
+        ;; ZBUF's pages where it is read (written, or tested GEQUAL or GREATER: ZT 1) or written (ZPAGES: those it
+        ;; writes when ZW is 1)
+        (when (= zt 1) (setf (gv-zpn v) (gsvk-page-mark zp zl 0 zbp fbw zpsm px0 py0 px1 py1)))
         (when (= tme 1)
           (texel-rect g n tw th)
           (setf (gv-tpn v) (gsvk-page-mark tp tl 0 tbp tbw tpsm (gv-tu0 v) (gv-tv0 v) (gv-tu1 v) (gv-tv1 v))))
-        ;; 1 when a texture's page is one it writes, else 2 when FRAME's page is one of ZBUF's
+        ;; 1 when a texture's page is one it writes, else 2 when FRAME's page is one of ZBUF's (tested: a
+        ;; pixel's depth may be another's colour)
         (dotimes (j (gv-tpn v))
           (let ((p (aref tl j)))
-            (when (or (= (aref pages p) 1) (= (aref zp p) 1)) (setq clash 1))))
+            (when (or (= (aref pages p) 1) (and (= zw 1) (= (aref zp p) 1))) (setq clash 1))))
         (when (= clash 0)
           (dotimes (j (gv-fpn v))
             (when (= (aref zp (aref fl j)) 1) (setq clash 2))))
@@ -1513,13 +1570,20 @@
         ;; reference walks its rows, the order between them kept
         (when (and (or (= clash 1) (= clash 2))
                    (or (and (= top (gfx-code topology rectangle-list))
-                            (= (sprite-bands-safe-p g v fbp fbw fpsm zbp zpsm zw tme tbp tbw tpsm th px0 py0 px1 py1) 1))
+                            (= (sprite-bands-safe-p g v fbp fbw fpsm zbp zpsm zt tme tbp tbw tpsm th px0 py0 px1 py1) 1))
                        (and (= top (gfx-code topology triangle-list))
-                            (= (triangle-bands-safe-p g v fbp fbw fpsm zbp zpsm zw tme tbp tbw tpsm tw th
+                            (= (triangle-bands-safe-p g v fbp fbw fpsm zbp zpsm zt tme tbp tbw tpsm tw th
                                                       px0 py0 px1 py1)
                                1))))
           (setf (gv-banded v) 1)
           (setq clash 0))
+        ;; FRAME and ZBUF on their pages alone: a point (one pixel), or a sprite or triangle of one base for both,
+        ;; drawn page by page
+        (when (= clash 2)
+          (cond ((= top (gfx-code topology point-list)) (setq clash 0))
+                ((= (paged-p g v top fbp fbw fpsm zbp zpsm scx0 scy0 scx1 scy1) 1)
+                 (setf (gv-banded v) 2)
+                 (setq clash 0))))
         (unless (= clash 0)
           ;; the bands' test left a band's texels: the message names the primitive's
           (when (= tme 1) (texel-rect g n tw th))
@@ -1551,7 +1615,7 @@
       (gsvk-xfer-flush)
       ;; a line, or a primitive drawn in bands, is a dispatch of its own (or several) after the batch's; the
       ;; rest join the batch, which is drawn first when it may not take them
-      (if (or (= (gv-banded v) 1) (= top (gfx-code topology line-list)))
+      (if (or (/= (gv-banded v) 0) (= top (gfx-code topology line-list)))
           (batch-flush v +why-own+)
           (batch-admit v fbp fbw fpsm zbp zpsm zte zw tme px0 py0 px1 py1))
       (let* ((at 0) (dimx-lo 0) (dimx-hi 0))
@@ -1617,7 +1681,8 @@
 
 (defun band-pages-meet-p (v fbp fbw fpsm zbp zpsm zw tme tbp tbw tpsm px0 r px1 e)
   "1 when pixel rows R..E (columns PX0..PX1) write a page that they also sample (the texels TU0..TV1) or
-   write as both FRAME and ZBUF, where the reference's order of pixels within the rows would decide"
+   reach as both FRAME and ZBUF (ZW 1: ZBUF tested), where the reference's order of pixels within the rows
+   would decide"
   (declare (type gsvk v) (type u32 fbp fbw zbp zw tme tbp tbw) (type u8 fpsm zpsm tpsm) (type s32 px0 r px1 e))
   (let ((bp (gv-bp v)) (bz (gv-bz v)) (bt (gv-bt v)) (meet 0))
     (dotimes (p 512) (setf (aref bp p) 0 (aref bz p) 0 (aref bt p) 0))
@@ -1629,6 +1694,51 @@
                 (and (= (aref bp p) 1) (= (aref bz p) 1)))
         (setq meet 1)))
     meet))
+
+(defun prim-box (g v top scx0 scy0 scx1 scy1)
+  "the box of the pixels a sprite or a triangle covers, as draw.lisp's GS-SPRITE and GS-TRIANGLE bound them
+   within the scissor, into BX0 BY0 BX1 BY1 (ends excluded) -> 1, or 0 when it is empty"
+  (declare (type gfx g) (type gsvk v) (type u32 top) (type s32 scx0 scy0 scx1 scy1))
+  (let ((n (if (= top (gfx-code topology rectangle-list)) 2 3))
+        (x0 #x7FFFFFFF) (y0 #x7FFFFFFF) (x1 (- #x7FFFFFFF)) (y1 (- #x7FFFFFFF)))
+    (declare (type s32 x0 y0 x1 y1))
+    (dotimes (i n)
+      (setq x0 (min x0 (gfx-ref g immediate i x)) x1 (max x1 (gfx-ref g immediate i x))
+            y0 (min y0 (gfx-ref g immediate i y)) y1 (max y1 (gfx-ref g immediate i y))))
+    (if (= n 2)
+        (setf (gv-bx0 v) (max scx0 (ash (+ x0 15) -4)) (gv-bx1 v) (min (+ 1 scx1) (ash (+ x1 15) -4))
+              (gv-by0 v) (max scy0 (ash (+ y0 15) -4)) (gv-by1 v) (min (+ 1 scy1) (ash (+ y1 15) -4)))
+        (setf (gv-bx0 v) (max scx0 (ash (+ x0 15) -4)) (gv-bx1 v) (+ 1 (min scx1 (ash x1 -4)))
+              (gv-by0 v) (max scy0 (ash (+ y0 15) -4)) (gv-by1 v) (+ 1 (min scy1 (ash y1 -4)))))
+    (if (and (< (gv-bx0 v) (gv-bx1 v)) (< (gv-by0 v) (gv-by1 v))) 1 0)))
+
+(defun paged-p (g v top fbp fbw fpsm zbp zpsm scx0 scy0 scx1 scy1)
+  "1 when a sprite or a triangle whose FRAME and ZBUF share pages may be drawn page by page (GS-PAGED-SHADER):
+   one base for both (FBP and ZBP are pages' first blocks), formats of one page size (32-bit, 24-bit and the
+   PSMs the GS does not name, 64 x 32; 16-bit, 64 x 64), its pixels within the buffer's width and on fewer
+   than 512 pages, so that each page's words are its pixels' alone, the colour's and the depth's (a Z
+   format's blocks are another order of the same page's). 0 otherwise: a pixel's two words on two pages,
+   each another pixel's, where only the reference's order over the whole primitive decides"
+  (declare (type gfx g) (type gsvk v) (type u32 top fbp fbw zbp) (type u8 fpsm zpsm) (type s32 scx0 scy0 scx1 scy1))
+  (let ((ph (page-h fpsm)))
+    (if (and (or (= top (gfx-code topology rectangle-list)) (= top (gfx-code topology triangle-list)))
+             (= fbp zbp) (= ph (page-h zpsm)) (/= fpsm #x13) (/= fpsm #x14) (> fbw 0)
+             (= (prim-box g v top scx0 scy0 scx1 scy1) 1)
+             (<= (gv-bx1 v) (* 64 fbw))
+             (< (- (+ (* (floor (- (gv-by1 v) 1) ph) fbw) (ash (- (gv-bx1 v) 1) -6))
+                   (+ (* (floor (gv-by0 v) ph) fbw) (ash (gv-bx0 v) -6)))
+                512))
+        1 0)))
+
+(defun paged-dispatch (v at kind)
+  "the primitive drawn page by page over the box BX0 .. BY1 (PRIM-BOX's) -> 1"
+  (declare (type gsvk v) (type u32 at kind))
+  (let* ((ph (page-h (gv-fpsm v))) (x0 (gv-bx0 v)) (y0 (gv-by0 v)) (x1 (gv-bx1 v)) (y1 (gv-by1 v)))
+    (declare (type s32 x0 y0 x1 y1))
+    (pv! at :gd-ox x0) (pv! at :gd-oy y0) (pv! at :ps-x1 x1) (pv! at :ps-y1 y1) (pv! at :ps-kind kind)
+    (dispatch v (gv-paged v) at (+ 1 (- (ash (- x1 1) -6) (ash x0 -6))) (+ 1 (- (floor (- y1 1) ph) (floor y0 ph))))
+    (setf (gv-npaged v) (+ (gv-npaged v) 1)))
+  1)
 
 (defun sprite-bands-safe-p (g v fbp fbw fpsm zbp zpsm zw tme tbp tbw tpsm th px0 py0 px1 py1)
   "1 when the sprite's FRAME, ZBUF and texel pages meet only between bands of FRAME's page rows (rows PY0..PY1,
@@ -1758,8 +1868,10 @@
            (pv! at :pv-fv1 (f32-bits v1)) (pv! at :pv-fdx (f32-bits (float (max 1 (- x1 x0)) 1.0)))
            (pv! at :pv-fdy (f32-bits (float (max 1 (- y1 y0)) 1.0)))
            (pv! at :gd-ox px0)
-           (if (= (gv-banded v) 0)
-               (progn (pv! at :gd-oy py0) (queue v +gb-sprite+ px0 py0 px1 py1))
+           (cond
+             ((= (gv-banded v) 0) (pv! at :gd-oy py0) (queue v +gb-sprite+ px0 py0 px1 py1))
+             ((= (gv-banded v) 2) (paged-dispatch v at +gb-sprite+))
+             (t
                ;; in the bands of FRAME's page rows, top first: the reference's row order between them
                (let ((ph (page-h (gv-fpsm v))) (r py0))
                  (declare (type s32 r))
@@ -1768,7 +1880,7 @@
                      (pv! at :gd-oy r)
                      (dispatch v (gv-sprite v) at (- px1 px0) (- e r))
                      (setf (gv-bands v) (+ (gv-bands v) 1))
-                     (setq r e)))))))))
+                     (setq r e))))))))))
     ((= top (gfx-code topology triangle-list))
      (let* ((ax (gfx-ref g immediate 0 x)) (ay (gfx-ref g immediate 0 y)) (i1 1) (i2 2)
             (area (- (* (- (gfx-ref g immediate 1 x) ax) (- (gfx-ref g immediate 2 y) ay))
@@ -1789,8 +1901,10 @@
              ;; flat: the kicking vertex's colour, the last queued, before the winding's swap (GS-TRIANGLE)
              (pv! at :pv-cf (gfx-ref g immediate 2 color))
              (pv! at :gd-ox bx0)
-             (if (= (gv-banded v) 0)
-                 (progn (pv! at :gd-oy by0) (queue v +gb-triangle+ bx0 by0 (+ bx1 1) (+ by1 1)))
+             (cond
+               ((= (gv-banded v) 0) (pv! at :gd-oy by0) (queue v +gb-triangle+ bx0 by0 (+ bx1 1) (+ by1 1)))
+               ((= (gv-banded v) 2) (paged-dispatch v at +gb-triangle+))
+               (t
                  ;; in the bands of FRAME's page rows, top first, as the sprite's
                  (let ((ph (page-h (gv-fpsm v))) (r by0))
                    (declare (type s32 r))
@@ -1799,7 +1913,7 @@
                        (pv! at :gd-oy r)
                        (dispatch v (gv-triangle v) at (+ 1 (- bx1 bx0)) (+ 1 (- e r)))
                        (setf (gv-bands v) (+ (gv-bands v) 1))
-                       (setq r (+ e 1)))))))))))
+                       (setq r (+ e 1))))))))))))
     ((= top (gfx-code topology line-list))
      (let ((steps (max 1 (ash (max (abs (- (gfx-ref g immediate 1 x) (gfx-ref g immediate 0 x)))
                                    (abs (- (gfx-ref g immediate 1 y) (gfx-ref g immediate 0 y))))

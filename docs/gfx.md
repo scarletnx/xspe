@@ -342,10 +342,14 @@ has no MLE or LLE build. Each PSM a primitive names is drawn as the
 reference draws it: FRAME in a Z format or a texture format through that
 format's layout and field, and a PSM the GS does not name (FRAME's, ZBUF's,
 a texture's) as PSMCT32's words, a depth in one held to 16 bits. A primitive that samples pages it writes, or
-writes FRAME and ZBUF on a shared page, is drawn by the reference, unless
+writes FRAME and ZBUF on a shared page (or tests ZBUF there, GEQUAL or GREATER), is drawn by the reference, unless
 it is a sprite or a triangle whose pages meet only between bands of its
 frame's page rows: the device then draws it band after band, top first,
-as the reference walks its rows. The other sprites, triangles and points
+as the reference walks its rows. A sprite or a triangle whose FRAME and
+ZBUF have one base (a clear of both, often) is drawn page by page: one
+invocation a page walks that page's pixels row by row, as the reference
+walks the primitive's, since a pixel's colour and depth words are on its
+own page and no other page's pixels touch them; a point is its one pixel. The other sprites, triangles and points
 are queued and drawn in batches, one dispatch each: a batch's invocation
 for a pixel walks its primitives in the queue's order, so each pixel gets
 them in the reference's order with no barrier between them. A batch holds
