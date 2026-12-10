@@ -19,9 +19,10 @@
 ;;;;    and 20000000h (any of RAM's mirrors there, sys.ps2's EE-MAP) or in the
 ;;;;    scratchpad reads it natively (REC-MEM-READ); the registers and the
 ;;;;    other segments are the interpreter's, inside the block.
-;;;;  - Stores. A store to the scratchpad writes it natively (REC-MEM-WRITE:
-;;;;    no block runs from it, so no code changes); a store to RAM or
-;;;;    elsewhere is the interpreter's, inside the block.
+;;;;  - Stores. A store to the scratchpad or to RAM where a load reads it
+;;;;    writes it natively (REC-MEM-WRITE); a store to RAM first tests its
+;;;;    code line, and one that a block holds code of is the interpreter's,
+;;;;    as a store elsewhere is, inside the block.
 ;;;;  - The clock in a slice. The step counts each instruction in
 ;;;;    mips-retired, which the machine's clock reads in the middle of a slice
 ;;;;    (sys.ps2's EE-NOW: a timer's register, COP0's Count): before each
@@ -72,11 +73,12 @@
 ;;; there reads it natively too (the window step). The read is zero-extended,
 ;;; as the value's plans take it (:reg +LOADED-REG+).
 (define-rec-ram-read :align (:window #x70000000 #x4000) (:clear #xD0000000) (:mask #x1FFFFFF))
-;; A store to the scratchpad is written natively too (mips.lisp, DEFINE-REC-RAM-WRITE): no block runs from it
-;; (REC-PHYS: RAM only), so a store there changes no code, and the EE's bus writes it as guest memory, nothing
-;; else (mem.lisp, EE-BUS-WRITE). A store to RAM, which holds code, and to any other address is the
-;; interpreter's, inside the block.
-(define-rec-ram-write :align (:window #x70000000 #x4000))
+;; A store is written natively where a load is read (mips.lisp, DEFINE-REC-RAM-WRITE): the EE's bus writes RAM
+;; and the scratchpad as guest memory, nothing else but RAM's code lines (mem.lisp, EE-BUS-WRITE, CODE-WRITE).
+;; No block runs from the scratchpad (REC-PHYS: RAM only), so a store there changes no code; a store to RAM
+;; tests the line it writes (the code step: a line a block holds code of goes the interpreter's way, which drops
+;; the blocks). Any other address is the interpreter's, inside the block.
+(define-rec-ram-write :align (:window #x70000000 #x4000) (:clear #xD0000000) (:mask #x1FFFFFF) (:code :sys.ps2))
 
 ;;; ---- the step entry ----------------------------------------------------------------------------------
 
