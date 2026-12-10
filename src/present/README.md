@@ -260,8 +260,11 @@ A batch holds only primitives whose pixels own their words (the pages it
 reaches through FRAME and ZBUF are reached through one buffer each, and no
 page it samples is written in it); the next one that does not fit, a line,
 a primitive drawn in bands, and every other command on the memory (a
-transfer, an upload, a CLUT load, a read back, the picture, a frame's end)
-draw the batch first.
+transfer, an upload, a CLUT put, a read back, the picture, a frame's end)
+draw the batch first. A CLUT load makes the next row of a ring of CLUT rows
+and each queued primitive reads its own row, so a load draws the batch
+first only when the batch writes a page the load reads, or reads the row
+the load makes.
 
 Why not Vulkan's own rasterization: its coverage (pixel centres, its edge
 arithmetic), its attribute interpolation and its blending (no 5-bit

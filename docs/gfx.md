@@ -347,4 +347,7 @@ only primitives whose pixels own their words (the pages it reaches through
 FRAME and ZBUF are reached through one buffer each, spanning fewer than 512
 pages; no page it samples is written in it); a primitive that breaks this,
 a line, a banded primitive, a full queue and every other command on the
-memory draw it first.
+memory draw it first, but a CLUT load: each load makes the next row of a
+ring of 1024 CLUT rows, and each queued primitive reads the row that was
+the CLUT when it was queued, so a load draws the batch first only when the
+batch writes a page the load reads, or reads the row the load makes.
