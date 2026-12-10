@@ -26,4 +26,4 @@ self-modifying loop: state E2BCEAEA86A98CB8, pc 00902020, ran 6000, exc 0: same,
 address error in the slot of a branch not taken: state 55256A02FE7A18C8, pc 00903008, ran 3, exc 5: same, entered 1 times, 0 through links
 address error in the slot of a branch taken: state AC17AE00F3048766, pc 00903108, ran 3, exc 5: same, entered 1 times, 0 through links
 a loop rewritten from another line: state 59689E0722580196, pc 00904108, ran 6000, exc 0: same, entered 1798 times, 0 through links
-blocks 2783; instructions native 12091, interpreted 2052 (through the step that decodes 0); branches 2783 (native slots 2544), lines dropped 1479, cells emptied for a dropped block 1452
+blocks 2783; instructions native 12091, interpreted 2052 (through the step that decodes 0), interpreter calls run 43755; branches 2783 (native slots 2544), lines dropped 1479, cells emptied for a dropped block 1452

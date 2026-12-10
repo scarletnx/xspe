@@ -1247,15 +1247,24 @@
 ;;;   :align          the address is a multiple of the access's size
 ;;;   (:mask M)       the offset in guest memory is the address AND M (RAM's mirrors folded)
 ;;;   (:in LO HI)     that offset is in [LO, HI)
+;;;   (:window B S)   an address in [B, B + S) is another memory the map holds at that same offset in guest memory
+;;;                   (the PS2's scratchpad): read there, past the steps after this one
 (defmacro define-rec-ram-read (&rest steps)
   `(defun rec-mem-read (n)
      "the N-bit load at the address in the kept register: RAM's, by the memory map's steps (mips.lisp), else
       the interpreter's way"
      (declare (type u32 n))
-     (let ((k0 (aref *rec-kept* 0)) (k1 (rec-temp)))
-       (declare (type u8 k0 k1))
+     (let ((k0 (aref *rec-kept* 0)) (k1 (rec-temp)) (windows 0) (past 0))
+       (declare (type u8 k0 k1) (type u32 windows past) (ignorable windows past))
        ,@(loop for st in steps
-               append (cond ((eq st :align)
+               append (cond ((and (consp st) (eq (car st) :window))
+                             ;; k1 = the address - B; below S: the window, its offset in guest memory the address
+                             `((rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
+                               (rec-x86 (rec-form sub.r/m32.imm32) 0 k1 0 ,(second st))
+                               (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
+                               (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+                               (setq windows *rec-pos*)))
+                            ((eq st :align)
                              '((when (> n 8)
                                  (rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 (- (ash n -3) 1))
                                  (rec-out (rec-form jne.rel32)))))
@@ -1274,6 +1283,14 @@
                                (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
                                (rec-out (rec-form jae.rel32))))
                             (t (error "define-rec-ram-read: no step ~S" st))))
+       ,@(when (find-if (lambda (st) (and (consp st) (eq (car st) :window))) steps)
+           (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
+             (error "define-rec-ram-read: one (:window B S) step at most"))
+           '((rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+             (setq past *rec-pos*)
+             (rec-patch-rel32 windows)
+             (rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
+             (rec-patch-rel32 past)))
        (case n
          (8 (rec-x86-mem (rec-form movzx.r32.r/m8) k0 k1 0 0))
          (16 (rec-x86-mem (rec-form movzx.r32.r/m16) k0 k1 0 0))
@@ -1335,7 +1352,8 @@
 ;;; model whose step keeps no record of what an instruction wrote (MIPS-INSN-STEP: no load delay, no delay-slot
 ;;; record, no 64-bit pc).
 
-(declaim (type u64 *rec-decoding-steps*))
+(declaim (type u64 *rec-decoding-steps* *rec-calls-run*))
+(defparameter *rec-calls-run* 0 "interpreter calls blocks made at run time (a machine's BODY counts them)")
 (defparameter *rec-decoding-steps* 0 "interpreter calls translated to the step that decodes, not to an own entry (above)")
 
 (defmacro define-mips-rec-steps (m entry body &key (prefix "REC-STEP") (pos t))

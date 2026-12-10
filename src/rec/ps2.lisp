@@ -16,9 +16,9 @@
 ;;;;    may hold it before the next block runs (REC-CODE-CHECK), and a block
 ;;;;    that stores into one leaves.
 ;;;;  - Loads. A load whose address is in RAM through the segments 00000000h
-;;;;    and 20000000h (any of RAM's mirrors there, sys.ps2's EE-MAP) reads it
-;;;;    natively (REC-MEM-READ); the scratchpad, the registers, the other
-;;;;    segments are the interpreter's, inside the block.
+;;;;    and 20000000h (any of RAM's mirrors there, sys.ps2's EE-MAP) or in the
+;;;;    scratchpad reads it natively (REC-MEM-READ); the registers and the
+;;;;    other segments are the interpreter's, inside the block.
 ;;;;  - The clock in a slice. The step counts each instruction in
 ;;;;    mips-retired, which the machine's clock reads in the middle of a slice
 ;;;;    (sys.ps2's EE-NOW: a timer's register, COP0's Count): before each
@@ -64,9 +64,11 @@
 ;;; the segments 00000000h and 20000000h (bits 31, 30 and 28 clear) is RAM,
 ;;; mirrored every 32 MiB, at guest memory's host address + the address AND
 ;;; 1FFFFFFh (REC-X86-MEM's operand), its bytes in the guest's order, which
-;;; is the host's (little-endian). The read is zero-extended, as the value's
-;;; plans take it (:reg +LOADED-REG+).
-(define-rec-ram-read :align (:clear #xD0000000) (:mask #x1FFFFFF))
+;;; is the host's (little-endian). The scratchpad, 16 KiB at 70000000h, is
+;;; held in guest memory at that same address (mem.lisp, +SPR-FLAT+): a load
+;;; there reads it natively too (the window step). The read is zero-extended,
+;;; as the value's plans take it (:reg +LOADED-REG+).
+(define-rec-ram-read :align (:window #x70000000 #x4000) (:clear #xD0000000) (:mask #x1FFFFFF))
 
 ;;; ---- the step entry ----------------------------------------------------------------------------------
 
@@ -87,6 +89,7 @@
   `(let ((pc (isa.mips::mips-pc cpu)))
      (declare (type u32 pc))
      (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+     (setq *rec-calls-run* (+ *rec-calls-run* 1))
      ,form
      (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
          ;; a store into translated code (the next instruction may be new)
@@ -136,7 +139,8 @@
   "the recompiler's counts, after the run's summary"
   (rec-say-blocks) (rec-say-mips-code)
   (host-write-string "; ") (rec-say-chains)
-  (host-write-string "), stepped ") (host-write-udec (- sys.ps2::*ee-insns* (rec-ran)))
+  (host-write-string "), interpreter calls ") (host-write-udec *rec-calls-run*)
+  (host-write-string ", stepped ") (host-write-udec (- sys.ps2::*ee-insns* (rec-ran)))
   (host-write-string " (a block too long for the slice's rest ") (host-write-udec *rec-fit-steps*)
   (host-write-string ")")
   (host-newline)
