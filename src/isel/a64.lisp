@@ -444,11 +444,12 @@
           (t x)))
 
   (defun a64-leaf-p (expr kind leaves)
-    "a register operand: a guest register or a word of the guest's state, or a constant (loaded: MOVZ and MOVKs);
+    "a register operand: a guest register, a word of the guest's state or a float register's 64 bits (a GPR holds
+     them: loads, stores and moves of floats need no float unit), or a constant (loaded: MOVZ and MOVKs);
      an immediate: a constant that fits it"
     (declare (ignore leaves))
     (cond ((eq kind :i64)
-           (or (and (consp expr) (member (car expr) '(:reg :slot)))
+           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr)))
                (and (static-p expr)
                     (multiple-value-bind (lo hi) (const-range expr)
                       (and lo (>= lo (- (ash 1 63))) (< hi (ash 1 64)))))))
