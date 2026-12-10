@@ -167,6 +167,12 @@ ok RSQRT then WAITQ: the cycles waited
 ok MTIR of an FMAC result's lane z, then y: the cycles waited
 ok Q 7 cycles late after a stall: MULQ 2, then 4 pairs after the DIV
 ok a branch whose pair waits: the new VI
+ok a write to another VF between: the read of the SUB's still waits
+ok the upper and the lower read a pending VF each: the later lane
+ok DIV of an FMAC result's ft lane y, then z: the cycles waited
+ok MR32 of an FMAC result, dest w, z, x: the cycles waited
+ok a pair written again: its new read waits
+ok a read of the last program's last FMAC result: no wait
 ok unpack v4-32
 ok unpack v2-16 signed
 ok unpack s-8 unsigned

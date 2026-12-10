@@ -512,40 +512,73 @@
       (4 (logior (ash d -1) (logand (ash d 3) 8)))
       (t 0))))
 
-(defun vu-lanes-ready (cpu r mask now)
-  "NOW, or the cycle VF R's lanes of MASK are written when later"
-  (declare (type vu cpu) (type (unsigned-byte 32) r mask) (type (unsigned-byte 64) now))
-  (let ((n now))
-    (declare (type (unsigned-byte 64) n))
-    (unless (= r 0)
-      (dotimes (l 4)
-        (when (logbitp (- 3 l) mask)
-          (setq n (max n (aref (vu-vf-ready cpu) (+ (* 4 r) l)))))))
-    n))
+;; a pair's stalls word, worked out when the decode cache takes the pair (VU-DECODE-PAIR) so that a run of it
+;; needs no pipe word nor field: its VF reads and writes through the FMAC pipe, each 9 bits (the lanes, x at
+;; bit 3, in bits 3-0, the VF in 8-4; 0 for none, VF0's or no lanes): bits 8-0 the upper's fs, 17-9 its
+;; ft, 26-18 the lower's fs, 35-27 its ft; 44-36 the upper's write, 53-45 the lower's; bit 54 FDIV
+(defun vu-access (r mask)
+  "a read or write of VF R's lanes MASK, 9 bits of a stalls word"
+  (declare (type (unsigned-byte 32) r mask))
+  (if (or (= r 0) (= mask 0)) 0 (logior mask (ash r 4))))
 
-(defun vu-word-ready (cpu e w now)
-  "NOW after the stalls of word W, of pipe word E"
-  (declare (type vu cpu) (type (unsigned-byte 32) e w) (type (unsigned-byte 64) now))
-  (let ((n (vu-lanes-ready cpu (ldb (byte 5 16) w) (vu-lane-mask (ldb (byte 8 8) e) w)
-                           (vu-lanes-ready cpu (ldb (byte 5 11) w) (vu-lane-mask (ldb (byte 8 0) e) w) now))))
-    (declare (type (unsigned-byte 64) n))
-    (if (and (logbitp 26 e) (= (vu-q-pending cpu) 1)) (max n (vu-q-ready cpu)) n)))
+(defun vu-word-written-access (e w)
+  "word W's write through the FMAC pipe (pipe word E) as a VU-ACCESS"
+  (declare (type (unsigned-byte 32) e w))
+  (vu-access (case (ldb (byte 2 24) e) (1 (ldb (byte 5 6) w)) (2 (ldb (byte 5 16) w)) (t 0))
+             (vu-lane-mask (ldb (byte 8 16) e) w)))
 
-(defun vu-word-written (cpu e w at)
-  "word W's VF write through the FMAC pipe (pipe word E), readable from cycle AT"
-  (declare (type vu cpu) (type (unsigned-byte 32) e w) (type (unsigned-byte 64) at))
-  (let ((r (case (ldb (byte 2 24) e) (1 (ldb (byte 5 6) w)) (2 (ldb (byte 5 16) w)) (t 0)))
-        (mask (vu-lane-mask (ldb (byte 8 16) e) w)))
-    (declare (type (unsigned-byte 32) r mask))
-    (unless (= r 0)
-      (dotimes (l 4)
-        (when (logbitp (- 3 l) mask)
-          (setf (aref (vu-vf-ready cpu) (+ (* 4 r) l)) at)))))
+(defun vu-pair-stalls (ue le upper lower)
+  "the stalls word of the pair UPPER, LOWER, of pipe words UE, LE"
+  (declare (type (unsigned-byte 32) ue le upper lower))
+  (logior (vu-access (ldb (byte 5 11) upper) (vu-lane-mask (ldb (byte 8 0) ue) upper))
+          (ash (vu-access (ldb (byte 5 16) upper) (vu-lane-mask (ldb (byte 8 8) ue) upper)) 9)
+          (ash (vu-access (ldb (byte 5 11) lower) (vu-lane-mask (ldb (byte 8 0) le) lower)) 18)
+          (ash (vu-access (ldb (byte 5 16) lower) (vu-lane-mask (ldb (byte 8 8) le) lower)) 27)
+          (ash (vu-word-written-access ue upper) 36)
+          (ash (vu-word-written-access le lower) 45)
+          (ash (b2i (or (logbitp 26 ue) (logbitp 26 le))) 54)))
+
+;; N <- the cycle the lanes of the access at bit POS of stalls word S are readable at, when later
+(defmacro vu-read-ready (s pos n)
+  `(let ((x (ldb (byte 9 ,pos) ,s)))
+     (declare (type (unsigned-byte 32) x))
+     (unless (= x 0)
+       (let ((b (* 4 (ash x -4))))
+         (declare (type (unsigned-byte 32) b))
+         ,@(loop for l below 4
+                 collect `(when (logbitp ,(- 3 l) x) (setq ,n (max ,n (aref (vu-vf-ready cpu) (+ b ,l))))))))))
+
+;; the lanes of the write at bit POS of stalls word S readable from cycle AT
+(defmacro vu-write-ready (s pos at)
+  `(let ((x (ldb (byte 9 ,pos) ,s)))
+     (declare (type (unsigned-byte 32) x))
+     (unless (= x 0)
+       (let ((b (* 4 (ash x -4))))
+         (declare (type (unsigned-byte 32) b))
+         ,@(loop for l below 4
+                 collect `(when (logbitp ,(- 3 l) x) (setf (aref (vu-vf-ready cpu) (+ b ,l)) ,at)))))))
+
+(defun vu-pair-ready (cpu s cyc)
+  "CYC, or the cycle the pair of stalls word S can issue at when it waits"
+  (declare (type vu cpu) (type (unsigned-byte 64) s cyc))
+  (let ((n cyc))
+    (declare (type (unsigned-byte 64) n))
+    ;; no lane written later than CYC: none to wait for
+    (when (and (> (vu-vf-ready-max cpu) cyc) (/= (ldb (byte 36 0) s) 0))
+      (vu-read-ready s 0 n) (vu-read-ready s 9 n) (vu-read-ready s 18 n) (vu-read-ready s 27 n))
+    (if (and (logbitp 54 s) (= (vu-q-pending cpu) 1)) (max n (vu-q-ready cpu)) n)))
+
+(defun vu-pair-written (cpu s at)
+  "the pair of stalls word S's VF writes through the FMAC pipe, readable from cycle AT"
+  (declare (type vu cpu) (type (unsigned-byte 64) s at))
+  (unless (= (ldb (byte 18 36) s) 0)
+    (vu-write-ready s 36 at) (vu-write-ready s 45 at)
+    (setf (vu-vf-ready-max cpu) (max (vu-vf-ready-max cpu) at)))
   nil)
 
 ;;; ---- the pair, the program --------------------------------------------------------------------
 
-;; the decode cache: a pair's decoders' indices and pipe words, kept for its address with the words they
+;; the decode cache: a pair's decoders' indices and stalls word, kept for its address with the words they
 ;; came from. A pair whose words are not the entry's is decoded again, so any write to micro memory (a
 ;; VIF's MPG, the EE's stores, a test's) is seen at the pair's next run, with no hook on the writes.
 (defun vu-decode-pair (cpu k w)
@@ -558,7 +591,8 @@
          (ix (logior (+ ui 1) (ash (+ li 1) 8) #x10000)))
     (declare (type (signed-byte 32) ui li) (type (unsigned-byte 32) ix))
     (setf (aref (vu-dc-words cpu) k) w (aref (vu-dc-ix cpu) k) ix
-          (aref (vu-dc-pipe cpu) k) (logior (vu-pipe-of *vu-upper-pipe* ui) (ash (vu-pipe-of *vu-lower-pipe* li) 32))
+          (aref (vu-dc-stalls cpu) k) (vu-pair-stalls (vu-pipe-of *vu-upper-pipe* ui) (vu-pipe-of *vu-lower-pipe* li)
+                                                       upper (ldb (byte 32 0) w))
           (vu-dc-misses cpu) (wrap 64 (+ (vu-dc-misses cpu) 1)))
     ix))
 
@@ -573,15 +607,13 @@
          (w (logior lower (ash upper 32)))
          (ix (let ((e (aref (vu-dc-ix cpu) k)))
                (if (and (logbitp 16 e) (= (aref (vu-dc-words cpu) k) w)) e (vu-decode-pair cpu k w))))
-         (pw (aref (vu-dc-pipe cpu) k))
-         (ue (ldb (byte 32 0) pw))
-         (le (ldb (byte 32 32) pw))
+         (s (aref (vu-dc-stalls cpu) k))
          (cyc (vu-cycle cpu))
          ;; the pair issues at NOW, the cycle after the last pair's unless it waits (the pipeline's header)
-         (now (vu-word-ready cpu le lower (vu-word-ready cpu ue upper cyc)))
+         (now (vu-pair-ready cpu s cyc))
          (gone (+ (- now cyc) 1))
          (end 0))
-    (declare (type (unsigned-byte 64) cyc now gone w pw) (type (unsigned-byte 32) k ix ue le))
+    (declare (type (unsigned-byte 64) cyc now gone w s) (type (unsigned-byte 32) k ix))
     ;; the flags ring holds the flags after each cycle, at its cycle's slot (mod 4): the cycles it waited
     ;; get the last pair's; this pair reads those of 4 cycles before
     (let ((c (if (> (- now cyc) 4) (- now 4) cyc)))
@@ -618,8 +650,7 @@
     (let ((k (logand now 3)))
       (setf (aref (vu-mac-hist cpu) k) (vu-mac cpu) (aref (vu-status-hist cpu) k) (vu-status cpu)
             (aref (vu-clip-hist cpu) k) (vu-clip cpu)))
-    (vu-word-written cpu ue upper (+ now 4))
-    (vu-word-written cpu le lower (+ now 4))
+    (vu-pair-written cpu s (+ now 4))
     (setf (vu-cycle cpu) (+ now 1))
     (setf (vu-steps cpu) (wrap 64 (+ (vu-steps cpu) 1)))
     ;; E: the next pair is the last; a branch taken here jumps after the next pair

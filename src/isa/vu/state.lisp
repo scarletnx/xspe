@@ -51,6 +51,8 @@
   (cycle 0 :type (unsigned-byte 64))
   (vf-ready (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (128)))
+  ;; the latest of VF-READY (the last FMAC write's): a pair issuing at it or after reads every lane ready
+  (vf-ready-max 0 :type (unsigned-byte 64))
   ;; the MAC, status and clip flags after each of the last 4 cycles (at the cycle's slot, mod 4), and those
   ;; of 4 cycles back, which FM*, FS* and FC* read
   (mac-hist (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
@@ -64,12 +66,12 @@
   (stalls 0 :type (unsigned-byte 64))   ; the cycles pairs waited, all programs
   ;; the decode cache (micro.lisp's VU-STEP), one entry for each pair of micro memory (16 KiB at most): the
   ;; words it was decoded from (lower | upper << 32), the decoders' indices (bits 7-0 the upper's + 1, 15-8
-  ;; the lower's + 1, bit 16 the entry filled) and the pipe words (upper | lower << 32)
+  ;; the lower's + 1, bit 16 the entry filled) and the pair's stalls word (micro.lisp's VU-PAIR-STALLS)
   (dc-words (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (2048)))
   (dc-ix (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (2048)))
-  (dc-pipe (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
+  (dc-stalls (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (2048)))
   (dc-misses 0 :type (unsigned-byte 64)))   ; the pairs decoded: entries filled or changed
 

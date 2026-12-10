@@ -343,6 +343,44 @@
 (vu-run *u* 0)
 (check "a branch whose pair waits: the new VI" (vis 1 2) '(5 1))
 
+;; the stalls word each pair keeps in the decode cache (micro.lisp's VU-PAIR-STALLS), and its fast path (no
+;; lane written later than the cycle): each of these waits where a wrong word or a skipped read would not
+(defconstant +uadd20+ (uw :dest 15 :ft 11 :fs 10 :fd 20 :op #x28))     ; vf20 = vf10 + vf11
+(check "a write to another VF between: the read of the SUB's still waits"
+       (run-stalls (list (list +lnop+ +usub12+) (list +lnop+ +uadd20+) (list +lnop+ (uw-add13 8))
+                         (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
+       2)
+;; the upper's read waits 2 (to cycle 4), the lower's 3 (to 5), and the other way round: the later wins
+(check "the upper and the lower read a pending VF each: the later lane"
+       (list (run-stalls (list (list +lnop+ +usub12+) (list (lw-lq 15 15 0 5) (uw))
+                               (list (lw-sq 15 15 0 6) (uw-add13 12)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw))))
+             (run-stalls (list (list (lw-lq 15 15 0 5) (uw)) (list +lnop+ +usub12+)
+                               (list (lw-sq 15 15 0 6) (uw-add13 12)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw)))))
+       '(3 3))
+;; DIV's ft.ftf (the lower's ft field): vf12.y waits 3, vf12.z not
+(check "DIV of an FMAC result's ft lane y, then z: the cycles waited"
+       (loop for ftf in '(1 2)
+             collect (run-stalls (list (list +lnop+ +usub12+) (list (lw-div 1 0 12 ftf) (uw :e 1)) (list +lnop+ (uw))
+                                       (list +lwaitq+ (uw)))))
+       '(3 0))
+;; MR32 reads the lane after each dest lane: w reads x (waits 3), z reads w (none), x reads y (3)
+(defun lw-mr32 (dest ft fs) (logior (lo40 #x3D 12) (ash dest 21) (ash ft 16) (ash fs 11)))
+(check "MR32 of an FMAC result, dest w, z, x: the cycles waited"
+       (loop for dest in '(1 2 8)
+             collect (run-stalls (list (list +lnop+ +usub12+) (list (lw-mr32 dest 16 12) (uw :e 1)) (list +lnop+ (uw)))))
+       '(3 0 3))
+;; a pair written again in micro memory takes its new reads: vf12.w (none), then vf12.x (3)
+(check "a pair written again: its new read waits"
+       (loop for dest in '(1 8)
+             collect (run-stalls (list (list +lnop+ +usub12+) (list +lnop+ (uw-add13 dest)) (list +lnop+ (uw :e 1))
+                                       (list +lnop+ (uw)))))
+       '(0 3))
+;; the pipes run out between programs: the SUB in the last pair, its vf12.x read first in the next
+(check "a read of the last program's last FMAC result: no wait"
+       (+ (run-stalls (list (list +lnop+ (uw :e 1)) (list +lnop+ +usub12+)))
+          (run-stalls (list (list +lnop+ (uw-add13 8)) (list +lnop+ (uw :e 1)) (list +lnop+ (uw)))))
+       0)
+
 ;;; ---- the VIF -------------------------------------------------------------------------------
 
 (defvar *v* (make-vif :id 1))
