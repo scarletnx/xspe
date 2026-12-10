@@ -386,9 +386,9 @@
 (defun rec-emit-link (n cost)
   "a linked block's normal end, its pc stored: N added to the chain's total and COST taken from what is left;
    then straight on to the block its cell names when there is one, the guest's pc is its and its length fits
-   in what is left; else return, the cell recorded for the run loop"
+   in what is left; else return, the cell recorded for the run loop. One cell per block: the per-instance cells
+   (*REC-CELL-PER-INST*, the SPU's map) are x86-64's alone"
   (declare (type u32 n cost))
-  (when (= *rec-cell-per-inst* 1) (error "rec-emit-link: no per-instance cells on A64 (the SPU's map links none here)"))
   (rec-a64 (a64w ldr-64-uimm :rt 15 :rn +a64-zr+ :imm12 12))                 ; x15: the chain record
   (rec-a64-record-add 0 n 0)                                                  ; total += n
   (rec-a64-record-add 4 cost 1)                                               ; left -= its cost
