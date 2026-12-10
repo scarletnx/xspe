@@ -3399,6 +3399,26 @@ uint32_t CTIL_N(host_vkp_get)(uint32_t offset, uint32_t bytes)
 	return v;
 }
 
+/* the 64-bit FNV-1a of PIXELS RGBA8 pixels at P, each pixel's R G B taken as one word R << 16 | G << 8 | B (alpha
+   left out): the PS2's picture hash, the CPU's (src/sys/ps2/present.lisp) */
+static uint64_t hash_rgb(const uint8_t *p, uint32_t pixels)
+{
+	uint64_t h = 0xCBF29CE484222325ull;
+	uint32_t i;
+	for (i = 0; i < pixels; i++, p += 4)
+		h = (h ^ ((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2])) * 0x100000001B3ull;
+	return h;
+}
+
+/* the hash of PIXELS RGBA8 pixels of the write-back buffer at OFFSET (hash_rgb; after host_vkp_wait), 0 when they
+   do not fit: one call for a picture instead of a host_vkp_get a pixel */
+uint64_t CTIL_N(host_vkp_hash_rgb)(uint32_t offset, uint32_t pixels)
+{
+	if ((uint64_t)offset + (uint64_t)pixels * 4 > WRITEBACK_SIZE)
+		return 0;
+	return hash_rgb(P.wb_ptr + offset, pixels);
+}
+
 /* ---- the rasterizers' memory ---------------------------------------------------------------------
    A GPU that keeps its frame buffer and textures in one memory of its own (the PS1's VRAM) is
    drawn by compute shaders (src/present/raster.lisp) into a storage image of that memory, R16_UINT
