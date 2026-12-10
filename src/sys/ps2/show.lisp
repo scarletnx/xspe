@@ -13,7 +13,7 @@
 ;;;; what it draws. The primitives are drawn there (GSVK-DRAW, with this
 ;;;; build's float semantics: HLE, docs/gfx.md), and their pages marked newer
 ;;;; there (*GS-OLDER*: the machine's copy is behind); a primitive the device
-;;;; declines (it samples pages it writes, or writes FRAME and ZBUF on a
+;;;; declines (it samples a texel it wrote, or writes FRAME and ZBUF on a
 ;;;; shared page) is drawn by the reference after those pages come back. A
 ;;;; host to local transfer the device takes goes there alone: the pages
 ;;;; newer here go up first (or each side would hold half of a page), its
@@ -401,7 +401,8 @@
        " a CLUT load into a row they read, " (udec (gsvk:gsvk-batch-why 5)) " a CLUT put, "
        (udec (gsvk:gsvk-batch-why 6)) " a full queue, " (udec (gsvk:gsvk-batch-why 7)) " a span of 512 pages, "
        (udec (gsvk:gsvk-batch-why 8)) " a page sampled and written, " (udec (gsvk:gsvk-batch-why 9))
-       " a page reached through two buffers, " (udec (gsvk:gsvk-batch-why 10)) " a line or a primitive in bands or page by page")
+       " a page reached through two buffers, " (udec (gsvk:gsvk-batch-why 10)) " a line or a primitive in bands or page by page, "
+       (udec (gsvk:gsvk-batch-why 11)) " a copy of pages a primitive samples and writes")
   (say 0 "run: gs transfers dispatched before: " (udec (gsvk:gsvk-xfer-why 0)) " a transfer that may write bits another one writes, "
        (udec (gsvk:gsvk-xfer-why 1)) " no room, " (udec (gsvk:gsvk-xfer-why 2)) " a CLUT load of their pages, "
        (udec (gsvk:gsvk-xfer-why 3)) " a batch or another command")

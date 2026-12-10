@@ -1,5 +1,4 @@
 check 0: within the HLE bounds
-gsvk: a primitive samples pages it writes (the reference draws such ones; this one said once): pixels 501,173 to 529,207, FRAME block 0 width 10 psm 01, ZBUF block 4096 psm 3A written 1, texture block 2048 width 4 psm 24 texels 0,1 to 63,42
 check 1: within the HLE bounds
 check 2: within the HLE bounds
 check 3: within the HLE bounds
@@ -16,4 +15,4 @@ near words:
   kind 2 00010000 against 00010002: far
   kind 3 0001FFFF against 0002FFFE: near
   kind 3 00030000 against 00010000: far
-drawn there 876, in bands 198, declined 8
+drawn there 884, in bands 198, declined 0

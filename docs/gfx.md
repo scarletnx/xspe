@@ -349,7 +349,19 @@ as the reference walks its rows. A sprite or a triangle whose FRAME and
 ZBUF have one base (a clear of both, often) is drawn page by page: one
 invocation a page walks that page's pixels row by row, as the reference
 walks the primitive's, since a pixel's colour and depth words are on its
-own page and no other page's pixels touch them; a point is its one pixel. The other sprites, triangles and points
+own page and no other page's pixels touch them; a point is its one pixel.
+A primitive that samples pages it writes is drawn by the device where the
+reference's order (each pixel reads its texels before it writes, the
+pixels row by row) gives what parallel invocations give: the bits it
+samples are none it writes (PSMT8H of a frame whose alpha FBMSK keeps:
+the frame's write changes only the bits it may), or its texture is its
+own frame buffer and no pixel samples a texel a pixel before it wrote
+(the texels from a copy of the sampled pages made before it, rows 2048
+on of the memory, opened 4096 rows high). A sprite's texel column hangs
+on its pixel's column alone and its row on its row, so one pass over
+each decides; a triangle's offset from texel to pixel is bounded by its
+vertices. A primitive that reads a texel one of its earlier pixels wrote
+stays with the reference: only a walk in its order gives that. The other sprites, triangles and points
 are queued and drawn in batches, one dispatch each: a batch's invocation
 for a pixel walks its primitives in the queue's order, so each pixel gets
 them in the reference's order with no barrier between them. A batch holds

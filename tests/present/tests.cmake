@@ -354,6 +354,17 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${present_t}/gsshare.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsshare -DVALIDATE=ON
             -P ${present_t}/gpu.cmake)
     set_tests_properties(present_gsshare PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # primitives that sample pages they write (gsfeed.lisp): a scaled sprite of its own buffer, a PSMT8H texture
+    # of its frame's alpha, triangles and sprites copying from their own buffer, random ones moved a few pixels;
+    # the texels as they are or from a copy where the reference's order allows it; the memory equal to the
+    # reference's
+    add_test(NAME present_gsfeed
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_GSVK};${present_t}/gsfeed.lisp"
+            -DEXPECTED=${present_t}/gsfeed.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsfeed -DVALIDATE=ON
+            -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_gsfeed PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # a transfer's words into the upload buffer in one copy (gsspan.lisp): HOST-VKP-PUT-SPAN64's words low half
     # first, nothing past its span; 24-bit transfers across frame ends (a pixel's bits held) and across the upload
     # buffer's chunks of 32 MB; the memory equal to the reference's. Opened with mode 16: the buffer in device

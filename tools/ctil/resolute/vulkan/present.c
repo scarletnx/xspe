@@ -146,7 +146,7 @@ struct target {
 	uint32_t extent, layers, levels, flags;  /* textures: depth (3D), layers, levels, host_vkp_texture flags */
 };
 
-#define RASTER_PIPES 8 /* the rasterizers' compute pipelines kept (raster.lisp makes 4) */
+#define RASTER_PIPES 16 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsvk.lisp 9) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
