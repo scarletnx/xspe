@@ -323,7 +323,10 @@ except for a primitive that samples texels it draws itself
 is kept on Vulkan (src/isel/gsvk.lisp, the PS2's `--gs`): its transfers are
 unpacked there, its CLUT loads made there and its picture made there, each
 word as the reference writes it, and its primitives drawn there by compute shaders that repeat
-the reference's steps. In an HLE build its float steps are the GPU's own
+the reference's steps. The picture's hash (`--frame-hashes`) is the device layer's FNV-1a of a
+copy the frame makes at its end, taken when the device has run that frame (two frames are in
+flight, so its line comes a picture or two later, in order), with no wait of its own; `--gs
+check` and the summary's last picture hash read theirs back at once. In an HLE build its float steps are the GPU's own
 floats, OpFDiv's 2.5 ULP included (the maintainer's choice):
 on lavapipe, whose floats are IEEE's, the device's memory equals the
 reference's; on RADV a few words a thousand primitives land a float step

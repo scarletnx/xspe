@@ -10,7 +10,9 @@
 ;;;; machine alone (its tests) shows nothing. With the GS's local memory on
 ;;;; the GPU (show.lisp, --gs gpu) the picture is made there: *PIC-CPU* 0
 ;;;; leaves the CPU's out, and its hash is the GPU picture's, read back only
-;;;; when asked (--frame-hashes, the run's summary).
+;;;; when asked (--frame-hashes, the run's summary); --frame-hashes's lines
+;;;; then come once the device has run the picture's frame (show.lisp), in
+;;;; the pictures' order.
 
 (in-package :sys.ps2)
 
@@ -32,11 +34,16 @@
   "show the last picture: nothing without a presenter"
   nil)
 
+(defun pic-say-of (n w h hash)
+  "--frame-hashes: picture N's size W x H and HASH"
+  (declare (type (unsigned-byte 32) n w h) (type (unsigned-byte 64) hash))
+  (when (= *pic-log* 1)
+    (say 0 "frame " (udec n) " " (udec w) "x" (udec h) " hash " (hex hash 16)))
+  nil)
+
 (defun pic-say ()
   "--frame-hashes: the last picture's size and hash"
-  (when (= *pic-log* 1)
-    (say 0 "frame " (udec *pictures*) " " (udec *pic-w*) "x" (udec *pic-h*) " hash " (hex *pic-hash* 16)))
-  nil)
+  (pic-say-of *pictures* *pic-w* *pic-h* *pic-hash*))
 
 (defun pic-key ()
   "what the picture depends on, folded: drawn pixels, transfers, the display registers"

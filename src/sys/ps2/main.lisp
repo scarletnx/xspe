@@ -36,7 +36,9 @@
 ;; and IOP HLE, the devices; RAM in guest memory
 (define-state :packages (:sys.ps2)
               ;; the recompiler's code lines (mem.lisp), not the machine's
-              :except (sys.ps2::*code-lines* sys.ps2::*code-dirty* sys.ps2::*code-ndirty* sys.ps2::*code-overflow*))
+              :except (sys.ps2::*code-lines* sys.ps2::*code-dirty* sys.ps2::*code-ndirty* sys.ps2::*code-overflow*
+                       ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
+                       sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 2) *kern-log* (wrap 32 *opt-log*)
@@ -160,6 +162,8 @@
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (let ((g sys.ps2::*gsm*))
+    ;; --frame-hashes: the pictures whose hashes the device makes after their frames, said before the summary
+    (sys.ps2::ps2-frame-hash)
     ;; where the run ends: each processor's threads and what they wait on, the DMA and interrupt state
     (when (>= *opt-log* 1)
       (sys.ps2::kern-say-threads)

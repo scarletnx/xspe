@@ -256,6 +256,17 @@
 ;; the 64-bit FNV-1a of PIXELS RGBA8 pixels of the write-back buffer at OFFSET, each pixel's R G B as one
 ;; word R << 16 | G << 8 | B (the PS2's picture hash, src/sys/ps2/present.lisp); 0 when they do not fit
 (defhost host-vkp-hash-rgb ((offset u32) (pixels u32)) u64 0)
+;; the same hash of picture IMAGE (WIDTH x HEIGHT, RGBA8) made once its frame has run, not waited for: the
+;; recording frame copies it into its slot's area of the write-back buffer (the upper half), and the hash is
+;; made when that slot's fence is next waited for (its next frame's begin, host-vkp-wait), after those of
+;; the frames before it -> 0, or -1 (no frame recording, the slot's frame copies one already, too large: hash
+;; it now). Reference: -1
+(defhost host-vkp-hash-later ((image u32) (width u32) (height u32)) s32
+  (present-ref-trace "hash-later" image width height)
+  -1)
+;; the hashes HOST-VKP-HASH-LATER made, not yet taken; the oldest of them, taken (0 when none)
+(defhost host-vkp-hashes () u32 0)
+(defhost host-vkp-hash-take () u64 0)
 
 ;; the constant banks of the translated programs for the draws that follow:
 ;; set 1's dynamic offsets into the upload buffer (vertex, fragment)

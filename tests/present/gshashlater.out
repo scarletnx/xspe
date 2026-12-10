@@ -1,0 +1,29 @@
+frames in flight 2
+frame 0: asked for later
+  hashes made 0
+frame 1: asked for later
+  hashes made 0
+frame 2: asked for later
+  hashes made 1
+  hash of frame 0 AC70C49D5DE9AFC1, the CPU's
+frame 3: asked for later
+  hashes made 1
+  hash of frame 1 23839B00015904B4, the CPU's
+frame 4: asked for later
+  hashes made 1
+  hash of frame 2 31BA708DD198F029, the CPU's
+frame 5: hashed now
+  hashes made 2
+  hash of frame 3 A05D0104B617913A, the CPU's
+  hash of frame 4 1B53B0064E2AE609, the CPU's
+  hash of frame 5 B24061156290D7E0, the CPU's
+  hashes made 0
+frame 6: asked for later
+  asked again in the frame: refused
+  hashes made 0
+frame 7: asked for later
+  hashes made 0
+settled
+  hashes made 2
+  hash of frame 6 6299F86C34F4CC79, the CPU's
+  hash of frame 7 C577A32F0D2B584C, the CPU's

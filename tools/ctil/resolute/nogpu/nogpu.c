@@ -590,6 +590,24 @@ uint64_t CTIL_N(host_vkp_hash_rgb)(uint32_t offset, uint32_t pixels)
 	return 0;
 }
 
+int32_t CTIL_N(host_vkp_hash_later)(uint32_t image, uint32_t width, uint32_t height)
+{
+	(void)image;
+	(void)width;
+	(void)height;
+	return -1;
+}
+
+uint32_t CTIL_N(host_vkp_hashes)(void)
+{
+	return 0;
+}
+
+uint64_t CTIL_N(host_vkp_hash_take)(void)
+{
+	return 0;
+}
+
 void CTIL_N(host_vkp_flush)(void)
 {
 }
