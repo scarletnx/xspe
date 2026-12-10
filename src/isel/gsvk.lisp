@@ -747,6 +747,7 @@
 ;;; ---- the pair's state ------------------------------------------------------------------------------
 
 (defconstant +xfer-buffer-words+ 524288)  ; 4 MiB of a transfer's words held before they go to the device
+                                          ; (+PUT-SPAN64-WORDS+: copied to the upload buffer in one call)
 
 ;; what drew a batch (GV-WHY's index): a command from outside (the picture, a read back, a frame's end), a
 ;; transfer's dispatch, pages uploaded, a CLUT load that reads pages the batch writes, a CLUT load into a
@@ -804,8 +805,8 @@
   ;; the transfer being sent: on (0 none), its registers, its pixel count and bits, the pixels already
   ;; queued, the bits received after the first word held, and the bit of that word its next pixel starts
   ;; at; the words held are WORDS from BUF's word HS. The words are kept here and copied to the upload space
-  ;; when they are dispatched, so no space is kept between two of the presenter's other uses of it (a
-  ;; frame's end resets it)
+  ;; when they are dispatched, in one copy (HOST-VKP-PUT-SPAN64), so no space is kept between two of the
+  ;; presenter's other uses of it (a frame's end resets it)
   (on 0 :type u8) (bb 0 :type u64) (pos 0 :type u64) (reg 0 :type u64)
   (total 0 :type u32) (bits 32 :type u32) (p0 0 :type u32) (got 0 :type u64) (sbit 0 :type u32)
   (buf (make-array 524288 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -1111,10 +1112,8 @@
       ;; no room is said by PRESENT-RASTER-BLOCK-DATA; the pixels are lost on the device (the machine's copy has
       ;; them only where the reference stores the transfers too: --gs check)
       (unless (= at #xFFFFFFFF)
-        (dotimes (i xw)
-          (let ((o (+ at 1024 (* 8 i))) (w (aref (gv-buf v) i)))
-            (host-vkp-put32 o (ldb (byte 32 0) w))
-            (host-vkp-put32 (+ o 4) (ldb (byte 32 32) w))))
+        ;; the words, each its low half first, in one copy
+        (host-vkp-put-span64 (+ at 1024) (gv-buf v) 0 xw)
         ;; two words past the words: a 24-bit pixel's second word is read, not used
         (host-vkp-put32 (+ at 1024 (* 8 xw)) 0) (host-vkp-put32 (+ at 1028 (* 8 xw)) 0)
         (host-vkp-put-span (+ at 1032 (* 8 xw)) (gv-xrec v) 0 nr)

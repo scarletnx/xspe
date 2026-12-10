@@ -334,6 +334,17 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${present_t}/gspages.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gspages -DVALIDATE=ON
             -P ${present_t}/gpu.cmake)
     set_tests_properties(present_gspages PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # a transfer's words into the upload buffer in one copy (gsspan.lisp): HOST-VKP-PUT-SPAN64's words low half
+    # first, nothing past its span; 24-bit transfers across frame ends (a pixel's bits held) and across the upload
+    # buffer's chunks of 32 MB; the memory equal to the reference's
+    add_test(NAME present_gsspan
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_GSVK};${present_t}/gsspan.lisp"
+            -DEXPECTED=${present_t}/gsspan.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsspan -DVALIDATE=ON
+            "-DKIT_ENV=KIT_VK_UPLOAD_CHUNK=32" "-DEXPECT_ERR=the upload buffer is 8 allocations of 32 MB"
+            -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_gsspan PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # host to local transfers the device takes stored there alone (gsmirror.lisp): the machine's memory not
     # written, each transfer ended where the reference's does, one read back for a local to host transfer of
     # one, a transfer read back in its middle newer on the device again; then all of it equal to the reference's

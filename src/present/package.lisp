@@ -52,7 +52,7 @@
     #:host-vkp-image #:host-vkp-image-layers #:host-vkp-image-view #:host-vkp-image-layer-view #:host-vkp-upload-buffer #:host-vkp-upload-size #:host-vkp-upload-chunk
     #:host-vkp-in-flight
     #:host-vkp-read-barrier
-    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put-words #:host-vkp-put-span #:+put-span-words+ #:host-vkp-frame-begin #:host-vkp-pass-barrier
+    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put-words #:host-vkp-put-span #:+put-span-words+ #:host-vkp-put-span64 #:+put-span64-words+ #:host-vkp-frame-begin #:host-vkp-pass-barrier
     #:host-vkp-frame-end #:host-vkp-pixel #:host-vkp-dump #:host-vkp-texture #:host-vkp-image-free
     #:host-vkp-image-handle #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-put-guest #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices
     #:host-vkp-read-image #:host-vkp-wait #:host-vkp-get-guest #:host-vkp-get #:host-vkp-hash-rgb

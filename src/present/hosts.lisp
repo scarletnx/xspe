@@ -125,8 +125,16 @@
 (defhost host-vkp-put-span ((offset u32) (words (simple-array (unsigned-byte 32) (262144))) (from u32) (count u32)) nil
   (declare (ignore words))
   nil)
+;; COUNT 64-bit words of WORDS (a span of +PUT-SPAN64-WORDS+, the device layer's PUT_SPAN64_WORDS) from word
+;; FROM into the upload buffer at OFFSET, each as its low 32 bits then its high 32 bits: bulk data held as 64-bit
+;; words (a GS transfer's) in one copy, not two calls a word (nothing when FROM + COUNT is past the span)
+(defconstant +put-span64-words+ 524288)
+(defhost host-vkp-put-span64 ((offset u32) (words (simple-array (unsigned-byte 64) (524288))) (from u32) (count u32))
+    nil
+  (declare (ignore words))
+  nil)
 ;; the upload buffer is the host's: nothing of the description reads it back
-(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put-words host-vkp-put-span)
+(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put-words host-vkp-put-span host-vkp-put-span64)
 
 ;; the frame's command buffer, recording (waits for the last frame first)
 (defhost host-vkp-frame-begin () u64

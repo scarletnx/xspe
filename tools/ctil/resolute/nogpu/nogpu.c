@@ -431,6 +431,14 @@ void CTIL_N(host_vkp_put_span)(uint32_t offset, const uint32_t *words, uint32_t 
 	(void)count;
 }
 
+void CTIL_N(host_vkp_put_span64)(uint32_t offset, const uint64_t *words, uint32_t from, uint32_t count)
+{
+	(void)offset;
+	(void)words;
+	(void)from;
+	(void)count;
+}
+
 uint64_t CTIL_N(host_vkp_frame_begin)(void)
 {
 	return 0;

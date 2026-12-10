@@ -305,7 +305,11 @@ The shaders are built once at `present-raster-open` with `sx`
 Their parameters are blocks of the upload buffer (`define-sx-params`
 names the words), bound at a dynamic offset. Bulk data (a transfer's words)
 follows its block in the same chunk (`present-raster-block-data`; a block
-with no data takes 512 bytes). A shader reads it as `(up k)`: binding 3 is
+with no data takes 512 bytes). It goes in by spans, one host call each:
+`host-vkp-put-span` for 32-bit words (records gathered over many calls),
+`host-vkp-put-span64` for 64-bit ones, each its low half first (a GS
+transfer's words as they came, held in `gsvk.lisp`'s buffer until their
+dispatch). A shader reads it as `(up k)`: binding 3 is
 the whole chunk, or its first maxStorageBufferRange bytes when the device's
 range is less (lavapipe: 128 MiB of 256). A CLUT is not bulk data: the
 PS1's is in its VRAM, and a GS CLUT load is a dispatch that reads the GS's

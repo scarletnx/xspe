@@ -2062,6 +2062,20 @@ void CTIL_N(host_vkp_put_span)(uint32_t offset, const uint32_t *words, uint32_t 
 		memcpy(q, words + from, (size_t)count * 4);
 }
 
+/* COUNT 64-bit words of WORDS, a span of PUT_SPAN64_WORDS (hosts.lisp's +PUT-SPAN64-WORDS+), from word FROM
+   into the upload buffer at OFFSET, each its low 32 bits first (the host is little-endian, as the device's
+   words are): a GS transfer's words in one copy */
+#define PUT_SPAN64_WORDS 524288u
+void CTIL_N(host_vkp_put_span64)(uint32_t offset, const uint64_t *words, uint32_t from, uint32_t count)
+{
+	uint8_t *q;
+	if (from > PUT_SPAN64_WORDS || count > PUT_SPAN64_WORDS - from)
+		return;
+	q = up_at(offset, count * 8);
+	if (q)
+		memcpy(q, words + from, (size_t)count * 8);
+}
+
 /* ---- frames --------------------------------------------------------------------------------- */
 
 uint64_t CTIL_N(host_vkp_frame_begin)(void)
