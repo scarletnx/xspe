@@ -1,4 +1,4 @@
-;;;; The A64 emitter's composite forms (src/rec/emita64.lisp), word by word: a byte-swapped halfword store (REV16 into
+;;;; The A64 emitter's composite forms (src/rec/emita64.lisp), word by word: a linked exit and epilogue, a byte-swapped halfword store (REV16 into
 ;;;; X17, STRH) and the shifts by a 7-bit amount (LSLV or LSRV into X17, UBFX X16 of the amount's bit 6, SUB 1, AND).
 ;;;; The words were read back with llvm-mc -disassemble -triple=aarch64 when this golden was made.
 (in-package :rec)
@@ -19,4 +19,14 @@
 (let ((p *rec-pos*))
   (format t "srd X9 = X9 >> X10's low 7 bits (the result over its source)~%")
   (rec-a64-shift7 0 9 9 10)
+  (a64emit-words p))
+(setq *rec-pc-bytes* 8 *rec-pc-at* 512 *rec-npc-at* 520 *rec-chain* 1 *rec-cell-now* 0 *rec-native-before* 3
+      *rec-chain-guard* -1 *rec-cell-per-inst* 0 *rec-exit* 0)
+(let ((p *rec-pos*))
+  (format t "a linked block's exit, 5 instructions, 3 native: the record's sums, the cell, its tests, the jump on~%")
+  (rec-emit-link 5 5)
+  (a64emit-words p))
+(let ((p *rec-pos*))
+  (format t "the linked epilogue: W0 += the record's total~%")
+  (rec-emit-epilogue)
   (a64emit-words p))

@@ -1287,7 +1287,7 @@ SPUs run in their interpreter (no SPU pair onto A64 yet).
 | memory: `[membase, Waddr, UXTW]` loads and stores; guest memory flat (the PS3 makes no software alias, `CTIL_SOFT_ALIAS`) | `a64-memory-tiles`, `rec-a64-mem` |
 | the block: AAPCS64, the ten callee-saved registers saved, the state in X19, guest memory in X20, hot GPRs in X21-X28, temporaries X9-X15 and X1-X8; X16 and X17 the emitter's, X18 the platform's | `ppca64m.lisp`, `emita64.lisp` |
 | every word from `isa/a64`'s encodings (`a64w`), a branch's immediate patched once its target is known | `emita64.lisp` |
-| no links yet: each block returns to the run loop, its native instructions counted from its mask | `ppca64.lisp`, `rec-run-one` |
+| links as on x86-64: the chain record at [sp, #96], each normal exit through its cell (the record's sums, the cell's entry, length and pc tested, then the next block's entry by BR), the run loop filling the cell it returned from | `emita64.lisp`, `rec-emit-link`; `ppca64.lisp`, `rec-run-one` |
 
 Covered: 104 of the PPU's 376 instructions have plans (x86-64: 268), the integer core: add, addi, subf, mulld,
 the logical forms, extsw, rlwinm, rlwimi, the loads and stores of bytes and words, the branches. Not yet: the

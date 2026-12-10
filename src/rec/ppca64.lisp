@@ -2,9 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The glue of the PowerPC guest (src/isa/ppc) on the A64 host (the PS3 on Android), with its register map
-;;;; (ppca64m.lisp): ppcx86.lisp's, but the plans (src/isel/ppca64.lisp, PPU-A64-TILINGS) and the blocks, which do
-;;;; not link yet: each returns to the run loop (rec-run-one runs one block with host-code-run), so no chain
-;;;; record and no cells. An instruction with no plan (the FPU, VMX, the carries, the record forms for now) runs
+;;;; (ppca64m.lisp): ppcx86.lisp's, with the plans of src/isel/ppca64.lisp (PPU-A64-TILINGS); the blocks link
+;;;; as there (hosts.lisp's chain record and cells, emita64.lisp's rec-emit-link). An instruction with no plan (the FPU, VMX, the carries, the record forms for now) runs
 ;;;; in the interpreter, called from the block (emita64.lisp, rec-emit-fallback).
 ;;;;
 ;;;; (rec-run cpu stop max) is a drop-in for (ppu-run cpu stop max) (src/isa/ppc/exec.lisp), with the same
@@ -77,8 +76,8 @@
 ;; rec-step's decoding switch was an indirect jump it mostly did not), its
 ;; translator and lookup. The prefix rec keeps the names the tests and the
 ;; machine use (rec-native, rec-translate, rec_step_<index>); on the GameCube
-;; unlinked, ending before code no block may hold (ppc.lisp, REC-PPU-GUEST).
-(rec-ppu-guest (ppu-a64-tilings) :chain nil)
+;; linked: a block's normal exit goes on to the next through its cell (emita64.lisp, rec-emit-link).
+(rec-ppu-guest (ppu-a64-tilings))
 
 
 ;; a block of PPU code: uint32_t (*)(ppu *cpu, uint8_t *mem) -> the
@@ -89,21 +88,43 @@
 (defhost host-code-run ((entry u32) (cpu ppu)) u32
   (rec-reference-run entry cpu))
 
+;; the blocks' links (hosts.lisp): the block at ENTRY and those its normal exits link to, within LEFT
+;; instructions; the reference follows the cells as the exits' code does
+(defhost host-code-run-chain ((entry u32) (cpu ppu) (left u32)) u32
+  (rec-reference-chain entry cpu left))
+
 ;;; ---- run loops ------------------------------------------------------------------------
 
+(defun rec-link-pending (pc slot)
+  "the run at PC (its block in SLOT) follows the exit the last run returned from: that exit's cell
+   names this block, unless a drop came in between or the block starts with an HLE hook, which a
+   run loop dispatches itself (sched-slice, the loader's). The exit is this host thread's
+   (host-rec-pending-cell)"
+  (declare (type u64 pc) (type u32 slot))
+  (let ((cell (host-rec-pending-cell)))
+    (when (and (/= cell +code-full+) (= pc (host-rec-pending-pc)) (= (host-rec-pending-gen) *rec-gen*)
+               (not (rec-hook-p (rec-fetch pc))))
+      (host-code-link cell (aref *rec-entry* slot) pc (aref *rec-len* slot))))
+  (host-rec-pending-set +code-full+ 0 0)
+  nil)
+
 (defun rec-run-one (cpu stop max)
-  "run the block at pc when it fits in MAX and STOP is not within it; else interpret its instructions up to
-   them instead -> the instructions run. Native ones are counted from the block's mask (an instruction the
-   block runs natively has its bit), as the links' chain record counts them on x86-64"
+  "run the block at pc, and the blocks its exits link to while they fit in MAX and STOP is not
+   within reach; when the block would pass STOP or MAX (> 0), interpret its instructions up to
+   them instead -> the instructions run"
   (declare (type ppu cpu) (type u64 stop) (type u32 max))
   (let* ((pc (ppu-pc cpu)) (slot (rec-lookup pc)) (len (aref *rec-len* slot)))
+    (rec-link-pending pc slot)
     (if (and (<= len max) (not (and (> stop pc) (< stop (+ pc (* 4 len))))))
-        (let* ((n (host-code-run (aref *rec-entry* slot) cpu))
-               (mask (aref *rec-mask* slot)))
-          (host-rec-count-add +rec-count-entered+ 1)
-          (host-rec-count-add +rec-count-ran+ n)
-          (host-rec-count-add +rec-count-ran-native+ (logcount (if (>= n 64) mask (logand mask (- (ash 1 n) 1)))))
-          n)
+        (progn
+          ;; a stop is never passed: with one, the first block alone
+          (let ((n (host-code-run-chain (aref *rec-entry* slot) cpu (if (= stop #xFFFFFFFFFFFFFFFF) max len))))
+            (host-rec-count-add +rec-count-entered+ 1)
+            (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
+            (host-rec-count-add +rec-count-ran+ n)
+            (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
+            (host-rec-pending-set (host-code-last-cell) (ppu-pc cpu) *rec-gen*)
+            n))
         ;; the block at each next address reaches at least as far as this
         ;; one, so it would not fit either: stepping here rather than through
         ;; the run loop translates none of them
@@ -135,6 +156,44 @@
       (when (>= n len) (return n))
       (setq n (+ n 1))
       (when (rec-step cpu 0) (return n)))))
+
+;; the reference of host-code-run-chain: the blocks run as above, one after the other through the
+;; cells, as the exits' code takes them. An exit is the normal end when every instruction the
+;; interpreter stood in for went on to the next one (a native branch ends the block normally)
+(declaim (type u8 *ref-normal*))
+(defparameter *ref-normal* 0)
+
+(defun rec-reference-block (slot cpu)
+  "the block in SLOT run by the interpreter -> its instructions; *ref-normal* 1 when it ended normally"
+  (let ((len (aref *rec-len* slot)) (mask (aref *rec-mask* slot)) (n 0))
+    (setq *ref-normal* 1)
+    (loop
+      (when (>= n len) (return n))
+      (let ((leave (rec-step cpu 0)))
+        (setq n (+ n 1))
+        (when (and leave (not (logbitp (- n 1) mask)))
+          (setq *ref-normal* 0)
+          (return n))))))
+
+(defun rec-reference-chain (entry cpu left)
+  (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0)
+  (let ((slot (rec-slot (ppu-pc cpu))))
+    (unless (= (aref *rec-entry* slot) entry)
+      (error "no block at ~X has entry ~D" (ppu-pc cpu) entry))
+    (loop
+      (let* ((mask (aref *rec-mask* slot)) (n (rec-reference-block slot cpu))
+             (native (logcount (if (>= n 64) mask (logand mask (- (ash 1 n) 1))))))
+        (when (= *ref-normal* 0)
+          ;; an early exit: the instruction that left was interpreted
+          (setq *ref-chain-native* (+ *ref-chain-native* native))
+          (return (+ *ref-chain-total* n)))
+        (setq *ref-chain-total* (+ *ref-chain-total* n) *ref-chain-left* (- *ref-chain-left* n)
+              *ref-chain-native* (+ *ref-chain-native* native))
+        (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell)) (pc (ppu-pc cpu)))
+          (if (and (/= e 0) (= (aref *ref-link-pc* cell) pc) (<= (aref *ref-link-len* cell) *ref-chain-left*))
+              (setq slot (rec-slot pc))
+              (progn (setq *ref-chain-last* cell)
+                     (return *ref-chain-total*))))))))
 
 ;;; ---- the HLE scheduler's step ---------------------------------------------------------
 

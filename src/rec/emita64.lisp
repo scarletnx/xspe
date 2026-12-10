@@ -282,7 +282,8 @@
 ;;; ---- the frame ---------------------------------------------------------------------------------------
 
 (defun rec-choose-saved ()
-  "the callee-saved registers: every block saves all ten (one frame, 96 bytes with X29 and X30)"
+  "the callee-saved registers: every block saves all ten (one frame, 112 bytes: X29 and X30, the ten, and at 96
+   a linked block's chain record, its third argument)"
   (setq *rec-npush* 0)
   nil)
 
@@ -293,10 +294,15 @@
   (rec-a64 (a64w ldp-64-off :rt 23 :rt2 24 :rn +a64-zr+ :imm7 6))
   (rec-a64 (a64w ldp-64-off :rt 21 :rt2 22 :rn +a64-zr+ :imm7 4))
   (rec-a64 (a64w ldp-64-off :rt 19 :rt2 20 :rn +a64-zr+ :imm7 2))
-  (rec-a64 (a64w ldp-64-post :rt 29 :rt2 30 :rn +a64-zr+ :imm7 12))
+  (rec-a64 (a64w ldp-64-post :rt 29 :rt2 30 :rn +a64-zr+ :imm7 14))
   nil)
 
 (defun rec-emit-epilogue ()
+  ;; a linked block returns the instructions of the blocks the chain ran before it too (W0 += the record's total)
+  (when (= *rec-chain* 1)
+    (rec-a64 (a64w ldr-64-uimm :rt +a64-ip0+ :rn +a64-zr+ :imm12 12))
+    (rec-a64 (a64w ldr-32-uimm :rt +a64-ip1+ :rn +a64-ip0+ :imm12 0))
+    (rec-a64 (a64w add-addsub-shift-32 :rd 0 :rn 0 :rm +a64-ip1+ :shift 0 :imm6 0)))
   (rec-emit-pops)
   (rec-a64 (a64w ret :rn 30)))
 
@@ -306,8 +312,9 @@
   (rec-choose-saved)
   (rec-emit-epilogue)
   (let ((entry *rec-pos*))
-    ;; stp x29, x30, [sp, #-96]!: imm7 is the offset / 8, signed
-    (rec-a64 (a64w stp-64-pre :rt 29 :rt2 30 :rn +a64-zr+ :imm7 (wrap 7 -12)))
+    ;; stp x29, x30, [sp, #-112]!: imm7 is the offset / 8, signed
+    (rec-a64 (a64w stp-64-pre :rt 29 :rt2 30 :rn +a64-zr+ :imm7 (wrap 7 -14)))
+    (when (= *rec-chain* 1) (rec-a64 (a64w str-64-uimm :rt 2 :rn +a64-zr+ :imm12 12)))   ; x2: the chain record
     (rec-a64 (a64w stp-64-off :rt 19 :rt2 20 :rn +a64-zr+ :imm7 2))
     (rec-a64 (a64w stp-64-off :rt 21 :rt2 22 :rn +a64-zr+ :imm7 4))
     (rec-a64 (a64w stp-64-off :rt 23 :rt2 24 :rn +a64-zr+ :imm7 6))
@@ -320,16 +327,106 @@
 
 (defun rec-emit-end (pc n done &optional (cost n))
   "the block's normal end: store what was written, pc = npc = PC, N run; after a native branch (it set npc),
-   pc = npc; DONE true: the guest's glue wrote the pc. No links on this host yet (its guests' :chain is nil)"
-  (declare (type u64 pc) (type u32 n cost) (ignore cost))
+   pc = npc; DONE true: the guest's glue wrote the pc. A linked block takes COST from its run's budget
+   (rec-emit-link)"
+  (declare (type u64 pc) (type u32 n cost))
   (rec-flush-dirty)
   (cond (done nil)
         ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))
         (t (rec-store-pc (rec-pc-off) pc)
            (rec-store-pc (rec-npc-off) pc)
            (rec-npc-sync pc)))
-  (rec-mov-imm 0 n)
-  (rec-emit-epilogue)
+  (if (= *rec-chain* 1)
+      (rec-emit-link n cost)
+      (progn (rec-mov-imm 0 n)
+             (rec-emit-epilogue)))
+  nil)
+
+;;; ---- links between blocks (hosts.lisp): a linked block's normal exit goes straight on to the next ----------
+;;; X15 holds the chain record and X9 the cell, both scratch at a block's end (every alias stored); the record's
+;;; fields: total (u32 at 0), left (u32 at 4), the cell returned from (u64 at 8), native (u32 at 16); a cell's:
+;;; entry (u64 at 0), guest pc (u64 at 8), length (u32 at 16).
+
+(declaim (type u32 *rec-cell-imm*))
+(defparameter *rec-cell-imm* 0 "where the four words that load the cell's address in the block's link end (rec-emit-link)")
+
+(defun rec-a64-imm64-fixed (r v)
+  "MOVZ and three MOVKs: R = V in four words whatever V is, so that rec-cell-repatch can rewrite them"
+  (declare (type u8 r) (type u64 v))
+  (rec-a64 (a64w movz-64 :rd r :hw 0 :imm16 (ldb (byte 16 0) v)))
+  (dotimes (k 3) (rec-a64 (a64w movk-64 :rd r :hw (+ k 1) :imm16 (ldb (byte 16 (* 16 (+ k 1))) v)))))
+
+(defun rec-cell-repatch (cell)
+  "the block being written names cell CELL in place of the one it was written with (block.lisp): the imm16 of
+   the four words before *REC-CELL-IMM*"
+  (declare (type u32 cell))
+  (let ((a (host-code-link-at cell)))
+    (declare (type u64 a))
+    (dotimes (k 4)
+      (let* ((p (+ (- *rec-cell-imm* 16) (* 4 k)))
+             (w (logior (aref *rec-code* p) (ash (aref *rec-code* (+ p 1)) 8) (ash (aref *rec-code* (+ p 2)) 16)
+                        (ash (aref *rec-code* (+ p 3)) 24))))
+        (declare (type u32 p) (type u64 w))
+        (setq w (logior (logand w #xFFE0001F) (ash (ldb (byte 16 (* 16 k)) a) 5)))
+        (dotimes (j 4) (setf (aref *rec-code* (+ p j)) (ldb (byte 8 (* 8 j)) w))))))
+  nil)
+
+(defun rec-a64-record-add (off v sub)
+  "the chain record's u32 at OFF (X15) plus V, or minus it when SUB is 1"
+  (declare (type u32 off v) (type u8 sub))
+  (rec-a64 (a64w ldr-32-uimm :rt +a64-ip1+ :rn 15 :imm12 (ash off -2)))
+  (if (< v 4096)
+      (rec-a64 (if (= sub 1) (a64w sub-addsub-imm-32 :rd +a64-ip1+ :rn +a64-ip1+ :sh 0 :imm12 v)
+                   (a64w add-addsub-imm-32 :rd +a64-ip1+ :rn +a64-ip1+ :sh 0 :imm12 v)))
+      (progn (rec-mov-imm 10 v)
+             (rec-a64 (if (= sub 1) (a64w sub-addsub-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm 10 :shift 0 :imm6 0)
+                          (a64w add-addsub-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm 10 :shift 0 :imm6 0)))))
+  (rec-a64 (a64w str-32-uimm :rt +a64-ip1+ :rn 15 :imm12 (ash off -2))))
+
+(defun rec-emit-link (n cost)
+  "a linked block's normal end, its pc stored: N added to the chain's total and COST taken from what is left;
+   then straight on to the block its cell names when there is one, the guest's pc is its and its length fits
+   in what is left; else return, the cell recorded for the run loop"
+  (declare (type u32 n cost))
+  (when (= *rec-cell-per-inst* 1) (error "rec-emit-link: no per-instance cells on A64 (the SPU's map links none here)"))
+  (rec-a64 (a64w ldr-64-uimm :rt 15 :rn +a64-zr+ :imm12 12))                 ; x15: the chain record
+  (rec-a64-record-add 0 n 0)                                                  ; total += n
+  (rec-a64-record-add 4 cost 1)                                               ; left -= its cost
+  (rec-a64-record-add 16 *rec-native-before* 0)                               ; its native ones
+  (rec-a64-imm64-fixed 9 (host-code-link-at *rec-cell-now*))                  ; x9: the cell
+  (setq *rec-cell-imm* *rec-pos*)
+  (let ((guard 0) (none 0) (short 0) (other 0))
+    (declare (type u32 guard none short other))
+    (when (>= *rec-chain-guard* 0)                                            ; the guard byte set: back
+      (rec-a64-ctx 1 1 10 *rec-chain-guard*)
+      (rec-a64 (a64w cbnz-32 :rt 10 :imm19 0))
+      (setq guard *rec-pos*))
+    (rec-a64 (a64w ldr-64-uimm :rt 10 :rn 9 :imm12 0))                        ; x10: its entry
+    (rec-a64 (a64w cbz-64 :rt 10 :imm19 0))
+    (setq none *rec-pos*)
+    (rec-a64 (a64w ldr-32-uimm :rt 11 :rn 9 :imm12 4))                        ; w11: its length
+    (rec-a64 (a64w ldr-32-uimm :rt 12 :rn 15 :imm12 1))                       ; w12: left
+    (rec-a64 (a64w subs-addsub-shift-32 :rd +a64-zr+ :rn 12 :rm 11 :shift 0 :imm6 0))
+    (setq short (rec-a64-bcond 3))                                            ; left < length (LO)
+    (rec-a64 (a64w ldr-64-uimm :rt 11 :rn 9 :imm12 1))                        ; x11: its guest pc
+    (if (= *rec-pc-bytes* 8)
+        (rec-a64-ctx 8 1 12 (rec-pc-off))
+        (rec-a64-ctx 4 1 12 (rec-pc-off)))
+    (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn 11 :rm 12 :shift 0 :imm6 0))
+    (setq other (rec-a64-bcond 1))                                            ; not the guest's pc (NE)
+    ;; the next block's entry takes the state, memory and the chain record where a call would pass them
+    (rec-mov 0 (rec-reg :context))
+    (rec-mov 1 (rec-reg :membase))
+    (rec-mov 2 15)
+    (rec-emit-pops)
+    (rec-a64 (a64w br :rn 10))
+    (rec-patch-rel32 none)
+    (unless (= guard 0) (rec-patch-rel32 guard))
+    (rec-patch-rel32 short)
+    (rec-patch-rel32 other)
+    (rec-a64 (a64w str-64-uimm :rt 9 :rn 15 :imm12 1))                        ; the cell, for the run loop
+    (rec-mov-imm 0 0)                                                         ; n is in the total
+    (rec-emit-jmp *rec-exit*))
   nil)
 
 ;;; ---- seeds and traps: the interpreter's way beside the native one ------------------------------------
