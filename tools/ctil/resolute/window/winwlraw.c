@@ -1780,7 +1780,7 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
 	return no_dmabuf("win_dmabuf_present makes a buffer a frame: win_dmabuf_import makes it once");
 }
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-			    uint32_t *stride, uint32_t *offset)
+			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size)
 {
 	(void)w;
 	(void)i;
@@ -1789,7 +1789,7 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 	(void)fourcc;
 	(void)fd;
 	(void)stride;
-	(void)offset;
+	(void)offset, (void)modifier, (void)size;
 	return no_dmabuf("scanout's release fence is not known at the show on Wayland: win_dmabuf_* (an idle query)");
 }
 int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)

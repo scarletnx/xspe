@@ -45,7 +45,7 @@ static int CTIL_N(wlr_win_dxgi_hwnd)(uint32_t w, void **out);
 static int CTIL_N(wlr_win_metal_layer)(uint32_t w, void **out);
 static int CTIL_N(wlr_win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t fourcc);
 static int CTIL_N(wlr_win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-					  uint32_t *stride, uint32_t *offset);
+					  uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size);
 static int CTIL_N(wlr_win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
 static int CTIL_N(wlr_win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 					    uint32_t offset, uint32_t fourcc, uint64_t modifier);
@@ -106,7 +106,7 @@ static int CTIL_N(wk_win_dxgi_hwnd)(uint32_t w, void **out);
 static int CTIL_N(wk_win_metal_layer)(uint32_t w, void **out);
 static int CTIL_N(wk_win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t fourcc);
 static int CTIL_N(wk_win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-					  uint32_t *stride, uint32_t *offset);
+					  uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size);
 static int CTIL_N(wk_win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
 static int CTIL_N(wk_win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 					    uint32_t offset, uint32_t fourcc, uint64_t modifier);
@@ -281,13 +281,13 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
 }
 
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
-					  uint32_t *stride, uint32_t *offset)
+					  uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size)
 {
 #if WLE_CAN
 	if (WLE_ON)
-		return CTIL_N(wk_win_scanout_get)(w, i, width, height, fourcc, fd, stride, offset);
+		return CTIL_N(wk_win_scanout_get)(w, i, width, height, fourcc, fd, stride, offset, modifier, size);
 #endif
-	return CTIL_N(wlr_win_scanout_get)(w, i, width, height, fourcc, fd, stride, offset);
+	return CTIL_N(wlr_win_scanout_get)(w, i, width, height, fourcc, fd, stride, offset, modifier, size);
 }
 
 int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
