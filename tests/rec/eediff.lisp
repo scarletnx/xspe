@@ -10,8 +10,8 @@
 ;; instructions of *DRAWN-NAMES* (a fixed list, not the plans a build has), loads at r29 (RAM, 00A00000h) and
 ;; r28 (its uncached mirror,
 ;; 20A00000h) and r27 (the scratchpad, 70000000h), aligned and at times not, which have a native way, and at r26 (RAM
-;; through 30A00000h), which the interpreter runs; stores at the same bases (those at r27, SQ too, have a native
-;; way), LWL LWR LDL LDR, LQ, the multipliers, the
+;; through 30A00000h), which the interpreter runs; stores at the same bases (those at r29, r28 and r27, SQ too,
+;; have a native way: RAM's after the test of its code line), LWL LWR LDL LDR, LQ, the multipliers, the
 ;; multimedia moves (PCPYLD, PCPYUD, PADDW), MTSA and MFSA, MFC0 of Count (the clock the machine reads in the middle
 ;; of a slice, from the instructions retired), ADD DADD and their immediates (an overflow at times),
 ;; forward branches and jumps of 1 to 4 words, likely ones too (never in a delay slot), random register fields
