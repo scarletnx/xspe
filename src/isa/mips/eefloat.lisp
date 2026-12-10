@@ -22,7 +22,9 @@
 ;;;;
 ;;;;  - EE-F64: every EE value (exponent 255 included, a zero for exponent 0)
 ;;;;    is exactly an IEEE double, so an operation is the IEEE double
-;;;;    operation on the operands' doubles, rounded toward zero (:rtz);
+;;;;    operation on the operands' doubles, rounded toward zero (:rtz); the
+;;;;    adder's sums and the products are exact as doubles, so those are
+;;;;    plain (:rne) double operations ("The adder" below);
 ;;;;  - EE-PACK: the double result back in the EE's format, truncated to 24
 ;;;;    significant bits, +-MAX with O above the EE's range, a zero of its
 ;;;;    sign with U below 2^-126. Below exponent 255 it is (fcvt :f32 :f64
@@ -157,7 +159,10 @@
   (let ((d (- (ef-bexp y) (ef-bexp x))))
     (cond ((< d 2) x)
           ((> d 24) (logand x #x80000000))
-          (t (ash (ash x (- 1 d)) (- d 1))))))
+          ;; the low D - 1 bits of the fraction cleared (D - 1 is at most 23: the exponent and sign stay)
+          (t (let ((k (- d 1)))
+               (declare (type (unsigned-byte 5) k))
+               (logand x (wrap 32 (ash #xFFFFFFFF k))))))))
 
 ;;; A sum below 2^-126 that is not a zero is not a zero either: the adder
 ;;; keeps its normalized significand's fraction with exponent 0, and U, as a
@@ -174,20 +179,26 @@
       (logior (ash (bit-at r 63) 31) (bit-field r 29 23) (ash +ef-u+ 32))
       (ee-pack r)))
 
+;;; The adder's operands, aligned, sum exactly as doubles: the one of the larger exponent E is a multiple of its
+;;; last place 2^(E-23), the other (EE-ALIGN) a multiple of the guard bit's 2^(E-24) (or a zero), and both are
+;;; under 2^(E+1) in magnitude, so the sum is a multiple of 2^(E-24) under 2^(E+2): 26 significant bits, inside
+;;; the double's 53. A product of two singles has 48. So these operations round nothing, and the mode given the
+;;; double operation (:rne, the host's own) is not what truncates: EE-PACK is.
+
 (defun ee-sum (a b)
   "A + B by the adder"
   (declare (type (unsigned-byte 32) a b))
-  (ee-pack-sum (fadd :f64 :rtz (ee-f64 (ee-align a b)) (ee-f64 (ee-align b a)))))
+  (ee-pack-sum (fadd :f64 :rne (ee-f64 (ee-align a b)) (ee-f64 (ee-align b a)))))
 
 (defun ee-diff (a b)
   "A - B by the adder"
   (declare (type (unsigned-byte 32) a b))
-  (ee-pack-sum (fsub :f64 :rtz (ee-f64 (ee-align a b)) (ee-f64 (ee-align b a)))))
+  (ee-pack-sum (fsub :f64 :rne (ee-f64 (ee-align a b)) (ee-f64 (ee-align b a)))))
 
 (defun ee-fmul (a b)
   "A * B (exact as a double: truncated once, by EE-PACK)"
   (declare (type (unsigned-byte 32) a b))
-  (ee-pack (fmul :f64 :rtz (ee-f64 a) (ee-f64 b))))
+  (ee-pack (fmul :f64 :rne (ee-f64 a) (ee-f64 b))))
 
 (defun ee-fdiv (a b)
   "A / B; by zero +-MAX with EF-D, or EF-I for 0 / 0"
