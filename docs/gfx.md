@@ -338,7 +338,10 @@ reference's over a game's menus; their cost is measured again once the game
 draws that screen right (the 1.9% measured before was on wrong work), and until then
 the division stays Vulkan's. The exact form for MLE and LLE
 builds (integer planes set up per primitive) is not written yet: the PS2
-has no MLE or LLE build. A primitive that samples pages it writes, or
+has no MLE or LLE build. Each PSM a primitive names is drawn as the
+reference draws it: FRAME in a Z format or a texture format through that
+format's layout and field, and a PSM the GS does not name (FRAME's, ZBUF's,
+a texture's) as PSMCT32's words, a depth in one held to 16 bits. A primitive that samples pages it writes, or
 writes FRAME and ZBUF on a shared page, is drawn by the reference, unless
 it is a sprite or a triangle whose pages meet only between bands of its
 frame's page rows: the device then draws it band after band, top first,

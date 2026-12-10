@@ -387,7 +387,7 @@
   "Print the GPU GS summary when running on Vulkan gsvk"
   (say 0 "run: gs on the GPU: " (udec (gsvk:gsvk-drawn)) " primitives drawn there, " (udec (gsvk:gsvk-declined))
        " left to the CPU (" (udec (gsvk:gsvk-declined-sampling)) " sample pages they write, " (udec (gsvk:gsvk-declined-targets))
-       " write FRAME and ZBUF on a shared page, " (udec (gsvk:gsvk-declined-psm)) " name a PSM with no format), "
+       " write FRAME and ZBUF on a shared page), "
        (udec (gsvk:gsvk-dispatches))
        " dispatches (" (udec (gsvk:gsvk-clut-loads)) " of them CLUT loads, " (udec (gsvk:gsvk-batches)) " batches of "
        (udec (gsvk:gsvk-batched)) " primitives, " (udec (gsvk:gsvk-xfer-dispatches)) " of transfers' "

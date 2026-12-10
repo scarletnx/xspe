@@ -76,7 +76,7 @@
   (:use :cl :core :isa.gs :present)
   (:export #:gsvk-open #:gsvk-open-p #:gsvk-upload-pages #:gsvk-draw #:gsvk-pages-of #:gsvk-drawn #:gsvk-declined
            #:gsvk-page-mark #:gsvk-pages-clear
-           #:gsvk-declined-sampling #:gsvk-declined-targets #:gsvk-declined-psm #:gsvk-pages-needed #:gsvk-bands
+           #:gsvk-declined-sampling #:gsvk-declined-targets #:gsvk-pages-needed #:gsvk-bands
            #:gsvk-near-p #:gsvk-near-kind-p #:gsvk-page-kind
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1 #:gsvk-drawn-fbp #:gsvk-drawn-fbw
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
@@ -199,7 +199,17 @@
   (declare (type u8 psm))
   (case psm ((#x02 #x0A #x32 #x3A) 1) (#x13 2) (#x14 3) (t 0)))
 
-(defun gs-psm-z (psm) (declare (type u8 psm)) (if (>= psm #x30) 1 0))
+;; A PSM the GS does not name (FRAME's six bits, ZBUF's four past #x30, TEX0's, BITBLTBUF's): the reference
+;; reads and writes its pixels as the words of PSMCT32's layout (GS-READ-PIXEL's and GS-WRITE-PIXEL's other
+;; case), and holds such a depth to 16 bits (GS-PIXEL). GS-STATE says it as d16 in the plain layout, which
+;; no Z format has; the pair names it +PSM-NONE+ (one of those PSMs), so that every format a primitive may
+;; name has its layout here.
+(defconstant +psm-none+ #x3F)
+
+(defun gs-psm-z (psm)
+  "1 for the Z formats' layout (their blocks in another order)"
+  (declare (type u8 psm))
+  (case psm ((#x30 #x31 #x32 #x3A) 1) (t 0)))
 (defun gs-psm-s (psm) (declare (type u8 psm)) (if (or (= psm #x0A) (= psm #x3A)) 1 0))
 
 (defun gs-psm-shift (psm)
@@ -212,6 +222,24 @@
   (declare (type u8 psm))
   (case psm ((#x01 #x31) #xFFFFFF) ((#x02 #x0A #x32 #x3A) #xFFFF) ((#x13 #x1B) #xFF) ((#x14 #x24 #x2C) #xF)
     (t #xFFFFFFFF)))
+
+(defun gs-psm-z-of (psm)
+  "GS-PSM-Z of the id PSM, an id"
+  (declare (type u32 psm))
+  (sx (if (or (= psm #x30) (= psm #x31) (= psm #x32) (= psm #x3A)) 1 0)))
+
+(defun gs-psm-shift-of (psm)
+  "GS-PSM-SHIFT of the id PSM, an id"
+  (declare (type u32 psm))
+  (sx (if (or (= psm #x1B) (= psm #x24)) 24 (if (= psm #x2C) 28 0))))
+
+(defun gs-psm-mask-of (psm)
+  "GS-PSM-MASK of the id PSM, an id"
+  (declare (type u32 psm))
+  (sx (if (or (= psm #x01) (= psm #x31)) #xFFFFFF
+          (if (or (= psm #x02) (= psm #x0A) (= psm #x32) (= psm #x3A)) #xFFFF
+              (if (or (= psm #x13) (= psm #x1B)) #xFF
+                  (if (or (= psm #x14) (= psm #x24) (= psm #x2C)) #xF #xFFFFFFFF))))))
 
 (defun gs-word-at (w)
   "the memory's word W (an id): (mem (w mod 1024) (w div 1024))"
@@ -478,6 +506,11 @@
    COVER (a bool id) is false (GS-PIXEL)"
   (declare (type u32 x y z color fog cover))
   (let* ((fpsm (pf :gd-fpsm)) (sixteen (sx (or (= fpsm #x02) (= fpsm #x0A))))
+         ;; FRAME's pixel as GS-READ-PIXEL finds it in any format (a Z format's, PSMT8H's ...): the field, a
+         ;; 16-bit colour read as one (GS-COLOR32), a 24-bit one with alpha #x80; SIXTEEN: PSMCT16 and
+         ;; PSMCT16S, whose colours are written packed, dithered and tested by bit 15
+         (fz (gs-psm-z-of fpsm)) (fshift (gs-psm-shift-of fpsm)) (fmask (gs-psm-mask-of fpsm))
+         (c16 (sx (or sixteen (= fpsm #x32) (= fpsm #x3A)))) (a24 (sx (or (= fpsm #x01) (= fpsm #x31))))
          (inside (sx (and cover (>= x (pf :gd-scx0)) (<= x (pf :gd-scx1)) (>= y (pf :gd-scy0)) (<= y (pf :gd-scy1))
                           (not (and (= (pf :gd-scanmsk) 2) (= (logand y 1) 0)))
                           (not (and (= (pf :gd-scanmsk) 3) (= (logand y 1) 1))))))
@@ -498,27 +531,26 @@
          (no-z (sx (and (not apass) (or (= afail 1) (= afail 3)))))
          (no-fb (sx (and (not apass) (= afail 2))))
          (rgb-only (sx (and (not apass) (= afail 3))))
-         (dst (gs-field-read (pf :gd-fkind) (sx 0) (pf :gd-fs) (sx 0)
-                             (sx (if sixteen #xFFFF (if (= fpsm #x01) #xFFFFFF #xFFFFFFFF))) (pf :gd-fbp) (pf :gd-fbw) ux uy))
+         (dst (gs-field-read (pf :gd-fkind) fz (pf :gd-fs) fshift fmask (pf :gd-fbp) (pf :gd-fbw) ux uy))
          ;; the destination alpha test
          (dbit (sx (if sixteen (logand (lsr dst 15) 1) (lsr dst 31))))
          (date-fail (sx (and (= (pf :gd-date) 1) (/= fpsm #x01) (/= dbit (pf :gd-datm)))))
-         ;; the depth test: unsigned values, compared as 64-bit ones
-         (zpsm (pf :gd-zpsm))
+         ;; the depth test: unsigned values, compared as 64-bit ones; a ZBUF PSM the GS does not name holds
+         ;; its depth to 16 bits in a word of PSMCT32's layout
+         (zpsm (pf :gd-zpsm)) (zz (gs-psm-z-of zpsm))
+         (zmask (sx (if (or (= zpsm #x30) (= zpsm (sx-const +psm-none+))) #xFFFFFFFF (if (= zpsm #x31) #xFFFFFF #xFFFF))))
          (zv (sx (if (= zpsm #x30) z (if (= zpsm #x31) (i32 (min (u64 z) (i64 #xFFFFFF))) (i32 (min (u64 z) (i64 #xFFFF)))))))
-         (zd (gs-field-read (pf :gd-zkind) (sx 1) (pf :gd-zs) (sx 0)
-                            (sx (if (= zpsm #x30) #xFFFFFFFF (if (= zpsm #x31) #xFFFFFF #xFFFF))) (pf :gd-zbp) (pf :gd-fbw)
-                            ux uy))
+         (zd (gs-field-read (pf :gd-zkind) zz (pf :gd-zs) (sx 0) zmask (pf :gd-zbp) (pf :gd-fbw) ux uy))
          (ztst (pf :gd-ztst)) (zte (sx (= (pf :gd-zte) 1)))
          (zfail (sx (and zte (or (= ztst 0) (and (= ztst 2) (< (u64 zv) (u64 zd))) (and (= ztst 3) (<= (u64 zv) (u64 zd)))))))
          (alive (sx (and inside (not killed) (not date-fail) (not zfail))))
          (write-z (sx (and alive zte (= (pf :gd-zwrite) 1) (not no-z))))
          (write-fb (sx (and alive (not no-fb))))
          ;; blending: Cv = ((A - B) * C >> 7) + D, with PABE
-         (dc (sx (if sixteen (logior (shl (logand dst 31) 3) (shl (logand (lsr dst 5) 31) 11) (shl (logand (lsr dst 10) 31) 19)
-                                     (if (/= (logand dst #x8000) 0) #x80000000 0))
-                     (if (= fpsm #x01) (logand dst #xFFFFFF) dst))))
-         (ad (sx (if (= fpsm #x01) #x80 (lsr dc 24))))
+         (dc (sx (if c16 (logior (shl (logand dst 31) 3) (shl (logand (lsr dst 5) 31) 11) (shl (logand (lsr dst 10) 31) 19)
+                                 (if (/= (logand dst #x8000) 0) #x80000000 0))
+                     dst)))
+         (ad (sx (if a24 #x80 (lsr dc 24))))
          (blend (sx (and (= (pf :gd-abe) 1) (or (= (pf :gd-pabe) 0) (/= (logand a #x80) 0)))))
          (bc (pf :gd-bc)) (cf (sx (if (= bc 0) a (if (= bc 1) ad (pf :gd-bfix)))))
          (dimx (sx (if (< (logand uy 3) 2) (pf :gd-dimx-lo) (pf :gd-dimx-hi))))
@@ -536,14 +568,10 @@
              (fbv (sx (if sixteen (logior (logand dst m16) (logand v16 (logand (lognot m16) #xFFFF)))
                           (logior (logand dst mask) (logand out (lognot mask))))))
              (zm (sx-when-begin write-z)))
-        (gs-field-write (pf :gd-zkind) (sx 1) (pf :gd-zs) (sx 0)
-                        (sx (if (= zpsm #x30) #xFFFFFFFF (if (= zpsm #x31) #xFFFFFF #xFFFF))) (pf :gd-zbp) (pf :gd-fbw)
-                        ux uy zv)
+        (gs-field-write (pf :gd-zkind) zz (pf :gd-zs) (sx 0) zmask (pf :gd-zbp) (pf :gd-fbw) ux uy zv)
         (sx-when-end zm)
         (let ((fm (sx-when-begin write-fb)))
-          (gs-field-write (pf :gd-fkind) (sx 0) (pf :gd-fs) (sx 0)
-                          (sx (if sixteen #xFFFF (if (= fpsm #x01) #xFFFFFF #xFFFFFFFF))) (pf :gd-fbp) (pf :gd-fbw)
-                          ux uy fbv)
+          (gs-field-write (pf :gd-fkind) fz (pf :gd-fs) fshift fmask (pf :gd-fbp) (pf :gd-fbw) ux uy fbv)
           (sx-when-end fm)))))
   nil)
 
@@ -768,7 +796,7 @@
   (dx0 0 :type u32) (dy0 0 :type u32) (dx1 0 :type u32) (dy1 0 :type u32)
   (fbp 0 :type u32) (fbw 0 :type u32) (fpsm 0 :type u8) (zbp 0 :type u32) (zpsm 0 :type u8) (zw 0 :type u8)
   (drawn 0 :type u64) (declined-draws 0 :type u64)
-  (decl-tex 0 :type u64) (decl-fz 0 :type u64) (decl-psm 0 :type u64)  ; declined: by sampling, FRAME/ZBUF, PSM
+  (decl-tex 0 :type u64) (decl-fz 0 :type u64)  ; declined: by sampling, by FRAME and ZBUF
   (tu0 0 :type u32) (tv0 0 :type u32) (tu1 0 :type u32) (tv1 0 :type u32)  ; the texels it may sample
   (ru0 0 :type s32) (rv0 0 :type s32) (ru1 0 :type s32) (rv1 0 :type s32)  ; their coordinates' range, gathered
   ;; the primitive's parameters, written here and copied into a block a dispatch (a primitive drawn in bands
@@ -1304,7 +1332,6 @@
 (defun gsvk-bands () (gv-bands *gv*))
 (defun gsvk-declined-sampling () (gv-decl-tex *gv*))
 (defun gsvk-declined-targets () (gv-decl-fz *gv*))
-(defun gsvk-declined-psm () (gv-decl-psm *gv*))
 
 (defun gsvk-pages-needed (want)
   "mark in WANT (512) the pages the last primitive GSVK-DRAW looked at reads or writes: FRAME's, ZBUF's, its
@@ -1406,7 +1433,9 @@
         ((= format (texfmt-code index8h)) #x1B) ((= format (texfmt-code index4hl)) #x24)
         ((= format (texfmt-code index4hh)) #x2C) ((= format (texfmt-code d32)) #x30)
         ((= format (texfmt-code x8d24)) #x31)
-        (t (if (= layout (gfx-code texture-layout gs-swizzle-zs)) #x3A #x32))))
+        ((= layout (gfx-code texture-layout gs-swizzle-zs)) #x3A) ((= layout (gfx-code texture-layout gs-swizzle-z)) #x32)
+        ;; d16 in the plain layout: a PSM the GS does not name (GS-PSM-FORMAT's and GS-PSM-LAYOUT's other case)
+        (t +psm-none+)))
 
 (defun compare-code (op table)
   "TABLE 0: ATST's number of a compare op (0 never .. 7 not-equal); 1: ZTST's (0 never, 1 always, 2 gequal, 3 greater)"
@@ -1433,7 +1462,8 @@
   "draw the primitive GS's abstract state holds (GS-STATE), as the reference would -> 1 drawn (or nothing
    to draw), 0 declined: a primitive that samples pages it writes, or writes FRAME and ZBUF on a page they
    share (the reference's pixel order decides those, which parallel invocations do not keep), but a sprite
-   or a triangle where that happens only between bands of FRAME's page rows, drawn band after band"
+   or a triangle where that happens only between bands of FRAME's page rows, drawn band after band. Every
+   PSM is drawn, those the GS does not name as the reference does (+PSM-NONE+)"
   (declare (type gsm gs))
   (let* ((v *gv*) (g (gsm-gfx gs)) (n (gfx-ref g immediate count)) (top (gfx-ref g primitive topology))
          (fpsm (psm-of (gfx-ref g color-target 0 format) (gfx-ref g attachment 0 layout)))
@@ -1478,13 +1508,6 @@
         (when (= clash 0)
           (dotimes (j (gv-fpn v))
             (when (= (aref zp (aref fl j)) 1) (setq clash 2))))
-        ;; a PSM the GS has no such format for: GS-STATE says it as d16 in the plain layout, which no Z
-        ;; format has; the reference reads it as words, which the device does not know to do
-        (when (or (and (= (gfx-ref g color-target 0 format) (texfmt-code d16))
-                       (= (gfx-ref g attachment 0 layout) (gfx-code texture-layout gs-swizzle)))
-                  (and (= zte 1) (= (gfx-ref g depth-target format) (texfmt-code d16))
-                       (= (gfx-ref g depth-attachment layout) (gfx-code texture-layout gs-swizzle))))
-          (setq clash 3))
         (setf (gv-banded v) 0)
         ;; a sprite or a triangle whose pages meet only between its rows' bands: drawn band after band, as the
         ;; reference walks its rows, the order between them kept
@@ -1501,16 +1524,13 @@
           ;; the bands' test left a band's texels: the message names the primitive's
           (when (= tme 1) (texel-rect g n tw th))
           (setf (gv-declined-draws v) (+ (gv-declined-draws v) 1))
-          (case clash
-            (1 (setf (gv-decl-tex v) (+ (gv-decl-tex v) 1)))
-            (2 (setf (gv-decl-fz v) (+ (gv-decl-fz v) 1)))
-            (t (setf (gv-decl-psm v) (+ (gv-decl-psm v) 1))))
+          (if (= clash 1)
+              (setf (gv-decl-tex v) (+ (gv-decl-tex v) 1))
+              (setf (gv-decl-fz v) (+ (gv-decl-fz v) 1)))
           ;; the first of each reason said once, with what it named
-          (when (or (and (= clash 1) (= (gv-decl-tex v) 1)) (and (= clash 2) (= (gv-decl-fz v) 1))
-                    (and (= clash 3) (= (gv-decl-psm v) 1)))
-            (host-write-string (case clash (1 "gsvk: a primitive samples pages it writes")
-                                 (2 "gsvk: a primitive writes FRAME and ZBUF on a shared page")
-                                 (t "gsvk: a primitive names a PSM with no format")))
+          (when (or (and (= clash 1) (= (gv-decl-tex v) 1)) (and (= clash 2) (= (gv-decl-fz v) 1)))
+            (host-write-string (if (= clash 1) "gsvk: a primitive samples pages it writes"
+                                   "gsvk: a primitive writes FRAME and ZBUF on a shared page"))
             (host-write-string " (the reference draws such ones; this one said once): pixels ")
             (host-write-udec px0) (host-write-string ",") (host-write-udec py0) (host-write-string " to ")
             (host-write-udec px1) (host-write-string ",") (host-write-udec py1)
