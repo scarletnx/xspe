@@ -213,7 +213,13 @@ a frame:
   back (`host-vkp-wait`), `host-vkp-pixel` and `host-vkp-dump` wait for it
   first. A read back's pixels are hashed in one call, `host-vkp-hash-rgb`
   (the PS2's picture hash, the FNV-1a of each pixel's R G B as the CPU makes
-  it), not read a `host-vkp-get` a pixel;
+  it), not read a `host-vkp-get` a pixel. `host-vkp-hash-later` hashes a
+  picture without a wait: the frame copies it into its slot's area of the
+  write-back buffer (the upper half; a read back uses the lower), and the
+  hash is made when that slot's fence is next waited for (its next frame's
+  begin, `host-vkp-wait`, which waits for the older slot first), so the
+  hashes come in their frames' order; `host-vkp-hashes` and
+  `host-vkp-hash-take` give them (`--frame-hashes` on the PS2's `--gs gpu`);
 * window (built with `-DCTIL_HAVE_SDL3` and `tools/ctil/resolute/sdl3`):
   SDL3 opens the window and gives the instance extensions and the surface;
   `host-vkp-poll` handles the window's events. The end of a frame blits

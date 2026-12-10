@@ -18,7 +18,9 @@
  * Textures (src/present/texture.lisp): sampled images with levels and
  * layers (cube faces, 3D slices) filled from the upload buffer, and a
  * write-back buffer that images are copied into for the description to
- * store in guest memory. Every image's layout is tracked; host_vkp_image_use
+ * store in guest memory, or to hash (host_vkp_hash_rgb; host_vkp_hash_later
+ * hashes a picture once its frame has run, in its slot's area of the
+ * buffer, with no wait of its own). Every image's layout is tracked; host_vkp_image_use
  * moves it to what it is used as next (attachment, sampled, transfer).
  * The pipeline layout's set 0 is the texture set: 20 combined image
  * samplers. The description's planner puts them there (src/isa/vk/
@@ -119,6 +121,11 @@ extern VkDevice CTIL_N(vk_device);    /* vulkan.c: extension commands are looked
 #define UPLOAD_SIZE (256u << 20)    /* the upload space */
 #define UPLOAD_CHUNKS 8               /* its allocations at most: chunks of 32 MB or more */
 #define WRITEBACK_SIZE (16u << 20)
+/* a picture copied at its frame's end to be hashed once the frame has run (host_vkp_hash_later): slot S's area of the
+   write-back buffer, the upper half (a read back, the GS's pages included, uses the lower), 4 MiB each */
+#define HASH_AREA_SIZE (4u << 20)
+#define HASH_AREA(s) (WRITEBACK_SIZE / 2 + (s) * HASH_AREA_SIZE)
+#define HASH_RING 8 /* the hashes made and not yet taken */
 #define TEXTURE_BINDINGS 20
 
 struct target {
@@ -239,6 +246,10 @@ static struct {
 	VkBuffer wb_buf;
 	VkDeviceMemory wb_mem;
 	uint8_t *wb_ptr;
+	/* host_vkp_hash_later: the pixels copied into each slot's hash area (0 none), the hashes made, oldest first */
+	uint32_t hash_px[FRAMES_IN_FLIGHT];
+	uint64_t hashes[HASH_RING];
+	uint32_t hash_head, hash_n;
 	VkDescriptorSetLayout tex_layout;
 	int push_descriptor, custom_border, local_read, depth_clip, color_write, fma;
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
@@ -566,6 +577,29 @@ static void drain_retire(uint32_t s)
 	for (i = 0; i < P.nretire[s]; i++)
 		destroy_image(&P.retire[s][i]);
 	P.nretire[s] = 0;
+}
+
+static uint64_t hash_rgb(const uint8_t *p, uint32_t pixels);
+
+/* a hash made (host_vkp_hash_later), after those before it; a full ring forgets its oldest */
+static void hash_push(uint64_t h)
+{
+	if (P.hash_n == HASH_RING) {
+		P.hash_head = (P.hash_head + 1) % HASH_RING;
+		P.hash_n--;
+	}
+	P.hashes[(P.hash_head + P.hash_n) % HASH_RING] = h;
+	P.hash_n++;
+}
+
+/* slot S's fence was waited for: what its frame freed, and the hash of the picture it copied */
+static void slot_done(uint32_t s)
+{
+	drain_retire(s);
+	if (P.hash_px[s]) {
+		hash_push(hash_rgb(P.wb_ptr + HASH_AREA(s), P.hash_px[s]));
+		P.hash_px[s] = 0;
+	}
 }
 
 /* run one command buffer to completion (set-up work outside frames) */
@@ -2043,7 +2077,12 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
 		vkResetFences(P.dev, 1, &P.fence[s]);
 		P.submitted[s] = 0;
-		drain_retire(s);
+		slot_done(s);
+	}
+	/* a picture copied in a frame whose submission failed: its hash 0, so the others keep their places */
+	if (P.hash_px[s]) {
+		hash_push(0);
+		P.hash_px[s] = 0;
 	}
 	/* this slot's previous frame's descriptor sets are free again */
 	if (P.tex_pool[s])
@@ -2989,7 +3028,8 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			}
 			/* headless: the frame is not waited for here. The next one records into the other slot while the
 			   device runs this one; its slot's next frame_begin waits for it, and so does a reader of its
-			   pixels (host_vkp_pixel, host_vkp_dump: settle) or of the write-back buffer (host_vkp_wait).
+			   pixels (host_vkp_pixel, host_vkp_dump: settle) or of the write-back buffer (host_vkp_wait). A
+			   picture it copied for its hash (host_vkp_hash_later) is hashed at that wait (slot_done).
 			   Frame N+1's commands follow N's in the queue, after frame_begin's barrier */
 			P.submitted[s] = 1;
 			P.frames++;
@@ -3333,18 +3373,21 @@ int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t hei
 	return 0;
 }
 
-/* wait until the GPU has run every submitted frame (the write-back buffer is then filled) */
+/* wait until the GPU has run every submitted frame (the write-back buffer is then filled); the older slot first
+   (the one recorded next: the newest submission is the other), so the hashes of host_vkp_hash_later are made in
+   their frames' order */
 void CTIL_N(host_vkp_wait)(void)
 {
-	uint32_t s;
+	uint32_t i;
 	if (!P.open)
 		return;
-	for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
+	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
+		uint32_t s = (P.slot + i) % FRAMES_IN_FLIGHT;
 		if (P.submitted[s]) {
 			vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
 			vkResetFences(P.dev, 1, &P.fence[s]);
 			P.submitted[s] = 0;
-			drain_retire(s);
+			slot_done(s);
 		}
 	}
 }
@@ -3417,6 +3460,41 @@ uint64_t CTIL_N(host_vkp_hash_rgb)(uint32_t offset, uint32_t pixels)
 	if ((uint64_t)offset + (uint64_t)pixels * 4 > WRITEBACK_SIZE)
 		return 0;
 	return hash_rgb(P.wb_ptr + offset, pixels);
+}
+
+/* the hash of picture IMAGE (WIDTH x HEIGHT, RGBA8; hash_rgb) without waiting for it: the frame being recorded
+   copies it into its slot's hash area, and the hash is made when that slot's fence is next waited for (the slot's
+   next frame_begin, host_vkp_wait), after those of the frames before it; host_vkp_hashes and host_vkp_hash_take
+   give them. -> 0, or -1 when no frame is recording, the slot's frame copies one already, or it does not fit (the
+   caller then hashes it now: host_vkp_read_image, host_vkp_wait, host_vkp_hash_rgb) */
+int32_t CTIL_N(host_vkp_hash_later)(uint32_t image, uint32_t width, uint32_t height)
+{
+	uint32_t s = P.slot;
+	if (!P.open || !P.recording || P.hash_px[s] || width == 0 || height == 0 ||
+	    (uint64_t)width * height * 4 > HASH_AREA_SIZE)
+		return -1;
+	if (CTIL_N(host_vkp_read_image)(image, width, height, HASH_AREA(s), 4) != 0)
+		return -1;
+	P.hash_px[s] = width * height;
+	return 0;
+}
+
+/* the hashes host_vkp_hash_later made and host_vkp_hash_take has not given yet */
+uint32_t CTIL_N(host_vkp_hashes)(void)
+{
+	return P.hash_n;
+}
+
+/* the oldest of them, taken; 0 when there is none */
+uint64_t CTIL_N(host_vkp_hash_take)(void)
+{
+	uint64_t h;
+	if (P.hash_n == 0)
+		return 0;
+	h = P.hashes[P.hash_head];
+	P.hash_head = (P.hash_head + 1) % HASH_RING;
+	P.hash_n--;
+	return h;
 }
 
 /* ---- the rasterizers' memory ---------------------------------------------------------------------

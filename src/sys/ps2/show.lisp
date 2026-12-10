@@ -26,7 +26,15 @@
 ;;;; a copy's source and destination) comes back first when it is newer
 ;;;; there: one wait for the device each time. The picture is made on the
 ;;;; device and shown without a read back; its hash only when asked
-;;;; (--frame-hashes, the summary's).
+;;;; (--frame-hashes, the summary's). --frame-hashes does not wait for it:
+;;;; the frame copies the picture, the device layer hashes the copy once the
+;;;; frame has run (its slot's next wait: two frames are in flight, so
+;;;; usually two pictures later; GSVK-PICTURE-HASH-LATER), and each picture's
+;;;; line is said when its hash is there (GS-HASHES-SAY), in the pictures'
+;;;; order. The summary waits for those still to come first (PS2-FRAME-HASH),
+;;;; and a picture the device layer cannot defer is hashed at once, after
+;;;; the lines before it. --gs check and the summary's last picture hash read
+;;;; theirs back at once (GSVK-PICTURE-HASH: a wait).
 ;;;;
 ;;;; --gs check: both draw every primitive; at every picture the CPU's picture
 ;;;; is made too, and the device's memory read back and compared word for
@@ -57,6 +65,13 @@
 (defparameter *gs-checks* 0)              ; pictures checked
 (defparameter *gs-check-words* 0)         ; words of local memory that differed, over every check
 (defparameter *gs-check-pictures* 0)      ; pictures whose hashes differed
+;; --frame-hashes: the pictures whose hashes the device layer makes once their frames have run, oldest first
+;; (GS-HASH-LATER): each one's number and its size W + 65536 H. Not the machine's state (main.lisp)
+(declaim (type (simple-array u32 (8)) *gs-hash-pics* *gs-hash-sizes*) (type u32 *gs-hash-head* *gs-hash-n*))
+(defvar *gs-hash-pics* (make-array 8 :element-type 'u32 :initial-element 0))
+(defvar *gs-hash-sizes* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *gs-hash-head* 0)
+(defparameter *gs-hash-n* 0)
 
 (defun gs-loaded ()
   "a save state was loaded: mark all GS pages newer on the CPU so they re-upload to the device"
@@ -278,6 +293,37 @@
     (gsvk:gsvk-clut-put *gsm*))
   nil)
 
+(defun gs-hash-later ()
+  "--frame-hashes: the last picture's hash asked of the device layer for once its frame has run -> 1, or 0
+   (none deferred: the queue is full, or the device layer hashes it only now)"
+  (if (and (< *gs-hash-n* 8) (= (gsvk:gsvk-picture-hash-later *gs-image* *pic-w* *pic-h*) 0))
+      (let ((i (logand (+ *gs-hash-head* *gs-hash-n*) 7)))
+        (setf (aref *gs-hash-pics* i) *pictures* (aref *gs-hash-sizes* i) (logior *pic-w* (ash *pic-h* 16)))
+        (setq *gs-hash-n* (+ *gs-hash-n* 1))
+        1)
+      0))
+
+(defun gs-hashes-say ()
+  "--frame-hashes: the line of each deferred picture whose hash the device layer has made, in order; the last
+   picture's becomes *PIC-HASH*"
+  (loop while (and (> *gs-hash-n* 0) (> (gsvk:gsvk-hashes) 0)) do
+    (let* ((i *gs-hash-head*) (n (aref *gs-hash-pics* i)) (size (aref *gs-hash-sizes* i)) (hash (gsvk:gsvk-hash-take)))
+      (declare (type u64 hash))
+      (setq *gs-hash-head* (logand (+ i 1) 7) *gs-hash-n* (- *gs-hash-n* 1))
+      (when (= n *pictures*)
+        (setq *pic-hash* hash *gs-hash-stale* 0))
+      (pic-say-of n (ldb (byte 16 0) size) (ldb (byte 16 16) size) hash)))
+  nil)
+
+(defun gs-hashes-settle ()
+  "--frame-hashes: the device runs every frame submitted, and the deferred pictures' lines are said"
+  (unless (= *gs-hash-n* 0)
+    (gsvk:gsvk-hashes-settle)
+    (gs-hashes-say)
+    ;; a hash the device layer lost (it keeps 8): its picture is not said
+    (setq *gs-hash-n* 0))
+  nil)
+
 (defun ps2-show ()
   "show the last picture: the CPU's (--gs cpu), or the device's"
   (ps2-video-mode)
@@ -290,16 +336,21 @@
         (setq *gs-image* (gsvk:gsvk-picture *gsm* *pic-w* *pic-h*) *gs-hash-stale* 1)
         (when (and (= *gs-mode* 2) (/= *gs-image* 0))
           (gs-check))
-        (when (and (= *pic-log* 1) (= *gs-mode* 1) (/= *gs-image* 0))
+        (when (and (= *pic-log* 1) (= *gs-mode* 1) (/= *gs-image* 0) (= (gs-hash-later) 0))
+          ;; hashed now: its wait makes those deferred before it, said first
           (setq *pic-hash* (gsvk:gsvk-picture-hash *gs-image* *pic-w* *pic-h*) *gs-hash-stale* 0)
+          (gs-hashes-say)
           (pic-say))
         ;; the queued primitives before the frame ends (the picture drew them first when there was one)
         (gsvk:gsvk-flush)
-        (present:present-frame-end present:*present* *gs-image*)))
+        (present:present-frame-end present:*present* *gs-image*)
+        ;; the deferred pictures whose frames the device has run since
+        (gs-hashes-say)))
   nil)
 
 (defun ps2-frame-hash ()
-  "the last picture's hash: the device's, read back when it was not yet"
+  "the last picture's hash: the device's, read back when it was not yet; the deferred pictures' lines first"
+  (gs-hashes-settle)
   (when (and (= *gs-mode* 1) (= *gs-hash-stale* 1) (/= *gs-image* 0))
     (setq *pic-hash* (gsvk:gsvk-picture-hash *gs-image* *pic-w* *pic-h*) *gs-hash-stale* 0))
   *pic-hash*)
