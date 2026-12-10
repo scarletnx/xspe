@@ -35,6 +35,13 @@ add_test(NAME ps2_defs_once COMMAND ${CMAKE_COMMAND} -DDIR=${PROJECT_SOURCE_DIR}
 # the IOP's RPC servers called directly, the GIF and the DMAC through their registers (no EE program)
 xspe_eval_test(ps2_iop ${ps2_files} ${ps2_t}/iop.lisp)
 xspe_eval_test(ps2_gif ${ps2_files} ${ps2_t}/gif.lisp)
+# a host to local transfer the device declines marks its pages newer here (show.lisp's GS-TRANSFER-BEGUN,
+# gsdecline.lisp), evaluated with no device: in a build whose binary loads show.lisp (a Vulkan presenter)
+if(xspe_ps2_show MATCHES "/show\\.lisp$")
+    xspe_eval_test(ps2_gsdecline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_SPIRV} ${XSPE_VK}
+        ${XSPE_PRESENT} ${XSPE_ISEL_GSVK} ${XSPE_RCNT} ${XSPE_DEV_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2}
+        ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp ${xspe_ps2_show} ${ps2_t}/gsdecline.lisp)
+endif()
 xspe_eval_test(ps2_ipu ${ps2_files} ${ps2_t}/ipu.lisp)
 xspe_eval_test(ps2_dmac ${ps2_files} ${ps2_t}/dmac.lisp)
 # the IOP's R3000A on its memory map, a program assembled in the test

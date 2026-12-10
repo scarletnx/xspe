@@ -1,0 +1,5 @@
+ok a transfer the device takes: no page newer here
+ok a transfer wider than its buffer, declined: its pages newer here
+ok a transfer across the 2048 edge, declined: its pages on both sides
+ok --gs cpu: nothing marked
+[exit 0]
