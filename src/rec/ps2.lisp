@@ -77,26 +77,31 @@
   "is a VU0 program started by VCALLMS waiting for the next read of the bus (sys.ps2's MIPS-BUS-READ32)?"
   `(logbitp 0 (aref (isa.mips::mips-cop2c ,cpu) 29)))
 
-;; the interpreter for one instruction, called from recompiled code: one
-;; step at (mips-pc cpu) (pc, npc and nnpc made exact by the block), the
-;; instructions retired before it counted, POS of them in the run (header);
-;; true when the block must be left: an exception, the instruction went
-;; elsewhere than the next one, it wrote translated code, or it started a
-;; VU0 program. INSN, the word, is decoded again by the step.
+;; the interpreter for one instruction, called from recompiled code: FORM, a
+;; step of it at (mips-pc cpu) (pc, npc and nnpc made exact by the block),
+;; the instructions retired before it counted, POS of them in the run
+;; (header); true when the block must be left: an exception, the
+;; instruction went elsewhere than the next one, it wrote translated code,
+;; or it started a VU0 program
+(defmacro rec-step-body (form)
+  `(let ((pc (isa.mips::mips-pc cpu)))
+     (declare (type u32 pc))
+     (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+     ,form
+     (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
+         ;; a store into translated code (the next instruction may be new)
+         (/= sys.ps2::*code-ndirty* 0) (/= sys.ps2::*code-overflow* 0)
+         (rec-vu0-waits-p cpu))))
+
+;; the whole step, which fetches INSN again and decodes it: for a word no
+;; instruction decodes, and for the reference (below)
 (define-entry rec-step "rec_step" (cpu insn pos)
   (declare (type isa.mips::mips cpu) (type u32 insn pos) (ignore insn))
-  (let ((pc (isa.mips::mips-pc cpu)))
-    (declare (type u32 pc))
-    (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
-    (isa.mips::r5900-step cpu)
-    (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
-        ;; a store into translated code (the next instruction may be new)
-        (/= sys.ps2::*code-ndirty* 0) (/= sys.ps2::*code-overflow* 0)
-        (rec-vu0-waits-p cpu))))
+  (rec-step-body (isa.mips::r5900-step cpu)))
 
-(defun rec-step-address (insn)
-  (declare (type u32 insn) (ignore insn))
-  (entry-address rec-step))
+;; each instruction's own entry, its word decoded when the block was made
+;; (mips.lisp, DEFINE-MIPS-REC-STEPS: no fetch, no decoding switch)
+(define-mips-rec-steps :r5900 rec-step rec-step-body)
 
 ;; a block of R5900 code: uint32_t (*)(mips *cpu, uint8_t *mem, chain *c) ->
 ;; the instructions run (hosts.lisp). The blocks link (the header), and an

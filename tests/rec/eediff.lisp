@@ -19,7 +19,10 @@
 ;; and made again from the new word), and an address error in the delay slot of a branch not taken, then taken,
 ;; and a loop that rewrites a block that a block of another line goes on into (the blocks link: the cell that
 ;; names the dropped block is emptied, or the old code runs). Each line says how many times blocks were entered
-;; from the run loop and how many of those runs went on into another block through a link.
+;; from the run loop and how many of those runs went on into another block through a link. The last line counts
+;; the interpreter calls a block makes through the step that fetches and decodes again: none, since every word of
+;; the programs decodes, so each call goes to its instruction's own entry (src/rec/mips.lisp,
+;; DEFINE-MIPS-REC-STEPS).
 
 (in-package :rec)
 
@@ -304,6 +307,8 @@
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
+  (host-write-string " (through the step that decodes ") (host-write-udec *rec-decoding-steps*)
+  (host-write-string ")")
   (host-write-string "; branches ") (host-write-udec *rec-branches*)
   (host-write-string " (native slots ") (host-write-udec *rec-slots-native*) (host-write-string ")")
   (host-write-string ", lines dropped ") (host-write-udec *rec-dropped*)
