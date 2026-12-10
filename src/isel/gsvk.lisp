@@ -20,7 +20,10 @@
 ;;;;     pixels, where its words start) and dispatched together (XQ-DISPATCH);
 ;;;;   - the picture: the display circuits' read of DISPFB1/2 and their merge
 ;;;;     by PMODE (src/isa/gs/priv.lisp, GS-DISPLAY-PIXEL), into the
-;;;;     presenter's output image, shown without a read back;
+;;;;     presenter's output image, shown without a read back; its hash, when
+;;;;     asked, made by the device layer from a copy: at once, after a wait
+;;;;     (GSVK-PICTURE-HASH), or once its frame has run, with none
+;;;;     (GSVK-PICTURE-HASH-LATER);
 ;;;;   - a CLUT load: TEX0's entries read from the memory there, in the
 ;;;;     queue's order, into the GS's CLUT buffer, kept as a row of a ring
 ;;;;     (rows 1024 to 2047 of the image: the memory is opened 2048 rows
@@ -75,7 +78,8 @@
            #:gsvk-near-p #:gsvk-near-kind-p #:gsvk-page-kind
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1 #:gsvk-drawn-fbp #:gsvk-drawn-fbw
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
-           #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-read #:gsvk-word
+           #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-picture-hash-later #:gsvk-hashes #:gsvk-hash-take
+           #:gsvk-hashes-settle #:gsvk-read #:gsvk-word
            #:gsvk-dispatches #:gsvk-clut-load #:gsvk-clut-loads #:gsvk-clut-read #:gsvk-clut-put
            #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined #:gsvk-flush #:gsvk-batches #:gsvk-batched
            #:gsvk-batch-why #:gsvk-xfer-dispatches #:gsvk-xfer-chunks
@@ -1161,6 +1165,28 @@
         (present-flush *present*)
         (host-vkp-wait)
         (host-vkp-hash-rgb 0 (* w h)))))
+
+(defun gsvk-picture-hash-later (image w h)
+  "GSVK-PICTURE-HASH of the picture IMAGE (W x H) without a wait: the frame copies it, and the device layer
+   makes its hash once the frame has run (HOST-VKP-HASH-LATER), after those asked before it -> 0, or -1 (then
+   GSVK-PICTURE-HASH it now). GSVK-HASHES says how many are ready, GSVK-HASH-TAKE takes the oldest"
+  (declare (type u32 image w h))
+  (present-frame *present*)
+  (host-vkp-hash-later image w h))
+
+(defun gsvk-hashes ()
+  "the hashes GSVK-PICTURE-HASH-LATER asked for that are made and not yet taken"
+  (host-vkp-hashes))
+
+(defun gsvk-hash-take ()
+  "the oldest hash GSVK-PICTURE-HASH-LATER asked for that is made, taken"
+  (host-vkp-hash-take))
+
+(defun gsvk-hashes-settle ()
+  "every frame submitted and run: every hash GSVK-PICTURE-HASH-LATER asked for is made"
+  (present-flush *present*)
+  (host-vkp-wait)
+  nil)
 
 ;;; ---- reading the device's memory back (checks, readbacks) --------------------------------------------
 
