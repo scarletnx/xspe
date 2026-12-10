@@ -186,6 +186,20 @@
 (put-program (list (list (lw-fsf #x3F 16 30 1) (uw :e 1)) (list +lnop+ (uw))))   ; RXOR R ^= vf30.y
 (vu-run *u* 0)
 (check "RXOR reads fs.fsf (y)" (vu-r *u*) #x3F910001)
+;; the decode cache (micro.lisp): a pair written again between runs runs as its new words. The lower
+;; word alone (IADDIU 1, then 2), then the upper alone (an I bit: the lower word is I, vi5 kept)
+(put-program (list (list (lw-iaddiu 5 0 1) (uw :e 1)) (list +lnop+ (uw))))
+(vu-run *u* 0)
+(check "decode cache: the first program" (aref (vu-vi *u*) 5) 1)
+(let ((m (vu-dc-misses *u*)))
+  (vu-run *u* 0)
+  (check "decode cache: the same words again, no decode" (- (vu-dc-misses *u*) m) 0))
+(mem-write 32 +micro+ (bswap 32 (lw-iaddiu 5 0 2)))
+(vu-run *u* 0)
+(check "decode cache: the lower word written again" (aref (vu-vi *u*) 5) 2)
+(mem-write 32 (+ +micro+ 4) (bswap 32 (uw :i 1 :e 1)))
+(vu-run *u* 0)
+(check "decode cache: the upper word written again (I bit)" (list (aref (vu-vi *u*) 5) (vu-i *u*)) (list 2 (lw-iaddiu 5 0 2)))
 
 ;;; ---- the latencies (micro.lisp's header) ------------------------------------------------------
 
@@ -370,6 +384,11 @@
     (code #x14 :imm 0))
 (check "mpg + mscal" (qv 70) (list 0 0 0 #x3F800000))
 (check "vu1 programs" (vu-programs *u1*) 1)
+;; MPG over the same pair, then MSCAL: the new program runs (the decode cache sees the new words)
+(vw (code #x4A :num 2 :imm 0)
+    (lw-sq 15 0 0 71) (uw :e 1) +lnop+ (uw)
+    (code #x14 :imm 0))
+(check "mpg again + mscal: the new program" (qv 71) (list 0 0 0 #x3F800000))
 (check "vif unpacks" (vif-unpacks *v*) 8)
 ;; VIF1's double buffer: BASE, OFFSET, then MSCAL flips TOPS; UNPACK with FLG adds TOPS
 (vw (code 3 :imm 100) (code 2 :imm 50) (code #x14 :imm 0))

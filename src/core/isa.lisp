@@ -342,6 +342,17 @@
                      (lambda (i) `(,(insn-fn i) cpu insn))
                      (if illegal `(,illegal cpu insn) nil)))))
 
+(defmacro define-index-executor (name isa &key illegal)
+  "(NAME cpu index insn): run INSN's semantics as the instruction INDEX (DEFINE-DECODER's index, which a
+   decode cache keeps), with no decode. ILLEGAL names a function (cpu insn) called for -1."
+  (let ((info (find-isa isa)))
+    `(defun ,name (cpu index insn)
+       (declare (type ,(isa-state info) cpu) (type (signed-byte 32) index)
+                (type (unsigned-byte ,(isa-width info)) insn))
+       (case index
+         ,@(mapcar (lambda (i) `(,(insn-index i) (,(insn-fn i) cpu insn))) (isa-insn-list isa))
+         (t ,(if illegal `(,illegal cpu insn) nil))))))
+
 (defmacro define-decoder (name isa)
   "(NAME insn) -> the index of INSN's instruction (definition order), or -1"
   (let ((info (find-isa isa)))

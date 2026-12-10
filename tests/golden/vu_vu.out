@@ -145,6 +145,10 @@ ok MTIR reads fs.fsf (w)
 ok RINIT reads fs.fsf (z)
 ok ESQRT reads fs.fsf (z)
 ok RXOR reads fs.fsf (y)
+ok decode cache: the first program
+ok decode cache: the same words again, no decode
+ok decode cache: the lower word written again
+ok decode cache: the upper word written again (I bit)
 ok MAC 4 pairs late: FMAND in the SUB's pair, 1 and 3 after it, 4 after
 ok status 4 pairs late: FSAND 3, then 4 pairs after
 ok clip 4 pairs late: FCGET 3, then 4 pairs after
@@ -173,6 +177,7 @@ ok mode offset
 ok mode difference
 ok mpg + mscal
 ok vu1 programs
+ok mpg again + mscal: the new program
 ok vif unpacks
 ok top, tops after mscal
 ok unpack flg + tops
@@ -181,5 +186,5 @@ ok stall cancelled: the held code taken
 ok interrupt bit with data: stalled after them
 ok two interrupt codes: a stall for each
 ok ERR.MII: no stall
-vu steps 4 vif codes 33
+vu steps 6 vif codes 35
 [exit 0]

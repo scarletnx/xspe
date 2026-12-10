@@ -61,7 +61,17 @@
   (q-next 0 :type (unsigned-byte 32)) (q-ready 0 :type (unsigned-byte 64)) (q-pending 0 :type (unsigned-byte 8))
   ;; the VI an integer op wrote, its value before, and the cycles a branch still reads that value
   (vi-bk-reg 0 :type (unsigned-byte 8)) (vi-bk-old 0 :type (unsigned-byte 32)) (vi-bk-left 0 :type (unsigned-byte 8))
-  (stalls 0 :type (unsigned-byte 64)))   ; the cycles pairs waited, all programs
+  (stalls 0 :type (unsigned-byte 64))   ; the cycles pairs waited, all programs
+  ;; the decode cache (micro.lisp's VU-STEP), one entry for each pair of micro memory (16 KiB at most): the
+  ;; words it was decoded from (lower | upper << 32), the decoders' indices (bits 7-0 the upper's + 1, 15-8
+  ;; the lower's + 1, bit 16 the entry filled) and the pipe words (upper | lower << 32)
+  (dc-words (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (2048)))
+  (dc-ix (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (2048)))
+  (dc-pipe (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (2048)))
+  (dc-misses 0 :type (unsigned-byte 64)))   ; the pairs decoded: entries filled or changed
 
 ;;; registers (docs/norm.md, topic 1): vf's lanes x y z w are vf r's 4 r .. 4 r + 3
 ;;; (vf0 reads 0 0 0 1.0: micro.lisp's VF); vi0 reads 0 and drops writes; MAC

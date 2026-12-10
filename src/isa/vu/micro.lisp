@@ -225,7 +225,7 @@
 (defun vu-upper-illegal (cpu insn)
   (declare (type vu cpu) (type (unsigned-byte 32) insn) (ignore cpu insn))
   nil)
-(define-executor vu-upper-execute vu-upper :illegal vu-upper-illegal)
+(define-index-executor vu-upper-run vu-upper :illegal vu-upper-illegal)
 (define-decoder vu-decode-upper vu-upper)
 
 ;;; ---- lower ----------------------------------------------------------------------------------
@@ -394,7 +394,7 @@
 (defun vu-lower-illegal (cpu insn)
   (declare (type vu cpu) (type (unsigned-byte 32) insn) (ignore cpu insn))
   nil)
-(define-executor vu-lower-execute vu-lower :illegal vu-lower-illegal)
+(define-index-executor vu-lower-run vu-lower :illegal vu-lower-illegal)
 (define-decoder vu-decode-lower vu-lower)
 
 ;;; ---- the machine's hooks ----------------------------------------------------------------------
@@ -484,6 +484,8 @@
 (defmacro define-vu-pipe (var isa)
   "VAR: ISA's pipeline facts (*VU-PIPE-FACTS*), one word for each instruction by its decoder's index"
   (let* ((insns (isa-insn-list isa)) (v (make-list (length insns) :initial-element 0)))
+    ;; the decode cache keeps an index + 1 in a byte (VU-DECODE-PAIR)
+    (when (> (length insns) 254) (error "vu pipe: ~S has ~D instructions, the decode cache 254" isa (length insns)))
     (dolist (group (rest (assoc isa *vu-pipe-facts*)))
       (dolist (name (first group))
         (let ((insn (find-insn isa name)))
@@ -543,6 +545,23 @@
 
 ;;; ---- the pair, the program --------------------------------------------------------------------
 
+;; the decode cache: a pair's decoders' indices and pipe words, kept for its address with the words they
+;; came from. A pair whose words are not the entry's is decoded again, so any write to micro memory (a
+;; VIF's MPG, the EE's stores, a test's) is seen at the pair's next run, with no hook on the writes.
+(defun vu-decode-pair (cpu k w)
+  "the entry K of the decode cache for the pair W (lower | upper << 32), filled -> its indices word"
+  (declare (type vu cpu) (type (unsigned-byte 32) k) (type (unsigned-byte 64) w))
+  (let* ((upper (ldb (byte 32 32) w))
+         (ui (vu-decode-upper upper))
+         ;; an I bit's lower word is a value
+         (li (if (logbitp 31 upper) -1 (vu-decode-lower (ldb (byte 32 0) w))))
+         (ix (logior (+ ui 1) (ash (+ li 1) 8) #x10000)))
+    (declare (type (signed-byte 32) ui li) (type (unsigned-byte 32) ix))
+    (setf (aref (vu-dc-words cpu) k) w (aref (vu-dc-ix cpu) k) ix
+          (aref (vu-dc-pipe cpu) k) (logior (vu-pipe-of *vu-upper-pipe* ui) (ash (vu-pipe-of *vu-lower-pipe* li) 32))
+          (vu-dc-misses cpu) (wrap 64 (+ (vu-dc-misses cpu) 1)))
+    ix))
+
 (defun vu-step (cpu)
   "the pair at TPC -> 1 when the program has ended (the pair after one with E has run)"
   (declare (type vu cpu))
@@ -550,15 +569,19 @@
          (a (+ (vu-micro-base cpu) (logand pc (vu-micro-mask cpu))))
          (lower (with-isa (vu) (mem 32 a)))
          (upper (with-isa (vu) (mem 32 (+ a 4))))
-         (ue (vu-pipe-of *vu-upper-pipe* (vu-decode-upper upper)))
-         ;; an I bit's lower word is a value
-         (le (if (logbitp 31 upper) 0 (vu-pipe-of *vu-lower-pipe* (vu-decode-lower lower))))
+         (k (ash (logand pc (vu-micro-mask cpu)) -3))
+         (w (logior lower (ash upper 32)))
+         (ix (let ((e (aref (vu-dc-ix cpu) k)))
+               (if (and (logbitp 16 e) (= (aref (vu-dc-words cpu) k) w)) e (vu-decode-pair cpu k w))))
+         (pw (aref (vu-dc-pipe cpu) k))
+         (ue (ldb (byte 32 0) pw))
+         (le (ldb (byte 32 32) pw))
          (cyc (vu-cycle cpu))
          ;; the pair issues at NOW, the cycle after the last pair's unless it waits (the pipeline's header)
          (now (vu-word-ready cpu le lower (vu-word-ready cpu ue upper cyc)))
          (gone (+ (- now cyc) 1))
          (end 0))
-    (declare (type (unsigned-byte 64) cyc now gone))
+    (declare (type (unsigned-byte 64) cyc now gone w pw) (type (unsigned-byte 32) k ix ue le))
     ;; the flags ring holds the flags after each cycle, at its cycle's slot (mod 4): the cycles it waited
     ;; get the last pair's; this pair reads those of 4 cycles before
     (let ((c (if (> (- now cyc) 4) (- now 4) cyc)))
@@ -581,14 +604,14 @@
            (d (if special (ldb (byte 5 16) upper) (ldb (byte 5 6) upper)))
            (o0 (aref (vu-vf cpu) (* 4 d))) (o1 (aref (vu-vf cpu) (+ 1 (* 4 d))))
            (o2 (aref (vu-vf cpu) (+ 2 (* 4 d)))) (o3 (aref (vu-vf cpu) (+ 3 (* 4 d)))))
-      (vu-upper-execute cpu upper)
+      (vu-upper-run cpu (- (ldb (byte 8 0) ix) 1) upper)
       (if (logbitp 31 upper)
           (setf (vu-i cpu) lower)
           (let ((n0 (aref (vu-vf cpu) (* 4 d))) (n1 (aref (vu-vf cpu) (+ 1 (* 4 d))))
                 (n2 (aref (vu-vf cpu) (+ 2 (* 4 d)))) (n3 (aref (vu-vf cpu) (+ 3 (* 4 d)))))
             (setf (aref (vu-vf cpu) (* 4 d)) o0 (aref (vu-vf cpu) (+ 1 (* 4 d))) o1
                   (aref (vu-vf cpu) (+ 2 (* 4 d))) o2 (aref (vu-vf cpu) (+ 3 (* 4 d))) o3)
-            (vu-lower-execute cpu lower)
+            (vu-lower-run cpu (- (ldb (byte 8 8) ix) 1) lower)
             (setf (aref (vu-vf cpu) (* 4 d)) n0 (aref (vu-vf cpu) (+ 1 (* 4 d))) n1
                   (aref (vu-vf cpu) (+ 2 (* 4 d))) n2 (aref (vu-vf cpu) (+ 3 (* 4 d))) n3))))
     ;; this cycle's flags; the pair's FMAC results readable 4 cycles on; the next pair a cycle later at least

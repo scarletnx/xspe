@@ -9,6 +9,8 @@
 F000 -1
 illegal F000
 regs 1405 D44F FFE8 02BC
+illegal F000
+by index 1405 D44F FFE8 02BC
 fields (:RD 3 :RA 1 :RB 0)
 sext -128 127 clz 31 ctz 3 pop 8
 carry 1 ovf 1 0
