@@ -588,6 +588,17 @@
     (list (car place) 'cpu)))
 
 ;;; ---- code written over: the drop of the blocks of a written line ---------------------------------------------
+;;; (define-rec-lines-at MACHINE): HOST-REC-LINES-AT, the host address of MACHINE's code lines (its
+;;; DEFINE-CODE-WATCH's *CODE-LINES*), which a block's store reads before it writes (a marked line goes the
+;;; interpreter's way); the reference runs no machine code
+(defmacro define-rec-lines-at (machine)
+  (let* ((pkg (or (find-package machine) (error "define-rec-lines-at: no package ~S" machine)))
+         (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
+                (error "define-rec-lines-at: ~S declares no code memory (DEFINE-CODE-WATCH)" machine))))
+    `(defhost host-rec-lines-at ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
+       (declare (ignore lines))
+       0)))
+
 ;;; (define-rec-code-check MACHINE STATE): REC-CODE-CHECK and *REC-DROPPED* for a guest whose machine declared
 ;;; the memory it runs code from with core's DEFINE-CODE-WATCH in its package MACHINE (src/core/mem.lisp). From
 ;;; that declaration (the memory's base, its lines, its views) and from STATE's DEFCONTROL :insn-bytes: a block

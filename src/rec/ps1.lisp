@@ -99,9 +99,7 @@
 
 ;; the host address of the code lines (sys.ps1's *CODE-LINES*), which a block's store through sp reads; the
 ;; reference runs no machine code
-(defhost host-rec-lines-at ((lines (simple-array u8 (8192)))) u64
-  (declare (ignore lines))
-  0)
+(define-rec-lines-at :sys.ps1)
 
 (defun rec-stack-store-check (off v)
   "before a store at OFF from H (V the register stored, kept): out to the interpreter's way (REC-OUT) when its

@@ -1221,7 +1221,7 @@
   "the value's plans of a store the first pass counts (its address's REC-NATIVE-STORE-P counted)"
   (declare (type u32 insn))
   (rec-store-value insn nil)
-  (rec-need-temps 3)
+  (rec-need-temps (rec-ram-write-temps))
   nil)
 
 ;;; A store in a block (header of DEFINE-REC-RAM-WRITE). The block computes the address (REC-STORE-ADDR, plans)
@@ -1331,11 +1331,37 @@
 ;;;
 ;;; A store (DEFINE-REC-RAM-WRITE): REC-MEM-WRITE, the same steps for a store's address (REC-STORE-ADDR's), the
 ;;; value's low N bits (REC-STORE-VALUE's, and a 128-bit store's high 64 from the state: REC-STORE-HIGH) written
-;;; there. A store must not change code a block was made from without the blocks knowing (the code lines), and no
-;;; step tells them yet: so the write's steps name only memories that hold no code, a window (no block runs from
-;;; it: the machine's REC-PHYS), and every other address goes the interpreter's way. A machine whose stores all
-;;; go that way gives no step.
+;;; there. A store must not change code a block was made from without the blocks knowing, so a store's steps
+;;; that reach a memory code runs from end with
+;;;   (:code M)       the offset is in the code memory of machine package M (its DEFINE-CODE-WATCH): the line it
+;;;                   is in holds no block's code (*CODE-LINES*), else the interpreter's way, whose store drops
+;;;                   the blocks (an aligned access of 16 bytes at most is in one line)
+;;; and a window holds no code (no block runs from it: the machine's REC-PHYS). Every other address goes the
+;;; interpreter's way. A machine whose stores all go that way gives no step.
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun code-step-forms (who st steps)
+    "the code of a store's step ST, (:code M) (above), the last of STEPS: the line of the offset in K1 in M's
+     code memory (core's DEFINE-CODE-WATCH) marked, out; the offset's range (a (:mask M) or (:in LO HI) step
+     before it) must be in that memory"
+    (let* ((pkg (or (find-package (second st)) (error "~(~A~): no package ~S" who (second st))))
+           (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
+                  (error "~(~A~): ~S declares no code memory (DEFINE-CODE-WATCH)" who (second st))))
+           (base (getf w :base)) (end (+ base (getf w :bytes))) (shift (getf w :line-shift))
+           (lines (or (find-symbol "*CODE-LINES*" pkg) (error "~(~A~): ~S has no *CODE-LINES*" who (second st))))
+           (range (find-if (lambda (x) (and (consp x) (member (car x) '(:mask :in)))) steps :from-end t)))
+      (unless (and range (if (eq (car range) :mask)
+                             (and (= base 0) (<= (1+ (second range)) end))
+                             (and (<= base (second range)) (<= (third range) end))))
+        (error "~(~A~): the offset ~S is not in ~S's code memory [~X, ~X)" who range (second st) base end))
+      `((let ((k (rec-temp)) (l (rec-temp)))
+          (declare (type u8 k l))
+          (rec-x86 (rec-form mov.r32.r/m32) k k1 0 0)
+          ,@(unless (= base 0) `((rec-x86 (rec-form sub.r/m32.imm32) 0 k 0 ,base)))
+          (rec-x86 (rec-form shr.r/m32.imm8) 0 k 0 ,shift)                  ; its line
+          (rec-x86 (rec-form mov.r64.imm64) 0 l 0 (host-rec-lines-at ,lines))
+          (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
+          (rec-out (rec-form jne.rel32))))))
+
   (defun ram-step-forms (who steps)
     "the code of the memory map's STEPS (above) for WHO (a macro's name, for its errors): K1 the offset in guest
      memory of the address in K0, else a jump out (REC-OUT); a store's steps (WHO DEFINE-REC-RAM-WRITE) send
@@ -1344,6 +1370,10 @@
           (store-p (eq who 'define-rec-ram-write)))
       (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
         (error "~(~A~): one (:window B S) step at most" who))
+      ;; a store's steps past its windows reach a memory that may hold code: they end with the code lines' test
+      (when (and store-p (find-if-not (lambda (st) (or (eq st :align) (and (consp st) (eq (car st) :window)))) steps)
+                 (not (and (consp (car (last steps))) (eq (car (car (last steps))) :code))))
+        (error "~(~A~): a store into a memory that may hold code ends with (:code M): ~S" who steps))
       `(,@(loop for st in steps
                 append (cond ((and (consp st) (eq (car st) :window))
                               ;; k1 = the address - B; below S: the window, its offset in guest memory the address
@@ -1356,9 +1386,9 @@
                               '((when (> n 8)
                                   (rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 (- (ash n -3) 1))
                                   (rec-out (rec-form jne.rel32)))))
-                             (store-p
-                              (error "~(~A~): a store into a memory that may hold code needs the code lines, ~
-                                      which no step tells yet: ~S" who st))
+                             ((and (consp st) (eq (car st) :code))
+                              (unless store-p (error "~(~A~): (:code M) is a store's step" who))
+                              (code-step-forms who st steps))
                              ((eq (car st) :below)
                               `((rec-x86 (rec-form cmp.r/m32.imm32) 0 k0 0 ,(second st))
                                 (rec-out (rec-form jae.rel32))))
@@ -1374,7 +1404,7 @@
                                 (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
                                 (rec-out (rec-form jae.rel32))))
                              (t (error "~(~A~): no step ~S" who st))))
-        ,@(cond (store-p
+        ,@(cond ((and store-p (not (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
                  ;; past the window (or with none), the interpreter's way
                  `((rec-out (rec-form jmp.rel32))
                    ,@(when window-p
@@ -1404,9 +1434,14 @@
 
 (defmacro define-rec-ram-write (&rest steps)
   `(progn
+     ,@(let ((code (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
+         (when code `((define-rec-lines-at ,(second code)))))
      (defun rec-ram-writes-p ()
        "may a store's way be native (DEFINE-REC-RAM-WRITE: the map gives a step)?"
        ,(if steps t nil))
+     (defun rec-ram-write-temps ()
+       "the scratch registers REC-MEM-WRITE holds at once, the kept two among them"
+       ,(if (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps) 5 3))
      (defun rec-mem-write (n high)
        "the N-bit store of the value in the second kept register (and, N 128, the high 64 bits at HIGH, their
         offset in the state) at the address in the first: where the memory map's steps (mips.lisp) hold, else
