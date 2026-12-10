@@ -69,7 +69,8 @@
 ;;;;
 ;;;; What the reference writes otherwise reaches the device as whole pages
 ;;;; from the machine's copy (GSVK-UPLOAD-PAGE); the machine decides when
-;;;; (src/sys/ps2/show.lisp). Package GSVK.
+;;;; (src/sys/ps2/show.lisp), and whether the reference stores a transfer
+;;;; the device takes too (GSVK-XFER-PAGES lists its pages). Package GSVK.
 
 (defpackage :gsvk
   (:use :cl :core :isa.gs :present)
@@ -79,7 +80,7 @@
            #:gsvk-near-p #:gsvk-near-kind-p #:gsvk-page-kind
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1 #:gsvk-drawn-fbp #:gsvk-drawn-fbw
            #:gsvk-drawn-fpsm #:gsvk-drawn-zbp #:gsvk-drawn-zpsm #:gsvk-drawn-z #:gsvk-xfer-begin #:gsvk-xfer-word #:gsvk-xfer-flush
-           #:gsvk-xfer-active-p #:gsvk-picture #:gsvk-picture-hash #:gsvk-picture-hash-later #:gsvk-hashes #:gsvk-hash-take
+           #:gsvk-xfer-active-p #:gsvk-xfer-pages #:gsvk-picture #:gsvk-picture-hash #:gsvk-picture-hash-later #:gsvk-hashes #:gsvk-hash-take
            #:gsvk-hashes-settle #:gsvk-read #:gsvk-word
            #:gsvk-dispatches #:gsvk-clut-load #:gsvk-clut-loads #:gsvk-clut-read #:gsvk-clut-put
            #:gsvk-uploaded-pages #:gsvk-xfer-pixels #:gsvk-xfer-declined #:gsvk-flush #:gsvk-batches #:gsvk-batched
@@ -924,8 +925,8 @@
 
 (defun gsvk-upload-pages (g first n)
   "pages FIRST .. FIRST + N - 1 of G's memory (the machine's copy) onto the device, after the transfer's
-   pixels held so far (the copy has those already: the device must have them first, or they would land
-   over what was written after them)"
+   pixels held so far (where the copy has those, the device must have them first, or they would land over
+   what was written after them; where it does not, the machine has them back first, GSVK-READ)"
   (declare (type gsm g) (type u32 first n))
   (when (and (= (gv-open *gv*) 1) (> n 0))
     (gsvk-xfer-flush)
@@ -940,6 +941,15 @@
 ;;; ---- host to local transfers -----------------------------------------------------------------------
 
 (defun gsvk-xfer-active-p () (= (gv-on *gv*) 1))
+
+(defun gsvk-xfer-pages (pages value)
+  "set PAGES' entries (512, one a page) of the pages the transfer now writes to VALUE (none when no transfer
+   is on: GSVK-XFER-ACTIVE-P)"
+  (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type u8 value))
+  (let ((v *gv*))
+    (when (= (gv-on v) 1)
+      (dotimes (j (gv-xpn v)) (setf (aref pages (aref (gv-xpl v) j)) value))))
+  nil)
 
 (defun xfer-alone-p (bb pos reg)
   "does every pixel of the transfer land on bits no other of its pixels lands on: its rectangle within its
@@ -1098,7 +1108,8 @@
     (let* ((xw (gv-xw v)) (nr (* (gv-xnr v) +gx-rec-words+)) (nrow (gv-xnrow v))
            (at (present-raster-block-data (* 4 (+ (* 2 xw) nr nrow 2)))))
       (declare (type u32 xw nr nrow at))
-      ;; no room is said by PRESENT-RASTER-BLOCK-DATA; the machine's copy has the pixels
+      ;; no room is said by PRESENT-RASTER-BLOCK-DATA; the pixels are lost on the device (the machine's copy has
+      ;; them only where the reference stores the transfers too: --gs check)
       (unless (= at #xFFFFFFFF)
         (dotimes (i xw)
           (let ((o (+ at 1024 (* 8 i))) (w (aref (gv-buf v) i)))

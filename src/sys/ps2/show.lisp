@@ -15,10 +15,17 @@
 ;;;; there (*GS-OLDER*: the machine's copy is behind); a primitive the device
 ;;;; declines (it samples pages it writes, or writes FRAME and ZBUF on a
 ;;;; shared page) is drawn by the reference after those pages come back. A
-;;;; host to local transfer's words go to the device as they come and to the
-;;;; machine's copy; what the reference writes otherwise (a declined
-;;;; primitive, a copy) marks its pages newer here (*GS-NEWER*), and those go
-;;;; up whole before the device next draws or shows. A CLUT load is made on
+;;;; host to local transfer the device takes goes there alone: the pages
+;;;; newer here go up first (or each side would hold half of a page), its
+;;;; words go to the device as they come, the reference stores none of its
+;;;; pixels (XFER-THERE) and its pages are marked newer on the device, as a
+;;;; primitive's are (so a game that reads back what it just sent pays a
+;;;; read back: the summary counts those). One the device declines (its
+;;;; pixels may share bits) is stored by the reference alone, after the
+;;;; device's newer pages came back. What the reference writes (a declined
+;;;; primitive or transfer, a copy) marks its pages newer here
+;;;; (*GS-NEWER*), and those go up whole before the device next draws or
+;;;; shows. A CLUT load is made on
 ;;;; the device, from its memory, in the queue's order, into the CLUT the
 ;;;; device's primitives read (GS-CLUT-LOADED-ELSEWHERE): the reference's
 ;;;; CLUT comes back only when the reference draws with it, or before a state
@@ -36,7 +43,7 @@
 ;;;; the lines before it. --gs check and the summary's last picture hash read
 ;;;; theirs back at once (GSVK-PICTURE-HASH: a wait).
 ;;;;
-;;;; --gs check: both draw every primitive; at every picture the CPU's picture
+;;;; --gs check: both draw every primitive and store every transfer; at every picture the CPU's picture
 ;;;; is made too, and the device's memory read back and compared word for
 ;;;; word, each differing word near (a float step apart, by what the device
 ;;;; last drew on its page: 32- and 24-bit colours each byte within 2, 16-bit
@@ -51,15 +58,19 @@
 
 (declaim (type u8 *gs-mode* *gs-hash-stale*) (type u32 *gs-image*)
          (type u64 *gs-checks* *gs-check-words* *gs-check-pictures* *gs-check-far* *gs-pulls*)
-         (type (simple-array (unsigned-byte 8) (512)) *gs-newer* *gs-older* *gs-want*))
+         (type u64 *gs-pulls-sent*)
+         (type (simple-array (unsigned-byte 8) (512)) *gs-newer* *gs-older* *gs-want* *gs-sent*))
 (defparameter *gs-mode* 0)                ; 0 cpu, 1 gpu, 2 check: the --gs in effect (main.lisp)
 (defvar *gs-newer* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *gs-older* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)) ; newer on the device
 (defvar *gs-want* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))  ; pages a read needs
+;; pages a transfer the device took wrote since they last came back (the reference did not store its pixels)
+(defvar *gs-sent* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (declaim (type u8 *gs-any-newer*))
 (defparameter *gs-any-newer* 1)           ; 0: no page is newer here (GS-SYNC has nothing to look for)
 (defparameter *gs-check-far* 0)           ; of the words that differed, those beyond the float bounds
 (defparameter *gs-pulls* 0)               ; reads back of pages newer on the device (a wait each)
+(defparameter *gs-pulls-sent* 0)          ; of those, the ones that brought back a page of *GS-SENT*
 (defparameter *gs-image* 0)               ; the device's last picture
 (defparameter *gs-hash-stale* 0)          ; 1: *PIC-HASH* is not the device's last picture's yet
 (defparameter *gs-checks* 0)              ; pictures checked
@@ -76,8 +87,10 @@
 (defun gs-loaded ()
   "a save state was loaded: mark all GS pages newer on the CPU so they re-upload to the device"
   (unless (= *gs-mode* 0)
-    (dotimes (p 512) (setf (aref *gs-newer* p) 1 (aref *gs-older* p) 0))
+    (dotimes (p 512) (setf (aref *gs-newer* p) 1 (aref *gs-older* p) 0 (aref *gs-sent* p) 0))
     (setq *gs-any-newer* 1)
+    ;; a transfer the state was saved in the middle of: the reference stores the rest of its pixels
+    (setf (gsm-xfer-there *gsm*) 0)
     (gsvk:gsvk-clut-put *gsm*))
   nil)
 
@@ -143,13 +156,14 @@
 
 (defun gs-pull ()
   "the pages *GS-WANT* marks that are newer on the device into the machine's copy, in one read back"
-  (let ((lo 512) (hi 0))
-    (declare (type u32 lo hi))
+  (let ((lo 512) (hi 0) (sent 0))
+    (declare (type u32 lo hi) (type u8 sent))
     (dotimes (p 512)
       (when (and (= (aref *gs-want* p) 1) (= (aref *gs-older* p) 1))
-        (setq lo (min lo p) hi (max hi p))))
+        (setq lo (min lo p) hi (max hi p))
+        (when (= (aref *gs-sent* p) 1) (setq sent 1))))
     (when (<= lo hi)
-      (setq *gs-pulls* (+ *gs-pulls* 1))
+      (setq *gs-pulls* (+ *gs-pulls* 1) *gs-pulls-sent* (+ *gs-pulls-sent* sent))
       (if (/= (gsvk:gsvk-read lo (+ 1 (- hi lo))) 0)
           (say 0 "gs: pages " (udec lo) " to " (udec hi) " were not read back from the device: the reference reads "
                "older words there")
@@ -158,7 +172,11 @@
               (when (and (= (aref *gs-want* p) 1) (= (aref *gs-older* p) 1))
                 (dotimes (i 2048)
                   (setf (aref m (+ (* p 2048) i)) (gsvk:gsvk-word (+ (* (- p lo) 2048) i))))
-                (setf (aref *gs-older* p) 0)))))))
+                (setf (aref *gs-older* p) 0 (aref *gs-sent* p) 0)))
+            ;; a transfer the device takes still going on: its pixels still to come are the device's alone
+            (when (and (= (gsm-xfer-there *gsm*) 1) (= (gsm-xfer-dir *gsm*) 0))
+              (gsvk:gsvk-xfer-pages *gs-older* 1)
+              (gsvk:gsvk-xfer-pages *gs-sent* 1))))))
   nil)
 
 (defun gs-want-all ()
@@ -226,11 +244,20 @@
 ;;; ---- host to local transfers -------------------------------------------------------------------------
 
 (defun gs-transfer-begun (g)
-  "a host to local transfer: its words to the device, or, when the device does not take it, its pixels marked"
+  "a host to local transfer: its words to the device (gpu: its pixels there alone, its pages newer there), or,
+   when the device does not take it, its pixels marked"
   (declare (type gsm g))
   (unless (= *gs-mode* 0)
     (let ((bb (aref (gsm-reg g) #x50)) (pos (aref (gsm-reg g) #x51)) (reg (aref (gsm-reg g) #x52)))
-      (unless (= (gsvk:gsvk-xfer-begin bb pos reg) 0)
+      ;; gpu: a page newer here goes up before the device stores the transfer's pixels on it, or the device
+      ;; would hold those and the machine the rest
+      (when (= *gs-mode* 1)
+        (gs-sync))
+      (if (= (gsvk:gsvk-xfer-begin bb pos reg) 0)
+          (when (and (= *gs-mode* 1) (gsvk:gsvk-xfer-active-p))
+            (setf (gsm-xfer-there g) 1)
+            (gsvk:gsvk-xfer-pages *gs-older* 1)
+            (gsvk:gsvk-xfer-pages *gs-sent* 1))
         (when (= *gs-mode* 1)
           (gs-want-all)
           (gs-pull))
@@ -377,4 +404,7 @@
   (say 0 "run: gs transfers dispatched before: " (udec (gsvk:gsvk-xfer-why 0)) " a transfer that may write bits another one writes, "
        (udec (gsvk:gsvk-xfer-why 1)) " no room, " (udec (gsvk:gsvk-xfer-why 2)) " a CLUT load of their pages, "
        (udec (gsvk:gsvk-xfer-why 3)) " a batch or another command")
+  ;; the device keeps the transfers it takes alone: a game that reads back what it sent waits for it
+  (say 0 "run: gs reads back of pages a transfer sent to the device: " (udec *gs-pulls-sent*) " of "
+       (udec *gs-pulls*))
   nil)

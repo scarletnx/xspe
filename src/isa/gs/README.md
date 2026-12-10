@@ -58,7 +58,9 @@ written as bit interleavings (bit i of the result from bit j of x or y)
 and checked against PCSX2's tables ([PCSX2] `pcsx2/GS/GSTables.cpp`) for
 every position; the Z formats' block numbers are those xor `#x18`. PSMT8H /
 PSMT4HL / PSMT4HH live in the top bits of a PSMCT32 word. Memory is
-kept exact: transfers, reads back and drawing share it byte for byte.
+kept exact: transfers, reads back and drawing share it byte for byte,
+but for what a presenter took (below): its pages come back before the
+reference reads them.
 
 ## Drawing (`draw.lisp`)
 
@@ -80,7 +82,10 @@ nothing by default): `gs-written`, the rectangle of a buffer the reference
 wrote (each primitive's bounding box within the scissor, for FRAME and for
 ZBUF when depth is written; a local to local transfer's destination);
 `gs-transfer-begun`, a host to local transfer starts (BITBLTBUF, TRXPOS and
-TRXREG hold it); `gs-transfer-word`, its next 64 bits, before the reference
+TRXREG hold it); a presenter that stores its pixels itself sets the
+machine's `xfer-there` to 1, and the reference then only counts them
+(`gs-hwreg`: the transfer ends where it would, local memory is not
+written); `gs-transfer-word`, its next 64 bits, before the reference
 stores them; `gs-reading`, the pixels the reference is about to read (a
 CLUT load, a local to host transfer, a copy's source and destination), so
 a presenter that has them newer gives them back first; `gs-drawn-elsewhere`,

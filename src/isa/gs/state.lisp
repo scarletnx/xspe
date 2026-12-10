@@ -19,7 +19,10 @@
 ;;;;    drawing kicks see; the current RGBAQ/ST/UV/FOG values (cur-*),
 ;;;;    and the internal Q a PACKED ST sets (gif.lisp).
 ;;;;  - transfers (BITBLTBUF/TRXPOS/TRXREG/TRXDIR, HWREG): the position of
-;;;;    the next pixel, the bits of an incomplete one (24-bit, 4-bit).
+;;;;    the next pixel, the bits of an incomplete one (24-bit, 4-bit), and
+;;;;    whether a presenter took the host to local one (xfer-there: its
+;;;;    pixels are then stored there only, and mem is behind on its pages
+;;;;    until the presenter gives them back, GS-READING).
 ;;;;  - clut:  the CLUT buffer, 256 entries as 32 bits (a 16-bit CLUT's
 ;;;;           entries in their low halves), loaded by TEX0/TEX2's CLD.
 ;;;;  - gfx:   the abstract graphics state (src/core/gfx.lisp) the register
@@ -84,6 +87,7 @@
   (xfer-y 0 :type (unsigned-byte 32))
   (xfer-acc 0 :type (unsigned-byte 64))   ; bits of an incomplete pixel (24-bit) not yet written
   (xfer-bits 0 :type (unsigned-byte 8))
+  (xfer-there 0 :type (unsigned-byte 8))  ; 1: a presenter stores the host to local transfer's pixels, not mem
   (clut (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (clut-loads 0 :type (unsigned-byte 32)) ; CLUT loads made, and the count GS-STATE last said the CLUT at
@@ -162,12 +166,16 @@
   nil)
 
 (defun gs-transfer-begun (g)
-  "a host to local transfer begins: BITBLTBUF, TRXPOS and TRXREG hold it"
+  "a host to local transfer begins: BITBLTBUF, TRXPOS and TRXREG hold it. A presenter that stores its pixels
+   itself (from GS-TRANSFER-WORD's words) sets G's XFER-THERE to 1: the reference then only counts them, and
+   leaves mem as it was on their pages; the presenter gives those back before the reference reads them
+   (GS-READING), as it does the pages it drew"
   (declare (type gsm g) (ignorable g))
   nil)
 
 (defun gs-transfer-word (g value)
-  "64 bits of the host to local transfer arrive (HWREG), before the reference stores them"
+  "64 bits of the host to local transfer arrive (HWREG), before the reference stores them (or, XFER-THERE 1,
+   only counts them)"
   (declare (type gsm g) (type (unsigned-byte 64) value) (ignorable g value))
   nil)
 

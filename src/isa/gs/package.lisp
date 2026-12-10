@@ -19,7 +19,7 @@
     ;; drawing (draw.lisp)
     #:gs-kick #:gs-draw-prim
     ;; transfers (xfer.lisp)
-    #:gs-hwreg #:gs-xfer-read
+    #:gs-hwreg #:gs-xfer-read #:gsm-xfer-dir #:gsm-xfer-there
     ;; GIF packets (gif.lisp)
     #:gif #:make-gif #:gif-qword #:gif-reset #:gif-idle-p #:gif-eop #:gif-tags
     ;; privileged registers, the display (priv.lisp)

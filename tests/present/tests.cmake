@@ -334,6 +334,16 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${present_t}/gspages.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gspages -DVALIDATE=ON
             -P ${present_t}/gpu.cmake)
     set_tests_properties(present_gspages PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # host to local transfers the device takes stored there alone (gsmirror.lisp): the machine's memory not
+    # written, each transfer ended where the reference's does, one read back for a local to host transfer of
+    # one, a transfer read back in its middle newer on the device again; then all of it equal to the reference's
+    add_test(NAME present_gsmirror
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_GSVK};${present_t}/gsmirror.lisp"
+            -DEXPECTED=${present_t}/gsmirror.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsmirror -DVALIDATE=ON
+            -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_gsmirror PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # headless frames not waited for at their end (frdefer.lisp): two in flight, the shown frame's pixels the
     # last frame's when read
     add_test(NAME present_frdefer

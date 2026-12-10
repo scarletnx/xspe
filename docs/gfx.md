@@ -358,4 +358,11 @@ Transfers are queued as chunks and dispatched together, one invocation a
 pixel; a transfer that may write bits a queued one writes (on its page
 through another buffer, or on its pixels) dispatches the queue first, and
 the queue goes before each batch, before a CLUT load of one of its pages
-and before every other command.
+and before every other command. Under `--gs gpu` a transfer the device
+takes is stored there alone: the machine's copy is not written (the pages
+newer in it go up before the transfer starts), and its pages are marked
+newer on the device, as a drawn primitive's are, so they come back when
+the reference reads them (a local to host transfer, a declined primitive,
+a save state). A game that reads back what it just sent pays that wait;
+the summary's "reads back of pages a transfer sent" line counts it.
+`--gs check` stores every transfer on both sides, as before.

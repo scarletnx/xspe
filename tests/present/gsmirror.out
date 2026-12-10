@@ -1,0 +1,11 @@
+A: transfers ended where the reference's did: 60
+A: words of the machine's memory the transfers wrote: 0
+A: reads back: 0
+B: words read the same as the reference's: 65
+B: of words read: 65
+B: reads back: 1
+C: transfer ended: 1
+C: page 300 newer on the device again: 1
+D: reads back: 3
+D: words apart from the reference's: 0
+D: words of the device apart from the reference's: 0

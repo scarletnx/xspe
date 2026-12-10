@@ -280,7 +280,10 @@ dispatched together, one invocation a pixel: a transfer that may write
 bits a queued one writes (on its page through another buffer, or on its
 pixels) dispatches the queue first, and the queue is dispatched
 before each batch, before a CLUT load of one of its pages and before every
-other command.
+other command. The device is then the only holder of what it took: the
+PS2's machine copy does not store those pixels under `--gs gpu`, and has
+the pages back through a read back when it reads them
+(src/sys/ps2/show.lisp).
 
 Why not Vulkan's own rasterization: its coverage (pixel centres, its edge
 arithmetic), its attribute interpolation and its blending (no 5-bit

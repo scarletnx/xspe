@@ -7,7 +7,9 @@
 ;;;; (XDIR 0): the data comes through HWREG (64 bits at a time: from the
 ;;;; GIF's IMAGE mode, gif.lisp), pixels packed in it from the low bits up
 ;;;; (24-bit pixels across the 64-bit boundaries), left to right, top to
-;;;; bottom; the transfer ends after the last pixel. Local to host (1):
+;;;; bottom; the transfer ends after the last pixel. A presenter that keeps
+;;;; local memory may take it whole (GS-TRANSFER-BEGUN sets XFER-THERE):
+;;;; the pixels are then counted here, not stored. Local to host (1):
 ;;;; GS-XFER-READ gives the next 64 bits (the machine moves them through
 ;;;; the GIF to the EE). Local to local (2) copies at once, in the order
 ;;;; TRXPOS.DIR gives (0 from the upper left, 1 lower left, 2 upper right,
@@ -18,7 +20,8 @@
 (defun gs-xfer-start (g xdir)
   "TRXDIR: activate a transfer"
   (declare (type gsm g) (type (unsigned-byte 8) xdir))
-  (setf (gsm-xfer-dir g) xdir (gsm-xfer-x g) 0 (gsm-xfer-y g) 0 (gsm-xfer-acc g) 0 (gsm-xfer-bits g) 0)
+  (setf (gsm-xfer-dir g) xdir (gsm-xfer-x g) 0 (gsm-xfer-y g) 0 (gsm-xfer-acc g) 0 (gsm-xfer-bits g) 0
+        (gsm-xfer-there g) 0)
   (setf (gsm-xfers g) (wrap 64 (+ (gsm-xfers g) 1)))
   (when (= xdir 0)
     (gs-transfer-begun g))
@@ -92,11 +95,19 @@
     (when (or (= w 0) (= h 0))
       (setf (gsm-xfer-dir g) 3)
       (return-from gs-hwreg nil))
-    (loop while (and (>= have bits) (= (gsm-xfer-dir g) 0)) do
-      (gs-write-pixel g dpsm dbp dbw (logand (+ dx (gsm-xfer-x g)) 2047) (logand (+ dy (gsm-xfer-y g)) 2047)
-                      (logand acc mask))
-      (setq acc (ash acc (- bits)) have (- have bits))
-      (gs-xfer-advance g w h))
+    (if (= (gsm-xfer-there g) 1)
+        ;; a presenter stores them (GS-TRANSFER-BEGUN): the reference only moves past the pixels completed
+        (let* ((n (floor have bits)) (i (+ (* (gsm-xfer-y g) w) (gsm-xfer-x g) n)))
+          (declare (type (unsigned-byte 32) n i))
+          (if (>= i (* w h))
+              (setf (gsm-xfer-dir g) 3)
+              (setf (gsm-xfer-x g) (mod i w) (gsm-xfer-y g) (floor i w)))
+          (setq acc (ash acc (- (* n bits))) have (- have (* n bits))))
+        (loop while (and (>= have bits) (= (gsm-xfer-dir g) 0)) do
+          (gs-write-pixel g dpsm dbp dbw (logand (+ dx (gsm-xfer-x g)) 2047) (logand (+ dy (gsm-xfer-y g)) 2047)
+                          (logand acc mask))
+          (setq acc (ash acc (- bits)) have (- have bits))
+          (gs-xfer-advance g w h)))
     (setf (gsm-xfer-acc g) (if (= (gsm-xfer-dir g) 0) (ldb (byte 64 0) acc) 0)
           (gsm-xfer-bits g) (if (= (gsm-xfer-dir g) 0) have 0)))
   nil)
