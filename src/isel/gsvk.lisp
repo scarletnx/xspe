@@ -74,6 +74,7 @@
 (defpackage :gsvk
   (:use :cl :core :isa.gs :present)
   (:export #:gsvk-open #:gsvk-open-p #:gsvk-upload-pages #:gsvk-draw #:gsvk-pages-of #:gsvk-drawn #:gsvk-declined
+           #:gsvk-page-mark #:gsvk-pages-clear
            #:gsvk-declined-sampling #:gsvk-declined-targets #:gsvk-declined-psm #:gsvk-pages-needed #:gsvk-bands
            #:gsvk-near-p #:gsvk-near-kind-p #:gsvk-page-kind
            #:gsvk-drawn-x0 #:gsvk-drawn-y0 #:gsvk-drawn-x1 #:gsvk-drawn-y1 #:gsvk-drawn-fbp #:gsvk-drawn-fbw
@@ -792,6 +793,13 @@
    :type (simple-array (unsigned-byte 8) (512)))
   (tpages (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (512)))
+  ;; the same pages listed, each once (FPN, ZPN, TPN of them), and ZR's (RPN): the checks and the clearing go
+  ;; over these, not over all 512 pages
+  (fpl (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (512)))
+  (zpl (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (512)))
+  (tpl (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (512)))
+  (rpl (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (512)))
+  (fpn 0 :type u32) (zpn 0 :type u32) (tpn 0 :type u32) (rpn 0 :type u32)
   ;; the transfer being sent: on (0 none), its registers, its pixel count and bits, the pixels already
   ;; queued, the bits received after the first word held, and the bit of that word its next pixel starts
   ;; at; the words held are WORDS from BUF's word HS. The words are kept here and copied to the upload space
@@ -1221,6 +1229,32 @@
           (when two (setf (aref pages (logand (+ p 1) 511)) value))))))
   nil)
 
+(defun gsvk-page-mark (pages pl n bp bw psm x0 y0 x1 y1)
+  "the pages pixels X0..X1, Y0..Y1 of a buffer lie on (as GSVK-PAGES-OF finds them) set to 1 in PAGES (512, 0
+   or 1 each), and those that were 0 listed in PL after its first N -> the new count: PL lists PAGES' pages
+   set, each once, when it did before"
+  (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type (simple-array (unsigned-byte 32) (512)) pl)
+           (type u32 n bp bw x0 y0 x1 y1) (type u8 psm))
+  (let* ((pw (if (or (= psm #x13) (= psm #x14)) 128 64)) (ph (page-h psm))
+         (across (if (= pw 128) (ash bw -1) bw)) (base (ash bp -5)) (two (/= (logand bp 31) 0)) (m n))
+    (declare (type u32 m))
+    (loop for py from (floor y0 ph) to (floor y1 ph) do
+      (loop for px from (floor x0 pw) to (floor x1 pw) do
+        (let ((p (logand (+ base (* py across) px) 511)))
+          (when (= (aref pages p) 0) (setf (aref pages p) 1 (aref pl m) p) (setq m (+ m 1)))
+          ;; a buffer that starts within a page reaches into the next one
+          (when two
+            (let ((q (logand (+ p 1) 511)))
+              (when (= (aref pages q) 0) (setf (aref pages q) 1 (aref pl m) q) (setq m (+ m 1))))))))
+    m))
+
+(defun gsvk-pages-clear (pages pl n)
+  "PAGES' entries of the first N pages PL lists set to 0"
+  (declare (type (simple-array (unsigned-byte 8) (512)) pages) (type (simple-array (unsigned-byte 32) (512)) pl)
+           (type u32 n))
+  (dotimes (j n) (setf (aref pages (aref pl j)) 0))
+  nil)
+
 ;;; ---- drawing a primitive the abstract state holds ----------------------------------------------------
 
 (defun gsvk-drawn () (gv-drawn *gv*))
@@ -1418,18 +1452,22 @@
       (setf (gv-dx0 v) px0 (gv-dy0 v) py0 (gv-dx1 v) px1 (gv-dy1 v) py1 (gv-fbp v) fbp (gv-fbw v) fbw
             (gv-fpsm v) fpsm (gv-zbp v) zbp (gv-zpsm v) zpsm (gv-zw v) zw)
       ;; what the reference's order decides: its texture's pages among those it writes, FRAME's among ZBUF's
-      (let ((zp (gv-zpages v)) (tp (gv-tpages v)) (clash 0))
-        (dotimes (p 512) (setf (aref pages p) 0 (aref zp p) 0 (aref tp p) 0))
-        (gsvk-pages-of pages fbp fbw fpsm px0 py0 px1 py1 1)
-        (when (= zw 1) (gsvk-pages-of zp zbp fbw zpsm px0 py0 px1 py1 1))
+      (let ((zp (gv-zpages v)) (tp (gv-tpages v)) (fl (gv-fpl v)) (zl (gv-zpl v)) (tl (gv-tpl v)) (clash 0))
+        (declare (type u32 clash))
+        ;; the last primitive's pages cleared through their lists, then its own marked and listed
+        (gsvk-pages-clear pages fl (gv-fpn v)) (gsvk-pages-clear zp zl (gv-zpn v)) (gsvk-pages-clear tp tl (gv-tpn v))
+        (setf (gv-fpn v) (gsvk-page-mark pages fl 0 fbp fbw fpsm px0 py0 px1 py1) (gv-zpn v) 0 (gv-tpn v) 0)
+        (when (= zw 1) (setf (gv-zpn v) (gsvk-page-mark zp zl 0 zbp fbw zpsm px0 py0 px1 py1)))
         (when (= tme 1)
           (texel-rect g n tw th)
-          (gsvk-pages-of tp tbp tbw tpsm (gv-tu0 v) (gv-tv0 v) (gv-tu1 v) (gv-tv1 v) 1))
-        (dotimes (p 512)
-          (when (and (= (aref tp p) 1) (or (= (aref pages p) 1) (= (aref zp p) 1)))
-            (setq clash 1))
-          (when (and (= clash 0) (= (aref pages p) 1) (= (aref zp p) 1))
-            (setq clash 2)))
+          (setf (gv-tpn v) (gsvk-page-mark tp tl 0 tbp tbw tpsm (gv-tu0 v) (gv-tv0 v) (gv-tu1 v) (gv-tv1 v))))
+        ;; 1 when a texture's page is one it writes, else 2 when FRAME's page is one of ZBUF's
+        (dotimes (j (gv-tpn v))
+          (let ((p (aref tl j)))
+            (when (or (= (aref pages p) 1) (= (aref zp p) 1)) (setq clash 1))))
+        (when (= clash 0)
+          (dotimes (j (gv-fpn v))
+            (when (= (aref zp (aref fl j)) 1) (setq clash 2))))
         ;; a PSM the GS has no such format for: GS-STATE says it as d16 in the plain layout, which no Z
         ;; format has; the reference reads it as words, which the device does not know to do
         (when (or (and (= (gfx-ref g color-target 0 format) (texfmt-code d16))
@@ -1786,21 +1824,22 @@
   nil)
 
 (defun batch-admit (v fbp fbw fpsm zbp zpsm zte zw tme px0 py0 px1 py1)
-  "the primitive GSVK-DRAW looked at (its pages in PAGES, ZPAGES, TPAGES) into the batch: the batch is drawn
-   first when it samples a page the batch writes, writes a page the batch samples, reaches a page the batch
-   reaches through another buffer, takes the targets' pages to a span of 512 or more, or when the queue is
-   full; then its pages are the batch's"
+  "the primitive GSVK-DRAW looked at (its pages in PAGES, ZPAGES, TPAGES and their lists) into the batch: the
+   batch is drawn first when it samples a page the batch writes, writes a page the batch samples, reaches a
+   page the batch reaches through another buffer, takes the targets' pages to a span of 512 or more, or when
+   the queue is full; then its pages are the batch's"
   (declare (type gsvk v) (type u32 fbp fbw zbp zte zw tme) (type u8 fpsm zpsm) (type s32 px0 py0 px1 py1))
   (let* ((fkey (batch-key fbp fbw fpsm)) (zkey (batch-key zbp fbw zpsm))
          (zread (if (and (= zte 1) (= zw 0)) 1 0))
-         (pages (gv-pages v)) (zp (gv-zpages v)) (tp (gv-tpages v)) (zr (gv-zr v))
+         (zr (gv-zr v)) (fl (gv-fpl v)) (zl (gv-zpl v)) (tl (gv-tpl v)) (rl (gv-rpl v))
+         (fn (gv-fpn v)) (zn (if (= zw 1) (gv-zpn v) 0)) (tn (if (= tme 1) (gv-tpn v) 0))
          (owner (gv-owner v)) (wr (gv-wr v)) (tex (gv-tex v))
          (lo (buf-page fbw fpsm px0 py0)) (hi (buf-page fbw fpsm px1 py1)) (clash 0))
-    (declare (type u32 fkey zkey) (type s32 lo hi))
+    (declare (type u32 fkey zkey fn zn tn clash) (type s32 lo hi))
     (when (or (= zw 1) (= zread 1))
       (setq lo (min lo (buf-page fbw zpsm px0 py0)) hi (max hi (buf-page fbw zpsm px1 py1))))
-    (dotimes (p 512) (setf (aref zr p) 0))
-    (when (= zread 1) (gsvk-pages-of zr zbp fbw zpsm px0 py0 px1 py1 1))
+    (gsvk-pages-clear zr rl (gv-rpn v))
+    (setf (gv-rpn v) (if (= zread 1) (gsvk-page-mark zr rl 0 zbp fbw zpsm px0 py0 px1 py1) 0))
     (if (= (gv-qn v) 0)
         (progn (batch-reset v) (setf (gv-qlo v) lo (gv-qhi v) hi))
         (progn
@@ -1809,27 +1848,42 @@
                  (setq clash +why-full+))
                 ((>= (- (max hi (gv-qhi v)) (min lo (gv-qlo v))) 512)
                  (setq clash +why-span+)))
-          (dotimes (p 512)
-            (let ((f (aref pages p)) (z (if (= zw 1) (aref zp p) 0)) (r (aref zr p)) (tt (if (= tme 1) (aref tp p) 0))
-                  (o (aref owner p)))
-              (when (and (= clash 0)
-                         (or (and (= tt 1) (= (aref wr p) 1))
-                             (and (or (= f 1) (= z 1)) (= (aref tex p) 1))))
-                (setq clash +why-sample+))
-              (when (and (= clash 0)
-                         (or (and (= f 1) (/= o 0) (/= o fkey))
-                             (and (or (= z 1) (= r 1)) (/= o 0) (/= o zkey))))
-                (setq clash +why-key+))))
+          ;; the reason a page of its lists gives, the lowest page's (a sweep of the pages in order finds it):
+          ;; its number and its reason in one, the lowest of them kept
+          (when (= clash 0)
+            (let ((low (* 512 16)) (rn (gv-rpn v)))
+              (declare (type u32 low rn))
+              (dotimes (j fn) (setq low (page-cause-low v (aref fl j) fkey zkey zw tme low)))
+              (dotimes (j zn) (setq low (page-cause-low v (aref zl j) fkey zkey zw tme low)))
+              (dotimes (j rn) (setq low (page-cause-low v (aref rl j) fkey zkey zw tme low)))
+              (dotimes (j tn) (setq low (page-cause-low v (aref tl j) fkey zkey zw tme low)))
+              (setq clash (logand low 15))))
           (if (/= clash 0)
               (progn (batch-flush v clash) (setf (gv-qlo v) lo (gv-qhi v) hi))
               (setf (gv-qlo v) (min lo (gv-qlo v)) (gv-qhi v) (max hi (gv-qhi v))))))
-    (dotimes (p 512)
-      (when (and (= tme 1) (= (aref tp p) 1)) (setf (aref tex p) 1))
-      (when (= (aref pages p) 1) (setf (aref owner p) fkey (aref wr p) 1))
-      (when (and (= zw 1) (= (aref zp p) 1)) (setf (aref owner p) zkey (aref wr p) 1))
-      (when (= (aref zr p) 1) (setf (aref owner p) zkey)))
+    ;; then its pages are the batch's: a page ZBUF's (written or tested) owned by ZBUF's key over FRAME's
+    (dotimes (j tn) (setf (aref tex (aref tl j)) 1))
+    (dotimes (j fn) (let ((p (aref fl j))) (setf (aref owner p) fkey (aref wr p) 1)))
+    (dotimes (j zn) (let ((p (aref zl j))) (setf (aref owner p) zkey (aref wr p) 1)))
+    (dotimes (j (gv-rpn v)) (setf (aref owner (aref rl j)) zkey))
     (setf (gv-dirty v) 1))
   nil)
+
+(defun page-cause-low (v p fkey zkey zw tme low)
+  "LOW, or page P's number and reason (P * 16 + +WHY-SAMPLE+ or +WHY-KEY+) when it has one and is lower: the
+   primitive BATCH-ADMIT looks at samples a page the batch writes or writes one it samples (sample, before
+   key), or reaches a page the batch reaches through another buffer"
+  (declare (type gsvk v) (type u32 p fkey zkey zw tme low))
+  (let ((f (aref (gv-pages v) p)) (z (if (= zw 1) (aref (gv-zpages v) p) 0)) (r (aref (gv-zr v) p))
+        (tt (if (= tme 1) (aref (gv-tpages v) p) 0)) (o (aref (gv-owner v) p)) (why 0))
+    (declare (type u32 why))
+    (cond ((or (and (= tt 1) (= (aref (gv-wr v) p) 1))
+               (and (or (= f 1) (= z 1)) (= (aref (gv-tex v) p) 1)))
+           (setq why +why-sample+))
+          ((or (and (= f 1) (/= o 0) (/= o fkey))
+               (and (or (= z 1) (= r 1)) (/= o 0) (/= o zkey)))
+           (setq why +why-key+)))
+    (if (and (/= why 0) (< (+ (* p 16) why) low)) (+ (* p 16) why) low)))
 
 (defun queue (v kind x0 y0 x1 y1)
   "the primitive whose words GV-SH holds as the batch's next record: KIND (+GB-SPRITE+ ...), its pixels X0 to
