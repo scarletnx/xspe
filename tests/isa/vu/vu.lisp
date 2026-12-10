@@ -6,7 +6,7 @@
 ;;;; _UPPER_OPCODE, _UPPER_FD_xx, _LOWER_OPCODE, LowerOP, LowerOP_T3_xx);
 ;;;; a micro program (FMAC with broadcast, flags, integer ops, load/store,
 ;;;; a branch and its delay slot, the E bit's delay slot, the I bit, the
-;;;; pair's read-before-write) on values worked by hand from [VUUM]; the
+;;;; pair's read-before-write, the lane field fsf) on values worked by hand from [VUUM]; the
 ;;;; latencies: flags 4 cycles late, Q 7 and WAITQ, a branch's old VI, and
 ;;;; the stalls (a read of an FMAC's lanes, FDIV after FDIV); VIF
 ;;;; codes: STCYCL, STMASK, STROW, STCOL, MPG, UNPACK in several formats
@@ -170,6 +170,22 @@
 (put-program (list (list (lw-div 0 3 26 1) (uw :e 1)) (list +lnop+ (uw))))
 (vu-run *u* 0)
 (check "DIV 1 / 3 truncated" (vu-q *u*) #x3EAAAAAA)
+;; the lane field fsf is bits 22-21 ([PCSX2] VUops.cpp's _Fsf_), as DIV's: MTIR, RINIT, RXOR and the
+;; EFU's one-lane ops read fs.fsf; bits 23-22 would give the lanes y, y, x and y here
+(defun lw-fsf (fn sub fs fsf &optional (it 0)) (logior (lo40 fn sub) (ash fsf 21) (ash it 16) (ash fs 11)))
+(set-bits *u* 30 #x11110001 #x22220002 #x33330003 #x44440004)
+(set-v *u* 31 1 4 9 16)
+(put-program (list (list (lw-fsf #x3C 15 30 3 4) (uw))        ; MTIR vi4 = vf30.w
+                   (list (lw-fsf #x3E 16 30 2) (uw))          ; RINIT R = vf30.z
+                   (list (lw-fsf #x3C 30 31 2) (uw :e 1))     ; ESQRT P = sqrt vf31.z
+                   (list +lnop+ (uw))))
+(vu-run *u* 0)
+(check "MTIR reads fs.fsf (w)" (aref (vu-vi *u*) 4) 4)
+(check "RINIT reads fs.fsf (z)" (vu-r *u*) #x3FB30003)
+(check "ESQRT reads fs.fsf (z)" (bits-f32 (vu-preg *u*)) 3.0)
+(put-program (list (list (lw-fsf #x3F 16 30 1) (uw :e 1)) (list +lnop+ (uw))))   ; RXOR R ^= vf30.y
+(vu-run *u* 0)
+(check "RXOR reads fs.fsf (y)" (vu-r *u*) #x3F910001)
 
 ;;; ---- the latencies (micro.lisp's header) ------------------------------------------------------
 
@@ -291,6 +307,12 @@
 (defun lw-rsqrt (fs fsf ft ftf) (logior (lo40 #x3E 14) (ash ftf 23) (ash fsf 21) (ash ft 16) (ash fs 11)))
 (check "RSQRT then WAITQ: the cycles waited"
        (run-stalls (list (list (lw-rsqrt 1 3 2 3) (uw)) (list +lwaitq+ (uw :e 1)) (list +lnop+ (uw)))) 12)
+;; MTIR's read of fs.fsf waits for that lane only: vf12.z (the SUB writes xy) at once, vf12.y 3 cycles
+(check "MTIR of an FMAC result's lane z, then y: the cycles waited"
+       (loop for fsf in '(2 1)
+             collect (run-stalls (list (list +lnop+ +usub12+) (list (lw-fsf #x3C 15 12 fsf 5) (uw :e 1))
+                                       (list +lnop+ (uw)))))
+       '(0 3))
 ;; DIV 4 / 0.5 with no WAITQ, a pair after it that waits 3 cycles: MULQ 2 pairs after the DIV (cycle 5)
 ;; takes the old Q (2), 4 pairs after it (cycle 7) the new (8), where counting pairs would wait for 7
 (setf (vu-q *u*) (f 2))

@@ -141,6 +141,10 @@ ok SUB by the adder
 ok MADDw: the sum by the adder
 ok SQRT -0 = +0, no I
 ok DIV 1 / 3 truncated
+ok MTIR reads fs.fsf (w)
+ok RINIT reads fs.fsf (z)
+ok ESQRT reads fs.fsf (z)
+ok RXOR reads fs.fsf (y)
 ok MAC 4 pairs late: FMAND in the SUB's pair, 1 and 3 after it, 4 after
 ok status 4 pairs late: FSAND 3, then 4 pairs after
 ok clip 4 pairs late: FCGET 3, then 4 pairs after
@@ -156,6 +160,7 @@ ok status after a stall, 4 cycles late
 ok DIV then DIV: the cycles waited, the MAC then, MULQ, Q at the end
 ok FMAND in the pair after the second DIV
 ok RSQRT then WAITQ: the cycles waited
+ok MTIR of an FMAC result's lane z, then y: the cycles waited
 ok Q 7 cycles late after a stall: MULQ 2, then 4 pairs after the DIV
 ok a branch whose pair waits: the new VI
 ok unpack v4-32
