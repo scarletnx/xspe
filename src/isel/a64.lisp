@@ -266,6 +266,18 @@
       (loop for z = (a64-fold (a64-clean y)) until (equal z y) do (setq y z))
       (a64-sign-fill y)))
 
+  (defun a64-amount-shape (x params)
+    "X with a register shift amount in the guests' shape: (mod p 2^k) of a param is (bit-field p 0 k), as the fronts
+     spell a shift by a register's low bits; and a param shifted right, already within 64 bits, loses LSRV's wrap"
+    (cond ((atom x) x)
+          ((and (eq (car x) 'mod) (member (second x) params) (integerp (third x)) (> (third x) 1)
+                (= (logcount (third x)) 1))
+           `(bit-field ,(second x) 0 ,(1- (integer-length (third x)))))
+          ((and (eq (car x) 'wrap) (eql (second x) 64) (consp (third x)) (eq (car (third x)) 'ash)
+                (member (second (third x)) params) (consp (third (third x))) (eq (car (third (third x))) '-))
+           (a64-amount-shape (third x) params))
+          (t (cons (car x) (mapcar (lambda (y) (a64-amount-shape y params)) (cdr x))))))
+
   (defun a64-tile (spec)
     "the tile of SPEC (an entry of *A64-TILE-SPECS*): its body the write to Rd of its encoding's semantics"
     (destructuring-bind (op name fixed0 imms0 &key (cost 1) tied same bits widths exprs) spec
@@ -317,7 +329,7 @@
                 ;; in the shape the x86-64 tiles have (x86.lisp, X86-TILE-VARIANT): simplified with every source a
                 ;; 64-bit register, its operand wraps left to the host's :operand
                 :body (let ((*uwidth-leaf* (lambda (x) (and (member x params) 64))))
-                        (simp (strip-operand-wraps (simp (a64-normal raw)) params)))
+                        (a64-amount-shape (simp (strip-operand-wraps (simp (a64-normal raw)) params)) params))
                 :raw (a64-fold raw)
                 :insn name :fixed fixed :fields (append regs imms) :same same :bits bits :exprs exprs)))))
 
