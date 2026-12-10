@@ -9,7 +9,7 @@
 ;; start, run for a fixed count of instructions or to their first exception (a misaligned access, an overflow): the
 ;; instructions of *DRAWN-NAMES* (a fixed list, not the plans a build has), loads at r29 (RAM, 00A00000h) and
 ;; r28 (its uncached mirror,
-;; 20A00000h), aligned and at times not, which have a native way, and at r27 (the scratchpad, 70000000h) and r26 (RAM
+;; 20A00000h) and r27 (the scratchpad, 70000000h), aligned and at times not, which have a native way, and at r26 (RAM
 ;; through 30A00000h), which the interpreter runs; stores, LWL LWR LDL LDR, LQ and SQ, the multipliers, the
 ;; multimedia moves (PCPYLD, PCPYUD, PADDW), MTSA and MFSA, MFC0 of Count (the clock the machine reads in the middle
 ;; of a slice, from the instructions retired), ADD DADD and their immediates (an overflow at times),
@@ -23,7 +23,7 @@
 ;; from the run loop and how many of those runs went on into another block through a link. The last line counts
 ;; the interpreter calls a block makes through the step that fetches and decodes again: none, since every word of
 ;; the programs decodes, so each call goes to its instruction's own entry (src/rec/mips.lisp,
-;; DEFINE-MIPS-REC-STEPS).
+;; DEFINE-MIPS-REC-STEPS), and the interpreter calls the blocks made at run time.
 
 (in-package :rec)
 
@@ -318,7 +318,7 @@
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
   (host-write-string " (through the step that decodes ") (host-write-udec *rec-decoding-steps*)
-  (host-write-string ")")
+  (host-write-string "), interpreter calls run ") (host-write-udec *rec-calls-run*)
   (host-write-string "; branches ") (host-write-udec *rec-branches*)
   (host-write-string " (native slots ") (host-write-udec *rec-slots-native*) (host-write-string ")")
   (host-write-string ", lines dropped ") (host-write-udec *rec-dropped*)
