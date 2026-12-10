@@ -359,7 +359,10 @@ pixel, their words copied into the upload buffer in one host call a
 dispatch; a transfer that may write bits a queued one writes (on its page
 through another buffer, or on its pixels) dispatches the queue first, and
 the queue goes before each batch, before a CLUT load of one of its pages
-and before every other command. Under `--gs gpu` a transfer the device
+and before every other command. The upload buffer the words, records and
+primitives go through is device memory the host writes when the device has
+resizable BAR (the PS2 never reads it back; src/present/README.md), so
+the shaders read them without crossing the bus. Under `--gs gpu` a transfer the device
 takes is stored there alone: the machine's copy is not written (the pages
 newer in it go up before the transfer starts), and its pages are marked
 newer on the device, as a drawn primitive's are, so they come back when

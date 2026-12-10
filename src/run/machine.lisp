@@ -39,6 +39,10 @@
 ;;;;                             when the machine knows none
 ;;;;   (machine-image-optional-p) T when the machine runs with no IMAGE (the
 ;;;;                             q35's firmware): no IMAGE is then not refused
+;;;;   (machine-upload-write-only-p) T when the machine's presenter never reads
+;;;;                             the upload buffer back (host-vkp-upload-to-guest):
+;;;;                             it may then be device memory the host writes
+;;;;                             (present-open's mode 16)
 ;;;;   (machine-deterministic-p) T when this run's guest threads are on the
 ;;;;                             deterministic scheduler (or the machine has
 ;;;;                             none on host threads): states are saved and
@@ -494,7 +498,7 @@
 ;;; ---- the hooks ---------------------------------------------------------------------------------
 ;;; Defined again by the machine's main.lisp: no direct calls.
 
-(declaim (notinline machine-image-optional-p))
+(declaim (notinline machine-image-optional-p machine-upload-write-only-p))
 (declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
                     machine-status machine-trace machine-loaded machine-summary machine-peek machine-size machine-stall-dump
                     machine-before-load machine-before-save machine-state-check machine-deterministic-p
@@ -525,6 +529,11 @@
 (defun machine-title-id () "the game's ID to the window's title being written -> T, or NIL when it has none" nil)
 (defun machine-image-optional-p ()
   "T for a machine that runs with no IMAGE (a PC's firmware boots with no disk): run-main then refuses none"
+  nil)
+
+(defun machine-upload-write-only-p ()
+  "T for a machine whose presenter never reads the upload buffer back (host-vkp-upload-to-guest): it may then
+   be device memory the host writes (present-open's mode 16)"
   nil)
 
 ;; (define-machine-counters :frames F :insns I :clock C :loaded (FORM...)): the hooks most machines
@@ -789,9 +798,11 @@
     (let* ((size (machine-size))
            (r (present:present-open (if (= *opt-width* 0) (ldb (byte 16 0) size) *opt-width*)
                                     (if (= *opt-height* 0) (ldb (byte 16 16) size) *opt-height*)
-                                    ;; a window full screen (4), or of the user's size (8), not the mode's
+                                    ;; a window full screen (4), or of the user's size (8), not the mode's;
+                                    ;; the upload buffer never read back (16)
                                     (logior (if (= *opt-headless* 1) 2 0) (if (= *opt-fullscreen* 1) 4 0)
-                                            (if (or (/= *opt-width* 0) (/= *opt-height* 0)) 8 0)))))
+                                            (if (or (/= *opt-width* 0) (/= *opt-height* 0)) 8 0)
+                                            (if (machine-upload-write-only-p) 16 0)))))
       (cond ((= r 0) (title-reset) (machine-open))
             ((= r -5)
              (say 0 "run: refused: a display is there and this binary has no window, built without SDL3 "

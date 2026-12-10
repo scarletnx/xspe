@@ -73,8 +73,10 @@
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
    (2), or whichever the platform has (0) -> 0, or a negative error; MODE's
    bit 2 (4): the window full screen, bit 3 (8): its size is the user's, not
-   the console's mode's (PRESENT-VIDEO-MODE). From then on RSX events are
-   presented."
+   the console's mode's (PRESENT-VIDEO-MODE), bit 4 (16): the description
+   never reads the upload buffer back (HOST-VKP-UPLOAD-TO-GUEST), so it may
+   be device memory the host writes (resizable BAR). From then on RSX events
+   are presented."
   (declare (type u32 width height mode))
   (let ((p *present*) (a *present-arena*))
     (when (= (pr-open p) 1)

@@ -2,8 +2,10 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
 ;; The GS's transfer words are held as 64-bit words (src/isel/gsvk.lisp, GV-BUF) and copied into the upload
-;; buffer by one HOST-VKP-PUT-SPAN64 a dispatch (XQ-DISPATCH), each word's low half first. Run with the upload
-;; buffer in chunks of 32 MB (KIT_VK_UPLOAD_CHUNK) and two frames in flight:
+;; buffer by one HOST-VKP-PUT-SPAN64 a dispatch (XQ-DISPATCH), each word's low half first. The presenter is
+;; opened as the PS2 opens it, its upload buffer never read back (mode 16): device memory the host writes where
+;; the device has resizable BAR. Run with that buffer in chunks of 32 MB (KIT_VK_UPLOAD_CHUNK), and again in host
+;; memory (KIT_VK_UPLOAD_HOST), with two frames in flight; both print the same:
 ;;   A. HOST-VKP-PUT-SPAN64 itself: random 64-bit words from an odd word of the span put at a page's upload
 ;;      room, uploaded (PRESENT-RASTER-UPLOAD) and read back: each the two 32-bit words it holds, low first;
 ;;      a span past its end puts nothing;
@@ -119,7 +121,7 @@
 
 (define-entry main "main" ()
   (cond
-    ((/= (present-open 64 32 2) 0)
+    ((/= (present-open 64 32 (logior 2 16)) 0)
      (host-write-string "SKIP: no Vulkan device") (host-newline))
     ((or (= (host-vkp-shader-int64) 0) (= (host-vkp-shader-float64) 0))
      (host-write-string "SKIP: the device has no shaderInt64 or no shaderFloat64") (host-newline)

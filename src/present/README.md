@@ -241,7 +241,16 @@ two (at least 32 MB), each its own buffer: when the driver's maximum
 allocation size is smaller, when the heap is less than 4 GB, or when an
 allocation is refused (the NVIDIA GT 1030's driver 580 refuses 256 MB from
 its 18 GB system heap; it gets two of 128 MB). `KIT_VK_UPLOAD_CHUNK=<MB>`
-forces chunks for a test. A range the description uses lies in one chunk:
+forces chunks for a test. Its memory is host memory the device reads over
+the bus, unless the description opens with mode 16 (it never reads the
+buffer back: `host-vkp-upload-to-guest` then refuses; the PS2 does, through
+`machine-upload-write-only-p`) and the device has a DEVICE_LOCAL |
+HOST_VISIBLE | HOST_COHERENT memory type on a heap of 4 GB or more
+(resizable BAR, or an integrated GPU's one heap): the buffer is then device
+memory the host writes, write-combined, which the shaders read locally.
+Which one it got is said at open; a 256 MB BAR is not taken, and a refused
+allocation falls back to host memory. `KIT_VK_UPLOAD_HOST=1` keeps it in
+host memory for a test. A range the description uses lies in one chunk:
 `pr-upload-size` is the end of the chunk being filled, so a range that
 does not fit fails as before; `present-frame` moves to the next chunk when
 a draw begins with less than a quarter of a chunk (at most 32 MB) left, and

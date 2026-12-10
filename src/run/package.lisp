@@ -21,6 +21,6 @@
     #:+run-go+ #:+run-exit+ #:+run-fault+ #:+run-stopped+
     #:machine-boot #:machine-open #:machine-frames #:machine-clock #:machine-insns #:machine-run
     #:machine-status #:machine-deterministic-p #:machine-trace #:machine-loaded #:machine-summary #:machine-peek #:machine-size
-    #:machine-stall-dump #:machine-title-id #:machine-image-optional-p
+    #:machine-stall-dump #:machine-title-id #:machine-image-optional-p #:machine-upload-write-only-p
     #:machine-before-load #:machine-state-check #:machine-options-check #:machine-exit-status
     #:ratio100 #:say-hundredths #:say-run-times #:define-machine-counters #:rec-say-summary #:rec-reset-if-any))
