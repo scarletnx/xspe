@@ -203,12 +203,15 @@ attachment and 0 on the others.
 the Vulkan 1.3 instance and device (dynamic rendering, separate
 depth/stencil layouts, and the extensions the emitter's pipeline chains
 name: depth clip enable, provoking vertex, colour write enable, line
-rasterization), the command pool, one frame in flight with a fence, the
-images, the upload buffer, an empty pipeline layout, and showing a frame:
+rasterization), the command pool, two frames in flight with a fence
+each, the images, the upload buffer, an empty pipeline layout, and showing
+a frame:
 
-* offscreen: the image is blitted to an RGBA8 image, copied to a
-  host-visible buffer and waited for; `host-vkp-pixel` and
-  `host-vkp-dump` read it;
+* offscreen: the image is blitted to an RGBA8 image and copied to a
+  host-visible buffer; the frame's end does not wait for it, so the next
+  frame records while the device runs it. The slot's next frame, a read
+  back (`host-vkp-wait`), `host-vkp-pixel` and `host-vkp-dump` wait for it
+  first;
 * window (built with `-DCTIL_HAVE_SDL3` and `tools/ctil/resolute/sdl3`):
   SDL3 opens the window and gives the instance extensions and the surface;
   `host-vkp-poll` handles the window's events. The end of a frame blits
