@@ -35,11 +35,9 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
    the DOS loader; 86Box confirms the ranking. Proposal: keep it, and rerun i486ops after a path changes.
 3. **Direct paths for pads from raw HID or evdev reports.** No back end delivers a raw pad stream today.
    Proposal: wait until one delivers raw reports as a :stream row.
-4. **Q35's XSPE_I386_MODELS also sets the host's -march,** so a q35 DOS build makes an i486 guest. Proposal:
-   split the host's -march from the guest's CPU models.
-5. **The NES keys from the keyboard** (L=A, K=B, Backspace=Select, Enter=Start, arrows) come from the
+4. **The NES keys from the keyboard** (L=A, K=B, Backspace=Select, Enter=Start, arrows) come from the
    keyboard-as-pad solver. Proposal: keep it; change keys in hidkeys if wanted.
-6. **Guests still on the shim:** listed in docs/hid.md; port each as it is touched.
+5. **Guests still on the shim:** listed in docs/hid.md; port each as it is touched.
 
 ## Media
 

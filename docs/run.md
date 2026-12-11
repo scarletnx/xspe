@@ -1526,7 +1526,10 @@ host's state at its own poll, with no queue between (docs/hid.md,
 A build with `-DXSPE_PLATFORM=dos -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i486`
 makes the binary for MS-DOS: `<build>/kit.n64.vr4300.hle`, a static 32-bit
 ELF, with the same name as on unix ([The binary's name](#the-binarys-name))
-and no `.elf`. The loader `XSPE.COM` runs it (tools/dosload/README.md).
+and no `.elf`. On machines whose guest is also IA-32 (`q35`, `xbox`),
+`XSPE_I386_MODELS` stays the guest CPU model (`qemu64`, `i686`) while the
+host compiler `-march` defaults to `i486` on DOS and can be set separately
+with `-DXSPE_I386_HOST_MARCH`. The loader `XSPE.COM` runs it (tools/dosload/README.md).
 DOS uses names of 8.3 characters, and xspe does not make a short name: it
 uses the name's first 8.3 part, `KIT.N64` (`kit` and the first three
 characters of the console). Copy the binary to the DOS disk under that name

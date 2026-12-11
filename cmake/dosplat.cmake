@@ -2,7 +2,7 @@
 # dosplat.cmake: the emulator binary for MS-DOS (XSPE_PLATFORM=dos, XSPE_HOST=i386), included by
 # cmake/kit.cmake in place of the unix binary. The machine is lowered with the dos resolute
 # (tools/ctil/resolute/dos: ctil -R dos,vulkan, the vulkan declarations kept for the presenter's
-# calls, which nogpu.c answers), compiled freestanding for XSPE_I386_MARCH and linked by ld.lld to
+# calls, which nogpu.c answers), compiled freestanding for XSPE_I386_HOST_MARCH_IS and linked by ld.lld to
 # a static i386 ELF at 0x80400000: <build>/<prefix>.<console>.<model>.<mode> (cmake/kit.cmake), which the loader XSPE.COM runs
 # (tools/dosload/README.md). Guest memory is one window (XSPE_HOST_MEM=window, at most 1 GiB, at
 # 0x40000000), or the 256 MiB regions of XSPE_HOST_MEM_REGIONS each at its own address, guest = host
@@ -44,7 +44,7 @@ function(dos_kit_target kit_c)
     set_source_files_properties(${kit_c} PROPERTIES COMPILE_OPTIONS
         "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable")
     # (after the native flags of add_compile_options: the last -march is the one the compiler takes)
-    target_compile_options(${XSPE_PREFIX} PRIVATE -m32 -march=${XSPE_I386_MARCH} -ffreestanding -fno-pic
+    target_compile_options(${XSPE_PREFIX} PRIVATE -m32 -march=${XSPE_I386_HOST_MARCH_IS} -ffreestanding -fno-pic
         -fno-stack-protector -O2 -Wall -Wextra)
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
         "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"" ${xspe_dos_mem} CTIL_ONE_THREAD ${audio_def})

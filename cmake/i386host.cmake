@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # i386host.cmake: the C of a build whose CPU host is IA-32 (XSPE_HOST=i386, src/isa/i386), included by
-# cmake/kit.cmake. The binary is 32-bit (-m32), for the model's processor (-march=XSPE_I386_MARCH,
-# src/isa/i386/files.cmake), and its guest memory is one of the layouts of the unix resolute
-# (tools/ctil/resolute/unix/unix.h):
+# cmake/kit.cmake. The binary is 32-bit (-m32), for the host's -march (XSPE_I386_HOST_MARCH when set,
+# i486 on DOS when i386 is also a guest so a q35/xbox guest model does not set the DOS host's -march,
+# else XSPE_I386_MARCH from XSPE_I386_MODELS in src/isa/i386/files.cmake), and its guest memory is one
+# of the layouts of the unix resolute (tools/ctil/resolute/unix/unix.h):
 #
 #   XSPE_HOST_MEM=window   (the default) XSPE_HOST_MEM_WINDOW bytes, 1 GiB by default, reserved where
 #                          the system puts them; an offset past them stops the program. It needs nothing
@@ -13,7 +14,16 @@
 #                          when the host has something there. All 4 GiB of offsets but the host's own:
 #                          for a machine whose layout (and an XOR host map) keeps away from them.
 # (XSPE_HOST_MEM and its sizes are declared in cmake/switch.cmake, which gives the build model :mem-size)
-set(XSPE_HOST_C_FLAGS -m32 -march=${XSPE_I386_MARCH})
+set(XSPE_I386_HOST_MARCH "" CACHE STRING
+    "C compiler -march for an IA-32 CPU host (empty: i486 on DOS when i386 is also a guest, else XSPE_I386_MARCH from XSPE_I386_MODELS)")
+if(XSPE_I386_HOST_MARCH)
+    set(XSPE_I386_HOST_MARCH_IS ${XSPE_I386_HOST_MARCH})
+elseif(XSPE_PLATFORM STREQUAL "dos" AND "i386" IN_LIST XSPE_GUESTS)
+    set(XSPE_I386_HOST_MARCH_IS i486)
+else()
+    set(XSPE_I386_HOST_MARCH_IS ${XSPE_I386_MARCH})
+endif()
+set(XSPE_HOST_C_FLAGS -m32 -march=${XSPE_I386_HOST_MARCH_IS})
 if(XSPE_HOST_MEM STREQUAL "window")
     list(APPEND XSPE_HOST_C_FLAGS -DCTIL_MEM_WINDOW=${XSPE_HOST_MEM_WINDOW}u)
 elseif(XSPE_HOST_MEM STREQUAL "regions")
