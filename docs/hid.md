@@ -1,5 +1,24 @@
 # Input: described sources, guest devices, and the paths the build solves
 
+## Index
+
+* [Paths](#paths)
+  * [The PS/2 keyboard (Q35's i8042, src/dev/ps2/feed.lisp)](#the-ps2-keyboard-q35s-i8042-srcdevps2feedlisp)
+  * [The NES controller from a PC keyboard (src/sys/nes/pad.lisp)](#the-nes-controller-from-a-pc-keyboard-srcsysnespadlisp)
+  * [The pad (sdl3 + GameCube, PS1, Switch)](#the-pad-sdl3--gamecube-ps1-switch)
+  * [Injection and scripts](#injection-and-scripts)
+  * [Porting a shim guest](#porting-a-shim-guest)
+* [The state (the :struct path)](#the-state-the-struct-path)
+* [Guest pads: solved at build time](#guest-pads-solved-at-build-time)
+* [Latency](#latency)
+* [Back ends](#back-ends)
+  * [Writing a back end](#writing-a-back-end)
+  * [The X11 back ends](#the-x11-back-ends)
+  * [The dos back end](#the-dos-back-end)
+  * [The rawinput back end](#the-rawinput-back-end)
+* [The pad script](#the-pad-script)
+* [The keyboard as a pad](#the-keyboard-as-a-pad)
+
 Every machine reads its controllers, keyboard, mouse and touch panel through a path that the build
 solves for its host and guest (src/lib/hidpath.lisp). The abstract HID state (src/lib/hid.lisp,
 tools/ctil/resolute/hid) is one such path, not the only one. Nothing about the host is in a machine,

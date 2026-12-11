@@ -1,5 +1,25 @@
 # The window
 
+## Index
+
+* [The state](#the-state)
+* [Back ends](#back-ends)
+* [wayland_lease: a connector leased from the compositor](#wayland_lease-a-connector-leased-from-the-compositor)
+* [Present paths, copies and latency](#present-paths-copies-and-latency)
+* [Blocking points (the calls as a command ISA)](#blocking-points-the-calls-as-a-command-isa)
+* [Several screens: the multiplexer](#several-screens-the-multiplexer)
+* [Layout](#layout)
+* [The direct display (`none`)](#the-direct-display-none)
+* [x11_raw: the wire protocol of our own](#x11_raw-the-wire-protocol-of-our-own)
+* [wayland_raw: the wire protocol of our own](#wayland_raw-the-wire-protocol-of-our-own)
+* [Build-time Wayland facts](#build-time-wayland-facts)
+* [Build-time X11 facts](#build-time-x11-facts)
+* [Vulkan on x11_raw](#vulkan-on-x11_raw)
+* [Scanout buffers](#scanout-buffers)
+* [Adding a back end](#adding-a-back-end)
+* [Tests](#tests)
+* [The frame's deadline wait (docs/hostisa.md)](#the-frames-deadline-wait-docshostisamd)
+
 The abstract window state (src/lib/window.lisp, tools/ctil/resolute/window) is what a run knows of its window(s):
 their size in logical units and in pixels, scale and DPI, mode (windowed, full screen, borderless), focus,
 minimised, close asked, refresh rate, present mode, cursor hidden or captured, and the events that changed them,

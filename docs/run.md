@@ -14,6 +14,7 @@
 * [ACPI tables](#acpi-tables)
 * [What the command line refuses](#what-the-command-line-refuses)
 * [Time](#time)
+  * [The files a mode needs](#the-files-a-mode-needs)
 * [Settings: options and environment variables](#settings-options-and-environment-variables)
 * [The Switch's shared fonts](#the-switchs-shared-fonts)
 * [The firmware's flash](#the-firmwares-flash)
@@ -186,7 +187,7 @@ and `tools/ctil` (`cmake/kitcc.cmake`, `cmake/toolscc.cmake`):
 | Value | What compiles xcc and ctil |
 |---|---|
 | `cc` (the default) | the build's C compiler (`CMAKE_C_COMPILER`) |
-| `xcc` | xcc: the build's C compiler makes `xcc_cc`, which compiles xcc's C and `tools/xcc/libc` with `--native --exe` into an image of the C bitcode, which `tools/cbcaot` makes an object linked with its runtime (`cbcaot_rt`). ctil: that xcc makes `ctil` and `ctil_moved` from ctil's third stage the same way |
+| `xcc` | xcc: the build's C compiler makes `xcc_cc`, which compiles xcc's C and `tools/xcc/libc` with `xcc --native --exe` into an image of the C bitcode, which `tools/cbcaot` makes an object linked with its runtime (`cbcaot_rt`). ctil: that xcc makes `ctil` and `ctil_moved` from ctil's third stage the same way |
 
 `cc` stays the default until the tools xcc builds are as fast as the build's
 C compiler's, or faster. Today (2026-12-09) they are not: xcc built by xcc

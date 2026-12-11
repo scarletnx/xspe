@@ -20,9 +20,9 @@ checks that it does). Replace both when the machine's first area is written.
 | PlayStation Vita | `vita` | `src/sys/vita` |
 | PlayStation Portable (programs load and run their threads; files, the GE, the display and audio not described yet) | `psp` | `src/sys/psp` |
 | Nintendo Switch | `nx` | `src/sys/nx` |
-| Nintendo Switch 2 (the machine and its loader; the Cortex-A78C at EL0; the Switch's GPU for now) | `ounce` | `src/sys/ounce` |
+| Nintendo Switch 2 (Cortex-A78C at EL0, GA10F GPU model with `mme2` and `sm86`, GPU presenter and NVN HLE hooks) | `ounce` | `src/sys/ounce` |
 | Nintendo 64 | `n64` | `src/sys/n64` |
-| Nintendo GameCube (a DOL as the IPL leaves one; GX not described yet) | `gc` | `src/sys/gc` |
+| Nintendo GameCube (a DOL as the IPL leaves one; `gx` described with a reference rasterizer) | `gc` | `src/sys/gc` |
 | Nintendo DS | `nds` | `src/sys/nds` |
 | Nintendo Game Boy Advance | `gba` | `src/sys/gba` |
 | Nintendo Game Boy | `gb` | `src/sys/gb` |
@@ -40,6 +40,8 @@ checks that it does). Replace both when the machine's first area is written.
 | CDC 6600 (ten PPs, the CP, the 6612 console, 669 tapes; deadstarts KRONOS 2.1 to ENTER DATE and ENTER TIME; no disks yet) | `cdc6600` | `src/sys/cdc6600`, `src/sys/cyber` |
 | CDC Cyber 175 (twenty PPs, the CP; deadstarts NOS 2.8.7's tape to CTI's menu on the console; no disks yet) | `cy175` | `src/sys/cy175`, `src/sys/cyber` |
 | CDC Cyber 18 (the 1700 line; a core image, the 1711/1713 teletypewriter; no MSOS: no disks yet) | `cy18` | `src/sys/cy18` |
+| Generic Q35 machine (x86-64, SeaBIOS and OVMF boot to the UEFI shell) | `q35` | `src/sys/q35` |
+| C bitcode (`src/isa/cbc` runner for `tools/xcc` programs) | `cbc` | `src/sys/cbc` |
 
 ## Skeletons
 
@@ -54,13 +56,12 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo Wii U | `wiiu` | PowerPC | the ISA is in xspe, this CPU's model is not |
 | Microsoft Xbox 360 | `x360` | PowerPC | the ISA is in xspe, this CPU's model is not |
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
-| Generic Q35 machine | `q35` | x86 | the CPU is in xspe |
 | Microsoft Xbox One | `xone` | x86 | the CPU is in xspe |
 | Atari ST | `st` | 68k | the CPU is in xspe |
 | Commodore Amiga (500, OCS) | `amiga` | 68k | the CPU is in xspe |
 | Apple Macintosh Quadra 800 | `quadra800` | 68k | the CPU is in xspe |
-| Atari Jaguar | `jaguar` | 68k | the CPU's ISA is not in xspe |
-| SNK Neo Geo (MVS / AES) | `neogeo` | 68k | the CPU's ISA is not in xspe |
+| Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
+| SNK Neo Geo (MVS / AES) | `neogeo` | 68k | the CPU and Z80 are in xspe |
 | Sega Saturn | `saturn` | SH | the CPU is in xspe |
 | Sega Dreamcast | `dc` | SH | the CPU is in xspe |
 | Commodore 64 | `c64` | 8-bit | the CPU is in xspe |
@@ -85,9 +86,9 @@ Work that more than one skeleton waits on, so it is worth doing once:
   come, and `src/sys/gc`'s devices the Wii's base.
 - **The x86's system level** (real mode, segments, paging, interrupts): FM Towns Marty, Q35, the Xbox's LLE
   (`src/sys/xbox` is mle).
-- **New ISAs** ([processors.md](processors.md) lists every processor and its public source): Z80 (Neo Geo)
-  is a cousin of the GBSM83 (`src/isa/gbsm83`); V810 (PC-FX); the Jaguar's RISC;
-  HuC6280 is a model of `src/isa/m6502`, not a new ISA; Allegrex and its VFPU a model of `src/isa/mips`.
+- **New ISAs** ([processors.md](processors.md) lists every processor and its public source): V810 (PC-FX) and the
+  Jaguar's RISC are not described yet; Z80 (`src/isa/z80`) and Allegrex with its VFPU (`src/isa/mips`) are in xspe,
+  and HuC6280 is a model of `src/isa/m6502`, not a new ISA.
 - **OS HLE:** BREW (Zeebo), Symbian (N-Gage), bionic (Android), the 3DS's Horizon, IOS and Cafe OS,
   the Xbox 360's kernel (the Xbox's is in `src/sys/xbox/kernel`); the Vita's NID machinery (`src/sys/vita/hle`) is the pattern for the PSP.
 - **Phone GPUs by SoC** (`android`, `s20p`): a Snapdragon has an Adreno (`src/isa/adreno`: the S20+'s

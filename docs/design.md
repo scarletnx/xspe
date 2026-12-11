@@ -287,11 +287,12 @@ src/isa/spu       the SPU and MFC
 src/isa/rsx       the RSX (GPU): methods on the abstract graphics state, the FIFO
 src/isa/x86       x86-64: encodings and semantics (gen/ from the SDM), cost models
 src/isa/spirv     SPIR-V: encodings and semantics (gen/ from the grammar), cost models
-src/isa/rv64      RISC-V RV64: the skeleton of a new ISA in both roles (gen/ from riscv-opcodes; isa.md)
+src/isa/rv64      RISC-V RV64: full RV64G semantics (156/156, rv64i and rv64g models) in both roles (gen/ from
+                  riscv-opcodes; worked example of isa.md)
 src/isa/cbc       the C bitcode: what tools/xcc lowers C to (a guest so far)
 src/isa/mips      MIPS: the PS1's R3000A and the PS2's R5900 as models of one description (gen/ from binutils)
 src/isa/m68k      the Motorola 680x0: the 68000 to the 68060, the CPU32 and the SCC68070 as models of one
-                  description (gen/ from binutils, tools/m68kgen); a guest ISA, no machine yet
+                  description (gen/ from binutils, tools/m68kgen); used by src/sys/md
 src/isa/m6502     the MOS 6502 family (6502, 6510, 2A03, 65C02s ...) as models of one description, every bus
                   cycle explicit, in both roles (isel pair name m65)
 src/isa/sh        Hitachi SuperH: the SH-1, SH-2 (the Saturn's), SH-3 and SH-4 (the Dreamcast's) as models of
@@ -303,9 +304,10 @@ src/isa/alpha     DEC Alpha AXP: the EV4 to the EV68 as models of one descriptio
 src/isa/ia64      Intel Itanium (IA-64): the Itanium to the 9500 as models, application level (gen/ from
                   binutils, tools/ia64gen), the register stack and RSE, rotation, the ALAT, the 82-bit FP; no machine yet
 src/isa/hexagon   Qualcomm Hexagon: V5 to V85 as models of one description (gen/ from QEMU's tables,
-                  tools/hexgen), packets, duplexes, .new, hardware loops; scalar user level, HVX refused; no machine yet
+                  tools/hexgen), packets, duplexes, .new, hardware loops, HVX (2446/2446); used by src/sys/adsp and cdsp
 src/isa/xtensa    Cadence Tensilica Xtensa: one configuration a build as a model (de233, kc705be, lx106), the
-                  core and its options, the register window, XEA2 exceptions and interrupts; a guest, no machine yet
+                  core and its options (FPU, MMU/TLB, debug, timer, cache, system: 307/307), the register window,
+                  XEA2 exceptions and interrupts; a guest, no machine yet
 src/isa/vax       the DEC VAX: the VAX-11/780, MicroVAX II, VAX 8600 and NVAX as models of one description
                   (gen/ from binutils, tools/vaxgen); a guest ISA, the CPU only, no machine yet
 src/isa/jvm       the Java Virtual Machine: the editions of the specification (JDK 1.0.2 to SE 21) as models of
@@ -329,9 +331,9 @@ src/isa/pica      the 3DS's GPU (the DMP PICA200): its shader units' ISA (vertex
 src/isa/nv2a      the Xbox's GPU (the NVIDIA NV2A): MMIO, the PFIFO pusher, the Kelvin methods as the abstract
                   graphics state, the vertex program (MAC and ILU slots), the register combiners
 src/isa/vu        the PS2's vector units in micro mode (upper and lower ISAs) and the VIF
-src/isa/rdna      AMD RDNA (gfx10, gfx11): the PS5 GPU's shaders, the ROCm host, and the raw AMD host (XSPE_GPU=amdgpu:
-                  Linux's amdgpu driver, PM4 and RDNA of our own, no Mesa, libdrm or ROCm)
-src/isa/adreno    Qualcomm Adreno (a6xx-a8xx): the register database, PM4 packets and ir3, from Mesa's XML
+src/isa/rdna      AMD RDNA (gfx10, gfx11, gfx12 / RDNA 4 gfx1201): the PS5 GPU's shaders, the ROCm host, and the raw
+                  AMD host (XSPE_GPU=amdgpu: Linux's amdgpu driver, PM4 and RDNA of our own, no Mesa, libdrm or ROCm)
+src/isa/adreno    Qualcomm Adreno (a6xx-a8xx): the register database, PM4 packets and ir3 semantics (214/249), from Mesa's XML
 src/isa/i915      Intel GPUs (gen 4 to Xe3P): genxml's commands and MMIO registers, the EU encodings, from Mesa
 src/isa/sm89      NVIDIA Ada Lovelace (SM89) shaders: 128-bit host<->guest ISA, scheduling control-code bits,
                   and DocumentSASS scheduling cost models (src/isa/sm89/cost, src/isa/sm86/cost, src/isa/cuda/cost)

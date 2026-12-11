@@ -5,20 +5,20 @@ level, the ABI, rooted or not, and the window, audio and input back ends. Nothin
 
 ## Index
 
-- [Building](#building)
-- [Level bands](#level-bands)
-- [Rooted and non-rooted](#rooted-and-non-rooted)
-- [Back ends by level](#back-ends-by-level)
-- [Window](#window)
-- [Audio](#audio)
-- [Input](#input)
-- [App](#app)
-- [A kit on a phone](#a-kit-on-a-phone)
-- [Raw GPU present](#raw-gpu-present)
-- [Blocking points](#blocking-points)
-- [No Vulkan loader](#no-vulkan-loader)
-- [Tests](#tests)
-- [What needs a device](#what-needs-a-device)
+* [Building](#building)
+* [Level bands](#level-bands)
+* [Rooted and non-rooted](#rooted-and-non-rooted)
+* [Back ends by level](#back-ends-by-level)
+* [Window](#window)
+* [Audio](#audio)
+* [Input](#input)
+* [App](#app)
+* [A kit on a phone](#a-kit-on-a-phone)
+* [Raw GPU present](#raw-gpu-present)
+* [Blocking points](#blocking-points)
+* [No Vulkan loader](#no-vulkan-loader)
+* [Tests](#tests)
+* [What needs a device](#what-needs-a-device)
 
 ## Building
 

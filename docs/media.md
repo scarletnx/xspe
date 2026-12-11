@@ -13,17 +13,19 @@ are held to.
 * [The state](#the-state)
 * [Back ends](#back-ends)
 * [Copies](#copies)
-* [Presenting video](#presenting-video)
 * [Decoding into guest memory](#decoding-into-guest-memory)
+* [Presenting video](#presenting-video)
 * [Which calls block](#which-calls-block)
 * [Priced as a command ISA](#priced-as-a-command-isa)
 * [Format descriptions](#format-descriptions)
 * [The benchmark](#the-benchmark)
+  * [The baseline](#the-baseline)
 * [The i915 MFX back end](#the-i915-mfx-back-end)
 * [Raw video engines: the plan](#raw-video-engines-the-plan)
 * [Deriving codecs](#deriving-codecs)
 * [Users](#users)
 * [Tests](#tests)
+* [Decisions](#decisions)
 
 ## The state
 

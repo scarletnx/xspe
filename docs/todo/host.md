@@ -1,0 +1,145 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# Open work: host platforms, command ISAs, input, media and Android
+
+Back to [docs/todo.md](../todo.md).
+
+## Command ISAs and the frame
+
+[docs/hostisa.md](../hostisa.md). The frame table drives the run loop on sw + x11_xcb and on Vulkan (lavapipe):
+frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
+
+1. **The real CRTC's latch** stays declared and unverified. Proposal: measure it on a display that may be
+   driven before trusting its row.
+2. **Who reports the CRTC's kind:** proposal: winx11 calls `frame_crtc` from RandR, which also gives the sw path
+   vblank stamps (with item 2 of "Windows and present").
+3. **A device without present_wait** (lavapipe) blocks inside vkQueuePresentKHR. Proposal: no vblank anchor for
+   it; price the present from the build's vklimits extensions.
+4. **io_uring in the kit:** 2.6 times less late than epoll on launchpad (Linux 6.12). framewait.h stops the
+   build on Linux today. Proposal: port tests/hostisa/waitlinux.c into framewait.h with a Linux kit test.
+   Also missing: event ports, /dev/poll, pollset; frame waits on win32 and dos (table off there).
+5. **The NES samples its pad at the frame's end, before the wait.** Proposal: wire HOSTISA_INPUT_PLACE /
+   HOSTISA_INPUT_WAY into hid.c (with the input paths' solver), or move the sample to the frame's start.
+6. **The resolute conversion proof** needs a ctil form that emits a call sequence from a table. Proposal:
+   that form first, then DOS port I/O (VBE, the retrace, the 8042, the gameport).
+7. **Declared, not measured:** i915 raw, Adreno, Mali, Metal, DOS VBE, Android, the sdl3 and none windows,
+   every input back end (estimates except SDL's 6 us).
+
+## Input paths
+
+[docs/hid.md](../hid.md), section "Paths".
+
+1. **The per-key clock stamp on dos** (hid_clock_ns: 64-bit divisions and an INT 80h) is about 65% of today's
+   keyboard event cost on the i486. Proposal: stamp in PIT ticks, convert only when a stamp is read.
+2. **The :ops prices are measured on a FreeBSD/i386 build** of the path code (tools/hidgen/i486ops), not inside
+   the DOS loader; 86Box confirms the ranking. Proposal: keep it, and rerun i486ops after a path changes.
+3. **Direct paths for pads from raw HID or evdev reports.** No back end delivers a raw pad stream today.
+   Proposal: wait until one delivers raw reports as a :stream row.
+4. **Q35's XSPE_I386_MODELS also sets the host's -march,** so a q35 DOS build makes an i486 guest. Proposal:
+   split the host's -march from the guest's CPU models.
+5. **The NES keys from the keyboard** (L=A, K=B, Backspace=Select, Enter=Start, arrows) come from the
+   keyboard-as-pad solver. Proposal: keep it; change keys in hidkeys if wanted.
+6. **Guests still on the shim:** listed in docs/hid.md; port each as it is touched.
+
+## Media
+
+[docs/media.md](../media.md).
+
+1. **ATRAC3 and ATRAC3plus through the media state.** libavcodec needs the stream's channel count and sample
+   rate, and `host-media-open-config` does not pass them, so these two codecs cannot open yet. Add them with their
+   first HLE user (the PS3's cellAdec).
+2. **JPEG on i915 MFX.** H.264 is done (`XSPE_MEDIA_HOST=i915`, docs/media.md "The i915 MFX back end"); JPEG
+   is the same back end's next codec: `MFX_JPEG_PIC_STATE`, a `MFX_QM_STATE` a DQT table,
+   `MFX_JPEG_HUFF_TABLE_STATE` (the DHT description then keeps its counts and values), a `MFD_JPEG_BSD_OBJECT` a
+   scan, the planar output of the JPEG's sampling. With the GPU rules (render node only, a timeout on each run,
+   the kernel log checked after each run).
+3. **H.264's decoding process is hand-written C** in medmfx.c (picture order counts, reference lists, reference
+   marking, output order, the scaling-list fallback rules). Only the syntax and the command fields are derived.
+   This goes against "codecs are never hand-written". Proposal: describe the process as data beside the syntax
+   (H.264 clause 8.2) and derive it; keep medmfx.c's version as the oracle until then.
+4. **The tiled output:** the engine writes Y-tiled NV12 and the CPU detiles it (about 200 us a 720p picture).
+   Proposal: the presenter imports the tiled surface (same GPU), the detile kept for read-back only.
+5. **A drain call:** the media state has none, so held pictures are given at end of stream only in the tests
+   (`medmfx_flush`). Proposal: `host-media-flush` in src/lib/media.lisp for both back ends.
+6. **The submit lists every buffer of the stream** (about 186 us at 720p, split not measured). Proposal: list only
+   the picture's references and its own buffers, and measure.
+7. **Long or short slice format:** long is used (the driver gives the header's fields); anv uses short on gen 12.
+   Proposal: keep long.
+8. **Where MFX's prices live:** src/hostisa/media/i915.lisp as the back end's steps; the ioctl layouts stay in
+   kmd.lisp. Proposal: accept, or move the submit/wait blocking data into src/isa/i915.
+9. **Untested:** long-term references and MMCO operations (x264 does not make them).
+
+## Android
+
+[docs/android.md](../android.md).
+
+1. **Runs on a device.** `tools/android/apk.sh` (`cde4eba8e`) now packs a non-rooted kit library into an APK.
+   Remaining: device runs of full kits (rooted headless via `adb push`/`adb shell`, and APK runs with the raw
+   Adreno presenter: [#574](https://github.com/scarletnx/xspe/issues/574), [#1022](https://github.com/scarletnx/xspe/issues/1022)).
+2. **XSPE_ANDROID_CPU.** Set `-mcpu` when the target phone is known.
+
+## a32 host
+
+Branch `a32host` (worktree ~/lisp-ps3-a32host, scratch ~/.cache/a32host, build ~/.cache/a32host/build:
+subleq, `XSPE_ENABLE_TESTING=ON`). The aim: `XSPE_HOST=a32`, so that armeabi-v7a and armeabi build and run kits.
+The work stopped at the coordinator's order. Where it stopped:
+
+Done (WIP commit):
+- `src/isa/a32/model/v7a.lisp` (armeabi-v7a floor: ARMv7-A, Thumb-2, VFPv3-D16), `v7aneon.lisp` (with NEON,
+  D32), `v5te.lisp` (armeabi: ARMv5TE User, soft float, `:fetch-bytes 4`). Not in any build list yet.
+- `src/isel/guest-a32.lisp`: the host-neutral reading of the A32 semantics (the condition AL, the IT state,
+  the slots, `a32-canon`, `a32-writes`), moved out of `a32x86.lisp`. `isel_a32` and `isel_prove_a32` pass.
+- `src/isel/a32.lisp`: the host layer. The tiles of a host model, one table for each set (`:arm` A32,
+  `:thumb` T32+T16), the forms of an encoding (flag fields, LSL #0) as tiles `NAME/k` (`*a32-forms*`), flag
+  writes as `:clobbers (:cpsr)`, T16 `:low-regs`, the traps on Rd 13/15 removed (the map never gives them),
+  static values as register leaves (`a32-leaf-p`, `a32-leaf-cost`), `a32-pick-set` (A32 or Thumb by price).
+  On v7a: 178 A32 tiles, 240 Thumb tiles. Its last edit (trap pruning, leaf cost) is not run yet.
+- `src/isa/a32/cost.lisp`: the price of a form = max(its semantics under generic-cpu, its fetch, bytes /
+  `:fetch-bytes`); `a32-const-units`. Not in `files.cmake` yet.
+
+Next steps, in order:
+1. Run `a32.lisp` again (`sh ~/.cache/a32host/ev.sh v7a <guest-a32.lisp + a32.lisp> x2.lisp`; ev.sh loads
+   core, a32 with the given models, isel core) and fix what fails.
+2. `src/isa/a32/files.cmake`: the host role. When `XSPE_HOST=a32`, add `XSPE_A32_HOST_MODEL` to the model list
+   (after the guest models), load `cost.lisp`. Add `a32` to the `XSPE_HOST` strings in `src/files.cmake`.
+3. `src/isel/a32a32.lisp` (as `m68km68k.lisp`): guest model -> host model, for each set, `verify-insn-pair` and
+   `prove-insn-pair`; test `isel_a32host` in `tests/isel/tests.cmake`. Then a second guest, `sha32.lisp`
+   (SH-2/SH-4 -> a32, 32-bit registers, the cheapest pair; needs the static leaves for SH's immediates).
+4. Encoders in `src/isa/a32/enc.lisp` from `gen/enc.lisp` (as `src/isa/sh/enc.lisp`: insn-match | fields), T32
+   as two halfwords (the first the high one). A host test harness: emit a plan as words, run them in the a32
+   guest interpreter (the oracle), compare with the source guest's interpreter.
+5. `cmake/androidapi.cmake`: `xspe_android_host` gives a32 for armeabi-v7a and armeabi; a model from the ABI
+   and `XSPE_ANDROID_CPU` (armeabi v5te; armeabi-v7a v7a; a NEON core v7aneon and `-mfpu=neon`; an ARMv8 core
+   a57); `cmake/android.cmake` drops its refusal. Kits (machine subleq, interpreted, as arm64-v8a's) with
+   `~/.cache/xspe-kitgate.sh`: armeabi-v7a r30 and r23c, armeabi r14b and r10e, app and rooted rows.
+6. The recompiler for a32 (regmap with AAPCS r4-r11 callee-saved, emit, gen) does not exist: `src/rec` is
+   x86-only (docs/isa.md, "3. The recompiler"). The code region is host-neutral; the unix resolute calls
+   `__builtin___clear_cache` after a commit (check it on r10e's clang 3.6, which calls libgcc's
+   `__clear_cache`, and the `cacheflush` syscall as a fallback).
+7. A second oracle: `/usr/local/bin/qemu-arm` is bsd-user (FreeBSD/armv7 binaries only), so it cannot run an
+   Android (Linux) kit. It can run a freestanding FreeBSD/armv7 test binary with raw syscalls.
+8. Docs: docs/android.md's ABI table, docs/isa.md's hosts, docs/refs.md ([NDK-ABIS]: the NDK's ABI page with
+   its version; [ARMARM7], [ARMARM5] and [AAPCS32] are already there).
+
+Decisions for the user: (a) the A32/Thumb choice per block by price (the solver's choice) or per kit;
+(b) armeabi-v7a's default model v7a (no NEON) when `XSPE_ANDROID_CPU` is empty.
+
+## Open GitHub issues
+
+- [#110](https://github.com/scarletnx/xspe/issues/110) — Dynamic generic target: the CPU and GPU cost models picked at run time
+- [#117](https://github.com/scarletnx/xspe/issues/117) — Formal holes: every defhost the descriptions call
+- [#247](https://github.com/scarletnx/xspe/issues/247) — cost: CPU models declare their clock in MHz, not a 1000 MHz assumption
+- [#256](https://github.com/scarletnx/xspe/issues/256) — run: every machine's window title names the game's ID after the first hyphen
+- [#257](https://github.com/scarletnx/xspe/issues/257) — run: video out at the best mode by default, and each machine's native modes when asked
+- [#293](https://github.com/scarletnx/xspe/issues/293) — run: the control mode stops pumping window events while it waits for a command
+- [#467](https://github.com/scarletnx/xspe/issues/467) — platform/macos: native Apple Silicon (arm64) and macOS host support
+- [#468](https://github.com/scarletnx/xspe/issues/468) — tests/rec, cmake: gate x86-64 JIT execution tests by host architecture and support non-x86 hosts
+- [#522](https://github.com/scarletnx/xspe/issues/522) — platform/web, gpu/wgpu: WebAssembly (WASM) host/guest target and native WebGPU/WGSL backend
+- [#524](https://github.com/scarletnx/xspe/issues/524) — docs, refs: pin WebAssembly, WebGPU, WGSL specifications and reference projects
+- [#530](https://github.com/scarletnx/xspe/issues/530) — resolute/web, resolute/wgpu, cmake: WebAssembly platform resolute (XSPE_PLATFORM=web) and shared webgpu.h resolute
+- [#534](https://github.com/scarletnx/xspe/issues/534) — test, ci, skills: multi-level WASM and WebGPU validation harness and agent skills
+- [#554](https://github.com/scarletnx/xspe/issues/554) — tests/rec: the rec tests cannot run in an IA-32 host build (their lists load the x86-64 pairs)
+- [#760](https://github.com/scarletnx/xspe/issues/760) — Bare metal: boot a recompiled program with no OS under it
+- [#1005](https://github.com/scarletnx/xspe/issues/1005) — tests/lib: hid_latency_sdl3 sees 1000 of 2000 changes late with SDL 3.4.18
+- [#1028](https://github.com/scarletnx/xspe/issues/1028) — isel_hostisa_media fails on main: grv not loaded, then :cost-by-codec refused
+

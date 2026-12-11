@@ -19,6 +19,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
 * [Coverage](#coverage)
 * [Tests](#tests)
 * [Speed](#speed)
+  * [Measuring (the user's rule, 2026-12-11)](#measuring-the-users-rule-2026-12-11)
 * [AArch32 (the PS Vita)](#aarch32-the-ps-vita)
 * [The VR4300 on IA-32 (the N64)](#the-vr4300-on-ia-32-the-n64)
 * [The VR4300 on x86-64 (the N64)](#the-vr4300-on-x86-64-the-n64)
@@ -33,6 +34,8 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
 * [A64 (the Switch and the Switch 2)](#a64-the-switch-and-the-switch-2)
 * [Frames from .eh_frame](#frames-from-eh_frame)
 * [Solver strategies](#solver-strategies)
+  * [Syscall-like hooks](#syscall-like-hooks)
+  * [Devirtualisation](#devirtualisation)
 * [Next](#next)
 
 `src/rec` (package `REC`) turns guest code into x86-64 machine code at run

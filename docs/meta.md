@@ -592,7 +592,7 @@ Baselines (main 966f111 and the native branch 94f4458, i5-9400, `-O2`):
     which `src/isel/stoke.lisp` uses);
   * `src/egraph.c`: saturation and extraction (the engine
     `src/isel/fegcore.lisp`, which `src/isel/feg.lisp` uses);
-  * `src/fuse.c`: fusion covering;
+  * `src/fuse.c`: fusion covering (the engine `src/isel/fusecore.lisp`);
   * `src/fpsat.c`: float circuits;
   * `src/x86mca.c`: block costs;
   * `src/find.c`: the term bank of rule inference [RULER21], the snippet DB

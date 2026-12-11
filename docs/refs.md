@@ -63,6 +63,8 @@
 * [Projects read as facts references](#projects-read-as-facts-references)
 * [Measurements](#measurements)
 * [Android (docs/android.md)](#android-docsandroidmd)
+* [The archives of the dumb GUI (tools/dist)](#the-archives-of-the-dumb-gui-toolsdist)
+* [The cross-bar GUI (tools/gui/xmb.c)](#the-cross-bar-gui-toolsguixmbc)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it

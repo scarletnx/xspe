@@ -24,6 +24,8 @@ adds, changes or drops a relaxation.
 * [RTTI and vtables are intrusive](#rtti-and-vtables-are-intrusive)
 * [Exceptions are cold](#exceptions-are-cold)
 * [Hooks: effects and call sites](#hooks-effects-and-call-sites)
+* [Hooks preserve guest registers](#hooks-preserve-guest-registers)
+* [Syscall-like entries dispatch as declared](#syscall-like-entries-dispatch-as-declared)
 * [Observable state only at observable points](#observable-state-only-at-observable-points)
 * [What is not relaxed](#what-is-not-relaxed)
 

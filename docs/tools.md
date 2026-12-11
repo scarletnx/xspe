@@ -85,12 +85,17 @@ project").
 | `tools/agcdefs` | KytyPS5's `agcRegisterDefaults.inc` (its values, as data) and Mesa's `gfx103.json` (the registers' names by address) | libSceAgc's register-default tables, `src/sys/ps5/hle/agcregs.lisp` | [refs.md](refs.md) ([KYTYPS5], [MESAREGS]); its usage in `tools/agcdefs/agcdefs.py` |
 | `tools/onidgen` | AnyPS5's `core/libs/prx` headers and KytyPS5's `LIB_NAME`/`LIB_FUNC` tables (names, NIDs, library names only) | the Orbis libraries' functions by NID, `src/sys/orbis/gen/nids.lisp` (no build loads it: the universe the HLE is counted against) | [refs.md](refs.md) ([ANYPS5], [KYTYPS5]); `cmake/orbis.cmake` |
 | `tools/p3fngen` | RPCS3's module registrations and LV2 system call table (names and numbers only) | the PS3's PRX functions by module and LV2's named system calls, `src/sys/ps3/gen/funcs.lisp` (no build loads it: the universe the HLE is counted against) | [refs.md](refs.md) ([RPCS3]); `cmake/ps3.cmake` |
+| `tools/winspec` | Wine's `.spec` files | Windows DLL export stubs, one Lisp file a DLL under `src/sys/win32/dll` | `cmake/win32.cmake`; `tools/winspec/winspec.py` |
+| `tools/xgdkgen` | Blackwall's console DLL export headers (one-time import, not pinned) | `src/sys/xsx/gen/exports.lisp` | [refs.md](refs.md); `tools/xgdkgen/xgdkgen.py` |
+| `tools/hidgen` | `src/lib/hidkeys.lisp` and `src/lib/hidpc.lisp` (through `ctil --eval`) | committed C lookup tables for the HID back ends (`hidkeypad.h`, `hidset1.h`) | [hid.md](hid.md) |
+| `tools/mediagen` | `src/lib/mediafmt` and `src/isa/i915` (through `ctil --eval` at build time) | build-time C parsers (`mfmt.h`) and i915 MFX command tables (`mfxcmd.h`), never committed | [media.md](media.md) |
 
 ## Costs and measurements
 
 | Tool | What it does | Document |
 |---|---|---|
 | `tools/costgen` | ucas's cost models as xspe's Lisp cost tables: the x86-64 microarchitectures (compiled together with ucas's `src/x86data.c`) into `src/isa/x86/cost`, the GPU models into `src/isa/spirv/cost`, the generic models into `src/core/cost` | [cost.md](cost.md) |
+| `tools/costmean` | derives the generic GPU cost model of each API family from the committed GPU cost models under `src/isa/spirv/cost` (`--check` verifies them) | [cost.md](cost.md), [build-models.md](build-models.md) |
 | `tools/vkcost` | the GPU and CPU price of Vulkan commands on one machine, measured on the card, for the Vulkan rows of a GPU cost model; a standalone program, nothing of xspe linked in; the runs kept are under `tools/vkcost/results` | [tools/vkcost/README.md](../tools/vkcost/README.md), [tools/vkcost/results/README.md](../tools/vkcost/results/README.md), [cost.md](cost.md) |
 | `tools/placecal` | measures, on the machine it runs on, the constants by which `src/rec/place.lisp` chooses the CPU or the GPU for an SPU program: the CPU's units for a GPU unit, a dispatch's fixed cost, a local store window's round trip | [rec.md](rec.md), "Where a program runs" |
 
@@ -106,7 +111,11 @@ project").
 
 | Tool | What it does | Document |
 |---|---|---|
+| `tools/android` | `apk.sh`: packages a non-rooted Android `NativeActivity` kit library (`lib<kit>.so`) into a signed APK with `aapt2` and `apksigner` | [android.md](android.md), "App" |
+| `tools/dist` | `dist.sh` and its CMake/make helpers: packages release archives of the `xmb` GUI (`tools/gui`) together with `xcc` and the source tree for each platform | `tools/dist/dist.sh`, [tools/gui/README.md](../tools/gui/README.md) |
 | `tools/dosload` | `XSPE.COM`, the loader that runs a 32-bit xspe program on MS-DOS (a build with `XSPE_PLATFORM=dos`), and the scripts that run and time one on an emulated PC | [tools/dosload/README.md](../tools/dosload/README.md), [run.md](run.md), "MS-DOS" |
+| `tools/wlprobe` | configure-time probe of the running Wayland compositor and dma-buf devices (`XSPE_WINDOW_MODEL=native`), printing `:needs` facts for `wayland_raw` | [window.md](window.md), [build-models.md](build-models.md) |
+| `tools/x11probe` | configure-time probe of the target X server (`XSPE_WINDOW_MODEL=native`), writing `x11facts.h` for the X11 window back ends | [window.md](window.md), [build-models.md](build-models.md) |
 | `tools/emummc` | a synthetic emuMMC for the Switch's `lle` mode, from a folder of a firmware's files and a keys file | [run.md](run.md), "A synthetic emuMMC" |
 | `tools/acpi` | `acpidis`, `acpiasm` and `acpichk`: ACPI tables printed as ASL or as their Lisp form, made from that form or from ASL (as `iasl -oa` makes them), and checked (checksums, lengths, pointers); a machine's table set and its loader script | [tools/acpi/README.md](../tools/acpi/README.md), [src/lib/acpi/README.md](../src/lib/acpi/README.md) |
 | `tools/fdt` | `xdtc`, `xfdtdump`, `xfdtget` and `xfdtput`: devicetree source and blobs compiled, decompiled, dumped, read and written as dtc 1.7.1's tools do, lowered from `src/lib/fdt`; built with `-DXSPE_BUILD_FDT=ON`, on unix | [tools/fdt/README.md](../tools/fdt/README.md) |
@@ -117,7 +126,7 @@ project").
 
 | Tool | What it does | Document |
 |---|---|---|
-| `tools/ci` | `check-docs.py` holds the documentation to the checkout; `suite-set.py` chooses the tests a change needs in continuous integration; `affected-tests.py` names the tests of a configured tree that a commit range reaches; each has its own test beside it | [tests.md](tests.md), "The documentation's check", "Continuous integration" and "The tests a change reaches" |
+| `tools/ci` | `check-docs.py` holds the documentation to the checkout; `todo-sync.py` cross-checks `docs/todo.md` and `docs/todo/*.md` against GitHub issues and local links; `suite-set.py` chooses the tests a change needs in continuous integration; `affected-tests.py` names the tests of a configured tree that a commit range reaches; each has its own test beside it | [tests.md](tests.md), "The documentation's check", "Continuous integration" and "The tests a change reaches"; [todo.md](todo.md) |
 
 ## The projects beside xspe
 

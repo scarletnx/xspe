@@ -7,6 +7,7 @@
 * [Time and events](#time-and-events)
 * [Resampling](#resampling)
 * [The output: the host's ring](#the-output-the-hosts-ring)
+  * [Pacing](#pacing)
 * [Hosts](#hosts)
   * [Which calls block](#which-calls-block)
   * [Copies and latency](#copies-and-latency)

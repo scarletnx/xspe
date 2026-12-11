@@ -37,10 +37,14 @@ repository, shows how much of each ISA and machine is described.
 | [docs/isel.md](docs/isel.md) | Guest to host translation: the generic matcher, the pairs PowerPC to x86-64 and SPU to SPIR-V |
 | [docs/meta.md](docs/meta.md) | The meta-recompiler: how ctil generates a recompiler from the descriptions; rules synthesised and proved (SAT) at build time, an RVSDG per region at run time, the plan |
 | [docs/rec.md](docs/rec.md) | The recompiler: x86-64 code from the isel plans, register map, trampolines, code cache |
+| [docs/relaxations.md](docs/relaxations.md) | The recompiler's relaxations: assumptions handed to the solver as facts, what each buys, and how a guest breaking one is caught |
 | [docs/cost.md](docs/cost.md) | Cost models of the host ISAs (from ucas), chosen at build time |
+| [docs/hostisa.md](docs/hostisa.md) | Host APIs as command ISAs: commands, resources, blocking waits, build-time frame scheduling and back-end declarations |
 | [docs/bus.md](docs/bus.md) | The bus: a machine's memory map under an ISA's loads, stores and fetches (`defbus`, `defbusmap`), each ISA's bus, the map's window inline in every access, the MMIO mechanism, measurements |
-| [docs/todo.md](docs/todo.md) | Open work and open decisions, each with what to do and why |
+| [docs/todo.md](docs/todo.md) | Open work and open decisions, indexed by area, each with what to do and why |
 | [docs/build-models.md](docs/build-models.md) | What a build knows of its host: native (probed), a baseline (x86-64-v2, vk-1.3-desktop ...) or dynamic (checked at run time), per family (`XSPE_BUILD_MODEL`, `XSPE_CPU_MODEL`, `XSPE_GPU_MODEL`, `XSPE_WINDOW_MODEL`) |
+| [docs/android.md](docs/android.md) | Android as a host (`XSPE_PLATFORM=android`): API levels, ABIs, rooted kits and APKs, window/audio/input back ends and raw GPU present |
+| [docs/window.md](docs/window.md) | The abstract window state: per-window state, events, wants, screen multiplexing and the window back ends (`XSPE_WINDOW_HOST`) |
 | [docs/gfx.md](docs/gfx.md) | The abstract graphics state: one model of rasterization the RSX, the PS1 GPU, the GS and Vulkan write; combining, texels, formats and layouts, rasterization rules, exactness |
 | [docs/audio.md](docs/audio.md) | The abstract audio state: voices, buses, effects and streams machines write, the exact resampling to the host's rate, the host's ring written in place, the hosts (the reference, SDL 3's mixer, the Sound Blaster 16's design), copies and latency, the machines on it, cross-verification |
 | [docs/hid.md](docs/hid.md) | The abstract input state: player slots, buttons, axes, keys by HID usage, read in place; guest pads solved onto it at build time and proved; the input back ends (SDL 3, none) chosen at build time; the latency path and its measurement |

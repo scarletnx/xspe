@@ -12,6 +12,7 @@
 * [Exact cases for instruction selection](#exact-cases-for-instruction-selection)
 * [Elementary functions](#elementary-functions)
 * [The float model (grv)](#the-float-model-grv)
+  * [Gen 9 (src/isel/grvi915.lisp)](#gen-9-srciselgrvi915lisp)
 * [Tests](#tests)
 * [The ISAs](#the-isas)
 * [Changes to the shared contract](#changes-to-the-shared-contract)

@@ -36,7 +36,8 @@ as RISC-V or AArch64, a guest such as SH-4 or VAX, or a GPU API. It assumes
 [design.md](design.md) (guests, hosts, machines) and [lisp.md](lisp.md) (the
 static subset, the core vocabulary) and refers to the other documents for
 depth. `src/isa/rv64` is a small, real, buildable example of every step
-below. It covers RV64I's encodings and a few instructions' semantics in both
+below. It covers RV64G's encodings and semantics (156/156 across `rv64i` and
+`rv64g` models) in both
 roles, and the text quotes it alongside x86-64 (`src/isa/x86`, a host),
 PowerPC (`src/isa/ppc`, a guest) and SPIR-V (`src/isa/spirv`, a GPU host).
 A new ISA is written in the normalized vocabulary from the start
