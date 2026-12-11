@@ -67,10 +67,10 @@ kernel amr-copy16 (30 dwords):
    17: 96140E14  s_mul_i32
    18: 80140814  s_add_co_u32
    19: 4A060214  v_add_nc_u32
-   20: 30060681  v_lshlrev_b32
+   20: 30060682  v_lshlrev_b32
    21: EE048004 00000004 00000002  global_load_u16
    24: BFC00000  s_wait_loadcnt
-   25: EE064006 02000000 00000003  global_store_b16
+   25: EE068006 02000000 00000003  global_store_b32
    28: BFC10000  s_wait_storecnt
    29: BFB00000  s_endpgm
 exec am-fill + am-copy (64 px): bad=0
