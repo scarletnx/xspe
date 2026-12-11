@@ -88,6 +88,7 @@
   (setq *d3dkmt-skipped* (wrap 32 (+ *d3dkmt-skipped* 1)))
   nil)
 
+(declaim (notinline present-pair-summary))
 (defun present-pair-summary ()
   "Print counts when closing."
   (host-write-string "present: d3dkmt_nv: gpu ")
