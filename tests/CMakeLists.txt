@@ -601,6 +601,15 @@ add_test(NAME lower_fmacro_c
         "-DMATCH=_fmul64\\(;_fadd64\\(;_fsub64\\("
         "-DNOMATCH=f_core__ieee_mul_;f_core__ieee_add_;f_core__ieee_sub_"
         -P ${xspe_tests}/cmatch.cmake)
+# lane maps over the same operands in one LET*, lowered lane by lane once, the result their bodies share
+# bound once in each lane (tests/lower/vmapfuse.lisp): the values as the maps' (lower_vmapfuse), the
+# shared binding in the C (lower_vmapfuse_c)
+xspe_lower_test(vmapfuse ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/vmapfuse.lisp)
+add_test(NAME lower_vmapfuse_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=vmapfuse_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/vmapfuse.lisp"
+        "-DMATCH=v_shared_[0-9]+ = "
+        -P ${xspe_tests}/cmatch.cmake)
 # a host call's value dropped in a LET's last form beside NIL: the call still made (lower_dropeff)
 xspe_lower_test(dropeff ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dropeff.lisp)
 # an IF whose branches both leave the code around it (a RETURN, a RETURN-FROM): no void result variable (lower_ifbot)
