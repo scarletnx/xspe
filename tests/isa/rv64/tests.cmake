@@ -19,3 +19,9 @@ endif()
 xspe_eval_test(rv64_model ${XSPE_CORE} ${XSPE_RV64} ${rv64_t}/model.lisp)
 # its prices: core's generic CPU model, by what each instruction's semantics do
 xspe_eval_test(rv64_cost ${XSPE_CORE} ${XSPE_RV64} ${rv64_t}/cost.lisp)
+
+# full RV64G (all 156 encodings: I, M, A, F, D, Zicsr, Zifencei)
+xspe_rv64_files(rv64g_files rv64g)
+xspe_eval_test(rv64g_sem ${XSPE_CORE} ${rv64g_files} ${rv64_t}/gsem.lisp)
+xspe_eval_test(rv64g_prog ${XSPE_CORE} ${rv64g_files} ${rv64_t}/gprog.lisp ${rv64_t}/run.lisp)
+xspe_lower_test(rv64g ${XSPE_CORE} ${rv64g_files} ${rv64_t}/gprog.lisp)

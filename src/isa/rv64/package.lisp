@@ -5,8 +5,9 @@
   (:use :cl :core)
   (:export
     ;; the state (state.lisp)
-    #:rv64 #:make-rv64 #:rv64-p #:copy-rv64 #:rv64-x #:rv64-pc #:rv64-npc #:rv64-exc
-    #:+exc-none+ #:+exc-illegal+
+    #:rv64 #:make-rv64 #:rv64-p #:copy-rv64 #:rv64-x #:rv64-f #:rv64-fcsr
+    #:rv64-lr-valid #:rv64-lr-addr #:rv64-csr #:rv64-pc #:rv64-npc #:rv64-exc
+    #:+exc-none+ #:+exc-illegal+ #:+exc-ecall+ #:+exc-ebreak+
     ;; the encodings (defrv.lisp, gen/opcodes.lisp)
     #:defrvenc #:defrv #:rv64-encoding #:rv64-encodings
     ;; the guest role (exec.lisp, asm.lisp)

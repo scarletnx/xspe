@@ -1,14 +1,56 @@
-encodings read: 156 (rv-i rv64-i rv-m rv64-m rv-a rv64-a rv-f rv64-f rv-d rv64-d rv-zicsr rv-zifencei), with semantics: 10
+encodings read: 156 (rv-i rv64-i rv-m rv64-m rv-a rv64-a rv-f rv64-f rv-d rv64-d rv-zicsr rv-zifencei), with semantics: 52
+  lui      imm20:20 rd:5 01101 11 lui rd imm20
+  auipc    imm20:20 rd:5 00101 11 auipc rd imm20
   addi     imm12:12 rs1:5 000 rd:5 00100 11 addi rd rs1 (simm imm12)
+  slti     imm12:12 rs1:5 010 rd:5 00100 11 slti rd rs1 (simm imm12)
+  sltiu    imm12:12 rs1:5 011 rd:5 00100 11 sltiu rd rs1 (simm imm12)
+  xori     imm12:12 rs1:5 100 rd:5 00100 11 xori rd rs1 (simm imm12)
+  ori      imm12:12 rs1:5 110 rd:5 00100 11 ori rd rs1 (simm imm12)
+  andi     imm12:12 rs1:5 111 rd:5 00100 11 andi rd rs1 (simm imm12)
+  slli     000000 shamtd:6 rs1:5 001 rd:5 00100 11 slli rd rs1 shamtd
+  srli     000000 shamtd:6 rs1:5 101 rd:5 00100 11 srli rd rs1 shamtd
+  srai     010000 shamtd:6 rs1:5 101 rd:5 00100 11 srai rd rs1 shamtd
+  addiw    imm12:12 rs1:5 000 rd:5 00110 11 addiw rd rs1 (simm imm12)
+  slliw    0000000 shamtw:5 rs1:5 001 rd:5 00110 11 slliw rd rs1 shamtw
+  srliw    0000000 shamtw:5 rs1:5 101 rd:5 00110 11 srliw rd rs1 shamtw
+  sraiw    0100000 shamtw:5 rs1:5 101 rd:5 00110 11 sraiw rd rs1 shamtw
   add      0000000 rs2:5 rs1:5 000 rd:5 01100 11 add rd rs1 rs2
   sub      0100000 rs2:5 rs1:5 000 rd:5 01100 11 sub rd rs1 rs2
-  and      0000000 rs2:5 rs1:5 111 rd:5 01100 11 and rd rs1 rs2
-  or       0000000 rs2:5 rs1:5 110 rd:5 01100 11 or rd rs1 rs2
-  xor      0000000 rs2:5 rs1:5 100 rd:5 01100 11 xor rd rs1 rs2
   sll      0000000 rs2:5 rs1:5 001 rd:5 01100 11 sll rd rs1 rs2
+  slt      0000000 rs2:5 rs1:5 010 rd:5 01100 11 slt rd rs1 rs2
+  sltu     0000000 rs2:5 rs1:5 011 rd:5 01100 11 sltu rd rs1 rs2
+  xor      0000000 rs2:5 rs1:5 100 rd:5 01100 11 xor rd rs1 rs2
+  srl      0000000 rs2:5 rs1:5 101 rd:5 01100 11 srl rd rs1 rs2
+  sra      0100000 rs2:5 rs1:5 101 rd:5 01100 11 sra rd rs1 rs2
+  or       0000000 rs2:5 rs1:5 110 rd:5 01100 11 or rd rs1 rs2
+  and      0000000 rs2:5 rs1:5 111 rd:5 01100 11 and rd rs1 rs2
+  addw     0000000 rs2:5 rs1:5 000 rd:5 01110 11 addw rd rs1 rs2
+  subw     0100000 rs2:5 rs1:5 000 rd:5 01110 11 subw rd rs1 rs2
+  sllw     0000000 rs2:5 rs1:5 001 rd:5 01110 11 sllw rd rs1 rs2
+  srlw     0000000 rs2:5 rs1:5 101 rd:5 01110 11 srlw rd rs1 rs2
+  sraw     0100000 rs2:5 rs1:5 101 rd:5 01110 11 sraw rd rs1 rs2
+  lb       imm12:12 rs1:5 000 rd:5 00000 11 lb rd (simm imm12) rs1
+  lh       imm12:12 rs1:5 001 rd:5 00000 11 lh rd (simm imm12) rs1
+  lw       imm12:12 rs1:5 010 rd:5 00000 11 lw rd (simm imm12) rs1
+  lbu      imm12:12 rs1:5 100 rd:5 00000 11 lbu rd (simm imm12) rs1
+  lhu      imm12:12 rs1:5 101 rd:5 00000 11 lhu rd (simm imm12) rs1
+  lwu      imm12:12 rs1:5 110 rd:5 00000 11 lwu rd (simm imm12) rs1
   ld       imm12:12 rs1:5 011 rd:5 00000 11 ld rd (simm imm12) rs1
+  sb       imm12hi:7 rs2:5 rs1:5 000 imm12lo:5 01000 11 sb rs2 (s-off imm12hi imm12lo) rs1
+  sh       imm12hi:7 rs2:5 rs1:5 001 imm12lo:5 01000 11 sh rs2 (s-off imm12hi imm12lo) rs1
+  sw       imm12hi:7 rs2:5 rs1:5 010 imm12lo:5 01000 11 sw rs2 (s-off imm12hi imm12lo) rs1
   sd       imm12hi:7 rs2:5 rs1:5 011 imm12lo:5 01000 11 sd rs2 (s-off imm12hi imm12lo) rs1
+  jal      jimm20:20 rd:5 11011 11 jal rd (j-rel jimm20)
+  jalr     imm12:12 rs1:5 000 rd:5 11001 11 jalr rd rs1 (simm imm12)
+  beq      bimm12hi:7 rs2:5 rs1:5 000 bimm12lo:5 11000 11 beq rs1 rs2 (b-rel bimm12hi bimm12lo)
   bne      bimm12hi:7 rs2:5 rs1:5 001 bimm12lo:5 11000 11 bne rs1 rs2 (b-rel bimm12hi bimm12lo)
+  blt      bimm12hi:7 rs2:5 rs1:5 100 bimm12lo:5 11000 11 blt rs1 rs2 (b-rel bimm12hi bimm12lo)
+  bge      bimm12hi:7 rs2:5 rs1:5 101 bimm12lo:5 11000 11 bge rs1 rs2 (b-rel bimm12hi bimm12lo)
+  bltu     bimm12hi:7 rs2:5 rs1:5 110 bimm12lo:5 11000 11 bltu rs1 rs2 (b-rel bimm12hi bimm12lo)
+  bgeu     bimm12hi:7 rs2:5 rs1:5 111 bimm12lo:5 11000 11 bgeu rs1 rs2 (b-rel bimm12hi bimm12lo)
+  fence    fm:4 pred:4 succ:4 rs1:5 000 rd:5 00011 11 fence pred succ
+  ecall    000000000000 0000000000000 11100 11 ecall
+  ebreak   000000000001 0000000000000 11100 11 ebreak
 assembler: 003100B3 FF930293 409403B3 00C5F533 00F766B3 0128C833 015A19B3 FF0BBB03 038CB423 FE009CE3
 encoders:  003100B3 FF930293 409403B3 00C5F533 00F766B3 0128C833 015A19B3 FF0BBB03 038CB423 FE009CE3
   003100B3 add  (:rs2 3 :rs1 2 :rd 1)
@@ -21,6 +63,6 @@ encoders:  003100B3 FF930293 409403B3 00C5F533 00F766B3 0128C833 015A19B3 FF0BBB
   FF0BBB03 ld   (:imm12 4080 :rs1 23 :rd 22)
   038CB423 sd   (:imm12hi 1 :rs2 24 :rs1 25 :imm12lo 8)
   FE009CE3 bne  (:bimm12hi 127 :rs2 0 :rs1 1 :bimm12lo 25)
-round trips: 200
+round trips: 1040
 mul -1, all-zero -1
 [exit 0]

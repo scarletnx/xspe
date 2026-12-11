@@ -6,9 +6,11 @@ Package `ISA.RV64`. This is the worked example of [docs/isa.md](../../../docs/is
 * **Encodings:** every RV64G encoding (I, M, A, F, D, Zicsr, Zifencei: 156
   instructions) is generated from riscv-opcodes [RVOPC] by `tools/rvgen`
   into `gen/opcodes.lisp`, which is committed.
-* **Semantics:** written from the unprivileged manual [RVUNPRIV], for ten
-  RV64I instructions so far: `addi add sub and or xor sll ld sd bne`.
-  Every other encoding decodes as illegal.
+* **Semantics:** written from the unprivileged manual [RVUNPRIV], covering all
+  156 generated RV64G encodings across `rv64i.lisp` (52), `rv64m.lisp` (13),
+  `rv64a.lisp` (22), `rv64f.lisp` (30), `rv64d.lisp` (32), and
+  `rv64zicsr.lisp` (7). `XSPE_RV64_MODEL` selects `rv64i` (52 instructions,
+  default) or `rv64g` (all 156 instructions).
 * **Both roles from the one description.** As a guest it has an executor,
   a decoder, a step function, a run loop and an assembler. As a host it has
   run-time encoders, plus isel tiles in `src/isel/rv64.lisp`. The identity

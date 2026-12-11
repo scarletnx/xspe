@@ -1,14 +1,45 @@
-rv64 tiles: 9 (no rv64 cost model: each costs 1)
+rv64 tiles: 40 (no rv64 cost model: each costs 1)
+lui [1] (%1 lui imm20) when (/= rd 0) verified 50/50
 addi [1] (%1 addi (reg rs1) imm12) when (/= rd 0) verified 50/50
+slti [1] (%1 slti (reg rs1) imm12) when (/= rd 0) verified 50/50
+sltiu [1] (%1 sltiu (reg rs1) imm12) when (/= rd 0) verified 50/50
+xori [1] (%1 xori (reg rs1) imm12) when (/= rd 0) verified 50/50
+ori [1] (%1 ori (reg rs1) imm12) when (/= rd 0) verified 50/50
+andi [1] (%1 andi (reg rs1) imm12) when (/= rd 0) verified 50/50
+slli [1] (%1 slli (reg rs1) shamtd) when (/= rd 0) verified 50/50
+srli [1] (%1 srli (reg rs1) shamtd) when (/= rd 0) verified 50/50
+srai [1] (%1 srai (reg rs1) shamtd) when (/= rd 0) verified 50/50
+addiw [1] (%1 addiw (reg rs1) imm12) when (/= rd 0) verified 50/50
+slliw [1] (%1 slliw (reg rs1) shamtw) when (/= rd 0) verified 50/50
+srliw [1] (%1 srliw (reg rs1) shamtw) when (/= rd 0) verified 50/50
+sraiw [1] (%1 sraiw (reg rs1) shamtw) when (/= rd 0) verified 50/50
 add [1] (%1 add (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
 sub [1] (%1 sub (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
-and [1] (%1 and (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
-or [1] (%1 or (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
-xor [1] (%1 xor (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
 sll [1] (%1 sll (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+slt [1] (%1 slt (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+sltu [1] (%1 sltu (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+xor [1] (%1 xor (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+srl [1] (%1 srl (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+sra [1] (%1 sra (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+or [1] (%1 or (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+and [1] (%1 and (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+addw [1] (%1 addw (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+subw [1] (%1 subw (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+sllw [1] (%1 sllw (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+srlw [1] (%1 srlw (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+sraw [1] (%1 sraw (reg rs2) (reg rs1)) when (/= rd 0) verified 50/50
+lb [1] (%1 lb (reg rs1) imm12) when (/= rd 0) verified 50/50
+lh [1] (%1 lh (reg rs1) imm12) when (/= rd 0) verified 50/50
+lw [1] (%1 lw (reg rs1) imm12) when (/= rd 0) verified 50/50
+lbu [1] (%1 lbu (reg rs1) imm12) when (/= rd 0) verified 50/50
+lhu [1] (%1 lhu (reg rs1) imm12) when (/= rd 0) verified 50/50
+lwu [1] (%1 lwu (reg rs1) imm12) when (/= rd 0) verified 50/50
 ld [1] (%1 ld (reg rs1) imm12) when (/= rd 0) verified 50/50
+sb [1] (%1 sb (reg rs2) (reg rs1) imm12hi imm12lo) verified 50/50
+sh [1] (%1 sh (reg rs2) (reg rs1) imm12hi imm12lo) verified 50/50
+sw [1] (%1 sw (reg rs2) (reg rs1) imm12hi imm12lo) verified 50/50
 sd [1] (%1 sd (reg rs2) (reg rs1) imm12hi imm12lo) verified 50/50
-rv64: 9 instructions with one GPR result or a store, 9 covered
+rv64: 40 instructions with one GPR result or a store, 40 covered
 not covered:
-no result to cover (control flow...): bne
+no result to cover (control flow...): auipc jal jalr beq bne blt bge bltu bgeu fence ecall ebreak
 [exit 0]
