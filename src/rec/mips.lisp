@@ -1468,6 +1468,7 @@
           ,@(unless (= base 0) `((rec-x86 (rec-form sub.r/m32.imm32) 0 k 0 ,base)))
           (rec-x86 (rec-form shr.r/m32.imm8) 0 k 0 ,shift)                  ; its line
           (rec-x86 (rec-form mov.r64.imm64) 0 l 0 (host-rec-lines-at ,lines))
+          (rec-bytes-address 8)
           (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
           (rec-out (rec-form jne.rel32))))))
 

@@ -347,7 +347,7 @@
   (declare (type u64 key mask) (type u32 n entry cell))
   (if (rec-no-room-p *rec-pos* 0)
       +rec-no-room+
-      (let ((at (rec-code-commit +rec-by-address+)) (slot (rec-slot key)))
+      (let ((at (progn (rec-bytes-block key) (rec-code-commit +rec-by-address+))) (slot (rec-slot key)))
         (declare (type u32 at slot))
         (setf (aref *rec-entry* slot) (+ at entry)
               (aref *rec-len* slot) n

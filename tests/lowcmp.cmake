@@ -17,6 +17,7 @@
 # -DMEMBERS=<regex> takes the lines it matches (threads' lines, in the order
 # a run took) out of the golden comparison: each must match MEMBERS_OK, and
 # there must be MEMBERS_COUNT of them.
+# -DONLY=<regex> compares only the lines it matches (below).
 # -DSTDERR_DROP=<regex> takes the stderr lines it matches out of the comparison: what the resolute says about
 # the host it runs on (its time-stamp counter's rate, an instruction it lacks), which differs between hosts.
 # ctil's options from the test (-DCTIL_OPTS=@<file>, tests/CMakeLists.txt): ctil reads no environment variable
@@ -126,6 +127,19 @@ if(STDERR_DROP)
         endif()
     endforeach()
     set(c_err "${kept}${tail}")
+endif()
+# -DONLY=<regex> compares only the lines (stdout and stderr) it matches: a test that runs another test's program
+# for lines of its own (rec_bytes: tests/rec/bytes.lisp's), whose other lines that test compares
+if(ONLY)
+    set(kept "")
+    string(REGEX MATCHALL "[^\n]*\n" lines "${c_out}${c_err}")
+    foreach(line IN LISTS lines)
+        if(line MATCHES "${ONLY}")
+            string(APPEND kept "${line}")
+        endif()
+    endforeach()
+    set(c_out "${kept}")
+    set(c_err "")
 endif()
 if(NOT ECL)
     golden_check("${c_out}${c_err}" "${EXPECTED}")

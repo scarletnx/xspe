@@ -111,6 +111,7 @@
     (rec-x86 (rec-form sub.r64.r/m64) k (rec-reg :membase) 0 0)                         ; its physical one
     (rec-x86 (rec-form shr.r/m64.imm8) 0 k 0 8)                                         ; its line
     (rec-x86 (rec-form mov.r64.imm64) 0 l 0 (host-rec-lines-at sys.ps1::*code-lines*))
+    (rec-bytes-address 8)
     (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
     (rec-out (rec-form jne.rel32)))
   nil)

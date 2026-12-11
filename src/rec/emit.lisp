@@ -545,6 +545,24 @@
     (setq *rec-call-result* +no-reg+))
   nil)
 
+;;; ---- the block's bytes as a test sees them (tests/rec/bytes.lisp) ------------------------------------
+;;; A host address in a block (a runtime entry, a link cell, a table of the run) differs from one run to the
+;;; next. The host layer notes where it writes one, so that rec_bytes hashes each block's bytes without them
+;;; and its golden file holds the emitters' choices alone. Both are empty in a kit: tests/rec/bytes.lisp
+;;; defines them again.
+
+(declaim (notinline rec-bytes-address rec-bytes-block))
+(defun rec-bytes-address (n)
+  "the N bytes before *rec-pos* hold a host address of this run"
+  (declare (type u8 n) (ignore n))
+  nil)
+
+(defun rec-bytes-block (key)
+  "the block in *rec-code* (*rec-pos* bytes), for guest KEY (its address, or its mode and address), is
+   committed now"
+  (declare (type u64 key) (ignore key))
+  nil)
+
 ;;; ---- the ahead-of-time output (aot.lisp) --------------------------------------------------------------
 ;;; With *rec-aot* 1 a block's code goes to an object file instead of the code region (rec-commit-block):
 ;;; a runtime entry it calls is a call rel32 whose place the object's relocation fills (PLT32, which a

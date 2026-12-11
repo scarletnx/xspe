@@ -531,6 +531,7 @@
       (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 cost)                        ; left -= its cost
       (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
       (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*)) ; rdx: the cell
+      (rec-bytes-address 8)
       (setq *rec-cell-imm* *rec-pos*)
       (when (>= *rec-chain-guard* 0)
         (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)       ; the guard byte set:
@@ -588,6 +589,7 @@
       (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 cost)                        ; left -= its cost
       (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
       (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (wrap 32 (host-code-link-at *rec-cell-now*))) ; edx: the cell
+      (rec-bytes-address 4)
       (setq *rec-cell-imm* *rec-pos*)
       (when (>= *rec-chain-guard* 0)
         (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)
@@ -765,6 +767,7 @@
         (rec-mov 7 (rec-reg :context))
         (rec-insn-arg *rec-insn-word*)
         (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-call-hook*)
+        (rec-bytes-address 8)
         (rec-x86 (rec-form call.r/m64) 0 0 0 0)
         (when (oddp nargs) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)))
       (dotimes (k nargs)
@@ -816,6 +819,7 @@
       (progn (rec-x86 (rec-form call.rel32) 0 0 0 0)
              (rec-aot-note addr kind))
       (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 addr)
+             (rec-bytes-address (rec-host-case :x86-64 (8) :i386 (4)))
              (rec-x86 (rec-form call.r/m64) 0 0 0 0)))
   nil)
 
@@ -886,6 +890,7 @@
              (rec-x86 (rec-form push.imm32) 0 0 0 (ldb (byte 32 0) insn))
              (rec-x86 (rec-form push.r32) 0 (rec-reg :context) 0 0)
              (rec-x86 (rec-form mov.r32.imm32) 0 0 0 step)
+             (rec-bytes-address 4)
              (rec-x86 (rec-form call.r/m32) 0 0 0 0)
              (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 (+ 4 wb (if (= *rec-step-pos* 1) 4 0) pad)))))
   (rec-x86 (rec-form test.r/m8.r8) 0 0 0 0)                ; the result is a C bool in al

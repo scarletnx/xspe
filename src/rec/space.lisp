@@ -134,6 +134,7 @@
                   (rec-mov 7 (rec-reg :context))                        ; rdi: the state
                   (rec-x86 (rec-form mov.r32.imm32) 0 2 0 *rec-store-bytes*) ; edx: the bytes
                   (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (entry-address rec-space-wrote))
+                  (rec-bytes-address 8)
                   (rec-x86 (rec-form call.r/m64) 0 0 0 0)
                   (rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
                   (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0))
@@ -157,6 +158,7 @@
                   (rec-x86 (rec-form push.r32) 0 *rec-store-reg* 0 0)
                   (rec-x86 (rec-form push.r32) 0 (rec-reg :context) 0 0)
                   (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (wrap 32 (entry-address rec-space-wrote)))
+                  (rec-bytes-address 4)
                   (rec-x86 (rec-form call.r/m32) 0 0 0 0)
                   (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 16)))
                (rec-x86 (rec-form test.r/m8.r8) 0 0 0 0)                ; the result is a C bool in al

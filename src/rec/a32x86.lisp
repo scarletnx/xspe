@@ -832,10 +832,12 @@
          (rec-x86 (rec-form push.r64) 0 2 0 0)
          (rec-mov 6 2)                                                            ; rsi: the cell's address
          (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (host-code-link-at 0))
+         (rec-bytes-address 8)
          (rec-x86 (rec-form sub.r64.r/m64) 6 0 0 0)                               ; less the first cell's
          (rec-x86 (rec-form shr.r/m64.imm8) 0 6 0 5)                              ; its index, 32 bytes each
          (rec-mov 7 (rec-reg :context))                                           ; rdi: the state
          (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (entry-address rec-board-link))
+         (rec-bytes-address 8)
          (rec-x86 (rec-form call.r/m64) 0 0 0 0)
          (rec-x86 (rec-form pop.r64) 0 2 0 0)
          (rec-x86 (rec-form pop.r64) 0 1 0 0)

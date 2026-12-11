@@ -413,14 +413,18 @@ endif()
 # program whose output only the unix resolute gives.
 # GOLDEN file: the expected output, where it is not the golden directory's <test>.out
 # KEEP regex: compare only the golden file's records that match it (goldcmp.cmake), for a build that runs part
+# ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP" "")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY" "")
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
     set(keep)
     if(run_KEEP)
         set(keep "-DKEEP=${run_KEEP}")
+    endif()
+    if(run_ONLY)
+        list(APPEND keep "-DONLY=${run_ONLY}")
     endif()
     set(args -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}"
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower)

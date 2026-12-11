@@ -397,7 +397,8 @@
          (declare (type u32 inst pc n entry cell) (type u64 mask) (type ,mem-type mem))
          (if (rec-no-room-p *rec-pos* (if (lcode-room-p n) 0 1))
              +rec-no-room+
-             (lcode-insert inst mem pc n (+ (rec-code-commit +rec-by-content+) entry) mask cell)))
+             (progn (rec-bytes-block pc)
+                    (lcode-insert inst mem pc n (+ (rec-code-commit +rec-by-content+) entry) mask cell))))
 
        (defun lcode-count-run (slot n)
          "count a run of block SLOT that ran N guest instructions (the first N)"
