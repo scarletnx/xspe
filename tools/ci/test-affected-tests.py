@@ -272,6 +272,35 @@ with tempfile.TemporaryDirectory() as tmp:
     configure(repo, build)
     case('glob tree configured again', tool('--build', build, 'HEAD~1..HEAD'),
          has=['comments only: tests.cmake'], hasnot=['needs its configure step again'])
+    # a range that adds a machine (#872): the merge base has no src/sys/<machine>/machine.cmake, so the base tree
+    # is not configured and every test of the machine's build is new (both without and with an existing affected-base)
+    lists_mach = lists_glob.replace(
+        'include(tests.cmake)',
+        'set(XSPE_MACHINE base CACHE STRING "the machine")\n'
+        'if(NOT EXISTS ${CMAKE_SOURCE_DIR}/src/sys/${XSPE_MACHINE}/machine.cmake)\n'
+        '    message(FATAL_ERROR "XSPE_MACHINE=${XSPE_MACHINE}: no src/sys/${XSPE_MACHINE}/machine.cmake")\n'
+        'endif()\n'
+        'include(src/sys/${XSPE_MACHINE}/machine.cmake)\n'
+        'include(tests.cmake)')
+    commit(repo, 'base machine', CMakeLists_dot_txt=lists_mach, src__sys__base__machine_dot_cmake='set(MACH base)\n')
+    mb_mach = sh('git', '-C', repo, 'rev-parse', 'HEAD').strip()
+    commit(repo, 'add flash machine', src__sys__flash__machine_dot_cmake='set(MACH flash)\n')
+    build_flash = os.path.join(tmp, 'build-flash')
+    configure(repo, build_flash, '-DXSPE_MACHINE=flash')
+    case('new machine added in range', tool('--build', build_flash, 'HEAD~1..HEAD'),
+         has=["-R '^(t_gen|t_lisp|t_py|t_run|t_tool|t_use|t_x)$'",
+              'reached: 7 of 7 tests; 0 reach none of the changed files',
+              'base tree not configured: XSPE_MACHINE=flash has no src/sys/flash/machine.cmake at the merge base '
+              + mb_mach[:12] + ' (every test is new)'],
+         hasnot=['no src/sys/flash/machine.cmake\n'])
+    if os.path.exists(os.path.join(build_flash, 'affected-base')):
+        bad += 1
+        print('FAIL new machine: a base tree was made')
+    # same when an affected-base worktree is already present from an earlier run
+    os.makedirs(os.path.join(build_flash, 'affected-base'), exist_ok=True)
+    case('new machine with kept affected-base', tool('--build', build_flash, 'HEAD~1..HEAD'),
+         has=['reached: 7 of 7 tests; 0 reach none of the changed files',
+              'base tree not configured: XSPE_MACHINE=flash has no src/sys/flash/machine.cmake'])
     sh('git', '-C', repo, 'worktree', 'remove', '--force', os.path.join(build, 'affected-base', 'src'))
 
 print('OK' if bad == 0 else '%d failed' % bad)

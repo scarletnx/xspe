@@ -21,7 +21,8 @@ A changed file the configure step reads (CMakeLists.txt, a .cmake file, cpmfile.
 or layout alone reaches nothing; any other reaches the tests that are new, or whose command line, build inputs
 or configure-written files differ from a tree configured from the merge base (suite-set.py's comparison). That
 tree is made by this script in DIR/affected-base (a detached worktree and a configure-only build, with DIR's
-cache keys) and kept for the next run; --base-build names one instead. A changed file no test reads and the
+cache keys) and kept for the next run; --base-build names one instead. When DIR's XSPE_MACHINE has no
+src/sys/<machine>/machine.cmake at the merge base, that configure is skipped and every test of DIR is new. A changed file no test reads and the
 configure step does not read is said, with the tests that run its folder's targets in another configuration
 (a generator's regen tests under XSPE_REGEN=ON).
 
@@ -606,6 +607,10 @@ class Range:
         r = subprocess.run(['git', '-C', self.src, 'show', '%s:%s' % (rev, path)], capture_output=True)
         return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''
 
+    def has(self, rev, path):
+        return subprocess.run(['git', '-C', self.src, 'cat-file', '-e', '%s:%s' % (rev, path)],
+                              capture_output=True).returncode == 0
+
 
 # --- the base tree
 
@@ -812,6 +817,7 @@ def answer(a):
             unread.append((st, path, broad))
     removed, base_note = [], None
     if cfg_changed:
+        machine = head.cache.get('XSPE_MACHINE', ('', ''))[1]
         if a.base_build:
             base = Reads(a.base_build).load()
             bat = run(['git', '-C', base.src, 'rev-parse', 'HEAD']).strip()
@@ -819,16 +825,23 @@ def answer(a):
                                                          ' (the merge base is %s: what main changed between them '
                                                          'counts too)' % rng.base[:12])
             left = []
+        elif machine and not rng.has(rng.base, 'src/sys/%s/machine.cmake' % machine):
+            base, left = None, []
+            base_note = ('not configured: XSPE_MACHINE=%s has no src/sys/%s/machine.cmake at the merge base %s '
+                         '(every test is new)' % (machine, machine, rng.base[:12]))
         else:
             base, base_note, left = make_base(head, rng, declared)
-        for k in left:
-            bv, hv = base.cache.get(k, ('', None))[1], head.cache.get(k, ('', None))[1]
-            # a path into each tree's own source or build folder is the same value
-            if (bv is None) != (hv is None) or (bv is not None and base.tree.norm(bv) != head.tree.norm(hv)):
-                notes.append('%s is %s in the tree and %s in the base tree, which takes its own default (the range '
-                             'changes a file that declares it): the tests that differ by it count'
-                             % (k, hv, bv if bv is not None else 'not set'))
-        moved, removed = compare(head, base)
+        if base is None:
+            moved, removed = {n: 'new' for n in names}, []
+        else:
+            for k in left:
+                bv, hv = base.cache.get(k, ('', None))[1], head.cache.get(k, ('', None))[1]
+                # a path into each tree's own source or build folder is the same value
+                if (bv is None) != (hv is None) or (bv is not None and base.tree.norm(bv) != head.tree.norm(hv)):
+                    notes.append('%s is %s in the tree and %s in the base tree, which takes its own default (the range '
+                                 'changes a file that declares it): the tests that differ by it count'
+                                 % (k, hv, bv if bv is not None else 'not set'))
+            moved, removed = compare(head, base)
         for n, why in moved.items():
             cfgwhy[n] = 'the configure step (%s): %s' % (', '.join(cfg_changed[:3]) +
                                                           (' ...' if len(cfg_changed) > 3 else ''), why)

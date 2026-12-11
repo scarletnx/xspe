@@ -64,7 +64,6 @@ See also [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https:/
 - [#846](https://github.com/scarletnx/xspe/issues/846) — ctil: a worker of rec_a64_x86's a64 plan search died with signal 11 once (`src/core/worker.lisp:94`)
 - [#851](https://github.com/scarletnx/xspe/issues/851) — cbcaot: what the ahead-of-time path does not do yet (`tools/cbcaot`)
 - [#867](https://github.com/scarletnx/xspe/issues/867) — ctil: a DEFUN over another file's macro (or a DEFMACRO over its function) is still taken silently (`tests/isa/adreno/ir3.lisp:75`, `tools/ctil/lisp/prelude.lisp:1318`, `tests/eval`)
-- [#872](https://github.com/scarletnx/xspe/issues/872) — tools/ci: affected-tests.py gives no list for a range that adds a machine (`tools/ci`, `tools/ci/affected-tests.py`, `src/sys/flash`)
 - [#877](https://github.com/scarletnx/xspe/issues/877) — docs/processors.md: md, nes, cbc and q35 have no rows (`docs/processors.md`, `src/sys`, `src/isa`)
 - [#963](https://github.com/scarletnx/xspe/issues/963) — cbcaot, xcc: copies between registers, 27% of a twin's hot cycles
 - [#964](https://github.com/scarletnx/xspe/issues/964) — cbcaot: cbc registers through the state past a frame's five aliases, 22% of a twin's hot cycles

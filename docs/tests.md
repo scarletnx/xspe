@@ -318,7 +318,9 @@ reaches nothing. Any other change to a file the configure step reads (those, `cp
 reaches the tests that are new, or whose command line, build inputs or configure-written files differ from a tree
 configured from the merge base, as `suite-set.py` compares them. The script makes that tree itself in `DIR/affected-base` (a detached worktree and a configure-only build
 with DIR's cache keys; a key declared in a changed file takes the base's own default, said with both values),
-says where and how long it took, and keeps it for the next run; `--base-build` names one instead. A changed file
+says where and how long it took, and keeps it for the next run; `--base-build` names one instead. When DIR's
+`XSPE_MACHINE` has no `src/sys/<machine>/machine.cmake` at the merge base (a range that adds the machine), the
+base tree is not configured and every test of DIR is counted as new. A changed file
 that no test reads, and that the configure step does not read, is said with the tests that run its folder's
 targets in another configuration (a generator's `*_regen` tests, under `-DXSPE_REGEN=ON`).
 
