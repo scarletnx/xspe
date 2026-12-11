@@ -43,11 +43,17 @@
 (in-package :isa.adreno)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *ir3-op-classes* '(:flow :mov :interp :vec :tex :mem :sync)
+    "non-ALU instruction semantic classes registered by DEFIR3SEM (ir3sem.lisp)")
   (defstruct (ir3-sem (:conc-name ir3s-)) name width class mods fact body)
+  (defstruct (ir3-op-sem (:conc-name ir3o-)) name category class widths fact body)
   (defvar *ir3-sems* (make-hash-table :test 'equal) "\"name/width\" -> IR3-SEM")
   (defvar *ir3-sem-order* nil "the keys of *IR3-SEMS*, the last defined first")
+  (defvar *ir3-op-sems* (make-hash-table :test 'equal) "\"name\" -> IR3-OP-SEM")
+  (defvar *ir3-op-sem-order* nil "the keys of *IR3-OP-SEMS*, the last defined first")
   (defvar *ir3-covs* nil "((src dst fact body) ...), the last defined first")
   (defvar *ir3-alu-none* nil "((name why) ...), the last defined first")
+  (defvar *ir3-op-none* nil "((name why) ...), the last defined first")
 
   (defun ir3-f16-flushes-p ()
     "whether the model's 16-bit float instructions flush denormals (tu_device.cc: up to the a7xx)"
@@ -180,6 +186,89 @@
   (defun ir3-cov-form (cov &key (src 's0) (round 0))
     (ir3-subst-state (fourth cov) `(((ir3-s 0) . ,src) ((ir3-round) . ,round))))
 
+  (defun ir3-leaf-category (leaf)
+    "the ir3 category keyword (:cat0 .. :cat7) of instruction LEAF"
+    (let ((chain (ir3-leaf-prop leaf :chain)) (name (ir3-leaf-name leaf)))
+      (cond ((member "#instruction-cat0" chain :test #'string=) :cat0)
+            ((member "#instruction-cat1" chain :test #'string=) :cat1)
+            ((member "#instruction-cat2" chain :test #'string=) :cat2)
+            ((member "#instruction-cat3-base" chain :test #'string=) :cat3)
+            ((member "#instruction-cat4" chain :test #'string=) :cat4)
+            ((member "#instruction-cat5" chain :test #'string=) :cat5)
+            ((member "#instruction-cat6" chain :test #'string=) :cat6)
+            ((member "#instruction-cat7" chain :test #'string=) :cat7)
+            ((string= name "tcinv") :cat5)
+            ((string= name "alias") :cat7)
+            (t (error "ir3 instruction ~A has no known category (~{~A~^ ~})" name chain)))))
+
+  (defun ir3-class-category-ok-p (class cat)
+    (ecase class
+      (:flow (eq cat :cat0))
+      (:mov (eq cat :cat1))
+      (:interp (eq cat :cat2))
+      (:vec (eq cat :cat3))
+      (:tex (eq cat :cat5))
+      (:mem (eq cat :cat6))
+      (:sync (eq cat :cat7))))
+
+  (defun ir3-leaf-field-names (leaves)
+    "every field or derived-field name present on any of LEAVES (including override cases)"
+    (let ((names nil))
+      (dolist (l leaves names)
+        (dolist (f (ir3-leaf-fields l)) (pushnew (first f) names :test #'string=))
+        (dolist (d (ir3-leaf-prop l :derived)) (pushnew (first d) names :test #'string=))
+        (dolist (c (ir3-leaf-prop l :cases))
+          (dolist (f (getf c :fields)) (pushnew (first f) names :test #'string=))
+          (dolist (d (getf c :derived)) (pushnew (first d) names :test #'string=))))))
+
+  (defun ir3-check-op-fields (name leaves body)
+    "refuse any (ir3-fld NAME) in BODY that no leaf of instruction NAME defines"
+    (let ((known (ir3-leaf-field-names leaves)))
+      (labels ((walk (x)
+                 (when (consp x)
+                   (if (and (eq (car x) 'ir3-fld) (stringp (second x)))
+                       (unless (member (second x) known :test #'string=)
+                         (error "defir3sem ~A: references field ~A, which no leaf of ~A defines (fields: ~{~A~^ ~})"
+                                name (second x) name (sort (copy-list known) #'string<)))
+                       (progn (walk (car x)) (walk (cdr x)))))))
+        (walk body))))
+
+  (defun register-ir3-op-sem (name widths class fact body)
+    (let ((ls (remove-if-not (lambda (l) (and (string= (ir3-leaf-name l) name)
+                                              (string= (ir3-leaf-root l) "#instruction")))
+                             *ir3-all-leaves*)))
+      (unless ls (error "defir3sem ~A: no ir3 instruction of that name (gen/ir3.lisp)" name))
+      (let ((cat (ir3-leaf-category (first ls))))
+        (unless (ir3-class-category-ok-p class cat)
+          (error "defir3sem ~A: class ~S does not match category ~S" name class cat))
+        (ir3-check-op-fields name ls body)
+        (unless (gethash name *ir3-op-sems*) (push name *ir3-op-sem-order*))
+        (setf (gethash name *ir3-op-sems*)
+              (make-ir3-op-sem :name name :category cat :class class :widths widths :fact fact :body body))
+        name)))
+
+  (defun find-ir3-op-sem (name)
+    "the non-ALU semantics (an IR3-OP-SEM) of instruction NAME, or nil"
+    (gethash name *ir3-op-sems*))
+
+  (defun ir3-op-sem-list ()
+    "every non-ALU semantics, in the order written"
+    (mapcar (lambda (k) (gethash k *ir3-op-sems*)) (reverse *ir3-op-sem-order*)))
+
+  (defun ir3-op-not-described ()
+    "((name why) ...): every instruction of the model with neither ALU nor non-ALU semantics, in gen/ir3.lisp's order"
+    (let ((out nil))
+      (dolist (l (ir3-leaves) (nreverse out))
+        (let* ((name (ir3-leaf-name l))
+               (why (or (second (assoc name *ir3-op-none* :test #'string=))
+                        (second (assoc name *ir3-alu-none* :test #'string=))))
+               (has (or (find-ir3-sem name 32) (find-ir3-sem name 16) (find-ir3-op-sem name))))
+          (cond ((and (assoc name *ir3-op-none* :test #'string=) has)
+                 (error "~A has a semantics and a defir3opnone reason (~A)" name why))
+                (has nil)
+                (why (push (list name why) out))
+                (t (error "the ir3 instruction ~A has neither a semantics nor a reason for none" name)))))))
+
   (defun ir3-alu-not-described ()
     "((name why) ...): the model's cat2, cat3 and cat4 instructions this file gives no semantics, and those
      it gives one at one width only, in gen/ir3.lisp's order"
@@ -196,11 +285,14 @@
                                        (src/isa/adreno/alu.lisp)" name))))))))))
 
 (defmacro defir3sem (name widths class fact &body body)
-  "the value of instruction NAME at each of WIDTHS; CLASS says which modifiers its sources take (:float :fneg
-   :sint :bit :none, or a list of each source's); FACT names what the body is written from"
+  "the semantics of instruction NAME at each of WIDTHS; CLASS is either an ALU modifier class (:float :fneg
+   :sint :bit :none, or a list of each source's) or a non-ALU instruction class (:flow :mov :interp :vec :tex
+   :mem :sync); FACT names what the body is written from"
   (unless (= (length body) 1) (error "defir3sem ~A: one value form, not ~D" name (length body)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (register-ir3-sem ,name ',widths ',class ,fact ',(first body))))
+     ,(if (member class *ir3-op-classes*)
+          `(register-ir3-op-sem ,name ',widths ',class ,fact ',(first body))
+          `(register-ir3-sem ,name ',widths ',class ,fact ',(first body)))))
 
 (defmacro defir3cov (src dst fact &body body)
   "the conversion from type SRC to type DST (a cat1 mov whose types differ: Mesa's cov)"
@@ -211,9 +303,14 @@
      ,dst))
 
 (defmacro defir3none (why &rest names)
-  "instructions with no semantics here, and why"
+  "cat2, cat3 and cat4 instructions with no pure ALU semantics here, and why"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (dolist (n ',names) (push (list n ,why) *ir3-alu-none*))))
+
+(defmacro defir3opnone (why &rest names)
+  "non-ALU instructions with no semantics here, and why"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dolist (n ',names) (push (list n ,why) *ir3-op-none*))))
 
 ;;; ---- floats: denormals, (sat), the minimum and maximum ------------------------------------------------
 ;;; "Float ALU input and outputs flush" (ir3_shader.c): a denormal operand is read as a zero of its sign and

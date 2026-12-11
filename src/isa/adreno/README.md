@@ -27,6 +27,7 @@ the cross-check for registers and packets; it has no shader ISA.
 | `ubwc.lisp` | UBWC's layout of a one-level colour buffer: the flag plane, then the colour plane (Mesa's fd6 rules, checked against gralloc on the POCO F8 Pro) |
 | `present.lisp` | the raw present writer: the 2D engine's copy of a frame into a scanout buffer, linear or UBWC ("The raw present") |
 | `alu.lisp` | ir3's ALU semantics: `defir3sem` (the value of a cat2, cat3 or cat4 instruction at each width, in the core vocabulary), `defir3cov` (the conversions, cat1), the source modifiers, `ir3-sem-form`, `ir3-alu-not-described` |
+| `ir3sem.lisp` | ir3's non-ALU instruction semantics: `defir3sem` for cat0 flow/predication/election/preamble, cat1 moves/swz/gat/sct/movmsk, cat2 interpolation (`bary.f`, `flat.b`), cat3 `wmm`/`wmm.accu`, cat5 texture/derivatives/quad shuffles, cat6 global/local/private/constant/UAV memory, atomics, `shfl`, system IDs and ray intersection, cat7 barriers/caches/locks/alias; `ir3-op-not-described` refuses every genuinely undocumented instruction |
 | `ir3.lisp` | ir3's decoder for the model's generation (`ir3-decode`: core's decision tree over the leaves' fixed bits; `ir3-decode-type` for a field's sub-encoding), `ir3-say-op`, the encoder macro `ir3-encode` and `ir3-field` |
 
 ## Generating the tables

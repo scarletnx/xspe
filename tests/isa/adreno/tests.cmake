@@ -10,7 +10,7 @@ foreach(m a610 a830)
     string(TOUPPER ${m} M)
     set(XSPE_ADRENO_${M} ${adreno_src}/package.lisp ${adreno_src}/model/${m}.lisp ${adreno_src}/defregs.lisp
         ${adreno_src}/gen/regs.lisp ${adreno_src}/defir3.lisp ${adreno_src}/gen/ir3.lisp ${adreno_src}/pm4.lisp
-        ${adreno_src}/ir3.lisp ${adreno_src}/alu.lisp ${adreno_src}/format.lisp ${adreno_src}/ubwc.lisp ${adreno_src}/host.lisp
+        ${adreno_src}/ir3.lisp ${adreno_src}/alu.lisp ${adreno_src}/ir3sem.lisp ${adreno_src}/format.lisp ${adreno_src}/ubwc.lisp ${adreno_src}/host.lisp
         ${adreno_src}/kmd.lisp ${adreno_src}/wait.lisp ${adreno_src}/present.lisp ${adreno_src}/compute.lisp
         ${adreno_src}/draw.lisp ${adreno_src}/tex.lisp)
     xspe_eval_test(adreno_tables_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/tables.lisp)
@@ -31,6 +31,8 @@ foreach(m a610 a830)
     xspe_eval_test(adreno_present_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/present.lisp)
     # ir3's ALU semantics: what is described, values arithmetic fixes, Mesa's two ways of writing an operation
     xspe_eval_test(adreno_alu_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_t}/alumap.lisp ${adreno_t}/alu.lisp)
+    # ir3's non-ALU semantics (cat0/1/2-interp/3-wmm/5/6/7) and ir3exec execution of assembled words
+    xspe_eval_test(adreno_ir3sem_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp ${adreno_t}/ir3sem.lisp)
 endforeach()
 # what the lookups refuse, each with the value given and what the chip has (a610); a source's modifier and a
 # conversion's type that alu.lisp has none for, a semantics at a width the encoding has not

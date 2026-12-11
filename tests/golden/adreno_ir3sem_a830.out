@@ -1,0 +1,59 @@
+model a830 (gen 800): 233 leaves on model, 198 described, 35 refused
+all generations: 214 / 249 instructions described (63 ALU + 151 non-ALU), 35 refused
+  refused emit: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
+  refused cut: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
+  refused flow_rev: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
+  refused bkt: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
+  refused brax: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
+  refused mova-r-immed: a8xx mova.r R0/R1 fields are neither emitted nor documented in Mesa 26.3.1
+  refused mova-r-gpr: a8xx mova.r R0/R1 fields are neither emitted nor documented in Mesa 26.3.1
+  refused cmpv.f: Mesa's compiler never emits it: no fact to write it from
+  refused rndaz.f: Mesa's compiler never emits it: no fact to write it from
+  refused cmpv.u: Mesa's compiler never emits it: no fact to write it from
+  refused cmpv.s: Mesa's compiler never emits it: no fact to write it from
+  refused mul.f.mul2: Mesa's compiler never emits it: no fact to write it from
+  refused add.f.mul2: Mesa's compiler never emits it: no fact to write it from
+  refused mul.f.div2: Mesa's compiler never emits it: no fact to write it from
+  refused add.f.div2: Mesa's compiler never emits it: no fact to write it from
+  refused setrm: Mesa's compiler never emits it: no fact to write it from
+  refused shb: Mesa's compiler never emits it: no fact to write it from
+  refused msad: Mesa's compiler never emits it: no fact to write it from
+  refused mad.u16: Mesa's compiler never emits it: no fact to write it from
+  refused madsh.u16: Mesa's compiler never emits it: no fact to write it from
+  refused mad.s16: Mesa's compiler never emits it: no fact to write it from
+  refused mad.u24: Mesa's compiler never emits it: no fact to write it from
+  refused sel.s16: Mesa's compiler never emits it: no fact to write it from
+  refused sel.s32: Mesa's compiler never emits it: no fact to write it from
+  refused sel.f16: Mesa's compiler never emits it: no fact to write it from
+  refused sel.f32: Mesa's compiler never emits it: no fact to write it from
+  refused mad.f16.mul2: Mesa's compiler never emits it: no fact to write it from
+  refused mad.f32.mul2: Mesa's compiler never emits it: no fact to write it from
+  refused mad.f16.div2: Mesa's compiler never emits it: no fact to write it from
+  refused mad.f32.div2: Mesa's compiler never emits it: no fact to write it from
+  refused conv: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
+  refused convm: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
+  refused getpos: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
+  refused rgetinfo: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
+  refused tcinv: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
+cat0 braa/brao: r2.x=10,0,10,10 r2.y=0,0,20,0
+cat0 bany/ball: r1.x=0,0,0,0 r1.y=2,2,2,2 r1.z=0,0,0,0
+cat0 brac: r1.x=0 r1.y=22
+cat0 call/ret: r1.x=105,106,107,108
+cat0 predt/predf/prede: r2.x=100,201,102,203
+cat0 getone/getlast: r1.x=1,0,0,0,0,0,0,0 r1.y=0,0,0,0,0,0,0,7
+cat0 shps/shpe + stc: c0=(42,99) r2.x=42,42,42,42 r2.y=99,99,99,99
+cat1 cov+rel: s32->f32=C0A00000 f32->s32=FFFFFFFB relconst=777 reldst=777 relgpr=777
+cat1 movs: imm=12 a0=13; swz l1=(99,11); sct l1=(12,11,99,1); movmsk all=F odd=A
+cat2 flat.b: r1.x=100,101,102,103
+cat3 wmm/wmm.accu: first=(41200000,41A00000,41F00000,42200000) accu=(41200000,42200000,42700000,42A00000)
+cat5 brcst.active.w8: all=100,101,102,103,13,13,13,13 masked=200,201,202,203,11,11,11,11
+cat5 quad_shuffle: h=11,10,13,12 v=12,13,10,11 d=13,12,11,10 b=12,12,12,12
+cat5 tex: isam=(13,23) gather4r=(1,2,3,4) getinfo=(14,8,5,4) rgetpos=(3E800000,BE800000)
+cat6 ldl/stl+ldp/stp: ldl=51,52,53,50 ldp=50,51,52,53
+cat6 ldg/stg/ldc/res: ldg=1234 ldg.a=1234 mem7=1234 ldc=(66,77) ldc.k=(11,22,33,44) resinfo=(640,480,1) resbase=(DEAD0000,0000BEEF)
+cat6 shfl: xor=11,10,13,12 up=0,10,11,12 dn=11,12,13,0 rup=13,10,11,12 rdn=11,12,13,10; ids=(0,1,2,3;w=0;sp=3)
+cat6 atomics: local=(42,0) old=(10,15,10) mem=(99,33) b.old=20 g.old=0
+cat7 sync/cache: r1.x=123 aliases=1
+gen700+ stsc/ray: c2..3=(200,300) ray=(CAFE,1,2,3,4)
+ir3sem: PASS
+[exit 0]
