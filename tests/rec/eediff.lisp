@@ -164,6 +164,22 @@
        (sync) (j start) (pref 1 32 29))
      #x00905000))
 
+  ;; register jumps (JR, JALR) a block holds with their delay slots: calls through JALR of two functions that
+  ;; return through JR, one whose slot is native, one whose slot reads Count (MFC0, the interpreter's: the
+  ;; instructions retired before it) and one whose slot writes the jump's own register; then a jump to a
+  ;; misaligned address (an address error at the target, after the slot)
+  (defparameter *regjumps*
+    (isa.mips::mips-assemble
+     :r5900
+     '(start (lui 20 #x0090) (ori 20 20 #x5134) (lui 21 #x0090) (ori 21 21 #x5140)
+       loop (addiu 1 1 1) (jalr 31 20) (addu 2 2 1) (addu 3 3 2) (jalr 22 21) (mfc0 6 9) (addu 7 7 6)
+       (j loop) (sll 0 0 0)
+       f1 (xor 4 4 1) (jr 31) (addiu 5 5 3)
+       f2 (or 8 8 4) (jr 22) (addiu 22 22 8))
+     #x00905100))
+  (defparameter *regjump-err*
+    (isa.mips::mips-assemble :r5900 '(start (lui 20 #x0090) (ori 20 20 #x5203) (jr 20) (addiu 1 1 1)) #x00905200))
+
   ;; the multimedia programs: straight code of the 128-bit instructions (a fixed list, as *DRAWN-NAMES*), with
   ;; 64-bit ones that write a GPR's low half only and LQ and SQ at r29 among them
   (defconstant +nmmi+ 8)
@@ -209,7 +225,7 @@
   ;; drawn in this order: the multimedia programs after the others' registers, which stay as they were
   (let* ((progs (all-programs)) (init (random-registers (length progs)))
          (mmi (mmi-programs)) (mmi-init (random-registers +nmmi+))
-         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) *noops*)))
+         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) *noops* *regjumps* *regjump-err*)))
     `(progn
        (defconstant +nprogs+ ,(length progs))
        (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
@@ -221,7 +237,12 @@
        (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
        (defconstant +mmi-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*))
          "the multimedia programs' words")
-       (defconstant +noops-at+ ,(- (length words) (length *noops*)) "the no-effect loop's words")
+       (defconstant +noops-at+ ,(- (length words) (length *noops*) (length *regjumps*) (length *regjump-err*))
+         "the no-effect loop's words")
+       (defconstant +regjumps-at+ ,(- (length words) (length *regjumps*) (length *regjump-err*)) "the register jumps'")
+       (defconstant +regjumps-len+ ,(length *regjumps*))
+       (defconstant +regjump-err-at+ ,(- (length words) (length *regjump-err*)) "the misaligned register jump's")
+       (defconstant +regjump-err-len+ ,(length *regjump-err*))
        (defconstant +noops-len+ ,(length *noops*))
        (declaim (type (simple-array u32 (,(length words))) *words*)
                 (type (simple-array u64 (,(* 64 (+ (length progs) +nmmi+)))) *init*))
@@ -380,6 +401,10 @@
     (declare (type u64 c0))
     (compare #x00905000 +noops-at+ +noops-len+ -1)
     (host-write-string "  their interpreter calls ") (host-write-udec (- *rec-calls-run* c0)) (host-newline))
+  (host-write-string "register jumps")
+  (compare #x00905100 +regjumps-at+ +regjumps-len+ -1)
+  (host-write-string "a register jump to a misaligned address")
+  (compare #x00905200 +regjump-err-at+ +regjump-err-len+ -1)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
