@@ -9,20 +9,20 @@ Back to [docs/todo.md](../todo.md).
 The bus layer is in [docs/bus.md](../bus.md). These items come from the work that put every ISA on `defbus` and the
 map's window inline in every access.
 
-1. **The whole device decode inline, for maps with more than one device.** Today only the window compare is
+1. **The whole device decode inline, for maps with more than one device.** ([#1396](https://github.com/scarletnx/xspe/issues/1396)) Today only the window compare is
    inline (`*bus-inline-decode-max*` is 1 in `src/core/mem.lisp`). The window alone already gives the time of a
    build with no bus on the cDSP interpreter, and a full decode adds each device's compare at every access site.
    Proposal: do not inline the decode with a fixed limit. Let the solver price the window alone against the full
    decode for each map, with the host's cost model, and choose.
-2. **The hand-written buses that are plain maps, on `defbusmap`.** The buses of the PS1, PS2, PSP, N64, GBA, DS,
+2. **The hand-written buses that are plain maps, on `defbusmap`.** ([#1397](https://github.com/scarletnx/xspe/issues/1397)) The buses of the PS1, PS2, PSP, N64, GBA, DS,
    GameCube and Mega Drive are hand-written, so their accesses are always calls and get no inline window. Port the
    ones that are a plain map. The PS1's mirrors, bus errors and lanes do not fit `defbusmap` today: describe what
    they need first.
-3. **The MIPS recompiler and the window.** The recompiler's symbolic execution (`src/isel/guest-mips.lisp`,
+3. **The MIPS recompiler and the window.** ([#1398](https://github.com/scarletnx/xspe/issues/1398)) The recompiler's symbolic execution (`src/isel/guest-mips.lisp`,
    `src/rec/mips.lisp`) takes `(mips-bus-readN va)` as an effect it cannot see into. Teach it to read the
    window's `if` before a MIPS machine (the PS1, PS2, PSP, N64) gets a `defbusmap`; without it, a MIPS map
    breaks that pair.
-4. **The 2% that stays on the cDSP interpreter.** With the window inline, the bench gave the no-bus time on the
+4. **The 2% that stays on the cDSP interpreter.** ([#1399](https://github.com/scarletnx/xspe/issues/1399)) With the window inline, the bench gave the no-bus time on the
    tree it was measured on (2.80 s), but 2.88 s against 2.81 s on a later main. The bench's addresses are above
    the window, so the cause is not the VTCM's compare. Profile the memory write handler of a kit with the bus
    against one without it (`kit-ram` and `kit-nobus2` in the bench folder of that work) before more maps use
@@ -30,18 +30,18 @@ map's window inline in every access.
 
 ## The CPU shader path (grvx64)
 
-1. **Mask fusions** (`grv-host-fusions` on `:x86-lanes`).
-2. **Polynomial transcendentals under the unsafe float model.** They are call-outs today.
-3. **AVX-512.** x86-64-v4 uses the AVX2 class with v4 prices. EVEX forms, 16 lanes and k masks need a 16-lane
+1. **Mask fusions** ([#1400](https://github.com/scarletnx/xspe/issues/1400)) (`grv-host-fusions` on `:x86-lanes`).
+2. **Polynomial transcendentals under the unsafe float model.** ([#1401](https://github.com/scarletnx/xspe/issues/1401)) They are call-outs today.
+3. **AVX-512.** ([#1402](https://github.com/scarletnx/xspe/issues/1402)) x86-64-v4 uses the AVX2 class with v4 prices. EVEX forms, 16 lanes and k masks need a 16-lane
    frame, and the frame contract is 8 lanes. Proposal: keep 8 lanes, and add EVEX 256-bit tiles (for example
    VPLZCNTD for clz) only when a v4 host can run the tests.
-4. **Legacy BLENDVPS** (SSE4.1, fixed XMM0) is not used; v2 uses the 3-operand xor blend. Proposal: keep it (one
+4. **Legacy BLENDVPS** ([#1403](https://github.com/scarletnx/xspe/issues/1403)) (SSE4.1, fixed XMM0) is not used; v2 uses the 3-operand xor blend. Proposal: keep it (one
    back end, no fixed-register handling) unless a benchmark shows a gain.
-5. **The roundEven rewrite is proved by derivation and a sampled check,** because the bit-blaster has no
+5. **The roundEven rewrite is proved by derivation and a sampled check,** ([#1404](https://github.com/scarletnx/xspe/issues/1404)) because the bit-blaster has no
    FCVT-TO-INT. Proposal: add FCVT-TO-INT to the bit-blaster, so SAT proves it.
-6. **A dynamic CPU build uses the v1 class** (4 lanes) with no run-time dispatch. Proposal: keep it until a
+6. **A dynamic CPU build uses the v1 class** ([#1405](https://github.com/scarletnx/xspe/issues/1405)) (4 lanes) with no run-time dispatch. Proposal: keep it until a
    measurement shows a gain.
-7. **VP loops through grvx64 (θ).** Branch grvx64, test `tests/isel/rsxgrvx64.lisp` (`isel_rsxgrv_vp`, off
+7. **VP loops through grvx64 (θ).** ([#1406](https://github.com/scarletnx/xspe/issues/1406)) Branch grvx64, test `tests/isel/rsxgrvx64.lisp` (`isel_rsxgrv_vp`, off
    unless `-DXSPE_TEST_RSXGRV_VP=ON`). The VP graphs are right on grvrun (`isel_rsxgrv`: 0 differences, loops
    included), but compiled by grvx64 a loop gives wrong outputs: test programs 63-65 (the counting loop with
    BRB) leave o[0] at its reset value (0 0 0 1) in some lanes, and program 70 (entry inside a loop) never ends.
@@ -49,19 +49,19 @@ map's window inline in every access.
    and u32s). Until it is fixed the test skips graphs with a θ, and the presenter (`psv-theta-p`,
    `src/sys/ps3/presentswgrv.lisp`) runs such programs on VP-RUN. Next: a small θ graph in grvx64.lisp's own
    test (a bool and a counter carried, lanes leaving at different trips) against grvrun.
-8. **Random flow program 72 traps in RSXGRV-VP-GRAPH** (index out of bounds, reported at ctil
+8. **Random flow program 72 traps in RSXGRV-VP-GRAPH** ([#1407](https://github.com/scarletnx/xspe/issues/1407)) (index out of bounds, reported at ctil
    prelude.lisp:182, a SETF expansion) with `rsxgrvx64.lisp`'s generator; `isel_rsxgrv`'s generator never hit it.
    This could crash the presenter. Reproduce: `cmake -DXSPE_TEST_RSXGRV_VP=ON build-sw`,
    `~/.cache/xspe-kitgate.sh ctest -R '^isel_rsxgrv_vp$'` in build-sw, then run
    `build-sw/tests/lower/isel_rsxgrv_vp` under lldb (`lldb --batch -o run -o bt`) for the C function; that run
    was stopped before it finished. Likely an `*RV-...*` table indexed by a target past slot 543 or a level at
    the limit (`rv-loop`, `rv-range`, `rv-mark-range`).
-9. **Then** finish `isel_rsxgrv_vp`: an empty golden `tests/golden/isel_rsxgrv_vp.out` written from the run
+9. **Then** ([#1408](https://github.com/scarletnx/xspe/issues/1408)) finish `isel_rsxgrv_vp`: an empty golden `tests/golden/isel_rsxgrv_vp.out` written from the run
    (operations and random programs already match VP-RUN at native after the cbank fix), and run it with
    `present_swgpu_grv` and `isel_grvx64` in build-v1 and build-v3 (`~/.cache/xspe-kitgate.sh ninja -C <dir>`
    first). Not yet done at v1 or v3 for any of the VP work. present_swgpu_grv(_reset) were not rerun after the
    cbank fix and the loop guard; the reset golden's "compiled 2" may change if the scene's VP has a loop.
-10. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
+10. **VP decisions, each with a proposal:** ([#1409](https://github.com/scarletnx/xspe/issues/1409)) branches are predication; add γs that skip untaken regions only when
     a profile shows it matters. Dynamic cbank (a0-relative c[]) is a call-out; a VPGATHERDD plan on AVX2. BRA
     stays refused (Cg does not emit it). The cache key hashes all 2176 program words plus start and limit; keep
     it unless the per-draw hash shows in a profile. BRB/CLB bits are run-time values, not in the key; keep (one
@@ -71,27 +71,27 @@ map's window inline in every access.
 
 ## Frames and the guest stack
 
-* **A recompiler for the x86-64 guest.** The PS4's and the PS5's code runs in the interpreter only. The facts of
+* **A recompiler for the x86-64 guest.** ([#1410](https://github.com/scarletnx/xspe/issues/1410)) The PS4's and the PS5's code runs in the interpreter only. The facts of
   `src/isa/x86/frame.lisp` (leaf frames; docs/relaxations.md) wait for it: an x86-64 to x86-64 pair, or an AOT path
   over a module's FDE ranges (rec.md, "Frames from .eh_frame").
-* **Cold landing pads in an AOT recompiler.** `x86-frame-cold` gives each function's cold code; the AOT path (not
+* **Cold landing pads in an AOT recompiler.** ([#1411](https://github.com/scarletnx/xspe/issues/1411)) `x86-frame-cold` gives each function's cold code; the AOT path (not
   there yet) compiles a landing pad and what only it reaches as one jump into its run-time path (the JIT or the
   interpreter), and its test throws and catches through a module of ours against the interpreter.
-* **Frames of non-leaf functions.** `x86-frame-scan` stops at a call. To go on, the callee's facts must say which
+* **Frames of non-leaf functions.** ([#1412](https://github.com/scarletnx/xspe/issues/1412)) `x86-frame-scan` stops at a call. To go on, the callee's facts must say which
   argument registers and which part of the caller's stack (above its CFA: the stack arguments) it reads, and that it
   keeps the callee-saved registers (its own CFI says where it saves them). With those, the caller's frame below the
   outgoing arguments stays private across the call.
-* **The direct guest stack** (docs/relaxations.md, "The guest stack is always ours"). The declaration
+* **The direct guest stack** ([#1413](https://github.com/scarletnx/xspe/issues/1413)) (docs/relaxations.md, "The guest stack is always ours"). The declaration
   (`XSPE_MACHINE_ABI`, `XSPE_MACHINE_STACK_RAM`, `src/core/abi.lisp`) and the PS1 are done. Open:
-  1. **A64 (the Switch).** A thread's stack is memory the HLE kernel gives (`src/sys/horizon/kernel`): declare its
+  1. **A64 (the Switch).** ([#1414](https://github.com/scarletnx/xspe/issues/1414)) A thread's stack is memory the HLE kernel gives (`src/sys/horizon/kernel`): declare its
      range, and in `src/rec/a64x86.lisp` hold SP's host address in the `:stack-host` register (RBP) the way
      `mips.lisp` does, its accesses `[rbp + off]` without the wide space's mask. First measure how many accesses
      are through SP on a game (the PS5's eboot has 26 % through RSP).
-  2. **The host's stack pointer for the guest's.** `regmap-stack-host` gives RBP because a block's host calls (the
+  2. **The host's stack pointer for the guest's.** ([#1415](https://github.com/scarletnx/xspe/issues/1415)) `regmap-stack-host` gives RBP because a block's host calls (the
      interpreter's step, a device) would run on the guest's stack. An emitter that switches to a host stack around
      each call (the host's RSP saved in the context) could hold the guest's stack pointer in RSP and its frame
      pointer, where the CFI says a function keeps one, in RBP.
-  3. **The other guests**, from rec.md and the code; none takes it by declaration alone today:
+  3. **The other guests** ([#1416](https://github.com/scarletnx/xspe/issues/1416)), from rec.md and the code; none takes it by declaration alone today:
      * *N64* (VR4300, `mips.lisp` + `n64.lisp`): the same glue; needs `XSPE_MACHINE_STACK_RAM` (KSEG0 RDRAM, 4 or
        8 MiB), and the three machine hooks the PS1 has in `ps1.lisp` (`rec-sp-mode` in its run loop,
        `rec-stack-store-check` on its 32768 code lines, the link guard), plus `sp` as a sign-extended 64-bit
@@ -106,20 +106,20 @@ map's window inline in every access.
        plans for loads and stores.
      * *Vita* (A32 → x86-64, `a32x86.lisp`): `aapcs32` is declared; the glue would follow R13 as `mips.lisp`
        follows `sp`, and the Vita's memory map must give the stack's range.
-  4. **`XSPE_MACHINE_ABI` for the rest**: the PSP, the PS2, the GameCube and the Wii (PowerPC EABI), the Xbox (the
+  4. **`XSPE_MACHINE_ABI` for the rest** ([#1417](https://github.com/scarletnx/xspe/issues/1417)): the PSP, the PS2, the GameCube and the Wii (PowerPC EABI), the Xbox (the
      i386 conventions of `src/sys/xbox/kernel/abi.lisp`) have no `defabi` yet; the HLEs of the PS3 (`lv2/abi.lisp`),
      the Xbox, the Vita, the PSP and the Switch (`nn/hook.lisp`) still read their own register lists, to be moved
      onto `abi-args` / `abi-results` when each is next touched with its tests (the PS4/PS5's `*hle-arg-regs*`, the
      CFI reader's stack pointer and the host register map already read `abi.lisp`).
 * **Stale x86 goldens ([#961](https://github.com/scarletnx/xspe/issues/961))**: `x86_vec`, `x86_semall`, and the isel x86 tile goldens (`isel_x86alltiles`,
   `isel_x86tileof`, `isel_x86tiles`) were not rerun after the new forms.
-* **Recompiled tests on the build's own CPU** (b09beb74b, WIP): the rec tests that run native code now load
+* **Recompiled tests on the build's own CPU** ([#1418](https://github.com/scarletnx/xspe/issues/1418)) (b09beb74b, WIP): the rec tests that run native code now load
   `XSPE_X86_BUILD` instead of the all-features `hostall.lisp` (the SIGILL of `rec_a64_x86`: a `vmovdqu64` on the
   i5-9400), and `rec-vmove-form` picks moves by their forms' CPUID tags. Open: run `rec_a64_x86`, `rec_cbc_x86`,
   `rec_vr4300_x86`, `rec_rsp_x86`, `rec_r3000a_ps1`, `rec_vmoves` to the end (each over 40 min of ctil from an empty
   plan cache), update moved counts, confirm `rec_cbc_x86`'s SIGILL had the same cause. Host features still tested by
   name: `src/isel/x86.lisp` (two places) and `src/rec/spux86m.lisp`; make them read the forms' tags.
-* **A64 direct stack, groundwork**: 25-36 % of a Switch game's memory accesses go through SP (4 dumps,
+* **A64 direct stack, groundwork** ([#1419](https://github.com/scarletnx/xspe/issues/1419)): 25-36 % of a Switch game's memory accesses go through SP (4 dumps,
   `~/.cache/ehframe/a64/count.sh`), 11-18 % of them pre/post-indexed. `isel:guest-effects` gives "base + constant"
   and the SP write-back but refuses `stp`; the shared stack code would be a new file used by the MIPS glue
   (`define-mips-block-glue`) and `define-rec-guest`. Decide first: a shared emit path from those facts, or an SP
@@ -133,7 +133,7 @@ map's window inline in every access.
    `src/rec/mips.lisp` into the shared layer; `DEFINE-MIPS-FOLD` as a fold built from any ISA's description, no
    per-ISA cases; dethunking of ret-only, jump-only, call-then-ret, chains, register-constant calls and rewritten
    thunks (inlined by the `:inline` cost decision, also for devirtualised slots), tested on MIPS and A64.
-3. **RTTI and devirtualisation follow-ups** (the reader `src/core/rtti.lisp`, fold `src/rec/devirt.lisp`, and
+3. **RTTI and devirtualisation follow-ups** ([#1420](https://github.com/scarletnx/xspe/issues/1420)) (the reader `src/core/rtti.lisp`, fold `src/rec/devirt.lisp`, and
    `:via :vtable` landed; docs/rec.md, "Devirtualisation"). Left:
    - the fold called by a translator (A64's first: `define-rec-guest` has no first-pass hook for it yet) and the
      guarded call's host code (compare the vptr or the slot's word, a direct call, the indirect one where it
@@ -178,38 +178,38 @@ calls 451710). pmcstat (3.5 M samples): the recompiled code is 9.3% of the time;
 makes, 26%. The rest is the run around the blocks. Register jumps in blocks (`ad4b3f65f`) and delay-slot loads/stores (`738cb676c`) have since landed (see also [#672](https://github.com/scarletnx/xspe/issues/672));
 the remaining flaws below are open, with the first written but not verified.
 
-1. **Time charged per instruction after the block** (`rec-account` 20.5%, `fetch-cycles` 14.8%, part of
+1. **Time charged per instruction after the block** ([#1421](https://github.com/scarletnx/xspe/issues/1421)) (`rec-account` 20.5%, `fetch-cycles` 14.8%, part of
    `ps1-cpu-charge` 4.4%): each native instruction's fetch goes through the I-cache model in C, one call each,
    with ctil's 128-bit checked arithmetic (`*now*` added without `wrap`, `fetch-cycles` returning an untyped sum).
    WIP (not built into a run, not tested): a whole block charged at once where its fetches cost one known value
    (`r3k-icache-hits-p`, `sys.ps1::fetch-run-cycles`). Left: verify identity and time; type `fetch-cycles` and the
    run loop's `(+ *now* worst)` so that ctil emits 64-bit code; the notion as a declared fact (a machine's "run of
    fetches is steady" test) for the other machines that charge time (MD, GBA, DS).
-2. **The run loop per block** (`ps1-run` 17%): 42.8 M entries, only 16.6 M through links. The block table probe
+2. **The run loop per block** ([#1422](https://github.com/scarletnx/xspe/issues/1422)) (`ps1-run` 17%): 42.8 M entries, only 16.6 M through links. The block table probe
    (`rec-slot`) misses the data cache (a 2^20-slot table); `rec-may-run-p`, `rec-code-check`, `rec-sp-mode` run
    every entry.
 
-3. **Stores in blocks call the interpreter** but those through `sp`: the PS1 gives `define-rec-ram-write` no step.
+3. **Stores in blocks call the interpreter** ([#1423](https://github.com/scarletnx/xspe/issues/1423)) but those through `sp`: the PS1 gives `define-rec-ram-write` no step.
    The PS2's steps fit (`(:code :sys.ps1)` after the RAM steps); `rec-step` must then leave the block after an
    interpreted instruction that sets SR.IsC, so that native stores and loads never run isolated.
-4. **Device exits and steps for events**: 13.8 M device exits and 33.5 M steps for an event (80 M stepped in all).
+4. **Device exits and steps for events** ([#1424](https://github.com/scarletnx/xspe/issues/1424)): 13.8 M device exits and 33.5 M steps for an event (80 M stepped in all).
    Polling loops on I_STAT/GPUSTAT go block, exit, step, block. Open: a declared idle/poll loop (the N64's
    `define-rec-self-loop` covers only a branch to itself).
-5. **Load delay through the state** (example: `lw v0,16(sp); nop; addiu v0,v0,-1`): each load writes ldv and ldr,
+5. **Load delay through the state** ([#1425](https://github.com/scarletnx/xspe/issues/1425)) (example: `lw v0,16(sp); nop; addiu v0,v0,-1`): each load writes ldv and ldr,
    and the next instruction copies ldv to lfv and the GPR and clears ldr: five memory operations per load. The
    ldr writes are dead when the landing is in the same block; the value is already in a host register.
    Generic: dead state writes over `defcontrol` :load-delay (block.lisp's `define-rec-fields-backward`).
-6. **Aliases flushed before every access**: `rec-flush-dirty` runs on the fast path of each load and store; only
+6. **Aliases flushed before every access** ([#1426](https://github.com/scarletnx/xspe/issues/1426)): `rec-flush-dirty` runs on the fast path of each load and store; only
    the interpreter's way needs the state. Move the flush into the out-of-line path (mips.lisp).
-7. **Code-line test on each store through `sp`** (lea, sub, shr, movabs, cmp per store): hoist one test per block
+7. **Code-line test on each store through `sp`** ([#1427](https://github.com/scarletnx/xspe/issues/1427)) (lea, sub, shr, movabs, cmp per store): hoist one test per block
    for the lines its `sp` offsets touch, or a relaxation that the stack range holds no code.
-8. **Branch condition through memory**: SETcc, store to nnpc, reload, NEG/AND/ADD, three stores of pc/npc/nnpc.
+8. **Branch condition through memory** ([#1428](https://github.com/scarletnx/xspe/issues/1428)): SETcc, store to nnpc, reload, NEG/AND/ADD, three stores of pc/npc/nnpc.
    The condition could stay in a register (CMOV or Jcc) when the slot is native.
-9. **Links reload everything**: a link pops, jumps, and the next block pushes, loads its aliases and computes the
+9. **Links reload everything** ([#1429](https://github.com/scarletnx/xspe/issues/1429)): a link pops, jumps, and the next block pushes, loads its aliases and computes the
     stack host register again. A loop of two blocks pays this each iteration (a busy-wait counter loop is the
     hottest recompiled code, 2.1%).
-10. **No store-to-load forwarding** (`sw v0,16(sp); lw v0,16(sp)`): open in docs/rec.md "Solver strategies".
-11. **Constant addresses not folded**: `lui v0,0x8004; lw v0,0x2968(v0)` writes v0's constant back, adds the
+10. **No store-to-load forwarding** ([#1430](https://github.com/scarletnx/xspe/issues/1430)) (`sw v0,16(sp); lw v0,16(sp)`): open in docs/rec.md "Solver strategies".
+11. **Constant addresses not folded** ([#1431](https://github.com/scarletnx/xspe/issues/1431)): `lui v0,0x8004; lw v0,0x2968(v0)` writes v0's constant back, adds the
     offset and runs the RAM range and alignment tests at run time, though the fold knows the address. The fold's
     known values should reach the address plan (the RAM tests then hold at translation time). `$gp`: the game's
     `gp` is 0 at Exec (the BIOS log), so item 7 of "Shared hooks" gives nothing here.
@@ -223,20 +223,20 @@ console it is.
 Steps 1 to 10 landed (2026-12-10); address-keyed run loops, block-boundary state, step bodies and summary lines
 are complete. What is left of the remaining items:
 
-1. **Code lines**: done for the N64, PS1, PS2 and PSP (`define-code-watch`, core/mem.lisp;
+1. **Code lines** ([#1432](https://github.com/scarletnx/xspe/issues/1432)): done for the N64, PS1, PS2 and PSP (`define-code-watch`, core/mem.lisp;
    `define-rec-code-check`, block.lisp). Open: the GameCube (`sys/gc/bus.lisp`, its own `define-code-lines`), the
    Mega Drive (`sys/md/mem.lisp`), the GBA and the DS (their `bus.lisp`): each keeps its own protocol.
-2. **Budget-fit run loop**: done for the PS2 and the PSP (`define-rec-slice-steps`, block.lisp). Open: the N64's
+2. **Budget-fit run loop** ([#1433](https://github.com/scarletnx/xspe/issues/1433)): done for the PS2 and the PSP (`define-rec-slice-steps`, block.lisp). Open: the N64's
    and the PS1's loops (time budgets; the N64's self-loops and RSP thread).
-3. **The npc walk of block ends**: done for A64 and cbc (`rec-names-npc-p`, `rec-always-raises-p`). Open: the
+3. **The npc walk of block ends** ([#1434](https://github.com/scarletnx/xspe/issues/1434)): done for A64 and cbc (`rec-names-npc-p`, `rec-always-raises-p`). Open: the
    PPU's predicate reads its effects list (PPU-WRITES), which also finds its HLE hooks.
-4. **Memory access lowering**: done for the PS1, PS2 and PSP (`define-rec-ram-read`, mips.lisp). Open: the N64's,
+4. **Memory access lowering** ([#1435](https://github.com/scarletnx/xspe/issues/1435)): done for the PS1, PS2 and PSP (`define-rec-ram-read`, mips.lisp). Open: the N64's,
    which needs a sign-extension step and the byte swap on both hosts.
-5. **Flag liveness**: the backward pass is block.lisp's (`define-rec-fields-backward`), A32 gives its hooks. Open:
+5. **Flag liveness** ([#1436](https://github.com/scarletnx/xspe/issues/1436)): the backward pass is block.lisp's (`define-rec-fields-backward`), A32 gives its hooks. Open:
    PPC CR/XER, A64 NZCV, m68k CCR to give the hooks.
-6. **Idle loops**: the self-loop's recognition is mips.lisp's (`define-rec-self-loop`), the N64's only use.
+6. **Idle loops** ([#1437](https://github.com/scarletnx/xspe/issues/1437)): the self-loop's recognition is mips.lisp's (`define-rec-self-loop`), the N64's only use.
     Cycle accounting stays glue: the PS1's and the Mega Drive's share no step (docs/rec.md).
-7. **AOT value numbering** (`aot.lisp`): open. The pass reads cbc's opcode numbers (`aot-opt-pure-p`) and its
+7. **AOT value numbering** ([#1438](https://github.com/scarletnx/xspe/issues/1438)) (`aot.lisp`): open. The pass reads cbc's opcode numbers (`aot-opt-pure-p`) and its
     operand fields; it needs purity (no effect, no raise) and the operands from the description first, a change
     of behaviour to test on its own, not an extraction.
 
@@ -295,3 +295,89 @@ Not in this list: the fold, the call decision, dethunking and hooks (sce-hooks);
 - [#996](https://github.com/scarletnx/xspe/issues/996) — rec: all_areas prints 13 SPU float operations interpreted in a ps3 mle tree, not #884's three (`src/isa`, `src/isel`, `src/rec`)
 - [#997](https://github.com/scarletnx/xspe/issues/997) — isel goldens that fail on main bdac35c07: egraph, spui386, spux86l, spuchan, coverord, workers, proofworkers
 - [#1008](https://github.com/scarletnx/xspe/issues/1008) — isel: what the generic pair still leaves uncovered on the CDC 60-bit machines, and the other pairs' wider reading
+- [#1258](https://github.com/scarletnx/xspe/issues/1258) — isel: The whole device decode inline, for maps with more than one device (`docs/todo/isel.md:12`, `src/core/mem.lisp`)
+- [#1259](https://github.com/scarletnx/xspe/issues/1259) — isel: The hand-written buses that are plain maps, on `defbusmap` (`docs/todo/isel.md:17`)
+- [#1260](https://github.com/scarletnx/xspe/issues/1260) — isel: The MIPS recompiler and the window (`docs/todo/isel.md:21`, `src/isel/guest-mips.lisp`, `src/rec/mips.lisp`)
+- [#1261](https://github.com/scarletnx/xspe/issues/1261) — isel: The 2% that stays on the cDSP interpreter (`docs/todo/isel.md:25`)
+- [#1262](https://github.com/scarletnx/xspe/issues/1262) — isel: Mask fusions (`docs/todo/isel.md:33`)
+- [#1263](https://github.com/scarletnx/xspe/issues/1263) — isel: Polynomial transcendentals under the unsafe float model (`docs/todo/isel.md:34`)
+- [#1264](https://github.com/scarletnx/xspe/issues/1264) — isel: AVX-512 (`docs/todo/isel.md:35`)
+- [#1265](https://github.com/scarletnx/xspe/issues/1265) — isel: Legacy BLENDVPS (`docs/todo/isel.md:38`)
+- [#1266](https://github.com/scarletnx/xspe/issues/1266) — isel: The roundEven rewrite is proved by derivation and a sampled check, (`docs/todo/isel.md:40`)
+- [#1267](https://github.com/scarletnx/xspe/issues/1267) — isel: A dynamic CPU build uses the v1 class (`docs/todo/isel.md:42`)
+- [#1268](https://github.com/scarletnx/xspe/issues/1268) — isel: VP loops through grvx64 (θ) (`docs/todo/isel.md:44`, `tests/isel/rsxgrvx64.lisp`, `src/isel/grvx64.lisp`)
+- [#1269](https://github.com/scarletnx/xspe/issues/1269) — isel: Random flow program 72 traps in RSXGRV-VP-GRAPH (`docs/todo/isel.md:52`)
+- [#1270](https://github.com/scarletnx/xspe/issues/1270) — isel: Then (`docs/todo/isel.md:59`)
+- [#1271](https://github.com/scarletnx/xspe/issues/1271) — isel: VP decisions, each with a proposal (`docs/todo/isel.md:64`)
+- [#1272](https://github.com/scarletnx/xspe/issues/1272) — isel: A recompiler for the x86-64 guest (`docs/todo/isel.md:74`, `src/isa/x86/frame.lisp`, `docs/relaxations.md`)
+- [#1273](https://github.com/scarletnx/xspe/issues/1273) — isel: Cold landing pads in an AOT recompiler (`docs/todo/isel.md:77`)
+- [#1274](https://github.com/scarletnx/xspe/issues/1274) — isel: Frames of non-leaf functions (`docs/todo/isel.md:80`)
+- [#1275](https://github.com/scarletnx/xspe/issues/1275) — isel: The direct guest stack (`docs/todo/isel.md:84`, `docs/relaxations.md`, `src/core/abi.lisp`)
+- [#1276](https://github.com/scarletnx/xspe/issues/1276) — isel: A64 (the Switch) (`docs/todo/isel.md:86`, `src/sys/horizon/kernel`, `src/rec/a64x86.lisp`)
+- [#1277](https://github.com/scarletnx/xspe/issues/1277) — isel: The host's stack pointer for the guest's (`docs/todo/isel.md:90`)
+- [#1278](https://github.com/scarletnx/xspe/issues/1278) — isel: The other guests (`docs/todo/isel.md:94`)
+- [#1279](https://github.com/scarletnx/xspe/issues/1279) — isel: `XSPE_MACHINE_ABI` for the rest (`docs/todo/isel.md:109`, `src/sys/xbox/kernel/abi.lisp`)
+- [#1280](https://github.com/scarletnx/xspe/issues/1280) — isel: Recompiled tests on the build's own CPU (`docs/todo/isel.md:116`, `src/isel/x86.lisp`, `src/rec/spux86m.lisp`)
+- [#1281](https://github.com/scarletnx/xspe/issues/1281) — isel: A64 direct stack, groundwork (`docs/todo/isel.md:122`)
+- [#1282](https://github.com/scarletnx/xspe/issues/1282) — isel: RTTI and devirtualisation follow-ups (`docs/todo/isel.md:136`, `src/core/rtti.lisp`, `src/rec/devirt.lisp`)
+- [#1283](https://github.com/scarletnx/xspe/issues/1283) — isel: Time charged per instruction after the block (`docs/todo/isel.md:181`)
+- [#1284](https://github.com/scarletnx/xspe/issues/1284) — isel: The run loop per block (`docs/todo/isel.md:188`)
+- [#1285](https://github.com/scarletnx/xspe/issues/1285) — isel: Stores in blocks call the interpreter (`docs/todo/isel.md:192`)
+- [#1286](https://github.com/scarletnx/xspe/issues/1286) — isel: Device exits and steps for events (`docs/todo/isel.md:195`)
+- [#1287](https://github.com/scarletnx/xspe/issues/1287) — isel: Load delay through the state (`docs/todo/isel.md:198`)
+- [#1288](https://github.com/scarletnx/xspe/issues/1288) — isel: Aliases flushed before every access (`docs/todo/isel.md:202`)
+- [#1289](https://github.com/scarletnx/xspe/issues/1289) — isel: Code-line test on each store through `sp` (`docs/todo/isel.md:204`)
+- [#1290](https://github.com/scarletnx/xspe/issues/1290) — isel: Branch condition through memory (`docs/todo/isel.md:206`)
+- [#1291](https://github.com/scarletnx/xspe/issues/1291) — isel: Links reload everything (`docs/todo/isel.md:208`)
+- [#1292](https://github.com/scarletnx/xspe/issues/1292) — isel: No store-to-load forwarding (`docs/todo/isel.md:211`, `docs/rec.md`)
+- [#1293](https://github.com/scarletnx/xspe/issues/1293) — isel: Constant addresses not folded (`docs/todo/isel.md:212`)
+- [#1294](https://github.com/scarletnx/xspe/issues/1294) — isel: Code lines (`docs/todo/isel.md:226`)
+- [#1295](https://github.com/scarletnx/xspe/issues/1295) — isel: Budget-fit run loop (`docs/todo/isel.md:229`)
+- [#1296](https://github.com/scarletnx/xspe/issues/1296) — isel: The npc walk of block ends (`docs/todo/isel.md:231`)
+- [#1297](https://github.com/scarletnx/xspe/issues/1297) — isel: Memory access lowering (`docs/todo/isel.md:233`)
+- [#1298](https://github.com/scarletnx/xspe/issues/1298) — isel: Flag liveness (`docs/todo/isel.md:235`)
+- [#1299](https://github.com/scarletnx/xspe/issues/1299) — isel: Idle loops (`docs/todo/isel.md:237`, `docs/rec.md`)
+- [#1300](https://github.com/scarletnx/xspe/issues/1300) — isel: AOT value numbering (`docs/todo/isel.md:239`)
+- [#1396](https://github.com/scarletnx/xspe/issues/1396) — isel: The whole device decode inline, for maps with more than one device (`docs/todo/isel.md:12`, `src/core/mem.lisp`)
+- [#1397](https://github.com/scarletnx/xspe/issues/1397) — isel: The hand-written buses that are plain maps, on `defbusmap` (`docs/todo/isel.md:17`)
+- [#1398](https://github.com/scarletnx/xspe/issues/1398) — isel: The MIPS recompiler and the window (`docs/todo/isel.md:21`, `src/isel/guest-mips.lisp`, `src/rec/mips.lisp`)
+- [#1399](https://github.com/scarletnx/xspe/issues/1399) — isel: The 2% that stays on the cDSP interpreter (`docs/todo/isel.md:25`)
+- [#1400](https://github.com/scarletnx/xspe/issues/1400) — isel: Mask fusions (`docs/todo/isel.md:33`)
+- [#1401](https://github.com/scarletnx/xspe/issues/1401) — isel: Polynomial transcendentals under the unsafe float model (`docs/todo/isel.md:34`)
+- [#1402](https://github.com/scarletnx/xspe/issues/1402) — isel: AVX-512 (`docs/todo/isel.md:35`)
+- [#1403](https://github.com/scarletnx/xspe/issues/1403) — isel: Legacy BLENDVPS (`docs/todo/isel.md:38`)
+- [#1404](https://github.com/scarletnx/xspe/issues/1404) — isel: The roundEven rewrite is proved by derivation and a sampled check, (`docs/todo/isel.md:40`)
+- [#1405](https://github.com/scarletnx/xspe/issues/1405) — isel: A dynamic CPU build uses the v1 class (`docs/todo/isel.md:42`)
+- [#1406](https://github.com/scarletnx/xspe/issues/1406) — isel: VP loops through grvx64 (θ) (`docs/todo/isel.md:44`, `tests/isel/rsxgrvx64.lisp`, `src/isel/grvx64.lisp`)
+- [#1407](https://github.com/scarletnx/xspe/issues/1407) — isel: Random flow program 72 traps in RSXGRV-VP-GRAPH (`docs/todo/isel.md:52`)
+- [#1408](https://github.com/scarletnx/xspe/issues/1408) — isel: Then (`docs/todo/isel.md:59`)
+- [#1409](https://github.com/scarletnx/xspe/issues/1409) — isel: VP decisions, each with a proposal (`docs/todo/isel.md:64`)
+- [#1410](https://github.com/scarletnx/xspe/issues/1410) — isel: A recompiler for the x86-64 guest (`docs/todo/isel.md:74`, `src/isa/x86/frame.lisp`, `docs/relaxations.md`)
+- [#1411](https://github.com/scarletnx/xspe/issues/1411) — isel: Cold landing pads in an AOT recompiler (`docs/todo/isel.md:77`)
+- [#1412](https://github.com/scarletnx/xspe/issues/1412) — isel: Frames of non-leaf functions (`docs/todo/isel.md:80`)
+- [#1413](https://github.com/scarletnx/xspe/issues/1413) — isel: The direct guest stack (`docs/todo/isel.md:84`, `docs/relaxations.md`, `src/core/abi.lisp`)
+- [#1414](https://github.com/scarletnx/xspe/issues/1414) — isel: A64 (the Switch) (`docs/todo/isel.md:86`, `src/sys/horizon/kernel`, `src/rec/a64x86.lisp`)
+- [#1415](https://github.com/scarletnx/xspe/issues/1415) — isel: The host's stack pointer for the guest's (`docs/todo/isel.md:90`)
+- [#1416](https://github.com/scarletnx/xspe/issues/1416) — isel: The other guests (`docs/todo/isel.md:94`)
+- [#1417](https://github.com/scarletnx/xspe/issues/1417) — isel: `XSPE_MACHINE_ABI` for the rest (`docs/todo/isel.md:109`, `src/sys/xbox/kernel/abi.lisp`)
+- [#1418](https://github.com/scarletnx/xspe/issues/1418) — isel: Recompiled tests on the build's own CPU (`docs/todo/isel.md:116`, `src/isel/x86.lisp`, `src/rec/spux86m.lisp`)
+- [#1419](https://github.com/scarletnx/xspe/issues/1419) — isel: A64 direct stack, groundwork (`docs/todo/isel.md:122`)
+- [#1420](https://github.com/scarletnx/xspe/issues/1420) — isel: RTTI and devirtualisation follow-ups (`docs/todo/isel.md:136`, `src/core/rtti.lisp`, `src/rec/devirt.lisp`)
+- [#1421](https://github.com/scarletnx/xspe/issues/1421) — isel: Time charged per instruction after the block (`docs/todo/isel.md:181`)
+- [#1422](https://github.com/scarletnx/xspe/issues/1422) — isel: The run loop per block (`docs/todo/isel.md:188`)
+- [#1423](https://github.com/scarletnx/xspe/issues/1423) — isel: Stores in blocks call the interpreter (`docs/todo/isel.md:192`)
+- [#1424](https://github.com/scarletnx/xspe/issues/1424) — isel: Device exits and steps for events (`docs/todo/isel.md:195`)
+- [#1425](https://github.com/scarletnx/xspe/issues/1425) — isel: Load delay through the state (`docs/todo/isel.md:198`)
+- [#1426](https://github.com/scarletnx/xspe/issues/1426) — isel: Aliases flushed before every access (`docs/todo/isel.md:202`)
+- [#1427](https://github.com/scarletnx/xspe/issues/1427) — isel: Code-line test on each store through `sp` (`docs/todo/isel.md:204`)
+- [#1428](https://github.com/scarletnx/xspe/issues/1428) — isel: Branch condition through memory (`docs/todo/isel.md:206`)
+- [#1429](https://github.com/scarletnx/xspe/issues/1429) — isel: Links reload everything (`docs/todo/isel.md:208`)
+- [#1430](https://github.com/scarletnx/xspe/issues/1430) — isel: No store-to-load forwarding (`docs/todo/isel.md:211`, `docs/rec.md`)
+- [#1431](https://github.com/scarletnx/xspe/issues/1431) — isel: Constant addresses not folded (`docs/todo/isel.md:212`)
+- [#1432](https://github.com/scarletnx/xspe/issues/1432) — isel: Code lines (`docs/todo/isel.md:226`)
+- [#1433](https://github.com/scarletnx/xspe/issues/1433) — isel: Budget-fit run loop (`docs/todo/isel.md:229`)
+- [#1434](https://github.com/scarletnx/xspe/issues/1434) — isel: The npc walk of block ends (`docs/todo/isel.md:231`)
+- [#1435](https://github.com/scarletnx/xspe/issues/1435) — isel: Memory access lowering (`docs/todo/isel.md:233`)
+- [#1436](https://github.com/scarletnx/xspe/issues/1436) — isel: Flag liveness (`docs/todo/isel.md:235`)
+- [#1437](https://github.com/scarletnx/xspe/issues/1437) — isel: Idle loops (`docs/todo/isel.md:237`, `docs/rec.md`)
+- [#1438](https://github.com/scarletnx/xspe/issues/1438) — isel: AOT value numbering (`docs/todo/isel.md:239`)

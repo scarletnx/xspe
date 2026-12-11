@@ -27,7 +27,7 @@ Next, biggest first:
   terminators, printing through `%.*s` views. The names ctil compares (`sym_is`, `eval_sym_is`,
   `strcmp(SYM_NAME...)`, ~300 places, most in `lower.c`) become an X-macro list of tokens whose views
   are interned at start-up, so a comparison is one 64-bit compare.
-* **The unix resolute does not compile under gcc 14.2 (Debian 13) with `-Werror`**, on main too: 222 of
+* **The unix resolute does not compile under gcc 14.2 (Debian 13) with `-Werror`** ([#1490](https://github.com/scarletnx/xspe/issues/1490)), on main too: 222 of
   the 320 reader, eval, reject and lower tests fail on rivulet. 173 stop at a format truncation
   (`resolute/unix/unix.c:657`, `snprintf` of a path into 4096 bytes), 45 at array bounds
   (`resolute/unix/unix.h:585` and `:630`, a subscript of a `uint8_t[0]`). Fix the resolute, not the flags.
@@ -43,7 +43,7 @@ Harness in `~/.cache/ctildod` on fbsd-srv: `runkit.sh` (the kit step with any ct
 
 [tools/xcc/README.md](../../tools/xcc/README.md), "The cc command line".
 
-1. **No warnings.** xcc gives errors only. `-Wall` and `-Wextra` are taken and give no warning (the maintainer's
+1. **No warnings.** ([#1491](https://github.com/scarletnx/xspe/issues/1491)) xcc gives errors only. `-Wall` and `-Wextra` are taken and give no warning (the maintainer's
    choice, 2026-12-11), so a build of xspe with xcc shows none of what gcc or clang would say. To do: the
    warnings that the tree's own C needs most (unused objects, a conversion that loses bits, a missing return), each
    from the tree and the type checker of `parse.c`, and each named as gcc names it, so that `-Wno-NAME` turns it
@@ -55,7 +55,6 @@ See also [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https:/
 
 - [#214](https://github.com/scarletnx/xspe/issues/214) — Long term: xspe's own C compiler, building the generated kit
 - [#218](https://github.com/scarletnx/xspe/issues/218) — ctil: lower byte loops over guest memory to the host's memcpy, memmove, memset, memcmp and memchr (`src/sys/horizon/nn/libc.lisp`, `src/sys/horizon/nn/libcstr.lisp`)
-- [#234](https://github.com/scarletnx/xspe/issues/234) — claude_ste100 fails on main
 - [#241](https://github.com/scarletnx/xspe/issues/241) — docs_check (docs/texfmt.md's index) and present_picagpu fail on main (`docs/texfmt.md`)
 - [#547](https://github.com/scarletnx/xspe/issues/547) — cmake: a machine's fixed CPU list (XSPE_M6502_MODELS, XSPE_MIPS_MODELS) ignores a given -D and the cache shows another CPU
 - [#562](https://github.com/scarletnx/xspe/issues/562) — ctil: emit the sad paths (traps, exceptions, rare write-backs) out of line on its own (`tools/ctil/src/lower.c`)
@@ -66,10 +65,9 @@ See also [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https:/
 - [#851](https://github.com/scarletnx/xspe/issues/851) — cbcaot: what the ahead-of-time path does not do yet (`tools/cbcaot`)
 - [#867](https://github.com/scarletnx/xspe/issues/867) — ctil: a DEFUN over another file's macro (or a DEFMACRO over its function) is still taken silently (`tests/isa/adreno/ir3.lisp:75`, `tools/ctil/lisp/prelude.lisp:1318`, `tests/eval`)
 - [#872](https://github.com/scarletnx/xspe/issues/872) — tools/ci: affected-tests.py gives no list for a range that adds a machine (`tools/ci`, `tools/ci/affected-tests.py`, `src/sys/flash`)
-- [#877](https://github.com/scarletnx/xspe/issues/877) — docs/processors.md: md, nes, cbc and q35 have no rows (`docs/processors.md`, `src/sys`, `src/isa`)
 - [#963](https://github.com/scarletnx/xspe/issues/963) — cbcaot, xcc: copies between registers, 27% of a twin's hot cycles
 - [#964](https://github.com/scarletnx/xspe/issues/964) — cbcaot: cbc registers through the state past a frame's five aliases, 22% of a twin's hot cycles
 - [#965](https://github.com/scarletnx/xspe/issues/965) — cbcaot, xcc: a compare made into 0 or 1, then branched on, 14% of a twin's hot cycles
 - [#966](https://github.com/scarletnx/xspe/issues/966) — cbcaot: calls and returns leave the function's frame, 11% of a twin's hot cycles
 - [#967](https://github.com/scarletnx/xspe/issues/967) — xcc builds ctil: what ctil's C still needs of xcc and its library (#214) (`tools/ctil/src`, `tools/xcc/libc`, `tests/xcc`)
-- [#980](https://github.com/scarletnx/xspe/issues/980) — docs_check and kit_help_docs fail on main 611bd9489 (`tools/xcc`, `tests/xcc`, `tools/ctil/resolute/unix/unix.c:4340`)
+- [#1366](https://github.com/scarletnx/xspe/issues/1366) — ctil, resolute: the whole kit on a CDC 6600 (COMPASS back end or C compiler, NOS or DtCyber resolute) (`src/sys/cdc6600`, `tools/ctil/resolute/`, `src/isa/cdc60/enc.lisp`)

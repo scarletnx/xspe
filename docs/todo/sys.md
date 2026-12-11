@@ -11,7 +11,7 @@ prints "Error initializing UnityScriptLoader : System.NullReferenceException". E
 plugins (Media/Plugins/*.prx) import has an HLE since the stub work of 2026-12-10 (two rounds: 320 imports of the
 eboot and sce_module, 311 of the plugins); the run after it has not been made yet.
 
-1. **The rest of every game-facing library.** User's decision of 2026-12-10, round 2 (supersedes the narrowing
+1. **The rest of every game-facing library.** ([#1479](https://github.com/scarletnx/xspe/issues/1479)) User's decision of 2026-12-10, round 2 (supersedes the narrowing
    below): independent of the game, every function KytyPS5 implements gets real behaviour first, then every
    function AnyPS5 implements; the stubs are replaced as that work lands (five areas: kernel, net, media, svc,
    agc; lists in ~/.cache/hleport/lists on fbsd-srv). Testing after full libraries; a ctil pass for each
@@ -65,8 +65,8 @@ eboot and sce_module, 311 of the plugins); the run after it has not been made ye
      allocator, a non-memory stream's Read/Write, a StreamCtx's Notify, a RefObject's own deleting
      destructor and the toolkit state callback; is that acceptable, or should those wait for a general
      guest-callback mechanism? The callouts need an HLE-run guest thread: wanted?
-2. **Rerun the game** once 1 is done, and find what the loader waits for (the NullReferenceException).
-3. **Simplifications made by the stub work** (each conservative; revisit when a game needs more):
+2. **Rerun the game** ([#1480](https://github.com/scarletnx/xspe/issues/1480)) once 1 is done, and find what the loader waits for (the NullReferenceException).
+3. **Simplifications made by the stub work** ([#1481](https://github.com/scarletnx/xspe/issues/1481)) (each conservative; revisit when a game needs more):
    - Audio is paced but mute everywhere (AudioOut, AudioOut2 `ao2-host-grain`, AudioIn gives silence); Ajm,
      Audiodec and Acm decode or compute nothing (silence of the right size; AAC too, which KytyPS5 decodes).
      The ATRAC9 configuration bits and sample-rate table are from memory, *unverified*.
@@ -383,12 +383,12 @@ eboot and sce_module, 311 of the plugins); the run after it has not been made ye
      true for user.lisp's user though its account id is 0 (*unverified*: AnyPS5 asks only for the call);
      NpTicket::GetTicketData with no data gives 0 (AnyPS5 throws); the _sceNpManager*/_sceNpIpc* memory
      functions stay stubs (no prototype known: AnyPS5 has none).
-4. **Storage images in compute** are refused; one dispatch the game makes needs them.
-5. **GDS** (ds_* with the GDS bit) is not modelled; one dispatch writes it. Proposal: a small buffer per queue,
+4. **Storage images in compute** ([#1482](https://github.com/scarletnx/xspe/issues/1482)) are refused; one dispatch the game makes needs them.
+5. **GDS** ([#1483](https://github.com/scarletnx/xspe/issues/1483)) (ds_* with the GDS bit) is not modelled; one dispatch writes it. Proposal: a small buffer per queue,
    as Mesa does.
-6. **One direct memory mapped at two addresses** is not modelled (logged at --log 1; not seen). Proposal: wait
+6. **One direct memory mapped at two addresses** ([#1484](https://github.com/scarletnx/xspe/issues/1484)) is not modelled (logged at --log 1; not seen). Proposal: wait
    for a game that needs it.
-7. **PCMPESTRI/M with VEX.W1 read RAX and RDX like REX.W:** unverified on hardware. Proposal: keep until a
+7. **PCMPESTRI/M with VEX.W1 read RAX and RDX like REX.W:** ([#1485](https://github.com/scarletnx/xspe/issues/1485)) unverified on hardware. Proposal: keep until a
    hardware check.
 8. **Failing tests not caused by this work:** ps4_draw ("fmt 110592", its pixels match), x86_enc and
    x86_semall fail on main too ([#961](https://github.com/scarletnx/xspe/issues/961)). sys.orbis has no kernel tests.
@@ -493,24 +493,23 @@ modelled T210) stopped, branch `nxlle`, 2026-12-09.
 [src/sys/q35/README.md](../../src/sys/q35/README.md). SeaBIOS posts, OVMF (QEMU 11.1.2's edk2-x86_64-code.fd)
 boots to the UEFI shell, q35_long64 and q35_pm86 pass.
 
-1. **wattOS stops at Linux's `timer_irq_works`** (about 35G instructions, 50 minutes): a #GP with error 0182h,
+1. **wattOS stops at Linux's `timer_irq_works`** ([#1486](https://github.com/scarletnx/xspe/issues/1486)) (about 35G instructions, 50 minutes): a #GP with error 0182h,
    because IDT gates 2Ch, 30h-32h, 34h and 36h-3Fh are zero on the IDT's physical page (08901000h) while all the
    others are set. Likely an emulation bug in a 64-bit string op or bitop, or a write to the wrong page. Next:
    watch writes to physical 08901300h.
-2. **Visopsys 0.92** stops at "Error -24 reading 1 sectors at 17, disk cd0": its READ(12) PIO packet puts the
+2. **Visopsys 0.92** ([#1487](https://github.com/scarletnx/xspe/issues/1487)) stops at "Error -24 reading 1 sectors at 17, disk cd0": its READ(12) PIO packet puts the
    byte count limit in the FIS's LBA-mid expansion byte, so the limit is 0 and the ATAPI device aborts it, as
    QEMU's validate_bcl does (QEMU 11.1.2 itself does not boot this ISO). Proposal: keep the device as it is.
-3. **Not done:** compatibility-mode SYSCALL, 1G pages, LA57, VME/PVI, IA-32e mode's 16-byte call gates (refused);
+3. **Not done:** ([#1488](https://github.com/scarletnx/xspe/issues/1488)) compatibility-mode SYSCALL, 1G pages, LA57, VME/PVI, IA-32e mode's 16-byte call gates (refused);
    SMM keeps the IA-32 state map; the OVMF vars flash is not written back to its file and pflash has no E8
    command; LOOP/INS/OUTS in 64-bit mode ignore address-size and segment-override prefixes; RAM top 128 GiB.
-4. **Unverified:** the 16-bit TSS switch keeps the upper halves of EFLAGS and the general registers; the [SDM3]
+4. **Unverified:** ([#1489](https://github.com/scarletnx/xspe/issues/1489)) the 16-bit TSS switch keeps the upper halves of EFLAGS and the general registers; the [SDM3]
    sections used for call gates, VM86 and the I/O bit map.
 
 ## Open GitHub issues
 
 - [#50](https://github.com/scarletnx/xspe/issues/50) — lv2: cellJpgDec (through FFmpeg's mjpeg), and gethostbyname/inet_pton for sys_net (`src/lib`)
 - [#60](https://github.com/scarletnx/xspe/issues/60) — lv2: sys_net's socket calls are unknown NIDs that answer 0
-- [#105](https://github.com/scarletnx/xspe/issues/105) — ps2: the debug console drops the character that follows a full 255-character line (`src/sys/ps2/io.lisp`)
 - [#156](https://github.com/scarletnx/xspe/issues/156) — sys/horizon: the long file names of a game in a save, mapped for an 8.3 host (`src/sys/horizon/fs/files.lisp`)
 - [#196](https://github.com/scarletnx/xspe/issues/196) — ps3: a disc game's boot to its first menu (game-e956814f)
 - [#201](https://github.com/scarletnx/xspe/issues/201) — ps3: a game's audio breaks in the kit's own output (clicks and gaps)
@@ -539,3 +538,99 @@ boots to the UEFI shell, q35_long64 and q35_pm86 pass.
 - [#982](https://github.com/scarletnx/xspe/issues/982) — ps3 hle: cellSysmoduleIsLoaded says loaded after an unload (`src/sys/ps3/lv2/sysutil.lisp`, `src/sys/vita/hle/kernel.lisp`)
 - [#988](https://github.com/scarletnx/xspe/issues/988) — ps3: lle, step 1: the PUP's lv2_kernel.self on an LV1 the host answers (`src/sys/ps3/machine.cmake`, `docs/run.md`, `docs/design.md`)
 - [#1051](https://github.com/scarletnx/xspe/issues/1051) — PS3: PSL1GHT's rsxtest stalls in its flip wait and its cube is not drawn
+- [#1236](https://github.com/scarletnx/xspe/issues/1236) — isa: A standing v79 test build (`docs/todo/isa.md:11`)
+- [#1237](https://github.com/scarletnx/xspe/issues/1237) — isa: V81: described, not tested (`docs/todo/isa.md:15`)
+- [#1238](https://github.com/scarletnx/xspe/issues/1238) — isa: vilog2 on qf16 (`docs/todo/isa.md:18`)
+- [#1239](https://github.com/scarletnx/xspe/issues/1239) — isa: The extension bits are 0 at reset (`docs/todo/isa.md:21`)
+- [#1240](https://github.com/scarletnx/xspe/issues/1240) — isa: The default configuration (`docs/todo/isa.md:31`)
+- [#1241](https://github.com/scarletnx/xspe/issues/1241) — isa: The default byte order (`docs/todo/isa.md:33`)
+- [#1242](https://github.com/scarletnx/xspe/issues/1242) — isa: The form of the register window (`docs/todo/isa.md:34`)
+- [#1243](https://github.com/scarletnx/xspe/issues/1243) — isa: The encodings (`docs/todo/isa.md:37`)
+- [#1244](https://github.com/scarletnx/xspe/issues/1244) — isa: The loop-back's `taken` flag (`docs/todo/isa.md:40`)
+- [#1245](https://github.com/scarletnx/xspe/issues/1245) — isa: ENTRY and RETW in the undefined cases (`docs/todo/isa.md:41`)
+- [#1246](https://github.com/scarletnx/xspe/issues/1246) — isa: The QEMU run as a test (`docs/todo/isa.md:46`)
+- [#1247](https://github.com/scarletnx/xspe/issues/1247) — isa: Not checked by an assembler (`docs/todo/isa.md:48`)
+- [#1248](https://github.com/scarletnx/xspe/issues/1248) — isa: Not described (`docs/todo/isa.md:51`)
+- [#1249](https://github.com/scarletnx/xspe/issues/1249) — isa: Not tested (`docs/todo/isa.md:52`)
+- [#1250](https://github.com/scarletnx/xspe/issues/1250) — isa: SBCL and ECL (`docs/todo/isa.md:54`)
+- [#1251](https://github.com/scarletnx/xspe/issues/1251) — isa: The 885-42 and 844 disks (`docs/todo/isa.md:61`)
+- [#1252](https://github.com/scarletnx/xspe/issues/1252) — isa: MSOS on the Cyber 18 (`docs/todo/isa.md:63`)
+- [#1254](https://github.com/scarletnx/xspe/issues/1254) — isa: The Cyber 18's 65K mode and paging, (`docs/todo/isa.md:66`)
+- [#1255](https://github.com/scarletnx/xspe/issues/1255) — isa: Unverified, marked in the source (`docs/todo/isa.md:67`)
+- [#1256](https://github.com/scarletnx/xspe/issues/1256) — isa: The KRONOS and NOS tests (`docs/todo/isa.md:70`)
+- [#1257](https://github.com/scarletnx/xspe/issues/1257) — isa: subleq (`docs/todo/isa.md:74`)
+- [#1301](https://github.com/scarletnx/xspe/issues/1301) — gpu: Register spilling, then ASTC (`docs/todo/gpu.md:11`)
+- [#1302](https://github.com/scarletnx/xspe/issues/1302) — gpu: grv to SPIR-V and the reference test (`docs/todo/gpu.md:17`)
+- [#1303](https://github.com/scarletnx/xspe/issues/1303) — gpu: Transcendentals in exact builds (`docs/todo/gpu.md:21`, `src/core/fwide.lisp`)
+- [#1304](https://github.com/scarletnx/xspe/issues/1304) — gpu: fsqrt/frsq in exact builds (`docs/todo/gpu.md:24`)
+- [#1305](https://github.com/scarletnx/xspe/issues/1305) — gpu: NaN canonicalization (`docs/todo/gpu.md:26`)
+- [#1306](https://github.com/scarletnx/xspe/issues/1306) — gpu: The plan for transcoding (`docs/todo/gpu.md:31`, `docs/transcode.md`)
+- [#1308](https://github.com/scarletnx/xspe/issues/1308) — gpu: The display size on X11 (`docs/todo/gpu.md:45`)
+- [#1309](https://github.com/scarletnx/xspe/issues/1309) — gpu: DOS VBE (`docs/todo/gpu.md:48`)
+- [#1310](https://github.com/scarletnx/xspe/issues/1310) — gpu: Banked VBE 1.2 (`docs/todo/gpu.md:50`)
+- [#1311](https://github.com/scarletnx/xspe/issues/1311) — gpu: Gamepads on Windows (`docs/todo/gpu.md:52`)
+- [#1312](https://github.com/scarletnx/xspe/issues/1312) — gpu: `KIT_VK_GPU` (`docs/todo/gpu.md:53`, `docs/run.md`)
+- [#1313](https://github.com/scarletnx/xspe/issues/1313) — gpu: Finish the native-format pick in spec and profile builds (`docs/todo/gpu.md:61`, `tests/present/tests.cmake`, `src/present/hosts.lisp`)
+- [#1316](https://github.com/scarletnx/xspe/issues/1316) — gpu: The mobile and Apple generic GPU cost models have one member each (`docs/todo/gpu.md:98`, `tools/costmean/costmean.py`)
+- [#1317](https://github.com/scarletnx/xspe/issues/1317) — gpu: The run-time floor refusal is untested (`docs/todo/gpu.md:100`)
+- [#1341](https://github.com/scarletnx/xspe/issues/1341) — sys: The rest of every game-facing library (`docs/todo/sys.md:14`, `src/sys/orbis/gen/nids.lisp`, `src/sys/ps5/hle/stubs.lisp`)
+- [#1342](https://github.com/scarletnx/xspe/issues/1342) — sys: Rerun the game (`docs/todo/sys.md:68`)
+- [#1343](https://github.com/scarletnx/xspe/issues/1343) — sys: Simplifications made by the stub work (`docs/todo/sys.md:69`, `src/sys/ps4/hle/gnm.lisp`, `src/isa/pm4`)
+- [#1344](https://github.com/scarletnx/xspe/issues/1344) — sys: Storage images in compute (`docs/todo/sys.md:386`)
+- [#1345](https://github.com/scarletnx/xspe/issues/1345) — sys: GDS (`docs/todo/sys.md:387`)
+- [#1346](https://github.com/scarletnx/xspe/issues/1346) — sys: One direct memory mapped at two addresses (`docs/todo/sys.md:389`)
+- [#1347](https://github.com/scarletnx/xspe/issues/1347) — sys: PCMPESTRI/M with VEX.W1 read RAX and RDX like REX.W (`docs/todo/sys.md:391`)
+- [#1349](https://github.com/scarletnx/xspe/issues/1349) — sys: wattOS stops at Linux's `timer_irq_works` (`docs/todo/sys.md:498`)
+- [#1350](https://github.com/scarletnx/xspe/issues/1350) — sys: Visopsys 0.92 (`docs/todo/sys.md:502`)
+- [#1351](https://github.com/scarletnx/xspe/issues/1351) — sys: Not done (`docs/todo/sys.md:505`)
+- [#1352](https://github.com/scarletnx/xspe/issues/1352) — sys: Unverified (`docs/todo/sys.md:508`)
+- [#1353](https://github.com/scarletnx/xspe/issues/1353) — tools: The unix resolute does not compile under gcc 14.2 (Debian 13) with `-Werror` (`docs/todo/tools.md:30`)
+- [#1354](https://github.com/scarletnx/xspe/issues/1354) — tools: No warnings (`docs/todo/tools.md:46`)
+- [#1374](https://github.com/scarletnx/xspe/issues/1374) — isa: A standing v79 test build (`docs/todo/isa.md:11`)
+- [#1375](https://github.com/scarletnx/xspe/issues/1375) — isa: V81: described, not tested (`docs/todo/isa.md:15`)
+- [#1376](https://github.com/scarletnx/xspe/issues/1376) — isa: vilog2 on qf16 (`docs/todo/isa.md:18`)
+- [#1377](https://github.com/scarletnx/xspe/issues/1377) — isa: The extension bits are 0 at reset (`docs/todo/isa.md:21`)
+- [#1378](https://github.com/scarletnx/xspe/issues/1378) — isa: The default configuration (`docs/todo/isa.md:31`)
+- [#1379](https://github.com/scarletnx/xspe/issues/1379) — isa: The default byte order (`docs/todo/isa.md:33`)
+- [#1380](https://github.com/scarletnx/xspe/issues/1380) — isa: The form of the register window (`docs/todo/isa.md:34`)
+- [#1381](https://github.com/scarletnx/xspe/issues/1381) — isa: The encodings (`docs/todo/isa.md:37`)
+- [#1382](https://github.com/scarletnx/xspe/issues/1382) — isa: The loop-back's `taken` flag (`docs/todo/isa.md:40`)
+- [#1383](https://github.com/scarletnx/xspe/issues/1383) — isa: ENTRY and RETW in the undefined cases (`docs/todo/isa.md:41`)
+- [#1384](https://github.com/scarletnx/xspe/issues/1384) — isa: The QEMU run as a test (`docs/todo/isa.md:46`)
+- [#1385](https://github.com/scarletnx/xspe/issues/1385) — isa: Not checked by an assembler (`docs/todo/isa.md:48`)
+- [#1386](https://github.com/scarletnx/xspe/issues/1386) — isa: Not described (`docs/todo/isa.md:51`)
+- [#1387](https://github.com/scarletnx/xspe/issues/1387) — isa: Not tested (`docs/todo/isa.md:52`)
+- [#1388](https://github.com/scarletnx/xspe/issues/1388) — isa: SBCL and ECL (`docs/todo/isa.md:54`)
+- [#1389](https://github.com/scarletnx/xspe/issues/1389) — isa: The 885-42 and 844 disks (`docs/todo/isa.md:61`)
+- [#1390](https://github.com/scarletnx/xspe/issues/1390) — isa: MSOS on the Cyber 18 (`docs/todo/isa.md:63`)
+- [#1392](https://github.com/scarletnx/xspe/issues/1392) — isa: The Cyber 18's 65K mode and paging, (`docs/todo/isa.md:66`)
+- [#1393](https://github.com/scarletnx/xspe/issues/1393) — isa: Unverified, marked in the source (`docs/todo/isa.md:67`)
+- [#1394](https://github.com/scarletnx/xspe/issues/1394) — isa: The KRONOS and NOS tests (`docs/todo/isa.md:70`)
+- [#1395](https://github.com/scarletnx/xspe/issues/1395) — isa: subleq (`docs/todo/isa.md:74`)
+- [#1439](https://github.com/scarletnx/xspe/issues/1439) — gpu: Register spilling, then ASTC (`docs/todo/gpu.md:11`)
+- [#1440](https://github.com/scarletnx/xspe/issues/1440) — gpu: grv to SPIR-V and the reference test (`docs/todo/gpu.md:17`)
+- [#1441](https://github.com/scarletnx/xspe/issues/1441) — gpu: Transcendentals in exact builds (`docs/todo/gpu.md:21`, `src/core/fwide.lisp`)
+- [#1442](https://github.com/scarletnx/xspe/issues/1442) — gpu: fsqrt/frsq in exact builds (`docs/todo/gpu.md:24`)
+- [#1443](https://github.com/scarletnx/xspe/issues/1443) — gpu: NaN canonicalization (`docs/todo/gpu.md:26`)
+- [#1444](https://github.com/scarletnx/xspe/issues/1444) — gpu: The plan for transcoding (`docs/todo/gpu.md:31`, `docs/transcode.md`)
+- [#1446](https://github.com/scarletnx/xspe/issues/1446) — gpu: The display size on X11 (`docs/todo/gpu.md:45`)
+- [#1447](https://github.com/scarletnx/xspe/issues/1447) — gpu: DOS VBE (`docs/todo/gpu.md:48`)
+- [#1448](https://github.com/scarletnx/xspe/issues/1448) — gpu: Banked VBE 1.2 (`docs/todo/gpu.md:50`)
+- [#1449](https://github.com/scarletnx/xspe/issues/1449) — gpu: Gamepads on Windows (`docs/todo/gpu.md:52`)
+- [#1450](https://github.com/scarletnx/xspe/issues/1450) — gpu: `KIT_VK_GPU` (`docs/todo/gpu.md:53`, `docs/run.md`)
+- [#1451](https://github.com/scarletnx/xspe/issues/1451) — gpu: Finish the native-format pick in spec and profile builds (`docs/todo/gpu.md:61`, `tests/present/tests.cmake`, `src/present/hosts.lisp`)
+- [#1454](https://github.com/scarletnx/xspe/issues/1454) — gpu: The mobile and Apple generic GPU cost models have one member each (`docs/todo/gpu.md:98`, `tools/costmean/costmean.py`)
+- [#1455](https://github.com/scarletnx/xspe/issues/1455) — gpu: The run-time floor refusal is untested (`docs/todo/gpu.md:100`)
+- [#1479](https://github.com/scarletnx/xspe/issues/1479) — sys: The rest of every game-facing library (`docs/todo/sys.md:14`, `src/sys/orbis/gen/nids.lisp`, `src/sys/ps5/hle/stubs.lisp`)
+- [#1480](https://github.com/scarletnx/xspe/issues/1480) — sys: Rerun the game (`docs/todo/sys.md:68`)
+- [#1481](https://github.com/scarletnx/xspe/issues/1481) — sys: Simplifications made by the stub work (`docs/todo/sys.md:69`, `src/sys/ps4/hle/gnm.lisp`, `src/isa/pm4`)
+- [#1482](https://github.com/scarletnx/xspe/issues/1482) — sys: Storage images in compute (`docs/todo/sys.md:386`)
+- [#1483](https://github.com/scarletnx/xspe/issues/1483) — sys: GDS (`docs/todo/sys.md:387`)
+- [#1484](https://github.com/scarletnx/xspe/issues/1484) — sys: One direct memory mapped at two addresses (`docs/todo/sys.md:389`)
+- [#1485](https://github.com/scarletnx/xspe/issues/1485) — sys: PCMPESTRI/M with VEX.W1 read RAX and RDX like REX.W (`docs/todo/sys.md:391`)
+- [#1486](https://github.com/scarletnx/xspe/issues/1486) — sys: wattOS stops at Linux's `timer_irq_works` (`docs/todo/sys.md:496`)
+- [#1487](https://github.com/scarletnx/xspe/issues/1487) — sys: Visopsys 0.92 (`docs/todo/sys.md:500`)
+- [#1488](https://github.com/scarletnx/xspe/issues/1488) — sys: Not done (`docs/todo/sys.md:503`)
+- [#1489](https://github.com/scarletnx/xspe/issues/1489) — sys: Unverified (`docs/todo/sys.md:506`)
+- [#1490](https://github.com/scarletnx/xspe/issues/1490) — tools: The unix resolute does not compile under gcc 14.2 (Debian 13) with `-Werror` (`docs/todo/tools.md:30`)
+- [#1491](https://github.com/scarletnx/xspe/issues/1491) — tools: No warnings (`docs/todo/tools.md:46`)

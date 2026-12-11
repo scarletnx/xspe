@@ -8,33 +8,33 @@ Back to [docs/todo.md](../todo.md).
 
 Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match. Open:
 
-1. **Register spilling, then ASTC.** The three ASTC decoders run out of registers. Proposed design: spill
+1. **Register spilling, then ASTC.** ([#1439](https://github.com/scarletnx/xspe/issues/1439)) The three ASTC decoders run out of registers. Proposed design: spill
    everywhere (store after the definition, reload at each use), victims with the furthest last use, retry on each
    refusal; θ/γ values that share registers excluded. **Target: open question for the user.** The user chose
    linear scratch first, hardware scratch once measured; the linear frame lacks a per-thread index on 2-D
    dispatch and needs new data-port messages, while Mesa's hardware scratch (MEDIA_VFE_STATE per-thread scratch,
    scratch block messages) is simpler to emit. Proposal: ask whether to go straight to hardware scratch.
-2. **grv to SPIR-V and the reference test.** A full grv → SPIR-V back end (all kinds, γ/θ as structured
+2. **grv to SPIR-V and the reference test.** ([#1440](https://github.com/scarletnx/xspe/issues/1440)) A full grv → SPIR-V back end (all kinds, γ/θ as structured
    control flow, memory, images, atomics, barriers, codec-call frames), texdec.lisp moved into tests/ as the
    reference, and the metrics test (exact diffs, max abs diff, PSNR, SSIM or ΔE) on lavapipe and i915. About
    1.5-2.5k lines.
-3. **Transcendentals in exact builds** are refused, since core's fex2/flg2/fsin/fcos come from the host libm and
+3. **Transcendentals in exact builds** ([#1441](https://github.com/scarletnx/xspe/issues/1441)) are refused, since core's fex2/flg2/fsin/fcos come from the host libm and
    are not correctly rounded. Proposal: make core's versions correctly rounded (src/core/fwide.lisp is close),
    then derive exact sequences.
-4. **fsqrt/frsq in exact builds** are refused. Proposal: an integer square-root expansion like fdiv's (about
+4. **fsqrt/frsq in exact builds** ([#1442](https://github.com/scarletnx/xspe/issues/1442)) are refused. Proposal: an integer square-root expansion like fdiv's (about
    100 instructions).
-5. **NaN canonicalization** costs 2 instructions per float op, also in unsafe builds. Proposal: let
+5. **NaN canonicalization** ([#1443](https://github.com/scarletnx/xspe/issues/1443)) costs 2 instructions per float op, also in unsafe builds. Proposal: let
    XSPE_FLOAT_MODEL=unsafe drop it (any NaN payload), keep it in exact builds. The unsafe model is not yet
    built or measured on the device.
 6. **`*grv-kind-expand*` is global per kit,** so i915's expansions also apply to other back ends' graphs in
    the same kit (correct, maybe slower). Proposal: a per-back-end table later.
-7. **The plan for transcoding** (ASTC ↔ BC as a solver problem) is in docs/transcode.md, not started.
+7. **The plan for transcoding** ([#1444](https://github.com/scarletnx/xspe/issues/1444)) (ASTC ↔ BC as a solver problem) is in docs/transcode.md, not started.
 
 ## Windows and present
 
 [docs/window.md](../window.md). From the multiplexer, DOS VBE and win_raw work.
 
-1. **The direct present (no copy under MAILBOX and IMMEDIATE) is no faster on either driver.** Lavapipe on Xvfb:
+1. **The direct present (no copy under MAILBOX and IMMEDIATE) is no faster on either driver.** ([#1445](https://github.com/scarletnx/xspe/issues/1445)) Lavapipe on Xvfb:
    21-46 ms frame end to present return, against 6-23 ms copied. ANV through a headless surface (no DRI3 on
    Xvfb): MAILBOX direct 0.5-1.0 ms average and 36 skipped frames in 600 (the acquire with timeout 0 finds no
    free image), FIFO copied 0.2-0.8 ms with none skipped; the headless surface offers no IMMEDIATE, so that run
@@ -42,15 +42,15 @@ Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match.
    every mode, the direct path removed or behind a build constant off by default (the agent's choice);
    (b) keep the direct path with an acquire that waits up to one refresh (not measured); (c) make copy against
    direct a priced choice of the present command ISA per device, the measurements its first prices (proposed).
-2. **The display size on X11.** X11 reports it as unknown, so X11 runs pick the native layout, and winx11.c puts
+2. **The display size on X11.** ([#1446](https://github.com/scarletnx/xspe/issues/1446)) X11 reports it as unknown, so X11 runs pick the native layout, and winx11.c puts
    the second window right of the first. Proposal: set the display size from RandR and call `win_place`, as
    winsdl.c and winwin.c do.
-3. **DOS VBE.** (a) The 4F07h flip at vertical retrace against tearing (needs a second page): when a game shows
+3. **DOS VBE.** ([#1447](https://github.com/scarletnx/xspe/issues/1447)) (a) The 4F07h flip at vertical retrace against tearing (needs a second page): when a game shows
    tearing. (b) Read the mode's 15/16-bpp field positions instead of assuming them: small, do it now.
-4. **Banked VBE 1.2** (for example the GD5430). Proposal: leave it out; a run on such a card says once that the
+4. **Banked VBE 1.2** ([#1448](https://github.com/scarletnx/xspe/issues/1448)) (for example the GD5430). Proposal: leave it out; a run on such a card says once that the
    picture is not shown.
-5. **Gamepads on Windows.** Proposal: XInput, not raw HID reports.
-6. **`KIT_VK_GPU`.** The user asked for it; the agent kept the documented `KIT_VK_DEVICE` (docs/run.md)
+5. **Gamepads on Windows.** ([#1449](https://github.com/scarletnx/xspe/issues/1449)) Proposal: XInput, not raw HID reports.
+6. **`KIT_VK_GPU`.** ([#1450](https://github.com/scarletnx/xspe/issues/1450)) The user asked for it; the agent kept the documented `KIT_VK_DEVICE` (docs/run.md)
    instead. Ask the user: (a) add `KIT_VK_GPU` as an alias of `KIT_VK_DEVICE`, (b) rename to `KIT_VK_GPU`,
    (c) keep `KIT_VK_DEVICE` only.
 
@@ -58,7 +58,7 @@ Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match.
 
 Build models (`docs/build-models.md`). Branch `dynbuild`, worktree `~/lisp-ps3-dyn`.
 
-1. **Finish the native-format pick in spec and profile builds** (commit "vk: WIP the native-format pick in spec
+1. **Finish the native-format pick in spec and profile builds** ([#1451](https://github.com/scarletnx/xspe/issues/1451)) (commit "vk: WIP the native-format pick in spec
    and profile builds too"). Why: the user's rule is to always prefer the device's native formats, and the user
    chose a run-time pick for the baseline builds too. A device build stays check-free.
    - Done: both plans are compiled in every build whose format table is the spec's, `KIT_VK_FORMAT_PICK` is in
@@ -91,13 +91,13 @@ Build models (`docs/build-models.md`). Branch `dynbuild`, worktree `~/lisp-ps3-d
      GPU 0, the Intel iGPU, whatever `XSPE_VK_GPU` says.
    - Then update `docs/build-models.md` ("Formats: the device's native format first"): spec and profile builds
      pick at run time too, and only a device build checks nothing.
-2. **ETC has no native host-sampling plan.** Software and GPU ETC2/EAC decode landed (`src/core/etc.lisp`, `a6afe4726`),
+2. **ETC has no native host-sampling plan.** ([#1452](https://github.com/scarletnx/xspe/issues/1452)) Software and GPU ETC2/EAC decode landed (`src/core/etc.lisp`, `a6afe4726`),
    but `vk-format-codec` (`src/isa/vk/format.lisp`) still takes BC and ASTC LDR only, so ETC1/ETC2 guests are
    always decoded. Add ETC2 as a host codec (ETC1 data is valid ETC2 RGB8), with the same optional-format pick.
-3. **Metal has no dynamic form.** Baselines and dynamic builds take the spec tables (apple7).
-4. **The mobile and Apple generic GPU cost models have one member each** (`vkmobile` = Mali-G715, `applegpu` =
+3. **Metal has no dynamic form.** ([#1453](https://github.com/scarletnx/xspe/issues/1453)) Baselines and dynamic builds take the spec tables (apple7).
+4. **The mobile and Apple generic GPU cost models have one member each** ([#1454](https://github.com/scarletnx/xspe/issues/1454)) (`vkmobile` = Mali-G715, `applegpu` =
    M5). Measure an Adreno and an older Apple GPU through ucas, then run `tools/costmean/costmean.py`.
-5. **The run-time floor refusal is untested.** No conforming device here is below the floor. A test could build a
+5. **The run-time floor refusal is untested.** ([#1455](https://github.com/scarletnx/xspe/issues/1455)) No conforming device here is below the floor. A test could build a
    dynamic present with a raised floor (a test-only `vklimits.h`) and check the refusal message.
 
 ## Open GitHub issues
@@ -123,5 +123,12 @@ Build models (`docs/build-models.md`). Branch `dynbuild`, worktree `~/lisp-ps3-d
 - [#848](https://github.com/scarletnx/xspe/issues/848) — vk: a SPIR-V instruction the driver table turns off has no other covering (`tools/ctil/resolute/vulkan/bans.h`)
 - [#876](https://github.com/scarletnx/xspe/issues/876) — rdna: a KIT_AMDGPU_DEVICE that does not open, or is not amdgpu's, falls back to the search unsaid (`src/isa/rdna/kmd.lisp`, `tools/ctil/resolute/amdgpu/amdgpu.c`, `tests/isa/rdna/kmd.lisp`)
 - [#1022](https://github.com/scarletnx/xspe/issues/1022) — adreno: the raw present writer on KGSL, UBWC scanout buffers (`src/isa/adreno/ubwc.lisp`, `tests/isa/adreno/ahbprobe.c`)
-- [#1036](https://github.com/scarletnx/xspe/issues/1036) — tests/isa/i915: i915_pack_* fail on Linux, Mesa's u_endian.h needs HAVE_ENDIAN_H (`tests/isa/i915`, `tests/isa/i915/packjudge.cmake`)
 - [#1066](https://github.com/scarletnx/xspe/issues/1066) — present: UMA GPUs (integrated, Adreno, Mali, Apple) take guest memory through copies (`src/present/input.lisp`, `tools/ctil/resolute/vulkan/present.c`, `docs/refs.md`)
+- [#1307](https://github.com/scarletnx/xspe/issues/1307) — gpu: The direct present (no copy under MAILBOX and IMMEDIATE) is no faster on either driver (`docs/todo/gpu.md:37`)
+- [#1315](https://github.com/scarletnx/xspe/issues/1315) — gpu: Metal has no dynamic form (`docs/todo/gpu.md:97`)
+- [#1320](https://github.com/scarletnx/xspe/issues/1320) — host: A device without present_wait (`docs/todo/host.md:16`)
+- [#1332](https://github.com/scarletnx/xspe/issues/1332) — host: JPEG on i915 MFX (`docs/todo/host.md:51`, `docs/media.md`)
+- [#1445](https://github.com/scarletnx/xspe/issues/1445) — gpu: The direct present (no copy under MAILBOX and IMMEDIATE) is no faster on either driver (`docs/todo/gpu.md:37`)
+- [#1453](https://github.com/scarletnx/xspe/issues/1453) — gpu: Metal has no dynamic form (`docs/todo/gpu.md:97`)
+- [#1458](https://github.com/scarletnx/xspe/issues/1458) — host: A device without present_wait (`docs/todo/host.md:16`)
+- [#1470](https://github.com/scarletnx/xspe/issues/1470) — host: JPEG on i915 MFX (`docs/todo/host.md:51`, `docs/media.md`)

@@ -8,17 +8,17 @@ Back to [docs/todo.md](../todo.md).
 
 [src/isa/hexagon/README.md](../../src/isa/hexagon/README.md). Open decisions after V79's extended qfloat and FP8.
 
-1. **A standing v79 test build.** `cdsp_qfx` exists only in a build whose model is v79, and it needs llvm-mc 23.
+1. **A standing v79 test build.** ([#1374](https://github.com/scarletnx/xspe/issues/1374)) `cdsp_qfx` exists only in a build whose model is v79, and it needs llvm-mc 23.
    Such a build was made with `-DXSPE_HEXAGON_MODELS=v79 -DXSPE_ENABLE_TESTING=ON -DXSPE_MEDIA_HOST=none`.
    In it, `cdsp_hvx`, `cdsp_qf`, `cdsp_sg` and `cdsp_fplib` are left out. Proposal: keep it as the standing v79
    test build.
-2. **V81: described, not tested.** vconv_bf_qf32, vconv_qf16_f8, vconv_f8_qf16 and the DAZ read of subnormals
+2. **V81: described, not tested.** ([#1375](https://github.com/scarletnx/xspe/issues/1375)) vconv_bf_qf32, vconv_qf16_f8, vconv_f8_qf16 and the DAZ read of subnormals
    come from QEMU. Proposal: add a v81 build and run qfxgen with `-cpu v81`; otherwise make them refuse at v81
    until they are tested.
-3. **vilog2 on qf16.** QEMU passes the element sign-extended, so a negative NaN or infinity pattern gives an
+3. **vilog2 on qf16.** ([#1376](https://github.com/scarletnx/xspe/issues/1376)) QEMU passes the element sign-extended, so a negative NaN or infinity pattern gives an
    exponent and not the code. xspe follows QEMU and marks it as QEMU's rule. Proposal: keep it until the PRM or
    hardware says otherwise.
-4. **The extension bits are 0 at reset.** QEMU's reset value cannot be seen, because a write always sets the bits
+4. **The extension bits are 0 at reset.** ([#1377](https://github.com/scarletnx/xspe/issues/1377)) QEMU's reset value cannot be seen, because a write always sets the bits
    before a read. Proposal: keep it.
 
 ## Xtensa
@@ -28,50 +28,50 @@ the work that is not done, and the decisions that the maintainer must make.
 
 Open decisions (the current choice is the first option):
 
-1. **The default configuration.** (a) `de233` (QEMU's de233_fpu, LX7, every option described here) (b) `kc705be`
+1. **The default configuration.** ([#1378](https://github.com/scarletnx/xspe/issues/1378)) (a) `de233` (QEMU's de233_fpu, LX7, every option described here) (b) `kc705be`
    (c) `lx106` (the ESP8266) (d) the configuration of the first machine that uses Xtensa.
-2. **The default byte order.** (a) little-endian (b) big-endian. `kc705be` is the big-endian test.
-3. **The form of the register window.** (a) a view of 16 registers and a copy at each rotation, as IA-64 and QEMU
+2. **The default byte order.** ([#1379](https://github.com/scarletnx/xspe/issues/1379)) (a) little-endian (b) big-endian. `kc705be` is the big-endian test.
+3. **The form of the register window.** ([#1380](https://github.com/scarletnx/xspe/issues/1380)) (a) a view of 16 registers and a copy at each rotation, as IA-64 and QEMU
    do (b) a physical file indexed through WindowBase in each access (c) a core form `defregs :window` that the
    matcher knows.
-4. **The encodings.** (a) written by hand in the manual's formats, checked by llvm-mc (b) a generator
+4. **The encodings.** ([#1381](https://github.com/scarletnx/xspe/issues/1381)) (a) written by hand in the manual's formats, checked by llvm-mc (b) a generator
    `tools/xtgen` from a configuration's `xtensa-modules.c.inc` (MIT, in QEMU) or binutils' `xtensa-modules.c`,
    with a `_regen` test.
-5. **The loop-back's `taken` flag.** (a) a scratch register of the state (b) a field of core's `defcontrol`.
-6. **ENTRY and RETW in the undefined cases.** (a) an illegal instruction exception, as QEMU does (b)
+5. **The loop-back's `taken` flag.** ([#1382](https://github.com/scarletnx/xspe/issues/1382)) (a) a scratch register of the state (b) a field of core's `defcontrol`.
+6. **ENTRY and RETW in the undefined cases.** ([#1383](https://github.com/scarletnx/xspe/issues/1383)) (a) an illegal instruction exception, as QEMU does (b)
    `undefined`.
 
 Work not done:
 
-- **The QEMU run as a test.** The program's registers were compared with qemu-xtensa and qemu-xtensaeb by hand. Add
+- **The QEMU run as a test.** ([#1384](https://github.com/scarletnx/xspe/issues/1384)) The program's registers were compared with qemu-xtensa and qemu-xtensaeb by hand. Add
   a `qemuref.py` and a committed reference, as Hexagon has.
-- **Not checked by an assembler:** SSA8B, L32AI and S32RI (llvm-mc-22 has none of them), and every big-endian
+- **Not checked by an assembler:** ([#1385](https://github.com/scarletnx/xspe/issues/1385)) SSA8B, L32AI and S32RI (llvm-mc-22 has none of them), and every big-endian
   encoding (llvm-mc-22 has no big-endian Xtensa; the program agrees with qemu-xtensaeb).
 
-- **Not described:** SIMCALL, FLIX, ATOMCTL, the MPU, the region protection.
-- **Not tested:** the interrupts (levels, NMI, WAITI), RFI, RFWO and RFWU in a window handler, MAC16's semantics,
+- **Not described:** ([#1386](https://github.com/scarletnx/xspe/issues/1386)) SIMCALL, FLIX, ATOMCTL, the MPU, the region protection.
+- **Not tested:** ([#1387](https://github.com/scarletnx/xspe/issues/1387)) the interrupts (levels, NMI, WAITI), RFI, RFWO and RFWU in a window handler, MAC16's semantics,
   the Boolean Option's semantics, double exceptions.
-- **SBCL and ECL** are not on the machine where the description was written: the ECL oracle has not run.
+- **SBCL and ECL** ([#1388](https://github.com/scarletnx/xspe/issues/1388)) are not on the machine where the description was written: the ECL oracle has not run.
 
 ## CDC
 
 The 6600 deadstarts KRONOS 2.1 to ENTER DATE / ENTER TIME; the Cyber 175 reaches "NOW LOADING THE NOS SOFTWARE
 SYSTEM"; the Cyber 18 runs core images with its teletypewriter.
 
-1. **The 885-42 and 844 disks** (DtCyber's dd8xx.c as the cross-check), so KRONOS and NOS load past their
+1. **The 885-42 and 844 disks** ([#1389](https://github.com/scarletnx/xspe/issues/1389)) (DtCyber's dd8xx.c as the cross-check), so KRONOS and NOS load past their
    prompts; then the Cyber 175's ESM.
-2. **MSOS on the Cyber 18** needs a disk controller first.
-3. **Cyber 18 host tiles:** the enhanced instructions name their register by Rb, so none is a tile yet;
+2. **MSOS on the Cyber 18** ([#1390](https://github.com/scarletnx/xspe/issues/1390)) needs a disk controller first.
+3. **Cyber 18 host tiles:** ([#1391](https://github.com/scarletnx/xspe/issues/1391)) the enhanced instructions name their register by Rb, so none is a tile yet;
    tiles under an assumed Rb.
-4. **The Cyber 18's 65K mode and paging,** and SIO, SPS, DMI and EMS (refused today).
-5. **Unverified, marked in the source:** pp6000's EXN/MXN/MAN (CEJ/MEJ option, not checked against the 6000
+4. **The Cyber 18's 65K mode and paging,** ([#1392](https://github.com/scarletnx/xspe/issues/1392)) and SIO, SPS, DMI and EMS (refused today).
+5. **Unverified, marked in the source:** ([#1393](https://github.com/scarletnx/xspe/issues/1393)) pp6000's EXN/MXN/MAN (CEJ/MEJ option, not checked against the 6000
    hardware reference); the Cyber 18's Reject for an absent device, DVI's remainder sign, the LRG/SRG table order
    and overflow bit, ECC's status, and its basic-set times (the 1700's are used).
-6. **The KRONOS and NOS tests** (`cdc6600_kronos`, `cy175_nos`) need a tape path and have not run under ctest.
+6. **The KRONOS and NOS tests** ([#1394](https://github.com/scarletnx/xspe/issues/1394)) (`cdc6600_kronos`, `cy175_nos`) need a tape path and have not run under ctest.
 
 ## Older open questions
 
-1. **subleq.** The default variant (sq32), end of input as -1, and the stats golden file: confirm or change.
+1. **subleq.** ([#1395](https://github.com/scarletnx/xspe/issues/1395)) The default variant (sq32), end of input as -1, and the stats golden file: confirm or change.
 
 ## Open GitHub issues
 

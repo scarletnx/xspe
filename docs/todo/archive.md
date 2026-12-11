@@ -5,8 +5,12 @@ Back to [docs/todo.md](../todo.md).
 
 Compact one-line record of closed and not-planned issues kept separate from the active area files.
 
+- [#1348](https://github.com/scarletnx/xspe/issues/1348) — sys: The AnyPS5 commit pinned in docs/refs.md (closed)
 - [#1053](https://github.com/scarletnx/xspe/issues/1053) — PS2 GS: the primitives gsvk hands to the reference rasterizer, from the census of 45 discs (closed)
+- [#1036](https://github.com/scarletnx/xspe/issues/1036) — tests/isa/i915: i915_pack_* fail on Linux, Mesa's u_endian.h needs HAVE_ENDIAN_H (closed)
+- [#1028](https://github.com/scarletnx/xspe/issues/1028) — isel_hostisa_media fails on main: grv not loaded, then :cost-by-codec refused (closed)
 - [#989](https://github.com/scarletnx/xspe/issues/989) — tests/audio/oss.c: struct timespec and nanosleep undeclared on glibc under -std=c99 (closed)
+- [#980](https://github.com/scarletnx/xspe/issues/980) — docs_check and kit_help_docs fail on main 611bd9489 (closed)
 - [#969](https://github.com/scarletnx/xspe/issues/969) — kit_options: the nx kit answers a missing image with -8 (no such file in the disc image), the new case wants -1 (closed)
 - [#921](https://github.com/scarletnx/xspe/issues/921) — rec_enc, rec_vmoves and rec_place fail on main: the pinned x86 selection finds no 128-bit moves (closed)
 - [#918](https://github.com/scarletnx/xspe/issues/918) — vk: the driver bans checked at run time against the device in use (closed)
@@ -17,6 +21,7 @@ Compact one-line record of closed and not-planned issues kept separate from the 
 - [#884](https://github.com/scarletnx/xspe/issues/884) — rec: the SPU's fma, fms and fnms are covered and stay interpreted, 118-120 pool reads against 96 (closed)
 - [#883](https://github.com/scarletnx/xspe/issues/883) — isel/x86: isel_immholes skips VPTERNLOGD for orc/nand/nor/eqv after e1f1edfd (:rw copy cost) (closed)
 - [#882](https://github.com/scarletnx/xspe/issues/882) — tests: rec_spuenc's 22-register block cannot see a form without EVEX given xmm16-xmm31 (closed)
+- [#877](https://github.com/scarletnx/xspe/issues/877) — docs/processors.md: md, nes, cbc and q35 have no rows (closed)
 - [#875](https://github.com/scarletnx/xspe/issues/875) — run: an image that does not boot is said as a bare code, without the image or what the code means (closed)
 - [#874](https://github.com/scarletnx/xspe/issues/874) — xcc: build Amberlith for each console without the homebrew SDKs (proposal) (not planned)
 - [#873](https://github.com/scarletnx/xspe/issues/873) — tests: kit_help_docs fails in a default build: --explore is in the shared table, not in --help (closed)
@@ -95,6 +100,7 @@ Compact one-line record of closed and not-planned issues kept separate from the 
 - [#255](https://github.com/scarletnx/xspe/issues/255) — sdmgen: strncasecmp without <strings.h> stops a XSPE_REGEN build (closed)
 - [#239](https://github.com/scarletnx/xspe/issues/239) — ctil: a COND in a LOOP whose every branch returns lowers to 'void rN;' (closed)
 - [#236](https://github.com/scarletnx/xspe/issues/236) — ps2: the IPU is not described: a racing game spins before its intro movie (game-779ca1cc) (closed)
+- [#234](https://github.com/scarletnx/xspe/issues/234) — claude_ste100 fails on main (closed)
 - [#219](https://github.com/scarletnx/xspe/issues/219) — ps2: the SPU2's voices and mix: a racing game stays on its loading screen (game-779ca1cc) (closed)
 - [#211](https://github.com/scarletnx/xspe/issues/211) — kit_spu_options expects --spu-lockstep to boot in a host-threads build (closed)
 - [#203](https://github.com/scarletnx/xspe/issues/203) — cost, isa/mtl, isa/air: Apple Silicon (M5) ucas GPU calibration and cost model port (closed)
@@ -116,5 +122,6 @@ Compact one-line record of closed and not-planned issues kept separate from the 
 - [#127](https://github.com/scarletnx/xspe/issues/127) — ps2: timer 0 moves 274 counts at a time, COP0 Count stays 0, ps2sdk's system time runs 2.5% slow (closed)
 - [#126](https://github.com/scarletnx/xspe/issues/126) — ps3: a 1 ms sys_timer_usleep ends at once by mftb, lv2's clocks 655 ppm off it, vblanks at 60 for 59.94 (closed)
 - [#121](https://github.com/scarletnx/xspe/issues/121) — ps2: fileio's write prints nothing, so a program's stdout never shows (closed)
+- [#105](https://github.com/scarletnx/xspe/issues/105) — ps2: the debug console drops the character that follows a full 255-character line (closed)
 - [#71](https://github.com/scarletnx/xspe/issues/71) — loader: SYS_PROCESS_PARAM's stack size 0x70 is bytes on lv2, not the 1 MiB code (closed)
 - [#55](https://github.com/scarletnx/xspe/issues/55) — ctil: generated C fails GCC 15 and 16 under -Werror (type-limits, missing-braces, sign-compare) (closed)
