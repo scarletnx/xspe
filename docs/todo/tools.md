@@ -58,7 +58,6 @@ See also [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https:/
 - [#234](https://github.com/scarletnx/xspe/issues/234) — claude_ste100 fails on main
 - [#241](https://github.com/scarletnx/xspe/issues/241) — docs_check (docs/texfmt.md's index) and present_picagpu fail on main (`docs/texfmt.md`)
 - [#562](https://github.com/scarletnx/xspe/issues/562) — ctil: emit the sad paths (traps, exceptions, rare write-backs) out of line on its own (`tools/ctil/src/lower.c`)
-- [#587](https://github.com/scarletnx/xspe/issues/587) — tests: lower_sched_weak's output depends on the host threads' timing (one source of three under load) (`tests/sched/hostweak.lisp`)
 - [#747](https://github.com/scarletnx/xspe/issues/747) — ctil: 64% of a run's allocations are 8 bytes or less, against its data-oriented design
 - [#773](https://github.com/scarletnx/xspe/issues/773) — rec_spuenc: ctil hits access violation (0xC0000005) on main (Windows 11 / AVX-512) (`tests/rec/spuenc.lisp`)
 - [#846](https://github.com/scarletnx/xspe/issues/846) — ctil: a worker of rec_a64_x86's a64 plan search died with signal 11 once (`src/core/worker.lisp:94`)

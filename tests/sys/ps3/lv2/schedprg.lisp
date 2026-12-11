@@ -78,13 +78,17 @@
       (li 3 0) ,@(syscall 41)
 
       receiver
-      (lis 30 4) (li 27 0) (li 26 0)
+      (lis 30 4) (li 27 0) (li 26 0) (li 25 3)
       r-loop
-      ;; the timeout, 196608 us: on host threads a loaded machine stretches the 1 ms between two sends
-      (lwz 3 0 30) (li 4 0) (lis 5 3) ,@(syscall 130)
+      ;; wait with no timeout for each of main's three events so host-thread scheduling under load cannot outrun it
+      (lwz 3 0 30) (li 4 0) (li 5 0) ,@(syscall 130)
       (cmpwi 3 0) (bne r-done)
       (add 27 27 5) (add 27 27 6)
-      (cmpwi 4 #x1234) (bne r-loop) (addi 26 26 1) (b r-loop)
+      (cmpwi 4 #x1234) (bne r-next) (addi 26 26 1)
+      r-next
+      (addi 25 25 -1) (cmpwi 25 0) (bne r-loop)
+      ;; all three events arrived; one final receive on the empty queue exercises the timeout (5 ms)
+      (lwz 3 0 30) (li 4 0) (li 5 5000) ,@(syscall 130)
       r-done
       (stw 3 #x48 30) (stw 26 #x4C 30)
       (mr 3 27) ,@(hcall "sys_ppu_thread_exit")
