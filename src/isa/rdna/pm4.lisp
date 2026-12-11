@@ -31,7 +31,15 @@
 (defconstant +pm4-write-data+ #x37)
 (defconstant +pm4-event-write+ #x46)
 (defconstant +pm4-release-mem+ #x49)
+(defconstant +pm4-acquire-mem+ #x58)
 (defconstant +pm4-set-sh-reg+ #x76)
+
+;; GFX10 GCR_CNTL cache coherency bits (Mesa src/amd/registers/pkt3.json GCR_CNTL):
+;;   GLI_INV [1:0]=1 (I$), GLK_INV [7] (sL0 K$), GLV_INV [8] (vL0 V$), GL1_INV [9] (GL1$),
+;;   GL2_INV [14] (L2 inv), GL2_WB [15] (L2 writeback).
+(defconstant +gcr-gl0-gl1-inv+ #x00000380)
+(defconstant +gcr-gl2-wb-inv+  #x0000C380)
+(defconstant +gcr-all-inv+     #x0000C381)
 
 ;; GFX10 SH register offsets (relative to SH_REG_BASE = 0x2C00 dwords)
 (defconstant +sh-compute-start-x+ #x204)
@@ -113,6 +121,20 @@
   (rdna-ib-emit ib +gfx10-event-cs-partial-flush+)
   nil)
 
+(defun rdna-ib-acquire-mem (ib gcr-cntl)
+  "GFX10 compute-ring PKT3_ACQUIRE_MEM (7 body dwords): flush/invalidate caches per GCR-CNTL
+   (Mesa src/amd/common/ac_cmdbuf_cp.c ac_emit_cp_acquire_mem)"
+  (declare (type rdna-ib ib) (type u32 gcr-cntl))
+  (rdna-ib-emit ib (rdna-pm4-hdr +pm4-acquire-mem+ 7))
+  (rdna-ib-emit ib 0)            ; engine_flag = 0 on compute ring
+  (rdna-ib-emit ib #xFFFFFFFF)   ; CP_COHER_SIZE
+  (rdna-ib-emit ib #x000000FF)   ; CP_COHER_SIZE_HI
+  (rdna-ib-emit ib 0)            ; CP_COHER_BASE
+  (rdna-ib-emit ib 0)            ; CP_COHER_BASE_HI
+  (rdna-ib-emit ib #x0000000A)   ; POLL_INTERVAL
+  (rdna-ib-emit ib gcr-cntl)     ; GCR_CNTL
+  nil)
+
 (defun rdna-ib-release-ts (ib dst-va)
   "PKT3_RELEASE_MEM on GFX10: EOP timestamp (64-bit GPU clock counter) written to DST-VA.
    EVENT_TYPE = BOTTOM_OF_PIPE_TS (40), EVENT_INDEX = 5 (EOP), DATA_SEL = 3 (GPU clock)."
@@ -169,4 +191,33 @@
     (rdna-ib-emit ib 1)
     (rdna-ib-emit ib +gfx10-dispatch-w32+)
     (rdna-ib-cs-flush ib))
+  nil)
+
+(defun rdna-ib-dispatch-w32-2d (ib shader-va kernarg-va vgprs gx gy local-x float-mode gcr-cntl)
+  "emit GFX10 2D wave32 compute dispatch (grvrdna.lisp ABI: s[0:1] = KERNARG-VA, s2 = wg_x, s3 = wg_y,
+   v0 = thread_id_x, LOCAL-X threads per workgroup, GX x GY x 1 groups), followed by CS_PARTIAL_FLUSH
+   and PKT3_ACQUIRE_MEM when GCR-CNTL /= 0"
+  (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs gx gy local-x float-mode gcr-cntl))
+  (let* ((gran (if (> vgprs 0) (floor (- vgprs 1) 8) 0))
+         ;; COMPUTE_PGM_RSRC1: FLOAT_MODE, DX10_CLAMP, IEEE_MODE, WGP_MODE, MEM_ORDERED, FWD_PROGRESS
+         (rsrc1 (logior #xE0A00000 (ash (ldb (byte 8 0) float-mode) 12) (ldb (byte 6 0) gran)))
+         ;; COMPUTE_PGM_RSRC2: USER_SGPR_COUNT=2 (bits 5:1), ENABLE_SGPR_WORKGROUP_ID_X (7) | Y (8)
+         (rsrc2 #x00000184))
+    (declare (type u32 gran rsrc1 rsrc2))
+    (rdna-ib-set-sh2 ib +sh-compute-pgm-lo+ (ldb (byte 32 8) shader-va) (ldb (byte 24 40) shader-va))
+    (rdna-ib-set-sh2 ib +sh-compute-pgm-rsrc1+ rsrc1 rsrc2)
+    (rdna-ib-set-sh1 ib +sh-compute-pgm-rsrc3+ 0)
+    (rdna-ib-set-sh1 ib +sh-compute-resource-limits+ 0)
+    (rdna-ib-set-sh1 ib +sh-compute-tmpring-size+ 0)
+    (rdna-ib-set-sh3 ib +sh-compute-start-x+ 0 0 0)
+    (rdna-ib-set-sh3 ib +sh-compute-num-thread-x+ local-x 1 1)
+    (rdna-ib-set-sh2 ib +sh-compute-user-data-0+ (ldb (byte 32 0) kernarg-va) (ldb (byte 32 32) kernarg-va))
+    (rdna-ib-emit ib (rdna-pm4-hdr +pm4-dispatch-direct+ 4))
+    (rdna-ib-emit ib gx)
+    (rdna-ib-emit ib gy)
+    (rdna-ib-emit ib 1)
+    (rdna-ib-emit ib +gfx10-dispatch-w32+)
+    (rdna-ib-cs-flush ib)
+    (when (/= gcr-cntl 0)
+      (rdna-ib-acquire-mem ib gcr-cntl)))
   nil)

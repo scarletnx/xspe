@@ -228,4 +228,24 @@ if(EXISTS ${rdna_grvplans})
     set_tests_properties(isel_grvrdna_llvm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # All 9 PS2 GS shaders (guest-gs.lisp -> sxgrv.lisp -> grvrdna.lisp) executed on rdnaexec.lisp against CPU GS
     xspe_eval_test(grvrdna_exec ${rdna_grv_gs} ${rdna_t}/grvgs.lisp)
+    # Step 5: amdgpu compute rasterizer (src/present/amraster.lisp) against reference kernel + PM4 IB execution on rdnaexec.lisp
+    set(rdna_am_raster ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp)
+    xspe_eval_test(am_raster_trace ${rdna_am_raster} ${rdna_t}/amraster.lisp)
+    # C99 lowering check of amframe.lisp + amraster.lisp + grvrdna.lisp (compiles with amdgpu + screen resolutes)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c --prefix ${XSPE_PREFIX} -R unix,amdgpu,screen
+            ${rdna_am_raster} ${rdna_t}/amrasterlow.lisp
+        DEPENDS ctil ${rdna_am_raster} ${rdna_t}/amrasterlow.lisp
+        COMMENT "the amdgpu rasterizer's lowered C99")
+    add_executable(am_raster_dev EXCLUDE_FROM_ALL ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c
+        ${rdna_rt}/unix/unix.c ${rdna_rt}/unix/media.c ${rdna_rt}/unix/oss.c
+        ${rdna_rt}/amdgpu/amdgpu.c ${rdna_rt}/screen/screen.c)
+    target_include_directories(am_raster_dev PRIVATE ${rdna_rt}/common ${rdna_rt}/unix ${rdna_rt}/amdgpu ${rdna_rt}/screen)
+    target_compile_definitions(am_raster_dev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
+    target_compile_options(am_raster_dev PRIVATE -w)
+    target_link_libraries(am_raster_dev PRIVATE m pthread)
 endif()
