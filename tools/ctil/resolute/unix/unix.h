@@ -184,6 +184,7 @@ uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);
 uint32_t CTIL_N(host_mem_base)(void);
 uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu);
 uint32_t CTIL_N(host_code_run_rsp)(uint32_t entry, void *cpu);
+uint32_t CTIL_N(host_code_run_vu)(uint32_t entry, void *cpu);
 /* a grv graph's AVX2 kernel (src/isel/grvx64.lisp): committed under the translation lock, called on a frame */
 uint32_t CTIL_N(host_code_commit_grv)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_run_grv)(uint32_t entry, uint32_t *frame, const uint32_t *banks, uint32_t resume);

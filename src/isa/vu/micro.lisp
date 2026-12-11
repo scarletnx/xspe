@@ -427,7 +427,12 @@
 (deflower mfp "1000000 dest:4 ft:5 ..... 11001 111100" (:asm "mfp" dest ft) (vu-lanes ft (reg p)))
 (deflower xtop "1000000 .... it:5 ..... 11010 111100" (:asm "xtop" it) (set-vi it (vu-xtop cpu 0)))
 (deflower xitop "1000000 .... it:5 ..... 11010 111101" (:asm "xitop" it) (set-vi it (vu-xtop cpu 1)))
-(deflower xgkick "1000000 .... ..... is:5 11011 111100" (:asm "xgkick" is) (vu-xgkick cpu (vi is)))
+;; XGKICK sends nothing while *VU-KICK-QUIET* is 1: a recompiler's check runs a block's pairs a second time
+;; (src/rec/ps2x86.lisp), and the packet went once
+(declaim (type (unsigned-byte 8) *vu-kick-quiet*))
+(defparameter *vu-kick-quiet* 0)
+(deflower xgkick "1000000 .... ..... is:5 11011 111100" (:asm "xgkick" is)
+  (when (= *vu-kick-quiet* 0) (vu-xgkick cpu (vi is))))
 ;; EFU (VU1): P <- a function of fs, in IEEE single (the primitives, to nearest
 ;; even) on the registers' bits: the EFU's own approximations and its EE
 ;; rules (no infinities, truncation) are not modelled yet [VUUM] "EFU"
@@ -677,6 +682,55 @@
           (vu-dc-misses cpu) (wrap 64 (+ (vu-dc-misses cpu) 1)))
     ix))
 
+;; A pair's timing (the pipeline's header), in two halves around its upper and lower: the interpreter's VU-STEP
+;; and the recompiler's blocks (src/rec/ps2x86.lisp) both run them, the stalls word S of the pair known.
+(defmacro vu-pair-issue (s)
+  "the pair of stalls word S issues: at the cycle after the last pair's, or later when it waits; the flags it
+   reads, Q landed, the branch rule's window, the cycle and stalls counted; npc's step begun"
+  `(let* ((cyc (vu-cycle cpu))
+          ;; the pair issues at NOW, the cycle after the last pair's unless it waits (the pipeline's header)
+          (now (vu-pair-ready cpu ,s cyc))
+          (gone (+ (- now cyc) 1)))
+     (declare (type (unsigned-byte 64) cyc now gone))
+     ;; the flags ring holds the flags after each cycle, at its cycle's slot (mod 4): the cycles it waited
+     ;; get the last pair's; this pair reads those of 4 cycles before
+     (let ((c (if (> (- now cyc) 4) (- now 4) cyc)))
+       (declare (type (unsigned-byte 64) c))
+       (loop while (< c now) do
+         (setf (aref (vu-mac-hist cpu) (logand c 3)) (vu-mac cpu) (aref (vu-status-hist cpu) (logand c 3)) (vu-status cpu)
+               (aref (vu-clip-hist cpu) (logand c 3)) (vu-clip cpu))
+         (setq c (+ c 1))))
+     (let ((k (logand now 3)))
+       (setf (vu-mac-seen cpu) (aref (vu-mac-hist cpu) k) (vu-status-seen cpu) (aref (vu-status-hist cpu) k)
+             (vu-clip-seen cpu) (aref (vu-clip-hist cpu) k)))
+     ;; FDIV's result if its cycles have gone by; the branch rule's window less the cycles since the last pair
+     (when (and (= (vu-q-pending cpu) 1) (>= now (vu-q-ready cpu)))
+       (setf (vu-q cpu) (vu-q-next cpu) (vu-q-pending cpu) 0))
+     (setf (vu-vi-bk-left cpu) (if (> gone (vu-vi-bk-left cpu)) 0 (- (vu-vi-bk-left cpu) gone))
+           (vu-stalls cpu) (wrap 64 (+ (vu-stalls cpu) (- now cyc))) (vu-cycle cpu) now)
+     (with-isa (vu) (step-begin))
+     nil))
+
+(defmacro vu-pair-retire (s upper)
+  "after the pair of stalls word S (UPPER its upper word) ran: this cycle's flags, its FMAC results readable 4
+   cycles on, the next pair a cycle later at least, the pair counted; E: the next pair is the last; tpc and npc
+   moved on -> 1 when the program has ended (the pair after one with E has run)"
+  `(let ((now (vu-cycle cpu)) (end 0))
+     (declare (type (unsigned-byte 64) now) (type (unsigned-byte 8) end))
+     (let ((k (logand now 3)))
+       (setf (aref (vu-mac-hist cpu) k) (vu-mac cpu) (aref (vu-status-hist cpu) k) (vu-status cpu)
+             (aref (vu-clip-hist cpu) k) (vu-clip cpu)))
+     (vu-pair-written cpu ,s (+ now 4))
+     (setf (vu-cycle cpu) (+ now 1))
+     (setf (vu-steps cpu) (wrap 64 (+ (vu-steps cpu) 1)))
+     ;; E: the next pair is the last; a branch taken here jumps after the next pair
+     (when (= (vu-running cpu) 2) (setq end 1))
+     (when (logbitp 30 ,upper) (setf (vu-running cpu) 2))
+     (with-isa (vu) (step-end))
+     (setf (vu-tpc cpu) (logand (vu-tpc cpu) (vu-micro-mask cpu)))
+     (when (= end 1) (setf (vu-running cpu) 0))
+     end))
+
 (defun vu-step (cpu)
   "the pair at TPC -> 1 when the program has ended (the pair after one with E has run)"
   (declare (type vu cpu))
@@ -688,30 +742,9 @@
          (w (logior lower (ash upper 32)))
          (ix (let ((e (aref (vu-dc-ix cpu) k)))
                (if (and (logbitp 16 e) (= (aref (vu-dc-words cpu) k) w)) e (vu-decode-pair cpu k w))))
-         (s (aref (vu-dc-stalls cpu) k))
-         (cyc (vu-cycle cpu))
-         ;; the pair issues at NOW, the cycle after the last pair's unless it waits (the pipeline's header)
-         (now (vu-pair-ready cpu s cyc))
-         (gone (+ (- now cyc) 1))
-         (end 0))
-    (declare (type (unsigned-byte 64) cyc now gone w s) (type (unsigned-byte 32) k ix))
-    ;; the flags ring holds the flags after each cycle, at its cycle's slot (mod 4): the cycles it waited
-    ;; get the last pair's; this pair reads those of 4 cycles before
-    (let ((c (if (> (- now cyc) 4) (- now 4) cyc)))
-      (declare (type (unsigned-byte 64) c))
-      (loop while (< c now) do
-        (setf (aref (vu-mac-hist cpu) (logand c 3)) (vu-mac cpu) (aref (vu-status-hist cpu) (logand c 3)) (vu-status cpu)
-              (aref (vu-clip-hist cpu) (logand c 3)) (vu-clip cpu))
-        (setq c (+ c 1))))
-    (let ((k (logand now 3)))
-      (setf (vu-mac-seen cpu) (aref (vu-mac-hist cpu) k) (vu-status-seen cpu) (aref (vu-status-hist cpu) k)
-            (vu-clip-seen cpu) (aref (vu-clip-hist cpu) k)))
-    ;; FDIV's result if its cycles have gone by; the branch rule's window less the cycles since the last pair
-    (when (and (= (vu-q-pending cpu) 1) (>= now (vu-q-ready cpu)))
-      (setf (vu-q cpu) (vu-q-next cpu) (vu-q-pending cpu) 0))
-    (setf (vu-vi-bk-left cpu) (if (> gone (vu-vi-bk-left cpu)) 0 (- (vu-vi-bk-left cpu) gone))
-          (vu-stalls cpu) (wrap 64 (+ (vu-stalls cpu) (- now cyc))) (vu-cycle cpu) now)
-    (with-isa (vu) (step-begin))
+         (s (aref (vu-dc-stalls cpu) k)))
+    (declare (type (unsigned-byte 64) w s) (type (unsigned-byte 32) k ix))
+    (vu-pair-issue s)
     ;; the upper's destination keeps its old value for the lower, and wins over it
     (let* ((special (= (ldb (byte 4 2) upper) 15))
            (d (if special (ldb (byte 5 16) upper) (ldb (byte 5 6) upper)))
@@ -725,41 +758,42 @@
             (setf (aref (vu-vf cpu) d) o)
             (vu-lower-run cpu (- (ldb (byte 8 8) ix) 1) lower)
             (setf (aref (vu-vf cpu) d) n))))
-    ;; this cycle's flags; the pair's FMAC results readable 4 cycles on; the next pair a cycle later at least
-    (let ((k (logand now 3)))
-      (setf (aref (vu-mac-hist cpu) k) (vu-mac cpu) (aref (vu-status-hist cpu) k) (vu-status cpu)
-            (aref (vu-clip-hist cpu) k) (vu-clip cpu)))
-    (vu-pair-written cpu s (+ now 4))
-    (setf (vu-cycle cpu) (+ now 1))
-    (setf (vu-steps cpu) (wrap 64 (+ (vu-steps cpu) 1)))
-    ;; E: the next pair is the last; a branch taken here jumps after the next pair
-    (when (= (vu-running cpu) 2) (setq end 1))
-    (when (logbitp 30 upper) (setf (vu-running cpu) 2))
-    (with-isa (vu) (step-end))
-    (setf (vu-tpc cpu) (logand (vu-tpc cpu) (vu-micro-mask cpu)))
-    (when (= end 1) (setf (vu-running cpu) 0))
-    end))
+    (vu-pair-retire s upper)))
+
+;; a program's start and end around its pairs (VU-RUN's, and the recompiler's run, src/rec/ps2x86.lisp)
+(defmacro vu-program-begin (pc)
+  "the program at PC (bytes) starts: the pipeline ran out between programs, so their flags are the registers',
+   the branch rule's window gone; TPC, NPC, running, the programs counted"
+  `(progn
+     (dotimes (j 4)
+       (setf (aref (vu-mac-hist cpu) j) (vu-mac cpu) (aref (vu-status-hist cpu) j) (vu-status cpu)
+             (aref (vu-clip-hist cpu) j) (vu-clip cpu)))
+     (setf (vu-vi-bk-left cpu) 0)
+     (setf (vu-tpc cpu) (logand ,pc (vu-micro-mask cpu)) (vu-running cpu) 1
+           (vu-npc cpu) (wrap 32 (+ (vu-tpc cpu) 8)) (vu-programs cpu) (wrap 64 (+ (vu-programs cpu) 1)))
+     nil))
+
+(defmacro vu-program-end ()
+  "the program has run: its end waits for the pipes ([PCSX2] _vuFlushAll): the last FMAC results (the last
+   pair's 4 cycles), an FDIV still on its way"
+  `(progn
+     (setf (vu-running cpu) 0)
+     (setf (vu-cycle cpu) (+ (vu-cycle cpu) 3))
+     (when (and (= (vu-q-pending cpu) 1) (> (vu-q-ready cpu) (vu-cycle cpu)))
+       (setf (vu-cycle cpu) (vu-q-ready cpu)))
+     (vu-q-land)
+     nil))
+
+;; the most pairs a program runs: VU-RUN stops after this many
+(defconstant +vu-program-max+ #x1000000)
 
 (defun vu-run (cpu pc)
-  "run the micro program at PC (bytes) to its end (at most 16M pairs)"
+  "run the micro program at PC (bytes) to its end (at most +vu-program-max+ pairs)"
   (declare (type vu cpu) (type (unsigned-byte 32) pc))
-  ;; the pipeline ran out between programs: their flags are the registers', the branch rule's window gone
-  (dotimes (j 4)
-    (setf (aref (vu-mac-hist cpu) j) (vu-mac cpu) (aref (vu-status-hist cpu) j) (vu-status cpu)
-          (aref (vu-clip-hist cpu) j) (vu-clip cpu)))
-  (setf (vu-vi-bk-left cpu) 0)
-  (setf (vu-tpc cpu) (logand pc (vu-micro-mask cpu)) (vu-running cpu) 1
-        (vu-npc cpu) (wrap 32 (+ (vu-tpc cpu) 8)) (vu-programs cpu) (wrap 64 (+ (vu-programs cpu) 1)))
+  (vu-program-begin pc)
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (loop
-      (when (or (= (vu-step cpu) 1) (>= n #xFFFFFF)) (return))
+      (when (or (= (vu-step cpu) 1) (>= n (- +vu-program-max+ 1))) (return))
       (setq n (+ n 1))))
-  (setf (vu-running cpu) 0)
-  ;; the program's end waits for the pipes ([PCSX2] _vuFlushAll): the last FMAC results (the last pair's
-  ;; 4 cycles), an FDIV still on its way
-  (setf (vu-cycle cpu) (+ (vu-cycle cpu) 3))
-  (when (and (= (vu-q-pending cpu) 1) (> (vu-q-ready cpu) (vu-cycle cpu)))
-    (setf (vu-cycle cpu) (vu-q-ready cpu)))
-  (vu-q-land)
-  nil)
+  (vu-program-end))

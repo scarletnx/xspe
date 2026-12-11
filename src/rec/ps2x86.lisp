@@ -1,0 +1,938 @@
+;;;; ps2x86.lisp - the PS2's VU1 on x86-64: blocks of micro pairs with their timing worked out, its code by content, its runs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The PS2's second guest on x86-64 (the first, the R5900, is mips.lisp's
+;;;; and ps2.lisp's): VU1's micro programs (src/isa/vu), its register map
+;;;; ps2x86m.lisp's :vu1. A micro instruction is a pair, an upper (FMAC)
+;;;; word and a lower one, 8 bytes, that issue together; their timing is
+;;;; micro.lisp's (the pipeline's header), around each pair: VU-PAIR-ISSUE
+;;;; before it (the stalls, the flags it reads, Q, the branch rule's window),
+;;;; VU-PAIR-RETIRE after it (the flags ring, the FMAC results' cycles, E,
+;;;; tpc and npc).
+;;;;
+;;;; A block has two ways through its pairs (the translation's header). The
+;;;; fast way: the cycle each pair issues at is worked out when the block is
+;;;; made, from the pairs' stalls words, as the block's first cycle plus a
+;;;; constant; the block's entry tests that nothing from before the block
+;;;; makes a pair wait longer. Its pairs are then the timing's stores at those
+;;;; cycles and a call of the upper's and the lower's own semantics (their
+;;;; bare entries, VU-REC-U/NAME and VU-REC-L/NAME: (cpu word)), decoded when
+;;;; the block was made. The slow way, else: each pair two calls that run its
+;;;; whole timing as VU-STEP does,
+;;;;
+;;;;   VU-REC-UP/NAME (cpu w s)   the issue, then the upper NAME
+;;;;   VU-REC-LO/NAME (cpu w s)   the lower NAME (or I's value: VU-REC-LO-I),
+;;;;                              then the retire -> true to leave the block
+;;;;
+;;;; W the pair's words (lower | upper << 32), S its stalls word (micro.lisp's
+;;;; VU-PAIR-STALLS) with, in bits 63 and 60-56, whether the upper's
+;;;; destination register (VU-STEP's D) is kept for the lower: VU-STEP keeps
+;;;; its old value for the lower and puts the upper's back after it, for every
+;;;; pair; a block does it only where the lower names that register in a VF
+;;;; field (fs, ft), the only pairs where it changes anything. Either way a
+;;;; block leaves the state VU-STEP leaves, pair for pair, its timing
+;;;; included; what it does not do is fetch, look up the decode cache and
+;;;; dispatch on the two indices (the decode cache's counter, VU-DC-MISSES,
+;;;; counts the interpreter's decodes alone).
+;;;;
+;;;; Control flow stays the pairs' own (tpc, npc and nnpc, as VU-STEP moves
+;;;; them): a block leaves after a pair that ended the program or did not go
+;;;; on to the next pair, and is made to end after a branch's delay slot or
+;;;; the pair after an E bit.
+;;;;
+;;;; Its code is micro memory, which VIF1's MPG and the EE's stores write
+;;;; between programs: its blocks are kept by their words (lcode.lisp's table,
+;;;; one instance), and a block's words are compared with micro memory at its
+;;;; first run in each program (nothing writes micro memory while one runs),
+;;;; as the decode cache compares each pair's: a block whose words changed is
+;;;; found again by content or made again, and no writer has to tell the
+;;;; table.
+;;;;
+;;;; VU1 runs inside the EE's run, which may be inside an EE block (a store to
+;;;; VIF1's FIFO): a VU1 block that does not fit in the code region drops no
+;;;; block; the pair runs in the interpreter, and the EE's next translation
+;;;; that needs room empties the region.
+;;;;
+;;;; (vu-rec-run cpu pc) is isa.vu:vu-run's contract. With *vu-rec-lockstep*
+;;;; 1 every block is checked against the interpreter run from the same state:
+;;;; every slot of the state but the decode cache's compared
+;;;; (define-state-mirror), and VU1's data memory, which the block's run is
+;;;; taken back from before the interpreter's (XGKICK sends nothing then,
+;;;; micro.lisp's *VU-KICK-QUIET*: its packet went once); a difference is
+;;;; said and counted, and the run goes on from the interpreter's state.
+
+(in-package :rec)
+
+;;; ---- its emitters' context -----------------------------------------------------------------
+
+(defun vu-rec-decode-upper (w)
+  "the upper instruction of the pair W (lower | upper << 32)"
+  (declare (type u64 w))
+  (isa.vu::vu-decode-upper (ldb (byte 32 32) w)))
+
+(define-rec-emitters :vu1 :isa isa.vu::vu-upper :prefix vu-rec :decode vu-rec-decode-upper :plans nil)
+
+;;; ---- its local code ------------------------------------------------------------------------
+
+(declaim (type u32 *vu-rec-micro*))
+(defparameter *vu-rec-micro* 0 "the guest address of the running VU's micro memory")
+
+(defun vu-rec-fetch (mem addr)
+  "the pair at ADDR of micro memory: lower | upper << 32 (MEM unused: micro memory is guest memory)"
+  (declare (type u32 mem addr) (ignore mem))
+  (let ((a (+ *vu-rec-micro* (logand addr #x3FF8))))
+    (declare (type u32 a))
+    (logior (mem-read 32 a :le) (ash (mem-read 32 (+ a 4) :le) 32))))
+
+;; one instance: VU1's micro memory, 16 KiB
+(define-local-code isa.vu::vu :instances 1 :space 14 :fetch vu-rec-fetch :mem-type u32)
+
+;;; ---- the pairs' facts, at translation ------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vu-rec-field-at (insn name)
+    "the position of INSN's field NAME, or nil"
+    (let ((f (find (symbol-name name) (insn-fields insn) :key (lambda (x) (symbol-name (first x))) :test #'string=)))
+      (and f (second f))))
+
+  (defun vu-rec-lower-vf (insn)
+    "the lower INSN's VF fields: bit 0 fs (bits 15-11), bit 1 ft (bits 20-16)"
+    (logior (if (eql (vu-rec-field-at insn 'fs) 11) 1 0) (if (eql (vu-rec-field-at insn 'ft) 16) 2 0)))
+
+  (defun vu-rec-lower-names-p (insn test)
+    "does a symbol of the lower INSN's semantics have a name TEST is true of?"
+    (labels ((has (x) (cond ((symbolp x) (and x (funcall test (symbol-name x))))
+                            ((atom x) nil)
+                            (t (or (has (car x)) (has (cdr x)))))))
+      (has (insn-body insn))))
+
+  (defun vu-rec-lower-branch-p (insn)
+    "does the lower INSN branch (BRANCH-TO in its semantics: it sets nnpc)?"
+    (vu-rec-lower-names-p insn (lambda (n) (string= n "BRANCH-TO"))))
+
+  (defun vu-rec-lower-timing (insn)
+    "the timing state the lower INSN reads or writes (micro.lisp): bit 3 the branch rule's window (an integer
+     op's write, SET-VIB; a branch's read, VIB), bit 4 the flags of 4 cycles before (*-SEEN), bit 5 Q's way
+     and the cycle (VU-Q-ISSUE, VU-Q-LAND, VU-CYCLE)"
+    (logior (if (vu-rec-lower-names-p insn (lambda (n) (or (member n '("SET-VIB" "VIB" "BRANCH-TO") :test #'string=)
+                                                           (search "VI-BK" n))))
+                8 0)
+            (if (vu-rec-lower-names-p insn (lambda (n) (search "-SEEN" n))) 16 0)
+            (if (or (vu-rec-q-p insn) (vu-rec-lower-names-p insn (lambda (n) (search "VU-CYCLE" n)))) 32 0)))
+
+  (defun vu-rec-q-p (insn)
+    "does INSN (an upper or a lower) read or write Q, or Q's way (a symbol Q, VU-Q-ISSUE, VU-Q-LAND)?"
+    (vu-rec-lower-names-p insn (lambda (n) (or (string= n "Q") (search "VU-Q" n))))))
+
+(defmacro define-vu-rec-upper-q ()
+  (let ((insns (isa-insn-list 'isa.vu::vu-upper)))
+    `(progn
+       (declaim (type (simple-array u8 (,(length insns))) *vu-rec-upper-q*))
+       (defparameter *vu-rec-upper-q*
+         (make-array ,(length insns) :element-type '(unsigned-byte 8)
+                     :initial-contents ',(mapcar (lambda (i) (if (vu-rec-q-p i) 1 0)) insns))
+         "1 for each upper instruction that reads Q (MULQ ADDQ ...: they do not wait for FDIV), by its decoder's
+          index"))))
+
+(define-vu-rec-upper-q)
+
+(defmacro define-vu-rec-lower-facts ()
+  (let ((insns (isa-insn-list 'isa.vu::vu-lower)))
+    `(progn
+       (declaim (type (simple-array u8 (,(length insns))) *vu-rec-lower-facts*))
+       (defparameter *vu-rec-lower-facts*
+         (make-array ,(length insns) :element-type '(unsigned-byte 8)
+                     :initial-contents ',(mapcar (lambda (i) (logior (vu-rec-lower-vf i)
+                                                                     (if (vu-rec-lower-branch-p i) 4 0)
+                                                                     (vu-rec-lower-timing i)))
+                                                 insns))
+         "each lower instruction's facts by its decoder's index: bit 0 a VF field fs, bit 1 a VF field ft,
+          bit 2 a branch, bits 5-3 the timing state it reads or writes (VU-REC-LOWER-TIMING)"))))
+
+
+(define-vu-rec-lower-facts)
+
+(defun vu-rec-lower-index (w)
+  "the decoder's index of the lower of pair W, or -1 (an I bit's lower is a value)"
+  (declare (type u64 w))
+  (if (logbitp 63 w) -1 (isa.vu::vu-decode-lower (ldb (byte 32 0) w))))
+
+(defun vu-rec-lower-fact (w)
+  "the facts of pair W's lower (none for an I bit's value)"
+  (declare (type u64 w))
+  (let ((li (vu-rec-lower-index w)))
+    (declare (type (signed-byte 32) li))
+    (if (< li 0) 0 (aref *vu-rec-lower-facts* li))))
+
+(defun vu-rec-pair-word (w)
+  "the S argument of pair W's calls: its stalls word, and in bits 63 and 60-56 whether and which register
+   VU-STEP's keeping of the upper's destination for the lower changes anything in (the header)"
+  (declare (type u64 w))
+  (let* ((upper (ldb (byte 32 32) w)) (lower (ldb (byte 32 0) w))
+         (ui (isa.vu::vu-decode-upper upper)) (li (vu-rec-lower-index w))
+         (s (isa.vu::vu-pair-stalls (isa.vu::vu-pipe-of isa.vu::*vu-upper-pipe* ui)
+                                    (isa.vu::vu-pipe-of isa.vu::*vu-lower-pipe* li) upper lower))
+         (d (if (= (ldb (byte 4 2) upper) 15) (ldb (byte 5 16) upper) (ldb (byte 5 6) upper)))
+         (vf (if (< li 0) 0 (aref *vu-rec-lower-facts* li)))
+         (keep (and (/= d 0)
+                    (or (and (logbitp 0 vf) (= (ldb (byte 5 11) lower) d))
+                        (and (logbitp 1 vf) (= (ldb (byte 5 16) lower) d))))))
+    (declare (type (signed-byte 32) ui li) (type u32 upper lower d) (type u8 vf) (type u64 s))
+    (if keep (logior s (ash d 56) (ash 1 63)) s)))
+
+(defun vu-rec-pair-ends-p (w)
+  "is pair W one after which the next pair is the block's last (a branch: its delay slot; E: the program's last)?"
+  (declare (type u64 w))
+  (let ((li (vu-rec-lower-index w)))
+    (declare (type (signed-byte 32) li))
+    (or (logbitp 62 w) (and (>= li 0) (logbitp 2 (aref *vu-rec-lower-facts* li))))))
+
+;;; ---- the pairs' entries -------------------------------------------------------------------
+
+(declaim (type (unsigned-byte 128) *vu-rec-held*))
+(defparameter *vu-rec-held* 0 "the upper's result, while the lower runs with the destination's old value")
+
+(defmacro vu-rec-upper-body (fn)
+  "the issue of the pair W of stalls word S, and its upper by FN, keeping its destination's old value for the
+   lower where S says so (the header)"
+  `(let ((upper (ldb (byte 32 32) w)))
+     (declare (type u32 upper))
+     (isa.vu::vu-pair-issue s)
+     (if (logbitp 63 s)
+         (let* ((d (ldb (byte 5 56) s)) (o (aref (isa.vu:vu-vf cpu) d)))
+           (declare (type u8 d) (type (unsigned-byte 128) o))
+           (,fn cpu upper)
+           (setq *vu-rec-held* (aref (isa.vu:vu-vf cpu) d))
+           (setf (aref (isa.vu:vu-vf cpu) d) o))
+         (,fn cpu upper))
+     nil))
+
+(defmacro vu-rec-lower-body (form)
+  "FORM (the lower, its word LOWER), the upper's result put back where S says so, and the retire -> true to
+   leave the block: the program ended, or it did not go on to the next pair"
+  `(let ((lower (ldb (byte 32 0) w)) (upper (ldb (byte 32 32) w)) (pc (isa.vu:vu-tpc cpu)))
+     (declare (type u32 lower upper pc) (ignorable lower))
+     ,form
+     (when (logbitp 63 s) (setf (aref (isa.vu:vu-vf cpu) (ldb (byte 5 56) s)) *vu-rec-held*))
+     (let ((end (isa.vu::vu-pair-retire s upper)))
+       (or (= end 1) (/= (isa.vu:vu-tpc cpu) (logand (+ pc 8) (isa.vu:vu-micro-mask cpu)))))))
+
+(defmacro define-vu-rec-entries ()
+  (flet ((up (i) (intern (format nil "VU-REC-UP/~A" (symbol-name (insn-name i))) :rec))
+         (lo (i) (intern (format nil "VU-REC-LO/~A" (symbol-name (insn-name i))) :rec)))
+    (let ((ups (isa-insn-list 'isa.vu::vu-upper)) (los (isa-insn-list 'isa.vu::vu-lower)))
+      `(progn
+         ,@(loop for i in ups
+                 collect `(define-entry ,(up i) ,(format nil "vu_rec_up_~D" (insn-index i)) (cpu w s)
+                            (declare (type isa.vu:vu cpu) (type u64 w s))
+                            (vu-rec-upper-body ,(insn-fn i))))
+         (define-entry vu-rec-up-illegal "vu_rec_up_x" (cpu w s)
+           (declare (type isa.vu:vu cpu) (type u64 w s))
+           (vu-rec-upper-body isa.vu::vu-upper-illegal))
+         ,@(loop for i in los
+                 collect `(define-entry ,(lo i) ,(format nil "vu_rec_lo_~D" (insn-index i)) (cpu w s)
+                            (declare (type isa.vu:vu cpu) (type u64 w s))
+                            (vu-rec-lower-body (,(insn-fn i) cpu lower))))
+         ;; an I bit: the lower word is I's value
+         (define-entry vu-rec-lo-i "vu_rec_lo_i" (cpu w s)
+           (declare (type isa.vu:vu cpu) (type u64 w s))
+           (vu-rec-lower-body (setf (isa.vu:vu-i cpu) lower)))
+         (define-entry vu-rec-lo-illegal "vu_rec_lo_x" (cpu w s)
+           (declare (type isa.vu:vu cpu) (type u64 w s))
+           (vu-rec-lower-body nil))
+         (defun vu-rec-up-address (w)
+           "the entry of pair W's upper"
+           (declare (type u64 w))
+           (case (vu-rec-decode-upper w)
+             ,@(loop for i in ups collect `(,(insn-index i) (entry-address ,(up i))))
+             (t (entry-address vu-rec-up-illegal))))
+         (defun vu-rec-lo-address (w)
+           "the entry of pair W's lower"
+           (declare (type u64 w))
+           (if (logbitp 63 w)
+               (entry-address vu-rec-lo-i)
+               (case (vu-rec-lower-index w)
+                 ,@(loop for i in los collect `(,(insn-index i) (entry-address ,(lo i))))
+                 (t (entry-address vu-rec-lo-illegal)))))
+         (defun vu-rec-pair (cpu w s)
+           "pair W run by its two entries, as its block runs it -> true to leave (the reference's)"
+           (declare (type isa.vu:vu cpu) (type u64 w s))
+           (case (vu-rec-decode-upper w)
+             ,@(loop for i in ups collect `(,(insn-index i) (,(up i) cpu w s)))
+             (t (vu-rec-up-illegal cpu w s)))
+           (if (logbitp 63 w)
+               (vu-rec-lo-i cpu w s)
+               (case (vu-rec-lower-index w)
+                 ,@(loop for i in los collect `(,(insn-index i) (,(lo i) cpu w s)))
+                 (t (vu-rec-lo-illegal cpu w s)))))))))
+
+(define-vu-rec-entries)
+
+;;; ---- the instructions' bare entries --------------------------------------------------------
+;;; A block's fast way (below) runs the timing itself and calls the instruction alone: (cpu word) -> nothing.
+
+(defmacro define-vu-rec-bare-entries ()
+  (flet ((u (i) (intern (format nil "VU-REC-U/~A" (symbol-name (insn-name i))) :rec))
+         (l (i) (intern (format nil "VU-REC-L/~A" (symbol-name (insn-name i))) :rec)))
+    (let ((ups (isa-insn-list 'isa.vu::vu-upper)) (los (isa-insn-list 'isa.vu::vu-lower)))
+      `(progn
+         ,@(loop for i in ups
+                 collect `(define-entry ,(u i) ,(format nil "vu_rec_u_~D" (insn-index i)) (cpu insn)
+                            (declare (type isa.vu:vu cpu) (type u32 insn))
+                            (,(insn-fn i) cpu insn)
+                            nil))
+         ,@(loop for i in los
+                 collect `(define-entry ,(l i) ,(format nil "vu_rec_l_~D" (insn-index i)) (cpu insn)
+                            (declare (type isa.vu:vu cpu) (type u32 insn))
+                            (,(insn-fn i) cpu insn)
+                            nil))
+         (defun vu-rec-u-address (i)
+           "the bare entry of the upper instruction of index I (none: 0)"
+           (declare (type (signed-byte 32) i))
+           (case i
+             ,@(loop for i in ups collect `(,(insn-index i) (entry-address ,(u i))))
+             (t 0)))
+         (defun vu-rec-l-address (i)
+           "the bare entry of the lower instruction of index I (none: 0)"
+           (declare (type (signed-byte 32) i))
+           (case i
+             ,@(loop for i in los collect `(,(insn-index i) (entry-address ,(l i))))
+             (t 0)))))))
+
+(define-vu-rec-bare-entries)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vu-rec-index-of (isa name)
+    (insn-index (find-insn isa name))))
+
+(defmacro vu-rec-upper-nop-index () (vu-rec-index-of 'isa.vu::vu-upper 'isa.vu::nop))
+(defmacro vu-rec-fdiv-latency-form (li)
+  "the cycles to Q of the lower instruction LI when it issues an FDIV result (micro.lisp: DIV SQRT 7, RSQRT
+   13), else 0"
+  `(let ((i ,li))
+     (cond ((or (= i ,(vu-rec-index-of 'isa.vu::vu-lower 'isa.vu::div))
+                (= i ,(vu-rec-index-of 'isa.vu::vu-lower 'isa.vu::sqrt))) 7)
+           ((= i ,(vu-rec-index-of 'isa.vu::vu-lower 'isa.vu::rsqrt)) 13)
+           (t 0))))
+
+;; the entry that counts a block's run that took its slow way
+(declaim (type u64 *vu-rec-slow*))
+(defparameter *vu-rec-slow* 0 "block runs that took the slow way (their timing a pair's own)")
+(define-entry vu-rec-count-slow "vu_rec_count_slow" (cpu)
+  (declare (type isa.vu:vu cpu) (ignore cpu))
+  (setq *vu-rec-slow* (wrap 64 (+ *vu-rec-slow* 1)))
+  nil)
+
+;;; ---- translation ---------------------------------------------------------------------------
+;;; A block has two ways through its pairs. The fast way holds the pairs' timing as it is when nothing the
+;;; block did not write itself makes a pair wait: each pair's issue cycle is then the block's first cycle
+;;; (C0, in r12) plus a number worked out here from the stalls words (the pipeline's model, micro.lisp's
+;;; VU-PAIR-READY: a lane an earlier pair of the block wrote, an FDIV result an earlier pair issued). Its
+;;; entry tests that: a lane written before the block is readable by the cycle each of the first pairs that
+;;; reads it issues at (one written before the block is readable at C0 + 3 at the latest, which VF-READY-MAX
+;;; tells), and so is an FDIV result on its way, for the first pair that waits for one. Else the slow way:
+;;; each pair the two entries that run its whole timing (VU-REC-UP/, VU-REC-LO/). Either way the state after
+;;; each pair is VU-STEP's, its flags ring, VF-READY, Q's landing and the branch rule's window included.
+;;;
+;;; The block: rbx the state, r12 C0, 32 bytes of the frame the upper's destination kept for the lower (the
+;;; header). It returns the pairs run in eax.
+
+(defconstant +vu-rec-max-pairs+ 64 "the most pairs a block holds (lcode.lisp's mask has a bit each)")
+
+(defmacro vu-off (slot) `(slot-offset isa.vu:vu ,(intern (symbol-name slot) :isa.vu)))
+
+(defconstant +rbx+ 3)
+(defconstant +r12+ 12)
+
+(declaim (type (simple-array u64 (64)) *vu-rec-w* *vu-rec-s*)
+         (type (simple-array u32 (64)) *vu-rec-t*)
+         (type (simple-array (signed-byte 32) (128)) *vu-rec-ready*))
+(defparameter *vu-rec-w* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0) "the block's pairs")
+(defparameter *vu-rec-s* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0) "their S words")
+(defparameter *vu-rec-t* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+  "the fast way: each pair's issue cycle less C0")
+(defparameter *vu-rec-ready* (make-array 128 :element-type '(signed-byte 32) :initial-element 0)
+  "the schedule: each lane's cycle less C0 it is readable from when the block wrote it, else -1")
+
+(defun vu-rec-lea (r k)
+  "lea R, [r12 + K]: C0 + K"
+  (declare (type u8 r) (type u32 k))
+  (rec-emit-m (rec-form lea.r64.m) r +r12+ (rec-no-index) 1 k 0 0)
+  nil)
+
+(defun vu-rec-jcc (form)
+  "a jump FORM (rel32) to be patched -> where its rel32 ends"
+  (declare (type u32 form))
+  (rec-x86 form 0 0 0 0)
+  *rec-pos*)
+
+(defun vu-rec-exit-with (n)
+  "leave the block with N pairs run"
+  (declare (type u32 n))
+  (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
+  (rec-emit-jmp *rec-exit*)
+  nil)
+
+(defun vu-rec-call (addr a1 a1-wide)
+  "call the entry at ADDR with (state, A1): A1 32 bits, or 64 with A1-WIDE"
+  (declare (type u64 addr a1) (type u8 a1-wide))
+  (rec-mov 7 +rbx+)
+  (if (= a1-wide 1)
+      (rec-x86 (rec-form mov.r64.imm64) 0 6 0 a1)
+      (rec-x86 (rec-form mov.r32.imm32) 0 6 0 (ldb (byte 32 0) a1)))
+  (rec-emit-entry-call addr 0)
+  nil)
+
+(defun vu-rec-copy16 (from-base from to-base to)
+  "16 bytes from [FROM-BASE + FROM] to [TO-BASE + TO], through rax"
+  (declare (type u8 from-base to-base) (type u32 from to))
+  (dotimes (h 2)
+    (rec-x86-at (rec-form mov.r64.r/m64) 0 from-base (+ from (* 8 h)) 0)
+    (rec-x86-at (rec-form mov.r/m64.r64) 0 to-base (+ to (* 8 h)) 0))
+  nil)
+
+(defun vu-rec-flags-to-hist (k)
+  "the flags into the ring's slot (C0 + K) mod 4"
+  (declare (type u32 k))
+  (vu-rec-lea 0 k)
+  (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 3)
+  (rec-x86-at (rec-form mov.r32.r/m32) 1 +rbx+ (vu-off mac) 0)
+  (rec-emit-m (rec-form mov.r/m32.r32) 1 +rbx+ 0 4 (vu-off mac-hist) 0 0)
+  (rec-x86-at (rec-form mov.r32.r/m32) 1 +rbx+ (vu-off status) 0)
+  (rec-emit-m (rec-form mov.r/m32.r32) 1 +rbx+ 0 4 (vu-off status-hist) 0 0)
+  (rec-x86-at (rec-form mov.r32.r/m32) 1 +rbx+ (vu-off clip) 0)
+  (rec-emit-m (rec-form mov.r/m32.r32) 1 +rbx+ 0 4 (vu-off clip-hist) 0 0)
+  nil)
+
+(defun vu-rec-schedule (n)
+  "the fast way's issue cycles of the block's N pairs (*vu-rec-t*), from their S words"
+  (declare (type u32 n))
+  (dotimes (l 128) (setf (aref *vu-rec-ready* l) -1))
+  (let ((at 0) (q -1))
+    (declare (type (signed-byte 32) at q))
+    (dotimes (j n)
+      (let ((s (aref *vu-rec-s* j)) (now at))
+        (declare (type u64 s) (type (signed-byte 32) now))
+        (dotimes (k 4)
+          (let ((x (ldb (byte 9 (* 9 k)) s)))
+            (declare (type u32 x))
+            (unless (= x 0)
+              (dotimes (l 4)
+                (when (logbitp (- 3 l) x)
+                  (let ((r (aref *vu-rec-ready* (+ (* 4 (ash x -4)) l))))
+                    (when (> r now) (setq now r))))))))
+        (when (and (logbitp 54 s) (> q now)) (setq now q))
+        (setf (aref *vu-rec-t* j) now)
+        (dotimes (k 2)
+          (let ((x (ldb (byte 9 (+ 36 (* 9 k))) s)))
+            (declare (type u32 x))
+            (unless (= x 0)
+              (dotimes (l 4)
+                (when (logbitp (- 3 l) x) (setf (aref *vu-rec-ready* (+ (* 4 (ash x -4)) l)) (+ now 4)))))))
+        (let ((lat (vu-rec-fdiv-latency-form (vu-rec-lower-index (aref *vu-rec-w* j)))))
+          (unless (= lat 0) (setq q (+ now lat))))
+        (setq at (+ now 1)))))
+  nil)
+
+(declaim (type (simple-array u32 (1024)) *vu-rec-checks*) (type u32 *vu-rec-nchecks*))
+(defparameter *vu-rec-checks* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+  "the ends of the entry tests' jumps to the slow way")
+(defparameter *vu-rec-nchecks* 0)
+
+(defun vu-rec-note-check (at)
+  (declare (type u32 at))
+  (setf (aref *vu-rec-checks* *vu-rec-nchecks*) at)
+  (setq *vu-rec-nchecks* (+ *vu-rec-nchecks* 1))
+  nil)
+
+(defun vu-rec-emit-checks (n)
+  "the fast way's entry tests (above), each a jump to the slow way -> the list's last jump's end (they are
+   patched by VU-REC-PATCH-CHECKS); C0 in r12"
+  (declare (type u32 n))
+  (dotimes (l 128) (setf (aref *vu-rec-ready* l) 0))       ; 1: the block wrote the lane before
+  (setq *vu-rec-nchecks* 0)
+  ;; every lane written before the block readable from C0 + 3
+  (vu-rec-lea 0 3)
+  (rec-x86-at (rec-form cmp.r/m64.r64) 0 +rbx+ (vu-off vf-ready-max) 0)
+  (vu-rec-note-check (vu-rec-jcc (rec-form ja.rel32)))
+  (let ((fdiv 0))
+    (declare (type u8 fdiv))
+    (dotimes (j n)
+      (let ((s (aref *vu-rec-s* j)) (now (aref *vu-rec-t* j)))
+        (declare (type u64 s) (type u32 now))
+        (when (< now 3)
+          (dotimes (k 4)
+            (let ((x (ldb (byte 9 (* 9 k)) s)))
+              (declare (type u32 x))
+              (unless (= x 0)
+                (dotimes (l 4)
+                  (let ((i (+ (* 4 (ash x -4)) l)))
+                    (when (and (logbitp (- 3 l) x) (= (aref *vu-rec-ready* i) 0))
+                      (vu-rec-lea 0 now)
+                      (rec-x86-at (rec-form cmp.r/m64.r64) 0 +rbx+ (+ (vu-off vf-ready) (* 8 i)) 0)
+                      (vu-rec-note-check (vu-rec-jcc (rec-form ja.rel32))))))))))
+        ;; the first pair that waits for an FDIV result before the block issues one: one on its way is
+        ;; there by then
+        (when (and (= fdiv 0) (logbitp 54 s))
+          (setq fdiv 1)
+          (rec-x86-at (rec-form cmp.r/m8.imm8) 0 +rbx+ (vu-off q-pending) 1)
+          (let ((skip (vu-rec-jcc (rec-form jne.rel32))))
+            (vu-rec-lea 0 now)
+            (rec-x86-at (rec-form cmp.r/m64.r64) 0 +rbx+ (vu-off q-ready) 0)
+            (vu-rec-note-check (vu-rec-jcc (rec-form ja.rel32)))
+            (rec-patch-rel32 skip)))
+        (unless (= (vu-rec-fdiv-latency-form (vu-rec-lower-index (aref *vu-rec-w* j))) 0) (setq fdiv 1))
+        (dotimes (k 2)
+          (let ((x (ldb (byte 9 (+ 36 (* 9 k))) s)))
+            (declare (type u32 x))
+            (unless (= x 0)
+              (dotimes (l 4)
+                (when (logbitp (- 3 l) x) (setf (aref *vu-rec-ready* (+ (* 4 (ash x -4)) l)) 1)))))))))
+  nil)
+
+;; the fast way keeps the state a pair's timing moves where something reads it: the block's first pair (the
+;; block may be left after it), its last, and a pair whose lower reads it (its facts, VU-REC-LOWER-TIMING).
+;; Between them the branch rule's window owes the cycles gone (*vu-rec-bk-owed*) and pc and npc the pairs
+;; stepped (*vu-rec-pc-owed*): the pairs between are none of a branch's (a branch's delay slot is its block's
+;; last pair), so each moved them on by one pair
+(declaim (type u32 *vu-rec-bk-owed* *vu-rec-pc-owed*))
+(defparameter *vu-rec-bk-owed* 0)
+(defparameter *vu-rec-pc-owed* 0)
+
+(defun vu-rec-emit-q-land (now)
+  "Q lands if its cycle C0 + NOW has come"
+  (declare (type u32 now))
+  (rec-x86-at (rec-form cmp.r/m8.imm8) 0 +rbx+ (vu-off q-pending) 1)
+  (let ((skip (vu-rec-jcc (rec-form jne.rel32))))
+    (vu-rec-lea 0 now)
+    (rec-x86-at (rec-form cmp.r/m64.r64) 0 +rbx+ (vu-off q-ready) 0)
+    (let ((later (vu-rec-jcc (rec-form ja.rel32))))
+      (rec-x86-at (rec-form mov.r32.r/m32) 1 +rbx+ (vu-off q-next) 0)
+      (rec-x86-at (rec-form mov.r/m32.r32) 1 +rbx+ (vu-off q) 0)
+      (rec-x86-at (rec-form mov.r/m8.imm8) 0 +rbx+ (vu-off q-pending) 0)
+      (rec-patch-rel32 later)
+      (rec-patch-rel32 skip)))
+  nil)
+
+(declaim (type (simple-array u64 (2)) *vu-rec-lanes*))
+(defparameter *vu-rec-lanes* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+
+;; the fast way's stores no later read can see are left out: the flags ring's slot for a cycle a later cycle of
+;; the block writes again unless a pair that reads the flags (seen: VU-REC-SEEN-P) reads it first, and a lane's
+;; ready cycle a later pair of the block writes again. The block's first pair keeps all of its own (the block
+;; may be left after it)
+(defun vu-rec-seen-p (p n)
+  "does the fast way's pair P of N load the flags of 4 cycles before?"
+  (declare (type u32 p n))
+  (or (= p 0) (= p (- n 1)) (logbitp 4 (vu-rec-lower-fact (aref *vu-rec-w* p)))))
+
+(defun vu-rec-hist-live-p (j c n)
+  "is the flags ring's write for cycle C (less C0) of the fast way's pair J of N read before it is written again?"
+  (declare (type u32 j c n))
+  (or (= j 0)
+      (>= (+ c 3) (aref *vu-rec-t* (- n 1)))
+      (let ((r nil))
+        (dotimes (p n)
+          (when (and (= (aref *vu-rec-t* p) (+ c 4)) (vu-rec-seen-p p n)) (setq r t)))
+        r)))
+
+(defun vu-rec-written-later (j n)
+  "the 128 lanes' bits (the stalls words' writes, VF << 2 | lane) the pairs after J of N write: 2 64-bit words in
+   *vu-rec-lanes*"
+  (declare (type u32 j n))
+  (setf (aref *vu-rec-lanes* 0) 0 (aref *vu-rec-lanes* 1) 0)
+  (loop for k from (+ j 1) below n do
+    (let ((s (aref *vu-rec-s* k)))
+      (declare (type u64 s))
+      (dotimes (h 2)
+        (let ((x (ldb (byte 9 (+ 36 (* 9 h))) s)))
+          (declare (type u32 x))
+          (unless (= x 0)
+            (dotimes (l 4)
+              (when (logbitp (- 3 l) x)
+                (let ((i (+ (* 4 (ash x -4)) l)))
+                  (declare (type u32 i))
+                  (setf (aref *vu-rec-lanes* (ash i -6))
+                        (logior (aref *vu-rec-lanes* (ash i -6)) (ash 1 (logand i 63))))))))))))
+  nil)
+
+(defun vu-rec-emit-fast-pair (j n w s pc)
+  "the fast way's J-th pair W of N (S its S word, PC its address): the timing at its schedule's cycles
+   (*vu-rec-t*), the upper's and the lower's bare entries"
+  (declare (type u32 j n pc) (type u64 w s))
+  (let* ((now (aref *vu-rec-t* j)) (before (if (= j 0) 0 (+ (aref *vu-rec-t* (- j 1)) 1)))
+         (waited (- now before)) (upper (ldb (byte 32 32) w)) (lower (ldb (byte 32 0) w))
+         (ui (isa.vu::vu-decode-upper upper)) (li (vu-rec-lower-index w)) (facts (vu-rec-lower-fact w))
+         (first (= j 0)) (last (= j (- n 1)))
+         (keep (logbitp 63 s)) (vfd (+ (vu-off vf) (* 16 (ldb (byte 5 56) s)))))
+    (declare (type u32 now before waited upper lower vfd) (type (signed-byte 32) ui li) (type u8 facts))
+    ;; ---- VU-PAIR-ISSUE
+    ;; the flags ring for the cycles it waited
+    (let ((c (if (> waited 4) (- now 4) before)))
+      (declare (type u32 c))
+      (loop while (< c now) do
+        (when (vu-rec-hist-live-p j c n) (vu-rec-flags-to-hist c))
+        (setq c (+ c 1))))
+    ;; the flags it reads: those of 4 cycles before
+    (when (or first last (logbitp 4 facts))
+      (vu-rec-lea 0 now)
+      (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 3)
+      (rec-emit-m (rec-form mov.r32.r/m32) 1 +rbx+ 0 4 (vu-off mac-hist) 0 0)
+      (rec-x86-at (rec-form mov.r/m32.r32) 1 +rbx+ (vu-off mac-seen) 0)
+      (rec-emit-m (rec-form mov.r32.r/m32) 1 +rbx+ 0 4 (vu-off status-hist) 0 0)
+      (rec-x86-at (rec-form mov.r/m32.r32) 1 +rbx+ (vu-off status-seen) 0)
+      (rec-emit-m (rec-form mov.r32.r/m32) 1 +rbx+ 0 4 (vu-off clip-hist) 0 0)
+      (rec-x86-at (rec-form mov.r/m32.r32) 1 +rbx+ (vu-off clip-seen) 0))
+    ;; Q lands if its cycle has come: before a pair of the FDIV unit (S's bit 54) or one that reads Q
+    (when (or first last (logbitp 54 s) (logbitp 5 facts) (and (>= ui 0) (= (aref *vu-rec-upper-q* ui) 1)))
+      (vu-rec-emit-q-land now))
+    ;; the branch rule's window less the cycles gone
+    (setq *vu-rec-bk-owed* (+ *vu-rec-bk-owed* waited 1))
+    (when (or first last (logbitp 3 facts))
+      (rec-x86-at (rec-form movzx.r32.r/m8) 0 +rbx+ (vu-off vi-bk-left) 0)
+      (rec-x86 (rec-form sub.r/m32.imm32) 0 0 0 *vu-rec-bk-owed*)
+      (let ((ok (vu-rec-jcc (rec-form jae.rel32))))
+        (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
+        (rec-patch-rel32 ok))
+      (rec-x86-at (rec-form mov.r/m8.r8) 0 +rbx+ (vu-off vi-bk-left) 0)
+      (setq *vu-rec-bk-owed* 0))
+    (unless (= waited 0) (rec-x86-at (rec-form add.r/m64.imm32) 0 +rbx+ (vu-off stalls) waited))
+    (when (logbitp 5 facts)
+      (vu-rec-lea 0 now)
+      (rec-x86-at (rec-form mov.r/m64.r64) 0 +rbx+ (vu-off cycle) 0))
+    ;; pc and npc the pairs owed; step-begin: nnpc <- npc + 8
+    (when (or first last (logbitp 2 facts))
+      (rec-x86-at (rec-form mov.r32.r/m32) 0 +rbx+ (vu-off npc) 0)
+      (unless (= *vu-rec-pc-owed* 0)
+        (rec-x86 (rec-form add.r/m32.imm32) 0 0 0 (* 8 *vu-rec-pc-owed*))
+        (rec-x86-at (rec-form mov.r/m32.r32) 0 +rbx+ (vu-off npc) 0)
+        (rec-x86-at (rec-form lea.r64.m) 1 0 -8 0)
+        (rec-x86 (rec-form and.r/m32.imm32) 0 1 0 +lcode-addr-mask+)
+        (rec-x86-at (rec-form mov.r/m32.r32) 1 +rbx+ (vu-off tpc) 0)
+        (setq *vu-rec-pc-owed* 0))
+      (rec-x86 (rec-form add.r/m32.imm32) 0 0 0 8)
+      (rec-x86-at (rec-form mov.r/m32.r32) 0 +rbx+ (vu-off nnpc) 0))
+    ;; ---- the upper, its destination kept for the lower where S says so (the header), the lower
+    (when keep (vu-rec-copy16 +rbx+ vfd 4 0))
+    (unless (or (< ui 0) (= ui (vu-rec-upper-nop-index))) (vu-rec-call (vu-rec-u-address ui) upper 0))
+    (when keep (vu-rec-copy16 +rbx+ vfd 4 16) (vu-rec-copy16 4 0 +rbx+ vfd))
+    (cond ((logbitp 63 w) (rec-x86-at (rec-form mov.r/m32.imm32) 0 +rbx+ (vu-off i) lower))
+          ((>= li 0) (vu-rec-call (vu-rec-l-address li) lower 0)))
+    (when keep (vu-rec-copy16 4 16 +rbx+ vfd))
+    ;; ---- VU-PAIR-RETIRE
+    (when (vu-rec-hist-live-p j now n) (vu-rec-flags-to-hist now))
+    (let ((x (logior (ldb (byte 9 36) s) (ash (ldb (byte 9 45) s) 9))))
+      (declare (type u32 x))
+      (unless (= x 0)
+        (vu-rec-written-later (if first n j) n)
+        (vu-rec-lea 0 (+ now 4))
+        (dotimes (k 2)
+          (let ((a (ldb (byte 9 (* 9 k)) x)))
+            (declare (type u32 a))
+            (unless (= a 0)
+              (dotimes (l 4)
+                (let ((i (+ (* 4 (ash a -4)) l)))
+                  (declare (type u32 i))
+                  (when (and (logbitp (- 3 l) a) (not (logbitp (logand i 63) (aref *vu-rec-lanes* (ash i -6)))))
+                    (rec-x86-at (rec-form mov.r/m64.r64) 0 +rbx+ (+ (vu-off vf-ready) (* 8 i)) 0)))))))
+        ;; the latest ready cycle: the block's last writing pair's
+        (when (and (= (aref *vu-rec-lanes* 0) 0) (= (aref *vu-rec-lanes* 1) 0))
+          (rec-x86-at (rec-form mov.r/m64.r64) 0 +rbx+ (vu-off vf-ready-max) 0))))
+    ;; the cycle, the pairs counted, step-end (tpc <- npc cut to micro memory, npc <- nnpc): where the block
+    ;; may be left
+    (if (or first last (logbitp 2 facts))
+        (progn
+          (rec-x86-at (rec-form mov.r32.r/m32) 0 +rbx+ (vu-off npc) 0)
+          (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 +lcode-addr-mask+)
+          (rec-x86-at (rec-form mov.r32.r/m32) 1 +rbx+ (vu-off nnpc) 0)
+          (rec-x86-at (rec-form mov.r/m32.r32) 0 +rbx+ (vu-off tpc) 0)
+          (rec-x86-at (rec-form mov.r/m32.r32) 1 +rbx+ (vu-off npc) 0))
+        (setq *vu-rec-pc-owed* (+ *vu-rec-pc-owed* 1)))
+    (when (or first last)
+      (vu-rec-lea 0 (+ now 1))
+      (rec-x86-at (rec-form mov.r/m64.r64) 0 +rbx+ (vu-off cycle) 0)
+      (rec-x86-at (rec-form add.r/m64.imm32) 0 +rbx+ (vu-off steps) (if first 1 (- n 1)))
+      ;; the pair after an E bit's ends the program
+      (rec-x86-at (rec-form cmp.r/m8.imm8) 0 +rbx+ (vu-off running) 2)
+      (let ((go (vu-rec-jcc (rec-form jne.rel32))))
+        (rec-x86-at (rec-form mov.r/m8.imm8) 0 +rbx+ (vu-off running) 0)
+        (vu-rec-exit-with (+ j 1))
+        (rec-patch-rel32 go)))
+    ;; E: the next pair is the last
+    (when (logbitp 62 w) (rec-x86-at (rec-form mov.r/m8.imm8) 0 +rbx+ (vu-off running) 2))
+    ;; on to the next pair, else the block is left (the first pair's tpc: npc may not have been its pc + 8)
+    (when (and first (not last))
+      (rec-x86-at (rec-form cmp.r/m32.imm32) 0 +rbx+ (vu-off tpc) (logand (+ pc 8) +lcode-addr-mask+))
+      (let ((next (vu-rec-jcc (rec-form je.rel32))))
+        (vu-rec-exit-with (+ j 1))
+        (rec-patch-rel32 next))))
+  nil)
+
+(defun vu-rec-emit-slow-pair (j w s)
+  "the slow way's J-th pair W, S its S word: its upper's entry and its lower's, which run its timing, and the
+   block left with J + 1 pairs run when the lower's says so"
+  (declare (type u32 j) (type u64 w s))
+  (dotimes (k 2)
+    (rec-mov 7 +rbx+)
+    (rec-x86 (rec-form mov.r64.imm64) 0 6 0 w)
+    (rec-x86 (rec-form mov.r64.imm64) 0 2 0 s)
+    (rec-emit-entry-call (if (= k 0) (vu-rec-up-address w) (vu-rec-lo-address w)) 0))
+  (rec-x86 (rec-form test.r/m8.r8) 0 0 0 0)                    ; the result is a C bool in al
+  (let ((stay (vu-rec-jcc (rec-form je.rel32))))
+    (vu-rec-exit-with (+ j 1))
+    (rec-patch-rel32 stay))
+  nil)
+
+(declaim (type u64 *vu-rec-pairs-made*))
+(defparameter *vu-rec-pairs-made* 0 "pairs translated")
+
+(defun vu-rec-translate (inst mem pc)
+  "translate the block at PC of micro memory -> its slot, or +rec-no-room+"
+  (declare (type u32 inst mem pc))
+  (setq *rec-dirty* 0 *rec-npc-set* 0)
+  (setq *rec-chain* 0 *rec-cell-per-inst* 0 *rec-chain-guard* -1 *rec-call-hook-on* 0 *rec-call-hook* 0)
+  ;; its extent: to a branch's delay slot, the pair after an E bit, or the most a block holds
+  (let ((n 0) (last 0))
+    (declare (type u32 n) (type u8 last))
+    (loop
+      (when (>= n +vu-rec-max-pairs+) (return))
+      (let ((w (vu-rec-fetch mem (logand (+ pc (* 8 n)) +lcode-addr-mask+))))
+        (setf (aref *vu-rec-w* n) w (aref *vu-rec-s* n) (vu-rec-pair-word w))
+        (setq n (+ n 1))
+        (when (= last 1) (return))
+        (when (vu-rec-pair-ends-p w) (setq last 1))))
+    (vu-rec-schedule n)
+    ;; the exit: the frame undone, eax the pairs run
+    (setq *rec-pos* 0 *rec-exit* 0)
+    (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 40)
+    (rec-x86 (rec-form pop.r64) 0 +r12+ 0 0)
+    (rec-x86 (rec-form pop.r64) 0 +rbx+ 0 0)
+    (rec-x86 (rec-form ret) 0 0 0 0)
+    ;; the entry: (vu *cpu, uint8_t *mem); rsp 16-aligned at each call
+    (let ((entry *rec-pos*))
+      (declare (type u32 entry))
+      (rec-x86 (rec-form push.r64) 0 +rbx+ 0 0)
+      (rec-x86 (rec-form push.r64) 0 +r12+ 0 0)
+      (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 40)
+      (rec-mov +rbx+ 7)
+      (rec-x86-at (rec-form mov.r64.r/m64) +r12+ +rbx+ (vu-off cycle) 0)
+      (vu-rec-emit-checks n)
+      (setq *vu-rec-bk-owed* 0 *vu-rec-pc-owed* 0)
+      (dotimes (j n)
+        (vu-rec-emit-fast-pair j n (aref *vu-rec-w* j) (aref *vu-rec-s* j) (logand (+ pc (* 8 j)) +lcode-addr-mask+)))
+      (vu-rec-exit-with n)
+      ;; the slow way
+      (dotimes (k *vu-rec-nchecks*) (rec-patch-rel32 (aref *vu-rec-checks* k)))
+      (rec-mov 7 +rbx+)
+      (rec-emit-entry-call (entry-address vu-rec-count-slow) 0)
+      (dotimes (j n) (vu-rec-emit-slow-pair j (aref *vu-rec-w* j) (aref *vu-rec-s* j)))
+      (vu-rec-exit-with n)
+      (let ((slot (lcode-commit inst mem pc n entry 0)))
+        (declare (type u32 slot))
+        (unless (= slot +rec-no-room+) (setq *vu-rec-pairs-made* (wrap 64 (+ *vu-rec-pairs-made* n))))
+        slot))))
+
+;;; ---- finding a block ------------------------------------------------------------------------
+
+(declaim (type u64 *vu-rec-changed* *vu-rec-no-room*))
+(defparameter *vu-rec-changed* 0 "entries whose block's words were no longer micro memory's")
+(defparameter *vu-rec-no-room* 0 "pairs stepped because their block did not fit in the code region")
+
+(defun vu-rec-block-at (pc)
+  "the slot of the block whose words micro memory holds at PC, translated if need be, or +lcode-none+ when it
+   does not fit (the header: no block is dropped from here)"
+  (declare (type u32 pc))
+  (let ((slot (lcode-find 0 0 pc)))
+    (declare (type u32 slot))
+    ;; its words compared, as the decode cache compares a pair's: no writer of micro memory tells the table
+    (when (and (/= slot +lcode-none+) (not (lcode-same-p slot 0 pc)))
+      (setq *vu-rec-changed* (wrap 64 (+ *vu-rec-changed* 1)))
+      (lcode-bump-pages 0 (lcode-range-pages pc (* 8 (aref *lcode-len* slot))))
+      (setq slot (lcode-find 0 0 pc)))
+    (if (/= slot +lcode-none+)
+        slot
+        (progn
+          (rec-lock)
+          (let* ((s (lcode-find 0 0 pc))
+                 (r (if (= s +lcode-none+) (vu-rec-translate 0 0 pc) s)))
+            (declare (type u32 s r))
+            (host-rec-unlock)
+            (if (= r +rec-no-room+) +lcode-none+ r))))))
+
+;;; ---- running --------------------------------------------------------------------------------
+
+;; a block of VU1 code: uint32_t (*)(vu *cpu, uint8_t *mem) -> the pairs run. A Lisp runs no machine code: the
+;; reference runs the block's pairs through their entries, with its exit rule
+(defhost host-code-run-vu ((entry u32) (cpu isa.vu:vu)) u32
+  (vu-rec-reference-run entry cpu))
+
+(defun vu-rec-reference-run (entry cpu)
+  (let* ((pc (isa.vu:vu-tpc cpu)) (slot (lcode-find 0 0 pc)) (len (aref *lcode-len* slot)) (n 0))
+    (unless (= (aref *lcode-entry* slot) entry)
+      (error "no VU1 block at ~X has entry ~D" pc entry))
+    (loop
+      (when (>= n len) (return n))
+      (let ((w (vu-rec-fetch 0 (isa.vu:vu-tpc cpu))))
+        (setq n (+ n 1))
+        (when (vu-rec-pair cpu w (vu-rec-pair-word w)) (return n))))))
+
+(declaim (type u8 *vu-rec-enabled* *vu-rec-lockstep*)
+         (type u64 *vu-rec-checked* *vu-rec-mismatches* *vu-rec-stepped*))
+(defparameter *vu-rec-enabled* 1 "0: VU1's programs run in the interpreter")
+(defparameter *vu-rec-lockstep* 0 "1: every block checked against the interpreter")
+(defparameter *vu-rec-checked* 0 "blocks checked against the interpreter")
+(defparameter *vu-rec-mismatches* 0 "blocks whose state or data memory differed from the interpreter's")
+(defparameter *vu-rec-stepped* 0 "pairs the interpreter ran in a recompiled run (no block fitted)")
+
+(defun vu-rec-options (enabled lockstep)
+  "VU1's programs through blocks (ENABLED 1) or the interpreter, and its blocks checked (LOCKSTEP 1)"
+  (declare (type u8 enabled lockstep))
+  (setq *vu-rec-enabled* enabled *vu-rec-lockstep* (if (= enabled 0) 0 lockstep))
+  nil)
+
+;;; ---- lockstep -------------------------------------------------------------------------------
+
+(declaim (type isa.vu:vu *vu-rec-ref*) (type (simple-array u64 (2048)) *vu-rec-dpre* *vu-rec-dpost*))
+(defparameter *vu-rec-ref* (isa.vu:make-vu) "the interpreter's state, in lockstep")
+(defparameter *vu-rec-dpre* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
+  "lockstep: data memory before the block")
+(defparameter *vu-rec-dpost* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
+  "lockstep: data memory after the block")
+
+;; the decode cache is the interpreter's alone (the header)
+(define-state-mirror vu-rec-mirror-copy vu-rec-mirror-same isa.vu:vu
+  :unchecked (dc-words dc-ix dc-stalls dc-misses))
+
+(defun vu-rec-data-save (cpu to)
+  "CPU's data memory into TO"
+  (declare (type isa.vu:vu cpu) (type (simple-array u64 (2048)) to))
+  (let ((base (isa.vu:vu-data-base cpu)) (n (ash (+ (isa.vu:vu-data-mask cpu) 1) -3)))
+    (declare (type u32 base n))
+    (dotimes (i (min n 2048)) (setf (aref to i) (mem-read 64 (+ base (* 8 i)) :le))))
+  nil)
+
+(defun vu-rec-data-load (cpu from)
+  "CPU's data memory from FROM"
+  (declare (type isa.vu:vu cpu) (type (simple-array u64 (2048)) from))
+  (let ((base (isa.vu:vu-data-base cpu)) (n (ash (+ (isa.vu:vu-data-mask cpu) 1) -3)))
+    (declare (type u32 base n))
+    (dotimes (i (min n 2048)) (mem-write 64 (+ base (* 8 i)) (aref from i) :le)))
+  nil)
+
+(defun vu-rec-check (cpu pc k)
+  "lockstep: the interpreter runs the K pairs the block at PC ran, from the state and data memory before it;
+   a difference is said and counted, and the run goes on from the interpreter's state"
+  (declare (type isa.vu:vu cpu) (type u32 pc k))
+  (let ((ref *vu-rec-ref*) (same t))
+    (vu-rec-data-save cpu *vu-rec-dpost*)
+    (vu-rec-data-load cpu *vu-rec-dpre*)
+    (setq isa.vu::*vu-kick-quiet* 1)
+    (dotimes (j k) (isa.vu:vu-step ref))
+    (setq isa.vu::*vu-kick-quiet* 0)
+    (setq *vu-rec-checked* (wrap 64 (+ *vu-rec-checked* 1)))
+    (unless (vu-rec-mirror-same cpu ref) (setq same nil))
+    (let ((base (isa.vu:vu-data-base cpu)) (n (min 2048 (ash (+ (isa.vu:vu-data-mask cpu) 1) -3))))
+      (declare (type u32 base n))
+      (dotimes (i n)
+        (unless (= (aref *vu-rec-dpost* i) (mem-read 64 (+ base (* 8 i)) :le))
+          (when same
+            (host-write-string "lockstep: vu1 data memory at ") (host-write-hex (* 8 i) 4)
+            (host-write-string " ") (host-write-hex (aref *vu-rec-dpost* i) 16) (host-write-string " / ")
+            (host-write-hex (mem-read 64 (+ base (* 8 i)) :le) 16) (host-newline))
+          (setq same nil))))
+    (unless same
+      (host-write-string "lockstep: vu1, the block at ") (host-write-hex pc 4)
+      (host-write-string ", ") (host-write-udec k) (host-write-string " pairs") (host-newline)
+      (setq *vu-rec-mismatches* (wrap 64 (+ *vu-rec-mismatches* 1)))
+      ;; data memory is the interpreter's already
+      (vu-rec-mirror-copy cpu ref)))
+  nil)
+
+;; the blocks a program found: micro memory does not change while it runs (its pairs write data memory, and
+;; nothing else runs meanwhile), so a block's words, compared at its first run in a program (VU-REC-BLOCK-AT),
+;; are its words for the rest of it. Each pair's address: the program's number << 32 | the block's slot
+(declaim (type (simple-array u64 (2048)) *vu-rec-found*) (type u32 *vu-rec-program*))
+(defparameter *vu-rec-found* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *vu-rec-program* 0 "the program's number (0: none's)")
+
+(defun vu-rec-program-next ()
+  "a new number: the blocks found before are not this one's (on a wrap, none is)"
+  (setq *vu-rec-program* (wrap 32 (+ *vu-rec-program* 1)))
+  (when (= *vu-rec-program* 0)
+    (dotimes (k 2048) (setf (aref *vu-rec-found* k) 0))
+    (setq *vu-rec-program* 1))
+  nil)
+
+(defun vu-rec-block-found (at)
+  "the slot of the block at AT, as VU-REC-BLOCK-AT, compared once in a program"
+  (declare (type u32 at))
+  (let* ((k (ash (logand at #x3FF8) -3)) (e (aref *vu-rec-found* k)))
+    (declare (type u32 k) (type u64 e))
+    (if (and (= (ash e -32) *vu-rec-program*) (= (logand at 7) 0))
+        (ldb (byte 32 0) e)
+        (let* ((made *vu-rec-pairs-made*) (changed *vu-rec-changed*) (slot (vu-rec-block-at at)))
+          (declare (type u64 made changed) (type u32 slot))
+          ;; a block made may have taken an older one's slot, one dropped may be gone: the program's found
+          ;; blocks are found again
+          (unless (and (= made *vu-rec-pairs-made*) (= changed *vu-rec-changed*)) (vu-rec-program-next))
+          (unless (= slot +lcode-none+)
+            (setf (aref *vu-rec-found* k) (logior (ash *vu-rec-program* 32) slot)))
+          slot))))
+
+(defun vu-rec-run (cpu pc)
+  "isa.vu:vu-run's contract with recompiled blocks: the program at PC (bytes) to its end"
+  (declare (type isa.vu:vu cpu) (type u32 pc))
+  (isa.vu::vu-program-begin pc)
+  (setq *vu-rec-micro* (isa.vu:vu-micro-base cpu))
+  (vu-rec-program-next)
+  (let ((ran 0))
+    (declare (type u32 ran))
+    (loop
+      (when (or (= (isa.vu:vu-running cpu) 0) (>= ran isa.vu::+vu-program-max+)) (return))
+      (let* ((at (isa.vu:vu-tpc cpu)) (slot (vu-rec-block-found at)))
+        (declare (type u32 at slot))
+        (if (and (/= slot +lcode-none+) (<= (aref *lcode-len* slot) (- isa.vu::+vu-program-max+ ran)))
+            (progn
+              (when (= *vu-rec-lockstep* 1)
+                (vu-rec-mirror-copy *vu-rec-ref* cpu)
+                (vu-rec-data-save cpu *vu-rec-dpre*))
+              (let ((k (host-code-run-vu (aref *lcode-entry* slot) cpu)))
+                (declare (type u32 k))
+                (lcode-count-run slot k)
+                (when (= *vu-rec-lockstep* 1) (vu-rec-check cpu at k))
+                (setq ran (+ ran k))))
+            (progn
+              (when (= slot +lcode-none+) (setq *vu-rec-no-room* (wrap 64 (+ *vu-rec-no-room* 1))))
+              (setq *vu-rec-stepped* (wrap 64 (+ *vu-rec-stepped* 1)))
+              (isa.vu:vu-step cpu)
+              (setq ran (+ ran 1)))))))
+  (isa.vu::vu-program-end))
+
+(defun vu-rec-summary ()
+  "VU1's recompiler counts, after the run's summary"
+  (unless (= *vu-rec-enabled* 0)
+    (host-write-string "rec: vu1 blocks ") (host-write-udec *lcode-blocks*)
+    (host-write-string " (") (host-write-udec *vu-rec-pairs-made*) (host-write-string " pairs), found by content ")
+    (host-write-udec (lcode-found)) (host-write-string ", words changed ") (host-write-udec *vu-rec-changed*)
+    (host-write-string "; ran ") (host-write-udec (lcode-entered)) (host-write-string " blocks, ")
+    (host-write-udec (lcode-ran)) (host-write-string " pairs, ") (host-write-udec *vu-rec-slow*)
+    (host-write-string " blocks the slow way; stepped ") (host-write-udec *vu-rec-stepped*)
+    (host-write-string " (no room ") (host-write-udec *vu-rec-no-room*) (host-write-string ")")
+    (host-newline)
+    (unless (= *vu-rec-lockstep* 0)
+      (host-write-string "run: vu1 lockstep: blocks checked ") (host-write-udec *vu-rec-checked*)
+      (host-write-string ", mismatches ") (host-write-udec *vu-rec-mismatches*) (host-newline)))
+  nil)
+
+;;; ---- the PS2's VU1, when the machine is in the build (src/sys/ps2/vu.lisp) ---------------------
+
+(defmacro define-vu1-rec-hooks ()
+  (let ((run (and (find-package :sys.ps2) (find-symbol "VU1-RUN" :sys.ps2))))
+    (when (and run (fboundp run))
+      `(defun ,run (u pc)
+         (declare (type isa.vu:vu u) (type u32 pc))
+         (if (= *vu-rec-enabled* 0)
+             (isa.vu:vu-run u pc)
+             (vu-rec-run u pc))))))
+
+(define-vu1-rec-hooks)

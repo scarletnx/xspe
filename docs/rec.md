@@ -27,6 +27,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
 * [The RSP on x86-64 (the N64)](#the-rsp-on-x86-64-the-n64)
 * [The Gekko (the GameCube)](#the-gekko-the-gamecube)
 * [The R5900 on x86-64 (the PS2)](#the-r5900-on-x86-64-the-ps2)
+* [VU1 on x86-64 (the PS2)](#vu1-on-x86-64-the-ps2)
 * [The PPU on IA-32 (the PS3 on MS-DOS)](#the-ppu-on-ia-32-the-ps3-on-ms-dos)
 * [The PPU on A64 (the PS3 on Android)](#the-ppu-on-a64-the-ps3-on-android)
 * [A64 (the Switch and the Switch 2)](#a64-the-switch-and-the-switch-2)
@@ -1240,7 +1241,8 @@ Status: not complete. The PS2's build for x86-64 has this recompiler by
 default (`XSPE_MACHINE_REC mips`, the CPU `r5900`, the EE's core);
 `--interp`, or a build with `-DXSPE_MACHINE_INTERP=ON`, interprets. On
 IA-32 the PS2 interprets (the MIPS map there holds the VR4300's registers
-only). The IOP's R3000A, the vector units and the GS stay interpreted.
+only). VU1's micro programs run in blocks (the next section); the IOP's
+R3000A, VU0 and the GS stay interpreted.
 
 The glue is the other MIPS models', `src/rec/mips.lisp`, and the PS2's own
 part is `src/rec/ps2.lisp`. The EE's time is its instructions (a slice of
@@ -1294,6 +1296,44 @@ of the next line goes on into, and 8 programs of the 128-bit instructions
 them, the high halves random): the recompiled machine ends in the
 interpreted machine's state (the high halves, the second pipeline's HI
 and LO, SA, bd and the instructions retired included).
+
+## VU1 on x86-64 (the PS2)
+
+Status: not complete. The PS2's build for x86-64 runs VU1's micro
+programs in blocks (`src/rec/ps2x86.lisp`, its map `ps2x86m.lisp`'s
+`:vu1`: a machine's own guest on one host, as the N64's RSP);
+`--vu1-interp` (and `--interp`) interprets them, `--vu1-lockstep` checks
+each block against the interpreter. A block holds the pairs from its
+address to a branch's delay slot, the pair after an E bit, or 64 pairs.
+The pairs' semantics stay the interpreter's (`src/isa/vu/micro.lisp`):
+the upper's and the lower's own function, each through an entry of its
+own, decoded when the block was made. What a block removes is the
+interpreter's work around them: the fetch, the decode cache's lookup, the
+dispatch, and most of the pipeline's timing.
+
+| Part | Where |
+|---|---|
+| one description of a pair's timing for the interpreter and the blocks: `vu-pair-issue` (the stalls, the flags of 4 cycles before, Q's landing, the branch rule's window) and `vu-pair-retire` (the flags ring, the FMAC results' cycles, E, tpc and npc), `vu-program-begin` and `vu-program-end` around a program | `micro.lisp` |
+| the fast way: each pair's issue cycle is the block's first cycle plus a constant, worked out when the block is made from the pairs' stalls words; the block's entry tests that no lane or FDIV result from before the block makes one of its pairs wait longer. Its timing is then stores at known cycles, and only where something reads them: the flags of 4 cycles before for a lower that reads them (FMAND, FSAND, FCAND ...), Q's landing before a pair of the FDIV unit or one that reads Q (MULQ ...), the branch rule's window for an integer op or a branch, pc and npc for a branch; the block's first and last pair keep all of it, as the block may be left after them | `vu-rec-schedule`, `vu-rec-emit-checks`, `vu-rec-emit-fast-pair` |
+| the slow way, when the entry's test fails: each pair two entries that run its whole timing, as `vu-step` does | `vu-rec-up/NAME`, `vu-rec-lo/NAME` |
+| the upper's destination kept for the lower (`vu-step` keeps vf[d]'s old value for the lower and puts the upper's back after it): only where the lower names d in a VF field, the only pairs where it changes anything | `vu-rec-pair-word` |
+| its code is micro memory, which VIF1's MPG and the EE's stores write between programs: blocks are kept by their words (`lcode.lisp`, one instance of 16 KiB), compared with micro memory at a block's first run in each program, as the decode cache compares each pair's; nothing writes micro memory while a program runs | `vu-rec-block-at`, `vu-rec-block-found` |
+| VU1 runs inside the EE's run, which may be inside an EE block: a VU1 block that does not fit drops nothing, its pair runs in the interpreter | `vu-rec-run` |
+
+**Tests.** `rec_vu1_x86`: 40 random micro programs (random uppers, lowers
+but branches and XGKICK, I bits, a counted loop, an E bit), half of them
+from a busy pipeline (lanes and Q on their way), each run by the
+interpreter and in blocks from the same state, three times: the state and
+data memory end the same (the cycles, stalls, flags ring and Q
+included), 190 blocks run in lockstep with no difference, and each program
+written over the last is found by its words (118 words changed). A long run of
+a game, 2283 frames, `--deterministic`: the frame hashes
+are the interpreter's, and with `--vu1-lockstep` 51.6 M blocks (468 M
+pairs) are checked with no difference; 7972 took the slow way.
+
+**Speed.** That run, interleaved, on the same machine, against main: the 3D
+section 14.29 and 14.35 s against 15.49 and 15.47 s, user time 33.82 and
+34.08 s against 35.73 and 35.67 s.
 
 ## The PPU on IA-32 (the PS3 on MS-DOS)
 

@@ -74,6 +74,19 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             "-DINPUT=${rec_rsp_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/rspdiff.lisp" -DNAME=rec_rsp_x86
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_rsp_x86.out -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_rsp_x86 PROPERTIES LABELS golden ${xspe_rec_props})
+# The PS2's VU1 recompiled onto x86-64 (src/rec/ps2x86.lisp, its map ps2x86m.lisp) against its interpreter
+# (vudiff.lisp): random micro programs, the state, data memory and the cycles after each, in lockstep too; its
+# code in micro memory kept by content (lcode.lisp)
+    set(rec_vu1_x86_lisp ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_VU} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
+    foreach(f package regmap ps2x86m hosts emit emitx86 vec space gen genx86 block lcode guest ps2x86)
+        list(APPEND rec_vu1_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    add_test(NAME rec_vu1_x86
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_vu1_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/vudiff.lisp" -DNAME=rec_vu1_x86
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vu1_x86.out -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_vu1_x86 PROPERTIES LABELS golden ${xspe_rec_props})
 endif()
 # The PS1's R3000A recompiled onto x86-64 (src/rec/mips.lisp, ps1.lisp, mipsx86m.lisp) against its interpreter on
 # the PS1 machine itself (its files, src/sys/ps1), in a PS1 build on an x86-64 machine: random programs run by the

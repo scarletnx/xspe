@@ -147,11 +147,18 @@
   (setf (aref (mips-cop2c *ee*) 29) (logand (aref (mips-cop2c *ee*) 29) (lognot 1)))
   nil)
 
+;; VU1's program run: the interpreter's; the recompiler's when the build has one (src/rec/ps2x86.lisp
+;; defines it again)
+(declaim (notinline vu1-run))
+(defun vu1-run (u pc)
+  (declare (type isa.vu:vu u) (type (unsigned-byte 32) pc))
+  (isa.vu:vu-run u pc))
+
 (defun isa.vu:vif-start-micro (v u pc)
   (declare (type isa.vu:vif v) (type isa.vu:vu u) (type (unsigned-byte 32) pc) (ignore v))
   (if (= (isa.vu:vu-id u) 0)
       (vu0-run pc)
-      (progn (vu1-program-traced pc) (isa.vu:vu-run u pc)))
+      (progn (vu1-program-traced pc) (vu1-run u pc)))
   nil)
 
 (defun vu0-callms-pending ()

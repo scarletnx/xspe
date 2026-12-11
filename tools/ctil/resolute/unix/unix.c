@@ -2731,6 +2731,12 @@ uint32_t CTIL_N(host_code_run_wide)(uint32_t entry, void *cpu)
 	return fn(cpu, base);
 }
 
+/* the PS2 VU1's blocks (src/rec/ps2x86.lisp): its Lisp reference is its own, its blocks as any */
+uint32_t CTIL_N(host_code_run_vu)(uint32_t entry, void *cpu)
+{
+	return CTIL_N(host_code_run)(entry, cpu);
+}
+
 /* the N64 RSP's blocks (src/rec/n64x86.lisp): its Lisp reference is its own, its blocks as any */
 uint32_t CTIL_N(host_code_run_rsp)(uint32_t entry, void *cpu)
 {
