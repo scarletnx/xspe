@@ -1,4 +1,4 @@
-;; The x86-64 tiles the build made once (tests/CMakeLists.txt, cmake/x86tiles.lisp) are the ones this
+;; The x86-64 tiles the build made once (tests/CMakeLists.txt, DEFINE-HOST-TILES) are the ones this
 ;; process makes, and making them leaves RND's global seed as it was. 1: make them, then load the file.
 (in-package :isel)
 (defvar *seed-before* *seed*)

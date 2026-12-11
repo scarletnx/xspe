@@ -17,7 +17,40 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(insn-pair-result dest-target insn-pair-guards insn-pair-tilings verify-insn-pair prove-insn-pair
-            lane-tilings))
+            lane-tilings define-pair-plans dump-pair-plans define-host-tiles dump-host-tiles))
+
+  ;; ---- the plans a kit makes ahead -------------------------------------------------
+  ;; A pair whose plans the kit makes before it lowers itself (cmake/kit.cmake, one rule for each pair of the
+  ;; build onto its CPU host) declares the function that prints them: DEFINE-PAIR-PLANS in its own file, a line
+  ;; of its own (kit.cmake finds the declaration there, with its :parts). A host whose tiles that search
+  ;; takes from a file made once declares their printer the same way (DEFINE-HOST-TILES).
+
+  (defvar *pair-plans* nil "((pair-name dumper parts) ...): DEFINE-PAIR-PLANS's")
+  (defvar *host-tiles* nil "((host-name dumper) ...): DEFINE-HOST-TILES's")
+
+  (defmacro define-pair-plans (name dumper &key (parts 1))
+    "pair NAME's (the build's name, \"ppcx86\") plans printed ahead by DUMPER: with PARTS above 1, the search cut
+     in that many parts that run at once, DUMPER called with the part and PARTS"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *pair-plans* (cons (list ,name ',dumper ,parts) (remove ,name *pair-plans* :key #'car :test #'string=)))))
+
+  (defun dump-pair-plans (name &optional (part 0) (parts 1))
+    "print pair NAME's plans (part PART of PARTS) as a file the kit loads"
+    (let ((e (or (find name *pair-plans* :key #'car :test #'string=)
+                 (error "the pair ~A declares no plans ahead (DEFINE-PAIR-PLANS; the pairs: ~{~A~^ ~})"
+                        name (mapcar #'car *pair-plans*)))))
+      (unless (= parts (third e))
+        (error "the pair ~A's plans are in ~D parts, not ~D" name (third e) parts))
+      (if (= parts 1) (funcall (second e)) (funcall (second e) part parts))))
+
+  (defmacro define-host-tiles (name dumper)
+    "host NAME's (the build's name, \"x86\") tiles printed once by DUMPER, for the searches of its pairs' plans"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *host-tiles* (cons (list ,name ',dumper) (remove ,name *host-tiles* :key #'car :test #'string=)))))
+
+  (defun dump-host-tiles (name)
+    (funcall (second (or (find name *host-tiles* :key #'car :test #'string=)
+                         (error "the host ~A declares no tiles file (DEFINE-HOST-TILES)" name)))))
 
   ;; ---- a DEFINSN guest -------------------------------------------------------------
 

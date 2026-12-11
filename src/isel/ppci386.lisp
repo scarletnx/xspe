@@ -752,3 +752,6 @@
             (incf proved)
             (progn (incf failed) (format t "not proved: ~(~A~) ~S~%" (first r) (second r)))))
       (format t "ppu -> i386: ~D instructions covered, ~D variants proved, ~D not~%" (length ts) proved failed))))
+
+;; the kit makes these ahead (pair.lisp, cmake/kit.cmake)
+(define-pair-plans "ppci386" dump-ppu-i386-tilings)

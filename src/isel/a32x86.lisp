@@ -623,3 +623,6 @@
       (dolist (isa *a32-isas*)
         (let ((mine (remove-if-not (lambda (x) (eq (second x) isa)) ts)))
           (format t "~(~A~): ~D instructions, ~D with native code~%" isa (length mine) (count-if #'cddr mine)))))))
+
+;; the kit makes these ahead (pair.lisp, cmake/kit.cmake)
+(define-pair-plans "a32x86" dump-a32-x86-tilings :parts 3)

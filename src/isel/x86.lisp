@@ -54,7 +54,7 @@
 
   (defvar *x86-tiles* nil
     "the tiles of every form, made once per process, or set by the build's file (<build>/gen/x86tiles.lisp,
-     cmake/x86tiles.lisp: making them samples every flag pair)")
+     cmake/pairplans.cmake: making them samples every flag pair)")
 
   (defun x86-unaligned-memory-p (f)
     "may form F's 128-bit memory operand be at any address? A legacy SSE
@@ -287,7 +287,7 @@
   (defun dump-x86-tiles ()
     "print the tiles as a file that sets *x86-tiles* (every symbol with its package)"
     (let ((ts (x86-tiles)) (*print-pretty* nil))
-      (format t ";;;; x86tiles.lisp - the x86-64 tiles of this build's forms (cmake/x86tiles.lisp). GENERATED.~%")
+      (format t ";;;; x86tiles.lisp - the x86-64 tiles of this build's forms (cmake/pairplans.cmake). GENERATED.~%")
       (format t "(in-package :isel)~%")
       (let ((*package* (find-package :keyword)))
         (format t "(setq isel::*x86-tiles* '")
@@ -1746,3 +1746,6 @@
     :operand x86-operand-value :lane-cover x86-vec-lane-cover :imm-forms x86-imm-forms
     :memory (:order :le :read le-mem :write le-store :address-width 32 :space-read x86-smem :space-write x86-sstore)
     :emitter (:rec "GEN-EMITTER")))
+
+;; the kit makes these ahead (pair.lisp, cmake/kit.cmake)
+(define-host-tiles "x86" dump-x86-tiles)

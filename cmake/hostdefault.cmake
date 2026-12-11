@@ -1,17 +1,27 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Default CPU host ISA (XSPE_HOST, src/files.cmake) from CMAKE_SYSTEM_PROCESSOR.
-# tests/core/hostdefault.cmake holds xspe_default_host to its cases.
+# The CPU hosts (src/isa/<isa>/cpuhost.cmake: an ISA with one is a CPU host, its facts there), and the default
+# one (XSPE_HOST, src/files.cmake) from CMAKE_SYSTEM_PROCESSOR: the host whose PROCESSORS match it, x86 when none
+# does. tests/core/hostdefault.cmake holds xspe_default_host to its cases.
+#   xspe_cpu_hosts(OUT)                    the CPU hosts, by name, their facts read
+#   xspe_default_host(OUT PROCESSOR)
+set(xspe_hostdefault_dir ${CMAKE_CURRENT_LIST_DIR})
+macro(xspe_cpu_hosts out)
+    file(GLOB xspe_cpu_host_files ${xspe_hostdefault_dir}/../src/isa/*/cpuhost.cmake)
+    set(${out})
+    foreach(f ${xspe_cpu_host_files})
+        include(${f})
+        get_filename_component(d ${f} DIRECTORY)
+        get_filename_component(h ${d} NAME)
+        list(APPEND ${out} ${h})
+    endforeach()
+endmacro()
 function(xspe_default_host out processor)
-    if(processor MATCHES "^(amd64|AMD64|x86_64)$")
-        set(host x86)
-    elseif(processor MATCHES "^(arm64|ARM64|aarch64|AARCH64)$")
-        set(host a64)
-    elseif(processor MATCHES "^(riscv64|RISCV64)$")
-        set(host rv64)
-    elseif(processor MATCHES "^(i[3-6]86|x86)$")
-        set(host i386)
-    else()
-        set(host x86)
-    endif()
+    xspe_cpu_hosts(hosts)
+    set(host x86)
+    foreach(h ${hosts})
+        if(processor MATCHES "${XSPE_CPU_HOST_PROCESSORS_${h}}")
+            set(host ${h})
+        endif()
+    endforeach()
     set(${out} "${host}" PARENT_SCOPE)
 endfunction()

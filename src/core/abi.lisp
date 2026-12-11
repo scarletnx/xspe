@@ -32,6 +32,8 @@
 ;;;;     :callee-saved (REG...)  what a called function preserves (general registers)
 ;;;;     :reserved ((ROLE REG) ...)  registers the ABI gives a fixed use (:zero :toc :tls :gp :platform :kernel
 ;;;;                             :assembler :veneer): never a value's)
+;;;;     :host T                 the convention the recompiler's blocks keep on a CPU host of its ISA (the
+;;;;                             recompiler's host key is the ISA's name: :x86-64, :i386, :a64; ABI-OF-HOST)
 ;;;;
 ;;;;     :object-model PLIST     the C++ object model (below), nil when the ABI's programs have none known
 ;;;;
@@ -169,12 +171,18 @@
     "the guest ABI the build's machine names (its machine.cmake's XSPE_MACHINE_ABI), none when it names none"
     (or (getf (find-model 'build nil) :abi) 'none))
 
+  (defun abi-hosts ()
+    "the recompiler's host keys: the ISAs of the ABIs that declare :host"
+    (loop for (name . plist) in (reverse *abis*)
+          when (getf plist :host) collect (intern (symbol-name (getf plist :isa)) :keyword)))
+
   (defun abi-of-host (host)
-    "the ABI of host HOST (the recompiler's keys :x86-64 :i386 :a64) on the build's platform"
-    (ecase host
-      (:x86-64 'sysv-x86-64)
-      (:i386 'sysv-i386)
-      (:a64 'aapcs64))))
+    "the ABI of host HOST (the recompiler's key: the ISA's name, :x86-64 :i386 :a64) on the build's platform:
+     the one of its ISA that declares :host"
+    (or (car (find-if (lambda (e) (and (getf (cdr e) :host) (getf (cdr e) :isa)
+                                       (string= (symbol-name (getf (cdr e) :isa)) (symbol-name host))))
+                      *abis*))
+        (error "no host ABI for ~S (DEFABI :host; the hosts: ~{~S~^ ~})" host (abi-hosts)))))
 
 ;; constants for run-time code: REG a register's name or a key of the ABI that names one (:sp :fp :link)
 (defmacro abi-number (name reg)
@@ -226,6 +234,7 @@
 
 ;; System V AMD64: the PS4/PS5 (orbis) guest, and the x86-64 host on unix
 (defabi sysv-x86-64 :isa x86-64 :ref "[X86PSABI] \"Function Calling Sequence\""
+  :host t
   :word-bits 64
   :sp "RSP" :grows :down :align 16 :red-zone 128
   :fp "RBP" :fp-optional t :link :stack
@@ -290,6 +299,7 @@
 
 ;; System V i386 (cdecl): the IA-32 host
 (defabi sysv-i386 :isa i386 :ref "[I386PSABI] \"Function Calling Sequence\""
+  :host t
   :word-bits 32
   :sp "ESP" :grows :down :align 16 :red-zone 0
   :fp "EBP" :fp-optional t :link :stack
@@ -316,6 +326,7 @@
 ;; AAPCS64: the Switch (horizon) guest and the A64 host. X29 is the frame record's, X30 the link (both the
 ;; frame's, kept by its record, not by a callee as a value); X16/X17 a veneer's; X18 the platform's
 (defabi aapcs64 :isa a64 :ref "[AAPCS64] 6.1, 6.4"
+  :host t
   :word-bits 64
   :sp "SP" :grows :down :align 16 :red-zone 0
   :fp "X29" :fp-optional t :link "X30"

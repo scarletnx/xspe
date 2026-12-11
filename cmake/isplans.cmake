@@ -2,10 +2,13 @@
 # isplans.cmake: a pair's instruction selection plans, searched once per
 # build (they depend only on the descriptions, the cost model and the build
 # CPU) and written as Lisp that the kit's lowering loads instead of
-# searching again (src/isel/ppcx86.lisp, *ppu-x86-tilings*).
+# searching again (src/isel/pair.lisp, DEFINE-PAIR-PLANS).
 #
-#   cmake -DCTIL=ctil "-DINPUT=files..." -DSCRIPT=cmake/isplans.lisp -DOUT=<file> [-DWORKERS=n]
-#       [-DCACHE=<folder> [-DCACHE_MAX=<MiB>]] -P isplans.cmake
+#   cmake -DCTIL=ctil "-DINPUT=files..." (-DSCRIPT=<file> | "-DFORM=(dump-pair-plans \"ppcx86\")") -DOUT=<file>
+#       [-DWORKERS=n] [-DCACHE=<folder> [-DCACHE_MAX=<MiB>]] -P isplans.cmake
+#
+# FORM: one form of the ISEL package that prints the file (cmake/pairplans.cmake), in place of a SCRIPT that
+# holds it.
 #
 # WORKERS: the worker processes of the search (ctil --workers, docs/ctil.md).
 # CACHE: ctil's run cache (cmake/ctilcache.cmake): a run that read the same before gives the file, and
@@ -15,11 +18,17 @@ cmake_minimum_required(VERSION 3.28)
 if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()
-foreach(v CTIL INPUT SCRIPT OUT)
+foreach(v CTIL INPUT OUT)
     if(NOT DEFINED ${v})
         message(FATAL_ERROR "isplans.cmake: -D${v}=... is required")
     endif()
 endforeach()
+if(DEFINED FORM)
+    set(SCRIPT ${OUT}.in.lisp)
+    file(WRITE ${SCRIPT} "(in-package :isel)\n${FORM}\n")
+elseif(NOT DEFINED SCRIPT)
+    message(FATAL_ERROR "isplans.cmake: -DSCRIPT=... or -DFORM=... is required")
+endif()
 set(cache)
 if(DEFINED WORKERS)
     set(cache --workers ${WORKERS})

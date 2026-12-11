@@ -68,15 +68,6 @@
   (defparameter *rec-shared-roles* '(:membase :context :scratch :vec-scratch)
     "the roles every guest's blocks share: the trampolines and the emitter use them")
 
-  (defparameter *x86-gpr-names*
-    '("RAX" "RCX" "RDX" "RBX" "RSP" "RBP" "RSI" "RDI" "R8" "R9" "R10" "R11" "R12" "R13" "R14" "R15"))
-
-  (defparameter *i386-gpr-names* '("EAX" "ECX" "EDX" "EBX" "ESP" "EBP" "ESI" "EDI"))
-
-  (defparameter *a64-gpr-names*
-    (loop for i below 31 collect (format nil "X~D" i))
-    "A64's general registers by number (X31 is the zero register or SP by the form, never a map's)")
-
 
   (defun regmap-value (key default)
     "the guest's value KEY of the map (:gpr-bits: the width of its GPRs in
@@ -90,7 +81,8 @@
   (defun rec-a64-p () (eq (rec-host-key) :a64))
 
   (defun host-gpr-names ()
-    (cond ((rec-i386-p) *i386-gpr-names*) ((rec-a64-p) *a64-gpr-names*) (t *x86-gpr-names*)))
+    "the host's general registers by number: its ISA's (src/core/abi.lisp, DEFABI-ISA)"
+    (abi-isa-names (abi (host-abi) :isa) :gprs))
 
   (defun host-abi ()
     "the host's calling convention (src/core/abi.lisp): System V AMD64, System V i386 (cdecl), AAPCS64"
@@ -208,8 +200,9 @@
                                                       :test #'string=))
                                   (regmap-opt :gpr-alias))
                        (regmap :scratch))))
-    (unless (member (rec-host-key) '(:x86-64 :i386 :a64))
-      (error "*rec-regmap*: no host ~S (the hosts: :x86-64, :i386, :a64)" (rec-host-key)))
+    (unless (member (rec-host-key) (abi-hosts))
+      (error "*rec-regmap*: no host ~S (the hosts: the ISAs of the ABIs that declare :host, ~{~S~^ ~})"
+             (rec-host-key) (abi-hosts)))
     (unless (or (rec-i386-p) (regmap-opt :membase))
       (error "*rec-regmap*: a ~(~A~) map needs a membase" (rec-host-key)))
     (unless (= (length (remove-duplicates (mapcar #'symbol-name gprs) :test #'string=)) (length gprs))

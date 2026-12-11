@@ -136,7 +136,7 @@
     #:build-case #:build-has #:build-value
     ;; calling conventions as data (abi.lisp)
     #:defabi #:defabi-isa #:abi #:abi-object-model #:abi-om #:define-rtti #:rtti-name-hash #:abi-reg-number #:abi-reg-dwarf #:abi-args #:abi-results #:abi-reserved
-    #:abi-fixed-regs #:abi-of-build #:abi-of-host #:abi-number #:abi-dwarf
+    #:abi-fixed-regs #:abi-of-build #:abi-hosts #:abi-isa-names #:abi-of-host #:abi-number #:abi-dwarf
     #:host-model #:host-dynamic-p #:host-model-case #:host-model-of
     ;; the host locks and the sections that run without one (lock.lisp)
     #:deflock #:weak-section #:strongly #:weak-globals #:lock-free-hosts

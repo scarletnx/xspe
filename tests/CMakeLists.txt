@@ -196,9 +196,9 @@ set(isel_x86_tiles ${CMAKE_CURRENT_BINARY_DIR}/x86tiles.lisp)
 set(isel_x86_tiles_in ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
 add_custom_command(OUTPUT ${isel_x86_tiles}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_x86_tiles_in}"
-        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp -DOUT=${isel_x86_tiles}
+        "-DFORM=(dump-host-tiles \"x86\")" -DOUT=${isel_x86_tiles}
         ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil ${isel_x86_tiles_in} ${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${isel_x86_tiles_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
         ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
     COMMENT "isel: the x86-64 tiles of the tests' pinned selection"
     VERBATIM)
@@ -210,9 +210,9 @@ set(isel_ppu_plans ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.lisp)
 set(isel_ppu_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_PPCX86})
 add_custom_command(OUTPUT ${isel_ppu_plans}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_ppu_plans_in}"
-        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${isel_ppu_plans}
+        "-DFORM=(dump-pair-plans \"ppcx86\")" -DOUT=${isel_ppu_plans}
         -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil ${isel_ppu_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${isel_ppu_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
         ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
     COMMENT "isel: the PPU -> x86-64 plans of the tests' pinned selection"
     VERBATIM)

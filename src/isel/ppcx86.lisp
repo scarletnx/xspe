@@ -65,3 +65,6 @@
     (print-guest-tilings 'isa.ppc::ppu (isel-host :x86) (ppu-x86-tilings)
                          :samples samples :slots *ppu-slots* :files *ppu-files*
                          :extra-readers *ppu-extra-readers*)))
+
+;; the kit makes these ahead (pair.lisp, cmake/kit.cmake)
+(define-pair-plans "ppcx86" dump-ppu-x86-tilings)

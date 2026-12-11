@@ -29,10 +29,11 @@ if(xspe_rec_pairs)
     # the host's layer after the neutral emitter: emitx86.lisp writes x86-64 and IA-32 (with their 128-bit
     # registers, vec.lisp, a guest's secondary space, space.lisp, and the SPU's placement, place.lisp, which
     # reads x86-64 code), emita64.lisp A64; gen<family>.lisp, after gen.lisp, turns a plan into the host's forms
-    if(XSPE_HOST STREQUAL "a64")
-        set(xspe_rec_family a64)
-    else()
-        set(xspe_rec_family x86)
+    # (the host's fact, src/isa/<host>/cpuhost.cmake)
+    set(xspe_rec_family ${XSPE_REC_FAMILY})
+    if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}.lisp)
+        message(FATAL_ERROR "XSPE_HOST=${XSPE_HOST}: its recompiler pairs (${xspe_rec_pairs}) need a host layer, and "
+            "src/isa/${XSPE_HOST}/cpuhost.cmake names ${xspe_rec_family} (no src/rec/emit${xspe_rec_family}.lisp)")
     endif()
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/hosts.lisp

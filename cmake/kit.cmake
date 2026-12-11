@@ -144,37 +144,23 @@ if(XSPE_HOST_MISSING)
 elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "dx12" OR (XSPE_GPU STREQUAL "mtl" AND (APPLE OR NOT XSPE_WITH_METAL)) OR NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
     set(kit_c ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.c)
     set(kit_lisp ${XSPE_LISP})
-    # the PPU -> x86-64 plans, searched once per change of what they depend on
-    # (cmake/isplans.cmake) and loaded right before src/isel/recplans.lisp, which keeps the
-    # recompiler's plans before the machine's own areas
-    if("ppcx86" IN_LIST xspe_isel_host_pairs)
-        # the x86-64 tiles they are searched with, made once (cmake/x86tiles.lisp): making them
-        # samples every flag pair
-        set(kit_tiles ${XSPE_GEN_DIR}/x86tiles.lisp)
-        set(kit_tiles_in ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
-        add_custom_command(OUTPUT ${kit_tiles}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_tiles_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp -DOUT=${kit_tiles}
-                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_tiles_in} ${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-                ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
-            COMMENT "isel: the x86-64 tiles"
-            VERBATIM)
-        set(kit_plans ${XSPE_GEN_DIR}/ppcx86pl.lisp)
-        set(kit_plans_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${kit_tiles} ${XSPE_ISEL_PPCX86})
-        add_custom_command(OUTPUT ${kit_plans}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_plans_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${kit_plans}
-                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-                ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
-            COMMENT "isel: the PPU -> x86-64 plans"
-            VERBATIM)
+    # the plans of each pair onto the CPU host that declares them ahead (DEFINE-PAIR-PLANS, src/isel/pair.lisp), one
+    # rule for every pair (cmake/pairplans.cmake): searched once per change of what they depend on, with the host's
+    # tiles file when the host declares one (DEFINE-HOST-TILES), and loaded right before src/isel/recplans.lisp,
+    # which keeps the recompiler's plans before the machine's own areas. kit_plans_<pair>: a pair's files
+    include(${PROJECT_SOURCE_DIR}/cmake/pairplans.cmake)
+    xspe_host_tiles(kit_tiles ${XSPE_HOST})
+    set(kit_pair_plans)
+    foreach(pair ${xspe_isel_host_pairs})
+        xspe_pair_plans(kit_plans_${pair} ${pair} "${kit_tiles}")
+        list(APPEND kit_pair_plans ${kit_plans_${pair}})
+    endforeach()
+    if(kit_pair_plans)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp at)
         if(at LESS 0)
             message(FATAL_ERROR "kit.cmake: no src/isel/recplans.lisp in XSPE_LISP")
         endif()
-        list(INSERT kit_lisp ${at} ${kit_plans})
+        list(INSERT kit_lisp ${at} ${kit_pair_plans})
     endif()
     # grv's plans on gen 9's EU (src/isel/grvrules.lisp, cmake/grvi915.lisp), proved once per change of what
     # they depend on and loaded right after the back end that turns them into its switches
@@ -271,62 +257,6 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvrdnaplans})
-    endif()
-    # the PPU -> IA-32 plans (src/isel/ppci386.lisp), the same way: searched with what the kit
-    # loads up to that file
-    if("ppci386" IN_LIST xspe_isel_host_pairs)
-        list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/ppci386.lisp at)
-        if(at LESS 0)
-            message(FATAL_ERROR "kit.cmake: no src/isel/ppci386.lisp in XSPE_LISP")
-        endif()
-        math(EXPR n "${at} + 1")
-        list(SUBLIST kit_lisp 0 ${n} kit_plans_in)
-        set(kit_plans ${XSPE_GEN_DIR}/ppci386pl.lisp)
-        set(script ${XSPE_GEN_DIR}/ppci386pl.in.lisp)
-        file(WRITE ${script} "(in-package :isel)\n(dump-ppu-i386-tilings)\n")
-        add_custom_command(OUTPUT ${kit_plans}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_plans_in}"
-                -DSCRIPT=${script} -DOUT=${kit_plans}
-                -DWORKERS=${XSPE_CTIL_WORKERS} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_plans_in} ${script} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-                ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
-            COMMENT "isel: the PPU -> IA-32 plans"
-            VERBATIM)
-        list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp at)
-        if(at LESS 0)
-            message(FATAL_ERROR "kit.cmake: no src/isel/recplans.lisp in XSPE_LISP")
-        endif()
-        list(INSERT kit_lisp ${at} ${kit_plans})
-    endif()
-    # the AArch32 -> x86-64 plans, the same way, searched in parts at once
-    # (src/isel/a32x86.lisp, DUMP-A32-X86-TILINGS's SHARD)
-    if("a32x86" IN_LIST xspe_isel_host_pairs)
-        set(a32_shards 3)
-        set(a32_plans)
-        set(a32_plans_in ${XSPE_CORE} ${XSPE_A32} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
-            ${PROJECT_SOURCE_DIR}/src/isel/guest-a32.lisp ${PROJECT_SOURCE_DIR}/src/isel/a32x86.lisp)
-        math(EXPR a32_last "${a32_shards} - 1")
-        # the parts run at once: the workers shared among them
-        math(EXPR a32_workers "(${XSPE_CTIL_WORKERS} + ${a32_shards} - 1) / ${a32_shards}")
-        foreach(k RANGE ${a32_last})
-            set(out ${XSPE_GEN_DIR}/a32x86pl${k}.lisp)
-            set(script ${XSPE_GEN_DIR}/a32x86pl${k}.in.lisp)
-            file(WRITE ${script} "(in-package :isel)\n(dump-a32-x86-tilings ${k} ${a32_shards})\n")
-            add_custom_command(OUTPUT ${out}
-                COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${a32_plans_in}"
-                    -DSCRIPT=${script} -DOUT=${out} -DWORKERS=${a32_workers}
-                    ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-                DEPENDS ctil ${a32_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-                    ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
-                COMMENT "isel: the AArch32 -> x86-64 plans, part ${k}"
-                VERBATIM)
-            list(APPEND a32_plans ${out})
-        endforeach()
-        list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp at)
-        if(at LESS 0)
-            message(FATAL_ERROR "kit.cmake: no src/rec/package.lisp in XSPE_LISP")
-        endif()
-        list(INSERT kit_lisp ${at} ${a32_plans})
     endif()
     # the Voodoo2 pair's table of the units (src/isel/rdpvd.lisp), made once per change of what it
     # depends on (cmake/rdpvdkeys.lisp) and loaded before rdpvd.lisp
