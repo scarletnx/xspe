@@ -279,10 +279,9 @@ uint32_t CTIL_N(win_note_injected)(void);
 /* (win_now_ns, above: the back end's monotonic clock, its stamps' and the input back end's, hidb_now) */
 
 /* the usable area of the display a window opens on, w | h << 16 (0 unknown), noted in the state's DISPLAY too; it may
- * connect to the window system, and is asked before the first window opens (its layout: win_layout_pick). x11
- * keeps it in the state alone (the x11 back end's to note; until it does, 0: the native layout), and so do the Android
- * back ends and wayland_raw (its output's current mode) */
-#if defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_ANDROID) || defined(CTIL_WINDOW_WAYLAND)
+ * connect to the window system, and is asked before the first window opens (its layout: win_layout_pick). The Android
+ * back ends and wayland_raw (its output's current mode) keep it in the state alone */
+#if defined(CTIL_WINDOW_ANDROID) || defined(CTIL_WINDOW_WAYLAND)
 static inline uint32_t CTIL_N(win_display_now)(void) { return CTIL_N(win).display; }
 #else
 uint32_t CTIL_N(win_display)(void);

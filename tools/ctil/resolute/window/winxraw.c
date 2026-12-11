@@ -58,12 +58,14 @@ static const char *const atom_names[A_ATOMS] = {
 enum { XA_ATOM = 4, XA_STRING = 31, XA_WINDOW = 33, XA_WM_NAME = 39 };
 
 /* this back end's reply kinds */
-enum { K_ATOM = XK_USER, K_WMCHECK, K_STATE, K_FOCUS, K_RR, K_IGNORE };
+enum { K_ATOM = XK_USER, K_WMCHECK, K_STATE, K_FOCUS, K_RR, K_RR_DISP_RES, K_RR_PRIM, K_RR_OUT, K_RR_CRTC, K_IGNORE };
 
 static uint32_t atom[A_ATOMS];
 static int has_wm = -1, connected, opened, refresh_known;
 static uint32_t blank_cursor, cursor_hidden;
 static uint32_t refresh_mhz_now, refresh_measured[CTIL_WIN_N];
+static uint32_t rr_config_ts, rr_prim_out, rr_prim_crtc, rr_crtcs[16], rr_ncrtcs, rr_disp_w, rr_disp_h;
+static int32_t display_x, display_y; /* the primary RandR CRTC's origin on the root screen */
 
 static uint32_t window[CTIL_WIN_N];
 static uint32_t windowed_geom[CTIL_WIN_N][2];
@@ -276,6 +278,72 @@ int CTIL_N(win_available)(void)
 	return d && *d && connect_once() == 0 && X.root_depth == 24 && X.pix_bpp == 32;
 }
 
+/* the primary output's CRTC from RandR (else the first active CRTC, else the root screen) -> state's DISPLAY */
+static uint32_t display_ask(void)
+{
+	rr_config_ts = rr_prim_out = rr_prim_crtc = rr_ncrtcs = rr_disp_w = rr_disp_h = 0;
+	display_x = display_y = 0;
+#if XRAW_CAN(RANDR)
+	if (XRAW_HAS(RANDR) && XRAW_VER(RANDR, 1, 2)) {
+		uint8_t *q;
+		uint32_t k;
+		/* RRGetScreenResourcesCurrent (1.3: 25) or RRGetScreenResources (1.2: 8) */
+		q = xr_req(XRAW_MAJOR(RANDR), XRAW_VER(RANDR, 1, 3) ? 25 : 8, 8);
+		put32(q + 4, X.root);
+		xr_expect(K_RR_DISP_RES, 0);
+		if (XRAW_VER(RANDR, 1, 3)) {
+			q = xr_req(XRAW_MAJOR(RANDR), 31, 8);   /* RRGetOutputPrimary */
+			put32(q + 4, X.root);
+			xr_expect(K_RR_PRIM, 0);
+		}
+		xr_wait(X.seq);
+		if (rr_prim_out) {
+			q = xr_req(XRAW_MAJOR(RANDR), 9, 12);   /* RRGetOutputInfo */
+			put32(q + 4, rr_prim_out);
+			put32(q + 8, rr_config_ts);
+			xr_expect(K_RR_OUT, 0);
+			xr_wait(X.seq);
+		}
+		if (rr_prim_crtc || rr_ncrtcs) {
+			if (rr_prim_crtc) {
+				q = xr_req(XRAW_MAJOR(RANDR), 20, 12);   /* RRGetCrtcInfo (primary) */
+				put32(q + 4, rr_prim_crtc);
+				put32(q + 8, rr_config_ts);
+				xr_expect(K_RR_CRTC, 0);
+			}
+			for (k = 0; k < rr_ncrtcs; k++) {
+				if (rr_crtcs[k] == rr_prim_crtc)
+					continue;
+				q = xr_req(XRAW_MAJOR(RANDR), 20, 12);   /* RRGetCrtcInfo */
+				put32(q + 4, rr_crtcs[k]);
+				put32(q + 8, rr_config_ts);
+				xr_expect(K_RR_CRTC, 1);
+			}
+			xr_wait(X.seq);
+		}
+	}
+#endif
+	if (!rr_disp_w || !rr_disp_h) {
+		rr_disp_w = X.width;
+		rr_disp_h = X.height;
+		display_x = display_y = 0;
+	} else {
+		if (rr_disp_w > X.width)
+			rr_disp_w = X.width;
+		if (rr_disp_h > X.height)
+			rr_disp_h = X.height;
+	}
+	CTIL_N(win).display = (rr_disp_w & 0xFFFF) | (rr_disp_h & 0xFFFF) << 16;
+	return CTIL_N(win).display;
+}
+
+uint32_t CTIL_N(win_display)(void)
+{
+	if (!CTIL_N(win_available)())
+		return CTIL_N(win).display;
+	return display_ask();
+}
+
 /* ---- the completions ---- */
 
 static void read_state_reply(uint32_t i, const uint8_t *p, uint64_t ns)
@@ -348,6 +416,36 @@ static void xr_on_reply(uint16_t kind, uint16_t arg, uint32_t seq, const uint8_t
 				for (i = 0; i < CTIL_WIN_N; i++)
 					if (window[i])
 						CTIL_N(win_note)(i, CTIL_WIN_EV_REFRESH, r, ns);
+			}
+		}
+		return;
+	case K_RR_DISP_RES:
+		if (p && len >= 32) {
+			uint32_t nc = get16(p + 16);
+			rr_config_ts = get32(p + 12);
+			if (nc > 16)
+				nc = 16;
+			rr_ncrtcs = 0;
+			for (k = 0; k < nc && 32 + 4 * (k + 1) <= len; k++)
+				rr_crtcs[rr_ncrtcs++] = get32(p + 32 + 4 * k);
+		}
+		return;
+	case K_RR_PRIM:
+		if (p && len >= 12)
+			rr_prim_out = get32(p + 8);
+		return;
+	case K_RR_OUT:
+		if (p && len >= 16 && p[1] == 0)
+			rr_prim_crtc = get32(p + 12);
+		return;
+	case K_RR_CRTC:
+		if (p && len >= 24 && p[1] == 0) {
+			uint32_t mode = get32(p + 20), cw = get16(p + 16), ch = get16(p + 18);
+			if (mode != 0 && cw && ch && (arg == 0 || !rr_disp_w)) {
+				rr_disp_w = cw;
+				rr_disp_h = ch;
+				display_x = (int16_t)get16(p + 12);
+				display_y = (int16_t)get16(p + 14);
 			}
 		}
 		return;
@@ -457,7 +555,10 @@ static void xr_on_event(const uint8_t *p, uint32_t len)
 	default:
 #if XRAW_CAN(RANDR)
 		if (XRAW_HAS(RANDR) && t == XF.ext[XE_RANDR].event) {   /* RRScreenChangeNotify */
+			uint32_t sw = get16(p + 24), sh = get16(p + 26);
 			uint8_t *q = xr_req(XRAW_MAJOR(RANDR), 25, 8);   /* RRGetScreenResourcesCurrent */
+			if (sw && sh)
+				CTIL_N(win).display = sw | sh << 16;
 			put32(q + 4, X.root);
 			xr_expect(K_RR, 0);
 		}
@@ -502,6 +603,7 @@ static void set_fullscreen(uint32_t i, int on, uint64_t ns)
 int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
 {
 	uint32_t i = CTIL_WIN_I(w);
+	int32_t wx, wy;
 	uint64_t ns;
 	uint8_t *p;
 	if (window[i])
@@ -511,15 +613,31 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 			getenv("DISPLAY") ? getenv("DISPLAY") : "unset");
 		return -1;
 	}
+	if (!CTIL_N(win).display)
+		display_ask();
 	if (width == 0 || height == 0 || width > 0xFFFF || height > 0xFFFF) {
 		width = 640;
 		height = 480;
 	}
+	wx = (int32_t)(i * (width + 8));
+	wy = 0;
+#if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
+	/* a multiplexer's windows where the layout puts them (window.c win_place); a window manager may move them */
+	if (!(flags & CTIL_WIN_OPEN_FULLSCREEN)) {
+		CTIL_N(win_place)(i, width, height, &wx, &wy);
+		wx += display_x;
+		wy += display_y;
+	}
+#else
+	(void)display_x;
+	(void)display_y;
+#endif
 	window[i] = xr_id();
 	p = xr_req(1, X.root_depth, 40);                    /* CreateWindow: BackPixel, EventMask */
 	put32(p + 4, window[i]);
 	put32(p + 8, X.root);
-	put16(p + 12, i * (width + 8));
+	put16(p + 12, (uint16_t)(int16_t)wx);
+	put16(p + 14, (uint16_t)(int16_t)wy);
 	put16(p + 16, width);
 	put16(p + 18, height);
 	put16(p + 22, 1);                                   /* InputOutput */

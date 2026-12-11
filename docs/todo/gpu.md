@@ -42,15 +42,12 @@ Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match.
    every mode, the direct path removed or behind a build constant off by default (the agent's choice);
    (b) keep the direct path with an acquire that waits up to one refresh (not measured); (c) make copy against
    direct a priced choice of the present command ISA per device, the measurements its first prices (proposed).
-2. **The display size on X11.** X11 reports it as unknown, so X11 runs pick the native layout, and winx11.c puts
-   the second window right of the first. Proposal: set the display size from RandR and call `win_place`, as
-   winsdl.c and winwin.c do.
-3. **DOS VBE.** (a) The 4F07h flip at vertical retrace against tearing (needs a second page): when a game shows
+2. **DOS VBE.** (a) The 4F07h flip at vertical retrace against tearing (needs a second page): when a game shows
    tearing. (b) Read the mode's 15/16-bpp field positions instead of assuming them: small, do it now.
-4. **Banked VBE 1.2** (for example the GD5430). Proposal: leave it out; a run on such a card says once that the
+3. **Banked VBE 1.2** (for example the GD5430). Proposal: leave it out; a run on such a card says once that the
    picture is not shown.
-5. **Gamepads on Windows.** Proposal: XInput, not raw HID reports.
-6. **`KIT_VK_GPU`.** The user asked for it; the agent kept the documented `KIT_VK_DEVICE` (docs/run.md)
+4. **Gamepads on Windows.** Proposal: XInput, not raw HID reports.
+5. **`KIT_VK_GPU`.** The user asked for it; the agent kept the documented `KIT_VK_DEVICE` (docs/run.md)
    instead. Ask the user: (a) add `KIT_VK_GPU` as an alias of `KIT_VK_DEVICE`, (b) rename to `KIT_VK_GPU`,
    (c) keep `KIT_VK_DEVICE` only.
 

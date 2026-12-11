@@ -103,6 +103,7 @@ static xcb_connection_t *conn;
 static xcb_screen_t *screen;
 static xcb_atom_t atom[A_ATOMS];
 static int has_wm, has_shm, opened;
+static int32_t display_x, display_y; /* the primary RandR CRTC's origin on the root screen */
 static uint8_t shm_event;            /* the MIT-SHM extension's first event (none used: the replies free) */
 #ifdef CTIL_HAVE_XCB_RANDR
 static uint8_t randr_event;
@@ -287,6 +288,83 @@ int CTIL_N(win_available)(void)
 	return d && *d && connect_once() == 0 && screen && screen->root_depth == 24;
 }
 
+/* the primary output's CRTC (else the first active CRTC, else the root screen) -> state's DISPLAY and origin */
+static uint32_t display_ask(void)
+{
+	uint32_t w = 0, h = 0;
+	int32_t ox = 0, oy = 0;
+#ifdef CTIL_HAVE_XCB_RANDR
+	if (has_randr) {
+		xcb_randr_get_screen_resources_current_cookie_t rc =
+			xcb_randr_get_screen_resources_current(conn, screen->root);
+		xcb_randr_get_output_primary_cookie_t pc = xcb_randr_get_output_primary(conn, screen->root);
+		xcb_randr_get_screen_resources_current_reply_t *r =
+			xcb_randr_get_screen_resources_current_reply(conn, rc, NULL);
+		xcb_randr_get_output_primary_reply_t *pr = xcb_randr_get_output_primary_reply(conn, pc, NULL);
+		if (r) {
+			xcb_randr_crtc_t crtc = XCB_NONE;
+			if (pr && pr->output != XCB_NONE) {
+				xcb_randr_get_output_info_reply_t *oi = xcb_randr_get_output_info_reply(conn,
+					xcb_randr_get_output_info(conn, pr->output, r->config_timestamp), NULL);
+				if (oi) {
+					crtc = oi->crtc;
+					free(oi);
+				}
+			}
+			if (crtc != XCB_NONE) {
+				xcb_randr_get_crtc_info_reply_t *ci = xcb_randr_get_crtc_info_reply(conn,
+					xcb_randr_get_crtc_info(conn, crtc, r->config_timestamp), NULL);
+				if (ci && ci->mode != XCB_NONE && ci->width && ci->height) {
+					ox = ci->x;
+					oy = ci->y;
+					w = ci->width;
+					h = ci->height;
+				}
+				free(ci);
+			}
+			if (!w || !h) {
+				xcb_randr_crtc_t *crtcs = xcb_randr_get_screen_resources_current_crtcs(r);
+				int n = xcb_randr_get_screen_resources_current_crtcs_length(r), k;
+				for (k = 0; k < n && (!w || !h); k++) {
+					xcb_randr_get_crtc_info_reply_t *ci = xcb_randr_get_crtc_info_reply(conn,
+						xcb_randr_get_crtc_info(conn, crtcs[k], r->config_timestamp), NULL);
+					if (ci && ci->mode != XCB_NONE && ci->width && ci->height) {
+						ox = ci->x;
+						oy = ci->y;
+						w = ci->width;
+						h = ci->height;
+					}
+					free(ci);
+				}
+			}
+			free(r);
+		}
+		free(pr);
+	}
+#endif
+	if ((!w || !h) && screen) {
+		w = screen->width_in_pixels;
+		h = screen->height_in_pixels;
+		ox = oy = 0;
+	} else if (screen) {
+		if (w > screen->width_in_pixels)
+			w = screen->width_in_pixels;
+		if (h > screen->height_in_pixels)
+			h = screen->height_in_pixels;
+	}
+	display_x = ox;
+	display_y = oy;
+	CTIL_N(win).display = (w & 0xFFFF) | (h & 0xFFFF) << 16;
+	return CTIL_N(win).display;
+}
+
+uint32_t CTIL_N(win_display)(void)
+{
+	if (!CTIL_N(win_available)())
+		return CTIL_N(win).display;
+	return display_ask();
+}
+
 static int index_of(xcb_window_t id)
 {
 	uint32_t i;
@@ -380,6 +458,7 @@ static void set_fullscreen(uint32_t i, int on, uint64_t ns)
 int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
 {
 	uint32_t i = CTIL_WIN_I(w), mask, v[3];
+	int32_t wx, wy;
 	uint64_t ns;
 	if (window[i])
 		return 0;
@@ -388,18 +467,32 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 			getenv("DISPLAY") ? getenv("DISPLAY") : "unset");
 		return -1;
 	}
+	if (!CTIL_N(win).display)
+		display_ask();
 	if (width == 0 || height == 0 || width > 0xFFFF || height > 0xFFFF) {
 		width = 640;
 		height = 480;
 	}
+	wx = (int32_t)(i * (width + 8));
+	wy = 0;
+#if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
+	/* a multiplexer's windows where the layout puts them (window.c win_place); a window manager may move them */
+	if (!(flags & CTIL_WIN_OPEN_FULLSCREEN)) {
+		CTIL_N(win_place)(i, width, height, &wx, &wy);
+		wx += display_x;
+		wy += display_y;
+	}
+#else
+	(void)display_x;
+	(void)display_y;
+#endif
 	window[i] = xcb_generate_id(conn);
 	mask = XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK;
 	v[0] = screen->black_pixel;
 	v[1] = XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_FOCUS_CHANGE | XCB_EVENT_MASK_PROPERTY_CHANGE |
 	       XCB_EVENT_MASK_EXPOSURE | XCB_EVENT_MASK_KEY_PRESS | XCB_EVENT_MASK_KEY_RELEASE |
 	       XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_POINTER_MOTION;
-	/* a multiplexer's windows side by side, the first at the left (a window manager may place them again) */
-	xcb_create_window(conn, XCB_COPY_FROM_PARENT, window[i], screen->root, (int16_t)(i * (width + 8)), 0,
+	xcb_create_window(conn, XCB_COPY_FROM_PARENT, window[i], screen->root, (int16_t)wx, (int16_t)wy,
 			  (uint16_t)width, (uint16_t)height,
 			  0, XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual, mask, v);
 	windowed_geom[i][0] = width;
@@ -561,6 +654,7 @@ static void event(xcb_generic_event_t *e, uint64_t ns)
 #ifdef CTIL_HAVE_XCB_RANDR
 		if (has_randr && t == randr_event + XCB_RANDR_SCREEN_CHANGE_NOTIFY) {
 			uint32_t i;
+			display_ask();
 			for (i = 0; i < CTIL_WIN_N; i++)
 				if (window[i])
 					CTIL_N(win_note)(i, CTIL_WIN_EV_REFRESH, refresh_ask(i), ns);

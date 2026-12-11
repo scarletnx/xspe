@@ -12,7 +12,7 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
 1. **The real CRTC's latch** stays declared and unverified. Proposal: measure it on a display that may be
    driven before trusting its row.
 2. **Who reports the CRTC's kind:** proposal: winx11 calls `frame_crtc` from RandR, which also gives the sw path
-   vblank stamps (with item 2 of "Windows and present").
+   vblank stamps (beside winx11's RandR display query).
 3. **A device without present_wait** (lavapipe) blocks inside vkQueuePresentKHR. Proposal: no vblank anchor for
    it; price the present from the build's vklimits extensions.
 4. **io_uring in the kit:** 2.6 times less late than epoll on launchpad (Linux 6.12). framewait.h stops the

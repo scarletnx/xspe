@@ -252,8 +252,7 @@ state. They share the one non-blocking pump, and the ring tells their events apa
 ## Layout
 
 The arrangement of the screens is picked at run time from the display's usable area (`win_display`: SDL's usable
-bounds, Win32's work area, the loader's VBE modes on MS-DOS). X11 keeps 0 (unknown) until the x11 back end sets it,
-and winx11.c still puts a multiplexer's second window to the right of the first.
+bounds, Win32's work area, X11's primary RandR CRTC, the loader's VBE modes on MS-DOS).
 - **The candidates**: native (the machine's own rectangles), row (side by side, centred vertically) and column
   (stacked, centred horizontally).
 - **The pick**: the arrangement with the largest integer scale that fits on the display. When no arrangement fits

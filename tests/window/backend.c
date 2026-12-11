@@ -101,6 +101,22 @@ static uint32_t read_pixel(uint32_t w, uint32_t x, uint32_t y)
 	return (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16 & 0xFF);
 }
 
+#if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
+/* window W's top-left corner on the root as the server has it */
+static int read_pos(uint32_t w, int32_t *x, int32_t *y)
+{
+	xcb_connection_t *c = test_conn();
+	xcb_window_t win = (xcb_window_t)(uintptr_t)CTIL_N(win_native)(w, CTIL_WIN_NATIVE_XCB_WINDOW);
+	xcb_get_geometry_reply_t *r = xcb_get_geometry_reply(c, xcb_get_geometry(c, win), NULL);
+	if (!r)
+		return -1;
+	*x = r->x;
+	*y = r->y;
+	free(r);
+	return 0;
+}
+#endif
+
 /* another client's close of window W: WM_DELETE_WINDOW, as a window manager sends it [ICCCM 4.2.8.1] */
 static void send_close(uint32_t w)
 {
@@ -197,6 +213,22 @@ int main(void)
 		printf("skipped: the %s back end has no display here\n", CTIL_WINDOW_HOST);
 		return 77;
 	}
+#if defined(CTIL_WINDOW_X11)
+	{
+		uint32_t d = CTIL_N(win_display_now)(), dw = d & 0xFFFF, dh = d >> 16;
+		CHECK(dw > 0 && dh > 0, "X11 display size unknown (%ux%u)", dw, dh);
+		CHECK(CTIL_N(win).display == d, "state display %08x != win_display_now %08x", CTIL_N(win).display, d);
+		printf("display: %ux%u\n", dw, dh);
+#if CTIL_SCREENS > 1
+		{
+			struct ctil_win_layout l;
+			CTIL_N(win_layout_pick)(dw, dh, &l);
+			CHECK(l.kind == CTIL_LAYOUT_ROW && l.scale >= 2,
+			      "layout on %ux%u: kind %u scale %u, want row scale >= 2", dw, dh, l.kind, l.scale);
+		}
+#endif
+	}
+#endif
 	for (w = 0; w < CTIL_WIN_N; w++) {
 		CHECK(CTIL_N(win_open)(w, 320, 240, CTIL_WIN_OPEN_PICTURE | CTIL_WIN_OPEN_VULKAN) == 0, "window %u: open", w);
 		if (w == 0) {
@@ -207,6 +239,14 @@ int main(void)
 		CHECK(pump_until(w, CTIL_WIN_GET_PIXELS, ~0u, 320 | 240 << 16), "window %u: pixels %08x, not 320x240", w,
 		      CTIL_N(host_win_get)(w, CTIL_WIN_GET_PIXELS));
 		CHECK(CTIL_N(host_win_stamp)(w, CTIL_WIN_STAMP_RESIZE) != 0, "window %u: the resize has no stamp", w);
+#if defined(CTIL_WINDOW_X11) && CTIL_WIN_N > 1 && CTIL_SCREENS > 1
+		{
+			int32_t want_x = 0, want_y = 0, got_x = 0, got_y = 0;
+			CTIL_N(win_place)(w, 320, 240, &want_x, &want_y);
+			CHECK(read_pos(w, &got_x, &got_y) == 0 && got_x == want_x && got_y == want_y,
+			      "window %u: placed at (%d,%d), win_place wanted (%d,%d)", w, got_x, got_y, want_x, want_y);
+		}
+#endif
 		CTIL_N(host_win_title)(w, 'x');
 		CTIL_N(host_win_title)(w, '0' + w);
 		CTIL_N(host_win_title)(w, 0);
