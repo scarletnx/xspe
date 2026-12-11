@@ -72,7 +72,11 @@
    :type (simple-array (unsigned-byte 32) (2048)))
   (dc-stalls (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (2048)))
-  (dc-misses 0 :type (unsigned-byte 64)))   ; the pairs decoded: entries filled or changed
+  (dc-misses 0 :type (unsigned-byte 64))   ; the pairs decoded: entries filled or changed
+  ;; the recompiler's spill area (rec/vec.lisp): what an upper's plans hold past the scratch registers, dead at
+  ;; the instruction's end; the interpreter never reads it
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128))))
 
 ;;; registers (docs/norm.md, topic 1): vf r and ACC are 128-bit vectors, lanes x y z w from bit 0 (32 bits each)
 ;;; (vf0 reads 0 0 0 1.0: micro.lisp's VF); vi0 reads 0 and drops writes; MAC

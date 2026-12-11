@@ -113,6 +113,9 @@
           (*rec-gen-spill-slots* (rec-spill-slots (getf (guest-context guest) :state))))
       (dolist (x plans)
         (destructuring-bind (name &rest variants) x
+          ;; variants none of which fits: taken apart on their static choices, which may fit (VARIANTS-STATIC-SPLIT)
+          (when (and variants (notany #'variant-fits-p variants))
+            (setq variants (variants-static-split variants)))
           ;; one that isel covers and the map cannot hold says so, with the numbers
           (when (rec-say-unfit (find-insn isa name) variants)
             (let ((insn (find-insn isa name))

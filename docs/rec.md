@@ -1312,12 +1312,18 @@ The pairs' semantics stay the interpreter's (`src/isa/vu/micro.lisp`):
 the upper's and the lower's own function, each through an entry of its
 own, decoded when the block was made. What a block removes is the
 interpreter's work around them: the fetch, the decode cache's lookup, the
-dispatch, and most of the pipeline's timing.
+dispatch, and most of the pipeline's timing. An upper isel has plans for
+(`src/isel/vux86.lisp`'s `*vu-x86-rec-names*`: MUL, MULQ, MULI, MULA, the
+ones `isel_vux86` checks and proves) is its plan's x86-64 code instead,
+where the plan's guards hold for its word (no vf0 operand: its lanes are
+constants the plans leave out), from the same description.
 
 | Part | Where |
 |---|---|
 | one description of a pair's timing for the interpreter and the blocks: `vu-pair-issue` (the stalls, the flags of 4 cycles before, Q's landing, the branch rule's window) and `vu-pair-retire` (the flags ring, the FMAC results' cycles, E, tpc and npc), `vu-program-begin` and `vu-program-end` around a program | `micro.lisp` |
 | the fast way: each pair's issue cycle is the block's first cycle plus a constant, worked out when the block is made from the pairs' stalls words; the block's entry tests that no lane or FDIV result from before the block makes one of its pairs wait longer. Its timing is then stores at known cycles, and only where something reads them: the flags of 4 cycles before for a lower that reads them (FMAND, FSAND, FCAND ...), Q's landing before a pair of the FDIV unit or one that reads Q (MULQ ...), the branch rule's window for an integer op or a branch, pc and npc for a branch; the block's first and last pair keep all of it, as the block may be left after them | `vu-rec-schedule`, `vu-rec-emit-checks`, `vu-rec-emit-fast-pair` |
+| an upper with a plan whose guards hold: the plan's code (`define-rec-emitters`'s `vu-rec-native`, the state in the context register, rbx set again from it after), else its bare entry; the plans' constants in the block's pool, what they hold past the scratch registers in the state's `rec-spill`; the block's entry keeps rbp, which a plan may use | `vu-rec-emit-upper` |
+| variants none of which fits the map, taken apart on their static choices (vf0 as fd, ...): each holds its fields' plans alone, which share what they repeat (`variants-static-split`, any guest) | `gen.lisp` |
 | the slow way, when the entry's test fails: each pair two entries that run its whole timing, as `vu-step` does | `vu-rec-up/NAME`, `vu-rec-lo/NAME` |
 | the upper's destination kept for the lower (`vu-step` keeps vf[d]'s old value for the lower and puts the upper's back after it): only where the lower names d in a VF field, the only pairs where it changes anything | `vu-rec-pair-word` |
 | its code is micro memory, which VIF1's MPG and the EE's stores write between programs: blocks are kept by their words (`lcode.lisp`, one instance of 16 KiB), compared with micro memory at a block's first run in each program, as the decode cache compares each pair's; nothing writes micro memory while a program runs | `vu-rec-block-at`, `vu-rec-block-found` |

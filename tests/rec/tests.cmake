@@ -77,7 +77,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # The PS2's VU1 recompiled onto x86-64 (src/rec/ps2x86.lisp, its map ps2x86m.lisp) against its interpreter
 # (vudiff.lisp): random micro programs, the state, data memory and the cycles after each, in lockstep too; its
 # code in micro memory kept by content (lcode.lisp)
-    set(rec_vu1_x86_lisp ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_VU} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
+    set(rec_vu1_x86_lisp ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_VU} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${XSPE_ISEL_VUX86} ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp)
     foreach(f package regmap ps2x86m hosts emit emitx86 vec space gen genx86 block lcode guest ps2x86)
         list(APPEND rec_vu1_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()

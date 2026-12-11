@@ -1120,6 +1120,64 @@
                         (or (variant-share ws) (writes-trees-fit-p ws)))))
             (return-from writes-order (values o ws t)))))))
 
+  (defun plans-static-tests (writes)
+    "the tests of WRITES' plans' static choices ((:static test then else), a test of the instruction's
+     fields), each once (EQUAL), in the order the plans meet them"
+    (let ((tests nil) (seen (make-hash-table :test 'eq)))
+      (labels ((walk (p)
+                 (when (and (consp p) (not (gethash p seen)))
+                   (setf (gethash p seen) t)
+                   (case (car p)
+                     ((:leaf :call) nil)
+                     (:static (pushnew (second p) tests :test #'equal) (walk (third p)) (walk (fourth p)))
+                     (t (mapc #'walk (cddddr p)))))))
+        (dolist (w writes) (walk (cdr w))))
+      (nreverse tests)))
+
+  (defun plan-static-taken (plan test truth)
+    "PLAN with each static choice on TEST its branch for TRUTH (nil: the plan has none there); a part
+     with no such choice is PLAN's own, a part met again is taken once"
+    (let ((memo (make-hash-table :test 'eq)) (none (list :none)))
+      (labels ((take (p)
+                 (if (or (atom p) (member (car p) '(:leaf :call)))
+                     p
+                     (multiple-value-bind (hit found) (gethash p memo)
+                       (if found
+                           hit
+                           (setf (gethash p memo)
+                                 (if (eq (car p) :static)
+                                     (if (equal (second p) test)
+                                         (take (if truth (third p) (fourth p)))
+                                         (let ((a (take (third p))) (b (take (fourth p))))
+                                           (if (and (eq a (third p)) (eq b (fourth p))) p (list :static (second p) a b))))
+                                     (let ((ops (mapcar #'take (cddddr p))))
+                                       (cond ((some #'null ops) none)
+                                             ((every #'eq ops (cddddr p)) p)
+                                             (t (list* (first p) (second p) (third p) (fourth p) ops)))))))))))
+        (let ((r (take plan))) (if (eq r none) nil r)))))
+
+  (defparameter *variant-split-depth* 4
+    "the most static tests VARIANTS-STATIC-SPLIT takes a variant apart on (2^n variants at most)")
+
+  (defun variants-static-split (variants)
+    "VARIANTS, each with static choices taken apart: for a test of its plans' static choices, a variant
+     under the test with each choice's then branch and one under its negation with the else branches
+     (a branch with no plan: no variant), to *VARIANT-SPLIT-DEPTH* tests. The fields are known when the
+     instruction is translated, so the emitter of each holds the plans its fields take alone: what one
+     instruction's plans share is then shared (VARIANT-SHARE), where the choices kept it apart"
+    (labels ((split (v depth)
+               (let ((test (and (< depth *variant-split-depth*) (first (plans-static-tests (third v))))))
+                 (if (null test)
+                     (list v)
+                     (loop for truth in '(t nil)
+                           append (let ((writes (mapcar (lambda (w) (cons (car w) (plan-static-taken (cdr w) test truth)))
+                                                        (third v))))
+                                    (and (every #'cdr writes)
+                                         (split (list* (first v) (append (second v) (list (if truth test `(not ,test))))
+                                                       writes (cdddr v))
+                                                (1+ depth)))))))))
+      (loop for v in variants append (split v 0))))
+
   (defun variant-fits-p (variant)
     "do the variant's plans fit in some order (WRITES-ORDER)?"
     (multiple-value-bind (order writes fits) (writes-order (third variant))

@@ -17,8 +17,10 @@
 ;;;; makes a pair wait longer. Its pairs are then the timing's stores at those
 ;;;; cycles and a call of the upper's and the lower's own semantics (their
 ;;;; bare entries, VU-REC-U/NAME and VU-REC-L/NAME: (cpu word)), decoded when
-;;;; the block was made. The slow way, else: each pair two calls that run its
-;;;; whole timing as VU-STEP does,
+;;;; the block was made; an upper with a plan (isel's, src/isel/vux86.lisp,
+;;;; proved against the same semantics) whose guards hold for its word is that
+;;;; plan's code instead (VU-REC-EMIT-UPPER). The slow way, else: each pair two
+;;;; calls that run its whole timing as VU-STEP does,
 ;;;;
 ;;;;   VU-REC-UP/NAME (cpu w s)   the issue, then the upper NAME
 ;;;;   VU-REC-LO/NAME (cpu w s)   the lower NAME (or I's value: VU-REC-LO-I),
@@ -70,7 +72,8 @@
   (declare (type u64 w))
   (isa.vu::vu-decode-upper (ldb (byte 32 32) w)))
 
-(define-rec-emitters :vu1 :isa isa.vu::vu-upper :prefix vu-rec :decode vu-rec-decode-upper :plans nil)
+(define-rec-emitters :vu1 :isa isa.vu::vu-upper :prefix vu-rec :decode isa.vu::vu-decode-upper
+  :plans (isel::vu-x86-tilings) :native-p t)
 
 ;;; ---- its local code ------------------------------------------------------------------------
 
@@ -343,6 +346,7 @@
 
 (defconstant +rbx+ 3)
 (defconstant +r12+ 12)
+(defconstant +rbp+ 5)
 
 (declaim (type (simple-array u64 (64)) *vu-rec-w* *vu-rec-s*)
          (type (simple-array u32 (64)) *vu-rec-t*)
@@ -556,6 +560,27 @@
                         (logior (aref *vu-rec-lanes* (ash i -6)) (ash 1 (logand i 63))))))))))))
   nil)
 
+(declaim (type u64 *vu-rec-native-made*))
+(defparameter *vu-rec-native-made* 0 "uppers translated to their plans")
+
+(defun vu-rec-emit-upper (ui upper pc)
+  "the upper UPPER (of index UI, at PC): its plan (isel's, VU-REC-NATIVE) where one's guards hold and the
+   block's pool has room for what it may add, else a call of its bare entry. The plan reads the state from
+   the context register: rbx's, which the plan's scratch registers may hold (as rbp, which the block's
+   entry keeps), and which it has back from there after"
+  (declare (type (signed-byte 32) ui) (type u32 upper pc))
+  (if (and (vu-rec-native-p upper)
+           (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
+           (<= (+ *rec-nfix* +rec-pool-insn-loads+) +rec-pool-loads+))
+      (progn
+        (setq *rec-insn-pc* pc)
+        (rec-mov (rec-reg :context) +rbx+)
+        (vu-rec-native upper t)
+        (rec-mov +rbx+ (rec-reg :context))
+        (setq *vu-rec-native-made* (wrap 64 (+ *vu-rec-native-made* 1))))
+      (vu-rec-call (vu-rec-u-address ui) upper 0))
+  nil)
+
 (defun vu-rec-emit-fast-pair (j n w s pc)
   "the fast way's J-th pair W of N (S its S word, PC its address): the timing at its schedule's cycles
    (*vu-rec-t*), the upper's and the lower's bare entries"
@@ -614,7 +639,7 @@
       (rec-x86-at (rec-form mov.r/m32.r32) 0 +rbx+ (vu-off nnpc) 0))
     ;; ---- the upper, its destination kept for the lower where S says so (the header), the lower
     (when keep (vu-rec-copy16 +rbx+ vfd 4 0))
-    (unless (or (< ui 0) (= ui (vu-rec-upper-nop-index))) (vu-rec-call (vu-rec-u-address ui) upper 0))
+    (unless (or (< ui 0) (= ui (vu-rec-upper-nop-index))) (vu-rec-emit-upper ui upper pc))
     (when keep (vu-rec-copy16 +rbx+ vfd 4 16) (vu-rec-copy16 4 0 +rbx+ vfd))
     (cond ((logbitp 63 w) (rec-x86-at (rec-form mov.r/m32.imm32) 0 +rbx+ (vu-off i) lower))
           ((>= li 0) (vu-rec-call (vu-rec-l-address li) lower 0)))
@@ -691,6 +716,10 @@
   (declare (type u32 inst mem pc))
   (setq *rec-dirty* 0 *rec-npc-set* 0)
   (setq *rec-chain* 0 *rec-cell-per-inst* 0 *rec-chain-guard* -1 *rec-call-hook-on* 0 *rec-call-hook* 0)
+  ;; the plans' context (VU-REC-EMIT-UPPER): VU1's, no register held across the block, an empty pool
+  (vu-rec-begin)
+  (setq *rec-counting* 0 *rec-alias-scratch* 0 *rec-reserved* 0 *rec-npool* 0 *rec-nfix* 0
+        *rec-valias-n* 0 *rec-valias-slots* 0 *rec-valias-mask* 0 *rec-vdirty* 0)
   ;; its extent: to a branch's delay slot, the pair after an E bit, or the most a block holds
   (let ((n 0) (last 0))
     (declare (type u32 n) (type u8 last))
@@ -704,16 +733,19 @@
     (vu-rec-schedule n)
     ;; the exit: the frame undone, eax the pairs run
     (setq *rec-pos* 0 *rec-exit* 0)
-    (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 40)
+    (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 32)
+    (rec-x86 (rec-form pop.r64) 0 +rbp+ 0 0)
     (rec-x86 (rec-form pop.r64) 0 +r12+ 0 0)
     (rec-x86 (rec-form pop.r64) 0 +rbx+ 0 0)
     (rec-x86 (rec-form ret) 0 0 0 0)
-    ;; the entry: (vu *cpu, uint8_t *mem); rsp 16-aligned at each call
+    ;; the entry: (vu *cpu, uint8_t *mem); rsp 16-aligned at each call. rbp, callee-saved, is kept for the
+    ;; plans, whose scratch registers it may be (VU-REC-EMIT-UPPER)
     (let ((entry *rec-pos*))
       (declare (type u32 entry))
       (rec-x86 (rec-form push.r64) 0 +rbx+ 0 0)
       (rec-x86 (rec-form push.r64) 0 +r12+ 0 0)
-      (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 40)
+      (rec-x86 (rec-form push.r64) 0 +rbp+ 0 0)
+      (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 32)
       (rec-mov +rbx+ 7)
       (rec-x86-at (rec-form mov.r64.r/m64) +r12+ +rbx+ (vu-off cycle) 0)
       (vu-rec-emit-checks n)
@@ -727,6 +759,8 @@
       (rec-emit-entry-call (entry-address vu-rec-count-slow) 0)
       (dotimes (j n) (vu-rec-emit-slow-pair j (aref *vu-rec-w* j) (aref *vu-rec-s* j)))
       (vu-rec-exit-with n)
+      ;; the constants the plans read
+      (rec-pool-flush)
       (let ((slot (lcode-commit inst mem pc n entry 0)))
         (declare (type u32 slot))
         (unless (= slot +rec-no-room+) (setq *vu-rec-pairs-made* (wrap 64 (+ *vu-rec-pairs-made* n))))
@@ -801,7 +835,8 @@
 
 ;; the decode cache is the interpreter's alone (the header)
 (define-state-mirror vu-rec-mirror-copy vu-rec-mirror-same isa.vu:vu
-  :unchecked (dc-words dc-ix dc-stalls dc-misses))
+  ;; the decode cache; the recompiler's spill area
+  :unchecked (dc-words dc-ix dc-stalls dc-misses rec-spill))
 
 (defun vu-rec-data-save (cpu to)
   "CPU's data memory into TO"
