@@ -105,7 +105,7 @@
         (say 1 "elf: library " (text name len) " is not in the HLE")
         (say 2 "import " (text name len)))
     (when (/= (guest-ref libstub num-var lib) 0)
-      (say 1 "elf: TODO " (dec (guest-ref libstub num-var lib)) " variables of " (text name len)))
+      (say 2 "elf: " (dec (guest-ref libstub num-var lib)) " imported variables of " (text name len)))
     (dotimes (i nfunc 0)
       (let* ((nid (mem-read 32 (+ fnids (* 4 i))))
              (k (if (< module 0) -1 (hle-resolve module nid))))

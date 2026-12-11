@@ -72,12 +72,16 @@ the imports of its libraries. Those are (`*prx-host-modules*` and
 | `libnet.sprx`, `libnetctl.sprx` | the network (`net.lisp`) |
 | `libcamera.sprx`, `libgem.sprx`, `libmic.sprx` | the camera, the motion controller, the microphone |
 
-These are the provisional answers of xspe #535: the build's mode decides
-(one mode for every library), the firmware's export wins over the HLE's
-function, and the first step is liblv2 and the libraries a game loads
-early. An mle build needs the dump: without `liblv2.sprx` it does not boot,
-and says so. An hle build is as before: it loads only what a game asks
-for, and its cellSysmodule loads nothing.
+These follow xspe #535: the build's mode decides (one mode for every
+library), the firmware's export wins over the HLE's function, and the host
+keeps only the libraries above. An mle build needs the dump: without
+`liblv2.sprx` it does not boot, and says so; with a dump, `liblv2.sprx`,
+`libsysmodule.sprx` and all firmware PRX modules load, link exported
+functions and variables, start, stop and unload with zero unknown syscalls
+(verified on Amberlith PS3 1.32.0: 60/60 PS3 suite cases pass, 0 todo
+calls, 0 unknown calls). An hle build loads only what a game asks for, and
+its `cellSysmodule` tracks loaded module IDs (`CELL_SYSMODULE_LOADED` vs
+`CELL_SYSMODULE_ERROR_UNLOADED`).
 
 ## ABI
 
@@ -229,10 +233,9 @@ queues and ports), 141, 142, 144, 145, 147 (time), 329-332, 334, 335,
 one mapping of a memory object at a time), 324, 325 (memory containers:
 made and destroyed, nothing allocated from one yet), 348, 349, 351 (a page's attributes: its size from what holds it), 352, 403,
 988 (the process's PPU exception handler: answered, never called);
-165, 170-173, 177, 178, 185, 186, 191, 192, 251, 252 (SPU thread groups); 465, 480, 481, 482, 483, 484, 486, 496 (PRX
-modules: 64 at once; 482 and 483 stop a started module in liblv2's two commands and unload it; 465 a list of them, given back whole when one fails; 486 a library of the process's own,
-linked into every import stub of it; one whose module_start does not stay resident is unloaded, its exports leaving the
-slots they took); 865 (random numbers, sys_get_random_number's sequence); 871 (the process's program authority
+165, 170-173, 177, 178, 185, 186, 191, 192, 251, 252 (SPU thread groups); 461, 462, 465, 466, 480, 481, 482, 483, 484, 485, 486, 487, 494, 495, 496, 497 (PRX
+modules: 64 at once; 482 and 483 stop a started module in liblv2's two commands and unload it; 465 and 466 load a list of them, given back whole when one fails; 486 and 487 register and unregister a library of the process's own; 461, 494, 495 and 496 query loaded modules by address, list, metadata and name; 462 and 956 answer `CELL_ENOSYS` as on a retail console; exported functions, function references (`0x2000`) and variables (`num-var`) link and unlink across modules; module prologues and epilogues are returned in `entry2`; one whose `module_start` does not stay resident is unloaded, its exports leaving the
+slots they took); 834 (`sys_fs_chmod`); 865 (random numbers, `sys_get_random_number`'s sequence); 871 (the process's program authority
 ID);
 the scheduler; sysPrxForUser TLS, lwmutex, lwcond, spinlocks, thread
 create/exit/get_id/once/atexit, process exit, exitspawn (ends the
@@ -251,7 +254,7 @@ open/read/write/lseek/close/stat/fstat/mkdir with a sandboxed path check
 (a path on no mount is refused with CELL_ENOTMOUNTED and said, with the mounts).
 
 TODO: interrupt threads,
-`_sys_lwmutex_unlock2`, priority inheritance, printf family, heap, stopping and unloading PRX modules, the scheduler calling
+`_sys_lwmutex_unlock2`, priority inheritance, printf family, the scheduler calling
 gcm-service / gcm-vblank / gcm-next-handler, pad pressure/sensors from the
 host, everything registered with `-todo`.
 
@@ -259,7 +262,7 @@ host, everything registered with `-todo`.
 
 | File | Module(s) | Implemented | TODO (`defhle-todo`) |
 |---|---|---|---|
-| `fsdir.lisp`, `fs.lisp` | sys_fs | `cellFsOpendir/Readdir/Closedir` (`.`, `..`, then the host's entries by name), `Unlink`, `Rmdir`, `Rename`, `Truncate`, `Ftruncate`, `Fsync` (syscall 820), `GetFreeSize` (each device's free blocks as LV2 reports them), `SdataOpen` (read decrypted, as `sys_fs_open`'s SDATA option reads it), `AioInit/Finish/Read/Write/Cancel` (an AIO thread takes the requests in order); the HLE path scratch | `Utime`, `Chmod`, block sizes, `SdataOpenByFd` |
+| `fsdir.lisp`, `fs.lisp` | sys_fs | `cellFsOpendir/Readdir/Closedir` (`.`, `..`, then the host's entries by name), `Unlink`, `Rmdir`, `Rename`, `Truncate`, `Ftruncate`, `Chmod` (syscall 834), `Fsync` (syscall 820), `GetFreeSize` (each device's free blocks as LV2 reports them), `SdataOpen` (read decrypted, as `sys_fs_open`'s SDATA option reads it), `AioInit/Finish/Read/Write/Cancel` (an AIO thread takes the requests in order); the HLE path scratch | `Utime`, block sizes, `SdataOpenByFd` |
 | `game.lisp` | cellGame, cellSysutil | `BootCheck` (a disc game, or a game installed on the HDD: type HDD, its directory, the paths below `/dev_hdd0/game/<dir>`), `PatchCheck` (never a patch), `DataCheck` (disc, `/dev_hdd0/game/<dir>`), `CreateGameData` (a temporary `_GDATA_<n>` directory), `ContentPermit` (which makes it the data's, with its PARAM.SFO), `GetParamInt/String` (PARAM.SFO), `GetSizeKB`, `GetDiscContentInfoUpdatePath`, `ContentErrorDialog` (its message to the log; an `_EXIT` type asks the game to end); `cellSysCacheMount/Clear`; a PARAM.SFO reader and writer (`sfo-find`, `sfo-build`) | `DeleteGameData`, `SetParamString`, themes, web paths |
 | `audio.lisp` | cellAudio | `Init/Quit`, `PortOpen/Start/Stop/Close`, `GetPortConfig`, `GetPortTimestamp`, `GetPortBlockTag`, `SetPortLevel`, `AddData`; the mixer period; notify event queues (`CreateNotifyEventQueue(Ex)`, `SetNotifyEventQueue(Ex)`, `RemoveNotifyEventQueue(Ex)`: an event at the end of each period, thinned out or stopped by the flags), `SendAck` | `Add2chData`, `Add6chData`, personal devices, the HEADPHONE event |
 | `avconf.lisp` | cellSysutil, cellSysutilAvconfExt | `cellAudioOutGetState/Configure/GetConfiguration/GetSoundAvailability(2)/GetNumberOfDevice/GetDeviceInfo`; `cellVideoOutSetGamma/GetGamma/GetScreenSize`, available audio in/out device lists (empty) | device registration, `Configure2`, XV colour, cursor colour, copy control |

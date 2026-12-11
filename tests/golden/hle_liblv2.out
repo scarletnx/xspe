@@ -23,4 +23,30 @@ ok 251: no such group: CELL_ESRCH
 ok 252: port 3 off every thread
 ok 252: port 64: CELL_EINVAL
 ok 251: a group whose threads are not all initialized: CELL_ESTAT
+ok 462: retail CELL_ENOSYS
+ok 956: retail CELL_ENOSYS
+ok 485: query module CELL_OK
+ok 497: null path CELL_EFAULT
+ok 466: null list CELL_EFAULT
+ok 461: hit segment 0
+ok 461: hit segment 1 end
+ok 461: past segment 1
+ok 494: null pinfo
+ok 494: flags without bit 1 is no-op
+ok 494: 0x20 lists module 2 and excludes liblv2
+ok 494: 0x18 lists module 2
+prx: _sys_prx_get_module_list option size 0000000000000010 is neither 0x20 nor 0x18: CELL_EINVAL
+ok 494: bad size
+ok 495: v2 header and entries
+ok 495: v2 segments and export/import ranges
+ok 495: unknown module
+ok 495: bad info size
+prx: module 23000002 starts, 0 import slots linked to it
+ok 481: entry and prologue entry2
+ok 482: stop and epilogue entry2
+prx: _sys_prx_register_library of varLib: 1 import slots linked to it
+ok 486: variable refs linked (ADDR32+addend, ADDR16_HA carry, ADDR16_LO)
+prx: _sys_prx_unregister_library: 1 import slots given back
+ok 487: variable refs unlinked back to 0+addend
+ok 487: null library
 [exit 0]

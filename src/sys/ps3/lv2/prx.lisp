@@ -45,8 +45,12 @@
 (defconstant prx-id-base #x23000000)       ; sys_prx_object's tag
 (defconstant prx-nid-module-start #xBC9A0086)
 (defconstant prx-nid-module-stop #xAB779874)
+(defconstant prx-nid-module-exit #x3AB9A95E)
+(defconstant prx-nid-module-prologue #x0D10FD3F)
+(defconstant prx-nid-module-epilogue #x330F7005)
 (defconstant prx-attr-library 1)
 (defconstant prx-attr-management #x8000)
+(defconstant prx-attr-frefs #x2000)
 
 (defconstant cell_prx_error_error #x80011001)
 (defconstant cell_prx_error_unknown_module #x8001112E)
@@ -69,22 +73,24 @@
 (defconstant prx-started 3)
 (defconstant prx-stopped 4)
 
-;; a libent (export) or libstub (import) entry: the two share the first words
+;; a libent (export) or libstub (import) entry: the two share the first words; libstub adds vnids/vstubs
 (define-guest-struct prx-lib
   (size u8) (unk0 u8) (version u16) (attributes u16) (num-func u16) (num-var u16)
   (num-tlsvar u16) (info-hash u8) (info-tlshash u8) (unk1 u8 2) (name u32) (nids u32)
-  (addrs u32))
+  (addrs u32) (vnids u32) (vstubs u32))
 
 (defconstant prx-lib-default-size #x2C)
 
-(declaim (type (simple-array (unsigned-byte 8) (64)) *prx-state*)
+(declaim (type (simple-array (unsigned-byte 8) (64)) *prx-state* *prx-seg-count* *prx-is-liblv2*)
          (type (simple-array (unsigned-byte 32) (64)) *prx-toc* *prx-exports* *prx-exports-end*
-               *prx-imports* *prx-imports-end* *prx-start* *prx-stop* *prx-info*)
-         (type (simple-array (unsigned-byte 32) (256)) *prx-seg*)
-         (type (simple-array (unsigned-byte 32) (64)) *prx-call-lr* *prx-call-result*)
-         (type (simple-array (unsigned-byte 8) (64)) *prx-call-slot*)
+               *prx-imports* *prx-imports-end* *prx-start* *prx-stop* *prx-prologue* *prx-epilogue* *prx-info*)
+         (type (simple-array (unsigned-byte 32) (256)) *prx-seg* *prx-seg-size* *prx-seg-filesz* *prx-seg-type*)
+         (type (simple-array (unsigned-byte 32) (64)) *prx-call-lr* *prx-call-result* *prx-stop-lr* *prx-stop-result*)
+         (type (simple-array (unsigned-byte 8) (64)) *prx-call-slot* *prx-stop-slot*)
          (type (unsigned-byte 32) *prx-main-imports* *prx-main-imports-end*))
 (defparameter *prx-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *prx-seg-count* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *prx-is-liblv2* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *prx-toc* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-exports* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-exports-end* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -92,29 +98,41 @@
 (defparameter *prx-imports-end* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-start* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-stop* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-prologue* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-epilogue* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; where each module's module information is (its name at 4, 28 bytes), 0 for a module with none
 (defparameter *prx-info* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-;; module I's segment J at PRX-MAX... (* I PRX-SEG-MAX) + J: its address in the PRX arena, 0 for none
+;; module I's segment J at (* I PRX-SEG-MAX) + J: its address, memsz, filesz and type in the PRX arena, 0 for none
 (defparameter *prx-seg* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-seg-size* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-seg-filesz* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-seg-type* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; the executable's import table, which the loader gives (src/sys/ps3/loader/elf.lisp)
 (defparameter *prx-main-imports* 0)
 (defparameter *prx-main-imports-end* 0)
-;; sys_prx_start_module waiting for module_start, by thread slot: the module + 1 (0: none),
-;; where its caller returns, where the result goes
+;; sys_prx_start_module / sys_prx_stop_module waiting for module_start / module_stop, by thread slot
 (defparameter *prx-call-slot* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *prx-call-lr* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *prx-call-result* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-stop-slot* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *prx-stop-lr* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-stop-result* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun prx-reset ()
   (arena-reset *prx-arena*)
   (setq *prx-main-imports* 0 *prx-main-imports-end* 0)
   (dotimes (i prx-max)
-    (setf (aref *prx-state* i) prx-free (aref *prx-toc* i) 0 (aref *prx-exports* i) 0
-          (aref *prx-exports-end* i) 0 (aref *prx-imports* i) 0 (aref *prx-imports-end* i) 0
-          (aref *prx-start* i) 0 (aref *prx-stop* i) 0 (aref *prx-info* i) 0))
-  (dotimes (i (* prx-max prx-seg-max)) (setf (aref *prx-seg* i) 0))
+    (setf (aref *prx-state* i) prx-free (aref *prx-seg-count* i) 0 (aref *prx-is-liblv2* i) 0
+          (aref *prx-toc* i) 0 (aref *prx-exports* i) 0 (aref *prx-exports-end* i) 0
+          (aref *prx-imports* i) 0 (aref *prx-imports-end* i) 0
+          (aref *prx-start* i) 0 (aref *prx-stop* i) 0
+          (aref *prx-prologue* i) 0 (aref *prx-epilogue* i) 0 (aref *prx-info* i) 0))
+  (dotimes (i (* prx-max prx-seg-max))
+    (setf (aref *prx-seg* i) 0 (aref *prx-seg-size* i) 0
+          (aref *prx-seg-filesz* i) 0 (aref *prx-seg-type* i) 0))
   (dotimes (i 64)
-    (setf (aref *prx-call-slot* i) 0 (aref *prx-call-lr* i) 0 (aref *prx-call-result* i) 0)))
+    (setf (aref *prx-call-slot* i) 0 (aref *prx-call-lr* i) 0 (aref *prx-call-result* i) 0
+          (aref *prx-stop-slot* i) 0 (aref *prx-stop-lr* i) 0 (aref *prx-stop-result* i) 0)))
 
 (defun prx-id (slot)
   (declare (type (unsigned-byte 32) slot))
@@ -154,8 +172,10 @@
   (dotimes (j prx-seg-max)
     (let ((k (+ (* slot prx-seg-max) j)))
       (arena-free *prx-arena* (aref *prx-seg* k))
-      (setf (aref *prx-seg* k) 0)))
-  (setf (aref *prx-state* slot) prx-free (aref *prx-info* slot) 0))
+      (setf (aref *prx-seg* k) 0 (aref *prx-seg-size* k) 0
+            (aref *prx-seg-filesz* k) 0 (aref *prx-seg-type* k) 0)))
+  (setf (aref *prx-state* slot) prx-free (aref *prx-seg-count* slot) 0 (aref *prx-is-liblv2* slot) 0
+        (aref *prx-prologue* slot) 0 (aref *prx-epilogue* slot) 0 (aref *prx-info* slot) 0))
 
 ;; Defined by the loader (src/sys/ps3/loader/prx.lisp), over the SELF and ELF
 ;; readers: the module image of SIZE bytes at IMAGE (staging) into SLOT -> CELL_OK
@@ -181,28 +201,65 @@
   (let ((size (guest-ref prx-lib size p)))
     (+ p (if (= size 0) prx-lib-default-size size))))
 
+(defun prx-patch-refs (ref target)
+  "apply the 12-byte {u32 type; u32 addr; u32 addend;} relocation list at REF
+   (terminated by type 0) for symbol address TARGET -> entries patched"
+  (declare (type (unsigned-byte 32) ref target))
+  (let ((p ref) (n 0))
+    (declare (type (unsigned-byte 32) p n))
+    (when (= p 0) (return-from prx-patch-refs 0))
+    (loop
+      (let ((type (mem-read 32 p)) (raddr (mem-read 32 (+ p 4))) (addend (mem-read 32 (+ p 8))))
+        (declare (type (unsigned-byte 32) type raddr addend))
+        (when (or (= type 0) (>= n 4096)) (return n))
+        (let ((data (wrap 64 (+ target addend))))
+          (case type
+            (1 (mem-write 32 raddr (wrap 32 data)))
+            (4 (mem-write 16 raddr (wrap 16 data)))
+            (5 (mem-write 16 raddr (ldb (byte 16 16) data)))
+            (6 (mem-write 16 raddr (wrap 16 (+ (ldb (byte 16 16) data) (if (logbitp 15 data) 1 0)))))
+            (38 (mem-write 64 raddr data))
+            (57 (mem-write 16 raddr (logior (logand (mem-read 16 raddr) 3) (logand (wrap 16 data) #xFFFC))))
+            (t (lib:say 1 "prx: ref relocation type " (udec type) " at " (hex raddr 8) " is not modelled"))))
+        (setq p (+ p 12) n (+ n 1))))))
+
 (defun prx-link-library (lib table end)
-  "write the OPD addresses of the exported library at libent LIB into the
-   stub slots of the same library and FNIDs in the libstub table [TABLE, END)
-   -> the slots written"
+  "write the OPD addresses and variable addresses of the exported library at libent LIB into the
+   stub slots and variable reference tables of the same library in [TABLE, END) -> the slots written"
   (declare (type (unsigned-byte 32) lib table end))
   (let ((p table) (n 0)
         (name (guest-ref prx-lib name lib)) (nids (guest-ref prx-lib nids lib))
-        (addrs (guest-ref prx-lib addrs lib)) (nfunc (guest-ref prx-lib num-func lib)))
+        (addrs (guest-ref prx-lib addrs lib)) (nfunc (guest-ref prx-lib num-func lib))
+        (nvar (guest-ref prx-lib num-var lib)))
     (declare (type (unsigned-byte 32) p n))
     (loop while (< p end) do
       (when (prx-names-equal (guest-ref prx-lib name p) name)
-        (let ((fnids (guest-ref prx-lib nids p)) (fstubs (guest-ref prx-lib addrs p)))
-          (when (/= (guest-ref prx-lib num-var p) 0)
-            (lib:say 1 "prx: TODO " (udec (guest-ref prx-lib num-var p)) " variables imported from "
-                     (text name (lib:cstr-len name 128)) " are not linked"))
-          (dotimes (j (guest-ref prx-lib num-func p))
+        (let ((fnids (guest-ref prx-lib nids p)) (fstubs (guest-ref prx-lib addrs p))
+              (imp-nfunc (guest-ref prx-lib num-func p)) (imp-nvar (guest-ref prx-lib num-var p))
+              (has-frefs (logtest (guest-ref prx-lib attributes p) prx-attr-frefs))
+              (sz (guest-ref prx-lib size p)))
+          (dotimes (j imp-nfunc)
             (let ((fnid (mem-read 32 (+ fnids (* 4 j)))))
               (dotimes (k nfunc)
                 (when (= (mem-read 32 (+ nids (* 4 k))) fnid)
-                  (mem-write 32 (+ fstubs (* 4 j)) (mem-read 32 (+ addrs (* 4 k))))
+                  (let ((faddr (mem-read 32 (+ addrs (* 4 k)))))
+                    (mem-write 32 (+ fstubs (* 4 j)) faddr)
+                    (when has-frefs
+                      (let ((fref (mem-read 32 (+ fnids (* 4 (+ imp-nfunc j))))))
+                        (when (/= fref 0) (prx-patch-refs fref faddr)))))
                   (setq n (+ n 1))
-                  (return nil)))))))
+                  (return nil)))))
+          (when (and (/= imp-nvar 0) (/= nvar 0) (or (= sz 0) (>= sz #x24)))
+            (let ((imp-vnids (guest-ref prx-lib vnids p)) (imp-vstubs (guest-ref prx-lib vstubs p)))
+              (when (and (/= imp-vnids 0) (/= imp-vstubs 0))
+                (dotimes (j imp-nvar)
+                  (let ((vnid (mem-read 32 (+ imp-vnids (* 4 j)))) (vref (mem-read 32 (+ imp-vstubs (* 4 j)))))
+                    (dotimes (k nvar)
+                      (when (= (mem-read 32 (+ nids (* 4 (+ nfunc k)))) vnid)
+                        (let ((vaddr (mem-read 32 (+ addrs (* 4 (+ nfunc k))))))
+                          (prx-patch-refs vref vaddr)
+                          (setq n (+ n 1)))
+                        (return nil))))))))))
       (setq p (prx-lib-next p)))
     n))
 
@@ -218,10 +275,10 @@
     n))
 
 (defun prx-link-started-into (slot)
-  "link the modules started before module SLOT into its import table (the loader calls this)"
+  "link the modules started (or currently starting) before module SLOT into its import table (the loader calls this)"
   (declare (type (unsigned-byte 32) slot))
   (dotimes (i prx-max)
-    (when (= (aref *prx-state* i) prx-started)
+    (when (or (= (aref *prx-state* i) prx-started) (= (aref *prx-state* i) prx-starting))
       (prx-link-exports i (aref *prx-imports* slot) (aref *prx-imports-end* slot)))))
 
 ;;; ---- unlinking: a module that does not stay resident ------------------------------------------
@@ -247,32 +304,68 @@
                   (return-from prx-find-export (mem-read 32 (+ addrs (* 4 k))))))))
           (setq p (prx-lib-next p)))))))
 
+(defun prx-find-var-export (name vnid except)
+  "the address of variable VNID of the library named at NAME that a started module other than
+   EXCEPT exports, or 0"
+  (declare (type (unsigned-byte 32) name vnid except))
+  (dotimes (i prx-max 0)
+    (when (and (/= i except) (= (aref *prx-state* i) prx-started))
+      (let ((p (aref *prx-exports* i)))
+        (declare (type (unsigned-byte 32) p))
+        (loop while (< p (aref *prx-exports-end* i)) do
+          (when (and (logbitp 0 (guest-ref prx-lib attributes p)) (prx-names-equal (guest-ref prx-lib name p) name))
+            (let ((nids (guest-ref prx-lib nids p)) (addrs (guest-ref prx-lib addrs p))
+                  (nfunc (guest-ref prx-lib num-func p)))
+              (dotimes (k (guest-ref prx-lib num-var p))
+                (when (= (mem-read 32 (+ nids (* 4 (+ nfunc k)))) vnid)
+                  (return-from prx-find-var-export (mem-read 32 (+ addrs (* 4 (+ nfunc k)))))))))
+          (setq p (prx-lib-next p)))))))
+
 (defun prx-unlink-library (slot lib table end)
-  "give back the stub slots of the libstub table [TABLE, END) that hold an export of the library at
-   module SLOT's libent LIB -> the slots given back"
+  "give back the stub slots and variable references of the libstub table [TABLE, END) that hold an
+   export of the library at module SLOT's libent LIB -> the slots given back"
   (declare (type (unsigned-byte 32) slot lib table end))
   (let ((p table) (n 0)
         (name (guest-ref prx-lib name lib)) (nids (guest-ref prx-lib nids lib))
-        (addrs (guest-ref prx-lib addrs lib)) (nfunc (guest-ref prx-lib num-func lib)))
+        (addrs (guest-ref prx-lib addrs lib)) (nfunc (guest-ref prx-lib num-func lib))
+        (nvar (guest-ref prx-lib num-var lib)))
     (declare (type (unsigned-byte 32) p n))
     (loop while (< p end) do
       (when (prx-names-equal (guest-ref prx-lib name p) name)
         (let ((fnids (guest-ref prx-lib nids p)) (fstubs (guest-ref prx-lib addrs p))
+              (imp-nfunc (guest-ref prx-lib num-func p)) (imp-nvar (guest-ref prx-lib num-var p))
+              (has-frefs (logtest (guest-ref prx-lib attributes p) prx-attr-frefs))
+              (sz (guest-ref prx-lib size p))
               (module (hle-find-module name (lib:cstr-len name 128))))
-          (dotimes (j (guest-ref prx-lib num-func p))
+          (dotimes (j imp-nfunc)
             (let ((fnid (mem-read 32 (+ fnids (* 4 j)))) (at (+ fstubs (* 4 j))))
               (dotimes (k nfunc)
                 (when (and (= (mem-read 32 (+ nids (* 4 k))) fnid) (= (mem-read 32 at) (mem-read 32 (+ addrs (* 4 k)))))
                   (let ((other (prx-find-export name fnid slot))
-                        (h (if (< module 0) -1 (hle-resolve module fnid))))
+                        (h (if (< module 0) -1 (hle-resolve module fnid)))
+                        (target 0))
+                    (declare (type (unsigned-byte 32) target))
                     (when (and (= other 0) (< h 0))
                       (setq h (hle-bind-unknown (if (< module 0) prx-unknown-library module) fnid)))
-                    (cond ((/= other 0) (mem-write 32 at other))
-                          ((>= h 0) (mem-write 32 at (hle-opd-address h)))
+                    (cond ((/= other 0) (setq target other) (mem-write 32 at other))
+                          ((>= h 0) (setq target (hle-opd-address h)) (mem-write 32 at target))
                           (t (lib:say 1 "prx: no room for one more unknown NID: the slot at " (hex at 8)
-                                      " keeps the export of module " (hex (prx-id slot) 8) ", which is unloaded"))))
+                                      " keeps the export of module " (hex (prx-id slot) 8) ", which is unloaded")))
+                    (when (and has-frefs (/= target 0))
+                      (let ((fref (mem-read 32 (+ fnids (* 4 (+ imp-nfunc j))))))
+                        (when (/= fref 0) (prx-patch-refs fref target)))))
                   (setq n (+ n 1))
-                  (return nil)))))))
+                  (return nil)))))
+          (when (and (/= imp-nvar 0) (/= nvar 0) (or (= sz 0) (>= sz #x24)))
+            (let ((imp-vnids (guest-ref prx-lib vnids p)) (imp-vstubs (guest-ref prx-lib vstubs p)))
+              (when (and (/= imp-vnids 0) (/= imp-vstubs 0))
+                (dotimes (j imp-nvar)
+                  (let ((vnid (mem-read 32 (+ imp-vnids (* 4 j)))) (vref (mem-read 32 (+ imp-vstubs (* 4 j)))))
+                    (dotimes (k nvar)
+                      (when (= (mem-read 32 (+ nids (* 4 (+ nfunc k)))) vnid)
+                        (prx-patch-refs vref (prx-find-var-export name vnid slot))
+                        (setq n (+ n 1))
+                        (return nil))))))))))
       (setq p (prx-lib-next p)))
     n))
 
@@ -382,10 +475,11 @@
 (defun prx-take-host-module (path len slot)
   "module SLOT for the host's module at the LEN-byte guest PATH: loaded, nothing in it -> its id"
   (declare (type (unsigned-byte 32) path len slot))
-  (setf (aref *prx-state* slot) prx-loaded (aref *prx-toc* slot) 0
-        (aref *prx-exports* slot) 0 (aref *prx-exports-end* slot) 0
+  (setf (aref *prx-state* slot) prx-loaded (aref *prx-seg-count* slot) 0 (aref *prx-is-liblv2* slot) 0
+        (aref *prx-toc* slot) 0 (aref *prx-exports* slot) 0 (aref *prx-exports-end* slot) 0
         (aref *prx-imports* slot) 0 (aref *prx-imports-end* slot) 0
-        (aref *prx-start* slot) 0 (aref *prx-stop* slot) 0 (aref *prx-info* slot) 0)
+        (aref *prx-start* slot) 0 (aref *prx-stop* slot) 0
+        (aref *prx-prologue* slot) 0 (aref *prx-epilogue* slot) 0 (aref *prx-info* slot) 0)
   (lib:say 1 "prx: " (text path len) " stays xspe's (mle: the host answers its libraries): module "
            (hex (prx-id slot) 8) " with nothing in it")
   (prx-id slot))
@@ -454,16 +548,17 @@
 (deflv2 480 "_sys_prx_load_module" ((path u32) (flags u64) (opt u32))
   (prx-load-module cpu path flags))
 
-;; A list of modules at once (the firmware's libsysmodule loads its libraries so in newer SDKs): COUNT
-;; paths, each a 64-bit pointer in the array at LIST, each loaded as _sys_prx_load_module does, their ids
-;; written to IDS. A load that fails gives back the ones the call loaded before it, writes -1 to every
-;; id, and is the call's result ([RPCS3] sys_prx.cpp, prx_load_module_list; facts only).
-(deflv2 465 "_sys_prx_load_module_list" ((count u32) (list u32) (flags u64) (opt u32) (ids u32))
+(deflv2 497 "_sys_prx_load_module_on_memcontainer" ((path u32) (mem-ct u32) (flags u64) (opt u32))
+  (prx-load-module cpu path flags))
+
+(defun prx-load-module-list (cpu count list flags ids)
+  "load COUNT modules whose paths are 64-bit pointers at LIST into IDS -> CELL_OK or an error"
+  (declare (type ppu cpu) (type (unsigned-byte 32) count list ids) (type (unsigned-byte 64) flags))
   (when (> count prx-max)
     (lib:say 1 "prx: _sys_prx_load_module_list of " (udec count) " modules, past the " (udec prx-max)
              " loaded at once: CELL_EINVAL")
-    (return-from hle cell_einval))
-  (when (and (> count 0) (or (= list 0) (= ids 0))) (return-from hle cell_efault))
+    (return-from prx-load-module-list cell_einval))
+  (when (and (> count 0) (or (= list 0) (= ids 0))) (return-from prx-load-module-list cell_efault))
   (dotimes (i count cell_ok)
     (let ((r (prx-load-module cpu (wrap 32 (mem-read 64 (+ list (* 8 i)))) flags)))
       (declare (type (unsigned-byte 32) r))
@@ -473,8 +568,35 @@
             (declare (type (unsigned-byte 32) slot))
             (when (< slot prx-max) (prx-free-slot slot))))
         (dotimes (j count) (mem-write 32 (+ ids (* 4 j)) #xFFFFFFFF))
-        (return-from hle r))
+        (return-from prx-load-module-list r))
       (mem-write 32 (+ ids (* 4 i)) r))))
+
+;; A list of modules at once (the firmware's libsysmodule loads its libraries so in newer SDKs): COUNT
+;; paths, each a 64-bit pointer in the array at LIST, each loaded as _sys_prx_load_module does, their ids
+;; written to IDS. A load that fails gives back the ones the call loaded before it, writes -1 to every
+;; id, and is the call's result ([RPCS3] sys_prx.cpp, prx_load_module_list; facts only).
+(deflv2 465 "_sys_prx_load_module_list" ((count u32) (list u32) (flags u64) (opt u32) (ids u32))
+  (prx-load-module-list cpu count list flags ids))
+
+(deflv2 466 "_sys_prx_load_module_list_on_memcontainer"
+    ((count u32) (list u32) (mem-ct u32) (flags u64) (opt u32) (ids u32))
+  (prx-load-module-list cpu count list flags ids))
+
+;; Module ID containing guest address ADDR, or CELL_PRX_ERROR_UNKNOWN_MODULE ([RPCS3] sys_prx.cpp).
+(deflv2 461 "_sys_prx_get_module_id_by_address" ((addr u32))
+  (dotimes (i prx-max)
+    (when (/= (aref *prx-state* i) prx-free)
+      (dotimes (j prx-seg-max)
+        (let* ((k (+ (* i prx-seg-max) j))
+               (base (aref *prx-seg* k))
+               (size (aref *prx-seg-size* k)))
+          (when (and (/= base 0) (>= addr base) (< addr (+ base size)))
+            (return-from hle (prx-id i)))))))
+  cell_prx_error_unknown_module)
+
+;; Debug-console-only PRX syscall called by liblv2.sprx at startup: retail consoles answer CELL_ENOSYS.
+(deflv2 462 "_sys_prx_0x1ce" ((flags u64))
+  cell_enosys)
 
 (defun prx-boot-liblv2 (cpu)
   "mle: the firmware's liblv2.sprx, loaded for the process's start and started without its
@@ -499,6 +621,7 @@
            (lib:say 1 "boot: " (text p (guest-strnlen p 64)) " has no start (module_start) to enter the process through")
            0)
           (t
+           (setf (aref *prx-is-liblv2* slot) 1)
            (prx-start-begin slot)
            (prx-start-end slot sys_prx_resident)
            (lib:say 1 "boot: the process enters through liblv2.sprx's start " (hex (aref *prx-start* slot) 8))
@@ -540,9 +663,13 @@
                       " is kept by no one: a call through an unlinked stub is the HLE's unknown NID"))
            cell_ok))))
 
-;; The process registers a library of its own, one libent entry (0x1C bytes) at LIBRARY: its functions are
-;; linked into the import stubs of the executable and of every module loaded, as a started module's are
-;; ([RPCS3] sys_prx.cpp, _sys_prx_register_library; facts only). Unregistering (487) is not modelled.
+;; Query module status: answers CELL_OK.
+(deflv2 485 "_sys_prx_query_module" ()
+  cell_ok)
+
+;; The process registers a library of its own, one libent entry (0x1C bytes) at LIBRARY: its functions
+;; and variables are linked into the import stubs of the executable and of every module loaded, as a
+;; started module's are ([RPCS3] sys_prx.cpp, _sys_prx_register_library; facts only).
 (deflv2 486 "_sys_prx_register_library" ((library u32))
   (when (= library 0) (return-from hle cell_efault))
   (let ((n (prx-link-library library *prx-main-imports* *prx-main-imports-end*)))
@@ -554,6 +681,102 @@
       (lib:say 1 "prx: _sys_prx_register_library of " (text name (lib:cstr-len name 128)) ": "
                (udec n) " import slots linked to it"))
     cell_ok))
+
+;; Unregister a process-owned library registered by 486: unlink its exports from every import table.
+(deflv2 487 "_sys_prx_unregister_library" ((library u32))
+  (when (= library 0) (return-from hle cell_efault))
+  (let ((n (prx-unlink-library prx-max library *prx-main-imports* *prx-main-imports-end*)))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i prx-max)
+      (when (/= (aref *prx-state* i) prx-free)
+        (setq n (+ n (prx-unlink-library prx-max library (aref *prx-imports* i) (aref *prx-imports-end* i))))))
+    (lib:say 1 "prx: _sys_prx_unregister_library: " (udec n) " import slots given back")
+    cell_ok))
+
+;; Enumerate loaded PRX module IDs ([RPCS3] sys_prx.h / sys_prx.cpp, facts only): bit 1 of FLAGS
+;; requests the list; liblv2.sprx is excluded so its shutdown path does not unload itself.
+;; Supports both sys_prx_get_module_list_option_t (0x20: max@12, count@16, idlist@20) and
+;; sys_prx_get_module_list_t (0x18: max@8, count@12, idlist@16).
+(deflv2 494 "_sys_prx_get_module_list" ((flags u64) (pinfo u32))
+  (when (= pinfo 0) (return-from hle cell_efault))
+  (unless (logtest flags 2) (return-from hle cell_ok))
+  (let ((size (mem-read 64 pinfo)))
+    (declare (type (unsigned-byte 64) size))
+    (unless (or (= size #x20) (= size #x18))
+      (lib:say 1 "prx: _sys_prx_get_module_list option size " (hex size 16) " is neither 0x20 nor 0x18: CELL_EINVAL")
+      (return-from hle cell_einval))
+    (let* ((v2 (= size #x20))
+           (max-off (if v2 12 8))
+           (cnt-off (if v2 16 12))
+           (ids-off (if v2 20 16))
+           (max-n (mem-read 32 (+ pinfo max-off)))
+           (idlist (mem-read 32 (+ pinfo ids-off)))
+           (n 0))
+      (declare (type (unsigned-byte 32) max-n idlist n))
+      (when (and (> max-n 0) (/= idlist 0))
+        (dotimes (i prx-max)
+          (when (and (< n max-n) (/= (aref *prx-state* i) prx-free) (= (aref *prx-is-liblv2* i) 0))
+            (mem-write 32 (+ idlist (* 4 n)) (prx-id i))
+            (setq n (+ n 1)))))
+      (mem-write 32 (+ pinfo cnt-off) n)
+      cell_ok)))
+
+;; Module metadata via sys_prx_module_info_option_t (size 0x10, info ptr at 8), filling either
+;; sys_prx_module_info_t (0x48) or sys_prx_module_info_v2_t (0x58) ([RPCS3] sys_prx.h / sys_prx.cpp).
+(deflv2 495 "_sys_prx_get_module_info" ((id u32) (flags u64) (opt u32))
+  (when (= opt 0) (return-from hle cell_efault))
+  (unless (= (mem-read 64 opt) #x10) (return-from hle cell_einval))
+  (let ((pinfo (mem-read 32 (+ opt 8))))
+    (declare (type (unsigned-byte 32) pinfo))
+    (when (= pinfo 0) (return-from hle cell_efault))
+    (let ((isize (mem-read 64 pinfo)) (slot (prx-slot id)))
+      (declare (type (unsigned-byte 64) isize) (type (unsigned-byte 32) slot))
+      (cond ((not (or (= isize #x48) (= isize #x58))) cell_einval)
+            ((= slot prx-max) cell_prx_error_unknown_module)
+            (t
+             (let ((info (aref *prx-info* slot))
+                   (fname (mem-read 32 (+ pinfo #x38)))
+                   (fsize (mem-read 32 (+ pinfo #x3C)))
+                   (segs (mem-read 32 (+ pinfo #x40)))
+                   (smax (mem-read 32 (+ pinfo #x44))))
+               (declare (type (unsigned-byte 32) info fname fsize segs smax))
+               (guest-fill (+ pinfo 8) 32 0)
+               (if (/= info 0)
+                   (progn
+                     (dotimes (k 28)
+                       (let ((c (mem-read 8 (+ info 4 k))))
+                         (mem-write 8 (+ pinfo 8 k) c)
+                         (when (= c 0) (return))))
+                     (mem-write 8 (+ pinfo #x26) (mem-read 8 (+ info 2)))
+                     (mem-write 8 (+ pinfo #x27) (mem-read 8 (+ info 3)))
+                     (mem-write 32 (+ pinfo #x28) (mem-read 16 info)))
+                   (mem-write 32 (+ pinfo #x28) 0))
+               (mem-write 32 (+ pinfo #x2C) (aref *prx-start* slot))
+               (mem-write 32 (+ pinfo #x30) (aref *prx-stop* slot))
+               (mem-write 32 (+ pinfo #x34) (aref *prx-seg-count* slot))
+               (when (and (/= fname 0) (> fsize 0)) (mem-write 8 fname 0))
+               (when (/= segs 0)
+                 (let ((w 0))
+                   (declare (type (unsigned-byte 32) w))
+                   (dotimes (j prx-seg-max)
+                     (let* ((k (+ (* slot prx-seg-max) j)) (base (aref *prx-seg* k)))
+                       (when (and (< w smax) (/= base 0))
+                         (let ((dst (+ segs (* 40 w))))
+                           (mem-write 64 dst base)
+                           (mem-write 64 (+ dst 8) (aref *prx-seg-filesz* k))
+                           (mem-write 64 (+ dst 16) (aref *prx-seg-size* k))
+                           (mem-write 64 (+ dst 24) j)
+                           (mem-write 64 (+ dst 32) (aref *prx-seg-type* k)))
+                         (setq w (+ w 1)))))
+                   (mem-write 32 (+ pinfo #x44) w)))
+               (when (= isize #x58)
+                 (let ((ex (aref *prx-exports* slot)) (ex-end (aref *prx-exports-end* slot))
+                       (im (aref *prx-imports* slot)) (im-end (aref *prx-imports-end* slot)))
+                   (mem-write 32 (+ pinfo #x48) ex)
+                   (mem-write 32 (+ pinfo #x4C) (if (>= ex-end ex) (- ex-end ex) 0))
+                   (mem-write 32 (+ pinfo #x50) im)
+                   (mem-write 32 (+ pinfo #x54) (if (>= im-end im) (- im-end im) 0))))
+               cell_ok))))))
 
 ;; The id of the loaded module whose module information names it NAME (28 bytes at most, as the
 ;; module information holds it), or CELL_PRX_ERROR_UNKNOWN_MODULE; a module the host answers in mle has
@@ -581,16 +804,20 @@
                     (when (= r cell_ok)
                       (mem-write 64 (+ opt 16) (if (= (aref *prx-start* slot) 0)
                                                    #xFFFFFFFFFFFFFFFF
-                                                   (aref *prx-start* slot))))
+                                                   (aref *prx-start* slot)))
+                      (unless (= (mem-read 64 opt) #x20)
+                        (mem-write 64 (+ opt 32) (if (= (aref *prx-prologue* slot) 0)
+                                                     #xFFFFFFFFFFFFFFFF
+                                                     (aref *prx-prologue* slot)))))
                     r))
                (2 (prx-start-end slot (wrap 32 (mem-read 64 (+ opt 24)))))
                (t cell_prx_error_error))))))
 
 ;; Stopping, as RPCS3's _sys_prx_stop_module does it (facts only): command 1 of a started module gives
-;; its module_stop (entry, or ~0 for none) and no epilogue (entry2 ~0, unless the option is 0x20 bytes),
-;; the module stopping; command 2 with liblv2's result 0 unlinks its exports and the module is stopped,
-;; result 1 is CELL_PRX_ERROR_CAN_NOT_STOP, another result changes nothing. Commands 4 and 8, which
-;; liblv2 does not send, are refused and said.
+;; its module_stop (entry, or ~0 for none) and module_epilogue (entry2, or ~0 for none, unless the option
+;; is 0x20 bytes), the module stopping; command 2 with liblv2's result 0 unlinks its exports and the
+;; module is stopped, result 1 is CELL_PRX_ERROR_CAN_NOT_STOP, another result changes nothing. Commands 4
+;; and 8, which liblv2 does not send, are refused and said.
 (deflv2 482 "_sys_prx_stop_module" ((id u32) (flags u64) (opt u32))
   (let ((slot (prx-slot id)))
     (cond ((= slot prx-max) cell_esrch)
@@ -607,7 +834,10 @@
                            (mem-write 64 (+ opt 16) (if (= (aref *prx-stop* slot) 0)
                                                         #xFFFFFFFFFFFFFFFF
                                                         (aref *prx-stop* slot)))
-                           (unless (= (mem-read 64 opt) #x20) (mem-write 64 (+ opt 32) #xFFFFFFFFFFFFFFFF))
+                           (unless (= (mem-read 64 opt) #x20)
+                             (mem-write 64 (+ opt 32) (if (= (aref *prx-epilogue* slot) 0)
+                                                          #xFFFFFFFFFFFFFFFF
+                                                          (aref *prx-epilogue* slot))))
                            cell_ok)))
                (2 (case (mem-read 64 (+ opt 24))
                     (0 (if (/= state prx-stopping)
@@ -641,6 +871,15 @@
 (defhle "sysPrxForUser" "sys_prx_load_module" ((path u32) (flags u64) (opt u32))
   (call-lv2 "_sys_prx_load_module" cpu path flags opt))
 
+(defhle "sysPrxForUser" "sys_prx_unload_module" ((id u32) (flags u64) (opt u32))
+  (call-lv2 "_sys_prx_unload_module" cpu id flags opt))
+
+(defhle "sysPrxForUser" "sys_prx_register_library" ((library u32))
+  (call-lv2 "_sys_prx_register_library" cpu library))
+
+(defhle "sysPrxForUser" "sys_prx_get_module_list" ((flags u64) (pinfo u32))
+  (call-lv2 "_sys_prx_get_module_list" cpu (logior flags 2) pinfo))
+
 ;; Called again through its thunk when module_start returns, its result in r3.
 (defhle "sysPrxForUser" "sys_prx_start_module"
     ((id u32) (args u32) (argp u32) (result u32) (flags u64) (opt u32))
@@ -665,4 +904,49 @@
                        (aref *prx-call-result* th) result)
                  (hle-tail-call cpu (aref *prx-start* slot)
                                 (hle-thunk-address (hle-index "sysPrxForUser" "sys_prx_start_module"))
+                                args argp)))))))
+
+;; Called again through its thunk when module_stop returns, its result in r3.
+(defhle "sysPrxForUser" "sys_prx_stop_module"
+    ((id u32) (args u32) (argp u32) (result u32) (flags u64) (opt u32))
+  (:returns void)
+  (let ((th *thr-current*))
+    (if (/= (aref *prx-stop-slot* th) 0)
+        (let ((slot (- (aref *prx-stop-slot* th) 1)) (res (wrap 32 (hle-gpr cpu 3))) (rp (aref *prx-stop-result* th)))
+          (setf (aref *prx-stop-slot* th) 0)
+          (when (/= rp 0) (mem-write 32 rp res))
+          (let ((ret (cond ((= res 0)
+                            (let ((n (prx-unlink-exports slot)))
+                              (declare (type (unsigned-byte 32) n))
+                              (setf (aref *prx-state* slot) prx-stopped)
+                              (lib:say 1 "prx: module " (hex (prx-id slot) 8) " stops, " (udec n) " import slots given back"))
+                            cell_ok)
+                           ((= res 1)
+                            (setf (aref *prx-state* slot) prx-started)
+                            cell_prx_error_can_not_stop)
+                           (t cell_ok))))
+            (setf (ppu-npc cpu) (aref *prx-stop-lr* th) (hle-gpr cpu 3) (wrap 64 (sext 32 ret)))))
+        (let* ((slot (prx-slot id))
+               (state (if (= slot prx-max) 0 (aref *prx-state* slot)))
+               (r (cond ((= slot prx-max) cell_esrch)
+                        ((= state prx-loaded) cell_prx_error_not_started)
+                        ((= state prx-stopped) cell_prx_error_already_stopped)
+                        ((= state prx-stopping) cell_prx_error_already_stopping)
+                        ((/= state prx-started) cell_prx_error_error)
+                        (t cell_ok))))
+          (cond ((/= r cell_ok) (setf (hle-gpr cpu 3) (wrap 64 (sext 32 r))))
+                ((= (aref *prx-stop* slot) 0)
+                 (when (/= result 0) (mem-write 32 result 0))
+                 (let ((n (prx-unlink-exports slot)))
+                   (declare (type (unsigned-byte 32) n))
+                   (setf (aref *prx-state* slot) prx-stopped)
+                   (lib:say 1 "prx: module " (hex id 8) " stops, " (udec n) " import slots given back"))
+                 (setf (hle-gpr cpu 3) cell_ok))
+                (t
+                 (setf (aref *prx-state* slot) prx-stopping
+                       (aref *prx-stop-slot* th) (+ slot 1)
+                       (aref *prx-stop-lr* th) (wrap 32 (ppu-lr cpu))
+                       (aref *prx-stop-result* th) result)
+                 (hle-tail-call cpu (aref *prx-stop* slot)
+                                (hle-thunk-address (hle-index "sysPrxForUser" "sys_prx_stop_module"))
                                 args argp)))))))

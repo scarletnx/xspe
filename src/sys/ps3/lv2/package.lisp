@@ -23,10 +23,13 @@
     ;; the run loop and the loader: audio periods, the game's PARAM.SFO
     #:audio-update #:audio-say-forgotten #:hle-set-game-sfo #:hle-set-game-dir #:*process-sdk-version* #:*process-authid*
     ;; PRX modules (prx.lisp): the table the loader fills (src/sys/ps3/loader/prx.lisp)
-    #:prx-load-image #:prx-arena-place #:prx-arena-end #:*prx-arena* #:*prx-seg* #:prx-seg-max #:*prx-toc*
-    #:*prx-exports* #:*prx-exports-end* #:*prx-imports* #:*prx-imports-end* #:*prx-start* #:*prx-stop* #:*prx-info*
+    #:prx-load-image #:prx-arena-place #:prx-arena-end #:*prx-arena* #:*prx-seg* #:*prx-seg-size*
+    #:*prx-seg-filesz* #:*prx-seg-type* #:*prx-seg-count* #:prx-seg-max #:*prx-toc*
+    #:*prx-exports* #:*prx-exports-end* #:*prx-imports* #:*prx-imports-end* #:*prx-start* #:*prx-stop*
+    #:*prx-prologue* #:*prx-epilogue* #:*prx-info*
     #:*prx-main-imports* #:*prx-main-imports-end* #:prx-lib-next #:prx-link-started-into #:prx-boot-liblv2 #:prx-mle-p
-    #:prx-attr-management #:prx-nid-module-start #:prx-nid-module-stop
+    #:prx-attr-management #:prx-nid-module-start #:prx-nid-module-stop #:prx-nid-module-exit
+    #:prx-nid-module-prologue #:prx-nid-module-epilogue
     #:cell_ok #:cell_enomem #:cell_prx_error_unsupported_prx_type #:cell_prx_error_unsupported_elf_type
     #:cell_prx_error_unsupported_relocation_type
     ;; the disc (/dev_bdvd), defined over the boot image by the loader

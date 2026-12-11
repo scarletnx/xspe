@@ -49,6 +49,11 @@
 (deflv2 988 "sys_dbg_register_ppu_exception_handler" ()
   cell_ok)
 
+;; Debug-console-only syscall called by liblv2dbg_for_cex.sprx: retail consoles
+;; answer CELL_ENOSYS.
+(deflv2 956 "sys_dbg_mat_set_condition" ()
+  cell_enosys)
+
 ;;; ---- tty -----------------------------------------------------------------------
 
 (deflv2 403 "sys_tty_write" ((ch s32) (buf u32) (len u32) (pwritelen u32))

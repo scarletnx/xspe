@@ -100,3 +100,133 @@
   (setf (aref *spug-state* g) spug-not-initialized)
   (sc cpu 251 id (mem-read 32 qid) 1 port)
   (check "251: a group whose threads are not all initialized: CELL_ESTAT" (r3 cpu) cell_estat))
+
+;; PRX query/list/info/address/debug syscalls (461, 462, 466, 485, 487, 494, 495, 497, 956)
+;; and variable reference linking/unlinking (ADDR32, ADDR16_HA, ADDR16_LO with addend)
+(prx-reset)
+(let ((cpu (make-cpu)) (base (+ *m* #x800)))
+  ;; retail debug syscalls 462 and 956 return CELL_ENOSYS; 485 returns CELL_OK
+  (sc cpu 462 0)
+  (check "462: retail CELL_ENOSYS" (r3 cpu) cell_enosys)
+  (sc cpu 956)
+  (check "956: retail CELL_ENOSYS" (r3 cpu) cell_enosys)
+  (sc cpu 485)
+  (check "485: query module CELL_OK" (r3 cpu) cell_ok)
+  (sc cpu 497 0 0 0 0)
+  (check "497: null path CELL_EFAULT" (r3 cpu) cell_efault)
+  (sc cpu 466 1 0 0 0 0 0)
+  (check "466: null list CELL_EFAULT" (r3 cpu) cell_efault)
+
+  ;; install two modules: slot 0 is liblv2 (excluded by 494), slot 1 is a regular module with 2 segments
+  (let ((info (+ base #x00)))
+    (guest-fill info 64 0)
+    (mem-write 16 info #x1000)
+    (mem-write 8 (+ info 2) 1) (mem-write 8 (+ info 3) 2)
+    (poke-string (+ info 4) "testMod")
+    (setf (aref *prx-state* 0) prx-started (aref *prx-is-liblv2* 0) 1)
+    (setf (aref *prx-state* 1) prx-started (aref *prx-is-liblv2* 1) 0
+          (aref *prx-info* 1) info (aref *prx-start* 1) #x31000 (aref *prx-stop* 1) #x31008
+          (aref *prx-prologue* 1) #x31010 (aref *prx-epilogue* 1) #x31018
+          (aref *prx-exports* 1) #x32000 (aref *prx-exports-end* 1) #x32040
+          (aref *prx-imports* 1) #x32100 (aref *prx-imports-end* 1) #x3212C
+          (aref *prx-seg-count* 1) 2
+          (aref *prx-seg* 4) #x30000 (aref *prx-seg-size* 4) #x1000 (aref *prx-seg-filesz* 4) #x800 (aref *prx-seg-type* 4) 1
+          (aref *prx-seg* 5) #x40000 (aref *prx-seg-size* 5) #x2000 (aref *prx-seg-filesz* 5) #x400 (aref *prx-seg-type* 5) 1))
+
+  ;; 461: _sys_prx_get_module_id_by_address
+  (sc cpu 461 #x30500)
+  (check "461: hit segment 0" (r3 cpu) #x23000002)
+  (sc cpu 461 #x41FFF)
+  (check "461: hit segment 1 end" (r3 cpu) #x23000002)
+  (sc cpu 461 #x42000)
+  (check "461: past segment 1" (r3 cpu) cell_prx_error_unknown_module)
+
+  ;; 494: _sys_prx_get_module_list (0x20 and 0x18)
+  (let ((opt (+ base #x80)) (ids (+ base #xC0)))
+    (sc cpu 494 2 0)
+    (check "494: null pinfo" (r3 cpu) cell_efault)
+    (guest-fill opt #x20 0) (mem-write 64 opt #x20) (mem-write 32 (+ opt 12) 4) (mem-write 32 (+ opt 20) ids)
+    (sc cpu 494 0 opt)
+    (check "494: flags without bit 1 is no-op" (list (r3 cpu) (mem-read 32 (+ opt 16))) (list cell_ok 0))
+    (sc cpu 494 2 opt)
+    (check "494: 0x20 lists module 2 and excludes liblv2"
+           (list (r3 cpu) (mem-read 32 (+ opt 16)) (mem-read 32 ids))
+           (list cell_ok 1 #x23000002))
+    (guest-fill opt #x20 0) (mem-write 64 opt #x18) (mem-write 32 (+ opt 8) 4) (mem-write 32 (+ opt 16) ids)
+    (mem-write 32 ids 0)
+    (sc cpu 494 2 opt)
+    (check "494: 0x18 lists module 2"
+           (list (r3 cpu) (mem-read 32 (+ opt 12)) (mem-read 32 ids))
+           (list cell_ok 1 #x23000002))
+    (mem-write 64 opt #x10)
+    (sc cpu 494 2 opt)
+    (check "494: bad size" (r3 cpu) cell_einval))
+
+  ;; 495: _sys_prx_get_module_info (v2, size 0x58)
+  (let ((opt (+ base #x100)) (mi (+ base #x120)) (segs (+ base #x180)))
+    (guest-fill opt #x10 0) (mem-write 64 opt #x10) (mem-write 32 (+ opt 8) mi)
+    (guest-fill mi #x58 0) (mem-write 64 mi #x58) (mem-write 32 (+ mi #x40) segs) (mem-write 32 (+ mi #x44) 4)
+    (sc cpu 495 #x23000002 0 opt)
+    (check "495: v2 header and entries"
+           (list (r3 cpu) (peek-string (+ mi 8) 7) (mem-read 8 (+ mi #x26)) (mem-read 8 (+ mi #x27))
+                 (mem-read 32 (+ mi #x28)) (mem-read 32 (+ mi #x2C)) (mem-read 32 (+ mi #x30))
+                 (mem-read 32 (+ mi #x34)) (mem-read 32 (+ mi #x44)))
+           (list cell_ok "testMod" 1 2 #x1000 #x31000 #x31008 2 2))
+    (check "495: v2 segments and export/import ranges"
+           (list (mem-read 64 segs) (mem-read 64 (+ segs 16)) (mem-read 64 (+ segs 40))
+                 (mem-read 32 (+ mi #x48)) (mem-read 32 (+ mi #x4C))
+                 (mem-read 32 (+ mi #x50)) (mem-read 32 (+ mi #x54)))
+           (list #x30000 #x1000 #x40000 #x32000 #x40 #x32100 #x2C))
+    (sc cpu 495 #x2300003F 0 opt)
+    (check "495: unknown module" (r3 cpu) cell_prx_error_unknown_module)
+    (mem-write 64 mi #x20)
+    (sc cpu 495 #x23000002 0 opt)
+    (check "495: bad info size" (r3 cpu) cell_einval))
+
+  ;; 481 & 482: entry2 carries module_prologue / module_epilogue
+  (let ((opt (+ base #x220)))
+    (setf (aref *prx-state* 1) prx-loaded)
+    (guest-fill opt #x28 0) (mem-write 64 opt #x28) (mem-write 64 (+ opt 8) 1)
+    (sc cpu 481 #x23000002 0 opt)
+    (check "481: entry and prologue entry2"
+           (list (r3 cpu) (mem-read 64 (+ opt 16)) (mem-read 64 (+ opt 32)))
+           (list cell_ok #x31000 #x31010))
+    (mem-write 64 (+ opt 8) 2) (mem-write 64 (+ opt 24) 0)
+    (sc cpu 481 #x23000002 0 opt)
+    (guest-fill opt #x28 0) (mem-write 64 opt #x28) (mem-write 64 (+ opt 8) 1)
+    (sc cpu 482 #x23000002 0 opt)
+    (check "482: stop and epilogue entry2"
+           (list (r3 cpu) (mem-read 64 (+ opt 16)) (mem-read 64 (+ opt 32)))
+           (list cell_ok #x31008 #x31018)))
+
+  ;; 486 & 487: variable linking and unlinking (ADDR32, ADDR16_HA, ADDR16_LO with addend)
+  (let* ((libent (+ base #x300)) (libstub (+ base #x340)) (name (+ base #x380))
+         (enids (+ base #x3A0)) (eaddrs (+ base #x3B0))
+         (vnids (+ base #x3C0)) (vstubs (+ base #x3D0))
+         (vref (+ base #x400)) (patch32 (+ base #x440)) (patchha (+ base #x444)) (patchlo (+ base #x446)))
+    (guest-fill libent #x20 0) (guest-fill libstub #x2C 0)
+    (poke-string name "varLib")
+    ;; export 1 variable (vnid 0xCAFEBABE -> address 0x12348000)
+    (mem-write 8 libent #x1C) (mem-write 16 (+ libent 4) 1) (mem-write 16 (+ libent 8) 1)
+    (mem-write 32 (+ libent #x10) name) (mem-write 32 (+ libent #x14) enids) (mem-write 32 (+ libent #x18) eaddrs)
+    (mem-write 32 enids #xCAFEBABE) (mem-write 32 eaddrs #x12348000)
+    ;; import 1 variable in main imports with 3 ref entries: ADDR32 (+0x10), ADDR16_HA (+0), ADDR16_LO (+0)
+    (mem-write 8 libstub #x2C) (mem-write 16 (+ libstub 4) 9) (mem-write 16 (+ libstub 8) 1)
+    (mem-write 32 (+ libstub #x10) name) (mem-write 32 (+ libstub #x1C) vnids) (mem-write 32 (+ libstub #x20) vstubs)
+    (mem-write 32 vnids #xCAFEBABE) (mem-write 32 vstubs vref)
+    (mem-write 32 vref 1) (mem-write 32 (+ vref 4) patch32) (mem-write 32 (+ vref 8) #x10)
+    (mem-write 32 (+ vref 12) 6) (mem-write 32 (+ vref 16) patchha) (mem-write 32 (+ vref 20) 0)
+    (mem-write 32 (+ vref 24) 4) (mem-write 32 (+ vref 28) patchlo) (mem-write 32 (+ vref 32) 0)
+    (mem-write 32 (+ vref 36) 0)
+    (setq *prx-main-imports* libstub *prx-main-imports-end* (+ libstub #x2C))
+    (sc cpu 486 libent)
+    (check "486: variable refs linked (ADDR32+addend, ADDR16_HA carry, ADDR16_LO)"
+           (list (r3 cpu) (mem-read 32 patch32) (mem-read 16 patchha) (mem-read 16 patchlo))
+           (list cell_ok #x12348010 #x1235 #x8000))
+    (sc cpu 487 libent)
+    (check "487: variable refs unlinked back to 0+addend"
+           (list (r3 cpu) (mem-read 32 patch32) (mem-read 16 patchha) (mem-read 16 patchlo))
+           (list cell_ok #x10 0 0))
+    (sc cpu 487 0)
+    (check "487: null library" (r3 cpu) cell_efault))
+  (prx-reset))

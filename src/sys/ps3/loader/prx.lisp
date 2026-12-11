@@ -96,7 +96,7 @@
           (when (/= e cell_ok) (return e)))))))
 
 (defun prx-read-specials (slot)
-  "module SLOT's module_start and module_stop, from its management export entry"
+  "module SLOT's module_start, module_stop, module_prologue and module_epilogue, from its management export entry"
   (declare (type u32 slot))
   (let ((p (aref *prx-exports* slot)))
     (declare (type u32 p))
@@ -107,7 +107,11 @@
             (dotimes (i (guest-ref prx-lib num-func p))
               (let ((nid (mem-read 32 (+ nids (* 4 i)))) (addr (mem-read 32 (+ addrs (* 4 i)))))
                 (cond ((= nid prx-nid-module-start) (setf (aref *prx-start* slot) addr))
-                      ((= nid prx-nid-module-stop) (setf (aref *prx-stop* slot) addr))))))))
+                      ((= nid prx-nid-module-stop) (setf (aref *prx-stop* slot) addr))
+                      ((and (= nid prx-nid-module-exit) (= (aref *prx-stop* slot) 0))
+                       (setf (aref *prx-stop* slot) addr))
+                      ((= nid prx-nid-module-prologue) (setf (aref *prx-prologue* slot) addr))
+                      ((= nid prx-nid-module-epilogue) (setf (aref *prx-epilogue* slot) addr))))))))
       (setq p (prx-lib-next p)))))
 
 (defun prx-load-image (image size slot)
@@ -125,7 +129,8 @@
     (unless (= (guest-ref elf64-ehdr type elf) et-prx)
       (say 1 "prx: ELF type " (hex (guest-ref elf64-ehdr type elf) 4) " is not a PRX (FFA4)")
       (return-from prx-load-image cell_prx_error_unsupported_elf_type))
-    (let ((phnum (guest-ref elf64-ehdr phnum elf)))
+    (let ((phnum (guest-ref elf64-ehdr phnum elf)) (nseg 0))
+      (declare (type u32 nseg))
       ;; the segments
       (dotimes (i phnum)
         (let* ((ph (elf-phdr elf i))
@@ -142,9 +147,15 @@
               (when (= at 0)
                 (say 1 "prx: no room in the PRX arena for segment " (udec i) " of " (hex memsz 8) " bytes")
                 (return-from prx-load-image cell_enomem))
-              (setf (aref *prx-seg* (+ (* slot prx-seg-max) i)) at)
+              (let ((k (+ (* slot prx-seg-max) i)))
+                (setf (aref *prx-seg* k) at
+                      (aref *prx-seg-size* k) (wrap 32 memsz)
+                      (aref *prx-seg-filesz* k) (wrap 32 filesz)
+                      (aref *prx-seg-type* k) (guest-ref elf64-phdr type ph)))
+              (setq nseg (max nseg (+ i 1)))
               (guest-move at (+ elf off) (wrap 32 filesz))
               (guest-zero (+ at filesz) (wrap 32 (- memsz filesz)))))))
+      (setf (aref *prx-seg-count* slot) nseg)
       ;; the relocations
       (dotimes (i phnum)
         (let ((ph (elf-phdr elf i)))
@@ -163,7 +174,8 @@
               (aref *prx-exports-end* slot) (guest-ref prx-module-info exports-end info)
               (aref *prx-imports* slot) (guest-ref prx-module-info imports info)
               (aref *prx-imports-end* slot) (guest-ref prx-module-info imports-end info)
-              (aref *prx-start* slot) 0 (aref *prx-stop* slot) 0 (aref *prx-info* slot) info)
+              (aref *prx-start* slot) 0 (aref *prx-stop* slot) 0
+              (aref *prx-prologue* slot) 0 (aref *prx-epilogue* slot) 0 (aref *prx-info* slot) info)
         (prx-read-specials slot)
         (say 1 "prx: module " (text (+ info 4) (cstr-len (+ info 4) 28)) ", toc " (hex (aref *prx-toc* slot) 8)
              ", module_start " (hex (aref *prx-start* slot) 8)))
