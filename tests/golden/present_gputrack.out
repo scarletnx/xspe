@@ -1,0 +1,153 @@
+ok init chunk-count
+ok init static-chunks
+ok init dynamic-chunks
+ok out-of-bounds chunk-of
+ok out-of-bounds write
+ok sub-chunk write count
+ok chunk 0 dirty-cpu
+ok chunk 0 not valid
+ok chunk 1 untouched
+ok cross-boundary write count
+ok chunk 1 now dirty-cpu
+ok same-epoch streaming writes == 1
+ok chunk 2 stays static
+ok mark-uploaded 0..2
+ok chunk 2 valid after upload
+ok chunk 2 clean after upload
+ok chunk 2 fence == 1
+ok chunk 3 promoted to dynamic
+ok chunk 3 write-count == 4
+ok promotions == 1
+ok adjacent static chunk 2 still valid
+ok adjacent static chunk 2 still clean
+ok adjacent static chunk 2 still static
+ok pool count invariant
+ok pinned chunk 4 stays static
+ok gpu-write chunk 5 valid
+ok gpu-write chunk 5 dirty-gpu
+ok gpu-write chunk 6 fence == 7
+ok downloaded chunk 5 dirty-gpu == 0
+ok downloaded chunk 5 valid == 1
+ok cool-chunks demotes idle chunk 3
+ok chunk 3 cooled back to static
+ok demotions == 1
+ok hash-skip range 1 count
+ok hash-skip range 1 first
+ok hash-skip range 1 bytes
+ok hash-skip skipped chunk 2
+ok chunk 2 restored valid
+ok chunk 2 dirty-cpu cleared
+ok hash-skip range 2 count
+ok hash-skip range 2 first
+ok hash-skip range done
+ok coal-any r1 count
+ok coal-any r1 first
+ok coal-any r1 bytes
+ok coal-any r2 count
+ok coal-any r2 first
+ok coal-any r2 bytes
+ok coal-any end
+ok coal-split r1 count
+ok coal-split r1 pool
+ok coal-split r2 count
+ok coal-split r2 first
+ok coal-split r2 pool
+ok coal-split r3 count
+ok coal-split r3 first
+ok coal-split r3 pool
+ok coal-split end
+ok coal-dyn r1 count
+ok coal-dyn r1 first
+ok coal-dyn end
+ok dl r1 count
+ok dl r1 first
+ok dl r1 bytes
+ok dl r2 count
+ok dl r2 first
+ok dl end
+ok 512K chunks
+ok 512K slots
+ok 512K static
+ok 512K dynamic
+ok 512K ib-slot
+ok 512K up-slot
+ok 512K pic-slot
+ok 4M chunks
+ok 4M slots
+ok 4M static
+ok 4M dynamic
+ok 4M ib-slot
+ok 4M up-slot
+ok 4M pic-slot
+ok 256M chunks
+ok 256M slots
+ok 256M static
+ok 256M dynamic
+ok 256M ib-slot
+ok 256M ka-slot
+ok 256M up-slot
+ok 256M pic-slot
+ok apply slots
+ok slot 0 ib-off
+ok slot 1 ib-off
+ok slot 2 ib-off
+ok slot 2 up-off
+ok slot 2 pic-off
+ok n2 f1 slot
+ok n2 f1 zero waits
+ok n2 f1 fence
+ok n2 f2 slot
+ok n2 f2 zero waits
+ok n2 f2 fence
+ok n2 f3 slot reused
+ok n2 f3 wait count == 1
+ok n2 f3 waited oldest fence 1
+ok n2 f3 completed-fence == 1
+ok n2 f3 hash 1 ready
+ok n2 f3 fence
+ok n2 settle count
+ok n2 hash 1 tag
+ok n2 hash 2 tag
+ok n2 hash 3 tag
+ok n2 hash queue empty
+ok n3 initial acquire slot
+ok n3 initial acquire slot
+ok n3 initial acquire slot
+ok n3 zero waits for 3 slots
+ok n3 in-flight == 3
+ok n3 chunk 0 busy
+ok n3 chunk 1 busy
+ok n3 chunk 2 busy
+ok n3 chunk 5 idle
+ok n3 sync idle chunk ok
+ok n3 sync idle did 0 waits
+ok n3 sync idle wait-skips == 1
+ok n3 sync chunk 1 ok
+ok n3 sync chunk 1 waits == 1
+ok n3 sync waited fence 2 only
+ok n3 chunk 0 now idle
+ok n3 chunk 1 now idle
+ok n3 chunk 2 STILL busy (fence 3)
+ok n3 in-flight == 1
+ok n3 hashes ready == 2
+ok n3 fifo hash 1
+ok n3 fifo hash 2
+ok n3 f4 reuses slot 0
+ok n3 f4 fence == 4
+ok n3 f5 reuses slot 1
+ok n3 f5 fence == 5
+ok n3 f4+f5 zero extra waits
+ok n3 f6 reuses slot 2
+ok n3 f6 waited oldest fence 3
+ok n3 f6 fence == 6
+ok n3 poll-complete 4 no extra wait
+ok n3 poll-complete in-flight == 2
+ok n3 settle ready == 4
+ok n3 fifo hash 3
+ok n3 fifo hash 4
+ok n3 fifo hash 5
+ok n3 fifo hash 6
+ok n3 hash queue drained
+gputrack: chunks 256 (static 256, dynamic 0), uploads 0, hash-skips 0, downloads 0, submits 6, waits 3, wait-skips 1
+ok total failures
+[exit 0]
