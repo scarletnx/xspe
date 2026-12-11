@@ -181,7 +181,8 @@
              ((and (finf-p ,fmt ,vn) (finf-p ,fmt ,vd)) (fdefault-nan ,fmt))
              ((and (fzero-p ,fmt ,vn) (fzero-p ,fmt ,vd)) (fdefault-nan ,fmt))
              ((or (finf-p ,fmt ,vn) (fzero-p ,fmt ,vd)) (finfinity ,fmt ,sgn))
-             ((or (fzero-p ,fmt ,vn) (finf-p ,fmt ,vd)) (if (= ,sgn 0) 0 (float-sign-mask ,fmt)))
+             ((or (fzero-p ,fmt ,vn) (finf-p ,fmt ,vd))
+              (if (= ,sgn 0) 0 ,(ecase fmt (:f16 #x8000) (:f32 #x80000000) (:f64 #x8000000000000000))))
              (t (if (= ,sgn 0) (fabs ,fmt ,vq) (fneg ,fmt (fabs ,fmt ,vq))))))))
 
 ;; ---- SOP2 hand semantics ----

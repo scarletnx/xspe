@@ -10,12 +10,14 @@ set(XSPE_RDNA_GFX1030 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1030.lisp ${
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna2.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna2.lisp
     ${rdna_src}/add/atc.lisp ${rdna_src}/decode.lisp
     ${rdna_src}/encode.lisp ${rdna_src}/elf.lisp ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
+    ${rdna_src}/rdnaexec.lisp
     ${rdna_src}/cost.lisp ${rdna_src}/cost/amd/rdna2/navi22.lisp ${rdna_src}/rop.lisp
     ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
 set(XSPE_RDNA_GFX1033 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1033.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna2.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna2.lisp
     ${rdna_src}/add/atc.lisp ${rdna_src}/decode.lisp
     ${rdna_src}/encode.lisp ${rdna_src}/elf.lisp ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
+    ${rdna_src}/rdnaexec.lisp
     ${rdna_src}/cost.lisp ${rdna_src}/cost/amd/rdna2/navi22.lisp ${rdna_src}/rop.lisp
     ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
 # Raphael and Granite Ridge's integrated GPU (gfx1036): the raw AMD host's default model (XSPE_GPU=amdgpu)
@@ -39,6 +41,9 @@ xspe_eval_test(rdna_decode ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/dectable.
 xspe_eval_test(rdna_sem ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/sem.lisp)
 # expanded RDNA 2/3/4 ALU semantics (f64, f16, carry/borrow, bitops, packed, dot, dual) on concrete spec vectors
 xspe_eval_test(rdna_sem_ext ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/semext.lisp)
+# RDNA 2 wave32 executor (rdnaexec.lisp): deckrun, amframe fill/copy, EXEC-mask control flow, i64/f64, atomics
+xspe_eval_test(rdna_exec ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/exec.lisp)
+xspe_lower_test(rdna_exec ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/execlow.lisp)
 # the descriptors' FORMAT as GCN's pair, each sample by its name in Mesa's enumeration (desc.lisp)
 xspe_eval_test(rdna_desc ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/desc.lisp)
 # the standard swizzles' offsets (tile.lisp, STD-TILE-OFFSET) on samples worked out from KytyPS5's masks (tile.lisp)

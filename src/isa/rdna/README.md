@@ -33,6 +33,7 @@ its VALU opcodes are the tiles a guest's shader is covered with).
 | `host.lisp` | where RDNA is the GPU host's: the HSA runtime's calls a kit dispatches with (`host-hsa-open`, `-load`, `-alloc`, `-dispatch` ...; the hsa resolute, `tools/ctil/resolute/hsa`) |
 | `sem.lisp` | `defrdnasem` (one lane's semantics in the core vocabulary), the lane forms (`rdna-s`, `rdna-d`, `rdna-vcc` ...), the hand-written remainder, `rdna-int-valu` (the integer VALU view the ROCm host's tiles take) |
 | `gen/sem-rdna1.lisp`, `gen/unread-rdna1.lisp`, `gen/sem-rdna2.lisp`, `gen/unread-rdna2.lisp` | RDNA 1's ALU opcodes' semantics read from chapter 12's pseudo-code of its guide (423, 172 not read with why) and RDNA 2's (420, 173) (generated: `tools/gcngen --family gfx10 --sem`); 16-bit, 32-bit and 64-bit scalar and vector operands, carries and borrows |
+| `rdnaexec.lisp` | wave32/wave64 compute executor generated from `*rdna-sems*` and the decoder tables (`rdna-exec-step`, `rdna-exec-run`, `rdna-exec-dispatch-w32`, VA-mapped device memory): SALU, VALU (32/64-bit, VOP3 modifiers), EXEC-mask control flow, SMEM, GLOBAL/FLAT loads, stores and 32/64-bit atomics; lowers to C (`rdna_exec`, `lower_rdna_exec`) |
 
 ## The families
 

@@ -89,8 +89,11 @@
 ;;;;   rule: [VKSPEC]'s bounds, the RSX's and the EFU's approximations).
 
 (defmacro fconst (fmt x)
-  "the bits of the float literal X in FMT (:f32, :f64), a constant"
-  (ecase fmt (:f32 (f32-bits (float x 1.0))) (:f64 (f64-bits (float x 1d0)))))
+  "the bits of the float literal X in FMT (:f16, :f32, :f64), a constant"
+  (ecase fmt
+    (:f16 (f16-bits (f32-bits (float x 1.0))))
+    (:f32 (f32-bits (float x 1.0)))
+    (:f64 (f64-bits (float x 1d0)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun host-float-form (fmt fn args)

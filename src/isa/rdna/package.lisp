@@ -45,4 +45,15 @@
     ;; the encoder (encode.lisp): a kernel of our own written at build time (src/present/amframe.lisp)
     #:rdna-encode #:rdna-encode-vop3 #:rdna-inline-operand #:rdna-vgpr-operand
     #:rdna-ib #:make-rdna-ib #:rdna-ib-pos #:rdna-ib-reset #:rdna-ib-emit #:rdna-ib-write-data32
-    #:rdna-ib-cs-flush #:rdna-ib-release-ts #:rdna-ib-pad #:rdna-ib-dispatch-w32 #:rdna-ib-dispatch-w32-mode))
+    #:rdna-ib-cs-flush #:rdna-ib-release-ts #:rdna-ib-pad #:rdna-ib-dispatch-w32 #:rdna-ib-dispatch-w32-mode
+    ;; the wave executor (rdnaexec.lisp)
+    #:+rdna-exec-running+ #:+rdna-exec-ended+ #:+rdna-exec-refused+ #:+rdna-exec-limit+ #:+rdna-exec-fault+
+    #:*rdna-exec-faults* #:*rdna-exec-status* #:*rdna-exec-steps* #:*rdna-exec-bad-op*
+    #:rdna-exec-reset-mem #:rdna-exec-map-va
+    #:rdna-exec-mem-read8 #:rdna-exec-mem-write8 #:rdna-exec-mem-read16 #:rdna-exec-mem-write16
+    #:rdna-exec-mem-read32 #:rdna-exec-mem-write32 #:rdna-exec-mem-read64 #:rdna-exec-mem-write64
+    #:rdna-exec-prog-put #:rdna-exec-set-nprog #:rdna-exec-init
+    #:rdna-sgpr-get32 #:rdna-sgpr-set32 #:rdna-sgpr-get64 #:rdna-sgpr-set64
+    #:rdna-vgpr-get32 #:rdna-vgpr-set32 #:rdna-vgpr-get64 #:rdna-vgpr-set64
+    #:rdna-exec-mask #:rdna-vcc-mask #:rdna-set-exec-mask #:rdna-set-vcc-mask
+    #:rdna-exec-step #:rdna-exec-run #:rdna-exec-dispatch-w32))
