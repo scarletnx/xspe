@@ -154,10 +154,13 @@ void kit_machine(const char *path, char *out, size_t size)
 	FILE *f = fopen(cache, "r");
 	char line[1024];
 	while (f && fgets(line, sizeof line, f)) {
+		char *eq = strchr(line, '=');
+		if (!eq)
+			continue;
 		if (!strncmp(line, "XSPE_MACHINE:", 13))
-			sscanf(strchr(line, '=') + 1, "%31s", m);
+			sscanf(eq + 1, "%31s", m);
 		else if (!strncmp(line, "XSPE_MODE:", 10))
-			sscanf(strchr(line, '=') + 1, "%7s", md);
+			sscanf(eq + 1, "%7s", md);
 	}
 	if (f)
 		fclose(f);

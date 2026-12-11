@@ -20,19 +20,12 @@
 #include "sdlfe.h"
 
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <SDL3/SDL.h>
 
@@ -52,13 +45,8 @@ enum {
 enum { MAXHOT = 1024, MAXHOV = 64 };
 
 typedef struct {
-	int id;
-	Rect r;
-} Hot;
-
-typedef struct {
 	SdlView v; /* the window, its canvas, and the last screen, which fades out (sdlfe.h) */
-	double scale;
+	double scale, scale_override;
 	int quit, redraw;
 	Rect pg;           /* the page: the safe area less the margins */
 	int narrow;        /* a page under 640 points wide: a phone held upright */
@@ -68,7 +56,7 @@ typedef struct {
 	int held, dragging, drag_y0, drag_s0, drag_log, drag_top0; /* a drag that scrolls: a finger, or a mouse */
 
 	/* the controls of the last picture, the pointer and the keys */
-	Hot hot[MAXHOT];
+	SvHot hot[MAXHOT];
 	int nhot, modal; /* modal: the first control that a press can reach (a dialog's) */
 	int mx, my, down_id, click_id, hover_id, focus_id, back, wheel;
 	struct {
@@ -93,18 +81,13 @@ typedef struct {
 	Fe f; /* the shell (front.h): the consoles, kits, games, children, configuration */
 } App;
 
-static double now(void) { return (double)SDL_GetTicks() / 1000.0; }
 static int S(const App *a, double v) { return (int)(v * a->scale + 0.5); }
-static int inside(Rect r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
 
 /* ---- the controls: each picture records them, and the next press is tested against that record ---- */
 
 static int hot_at(const App *a, int x, int y)
 {
-	for (int i = a->nhot - 1; i >= a->modal; i--)
-		if (inside(a->hot[i].r, x, y))
-			return a->hot[i].id;
-	return 0;
+	return sv_hot_at(a->hot, a->modal, a->nhot, x, y);
 }
 
 /* the highlight of ID, 0 to 255: the pointer on it (with its fade) or the keyboard's focus */
@@ -123,7 +106,7 @@ static int pressed(const App *a, int id)
 		return 255;
 	if (id != a->press_id)
 		return 0;
-	double t = 1 - (now() - a->press_t) / 0.25;
+	double t = 1 - (sv_now() - a->press_t) / 0.25;
 	return t > 0 ? (int)(t * 255) : 0;
 }
 
@@ -131,7 +114,7 @@ static int pressed(const App *a, int id)
 static int hot(App *a, int id, Rect r)
 {
 	if (a->nhot < MAXHOT)
-		a->hot[a->nhot++] = (Hot){id, r};
+		a->hot[a->nhot++] = (SvHot){id, r};
 	return a->click_id == id;
 }
 
@@ -252,10 +235,7 @@ static void check(App *a, int x, int y, int s, uint32_t col)
    points wide, as a phone held upright; the controls then stack, and the grids have fewer columns */
 static void page_room(App *a)
 {
-	Rect r = {0, 0, a->v.cv.w, a->v.cv.h};
-	SDL_Rect s;
-	if (SDL_GetWindowSafeArea(a->v.win, &s) && s.w > 0 && s.h > 0)
-		r = (Rect){s.x, s.y, s.w, s.h};
+	Rect r = sv_safe_area(&a->v);
 	a->narrow = r.w < S(a, 640);
 	int mx = a->narrow ? S(a, 16) : S(a, 40), my = a->narrow ? S(a, 12) : S(a, 28);
 	a->pg = (Rect){r.x + mx, r.y + my, r.w - 2 * mx, r.h - 2 * my};
@@ -306,9 +286,10 @@ static void progress_bar(App *a, Rect r, uint32_t col)
 	Canvas *c = &a->v.cv;
 	mt_fill(c, r, M_LINE, 255);
 	if (a->f.phase == B_STEPS && a->f.total > 0) {
-		mt_fill(c, (Rect){r.x, r.y, (int)((long)r.w * a->f.step / a->f.total), r.h}, col, 255);
+		int step = a->f.step < 0 ? 0 : a->f.step > a->f.total ? a->f.total : a->f.step;
+		mt_fill(c, (Rect){r.x, r.y, (int)((long)r.w * step / a->f.total), r.h}, col, 255);
 	} else if (a->f.phase == B_CONFIG) {
-		double t = fmod(now() * 0.5, 1.25) - 0.25;
+		double t = fmod(sv_now() * 0.5, 1.25) - 0.25;
 		int bw = r.w / 5;
 		Rect b = {r.x + (int)(t * r.w), r.y, bw, r.h};
 		Canvas k = *c;
@@ -702,12 +683,21 @@ static void draw_console(App *a)
 				if (v && button(a, ID(I_KOPT, 2 * i + 1), (Rect){bx2 + bw2 + S(a, 8), y, bw2, bh2}, "Clear",
 						0, 1))
 					fe_conf_put(&a->f, key, NULL);
-				int tx = bx2 + 2 * (bw2 + S(a, 8));
+				int tx = bx2 + (v ? 2 : 1) * (bw2 + S(a, 8));
 				const char *base = v ? strrchr(v, '/') : NULL;
-				ft_draw_fit(c, tx, y + (bh2 - ft_line(FT_REG, S(a, 15))) / 2, x0 + w - tx,
-					    v ? (base ? base + 1 : v) : "Not chosen", FT_REG, S(a, 15), v ? M_TEXT : M_DIM, 255);
+				const char *shown_v = v ? (base ? base + 1 : v) : "Not chosen";
+				if (x0 + w - tx < S(a, 80)) {
+					y += bh2 + S(a, 6);
+					ft_draw_fit(c, x0, y, w, shown_v, FT_REG, S(a, 15), v ? M_TEXT : M_DIM, 255);
+					y += ft_line(FT_REG, S(a, 15));
+					bh2 = 0; /* already advanced past the button row */
+				} else {
+					ft_draw_fit(c, tx, y + (bh2 - ft_line(FT_REG, S(a, 15))) / 2, x0 + w - tx, shown_v,
+						    FT_REG, S(a, 15), v ? M_TEXT : M_DIM, 255);
+				}
 			}
-			y += bh2 + S(a, 6);
+			y += (bh2 ? bh2 : 0) + S(a, 6);
+			bh2 = S(a, 40);
 			ft_draw_fit(c, x0, y, w, o->name, FT_MONO, S(a, 12), M_OFF, 255);
 			y += ft_line(FT_MONO, S(a, 12)) + S(a, 10);
 		}
@@ -745,8 +735,13 @@ static void draw_log(App *a, Rect r)
 		ft_draw(&k, r.x + pad, r.y + pad, "No messages yet.", -1, FT_REG, S(a, 15), M_DIM, 255);
 	/* where the view is in the whole log */
 	if (a->f.nlog > rows) {
-		int th = r.h * rows / a->f.nlog, ty = r.y + (r.h - th) * a->f.logtop / (max ? max : 1);
-		mt_fill(c, (Rect){r.x + r.w - S(a, 4), ty, S(a, 4), th > S(a, 16) ? th : S(a, 16)}, M_DIM, 160);
+		int th = r.h * rows / a->f.nlog, minth = S(a, 16);
+		if (th < minth)
+			th = minth;
+		if (th > r.h)
+			th = r.h;
+		int ty = r.y + (r.h - th) * a->f.logtop / (max ? max : 1);
+		mt_fill(c, (Rect){r.x + r.w - S(a, 4), ty, S(a, 4), th}, M_DIM, 160);
 	}
 }
 
@@ -994,7 +989,7 @@ static int parent(const App *a)
 
 static void frame(App *a)
 {
-	double t = now(), dt = t - a->last_t;
+	double t = sv_now(), dt = t - a->last_t;
 	a->last_t = t;
 	if (dt > 0.1)
 		dt = 0.1;
@@ -1006,7 +1001,7 @@ static void frame(App *a)
 	page_room(a);
 	/* the wheel moves the log under the pointer, else the page */
 	if (a->wheel && a->dlg == DL_NONE) {
-		if (inside(a->logr, a->mx, a->my))
+		if (sv_inside(a->logr, a->mx, a->my))
 			a->logwheel = a->wheel;
 		else
 			a->scroll[a->scr] -= a->wheel * S(a, 60);
@@ -1073,7 +1068,7 @@ static void frame(App *a)
 	/* the screen before fades out over this one */
 	if (a->trans_t >= 0) {
 		double k = (t - a->trans_t) / 0.22;
-		if (k >= 1)
+		if (k >= 1 || !a->v.prev)
 			a->trans_t = -1;
 		else
 			mt_over(c, a->v.prev, (int)(255 * (1 - mt_ease(k))));
@@ -1087,7 +1082,7 @@ static void frame(App *a)
 	a->wheel = 0;
 	if (a->next != a->scr) {
 		/* this picture is the one that fades out */
-		memcpy(a->v.prev, c->px, (size_t)c->w * (size_t)c->h * sizeof *c->px);
+		sv_snapshot(&a->v);
 		a->scr = a->next;
 		a->trans_t = t;
 		a->focus_id = 0;
@@ -1109,7 +1104,7 @@ static int animating(const App *a)
 {
 	if (a->trans_t >= 0 || (a->dlg != DL_NONE && (a->dlg_open ? a->dlg_v < 1 : a->dlg_v > 0)))
 		return 1;
-	if (a->toast[0] || (a->press_id && now() - a->press_t < 0.3))
+	if (a->toast[0] || (a->press_id && sv_now() - a->press_t < 0.3))
 		return 1;
 	if (a->f.phase == B_CONFIG && (a->scr == SC_BUILD || a->scr == SC_HOME))
 		return 1;
@@ -1168,6 +1163,9 @@ static void on_event(App *a, const SDL_Event *e)
 			}
 		}
 		break;
+	case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+		a->scale = sv_scale(a->v.win, a->scale_override);
+		break;
 	case SDL_EVENT_WINDOW_MOUSE_LEAVE:
 		a->mx = a->my = -1;
 		break;
@@ -1177,7 +1175,7 @@ static void on_event(App *a, const SDL_Event *e)
 			a->down_id = hot_at(a, a->mx, a->my);
 			a->held = 1, a->dragging = 0, a->drag_y0 = a->my;
 			a->drag_s0 = a->scroll[a->scr], a->drag_top0 = a->f.logtop;
-			a->drag_log = inside(a->logr, a->mx, a->my);
+			a->drag_log = sv_inside(a->logr, a->mx, a->my);
 		} else if (e->button.button == SDL_BUTTON_X1) {
 			a->back = 1;
 		}
@@ -1188,7 +1186,7 @@ static void on_event(App *a, const SDL_Event *e)
 			int h = hot_at(a, a->mx, a->my);
 			if (h && h == a->down_id && !a->dragging) {
 				a->click_id = h;
-				a->press_id = h, a->press_t = now();
+				a->press_id = h, a->press_t = sv_now();
 			}
 			a->down_id = 0;
 			a->held = a->dragging = 0;
@@ -1222,7 +1220,7 @@ static void on_event(App *a, const SDL_Event *e)
 		case SDLK_KP_ENTER:
 		case SDLK_SPACE:
 			if (a->focus_id)
-				a->click_id = a->focus_id, a->press_id = a->focus_id, a->press_t = now();
+				a->click_id = a->focus_id, a->press_id = a->focus_id, a->press_t = sv_now();
 			break;
 		case SDLK_PAGEUP:
 			a->wheel += 5;
@@ -1256,7 +1254,7 @@ static void say(void *ui, const char *s, int kind)
 	if (kind == FE_SAY_BUILD && a->scr == SC_BUILD)
 		return; /* the build's screen says it */
 	snprintf(a->toast, sizeof a->toast, "%s", s);
-	a->toast_t = now();
+	a->toast_t = sv_now();
 }
 
 /* the window's loop; SHOT: run WAIT ms after the presses, then write the picture to SHOT (a PPM) and stop */
@@ -1290,14 +1288,11 @@ static int run(App *a, const char *shot, int wait_ms)
 				continue;
 			}
 			if (nc == a->nclick && end < 0)
-				end = now() + wait_ms / 1000.0;
-			if (end >= 0 && now() >= end) {
+				end = sv_now() + wait_ms / 1000.0;
+			if (end >= 0 && sv_now() >= end) {
 				canvas_for(a, &s);
 				frame(a);
-				int rc = cv_write_ppm(&a->v.cv, shot) ? 1 : 0;
-				if (rc)
-					fprintf(stderr, "dumb: cannot write %s\n", shot);
-				return rc;
+				return sv_shot_write(&a->v.cv, shot, "dumb");
 			}
 		}
 		int ms = animating(a) || shot ? 16 : a->f.b.pid || a->f.r.pid ? 50 : -1;
@@ -1317,40 +1312,22 @@ int main(int argc, char **argv)
 	App *a = calloc(1, sizeof *a);
 	SvArgs o = {0};
 	int rc = sv_args(argc, argv, "dumb", "home|consoles|console|build|games|log", "play|quit", &o);
-	if (rc >= 0)
+	if (rc >= 0) {
+		free(a);
 		return rc;
+	}
 	const char *shot = o.shot, *screen = o.screen;
 	a->nclick = o.nclick;
 	memcpy(a->click_xy, o.click_xy, sizeof a->click_xy);
-	char err[2048];
-	if (ft_init(o.font, err, sizeof err)) {
-		fprintf(stderr, "dumb: %s\n", err);
+	a->scale_override = o.scale;
+	if (sv_open(&a->v, &o, "dumb", 0, &a->scale) < 0) {
+		free(a);
 		return 1;
 	}
-	/* no _NET_WM_BYPASS_COMPOSITOR on X11: KWin suspends compositing while such a window is open and flashes black on close */
-	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
-	/* --shot draws without the user's display: SDL's offscreen driver, unless SDL_VIDEODRIVER names one */
-	if (shot && !getenv("SDL_VIDEODRIVER"))
-		SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
-	if (!SDL_Init(SDL_INIT_VIDEO)) {
-		fprintf(stderr, "dumb: SDL could not open the screen: %s\n", SDL_GetError());
-		return 1;
-	}
-	sv_pick_init();
-	a->v.win = SDL_CreateWindow("xspe", o.w, o.h, SDL_WINDOW_RESIZABLE);
-	if (!a->v.win) {
-		fprintf(stderr, "dumb: SDL could not open a window: %s\n", SDL_GetError());
-		SDL_Quit();
-		return 1;
-	}
-	sv_set_icon(a->v.win);
-	a->scale = o.scale > 0 ? o.scale : SDL_GetWindowDisplayScale(a->v.win);
-	if (a->scale <= 0)
-		a->scale = 1;
 	a->f.say = say, a->f.ui = a;
 	fe_init(&a->f, "dumb", o.self, o.srcbuf, o.conf, !shot || o.conf, !shot, o.games);
 	a->trans_t = -1;
-	a->last_t = now();
+	a->last_t = sv_now();
 	a->redraw = 1;
 	take_ask(a);
 	fe_choose_name(&a->f, o.machine, o.mode);
@@ -1359,10 +1336,8 @@ int main(int argc, char **argv)
 		for (int i = 0; i < NSCREENS; i++)
 			if (!strcmp(screen, names[i]))
 				a->scr = a->next = i;
-		if (a->scr == SC_CONSOLE && a->f.cur < 0)
-			for (int i = 0; i < a->f.nmach && a->f.cur < 0; i++)
-				if (!a->f.machs[i].refused[0])
-					fe_choose(&a->f, i);
+		if (a->scr == SC_CONSOLE)
+			sv_choose_default(&a->f);
 	}
 	a->more[a->scr] = o.more;
 	if (o.logp && fe_load_log(&a->f, o.logp))
@@ -1372,12 +1347,8 @@ int main(int argc, char **argv)
 		a->dlg_open = 1;
 		a->f.gsel = o.game;
 	}
-#ifdef SIGPIPE /* Windows has none: a pipe that closed is an error of the write */
-	signal(SIGPIPE, SIG_IGN);
-#endif
 	rc = run(a, shot, o.wait_ms);
-	SDL_DestroyWindow(a->v.win);
-	SDL_Quit();
-	ft_done();
+	sv_close(&a->v);
+	free(a);
 	return rc;
 }

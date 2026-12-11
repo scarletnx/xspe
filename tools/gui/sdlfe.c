@@ -3,8 +3,10 @@
 #include "port.h"
 #include "sdlfe.h"
 #include "cmk.h"
+#include "ftext.h"
 
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +14,38 @@
 #ifdef GUI_HAVE_ICON
 #include "xspe_icon.h"
 #endif
+
+double sv_now(void) { return (double)SDL_GetTicks() / 1000.0; }
+
+int sv_hot_at(const SvHot *hot, int from, int n, int x, int y)
+{
+	for (int i = n - 1; i >= from; i--)
+		if (sv_inside(hot[i].r, x, y))
+			return hot[i].id;
+	return 0;
+}
+
+double sv_scale(SDL_Window *win, double override_scale)
+{
+	if (override_scale > 0)
+		return override_scale;
+	double s = win ? SDL_GetWindowDisplayScale(win) : 1.0;
+	return s > 0 ? s : 1.0;
+}
+
+Rect sv_safe_area(const SdlView *v)
+{
+	Rect r = {0, 0, v->cv.w, v->cv.h};
+	SDL_Rect s;
+	if (v->win && SDL_GetWindowSafeArea(v->win, &s) && s.w > 0 && s.h > 0) {
+		int x0 = s.x < 0 ? 0 : s.x, y0 = s.y < 0 ? 0 : s.y;
+		int x1 = s.x + s.w > v->cv.w ? v->cv.w : s.x + s.w;
+		int y1 = s.y + s.h > v->cv.h ? v->cv.h : s.y + s.h;
+		if (x1 > x0 && y1 > y0)
+			r = (Rect){x0, y0, x1 - x0, y1 - y0};
+	}
+	return r;
+}
 
 void sv_set_icon(SDL_Window *win)
 {
@@ -31,6 +65,58 @@ void sv_set_icon(SDL_Window *win)
 #endif
 }
 
+int sv_open(SdlView *v, const SvArgs *o, const char *prog, int gamepad, double *scale_out)
+{
+	char err[2048];
+	if (ft_init(o->font, err, sizeof err)) {
+		fprintf(stderr, "%s: %s\n", prog, err);
+		return -1;
+	}
+	/* no _NET_WM_BYPASS_COMPOSITOR on X11: KWin suspends compositing while such a window is open and flashes black on close */
+	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+	/* --shot draws without the user's display: SDL's offscreen driver, unless SDL_VIDEODRIVER names one */
+	if (o->shot && !getenv("SDL_VIDEODRIVER"))
+		SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+	if (!SDL_Init(SDL_INIT_VIDEO)) {
+		fprintf(stderr, "%s: SDL could not open the screen: %s\n", prog, SDL_GetError());
+		ft_done();
+		return -1;
+	}
+	if (gamepad && !o->shot && !SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+		fprintf(stderr, "%s: no gamepads: %s\n", prog, SDL_GetError());
+	sv_pick_init();
+	v->win = SDL_CreateWindow("xspe", o->w, o->h, SDL_WINDOW_RESIZABLE);
+	if (!v->win) {
+		fprintf(stderr, "%s: SDL could not open a window: %s\n", prog, SDL_GetError());
+		sv_pick_done();
+		SDL_Quit();
+		ft_done();
+		return -1;
+	}
+	sv_set_icon(v->win);
+	if (scale_out)
+		*scale_out = sv_scale(v->win, o->scale);
+#ifdef SIGPIPE /* Windows has none: a pipe that closed is an error of the write */
+	signal(SIGPIPE, SIG_IGN);
+#endif
+	return 0;
+}
+
+void sv_close(SdlView *v)
+{
+	free(v->own);
+	free(v->prev);
+	v->own = v->prev = NULL;
+	v->prev_w = v->prev_h = 0;
+	if (v->win) {
+		SDL_DestroyWindow(v->win);
+		v->win = NULL;
+	}
+	sv_pick_done();
+	SDL_Quit();
+	ft_done();
+}
+
 /* ---- the canvas on the window ---- */
 
 int sv_begin(SdlView *v, SDL_Surface **sp)
@@ -38,11 +124,16 @@ int sv_begin(SdlView *v, SDL_Surface **sp)
 	SDL_Surface *s = SDL_GetWindowSurface(v->win);
 	*sp = s;
 	int w = s ? s->w : v->cv.w, h = s ? s->h : v->cv.h, resized = 0;
-	int direct = s && s->format == SDL_PIXELFORMAT_XRGB8888 && s->pitch == w * 4 && !SDL_MUSTLOCK(s);
-	if (w != v->cv.w || h != v->cv.h || !v->prev) {
+	if (w < 1)
+		w = 1;
+	if (h < 1)
+		h = 1;
+	int direct = s && s->w == w && s->h == h && s->format == SDL_PIXELFORMAT_XRGB8888 && s->pitch == w * 4 &&
+		     !SDL_MUSTLOCK(s);
+	if (w != v->cv.w || h != v->cv.h) {
 		free(v->prev);
-		v->prev = xmalloc((size_t)w * (size_t)h * 4);
-		memset(v->prev, 0, (size_t)w * (size_t)h * 4);
+		v->prev = NULL;
+		v->prev_w = v->prev_h = 0;
 		free(v->own);
 		v->own = NULL;
 		resized = 1;
@@ -56,6 +147,19 @@ int sv_begin(SdlView *v, SDL_Surface **sp)
 	}
 	v->cv.w = w, v->cv.h = h;
 	return resized;
+}
+
+void sv_snapshot(SdlView *v)
+{
+	if (!v->cv.px || v->cv.w <= 0 || v->cv.h <= 0)
+		return;
+	size_t bytes = (size_t)v->cv.w * (size_t)v->cv.h * sizeof *v->cv.px;
+	if (!v->prev || v->prev_w != v->cv.w || v->prev_h != v->cv.h) {
+		free(v->prev);
+		v->prev = xmalloc(bytes);
+		v->prev_w = v->cv.w, v->prev_h = v->cv.h;
+	}
+	memcpy(v->prev, v->cv.px, bytes);
 }
 
 void sv_present(SdlView *v, SDL_Surface *s)
@@ -72,6 +176,15 @@ void sv_present(SdlView *v, SDL_Surface *s)
 	SDL_UpdateWindowSurface(v->win);
 }
 
+int sv_shot_write(const Canvas *c, const char *path, const char *prog)
+{
+	if (cv_write_ppm(c, path)) {
+		fprintf(stderr, "%s: cannot write %s\n", prog, path);
+		return 1;
+	}
+	return 0;
+}
+
 /* ---- the file dialogs ---- */
 
 static SDL_Mutex *pick_lock;
@@ -81,8 +194,18 @@ static Uint32 pick_event;
 
 void sv_pick_init(void)
 {
-	pick_lock = SDL_CreateMutex();
+	if (!pick_lock)
+		pick_lock = SDL_CreateMutex();
 	pick_event = SDL_RegisterEvents(1);
+}
+
+void sv_pick_done(void)
+{
+	if (pick_lock) {
+		SDL_DestroyMutex(pick_lock);
+		pick_lock = NULL;
+	}
+	pick_state = 0;
 }
 
 Uint32 sv_pick_event(void) { return pick_event; }
@@ -90,6 +213,8 @@ Uint32 sv_pick_event(void) { return pick_event; }
 static void SDLCALL picked(void *user, const char *const *files, int filter)
 {
 	(void)user, (void)filter;
+	if (!pick_lock)
+		return;
 	SDL_LockMutex(pick_lock);
 	if (!files) {
 		pick_state = 3;
@@ -123,6 +248,8 @@ void sv_pick(Fe *a, SDL_Window *win, int folder)
 
 int sv_pick_take(Fe *a)
 {
+	if (!pick_lock)
+		return FE_PICK_NONE;
 	char path[PATH_MAX];
 	SDL_LockMutex(pick_lock);
 	int st = pick_state;
@@ -146,6 +273,17 @@ void sv_click(int x, int y)
 	e.type = SDL_EVENT_MOUSE_BUTTON_UP;
 	e.button.down = false;
 	SDL_PushEvent(&e);
+}
+
+void sv_choose_default(Fe *f)
+{
+	if (f->cur >= 0)
+		return;
+	for (int i = 0; i < f->nmach; i++)
+		if (!f->machs[i].refused[0]) {
+			fe_choose(f, i);
+			return;
+		}
 }
 
 /* ---- the command line ---- */
@@ -181,13 +319,15 @@ int sv_args(int argc, char **argv, const char *prog, const char *screens, const 
 	if (!o->w)
 		o->w = 1280, o->h = 760;
 	o->wait_ms = 400;
+	int rc = -1;
 	const char **defs = calloc((size_t)argc + 1, sizeof *defs);
 	for (int i = 1; i < argc; i++) {
 		const char *s = argv[i];
 		int more_args = i + 1 < argc;
 		if (!strcmp(s, "--help") || !strcmp(s, "-h")) {
 			usage(stdout, prog, screens, dialogs);
-			return 0;
+			rc = 0;
+			goto out;
 		} else if (!strcmp(s, "--src") && more_args) {
 			o->src = argv[++i];
 		} else if (!strcmp(s, "--out") && more_args) {
@@ -200,7 +340,8 @@ int sv_args(int argc, char **argv, const char *prog, const char *screens, const 
 			const char *d = s[2] ? s + 2 : argv[++i];
 			if (!strchr(d, '=')) {
 				fprintf(stderr, "%s: -D wants NAME=VALUE, not %s\n", prog, d);
-				return 2;
+				rc = 2;
+				goto out;
 			}
 			defs[ndefs++] = d;
 		} else if (!strcmp(s, "--build") && more_args) {
@@ -254,33 +395,40 @@ int sv_args(int argc, char **argv, const char *prog, const char *screens, const 
 		} else if (!strcmp(s, "--size") && more_args) {
 			if (sscanf(argv[++i], "%dx%d", &o->w, &o->h) != 2 || o->w < 320 || o->h < 240) {
 				fprintf(stderr, "%s: --size wants WxH, at least 320x240\n", prog);
-				return 2;
+				rc = 2;
+				goto out;
 			}
 		} else {
 			fprintf(stderr, "%s: %s is not an option here\n", prog, s);
 			usage(stderr, prog, screens, dialogs);
-			return 2;
+			rc = 2;
+			goto out;
 		}
 	}
 	if (o->src) {
 		if (!realpath(o->src, o->srcbuf)) {
 			fprintf(stderr, "%s: %s: %s\n", prog, o->src, strerror(errno));
-			return 1;
+			rc = 1;
+			goto out;
 		}
 	} else {
 		default_src(o->srcbuf, sizeof o->srcbuf);
 	}
-	if (mopt_m)
-		return front_machine_options(o->srcbuf, mopt_m, mopt_f);
+	if (mopt_m) {
+		rc = front_machine_options(o->srcbuf, mopt_m, mopt_f);
+		goto out;
+	}
 	if (build) {
 		if (!is_tree(o->srcbuf)) {
 			fprintf(stderr, "%s: %s is not an xspe source tree (no CMakeLists.txt and src/sys): give --src\n",
 				prog, o->srcbuf);
-			return 1;
+			rc = 1;
+			goto out;
 		}
-		return front_build(o->self, o->srcbuf, o->machine, o->mode, out, jobs, vk, vkset, 0, defs,
-				   build == 2 ? optfmt : NULL);
+		rc = front_build(o->self, o->srcbuf, o->machine, o->mode, out, jobs, vk, vkset, 0, defs,
+				 build == 2 ? optfmt : NULL);
 	}
+out:
 	free(defs);
-	return -1;
+	return rc;
 }

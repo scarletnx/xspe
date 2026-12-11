@@ -34,5 +34,8 @@ int ft_draw_fit(Canvas *c, int x, int y, int w, const char *s, int face, int px,
    C NULL: only measured (as for ft_draw and ft_draw_fit) */
 int ft_draw_wrap(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a,
 		 int maxlines);
+/* as ft_draw_wrap, with each line centred in [X, X + W) */
+int ft_draw_wrap_centre(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a,
+			int maxlines);
 
 #endif

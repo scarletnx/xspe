@@ -87,7 +87,7 @@ xspe_icon.h: ../../dist/mascot.svg
 		rm -f xspe_icon.h; \
 	fi
 
-sdlfe.o: sdlfe.c port.h sdlfe.h front.h cmk.h draw.h mopts.h mach.h proc.h xspe_icon.h
+sdlfe.o: sdlfe.c port.h sdlfe.h front.h cmk.h draw.h ftext.h mopts.h mach.h proc.h xspe_icon.h
 	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags sdl3` `test -f xspe_icon.h && echo -DGUI_HAVE_ICON` -c sdlfe.c
 ftext.o: ftext.c port.h ftext.h metro.h draw.h
 	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags freetype2` \

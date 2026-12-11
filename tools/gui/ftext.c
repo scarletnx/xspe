@@ -128,6 +128,7 @@ int ft_init(const char *force, char *err, size_t errsize)
 	if (force) {
 		if (!open_face(FT_REG, force)) {
 			snprintf(err, errsize, "FreeType cannot open the font %s", force);
+			ft_done();
 			return -1;
 		}
 		for (int i = 1; i < FT_NFACES; i++)
@@ -158,6 +159,7 @@ int ft_init(const char *force, char *err, size_t errsize)
 #endif
 		for (int i = 0; try_reg[i] && k < errsize; i++)
 			k += (size_t)snprintf(err + k, errsize - k, " %s", try_reg[i]);
+		ft_done();
 		return -1;
 	}
 	for (int i = 1; i < FT_NFACES; i++)
@@ -255,11 +257,16 @@ static const Glyph *glyph(uint32_t cp, int face, int px)
 	g->adv = (int)((s->advance.x + 32) >> 6);
 	if (g->w > 0 && g->h > 0) {
 		g->bm = malloc((size_t)g->w * (size_t)g->h);
-		for (int y = 0; y < g->h; y++)
-			for (int x = 0; x < g->w; x++) {
+		if (g->bm)
+			for (int y = 0; y < g->h; y++) {
 				const unsigned char *row = b->buffer + (ptrdiff_t)y * b->pitch;
-				g->bm[y * g->w + x] = b->pixel_mode == FT_PIXEL_MODE_MONO ? (row[x >> 3] >> (7 - (x & 7)) & 1) * 255
-											  : row[x];
+				unsigned char *dst = g->bm + (size_t)y * (size_t)g->w;
+				if (b->pixel_mode == FT_PIXEL_MODE_MONO) {
+					for (int x = 0; x < g->w; x++)
+						dst[x] = (unsigned char)((row[x >> 3] >> (7 - (x & 7)) & 1) * 255);
+				} else {
+					memcpy(dst, row, (size_t)g->w);
+				}
 			}
 	}
 	return g;
@@ -318,20 +325,35 @@ int ft_draw(Canvas *c, int x, int y, const char *s, int n, int face, int px, uin
 		n = (int)strlen(s);
 	if (!c)
 		return ft_width(s, n, face, px); /* measured only */
+	int ea = a * mt_layer / 255;
+	if (ea <= 0)
+		return ft_width(s, n, face, px);
+	if (ea > 255)
+		ea = 255;
 	int base = y + ft_ascent(face, px), x0 = x;
+	int cx0 = c->clip.x, cy0 = c->clip.y, cx1 = cx0 + c->clip.w, cy1 = cy0 + c->clip.h;
 	for (int i = 0; i < n;) {
 		int len;
 		uint32_t cp = utf8((const unsigned char *)s + i, n - i, &len);
 		i += len;
 		const Glyph *g = glyph(cp, face, px);
-		for (int gy = 0; g->bm && gy < g->h; gy++) {
-			int py = base - g->top + gy;
-			if (py < c->clip.y || py >= c->clip.y + c->clip.h)
-				continue;
-			for (int gx = 0; gx < g->w; gx++) {
-				int v = g->bm[gy * g->w + gx];
-				if (v)
-					mt_dot(c, x + g->left + gx, py, col, v * a / 255);
+		if (g->bm) {
+			int dx = x + g->left, dy = base - g->top;
+			int gy0 = dy < cy0 ? cy0 - dy : 0;
+			int gy1 = dy + g->h > cy1 ? cy1 - dy : g->h;
+			int gx0 = dx < cx0 ? cx0 - dx : 0;
+			int gx1 = dx + g->w > cx1 ? cx1 - dx : g->w;
+			for (int gy = gy0; gy < gy1; gy++) {
+				uint32_t *row = c->px + (size_t)(dy + gy) * (size_t)c->w + dx;
+				const unsigned char *src = g->bm + (size_t)gy * (size_t)g->w;
+				for (int gx = gx0; gx < gx1; gx++) {
+					int v = src[gx];
+					if (v) {
+						int al = v * ea / 255;
+						if (al)
+							row[gx] = mt_mix(row[gx], col, al);
+					}
+				}
 			}
 		}
 		x += g->adv;
@@ -339,12 +361,15 @@ int ft_draw(Canvas *c, int x, int y, const char *s, int n, int face, int px, uin
 	return x - x0;
 }
 
-int ft_draw_fit(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a)
+static int ft_draw_fit_n(Canvas *c, int x, int y, int w, const char *s, int n, int face, int px, uint32_t col, int a)
 {
-	int n = (int)strlen(s);
+	if (w <= 0)
+		return 0;
 	if (ft_width(s, n, face, px) <= w)
 		return ft_draw(c, x, y, s, n, face, px, col, a);
 	int dots = ft_width("...", 3, face, px), k = 0, used = 0;
+	if (dots > w)
+		return 0;
 	while (k < n) {
 		int len;
 		uint32_t cp = utf8((const unsigned char *)s + k, n - k, &len);
@@ -358,33 +383,54 @@ int ft_draw_fit(Canvas *c, int x, int y, int w, const char *s, int face, int px,
 	return d + ft_draw(c, x + d, y, "...", 3, face, px, col, a);
 }
 
-int ft_draw_wrap(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a,
-		 int maxlines)
+int ft_draw_fit(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a)
+{
+	return ft_draw_fit_n(c, x, y, w, s, (int)strlen(s), face, px, col, a);
+}
+
+static int draw_wrap_impl(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a,
+			  int maxlines, int centre)
 {
 	int lh = ft_line(face, px), y0 = y, lines = 0;
+	if (w <= 0)
+		return 0;
 	while (*s) {
-		/* the longest run of words that fits, or one word cut at the width */
+		/* single-pass UTF-8 word wrap: longest run of words that fits, or one word cut on a code point boundary */
 		const char *nl = strchr(s, '\n');
-		int n = nl ? (int)(nl - s) : (int)strlen(s), take = n;
-		if (ft_width(s, n, face, px) > w) {
-			take = 0;
-			for (int i = 0; i <= n; i++)
-				if ((i == n || s[i] == ' ') && ft_width(s, i, face, px) <= w)
-					take = i;
-			if (!take)
-				for (take = 1; take < n && ft_width(s, take + 1, face, px) <= w; take++)
-					;
+		int n = nl ? (int)(nl - s) : (int)strlen(s);
+		int i = 0, used = 0, last_sp = -1, last_sp_w = 0, cut = 0, cut_w = 0, overflow = 0;
+		while (i < n) {
+			int len;
+			uint32_t cp = utf8((const unsigned char *)s + i, n - i, &len);
+			int gw = glyph(cp, face, px)->adv;
+			if (s[i] == ' ' && used <= w)
+				last_sp = i, last_sp_w = used;
+			if (used + gw > w) {
+				overflow = 1;
+				break;
+			}
+			used += gw;
+			i += len;
+			cut = i;
+			cut_w = used;
+		}
+		int take = overflow ? (last_sp > 0 ? last_sp : (cut > 0 ? cut : i)) : n;
+		int lw = overflow ? (last_sp > 0 ? last_sp_w : cut_w) : used;
+		if (overflow && take == 0 && n > 0) {
+			/* even one glyph is wider than W: still advance by one UTF-8 code point so the loop ends */
+			int len;
+			utf8((const unsigned char *)s, n, &len);
+			take = len;
+			lw = ft_width(s, take, face, px);
 		}
 		lines++;
 		if (maxlines && lines == maxlines && take < n) {
-			char *last = malloc((size_t)n + 1);
-			memcpy(last, s, (size_t)n);
-			last[n] = 0;
-			ft_draw_fit(c, x, y, w, last, face, px, col, a);
-			free(last);
+			int dx = centre ? x + (w - ft_draw_fit_n(NULL, 0, 0, w, s, n, face, px, col, a)) / 2 : x;
+			ft_draw_fit_n(c, dx, y, w, s, n, face, px, col, a);
 			return y + lh - y0;
 		}
-		ft_draw(c, x, y, s, take, face, px, col, a);
+		int dx = centre ? x + (w - lw) / 2 : x;
+		ft_draw(c, dx, y, s, take, face, px, col, a);
 		y += lh;
 		s += take;
 		while (*s == ' ')
@@ -393,4 +439,16 @@ int ft_draw_wrap(Canvas *c, int x, int y, int w, const char *s, int face, int px
 			s++;
 	}
 	return y - y0;
+}
+
+int ft_draw_wrap(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a,
+		 int maxlines)
+{
+	return draw_wrap_impl(c, x, y, w, s, face, px, col, a, maxlines, 0);
+}
+
+int ft_draw_wrap_centre(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a,
+			int maxlines)
+{
+	return draw_wrap_impl(c, x, y, w, s, face, px, col, a, maxlines, 1);
 }
