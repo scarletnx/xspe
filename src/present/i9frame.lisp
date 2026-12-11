@@ -218,14 +218,18 @@
         ((= (host-scr-dump path) 0) 0)
         (t -2)))
 
-(declaim (notinline present-pair-summary))
+(declaim (notinline present-pair-summary present-i9-raster-close))
 (defun present-pair-summary ()
   "the machine's pair summary, overridden by the machine when it has one"
+  nil)
+(defun present-i9-raster-close ()
+  "overridden by i9raster.lisp to settle in-flight ring slots, print raster counts, and reset state on close"
   nil)
 
 (defun present-close ()
   "the summary; the GPU's buffers and node closed; the screen closed"
   (when (= *i9-open* 1)
+    (present-i9-raster-close)
     (present-i9-status)
     (present-pair-summary)
     (i915-drm-close *i9*)

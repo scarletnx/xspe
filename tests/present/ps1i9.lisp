@@ -63,7 +63,8 @@
       (error "present_ps1i9: present-raster-show failed (~D)" rc))
     (dotimes (y h)
       (dotimes (x w)
-        (let* ((got (host-dev-map-read32 dm (+ present::*i9r-out-off* (* 4 (+ (* y w) x)))))
+        (let* ((got (host-dev-map-read32 dm (+ present::*i9r-out-off* present::*i9r-last-out-off*
+                                               (* 4 (+ (* y w) x)))))
                (ref
                  (if (= wide 1)
                      (let* ((byte (* 3 x))
@@ -112,6 +113,7 @@
     (present-raster-put32 (+ blk (* 5 4)) #x00000F0F)
     (present-raster-put32 (+ blk (* 6 4)) #x0000A050)
     (present-raster-dispatch p blk 16 1)
+    (present-raster-flush)
     (dotimes (i 16)
       (unless (= (host-dev-map-read32 dm (* i 4)) #x0000AF5F) (incf bad)))
     (format t "atomic-and/or: pipe ~D, ~D words apart~%" p bad)))
@@ -171,5 +173,5 @@
 ;; 6. Display show: 15-bit and 24-bit output pictures
 (format t "show 15-bit 32x16: ~D pixels apart~%" (check-show 0 0 32 16 0))
 (format t "show 24-bit 20x16: ~D pixels apart~%" (check-show 0 0 20 16 1))
-(present-raster-status)
+(present-raster-hashes-settle)
 (present-close)
