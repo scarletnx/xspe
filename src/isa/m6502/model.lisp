@@ -30,6 +30,9 @@
 ;;;;   :port     the 6510's on-chip I/O port at $0000 (direction) and $0001
 ;;;;             (data) [MOS6510]; :port-mask gives its bits
 ;;;;   :a13      the 6507's 13 address lines [MOS6507]
+;;;;   :c816     the WDC 65C816S 8/16-bit core [W65C816S]: 24-bit addresses
+;;;;             (PBR, DBR), 16-bit A/X/Y/S and direct page D, emulation
+;;;;             (E=1) and native (E=0) modes with M/X widths, block moves
 ;;;;   :huc      the HuC6280's own [HUC6280]: MPR banking, the T flag, block moves
 ;;;;
 ;;;; and the properties:

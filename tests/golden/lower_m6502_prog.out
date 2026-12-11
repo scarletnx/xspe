@@ -20,3 +20,5 @@ sy65c02: 53 bytes, 71 steps, 207 cycles
  37 42 98 37 42 98 a=37 x=00 y=00 p=27 s=FD
 g65sc02: 53 bytes, 71 steps, 207 cycles
  37 42 98 37 42 98 a=37 x=00 y=00 p=27 s=FD
+w65c816: 53 bytes, 71 steps, 206 cycles
+ 37 42 98 37 42 98 a=37 x=00 y=00 p=27 s=1FD

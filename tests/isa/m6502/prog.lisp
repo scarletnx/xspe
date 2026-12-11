@@ -50,7 +50,9 @@
                         (dotimes (i #x200) (mem-write 8 (+ #x200 i) 0))
                         (dotimes (i (length ,v)) (mem-write 8 (+ +org+ i) (aref ,v i)))
                         (setf (m6502-pc cpu) +org+ (m6502-npc cpu) +org+ (m6502-s cpu) #xFD
-                              (m6502-p cpu) #x24 (m6502-cyc cpu) 0 (m6502-halt cpu) 0 (m6502-exc cpu) 0
+                              (m6502-p cpu) #x24 (m6502-pbr cpu) 0 (m6502-dbr cpu) 0
+                              (m6502-d cpu) 0 (m6502-e cpu) 1
+                              (m6502-cyc cpu) 0 (m6502-halt cpu) 0 (m6502-exc cpu) 0
                               (m6502-irq cpu) 0 (m6502-nmi cpu) 0 (m6502-rst cpu) 0 (m6502-ipoll cpu) 0)
                         (let ((n (,(m6502-sym (m6502-model-isa m) "RUN") cpu ,end 1000)))
                           (host-write-string ,(format nil "~(~A~): ~D bytes, " m (length (m6502-assemble m *source* +org+))))

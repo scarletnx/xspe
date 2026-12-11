@@ -30,4 +30,10 @@ r65c02 smb-bbs a=00 x=00 y=00 p=20 s=FD pc=0207 cyc=11
 sy65c02 nop-b7 a=00 x=00 y=00 p=22 s=FD pc=0204 cyc=7
 w65c02s wai a=00 x=00 y=00 p=20 s=FD pc=0201 cyc=4
 mos6502 noport a=07 x=00 y=00 p=20 s=FD pc=0206 cyc=8
+w65c816 native-adc16 a=1235 x=00 y=00 p=00 s=1FD pc=020A cyc=13
+w65c816 adc16-d a=1000 x=00 y=00 p=08 s=1FD pc=020B cyc=15
+w65c816 xba a=3412 x=00 y=00 p=01 s=1FD pc=0208 cyc=13
+w65c816 jsl-rtl a=00 x=00 y=00 p=31 s=1FD pc=0206 cyc=18
+w65c816 pea-pld-tdc a=1234 x=00 y=00 p=31 s=1FD pc=0207 cyc=16
+w65c816 mvn a=55 x=12 y=22 p=01 s=1FD pc=0214 cyc=36
 [exit 0]

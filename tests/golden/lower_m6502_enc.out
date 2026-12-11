@@ -55,3 +55,8 @@ g65sc02 sta-indy: 91 34
 g65sc02 lda-imm: A9 12
 g65sc02 bne-rel: D0 9A
 g65sc02: 256 encoders, 0 differ
+w65c816 jmp-abs: 4C 78 56
+w65c816 sta-indy: 91 34
+w65c816 lda-imm: A9 12
+w65c816 bne-rel: D0 9A
+w65c816: 256 encoders, 0 differ

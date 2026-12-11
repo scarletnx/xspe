@@ -9,4 +9,5 @@ w65c02s: 256 opcodes with a count, 0 differ
 r65c02: 256 opcodes with a count, 0 differ
 sy65c02: 256 opcodes with a count, 0 differ
 g65sc02: 256 opcodes with a count, 0 differ
+w65c816: 256 opcodes with a count, 0 differ
 [exit 0]

@@ -106,21 +106,28 @@
       (dotimes (k n)
         (mem-write 8 (aref cases at) (aref cases (+ at 1)))
         (setq at (+ at 2))))
-    (setq op (mem-read 8 (m6502-pc cpu)))
+    (setq op (mem-read 8 (logior (ash (m6502-pbr cpu) 16) (m6502-pc cpu))))
     (setf (m6502-halt cpu) 0 (m6502-irq cpu) 0 (m6502-nmi cpu) 0 (m6502-rst cpu) 0
           (m6502-ipoll cpu) 0 (m6502-exc cpu) 0 (m6502-cyc cpu) 0)
     (setq *log-n* 0)
-    (sst-step cpu)
-    ;; after: the registers
-    (let ((fin at) (ncyc 0))
-      (declare (type (unsigned-byte 32) fin ncyc))
-      ;; the cycles listed: a jammed CPU runs on until it made as many
-      (let ((skip (+ fin +sst-regs+)))
-        (setq skip (+ skip 1 (* 2 (aref cases skip))))
-        (setq ncyc (aref cases skip)))
-      (loop
-        (when (or (>= *log-n* ncyc) (= (m6502-halt cpu) 0)) (return))
-        (sst-step cpu))
+    (let ((start-pc (m6502-pc cpu)))
+      (declare (type (unsigned-byte 16) start-pc))
+      (sst-step cpu)
+      ;; after: the registers
+      (let ((fin at) (ncyc 0))
+        (declare (type (unsigned-byte 32) fin ncyc))
+        ;; the cycles listed: a jammed/halted CPU or multi-iteration MVN/MVP runs until done
+        (let ((skip (+ fin +sst-regs+)))
+          (setq skip (+ skip 1 (* 2 (aref cases skip))))
+          (setq ncyc (aref cases skip)))
+        (loop
+          (when (or (>= *log-n* ncyc)
+                    (and (= (m6502-halt cpu) 0)
+                         (not (and (= +sst-regs+ 10)
+                                   (= (m6502-pc cpu) start-pc)
+                                   (or (= op #x44) (= op #x54))))))
+            (return))
+          (sst-step cpu))
       (dotimes (r +sst-regs+)
         (unless (= (sst-reg cpu r) (aref cases (+ at r)))
           (when ok (sst-show "reg" r (aref cases (+ at r)) (sst-reg cpu r)))
@@ -150,7 +157,7 @@
                   (sst-show "cycle" k a (aref *log-addr* k))
                   (sst-show " value" kind v (aref *log-val* k)))
                 (setq ok nil))))
-          (setq at (+ at 3)))))
+          (setq at (+ at 3))))))
     (setf (aref *cases-by-op* op) (+ (aref *cases-by-op* op) 1))
     (unless ok
       (when (< *shown* 40)

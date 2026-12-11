@@ -67,7 +67,17 @@
       (:absy  3 "addr:16"     (addr))
       (:ind   3 "addr:16"     (addr))
       (:absxi 3 "addr:16"     (addr))
-      (:zprel 3 "rel:8 zp:8"  (zp rel))))
+      (:zprel 3 "rel:8 zp:8"  (zp rel))
+      ;; WDC 65C816S addressing modes [W65C816S]
+      (:zpil  2 "zp:8"        (zp))
+      (:zpily 2 "zp:8"        (zp))
+      (:sr    2 "sr:8"        (sr))
+      (:sry   2 "sr:8"        (sr))
+      (:long  4 "long:24"     (long))
+      (:longx 4 "long:24"     (long))
+      (:indl  3 "addr:16"     (addr))
+      (:rell  3 "rell:16"     (rell))
+      (:bm    3 "src:8 dst:8" (dst src))))
 
   (defun m6502-mode (mode)
     (or (assoc mode *m6502-modes*) (error "no 6502 addressing mode ~S" mode)))
@@ -109,12 +119,15 @@
 
   (defun m6502-entry-models (features)
     "the build's models whose features include FEATURES; a feature (not F)
-     takes the models without F"
+     takes the models without F. Models with :c816 take only entries that
+     explicitly request :c816."
     (remove-if-not (lambda (m)
-                     (every (lambda (f) (if (consp f)
-                                            (not (m6502-model-has m (second f)))
-                                            (m6502-model-has m f)))
-                            features))
+                     (and (or (not (m6502-model-has m :c816))
+                              (member :c816 features))
+                          (every (lambda (f) (if (consp f)
+                                                 (not (m6502-model-has m (second f)))
+                                                 (m6502-model-has m f)))
+                                 features)))
                    (m6502-models)))
 
   ;; on a machine's bus (bus.lisp) the operand fields are the bytes the fetch cycles read, not the instruction word
@@ -224,7 +237,9 @@
                      ,(m6502-encoding mode opcode (m6502-model-prop m :insn-bits))
                      (:asm ,(string-downcase (symbol-name mnemonic)) ,mode ,@(m6502-mode-operands mode))
                      (:doc ,doc)
-                     ,(m6502-fetch-fields mode (m6502-operand-form mode access (subst mode 'this-mode body))))
+                     ,(if (member :c816 features)
+                          (funcall 'c816-operand-form mode access (subst mode 'this-mode body))
+                          (m6502-fetch-fields mode (m6502-operand-form mode access (subst mode 'this-mode body)))))
                   forms)))))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)

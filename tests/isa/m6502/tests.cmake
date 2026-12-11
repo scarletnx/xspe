@@ -3,7 +3,7 @@
 # a program assembled and run by every model, and the models against Tom Harte's SingleStepTests ([SST65X02],
 # [SST65816]), sampled, every bus cycle compared, evaluated and lowered.
 set(m6502_t ${CMAKE_CURRENT_LIST_DIR})
-set(m6502_all mos6502 mos6507 mos6510 mos8500 mos8502 rp2a03 rp2a07 w65c02s r65c02 sy65c02 g65sc02)
+set(m6502_all mos6502 mos6507 mos6510 mos8500 mos8502 rp2a03 rp2a07 w65c02s r65c02 sy65c02 g65sc02 w65c816)
 xspe_m6502_files(m6502_sem_l "${m6502_all}" ON)
 xspe_eval_test(m6502_sem ${XSPE_CORE} ${m6502_sem_l} ${m6502_t}/sem.lisp ${m6502_t}/run.lisp)
 # the run-time encoders (enc.lisp) against the opcode table, evaluated and lowered
@@ -43,6 +43,36 @@ foreach(s ${m6502_sst_sets})
     set(dir ${XSPE_SST65X02_DIR}/${set}/v1)
     if(NOT EXISTS ${dir}/a9${suffix})
         message(FATAL_ERROR "XSPE_SST65X02_DIR=${XSPE_SST65X02_DIR} has no ${set}/v1 (the m6502_sst_${set} tests need it)")
+    endif()
+    set(cases ${CMAKE_CURRENT_BINARY_DIR}/m6502/sst_${set}.lisp)
+    add_test(NAME m6502_sst_${set}_cases
+        COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DSST=${m6502_t}/sst.c -DDIR=${dir}
+            -DSUFFIX=${suffix} -DREGS=${regs} -DN=4 -DSTRIDE=97 -DNAME=${set} -DOUT=${cases}
+            -P ${m6502_t}/sstcases.cmake)
+    set_tests_properties(m6502_sst_${set}_cases PROPERTIES FIXTURES_SETUP m6502_sst_${set})
+    xspe_m6502_files(l ${model} ON)
+    xspe_eval_test(m6502_sst_${set} ${XSPE_CORE} ${l} ${cases} ${m6502_t}/sstdiff.lisp ${m6502_t}/run.lisp)
+    xspe_lower_test(m6502_sst_${set} ${XSPE_CORE} ${l} ${cases} ${m6502_t}/sstdiff.lisp)
+    set_tests_properties(m6502_sst_${set} lower_m6502_sst_${set} PROPERTIES FIXTURES_REQUIRED m6502_sst_${set})
+endforeach()
+
+xspe_test_input(XSPE_SST65816_DIR PATH "a SingleStepTests/65816 checkout (XSPE_M6502_SST=ON fetches it)"
+    m6502_sst_65816e m6502_sst_65816n)
+set(m6502_sst816_sets
+    "65816e|w65c816|.e.json|pc,s,a,x,y,p,dbr,d,pbr,e"
+    "65816n|w65c816|.n.json|pc,s,a,x,y,p,dbr,d,pbr,e")
+foreach(s ${m6502_sst816_sets})
+    if(NOT XSPE_SST65816_DIR_GIVEN)
+        break()
+    endif()
+    string(REPLACE "|" ";" s "${s}")
+    list(GET s 0 set)
+    list(GET s 1 model)
+    list(GET s 2 suffix)
+    list(GET s 3 regs)
+    set(dir ${XSPE_SST65816_DIR}/v1)
+    if(NOT EXISTS ${dir}/a9${suffix})
+        message(FATAL_ERROR "XSPE_SST65816_DIR=${XSPE_SST65816_DIR} has no v1/a9${suffix} (the m6502_sst_${set} tests need it)")
     endif()
     set(cases ${CMAKE_CURRENT_BINARY_DIR}/m6502/sst_${set}.lisp)
     add_test(NAME m6502_sst_${set}_cases

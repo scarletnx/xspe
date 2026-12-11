@@ -22,6 +22,7 @@ counts).
 | `r65c02`  | Rockwell R65C02                       | `:cmos :decimal :bitops`             |
 | `sy65c02` | Synertek SY65C02                      | `:cmos :decimal`                     |
 | `g65sc02` | GTE G65SC02 (65SC02)                  | `:cmos :decimal` (NOP timings as the Synertek's, *unverified*) |
+| `w65c816` | WDC W65C816S                          | `:c816 :decimal :wai-stp` (8/16-bit, 24-bit bus, native and emulation modes) |
 
 The models can be loaded together. `DEFOP` (defop.lisp) defines an
 operation once, for each loaded model that has its opcode. The differences
@@ -47,6 +48,8 @@ body expands for its model. No model is tested at run time.
   - On NMOS, N, V and Z come from the binary sum.
   - On CMOS, the flags are valid and the instruction takes one cycle
     more.
+  - On the 65C816 (`w65c816`), 8-bit and 16-bit decimal arithmetic have
+    valid flags with no extra cycle [W65C816S].
   - The 2A03/2A07 have no decimal mode.
 - **NMOS quirks.**
   - JMP ($xxFF) reads its high byte from $xx00.
@@ -92,14 +95,12 @@ undocumented opcodes and the dummy cycles, so both modes keep them.
   machine. Its extra instructions, MPR, block moves, the T flag and its
   speed modes need the manual's timings.
 - **65CE02.** No source on the build machine.
-- **65C816 / 65802.** The data ([SST65816]) is fetched, but the model is
-  not written yet.
 
 ## Sources
 
 The keys are in docs/refs.md, "The 6502 family": [MCS6500], [64DOC],
 [NMOS-NMS], [DECIMAL], [MOS6510], [MOS6507], [MOS8502], [NESDEV],
-[W65C02S], [R65C02], [SST65X02], [SST65816].
+[W65C02S], [R65C02], [W65C816S], [SST65X02], [SST65816].
 
 ## Tests (tests/isa/m6502)
 
@@ -108,5 +109,6 @@ The keys are in docs/refs.md, "The 6502 family": [MCS6500], [64DOC],
 - `m6502_enc`: the encoders.
 - `m6502_cycles`: the cycle facts.
 - `m6502_sst_<set>`: SingleStepTests, sampled, compared bus cycle by bus
-  cycle. Requires `-DXSPE_M6502_SST=ON`.
+  cycle (`6502`, `nes6502`, `wdc65c02`, `rockwell65c02`, `synertek65c02`,
+  `65816e`, `65816n`). Requires `-DXSPE_M6502_SST=ON`.
 - `isel_m65`: the pair's coverings, verified on random state.

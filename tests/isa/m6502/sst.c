@@ -224,7 +224,11 @@ static void cycles(int cy) {
                 kind = 0;
             else if (len == 5 && !memcmp(s, "write", 5))
                 kind = 1;
-            else if (memchr(s, 'r', (size_t)len))
+            else if (len == 8) {
+                /* 65816: VDA (0), VPA (1), VPB (2), RWB (3); none active is an internal cycle */
+                if (s[0] != '-' || s[1] != '-' || s[2] != '-')
+                    kind = (s[3] == 'w') ? 1 : 0;
+            } else if (memchr(s, 'r', (size_t)len))
                 kind = 0;
             else if (memchr(s, 'w', (size_t)len))
                 kind = 1;

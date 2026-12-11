@@ -34,11 +34,13 @@
   (let ((cpu *cpu*))
     (setf (aref (m6502-r cpu) 0) #x11 (aref (m6502-r cpu) 1) 0 (aref (m6502-r cpu) 2) 0
           (m6502-p cpu) #x24 (m6502-s cpu) #xF0 (m6502-pc cpu) #x200 (m6502-npc cpu) #x200
+          (m6502-pbr cpu) 0 (m6502-dbr cpu) 0 (m6502-d cpu) 0 (m6502-e cpu) 1
           (m6502-halt cpu) 0 (m6502-irq cpu) 0 (m6502-nmi cpu) 0 (m6502-rst cpu) 0
           (m6502-ipoll cpu) 0 (m6502-exc cpu) 0 (m6502-cyc cpu) 0)
-    (mem-write 8 #x200 op) (mem-write 8 #x201 #x10) (mem-write 8 #x202 #x03)
-    ;; the zero-page pointer $10/$11 -> $0300
-    (mem-write 8 #x10 #x00) (mem-write 8 #x11 #x03)
+    (mem-write 8 #x200 op) (mem-write 8 #x201 #x10) (mem-write 8 #x202 #x03) (mem-write 8 #x203 #x00)
+    ;; the zero-page pointer $10/$11/$12 -> $000300
+    (mem-write 8 #x10 #x00) (mem-write 8 #x11 #x03) (mem-write 8 #x12 #x00)
+    (mem-write 8 #xFFF4 #x00) (mem-write 8 #xFFF5 #x04)
     (mem-write 8 #xFFFE #x00) (mem-write 8 #xFFFF #x04))
   nil)
 

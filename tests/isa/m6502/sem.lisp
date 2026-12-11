@@ -17,6 +17,7 @@
   (let ((cpu *cpu*))
     (setf (aref (m6502-r cpu) 0) a (aref (m6502-r cpu) 1) x (aref (m6502-r cpu) 2) y
           (m6502-p cpu) p (m6502-s cpu) #xFD (m6502-pc cpu) #x200 (m6502-npc cpu) #x200
+          (m6502-pbr cpu) 0 (m6502-dbr cpu) 0 (m6502-d cpu) 0 (m6502-e cpu) 1
           (m6502-halt cpu) 0 (m6502-irq cpu) 0 (m6502-nmi cpu) 0 (m6502-rst cpu) 0
           (m6502-ipoll cpu) 0 (m6502-exc cpu) 0 (m6502-cyc cpu) 0
           (m6502-ddr cpu) 0 (m6502-por cpu) 0 (m6502-pin cpu) #xFF))
@@ -111,6 +112,20 @@
   ;; WAI halts the W65C02S; the next step is an idle cycle [W65C02S]
   (sem :w65c02s "wai" (0 0 0 #x20) 2 (#xCB #xEA))
   ;; the 6502 has no port: $01 is memory
-  (sem :mos6502 "noport" (0 0 0 #x20) 3 (#xA9 #x07 #x85 #x01 #xA5 #x01)))
+  (sem :mos6502 "noport" (0 0 0 #x20) 3 (#xA9 #x07 #x85 #x01 #xA5 #x01))
+  ;; WDC 65C816S: switch to native 16-bit mode (CLC; XCE; REP #$31), 16-bit LDA #$1234 + ADC #$0001 = $1235
+  (sem :w65c816 "native-adc16" (0 0 0 #x30) 5 (#x18 #xFB #xC2 #x31 #xA9 #x34 #x12 #x69 #x01 #x00))
+  ;; 65C816 16-bit BCD ADC: $0999 + $0001 = $1000, no extra decimal cycle [W65C816S]
+  (sem :w65c816 "adc16-d" (0 0 0 #x30) 6 (#x18 #xFB #xC2 #x31 #xF8 #xA9 #x99 #x09 #x69 #x01 #x00))
+  ;; 65C816 XBA swaps B and A, sets N/Z from new low byte
+  (sem :w65c816 "xba" (0 0 0 #x30) 5 (#x18 #xFB #xC2 #x30 #xA9 #x34 #x12 #xEB))
+  ;; 65C816 JSL $010300 -> RTL returns to $000204 (24-bit long call/return)
+  (sem :w65c816 "jsl-rtl" (0 0 0 #x30) 4 (#x18 #xFB #x22 #x00 #x03 #x01) ((#x010300 . #x6B)))
+  ;; 65C816 PEA + PLD sets D=$1234, TDC moves D into C
+  (sem :w65c816 "pea-pld-tdc" (0 0 0 #x30) 5 (#x18 #xFB #xF4 #x34 #x12 #x2B #x7B))
+  ;; 65C816 MVN copies 2 bytes from bank $02:$0010 to bank $03:$0020, DBR=$03, A=$FFFF
+  (sem :w65c816 "mvn" (0 0 0 #x30) 9
+       (#x18 #xFB #xC2 #x30 #xA9 #x01 #x00 #xA2 #x10 #x00 #xA0 #x20 #x00 #x54 #x03 #x02 #xAF #x21 #x00 #x03)
+       ((#x020010 . #xAA) (#x020011 . #x55))))
 
 #-ctil (main)

@@ -48,29 +48,84 @@
 ;; the byte at logical address A as code: no cycle, no side effect
 (defmacro m6502-peek (a)
   (let ((g (gensym "A")))
-    `(let ((,g (wrap 16 ,a)))
-       (port-read ,g ,(if *m6502-bus*
-                          `(m6502-bus-peek8 (bus-address ,g))
-                          `(mem 8 (bus-address ,g)))))))
+    `(feature-case
+       (:c816 (let ((,g (pbr-addr ,a)))
+                ,(if *m6502-bus*
+                     `(m6502-bus-peek8 ,g)
+                     `(mem 8 ,g))))
+       (t (let ((,g (wrap 16 ,a)))
+            (port-read ,g ,(if *m6502-bus*
+                               `(m6502-bus-peek8 (bus-address ,g))
+                               `(mem 8 (bus-address ,g)))))))))
 
 ;; the reset sequence [64DOC] "RESET": two reads at pc, three stack reads as
 ;; S counts down (the pushes of an interrupt, with no write), I set, the
-;; 65C02's D cleared [W65C02S] 3.x, the vector read
+;; 65C02's D cleared [W65C02S] 3.x, the vector read; on the 65C816 [W65C816S]
+;; emulation mode is entered (E=1, M=1, X=1, D=0, DBR=PBR=0, SH=1)
 (defmacro reset-sequence ()
+  `(feature-case
+     (:c816
+      (c816-rd (pbr-addr (insn-pc)))
+      (c816-io)
+      (dotimes (k 3)
+        (c816-rd (logior #x0100 (wrap 8 (reg s))))
+        (set-reg s (logior #x0100 (wrap 8 (- (reg s) 1)))))
+      (setf (m6502-e cpu) 1)
+      (set-reg p (logand (logior (reg p) #x34) #xF7))
+      (set-reg dp 0)
+      (set-reg dbr 0)
+      (set-reg pbr 0)
+      (c816-fix-regs)
+      (let* ((lo (c816-rd +c816-vec-rst-e+)) (hi (c816-rd (+ +c816-vec-rst-e+ 1))))
+        (setf (m6502-pc cpu) (logior lo (ash hi 8))
+              (m6502-npc cpu) (logior lo (ash hi 8))
+              (m6502-halt cpu) +halt-run+
+              (m6502-rst cpu) 0
+              (m6502-exc cpu) 0)))
+     (t
+      (bus-rd (insn-pc))
+      (bus-rd (insn-pc))
+      (dotimes (k 3)
+        (stack-rd)
+        (set-reg s (wrap 8 (- (reg s) 1))))
+      (set-reg-field p i 1)
+      (feature-case (:cmos (set-reg-field p d 0)))
+      (let* ((lo (bus-rd +vector-reset+)) (hi (bus-rd (+ +vector-reset+ 1))))
+        (setf (m6502-pc cpu) (logior lo (ash hi 8))
+              (m6502-npc cpu) (logior lo (ash hi 8))
+              (m6502-halt cpu) +halt-run+
+              (m6502-rst cpu) 0
+              (m6502-exc cpu) 0)))))
+
+(defmacro c816-hw-interrupt ()
   `(progn
-     (bus-rd (insn-pc))
-     (bus-rd (insn-pc))
-     (dotimes (k 3)
-       (stack-rd)
-       (set-reg s (wrap 8 (- (reg s) 1))))
-     (set-reg-field p i 1)
-     (feature-case (:cmos (set-reg-field p d 0)))
-     (let* ((lo (bus-rd +vector-reset+)) (hi (bus-rd (+ +vector-reset+ 1))))
-       (setf (m6502-pc cpu) (logior lo (ash hi 8))
-             (m6502-npc cpu) (logior lo (ash hi 8))
-             (m6502-halt cpu) +halt-run+
-             (m6502-rst cpu) 0
-             (m6502-exc cpu) 0))))
+     (c816-rd (pbr-addr (insn-pc)))
+     (c816-io)
+     (if (emu-p)
+         (progn
+           (c816-push-old (ash (insn-pc) -8))
+           (c816-push-old (wrap 8 (insn-pc)))
+           (let ((vec (if (/= (m6502-nmi cpu) 0)
+                          (progn (setf (m6502-nmi cpu) 0) +c816-vec-nmi-e+)
+                          +c816-vec-irq-e+)))
+             (c816-push-old (logand (logior (reg p) #x20) #xEF))
+             (set-reg-fields p i 1 d 0)
+             (set-reg pbr 0)
+             (let* ((lo (c816-rd vec)) (hi (c816-rd (+ vec 1))))
+               (branch-to (logior lo (ash hi 8))))))
+         (progn
+           (c816-push-old (reg pbr))
+           (c816-push-old (ash (insn-pc) -8))
+           (c816-push-old (wrap 8 (insn-pc)))
+           (let ((vec (if (/= (m6502-nmi cpu) 0)
+                          (progn (setf (m6502-nmi cpu) 0) +c816-vec-nmi-n+)
+                          +c816-vec-irq-n+)))
+             (c816-push-old (reg p))
+             (set-reg-fields p i 1 d 0)
+             (set-reg pbr 0)
+             (let* ((lo (c816-rd vec)) (hi (c816-rd (+ vec 1))))
+               (branch-to (logior lo (ash hi 8)))))))
+     (set-reg ipoll 0)))
 
 ;; a halted CPU's cycle: a jammed NMOS CPU reads $FFFF [SST65X02]; WAI and
 ;; STP stop the clock's work (an internal cycle)
@@ -110,20 +165,40 @@
               ((and (/= (m6502-halt cpu) +halt-run+) (not (halt-released))) (halt-cycle))
               (t
                (setf (m6502-halt cpu) +halt-run+)
-               (if (/= (reg ipoll) 0)
-                   (progn
-                     (bus-rd (insn-pc))
-                     (bus-rd (insn-pc))
-                     (interrupt-sequence (insn-pc) 0)
-                     (step-end))
-                   (let* ((op (bus-rd (insn-pc)))
-                          (insn (logior op
-                                        ,@(loop for k from 1 below (floor (m6502-model-prop m :insn-bits) 8)
-                                                collect `(ash (m6502-peek (+ (insn-pc) ,k)) ,(* 8 k))))))
-                     (step-begin (,(m6502-sym isa "LENGTH") op))
-                     (,(m6502-sym isa "EXECUTE") cpu insn)
-                     (when (= (m6502-exc cpu) 0)
-                       (step-end))))))
+               ,@(if (m6502-model-has m :c816)
+                     `((when (emu-p)
+                         (set-reg s (logior #x0100 (wrap 8 (reg s)))))
+                       (if (/= (reg ipoll) 0)
+                           (progn
+                             (c816-hw-interrupt)
+                             (step-end))
+                           (let* ((op (c816-rd (pbr-addr (insn-pc))))
+                                  (insn (logior op
+                                                (ash (m6502-peek (+ (insn-pc) 1)) 8)
+                                                (ash (m6502-peek (+ (insn-pc) 2)) 16)
+                                                (ash (m6502-peek (+ (insn-pc) 3)) 24)))
+                                  (len (case op
+                                         ((#x09 #x29 #x49 #x69 #x89 #xA9 #xC9 #xE9) (if (m8-p) 2 3))
+                                         ((#xA0 #xA2 #xC0 #xE0) (if (x8-p) 2 3))
+                                         (otherwise (,(m6502-sym isa "LENGTH") op)))))
+                             (step-begin len)
+                             (,(m6502-sym isa "EXECUTE") cpu insn)
+                             (when (= (m6502-exc cpu) 0)
+                               (step-end)))))
+                     `((if (/= (reg ipoll) 0)
+                           (progn
+                             (bus-rd (insn-pc))
+                             (bus-rd (insn-pc))
+                             (interrupt-sequence (insn-pc) 0)
+                             (step-end))
+                           (let* ((op (bus-rd (insn-pc)))
+                                  (insn (logior op
+                                                ,@(loop for k from 1 below (floor (m6502-model-prop m :insn-bits) 8)
+                                                        collect `(ash (m6502-peek (+ (insn-pc) ,k)) ,(* 8 k))))))
+                             (step-begin (,(m6502-sym isa "LENGTH") op))
+                             (,(m6502-sym isa "EXECUTE") cpu insn)
+                             (when (= (m6502-exc cpu) 0)
+                               (step-end))))))))
             nil))
         (defun ,(m6502-sym isa "RUN") (cpu stop max)
           (declare (type m6502 cpu) (type (unsigned-byte 16) stop) (type (unsigned-byte 32) max))
