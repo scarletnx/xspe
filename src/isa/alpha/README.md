@@ -31,13 +31,13 @@ it belong to the machine (see "The boundary").
 | File | Contents |
 |---|---|
 | `package.lisp`, `model.lisp`, `model/*.lisp` | the package, the model properties, the models |
-| `state.lisp` | R0-R31, F0-F31, PC, FPCR, the lock flag and locked address, the cycle counter, exceptions and the arithmetic trap summary, memory (little-endian, 64-bit) |
+| `state.lisp` | R0-R31, F0-F31, PC (bit 0 = PAL mode), FPCR, IPR table (1024 slots), lock flag and locked address, cycle counter, exceptions and arithmetic trap summary, memory (little-endian, 64-bit) |
 | `defalpha.lisp`, `gen/opcodes.lisp` | the encodings (generated from binutils by `tools/alphagen`), `defalpha`, `defopr` (register and literal forms), `deffp` (a family of FP qualifiers) |
 | `int.lisp` | integer operate, loads and stores, LDx_L/STx_C, branches, jumps, barriers, RPCC, AMASK, IMPLVER |
 | `byte.lisp` | EXT/INS/MSK, ZAP/ZAPNOT, BWX's SEXTx, CIX's counts, MVI |
 | `ieee.lisp` | IEEE S and T with every qualifier, FPCR, the sign copies, FCMOV, FBxx, the S register layout, FIX's square roots and moves |
 | `vax.lisp` | VAX F, G and D: register and memory layouts, the arithmetic exactly on the core's extended format, the conversions |
-| `pal.lisp` | CALL_PAL into the machine's PAL hook; the PALcode-reserved opcodes |
+| `pal.lisp` | CALL_PAL into the machine's PAL hook; PAL mode (`PC<0>`) and EV4/EV5/EV6 `HW_MFPR`, `HW_LD`, `HW_MTPR`, `HW_REI`/`HW_RET`, `HW_ST` opcodes (`0x19/1B/1D/1E/1F`), `alpha-ipr-read`/`alpha-ipr-write` hooks |
 | `exec.lisp` | the guest role: executor, decoder, step, run (`define-alpha-cpu`) |
 | `asm.lisp` | `alpha-assemble`: words from the same encodings, for tests |
 | `lat.lisp` | the 21064/21164/21264 latencies and repeat rates: the cycle counter's count and the prices |
@@ -124,9 +124,6 @@ No PALcode or SRM image is part of the repository.
 
 ## Not described yet (named)
 
-- PAL mode and the chips' HW_ instructions (HW_MFPR, HW_MTPR, HW_LD,
-  HW_ST, HW_REI). These are opcodes 19, 1B, 1D, 1E and 1F, which are
-  OPCDEC here.
 - The cycle counter counts each instruction's repeat rate in order. It
   has no dual issue, stalls, cache misses or mispredicts.
 - Literal forms of SEXTB/SEXTW, CTxx and the MVI ops: binutils' table has

@@ -123,6 +123,22 @@ ev4   cvtqg -7                                     C03C000000000000
 ev4   cvtgq back                                   FFFFFFFFFFFFFFF9
 ev4   cmpglt -7<1: 0.5 in G                        4000000000000000
 ev4   cvtgf rounds to 24 bits                      402A934F00000000
+ev4   pal19 outside PAL mode: OPCDEC               0000000000000001
+ev4   pal1d outside PAL mode: OPCDEC               0000000000000001
+ev4   pal1e outside PAL mode: OPCDEC               0000000000000001
+ev4   pal1f outside PAL mode: OPCDEC               0000000000000001
+ev4   PAL mode fetch+addq                          000000000000002A
+ev4   PAL mode jmp link keeps PC<0>                0000000000001009
+ev4   PAL mode jmp target keeps PC<0>              0000000000002001
+ev4   HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+ev4   HW_MFPR to R31 dropped                       0000000000000000
+ev4   HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+ev4   HW_LDL sign-extends                          FFFFFFFF80000001
+ev4   HW_LDQ unaligned: fault                      0000000000000002
+ev4   HW_REI exits PAL mode + clears bit 1         0000000000002000
+ev4   HW_REI clears lock                           0000000000000000
+ev4   after HW_REI exit: pal19 OPCDEC              0000000000000001
+ev4   HW_REI target<0>=1 stays PAL                 0000000000002001
 ev45  addq r1,#5,r2                                0000000000000004
 ev45  addl sign-extends                            FFFFFFFF80000000
 ev45  addl no trap                                 0000000000000000
@@ -248,6 +264,22 @@ ev45  cvtqg -7                                     C03C000000000000
 ev45  cvtgq back                                   FFFFFFFFFFFFFFF9
 ev45  cmpglt -7<1: 0.5 in G                        4000000000000000
 ev45  cvtgf rounds to 24 bits                      402A934F00000000
+ev45  pal19 outside PAL mode: OPCDEC               0000000000000001
+ev45  pal1d outside PAL mode: OPCDEC               0000000000000001
+ev45  pal1e outside PAL mode: OPCDEC               0000000000000001
+ev45  pal1f outside PAL mode: OPCDEC               0000000000000001
+ev45  PAL mode fetch+addq                          000000000000002A
+ev45  PAL mode jmp link keeps PC<0>                0000000000001009
+ev45  PAL mode jmp target keeps PC<0>              0000000000002001
+ev45  HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+ev45  HW_MFPR to R31 dropped                       0000000000000000
+ev45  HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+ev45  HW_LDL sign-extends                          FFFFFFFF80000001
+ev45  HW_LDQ unaligned: fault                      0000000000000002
+ev45  HW_REI exits PAL mode + clears bit 1         0000000000002000
+ev45  HW_REI clears lock                           0000000000000000
+ev45  after HW_REI exit: pal19 OPCDEC              0000000000000001
+ev45  HW_REI target<0>=1 stays PAL                 0000000000002001
 ev5   addq r1,#5,r2                                0000000000000004
 ev5   addl sign-extends                            FFFFFFFF80000000
 ev5   addl no trap                                 0000000000000000
@@ -373,6 +405,25 @@ ev5   cvtqg -7                                     C03C000000000000
 ev5   cvtgq back                                   FFFFFFFFFFFFFFF9
 ev5   cmpglt -7<1: 0.5 in G                        4000000000000000
 ev5   cvtgf rounds to 24 bits                      402A934F00000000
+ev5   pal19 outside PAL mode: OPCDEC               0000000000000001
+ev5   pal1d outside PAL mode: OPCDEC               0000000000000001
+ev5   pal1e outside PAL mode: OPCDEC               0000000000000001
+ev5   pal1f outside PAL mode: OPCDEC               0000000000000001
+ev5   PAL mode fetch+addq                          000000000000002A
+ev5   PAL mode jmp link keeps PC<0>                0000000000001009
+ev5   PAL mode jmp target keeps PC<0>              0000000000002001
+ev5   HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+ev5   HW_MFPR to R31 dropped                       0000000000000000
+ev5   HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+ev5   HW_LDL sign-extends                          FFFFFFFF80000001
+ev5   HW_LDQ unaligned: fault                      0000000000000002
+ev5   HW_STQ_C first succeeds                      0000000000000001
+ev5   HW_STQ_C second fails                        0000000000000000
+ev5   HW_STQ_C wrote first only                    00000000000055AA
+ev5   HW_REI exits PAL mode + clears bit 1         0000000000002000
+ev5   HW_REI clears lock                           0000000000000000
+ev5   after HW_REI exit: pal19 OPCDEC              0000000000000001
+ev5   HW_REI target<0>=1 stays PAL                 0000000000002001
 ev56  addq r1,#5,r2                                0000000000000004
 ev56  addl sign-extends                            FFFFFFFF80000000
 ev56  addl no trap                                 0000000000000000
@@ -502,6 +553,25 @@ ev56  cvtqg -7                                     C03C000000000000
 ev56  cvtgq back                                   FFFFFFFFFFFFFFF9
 ev56  cmpglt -7<1: 0.5 in G                        4000000000000000
 ev56  cvtgf rounds to 24 bits                      402A934F00000000
+ev56  pal19 outside PAL mode: OPCDEC               0000000000000001
+ev56  pal1d outside PAL mode: OPCDEC               0000000000000001
+ev56  pal1e outside PAL mode: OPCDEC               0000000000000001
+ev56  pal1f outside PAL mode: OPCDEC               0000000000000001
+ev56  PAL mode fetch+addq                          000000000000002A
+ev56  PAL mode jmp link keeps PC<0>                0000000000001009
+ev56  PAL mode jmp target keeps PC<0>              0000000000002001
+ev56  HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+ev56  HW_MFPR to R31 dropped                       0000000000000000
+ev56  HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+ev56  HW_LDL sign-extends                          FFFFFFFF80000001
+ev56  HW_LDQ unaligned: fault                      0000000000000002
+ev56  HW_STQ_C first succeeds                      0000000000000001
+ev56  HW_STQ_C second fails                        0000000000000000
+ev56  HW_STQ_C wrote first only                    00000000000055AA
+ev56  HW_REI exits PAL mode + clears bit 1         0000000000002000
+ev56  HW_REI clears lock                           0000000000000000
+ev56  after HW_REI exit: pal19 OPCDEC              0000000000000001
+ev56  HW_REI target<0>=1 stays PAL                 0000000000002001
 pca56 addq r1,#5,r2                                0000000000000004
 pca56 addl sign-extends                            FFFFFFFF80000000
 pca56 addl no trap                                 0000000000000000
@@ -636,6 +706,25 @@ pca56 cvtqg -7                                     C03C000000000000
 pca56 cvtgq back                                   FFFFFFFFFFFFFFF9
 pca56 cmpglt -7<1: 0.5 in G                        4000000000000000
 pca56 cvtgf rounds to 24 bits                      402A934F00000000
+pca56 pal19 outside PAL mode: OPCDEC               0000000000000001
+pca56 pal1d outside PAL mode: OPCDEC               0000000000000001
+pca56 pal1e outside PAL mode: OPCDEC               0000000000000001
+pca56 pal1f outside PAL mode: OPCDEC               0000000000000001
+pca56 PAL mode fetch+addq                          000000000000002A
+pca56 PAL mode jmp link keeps PC<0>                0000000000001009
+pca56 PAL mode jmp target keeps PC<0>              0000000000002001
+pca56 HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+pca56 HW_MFPR to R31 dropped                       0000000000000000
+pca56 HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+pca56 HW_LDL sign-extends                          FFFFFFFF80000001
+pca56 HW_LDQ unaligned: fault                      0000000000000002
+pca56 HW_STQ_C first succeeds                      0000000000000001
+pca56 HW_STQ_C second fails                        0000000000000000
+pca56 HW_STQ_C wrote first only                    00000000000055AA
+pca56 HW_REI exits PAL mode + clears bit 1         0000000000002000
+pca56 HW_REI clears lock                           0000000000000000
+pca56 after HW_REI exit: pal19 OPCDEC              0000000000000001
+pca56 HW_REI target<0>=1 stays PAL                 0000000000002001
 ev6   addq r1,#5,r2                                0000000000000004
 ev6   addl sign-extends                            FFFFFFFF80000000
 ev6   addl no trap                                 0000000000000000
@@ -774,6 +863,25 @@ ev6   cvtqg -7                                     C03C000000000000
 ev6   cvtgq back                                   FFFFFFFFFFFFFFF9
 ev6   cmpglt -7<1: 0.5 in G                        4000000000000000
 ev6   cvtgf rounds to 24 bits                      402A934F00000000
+ev6   pal19 outside PAL mode: OPCDEC               0000000000000001
+ev6   pal1d outside PAL mode: OPCDEC               0000000000000001
+ev6   pal1e outside PAL mode: OPCDEC               0000000000000001
+ev6   pal1f outside PAL mode: OPCDEC               0000000000000001
+ev6   PAL mode fetch+addq                          000000000000002A
+ev6   PAL mode jmp link keeps PC<0>                0000000000001009
+ev6   PAL mode jmp target keeps PC<0>              0000000000002001
+ev6   HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+ev6   HW_MFPR to R31 dropped                       0000000000000000
+ev6   HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+ev6   HW_LDL sign-extends                          FFFFFFFF80000001
+ev6   HW_LDQ unaligned: fault                      0000000000000002
+ev6   HW_STQ_C first succeeds                      0000000000000001
+ev6   HW_STQ_C second fails                        0000000000000000
+ev6   HW_STQ_C wrote first only                    00000000000055AA
+ev6   HW_REI exits PAL mode + clears bit 1         0000000000002000
+ev6   HW_REI clears lock                           0000000000000000
+ev6   after HW_REI exit: pal19 OPCDEC              0000000000000001
+ev6   HW_REI target<0>=1 stays PAL                 0000000000002001
 ev67  addq r1,#5,r2                                0000000000000004
 ev67  addl sign-extends                            FFFFFFFF80000000
 ev67  addl no trap                                 0000000000000000
@@ -914,6 +1022,25 @@ ev67  cvtqg -7                                     C03C000000000000
 ev67  cvtgq back                                   FFFFFFFFFFFFFFF9
 ev67  cmpglt -7<1: 0.5 in G                        4000000000000000
 ev67  cvtgf rounds to 24 bits                      402A934F00000000
+ev67  pal19 outside PAL mode: OPCDEC               0000000000000001
+ev67  pal1d outside PAL mode: OPCDEC               0000000000000001
+ev67  pal1e outside PAL mode: OPCDEC               0000000000000001
+ev67  pal1f outside PAL mode: OPCDEC               0000000000000001
+ev67  PAL mode fetch+addq                          000000000000002A
+ev67  PAL mode jmp link keeps PC<0>                0000000000001009
+ev67  PAL mode jmp target keeps PC<0>              0000000000002001
+ev67  HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+ev67  HW_MFPR to R31 dropped                       0000000000000000
+ev67  HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+ev67  HW_LDL sign-extends                          FFFFFFFF80000001
+ev67  HW_LDQ unaligned: fault                      0000000000000002
+ev67  HW_STQ_C first succeeds                      0000000000000001
+ev67  HW_STQ_C second fails                        0000000000000000
+ev67  HW_STQ_C wrote first only                    00000000000055AA
+ev67  HW_REI exits PAL mode + clears bit 1         0000000000002000
+ev67  HW_REI clears lock                           0000000000000000
+ev67  after HW_REI exit: pal19 OPCDEC              0000000000000001
+ev67  HW_REI target<0>=1 stays PAL                 0000000000002001
 ev68  addq r1,#5,r2                                0000000000000004
 ev68  addl sign-extends                            FFFFFFFF80000000
 ev68  addl no trap                                 0000000000000000
@@ -1054,5 +1181,24 @@ ev68  cvtqg -7                                     C03C000000000000
 ev68  cvtgq back                                   FFFFFFFFFFFFFFF9
 ev68  cmpglt -7<1: 0.5 in G                        4000000000000000
 ev68  cvtgf rounds to 24 bits                      402A934F00000000
-1056 checks, 0 wrong
+ev68  pal19 outside PAL mode: OPCDEC               0000000000000001
+ev68  pal1d outside PAL mode: OPCDEC               0000000000000001
+ev68  pal1e outside PAL mode: OPCDEC               0000000000000001
+ev68  pal1f outside PAL mode: OPCDEC               0000000000000001
+ev68  PAL mode fetch+addq                          000000000000002A
+ev68  PAL mode jmp link keeps PC<0>                0000000000001009
+ev68  PAL mode jmp target keeps PC<0>              0000000000002001
+ev68  HW_MTPR/HW_MFPR PALtemp                      123456789ABCDEF0
+ev68  HW_MFPR to R31 dropped                       0000000000000000
+ev68  HW_STQ/HW_LDQ neg disp                       CAFEBABE80000001
+ev68  HW_LDL sign-extends                          FFFFFFFF80000001
+ev68  HW_LDQ unaligned: fault                      0000000000000002
+ev68  HW_STQ_C first succeeds                      0000000000000001
+ev68  HW_STQ_C second fails                        0000000000000000
+ev68  HW_STQ_C wrote first only                    00000000000055AA
+ev68  HW_REI exits PAL mode + clears bit 1         0000000000002000
+ev68  HW_REI clears lock                           0000000000000000
+ev68  after HW_REI exit: pal19 OPCDEC              0000000000000001
+ev68  HW_REI target<0>=1 stays PAL                 0000000000002001
+1202 checks, 0 wrong
 [exit 0]

@@ -97,6 +97,8 @@
   (lock-addr 0 :type (unsigned-byte 64))
   (pcc 0 :type (unsigned-byte 64))
   (intr 0 :type (unsigned-byte 8))
+  (ipr (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
   (exc 0 :type (unsigned-byte 16))
   (faddr 0 :type (unsigned-byte 64))
   (exc-sum 0 :type (unsigned-byte 64))
@@ -129,6 +131,12 @@
 (defconstant +sum-unf+ 16)
 (defconstant +sum-ine+ 32)
 (defconstant +sum-iov+ 64)
+
+;;; internal processor register (IPR) table bounds and model EXC_ADDR indices (pal.lisp)
+(defconstant +alpha-ipr-count+ 1024)
+(defconstant +ev4-ipr-exc-addr+ #x24)     ; 21064 Ibox IPR 4 (0x20 | 4)
+(defconstant +ev5-ipr-exc-addr+ #x10B)    ; 21164 Ibox IPR 0x10B
+(defconstant +ev6-ipr-exc-addr+ #x0F)     ; 21264 Ibox EXC_ADDR (index 0x0F)
 
 ;;; ---- registers -------------------------------------------------------------------
 ;;;

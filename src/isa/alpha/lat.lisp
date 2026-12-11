@@ -74,7 +74,7 @@
           ((pre "LD") :load)
           ((pre "ST") :store)
           ((is "JMP" "JSR" "RET" "JCR") :jump)
-          ((is "CALL_PAL") :pal)
+          ((is "CALL_PAL" "PAL19" "PAL1B" "PAL1D" "PAL1E" "PAL1F") :pal)
           ((or (is "BR" "BSR") (pre "B" "FB")) :branch)
           ((is "MB" "WMB" "TRAPB" "EXCB" "FETCH" "FETCH_M" "ECB" "WH64" "WH64EN") :barrier)
           ((or (pre "ADD" "SUB" "MUL" "CMPT" "CMPG" "CVT" "CPYS" "FCMOV") (is "MT_FPCR" "MF_FPCR"))

@@ -232,12 +232,12 @@
     (set-reg r ra (link-address))
     (branch-to tg)))
 
-;; JMP, JSR, RET and JSR_COROUTINE: tmp <- Rbv AND NOT 3; Ra <- PC + 4;
-;; PC <- tmp (Rb is read before Ra is written); they differ only in their
-;; hints to the return stack
+;; JMP, JSR, RET and JSR_COROUTINE: tmp <- (Rbv AND NOT 3) OR PC<0>; Ra <- PC + 4;
+;; PC <- tmp (Rb is read before Ra is written; PAL mode bit PC<0> is preserved,
+;; as only HW_REI changes PAL mode); they differ only in their hints to the return stack
 (defmacro defjump (name doc)
   `(defalpha ,name (:doc ,doc) (:shadow-end t)
-     (let ((tg (logandc2 (reg r rb) 3)))
+     (let ((tg (logior (logandc2 (reg r rb) 3) (logand (insn-pc) 1))))
        (set-reg r ra (link-address))
        (branch-to tg))))
 (defjump jmp "Jump")

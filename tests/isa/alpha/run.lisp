@@ -16,8 +16,8 @@
   at)
 
 (defun setup (m words &key (pc #x1000))
-  "a fresh CPU of model M at PC, WORDS at PC; -> the CPU"
-  (poke-words pc words)
+  "a fresh CPU of model M at PC, WORDS at PC (aligned down for PAL mode PC<0>=1); -> the CPU"
+  (poke-words (logandc2 pc 3) words)
   (let ((cpu (make-alpha)))
     (funcall (mfn m "START") cpu pc)
     cpu))

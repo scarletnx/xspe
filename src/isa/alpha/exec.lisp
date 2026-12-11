@@ -52,7 +52,7 @@
          (with-isa (,isa)
            (when (< (alpha-stop cpu) 2)
              (step-begin)
-             (,execute cpu (mem 32 (insn-pc)))
+             (,execute cpu (mem 32 (logandc2 (insn-pc) 3)))
              (let ((code (alpha-exc cpu)))
                (cond
                  ((= code 0) (step-end))
