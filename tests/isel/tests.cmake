@@ -296,6 +296,13 @@ xspe_eval_test(isel_vr4300x86 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/
 xspe_mips_files(isel_r3k r3000a ON)
 xspe_eval_test(isel_r3000ax86 ${XSPE_CORE} ${isel_r3k} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/r3000ax86.lisp)
+# R3000A -> the CDC 6600 and -> RV64 through the generic pair, no pair file: the hosts' width facts derived from
+# their DEFREGS (src/isel/host.lisp, INSN-HOST), each plan proved (r3khost.lisp)
+xspe_cdc60_files(isel_c60_6600 "cdc6600" ON)
+xspe_eval_test(isel_r3kc60 ${XSPE_CORE} ${isel_r3k} ${isel_c60_6600} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C60}
+    ${CMAKE_CURRENT_LIST_DIR}/r3khost.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kc60.lisp)
+xspe_eval_test(isel_r3krv64 ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
+    ${CMAKE_CURRENT_LIST_DIR}/r3khost.lisp ${CMAKE_CURRENT_LIST_DIR}/r3krv64.lisp)
 # R5900 -> x86-64, a PS2 build's: the VR4300's terms (a GPR's low 64 bits); every plan proved, each load's
 # address error against the block's alignment test
 xspe_mips_files(isel_eebus r5900 ON)

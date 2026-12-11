@@ -24,7 +24,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind insn-results insn-projection-tiles insn-projections tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
+  (export '(host-gpr-width fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind insn-results insn-projection-tiles insn-projections tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
             insn-leaf-p insn-tile-cost insn-operand-value insn-host le-mem le-store narrow-masks))
 
   ;; ---- an x86 host's accesses to guest memory ------------------------------------
@@ -411,12 +411,43 @@
       (let ((tl (find op (insn-tiles isa) :key (lambda (x) (getf x :op)))))
         (if (and tl (getf tl :traps)) 2 1))))
 
+  ;; ---- a DEFINSN host's width facts -------------------------------------------------
+  ;; What a host table states about its registers' width (x86.lisp and a64.lisp by hand, for 64 bits) comes
+  ;; here from the ISA's own DEFREGS: an operand of kind :i64 is a register of the :gpr file, which holds W bits
+  ;; (FILE-VALUE-WIDTH: 64 on RV64, 60 on the CDC 6600, 16 on the PDP-11). Its tiles' bodies are already in
+  ;; those terms (WIDTH-NORMAL reads the same width). A guest value bound to such an operand must fit in W bits,
+  ;; or the tile must read it only modulo 2^m, m <= W, or only as a signed W-bit value: the register then holds
+  ;; (wrap W value). Anything wider is refused.
+
+  (defun host-gpr-width (isa)
+    "the bits a :gpr register of the DEFINSN ISA ISA holds, nil when it has no such file"
+    (let ((f (find :gpr (core::find-regs isa) :key #'core::rf-role)))
+      (and f (file-value-width isa f))))
+
+  (defun width-bind-target (w)
+    "the bind target (tile.lisp) of a host whose :i64 registers hold W bits"
+    (lambda (tile var kind sub)
+      (cond ((not (eq kind :i64)) sub)
+            ;; a register of a width the pair does not give (a self pair's): as it is, as before the width facts
+            ((and (consp sub) (eq (car sub) :reg) (null (uwidth sub))) sub)
+            ((let ((u (uwidth sub))) (and u (<= u w))) sub)
+            ((let ((m (modular-width var (getf tile :body)))) (and m (<= m w))) (simp `(wrap ,w ,sub)))
+            ((and (signed-only-p var w (getf tile :body))
+                  (or (not (static-p sub))
+                      (multiple-value-bind (lo hi) (const-range sub)
+                        (and lo (>= lo (- (ash 1 (1- w)))) (< hi (ash 1 (1- w)))))))
+             (simp `(wrap ,w ,sub)))
+            (t :reject))))
+
   (defun insn-host (isa &rest entries)
     "the host table (tile.lisp) of the DEFINSN ISA ISA: its tiles, leaf
-     kinds, cost and operand view; ENTRIES, a table's keys, add to them (an
-     ISA's own layer: MIPS's bind target). Its memory is the guest's: the
-     same accesses, no map"
-    (append entries
-            (list :tiles (lambda () (insn-tiles isa)) :projections (lambda () (insn-projections isa))
-                  :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)
-                  :operand #'insn-operand-value))))
+     kinds, cost, and its width facts from its :gpr file (HOST-GPR-WIDTH: the
+     bind target) and operand view; ENTRIES, a table's keys, add to them
+     or replace them (an ISA's own layer: MIPS's bind target). Its memory is
+     the guest's: the same accesses, no map"
+    (let ((w (or (host-gpr-width isa) 64)))
+      (append entries
+              (list :tiles (lambda () (insn-tiles isa)) :projections (lambda () (insn-projections isa))
+                    :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)
+                    :bind-target (width-bind-target w)
+                    :operand #'insn-operand-value)))))

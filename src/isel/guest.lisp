@@ -38,7 +38,7 @@
   (export '(guest-register-fields guest-register-specials guest-flag-field-p guest-mode-field-p guest-assumptions
             guest-variant-assumptions guest-combined-assumptions guest-writes guest-guards field-position
             merge-field-writes
-            guest-uwidth-leaf guest-scratch-registers static-uwidth-leaf static-unchanged lane-write lane-map
+            guest-uwidth-leaf file-value-width guest-scratch-registers static-uwidth-leaf static-unchanged lane-write lane-map
             join-views join-view-fold join-view-unfold join-view-write
             +loaded-reg+ +loaded-high-reg+))
 
@@ -450,11 +450,20 @@
                       (consp high) (eq (car high) 'wrap) (equal (third high) `(ash ,x ,(- lw))))
               return (values (list :rf v n) x))))
 
+  (defun file-value-width (isa f)
+    "the bits a register of file F of ISA holds: a width a model gives ((model-value :xlen), MIPS's 32 or 64)
+     resolved for ISA's model, as every write gives it (DEFREGS: set-reg's value is already of that width);
+     else its slot's storage, or its width when it has none"
+    (let* ((wf (core::rf-width f))
+           (m (and (consp wf) (eq (car wf) 'core::model-value) (core::isa-model isa nil)))
+           (w (and m (getf (core::find-model m) (second wf)))))
+      (if (integerp w) w (or (core::rf-storage f) wf))))
+
   (defun guest-uwidth-leaf (insn)
     "a function giving the width of a leaf of INSN's expressions: a GPR its
-     file's storage, a field of INSN its own; nil for others"
+     file's width (FILE-VALUE-WIDTH), a field of INSN its own; nil for others"
     (let* ((gpr (find :gpr (core::find-regs (insn-isa insn)) :key #'core::rf-role))
-           (w (and gpr (or (core::rf-storage gpr) (core::rf-width gpr))))
+           (w (and gpr (file-value-width (insn-isa insn) gpr)))
            (fpr (find :fpr (core::find-regs (insn-isa insn)) :key #'core::rf-role))
            (fw (and fpr (or (core::rf-storage fpr) (core::rf-width fpr)))))
       (lambda (x)
