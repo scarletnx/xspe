@@ -90,7 +90,7 @@
           ((and (/= mode sys_event_queue_destroy_force) (> (sched-waiters wait-equeue s) 0)) cell_ebusy)
           (t (loop
                (let ((w (sched-waiter wait-equeue s sys_sync_fifo)))
-                 (when (= w ppu-thread-max) (return))
+                 (when (>= w ppu-thread-max) (return))
                  (sched-wake w cell_ecanceled)))
              ;; ports connected to it are disconnected
              (dotimes (i obj-max)

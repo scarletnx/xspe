@@ -282,7 +282,7 @@
         cell_esrch
         (loop
           (let ((w (sched-waiter wait-lwcond s (lwcond-protocol lwcond))))
-            (when (= w ppu-thread-max) (return cell_ok))
+            (when (>= w ppu-thread-max) (return cell_ok))
             (lwcond-requeue w))))))
 
 (defhle "sysPrxForUser" "sys_lwcond_signal_to" ((lwcond u32) (thread-id u64))

@@ -398,7 +398,7 @@
                (loop
                  (let ((w (sched-waiter wait-lwcond s (aref *obj-proto* s))))
                    (declare (type (unsigned-byte 32) w))
-                   (when (= w ppu-thread-max) (return))
+                   (when (>= w ppu-thread-max) (return))
                    (lwcond-signal-raw w m mode)
                    (setq n (+ n 1))))
                (if (= mode 1) n cell_ok))))))
@@ -565,7 +565,7 @@
         cell_esrch
         (loop
           (let ((w (sched-waiter wait-cond s (aref *obj-proto* s))))
-            (when (= w ppu-thread-max) (return cell_ok))
+            (when (>= w ppu-thread-max) (return cell_ok))
             (cond-requeue w))))))
 
 (deflv2 110 "sys_cond_signal_to" ((cond-id u32) (thread-id u32))
@@ -621,7 +621,7 @@
                (declare (type (signed-byte 32) left))
                (loop while (> left 0) do
                  (let ((w (sched-waiter wait-sema s (aref *obj-proto* s))))
-                   (when (= w ppu-thread-max) (return))
+                   (when (>= w ppu-thread-max) (return))
                    (sched-wake w cell_ok)
                    (setq left (- left 1))))
                (setf (sema-value s) (+ (sema-value s) left))
@@ -713,7 +713,7 @@
              (unless (rwlock-grant-writer s)
                (loop
                  (let ((w (sched-waiter wait-rlock s (aref *obj-proto* s))))
-                   (when (= w ppu-thread-max) (return))
+                   (when (>= w ppu-thread-max) (return))
                    (setf (rw-readers s) (+ (rw-readers s) 1))
                    (sched-wake w cell_ok))))
              cell_ok))))
@@ -814,7 +814,7 @@
           (sched-clear-marks)
           (loop
             (let ((w (sched-waiter wait-eflag s (aref *obj-proto* s))))
-              (when (= w ppu-thread-max) (return))
+              (when (>= w ppu-thread-max) (return))
               (setf (aref *thr-mark* w) 1)
               (let ((bits (aref *thr-warg0* w)) (mode (ldb (byte 32 0) (aref *thr-warg1* w))))
                 (when (eflag-match (eflag-pattern s) bits mode)
@@ -835,7 +835,7 @@
     (cond ((= s obj-max) cell_esrch)
           (t (loop
                (let ((w (sched-waiter wait-eflag s (aref *obj-proto* s))))
-                 (when (= w ppu-thread-max) (return))
+                 (when (>= w ppu-thread-max) (return))
                  (when (/= (aref *thr-warg2* w) 0) (mem-write 64 (aref *thr-warg2* w) (eflag-pattern s)))
                  (sched-wake w cell_ecanceled)
                  (setq n (+ n 1))))
