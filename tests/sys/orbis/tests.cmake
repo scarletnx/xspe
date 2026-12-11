@@ -26,3 +26,15 @@ if(XSPE_MACHINE STREQUAL "ps4" OR XSPE_MACHINE STREQUAL "ps5")
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/hookdecl.cmake)
     set_tests_properties(orbis_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+# - orbis_dmemalias, lower_orbis_dmemalias: one direct memory mapped at two addresses (MAP_FIXED and non-fixed),
+#   evaluated on reference memory and lowered onto Unix host_fmem_alias, one golden
+set(orbis_dmem_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86}
+    ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/orbis/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps4/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/orbis/nid.lisp ${PROJECT_SOURCE_DIR}/src/sys/orbis/self.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/orbis/module.lisp ${PROJECT_SOURCE_DIR}/src/sys/orbis/link.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/orbis/cpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/orbis/display.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/orbis/boot.lisp ${PROJECT_SOURCE_DIR}/src/sys/orbis/hle/hle.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/orbis/hle/kernel.lisp ${CMAKE_CURRENT_LIST_DIR}/dmemalias.lisp)
+xspe_eval_test(orbis_dmemalias ${orbis_dmem_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_orbis_dmemalias orbis_dmemalias NO_ECL ${orbis_dmem_in})

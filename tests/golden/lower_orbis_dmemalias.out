@@ -1,0 +1,20 @@
+alloc 0
+map1 0
+map2 0
+distinct12 1
+p2_sees_p1 11223344
+p1_sees_p2 55667788
+reserve 0
+map3_fixed 0
+fixed_eq 1
+map4 0
+distinct34 1
+p4_sees_p3 CAFEBABE
+p3_sees_p4 DEADBEEF
+unmap2 0
+p1_after_unmap2 11223344 55667788
+unmap3 0
+p3_after_unmap3 00000000
+p4_after_unmap3 CAFEBABE DEADBEEF
+p4_isolated CAFEBABE
+release 0

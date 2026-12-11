@@ -386,9 +386,7 @@ eboot and sce_module, 311 of the plugins); the run after it has not been made ye
 4. **Storage images in compute** are refused; one dispatch the game makes needs them.
 5. **GDS** (ds_* with the GDS bit) is not modelled; one dispatch writes it. Proposal: a small buffer per queue,
    as Mesa does.
-6. **One direct memory mapped at two addresses** is not modelled (logged at --log 1; not seen). Proposal: wait
-   for a game that needs it.
-7. **Failing tests not caused by this work:** ps4_draw ("fmt 110592", its pixels match), x86_enc and
+6. **Failing tests not caused by this work:** ps4_draw ("fmt 110592", its pixels match), x86_enc and
    x86_semall fail on main too ([#961](https://github.com/scarletnx/xspe/issues/961)). sys.orbis has no kernel tests.
 
 ## Horizon IPC: hand declarations against the dumps

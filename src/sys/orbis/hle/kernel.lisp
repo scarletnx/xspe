@@ -225,16 +225,18 @@
 ;;; An allocation takes offsets only (a bump of its own, lowered when the last is released); a block
 ;;; takes memory when it is first mapped: at the address MAP_FIXED (#x10) names (a range the program
 ;;; reserved, as Unity does for each block), else of the kernel's range (its own, given back on
-;;; release). A block mapped again maps where it is (one memory has one address: two addresses of
-;;; the same memory are not modelled, and are told at --log 1).
+;;; release). A block mapped at a second address (MAP_FIXED at another address, or a second non-fixed
+;;; map of an already-mapped part) aliases the primary backing pages with HOST-FMEM-ALIAS, and
+;;; munmap/release unaliases the extra view with HOST-FMEM-UNALIAS.
 (defconstant +dblocks+ 512)
 (declaim (type (simple-array u64 (512)) *db-start* *db-len* *db-addr*) (type (simple-array u32 (512)) *db-type*)
-         (type (simple-array u8 (512)) *db-own*) (type u32 *db-count*) (type u64 *dm-next*))
+         (type (simple-array u8 (512)) *db-own* *db-shared*) (type u32 *db-count*) (type u64 *dm-next*))
 (defparameter *db-start* (make-array 512 :element-type 'u64 :initial-element 0))
 (defparameter *db-len* (make-array 512 :element-type 'u64 :initial-element 0))
 (defparameter *db-type* (make-array 512 :element-type 'u32 :initial-element 0))
 (defparameter *db-addr* (make-array 512 :element-type 'u64 :initial-element 0))
 (defparameter *db-own* (make-array 512 :element-type 'u8 :initial-element 0))
+(defparameter *db-shared* (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *db-count* 0)
 (defparameter *dm-next* 0)
 
@@ -247,7 +249,7 @@
         #x80020009                       ; SCE_KERNEL_ERROR_EAGAIN
         (let ((i *db-count*))
           (setf (aref *db-start* i) off (aref *db-len* i) len (aref *db-type* i) (wrap 32 type)
-                (aref *db-addr* i) 0 (aref *db-own* i) 0)
+                (aref *db-addr* i) 0 (aref *db-own* i) 0 (aref *db-shared* i) 0)
           (setq *db-count* (+ i 1) *dm-next* (+ off len))
           (mem-write 64 out off :le)
           0))))
@@ -281,21 +283,6 @@
              (mem-write 32 (+ info 16) (aref *db-type* r) :le)
              (mem-write 32 (+ info 20) 0 :le)
              0))))
-(defun direct-release (start len)
-  "the direct memory block at offset START given back (its memory, when it is the kernel range's own);
-   out of the query's blocks"
-  (declare (type u64 start len) (ignorable len))
-  (dotimes (i *db-count*)
-    (when (= (aref *db-start* i) start)
-      (when (= (aref *db-own* i) 1) (kmem-free (aref *db-addr* i) (aref *db-len* i) 1))
-      (when (= (+ start (aref *db-len* i)) *dm-next*) (setq *dm-next* start))
-      (setq *db-count* (- *db-count* 1))
-      (setf (aref *db-start* i) (aref *db-start* *db-count*) (aref *db-len* i) (aref *db-len* *db-count*)
-            (aref *db-type* i) (aref *db-type* *db-count*) (aref *db-addr* i) (aref *db-addr* *db-count*)
-            (aref *db-own* i) (aref *db-own* *db-count*))
-      (return-from direct-release 0)))
-  0)
-(defhle "libkernel" "sceKernelCheckedReleaseDirectMemory" :ret :i32 :args ((start :i64) (len :usize)) (direct-release start len))
 ;; (*size): the flexible memory the process is given, the first part of the kernel's range
 (defhle "libkernel" "sceKernelConfiguredFlexibleMemorySize" :ret :i32 :args ((out :addr))
   (mem-write 64 out (- +kmem-end+ +kmem-base+) :le)
@@ -325,24 +312,40 @@
 (defconstant +vr-direct+ 1)
 (defconstant +vr-reserved+ 2)
 (declaim (type (simple-array u64 (512)) *vr-start* *vr-end* *vr-offset* *vr-name*)
-         (type (simple-array u32 (512)) *vr-prot* *vr-kind*) (type u32 *vr-count*))
+         (type (simple-array u32 (512)) *vr-prot* *vr-kind*)
+         (type (simple-array u8 (512)) *vr-alias*) (type u32 *vr-count*))
 (defparameter *vr-start* (make-array 512 :element-type 'u64 :initial-element 0))
 (defparameter *vr-end* (make-array 512 :element-type 'u64 :initial-element 0))
 (defparameter *vr-offset* (make-array 512 :element-type 'u64 :initial-element 0))
 (defparameter *vr-name* (make-array 512 :element-type 'u64 :initial-element 0))
 (defparameter *vr-prot* (make-array 512 :element-type 'u32 :initial-element 0))
 (defparameter *vr-kind* (make-array 512 :element-type 'u32 :initial-element 0))
+(defparameter *vr-alias* (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *vr-count* 0)
 
-(defun vrange-add (start len offset prot kind name)
+(defun vrange-add-ex (start len offset prot kind name aliased)
   "record the range of LEN bytes at START (the last one dropped when the table is full)"
-  (declare (type u64 start len offset prot kind name))
+  (declare (type u64 start len offset prot kind name aliased))
   (when (and (/= start 0) (/= len 0))
     (let ((i (min *vr-count* (- +vranges+ 1))))
       (setf (aref *vr-start* i) start (aref *vr-end* i) (+ start len) (aref *vr-offset* i) offset
-            (aref *vr-prot* i) (wrap 32 prot) (aref *vr-kind* i) (wrap 32 kind) (aref *vr-name* i) name)
+            (aref *vr-prot* i) (wrap 32 prot) (aref *vr-kind* i) (wrap 32 kind) (aref *vr-name* i) name
+            (aref *vr-alias* i) (wrap 8 aliased))
       (setq *vr-count* (min +vranges+ (+ i 1)))))
   nil)
+
+(defun vrange-add (start len offset prot kind name)
+  (declare (type u64 start len offset prot kind name))
+  (vrange-add-ex start len offset prot kind name 0))
+
+(defun vrange-overlaps-p (start len)
+  "1 when any mapped (non-reserved) virtual range overlaps [START, START + LEN), 0 otherwise"
+  (declare (type u64 start len))
+  (let ((end (+ start len)))
+    (declare (type u64 end))
+    (dotimes (i *vr-count* 0)
+      (when (and (/= (aref *vr-kind* i) +vr-reserved+) (< (aref *vr-start* i) end) (> (aref *vr-end* i) start))
+        (return-from vrange-overlaps-p 1)))))
 
 (defun vrange-find (addr next)
   "the range holding ADDR, or (NEXT 1) the first that ends after it -> its index, or -1"
@@ -356,16 +359,30 @@
     r))
 
 (defun kmem-unmap (addr len)
-  "munmap: the range at ADDR forgotten; the allocation of LEN bytes (or LEN to whole pages) there, mapped
-   memory, given back -> 0"
+  "munmap: the range at ADDR forgotten (unaliased when it is a second view of direct memory); the
+   allocation of LEN bytes (or LEN to whole pages) there, mapped memory, given back -> 0"
   (declare (type u64 addr len))
-  (dotimes (i *vr-count*)
-    (when (= (aref *vr-start* i) addr)
-      (setq *vr-count* (- *vr-count* 1))
-      (setf (aref *vr-start* i) (aref *vr-start* *vr-count*) (aref *vr-end* i) (aref *vr-end* *vr-count*)
-            (aref *vr-offset* i) (aref *vr-offset* *vr-count*) (aref *vr-name* i) (aref *vr-name* *vr-count*)
-            (aref *vr-prot* i) (aref *vr-prot* *vr-count*) (aref *vr-kind* i) (aref *vr-kind* *vr-count*))
-      (return)))
+  ;; prefer a mapped (non-reserved) entry at ADDR over a reserved placeholder at the same start
+  (let ((hit -1))
+    (declare (type (signed-byte 32) hit))
+    (dotimes (i *vr-count*)
+      (when (= (aref *vr-start* i) addr)
+        (when (or (< hit 0) (/= (aref *vr-kind* i) +vr-reserved+))
+          (setq hit i))
+        (when (/= (aref *vr-kind* i) +vr-reserved+) (return))))
+    (when (>= hit 0)
+      (let ((aliased (aref *vr-alias* hit)) (vlen (- (aref *vr-end* hit) (aref *vr-start* hit))))
+        (declare (type u64 vlen))
+        (setq *vr-count* (- *vr-count* 1))
+        (setf (aref *vr-start* hit) (aref *vr-start* *vr-count*) (aref *vr-end* hit) (aref *vr-end* *vr-count*)
+              (aref *vr-offset* hit) (aref *vr-offset* *vr-count*) (aref *vr-name* hit) (aref *vr-name* *vr-count*)
+              (aref *vr-prot* hit) (aref *vr-prot* *vr-count*) (aref *vr-kind* hit) (aref *vr-kind* *vr-count*)
+              (aref *vr-alias* hit) (aref *vr-alias* *vr-count*))
+        (when (= aliased 1)
+          (let ((ulen (if (= len 0) vlen len)))
+            (declare (type u64 ulen))
+            (when (= (logand (logior addr ulen) #xFFF) 0)
+              (host-fmem-unalias (wrap 32 addr) (wrap 32 ulen))))))))
   (when (= (kmem-free addr len 0) 0)
     (kmem-free addr (logand (+ len #x3FFF) (lognot #x3FFF)) 0))
   0)
@@ -400,22 +417,42 @@
     (when (>= i 0) (setf (aref *vr-name* i) name))
     0))
 
+(defun direct-share-block (i)
+  "share block I's kernel-owned backing range once so sub-range aliases reuse one host shared range"
+  (declare (type (signed-byte 32) i))
+  (when (and (>= i 0) (= (aref *db-own* i) 1) (= (aref *db-shared* i) 0)
+             (= (logand (logior (aref *db-addr* i) (aref *db-len* i)) #xFFF) 0))
+    (host-fmem-share (wrap 32 (aref *db-addr* i)) (wrap 32 (aref *db-len* i)))
+    (setf (aref *db-shared* i) 1))
+  nil)
+
 (defun direct-map (addr len prot flags offset align name)
   "map LEN bytes of direct memory from OFFSET (MAP_FIXED: at *ADDR); the address to *ADDR -> 0, or
    ENOMEM"
   (declare (type u64 addr len prot flags offset align name))
   (let* ((i (direct-block offset)) (want (mem-read 64 addr :le)) (fixed (and (logbitp 4 flags) (/= want 0)))
-         (p 0))
-    (declare (type (signed-byte 32) i) (type u64 want p))
+         (p 0) (aliased 0))
+    (declare (type (signed-byte 32) i) (type u64 want p aliased))
     (cond ((< i 0)
            ;; no block of ours: memory of its own
            (setq p (if fixed (progn (kmem-claim want len) want) (kmem-alloc len (max #x4000 align)))))
           ((/= (aref *db-addr* i) 0)
-           (setq p (+ (aref *db-addr* i) (- offset (aref *db-start* i))))
-           (when (and fixed (/= p want))
-             (say 1 "kernel: direct memory at offset " (hex offset 8) " mapped again at " (hex want 8)
-                  ", it is at " (hex p 8) ": two addresses of one memory are not modelled")
-             (setq p want)))
+           (let ((orig (+ (aref *db-addr* i) (- offset (aref *db-start* i)))))
+             (declare (type u64 orig))
+             (cond ((and fixed (/= orig want))
+                    (kmem-claim want len)
+                    (direct-share-block i)
+                    (when (= (logand (logior want orig len) #xFFF) 0)
+                      (host-fmem-alias (wrap 32 want) (wrap 32 orig) (wrap 32 len)))
+                    (setq p want aliased 1))
+                   ((and (not fixed) (= (vrange-overlaps-p orig len) 1))
+                    (setq p (kmem-alloc len (max #x4000 align)))
+                    (when (/= p 0)
+                      (direct-share-block i)
+                      (when (= (logand (logior p orig len) #xFFF) 0)
+                        (host-fmem-alias (wrap 32 p) (wrap 32 orig) (wrap 32 len)))
+                      (setq aliased 1)))
+                   (t (setq p orig)))))
           (fixed
            (kmem-claim want len)
            (setq p want)
@@ -427,16 +464,41 @@
                (setf (aref *db-addr* i) base (aref *db-own* i) 1)
                (setq p (+ base (- offset (aref *db-start* i))))))))
     (say 2 "kernel: direct map offset " (hex offset 8) " len " (hex len 8) " flags " (hex flags 1)
-         " want " (hex want 8) " -> " (hex p 8))
+         " want " (hex want 8) " -> " (hex p 8) " alias " (udec aliased))
     (if (= p 0)
         #x8002000C                                               ; ENOMEM
-        (progn (mem-write 64 addr p :le) (vrange-add p len offset prot +vr-direct+ name) 0))))
+        (progn (mem-write 64 addr p :le) (vrange-add-ex p len offset prot +vr-direct+ name aliased) 0))))
 
 ;; (*addr len prot flags offset align): DIRECT-MAP
 (defhle "libkernel" "sceKernelMapDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize))
   (direct-map addr len prot flags offset align 0))
 (defhle "libkernel" "sceKernelMapNamedDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize) (name-arg :addr))
   (direct-map addr len prot flags offset align (stack-arg 0)))
+(defun direct-release (start len)
+  "the direct memory block at offset START given back (its memory, when it is the kernel range's own);
+   out of the query's blocks"
+  (declare (type u64 start len) (ignorable len))
+  (dotimes (i *db-count*)
+    (when (= (aref *db-start* i) start)
+      (let ((bend (+ start (aref *db-len* i))))
+        (declare (type u64 bend))
+        (dotimes (j *vr-count*)
+          (when (and (= (aref *vr-kind* j) +vr-direct+) (= (aref *vr-alias* j) 1)
+                     (>= (aref *vr-offset* j) start) (< (aref *vr-offset* j) bend))
+            (let ((vs (aref *vr-start* j)) (vl (- (aref *vr-end* j) (aref *vr-start* j))))
+              (declare (type u64 vs vl))
+              (when (= (logand (logior vs vl) #xFFF) 0)
+                (host-fmem-unalias (wrap 32 vs) (wrap 32 vl))))
+            (setf (aref *vr-alias* j) 0)))
+        (when (= (aref *db-own* i) 1) (kmem-free (aref *db-addr* i) (aref *db-len* i) 1))
+        (when (= bend *dm-next*) (setq *dm-next* start))
+        (setq *db-count* (- *db-count* 1))
+        (setf (aref *db-start* i) (aref *db-start* *db-count*) (aref *db-len* i) (aref *db-len* *db-count*)
+              (aref *db-type* i) (aref *db-type* *db-count*) (aref *db-addr* i) (aref *db-addr* *db-count*)
+              (aref *db-own* i) (aref *db-own* *db-count*) (aref *db-shared* i) (aref *db-shared* *db-count*))
+        (return-from direct-release 0))))
+  0)
+(defhle "libkernel" "sceKernelCheckedReleaseDirectMemory" :ret :i32 :args ((start :i64) (len :usize)) (direct-release start len))
 (defhle "libkernel" "sceKernelReleaseDirectMemory" :ret :i32 :args ((start :i64) (len :usize)) (direct-release start len))
 (defhle "libkernel" "sceKernelMunmap" :ret :i32 :args ((addr :u64) (len :usize)) (kmem-unmap addr len))
 
