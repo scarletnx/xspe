@@ -148,6 +148,20 @@ REFUSES = {
     'docs/run.md': ('| `--help` | off | this text |\n', '| `--help` | off | this text |\n| `--probe FILE` | none | a probe |\n'),
 }
 REFUSAL = 'kit: this kit was built without --probe (-DX_PROBE=ON puts it in a build); kit --help lists the options'
+# shared opt-in ACPI options (*acpi-options* in src/run/machine.lisp): documented in docs/run.md, required in
+# --help only for machines whose main.lisp opts in with (:acpi)
+ACPI_SHARED = {
+    'src/run/machine.lisp': (
+        '(defparameter *shared-settings*',
+        '(defparameter *acpi-options*\n'
+        '  \'((:path "--acpi-oem-id" "*OPT-ACPI-OEM-ID*" "ID" "the OEM ID")))\n'
+        '(defparameter *shared-settings*',
+    ),
+    'docs/run.md': (
+        '| `--help` | off | this text |\n',
+        '| `--help` | off | this text |\n| `--acpi-oem-id ID` | `XSPE` | a machine with ACPI tables |\n',
+    ),
+}
 
 # CASE: name, {file: (old, new) or new text or None to remove}, the text one failure line must hold ('' for none),
 # and whether the failures are that one alone
@@ -452,12 +466,33 @@ def main():
             make(root, REFUSES)
             kit = fake_kit(root, text, refuses=refuses)
             bad.append(verdict(name, want, *run(root, '--kit', str(kit), '--machine', 'aa')))
+    # opt-in shared ACPI options (*acpi-options*): absent on machines without (:acpi), required on machines with it
+    for name, changes, text, want in [
+        ('a machine without (:acpi) omits *acpi-options*', ACPI_SHARED, HELP, ''),
+        (
+            'a machine with (:acpi) lists *acpi-options*',
+            {**ACPI_SHARED, 'src/sys/aa/main.lisp': ('(:env "AA_RECORD"', '(:acpi)\n  (:env "AA_RECORD"')},
+            HELP.replace('  --help ', '  --acpi-oem-id ID       the OEM ID\n  --help '),
+            '',
+        ),
+        (
+            'a machine with (:acpi) omits *acpi-options*',
+            {**ACPI_SHARED, 'src/sys/aa/main.lisp': ('(:env "AA_RECORD"', '(:acpi)\n  (:env "AA_RECORD"')},
+            HELP,
+            'docs/run.md: --acpi-oem-id is in the shared table and ',
+        ),
+    ]:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make(root, changes)
+            kit = fake_kit(root, text)
+            bad.append(verdict(name, want, *run(root, '--kit', str(kit), '--machine', 'aa')))
     bad = [b for b in bad if b]
     for b in bad:
         print(b)
     if bad:
         return 1
-    print(f'OK: {len(CASES)} trees (a new machine among them), --index, {len(KIT_CASES) + 5} binaries')
+    print(f'OK: {len(CASES)} trees (a new machine among them), --index, {len(KIT_CASES) + 8} binaries')
     return 0
 
 

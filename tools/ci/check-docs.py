@@ -118,6 +118,10 @@ RANGE_ROW = re.compile(r'`(--[a-z0-9-]*[a-z])(?: [^`]*)?`\s*(?:\.\.|…)\s*`(--[
 # a machine's (:video-aspect (W...) "what"): the shared --video-aspect with the machine's words, its setting
 # VIDEO_ASPECT (src/run/machine.lisp's define-machine-options)
 VIDEO_ASPECT_FORM = re.compile(r'\(:video-aspect\s+\(')
+# ACPI options (src/run/machine.lisp's *acpi-options*): documented in docs/run.md's shared table, listed in
+# --help only for machines whose main.lisp opts in with (:acpi)
+ACPI_DEF = re.compile(r'\(defparameter\s+\*acpi-options\*')
+ACPI_FORM = re.compile(r'\(:acpi\s*\)')
 ENV_FORM = re.compile(r'\(:env\s+"([A-Z0-9_]+)"')
 # (:refuse "--name" "why"): an option a build may leave out, refused there with WHY (src/run/cli.lisp)
 REFUSE_FORM = re.compile(r'\(:refuse\s+"(--[a-z0-9-]+)"\s+"((?:[^"\\]|\\.)*)"')
@@ -466,10 +470,12 @@ def shorthands(root):
 
 class Declared:
     """what a Lisp file declares: options[name] = line, settings[NAME] = (line, the option that sets it or ''),
-    refused[name] = the words a build that leaves the option out refuses it with"""
+    refused[name] = the words a build that leaves the option out refuses it with, optin = shared options only
+    machines opting in with (:acpi) take"""
 
     def __init__(self, path):
         self.options, self.settings, self.described, self.refused = {}, {}, set(), {}
+        self.optin, self.has_acpi = set(), False
         if not path.is_file():
             return
         code = lisp_code(path.read_text(encoding='utf-8'))
@@ -488,11 +494,17 @@ class Declared:
                     self.settings.setdefault(w.group(1), (line, m.group(2)))
                     self.described.add(w.group(1))
         # in a machine's main.lisp only: src/run/machine.lisp names the form where it expands it
-        for m in (VIDEO_ASPECT_FORM.finditer(code) if path.name == 'main.lisp' else ()):
-            line = code.count('\n', 0, m.start()) + 1
-            self.options.setdefault('--video-aspect', line)
-            self.settings.setdefault('VIDEO_ASPECT', (line, '--video-aspect'))
-            self.described.add('VIDEO_ASPECT')
+        if path.name == 'main.lisp':
+            for m in VIDEO_ASPECT_FORM.finditer(code):
+                line = code.count('\n', 0, m.start()) + 1
+                self.options.setdefault('--video-aspect', line)
+                self.settings.setdefault('VIDEO_ASPECT', (line, '--video-aspect'))
+                self.described.add('VIDEO_ASPECT')
+            self.has_acpi = bool(ACPI_FORM.search(code))
+        else:
+            for m in ACPI_DEF.finditer(code):
+                for o in OPTION_FORM.finditer(form_text(code, m.start())):
+                    self.optin.add(o.group(2))
         for m in ENV_FORM.finditer(code):
             self.settings.setdefault(m.group(1), (code.count('\n', 0, m.start()) + 1, ''))
         for m in REFUSE_FORM.finditer(code):
@@ -825,9 +837,10 @@ def check_processors(root, failures):
 
 
 # ---- a built binary's --help ----
-def check_kit(root, kit, machine, owner, pages, refused, failures):
+def check_kit(root, kit, machine, owner, pages, refused, failures, optin=frozenset()):
     """owner: the folder of the main.lisp the machine runs (machines()), whose page holds its options; refused: the
-    shared options a build may leave out, with the words it refuses each with (Declared.refused)"""
+    shared options a build may leave out, with the words it refuses each with (Declared.refused); optin: shared
+    options this machine does not opt into (e.g. *acpi-options* when main.lisp has no (:acpi))"""
     try:
         done = subprocess.run([kit, '--help'], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -843,7 +856,7 @@ def check_kit(root, kit, machine, owner, pages, refused, failures):
     where = f'{RUN_DOC} or {page(owner)}'
     for n in sorted(listed - pages['shared'][0] - pages[owner][0]):
         failures.add(kit, 0, f'--help lists {n}, which has no row under <!-- options --> in {where}')
-    for n in sorted(pages['shared'][0] - listed):
+    for n in sorted(pages['shared'][0] - listed - optin):
         if n not in refused:
             failures.add(RUN_DOC, 0, f'{n} is in the shared table and {kit} --help does not list it')
             continue
@@ -903,7 +916,9 @@ def main():
                     'machine.cmake names (XSPE_MACHINE_MAIN)'
                 )
             kit_failures = Failures()
-            check_kit(root, args.kit, args.machine, runs[args.machine], pages, decl['shared'].refused, kit_failures)
+            owner = runs[args.machine]
+            optin = frozenset() if decl[owner].has_acpi else decl['shared'].optin
+            check_kit(root, args.kit, args.machine, owner, pages, decl['shared'].refused, kit_failures, optin)
             failures = kit_failures  # the checkout's own failures are docs_check's
         else:
             check_settings_read(root, decl, failures)
