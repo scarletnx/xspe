@@ -1088,6 +1088,27 @@ static L mexpand(L form, L fenv)
 	return r;
 }
 
+/* FORM expanded once (memoised as MEXPAND is, under tag 4): lowering expands a macro a step at a
+ * time, so that a primitive a macro expands to (CORE's FMUL from a description's own macro) is
+ * lowered as that primitive and not as its expansion */
+static L mexpand1(L form, L fenv)
+{
+	L r;
+	int e;
+	if (!CONSP(form))
+		return form;
+	if (memo_get(form, 4) != ABSENT) {
+		int found;
+		L v = hash_get(memo_tab, form, &found);
+		for (; found && CONSP(v); v = CDR(v))
+			if (iv_to_i64(INT_IV(CAR(CAR(v)))) == 4 && macro_key_eq(CAR(CDR(CAR(v))), fenv))
+				return CDR(CDR(CAR(v)));
+	}
+	r = macroexpand_1(form, fenv, &e);
+	memo_put(form, 4, cons(macro_key(fenv), r));
+	return r;
+}
+
 /* ---- forward declarations -------------------------------------------------- */
 
 static cv lw(fctx *c, L form, int want);
@@ -4013,7 +4034,7 @@ static cv lw_one(fctx *c, L form, int want)
 			pf_counted = ABSENT;
 		if (!handled) {
 			L op = CAR(form);
-			L m = mexpand(form, c->fenv);
+			L m = mexpand1(form, c->fenv);
 			if (m != form)
 				r = lw_tail(c, m, want);
 			else if (SYMBOLP(op)) {

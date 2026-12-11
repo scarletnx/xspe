@@ -591,6 +591,16 @@ add_test(NAME lower_engine_apart
         "-DMATCH=kit_main\\(void\\)"
         "-DNOMATCH=egc_;ctil_engine;EGCORE"
         -P ${xspe_tests}/cmatch.cmake)
+# CORE's IEEE primitives that a description's own macro expands to: the host's operations, not the reference's
+# integer rounding (tests/lower/fmacro.lisp); the values as the reference's (lower_fmacro), the C's operations
+# (lower_fmacro_c)
+xspe_lower_test(fmacro ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/fmacro.lisp)
+add_test(NAME lower_fmacro_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=fmacro_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/fmacro.lisp"
+        "-DMATCH=_fmul64\\(;_fadd64\\(;_fsub64\\("
+        "-DNOMATCH=f_core__ieee_mul_;f_core__ieee_add_;f_core__ieee_sub_"
+        -P ${xspe_tests}/cmatch.cmake)
 # a host call's value dropped in a LET's last form beside NIL: the call still made (lower_dropeff)
 xspe_lower_test(dropeff ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dropeff.lisp)
 # an IF whose branches both leave the code around it (a RETURN, a RETURN-FROM): no void result variable (lower_ifbot)
