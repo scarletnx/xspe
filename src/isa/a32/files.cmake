@@ -4,12 +4,12 @@
 # gen/stubs.lisp is not loaded: it is the scaffold the semantics are copied from.
 #
 # XSPE_A32_MODELS: the CPU models the build loads (cmake/models.cmake; model/<name>.lisp, each a core defmodel of
-# the ISAs a32, t32, t16): a57 (the Switch's Cortex-A57, ARMv8-A's AArch32, the default), a9 (the PS Vita's
-# Cortex-A9, ARMv7-A), arm7tdmi (the GBA's CPU and the DS's ARM7, ARMv4T), arm946e (the DS's ARM9, ARMv5TE) or
-# arm11 (the 3DS's ARM11 MPCore, ARMv6K, VFPv2); a machine sets its default before this (docs/design.md, "CPU
-# models"). The first keeps the ISAs' names, a later one takes a32-<model> ... (src/isa/a32/package.lisp): a
-# machine of two lists first the one whose names the other areas use. XSPE_A32_MODEL, the one model's key before
-# the list, is read as its first.
+# the ISAs a32, t32, t16): a57 (ARMv8-A's AArch32, the default), a9 (ARMv7-A), a9sys (ARMv7-A at PL1/PL0),
+# arm7di (ARMv3: 3DO ARM60 and Dreamcast AICA ARM7DI), arm7tdmi (ARMv4T), arm946e (ARMv5TE),
+# arm926ej (ARMv5TEJ: Wii Starlet and Wii U Starbuck) or arm11 (ARMv6K, VFPv2); a machine sets its default before
+# this (docs/design.md, "CPU models"). The first keeps the ISAs' names, a later one takes a32-<model> ...
+# (src/isa/a32/package.lisp): a machine of two lists first the one whose names the other areas use. XSPE_A32_MODEL,
+# the one model's key before the list, is read as its first.
 xspe_isa_old_model(a32 XSPE_A32_MODEL)
 xspe_isa_models(a32 ${CMAKE_CURRENT_LIST_DIR} a57)
 # xspe_a32_files(<var> <models>): the description's files before the bus and the bodies, for MODELS (a list):

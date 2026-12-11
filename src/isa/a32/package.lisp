@@ -23,7 +23,7 @@
     #:+cp15-region+ #:+cp15-dlock+ #:+cp15-ilock+ #:+cp15-dtcm+ #:+cp15-itcm+ #:+cp15-trace+
     #:+cp15-auxctrl+ #:+cp15-cpacr+ #:+cp15-ttbr0+ #:+cp15-ttbr1+ #:+cp15-ttbcr+ #:+cp15-dacr+
     #:+cp15-dfsr+ #:+cp15-ifsr+ #:+cp15-far+ #:+cp15-wfar+ #:+cp15-prrr+ #:+cp15-nmrr+ #:+cp15-fcse+
-    #:+cp15-contextid+ #:+cp15-tpidrprw+ #:+cp15-mpidr+
+    #:+cp15-contextid+ #:+cp15-tpidrprw+ #:+cp15-mpidr+ #:+cp15-tlblock+
     #:+mode-usr+ #:+mode-fiq+ #:+mode-irq+ #:+mode-svc+ #:+mode-abt+ #:+mode-und+ #:+mode-sys+
     #:+vec-reset+ #:+vec-undef+ #:+vec-svc+ #:+vec-pabt+ #:+vec-dabt+ #:+vec-irq+ #:+vec-fiq+
     #:arm-mode #:arm-bank-of #:arm-switch-mode #:arm-write-cpsr #:arm-spsr-of #:arm-set-spsr-of

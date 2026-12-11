@@ -47,6 +47,29 @@
 ;;;;   c9, c1, 1     the ITCM region: size (5-1), mask #x0000003E (its base is 0)
 ;;;;   c13, cN, 1    the trace process ID
 ;;;;
+;;;; ---- the ARM926EJ-S (ARM926EJ-S TRM r0p5 chapter 2 *(unverified: from memory)*)
+;;;;
+;;;;   c0, c0, 0     main ID           read #x41069265 (r0p5, ARMv5TEJ)
+;;;;   c0, c0, 1     cache type        read #x1D112152 (Harvard 16 KiB I / 8 KiB D, 4-way, 32 B)
+;;;;   c0, c0, 2     TCM status        read #x00000000 (no TCM present by default)
+;;;;   c1, c0, 0     control           bits #x0005F387 written, #x78 read as 1:
+;;;;                                   0 MMU, 1 A, 2 data cache, 7 big-endian (refused:
+;;;;                                   :unpredictable), 8 S, 9 R, 12 instruction cache,
+;;;;                                   13 V (the high vectors), 14 round-robin, 15 L4,
+;;;;                                   16 DTCM enable, 18 ITCM enable
+;;;;   c2, c0, 0     TTBR              mask #xFFFFC000 (16 KiB-aligned L1 table base)
+;;;;   c3, c0, 0     DACR              domain access control
+;;;;   c5, c0, 0-1   DFSR, IFSR        fault status (data, instruction)
+;;;;   c6, c0, 0     FAR               fault address
+;;;;   c7, ...       cache operations: no effect here; c7, c0, 4 wait for interrupt;
+;;;;                 MRC c7, c10, 3 and c7, c14, 3 (test & clean / invalidate DCache)
+;;;;                 read #x40000000 (Z set: cache clean)
+;;;;   c8, ...       TLB operations: no effect here
+;;;;   c9, c0, 0-1   cache lockdown (data, instruction)
+;;;;   c9, c1, 0-1   DTCM, ITCM region registers, mask #xFFFFF03F
+;;;;   c10, c0, 0    TLB lockdown
+;;;;   c13, c0, 0-1  FCSE PID, context ID
+;;;;
 ;;;; ---- the ARM11 MPCore ([ARM11MPTRM] chapter 3 *(unverified: the IDs and
 ;;;; the bits read as 1 from memory)*; [ARMARM7] B4 for ARMv6's registers)
 ;;;;
@@ -203,6 +226,22 @@
                ((= key #x0911) +cp15-itcm+)
                ((and (= crn 13) (= op2 1) (< crm 2)) +cp15-trace+)
                (t -1)))
+        (:arm926ej
+         (cond ((>= key #x1000) -1)
+               ((= key #x0100) +cp15-control+)
+               ((= key #x0200) +cp15-ttbr0+)
+               ((= key #x0300) +cp15-dacr+)
+               ((= key #x0500) +cp15-dfsr+)
+               ((= key #x0501) +cp15-ifsr+)
+               ((= key #x0600) +cp15-far+)
+               ((= key #x0900) +cp15-dlock+)
+               ((= key #x0901) +cp15-ilock+)
+               ((= key #x0910) +cp15-dtcm+)
+               ((= key #x0911) +cp15-itcm+)
+               ((= key #x0A00) +cp15-tlblock+)
+               ((= key #x0D00) +cp15-fcse+)
+               ((= key #x0D01) +cp15-contextid+)
+               (t -1)))
         (:arm11
          (cond ((= key #x0005) +cp15-mpidr+)
                ((= key #x0100) +cp15-control+)
@@ -266,6 +305,10 @@
                       ((= index +cp15-dtcm+) #xFFFFF03E)
                       ((= index +cp15-itcm+) #x0000003E)
                       (t #xFFFFFFFF)))
+      (:arm926ej (cond ((= index +cp15-control+) #x0005F387)
+                       ((= index +cp15-ttbr0+) #xFFFFC000)
+                       ((or (= index +cp15-dtcm+) (= index +cp15-itcm+)) #xFFFFF03F)
+                       (t #xFFFFFFFF)))
       (:arm11 (if (= index +cp15-mpidr+) 0 #xFFFFFFFF))
       (:a9sys (cond ((or (= index +cp15-mpidr+) (= index +cp15-cbar+)) 0)
                     ((or (= index +cp15-vbar+) (= index +cp15-mvbar+)) #xFFFFFFE0)
@@ -277,6 +320,7 @@
   (with-isa (a32)
     (model-case
       (:arm946e (if (= index +cp15-control+) #x78 0))
+      (:arm926ej (if (= index +cp15-control+) #x78 0))
       (:arm11 (if (= index +cp15-control+) #x00050078 0))
       (:a9sys (if (= index +cp15-control+) #x00C50078 0))
       (t 0))))
@@ -301,6 +345,14 @@
                ((= key #x0000) #x41059461)
                ((= key #x0001) #x0F0D2112)
                ((= key #x0002) #x00140180)
+               (t (raise :illegal) 0)))
+        (:arm926ej
+         (cond (user (raise :illegal) 0)
+               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (arm-cp15-ones i)))
+               ((= key #x0000) #x41069265)
+               ((= key #x0001) #x1D112152)
+               ((= key #x0002) #x00000000)
+               ((or (= key #x07A3) (= key #x07E3)) #x40000000)
                (t (raise :illegal) 0)))
         (:arm11
          (cond ((= key #x0D02) (arm-tpidrurw cpu))
@@ -389,7 +441,7 @@
             ;; the cache operations (c7), and the arm11's TLB operations (c8): no cache, no TLB here; the
             ;; a9sys's TLB operations and the rest of its c9 and c15 told to the machine's hook
             ((and (= crn 7) (< key #x1000)) nil)
-            ((model-case (:arm11 (and (= crn 8) (< key #x1000))) (t nil)) nil)
+            ((model-case ((:arm926ej :arm11) (and (= crn 8) (< key #x1000))) (t nil)) nil)
             ((model-case (:a9sys (and (or (= crn 8) (= crn 9) (= crn 15)) (< key #x8000))) (t nil))
              (arm-cp15-written cpu key value))
             (t (raise :illegal))))))

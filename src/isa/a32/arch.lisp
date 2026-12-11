@@ -7,17 +7,22 @@
 ;;;; defined there (DEFINSN's (:feature ...)), so it decodes as no
 ;;;; instruction and raises :illegal, as UNDEFINED. %DEFARM (defa.lisp) adds
 ;;;; to each encoding the features this table gives it; an encoding the table
-;;;; does not name is ARMv4T's (the A32 and T16 base). Nothing is decided at
+;;;; does not name is ARMv3's (the A32 base: arm7di). Nothing is decided at
 ;;;; run time: the a9 and a57 models have every feature here, so their
 ;;;; builds define the same instructions as before.
 ;;;;
 ;;;; The versions, each from the "Encoding" lines of [ARMARM7] (A8.8: "ARMv5T*,
-;;;; ARMv6*, ARMv7" ...), the ARMv5 ones from [ARMARM5] (A4.1, A7.1):
+;;;; ARMv6*, ARMv7" ...), the ARMv3-ARMv5 ones from [ARMARM5] (A4.1, A7.1):
 ;;;;
+;;;;   :armv3m   the 64-bit long multiplies: UMULL, UMLAL, SMULL, SMLAL
+;;;;   :armv4    the halfword and signed-byte loads and stores: LDRH, LDRSB,
+;;;;             LDRSH, STRH (immediate, literal, register)
+;;;;   :armv4t   Thumb (every T16 encoding) and A32's BX
 ;;;;   :armv5t   CLZ, BKPT, BLX (immediate and register), A32 and T16
 ;;;;   :armv5te  the DSP additions: QADD, QSUB, QDADD, QDSUB, the halfword
 ;;;;             multiplies (SMLA<x><y>, SMLAL<x><y>, SMLAW<y>, SMUL<x><y>,
 ;;;;             SMULW<y>), LDRD, STRD, PLD, MCRR, MRRC
+;;;;   :jazelle  ARMv5TEJ: BXJ (branch.lisp)
 ;;;;   :armv6    the media instructions (the parallel adds and subtracts,
 ;;;;             SEL, USAD8, USADA8, PKH, SSAT, USAT and their 16 forms, the
 ;;;;             extends, REV, REV16, REVSH, the dual and most-significant
@@ -48,7 +53,11 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *a32-arch*
-    '((:armv5t clz-a1 bkpt-a1 bkpt-t1 blx-r-a1 blx-r-t1 bl-i-a2)
+    '((:armv3m umull-a1 umlal-a1 smull-a1 smlal-a1)
+      (:armv4 ldrh-i-a1 ldrh-l-a1 ldrh-r-a1 ldrsb-i-a1 ldrsb-l-a1 ldrsb-r-a1
+       ldrsh-i-a1 ldrsh-l-a1 ldrsh-r-a1 strh-i-a1 strh-r-a1)
+      (:armv4t bx-a1)
+      (:armv5t clz-a1 bkpt-a1 bkpt-t1 blx-r-a1 blx-r-t1 bl-i-a2)
       (:armv5te qadd-a1 qsub-a1 qdadd-a1 qdsub-a1 smlabb-a1 smlalbb-a1 smlawb-a1 smulbb-a1 smulwb-a1
        ldrd-i-a1 ldrd-l-a1 ldrd-r-a1 strd-i-a1 strd-r-a1 pld-i-a1 pld-l-a1 pld-r-a1 mcrr-a1 mrrc-a1)
       (:armv6 pkh-a1 qadd16-a1 qadd8-a1 qasx-a1 qsax-a1 qsub16-a1 qsub8-a1
@@ -92,6 +101,7 @@
     (let ((fs nil))
       (dolist (entry *a32-arch*)
         (when (member name (cdr entry)) (push (car entry) fs)))
+      (when (eq set 't16) (push :armv4t fs))
       (when (eq set 't32) (push :thumb2 fs))
       (cond ((member name *a32-vfp*) (push :vfp fs))
             ((or (a32-prefix-p "V" name) (a32-prefix-p "AES" name) (a32-prefix-p "SHA" name))

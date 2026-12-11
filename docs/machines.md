@@ -47,7 +47,7 @@ checks that it does). Replace both when the machine's first area is written.
 
 | Machine | `XSPE_MACHINE` | CPU family | CPU status |
 |---|---|---|---|
-| Panasonic 3DO Interactive Multiplayer | `threedo` | ARM | the ISA is in xspe, this CPU's model is not |
+| Panasonic 3DO Interactive Multiplayer | `threedo` | ARM | the CPU is in xspe |
 | Zeebo | `zeebo` | ARM | the ISA is in xspe, this CPU's model is not |
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
 | Generic Android arm64 phone | `android` | ARM | the CPU is in xspe |
@@ -78,9 +78,9 @@ checks that it does). Replace both when the machine's first area is written.
 
 Work that more than one skeleton waits on, so it is worth doing once:
 
-- **ARM models of `src/isa/a32`:** ARMv3 (3DO, the Dreamcast's AICA) is missing; the ARMv4T, ARMv5TE and
-  ARMv6K models are there (`arm7tdmi`: the GBA, the DS's ARM7, the N-Gage; `arm946e`: the DS's and the 3DS's
-  ARM9, the Wii's Starlet; `arm11`: the Zeebo, the 3DS's ARM11).
+- **ARM models of `src/isa/a32`:** ARMv3 (`arm7di`: `threedo`, `dc` AICA), ARMv4T (`arm7tdmi`: `gba`, `nds`
+  ARM7), ARMv5TE (`arm946e`: `nds`/`ctr` ARM9), ARMv5TEJ (`arm926ej`: `wii` Starlet, `wiiu` Starbuck, `zeebo`)
+  and ARMv6K (`arm11`: `ctr`) are there; ARM920T (`ngage`) and ARM1136EJ-S (`zeebo`) remain to come.
 - **The 32-bit PowerPC 750 of `src/isa/ppc`** (model `gekko`, with paired singles and its operating
   environment) runs the GameCube (`src/sys/gc`); Broadway (Wii) and Espresso (Wii U) are models of it to
   come, and `src/sys/gc`'s devices the Wii's base.

@@ -18,4 +18,4 @@
 
 (defmodel arm946e :family a32 :isa (a32 t32 t16)
   :doc "ARM946E-S: ARMv5TE, ARM and Thumb-1, the DSP additions, no VFP"
-  :features (:armv5t :armv5te :privileged :cp15 :swp :bl-halves))
+  :features (:armv3m :armv4 :armv4t :armv5t :armv5te :privileged :cp15 :swp :bl-halves))

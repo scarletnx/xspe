@@ -46,3 +46,7 @@
 (defa32 bl-i-a2 (bl-op (sext 26 (logior (ash imm24 2) (ash h 1))) t))
 (defa32 bx-a1 (bx-op rm))
 (defa32 blx-r-a1 (if (= rm 15) (raise :unpredictable) (blx-op rm)))
+;; BXJ (ARMv5TEJ: [ARMARM5] A4.1.11, [ARMARM7] A8.8.29; not in the Sail):
+;; with Jazelle disabled (no bytecode state described), behaves as BX Rm; Rm 15 is UNPREDICTABLE
+(defa32enc bxj-a1 "cond:4 000100101111111111110010 rm:4" :set a32 :sail nil)
+(defa32 bxj-a1 (:feature :jazelle) (if (= rm 15) (raise :unpredictable) (bx-op rm)))

@@ -18,5 +18,5 @@
 
 (defmodel a9sys :family a32 :isa (a32 t32 t16)
   :doc "Cortex-A9 at PL1 and PL0: ARMv7-A, every mode, CP15's VMSA registers, VFPv3-D32, Advanced SIMD"
-  :features (:armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :fp16 :neon :d32
+  :features (:armv3m :armv4 :armv4t :armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :fp16 :neon :d32
              :privileged :cp15 :swp))

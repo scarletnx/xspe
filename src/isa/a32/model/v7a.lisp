@@ -14,4 +14,4 @@
 
 (defmodel v7a :family a32 :isa (a32 t32 t16)
   :doc "armeabi-v7a's floor: ARMv7-A, Thumb-2, VFPv3-D16, no Advanced SIMD"
-  :features (:armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3))
+  :features (:armv3m :armv4 :armv4t :armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3))

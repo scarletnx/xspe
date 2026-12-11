@@ -1,0 +1,54 @@
+reset: Supervisor, A32, I and F set          00000000000000D3
+  the pc at the vector base 0                0000000000000000
+umull r0, r1, r2, r3: undefined              0000000000000001
+umlal r0, r1, r2, r3: undefined              0000000000000001
+smull r0, r1, r2, r3: undefined              0000000000000001
+smlal r0, r1, r2, r3: undefined              0000000000000001
+ldrh r0, [r1]: undefined                     0000000000000001
+ldrh r0, [r1, r2]: undefined                 0000000000000001
+ldrsb r0, [r1]: undefined                    0000000000000001
+ldrsb r0, [r1, r2]: undefined                0000000000000001
+ldrsh r0, [r1]: undefined                    0000000000000001
+ldrsh r0, [r1, r2]: undefined                0000000000000001
+strh r0, [r1]: undefined                     0000000000000001
+strh r0, [r1, r2]: undefined                 0000000000000001
+bx r1: undefined                             0000000000000001
+Thumb movs r0, #1: undefined                 0000000000000001
+clz r0, r1: undefined                        0000000000000001
+blx r1: undefined                            0000000000000001
+blx #0x1100 (cond 1111): undefined           0000000000000001
+qadd r0, r1, r2: undefined                   0000000000000001
+ldrd r0, r1, [r2]: undefined                 0000000000000001
+bxj r1: undefined                            0000000000000001
+mrc p15, 0, r0, c1, c0, 0: no CP15, undefined 0000000000000001
+mcr p15, 0, r0, c1, c0, 0: no CP15, undefined 0000000000000001
+mul r0, r1, r2                               000000000000005B
+mla r0, r1, r2, r3                           0000000000000060
+mov pc, r1 (0x3001): pc aligned              0000000000003000
+  T stays 0 (no Thumb)                       0000000000000000
+ldr pc, [r1] (0x3003): pc aligned            0000000000003000
+  T stays 0                                  0000000000000000
+ldr r0, [r1] (0x2001): rotated               0000000044112233
+str pc, [r1]: 0x1000 + 12                    000000000000100C
+ldmia r1!, {r0-r2}: r1 loaded value          0000000000000002
+swp r0, r2, [r1]: r0                         00000000AABBCCDD
+  the word                                   0000000000000055
+swpb r0, r2, [r1] (0x2031): r0               0000000000000000
+  the word                                   0000000000003455
+mrs r0, cpsr                                 00000000000000D3
+msr cpsr_c, #0x10: User                      0000000000000010
+svc #0: raised                               0000000000000003
+  taken                                      0000000000000001
+  Supervisor                                 0000000000000013
+  lr_svc                                     0000000000001004
+  pc vector 0x08                             0000000000000008
+movs pc, lr: User                            0000000000000010
+  pc                                         0000000000001004
+irq: IRQ mode                                0000000000000012
+  pc vector 0x18                             0000000000000018
+cmp(p) pc, r0: Supervisor                    0000000000000013
+477 A32 encodings, 99 with semantics
+462 T32 encodings, 0 with semantics
+81 T16 encodings, 0 with semantics
+PASS
+[exit 0]

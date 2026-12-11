@@ -21,7 +21,7 @@ CPU status: the CPU is in xspe.
 ## What xspe has for it
 
 - `src/isa/sh`, model `sh4`
-- `src/isa/a32` (for the AICA's ARM7, with an ARMv3 model)
+- `src/isa/a32`, model `arm7di` (for the AICA's ARM7DI, ARMv3)
 
 ## What is missing, in order
 

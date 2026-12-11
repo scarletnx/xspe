@@ -38,6 +38,6 @@
 
 (defmodel arm7tdmi :family a32 :isa (a32 t32 t16)
   :doc "ARM7TDMI: ARMv4T, ARM and Thumb-1, every mode, no coprocessor"
-  :features (:privileged :swp :bl-halves :psr-tests :wback-rt :half-rotate :empty-list)
+  :features (:armv3m :armv4 :armv4t :privileged :swp :bl-halves :psr-tests :wback-rt :half-rotate :empty-list)
   :pc-store-offset 12
   :pc-shift-offset 12)

@@ -13,5 +13,5 @@
 
 (defmodel v5te :family a32 :isa (a32 t32 t16)
   :doc "armeabi's floor: ARMv5TE User mode, ARM and Thumb-1, soft float"
-  :features (:armv5t :armv5te :swp :bl-halves)
+  :features (:armv3m :armv4 :armv4t :armv5t :armv5te :swp :bl-halves)
   :fetch-bytes 4)

@@ -16,4 +16,4 @@
 
 (defmodel a9 :family a32 :isa (a32 t32 t16)
   :doc "Cortex-A9 MPCore at PL0: ARMv7-A, VFPv3-D32 with FP16 conversions, Advanced SIMD"
-  :features (:armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :fp16 :neon :d32))
+  :features (:armv3m :armv4 :armv4t :armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :fp16 :neon :d32))

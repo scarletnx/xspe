@@ -24,6 +24,6 @@
 
 (defmodel a57 :family a32 :isa (a32 t32 t16)
   :doc "Cortex-A57 AArch32 at EL0: ARMv8.0-A, VFPv4-D32, Advanced SIMD, CRC32, crypto"
-  :features (:armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :fp16 :neon :d32
+  :features (:armv3m :armv4 :armv4t :armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :fp16 :neon :d32
              :armv8 :vfpv4 :idiv :crc32 :crypto :generic-timer)
   :cntfrq 19200000)

@@ -9,7 +9,7 @@ The facts below are from general knowledge and are not checked against a source 
 becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
 "To check" marks the ones most in doubt.
 
-CPU status: the ISA is in xspe, this CPU's model is not.
+CPU status: the CPU is in xspe (`src/isa/a32`, model `arm7di`).
 
 ## The hardware
 
@@ -20,7 +20,7 @@ CPU status: the ISA is in xspe, this CPU's model is not.
 
 ## What xspe has for it
 
-- `src/isa/a32`: A32/T32/T16 from sail-arm, models `a9` (ARMv7-A) and `a57` (AArch32 of ARMv8)
+- `src/isa/a32`: A32/T32/T16 from sail-arm, model `arm7di` (ARMv3, 32-bit configuration)
 
 ## What is missing, in order
 

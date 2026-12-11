@@ -11,4 +11,4 @@
 
 (defmodel v7aneon :family a32 :isa (a32 t32 t16)
   :doc "armeabi-v7a with NEON: ARMv7-A, Thumb-2, VFPv3-D32, Advanced SIMD"
-  :features (:armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :neon :d32))
+  :features (:armv3m :armv4 :armv4t :armv5t :armv5te :armv6 :armv6k :thumb2 :armv7 :vfp :vfpv3 :neon :d32))

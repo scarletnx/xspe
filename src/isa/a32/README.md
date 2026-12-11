@@ -2,10 +2,11 @@
 # AArch32: A32, T32 and T16
 
 A 32-bit program of a Switch's Cortex-A57 runs AArch32 at EL0, and a PS
-Vita's program the ARMv7-A of its Cortex-A9 at PL0. The Nintendo DS's
-ARM7TDMI (ARMv4T) and ARM946E-S (ARMv5TE) and the 3DS's ARM11 MPCore
-(ARMv6K) are models of the same description: five CPU models
-(`a57`, `a9`, `arm7tdmi`, `arm946e`, `arm11`), a build's in the list
+Vita's program the ARMv7-A of its Cortex-A9 at PL0. The ARM7DI/ARM60
+(ARMv3), ARM7TDMI (ARMv4T), ARM946E-S (ARMv5TE), ARM926EJ-S (ARMv5TEJ) and
+ARM11 MPCore (ARMv6K) are models of the same description (`a57`, `a9`,
+`a9sys`, `arm7di`, `arm7tdmi`, `arm946e`, `arm926ej`, `arm11`, plus the
+Android host floors `v5te`, `v7a`, `v7aneon`), a build's in the list
 `XSPE_A32_MODELS` (cmake/models.cmake; the old `XSPE_A32_MODEL` is read as
 its first). The
 description is made as [docs/a32-from-sail.md](../../../docs/a32-from-sail.md)
@@ -30,10 +31,10 @@ FP helpers) is the first model's: a second model shares it.
 | File | Contents |
 |---|---|
 | `model/a57.lisp`, `model/a9.lisp` | the CPU models, one or more per build: `defmodel` of the ISAs `a32`, `t32`, `t16` with their features (`:armv8`, `:vfpv4`, `:idiv`, `:crc32`, `:crypto`, `:generic-timer`: the a57 has them, the a9 none; both have every feature of arch.lisp); docs/a32-from-sail.md, "The models" |
-| `model/arm7tdmi.lisp`, `model/arm946e.lisp`, `model/arm11.lisp` | the DS's ARM7 (ARMv4T), the DS's ARM9 (ARMv5TE) and the 3DS's ARM11 MPCore (ARMv6K, VFPv2-D16): fewer of arch.lisp's features, and `:bl-halves` |
-| `arch.lisp` | the architecture version each encoding needs (`:armv5t`, `:armv5te`, `:armv6`, `:armv6k`, `:thumb2`, `:armv7`, `:vfp`, `:vfpv3`, `:fp16`, `:neon`), which `defa32`, `deft32`, `deft16` add to the encoding's features |
+| `model/arm7di.lisp`, `model/arm7tdmi.lisp`, `model/arm946e.lisp`, `model/arm926ej.lisp`, `model/arm11.lisp` | ARM7DI/ARM60 (ARMv3, A32 only, no Thumb/MULL/halfword loads), ARM7TDMI (ARMv4T), ARM946E-S (ARMv5TE), ARM926EJ-S (ARMv5TEJ, BXJ, ARMv5 MMU CP15) and ARM11 MPCore (ARMv6K, VFPv2-D16): fewer of arch.lisp's features, and `:bl-halves` on ARMv4T-ARMv6K |
+| `arch.lisp` | the architecture version each encoding needs (`:armv3m`, `:armv4`, `:armv4t`, `:armv5t`, `:armv5te`, `:jazelle`, `:armv6`, `:armv6k`, `:thumb2`, `:armv7`, `:vfp`, `:vfpv3`, `:fp16`, `:neon`), which `defa32`, `deft32`, `deft16` add to the encoding's features |
 | `mode.lisp` | the privileged state (`:privileged`): the modes, the banked registers (the file holds the current mode's view, `bank` the others'), the SPSRs, exception entry (`arm-enter-exception`, `arm-take-exception`), the IRQ and FIQ lines (`arm-take-interrupt`, which the step calls), exception return, reset |
-| `cp15.lisp` | CP15 of a model with `:cp15`: the arm946e's (control, the protection regions, the TCM regions, wait for interrupt) and the arm11's, as an array of registers; MRC and MCR reach it; the machine's hook `arm-cp15-written` |
+| `cp15.lisp` | CP15 of a model with `:cp15`: the arm946e's (control, protection regions, TCM regions, wait for interrupt), the arm926ej's (MIDR #x41069265, control, ARMv5 MMU registers, DCache test-and-clean, TLB ops, TCM regions, wait for interrupt), the arm11's and the a9sys's, as an array of registers; MRC and MCR reach it; the machine's hook `arm-cp15-written` |
 | `priv.lisp` | the privileged instructions the Sail's roots leave out: LDM (exception return), LDM and STM (User registers), SRS, RFE, CPS (A32, T16), SETEND (LE; BE refused) |
 | `state.lisp` | `defisa a32`, `t32`, `t16` on one state `arm`; `defregs` (`gpr`, R0-R15, 15 the pc place; `cpsr` with N Z C V Q, GE, IT, E, T as `thumb`, M; `d`, D0-D31; `fpscr` with its fields; `tpidrurw`, `tpidruro`), `defexceptions`, `defcontrol` (variable length), `defmem` (little-endian); `r` (R15 the pc + 8 or + 4), the pc writes (`branch-write-pc`, `bx-write-pc`, `alu-write-pc`, `load-write-pc`), ITSTATE, `condition-holds`, the flags of a sum and of a logical result; `dreg`, `sreg` (S0-S31 as halves of D0-D15); the exclusive monitor's slots and `arm-clear-exclusive` |
 | `defa.lisp` | `defa32enc` (a generated encoding), `defa32`, `deft32`, `deft16`: an encoding's body under its condition (A32's cond, Thumb's IT block) |
@@ -72,17 +73,22 @@ from the Arm ARM's rules, with each group's edge cases; `a32_prog` and
 output. `a32_sync`, `a32_vfp`, `a32_neonint`, `a32_neonfp` and
 `a32_neonmem` (tdefs.lisp and sync.lisp, vfp.lisp, neonint.lisp,
 neonfp.lisp, neonmem.lisp) do the same for the later groups;
-`a32_a9` checks the a9 model's differences, and `a32_v4t` the arm7tdmi's
+`a32_a9` checks the a9 model's differences, `a32_v3` and `lower_a32_v3` the
+arm7di's (ARMv3: A32 only, ARMv3M/v4/v4T/v5/Thumb/CP15 UNDEFINED, MOV pc
+not setting T, MUL/MLA/SWP/modes/exceptions), `a32_v4t` the arm7tdmi's
 (ARMv4T: the UNDEFINED ARMv5 words, LDR's rotation, the load of the pc,
 LDM's write-back, the store of R15, SWP, the modes, banks, exceptions,
-the IRQ and FIQ lines, the exception returns, Thumb's BL halves), and
+the IRQ and FIQ lines, the exception returns, Thumb's BL halves),
 `a32_v5` the arm946e's (the DSP additions, BLX, the interworking load of
 the pc, LDM's ARMv5 write-back, CP15 and its hook, the wait for
-interrupt, Thumb's BLX halves), and `a32_v6` the arm11's (the media
-instructions, the exclusives of each size, CPS, SRS, RFE, SETEND, WFI,
-CP15's thread ID registers in User mode, VFPv2 with D16-D31 UNDEFINED). All but `a32_a9`, `a32_v4t`,
-`a32_v5` and `a32_v6` pin the a57 model. The semantics have no independent check: this host has no
-qemu-arm.
+interrupt, Thumb's BLX halves), `a32_v5tej` and `lower_a32_v5tej` the
+arm926ej's (ARMv5TEJ: DSP, CLZ, BLX, LDRD, BXJ fallback, CP15 MIDR
+#x41069265 and MMU registers, DCache test-and-clean, Thumb-1), and `a32_v6`
+the arm11's (the media instructions, the exclusives of each size, CPS,
+SRS, RFE, SETEND, WFI, CP15's thread ID registers in User mode, VFPv2 with
+D16-D31 UNDEFINED). All but `a32_a9`, `a32_v3*`, `a32_v4t`, `a32_v5*` and
+`a32_v6` pin the a57 model. The semantics have no independent check: this
+host has no qemu-arm.
 
 ## The privileged state, for a machine
 
