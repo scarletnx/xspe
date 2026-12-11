@@ -119,4 +119,22 @@ ok resc: display buffer 1 is the source
 ok resc: the wait queued after the flip
 ok resc: the flip waits for the vblank (VSYNC)
 ok resc: flipped to buffer 1, the status done
+ok notify data unmapped
+ok map page 241 for notify
+ok notify data mapped
+ok unmap notify page
+ok notify data unmapped again
+ok _cellGcmFunc12 returns local report base
+ok wait flip unsafe emits 3-word semaphore wait
+ok cellGcmTerminate
+ok 0xB70B4AD3 resolves
+ok init2 null context
+ok init2 bad cmd size
+ok init2 main memory mode
+ok init2 main context
+ok init2 local FIFO mode
+ok init2 local context and config
+ok init2 local: map main memory skips local FIFO page 0
+ok init2 local: FIFO runs commands from local memory
+ok init2 local: callback wraps to segment 1
 [exit 0]

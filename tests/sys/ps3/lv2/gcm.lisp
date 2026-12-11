@@ -351,3 +351,49 @@
     (check "resc: flipped to buffer 1, the status done"
            (list (- (rsx-flips *gcm-rsx*) flips) (rsx-flip-buffer *gcm-rsx*) (resc "cellRescGetFlipStatus"))
            (list 1 1 cell_gcm_display_flip_status_done))))
+
+;;; additional cellGcmSys functions: notify data, _cellGcmFunc12, SetWaitFlipUnsafe, Terminate,
+;;; and 0xB70B4AD3 (cellGcmInit2_xB70B4AD3, main and local FIFO modes)
+(check "notify data unmapped" (gcm "cellGcmGetNotifyDataAddress" 0) 0)
+(check "map page 241 for notify" (gcm "cellGcmMapEaIoAddress" #x50000000 #x0F100000 #x100000) cell_ok)
+(check "notify data mapped"
+       (list (hexs (gcm "cellGcmGetNotifyDataAddress" 0)) (hexs (gcm "cellGcmGetNotifyDataAddress" 3)))
+       (list "50000000" "500000C0"))
+(check "unmap notify page" (gcm "cellGcmUnmapIoAddress" #x0F100000) cell_ok)
+(check "notify data unmapped again" (gcm "cellGcmGetNotifyDataAddress" 0) 0)
+(check "_cellGcmFunc12 returns local report base"
+       (gcm "_cellGcmFunc12") (gcm "cellGcmGetReportDataAddress" 0))
+(let ((before (ctx-field 2)))
+  (gcm "cellGcmSetWaitFlipUnsafe" (ctx))
+  (check "wait flip unsafe emits 3-word semaphore wait"
+         (list (- (ctx-field 2) before) (hexs (mem-read 32 (+ before 4))) (hexs (mem-read 32 (+ before 8))))
+         (list 12 "00000010" "00000000")))
+(check "cellGcmTerminate" (gcm "cellGcmTerminate") cell_ok)
+
+(defun gcm-nid (nid-val &rest args) (apply (function call) *cpu* *gcm* nid-val args) (r3 *cpu*))
+(check "0xB70B4AD3 resolves" (>= (hle-resolve *gcm* #xB70B4AD3) 0) t)
+(check "init2 null context" (gcm-nid #xB70B4AD3 0 #x10000 0 0 0) cell_gcm_error_failure)
+(check "init2 bad cmd size" (gcm-nid #xB70B4AD3 (+ *m* #x700) #x4000 0 0 0) cell_gcm_error_invalid_alignment)
+(check "init2 main memory mode" (gcm-nid #xB70B4AD3 (+ *m* #x700) #x10000 #x100000 *io* 1) cell_ok)
+(check "init2 main context"
+       (mapcar #'hexs (list (ctx-field 0) (ctx-field 1) (ctx-field 2)))
+       (list "30101000" "30107FFC" "30101000"))
+(check "init2 local FIFO mode" (gcm-nid #xB70B4AD3 (+ *m* #x700) #x10000 0 0 0) cell_ok)
+(let ((cfg (+ *m* #x2400)) (out (+ *m* #x2440)))
+  (gcm "cellGcmGetConfiguration" cfg)
+  (check "init2 local context and config"
+         (mapcar #'hexs (list (ctx-field 0) (ctx-field 1) (ctx-field 2)
+                              (mem-read 32 cfg) (mem-read 32 (+ cfg 4)) (mem-read 32 (+ cfg 12))))
+         (list "C0001000" "C0007FFC" "C0001000" "C0000000" "C0000000" "00000000"))
+  (check "init2 local: map main memory skips local FIFO page 0"
+         (list (gcm "cellGcmMapMainMemory" #x40000000 #x100000 out) (hexs (mem-read 32 out)))
+         (list cell_ok "00100000"))
+  (emit (rsx-assemble 0 '((NV406E_SET_REFERENCE 42))))
+  (gcm-flush (ctx))
+  (check "init2 local: FIFO runs commands from local memory"
+         (list (hexs (control 1)) (hexs (control 2)) (rsx-status *gcm-rsx*))
+         (list "00001008" "0000002A" +rsx-idle+))
+  (mem-write 32 (+ (ctx) 8) (ctx-field 1))
+  (check "init2 local: callback wraps to segment 1"
+         (list (gcm "cellGcmCallback" (ctx) 8) (hexs (ctx-field 0)) (hexs (mem-read 32 #xC0007FFC)))
+         (list cell_ok "C0008000" "20008000")))

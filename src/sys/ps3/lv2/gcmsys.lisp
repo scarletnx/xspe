@@ -109,9 +109,10 @@
                *gcm-tile-info* *gcm-zcull-info* *gcm-flip-handler* *gcm-vblank-handler* *gcm-second-v-handler* *gcm-user-handler*
                *gcm-queue-handler* *gcm-graphics-handler* *gcm-flip-mode* *gcm-vblank-count*
                *gcm-vblank-handlers* *gcm-second-v-handlers* *gcm-vblank-frequency*
-               *gcm-second-v-frequency* *gcm-reserved* *gcm-command-size* *gcm-segment-size* *gcm-handler-arg*)
+               *gcm-second-v-frequency* *gcm-reserved* *gcm-command-size* *gcm-segment-size* *gcm-handler-arg*
+               *gcm-local-fifo-map-size*)
          (type (unsigned-byte 64) *gcm-last-flip-time* *gcm-last-vblank-time*)
-         (type (unsigned-byte 8) *gcm-trace* *gcm-imm-flip-pending* *gcm-imm-flip-id* *gcm-flip-queue-read*
+         (type (unsigned-byte 8) *gcm-trace* *gcm-fifo-local* *gcm-imm-flip-pending* *gcm-imm-flip-id* *gcm-flip-queue-read*
                *gcm-flip-queue-write*)
          (type (simple-array (unsigned-byte 8) (8)) *gcm-flip-queue*)
          (type (simple-array (unsigned-byte 16) (4096)) *gcm-ea-io*))
@@ -147,6 +148,8 @@
 (defparameter *gcm-last-flip-time* 0)
 (defparameter *gcm-last-vblank-time* 0)  ; the clock at the last vblank (cellGcmGetLastSecondVTime)
 (defparameter *gcm-trace* 0)
+(defparameter *gcm-fifo-local* 0)        ; 1: command buffer is in RSX local memory (cellGcmInit2_xB70B4AD3)
+(defparameter *gcm-local-fifo-map-size* 0) ; 1 MiB-aligned size mapped into rsx-io-map for the local FIFO
 (defparameter *gcm-imm-flip-pending* 0)  ; 1: a cellGcmSetFlipImmediate waits for the next vblank (VSYNC)
 (defparameter *gcm-imm-flip-id* 0)       ; display buffer ID of that pending immediate flip
 ;; the flip queue: the display buffer cellGcmSetPrepareFlip queued under each flip index; the indices after the one
@@ -178,7 +181,8 @@
         *gcm-vblank-frequency* cell_gcm_display_frequency_59_94hz
         *gcm-second-v-frequency* cell_gcm_display_frequency_59_94hz *gcm-handler-arg* 0 *gcm-reserved* 0
         *gcm-command-size* #x400 *gcm-segment-size* #x100 *gcm-last-flip-time* 0
-        *gcm-last-vblank-time* 0 *gcm-imm-flip-pending* 0 *gcm-imm-flip-id* 0
+        *gcm-last-vblank-time* 0 *gcm-fifo-local* 0 *gcm-local-fifo-map-size* 0
+        *gcm-imm-flip-pending* 0 *gcm-imm-flip-id* 0
         *gcm-flip-queue-read* 0 *gcm-flip-queue-write* 0)
   (dotimes (i 8) (setf (aref *gcm-flip-queue* i) 0))
   (setf (rsx-flip-sync *gcm-rsx*) 1)    ; the VSYNC mode's
@@ -336,11 +340,20 @@
         (+ *gcm-io-address* #x1000)
         (+ *gcm-io-address* (* (+ k 1) gcm-segment)))))
 
+(defun gcm-fifo-offset (ea)
+  "the FIFO offset of EA: a local offset when the FIFO is in local memory, else its IO offset (#xFFFFFFFF if none)"
+  (declare (type (unsigned-byte 32) ea))
+  (if (= *gcm-fifo-local* 1)
+      (if (and (>= ea rsx-local-base) (< (- ea rsx-local-base) rsx-local-size))
+          (- ea rsx-local-base)
+          #xFFFFFFFF)
+      (gcm-io-offset ea)))
+
 (defun gcm-flush (context)
   "PUT to CONTEXT's current position (when it is the default context), then run the RSX"
   (declare (type (unsigned-byte 32) context))
   (when (= context *gcm-context*)
-    (let ((o (gcm-io-offset (guest-ref cell-gcm-context-data current context))))
+    (let ((o (gcm-fifo-offset (guest-ref cell-gcm-context-data current context))))
       (unless (= o #xFFFFFFFF)
         (guest-set cell-gcm-control put *gcm-control* o))))
   (gcm-service))
@@ -352,7 +365,7 @@
   (let* ((current (guest-ref cell-gcm-context-data current context))
          (next (gcm-next-segment current)))
     (gcm-flush context)
-    (mem-write 32 current (logior #x20000000 (gcm-io-offset next)))    ; the old jump
+    (mem-write 32 current (logior #x20000000 (gcm-fifo-offset next)))    ; the old jump
     (guest-set cell-gcm-context-data begin context next)
     (guest-set cell-gcm-context-data current context next)
     (guest-set cell-gcm-context-data end context (- (+ (logand next (lognot (- gcm-segment 1))) gcm-segment) 4))
@@ -366,8 +379,8 @@
   (declare (type (unsigned-byte 32) context))
   (gcm-flush context)
   (let* ((next (gcm-next-segment (guest-ref cell-gcm-context-data current context)))
-         (from (gcm-io-offset next))
-         (to (gcm-io-offset (+ (logand next (lognot (- gcm-segment 1))) gcm-segment)))
+         (from (gcm-fifo-offset next))
+         (to (gcm-fifo-offset (+ (logand next (lognot (- gcm-segment 1))) gcm-segment)))
          (get (guest-ref cell-gcm-control get *gcm-control*)))
     (not (and (/= (rsx-status *gcm-rsx*) +rsx-idle+) (>= get from) (< get to)))))
 
@@ -421,51 +434,80 @@
                  (NV4097_SET_SURFACE_PITCH_C #x40) (NV4097_SET_SURFACE_PITCH_D #x40)
                  (NV4097_SET_SURFACE_PITCH_Z #x40) (NV4097_SET_CONTROL0 #x100000)))))
 
+(defun gcm-init-body (context cmd-size io-size io-address is-main-memory)
+  "initialise GCM with its command buffer in main memory (IS-MAIN-MEMORY /= 0) or RSX local memory (0)"
+  (declare (type (unsigned-byte 32) context cmd-size io-size io-address is-main-memory))
+  (let ((local (= is-main-memory 0)))
+    (cond ((or (= context 0) (and (not local) (= io-address 0))) cell_gcm_error_failure)
+          ((or (< cmd-size gcm-segment)
+               (and (not local) (or (/= (logand io-address #xFFFFF) 0) (/= (logand io-size #xFFFFF) 0))))
+           cell_gcm_error_invalid_alignment)
+          ((if local (> cmd-size rsx-local-size) (> io-size (ash (gcm-io-pages) 20)))
+           cell_gcm_error_invalid_value)
+          (t
+           (gcm-reset)
+           (let ((r *gcm-rsx*)
+                 (base (if local rsx-local-base io-address)))
+             (declare (type (unsigned-byte 32) base))
+             (setq *gcm-fifo-local* (if local 1 0)
+                   *gcm-io-address* base *gcm-io-size* io-size
+                   *gcm-segments* (floor cmd-size gcm-segment)
+                   *gcm-context* (hle-alloc (guest-sizeof cell-gcm-context-data) 16)
+                   *gcm-context-pointer* context
+                   *gcm-control* lv2-rsx-control
+                   *gcm-labels* lv2-rsx-reports
+                   *gcm-offset-table* (hle-alloc (* 2 (+ 3072 512)) 16)
+                   *gcm-display-info* (hle-alloc (* 8 (guest-sizeof cell-gcm-display-info)) 16)
+                   *gcm-tile-info* (hle-alloc (* 15 (guest-sizeof cell-gcm-tile-info)) 16)
+                   *gcm-zcull-info* (hle-alloc (* 8 (guest-sizeof cell-gcm-zcull-info)) 16))
+             (when (or (= *gcm-context* 0) (= *gcm-control* 0) (= *gcm-labels* 0) (= *gcm-offset-table* 0)
+                       (= *gcm-display-info* 0) (= *gcm-tile-info* 0) (= *gcm-zcull-info* 0))
+               (return-from gcm-init-body cell_gcm_error_failure))
+             (guest-fill *gcm-labels* gcm-label-area 0)
+             (gcm-initial-labels)
+             (guest-fill lv2-rsx-driver-info lv2-rsx-driver-info-size 0)
+             (guest-fill *gcm-offset-table* (* 2 (+ 3072 512)) #xFF)
+             (guest-fill *gcm-display-info* (* 8 (guest-sizeof cell-gcm-display-info)) 0)
+             (guest-fill *gcm-tile-info* (* 15 (guest-sizeof cell-gcm-tile-info)) 0)
+             (guest-fill *gcm-zcull-info* (* 8 (guest-sizeof cell-gcm-zcull-info)) 0)
+             ;; the RSX: its windows, the IO region at IO offset 0 (or the local command buffer),
+             ;; the FIFO at the first segment
+             (setf (rsx-io-base r) base (rsx-io-size r) io-size (rsx-control r) *gcm-control*
+                   (rsx-label-base r) *gcm-labels* (rsx-driver-info r) lv2-rsx-driver-info
+                   (rsx-flip-status r) cell_gcm_display_flip_status_done)
+             (if local
+                 ;; rsx-run reads the FIFO through rsx-io: map the local command buffer's 1 MiB pages
+                 ;; into rsx-io-map (without touching the guest offset table) so later main-memory
+                 ;; mappings skip them and the RSX still fetches FIFO words from local memory
+                 (let ((map-size (logand (+ cmd-size #xFFFFF) #xFFF00000)))
+                   (declare (type (unsigned-byte 32) map-size))
+                   (setq *gcm-local-fifo-map-size* map-size)
+                   (rsx-map-io r rsx-local-base 0 map-size))
+                 (gcm-map io-address 0 io-size))
+             (gcm-initial-registers)
+             (guest-set cell-gcm-control put *gcm-control* #x1000)
+             (guest-set cell-gcm-control get *gcm-control* #x1000)
+             (guest-set cell-gcm-control ref *gcm-control* #xFFFFFFFF)
+             ;; the default context: the first segment after the 4 KiB reserved at the start
+             (guest-set cell-gcm-context-data begin *gcm-context* (+ base #x1000))
+             (guest-set cell-gcm-context-data end *gcm-context* (- (+ base gcm-segment) 4))
+             (guest-set cell-gcm-context-data current *gcm-context* (+ base #x1000))
+             (guest-set cell-gcm-context-data callback *gcm-context*
+                        (hle-opd-address (hle-index "cellGcmSys" "cellGcmCallback")))
+             (mem-write 32 context *gcm-context*)
+             cell_ok)))))
+
 (defhle "cellGcmSys" "_cellGcmInitBody" ((context u32) (cmd-size u32) (io-size u32) (io-address u32))
   (gcm-trace "_cellGcmInitBody" context cmd-size io-size io-address)
-  (cond ((or (= context 0) (= io-address 0)) cell_gcm_error_failure)
-        ((or (/= (logand io-address #xFFFFF) 0) (/= (logand io-size #xFFFFF) 0) (< cmd-size gcm-segment))
-         cell_gcm_error_invalid_alignment)
-        ((> io-size (ash (gcm-io-pages) 20)) cell_gcm_error_invalid_value)
-        (t
-         (gcm-reset)
-         (let ((r *gcm-rsx*))
-           (setq *gcm-io-address* io-address *gcm-io-size* io-size
-                 *gcm-segments* (floor cmd-size gcm-segment)
-                 *gcm-context* (hle-alloc (guest-sizeof cell-gcm-context-data) 16)
-                 *gcm-context-pointer* context
-                 *gcm-control* lv2-rsx-control
-                 *gcm-labels* lv2-rsx-reports
-                 *gcm-offset-table* (hle-alloc (* 2 (+ 3072 512)) 16)
-                 *gcm-display-info* (hle-alloc (* 8 (guest-sizeof cell-gcm-display-info)) 16)
-                 *gcm-tile-info* (hle-alloc (* 15 (guest-sizeof cell-gcm-tile-info)) 16)
-                 *gcm-zcull-info* (hle-alloc (* 8 (guest-sizeof cell-gcm-zcull-info)) 16))
-           (when (or (= *gcm-context* 0) (= *gcm-control* 0) (= *gcm-labels* 0) (= *gcm-offset-table* 0)
-                     (= *gcm-display-info* 0) (= *gcm-tile-info* 0) (= *gcm-zcull-info* 0))
-             (return-from hle cell_gcm_error_failure))
-           (guest-fill *gcm-labels* gcm-label-area 0)
-           (gcm-initial-labels)
-           (guest-fill lv2-rsx-driver-info lv2-rsx-driver-info-size 0)
-           (guest-fill *gcm-offset-table* (* 2 (+ 3072 512)) #xFF)
-           (guest-fill *gcm-display-info* (* 8 (guest-sizeof cell-gcm-display-info)) 0)
-           (guest-fill *gcm-tile-info* (* 15 (guest-sizeof cell-gcm-tile-info)) 0)
-           (guest-fill *gcm-zcull-info* (* 8 (guest-sizeof cell-gcm-zcull-info)) 0)
-           ;; the RSX: its windows, the IO region at IO offset 0, the FIFO at the first segment
-           (setf (rsx-io-base r) io-address (rsx-io-size r) io-size (rsx-control r) *gcm-control*
-                 (rsx-label-base r) *gcm-labels* (rsx-driver-info r) lv2-rsx-driver-info (rsx-flip-status r) cell_gcm_display_flip_status_done)
-           (gcm-map io-address 0 io-size)
-           (gcm-initial-registers)
-           (guest-set cell-gcm-control put *gcm-control* #x1000)
-           (guest-set cell-gcm-control get *gcm-control* #x1000)
-           (guest-set cell-gcm-control ref *gcm-control* #xFFFFFFFF)
-           ;; the default context: the first segment after the 4 KiB reserved at the start
-           (guest-set cell-gcm-context-data begin *gcm-context* (+ io-address #x1000))
-           (guest-set cell-gcm-context-data end *gcm-context* (- (+ io-address gcm-segment) 4))
-           (guest-set cell-gcm-context-data current *gcm-context* (+ io-address #x1000))
-           (guest-set cell-gcm-context-data callback *gcm-context*
-                      (hle-opd-address (hle-index "cellGcmSys" "cellGcmCallback")))
-           (mem-write 32 context *gcm-context*)
-           cell_ok))))
+  (gcm-init-body context cmd-size io-size io-address 1))
+
+;; cellGcmSys 0xB70B4AD3 (RPCS3 cellGcmSys.cpp cellGcmInit2_xB70B4AD3 [RPCS3], facts only):
+;; same as _cellGcmInitBody, with IS-MAIN-MEMORY (0 puts the default command buffer in RSX local memory)
+(defhle "cellGcmSys" "cellGcmInit2_xB70B4AD3"
+    ((context u32) (cmd-size u32) (io-size u32) (io-address u32) (is-main-memory u32))
+  (:nid #xB70B4AD3)
+  (gcm-trace "cellGcmInit2_xB70B4AD3" context cmd-size io-size io-address is-main-memory)
+  (gcm-init-body context cmd-size io-size io-address is-main-memory))
 
 (defhle "cellGcmSys" "cellGcmGetConfiguration" ((config u32))
   (:returns void)
@@ -528,6 +570,19 @@
 (defhle "cellGcmSys" "cellGcmGetLabelAddress" ((index u8))
   (:returns u32)
   (+ *gcm-labels* (* 16 index)))
+
+;; notify data in IO page 241 (0x0F100000), 64 bytes per entry (RPCS3 cellGcmSys.cpp [RPCS3], facts only)
+(defhle "cellGcmSys" "cellGcmGetNotifyDataAddress" ((index u32))
+  (:returns u32)
+  (let ((entry (aref (rsx-io-map *gcm-rsx*) 241)))
+    (if (= entry #xFFFF)
+        0
+        (wrap 32 (+ (ash entry 20) (* index #x40))))))
+
+;; base address of the local report area (RPCS3 cellGcmSys.cpp _cellGcmFunc12 [RPCS3], facts only)
+(defhle "cellGcmSys" "_cellGcmFunc12" ()
+  (:returns u32)
+  (if (= *gcm-labels* 0) 0 (+ *gcm-labels* #x1400)))
 
 (defun gcm-report-address (index location)
   (declare (type (unsigned-byte 32) index location))
@@ -606,7 +661,10 @@
   (cond ((or (= size 0) (/= (logand ea #xFFFFF) 0) (/= (logand io #xFFFFF) 0) (/= (logand size #xFFFFF) 0))
          cell_gcm_error_failure)
         ((or (= *gcm-control* 0) (> (+ (ash io -20) (ash size -20)) (gcm-io-pages))) cell_gcm_error_failure)
-        (t (gcm-map ea io size) cell_ok)))
+        (t (when (and (= *gcm-fifo-local* 1) (< io *gcm-local-fifo-map-size*))
+             (lib:say 0 "gcm: IO mapping at " (hex io 8) " overlaps the local FIFO at 0"))
+           (gcm-map ea io size)
+           cell_ok)))
 
 (defhle "cellGcmSys" "cellGcmMapEaIoAddress" ((ea u32) (io u32) (size u32))
   (gcm-trace "cellGcmMapEaIoAddress" ea io size)
@@ -835,6 +893,11 @@
       (gcm-command context (gcm-method NV406E_SEMAPHORE_OFFSET) 2 #x10 0)
       (hle-retry cpu *gcm-control*)))
 
+(defhle "cellGcmSys" "cellGcmSetWaitFlipUnsafe" ((context u32))
+  (:returns void)
+  ;; caller guarantees 3 words of space at context->current
+  (gcm-command context (gcm-method NV406E_SEMAPHORE_OFFSET) 2 #x10 0))
+
 (defhle "cellGcmSys" "cellGcmSetUserCommand" ((context u32) (cause u32))
   (:returns void)
   (if (gcm-room-p context 2)
@@ -1010,8 +1073,11 @@
              " (1), which are not modelled; the IO space is " (udec (gcm-io-pages)) " MiB"))
   cell_ok)
 
+;; the firmware returns CELL_OK (RPCS3 cellGcmSys.cpp cellGcmTerminate [RPCS3], facts only)
+(defhle "cellGcmSys" "cellGcmTerminate" ()
+  cell_ok)
+
 (defhle-todo "cellGcmSys"
-  "cellGcmTerminate" "cellGcmGetNotifyDataAddress"
   "cellGcmDumpGraphicsError" "cellGcmSortRemapEaIoAddress" "cellGcmInitCursor"
   "cellGcmSetCursorPosition" "cellGcmSetCursorDisable" "cellGcmSetCursorEnable" "cellGcmUpdateCursor"
   "cellGcmSetCursorImageOffset")
