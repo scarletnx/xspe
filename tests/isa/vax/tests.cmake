@@ -5,6 +5,7 @@ set(vax_t ${CMAKE_CURRENT_LIST_DIR})
 
 # a program assembled by vax-assemble, run by every model: evaluated and lowered to C
 xspe_eval_test(vax_prog ${XSPE_CORE} ${XSPE_VAX} ${vax_t}/prog.lisp ${vax_t}/main.lisp)
+xspe_eval_test(vax_dec ${XSPE_CORE} ${XSPE_VAX} ${vax_t}/dec.lisp)
 xspe_lower_test(vax ${XSPE_CORE} ${XSPE_VAX} ${vax_t}/prog.lisp)
 
 # the committed src/isa/vax/gen against a fresh run of the generator

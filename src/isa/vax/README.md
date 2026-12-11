@@ -39,7 +39,7 @@ but vax780e, where it is a trap (the property `:float-errors`, `fpu.lisp`).
 | `queue.lisp` | INSQUE/REMQUE and the self-relative interlocked queues |
 | `sys.lisp` | HALT BPT NOP XFC, CHMx and REI, MTPR/MFPR, PROBE, LDPCTX/SVPCTX, MOVPSL, BISPSW/BICPSW |
 | `string.lisp` | the character string instructions and CRC: in LLE builds partial execution with PSL<FPD> and R0-R5, in HLE builds whole, each page translated before a byte moves |
-| `decimal.lisp` | the packed decimal arithmetic, moves, comparisons, conversions with longwords, ASHP |
+| `decimal.lisp` | the packed decimal arithmetic, moves, comparisons, conversions (CVTLP/CVTPL/CVTPS/CVTSP/CVTPT/CVTTP), ASHP, EDITPC |
 | `fpu.lisp` | the floating instructions on F, D, G and H, with core's DEC kit (`src/core/decflt.lisp`): the VAX's reserved operand, error and rounding rules |
 | `exc.lisp` | exception and interrupt delivery through the SCB, change mode, the emulation frame |
 | `exec.lisp` | the guest role: executor, decoder, fetch, step, run (`define-vax-cpu`) |
