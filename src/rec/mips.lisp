@@ -380,18 +380,48 @@
               (fn 'rec-acc-base bases 255) (fn 'rec-acc-off offs 0) (fn 'rec-acc-bits bits 0)
               (fn 'rec-acc-src srcs 255)))))
 
+  (defun mips-reg-jump-info (insn)
+    "for a jump taken always whose target is a GPR's low 32 bits as they are, (wrap 32 (:reg F)) (JR, JALR:
+     guest-mips.lisp, MIPS-JUMP-TARGET), and which writes nothing else but GPR links of static values: (:reg F
+     :links ((field-or-number . value) ...)); nil for any other instruction"
+    (let ((e (isel::mips-jump-target insn)))
+      (when (and (consp e) (eq (car e) 'wrap) (eql (second e) 32) (consp (third e)) (eq (car (third e)) :reg)
+                 (symbolp (second (third e))))
+        (let ((links nil) (ok t))
+          (labels ((reads-reg-p (x) (cond ((atom x) nil) ((eq (car x) :reg) t) (t (some #'reads-reg-p x)))))
+            (dolist (x (isel::mips-writes insn))
+              (let ((k (car x)) (v (cdr x)))
+                (cond ((member (isel::mips-place-name k) '("MIPS-JMP" "MIPS-NNPC") :test #'equal))
+                      ((and (consp k) (eq (car k) :effect)
+                            (member (symbol-name (second k)) '("MIPS-NPC" "MIPS-PC") :test #'string=)))
+                      ((and (consp k) (eq (car k) :reg) (not (reads-reg-p v))) (push (cons (second k) v) links))
+                      (t (setq ok nil))))))
+          (and ok (list :reg (second (third e)) :links links))))))
+
   (defun branch-defs (isa prefix key mask)
     "the branches a block holds (guest-mips.lisp, MIPS-BRANCH-INFO) of the
      model whose ISA is ISA, PREFIX's: P-BRANCH-KIND (0 none, 1 a condition
-     with a plan, 2 always; + 4 likely), P-BRANCH-COND (the condition's plan,
+     with a plan, 2 always; + 4 likely; + 8 the target a GPR's, a register
+     jump: MIPS-REG-JUMP-INFO, where the model's pc is 32 bits and its code
+     addresses do not wrap), P-BRANCH-COND (the condition's plan,
      into nnpc), P-BRANCH-TARGET (the target, from the branch's own address
      PC; cut to MASK where the model's code addresses wrap: the RSP's),
+     P-BRANCH-REG (a register jump's GPR, 255 for none),
      P-BRANCH-LINK-REG and P-BRANCH-LINK (a link's register, 255 for none,
      and its value)"
     (let* ((variants (isel:mips-rec-branch-variants key isa)) (decode (mips-decoder isa))
-           (defs nil) (kinds nil) (conds nil) (targets nil) (lregs nil) (lvals nil))
+           (pc64 (model-has-all (intern (symbol-name isa) :keyword) '(:pc64)))
+           (defs nil) (kinds nil) (conds nil) (targets nil) (lregs nil) (lvals nil) (bregs nil))
       (dolist (i (isa-insn-list isa))
-        (let ((info (mips-branch-info i)) (k (insn-index i)))
+        (let ((info (mips-branch-info i)) (k (insn-index i))
+              (rj (and (not pc64) (not mask) (mips-reg-jump-info i))))
+          (when (and rj (not info))
+            (push `(,k 10) kinds)
+            (push `(,k ,(mips-static-code (getf rj :reg) i)) bregs)
+            (dolist (l (getf rj :links))
+              (when (cdr (getf rj :links)) (error "~A: more than one link" (insn-name i)))
+              (push `(,k ,(mips-static-code (car l) i)) lregs)
+              (push `(,k ,(mips-static-code (cdr l) i)) lvals)))
           (when info
             (let* ((always (eq (getf info :cond) t))
                    (vs (second (assoc (insn-name i) variants)))
@@ -421,6 +451,9 @@
             (declare (type u32 npc) (ignorable npc))
             ,(let ((x `(case (,decode insn) ,@(nreverse targets) (t 0))))
                (if mask `(logand ,x ,mask) `(wrap 64 ,x)))))
+        (defun ,(mips-rec-name prefix "BRANCH-REG") (insn)
+          (declare (type u32 insn))
+          (case (,decode insn) ,@(nreverse bregs) (t 255)))
         (defun ,(mips-rec-name prefix "BRANCH-LINK-REG") (insn)
           (declare (type u32 insn))
           (case (,decode insn) ,@(nreverse lregs) (t 255)))
@@ -642,7 +675,7 @@
   "after the first pass: the plan of the block's call, when it has one and the fold knows its size"
   (setq *rec-call-plan* 0 *rec-call-n* 0)
   (when (and (= *rec-cnt-state* 2) (= *rec-cnt-slot-native* 1) (= (rec-branch-link-reg *rec-cnt-br-insn*) 31)
-             (= (logand (rec-branch-kind *rec-cnt-br-insn*) 3) 2))
+             (= (logand (rec-branch-kind *rec-cnt-br-insn*) 11) 2))
     (let* ((target (wrap 32 (rec-branch-target *rec-cnt-br-insn* *rec-cnt-br-pc*)))
            (plan (rec-call-site-plan target)))
       (declare (type u32 target) (type u64 plan))
@@ -837,6 +870,8 @@
 (defparameter *rec-br-slot* 0 "1: the block's delay slot is native")
 (defparameter *rec-br-pc* 0 "the block's branch's address")
 (defparameter *rec-br-target* 0 "its target")
+(declaim (type u8 *rec-br-reg*))
+(defparameter *rec-br-reg* 0 "1: the block's branch is a register jump: its target, not its condition, in nnpc")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mips-rec-context (map mask)
@@ -878,7 +913,7 @@
            (cut (form) (if mask `(logand ,form ,mask) `(wrap 32 ,form))))
       (let ((branches (intern (format nil "*~A-BRANCHES*" (symbol-name prefix)) :rec))
             (slots (intern (format nil "*~A-SLOTS-NATIVE*" (symbol-name prefix)) :rec))
-            (kind (n "BRANCH-KIND")) (bcond (n "BRANCH-COND")) (target (n "BRANCH-TARGET"))
+            (kind (n "BRANCH-KIND")) (bcond (n "BRANCH-COND")) (target (n "BRANCH-TARGET")) (breg (n "BRANCH-REG"))
             (link-reg (n "BRANCH-LINK-REG")) (link (n "BRANCH-LINK")) (native (n "NATIVE"))
             (next (n "BRANCH-NEXT")) (link-out (n "BRANCH-LINK-OUT")) (emit-branch (n "EMIT-BRANCH"))
             (land (lambda (prev) (and cpu `((rec-land ,prev insn))))))
@@ -890,7 +925,7 @@
            (defun ,(n "BLOCK-BEGIN") (key)
              (declare (type u64 key) (ignore key))
              ,@(mips-rec-context map mask)
-             (setq *rec-br* 0 *rec-br-slot* 0 *rec-ld* 0 *rec-load-mask* 0)
+             (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-ld* 0 *rec-load-mask* 0)
              ,@(when cpu '((rec-stack-begin)))
              ;; the fold (DEFINE-MIPS-FOLD) and the call's record start again (the first pass's)
              ,@(when cpu '((setq *rec-kn* 1 *rec-cnt-state* 0 *rec-cnt-slot-native* 0 *rec-sys-state* 0)))
@@ -904,6 +939,9 @@
                   "is INSN at AT a branch a block holds with its slot")
              (declare (type u64 at) (type u32 insn) (ignorable at))
              (and (/= (,kind insn) 0)
+                  ,@(when alx
+                      ;; the Allegrex's taken branch leaves slota its target, a static one here (BLOCK-END-PC)
+                      `((= (logand (,kind insn) 8) 0)))
                   ;; its condition's plan holds under the fields (a guard of every variant fails: no plan)
                   (or (= (logand (,kind insn) 3) 2) (,bcond insn nil))
                   ,(if pc64
@@ -922,7 +960,9 @@
                    (rec-syscall-before insn (wrap 32 *rec-insn-pc*))
                    (,(n "FOLD") insn)
                    (rec-syscall-after)))
-             (let ((native (cond ((/= (,kind insn) 0) (,bcond insn nil) (rec-need-temps 1) t)
+             (let ((native (cond ((/= (,kind insn) 0)
+                                  (if (/= (logand (,kind insn) 8) 0) (rec-count (,breg insn)) (,bcond insn nil))
+                                  (rec-need-temps 1) t)
                                  ;; the value's plans counted too: the temporaries they hold decide the registers
                                  ;; the block saves
                                  ((,access-p insn) (,count-access insn) t)
@@ -932,13 +972,15 @@
 
            (defun ,next (r)
              "host register R (a scratch one) = the pc after the slot: the condition
-              in nnpc selects the target or the address past the slot, branch-free"
+              in nnpc selects the target or the address past the slot, branch-free;
+              a register jump's target is in nnpc itself"
              (declare (type u8 r))
              (let ((past ,(cut '(+ *rec-br-pc* 8))))
                (rec-x86-ctx (rec-form mov.r32.r/m32) r (rec-nnpc-off))
-               (rec-x86 (rec-form neg.r/m32) 0 r 0 0)
-               (rec-x86 (rec-form and.r/m32.imm32) 0 r 0 (wrap 32 (- *rec-br-target* past)))
-               (rec-x86 (rec-form add.r/m32.imm32) 0 r 0 past))
+               (when (= *rec-br-reg* 0)
+                 (rec-x86 (rec-form neg.r/m32) 0 r 0 0)
+                 (rec-x86 (rec-form and.r/m32.imm32) 0 r 0 (wrap 32 (- *rec-br-target* past)))
+                 (rec-x86 (rec-form add.r/m32.imm32) 0 r 0 past)))
              nil)
 
            (defun ,link-out (insn pc)
@@ -964,12 +1006,18 @@
              (declare (type u64 at) (type u32 i insn) (type u8 prev) (ignorable prev))
              (let ((kind (,kind insn)))
                (setq ,branches (+ ,branches 1))
-               (setq *rec-br* 1 *rec-br-pc* (wrap 32 at) *rec-br-target* (wrap 32 (,target insn (wrap 32 at))))
-               (if (= (logand kind 3) 2)
-                   ;; a jump: taken; a call with its plan (REC-CALL-DECIDE): not, the plan in its place
-                   (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) (rec-nnpc-off)
-                                    ,(if cpu '(if (= *rec-call-plan* 0) 1 0) 1))
-                   (,bcond insn t))
+               (setq *rec-br* 1 *rec-br-pc* (wrap 32 at) *rec-br-target* (wrap 32 (,target insn (wrap 32 at)))
+                     *rec-br-reg* (if (/= (logand kind 8) 0) 1 0))
+               (cond ((= *rec-br-reg* 1)
+                      ;; a register jump: its target, the GPR's low 32 bits as the branch reads them (before
+                      ;; its link and a value in flight land), in nnpc
+                      (rec-begin-insn)
+                      (rec-x86-ctx (rec-form mov.r/m32.r32) (rec-gpr-in (,breg insn)) (rec-nnpc-off)))
+                     ((= (logand kind 3) 2)
+                      ;; a jump: taken; a call with its plan (REC-CALL-DECIDE): not, the plan in its place
+                      (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) (rec-nnpc-off)
+                                       ,(if cpu '(if (= *rec-call-plan* 0) 1 0) 1)))
+                     (t (,bcond insn t)))
                (,link-out insn (wrap 32 at))
                ,@(funcall land 'prev)
                (when (/= (logand kind 4) 0)
@@ -1007,7 +1055,9 @@
                               ;; condition, bd 1 (with a load delay, bt the condition; the
                               ;; Allegrex's and the R5900's bd the condition, the Allegrex's slotk
                               ;; not 0 when taken)
-                              (rec-x86-ctx (rec-form mov.r32.r/m32) 1 (rec-nnpc-off))
+                              (if (= *rec-br-reg* 1)
+                                  (rec-x86 (rec-form mov.r32.imm32) 0 1 0 1)
+                                  (rec-x86-ctx (rec-form mov.r32.r/m32) 1 (rec-nnpc-off)))
                               (rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::jmp))
                               ,@(when delay
                                   '((rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::bt))))
@@ -1598,7 +1648,7 @@
      (let ((p (rec-phys pc)))
        (if (and (/= p #xFFFFFFFF) (< (+ p 4) ,ram-bytes) (= (isa.mips::mips-bus-read32 (+ p 4)) 0))
            (let* ((w (isa.mips::mips-bus-read32 p)) (kind (rec-branch-kind w)))
-             (if (and (/= kind 0) (= (rec-branch-target w (wrap 32 pc)) (wrap 64 (sext 32 pc))))
+             (if (and (/= kind 0) (= (logand kind 8) 0) (= (rec-branch-target w (wrap 32 pc)) (wrap 64 (sext 32 pc))))
                  (if (= (logand kind 3) 2) 1 2)
                  0))
            0))))

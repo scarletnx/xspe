@@ -36,4 +36,6 @@ multimedia prog 6: state DD0912E8BF99D862, pc 00900000, ran 6000, exc 0: same, e
 multimedia prog 7: state D913ED7FA2BD14EB, pc 00900000, ran 6000, exc 0: same, entered 12 times, 6 through links
 instructions that write nothing: state 16331067C0BBDEE7, pc 00905000, ran 6000, exc 0: same, entered 7 times, 6 through links
   their interpreter calls 0
-blocks 3112; instructions native 22199, interpreted 1138 (through the step that decodes 0), interpreter calls run 35225; branches 3112 (native slots 2886), lines dropped 1487, cells emptied for a dropped block 1452
+register jumps: state 7D0064E6D3D2B88B, pc 00905148, ran 6000, exc 0: same, entered 410 times, 401 through links
+a register jump to a misaligned address: state 0DA8E27C039F98CF, pc 00905203, ran 5, exc 5: same, entered 1 times, 0 through links
+blocks 3121; instructions native 22228, interpreted 1139 (through the step that decodes 0), interpreter calls run 35625; branches 3121 (native slots 2894), lines dropped 1487, cells emptied for a dropped block 1452

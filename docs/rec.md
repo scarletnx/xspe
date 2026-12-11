@@ -1051,6 +1051,7 @@ for instruction, its time included.
 |---|---|
 | the pair: a guest register (32 bits) in a host register's low half, read as `(wrap 32 (:reg f))` (an alias may hold anything above, the state's slot keeps it zero-extended and the map loads and stores its low word: `:gpr-bits 32`); a result zero-extended | `src/isel/mipsx86.lisp` (`r3000a-x86-view`), `src/rec/mipsx86m.lisp` |
 | branches as the VR4300's: the condition into nnpc, the target from the branch's own pc; a delay slot the interpreter runs gets bd 1 and Cause.BT (`bt`) the condition | `mips-branch-info`, `rec-emit-branch`, `rec-emit-one` |
+| register jumps (JR, JALR) as a jump taken always with its delay slot: the target, the register's low 32 bits as the jump reads them (before its link and a value in flight land), into nnpc; the block's normal end goes on through its cell, whose test of the pc makes it a one-entry cache of the target for each jump | `mips-reg-jump-info`, `rec-emit-branch`, `rec-branch-next` |
 | the load delay: a load's value goes into flight (`ldv` and `ldr`, as the R3000A's load writes them); after the next instruction, native, the block lands it unless that instruction wrote the register (`rec-writes-gpr`, the step's own reading of what an instruction writes); an interpreted next one lands it itself. MFC0 and MFC2 put values in flight too | `rec-land`, `rec-inflight-rt`, `*rec-ld*` |
 | loads from RAM: the address a plan, then the test that it is RAM (below C0000000h, the physical address below 800000h: any mirror), aligned (its address error proved to be that test: `mips-rec-load-align-proof`); a load from guest memory at the address AND 1FFFFFh, the host's byte order; the scratchpad and the rest through the interpreter | `mips-load-info`, `rec-emit-load`, ps1.lisp's `rec-mem-read` |
 | a device's access (a port, the ROM, an expansion region, KSEG2) leaves the block before the instruction; the loop steps it | `rec-io-p`, `*rec-unrun*` |
@@ -1069,9 +1070,9 @@ covered: SRAV. The emitters take the 20 without an overflow trap, and the
 (`mips-r0-noop`, as the VR4300's: NOP is native). Also proved: the 8 branch conditions (J and JAL
 need none) and 5 loads (LB LBU LH LHU LW: the address, the value in
 flight and the address error). Natively, 35 of the 58 instructions of the
-CPU; stores but those through `sp` (above), LWL and LWR, JR and JALR
-(outside a block), SYSCALL and BREAK, the multiplier, COP0 and the GTE call
-the interpreter.
+CPU; stores but those through `sp` (above), LWL and LWR, SYSCALL and BREAK,
+the multiplier, COP0 and the GTE call the interpreter. JR and JALR end a
+block with their delay slot (the table above).
 
 **Tests.** `rec_r3000a_ps1` (a PS1 build): random programs of 48
 instructions (the covered ones, loads from RAM and the scratchpad, I_STAT,
@@ -1251,6 +1252,7 @@ interpreted one instruction for instruction.
 | the pair: the VR4300's terms, a GPR's low 64 bits a host register; the high 64 (`gprhi`) are never held in a host register: a plan reads and writes them in the state, `(:rf gprhi f)` (`rec-file-off`); a native SQ reads them from the state (`rec-store-high`) and a native LQ writes them there (`rec-load-high`, the 128-bit read's high half: `mips-load-info`'s `:high`) | `src/isel/mipsx86.lisp` (`define-mips-rec-host :x86 :r5900`), `src/rec/mipsx86m.lisp` |
 | a multimedia instruction whose result is a whole 128-bit GPR (`mips-guest-wide`: it writes the GPR and gprhi's register of the same field, and reads GPRs and gprhi alone): one write of the 128-bit register of the `:join` view `gprq` (`defregs`: gpr below gprhi; `join-view-write`, `join-view-fold` in `guest.lisp`), its operands that view's registers, `(:rf gprq r)`, as the PPU's VMX registers `(:rf vr r)` are: the tiles cover the lane map as one SSE form (VPADDW, VPMAXSW, VPSRLW ...), and the recompiler reads and writes the view through its parts (`gen-join`; `rec-vjoin-in`: VMOVQ from the GPR, VPINSRQ of gprhi's half; `rec-vjoin-out`: VMOVQ, VPEXTRQ). A proof reads the view as its parts (`join-view-unfold`) | `guest.lisp`, `guest-mips.lisp`, `mipsx86.lisp`, `src/rec/gen.lisp`, `src/rec/vec.lisp` |
 | branches as the VR4300's; a delay slot the interpreter runs gets bd the condition (the step leaves bd jmp: `rec-mips-bd-jmp-if`) | `rec-emit-one` |
+| register jumps (JR, JALR) as the R3000A's (above): a block holds them with their delay slot, the target in nnpc, and its end goes on through its cell when the target is the block the cell names | `mips-reg-jump-info`, `rec-emit-branch` |
 | loads (LQ too) from RAM: the address a plan, aligned, through the segments 00000000h and 20000000h (bits 31, 30 and 28 clear: any of RAM's mirrors there), a load from guest memory at the address AND 1FFFFFFh; the scratchpad (70000000h, 16 KiB, held in guest memory at that address) natively too, by the `(:window B S)` step; the registers and the other segments through the interpreter in the block. Stores (SB, SH, SW, SD, SQ: their address and value plans, `isel_r5900x86`) natively where a load reads, by the same steps in `define-rec-ram-write`, aligned: to the scratchpad by the window step (no block runs from it, so a store there changes no code), to RAM after the `(:code :sys.ps2)` step tests its 256-byte code line (a line a block holds code of goes through the interpreter, whose store drops the blocks); a store elsewhere through the interpreter in the block | `mips-load-info`, ps2.lisp's `rec-mem-read` |
 | an interpreted instruction: its own entry (`rec_step_<index>`), its word decoded when the block was made, around the instruction's function as the step runs it, so no fetch and no decoding switch at run time (the whole step only for a word no instruction decodes); a long game run (about 1.6 G interpreter calls) took 8.5% less time than with the whole step | `define-mips-rec-steps` (`mips.lisp`), `rec-step-body` |
 | a block starts from RAM through 00000000h or kseg0, outside a delay slot, with no VU0 program waiting (VCALLMS: the next read of the bus runs it); an interpreted instruction that starts one leaves the block | `rec-phys`, `rec-may-run-p`, `rec-step` |
@@ -1274,8 +1276,7 @@ emitters take the 32 without an overflow trap, and those that cannot trap
 take no code in their forms to r0 (`mips-r0-noop`). Also proved: the 16
 branch conditions (likely ones and those that link; J and JAL need none;
 BC1FL and BC1TL not covered) and 7 loads (LB LBU LH LHU LW LWU LD: the
-address, the value and the address error). LWL LWR LDL LDR, JR and JALR (outside a
-block), SYSCALL and BREAK, the multipliers, the other multimedia instructions,
+address, the value and the address error). LWL LWR LDL LDR, SYSCALL and BREAK, the multipliers, the other multimedia instructions,
 the FPU, COP0 and VU0's macro mode call the interpreter.
 
 **Tests.** `rec_r5900_ps2` (a PS2 build): random programs of 48
@@ -1559,7 +1560,7 @@ code has no per-console case.
 Status (sce-hooks): the decision and its counts are in place on the PS1 (`rec: ... syscall-like sites: N bound
 statically, M dispatched`; Vib-Ribbon (Europe), 3000 frames with tests/sys/ps1/game.pad: 55 sites, all 55 bound
 statically, none dispatched, the run's frames, draws, pixels and 451710 BIOS calls the same as before the BIOS's
-declarations). A block that ends before a register jump it does not hold (JR runs in the interpreter) has the
+declarations). A block that ends before a register jump it does not hold (one whose slot it cannot hold) has the
 jump and its slot folded after it, as they run next. The bound call's host code (a jump to the hook's own entry, guarded on the
 program-patchable table entry still being the HLE's, and the dispatch's dead register writes dropped: t2's
 target and t1's selector are caller-saved under o32, so nothing past the call reads them) is next
