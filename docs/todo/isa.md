@@ -75,12 +75,11 @@ SYSTEM"; the Cyber 18 runs core images with its teletypewriter.
 
 ## Open GitHub issues
 
-- [#40](https://github.com/scarletnx/xspe/issues/40) — ppc: a differential test of the PowerPC against QEMU, evaluated and lowered
-- [#170](https://github.com/scarletnx/xspe/issues/170) — isa/mips: does the R5900's rsqrt.s update O and U on a console?
+- [#40](https://github.com/scarletnx/xspe/issues/40) — ppc: a differential test of the PowerPC against QEMU, evaluated and lowered (`src/isa/ppc`, `src/isa/ppc/`, `src/isa/spu`)
+- [#170](https://github.com/scarletnx/xspe/issues/170) — isa/mips: does the R5900's rsqrt.s update O and U on a console? (`src/isa/mips/fpu.lisp`, `tests/isa/mips/rsqflag.lisp`)
 - [#414](https://github.com/scarletnx/xspe/issues/414) — isa/mips: the R5900's DIV.S, SQRT.S and RSQRT.S last place: two models fit the suite
 - [#453](https://github.com/scarletnx/xspe/issues/453) — isa/gx: what GX still lacks (lighting, clipping, lines and points, fog, indirect texturing)
 - [#458](https://github.com/scarletnx/xspe/issues/458) — isa/mips: the VUs still use eefloat's exact product, not the R5900's Booth multiplier
-- [#525](https://github.com/scarletnx/xspe/issues/525) — isa/wasm: describe WebAssembly binary bytecode as a bidirectional CPU ISA
-- [#549](https://github.com/scarletnx/xspe/issues/549) — isa/gcn: three generated semantics look wrong (alignbit/alignbyte, s_cmpk_*_u32, v_bfe_i32 past 32 bits)
-- [#961](https://github.com/scarletnx/xspe/issues/961) — x86_enc, x86_semall, x86_vec, x86_cost and x86_costgeneric fail on main
-
+- [#525](https://github.com/scarletnx/xspe/issues/525) — isa/wasm: describe WebAssembly binary bytecode as a bidirectional CPU ISA (`docs/isa.md`, `docs/norm.md`, `README.md`)
+- [#549](https://github.com/scarletnx/xspe/issues/549) — isa/gcn: three generated semantics look wrong (alignbit/alignbyte, s_cmpk_*_u32, v_bfe_i32 past 32 bits) (`tools/gcngen`)
+- [#961](https://github.com/scarletnx/xspe/issues/961) — x86_enc, x86_semall, x86_vec, x86_cost and x86_costgeneric fail on main (`tests/isa/x86/enc.lisp`)

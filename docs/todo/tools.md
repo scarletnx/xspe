@@ -54,22 +54,22 @@ See also [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https:/
 ## Open GitHub issues
 
 - [#214](https://github.com/scarletnx/xspe/issues/214) — Long term: xspe's own C compiler, building the generated kit
-- [#218](https://github.com/scarletnx/xspe/issues/218) — ctil: lower byte loops over guest memory to the host's memcpy, memmove, memset, memcmp and memchr
+- [#218](https://github.com/scarletnx/xspe/issues/218) — ctil: lower byte loops over guest memory to the host's memcpy, memmove, memset, memcmp and memchr (`src/sys/horizon/nn/libc.lisp`, `src/sys/horizon/nn/libcstr.lisp`)
 - [#234](https://github.com/scarletnx/xspe/issues/234) — claude_ste100 fails on main
-- [#241](https://github.com/scarletnx/xspe/issues/241) — docs_check (docs/texfmt.md's index) and present_picagpu fail on main
+- [#241](https://github.com/scarletnx/xspe/issues/241) — docs_check (docs/texfmt.md's index) and present_picagpu fail on main (`docs/texfmt.md`)
 - [#547](https://github.com/scarletnx/xspe/issues/547) — cmake: a machine's fixed CPU list (XSPE_M6502_MODELS, XSPE_MIPS_MODELS) ignores a given -D and the cache shows another CPU
-- [#562](https://github.com/scarletnx/xspe/issues/562) — ctil: emit the sad paths (traps, exceptions, rare write-backs) out of line on its own
-- [#587](https://github.com/scarletnx/xspe/issues/587) — tests: lower_sched_weak's output depends on the host threads' timing (one source of three under load)
+- [#562](https://github.com/scarletnx/xspe/issues/562) — ctil: emit the sad paths (traps, exceptions, rare write-backs) out of line on its own (`tools/ctil/src/lower.c`)
+- [#587](https://github.com/scarletnx/xspe/issues/587) — tests: lower_sched_weak's output depends on the host threads' timing (one source of three under load) (`tests/sched/hostweak.lisp`)
 - [#747](https://github.com/scarletnx/xspe/issues/747) — ctil: 64% of a run's allocations are 8 bytes or less, against its data-oriented design
-- [#773](https://github.com/scarletnx/xspe/issues/773) — rec_spuenc: ctil hits access violation (0xC0000005) on main (Windows 11 / AVX-512)
-- [#846](https://github.com/scarletnx/xspe/issues/846) — ctil: a worker of rec_a64_x86's a64 plan search died with signal 11 once
-- [#851](https://github.com/scarletnx/xspe/issues/851) — cbcaot: what the ahead-of-time path does not do yet
-- [#867](https://github.com/scarletnx/xspe/issues/867) — ctil: a DEFUN over another file's macro (or a DEFMACRO over its function) is still taken silently
-- [#872](https://github.com/scarletnx/xspe/issues/872) — tools/ci: affected-tests.py gives no list for a range that adds a machine
+- [#773](https://github.com/scarletnx/xspe/issues/773) — rec_spuenc: ctil hits access violation (0xC0000005) on main (Windows 11 / AVX-512) (`tests/rec/spuenc.lisp`)
+- [#846](https://github.com/scarletnx/xspe/issues/846) — ctil: a worker of rec_a64_x86's a64 plan search died with signal 11 once (`src/core/worker.lisp:94`)
+- [#851](https://github.com/scarletnx/xspe/issues/851) — cbcaot: what the ahead-of-time path does not do yet (`tools/cbcaot`)
+- [#867](https://github.com/scarletnx/xspe/issues/867) — ctil: a DEFUN over another file's macro (or a DEFMACRO over its function) is still taken silently (`tests/isa/adreno/ir3.lisp:75`, `tools/ctil/lisp/prelude.lisp:1318`, `tests/eval`)
+- [#872](https://github.com/scarletnx/xspe/issues/872) — tools/ci: affected-tests.py gives no list for a range that adds a machine (`tools/ci`, `tools/ci/affected-tests.py`, `src/sys/flash`)
+- [#877](https://github.com/scarletnx/xspe/issues/877) — docs/processors.md: md, nes, cbc and q35 have no rows (`docs/processors.md`, `src/sys`, `src/isa`)
 - [#963](https://github.com/scarletnx/xspe/issues/963) — cbcaot, xcc: copies between registers, 27% of a twin's hot cycles
 - [#964](https://github.com/scarletnx/xspe/issues/964) — cbcaot: cbc registers through the state past a frame's five aliases, 22% of a twin's hot cycles
 - [#965](https://github.com/scarletnx/xspe/issues/965) — cbcaot, xcc: a compare made into 0 or 1, then branched on, 14% of a twin's hot cycles
 - [#966](https://github.com/scarletnx/xspe/issues/966) — cbcaot: calls and returns leave the function's frame, 11% of a twin's hot cycles
-- [#967](https://github.com/scarletnx/xspe/issues/967) — xcc builds ctil: what ctil's C still needs of xcc and its library (#214)
-- [#980](https://github.com/scarletnx/xspe/issues/980) — docs_check and kit_help_docs fail on main 611bd9489
-
+- [#967](https://github.com/scarletnx/xspe/issues/967) — xcc builds ctil: what ctil's C still needs of xcc and its library (#214) (`tools/ctil/src`, `tools/xcc/libc`, `tests/xcc`)
+- [#980](https://github.com/scarletnx/xspe/issues/980) — docs_check and kit_help_docs fail on main 611bd9489 (`tools/xcc`, `tests/xcc`, `tools/ctil/resolute/unix/unix.c:4340`)

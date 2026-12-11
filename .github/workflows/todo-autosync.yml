@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# todo-autosync: bidirectional docs/todo/ <-> issues auto-sync in a dedicated stacked/follow-up PR.
+#
+# Runs only on daily schedule, manual workflow_dispatch (with optional target_branch to stack onto a PR branch),
+# and pushes to main that touch docs/todo/** -- never on pull_request CI, so unrelated PRs stay fast and unblocked.
+#
+# Works on both GitHub Actions and Forgejo Actions (git.scarletnx.dev): todo-sync.py auto-detects the forge from
+# FORGE_URL / GITHUB_SERVER_URL, creates missing issues for unlinked bold todo tasks (--create-issues), syncs
+# docs/todo/<area>.md and docs/todo/archive.md (--sync), and opens or updates a sync PR (--ensure-pr).
+name: todo-autosync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/todo.md'
+      - 'docs/todo/**'
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: 'Base branch to sync against (default: main; pass a PR branch for a stacked sync PR)'
+        required: false
+        default: 'main'
+        type: string
+      create_issues:
+        description: 'Create new forge issues for unlinked bold task items in docs/todo/<area>.md'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: todo-autosync-${{ inputs.target_branch || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  autosync:
+    name: Sync docs/todo and issues
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Resolve target and sync branch names
+        id: branch
+        run: |
+          target="${{ inputs.target_branch || 'main' }}"
+          if [ "$target" = "main" ]; then
+            sync_branch="chore/todo-sync"
+          else
+            safe=$(printf '%s' "$target" | tr '/:@ ' '----' | tr -cd 'A-Za-z0-9._-')
+            sync_branch="chore/todo-sync-${safe}"
+          fi
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "sync_branch=$sync_branch" >> "$GITHUB_OUTPUT"
+
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.branch.outputs.target }}
+          token: ${{ github.token }}
+
+      - name: Run todo-sync (--create-issues and --sync)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FORGEJO_TOKEN: ${{ github.token }}
+          FORGE_URL: ${{ github.server_url }}
+        run: |
+          flags="--sync"
+          if [ "${{ inputs.create_issues }}" != "false" ]; then
+            flags="--create-issues --sync"
+          fi
+          python3 tools/ci/todo-sync.py --repo "${{ github.repository }}" $flags --check-links --report --strict-links > todo-sync-report.md
+          cat todo-sync-report.md
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat todo-sync-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit, push and open/update stacked sync PR if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FORGEJO_TOKEN: ${{ github.token }}
+          FORGE_URL: ${{ github.server_url }}
+        run: |
+          if [ -z "$(git status --porcelain docs/todo.md docs/todo)" ]; then
+            echo "docs/todo is already in sync; no PR needed."
+            exit 0
+          fi
+
+          sync_branch="${{ steps.branch.outputs.sync_branch }}"
+          target="${{ steps.branch.outputs.target }}"
+
+          git checkout -B "$sync_branch"
+          git add docs/todo.md docs/todo
+          git -c user.name="xspe-sync-bot" -c user.email="sync-bot@reden-emu.dev" -c commit.gpgsign=false \
+            commit -s -m "docs/todo: sync todo pages and archive with issues"
+          git fetch origin "${sync_branch}" 2>/dev/null || true
+          git push --force-with-lease origin "HEAD:refs/heads/${sync_branch}"
+
+          cat << 'EOF' > pr-body.md
+          Automated bidirectional sync of `docs/todo/` and issues run by `.github/workflows/todo-autosync.yml` (`tools/ci/todo-sync.py`).
+
+          - Active open issues synced into `docs/todo/{isa,isel,gpu,host,sys,tools}.md` with verified in-tree `file[:line]` references.
+          - Closed and not-planned issues moved into one-line summaries in `docs/todo/archive.md`.
+          - Any newly created issues linked back into their originating todo items.
+
+          EOF
+          cat todo-sync-report.md >> pr-body.md
+
+          python3 tools/ci/todo-sync.py \
+            --repo "${{ github.repository }}" \
+            --ensure-pr \
+            --pr-head "$sync_branch" \
+            --pr-base "$target" \
+            --pr-title "docs/todo: sync todo pages and archive with issues" \
+            --pr-body-file pr-body.md

@@ -510,13 +510,13 @@ boots to the UEFI shell, q35_long64 and q35_pm86 pass.
 
 ## Open GitHub issues
 
-- [#50](https://github.com/scarletnx/xspe/issues/50) — lv2: cellJpgDec (through FFmpeg's mjpeg), and gethostbyname/inet_pton for sys_net
+- [#50](https://github.com/scarletnx/xspe/issues/50) — lv2: cellJpgDec (through FFmpeg's mjpeg), and gethostbyname/inet_pton for sys_net (`src/lib`)
 - [#60](https://github.com/scarletnx/xspe/issues/60) — lv2: sys_net's socket calls are unknown NIDs that answer 0
-- [#105](https://github.com/scarletnx/xspe/issues/105) — ps2: the debug console drops the character that follows a full 255-character line
-- [#156](https://github.com/scarletnx/xspe/issues/156) — sys/horizon: the long file names of a game in a save, mapped for an 8.3 host
+- [#105](https://github.com/scarletnx/xspe/issues/105) — ps2: the debug console drops the character that follows a full 255-character line (`src/sys/ps2/io.lisp`)
+- [#156](https://github.com/scarletnx/xspe/issues/156) — sys/horizon: the long file names of a game in a save, mapped for an 8.3 host (`src/sys/horizon/fs/files.lisp`)
 - [#196](https://github.com/scarletnx/xspe/issues/196) — ps3: a disc game's boot to its first menu (game-e956814f)
 - [#201](https://github.com/scarletnx/xspe/issues/201) — ps3: a game's audio breaks in the kit's own output (clicks and gaps)
-- [#208](https://github.com/scarletnx/xspe/issues/208) — ps3: a disc game's boot to its first menu (game-d4b22901)
+- [#208](https://github.com/scarletnx/xspe/issues/208) — ps3: a disc game's boot to its first menu (game-d4b22901) (`src/isa/spu`)
 - [#299](https://github.com/scarletnx/xspe/issues/299) — vu: a VU1 path wants a MAC other than 4 cycles back (a racing game's depth quad)
 - [#387](https://github.com/scarletnx/xspe/issues/387) — ps2: five ps2autotests programs print what the console did not (cop0 performance, fpu branchdelay, muldiv, sqrt, vu0 transfer)
 - [#389](https://github.com/scarletnx/xspe/issues/389) — ps3: Amberlith's libc and socket families fail five cases in the kit (snprintf's INF and nan, sin and cos at 24 and 25 ulp, loopback sockets)
@@ -525,20 +525,19 @@ boots to the UEFI shell, q35_long64 and q35_pm86 pass.
 - [#449](https://github.com/scarletnx/xspe/issues/449) — sys/gb: mooneye's PPU timings, oam_bug and dmg_sound's wave RAM
 - [#450](https://github.com/scarletnx/xspe/issues/450) — sys/ps1: a game aborts (SIGABRT) when its window is closed, and KIT_PAD_LIVE's close does nothing in --headless
 - [#451](https://github.com/scarletnx/xspe/issues/451) — ps1: two R3000A timings only a console can give (the write queue's drain, whether loads block)
-- [#452](https://github.com/scarletnx/xspe/issues/452) — ps1 cdrom: three games stop at --cd-read-speed 4 and above
+- [#452](https://github.com/scarletnx/xspe/issues/452) — ps1 cdrom: three games stop at --cd-read-speed 4 and above (`docs/run.md`)
 - [#454](https://github.com/scarletnx/xspe/issues/454) — sys/gc: the next GameCube pieces (the DSP, discs, ppcx86 for Gekko), then Wii and Wii U
 - [#455](https://github.com/scarletnx/xspe/issues/455) — sys/psp: the cpu cases pspautotests still fails (kernel mode, the data cache, the VFPU's prefix replay, the MTVC to BVT latency)
 - [#456](https://github.com/scarletnx/xspe/issues/456) — sys/nds: Amberlith's memory card case needs a FAT image behind DLDI
 - [#459](https://github.com/scarletnx/xspe/issues/459) — ps2: FILEIO's 2200 protocol for mc0:/mc1: paths
-- [#563](https://github.com/scarletnx/xspe/issues/563) — sys/flash, isa/avm1, isa/avm2: Flash Player support (SWF, AVM1, AVM2) and remaining gaps
-- [#564](https://github.com/scarletnx/xspe/issues/564) — ps3: --control's shot never writes (no presenter is open) while the PS3's presenter shows frames
+- [#563](https://github.com/scarletnx/xspe/issues/563) — sys/flash, isa/avm1, isa/avm2: Flash Player support (SWF, AVM1, AVM2) and remaining gaps (`src/lib/swf.lisp`, `src/lib/abc.lisp`, `src/lib/inflate.lisp`)
+- [#564](https://github.com/scarletnx/xspe/issues/564) — ps3: --control's shot never writes (no presenter is open) while the PS3's presenter shows frames (`src/run/machine.lisp`, `src/sys/ps3/present.lisp`)
 - [#580](https://github.com/scarletnx/xspe/issues/580) — gx: #503's MEM1 page check costs 16 host instructions per guest instruction; the local cuts
 - [#653](https://github.com/scarletnx/xspe/issues/653) — n64: the RDP on its own unit, kept for games whose CPU writes big RDP lists
 - [#742](https://github.com/scarletnx/xspe/issues/742) — sys/ps2: SIF-DELIVER reads past a 16-word packet slot (trap at iop.lisp:114 on a game's boot)
 - [#799](https://github.com/scarletnx/xspe/issues/799) — xspe: what stops our games
 - [#843](https://github.com/scarletnx/xspe/issues/843) — ps4: 11 of Amberlith's reference cases fail on the x86 guest
-- [#950](https://github.com/scarletnx/xspe/issues/950) — mii: the Mii's picture (a user's bust), for a menu that shows users
-- [#982](https://github.com/scarletnx/xspe/issues/982) — ps3 hle: cellSysmoduleIsLoaded says loaded after an unload
-- [#988](https://github.com/scarletnx/xspe/issues/988) — ps3: lle, step 1: the PUP's lv2_kernel.self on an LV1 the host answers
+- [#950](https://github.com/scarletnx/xspe/issues/950) — mii: the Mii's picture (a user's bust), for a menu that shows users (`src/lib/mii`, `src/sys/horizon/service/accpic.lisp`)
+- [#982](https://github.com/scarletnx/xspe/issues/982) — ps3 hle: cellSysmoduleIsLoaded says loaded after an unload (`src/sys/ps3/lv2/sysutil.lisp`, `src/sys/vita/hle/kernel.lisp`)
+- [#988](https://github.com/scarletnx/xspe/issues/988) — ps3: lle, step 1: the PUP's lv2_kernel.self on an LV1 the host answers (`src/sys/ps3/machine.cmake`, `docs/run.md`, `docs/design.md`)
 - [#1051](https://github.com/scarletnx/xspe/issues/1051) — PS3: PSL1GHT's rsxtest stalls in its flip wait and its cube is not drawn
-

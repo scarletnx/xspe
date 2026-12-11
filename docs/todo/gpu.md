@@ -104,25 +104,24 @@ Build models (`docs/build-models.md`). Branch `dynbuild`, worktree `~/lisp-ps3-d
 
 - [#64](https://github.com/scarletnx/xspe/issues/64) — tests: five PS4 GPU goldens differ on main (ps4_flow, ps4_tex, ps4_rect, ps4_state, ps4_cs)
 - [#92](https://github.com/scarletnx/xspe/issues/92) — present: coloured garbage along the window's top and side edges
-- [#176](https://github.com/scarletnx/xspe/issues/176) — gpu/mtl: native Metal backend for macOS and iOS
-- [#183](https://github.com/scarletnx/xspe/issues/183) — present/raster, present/sx: backend-neutral integer shader expressions for Metal compute rasterisation
-- [#184](https://github.com/scarletnx/xspe/issues/184) — isel: guest shader and GPU command lowering onto Metal (RSX, USSE, GCN, SPU)
-- [#185](https://github.com/scarletnx/xspe/issues/185) — test, ci: multi-level Metal validation harness and Vulkan-vs-Metal differential suite
+- [#176](https://github.com/scarletnx/xspe/issues/176) — gpu/mtl: native Metal backend for macOS and iOS (`docs/isa.md`, `src/files.cmake`, `src/isa/air/`)
+- [#183](https://github.com/scarletnx/xspe/issues/183) — present/raster, present/sx: backend-neutral integer shader expressions for Metal compute rasterisation (`src/present/sx.lisp`, `src/present/raster.lisp`, `src/present/hosts.lisp`)
+- [#184](https://github.com/scarletnx/xspe/issues/184) — isel: guest shader and GPU command lowering onto Metal (RSX, USSE, GCN, SPU) (`src/isa/mtl/`, `src/isa/air/`, `src/isel/`)
+- [#185](https://github.com/scarletnx/xspe/issues/185) — test, ci: multi-level Metal validation harness and Vulkan-vs-Metal differential suite (`tests/isa/mtl/`, `tests/isa/air/`, `tests/present/`)
 - [#230](https://github.com/scarletnx/xspe/issues/230) — GPU model: data from more UMA and dGPU devices
-- [#244](https://github.com/scarletnx/xspe/issues/244) — cost: port RX 9060 XT (RDNA4/radv) UCAS compute-cost data to xspe
-- [#331](https://github.com/scarletnx/xspe/issues/331) — tools/vkcost: collect Vulkan command prices on cloud datacenter GPUs (T4, L4, A100, H100)
+- [#244](https://github.com/scarletnx/xspe/issues/244) — cost: port RX 9060 XT (RDNA4/radv) UCAS compute-cost data to xspe (`tools/costgen/`, `src/isa/mtl/cost/apple-m5.lisp`)
+- [#331](https://github.com/scarletnx/xspe/issues/331) — tools/vkcost: collect Vulkan command prices on cloud datacenter GPUs (T4, L4, A100, H100) (`tools/vkcost`)
 - [#511](https://github.com/scarletnx/xspe/issues/511) — tests: xspe's GPU goldens on an NVIDIA GPU, which differ and why
-- [#526](https://github.com/scarletnx/xspe/issues/526) — cmake, isa/wgpu: webgpu.h generator (tools/wgpugen) and build-time capability profiles (cmake/wgpulimits.cmake)
-- [#528](https://github.com/scarletnx/xspe/issues/528) — isa/wgpu: describe WebGPU API commands, formats, cost model and reference trace
-- [#529](https://github.com/scarletnx/xspe/issues/529) — isa/wgsl: describe WGSL as a bidirectional GPU shader ISA
-- [#531](https://github.com/scarletnx/xspe/issues/531) — present, cmake: widen XSPE_GPU to wgpu and wire backend-neutral presenter core
-- [#532](https://github.com/scarletnx/xspe/issues/532) — present/raster, present/sx: lower backend-neutral integer shader expressions to WGSL compute
-- [#533](https://github.com/scarletnx/xspe/issues/533) — isel: guest shader and GPU command lowering onto WebGPU and WGSL (RSX, USSE, GCN, SPU, Maxwell, PICA, GX)
-- [#574](https://github.com/scarletnx/xspe/issues/574) — gpu: a Snapdragon (Adreno) host without Vulkan: its ISA in src/isa, a resolute on the kernel's devices (a Turnip replacement)
+- [#526](https://github.com/scarletnx/xspe/issues/526) — cmake, isa/wgpu: webgpu.h generator (tools/wgpugen) and build-time capability profiles (cmake/wgpulimits.cmake) (`tools/mtlgen/`, `cmake/mtllimits.cmake`, `CMakeLists.txt`)
+- [#528](https://github.com/scarletnx/xspe/issues/528) — isa/wgpu: describe WebGPU API commands, formats, cost model and reference trace (`src/core/gfx.lisp`, `src/isa/vk/`, `src/isa/mtl/`)
+- [#529](https://github.com/scarletnx/xspe/issues/529) — isa/wgsl: describe WGSL as a bidirectional GPU shader ISA (`src/core/shade.lisp`, `src/isa/spirv/`, `src/isa/air/`)
+- [#531](https://github.com/scarletnx/xspe/issues/531) — present, cmake: widen XSPE_GPU to wgpu and wire backend-neutral presenter core (`src/present/`, `src/files.cmake`, `cmake/kit.cmake`)
+- [#532](https://github.com/scarletnx/xspe/issues/532) — present/raster, present/sx: lower backend-neutral integer shader expressions to WGSL compute (`src/present/sx.lisp`, `src/present/raster.lisp`, `src/present/detile.lisp`)
+- [#533](https://github.com/scarletnx/xspe/issues/533) — isel: guest shader and GPU command lowering onto WebGPU and WGSL (RSX, USSE, GCN, SPU, Maxwell, PICA, GX) (`src/isel/`, `src/core/gfx.lisp`, `src/core/shade.lisp`)
+- [#574](https://github.com/scarletnx/xspe/issues/574) — gpu: a Snapdragon (Adreno) host without Vulkan: its ISA in src/isa, a resolute on the kernel's devices (a Turnip replacement) (`src/isa`, `src/isa/`, `src/isa/adreno`)
 - [#727](https://github.com/scarletnx/xspe/issues/727) — rsx: the reports' and notifies' initial values (RPCS3 sets timestamp and pad to -1, xspe zeroes them)
-- [#848](https://github.com/scarletnx/xspe/issues/848) — vk: a SPIR-V instruction the driver table turns off has no other covering
-- [#876](https://github.com/scarletnx/xspe/issues/876) — rdna: a KIT_AMDGPU_DEVICE that does not open, or is not amdgpu's, falls back to the search unsaid
-- [#1022](https://github.com/scarletnx/xspe/issues/1022) — adreno: the raw present writer on KGSL, UBWC scanout buffers
-- [#1036](https://github.com/scarletnx/xspe/issues/1036) — tests/isa/i915: i915_pack_* fail on Linux, Mesa's u_endian.h needs HAVE_ENDIAN_H
-- [#1066](https://github.com/scarletnx/xspe/issues/1066) — present: UMA GPUs (integrated, Adreno, Mali, Apple) take guest memory through copies
-
+- [#848](https://github.com/scarletnx/xspe/issues/848) — vk: a SPIR-V instruction the driver table turns off has no other covering (`tools/ctil/resolute/vulkan/bans.h`)
+- [#876](https://github.com/scarletnx/xspe/issues/876) — rdna: a KIT_AMDGPU_DEVICE that does not open, or is not amdgpu's, falls back to the search unsaid (`src/isa/rdna/kmd.lisp`, `tools/ctil/resolute/amdgpu/amdgpu.c`, `tests/isa/rdna/kmd.lisp`)
+- [#1022](https://github.com/scarletnx/xspe/issues/1022) — adreno: the raw present writer on KGSL, UBWC scanout buffers (`src/isa/adreno/ubwc.lisp`, `tests/isa/adreno/ahbprobe.c`)
+- [#1036](https://github.com/scarletnx/xspe/issues/1036) — tests/isa/i915: i915_pack_* fail on Linux, Mesa's u_endian.h needs HAVE_ENDIAN_H (`tests/isa/i915`, `tests/isa/i915/packjudge.cmake`)
+- [#1066](https://github.com/scarletnx/xspe/issues/1066) — present: UMA GPUs (integrated, Adreno, Mali, Apple) take guest memory through copies (`src/present/input.lisp`, `tools/ctil/resolute/vulkan/present.c`, `docs/refs.md`)

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ci-sync: fast repository sync and consistency checks in one lightweight job (~10-15 s, no compiler/kit build).
+# ci-sync: fast repository sync and consistency checks in one lightweight job (~15-20 s, no compiler/kit build).
+# Works identically on GitHub Actions and Forgejo Actions (git.scarletnx.dev): todo-sync.py auto-detects the
+# forge from GITHUB_SERVER_URL / FORGE_URL / git origin.
 #
 # Runs:
 # - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-suite-set.py, test-affected-tests.py)
@@ -8,10 +10,9 @@
 #   tools/ (scoped with --docs-only while pre-existing src/run/machine.lisp and resolute setting mismatches remain)
 # - tools/costmean/costmean.py --check and tools/vkcost/test_scripts.py: generic GPU cost models and vkcost results
 #   table kept in sync with committed data
-# - tools/ci/todo-sync.py: cross-checks docs/todo.md and docs/todo/*.md against GitHub issues and local links.
-#   On pull_request/push, closed issue references and broken links fail the job immediately while unlinked open issues
-#   are surfaced in the step summary (--allow-unlinked); on the daily schedule and workflow_dispatch, unlinked open
-#   issues also fail the job.
+# - tools/ci/todo-sync.py --check-links --report --strict-links: writes the todo/issue drift report to the step
+#   summary and hard-fails ONLY on broken local links so unrelated PRs are never blocked when a new issue is opened
+#   or someone has not run todo-sync.py yet (automated syncing lives in .github/workflows/todo-autosync.yml).
 #
 # Heavy CMake/ctil/ctest runners (live suite-set.py and affected-tests.py over full build trees, >10 min) are
 # intentionally excluded from this workflow to keep CI fast; their unit tests run here instead.
@@ -21,8 +22,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: '0 6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -63,16 +62,15 @@ jobs:
           python3 -I tools/costmean/costmean.py src/isa/spirv/cost --check
           python3 tools/vkcost/test_scripts.py
 
-      - name: Todo and GitHub issues sync
+      - name: Todo and issues drift report (hard-fail on broken links only)
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FORGEJO_TOKEN: ${{ github.token }}
+          FORGE_URL: ${{ github.server_url }}
         run: |
-          extra="--allow-unlinked"
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            extra=""
-          fi
           set +e
-          python3 tools/ci/todo-sync.py --repo "${{ github.repository }}" --check-links --report --strict $extra > todo-sync-report.md
+          python3 tools/ci/todo-sync.py --repo "${{ github.repository }}" --check-links --report --strict-links > todo-sync-report.md
           rc=$?
           set -e
           cat todo-sync-report.md

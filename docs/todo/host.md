@@ -126,20 +126,19 @@ Decisions for the user: (a) the A32/Thumb choice per block by price (the solver'
 
 ## Open GitHub issues
 
-- [#110](https://github.com/scarletnx/xspe/issues/110) — Dynamic generic target: the CPU and GPU cost models picked at run time
-- [#117](https://github.com/scarletnx/xspe/issues/117) — Formal holes: every defhost the descriptions call
-- [#247](https://github.com/scarletnx/xspe/issues/247) — cost: CPU models declare their clock in MHz, not a 1000 MHz assumption
+- [#110](https://github.com/scarletnx/xspe/issues/110) — Dynamic generic target: the CPU and GPU cost models picked at run time (`cmake/costauto.cmake`, `cmake/hostcpu.cmake`, `cmake/hostgpu.cmake`)
+- [#117](https://github.com/scarletnx/xspe/issues/117) — Formal holes: every defhost the descriptions call (`src/isa/vk/host.lisp:47`, `src/core/console.lisp`, `src/core/console.lisp:6`)
+- [#247](https://github.com/scarletnx/xspe/issues/247) — cost: CPU models declare their clock in MHz, not a 1000 MHz assumption (`src/core/cost`, `src/isa/x86/cost`)
 - [#256](https://github.com/scarletnx/xspe/issues/256) — run: every machine's window title names the game's ID after the first hyphen
-- [#257](https://github.com/scarletnx/xspe/issues/257) — run: video out at the best mode by default, and each machine's native modes when asked
+- [#257](https://github.com/scarletnx/xspe/issues/257) — run: video out at the best mode by default, and each machine's native modes when asked (`src/run`)
 - [#293](https://github.com/scarletnx/xspe/issues/293) — run: the control mode stops pumping window events while it waits for a command
-- [#467](https://github.com/scarletnx/xspe/issues/467) — platform/macos: native Apple Silicon (arm64) and macOS host support
-- [#468](https://github.com/scarletnx/xspe/issues/468) — tests/rec, cmake: gate x86-64 JIT execution tests by host architecture and support non-x86 hosts
-- [#522](https://github.com/scarletnx/xspe/issues/522) — platform/web, gpu/wgpu: WebAssembly (WASM) host/guest target and native WebGPU/WGSL backend
-- [#524](https://github.com/scarletnx/xspe/issues/524) — docs, refs: pin WebAssembly, WebGPU, WGSL specifications and reference projects
-- [#530](https://github.com/scarletnx/xspe/issues/530) — resolute/web, resolute/wgpu, cmake: WebAssembly platform resolute (XSPE_PLATFORM=web) and shared webgpu.h resolute
-- [#534](https://github.com/scarletnx/xspe/issues/534) — test, ci, skills: multi-level WASM and WebGPU validation harness and agent skills
-- [#554](https://github.com/scarletnx/xspe/issues/554) — tests/rec: the rec tests cannot run in an IA-32 host build (their lists load the x86-64 pairs)
-- [#760](https://github.com/scarletnx/xspe/issues/760) — Bare metal: boot a recompiled program with no OS under it
-- [#1005](https://github.com/scarletnx/xspe/issues/1005) — tests/lib: hid_latency_sdl3 sees 1000 of 2000 changes late with SDL 3.4.18
-- [#1028](https://github.com/scarletnx/xspe/issues/1028) — isel_hostisa_media fails on main: grv not loaded, then :cost-by-codec refused
-
+- [#467](https://github.com/scarletnx/xspe/issues/467) — platform/macos: native Apple Silicon (arm64) and macOS host support (`tests/rec`)
+- [#468](https://github.com/scarletnx/xspe/issues/468) — tests/rec, cmake: gate x86-64 JIT execution tests by host architecture and support non-x86 hosts (`tests/rec`, `tests/rec/tests.cmake`, `tests/isa/x86/tests.cmake`)
+- [#522](https://github.com/scarletnx/xspe/issues/522) — platform/web, gpu/wgpu: WebAssembly (WASM) host/guest target and native WebGPU/WGSL backend (`src/present/raster.lisp`, `src/present/detile.lisp`, `src/rec/`)
+- [#524](https://github.com/scarletnx/xspe/issues/524) — docs, refs: pin WebAssembly, WebGPU, WGSL specifications and reference projects (`docs/refs.md`, `docs/design.md`, `tools/ci/check-docs.py`)
+- [#530](https://github.com/scarletnx/xspe/issues/530) — resolute/web, resolute/wgpu, cmake: WebAssembly platform resolute (XSPE_PLATFORM=web) and shared webgpu.h resolute (`cmake/dosplat.cmake`, `tools/ctil/resolute/sdl3/`)
+- [#534](https://github.com/scarletnx/xspe/issues/534) — test, ci, skills: multi-level WASM and WebGPU validation harness and agent skills (`docs/design.md`, `docs/run.md`, `docs/tests.md`)
+- [#554](https://github.com/scarletnx/xspe/issues/554) — tests/rec: the rec tests cannot run in an IA-32 host build (their lists load the x86-64 pairs) (`tests/rec`)
+- [#760](https://github.com/scarletnx/xspe/issues/760) — Bare metal: boot a recompiled program with no OS under it (`tools/dosload`, `tools/ctil/resolute/dos/dosrt.c`, `tools/ctil/resolute/dos/vdpci.c`)
+- [#1005](https://github.com/scarletnx/xspe/issues/1005) — tests/lib: hid_latency_sdl3 sees 1000 of 2000 changes late with SDL 3.4.18 (`tests/lib`)
+- [#1028](https://github.com/scarletnx/xspe/issues/1028) — isel_hostisa_media fails on main: grv not loaded, then :cost-by-codec refused (`src/isel/grv.lisp`, `tests/media/tests.cmake:61`, `src/hostisa/media/ffmpeg.lisp`)
