@@ -6093,7 +6093,7 @@ code is never translated or copied. Cite the file and the commit.
   PM4 packets and registers (`src/video_core/amdgpu/`). Each use names
   its file (src/sys/orbis, src/sys/ps4).
 - **[ANYPS5]** AnyPS5, https://github.com/boykopovar/AnyPS5, commit
-  `189134728476d32ed72f674ff0b382446680982e` (2026-12-02), GPL-2.0-only:
+  `4c882c3a942a3dabbae1870bf67145efe9734c2b` (2026-12-08), GPL-2.0-only:
   a relinker of PS5 executables and implementations of the PS5's system
   libraries, read for facts only, no code taken (src/sys/ps5, src/isa/rdna): the SELF container's two
   magics, its header and segment records (`tools/unwrap_self.py`), the

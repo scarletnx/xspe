@@ -392,8 +392,6 @@ eboot and sce_module, 311 of the plugins); the run after it has not been made ye
    hardware check.
 8. **Failing tests not caused by this work:** ps4_draw ("fmt 110592", its pixels match), x86_enc and
    x86_semall fail on main too ([#961](https://github.com/scarletnx/xspe/issues/961)). sys.orbis has no kernel tests.
-9. **The AnyPS5 commit pinned in docs/refs.md** (18913472...) is not in the local checkout (4c882c3a, which
-   the new lines cite): update the pin.
 
 ## Horizon IPC: hand declarations against the dumps
 
