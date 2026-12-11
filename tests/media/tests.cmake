@@ -81,9 +81,9 @@ if(TARGET FFmpeg::avcodec)
 endif()
 # the ffmpeg back end's command table (src/hostisa/media/ffmpeg.lisp) read back and priced: each codec's decode
 # from its splits, the conversion by its pixels
-xspe_eval_test(isel_hostisa_media ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_HOSTISA}
-    ${PROJECT_SOURCE_DIR}/src/hostisa/media/ffmpeg.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/media.lisp)
+xspe_eval_test(isel_hostisa_media ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/media/ffmpeg.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/media.lisp)
 # the i915 back end's command table (src/hostisa/media/i915.lisp) read back and priced: the CPU's part of a
 # picture apart from the engine's, and the submit's event the wait takes
-xspe_eval_test(isel_hostisa_mfx ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_HOSTISA}
-    ${PROJECT_SOURCE_DIR}/src/hostisa/media/i915.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/mfx.lisp)
+xspe_eval_test(isel_hostisa_mfx ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/media/i915.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/mfx.lisp)

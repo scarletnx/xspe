@@ -326,6 +326,8 @@
 ;;;   :splits                    its finer calls, in order, a coarse call's meaning
 ;;;   :on-mode                   per mode of a resource ((:fifo :may-wait :queue) ...)
 ;;;   :cost (:cpu NS :p99 NS :per ((COUNT NS-A-THOUSAND) ...))   a host-only call's measured CPU
+;;;   :cost-by-codec ((CODEC :cpu NS :p99 NS) ...)               per-codec measured costs (media back ends)
+;;;   :cost-by-size  ((SIZE  :cpu NS :gpu NS) ...)               per-size measured costs (media engines)
 ;;;   :price (MODEL GROUP)       a call whose CPU is a cost model's measured fit (DEFVKCOST): COST-COMMAND-PRICE
 ;;;   :p99 NS                    a :price's 99th percentile, or an event's (:after's)
 ;;;   :after NS                  an event's arrival after its source's moment (a completion after its vblank)
@@ -335,7 +337,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *api-call-fields*
-    '(:kind :on :operands :reads :writes :gives :takes :holds :fd :splits :on-mode :cost :price :p99 :after :late :doc))
+    '(:kind :on :operands :reads :writes :gives :takes :holds :fd :splits :on-mode :cost :cost-by-codec
+      :cost-by-size :price :p99 :after :late :doc))
   (defvar *api-calls* nil "(((api . command) . props) ...), the last first")
 
   (defun register-api-call (api command props)
