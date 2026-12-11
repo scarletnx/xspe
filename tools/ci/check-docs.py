@@ -872,34 +872,48 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--root', type=Path, default=ROOT, help='the checkout (default: this script\'s)')
     ap.add_argument('--index', action='store_true', help='write each ## Index that is missing or stale')
+    ap.add_argument(
+        '--docs-only',
+        action='store_true',
+        help='check links, indexes, README front page, docs/processors.md and docs/tools.md only',
+    )
     ap.add_argument('--kit', help='a built binary: its --help against docs/run.md')
     ap.add_argument('--machine', help='with --kit: the machine it was built for (XSPE_MACHINE)')
     args = ap.parse_args()
     if bool(args.kit) != bool(args.machine):
         ap.error('--kit and --machine go together')
+    if args.docs_only and args.kit:
+        ap.error('--docs-only cannot be combined with --kit')
     root = args.root.resolve()
     failures = Failures()
-    decl = declarations(root)
-    runs = machines(root, decl, failures)
-    pages = check_pages(root, decl, runs, failures)
-    if args.kit:
-        if args.machine not in runs:
-            ap.error(
-                f'--machine {args.machine}: no src/sys/{args.machine}/main.lisp, and no main.lisp its machine.cmake '
-                'names (XSPE_MACHINE_MAIN)'
-            )
-        kit_failures = Failures()
-        check_kit(root, args.kit, args.machine, runs[args.machine], pages, decl['shared'].refused, kit_failures)
-        failures = kit_failures  # the checkout's own failures are docs_check's
-    else:
-        check_settings_read(root, decl, failures)
-        check_words(root, failures)
-        check_mentions(root, decl, failures)
+    if args.docs_only:
         check_links(root, documents(root, LINKED), failures)
         check_indexes(root, in_order((root / 'docs').glob('*.md')), failures, args.index)
         check_front_page(root, failures)
         check_processors(root, failures)
         check_tools(root, failures)
+    else:
+        decl = declarations(root)
+        runs = machines(root, decl, failures)
+        pages = check_pages(root, decl, runs, failures)
+        if args.kit:
+            if args.machine not in runs:
+                ap.error(
+                    f'--machine {args.machine}: no src/sys/{args.machine}/main.lisp, and no main.lisp its '
+                    'machine.cmake names (XSPE_MACHINE_MAIN)'
+                )
+            kit_failures = Failures()
+            check_kit(root, args.kit, args.machine, runs[args.machine], pages, decl['shared'].refused, kit_failures)
+            failures = kit_failures  # the checkout's own failures are docs_check's
+        else:
+            check_settings_read(root, decl, failures)
+            check_words(root, failures)
+            check_mentions(root, decl, failures)
+            check_links(root, documents(root, LINKED), failures)
+            check_indexes(root, in_order((root / 'docs').glob('*.md')), failures, args.index)
+            check_front_page(root, failures)
+            check_processors(root, failures)
+            check_tools(root, failures)
     for f in failures:
         print(f)
     if failures:

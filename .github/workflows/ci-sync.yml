@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ci-sync: fast repository sync and consistency checks in one lightweight job (~10-15 s, no compiler/kit build).
+#
+# Runs:
+# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-suite-set.py, test-affected-tests.py)
+# - tools/ci/check-docs.py --docs-only: relative links and anchors across README.md, docs/, src/, tools/ and tests/,
+#   docs/*.md ## Index sections, README.md front-page coverage, docs/processors.md vs src/isa/, and docs/tools.md vs
+#   tools/ (scoped with --docs-only while pre-existing src/run/machine.lisp and resolute setting mismatches remain)
+# - tools/costmean/costmean.py --check and tools/vkcost/test_scripts.py: generic GPU cost models and vkcost results
+#   table kept in sync with committed data
+# - tools/ci/todo-sync.py: cross-checks docs/todo.md and docs/todo/*.md against GitHub issues and local links.
+#   On pull_request/push, closed issue references and broken links fail the job immediately while unlinked open issues
+#   are surfaced in the step summary (--allow-unlinked); on the daily schedule and workflow_dispatch, unlinked open
+#   issues also fail the job.
+#
+# Heavy CMake/ctil/ctest runners (live suite-set.py and affected-tests.py over full build trees, >10 min) are
+# intentionally excluded from this workflow to keep CI fast; their unit tests run here instead.
+name: ci-sync
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: ci-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Docs, todo and table sync
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Ninja (for test-affected-tests.py)
+        run: |
+          command -v ninja >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build)
+
+      - name: tools/ci self-tests
+        run: |
+          python3 tools/ci/test-todo-sync.py
+          python3 tools/ci/test-check-docs.py
+          python3 tools/ci/test-suite-set.py
+          python3 tools/ci/test-affected-tests.py
+
+      - name: Documentation sync (links, indexes, README, tools, processors)
+        run: python3 tools/ci/check-docs.py --docs-only
+
+      - name: Cost model and vkcost table sync
+        run: |
+          python3 -I tools/costmean/costmean.py src/isa/spirv/cost --check
+          python3 tools/vkcost/test_scripts.py
+
+      - name: Todo and GitHub issues sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          extra="--allow-unlinked"
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            extra=""
+          fi
+          set +e
+          python3 tools/ci/todo-sync.py --repo "${{ github.repository }}" --check-links --report --strict $extra > todo-sync-report.md
+          rc=$?
+          set -e
+          cat todo-sync-report.md
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat todo-sync-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"

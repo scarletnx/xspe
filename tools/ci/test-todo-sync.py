@@ -145,6 +145,18 @@ def main():
         rep_strict = run_tool(td, '--issues-json', str(ij), '--check-links', '--report', '--strict')
         check('report_strict', rep_strict.returncode == 1, f'rc={rep_strict.returncode}')
 
+        # 6. --allow-unlinked passes when only unlinked open issues exist, still fails on closed refs or broken links
+        write(td, 'docs/todo/tools.md', '# Tools\n\nNo issues linked here yet.\n')
+        r_unlinked = run_tool(td, '--issues-json', str(ij), '--check-links', '--allow-unlinked', '--report', '--strict')
+        check(
+            'allow_unlinked_ok',
+            r_unlinked.returncode == 0 and '#20' in r_unlinked.stdout,
+            f'rc={r_unlinked.returncode} out={r_unlinked.stdout!r}',
+        )
+        write(td, 'docs/todo/tools.md', '# Tools\n\nStill mentions closed #99.\n')
+        r_closed_fail = run_tool(td, '--issues-json', str(ij), '--check-links', '--allow-unlinked', '--report', '--strict')
+        check('allow_unlinked_still_fails_closed', r_closed_fail.returncode == 1, f'rc={r_closed_fail.returncode}')
+
     if bad:
         for line in bad:
             print(line)

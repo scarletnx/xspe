@@ -404,6 +404,11 @@ def main(argv=None):
     ap.add_argument('--sync-links', action='store_true', help='rewrite bare #NNN refs in docs/todo*.md to issue URLs')
     ap.add_argument('--dry-run', action='store_true', help='with --sync-links, report counts without writing files')
     ap.add_argument('--strict', action='store_true', help='exit 1 on drift even when --report is used')
+    ap.add_argument(
+        '--allow-unlinked',
+        action='store_true',
+        help='report unlinked open issues without failing (still fails on closed refs and broken links)',
+    )
     args = ap.parse_args(argv)
 
     if args.dry_run and not args.sync_links:
@@ -435,7 +440,7 @@ def main(argv=None):
 
         refs, closed_refs, unlinked_open = analyse(root, issues)
 
-    has_drift = bool(closed_refs or unlinked_open or link_failures)
+    has_drift = bool(closed_refs or link_failures or (unlinked_open and not args.allow_unlinked))
 
     if args.report:
         sys.stdout.write(format_report(refs, closed_refs, unlinked_open, link_failures, issues_checked))
