@@ -23,9 +23,11 @@
 ;;;;    product the PICA's (float.lisp);
 ;;;;  - RCP, RSQ, EX2 and LG2 compute on the first source's x and write it to
 ;;;;    every enabled component; RSQ is 1 / sqrt(x), rounded twice;
-;;;;  - MAD multiplies the PICA's way, then adds: rounded twice.
-;;;; Refused by name (:unsupported): DST, DSTI and LITP, which neither
-;;;; ScarletNX nor Azahar implement.
+;;;;  - MAD multiplies the PICA's way, then adds: rounded twice;
+;;;;  - DST, DSTI and LITP follow [3DBREW] *(unverified on hardware)*: DST/DSTI
+;;;;    compute (1, a.y * b.y, a.z, b.w) with PICA's multiply; LITP computes
+;;;;    (max(a.x, 0), clamp(a.y, -127.99609375, 127.99609375), 0, max(a.w, 0))
+;;;;    and sets cmp.x := a.x >= 0, cmp.y := a.w >= 0.
 
 (in-package :isa.pica)
 
@@ -54,9 +56,31 @@
 (defpica dph "000011 dest:5 addr:2 src1:7 src2:5 desc:7" (:doc "(a.xyz, 1) . b in every enabled component")
   (pica-write dest (vec4-splat (pica-dot 4 (pica-src 1 src1 addr) (pica-src 2 src2 0) 1))))
 
-(defpica dst "000100 dest:5 addr:2 src1:7 src2:5 desc:7" (:doc "the distance vector: refused, not described")
-  (setf (pica-why cpu) +why-dst+)
-  (raise :unsupported))
+(defun pica-dst-vec (a b)
+  "the distance vector of A and B: (1.0, a.y * b.y, a.z, b.w) with PICA's multiply [3DBREW]"
+  (declare (type vec4 a b))
+  (vec4-bits (fconst :f32 1.0)
+             (pica-mul (lane 32 a 1) (lane 32 b 1))
+             (lane 32 a 2)
+             (lane 32 b 3)))
+
+(defun pica-litp-vec (a)
+  "partial lighting of A: (max(a.x, 0), clamp(a.y, -127.99609375, 127.99609375), 0, max(a.w, 0)) [3DBREW]"
+  (declare (type vec4 a))
+  (let* ((x (lane 32 a 0))
+         (y (lane 32 a 1))
+         (w (lane 32 a 3))
+         (hi (fconst :f32 127.99609375))
+         (lo (fconst :f32 -127.99609375))
+         (y-hi (if (= (flt :f32 y hi) 1) y hi)))
+    (declare (type u32 x y w hi lo y-hi))
+    (vec4-bits (if (= (flt :f32 0 x) 1) x 0)
+               (if (= (flt :f32 lo y-hi) 1) y-hi lo)
+               0
+               (if (= (flt :f32 0 w) 1) w 0))))
+
+(defpica dst "000100 dest:5 addr:2 src1:7 src2:5 desc:7" (:doc "distance vector: (1, a.y * b.y, a.z, b.w)")
+  (pica-write dest (pica-dst-vec (pica-src 1 src1 addr) (pica-src 2 src2 0))))
 
 (defpica ex2 "000101 dest:5 addr:2 src1:7 src2:5 desc:7" (:doc "2^a.x in every enabled component")
   (pica-write dest (fmap (a) (fexp2 :f32 a) (pica-srcx 1 src1 addr))))
@@ -64,9 +88,13 @@
 (defpica lg2 "000110 dest:5 addr:2 src1:7 src2:5 desc:7" (:doc "log2 a.x in every enabled component")
   (pica-write dest (fmap (a) (flog2 :f32 a) (pica-srcx 1 src1 addr))))
 
-(defpica litp "000111 dest:5 addr:2 src1:7 src2:5 desc:7" (:doc "partial lighting: refused, not described")
-  (setf (pica-why cpu) +why-litp+)
-  (raise :unsupported))
+(defpica litp "000111 dest:5 addr:2 src1:7 src2:5 desc:7"
+  (:doc "partial lighting: (max(a.x, 0), clamp(a.y, -127.99609375, 127.99609375), 0, max(a.w, 0)); sets cmp.x/cmp.y")
+  (let ((a (pica-src 1 src1 addr)))
+    (pica-write dest (pica-litp-vec a))
+    (setf (pica-cc cpu)
+          (logior (fle :f32 0 (lane 32 a 0))
+                  (ash (fle :f32 0 (lane 32 a 3)) 1)))))
 
 (defpica mul "001000 dest:5 addr:2 src1:7 src2:5 desc:7" (:doc "a * b, the PICA's product")
   (pica-write dest (fmap (a b) (pica-mul a b) (pica-src 1 src1 addr) (pica-src 2 src2 0))))
@@ -105,9 +133,8 @@
 (defpica dphi "011000 dest:5 addr:2 src1:5 src2:7 desc:7" (:doc "DPH, src2 through the address register")
   (pica-write dest (vec4-splat (pica-dot 4 (pica-src 1 src1 0) (pica-src 2 src2 addr) 1))))
 
-(defpica dsti "011001 dest:5 addr:2 src1:5 src2:7 desc:7" (:doc "DST, src2 through the address register: refused")
-  (setf (pica-why cpu) +why-dst+)
-  (raise :unsupported))
+(defpica dsti "011001 dest:5 addr:2 src1:5 src2:7 desc:7" (:doc "DST, src2 through the address register")
+  (pica-write dest (pica-dst-vec (pica-src 1 src1 0) (pica-src 2 src2 addr))))
 
 (defpica sgei "011010 dest:5 addr:2 src1:5 src2:7 desc:7" (:doc "SGE, src2 through the address register")
   (pica-write dest (fmap (a b) (if (= (fle :f32 b a) 1) (fconst :f32 1.0) 0) (pica-src 1 src1 0) (pica-src 2 src2 addr))))

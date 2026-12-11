@@ -241,10 +241,39 @@
 (check "unknown word" (pica-unknown *cpu*) 1)
 (check "the last word ends" (pica-done *cpu*) 1)
 
-;; DST is refused by name
+;; DST and DSTI: (1.0, a.y * b.y, a.z, b.w) with PICA's multiply (0 * inf = +0)
 (fresh)
-(check "dst refused" (run-prog (list (insn dst :dest #x10 :src1 0 :src2 0 :desc 0) (end-word))) +exc-unsupported+)
-(check "dst's reason" (pica-why *cpu*) +why-dst+)
+(pica-set-input *cpu* 0 (v 9 3 5 7))
+(pica-set-input *cpu* 1 (v 2 4 6 8))
+(run-prog (list (insn dst :dest #x10 :src1 0 :src2 1 :desc 0) (end-word)))
+(check "dst" (floats (pica-temp-ref *cpu* 0)) '(1.0 12.0 5.0 8.0))
+
+;; DSTI indexes src2 through a0.x (addr = 1)
+(fresh)
+(setf (aref (pica-addr *cpu*) 0) 2)
+(pica-set-input *cpu* 0 (v 9 2 7 1))
+(pica-set-unif *cpu* 2 (v 0 5 0 11))
+(run-prog (list (insn dsti :dest #x10 :addr 1 :src1 0 :src2 #x20 :desc 0) (end-word)))
+(check "dsti" (floats (pica-temp-ref *cpu* 0)) '(1.0 10.0 7.0 11.0))
+
+;; LITP: (max(a.x, 0), clamp(a.y, -127.99609375, 127.99609375), 0, max(a.w, 0)); cmp.x := a.x >= 0, cmp.y := a.w >= 0
+(fresh)
+(pica-set-input *cpu* 0 (v 2.5 200.0 9.0 -3.0))
+(run-prog (list (insn litp :dest #x10 :src1 0 :src2 0 :desc 0) (end-word)))
+(check "litp clamp hi" (floats (pica-temp-ref *cpu* 0)) '(2.5 127.99609375 0.0 0.0))
+(check "litp cc (x>=0, w<0)" (pica-cc *cpu*) 1)
+
+(fresh)
+(pica-set-input *cpu* 0 (v -1.0 -200.0 4.0 6.5))
+(run-prog (list (insn litp :dest #x10 :src1 0 :src2 0 :desc 0) (end-word)))
+(check "litp clamp lo" (floats (pica-temp-ref *cpu* 0)) '(0.0 -127.99609375 0.0 6.5))
+(check "litp cc (x<0, w>=0)" (pica-cc *cpu*) 2)
+
+(fresh)
+(pica-set-input *cpu* 0 (v 0.0 32.5 1.0 0.0))
+(run-prog (list (insn litp :dest #x10 :src1 0 :src2 0 :desc 0) (end-word)))
+(check "litp pass" (floats (pica-temp-ref *cpu* 0)) '(0.0 32.5 0.0 0.0))
+(check "litp cc (both >=0)" (pica-cc *cpu*) 3)
 
 ;; EMIT in a geometry shader: the bank swaps; in a vertex shader nothing
 (fresh)

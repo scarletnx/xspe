@@ -103,9 +103,6 @@ describe the PICA's register command lists and the registers as GPU state
 
 ## Not done
 
-- DST, DSTI, LITP: neither ScarletNX nor Azahar gives what they compute.
-  A program that runs one stops with `:unsupported` and `pica-why`
-  (`+why-dst+`, `+why-litp+`).
 - The geometry shader's emitter is a hook (`pica-emit`). A draw through
   the geometry shader is refused by name and counted (`pica-refuse`).
 - The procedural texture's mipmap levels (level 0's table offset only)
