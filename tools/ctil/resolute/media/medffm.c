@@ -189,7 +189,8 @@ static void medffm_free(uint32_t h)
 	}
 }
 
-int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align)
+int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
+			    uint32_t channels, uint32_t rate)
 {
 	const AVCodec *c = medffm_names[codec] ? avcodec_find_decoder_by_name(medffm_names[codec]) : NULL;
 	AVCodecContext *ctx;
@@ -211,6 +212,10 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	}
 	if (align)
 		ctx->block_align = (int)align;
+	if (channels)
+		av_channel_layout_default(&ctx->ch_layout, (int)channels);
+	if (rate)
+		ctx->sample_rate = (int)rate;
 	ctx->opaque = (void *)(uintptr_t)h;
 	if (c->type == AVMEDIA_TYPE_VIDEO && (c->capabilities & AV_CODEC_CAP_DR1))
 		ctx->get_buffer2 = medffm_get_buffer;

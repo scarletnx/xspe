@@ -203,6 +203,59 @@ static int picture(const char *what, uint32_t codec, const uint8_t *data, uint32
 	return bad != 0;
 }
 
+/* ATRAC3 and ATRAC3plus opened and decoded through host_media_open_config (channels + rate + block_align) */
+static int check_atrac(void)
+{
+	/* 14-byte WAVE extradata for ATRAC3 132 kbps stereo (192 bytes/ch, 384 bytes/frame, normal stereo):
+	 * version=1, samples=0x1000, coding_mode=0, coding_mode_dup=0, frame_factor=1, zero=0 */
+	static const uint8_t at3_extra[14] = {1, 0, 0, 0x10, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
+	uint8_t at3_frame[384], at3p_frame[744];
+	int32_t h, n;
+	int bad = 0;
+
+	memset(at3_frame, 0, sizeof at3_frame);
+	at3_frame[0] = 0xA0;   /* sound unit id 0x28 << 2, 0 coded bands */
+	at3_frame[192] = 0xA0;
+	memcpy(CTIL_N(mem) + 0x2000, at3_extra, sizeof at3_extra);
+	memcpy(CTIL_N(mem) + 0x2100, at3_frame, sizeof at3_frame);
+	h = CTIL_N(host_media_open_config)(CTIL_MEDIA_ATRAC3, 0x2000, sizeof at3_extra, sizeof at3_frame, 2, 44100);
+	if (h < 0) {
+		printf("FAIL ATRAC3: open_config returned %d\n", (int)h);
+		return 1;
+	}
+	n = CTIL_N(host_media_input)((uint32_t)h, 0x2100, sizeof at3_frame);
+	if (n != (int32_t)sizeof at3_frame || (n = CTIL_N(host_media_decode)((uint32_t)h, sizeof at3_frame)) != 1024 ||
+	    CTIL_N(host_media_channels)((uint32_t)h) != 2 || CTIL_N(media).rate[h] != 44100) {
+		printf("FAIL ATRAC3: decode %d, channels %u, rate %u\n", (int)n, CTIL_N(host_media_channels)((uint32_t)h),
+		       CTIL_N(media).rate[h]);
+		bad++;
+	} else {
+		printf("ok ATRAC3: opened via host_media_open_config, decoded %d samples, 2 ch, 44100 Hz\n", (int)n);
+	}
+	CTIL_N(host_media_close)((uint32_t)h);
+
+	/* ATRAC3plus stereo 44100 Hz, no extradata (n = 0), minimal silent frame (0 bit + terminator 11b = 0x60) */
+	memset(at3p_frame, 0, sizeof at3p_frame);
+	at3p_frame[0] = 0x60;
+	memcpy(CTIL_N(mem) + 0x2400, at3p_frame, sizeof at3p_frame);
+	h = CTIL_N(host_media_open_config)(CTIL_MEDIA_ATRAC3PLUS, 0, 0, sizeof at3p_frame, 2, 44100);
+	if (h < 0) {
+		printf("FAIL ATRAC3plus: open_config returned %d\n", (int)h);
+		return 1;
+	}
+	n = CTIL_N(host_media_input)((uint32_t)h, 0x2400, sizeof at3p_frame);
+	if (n != (int32_t)sizeof at3p_frame || (n = CTIL_N(host_media_decode)((uint32_t)h, sizeof at3p_frame)) != 2048 ||
+	    CTIL_N(host_media_channels)((uint32_t)h) != 2 || CTIL_N(media).rate[h] != 44100) {
+		printf("FAIL ATRAC3plus: decode %d, channels %u, rate %u\n", (int)n, CTIL_N(host_media_channels)((uint32_t)h),
+		       CTIL_N(media).rate[h]);
+		bad++;
+	} else {
+		printf("ok ATRAC3plus: opened via host_media_open_config, decoded %d samples, 2 ch, 44100 Hz\n", (int)n);
+	}
+	CTIL_N(host_media_close)((uint32_t)h);
+	return bad;
+}
+
 int main(void)
 {
 	const AVCodec *c = avcodec_find_decoder_by_name("mp3");
@@ -258,6 +311,7 @@ int main(void)
 	if (!CTIL_N(mem))
 		return 1;
 	bad = picture("JPEG", 4, jpg, sizeof jpg, 2, 6);
+	bad += check_atrac();
 	/* PNG stays in Lisp (src/lib/inflate.lisp): FFmpeg's decoder is not built */
 	if (CTIL_N(host_media_open)(5) != -2) {
 		printf("FAIL: codec 5 (PNG) gave %d, want -2 (a codec the layer does not know)\n",

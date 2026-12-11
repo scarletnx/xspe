@@ -514,6 +514,5 @@ The maintainer's answers (2026-12-09), and what was done:
    JPEG is next.
 7. **Benchmark re-run.** Skipped: FFmpeg is still the decoder, the baseline stays as measured.
 
-Open: ATRAC3 and ATRAC3plus open through the media state needs the stream's channel count and rate, which
-`host-media-open-config` does not carry (libavcodec refuses them without); it is added with their first HLE user
-(the PS3's cellAdec).
+ATRAC3 and ATRAC3plus open through `host-media-open-config` with their channel count, sample rate, block size and
+optional extradata (`media_ffmpeg` exercises both). The PS3's `cellAdec` HLE is still to be added.

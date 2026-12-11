@@ -37,13 +37,16 @@ static void media_clear_output(uint32_t h)
 
 #if !defined(CTIL_MEDIA_FFMPEG) && !defined(CTIL_MEDIA_I915)
 /* ---- the none back end: no decoder is built (XSPE_MEDIA_HOST=none) */
-int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align)
+int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
+			    uint32_t channels, uint32_t rate)
 {
 	(void)h;
 	(void)codec;
 	(void)extra;
 	(void)n;
 	(void)align;
+	(void)channels;
+	(void)rate;
 	return CTIL_MEDIA_UNBUILT;
 }
 
@@ -76,8 +79,9 @@ int32_t CTIL_N(mediab_convert)(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_
 }
 #endif
 
-/* a stream of CODEC; EXTRA (N bytes) its configuration, ALIGN its block size when not 0 */
-static int32_t media_open(uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align)
+/* a stream of CODEC; EXTRA (N bytes) its configuration, ALIGN its block size, CHANNELS and RATE when not 0 */
+static int32_t media_open(uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
+			  uint32_t channels, uint32_t rate)
 {
 	uint32_t h;
 	int32_t r;
@@ -93,7 +97,7 @@ static int32_t media_open(uint32_t codec, const uint8_t *extra, uint32_t n, uint
 	if (h == CTIL_MEDIA_MAX)
 		return CTIL_MEDIA_FULL;
 	media_clear_output(h);
-	r = CTIL_N(mediab_open)(h, codec, extra, n, align);
+	r = CTIL_N(mediab_open)(h, codec, extra, n, align, channels, rate);
 	if (r < 0)
 		return r;
 	CTIL_N(media).codec[h] = (uint8_t)codec;
@@ -112,16 +116,18 @@ static int32_t media_open(uint32_t codec, const uint8_t *extra, uint32_t n, uint
 
 int32_t CTIL_N(host_media_open)(uint32_t codec)
 {
-	return media_open(codec, NULL, 0, 0);
+	return media_open(codec, NULL, 0, 0, 0, 0);
 }
 
-int32_t CTIL_N(host_media_open_config)(uint32_t codec, uint32_t ea, uint32_t n, uint32_t align)
+int32_t CTIL_N(host_media_open_config)(uint32_t codec, uint32_t ea, uint32_t n, uint32_t align,
+				       uint32_t channels, uint32_t rate)
 {
 	uint8_t cfg[256];
-	if (n > 256 || n > ((uint64_t)1 << 32) - ea)
+	if (n > 256 || (n && n > ((uint64_t)1 << 32) - ea))
 		return CTIL_MEDIA_INVALID;
-	CTIL_N(mem_copy_from)(cfg, ea, n);
-	return media_open(codec, cfg, n, align);
+	if (n)
+		CTIL_N(mem_copy_from)(cfg, ea, n);
+	return media_open(codec, n ? cfg : NULL, n, align, channels, rate);
 }
 
 void CTIL_N(host_media_close)(uint32_t h)

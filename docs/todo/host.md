@@ -39,29 +39,26 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
 
 [docs/media.md](../media.md).
 
-1. **ATRAC3 and ATRAC3plus through the media state.** libavcodec needs the stream's channel count and sample
-   rate, and `host-media-open-config` does not pass them, so these two codecs cannot open yet. Add them with their
-   first HLE user (the PS3's cellAdec).
-2. **JPEG on i915 MFX.** H.264 is done (`XSPE_MEDIA_HOST=i915`, docs/media.md "The i915 MFX back end"); JPEG
+1. **JPEG on i915 MFX.** H.264 is done (`XSPE_MEDIA_HOST=i915`, docs/media.md "The i915 MFX back end"); JPEG
    is the same back end's next codec: `MFX_JPEG_PIC_STATE`, a `MFX_QM_STATE` a DQT table,
    `MFX_JPEG_HUFF_TABLE_STATE` (the DHT description then keeps its counts and values), a `MFD_JPEG_BSD_OBJECT` a
    scan, the planar output of the JPEG's sampling. With the GPU rules (render node only, a timeout on each run,
    the kernel log checked after each run).
-3. **H.264's decoding process is hand-written C** in medmfx.c (picture order counts, reference lists, reference
+2. **H.264's decoding process is hand-written C** in medmfx.c (picture order counts, reference lists, reference
    marking, output order, the scaling-list fallback rules). Only the syntax and the command fields are derived.
    This goes against "codecs are never hand-written". Proposal: describe the process as data beside the syntax
    (H.264 clause 8.2) and derive it; keep medmfx.c's version as the oracle until then.
-4. **The tiled output:** the engine writes Y-tiled NV12 and the CPU detiles it (about 200 us a 720p picture).
+3. **The tiled output:** the engine writes Y-tiled NV12 and the CPU detiles it (about 200 us a 720p picture).
    Proposal: the presenter imports the tiled surface (same GPU), the detile kept for read-back only.
-5. **A drain call:** the media state has none, so held pictures are given at end of stream only in the tests
+4. **A drain call:** the media state has none, so held pictures are given at end of stream only in the tests
    (`medmfx_flush`). Proposal: `host-media-flush` in src/lib/media.lisp for both back ends.
-6. **The submit lists every buffer of the stream** (about 186 us at 720p, split not measured). Proposal: list only
+5. **The submit lists every buffer of the stream** (about 186 us at 720p, split not measured). Proposal: list only
    the picture's references and its own buffers, and measure.
-7. **Long or short slice format:** long is used (the driver gives the header's fields); anv uses short on gen 12.
+6. **Long or short slice format:** long is used (the driver gives the header's fields); anv uses short on gen 12.
    Proposal: keep long.
-8. **Where MFX's prices live:** src/hostisa/media/i915.lisp as the back end's steps; the ioctl layouts stay in
+7. **Where MFX's prices live:** src/hostisa/media/i915.lisp as the back end's steps; the ioctl layouts stay in
    kmd.lisp. Proposal: accept, or move the submit/wait blocking data into src/isa/i915.
-9. **Untested:** long-term references and MMCO operations (x264 does not make them).
+8. **Untested:** long-term references and MMCO operations (x264 does not make them).
 
 ## Android
 

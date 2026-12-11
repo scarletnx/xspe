@@ -92,7 +92,7 @@ int main(int argc, char **argv)
 			return 1;
 		}
 		rewind(fp);
-		if (CTIL_N(mediab_open)(0, CTIL_MEDIA_H264, NULL, 0, 0) != 0 || !(in = CTIL_N(mediab_room)(0, (uint32_t)n)) ||
+		if (CTIL_N(mediab_open)(0, CTIL_MEDIA_H264, NULL, 0, 0, 0, 0) != 0 || !(in = CTIL_N(mediab_room)(0, (uint32_t)n)) ||
 		    fread(in, 1, (size_t)n, fp) != (size_t)n) {
 			printf("FAIL %s: open\n", path);
 			return 1;

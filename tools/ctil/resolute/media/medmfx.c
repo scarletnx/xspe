@@ -1261,11 +1261,14 @@ static int medmfx_units(uint32_t h, struct medmfx_stream *s, uint32_t n)
 
 /* ---- the back end's side (media.h) */
 
-int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align)
+int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
+			    uint32_t channels, uint32_t rate)
 {
 	struct medmfx_stream *s;
 	int i;
 	(void)align;
+	(void)channels;
+	(void)rate;
 	medmfx.fail = 0;
 	if (codec != CTIL_MEDIA_H264)
 		return CTIL_MEDIA_UNBUILT;   /* no MFX path of ours for it: refused, never another library */

@@ -152,14 +152,16 @@ static inline int ctil_media_direct_ok(uint32_t codec)
 }
 
 /* ---- a back end's side (the none back end is media.c's own) ----
- * open: stream H of CODEC, EXTRA's N bytes its configuration (copied), ALIGN its block size or 0 -> 0, or a
+ * open: stream H of CODEC, EXTRA's N bytes its configuration (copied), ALIGN its block size or 0, CHANNELS and
+ * RATE (0 when carried by the bitstream or extradata) -> 0, or a
  * CTIL_MEDIA_ answer; it sets the stream's kind. close: H's decoder and buffers gone. room: H's staging with room
  * for N bytes and CTIL_MEDIA_PAD more, what it held before kept -> its memory (also in the state's in and
  * in_size), or NULL. decode: the N bytes staged for H (CTIL_MEDIA_PAD zero bytes after them) -> samples a
  * channel, 1 for a picture, 0 for nothing yet, or a CTIL_MEDIA_ answer; the output described in the state.
  * convert: H's picture into DST (host memory, rows PITCH bytes apart) in media.lisp's MEDIA-PIXEL- FORMAT -> 0,
  * or a CTIL_MEDIA_ answer. */
-int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align);
+int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
+			    uint32_t channels, uint32_t rate);
 void CTIL_N(mediab_close)(uint32_t h);
 uint8_t *CTIL_N(mediab_room)(uint32_t h, uint32_t n);
 int32_t CTIL_N(mediab_decode)(uint32_t h, uint32_t n);

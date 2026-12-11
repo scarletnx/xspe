@@ -118,7 +118,7 @@ int main(int argc, char **argv)
 		}
 		n = medtest_h264_units(&f, u, MAXP);
 		tf = reference(&f, u, n);
-		r = CTIL_N(mediab_open)(0, CTIL_MEDIA_H264, NULL, 0, 0);
+		r = CTIL_N(mediab_open)(0, CTIL_MEDIA_H264, NULL, 0, 0, 0, 0);
 		if (r == CTIL_MEDIA_UNBUILT) {
 			printf("SKIP: no render node of the model's GPU (i915, device %#x, a video engine; medmfx.c:%d)\n", MFXK_DEVICE_ID, CTIL_N(medmfx_fail)());
 			return 77;

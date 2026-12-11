@@ -70,11 +70,13 @@
   nil)
 
 ;; a decoder of CODEC with its configuration: the N bytes at guest EA as the codec's extra data (FFmpeg's
-;; extradata: ATRAC9's 12 bytes, a version word then its 4-byte configuration; AAC's AudioSpecificConfig), and
-;; ALIGN as its block size (ATRAC9's superframe), 0 for none -> its handle, or a negative HOST-MEDIA- code.
-;; Reference: as HOST-MEDIA-OPEN, for the audio codecs
-(defhost host-media-open-config ((codec u32) (ea u32) (n u32) (align u32)) s32
-  (if (or (= codec media-mp3) (= codec media-atrac9) (= codec media-aac))
+;; extradata: ATRAC9's 12 bytes, a version word then its 4-byte configuration; ATRAC3's 14-byte WAVE extradata;
+;; AAC's AudioSpecificConfig; N 0 for none), ALIGN as its block size (ATRAC3/ATRAC3plus frame, ATRAC9 superframe,
+;; 0 for none), CHANNELS and RATE (0 when carried by the bitstream or extradata) -> its handle, or a negative
+;; HOST-MEDIA- code. Reference: as HOST-MEDIA-OPEN, for the audio codecs
+(defhost host-media-open-config ((codec u32) (ea u32) (n u32) (align u32) (channels u32) (rate u32)) s32
+  (if (or (= codec media-mp3) (= codec media-atrac3) (= codec media-atrac3plus)
+          (= codec media-atrac9) (= codec media-aac))
       (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
       host-media-unknown))
 

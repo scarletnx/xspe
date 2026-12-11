@@ -28,7 +28,7 @@ int main(void)
 	if (!CTIL_N(mem))
 		return 1;
 	for (c = 0; c <= CTIL_MEDIA_CODECS; c++) {
-		int32_t r = CTIL_N(host_media_open)(c), q = CTIL_N(host_media_open_config)(c, 0x100, 12, 0);
+		int32_t r = CTIL_N(host_media_open)(c), q = CTIL_N(host_media_open_config)(c, 0x100, 12, 0, 2, 48000);
 		if (r != CTIL_MEDIA_UNBUILT || q != CTIL_MEDIA_UNBUILT) {
 			printf("FAIL codec %u: open %d, open-config %d, want -1 (unbuilt)\n", c, (int)r, (int)q);
 			bad++;
