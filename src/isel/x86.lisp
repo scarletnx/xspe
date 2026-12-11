@@ -1179,9 +1179,40 @@
                           (+ (if (and (= (isa.x86::x86e isa.x86::vex e) 0)
                                       (= (isa.x86::x86e isa.x86::evex e) 0))
                                  1 0)
-                             (if (and evex (= (isa.x86::x86e isa.x86::evex e) 0))
+                             ;; a VEX form only where an EVEX encoding of it is there to take
+                             (if (and evex (= (isa.x86::x86e isa.x86::evex e) 0)
+                                      (or (= (isa.x86::x86e isa.x86::vex e) 0) (x86-evex-twin-p f)))
                                  1 0)))
                         0)))))))
+
+  (defvar *x86-evex-twins* nil "(form-list . table): X86-EVEX-TWIN-P's EVEX forms read, by mnemonic and operands")
+
+  (defun x86-form-shape (f)
+    "form F's mnemonic and its operands' classes and widths: what an encoding of the same operation shares"
+    (let ((asm (isa.x86::x86f-asm f)))
+      (cons (and asm (subseq asm 0 (position #\Space asm)))
+            (mapcar (lambda (o) (list (third o) (fourth o))) (remove-if-not #'isa.x86::x86-explicit-p (isa.x86:x86f-operands f))))))
+
+  (defun x86-evex-twin-p (f)
+    "is there an EVEX form of vector form F's operation and operands whose meaning is read (its SDM Operation,
+     not :unread)? The preference for EVEX is a choice between encodings of one operation: a form with no
+     such twin (VPSLLQ xmm, xmm, imm8, whose EVEX row is unread) is not priced above a different operation's
+     EVEX form"
+    (let ((memo *x86-evex-twins*))
+      (unless (and memo (eq (car memo) isa.x86::*x86-form-list*))
+        (setq memo (setq *x86-evex-twins* (cons isa.x86::*x86-form-list* (make-hash-table :test 'equal))))
+        (dolist (g isa.x86::*x86-form-list*)
+          (when (and (/= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc g)) 0) (null (isa.x86::x86f-unread g))
+                     (null (isa.x86::x86f-absent g)))
+            (let ((shape (x86-form-shape g)))
+              (setf (gethash shape (cdr memo)) t)
+              ;; EVEX's element-sized spellings of a bitwise form or a move (VPANDQ, VMOVDQA64) are its twins too
+              (let ((m (car shape)))
+                (dolist (suffix '("D" "Q" "8" "16" "32" "64"))
+                  (let ((k (- (length (or m "")) (length suffix))))
+                    (when (and (> k 0) (string= suffix m :start2 k))
+                      (setf (gethash (cons (subseq m 0 k) (cdr shape)) (cdr memo)) t)))))))))
+      (gethash (x86-form-shape f) (cdr memo))))
 
   (defun x86-plan-scalar-cost (plan &optional (kind :i64))
     "Additive scalar cost of PLAN using X86-COST and X86-LEAF-COST."

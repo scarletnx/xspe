@@ -11,6 +11,9 @@ xspe_eval_test(isel_lanedag ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_IS
 # a value assembled field by field: fields of one value merged, a constant added once, a common term out of a
 # choice (tile.lisp's FIELD-SUM-ALTERNATIVES ...), each spelling proved, the x86-64 lane cover of a float's fields
 xspe_eval_test(isel_lanefields ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/lanefields.lisp)
+# the cost model's preference for EVEX between encodings of one operation only: a shift by a constant as VPSLLQ's
+# immediate form, which has no EVEX form read, not a shift by a vector from the constant pool
+xspe_eval_test(isel_vexonly ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/vexonly.lisp)
 # the normalized vocabulary as isel reads it (docs/norm.md), on core's test ISA
 xspe_eval_test(isel_norm ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/nisa.lisp ${CMAKE_CURRENT_LIST_DIR}/norm.lisp)
 # register views (DEFREGS :alias, :join) read as the bits of their files: one place, chains through two
