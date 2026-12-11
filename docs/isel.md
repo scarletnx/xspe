@@ -716,6 +716,11 @@ map per value of the count, and the control the choice among their
 controls: rotqbyi and shlqbyi are one PSHUFB. A byte of the operand from
 its width up (`uwidth`) is 0, so a shift right by whole bytes is a gather
 too: rotqmbyi is one PSHUFB, its control zeroing the bytes shifted in.
+A gather of two values (`x86-gather-map2`: each byte one of either's or
+0; the R5900's PEXTLB, PPACB, PINTH) is the OR of each value's own gather,
+the other's bytes 0 (`x86-vec-gather2-cover`): two PSHUFB and a POR. A
+byte read as an OR of bytes of which all but one are 0 or past their
+value's width is that one (`x86-gather-byte`).
 lqa and stqa are (:smem
 MOVDQA) and PSHUFB, proved; a
 non-temporal store (VMOVNTDQ as MOVNTDQ) is never selected.

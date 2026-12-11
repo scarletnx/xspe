@@ -1259,16 +1259,17 @@ interpreted one instruction for instruction.
 | blocks link (above, "A guest through block.lisp's hooks") within what is left of the slice: a normal end leaves no delay slot, no VU0 program waiting and no store into code (an instruction that would leaves) | `sys.ps2::cpu-steps` |
 | code written in RAM drops the blocks that can hold it, per 256-byte line: every writer of guest memory in `sys.ps2` (its `mem-write`, `guest-move`, `guest-zero`, `iso-read-raw`, which shadow core's and lib's: the EE's stores, DMA, the IPU, the SIF, the IOP's modules, the kernel's calls, the disc); a block's store into one leaves it | `src/sys/ps2/mem.lisp` (`code-write`), `rec-code-check` |
 
-**Coverage** (`isel_r5900x86`, every plan proved by SAT): 85 of 108
+**Coverage** (`isel_r5900x86`, every plan proved by SAT): 103 of 108
 instructions with one GPR result or a whole 128-bit one: ADD ADDI ADDU ADDIU SUB SUBU AND OR XOR
 NOR ANDI ORI XORI LUI SLL SRL SRA SLLV SRLV SRAV SLT SLTU SLTI SLTIU DADD DADDU DADDI DADDIU
 DSUB DSUBU DSLL DSRL DSRA DSLL32 DSRL32 DSRA32 DSLLV DSRLV DSRAV MOVN MOVZ
 PLZCW, and the multimedia lane maps PADDW/H/B PSUBW/H/B PADDSH/B PSUBSH/B
 PADDUH/B PSUBUH/B PCEQW/H/B PCGTW/H/B PMAXW/H PMINW/H PABSW/H PAND POR PXOR
 PNOR PSLLH PSRLH PSRAH PSLLW PSRLW PSRAW PSLLVW PSRLVW PSRAVW PEXT5 PPAC5,
-and PCPYLD PCPYUD; not covered: the saturating word forms (PADDSW PSUBSW
-PADDUW PSUBUW, no SSE form), PADSBH and the other multimedia moves of
-elements (PEXT*, PPAC*, PINTH, PINTEH, PCPYH, PEXC*, PEXE*, PREVH, PROT3W). The
+and the moves of elements PEXTL/PEXTU W/H/B, PPACW/H/B, PINTH, PINTEH,
+PCPYLD, PCPYUD, PCPYH, PEXCH, PEXCW, PEXEH, PEXEW, PREVH, PROT3W (byte
+gathers: isel.md); not covered: the saturating word forms (PADDSW PSUBSW
+PADDUW PSUBUW, no SSE form) and PADSBH. The
 emitters take the 32 without an overflow trap, and those that cannot trap
 take no code in their forms to r0 (`mips-r0-noop`). Also proved: the 16
 branch conditions (likely ones and those that link; J and JAL need none;

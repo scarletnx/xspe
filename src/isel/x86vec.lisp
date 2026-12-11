@@ -1785,7 +1785,9 @@
   ;; tile that gathers bytes by a constant control: a :v128 tile each of whose
   ;; result bytes reads the same byte of its control operand and any byte of
   ;; its data operand (PSHUFB, as its SDM body says); the control is found byte
-  ;; by byte by running the tile's body on candidate bytes, not written.
+  ;; by byte by running the tile's body on candidate bytes, not written. A
+;; gather of two values (X86-GATHER-MAP2: the R5900's PEXTLB, PPACB) is the
+;; OR of each value's own gather, the other's bytes 0 (X86-VEC-GATHER2-COVER).
 
   (defvar *x86-opaque* nil "((subexpression . symbol) ...): the operands X86-GATHER-MAP read as opaque")
 
@@ -1805,6 +1807,17 @@
                    (push (cons x v) *x86-opaque*)
                    v)))))
 
+  (defun x86-gather-byte (b widths)
+    "B, a byte X86-LANE-FIELD read, without what a LOGIOR of it ORs in that is 0: a 0, a byte of an operand at or
+     past its width (WIDTHS: ((operand . width) ...)), which reads as 0"
+    (flet ((zero-p (x) (or (eql x 0)
+                           (and (consp x) (eq (car x) 'bit-field) (integerp (third x))
+                                (let ((w (cdr (assoc (second x) widths)))) (and w (>= (third x) w)))))))
+      (if (and (consp b) (eq (car b) 'logior))
+          (let ((rest (remove-if #'zero-p (cdr b))))
+            (cond ((null rest) 0) ((null (cdr rest)) (first rest)) (t (cons 'logior rest))))
+          b)))
+
   (defun x86-gather-map (expr)
     "-> the 16 source bytes of EXPR (byte k from byte j of the one operand: j,
      or nil for a byte 0) and that operand, when EXPR is such a byte gather"
@@ -1817,7 +1830,7 @@
                 ;; the operand's bits from its width up are 0 (a quadword shifted right)
                 (u (uwidth (car (first *x86-opaque*)))))
             (dotimes (k 16)
-              (let ((b (simp (x86-lane-field e (* 8 k) 8 ops nil))))
+              (let ((b (x86-gather-byte (simp (x86-lane-field e (* 8 k) 8 ops nil)) (list (cons (car ops) u)))))
                 (cond ((eql b 0) (push nil map))
                       ((and (consp b) (eq (car b) 'bit-field) (eq (second b) (car ops))
                             (integerp (third b)) (eql (fourth b) 8) (= (mod (third b) 8) 0))
@@ -1826,6 +1839,44 @@
                              (t (throw 'not-lanes nil))))
                       (t (throw 'not-lanes nil)))))
             (values (nreverse map) (car (first *x86-opaque*))))))))
+
+  (defun x86-gather-map2 (expr)
+    "-> the 16 source bytes of EXPR, each (i . j), byte j of operand i (0 or 1), or nil for a byte 0, and the two
+     operands, when EXPR is a byte gather of two values (each byte one of theirs or 0), else nil"
+    (let* ((*x86-opaque* nil)
+           (e (x86-opaque-operands expr))
+           (pairs (reverse *x86-opaque*))
+           (ops (mapcar #'cdr pairs)))
+      (when (= (length ops) 2)
+        (catch 'not-lanes
+          (let ((*x86-lane-memo* (make-hash-table :test 'eq)) (map nil)
+                (us (mapcar (lambda (p) (uwidth (car p))) pairs)))
+            (dotimes (k 16)
+              (let* ((b (x86-gather-byte (simp (x86-lane-field e (* 8 k) 8 ops nil)) (mapcar #'cons ops us)))
+                     (i (and (consp b) (eq (car b) 'bit-field) (position (second b) ops))))
+                (cond ((eql b 0) (push nil map))
+                      ((and i (integerp (third b)) (eql (fourth b) 8) (= (mod (third b) 8) 0))
+                       (let ((u (nth i us)))
+                         (cond ((and u (>= (third b) u)) (push nil map))
+                               ((< (third b) 128) (push (cons i (floor (third b) 8)) map))
+                               (t (throw 'not-lanes nil)))))
+                      (t (throw 'not-lanes nil)))))
+            (values (nreverse map) (mapcar #'car pairs)))))))
+
+  (defvar *x86-gather-split* nil "true while the halves of a two-value gather are covered (no split again)")
+
+  (defun x86-vec-gather2-cover (expr leaves memo)
+    "-> cost and plan of EXPR, a byte gather of two values by a known map (X86-GATHER-MAP2), as the logior of
+     each value's own gather (the other's bytes 0): two gathers and an OR; nil otherwise"
+    (unless *x86-gather-split*
+      (multiple-value-bind (map ops) (x86-gather-map2 expr)
+        (when (and map (some (lambda (m) (and m (= (car m) 0))) map) (some (lambda (m) (and m (= (car m) 1))) map))
+          (flet ((half (i)
+                   (cons 'logior (loop for m in map for k from 0
+                                       when (and m (= (car m) i))
+                                         collect `(ash (wrap 8 (ash ,(nth i ops) ,(- (* 8 (cdr m))))) ,(* 8 k))))))
+            (let ((*x86-gather-split* t))
+              (cover `(logior ,(half 0) ,(half 1)) :v128 leaves memo)))))))
 
   (defvar *x86-gather-tiles* nil "(tiles . ((tile data control) ...))")
 
@@ -2534,6 +2585,9 @@
       (when sc (return-from x86-vec-lane-cover (values sc splan))))
     (multiple-value-bind (gc gplan) (x86-vec-gather-cover expr kind leaves memo)
       (when gc (return-from x86-vec-lane-cover (values gc gplan))))
+    (when (and (eq kind :v128) (consp expr) (member (car expr) '(dpb logior ash ldb bit-field wrap)))
+      (multiple-value-bind (gc gplan) (x86-vec-gather2-cover expr leaves memo)
+        (when gc (return-from x86-vec-lane-cover (values gc gplan)))))
     (multiple-value-bind (bgc bgplan) (x86-vec-bitgather-cover expr kind leaves memo)
       (when bgc (return-from x86-vec-lane-cover (values bgc bgplan))))
     (let ((parts (and (eq kind :v128)
