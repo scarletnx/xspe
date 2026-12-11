@@ -53,13 +53,13 @@ enum {
 enum { PN_NONE, PN_CONSOLE, PN_PLAY, PN_LOG };
 enum { DL_NONE, DL_QUIT, DL_MSG, DL_NEED };
 /* the glyphs of the items that are not a game or a console */
-enum { G_GAMES, G_CONSOLES, G_MAKE, G_MESSAGES, G_SETTINGS, G_FOLDER, G_STOP, G_AGAIN, G_PAGE, G_CLEAR, G_JOBS,
-       G_LIMITS, G_QUIT, G_MORE, G_DISC, G_BOX, G_CART, G_WINDOW, G_RADIO, G_RADIO_ON, G_SWITCH, G_SWITCH_ON,
-       G_ARROW, G_BACK };
+enum { G_GAMES, G_CONSOLES, G_MAKE, G_MESSAGES, G_SETTINGS, G_FOLDER, G_STOP, G_AGAIN, G_PAGE, G_TRASH, G_JOBS,
+       G_LIMITS, G_QUIT, G_MORE, G_DISC, G_BOX, G_CART, G_WINDOW, G_MODE_HLE, G_MODE_MLE, G_MODE_LLE, G_BUILD,
+       G_CHIP, G_CLOCK, G_CHECK, G_WRENCH, G_INFO, G_FILE, G_BACK };
 /* an icon: a glyph, a game's kind, or a console's name */
 enum { IK_GLYPH, IK_GAME, IK_CONSOLE };
 /* the rows of a panel */
-enum { R_HEAD, R_INFO, R_ITEM };
+enum { R_INFO, R_ITEM };
 
 /* what can be pressed: a kind and an index */
 enum { H_CAT = 1, H_ITEM, H_ROW, H_DBTN, H_BACK, H_SHADE, H_LOG_CLEAR };
@@ -88,6 +88,8 @@ typedef struct {
 
 typedef struct {
 	int kind, act, arg, on, en, tag; /* tag: 1 Needed, 2 Usual/Suggested */
+	int icon, glyph;                 /* IK_GLYPH (with glyph) or IK_CONSOLE (with ext) */
+	const char *ext;
 	char label[300], value[240], sub[260];
 } Row;
 
@@ -109,12 +111,14 @@ typedef struct {
 
 	int cat, isel[NCAT], all;
 	double catpos, itempos[NCAT], intro;
-	Tw tw_cat, tw_item[NCAT], tw_pscroll, tw_panel, tw_dlg, tw_intro;
+	Tw tw_cat, tw_item[NCAT], tw_row, tw_panel, tw_dlg, tw_intro;
 	Item *items;
 	int nitems;
 
 	int panel, panel_for, psel, psel_act, psel_arg, nrows;
-	double panelv, pscroll, pscroll_target;
+	double panelv, ppos;
+	double focus_t, hover_t; /* when the focused / hovered submenu item changed, for delayed descriptions */
+	int last_hover_id;
 	char ptitle[200], pstatus[64], psub[320];
 	uint32_t pstatus_col;
 	Row rows[MAXROW];
@@ -484,12 +488,20 @@ static void glyph(App *a, int g, double cx, double cy, double sz, uint32_t col, 
 		tri(c, p, col, al);
 		break;
 	}
-	case G_CLEAR:
-		mt_line(c, (int)(cx - r * 0.56), (int)(cy - r * 0.56), (int)(cx + r * 0.56), (int)(cy + r * 0.56),
-			(int)fmax(2, t * 1.5), col, al);
-		mt_line(c, (int)(cx + r * 0.56), (int)(cy - r * 0.56), (int)(cx - r * 0.56), (int)(cy + r * 0.56),
-			(int)fmax(2, t * 1.5), col, al);
+	case G_TRASH: {
+		/* monochrome trash bin: lid, handle, body with vertical slots */
+		int th = (int)fmax(2, t * 1.1);
+		rrect(c, (Rect){(int)(cx - r * 0.34), (int)(cy - r * 0.9), (int)(r * 0.68), (int)fmax(2, r * 0.16)},
+		      th / 2, col, al);
+		rrect(c, (Rect){(int)(cx - r * 0.8), (int)(cy - r * 0.68), (int)(r * 1.6), (int)fmax(2, r * 0.18)},
+		      th / 2, col, al);
+		rrect(c, (Rect){(int)(cx - r * 0.62), (int)(cy - r * 0.42), (int)(r * 1.24), (int)(r * 1.24)},
+		      (int)fmax(2, r * 0.14), col, al);
+		for (int i = -1; i <= 1; i++)
+			mt_fill(c, (Rect){(int)(cx + i * r * 0.28 - th / 2.0), (int)(cy - r * 0.22), th, (int)(r * 0.84)},
+				X_INK, al);
 		break;
+	}
 	case G_QUIT: {
 		/* power symbol: open top arc + vertical stem */
 		double ro = r * 0.8, rt = fmax(2, t * 1.35);
@@ -531,21 +543,99 @@ static void glyph(App *a, int g, double cx, double cy, double sz, uint32_t col, 
 			 (int)fmax(1, t), col, al);
 		mt_fill(c, (Rect){(int)(cx - r * 0.88), (int)(cy - r * 0.68), (int)(r * 1.76), (int)(r * 0.28)}, col, al);
 		break;
-	case G_RADIO:
-	case G_RADIO_ON:
-		ring(c, cx, cy, r * 0.58, fmax(1.5, r * 0.14), col, al);
-		if (g == G_RADIO_ON)
-			disc(c, cx, cy, r * 0.3, col, al);
+	case G_MODE_HLE: {
+		/* gamepad silhouette for Games (HLE) mode */
+		rrect(c, (Rect){(int)(cx - r * 0.92), (int)(cy - r * 0.46), (int)(r * 1.84), (int)(r * 0.92)},
+		      (int)(r * 0.42), col, al);
+		int dw = (int)fmax(2, r * 0.16), dl = (int)fmax(4, r * 0.46);
+		mt_fill(c, (Rect){(int)(cx - r * 0.44 - dl / 2.0), (int)(cy - dw / 2.0), dl, dw}, X_INK, al);
+		mt_fill(c, (Rect){(int)(cx - r * 0.44 - dw / 2.0), (int)(cy - dl / 2.0), dw, dl}, X_INK, al);
+		disc(c, cx + r * 0.34, cy - r * 0.12, r * 0.11, X_INK, al);
+		disc(c, cx + r * 0.54, cy + r * 0.12, r * 0.11, X_INK, al);
 		break;
-	case G_SWITCH:
-	case G_SWITCH_ON:
-		rrect(c, (Rect){(int)(cx - r * 0.82), (int)(cy - r * 0.42), (int)(r * 1.64), (int)(r * 0.84)},
-		      (int)(r * 0.42), g == G_SWITCH_ON ? X_SKY : col, g == G_SWITCH_ON ? al * 4 / 5 : al / 3);
-		disc(c, cx + (g == G_SWITCH_ON ? r * 0.4 : -r * 0.4), cy, r * 0.3, 0xffffff, al);
+	}
+	case G_MODE_MLE: {
+		/* code/homebrew terminal box for Homebrew (MLE) mode */
+		rrect(c, (Rect){(int)(cx - r * 0.86), (int)(cy - r * 0.68), (int)(r * 1.72), (int)(r * 1.36)},
+		      (int)(r * 0.18), col, al);
+		int th = (int)fmax(2, t * 1.25);
+		mt_line(c, (int)(cx - r * 0.48), (int)(cy - r * 0.26), (int)(cx - r * 0.16), (int)cy, th, X_INK, al);
+		mt_line(c, (int)(cx - r * 0.16), (int)cy, (int)(cx - r * 0.48), (int)(cy + r * 0.26), th, X_INK, al);
+		mt_fill(c, (Rect){(int)(cx + r * 0.02), (int)(cy + r * 0.16), (int)(r * 0.46), th}, X_INK, al);
 		break;
-	case G_ARROW: {
-		double p[6] = {cx - r * 0.28, cy - r * 0.46, cx - r * 0.28, cy + r * 0.46, cx + r * 0.46, cy};
+	}
+	case G_MODE_LLE:
+	case G_CHIP: {
+		/* IC microchip with perimeter pins for Whole console (LLE) / CPU/SPU options */
+		int bw = (int)(r * 1.12), bh = (int)(r * 1.12);
+		rrect(c, (Rect){(int)(cx - bw / 2.0), (int)(cy - bh / 2.0), bw, bh}, (int)fmax(2, r * 0.14), col, al);
+		rrect(c, (Rect){(int)(cx - r * 0.28), (int)(cy - r * 0.28), (int)(r * 0.56), (int)(r * 0.56)},
+		      (int)fmax(1, r * 0.08), X_INK, al);
+		int pw = (int)fmax(2, r * 0.14), pl = (int)fmax(3, r * 0.26);
+		for (int i = -1; i <= 1; i++) {
+			int off = (int)(i * r * 0.32);
+			mt_fill(c, (Rect){(int)(cx + off - pw / 2.0), (int)(cy - bh / 2.0 - pl), pw, pl}, col, al);
+			mt_fill(c, (Rect){(int)(cx + off - pw / 2.0), (int)(cy + bh / 2.0), pw, pl}, col, al);
+			mt_fill(c, (Rect){(int)(cx - bw / 2.0 - pl), (int)(cy + off - pw / 2.0), pl, pw}, col, al);
+			mt_fill(c, (Rect){(int)(cx + bw / 2.0), (int)(cy + off - pw / 2.0), pl, pw}, col, al);
+		}
+		break;
+	}
+	case G_BUILD: {
+		/* build action: hammer/wrench inside clean ring or bold play-cog */
+		ring(c, cx, cy, r * 0.86, t * 1.35, col, al);
+		double p[6] = {cx - r * 0.26, cy - r * 0.4, cx - r * 0.26, cy + r * 0.4, cx + r * 0.46, cy};
 		tri(c, p, col, al);
+		break;
+	}
+	case G_CLOCK: {
+		/* clock face for timing / frame-flip options */
+		ring(c, cx, cy, r * 0.84, fmax(2, t * 1.3), col, al);
+		int th = (int)fmax(2, t * 1.2);
+		mt_line(c, (int)cx, (int)cy, (int)cx, (int)(cy - r * 0.48), th, col, al);
+		mt_line(c, (int)cx, (int)cy, (int)(cx + r * 0.38), (int)(cy + r * 0.16), th, col, al);
+		disc(c, cx, cy, r * 0.1, col, al);
+		break;
+	}
+	case G_CHECK: {
+		/* circled check for verification / check options */
+		ring(c, cx, cy, r * 0.84, fmax(2, t * 1.3), col, al);
+		int th = (int)fmax(2, t * 1.35);
+		mt_line(c, (int)(cx - r * 0.36), (int)(cy + r * 0.04), (int)(cx - r * 0.08), (int)(cy + r * 0.32), th,
+			col, al);
+		mt_line(c, (int)(cx - r * 0.08), (int)(cy + r * 0.32), (int)(cx + r * 0.42), (int)(cy - r * 0.26), th,
+			col, al);
+		break;
+	}
+	case G_WRENCH: {
+		/* diagonal spanner / tool icon for general console options */
+		int th = (int)fmax(3, r * 0.24);
+		mt_line(c, (int)(cx - r * 0.56), (int)(cy + r * 0.56), (int)(cx + r * 0.26), (int)(cy - r * 0.26), th,
+			col, al);
+		disc(c, cx + r * 0.36, cy - r * 0.36, r * 0.38, col, al);
+		disc(c, cx + r * 0.52, cy - r * 0.52, r * 0.2, X_INK, al);
+		disc(c, cx - r * 0.58, cy + r * 0.58, r * 0.18, col, al);
+		break;
+	}
+	case G_INFO: {
+		/* circled 'i' information icon */
+		ring(c, cx, cy, r * 0.84, fmax(2, t * 1.25), col, al);
+		disc(c, cx, cy - r * 0.34, r * 0.12, col, al);
+		int sw = (int)fmax(2, r * 0.18);
+		rrect(c, (Rect){(int)(cx - sw / 2.0), (int)(cy - r * 0.08), sw, (int)(r * 0.56)}, sw / 2, col, al);
+		break;
+	}
+	case G_FILE: {
+		/* executable/binary file sheet with folded corner */
+		Rect b = {(int)(cx - r * 0.68), (int)(cy - r * 0.84), (int)(r * 1.36), (int)(r * 1.68)};
+		rrect(c, b, (int)(r * 0.14), col, al);
+		mt_fill(c, (Rect){(int)(cx + r * 0.18), (int)(cy - r * 0.84), (int)(r * 0.52), (int)(r * 0.52)}, X_INK, al);
+		double fold[6] = {cx + r * 0.18, cy - r * 0.84, cx + r * 0.18, cy - r * 0.32, cx + r * 0.68, cy - r * 0.32};
+		tri(c, fold, col, al * 2 / 3);
+		mt_fill(c, (Rect){(int)(cx - r * 0.42), (int)(cy + r * 0.04), (int)(r * 0.84), (int)fmax(2, r * 0.12)},
+			X_INK, al);
+		mt_fill(c, (Rect){(int)(cx - r * 0.42), (int)(cy + r * 0.34), (int)(r * 0.56), (int)fmax(2, r * 0.12)},
+			X_INK, al);
 		break;
 	}
 	case G_BACK: {
@@ -726,7 +816,7 @@ static void make_items(App *a, int cat)
 		snprintf(it->val, sizeof it->val, "%d line%s", f->nlog, f->nlog == 1 ? "" : "s");
 		it->val_col = X_ICE;
 		snprintf(it->sub, sizeof it->sub, "Output from builds and running games.");
-		it = add(a, A_LOG_CLEAR, 0, IK_GLYPH, G_CLEAR);
+		it = add(a, A_LOG_CLEAR, 0, IK_GLYPH, G_TRASH);
 		snprintf(it->title, sizeof it->title, "Clear messages");
 		snprintf(it->sub, sizeof it->sub, "The file log.txt of each build keeps them.");
 		break;
@@ -750,15 +840,38 @@ static void make_items(App *a, int cat)
 	}
 }
 
-/* ---- the panels: cohesive XMB side drawer rows ---- */
+/* ---- the panels: borderless XMB focal-centred submenu rows ---- */
 
-static Row *add_row(App *a, int kind, int act, int arg, const char *label, const char *value, const char *sub)
+static int mode_glyph(const char *m)
+{
+	return !strcmp(m, "hle") ? G_MODE_HLE : !strcmp(m, "mle") ? G_MODE_MLE : G_MODE_LLE;
+}
+
+static int opt_glyph(const MOpt *o)
+{
+	if (o->kind == MO_PATH)
+		return G_FOLDER;
+	const char *w = o->what, *n = o->name;
+	if (strstr(w, "time") || strstr(w, "flip") || strstr(w, "clock") || strstr(n, "time"))
+		return G_CLOCK;
+	if (strstr(w, "check") || strstr(w, "verify") || strstr(n, "check"))
+		return G_CHECK;
+	if (strstr(w, "SPU") || strstr(w, "PPU") || strstr(w, "CPU") || strstr(w, "interpret") || strstr(w, "recompil"))
+		return G_CHIP;
+	if (strstr(w, "log") || strstr(w, "call") || strstr(w, "trace") || strstr(n, "log"))
+		return G_PAGE;
+	return G_WRENCH;
+}
+
+static Row *add_row(App *a, int kind, int act, int arg, int glyph_id, const char *label, const char *value,
+		    const char *sub)
 {
 	if (a->nrows == MAXROW)
 		return &a->rows[MAXROW - 1];
 	Row *r = &a->rows[a->nrows++];
 	memset(r, 0, sizeof *r);
 	r->kind = kind, r->act = act, r->arg = arg, r->en = 1;
+	r->icon = IK_GLYPH, r->glyph = glyph_id;
 	snprintf(r->label, sizeof r->label, "%s", label ? label : "");
 	snprintf(r->value, sizeof r->value, "%s", value ? value : "");
 	snprintf(r->sub, sizeof r->sub, "%s", sub ? sub : "");
@@ -776,16 +889,24 @@ static void sync_psel(App *a)
 	/* preserve selection across async options refresh by matching (act, arg) */
 	if (a->psel_act) {
 		for (int i = 0; i < a->nrows; i++)
-			if (a->rows[i].kind == R_ITEM && a->rows[i].act == a->psel_act && a->rows[i].arg == a->psel_arg) {
+			if (a->rows[i].act == a->psel_act && a->rows[i].arg == a->psel_arg) {
 				a->psel = i;
 				return;
 			}
 	}
-	if (a->psel >= 0 && a->psel < a->nrows && a->rows[a->psel].kind == R_ITEM) {
+	if (a->psel >= 0 && a->psel < a->nrows) {
 		a->psel_act = a->rows[a->psel].act;
 		a->psel_arg = a->rows[a->psel].arg;
 		return;
 	}
+	/* on Console submenu, default initial focus to "Make it" / "See build progress" so modes sit above it */
+	for (int i = 0; i < a->nrows; i++)
+		if (a->rows[i].act == P_MAKE || a->rows[i].act == P_PROGRESS) {
+			a->psel = i;
+			a->psel_act = a->rows[i].act;
+			a->psel_arg = a->rows[i].arg;
+			return;
+		}
 	for (int i = 0; i < a->nrows; i++)
 		if (a->rows[i].kind == R_ITEM && a->rows[i].en) {
 			a->psel = i;
@@ -793,7 +914,7 @@ static void sync_psel(App *a)
 			a->psel_arg = a->rows[i].arg;
 			return;
 		}
-	a->psel = -1;
+	a->psel = 0;
 }
 
 static void make_rows(App *a)
@@ -819,22 +940,20 @@ static void make_rows(App *a)
 		snprintf(a->pstatus, sizeof a->pstatus, "%s · .%s", icon_words(g->ext->kind), g->ext->ext);
 		int ch[64], hinted, n = fe_play_choices(f, g, ch, 64, &hinted);
 		if (!n) {
-			snprintf(a->psub, sizeof a->psub,
-				 "No emulator that can play this file is made yet. Make one in Consoles first.");
-			add_row(a, R_HEAD, 0, 0, "Next step", NULL, NULL);
-			add_row(a, R_ITEM, A_TO_CONSOLES, 0, "Go to Consoles", "Open",
-				"Choose a console and build its emulator.");
+			add_row(a, R_ITEM, A_TO_CONSOLES, 0, G_CONSOLES, "Go to Consoles", "Open",
+				"No emulator that can play this file is made yet. Choose a console to build one.");
 			sync_psel(a);
 			return;
 		}
-		snprintf(a->psub, sizeof a->psub, "%s",
-			 f->r.pid ? "A game is running now. Stop it in Games before starting another."
-				  : "Choose a ready console to launch this game.");
-		add_row(a, R_HEAD, 0, 0, "Play with", NULL, NULL);
 		for (int i = 0; i < n; i++) {
-			fe_title(&f->machs[ch[i]], t, sizeof t);
-			Row *r = add_row(a, R_ITEM, P_PLAY, ch[i], t, i < hinted ? "Suggested" : "Ready",
-					 i < hinted ? "Its file type matches this console." : NULL);
+			const MachInfo *cm = &f->machs[ch[i]];
+			fe_title(cm, t, sizeof t);
+			Row *r = add_row(a, R_ITEM, P_PLAY, ch[i], G_GAMES, t, i < hinted ? "Suggested" : "Ready",
+					 f->r.pid ? "A game is running now. Stop it in Games first."
+						  : (i < hinted ? "File type matches this console. Press Enter to play."
+								: "Ready console emulator. Press Enter to play."));
+			r->icon = IK_CONSOLE;
+			r->ext = cm->name;
 			r->tag = i < hinted ? 2 : 0;
 			r->en = !f->r.pid;
 		}
@@ -850,53 +969,58 @@ static void make_rows(App *a)
 	if (m->refused[0]) {
 		snprintf(a->pstatus, sizeof a->pstatus, "Not finished");
 		a->pstatus_col = X_ICE;
-		snprintf(a->psub, sizeof a->psub, "xspe describes some of this console's parts, but not all of them yet.");
-		add_row(a, R_HEAD, 0, 0, "What is missing", NULL, NULL);
-		add_row(a, R_INFO, 0, 0, "Status", m->refused, NULL);
+		add_row(a, R_INFO, 0, 0, G_INFO, "Not finished yet", "", m->refused);
 		sync_psel(a);
 		return;
 	}
 	if (mine) {
 		snprintf(a->pstatus, sizeof a->pstatus, "Being made");
 		a->pstatus_col = X_AMBER;
-		snprintf(a->psub, sizeof a->psub, "This emulator is being built right now.");
 	} else if (kit) {
 		snprintf(a->pstatus, sizeof a->pstatus, "Ready");
 		a->pstatus_col = X_MINT;
-		snprintf(a->psub, sizeof a->psub, "Ready to play. Make it again after updating xspe.");
 	} else {
 		snprintf(a->pstatus, sizeof a->pstatus, "Not made yet");
 		a->pstatus_col = X_ICE;
-		snprintf(a->psub, sizeof a->psub,
-			 "Before playing its games, xspe builds an emulator for this computer (takes a few minutes).");
 	}
-	add_row(a, R_HEAD, 0, 0, "Actions", NULL, NULL);
-	if (mine)
-		add_row(a, R_ITEM, P_PROGRESS, 0, "See build progress", "Open", "Switch to Making to watch progress.");
-	else
-		add_row(a, R_ITEM, P_MAKE, 0, kit ? "Make it again" : "Make it", building(a) ? "Busy" : "Build",
-			kit ? "Rebuild this console's emulator." : "Configure and build this console's emulator.")
-			->en = !building(a);
-	if (kit && !mine)
-		add_row(a, R_ITEM, P_TOGAMES, 0, "Play a game", "Games", "Open your games library.");
 
+	/* mode options (HLE / MLE / LLE) sit ABOVE "Make it" so the upper XMB space is put to good use */
 	if (m->nmodes > 1) {
-		add_row(a, R_HEAD, 0, 0, "What do you want to play?", NULL, NULL);
 		for (int i = 0; i < m->nmodes; i++) {
 			int on = i == f->modei;
-			Row *r = add_row(a, R_ITEM, P_MODE, i, fe_mode_title(m->modes[i]), on ? "Selected" : "",
+			char lbl[64], up[8];
+			size_t k = 0;
+			for (; m->modes[i][k] && k < 7; k++)
+				up[k] = (char)toupper((unsigned char)m->modes[i][k]);
+			up[k] = 0;
+			snprintf(lbl, sizeof lbl, "%s (%s)", fe_mode_title(m->modes[i]), up);
+			Row *r = add_row(a, R_ITEM, P_MODE, i, mode_glyph(m->modes[i]), lbl, on ? "Selected" : "",
 					 fe_mode_words(m->modes[i]));
 			r->on = on;
 			r->en = !building(a);
 		}
 	}
 
+	/* primary build / launch actions centred right at the XMB focal point */
+	if (mine)
+		add_row(a, R_ITEM, P_PROGRESS, 0, G_MAKE, "See build progress", "Open",
+			"This emulator is being built right now. Open Making to watch progress.");
+	else
+		add_row(a, R_ITEM, P_MAKE, 0, kit ? G_AGAIN : G_BUILD, kit ? "Make it again" : "Make it",
+			building(a) ? "Busy" : (kit ? "Rebuild" : "Build"),
+			kit ? "Ready to play. Rebuild after updating xspe."
+			    : "Before playing its games, xspe builds an emulator for this computer (takes a few minutes).")
+			->en = !building(a);
+	if (kit && !mine)
+		add_row(a, R_ITEM, P_TOGAMES, 0, G_GAMES, "Play a game", "Games", "Open your games library.");
+
+	/* graphics drivers */
 	fe_opts_request(f);
-	add_row(a, R_HEAD, 0, 0, "Graphics driver", NULL, NULL);
 	if (f->ostate == 1)
-		add_row(a, R_INFO, 0, 0, "Status", "Checking what this computer supports...", NULL);
+		add_row(a, R_INFO, 0, 0, G_LIMITS, "Graphics driver", "Checking...",
+			"Checking which graphics back ends this computer supports.");
 	else if (f->ostate == 3)
-		add_row(a, R_INFO, 0, 0, "Error", f->oerr, NULL);
+		add_row(a, R_INFO, 0, 0, G_LIMITS, "Graphics driver", "Unavailable", f->oerr);
 	else {
 		char gk[64];
 		snprintf(gk, sizeof gk, "gpu.%s", m->name);
@@ -906,25 +1030,28 @@ static void make_rows(App *a)
 				continue;
 			int def = !strcmp(f->gpuv[i], f->gpudef);
 			int on = gsel ? !strcmp(gsel, f->gpuv[i]) : def;
-			Row *r = add_row(a, R_ITEM, P_GPU, i, fe_gpu_words(f->gpuv[i]), def ? "Usual" : (on ? "Selected" : ""),
-					 def ? "The usual driver for this console and computer." : NULL);
+			int gicon = !strcmp(f->gpuv[i], "sw") ? G_JOBS : G_LIMITS;
+			const char *val = on && def ? "Selected · Usual" : on ? "Selected" : def ? "Usual" : "";
+			Row *r = add_row(a, R_ITEM, P_GPU, i, gicon, fe_gpu_words(f->gpuv[i]), val,
+					 def ? "Graphics driver · The usual choice for this console and computer."
+					     : "Graphics driver · Change only if needed.");
 			r->on = on;
 			r->en = !building(a);
 			r->tag = def ? 2 : 0;
 		}
 	}
 
+	/* console-specific files and options */
 	fe_mo_refresh(f, m, mode, kit);
 	int mbit = mopts_mode_bit(mode), needed, shown = fe_opts_shown(f, mode, &needed);
-	add_row(a, R_HEAD, 0, 0, "Files and options", NULL, NULL);
 	if (f->mostate == 0)
-		add_row(a, R_INFO, 0, 0, "Status", "Reading console options...", NULL);
+		add_row(a, R_INFO, 0, 0, G_WRENCH, "Console options", "Reading...",
+			"Reading options from this console's description.");
 	else if (f->mostate == 2)
-		add_row(a, R_INFO, 0, 0, "Error", f->moerr, NULL);
+		add_row(a, R_INFO, 0, 0, G_WRENCH, "Console options", "Unavailable", f->moerr);
 	else if (!shown)
-		add_row(a, R_INFO, 0, 0, "Options", "This console needs nothing extra.", NULL);
-	else if (needed)
-		add_row(a, R_INFO, 0, 0, "Note", "Leave these as they are, except files marked Needed.", NULL);
+		add_row(a, R_INFO, 0, 0, G_CHECK, "Console options", "None needed",
+			"This console needs no extra files or options.");
 	for (int pass = 0; f->mostate == 1 && pass < 2; pass++)
 		for (int i = 0; i < f->mo.n; i++) {
 			const MOpt *o = &f->mo.v[i];
@@ -935,26 +1062,28 @@ static void make_rows(App *a)
 			snprintf(key, sizeof key, "opt.%s.%s.%s", m->name, mode, o->name);
 			const char *val = fe_conf_get(f, key);
 			if (o->kind == MO_FLAG) {
-				Row *r = add_row(a, R_ITEM, P_FLAG, i, o->what, val ? "On" : "Off", o->name);
+				Row *r = add_row(a, R_ITEM, P_FLAG, i, opt_glyph(o), o->what, val ? "On" : "Off", o->name);
 				r->on = val != NULL;
 			} else {
 				const char *base = val ? strrchr(val, '/') : NULL;
 				const char *disp = val ? (base ? base + 1 : val) : (need ? "Needed" : "Not chosen");
-				Row *r = add_row(a, R_ITEM, P_PATH, i, o->what, disp, o->name);
+				Row *r = add_row(a, R_ITEM, P_PATH, i, G_FOLDER, o->what, disp, o->name);
 				r->tag = need ? 1 : 0;
 				r->on = val != NULL;
 				if (val)
-					add_row(a, R_ITEM, P_CLEAR, i, "Clear chosen file", "", o->name);
+					add_row(a, R_ITEM, P_CLEAR, i, G_TRASH, "Clear chosen file", "", o->name);
 			}
 		}
 
-	add_row(a, R_HEAD, 0, 0, "Details", NULL, NULL);
+	/* console details */
 	snprintf(v, sizeof v, "%s (%s mode)", m->name, mode);
-	add_row(a, R_INFO, 0, 0, "Short name", v, NULL);
+	add_row(a, R_INFO, 0, 0, G_INFO, "Short name", v, "Machine identifier and active emulation mode.");
 	const char *kn = fe_kit_name(f, m, mode);
-	add_row(a, R_INFO, 0, 0, "Emulator file", kn[0] ? kn : "(not known)", NULL);
+	add_row(a, R_INFO, 0, 0, G_FILE, "Emulator file", kn[0] ? kn : "(not known)",
+		"Output executable name for this console and mode.");
 	default_out(f->src, m->name, mode, v, sizeof v);
-	add_row(a, R_INFO, 0, 0, "Build folder", v, NULL);
+	const char *bf = strrchr(v, '/');
+	add_row(a, R_INFO, 0, 0, G_FOLDER, "Build folder", bf ? bf + 1 : v, v);
 	sync_psel(a);
 }
 
@@ -963,13 +1092,18 @@ static void make_rows(App *a)
 static void open_panel(App *a, int p, int arg)
 {
 	a->panel = p, a->panel_for = arg, a->psel = -1, a->psel_act = 0, a->psel_arg = 0;
-	a->pscroll = a->pscroll_target = 0;
-	a->tw_pscroll.on = 0;
+	a->tw_row.on = 0;
+	a->focus_t = a->t;
 	a->logback = 0;
 	make_rows(a);
+	a->ppos = a->psel < 0 ? 0 : a->psel;
 }
 
-static void close_panel(App *a) { a->panel = PN_NONE; }
+static void close_panel(App *a)
+{
+	a->panel = PN_NONE;
+	a->focus_t = a->t;
+}
 
 static void open_dialog(App *a, int d) { a->dlg = d, a->dsel = 0; }
 
@@ -1174,12 +1308,22 @@ static double item_y(const Lay *l, double d)
 /* ---- the tweens: RetroArch's 166.67 ms out-quad / out-circ easings ---- */
 
 #define XMB_DELAY (166.66667 / 1000.0)
+#define XMB_DESC_DELAY 1.25
+#define XMB_DESC_FADE 0.25
 
 static double out_quad(double t) { return t <= 0 ? 0 : t >= 1 ? 1 : -t * (t - 2); }
 static double out_circ(double t)
 {
 	double b = clampd(t, 0, 1) - 1;
 	return sqrt(1 - b * b);
+}
+
+/* delayed description fade: hidden for 1.25 s while browsing, then smoothly fades in over 0.25 s */
+static double desc_fade(double hold)
+{
+	if (hold <= XMB_DESC_DELAY)
+		return 0;
+	return out_circ((hold - XMB_DESC_DELAY) / XMB_DESC_FADE);
 }
 
 static double follow(Tw *w, double cur, double target, double t, double dur, int quad, int *moving)
@@ -1305,8 +1449,9 @@ static void draw_items(App *a, const Lay *l, int al)
 		if (lal > 0) {
 			int la = hov ? lal : lal * (int)(0.72 * 255 + 0.28 * 255 * near) / 255;
 			int lh = ft_line(FT_REG, l->font);
-			int has_sub = it->sub[0] && near > 0.5;
-			int ty = (int)(y - lh / 2.0 - (has_prog ? l->font2 * 0.55 : has_sub ? l->font2 * 0.3 : 0));
+			double df = (k == C_SETTINGS) ? desc_fade(a->t - a->focus_t) : 1.0;
+			int has_sub = it->sub[0] && near > 0.5 && df > 0.01;
+			int ty = (int)(y - lh / 2.0 - (has_prog ? l->font2 * 0.55 : (it->sub[0] && near > 0.5 && k != C_SETTINGS) ? l->font2 * 0.3 : 0));
 			int vw = 0;
 			if (it->val[0] && !a->narrow) {
 				int vface = near > 0.5 ? FT_BOLD : FT_REG;
@@ -1325,7 +1470,7 @@ static void draw_items(App *a, const Lay *l, int al)
 			int lw = rx - lx - vw;
 			text(a, l, lx, ty, lw, it->title, near > 0.5 ? FT_BOLD : FT_REG, l->font, la);
 			if (has_sub) {
-				int sa = (int)(la * (near - 0.5) * 2 * 0.88);
+				int sa = (int)(la * (near - 0.5) * 2 * df * 0.88);
 				text_col(a, l, lx, ty + lh + (int)fmax(2, 3 * l->sf), lw, it->sub, FT_REG, l->font2, X_ICE, sa);
 			}
 			if (has_prog) {
@@ -1358,30 +1503,7 @@ static void draw_items(App *a, const Lay *l, int al)
 		make_items(a, a->cat);
 }
 
-/* ---- borderless XMB submenus (Console, Play, Messages): same floating visual language as main menu ---- */
-
-static int row_height(const App *a, const Lay *l, const Row *r, int cw, int selected)
-{
-	if (r->kind == R_HEAD)
-		return ft_line(FT_BOLD, l->font3) + (int)fmax(24, 34 * l->sf);
-	if (r->kind == R_INFO) {
-		int lh = ft_line(FT_REG, l->font2);
-		int pad = (int)fmax(10, 14 * l->sf);
-		int vw = a->narrow ? cw : cw - (int)fmax(120, 180 * l->sf);
-		int vh = r->value[0] ? ft_draw_wrap(NULL, 0, 0, vw > 40 ? vw : cw, r->value, FT_REG, l->font2, 0, 0, 3) : lh;
-		if (a->narrow && r->value[0])
-			return lh + vh + pad;
-		return (vh > lh ? vh : lh) + pad;
-	}
-	int lh = ft_line(FT_REG, a->narrow ? l->font2 : l->font);
-	int base = (int)fmax(lh + 22, l->sv * (selected ? 1.15 : 0.96));
-	if (r->sub[0] && (selected || r->act == P_MODE)) {
-		int subw = cw - (int)l->label_left;
-		int sh = ft_draw_wrap(NULL, 0, 0, subw > 60 ? subw : cw, r->sub, FT_REG, l->font2, 0, 0, 2);
-		base += sh + (int)fmax(4, 6 * l->sf);
-	}
-	return base;
-}
+/* ---- borderless XMB submenus (Console, Play, Messages): focal-centred big-item XMB column ---- */
 
 static void draw_log_view(App *a, const Lay *l, Rect body, int al)
 {
@@ -1427,7 +1549,7 @@ static void draw_log_view(App *a, const Lay *l, Rect body, int al)
 			th = inner.h;
 		int pos = maxback ? (maxback - a->logback) : 0;
 		int ty = inner.y + (inner.h - th) * pos / (maxback ? maxback : 1);
-		rrect(c, (Rect){trk_x, ty, sbw, th}, sbw / 2, 0xffffff, al * 120 / 255);
+		rrect(c, (Rect){trk_x, ty, sbw, th}, sbw / 2, 0xffffff, al * 70 / 255);
 	}
 }
 
@@ -1460,109 +1582,62 @@ static void draw_panel(App *a, const Lay *l)
 	}
 
 	/* submenu column glides directly into XMB's native column position l->cx over the open wave */
-	double col_x = (a->narrow ? l->safe.x + l->icon * 0.45 : l->cx) + l->icon * 2.0 * (1 - ease);
+	double col_x = (a->narrow ? l->safe.x + l->icon * 0.7 : l->cx) + l->icon * 2.0 * (1 - ease);
 	int rpad = (int)fmax(20, 48 * l->sf);
-	int top_y = l->safe.y + l->hdr_h + (int)fmax(6, 10 * l->sf);
-	int bot_y = l->safe.y + l->safe.h - l->ftr_h - (int)fmax(6, 8 * l->sf);
-	int text_x = a->narrow ? (int)(col_x - l->icon * 0.2) : (int)(col_x + l->label_left);
+	int top_y = l->safe.y + l->hdr_h;
+	int bot_y = l->safe.y + l->safe.h - l->ftr_h;
 	int right_x = l->safe.x + l->safe.w - rpad;
 
-	/* concise floating summary directly below top breadcrumb (never boxed, never floating in sky) */
-	int y = top_y;
-	if (a->psub[0]) {
-		int sub_x = a->panel == PN_LOG ? (a->narrow ? text_x : (int)(col_x - l->icon * 0.3)) : text_x;
-		y += wrap_col(a, l, sub_x, y, right_x - sub_x, a->psub, FT_REG, l->font2, X_ICE, al * 215 / 255, 2) +
-		     (int)fmax(14, 20 * l->sf);
-	}
-
-	Rect body = {a->narrow ? l->safe.x + 12 : (int)(col_x - l->icon * 0.6), y,
-		     l->safe.x + l->safe.w - rpad - (a->narrow ? l->safe.x + 12 : (int)(col_x - l->icon * 0.6)) + 16,
-		     bot_y - y};
-	if (body.h < 20)
-		return;
-
 	if (a->panel == PN_LOG) {
-		int lx = a->narrow ? text_x : (int)(col_x - l->icon * 0.3);
-		draw_log_view(a, l, (Rect){lx, y, right_x - lx + 12, bot_y - y}, al);
+		int y = top_y + (int)fmax(8, 12 * l->sf);
+		int lx = a->narrow ? l->safe.x + (int)fmax(16, 20 * l->sf) : (int)(col_x - l->icon * 0.3);
+		if (a->psub[0])
+			y += wrap_col(a, l, lx, y, right_x - lx, a->psub, FT_REG, l->font2, X_ICE, al * 215 / 255, 2) +
+			     (int)fmax(12, 16 * l->sf);
+		draw_log_view(a, l, (Rect){lx, y, right_x - lx + 12, bot_y - y - 6}, al);
 		return;
 	}
 
-	/* compute floating XMB row layout & smooth pixel scroll */
-	int sbw = (int)fmax(2, 3 * l->sf);
-	int list_w = right_x - (int)col_x - sbw - 6;
-	int row_y[MAXROW], row_h[MAXROW], total_h = (int)fmax(6, 10 * l->sf);
-	for (int i = 0; i < a->nrows; i++) {
-		row_y[i] = total_h;
-		row_h[i] = row_height(a, l, &a->rows[i], list_w, i == a->psel);
-		total_h += row_h[i];
-	}
-	total_h += (int)fmax(24, 36 * l->sf);
-
-	int max_scroll = total_h > body.h ? total_h - body.h : 0;
-	if (a->psel >= 0 && a->psel < a->nrows) {
-		int ry = row_y[a->psel], rh = row_h[a->psel];
-		int margin = (int)fmax(40, 68 * l->sf);
-		if (ry - margin < a->pscroll_target)
-			a->pscroll_target = ry - margin;
-		if (ry + rh + margin > a->pscroll_target + body.h)
-			a->pscroll_target = ry + rh + margin - body.h;
-	}
-	a->pscroll_target = clampd(a->pscroll_target, 0, max_scroll);
-	double scr = clampd(a->pscroll - a->dragy, 0, max_scroll);
-
+	/* focal-centred XMB column: identical vertical geometry & big-item focus as the main cross-bar */
+	double pos = a->ppos - a->dragy / l->sv;
+	int tx = (int)(col_x + (a->narrow ? l->icon * 0.68 : l->label_left));
 	int item_px = a->narrow ? l->font2 : l->font;
-	int tx = (int)(col_x + (a->narrow ? l->icon * 0.42 : l->label_left));
+	int lh = ft_line(FT_REG, item_px);
+	double focus_df = desc_fade(a->t - a->focus_t);
 
-	cv_clip(c, body);
+	Rect clip = {l->safe.x, top_y, l->safe.w, bot_y - top_y};
+	cv_clip(c, clip);
 	for (int i = 0; i < a->nrows; i++) {
 		const Row *r = &a->rows[i];
-		int ry = body.y + row_y[i] - (int)scr;
-		int rh = row_h[i];
-		if (ry + rh < body.y || ry > body.y + body.h)
+		double d = i - pos, y = item_y(l, d);
+		if (y < clip.y - l->icon || y > clip.y + clip.h + l->icon)
 			continue;
-
-		if (r->kind == R_HEAD) {
-			/* borderless airy XMB section heading — pure whitespace, zero divider lines */
-			int hy2 = ry + rh - ft_line(FT_BOLD, l->font3) - (int)fmax(4, 6 * l->sf);
-			text_col(a, l, tx, hy2, right_x - tx, r->label, FT_BOLD, l->font3, X_ICE, al * 195 / 255);
-			continue;
-		}
-		if (r->kind == R_INFO) {
-			int lw = a->narrow ? (right_x - tx) : (int)fmax(120, 180 * l->sf);
-			int iy = ry + (int)fmax(4, 6 * l->sf);
-			text_col(a, l, tx, iy, lw - 8, r->label, FT_REG, l->font2, X_ICE, al * 195 / 255);
-			if (r->value[0]) {
-				int vx = a->narrow ? tx : tx + lw;
-				int vy = a->narrow ? iy + ft_line(FT_REG, l->font2) : iy;
-				int vw = a->narrow ? (right_x - tx) : (right_x - vx);
-				wrap_col(a, l, vx, vy, vw, r->value, FT_REG, l->font2, 0xffffff, al * 235 / 255, 3);
-			}
-			continue;
-		}
-
-		/* floating XMB submenu option/action row — same borderless visual language as main menu */
-		int sel = i == a->psel;
+		double near = 1 - fmin(1, fabs(d));
 		int hid = HID(H_ROW, i);
-		int hov = !sel && a->hover_id == hid && r->en;
+		int hov = a->panel && a->hover_id == hid;
+		double hov_boost = hov && near < 0.5 ? 0.35 : 0;
+		double eff_near = fmin(1, near + hov_boost);
 
-		int ra = r->en ? (sel || hov ? al : al * 185 / 255) : al * 90 / 255;
-		int top_lh = ft_line(sel ? FT_BOLD : FT_REG, item_px);
-		int has_sub = r->sub[0] && (sel || r->act == P_MODE);
-		int text_y = has_sub ? ry + (int)fmax(8, 10 * l->sf) : ry + (rh - top_lh) / 2;
-		double ic_sz = l->icon * (sel ? 0.48 : 0.32);
-		if (ic_sz < 18)
-			ic_sz = 18;
-		int g = r->act == P_MODE || r->act == P_GPU ? (r->on ? G_RADIO_ON : G_RADIO)
-			: r->act == P_FLAG		    ? (r->on ? G_SWITCH_ON : G_SWITCH)
-			: r->act == P_PATH		    ? G_FOLDER
-			: r->act == P_CLEAR		    ? G_CLEAR
-							    : G_ARROW;
-		uint32_t gcol = (r->on && (r->act == P_MODE || r->act == P_GPU)) ? X_SKY : 0xffffff;
-		glyph(a, g, col_x, text_y + top_lh / 2.0, ic_sz, gcol, ra);
+		/* full 1.0x focal icon down to 0.5x passive icon — identical to main XMB cross-bar */
+		double sz = l->icon * (0.5 + 0.5 * eff_near);
+		int ra = r->en ? (int)(al * (0.72 + 0.28 * eff_near)) : al * 95 / 255;
+		if (r->kind == R_INFO)
+			ra = (int)(al * (0.68 + 0.27 * eff_near));
 
+		if (r->icon == IK_CONSOLE && r->ext) {
+			console_icon(a, r->ext, 1, col_x, y, sz, ra);
+		} else {
+			uint32_t gcol = r->on ? X_SKY : 0xffffff;
+			glyph(a, r->glyph, col_x, y, sz * 0.8, gcol, ra);
+		}
+
+		/* delayed description fades in cleanly after ~1.25 s dwell on focused or hovered item */
+		double df = near > 0.5 ? focus_df : (hov ? desc_fade(a->t - a->hover_t) : 0);
+		int show_desc = r->sub[0] && df > 0.01 && (near > 0.5 || hov);
+		int ty = (int)(y - lh / 2.0);
 		int vw = 0;
 		if (r->value[0]) {
-			int vface = (r->tag || r->on || sel) ? FT_BOLD : FT_REG;
+			int vface = (r->tag || r->on || near > 0.5) ? FT_BOLD : FT_REG;
 			int vpx = l->font2;
 			int max_vw = (right_x - tx) / 3;
 			int tw2 = ft_width(r->value, -1, vface, vpx);
@@ -1572,43 +1647,24 @@ static void draw_panel(App *a, const Lay *l)
 					: (r->tag == 1 && r->on) ? X_MINT
 					: (r->tag == 2 || r->on) ? X_SKY
 								 : X_ICE;
-			text_col(a, l, right_x - tw2, text_y + (top_lh - ft_line(vface, vpx)) / 2, tw2 + 2, r->value,
-				 vface, vpx, vcol, ra);
+			text_col(a, l, right_x - tw2, ty + (lh - ft_line(vface, vpx)) / 2, tw2 + 2, r->value, vface, vpx,
+				 vcol, ra);
 			vw = tw2 + (int)fmax(16, 24 * l->sf);
 		}
 		int lw = right_x - tx - vw;
-		text(a, l, tx, text_y, lw, r->label, sel ? FT_BOLD : FT_REG, item_px, ra);
-		if (has_sub) {
-			int sy = text_y + top_lh + (int)fmax(2, 4 * l->sf);
-			int sub_a = r->en ? (sel ? al * 225 / 255 : al * 165 / 255) : al * 80 / 255;
-			wrap_col(a, l, tx, sy, right_x - tx, r->sub, FT_REG, l->font2, X_ICE, sub_a, 2);
+		text(a, l, tx, ty, lw, r->label, near > 0.5 ? FT_BOLD : FT_REG, item_px, ra);
+		if (show_desc) {
+			int sa = (int)(ra * df * (near > 0.5 ? (near - 0.5) * 2 : 1.0) * 0.9);
+			wrap_col(a, l, tx, ty + lh + (int)fmax(3, 5 * l->sf), right_x - tx, r->sub, FT_REG, l->font2, X_ICE,
+				 sa, 2);
 		}
-		if (a->panel && r->en) {
-			int gx = (int)(col_x - l->icon * 0.48);
-			Rect hr = {gx, ry < body.y ? body.y : ry, right_x - gx + 12, rh};
-			if (hr.y + hr.h > body.y + body.h)
-				hr.h = body.y + body.h - hr.y;
-			if (hr.h > 0)
-				hot(a, hid, hr);
+		if (a->panel) {
+			int hh = near > 0.5 ? (int)(l->sv * 1.55) : (int)l->sv;
+			int hx0 = (int)(col_x - l->icon * 0.58);
+			hot(a, hid, (Rect){hx0, (int)(y - hh / 2.0), right_x - hx0 + 12, hh});
 		}
 	}
 	cv_noclip(c);
-
-	/* ultra-subtle floating scroll indicator when content overflows */
-	if (max_scroll > 0) {
-		int trk_x = right_x + (int)fmax(10, 14 * l->sf);
-		if (trk_x + sbw > l->safe.x + l->safe.w - 4)
-			trk_x = l->safe.x + l->safe.w - sbw - 4;
-		int trk_y = body.y + 4, trk_h = body.h - 8;
-		int th = trk_h * body.h / total_h;
-		int minth = (int)fmax(22, 28 * l->sf);
-		if (th < minth)
-			th = minth;
-		if (th > trk_h)
-			th = trk_h;
-		int ty = trk_y + (int)((trk_h - th) * (scr / max_scroll));
-		rrect(c, (Rect){trk_x, ty, sbw, th}, sbw / 2, 0xffffff, al * 65 / 255);
-	}
 }
 
 /* ---- borderless PS3/RetroArch XMB confirmation dialog ---- */
@@ -1813,7 +1869,12 @@ static void frame(App *a)
 	draw_chrome(a, &l);
 	draw_dialog(a, &l);
 	draw_hints(a, &l);
-	a->hover_id = a->mx >= 0 && a->my >= 0 ? sv_hot_at(a->hot, 0, a->nhot, a->mx, a->my) : 0;
+	int nh = a->mx >= 0 && a->my >= 0 ? sv_hot_at(a->hot, 0, a->nhot, a->mx, a->my) : 0;
+	if (nh != a->last_hover_id) {
+		a->last_hover_id = nh;
+		a->hover_t = a->t;
+	}
+	a->hover_id = nh;
 }
 
 /* ---- the motion ---- */
@@ -1824,7 +1885,7 @@ static int step(App *a)
 	a->catpos = follow(&a->tw_cat, a->catpos, a->cat, a->t, XMB_DELAY, 1, &m);
 	for (int i = 0; i < NCAT; i++)
 		a->itempos[i] = follow(&a->tw_item[i], a->itempos[i], a->isel[i], a->t, XMB_DELAY, 1, &m);
-	a->pscroll = follow(&a->tw_pscroll, a->pscroll, a->pscroll_target, a->t, XMB_DELAY, 1, &m);
+	a->ppos = follow(&a->tw_row, a->ppos, a->psel < 0 ? 0 : a->psel, a->t, XMB_DELAY, 1, &m);
 	a->panelv = follow(&a->tw_panel, a->panelv, a->panel ? 1 : 0, a->t, XMB_DELAY, 0, &m);
 	a->dlgv = follow(&a->tw_dlg, a->dlgv, a->dlg ? 1 : 0, a->t, XMB_DELAY, 0, &m);
 	a->intro = follow(&a->tw_intro, a->intro, 1, a->t, XMB_DELAY * 4, 0, &m);
@@ -1845,13 +1906,19 @@ static void clamp_sel(App *a)
 static void row_step(App *a, int d)
 {
 	make_rows(a);
-	for (int i = a->psel + d; i >= 0 && i < a->nrows; i += d)
-		if (a->rows[i].kind == R_ITEM && a->rows[i].en) {
-			a->psel = i;
-			a->psel_act = a->rows[i].act;
-			a->psel_arg = a->rows[i].arg;
-			return;
-		}
+	if (a->nrows <= 0)
+		return;
+	int n = a->psel + d;
+	if (n < 0)
+		n = 0;
+	if (n >= a->nrows)
+		n = a->nrows - 1;
+	if (n != a->psel) {
+		a->psel = n;
+		a->psel_act = a->rows[n].act;
+		a->psel_arg = a->rows[n].arg;
+		a->focus_t = a->t;
+	}
 }
 
 enum { K_LEFT, K_RIGHT, K_UP, K_DOWN, K_OK, K_BACK, K_PGUP, K_PGDN };
@@ -1910,6 +1977,7 @@ static void nav(App *a, int k)
 	case K_PGDN:
 		*s += (k == K_UP ? -1 : k == K_DOWN ? 1 : k == K_PGUP ? -8 : 8);
 		clamp_sel(a);
+		a->focus_t = a->t;
 		break;
 	case K_OK:
 		if (*s < a->nitems)
@@ -1936,9 +2004,12 @@ static void press_at(App *a, int x, int y)
 		} else if (kind == H_ROW) {
 			make_rows(a);
 			if (i >= 0 && i < a->nrows) {
-				a->psel = i;
-				a->psel_act = a->rows[i].act;
-				a->psel_arg = a->rows[i].arg;
+				if (a->psel != i) {
+					a->psel = i;
+					a->psel_act = a->rows[i].act;
+					a->psel_arg = a->rows[i].arg;
+					a->focus_t = a->t;
+				}
 				act_row(a, &a->rows[i]);
 			}
 		} else if (kind == H_BACK || kind == H_SHADE) {
@@ -1963,8 +2034,9 @@ static void drag_end(App *a)
 		int lh = ft_line(FT_MONO, (int)fmax(11, S(a, a->narrow ? 11 : 13)));
 		a->logback += (int)(a->dragy / (lh ? lh : 1));
 	} else if (a->panel) {
-		a->pscroll_target = a->pscroll - a->dragy;
-		a->pscroll = a->pscroll_target;
+		int n = (int)floor(-a->dragy / l.sv + 0.5);
+		a->ppos -= a->dragy / l.sv;
+		row_step(a, n);
 	} else if (fabs(a->dragx) > fabs(a->dragy)) {
 		int n = (int)floor(-a->dragx / l.sh + 0.5);
 		a->catpos += a->dragx / l.sh;
@@ -2150,7 +2222,12 @@ static int run(App *a, const char *shot, int wait_ms)
 			SDL_Delay(4);
 			continue;
 		}
-		int busy = moving || a->down || a->f.b.pid || a->f.r.pid || a->f.o.pid;
+		int fading_desc = (a->panel && a->panel != PN_LOG &&
+				   (a->t - a->focus_t >= XMB_DESC_DELAY &&
+				    a->t - a->focus_t <= XMB_DESC_DELAY + XMB_DESC_FADE + 0.05)) ||
+				  (a->hover_id && (a->t - a->hover_t >= XMB_DESC_DELAY &&
+						   a->t - a->hover_t <= XMB_DESC_DELAY + XMB_DESC_FADE + 0.05));
+		int busy = moving || fading_desc || a->down || a->f.b.pid || a->f.r.pid || a->f.o.pid;
 		if (SDL_WaitEventTimeout(&e, busy ? 16 : 33))
 			on_event(a, &e);
 	}
