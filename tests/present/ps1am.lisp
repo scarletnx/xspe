@@ -174,7 +174,7 @@
       (error "present_ps1am: present-raster-show failed (~D)" rc))
     (dotimes (y h)
       (dotimes (x w)
-        (let* ((got (host-amdgpu-map-read32 out-m (* 4 (+ (* y w) x))))
+        (let* ((got (host-amdgpu-map-read32 out-m (+ present::*amr-last-out-off* (* 4 (+ (* y w) x)))))
                (ref
                  (if (= wide 1)
                      (let* ((byte (* 3 x))
@@ -268,5 +268,6 @@
 ;; 6. Display show: 15-bit and 24-bit output pictures
 (format t "show 15-bit 32x16: ~D pixels apart~%" (check-show 0 0 32 16 0))
 (format t "show 24-bit 20x16: ~D pixels apart~%" (check-show 0 0 20 16 1))
+(present-raster-hashes-settle)
 (format t "amdgpu submits ~D, rdnaexec dispatches ~D~%" *ib-runs* *ib-dispatches*)
 (present-close)

@@ -75,8 +75,10 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp)
 # on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills of guest memory by a wave32 kernel on the compute ring, through
-# Linux's amdgpu driver (amframe.lisp), pictures to the platform's screen (vdhosts.lisp's)
+# Linux's amdgpu driver (amframe.lisp), shared 4 KiB page/range tracker and N-in-flight ring (gputrack.lisp),
+# pictures to the platform's screen (vdhosts.lisp's)
 set(XSPE_PRESENT_AM
+    ${CMAKE_CURRENT_LIST_DIR}/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp)
