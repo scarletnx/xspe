@@ -984,18 +984,12 @@ static void make_rows(App *a)
 		a->pstatus_col = X_ICE;
 	}
 
-	/* mode options (HLE / MLE / LLE) sit ABOVE "Make it" so the upper XMB space is put to good use */
+	/* mode options sit ABOVE "Make it" so the upper XMB space is put to good use */
 	if (m->nmodes > 1) {
 		for (int i = 0; i < m->nmodes; i++) {
 			int on = i == f->modei;
-			char lbl[64], up[8];
-			size_t k = 0;
-			for (; m->modes[i][k] && k < 7; k++)
-				up[k] = (char)toupper((unsigned char)m->modes[i][k]);
-			up[k] = 0;
-			snprintf(lbl, sizeof lbl, "%s (%s)", fe_mode_title(m->modes[i]), up);
-			Row *r = add_row(a, R_ITEM, P_MODE, i, mode_glyph(m->modes[i]), lbl, on ? "Selected" : "",
-					 fe_mode_words(m->modes[i]));
+			Row *r = add_row(a, R_ITEM, P_MODE, i, mode_glyph(m->modes[i]), fe_mode_title(m->modes[i]),
+					 on ? "Selected" : "", fe_mode_words(m->modes[i]));
 			r->on = on;
 			r->en = !building(a);
 		}
@@ -1305,6 +1299,21 @@ static double item_y(const Lay *l, double d)
 	return item_y1(l, (int)f) + (item_y1(l, (int)f + 1) - item_y1(l, (int)f)) * k;
 }
 
+/* submenu vertical spacing: keeps the same focal line (d == 0) as the main XMB cross-bar
+   while omitting the empty category-ribbon gap above focus so all modes above "Make it" fit cleanly */
+static double sub_item_y1(const Lay *l, int d)
+{
+	if (d < 0)
+		return l->top + l->sv * (l->active - 0.8 + d);
+	return item_y1(l, d);
+}
+
+static double sub_item_y(const Lay *l, double d)
+{
+	double f = floor(d), k = d - f;
+	return sub_item_y1(l, (int)f) + (sub_item_y1(l, (int)f + 1) - sub_item_y1(l, (int)f)) * k;
+}
+
 /* ---- the tweens: RetroArch's 166.67 ms out-quad / out-circ easings ---- */
 
 #define XMB_DELAY (166.66667 / 1000.0)
@@ -1453,15 +1462,16 @@ static void draw_items(App *a, const Lay *l, int al)
 			int has_sub = it->sub[0] && near > 0.5 && df > 0.01;
 			int ty = (int)(y - lh / 2.0 - (has_prog ? l->font2 * 0.55 : (it->sub[0] && near > 0.5 && k != C_SETTINGS) ? l->font2 * 0.3 : 0));
 			int vw = 0;
-			if (it->val[0] && !a->narrow) {
+			if (it->val[0] && !a->narrow && (near > 0.5 || hov)) {
 				int vface = near > 0.5 ? FT_BOLD : FT_REG;
 				int vpx = l->font2;
 				vw = ft_width(it->val, -1, vface, vpx);
 				int vx = rx - vw;
 				if (vx > lx + S(a, 140)) {
 					uint32_t vcol = it->val_col ? it->val_col : 0xffffff;
+					int va = hov ? la : (int)(la * (near - 0.5) * 2);
 					text_col(a, l, vx, ty + (lh - ft_line(vface, vpx)) / 2, vw + 4, it->val, vface, vpx,
-						 vcol, la);
+						 vcol, va);
 					vw += (int)fmax(18, 28 * l->sf);
 				} else {
 					vw = 0;
@@ -1609,7 +1619,7 @@ static void draw_panel(App *a, const Lay *l)
 	cv_clip(c, clip);
 	for (int i = 0; i < a->nrows; i++) {
 		const Row *r = &a->rows[i];
-		double d = i - pos, y = item_y(l, d);
+		double d = i - pos, y = sub_item_y(l, d);
 		if (y < clip.y - l->icon || y > clip.y + clip.h + l->icon)
 			continue;
 		double near = 1 - fmin(1, fabs(d));
@@ -1620,23 +1630,24 @@ static void draw_panel(App *a, const Lay *l)
 
 		/* full 1.0x focal icon down to 0.5x passive icon — identical to main XMB cross-bar */
 		double sz = l->icon * (0.5 + 0.5 * eff_near);
-		int ra = r->en ? (int)(al * (0.72 + 0.28 * eff_near)) : al * 95 / 255;
+		int ra = r->en ? (r->on ? al : (int)(al * (0.68 + 0.32 * eff_near))) : al * 95 / 255;
 		if (r->kind == R_INFO)
 			ra = (int)(al * (0.68 + 0.27 * eff_near));
 
 		if (r->icon == IK_CONSOLE && r->ext) {
 			console_icon(a, r->ext, 1, col_x, y, sz, ra);
 		} else {
-			uint32_t gcol = r->on ? X_SKY : 0xffffff;
+			uint32_t gcol = r->on ? X_MINT : 0xffffff;
 			glyph(a, r->glyph, col_x, y, sz * 0.8, gcol, ra);
 		}
 
-		/* delayed description fades in cleanly after ~1.25 s dwell on focused or hovered item */
+		/* details and delayed descriptions appear only on the focused or hovered item */
 		double df = near > 0.5 ? focus_df : (hov ? desc_fade(a->t - a->hover_t) : 0);
-		int show_desc = r->sub[0] && df > 0.01 && (near > 0.5 || hov);
+		int active = near > 0.5 || hov;
+		int show_desc = r->sub[0] && df > 0.01 && active;
 		int ty = (int)(y - lh / 2.0);
 		int vw = 0;
-		if (r->value[0]) {
+		if (r->value[0] && active) {
 			int vface = (r->tag || r->on || near > 0.5) ? FT_BOLD : FT_REG;
 			int vpx = l->font2;
 			int max_vw = (right_x - tx) / 3;
@@ -1645,18 +1656,39 @@ static void draw_panel(App *a, const Lay *l)
 				tw2 = max_vw;
 			uint32_t vcol = (r->tag == 1 && !r->on) ? X_AMBER
 					: (r->tag == 1 && r->on) ? X_MINT
-					: (r->tag == 2 || r->on) ? X_SKY
+					: (r->tag == 2 || r->on) ? X_MINT
 								 : X_ICE;
+			int va = hov ? ra : (int)(ra * (near - 0.5) * 2);
 			text_col(a, l, right_x - tw2, ty + (lh - ft_line(vface, vpx)) / 2, tw2 + 2, r->value, vface, vpx,
-				 vcol, ra);
+				 vcol, va);
 			vw = tw2 + (int)fmax(16, 24 * l->sf);
 		}
-		int lw = right_x - tx - vw;
-		text(a, l, tx, ty, lw, r->label, near > 0.5 ? FT_BOLD : FT_REG, item_px, ra);
+		int lface = (near > 0.5 || r->on) ? FT_BOLD : FT_REG;
+		double cr = fmax(6.5, lh * 0.34);
+		int badge_pad = (int)fmax(10, 14 * l->sf);
+		int badge_space = r->on ? (int)(cr * 2 + badge_pad + 6) : 0;
+		int lw = right_x - tx - vw - badge_space;
+		text(a, l, tx, ty, lw, r->label, lface, item_px, ra);
+		if (r->on && lw > 0) {
+			int tw_lbl = ft_width(r->label, -1, lface, item_px);
+			if (tw_lbl > lw)
+				tw_lbl = lw;
+			double bx = tx + tw_lbl + badge_pad + cr;
+			double by = ty + lh * 0.52;
+			int ba = r->en ? al : al * 120 / 255;
+			/* soft luminous halo + crisp mint check-disc so the active choice reads at a glance */
+			disc(c, bx, by, cr * 1.35, X_MINT, ba * 55 / 255);
+			disc(c, bx, by, cr, X_MINT, ba);
+			int ct = (int)fmax(2, cr * 0.28);
+			mt_line(c, (int)(bx - cr * 0.42), (int)(by + cr * 0.04), (int)(bx - cr * 0.1), (int)(by + cr * 0.38),
+				ct, X_INK, ba);
+			mt_line(c, (int)(bx - cr * 0.1), (int)(by + cr * 0.38), (int)(bx + cr * 0.46), (int)(by - cr * 0.34),
+				ct, X_INK, ba);
+		}
 		if (show_desc) {
 			int sa = (int)(ra * df * (near > 0.5 ? (near - 0.5) * 2 : 1.0) * 0.9);
 			wrap_col(a, l, tx, ty + lh + (int)fmax(3, 5 * l->sf), right_x - tx, r->sub, FT_REG, l->font2, X_ICE,
-				 sa, 2);
+				 sa, near > 0.5 ? 2 : 1);
 		}
 		if (a->panel) {
 			int hh = near > 0.5 ? (int)(l->sv * 1.55) : (int)l->sv;
