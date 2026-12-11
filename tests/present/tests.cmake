@@ -780,3 +780,14 @@ xspe_eval_test(present_gsgrv ${XSPE_CORE} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/i
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp
     ${present_t}/gsgrv.lisp)
+# Step 6: full PS2 GS pair (gsvk.lisp + guest-gs.lisp) over sxgrv + grvrdna + amraster + rdnaexec (no GPU needed)
+if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
+    xspe_eval_test(present_gsam ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+        ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp ${XSPE_ISEL_GSVK}
+        ${present_t}/gsam.lisp)
+endif()

@@ -203,14 +203,10 @@
 (defvar *gv* (make-gsvk))
 
 (defmacro built (name)
-  "the pipeline of the module just built, or 0 after saying which shader it is and its module's size"
-  `(let ((m present::*present-spv*) (pipe (present-raster-module-pipeline)))
+  "the pipeline of the module just built, or 0 after saying which shader it is and why it failed"
+  `(let ((pipe (present-raster-module-pipeline)))
      (when (= pipe 0)
-       (host-write-string ,(format nil "gsvk: the ~A shader was not built: its module has " name))
-       (host-write-udec (isa.spirv::spvm-code-n m)) (host-write-string " words of code, ")
-       (host-write-udec (isa.spirv::spvm-types-n m)) (host-write-string " of types, ")
-       (host-write-udec (isa.spirv::spvm-annot-n m)) (host-write-string " of decorations, overflow ")
-       (host-write-udec (isa.spirv::spvm-overflow m)) (host-newline))
+       (present-raster-module-failed ,name))
      pipe))
 
 (defun gsvk-open ()
@@ -218,7 +214,7 @@
    when the memory is not made, -3 when a shader is not"
   (let ((v *gv*))
     (cond ((= (gv-open v) 1) 0)
-          ((= (host-vkp-shader-int64) 0) -1)
+          ((= (present-raster-int64-p) 0) -1)
           ((/= (present-raster-memory 1024 4096 32) 0) -2)
           (t
            (gsvk-xfer-shader)
@@ -259,7 +255,7 @@
 
 (defmacro bp! (at name value)
   "parameter NAME of the block at AT"
-  `(host-vkp-put32 (+ ,at (* 4 (sx-param-index ,name))) (wrap 32 ,value)))
+  `(present-raster-put32 (+ ,at (* 4 (sx-param-index ,name))) (wrap 32 ,value)))
 
 ;;; ---- pages from the machine's copy ---------------------------------------------------------------
 
@@ -273,7 +269,7 @@
     (batch-flush *gv* +why-upload+)
     (let* ((m (gsm-mem g)) (at (present-raster-upload-begin 1024 (* 2 n))) (w0 (* first 2048)))
       (dotimes (i (* n 2048))
-        (host-vkp-put32 (+ at (* 4 i)) (aref m (+ w0 i))))
+        (present-raster-put32 (+ at (* 4 i)) (aref m (+ w0 i))))
       (present-raster-upload 0 (* 2 first) 1024 (* 2 n) at)
       (setf (gv-uploaded *gv*) (+ (gv-uploaded *gv*) n))))
   nil)
@@ -452,11 +448,11 @@
       ;; them only where the reference stores the transfers too: --gs check)
       (unless (= at #xFFFFFFFF)
         ;; the words, each its low half first, in one copy
-        (host-vkp-put-span64 (+ at 1024) (gv-buf v) 0 xw)
+        (present-raster-put-span64 (+ at 1024) (gv-buf v) 0 xw)
         ;; two words past the words: a 24-bit pixel's second word is read, not used
-        (host-vkp-put32 (+ at 1024 (* 8 xw)) 0) (host-vkp-put32 (+ at 1028 (* 8 xw)) 0)
-        (host-vkp-put-span (+ at 1032 (* 8 xw)) (gv-xrec v) 0 nr)
-        (host-vkp-put-span (+ at 1032 (* 8 xw) (* 4 nr)) (gv-xrow v) 0 nrow)
+        (present-raster-put32 (+ at 1024 (* 8 xw)) 0) (present-raster-put32 (+ at 1028 (* 8 xw)) 0)
+        (present-raster-put-span (+ at 1032 (* 8 xw)) (gv-xrec v) 0 nr)
+        (present-raster-put-span (+ at 1032 (* 8 xw) (* 4 nr)) (gv-xrow v) 0 nrow)
         (let ((d (present-raster-data-word at)))
           (bp! at :gx-words d) (bp! at :gx-recs (+ d (* 2 xw) 2)) (bp! at :gx-rows (+ d (* 2 xw) 2 nr))
           (present-raster-dispatch (gv-xfer v) at +gx-row+ nrow)
@@ -513,37 +509,28 @@
 (defun gsvk-picture-hash (image w h)
   "the 64-bit FNV-1a of the picture IMAGE (W x H) as src/sys/ps2/present.lisp makes it of the CPU's (each
    pixel's R G B bytes, as the word R << 16 | G << 8 | B), read back: the frame is submitted and waited for,
-   and the device layer hashes the write-back buffer (HOST-VKP-HASH-RGB, one call)"
+   and the presenter hashes the pixels (PRESENT-RASTER-HASH-RGB)"
   (declare (type u32 image w h))
-  (present-frame *present*)
-  (if (/= (host-vkp-read-image image w h 0 4) 0)
-      0
-      (progn
-        (present-flush *present*)
-        (host-vkp-wait)
-        (host-vkp-hash-rgb 0 (* w h)))))
+  (present-raster-hash-rgb image w h))
 
 (defun gsvk-picture-hash-later (image w h)
   "GSVK-PICTURE-HASH of the picture IMAGE (W x H) without a wait: the frame copies it, and the device layer
-   makes its hash once the frame has run (HOST-VKP-HASH-LATER), after those asked before it -> 0, or -1 (then
-   GSVK-PICTURE-HASH it now). GSVK-HASHES says how many are ready, GSVK-HASH-TAKE takes the oldest"
+   makes its hash once the frame has run (PRESENT-RASTER-HASH-LATER), after those asked before it -> 0, or
+   -1 (then GSVK-PICTURE-HASH it now). GSVK-HASHES says how many are ready, GSVK-HASH-TAKE takes the oldest"
   (declare (type u32 image w h))
-  (present-frame *present*)
-  (host-vkp-hash-later image w h))
+  (present-raster-hash-later image w h))
 
 (defun gsvk-hashes ()
   "the hashes GSVK-PICTURE-HASH-LATER asked for that are made and not yet taken"
-  (host-vkp-hashes))
+  (present-raster-hashes))
 
 (defun gsvk-hash-take ()
   "the oldest hash GSVK-PICTURE-HASH-LATER asked for that is made, taken"
-  (host-vkp-hash-take))
+  (present-raster-hash-take))
 
 (defun gsvk-hashes-settle ()
   "every frame submitted and run: every hash GSVK-PICTURE-HASH-LATER asked for is made"
-  (present-flush *present*)
-  (host-vkp-wait)
-  nil)
+  (present-raster-hashes-settle))
 
 ;;; ---- reading the device's memory back (checks, readbacks) --------------------------------------------
 
@@ -560,7 +547,7 @@
 (defun gsvk-word (i)
   "word I of the last GSVK-READ"
   (declare (type u32 i))
-  (host-vkp-get (* 4 i) 4))
+  (present-raster-get (* 4 i) 4))
 
 ;;; ---- pages a rectangle of a buffer lies on ----------------------------------------------------------
 
@@ -1400,7 +1387,7 @@
   (let ((sh (gv-sh v)) (b (present-raster-block-data 0)))
     (declare (type u32 b))
     (when (= b #xFFFFFFFF) (return-from dispatch 0))
-    (host-vkp-put-words (+ b 20) sh 5 (- (sx-param-index :pv-crow) 4))
+    (present-raster-put-words (+ b 20) sh 5 (- (sx-param-index :pv-crow) 4))
     (present-raster-dispatch pipeline b w h)
     (setf (gv-dispatches v) (+ (gv-dispatches v) 1)))
   1)
@@ -1537,8 +1524,8 @@
         (declare (type u32 rw sw at))
         ;; no room is said by PRESENT-RASTER-BLOCK-DATA (the records are far under a chunk)
         (unless (= at #xFFFFFFFF)
-          (host-vkp-put-span (+ at 1024) (gv-recs v) 0 rw)
-          (host-vkp-put-span (+ at 1024 (* 4 rw)) (gv-states v) 0 sw)
+          (present-raster-put-span (+ at 1024) (gv-recs v) 0 rw)
+          (present-raster-put-span (+ at 1024 (* 4 rw)) (gv-states v) 0 sw)
           (let ((base (present-raster-data-word at)))
             (bp! at :gb-n (gv-qn v)) (bp! at :gb-base base) (bp! at :gb-sbase (+ base rw))
             (bp! at :gb-ox (gv-qx0 v)) (bp! at :gb-oy (gv-qy0 v))
@@ -1598,7 +1585,7 @@
   (if (or (= (gv-open *gv*) 0) (/= (present-raster-read 0 (gv-crow *gv*) 256 1) 0))
       -1
       (let ((c (gsm-clut g)))
-        (dotimes (i 256) (setf (aref c i) (host-vkp-get (* 4 i) 4)))
+        (dotimes (i 256) (setf (aref c i) (present-raster-get (* 4 i) 4)))
         0)))
 
 (defun gsvk-clut-put (g)
@@ -1609,6 +1596,6 @@
     (gsvk-xfer-flush)
     (batch-flush *gv* +why-put+)
     (let ((at (present-raster-upload-begin 256 1)) (c (gsm-clut g)))
-      (dotimes (i 256) (host-vkp-put32 (+ at (* 4 i)) (aref c i)))
+      (dotimes (i 256) (present-raster-put32 (+ at (* 4 i)) (aref c i)))
       (present-raster-upload 0 (gv-crow *gv*) 256 1 at)))
   nil)

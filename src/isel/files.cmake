@@ -192,6 +192,10 @@ endforeach()
 if("spirv" IN_LIST XSPE_GPU_ISAS AND "dxil" IN_LIST XSPE_GPU_ISAS AND XSPE_ISEL_SPVDXIL)
     list(APPEND XSPE_LISP ${XSPE_ISEL_SPVDXIL})
 endif()
+# on amdgpu, the PS2 GS uses the same host-neutral SX shaders and gsvk queue over sxgrv + amraster
+if(XSPE_GPU STREQUAL "amdgpu" AND "gs" IN_LIST XSPE_GUESTS AND XSPE_ISEL_GSVK)
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GSVK})
+endif()
 # a pair that needs another guest of the build too: XSPE_ISEL_NEEDS_<PAIR>, those guests (pm4vk is
 # Liverpool's command processor with its GCN programs: the PS5's PM4, with RDNA, goes without it; rdnavk
 # is the PS5's draws, RDNA's programs with gfx10's PM4)

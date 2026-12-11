@@ -545,11 +545,50 @@
           0)
         1)))
 
-;; the presenter interface every GPU host gives (src/present/vdraster.lisp on the Voodoo): the
-;; pixels of an upload, a read's pixels, and the rectangle a CPU side wants (never, on Vulkan:
-;; PRESENT-RASTER-DRAW answers 1 or 0, not 2)
+;; the presenter interface every GPU host gives (src/present/vdraster.lisp on the Voodoo,
+;; src/present/amraster.lisp on amdgpu): upload/readback words, shader int64 support, diagnostics,
+;; picture hashing, and the rectangle a CPU side wants (never, on Vulkan: PRESENT-RASTER-DRAW
+;; answers 1 or 0, not 2)
+(defmacro present-raster-int64-p () `(host-vkp-shader-int64))
+(defun present-raster-module-failed (name)
+  "say why shader NAME's SPIR-V module failed to build"
+  (declare (type string name))
+  (let ((m *present-spv*))
+    (host-write-string "gsvk: the ") (host-write-string name)
+    (host-write-string " shader was not built: its module has ")
+    (host-write-udec (isa.spirv::spvm-code-n m)) (host-write-string " words of code, ")
+    (host-write-udec (isa.spirv::spvm-types-n m)) (host-write-string " of types, ")
+    (host-write-udec (isa.spirv::spvm-annot-n m)) (host-write-string " of decorations, overflow ")
+    (host-write-udec (isa.spirv::spvm-overflow m)) (host-newline))
+  nil)
 (defmacro present-raster-put16 (at v) `(host-vkp-put16 ,at ,v))
+(defmacro present-raster-put32 (at v) `(host-vkp-put32 ,at ,v))
+(defmacro present-raster-put-words (at words from count) `(host-vkp-put-words ,at ,words ,from ,count))
+(defmacro present-raster-put-span (at words from count) `(host-vkp-put-span ,at ,words ,from ,count))
+(defmacro present-raster-put-span64 (at words from count) `(host-vkp-put-span64 ,at ,words ,from ,count))
 (defmacro present-raster-get (at bytes) `(host-vkp-get ,at ,bytes))
+(defun present-raster-hash-rgb (image w h)
+  "the 64-bit FNV-1a RGB hash of picture IMAGE (W x H), read back and waited for"
+  (declare (type u32 image w h))
+  (present-frame *present*)
+  (if (/= (host-vkp-read-image image w h 0 4) 0)
+      0
+      (progn
+        (present-flush *present*)
+        (host-vkp-wait)
+        (host-vkp-hash-rgb 0 (* w h)))))
+(defun present-raster-hash-later (image w h)
+  "defer the FNV-1a RGB hash of picture IMAGE (W x H) until its frame finishes -> 0, or -1"
+  (declare (type u32 image w h))
+  (present-frame *present*)
+  (host-vkp-hash-later image w h))
+(defun present-raster-hashes () (host-vkp-hashes))
+(defun present-raster-hash-take () (host-vkp-hash-take))
+(defun present-raster-hashes-settle ()
+  "wait for every submitted frame so deferred hashes are ready"
+  (present-flush *present*)
+  (host-vkp-wait)
+  nil)
 (defun present-raster-want-x () 0)
 (defun present-raster-want-y () 0)
 (defun present-raster-want-w () 0)

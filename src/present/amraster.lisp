@@ -199,7 +199,8 @@
         (host-amdgpu-map-write32 sm (+ +amr-copy32-off+ (* i 4)) (aref *amr-copy32* i)))
       (dotimes (i (amr-copy16-len))
         (host-amdgpu-map-write32 sm (+ +amr-copy16-off+ (* i 4)) (aref *amr-copy16* i))))
-    (setq *sx-mem-w* width *sx-mem-h* height *sx-mem-bits* bits
+    (setq isel::*grv-group-log2* 5
+          *sx-mem-w* width *sx-mem-h* height *sx-mem-bits* bits
           *amr-mem-w* width *amr-mem-h* height *amr-mem-bits* bits
           *amr-mem-bytes* mem-bytes *amr-rb-bytes* rb-bytes
           *amr-sh-next* 512 *amr-npipes* 0 *amr-icache-dirty* 1
@@ -220,8 +221,9 @@
   (declare (type string name))
   (host-write-string "gsvk: the ") (host-write-string name)
   (host-write-string " shader was not built: grv has ")
-  (host-write-udec isel::*grv-n*) (host-write-string " nodes, rdna emitted ")
-  (host-write-udec isel::*rd-n*) (host-write-string " dwords") (host-newline)
+  (host-write-udec isel::*grv-n*) (host-write-string " nodes, why ")
+  (host-write-udec isel::*grvrdna-why*) (host-write-string ", rdna dwords ")
+  (host-write-udec isel::*rd-pc*) (host-newline)
   nil)
 
 (defun present-raster-module-pipeline ()
@@ -259,6 +261,12 @@
 
 ;;; ---- submission & auto-flush ---------------------------------------------------------------------
 
+(declaim (notinline amr-on-submit))
+(defun amr-on-submit (ib-dwords)
+  "test hook invoked right before amdgpu-submit (no-op in production builds)"
+  (declare (type u32 ib-dwords) (ignore ib-dwords))
+  nil)
+
 (defun amr-submit (final-gcr)
   "submit pending raster dispatches in one IB, optionally appending ACQUIRE_MEM FINAL-GCR, and wait -> 1 or 0"
   (declare (type u32 final-gcr))
@@ -271,6 +279,7 @@
     (rdna-ib-pad ib (amdgpu-ib-size-align g))
     (let ((ndw (rdna-ib-pos ib)))
       (declare (type u32 ndw))
+      (amr-on-submit ndw)
       (setq *amr-submits* (+ *amr-submits* 1))
       (unless (and (= (amdgpu-submit g (amdgpu-const "AMDGPU_HW_IP_COMPUTE") 0 *amr-bo-ib* ndw
                                      (amdgpu-const "AMDGPU_IB_FLAG_EMIT_MEM_SYNC"))
