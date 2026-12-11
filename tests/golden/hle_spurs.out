@@ -108,4 +108,26 @@ ok task attribute initialize
 ok create task with attribute
 ok event flag set on SPU2PPU refused
 ok event flag set on PPU2SPU sets bits
+ok generate ls pattern NID
+ok read-only area pattern NID
+ok generate ls pattern: null pointer
+ok generate ls pattern: start past LS
+ok generate ls pattern: range past LS
+ok generate ls pattern: u32 wraparound rejected
+ok generate ls pattern: zero size clears pattern
+ok generate ls pattern: full user LS (4-byte aligned) and save size
+ok generate ls pattern: unaligned within one 2 KiB block
+ok generate ls pattern: unaligned across 2 KiB boundary
+ok generate ls pattern: across 64-bit word boundary (blocks 63, 64)
+ok generate ls pattern: last 2 KiB block (block 127)
+ok generate ls pattern: full 256 KiB LS
+ok read-only pattern: null pattern
+ok read-only pattern: null elf
+ok read-only pattern: misaligned elf
+ok read-only pattern: invalid elf magic
+ok read-only pattern: non-SPU machine
+ok read-only pattern: segment past LS
+ok read-only pattern: inward-rounded RO segments, RW and NOTE excluded
+ok read-only pattern: sub-block RO segment yields empty mask
+ok read-only pattern: kernel blocks < 0x3000 and overlapping RW block excluded
 [exit 0]

@@ -494,6 +494,90 @@
              (mem-write 32 size (+ #x400 (* 2048 blocks)))
              cell_ok))))
 
+(defun spurs-ls-word-mask (first end base)
+  "32-bit big-endian LS block mask for blocks [FIRST, END) overlapping [BASE, BASE+32):
+   bit 31 is block BASE, bit 0 is block BASE+31."
+  (declare (type u32 first end base))
+  (let ((lo (if (> first base) first base))
+        (hi (if (< end (+ base 32)) end (+ base 32)))
+        (m 0))
+    (declare (type u32 lo hi m))
+    (loop while (< lo hi) do
+      (let ((k (- lo base)))
+        (declare (type u32 k))
+        (setq m (logior m (ash #x80000000 (- k)))))
+      (setq lo (+ lo 1)))
+    m))
+
+;; LS pattern covering [START, START + SIZE) in the 256 KiB local store (128 x 2 KiB blocks,
+;; big-endian: bit 31 of word 0 is block 0 [0x0000, 0x0800), bit 0 of word 3 is block 127).
+;; START rounds down and START + SIZE rounds up to 2 KiB boundaries.
+(defhle "cellSpurs" "cellSpursTaskGenerateLsPattern" ((ls-pattern u32) (start u32) (size u32))
+  (cond ((= ls-pattern 0) cell_spurs_task_error_null_pointer)
+        ((or (> start #x40000) (> size (- #x40000 start))) cell_spurs_task_error_inval)
+        (t (let ((first (if (= size 0) 0 (ash start -11)))
+                 (end (if (= size 0) 0 (+ (ash (- (+ start size) 1) -11) 1))))
+             (declare (type u32 first end))
+             (mem-write 32 ls-pattern (spurs-ls-word-mask first end 0))
+             (mem-write 32 (+ ls-pattern 4) (spurs-ls-word-mask first end 32))
+             (mem-write 32 (+ ls-pattern 8) (spurs-ls-word-mask first end 64))
+             (mem-write 32 (+ ls-pattern 12) (spurs-ls-word-mask first end 96))
+             cell_ok))))
+
+;; LS pattern of 2 KiB blocks wholly contained in read-only (PF_W = 0) PT_LOAD segments of the
+;; SPU ELF at ELF (rounded inward: start up to 2 KiB, end down to 2 KiB, excluding blocks 0..5
+;; below CELL_SPURS_TASK_TOP and any block touched by a writable PT_LOAD segment).
+(defhle "cellSpurs" "cellSpursTaskGetReadOnlyAreaPattern" ((ls-pattern u32) (elf u32))
+  (cond ((or (= ls-pattern 0) (= elf 0)) cell_spurs_task_error_null_pointer)
+        ((/= (logand elf 15) 0) cell_spurs_task_error_align)
+        ((or (/= (mem-read 32 elf) #x7F454C46)
+             (/= (mem-read 8 (+ elf 4)) 1)           ; ELFCLASS32
+             (/= (mem-read 8 (+ elf 5)) 2)           ; ELFDATA2MSB
+             (/= (mem-read 16 (+ elf 16)) 2)         ; ET_EXEC
+             (/= (mem-read 16 (+ elf 18)) #x17))     ; EM_SPU
+         cell_spurs_task_error_noexec)
+        (t
+         (let ((phoff (mem-read 32 (+ elf 28)))
+               (phentsize (mem-read 16 (+ elf 42)))
+               (phnum (mem-read 16 (+ elf 44)))
+               (ro0 0) (ro1 0) (ro2 0) (ro3 0)
+               (rw0 0) (rw1 0) (rw2 0) (rw3 0))
+           (declare (type u32 phoff phentsize phnum ro0 ro1 ro2 ro3 rw0 rw1 rw2 rw3))
+           (when (and (> phnum 0) (/= phentsize 32))
+             (return-from hle cell_spurs_task_error_noexec))
+           (dotimes (i phnum)
+             (let ((p (+ elf phoff (* 32 i))))
+               (when (= (mem-read 32 p) 1)           ; PT_LOAD
+                 (let ((vaddr (mem-read 32 (+ p 8)))
+                       (memsz (mem-read 32 (+ p 20)))
+                       (flags (mem-read 32 (+ p 24))))
+                   (declare (type u32 vaddr memsz flags))
+                   (when (or (> vaddr #x40000) (> memsz (- #x40000 vaddr)))
+                     (return-from hle cell_spurs_task_error_noexec))
+                   (when (> memsz 0)
+                     (if (logtest flags 2)           ; PF_W: writable segment
+                         (let ((first (ash vaddr -11))
+                               (end (+ (ash (- (+ vaddr memsz) 1) -11) 1)))
+                           (declare (type u32 first end))
+                           (setq rw0 (logior rw0 (spurs-ls-word-mask first end 0))
+                                 rw1 (logior rw1 (spurs-ls-word-mask first end 32))
+                                 rw2 (logior rw2 (spurs-ls-word-mask first end 64))
+                                 rw3 (logior rw3 (spurs-ls-word-mask first end 96))))
+                         (let* ((raw-first (ash (+ vaddr #x7FF) -11))
+                                (first (if (< raw-first 6) 6 raw-first))
+                                (end (ash (+ vaddr memsz) -11)))
+                           (declare (type u32 raw-first first end))
+                           (when (< first end)
+                             (setq ro0 (logior ro0 (spurs-ls-word-mask first end 0))
+                                   ro1 (logior ro1 (spurs-ls-word-mask first end 32))
+                                   ro2 (logior ro2 (spurs-ls-word-mask first end 64))
+                                   ro3 (logior ro3 (spurs-ls-word-mask first end 96)))))))))))
+           (mem-write 32 ls-pattern (logand ro0 (lognot rw0)))
+           (mem-write 32 (+ ls-pattern 4) (logand ro1 (lognot rw1)))
+           (mem-write 32 (+ ls-pattern 8) (logand ro2 (lognot rw2)))
+           (mem-write 32 (+ ls-pattern 12) (logand ro3 (lognot rw3)))
+           cell_ok))))
+
 ;; a barrier for TOTAL tasks (1 to 128) of TASKSET. CellSpursBarrier (128 bytes): 0 at 0x00,
 ;; the tasks still to notify at 0x04, its taskset at 0x34
 (defhle "cellSpurs" "cellSpursBarrierInitialize" ((taskset u32) (barrier u32) (total u32))
