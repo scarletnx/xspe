@@ -10,11 +10,25 @@
 (defpackage :present
   (:use :cl :core)
   (:export
-    ;; the presenter (swframe.lisp)
-    #:present-open #:present-close #:present-poll #:present-video-mode
+    ;; the presenter (swframe.lisp, swgrvraster.lisp)
+    #:present-open #:present-close #:present-poll #:present-video-mode #:present-frame-end
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-pair-summary #:present-shot
+    ;; the compute rasterizer on sw/adreno (swgrvraster.lisp, sxspr.lisp)
+    #:+put-span-words+
+    #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
+    #:present-raster-module-failed
+    #:present-raster-block #:present-raster-block-data #:present-raster-data-word
+    #:present-raster-put16 #:present-raster-put32 #:present-raster-put-words
+    #:present-raster-put-span #:present-raster-put-span64 #:present-raster-get
+    #:present-raster-dispatch #:present-raster-upload-begin #:present-raster-upload
+    #:present-raster-read #:present-raster-output #:present-raster-hash-rgb
+    #:present-raster-hash-later #:present-raster-hashes #:present-raster-hash-take
+    #:present-raster-hashes-settle #:present-raster-flush #:present-raster-status
+    #:present-raster-open #:present-raster-draw #:present-raster-show
+    #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
+    #:*raster* #:rs-open #:rs-draws #:rs-skipped #:rs-dispatches #:rs-bits
     ;; the rasterizer (swraster.lisp): the state's clears, draws and flips
     #:present-sw-clear #:present-sw-draw #:present-sw-flip #:present-sw-status #:present-sw-surface-pixel
     #:present-sw-write-back

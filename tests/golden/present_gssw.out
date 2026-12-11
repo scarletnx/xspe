@@ -1,0 +1,8 @@
+gsvk-open: 0, pipelines 9
+upload pages 0..1: 0 words apart
+transfers (32+16-bit): 0 words apart
+clut load+read: rc 0, 0 entries apart
+draws (sprite+tri+line): 0 words apart (drawn 3, batches 1)
+picture 32x16: img 1, hash match T (CC5F6007390732E3)
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+[exit 0]

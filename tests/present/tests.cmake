@@ -780,6 +780,16 @@ xspe_eval_test(present_gsgrv ${XSPE_CORE} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/i
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp
     ${present_t}/gsgrv.lisp)
+# host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvrun + swgrvraster (no GPU needed)
+xspe_eval_test(present_ps1sw ${XSPE_CORE} ${XSPE_PSXGPU} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp ${present_t}/ps1sw.lisp)
+# full PS2 GS pair (gsvk.lisp + guest-gs.lisp) over sxgrv + grvrun + swgrvraster (no GPU needed)
+xspe_eval_test(present_gssw ${XSPE_CORE} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
+    ${XSPE_ISEL_GSVK} ${present_t}/gssw.lisp)
 # Step 6: full PS2 GS pair (gsvk.lisp + guest-gs.lisp) over sxgrv + grvrdna + amraster + rdnaexec (no GPU needed)
 if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
     xspe_eval_test(present_gsam ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}

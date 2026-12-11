@@ -81,9 +81,11 @@ if(XSPE_GPU STREQUAL "i915" AND XSPE_I915_MODEL STREQUAL "cfl")
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvi915.lisp)
 endif()
 # on an Adreno (XSPE_GPU=adreno) a machine's fragment programs are grv graphs lowered to ir3 (grvadreno.lisp, its forms
-# ir3forms.lisp); its plans the build's (cmake/kit.cmake runs cmake/grvadreno.lisp), right after it
+# ir3forms.lisp); its plans the build's (cmake/kit.cmake runs cmake/grvadreno.lisp), right after it; grvrun.lisp backs
+# the compute rasterizer (swgrvraster.lisp, loaded with present)
 if(XSPE_GPU STREQUAL "adreno")
-    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/ir3forms.lisp ${CMAKE_CURRENT_LIST_DIR}/grvadreno.lisp)
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvrun.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/ir3forms.lisp ${CMAKE_CURRENT_LIST_DIR}/grvadreno.lisp)
 endif()
 # on an AMD GPU (XSPE_GPU=amdgpu) a machine's compute shaders are grv graphs lowered to RDNA 2 wave32 (grvrdna.lisp,
 # its forms rdnaforms.lisp); its plans the build's (cmake/kit.cmake runs cmake/grvrdna.lisp), right after it, followed
@@ -93,13 +95,17 @@ if(XSPE_GPU STREQUAL "amdgpu")
         ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
         ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
 endif()
-# the software presenter on an x86-64 host runs its shaders as grv graphs on the CPU's AVX2 lanes: grv.lisp,
-# its interpreter (grvrun.lisp, the reference and fallback) and the back end, whose plans come right after it
-# (cmake/kit.cmake, cmake/grvx64.lisp)
-if(XSPE_GPU STREQUAL "sw" AND XSPE_HOST STREQUAL "x86")
-    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvrun.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/x86class.lisp ${CMAKE_CURRENT_LIST_DIR}/grvx64.lisp)
-    set(XSPE_GRVX64 ON)
+# the software presenter runs SX compute shaders through grvrun.lisp (swgrvraster.lisp + sxspr.lisp) on every CPU host;
+# on x86-64 it also loads the AVX2 fragment back end (grvx64.lisp), whose plans come right after it
+if(XSPE_GPU STREQUAL "sw")
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvrun.lisp)
+    if(XSPE_HOST STREQUAL "x86")
+        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/x86class.lisp ${CMAKE_CURRENT_LIST_DIR}/grvx64.lisp)
+        set(XSPE_GRVX64 ON)
+    endif()
+    list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
 endif()
 
 set(xspe_isel_family_tails)
@@ -193,9 +199,11 @@ endforeach()
 if("spirv" IN_LIST XSPE_GPU_ISAS AND "dxil" IN_LIST XSPE_GPU_ISAS AND XSPE_ISEL_SPVDXIL)
     list(APPEND XSPE_LISP ${XSPE_ISEL_SPVDXIL})
 endif()
-# on non-Vulkan hosts with a compute rasterizer (amdgpu, sw, adreno, i915), the PS2 GS uses the same
-# host-neutral SX shaders and gsvk queue over sxgrv + the host's PRESENT-RASTER-* backend
-if(XSPE_GPU_HAS_RASTER AND NOT XSPE_GPU_HAS_VK AND "gs" IN_LIST XSPE_GUESTS AND XSPE_ISEL_GSVK)
+# on non-Vulkan hosts with a compute rasterizer where present loads before isel (amdgpu, sw),
+# the PS2 GS uses the same host-neutral SX shaders and gsvk queue over sxgrv + PRESENT-RASTER-*
+# (adreno and i915 load isel before present, so src/present/files.cmake appends XSPE_ISEL_GSVK after present)
+if(XSPE_GPU_HAS_RASTER AND NOT XSPE_GPU_HAS_VK AND NOT XSPE_GPU STREQUAL "adreno" AND NOT XSPE_GPU STREQUAL "i915"
+   AND "gs" IN_LIST XSPE_GUESTS AND XSPE_ISEL_GSVK)
     list(APPEND XSPE_LISP ${XSPE_ISEL_GSVK})
 endif()
 # a pair that needs another guest of the build too: XSPE_ISEL_NEEDS_<PAIR>, those guests (pm4vk is

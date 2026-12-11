@@ -127,7 +127,13 @@ elseif(XSPE_GPU STREQUAL "amdgpu")
 elseif(XSPE_GPU STREQUAL "sw")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_SW})
 elseif(XSPE_GPU STREQUAL "adreno")
-    list(APPEND XSPE_LISP ${XSPE_PRESENT_A8})
+    list(APPEND XSPE_LISP ${XSPE_PRESENT_A8}
+        ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/swgrvraster.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/sxspr.lisp)
+    if("gs" IN_LIST XSPE_GUESTS AND XSPE_ISEL_GSVK)
+        list(APPEND XSPE_LISP ${XSPE_ISEL_GSVK})
+    endif()
 elseif(XSPE_GPU STREQUAL "sgx")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_SG})
 elseif(XSPE_GPU STREQUAL "pica")
