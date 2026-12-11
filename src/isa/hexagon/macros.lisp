@@ -95,6 +95,9 @@
      (cond ((= size 1) (set-mem 8 a v))
            ((= size 2) (set-mem 16 a v))
            ((= size 4) (set-mem 32 a v))
+           ((= size 32)
+            (set-mem 64 a 0) (set-mem 64 (wrap 32 (+ a 8)) 0)
+            (set-mem 64 (wrap 32 (+ a 16)) 0) (set-mem 64 (wrap 32 (+ a 24)) 0))
            (t (set-mem 64 a v)))
      (setf (aref (hex-ston cpu) ,s) 0)
      0))
@@ -560,12 +563,26 @@
                     0)
             :void)))
 
+;; dczeroa: zero the 32-byte cache line aligned down from EA, logged as a 32-byte store in this slot
+(defcprim fDCZEROA (ea)
+  (let ((a (gensym "A")))
+    (values `(let* ((,a (logand (wrap 32 ,(cs-expr ea)) #xFFFFFFE0))
+                    (s (logand (hex-slot cpu) 1))
+                    (pa (mcall xlate ,a 1)))
+               (when (/= (hex-exc cpu) 0) (return-from hex-sem 0))
+               (setf (aref (hex-staddr cpu) s) pa
+                     (aref (hex-stsize cpu) s) 32
+                     (aref (hex-stval cpu) s) 0
+                     (aref (hex-ston cpu) s) 1)
+               0)
+            :void)))
+
 ;;; ---- hints: no effect on the state --------------------------------------------------------------------
 
 (defmacro defnothing (&rest names)
   `(progn ,@(mapcar (lambda (n) `(defcprim ,n (&rest args) (declare (ignore args)) (values 0 :void))) names)))
 (defnothing fBRANCH_SPECULATE_STALL fHINTJR fPREDUSE_TIMING
-  fDCFETCH fL2FETCH fBARRIER fSYNCH fISYNC fPAUSE fDCCLEANA fDCCLEANINVA fDCINVA fICINVA)
+  fDCFETCH fL2FETCH fBARRIER fSYNCH fISYNC fPAUSE fUNPAUSE fBREAK fDO_TRACE fDCCLEANA fDCCLEANINVA fDCINVA fICINVA)
 
 ;; fIMMEXT(IMM) is IMM, whose extension the operand's binding made (defhex.lisp)
 (defcprim fIMMEXT (imm) (cs-expr imm))

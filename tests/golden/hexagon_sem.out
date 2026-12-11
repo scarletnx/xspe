@@ -81,9 +81,25 @@ v73    pc                                         00001006
 v73  allocframe(#16) below framelimit: exc 0x27   00000027
 v73    sp kept                                    00008000
 v73    lr not stored                              00000000
-v73  dczeroa: refused, stop 3                     00000003
-v73    what: semantics                            00000001
-v73    r1 not written                             00000000
+v73  dczeroa: stop 0                              00000000
+v73    r1 committed                               00000005
+v73    word before line kept                      AABBCCDD
+v73    line start zeroed                          00000000
+v73    line end zeroed                            00000000
+v73    word after line kept                       55667788
+v73  pause/unpause/brkpt/trace: pc advances       00001010
+v73    stop 0                                     00000000
+v73  cabacdecbin MPS: low                         8280010B
+v73    high                                       10000000
+v73    p0                                         00000001
+v73  cabacdecbin LPS: low                         3D800108
+v73    high                                       0D800000
+v73    p0                                         00000000
+v73  vextract(v2,r3=12)                           DEADBEEF
+v73  vdeal+vshuff round-trip v4[0]                B0000000
+v73    v5[31]                                     A000001F
+v73  vhist: lane 0 elem 3 (+16)                   00000074
+v73    lane 7 elem 3 (+16)                        00000010
 v73  monitor: sgp0=r2; r1=sgp0                    00001234
 v73  user: sgp0=r2: cause 0x1B                    0000001B
 v73    SSR.EX                                     00000001
@@ -179,5 +195,5 @@ v73    pc the next packet                         00001004
 v73    system mode: pc EVB + 0x2C                 0000202C
 v73    ELR the next packet                        00001004
 v73    cause 0xBF                                 000000BF
-181 checks, 0 wrong
+197 checks, 0 wrong
 [exit 0]

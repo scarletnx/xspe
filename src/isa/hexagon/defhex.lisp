@@ -288,8 +288,10 @@
                  (normal (when raw
                            (let ((x (if signed `(sext ,bits ,raw) raw)))
                              `(sext 32 ,(if (= shift 0) x `(ash ,x ,shift))))))
+                 (width (reduce #'+ (mapcar #'second pieces)))
                  (v (cs-var-name csym)))
-            (unless (and pieces (= (reduce #'+ (mapcar #'second pieces)) bits))
+            ;; J2_pause encodes 10 immediate bits (i_2:2, i_1:5, i_0:3) for syntax #u8 in QEMU's encode_pp.def
+            (unless (and pieces (or (= width bits) (and (not signed) (>= width bits))))
               (return-from hex-immediates
                 (values nil nil (format nil "the immediate ~A: its fields ~S are not ~D bits" csym pieces bits))))
             (push (list v (if (equal ext (symbol-name csym))

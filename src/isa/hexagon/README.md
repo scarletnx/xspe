@@ -55,11 +55,8 @@ An instruction the description cannot run is refused with a reason
 `+exc-refused+` and the reason. `hex-refusal-count` counts them
 (`(hex-refusal-count '+refused-hvx+)` those of a kind; `*hex-refusals*`
 names them); `ctil --eval` of the description's files and a
-`(format t "~D" (hex-refusal-count))` prints it. In v68: 18, 13 HVX
-(vextract's WARN; vdeal and vshuff of a pair, the element type v; vhist,
-vhistq and the 8 vwhist, READ_EXT_VREG) and 5 other semantics (pause,
-trace, dczeroa, break, cabacdecbin's index); in v73 19 and in v79 20, the
-same HVX ones (tests/golden/hexagon_refusals_v*.out). At run time
+`(format t "~D" (hex-refusal-count))` prints it. In v68, v73 and v79 every
+instruction lowers (0 refused, tests/golden/hexagon_refusals_v*.out). At run time
 qfloat.lisp refuses where QEMU's legacy qfloat (V68-V78) aborts (a NaN
 operand, inf - inf, inf * 0, the asserts of legacy_round_n); the
 extended format of V79 and later has no such case. At run time (sys.lisp) the system mode

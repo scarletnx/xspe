@@ -338,6 +338,7 @@
 (defcrw fBFLOAT () '(:nop))
 (defcrw fCVI_VX_NO_TMP_LD () '(:nop))
 (defcrw IV1DEAD () '(:nop))
+(defnothing warn)
 
 ;; byte products (QEMU's macros.h)
 (defcrw fMPY8US (a b) `(:cast :s32 (:mul (fZE8_16 ,a) (fSE8_16 ,b))))
@@ -365,3 +366,17 @@
     b))
 (defcprim fTMPVDATA ()
   (values '(if (= (hex-vtmp cpu) 0) (progn (refuse +refused-hvx+) 0) (mcall vtmpdata)) :vec))
+
+;; dynamic HVX register file read/write (V6_vhist*, V6_vwhist*): reads future copy if already updated in this
+;; packet (so repeated hits on the same regno accumulate), else the architectural register (never .tmp)
+(defcprim READ_EXT_VREG (regno dst is-new)
+  (declare (ignore is-new))
+  (let ((r (gensym "R")))
+    (values `(let ((,r (logand ,(cs-expr regno) 31)))
+               (hex-vcopy ,(hex-vec-arg dst "READ_EXT_VREG")
+                          (if (logbitp ,r (hex-vmask cpu)) (+ +vb-future+ (* 32 ,r)) (+ +vb-arch+ (* 32 ,r)))
+                          32))
+            :void)))
+(defcprim WRITE_EXT_VREG (regno src flag)
+  (declare (ignore flag))
+  (values `(hex-vcopy (mcall vdst (logand ,(cs-expr regno) 31) 0) ,(hex-vec-arg src "WRITE_EXT_VREG") 32) :void))

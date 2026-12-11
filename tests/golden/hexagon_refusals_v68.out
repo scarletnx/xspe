@@ -1,21 +1,3 @@
-refused 18
-  V6_EXTRACTW +refused-hvx+ the f-macro WARN is not described yet
-  V6_VDEALVDD +refused-hvx+ the vector element type v is not described yet
-  V6_VHIST +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VHISTQ +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VSHUFFVDD +refused-hvx+ the vector element type v is not described yet
-  V6_VWHIST128 +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VWHIST128M +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VWHIST128Q +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VWHIST128QM +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VWHIST256 +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VWHIST256Q +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VWHIST256Q_SAT +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  V6_VWHIST256_SAT +refused-hvx+ the f-macro READ_EXT_VREG is not described yet
-  J2_PAUSE +refused-semantics+ the immediate UIV: its fields (("i_2" 2 16) ("i_1" 5 8) ("i_0" 3 2)) are not 8 bits
-  S2_CABACDECBIN +refused-semantics+ the index of (:INDEX RLPS_TABLE_64X4 STATE) is not described
-  Y2_BREAK +refused-semantics+ the f-macro FBREAK is not described yet
-  Y2_DCZEROA +refused-semantics+ the f-macro FDCZEROA is not described yet
-  Y4_TRACE +refused-semantics+ the f-macro FDO_TRACE is not described yet
-hvx 13
+refused 0
+hvx 0
 [exit 0]
