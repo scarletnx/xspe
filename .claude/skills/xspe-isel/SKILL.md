@@ -36,7 +36,7 @@ two pairs share in the generic files (PRs #10 to #21).
 | `egraph.lisp`, `synth.lisp` | saturation with the proved axioms, and CEGIS with holes |
 | `prove.lisp` | bit-blast both sides, ask the CDCL solver of `satcore.lisp` (an engine) |
 | `rules.lisp`, `holes.lisp` | rule inference, the snippet DB and the constant holes, on the term bank of `holecore.lisp` (an engine) |
-| `stoke.lisp` | STOKE's MCMC search with CEGIS, on the chains of `stokecore.lisp` (an engine; on the CPU until ctil's kernel dispatch) |
+| `stoke.lisp` | STOKE's MCMC search with CEGIS, on the chains of `stokecore.lisp` (an engine, on the CPU until ctil's kernel dispatch) |
 | `verify.lisp` | `verify-plans`: the guest and the plan on random states, with aliased fields |
 | `pair.lisp` | the shared pair driver: `insn-pair-tilings`, `prove-insn-pair`, `verify-insn-pair`, `lane-tilings` |
 | `<host>.lisp` | a host layer: `x86.lisp`, `spv.lisp`, `rv64.lisp`, `mips.lisp` |

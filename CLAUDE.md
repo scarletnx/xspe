@@ -89,10 +89,10 @@ rules that sessions get wrong, and it points to the skills that hold the procedu
 
 ## Host back ends, solvers and build models
 
-- **The build pays, the run does not.** Each decision that you can calculate before the run (rules, fusion
-  tables, costs, schedules, plans) is made at build time and goes into the kit as tables or constants. At run
-  time, use only linear passes that read tables. Use data-oriented design: structures of arrays, integer IDs,
-  arenas, and no allocation for each node, event or call.
+- **The build pays, the run does not.** The build calculates rules, fusion tables, costs, schedules and plans before
+  the run. It puts them into the kit as tables or constants. At run time, use only linear passes that read tables.
+  Use data-oriented design: structures of arrays, integer IDs, arenas, and no allocation for each node, event or
+  call.
 - **Choose each host back end at build time, one for each build.** This applies to the GPU, audio
   (`XSPE_AUDIO_HOST`), input (`XSPE_INPUT_HOST`), window (`XSPE_WINDOW_HOST`), media (`XSPE_MEDIA_HOST`), the
   wait mechanism and the Android API level. Never add a run-time switch between back ends. Declare each option
@@ -104,22 +104,22 @@ rules that sessions get wrong, and it points to the skills that hold the procedu
 - **Use zero copies and the lowest latency.** Write into the host's own buffer (audio, window pictures, scanout)
   where the host allows it. Count and document each copy that stays. Never block on the dispatch of window
   events.
-- **A host API is a command ISA.** Describe each call as data: its kind (issue, wait, poll, sync, or work), what
-  it reads and writes, its events, what a wait blocks on, its file descriptor, its cost, and its smaller steps.
-  The solver orders the calls, and chooses a block, a thread, a fiber or interleaved polls. It also places the
-  frame before vsync, so that no cycles are lost in a wait (`docs/hostisa.md`).
-  - `src/hostisa/` is for APIs that could be in `src/isa/` but that we do not want as guests: X11, ALSA, OSS,
-    PulseAudio, PipeWire, DRM and KMS, `kevent`, `epoll`, `io_uring`, threads and fibers, Win32, the Android NDK,
-    FFmpeg.
+- **A host API is a command ISA.** Describe each call as data (`docs/hostisa.md`). Give its kind (issue, wait,
+  poll, sync, or work), its reads and writes, and its events. Also give what a wait blocks on, its file
+  descriptor, its cost, and its smaller steps. The solver orders the calls, and chooses a block, a thread, a fiber
+  or interleaved polls. It also places the frame before vsync so that a wait loses no cycles.
+  - `src/hostisa/` is for APIs that could be in `src/isa/` but that we do not want as guests. Examples: X11, ALSA,
+    OSS, PulseAudio, PipeWire, DRM, KMS, `kevent`, `epoll`, `io_uring`, threads, fibers, Win32, the Android NDK
+    and FFmpeg.
   - Do not declare again an API that `src/isa/` has (`vk`, `mtl`, `dx12`, `cuda`, `i915`, `adreno`, `mali`).
-    Add its blocking and event data to the `src/isa/` description.
+    Add its wait and event data to the `src/isa/` description.
   - A ctil resolute that is mostly a sequence of host calls can become a hostisa. Write by hand only what you
     cannot describe.
 - **Use a dynamic value at run time only when a measurement shows that it makes the run better.** Example: the
   guest's frame time that moves the start of the frame.
-- **Let the solver choose the mappings.** Examples: the voices of a synthesis chip, the keys of a keyboard as a
-  controller, MMIO by a bus call or by a host fault, the form of a fiber switch. Do not write a mapping for one
-  pair by hand.
+- **Let the solver choose the mappings.** Examples: the voices of a synthesis chip, and the keys of a keyboard as
+  a controller. More examples: MMIO by a bus call or a host fault, and the form of a fiber switch. Do not write a
+  mapping for one pair by hand.
 - **Do not write a codec by hand.** Describe each format as data (its bit layout and its rules). The solver makes
   the decoder, and makes the encoder as a search with a cost. It makes only what the build needs. The codecs that
   exist in Lisp are the oracles for the tests. The FFmpeg kernels are the benchmark for the solver.
@@ -128,13 +128,13 @@ rules that sessions get wrong, and it points to the skills that hold the procedu
     RVSDG from the lowerer. All back ends use the one shared and extensible layer `grv`, for the GPU and for the
     CPU.
   - A build has one GPU host: a raw GPU or Vulkan, never the two.
-  - Each float kind has its exact core meaning. The build option for unsafe IEEE (off by default) lets the
-    functions that are not IEEE primitives (transcendentals, square root, reciprocal, division) use the fastest
-    native form. It also lets the solver contract `a*b+c` to a fused operation, or split one, with no ULP limit.
-- **Build models.** Each family of facts (the CPU, the GPU, the window, the OS level) is `native` (probe this
-  machine and bake the result in, the default), a named baseline (for example `x86-64-v2`, or a generic GPU priced
-  as an average of related GPUs), or `dynamic` (bake the floor and check at run time). A build can mix families.
-  A `native` build has no run-time checks. CI uses `dynamic`.
+  - Each float kind has its exact core meaning. The build option for unsafe IEEE (off by default) lets
+    non-primitive operations (transcendentals, square root, reciprocal, division) use the fastest native form. It
+    also lets the solver contract `a*b+c` to a fused operation, or split one, with no ULP limit.
+- **Build models.** Each family of facts (the CPU, the GPU, the window, the OS level) uses one of three models:
+  `native`, a named baseline, or `dynamic`. `native` (the default) probes this machine and bakes the result in,
+  with no run-time checks. A named baseline uses a target such as `x86-64-v2` or an average generic GPU. `dynamic`
+  bakes the floor and checks at run time. A build can mix families, and CI uses `dynamic`.
 - **Multiplexed windows** (2 or more windows) are on by default only for machines with 2 screens (NDS, 3DS).
   Other machines must not pay for them. Each window has its own swapchain or present target. When the window
   system cannot give 2 windows, put the screens in one picture, with a layout from the aspect ratio of the host
