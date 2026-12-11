@@ -38,6 +38,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/flags.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pcmpstr-ops.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defx86.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hostcpu.lisp
     ${xspe_x86_hostcpu}

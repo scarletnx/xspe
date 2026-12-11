@@ -1,0 +1,4 @@
+# PCMPESTRM—Packed Compare Explicit Length Strings, Return Mask -- override
+# Operation: SDM Vol. 2B section 4.1 (shared with src/isa/x86/pcmpstr-ops.lisp and pcmpstr.lisp).
+@operation
+PCMPESTRM_EXEC();

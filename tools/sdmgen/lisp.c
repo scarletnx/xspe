@@ -2843,6 +2843,12 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
             emit(out, ind, fmt("(dotimes (_i 16) (setf (aref (x86-xmm cpu) _i) 0 (aref (x86-ymmh cpu) _i) 0))"));
             return;
         }
+        if (d->kind == X_CALL && (!strcmp(tx, "PCMPESTRI_EXEC") || !strcmp(tx, "PCMPESTRM_EXEC") ||
+                                  !strcmp(tx, "PCMPISTRI_EXEC") || !strcmp(tx, "PCMPISTRM_EXEC"))) {
+            emit(out, ind, fmt("(x86-pcmpstr-exec %s %s dest src1 src2)", tx[4] == 'E' ? "t" : "nil",
+                               tx[8] == 'I' ? "t" : "nil"));
+            return;
+        }
         if ((d->kind == X_NAME || d->kind == X_CALL || d->kind == X_PROSE) &&
             (!strcmp(tx, "Execute_Next_Instruction") || !strcmp(tx, "Continue") ||
              !strncmp(tx, "Wait_On_Following_", 18) || !strncmp(tx, "Wait_On_Fetch_And_Execution_", 28) ||

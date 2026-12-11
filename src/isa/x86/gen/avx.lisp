@@ -3462,12 +3462,12 @@
 (defx86 vpcmpestri.xmm.xmm/m128.imm8 "VEX.128.66.0F3A 61 /r ib"
   ((dest :reg vec 128 :r) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPCMPESTRI xmm1, xmm2/m128, imm8") (:page "PCMPESTRI") (:vlen 128) (:cpuid :avx)
-  (:unread "no Operation section"))
+  (x86-pcmpstr-exec t t dest src1 src2))
 
 (defx86 vpcmpestrm.xmm.xmm/m128.imm8 "VEX.128.66.0F3A 60 /r ib"
   ((dest :reg vec 128 :r) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPCMPESTRM xmm1, xmm2/m128, imm8") (:page "PCMPESTRM") (:vlen 128) (:cpuid :avx)
-  (:unread "no Operation section"))
+  (x86-pcmpstr-exec t nil dest src1 src2))
 
 (defx86 vpcmpgtb.xmm.xmm.xmm/m128 "VEX.128.66.0F.WIG 64 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -3774,12 +3774,12 @@
 (defx86 vpcmpistri.xmm.xmm/m128.imm8 "VEX.128.66.0F3A.WIG 63 /r ib"
   ((dest :reg vec 128 :r) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPCMPISTRI xmm1, xmm2/m128, imm8") (:page "PCMPISTRI") (:vlen 128) (:cpuid :avx)
-  (:unread "no Operation section"))
+  (x86-pcmpstr-exec nil t dest src1 src2))
 
 (defx86 vpcmpistrm.xmm.xmm/m128.imm8 "VEX.128.66.0F3A.WIG 62 /r ib"
   ((dest :reg vec 128 :r) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPCMPISTRM xmm1, xmm2/m128, imm8") (:page "PCMPISTRM") (:vlen 128) (:cpuid :avx)
-  (:unread "no Operation section"))
+  (x86-pcmpstr-exec nil nil dest src1 src2))
 
 (defx86 pdep.r32a.r32b.r/m32 "VEX.LZ.F2.0F38.W0 F5 /r"
   ((dest :reg gpr 32 :w) (src1 :vvvv gpr 32 :r) (src2 :rm gpr 32 :r :mem 32))
@@ -10405,4 +10405,4 @@
   (:asm "VXORPS ymm1, ymm2, ymm3/m256") (:page "XORPS") (:vlen 256) (:cpuid :avx)
   (setq dest (x86-vmap256 32 (lambda (a b) (logxor a b)) src1 src2)))
 
-;;; 706 forms: 702 with semantics, 4 unread
+;;; 706 forms: 706 with semantics, 0 unread
