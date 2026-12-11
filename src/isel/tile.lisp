@@ -1706,6 +1706,11 @@
            (let ((spelled (fexact-spell-test (second expr))))
              (when spelled (push `(if ,spelled ,(third expr) ,(fourth expr)) out))))
          (dolist (r (choice-alternatives expr)) (push r out))
+         ;; fields of one value moved and summed, a common term out of a choice (the lane covers take
+         ;; them lane by lane, X86-LANE-ALTERNATIVES)
+         (dolist (r (field-sum-alternatives expr)) (push r out))
+         (dolist (r (field-move-alternatives expr)) (push r out))
+         (dolist (r (choice-common-alternatives expr)) (push r out))
          (nreverse out)))
       (t nil)))
 
