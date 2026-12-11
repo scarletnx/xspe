@@ -22,12 +22,11 @@
 
 (defstruct (vu (:conc-name vu-))
   (id 0 :type (unsigned-byte 8))
-  (vf (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (128)))
+  (vf (make-array 32 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (32)))
   (vi (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0)
    :type (simple-array (unsigned-byte 16) (16)))
-  (acc (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (4)))
+  (acc 0 :type (unsigned-byte 128))
   (q 0 :type (unsigned-byte 32))
   (preg 0 :type (unsigned-byte 32))   ; P (EFU results); not VU-P, the type predicate
   (i 0 :type (unsigned-byte 32))
@@ -75,14 +74,14 @@
    :type (simple-array (unsigned-byte 64) (2048)))
   (dc-misses 0 :type (unsigned-byte 64)))   ; the pairs decoded: entries filled or changed
 
-;;; registers (docs/norm.md, topic 1): vf's lanes x y z w are vf r's 4 r .. 4 r + 3
+;;; registers (docs/norm.md, topic 1): vf r and ACC are 128-bit vectors, lanes x y z w from bit 0 (32 bits each)
 ;;; (vf0 reads 0 0 0 1.0: micro.lisp's VF); vi0 reads 0 and drops writes; MAC
 ;;; holds Z S U O for the lanes w z y x from bit 0 of each group of four,
 ;;; status the summary and its sticky copy, clip the last four CLIPs' six bits
 (defregs vu
-  (vf :count 128 :width 32)
+  (vf :count 32 :width 128)
   (vi :count 16 :width 16 :zero 0 :zero-reads 0 :role :gpr)
-  (acc :count 4 :width 32)
+  (acc :width 128)
   (q :width 32) (p :width 32 :slot vu-preg) (i :width 32) (r :width 32)
   (mac :width 32 :fields ((z 0 4) (s 4 4) (u 8 4) (o 12 4)))
   (status :width 32 :fields ((z 0) (s 1) (u 2) (o 3) (i 4) (d 5) (zs 6) (ss 7) (us 8) (os 9) (is 10) (ds 11)))
@@ -98,7 +97,7 @@
 
 (defun vu-reset (u)
   (declare (type vu u))
-  (let ((a (vu-vf u))) (dotimes (i (length a)) (setf (aref a i) 0))) (let ((a (vu-vi u))) (dotimes (i (length a)) (setf (aref a i) 0))) (let ((a (vu-acc u))) (dotimes (i (length a)) (setf (aref a i) 0)))
+  (let ((a (vu-vf u))) (dotimes (i (length a)) (setf (aref a i) 0))) (let ((a (vu-vi u))) (dotimes (i (length a)) (setf (aref a i) 0))) (setf (vu-acc u) 0)
   (setf (vu-q u) 0 (vu-i u) 0 (vu-r u) #x3F800000 (vu-mac u) 0 (vu-status u) 0 (vu-clip u) 0
         (vu-tpc u) 0 (vu-running u) 0 (vu-q-pending u) 0 (vu-vi-bk-left u) 0)
   nil)

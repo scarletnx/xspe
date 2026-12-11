@@ -78,24 +78,61 @@
 ;; is X a zero for the EE (exponent 0: a zero or a denormal)?
 (defmacro ef-zero-p (x) `(= (bit-field ,x 23 8) 0))
 
-(defun ee-f64 (x)
+;;; The helpers of the FMAC's operations are defined as macros, EE-F64-FORM, EE-PACK-FORM,
+;;; EE-ALIGN-FORM, EE-PACK-SUM-FORM, EE-SUM-FORM, EE-DIFF-FORM and EE-FMUL-FORM (each binds its operands
+;;; once), and EE-F64, EE-PACK ... are functions of them. isel reads a body through a macro, as the
+;;; SPU's float helpers (src/isa/spu/float.lisp), not through a call (symexec takes a call for a value
+;;; it does not know): the VUs' micro FMAC instructions use the forms and are covered from them
+;;; (src/isel/vux86.lisp); the FPU and VU0's macro mode call the functions, so that their searches
+;;; (isel_r5900x86) stay what they were.
+
+(defmacro ee-f64-form (x0)
   "the IEEE double of the EE single X, exactly: exponent 255 is a normal
    exponent, exponent 0 a zero of X's sign"
-  (declare (type (unsigned-byte 32) x))
-  (if (ef-zero-p x)
-      (ash (ef-sign x) 63)
-      (logior (ash (ef-sign x) 63) (ash (+ (ef-bexp x) 896) 52) (ash (bit-field x 0 23) 29))))
+  (let ((x (gensym "X")))
+    `(let ((,x ,x0))
+       (if (ef-zero-p ,x)
+           (ash (ef-sign ,x) 63)
+           (logior (ash (ef-sign ,x) 63) (ash (+ (ef-bexp ,x) 896) 52) (ash (bit-field ,x 0 23) 29))))))
 
-(defun ee-pack (r)
+;; E is the double's biased exponent, the single's E - 896: the tests compare E itself, so that no
+;; value is negative. The flags are terms of their own, beside the single (EF-O bit 32, EF-U bit 33):
+;; each a test of the double (EE-O-FORM, EE-U-FORM), which isel reads as one.
+(defmacro ee-o-form (r)
+  "EE-PACK's EF-O for the double R: past the single's range"
+  `(> (bit-field ,r 52 11) 1151))
+(defmacro ee-u-form (r)
+  "EE-PACK's EF-U for the double R (a variable): below 2^-126 and not a zero"
+  `(and (< (bit-field ,r 52 11) 897) (not (fzero-p :f64 ,r))))
+
+(defmacro ee-pack-value-form (r0 sum)
+  "the single of EE-PACK of the double R0, its flags left out; with SUM, EE-PACK-SUM's (below 2^-126
+   the fraction kept)"
+  (let ((r (gensym "R")) (s (gensym "S")) (e (gensym "E")))
+    `(let* ((,r ,r0) (,s (ash (bit-at ,r 63) 31)) (,e (bit-field ,r 52 11)))
+       (cond ((> ,e 1151) (logior ,s +ee-max+))
+             ((< ,e 897) ,(if sum `(logior ,s (bit-field ,r 29 23)) s))
+             (t (logior ,s (ash (- ,e 896) 23) (bit-field ,r 29 23)))))))
+
+(defmacro ee-pack-with-form (r0 sum)
+  "EE-PACK of the double R0, the flags at bit 32; with SUM, EE-PACK-SUM's"
+  (let ((r (gensym "R")))
+    `(let ((,r ,r0))
+       (logior (ee-pack-value-form ,r ,sum) (ash (b2i (ee-o-form ,r)) 32) (ash (b2i (ee-u-form ,r)) 33)))))
+
+(defmacro ee-pack-form (r)
   "the double R (finite, not below 2^-1022 unless zero) as an EE single
    truncated to 24 bits, overflow +-MAX with EF-O, below 2^-126 a zero of
    its sign with EF-U; the flags at bit 32"
+  `(ee-pack-with-form ,r nil))
+
+(defun ee-f64 (x)
+  (declare (type (unsigned-byte 32) x))
+  (ee-f64-form x))
+
+(defun ee-pack (r)
   (declare (type (unsigned-byte 64) r))
-  (let ((s (bit-at r 63)) (e (- (bit-field r 52 11) 896)))
-    (cond ((fzero-p :f64 r) (ash s 31))
-          ((> e 255) (logior (ash s 31) +ee-max+ (ash +ef-o+ 32)))
-          ((< e 1) (logior (ash s 31) (ash +ef-u+ 32)))
-          (t (logior (ash s 31) (ash e 23) (bit-field r 29 23))))))
+  (ee-pack-form r))
 
 (defun ee-pack-near (r)
   "the double R (not a zero) as an EE single rounded to nearest: half a
@@ -152,17 +189,17 @@
 ;;; IEEE sums: one adder for a VU's FMAC is an inference here
 ;;; *(unverified)*.
 
-(defun ee-align (x y)
+(defmacro ee-align-form (x0 y0)
   "the single X as the adder takes it beside Y: its bits below the guard
    bit of Y's exponent dropped"
-  (declare (type (unsigned-byte 32) x y))
-  (let ((d (- (ef-bexp y) (ef-bexp x))))
-    (cond ((< d 2) x)
-          ((> d 24) (logand x #x80000000))
-          ;; the low D - 1 bits of the fraction cleared (D - 1 is at most 23: the exponent and sign stay)
-          (t (let ((k (- d 1)))
-               (declare (type (unsigned-byte 5) k))
-               (logand x (wrap 32 (ash #xFFFFFFFF k))))))))
+  (let ((x (gensym "X")) (bx (gensym "BX")) (by (gensym "BY")))
+    ;; D = BY - BX, the exponents' difference, compared as BY against BX + n (no negative value)
+    `(let* ((,x ,x0) (,bx (ef-bexp ,x)) (,by (ef-bexp ,y0)))
+       (cond ((< ,by (+ ,bx 2)) ,x)
+             ((> ,by (+ ,bx 24)) (logand ,x #x80000000))
+             ;; the low D - 1 bits of the fraction cleared (D - 1 is 1 to 23 here: the exponent and sign
+             ;; stay); the count's 5 bits are its width, for isel
+             (t (logand ,x (wrap 32 (ash #xFFFFFFFF (ldb (byte 5 0) (- ,by ,bx 1))))))))))
 
 ;;; A sum below 2^-126 that is not a zero is not a zero either: the adder
 ;;; keeps its normalized significand's fraction with exponent 0, and U, as a
@@ -171,13 +208,18 @@
 ;;; #x80C1AA65 + #x01200000 = #x007CAB36). A product below the range is a
 ;;; zero there (EE-PACK), as the same console gave.
 
-(defun ee-pack-sum (r)
+(defmacro ee-pack-sum-form (r)
   "the double R, a sum by the adder, as EE-PACK makes it, but below 2^-126 and not a zero: its fraction, truncated,
-   with exponent 0, and EF-U"
+   with exponent 0, and EF-U (a zero's fraction is 0: its sign alone, as EE-PACK)"
+  `(ee-pack-with-form ,r t))
+
+(defun ee-align (x y)
+  (declare (type (unsigned-byte 32) x y))
+  (ee-align-form x y))
+
+(defun ee-pack-sum (r)
   (declare (type (unsigned-byte 64) r))
-  (if (and (not (fzero-p :f64 r)) (< (- (bit-field r 52 11) 896) 1))
-      (logior (ash (bit-at r 63) 31) (bit-field r 29 23) (ash +ef-u+ 32))
-      (ee-pack r)))
+  (ee-pack-sum-form r))
 
 ;;; The adder's operands, aligned, sum exactly as doubles: the one of the larger exponent E is a multiple of its
 ;;; last place 2^(E-23), the other (EE-ALIGN) a multiple of the guard bit's 2^(E-24) (or a zero), and both are
@@ -185,20 +227,43 @@
 ;;; the double's 53. A product of two singles has 48. So these operations round nothing, and the mode given the
 ;;; double operation (:rne, the host's own) is not what truncates: EE-PACK is.
 
+;; the exact doubles of the adder's sum and difference and of the product (the -D-FORMs), and the EE's
+;; results of them
+(defmacro ee-sum-d-form (a0 b0)
+  (let ((a (gensym "A")) (b (gensym "B")))
+    `(let ((,a ,a0) (,b ,b0))
+       (fadd :f64 :rne (ee-f64-form (ee-align-form ,a ,b)) (ee-f64-form (ee-align-form ,b ,a))))))
+(defmacro ee-diff-d-form (a0 b0)
+  (let ((a (gensym "A")) (b (gensym "B")))
+    `(let ((,a ,a0) (,b ,b0))
+       (fsub :f64 :rne (ee-f64-form (ee-align-form ,a ,b)) (ee-f64-form (ee-align-form ,b ,a))))))
+(defmacro ee-fmul-d-form (a b)
+  `(fmul :f64 :rne (ee-f64-form ,a) (ee-f64-form ,b)))
+
+(defmacro ee-sum-form (a b)
+  "A + B by the adder"
+  `(ee-pack-sum-form (ee-sum-d-form ,a ,b)))
+(defmacro ee-diff-form (a b)
+  "A - B by the adder"
+  `(ee-pack-sum-form (ee-diff-d-form ,a ,b)))
+(defmacro ee-fmul-form (a b)
+  "A * B (exact as a double: truncated once, by EE-PACK)"
+  `(ee-pack-form (ee-fmul-d-form ,a ,b)))
+
 (defun ee-sum (a b)
   "A + B by the adder"
   (declare (type (unsigned-byte 32) a b))
-  (ee-pack-sum (fadd :f64 :rne (ee-f64 (ee-align a b)) (ee-f64 (ee-align b a)))))
+  (ee-sum-form a b))
 
 (defun ee-diff (a b)
   "A - B by the adder"
   (declare (type (unsigned-byte 32) a b))
-  (ee-pack-sum (fsub :f64 :rne (ee-f64 (ee-align a b)) (ee-f64 (ee-align b a)))))
+  (ee-diff-form a b))
 
 (defun ee-fmul (a b)
   "A * B (exact as a double: truncated once, by EE-PACK)"
   (declare (type (unsigned-byte 32) a b))
-  (ee-pack (fmul :f64 :rne (ee-f64 a) (ee-f64 b))))
+  (ee-fmul-form a b))
 
 (defun ee-fdiv (a b)
   "A / B; by zero +-MAX with EF-D, or EF-I for 0 / 0"

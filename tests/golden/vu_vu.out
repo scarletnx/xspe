@@ -192,5 +192,26 @@ ok stall cancelled: the held code taken
 ok interrupt bit with data: stalled after them
 ok two interrupt codes: a stall for each
 ok ERR.MII: no stall
+ok fmac mul lanes and MAC
+ok fmac add lanes and MAC
+ok fmac sub lanes and MAC
+ok fmac madd lanes and MAC
+ok fmac msub lanes and MAC
+ok fmac mulbc lanes and MAC
+ok fmac addbc lanes and MAC
+ok fmac maddbc lanes and MAC
+ok fmac msubbc lanes and MAC
+ok fmac mulq lanes and MAC
+ok fmac muli lanes and MAC
+ok fmac subi lanes and MAC
+ok fmac mula lanes and MAC
+ok fmac madda lanes and MAC
+ok fmac adda lanes and MAC
+ok fmac suba lanes and MAC
+ok fmac msuba lanes and MAC
+ok fmac mulabc lanes and MAC
+ok fmac maddabc lanes and MAC
+ok fmac msubabc lanes and MAC
+fmac cases 6000
 vu steps 6 vif codes 35
 [exit 0]

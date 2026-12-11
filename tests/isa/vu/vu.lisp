@@ -70,9 +70,11 @@
 (defvar *u* (make-vu :id 0 :micro-base +micro+ :micro-mask #xFFF :data-base +data+ :data-mask #xFFF))
 
 (defun f (x) (f32-bits (float x 1.0)))
-(defun fv (u r l) (bits-f32 (aref (vu-vf u) (+ (* 4 r) l))))
-(defun set-v (u r x y z w) (setf (aref (vu-vf u) (* 4 r)) (f x) (aref (vu-vf u) (+ 1 (* 4 r))) (f y)
-                                 (aref (vu-vf u) (+ 2 (* 4 r))) (f z) (aref (vu-vf u) (+ 3 (* 4 r))) (f w)))
+;; vf r is a 128-bit vector, lane l (x y z w) at bit 32 l
+(defun bits (u r l) (ldb (byte 32 (* 32 l)) (aref (vu-vf u) r)))
+(defun set-bits (u r x y z w) (setf (aref (vu-vf u) r) (logior x (ash y 32) (ash z 64) (ash w 96))))
+(defun fv (u r l) (bits-f32 (bits u r l)))
+(defun set-v (u r x y z w) (set-bits u r (f x) (f y) (f z) (f w)))
 (defun dword (q l) (bswap 32 (mem-read 32 (+ +data+ (* 16 q) (* 4 l)))))
 
 ;; upper word: flags I E (31 30), dest, ft, fs, fd, op; lower words by field
@@ -143,16 +145,13 @@
 ;; (pcsx2/VUops.cpp, vuADD_TriAceHack); the others are worked by hand with
 ;; exact fractions (the exact sums truncated: 42546665; 3F3FFFFF C117FFFF;
 ;; 3F3FFFFF). SQRT of -0 is +0 (PCSX2's _vuSQRT), DIV truncates.
-(defun set-bits (u r x y z w) (setf (aref (vu-vf u) (* 4 r)) x (aref (vu-vf u) (+ 1 (* 4 r))) y
-                                    (aref (vu-vf u) (+ 2 (* 4 r))) z (aref (vu-vf u) (+ 3 (* 4 r))) w))
-(defun bits (u r l) (aref (vu-vf u) (+ (* 4 r) l)))
 (defun lw-sqrt (ft ftf) (logior (lo40 #x3D 14) (ash ftf 23) (ash ft 16)))
 (set-bits *u* 20 #xB3E2A619 0 0 0)
 (set-bits *u* 23 #x3F800000 #xC1200000 0 0)
 (set-bits *u* 24 #x3E800001 #xBF000007 0 0)
 (set-bits *u* 25 #xBE800001 0 0 0)
 (set-bits *u* 26 #x80000000 #x40400000 0 0)
-(setf (vu-i *u*) #x42546666 (aref (vu-acc *u*) 0) #x3F800000 (vu-q *u*) #x12345678 (vu-status *u*) 0)
+(setf (vu-i *u*) #x42546666 (vu-acc *u*) (dpb #x3F800000 (byte 32 0) (vu-acc *u*)) (vu-q *u*) #x12345678 (vu-status *u*) 0)
 (put-program
  (list
   ;; 0: vf22.x = vf20.x + I                           Q = sqrt(vf26.x), -0
@@ -454,4 +453,64 @@
 (vw (logior #x80000000 (code 3 :imm 20)) (code 3 :imm 21))
 (check "ERR.MII: no stall" (list (vif-stall *v*) (vstat) (vbase)) '(0 0 21))
 (setf (aref (vif-regs *v*) 2) 0)
+;;; ---- the FMAC family as lane maps (micro.lisp's VU-FMAC) against the EE's functions --------------
+;; Each case one upper instruction run alone on random operands (a fixed LCG; exponents at the edges:
+;; zeros, the smallest, 1.0, near the top, 255, and differences about the adder's guard bit): fd's or
+;; ACC's lanes and MAC against ISA.MIPS's EE-FMUL, EE-SUM, EE-DIFF (functions) and LANE-MAC, the lanes
+;; dest leaves kept. MAC from the lane maps is a test of each exact double (VU-OP-FLAG), LANE-MAC one
+;; of the packed result: they agree on every case.
+(defvar *seed* 12345)
+(defun rnd (n) (setq *seed* (logand (+ (* *seed* 1103515245) 12345) #x7FFFFFFF)) (mod (ash *seed* -8) n))
+(defun rnd-single (e0)
+  (let ((e (case (rnd 10) (0 0) (1 1) (2 254) (3 255) (4 127) (t (max 0 (min 255 (+ e0 (- (rnd 60) 30))))))))
+    (logior (ash (rnd 2) 31) (ash e 23) (if (= (rnd 4) 0) 0 (logior (ash (rnd 2048) 12) (rnd 4096))))))
+(defun ref-mac (r l) (case l (0 (lane-mac r 0)) (1 (lane-mac r 1)) (2 (lane-mac r 2)) (t (lane-mac r 3))))
+(defun ref-lane (op a b c)
+  (flet ((madd (neg) (let* ((p (isa.mips::ee-fmul a b))
+                            (r (isa.mips::ee-sum c (wrap 32 (if neg (isa.mips::ee-fneg (wrap 32 p)) p)))))
+                       (logior r (logand p #xF00000000)))))
+    (ecase op (mul (isa.mips::ee-fmul a b)) (add (isa.mips::ee-sum a b)) (sub (isa.mips::ee-diff a b))
+               (madd (madd nil)) (msub (madd t)))))
+;; (name op fd-or-nil-for-ACC opcode-fd-field opcode src): src :ft, :bc, :i or :q
+(defparameter *fmac-cases*
+  '((mul mul t 0 #x2A :ft) (add add t 0 #x28 :ft) (sub sub t 0 #x2C :ft) (madd madd t 0 #x29 :ft)
+    (msub msub t 0 #x2D :ft) (mulbc mul t 0 #x18 :bc) (addbc add t 0 #x00 :bc) (maddbc madd t 0 #x08 :bc)
+    (msubbc msub t 0 #x0C :bc) (mulq mul t 0 #x1C :q) (muli mul t 0 #x1E :i) (subi sub t 0 #x26 :i)
+    (mula mul nil 10 #x3E :ft) (madda madd nil 10 #x3D :ft) (adda add nil 10 #x3C :ft) (suba sub nil 11 #x3C :ft)
+    (msuba msub nil 11 #x3D :ft) (mulabc mul nil 6 #x3C :bc) (maddabc madd nil 2 #x3C :bc) (msubabc msub nil 3 #x3C :bc)))
+(let ((bad nil) (n 0))
+  (dolist (c *fmac-cases*)
+    (setq bad nil)
+    (destructuring-bind (name op fd-p fdf opc src) c
+      (dotimes (k 300)
+        (let* ((e0 (+ 1 (rnd 254))) (dest (+ 1 (rnd 15))) (bc (rnd 4))
+               (a (loop for l below 4 collect (rnd-single e0))) (b (loop for l below 4 collect (rnd-single e0)))
+               (c0 (loop for l below 4 collect (rnd-single e0))) (old (loop for l below 4 collect (rnd-single e0)))
+               (i (rnd-single e0)) (q (rnd-single e0))
+               (w (logior (ash dest 21) (ash 2 16) (ash 1 11)
+                          (ash (if fd-p 3 fdf) 6) (if (eq src :bc) (+ opc bc) opc)))
+               (bv (loop for l below 4 collect (ecase src (:ft (nth l b)) (:bc (nth bc b)) (:i i) (:q q))))
+               (want-lanes (loop for l below 4
+                                 collect (if (logbitp (- 3 l) dest) (ref-lane op (nth l a) (nth l bv) (nth l c0)) nil)))
+               (want-v (loop for l below 4 for r in want-lanes collect (if r (ldb (byte 32 0) r) (nth l old))))
+               (want-mac (loop for l below 4 for r in want-lanes sum (if r (ref-mac r l) 0))))
+          (apply #'set-bits *u* 1 a) (apply #'set-bits *u* 2 b) (apply #'set-bits *u* 3 old)
+          (setf (vu-acc *u*) (if fd-p (logior (nth 0 c0) (ash (nth 1 c0) 32) (ash (nth 2 c0) 64) (ash (nth 3 c0) 96))
+                                 (logior (nth 0 old) (ash (nth 1 old) 32) (ash (nth 2 old) 64) (ash (nth 3 old) 96)))
+                (vu-i *u*) i (vu-q *u*) q (vu-mac *u*) 0)
+          (when (member op '(madd msub))
+            ;; the ACC forms read ACC and write it: their ACC is the old value's
+            (unless fd-p (setq want-lanes (loop for l below 4
+                                                collect (if (logbitp (- 3 l) dest) (ref-lane op (nth l a) (nth l bv) (nth l old)) nil))
+                               want-v (loop for l below 4 for r in want-lanes collect (if r (ldb (byte 32 0) r) (nth l old)))
+                               want-mac (loop for l below 4 for r in want-lanes sum (if r (ref-mac r l) 0)))))
+          (vu-upper-run *u* (vu-decode-upper w) w)
+          (let ((got-v (if fd-p (loop for l below 4 collect (bits *u* 3 l))
+                           (loop for l below 4 collect (ldb (byte 32 (* 32 l)) (vu-acc *u*))))))
+            (setq n (+ n 1))
+            (unless (and (equal got-v want-v) (= (vu-mac *u*) want-mac))
+              (unless bad (setq bad (list name dest (mapcar (lambda (x) (format nil "~8,'0X" x)) (append a bv c0))
+                                          :got got-v (vu-mac *u*) :want want-v want-mac))))))))
+    (check (format nil "fmac ~(~A~) lanes and MAC" (first c)) bad nil))
+  (format t "fmac cases ~D~%" n))
 (format t "vu steps ~D vif codes ~D~%" (vu-steps *u1*) (vif-codes *v*))
