@@ -1,0 +1,14 @@
+# MASKMOVDQU—Store Selected Bytes of Double Quadword -- override
+# Erratum: the SDM uses MASK/SRC/DEST[DI/EDI+i] with a Repeat ellipsis. Written cleanly with MEM[RDI/EDI + i]:
+# operand 0 (DEST) is the data register (xmm1), operand 1 (SRC) is the mask register (xmm2).
+@operation
+FOR j := 0 TO 15
+    i := j * 8;
+    IF SRC[i+7] = 1
+        THEN
+            IF AddressSize = 64
+                THEN MEM[RDI + j] := DEST[i+7:i];
+                ELSE MEM[EDI + j] := DEST[i+7:i];
+            FI;
+    FI;
+ENDFOR;

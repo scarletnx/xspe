@@ -28,22 +28,51 @@
 (defx86 aad "D5 0A"
   ()
   (:asm "AAD") (:page "AAD") (:opsize 32)
-  (:unread "the name imm8"))
+  (:undefined cf af of)
+  (let ((tempal 0) (tempah 0))
+    (setq tempal (wrap 8 eax))
+    (setq tempah (bit-field eax 8 8))
+    (setq eax (dpb 0 (byte 8 8) eax))
+    (setq eax (dpb (wrap 8 (+ tempal (* tempah 10))) (byte 8 0) eax))
+    (setq pf (even-parity 8 (wrap 8 eax)) zf (b2i (= (wrap 8 eax) 0)) sf (bit-at (wrap 8 eax) 7))
+    (setq cf (undefined 1) af (undefined 1) of (undefined 1))))
 
 (defx86 aad.imm8 "D5 ib"
   ((dest :imm imm 8 :rw :sext 32))
   (:asm "AAD imm8") (:page "AAD") (:opsize 32)
-  (:unread "the name imm8"))
+  (:undefined cf af of)
+  (let ((tempal 0) (tempah 0))
+    (setq tempal (wrap 8 eax))
+    (setq tempah (bit-field eax 8 8))
+    (setq eax (dpb 0 (byte 8 8) eax))
+    (setq eax (dpb (wrap 8 (+ tempal (* tempah (wrap 8 dest)))) (byte 8 0) eax))
+    (setq pf (even-parity 8 (wrap 8 eax)) zf (b2i (= (wrap 8 eax) 0)) sf (bit-at (wrap 8 eax) 7))
+    (setq cf (undefined 1) af (undefined 1) of (undefined 1))))
 
 (defx86 aam "D4 0A"
   ()
   (:asm "AAM") (:page "AAM") (:opsize 32)
-  (:unread "the name imm8"))
+  (:undefined cf af of)
+  (let ((tempal 0))
+    (setq tempal (wrap 8 eax))
+    (setq eax (dpb (wrap 8 (floor tempal 10)) (byte 8 8) eax))
+    (setq eax (dpb (wrap 8 (mod tempal 10)) (byte 8 0) eax))
+    (setq pf (even-parity 8 (wrap 8 eax)) zf (b2i (= (wrap 8 eax) 0)) sf (bit-at (wrap 8 eax) 7))
+    (setq cf (undefined 1) af (undefined 1) of (undefined 1))))
 
 (defx86 aam.imm8 "D4 ib"
   ((dest :imm imm 8 :rw :sext 32))
   (:asm "AAM imm8") (:page "AAM") (:opsize 32)
-  (:unread "the name imm8"))
+  (:undefined cf af of)
+  (let ((tempal 0) (base 0))
+    (when (= (wrap 8 dest) 0)
+      (raise :divide-error))
+    (setq tempal (wrap 8 eax))
+    (setq base (wrap 8 dest))
+    (setq eax (dpb (wrap 8 (floor tempal base)) (byte 8 8) eax))
+    (setq eax (dpb (wrap 8 (mod tempal base)) (byte 8 0) eax))
+    (setq pf (even-parity 8 (wrap 8 eax)) zf (b2i (= (wrap 8 eax) 0)) sf (bit-at (wrap 8 eax) 7))
+    (setq cf (undefined 1) af (undefined 1) of (undefined 1))))
 
 (defx86 aas "3F"
   ()
@@ -704,8 +733,7 @@
 
 (defx86 clwb.m8 "66 0F AE /6"
   ((dest :rm mem 8 :w :mem 8))
-  (:asm "CLWB m8") (:page "CLWB") (:opsize 32) (:cpuid :clwb)
-  (:unread "a statement: 1 . The Mod field of the ModR / M byte cannot have value 11B ."))
+  (:asm "CLWB m8") (:page "CLWB") (:opsize 32) (:cpuid :clwb))
 
 (defx86 cmc "F5"
   ()
@@ -1405,17 +1433,17 @@
 (defx86 crc32.r32.r/m8 "F2 0F 38 F0 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 8 :r :mem 8))
   (:asm "CRC32 r32, r/m8") (:page "CRC32") (:opsize 32)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 dest src 8) (byte 32 0) dest)))
 
 (defx86 crc32.r32.r/m16 "F2 0F 38 F1 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 16 :r :mem 16))
   (:asm "CRC32 r32, r/m16") (:page "CRC32") (:opsize 32)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 dest src 16) (byte 32 0) dest)))
 
 (defx86 crc32.r32.r/m32 "F2 0F 38 F1 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
   (:asm "CRC32 r32, r/m32") (:page "CRC32") (:opsize 32)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 dest src 32) (byte 32 0) dest)))
 
 (defx86 rm "66 0F 2A /r"
   ()
@@ -1455,12 +1483,48 @@
 (defx86 daa "27"
   ()
   (:asm "DAA") (:page "DAA") (:opsize 32)
-  (:unread "two Operation sections for this form"))
+  (:undefined of)
+  (let ((old-al 0) (old-cf 0) (sum 0))
+    (setq old-al (wrap 8 eax))
+    (setq old-cf cf)
+    (setq cf 0)
+    (if (or (> (logand (wrap 8 eax) 15) 9) (= af 1))
+        (progn
+          (psetq sum (+ (wrap 8 eax) 6))
+          (setq eax (dpb (wrap 8 sum) (byte 8 0) eax))
+          (setq cf (logior old-cf (bit-at sum 8)))
+          (setq af 1))
+        (progn
+          (setq af 0)))
+    (if (or (> old-al 153) (= old-cf 1))
+        (progn
+          (psetq eax (dpb (+ (wrap 8 eax) 96) (byte 8 0) eax))
+          (setq cf 1))
+        (progn
+          (setq cf 0)))
+    (setq pf (even-parity 8 (wrap 8 eax)) zf (b2i (= (wrap 8 eax) 0)) sf (bit-at (wrap 8 eax) 7))
+    (setq of (undefined 1))))
 
 (defx86 das "2F"
   ()
   (:asm "DAS") (:page "DAS") (:opsize 32)
-  (:unread "a condition in words: Borrow from AL := AL - 6"))
+  (:flags-unread of)
+  (let ((old-al 0) (old-cf 0) (diff 0))
+    (setq old-al (wrap 8 eax))
+    (setq old-cf cf)
+    (setq cf 0)
+    (if (or (> (logand (wrap 8 eax) 15) 9) (= af 1))
+        (progn
+          (psetq diff (- (wrap 8 eax) 6))
+          (setq eax (dpb (wrap 8 diff) (byte 8 0) eax))
+          (setq cf (logior old-cf (bit-at diff 8)))
+          (setq af 1))
+        (progn
+          (setq af 0)))
+    (when (or (> old-al 153) (= old-cf 1))
+      (psetq eax (dpb (- (wrap 8 eax) 96) (byte 8 0) eax))
+      (setq cf 1))
+    (setq pf (even-parity 8 (wrap 8 eax)) zf (b2i (= (wrap 8 eax) 0)) sf (bit-at (wrap 8 eax) 7))))
 
 (defx86 dec.r/m8 "FE /1"
   ((dest :rm gpr 8 :rw :mem 8))
@@ -1559,23 +1623,44 @@
 
 (defx86 endbr32 "F3 0F 1E FB"
   ()
-  (:asm "ENDBR32") (:page "ENDBR32") (:opsize 32) (:cpuid :cet-ibt)
-  (:unread "a condition in words: EndbranchEnabled ( CPL ) & ( IA32_EFER . LMA = 0 | ( IA32_EFER . LMA = 1 & CS . L = 0"))
+  (:asm "ENDBR32") (:page "ENDBR32") (:opsize 32) (:cpuid :cet-ibt))
 
 (defx86 endbr64 "F3 0F 1E FA"
   ()
-  (:asm "ENDBR64") (:page "ENDBR64") (:opsize 32) (:cpuid :cet-ibt)
-  (:unread "a statement '=' (an assignment?)"))
+  (:asm "ENDBR64") (:page "ENDBR64") (:opsize 32) (:cpuid :cet-ibt))
 
 (defx86 enter.imm16.1 "C8 iw 01"
   ((dest :imm imm 16 :r :sext 32) (src :fixed one 8 :r))
   (:asm "ENTER imm16,1") (:page "ENTER") (:opsize 32)
-  (:unread "a statement: GOTO CONTINUE"))
+  (let ((allocsize 0) (frametemp 0))
+    (setq allocsize (wrap 16 dest))
+    (setq esp (wrap 32 (- esp 4)))
+    (set-mem 32 esp ebp)
+    (setq frametemp esp)
+    (setq esp (wrap 32 (- esp 4)))
+    (set-mem 32 esp frametemp)
+    (setq ebp frametemp)
+    (setq esp (wrap 32 (- esp (wrap 32 allocsize))))))
 
 (defx86 enter.imm16.imm8 "C8 iw ib"
   ((dest :imm imm 16 :r :sext 32) (src :imm imm 8 :r :sext 32))
   (:asm "ENTER imm16, imm8") (:page "ENTER") (:opsize 32)
-  (:unread "a statement: GOTO CONTINUE"))
+  (let ((allocsize 0) (nestinglevel 0) (frametemp 0) (i 0))
+    (setq allocsize (wrap 16 dest))
+    (setq nestinglevel (wrap 5 src))
+    (setq esp (wrap 32 (- esp 4)))
+    (set-mem 32 esp ebp)
+    (setq frametemp esp)
+    (when (> nestinglevel 0)
+      (when (> nestinglevel 1)
+        (loop for i from 1 to (- nestinglevel 1) do
+          (setq ebp (wrap 32 (- ebp 4)))
+          (setq esp (wrap 32 (- esp 4)))
+          (set-mem 32 esp (mem 32 ebp))))
+      (setq esp (wrap 32 (- esp 4)))
+      (set-mem 32 esp frametemp))
+    (setq ebp frametemp)
+    (setq esp (wrap 32 (- esp (wrap 32 allocsize))))))
 
 (defx86 eretu "F3 0F 01 CA"
   ()
@@ -5406,8 +5491,7 @@
 
 (defx86 serialize "NP 0F 01 E8"
   ()
-  (:asm "SERIALIZE") (:page "SERIALIZE") (:opsize 32) (:cpuid :serialize)
-  (:unread "a statement: Wait_On_Fetch_And_Execution_Of_Next_Instruction_Until"))
+  (:asm "SERIALIZE") (:page "SERIALIZE") (:opsize 32) (:cpuid :serialize))
 
 (defx86 seta.r/m8 "0F 97"
   ((dest :rm gpr 8 :w :mem 8))
@@ -6418,7 +6502,7 @@
 (defx86 xlatb "D7"
   ()
   (:asm "XLATB") (:page "XLAT/XLATB") (:opsize 32)
-  (setq eax (dpb (+ (mem 32 ebx) (wrap 8 eax)) (byte 8 0) eax)))
+  (setq eax (dpb (mem 8 (+ ebx (wrap 8 eax))) (byte 8 0) eax)))
 
 (defx86 xor.al.imm8 "34 ib"
   ((dest :fixed gpr 8 :rw :fixed 0) (src :imm imm 8 :r))
@@ -6598,7 +6682,6 @@
 
 (defx86 prefetchwt1.m8 "0F 0D /2"
   ((src :rm mem 8 :r :mem 8))
-  (:asm "PREFETCHWT1 m8") (:page "PREFETCHWT1") (:opsize 32) (:cpuid :prefetchwt1)
-  (:unread "a statement: PREFETCH ( mem , Level , State ) Prefetches a byte memory location pointed by ' mem ' into the cache level specified by ' Level '"))
+  (:asm "PREFETCHWT1 m8") (:page "PREFETCHWT1") (:opsize 32) (:cpuid :prefetchwt1))
 
-;;; 744 forms: 597 with semantics, 147 unread
+;;; 744 forms: 613 with semantics, 131 unread

@@ -1,0 +1,26 @@
+# VPMADD52HUQ—Packed Multiply of Unsigned 52-bit Unsigned Integers and Add High 52-bit Products to 64-bit Accumulators -- override
+# Erratum: the EVEX section omits the closing ')' in 'ZeroExtend64(src2[i+51:i];'. Fixed; VEX section preserved.
+@operation
+VPMADDHUQ srcdest, src1, src2 (VEX version)
+VL = (128, 256)
+KL = VL/64
+FOR i in 0 .. KL-1:
+    temp128 := zeroextend64(src1.qword[i][51:0]) * zeroextend64(src2.qword[i][51:0])
+    srcdest.qword[i] := srcdest.qword[i] + zeroextend64(temp128[103:52])
+srcdest[MAXVL:VL] := 0
+
+VPMADD52HUQ (EVEX encoded)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask* THEN
+        tsrc2 := ZeroExtend64(SRC2[i+51:i]);
+        temp128 := ZeroExtend64(SRC1[i+51:i]) * tsrc2;
+        DEST[i+63:i] := DEST[i+63:i] + ZeroExtend64(temp128[103:52]);
+    ELSE
+        IF *zeroing-masking* THEN
+            DEST[i+63:i] := 0;
+        FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

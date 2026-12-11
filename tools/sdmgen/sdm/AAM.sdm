@@ -1,0 +1,22 @@
+# AAM—ASCII Adjust AX After Multiply -- override
+# Erratum: the SDM appends prose after FI and omits the implicit base 10 for D4 0A and #DE check for imm8 = 0.
+@operation
+FORM aam
+IF 64-Bit Mode
+    THEN #UD;
+    ELSE
+        tempAL := ZeroExtend(AL);
+        AH := (tempAL / 10)[7:0];
+        AL := (tempAL MOD 10)[7:0];
+FI;
+
+FORM aam.imm8
+IF 64-Bit Mode
+    THEN #UD;
+    ELSE
+        IF DEST[7:0] = 0 THEN #DE; FI;
+        tempAL := ZeroExtend(AL);
+        base := ZeroExtend(DEST[7:0]);
+        AH := (tempAL / base)[7:0];
+        AL := (tempAL MOD base)[7:0];
+FI;

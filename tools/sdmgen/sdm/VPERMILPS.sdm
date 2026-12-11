@@ -1,0 +1,89 @@
+# VPERMILPS—Permute In-Lane of Quadruples of Single Precision Floating-Point Values -- override
+# Erratum: the EVEX variable section lists '(KL, VL) = (16, 512)' without (4, 128) and (8, 256). Added.
+@operation
+Select4(SRC, control) {
+CASE (control[1:0]) OF
+    0: TMP := SRC[31:0];
+    1: TMP := SRC[63:32];
+    2: TMP := SRC[95:64];
+    3: TMP := SRC[127:96];
+ESAC;
+RETURN TMP
+}
+
+VPERMILPS (EVEX immediate versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+TMP_DEST[31:0] := Select4(SRC1[127:0], imm8[1:0]);
+TMP_DEST[63:32] := Select4(SRC1[127:0], imm8[3:2]);
+TMP_DEST[95:64] := Select4(SRC1[127:0], imm8[5:4]);
+TMP_DEST[127:96] := Select4(SRC1[127:0], imm8[7:6]);
+IF VL >= 256
+    TMP_DEST[159:128] := Select4(SRC1[255:128], imm8[1:0]);
+    TMP_DEST[191:160] := Select4(SRC1[255:128], imm8[3:2]);
+    TMP_DEST[223:192] := Select4(SRC1[255:128], imm8[5:4]);
+    TMP_DEST[255:224] := Select4(SRC1[255:128], imm8[7:6]);
+FI;
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := TMP_DEST[i+31:i];
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPERMILPS (256-bit immediate version)
+DEST[31:0] := Select4(SRC1[127:0], imm8[1:0]);
+DEST[63:32] := Select4(SRC1[127:0], imm8[3:2]);
+DEST[95:64] := Select4(SRC1[127:0], imm8[5:4]);
+DEST[127:96] := Select4(SRC1[127:0], imm8[7:6]);
+DEST[159:128] := Select4(SRC1[255:128], imm8[1:0]);
+DEST[191:160] := Select4(SRC1[255:128], imm8[3:2]);
+DEST[223:192] := Select4(SRC1[255:128], imm8[5:4]);
+DEST[255:224] := Select4(SRC1[255:128], imm8[7:6]);
+
+VPERMILPS (128-bit immediate version)
+DEST[31:0] := Select4(SRC1[127:0], imm8[1:0]);
+DEST[63:32] := Select4(SRC1[127:0], imm8[3:2]);
+DEST[95:64] := Select4(SRC1[127:0], imm8[5:4]);
+DEST[127:96] := Select4(SRC1[127:0], imm8[7:6]);
+DEST[MAXVL-1:128] := 0;
+
+VPERMILPS (EVEX variable versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+TMP_DEST[31:0] := Select4(SRC1[127:0], SRC2[1:0]);
+TMP_DEST[63:32] := Select4(SRC1[127:0], SRC2[33:32]);
+TMP_DEST[95:64] := Select4(SRC1[127:0], SRC2[65:64]);
+TMP_DEST[127:96] := Select4(SRC1[127:0], SRC2[97:96]);
+IF VL >= 256
+    TMP_DEST[159:128] := Select4(SRC1[255:128], SRC2[129:128]);
+    TMP_DEST[191:160] := Select4(SRC1[255:128], SRC2[161:160]);
+    TMP_DEST[223:192] := Select4(SRC1[255:128], SRC2[193:192]);
+    TMP_DEST[255:224] := Select4(SRC1[255:128], SRC2[225:224]);
+FI;
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := TMP_DEST[i+31:i];
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPERMILPS (256-bit variable version)
+DEST[31:0] := Select4(SRC1[127:0], SRC2[1:0]);
+DEST[63:32] := Select4(SRC1[127:0], SRC2[33:32]);
+DEST[95:64] := Select4(SRC1[127:0], SRC2[65:64]);
+DEST[127:96] := Select4(SRC1[127:0], SRC2[97:96]);
+DEST[159:128] := Select4(SRC1[255:128], SRC2[129:128]);
+DEST[191:160] := Select4(SRC1[255:128], SRC2[161:160]);
+DEST[223:192] := Select4(SRC1[255:128], SRC2[193:192]);
+DEST[255:224] := Select4(SRC1[255:128], SRC2[225:224]);
+DEST[MAXVL-1:256] := 0;
+
+VPERMILPS (128-bit variable version)
+DEST[31:0] := Select4(SRC1[127:0], SRC2[1:0]);
+DEST[63:32] := Select4(SRC1[127:0], SRC2[33:32]);
+DEST[95:64] := Select4(SRC1[127:0], SRC2[65:64]);
+DEST[127:96] := Select4(SRC1[127:0], SRC2[97:96]);
+DEST[MAXVL-1:128] := 0;

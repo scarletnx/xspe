@@ -762,8 +762,8 @@ static V call(Cx* c, const char* fn, unsigned args) {
         !c->code->nodes[args].next)
         return fused(c, args);
     if (!strcmp(fn, "APPROXIMATE") && args && !c->code->nodes[args].next) {
-        /* RCPSS's 'APPROXIMATE(1/SRC[31:0])', RSQRTSS's 'APPROXIMATE(1/SQRT(SRC2[31:0]))': fp.lisp's
-           x86-fp-rcp and x86-fp-rsqrt, within the pages' relative error and with their special cases */
+        /* RCPSS's 'APPROXIMATE(1/SRC[31:0])', RSQRTSS's 'APPROXIMATE(1/SQRT(SRC2[31:0]))', and AVX-512
+           VRCP14/VRSQRT14 (:f32 and :f64): fp.lisp's x86-fp-rcp and x86-fp-rsqrt */
         const XNode* d = &c->code->nodes[args];
         if (d->kind == X_BIN && !strcmp(d->text, "/") && c->code->nodes[d->a].kind == X_NUM &&
             c->code->nodes[d->a].value == 1) {
@@ -771,8 +771,9 @@ static V call(Cx* c, const char* fn, unsigned args) {
             int sq = r->kind == X_CALL && ieq(r->text, "SQRT") && r->a && !c->code->nodes[r->a].next;
             V v = eval(c, sq ? r->a : d->b);
             if (v.k == K_NONE) return v;
-            if (v.k != K_BITS || v.w != 32) return unreadable(c, "an approximation of no single"), vnone();
-            return vbits(32, fmt("(x86-fp-%s :f32 %s)", sq ? "rsqrt" : "rcp", v.s));
+            if (v.k != K_BITS || (v.w != 32 && v.w != 64))
+                return unreadable(c, "an approximation of no single or double"), vnone();
+            return vbits(v.w, fmt("(x86-fp-%s :f%d %s)", sq ? "rsqrt" : "rcp", v.w, v.s));
         }
     }
     if ((!strcmp(fn, "SIGNED_DWORD_SATURATE") || !strcmp(fn, "UNSIGNED_DWORD_SATURATE")) && arg0) {
@@ -919,6 +920,75 @@ static V call(Cx* c, const char* fn, unsigned args) {
     }
     if (!strcmp(fn, "gf2p8mul_byte") && n == 2)
         return vbits(8, fmt("(x86-gf2p8-mul %s %s)", as_bits(a[0], 8), as_bits(a[1], 8)));
+    if ((!strcmp(fn, "affine_byte") || !strcmp(fn, "affine_inverse_byte")) && n == 3)
+        return vbits(8, fmt("(x86-gf2p8-%s %s %s %s)", fn[7] == 'i' ? "affine-inv" : "affine",
+                            as_bits(a[0], 64), as_bits(a[1], 8), as_bits(a[2], 8)));
+    if ((!strcmp(fn, "lower_t") || !strcmp(fn, "SM4_SBOX")) && n == 1)
+        return vbits(32, fmt("(x86-sm4-sbox %s)", as_bits(a[0], 32)));
+    if (!strcmp(fn, "CRC32_STEP") && n == 2 && a[1].k == K_BITS)
+        return vbits(32, fmt("(x86-crc32 %s %s %d)", as_bits(a[0], 32), a[1].s, a[1].w));
+    if (!strcmp(fn, "ROL32") && n == 2) {
+        char* x = as_bits(a[0], 32);
+        if (const_of(a[1], &k)) {
+            int s = (int)(k & 31);
+            return s == 0 ? vbits(32, x) : vbits(32, fmt("(wrap 32 (logior (ash %s %d) (ash %s %d)))", x, s, x, s - 32));
+        }
+        return vbits(32, fmt("(let ((_r (logand %s 31))) (wrap 32 (logior (ash %s _r) (ash %s (- 0 (logand (- 32 _r) 31))))))",
+                             as_int(a[1]), x, x));
+    }
+    if (!strcmp(fn, "ROR32") && n == 2) {
+        char* x = as_bits(a[0], 32);
+        if (const_of(a[1], &k)) {
+            int s = (int)(k & 31);
+            return s == 0 ? vbits(32, x) : vbits(32, fmt("(wrap 32 (logior (ash %s %d) (ash %s %d)))", x, -s, x, 32 - s));
+        }
+        return vbits(32, fmt("(let ((_r (logand %s 31))) (wrap 32 (logior (ash %s (- 0 _r)) (ash %s (logand (- 32 _r) 31)))))",
+                             as_int(a[1]), x, x));
+    }
+    if (!strcmp(fn, "ROR64") && n == 2) {
+        char* x = as_bits(a[0], 64);
+        if (const_of(a[1], &k)) {
+            int s = (int)(k & 63);
+            return s == 0 ? vbits(64, x) : vbits(64, fmt("(wrap 64 (logior (ash %s %d) (ash %s %d)))", x, -s, x, 64 - s));
+        }
+        return vbits(64, fmt("(let ((_r (logand %s 63))) (wrap 64 (logior (ash %s (- 0 _r)) (ash %s (logand (- 64 _r) 63)))))",
+                             as_int(a[1]), x, x));
+    }
+    if (!strcmp(fn, "convert_fp32_to_bfloat16") && n == 1)
+        return vbits(16, fmt("(x86-fp32-to-bf16 %s)", as_bits(a[0], 32)));
+    if (!strcmp(fn, "DPBF16PS") && n == 3)
+        return vbits(32, fmt("(x86-dpbf16ps %s %s %s)", as_bits(a[0], 32), as_bits(a[1], 32), as_bits(a[2], 32)));
+    if ((!strcmp(fn, "BROADCAST64") || !strcmp(fn, "BROADCAST32")) && n == 1)
+        return a[0];
+    if ((!strcmp(fn, "RoundToIntegerDP") || !strcmp(fn, "RoundToIntegerSP") || !strcmp(fn, "round_fp16_to_integer")) && n == 2) {
+        int w = !strcmp(fn, "RoundToIntegerDP") ? 64 : !strcmp(fn, "RoundToIntegerSP") ? 32 : 16;
+        c->used_float = 1;
+        return vbits(w, fmt("(x86-fp-rndscale :f%d %s %s)", w, as_int(a[1]), as_bits(a[0], w)));
+    }
+    if ((!strcmp(fn, "ReduceArgumentDP") || !strcmp(fn, "ReduceArgumentSP") || !strcmp(fn, "reduce_fp16")) && n == 2) {
+        int w = !strcmp(fn, "ReduceArgumentDP") ? 64 : !strcmp(fn, "ReduceArgumentSP") ? 32 : 16;
+        c->used_float = 1;
+        return vbits(w, fmt("(x86-fp-reduce :f%d %s %s)", w, as_int(a[1]), as_bits(a[0], w)));
+    }
+    if ((!strcmp(fn, "ConvertExpDPFP") || !strcmp(fn, "ConvertExpSPFP")) && n == 1) {
+        int w = fn[10] == 'D' ? 64 : 32;
+        c->used_float = 1;
+        return vbits(w, fmt("(x86-fp-getexp :f%d %s)", w, as_bits(a[0], w)));
+    }
+    if ((!strcmp(fn, "GetMantDP") || !strcmp(fn, "GetMantSP") || !strcmp(fn, "GetMantFP16")) && n == 2) {
+        int w = !strcmp(fn, "GetMantDP") ? 64 : !strcmp(fn, "GetMantSP") ? 32 : 16;
+        c->used_float = 1;
+        return vbits(w, fmt("(x86-fp-getmant :f%d %s %s)", w, as_int(a[1]), as_bits(a[0], w)));
+    }
+    if (!strcmp(fn, "SCALE") && n == 2 && a[0].k == K_BITS && (a[0].w == 32 || a[0].w == 64)) {
+        c->used_float = 1;
+        return vbits(a[0].w, fmt("(x86-fp-scalef :f%d %s %s%s)", a[0].w, a[0].s, as_bits(a[1], a[0].w), er_option(c)));
+    }
+    if (!strcmp(fn, "FIXUPIMM_DP") && n == 4) {
+        c->used_float = 1;
+        return vbits(64, fmt("(x86-fp-fixupimm :f64 %s %s %s %s)",
+                             as_bits(a[0], 64), as_bits(a[1], 64), as_bits(a[2], 64), as_int(a[3])));
+    }
     if ((!strcmp(fn, "byte_sign") || !strcmp(fn, "word_sign") || !strcmp(fn, "dword_sign")) && n == 2) {
         int w = fn[0] == 'b' ? 8 : fn[0] == 'w' ? 16 : 32;
         char* ctrl = as_bits(a[0], w);
@@ -2683,18 +2753,21 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
             free(bd.s);
             return;
         }
-        if ((x->down ? a - b : b - a) > 256) return unreadable(c, "a FOR of more than 256 steps");
-        l = local(c, x->text);
-        if (!l) l = new_local(c, x->text);
-        if (!l) return;
-        if (l->declared) return unreadable(c, "a FOR over a variable");
-        if (bit_fill_for(c, out, ind, x, a, b, l)) return;
-        for (i = a; x->down ? i >= b : i <= b; i += x->down ? -1 : 1) {
-            l->k = K_CONST, l->c = i;
-            exec_list(c, out, ind, x->c);
-            if (c->why) return;
+        {
+            long long step = x->width ? x->width : 1;
+            if ((x->down ? a - b : b - a) / step > 256) return unreadable(c, "a FOR of more than 256 steps");
+            l = local(c, x->text);
+            if (!l) l = new_local(c, x->text);
+            if (!l) return;
+            if (l->declared) return unreadable(c, "a FOR over a variable");
+            if (step == 1 && bit_fill_for(c, out, ind, x, a, b, l)) return;
+            for (i = a; x->down ? i >= b : i <= b; i += x->down ? -step : step) {
+                l->k = K_CONST, l->c = i;
+                exec_list(c, out, ind, x->c);
+                if (c->why) return;
+            }
+            return;
         }
-        return;
     }
     case X_RAISE: {
         char* e = fmt("%s", x->text);
@@ -2766,10 +2839,15 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
            NOP's prose; 'Continue' (WBINVD's: the execution goes on); the cache-line statements of CLFLUSH,
            CLFLUSHOPT, CLWB and CLDEMOTE (the model has no caches: memory is what every access sees, so writing a line
            back or dropping it changes nothing it can see) */
+        if (d->kind == X_CALL && !strcmp(tx, "ZERO_SIMD_REG_FILE")) {
+            emit(out, ind, fmt("(dotimes (_i 16) (setf (aref (x86-xmm cpu) _i) 0 (aref (x86-ymmh cpu) _i) 0))"));
+            return;
+        }
         if ((d->kind == X_NAME || d->kind == X_CALL || d->kind == X_PROSE) &&
             (!strcmp(tx, "Execute_Next_Instruction") || !strcmp(tx, "Continue") ||
-             !strncmp(tx, "Wait_On_Following_", 18) ||
+             !strncmp(tx, "Wait_On_Following_", 18) || !strncmp(tx, "Wait_On_Fetch_And_Execution_", 28) ||
              !strcmp(tx, "FETCH") || !strcmp(tx, "FETCH_WITH_EXCLUSIVE_OWNERSHIP") ||
+             !strcmp(tx, "Prefetch") || !strncmp(tx, "PREFETCH ( mem", 14) ||
              !strcmp(tx, "Flush_Cache_Line") || !strcmp(tx, "Flush_Cache_Line_Optimized") ||
              !strcmp(tx, "Cache_Line_Write_Back") || !strcmp(tx, "Cache_Line_Demote") ||
              /* FWAIT's: no x87 exception is ever pending (the model raises none: Vol. 1, 8.6) */
@@ -2806,7 +2884,9 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
             if (found) return;
         }
         if (d->kind == X_PROSE && (!tx[0] || !strcmp(tx, ":") || !strcmp(tx, ";"))) return;
-        if (d->kind == X_PROSE && !strncmp(tx, "1 . ModRM . MOD != 011B", 23)) return;
+        if (d->kind == X_PROSE && (!strncmp(tx, "1 . ModRM . MOD != 011B", 23) ||
+                                   !strncmp(tx, "1 . The Mod field of the ModR / M byte cannot have value 11B", 60)))
+            return;
         if (d->kind == X_PROSE && ihas(tx, "remains unchanged")) return;
         if (d->kind == X_PROSE && (ihas(tx, "flags unchanged") || ihas(tx, "not affected"))) return;
         if (d->kind == X_PROSE && (ihas(tx, "unmodified") || mentions_maxvl(c->code, x->a))) return;

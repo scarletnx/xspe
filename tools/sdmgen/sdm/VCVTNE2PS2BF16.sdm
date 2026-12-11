@@ -1,0 +1,12 @@
+# VCVTNE2PS2BF16—Convert Two Packed Single Data to One Packed BF16 Data -- override
+# Operation: convert SRC2's FP32 lanes into low BF16 lanes and SRC1's FP32 lanes into high BF16 lanes.
+@operation
+VCVTNE2PS2BF16 (EVEX Encoded Versions)
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+FOR j := 0 TO 3
+    DEST[j*16+15:j*16] := convert_fp32_to_bfloat16(SRC2[j*32+31:j*32]);
+ENDFOR;
+FOR j := 0 TO 3
+    DEST[(j+4)*16+15:(j+4)*16] := convert_fp32_to_bfloat16(SRC1[j*32+31:j*32]);
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

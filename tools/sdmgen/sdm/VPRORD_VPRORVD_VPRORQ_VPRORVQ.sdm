@@ -1,0 +1,46 @@
+# VPRORD/VPRORVD/VPRORQ/VPRORVQ—Bit Rotate Right -- override
+# Erratum: VPRORQ has a stray ']' in 'RIGHT_ROTATE_QWORDS(SRC1[i+63:i], imm8])'. Fixed cleanly with ROR32/ROR64.
+@operation
+VPRORD (EVEX encoded versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := ROR32(SRC1[i+31:i], imm8);
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPRORVD (EVEX encoded versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := ROR32(SRC1[i+31:i], SRC2[i+31:i]);
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPRORQ (EVEX encoded versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := ROR64(SRC1[i+63:i], imm8);
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPRORVQ (EVEX encoded versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := ROR64(SRC1[i+63:i], SRC2[i+63:i]);
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

@@ -1,4 +1,23 @@
 # VSM4KEY4—Perform Four Rounds of SM4 Key Expansion -- override
 # S-12: the CPUID cell 'AVX' over 'SM4', both. The VEX.128 form's row.
+# Operation: expand Python-style 'for i in 0..KL-1:' and inline F_KEY using SM4_SBOX (x86-sm4-sbox) and ROL32.
 @opcodes
 VEX.128.F3.0F38.W0 DA /r | VSM4KEY4 xmm1, xmm2, xmm3/m128 | A | Valid | Valid | AVX SM4 | Performs four rounds of SM4 key expansion.
+@operation
+P0 := SRC1[31:0];
+P1 := SRC1[63:32];
+P2 := SRC1[95:64];
+P3 := SRC1[127:96];
+X := SM4_SBOX(P1 XOR P2 XOR P3 XOR SRC2[31:0]);
+C0 := P0 XOR X XOR ROL32(X, 13) XOR ROL32(X, 23);
+X := SM4_SBOX(P2 XOR P3 XOR C0 XOR SRC2[63:32]);
+C1 := P1 XOR X XOR ROL32(X, 13) XOR ROL32(X, 23);
+X := SM4_SBOX(P3 XOR C0 XOR C1 XOR SRC2[95:64]);
+C2 := P2 XOR X XOR ROL32(X, 13) XOR ROL32(X, 23);
+X := SM4_SBOX(C0 XOR C1 XOR C2 XOR SRC2[127:96]);
+C3 := P3 XOR X XOR ROL32(X, 13) XOR ROL32(X, 23);
+DEST[31:0] := C0;
+DEST[63:32] := C1;
+DEST[95:64] := C2;
+DEST[127:96] := C3;
+DEST[MAXVL-1:128] := 0;

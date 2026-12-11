@@ -1,0 +1,8 @@
+# SHA1NEXTE—Calculate SHA1 State Variable E After Four Rounds -- override
+# Erratum: the SDM uses infix ROL. Written cleanly with ROL32.
+@operation
+TMP := ROL32(DEST[127:96], 30);
+DEST[127:96] := SRC[127:96] + TMP;
+DEST[95:64] := SRC[95:64];
+DEST[63:32] := SRC[63:32];
+DEST[31:0] := SRC[31:0];

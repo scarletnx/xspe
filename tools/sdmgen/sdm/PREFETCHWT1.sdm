@@ -1,0 +1,4 @@
+# PREFETCHWT1—Prefetch Vector Data Into Caches With Intent to Write and T1 Hint -- override
+# Erratum: the SDM prefixes the hint call with a multi-line prose paragraph explaining PREFETCH().
+@operation
+FETCH(SRC);

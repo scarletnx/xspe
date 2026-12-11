@@ -1,0 +1,39 @@
+# ENTER—Make Stack Frame for Procedure Parameters -- override
+# Erratum: the SDM uses 'GOTO CONTINUE' instead of structured IF/FI and omits THEN after 'IF StackSize = 32'.
+@operation
+AllocSize := ZeroExtend64(DEST[15:0]);
+NestingLevel := SRC MOD 32;
+IF OperandSize = 64
+    THEN
+        Push(RBP);
+        FrameTemp := RSP;
+        IF NestingLevel > 0
+            THEN
+                IF NestingLevel > 1
+                    THEN
+                        FOR i := 1 TO NestingLevel - 1
+                            RBP := RBP - 8;
+                            Push(Load_64(RBP));
+                        ENDFOR;
+                FI;
+                Push(FrameTemp);
+        FI;
+        RBP := FrameTemp;
+        RSP := RSP - AllocSize;
+    ELSE
+        Push(EBP);
+        FrameTemp := ESP;
+        IF NestingLevel > 0
+            THEN
+                IF NestingLevel > 1
+                    THEN
+                        FOR i := 1 TO NestingLevel - 1
+                            EBP := EBP - 4;
+                            Push(Load_32(EBP));
+                        ENDFOR;
+                FI;
+                Push(FrameTemp);
+        FI;
+        EBP := FrameTemp;
+        ESP := ESP - AllocSize[31:0];
+FI;

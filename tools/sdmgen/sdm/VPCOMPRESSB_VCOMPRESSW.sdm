@@ -1,0 +1,63 @@
+# VPCOMPRESSB/VCOMPRESSW—Store Sparse Packed Byte/Word Integer Values Into Dense Memory/Register -- override
+# Erratum: the SDM writes '*DEST[VL-1:k*8] remains unchanged* ELSE DEST[VL-1:k*8] := 0' on adjacent lines without THEN/FI,
+# causing the parser to treat the comment and ELSE as one LHS. Written cleanly with THEN/ELSE/FI.
+@operation
+VPCOMPRESSB store form
+(KL, VL) = (16, 128), (32, 256), (64, 512)
+k := 0;
+FOR j := 0 TO KL-1
+    IF k1[j] OR *no writemask*
+        THEN
+            DEST.byte[k] := SRC.byte[j];
+            k := k + 1;
+    FI;
+ENDFOR;
+
+VPCOMPRESSB reg-reg form
+(KL, VL) = (16, 128), (32, 256), (64, 512)
+k := 0;
+FOR j := 0 TO KL-1
+    IF k1[j] OR *no writemask*
+        THEN
+            DEST.byte[k] := SRC.byte[j];
+            k := k + 1;
+    FI;
+ENDFOR;
+IF *merging-masking*
+    THEN *DEST[VL-1:k*8] remains unchanged*
+    ELSE
+        FOR j := k TO KL-1
+            DEST.byte[j] := 0;
+        ENDFOR;
+FI;
+DEST[MAXVL-1:VL] := 0;
+
+VPCOMPRESSW store form
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+k := 0;
+FOR j := 0 TO KL-1
+    IF k1[j] OR *no writemask*
+        THEN
+            DEST.word[k] := SRC.word[j];
+            k := k + 1;
+    FI;
+ENDFOR;
+
+VPCOMPRESSW reg-reg form
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+k := 0;
+FOR j := 0 TO KL-1
+    IF k1[j] OR *no writemask*
+        THEN
+            DEST.word[k] := SRC.word[j];
+            k := k + 1;
+    FI;
+ENDFOR;
+IF *merging-masking*
+    THEN *DEST[VL-1:k*16] remains unchanged*
+    ELSE
+        FOR j := k TO KL-1
+            DEST.word[j] := 0;
+        ENDFOR;
+FI;
+DEST[MAXVL-1:VL] := 0;

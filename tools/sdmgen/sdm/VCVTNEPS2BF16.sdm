@@ -1,0 +1,22 @@
+# VCVTNEPS2BF16—Convert Packed Single Data to Packed BF16 Data -- override
+# Operation: convert each FP32 lane to BF16 via convert_fp32_to_bfloat16 (x86-fp32-to-bf16), zeroing upper bits.
+@operation
+FORM vcvtneps2bf16.xmm.xmm/m128
+FOR j := 0 TO 3
+    DEST[j*16+15:j*16] := convert_fp32_to_bfloat16(SRC[j*32+31:j*32]);
+ENDFOR;
+DEST[127:64] := 0;
+DEST[MAXVL-1:128] := 0;
+
+FORM vcvtneps2bf16.xmm.ymm/m256
+FOR j := 0 TO 7
+    DEST[j*16+15:j*16] := convert_fp32_to_bfloat16(SRC[j*32+31:j*32]);
+ENDFOR;
+DEST[MAXVL-1:128] := 0;
+
+FORM vcvtneps2bf16.xmm.xmm/m128~2
+FOR j := 0 TO 3
+    DEST[j*16+15:j*16] := convert_fp32_to_bfloat16(SRC[j*32+31:j*32]);
+ENDFOR;
+DEST[127:64] := 0;
+DEST[MAXVL-1:128] := 0;

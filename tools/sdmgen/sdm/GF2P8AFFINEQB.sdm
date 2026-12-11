@@ -1,6 +1,51 @@
 # GF2P8AFFINEQB—Galois Field Affine Transformation -- override
 # S-11: the opcode '66 0F3A CE /r /ib', its escape bytes run together and a slash before ib. S-12: pdftotext keeps the
 # first line of a CPUID cell of two ('AVX' over 'GFNI'). The legacy and VEX.128 forms' rows.
+# Operation: call affine_byte (x86-gf2p8-affine) cleanly with bit slices (the SDM uses nested .qword[j].byte[b]).
 @opcodes
 66 0F 3A CE /r ib | GF2P8AFFINEQB xmm1, xmm2/m128, imm8 | A | Valid | Valid | GFNI | Computes affine transformation in the finite field GF(2^8).
 VEX.128.66.0F3A.W1 CE /r ib | VGF2P8AFFINEQB xmm1, xmm2, xmm3/m128, imm8 | B | Valid | Valid | AVX GFNI | Computes affine transformation in the finite field GF(2^8).
+@operation
+GF2P8AFFINEQB (128-bit Legacy SSE Version)
+ORIG := DEST;
+FOR j := 0 TO 1
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        DEST[i+7:i] := affine_byte(SRC2[q+63:q], ORIG[i+7:i], imm8);
+    ENDFOR;
+ENDFOR;
+
+VGF2P8AFFINEQB (VEX.128 Encoded Version)
+FOR j := 0 TO 1
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        DEST[i+7:i] := affine_byte(SRC2[q+63:q], SRC1[i+7:i], imm8);
+    ENDFOR;
+ENDFOR;
+DEST[MAXVL-1:128] := 0;
+
+VGF2P8AFFINEQB (VEX.256 Encoded Version)
+FOR j := 0 TO 3
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        DEST[i+7:i] := affine_byte(SRC2[q+63:q], SRC1[i+7:i], imm8);
+    ENDFOR;
+ENDFOR;
+DEST[MAXVL-1:256] := 0;
+
+VGF2P8AFFINEQB (EVEX Encoded Version)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        IF k1[j*8+b] OR *no writemask*
+            THEN DEST[i+7:i] := affine_byte(SRC2[q+63:q], SRC1[i+7:i], imm8);
+            ELSE IF *zeroing-masking* THEN DEST[i+7:i] := 0; FI;
+        FI;
+    ENDFOR;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

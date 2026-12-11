@@ -1,0 +1,13 @@
+# VGETMANTPH—Extract FP16 Vector of Normalized Mantissas From FP16 Vector -- override
+# Operation: call getmant_fp16 (x86-fp-getmant :f16) per 16-bit lane.
+@operation
+VGETMANTPH (EVEX Encoded Versions)
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+FOR j := 0 TO KL-1
+    i := j * 16;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+15:i] := GetMantFP16(SRC1[i+15:i], imm8[7:0]);
+        ELSE IF *zeroing-masking* THEN DEST[i+15:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

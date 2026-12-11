@@ -1,0 +1,46 @@
+# VALIGND/VALIGNQ—Align Doubleword/Quadword Vectors -- override
+# Erratum: the SDM writes '2VL-1' without '*' and uses '=' on SHIFT. Written cleanly with '2*VL-1' and ':='.
+@operation
+VALIGND (EVEX Encoded Versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+tmp := 0;
+tmp[VL-1:0] := SRC2[VL-1:0];
+tmp[2*VL-1:VL] := SRC1[VL-1:0];
+IF VL = 128
+    THEN SHIFT := imm8[1:0];
+    ELSE IF VL = 256
+        THEN SHIFT := imm8[2:0];
+        ELSE SHIFT := imm8[3:0];
+    FI;
+FI;
+tmp[2*VL-1:0] := tmp[2*VL-1:0] >> (32 * SHIFT);
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := tmp[i+31:i];
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VALIGNQ (EVEX Encoded Versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+tmp := 0;
+tmp[VL-1:0] := SRC2[VL-1:0];
+tmp[2*VL-1:VL] := SRC1[VL-1:0];
+IF VL = 128
+    THEN SHIFT := imm8[0];
+    ELSE IF VL = 256
+        THEN SHIFT := imm8[1:0];
+        ELSE SHIFT := imm8[2:0];
+    FI;
+FI;
+tmp[2*VL-1:0] := tmp[2*VL-1:0] >> (64 * SHIFT);
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := tmp[i+63:i];
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

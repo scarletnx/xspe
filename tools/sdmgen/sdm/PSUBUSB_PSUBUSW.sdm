@@ -1,0 +1,73 @@
+# PSUBUSB/PSUBUSW—Subtract Packed Unsigned Integers With Unsigned Saturation -- override
+# Erratum: the VEX.256 VPSUBUSB section has a typo 'DEST[255:148]' instead of 'DEST[255:248]', preventing the
+# Repeat comment from expanding. All sections written cleanly with FOR loops.
+@operation
+VPSUBUSB (EVEX Encoded Versions)
+(KL, VL) = (16, 128), (32, 256), (64, 512)
+FOR j := 0 TO KL-1
+    i := j * 8;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+7:i] := SaturateToUnsignedByte(SRC1[i+7:i] - SRC2[i+7:i]);
+        ELSE
+            IF *merging-masking*
+                THEN *DEST[i+7:i] remains unchanged*
+                ELSE DEST[i+7:i] := 0;
+            FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPSUBUSW (EVEX Encoded Versions)
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+FOR j := 0 TO KL-1
+    i := j * 16;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+15:i] := SaturateToUnsignedWord(SRC1[i+15:i] - SRC2[i+15:i]);
+        ELSE
+            IF *merging-masking*
+                THEN *DEST[i+15:i] remains unchanged*
+                ELSE DEST[i+15:i] := 0;
+            FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPSUBUSB (VEX.256 Encoded Version)
+FOR j := 0 TO 31
+    i := j * 8;
+    DEST[i+7:i] := SaturateToUnsignedByte(SRC1[i+7:i] - SRC2[i+7:i]);
+ENDFOR;
+DEST[MAXVL-1:256] := 0;
+
+VPSUBUSB (VEX.128 Encoded Version)
+FOR j := 0 TO 15
+    i := j * 8;
+    DEST[i+7:i] := SaturateToUnsignedByte(SRC1[i+7:i] - SRC2[i+7:i]);
+ENDFOR;
+DEST[MAXVL-1:128] := 0;
+
+PSUBUSB (128-bit Legacy SSE Version)
+FOR j := 0 TO 15
+    i := j * 8;
+    DEST[i+7:i] := SaturateToUnsignedByte(DEST[i+7:i] - SRC[i+7:i]);
+ENDFOR;
+
+VPSUBUSW (VEX.256 Encoded Version)
+FOR j := 0 TO 15
+    i := j * 16;
+    DEST[i+15:i] := SaturateToUnsignedWord(SRC1[i+15:i] - SRC2[i+15:i]);
+ENDFOR;
+DEST[MAXVL-1:256] := 0;
+
+VPSUBUSW (VEX.128 Encoded Version)
+FOR j := 0 TO 7
+    i := j * 16;
+    DEST[i+15:i] := SaturateToUnsignedWord(SRC1[i+15:i] - SRC2[i+15:i]);
+ENDFOR;
+DEST[MAXVL-1:128] := 0;
+
+PSUBUSW (128-bit Legacy SSE Version)
+FOR j := 0 TO 7
+    i := j * 16;
+    DEST[i+15:i] := SaturateToUnsignedWord(DEST[i+15:i] - SRC[i+15:i]);
+ENDFOR;

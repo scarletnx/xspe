@@ -1,0 +1,13 @@
+# VRSQRT14PD—Compute Approximate Reciprocals of Square Roots of Packed Float64 Values -- override
+# Erratum: the SDM writes '1.0/SQRT(SRC[...])' (floating-point literal) instead of '1/SQRT(SRC[...])'.
+@operation
+VRSQRT14PD (EVEX encoded versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := APPROXIMATE(1 / SQRT(SRC[i+63:i]));
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

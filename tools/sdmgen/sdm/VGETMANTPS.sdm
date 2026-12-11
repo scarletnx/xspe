@@ -1,0 +1,13 @@
+# VGETMANTPS—Extract Float32 Vector of Normalized Mantissas From Float32 Vector -- override
+# Operation: call getmant_fp32 (x86-fp-getmant :f32) per 32-bit lane.
+@operation
+VGETMANTPS (EVEX Encoded Versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := GetMantSP(SRC1[i+31:i], imm8[7:0]);
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

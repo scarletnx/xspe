@@ -1,0 +1,25 @@
+# VSM3MSG2—Perform Final Calculation for the Next Four SM3 Message Words -- override
+# Erratum: the SDM uses undeclared array locals WTMP[] and W[]. Written cleanly with scalar 32-bit locals.
+@operation
+WTMP0 := DEST[31:0];
+WTMP1 := DEST[63:32];
+WTMP2 := DEST[95:64];
+WTMP3 := DEST[127:96];
+W3 := SRC1[31:0];
+W4 := SRC1[63:32];
+W5 := SRC1[95:64];
+W6 := SRC1[127:96];
+W10 := SRC2[31:0];
+W11 := SRC2[63:32];
+W12 := SRC2[95:64];
+W13 := SRC2[127:96];
+W16 := ROL32(W3, 7) XOR W10 XOR WTMP0;
+W17 := ROL32(W4, 7) XOR W11 XOR WTMP1;
+W18 := ROL32(W5, 7) XOR W12 XOR WTMP2;
+W19 := ROL32(W6, 7) XOR W13 XOR WTMP3;
+W19 := W19 XOR ROL32(W16, 6) XOR ROL32(W16, 15) XOR ROL32(W16, 30);
+DEST[31:0] := W16;
+DEST[63:32] := W17;
+DEST[95:64] := W18;
+DEST[127:96] := W19;
+DEST[MAXVL-1:128] := 0;

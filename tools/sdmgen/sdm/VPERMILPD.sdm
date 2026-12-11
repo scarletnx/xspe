@@ -1,0 +1,80 @@
+# VPERMILPD—Permute In-Lane of Pairs of Double Precision Floating-Point Values -- override
+# Erratum: the EVEX immediate section lists '(KL, VL) = (8, 512)' without (2, 128) and (4, 256). Added.
+@operation
+VPERMILPD (EVEX immediate versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+IF (imm8[0] = 0) THEN TMP_DEST[63:0] := SRC1[63:0]; FI;
+IF (imm8[0] = 1) THEN TMP_DEST[63:0] := SRC1[127:64]; FI;
+IF (imm8[1] = 0) THEN TMP_DEST[127:64] := SRC1[63:0]; FI;
+IF (imm8[1] = 1) THEN TMP_DEST[127:64] := SRC1[127:64]; FI;
+IF VL >= 256
+    IF (imm8[2] = 0) THEN TMP_DEST[191:128] := SRC1[191:128]; FI;
+    IF (imm8[2] = 1) THEN TMP_DEST[191:128] := SRC1[255:192]; FI;
+    IF (imm8[3] = 0) THEN TMP_DEST[255:192] := SRC1[191:128]; FI;
+    IF (imm8[3] = 1) THEN TMP_DEST[255:192] := SRC1[255:192]; FI;
+FI;
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := TMP_DEST[i+63:i];
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPERMILPD (256-bit immediate version)
+IF (imm8[0] = 0) THEN DEST[63:0] := SRC1[63:0]; FI;
+IF (imm8[0] = 1) THEN DEST[63:0] := SRC1[127:64]; FI;
+IF (imm8[1] = 0) THEN DEST[127:64] := SRC1[63:0]; FI;
+IF (imm8[1] = 1) THEN DEST[127:64] := SRC1[127:64]; FI;
+IF (imm8[2] = 0) THEN DEST[191:128] := SRC1[191:128]; FI;
+IF (imm8[2] = 1) THEN DEST[191:128] := SRC1[255:192]; FI;
+IF (imm8[3] = 0) THEN DEST[255:192] := SRC1[191:128]; FI;
+IF (imm8[3] = 1) THEN DEST[255:192] := SRC1[255:192]; FI;
+DEST[MAXVL-1:256] := 0;
+
+VPERMILPD (128-bit immediate version)
+IF (imm8[0] = 0) THEN DEST[63:0] := SRC1[63:0]; FI;
+IF (imm8[0] = 1) THEN DEST[63:0] := SRC1[127:64]; FI;
+IF (imm8[1] = 0) THEN DEST[127:64] := SRC1[63:0]; FI;
+IF (imm8[1] = 1) THEN DEST[127:64] := SRC1[127:64]; FI;
+DEST[MAXVL-1:128] := 0;
+
+VPERMILPD (EVEX variable versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+IF (SRC2[1] = 0) THEN TMP_DEST[63:0] := SRC1[63:0]; FI;
+IF (SRC2[1] = 1) THEN TMP_DEST[63:0] := SRC1[127:64]; FI;
+IF (SRC2[65] = 0) THEN TMP_DEST[127:64] := SRC1[63:0]; FI;
+IF (SRC2[65] = 1) THEN TMP_DEST[127:64] := SRC1[127:64]; FI;
+IF VL >= 256
+    IF (SRC2[129] = 0) THEN TMP_DEST[191:128] := SRC1[191:128]; FI;
+    IF (SRC2[129] = 1) THEN TMP_DEST[191:128] := SRC1[255:192]; FI;
+    IF (SRC2[193] = 0) THEN TMP_DEST[255:192] := SRC1[191:128]; FI;
+    IF (SRC2[193] = 1) THEN TMP_DEST[255:192] := SRC1[255:192]; FI;
+FI;
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := TMP_DEST[i+63:i];
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPERMILPD (256-bit variable version)
+IF (SRC2[1] = 0) THEN DEST[63:0] := SRC1[63:0]; FI;
+IF (SRC2[1] = 1) THEN DEST[63:0] := SRC1[127:64]; FI;
+IF (SRC2[65] = 0) THEN DEST[127:64] := SRC1[63:0]; FI;
+IF (SRC2[65] = 1) THEN DEST[127:64] := SRC1[127:64]; FI;
+IF (SRC2[129] = 0) THEN DEST[191:128] := SRC1[191:128]; FI;
+IF (SRC2[129] = 1) THEN DEST[191:128] := SRC1[255:192]; FI;
+IF (SRC2[193] = 0) THEN DEST[255:192] := SRC1[191:128]; FI;
+IF (SRC2[193] = 1) THEN DEST[255:192] := SRC1[255:192]; FI;
+DEST[MAXVL-1:256] := 0;
+
+VPERMILPD (128-bit variable version)
+IF (SRC2[1] = 0) THEN DEST[63:0] := SRC1[63:0]; FI;
+IF (SRC2[1] = 1) THEN DEST[63:0] := SRC1[127:64]; FI;
+IF (SRC2[65] = 0) THEN DEST[127:64] := SRC1[63:0]; FI;
+IF (SRC2[65] = 1) THEN DEST[127:64] := SRC1[127:64]; FI;
+DEST[MAXVL-1:128] := 0;

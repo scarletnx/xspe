@@ -1,0 +1,13 @@
+# VFIXUPIMMPD—Fix Up Special Packed Float64 Values -- override
+# Erratum: the SDM Operation section includes Figure 5-9 ("Immediate Control Description:") after ENDFOR.
+@operation
+VFIXUPIMMPD (EVEX Encoded Versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := FIXUPIMM_DP(DEST[i+63:i], SRC1[i+63:i], SRC2[i+63:i], imm8[7:0]);
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

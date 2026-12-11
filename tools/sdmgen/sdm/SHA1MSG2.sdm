@@ -1,0 +1,14 @@
+# SHA1MSG2—Perform a Final Calculation for the Next Four SHA1 Message Dwords -- override
+# Erratum: the SDM uses infix ROL (and a stray ')' on W16). Written cleanly with ROL32.
+@operation
+W13 := SRC[95:64];
+W14 := SRC[63:32];
+W15 := SRC[31:0];
+W16 := ROL32(DEST[127:96] XOR W13, 1);
+W17 := ROL32(DEST[95:64] XOR W14, 1);
+W18 := ROL32(DEST[63:32] XOR W15, 1);
+W19 := ROL32(DEST[31:0] XOR W16, 1);
+DEST[127:96] := W16;
+DEST[95:64] := W17;
+DEST[63:32] := W18;
+DEST[31:0] := W19;

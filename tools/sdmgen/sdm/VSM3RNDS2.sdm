@@ -1,0 +1,41 @@
+# VSM3RNDS2—Perform Two Rounds of SM3 Operation -- override
+# Erratum: the SDM uses undeclared array locals A[], B[], ... and Python-style define helpers. Unrolled cleanly.
+@operation
+A := SRC1[127:96];
+B := SRC1[95:64];
+C := ROL32(DEST[127:96], 9);
+D := ROL32(DEST[95:64], 9);
+E := SRC1[63:32];
+F := SRC1[31:0];
+G := ROL32(DEST[63:32], 19);
+H := ROL32(DEST[31:0], 19);
+W0 := SRC2[31:0];
+W1 := SRC2[63:32];
+W4 := SRC2[95:64];
+W5 := SRC2[127:96];
+ROUND := imm8 AND 3EH;
+IF ROUND < 16 THEN CONST := 79CC4519H; ELSE CONST := 7A879D8AH; FI;
+CONST := ROL32(CONST, ROUND);
+
+S1 := ROL32((ROL32(A, 12) + E + CONST)[31:0], 7);
+S2 := S1 XOR ROL32(A, 12);
+IF ROUND < 16 THEN FFV := A XOR B XOR C; GGV := E XOR F XOR G; ELSE FFV := (A AND B) OR (A AND C) OR (B AND C); GGV := (E AND F) OR ((NOT E) AND G); FI;
+T1 := (FFV + D + S2 + (W0 XOR W4))[31:0];
+T2 := (GGV + H + S1 + W0)[31:0];
+D := C; C := ROL32(B, 9); B := A; A := T1;
+H := G; G := ROL32(F, 19); F := E; E := T2 XOR ROL32(T2, 9) XOR ROL32(T2, 17);
+CONST := ROL32(CONST, 1);
+
+S1 := ROL32((ROL32(A, 12) + E + CONST)[31:0], 7);
+S2 := S1 XOR ROL32(A, 12);
+IF ROUND < 16 THEN FFV := A XOR B XOR C; GGV := E XOR F XOR G; ELSE FFV := (A AND B) OR (A AND C) OR (B AND C); GGV := (E AND F) OR ((NOT E) AND G); FI;
+T1 := (FFV + D + S2 + (W1 XOR W5))[31:0];
+T2 := (GGV + H + S1 + W1)[31:0];
+D := C; C := ROL32(B, 9); B := A; A := T1;
+H := G; G := ROL32(F, 19); F := E; E := T2 XOR ROL32(T2, 9) XOR ROL32(T2, 17);
+
+DEST[127:96] := A;
+DEST[95:64] := B;
+DEST[63:32] := E;
+DEST[31:0] := F;
+DEST[MAXVL-1:128] := 0;

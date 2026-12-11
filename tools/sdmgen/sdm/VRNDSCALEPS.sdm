@@ -1,0 +1,13 @@
+# VRNDSCALEPS—Round Packed Float32 Values to Include a Given Number of Fraction Bits -- override
+# Erratum: the SDM writes 'RoundToIntegerSP(TMP_SRC[i+31:i]), imm8[7:0])' (stray ')') and BROADCAST32(SRC, VL, k1).
+@operation
+VRNDSCALEPS (EVEX encoded versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := RoundToIntegerSP(SRC1[i+31:i], imm8[7:0]);
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

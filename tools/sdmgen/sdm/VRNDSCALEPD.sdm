@@ -1,0 +1,13 @@
+# VRNDSCALEPD—Round Packed Float64 Values to Include a Given Number of Fraction Bits -- override
+# Erratum: the SDM writes 'RoundToIntegerDP((TMP_SRC[i+63:i], imm8[7:0])' (extra '(') and BROADCAST64(SRC, VL, k1).
+@operation
+VRNDSCALEPD (EVEX encoded versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := RoundToIntegerDP(SRC1[i+63:i], imm8[7:0]);
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

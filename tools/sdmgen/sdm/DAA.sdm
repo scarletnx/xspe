@@ -1,0 +1,26 @@
+# DAA—Decimal Adjust AL After Addition -- override
+# Erratum: the SDM uses prose '(Carry from AL := AL + 6)' and appends an Example table inside Operation.
+@operation
+IF 64-Bit Mode
+    THEN #UD;
+    ELSE
+        old_AL := AL;
+        old_CF := CF;
+        CF := 0;
+        IF ((AL AND 0FH) > 9) OR (AF = 1)
+            THEN
+                sum := ZeroExtend(AL) + 6;
+                AL := sum[7:0];
+                CF := old_CF OR sum[8];
+                AF := 1;
+            ELSE
+                AF := 0;
+        FI;
+        IF (old_AL > 99H) OR (old_CF = 1)
+            THEN
+                AL := AL + 60H;
+                CF := 1;
+            ELSE
+                CF := 0;
+        FI;
+FI;

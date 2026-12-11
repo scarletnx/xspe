@@ -1,0 +1,13 @@
+# VGETMANTPD—Extract Float64 Vector of Normalized Mantissas From Float64 Vector -- override
+# Operation: call getmant_fp64 (x86-fp-getmant :f64) per 64-bit lane.
+@operation
+VGETMANTPD (EVEX Encoded Versions)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+63:i] := GetMantDP(SRC1[i+63:i], imm8[7:0]);
+        ELSE IF *zeroing-masking* THEN DEST[i+63:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

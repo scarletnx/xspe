@@ -1,0 +1,44 @@
+# PMULHRSW—Packed Multiply High With Round and Scale -- override
+# Erratum L-5: signed 16-bit lanes; the SDM writes INT32(...) with a missing ']' in the SSE section and an
+# undeclared tmp in the EVEX section. Written cleanly with signed arithmetic and FOR loops.
+@signed
+@operation
+PMULHRSW (With 128-bit Operands)
+FOR j := 0 TO 7
+    i := j * 16;
+    temp := ((SignExtend(DEST[i+15:i]) * SignExtend(SRC[i+15:i])) >> 14) + 1;
+    DEST[i+15:i] := temp[16:1];
+ENDFOR;
+
+VPMULHRSW (VEX.128 Encoded Version)
+FOR j := 0 TO 7
+    i := j * 16;
+    temp := ((SignExtend(SRC1[i+15:i]) * SignExtend(SRC2[i+15:i])) >> 14) + 1;
+    DEST[i+15:i] := temp[16:1];
+ENDFOR;
+DEST[MAXVL-1:128] := 0;
+
+VPMULHRSW (VEX.256 Encoded Version)
+FOR j := 0 TO 15
+    i := j * 16;
+    temp := ((SignExtend(SRC1[i+15:i]) * SignExtend(SRC2[i+15:i])) >> 14) + 1;
+    DEST[i+15:i] := temp[16:1];
+ENDFOR;
+DEST[MAXVL-1:256] := 0;
+
+VPMULHRSW (EVEX Encoded Versions)
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+FOR j := 0 TO KL-1
+    i := j * 16;
+    IF k1[j] OR *no writemask*
+        THEN
+            temp := ((SignExtend(SRC1[i+15:i]) * SignExtend(SRC2[i+15:i])) >> 14) + 1;
+            DEST[i+15:i] := temp[16:1];
+        ELSE
+            IF *merging-masking*
+                THEN *DEST[i+15:i] remains unchanged*
+                ELSE DEST[i+15:i] := 0;
+            FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

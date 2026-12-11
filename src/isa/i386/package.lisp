@@ -19,9 +19,10 @@
     #:x86-fp-cmp #:x86-fp-compare #:x86-fp-round #:x86-fp-rcp #:x86-fp-rsqrt #:x86-fp-end #:x86-rc
     #:x86-lane #:x86-vmap256 #:x86-even-parity #:x86-borrow-out #:x86-sub-overflow
     #:mxcsr #:fpx #:x86-rc-code
-    ;; the AES transformations the AES-NI pages name (src/isa/x86/aes.lisp)
+    ;; the AES, GFNI and CRC32 helpers (src/isa/x86/aes.lisp)
     #:x86-aes-shift-rows #:x86-aes-inv-shift-rows #:x86-aes-sub-bytes #:x86-aes-inv-sub-bytes #:x86-aes-mix-columns
     #:x86-aes-inv-mix-columns #:x86-aes-sub-word #:x86-aes-rot-word
+    #:x86-gf2p8-mul #:x86-gf2p8-inv #:x86-gf2p8-affine #:x86-gf2p8-affine-inv #:x86-crc32
     ;; the x87's rules on its values (src/isa/x86/x87.lisp)
     #:x87-val #:x87-flags #:x87-pack #:x87-rm #:x87-tag #:x87-class #:x87-unsupported-p #:x87-denormal-p
     #:x87-nan-p #:x87-snan-p #:x87-quiet #:x87-nan2 #:x87-arith #:x87-round-int #:x87-from-f32 #:x87-from-f64

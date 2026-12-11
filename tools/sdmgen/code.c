@@ -1033,9 +1033,11 @@ static unsigned for_stmt(P* p) {
     unsigned line = ft->line, col = ft->col, lo, hi, body, x;
     size_t from, to, k, kto = 0, dots = 0;
     int had_colon = 0, has_end, in_range = 0;
+    unsigned short step = 1;
     condition(p, "DO", &from, &to, &had_colon);
     for (k = from; k < to; ++k)
-        if (p->t[k].kind == T_KW && (!strcmp(p->t[k].text, "TO") || !strcmp(p->t[k].text, "DOWNTO"))) {
+        if ((p->t[k].kind == T_KW && (!strcmp(p->t[k].text, "TO") || !strcmp(p->t[k].text, "DOWNTO"))) ||
+            (p->t[k].kind == T_ID && !strcmp(p->t[k].text, "to"))) {
             kto = k;
             break;
         }
@@ -1047,12 +1049,17 @@ static unsigned for_stmt(P* p) {
                 break;
             }
     }
+    if (kto && to - kto >= 6 && !strcmp(p->t[to - 4].text, "with") && !strcmp(p->t[to - 3].text, "increments") &&
+        !strcmp(p->t[to - 2].text, "of") && p->t[to - 1].kind == T_NUM && p->t[to - 1].value > 0) {
+        step = (unsigned short)p->t[to - 1].value;
+        to -= 4;
+    }
     if (in_range) {
         size_t hi_start = dots + 2;
         while (hi_start < to && !strcmp(p->t[hi_start].text, ".")) ++hi_start;
         lo = expr_or_prose(p, from + 2, dots);
         hi = expr_or_prose(p, hi_start, to);
-    } else if (!kto || to - from < 3 || strcmp(p->t[from + 1].text, ":=")) {
+    } else if (!kto || to - from < 3 || (strcmp(p->t[from + 1].text, ":=") && strcmp(p->t[from + 1].text, "="))) {
         fail(p, "a FOR it can't read");
         return node(p, X_DO, NULL, node(p, X_PROSE, "FOR", 0, 0, 0, line), 0, 0, line);
     } else {
@@ -1067,6 +1074,7 @@ static unsigned for_stmt(P* p) {
     }
     x = node(p, X_FOR, intern(p, p->t[from].text), lo, hi, body, line);
     p->code->nodes[x].down = kto ? !strcmp(p->t[kto].text, "DOWNTO") : 0;
+    p->code->nodes[x].width = step;
     return x;
 }
 

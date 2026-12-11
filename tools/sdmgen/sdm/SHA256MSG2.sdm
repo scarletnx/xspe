@@ -1,0 +1,13 @@
+# SHA256MSG2—Perform a Final Calculation for the Next Four SHA256 Message Dwords -- override
+# Erratum: the SDM calls σ1(x) without defining it inline. Expanded cleanly with ROR32 and shifts.
+@operation
+W14 := SRC[95:64];
+W15 := SRC[127:96];
+W16 := (DEST[31:0] + (ROR32(W14, 17) XOR ROR32(W14, 19) XOR (W14 >> 10)))[31:0];
+W17 := (DEST[63:32] + (ROR32(W15, 17) XOR ROR32(W15, 19) XOR (W15 >> 10)))[31:0];
+W18 := (DEST[95:64] + (ROR32(W16, 17) XOR ROR32(W16, 19) XOR (W16 >> 10)))[31:0];
+W19 := (DEST[127:96] + (ROR32(W17, 17) XOR ROR32(W17, 19) XOR (W17 >> 10)))[31:0];
+DEST[127:96] := W19;
+DEST[95:64] := W18;
+DEST[63:32] := W17;
+DEST[31:0] := W16;

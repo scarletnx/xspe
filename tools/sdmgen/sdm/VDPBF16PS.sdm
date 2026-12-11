@@ -1,0 +1,13 @@
+# VDPBF16PS—Dot Product of BF16 Pairs Accumulated Into Packed Single Precision -- override
+# Erratum: the SDM Operand Encoding table lists ModRM:reg (w) instead of (r, w) even though VDPBF16PS accumulates
+# into srcdest. Override @encoding so dest is read-write, and call DPBF16PS (x86-dpbf16ps) per 32-bit lane.
+@encoding
+A | Full | ModRM:reg (r, w) | EVEX.vvvv (r) | ModRM:r/m (r) | N/A
+@operation
+VDPBF16PS (EVEX Encoded Versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+FOR j := 0 TO KL-1
+    i := j * 32;
+    DEST[i+31:i] := DPBF16PS(DEST[i+31:i], SRC1[i+31:i], SRC2[i+31:i]);
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

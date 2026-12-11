@@ -1,0 +1,23 @@
+# AAD—ASCII Adjust AX Before Division -- override
+# Erratum: the SDM uses a Unicode multiplication sign and appends prose after FI; the D5 0A form has implicit base 10.
+# AH is cleared before AL is assigned so sdmgen computes SF/ZF/PF from AL.
+@operation
+FORM aad
+IF 64-Bit Mode
+    THEN #UD;
+    ELSE
+        tempAL := ZeroExtend(AL);
+        tempAH := ZeroExtend(AH);
+        AH := 0;
+        AL := (tempAL + (tempAH * 10))[7:0];
+FI;
+
+FORM aad.imm8
+IF 64-Bit Mode
+    THEN #UD;
+    ELSE
+        tempAL := ZeroExtend(AL);
+        tempAH := ZeroExtend(AH);
+        AH := 0;
+        AL := (tempAL + (tempAH * ZeroExtend(DEST[7:0])))[7:0];
+FI;

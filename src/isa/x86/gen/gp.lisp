@@ -882,8 +882,7 @@
 
 (defx86 clwb.m8 "66 0F AE /6"
   ((dest :rm mem 8 :w :mem 8))
-  (:asm "CLWB m8") (:page "CLWB") (:opsize 32) (:cpuid :clwb)
-  (:unread "a statement: 1 . The Mod field of the ModR / M byte cannot have value 11B ."))
+  (:asm "CLWB m8") (:page "CLWB") (:opsize 32) (:cpuid :clwb))
 
 (defx86 cmc "F5"
   ()
@@ -2013,27 +2012,29 @@
 (defx86 crc32.r32.r/m8 "F2 0F 38 F0 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 8 :r :mem 8))
   (:asm "CRC32 r32, r/m8") (:page "CRC32") (:opsize 32)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 dest src 8) (byte 32 0) dest)))
 
 (defx86 crc32.r32.r/m16 "F2 0F 38 F1 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 16 :r :mem 16))
   (:asm "CRC32 r32, r/m16") (:page "CRC32") (:opsize 32)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 dest src 16) (byte 32 0) dest)))
 
 (defx86 crc32.r32.r/m32 "F2 0F 38 F1 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
   (:asm "CRC32 r32, r/m32") (:page "CRC32") (:opsize 32)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 dest src 32) (byte 32 0) dest)))
 
 (defx86 crc32.r64.r/m8 "F2 REX.W 0F 38 F0 /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 8 :r :mem 8))
   (:asm "CRC32 r64, r/m8") (:page "CRC32") (:opsize 64)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 (wrap 32 dest) src 8) (byte 32 0) dest))
+  (setq dest (dpb 0 (byte 32 32) dest)))
 
 (defx86 crc32.r64.r/m64 "F2 REX.W 0F 38 F1 /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
   (:asm "CRC32 r64, r/m64") (:page "CRC32") (:opsize 64)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-crc32 (wrap 32 dest) src 64) (byte 32 0) dest))
+  (setq dest (dpb 0 (byte 32 32) dest)))
 
 (defx86 rm "66 0F 2A /r"
   ()
@@ -2181,8 +2182,7 @@
 
 (defx86 endbr32 "F3 0F 1E FB"
   ()
-  (:asm "ENDBR32") (:page "ENDBR32") (:opsize 32) (:cpuid :cet-ibt)
-  (:unread "a condition in words: EndbranchEnabled ( CPL ) & ( IA32_EFER . LMA = 0 | ( IA32_EFER . LMA = 1 & CS . L = 0"))
+  (:asm "ENDBR32") (:page "ENDBR32") (:opsize 32) (:cpuid :cet-ibt))
 
 (defx86 endbr64 "F3 0F 1E FA"
   ()
@@ -2191,12 +2191,35 @@
 (defx86 enter.imm16.1 "C8 iw 01"
   ((dest :imm imm 16 :r :sext 64) (src :fixed one 8 :r))
   (:asm "ENTER imm16,1") (:page "ENTER") (:opsize 64)
-  (:unread "a statement: GOTO CONTINUE"))
+  (let ((allocsize 0) (frametemp 0))
+    (setq allocsize (wrap 16 dest))
+    (setq rsp (wrap 64 (- rsp 8)))
+    (set-mem 64 rsp rbp)
+    (setq frametemp rsp)
+    (setq rsp (wrap 64 (- rsp 8)))
+    (set-mem 64 rsp frametemp)
+    (setq rbp frametemp)
+    (setq rsp (wrap 64 (- rsp allocsize)))))
 
 (defx86 enter.imm16.imm8 "C8 iw ib"
   ((dest :imm imm 16 :r :sext 64) (src :imm imm 8 :r :sext 64))
   (:asm "ENTER imm16, imm8") (:page "ENTER") (:opsize 64)
-  (:unread "a statement: GOTO CONTINUE"))
+  (let ((allocsize 0) (nestinglevel 0) (frametemp 0) (i 0))
+    (setq allocsize (wrap 16 dest))
+    (setq nestinglevel (wrap 5 src))
+    (setq rsp (wrap 64 (- rsp 8)))
+    (set-mem 64 rsp rbp)
+    (setq frametemp rsp)
+    (when (> nestinglevel 0)
+      (when (> nestinglevel 1)
+        (loop for i from 1 to (- nestinglevel 1) do
+          (setq rbp (wrap 64 (- rbp 8)))
+          (setq rsp (wrap 64 (- rsp 8)))
+          (set-mem 64 rsp (mem 64 rbp))))
+      (setq rsp (wrap 64 (- rsp 8)))
+      (set-mem 64 rsp frametemp))
+    (setq rbp frametemp)
+    (setq rsp (wrap 64 (- rsp allocsize)))))
 
 (defx86 erets "F2 0F 01 CA"
   ()
@@ -6465,8 +6488,7 @@
 
 (defx86 serialize "NP 0F 01 E8"
   ()
-  (:asm "SERIALIZE") (:page "SERIALIZE") (:opsize 32) (:cpuid :serialize)
-  (:unread "a statement: Wait_On_Fetch_And_Execution_Of_Next_Instruction_Until"))
+  (:asm "SERIALIZE") (:page "SERIALIZE") (:opsize 32) (:cpuid :serialize))
 
 (defx86 seta.r/m8 "0F 97"
   ((dest :rm gpr 8 :w :mem 8))
@@ -7818,12 +7840,12 @@
 (defx86 xlatb "D7"
   ()
   (:asm "XLATB") (:page "XLAT/XLATB") (:opsize 32)
-  (:unread "a statement '=' (an assignment?)"))
+  (setq rax (dpb (mem 8 (+ rbx (wrap 8 rax))) (byte 8 0) rax)))
 
 (defx86 xlatb~2 "REX.W + D7"
   ()
   (:asm "XLATB") (:page "XLAT/XLATB") (:opsize 64)
-  (:unread "a statement '=' (an assignment?)"))
+  (setq rax (dpb (mem 8 (+ rbx (wrap 8 rax))) (byte 8 0) rax)))
 
 (defx86 xor.al.imm8 "34 ib"
   ((dest :fixed gpr 8 :rw :fixed 0) (src :imm imm 8 :r))
@@ -8078,7 +8100,6 @@
 
 (defx86 prefetchwt1.m8 "0F 0D /2"
   ((src :rm mem 8 :r :mem 8))
-  (:asm "PREFETCHWT1 m8") (:page "PREFETCHWT1") (:opsize 32) (:cpuid :prefetchwt1)
-  (:unread "a statement: PREFETCH ( mem , Level , State ) Prefetches a byte memory location pointed by ' mem ' into the cache level specified by ' Level '"))
+  (:asm "PREFETCHWT1 m8") (:page "PREFETCHWT1") (:opsize 32) (:cpuid :prefetchwt1))
 
-;;; 876 forms: 713 with semantics, 163 unread
+;;; 876 forms: 726 with semantics, 150 unread

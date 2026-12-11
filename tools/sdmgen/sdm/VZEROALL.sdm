@@ -1,0 +1,4 @@
+# VZEROALL—Zero XMM, YMM, and ZMM Registers -- override
+# Erratum: the SDM loops over an abstract simd_reg_file[][] array. Zero all 16 vector registers (xmm + ymmh).
+@operation
+ZERO_SIMD_REG_FILE();

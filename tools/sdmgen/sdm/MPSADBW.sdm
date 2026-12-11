@@ -1,0 +1,56 @@
+# MPSADBW—Compute Multiple Packed Sums of Absolute Difference -- override
+# Erratum: the SDM uses dynamic-offset bit slices SRC1[BLK1_OFFSET+7:BLK1_OFFSET] that depend on imm8.
+# Written cleanly using right shifts by the offset so the byte slices are constant-width [7:0].
+@operation
+MPSADBW (128-bit Legacy SSE Version)
+BLK2_OFFSET := imm8[1:0] * 32;
+BLK1_OFFSET := imm8[2] * 32;
+ORIG := DEST;
+FOR j := 0 TO 7
+    SUM := 0;
+    FOR k := 0 TO 3
+        A := ZeroExtend64((ORIG >> (BLK1_OFFSET + (j + k) * 8))[7:0]);
+        B := ZeroExtend64((SRC2 >> (BLK2_OFFSET + k * 8))[7:0]);
+        SUM := SUM + ABS(A - B);
+    ENDFOR;
+    DEST[j*16+15:j*16] := SUM[15:0];
+ENDFOR;
+
+VMPSADBW (VEX.128 Encoded Version)
+BLK2_OFFSET := imm8[1:0] * 32;
+BLK1_OFFSET := imm8[2] * 32;
+FOR j := 0 TO 7
+    SUM := 0;
+    FOR k := 0 TO 3
+        A := ZeroExtend64((SRC1 >> (BLK1_OFFSET + (j + k) * 8))[7:0]);
+        B := ZeroExtend64((SRC2 >> (BLK2_OFFSET + k * 8))[7:0]);
+        SUM := SUM + ABS(A - B);
+    ENDFOR;
+    DEST[j*16+15:j*16] := SUM[15:0];
+ENDFOR;
+DEST[MAXVL-1:128] := 0;
+
+VMPSADBW (VEX.256 Encoded Version)
+BLK2_OFFSET := imm8[1:0] * 32;
+BLK1_OFFSET := imm8[2] * 32;
+FOR j := 0 TO 7
+    SUM := 0;
+    FOR k := 0 TO 3
+        A := ZeroExtend64((SRC1 >> (BLK1_OFFSET + (j + k) * 8))[7:0]);
+        B := ZeroExtend64((SRC2 >> (BLK2_OFFSET + k * 8))[7:0]);
+        SUM := SUM + ABS(A - B);
+    ENDFOR;
+    DEST[j*16+15:j*16] := SUM[15:0];
+ENDFOR;
+BLK2_OFFSET2 := imm8[4:3] * 32 + 128;
+BLK1_OFFSET2 := imm8[5] * 32 + 128;
+FOR j := 0 TO 7
+    SUM := 0;
+    FOR k := 0 TO 3
+        A := ZeroExtend64((SRC1 >> (BLK1_OFFSET2 + (j + k) * 8))[7:0]);
+        B := ZeroExtend64((SRC2 >> (BLK2_OFFSET2 + k * 8))[7:0]);
+        SUM := SUM + ABS(A - B);
+    ENDFOR;
+    DEST[128+j*16+15:128+j*16] := SUM[15:0];
+ENDFOR;
+DEST[MAXVL-1:256] := 0;

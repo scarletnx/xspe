@@ -1,0 +1,41 @@
+# PHSUBSW—Packed Horizontal Subtract and Saturate -- override
+# Erratum: the 128-bit legacy SSE section uses xmm1/xmm2/m128 and hyphens in bit slices ([15-0]). Written cleanly.
+@operation
+PHSUBSW (With 128-bit Operands)
+DEST[15:0] := SaturateToSignedWord(DEST[15:0] - DEST[31:16]);
+DEST[31:16] := SaturateToSignedWord(DEST[47:32] - DEST[63:48]);
+DEST[47:32] := SaturateToSignedWord(DEST[79:64] - DEST[95:80]);
+DEST[63:48] := SaturateToSignedWord(DEST[111:96] - DEST[127:112]);
+DEST[79:64] := SaturateToSignedWord(SRC[15:0] - SRC[31:16]);
+DEST[95:80] := SaturateToSignedWord(SRC[47:32] - SRC[63:48]);
+DEST[111:96] := SaturateToSignedWord(SRC[79:64] - SRC[95:80]);
+DEST[127:112] := SaturateToSignedWord(SRC[111:96] - SRC[127:112]);
+
+VPHSUBSW (VEX.128 Encoded Version)
+DEST[15:0] := SaturateToSignedWord(SRC1[15:0] - SRC1[31:16]);
+DEST[31:16] := SaturateToSignedWord(SRC1[47:32] - SRC1[63:48]);
+DEST[47:32] := SaturateToSignedWord(SRC1[79:64] - SRC1[95:80]);
+DEST[63:48] := SaturateToSignedWord(SRC1[111:96] - SRC1[127:112]);
+DEST[79:64] := SaturateToSignedWord(SRC2[15:0] - SRC2[31:16]);
+DEST[95:80] := SaturateToSignedWord(SRC2[47:32] - SRC2[63:48]);
+DEST[111:96] := SaturateToSignedWord(SRC2[79:64] - SRC2[95:80]);
+DEST[127:112] := SaturateToSignedWord(SRC2[111:96] - SRC2[127:112]);
+DEST[MAXVL-1:128] := 0;
+
+VPHSUBSW (VEX.256 Encoded Version)
+DEST[15:0] := SaturateToSignedWord(SRC1[15:0] - SRC1[31:16]);
+DEST[31:16] := SaturateToSignedWord(SRC1[47:32] - SRC1[63:48]);
+DEST[47:32] := SaturateToSignedWord(SRC1[79:64] - SRC1[95:80]);
+DEST[63:48] := SaturateToSignedWord(SRC1[111:96] - SRC1[127:112]);
+DEST[79:64] := SaturateToSignedWord(SRC2[15:0] - SRC2[31:16]);
+DEST[95:80] := SaturateToSignedWord(SRC2[47:32] - SRC2[63:48]);
+DEST[111:96] := SaturateToSignedWord(SRC2[79:64] - SRC2[95:80]);
+DEST[127:112] := SaturateToSignedWord(SRC2[111:96] - SRC2[127:112]);
+DEST[143:128] := SaturateToSignedWord(SRC1[143:128] - SRC1[159:144]);
+DEST[159:144] := SaturateToSignedWord(SRC1[175:160] - SRC1[191:176]);
+DEST[175:160] := SaturateToSignedWord(SRC1[207:192] - SRC1[223:208]);
+DEST[191:176] := SaturateToSignedWord(SRC1[239:224] - SRC1[255:240]);
+DEST[207:192] := SaturateToSignedWord(SRC2[143:128] - SRC2[159:144]);
+DEST[223:208] := SaturateToSignedWord(SRC2[175:160] - SRC2[191:176]);
+DEST[239:224] := SaturateToSignedWord(SRC2[207:192] - SRC2[223:208]);
+DEST[255:240] := SaturateToSignedWord(SRC2[239:224] - SRC2[255:240]);

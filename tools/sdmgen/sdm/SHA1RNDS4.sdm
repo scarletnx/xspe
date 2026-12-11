@@ -1,0 +1,35 @@
+# SHA1RNDS4—Perform Four Rounds of SHA1 Operation -- override
+# Erratum: the SDM describes f() and K in prose and uses subscripted A_i variables and infix ROL.
+# Written cleanly by unrolling the four rounds with explicit f/K selection from imm8[1:0].
+@operation
+A := DEST[127:96];
+B := DEST[95:64];
+C := DEST[63:32];
+D := DEST[31:0];
+W0 := SRC2[127:96];
+W1 := SRC2[95:64];
+W2 := SRC2[63:32];
+W3 := SRC2[31:0];
+MODE := imm8[1:0];
+IF MODE = 0 THEN K := 5A827999H; ELSE IF MODE = 1 THEN K := 6ED9EBA1H; ELSE IF MODE = 2 THEN K := 8F1BBCDCH; ELSE K := CA62C1D6H; FI; FI; FI;
+
+IF MODE = 0 THEN F := (B AND C) OR ((NOT B) AND D); ELSE IF MODE = 2 THEN F := (B AND C) OR (B AND D) OR (C AND D); ELSE F := B XOR C XOR D; FI; FI;
+NA := (F + ROL32(A, 5) + W0 + K)[31:0];
+E := D; D := C; C := ROL32(B, 30); B := A; A := NA;
+
+IF MODE = 0 THEN F := (B AND C) OR ((NOT B) AND D); ELSE IF MODE = 2 THEN F := (B AND C) OR (B AND D) OR (C AND D); ELSE F := B XOR C XOR D; FI; FI;
+NA := (F + ROL32(A, 5) + W1 + E + K)[31:0];
+E := D; D := C; C := ROL32(B, 30); B := A; A := NA;
+
+IF MODE = 0 THEN F := (B AND C) OR ((NOT B) AND D); ELSE IF MODE = 2 THEN F := (B AND C) OR (B AND D) OR (C AND D); ELSE F := B XOR C XOR D; FI; FI;
+NA := (F + ROL32(A, 5) + W2 + E + K)[31:0];
+E := D; D := C; C := ROL32(B, 30); B := A; A := NA;
+
+IF MODE = 0 THEN F := (B AND C) OR ((NOT B) AND D); ELSE IF MODE = 2 THEN F := (B AND C) OR (B AND D) OR (C AND D); ELSE F := B XOR C XOR D; FI; FI;
+NA := (F + ROL32(A, 5) + W3 + E + K)[31:0];
+E := D; D := C; C := ROL32(B, 30); B := A; A := NA;
+
+DEST[127:96] := A;
+DEST[95:64] := B;
+DEST[63:32] := C;
+DEST[31:0] := D;

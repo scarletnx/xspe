@@ -1,0 +1,13 @@
+# VRCP14PS—Compute Approximate Reciprocals of Packed Float32 Values -- override
+# Erratum: the SDM writes '1.0/SRC[...]' (floating-point literal) instead of '1/SRC[...]'.
+@operation
+VRCP14PS (EVEX encoded versions)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+FOR j := 0 TO KL-1
+    i := j * 32;
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+31:i] := APPROXIMATE(1 / SRC[i+31:i]);
+        ELSE IF *zeroing-masking* THEN DEST[i+31:i] := 0; FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

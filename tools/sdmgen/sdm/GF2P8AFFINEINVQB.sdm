@@ -1,0 +1,46 @@
+# GF2P8AFFINEINVQB—Galois Field Affine Transformation Inverse -- override
+# Operation: call affine_inverse_byte (x86-gf2p8-affine-inv) cleanly with bit slices (the SDM uses nested .qword[j].byte[b]).
+@operation
+GF2P8AFFINEINVQB (128-bit Legacy SSE Version)
+ORIG := DEST;
+FOR j := 0 TO 1
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        DEST[i+7:i] := affine_inverse_byte(SRC2[q+63:q], ORIG[i+7:i], imm8);
+    ENDFOR;
+ENDFOR;
+
+VGF2P8AFFINEINVQB (VEX.128 Encoded Version)
+FOR j := 0 TO 1
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        DEST[i+7:i] := affine_inverse_byte(SRC2[q+63:q], SRC1[i+7:i], imm8);
+    ENDFOR;
+ENDFOR;
+DEST[MAXVL-1:128] := 0;
+
+VGF2P8AFFINEINVQB (VEX.256 Encoded Version)
+FOR j := 0 TO 3
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        DEST[i+7:i] := affine_inverse_byte(SRC2[q+63:q], SRC1[i+7:i], imm8);
+    ENDFOR;
+ENDFOR;
+DEST[MAXVL-1:256] := 0;
+
+VGF2P8AFFINEINVQB (EVEX Encoded Version)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    q := j * 64;
+    FOR b := 0 TO 7
+        i := q + b * 8;
+        IF k1[j*8+b] OR *no writemask*
+            THEN DEST[i+7:i] := affine_inverse_byte(SRC2[q+63:q], SRC1[i+7:i], imm8);
+            ELSE IF *zeroing-masking* THEN DEST[i+7:i] := 0; FI;
+        FI;
+    ENDFOR;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

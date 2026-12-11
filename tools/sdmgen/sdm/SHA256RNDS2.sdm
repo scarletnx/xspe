@@ -1,0 +1,39 @@
+# SHA256RNDS2—Perform Two Rounds of SHA256 Operation -- override
+# Erratum: the SDM calls Ch, Maj, Σ0, Σ1 without defining them inline and uses subscripted variables.
+# Written cleanly by unrolling the two rounds (DEST = xmm1 = C,D,G,H; SRC1 = xmm2/m128 = A,B,E,F; SRC2 = XMM0 = WK0,WK1).
+@operation
+A := SRC1[127:96];
+B := SRC1[95:64];
+C := DEST[127:96];
+D := DEST[95:64];
+E := SRC1[63:32];
+F := SRC1[31:0];
+G := DEST[63:32];
+H := DEST[31:0];
+WK0 := SRC2[31:0];
+WK1 := SRC2[63:32];
+
+CHV := (E AND F) XOR ((NOT E) AND G);
+MAJ := (A AND B) XOR (A AND C) XOR (B AND C);
+S1 := ROR32(E, 6) XOR ROR32(E, 11) XOR ROR32(E, 25);
+S0 := ROR32(A, 2) XOR ROR32(A, 13) XOR ROR32(A, 22);
+T1 := (CHV + S1 + WK0 + H)[31:0];
+NA := (T1 + MAJ + S0)[31:0];
+NE := (T1 + D)[31:0];
+H := G; G := F; F := E; E := NE;
+D := C; C := B; B := A; A := NA;
+
+CHV := (E AND F) XOR ((NOT E) AND G);
+MAJ := (A AND B) XOR (A AND C) XOR (B AND C);
+S1 := ROR32(E, 6) XOR ROR32(E, 11) XOR ROR32(E, 25);
+S0 := ROR32(A, 2) XOR ROR32(A, 13) XOR ROR32(A, 22);
+T1 := (CHV + S1 + WK1 + H)[31:0];
+NA := (T1 + MAJ + S0)[31:0];
+NE := (T1 + D)[31:0];
+H := G; G := F; F := E; E := NE;
+D := C; C := B; B := A; A := NA;
+
+DEST[127:96] := A;
+DEST[95:64] := B;
+DEST[63:32] := E;
+DEST[31:0] := F;

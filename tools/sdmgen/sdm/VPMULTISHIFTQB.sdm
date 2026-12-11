@@ -1,0 +1,18 @@
+# VPMULTISHIFTQB—Select Packed Unaligned Bytes From Quadword Sources -- override
+# Erratum: the SDM nests .qword[i].byte[j] and bit-by-bit rotation. Written cleanly with ROR64.
+@operation
+VPMULTISHIFTQB (EVEX encoded version)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR i := 0 TO KL-1
+    q := i * 64;
+    tcur := SRC2[q+63:q];
+    FOR j := 0 TO 7
+        b := q + j * 8;
+        ctrl := SRC1[b+5:b];
+        IF k1[i*8+j] OR *no writemask*
+            THEN DEST[b+7:b] := ROR64(tcur, ctrl)[7:0];
+            ELSE IF *zeroing-masking* THEN DEST[b+7:b] := 0; FI;
+        FI;
+    ENDFOR;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

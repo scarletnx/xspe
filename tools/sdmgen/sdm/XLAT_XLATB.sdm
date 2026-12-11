@@ -1,0 +1,7 @@
+# XLAT/XLATB—Table Look-up Translation -- override
+# Erratum: the SDM writes 'AL := (RBX + ZeroExtend(AL))' without an explicit memory load and uses '=' in ELSE.
+@operation
+IF AddressSize = 64
+    THEN AL := Load_8(RBX + ZeroExtend64(AL));
+    ELSE AL := Load_8(EBX + ZeroExtend(AL));
+FI;
