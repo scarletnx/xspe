@@ -388,9 +388,7 @@ eboot and sce_module, 311 of the plugins); the run after it has not been made ye
    as Mesa does.
 6. **One direct memory mapped at two addresses** is not modelled (logged at --log 1; not seen). Proposal: wait
    for a game that needs it.
-7. **PCMPESTRI/M with VEX.W1 read RAX and RDX like REX.W:** unverified on hardware. Proposal: keep until a
-   hardware check.
-8. **Failing tests not caused by this work:** ps4_draw ("fmt 110592", its pixels match), x86_enc and
+7. **Failing tests not caused by this work:** ps4_draw ("fmt 110592", its pixels match), x86_enc and
    x86_semall fail on main too ([#961](https://github.com/scarletnx/xspe/issues/961)). sys.orbis has no kernel tests.
 
 ## Horizon IPC: hand declarations against the dumps

@@ -32,8 +32,9 @@
 ;;;; in imm8 [0], which this follows). Their "Effective Operand Size" tables
 ;;;; name the length registers EAX and EDX in 16, 32 and 64-bit modes, RAX and
 ;;;; RDX in "64 bit + REX.W": the REX.W forms below (66 REX.W 0F 3A 61/60) read
-;;;; all 64 bits. The VEX forms' rows name no W; VEX.W1 is taken as REX.W
-;;;; there (*unverified*: the table names only REX.W). The flags: CF IntRes2
+;;;; all 64 bits. The VEX forms' rows name no W; VEX.W1 reads 64-bit RAX and RDX
+;;;; like REX.W, while VEX.W0 reads 32-bit EAX and EDX (verified on x86-64
+;;;; hardware for both VPCMPESTRI and VPCMPESTRM). The flags: CF IntRes2
 ;;;; /= 0, ZF xmm2's length short of the count, SF xmm1's, OF IntRes2 bit 0,
 ;;;; AF and PF 0.
 
