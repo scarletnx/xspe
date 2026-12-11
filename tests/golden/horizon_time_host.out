@@ -1,0 +1,32 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle time:u: 0
+time:u GetStandardUserSystemClock: 0 handles 18002
+time:u GetStandardSteadyClock: 0 handles 20003
+
+---- host mode clocks at launch
+ISteadyClock GetCurrentTimePoint: 0 0000D962 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+ok: steady clock matches CNTPCT_EL0 seconds
+ISystemClock GetCurrentTime: 0 6B1C4426 00000000
+ok: user clock matches host wall time
+ISystemClock GetSystemClockContext: 0 6B1B6AC4 00000000 00000000 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+ok: context offset is wall minus steady
+CalculateMonotonicSystemClockBaseTimePoint: 0 6B1B6AC4 00000000
+ok: monotonic base time point matches context offset
+
+---- shared memory agrees with CNTPCT_EL0 and file dates
+GetSharedMemoryNativeHandle: 0 handles 28004
+MapSharedMemory: 0
+ok: shared memory steady base is 0 ns
+ok: shared memory user context offset matches IPC
+ok: continuous adjustment time point matches CNTPCT_EL0 ns
+ok: libnx shm GetCurrentTime matches host wall time
+ok: file timestamp matches libnx shm GetCurrentTime
+
+---- 15 s later
+ISteadyClock GetCurrentTimePoint, 15 s on: 0 0000D971 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+ok: steady clock advances by 15 s
+ISystemClock GetCurrentTime, 15 s on: 0 6B1C4435 00000000
+ok: IPC user clock advances by 15 s
+ok: libnx shm GetCurrentTime advances by 15 s
+requests with no body here: 0, to undeclared commands: 0
+[exit 0]

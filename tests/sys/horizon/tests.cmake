@@ -340,6 +340,9 @@ foreach(svc time acc am hid bsd ldn mii misc spl audio audout net pl nifm dns ld
     xspe_eval_test(horizon_${svc} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
         ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/${svc}svc.lisp)
 endforeach()
+# time:u in host mode (tests/sched/hostmode.lisp): steady clock and shared memory agree with CNTPCT_EL0
+xspe_eval_test(horizon_time_host ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_A64_EL0}
+    ${hz_area_svc} ${hz_kernel_ipc} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/timehost.lisp)
 # nifm online: a build with net-host (tests/lib/netbld.lisp, right after core) on `--net host', with an interface
 # that the test gives in place of the host's
 xspe_eval_test(horizon_nifm_host ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/netbld.lisp ${XSPE_LIB} ${XSPE_A64_EL0}

@@ -18,9 +18,12 @@
 ;;;; clocks and its time zone service are read-only too (each object keeps
 ;;;; the name of the service it came from, *OBJ-NAME*).
 ;;;;
-;;;;   * The steady clock counts the virtual clock's seconds (src/sched)
-;;;;     from 0 at the boot, with a source id of its own (fixed: the
-;;;;     console makes a new one when its RTC resets).
+;;;;   * The steady clock counts the system counter's seconds (the host's
+;;;;     monotonic counter on host threads, the virtual clock from 0 at
+;;;;     boot in a deterministic run), with a source id of its own (fixed:
+;;;;     the console makes a new one when its RTC resets). Because shared
+;;;;     memory carries steady base 0 and libnx adds armTicksToNs(CNTPCT_EL0),
+;;;;     IPC and shared memory agree in both modes.
 ;;;;   * Every system clock (the user's, the network's, the local and the
 ;;;;     ephemeral network one) has one context, taken at the boot on the
 ;;;;     steady clock: the time then is the host's (the Unix epoch's
@@ -78,17 +81,37 @@
 
 ;;; ---- the clocks ----------------------------------------------------------------------------------
 
+(declaim (notinline time-counter-ticks time-host-usec)) ; a test gives its own host clock (timehost.lisp)
+
+(defun time-counter-ticks ()
+  "the host's A64 system counter ticks"
+  (host-a64-counter +a64-cntfrq+))
+
+(defun time-host-usec ()
+  "the host's wall clock, microseconds since the Unix epoch"
+  (host-time-usec 1))
+
 (defun time-uptime-ns ()
-  (* (clock-now) 1000))
+  "the system counter in nanoseconds (what armTicksToNs(CNTPCT_EL0) computes):
+   the host's monotonic counter on host threads, the virtual clock in a deterministic run"
+  (if (sched-host-mode-p)
+      (let* ((ticks (time-counter-ticks))
+             (secs (floor ticks +a64-cntfrq+))
+             (rem (mod ticks +a64-cntfrq+)))
+        (declare (type (unsigned-byte 64) ticks secs rem))
+        (+ (* secs +time-ns+) (floor (* rem +time-ns+) +a64-cntfrq+)))
+      (* (clock-now) 1000)))
 
 (defun time-steady ()
-  "the steady clock's value: whole seconds"
-  (floor (clock-now) 1000000))
+  "the steady clock's value: whole seconds of the system counter"
+  (if (sched-host-mode-p)
+      (floor (time-counter-ticks) +a64-cntfrq+)
+      (floor (clock-now) 1000000)))
 
 (defun time-wall-seconds ()
   "the posix time now: the host's, or the deterministic epoch and the virtual clock"
   (if (sched-host-mode-p)
-      (floor (host-time-usec 1) 1000000)
+      (floor (time-host-usec) 1000000)
       (+ +time-deterministic-epoch+ (time-steady))))
 
 (defun time-guest-date (host-date)
@@ -98,7 +121,7 @@
   (declare (type (unsigned-byte 64) host-date))
   (if (sched-host-mode-p)
       host-date
-      (let* ((host (floor (host-time-usec 1) 1000000))
+      (let* ((host (floor (time-host-usec) 1000000))
              (age (if (> host host-date) (- host host-date) 0))
              (now (time-wall-seconds)))
         (declare (type (unsigned-byte 64) host age now))
@@ -577,12 +600,12 @@
   :outs ((time-point "nn::time::SteadyClockTimePoint"))
   (time-put-point time-point 0) rc-ok)
 
-;; the context's time when the steady clock started counting
+;; the context's time when the steady clock started counting (uptime 0)
 (defipc-command "nn::timesrv::detail::service::IStaticService" 300 "CalculateMonotonicSystemClockBaseTimePoint"
   :args ((context "nn::time::SystemClockContext"))
   :outs ((time i64))
   (if (time-source-at-p (+ context 16))
-      (progn (setq time (- (+ (sext 64 (wr64 context)) (time-steady)) (floor (clock-now) 1000000))) rc-ok)
+      (progn (setq time (sext 64 (wr64 context))) rc-ok)
       rc-time-offset-invalid))
 
 (defipc-command "nn::timesrv::detail::service::IStaticService" 400 "GetClockSnapshot"
