@@ -175,7 +175,10 @@
   (declare (type m68k cpu) (type (unsigned-byte 32) pc sp))
   (setf (m68k-pc cpu) pc (m68k-npc cpu) pc (m68k-sr cpu) #x2700 (m68k-exc cpu) 0
         (m68k-stop cpu) 0 (m68k-refused cpu) 0 (m68k-irq cpu) 0 (m68k-irqlast cpu) 0
-        (m68k-vbr cpu) 0 (m68k-isp cpu) sp (m68k-msp cpu) sp)
+        (m68k-vbr cpu) 0 (m68k-isp cpu) sp (m68k-msp cpu) sp
+        (m68k-tc cpu) 0 (m68k-tt0 cpu) 0 (m68k-tt1 cpu) 0 (m68k-mmusr cpu) 0
+        (m68k-pcsr cpu) 0 (m68k-cal cpu) 0 (m68k-val cpu) 0 (m68k-scc cpu) 0
+        (m68k-ac cpu) 0 (m68k-pstate cpu) 0)
   (setf (aref (m68k-a cpu) 7) sp)
   cpu)
 
@@ -184,7 +187,10 @@
 ;; vector 1 (supervisor program space); the FPU null, FPCR FPSR FPIAR 0,
 ;; FP0-FP7 NaNs (fpu.lisp: the same as FRESTORE of a null frame)
 (defm68kfn reset ()
-  (setf (m68k-exc cpu) 0 (m68k-stop cpu) 0 (m68k-refused cpu) 0)
+  (setf (m68k-exc cpu) 0 (m68k-stop cpu) 0 (m68k-refused cpu) 0
+        (m68k-tc cpu) 0 (m68k-tt0 cpu) 0 (m68k-tt1 cpu) 0 (m68k-mmusr cpu) 0
+        (m68k-pcsr cpu) 0 (m68k-cal cpu) 0 (m68k-val cpu) 0 (m68k-scc cpu) 0
+        (m68k-ac cpu) 0 (m68k-pstate cpu) 0)
   (fp-reset)
   (set-reg sr #x2700)
   (set-reg vbr 0)

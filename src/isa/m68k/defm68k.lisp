@@ -100,13 +100,18 @@
       (dolist (r (third e)) (setq m7 (logior m7 (ash 1 r))))
       (values mm m7)))
 
-  (defun m68k-ea-checks (args)
+  (defun m68k-ea-checks (args &optional enc)
     "the test that every general operand of ARGS has a mode it allows"
     (let ((tests (mapcar (lambda (op)
                            (destructuring-bind (c p) op
                              (multiple-value-bind (mm m7) (ea-mode-masks c)
-                               (let ((m (if (char= p #\d) 'dm 'em))
-                                     (r (if (char= p #\d) 'dr 'er)))
+                               (let* ((dest (char= p #\d))
+                                      (m (cond (dest 'dm)
+                                               ((or (null enc) (search "em:" enc)) 'em)
+                                               (t '(bit-field (m68k-ir cpu) 3 3))))
+                                      (r (cond (dest 'dr)
+                                               ((or (null enc) (search "er:" enc)) 'er)
+                                               (t '(bit-field (m68k-ir cpu) 0 3)))))
                                  `(if (< ,m 7) (logbitp ,m ,mm) (logbitp ,r ,m7))))))
                          (m68k-ea-operands args))))
       (cond ((null tests) t) ((null (cdr tests)) (car tests)) (t `(and ,@tests)))))
@@ -137,7 +142,7 @@
        ,@(loop for m in (m68k-models)
                for e = (m68k-encoding-entry name m)
                when (and e (or (null only) (member m only)))
-                 collect (let ((check (m68k-ea-checks (fourth e))))
+                 collect (let ((check (m68k-ea-checks (fourth e) (second e))))
                            `(definsn ,(m68k-model-isa m) ,name ,(second e) ,@opts
                               (block m68k-sem
                                 ,@(when (= (fifth e) 2)

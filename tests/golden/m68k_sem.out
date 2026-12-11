@@ -1320,5 +1320,70 @@ m68010   move.w (#x01003000),d0               00005A5A
 m68ec020 move.w (#x01003000),d0               00005A5A
 cpu32    move.w (#x01003000),d0               00005A5A
 m68020   move.w (#x01003000),d0               00000000
-1322 checks, 0 wrong
+m68ec060 pulse: pc                            00001002
+m68ec060 pulse: d0 unchanged                  12345678
+m68ec060 halt: stop 2                         00000002
+m68ec060 halt: pc                             00001002
+m68ec060 halt user: vector 8                  00002020
+m68lc060 pulse: pc                            00001002
+m68lc060 pulse: d0 unchanged                  12345678
+m68lc060 halt: stop 2                         00000002
+m68lc060 halt: pc                             00001002
+m68lc060 halt user: vector 8                  00002020
+m68060   pulse: pc                            00001002
+m68060   pulse: d0 unchanged                  12345678
+m68060   halt: stop 2                         00000002
+m68060   halt: pc                             00001002
+m68060   halt user: vector 8                  00002020
+cpu32    bgnd: vector 4                       00002010
+cpu32    tbls.b 10..20 @80                    1234560F
+cpu32    tbls.b pos ccr X                     00000010
+cpu32    tbls.b 10..9 @80                     00000009
+cpu32    tbls.b 10..9 @7F                     0000000A
+cpu32    tbls.b -20..-10 @80                  000000F1
+cpu32    tbls.b neg ccr N                     00000008
+cpu32    tblu.w 8000..9000 @40                ABCD8400
+cpu32    tblu.w ccr N                         00000008
+cpu32    tbls.w (a0) idx 2                    00000096
+cpu32    tblsn.b -10..-6 @40                  FFFFF700
+cpu32    tblsn.b ccr N                        00000008
+cpu32    tblun.b 80..82 @80                   00008100
+cpu32    tblun.b ccr 0                        00000000
+cpu32    tblsn.l ovf V                        00000002
+cpu32    tblsn.l max ok                       7FFFFF00
+cpu32    tblsn.l ok V=0                       00000000
+cpu32    tblun.l ovf V                        00000002
+cpu32    tblun.l max ok                       FFFFFF00
+cpu32    tblun.l ok V=0                       00000000
+m68ec020 callm t0: pc                         00002502
+m68ec020 callm t0: a5                         00004400
+m68ec020 callm t0: sp                         00007FEC
+m68ec020 callm t0: saved pc                   00001004
+m68ec020 callm t0: saved a5                   11223344
+m68ec020 rtm t0: pc                           00001004
+m68ec020 rtm t0: a5 restored                  11223344
+m68ec020 rtm t0: ccr restored                 00000005
+m68ec020 rtm t0: sp popped                    00008008
+m68ec020 callm bad type: vector 14            00002038
+m68ec020 callm bad opt: vector 14             00002038
+m68020   callm t0: pc                         00002502
+m68020   callm t0: a5                         00004400
+m68020   callm t0: sp                         00007FEC
+m68020   callm t0: saved pc                   00001004
+m68020   callm t0: saved a5                   11223344
+m68020   rtm t0: pc                           00001004
+m68020   rtm t0: a5 restored                  11223344
+m68020   rtm t0: ccr restored                 00000005
+m68020   rtm t0: sp popped                    00008008
+m68020   callm bad type: vector 14            00002038
+m68020   callm bad opt: vector 14             00002038
+m68020   callm t1: cal                        00000020
+m68020   callm t1: val                        00000060
+m68020   callm t1: new sp                     00008FE4
+m68020   callm t1: arg copied                 DEADBEEF
+m68020   rtm t1: cal restored                 00000060
+m68020   rtm t1: caller sp+4                  00008004
+m68020   rtm t1: a5 restored                  AABBCCDD
+m68000   undescribed encodings (all 15 models) 00000000
+1387 checks, 0 wrong
 [exit 0]

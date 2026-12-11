@@ -15,6 +15,7 @@
     #:m68k-stop #:m68k-irq #:m68k-ivec #:m68k-ppc #:m68k-irqlast #:m68k-resets #:m68k-refused
     #:m68k-fp #:m68k-fpcr #:m68k-fpsr #:m68k-fpiar
     #:m68k-tc #:m68k-crp #:m68k-srp #:m68k-drp #:m68k-tt0 #:m68k-tt1 #:m68k-mmusr
+    #:m68k-pcsr #:m68k-cal #:m68k-val #:m68k-scc #:m68k-ac #:m68k-bad #:m68k-bac #:m68k-pstate
     #:m68k-urp #:m68k-itt0 #:m68k-itt1 #:m68k-dtt0 #:m68k-dtt1 #:m68k-pcr #:m68k-buscr
     ;; the encodings (defm68k.lisp, gen/opcodes.lisp)
     #:defm68kenc #:defm68k #:m68k-encoding #:m68k-encodings

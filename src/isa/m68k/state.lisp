@@ -91,6 +91,16 @@
   (tt0 0 :type (unsigned-byte 32))
   (tt1 0 :type (unsigned-byte 32))
   (mmusr 0 :type (unsigned-byte 32))
+  (pcsr 0 :type (unsigned-byte 16))        ; 68851: PMMU cache status (read-only)
+  (cal 0 :type (unsigned-byte 8))          ; 68851: current access level (bits 7-5)
+  (val 0 :type (unsigned-byte 8))          ; 68851: validate access level (bits 7-5)
+  (scc 0 :type (unsigned-byte 8))          ; 68851: stack change control
+  (ac 0 :type (unsigned-byte 16))          ; 68851: access control (MC 7, ALC 5-4, MDS 1-0)
+  (bad (make-array 8 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (8)))
+  (bac (make-array 8 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (8)))
+  (pstate 0 :type (unsigned-byte 2))       ; 68851 PSAVE/PRESTORE: 0 null, 1 idle
   (urp 0 :type (unsigned-byte 32))
   (itt0 0 :type (unsigned-byte 32))
   (itt1 0 :type (unsigned-byte 32))

@@ -50,22 +50,21 @@ described yet. Then `m68k-refused` names it (`+refused-...+`, state.lisp).
 
 ## Not described yet (refused, named)
 
-- CALLM/RTM (68020), BGND (CPU32), HALT (68060), TBL* (CPU32).
+All 1309 instruction encodings across the 15 models have semantics. Remaining
+runtime refusals (`m68k-refused`):
+
 - The FPU (fpu.lisp): packed decimal, the transcendental operations
   (FSIN, FETOX ...), FMOVECR's undocumented offsets (`+refused-fpu+`); an
   enabled FP exception (`+refused-fp-trap+`); on the 68040 and 68060 an
   unsupported data type and an overflow or underflow
   (`+refused-fp-unsupp+`); FRESTORE of a busy frame (`+refused-fp-busy+`).
-- The 68851's and 68030's MMU (translation enabled, PMOVE, PTEST, PFLUSH,
-  PLOAD). The 68040's and 68060's MMU is described (mmu.lisp) without its
-  address translation cache, and an access that crosses a page is
-  translated by its first address.
 - Trace on change of flow (T0), and a fault while a frame is pushed (except
   the double bus fault, which halts).
 
-Other gaps are named in the file headers: the caches are not modelled
-(sys.lisp), and the 68000 stacks an approximate PC for a bus or address
-error (exc.lisp).
+Other gaps are named in the file headers: the caches and MMU ATCs are not
+modelled (sys.lisp, mmu.lisp), an access that crosses a page is translated by
+its first address (mmu.lisp), and the 68000 stacks an approximate PC for a bus
+or address error (exc.lisp).
 
 ## As a host
 

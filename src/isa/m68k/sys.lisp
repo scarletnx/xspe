@@ -1,4 +1,4 @@
-;;;; sys.lisp - the 680x0 system instructions: MOVEC MOVES, CAS CAS2, MOVE16, the cache instructions; the CPU32's TBL refused.
+;;;; sys.lisp - the 680x0 system instructions: MOVEC MOVES, CAS CAS2, MOVE16, the cache instructions, CPU32 TBL*.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; [M68000PM] chapter 4 and 6, [MC68040UM] 9, [MC68060UM] 4.
@@ -173,14 +173,66 @@
 
 ;;; ---- TBL (CPU32) -------------------------------------------------------------------
 ;;;
-;;; TBLS TBLSN TBLU TBLUN: a table lookup and linear interpolation, with
-;;; the CPU32's rounding; not described yet (its rounding and condition
-;;; codes need [CPU32RM] "TBLS"): refused.
+;;; TBLS TBLSN TBLU TBLUN [CPU32RM] "TBLS, TBLSN", "TBLU, TBLUN":
+;;; linear table lookup and interpolation between two SZ-bit entries E1, E2
+;;; using the 8-bit unsigned fraction in Dx[7:0] (table form <ea>,Dx also
+;;; uses Dx[15:8] as the unsigned table index; register form Dym:Dyn,Dx
+;;; takes E1 from Dym and E2 from Dyn).
+;;;
+;;; Rounded (TBLS, TBLU): E1 + round((E2 - E1) * frac / 256) where the
+;;; CPU32 rounding table adjusts by -1 for fraction <= -1/2, 0 for
+;;; -1/2 < fraction < +1/2, and +1 for fraction >= +1/2; writes SZ bits to
+;;; Dx (upper bits preserved for .B and .W); X unchanged, N/Z from result,
+;;; V=0, C=0.
+;;;
+;;; Unrounded (TBLSN, TBLUN): E1 * 256 + (E2 - E1) * frac, written as a
+;;; 32-bit value to Dx (8-bit fraction in Dx[7:0], integer in Dx[31:8],
+;;; sign-extended for TBLSN .B/.W and zero-extended for TBLUN .B/.W);
+;;; X unchanged, N/Z from 32-bit result, C=0, V=1 on .L when the result
+;;; overflows 32 bits (signed [-2^23, 2^23-1] / unsigned [0, 2^24-1]).
 
-(defmacro def-tbl-refused ()
+(defmacro tbl-compute (sz signed rounded e1-form e2-form)
+  (let ((x1 (if signed `(sext ,sz ,e1-form) e1-form))
+        (x2 (if signed `(sext ,sz ,e2-form) e2-form)))
+    (if rounded
+        `(let* ((e1 ,x1) (e2 ,x2)
+                (frac (bit-field (reg d d1) 0 8))
+                (delta (* (- e2 e1) frac))
+                (adj (if (>= delta 0)
+                         (ash (+ delta 128) -8)
+                         (- (ash (+ (- delta) 128) -8))))
+                (res (wrap ,sz (+ e1 adj))))
+           (set-dn ,sz d1 res)
+           (ccr-logic ,sz res))
+        `(let* ((e1 ,x1) (e2 ,x2)
+                (frac (bit-field (reg d d1) 0 8))
+                (raw (+ (ash e1 8) (* (- e2 e1) frac)))
+                (lo (wrap 32 raw)))
+           (set-reg d d1 lo)
+           (set-reg-fields sr n (bit-at lo 31) z (b2i (= lo 0))
+                           v ,(if (= sz 32)
+                                  `(b2i (/= raw ,(if signed '(sext 32 lo) 'lo)))
+                                  0)
+                           c 0)))))
+
+(defmacro def-tbl ()
   `(progn
-     ,@(loop for mn in '("tbls" "tblsn" "tblu" "tblun")
-             append (loop for s in '("b" "w" "l")
-                          append (list `(defm68k ,(m68k-name "~A~A.ea.d" mn s) (:doc "refused") (refuse +refused-tbl+))
-                                       `(defm68k ,(m68k-name "~A~A.d.d.d" mn s) (:doc "refused") (refuse +refused-tbl+)))))))
-(def-tbl-refused)
+     ,@(loop for (mn signed rounded) in '(("tbls" t t) ("tblsn" t nil) ("tblu" nil t) ("tblun" nil nil))
+             append (loop for (s sz bytes) in '(("b" 8 1) ("w" 16 2) ("l" 32 4))
+                          append (list
+                                  `(defm68k ,(m68k-name "~A~A.ea.d" mn s)
+                                     (:doc ,(format nil "~:@(~A.~A~) <ea>,Dx (CPU32)" mn s))
+                                     (with-ea (loc ea ,bytes)
+                                       (let* ((base (ea-address loc))
+                                              (idx (bit-field (reg d d1) 8 8))
+                                              (a1 (wrap 32 (+ base (* idx ,bytes))))
+                                              (a2 (wrap 32 (+ a1 ,bytes)))
+                                              (v1 (rd ,sz a1))
+                                              (v2 (rd ,sz a2)))
+                                         (tbl-compute ,sz ,signed ,rounded v1 v2))))
+                                  `(defm68k ,(m68k-name "~A~A.d.d.d" mn s)
+                                     (:doc ,(format nil "~:@(~A.~A~) Dym:Dyn,Dx (CPU32)" mn s))
+                                     (let ((v1 (wrap ,sz (reg d dy)))
+                                           (v2 (wrap ,sz (reg d d3))))
+                                       (tbl-compute ,sz ,signed ,rounded v1 v2))))))))
+(def-tbl)

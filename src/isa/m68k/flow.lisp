@@ -99,6 +99,8 @@
     (branch-to to)))
 
 (defm68k nop (:doc "NOP") nil)
+;; PULSE (68060): asserts PST=$4 for one clock cycle; no programming-model state change
+(defm68k pulse (:doc "PULSE (68060)") nil)
 (defm68k illegal (:doc "ILLEGAL: vector 4") (raise :illegal))
 
 ;; BKPT #n (68010 and later): a breakpoint acknowledge cycle; a system
@@ -135,23 +137,115 @@
       (ccr-logic 8 v)
       (loc-write 8 loc (logior v #x80)))))
 
-;;; Instructions that are not described yet: refused (state.lisp,
-;;; :not-described), the reason in m68k-refused.
+;;; ---- CALLM / RTM (68020), BGND (CPU32), HALT (68060) ------------------------------
 
-;; CALLM/RTM (68020 only): module calls through a module descriptor, its
-;; access levels the 68851's; not described yet
-(defm68k callm.i.ea (:doc "CALLM #<data>,<ea> (68020): refused")
-  (refuse +refused-callm+))
-(defm68k rtm.r (:doc "RTM Rn (68020): refused")
-  (refuse +refused-callm+))
+;; CALLM #<data>,<ea> (68020) [MC68020UM] 9, [M68000PM] "CALLM":
+;; reads the module descriptor at <ea> (header: OPT 31-29, TYPE 28-24,
+;; ACCESS LEVEL 23-16; +4 entry word pointer; +8 module data pointer;
+;; +12 module stack pointer for TYPE $01 stack switches), pushes a module
+;; stack frame (20 bytes, or 24 bytes with caller SP on a privilege-level
+;; stack switch), loads the module data pointer into the register named
+;; by the entry word (bit 15 D/A, 14-12 reg), and jumps to entry + 2.
+(defm68k callm.i.ea (:doc "CALLM #<data>,<ea> (68020)")
+  (let ((argcnt (wrap 8 (next-word))))
+    (with-ea (loc ea 4)
+      (let* ((desc (ea-address loc))
+             (hdr (rd 32 desc))
+             (opt (bit-field hdr 29 3))
+             (typ (bit-field hdr 24 5))
+             (al (logand (bit-field hdr 16 8) #xE0)))
+        (if (or (and (/= opt 0) (/= opt 4))
+                (and (/= typ 0) (/= typ 1)))
+            (raise :format-error)
+            (let ((cur-al (logand (m68k-cal cpu) #xE0))
+                  (has-851 (prop-case :mmu (:68851 t) (t nil))))
+              (if (and (= typ 1)
+                       (or (not has-851) (= (bit-at (m68k-ac cpu) 7) 0) (> al cur-al)))
+                  (raise :format-error)
+                  (let* ((entry-ptr (rd 32 (wrap 32 (+ desc 4))))
+                         (data-ptr (rd 32 (wrap 32 (+ desc 8))))
+                         (entry-word (rd 16 entry-ptr))
+                         (da (bit-at entry-word 15))
+                         (rn (bit-field entry-word 12 3))
+                         (old-dp (if (= da 1) (reg a rn) (reg d rn)))
+                         (old-sp (reg a 7))
+                         (saved-ccr (logand (reg sr) #x1F))
+                         (saved-pc (link-address))
+                         (switch (and (= typ 1) (< al cur-al))))
+                    (if switch
+                        (let ((new-sp (rd 32 (wrap 32 (+ desc 12)))))
+                          ;; OPT=100: copy argument bytes onto the new module stack above the frame
+                          (when (= opt 4)
+                            (setq new-sp (wrap 32 (- new-sp argcnt)))
+                            (let ((i 0))
+                              (declare (type (unsigned-byte 32) i))
+                              (loop while (< i argcnt)
+                                    do (wr 8 (wrap 32 (+ new-sp i)) (rd 8 (wrap 32 (+ old-sp i))))
+                                       (setq i (+ i 1)))))
+                          (let ((sp (wrap 32 (- new-sp 24))))
+                            (wr 16 sp (logior (ash opt 13) (ash typ 8) cur-al))
+                            (wr 16 (wrap 32 (+ sp 2)) saved-ccr)
+                            (wr 16 (wrap 32 (+ sp 4)) argcnt)
+                            (wr 16 (wrap 32 (+ sp 6)) 0)
+                            (wr 32 (wrap 32 (+ sp 8)) desc)
+                            (wr 32 (wrap 32 (+ sp 12)) saved-pc)
+                            (wr 32 (wrap 32 (+ sp 16)) old-dp)
+                            (wr 32 (wrap 32 (+ sp 20)) old-sp)
+                            (set-reg a 7 sp)
+                            (setf (m68k-val cpu) cur-al (m68k-cal cpu) al)))
+                        (let ((sp (wrap 32 (- old-sp 20))))
+                          (wr 16 sp (logior (ash opt 13) (ash typ 8) (if (= typ 1) cur-al 0)))
+                          (wr 16 (wrap 32 (+ sp 2)) saved-ccr)
+                          (wr 16 (wrap 32 (+ sp 4)) argcnt)
+                          (wr 16 (wrap 32 (+ sp 6)) 0)
+                          (wr 32 (wrap 32 (+ sp 8)) desc)
+                          (wr 32 (wrap 32 (+ sp 12)) saved-pc)
+                          (wr 32 (wrap 32 (+ sp 16)) old-dp)
+                          (set-reg a 7 sp)))
+                    (if (= da 1) (set-reg a rn data-ptr) (set-reg d rn data-ptr))
+                    (branch-to (wrap 32 (+ entry-ptr 2)))))))))))
 
-;; BGND (CPU32): background debug mode when it is enabled, else an
-;; illegal instruction; the debug port that enables it is the machine's
-;; and is not described: refused
-(defm68k bgnd (:doc "BGND (CPU32): refused")
-  (refuse +refused-bdm+))
+;; RTM Rn (68020) [MC68020UM] 9, [M68000PM] "RTM":
+;; validates and pops the module stack frame, restores CCR, PC, Rn (the
+;; saved module data pointer), and caller stack + argument count bytes.
+(defm68k rtm.r (:doc "RTM Rn (68020)")
+  (let* ((sp (reg a 7))
+         (w0 (rd 16 sp))
+         (w1 (rd 16 (wrap 32 (+ sp 2))))
+         (w2 (rd 16 (wrap 32 (+ sp 4))))
+         (opt (bit-field w0 13 3))
+         (typ (bit-field w0 8 5))
+         (saved-al (logand (bit-field w0 0 8) #xE0))
+         (saved-ccr (logand w1 #x1F))
+         (argcnt (bit-field w2 0 8)))
+    (if (or (and (/= opt 0) (/= opt 4))
+            (and (/= typ 0) (/= typ 1)))
+        (raise :format-error)
+        (let ((cur-al (logand (m68k-cal cpu) #xE0))
+              (has-851 (prop-case :mmu (:68851 t) (t nil))))
+          (if (and (= typ 1) (or (not has-851) (< saved-al cur-al)))
+              (raise :format-error)
+              (let* ((saved-pc (rd 32 (wrap 32 (+ sp 12))))
+                     (saved-dp (rd 32 (wrap 32 (+ sp 16))))
+                     (new-sp (if (and (= typ 1) (> saved-al cur-al))
+                                 (let ((caller-sp (rd 32 (wrap 32 (+ sp 20)))))
+                                   (setf (m68k-cal cpu) saved-al)
+                                   (wrap 32 (+ caller-sp argcnt)))
+                                 (wrap 32 (+ sp 20 argcnt)))))
+                (set-reg a 7 new-sp)
+                (if (= (bit-at ry 3) 1)
+                    (set-reg a (wrap 3 ry) saved-dp)
+                    (set-reg d (wrap 3 ry) saved-dp))
+                (set-reg sr (logior (logand (reg sr) #xFF00) saved-ccr))
+                (branch-to saved-pc)))))))
 
-;; HALT (68060): the halted state, which the debug pipe control mode and
-;; the PCR decide; not described yet
-(defm68k halt (:doc "HALT (68060, privileged): refused")
-  (supervisor-only (refuse +refused-halt+)))
+;; BGND (CPU32): enters background debug mode when BDM is enabled at reset,
+;; else raises an illegal instruction exception (vector 4) [CPU32RM] "BGND";
+;; no external BDM probe is modelled (same convention as BKPT above).
+(defm68k bgnd (:doc "BGND (CPU32): illegal instruction when BDM is disabled")
+  (raise :illegal))
+
+;; HALT (68060, privileged): synchronizes the pipeline and enters the halted
+;; state [MC68060UM] "HALT" (stop 2; registers and next PC preserved).
+(defm68k halt (:doc "HALT (68060, privileged)")
+  (supervisor-only (setf (m68k-stop cpu) 2)))

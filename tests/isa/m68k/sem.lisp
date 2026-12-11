@@ -255,4 +255,135 @@
       :check (lambda (c) (want m "move.w (#x01003000),d0" (dreg c 0)
                                (if (eq m :m68020) (mem-read 16 #x01003000) #x5A5A)))))
 
+;;; ---- 68060 PULSE and HALT ---------------------------------------------------------
+
+(dolist (m '(:m68ec060 :m68lc060 :m68060))
+  ;; PULSE: unprivileged no-op
+  (t1 m '(#x4ACC) "pulse" :sr 0 :d '((0 . #x12345678)) :a '((7 . #x7000))
+      :check (lambda (c)
+               (want m "pulse: pc" (m68k-pc c) #x1002)
+               (want m "pulse: d0 unchanged" (dreg c 0) #x12345678)))
+  ;; HALT: privileged; enters halted state (stop 2) in supervisor mode
+  (t1 m '(#x4AC8) nil
+      :check (lambda (c)
+               (want m "halt: stop 2" (m68k-stop c) 2)
+               (want m "halt: pc" (m68k-pc c) #x1002)))
+  (t1 m '(#x4AC8) nil :sr 0 :a '((7 . #x7000))
+      :check (lambda (c) (want m "halt user: vector 8" (m68k-pc c) (handler 8)))))
+
+;;; ---- CPU32 BGND and TBLS/TBLSN/TBLU/TBLUN -----------------------------------------
+
+;; BGND: illegal instruction (vector 4) when BDM is disabled
+(t1 :cpu32 '(#x4AFA) nil
+    :check (lambda (c) (want :cpu32 "bgnd: vector 4" (m68k-pc c) (handler 4))))
+
+;; TBLS.B D1:D2,D0: positive slope, half-way round up (10 -> 20, frac #x80 -> 15; upper bits kept, X kept)
+(t1 :cpu32 '(#xF801 #x0802) "tbls.b pos" :d '((0 . #x12345680) (1 . 10) (2 . 20)) :ccr #x10
+    :check (lambda (c)
+             (want :cpu32 "tbls.b 10..20 @80" (dreg c 0) #x1234560F)
+             (want :cpu32 "tbls.b pos ccr X" (ccr c) #x10)))
+;; TBLS.B D1:D2,D0: negative slope tie (-1/2 -> adjustment -1: 10 -> 9 @#x80 -> 9; @#x7F -> 10)
+(t1 :cpu32 '(#xF801 #x0802) "tbls.b neg tie" :d '((0 . #x00000080) (1 . 10) (2 . 9))
+    :check (lambda (c) (want :cpu32 "tbls.b 10..9 @80" (dreg c 0) 9)))
+(t1 :cpu32 '(#xF801 #x0802) "tbls.b neg <half" :d '((0 . #x0000007F) (1 . 10) (2 . 9))
+    :check (lambda (c) (want :cpu32 "tbls.b 10..9 @7F" (dreg c 0) 10)))
+;; TBLS.B D1:D2,D0: negative entries (-20 -> -10 @#x80 -> -15 = #xF1, N=1)
+(t1 :cpu32 '(#xF801 #x0802) "tbls.b neg" :d '((0 . #x80) (1 . #xEC) (2 . #xF6))
+    :check (lambda (c)
+             (want :cpu32 "tbls.b -20..-10 @80" (dreg c 0) #xF1)
+             (want :cpu32 "tbls.b neg ccr N" (ccr c) #x08)))
+;; TBLU.W D1:D2,D0: unsigned #x8000 -> #x9000 @#x40 -> #x8400, upper 16 bits preserved, N=1
+(t1 :cpu32 '(#xF801 #x0042) "tblu.w" :d '((0 . #xABCD0040) (1 . #x8000) (2 . #x9000))
+    :check (lambda (c)
+             (want :cpu32 "tblu.w 8000..9000 @40" (dreg c 0) #xABCD8400)
+             (want :cpu32 "tblu.w ccr N" (ccr c) #x08)))
+;; TBLS.W (A0),D0: table in memory, index 2, frac #x80 -> midpoint of 100 and 200 = 150
+(t1 :cpu32 '(#xF810 #x0940) "tbls.w mem" :a '((0 . #x3000)) :d '((0 . #x0280))
+    :mem '((#x3004 16 100) (#x3006 16 200))
+    :check (lambda (c) (want :cpu32 "tbls.w (a0) idx 2" (dreg c 0) 150)))
+;; TBLSN.B D1:D2,D0: unrounded signed, -10 -> -6 @#x40 = -2304 = #xFFFFF700 (sign-extended)
+(t1 :cpu32 '(#xF801 #x0C02) "tblsn.b" :d '((0 . #x40) (1 . #xF6) (2 . #xFA))
+    :check (lambda (c)
+             (want :cpu32 "tblsn.b -10..-6 @40" (dreg c 0) #xFFFFF700)
+             (want :cpu32 "tblsn.b ccr N" (ccr c) #x08)))
+;; TBLUN.B D1:D2,D0: unrounded unsigned, #x80 -> #x82 @#x80 = #x00008100 (zero-extended)
+(t1 :cpu32 '(#xF801 #x0402) "tblun.b" :d '((0 . #xFFFF0080) (1 . #x80) (2 . #x82))
+    :check (lambda (c)
+             (want :cpu32 "tblun.b 80..82 @80" (dreg c 0) #x00008100)
+             (want :cpu32 "tblun.b ccr 0" (ccr c) 0)))
+;; TBLSN.L overflow (V=1 when integer part > 2^23-1; V=0 at 2^23-1)
+(t1 :cpu32 '(#xF801 #x0C82) "tblsn.l ovf" :d '((0 . 0) (1 . #x01000000) (2 . #x01000000))
+    :check (lambda (c) (want :cpu32 "tblsn.l ovf V" (logand (ccr c) 2) 2)))
+(t1 :cpu32 '(#xF801 #x0C82) "tblsn.l ok" :d '((0 . 0) (1 . #x007FFFFF) (2 . #x007FFFFF))
+    :check (lambda (c)
+             (want :cpu32 "tblsn.l max ok" (dreg c 0) #x7FFFFF00)
+             (want :cpu32 "tblsn.l ok V=0" (logand (ccr c) 2) 0)))
+;; TBLUN.L overflow (V=1 when integer part >= 2^24; V=0 at 2^24-1)
+(t1 :cpu32 '(#xF801 #x0482) "tblun.l ovf" :d '((0 . 0) (1 . #x01000000) (2 . #x01000000))
+    :check (lambda (c) (want :cpu32 "tblun.l ovf V" (logand (ccr c) 2) 2)))
+(t1 :cpu32 '(#xF801 #x0482) "tblun.l ok" :d '((0 . 0) (1 . #x00FFFFFF) (2 . #x00FFFFFF))
+    :check (lambda (c)
+             (want :cpu32 "tblun.l max ok" (dreg c 0) #xFFFFFF00)
+             (want :cpu32 "tblun.l ok V=0" (logand (ccr c) 2) 0)))
+
+;;; ---- 68020 CALLM and RTM ----------------------------------------------------------
+
+(dolist (m '(:m68ec020 :m68020))
+  ;; Type $00 module call (no access level change) followed by RTM A5
+  ;; Descriptor at #x3000: OPT=000 TYPE=00, entry=#x2500 (entry word #xD000 -> A5), data=#x4400
+  ;; Code at #x2502: RTM A5 (#x06CD)
+  (let ((c (t1 m '(#x06D0 #x0008) "callm t0" :a '((0 . #x3000) (5 . #x11223344)) :ccr #x05
+               :mem '((#x3000 32 #x00000000) (#x3004 32 #x00002500) (#x3008 32 #x00004400)
+                      (#x2500 16 #xD000) (#x2502 16 #x06CD))
+               :check (lambda (c)
+                        (want m "callm t0: pc" (m68k-pc c) #x2502)
+                        (want m "callm t0: a5" (areg c 5) #x4400)
+                        (want m "callm t0: sp" (areg c 7) (- #x8000 20))
+                        (want m "callm t0: saved pc" (mem-read 32 (+ (areg c 7) 12)) #x1004)
+                        (want m "callm t0: saved a5" (mem-read 32 (+ (areg c 7) 16)) #x11223344)))))
+    ;; Modify CCR before RTM and verify RTM restores CCR, A5, PC, and pops 20 + 8 bytes
+    (set-ccr c #x0A)
+    (steps m c)
+    (want m "rtm t0: pc" (m68k-pc c) #x1004)
+    (want m "rtm t0: a5 restored" (areg c 5) #x11223344)
+    (want m "rtm t0: ccr restored" (ccr c) #x05)
+    (want m "rtm t0: sp popped" (areg c 7) (+ #x8000 8)))
+  ;; Invalid TYPE ($02) and invalid OPT (010): Format Error (vector 14)
+  (t1 m '(#x06D0 #x0000) nil :a '((0 . #x3000)) :mem '((#x3000 32 #x02000000))
+      :check (lambda (c) (want m "callm bad type: vector 14" (m68k-pc c) (handler 14))))
+  (t1 m '(#x06D0 #x0000) nil :a '((0 . #x3000)) :mem '((#x3000 32 #x40000000))
+      :check (lambda (c) (want m "callm bad opt: vector 14" (m68k-pc c) (handler 14)))))
+
+;; Type $01 module call on m68020 with 68851 access-level stack switch and OPT=100 argument copy
+(let ((c (setup :m68020 '(#x06D0 #x0004))))
+  (setf (m68k-ac c) #x00B0 (m68k-cal c) #x60)
+  (set-a c 0 #x3000)
+  (set-a c 5 #xAABBCCDD)
+  (mem-write 32 #x8000 #xDEADBEEF)
+  ;; OPT=100 (4<<29 = #x80000000), TYPE=01 (#x01000000), AL=#x20 (#x00200000)
+  (mem-write 32 #x3000 #x81200000)
+  (mem-write 32 #x3004 #x00002500)
+  (mem-write 32 #x3008 #x00005500)
+  (mem-write 32 #x300C #x00009000)
+  (mem-write 16 #x2500 #xD000)
+  (mem-write 16 #x2502 #x06CD)
+  (steps :m68020 c)
+  (want :m68020 "callm t1: cal" (m68k-cal c) #x20)
+  (want :m68020 "callm t1: val" (m68k-val c) #x60)
+  (want :m68020 "callm t1: new sp" (areg c 7) (- #x9000 28))
+  (want :m68020 "callm t1: arg copied" (mem-read 32 (- #x9000 4)) #xDEADBEEF)
+  (steps :m68020 c)
+  (want :m68020 "rtm t1: cal restored" (m68k-cal c) #x60)
+  (want :m68020 "rtm t1: caller sp+4" (areg c 7) #x8004)
+  (want :m68020 "rtm t1: a5 restored" (areg c 5) #xAABBCCDD))
+
+;;; ---- full encoding coverage check across all 15 models ----------------------------
+
+(let ((undescribed 0))
+  (dolist (m *all*)
+    (dolist (in (isa-insn-list (m68k-model-isa m)))
+      (when (equal (insn-doc in) "not described yet: refused")
+        (incf undescribed))))
+  (want :m68000 "undescribed encodings (all 15 models)" undescribed 0))
+
 (summary)
