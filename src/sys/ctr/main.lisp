@@ -47,6 +47,7 @@
 
 ;; the top screen above the bottom one, as the console's two LCDs: 400x240 and 320x240
 (defun machine-size () (+ 400 (* 65536 480)))
+(defun machine-title-id () (title-hex *title-id* 16))
 (define-machine-counters :frames *vblanks* :insns *cpu-insns* :clock (floor (* *ticks* 1000000) +cpu-hz+)
                          :loaded ((apply-options) (mem-realias) (rec-reset-if-any)))
 (defun machine-peek (address) (declare (type u32 address)) (mem-read 32 address :le))

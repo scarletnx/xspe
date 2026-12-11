@@ -100,6 +100,9 @@
   ;; boot-direct: the panel as the console shows it, 1280 x 720, at half its size
   (build-case (:boot-direct (+ 640 (* 65536 360))) (t (+ 1280 (* 65536 720)))))
 
+(defun machine-title-id ()
+  (build-case (:boot-direct nil) (t (title-hex *npdm-title* 16))))
+
 ;; the frames shown: with the kernel, vi's count (src/sys/horizon/service/vi.lisp, *VI-SHOWN*): each frame of the
 ;; shown layer once its fences are reached, from the binder's QUEUE_BUFFER or NVN's QueuePresentTexture, as
 ;; ScarletNX's g_frames counts frame_shown ([SCARLETNX], present.c); boot-direct: the display's frames. vi is

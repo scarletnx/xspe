@@ -51,6 +51,8 @@
 (defun virtual-usec () (md-clock-usec))
 
 (defun machine-size () (md-size))
+(defun machine-title-id ()
+  (and (>= *rom-size* #x190) (sys.md::sega-at-100-p) (title-bytes (+ sys.md::+rom+ #x180) 14)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
 (defun machine-peek (address)
   "the 68000's long at ADDRESS (the cartridge and the work RAM; 0 elsewhere)"

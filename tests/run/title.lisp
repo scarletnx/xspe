@@ -35,13 +35,39 @@
 (defvar *test-id* 0)
 (defun machine-title-id () (if (= *test-id* 0) nil (title-boot-serial #x1000 *test-id*)))
 
-(defun serial-of (name)
-  "NAME at #x1000 as a boot file's name -> (TITLE-BOOT-SERIAL's answer, what it wrote to the title)"
-  (loop for c across name for k from 0 do (mem-write 8 (+ #x1000 k) (char-code c)))
+(defun capture-title (fn)
+  "call FN and return (its result, the characters it wrote to the title)"
   (setq present::*ref-title-chars* nil)
-  (let* ((r (title-boot-serial #x1000 (length name))) (written (coerce (reverse present::*ref-title-chars*) 'string)))
+  (let* ((r (funcall fn)) (written (coerce (reverse present::*ref-title-chars*) 'string)))
     (setq present::*ref-title-chars* nil)
     (list r written)))
+
+(defun put-bytes (ea s)
+  (loop for c across s for k from 0 do (mem-write 8 (+ ea k) (char-code c))))
+
+(defun build-sfo (ea key val)
+  "write a minimal one-entry SFO at EA with KEY -> VAL -> its byte size"
+  (let* ((koff 36) (klen (+ (length key) 1)) (doff (+ koff klen)) (vlen (+ (length val) 1)))
+    (mem-write 32 ea #x46535000 :le)
+    (mem-write 32 (+ ea 4) #x00000101 :le)
+    (mem-write 32 (+ ea 8) koff :le)
+    (mem-write 32 (+ ea 12) doff :le)
+    (mem-write 32 (+ ea 16) 1 :le)
+    (mem-write 16 (+ ea 20) 0 :le)
+    (mem-write 16 (+ ea 22) #x0204 :le)
+    (mem-write 32 (+ ea 24) vlen :le)
+    (mem-write 32 (+ ea 28) vlen :le)
+    (mem-write 32 (+ ea 32) 0 :le)
+    (put-bytes (+ ea koff) key)
+    (mem-write 8 (+ ea koff (length key)) 0)
+    (put-bytes (+ ea doff) val)
+    (mem-write 8 (+ ea doff (length val)) 0)
+    (+ doff vlen)))
+
+(defun serial-of (name)
+  "NAME at #x1000 as a boot file's name -> (TITLE-BOOT-SERIAL's answer, what it wrote to the title)"
+  (put-bytes #x1000 name)
+  (capture-title (lambda () (title-boot-serial #x1000 (length name)))))
 
 (defun title-of (fps)
   "the title RUN-TITLE writes for FPS, as the window takes it"
@@ -96,6 +122,42 @@
            (title-of 50) (format nil "~A (50 FPS) - ABCD-12345 - ~A" words tail))
     (setq *test-id* 0)
     (check "without one: no hyphen for it" (title-of 50) (format nil "~A (50 FPS) - ~A" words tail))
+    ;; other machines' ID helpers: hex title IDs, 4-byte word codes, trimmed ASCII bytes, SFO and param.json
+    (check "title-hex: 16-digit, 8-digit, and zero"
+           (list (capture-title (lambda () (title-hex #x0100ABCDEF012345 16)))
+                 (capture-title (lambda () (title-hex #x41420001 8)))
+                 (capture-title (lambda () (title-hex 0 16))))
+           '((t "0100ABCDEF012345") (t "41420001") (nil "")))
+    (check "title-word-code: four printable bytes, space or control rejected"
+           (list (capture-title (lambda () (title-word-code #x44434241)))
+                 (capture-title (lambda () (title-word-code #x20434241)))
+                 (capture-title (lambda () (title-word-code 0))))
+           '((t "ABCD") (nil "") (nil "")))
+    (put-bytes #x1200 "  GM 00000000-00  ")
+    (put-bytes #x1240 "    ")
+    (mem-write 8 #x1260 #x41)
+    (mem-write 8 #x1261 7)
+    (check "title-bytes: trims spaces, rejects blanks and control bytes"
+           (list (capture-title (lambda () (title-bytes #x1200 18)))
+                 (capture-title (lambda () (title-bytes #x1240 4)))
+                 (capture-title (lambda () (title-bytes #x1260 2))))
+           '((t "GM 00000000-00") (nil "") (nil "")))
+    (let ((s1 (build-sfo #x1300 "TITLE_ID" "ZZZZ00001"))
+          (s2 (build-sfo #x1400 "DISC_ID" "YYYY99999")))
+      (check "title-sfo-id: TITLE_ID, DISC_ID, wrong key and truncated"
+             (list (capture-title (lambda () (title-sfo-id #x1300 s1 0)))
+                   (capture-title (lambda () (title-sfo-id #x1400 s2 1)))
+                   (capture-title (lambda () (title-sfo-id #x1300 s1 1)))
+                   (capture-title (lambda () (title-sfo-id #x1300 12 0))))
+             '((t "ZZZZ00001") (t "YYYY99999") (nil "") (nil ""))))
+    (let ((j1 "{\"applicationCategoryType\": 0, \"titleId\" : \"XXXX12345\"}")
+          (j2 "{\"other\": \"XXXX12345\"}"))
+      (put-bytes #x1500 j1)
+      (put-bytes #x1600 j2)
+      (check "title-json-title-id: reads titleId, ignores absent key"
+             (list (capture-title (lambda () (title-json-title-id #x1500 (length j1))))
+                   (capture-title (lambda () (title-json-title-id #x1600 (length j2)))))
+             '((t "XXXX12345") (nil ""))))
     ;; the frames shown in a stretch of real time, to the nearest frame a second
     (check "frames a second: 100 in 2 s, 59 in 1.0005 s, 30 in 0.9 s, none, no time"
            (list (title-fps 100 2000000) (title-fps 59 1000500) (title-fps 30 900000) (title-fps 0 1000000) (title-fps 5 0))

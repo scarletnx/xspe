@@ -20,6 +20,13 @@
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
 (defun machine-size () (+ 480 (* 65536 272)))
+(defun machine-title-id ()
+  (let ((img sys.psp::*img*) (len sys.psp::*img-len*))
+    (declare (type u32 img len))
+    (when (and (/= img 0) (>= len 40) (= (mem-read 32 img :le) #x50425000))
+      (let ((off (mem-read 32 (+ img 8) :le)) (end (mem-read 32 (+ img 12) :le)))
+        (declare (type u32 off end))
+        (and (<= off end) (<= end len) (title-sfo-id (+ img off) (- end off) 1))))))
 (defun machine-loaded () (apply-options) (rec-reset-if-any) nil)
 (defun machine-frames () (floor (+ (floor *cpu-insns* 222) 0) 16683))
 (defun machine-insns () *cpu-insns*)

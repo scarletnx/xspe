@@ -46,5 +46,6 @@
 (define-state :packages (:sys.gbads :sys.nds) :except (*opt-hashes* *opt-state-hash*))
 
 (defun machine-size () (+ 256 (* 65536 384)))
+(defun machine-title-id () (title-word-code sys.nds::*gamecode*))
 (defun board-load () (nds-load-card *opt-image* *opt-bios7*))
 (defun board-frame-hash () (nds-frame-hash))

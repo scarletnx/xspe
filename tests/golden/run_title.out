@@ -13,6 +13,11 @@ ok a PS1 disc's, without a version: WXYZ-00101
 ok a name of another form: nothing
 ok with an ID: it after the first hyphen, then the rest
 ok without one: no hyphen for it
+ok title-hex: 16-digit, 8-digit, and zero
+ok title-word-code: four printable bytes, space or control rejected
+ok title-bytes: trims spaces, rejects blanks and control bytes
+ok title-sfo-id: TITLE_ID, DISC_ID, wrong key and truncated
+ok title-json-title-id: reads titleId, ignores absent key
 ok frames a second: 100 in 2 s, 59 in 1.0005 s, 30 in 0.9 s, none, no time
 ok the window opened: no frame yet
 ok half a second later: the title as it was

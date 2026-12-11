@@ -47,6 +47,9 @@
   (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0)))
 
 (defun machine-size () (+ 960 (* 65536 544)))
+(defun machine-title-id ()
+  (and (= sys.vita::*game-title-from-sfo* 1)
+       (title-bytes sys.vita::+game-title+ sys.vita::*game-title-len*)))
 (define-machine-counters :frames *dsp-vblanks* :insns *cpu-insns* :clock (floor *cpu-insns* +insns-per-usec+)
                          :loaded ((apply-options) (rec-reset-if-any)))
 ;; a block translated before the HLE rewrote its code (an import stub a module's load binds) must not run again

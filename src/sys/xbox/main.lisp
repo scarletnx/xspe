@@ -36,6 +36,7 @@
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
 (defun machine-size () (+ 640 (* 65536 480)))
+(defun machine-title-id () (title-hex *xbe-title-id* 8))
 (define-machine-counters :frames *vblanks* :insns *cpu-insns* :clock (floor (* *ticks* 1000000) +cpu-hz+)
                          :loaded ((apply-options) (mem-realias) (isa.i386:i386-cache-flush)))
 (defun machine-peek (address) (declare (type u32 address)) (mem-read 32 address :le))

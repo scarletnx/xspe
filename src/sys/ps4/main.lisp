@@ -21,6 +21,11 @@
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
 (defun machine-size () (+ 1280 (* 65536 720)))
+(defun machine-title-id ()
+  (cond ((/= sys.orbis::*game-sfo* 0) (title-sfo-id sys.orbis::*game-sfo* sys.orbis::*game-sfo-size* 0))
+        ((/= sys.orbis::*game-param-json* 0)
+         (title-json-title-id sys.orbis::*game-param-json* sys.orbis::*game-param-json-size*))
+        (t nil)))
 (define-machine-counters :frames *dsp-flips* :insns *cpu-insns* :loaded ((apply-options)))
 
 (defun machine-boot ()

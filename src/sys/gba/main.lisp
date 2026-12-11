@@ -47,4 +47,5 @@
 (define-state :packages (:sys.gbads :sys.gba) :except (*opt-hashes* *opt-state-hash*))
 
 (defun machine-size () (+ 240 (* 65536 160)))
+(defun machine-title-id () (title-word-code sys.gba::*gamecode*))
 (defun board-load () (gba-load-cart *opt-image*))
