@@ -130,10 +130,27 @@
 
 ;;; ---- P2R, UP2UR, R2P ------------------------------------------------------------
 (defsm89-alu p2r (:doc "P2R: the predicates under a mask into a byte of a"
-                  :refused (p2r-rr p2r-cr p2r-ur up2ur-rr up2ur-ri))
+                  :refused (p2r-rr p2r-cr p2r-ur))
   (let* ((m (wrap 8 op-b)) (sh (* 8 byte-sel))
          (prs (logand m (logior #x80 (if (= uni 1) (reg upr) (reg pr))))))
     (set-dst uni (wrap 32 (logior (logand op-a (lognot (ash m sh))) (ash prs sh))))))
+
+;; UP2UR uses encoding form 1 of execute_P2R (not prefixed U<BASE>, so declared directly).
+(sm89-uniform-guard up2ur-rr up2ur-ri up2ur-ir)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (setq *sm89-ualu* (union '(up2ur-rr up2ur-ri up2ur-ir) *sm89-ualu*)))
+
+(defsm89 up2ur-rr (:doc "UP2UR: uniform predicates under uniform register mask into a byte of a")
+  (let* ((m (wrap 8 (reg ugpr (wrap 6 rb)))) (sh (* 8 byte-sel))
+         (prs (logand m (logior #x80 (reg upr)))))
+    (set-dst 1 (wrap 32 (logior (logand (reg ugpr (wrap 6 ra)) (lognot (ash m sh))) (ash prs sh))))))
+
+(defsm89 up2ur-ri (:doc "UP2UR: refused (no immediate field in encoding)") (raise :not-described))
+
+(defsm89 up2ur-ir (:doc "UP2UR: uniform predicates under an immediate mask into a byte of a")
+  (let* ((m (wrap 8 imm)) (sh (* 8 byte-sel))
+         (prs (logand m (logior #x80 (reg upr)))))
+    (set-dst 1 (wrap 32 (logior (logand (reg ugpr (wrap 6 ra)) (lognot (ash m sh))) (ash prs sh))))))
 
 (defsm89-alu r2p (:doc "R2P: the bits of a byte of a under a mask into P0-P6"
                   :refused (r2p-rr r2p-cr r2p-ur))

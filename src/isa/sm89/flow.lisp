@@ -183,17 +183,21 @@
       (raise :illegal)
       nil))
 
-(defsm89 shfl-ii (:doc "SHFL (warp shuffle immediate-immediate)") (raise :not-described))
-(defsm89 shfl-ri (:doc "SHFL (warp shuffle register-immediate)") (raise :not-described))
-(defsm89 shfl-ir (:doc "SHFL (warp shuffle immediate-register)") (raise :not-described))
-(defsm89 shfl-rr (:doc "SHFL (warp shuffle register-register)") (raise :not-described))
-(defsm89 vote (:doc "VOTE (warp predicate vote)") (raise :not-described))
-(defsm89 uvote (:doc "UVOTE (uniform warp vote)") (raise :not-described))
-(defsm89 match (:doc "MATCH (warp register match)") (raise :not-described))
-(defsm89 redux (:doc "REDUX (warp reduction to uniform register)") (raise :not-described))
-(defsm89 bmov-r (:doc "BMOV (convergence state read)") (raise :not-described))
-(defsm89 bmov-bi (:doc "BMOV (convergence state write)") (raise :not-described))
-(defsm89 bmov-bl (:doc "BMOV (convergence barrier clear)") (raise :not-described))
-(defsm89 stub-set (:doc "BMOV.64 (atexit PC set)") (raise :not-described))
-(defsm89 stub-end (:doc "BMOV.64 (atexit PC write)") (raise :not-described))
-(defsm89 bar (:doc "BAR (CTA barrier)") (raise :not-described))
+(defsm89 bar (:doc "BAR: CTA workgroup barrier (BAR.SYNC 0 only)")
+  (if (and (= mode 0) (= bar-hi 0) (= bar-lo 0))
+      nil
+      (raise :not-described)))
+
+;;; ---- convergence barrier moves and geometry stubs -------------------------
+
+(defsm89 bmov-r (:doc "BMOV.32 R, B: no-op into RZ, refused into other GPRs")
+  (if (= rd 255) nil (raise :not-described)))
+
+(defsm89 bmov-bi (:doc "BMOV.32 B, imm: convergence barrier clear (< 16), refused for state regs")
+  (if (< ra 16) nil (raise :not-described)))
+
+(defsm89 bmov-bl (:doc "BMOV.32 B, R/B: convergence barrier move (< 16), refused for state regs")
+  (if (< rd 16) nil (raise :not-described)))
+
+(defsm89 stub-set (:doc "STUB_SET: refused outside geometry shaders") (raise :not-described))
+(defsm89 stub-end (:doc "STUB_END: refused outside geometry shaders") (raise :not-described))

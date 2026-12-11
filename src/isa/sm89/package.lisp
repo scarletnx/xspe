@@ -19,6 +19,8 @@
     #:defsm89-alu #:*sm89-uniform-guarded*
     ;; the guest role (exec.lisp)
     #:sm89-execute #:sm89-decode #:sm89-lane-step #:sm89-warp-step #:sm89-warp-run
+    ;; texture/surface hooks (tex.lisp)
+    #:sm89-tex-sample-grad #:sm89-tex-lod #:sm89-surf-load #:sm89-surf-store #:sm89-surf-atom
     ;; the assembler (asm.lisp)
     #:sm89-assemble #:sm89-program #:sm89-disassemble
     ;; the host role runtime emitter (enc.lisp)

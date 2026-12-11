@@ -220,14 +220,107 @@
                        (sm89-array-addr ra offset nil 0 0))))
             (sm89-word-store local-word a sz rb)))))
 
-;;; ---- atomic, matrix-shared and block-copy instructions (refused cleanly) ---
+;;; ---- global and shared atomics (ATOMG, RED, ATOMS, ATOMS.POPC.INC) --------
 
-(defsm89 atomg (:doc "ATOMG (global atomic)") (raise :not-described))
-(defsm89 atomg-nou (:doc "ATOMG (non-uniform)") (raise :not-described))
-(defsm89 red (:doc "RED (global reduction)") (raise :not-described))
-(defsm89 atoms (:doc "ATOMS (shared atomic)") (raise :not-described))
-(defsm89 atoms-nou (:doc "ATOMS (non-uniform)") (raise :not-described))
-(defsm89 atoms-popc-inc (:doc "ATOMS.POPC.INC") (raise :not-described))
-(defsm89 ldsm (:doc "LDSM (shared matrix load)") (raise :not-described))
-(defsm89 hmma (:doc "HMMA (tensor matrix FMA)") (raise :not-described))
-(defsm89 movm (:doc "MOVM (matrix register move)") (raise :not-described))
+(defmacro sm89-atom-global-addr (e-form ur-form ue-form)
+  "Effective 64-bit global byte address for ATOMG/RED: Ra(.E) + optional UR(.E) + sext24(offset)."
+  `(wrap 64 (+ (logior (reg gpr ra)
+                       (if (and (= ,e-form 1) (< ra 255)) (ash (reg gpr (+ ra 1)) 32) 0))
+               ,(if ur-form
+                    `(let ((u (wrap 6 ,ur-form)))
+                       (if (< u 63)
+                           (logior (reg ugpr u)
+                                   (if (and (= ,ue-form 1) (< u 62)) (ash (reg ugpr (+ u 1)) 32) 0))
+                           0))
+                    0)
+               (sext 24 offset))))
+
+(defmacro sm89-atom-stack-addr (has-ur ur-expr)
+  "Effective 32-bit shared byte address for ATOMS: (Ra << stride_shift) + sext24(offset) + optional UR."
+  `(let ((shift (case stride (0 0) (1 2) (2 3) (t 4))))
+     (wrap 32 (+ (wrap 32 (ash (reg gpr ra) shift))
+                 (sext 24 offset)
+                 ,(if has-ur
+                      `(let ((u (wrap 6 ,ur-expr)))
+                         (if (and (= ,has-ur 1) (< u 63)) (reg ugpr u) 0))
+                      0)))))
+
+(defmacro sm89-atomic-int-ok-p (kind how)
+  `(and (or (= ,kind 0) (= ,kind 1))
+        (case ,how ((0 1 2 5 6 7 8) t) (t nil))))
+
+(defmacro sm89-atomic-int-step (how kind old v)
+  `(case ,how
+     (0 (rmw-op :add 32 ,old ,v))
+     (1 (if (= ,kind 1) (rmw-op :smin 32 ,old ,v) (rmw-op :umin 32 ,old ,v)))
+     (2 (if (= ,kind 1) (rmw-op :smax 32 ,old ,v) (rmw-op :umax 32 ,old ,v)))
+     (5 (rmw-op :and 32 ,old ,v))
+     (6 (rmw-op :or 32 ,old ,v))
+     (7 (rmw-op :xor 32 ,old ,v))
+     (t ,v)))
+
+(defmacro sm89-atomic-u64-step (how old v)
+  `(case ,how
+     (0 (rmw-op :add 64 ,old ,v))
+     (1 (rmw-op :umin 64 ,old ,v))
+     (2 (rmw-op :umax 64 ,old ,v))
+     (5 (rmw-op :and 64 ,old ,v))
+     (6 (rmw-op :or 64 ,old ,v))
+     (7 (rmw-op :xor 64 ,old ,v))
+     (t ,v)))
+
+(defmacro sm89-global-atomic (ea-form write-old-p)
+  `(let ((fadd-p (and (= kind 3) (= how 0)))
+         (u64-p (and (= kind 2) (case how ((0 1 2 5 6 7 8) t) (t nil)))))
+     (cond
+       (u64-p
+        (let* ((a (logand ,ea-form (lognot 7)))
+               (v-lo (reg gpr data))
+               (v-hi (if (= data 255) 0 (reg gpr (wrap 8 (+ data 1)))))
+               (v64 (logior v-lo (ash v-hi 32)))
+               (old64 (mem 64 a))
+               (new64 (sm89-atomic-u64-step how old64 v64)))
+          (set-mem 64 a new64)
+          ,@(when write-old-p
+              `((set-reg gpr rd (wrap 32 old64))
+                (unless (= rd 255) (set-reg gpr (wrap 8 (+ rd 1)) (bit-field old64 32 32)))))))
+       ((or fadd-p (sm89-atomic-int-ok-p kind how))
+        (let* ((a (logand ,ea-form (lognot 3)))
+               (v (reg gpr data))
+               (old (mem 32 a))
+               (new (if fadd-p
+                        (fftz :f32 (fadd :f32 :rne (fdaz :f32 old) (fdaz :f32 v)))
+                        (sm89-atomic-int-step how kind old v))))
+          (set-mem 32 a new)
+          ,@(when write-old-p `((set-reg gpr rd old)))))
+       (t (raise :not-described)))))
+
+(defsm89 atomg (:doc "ATOMG: global memory atomic")
+  (sm89-global-atomic (sm89-atom-global-addr e ur e) t))
+
+(defsm89 atomg-nou (:doc "ATOMG.NOU: global memory atomic without uniform register")
+  (sm89-global-atomic (sm89-atom-global-addr e nil 0) t))
+
+(defsm89 red (:doc "RED: global memory atomic reduction")
+  (sm89-global-atomic (sm89-atom-global-addr e (if (= b91 1) ur 63) e) nil))
+
+(defmacro sm89-shared-atomic (a-form)
+  `(if (not (sm89-atomic-int-ok-p kind how))
+       (raise :not-described)
+       (let* ((idx (ash ,a-form -2))
+              (v (reg gpr data))
+              (old (shared-word idx))
+              (new (sm89-atomic-int-step how kind old v)))
+         (setf (shared-word idx) new)
+         (set-reg gpr rd old))))
+
+(defsm89 atoms (:doc "ATOMS: shared memory atomic")
+  (sm89-shared-atomic (sm89-atom-stack-addr b91 ur)))
+
+(defsm89 atoms-nou (:doc "ATOMS.NOU: shared memory atomic without uniform form")
+  (sm89-shared-atomic (sm89-atom-stack-addr b91 ur)))
+
+(defsm89 atoms-popc-inc (:doc "ATOMS.POPC.INC: shared memory warp population count increment")
+  (let* ((idx (ash (sm89-atom-stack-addr nil 63) -2))
+         (old (shared-word idx)))
+    (setf (shared-word idx) (wrap 32 (+ old 1)))))

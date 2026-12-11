@@ -14,6 +14,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ldst.lisp
     ${CMAKE_CURRENT_LIST_DIR}/flow.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/warp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/tensor.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tex.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/asm.lisp

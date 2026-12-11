@@ -179,9 +179,21 @@
                   (sm89-fmod :f32 (reg ugpr (wrap 6 uc)) c-abs c-neg)
                   ftz rnd sat rd))
 
-(defsm89 fadd-ir (:doc "FADD (non-SM89 form)") (raise :not-described))
-(defsm89 fadd-cr (:doc "FADD (non-SM89 form)") (raise :not-described))
-(defsm89 fadd-ur (:doc "FADD (non-SM89 form)") (raise :not-described))
+(defsm89 fadd-ir (:doc "FADD (immediate-register)")
+  (sm89-exec-fadd (sm89-fmod :f32 (reg gpr ra) a-abs a-neg)
+                  imm ftz rnd sat rd))
+
+(defsm89 fadd-cr (:doc "FADD (cbuf-register)")
+  (if (= cbuf-cx 1)
+      (raise :not-described)
+      (sm89-exec-fadd (sm89-fmod :f32 (reg gpr ra) a-abs a-neg)
+                      (sm89-fmod :f32 (cbuf cbuf-bank cbuf-offset) b-abs b-neg)
+                      ftz rnd sat rd)))
+
+(defsm89 fadd-ur (:doc "FADD (uniform-register)")
+  (sm89-exec-fadd (sm89-fmod :f32 (reg gpr ra) a-abs a-neg)
+                  (sm89-fmod :f32 (reg ugpr (wrap 6 ub)) b-abs b-neg)
+                  ftz rnd sat rd))
 
 (defsm89-alu fmul (:doc "FMUL")
   (if (or (= scale 0) (and (= ftz 1) (= fmz 1)))
@@ -251,8 +263,17 @@
         (b (sm89-fmod :f32 op-b abs-b neg-b)))
     (set-dst uni (if (= (pred-at uni f87w3 b90) 1) a b))))
 
-(defsm89 fswzadd (:doc "FSWZADD (warp-quad shuffle add)")
-  (raise :not-described))
+(defsm89 fswzadd (:doc "FSWZADD: quad-lane swizzled f32 addition of Ra and Rb")
+  (if (/= (logandc2 f72w19 #x20) 0)
+      (raise :not-described)
+      (let* ((lane (logand (sm89-lane cpu) 3))
+             (shift (- 6 (* 2 lane)))
+             (mode (bit-field f32w8 shift 2))
+             (a (reg gpr ra))
+             (b (reg gpr f64w8))
+             (x (if (= mode 1) (fneg :f32 a) a))
+             (y (if (= mode 2) (fneg :f32 b) b)))
+        (set-reg gpr rd (if (= mode 3) b (fadd :f32 :rne x y))))))
 
 (defsm89-fn sm89-mufu-f32 (op x)
   "Single-precision MUFU multi-function unit operation OP (0..5, 8)."
@@ -337,9 +358,26 @@
                                c-abs c-neg)
                     rnd rd)))
 
-(defsm89 dadd-ir (:doc "DADD (non-SM89 form)") (raise :not-described))
-(defsm89 dadd-cr (:doc "DADD (non-SM89 form)") (raise :not-described))
-(defsm89 dadd-ur (:doc "DADD (non-SM89 form)") (raise :not-described))
+(defsm89 dadd-ir (:doc "DADD (immediate-register, second operand in Rc)")
+  (sm89-check-reg64 ra)
+  (sm89-check-reg64 rc)
+  (sm89-exec-dadd (sm89-fmod :f64 (sm89-f64-val (reg gpr ra) (reg gpr (wrap 8 (+ ra 1)))) a-abs a-neg)
+                  (sm89-fmod :f64 (sm89-f64-val (reg gpr rc) (reg gpr (wrap 8 (+ rc 1)))) c-abs c-neg)
+                  rnd rd))
+
+(defsm89 dadd-cr (:doc "DADD (cbuf-register, second operand in Rc)")
+  (sm89-check-reg64 ra)
+  (sm89-check-reg64 rc)
+  (sm89-exec-dadd (sm89-fmod :f64 (sm89-f64-val (reg gpr ra) (reg gpr (wrap 8 (+ ra 1)))) a-abs a-neg)
+                  (sm89-fmod :f64 (sm89-f64-val (reg gpr rc) (reg gpr (wrap 8 (+ rc 1)))) c-abs c-neg)
+                  rnd rd))
+
+(defsm89 dadd-ur (:doc "DADD (uniform-register, second operand in Rc)")
+  (sm89-check-reg64 ra)
+  (sm89-check-reg64 rc)
+  (sm89-exec-dadd (sm89-fmod :f64 (sm89-f64-val (reg gpr ra) (reg gpr (wrap 8 (+ ra 1)))) a-abs a-neg)
+                  (sm89-fmod :f64 (sm89-f64-val (reg gpr rc) (reg gpr (wrap 8 (+ rc 1)))) c-abs c-neg)
+                  rnd rd))
 
 (defsm89-alu dmul (:doc "DMUL")
   (sm89-check-reg64 ra)
@@ -615,8 +653,26 @@
 (defsm89 i2fp-ur (:doc "I2FP (uniform)")
   (sm89-i2fp-exec (logior (ash srcfmt-hi 1) srcfmt-lo) dstfmt rnd (reg ugpr (wrap 6 ub)) rd))
 
-(defsm89 f2ip (:doc "F2IP (packed float-to-8b-int)")
-  (raise :not-described))
+(defmacro sm89-f2ip-part (r s8 relu rnd)
+  (let ((v (gensym "V")) (i (gensym "I")))
+    `(let ((,v (reg gpr ,r)))
+       (if (fnan-p :f32 ,v)
+           0
+           (let ((,i (fcvt-to-int :f32 :rtz (sm89-fround :f32 ,rnd ,v) -128 255)))
+             (wrap 8 (cond ((= ,s8 0) (if (< ,i 0) 0 ,i))
+                           ((= ,relu 1) (if (< ,i 0) 0 (if (> ,i 127) 127 ,i)))
+                           (t (if (> ,i 127) 127 ,i)))))))))
+
+(defsm89 f2ip (:doc "F2IP: round two f32 registers to saturated 8-bit ints packed with Rc")
+  (if (/= (logandc2 f72w8 #xD8) #x04)
+      (raise :not-described)
+      (let* ((s8 (bit-at f72w8 4))
+             (relu (bit-at f72w8 3))
+             (rnd (bit-field f72w8 6 2))
+             (p0 (sm89-f2ip-part ra s8 relu rnd))
+             (p1 (sm89-f2ip-part f32w8 s8 relu rnd))
+             (v (logior (ash p0 8) p1)))
+        (set-reg gpr rd (logior (ash (wrap 16 (reg gpr f64w8)) 16) v)))))
 
 (defmacro sm89-frnd-exec (fmt ftz rnd lo hi hsel abs-b neg-b rd)
   (let ((g-fmt (gensym "FMT")) (g-ftz (gensym "FTZ")) (g-rnd (gensym "RND"))
@@ -681,12 +737,12 @@
                 (sm89-daz :f16 ftz (sm89-fmod :f16 lo abs-p neg-p))))))
 
 (defsm89-fn sm89-exec-hadd2 (wa wb ftz sat ofmt rd)
-  (if (= ofmt 1)
-      (raise :not-described)            ; HADD2.F32 variant
-      (let* ((r0 (sm89-ftz :f16 ftz (fadd :f16 :rne (wrap 16 wa) (wrap 16 wb))))
-             (r1 (sm89-ftz :f16 ftz (fadd :f16 :rne (bit-field wa 16 16) (bit-field wb 16 16))))
-             (s0 (if (= sat 1) (sm89-fsat :f16 r0) r0))
-             (s1 (if (= sat 1) (sm89-fsat :f16 r1) r1)))
+  (let* ((r0 (sm89-ftz :f16 ftz (fadd :f16 :rne (wrap 16 wa) (wrap 16 wb))))
+         (r1 (sm89-ftz :f16 ftz (fadd :f16 :rne (bit-field wa 16 16) (bit-field wb 16 16))))
+         (s0 (if (= sat 1) (sm89-fsat :f16 r0) r0))
+         (s1 (if (= sat 1) (sm89-fsat :f16 r1) r1)))
+    (if (= ofmt 1)
+        (set-reg gpr rd (fcvt :f32 :f16 :rne s0))
         (set-reg gpr rd (logior (ash s1 16) s0)))))
 
 (defsm89 hadd2-rr (:doc "HADD2 (register-register)")
@@ -709,9 +765,22 @@
   (sm89-exec-hadd2 (sm89-hvec-extract (reg gpr ra) iswza a-abs a-neg ftz 0)
                    (sm89-hvec-extract (reg ugpr (wrap 6 uc)) iswzb c-abs c-neg ftz 0)
                    ftz sat ofmt rd))
-(defsm89 hadd2-ir (:doc "HADD2 (non-SM89 form)") (raise :not-described))
-(defsm89 hadd2-cr (:doc "HADD2 (non-SM89 form)") (raise :not-described))
-(defsm89 hadd2-ur (:doc "HADD2 (non-SM89 form)") (raise :not-described))
+(defsm89 hadd2-ir (:doc "HADD2 (immediate-register)")
+  (sm89-exec-hadd2 (sm89-hvec-extract (reg gpr ra) iswza a-abs a-neg ftz 0)
+                   (if (= ftz 1)
+                       (logior (ash (fdaz :f16 (bit-field imm 16 16)) 16) (fdaz :f16 (wrap 16 imm)))
+                       imm)
+                   ftz sat ofmt rd))
+(defsm89 hadd2-cr (:doc "HADD2 (cbuf-register)")
+  (if (= cbuf-cx 1)
+      (raise :not-described)
+      (sm89-exec-hadd2 (sm89-hvec-extract (reg gpr ra) iswza a-abs a-neg ftz 0)
+                       (sm89-hvec-extract (cbuf cbuf-bank cbuf-offset) iswzb b-abs b-neg ftz 0)
+                       ftz sat ofmt rd)))
+(defsm89 hadd2-ur (:doc "HADD2 (uniform-register)")
+  (sm89-exec-hadd2 (sm89-hvec-extract (reg gpr ra) iswza a-abs a-neg ftz 0)
+                   (sm89-hvec-extract (reg ugpr (wrap 6 ub)) iswzb b-abs b-neg ftz 0)
+                   ftz sat ofmt rd))
 
 (defsm89-fn sm89-exec-hmul2 (wa wb ftz fmz sat ofmt rd)
   (cond
@@ -845,8 +914,7 @@
                      (sm89-hvec-extract (reg ugpr (wrap 6 uc)) iswzc c-abs c-neg ftzp bf)
                      ofmt fmz ftz (logior (ash sat-hi 1) sat-lo) rd)))
 
-(defsm89 hfma2-mma-rr (:doc "HFMA2.MMA (refused)") (raise :not-described))
-(defsm89 hfma2-mma-ri (:doc "HFMA2.MMA (refused)") (raise :not-described))
+;; HFMA2.MMA forms live in tensor.lisp.
 
 (defsm89-fn sm89-exec-hmnmx2 (wa wb ofmt ftz nan xorsign pp rd)
   (cond

@@ -2,6 +2,74 @@
 ;; SM89 semantics checks: integer ALU, predicates, uniform datapath, I/O, and refusals.
 (in-package :isa.sm89)
 
+(defvar *tex-store-tag* 0)
+(defvar *surf-atom-val* #x100)
+
+(defun core::shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
+  (declare (type (unsigned-byte 8) k dim lod-kind flags)
+           (type (unsigned-byte 32) handle x y z ref lod)
+           (ignore y z ref lod))
+  (if (= (logand handle #xFF) #x88)
+      (if (= k 1) #x3F800000 #x40000000)
+      (logior (ash k 28) (ash dim 24) (ash lod-kind 20) (ash flags 16)
+              (ash (logand handle #xFF) 8) (logand x #xFF))))
+
+(defun core::shade-tex-fetch (k handle dim flags x y z lod)
+  (declare (type (unsigned-byte 8) k dim flags)
+           (type (unsigned-byte 32) handle x y z lod)
+           (ignore y z))
+  (logior (ash k 28) (ash dim 24) (ash 15 20) (ash flags 16)
+          (ash (logand handle #xFF) 8) (logand (+ x lod) #xFF)))
+
+(defun core::shade-tex-gather (k handle dim flags comp x y z ref)
+  (declare (type (unsigned-byte 8) k dim flags comp)
+           (type (unsigned-byte 32) handle x y z ref)
+           (ignore y z ref))
+  (logior (ash k 28) (ash dim 24) (ash comp 20) (ash flags 16)
+          (ash (logand handle #xFF) 8) (logand x #xFF)))
+
+(defun core::shade-tex-query (k handle lod)
+  (declare (type (unsigned-byte 8) k)
+           (type (unsigned-byte 32) handle lod))
+  (logior (ash k 28) (ash (logand handle #xFF) 8) (logand lod #xFF)))
+
+(defun sm89-tex-sample-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
+  (declare (type (unsigned-byte 8) k dim flags)
+           (type (unsigned-byte 32) handle x y z dx0 dx1 dx2 dy0 dy1 dy2)
+           (ignore y z dx1 dx2 dy0 dy1 dy2))
+  (logior (ash k 28) (ash dim 24) (ash flags 16)
+          (ash (logand handle #xFF) 8) (logand (+ x dx0) #xFF)))
+
+(defun sm89-tex-lod (k handle dim flags x y z)
+  (declare (type (unsigned-byte 8) k dim flags)
+           (type (unsigned-byte 32) handle x y z)
+           (ignore y z))
+  (logior (ash k 28) (ash dim 24) (ash #xE 20) (ash flags 16)
+          (ash (logand handle #xFF) 8) (logand x #xFF)))
+
+(defun sm89-surf-load (k handle dim x y z)
+  (declare (type (unsigned-byte 8) k dim)
+           (type (unsigned-byte 32) handle x y z)
+           (ignore y z))
+  (logior (ash k 28) (ash dim 24) (ash (logand handle #xFF) 8) (logand x #xFF)))
+
+(defun sm89-surf-store (handle dim mask x y z c0 c1 c2 c3)
+  (declare (type (unsigned-byte 8) dim mask)
+           (type (unsigned-byte 32) handle x y z c0 c1 c2 c3)
+           (ignore y z c0 c3))
+  (setq *tex-store-tag*
+        (logior (ash dim 24) (ash mask 20) (ash (logand handle #xFF) 12)
+                (ash (logand x #xF) 8) (ash (logand c1 #xF) 4) (logand c2 #xF)))
+  nil)
+
+(defun sm89-surf-atom (handle dim how atype x y z val)
+  (declare (type (unsigned-byte 8) dim how atype)
+           (type (unsigned-byte 32) handle x y z val)
+           (ignore handle dim atype x y z))
+  (let ((old *surf-atom-val*))
+    (setq *surf-atom-val* (case how (0 (+ old val)) (8 val) (t (logand old val))))
+    old))
+
 (let ((fails 0) (checks 0))
   (labels ((chk (label got want)
              (incf checks)
@@ -217,28 +285,293 @@
         (chk "warp-call-ret" (list (aref (sm89-r l0) 3) (aref (sm89-r l1) 3)) '(99 99))
         (chk "warp-exit" (list (sm89-done l0) (sm89-done l1)) '(1 1)))
 
+      ;; FADD-IR/CR/UR, DADD-IR/CR/UR, HADD2-IR/CR/UR + HADD2.F32, F2IP, FSWZADD
+      (setf (aref (sm89-r cpu) 1) #x3F800000 ; 1.0f
+            (aref *sm89-cb* 12) #x40200000   ; c[0][48] = 2.5f
+            (aref *sm89-ur* 4) #x3FC00000)   ; UR4 = 1.5f
+      (run1 cpu (sm89-assemble 'fadd-ir :rd 12 :ra 1 :imm #x40200000))
+      (chk "fadd-ir" (aref (sm89-r cpu) 12) #x40600000) ; 3.5f
+      (run1 cpu (sm89-assemble 'fadd-cr :rd 12 :ra 1 :cbuf-bank 0 :cbuf-offset 48))
+      (chk "fadd-cr" (aref (sm89-r cpu) 12) #x40600000) ; 3.5f
+      (run1 cpu (sm89-assemble 'fadd-ur :rd 12 :ra 1 :ub 4))
+      (chk "fadd-ur" (aref (sm89-r cpu) 12) #x40200000) ; 2.5f
+
+      (setf (aref (sm89-r cpu) 24) #x00000000 (aref (sm89-r cpu) 25) #x3FF80000 ; 1.5d0
+            (aref (sm89-r cpu) 26) #x00000000 (aref (sm89-r cpu) 27) #x40020000) ; 2.25d0
+      (run1 cpu (sm89-assemble 'dadd-ir :rd 28 :ra 24 :rc 26))
+      (chk "dadd-ir-hi" (aref (sm89-r cpu) 29) #x400E0000)
+      (run1 cpu (sm89-assemble 'dadd-cr :rd 28 :ra 24 :rc 26))
+      (chk "dadd-cr-hi" (aref (sm89-r cpu) 29) #x400E0000)
+      (run1 cpu (sm89-assemble 'dadd-ur :rd 28 :ra 24 :rc 26))
+      (chk "dadd-ur-hi" (aref (sm89-r cpu) 29) #x400E0000)
+
+      (setf (aref (sm89-r cpu) 30) #x40003C00 ; (2.0h, 1.0h)
+            (aref (sm89-r cpu) 31) #x3E003800 ; (1.5h, 0.5h)
+            (aref *sm89-cb* 13) #x3E003800    ; c[0][52] = (1.5h, 0.5h)
+            (aref *sm89-ur* 5) #x3E003800)    ; UR5 = (1.5h, 0.5h)
+      (run1 cpu (sm89-assemble 'hadd2-ir :rd 33 :ra 30 :imm #x3E003800))
+      (chk "hadd2-ir" (aref (sm89-r cpu) 33) #x43003E00)
+      (run1 cpu (sm89-assemble 'hadd2-cr :rd 33 :ra 30 :cbuf-bank 0 :cbuf-offset 52))
+      (chk "hadd2-cr" (aref (sm89-r cpu) 33) #x43003E00)
+      (run1 cpu (sm89-assemble 'hadd2-ur :rd 33 :ra 30 :ub 5))
+      (chk "hadd2-ur" (aref (sm89-r cpu) 33) #x43003E00)
+      (run1 cpu (sm89-assemble 'hadd2-rr :rd 33 :ra 30 :rb 31 :ofmt 1)) ; HADD2.F32 low=1.5f
+      (chk "hadd2-f32" (aref (sm89-r cpu) 33) #x3FC00000)
+
+      (setf (aref (sm89-r cpu) 70) #x437F0000 ; 255.0f
+            (aref (sm89-r cpu) 71) #xC0A00000 ; -5.0f
+            (aref (sm89-r cpu) 72) #x0000CAFE)
+      (run1 cpu (sm89-assemble 'f2ip :rd 73 :ra 70 :f32w8 71 :f64w8 72 :f72w8 #x04))
+      (chk "f2ip-u8" (aref (sm89-r cpu) 73) #xCAFEFF00)
+      (run1 cpu (sm89-assemble 'f2ip :rd 73 :ra 70 :f32w8 71 :f64w8 72 :f72w8 #x14)) ; S8: 127, -5 (0xFB)
+      (chk "f2ip-s8" (aref (sm89-r cpu) 73) #xCAFE7FFB)
+      (setf (aref (sm89-r cpu) 70) #x3F800000 (aref (sm89-r cpu) 71) #x40000000) ; 1.0f, 2.0f
+      (run1 cpu (sm89-assemble 'fswzadd :rd 74 :ra 70 :f64w8 71 :f32w8 #x00)) ; lane 3 mode 0: a+b
+      (chk "fswzadd-add" (aref (sm89-r cpu) 74) #x40400000) ; 3.0f
+      (run1 cpu (sm89-assemble 'fswzadd :rd 74 :ra 70 :f64w8 71 :f32w8 #x02)) ; lane 3 mode 2: a-b
+      (chk "fswzadd-sub" (aref (sm89-r cpu) 74) #xBF800000) ; -1.0f
+      (run1 cpu (sm89-assemble 'fswzadd :rd 74 :ra 70 :f64w8 71 :f32w8 #x03)) ; lane 3 mode 3: b
+      (chk "fswzadd-b" (aref (sm89-r cpu) 74) #x40000000) ; 2.0f
+
+      ;; UP2UR, BMOV, BAR, HFMA2.MMA
+      (setf (aref *sm89-ur* 6) 0 (aref *sm89-ur* 7) #x03 *sm89-up* #x83)
+      (run1 cpu (sm89-assemble 'up2ur-ir :rd 8 :ra 6 :imm 3 :byte-sel 1))
+      (chk "up2ur-ir" (aref *sm89-ur* 8) #x00000300)
+      (run1 cpu (sm89-assemble 'up2ur-rr :rd 9 :ra 6 :rb 7 :byte-sel 0))
+      (chk "up2ur-rr" (aref *sm89-ur* 9) #x00000003)
+      (run1 cpu (sm89-assemble 'up2ur-ri :rd 8 :ra 6 :rb 7))
+      (chk "up2ur-ri-refused" (sm89-exc cpu) +exc-refused+)
+
+      (run1 cpu (sm89-assemble 'bmov-r :rd 255))
+      (chk "bmov-r-rz" (sm89-exc cpu) 0)
+      (run1 cpu (sm89-assemble 'bmov-r :rd 4))
+      (chk "bmov-r-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'bmov-bi :ra 3))
+      (chk "bmov-bi-ok" (sm89-exc cpu) 0)
+      (run1 cpu (sm89-assemble 'bmov-bi :ra 16))
+      (chk "bmov-bi-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'bmov-bl :rd 5))
+      (chk "bmov-bl-ok" (sm89-exc cpu) 0)
+      (run1 cpu (sm89-assemble 'bmov-bl :rd 28))
+      (chk "bmov-bl-refused" (sm89-exc cpu) +exc-refused+)
+
+      (run1 cpu (sm89-assemble 'bar))
+      (chk "bar-sync0" (sm89-exc cpu) 0)
+      (run1 cpu (sm89-assemble 'bar :mode 1))
+      (chk "bar-mode1-refused" (sm89-exc cpu) +exc-refused+)
+
+      (setf (aref (sm89-r cpu) 75) #x40003C00)
+      (run1 cpu (sm89-assemble 'hfma2-mma-ri :rd 76 :ra 255 :rb 255 :imm #x40003C00 :a-neg 1))
+      (chk "hfma2-mma-ri" (aref (sm89-r cpu) 76) #x40003C00)
+      (run1 cpu (sm89-assemble 'hfma2-mma-rr :rd 76 :ra 255 :rb 255 :rc 75))
+      (chk "hfma2-mma-rr" (aref (sm89-r cpu) 76) #x40003C00)
+      (run1 cpu (sm89-assemble 'hfma2-mma-rr :rd 76 :ra 1 :rb 2 :rc 75))
+      (chk "hfma2-mma-nonrz-refused" (sm89-exc cpu) +exc-refused+)
+
+      ;; Atomics & Reductions: ATOMG, ATOMG.NOU, RED, ATOMS, ATOMS.NOU, ATOMS.POPC.INC
+      (setf (aref (sm89-r cpu) 80) #x30000 (aref (sm89-r cpu) 81) 0
+            (aref *sm89-ur* 10) 16 (aref *sm89-ur* 11) 0)
+      (with-isa (sm89) (set-mem 32 #x30010 100))
+      (setf (aref (sm89-r cpu) 82) 25)
+      (run1 cpu (sm89-assemble 'atomg :rd 83 :ra 80 :data 82 :ur 10 :offset 0 :e 1 :kind 0 :how 0))
+      (chk "atomg-add-old" (aref (sm89-r cpu) 83) 100)
+      (chk "atomg-add-mem" (with-isa (sm89) (mem 32 #x30010)) 125)
+      (setf (aref (sm89-r cpu) 82) 77)
+      (run1 cpu (sm89-assemble 'atomg-nou :rd 83 :ra 80 :data 82 :offset 16 :e 1 :kind 0 :how 8)) ; EXCH
+      (chk "atomg-nou-exch-old" (aref (sm89-r cpu) 83) 125)
+      (chk "atomg-nou-exch-mem" (with-isa (sm89) (mem 32 #x30010)) 77)
+      (with-isa (sm89) (set-mem 32 #x30010 #x3F800000)) ; 1.0f
+      (setf (aref (sm89-r cpu) 82) #x40200000) ; 2.5f
+      (run1 cpu (sm89-assemble 'red :rd 255 :ra 80 :data 82 :ur 10 :b91 1 :offset 0 :e 1 :kind 3 :how 0))
+      (chk "red-fadd-mem" (with-isa (sm89) (mem 32 #x30010)) #x40600000) ; 3.5f
+      ;; U64 (kind 2) global atomic & reduction
+      (with-isa (sm89) (set-mem 64 #x30020 #x00000001FFFFFFF0))
+      (setf (aref (sm89-r cpu) 82) #x20 (aref (sm89-r cpu) 83) 0)
+      (run1 cpu (sm89-assemble 'atomg-nou :rd 88 :ra 80 :data 82 :offset 32 :e 1 :kind 2 :how 0))
+      (chk "atomg-u64-old-lo" (aref (sm89-r cpu) 88) #xFFFFFFF0)
+      (chk "atomg-u64-old-hi" (aref (sm89-r cpu) 89) 1)
+      (chk "atomg-u64-mem" (with-isa (sm89) (mem 64 #x30020)) #x0000000200000010)
+      (run1 cpu (sm89-assemble 'red :rd 255 :ra 80 :data 82 :ur 63 :b91 0 :offset 32 :e 1 :kind 2 :how 0))
+      (chk "red-u64-mem" (with-isa (sm89) (mem 64 #x30020)) #x0000000200000030)
+
+      (setf (aref *sm89-shared* 32) 50
+            (aref (sm89-r cpu) 84) 128
+            (aref (sm89-r cpu) 85) 15)
+      (run1 cpu (sm89-assemble 'atoms :rd 86 :ra 84 :data 85 :ur 63 :b91 0 :offset 0 :kind 0 :how 0))
+      (chk "atoms-add-old" (aref (sm89-r cpu) 86) 50)
+      (chk "atoms-add-mem" (aref *sm89-shared* 32) 65)
+      (setf (aref (sm89-r cpu) 85) #x0F)
+      (run1 cpu (sm89-assemble 'atoms-nou :rd 86 :ra 84 :data 85 :ur 63 :b91 0 :offset 0 :kind 0 :how 5)) ; AND
+      (chk "atoms-nou-and-old" (aref (sm89-r cpu) 86) 65)
+      (chk "atoms-nou-and-mem" (aref *sm89-shared* 32) 1)
+      (run1 cpu (sm89-assemble 'atoms-popc-inc :ra 84 :offset 0))
+      (chk "atoms-popc-inc" (aref *sm89-shared* 32) 2)
+      (run1 cpu (sm89-assemble 'atoms :rd 86 :ra 84 :data 85 :ur 63 :b91 0 :offset 0 :kind 3 :how 0))
+      (chk "atoms-f32-refused" (sm89-exc cpu) +exc-refused+)
+
+      ;; Warp collectives & matrix ops via SM89-WARP-STEP:
+      ;; SHFL (-ii/-ri/-ir/-rr), VOTE, UVOTE, MATCH, REDUX, MOVM, LDSM, HMMA
+      (let* ((w (make-sm89-warp))
+             (prog (sm89-program
+                    (list (list 'shfl-ii :rd 10 :ra 1 :f58w2 3 :f53w5 1 :f40w13 #x1F :f81w3 0)
+                          (list 'shfl-ri :rd 20 :ra 1 :f58w2 3 :f32w8 9 :f40w13 #x1F :f81w3 0)
+                          (list 'shfl-ir :rd 21 :ra 1 :f58w2 3 :f53w5 1 :f64w8 15 :f81w3 0)
+                          (list 'shfl-rr :rd 22 :ra 1 :f58w2 3 :f32w8 9 :f64w8 15 :f81w3 0)
+                          (list 'vote :rd 11 :f87w3 1 :f72w2 1 :f81w3 2)
+                          (list 'uvote :f16w6 12 :f87w3 1 :f72w2 0 :f81w3 2)
+                          (list 'match :rd 12 :ra 2 :b79 1)
+                          (list 'redux :f16w6 13 :ra 3 :f78w3 3)
+                          (list 'movm :rd 13 :ra 4)
+                          (list 'ldsm :rd 14 :ra 5 :imm24 0 :f72w2 0)
+                          (list 'hmma :rd 16 :ra 6 :rb 8 :rc 255 :f72w19 #x10))
+                    :code #x40000)))
+        (dotimes (i (length prog))
+          (with-isa (sm89) (set-mem 128 (+ #x40000 (* 16 i)) (aref prog i))))
+        (dotimes (lane 32)
+          (let ((lc (aref (sm89-warp-lanes w) lane)))
+            (setf (aref (sm89-r lc) 1) (+ 100 lane)
+                  (aref (sm89-r lc) 2) (logand lane 1)
+                  (aref (sm89-r lc) 3) (+ 10 lane)
+                  (aref (sm89-r lc) 4) (logior lane (ash (+ lane 32) 16))
+                  (aref (sm89-r lc) 5) (* 16 lane)
+                  (aref (sm89-r lc) 6) #x3C003C00
+                  (aref (sm89-r lc) 7) #x3C003C00
+                  (aref (sm89-r lc) 8) #x3C003C00
+                  (aref (sm89-r lc) 9) 1
+                  (aref (sm89-r lc) 15) #x1F
+                  (sm89-pr lc) (logior #x80 (if (oddp lane) 2 0)))
+            (dotimes (k 4)
+              (setf (aref *sm89-shared* (+ (* 4 lane) k)) (+ (* 16 lane) k)))))
+        (setf (sm89-warp-mask w) #xF (sm89-warp-pc w) #x40000)
+        (dotimes (i 8) (sm89-warp-step w))
+        (let ((l0 (aref (sm89-warp-lanes w) 0))
+              (l1 (aref (sm89-warp-lanes w) 1)))
+          (chk "warp-shfl-ii-l0" (aref (sm89-r l0) 10) 101)
+          (chk "warp-shfl-ii-l1" (aref (sm89-r l1) 10) 100)
+          (chk "warp-shfl-ri-l0" (aref (sm89-r l0) 20) 101)
+          (chk "warp-shfl-ir-l0" (aref (sm89-r l0) 21) 101)
+          (chk "warp-shfl-rr-l1" (aref (sm89-r l1) 22) 100)
+          (chk "warp-vote-ballot" (aref (sm89-r l0) 11) #xA)
+          (chk "warp-vote-p2" (bit-at (sm89-pr l0) 2) 1)
+          (chk "warp-uvote-ur12" (aref *sm89-ur* 12) #xA)
+          (chk "warp-uvote-up2" (bit-at *sm89-up* 2) 0)
+          (chk "warp-match-l0" (aref (sm89-r l0) 12) #x5)
+          (chk "warp-match-l1" (aref (sm89-r l1) 12) #xA)
+          (chk "warp-redux-sum" (aref *sm89-ur* 13) 46))
+        (setf (sm89-warp-mask w) #xFFFFFFFF)
+        (dotimes (i 3) (sm89-warp-step w))
+        (let ((l0 (aref (sm89-warp-lanes w) 0))
+              (l3 (aref (sm89-warp-lanes w) 3)))
+          (chk "warp-movm-l0" (aref (sm89-r l0) 13) #x00040000)
+          (chk "warp-ldsm-l0" (aref (sm89-r l0) 14) 0)
+          (chk "warp-ldsm-l3" (aref (sm89-r l3) 14) 3)
+          (chk "warp-hmma-d0" (aref (sm89-r l0) 16) #x41000000) ; 8.0f
+          (chk "warp-hmma-d3" (aref (sm89-r l3) 19) #x41000000)))
+
       ;; Refused instructions raise +exc-refused+
       (run1 cpu (sm89-assemble 'psetp))
       (chk "psetp-refused" (sm89-exc cpu) +exc-refused+)
       (run1 cpu (sm89-assemble 'qmma :rd 1 :ra 2 :rb 3 :rc 4))
       (chk "qmma-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'fadd-ir :rd 1 :ra 2 :imm 0))
-      (chk "fadd-ir-refused" (sm89-exc cpu) +exc-refused+)
       (run1 cpu (sm89-assemble 'mufu-rr :rd 1 :rb 2 :mufuop 9))
       (chk "mufu-tanh-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'fswzadd :rd 1 :ra 2))
-      (chk "fswzadd-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'f2ip :rd 1 :ra 2))
-      (chk "f2ip-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'hfma2-mma-rr :rd 1 :ra 2 :rb 3 :rc 4))
-      (chk "hfma2-mma-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'atomg :rd 1))
-      (chk "atomg-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'tex))
-      (chk "tex-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'shfl-rr :rd 1 :ra 2))
-      (chk "shfl-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'bar))
-      (chk "bar-refused" (sm89-exc cpu) +exc-refused+)))
+      (run1 cpu (sm89-assemble 'out-rr :rd 1 :ra 2))
+      (chk "out-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'isberd))
+      (chk "isberd-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'stub-set))
+      (chk "stub-set-refused" (sm89-exc cpu) +exc-refused+))
+
+    ;; Texture & surface semantics (TEX, TLD, TLD4, TXQ, TMML, TXD, SULD.P, SUST.P, SURED, SUATOM)
+    (let ((cpu (make-sm89 :lane 0))
+          (cb-ref (logior (ash 2 14) 4)))
+      (setf (aref *sm89-cb* (+ (* 2 +cb-words+) 4)) #x00100042
+            (aref *sm89-ur* 5) #x00100055
+            (aref (sm89-r cpu) 10) #x3F0000A1
+            (aref (sm89-r cpu) 11) #x3F0000B2
+            (aref (sm89-r cpu) 12) #x00100077)
+      (run1 cpu (sm89-assemble 'tex :rd 4 :rd2 6 :ra 10 :rb 255 :handle cb-ref :dim 1 :mask 15))
+      (chk "tex-2d-r4" (aref (sm89-r cpu) 4) #x010042A1)
+      (chk "tex-2d-r6" (aref (sm89-r cpu) 6) #x210042A1)
+      (run1 cpu (sm89-assemble 'tex-b :rd 20 :rd2 22 :ra 10 :rb 12 :dim 1 :scr 1 :lod 1 :mask 10))
+      (chk "tex-b-scr-y" (aref (sm89-r cpu) 20) #x112077A1)
+      (chk "tex-b-scr-w" (aref (sm89-r cpu) 21) #x312077A1)
+      (setf (aref (sm89-r cpu) 12) #x00100088)
+      (run1 cpu (sm89-assemble 'tex-b :rd 24 :ra 10 :rb 12 :dim 1 :scr 1 :f16 1 :mask 10))
+      (chk "tex-b-f16" (aref (sm89-r cpu) 24) #x40003C00)
+      (setf (aref (sm89-r cpu) 10) 3 (aref (sm89-r cpu) 11) #x3F0000A5
+            (aref (sm89-r cpu) 12) #x3F0000B6 (aref (sm89-r cpu) 14) #x3F800000 (aref (sm89-r cpu) 15) #x3F800000)
+      (run1 cpu (sm89-assemble 'tex-u :rd 16 :rd2 18 :ra 10 :rb 14 :ua 5 :b91 1 :dim 5 :lod 2 :dc 1 :mask 15))
+      (chk "tex-u-dc-r16" (aref (sm89-r cpu) 16) #x011655A5)
+      (chk "tex-u-dc-r17" (aref (sm89-r cpu) 17) 0)
+      (chk "tex-u-dc-r19" (aref (sm89-r cpu) 19) #x3F800000)
+      ;; TLD, TLD.U
+      (setf (aref (sm89-r cpu) 10) #x10 (aref (sm89-r cpu) 11) #x20 (aref (sm89-r cpu) 14) 3)
+      (run1 cpu (sm89-assemble 'tld :rd 4 :ra 10 :rb 14 :handle cb-ref :dim 1 :lod 3 :mask 3))
+      (chk "tld-2d-ll-r4" (aref (sm89-r cpu) 4) #x01F04213)
+      (chk "tld-2d-ll-r5" (aref (sm89-r cpu) 5) #x11F04213)
+      (setf (aref (sm89-r cpu) 10) 2 (aref (sm89-r cpu) 11) #x21)
+      (run1 cpu (sm89-assemble 'tld-u :rd 6 :ra 10 :ua 5 :b91 1 :dim 5 :lod 1 :mask 1))
+      (chk "tld-u-arr-lz" (aref (sm89-r cpu) 6) #x01F45521)
+      ;; TLD4, TLD4.B, TLD4.U
+      (setf (aref (sm89-r cpu) 10) #xA1 (aref (sm89-r cpu) 11) #xB2
+            (aref (sm89-r cpu) 12) #x00100077 (aref (sm89-r cpu) 13) #x3F000000)
+      (run1 cpu (sm89-assemble 'tld4 :rd 4 :rd2 6 :ra 10 :handle cb-ref :dim 1 :comp 2 :mask 15))
+      (chk "tld4-r4" (aref (sm89-r cpu) 4) #x012042A1)
+      (chk "tld4-r6" (aref (sm89-r cpu) 6) #x212042A1)
+      (run1 cpu (sm89-assemble 'tld4-b :rd 8 :ra 10 :rb 12 :dim 1 :comp 1 :dc 1 :mask 1))
+      (chk "tld4-b-dc" (aref (sm89-r cpu) 8) #x011277A1)
+      (run1 cpu (sm89-assemble 'tld4-u :rd 9 :rd2 11 :ra 10 :ua 5 :b91 1 :dim 1 :comp 3 :mask 5))
+      (chk "tld4-u-r9" (aref (sm89-r cpu) 9) #x013055A1)
+      (chk "tld4-u-r10" (aref (sm89-r cpu) 10) #x213055A1)
+      ;; TXQ, TXQ.B, TXQ.U
+      (setf (aref (sm89-r cpu) 10) 2 (aref (sm89-r cpu) 12) #x00100077 (aref (sm89-r cpu) 13) 4)
+      (run1 cpu (sm89-assemble 'txq :rd 4 :rd2 8 :ra 10 :handle cb-ref :query 0 :mask 15))
+      (chk "txq-r4" (aref (sm89-r cpu) 4) #x00004202)
+      (chk "txq-r8" (aref (sm89-r cpu) 8) #x20004202)
+      (run1 cpu (sm89-assemble 'txq-b :rd 14 :ra 12 :query 0 :mask 9))
+      (chk "txq-b-r14" (aref (sm89-r cpu) 14) #x00007704)
+      (chk "txq-b-r15" (aref (sm89-r cpu) 15) #x30007704)
+      (run1 cpu (sm89-assemble 'txq-u :rd 16 :ra 10 :ua 5 :b91 1 :query 0 :mask 1))
+      (chk "txq-u-r16" (aref (sm89-r cpu) 16) #x00005502)
+      ;; TMML, TXD, TXD.U
+      (setf (aref (sm89-r cpu) 10) #xA1)
+      (run1 cpu (sm89-assemble 'tmml :rd 4 :ra 10 :handle cb-ref :dim 1 :mask 3))
+      (chk "tmml-2d" (aref (sm89-r cpu) 4) #x01E042A1)
+      (setf (aref (sm89-r cpu) 10) #x20 (aref (sm89-r cpu) 11) #x30 (aref (sm89-r cpu) 12) 4 (aref (sm89-r cpu) 14) #x05)
+      (run1 cpu (sm89-assemble 'txd-u :rd 4 :ra 10 :rb 14 :ua 5 :b91 1 :dim 5 :mask 1))
+      (chk "txd-u-arr" (aref (sm89-r cpu) 4) #x01045525)
+      (run1 cpu (sm89-assemble 'txd :rd 4 :ra 10 :rb 14 :handle cb-ref :dim 1 :mask 1))
+      (chk "txd-2d" (aref (sm89-r cpu) 4) #x01004225)
+      ;; SULD.P, SUST.P, SURED, SUATOM
+      (setf (aref (sm89-r cpu) 10) #x33 (aref (sm89-r cpu) 11) #x44)
+      (run1 cpu (sm89-assemble 'suld-p :rd 4 :ra 10 :handle cb-ref :dim 3 :mask 5))
+      (chk "suld-p-r4" (aref (sm89-r cpu) 4) #x03004233)
+      (chk "suld-p-r5" (aref (sm89-r cpu) 5) #x23004233)
+      (setf (aref (sm89-r cpu) 20) #x0A (aref (sm89-r cpu) 21) #x0B)
+      (run1 cpu (sm89-assemble 'sust-p :ra 10 :data 20 :handle cb-ref :dim 3 :mask 6))
+      (chk "sust-p-tag" *tex-store-tag* #x036423AB)
+      (setf (aref (sm89-r cpu) 20) #x25)
+      (run1 cpu (sm89-assemble 'sured :ra 10 :data 20 :handle cb-ref :dim 3 :atype 0 :how 0))
+      (chk "sured-add" *surf-atom-val* #x125)
+      (setf (aref (sm89-r cpu) 20) #x77)
+      (run1 cpu (sm89-assemble 'suatom :rd 4 :ra 10 :data 20 :handle cb-ref :dim 1 :atype 1 :how 8))
+      (chk "suatom-exch-old" (aref (sm89-r cpu) 4) #x125)
+      (chk "suatom-exch-mem" *surf-atom-val* #x77)
+      ;; Tex/surface illegal & refused checks
+      (run1 cpu (sm89-assemble 'tex :rd 4 :ra 10 :dim 6 :mask 1))
+      (chk "tex-dim6-illegal" (sm89-exc cpu) +exc-illegal+)
+      (run1 cpu (sm89-assemble 'tex :rd 4 :ra 10 :dim 7 :mask 1))
+      (chk "tex-dim7-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'tld :rd 4 :ra 10 :dim 1 :lod 0 :mask 1))
+      (chk "tld-lod0-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'tld4 :rd 4 :ra 10 :dim 1 :aoffi 3 :mask 1))
+      (chk "tld4-aoffi3-illegal" (sm89-exc cpu) +exc-illegal+)
+      (run1 cpu (sm89-assemble 'txq :rd 4 :ra 10 :query 1 :mask 1))
+      (chk "txq-q1-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'suld-p :rd 4 :ra 10 :dim 6 :mask 1))
+      (chk "suld-dim6-illegal" (sm89-exc cpu) +exc-illegal+)
+      (run1 cpu (sm89-assemble 'suatom :rd 4 :ra 10 :data 20 :dim 3 :atype 0 :how 3))
+      (chk "suatom-how3-refused" (sm89-exc cpu) +exc-refused+)))
   (format t "sm89_sem: ~D/~D passed~%" (- checks fails) checks)
   (format t "~:[FAIL~;PASS~]~%" (= fails 0)))
