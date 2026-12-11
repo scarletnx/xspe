@@ -290,8 +290,11 @@
           (return-from present-draw-state 3))
         (setf (gfx-ref pg vertex-attribute i format) (vk-format-of code :vertex)))))
   (dotimes (i 4)
-    (setf (gfx-ref pg color-target i format)
-          (if (= (aref (pr-pass-color p) i) 0) 0 (present-surface-vk-format (gfx-ref gfx color-target i format)))))
+    (let ((vkf (if (= (aref (pr-pass-color p) i) 0) 0 (present-surface-vk-format (gfx-ref gfx color-target i format)))))
+      (declare (type u32 vkf))
+      (setf (gfx-ref pg color-target i format) vkf)
+      (when (and (/= vkf 0) (/= (vk-format-numeric-kind vkf) 0))
+        (setf (gfx-ref pg blend i enable) 0))))
   (setf (gfx-ref pg viewport count) 1 (gfx-ref pg scissor count) 1 (gfx-ref pg multisample samples) 1
         (gfx-ref pg depth-target format) (present-surface-vk-format (gfx-ref gfx depth-target format))
         (gfx-ref pg depth-target stencil-format) (present-surface-vk-format (gfx-ref gfx depth-target stencil-format)))
@@ -334,6 +337,11 @@
                              0
                              (present-surface-vk-format (gfx-ref gfx color-target i format)))
                          (gfx-ref gfx color-target i format)))
+                   ((and (string= g "BLEND") (string= n "ENABLE"))
+                    `(if (and (< i 4) (/= (aref (pr-pass-color p) i) 0)
+                              (/= (vk-format-numeric-kind (present-surface-vk-format (gfx-ref gfx color-target i format))) 0))
+                         0
+                         (gfx-ref gfx blend i enable)))
                    ((and (string= g "VIEWPORT") (string= n "COUNT")) 1)
                    ((and (string= g "SCISSOR") (string= n "COUNT")) 1)
                    ((and (string= g "MULTISAMPLE") (string= n "SAMPLES")) 1)

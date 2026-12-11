@@ -1,0 +1,26 @@
+maxwell: a non-square cube texture is not made (counted)
+non-square cube img 0
+tex refused 1
+maxwell: a compare function 0x0000 is no value the class header names: using always
+cube +X FF1122EE
+cube -X FF22EE11
+cube +Y FFEE1122
+cube -Y FF33CCDD
+cube +Z FFDD33CC
+cube -Z FFCCDD33
+mip2d lod 0 FF302010
+mip2d lod 1 FF605040
+mip2d lod 2 FF908070
+mip2d lod 3 FFC0B0A0
+mip2d lod 4 FFF0E0D0
+mipcube +Z lod 0 FF11AA22
+mipcube +Z lod 2 FF99BB44
+mipcube -Z lod 2 FF44BB99
+int-vtx-rt-uint 34141907
+txq-clamped-levels 05011010
+int-tex-rt-sint 6EFB50F6
+drawn 17
+unshaded 0
+refused 4 (int vtx) 0
+refused 6 (int rt) 0
+refused 8 (int tex) 0

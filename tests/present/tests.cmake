@@ -522,12 +522,17 @@ endif()
 set(present_mx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_MME}
     ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
+set(present_mx_dev_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_MME}
+    ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_VK} ${XSPE_PRESENT}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
 xspe_eval_test(present_mxtrace ${present_mx_lisp} ${present_t}/mxgpu.lisp ${present_t}/mxtrace.lisp)
 # the first draws (step 9f): SM53 programs translated at run time, cached, drawn; a dual vertex program; a program
 # with a bad branch refused (mxdraw.lisp); in ctil --eval against the reference device and model (mxdrawt.lisp), and
 # on the real device
 xspe_eval_test(present_mxdrawt ${present_mx_lisp} ${present_t}/mxdraw.lisp ${present_t}/mxdrawt.lisp)
 xspe_eval_test(present_mxcleart ${present_mx_lisp} ${present_t}/mxclear.lisp ${present_t}/mxcleart.lisp)
+# cube textures, mip levels > 0, and integer vertex attributes / colour targets / textures (mxcubemipint.lisp)
+xspe_eval_test(present_mxcubemipintt ${present_mx_lisp} ${present_t}/mxcubemipint.lisp ${present_t}/mxcubemipintt.lisp)
 xspe_eval_test(present_clearintt ${XSPE_CORE} ${present_t}/clearintfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${present_t}/clearintt.lisp)
 # local only: the build's SM53 translator on a folder of ScarletNX corpus files, counts only (sm53corp.lisp); the
 # programs come from games, so the test runs only where XSPE_TEST_SM53_CORPUS names such a folder, and nothing of it
@@ -687,6 +692,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mxops.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxops -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxops PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    add_test(NAME present_mxcubemipint
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_dev_lisp};${present_t}/mxcubemipint.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mxcubemipint.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxcubemipint -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mxcubemipint PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 # the T239 (GA10F) block linear detile shader (src/present/detile.lisp from mx-bl-offset): SPIR-V module built and
 # checked, and the exact T239 GOB swizzle verified against GM20B (t239det.lisp)
