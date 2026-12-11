@@ -40,7 +40,7 @@ named in `model.lisp`.
 | `alu.lisp` | the double and single operand instructions |
 | `eis.lisp` | MUL, DIV, ASH, ASHC |
 | `flow.lisp` | branches, SOB, JMP, JSR, RTS, MARK, the traps, RTI/RTT, HALT, WAIT, RESET, SPL, MFPT, the condition code operators, MTPS/MFPS, MFPx/MTPx, CSM, TSTSET, WRTLCK |
-| `fpp.lisp` | the FP11: not described yet (refused) |
+| `fpp.lisp` | the FIS (KEV11) and FP11 floating point processors (F and D formats via `src/core/decflt.lisp`) |
 | `exc.lisp` | the trap requests in priority order, the vectors, the entry, interrupts |
 | `exec.lisp` | the guest role: executor, decoder, step, run, start (`define-pdp11-cpu`) |
 | `asm.lisp` | `pdp11-assemble`: words from the same encodings, for tests |
@@ -82,9 +82,6 @@ CSM follows [PDP11AH] Table 5-1 (the maintainer chose the handbook).
 
 ## Not described yet (refused, `+refused-undescribed+`)
 
-- FIS (FADD, FSUB, FMUL, FDIV) and the whole FP11 (F and D formats,
-  FEC, the -0 and undefined variable traps, vector 244): waiting for
-  the shared DEC float formats in core.
 - The CIS, the microcode instructions (LDUB, MED, XFC).
 - The LSI-11's FMUL/FDIV push of one word under R6 ([PDP11AH] Appendix
   B item 22).

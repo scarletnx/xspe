@@ -4,6 +4,7 @@
 # model differences), a program evaluated and lowered to C, and gen/ against a fresh run of pdp11gen.
 set(pdp11_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(pdp11_sem ${XSPE_CORE} ${XSPE_PDP11} ${pdp11_t}/run.lisp ${pdp11_t}/sem.lisp)
+xspe_eval_test(pdp11_fpp ${XSPE_CORE} ${XSPE_PDP11} ${pdp11_t}/fpp.lisp)
 # relocation on, an MMU abort's MMR0-MMR2, PIRQ, in every model with an MMU
 xspe_eval_test(pdp11_mmu ${XSPE_CORE} ${XSPE_PDP11} ${pdp11_t}/run.lisp ${pdp11_t}/mmu.lisp)
 # every encoder, and the timing tables' prices
