@@ -344,6 +344,19 @@
     "forms (f n ...) whose value is an N-bit unsigned value; a pair's
      front-end adds its host's memory reads")
 
+  (defparameter *memo-limit* 131072
+    "the most answers a search's memo of one function of forms (UWIDTH's, STATIC-P's, SIMP's) keeps: the
+     cover makes forms of its own all the time (a tile's operands bound, a value put in), so a memo that
+     kept every one until the search ends would keep them all (the cons container of a VU upper with a
+     broadcast was full). A memo at the limit starts again empty: it keeps the answers of the forms in
+     use now, and an answer it lost is found again the same")
+
+  (defun memo-keep (table key value)
+    "VALUE kept in TABLE for KEY (a memo of *MEMO-LIMIT* answers at most) -> VALUE"
+    (when (>= (hash-table-count table) *memo-limit*)
+      (clrhash table))
+    (setf (gethash key table) value))
+
   (defvar *uwidth-memo* nil
     "UWIDTH's answers for the forms of the instruction being searched (an EQ hash table, or nil: none
      kept), each with the *UWIDTH-LEAF*, *FIELD-WIDTHS* and *SIZED-FORMS* it was found under")
@@ -360,7 +373,7 @@
           (if (and m (eq (first m) *uwidth-leaf*) (eq (second m) *field-widths*) (eq (third m) *sized-forms*))
               (fourth m)
               (let ((v (uwidth-1 x)))
-                (setf (gethash x *uwidth-memo*) (list *uwidth-leaf* *field-widths* *sized-forms* v))
+                (memo-keep *uwidth-memo* x (list *uwidth-leaf* *field-widths* *sized-forms* v))
                 v)))
         (uwidth-1 x)))
 
@@ -571,7 +584,110 @@
               (when (other-read-p body) (return-from roll-lanes nil)))
             (list* 'vmap w (list 'lambda vars body) ops))))))
 
+;; ---- forms as DAGs -----------------------------------------------------------------
+  ;; A form the cover reads is a DAG: a LET's value put in at each of its variable's reads is one form,
+  ;; read there each time. CL's SUBST and SUBLIS (ctil's prelude) copy the tree: each read becomes a
+  ;; copy of its own, and a copy of copies at each nesting, so a lane body of nested LETs (the EE's
+  ;; adder, eefloat.lisp) grew from 556 conses to 280 thousand. DAG-SUBST and DAG-SUBLIS keep each
+  ;; part that changes nothing as it is, and walk each shared part once.
+
+  (defun dag-walk (fn tree)
+    "TREE with each part FN gives a value for (a second value true) as that value, the rest kept:
+     each cons whose parts change nothing is TREE's own, and a cons met again is not walked again"
+    (let ((memo nil) (n 0))
+      (labels ((walk (x)
+                 (multiple-value-bind (v hit) (funcall fn x)
+                   (cond (hit v)
+                         ((atom x) x)
+                         ((and memo (nth-value 1 (gethash x memo))) (gethash x memo))
+                         (t (let* ((a (walk (car x))) (d (walk (cdr x)))
+                                   (r (if (and (eq a (car x)) (eq d (cdr x))) x (cons a d))))
+                              ;; the table for a form past a few dozen conses: a small one is walked alone
+                              (when (and (null memo) (> (setq n (1+ n)) 64))
+                                (setq memo (make-hash-table :test 'eq)))
+                              (when memo (setf (gethash x memo) r))
+                              r))))))
+        (walk tree))))
+
+  (defun dag-rewrite (fn form)
+    "FORM with each subform (head . operands) rewritten: (FN x walk) gives its value and true, or nil and
+     nil for x with its operands walked (WALK, the walk itself, for FN's own operands); atoms and quoted
+     forms are kept. A form whose operands change nothing is FORM's own, and a form met again is not
+     walked again: a DAG stays one"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (x)
+                 (if (or (atom x) (eq (car x) 'quote))
+                     x
+                     (multiple-value-bind (hit found) (gethash x memo)
+                       (if found
+                           hit
+                           (setf (gethash x memo)
+                                 (multiple-value-bind (v done) (funcall fn x #'walk)
+                                   (if done
+                                       v
+                                       (let ((ops (mapcar #'walk (cdr x))))
+                                         (if (every #'eq ops (cdr x)) x (cons (car x) ops)))))))))))
+        (walk form))))
+
+  (defun dag-subst (new old tree &key (test #'eql))
+    "SUBST's answer, sharing (DAG-WALK)"
+    (dag-walk (lambda (x) (if (funcall test old x) (values new t) (values nil nil))) tree))
+
+  (defun dag-sublis (alist tree &key (test #'eql))
+    "SUBLIS's answer, sharing (DAG-WALK)"
+    (dag-walk (lambda (x) (let ((p (assoc x alist :test test))) (if p (values (cdr p) t) (values nil nil)))) tree))
+
+  ;; SIMP is a function of its form and of what UWIDTH and CONST-RANGE read (*UWIDTH-LEAF*,
+  ;; *FIELD-WIDTHS*, *SIZED-FORMS*, *RANGE-LEAF*; *RANGE-FACTS* none). A search (SEARCH-VARIANTS) keeps
+  ;; its answers by the form (EQ), one table for each of those contexts: the cover asks again for the
+  ;; forms it has (a tile's operand cut to a register's width, a form with a static count set to each
+  ;; of its values), and a form read twice in a DAG is walked once. A lane map's body is simplified
+  ;; under its lanes' widths: that context is one function for each width, lanes and outer context,
+  ;; so that it is one context each time.
+
+  (defvar *simp-memo* nil
+    "while a search runs, (contexts): each context (uwidth-leaf field-widths sized-forms range-leaf) with
+     its EQ table of SIMP's answers (the last 16 kept); nil: none kept")
+
+  (defvar *simp-lane-leaves* nil
+    "while a search runs, (entries): the lane maps' *UWIDTH-LEAF* functions made for SIMP, each
+     (w params outer function)")
+
+  (defun simp-memo-table ()
+    "the EQ table of SIMP's answers in the context now"
+    (let ((l *uwidth-leaf*) (f *field-widths*) (z *sized-forms*) (r *range-leaf*))
+      (or (cdr (find-if (lambda (e) (let ((c (car e)))
+                                      (and (eq (first c) l) (eq (second c) f) (eq (third c) z) (eq (fourth c) r))))
+                        (car *simp-memo*)))
+          (let ((tab (make-hash-table :test 'eq)))
+            (push (cons (list l f z r) tab) (car *simp-memo*))
+            (when (> (length (car *simp-memo*)) 16)
+              (setf (car *simp-memo*) (subseq (car *simp-memo*) 0 16)))
+            tab))))
+
+  (defun simp-lane-leaf (w params outer)
+    "the *UWIDTH-LEAF* of a lane map's body: PARAMS are W bits, the rest OUTER's; one function for each
+     (w params outer) while a search runs"
+    (flet ((make () (lambda (y) (if (member y params) w (and outer (funcall outer y))))))
+      (if (null *simp-lane-leaves*)
+          (make)
+          (let ((e (find-if (lambda (e) (and (eql (first e) w) (equal (second e) params) (eq (third e) outer)))
+                            (car *simp-lane-leaves*))))
+            (if e
+                (fourth e)
+                (let ((f (make)))
+                  (push (list w params outer f) (car *simp-lane-leaves*))
+                  f))))))
+
   (defun simp (x)
+    "X simplified (SIMP-1), the answer kept while a search runs (*SIMP-MEMO*)"
+    (if (or (atom x) (null *simp-memo*) *range-facts*)
+        (simp-1 x)
+        (let ((tab (simp-memo-table)))
+          (multiple-value-bind (hit found) (gethash x tab)
+            (if found hit (memo-keep tab x (simp-1 x)))))))
+
+  (defun simp-1 (x)
     (cond ((atom x) x)
           ((eq (car x) 'quote) x)
           ;; canonicalize VMAP lane lambdas (alpha-renamed in first-use order,
@@ -587,10 +703,7 @@
                   (rename (mapcar #'cons ordered canon-params))
                   (reordered-args (mapcar (lambda (p) (nth (position p params) args)) ordered))
                   (outer-leaf *uwidth-leaf*)
-                  (*uwidth-leaf* (lambda (y)
-                                   (if (member y canon-params)
-                                       w
-                                       (and outer-leaf (funcall outer-leaf y)))))
+                  (*uwidth-leaf* (simp-lane-leaf w canon-params outer-leaf))
                   (body (simp (list 'wrap w (sublis rename (third (third x)))))))
              (list* 'vmap w (list 'lambda canon-params body) reordered-args)))
           (t (let ((x (if (symbolp (car x)) (cons (car x) (mapcar #'simp (cdr x))) (mapcar #'simp x))))
@@ -722,10 +835,20 @@
           (t (mapcar #'mask-and-not x))))
 
   (defun mentions-p (form syms)
-    (cond ((symbolp form) (member form syms))
-          ((consp form) (and (not (eq (car form) 'quote))
-                             (some (lambda (x) (mentions-p x syms)) form)))
-          (t nil)))
+    "does FORM name one of SYMS (outside a quote)? -> its tail of SYMS. A form met again in a DAG is
+     not walked again (a table past a few dozen conses)"
+    (let ((seen nil) (n 0))
+      (labels ((walk (form)
+                 (cond ((symbolp form) (member form syms))
+                       ((consp form)
+                        (cond ((eq (car form) 'quote) nil)
+                              ((and seen (gethash form seen)) nil)
+                              (t (when (and (null seen) (> (setq n (1+ n)) 64))
+                                   (setq seen (make-hash-table :test 'eq)))
+                                 (when seen (setf (gethash form seen) t))
+                                 (some #'walk form))))
+                       (t nil))))
+        (walk form))))
 
   (defun lift-immediates (vmap fields &optional (widths nil))
     "VMAP is (vmap w (lambda params body) args...): immediates in the body (subforms

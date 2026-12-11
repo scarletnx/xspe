@@ -995,7 +995,7 @@
                    (eq (fifth m) *static-leaves*))
               (fourth m)
               (let ((v (static-p-1 x)))
-                (setf (gethash x *static-memo*) (list *field-widths* *pure-fns* *never-static* v *static-leaves*))
+                (memo-keep *static-memo* x (list *field-widths* *pure-fns* *never-static* v *static-leaves*))
                 v)))
         (static-p-1 x)))
 

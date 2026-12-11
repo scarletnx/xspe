@@ -2090,7 +2090,7 @@
             (when n
               (multiple-value-bind (lo hi) (const-range n)
                 (let ((maps (loop for v from lo to hi
-                                  collect (multiple-value-bind (m o) (x86-gather-map (simp (subst v n expr :test #'equal)))
+                                  collect (multiple-value-bind (m o) (x86-gather-map (simp (dag-subst v n expr :test #'equal)))
                                             (and m (or (null operand) (equal o operand)) (setq operand o) (cons v m))))))
                   (when (every #'identity maps)
                     (return-from x86-vec-gather-cover
@@ -2102,7 +2102,7 @@
           (let ((n (x86-gather-dyn-count expr)))
             (multiple-value-bind (lo hi) (const-range n)
               (let ((maps (loop for v from lo to hi
-                                collect (multiple-value-bind (m o) (x86-gather-map (simp (subst v n expr :test #'equal)))
+                                collect (multiple-value-bind (m o) (x86-gather-map (simp (dag-subst v n expr :test #'equal)))
                                           (and m (or (null operand) (equal o operand)) (setq operand o) (cons v m))))))
                 (when (and operand (every #'identity maps))
                   (return-from x86-vec-gather-cover
@@ -2126,17 +2126,20 @@
                 (values best best-plan))))))))
 
   (defun x86-lane-normal (x)
-    "a lane body with its LETs put in and its CONDs as IFs"
-    (cond ((or (atom x) (eq (car x) 'quote)) x)
-          ((and (member (car x) '(let let*)) (every #'consp (second x)))
-           (let ((body (car (last x))))
-             (dolist (b (reverse (second x))) (setq body (subst (second b) (first b) body)))
-             (x86-lane-normal body)))
-          ((eq (car x) 'cond)
-           (x86-lane-normal (reduce (lambda (clause rest) (if (eq (car clause) t) (second clause)
-                                                               `(if ,(car clause) ,(second clause) ,rest)))
-                                    (cdr x) :from-end t :initial-value 0)))
-          (t (cons (car x) (mapcar #'x86-lane-normal (cdr x))))))
+    "a lane body with its LETs put in and its CONDs as IFs: a DAG, each LET's value one form at each of
+     its reads (match.lisp's DAG-REWRITE)"
+    (dag-rewrite (lambda (x walk)
+                   (cond ((and (member (car x) '(let let*)) (every #'consp (second x)))
+                          (let ((body (car (last x))))
+                            (dolist (b (reverse (second x))) (setq body (dag-subst (second b) (first b) body)))
+                            (values (funcall walk body) t)))
+                         ((eq (car x) 'cond)
+                          (values (funcall walk (reduce (lambda (clause rest) (if (eq (car clause) t) (second clause)
+                                                                                   `(if ,(car clause) ,(second clause) ,rest)))
+                                                        (cdr x) :from-end t :initial-value 0))
+                                  t))
+                         (t (values nil nil))))
+                 x))
 
   (defun x86-iota-p (a w)
     "-> :be or :le when A is the vector of lane indices of width W in that numbering"
@@ -2172,29 +2175,30 @@
                                          collect (and (= (floor (* j v) w) k) (mod (* j v) w)))))
                          (and (every #'integerp offs) (every (lambda (o) (eql o (first offs))) offs)
                               (first offs))))))
-                 (walk (x)
-                   (cond ((or (atom x) (eq (car x) 'quote)) x)
-                         ;; a lane at an index no lane computes: a scalar every lane reads alike
+                 (rewrite (x walk)
+                   (cond ;; a lane at an index no lane computes: a scalar every lane reads alike
                          ;; (X86-LIFT-SCALARS splats it)
                          ((and (eq (car x) 'lane-le) (eql (second x) w) (not (member (third x) params))
                                (not (mentions-p (fourth x) params)) (static-p (fourth x)))
-                          x)
+                          (values x t))
                          ;; a narrower lane inside the lane's own, at one offset in every lane (sumb's
                          ;; bytes of its word): that bit field of the own lane
                          ((and (eq (car x) 'lane-le) (integerp (second x)) (< (second x) w)
                                (zerop (mod w (second x))) (not (member (third x) params))
                                (sub-lane-offset (second x) (fourth x)))
-                          `(bit-field ,(own-lane (third x)) ,(sub-lane-offset (second x) (fourth x)) ,(second x)))
+                          (values `(bit-field ,(own-lane (third x)) ,(sub-lane-offset (second x) (fourth x)) ,(second x)) t))
                          ((and (eq (car x) 'lane-le) (eql (second x) w) (not (member (third x) params)))
-                          (if (own-index-p (fourth x))
-                              (own-lane (third x))
-                              (list 'lane-le w
-                                    (or (cdr (assoc (third x) whole :test #'equal))
-                                        (let ((v (intern (format nil "WHOLE~D" (length whole)) :isel)))
-                                          (push (cons (third x) v) whole) v))
-                                    (walk (fourth x)))))
-                         (t (cons (car x) (mapcar #'walk (cdr x)))))))
-          (let ((b (walk body)))
+                          (values (if (own-index-p (fourth x))
+                                      (own-lane (third x))
+                                      (list 'lane-le w
+                                            (or (cdr (assoc (third x) whole :test #'equal))
+                                                (let ((v (intern (format nil "WHOLE~D" (length whole)) :isel)))
+                                                  (push (cons (third x) v) whole) v))
+                                            (funcall walk (fourth x))))
+                                  t))
+                         (t (values nil nil)))))
+          ;; a DAG walked once (DAG-REWRITE)
+          (let ((b (dag-rewrite #'rewrite body)))
             (setq own (reverse own) whole (reverse whole))
             (values (list w (append params (mapcar #'cdr own)) b (append args (mapcar #'car own)))
                     (mapcar (lambda (c) (cons (cdr c) (car c))) whole)))))))
@@ -2223,24 +2227,25 @@
      test of (wrap W X), the bits it reads being a lane's (fsmh's preferred
      slot, which splats); where it stays below 128, a test of bit K mod W of
      X's lane K div W, a lane read by index (fsmb's mask, a gather)"
-    (labels ((walk (x)
-               (cond ((or (atom x) (eq (car x) 'quote)) x)
-                     ((and (eq (car x) 'logbitp) (= (length x) 3) (not (mentions-p (third x) params))
+    (labels ((rewrite (x walk)
+               (declare (ignore walk))
+               (cond ((and (eq (car x) 'logbitp) (= (length x) 3) (not (mentions-p (third x) params))
                            ;; a value known at translation leaves the lanes constant (fsmbi's mask)
                            (not (static-p (third x)))
                            (let ((u (uwidth (third x)))) (and u (> u w))))
                       (let ((ks (x86-lane-values (second x) w params args)))
-                        (cond ((and ks (every (lambda (k) (and (integerp k) (<= 0 k) (< k w))) ks))
-                               (list 'logbitp (second x) (list 'wrap w (third x))))
-                              ((and ks (every (lambda (k) (and (integerp k) (<= 0 k) (< k 128))) ks)
-                                    (let ((u (uwidth (third x)))) (and u (<= u 128))))
-                               (list 'logbitp `(logand ,(second x) ,(1- w))
-                                     `(lane-le ,w ,(x86-lane-as-field (third x))
-                                               (ash ,(second x) ,(- (integer-length (1- w)))))))
-                              (t x))))
-                     (t (cons (car x) (mapcar #'walk (cdr x)))))))
+                        (values (cond ((and ks (every (lambda (k) (and (integerp k) (<= 0 k) (< k w))) ks))
+                                       (list 'logbitp (second x) (list 'wrap w (third x))))
+                                      ((and ks (every (lambda (k) (and (integerp k) (<= 0 k) (< k 128))) ks)
+                                            (let ((u (uwidth (third x)))) (and u (<= u 128))))
+                                       (list 'logbitp `(logand ,(second x) ,(1- w))
+                                             `(lane-le ,w ,(x86-lane-as-field (third x))
+                                                       (ash ,(second x) ,(- (integer-length (1- w)))))))
+                                      (t x))
+                                t)))
+                     (t (values nil nil)))))
       ;; its LETs put in first: a LET's variable is no scalar, its value may read the lane (vperm's control)
-      (walk (x86-lane-normal body))))
+      (dag-rewrite #'rewrite (x86-lane-normal body))))
 
   (defun x86-lift-scalars (parts &optional (share t))
     "PARTS, (w params body args), with each value of the body that reads no
@@ -2255,19 +2260,20 @@
         (labels ((holds-p (x y)
                    ;; is Y a subform of X?
                    (or (equal x y) (and (consp x) (not (eq (car x) 'quote)) (some (lambda (e) (holds-p e y)) (cdr x)))))
-                 (walk (x)
-                   (cond ((or (atom x) (eq (car x) 'quote)) x)
-                         ;; a value that reads nothing (a constant a float form writes, whose format keyword
+                 (rewrite (x walk)
+                   (declare (ignore walk))
+                   (cond ;; a value that reads nothing (a constant a float form writes, whose format keyword
                          ;; STATIC-P does not count) is no scalar of the registers: it stays in the lanes
                          ((and (not (mentions-p x params)) (not (static-p x)) (free-symbols-p x)
                                (not (mentions-p x *x86-whole-leaves*))
                                (let ((u (uwidth x))) (and u (<= u w))))
-                          (or (cdr (assoc x lifted :test #'equal))
-                              (let ((v (intern (format nil "S~D" (length lifted)) :isel)))
-                                (push (cons x v) lifted)
-                                v)))
-                         (t (cons (car x) (mapcar #'walk (cdr x)))))))
-          (let ((b (walk body)) (shared nil))
+                          (values (or (cdr (assoc x lifted :test #'equal))
+                                      (let ((v (intern (format nil "S~D" (length lifted)) :isel)))
+                                        (push (cons x v) lifted)
+                                        v))
+                                  t))
+                         (t (values nil nil)))))
+          (let ((b (dag-rewrite #'rewrite body)) (shared nil))
             (setq lifted (reverse lifted))
             ;; a value that holds another lifted one (64 - n beside n) is written over that one's variable,
             ;; one splat for both, so the lane body keeps how they relate
@@ -2280,7 +2286,7 @@
                                                 return (cons outer inner)))))
                 (unless pair (return))
                 (destructuring-bind ((x . v) . (y . u)) pair
-                  (setq b (subst (subst u y x :test #'equal) v b)
+                  (setq b (dag-subst (dag-subst u y x :test #'equal) v b)
                         lifted (remove v lifted :key #'cdr)
                         shared t))))
             ;; and each lane variable's width, its value's: a splat's lane is the value itself

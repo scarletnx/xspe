@@ -56,12 +56,19 @@
 
   (defun free-symbols-p (x)
     "does X mention a variable (a symbol that is not T, NIL or a keyword, in
-     an argument position)?"
-    (cond ((null x) nil)
-          ((symbolp x) (not (or (eq x t) (keywordp x))))
-          ((atom x) nil)
-          ((eq (car x) 'quote) nil)
-          (t (some #'free-symbols-p (cdr x)))))
+     an argument position)? A form met again in a DAG is not walked again"
+    (let ((seen nil) (n 0))
+      (labels ((walk (x)
+                 (cond ((null x) nil)
+                       ((symbolp x) (not (or (eq x t) (keywordp x))))
+                       ((atom x) nil)
+                       ((eq (car x) 'quote) nil)
+                       ((and seen (gethash x seen)) nil)
+                       (t (when (and (null seen) (> (setq n (1+ n)) 64))
+                            (setq seen (make-hash-table :test 'eq)))
+                          (when seen (setf (gethash x seen) t))
+                          (some #'walk (cdr x))))))
+        (walk x))))
 
   (defun core-macro-p (f)
     "is F a macro of the core vocabulary with no effect (BIT-AT, BIT-FIELD,
