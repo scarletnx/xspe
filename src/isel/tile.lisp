@@ -1112,6 +1112,165 @@
                     `(logxor (vmap ,w (lambda ,params (wrap ,w (,(if (eq (car flag) 'satu-p) 'satu 'sats) ,k ,x))) ,@args)
                              (vmap ,w (lambda ,params (wrap ,w ,x)) ,@args)))))))))))
 
+  ;; ---- fields of one value, moved and summed ---------------------------------------------
+  ;; A description that assembles a value field by field (a float's sign, exponent and fraction, each
+  ;; read off another value, moved and or'ed in) reads the same bits a cover could take in one go: two
+  ;; fields of one value, adjacent there and moved by the same count, are one field moved; a constant
+  ;; added to a field before it is moved is a constant added after; an or of values that share no bit
+  ;; is their sum. FIELD-SUM-ALTERNATIVES spells such a sum with its fields merged, and
+  ;; FIELD-MOVE-ALTERNATIVES a field moved as one mask and one shift. Both are identities on integers.
+
+  (defun field-of (x)
+    "X as a field (source position size): (bit-field v p s), (bit-at v p), (ldb (byte s p) v), (wrap s v);
+     nil when it is none"
+    (cond ((atom x) nil)
+          ((and (eq (car x) 'bit-field) (= (length x) 4) (integerp (third x)) (integerp (fourth x))
+                (>= (third x) 0) (> (fourth x) 0))
+           (list (second x) (third x) (fourth x)))
+          ((and (eq (car x) 'bit-at) (= (length x) 3) (integerp (third x)) (>= (third x) 0))
+           (list (second x) (third x) 1))
+          ((and (eq (car x) 'ldb) (= (length x) 3) (consp (second x)) (eq (car (second x)) 'byte)
+                (integerp (second (second x))) (integerp (third (second x))) (> (second (second x)) 0)
+                (>= (third (second x)) 0))
+           (list (third x) (third (second x)) (second (second x))))
+          ((and (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)) (> (second x) 0))
+           (list (third x) 0 (second x)))
+          (t nil)))
+
+  (defun field-low-zeros (x)
+    "how many low bits of X are 0 whatever its operands' values (at most 4096)"
+    (cond ((integerp x) (if (zerop x) 4096 (1- (integer-length (logand x (- x))))))
+          ((atom x) 0)
+          ((and (eq (car x) 'ash) (= (length x) 3) (integerp (third x)) (>= (third x) 0))
+           (min 4096 (+ (field-low-zeros (second x)) (third x))))
+          ((and (member (car x) '(+ - logior logxor)) (cdr x)) (reduce #'min (mapcar #'field-low-zeros (cdr x))))
+          ((and (eq (car x) 'logand) (cdr x)) (reduce #'max (mapcar #'field-low-zeros (cdr x))))
+          ((and (eq (car x) 'if) (= (length x) 4)) (min (field-low-zeros (third x)) (field-low-zeros (fourth x))))
+          (t 0)))
+
+  (defun bits-below-p (q p)
+    "is Q a value of no more bits than P has 0 at its bottom (so that Q or'ed with P is their sum)?"
+    (let ((u (or (uwidth q) (multiple-value-bind (lo hi) (const-range q) (and lo (>= lo 0) (integer-length hi))))))
+      (and u (<= u (field-low-zeros p)))))
+
+  (defun disjoint-bits-p (p q)
+    (or (bits-below-p q p) (bits-below-p p q)))
+
+  (defun field-sum-terms (x shift)
+    "X moved left by SHIFT as a sum: -> its terms ((form . shift) ...) and its constant"
+    (let ((terms nil) (k 0))
+      (labels ((walk (x s)
+                 (cond ((integerp x) (incf k (ash x s)))
+                       ((and (consp x) (eq (car x) '+) (cdr x)) (dolist (y (cdr x)) (walk y s)))
+                       ((and (consp x) (eq (car x) '-) (= (length x) 3) (integerp (third x)))
+                        (walk (second x) s) (decf k (ash (third x) s)))
+                       ((and (consp x) (eq (car x) 'ash) (= (length x) 3) (integerp (third x)) (>= (third x) 0))
+                        (walk (second x) (+ s (third x))))
+                       ((and (consp x) (eq (car x) 'logior) (cddr x)
+                             (loop for (a . rest) on (cdr x) always (every (lambda (b) (disjoint-bits-p a b)) rest)))
+                        (dolist (y (cdr x)) (walk y s)))
+                       (t (push (cons x s) terms)))))
+        (walk x shift))
+      (values (nreverse terms) k)))
+
+  (defun field-merge (terms)
+    "TERMS ((form . shift) ...) with each two fields of one value that lie next to each other there, and are
+     moved by the same count, one field -> the terms, and whether two were merged"
+    (let ((merged nil))
+      (loop
+        (let ((hit nil))
+          (loop for a in terms until hit
+                do (let ((fa (field-of (car a))))
+                     (when fa
+                       (loop for b in terms until hit
+                             do (let ((fb (field-of (car b))))
+                                  (when (and fb (not (eq a b)) (equal (first fa) (first fb))
+                                             (= (second fb) (+ (second fa) (third fa)))
+                                             (= (cdr b) (+ (cdr a) (third fa))))
+                                    (setq hit (list a b (cons `(bit-field ,(first fa) ,(second fa) ,(+ (third fa) (third fb)))
+                                                              (cdr a))))))))))
+          (if hit
+              (setq merged t terms (substitute (third hit) (first hit) (remove (second hit) terms :test #'eq) :test #'eq))
+              (return (values terms merged)))))))
+
+  (defun field-sum-alternatives (expr)
+    "EXPR, a sum or an or of moved values, with the fields of one value it moves next to each other merged
+     (FIELD-MERGE): the merged fields, the other terms and the constant summed; an or whose operands share
+     bits keeps them out of the sum, an or of what is left. Nil when no two fields merge"
+    (when (and (consp expr) (member (car expr) '(+ logior ash -)))
+      (flet ((spell (terms k)
+               (let ((parts (append (mapcar (lambda (tm) (if (eql (cdr tm) 0) (car tm) `(ash ,(car tm) ,(cdr tm)))) terms)
+                                    (if (zerop k) nil (list k)))))
+                 (cond ((null parts) 0)
+                       ((null (cdr parts)) (car parts))
+                       (t (reduce (lambda (a b) (list '+ a b)) parts))))))
+        (let ((out nil))
+          (multiple-value-bind (terms k) (field-sum-terms expr 0)
+            (multiple-value-bind (m merged) (field-merge terms)
+              (when merged (push (spell m k) out))))
+          ;; an or of more than two operands, some of which share bits: a group of them that share none
+          ;; summed, or'ed with the rest
+          (when (and (eq (car expr) 'logior) (cdddr expr) (null out))
+            (let ((ops (cdr expr)))
+              (dolist (a ops)
+                (let ((group (list a)))
+                  (dolist (b ops)
+                    (when (and (not (eq a b)) (every (lambda (c) (disjoint-bits-p b c)) group))
+                      (setq group (append group (list b)))))
+                  (when (and (cdr group) (< (length group) (length ops)) (null out))
+                    (multiple-value-bind (terms k) (field-sum-terms (cons '+ group) 0)
+                      (multiple-value-bind (m merged) (field-merge terms)
+                        (when merged
+                          (push (reduce (lambda (x y) (list 'logior x y))
+                                        (append (remove-if (lambda (c) (member c group :test #'eq)) ops)
+                                                (list (spell m k))))
+                                out)))))))))
+          out))))
+
+  (defun field-move-alternatives (expr)
+    "(ash F n), F a field of size s at p of V and n >= 0: V masked where the field is, then moved by n - p;
+     or V moved by n - p, then masked where the field lands"
+    (when (and (consp expr) (eq (car expr) 'ash) (= (length expr) 3) (integerp (third expr)) (>= (third expr) 0))
+      (let ((f (field-of (second expr))) (n (third expr)))
+        (when (and f (not (eq (car (second expr)) 'wrap)))
+          (destructuring-bind (v p s) f
+            (let ((mask (1- (ash 1 s))))
+              (list (cond ((= n p) `(logand ,v ,(ash mask p)))
+                          ((> n p) `(ash (logand ,v ,(ash mask p)) ,(- n p)))
+                          (t `(logand (ash ,v ,(- n p)) ,(ash mask n)))))))))))
+
+  (defun choice-common-alternatives (expr)
+    "(if c A B) where A and B are sums, ors or exclusive ors with an operand in common (or one of them that
+     operand): the operation of that operand and the choice of the rest, 0 for an arm it is all of"
+    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+      (destructuring-bind (c a0 b0) (cdr expr)
+        ;; an arm cut to n bits (a lane's body), the other one too or of n bits at most: the choice of the
+        ;; arms as they are, cut
+        (let* ((n (some (lambda (x) (and (consp x) (eq (car x) 'wrap) (integerp (second x)) (second x))) (list a0 b0)))
+               (ok (or (null n)
+                       (every (lambda (x) (if (and (consp x) (eq (car x) 'wrap) (integerp (second x)))
+                                              (eql (second x) n)
+                                              (let ((u (uwidth x))) (and u (<= u n)))))
+                              (list a0 b0))))
+               (a (if (and n (consp a0) (eq (car a0) 'wrap)) (third a0) a0))
+               (b (if (and n (consp b0) (eq (car b0) 'wrap)) (third b0) b0)))
+        (when ok
+        (labels ((ops-of (x op) (if (and (consp x) (eq (car x) op) (cdr x))
+                                    (mapcan (lambda (y) (ops-of y op)) (cdr x))
+                                    (list x)))
+                 (rest-of (ops x op)
+                   (let ((r (remove x ops :test #'equal :count 1)))
+                     (cond ((null r) 0) ((null (cdr r)) (car r)) (t (reduce (lambda (p q) (list op p q)) r))))))
+          (let ((out nil))
+            (dolist (op '(+ logior logxor) out)
+              (let ((as (ops-of a op)) (bs (ops-of b op)))
+                (when (or (cdr as) (cdr bs))
+                  (let ((x (find-if (lambda (y) (member y bs :test #'equal)) as)))
+                    (when x
+                      (push (let ((y (list op x (list 'if c (rest-of as x op) (rest-of bs x op)))))
+                              (if n (list 'wrap n y) y))
+                            out)))))))))))))
+
   (defun vocabulary-alternatives (expr kind)
     "other spellings of EXPR as a 64-bit register operand (KIND :i64) or a
      128-bit vector operand (KIND :v128), identities of the core vocabulary

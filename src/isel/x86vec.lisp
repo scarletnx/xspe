@@ -1391,7 +1391,11 @@
                           (x86-lane-default-nan-alternatives expr w)
                           (x86-lane-nan-rule-alternatives expr w)
                           (x86-lane-fma-rule-alternatives expr w)
-                          (x86-lane-cmp-alternatives expr w))))
+                          (x86-lane-cmp-alternatives expr w)
+                          ;; fields of one value moved and summed (tile.lisp)
+                          (field-sum-alternatives expr)
+                          (field-move-alternatives expr)
+                          (choice-common-alternatives expr))))
         ;; a reader of single precision off the quotient to nearest even
         ;; (fexact.lisp): its value is no binary64, so a lane of any width,
         ;; and in a choice's test as well
@@ -1708,7 +1712,10 @@
                      (not (and (member (third expr) (list 0 (1- (ash 1 w))))
                                (member (fourth expr) (list 0 (1- (ash 1 w)))))))
             (let ((m `(if ,(second expr) ,(1- (ash 1 w)) 0)))
-              (push `(logior (logand ,m ,(third expr)) (logand (wrap ,w (lognot ,m)) ,(fourth expr))) out)))
+              (push (cond ((eql (fourth expr) 0) `(logand ,m ,(third expr)))
+                          ((eql (third expr) 0) `(logand (wrap ,w (lognot ,m)) ,(fourth expr)))
+                          (t `(logior (logand ,m ,(third expr)) (logand (wrap ,w (lognot ,m)) ,(fourth expr)))))
+                    out)))
           ;; two lanes A and B shifted together by N below w, A the high half (left) or the low one (right): the
           ;; pair as one 2w-bit value shifted and cut to a lane, as VPSHLD and VPSHRD spell it
           (when (and (eq (car expr) 'logior) (= (length expr) 3))

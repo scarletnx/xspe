@@ -1,0 +1,55 @@
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;; a value assembled field by field (tile.lisp's FIELD-SUM-ALTERNATIVES, FIELD-MOVE-ALTERNATIVES,
+;; CHOICE-COMMON-ALTERNATIVES): the double of a single spelled as its three fields, each read off the
+;; single, moved and or'ed in, is two of them read in one go, its sign moved apart, and the constant
+;; added once; the single of a double likewise. Each spelling is proved equal to what it spells, and the
+;; lane cover of x86-64 (x86vec.lisp) takes them: the double of a single was 16 forms, the single of a
+;; double 20
+(in-package :isel)
+(defun lf-unpack (x)
+  "a single's double, field by field: its exponent 0 a zero of its sign"
+  `(if (= (bit-field ,x 23 8) 0) (ash (bit-at ,x 31) 63)
+       (logior (ash (bit-at ,x 31) 63) (ash (+ (bit-field ,x 23 8) 896) 52) (ash (bit-field ,x 0 23) 29))))
+(defun lf-pack (r)
+  "a double's single, field by field: past the single's range its greatest value, below it a zero"
+  (let ((s `(ash (bit-at ,r 63) 31)) (e `(bit-field ,r 52 11)))
+    `(if (> ,e 1151) (logior ,s 2139095039)
+         (if (< ,e 897) ,s (logior ,s (ash (- ,e 896) 23) (bit-field ,r 29 23))))))
+;; 1. the spellings, each proved
+(let ((*print-pretty* nil) (*print-right-margin* 200))
+  (flet ((show (what e alts fields)
+           (format t "~A: ~S~%" what e)
+           (if (null alts)
+               (format t "  none~%")
+               (dolist (a alts)
+                 (format t "  ~S: ~(~A~)~%" a (car (prove-same e a :fields fields)))))))
+    (show "fields of a single" '(logior (ash (bit-at x 31) 63) (ash (+ (bit-field x 23 8) 896) 52) (ash (bit-field x 0 23) 29))
+          (field-sum-alternatives '(logior (ash (bit-at x 31) 63) (ash (+ (bit-field x 23 8) 896) 52) (ash (bit-field x 0 23) 29)))
+          '((x . 32)))
+    (show "fields of a double, the exponent less a constant" '(logior (ash (bit-at r 63) 31) (ash (- (bit-field r 52 11) 896) 23) (bit-field r 29 23))
+          (field-sum-alternatives '(logior (ash (bit-at r 63) 31) (ash (- (bit-field r 52 11) 896) 23) (bit-field r 29 23)))
+          '((r . 64)))
+    (show "fields not next to each other (none)" '(logior (bit-field x 0 8) (ash (bit-field x 9 8) 8))
+          (field-sum-alternatives '(logior (bit-field x 0 8) (ash (bit-field x 9 8) 8))) '((x . 32)))
+    (show "fields moved apart (none)" '(logior (bit-field x 0 8) (ash (bit-field x 8 8) 9))
+          (field-sum-alternatives '(logior (bit-field x 0 8) (ash (bit-field x 8 8) 9))) '((x . 32)))
+    (show "a sign moved up" '(ash (bit-at x 31) 63) (field-move-alternatives '(ash (bit-at x 31) 63)) '((x . 32)))
+    (show "a field moved down" '(ash (bit-at r 63) 31) (field-move-alternatives '(ash (bit-at r 63) 31)) '((r . 64)))
+    (show "a choice of a term or more" '(if (= (bit-field x 23 8) 0) (ash (bit-at x 31) 63) (logior (ash (bit-at x 31) 63) (ash (bit-field x 0 23) 29)))
+          (choice-common-alternatives '(if (= (bit-field x 23 8) 0) (ash (bit-at x 31) 63) (logior (ash (bit-at x 31) 63) (ash (bit-field x 0 23) 29))))
+          '((x . 32)))
+    (show "a choice of two sums with a term in common" '(if (= c 0) (+ a b) (+ b d))
+          (choice-common-alternatives '(if (= c 0) (+ a b) (+ b d))) '((a . 16) (b . 16) (c . 1) (d . 16)))))
+;; 2. the lane cover of the two, at 64-bit lanes, and of a single's product through doubles (32-bit lanes)
+(defun lf-cover (name e)
+  (with-isel-host ((isel-host :x86))
+    (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 128)))
+          (*print-pretty* nil) (*print-right-margin* 200))
+      (multiple-value-bind (c p) (cover (simp e) :v128 '((:reg a) (:reg b)) (make-hash-table :test 'equal))
+        (if (null c)
+            (format t "~A: no cover~%" name)
+            (let ((ssa (first (writes-ssa (list (cons '(:v128) p)) (lambda (x) (declare (ignore x)) :v128)))))
+              (format t "~A: ~D forms, cost ~D~%" name (length ssa) c)
+              (dolist (o ssa) (format t "  ~S~%" o))))))))
+(lf-cover "the double of a single" `(vmap 64 (lambda (a) ,(lf-unpack 'a)) (:reg a)))
+(lf-cover "the single of a double" `(vmap 64 (lambda (a) ,(lf-pack 'a)) (:reg a)))
