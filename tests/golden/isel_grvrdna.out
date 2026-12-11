@@ -1,0 +1,17 @@
+grvrdna: kernel 1: 856 dwords, 21 vgprs, 55 sgprs, decode bad 0
+grvrdna: kernel 1 over 37 lanes: 0 words unlike Lisp's
+grvrdna: kernel 1: 856 dwords, 21 vgprs, 55 sgprs, decode bad 0
+grvrdna: kernel 1 over 200 lanes: 0 words unlike Lisp's
+grvrdna: kernel 2: 80 dwords, 19 vgprs, 53 sgprs, decode bad 0
+grvrdna: kernel 2 over 37 lanes: 0 words unlike Lisp's
+grvrdna: kernel 2: 80 dwords, 19 vgprs, 53 sgprs, decode bad 0
+grvrdna: kernel 2 over 150 lanes: 0 words unlike Lisp's
+grvrdna: kernel 3 refused, why 1 (kind image-load)
+grvrdna: kernel 4: 43 dwords, 17 vgprs, 53 sgprs, decode bad 0
+grvrdna: kernel 4 over 37 lanes: 0 words unlike Lisp's
+grvrdna: kernel 5: 50 dwords, 17 vgprs, 53 sgprs, decode bad 0
+grvrdna: kernel 5 over 37 lanes: 0 words unlike Lisp's
+grvrdna: kernel 5: 50 dwords, 17 vgprs, 53 sgprs, decode bad 0
+grvrdna: kernel 5 over 130 lanes: 0 words unlike Lisp's
+grvrdna: 64-bit i64/f64 + f32 + popcnt/clz (216 dwords): 0 wrong
+[exit 0]

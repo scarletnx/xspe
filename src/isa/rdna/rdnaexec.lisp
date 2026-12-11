@@ -23,12 +23,12 @@
 (defconstant +rdna-exec-limit+ 3)
 (defconstant +rdna-exec-fault+ 4)
 
-(defconstant +rdna-prog-max+ 16384 "maximum instruction dwords")
-(defconstant +rdna-mem-bytes+ 262144 "256 KiB flat VA-mapped device memory store")
+(defconstant +rdna-prog-max+ 32768 "maximum instruction dwords")
+(defconstant +rdna-mem-bytes+ 524288 "512 KiB flat VA-mapped device memory store")
 (defconstant +rdna-regions-max+ 32)
 
-(declaim (type (simple-array u32 (16384)) *rdna-prog*)
-         (type (simple-array u8 (262144)) *rdna-mem*)
+(declaim (type (simple-array u32 (32768)) *rdna-prog*)
+         (type (simple-array u8 (524288)) *rdna-mem*)
          (type (simple-array u64 (32)) *rdna-reg-va*)
          (type (simple-array u32 (32)) *rdna-reg-size* *rdna-reg-off*)
          (type (simple-array u32 (64)) *rdna-tmp-lo* *rdna-tmp-hi*)
@@ -36,8 +36,8 @@
                    *rdna-exec-status* *rdna-exec-steps*)
          (type (signed-byte 32) *rdna-exec-bad-op*))
 
-(defvar *rdna-prog* (make-array 16384 :element-type 'u32 :initial-element 0))
-(defvar *rdna-mem* (make-array 262144 :element-type 'u8 :initial-element 0))
+(defvar *rdna-prog* (make-array 32768 :element-type 'u32 :initial-element 0))
+(defvar *rdna-mem* (make-array 524288 :element-type 'u8 :initial-element 0))
 (defvar *rdna-reg-va* (make-array 32 :element-type 'u64 :initial-element 0))
 (defvar *rdna-reg-size* (make-array 32 :element-type 'u32 :initial-element 0))
 (defvar *rdna-reg-off* (make-array 32 :element-type 'u32 :initial-element 0))
@@ -549,7 +549,11 @@
                          (let ((lanes (if (= (rdna-wave64 wave) 1) 64 32))
                                (emask (rdna-exec-mask wave))
                                (vmask ,(if uses-vcc
-                                           `(if (= is-vop3 1) (rdna-sgpr-get64 wave c2) (rdna-vcc-mask wave))
+                                           `(if (= is-vop3 1)
+                                                (if (= (rdna-wave64 wave) 1)
+                                                    (rdna-read-src64 wave c2 0 lit 0)
+                                                    (rdna-read-src32 wave c2 0 lit 0))
+                                                (rdna-vcc-mask wave))
                                            `(rdna-vcc-mask wave)))
                                (out-mask 0)
                                (out-vcc 0)
@@ -599,7 +603,9 @@
                                 `((rdna-set-exec-mask wave out-exec)))
                                (is-cmp
                                 `((if (= is-vop3 1)
-                                      (rdna-sgpr-set64 wave vdst out-mask)
+                                      (if (= (rdna-wave64 wave) 1)
+                                          (rdna-sgpr-set64 wave vdst out-mask)
+                                          (rdna-sgpr-set32 wave vdst (wrap 32 out-mask)))
                                       (rdna-set-vcc-mask wave out-mask))))
                                (t
                                 `((dotimes (l lanes)
@@ -611,7 +617,9 @@
                                            `(rdna-vgpr-set32 wave vdst l (aref *rdna-tmp-lo* l)))))
                                   ,@(when writes-vcc
                                       `((if (= is-vop3 1)
-                                            (rdna-sgpr-set64 wave sdst out-vcc)
+                                            (if (= (rdna-wave64 wave) 1)
+                                                (rdna-sgpr-set64 wave sdst out-vcc)
+                                                (rdna-sgpr-set32 wave sdst (wrap 32 out-vcc)))
                                             (rdna-set-vcc-mask wave out-vcc)))))))
                            1))
                        valu-cases))))))

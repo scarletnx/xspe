@@ -209,5 +209,23 @@
   (check "vop3 neg+clmp 1.0f" (rdna-vgpr-get32 wave 8 0) #x3F800000)
   (format t "global atomics + lane xfer + vop3 mods: ok~%"))
 
+;; ---- 6. Wave32 VOP3 v_cmp single-SGPR write & v_cndmask inline-mask ----
+(let ((wave (make-rdna)))
+  (load-dwords
+   (append
+    ;; Sentinel in s13 must NOT be clobbered by wave32 VOP3 v_cmp writing s12
+    (xenc 's_mov_b32 :sdst 13 :ssrc0 +src-literal+) (list #xCAFEBABE)
+    (xenc3 'v_cmp_lt_u32 :vdst 12 :src0 (rdna-vgpr-operand 0) :src1 (rdna-inline-operand 4))
+    ;; VOP3 v_cndmask_b32 with inline -1 (code 193) selects src1 for every lane
+    (xenc3 'v_cndmask_b32 :vdst 2 :src0 (rdna-inline-operand 11) :src1 (rdna-inline-operand 22)
+           :src2 193)
+    (xenc 's_endpgm)))
+  (rdna-exec-init wave #xFF 0)
+  (check "w32 cmp status" (rdna-exec-run wave) +rdna-exec-ended+)
+  (check "w32 v_cmp mask" (rdna-sgpr-get32 wave 12) #x0F)
+  (check "w32 s13 preserved" (rdna-sgpr-get32 wave 13) #xCAFEBABE)
+  (check "w32 cndmask inline -1" (rdna-vgpr-get32 wave 2 0) 22)
+  (format t "wave32 v_cmp single-sgpr + cndmask inline: ok~%"))
+
 (format t "~D wrong~%" *wrong*)
 (unless (= *wrong* 0) (error "~D rdna_exec checks failed" *wrong*))

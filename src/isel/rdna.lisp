@@ -166,4 +166,66 @@
 
   (define-isel-host :rdna-float
     :tiles rdna-float-tiles :leaf-p rdna-float-leaf-p :cost rdna-float-tile-cost
-    :operand gpu-operand-value :alternatives rdna-float-alternatives))
+    :operand gpu-operand-value :alternatives rdna-float-alternatives)
+
+  ;; ---- grv compute host view (:rdna-grv, for grvrdna.lisp / cmake/grvrdna.lisp) ------------------
+
+  (defun rdna-grv-tile (spec)
+    "build one tile from SPEC in *RDNA-GRV-TILE-SPECS*, reading its lane semantics from ISA.RDNA"
+    (destructuring-bind (op sym cls rkind okinds &key (cost 1) float approx) spec
+      (declare (ignore cost float))
+      (let* ((n (length okinds))
+             (params (subseq '(s0 s1 s2) 0 n))
+             (body
+              (cond
+                (approx
+                 (sublis (mapcar #'cons (grv-kind-prop approx :params) params)
+                         (grv-kind-prop approx :body)))
+                ((eq cls :salu-bool)
+                 (cond ((string= op "s_and_b32") '(logand s0 s1))
+                       ((string= op "s_or_b32")  '(logior s0 s1))
+                       ((string= op "s_xor_b32") '(logxor s0 s1))
+                       ((string= op "s_not_b32") '(logxor s0 1))
+                       (t (error "rdna.lisp: unknown :salu-bool form ~A" op))))
+                (t
+                 (let* ((sem (or (isa.rdna:find-rdna-sem sym)
+                                 (error "rdna.lisp: no semantics for ~A" sym)))
+                        (raw (isa.rdna:rdnas-body sem))
+                        (val (if (and (= (length raw) 1) (consp (first raw))
+                                      (eq (car (first raw)) 'isa.rdna::rdna-d))
+                                 (second (first raw))
+                                 (error "rdna.lisp: ~A body is not single (rdna-d ...)" sym)))
+                        (subst (if (eq cls :vop3-cnd)
+                                   (list (cons '(isa.rdna::rdna-s 0) 's0)
+                                         (cons '(isa.rdna::rdna-s 1) 's1)
+                                         (cons '(isa.rdna::rdna-vcc) 's2))
+                                   (loop for i below n
+                                         collect (cons (list 'isa.rdna::rdna-s i) (nth i params)))))
+                        (b (sublis subst (rdna-fold-fconst (isa.rdna::rdna-normalize-float val)) :test #'equal))
+                        (b (sublis '(((/= s2 0) . (= s2 1))) b :test #'equal)))
+                   b)))))
+        (list :op op :rkind rkind :params params :okinds okinds :approx (and approx t)
+              :body (canon (let-inline (explicit-conditions body))) :lanes 1))))
+
+  (defvar *rdna-grv-tiles* nil)
+
+  (defun rdna-grv-tiles ()
+    "every RDNA 2 grv tile (from *RDNA-GRV-TILE-SPECS* and *RDNA-SEMS*)"
+    (or *rdna-grv-tiles* (setq *rdna-grv-tiles* (mapcar #'rdna-grv-tile *rdna-grv-tile-specs*))))
+
+  (defun rdna-grv-tile-cost (op kind)
+    (declare (ignore kind))
+    (or (getf (nthcdr 5 (assoc op *rdna-grv-tile-specs* :test #'string=)) :cost) 1))
+
+  (defun rdna-grv-leaf-p (expr kind leaves)
+    (or (and (eq kind :u32) (or (member expr leaves) (integerp expr)))
+        (and (eq kind :bool) (or (member expr leaves) (eql expr 0) (eql expr 1)))))
+
+  (defun rdna-grv-operand-value (kind x)
+    (if (eq kind :u32) `(wrap 32 ,x) x))
+
+  (define-isel-host :rdna-grv
+    :tiles rdna-grv-tiles :leaf-p rdna-grv-leaf-p :cost rdna-grv-tile-cost
+    :operand rdna-grv-operand-value :partial t :expand t :floats t
+    :own ("popcnt" "clz" "fdiv" "fmin2" "fmax2" "fsin" "fcos" "ffract" "fpow" "fne"
+          "f2h" "h2f" "fquant16" "fpack-unorm8" "funpack-unorm8")))

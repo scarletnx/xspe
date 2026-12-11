@@ -245,6 +245,33 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvadrenoplans})
     endif()
+    # grv's plans on RDNA (src/isel/grvrules.lisp, cmake/grvrdna.lisp), the same way, after grvrdna.lisp:
+    # searched with the model's own files (the kit's src/isa/rdna ones)
+    if(XSPE_GPU STREQUAL "amdgpu")
+        set(kit_grvrdnaplans ${XSPE_GEN_DIR}/grvrdnapl.lisp)
+        set(kit_rdna_files)
+        foreach(f ${kit_lisp})
+            if(f MATCHES "/src/isa/rdna/")
+                list(APPEND kit_rdna_files ${f})
+            endif()
+        endforeach()
+        set(kit_grvrdnaplans_in ${XSPE_CORE} ${kit_rdna_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+        list(TRANSFORM kit_grvrdnaplans_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
+        add_custom_command(OUTPUT ${kit_grvrdnaplans}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvrdnaplans_in}"
+                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp -DOUT=${kit_grvrdnaplans}
+                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            DEPENDS ctil ${kit_grvrdnaplans_in} ${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            COMMENT "isel: grv's plans on RDNA"
+            VERBATIM)
+        list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp at)
+        if(at LESS 0)
+            message(FATAL_ERROR "kit.cmake: no src/isel/grvrdna.lisp in XSPE_LISP")
+        endif()
+        math(EXPR at "${at} + 1")
+        list(INSERT kit_lisp ${at} ${kit_grvrdnaplans})
+    endif()
     # the PPU -> IA-32 plans (src/isel/ppci386.lisp), the same way: searched with what the kit
     # loads up to that file
     if("ppci386" IN_LIST xspe_isel_host_pairs)

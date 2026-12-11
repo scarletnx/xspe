@@ -85,6 +85,11 @@ endif()
 if(XSPE_GPU STREQUAL "adreno")
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/ir3forms.lisp ${CMAKE_CURRENT_LIST_DIR}/grvadreno.lisp)
 endif()
+# on an AMD GPU (XSPE_GPU=amdgpu) a machine's compute shaders are grv graphs lowered to RDNA 2 wave32 (grvrdna.lisp,
+# its forms rdnaforms.lisp); its plans the build's (cmake/kit.cmake runs cmake/grvrdna.lisp), right after it
+if(XSPE_GPU STREQUAL "amdgpu")
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/rdnaforms.lisp ${CMAKE_CURRENT_LIST_DIR}/grvrdna.lisp)
+endif()
 # the software presenter on an x86-64 host runs its shaders as grv graphs on the CPU's AVX2 lanes: grv.lisp,
 # its interpreter (grvrun.lisp, the reference and fallback) and the back end, whose plans come right after it
 # (cmake/kit.cmake, cmake/grvx64.lisp)

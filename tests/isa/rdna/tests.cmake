@@ -193,3 +193,39 @@ target_include_directories(rdna_filldev PRIVATE ${rdna_rt}/common ${rdna_rt}/uni
 target_compile_definitions(rdna_filldev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
 target_compile_options(rdna_filldev PRIVATE -w)
 target_link_libraries(rdna_filldev PRIVATE m pthread)
+# grv on RDNA 2 (src/isel/grvrdna.lisp): SAT-proved plans and fusions on gfx1036's forms (cmake/grvrdna.lisp)
+set(rdna_grvplans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
+set(rdna_grvplans_in ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
+    ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+list(TRANSFORM rdna_grvplans_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
+add_custom_command(OUTPUT ${rdna_grvplans}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${rdna_grvplans_in}"
+        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp -DOUT=${rdna_grvplans}
+        -DWORKERS=${XSPE_CTIL_WORKERS}
+        -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${rdna_grvplans_in} ${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    COMMENT "isel: grv's plans on gfx1036 RDNA"
+    VERBATIM)
+add_custom_target(rdna_grvplans ALL DEPENDS ${rdna_grvplans})
+if(EXISTS ${rdna_grvplans})
+    set(rdna_grv_base ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    xspe_eval_test(isel_grvrdna ${rdna_grv_base} ${rdna_t}/grvk.lisp)
+    xspe_lower_test(grvrdna ${rdna_grv_base} ${rdna_t}/grvlow.lisp)
+    set(rdna_grv_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp)
+    add_test(NAME isel_grvrdna_llvm
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx1036
+            "-DINPUT=${rdna_grv_gs};${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp;${rdna_t}/grvllvm.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvrdna_llvm
+            -P ${rdna_t}/grvllvm.cmake)
+    set_tests_properties(isel_grvrdna_llvm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    # All 9 PS2 GS shaders (guest-gs.lisp -> sxgrv.lisp -> grvrdna.lisp) executed on rdnaexec.lisp against CPU GS
+    xspe_eval_test(grvrdna_exec ${rdna_grv_gs} ${rdna_t}/grvgs.lisp)
+endif()

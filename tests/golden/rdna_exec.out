@@ -3,5 +3,6 @@ amframe fill+copy 64 lanes: ok
 exec-mask branch + scalar loop: ok
 i64 carry + f64 fma/cvt: ok
 global atomics + lane xfer + vop3 mods: ok
+wave32 v_cmp single-sgpr + cndmask inline: ok
 0 wrong
 [exit 0]
