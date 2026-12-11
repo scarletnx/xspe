@@ -153,15 +153,23 @@
     (t (setf (z80-a cpu) v)))
   nil)
 
+(defun z80-set-f (cpu v)
+  "write F and latch Q (last flags written by an ALU/flag-updating instruction)"
+  (declare (type z80 cpu) (type u8 v))
+  (setf (z80-f cpu) v (z80-q cpu) v)
+  nil)
+
 (defun z80-ea (cpu idx)
-  "address for (HL), (IX+d) or (IY+d); adds 8 T-states when indexed"
+  "address for (HL), (IX+d) or (IY+d); updates WZ and adds 8 T-states when indexed"
   (declare (type z80 cpu) (type u8 idx))
   (if (= idx 0)
       (logior (ash (z80-h cpu) 8) (z80-l cpu))
-      (let ((d (z80-s8 (z80-fetch8 cpu))))
-        (declare (type s32 d))
+      (let* ((d (z80-s8 (z80-fetch8 cpu)))
+             (ea (wrap 16 (+ (z80-hl-get cpu idx) d))))
+        (declare (type s32 d) (type u16 ea))
+        (setf (z80-wz cpu) ea)
         (z80-add-cycles cpu 8)
-        (wrap 16 (+ (z80-hl-get cpu idx) d)))))
+        ea)))
 
 ;;; ---- flags ----------------------------------------------------------------------------------------
 
@@ -211,8 +219,8 @@
          (ov (if (= (logand (lognot (logxor a v)) (logxor a res) #x80) #x80) +flag-pv+ 0))
          (cf (if (> sum #xFF) +flag-c+ 0)))
     (declare (type u8 a res hc ov cf) (type u16 sum))
-    (setf (z80-a cpu) res
-          (z80-f cpu) (logior (z80-szxy res) hc ov cf)))
+    (setf (z80-a cpu) res)
+    (z80-set-f cpu (logior (z80-szxy res) hc ov cf)))
   nil)
 
 (defun z80-sub8 (cpu v cy keep-a)
@@ -227,7 +235,7 @@
          (xy (if (= keep-a 1) (logand v +flag-xy+) (logand res +flag-xy+))))
     (declare (type u8 a res hc ov cf xy) (type s32 diff))
     (when (= keep-a 0) (setf (z80-a cpu) res))
-    (setf (z80-f cpu) (logior (logand res +flag-s+) (if (= res 0) +flag-z+ 0) xy hc ov +flag-n+ cf)))
+    (z80-set-f cpu (logior (logand res +flag-s+) (if (= res 0) +flag-z+ 0) xy hc ov +flag-n+ cf)))
   nil)
 
 (defun z80-alu (cpu op v)
@@ -240,13 +248,16 @@
     (3 (z80-sub8 cpu v (logand (z80-f cpu) 1) 0))
     (4 (let ((r (logand (z80-a cpu) v)))
          (declare (type u8 r))
-         (setf (z80-a cpu) r (z80-f cpu) (logior (z80-szxyp r) +flag-h+))))
+         (setf (z80-a cpu) r)
+         (z80-set-f cpu (logior (z80-szxyp r) +flag-h+))))
     (5 (let ((r (logxor (z80-a cpu) v)))
          (declare (type u8 r))
-         (setf (z80-a cpu) r (z80-f cpu) (z80-szxyp r))))
+         (setf (z80-a cpu) r)
+         (z80-set-f cpu (z80-szxyp r))))
     (6 (let ((r (logior (z80-a cpu) v)))
          (declare (type u8 r))
-         (setf (z80-a cpu) r (z80-f cpu) (z80-szxyp r))))
+         (setf (z80-a cpu) r)
+         (z80-set-f cpu (z80-szxyp r))))
     (t (z80-sub8 cpu v 0 1)))
   nil)
 
@@ -256,7 +267,7 @@
          (hc (if (= (logand v #xF) #xF) +flag-h+ 0))
          (ov (if (= v #x7F) +flag-pv+ 0)))
     (declare (type u8 res hc ov))
-    (setf (z80-f cpu) (logior (z80-szxy res) hc ov (logand (z80-f cpu) +flag-c+)))
+    (z80-set-f cpu (logior (z80-szxy res) hc ov (logand (z80-f cpu) +flag-c+)))
     res))
 
 (defun z80-dec8 (cpu v)
@@ -265,7 +276,7 @@
          (hc (if (= (logand v #xF) 0) +flag-h+ 0))
          (ov (if (= v #x80) +flag-pv+ 0)))
     (declare (type u8 res hc ov))
-    (setf (z80-f cpu) (logior (z80-szxy res) hc ov +flag-n+ (logand (z80-f cpu) +flag-c+)))
+    (z80-set-f cpu (logior (z80-szxy res) hc ov +flag-n+ (logand (z80-f cpu) +flag-c+)))
     res))
 
 (defun z80-daa (cpu)
@@ -279,22 +290,23 @@
     (let* ((res (wrap 8 (if (/= n 0) (- a corr) (+ a corr))))
            (new-h (logand (logxor a res) #x10)))
       (declare (type u8 res new-h))
-      (setf (z80-a cpu) res
-            (z80-f cpu) (logior (z80-szxyp res) new-h n new-c))))
+      (setf (z80-a cpu) res)
+      (z80-set-f cpu (logior (z80-szxyp res) new-h n new-c))))
   nil)
 
 ;;; ---- 16-bit ALU -----------------------------------------------------------------------------------
 
 (defun z80-add16 (cpu a b)
-  "ADD HL/IX/IY, rp: preserves S, Z, P/V; updates H, N=0, C, X/Y from high byte"
+  "ADD HL/IX/IY, rp: preserves S, Z, P/V; updates WZ = a + 1, H, N=0, C, X/Y from high byte"
   (declare (type z80 cpu) (type u16 a b))
   (let* ((sum (+ a b))
          (res (logand sum #xFFFF))
          (hc (if (> (+ (logand a #xFFF) (logand b #xFFF)) #xFFF) +flag-h+ 0))
          (cf (if (> sum #xFFFF) +flag-c+ 0)))
     (declare (type u32 sum) (type u16 res) (type u8 hc cf))
-    (setf (z80-f cpu) (logior (logand (z80-f cpu) (logior +flag-s+ +flag-z+ +flag-pv+))
-                              (logand (ash res -8) +flag-xy+) hc cf))
+    (setf (z80-wz cpu) (wrap 16 (+ a 1)))
+    (z80-set-f cpu (logior (logand (z80-f cpu) (logior +flag-s+ +flag-z+ +flag-pv+))
+                           (logand (ash res -8) +flag-xy+) hc cf))
     res))
 
 (defun z80-adc16 (cpu a b)
@@ -306,9 +318,10 @@
          (ov (if (= (logand (lognot (logxor a b)) (logxor a res) #x8000) #x8000) +flag-pv+ 0))
          (cf (if (> sum #xFFFF) +flag-c+ 0)))
     (declare (type u32 sum) (type u16 res) (type u8 cy hc ov cf))
-    (setf (z80-f cpu) (logior (if (logbitp 15 res) +flag-s+ 0)
-                              (if (= res 0) +flag-z+ 0)
-                              (logand (ash res -8) +flag-xy+) hc ov cf))
+    (setf (z80-wz cpu) (wrap 16 (+ a 1)))
+    (z80-set-f cpu (logior (if (logbitp 15 res) +flag-s+ 0)
+                           (if (= res 0) +flag-z+ 0)
+                           (logand (ash res -8) +flag-xy+) hc ov cf))
     res))
 
 (defun z80-sbc16 (cpu a b)
@@ -320,9 +333,10 @@
          (ov (if (= (logand (logxor a b) (logxor a res) #x8000) #x8000) +flag-pv+ 0))
          (cf (if (< diff 0) +flag-c+ 0)))
     (declare (type s32 diff) (type u16 res) (type u8 cy hc ov cf))
-    (setf (z80-f cpu) (logior (if (logbitp 15 res) +flag-s+ 0)
-                              (if (= res 0) +flag-z+ 0)
-                              (logand (ash res -8) +flag-xy+) hc ov +flag-n+ cf))
+    (setf (z80-wz cpu) (wrap 16 (+ a 1)))
+    (z80-set-f cpu (logior (if (logbitp 15 res) +flag-s+ 0)
+                           (if (= res 0) +flag-z+ 0)
+                           (logand (ash res -8) +flag-xy+) hc ov +flag-n+ cf))
     res))
 
 ;;; ---- rotates, shifts, CB ops ----------------------------------------------------------------------
@@ -341,19 +355,20 @@
       (5 (setq nc (logand v 1) res (logior (ash v -1) (logand v #x80))))
       (6 (setq nc (ash v -7) res (logior (wrap 8 (ash v 1)) 1)))
       (t (setq nc (logand v 1) res (ash v -1))))
-    (setf (z80-f cpu) (logior (z80-szxyp res) nc))
+    (z80-set-f cpu (logior (z80-szxyp res) nc))
     res))
 
-(defun z80-bit (cpu b v)
-  (declare (type z80 cpu) (type u8 b v))
+(defun z80-bit (cpu b v xy)
+  "BIT b, v with X/Y flags from XY (operand for r, WZ high byte for (HL)/(IX+d)/(IY+d))"
+  (declare (type z80 cpu) (type u8 b v xy))
   (let ((m (logand v (ash 1 b))))
     (declare (type u8 m))
-    (setf (z80-f cpu)
-          (logior (logand (z80-f cpu) +flag-c+)
-                  +flag-h+
-                  (if (= m 0) (logior +flag-z+ +flag-pv+) 0)
-                  (if (and (= b 7) (/= m 0)) +flag-s+ 0)
-                  (logand v +flag-xy+))))
+    (z80-set-f cpu
+      (logior (logand (z80-f cpu) +flag-c+)
+              +flag-h+
+              (if (= m 0) (logior +flag-z+ +flag-pv+) 0)
+              (if (and (= b 7) (/= m 0)) +flag-s+ 0)
+              (logand xy +flag-xy+))))
   nil)
 
 ;;; ---- block instructions (ED A0..BB) ---------------------------------------------------------------
@@ -370,14 +385,22 @@
     (z80-rp-set cpu 1 0 (wrap 16 (+ de step)))
     (setq bc (wrap 16 (- bc 1)))
     (z80-rp-set cpu 0 0 bc)
-    (setf (z80-f cpu)
-          (logior (logand (z80-f cpu) (logior +flag-s+ +flag-z+ +flag-c+))
-                  (if (/= bc 0) +flag-pv+ 0)
-                  (logand n +flag-x+)
-                  (if (logbitp 1 n) +flag-y+ 0)))
     (if (and (= repeat 1) (/= bc 0))
-        (progn (setf (z80-pc cpu) (wrap 16 (- (z80-pc cpu) 2))) (z80-add-cycles cpu 21))
-        (z80-add-cycles cpu 16)))
+        (let ((npc (wrap 16 (- (z80-pc cpu) 2))))
+          (declare (type u16 npc))
+          (setf (z80-pc cpu) npc (z80-wz cpu) (wrap 16 (+ npc 1)))
+          (z80-set-f cpu
+            (logior (logand (z80-f cpu) (logior +flag-s+ +flag-z+ +flag-c+))
+                    +flag-pv+
+                    (logand (ash npc -8) +flag-xy+)))
+          (z80-add-cycles cpu 21))
+        (progn
+          (z80-set-f cpu
+            (logior (logand (z80-f cpu) (logior +flag-s+ +flag-z+ +flag-c+))
+                    (if (/= bc 0) +flag-pv+ 0)
+                    (logand n +flag-x+)
+                    (if (logbitp 1 n) +flag-y+ 0)))
+          (z80-add-cycles cpu 16))))
   nil)
 
 (defun z80-block-cp (cpu step repeat)
@@ -392,18 +415,45 @@
     (z80-hl-set cpu 0 (wrap 16 (+ hl step)))
     (setq bc (wrap 16 (- bc 1)))
     (z80-rp-set cpu 0 0 bc)
-    (setf (z80-f cpu)
-          (logior (logand (z80-f cpu) +flag-c+)
-                  (logand res +flag-s+)
-                  (if (= res 0) +flag-z+ 0)
-                  hc +flag-n+
-                  (if (/= bc 0) +flag-pv+ 0)
-                  (logand n +flag-x+)
-                  (if (logbitp 1 n) +flag-y+ 0)))
     (if (and (= repeat 1) (/= bc 0) (/= res 0))
-        (progn (setf (z80-pc cpu) (wrap 16 (- (z80-pc cpu) 2))) (z80-add-cycles cpu 21))
-        (z80-add-cycles cpu 16)))
+        (let ((npc (wrap 16 (- (z80-pc cpu) 2))))
+          (declare (type u16 npc))
+          (setf (z80-pc cpu) npc (z80-wz cpu) (wrap 16 (+ npc 1)))
+          (z80-set-f cpu
+            (logior (logand (z80-f cpu) +flag-c+)
+                    (logand res +flag-s+)
+                    hc +flag-n+ +flag-pv+
+                    (logand (ash npc -8) +flag-xy+)))
+          (z80-add-cycles cpu 21))
+        (progn
+          (setf (z80-wz cpu) (wrap 16 (+ (z80-wz cpu) step)))
+          (z80-set-f cpu
+            (logior (logand (z80-f cpu) +flag-c+)
+                    (logand res +flag-s+)
+                    (if (= res 0) +flag-z+ 0)
+                    hc +flag-n+
+                    (if (/= bc 0) +flag-pv+ 0)
+                    (logand n +flag-x+)
+                    (if (logbitp 1 n) +flag-y+ 0)))
+          (z80-add-cycles cpu 16))))
   nil)
+
+(defun z80-block-io-rep-f (b v k npc)
+  "repeating-iteration flags for INIR/INDR/OTIR/OTDR when B != 0"
+  (declare (type u8 b v) (type u16 k npc))
+  (let* ((cf (if (> k #xFF) +flag-c+ 0))
+         (nf (if (logbitp 7 v) +flag-n+ 0))
+         (pv (z80-parity (logxor (logand k 7) b)))
+         (hf 0))
+    (declare (type u8 cf nf pv hf))
+    (if (/= cf 0)
+        (if (/= nf 0)
+            (setq pv (logxor pv (z80-parity (logand (- b 1) 7)) +flag-pv+)
+                  hf (if (= (logand b #xF) 0) +flag-h+ 0))
+            (setq pv (logxor pv (z80-parity (logand (+ b 1) 7)) +flag-pv+)
+                  hf (if (= (logand b #xF) #xF) +flag-h+ 0)))
+        (setq pv (logxor pv (z80-parity (logand b 7)) +flag-pv+)))
+    (logior (logand b +flag-s+) (logand (ash npc -8) +flag-xy+) hf pv nf cf)))
 
 (defun z80-block-in (cpu step repeat)
   "INI/IND/INIR/INDR"
@@ -417,11 +467,17 @@
     (z80-wr8 hl v)
     (setf (z80-b cpu) b)
     (z80-hl-set cpu 0 (wrap 16 (+ hl step)))
-    (setf (z80-f cpu) (logior (z80-szxy b) hc (z80-parity (logxor (logand k 7) b))
-                              (if (logbitp 7 v) +flag-n+ 0)))
     (if (and (= repeat 1) (/= b 0))
-        (progn (setf (z80-pc cpu) (wrap 16 (- (z80-pc cpu) 2))) (z80-add-cycles cpu 21))
-        (z80-add-cycles cpu 16)))
+        (let ((npc (wrap 16 (- (z80-pc cpu) 2))))
+          (declare (type u16 npc))
+          (setf (z80-pc cpu) npc (z80-wz cpu) (wrap 16 (+ npc 1)))
+          (z80-set-f cpu (z80-block-io-rep-f b v k npc))
+          (z80-add-cycles cpu 21))
+        (progn
+          (setf (z80-wz cpu) (wrap 16 (+ bc step)))
+          (z80-set-f cpu (logior (z80-szxy b) hc (z80-parity (logxor (logand k 7) b))
+                                 (if (logbitp 7 v) +flag-n+ 0)))
+          (z80-add-cycles cpu 16))))
   nil)
 
 (defun z80-block-out (cpu step repeat)
@@ -431,15 +487,22 @@
          (v (z80-rd8 hl))
          (b (wrap 8 (- (z80-b cpu) 1)))
          (nhl (wrap 16 (+ hl step)))
+         (bc-after (logior (ash b 8) (z80-c cpu)))
          (k (+ v (logand nhl #xFF)))
          (hc (if (> k #xFF) (logior +flag-h+ +flag-c+) 0)))
-    (declare (type u16 hl nhl k) (type u8 v b hc))
+    (declare (type u16 hl nhl bc-after k) (type u8 v b hc))
     (setf (z80-b cpu) b)
-    (z80-io-write8 (logior (ash b 8) (z80-c cpu)) v)
+    (z80-io-write8 bc-after v)
     (z80-hl-set cpu 0 nhl)
-    (setf (z80-f cpu) (logior (z80-szxy b) hc (z80-parity (logxor (logand k 7) b))
-                              (if (logbitp 7 v) +flag-n+ 0)))
     (if (and (= repeat 1) (/= b 0))
-        (progn (setf (z80-pc cpu) (wrap 16 (- (z80-pc cpu) 2))) (z80-add-cycles cpu 21))
-        (z80-add-cycles cpu 16)))
+        (let ((npc (wrap 16 (- (z80-pc cpu) 2))))
+          (declare (type u16 npc))
+          (setf (z80-pc cpu) npc (z80-wz cpu) (wrap 16 (+ npc 1)))
+          (z80-set-f cpu (z80-block-io-rep-f b v k npc))
+          (z80-add-cycles cpu 21))
+        (progn
+          (setf (z80-wz cpu) (wrap 16 (+ bc-after step)))
+          (z80-set-f cpu (logior (z80-szxy b) hc (z80-parity (logxor (logand k 7) b))
+                                 (if (logbitp 7 v) +flag-n+ 0)))
+          (z80-add-cycles cpu 16))))
   nil)

@@ -19,7 +19,48 @@ IM 1 jumped to 0038h: ok
 IM 1 handler incremented A: ok
 IM 1 RET restored PC: ok
 NMI jumped to 0066h: ok
+NMI sets WZ=0066h: ok
 NMI handler ran: ok
 NMI RETN restored PC: ok
+NMI RETN sets WZ=PC: ok
+WZ LD A,(nn) wrap: ok
+WZ LD (nn),A high=A: ok
+WZ LD (BC),A high=A: ok
+WZ LD A,(BC) wrap: ok
+WZ ADD HL,BC: ok
+WZ JP cc not taken: ok
+WZ CALL cc not taken: ok
+WZ JR cc not taken unchanged: ok
+WZ RET cc not taken unchanged: ok
+WZ EX (SP),HL: ok
+WZ OUT (n),A wrap: ok
+WZ IN A,(n) wrap: ok
+WZ RLD: ok
+WZ RST 10h: ok
+BIT 0,(HL) XY from WZ=2801: ok
+BIT 0,(HL) XY from WZ=0801: ok
+BIT 0,(IX+2) sets WZ=EA: ok
+BIT 0,(IX+2) XY from EA: ok
+SCF Q!=0 clears XY: ok
+SCF Q=0 keeps F XY: ok
+CCF Q!=0 clears XY: ok
+CCF Q=0 keeps F XY: ok
+POP AF leaves Q=0 for SCF: ok
+LDI XY from A+v: ok
+LDI WZ unchanged: ok
+LDIR repeat WZ=PC+1: ok
+LDIR repeat XY=PC>>8: ok
+CPI XY from res-H: ok
+CPI WZ+1: ok
+CPD WZ-1: ok
+CPIR repeat WZ=PC+1: ok
+CPIR match WZ+1: ok
+INI WZ=BC_before+1: ok
+INI flags C/H/N/PV: ok
+OUTI WZ=BC_after+1: ok
+OUTI flags C/H/N/PV: ok
+INIR repeat WZ=PC+1: ok
+INIR repeat XY=PC>>8: ok
+INIR repeat HF=1: ok
 z80_sem: 0 failures
 [exit 0]

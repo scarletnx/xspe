@@ -25,6 +25,8 @@
   (sp #xFFFF :type (unsigned-byte 16))
   (pc 0 :type (unsigned-byte 16))
   (npc 0 :type (unsigned-byte 16))
+  (wz 0 :type (unsigned-byte 16))
+  (q 0 :type (unsigned-byte 8))
   (i 0 :type (unsigned-byte 8))
   (r 0 :type (unsigned-byte 8))
   (iff1 0 :type (unsigned-byte 8))

@@ -7,7 +7,7 @@
     #:z80 #:make-z80 #:z80-p #:copy-z80
     #:z80-a #:z80-f #:z80-b #:z80-c #:z80-d #:z80-e #:z80-h #:z80-l
     #:z80-a2 #:z80-f2 #:z80-b2 #:z80-c2 #:z80-d2 #:z80-e2 #:z80-h2 #:z80-l2
-    #:z80-ix #:z80-iy #:z80-sp #:z80-pc #:z80-npc #:z80-i #:z80-r
+    #:z80-ix #:z80-iy #:z80-sp #:z80-pc #:z80-npc #:z80-wz #:z80-q #:z80-i #:z80-r
     #:z80-iff1 #:z80-iff2 #:z80-im #:z80-eidelay #:z80-halt #:z80-irq #:z80-nmi #:z80-ivec
     #:z80-cycles #:z80-exc #:z80-refused
     ;; the bus interface (bus.lisp), defined again by the machine
