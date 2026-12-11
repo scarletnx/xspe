@@ -33,7 +33,7 @@ static uint32_t kb_queue[256];                  /* host_key_event's events, olde
 static uint32_t kb_at, kb_n;
 static uint32_t kb_mods;                        /* the boot report's modifier byte, from the keys down */
 static int kb_e0, kb_e1;                        /* an E0h seen; the bytes of an E1h sequence still to come */
-static uint64_t kb_stamp;                       /* the newest key's time */
+static uint64_t kb_ticks;                       /* the newest key's clock units (dos_clock), converted when read */
 
 /* ---- the gameport ---- */
 static const struct joy_layout {
@@ -69,6 +69,14 @@ static inline uint8_t joy_in(void)
 static inline void joy_fire(void) { __asm__ __volatile__("outb %0, %1" : : "a"((uint8_t)0), "Nd"((uint16_t)0x201)); }
 
 static uint64_t ns_of(uint64_t units) { return units / clock_hz * 1000000000u + units % clock_hz * 1000000000u / clock_hz; }
+
+/* clock units to hid_clock_ns's nanoseconds (dos.c's usec_now * 1000, converted lazily when a stamp is read) */
+static uint64_t stamp_ns(uint64_t units)
+{
+	if (!units || !clock_hz)
+		return 0;
+	return (units / clock_hz * 1000000u + units % clock_hz * 1000000u / clock_hz) * 1000u;
+}
 
 /* the four one-shots timed -> T[i] in ns, 0 for an axis with no pot; the loop bounded by 3 ms */
 static void joy_measure(uint64_t t[4])
@@ -196,7 +204,7 @@ static void kb_key(uint32_t usage, int down)
 	if (usage >= 0xE0 && usage <= 0xE7)
 		kb_mods = down ? kb_mods | 1u << (usage - 0xE0) : kb_mods & ~(1u << (usage - 0xE0));
 	kb_down[usage] = (unsigned char)down;
-	kb_stamp = CTIL_N(hid_clock_ns)();
+	kb_ticks = clock_hz ? dos_clock() : 0;
 	if (kb_n < 256)
 		kb_queue[(kb_at + kb_n++) & 255] = usage | (down ? 1u << 16 : 0) | kb_mods << 24;
 }
@@ -279,7 +287,8 @@ void CTIL_N(hidb_pump)(void)
 			for (i = 0; i < n; i++)
 				kb_byte(buf[i]);
 		} while (n == (int32_t)sizeof buf);
-	joy_pump(CTIL_N(hid_clock_ns)());
+	if (joy)
+		joy_pump(CTIL_N(hid_clock_ns)());
 }
 
 int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *buttons, int16_t axis[6])
@@ -329,6 +338,6 @@ uint64_t CTIL_N(hidb_now)(void) { return CTIL_N(hid_clock_ns)(); }
 
 uint64_t CTIL_N(hidb_stamp)(uint32_t slot)
 {
-	uint64_t s = slot < 2 ? joy_stamp[slot] : 0;
-	return slot == 0 && kb_stamp > s ? kb_stamp : s;
+	uint64_t s = slot < 2 ? joy_stamp[slot] : 0, k = slot == 0 ? stamp_ns(kb_ticks) : 0;
+	return k > s ? k : s;
 }

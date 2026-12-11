@@ -27,15 +27,13 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
 
 [docs/hid.md](../hid.md), section "Paths".
 
-1. **The per-key clock stamp on dos** (hid_clock_ns: 64-bit divisions and an INT 80h) is about 65% of today's
-   keyboard event cost on the i486. Proposal: stamp in PIT ticks, convert only when a stamp is read.
-2. **The :ops prices are measured on a FreeBSD/i386 build** of the path code (tools/hidgen/i486ops), not inside
+1. **The :ops prices are measured on a FreeBSD/i386 build** of the path code (tools/hidgen/i486ops), not inside
    the DOS loader; 86Box confirms the ranking. Proposal: keep it, and rerun i486ops after a path changes.
-3. **Direct paths for pads from raw HID or evdev reports.** No back end delivers a raw pad stream today.
+2. **Direct paths for pads from raw HID or evdev reports.** No back end delivers a raw pad stream today.
    Proposal: wait until one delivers raw reports as a :stream row.
-4. **The NES keys from the keyboard** (L=A, K=B, Backspace=Select, Enter=Start, arrows) come from the
+3. **The NES keys from the keyboard** (L=A, K=B, Backspace=Select, Enter=Start, arrows) come from the
    keyboard-as-pad solver. Proposal: keep it; change keys in hidkeys if wanted.
-5. **Guests still on the shim:** listed in docs/hid.md; port each as it is touched.
+4. **Guests still on the shim:** listed in docs/hid.md; port each as it is touched.
 
 ## Media
 

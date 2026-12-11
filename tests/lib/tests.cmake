@@ -145,6 +145,11 @@ add_executable(lib_hidgame_c ${CMAKE_CURRENT_LIST_DIR}/hidgame.c)
 target_include_directories(lib_hidgame_c PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
 add_test(NAME lib_hidgame_c COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:lib_hidgame_c> -DMODE= -DINPUT=
     -DEXPECTED=${XSPE_GOLDEN_DIR}/lib_hidgame.out -DGOT=lib_hidgame_c -P ${xspe_tests}/golden.cmake)
+# the dos input back end's lazy PIT-tick keyboard stamping (tools/ctil/resolute/dos/hiddos.c)
+add_executable(lib_hiddos_c ${CMAKE_CURRENT_LIST_DIR}/hiddos.c)
+target_include_directories(lib_hiddos_c PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dos)
+add_test(NAME lib_hiddos_c COMMAND lib_hiddos_c)
 # the dos back end's set-1 table (tools/ctil/resolute/dos/hidset1.h, committed) made again from src/dev/ps2's
 # (tools/hidgen/set1.lisp) and required to be the same
 list(JOIN XSPE_CORE "|" hid_core)

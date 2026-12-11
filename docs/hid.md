@@ -98,10 +98,11 @@ through `KBC-SET1-BYTE` (the host decoder's rules, then `KBC-HID`).
 | dos | `:direct` | direct 334, decode 445, event 1031, struct 2109 |
 | sdl3, x11, evdev, ainput, none | `:event` | event 359 (+ the host's), struct 2109; no raw stream |
 
-Of today's 1031 cycles, 669 are on the host's side: hiddos.c's decode, its queue, and the clock stamp
+Of the measured 1031 cycles, 669 were on the host's side: hiddos.c's decode, its queue, and the clock stamp
 of each key (`hid_clock_ns`: two 64-bit divisions, plus the loader's X_CLOCK interrupt, which the trace
-does not count). The guest's floor (the queue and the guest's reads at port 60h, which every path pays)
-is 196.
+does not count). `hiddos.c` now stamps keys in raw clock ticks (`dos_clock`) and converts to nanoseconds
+only when `hidb_stamp` is read, removing the per-key 64-bit divisions. The guest's floor (the queue and
+the guest's reads at port 60h, which every path pays) is 196.
 
 **In 86Box** (`dos_kbdpath`, 486DX2-66, 12000 key events, the guest's reads included): direct 5.8 us,
 decode 7.6 us, event 30.2 us an event. The typed keys A, B, Up and Enter reach the guest's port 60h as
