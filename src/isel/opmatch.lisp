@@ -20,7 +20,7 @@
         (values (fourth body) `(not ,(second body)))
         (values body nil)))
 
-  (defun op-kind-width (k) (ecase k (:u32 32) (:f32 32) (:bool 1)))
+  (defun op-kind-width (k) (ecase k (:u32 32) (:f32 32) (:u64 64) (:f64 64) (:bool 1)))
 
   (defun op-plan-expr (plan tiles)
     "PLAN as a core expression, each tile's defined body with its operands put in"

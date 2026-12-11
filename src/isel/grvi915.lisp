@@ -1083,7 +1083,10 @@
     (declare (type u32 k))
     (setq *be-p* (+ *be-p* 1))
     ;; a join orders by node order alone: the loads it takes are written before it, the store after it
-    (cond ((or (= k (be-k "const")) (= k (be-k "param")) (= k (be-k "group-id")) (= k (be-k "state0"))
+    (cond ((or (= (aref *grv-type* x) +grv-u64+) (= (aref *grv-kind-wide* k) 1))
+           (when (= *be-why* 0) (setq *grvi915-why-kind* k))
+           (be-refuse 1))
+          ((or (= k (be-k "const")) (= k (be-k "param")) (= k (be-k "group-id")) (= k (be-k "state0"))
                (= k (be-k "out")) (= k (be-k "arg")) (= k (be-k "join")))
            nil)
           ((= k (be-k "local-id")) (be-def x) (be-lane-ids x))

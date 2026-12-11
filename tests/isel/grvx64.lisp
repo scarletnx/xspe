@@ -120,7 +120,7 @@
      ,@(loop for kd in (grv-kind-list)
              for p = (rest kd)
              when (and (getf p :fold) (not (getf p :effect)) (<= 1 (length (getf p :params)) 3)
-                       (member (getf p :type) '(:u32 :bool)))
+                       (member (getf p :type) '(:u32 :bool)) (not (grv-kind-wide-p kd)))
                collect `(gxt-check ,(grv-kind-number (first kd)) ,(length (getf p :params))
                                    ,(loop for o in (getf p :okinds) for i from 0 sum (if (eq o :bool) (ash 1 i) 0))
                                    ,(if (eq (getf p :type) :bool) 1 0)

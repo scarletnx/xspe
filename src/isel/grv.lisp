@@ -60,7 +60,10 @@
 ;;;; The graphics stages' kinds (inputs, outputs, constant banks, kill, sample, ddx/ddy) are shared too:
 ;;;; their meanings are shade.lisp's (the inputs' and outputs' slots, SHADE-SAMPLE, SHADE-DERIVATIVE).
 ;;;;
-;;;; Not yet: 64-bit values, rewrites of more than one node.
+;;;; 64-bit values (+GRV-U64+): 64-bit integers (add64, sub64, mul64, shifts, compares, sext64/zext64/trunc64/hi64/pack64)
+;;;; and IEEE binary64 floats (fadd64, fsub64, fmul64, fmad64, ffma64, fdiv64, fsqrt64, fmin64/fmax64, ffloor64/ftrunc64/fround64,
+;;;; compares, and conversions with f32, i32/u32 and i64/u64). Each folds through GRV-FOLD64 and its rules are
+;;;; proved by SAT in GRV-PROVE-RULES. Back ends without 64-bit plans refuse them cleanly.
 
 (in-package :isel)
 
@@ -106,6 +109,7 @@
 (defconstant +grv-bool+ 2)
 (defconstant +grv-state+ 3)
 (defconstant +grv-tuple+ 4)
+(defconstant +grv-u64+ 5)
 
 ;;; the base set: what every back end's graph is built of
 (defgrv-kind "const" () :u32 :uniform :always :fold nil :hoist t imm)
@@ -159,6 +163,8 @@
 ;; out k + 1: state k); operands the states of bindings 0 .. n - 1, then the atomic's address and value
 (defgrv-kind "barrier" () :tuple :effect t :fold nil :cse nil 0)
 (defgrv-kind "atomic-add" () :tuple :uniform :never :effect t :fold nil :cse nil 0) ; IMM the binding
+(defgrv-kind "atomic-and" () :tuple :uniform :never :effect t :fold nil :cse nil 0) ; IMM the binding
+(defgrv-kind "atomic-or" () :tuple :uniform :never :effect t :fold nil :cse nil 0)  ; IMM the binding
 
 ;;; f32 lanes: core's meanings, round to nearest even where the primitive rounds
 (defgrv-kind "fadd" (a b) :u32 :float t (fadd :f32 :rne a b))
@@ -209,6 +215,75 @@
 (defgrv-kind "fpack-unorm8" (a) :u32 :float t (core::f32-round-even (fmul :f32 :rne (core::fsat a) (fconst :f32 255.0))))
 (defgrv-kind "funpack-unorm8" (a) :u32 :float t (core::shade-unorm (logand a 255) 255.0))
 
+;;; 64-bit integer lanes (+GRV-U64+): native 64-bit kinds, and conversions with 32-bit lanes
+(defgrv-kind "sext64" (a) :u64 :okinds (:u32) (wrap 64 (sext 32 a)))
+(defgrv-kind "zext64" (a) :u64 :okinds (:u32) a)
+(defgrv-kind "trunc64" (a) :u32 :okinds (:u64) (wrap 32 a))
+(defgrv-kind "hi64" (a) :u32 :okinds (:u64) (wrap 32 (ash a -32)))
+(defgrv-kind "pack64" (lo hi) :u64 :okinds (:u32 :u32) (logior lo (ash hi 32)))
+(defgrv-kind "add64" (a b) :u64 :okinds (:u64 :u64) (wrap 64 (+ a b)))
+(defgrv-kind "sub64" (a b) :u64 :okinds (:u64 :u64) (wrap 64 (- a b)))
+(defgrv-kind "mul64" (a b) :u64 :okinds (:u64 :u64) (wrap 64 (* a b)))
+(defgrv-kind "and64" (a b) :u64 :okinds (:u64 :u64) (logand a b))
+(defgrv-kind "or64" (a b) :u64 :okinds (:u64 :u64) (logior a b))
+(defgrv-kind "xor64" (a b) :u64 :okinds (:u64 :u64) (logxor a b))
+(defgrv-kind "not64" (a) :u64 :okinds (:u64) (wrap 64 (lognot a)))
+(defgrv-kind "shl64" (a b) :u64 :okinds (:u64 :u32) (if (>= b 64) (undefined-behavior) (wrap 64 (ash a b))))
+(defgrv-kind "shr64" (a b) :u64 :okinds (:u64 :u32) (if (>= b 64) (undefined-behavior) (ash a (- b))))
+(defgrv-kind "asr64" (a b) :u64 :okinds (:u64 :u32) (if (>= b 64) (undefined-behavior) (wrap 64 (ash (sext 64 a) (- b)))))
+(defgrv-kind "udiv64" (a b) :u64 :okinds (:u64 :u64) (if (= b 0) (undefined-behavior) (floor a b)))
+(defgrv-kind "urem64" (a b) :u64 :okinds (:u64 :u64) (if (= b 0) (undefined-behavior) (mod a b)))
+(defgrv-kind "sdiv64" (a b) :u64 :okinds (:u64 :u64)
+  (if (or (= b 0) (and (= a #x8000000000000000) (= b #xFFFFFFFFFFFFFFFF))) (undefined-behavior)
+      (wrap 64 (truncate (sext 64 a) (sext 64 b)))))
+(defgrv-kind "srem64" (a b) :u64 :okinds (:u64 :u64)
+  (if (or (= b 0) (and (= a #x8000000000000000) (= b #xFFFFFFFFFFFFFFFF))) (undefined-behavior)
+      (wrap 64 (rem (sext 64 a) (sext 64 b)))))
+(defgrv-kind "eq64" (a b) :bool :okinds (:u64 :u64) (b2i (= a b)))
+(defgrv-kind "ne64" (a b) :bool :okinds (:u64 :u64) (b2i (/= a b)))
+(defgrv-kind "ult64" (a b) :bool :okinds (:u64 :u64) (b2i (< a b)))
+(defgrv-kind "ule64" (a b) :bool :okinds (:u64 :u64) (b2i (<= a b)))
+(defgrv-kind "slt64" (a b) :bool :okinds (:u64 :u64) (b2i (< (sext 64 a) (sext 64 b))))
+(defgrv-kind "sle64" (a b) :bool :okinds (:u64 :u64) (b2i (<= (sext 64 a) (sext 64 b))))
+(defgrv-kind "select64" (c a b) :u64 :okinds (:bool :u64 :u64) (if (= c 1) a b))
+
+;;; f64 lanes (+GRV-U64+ of their binary64 bits): core's IEEE 754 meanings, round to nearest even
+(defgrv-kind "fadd64" (a b) :u64 :float t :okinds (:u64 :u64) (fadd :f64 :rne a b))
+(defgrv-kind "fsub64" (a b) :u64 :float t :okinds (:u64 :u64) (fsub :f64 :rne a b))
+(defgrv-kind "fmul64" (a b) :u64 :float t :okinds (:u64 :u64) (fmul :f64 :rne a b))
+(defgrv-kind "fmad64" (a b c) :u64 :float t :contract "ffma64" :okinds (:u64 :u64 :u64)
+  (fadd :f64 :rne (fmul :f64 :rne a b) c))
+(defgrv-kind "ffma64" (a b c) :u64 :float t :contract "fmad64" :okinds (:u64 :u64 :u64) (ffma :f64 :rne a b c))
+(defgrv-kind "fdiv64" (a b) :u64 :float t :approx-ok t :okinds (:u64 :u64) (fdiv :f64 :rne a b))
+(defgrv-kind "fsqrt64" (a) :u64 :float t :approx-ok t :okinds (:u64) (fsqrt :f64 :rne a))
+(defgrv-kind "fmin64" (a b) :u64 :float t :okinds (:u64 :u64) (fminnum :f64 a b))
+(defgrv-kind "fmax64" (a b) :u64 :float t :okinds (:u64 :u64) (fmaxnum :f64 a b))
+(defgrv-kind "ffloor64" (a) :u64 :float t :okinds (:u64) (fround-int :f64 :rdn a))
+(defgrv-kind "ftrunc64" (a) :u64 :float t :okinds (:u64) (fround-int :f64 :rtz a))
+(defgrv-kind "fround64" (a) :u64 :float t :okinds (:u64) (fround-int :f64 :rne a))
+(defgrv-kind "flt64" (a b) :bool :float t :okinds (:u64 :u64) (flt :f64 a b))
+(defgrv-kind "fle64" (a b) :bool :float t :okinds (:u64 :u64) (fle :f64 a b))
+(defgrv-kind "feq64" (a b) :bool :float t :okinds (:u64 :u64) (feq :f64 a b))
+(defgrv-kind "fne64" (a b) :bool :float t :okinds (:u64 :u64)
+  (if (or (= (funord :f64 a b) 1) (= (feq :f64 a b) 1)) 0 1))
+;; conversions between f64, f32, i64/u64 and i32/u32
+(defgrv-kind "f2d" (a) :u64 :float t :okinds (:u32) (fcvt :f64 :f32 :rne a))
+(defgrv-kind "d2f" (a) :u32 :float t :okinds (:u64) (fcvt :f32 :f64 :rne a))
+(defgrv-kind "i2d" (a) :u64 :float t :okinds (:u32) (int-to-f :f64 :rne (sext 32 a)))
+(defgrv-kind "u2d" (a) :u64 :float t :okinds (:u32) (int-to-f :f64 :rne a))
+(defgrv-kind "d2i" (a) :u32 :float t :okinds (:u64) (wrap 32 (fcvt-to-int :f64 :rtz a -2147483648 2147483647)))
+(defgrv-kind "d2u" (a) :u32 :float t :okinds (:u64) (fcvt-to-int :f64 :rtz a 0 4294967295))
+(defgrv-kind "i64-to-d" (a) :u64 :float t :okinds (:u64) (int-to-f :f64 :rne (sext 64 a)))
+(defgrv-kind "u64-to-d" (a) :u64 :float t :okinds (:u64) (int-to-f :f64 :rne a))
+(defgrv-kind "d2i64" (a) :u64 :float t :okinds (:u64)
+  (wrap 64 (fcvt-to-int :f64 :rtz a -9223372036854775808 9223372036854775807)))
+(defgrv-kind "d2u64" (a) :u64 :float t :okinds (:u64) (fcvt-to-int :f64 :rtz a 0 18446744073709551615))
+(defgrv-kind "i64-to-f" (a) :u32 :float t :okinds (:u64) (int-to-f :f32 :rne (sext 64 a)))
+(defgrv-kind "u64-to-f" (a) :u32 :float t :okinds (:u64) (int-to-f :f32 :rne a))
+(defgrv-kind "f2i64" (a) :u64 :float t :okinds (:u32)
+  (wrap 64 (fcvt-to-int :f32 :rtz a -9223372036854775808 9223372036854775807)))
+(defgrv-kind "f2u64" (a) :u64 :float t :okinds (:u32) (fcvt-to-int :f32 :rtz a 0 18446744073709551615))
+
 ;;; the graphics stages (shade.lisp's vocabulary); no back end lowers them yet
 ;; component IMM & 3 of the stage's input slot IMM >> 2 (each lane its own)
 (defgrv-kind "input" () :u32 :uniform :never :fold nil :hoist t 0)
@@ -237,8 +312,11 @@
 (defmacro grv-kind (name) "the number of node kind NAME" (grv-kind-number name))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun grv-kind-wide-p (k)
+    "true when kind K takes or produces a 64-bit value (:u64)"
+    (or (eq (getf (rest k) :type) :u64) (and (member :u64 (getf (rest k) :okinds)) t)))
   (defun grv-type-number (name)
-    (ecase (grv-kind-prop name :type) (:any 0) (:u32 1) (:bool 2) (:state 3) (:tuple 4))))
+    (ecase (grv-kind-prop name :type) (:any 0) (:u32 1) (:bool 2) (:state 3) (:tuple 4) (:u64 5))))
 
 (defmacro grv-type-of (name) "the type of kind NAME's result" (grv-type-number name))
 
@@ -307,6 +385,37 @@
 (defgrv-rule "fadd" (c ("fmul" a b)) (:node "fmad" a b c) :model :unsafe)
 (defgrv-rule "fsub" (("fmul" a b) c) (:node "fmad" a b (:node "xor" c (:const #x80000000))) :model :unsafe)
 (defgrv-rule "fsub" (c ("fmul" a b)) (:node "fmad" (:node "xor" a (:const #x80000000)) b c) :model :unsafe)
+;; 64-bit integer identities (proved by SAT in GRV-PROVE-RULES)
+(defgrv-rule "add64" (_ 0) 0)
+(defgrv-rule "add64" (0 _) 1)
+(defgrv-rule "sub64" (_ 0) 0)
+(defgrv-rule "mul64" (_ 1) 0)
+(defgrv-rule "mul64" (1 _) 1)
+(defgrv-rule "mul64" (_ 0) (:const 0))
+(defgrv-rule "mul64" (0 _) (:const 0))
+(defgrv-rule "and64" (_ 0) (:const 0))
+(defgrv-rule "and64" (0 _) (:const 0))
+(defgrv-rule "and64" (_ #xFFFFFFFFFFFFFFFF) 0)
+(defgrv-rule "and64" (#xFFFFFFFFFFFFFFFF _) 1)
+(defgrv-rule "or64" (_ 0) 0)
+(defgrv-rule "or64" (0 _) 1)
+(defgrv-rule "xor64" (_ 0) 0)
+(defgrv-rule "xor64" (0 _) 1)
+(defgrv-rule "shl64" (_ 0) 0)
+(defgrv-rule "shr64" (_ 0) 0)
+(defgrv-rule "asr64" (_ 0) 0)
+(defgrv-rule "select64" (1 _ _) 1)
+(defgrv-rule "select64" (0 _ _) 2)
+(defgrv-rule "trunc64" (("sext64" a)) a)
+(defgrv-rule "trunc64" (("zext64" a)) a)
+(defgrv-rule "trunc64" (("pack64" lo hi)) lo)
+(defgrv-rule "hi64" (("pack64" lo hi)) hi)
+(defgrv-rule "hi64" (("zext64" a)) (:const 0))
+;; f64 FP contraction under the unsafe float model
+(defgrv-rule "fadd64" (("fmul64" a b) c) (:node "fmad64" a b c) :model :unsafe)
+(defgrv-rule "fadd64" (c ("fmul64" a b)) (:node "fmad64" a b c) :model :unsafe)
+(defgrv-rule "fsub64" (("fmul64" a b) c) (:node "fmad64" a b (:node "xor64" c (:const #x8000000000000000))) :model :unsafe)
+(defgrv-rule "fsub64" (c ("fmul64" a b)) (:node "fmad64" (:node "xor64" a (:const #x8000000000000000)) b c) :model :unsafe)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-rule-match (pattern ops)
@@ -315,7 +424,7 @@
     (let ((tests nil) (leaves nil))
       (labels ((walk (p o)
                  (cond ((eq p '_) nil)
-                       ((integerp p) (push `(and (grv-const-p ,o) (= (grv-imm-of ,o) ,p)) tests))
+                       ((integerp p) (push `(and (grv-const-p ,o) (= (aref *grv-imm* ,o) ,p)) tests))
                        ((symbolp p) (let ((e (assoc p leaves)))
                                       (if e (push `(= ,o ,(cdr e)) tests) (setq leaves (acons p o leaves)))))
                        (t (push `(= (aref *grv-kind* ,o) ,(grv-kind-number (first p))) tests)
@@ -356,7 +465,7 @@
                                                    (multiple-value-bind (tests leaves) (grv-rule-match pat ops)
                                                      `((and (= ,n ,(length pat)) ,@tests)
                                                        ,(cond ((integerp res) `(+ ,(nth res ops) 1))
-                                                              ((eq (car res) :const)
+                                                              ((and (consp res) (eq (car res) :const))
                                                                `(+ (grv-make (grv-kind "const") ,type ,(second res) 0 0 0 0) 1))
                                                               (t `(+ ,(grv-rule-build res leaves type) 1)))))))
                                  (t 0))))
@@ -394,7 +503,7 @@
          (type (simple-array (unsigned-byte 32) (131072)) *grv-table*)
          (type (simple-array (unsigned-byte 32) (4096)) *grv-root*)
          (type (simple-array (unsigned-byte 8) (256)) *grv-uniform-rule* *grv-kind-effect* *grv-kind-folds*
-               *grv-kind-hoist* *grv-kind-cse* *grv-kind-weak* *grv-kind-float*)
+               *grv-kind-hoist* *grv-kind-cse* *grv-kind-weak* *grv-kind-float* *grv-kind-wide*)
          (type (simple-array (unsigned-byte 16) (4096)) *grv-rg-parent* *grv-rg-nres*)
          (type (simple-array (unsigned-byte 32) (4096)) *grv-rg-owner* *grv-rg-first* *grv-rg-end* *grv-rg-res*
                *grv-rg-args*)
@@ -459,15 +568,19 @@
   "1: only the kind's operand 0 is live through it; the others order (a join's loads)")
 (defparameter *grv-kind-float* (grv-kind-table (lambda (k) (if (getf (rest k) :float) 1 0)))
   "1: the kind is a float operation")
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grv-kind-expand*))
+(defparameter *grv-kind-wide* (grv-kind-table (lambda (k) (if (grv-kind-wide-p k) 1 0)))
+  "1: the kind takes or produces a 64-bit value (+GRV-U64+)")
+(declaim (type (simple-array (unsigned-byte 8) (256)) *grv-kind-expand*)
+         (type u32 *grv-fold-ok*))
 (defvar *grv-kind-expand* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
   "1: a node of the kind is made as its expansion (grvexp.lisp), set by the back end's plans at build time")
+(defparameter *grv-fold-ok* 0 "1 when the last GRV-FOLD64 was defined, 0 when undefined")
 
 (defmacro grv-fold-case (kind a b c)
-  "the meaning of foldable KIND on the constants A B C -> 2^32 + the value, or 0 where it is undefined"
+  "the meaning of foldable 32-bit KIND on the constants A B C -> 2^32 + the value, or 0 where it is undefined"
   `(case ,kind
      ,@(loop for k in (grv-kind-list) for i from 1
-             when (getf (rest k) :fold)
+             when (and (getf (rest k) :fold) (not (grv-kind-wide-p k)))
                collect (let ((params (getf (rest k) :params)))
                          `(,i (let (,@(mapcar #'list params (subseq (list a b c) 0 (length params))))
                                 (declare (type u32 ,@params) (ignorable ,@params))
@@ -485,6 +598,34 @@
   "KIND's value on the constants A B C -> 2^32 + it, or 0 (undefined there)"
   (declare (type u32 kind a b c))
   (grv-fold-case kind a b c))
+
+(defmacro grv-defined64 (body width)
+  "BODY's value wrapped to WIDTH (32 or 64) with *GRV-FOLD-OK* set to 1, or 0 with *GRV-FOLD-OK* 0 where undefined"
+  (labels ((walk (f) (cond ((equal f '(undefined-behavior)) '(progn (setq *grv-fold-ok* 0) (return-from grv-fold64 0)))
+                           ((consp f) (mapcar #'walk f))
+                           (t f))))
+    `(progn (setq *grv-fold-ok* 1) (wrap ,width ,(walk body)))))
+
+(defmacro grv-fold64-case (kind a b c)
+  "the meaning of foldable wide KIND on the 64-bit constants A B C -> the value (*GRV-FOLD-OK* 1), or 0 (0)"
+  `(case ,kind
+     ,@(loop for k in (grv-kind-list) for i from 1
+             when (and (getf (rest k) :fold) (grv-kind-wide-p k))
+               collect (let* ((params (getf (rest k) :params)) (okinds (getf (rest k) :okinds))
+                              (w (if (eq (getf (rest k) :type) :u64) 64 32))
+                              (srcs (list a b c)))
+                         `(,i (let (,@(loop for p in params for ok in okinds for s in srcs
+                                            collect (list p (if (eq ok :u64) s `(wrap 32 ,s)))))
+                                (declare ,@(loop for p in params for ok in okinds
+                                                 collect `(type ,(if (eq ok :u64) 'u64 'u32) ,p))
+                                         (ignorable ,@params))
+                                (grv-defined64 ,(getf (rest k) :body) ,w)))))
+     (t (setq *grv-fold-ok* 0) 0)))
+
+(defun grv-fold64 (kind a b c)
+  "wide KIND's value on the 64-bit constants A B C -> it (*GRV-FOLD-OK* 1), or 0 (*GRV-FOLD-OK* 0)"
+  (declare (type u32 kind) (type u64 a b c))
+  (grv-fold64-case kind a b c))
 
 (defun grv-reset ()
   "an empty graph: the arena and the table cleared"
@@ -560,6 +701,8 @@
 
 (defun grv-const-p (x) (declare (type u32 x)) (= (aref *grv-kind* x) (grv-kind "const")))
 (defun grv-imm-of (x) "node X's immediate's low 32 bits" (declare (type u32 x)) (wrap 32 (aref *grv-imm* x)))
+(defun grv-imm64-of (x) "node X's 64-bit immediate" (declare (type u32 x)) (aref *grv-imm* x))
+(defun grv-const64 (v) "the 64-bit constant V" (declare (type u64 v)) (grv-make (grv-kind "const") +grv-u64+ v 0 0 0 0))
 (defun grv-arg-of (x k) "operand K of node X" (declare (type u32 x k)) (aref *grv-args* (+ (aref *grv-arg0* x) k)))
 
 (defun grv-rule (kind type a b c n)
@@ -577,13 +720,20 @@
   (declare (type u32 kind type a b c n) (type u64 imm))
   (when (and (= (aref *grv-kind-folds* kind) 1) (> n 0)
              (grv-const-p a) (or (< n 2) (grv-const-p b)) (or (< n 3) (grv-const-p c)))
-    (let ((v (grv-fold kind (wrap 32 (aref *grv-imm* a)) (if (> n 1) (wrap 32 (aref *grv-imm* b)) 0)
-                       (if (> n 2) (wrap 32 (aref *grv-imm* c)) 0))))
-      (declare (type u64 v))
-      (when (/= v 0)
-        (setq *grv-folded* (+ *grv-folded* 1))
-        ;; the constant of the folded node's type: a comparison's is a bool
-        (return-from grv-node (grv-make (grv-kind "const") type (wrap 32 v) 0 0 0 0)))))
+    (if (= (aref *grv-kind-wide* kind) 1)
+        (let ((v (grv-fold64 kind (aref *grv-imm* a) (if (> n 1) (aref *grv-imm* b) 0)
+                             (if (> n 2) (aref *grv-imm* c) 0))))
+          (declare (type u64 v))
+          (when (= *grv-fold-ok* 1)
+            (setq *grv-folded* (+ *grv-folded* 1))
+            (return-from grv-node (grv-make (grv-kind "const") type (if (= type +grv-u64+) v (wrap 32 v)) 0 0 0 0))))
+        (let ((v (grv-fold kind (wrap 32 (aref *grv-imm* a)) (if (> n 1) (wrap 32 (aref *grv-imm* b)) 0)
+                           (if (> n 2) (wrap 32 (aref *grv-imm* c)) 0))))
+          (declare (type u64 v))
+          (when (/= v 0)
+            (setq *grv-folded* (+ *grv-folded* 1))
+            ;; the constant of the folded node's type: a comparison's is a bool
+            (return-from grv-node (grv-make (grv-kind "const") type (wrap 32 v) 0 0 0 0))))))
   (let ((r (grv-rule kind type a b c n)))
     (declare (type u32 r))
     (when (/= r 0)
@@ -797,6 +947,22 @@
   (grv-stage (+ n 1) v)
   (grv-make-n (grv-kind "atomic-add") +grv-tuple+ binding (+ n 2)))
 
+(defun grv-atomic-and (binding n a v)
+  "the atomic bitwise AND of V into A of BINDING, on the N states staged -> its node (out 0 the old value,
+   out k + 1 state k)"
+  (declare (type u32 binding n a v))
+  (grv-stage n a)
+  (grv-stage (+ n 1) v)
+  (grv-make-n (grv-kind "atomic-and") +grv-tuple+ binding (+ n 2)))
+
+(defun grv-atomic-or (binding n a v)
+  "the atomic bitwise OR of V into A of BINDING, on the N states staged -> its node (out 0 the old value,
+   out k + 1 state k)"
+  (declare (type u32 binding n a v))
+  (grv-stage n a)
+  (grv-stage (+ n 1) v)
+  (grv-make-n (grv-kind "atomic-or") +grv-tuple+ binding (+ n 2)))
+
 ;;; ---- passes
 
 (defun grv-live-mark (x)
@@ -943,7 +1109,9 @@
   (host-write-udec x)
   (host-write-string " ")
   (grv-write-kind (aref *grv-kind* x))
-  (when (/= (aref *grv-imm* x) 0) (host-write-string " #") (host-write-hex (aref *grv-imm* x) 8))
+  (when (/= (aref *grv-imm* x) 0)
+    (host-write-string " #")
+    (host-write-hex (aref *grv-imm* x) (if (= (aref *grv-type* x) +grv-u64+) 16 8)))
   (let ((at (aref *grv-arg0* x)))
     (declare (type u32 at))
     (dotimes (k (aref *grv-nargs* x)) (host-write-string " %") (host-write-udec (aref *grv-args* (+ at k)))))

@@ -51,13 +51,14 @@
             (error "grvrules: the rule ~S is not a γ's arm" r)))
         (t
           (let* ((params (grv-kind-prop kind :params)) (okinds (grv-kind-prop kind :okinds))
+                 (rw (op-kind-width (grv-kind-prop kind :type)))
                  (body (sublis (loop for v in pat for p in params when (integerp v) collect (cons p v))
                                (grv-kind-prop kind :body)))
                  (fields (loop for v in pat for p in params for k in okinds
                                unless (integerp v) collect (cons p (op-kind-width k))))
                  (want (if (integerp res) (nth res params) (second res))))
             (multiple-value-bind (def assume) (op-strip-undef body)
-              (unless (eq (car (op-prove-plan-eq `(wrap 32 ,def) want fields assume)) :proved)
+              (unless (eq (car (op-prove-plan-eq `(wrap ,rw ,def) want fields assume)) :proved)
                 (error "grvrules: the rule ~S does not hold" r))))))
       ;; a float model's rules are checked, not counted as proved
       (not model)))
@@ -90,19 +91,25 @@
                      (grv-kind-prop (first p) :body)))))
 
   (defun grv-prove-nested-rule (r)
-    "rule R of nested patterns or a made result: proved equal (their leaves 32-bit values; _ none)"
+    "rule R of nested patterns or a made result: proved equal (leaves' widths from their kinds' :okinds; _ none)"
     (grv-rule-check-kinds r)
     (destructuring-bind (kind pat res &optional model) r
       (declare (ignore model))
-      (let* ((leaves nil))
-        (labels ((walk (p) (cond ((eq p '_) (error "grvrules: _ in a nested rule ~S" r))
-                                 ((symbolp p) (pushnew p leaves))
-                                 ((consp p) (mapc #'walk (rest p))))))
-          (mapc #'walk pat))
-        (let ((lhs (grv-rule-meaning (cons kind pat) leaves))
-              (rhs (if (integerp res) (grv-rule-meaning (nth res pat) leaves) (grv-rule-meaning res leaves))))
-          (unless (eq (car (op-prove-plan-eq `(wrap 32 ,lhs) `(wrap 32 ,rhs) (mapcar (lambda (l) (cons l 32)) leaves)
-                                             nil))
+      (let* ((fields nil) (rw (op-kind-width (grv-kind-prop kind :type))))
+        (labels ((walk (p ok)
+                   (cond ((eq p '_) (error "grvrules: _ in a nested rule ~S" r))
+                         ((integerp p) nil)
+                         ((symbolp p)
+                          (let ((w (op-kind-width ok)))
+                            (unless (assoc p fields) (push (cons p w) fields))))
+                         ((consp p)
+                          (loop for q in (rest p) for qk in (grv-kind-prop (first p) :okinds)
+                                do (walk q qk))))))
+          (loop for p in pat for ok in (grv-kind-prop kind :okinds) do (walk p ok)))
+        (let* ((leaves (mapcar #'car fields))
+               (lhs (grv-rule-meaning (cons kind pat) leaves))
+               (rhs (if (integerp res) (grv-rule-meaning (nth res pat) leaves) (grv-rule-meaning res leaves))))
+          (unless (eq (car (op-prove-plan-eq `(wrap ,rw ,lhs) `(wrap ,rw ,rhs) fields nil))
                       :proved)
             (error "grvrules: the rule ~S does not hold" r))))))
 
@@ -110,17 +117,19 @@
     "kind NAME's meaning as (lambda params body)"
     `(lambda ,(grv-kind-prop name :params) ,(grv-kind-prop name :body)))
 
-  (defun grv-rule-kinds ()
+  (defun grv-rule-kinds (&optional wide64)
     "the kinds the fusions are searched among: the ones folded, not the floats (whose plans are proved
-     by their bodies' canonical forms only: no SAT of the IEEE primitives)"
+     by their bodies' canonical forms only: no SAT of the IEEE primitives), and not 64-bit unless WIDE64"
     (loop for k in (grv-kind-list)
-          when (and (getf (rest k) :fold) (getf (rest k) :params) (not (getf (rest k) :float)))
+          when (and (getf (rest k) :fold) (getf (rest k) :params) (not (getf (rest k) :float))
+                    (or wide64 (not (grv-kind-wide-p k))))
             collect (first k)))
 
-  (defun grv-plan-kinds ()
-    "the kinds that have a meaning on their operands, a plan each: the ones folded"
+  (defun grv-plan-kinds (&optional wide64)
+    "the kinds that have a meaning on their operands, a plan each: the ones folded (64-bit only when WIDE64)"
     (loop for k in (grv-kind-list)
-          when (and (getf (rest k) :fold) (getf (rest k) :params))
+          when (and (getf (rest k) :fold) (getf (rest k) :params)
+                    (or wide64 (not (grv-kind-wide-p k))))
             collect (first k)))
 
   (defun grv-plan-tile (plan tiles)
@@ -193,8 +202,8 @@
      plan expanded too (grvexp.lisp's division, popcnt, clz); under the unsafe float model a kind of
      :contract takes its sibling's plan when that is cheaper"
     (setq *grv-host-expand* nil *grv-host-none* nil)
-    (let* ((partial (getf host :partial))
-           (names (if floats (grv-plan-kinds) (grv-rule-kinds)))
+    (let* ((partial (getf host :partial)) (wide64 (getf host :wide64))
+           (names (if floats (grv-plan-kinds wide64) (grv-rule-kinds wide64)))
            ;; each kind's search is independent: one kind an item of the workers (CTIL_WORKERS, docs/ctil.md)
            (found (mapcar #'cons names
                           (worker-map (lambda (name) (grv-host-kind-plan name host floats)) names

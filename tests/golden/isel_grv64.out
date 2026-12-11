@@ -1,0 +1,54 @@
+sext64(-1): 1
+zext64(-1): 1
+pack64(lo, hi): 1
+trunc64: 1
+hi64: 1
+add64 carry: 1
+sub64 borrow: 1
+mul64 wide: 1
+shl64 by 32: 1
+shr64 by 32: 1
+asr64 by 32: 1
+udiv64: 1
+sdiv64 neg: 1
+slt64(-1 < 1): 1
+ult64(-1 < 1): 1
+fadd64(1, 2) = 3: 1
+fsub64(3, 1.5) = 1.5: 1
+fmul64(1.5, 2) = 3: 1
+fmad64 two roundings = 0: 1
+ffma64 one rounding = 2^-54: 1
+fdiv64(1, 4) = 0.25: 1
+fsqrt64(4) = 2: 1
+ffloor64(-1.5) = -2: 1
+ftrunc64(-1.5) = -1: 1
+fround64(2.5) = 2: 1
+fmin64(NaN, 2) = 2: 1
+fmax64(1, 2) = 2: 1
+flt64(NaN, 1) = 0: 1
+feq64(-0, +0) = 1: 1
+fne64(NaN, 1) = 0: 1
+f2d(1.5f): 1
+d2f(1.5d): 1
+i2d(-1): 1
+u2d(2^32-1): 1
+i64-to-d(2^32-1): 1
+d2i64(2^32-1): 1
+d2i64(-1.5): 1
+d2i(-1.5): 1
+i64-to-f(2^32): 1
+f2i64(-2.0f): 1
+rules64: add64(x,0)=x, mul64(x,1)=x, and64(x,~0)=x: 1
+rules64: mul64(x,0)=0, and64(x,0)=0: 1
+rules64: trunc64(sext64(a))=a, trunc64(zext64(b))=b: 1
+rules64: trunc64(pack64(a,b))=a, hi64(pack64(a,b))=b, hi64(zext64(b))=0: 1
+exp64 fmad64: cases 356, differ 0
+exp64 fsub64: cases 356, differ 0
+exp64 fne64: cases 356, differ 0
+exp64 fmin64: cases 356, differ 0
+exp64 fmax64: cases 356, differ 0
+run64: why 0
+run64: 8 lanes f64 depth exact: 1
+run64: atomic-and/or word 16 exact: 1
+run64: atomic-add word 17 = 36: 1
+[exit 0]

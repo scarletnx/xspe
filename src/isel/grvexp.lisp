@@ -80,6 +80,28 @@
 (defgrv-expand "ffract" (a) (grv "fsub" a (grv "ffloor" a)))
 (defgrv-expand "fquant16" (a) (grv "h2f" (grv "f2h" a)))
 
+;;; ---- binary64 expansions
+(defgrv-expand "fmad64" (a b c) (grv "fadd64" (grv "fmul64" a b) c))
+(defgrv-expand "fsub64" (a b) (grv "fadd64" a (grv "xor64" b (grv-const64 #x8000000000000000))))
+(defgrv-expand "fne64" (a b) (grv "bor" (grv "flt64" a b) (grv "flt64" b a)))
+
+(defun grvx-minmax64 (a b max)
+  "IEEE 754-2008 binary64 minNum (MAX 0) or maxNum (1): quiet NaN gives the other operand, signaling NaN
+   or two NaNs the kit's quiet NaN (#x7FF8000000000000); of -0 and +0, -0 below +0"
+  (declare (type u32 a b max))
+  (flet ((nan (x) (grv "ult64" (grv-const64 #x7FF0000000000000) (grv "and64" x (grv-const64 #x7FFFFFFFFFFFFFFF))))
+         (quiet (x) (grv "ne64" (grv "and64" x (grv-const64 #x0008000000000000)) (grv-const64 0))))
+    (let* ((an (nan a)) (bn (nan b))
+           (bad (grv "bor" (grv "band" an bn)
+                     (grv "bor" (grv "band" an (grv "bnot" (quiet a))) (grv "band" bn (grv "bnot" (quiet b))))))
+           (pick (if (= max 1) (grv "select64" (grv "flt64" a b) b a) (grv "select64" (grv "flt64" b a) b a)))
+           (same (grv "select64" (grv "feq64" a b) (if (= max 1) (grv "and64" a b) (grv "or64" a b)) pick)))
+      (declare (type u32 an bn bad pick same))
+      (grv "select64" bad (grv-const64 #x7FF8000000000000) (grv "select64" an b (grv "select64" bn a same))))))
+
+(defgrv-expand "fmin64" (a b) (grvx-minmax64 a b 0))
+(defgrv-expand "fmax64" (a b) (grvx-minmax64 a b 1))
+
 ;; binary16 to binary32, exact: a normal rebiased (127 - 15), a subnormal m * 2^-24 normalized by its leading bit
 ;; p = 31 - clz(m) (the exponent p + 103), infinities kept, every NaN the kit's quiet NaN
 (defgrv-expand "h2f" (a)
