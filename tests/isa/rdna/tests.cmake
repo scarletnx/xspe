@@ -31,6 +31,10 @@ set(XSPE_RDNA_GFX1100 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1100.lisp ${
 set(XSPE_RDNA_GFX1201 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1201.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna4.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna4.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp)
+# RDNA 4 (gfx1201) full compute stack: KMD, GFX12 PM4, wave executor (using RDNA 2 ALU semantics by opcode name)
+set(XSPE_RDNA_GFX1201_COMPUTE ${XSPE_RDNA_GFX1201}
+    ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
+    ${rdna_src}/rdnaexec.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
 set(XSPE_RDNA_GFX1013 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1013.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/tile.lisp ${rdna_src}/desc.lisp ${rdna_src}/gen/fmt-rdna1.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna1.lisp
     ${rdna_src}/add/bvh.lisp
@@ -248,4 +252,28 @@ if(EXISTS ${rdna_grvplans})
     target_compile_definitions(am_raster_dev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
     target_compile_options(am_raster_dev PRIVATE -w)
     target_link_libraries(am_raster_dev PRIVATE m pthread)
+    # Step 8: RDNA 4 (gfx1201, family 152) compute PM4, KMD, built-in fill/copy/rect-copy kernels, grvrdna, and llvm-mc -mcpu=gfx1201
+    set(rdna_gfx12_base ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    xspe_eval_test(rdna_gfx12 ${rdna_gfx12_base} ${rdna_t}/gfx12.lisp)
+    xspe_lower_test(grvrdna_gfx1201 ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+        ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${rdna_t}/grvlow.lisp)
+    set(rdna_gfx12_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1201_COMPUTE}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp
+        ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    add_test(NAME isel_grvrdna_llvm_gfx1201
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DLLVM_MC=${xspe_mc12} -DMCPU=gfx1201
+            "-DINPUT=${rdna_gfx12_gs};${rdna_t}/grvllvm12.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvrdna_llvm_gfx1201
+            -P ${rdna_t}/grvllvm.cmake)
+    set_tests_properties(isel_grvrdna_llvm_gfx1201 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()

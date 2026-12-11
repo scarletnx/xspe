@@ -62,22 +62,46 @@
   (rd-check-fields 'isa.rdna::sop2   '(("ssrc0" 0 8) ("ssrc1" 8 8) ("sdst" 16 7)))
   (rd-check-fields 'isa.rdna::sop1   '(("ssrc0" 0 8) ("sdst" 16 7)))
   (rd-check-fields 'isa.rdna::sopp   '(("simm16" 0 16)))
-  (rd-check-fields 'isa.rdna::smem   '(("sbase" 0 6) ("sdata" 6 7) ("offset" 32 21) ("soffset" 57 7)))
   (rd-check-fields 'isa.rdna::vop2   '(("src0" 0 9) ("vsrc1" 9 8) ("vdst" 17 8)))
   (rd-check-fields 'isa.rdna::vop1   '(("src0" 0 9) ("vdst" 17 8)))
   (rd-check-fields 'isa.rdna::vop3a  '(("vdst" 0 8) ("abs" 8 3) ("clmp" 15 1) ("src0" 32 9) ("src1" 41 9) ("src2" 50 9) ("omod" 59 2) ("neg" 61 3)))
   (rd-check-fields 'isa.rdna::vop3b  '(("vdst" 0 8) ("sdst" 8 7) ("clmp" 15 1) ("src0" 32 9) ("src1" 41 9) ("src2" 50 9) ("omod" 59 2) ("neg" 61 3)))
-  (rd-check-fields 'isa.rdna::global '(("offset" 0 12) ("glc" 16 1) ("addr" 32 8) ("data" 40 8) ("saddr" 48 7) ("vdst" 56 8)))
+  (if (>= (isa.rdna:rdna-gfx) 12)
+      (progn
+        (rd-check-fields 'isa.rdna::smem    '(("sbase" 0 6) ("sdata" 6 7) ("ioffset" 32 24) ("soffset" 57 7)))
+        (rd-check-fields 'isa.rdna::vglobal '(("saddr" 0 7) ("vdst" 32 8) ("scope" 50 2) ("th" 52 3) ("vsrc" 55 8) ("vaddr" 64 8) ("ioffset" 72 24))))
+      (progn
+        (rd-check-fields 'isa.rdna::smem    '(("sbase" 0 6) ("sdata" 6 7) ("offset" 32 21) ("soffset" 57 7)))
+        (rd-check-fields 'isa.rdna::global  '(("offset" 0 12) ("glc" 16 1) ("addr" 32 8) ("data" 40 8) ("saddr" 48 7) ("vdst" 56 8)))))
+
+  (defun rd-gfx-sym (sym)
+    "resolve an RDNA 2 opcode symbol to its active-model ISA.RDNA symbol (RDNA 4 renames when (RDNA-GFX) >= 12)"
+    (if (>= (isa.rdna:rdna-gfx) 12)
+        (case sym
+          (isa.rdna::s_andn2_b32        'isa.rdna::s_and_not1_b32)
+          (isa.rdna::v_ffbh_u32         'isa.rdna::v_clz_i32_u32)
+          (isa.rdna::v_min_f32          'isa.rdna::v_min_num_f32)
+          (isa.rdna::v_max_f32          'isa.rdna::v_max_num_f32)
+          (isa.rdna::v_min_f64          'isa.rdna::v_min_num_f64)
+          (isa.rdna::v_max_f64          'isa.rdna::v_max_num_f64)
+          (isa.rdna::s_load_dwordx8     'isa.rdna::s_load_b256)
+          (isa.rdna::global_load_dword  'isa.rdna::global_load_b32)
+          (isa.rdna::global_store_dword 'isa.rdna::global_store_b32)
+          (isa.rdna::global_atomic_add  'isa.rdna::global_atomic_add_u32)
+          (isa.rdna::global_atomic_and  'isa.rdna::global_atomic_and_b32)
+          (isa.rdna::global_atomic_or   'isa.rdna::global_atomic_or_b32)
+          (t sym))
+        sym))
 
   (defun rd-base-vop3 (sym)
     "64-bit base word of VOP3A form of SYM with src0/src1/src2 = 0 (cleared for OR-ing)"
-    (let ((w (isa.rdna:rdna-encode-vop3 sym)))
+    (let ((w (isa.rdna:rdna-encode-vop3 (rd-gfx-sym sym))))
       ;; clear src0[40:32], src1[49:41], src2[58:50] so runtime ORs exact 9-bit operands
       (logand w (lognot (ash #x7FFFFFF 32)))))
 
   (defun rd-base-enc (sym)
-    "base word (32 or 64 bits) of SYM with all variable fields zeroed"
-    (values (isa.rdna:rdna-encode sym)))
+    "base word (32, 64, or 96 bits) of SYM with all variable fields zeroed"
+    (values (isa.rdna:rdna-encode (rd-gfx-sym sym))))
 
   (defun rd-ref-form (spec bind)
     "an operand of a plan: leaf index -> node id form, or (:const n) -> tagged constant ref"
@@ -125,7 +149,11 @@
 (defmacro rd-op-vop1   (sym) (rd-base-enc sym))
 (defmacro rd-op-vop3   (sym) (rd-base-vop3 sym))
 (defmacro rd-op-vop3b  (sym) (rd-base-enc sym))
-(defmacro rd-op-global (sym) (rd-base-enc sym))
+(defmacro rd-op-global (sym)
+  (if (>= (isa.rdna:rdna-gfx) 12)
+      ;; VGLOBAL fixed bits (encoding + op) live in word 0 (bits 31..0)
+      (ldb (byte 32 0) (rd-base-enc sym))
+      (rd-base-enc sym)))
 
 (defmacro define-grvrdna-plans (host kinds fusions &optional expand)
   (declare (ignore host))
@@ -202,7 +230,7 @@
          (type (simple-array (unsigned-byte 32) (32768)) *rd-code*)
          (type (simple-array (unsigned-byte 32) (64)) *rd-tmps*)
          (type u32 *rd-mode* *rd-p* *rd-pc* *rd-nvact* *rd-nsact* *rd-why* *rd-nouts*
-               *rd-depth* *rd-maxv* *rd-maxs* *rd-vm-pending* *rd-need-hi-binds*
+               *rd-depth* *rd-maxv* *rd-maxs* *rd-vm-pending* *rd-vs-pending* *rd-need-hi-binds*
                *grvrdna-why* *grvrdna-why-kind* *grvrdna-vgprs* *grvrdna-sgprs*))
 
 (defvar *rd-absorbed* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -232,6 +260,7 @@
 (defparameter *rd-maxv* 1)
 (defparameter *rd-maxs* 24)
 (defparameter *rd-vm-pending* 0)
+(defparameter *rd-vs-pending* 0)
 (defparameter *rd-need-hi-binds* 0)
 (defparameter *grvrdna-why* 0)
 (defparameter *grvrdna-why-kind* 0)
@@ -322,35 +351,89 @@
                     (ash (logand neg 7) 61)))
   nil)
 
-(defun rd-emit-global-raw (base vdst addr data saddr glc offset)
-  (declare (type u64 base) (type u32 vdst addr data saddr glc offset))
-  (rd-put64 (logior base
-                    (logand offset #xFFF)
-                    (ash (logand glc 1) 16)
-                    (ash (logand addr #xFF) 32)
-                    (ash (logand data #xFF) 40)
-                    (ash (logand saddr #x7F) 48)
-                    (ash (logand vdst #xFF) 56)))
-  nil)
+(defmacro rd-define-gen-emitters ()
+  "define generation-specific global memory, waitcnt, and barrier emitters for GFX10 vs GFX12"
+  (if (>= (isa.rdna:rdna-gfx) 12)
+      `(progn
+         (defun rd-emit-global-raw (base vdst addr data saddr glc offset)
+           "emit 96-bit GFX12 VGLOBAL instruction; glc=1 sets TH_ATOMIC_RETURN (th=1) + SCOPE_DEV (scope=2)"
+           (declare (type u64 base) (type u32 vdst addr data saddr glc offset))
+           (rd-put32 (logior (wrap 32 base) (logand saddr #x7F)))
+           (rd-put32 (logior (logand vdst #xFF)
+                             (ash (if (/= glc 0) 2 0) 18)
+                             (ash (if (/= glc 0) 1 0) 20)
+                             (ash (logand data #xFF) 23)))
+           (rd-put32 (logior (logand addr #xFF)
+                             (ash (logand offset #xFFFFFF) 8)))
+           nil)
+         (defun rd-wait-kmcnt ()
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_kmcnt) 0)
+           nil)
+         (defun rd-wait-vmcnt ()
+           "emit GFX12 s_wait_loadcnt 0 / s_wait_storecnt 0 when vector loads, atomics, or stores are pending"
+           (when (/= *rd-vm-pending* 0)
+             (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_loadcnt) 0)
+             (setq *rd-vm-pending* 0)
+             (dotimes (i 256) (setf (aref *rd-vwait* i) 0)))
+           (when (/= *rd-vs-pending* 0)
+             (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_storecnt) 0)
+             (setq *rd-vs-pending* 0))
+           nil)
+         (defun rd-wait-all ()
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_loadcnt) 0)
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_storecnt) 0)
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_kmcnt) 0)
+           (setq *rd-vm-pending* 0 *rd-vs-pending* 0)
+           (dotimes (i 256) (setf (aref *rd-vwait* i) 0))
+           nil)
+         (defun rd-note-store ()
+           (setq *rd-vs-pending* 1)
+           nil)
+         (defun rd-barrier ()
+           (rd-wait-all)
+           (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_barrier_signal) 0 193)
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_barrier_wait) #xFFFF)
+           nil))
+      `(progn
+         (defun rd-emit-global-raw (base vdst addr data saddr glc offset)
+           (declare (type u64 base) (type u32 vdst addr data saddr glc offset))
+           (rd-put64 (logior base
+                             (logand offset #xFFF)
+                             (ash (logand glc 1) 16)
+                             (ash (logand addr #xFF) 32)
+                             (ash (logand data #xFF) 40)
+                             (ash (logand saddr #x7F) 48)
+                             (ash (logand vdst #xFF) 56)))
+           nil)
+         (defun rd-wait-kmcnt ()
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #xC07F)
+           nil)
+         (defun rd-wait-vmcnt ()
+           "emit s_waitcnt vmcnt(0) when any vector memory load/atomic is pending"
+           (when (/= *rd-vm-pending* 0)
+             (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #x3F70)
+             (setq *rd-vm-pending* 0)
+             (dotimes (i 256) (setf (aref *rd-vwait* i) 0)))
+           nil)
+         (defun rd-wait-all ()
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) 0)
+           (setq *rd-vm-pending* 0)
+           (dotimes (i 256) (setf (aref *rd-vwait* i) 0))
+           nil)
+         (defun rd-note-store ()
+           (setq *rd-vm-pending* 1)
+           nil)
+         (defun rd-barrier ()
+           (rd-wait-all)
+           (rd-emit-sopp (rd-op-sopp isa.rdna::s_barrier) 0)
+           nil))))
 
-(defun rd-wait-vmcnt ()
-  "emit s_waitcnt vmcnt(0) when any vector memory load/atomic is pending"
-  (when (/= *rd-vm-pending* 0)
-    (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #x3F70)
-    (setq *rd-vm-pending* 0)
-    (dotimes (i 256) (setf (aref *rd-vwait* i) 0)))
-  nil)
+(rd-define-gen-emitters)
 
 (defun rd-wait-vreg (v)
   (declare (type u32 v))
   (when (and (< v 256) (/= (aref *rd-vwait* v) 0))
     (rd-wait-vmcnt))
-  nil)
-
-(defun rd-wait-all ()
-  (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) 0)
-  (setq *rd-vm-pending* 0)
-  (dotimes (i 256) (setf (aref *rd-vwait* i) 0))
   nil)
 
 (defun rd-inline-u32 (val)
@@ -1256,7 +1339,7 @@
     (declare (type u32 b saddr va vv))
     (rd-emit-global-raw (rd-op-global isa.rdna::global_store_dword) 0 va vv saddr 0 0)
     ;; Ensure store ordering before any subsequent dependent load/atomic
-    (setq *rd-vm-pending* 1))
+    (rd-note-store))
   nil)
 
 (defun rd-atomic (x k)
@@ -1275,11 +1358,6 @@
     (rd-emit-global-raw op d va vv saddr 1 0)
     (setq *rd-vm-pending* 1)
     (setf (aref *rd-vwait* d) 1))
-  nil)
-
-(defun rd-barrier ()
-  (rd-wait-all)
-  (rd-emit-sopp (rd-op-sopp isa.rdna::s_barrier) 0)
   nil)
 
 ;;; ---- branches & EXEC-mask control flow (γ and θ) -------------------------------------------------
@@ -1549,14 +1627,14 @@
   (dotimes (i 128) (setf (aref *rd-sslot* i) 0))
   (setf (aref *rd-vslot* 0) 1) ; v0 reserved for local_id.x
   (setq *rd-mode* 1 *rd-p* 0 *rd-pc* 0 *rd-nvact* 0 *rd-nsact* 0 *rd-depth* 0
-        *rd-maxv* 1 *rd-maxs* 24 *rd-vm-pending* 0)
+        *rd-maxv* 1 *rd-maxs* 24 *rd-vm-pending* 0 *rd-vs-pending* 0)
   ;; Prologue: load bindings 0..3 into s[8:15], params 0..7 into s[16:23], bindings 4..7 (if used) into s[24:31]
   (rd-emit-smem (rd-op-smem isa.rdna::s_load_dwordx8) 8  0 0)
   (rd-emit-smem (rd-op-smem isa.rdna::s_load_dwordx8) 16 0 64)
   (when (/= *rd-need-hi-binds* 0)
     (rd-emit-smem (rd-op-smem isa.rdna::s_load_dwordx8) 24 0 32)
     (rd-note-s 31))
-  (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #xC07F) ; lgkmcnt(0)
+  (rd-wait-kmcnt) ; wait for SMEM prologue loads
   (rd-region 0 0 *grv-n*)
   ;; Epilogue: wait all memory ops, then s_endpgm
   (rd-wait-all)

@@ -10,7 +10,7 @@
     ;; the descriptors' formats (desc.lisp)
     #:rdna-desc-format
     ;; the state (state.lisp)
-    #:rdna #:make-rdna #:rdna-p #:copy-rdna
+    #:rdna #:make-rdna #:rdna-p #:copy-rdna #:rdna-gfx
     #:rdna-sgpr #:rdna-vgpr #:rdna-scc #:rdna-wave64 #:rdna-mode #:rdna-status #:rdna-trapsts
     #:rdna-pc #:rdna-npc #:rdna-exc
     #:+exc-none+ #:+exc-illegal+ #:+rdna-lanes+ #:+rdna-vgprs+ #:rdna-vgpr-index
@@ -48,6 +48,7 @@
     #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-release-ts #:rdna-ib-pad
     #:rdna-ib-dispatch-w32 #:rdna-ib-dispatch-w32-mode #:rdna-ib-dispatch-w32-2d
     #:+pm4-acquire-mem+ #:+gcr-gl0-gl1-inv+ #:+gcr-gl2-wb-inv+ #:+gcr-all-inv+
+    #:+gfx10-rsrc1-base+ #:+gfx12-rsrc1-base+ #:+rdna-rsrc1-base+
     ;; the wave executor (rdnaexec.lisp)
     #:+rdna-exec-running+ #:+rdna-exec-ended+ #:+rdna-exec-refused+ #:+rdna-exec-limit+ #:+rdna-exec-fault+
     #:*rdna-exec-faults* #:*rdna-exec-status* #:*rdna-exec-steps* #:*rdna-exec-bad-op*

@@ -1,15 +1,16 @@
-;;;; pm4.lisp - GFX10 (RDNA 2) compute PM4 packet builder for direct amdgpu DRM submissions.
+;;;; pm4.lisp - GFX10/GFX12 (RDNA 2 / RDNA 4) compute PM4 packet builder for direct amdgpu DRM submissions.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Builds little-endian PM4 Type-3 command streams into a mapped amdgpu BO
-;;;; (kmd.lisp) to dispatch xspe-assembled RDNA 2 wave32 compute kernels
+;;;; (kmd.lisp) to dispatch xspe-assembled RDNA wave32 compute kernels
 ;;;; directly on the compute ring (AMDGPU_HW_IP_COMPUTE), matching the
-;;;; ABI of src/isel/rdnaxl.lisp (s[0:1] = kernarg ptr, s2 = workgroup_id_x,
-;;;; v0 = thread_id_x, wave32).
+;;;; ABI of src/isel/rdnaxl.lisp and src/isel/grvrdna.lisp (s[0:1] = kernarg
+;;;; ptr, s2 = workgroup_id_x, s3 = workgroup_id_y, v0 = thread_id_x, wave32).
 ;;;;
 ;;;; Register offsets (SH register base 0x2C00 in dwords, byte 0x00B000) and
-;;;; GFX10 packet fields from Mesa's src/amd/common/sid.h and gfx10 register
-;;;; database [MESADEV] (MIT), and LLVM's AMDGPU User Guide [LLVMAMDGPU]:
+;;;; GFX10/GFX12 packet fields from Mesa's src/amd/common/sid.h,
+;;;; src/amd/common/ac_barrier.c, src/amd/registers/{gfx103,gfx12,pkt3}.json
+;;;; [MESADEV] (MIT), and LLVM's AMDGPU User Guide [LLVMAMDGPU]:
 ;;;;   COMPUTE_START_X..Z        dword 0x2E04..06  (SH offset 0x204)
 ;;;;   COMPUTE_NUM_THREAD_X..Z   dword 0x2E07..09  (SH offset 0x207)
 ;;;;   COMPUTE_PGM_LO/HI         dword 0x2E0C..0D  (SH offset 0x20C)
@@ -22,6 +23,12 @@
 ;;;;     bit 0  COMPUTE_SHADER_EN
 ;;;;     bit 2  FORCE_START_AT_000
 ;;;;     bit 15 CS_W32_EN (wave32 on GFX10+)
+;;;;   GFX12 differences (gated on (RDNA-GFX) >= 12):
+;;;;     COMPUTE_PGM_RSRC1: bit 21 is WG_RR_EN (not DX10_CLAMP) and bit 23 is
+;;;;       DISABLE_PERF (not IEEE_MODE); both stay 0 (verified against Mesa
+;;;;       gfx12.json and llvm-mc -mcpu=gfx1201).
+;;;;     GCR_CNTL: GFX12 has no GL1 cache, so GL1_INV (bit 9) is cleared
+;;;;       (Mesa src/amd/common/ac_barrier.c).
 
 (in-package :isa.rdna)
 
@@ -34,12 +41,28 @@
 (defconstant +pm4-acquire-mem+ #x58)
 (defconstant +pm4-set-sh-reg+ #x76)
 
-;; GFX10 GCR_CNTL cache coherency bits (Mesa src/amd/registers/pkt3.json GCR_CNTL):
-;;   GLI_INV [1:0]=1 (I$), GLK_INV [7] (sL0 K$), GLV_INV [8] (vL0 V$), GL1_INV [9] (GL1$),
+;; GCR_CNTL cache coherency bits (Mesa src/amd/registers/pkt3.json GCR_CNTL, ac_barrier.c):
+;;   GLI_INV [1:0]=1 (I$), GLK_INV [7] (sL0 K$), GLV_INV [8] (vL0 V$), GL1_INV [9] (GL1$, GFX10/11 only),
 ;;   GL2_INV [14] (L2 inv), GL2_WB [15] (L2 writeback).
-(defconstant +gcr-gl0-gl1-inv+ #x00000380)
-(defconstant +gcr-gl2-wb-inv+  #x0000C380)
-(defconstant +gcr-all-inv+     #x0000C381)
+;; COMPUTE_PGM_RSRC1 fixed bits:
+;;   GFX10/11: FWD_PROGRESS [31] | MEM_ORDERED [30] | WGP_MODE [29] | IEEE_MODE [23] | DX10_CLAMP [21]
+;;   GFX12:    FWD_PROGRESS [31] | MEM_ORDERED [30] | WGP_MODE [29] (bits 21/23 are WG_RR_EN/DISABLE_PERF = 0)
+(defconstant +gfx10-rsrc1-base+ #xE0A00000)
+(defconstant +gfx12-rsrc1-base+ #xE0000000)
+
+(defmacro rdna-def-pm4-gen-consts ()
+  (if (>= (rdna-gfx) 12)
+      `(progn
+         (defconstant +rdna-rsrc1-base+ +gfx12-rsrc1-base+)
+         (defconstant +gcr-gl0-gl1-inv+ #x00000180)
+         (defconstant +gcr-gl2-wb-inv+  #x0000C180)
+         (defconstant +gcr-all-inv+     #x0000C181))
+      `(progn
+         (defconstant +rdna-rsrc1-base+ +gfx10-rsrc1-base+)
+         (defconstant +gcr-gl0-gl1-inv+ #x00000380)
+         (defconstant +gcr-gl2-wb-inv+  #x0000C380)
+         (defconstant +gcr-all-inv+     #x0000C381))))
+(rdna-def-pm4-gen-consts)
 
 ;; GFX10 SH register offsets (relative to SH_REG_BASE = 0x2C00 dwords)
 (defconstant +sh-compute-start-x+ #x204)
@@ -172,8 +195,8 @@
    denormal modes [7:4], f32's [5:4] [LLVMAMDGPU]): the mode its code was proved under"
   (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs workgroups local-x float-mode))
   (let* ((gran (if (> vgprs 0) (floor (- vgprs 1) 8) 0))
-         ;; COMPUTE_PGM_RSRC1 (elf.lisp): FLOAT_MODE, DX10_CLAMP, IEEE_MODE, WGP_MODE, MEM_ORDERED, FWD_PROGRESS
-         (rsrc1 (logior #xE0A00000 (ash (ldb (byte 8 0) float-mode) 12) (ldb (byte 6 0) gran)))
+         ;; COMPUTE_PGM_RSRC1: +RDNA-RSRC1-BASE+ (GFX10 vs GFX12), FLOAT_MODE [19:12], VGPRS [5:0] (wave32 granule 8)
+         (rsrc1 (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) float-mode) 12) (ldb (byte 6 0) gran)))
          ;; COMPUTE_PGM_RSRC2: USER_SGPR_COUNT=2 (bits 5:1), ENABLE_SGPR_WORKGROUP_ID_X (bit 7)
          (rsrc2 #x00000084))
     (declare (type u32 gran rsrc1 rsrc2))
@@ -194,13 +217,13 @@
   nil)
 
 (defun rdna-ib-dispatch-w32-2d (ib shader-va kernarg-va vgprs gx gy local-x float-mode gcr-cntl)
-  "emit GFX10 2D wave32 compute dispatch (grvrdna.lisp ABI: s[0:1] = KERNARG-VA, s2 = wg_x, s3 = wg_y,
+  "emit GFX10/GFX12 2D wave32 compute dispatch (grvrdna.lisp ABI: s[0:1] = KERNARG-VA, s2 = wg_x, s3 = wg_y,
    v0 = thread_id_x, LOCAL-X threads per workgroup, GX x GY x 1 groups), followed by CS_PARTIAL_FLUSH
    and PKT3_ACQUIRE_MEM when GCR-CNTL /= 0"
   (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs gx gy local-x float-mode gcr-cntl))
   (let* ((gran (if (> vgprs 0) (floor (- vgprs 1) 8) 0))
-         ;; COMPUTE_PGM_RSRC1: FLOAT_MODE, DX10_CLAMP, IEEE_MODE, WGP_MODE, MEM_ORDERED, FWD_PROGRESS
-         (rsrc1 (logior #xE0A00000 (ash (ldb (byte 8 0) float-mode) 12) (ldb (byte 6 0) gran)))
+         ;; COMPUTE_PGM_RSRC1: +RDNA-RSRC1-BASE+ (GFX10 vs GFX12), FLOAT_MODE [19:12], VGPRS [5:0] (wave32 granule 8)
+         (rsrc1 (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) float-mode) 12) (ldb (byte 6 0) gran)))
          ;; COMPUTE_PGM_RSRC2: USER_SGPR_COUNT=2 (bits 5:1), ENABLE_SGPR_WORKGROUP_ID_X (7) | Y (8)
          (rsrc2 #x00000184))
     (declare (type u32 gran rsrc1 rsrc2))

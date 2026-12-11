@@ -84,9 +84,17 @@
       ("v_cmp_eq_f32"   isa.rdna::v_cmp_eq_f32   :vopc :bool (:u32 :u32) :float t)
       ("v_cmp_lg_f32"   isa.rdna::v_cmp_lg_f32   :vopc :bool (:u32 :u32) :float t)))
 
+  (defun rdna-grv-tile-sym (sym)
+    "map an RDNA 2 tile symbol to its active-model ISA.RDNA symbol (on gfx12, v_min/max_f32 -> v_min/max_num_f32)"
+    (if (>= (isa.rdna:rdna-gfx) 12)
+        (cond ((eq sym 'isa.rdna::v_min_f32) 'isa.rdna::v_min_num_f32)
+              ((eq sym 'isa.rdna::v_max_f32) 'isa.rdna::v_max_num_f32)
+              (t sym))
+        sym))
+
   (defun rdna-grv-tile-emit (op)
     "(rdna-sym class nargs float-p) of form OP"
     (let* ((s (or (assoc op *rdna-grv-tile-specs* :test #'string=)
                   (error "rdnaforms: no form ~A" op)))
            (k (nthcdr 5 s)))
-      (list (second s) (third s) (length (fifth s)) (if (getf k :float) 1 0)))))
+      (list (rdna-grv-tile-sym (second s)) (third s) (length (fifth s)) (if (getf k :float) 1 0)))))
