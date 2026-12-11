@@ -916,6 +916,7 @@
             (kind (n "BRANCH-KIND")) (bcond (n "BRANCH-COND")) (target (n "BRANCH-TARGET")) (breg (n "BRANCH-REG"))
             (link-reg (n "BRANCH-LINK-REG")) (link (n "BRANCH-LINK")) (native (n "NATIVE"))
             (next (n "BRANCH-NEXT")) (link-out (n "BRANCH-LINK-OUT")) (emit-branch (n "EMIT-BRANCH"))
+            (slot-state (n "SLOT-STATE"))
             (land (lambda (prev) (and cpu `((rec-land ,prev insn))))))
         `(progn
            (declaim (type u64 ,branches ,slots))
@@ -1037,6 +1038,47 @@
                    (setf (aref *rec-code* patch) (- *rec-pos* (+ patch 1)))))
                t))
 
+           (defun ,slot-state ()
+             "the state after the branch's step, for its delay slot the interpreter runs: npc the next pc, jmp the
+              condition, bd 1 (with a load delay, bt the condition; the Allegrex's and the R5900's bd the
+              condition, the Allegrex's slotk not 0 when taken); the pc's sync left out (*REC-NO-SYNC*)"
+             (if (= *rec-br-reg* 1)
+                 (rec-x86 (rec-form mov.r32.imm32) 0 1 0 1)
+                 (rec-x86-ctx (rec-form mov.r32.r/m32) 1 (rec-nnpc-off)))
+             (rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::jmp))
+             ,@(when delay
+                 '((rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::bt))))
+             ,@(when bdjmp
+                 '((rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::bd))))
+             ,@(when alx
+                 '(;; the step leaves slotk the kind (1 a jump, 2 a conditional branch); the
+                   ;; slot's step reads the kind only when the slot holds a branch, which a
+                   ;; block never does, and clears it, so the condition stands for it
+                   (rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::slotk))))
+             (,next 0)
+             (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-npc-off))
+             ,@(unless bdjmp
+                 '((rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (slot-offset isa.mips::mips isa.mips::bd) 1)))
+             (setq *rec-no-sync* 1)
+             nil)
+
+           ,@(when cpu
+               `((defun rec-access-fallback (at i insn)
+                   "the interpreter's way of a load or store at AT, the block's I-th: in the block's delay slot
+                    (its branch translated, *REC-BR* 2) the slot's, after which the block leaves, the slot's step
+                    having made pc, npc and nnpc (the native slot's end reads nnpc as the branch left it)"
+                   (declare (type u64 at) (type u32 i insn))
+                   (if (= *rec-br* 2)
+                       (progn (,slot-state)
+                              (rec-emit-fallback at i insn)
+                              (when (= *rec-chain* 1)
+                                (rec-x86-at (rec-form mov.r64.r/m64) 1 4 (rec-chain-arg) 0)
+                                (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*))
+                              (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (+ i 1))
+                              (rec-emit-jmp *rec-exit*))
+                       (rec-emit-fallback at i insn))
+                   nil)))
+
            (defun ,(n "EMIT-ONE") (at i insn)
              "INSN at AT, the block's I-th: native, or through the interpreter -> true when native"
              (declare (type u64 at) (type u32 i insn))
@@ -1050,31 +1092,20 @@
                         (if (,native insn t)
                             (progn ,@(funcall land 'prev)
                                    (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
-                            (progn
-                              ;; the state after the branch's step: npc the next pc, jmp the
-                              ;; condition, bd 1 (with a load delay, bt the condition; the
-                              ;; Allegrex's and the R5900's bd the condition, the Allegrex's slotk
-                              ;; not 0 when taken)
-                              (if (= *rec-br-reg* 1)
-                                  (rec-x86 (rec-form mov.r32.imm32) 0 1 0 1)
-                                  (rec-x86-ctx (rec-form mov.r32.r/m32) 1 (rec-nnpc-off)))
-                              (rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::jmp))
-                              ,@(when delay
-                                  '((rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::bt))))
-                              ,@(when bdjmp
-                                  '((rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::bd))))
-                              ,@(when alx
-                                  '(;; the step leaves slotk the kind (1 a jump, 2 a conditional branch); the
-                                    ;; slot's step reads the kind only when the slot holds a branch, which a
-                                    ;; block never does, and clears it, so the condition stands for it
-                                    (rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::slotk))))
-                              (,next 0)
-                              (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-npc-off))
-                              ,@(unless bdjmp
-                                  '((rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (slot-offset isa.mips::mips isa.mips::bd) 1)))
-                              (setq *rec-no-sync* 1)
-                              (rec-emit-fallback at i insn (,step-address insn))
-                              nil)))
+                            ,(if cpu
+                                 `(if (,access-p insn)
+                                      ;; a load or store with a native way: its slow way is the interpreter's
+                                      ;; slot (REC-ACCESS-FALLBACK)
+                                      (progn (when (/= (rec-load-bits insn) 0)
+                                               (setq *rec-load-mask* (logior *rec-load-mask* (ash 1 i))))
+                                             (,emit-access at i insn prev)
+                                             (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
+                                      (progn (,slot-state)
+                                             (rec-emit-fallback at i insn (,step-address insn))
+                                             nil))
+                                 `(progn (,slot-state)
+                                         (rec-emit-fallback at i insn (,step-address insn))
+                                         nil))))
                        ((/= (,kind insn) 0) (,emit-branch at i insn prev))
                        ((,access-p insn)
                         ,@(when cpu '((when (/= (rec-load-bits insn) 0)
@@ -1283,7 +1314,7 @@
        (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
        (setq done *rec-pos*)
        (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
-       (rec-emit-fallback at i insn)
+       (rec-access-fallback at i insn)
        (setq *rec-dirty* dirty))
      (rec-patch-rel32 done))
    nil)
@@ -1326,7 +1357,7 @@
       (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
       (setq done *rec-pos*)
       (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
-      (rec-emit-fallback at i insn)
+      (rec-access-fallback at i insn)
       (setq *rec-dirty* dirty))
     (rec-patch-rel32 done))
   t)
@@ -1582,7 +1613,7 @@
       ;; the interpreter's way; after it the aliases are what the state
       ;; holds, so the native way's dirty ones stay right
       (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
-      (rec-emit-fallback at i insn)
+      (rec-access-fallback at i insn)
       (setq *rec-dirty* dirty))
     (rec-patch-rel32 done))
   t)

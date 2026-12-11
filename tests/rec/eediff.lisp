@@ -180,6 +180,21 @@
   (defparameter *regjump-err*
     (isa.mips::mips-assemble :r5900 '(start (lui 20 #x0090) (ori 20 20 #x5203) (jr 20) (addiu 1 1 1)) #x00905200))
 
+  ;; loads and stores in delay slots, natively: RAM (r29), the scratchpad (r27) and RAM through 30000000h (r26, the
+  ;; interpreter's way: the slot's), after branches taken and not, and a jump's
+  (defparameter *slotmem*
+    (isa.mips::mips-assemble
+     :r5900
+     '(start (addiu 9 0 0)
+       loop (addiu 9 9 1) (andi 10 9 1)
+       (beq 10 0 skip) (lw 11 8 29) (addu 12 12 11)
+       skip (bne 10 0 s2) (sw 9 16 29) (xor 13 13 9)
+       s2 (beq 0 0 s3) (ld 14 0 27)
+       s3 (bne 0 0 s4) (lw 15 4 26) (addu 16 16 15)
+       s4 (beq 0 0 s5) (sw 9 20 26)
+       s5 (addu 17 17 14) (j loop) (sd 9 24 29))
+     #x00905300))
+
   ;; the multimedia programs: straight code of the 128-bit instructions (a fixed list, as *DRAWN-NAMES*), with
   ;; 64-bit ones that write a GPR's low half only and LQ and SQ at r29 among them
   (defconstant +nmmi+ 8)
@@ -225,7 +240,7 @@
   ;; drawn in this order: the multimedia programs after the others' registers, which stay as they were
   (let* ((progs (all-programs)) (init (random-registers (length progs)))
          (mmi (mmi-programs)) (mmi-init (random-registers +nmmi+))
-         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) *noops* *regjumps* *regjump-err*)))
+         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) *noops* *regjumps* *regjump-err* *slotmem*)))
     `(progn
        (defconstant +nprogs+ ,(length progs))
        (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
@@ -237,11 +252,16 @@
        (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
        (defconstant +mmi-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*))
          "the multimedia programs' words")
-       (defconstant +noops-at+ ,(- (length words) (length *noops*) (length *regjumps*) (length *regjump-err*))
+       (defconstant +noops-at+ ,(- (length words) (length *noops*) (length *regjumps*) (length *regjump-err*)
+                                   (length *slotmem*))
          "the no-effect loop's words")
-       (defconstant +regjumps-at+ ,(- (length words) (length *regjumps*) (length *regjump-err*)) "the register jumps'")
+       (defconstant +regjumps-at+ ,(- (length words) (length *regjumps*) (length *regjump-err*) (length *slotmem*))
+         "the register jumps'")
        (defconstant +regjumps-len+ ,(length *regjumps*))
-       (defconstant +regjump-err-at+ ,(- (length words) (length *regjump-err*)) "the misaligned register jump's")
+       (defconstant +regjump-err-at+ ,(- (length words) (length *regjump-err*) (length *slotmem*))
+         "the misaligned register jump's")
+       (defconstant +slotmem-at+ ,(- (length words) (length *slotmem*)) "the delay slots' accesses'")
+       (defconstant +slotmem-len+ ,(length *slotmem*))
        (defconstant +regjump-err-len+ ,(length *regjump-err*))
        (defconstant +noops-len+ ,(length *noops*))
        (declaim (type (simple-array u32 (,(length words))) *words*)
@@ -405,6 +425,11 @@
   (compare #x00905100 +regjumps-at+ +regjumps-len+ -1)
   (host-write-string "a register jump to a misaligned address")
   (compare #x00905200 +regjump-err-at+ +regjump-err-len+ -1)
+  (host-write-string "loads and stores in delay slots")
+  (let ((c0 *rec-calls-run*))
+    (declare (type u64 c0))
+    (compare #x00905300 +slotmem-at+ +slotmem-len+ -1)
+    (host-write-string "  their interpreter calls ") (host-write-udec (- *rec-calls-run* c0)) (host-newline))
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
