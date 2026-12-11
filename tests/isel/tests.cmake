@@ -440,6 +440,17 @@ xspe_eval_test(isel_spux86_avx2 ${XSPE_CORE} ${XSPE_SPU} ${xspe_x86_zen3} ${XSPE
 # the PPU's instructions with an A64 plan (the A64 recompiler's native set)
 xspe_eval_test(isel_ppca64 ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${CMAKE_CURRENT_LIST_DIR}/ppca64.lisp)
+# the recompiler's glue as goals in the core vocabulary (src/isel/glue.lisp), covered on each host's own tiles
+# and proved: x86-64 (the tiles the build made once, its plans beside emitx86.lisp's forms), A64, RV64 and
+# the CDC 6600; IA-32 alone (its forms and x86-64's are not loaded together)
+xspe_cdc60_files(isel_glue_c60 "cdc6600" ON)
+xspe_eval_test(isel_glue ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_RV64} ${isel_glue_c60} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_A64} ${XSPE_ISEL_RV64} ${XSPE_ISEL_C60}
+    ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp ${CMAKE_CURRENT_LIST_DIR}/glue.lisp)
+i386_files(isel_glue_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/i386/feat0.lisp)
+xspe_eval_test(isel_glue_i386 ${XSPE_CORE} ${isel_glue_i386} ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/i486.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}
+    ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp ${CMAKE_CURRENT_LIST_DIR}/glue386.lisp)
 xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
     ${CMAKE_CURRENT_LIST_DIR}/a64x86.lisp)
 set_tests_properties(isel_a64x86 PROPERTIES ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS} PROCESSORS ${XSPE_CTIL_WORKERS})
