@@ -8,7 +8,14 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(vu-x86-search vu-x86-tilings-of verify-vu-x86 prove-vu-variant print-vu-x86 print-vu-x86-proofs))
+  (export '(vu-x86-search vu-x86-tilings vu-x86-tilings-of verify-vu-x86 prove-vu-variant print-vu-x86
+            print-vu-x86-proofs))
+
+  (defvar *vu-x86-tilings* nil
+    "the plans VU1's blocks take (VU-X86-TILINGS), kept by recplans.lisp")
+
+  (defparameter *vu-x86-rec-names* (list 'isa.vu::mul 'isa.vu::mulq 'isa.vu::muli 'isa.vu::mula)
+    "the uppers whose plans VU1's blocks take (src/rec/ps2x86.lisp): those isel_vux86 checks and proves")
 
   (defun vu-x86-search (&optional names (strategy :cover))
     "VU-UPPER -> x86-64 variants via the generic DEFINSN front (GUEST-SEARCH)"
@@ -18,6 +25,10 @@
     "the plans of NAMES, through the build's search cache (PAIR-SEARCH): a test that runs again on the
      same inputs reads them back instead of searching again"
     (pair-search (format nil "VU-UPPER -> x86-64:~{ ~(~A~)~}" names) (lambda () (vu-x86-search names))))
+
+  (defun vu-x86-tilings ()
+    "the plans of *VU-X86-REC-NAMES*, through the build's search cache (PAIR-SEARCH)"
+    (or *vu-x86-tilings* (vu-x86-tilings-of *vu-x86-rec-names*)))
 
   (defun verify-vu-x86 (name variant samples)
     (verify-guest-variant 'isa.vu::vu-upper (isel-host :x86) name variant samples))

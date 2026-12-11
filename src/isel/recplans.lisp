@@ -18,7 +18,8 @@
       (*ppu-i386-tilings* ppu-i386-tilings)
       (*spu-i386-tilings* spu-i386-tilings)
       (*a64-x86-tilings* a64-x86-tilings)
-      (*m68k-x86-tilings* m68k-x86-tilings))
+      (*m68k-x86-tilings* m68k-x86-tilings)
+      (*vu-x86-tilings* vu-x86-tilings))
     "the pairs whose plans the recompiler takes, (VARIABLE FUNCTION) each: FUNCTION's plans are
      kept in VARIABLE")
 
