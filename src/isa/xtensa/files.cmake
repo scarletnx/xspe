@@ -17,7 +17,7 @@ endif()
 function(xspe_xtensa_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var} ${d}/package.lisp ${d}/model/${model}.lisp ${d}/state.lisp ${d}/defxt.lisp ${d}/alu.lisp
-        ${d}/ldst.lisp ${d}/flow.lisp ${d}/mac16.lisp ${d}/sys.lisp ${d}/exec.lisp ${d}/asm.lisp PARENT_SCOPE)
+        ${d}/ldst.lisp ${d}/flow.lisp ${d}/mac16.lisp ${d}/sys.lisp ${d}/fp.lisp ${d}/exec.lisp ${d}/asm.lisp PARENT_SCOPE)
 endfunction()
 xspe_xtensa_files(xspe_xtensa_model_files ${XSPE_XTENSA_MODEL})
 list(APPEND XSPE_LISP ${xspe_xtensa_model_files})

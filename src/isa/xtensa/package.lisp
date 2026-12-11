@@ -14,6 +14,7 @@
     #:xtensa-windowbase #:xtensa-windowstart #:xtensa-ps
     #:xtensa-epc #:xtensa-eps #:xtensa-excsave #:xtensa-depc #:xtensa-exccause #:xtensa-excvaddr
     #:xtensa-vecbase #:xtensa-interrupt #:xtensa-intenable #:xtensa-misc
+    #:xtensa-cpenable #:xtensa-fr #:xtensa-fcr #:xtensa-fsr
     #:xtensa-exc #:xtensa-faddr #:xtensa-stop #:xtensa-refused
     ;; the encodings and the semantics (defxt.lisp)
     #:defxt #:xt-encoding

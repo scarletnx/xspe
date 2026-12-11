@@ -6,8 +6,8 @@
 ;;;; Windowed Register, Loop, 32-bit Divide, MAC16 and Boolean options and
 ;;;; most of the Miscellaneous Operations are not configured, so their
 ;;;; encodings are illegal instructions here. Its Extended L32R Option
-;;;; (absolute literals) is configured but not described: LITBASE is
-;;;; refused, and L32R stays PC-relative, as LITBASE's reset value 0 gives.
+;;;; (LITBASE) and other configured options are described, so :undescribed
+;;;; is empty.
 
 (in-package :isa.xtensa)
 

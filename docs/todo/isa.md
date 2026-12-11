@@ -23,7 +23,7 @@ Back to [docs/todo.md](../todo.md).
 
 ## Xtensa
 
-[src/isa/xtensa/README.md](../../src/isa/xtensa/README.md). The guest ISA and its configured options (FPU, MMU/TLB, debug, timer, cache and system: 307/307) are described and tested. This is
+[src/isa/xtensa/README.md](../../src/isa/xtensa/README.md). The guest ISA and all configured options across `de233`, `kc705be`, and `lx106` (including single- and double-precision FPU `:fp`/`:dfp`, MMU/TLB, debug, timer, cache and system; `:undescribed` is `()` on all three models) are described and tested. This is
 the work that is not done, and the decisions that the maintainer must make.
 
 Open decisions (the current choice is the first option):

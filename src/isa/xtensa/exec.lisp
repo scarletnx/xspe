@@ -247,6 +247,7 @@
      (set-reg cpenable 0)
      (set-reg ccount 0)
      (set-reg threadptr 0)
+     (dotimes (i 16) (set-reg fr i 0))
      (set-reg fcr 0)
      (set-reg fsr 0)
      (set-reg debugcause 0)

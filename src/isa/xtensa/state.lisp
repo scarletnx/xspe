@@ -130,8 +130,8 @@
   (threadptr 0 :type (unsigned-byte 32))
   (er (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
-  (fr (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
+  (fr (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (16)))
   (fcr 0 :type (unsigned-byte 32))
   (fsr 0 :type (unsigned-byte 32))
   (exc 0 :type (unsigned-byte 8))
@@ -216,7 +216,7 @@
   (ccount :width 32) (ccompare :count 3 :width 32)
   (threadptr :width 32)
   (er :count 256 :width 32)
-  (fr :count 16 :width 32) (fcr :width 32) (fsr :width 32))
+  (fr :count 16 :width 64) (fcr :width 32) (fsr :width 32))
 
 ;; a PS field's value
 (defmacro ps-field (f) `(reg-field ps ,f))

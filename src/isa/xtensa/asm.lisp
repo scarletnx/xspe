@@ -12,7 +12,7 @@
 ;;;;   (.word v ...)          32-bit words (or labels) in the byte order
 ;;;;   (.align n)             zero bytes to the next multiple of N
 ;;;;
-;;;; A register operand is a number or a symbol a0-a15, b0-b15, m0-m3. An
+;;;; A register operand is a number or a symbol a0-a15, b0-b15, m0-m3, f0-f15. An
 ;;;; operand of :asm is one of
 ;;;;
 ;;;;   f                      the field F holds the value
@@ -60,7 +60,7 @@
   (defun xt-reg-number (v)
     (cond ((integerp v) v)
           ((and (symbolp v) (> (length (symbol-name v)) 1)
-                (member (char (symbol-name v) 0) '(#\A #\B #\M))
+                (member (char (symbol-name v) 0) '(#\A #\B #\M #\F))
                 (every #'digit-char-p (subseq (symbol-name v) 1)))
            (parse-integer (symbol-name v) :start 1))
           (t nil)))
