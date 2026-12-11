@@ -98,7 +98,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 |---|---|---|---|---|
 | `gb`, `gbc`, `gba` | GBSM83 | CPU (the GBA runs Game Boy software on one) | **yes**: `gbsm83`, its table generated (`tools/gbsm83gen`) | gbdev's `Opcodes.json` (gb-opcodes, CC0-1.0): every opcode's bytes, cycles, operands and flags, gen; SingleStepTests/sm83 (MIT) as test vectors |
 | `gba` | ARM7TDMI | CPU | yes: `a32`, model `arm7tdmi` (the DS's) | |
-| `wii`, `wiiu` | Broadway, Espresso (PowerPC 750) | CPU | model: `ppc` has the GameCube's `gekko`, not these | the `gekko` model's features; Espresso's three cores |
+| `wii`, `wiiu` | Broadway, Espresso (PowerPC 750) | CPU | yes: `ppc`, models `broadway`, `espresso` | |
 | `wii` | Hollywood: the GX (CP, XF, BP, TEV) | GPU commands | yes: `gx`, the GameCube's | libogc's `gx.h`, YAGCD (no licence, read); hand |
 | `wii`, `wiiu` | the audio DSP | DSP | yes: `gcdsp` (the GameCube's) | |
 | `wii`, `wiiu` | Starlet, Starbuck (ARM926EJ-S) | security and I/O CPU | yes: `a32`, model `arm926ej` | |

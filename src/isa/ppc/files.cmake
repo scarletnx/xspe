@@ -16,7 +16,7 @@ endif()
 # and gen/ps.lisp, the encodings tools/ppcgen writes from binutils, and
 # ps.lisp) after the FPU's. The tests of another model call it for that model
 # (tests/isa/ppc/tests.cmake: gekko's).
-set(xspe_ppc_750_models gekko)
+set(xspe_ppc_750_models gekko broadway espresso)
 function(xspe_ppc_files var model bus)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(l ${d}/package.lisp ${d}/model/${model}.lisp ${d}/state.lisp ${d}/util.lisp)

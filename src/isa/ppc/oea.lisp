@@ -1,11 +1,11 @@
 ;;;; oea.lisp - the 750 family's operating environment: MSR, SPRs, segment registers, BATs, exceptions.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Loaded for a model with the feature :oea (gekko; files.cmake), after
-;;;; util.lisp and before the instructions: what the operating environment
-;;;; architecture of a 32-bit PowerPC ([PPC32PEM] chapters 2, 6 and 7) and
+;;;; Loaded for a model with the feature :oea (gekko, broadway, espresso;
+;;;; files.cmake), after util.lisp and before the instructions: what the operating
+;;;; environment architecture of a 32-bit PowerPC ([PPC32PEM] chapters 2, 6 and 7) and
 ;;;; the 750 add to the user ISA, for a machine that runs the console's own
-;;;; code with no kernel HLE under it (the GameCube's). The cell model has
+;;;; code with no kernel HLE under it. The cell model has
 ;;;; none of it: LV2's HLE answers sc there, and no exception is delivered.
 ;;;;
 ;;;; State (the slots state.lisp adds for :oea): msr; spr, the SPRs by
@@ -88,25 +88,36 @@
 (defconstant +spr-pvr+ 287)
 (defconstant +spr-ibat0u+ 528)
 (defconstant +spr-dbat0u+ 536)
+(defconstant +spr-ibat4u+ 560)           ; :high-bats (750CL / broadway / espresso): IBAT4-7
+(defconstant +spr-dbat4u+ 568)           ; :high-bats: DBAT4-7
 (defconstant +spr-gqr0+ 912)
 (defconstant +spr-hid2+ 920)
 (defconstant +spr-wpar+ 921)
 (defconstant +spr-dmau+ 922)
 (defconstant +spr-dmal+ 923)
+(defconstant +spr-hid5+ 944)             ; :espresso: HID5
+(defconstant +spr-upir+ 1007)            ; :espresso: user read-only mirror of PIR (bit 4 clear)
 (defconstant +spr-hid0+ 1008)
 (defconstant +spr-hid1+ 1009)
+(defconstant +spr-hid4+ 1011)            ; :high-bats: HID4 (bit 25 LSB-0 / bit 6 MSB-0: SBE)
+(defconstant +spr-pir+ 1023)             ; :espresso: Processor Identification Register (0, 1, 2)
+(defconstant +hid4-sbe+ 25)              ; HID4[SBE] (Secondary BAT Enable, LSB-0)
 
 ;; the 750's SPRs ([DOLPHIN] Gekko.h, the SPR_ enumeration): XER LR CTR,
 ;; DSISR DAR DEC SDR1 SRR0 SRR1, the time base, SPRG0-3, EAR, PVR, the BATs,
 ;; GQR0-7 HID2 WPAR DMAU DMAL, the performance monitor's, HID0 HID1 IABR
-;; DABR L2CR ICTC THRM1-3
+;; DABR L2CR ICTC THRM1-3; plus IBAT4-7/DBAT4-7 and HID4 under :high-bats
+;; (broadway, espresso), and HID5/UPIR/PIR under :espresso
 (defun oea-spr-p (n)
   (declare (type (unsigned-byte 10) n))
-  (or (= n 1) (= n 8) (= n 9) (= n 18) (= n 19) (= n 22) (= n 25) (= n 26) (= n 27)
-      (= n 268) (= n 269) (and (>= n 272) (<= n 275)) (= n 282) (= n 284) (= n 285) (= n 287)
-      (and (>= n 528) (<= n 543)) (and (>= n 912) (<= n 923)) (and (>= n 936) (<= n 942))
-      (and (>= n 952) (<= n 958)) (and (>= n 1008) (<= n 1010)) (= n 1013) (= n 1017)
-      (and (>= n 1019) (<= n 1022))))
+  (with-isa (ppu)
+    (or (= n 1) (= n 8) (= n 9) (= n 18) (= n 19) (= n 22) (= n 25) (= n 26) (= n 27)
+        (= n 268) (= n 269) (and (>= n 272) (<= n 275)) (= n 282) (= n 284) (= n 285) (= n 287)
+        (and (>= n 528) (<= n 543)) (and (>= n 912) (<= n 923)) (and (>= n 936) (<= n 942))
+        (and (>= n 952) (<= n 958)) (and (>= n 1008) (<= n 1010)) (= n 1013) (= n 1017)
+        (and (>= n 1019) (<= n 1022))
+        (feature-case (:high-bats (or (and (>= n 560) (<= n 575)) (= n +spr-hid4+))) (t nil))
+        (feature-case (:espresso (or (= n +spr-hid5+) (= n +spr-upir+) (= n +spr-pir+))) (t nil)))))
 
 ;;; the time base and the decrementer
 
@@ -138,6 +149,8 @@
          ((= n +spr-tbu+) (set-reg gpr rt (wrap 32 (ash (oea-timebase) -32))))
          ((not (oea-spr-p n)) (raise :illegal))
          ((and (>= n 936) (<= n 942)) (set-reg gpr rt (spr-ref (+ n 16))))
+         ,@(when (ppu-model-has :espresso)
+             '(((= n +spr-upir+) (set-reg gpr rt (spr-ref +spr-pir+)))))
          ((= (msr-bit +msr-pr+) 1) (raise :privileged))
          ((= n +spr-dec+) (set-reg gpr rt (oea-dec)))
          ((= n +spr-pvr+) (set-reg gpr rt (model-value :pvr)))
@@ -164,6 +177,8 @@
           (setf (ppu-tbo cpu) (wrap 64 (- (logior (ash (wrap 32 v) 32) (logand (oea-timebase) #xFFFFFFFF))
                                           (ppu-timebase)))))
          ((= n +spr-pvr+) nil)
+         ,@(when (ppu-model-has :espresso)
+             '(((= n +spr-pir+) nil)))
          ((= n +spr-hid1+) (setf (spr-ref n) (logand v #xF8000000)))
          ((= n +spr-hid2+) (setf (spr-ref n) (logior (logand v #xF0FF0000) (logand (spr-ref n) #x0F000000))))
          ((= n +spr-dmal+)
@@ -216,26 +231,40 @@
 
 (defconstant +ppc-no-bat+ #x100000000)
 
+(defun ppc-bat-lookup (cpu ea base valid-bit)
+  "search four BAT pairs starting at SPR BASE for EA; physical address or +ppc-no-bat+"
+  (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 16) base)
+           (type (unsigned-byte 8) valid-bit))
+  (let ((pa +ppc-no-bat+) (i 0))
+    (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 8) i))
+    (loop
+      (when (or (>= i 4) (/= pa +ppc-no-bat+)) (return pa))
+      (let* ((u (aref (ppu-spr cpu) (+ base (* 2 i))))
+             (l (aref (ppu-spr cpu) (+ base (* 2 i) 1)))
+             (mask (logior (ash (ldb (byte 11 2) u) 17) #x1FFFF)))
+        (when (and (= (ldb (byte 1 valid-bit) u) 1)
+                   (= (logandc2 ea mask) (logandc2 (logand u #xFFFE0000) mask)))
+          (setq pa (logior (logandc2 (logand l #xFFFE0000) mask) (logand ea mask)))))
+      (setq i (+ i 1)))))
+
 (defun ppc-translate (cpu ea fetch)
   "the physical address of EA (FETCH 1: an instruction's, through the IBATs; 0: data, the DBATs),
-   EA itself in real mode, or +ppc-no-bat+ when no BAT maps it"
+   EA itself in real mode, or +ppc-no-bat+ when no BAT maps it; checks BATs 4-7 when :high-bats
+   and HID4[SBE] is set"
   (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 1) fetch))
   (let ((msr (ppu-msr cpu)))
     (if (= (ldb (byte 1 (if (= fetch 1) +msr-ir+ +msr-dr+)) msr) 0)
         ea
-        (let ((base (if (= fetch 1) +spr-ibat0u+ +spr-dbat0u+))
-              (valid-bit (if (= (ldb (byte 1 +msr-pr+) msr) 1) 0 1))
-              (pa +ppc-no-bat+) (i 0))
-          (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 8) i))
-          (loop
-            (when (or (>= i 4) (/= pa +ppc-no-bat+)) (return pa))
-            (let* ((u (aref (ppu-spr cpu) (+ base (* 2 i))))
-                   (l (aref (ppu-spr cpu) (+ base (* 2 i) 1)))
-                   (mask (logior (ash (ldb (byte 11 2) u) 17) #x1FFFF)))
-              (when (and (= (ldb (byte 1 valid-bit) u) 1)
-                         (= (logandc2 ea mask) (logandc2 (logand u #xFFFE0000) mask)))
-                (setq pa (logior (logandc2 (logand l #xFFFE0000) mask) (logand ea mask)))))
-            (setq i (+ i 1)))))))
+        (let* ((valid-bit (if (= (ldb (byte 1 +msr-pr+) msr) 1) 0 1))
+               (pa (ppc-bat-lookup cpu ea (if (= fetch 1) +spr-ibat0u+ +spr-dbat0u+) valid-bit)))
+          (with-isa (ppu)
+            (feature-case
+              (:high-bats
+               (if (and (= pa +ppc-no-bat+)
+                        (= (ldb (byte 1 +hid4-sbe+) (aref (ppu-spr cpu) +spr-hid4+)) 1))
+                   (ppc-bat-lookup cpu ea (if (= fetch 1) +spr-ibat4u+ +spr-dbat4u+) valid-bit)
+                   pa))
+              (t pa)))))))
 
 ;;; the supervisor instructions ([PPC32PEM] 8, its instruction set)
 

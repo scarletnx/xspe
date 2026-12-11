@@ -9,7 +9,7 @@ The facts below are from general knowledge and are not checked against a source 
 becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
 "To check" marks the ones most in doubt.
 
-CPU status: the ISA is in xspe, this CPU's model is not.
+CPU status: the CPU is in xspe (`src/isa/ppc`, model `espresso`; Starbuck: `src/isa/a32`, model `arm926ej`).
 
 ## The hardware
 
@@ -20,8 +20,8 @@ CPU status: the ISA is in xspe, this CPU's model is not.
 
 ## What xspe has for it
 
-- `src/isa/ppc` (64-bit, VMX)
-- `src/isa/a32`
+- `src/isa/ppc`, model `espresso` (tri-core PowerPC 750CL-derived with paired singles, OEA, high BATs, HID5 and PIR)
+- `src/isa/a32`, model `arm926ej` (ARMv5TEJ for Starbuck)
 
 ## What is missing, in order
 

@@ -1,0 +1,19 @@
+model properties
+ broadway: xlen=32 pvr=00087102 clock=729000000 tb=60750000 line=32 cores=1 features=oea ppc32 paired-singles high-bats
+PVR read-only #x00087102, HID4 and high BAT SPRs
+ exceptions 0 msr=00002000
+ r4=87102 r6=2000000 r8=90001FFF r10=10000002
+Espresso-only SPRs (HID5 944, UPIR 1007, PIR 1023) are illegal on broadway
+ exceptions 3 msr=00002000
+ r21=82000 r22=3
+high BAT translation gated by HID4[SBE]
+ SBE=0: dbat0=1234 dbat4=100000000 ibat5=100000000
+ SBE=1 sup: dbat0=1234 dbat4=10001234 ibat5=10004000
+ SBE=1 usr: dbat4=10001234 ibat5=100000000
+paired singles, GQR quantization, dcbz_l
+ exceptions 0 msr=00002000
+ f1=(3FF0000000000000,C000000000000000) f2=(4000000000000000,C010000000000000)
+ r5=200FC00 r8=0
+32-bit ISA gate (no ppc64/vmx/fsqrt)
+ ps_add=yes psq_l=yes dcbz_l=yes mcrxr=yes rfi=yes ld=no vaddfp=no fsqrt=no
+[exit 0]

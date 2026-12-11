@@ -52,8 +52,8 @@ checks that it does). Replace both when the machine's first area is written.
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
 | Generic Android arm64 phone | `android` | ARM | the CPU is in xspe |
 | Samsung Galaxy S20+ 5G (Snapdragon 865) | `s20p` | ARM | the CPU is in xspe |
-| Nintendo Wii | `wii` | PowerPC | the ISA is in xspe, this CPU's model is not |
-| Nintendo Wii U | `wiiu` | PowerPC | the ISA is in xspe, this CPU's model is not |
+| Nintendo Wii | `wii` | PowerPC | the CPU is in xspe |
+| Nintendo Wii U | `wiiu` | PowerPC | the CPU is in xspe |
 | Microsoft Xbox 360 | `x360` | PowerPC | the ISA is in xspe, this CPU's model is not |
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
 | Microsoft Xbox One | `xone` | x86 | the CPU is in xspe |
@@ -81,9 +81,8 @@ Work that more than one skeleton waits on, so it is worth doing once:
 - **ARM models of `src/isa/a32`:** ARMv3 (`arm7di`: `threedo`, `dc` AICA), ARMv4T (`arm7tdmi`: `gba`, `nds`
   ARM7), ARMv5TE (`arm946e`: `nds`/`ctr` ARM9), ARMv5TEJ (`arm926ej`: `wii` Starlet, `wiiu` Starbuck, `zeebo`)
   and ARMv6K (`arm11`: `ctr`) are there; ARM920T (`ngage`) and ARM1136EJ-S (`zeebo`) remain to come.
-- **The 32-bit PowerPC 750 of `src/isa/ppc`** (model `gekko`, with paired singles and its operating
-  environment) runs the GameCube (`src/sys/gc`); Broadway (Wii) and Espresso (Wii U) are models of it to
-  come, and `src/sys/gc`'s devices the Wii's base.
+- **The 32-bit PowerPC 750 of `src/isa/ppc`** (paired singles and OEA) has `gekko` (`src/sys/gc`), `broadway`
+  (`wii`, 8 IBAT/8 DBAT) and `espresso` (`wiiu`, tri-core, HID5/PIR); `src/sys/gc`'s devices are the `wii` base.
 - **The x86's system level** (real mode, segments, paging, interrupts): FM Towns Marty, Q35, the Xbox's LLE
   (`src/sys/xbox` is mle).
 - **New ISAs** ([processors.md](processors.md) lists every processor and its public source): V810 (PC-FX) and the

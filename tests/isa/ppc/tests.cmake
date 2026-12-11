@@ -66,3 +66,13 @@ endif()
 # the results Book I leaves undefined: the Cell's where a PS3 shows them, else undefined
 xspe_eval_test(ppu_undef ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/undef.lisp)
 xspe_eval_test(ppu_undef_le ${XSPE_CORE} ${PPU_LE} ${PPU_T}/harness.lisp ${PPU_T}/undef.lisp)
+# broadway (Wii PowerPC 750CL) and espresso (Wii U tri-core 750CL-derived): OEA, high BATs,
+# paired singles, PVR/HID4/HID5/PIR/UPIR, evaluated and lowered to C
+xspe_ppc_files(PPU_BROADWAY broadway OFF)
+xspe_eval_test(ppu_broadway ${XSPE_CORE} ${PPU_BROADWAY} ${PPU_T}/harness.lisp ${PPU_T}/broadway.lisp)
+xspe_eval_test(ppu_broadway_lower ${XSPE_CORE} ${PPU_BROADWAY} ${PPU_T}/broadwaylower.lisp ${PPU_T}/run.lisp)
+xspe_lower_test(ppu_broadway ${XSPE_CORE} ${PPU_BROADWAY} ${PPU_T}/broadwaylower.lisp)
+xspe_ppc_files(PPU_ESPRESSO espresso OFF)
+xspe_eval_test(ppu_espresso ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/harness.lisp ${PPU_T}/espresso.lisp)
+xspe_eval_test(ppu_espresso_lower ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/espressolower.lisp ${PPU_T}/run.lisp)
+xspe_lower_test(ppu_espresso ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/espressolower.lisp)

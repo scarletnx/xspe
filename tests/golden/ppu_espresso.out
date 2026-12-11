@@ -1,0 +1,22 @@
+model properties
+ espresso: xlen=32 pvr=70010201 clock=1243125000 tb=62156250 line=32 cores=3 features=oea ppc32 paired-singles high-bats espresso
+PVR #x70010201, HID4, HID5
+ exceptions 0 msr=00002000
+ r4=70010201 r6=2000000 r8=80000001
+PIR (cores 0, 1, 2) and UPIR (user read-only mirror)
+ exceptions 3 msr=00004000
+ core 0: r4=0 r5=0 r7=0 r22=3
+ exceptions 3 msr=00004000
+ core 1: r4=1 r5=1 r7=1 r22=3
+ exceptions 3 msr=00004000
+ core 2: r4=2 r5=2 r7=2 r22=3
+high BAT translation gated by HID4[SBE]
+ SBE=0: dbat5=100000000 ibat6=100000000
+ SBE=1: dbat5=20005678 ibat6=20005678
+paired singles, GQR quantization, dcbz_l
+ exceptions 0 msr=00002000
+ f3=(4000000000000000,0000000000000000)
+ r5=2000000 r8=0
+32-bit ISA gate (no ppc64/vmx/fsqrt)
+ ps_add=yes psq_l=yes dcbz_l=yes mcrxr=yes rfi=yes ld=no vaddfp=no fsqrt=no
+[exit 0]
