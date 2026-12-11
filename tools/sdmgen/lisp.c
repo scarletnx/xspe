@@ -77,6 +77,7 @@ typedef struct {
     int sig;         /* the page's vector slices are signed integers (its override's '@signed') */
     int used_float;  /* the body has floating-point arithmetic */
     int kl, vl;      /* (KL, VL) tuple from an EVEX section, for 2D vector indexing DEST[j][k] */
+    int src1_sext, src2_sext; /* VPDP* src1extend/src2extend (1 = SIGN_EXTEND, -1 = ZERO_EXTEND, 0 = unset) */
     int slice_shift; /* bit offset added when unrolling a Repeat indexed-temporary run */
     int assign_w;    /* width of the current assignment target slice, for ZeroExtend() */
     /* the rounding SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC) set, as the kit names it (:rne...): fp.lisp's
@@ -294,6 +295,11 @@ static int operand_of(Cx* c, const char* n) {
         /* the FMA pages' DEST, SRC2, SRC3 (forms.c names them so) */
         if (ieq(n, "SRC2")) return 1;
         if (ieq(n, "SRC3")) return 2;
+    }
+    if (c->operation && ihas(c->operation, "SRCDEST")) {
+        /* PSIGNB/W/D, GF2P8MULB, VDPBF16PS: 'srcdest' is operand 0; in 2-operand forms 'SRC1' is operand 1 */
+        if (ieq(n, "SRCDEST")) return nops ? 0 : -1;
+        if (nops == 2 && ieq(n, "SRC1")) return 1;
     }
     if (ieq(n, "DEST") || ieq(n, "BitBase")) return nops ? 0 : -1;
     if (nops == 1) return ieq(n, "SRC") || ieq(n, "SRC1") ? 0 : -1;
@@ -769,15 +775,29 @@ static V call(Cx* c, const char* fn, unsigned args) {
             return vbits(32, fmt("(x86-fp-%s :f32 %s)", sq ? "rsqrt" : "rcp", v.s));
         }
     }
+    if ((!strcmp(fn, "SIGNED_DWORD_SATURATE") || !strcmp(fn, "UNSIGNED_DWORD_SATURATE")) && arg0) {
+        int tsigned = fn[0] == 'S';
+        V v;
+        if (tsigned) c->signed_ctx++;
+        v = eval(c, arg0);
+        if (tsigned) c->signed_ctx--;
+        if (v.k == K_NONE) return v;
+        if (v.k == K_BITS && tsigned) v = vint(fmt("(sext %d %s)", v.w, v.s));
+        if (tsigned) return vbits(32, fmt("(wrap 32 (saturate -2147483648 2147483647 %s))", as_int(v)));
+        return vbits(32, fmt("(saturate 0 4294967295 %s)", as_int(v)));
+    }
     if (!strncmp(fn, "Saturate", 8)) {
         /* SaturateSignedWordToSignedByte, SaturateToUnsignedWord, ...: the target's range; the argument read as
            signed where the source is (Signed..., or a SaturateToSigned* of a sum) */
-        int tsigned = strstr(fn, "ToSigned") != NULL, tw = 0, ssigned;
+        int tsigned = strstr(fn, "ToSigned") != NULL ||
+                      (!strstr(fn, "ToUnsigned") && !strstr(fn, "ToUnSigned") && prefix_ci(fn, "SATURATESIGNED")),
+            tw = 0, ssigned;
         const char* to = strstr(fn, "To");
         V v;
         if (!to) return unreadable(c, "the function %s", fn), vnone();
         to += prefix_ci(to + 2, "SIGNED") ? 8 : prefix_ci(to + 2, "UNSIGNED") ? 10 : 2;
-        tw = !strcmp(to, "Byte") ? 8 : !strcmp(to, "Word") ? 16 : !strcmp(to, "Dword") || !strcmp(to, "DoubleWord") ? 32 : 0;
+        tw = !strcmp(to, "Byte") ? 8 : !strcmp(to, "Word") ? 16 :
+             !strcmp(to, "Dword") || !strcmp(to, "DWord") || !strcmp(to, "DoubleWord") ? 32 : 0;
         if (!tw) return unreadable(c, "the function %s", fn), vnone();
         ssigned = !prefix_ci(fn, "SATURATEUNSIGNED") && (!prefix_ci(fn, "SATURATETO") || tsigned);
         if (ssigned) c->signed_ctx++;
@@ -857,7 +877,9 @@ static V call(Cx* c, const char* fn, unsigned args) {
     {
         /* ZeroExtend's argument is read unsigned, also where the expression around it is read signed (a
            SaturateToSigned* argument: PMADDUBSW's unsigned bytes, L-97) */
-        int sc = c->signed_ctx, zx = ieq(fn, "ZeroExtend") || ieq(fn, "ZERO_EXTEND") || !strcmp(fn, "ZeroExtend64");
+        int sc = c->signed_ctx, zx = ieq(fn, "ZeroExtend") || ieq(fn, "ZERO_EXTEND") || ieq(fn, "ZeroExtend64") ||
+                                     (!strcmp(fn, "src1extend") && (c->src1_sext < 0 || (!c->src1_sext && prefix_ci(c->f->mnem, "VPDPBUSD")))) ||
+                                     (!strcmp(fn, "src2extend") && c->src2_sext < 0);
         if (zx) c->signed_ctx = 0;
         for (x = args; x && n < 4; x = c->code->nodes[x].next) a[n++] = eval(c, x);
         c->signed_ctx = sc;
@@ -867,20 +889,26 @@ static V call(Cx* c, const char* fn, unsigned args) {
     for (k = 0; k < c->nprocs; ++k)
         if (!strcmp(c->procs[k].name, fn)) return inline_proc(c, &c->procs[k], a, n);
     if (global_proc(fn)) return inline_proc(c, global_proc(fn), a, n);
-    /* ZeroExtend64(x), SignExtend64(x) (PMULUDQ's and PMULDQ's VEX sections): the extension to 64 bits */
-    if ((!strcmp(fn, "ZeroExtend64") || !strcmp(fn, "SignExtend64")) && n == 1) {
+    /* ZeroExtend64(x), SignExtend64(x) (PMULUDQ's, PMULDQ's and VPMADD52*'s VEX sections): the extension to 64 bits */
+    if ((ieq(fn, "ZeroExtend64") || ieq(fn, "SignExtend64")) && n == 1) {
         if (a[0].k != K_BITS) return a[0];
-        if (fn[0] == 'Z') return vbits(64, a[0].s);
+        if (fn[0] == 'Z' || fn[0] == 'z') return vbits(64, a[0].s);
         return vbits(64, fmt("(wrap 64 (sext %d %s))", a[0].w, a[0].s));
     }
-    if ((ieq(fn, "ZeroExtend") || ieq(fn, "ZERO_EXTEND") || ieq(fn, "ZERO_EXTEND_TO_512")) && n >= 1) {
+    if ((ieq(fn, "ZeroExtend") || ieq(fn, "ZERO_EXTEND") || ieq(fn, "ZERO_EXTEND_TO_512") ||
+         (!strcmp(fn, "src1extend") && (c->src1_sext < 0 || (!c->src1_sext && prefix_ci(c->f->mnem, "VPDPBUSD")))) ||
+         (!strcmp(fn, "src2extend") && c->src2_sext < 0)) &&
+        n >= 1) {
         int w = c->lane_on ? c->lane_w : c->assign_w ? c->assign_w : c->f->opsize ? c->f->opsize : c->f->vlen;
         if (n == 2 && const_of(a[1], &k)) w = (int)k;
         if (a[0].k == K_BITS) return vbits(a[0].w > w ? a[0].w : w, a[0].s);
         if (a[0].k == K_CONST) return a[0];
         return vbits(w, fmt("(wrap %d %s)", w, as_int(a[0])));
     }
-    if (ieq(fn, "SignExtend") && n >= 1) {
+    if ((ieq(fn, "SignExtend") || ieq(fn, "SIGN_EXTEND") ||
+         (!strcmp(fn, "src1extend") && c->src1_sext > 0) ||
+         (!strcmp(fn, "src2extend") && (c->src2_sext > 0 || (!c->src2_sext && prefix_ci(c->f->mnem, "VPDPBUSD"))))) &&
+        n >= 1) {
         int w = c->f->opsize ? c->f->opsize : 64;
         if (n == 2 && const_of(a[1], &k)) w = (int)k;
         /* the value of the bits read as signed, exact; to a width given, its bits */
@@ -888,6 +916,15 @@ static V call(Cx* c, const char* fn, unsigned args) {
         if (n == 2 && a[0].w >= w) return a[0];
         if (n == 2) return vbits(w, fmt("(wrap %d (sext %d %s))", w, a[0].w, a[0].s));
         return vint(fmt("(sext %d %s)", a[0].w, a[0].s));
+    }
+    if (!strcmp(fn, "gf2p8mul_byte") && n == 2)
+        return vbits(8, fmt("(x86-gf2p8-mul %s %s)", as_bits(a[0], 8), as_bits(a[1], 8)));
+    if ((!strcmp(fn, "byte_sign") || !strcmp(fn, "word_sign") || !strcmp(fn, "dword_sign")) && n == 2) {
+        int w = fn[0] == 'b' ? 8 : fn[0] == 'w' ? 16 : 32;
+        char* ctrl = as_bits(a[0], w);
+        char* val = as_bits(a[1], w);
+        return vbits(w, fmt("(if (< (sext %d %s) 0) (wrap %d (- 0 %s)) (if (= %s 0) 0 %s))",
+                            w, ctrl, w, val, ctrl, val));
     }
     if ((ieq(fn, "MSB") || ieq(fn, "LSB")) && n == 1 && a[0].k == K_BITS)
         return vbits(1, fn[0] == 'M' || fn[0] == 'm' ? fmt("(bit-at %s %d)", a[0].s, a[0].w - 1) : fmt("(bit-at %s 0)", a[0].s));
@@ -904,6 +941,14 @@ static V call(Cx* c, const char* fn, unsigned args) {
     if (!strcmp(fn, "XCR") && n == 1) return vbits(64, fmt("(x86-xcr cpu %s)", as_int(a[0])));
     if (!strcmp(fn, "TruncateToOperandSize") && n == 1 && c->f->opsize)
         return vbits(c->f->opsize, as_bits(a[0], c->f->opsize));
+    if (!strncmp(fn, "Truncate", 8) && n == 1) {
+        const char* to = strstr(fn + 8, "To");
+        if (to) {
+            int tw = !strcmp(to + 2, "Byte") ? 8 : !strcmp(to + 2, "Word") ? 16 :
+                     !strcmp(to + 2, "DWord") || !strcmp(to + 2, "DoubleWord") ? 32 : 0;
+            if (tw) return vbits(tw, as_bits(a[0], tw));
+        }
+    }
     if (!strcmp(fn, "BitwiseXNOR") && n == 1) return vbits(1, fmt("(even-parity 8 %s)", as_int(a[0])));
     if (!strcmp(fn, "ABS") && n == 1)
         return vint(a[0].k == K_BITS ? fmt("(abs (sext %d %s))", a[0].w, a[0].s) : fmt("(abs %s)", as_int(a[0])));
@@ -1038,6 +1083,13 @@ static V slice(Cx* c, unsigned base, unsigned hi_x, unsigned lo_x, int index) {
             c->signed_ctx = sc;
         }
         if (v.k == K_NONE) return v;
+        if (bn->kind == X_NAME && h >= 64) {
+            Local* l = local(c, bn->text);
+            if (l && l->declared && l->w < (h >= 128 ? 256 : 128)) {
+                l->k = K_BITS;
+                l->w = h >= 128 ? 256 : 128;
+            }
+        }
         if (v.k == K_CONST) return vconst((v.c >> l) & (h - l + 1 >= 63 ? -1ll : (1ll << (h - l + 1)) - 1));
         {
             int w = (int)(h - l + 1);
@@ -1104,13 +1156,21 @@ static V eval(Cx* c, unsigned x) {
         char bn[48];
         int ew = element_of(c->code->nodes[c->code->nodes[x].a].text, bn, sizeof bn);
         if (ew) {
-            V b = read_name(c, bn), i = eval(c, c->code->nodes[x].b);
+            int sc = c->signed_ctx;
+            V b, i;
+            char* s;
+            c->signed_ctx = 0;
+            b = read_name(c, bn);
+            i = eval(c, c->code->nodes[x].b);
+            c->signed_ctx = sc;
             if (b.k == K_NONE || i.k == K_NONE) return vnone();
             if (i.k == K_CONST) {
                 long long off = i.c * ew;
-                return vbits(ew, off == 0 ? fmt("(wrap %d %s)", ew, as_int(b)) : fmt("(bit-field %s %lld %d)", as_int(b), off, ew));
-            }
-            return vbits(ew, fmt("(ldb (byte %d (* %d %s)) %s)", ew, ew, as_int(i), as_int(b)));
+                s = off == 0 ? fmt("(wrap %d %s)", ew, as_int(b)) : fmt("(bit-field %s %lld %d)", as_int(b), off, ew);
+            } else
+                s = fmt("(ldb (byte %d (* %d %s)) %s)", ew, ew, as_int(i), as_int(b));
+            if (c->signed_ctx && ew > 1) return vint(fmt("(sext %d %s)", ew, s));
+            return vbits(ew, s);
         }
     }
     if (x && c->code->nodes[x].kind == X_INDEX && c->code->nodes[c->code->nodes[x].a].kind == X_NAME &&
@@ -1241,10 +1301,11 @@ static V prose_atom(Cx* c, const char* t0) {
     }
     if (ihas(buf, "is memory") || ihas(buf, "is a memory")) {
         char nm[48];
-        size_t l = strcspn(buf, " *");
+        const char* b = buf + strspn(buf, "* ");
+        size_t l = strcspn(b, " *");
         int k2;
         if (l >= sizeof nm) return unreadable(c, "a condition in words: %s", buf), vnone();
-        memcpy(nm, buf, l);
+        memcpy(nm, b, l);
         nm[l] = 0;
         k2 = operand_of(c, nm);
         if (k2 < 0) return unreadable(c, "a memory test of no operand: %s", buf), vnone();
@@ -1253,7 +1314,20 @@ static V prose_atom(Cx* c, const char* t0) {
     }
     if (ihas(buf, "is broadcast memop")) return vconst(0); /* broadcast (EVEX.b=1) is not modelled */
     if (prefix_ci(buf, "MASKBIT") && (buf[7] == ' ' || buf[7] == '(' || !buf[7])) return vconst(c->f->evex);
-    /* '*no writemask*', '*zeroing*', '*zeroing-masking*', '*merging-masking*' */
+    /* 'j * is even *' (EVEX VFMADDSUB/VFMSUBADD) */
+    if (strchr(buf, '*') && (ihas(buf, "* is even *") || ihas(buf, "*is even*"))) {
+        char nm[48];
+        size_t l = strcspn(buf, " *");
+        if (l > 0 && l < sizeof nm) {
+            V v;
+            memcpy(nm, buf, l);
+            nm[l] = 0;
+            v = read_name(c, nm);
+            if (v.k == K_CONST) return vconst((v.c & 1) == 0);
+            if (v.k != K_NONE) return vbool(fmt("(= (logand %s 1) 0)", as_int(v)));
+        }
+    }
+    /* '*no writemask*', '*no controlmask*', '*zeroing*', '*zeroing-masking*', '*merging-masking*' */
     if (strchr(buf, '*')) {
         /* the words between the stars, collapsing spaces around '-' ('* merging - masking *' -> 'merging-masking') */
         char w[64];
@@ -1274,9 +1348,17 @@ static V prose_atom(Cx* c, const char* t0) {
             w[o++] = *b++;
         }
         w[o] = 0;
-        if (ieq(w, "no writemask")) return vconst(c->f->evex);
+        if (ieq(w, "no writemask") || ieq(w, "no controlmask")) return vconst(c->f->evex);
         if (ieq(w, "zeroing") || ieq(w, "zeroing-masking")) return vconst(0);
         if (ieq(w, "merging-masking")) return vconst(1);
+        /* VPDPB[SU,UU,SS]D[,S] and VPDPW[SU,US,UU]D[,S]: mnemonic encodes src1/src2 signedness and saturation */
+        if (prefix_ci(c->f->mnem, "VPDP") && strlen(c->f->mnem) >= 8) {
+            const char* m = c->f->mnem;
+            if (ieq(w, "src1 is signed")) return vconst(m[5] == 'S');
+            if (ieq(w, "src2 is signed")) return vconst(m[6] == 'S');
+            if (ieq(w, "saturating") || ieq(w, "saturating version")) return vconst(m[strlen(m) - 1] == 'S');
+            if (ieq(w, "uu instruction version")) return vconst(m[5] == 'U' && m[6] == 'U');
+        }
     }
     /* branches: a near one (the far forms' operands, m16:64, are not read as forms); relative when the form has a
        rel operand; RET's near return its C3/C2 opcode, with an immediate C2's */
@@ -1373,6 +1455,9 @@ static V prose_atom(Cx* c, const char* t0) {
         }
         x_code_free(&code);
     }
+    if (sd_mode == 64 && ieq(buf, "FS / GS segment base address") &&
+        (strstr(c->f->mnem, "FS") || strstr(c->f->mnem, "GS")))
+        return vbits(64, strstr(c->f->mnem, "FS") ? "(x86-fsbase cpu)" : "(x86-gsbase cpu)");
     unreadable(c, "a condition in words: %s", buf);
     return vnone();
 }
@@ -1752,22 +1837,37 @@ static void assign(Cx* c, Buf* out, int ind, unsigned s) {
     V v;
     Store st;
     Buf line = {0};
+    if (t->kind == X_NAME && (!strcmp(t->text, "src1extend") || !strcmp(t->text, "src2extend")) &&
+        c->code->nodes[x->b].kind == X_NAME &&
+        (!strcmp(c->code->nodes[x->b].text, "SIGN_EXTEND") || !strcmp(c->code->nodes[x->b].text, "ZERO_EXTEND"))) {
+        int val = c->code->nodes[x->b].text[0] == 'S' ? 1 : -1;
+        if (t->text[3] == '1') c->src1_sext = val;
+        else c->src2_sext = val;
+        return;
+    }
+    if (sd_mode == 64 && t->kind == X_PROSE && ieq(t->text, "FS / GS segment base address") &&
+        (strstr(c->f->mnem, "FS") || strstr(c->f->mnem, "GS"))) {
+        v = eval(c, x->b);
+        if (v.k == K_NONE) return;
+        emit(out, ind, fmt("(setf (%s cpu) %s)", strstr(c->f->mnem, "FS") ? "x86-fsbase" : "x86-gsbase", as_bits(v, 64)));
+        return;
+    }
     if (mentions_maxvl(c->code, x->a)) {
         /* The bits above the form's vector length are the write-back's (defx86). 'DEST[MAXVL-1:k] := v'
-           with k below it also writes DEST[VL-1:k] (VMOVQ's 'DEST[MAXVL-1:64] := 0', L-42): that part is
-           stored as 'DEST[VL-1:k] := v'. */
-        const XNode* lo = t->kind == X_SLICE ? &c->code->nodes[t->c] : NULL;
+           with k below it also writes DEST[VL-1:k] (VMOVQ's 'DEST[MAXVL-1:64] := 0', L-42; VPMOVDB's
+           'DEST[MAXVL-1:VL/4] := 0'): that part is stored as 'DEST[VL-1:k] := v'. */
         int vl = 128;
+        V lov = t->kind == X_SLICE ? eval(c, t->c) : vnone();
         /* an xmm destination only, at a byte boundary (a ymm form given a VEX.128 section, PUNPCKHDQ's
            'DEST[MAXVL-1:127]', are not this) */
-        if (lo && lo->kind == X_NUM && (int)lo->value < vl && lo->value % 8 == 0 && c->f->nops > 0 &&
+        if (lov.k == K_CONST && (int)lov.c < vl && lov.c >= 0 && lov.c % 8 == 0 && c->f->nops > 0 &&
             c->f->op[0].cls == CL_VEC && c->f->op[0].width == 128 && c->code->nodes[t->a].kind == X_NAME &&
             !mentions_maxvl(c->code, t->a) && c->code->nodes[x->b].kind == X_NUM && c->code->nodes[x->b].value == 0) {
             XCode tmp = {0};
             unsigned st2;
             char src[128];
             const XCode* saved = c->code;
-            snprintf(src, sizeof src, "%s[%d:%d] := 0;", c->code->nodes[t->a].text, vl - 1, (int)lo->value);
+            snprintf(src, sizeof src, "%s[%d:%d] := 0;", c->code->nodes[t->a].text, vl - 1, (int)lov.c);
             st2 = x_parse(&tmp, src);
             if (!st2) return unreadable(c, "a store below MAXVL");
             c->code = &tmp;
@@ -2676,11 +2776,12 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
              !strcmp(tx, "CheckForPendingUnmaskedFloatingPointExceptions") ||
              !strncmp(tx, "The one - byte NOP instruction", 30) || !strncmp(tx, "The one-byte NOP instruction", 28)))
             return;
-        if (d->kind == X_PROSE && (strstr(tx, "( KL , VL ) =") || strstr(tx, "( VL , KL ) ="))) {
-            /* EVEX '(KL, VL) = (4, 128), (8, 256), (16, 512)' tuple assignment */
+        if (d->kind == X_PROSE && (strstr(tx, "( KL , VL )") || strstr(tx, "( VL , KL )"))) {
+            /* EVEX '(KL, VL) = (4, 128), (8, 256), (16, 512)' tuple assignment (and VFMADDSUB132PS's shifted '=') */
             int kl_first = strstr(tx, "( KL , VL )") != NULL;
-            const char* p = strchr(tx, '=');
+            const char* p = strchr(tx, ')');
             int found = 0;
+            if (p) ++p;
             while (p && (p = strchr(p, '(')) != NULL) {
                 long long a = 0, b = 0;
                 if (sscanf(p, "( %lld , %lld )", &a, &b) == 2 || sscanf(p, "(%lld,%lld)", &a, &b) == 2) {
@@ -2689,6 +2790,12 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
                         Local* kl = local(c, "KL");
                         if (!kl) kl = new_local(c, "KL");
                         if (kl) kl->k = K_CONST, kl->c = klv, kl->declared = 0;
+                        /* VPMOVWB's SDM typo 'FOR j := 0 TO Kl-1' */
+                        {
+                            Local* kl2 = local(c, "Kl");
+                            if (!kl2) kl2 = new_local(c, "Kl");
+                            if (kl2) kl2->k = K_CONST, kl2->c = klv, kl2->declared = 0;
+                        }
                         c->kl = (int)klv, c->vl = (int)vlv;
                         found = 1;
                         break;
@@ -2699,6 +2806,8 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
             if (found) return;
         }
         if (d->kind == X_PROSE && (!tx[0] || !strcmp(tx, ":") || !strcmp(tx, ";"))) return;
+        if (d->kind == X_PROSE && !strncmp(tx, "1 . ModRM . MOD != 011B", 23)) return;
+        if (d->kind == X_PROSE && ihas(tx, "remains unchanged")) return;
         if (d->kind == X_PROSE && (ihas(tx, "flags unchanged") || ihas(tx, "not affected"))) return;
         if (d->kind == X_PROSE && (ihas(tx, "unmodified") || mentions_maxvl(c->code, x->a))) return;
         if (d->kind == X_PROSE && ihas(tx, " undefined")) {
@@ -3158,6 +3267,40 @@ static void scan_flags(Cx* c, unsigned s) {
 /* ---- the section of a page for a form ---- */
 
 /* the mnemonics a header line names ("VPADDB/VPADDW (VEX.128 Encoded Instruction)"): 1 when it is a header */
+/* match a mnemonic against an SDM bracket pattern like 'VPDPB[SU,UU,SS]D[,S]' */
+static int bracket_match(const char* pat, const char* s) {
+    while (*pat) {
+        if (*pat == '[') {
+            const char* end = strchr(pat, ']');
+            const char* p = pat + 1;
+            if (!end) return 0;
+            while (p <= end) {
+                const char* c = p;
+                while (c < end && *c != ',') ++c;
+                size_t len = (size_t)(c - p);
+                if (!strncmp(s, p, len) && bracket_match(end + 1, s + len)) return 1;
+                if (c == end) break;
+                p = c + 1;
+            }
+            return 0;
+        }
+        if (*pat != *s) return 0;
+        ++pat, ++s;
+    }
+    return *s == 0;
+}
+
+static int mnem_matches_word(const char* word, const char* mnem) {
+    if (!strcmp(word, mnem)) return 1;
+    if (strchr(word, '[') && bracket_match(word, mnem)) return 1;
+    /* SDM header typos: VPMADDHUQ/VPMADDLUQ (missing '52'), VPSHUFPS (for VSHUFPS), VPORD (omitting VPORQ) */
+    if (!strcmp(word, "VPMADDHUQ") && !strcmp(mnem, "VPMADD52HUQ")) return 1;
+    if (!strcmp(word, "VPMADDLUQ") && !strcmp(mnem, "VPMADD52LUQ")) return 1;
+    if (!strcmp(word, "VPSHUFPS") && !strcmp(mnem, "VSHUFPS")) return 1;
+    if (!strcmp(word, "VPORD") && !strcmp(mnem, "VPORQ")) return 1;
+    return 0;
+}
+
 static int header(const Page* p, const char* line, const char** qual) {
     const char* s = line;
     char word[64];
@@ -3176,8 +3319,13 @@ static int header(const Page* p, const char* line, const char** qual) {
             if (slash) *slash = 0;
             for (r = 0; r < p->nrows && !any; ++r) {
                 const char* m = p->rows[r].c[1];
+                char mb[64];
                 size_t ml = strcspn(m, " ");
-                if (ml == strlen(w) && !strncmp(m, w, ml)) any = 1;
+                if (ml < sizeof mb) {
+                    memcpy(mb, m, ml);
+                    mb[ml] = 0;
+                    if (mnem_matches_word(w, mb)) any = 1;
+                }
             }
             if (!strcmp(w, "IF") || !strcmp(w, "FOR") || !strcmp(w, "CASE") || !strcmp(w, "DEST")) return 0;
             w = slash ? slash + 1 : w + strlen(w);
@@ -3197,7 +3345,11 @@ static int header_names(const char* line, const char* mnem) {
         if (mnem[0] == 'V' && !strncmp(s, mnem + 1, n - 1) && (s[n - 1] == ' ' || s[n - 1] == '(' || !s[n - 1])) return 1;
     }
     while (*s && *s != ' ' && *s != '(') {
-        if (!strncmp(s, mnem, n) && (s[n] == '/' || s[n] == ' ' || s[n] == '(' || !s[n])) return 1;
+        char w[64];
+        size_t wl = 0;
+        while (*s && *s != '/' && *s != ' ' && *s != '(' && wl + 1 < sizeof w) w[wl++] = *s++;
+        w[wl] = 0;
+        if (mnem_matches_word(w, mnem)) return 1;
         while (*s && *s != '/' && *s != ' ' && *s != '(') ++s;
         if (*s == '/') ++s;
     }
@@ -3209,6 +3361,18 @@ static int vex_word(const char* q) {
     const char* s;
     for (s = q; (s = strstr(s, "VEX")) != NULL; s += 3)
         if (s == q || s[-1] != 'E') return 1;
+    return 0;
+}
+
+/* a vector length ('128', '256', '512') in a header qualifier, not a memory operand's width ('m128') */
+static int has_vlen(const char* q, const char* num) {
+    size_t n = strlen(num);
+    const char* s;
+    for (s = q; (s = strstr(s, num)) != NULL; s += n) {
+        if (s > q && (s[-1] == 'm' || s[-1] == 'M' || isdigit((unsigned char)s[-1]))) continue;
+        if (isdigit((unsigned char)s[n])) continue;
+        return 1;
+    }
     return 0;
 }
 
@@ -3225,15 +3389,17 @@ static char* section_for(Cx* c, const char* op) {
         ++q;
     }
     /* an override's 'FORM <name>' line heads the section of the form of that Lisp name (a page whose sections the
-       manual heads in prose: MOVSS's): it is chosen, up to the next such line */
+       manual heads in prose: MOVSS's): consecutive FORM lines share the body that follows them, up to the next FORM */
     for (i = 0; i < nl; ++i)
         if (!strncmp(lines[i], "FORM ", 5)) {
             size_t ln = strcspn(lines[i] + 5, "\n");
             if (ln == strlen(c->f->name) && !strncmp(lines[i] + 5, c->f->name, ln)) {
-                const char* start = lines[i] + 5 + ln + (lines[i][5 + ln] == '\n');
+                int j = i + 1;
+                const char* start;
                 const char* end = op + strlen(op);
-                int j;
-                for (j = i + 1; j < nl; ++j)
+                while (j < nl && !strncmp(lines[j], "FORM ", 5)) ++j;
+                start = j < nl ? lines[j] : end;
+                for (; j < nl; ++j)
                     if (!strncmp(lines[j], "FORM ", 5)) {
                         end = lines[j];
                         break;
@@ -3286,9 +3452,13 @@ static char* section_for(Cx* c, const char* op) {
             /* MOVQ's 'When Source Operand is Memory Location ...' and its MMX section: an r/m form's register
                section is its semantics with the operand in memory too (an operand's bits are the same) */
             if (ihas(qual, "memory location") || (ihas(qual, "MMX") && !ihas(qual, "XMM"))) continue;
-            /* VEXTRACTF128's 'Memory Destination Form' and 'Register Destination Form': an r/m form's register
-               section (a VEX register destination's upper bits are zeroed by the write-back either way) */
-            if (ihas(qual, "memory destination")) continue;
+            /* VEXTRACTF128's 'Memory Destination Form' and 'Register Destination Form', and EVEX pages'
+               'When SRC2 Operand is a Memory Source' / 'When SRC2 is Memory' / 'when dest is memory' / 'With Memory
+               DEST': an unmasked non-broadcast r/m form's register section gives its semantics in memory too (upper
+               register bits are zeroed by write-back; memory stores write only the operand's width) */
+            if (ihas(qual, "memory destination") || ihas(qual, "memory source") || ihas(qual, "is memory") ||
+                ihas(qual, "memory dest") || ihas(qual, "mem-reg") || ihas(qual, "memory form"))
+                continue;
             /* VPERMILPS's '(256-bit immediate version)' and '(256-bit variable version)': an imm8 or not */
             if (ihas(qual, "immediate version") || ihas(qual, "variable version")) {
                 int fimm = 0, k2;
@@ -3344,6 +3514,18 @@ static char* section_for(Cx* c, const char* op) {
                     score += 3;
                 }
             }
+            /* VMOVQ's '(7E - EVEX Encoded Version)' and '(D6 - EVEX Encoded Version)': the primary opcode byte named */
+            if (qual[0] == '(' && isxdigit((unsigned char)qual[1]) && isxdigit((unsigned char)qual[2]) &&
+                qual[3] == ' ' && qual[4] == '-') {
+                char pat[5];
+                pat[0] = ' ';
+                pat[1] = qual[1];
+                pat[2] = qual[2];
+                pat[3] = ' ';
+                pat[4] = 0;
+                if (!strstr(c->f->opcode, pat)) continue;
+                score += 3;
+            }
         not_opcode:
             /* PSLLW's 'PSLLW (xmm, imm8)' and 'PSLLW (xmm, xmm, xmm/m128)': the operands' shape */
             if (strchr(qual, '(') && (ihas(qual, "xmm") || ihas(qual, "ymm") || ihas(qual, "imm8"))) {
@@ -3357,9 +3539,10 @@ static char* section_for(Cx* c, const char* op) {
             if (c->f->vex && !pass) {
                 if (legacy && !vex) continue;
                 if (vex) score += 2;
-                if (c->f->vlen == 256 && (ihas(qual, "256") || ihas(qual, "L1"))) score += 2;
-                else if (c->f->vlen == 128 && (ihas(qual, "128") || ihas(qual, "L0"))) score += 2;
-                else if (ihas(qual, "128") || ihas(qual, "256") || ihas(qual, "512"))
+                if (c->f->vlen == 256 && (has_vlen(qual, "256") || ihas(qual, "L1"))) score += 2;
+                else if (c->f->vlen == 128 && (has_vlen(qual, "128") || ihas(qual, "L0"))) score += 2;
+                else if (c->f->vlen == 128 && ihas(qual, "EVEX.U1.512")) score += 1;
+                else if (has_vlen(qual, "128") || has_vlen(qual, "256") || has_vlen(qual, "512"))
                     continue;
             } else {
                 if (vex && !legacy) continue;

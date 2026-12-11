@@ -2597,6 +2597,7 @@
   (:asm "IMUL r/m64") (:page "IMUL") (:opsize 64)
   (:undefined pf af zf sf)
   (let ((tmp-xp 0))
+    (declare (type (unsigned-byte 128) tmp-xp))
     (setq tmp-xp (* (sext 64 rax) (sext 64 dest)))
     (psetq rax (wrap 64 (wrap 128 tmp-xp)) rdx (wrap 64 (ash (wrap 128 tmp-xp) -64)))
     (if (= (sext 64 (wrap 64 tmp-xp)) tmp-xp)
@@ -5090,22 +5091,22 @@
 (defx86 rdfsbase.r32 "F3 0F AE /0"
   ((dest :rm gpr 32 :w))
   (:asm "RDFSBASE r32") (:page "RDFSBASE/RDGSBASE") (:opsize 32) (:cpuid :fsgsbase)
-  (:unread "a condition in words: FS / GS segment base address"))
+  (setq dest (wrap 32 (x86-fsbase cpu))))
 
 (defx86 rdfsbase.r64 "F3 REX.W 0F AE /0"
   ((dest :rm gpr 64 :w))
   (:asm "RDFSBASE r64") (:page "RDFSBASE/RDGSBASE") (:opsize 64) (:cpuid :fsgsbase)
-  (:unread "a condition in words: FS / GS segment base address"))
+  (setq dest (x86-fsbase cpu)))
 
 (defx86 rdgsbase.r32 "F3 0F AE /1"
   ((dest :rm gpr 32 :w))
   (:asm "RDGSBASE r32") (:page "RDFSBASE/RDGSBASE") (:opsize 32) (:cpuid :fsgsbase)
-  (:unread "a condition in words: FS / GS segment base address"))
+  (setq dest (wrap 32 (x86-gsbase cpu))))
 
 (defx86 rdgsbase.r64 "F3 REX.W 0F AE /1"
   ((dest :rm gpr 64 :w))
   (:asm "RDGSBASE r64") (:page "RDFSBASE/RDGSBASE") (:opsize 64) (:cpuid :fsgsbase)
-  (:unread "a condition in words: FS / GS segment base address"))
+  (setq dest (x86-gsbase cpu)))
 
 (defx86 rdmsrlist "F2 0F 01 C6"
   ()
@@ -7599,22 +7600,22 @@
 (defx86 wrfsbase.r32 "F3 0F AE /2"
   ((src :rm gpr 32 :r))
   (:asm "WRFSBASE r32") (:page "WRFSBASE/WRGSBASE") (:opsize 32) (:cpuid :fsgsbase)
-  (:unread "an assignment to FS / GS segment base address"))
+  (setf (x86-fsbase cpu) src))
 
 (defx86 wrfsbase.r64 "F3 REX.W 0F AE /2"
   ((src :rm gpr 64 :r))
   (:asm "WRFSBASE r64") (:page "WRFSBASE/WRGSBASE") (:opsize 64) (:cpuid :fsgsbase)
-  (:unread "an assignment to FS / GS segment base address"))
+  (setf (x86-fsbase cpu) src))
 
 (defx86 wrgsbase.r32 "F3 0F AE /3"
   ((src :rm gpr 32 :r))
   (:asm "WRGSBASE r32") (:page "WRFSBASE/WRGSBASE") (:opsize 32) (:cpuid :fsgsbase)
-  (:unread "an assignment to FS / GS segment base address"))
+  (setf (x86-gsbase cpu) src))
 
 (defx86 wrgsbase.r64 "F3 REX.W 0F AE /3"
   ((src :rm gpr 64 :r))
   (:asm "WRGSBASE r64") (:page "WRFSBASE/WRGSBASE") (:opsize 64) (:cpuid :fsgsbase)
-  (:unread "an assignment to FS / GS segment base address"))
+  (setf (x86-gsbase cpu) src))
 
 (defx86 wrmsr "0F 30"
   ()
@@ -8080,4 +8081,4 @@
   (:asm "PREFETCHWT1 m8") (:page "PREFETCHWT1") (:opsize 32) (:cpuid :prefetchwt1)
   (:unread "a statement: PREFETCH ( mem , Level , State ) Prefetches a byte memory location pointed by ' mem ' into the cache level specified by ' Level '"))
 
-;;; 876 forms: 705 with semantics, 171 unread
+;;; 876 forms: 713 with semantics, 163 unread

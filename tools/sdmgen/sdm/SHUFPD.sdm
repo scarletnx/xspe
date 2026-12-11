@@ -11,6 +11,7 @@ IF imm8[1] = 0
     ELSE TEMP[127:64] := SRC[127:64]; FI;
 DEST[127:0] := TEMP[127:0];
 FORM vshufpd.xmm.xmm.xmm/m128.imm8
+FORM vshufpd.xmm.xmm.xmm/m128.imm8~2
 IF imm8[0] = 0
     THEN DEST[63:0] := SRC1[63:0];
     ELSE DEST[63:0] := SRC1[127:64]; FI;

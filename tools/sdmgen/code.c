@@ -32,7 +32,7 @@ typedef struct {
 } Tok;
 
 static const char* const k_keywords[] = {"IF",   "THEN", "ELSE",   "FI",   "WHILE",  "DO",    "OD",
-                                         "FOR",  "TO",   "DOWNTO", "ROF",  "ENDFOR", "CASE",  "OF",
+                                         "FOR",  "TO",   "DOWNTO", "ROF",  "ENDFOR", "ENFOR", "CASE",  "OF",
                                          "ESAC", "REPEAT", "UNTIL", "BREAK", "RETURN", NULL};
 
 static int is_al(int c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
@@ -493,12 +493,12 @@ typedef struct {
 static const Tok* epeek(E* e, size_t k) {
     static Tok eof = {T_EOF, (char*)"", 0, 0, 0, 0};
     size_t j = e->i + k;
-    while (j < e->end && e->p->t[j].kind == T_NL) ++j; /* expressions span lines */
+    while (j < e->end && (e->p->t[j].kind == T_NL || e->p->t[j].kind == T_WS)) ++j; /* expressions span lines */
     if (k) {
-        /* the k-th token, newlines skipped */
+        /* the k-th token, newlines and folded continuations skipped */
         size_t m = e->i, seen = 0;
         for (; m < e->end; ++m) {
-            if (e->p->t[m].kind == T_NL) continue;
+            if (e->p->t[m].kind == T_NL || e->p->t[m].kind == T_WS) continue;
             if (seen++ == k) return &e->p->t[m];
         }
         return &eof;
@@ -506,7 +506,7 @@ static const Tok* epeek(E* e, size_t k) {
     return j < e->end ? &e->p->t[j] : &eof;
 }
 static const Tok* etake(E* e) {
-    while (e->i < e->end && e->p->t[e->i].kind == T_NL) ++e->i;
+    while (e->i < e->end && (e->p->t[e->i].kind == T_NL || e->p->t[e->i].kind == T_WS)) ++e->i;
     if (e->i >= e->end) {
         e->bad = 1;
         return epeek(e, 0);
@@ -726,10 +726,10 @@ static unsigned expr_or_prose(P* p, size_t from, size_t to) {
     size_t k;
     int any = 0;
     for (k = from; k < to; ++k)
-        if (p->t[k].kind != T_NL) any = 1;
+        if (p->t[k].kind != T_NL && p->t[k].kind != T_WS) any = 1;
     if (!any) return node(p, X_PROSE, "", 0, 0, 0, 0);
     x = ternary(&e);
-    while (e.i < e.end && p->t[e.i].kind == T_NL) ++e.i;
+    while (e.i < e.end && (p->t[e.i].kind == T_NL || p->t[e.i].kind == T_WS)) ++e.i;
     if (!e.bad && e.i == e.end) return x;
     {
         /* the words, as text */
@@ -739,7 +739,7 @@ static unsigned expr_or_prose(P* p, size_t from, size_t to) {
         s = (char*)sd_alloc(len + 1);
         len = 0;
         for (k = from; k < to; ++k) {
-            if (p->t[k].kind == T_NL) continue;
+            if (p->t[k].kind == T_NL || p->t[k].kind == T_WS) continue;
             if (len) s[len++] = ' ';
             memcpy(s + len, p->t[k].text, strlen(p->t[k].text));
             len += strlen(p->t[k].text);
@@ -854,7 +854,7 @@ static int has_matching_endfor(const P* p) {
         } else if (!strcmp(t->text, "ELSE")) {
             if (!depth && !if_depth) return 0;
         } else if (!strcmp(t->text, "FOR")) ++depth;
-        else if (!strcmp(t->text, "ROF") || !strcmp(t->text, "ENDFOR") || !strcmp(t->text, "OD")) {
+        else if (!strcmp(t->text, "ROF") || !strcmp(t->text, "ENDFOR") || !strcmp(t->text, "ENFOR") || !strcmp(t->text, "OD")) {
             if (!depth) return 1;
             --depth;
         }
@@ -878,7 +878,7 @@ static int has_matching_fi(const P* p) {
         } else if (!strcmp(t->text, "FI")) {
             if (!depth) return 1;
             --depth;
-        } else if (!depth && (!strcmp(t->text, "ROF") || !strcmp(t->text, "ENDFOR") || !strcmp(t->text, "OD")))
+        } else if (!depth && (!strcmp(t->text, "ROF") || !strcmp(t->text, "ENDFOR") || !strcmp(t->text, "ENFOR") || !strcmp(t->text, "OD")))
             return 0;
     }
     return 0;
@@ -886,7 +886,7 @@ static int has_matching_fi(const P* p) {
 
 /* the statements under an ELSE IF chain's head: what follows THEN, then ELSE ... FI */
 static void else_part(P* p, unsigned x, unsigned col, int if_colon) {
-    static const char* const stop_ef[] = {"FI", "ELSE", "ROF", "ENDFOR", "OD", NULL};
+    static const char* const stop_ef[] = {"FI", "ELSE", "ROF", "ENDFOR", "ENFOR", "OD", NULL};
     XNode* n;
     if (at_kw(p, "FI")) {
         take(p);
@@ -981,6 +981,9 @@ static void else_part(P* p, unsigned x, unsigned col, int if_colon) {
             p->code->nodes[x].c = first ? first : node(p, X_DO, NULL, node(p, X_PROSE, "", 0, 0, 0, 0), 0, 0, 0);
             return;
         }
+        /* SDM typo in VMOVAPD (EVEX Store-Form): duplicate 'ELSE' on the next line */
+        skip_nl(p);
+        if (at_kw(p, "ELSE")) take(p);
         p->code->nodes[x].c = block_col(p, stop_ef, fi ? -1 : (int)p->else_col);
     }
     if (!p->code->nodes[x].c) p->code->nodes[x].c = node(p, X_DO, NULL, node(p, X_PROSE, "", 0, 0, 0, 0), 0, 0, 0);
@@ -995,7 +998,7 @@ static void else_part(P* p, unsigned x, unsigned col, int if_colon) {
 }
 
 static unsigned if_stmt(P* p, unsigned col) {
-    static const char* const stop_ef[] = {"ELSE", "FI", "ROF", "ENDFOR", "OD", NULL};
+    static const char* const stop_ef[] = {"ELSE", "FI", "ROF", "ENDFOR", "ENFOR", "OD", NULL};
     const Tok* t = take(p); /* IF */
     unsigned line = t->line, x, cond;
     size_t from, to;
@@ -1024,8 +1027,8 @@ static unsigned while_stmt(P* p) {
 }
 
 static unsigned for_stmt(P* p) {
-    static const char* const stop_rof[] = {"ROF", "ENDFOR", "OD", NULL};
-    static const char* const stop_rof_if[] = {"ROF", "ENDFOR", "OD", "ELSE", "FI", NULL};
+    static const char* const stop_rof[] = {"ROF", "ENDFOR", "ENFOR", "OD", NULL};
+    static const char* const stop_rof_if[] = {"ROF", "ENDFOR", "ENFOR", "OD", "ELSE", "FI", NULL};
     const Tok* ft = take(p);
     unsigned line = ft->line, col = ft->col, lo, hi, body, x;
     size_t from, to, k, kto = 0, dots = 0;
@@ -1058,7 +1061,7 @@ static unsigned for_stmt(P* p) {
     }
     has_end = has_matching_endfor(p);
     body = block_col(p, has_end ? stop_rof : stop_rof_if, (had_colon || !has_end) ? (int)col : -1);
-    if (at_kw(p, "ROF") || at_kw(p, "ENDFOR") || at_kw(p, "OD")) {
+    if (at_kw(p, "ROF") || at_kw(p, "ENDFOR") || at_kw(p, "ENFOR") || at_kw(p, "OD")) {
         take(p);
         end_stmt(p);
     }
@@ -1185,6 +1188,7 @@ static unsigned statement(P* p, const char* const* stops) {
             if (p->t[j].kind != T_NL || j == start) break;
             for (c = 0; cont[c]; ++c)
                 if (!strcmp(p->t[j - 1].text, cont[c])) go = 1;
+            if (!go && j + 1 < p->n && !strcmp(p->t[j + 1].text, ":")) go = 1;
             if (!go) break;
             p->t[j].kind = T_WS;
             j = line_end_from(p, j + 1);
@@ -1199,7 +1203,10 @@ static unsigned statement(P* p, const char* const* stops) {
             else if (!strcmp(s, ")") || !strcmp(s, "]"))
                 --depth;
             else if (depth == 0 && (!strcmp(s, ":=") ||
-                                    (!strcmp(s, "=") && k == start + 1 && j > start + 2 && p->t[start].kind == T_ID))) {
+                                    (!strcmp(s, "=") && j > k + 1 && p->t[start].kind == T_ID &&
+                                     (k == start + 1 ||
+                                      (k > start + 2 && !strcmp(p->t[start + 1].text, "[") &&
+                                       !strcmp(p->t[k - 1].text, "]")))))) {
                 unsigned d = expr_or_prose(p, start, k), v = expr_or_prose(p, k + 1, j);
                 return node(p, X_ASSIGN, NULL, d, v, 0, p->t[start].line);
             }

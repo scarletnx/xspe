@@ -23,6 +23,7 @@ TEMP[119:112] := SaturateSignedWordToUnsignedByte (SRC[111:96]);
 TEMP[127:120] := SaturateSignedWordToUnsignedByte (SRC[127:112]);
 DEST[127:0] := TEMP[127:0];
 FORM vpackuswb.xmm.xmm.xmm/m128
+FORM vpackuswb.xmm.xmm.xmm/m128~2
 DEST[7:0] := SaturateSignedWordToUnsignedByte (SRC1[15:0]);
 DEST[15:8] := SaturateSignedWordToUnsignedByte (SRC1[31:16]);
 DEST[23:16] := SaturateSignedWordToUnsignedByte (SRC1[47:32]);

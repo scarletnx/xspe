@@ -404,7 +404,21 @@
 (defx86 dppd.xmm.xmm/m128.imm8 "66 0F 3A 41 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "DPPD xmm1, xmm2/m128, imm8") (:page "DPPD") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "the function DP_Primitive"))
+  (let ((temp1 0) (temp2 0))
+    (declare (type (unsigned-byte 128) temp1))
+    (if (= (bit-at src2 4) 1)
+        (setq temp1 (dpb (x86-fp fmul :f64 ((wrap 64 dest) (wrap 64 src1))) (byte 64 0) temp1))
+        (setq temp1 (dpb 0 (byte 64 0) temp1)))
+    (if (= (bit-at src2 5) 1)
+        (setq temp1 (dpb (x86-fp fmul :f64 ((bit-field dest 64 64) (bit-field src1 64 64))) (byte 64 64) temp1))
+        (setq temp1 (dpb 0 (byte 64 64) temp1)))
+    (setq temp2 (dpb (x86-fp fadd :f64 ((wrap 64 temp1) (bit-field temp1 64 64))) (byte 64 0) temp2))
+    (if (= (bit-at src2 0) 1)
+        (setq dest (dpb temp2 (byte 64 0) dest))
+        (setq dest (dpb 0 (byte 64 0) dest)))
+    (if (= (bit-at src2 1) 1)
+        (setq dest (dpb temp2 (byte 64 64) dest))
+        (setq dest (dpb 0 (byte 64 64) dest)))))
 
 (defx86 dpps.xmm.xmm/m128.imm8 "66 0F 3A 40 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -457,7 +471,22 @@
 (defx86 gf2p8mulb.xmm.xmm/m128 "66 0F38 CF /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "GF2P8MULB xmm1, xmm2/m128") (:page "GF2P8MULB") (:vlen 128) (:cpuid :gfni)
-  (:unread "the name SRCDEST"))
+  (setq dest (dpb (x86-gf2p8-mul (wrap 8 dest) (wrap 8 src)) (byte 8 0) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 8 8) (bit-field src 8 8)) (byte 8 8) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 16 8) (bit-field src 16 8)) (byte 8 16) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 24 8) (bit-field src 24 8)) (byte 8 24) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 32 8) (bit-field src 32 8)) (byte 8 32) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 40 8) (bit-field src 40 8)) (byte 8 40) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 48 8) (bit-field src 48 8)) (byte 8 48) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 56 8) (bit-field src 56 8)) (byte 8 56) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 64 8) (bit-field src 64 8)) (byte 8 64) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 72 8) (bit-field src 72 8)) (byte 8 72) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 80 8) (bit-field src 80 8)) (byte 8 80) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 88 8) (bit-field src 88 8)) (byte 8 88) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 96 8) (bit-field src 96 8)) (byte 8 96) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 104 8) (bit-field src 104 8)) (byte 8 104) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 112 8) (bit-field src 112 8)) (byte 8 112) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field dest 120 8) (bit-field src 120 8)) (byte 8 120) dest)))
 
 (defx86 haddpd.xmm.xmm/m128 "66 0F 7C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -633,23 +662,23 @@
   (setq dest (dpb (wrap 64 src) (byte 64 0) dest)))
 
 (defx86 movdqa.xmm.xmm/m128 "66 0F 6F /r"
-  ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
-  (:asm "MOVDQA xmm1, xmm2/m128") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :sse2)
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "MOVDQA xmm1, xmm2/m128") (:page "MOVDQA,VMOVDQA32/64") (:vlen 128) (:cpuid :sse2)
   (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movdqa.xmm/m128.xmm "66 0F 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "MOVDQA xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :sse2)
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "MOVDQA xmm2/m128, xmm1") (:page "MOVDQA,VMOVDQA32/64") (:vlen 128) (:cpuid :sse2)
   (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movdqu.xmm.xmm/m128 "F3 0F 6F /r"
-  ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
-  (:asm "MOVDQU xmm1, xmm2/m128") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :sse2)
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "MOVDQU xmm1, xmm2/m128") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :sse2)
   (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movdqu.xmm/m128.xmm "F3 0F 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "MOVDQU xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :sse2)
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "MOVDQU xmm2/m128, xmm1") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :sse2)
   (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movhlps.xmm.xmm "NP 0F 12 /r"
@@ -1456,17 +1485,17 @@
 (defx86 phaddsw.xmm.xmm/m128 "66 0F 38 03 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PHADDSW xmm1, xmm2/m128") (:page "PHADDSW") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement '=' (an assignment?)"))
+  (:unread "the name xmm1"))
 
 (defx86 phaddw.xmm.xmm/m128 "66 0F 38 01 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PHADDW xmm1, xmm2/m128") (:page "PHADDW/PHADDD") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement '=' (an assignment?)"))
+  (:unread "the name xmm1"))
 
 (defx86 phaddd.xmm.xmm/m128 "66 0F 38 02 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PHADDD xmm1, xmm2/m128") (:page "PHADDW/PHADDD") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement '=' (an assignment?)"))
+  (:unread "the name xmm1"))
 
 (defx86 phminposuw.xmm.xmm/m128 "66 0F 38 41 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
@@ -1502,17 +1531,17 @@
 (defx86 phsubsw.xmm.xmm/m128 "66 0F 38 07 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PHSUBSW xmm1, xmm2/m128") (:page "PHSUBSW") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement '=' (an assignment?)"))
+  (:unread "the name xmm1"))
 
 (defx86 phsubw.xmm.xmm/m128 "66 0F 38 05 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PHSUBW xmm1, xmm2/m128") (:page "PHSUBW/PHSUBD") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement '=' (an assignment?)"))
+  (:unread "the name xmm1"))
 
 (defx86 phsubd.xmm.xmm/m128 "66 0F 38 06 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PHSUBD xmm1, xmm2/m128") (:page "PHSUBW/PHSUBD") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement '=' (an assignment?)"))
+  (:unread "the name xmm1"))
 
 (defx86 pinsrb.xmm.r32/m8.imm8 "66 0F 3A 20 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm gpr 32 :r :mem 8) (src2 :imm imm 8 :r))
@@ -1901,7 +1930,7 @@
 (defx86 pmulhrsw.xmm.xmm/m128 "66 0F 38 0B /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PMULHRSW xmm1, xmm2/m128") (:page "PMULHRSW") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement '=' (an assignment?)"))
+  (:unread "the function INT32"))
 
 (defx86 pmulhuw.xmm.xmm/m128 "66 0F E4 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -2163,17 +2192,42 @@
 (defx86 psignb.xmm.xmm/m128 "66 0F 38 08 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSIGNB xmm1, xmm2/m128") (:page "PSIGNB/PSIGNW/PSIGND") (:vlen 128) (:cpuid :ssse3)
-  (:unread "the name srcdest"))
+  (setq dest (dpb (if (< (sext 8 (wrap 8 src)) 0) (wrap 8 (- 0 (wrap 8 dest))) (if (= (wrap 8 src) 0) 0 (wrap 8 dest))) (byte 8 0) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 8 8)) 0) (wrap 8 (- 0 (bit-field dest 8 8))) (if (= (bit-field src 8 8) 0) 0 (bit-field dest 8 8))) (byte 8 8) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 16 8)) 0) (wrap 8 (- 0 (bit-field dest 16 8))) (if (= (bit-field src 16 8) 0) 0 (bit-field dest 16 8))) (byte 8 16) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 24 8)) 0) (wrap 8 (- 0 (bit-field dest 24 8))) (if (= (bit-field src 24 8) 0) 0 (bit-field dest 24 8))) (byte 8 24) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 32 8)) 0) (wrap 8 (- 0 (bit-field dest 32 8))) (if (= (bit-field src 32 8) 0) 0 (bit-field dest 32 8))) (byte 8 32) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 40 8)) 0) (wrap 8 (- 0 (bit-field dest 40 8))) (if (= (bit-field src 40 8) 0) 0 (bit-field dest 40 8))) (byte 8 40) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 48 8)) 0) (wrap 8 (- 0 (bit-field dest 48 8))) (if (= (bit-field src 48 8) 0) 0 (bit-field dest 48 8))) (byte 8 48) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 56 8)) 0) (wrap 8 (- 0 (bit-field dest 56 8))) (if (= (bit-field src 56 8) 0) 0 (bit-field dest 56 8))) (byte 8 56) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 64 8)) 0) (wrap 8 (- 0 (bit-field dest 64 8))) (if (= (bit-field src 64 8) 0) 0 (bit-field dest 64 8))) (byte 8 64) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 72 8)) 0) (wrap 8 (- 0 (bit-field dest 72 8))) (if (= (bit-field src 72 8) 0) 0 (bit-field dest 72 8))) (byte 8 72) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 80 8)) 0) (wrap 8 (- 0 (bit-field dest 80 8))) (if (= (bit-field src 80 8) 0) 0 (bit-field dest 80 8))) (byte 8 80) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 88 8)) 0) (wrap 8 (- 0 (bit-field dest 88 8))) (if (= (bit-field src 88 8) 0) 0 (bit-field dest 88 8))) (byte 8 88) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 96 8)) 0) (wrap 8 (- 0 (bit-field dest 96 8))) (if (= (bit-field src 96 8) 0) 0 (bit-field dest 96 8))) (byte 8 96) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 104 8)) 0) (wrap 8 (- 0 (bit-field dest 104 8))) (if (= (bit-field src 104 8) 0) 0 (bit-field dest 104 8))) (byte 8 104) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 112 8)) 0) (wrap 8 (- 0 (bit-field dest 112 8))) (if (= (bit-field src 112 8) 0) 0 (bit-field dest 112 8))) (byte 8 112) dest))
+  (setq dest (dpb (if (< (sext 8 (bit-field src 120 8)) 0) (wrap 8 (- 0 (bit-field dest 120 8))) (if (= (bit-field src 120 8) 0) 0 (bit-field dest 120 8))) (byte 8 120) dest)))
 
 (defx86 psignw.xmm.xmm/m128 "66 0F 38 09 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSIGNW xmm1, xmm2/m128") (:page "PSIGNB/PSIGNW/PSIGND") (:vlen 128) (:cpuid :ssse3)
-  (:unread "the name srcdest"))
+  (setq dest (dpb (if (< (sext 16 (wrap 16 src)) 0) (wrap 16 (- 0 (wrap 16 dest))) (if (= (wrap 16 src) 0) 0 (wrap 16 dest))) (byte 16 0) dest))
+  (setq dest (dpb (if (< (sext 16 (bit-field src 16 16)) 0) (wrap 16 (- 0 (bit-field dest 16 16))) (if (= (bit-field src 16 16) 0) 0 (bit-field dest 16 16))) (byte 16 16) dest))
+  (setq dest (dpb (if (< (sext 16 (bit-field src 32 16)) 0) (wrap 16 (- 0 (bit-field dest 32 16))) (if (= (bit-field src 32 16) 0) 0 (bit-field dest 32 16))) (byte 16 32) dest))
+  (setq dest (dpb (if (< (sext 16 (bit-field src 48 16)) 0) (wrap 16 (- 0 (bit-field dest 48 16))) (if (= (bit-field src 48 16) 0) 0 (bit-field dest 48 16))) (byte 16 48) dest))
+  (setq dest (dpb (if (< (sext 16 (bit-field src 64 16)) 0) (wrap 16 (- 0 (bit-field dest 64 16))) (if (= (bit-field src 64 16) 0) 0 (bit-field dest 64 16))) (byte 16 64) dest))
+  (setq dest (dpb (if (< (sext 16 (bit-field src 80 16)) 0) (wrap 16 (- 0 (bit-field dest 80 16))) (if (= (bit-field src 80 16) 0) 0 (bit-field dest 80 16))) (byte 16 80) dest))
+  (setq dest (dpb (if (< (sext 16 (bit-field src 96 16)) 0) (wrap 16 (- 0 (bit-field dest 96 16))) (if (= (bit-field src 96 16) 0) 0 (bit-field dest 96 16))) (byte 16 96) dest))
+  (setq dest (dpb (if (< (sext 16 (bit-field src 112 16)) 0) (wrap 16 (- 0 (bit-field dest 112 16))) (if (= (bit-field src 112 16) 0) 0 (bit-field dest 112 16))) (byte 16 112) dest)))
 
 (defx86 psignd.xmm.xmm/m128 "66 0F 38 0A /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSIGND xmm1, xmm2/m128") (:page "PSIGNB/PSIGNW/PSIGND") (:vlen 128) (:cpuid :ssse3)
-  (:unread "the name srcdest"))
+  (setq dest (dpb (if (< (sext 32 (wrap 32 src)) 0) (wrap 32 (- 0 (wrap 32 dest))) (if (= (wrap 32 src) 0) 0 (wrap 32 dest))) (byte 32 0) dest))
+  (setq dest (dpb (if (< (sext 32 (bit-field src 32 32)) 0) (wrap 32 (- 0 (bit-field dest 32 32))) (if (= (bit-field src 32 32) 0) 0 (bit-field dest 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (if (< (sext 32 (bit-field src 64 32)) 0) (wrap 32 (- 0 (bit-field dest 64 32))) (if (= (bit-field src 64 32) 0) 0 (bit-field dest 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (if (< (sext 32 (bit-field src 96 32)) 0) (wrap 32 (- 0 (bit-field dest 96 32))) (if (= (bit-field src 96 32) 0) 0 (bit-field dest 96 32))) (byte 32 96) dest)))
 
 (defx86 pslldq.xmm.imm8 "66 0F 73 /7 ib"
   ((dest :rm vec 128 :rw) (src :imm imm 8 :r))
@@ -2869,4 +2923,4 @@
   (:asm "XORPS xmm1, xmm2/m128") (:page "XORPS") (:vlen 128) (:cpuid :sse)
   (setq dest (vmap 32 (lambda (a b) (logxor a b)) dest src)))
 
-;;; 281 forms: 259 with semantics, 22 unread
+;;; 281 forms: 264 with semantics, 17 unread

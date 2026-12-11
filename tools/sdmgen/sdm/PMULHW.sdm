@@ -12,6 +12,7 @@ FOR i := 0 TO 7
     DEST[i*16+15:i*16] := TEMP[31:16];
 ROF
 FORM vpmulhw.xmm.xmm.xmm/m128
+FORM vpmulhw.xmm.xmm.xmm/m128~2
 FOR i := 0 TO 7
     TEMP[31:0] := SRC1[i*16+15:i*16] * SRC2[i*16+15:i*16];
     DEST[i*16+15:i*16] := TEMP[31:16];

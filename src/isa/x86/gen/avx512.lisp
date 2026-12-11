@@ -12,12 +12,16 @@
 (defx86 vaddpd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 58 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VADDPD xmm1, xmm2, xmm3/m128") (:page "ADDPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp fadd :f64 ((wrap 64 src1) (wrap 64 src2))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp fadd :f64 ((bit-field src1 64 64) (bit-field src2 64 64))) (byte 64 64) dest)))
 
 (defx86 vaddps.xmm.xmm.xmm/m128~2 "EVEX.128.0F.W0 58 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VADDPS xmm1, xmm2, xmm3/m128") (:page "ADDPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp fadd :f32 ((wrap 32 src1) (wrap 32 src2))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((bit-field src1 32 32) (bit-field src2 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((bit-field src1 64 32) (bit-field src2 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((bit-field src1 96 32) (bit-field src2 96 32))) (byte 32 96) dest)))
 
 (defx86 vaddsd.xmm.xmm.xmm.rn-sae "EVEX.LLIG.F2.0F.W1 58 /r {rn-sae}"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r))
@@ -144,23 +148,29 @@
 (defx86 vcvtdq2pd.xmm.xmm/m64~2 "EVEX.128.F3.0F.W0 E6 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VCVTDQ2PD xmm1, xmm2/m64") (:page "CVTDQ2PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 32 (wrap 32 src)))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 32 (bit-field src 32 32)))) (byte 64 64) dest)))
 
 (defx86 vcvtpd2ps.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 5A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTPD2PS xmm1, xmm2/m128") (:page "CVTPD2PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-cvt :f32 :f64 ((wrap 64 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-cvt :f32 :f64 ((bit-field src 64 64))) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vcvtps2dq.xmm.xmm/m128~2 "EVEX.128.66.0F.W0 5B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTPS2DQ xmm1, xmm2/m128") (:page "CVTPS2DQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: 
- Convert_Single_Precision_Floating_Point_To_Integer ( SRC [ i + 31 : i ]"))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed ((wrap 32 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed ((bit-field src 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed ((bit-field src 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed ((bit-field src 96 32))) (byte 32 96) dest)))
 
 (defx86 vcvtps2pd.xmm.xmm/m64~2 "EVEX.128.0F.W0 5A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VCVTPS2PD xmm1, xmm2/m64") (:page "CVTPS2PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-cvt :f64 :f32 ((wrap 32 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-cvt :f64 :f32 ((bit-field src 32 32))) (byte 64 64) dest)))
 
 (defx86 vcvtsd2si.r32.xmm.rn-sae "EVEX.LLIG.F2.0F.W0 2D /r {rn-sae}"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r))
@@ -341,12 +351,17 @@
 (defx86 vcvttpd2dq.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 E6 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTTPD2DQ xmm1, xmm2/m128") (:page "CVTTPD2DQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f64 32 :signed :truncate ((wrap 64 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f64 32 :signed :truncate ((bit-field src 64 64))) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vcvttps2dq.xmm.xmm/m128~2 "EVEX.128.F3.0F.W0 5B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTTPS2DQ xmm1, xmm2/m128") (:page "CVTTPS2DQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed :truncate ((wrap 32 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed :truncate ((bit-field src 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed :truncate ((bit-field src 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed :truncate ((bit-field src 96 32))) (byte 32 96) dest)))
 
 (defx86 vdivpd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 5E /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -418,7 +433,22 @@
 (defx86 vgf2p8mulb.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 CF /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VGF2P8MULB xmm1, xmm2, xmm3/m128") (:page "GF2P8MULB") (:vlen 128) (:cpuid :avx512vl :gfni)
-  (:unread "the function gf2p8mul_byte"))
+  (setq dest (dpb (x86-gf2p8-mul (wrap 8 src1) (wrap 8 src2)) (byte 8 0) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 8 8) (bit-field src2 8 8)) (byte 8 8) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 16 8) (bit-field src2 16 8)) (byte 8 16) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 24 8) (bit-field src2 24 8)) (byte 8 24) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 32 8) (bit-field src2 32 8)) (byte 8 32) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 40 8) (bit-field src2 40 8)) (byte 8 40) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 48 8) (bit-field src2 48 8)) (byte 8 48) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 56 8) (bit-field src2 56 8)) (byte 8 56) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 64 8) (bit-field src2 64 8)) (byte 8 64) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 72 8) (bit-field src2 72 8)) (byte 8 72) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 80 8) (bit-field src2 80 8)) (byte 8 80) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 88 8) (bit-field src2 88 8)) (byte 8 88) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 96 8) (bit-field src2 96 8)) (byte 8 96) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 104 8) (bit-field src2 104 8)) (byte 8 104) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 112 8) (bit-field src2 112 8)) (byte 8 112) dest))
+  (setq dest (dpb (x86-gf2p8-mul (bit-field src1 120 8) (bit-field src2 120 8)) (byte 8 120) dest)))
 
 (defx86 vinsertps.xmm.xmm.xmm/m32.imm8~2 "EVEX.128.66.0F3A.W0 21 /r ib"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 32) (src3 :imm imm 8 :r))
@@ -504,7 +534,8 @@
 (defx86 vmovapd.xmm/m128.xmm~2 "EVEX.128.66.0F.W1 29 /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VMOVAPD xmm2/m128, xmm1") (:page "MOVAPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a statement: * DEST [ i + 63 : i ] remains unchanged *"))
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src 64 64) (byte 64 64) dest)))
 
 (defx86 vmovaps.xmm.xmm/m128~2 "EVEX.128.0F.W0 28 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
@@ -517,8 +548,10 @@
 (defx86 vmovaps.xmm/m128.xmm~2 "EVEX.128.0F.W0 29 /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VMOVAPS xmm2/m128, xmm1") (:page "MOVAPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: 
- SRC [ i + 31 : i ]"))
+  (setq dest (dpb (wrap 32 src) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src 96 32) (byte 32 96) dest)))
 
 (defx86 vmovddup.xmm.xmm/m64~2 "EVEX.128.F2.0F.W1 12 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
@@ -531,59 +564,124 @@
     (setq dest (dpb (bit-field tmp-src 64 64) (byte 64 64) dest))))
 
 (defx86 vmovdqa32.xmm.xmm/m128 "EVEX.128.66.0F.W0 6F /r"
-  ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
-  (:asm "VMOVDQA32 xmm1, xmm2/m128") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "VMOVDQA32 xmm1, xmm2/m128") (:page "MOVDQA,VMOVDQA32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 32 src) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src 96 32) (byte 32 96) dest)))
 
 (defx86 vmovdqa32.xmm/m128.xmm "EVEX.128.66.0F.W0 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "VMOVDQA32 xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "VMOVDQA32 xmm2/m128, xmm1") (:page "MOVDQA,VMOVDQA32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 32 src) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src 96 32) (byte 32 96) dest)))
 
 (defx86 vmovdqa64.xmm.xmm/m128 "EVEX.128.66.0F.W1 6F /r"
-  ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
-  (:asm "VMOVDQA64 xmm1, xmm2/m128") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "VMOVDQA64 xmm1, xmm2/m128") (:page "MOVDQA,VMOVDQA32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src 64 64) (byte 64 64) dest)))
 
 (defx86 vmovdqa64.xmm/m128.xmm "EVEX.128.66.0F.W1 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "VMOVDQA64 xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "VMOVDQA64 xmm2/m128, xmm1") (:page "MOVDQA,VMOVDQA32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src 64 64) (byte 64 64) dest)))
 
 (defx86 vmovdqu8.xmm.xmm/m128 "EVEX.128.F2.0F.W0 6F /r"
-  ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
-  (:asm "VMOVDQU8 xmm1, xmm2/m128") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "VMOVDQU8 xmm1, xmm2/m128") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512bw)
+  (setq dest (dpb (wrap 8 src) (byte 8 0) dest))
+  (setq dest (dpb (bit-field src 8 8) (byte 8 8) dest))
+  (setq dest (dpb (bit-field src 16 8) (byte 8 16) dest))
+  (setq dest (dpb (bit-field src 24 8) (byte 8 24) dest))
+  (setq dest (dpb (bit-field src 32 8) (byte 8 32) dest))
+  (setq dest (dpb (bit-field src 40 8) (byte 8 40) dest))
+  (setq dest (dpb (bit-field src 48 8) (byte 8 48) dest))
+  (setq dest (dpb (bit-field src 56 8) (byte 8 56) dest))
+  (setq dest (dpb (bit-field src 64 8) (byte 8 64) dest))
+  (setq dest (dpb (bit-field src 72 8) (byte 8 72) dest))
+  (setq dest (dpb (bit-field src 80 8) (byte 8 80) dest))
+  (setq dest (dpb (bit-field src 88 8) (byte 8 88) dest))
+  (setq dest (dpb (bit-field src 96 8) (byte 8 96) dest))
+  (setq dest (dpb (bit-field src 104 8) (byte 8 104) dest))
+  (setq dest (dpb (bit-field src 112 8) (byte 8 112) dest))
+  (setq dest (dpb (bit-field src 120 8) (byte 8 120) dest)))
 
 (defx86 vmovdqu8.xmm/m128.xmm "EVEX.128.F2.0F.W0 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "VMOVDQU8 xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "VMOVDQU8 xmm2/m128, xmm1") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512bw)
+  (setq dest (dpb (wrap 8 src) (byte 8 0) dest))
+  (setq dest (dpb (bit-field src 8 8) (byte 8 8) dest))
+  (setq dest (dpb (bit-field src 16 8) (byte 8 16) dest))
+  (setq dest (dpb (bit-field src 24 8) (byte 8 24) dest))
+  (setq dest (dpb (bit-field src 32 8) (byte 8 32) dest))
+  (setq dest (dpb (bit-field src 40 8) (byte 8 40) dest))
+  (setq dest (dpb (bit-field src 48 8) (byte 8 48) dest))
+  (setq dest (dpb (bit-field src 56 8) (byte 8 56) dest))
+  (setq dest (dpb (bit-field src 64 8) (byte 8 64) dest))
+  (setq dest (dpb (bit-field src 72 8) (byte 8 72) dest))
+  (setq dest (dpb (bit-field src 80 8) (byte 8 80) dest))
+  (setq dest (dpb (bit-field src 88 8) (byte 8 88) dest))
+  (setq dest (dpb (bit-field src 96 8) (byte 8 96) dest))
+  (setq dest (dpb (bit-field src 104 8) (byte 8 104) dest))
+  (setq dest (dpb (bit-field src 112 8) (byte 8 112) dest))
+  (setq dest (dpb (bit-field src 120 8) (byte 8 120) dest)))
 
 (defx86 vmovdqu16.xmm.xmm/m128 "EVEX.128.F2.0F.W1 6F /r"
-  ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
-  (:asm "VMOVDQU16 xmm1, xmm2/m128") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "VMOVDQU16 xmm1, xmm2/m128") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512bw)
+  (setq dest (dpb (wrap 16 src) (byte 16 0) dest))
+  (setq dest (dpb (bit-field src 16 16) (byte 16 16) dest))
+  (setq dest (dpb (bit-field src 32 16) (byte 16 32) dest))
+  (setq dest (dpb (bit-field src 48 16) (byte 16 48) dest))
+  (setq dest (dpb (bit-field src 64 16) (byte 16 64) dest))
+  (setq dest (dpb (bit-field src 80 16) (byte 16 80) dest))
+  (setq dest (dpb (bit-field src 96 16) (byte 16 96) dest))
+  (setq dest (dpb (bit-field src 112 16) (byte 16 112) dest)))
 
 (defx86 vmovdqu16.xmm/m128.xmm "EVEX.128.F2.0F.W1 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "VMOVDQU16 xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "VMOVDQU16 xmm2/m128, xmm1") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512bw)
+  (setq dest (dpb (wrap 16 src) (byte 16 0) dest))
+  (setq dest (dpb (bit-field src 16 16) (byte 16 16) dest))
+  (setq dest (dpb (bit-field src 32 16) (byte 16 32) dest))
+  (setq dest (dpb (bit-field src 48 16) (byte 16 48) dest))
+  (setq dest (dpb (bit-field src 64 16) (byte 16 64) dest))
+  (setq dest (dpb (bit-field src 80 16) (byte 16 80) dest))
+  (setq dest (dpb (bit-field src 96 16) (byte 16 96) dest))
+  (setq dest (dpb (bit-field src 112 16) (byte 16 112) dest)))
+
+(defx86 vmovdqu32.xmm.xmm/m128 "EVEX.128.F3.0F.W0 6F /r"
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "VMOVDQU32 xmm1, xmm2/mm128") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 32 src) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src 96 32) (byte 32 96) dest)))
 
 (defx86 vmovdqu32.xmm/m128.xmm "EVEX.128.F3.0F.W0 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "VMOVDQU32 xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "VMOVDQU32 xmm2/m128, xmm1") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 32 src) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src 96 32) (byte 32 96) dest)))
 
 (defx86 vmovdqu64.xmm.xmm/m128 "EVEX.128.F3.0F.W1 6F /r"
-  ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
-  (:asm "VMOVDQU64 xmm1, xmm2/m128") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
+  (:asm "VMOVDQU64 xmm1, xmm2/m128") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src 64 64) (byte 64 64) dest)))
 
 (defx86 vmovdqu64.xmm/m128.xmm "EVEX.128.F3.0F.W1 7F /r"
-  ((dest :rm vec 128 :rw :mem 128) (src :reg vec 128 :r))
-  (:asm "VMOVDQU64 xmm2/m128, xmm1") (:page "MOVDQ2Q") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
+  (:asm "VMOVDQU64 xmm2/m128, xmm1") (:page "MOVDQU,VMOVDQU8/16/32/64") (:vlen 128) (:cpuid :avx512vl :avx512f)
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src 64 64) (byte 64 64) dest)))
 
 (defx86 vmovhlps.xmm.xmm.xmm~2 "EVEX.128.0F.W0 12 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r))
@@ -644,7 +742,7 @@
 (defx86 vmovntdq.m128.xmm~2 "EVEX.128.66.0F.W0 E7 /r"
   ((dest :rm mem 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VMOVNTDQ m128, xmm1") (:page "MOVNTDQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a statement: 1 . ModRM . MOD != 011B"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 vmovntdqa.xmm.m128~2 "EVEX.128.66.0F38.W0 2A /r"
   ((dest :reg vec 128 :w) (src :rm mem 128 :r :mem 128))
@@ -654,22 +752,24 @@
 (defx86 vmovntpd.m128.xmm~2 "EVEX.128.66.0F.W1 2B /r"
   ((dest :rm mem 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VMOVNTPD m128, xmm1") (:page "MOVNTPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a statement: 1 . ModRM . MOD != 011B"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 vmovntps.m128.xmm~2 "EVEX.128.0F.W0 2B /r"
   ((dest :rm mem 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VMOVNTPS m128, xmm1") (:page "MOVNTPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a statement: 1 . ModRM . MOD != 011B"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 vmovq.xmm.xmm/m64~2 "EVEX.128.F3.0F.W1 7E /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VMOVQ xmm1, xmm2/m64") (:page "MOVQ") (:vlen 128) (:cpuid :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vmovq.xmm/m64.xmm~2 "EVEX.128.66.0F.W1 D6 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VMOVQ xmm1/m64, xmm2") (:page "MOVQ") (:vlen 128) (:cpuid :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vmovshdup.xmm.xmm/m128~2 "EVEX.128.F3.0F.W0 16 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
@@ -806,22 +906,22 @@
 (defx86 vpabsb.xmm.xmm/m128~2 "EVEX.128.66.0F38.WIG 1C /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VPABSB xmm1, xmm2/m128") (:page "PABSB/PABSW/PABSD/PABSQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (vmap 8 (lambda (a) (abs (sext 8 a))) src)))
 
 (defx86 vpabsw.xmm.xmm/m128~2 "EVEX.128.66.0F38.WIG 1D /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VPABSW xmm1, xmm2/m128") (:page "PABSB/PABSW/PABSD/PABSQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (vmap 16 (lambda (a) (abs (sext 16 a))) src)))
 
 (defx86 vpabsd.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 1E /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VPABSD xmm1, xmm2/m128") (:page "PABSB/PABSW/PABSD/PABSQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (vmap 32 (lambda (a) (abs (sext 32 a))) src)))
 
 (defx86 vpabsq.xmm.xmm/m128 "EVEX.128.66.0F38.W1 1F /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VPABSQ xmm1, xmm2/m128") (:page "PABSB/PABSW/PABSD/PABSQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (vmap 64 (lambda (a) (abs (sext 64 a))) src)))
 
 (defx86 vpacksswb.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG 63 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -890,12 +990,34 @@
 (defx86 vpackusdw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 2B /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPACKUSDW xmm1, xmm2, xmm3/m128") (:page "PACKUSDW") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (wrap 32 src1))) (byte 16 0) dest))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (bit-field src1 32 32))) (byte 16 16) dest))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (bit-field src1 64 32))) (byte 16 32) dest))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (bit-field src1 96 32))) (byte 16 48) dest))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (wrap 32 src2))) (byte 16 64) dest))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (bit-field src2 32 32))) (byte 16 80) dest))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (bit-field src2 64 32))) (byte 16 96) dest))
+  (setq dest (dpb (saturate 0 65535 (sext 32 (bit-field src2 96 32))) (byte 16 112) dest)))
 
 (defx86 vpackuswb.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG 67 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPACKUSWB xmm1, xmm2, xmm3/m128") (:page "PACKUSWB") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (saturate 0 255 (sext 16 (wrap 16 src1))) (byte 8 0) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src1 16 16))) (byte 8 8) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src1 32 16))) (byte 8 16) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src1 48 16))) (byte 8 24) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src1 64 16))) (byte 8 32) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src1 80 16))) (byte 8 40) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src1 96 16))) (byte 8 48) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src1 112 16))) (byte 8 56) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (wrap 16 src2))) (byte 8 64) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src2 16 16))) (byte 8 72) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src2 32 16))) (byte 8 80) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src2 48 16))) (byte 8 88) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src2 64 16))) (byte 8 96) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src2 80 16))) (byte 8 104) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src2 96 16))) (byte 8 112) dest))
+  (setq dest (dpb (saturate 0 255 (sext 16 (bit-field src2 112 16))) (byte 8 120) dest)))
 
 (defx86 vpaddb.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG FC /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -1569,62 +1691,130 @@
 (defx86 vpmovsxbw.xmm.xmm/m64~2 "EVEX.128.66.0F38.WIG 20 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VPMOVSXBW xmm1, xmm2/m64") (:page "PMOVSX") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (sext 8 (wrap 8 src)) (byte 16 0) temp))
+    (setq temp (dpb (sext 8 (bit-field src 8 8)) (byte 16 16) temp))
+    (setq temp (dpb (sext 8 (bit-field src 16 8)) (byte 16 32) temp))
+    (setq temp (dpb (sext 8 (bit-field src 24 8)) (byte 16 48) temp))
+    (setq temp (dpb (sext 8 (bit-field src 32 8)) (byte 16 64) temp))
+    (setq temp (dpb (sext 8 (bit-field src 40 8)) (byte 16 80) temp))
+    (setq temp (dpb (sext 8 (bit-field src 48 8)) (byte 16 96) temp))
+    (setq temp (dpb (sext 8 (bit-field src 56 8)) (byte 16 112) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovsxbd.xmm.xmm/m32~2 "EVEX.128.66.0F38.WIG 21 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "VPMOVSXBD xmm1, xmm2/m32") (:page "PMOVSX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (sext 8 (wrap 8 src)) (byte 32 0) temp))
+    (setq temp (dpb (sext 8 (bit-field src 8 8)) (byte 32 32) temp))
+    (setq temp (dpb (sext 8 (bit-field src 16 8)) (byte 32 64) temp))
+    (setq temp (dpb (sext 8 (bit-field src 24 8)) (byte 32 96) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovsxbq.xmm.xmm/m16~2 "EVEX.128.66.0F38.WIG 22 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 16))
   (:asm "VPMOVSXBQ xmm1, xmm2/m16") (:page "PMOVSX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (sext 8 (wrap 8 src)) (byte 64 0) temp))
+    (setq temp (dpb (sext 8 (bit-field src 8 8)) (byte 64 64) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovsxwd.xmm.xmm/m64~2 "EVEX.128.66.0F38.WIG 23 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VPMOVSXWD xmm1, xmm2/m64") (:page "PMOVSX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (sext 16 (wrap 16 src)) (byte 32 0) temp))
+    (setq temp (dpb (sext 16 (bit-field src 16 16)) (byte 32 32) temp))
+    (setq temp (dpb (sext 16 (bit-field src 32 16)) (byte 32 64) temp))
+    (setq temp (dpb (sext 16 (bit-field src 48 16)) (byte 32 96) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovsxwq.xmm.xmm/m32~2 "EVEX.128.66.0F38.WIG 24 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "VPMOVSXWQ xmm1, xmm2/m32") (:page "PMOVSX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (sext 16 (wrap 16 src)) (byte 64 0) temp))
+    (setq temp (dpb (sext 16 (bit-field src 16 16)) (byte 64 64) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovsxdq.xmm.xmm/m64~2 "EVEX.128.66.0F38.W0 25 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VPMOVSXDQ xmm1, xmm2/m64") (:page "PMOVSX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (sext 32 (wrap 32 src)) (byte 64 0) temp))
+    (setq temp (dpb (sext 32 (bit-field src 32 32)) (byte 64 64) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovzxbw.xmm.xmm/m64~2 "EVEX.128.66.0F38.WIG 30 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VPMOVZXBW xmm1, xmm2/m64") (:page "PMOVZX") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (wrap 8 src) (byte 16 0) temp))
+    (setq temp (dpb (bit-field src 8 8) (byte 16 16) temp))
+    (setq temp (dpb (bit-field src 16 8) (byte 16 32) temp))
+    (setq temp (dpb (bit-field src 24 8) (byte 16 48) temp))
+    (setq temp (dpb (bit-field src 32 8) (byte 16 64) temp))
+    (setq temp (dpb (bit-field src 40 8) (byte 16 80) temp))
+    (setq temp (dpb (bit-field src 48 8) (byte 16 96) temp))
+    (setq temp (dpb (bit-field src 56 8) (byte 16 112) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovzxbd.xmm.xmm/m32~2 "EVEX.128.66.0F38.WIG 31 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "VPMOVZXBD xmm1, xmm2/m32") (:page "PMOVZX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (wrap 8 src) (byte 32 0) temp))
+    (setq temp (dpb (bit-field src 8 8) (byte 32 32) temp))
+    (setq temp (dpb (bit-field src 16 8) (byte 32 64) temp))
+    (setq temp (dpb (bit-field src 24 8) (byte 32 96) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovzxbq.xmm.xmm/m16~2 "EVEX.128.66.0F38.WIG 32 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 16))
   (:asm "VPMOVZXBQ xmm1, xmm2/m16") (:page "PMOVZX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (wrap 8 src) (byte 64 0) temp))
+    (setq temp (dpb (bit-field src 8 8) (byte 64 64) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovzxwd.xmm.xmm/m64~2 "EVEX.128.66.0F38.WIG 33 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VPMOVZXWD xmm1, xmm2/m64") (:page "PMOVZX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (wrap 16 src) (byte 32 0) temp))
+    (setq temp (dpb (bit-field src 16 16) (byte 32 32) temp))
+    (setq temp (dpb (bit-field src 32 16) (byte 32 64) temp))
+    (setq temp (dpb (bit-field src 48 16) (byte 32 96) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovzxwq.xmm.xmm/m32~2 "EVEX.128.66.0F38.WIG 34 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "VPMOVZXWQ xmm1, xmm2/m32") (:page "PMOVZX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (wrap 16 src) (byte 64 0) temp))
+    (setq temp (dpb (bit-field src 16 16) (byte 64 64) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmovzxdq.xmm.xmm/m64~2 "EVEX.128.66.0F38.W0 35 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VPMOVZXDQ xmm1, xmm2/m64") (:page "PMOVZX") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq temp (dpb (wrap 32 src) (byte 64 0) temp))
+    (setq temp (dpb (bit-field src 32 32) (byte 64 64) temp))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpmuldq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 28 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -1640,12 +1830,44 @@
 (defx86 vpmulhuw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG E4 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPMULHUW xmm1, xmm2, xmm3/m128") (:page "PMULHUW") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (dpb (* (wrap 16 src1) (wrap 16 src2)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 0) dest))
+    (setq temp (dpb (* (bit-field src1 16 16) (bit-field src2 16 16)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 16) dest))
+    (setq temp (dpb (* (bit-field src1 32 16) (bit-field src2 32 16)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 32) dest))
+    (setq temp (dpb (* (bit-field src1 48 16) (bit-field src2 48 16)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 48) dest))
+    (setq temp (dpb (* (bit-field src1 64 16) (bit-field src2 64 16)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 64) dest))
+    (setq temp (dpb (* (bit-field src1 80 16) (bit-field src2 80 16)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 80) dest))
+    (setq temp (dpb (* (bit-field src1 96 16) (bit-field src2 96 16)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 96) dest))
+    (setq temp (dpb (* (bit-field src1 112 16) (bit-field src2 112 16)) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 112) dest))))
 
 (defx86 vpmulhw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG E5 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPMULHW xmm1, xmm2, xmm3/m128") (:page "PMULHW") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (dpb (* (sext 16 (wrap 16 src1)) (sext 16 (wrap 16 src2))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 0) dest))
+    (setq temp (dpb (* (sext 16 (bit-field src1 16 16)) (sext 16 (bit-field src2 16 16))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 16) dest))
+    (setq temp (dpb (* (sext 16 (bit-field src1 32 16)) (sext 16 (bit-field src2 32 16))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 32) dest))
+    (setq temp (dpb (* (sext 16 (bit-field src1 48 16)) (sext 16 (bit-field src2 48 16))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 48) dest))
+    (setq temp (dpb (* (sext 16 (bit-field src1 64 16)) (sext 16 (bit-field src2 64 16))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 64) dest))
+    (setq temp (dpb (* (sext 16 (bit-field src1 80 16)) (sext 16 (bit-field src2 80 16))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 80) dest))
+    (setq temp (dpb (* (sext 16 (bit-field src1 96 16)) (sext 16 (bit-field src2 96 16))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 96) dest))
+    (setq temp (dpb (* (sext 16 (bit-field src1 112 16)) (sext 16 (bit-field src2 112 16))) (byte 32 0) temp))
+    (setq dest (dpb (bit-field temp 16 16) (byte 16 112) dest))))
 
 (defx86 vpmulld.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 40 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -1673,7 +1895,23 @@
 (defx86 vpmullw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG D5 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPMULLW xmm1, xmm2, xmm3/m128") (:page "PMULLW") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (dpb (* (wrap 16 src1) (wrap 16 src2)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 0) dest))
+    (setq temp (dpb (* (bit-field src1 16 16) (bit-field src2 16 16)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 16) dest))
+    (setq temp (dpb (* (bit-field src1 32 16) (bit-field src2 32 16)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 32) dest))
+    (setq temp (dpb (* (bit-field src1 48 16) (bit-field src2 48 16)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 48) dest))
+    (setq temp (dpb (* (bit-field src1 64 16) (bit-field src2 64 16)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 64) dest))
+    (setq temp (dpb (* (bit-field src1 80 16) (bit-field src2 80 16)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 80) dest))
+    (setq temp (dpb (* (bit-field src1 96 16) (bit-field src2 96 16)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 96) dest))
+    (setq temp (dpb (* (bit-field src1 112 16) (bit-field src2 112 16)) (byte 32 0) temp))
+    (setq dest (dpb (wrap 16 temp) (byte 16 112) dest))))
 
 (defx86 vpmuludq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 F4 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -1692,7 +1930,10 @@
 (defx86 vporq.xmm.xmm.xmm/m128 "EVEX.128.66.0F.W1 EB /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPORQ xmm1, xmm2, xmm3/m128") (:page "POR") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no Operation section for this form"))
+  (setq dest (dpb (logior (wrap 32 src1) (wrap 32 src2)) (byte 32 0) dest))
+  (setq dest (dpb (logior (bit-field src1 32 32) (bit-field src2 32 32)) (byte 32 32) dest))
+  (setq dest (dpb (logior (bit-field src1 64 32) (bit-field src2 64 32)) (byte 32 64) dest))
+  (setq dest (dpb (logior (bit-field src1 96 32) (bit-field src2 96 32)) (byte 32 96) dest)))
 
 (defx86 vpsadbw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG F6 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -1876,37 +2117,96 @@
 (defx86 vpshuflw.xmm.xmm/m128.imm8~2 "EVEX.128.F2.0F.WIG 70 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPSHUFLW xmm1, xmm2/m128, imm8") (:page "PSHUFLW") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no Operation section for this form"))
+  (let ((tmp-dest 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest (dpb (wrap 16 (ash src1 (- (* (wrap 2 src2) 16)))) (byte 16 0) tmp-dest))
+    (setq tmp-dest (dpb (wrap 16 (ash src1 (- (* (bit-field src2 2 2) 16)))) (byte 16 16) tmp-dest))
+    (setq tmp-dest (dpb (wrap 16 (ash src1 (- (* (bit-field src2 4 2) 16)))) (byte 16 32) tmp-dest))
+    (setq tmp-dest (dpb (wrap 16 (ash src1 (- (* (bit-field src2 6 2) 16)))) (byte 16 48) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src1 64 64) (byte 64 64) tmp-dest))
+    (setq dest (dpb (wrap 16 tmp-dest) (byte 16 0) dest))
+    (setq dest (dpb (bit-field tmp-dest 16 16) (byte 16 16) dest))
+    (setq dest (dpb (bit-field tmp-dest 32 16) (byte 16 32) dest))
+    (setq dest (dpb (bit-field tmp-dest 48 16) (byte 16 48) dest))
+    (setq dest (dpb (bit-field tmp-dest 64 16) (byte 16 64) dest))
+    (setq dest (dpb (bit-field tmp-dest 80 16) (byte 16 80) dest))
+    (setq dest (dpb (bit-field tmp-dest 96 16) (byte 16 96) dest))
+    (setq dest (dpb (bit-field tmp-dest 112 16) (byte 16 112) dest))))
+
+(defx86 vpslldq.xmm.xmm/m128.imm8 "EVEX.128.66.0F.WIG 73 /7 ib"
+  ((dest :vvvv vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
+  (:asm "VPSLLDQ xmm1, xmm2/ m128, imm8") (:page "PSLLDQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
+  (let ((temp 0))
+    (setq temp src2)
+    (when (> temp 15)
+      (setq temp 16))
+    (setq dest (wrap 128 (ash src1 (* temp 8))))))
 
 (defx86 vpsllw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG F1 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPSLLW xmm1, xmm2, xmm3/m128") (:page "PSLLW/PSLLD/PSLLQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count (wrap 64 src2))
+    (if (> count 15)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 16 (lambda (a) (wrap 16 (ash a count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsllw.xmm.xmm/m128.imm8 "EVEX.128.66.0F.WIG 71 /6 ib"
   ((dest :vvvv vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPSLLW xmm1, xmm2/m128, imm8") (:page "PSLLW/PSLLD/PSLLQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count src2)
+    (if (> count 15)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 16 (lambda (a) (wrap 16 (ash a count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpslld.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W0 F2 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPSLLD xmm1, xmm2, xmm3/m128") (:page "PSLLW/PSLLD/PSLLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count (wrap 64 src2))
+    (if (> count 31)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 32 (lambda (a) (wrap 32 (ash a count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpslld.xmm.xmm/m128.imm8 "EVEX.128.66.0F.W0 72 /6 ib"
   ((dest :vvvv vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPSLLD xmm1, xmm2/m128, imm8") (:page "PSLLW/PSLLD/PSLLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count src2)
+    (if (> count 31)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 32 (lambda (a) (wrap 32 (ash a count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsllq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 F3 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPSLLQ xmm1, xmm2, xmm3/m128") (:page "PSLLW/PSLLD/PSLLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count (wrap 64 src2))
+    (if (> count 63)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 64 (lambda (a) (wrap 64 (ash a count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsllq.xmm.xmm/m128.imm8 "EVEX.128.66.0F.W1 73 /6 ib"
   ((dest :vvvv vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPSLLQ xmm1, xmm2/m128, imm8") (:page "PSLLW/PSLLD/PSLLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count src2)
+    (if (> count 63)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 64 (lambda (a) (wrap 64 (ash a count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsraw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG E1 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -1950,32 +2250,68 @@
 (defx86 vpsrlw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG D1 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPSRLW xmm1, xmm2, xmm3/m128") (:page "PSRLW/PSRLD/PSRLQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count (wrap 64 src2))
+    (if (> count 15)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 16 (lambda (a) (ash a (- count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsrlw.xmm.xmm/m128.imm8 "EVEX.128.66.0F.WIG 71 /2 ib"
   ((dest :vvvv vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPSRLW xmm1, xmm2/m128, imm8") (:page "PSRLW/PSRLD/PSRLQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count src2)
+    (if (> count 15)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 16 (lambda (a) (ash a (- count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsrld.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W0 D2 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPSRLD xmm1, xmm2, xmm3/m128") (:page "PSRLW/PSRLD/PSRLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count (wrap 64 src2))
+    (if (> count 31)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 32 (lambda (a) (ash a (- count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsrld.xmm.xmm/m128.imm8 "EVEX.128.66.0F.W0 72 /2 ib"
   ((dest :vvvv vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPSRLD xmm1, xmm2/m128, imm8") (:page "PSRLW/PSRLD/PSRLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count src2)
+    (if (> count 31)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 32 (lambda (a) (ash a (- count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsrlq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 D3 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPSRLQ xmm1, xmm2, xmm3/m128") (:page "PSRLW/PSRLD/PSRLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count (wrap 64 src2))
+    (if (> count 63)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 64 (lambda (a) (ash a (- count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsrlq.xmm.xmm/m128.imm8 "EVEX.128.66.0F.W1 73 /2 ib"
   ((dest :vvvv vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPSRLQ xmm1, xmm2/m128, imm8") (:page "PSRLW/PSRLD/PSRLQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((count 0) (temp 0))
+    (declare (type (unsigned-byte 128) temp))
+    (setq count src2)
+    (if (> count 63)
+        (setq temp (dpb 0 (byte 128 0) temp))
+        (setq temp (vmap 64 (lambda (a) (ash a (- count))) src1)))
+    (setq dest (dpb temp (byte 128 0) dest))))
 
 (defx86 vpsubb.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG F8 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -2090,42 +2426,94 @@
 (defx86 vpunpckhbw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG 68 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKHBW xmm1, xmm2, xmm3/m128") (:page "PUNPCKHBW/PUNPCKHWD/PUNPCKHDQ/PUNPCKHQDQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (bit-field src1 64 8) (byte 8 0) dest))
+  (setq dest (dpb (bit-field src2 64 8) (byte 8 8) dest))
+  (setq dest (dpb (bit-field src1 72 8) (byte 8 16) dest))
+  (setq dest (dpb (bit-field src2 72 8) (byte 8 24) dest))
+  (setq dest (dpb (bit-field src1 80 8) (byte 8 32) dest))
+  (setq dest (dpb (bit-field src2 80 8) (byte 8 40) dest))
+  (setq dest (dpb (bit-field src1 88 8) (byte 8 48) dest))
+  (setq dest (dpb (bit-field src2 88 8) (byte 8 56) dest))
+  (setq dest (dpb (bit-field src1 96 8) (byte 8 64) dest))
+  (setq dest (dpb (bit-field src2 96 8) (byte 8 72) dest))
+  (setq dest (dpb (bit-field src1 104 8) (byte 8 80) dest))
+  (setq dest (dpb (bit-field src2 104 8) (byte 8 88) dest))
+  (setq dest (dpb (bit-field src1 112 8) (byte 8 96) dest))
+  (setq dest (dpb (bit-field src2 112 8) (byte 8 104) dest))
+  (setq dest (dpb (bit-field src1 120 8) (byte 8 112) dest))
+  (setq dest (dpb (bit-field src2 120 8) (byte 8 120) dest)))
 
 (defx86 vpunpckhwd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG 69 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKHWD xmm1, xmm2, xmm3/m128") (:page "PUNPCKHBW/PUNPCKHWD/PUNPCKHDQ/PUNPCKHQDQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (bit-field src1 64 16) (byte 16 0) dest))
+  (setq dest (dpb (bit-field src2 64 16) (byte 16 16) dest))
+  (setq dest (dpb (bit-field src1 80 16) (byte 16 32) dest))
+  (setq dest (dpb (bit-field src2 80 16) (byte 16 48) dest))
+  (setq dest (dpb (bit-field src1 96 16) (byte 16 64) dest))
+  (setq dest (dpb (bit-field src2 96 16) (byte 16 80) dest))
+  (setq dest (dpb (bit-field src1 112 16) (byte 16 96) dest))
+  (setq dest (dpb (bit-field src2 112 16) (byte 16 112) dest)))
 
 (defx86 vpunpckhdq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W0 6A /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKHDQ xmm1, xmm2, xmm3/m128") (:page "PUNPCKHBW/PUNPCKHWD/PUNPCKHDQ/PUNPCKHQDQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (bit-field src1 64 32) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src2 64 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src1 96 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src2 96 32) (byte 32 96) dest)))
 
 (defx86 vpunpckhqdq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 6D /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKHQDQ xmm1, xmm2, xmm3/m128") (:page "PUNPCKHBW/PUNPCKHWD/PUNPCKHDQ/PUNPCKHQDQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (bit-field src1 64 64) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src2 64 64) (byte 64 64) dest)))
 
 (defx86 vpunpcklbw.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG 60 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKLBW xmm1, xmm2, xmm3/m128") (:page "PUNPCKLBW/PUNPCKLWD/PUNPCKLDQ/PUNPCKLQDQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (wrap 8 src1) (byte 8 0) dest))
+  (setq dest (dpb (wrap 8 src2) (byte 8 8) dest))
+  (setq dest (dpb (bit-field src1 8 8) (byte 8 16) dest))
+  (setq dest (dpb (bit-field src2 8 8) (byte 8 24) dest))
+  (setq dest (dpb (bit-field src1 16 8) (byte 8 32) dest))
+  (setq dest (dpb (bit-field src2 16 8) (byte 8 40) dest))
+  (setq dest (dpb (bit-field src1 24 8) (byte 8 48) dest))
+  (setq dest (dpb (bit-field src2 24 8) (byte 8 56) dest))
+  (setq dest (dpb (bit-field src1 32 8) (byte 8 64) dest))
+  (setq dest (dpb (bit-field src2 32 8) (byte 8 72) dest))
+  (setq dest (dpb (bit-field src1 40 8) (byte 8 80) dest))
+  (setq dest (dpb (bit-field src2 40 8) (byte 8 88) dest))
+  (setq dest (dpb (bit-field src1 48 8) (byte 8 96) dest))
+  (setq dest (dpb (bit-field src2 48 8) (byte 8 104) dest))
+  (setq dest (dpb (bit-field src1 56 8) (byte 8 112) dest))
+  (setq dest (dpb (bit-field src2 56 8) (byte 8 120) dest)))
 
 (defx86 vpunpcklwd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.WIG 61 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKLWD xmm1, xmm2, xmm3/m128") (:page "PUNPCKLBW/PUNPCKLWD/PUNPCKLDQ/PUNPCKLQDQ") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (wrap 16 src1) (byte 16 0) dest))
+  (setq dest (dpb (wrap 16 src2) (byte 16 16) dest))
+  (setq dest (dpb (bit-field src1 16 16) (byte 16 32) dest))
+  (setq dest (dpb (bit-field src2 16 16) (byte 16 48) dest))
+  (setq dest (dpb (bit-field src1 32 16) (byte 16 64) dest))
+  (setq dest (dpb (bit-field src2 32 16) (byte 16 80) dest))
+  (setq dest (dpb (bit-field src1 48 16) (byte 16 96) dest))
+  (setq dest (dpb (bit-field src2 48 16) (byte 16 112) dest)))
 
 (defx86 vpunpckldq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W0 62 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKLDQ xmm1, xmm2, xmm3/m128") (:page "PUNPCKLBW/PUNPCKLWD/PUNPCKLDQ/PUNPCKLQDQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (wrap 32 src1) (byte 32 0) dest))
+  (setq dest (dpb (wrap 32 src2) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src1 32 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src2 32 32) (byte 32 96) dest)))
 
 (defx86 vpunpcklqdq.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 6C /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPUNPCKLQDQ xmm1, xmm2, xmm3/m128") (:page "PUNPCKLBW/PUNPCKLWD/PUNPCKLDQ/PUNPCKLQDQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (setq dest (dpb (wrap 64 src1) (byte 64 0) dest))
+  (setq dest (dpb (wrap 64 src2) (byte 64 64) dest)))
 
 (defx86 vpxord.xmm.xmm.xmm/m128 "EVEX.128.66.0F.W0 EF /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -2144,12 +2532,78 @@
 (defx86 vshufpd.xmm.xmm.xmm/m128.imm8~2 "EVEX.128.66.0F.W1 C6 /r ib"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128) (src3 :imm imm 8 :r))
   (:asm "VSHUFPD xmm1, xmm2, xmm3/m128, imm8") (:page "SHUFPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (if (= (bit-at src3 0) 0)
+      (setq dest (dpb (wrap 64 src1) (byte 64 0) dest))
+      (setq dest (dpb (bit-field src1 64 64) (byte 64 0) dest)))
+  (if (= (bit-at src3 1) 0)
+      (setq dest (dpb (wrap 64 src2) (byte 64 64) dest))
+      (setq dest (dpb (bit-field src2 64 64) (byte 64 64) dest))))
 
 (defx86 vshufps.xmm.xmm.xmm/m128.imm8~2 "EVEX.128.0F.W0 C6 /r ib"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128) (src3 :imm imm 8 :r))
   (:asm "VSHUFPS xmm1, xmm2, xmm3/m128, imm8") (:page "SHUFPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no Operation section for this form"))
+  (let ((src% 0) (control 0) (dest% 0) (tmp 0) (tmp-dest 0) (src%% 0) (control% 0) (dest%% 0) (tmp% 0) (src%%% 0) (control%% 0) (dest%%% 0) (tmp%% 0) (src%%%% 0) (control%%% 0) (dest%%%% 0) (tmp%%% 0))
+    (declare (type (unsigned-byte 128) src%) (type (unsigned-byte 128) dest%) (type (unsigned-byte 128) tmp-dest) (type (unsigned-byte 128) src%%) (type (unsigned-byte 128) dest%%) (type (unsigned-byte 128) src%%%) (type (unsigned-byte 128) dest%%%) (type (unsigned-byte 128) src%%%%) (type (unsigned-byte 128) dest%%%%))
+    (setq src% src1)
+    (setq control (wrap 2 src3))
+    (setq dest% 0)
+    (cond
+      ((= control 0)
+        (setq tmp (wrap 32 src%)))
+      ((= control 1)
+        (setq tmp (bit-field src% 32 32)))
+      ((= control 2)
+        (setq tmp (bit-field src% 64 32)))
+      ((= control 3)
+        (setq tmp (bit-field src% 96 32))))
+    (setq dest% tmp)
+    (setq tmp-dest (dpb dest% (byte 32 0) tmp-dest))
+    (setq src%% src1)
+    (setq control% (bit-field src3 2 2))
+    (setq dest%% 0)
+    (cond
+      ((= control% 0)
+        (setq tmp% (wrap 32 src%%)))
+      ((= control% 1)
+        (setq tmp% (bit-field src%% 32 32)))
+      ((= control% 2)
+        (setq tmp% (bit-field src%% 64 32)))
+      ((= control% 3)
+        (setq tmp% (bit-field src%% 96 32))))
+    (setq dest%% tmp%)
+    (setq tmp-dest (dpb dest%% (byte 32 32) tmp-dest))
+    (setq src%%% src2)
+    (setq control%% (bit-field src3 4 2))
+    (setq dest%%% 0)
+    (cond
+      ((= control%% 0)
+        (setq tmp%% (wrap 32 src%%%)))
+      ((= control%% 1)
+        (setq tmp%% (bit-field src%%% 32 32)))
+      ((= control%% 2)
+        (setq tmp%% (bit-field src%%% 64 32)))
+      ((= control%% 3)
+        (setq tmp%% (bit-field src%%% 96 32))))
+    (setq dest%%% tmp%%)
+    (setq tmp-dest (dpb dest%%% (byte 32 64) tmp-dest))
+    (setq src%%%% src2)
+    (setq control%%% (bit-field src3 6 2))
+    (setq dest%%%% 0)
+    (cond
+      ((= control%%% 0)
+        (setq tmp%%% (wrap 32 src%%%%)))
+      ((= control%%% 1)
+        (setq tmp%%% (bit-field src%%%% 32 32)))
+      ((= control%%% 2)
+        (setq tmp%%% (bit-field src%%%% 64 32)))
+      ((= control%%% 3)
+        (setq tmp%%% (bit-field src%%%% 96 32))))
+    (setq dest%%%% tmp%%%)
+    (setq tmp-dest (dpb dest%%%% (byte 32 96) tmp-dest))
+    (setq dest (dpb (wrap 32 tmp-dest) (byte 32 0) dest))
+    (setq dest (dpb (bit-field tmp-dest 32 32) (byte 32 32) dest))
+    (setq dest (dpb (bit-field tmp-dest 64 32) (byte 32 64) dest))
+    (setq dest (dpb (bit-field tmp-dest 96 32) (byte 32 96) dest))))
 
 (defx86 vsqrtpd.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 51 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
@@ -2216,12 +2670,16 @@
 (defx86 vsubpd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 5C /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VSUBPD xmm1, xmm2, xmm3/m128") (:page "SUBPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp fsub :f64 ((wrap 64 src1) (wrap 64 src2))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp fsub :f64 ((bit-field src1 64 64) (bit-field src2 64 64))) (byte 64 64) dest)))
 
 (defx86 vsubps.xmm.xmm.xmm/m128~2 "EVEX.128.0F.W0 5C /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VSUBPS xmm1, xmm2, xmm3/m128") (:page "SUBPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp fsub :f32 ((wrap 32 src1) (wrap 32 src2))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp fsub :f32 ((bit-field src1 32 32) (bit-field src2 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp fsub :f32 ((bit-field src1 64 32) (bit-field src2 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp fsub :f32 ((bit-field src1 96 32) (bit-field src2 96 32))) (byte 32 96) dest)))
 
 (defx86 vsubsd.xmm.xmm.xmm.rn-sae "EVEX.LLIG.F2.0F.W1 5C /r {rn-sae}"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r))
@@ -2274,22 +2732,50 @@
 (defx86 vunpckhpd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 15 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VUNPCKHPD xmm1, xmm2, xmm3/m128") (:page "UNPCKHPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (let ((tmp-dest 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src1 64 64) (byte 64 0) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src2 64 64) (byte 64 64) tmp-dest))
+    (setq dest (dpb (wrap 64 tmp-dest) (byte 64 0) dest))
+    (setq dest (dpb (bit-field tmp-dest 64 64) (byte 64 64) dest))))
 
 (defx86 vunpckhps.xmm.xmm.xmm/m128~2 "EVEX.128.0F.W0 15 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VUNPCKHPS xmm1, xmm2, xmm3/m128") (:page "UNPCKHPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (let ((tmp-dest 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src1 64 32) (byte 32 0) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src2 64 32) (byte 32 32) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src1 96 32) (byte 32 64) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src2 96 32) (byte 32 96) tmp-dest))
+    (setq dest (dpb (wrap 32 tmp-dest) (byte 32 0) dest))
+    (setq dest (dpb (bit-field tmp-dest 32 32) (byte 32 32) dest))
+    (setq dest (dpb (bit-field tmp-dest 64 32) (byte 32 64) dest))
+    (setq dest (dpb (bit-field tmp-dest 96 32) (byte 32 96) dest))))
 
 (defx86 vunpcklpd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F.W1 14 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VUNPCKLPD xmm1, xmm2, xmm3/m128") (:page "UNPCKLPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (let ((tmp-dest 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest (dpb (wrap 64 src1) (byte 64 0) tmp-dest))
+    (setq tmp-dest (dpb (wrap 64 src2) (byte 64 64) tmp-dest))
+    (setq dest (dpb (wrap 64 tmp-dest) (byte 64 0) dest))
+    (setq dest (dpb (bit-field tmp-dest 64 64) (byte 64 64) dest))))
 
 (defx86 vunpcklps.xmm.xmm.xmm/m128~2 "EVEX.128.0F.W0 14 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VUNPCKLPS xmm1, xmm2, xmm3/m128") (:page "UNPCKLPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (let ((tmp-dest 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest (dpb (wrap 32 src1) (byte 32 0) tmp-dest))
+    (setq tmp-dest (dpb (wrap 32 src2) (byte 32 32) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src1 32 32) (byte 32 64) tmp-dest))
+    (setq tmp-dest (dpb (bit-field src2 32 32) (byte 32 96) tmp-dest))
+    (setq dest (dpb (wrap 32 tmp-dest) (byte 32 0) dest))
+    (setq dest (dpb (bit-field tmp-dest 32 32) (byte 32 32) dest))
+    (setq dest (dpb (bit-field tmp-dest 64 32) (byte 32 64) dest))
+    (setq dest (dpb (bit-field tmp-dest 96 32) (byte 32 96) dest))))
 
 (defx86 valignd.xmm.xmm.xmm/m128.imm8 "EVEX.128.66.0F3A.W0 03 /r ib"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128) (src3 :imm imm 8 :r))
@@ -2304,17 +2790,24 @@
 (defx86 vblendmpd.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 65 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VBLENDMPD xmm1, xmm2, xmm3/m128") (:page "VBLENDMPD/VBLENDMPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: * no controlmask *"))
+  (setq dest (dpb (wrap 64 src2) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src2 64 64) (byte 64 64) dest)))
 
 (defx86 vblendmps.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W0 65 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VBLENDMPS xmm1, xmm2, xmm3/m128") (:page "VBLENDMPD/VBLENDMPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: * no controlmask *"))
+  (setq dest (dpb (wrap 32 src2) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src2 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src2 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src2 96 32) (byte 32 96) dest)))
 
 (defx86 vbroadcastss.xmm.xmm/m32 "EVEX.128.66.0F38.W0 18 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "VBROADCASTSS xmm1, xmm2/m32") (:page "VBROADCAST") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a statement: ( KL , VL ) ( 4 , 128 ) , ( 8 , 256 ) , = ( 16 , 512 )"))
+  (setq dest (dpb (wrap 32 src) (byte 32 0) dest))
+  (setq dest (dpb (wrap 32 src) (byte 32 32) dest))
+  (setq dest (dpb (wrap 32 src) (byte 32 64) dest))
+  (setq dest (dpb (wrap 32 src) (byte 32 96) dest)))
 
 (defx86 vcompresspd.xmm/m128.xmm "EVEX.128.66.0F38.W1 8A /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
@@ -2343,12 +2836,14 @@
 (defx86 vcvtpd2qq.xmm.xmm/m128 "EVEX.128.66.0F.W1 7B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTPD2QQ xmm1, xmm2/m128") (:page "VCVTPD2QQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :signed ((wrap 64 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :signed ((bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 vcvtpd2uqq.xmm.xmm/m128 "EVEX.128.66.0F.W1 79 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTPD2UQQ xmm1, xmm2/m128") (:page "VCVTPD2UQQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :unsigned ((wrap 64 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :unsigned ((bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 vcvtph2ps.xmm.xmm/m64~2 "EVEX.128.66.0F38.W0 13 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
@@ -2378,27 +2873,35 @@
 (defx86 vcvtps2qq.xmm.xmm/m64 "EVEX.128.66.0F.W0 7B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VCVTPS2QQ xmm1, xmm2/m64") (:page "VCVTPS2QQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :signed ((wrap 32 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :signed ((bit-field src 32 32))) (byte 64 64) dest)))
 
 (defx86 vcvtps2udq.xmm.xmm/m128 "EVEX.128.0F.W0 79 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTPS2UDQ xmm1, xmm2/m128") (:page "VCVTPS2UDQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned ((wrap 32 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned ((bit-field src 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned ((bit-field src 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned ((bit-field src 96 32))) (byte 32 96) dest)))
 
 (defx86 vcvtps2uqq.xmm.xmm/m64 "EVEX.128.66.0F.W0 79 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VCVTPS2UQQ xmm1, xmm2/m64") (:page "VCVTPS2UQQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :unsigned ((wrap 32 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :unsigned ((bit-field src 32 32))) (byte 64 64) dest)))
 
 (defx86 vcvtqq2pd.xmm.xmm/m128 "EVEX.128.F3.0F.W1 E6 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTQQ2PD xmm1, xmm2/m128") (:page "VCVTQQ2PD") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 64 (wrap 64 src)))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 64 (bit-field src 64 64)))) (byte 64 64) dest)))
 
 (defx86 vcvtqq2ps.xmm.xmm/m128 "EVEX.128.0F.W1 5B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTQQ2PS xmm1, xmm2/m128") (:page "VCVTQQ2PS") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-from-int :f32 ((sext 64 (wrap 64 src)))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f32 ((sext 64 (bit-field src 64 64)))) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vcvtsd2usi.r32.xmm.rn-sae "EVEX.LLIG.F2.0F.W0 79 /r {rn-sae}"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r))
@@ -2483,47 +2986,61 @@
 (defx86 vcvttpd2qq.xmm.xmm/m128 "EVEX.128.66.0F.W1 7A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTTPD2QQ xmm1, xmm2/m128") (:page "VCVTTPD2QQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :signed :truncate ((wrap 64 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :signed :truncate ((bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 vcvttpd2uqq.xmm.xmm/m128 "EVEX.128.66.0F.W1 78 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTTPD2UQQ xmm1, xmm2/m128") (:page "VCVTTPD2UQQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :unsigned :truncate ((wrap 64 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :unsigned :truncate ((bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 vcvttps2qq.xmm.xmm/m64 "EVEX.128.66.0F.W0 7A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VCVTTPS2QQ xmm1, xmm2/m64") (:page "VCVTTPS2QQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :signed :truncate ((wrap 32 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :signed :truncate ((bit-field src 32 32))) (byte 64 64) dest)))
 
 (defx86 vcvttps2udq.xmm.xmm/m128 "EVEX.128.0F.W0 78 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTTPS2UDQ xmm1, xmm2/m128") (:page "VCVTTPS2UDQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned :truncate ((wrap 32 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned :truncate ((bit-field src 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned :truncate ((bit-field src 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :unsigned :truncate ((bit-field src 96 32))) (byte 32 96) dest)))
 
 (defx86 vcvttps2uqq.xmm.xmm/m64 "EVEX.128.66.0F.W0 78 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VCVTTPS2UQQ xmm1, xmm2/m64") (:page "VCVTTPS2UQQ") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :unsigned :truncate ((wrap 32 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :unsigned :truncate ((bit-field src 32 32))) (byte 64 64) dest)))
 
 (defx86 vcvtudq2pd.xmm.xmm/m64 "EVEX.128.F3.0F.W0 7A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VCVTUDQ2PD xmm1, xmm2/m64") (:page "VCVTUDQ2PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-from-int :f64 ((wrap 32 (wrap 32 src)))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f64 ((wrap 32 (bit-field src 32 32)))) (byte 64 64) dest)))
 
 (defx86 vcvtudq2ps.xmm.xmm/m128 "EVEX.128.F2.0F.W0 7A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTUDQ2PS xmm1, xmm2/m128") (:page "VCVTUDQ2PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-from-int :f32 ((wrap 32 (wrap 32 src)))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f32 ((wrap 32 (bit-field src 32 32)))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-from-int :f32 ((wrap 32 (bit-field src 64 32)))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-from-int :f32 ((wrap 32 (bit-field src 96 32)))) (byte 32 96) dest)))
 
 (defx86 vcvtuqq2pd.xmm.xmm/m128 "EVEX.128.F3.0F.W1 7A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTUQQ2PD xmm1, xmm2/m128") (:page "VCVTUQQ2PD") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-from-int :f64 ((wrap 64 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f64 ((bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 vcvtuqq2ps.xmm.xmm/m128 "EVEX.128.F2.0F.W1 7A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VCVTUQQ2PS xmm1, xmm2/m128") (:page "VCVTUQQ2PS") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-from-int :f32 ((wrap 64 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f32 ((bit-field src 64 64))) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vcvtusi2sd.xmm.xmm.r64.rn-sae "EVEX.LLIG.F2.0F.W1 7B /r {rn-sae}"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm gpr 64 :r))
@@ -2600,7 +3117,7 @@
 (defx86 vdpbf16ps.xmm.xmm.xmm/m128 "EVEX.128.F3.0F38.W0 52 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VDPBF16PS xmm1, xmm2, xmm3/m128") (:page "VDPBF16PS") (:vlen 128) (:cpuid :avx512bf16 :avx512vl)
-  (:unread "the name srcdest"))
+  (:unread "a statement: FOR"))
 
 (defx86 vexpandpd.xmm.xmm/m128 "EVEX.128.66.0F38.W1 88 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
@@ -2624,32 +3141,44 @@
 (defx86 vfmadd132pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 98 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADD132PD xmm1, xmm2, xmm3/m128") (:page "VFMADD132PD/VFMADD213PD/VFMADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 dest) (wrap 64 src3) (wrap 64 src2))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field dest 64 64) (bit-field src3 64 64) (bit-field src2 64 64))) (byte 64 64) dest)))
 
 (defx86 vfmadd213pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 A8 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADD213PD xmm1, xmm2, xmm3/m128") (:page "VFMADD132PD/VFMADD213PD/VFMADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 dest) (wrap 64 src3))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field dest 64 64) (bit-field src3 64 64))) (byte 64 64) dest)))
 
 (defx86 vfmadd231pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 B8 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADD231PD xmm1, xmm2, xmm3/m128") (:page "VFMADD132PD/VFMADD213PD/VFMADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 src3) (wrap 64 dest))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field src3 64 64) (bit-field dest 64 64))) (byte 64 64) dest)))
 
 (defx86 vfmadd132ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 98 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADD132PS xmm1, xmm2, xmm3/m128") (:page "VFMADD132PS/VFMADD213PS/VFMADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 dest) (wrap 32 src3) (wrap 32 src2))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 32 32) (bit-field src3 32 32) (bit-field src2 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 64 32) (bit-field src3 64 32) (bit-field src2 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 96 32) (bit-field src3 96 32) (bit-field src2 96 32))) (byte 32 96) dest)))
 
 (defx86 vfmadd213ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 A8 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADD213PS xmm1, xmm2, xmm3/m128") (:page "VFMADD132PS/VFMADD213PS/VFMADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 dest) (wrap 32 src3))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field dest 32 32) (bit-field src3 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field dest 64 32) (bit-field src3 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field dest 96 32) (bit-field src3 96 32))) (byte 32 96) dest)))
 
 (defx86 vfmadd231ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 B8 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADD231PS xmm1, xmm2, xmm3/m128") (:page "VFMADD132PS/VFMADD213PS/VFMADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 src3) (wrap 32 dest))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field src3 32 32) (bit-field dest 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field src3 64 32) (bit-field dest 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field src3 96 32) (bit-field dest 96 32))) (byte 32 96) dest)))
 
 (defx86 vfmadd132sd.xmm.xmm.xmm.rn-sae "EVEX.LLIG.66.0F38.W1 99 /r {rn-sae}"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r))
@@ -2798,62 +3327,86 @@
 (defx86 vfmaddsub213pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 A6 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADDSUB213PD xmm1, xmm2, xmm3/m128") (:page "VFMADDSUB132PD/VFMADDSUB213PD/VFMADDSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 dest) (wrap 64 src3)) :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field dest 64 64) (bit-field src3 64 64))) (byte 64 64) dest)))
 
 (defx86 vfmaddsub231pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 B6 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADDSUB231PD xmm1, xmm2, xmm3/m128") (:page "VFMADDSUB132PD/VFMADDSUB213PD/VFMADDSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 src3) (wrap 64 dest)) :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field src3 64 64) (bit-field dest 64 64))) (byte 64 64) dest)))
 
 (defx86 vfmaddsub132pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 96 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADDSUB132PD xmm1, xmm2, xmm3/m128") (:page "VFMADDSUB132PD/VFMADDSUB213PD/VFMADDSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 dest) (wrap 64 src3) (wrap 64 src2)) :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field dest 64 64) (bit-field src3 64 64) (bit-field src2 64 64))) (byte 64 64) dest)))
 
 (defx86 vfmaddsub213ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 A6 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADDSUB213PS xmm1, xmm2, xmm3/m128") (:page "VFMADDSUB132PS/VFMADDSUB213PS/VFMADDSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 dest) (wrap 32 src3)) :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field dest 32 32) (bit-field src3 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field dest 64 32) (bit-field src3 64 32)) :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field dest 96 32) (bit-field src3 96 32))) (byte 32 96) dest)))
 
 (defx86 vfmaddsub231ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 B6 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADDSUB231PS xmm1, xmm2, xmm3/m128") (:page "VFMADDSUB132PS/VFMADDSUB213PS/VFMADDSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 src3) (wrap 32 dest)) :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field src3 32 32) (bit-field dest 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field src3 64 32) (bit-field dest 64 32)) :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field src3 96 32) (bit-field dest 96 32))) (byte 32 96) dest)))
 
 (defx86 vfmaddsub132ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 96 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMADDSUB132PS xmm1, xmm2, xmm3/m128") (:page "VFMADDSUB132PS/VFMADDSUB213PS/VFMADDSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 dest) (wrap 32 src3) (wrap 32 src2)) :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 32 32) (bit-field src3 32 32) (bit-field src2 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 64 32) (bit-field src3 64 32) (bit-field src2 64 32)) :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 96 32) (bit-field src3 96 32) (bit-field src2 96 32))) (byte 32 96) dest)))
 
 (defx86 vfmsub132pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 9A /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUB132PD xmm1, xmm2, xmm3/m128") (:page "VFMSUB132PD/VFMSUB213PD/VFMSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 dest) (wrap 64 src3) (wrap 64 src2)) :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field dest 64 64) (bit-field src3 64 64) (bit-field src2 64 64)) :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfmsub213pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 AA /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUB213PD xmm1, xmm2, xmm3/m128") (:page "VFMSUB132PD/VFMSUB213PD/VFMSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 dest) (wrap 64 src3)) :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field dest 64 64) (bit-field src3 64 64)) :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfmsub231pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 BA /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUB231PD xmm1, xmm2, xmm3/m128") (:page "VFMSUB132PD/VFMSUB213PD/VFMSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 src3) (wrap 64 dest)) :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field src3 64 64) (bit-field dest 64 64)) :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfmsub132ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 9A /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUB132PS xmm1, xmm2, xmm3/m128") (:page "VFMSUB132PS/VFMSUB213PS/VFMSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 dest) (wrap 32 src3) (wrap 32 src2)) :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 32 32) (bit-field src3 32 32) (bit-field src2 32 32)) :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 64 32) (bit-field src3 64 32) (bit-field src2 64 32)) :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 96 32) (bit-field src3 96 32) (bit-field src2 96 32)) :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfmsub213ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 AA /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUB213PS xmm1, xmm2, xmm3/m128") (:page "VFMSUB132PS/VFMSUB213PS/VFMSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 dest) (wrap 32 src3)) :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field dest 32 32) (bit-field src3 32 32)) :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field dest 64 32) (bit-field src3 64 32)) :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field dest 96 32) (bit-field src3 96 32)) :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfmsub231ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 BA /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUB231PS xmm1, xmm2, xmm3/m128") (:page "VFMSUB132PS/VFMSUB213PS/VFMSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 src3) (wrap 32 dest)) :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field src3 32 32) (bit-field dest 32 32)) :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field src3 64 32) (bit-field dest 64 32)) :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field src3 96 32) (bit-field dest 96 32)) :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfmsub132sd.xmm.xmm.xmm.rn-sae "EVEX.LLIG.66.0F38.W1 9B /r {rn-sae}"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r))
@@ -3002,62 +3555,86 @@
 (defx86 vfmsubadd132pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 97 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUBADD132PD xmm1, xmm2, xmm3/m128") (:page "VFMSUBADD132PD/VFMSUBADD213PD/VFMSUBADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 dest) (wrap 64 src3) (wrap 64 src2))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field dest 64 64) (bit-field src3 64 64) (bit-field src2 64 64)) :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfmsubadd213pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 A7 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUBADD213PD xmm1, xmm2, xmm3/m128") (:page "VFMSUBADD132PD/VFMSUBADD213PD/VFMSUBADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 dest) (wrap 64 src3))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field dest 64 64) (bit-field src3 64 64)) :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfmsubadd231pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 B7 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUBADD231PD xmm1, xmm2, xmm3/m128") (:page "VFMSUBADD132PD/VFMSUBADD213PD/VFMSUBADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 src3) (wrap 64 dest))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field src3 64 64) (bit-field dest 64 64)) :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfmsubadd132ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 97 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUBADD132PS xmm1, xmm2, xmm3/m128") (:page "VFMSUBADD132PS/VFMSUBADD213PS/VFMSUBADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 dest) (wrap 32 src3) (wrap 32 src2))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 32 32) (bit-field src3 32 32) (bit-field src2 32 32)) :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 64 32) (bit-field src3 64 32) (bit-field src2 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 96 32) (bit-field src3 96 32) (bit-field src2 96 32)) :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfmsubadd213ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 A7 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUBADD213PS xmm1, xmm2, xmm3/m128") (:page "VFMSUBADD132PS/VFMSUBADD213PS/VFMSUBADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 dest) (wrap 32 src3))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field dest 32 32) (bit-field src3 32 32)) :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field dest 64 32) (bit-field src3 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field dest 96 32) (bit-field src3 96 32)) :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfmsubadd231ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 B7 /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFMSUBADD231PS xmm1, xmm2, xmm3/m128") (:page "VFMSUBADD132PS/VFMSUBADD213PS/VFMSUBADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 src3) (wrap 32 dest))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field src3 32 32) (bit-field dest 32 32)) :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field src3 64 32) (bit-field dest 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field src3 96 32) (bit-field dest 96 32)) :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfnmadd132pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 9C /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMADD132PD xmm0, xmm1, xmm2/m128") (:page "VFNMADD132PD/VFNMADD213PD/VFNMADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 dest) (wrap 64 src3) (wrap 64 src2)) :negate-product) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field dest 64 64) (bit-field src3 64 64) (bit-field src2 64 64)) :negate-product) (byte 64 64) dest)))
 
 (defx86 vfnmadd213pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 AC /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMADD213PD xmm1, xmm2, xmm3/m128") (:page "VFNMADD132PD/VFNMADD213PD/VFNMADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 dest) (wrap 64 src3)) :negate-product) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field dest 64 64) (bit-field src3 64 64)) :negate-product) (byte 64 64) dest)))
 
 (defx86 vfnmadd231pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 BC /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMADD231PD xmm1, xmm2, xmm3/m128") (:page "VFNMADD132PD/VFNMADD213PD/VFNMADD231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 src3) (wrap 64 dest)) :negate-product) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field src3 64 64) (bit-field dest 64 64)) :negate-product) (byte 64 64) dest)))
 
 (defx86 vfnmadd132ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 9C /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMADD132PS xmm1, xmm2, xmm3/m128") (:page "VFNMADD132PS/VFNMADD213PS/VFNMADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 dest) (wrap 32 src3) (wrap 32 src2)) :negate-product) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 32 32) (bit-field src3 32 32) (bit-field src2 32 32)) :negate-product) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 64 32) (bit-field src3 64 32) (bit-field src2 64 32)) :negate-product) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 96 32) (bit-field src3 96 32) (bit-field src2 96 32)) :negate-product) (byte 32 96) dest)))
 
 (defx86 vfnmadd213ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 AC /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMADD213PS xmm1, xmm2, xmm3/m128") (:page "VFNMADD132PS/VFNMADD213PS/VFNMADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 dest) (wrap 32 src3)) :negate-product) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field dest 32 32) (bit-field src3 32 32)) :negate-product) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field dest 64 32) (bit-field src3 64 32)) :negate-product) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field dest 96 32) (bit-field src3 96 32)) :negate-product) (byte 32 96) dest)))
 
 (defx86 vfnmadd231ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 BC /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMADD231PS xmm1, xmm2, xmm3/m128") (:page "VFNMADD132PS/VFNMADD213PS/VFNMADD231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 src3) (wrap 32 dest)) :negate-product) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field src3 32 32) (bit-field dest 32 32)) :negate-product) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field src3 64 32) (bit-field dest 64 32)) :negate-product) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field src3 96 32) (bit-field dest 96 32)) :negate-product) (byte 32 96) dest)))
 
 (defx86 vfnmadd132sd.xmm.xmm.xmm.rn-sae "EVEX.LLIG.66.0F38.W1 9D /r {rn-sae}"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r))
@@ -3206,32 +3783,44 @@
 (defx86 vfnmsub132pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 9E /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMSUB132PD xmm1, xmm2, xmm3/m128") (:page "VFNMSUB132PD/VFNMSUB213PD/VFNMSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 dest) (wrap 64 src3) (wrap 64 src2)) :negate-product :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field dest 64 64) (bit-field src3 64 64) (bit-field src2 64 64)) :negate-product :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfnmsub213pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 AE /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMSUB213PD xmm1, xmm2, xmm3/m128") (:page "VFNMSUB132PD/VFNMSUB213PD/VFNMSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 dest) (wrap 64 src3)) :negate-product :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field dest 64 64) (bit-field src3 64 64)) :negate-product :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfnmsub231pd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 BE /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMSUB231PD xmm1, xmm2, xmm3/m128") (:page "VFNMSUB132PD/VFNMSUB213PD/VFNMSUB231PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f64 ((wrap 64 src2) (wrap 64 src3) (wrap 64 dest)) :negate-product :negate-addend) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-fma :f64 ((bit-field src2 64 64) (bit-field src3 64 64) (bit-field dest 64 64)) :negate-product :negate-addend) (byte 64 64) dest)))
 
 (defx86 vfnmsub132ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 9E /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMSUB132PS xmm1, xmm2, xmm3/m128") (:page "VFNMSUB132PS/VFNMSUB213PS/VFNMSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 dest) (wrap 32 src3) (wrap 32 src2)) :negate-product :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 32 32) (bit-field src3 32 32) (bit-field src2 32 32)) :negate-product :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 64 32) (bit-field src3 64 32) (bit-field src2 64 32)) :negate-product :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field dest 96 32) (bit-field src3 96 32) (bit-field src2 96 32)) :negate-product :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfnmsub213ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 AE /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMSUB213PS xmm1, xmm2, xmm3/m128") (:page "VFNMSUB132PS/VFNMSUB213PS/VFNMSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 dest) (wrap 32 src3)) :negate-product :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field dest 32 32) (bit-field src3 32 32)) :negate-product :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field dest 64 32) (bit-field src3 64 32)) :negate-product :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field dest 96 32) (bit-field src3 96 32)) :negate-product :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfnmsub231ps.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 BE /r"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r :mem 128))
   (:asm "VFNMSUB231PS xmm1, xmm2, xmm3/m128") (:page "VFNMSUB132PS/VFNMSUB213PS/VFNMSUB231PS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (x86-fp-fma :f32 ((wrap 32 src2) (wrap 32 src3) (wrap 32 dest)) :negate-product :negate-addend) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 32 32) (bit-field src3 32 32) (bit-field dest 32 32)) :negate-product :negate-addend) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 64 32) (bit-field src3 64 32) (bit-field dest 64 32)) :negate-product :negate-addend) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp-fma :f32 ((bit-field src2 96 32) (bit-field src3 96 32) (bit-field dest 96 32)) :negate-product :negate-addend) (byte 32 96) dest)))
 
 (defx86 vfnmsub132sd.xmm.xmm.xmm.rn-sae "EVEX.LLIG.66.0F38.W1 9F /r {rn-sae}"
   ((dest :reg vec 128 :rw) (src2 :vvvv vec 128 :r) (src3 :rm vec 128 :r))
@@ -3380,14 +3969,12 @@
 (defx86 vgetexppd.xmm.xmm/m128 "EVEX.128.66.0F38.W1 42 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VGETEXPPD xmm1, xmm2/m128") (:page "VGETEXPPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: 
- ConvertExpDPFP ( SRC [ i + 63 : i ]"))
+  (:unread "the function ConvertExpDPFP"))
 
 (defx86 vgetexpps.xmm.xmm/m128 "EVEX.128.66.0F38.W0 42 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "VGETEXPPS xmm1, xmm2/m128") (:page "VGETEXPPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: 
- ConvertExpSPFP ( SRC [ i + 31 : i ]"))
+  (:unread "the function ConvertExpSPFP"))
 
 (defx86 vgetmantpd.xmm.xmm/m128.imm8 "EVEX.128.66.0F3A.W1 26 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -3439,37 +4026,78 @@
 (defx86 vpblendmd.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W0 64 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPBLENDMD xmm1, xmm2, xmm3/m128") (:page "VPBLENDMD/VPBLENDMQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: * no controlmask *"))
+  (setq dest (dpb (wrap 32 src2) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src2 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src2 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src2 96 32) (byte 32 96) dest)))
 
 (defx86 vpblendmq.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 64 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPBLENDMQ xmm1, xmm2, xmm3/m128") (:page "VPBLENDMD/VPBLENDMQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: * no controlmask *"))
+  (setq dest (dpb (wrap 64 src2) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src2 64 64) (byte 64 64) dest)))
 
 (defx86 vpbroadcastb.xmm.xmm/m8~2 "EVEX.128.66.0F38.W0 78 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 8))
   (:asm "VPBROADCASTB xmm1, xmm2/m8") (:page "VPBROADCAST") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (wrap 8 src))
+    (setq dest (dpb temp (byte 8 0) dest))
+    (setq dest (dpb temp (byte 8 8) dest))
+    (setq dest (dpb temp (byte 8 16) dest))
+    (setq dest (dpb temp (byte 8 24) dest))
+    (setq dest (dpb temp (byte 8 32) dest))
+    (setq dest (dpb temp (byte 8 40) dest))
+    (setq dest (dpb temp (byte 8 48) dest))
+    (setq dest (dpb temp (byte 8 56) dest))
+    (setq dest (dpb temp (byte 8 64) dest))
+    (setq dest (dpb temp (byte 8 72) dest))
+    (setq dest (dpb temp (byte 8 80) dest))
+    (setq dest (dpb temp (byte 8 88) dest))
+    (setq dest (dpb temp (byte 8 96) dest))
+    (setq dest (dpb temp (byte 8 104) dest))
+    (setq dest (dpb temp (byte 8 112) dest))
+    (setq dest (dpb temp (byte 8 120) dest))))
 
 (defx86 vpbroadcastw.xmm.xmm/m16~2 "EVEX.128.66.0F38.W0 79 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 16))
   (:asm "VPBROADCASTW xmm1, xmm2/m16") (:page "VPBROADCAST") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (wrap 16 src))
+    (setq dest (dpb temp (byte 16 0) dest))
+    (setq dest (dpb temp (byte 16 16) dest))
+    (setq dest (dpb temp (byte 16 32) dest))
+    (setq dest (dpb temp (byte 16 48) dest))
+    (setq dest (dpb temp (byte 16 64) dest))
+    (setq dest (dpb temp (byte 16 80) dest))
+    (setq dest (dpb temp (byte 16 96) dest))
+    (setq dest (dpb temp (byte 16 112) dest))))
 
 (defx86 vpbroadcastd.xmm.xmm/m32~2 "EVEX.128.66.0F38.W0 58 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "VPBROADCASTD xmm1, xmm2/m32") (:page "VPBROADCAST") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (wrap 32 src))
+    (setq dest (dpb temp (byte 32 0) dest))
+    (setq dest (dpb temp (byte 32 32) dest))
+    (setq dest (dpb temp (byte 32 64) dest))
+    (setq dest (dpb temp (byte 32 96) dest))))
 
 (defx86 vpbroadcastq.xmm.xmm/m64~2 "EVEX.128.66.0F38.W1 59 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VPBROADCASTQ xmm1, xmm2/m64") (:page "VPBROADCAST") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (wrap 64 src))
+    (setq dest (dpb temp (byte 64 0) dest))
+    (setq dest (dpb temp (byte 64 64) dest))))
 
 (defx86 vbroadcasti32x2.xmm.xmm/m64 "EVEX.128.66.0F38.W0 59 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "VBROADCASTI32x2 xmm1, xmm2/m64") (:page "VPBROADCAST") (:vlen 128) (:cpuid :avx512vl :avx512dq)
-  (:unread "no FORM section of the override for this form"))
+  (let ((temp 0))
+    (setq temp (wrap 64 src))
+    (setq dest (dpb temp (byte 64 0) dest))
+    (setq dest (dpb temp (byte 64 64) dest))))
 
 (defx86 vpbroadcastb.xmm.reg "EVEX.128.66.0F38.W0 7A /r"
   ((dest :reg vec 128 :w) (src :rm gpr 32 :r))
@@ -3540,8 +4168,7 @@
 (defx86 vpcompressb.xmm.xmm "EVEX.128.66.0F38.W0 63 /r"
   ((dest :rm vec 128 :w) (src :reg vec 128 :r))
   (:asm "VPCOMPRESSB xmm1, xmm2") (:page "VPCOMPRESSB/VCOMPRESSW") (:vlen 128) (:cpuid :avx512vbmi2 :avx512vl)
-  (:unread "an assignment to * DEST [ VL - 1 : k * 8 ] remains unchanged * 
- ELSE DEST [ VL - 1 : k * 8 ]"))
+  (:unread "an assignment to * DEST [ VL - 1 : k * 8 ] remains unchanged * ELSE DEST [ VL - 1 : k * 8 ]"))
 
 (defx86 vpcompressw.m128.xmm "EVEX.128.66.0F38.W1 63 /r"
   ((dest :rm mem 128 :w :mem 128) (src :reg vec 128 :r))
@@ -3558,18 +4185,21 @@
 (defx86 vpcompressw.xmm.xmm "EVEX.128.66.0F38.W1 63 /r"
   ((dest :rm vec 128 :w) (src :reg vec 128 :r))
   (:asm "VPCOMPRESSW xmm1, xmm2") (:page "VPCOMPRESSB/VCOMPRESSW") (:vlen 128) (:cpuid :avx512vbmi2 :avx512vl)
-  (:unread "an assignment to * DEST [ VL - 1 : k * 16 ] remains unchanged * 
- ELSE DEST [ VL - 1 : k * 16 ]"))
+  (:unread "an assignment to * DEST [ VL - 1 : k * 16 ] remains unchanged * ELSE DEST [ VL - 1 : k * 16 ]"))
 
 (defx86 vpcompressd.xmm/m128.xmm "EVEX.128.66.0F38.W0 8B /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VPCOMPRESSD xmm1/m128, xmm2") (:page "VPCOMPRESSD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: * no controlmask *"))
+  (setq dest (dpb (wrap 32 src) (byte 32 0) dest))
+  (setq dest (dpb (bit-field src 32 32) (byte 32 32) dest))
+  (setq dest (dpb (bit-field src 64 32) (byte 32 64) dest))
+  (setq dest (dpb (bit-field src 96 32) (byte 32 96) dest)))
 
 (defx86 vpcompressq.xmm/m128.xmm "EVEX.128.66.0F38.W1 8B /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VPCOMPRESSQ xmm1/m128, xmm2") (:page "VPCOMPRESSQ") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: * no controlmask *"))
+  (setq dest (dpb (wrap 64 src) (byte 64 0) dest))
+  (setq dest (dpb (bit-field src 64 64) (byte 64 64) dest)))
 
 (defx86 vpconflictd.xmm.xmm/m128 "EVEX.128.66.0F38.W0 C4 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
@@ -3609,22 +4239,110 @@
 (defx86 vpdpbusd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 50 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPDPBUSD xmm1, xmm2, xmm3/m128") (:page "VPDPBUSD") (:vlen 128) (:cpuid :avx512vnni :avx512vl)
-  (:unread "the function SIGN_EXTEND"))
+  (let ((origdest 0) (t% 0) (p1word 0) (p2word 0) (p3word 0) (p4word 0))
+    (declare (type (unsigned-byte 128) origdest))
+    (setq origdest dest)
+    (setq t% (wrap 32 src2))
+    (setq p1word (* (wrap 8 src1) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 8 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 16 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 24 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (+ (+ (+ (+ (wrap 32 origdest) p1word) p2word) p3word) p4word)) (byte 32 0) dest))
+    (setq t% (bit-field src2 32 32))
+    (setq p1word (* (bit-field src1 32 8) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 40 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 48 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 56 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (+ (+ (+ (+ (bit-field origdest 32 32) p1word) p2word) p3word) p4word)) (byte 32 32) dest))
+    (setq t% (bit-field src2 64 32))
+    (setq p1word (* (bit-field src1 64 8) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 72 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 80 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 88 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (+ (+ (+ (+ (bit-field origdest 64 32) p1word) p2word) p3word) p4word)) (byte 32 64) dest))
+    (setq t% (bit-field src2 96 32))
+    (setq p1word (* (bit-field src1 96 8) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 104 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 112 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 120 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (+ (+ (+ (+ (bit-field origdest 96 32) p1word) p2word) p3word) p4word)) (byte 32 96) dest))))
 
 (defx86 vpdpbusds.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 51 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPDPBUSDS xmm1, xmm2, xmm3/m128") (:page "VPDPBUSDS") (:vlen 128) (:cpuid :avx512vnni :avx512vl)
-  (:unread "the function SIGN_EXTEND"))
+  (let ((origdest 0) (t% 0) (p1word 0) (p2word 0) (p3word 0) (p4word 0))
+    (declare (type (unsigned-byte 128) origdest))
+    (setq origdest dest)
+    (setq t% (wrap 32 src2))
+    (setq p1word (* (wrap 8 src1) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 8 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 16 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 24 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (+ (+ (sext 32 (wrap 32 origdest)) p1word) p2word) p3word) p4word))) (byte 32 0) dest))
+    (setq t% (bit-field src2 32 32))
+    (setq p1word (* (bit-field src1 32 8) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 40 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 48 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 56 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (+ (+ (sext 32 (bit-field origdest 32 32)) p1word) p2word) p3word) p4word))) (byte 32 32) dest))
+    (setq t% (bit-field src2 64 32))
+    (setq p1word (* (bit-field src1 64 8) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 72 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 80 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 88 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (+ (+ (sext 32 (bit-field origdest 64 32)) p1word) p2word) p3word) p4word))) (byte 32 64) dest))
+    (setq t% (bit-field src2 96 32))
+    (setq p1word (* (bit-field src1 96 8) (sext 8 (wrap 8 t%))))
+    (setq p2word (* (bit-field src1 104 8) (sext 8 (bit-field t% 8 8))))
+    (setq p3word (* (bit-field src1 112 8) (sext 8 (bit-field t% 16 8))))
+    (setq p4word (* (bit-field src1 120 8) (sext 8 (bit-field t% 24 8))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (+ (+ (sext 32 (bit-field origdest 96 32)) p1word) p2word) p3word) p4word))) (byte 32 96) dest))))
 
 (defx86 vpdpwssd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 52 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPDPWSSD xmm1, xmm2, xmm3/m128") (:page "VPDPWSSD") (:vlen 128) (:cpuid :avx512vnni :avx512vl)
-  (:unread "the function SIGN_EXTEND"))
+  (let ((origdest 0) (t% 0) (p1dword 0) (p2dword 0))
+    (declare (type (unsigned-byte 128) origdest))
+    (setq origdest dest)
+    (setq t% (wrap 32 src2))
+    (setq p1dword (* (sext 16 (wrap 16 src1)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 16 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (+ (+ (wrap 32 origdest) p1dword) p2dword)) (byte 32 0) dest))
+    (setq t% (bit-field src2 32 32))
+    (setq p1dword (* (sext 16 (bit-field src1 32 16)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 48 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (+ (+ (bit-field origdest 32 32) p1dword) p2dword)) (byte 32 32) dest))
+    (setq t% (bit-field src2 64 32))
+    (setq p1dword (* (sext 16 (bit-field src1 64 16)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 80 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (+ (+ (bit-field origdest 64 32) p1dword) p2dword)) (byte 32 64) dest))
+    (setq t% (bit-field src2 96 32))
+    (setq p1dword (* (sext 16 (bit-field src1 96 16)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 112 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (+ (+ (bit-field origdest 96 32) p1dword) p2dword)) (byte 32 96) dest))))
 
 (defx86 vpdpwssds.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W0 53 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPDPWSSDS xmm1, xmm2, xmm3/m128") (:page "VPDPWSSDS") (:vlen 128) (:cpuid :avx512vnni :avx512vl)
-  (:unread "the function SIGN_EXTEND"))
+  (let ((origdest 0) (t% 0) (p1dword 0) (p2dword 0))
+    (declare (type (unsigned-byte 128) origdest))
+    (setq origdest dest)
+    (setq t% (wrap 32 src2))
+    (setq p1dword (* (sext 16 (wrap 16 src1)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 16 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (sext 32 (wrap 32 origdest)) p1dword) p2dword))) (byte 32 0) dest))
+    (setq t% (bit-field src2 32 32))
+    (setq p1dword (* (sext 16 (bit-field src1 32 16)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 48 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (sext 32 (bit-field origdest 32 32)) p1dword) p2dword))) (byte 32 32) dest))
+    (setq t% (bit-field src2 64 32))
+    (setq p1dword (* (sext 16 (bit-field src1 64 16)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 80 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (sext 32 (bit-field origdest 64 32)) p1dword) p2dword))) (byte 32 64) dest))
+    (setq t% (bit-field src2 96 32))
+    (setq p1dword (* (sext 16 (bit-field src1 96 16)) (sext 16 (wrap 16 t%))))
+    (setq p2dword (* (sext 16 (bit-field src1 112 16)) (sext 16 (bit-field t% 16 16))))
+    (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (+ (+ (sext 32 (bit-field origdest 96 32)) p1dword) p2dword))) (byte 32 96) dest))))
 
 (defx86 vpermb.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W0 8D /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -3726,27 +4444,77 @@
 (defx86 vpermi2w.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 75 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMI2W xmm1, xmm2, xmm3/m128") (:page "VPERMI2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "a statement: DEST [ i + 15 : i ] = TMP_DEST [ i + id + 1 ] ? SRC2 [ off + 15 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 16 (wrap 3 tmp-dest)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 3) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 0) dest))
+    (setq off (* 16 (bit-field tmp-dest 16 3)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 19) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 16) dest))
+    (setq off (* 16 (bit-field tmp-dest 32 3)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 35) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 32) dest))
+    (setq off (* 16 (bit-field tmp-dest 48 3)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 51) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 48) dest))
+    (setq off (* 16 (bit-field tmp-dest 64 3)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 67) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 64) dest))
+    (setq off (* 16 (bit-field tmp-dest 80 3)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 83) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 80) dest))
+    (setq off (* 16 (bit-field tmp-dest 96 3)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 99) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 96) dest))
+    (setq off (* 16 (bit-field tmp-dest 112 3)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 115) 0) (bit-field src2 off 16) (bit-field src1 off 16)) (byte 16 112) dest))))
 
 (defx86 vpermi2d.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W0 76 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMI2D xmm1, xmm2, xmm3/m128") (:page "VPERMI2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: TMP_DEST [ i + id + 1 ] ? SRC2 [ off + 31 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 32 (wrap 2 tmp-dest)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 2) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 0) dest))
+    (setq off (* 32 (bit-field tmp-dest 32 2)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 34) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 32) dest))
+    (setq off (* 32 (bit-field tmp-dest 64 2)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 66) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 64) dest))
+    (setq off (* 32 (bit-field tmp-dest 96 2)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 98) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 96) dest))))
 
 (defx86 vpermi2q.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 76 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMI2Q xmm1, xmm2, xmm3/m128") (:page "VPERMI2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: TMP_DEST [ i + id + 1 ] ? SRC2 [ off + 63 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 64 (wrap 1 tmp-dest)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 1) 0) (bit-field src2 off 64) (bit-field src1 off 64)) (byte 64 0) dest))
+    (setq off (* 64 (bit-field tmp-dest 64 1)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 65) 0) (bit-field src2 off 64) (bit-field src1 off 64)) (byte 64 64) dest))))
 
 (defx86 vpermi2ps.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W0 77 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMI2PS xmm1, xmm2, xmm3/m128") (:page "VPERMI2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: TMP_DEST [ i + id + 1 ] ? SRC2 [ off + 31 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 32 (wrap 2 tmp-dest)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 2) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 0) dest))
+    (setq off (* 32 (bit-field tmp-dest 32 2)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 34) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 32) dest))
+    (setq off (* 32 (bit-field tmp-dest 64 2)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 66) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 64) dest))
+    (setq off (* 32 (bit-field tmp-dest 96 2)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 98) 0) (bit-field src2 off 32) (bit-field src1 off 32)) (byte 32 96) dest))))
 
 (defx86 vpermi2pd.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 77 /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMI2PD xmm1, xmm2, xmm3/m128") (:page "VPERMI2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: TMP_DEST [ i + id + 1 ] ? SRC2 [ off + 63 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 64 (wrap 1 tmp-dest)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 1) 0) (bit-field src2 off 64) (bit-field src1 off 64)) (byte 64 0) dest))
+    (setq off (* 64 (bit-field tmp-dest 64 1)))
+    (setq dest (dpb (if (/= (bit-at tmp-dest 65) 0) (bit-field src2 off 64) (bit-field src1 off 64)) (byte 64 64) dest))))
 
 (defx86 vpermilpd.xmm.xmm.xmm/m128~2 "EVEX.128.66.0F38.W1 0D /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -3783,7 +4551,7 @@
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VPERMILPS xmm1, xmm2/m128, imm8") (:page "VPERMILPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
   (let ((tmp-src1 0) (src% 0) (control 0) (dest% 0) (tmp 0) (tmp-dest 0) (src%% 0) (control% 0) (dest%% 0) (tmp% 0) (src%%% 0) (control%% 0) (dest%%% 0) (tmp%% 0) (src%%%% 0) (control%%% 0) (dest%%%% 0) (tmp%%% 0) (src%%%%% 0) (control%%%% 0) (dest%%%%% 0) (tmp%%%% 0) (src%%%%%% 0) (control%%%%% 0) (dest%%%%%% 0) (tmp%%%%% 0) (src%%%%%%% 0) (control%%%%%% 0) (dest%%%%%%% 0) (tmp%%%%%% 0) (src%%%%%%%% 0) (control%%%%%%% 0) (dest%%%%%%%% 0) (tmp%%%%%%% 0) (src%%%%%%%%% 0) (control%%%%%%%% 0) (dest%%%%%%%%% 0) (tmp%%%%%%%% 0) (src%%%%%%%%%% 0) (control%%%%%%%%% 0) (dest%%%%%%%%%% 0) (tmp%%%%%%%%% 0) (src%%%%%%%%%%% 0) (control%%%%%%%%%% 0) (dest%%%%%%%%%%% 0) (tmp%%%%%%%%%% 0) (src%%%%%%%%%%%% 0) (control%%%%%%%%%%% 0) (dest%%%%%%%%%%%% 0) (tmp%%%%%%%%%%% 0) (src%%%%%%%%%%%%% 0) (control%%%%%%%%%%%% 0) (dest%%%%%%%%%%%%% 0) (tmp%%%%%%%%%%%% 0) (src%%%%%%%%%%%%%% 0) (control%%%%%%%%%%%%% 0) (dest%%%%%%%%%%%%%% 0) (tmp%%%%%%%%%%%%% 0))
-    (declare (type (unsigned-byte 128) tmp-src1) (type (unsigned-byte 128) src%) (type (unsigned-byte 128) dest%) (type (unsigned-byte 128) src%%) (type (unsigned-byte 128) dest%%) (type (unsigned-byte 128) src%%%) (type (unsigned-byte 128) dest%%%) (type (unsigned-byte 128) src%%%%) (type (unsigned-byte 128) dest%%%%) (type (unsigned-byte 128) src%%%%%) (type (unsigned-byte 128) dest%%%%%) (type (unsigned-byte 128) src%%%%%%) (type (unsigned-byte 128) dest%%%%%%) (type (unsigned-byte 128) src%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%%%%))
+    (declare (type (unsigned-byte 256) tmp-src1) (type (unsigned-byte 128) src%) (type (unsigned-byte 128) dest%) (type (unsigned-byte 128) src%%) (type (unsigned-byte 128) dest%%) (type (unsigned-byte 128) src%%%) (type (unsigned-byte 128) dest%%%) (type (unsigned-byte 128) src%%%%) (type (unsigned-byte 128) dest%%%%) (type (unsigned-byte 128) src%%%%%) (type (unsigned-byte 128) dest%%%%%) (type (unsigned-byte 128) src%%%%%%) (type (unsigned-byte 128) dest%%%%%%) (type (unsigned-byte 128) src%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%%%) (type (unsigned-byte 128) src%%%%%%%%%%%%%%) (type (unsigned-byte 128) dest%%%%%%%%%%%%%%))
     (setq tmp-src1 (dpb (wrap 32 src1) (byte 32 0) tmp-src1))
     (setq tmp-src1 (dpb (bit-field src1 32 32) (byte 32 32) tmp-src1))
     (setq tmp-src1 (dpb (bit-field src1 64 32) (byte 32 64) tmp-src1))
@@ -4031,27 +4799,77 @@
 (defx86 vpermt2w.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 7D /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMT2W xmm1, xmm2, xmm3/m128") (:page "VPERMT2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "a statement: DEST [ i + 15 : i ] = SRC1 [ i + id + 1 ] ? SRC2 [ off + 15 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 16 (wrap 3 src1)))
+    (setq dest (dpb (if (/= (bit-at src1 3) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 0) dest))
+    (setq off (* 16 (bit-field src1 16 3)))
+    (setq dest (dpb (if (/= (bit-at src1 19) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 16) dest))
+    (setq off (* 16 (bit-field src1 32 3)))
+    (setq dest (dpb (if (/= (bit-at src1 35) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 32) dest))
+    (setq off (* 16 (bit-field src1 48 3)))
+    (setq dest (dpb (if (/= (bit-at src1 51) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 48) dest))
+    (setq off (* 16 (bit-field src1 64 3)))
+    (setq dest (dpb (if (/= (bit-at src1 67) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 64) dest))
+    (setq off (* 16 (bit-field src1 80 3)))
+    (setq dest (dpb (if (/= (bit-at src1 83) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 80) dest))
+    (setq off (* 16 (bit-field src1 96 3)))
+    (setq dest (dpb (if (/= (bit-at src1 99) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 96) dest))
+    (setq off (* 16 (bit-field src1 112 3)))
+    (setq dest (dpb (if (/= (bit-at src1 115) 0) (bit-field src2 off 16) (bit-field tmp-dest off 16)) (byte 16 112) dest))))
 
 (defx86 vpermt2d.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W0 7E /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMT2D xmm1, xmm2, xmm3/m128") (:page "VPERMT2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: SRC1 [ i + id + 1 ] ? SRC2 [ off + 31 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 32 (wrap 2 src1)))
+    (setq dest (dpb (if (/= (bit-at src1 2) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 0) dest))
+    (setq off (* 32 (bit-field src1 32 2)))
+    (setq dest (dpb (if (/= (bit-at src1 34) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 32) dest))
+    (setq off (* 32 (bit-field src1 64 2)))
+    (setq dest (dpb (if (/= (bit-at src1 66) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 64) dest))
+    (setq off (* 32 (bit-field src1 96 2)))
+    (setq dest (dpb (if (/= (bit-at src1 98) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 96) dest))))
 
 (defx86 vpermt2q.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 7E /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMT2Q xmm1, xmm2, xmm3/m128") (:page "VPERMT2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: SRC1 [ i + id + 1 ] ? SRC2 [ off + 63 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 64 (wrap 1 src1)))
+    (setq dest (dpb (if (/= (bit-at src1 1) 0) (bit-field src2 off 64) (bit-field tmp-dest off 64)) (byte 64 0) dest))
+    (setq off (* 64 (bit-field src1 64 1)))
+    (setq dest (dpb (if (/= (bit-at src1 65) 0) (bit-field src2 off 64) (bit-field tmp-dest off 64)) (byte 64 64) dest))))
 
 (defx86 vpermt2ps.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W0 7F /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMT2PS xmm1, xmm2, xmm3/m128") (:page "VPERMT2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: SRC1 [ i + id + 1 ] ? SRC2 [ off + 31 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 32 (wrap 2 src1)))
+    (setq dest (dpb (if (/= (bit-at src1 2) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 0) dest))
+    (setq off (* 32 (bit-field src1 32 2)))
+    (setq dest (dpb (if (/= (bit-at src1 34) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 32) dest))
+    (setq off (* 32 (bit-field src1 64 2)))
+    (setq dest (dpb (if (/= (bit-at src1 66) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 64) dest))
+    (setq off (* 32 (bit-field src1 96 2)))
+    (setq dest (dpb (if (/= (bit-at src1 98) 0) (bit-field src2 off 32) (bit-field tmp-dest off 32)) (byte 32 96) dest))))
 
 (defx86 vpermt2pd.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 7F /r"
   ((dest :reg vec 128 :rw) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
   (:asm "VPERMT2PD xmm1, xmm2, xmm3/m128") (:page "VPERMT2W/D/Q/PS/PD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a condition in words: SRC1 [ i + id + 1 ] ? SRC2 [ off + 63 : off ]"))
+  (let ((tmp-dest 0) (off 0))
+    (declare (type (unsigned-byte 128) tmp-dest))
+    (setq tmp-dest dest)
+    (setq off (* 64 (wrap 1 src1)))
+    (setq dest (dpb (if (/= (bit-at src1 1) 0) (bit-field src2 off 64) (bit-field tmp-dest off 64)) (byte 64 0) dest))
+    (setq off (* 64 (bit-field src1 64 1)))
+    (setq dest (dpb (if (/= (bit-at src1 65) 0) (bit-field src2 off 64) (bit-field tmp-dest off 64)) (byte 64 64) dest))))
 
 (defx86 vpexpandb.xmm.m128 "EVEX.128.66.0F38.W0 62 /r"
   ((dest :reg vec 128 :w) (src :rm mem 128 :r :mem 128))
@@ -4176,92 +4994,158 @@
 (defx86 vpmovdb.xmm/m32.xmm "EVEX.128.F3.0F38.W0 31 /r"
   ((dest :rm vec 128 :w :mem 32) (src :reg vec 128 :r))
   (:asm "VPMOVDB xmm1/m32, xmm2") (:page "VPMOVDB/VPMOVSDB/VPMOVUSDB") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 8 (wrap 32 src)) (byte 8 0) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 32 32)) (byte 8 8) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 64 32)) (byte 8 16) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 96 32)) (byte 8 24) dest))
+  (setq dest (dpb 0 (byte 96 32) dest)))
 
 (defx86 vpmovsdb.xmm/m32.xmm "EVEX.128.F3.0F38.W0 21 /r"
   ((dest :rm vec 128 :w :mem 32) (src :reg vec 128 :r))
   (:asm "VPMOVSDB xmm1/m32, xmm2") (:page "VPMOVDB/VPMOVSDB/VPMOVUSDB") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 32 (wrap 32 src)))) (byte 8 0) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 32 (bit-field src 32 32)))) (byte 8 8) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 32 (bit-field src 64 32)))) (byte 8 16) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 32 (bit-field src 96 32)))) (byte 8 24) dest))
+  (setq dest (dpb 0 (byte 96 32) dest)))
 
 (defx86 vpmovusdb.xmm/m32.xmm "EVEX.128.F3.0F38.W0 11 /r"
   ((dest :rm vec 128 :w :mem 32) (src :reg vec 128 :r))
   (:asm "VPMOVUSDB xmm1/m32, xmm2") (:page "VPMOVDB/VPMOVSDB/VPMOVUSDB") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (saturate 0 255 (wrap 32 src)) (byte 8 0) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 32 32)) (byte 8 8) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 64 32)) (byte 8 16) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 96 32)) (byte 8 24) dest))
+  (setq dest (dpb 0 (byte 96 32) dest)))
 
 (defx86 vpmovdw.xmm/m64.xmm "EVEX.128.F3.0F38.W0 33 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVDW xmm1/m64, xmm2") (:page "VPMOVDW/VPMOVSDW/VPMOVUSDW") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 16 (wrap 32 src)) (byte 16 0) dest))
+  (setq dest (dpb (wrap 16 (bit-field src 32 32)) (byte 16 16) dest))
+  (setq dest (dpb (wrap 16 (bit-field src 64 32)) (byte 16 32) dest))
+  (setq dest (dpb (wrap 16 (bit-field src 96 32)) (byte 16 48) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovsdw.xmm/m64.xmm "EVEX.128.F3.0F38.W0 23 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVSDW xmm1/m64, xmm2") (:page "VPMOVDW/VPMOVSDW/VPMOVUSDW") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 16 (saturate -32768 32767 (sext 32 (wrap 32 src)))) (byte 16 0) dest))
+  (setq dest (dpb (wrap 16 (saturate -32768 32767 (sext 32 (bit-field src 32 32)))) (byte 16 16) dest))
+  (setq dest (dpb (wrap 16 (saturate -32768 32767 (sext 32 (bit-field src 64 32)))) (byte 16 32) dest))
+  (setq dest (dpb (wrap 16 (saturate -32768 32767 (sext 32 (bit-field src 96 32)))) (byte 16 48) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovusdw.xmm/m64.xmm "EVEX.128.F3.0F38.W0 13 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVUSDW xmm1/m64, xmm2") (:page "VPMOVDW/VPMOVSDW/VPMOVUSDW") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (saturate 0 65535 (wrap 32 src)) (byte 16 0) dest))
+  (setq dest (dpb (saturate 0 65535 (bit-field src 32 32)) (byte 16 16) dest))
+  (setq dest (dpb (saturate 0 65535 (bit-field src 64 32)) (byte 16 32) dest))
+  (setq dest (dpb (saturate 0 65535 (bit-field src 96 32)) (byte 16 48) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovqb.xmm/m16.xmm "EVEX.128.F3.0F38.W0 32 /r"
   ((dest :rm vec 128 :w :mem 16) (src :reg vec 128 :r))
   (:asm "VPMOVQB xmm1/m16, xmm2") (:page "VPMOVQB/VPMOVSQB/VPMOVUSQB") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 8 (wrap 64 src)) (byte 8 0) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 64 64)) (byte 8 8) dest))
+  (setq dest (dpb 0 (byte 112 16) dest)))
 
 (defx86 vpmovsqb.xmm/m16.xmm "EVEX.128.F3.0F38.W0 22 /r"
   ((dest :rm vec 128 :w :mem 16) (src :reg vec 128 :r))
   (:asm "VPMOVSQB xmm1/m16, xmm2") (:page "VPMOVQB/VPMOVSQB/VPMOVUSQB") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 64 (wrap 64 src)))) (byte 8 0) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 64 (bit-field src 64 64)))) (byte 8 8) dest))
+  (setq dest (dpb 0 (byte 112 16) dest)))
 
 (defx86 vpmovusqb.xmm/m16.xmm "EVEX.128.F3.0F38.W0 12 /r"
   ((dest :rm vec 128 :w :mem 16) (src :reg vec 128 :r))
   (:asm "VPMOVUSQB xmm1/m16, xmm2") (:page "VPMOVQB/VPMOVSQB/VPMOVUSQB") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (saturate 0 255 (wrap 64 src)) (byte 8 0) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 64 64)) (byte 8 8) dest))
+  (setq dest (dpb 0 (byte 112 16) dest)))
 
 (defx86 vpmovqd.xmm/m128.xmm "EVEX.128.F3.0F38.W0 35 /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "VPMOVQD xmm1/m128, xmm2") (:page "VPMOVQD/VPMOVSQD/VPMOVUSQD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 32 (wrap 64 src)) (byte 32 0) dest))
+  (setq dest (dpb (wrap 32 (bit-field src 64 64)) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovsqd.xmm/m64.xmm "EVEX.128.F3.0F38.W0 25 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVSQD xmm1/m64, xmm2") (:page "VPMOVQD/VPMOVSQD/VPMOVUSQD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (sext 64 (wrap 64 src)))) (byte 32 0) dest))
+  (setq dest (dpb (wrap 32 (saturate -2147483648 2147483647 (sext 64 (bit-field src 64 64)))) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovusqd.xmm/m64.xmm "EVEX.128.F3.0F38.W0 15 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVUSQD xmm1/m64, xmm2") (:page "VPMOVQD/VPMOVSQD/VPMOVUSQD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (saturate 0 4294967295 (wrap 64 src)) (byte 32 0) dest))
+  (setq dest (dpb (saturate 0 4294967295 (bit-field src 64 64)) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovqw.xmm/m32.xmm "EVEX.128.F3.0F38.W0 34 /r"
   ((dest :rm vec 128 :w :mem 32) (src :reg vec 128 :r))
   (:asm "VPMOVQW xmm1/m32, xmm2") (:page "VPMOVQW/VPMOVSQW/VPMOVUSQW") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 16 (wrap 64 src)) (byte 16 0) dest))
+  (setq dest (dpb (wrap 16 (bit-field src 64 64)) (byte 16 16) dest))
+  (setq dest (dpb 0 (byte 96 32) dest)))
 
 (defx86 vpmovsqw.xmm/m32.xmm "EVEX.128.F3.0F38.W0 24 /r"
   ((dest :rm vec 128 :w :mem 32) (src :reg vec 128 :r))
   (:asm "VPMOVSQW xmm1/m32, xmm2") (:page "VPMOVQW/VPMOVSQW/VPMOVUSQW") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 16 (saturate -32768 32767 (sext 64 (wrap 64 src)))) (byte 16 0) dest))
+  (setq dest (dpb (wrap 16 (saturate -32768 32767 (sext 64 (bit-field src 64 64)))) (byte 16 16) dest))
+  (setq dest (dpb 0 (byte 96 32) dest)))
 
 (defx86 vpmovusqw.xmm/m32.xmm "EVEX.128.F3.0F38.W0 14 /r"
   ((dest :rm vec 128 :w :mem 32) (src :reg vec 128 :r))
   (:asm "VPMOVUSQW xmm1/m32, xmm2") (:page "VPMOVQW/VPMOVSQW/VPMOVUSQW") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (saturate 0 65535 (wrap 64 src)) (byte 16 0) dest))
+  (setq dest (dpb (saturate 0 65535 (bit-field src 64 64)) (byte 16 16) dest))
+  (setq dest (dpb 0 (byte 96 32) dest)))
 
 (defx86 vpmovwb.xmm/m64.xmm "EVEX.128.F3.0F38.W0 30 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVWB xmm1/m64, xmm2") (:page "VPMOVWB/VPMOVSWB/VPMOVUSWB") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 8 (wrap 16 src)) (byte 8 0) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 16 16)) (byte 8 8) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 32 16)) (byte 8 16) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 48 16)) (byte 8 24) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 64 16)) (byte 8 32) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 80 16)) (byte 8 40) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 96 16)) (byte 8 48) dest))
+  (setq dest (dpb (wrap 8 (bit-field src 112 16)) (byte 8 56) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovswb.xmm/m64.xmm "EVEX.128.F3.0F38.W0 20 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVSWB xmm1/m64, xmm2") (:page "VPMOVWB/VPMOVSWB/VPMOVUSWB") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (wrap 16 src)))) (byte 8 0) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (bit-field src 16 16)))) (byte 8 8) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (bit-field src 32 16)))) (byte 8 16) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (bit-field src 48 16)))) (byte 8 24) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (bit-field src 64 16)))) (byte 8 32) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (bit-field src 80 16)))) (byte 8 40) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (bit-field src 96 16)))) (byte 8 48) dest))
+  (setq dest (dpb (wrap 8 (saturate -128 127 (sext 16 (bit-field src 112 16)))) (byte 8 56) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmovuswb.xmm/m64.xmm "EVEX.128.F3.0F38.W0 10 /r"
   ((dest :rm vec 128 :w :mem 64) (src :reg vec 128 :r))
   (:asm "VPMOVUSWB xmm1/m64, xmm2") (:page "VPMOVWB/VPMOVSWB/VPMOVUSWB") (:vlen 128) (:cpuid :avx512vl :avx512bw)
-  (:unread "two Operation sections for this form"))
+  (setq dest (dpb (saturate 0 255 (wrap 16 src)) (byte 8 0) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 16 16)) (byte 8 8) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 32 16)) (byte 8 16) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 48 16)) (byte 8 24) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 64 16)) (byte 8 32) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 80 16)) (byte 8 40) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 96 16)) (byte 8 48) dest))
+  (setq dest (dpb (saturate 0 255 (bit-field src 112 16)) (byte 8 56) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 vpmultishiftqb.xmm.xmm.xmm/m128 "EVEX.128.66.0F38.W1 83 /r"
   ((dest :reg vec 128 :w) (src1 :vvvv vec 128 :r) (src2 :rm vec 128 :r :mem 128))
@@ -4960,7 +5844,7 @@
 (defx86 vrndscalepd.xmm.xmm/m128.imm8 "EVEX.128.66.0F3A.W1 09 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VRNDSCALEPD xmm1, xmm2/m128, imm8") (:page "VRNDSCALEPD") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a memory test of no operand: * src is a memory operand *"))
+  (:unread "the function BROADCAST64"))
 
 (defx86 vrndscaleph.xmm.xmm/m128.imm8 "EVEX.128.NP.0F3A.W0 08 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -4970,7 +5854,7 @@
 (defx86 vrndscaleps.xmm.xmm/m128.imm8 "EVEX.128.66.0F3A.W0 08 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "VRNDSCALEPS xmm1, xmm2/m128, imm8") (:page "VRNDSCALEPS") (:vlen 128) (:cpuid :avx512vl :avx512f)
-  (:unread "a memory test of no operand: * src is a memory operand *"))
+  (:unread "the function BROADCAST32"))
 
 (defx86 vrsqrt14pd.xmm.xmm/m128 "EVEX.128.66.0F38.W1 4E /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
@@ -5046,4 +5930,4 @@
   (setq dest (dpb (logxor (bit-field src1 64 32) (bit-field src2 64 32)) (byte 32 64) dest))
   (setq dest (dpb (logxor (bit-field src1 96 32) (bit-field src2 96 32)) (byte 32 96) dest)))
 
-;;; 580 forms: 358 with semantics, 222 unread
+;;; 582 forms: 534 with semantics, 48 unread

@@ -25,6 +25,7 @@ DEST[111:104] := ABS(SRC[111:104]);
 DEST[119:112] := ABS(SRC[119:112]);
 DEST[127:120] := ABS(SRC[127:120]);
 FORM vpabsb.xmm.xmm/m128
+FORM vpabsb.xmm.xmm/m128~2
 DEST[7:0] := ABS(SRC[7:0]);
 DEST[15:8] := ABS(SRC[15:8]);
 DEST[23:16] := ABS(SRC[23:16]);
@@ -84,6 +85,7 @@ DEST[95:80] := ABS(SRC[95:80]);
 DEST[111:96] := ABS(SRC[111:96]);
 DEST[127:112] := ABS(SRC[127:112]);
 FORM vpabsw.xmm.xmm/m128
+FORM vpabsw.xmm.xmm/m128~2
 DEST[15:0] := ABS(SRC[15:0]);
 DEST[31:16] := ABS(SRC[31:16]);
 DEST[47:32] := ABS(SRC[47:32]);
@@ -115,6 +117,7 @@ DEST[63:32] := ABS(SRC[63:32]);
 DEST[95:64] := ABS(SRC[95:64]);
 DEST[127:96] := ABS(SRC[127:96]);
 FORM vpabsd.xmm.xmm/m128
+FORM vpabsd.xmm.xmm/m128~2
 DEST[31:0] := ABS(SRC[31:0]);
 DEST[63:32] := ABS(SRC[63:32]);
 DEST[95:64] := ABS(SRC[95:64]);
@@ -128,3 +131,6 @@ DEST[159:128] := ABS(SRC[159:128]);
 DEST[191:160] := ABS(SRC[191:160]);
 DEST[223:192] := ABS(SRC[223:192]);
 DEST[255:224] := ABS(SRC[255:224]);
+FORM vpabsq.xmm.xmm/m128
+DEST[63:0] := ABS(SRC[63:0]);
+DEST[127:64] := ABS(SRC[127:64]);

@@ -252,8 +252,16 @@ static int operand(Form* f, const char* s, Opnd* o, const char** why) {
         o->width = s[0] == 'x' ? 128 : 256;
         if (*q >= '0' && *q <= '9') ++q;
         if (!*q) return o->regonly = 1, 1;
-        if (*q == '/' && q[1] == 'm' && (n = (int)strtol(q + 2, &end, 10)) >= 8 && n <= 256 && !*end)
-            return o->mem = n, 1;
+        if (*q == '/') {
+            const char* m = q + 1;
+            while (*m == ' ') ++m; /* SDM typo: 'xmm2/ m128' (VPSLLDQ EVEX.128) */
+            if (*m == 'm') {
+                ++m;
+                if (*m == 'm') ++m; /* SDM typo: 'xmm2/mm128' (VMOVDQU32 EVEX.128) */
+                if ((n = (int)strtol(m, &end, 10)) >= 8 && n <= 256 && !*end)
+                    return o->mem = n, 1;
+            }
+        }
         return *why = "a vector operand it can't read", 0;
     }
     if (!strcmp(s, "<XMM0>")) return o->cls = CL_VEC, o->width = 128, o->role = R_FIXED, o->fixed = 0, o->regonly = 1, 1;
@@ -435,10 +443,11 @@ static void lisp_name(Form* f) {
         const char* t = f->op[k].text;
         if (p < e) *p++ = '.';
         if (f->op[k].cls == CL_VEC && f->op[k].role != R_FIXED) {
-            /* xmm1 -> xmm, xmm2/m128 -> xmm/m128 */
-            *p++ = t[0], *p++ = t[1], *p++ = t[2];
-            t += 3;
-            if (*t >= '0' && *t <= '9') ++t;
+            /* xmm1 -> xmm, xmm2/m128 -> xmm/m128 (and SDM typos xmm2/mm128, xmm2/ m128) */
+            int w = snprintf(p, (size_t)(e - p + 1), f->op[k].mem ? "%s/m%d" : "%s",
+                             f->op[k].width == 256 ? "ymm" : "xmm", f->op[k].mem);
+            if (w > 0) p += w < e - p ? w : (int)(e - p);
+            continue;
         }
         for (; *t && p < e; ++t) {
             char c = *t;

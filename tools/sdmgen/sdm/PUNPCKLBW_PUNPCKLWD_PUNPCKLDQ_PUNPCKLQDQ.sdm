@@ -25,6 +25,7 @@ TEMP[119:112] := DEST[63:56];
 TEMP[127:120] := SRC[63:56];
 DEST[127:0] := TEMP[127:0];
 FORM vpunpcklbw.xmm.xmm.xmm/m128
+FORM vpunpcklbw.xmm.xmm.xmm/m128~2
 DEST[7:0] := SRC1[7:0];
 DEST[15:8] := SRC2[7:0];
 DEST[23:16] := SRC1[15:8];
@@ -85,6 +86,7 @@ TEMP[111:96] := DEST[63:48];
 TEMP[127:112] := SRC[63:48];
 DEST[127:0] := TEMP[127:0];
 FORM vpunpcklwd.xmm.xmm.xmm/m128
+FORM vpunpcklwd.xmm.xmm.xmm/m128~2
 DEST[15:0] := SRC1[15:0];
 DEST[31:16] := SRC2[15:0];
 DEST[47:32] := SRC1[31:16];
@@ -117,6 +119,7 @@ TEMP[95:64] := DEST[63:32];
 TEMP[127:96] := SRC[63:32];
 DEST[127:0] := TEMP[127:0];
 FORM vpunpckldq.xmm.xmm.xmm/m128
+FORM vpunpckldq.xmm.xmm.xmm/m128~2
 DEST[31:0] := SRC1[31:0];
 DEST[63:32] := SRC2[31:0];
 DEST[95:64] := SRC1[63:32];
@@ -135,6 +138,7 @@ TEMP[63:0] := DEST[63:0];
 TEMP[127:64] := SRC[63:0];
 DEST[127:0] := TEMP[127:0];
 FORM vpunpcklqdq.xmm.xmm.xmm/m128
+FORM vpunpcklqdq.xmm.xmm.xmm/m128~2
 DEST[63:0] := SRC1[63:0];
 DEST[127:64] := SRC2[63:0];
 FORM vpunpcklqdq.ymm.ymm.ymm/m256

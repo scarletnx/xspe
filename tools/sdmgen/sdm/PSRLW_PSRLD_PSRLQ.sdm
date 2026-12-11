@@ -38,6 +38,7 @@ ELSE
 FI;
 DEST[127:0] := TEMP[127:0];
 FORM vpsrlw.xmm.xmm.xmm/m128
+FORM vpsrlw.xmm.xmm.xmm/m128~2
 COUNT := SRC2[63:0];
 IF (COUNT > 15)
 THEN
@@ -54,6 +55,7 @@ ELSE
 FI;
 DEST[127:0] := TEMP[127:0];
 FORM vpsrlw.xmm.xmm.imm8
+FORM vpsrlw.xmm.xmm/m128.imm8
 COUNT := imm8;
 IF (COUNT > 15)
 THEN
@@ -142,6 +144,7 @@ ELSE
 FI;
 DEST[127:0] := TEMP[127:0];
 FORM vpsrld.xmm.xmm.xmm/m128
+FORM vpsrld.xmm.xmm.xmm/m128~2
 COUNT := SRC2[63:0];
 IF (COUNT > 31)
 THEN
@@ -154,6 +157,7 @@ ELSE
 FI;
 DEST[127:0] := TEMP[127:0];
 FORM vpsrld.xmm.xmm.imm8
+FORM vpsrld.xmm.xmm/m128.imm8
 COUNT := imm8;
 IF (COUNT > 31)
 THEN
@@ -218,6 +222,7 @@ ELSE
 FI;
 DEST[127:0] := TEMP[127:0];
 FORM vpsrlq.xmm.xmm.xmm/m128
+FORM vpsrlq.xmm.xmm.xmm/m128~2
 COUNT := SRC2[63:0];
 IF (COUNT > 63)
 THEN
@@ -228,6 +233,7 @@ ELSE
 FI;
 DEST[127:0] := TEMP[127:0];
 FORM vpsrlq.xmm.xmm.imm8
+FORM vpsrlq.xmm.xmm/m128.imm8
 COUNT := imm8;
 IF (COUNT > 63)
 THEN

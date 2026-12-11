@@ -16,6 +16,7 @@ TEMP[111:96] := SaturateSignedDwordToUnsignedWord (SRC[95:64]);
 TEMP[127:112] := SaturateSignedDwordToUnsignedWord (SRC[127:96]);
 DEST[127:0] := TEMP[127:0];
 FORM vpackusdw.xmm.xmm.xmm/m128
+FORM vpackusdw.xmm.xmm.xmm/m128~2
 DEST[15:0] := SaturateSignedDwordToUnsignedWord (SRC1[31:0]);
 DEST[31:16] := SaturateSignedDwordToUnsignedWord (SRC1[63:32]);
 DEST[47:32] := SaturateSignedDwordToUnsignedWord (SRC1[95:64]);

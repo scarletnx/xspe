@@ -1,0 +1,34 @@
+# DPPD—Dot Product of Packed Double Precision Floating-Point Values -- override
+# Erratum L-62: the Operation defines 'DP_primitive (SRC1, SRC2)' in terms of DEST and SRC and calls it as a function
+# ('DEST[127:0] := DP_Primitive(SRC1[127:0], SRC2[127:0])', another spelling); its +0.0 is the bits 0. Here the
+# procedure's statements per form, on the form's sources (the legacy form's DEST and SRC, the VEX form's SRC1 and
+# SRC2), under 'FORM <its Lisp name>'.
+@operation
+FORM dppd.xmm.xmm/m128.imm8
+IF (imm8[4] = 1)
+    THEN TEMP1[63:0] := DEST[63:0] * SRC[63:0];
+    ELSE TEMP1[63:0] := 0; FI;
+IF (imm8[5] = 1)
+    THEN TEMP1[127:64] := DEST[127:64] * SRC[127:64];
+    ELSE TEMP1[127:64] := 0; FI;
+TEMP2[63:0] := TEMP1[63:0] + TEMP1[127:64];
+IF (imm8[0] = 1)
+    THEN DEST[63:0] := TEMP2[63:0];
+    ELSE DEST[63:0] := 0; FI;
+IF (imm8[1] = 1)
+    THEN DEST[127:64] := TEMP2[63:0];
+    ELSE DEST[127:64] := 0; FI;
+FORM vdppd.xmm.xmm.xmm/m128.imm8
+IF (imm8[4] = 1)
+    THEN TEMP1[63:0] := SRC1[63:0] * SRC2[63:0];
+    ELSE TEMP1[63:0] := 0; FI;
+IF (imm8[5] = 1)
+    THEN TEMP1[127:64] := SRC1[127:64] * SRC2[127:64];
+    ELSE TEMP1[127:64] := 0; FI;
+TEMP2[63:0] := TEMP1[63:0] + TEMP1[127:64];
+IF (imm8[0] = 1)
+    THEN DEST[63:0] := TEMP2[63:0];
+    ELSE DEST[63:0] := 0; FI;
+IF (imm8[1] = 1)
+    THEN DEST[127:64] := TEMP2[63:0];
+    ELSE DEST[127:64] := 0; FI;

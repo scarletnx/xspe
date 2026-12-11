@@ -21,3 +21,14 @@
 (defmacro x86-aes-inv-mix-columns (state) "InvMixColumns ([FIPS197] 5.3.3)" `(aes-inv-mix-columns ,state))
 (defmacro x86-aes-sub-word (word) "SubWord ([FIPS197] 5.2)" `(aes-sub-word ,word))
 (defmacro x86-aes-rot-word (word) "RotWord ([FIPS197] 5.2)" `(aes-rot-word ,word))
+
+(defmacro x86-gf2p8-mul (a b)
+  "GF(2^8) product modulo x^8 + x^4 + x^3 + x + 1 (#x11B, GF2P8MULB)"
+  (let ((va (gensym "A")) (vb (gensym "B")) (p (gensym "P")) (k (gensym "K")))
+    `(let ((,va (wrap 8 ,a)) (,vb (wrap 8 ,b)) (,p 0))
+       (declare (type (unsigned-byte 16) ,va ,vb ,p))
+       (dotimes (,k 8)
+         (when (/= (logand ,vb 1) 0) (setq ,p (logxor ,p ,va)))
+         (setq ,va (logand (logxor (ash ,va 1) (if (/= (logand ,va #x80) 0) #x11B 0)) #xFF)
+               ,vb (ash ,vb -1)))
+       (wrap 8 ,p))))

@@ -1,0 +1,35 @@
+# VPDPW[SU,US,UU]D[,S]—Multiply and Add Unsigned and Signed Words With and Without Saturation -- override
+# Erratum: a page break in Vol. 2C 5-492 splits 'IF *UU instruction version*:' from its body and shifts the
+# following 'ELSE:' left, ending the FOR loop early. Here the exact Operation with its indentation preserved.
+@operation
+VPDPW[UU,SU,US]D[,S] dest, src1, src2 (VEX encoded version)
+VL = (128, 256)
+KL = VL/32
+
+ORIGDEST := DEST
+
+IF *src1 is signed*:
+    src1extend := SIGN_EXTEND
+ELSE:
+    src1extend := ZERO_EXTEND
+FI;
+IF *src2 is signed*:
+    src2extend := SIGN_EXTEND
+ELSE:
+    src2extend := ZERO_EXTEND
+FI;
+
+FOR i := 0 TO KL-1
+    p1dword := src1extend(SRC1.word[2*i+0]) * src2extend(SRC2.word[2*i+0])
+    p2dword := src1extend(SRC1.word[2*i+1]) * src2extend(SRC2.word[2*i+1])
+    IF *saturating version*
+        THEN
+            IF *UU instruction version*
+                THEN DEST.dword[i] := UNSIGNED_DWORD_SATURATE(ORIGDEST.dword[i] + p1dword + p2dword)
+                ELSE DEST.dword[i] := SIGNED_DWORD_SATURATE(ORIGDEST.dword[i] + p1dword + p2dword)
+            FI;
+        ELSE
+            DEST.dword[i] := ORIGDEST.dword[i] + p1dword + p2dword
+    FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0

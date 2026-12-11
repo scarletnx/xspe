@@ -5,6 +5,7 @@
 # VPBROADCASTD, VPBROADCASTQ ymm and VBROADCASTI128 sections.
 @operation
 FORM vpbroadcastb.xmm.xmm/m8
+FORM vpbroadcastb.xmm.xmm/m8~2
 temp := SRC[7:0]
 DEST[7:0] := temp
 DEST[15:8] := temp
@@ -57,6 +58,7 @@ DEST[239:232] := temp
 DEST[247:240] := temp
 DEST[255:248] := temp
 FORM vpbroadcastw.xmm.xmm/m16
+FORM vpbroadcastw.xmm.xmm/m16~2
 temp := SRC[15:0]
 DEST[15:0] := temp
 DEST[31:16] := temp
@@ -85,6 +87,7 @@ DEST[223:208] := temp
 DEST[239:224] := temp
 DEST[255:240] := temp
 FORM vpbroadcastd.xmm.xmm/m32
+FORM vpbroadcastd.xmm.xmm/m32~2
 temp := SRC[31:0]
 DEST[31:0] := temp
 DEST[63:32] := temp
@@ -101,6 +104,8 @@ DEST[191:160] := temp
 DEST[223:192] := temp
 DEST[255:224] := temp
 FORM vpbroadcastq.xmm.xmm/m64
+FORM vpbroadcastq.xmm.xmm/m64~2
+FORM vbroadcasti32x2.xmm.xmm/m64
 temp := SRC[63:0]
 DEST[63:0] := temp
 DEST[127:64] := temp
