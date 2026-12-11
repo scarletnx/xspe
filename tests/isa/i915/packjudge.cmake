@@ -45,8 +45,13 @@ endif()
 if(unpack)
     set(unpack_def -DPACKJUDGE_UNPACK)
 endif()
-execute_process(COMMAND ${CC} -std=gnu11 -O0 -DNDEBUG ${unpack_def} -I${OUT} -I${MESA}/src -I${MESA}/include -I${MESA}/src/intel/genxml
-        -I${MESA}/src/util ${OUT}/packjudge.c -lm -o ${OUT}/packjudge
+# Mesa's u_endian.h takes its <endian.h> branch only when HAVE_ENDIAN_H is defined (Meson defines it);
+# its C --unpack also passes &values->Array for array-of-struct group fields (an error by default in Clang 23 / GCC 14+)
+if(HAVE_ENDIAN_H)
+    set(endian_def -DHAVE_ENDIAN_H)
+endif()
+execute_process(COMMAND ${CC} -std=gnu11 -O0 -DNDEBUG -Wno-incompatible-pointer-types ${unpack_def} ${endian_def}
+        -I${OUT} -I${MESA}/src -I${MESA}/include -I${MESA}/src/intel/genxml -I${MESA}/src/util ${OUT}/packjudge.c -lm -o ${OUT}/packjudge
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the pack checks failed: ${err}")

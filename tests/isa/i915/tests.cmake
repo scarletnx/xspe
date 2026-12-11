@@ -94,12 +94,19 @@ if(XSPE_REGEN AND TARGET i915gen)
     # Mesa's pack functions (gen_pack_header.py run on the generation's genxml)
     find_program(XSPE_PYTHON3 python3)
     if(XSPE_PYTHON3)
+        include(CheckIncludeFile)
+        check_include_file(endian.h XSPE_HAVE_ENDIAN_H)
+        if(XSPE_HAVE_ENDIAN_H)
+            set(i915_endian_arg -DHAVE_ENDIAN_H=1)
+        else()
+            set(i915_endian_arg)
+        endif()
         foreach(m ${i915_models})
             string(TOUPPER ${m} M)
             string(REPLACE ";" "," xml "${i915_xml_${m}}")
             add_test(NAME i915_pack_${m}
                 COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${XSPE_CC_ARG} -DPYTHON=${XSPE_PYTHON3}
-                    -DMESA=${XSPE_MESA_DIR} -DXML=${xml}
+                    -DMESA=${XSPE_MESA_DIR} -DXML=${xml} ${i915_endian_arg}
                     "-DINPUT=${XSPE_CORE};${XSPE_I915_${M}};${i915_t}/packjudge.lisp"
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/i915_pack_${m} -P ${i915_t}/packjudge.cmake)
         endforeach()
