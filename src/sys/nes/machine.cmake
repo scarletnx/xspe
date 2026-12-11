@@ -3,7 +3,7 @@
 # call (XSPE_M6502_BUS, as the Atari 2600's 6507), run by its interpreter. It has no firmware the games call, so
 # hle, mle and lle are the same machine.
 set(XSPE_GUESTS m6502)
-set(XSPE_M6502_MODELS rp2a03)
+xspe_machine_models(m6502 rp2a03 REQUIRE rp2a03)
 set(XSPE_MACHINE_MODES hle mle lle)
 set(XSPE_M6502_BUS ON)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake)

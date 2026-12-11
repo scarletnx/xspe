@@ -4,7 +4,7 @@
 # (XSPE_CDC16_IO OFF: main.lisp defines the channel). No GPU, no display, no HLE, no
 # recompiler: the interpreter runs it, and lle is the only mode.
 set(XSPE_GUESTS cdc16)
-set(XSPE_CDC16_MODELS cy18)
+xspe_machine_models(cdc16 cy18)
 set(XSPE_CDC16_IO OFF)
 set(XSPE_MACHINE_MODES lle)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

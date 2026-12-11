@@ -16,7 +16,8 @@ macro(check name old default args ok want list)
     if(NOT "${old}" STREQUAL "")
         file(WRITE ${dir}/CMakeCache.txt "//the build's duo model\nXSPE_DUO_MODEL:STRING=${old}\n")
     endif()
-    execute_process(COMMAND ${CMAKE_COMMAND} -S ${proj} -B ${dir} -DXSPE_SRC=${SRC} "-DDEFAULT=${default}" ${args}
+    separate_arguments(arg_list UNIX_COMMAND "${args}")
+    execute_process(COMMAND ${CMAKE_COMMAND} -S ${proj} -B ${dir} -DXSPE_SRC=${SRC} "-DDEFAULT=${default}" ${arg_list}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     set(said "${out}${err}")
     string(REGEX REPLACE "[ \t\n]+" " " flat "${said}")
@@ -56,6 +57,23 @@ check(old-pair one "one;three" "" 1 "is read as XSPE_DUO_MODELS=one three [(]in 
 check(old-pair-other two "one;three" "" 1 "is read as XSPE_DUO_MODELS=two three [(]in place of its first, one[)]" "two;three")
 check(none "" "one;three" "" 1 "models: one three" "one;three")
 check(unknown "" "one" "-DXSPE_DUO_MODELS=four" 0 "XSPE_DUO_MODELS: no model four in .*/fam/model [(]there: one three two[)]" "")
+check(require-default "" "two" "-DXSPE_MACHINE=m -DREQUIRE=two" 1 "models: two" "two")
+check(require-extra "" "two" "-DXSPE_MACHINE=m -DREQUIRE=two -DXSPE_DUO_MODELS=one;two" 1 "models: one two" "one;two")
+check(require-miss "" "two" "-DXSPE_MACHINE=m -DREQUIRE=two -DXSPE_DUO_MODELS=one" 0
+    "XSPE_DUO_MODELS=one: m needs two [(]-DXSPE_DUO_MODELS=\"two\"[)]" "")
+check(require-pair-miss "" "two;three" "-DXSPE_MACHINE=m -DREQUIRE=two;three -DXSPE_DUO_MODELS=two" 0
+    "XSPE_DUO_MODELS=two: m needs three [(]-DXSPE_DUO_MODELS=\"two;three\"[)]" "")
+# an old tree whose cache holds the family's default (one) stops on reconfigure with the -D to give
+set(dir ${OUT}/require-old-cache)
+file(REMOVE_RECURSE ${dir})
+file(MAKE_DIRECTORY ${dir})
+file(WRITE ${dir}/CMakeCache.txt "XSPE_DUO_MODELS:STRING=one\n")
+execute_process(COMMAND ${CMAKE_COMMAND} -S ${proj} -B ${dir} -DXSPE_SRC=${SRC} -DXSPE_MACHINE=m -DDEFAULT=two -DREQUIRE=two
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+string(REGEX REPLACE "[ \t\n]+" " " flat "${out}${err}")
+if(rc EQUAL 0 OR NOT flat MATCHES "XSPE_DUO_MODELS=one: m needs two [(]-DXSPE_DUO_MODELS=\"two\"[)]")
+    string(APPEND failed "\n  require-old-cache: expected refusal (${rc}): ${out}${err}")
+endif()
 if(failed)
     message(FATAL_ERROR "a family's models:${failed}")
 endif()

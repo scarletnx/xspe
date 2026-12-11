@@ -6,7 +6,7 @@
 # takes <isa>-<model> (DEFINE-MODEL-FAMILY), so a machine lists the model whose names other areas use first.
 #
 # xspe_isa_models(<family> <dir> <default>...): XSPE_<FAMILY>_MODELS, a cache list whose default is DEFAULT (a
-# machine's machine.cmake may set it before, as a cache or an ordinary variable); each name checked against
+# machine's machine.cmake may set it before with xspe_machine_models or in the cache); each name checked against
 # <dir>/model/*.lisp, an unknown one refused with the models there. Sets XSPE_<FAMILY>_MODEL_FILES, the models'
 # files in the list's order, in the caller's scope.
 function(xspe_isa_models family dir)
@@ -15,6 +15,33 @@ function(xspe_isa_models family dir)
         "${family} CPU models: src/isa/${family}/model/<model>.lisp, a list, in load order (the first keeps the names)")
     xspe_isa_model_files(files ${family} ${dir} "${XSPE_${f}_MODELS}")
     set(XSPE_${f}_MODEL_FILES ${files} PARENT_SCOPE)
+endfunction()
+
+# xspe_machine_models(<family> <default>... [REQUIRE <model>...]): a machine's default for XSPE_<FAMILY>_MODELS in
+# the cache (when not already set by -D or an earlier configure), and when REQUIRE is given, check that each required
+# model is in XSPE_<FAMILY>_MODELS; an old cache or a -D without one stops here with both values and the -D to give.
+function(xspe_machine_models family)
+    cmake_parse_arguments(MM "" "" "REQUIRE" ${ARGN})
+    string(TOUPPER ${family} f)
+    if(NOT DEFINED CACHE{XSPE_${f}_MODELS})
+        set(XSPE_${f}_MODELS ${MM_UNPARSED_ARGUMENTS} CACHE STRING
+            "${family} CPU models: src/isa/${family}/model/<model>.lisp, a list, in load order (the first keeps the names)")
+    endif()
+    set(missing)
+    foreach(m IN LISTS MM_REQUIRE)
+        if(NOT m IN_LIST XSPE_${f}_MODELS)
+            list(APPEND missing ${m})
+        endif()
+    endforeach()
+    if(missing)
+        string(REPLACE ";" " " shown "${XSPE_${f}_MODELS}")
+        string(REPLACE ";" " " need "${missing}")
+        set(who "${XSPE_MACHINE}")
+        if(NOT who)
+            set(who "this machine")
+        endif()
+        message(FATAL_ERROR "XSPE_${f}_MODELS=${shown}: ${who} needs ${need} (-DXSPE_${f}_MODELS=\"${MM_UNPARSED_ARGUMENTS}\")")
+    endif()
 endfunction()
 
 # xspe_isa_model_files(<var> <family> <dir> <models>): the files of MODELS (a list) in its order, each checked

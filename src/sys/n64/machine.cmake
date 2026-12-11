@@ -11,7 +11,7 @@
 # src/isa/mips/bus.lisp); the presenter (src/present) shows the VI's
 # picture (present.lisp, show.lisp).
 set(XSPE_GUESTS mips rdp)
-set(XSPE_MIPS_MODELS vr4300 rsp)
+xspe_machine_models(mips vr4300 rsp REQUIRE vr4300 rsp)
 # the guest whose recompiler runs the VR4300 (cmake/switch.cmake): src/rec/mips<host>.lisp
 set(XSPE_MACHINE_REC mips)
 # hle (the default): the boot ROM skipped, the cartridge's IPL3 run from

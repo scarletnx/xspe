@@ -7,8 +7,8 @@
 # are the program, and hle, mle and lle are the same machine. Both processors run
 # in their interpreters.
 set(XSPE_GUESTS cdc12 cdc60)
-set(XSPE_CDC12_MODELS pp170)
-set(XSPE_CDC60_MODELS cyber175)
+xspe_machine_models(cdc12 pp170 REQUIRE pp170)
+xspe_machine_models(cdc60 cyber175 REQUIRE cyber175)
 set(XSPE_CDC12_IO OFF)
 set(XSPE_MACHINE_MODES hle mle lle)
 set(XSPE_MACHINE_BASE sys/cyber)

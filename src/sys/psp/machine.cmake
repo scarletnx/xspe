@@ -7,7 +7,7 @@
 # (src/sys/psp: the map, the loader of ELF and PRX programs and of EBOOT.PBP, the CPU's run loop and its
 # threads) calls the kernel's and the libraries' HLE by NID (sys/psp/hle, an HLE area).
 set(XSPE_GUESTS mips)
-set(XSPE_MIPS_MODELS allegrex)
+xspe_machine_models(mips allegrex REQUIRE allegrex)
 set(XSPE_MACHINE_CPU allegrex)
 # the guest whose recompiler runs the Allegrex (cmake/switch.cmake, cmake/recpairs.cmake)
 set(XSPE_MACHINE_REC mips)

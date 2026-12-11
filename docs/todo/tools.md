@@ -57,7 +57,6 @@ See also [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https:/
 - [#218](https://github.com/scarletnx/xspe/issues/218) — ctil: lower byte loops over guest memory to the host's memcpy, memmove, memset, memcmp and memchr (`src/sys/horizon/nn/libc.lisp`, `src/sys/horizon/nn/libcstr.lisp`)
 - [#234](https://github.com/scarletnx/xspe/issues/234) — claude_ste100 fails on main
 - [#241](https://github.com/scarletnx/xspe/issues/241) — docs_check (docs/texfmt.md's index) and present_picagpu fail on main (`docs/texfmt.md`)
-- [#547](https://github.com/scarletnx/xspe/issues/547) — cmake: a machine's fixed CPU list (XSPE_M6502_MODELS, XSPE_MIPS_MODELS) ignores a given -D and the cache shows another CPU
 - [#562](https://github.com/scarletnx/xspe/issues/562) — ctil: emit the sad paths (traps, exceptions, rare write-backs) out of line on its own (`tools/ctil/src/lower.c`)
 - [#587](https://github.com/scarletnx/xspe/issues/587) — tests: lower_sched_weak's output depends on the host threads' timing (one source of three under load) (`tests/sched/hostweak.lisp`)
 - [#747](https://github.com/scarletnx/xspe/issues/747) — ctil: 64% of a run's allocations are 8 bytes or less, against its data-oriented design

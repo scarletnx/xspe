@@ -15,7 +15,7 @@
 # (XSPE_M6502_BUS, src/isa/m6502/bus.lisp), which is where the devices are
 # stepped: the TIA three colour clocks a cycle, the RIOT one.
 set(XSPE_GUESTS m6502)
-set(XSPE_M6502_MODELS mos6507)
+xspe_machine_models(m6502 mos6507 REQUIRE mos6507)
 set(XSPE_MACHINE_MODES hle mle lle)
 set(XSPE_M6502_BUS ON)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
