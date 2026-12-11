@@ -96,6 +96,7 @@ const CmkOpt *cmk_opt(Cmk *m, size_t i);
 void list_split(const char *s, Strs *out);
 char *list_join(const Strs *s, const char *sep);
 int run_capture(char *const argv[], const char *dir, char **out, char **err, int quiet);
+int sha256_file(const char *path, char hex[65]);
 int sha512_file(const char *path, char hex[129]);
 
 #endif
