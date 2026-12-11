@@ -71,7 +71,7 @@ hardware it is the top of video memory: *unverified*).
 | `dispatch.lisp` | `kelvin-method`: a case generated from the table |
 | `vp.lisp` | the vertex program: the MAC and ILU slots as ISAs on the shading machine, the interpreter, an assembler |
 | `combine.lisp` | the register combiners: the arithmetic of the RC-STAGE and RC-FINAL words |
-| `ffvp.lisp` | the fixed vertex path: the composite transform and the pass-through; lighting, skinning, texgen, fog refused |
+| `ffvp.lisp` | the fixed vertex path: skinning, texgen, texture matrices, lighting, fog, composite transform, point parameters |
 | `pfifo.lisp` | the DMA pusher and puller, RAMHT, SET_OBJECT; `nv2a-assemble` for the tests |
 
 ## What is refused
@@ -85,20 +85,17 @@ The list:
 - MMIO: the blocks PRMA, PVIDEO, PCOUNTER, PVPE, PTV, PRMFB, PRMVIO,
   PSTRAPS, PRMCIO and PRMDIO; PGRAPH RDI (the internal RAMs); a USER
   access to a channel that is not current or not in DMA mode.
-- PFIFO: a handle with no valid RAMHT entry (a chained search is not
-  described); a method below `0x100` that is not SET_OBJECT; the methods of
-  a class other than Kelvin (`0x97`), named by class.
-- Kelvin: the window clip rectangles, smooth points, lines and polygons,
-  the point size, the clip range, the z-pass reports, the depth clamp
-  control, antialiasing, the shadow depth compare,
-  SET_TRANSFORM_DATA and LAUNCH_TRANSFORM_PROGRAM (`define-kel-unrun`);
-  a float or w depth buffer (CONTROL0); a depth bias on points or
-  lines; palette, YUV and float depth textures; a clear of a B8 or G8B8
-  surface; a transform program past slot 135 or a constant past 191; more
-  than 65536 inline words in one draw; INLINE_ARRAY with no array enabled.
+- PFIFO: a handle with no valid RAMHT entry (after linear-probe search);
+  a method below `0x100` that is not `SET_OBJECT` (`0x00`) or `SET_REFERENCE`
+  (`0x50`); the methods of a class other than Kelvin (`0x97`), named by class.
+- Kelvin: exclusive window clip mode (`SET_WINDOW_CLIP_TYPE` nonzero);
+  a float depth buffer (`CONTROL0` `Z_FORMAT`); a depth bias on points or
+  lines; YUV and float depth textures; a transform program or launch past
+  slot 135 or a constant past 191; more than 65536 inline words in one draw;
+  INLINE_ARRAY with no array enabled.
 - The combiners: a pixel without a final combiner.
-- The fixed vertex path: skinning, lighting, texture coordinate
-  generation, texture matrices, fog and point parameters.
+- The fixed vertex path: undocumented enum values in `SKIN_MODE`, `TEXGEN_*`,
+  `FOG_GEN_MODE` or `FOG_MODE`.
 - The vertex program has no run-time SPIR-V translator yet. The pair
   (`src/isel/nv2aspv.lisp`) covers MOV, ADD, MIN, MAX (MAC) and MOV, RCP,
   RSQ (ILU) with SPIR-V tiles; it names the other 13 operations.

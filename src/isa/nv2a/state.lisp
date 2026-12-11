@@ -166,6 +166,10 @@
   (elements 0 :type u32)               ; element indices collected (in INLINE when ELEMENT-MODE is 1)
   (element-mode 0 :type u8)            ; 0 none, 1 elements, 2 inline array, 3 arrays
   (array-first 0 :type u32) (array-count 0 :type u32)
+  ;; z-pass occlusion query pixel counter (CLEAR_REPORT_VALUE / GET_REPORT) and reusable shade state
+  ;; for vertex state programs (LAUNCH_TRANSFORM_PROGRAM)
+  (zpass-count 0 :type u32)
+  (vsh (make-shade) :type shade)
   ;; the pusher's stalls ([XEMU] pfifo.c): a flip, a NO_OPERATION trap, a context switch
   (wait-flip 0 :type u8) (wait-nop 0 :type u8) (wait-switch 0 :type u8)
   (core-clock 233333324 :type u32)     ; Hz: [XEMU] nv2a.c's NVPLL at reset

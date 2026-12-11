@@ -41,19 +41,31 @@
 
 (defun ramht-context (nv2a handle)
   "the context word of HANDLE's RAMHT entry (8 bytes: the handle, the context) at RAMHT_BASE << 12:
-   instance bits 0-15, engine 16-17, channel 24-28, valid 31; an entry of another handle or not
-   valid is refused by name and reads 0"
+   instance bits 0-15, engine 16-17, channel 24-28, valid 31. Linearly probes past colliding valid
+   entries; an empty slot or no match is refused by name and reads 0"
   (declare (type nv2a nv2a) (type u32 handle))
-  (let* ((e (+ (ash (bit-field (nreg pfifo-ramht) 4 5) 12) (* (ramht-hash nv2a handle) 8)))
-         (ctx (ramin-read nv2a (+ e 4))))
-    (if (or (/= (ramin-read nv2a e) handle) (= (bit-at ctx 31) 0))
+  (let* ((bits (+ 11 (bit-field (nreg pfifo-ramht) 16 2)))
+         (mask (- (ash 1 bits) 1))
+         (base (ash (bit-field (nreg pfifo-ramht) 4 5) 12))
+         (slot (ramht-hash nv2a handle))
+         (found 0) (out 0))
+    (declare (type u32 bits mask base slot out) (type u8 found))
+    (dotimes (k 64)
+      (when (= found 0)
+        (let* ((e (+ base (* slot 8)))
+               (h (ramin-read nv2a e))
+               (ctx (ramin-read nv2a (+ e 4))))
+          (cond ((= (bit-at ctx 31) 0) (setq found 2))
+                ((= h handle) (setq out ctx found 1))
+                (t (setq slot (logand (+ slot 1) mask)))))))
+    (if (= found 1)
+        out
         (progn
           (setf (nv2a-refused nv2a) (wrap 64 (+ (nv2a-refused nv2a) 1)))
           (when (= (aref (nv2a-said-block nv2a) 30) 0)
             (setf (aref (nv2a-said-block nv2a) 30) 1)
-            (nv2a-say-hex "nv2a: handle 0x" handle 8 " has no valid RAMHT entry (a chained search is not described): counted"))
-          0)
-        ctx)))
+            (nv2a-say-hex "nv2a: handle 0x" handle 8 " has no valid RAMHT entry: counted"))
+          0))))
 
 ;; DMA_STATE's fields
 (defmacro dma-state-count (s) `(bit-field ,s 18 11))
@@ -119,6 +131,10 @@
                    (aref (nv2a-regs nv2a) (+ (nv2a-register-slot* pgraph-ctx-cache5) sub)) instance)
              (nv2a-class-method nv2a (nv2a-bind-context nv2a sub) 0 instance)
              1))))
+    ((= method #x50)
+     ;; SET_REFERENCE: write PFIFO_CACHE1_REF (read back through USER offset #x48)
+     (setf (nreg pfifo-ref) value)
+     1)
     ((>= method #x100)
      (let ((v (if (and (>= method #x180) (< method #x200))
                   (ash (logand (ramht-context nv2a value) #xFFFF) 4)

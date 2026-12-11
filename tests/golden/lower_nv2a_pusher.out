@@ -12,7 +12,7 @@ DMA_STATE error after a reserved header (4): 4
 a step of budget 1 takes (1): 1
 then (3): 3
 nv2a: Kelvin method 0x1FFC is not a method of the class: counted
-nv2a: NV097_SET_WINDOW_CLIP_TYPE (not described) is refused: counted
+nv2a: NV097_SET_WINDOW_CLIP_TYPE exclusive mode is refused: counted
 DMA_STATE error (0): 0
 clears (1): 1
 draws: 2 arrays, 1 indexed, 1 inline, 1 immediate (5): 5
@@ -47,7 +47,38 @@ inline words of the last draw: 64 a vertex (C0): C0
 vertex 1 x (3F800000): 3F800000
 vertex 1 colour green 1.0 (3F800000): 3F800000
 vertex 1 colour red 0 (0): 0
-refused: 1FFC and WINDOW_CLIP_TYPE (2): 2
+refused: 1FFC and exclusive WINDOW_CLIP_TYPE (2): 2
+RAMHT probe + SET_REFERENCE via USER REF (12345678): 12345678
+scissor count (2): 2
+scissor 0 x=16 (10): 10
+scissor 0 width=304 (130): 130
+scissor 1 x=320 (140): 140
+viewport max-depth 0.5 (3F000000): 3F000000
+point-size 8.0 (41000000): 41000000
+line-width 3.0 (40400000): 40400000
+depth-clip (1): 1
+depth-clamp (1): 1
+multisample samples (4): 4
+multisample a2c (1): 1
+multisample sample-mask (FF): FF
+depth kind w-float (1): 1
+tex0 depth24 fmt (1902E): 1902E
+tex0 shadow compare-enable (1): 1
+tex0 shadow compare LEQUAL (3): 3
+tex1 palette fmt (1900B): 1900B
+tex1 clut-format (19012): 19012
+tex1 clut-address (400): 400
+tex1 clut-pitch 128*4 (200): 200
+tex2 R6G5B5 fmt (19027): 19027
+texcoord3_4s attr12.x = 5.0 (40A00000): 40A00000
+texcoord3_4s attr12.w = 8.0 (41000000): 41000000
+G8B8 clear r (0): 0
+G8B8 clear b 1.0 (3F800000): 3F800000
+zpass report pixels 640*480 (4B000): 4B000
+zpass report done (0): 0
+XVSS c[10].x = 11.0 (41300000): 41300000
+XVSS c[10].w = 44.0 (42300000): 42300000
+extended refused count (0): 0
 words left: DEPTH_MASK's header is taken, its data waits (1): 1
 words left after READ_3D + 1 (0): 0
 DEPTH_MASK (1): 1

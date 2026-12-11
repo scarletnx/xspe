@@ -28,6 +28,11 @@ c0 * 1, blue to alpha (3F800000 3E808081 0 0)
   g: 3E808081
   b: 00000000
   a: 00000000
+final V1+R0 (clamped) + E*F (3F400000 3FA00000 3FA00000 3F000000)
+  r: 3F400000
+  g: 3FA00000
+  b: 3FA00000
+  a: 3F000000
 nv2a: a pixel without a final combiner (its colour) is not described: counted
 no final combiner: 0 (0): 00000000
 refused (1): 00000001

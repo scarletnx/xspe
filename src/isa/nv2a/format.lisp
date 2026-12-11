@@ -16,10 +16,10 @@
 ;;;; (kelvin_color_format_info_map: bytes, linear or swizzled, depth) and
 ;;;; pgraph/vk/constants.h (each format's channels as xemu reads them). A
 ;;;; texture whose format is swizzled lies in Morton order (core :morton, x bit
-;;;; first: [XEMU] pgraph/swizzle.c's masks). Not described: the palette format
-;;;; SZ_I8_A8R8G8B8 (its CLUT), the YUV formats LC_IMAGE_*, the float depth
-;;;; textures (their encodings are *unverified*); these codes stay 0, and the
-;;;; texture unit refuses them by name (kelvin.lisp).
+;;;; first: [XEMU] pgraph/swizzle.c's masks). Not described: the YUV formats
+;;;; LC_IMAGE_* and the NVIDIA float depth textures (their encodings are
+;;;; *unverified*); these codes stay 0, and the texture unit refuses them by
+;;;; name (kelvin.lisp).
 
 (in-package :isa.nv2a)
 
@@ -48,6 +48,8 @@
   (#x05 nv2a-tex-sz-r5g6b5 t (r g b 1) (16 (r 5 unorm) (g 6 unorm) (b 5 unorm)))
   (#x06 nv2a-tex-sz-a8r8g8b8 t (r g b a) (32 (a 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
   (#x07 nv2a-tex-sz-x8r8g8b8 t (r g b 1) (32 (x 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
+  ;; palette texture: 8-bit index into the unit's A8R8G8B8 CLUT (SET_TEXTURE_PALETTE)
+  (#x0B nv2a-tex-sz-i8-a8r8g8b8 t (i 0 0 1) (8 (i 8 uint)))
   ;; DXT blocks lie as BC1/BC2/BC3 blocks, in 4x4 blocks in rows ([XEMU] texture.c: not swizzled)
   (#x0C nv2a-tex-dxt1 nil :codec "BC1_RGBA" :block (4 4 8))
   (#x0E nv2a-tex-dxt23 nil :codec "BC2" :block (4 4 16))
@@ -65,9 +67,11 @@
   (#x1E nv2a-tex-lu-x8r8g8b8 nil (r g b 1) (32 (x 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
   (#x1F nv2a-tex-lu-a8 nil (1 1 1 a) (8 (a 8 unorm)))
   (#x20 nv2a-tex-lu-a8y8 nil (y y y a) (16 (a 8 unorm) (y 8 unorm)))
+  (#x27 nv2a-tex-sz-r6g5b5 t (r g b 1) (16 (r 6 unorm) (g 5 unorm) (b 5 unorm)))
   (#x28 nv2a-tex-sz-g8b8 t (b g b g) (16 (g 8 unorm) (b 8 unorm)))
   (#x29 nv2a-tex-sz-r8b8 t (r b b r) (16 (r 8 unorm) (b 8 unorm)))
   (#x2C nv2a-tex-sz-depth-y16 t (d 0 0 0) (16 (d 16 unorm)))
+  (#x2E nv2a-tex-lu-depth-x8-y24 nil (d 0 0 0) (32 (d 24 unorm) (x 8 uint)))
   (#x30 nv2a-tex-lu-depth-y16 nil (d 0 0 0) (16 (d 16 unorm)))
   (#x32 nv2a-tex-sz-y16 t (1 h l 1) (16 (h 8 unorm) (l 8 unorm)))
   (#x35 nv2a-tex-lu-y16 nil (1 h l 1) (16 (h 8 unorm) (l 8 unorm)))
@@ -149,6 +153,8 @@
   (#x19203 nv2a-surf-r5g6b5 (:color) (r g b 1) (16 (r 5 unorm) (g 6 unorm) (b 5 unorm)))
   (#x19204 nv2a-surf-x8r8g8b8-z (:color) (r g b x) (32 (x 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
   (#x19205 nv2a-surf-x8r8g8b8-o (:color) (r g b x) (32 (x 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
+  (#x19206 nv2a-surf-x1a7r8g8b8-z (:color) (r g b a) (32 (x 1 unorm) (a 7 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
+  (#x19207 nv2a-surf-x1a7r8g8b8-o (:color) (r g b a) (32 (x 1 unorm) (a 7 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
   (#x19208 nv2a-surf-a8r8g8b8 (:color) (r g b a) (32 (a 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
   (#x19209 nv2a-surf-b8 (:color) (b 0 0 1) (8 (b 8 unorm)))
   (#x1920A nv2a-surf-g8b8 (:color) (b g 0 1) (16 (g 8 unorm) (b 8 unorm)))

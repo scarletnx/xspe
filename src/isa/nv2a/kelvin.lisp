@@ -83,6 +83,64 @@
 
 ;;; ---- surfaces ------------------------------------------------------------------------------------
 
+(defkel-derive nv2a-derive-window-clip ()
+  "the scissor rectangles from WINDOW_CLIP_* (inclusive mode) or the surface clip"
+  (let* ((sh (kreg NV097_SET_SURFACE_CLIP_HORIZONTAL)) (sv (kreg NV097_SET_SURFACE_CLIP_VERTICAL))
+         (sx (logand sh #xFFFF)) (sw (ash sh -16)) (sy (logand sv #xFFFF)) (shh (ash sv -16))
+         (any 0))
+    (declare (type u32 sh sv sx sw sy shh any))
+    (dotimes (i 8)
+      (setq any (logior any (kreg NV097_SET_WINDOW_CLIP_HORIZONTAL i)
+                        (kreg NV097_SET_WINDOW_CLIP_VERTICAL i))))
+    (cond ((/= (kreg NV097_SET_WINDOW_CLIP_TYPE) 0)
+           (kel-refuse nv2a #x2B4 "NV097_SET_WINDOW_CLIP_TYPE exclusive mode")
+           (setf (gs scissor count) 1 (gs scissor 0 x) sx (gs scissor 0 y) sy
+                 (gs scissor 0 width) sw (gs scissor 0 height) shh))
+          ((= any 0)
+           (setf (gs scissor count) 1 (gs scissor 0 x) sx (gs scissor 0 y) sy
+                 (gs scissor 0 width) sw (gs scissor 0 height) shh))
+          (t
+           (let ((n 0) (px 0) (py 0) (pw 0) (ph 0))
+             (declare (type u8 n) (type u32 px py pw ph))
+             (dotimes (i 8)
+               (let* ((h (kreg NV097_SET_WINDOW_CLIP_HORIZONTAL i))
+                      (v (kreg NV097_SET_WINDOW_CLIP_VERTICAL i))
+                      (x0 (bit-field h 0 12)) (x1 (bit-field h 16 12))
+                      (y0 (bit-field v 0 12)) (y1 (bit-field v 16 12)))
+                 (when (and (>= x1 x0) (>= y1 y0))
+                   (let* ((cx0 (max sx x0)) (cy0 (max sy y0))
+                          (cx1 (min (+ sx sw) (+ x1 1))) (cy1 (min (+ sy shh) (+ y1 1))))
+                     (when (and (> cx1 cx0) (> cy1 cy0))
+                       (let ((cw (- cx1 cx0)) (ch (- cy1 cy0)))
+                         (when (or (= n 0) (/= cx0 px) (/= cy0 py) (/= cw pw) (/= ch ph))
+                           (setf (gs scissor n x) cx0 (gs scissor n y) cy0
+                                 (gs scissor n width) cw (gs scissor n height) ch)
+                           (setq px cx0 py cy0 pw cw ph ch n (+ n 1)))))))))
+             (if (= n 0)
+                 (setf (gs scissor count) 1 (gs scissor 0 x) 0 (gs scissor 0 y) 0
+                       (gs scissor 0 width) 0 (gs scissor 0 height) 0)
+                 (setf (gs scissor count) n)))))))
+
+(defkel-derive nv2a-derive-clip ()
+  "the viewport's depth range from CLIP_MIN/MAX and SURFACE_FORMAT's zeta depth"
+  (let* ((zf (bit-field (kreg NV097_SET_SURFACE_FORMAT) 4 4))
+         (zmax (if (= zf 1) 65535.0 16777215.0))
+         (cmin (kreg NV097_SET_CLIP_MIN)) (cmax (kreg NV097_SET_CLIP_MAX)))
+    (if (and (= cmin 0) (= cmax 0))
+        (setf (gs viewport 0 min-depth) 0.0 (gs viewport 0 max-depth) 1.0)
+        (setf (gs viewport 0 min-depth) (/ (bits-f32 cmin) zmax)
+              (gs viewport 0 max-depth) (/ (bits-f32 cmax) zmax)))))
+
+(defkel-derive nv2a-derive-aa ()
+  "multisampling from ANTI_ALIASING_CONTROL and SURFACE_FORMAT's ANTI_ALIASING field"
+  (let* ((aa (kreg NV097_SET_ANTI_ALIASING_CONTROL))
+         (sf-aa (bit-field (kreg NV097_SET_SURFACE_FORMAT) 12 4))
+         (mask (ash aa -16)))
+    (setf (gs multisample samples) (if (= (bit-at aa 0) 0) 1 (case sf-aa (1 2) (2 4) (otherwise 1)))
+          (gs multisample alpha-to-coverage) (bit-at aa 4)
+          (gs multisample alpha-to-one) (bit-at aa 8)
+          (gs multisample sample-mask) (if (= mask 0) #xFFFFFFFF mask))))
+
 (defkel-derive nv2a-derive-surface ()
   "the colour and zeta surfaces, the pass, the viewport and scissor from SURFACE_* and the context DMAs"
   (let* ((fmt (kreg NV097_SET_SURFACE_FORMAT))
@@ -106,9 +164,10 @@
           (gs pass active) 1 (gs pass x) x (gs pass y) y (gs pass width) w (gs pass height) hh
           (gs viewport count) 1
           (gs viewport 0 x) (float x 1.0) (gs viewport 0 y) (float y 1.0)
-          (gs viewport 0 width) (float w 1.0) (gs viewport 0 height) (float hh 1.0)
-          (gs scissor count) 1
-          (gs scissor 0 x) x (gs scissor 0 y) y (gs scissor 0 width) w (gs scissor 0 height) hh)))
+          (gs viewport 0 width) (float w 1.0) (gs viewport 0 height) (float hh 1.0))
+    (nv2a-derive-window-clip nv2a)
+    (nv2a-derive-clip nv2a)
+    (nv2a-derive-aa nv2a)))
 
 (defmethods-kel ((NV097_SET_CONTEXT_DMA_COLOR #x0194) (NV097_SET_CONTEXT_DMA_ZETA #x0198)
                  (NV097_SET_SURFACE_CLIP_HORIZONTAL #x0200) (NV097_SET_SURFACE_CLIP_VERTICAL #x0204)
@@ -157,16 +216,19 @@
 ;;; ---- raster, depth, stencil, blend ---------------------------------------------------------------
 
 ;; CONTROL0: bit 0 stencil write, bit 12 Z_FORMAT (a float depth buffer), bit 16 Z_PERSPECTIVE (w
-;; buffering). The float and w depth buffers are not described: their surfaces would need their own
-;; encodings ([XEMU] converts f16/f24 depths), so they are refused by name.
+;; buffering). W buffering sets the abstract depth kind to W-FLOAT; a float depth buffer would need
+;; its own surface encoding ([XEMU] converts f16/f24 depths), so bit 12 is refused by name.
 (defmethod-kel NV097_SET_CONTROL0 #x0290 (value)
-  (when (/= (logand value #x11000) 0)
-    (kel-refuse nv2a #x290 "NV097_SET_CONTROL0 with a float (Z_FORMAT) or w (Z_PERSPECTIVE) depth buffer")))
+  (setf (gs depth kind) (if (/= (bit-at value 16) 0) (gfx-code depth-kind w-float) (gfx-code depth-kind z)))
+  (when (/= (bit-at value 12) 0)
+    (kel-refuse nv2a #x290 "NV097_SET_CONTROL0 with a float (Z_FORMAT) depth buffer")))
 
 (define-kel-registers
-  ;; the fixed vertex path's state: read by its semantics (combine.lisp, ffvp)
+  ;; the fixed vertex path's state: read by its semantics (ffvp.lisp)
   (NV097_SET_LIGHT_CONTROL #x0294) (NV097_SET_COLOR_MATERIAL #x0298) (NV097_SET_FOG_GEN_MODE #x02A0)
-  (NV097_SET_LIGHTING_ENABLE #x0314) (NV097_SET_POINT_PARAMS_ENABLE #x0318) (NV097_SET_SKIN_MODE #x0328)
+  (NV097_SET_LIGHTING_ENABLE #x0314) (NV097_SET_POINT_PARAMS_ENABLE #x0318)
+  (NV097_SET_POINT_SMOOTH_ENABLE #x031C) (NV097_SET_LINE_SMOOTH_ENABLE #x0320)
+  (NV097_SET_POLY_SMOOTH_ENABLE #x0324) (NV097_SET_SKIN_MODE #x0328)
   (NV097_SET_NORMALIZATION_ENABLE #x03A4) (NV097_SET_MATERIAL_EMISSION (#x03A8 3 4))
   (NV097_SET_MATERIAL_ALPHA #x03B4) (NV097_SET_SPECULAR_ENABLE #x03B8) (NV097_SET_LIGHT_ENABLE_MASK #x03BC)
   (NV097_SET_TEXGEN_S (#x03C0 4 16)) (NV097_SET_TEXGEN_T (#x03C4 4 16)) (NV097_SET_TEXGEN_R (#x03C8 4 16))
@@ -175,11 +237,15 @@
   (NV097_SET_SPECULAR_PARAMS (#x09E0 6 4)) (NV097_SET_SCENE_AMBIENT_COLOR (#x0A10 3 4))
   (NV097_SET_POINT_PARAMS (#x0A30 8 4)) (NV097_SET_COLOR_KEY_COLOR (#x0AE0 4 4))
   (NV097_SET_BACK_LIGHT (#x0C00 128 4)) (NV097_SET_LIGHT (#x1000 256 4))
+  (NV097_SET_POLYGON_STIPPLE_ENABLE #x147C) (NV097_SET_POLYGON_STIPPLE_PATTERN (#x1480 32 4))
+  (NV097_SET_EDGE_FLAG #x16BC)
   (NV097_SET_BACK_SCENE_AMBIENT_COLOR (#x17A0 3 4)) (NV097_SET_BACK_MATERIAL_ALPHA #x17AC)
   (NV097_SET_BACK_MATERIAL_EMISSION (#x17B0 3 4)) (NV097_SET_LIGHT_TWO_SIDE_ENABLE #x17C4)
+  (NV097_SET_ZPASS_PIXEL_COUNT_ENABLE #x17CC)
   (NV097_SET_EYE_DIRECTION (#x17E0 3 4)) (NV097_SET_SHADER_CLIP_PLANE_MODE #x17F8)
   (NV097_SET_EYE_VECTOR (#x181C 3 4)) (NV097_SET_SPECULAR_PARAMS_BACK (#x1E28 6 4))
   (NV097_SET_SHADOW_ZSLOPE_THRESHOLD #x1E68)
+  (NV097_SET_TRANSFORM_DATA (#x1E80 4 4))
   (NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN #x1E98)
   ;; what CLEAR_SURFACE reads
   (NV097_SET_ZSTENCIL_CLEAR_VALUE #x1D8C) (NV097_SET_COLOR_CLEAR_VALUE #x1D90)
@@ -187,19 +253,77 @@
   ;; the vertex arrays, read when a draw ends
   (NV097_SET_VERTEX_DATA_ARRAY_OFFSET (#x1720 16 4)) (NV097_SET_VERTEX_DATA_ARRAY_FORMAT (#x1760 16 4)))
 
-(define-kel-unrun
-  ;; the window clip rectangles (the scissor is the surface's), smooth points, lines and polygons,
-  ;; the z-pass reports, the vertex state programs, the depth clamp control, antialiasing, shadow
-  ;; depth compare, the point size
-  (NV097_SET_WINDOW_CLIP_TYPE #x02B4) (NV097_SET_WINDOW_CLIP_HORIZONTAL (#x02C0 8 4))
-  (NV097_SET_WINDOW_CLIP_VERTICAL (#x02E0 8 4))
-  (NV097_SET_POINT_SMOOTH_ENABLE #x031C) (NV097_SET_LINE_SMOOTH_ENABLE #x0320)
-  (NV097_SET_POLY_SMOOTH_ENABLE #x0324) (NV097_SET_POINT_SIZE #x043C)
-  (NV097_SET_CLIP_MIN #x0394) (NV097_SET_CLIP_MAX #x0398)
-  (NV097_CLEAR_REPORT_VALUE #x17C8) (NV097_SET_ZPASS_PIXEL_COUNT_ENABLE #x17CC) (NV097_GET_REPORT #x17D0)
-  (NV097_SET_ZMIN_MAX_CONTROL #x1D78) (NV097_SET_ANTI_ALIASING_CONTROL #x1D7C)
-  (NV097_SET_SHADOW_DEPTH_FUNC #x1E6C)
-  (NV097_SET_TRANSFORM_DATA (#x1E80 4 4)) (NV097_LAUNCH_TRANSFORM_PROGRAM #x1E90))
+(defmethod-kel NV097_SET_WINDOW_CLIP_TYPE #x02B4 (value)
+  (nv2a-derive-window-clip nv2a))
+(defmethod-kel NV097_SET_WINDOW_CLIP_HORIZONTAL (#x02C0 8 4) (value i)
+  "writing slot I propagates VALUE to slots I..7 ([XEMU] pgraph.c)"
+  (do ((s i (+ s 1))) ((>= s 8))
+    (setf (kreg NV097_SET_WINDOW_CLIP_HORIZONTAL s) value))
+  (nv2a-derive-window-clip nv2a))
+(defmethod-kel NV097_SET_WINDOW_CLIP_VERTICAL (#x02E0 8 4) (value i)
+  "writing slot I propagates VALUE to slots I..7 ([XEMU] pgraph.c)"
+  (do ((s i (+ s 1))) ((>= s 8))
+    (setf (kreg NV097_SET_WINDOW_CLIP_VERTICAL s) value))
+  (nv2a-derive-window-clip nv2a))
+
+(defmethods-kel ((NV097_SET_CLIP_MIN #x0394) (NV097_SET_CLIP_MAX #x0398)) (value)
+  (nv2a-derive-clip nv2a))
+
+(defmethod-kel NV097_SET_LINE_WIDTH #x0380 (value)
+  "unsigned 6.3 fixed point"
+  (setf (gs raster line-width) (/ (float (logand value #x1FF) 1.0) 8.0)))
+
+(defmethod-kel NV097_SET_POINT_SIZE #x043C (value)
+  "unsigned 6.3 fixed point, max 0x1FF (63.875)"
+  (setf (gs raster point-size) (/ (float (logand value #x1FF) 1.0) 8.0)))
+
+(defmethod-kel NV097_SET_ZMIN_MAX_CONTROL #x1D78 (value)
+  "bits 0..3 depth clip (CULL_NEAR_FAR_EN), 4..7 depth clamp (ZCLAMP_EN)"
+  (setf (gs raster depth-clip) (b2i (/= (bit-field value 0 4) 0))
+        (gs raster depth-clamp) (b2i (/= (bit-field value 4 4) 0))))
+
+(defmethod-kel NV097_SET_ANTI_ALIASING_CONTROL #x1D7C (value)
+  (nv2a-derive-aa nv2a))
+
+(defmethod-kel NV097_SET_SHADOW_DEPTH_FUNC #x1E6C (value)
+  "shadow depth compare function (0 NEVER .. 7 ALWAYS) for the four texture units"
+  (let ((op (logand value 7)))
+    (dotimes (u 4)
+      (setf (gs sampler u compare) op))))
+
+(defmethod-kel NV097_CLEAR_REPORT_VALUE #x17C8 (value)
+  "clear the z-pass pixel counter (type 1 = ZPASS_PIXEL_CNT)"
+  (when (= value 1)
+    (setf (nv2a-zpass-count nv2a) 0)))
+
+(defmethod-kel NV097_GET_REPORT #x17D0 (value)
+  "16-byte report {timestamp_lo, timestamp_hi, result, 0} to SET_CONTEXT_DMA_REPORT + offset"
+  (let* ((a (logand (+ (nv2a-dma-address nv2a (kreg NV097_SET_CONTEXT_DMA_REPORT))
+                       (logand value #xFFFFFF))
+                    #x07FFFFFF))
+         (ts (ptimer-now nv2a))
+         (res (if (= (bit-field value 24 8) 1) (nv2a-zpass-count nv2a) 0)))
+    (nv2a-ram-write32 a (logand ts #xFFFFFFFF))
+    (nv2a-ram-write32 (logand (+ a 4) #x07FFFFFF) (logand (ash ts -32) #xFFFFFFFF))
+    (nv2a-ram-write32 (logand (+ a 8) #x07FFFFFF) res)
+    (nv2a-ram-write32 (logand (+ a 12) #x07FFFFFF) 0)))
+
+(defmethod-kel NV097_LAUNCH_TRANSFORM_PROGRAM #x1E90 (value)
+  "run a vertex state program (XVSS) from slot VALUE on TRANSFORM_DATA (v0), updating constants"
+  (if (>= value 136)
+      (kel-refuse nv2a #x1E90 "NV097_LAUNCH_TRANSFORM_PROGRAM past slot 135 (the program has 136)")
+      (let ((sh (nv2a-vsh nv2a)) (c (nv2a-constants nv2a)))
+        (shade-reset sh)
+        (shade-set-in sh 0 (vec4-bits (kreg NV097_SET_TRANSFORM_DATA 0) (kreg NV097_SET_TRANSFORM_DATA 1)
+                                      (kreg NV097_SET_TRANSFORM_DATA 2) (kreg NV097_SET_TRANSFORM_DATA 3)))
+        (dotimes (r 192)
+          (let ((b (* 4 r)))
+            (shade-set-const sh r (vec4-bits (aref c b) (aref c (+ b 1)) (aref c (+ b 2)) (aref c (+ b 3))))))
+        (nvp-run sh (nv2a-program nv2a) value)
+        (dotimes (r 192)
+          (let ((b (* 4 r)) (v (shade-const sh r)))
+            (setf (aref c b) (vec4-ref v 0) (aref c (+ b 1)) (vec4-ref v 1)
+                  (aref c (+ b 2)) (vec4-ref v 2) (aref c (+ b 3)) (vec4-ref v 3)))))))
 
 (defmethod-kel NV097_SET_FOG_MODE #x029C (value)
   (setf (gs fog source) (gfx-code fog-source vertex)))
@@ -386,10 +510,15 @@
          (mn (bit-field filter 16 8)) (mg (bit-field filter 24 4))
          (bias (bit-field filter 0 13))
          (dma (if (= (logand fmt 3) 2) (kreg NV097_SET_CONTEXT_DMA_B) (kreg NV097_SET_CONTEXT_DMA_A)))
+         (pal (kreg NV097_SET_TEXTURE_PALETTE u))
+         (pal-dma (if (/= (bit-at pal 0) 0) (kreg NV097_SET_CONTEXT_DMA_B) (kreg NV097_SET_CONTEXT_DMA_A)))
+         (pal-entries (ash 256 (- (bit-field pal 2 2))))
+         (is-pal (= c #x0B))
+         (is-depth (or (= c #x2C) (= c #x2E) (= c #x30)))
          (on (b2i (and (/= (bit-at ctl0 30) 0) (/= code 0)))))
     (when (and (/= (bit-at ctl0 30) 0) (= code 0))
       (kel-refuse nv2a (+ #x1B04 (* 64 u))
-                  "NV097_SET_TEXTURE_FORMAT with a colour format not described (palette, YUV, float depth)"))
+                  "NV097_SET_TEXTURE_FORMAT with a colour format not described (YUV, float depth)"))
     (setf (gs texture u enable) on
           (gs texture u kind) (cond ((/= (bit-at fmt 2) 0) (gfx-code texture-kind cube))
                                     ((= dim 3) (gfx-code texture-kind d3))
@@ -404,6 +533,14 @@
           (gs texture u depth) (if (= dim 3) (ash 1 lp) 1)
           (gs texture u levels) (max 1 (bit-field fmt 16 4))
           (gs texture u border) (bit-at fmt 3)
+          (gs texture u clut-format) (if is-pal #x19012 0)
+          (gs texture u clut-address) (if is-pal
+                                          (logand (+ (nv2a-dma-address nv2a pal-dma) (logand pal #xFFFFFFC0))
+                                                  #x07FFFFFF)
+                                          0)
+          (gs texture u clut-layout) (gfx-code texture-layout linear)
+          (gs texture u clut-pitch) (if is-pal (* pal-entries 4) 0)
+          (gs texture u clut-offset) 0
           (gs sampler u address-u) (kel->gfx address-mode (bit-field addr 0 4))
           (gs sampler u address-v) (kel->gfx address-mode (bit-field addr 8 4))
           (gs sampler u address-w) (kel->gfx address-mode (bit-field addr 16 4))
@@ -417,6 +554,8 @@
           (gs sampler u lod-bias) (/ (float (if (/= (bit-at bias 12) 0) (- bias 8192) bias) 1.0) 256.0)
           (gs sampler u max-lod) (/ (float (bit-field ctl0 6 12) 1.0) 256.0)
           (gs sampler u min-lod) (/ (float (bit-field ctl0 18 12) 1.0) 256.0)
+          (gs sampler u compare-enable) (b2i is-depth)
+          (gs sampler u compare) (logand (kreg NV097_SET_SHADOW_DEPTH_FUNC) 7)
           (gs sampler u border-r) (/ (float (bit-field (kreg NV097_SET_TEXTURE_BORDER_COLOR u) 16 8) 1.0) 255.0)
           (gs sampler u border-g) (/ (float (bit-field (kreg NV097_SET_TEXTURE_BORDER_COLOR u) 8 8) 1.0) 255.0)
           (gs sampler u border-b) (/ (float (bit-field (kreg NV097_SET_TEXTURE_BORDER_COLOR u) 0 8) 1.0) 255.0)
@@ -425,7 +564,8 @@
 (defmethods-kel ((NV097_SET_TEXTURE_OFFSET (#x1B00 4 64)) (NV097_SET_TEXTURE_FORMAT (#x1B04 4 64))
                  (NV097_SET_TEXTURE_ADDRESS (#x1B08 4 64)) (NV097_SET_TEXTURE_CONTROL0 (#x1B0C 4 64))
                  (NV097_SET_TEXTURE_CONTROL1 (#x1B10 4 64)) (NV097_SET_TEXTURE_FILTER (#x1B14 4 64))
-                 (NV097_SET_TEXTURE_IMAGE_RECT (#x1B1C 4 64)) (NV097_SET_TEXTURE_BORDER_COLOR (#x1B24 4 64)))
+                 (NV097_SET_TEXTURE_IMAGE_RECT (#x1B1C 4 64)) (NV097_SET_TEXTURE_PALETTE (#x1B20 4 64))
+                 (NV097_SET_TEXTURE_BORDER_COLOR (#x1B24 4 64)))
     (value i)
   (nv2a-derive-texture nv2a i))
 
@@ -434,9 +574,6 @@
   (NV097_SET_TEXTURE_SET_BUMP_ENV_MAT0 (#x1B28 4 64)) (NV097_SET_TEXTURE_SET_BUMP_ENV_MAT1 (#x1B2C 4 64))
   (NV097_SET_TEXTURE_SET_BUMP_ENV_MAT2 (#x1B30 4 64)) (NV097_SET_TEXTURE_SET_BUMP_ENV_MAT3 (#x1B34 4 64))
   (NV097_SET_TEXTURE_SET_BUMP_ENV_SCALE (#x1B38 4 64)) (NV097_SET_TEXTURE_SET_BUMP_ENV_OFFSET (#x1B3C 4 64)))
-
-(defmethod-kel NV097_SET_TEXTURE_PALETTE (#x1B20 4 64) (value i)
-  (kel-refuse nv2a #x1B20 "NV097_SET_TEXTURE_PALETTE (palette textures)"))
 
 ;;; ---- clears --------------------------------------------------------------------------------------
 
@@ -450,21 +587,23 @@
          (x0 (logand rh #xFFFF)) (x1 (ash rh -16)) (y0 (logand rv #xFFFF)) (y1 (ash rv -16))
          (rgb (bit-field value 4 4))
          (wide (case cf ((4 5 6 7 8) t) (otherwise nil)))
-         (r (cond (wide (/ (float (bit-field cv 16 8) 1.0) 255.0))
+         (r (cond ((or (= cf 9) (= cf 10)) 0.0)
+                  (wide (/ (float (bit-field cv 16 8) 1.0) 255.0))
                   ((= cf 3) (/ (float (bit-field cv 11 5) 1.0) 31.0))
                   (t (/ (float (bit-field cv 10 5) 1.0) 31.0))))
-         (g (cond (wide (/ (float (bit-field cv 8 8) 1.0) 255.0))
+         (g (cond ((= cf 9) 0.0)
+                  ((or wide (= cf 10)) (/ (float (bit-field cv 8 8) 1.0) 255.0))
                   ((= cf 3) (/ (float (bit-field cv 5 6) 1.0) 63.0))
                   (t (/ (float (bit-field cv 5 5) 1.0) 31.0))))
-         (b (if wide (/ (float (bit-field cv 0 8) 1.0) 255.0) (/ (float (bit-field cv 0 5) 1.0) 31.0)))
+         (b (if (or wide (= cf 9) (= cf 10))
+                (/ (float (bit-field cv 0 8) 1.0) 255.0)
+                (/ (float (bit-field cv 0 5) 1.0) 31.0)))
          (a (case cf ((1 4) 0.0) (6 (/ (float (bit-field cv 24 7) 1.0) 255.0))
               (7 (/ (float (logior #x80 (bit-field cv 24 7)) 1.0) 255.0))
               (8 (/ (float (bit-field cv 24 8) 1.0) 255.0)) (otherwise 1.0)))
          (depth (if (= zf 1) (/ (float (logand zv #xFFFF) 1.0) 65535.0) (/ (float (ash zv -8) 1.0) 16777215.0)))
          (stencil (if (= zf 1) 0 (logand zv #xFF)))
          (aspects (logior (b2i (/= rgb 0)) (ash (bit-at value 0) 1) (ash (bit-at value 1) 2))))
-    (when (and (/= rgb 0) (or (= cf 9) (= cf 10)))
-      (kel-refuse nv2a #x1D94 "NV097_CLEAR_SURFACE of a B8 or G8B8 colour surface"))
     (gfx-clear-masked gfx aspects 0 (logior (bit-at rgb 0) (ash (bit-at rgb 1) 1) (ash (bit-at rgb 2) 2)
                                             (ash (bit-at rgb 3) 3))
                       r g b a depth stencil x0 y0 (+ (- x1 x0) 1) (+ (- y1 y0) 1))
@@ -528,22 +667,23 @@
 (defmethod-kel NV097_SET_SPECULAR_COLOR4UB #x158C (value) (nv2a-attr-ub nv2a 4 value))
 
 (defmacro define-kel-texcoords ()
-  "SET_TEXCOORDn_2F/2S/4F/4S for the four units: attribute 9 + n"
+  "SET_TEXCOORDn_2F/2S/4F/4S for the four units: attribute 9 + n ([ENVYTOOLS] nv20_3d.xml, [XEMU] nv2a_regs.h)"
   `(progn
      ,@(loop for n from 0 below 4
-             for base in '(#x1590 #x15B8 #x15E0 #x1608)
+             for (b2f b2s b4f b4s) in '((#x1590 #x1598 #x15A0 #x15B0) (#x15B8 #x15C0 #x15C8 #x15D8)
+                                        (#x15E0 #x15E8 #x15F0 #x1600) (#x1608 #x1610 #x1620 #x1630))
              for a = (+ 9 n)
              nconc
              (list
-              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_2F" n) :isa.nv2a) (,base 2 4) (value i)
+              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_2F" n) :isa.nv2a) (,b2f 2 4) (value i)
                  (nv2a-attr-set nv2a ,a i value)
                  (nv2a-attr-set nv2a ,a 2 0) (nv2a-attr-set nv2a ,a 3 (f32-bits 1.0)))
-              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_2S" n) :isa.nv2a) ,(+ base 8) (value)
+              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_2S" n) :isa.nv2a) ,b2s (value)
                  (nv2a-attr-set nv2a ,a 0 (nv2a-attr-s16 value)) (nv2a-attr-set nv2a ,a 1 (nv2a-attr-s16 (ash value -16)))
                  (nv2a-attr-set nv2a ,a 2 0) (nv2a-attr-set nv2a ,a 3 (f32-bits 1.0)))
-              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_4F" n) :isa.nv2a) (,(+ base 16) 4 4) (value i)
+              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_4F" n) :isa.nv2a) (,b4f 4 4) (value i)
                  (nv2a-attr-set nv2a ,a i value))
-              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_4S" n) :isa.nv2a) (,(+ base 32) 2 4) (value i)
+              `(defmethod-kel ,(intern (format nil "NV097_SET_TEXCOORD~D_4S" n) :isa.nv2a) (,b4s 2 4) (value i)
                  (nv2a-attr-set nv2a ,a (* 2 i) (nv2a-attr-s16 value))
                  (nv2a-attr-set nv2a ,a (+ (* 2 i) 1) (nv2a-attr-s16 (ash value -16))))))))
 (define-kel-texcoords)
@@ -617,6 +757,9 @@
   (let ((gfx (nv2a-gfx nv2a)))
     (nv2a-derive-arrays nv2a)
     (gfx-draw gfx kind count 1 first 0 0)
+    (when (/= (kreg NV097_SET_ZPASS_PIXEL_COUNT_ENABLE) 0)
+      (setf (nv2a-zpass-count nv2a)
+            (wrap 32 (+ (nv2a-zpass-count nv2a) (wrap 32 (* (gs pass width) (gs pass height)))))))
     (setf (nv2a-draws nv2a) (wrap 64 (+ (nv2a-draws nv2a) 1)))
     (nv2a-event nv2a +nv2a-event-draw+))
   nil)

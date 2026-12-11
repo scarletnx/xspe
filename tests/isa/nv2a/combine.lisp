@@ -72,6 +72,15 @@
     (stage0 #x01200000 #x000800C0 #x00000000 #x00000000)
     (regs)
     (out4 "c0 * 1, blue to alpha (3F800000 3E808081 0 0)" (nv2a-combine g *sh*))
+    ;; final combiner V1+R0 (reg 14) and E*F (reg 15):
+    ;; stage 0 puts v0 (0.5, 0.5, 1, 1) into r0; v1 is (0, 0.25, 0.5, 0)
+    ;; CW0: A=0, B=0, C=0x0F (E*F = t0 * v0 = 0.25, 0.5, 0.25), D=0x0E (V1+R0 clamped = 0.5, 0.75, 1.0)
+    ;; CW1: E=0x08 (t0), F=0x04 (v0), G=0x1C (r0.a=0.5), flags=0x80 (clamp sum)
+    ;; result RGB = D + C = (0.75, 1.25, 1.25), alpha = 0.5
+    (stage0 #x04200000 #x000000C0 #x00000000 #x00000000)
+    (final #x00000F0E #x08041C80)
+    (regs)
+    (out4 "final V1+R0 (clamped) + E*F (3F400000 3FA00000 3FA00000 3F000000)" (nv2a-combine g *sh*))
     ;; no final combiner: refused, the colour is 0
     (final 0 0)
     (regs)
