@@ -1,0 +1,4 @@
+vs_pos_x 41400000
+ps_mrt0_b 3F000000
+refuse_status 2 wrong 0
+[exit 0]
