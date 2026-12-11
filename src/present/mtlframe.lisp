@@ -707,18 +707,3 @@
 (defun present-shot (path)
   (declare (type string path))
   (if (= (pr-open *present*) 1) (host-mtlp-dump path) -1))
-
-;;; ---- compute rasterizer stubs (until #183 backend-neutral raster split) --------------------------
-
-(defun present-raster-open (w h) (declare (type u32 w h) (ignore w h)) -1)
-(defun present-raster-draw (g) (declare (type gfx g) (ignore g)) 0)
-(defun present-raster-upload-begin (w h) (declare (type u32 w h) (ignore w h)) 0)
-(defun present-raster-upload (x y w h at) (declare (type u32 x y w h at) (ignore x y w h at)) nil)
-(defun present-raster-show (x y w h full) (declare (type u32 x y w h full) (ignore x y w h full)) -1)
-(defun present-raster-read (x y w h) (declare (type u32 x y w h) (ignore x y w h)) -1)
-(defun present-raster-put16 (at v) (declare (type u32 at v) (ignore at v)) nil)
-(defun present-raster-get (at bytes) (declare (type u32 at bytes) (ignore at bytes)) 0)
-(defun present-raster-want-x () 0)
-(defun present-raster-want-y () 0)
-(defun present-raster-want-w () 0)
-(defun present-raster-want-h () 0)

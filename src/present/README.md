@@ -39,10 +39,16 @@ areas, before `src/isel` (whose pairs use it).
 | `mtlpkg.lisp`, `mtlhosts.lisp`, `mtlshade.lisp`, `mtlstate.lisp`, `mtlframe.lisp` | the Metal 4 presenter (`XSPE_GPU=mtl`) over `ISA.MTL`, binary AIR 2.9 (`ISA.AIR`), and `tools/ctil/resolute/metal`, sharing `state.lisp`, `common.lisp`, and `texcache.lisp` |
 | `picture.lisp` | pictures a machine makes itself (a display area read on the CPU), uploaded and shown (`present-picture`, `present-show`) |
 | `sx.lisp` | integer shader expressions: Lisp forms written as SPIR-V instructions when a shader is built (`sx`, `define-sx`, `define-sx-params`), and the bodies of a machine's lane functions (`deflane`) |
+| `sxgrv.lisp` | the non-Vulkan sink for `sx`: builds the same shader forms as `grv` RVSDG nodes (`src/isel/grv.lisp`) for raw GPU and CPU compute hosts (`amdgpu`, `i915`, `sw`, `adreno`) |
 | `texcache.lisp` | the generic texture cache, for every GPU and both hosts: entries by key (address, format, size, levels, layout, tile mode, pitch), a fixed bound of 256 taken over in turn, and page buckets whose write serials make an entry invalid, skipping bumps on unread buckets (`texcache-find`, `-uploaded`, `-wrote`, `-range-now`) |
 | `input.lisp` | the generic vertex input and constant buffers: a draw's buffers, named by guest address in the abstract state, staged into the upload space (`present-stage-inputs`) through `present-guest-put`, which a machine defines over its memory; at most 64 KiB a buffer |
 | `detile.lisp` | a texture layout's detile compute shader, written through SX from the machine's own offset lane function, as the Vita's layouts are (`docs/texfmt.md`, "Layouts"; `define-detile`; the Switch's from `mx-bl-offset`), a word path and a byte path; blocks of at most 16 MiB (`detile-reserve`) |
-| `raster.lisp` | immediate primitives of the state drawn exactly by compute shaders over a rasterizer's own memory (`present-raster-draw`, `-upload`, `-show`, `-read`) |
+| `raster.lisp` | Vulkan compute rasterizer primitives (`present-raster-memory`, `-module-pipeline`, `-block`, `-block-data`, `-dispatch`, `-upload*`, `-read`, `-output`, `-hash-*`) over `host-vkp-raster-*` |
+| `sxspr.lisp` | host-neutral PS1 SX compute rasterizer (`psx-spans`): shaders, primitive setup (`present-raster-open`, `-draw`, `-show`) shared across Vulkan, `amdgpu`, `sw`, `adreno`, and `i915` |
+| `amraster.lisp` | `amdgpu` compute rasterizer backend (`XSPE_GPU=amdgpu`): VRAM local memory, upload ring, `grvrdna` wave32 pipelines, PM4 2D dispatches, built-in 16/32-bit rect-copy kernels, readback, and FNV-1a RGB hashes |
+| `swgrvraster.lisp` | CPU compute rasterizer backend (`XSPE_GPU=sw`, `adreno`): flat Data-Oriented snapshots of `grv` graphs executed on 8-lane `grvrun-wave` compute waves (`*GRV-GROUP-LOG2* = 3`) |
+| `i9raster.lisp` | Intel gen 9 compute rasterizer backend (`XSPE_GPU=i915`, `cfl`): SIMD16 `grvi915` pipelines (`*GRV-GROUP-LOG2* = 4`), stateless A32 bindings, and 2D `GPGPU_WALKER` dispatches (`i915-cs-run-2d`) |
+| `noraster.lisp` | fallback `present-raster-*` surface (`present-raster-open` -> `-1`) for hosts without a compute rasterizer (`mtl`, `d3dkmt_nv`, `dx12`, non-`cfl` `i915`) |
 
 | The RSX's pair (`src/isel`) | Role |
 |---|---|
@@ -316,7 +322,15 @@ hardware has a texture cache that neither models). Drawn: the rules
 local memory layouts) are counted as skipped (TODO).
 
 The shaders are built once at `present-raster-open` with `sx`
-(`sx.lisp`): integer forms whose operations become SPIR-V instructions.
+(`sx.lisp` on Vulkan, `sxgrv.lisp` on raw GPU and CPU hosts). `sxspr.lisp`
+holds the host-neutral PS1 `psx-spans` shaders and primitive setup over the
+`present-raster-*` compute surface implemented by `raster.lisp` (Vulkan),
+`amraster.lisp` (`amdgpu`), `swgrvraster.lisp` (`sw` and `adreno`), and
+`i9raster.lisp` (`i915` `cfl`); `src/isel/gsvk.lisp` uses the same surface for
+the PS2 GS. Declarative host capabilities (`XSPE_GPU_HAS_VK` and
+`XSPE_GPU_HAS_RASTER` in `src/files.cmake`) select these layers without
+per-backend name lists, and hosts without a compute rasterizer load
+`noraster.lisp`.
 Their parameters are blocks of the upload buffer (`define-sx-params`
 names the words), bound at a dynamic offset. Bulk data (a transfer's words)
 follows its block in the same chunk (`present-raster-block-data`; a block
