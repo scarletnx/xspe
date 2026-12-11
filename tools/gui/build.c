@@ -90,6 +90,8 @@ static int mtime(const char *path, struct timespec *t)
 #ifdef _WIN32
 	/* Windows' stat gives whole seconds */
 	t->tv_sec = st.st_mtime, t->tv_nsec = 0;
+#elif defined(__APPLE__)
+	*t = st.st_mtimespec;
 #else
 	*t = st.st_mtim;
 #endif

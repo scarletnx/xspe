@@ -55,8 +55,8 @@ void self_path(const char *argv0, char *out, size_t size)
 		return;
 	}
 #elif defined(__APPLE__)
-	uint32_t n = (uint32_t)size;
 	char tmp[PATH_MAX];
+	uint32_t n = (uint32_t)sizeof tmp;
 	if (_NSGetExecutablePath(tmp, &n) == 0 && realpath(tmp, out))
 		return;
 #endif

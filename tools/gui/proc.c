@@ -9,7 +9,69 @@
 
 #include "proc.h"
 
-#ifndef _WIN32
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+
+/* ---- iOS (no child processes: fork and exec are unavailable in the iOS SDK) ---- */
+
+#include <poll.h>
+
+Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *err, char *msg, size_t msgsize)
+{
+	(void)argv, (void)dir, (void)flags, (void)out, (void)err;
+	snprintf(msg, msgsize, "iOS does not allow child processes");
+	return 0;
+}
+
+int proc_wait(Proc p)
+{
+	(void)p;
+	return -1;
+}
+
+Proc proc_wait_any(const Proc *ps, int n, int *st)
+{
+	(void)ps, (void)n, (void)st;
+	return 0;
+}
+
+void proc_kill(Proc p)
+{
+	(void)p;
+}
+
+int proc_poll(const int *fds, int n, int timeout_ms, int *ready)
+{
+	struct pollfd pf[16];
+	if (n > 16)
+		n = 16;
+	for (int i = 0; i < n; i++)
+		pf[i] = (struct pollfd){fds[i], POLLIN, 0};
+	int r;
+	while ((r = poll(pf, (nfds_t)n, timeout_ms)) < 0 && errno == EINTR)
+		;
+	if (r < 0)
+		return -1;
+	int k = 0;
+	for (int i = 0; i < n; i++) {
+		int on = (pf[i].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+		if (ready)
+			ready[i] = on;
+		k += on;
+	}
+	return k;
+}
+
+int proc_exec(char *const argv[])
+{
+	fprintf(stderr, "%s: iOS does not allow child processes\n", argv[0]);
+	return 127;
+}
+
+#elif !defined(_WIN32)
 
 /* ---- POSIX ---- */
 
