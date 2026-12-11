@@ -14,6 +14,16 @@ pdp1134f MMR1: R0 +2                                  000020
 pdp1134f MMR2: the instruction                        001006
 pdp1134f R0 backed out                                040000
 pdp1134f the pc pushed                                001006
+pdp1144c relocation on: MMR0                          000001
+pdp1144c page 1 stores at 100000                      001234
+pdp1144c non-resident: vector 250                     004250
+pdp1144c MMR0: error, page 2, on                      100005
+pdp1144c MMR1: R0 +2                                  000020
+pdp1144c MMR2: the instruction                        001006
+pdp1144c R0 backed out                                040000
+pdp1144c the pc pushed                                001006
+pdp1144c PIRQ level 5                                 020252
+pdp1144c PIRQ: vector 240                             004240
 pdp1145  relocation on: MMR0                          000001
 pdp1145  page 1 stores at 100000                      001234
 pdp1145  non-resident: vector 250                     004250
@@ -34,6 +44,14 @@ pdp1145f R0 backed out                                040000
 pdp1145f the pc pushed                                001006
 pdp1145f PIRQ level 5                                 020252
 pdp1145f PIRQ: vector 240                             004240
+pdp1160  relocation on: MMR0                          000001
+pdp1160  page 1 stores at 100000                      001234
+pdp1160  non-resident: vector 250                     004250
+pdp1160  MMR0: error, page 2, on                      100005
+pdp1160  MMR1: R0 +2                                  000020
+pdp1160  MMR2: the instruction                        001006
+pdp1160  R0 backed out                                040000
+pdp1160  the pc pushed                                001006
 pdp1170  relocation on: MMR0                          000001
 pdp1170  page 1 stores at 100000                      001234
 pdp1170  non-resident: vector 250                     004250
@@ -64,5 +82,5 @@ j11      R0 backed out                                040000
 j11      the pc pushed                                001006
 j11      PIRQ level 5                                 020252
 j11      PIRQ: vector 240                             004240
-66 checks, 0 wrong
+84 checks, 0 wrong
 [exit 0]

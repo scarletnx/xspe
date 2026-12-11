@@ -252,6 +252,10 @@
                  (fp-cc (if (= %lmode 1) (bit-at %m 31) (bit-at %m 15)) (b2i (= %m 0)) 0 0))))))))
 
 ;;; ---- FIS (KEV11): FADD, FSUB, FMUL, FDIV -------------------------------------------
+;;;
+;;; [PDP11AH] Appendix B item 22: on the LSI-11 (KD11-F / KEV11), FMUL and FDIV
+;;; push one word onto the stack under R6 as temporary scratch and pop it back,
+;;; leaving R6 unchanged while overwriting the word at (R6)-2.
 
 (defmacro def-fis (name op doc)
   `(defpdp11 ,name (:doc ,doc)
@@ -260,6 +264,8 @@
             (a0 (rdw (wrap 16 (+ a 4)) (space-d))) (a1 (rdw (wrap 16 (+ a 6)) (space-d)))
             (bv (fp-clean :dec-f (logior b0 (ash b1 16))))
             (av (fp-clean :dec-f (logior a0 (ash a1 16)))))
+       ,@(when (member op '(:mul :div))
+           `((wrw (wrap 16 (- (reg-n 6) 2)) (space-d) a)))
        ,@(when (eq op :div)
            `((when (= bv 0)
                (set-reg-fields psw n 1 z 0 v 1 c 1)

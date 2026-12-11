@@ -45,6 +45,27 @@
   (let ((c (fis-op 'fdiv #x40C0 0 #x4100 0))) ; 1.5 / 2.0 = 0.75 (#x4040)
     (fp-check "fis fdiv res" (mem-read 16 #o2004 :le) #x4040)))
 
+;; LSI-11 Appendix B item 22: FMUL and FDIV write one scratch word at (R6)-2
+;; while keeping R6 unchanged; FADD and FSUB leave (R6)-2 untouched.
+(flet ((fis-r6-probe (op)
+         (run-pdp :lsi11kev `((,op r0) (halt))
+                  :setup (lambda (cpu)
+                           (setf (aref (pdp11-r cpu) 0) #o2000)
+                           (mem-write 16 #o2000 #x4100 :le) (mem-write 16 #o2002 0 :le)
+                           (mem-write 16 #o2004 #x40C0 :le) (mem-write 16 #o2006 0 :le)
+                           (mem-write 16 #o3776 #xBEEF :le)))))
+  (let ((c (fis-r6-probe 'fadd)))
+    (fp-check "fis fadd keeps (R6)-2" (mem-read 16 #o3776 :le) #xBEEF)
+    (fp-check "fis fadd keeps R6" (aref (pdp11-r c) 6) #o4000))
+  (let ((c (fis-r6-probe 'fsub)))
+    (fp-check "fis fsub keeps (R6)-2" (mem-read 16 #o3776 :le) #xBEEF))
+  (let ((c (fis-r6-probe 'fmul)))
+    (fp-check "fis fmul clobbers (R6)-2" (not (= (mem-read 16 #o3776 :le) #xBEEF)) t)
+    (fp-check "fis fmul keeps R6" (aref (pdp11-r c) 6) #o4000))
+  (let ((c (fis-r6-probe 'fdiv)))
+    (fp-check "fis fdiv clobbers (R6)-2" (not (= (mem-read 16 #o3776 :le) #xBEEF)) t)
+    (fp-check "fis fdiv keeps R6" (aref (pdp11-r c) 6) #o4000)))
+
 ;; ---- FP11 on :j11 -------------------------------------------------------------------
 
 ;; Control + F-mode arithmetic: LDF, ADDF, SUBF, MULF, DIVF, NEGF, ABSF, CMPF, CFCC, STF, CLRF, TSTF

@@ -31,8 +31,9 @@
 (format t "~D encoders checked, ~D wrong~%" *enc-done* *enc-wrong*)
 
 (dolist (m (pdp11-models))
-  (format t "~(~8A~) add ~A add 6,6 ~A movb ~A br ~A/~A jsr ~A mul ~A~%"
+  (format t "~(~8A~) add ~A add 6,6 ~A movb ~A br ~A/~A jsr ~A mul ~A addf ~A fadd ~A~%"
           m (or (pdp11-insn-cost-units m 'add) "-") (or (pdp11-insn-time m 'add :src 6 :dst 6) "-")
           (or (pdp11-insn-cost-units m 'movb) "-") (or (pdp11-insn-time m 'br) "-")
           (or (pdp11-insn-time m 'br :taken nil) "-")
-          (or (pdp11-insn-cost-units m 'jsr) "-") (or (pdp11-insn-cost-units m 'mul) "-")))
+          (or (pdp11-insn-cost-units m 'jsr) "-") (or (pdp11-insn-cost-units m 'mul) "-")
+          (or (pdp11-insn-cost-units m 'addf) "-") (or (pdp11-insn-cost-units m 'fadd) "-")))

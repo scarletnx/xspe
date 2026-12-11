@@ -40,12 +40,15 @@
 ;;;;
 ;;;; Some rows are not the least time: the LSI-11's DIV (78 us, the only
 ;;;; figure, "Worst Case"), its MUL (24 us, both operands under 256), the
-;;;; J-11's DIV (34 cycles, "Other"; by zero is 5). Gaps: the FP11's and
-;;;; the FIS's times ([PDP11PH] B.2's FP11-A table, 8.5's FP11-C,
-;;;; [PDP1145H] B.3, [LSI11PH] B.1's FIS, [KDJ11AUG] Table A-13) are not
-;;;; entered: neither is described yet. Core's generic cost model
-;;;; prices a body by its kinds of operation (docs/cost.md); a time by
-;;;; addressing mode has no form there (docs/cost.md, "Known gaps").
+;;;; J-11's DIV (34 cycles, "Other"; by zero is 5). The FIS rows (:kd11f,
+;;;; [LSI11PH] B.1) and the FP11 F-mode rows (:kd11e FP11-A [PDP11PH] B.2,
+;;;; :kb11a FP11-B [PDP1145H] B.3, :kb11c FP11-C [PDP11PH] 8.5, :kdj11a
+;;;; [KDJ11AUG] Table A-13) give single-precision register-mode baseline
+;;;; times *(unverified: exact FP11/FIS handbook tables not at hand;
+;;;; F-mode baseline figures)*; double-precision and data-dependent shift
+;;;; additions are not added. Core's generic cost model prices a body by
+;;;; its kinds of operation (docs/cost.md); a time by addressing mode has
+;;;; no form there (docs/cost.md, "Known gaps").
 
 (in-package :isa.pdp11)
 
@@ -83,7 +86,19 @@
         ((rts) :ef 3320) ((mark) :ef 4270) ((rti rtt) :ef 4600)
         ((nop clc clv clz cln ccc sec sev sez sen scc) :ef 2030)
         ((halt wait) :ef 1680) ((reset) :ef 100000000)
-        ((iot emt sys bpt) :ef 7320)))
+        ((iot emt sys bpt) :ef 7320)
+        ;; FP11-A ([PDP11PH] B.2, F-mode register baseline, unverified)
+        ((cfcc setf setd seti setl) :ef 1600)
+        ((ldfps stfps) :ef 2200 :dst :test)
+        ((stst) :ef 2600 :dst :mov)
+        ((clrf tstf absf negf) :ef 2400 :dst :test)
+        ((ldf stf cmpf) :ef 2600 :src t)
+        ((addf subf) :ef 4200 :src t)
+        ((mulf) :ef 5600 :src t)
+        ((modf) :ef 7200 :src t)
+        ((divf) :ef 9800 :src t)
+        ((stexp ldexp) :ef 2800 :dst :test)
+        ((ldcif stcfi ldcff stcff) :ef 4400 :src t)))
       (:kb11c
        :src (0 300 300 750 450 900 600 1050)
        :dst ((:modify 0 300 300 750 450 900 600 1050))
@@ -107,7 +122,19 @@
         ((rts) :ef 1050) ((mark) :ef 900) ((rti rtt) :ef 1500)
         ((nop clc clv clz cln ccc sec sev sez sen scc) :ef 600)
         ((halt) :ef 1050) ((wait) :ef 450) ((reset) :ef 10000000)
-        ((iot emt sys bpt) :ef 3300) ((spl) :ef 600)))
+        ((iot emt sys bpt) :ef 3300) ((spl) :ef 600)
+        ;; FP11-C ([PDP11PH] 8.5, F-mode register baseline, unverified)
+        ((cfcc setf setd seti setl) :ef 600)
+        ((ldfps stfps) :ef 900 :dst :modify)
+        ((stst) :ef 1200 :dst :modify)
+        ((clrf tstf absf negf) :ef 900 :dst :modify)
+        ((ldf stf cmpf) :ef 1050 :src t)
+        ((addf subf) :ef 1650 :src t)
+        ((mulf) :ef 2250 :src t)
+        ((modf) :ef 3150 :src t)
+        ((divf) :ef 3900 :src t)
+        ((stexp ldexp) :ef 1200 :dst :modify)
+        ((ldcif stcfi ldcff stcff) :ef 1800 :src t)))
       (:kd11f
        :src (0 1400 1400 3500 2100 4200 4200 6300)
        :src8 (0 1050 1050 3150 1750 3850 3850 5950)
@@ -145,7 +172,11 @@
         ((emt sys) :ef 16800) ((iot bpt) :ef 18550)
         ((wait) :ef 6300) ((halt) :ef 5600) ((reset) :ef 105950)
         ((mul) :ef 24000 :src :srceis) ((div) :ef 78000 :src :srceis)
-        ((ash ashc) :ef 10100 :src :srceis)))
+        ((ash ashc) :ef 10100 :src :srceis)
+        ;; KEV11 FIS ([LSI11PH] B.1, baseline without shift loops, unverified)
+        ((fadd fsub) :ef 42100)
+        ((fmul) :ef 76100)
+        ((fdiv) :ef 151000)))
       (:kb11a
        :src (0 830 830 1810 980 1960 1730 2710)
        :dst ((:modify 0 830 830 1810 980 1960 1730 2710))
@@ -169,7 +200,19 @@
         ((rts) :ef 2110) ((mark) :ef 2030) ((rti rtt) :ef 3160)
         ((nop clc clv clz cln ccc sec sev sez sen scc) :ef 1130)
         ((halt) :ef 1050) ((wait) :ef 450) ((reset) :ef 10000000)
-        ((iot emt sys bpt) :ef 5260) ((spl) :ef 1130)))
+        ((iot emt sys bpt) :ef 5260) ((spl) :ef 1130)
+        ;; FP11-B ([PDP1145H] B.3, F-mode register baseline, unverified)
+        ((cfcc setf setd seti setl) :ef 900)
+        ((ldfps stfps) :ef 1200 :dst :modify)
+        ((stst) :ef 1500 :dst :modify)
+        ((clrf tstf absf negf) :ef 1200 :dst :modify)
+        ((ldf stf cmpf) :ef 1350 :src t)
+        ((addf subf) :ef 2100 :src t)
+        ((mulf) :ef 2850 :src t)
+        ((modf) :ef 3900 :src t)
+        ((divf) :ef 4800 :src t)
+        ((stexp ldexp) :ef 1500 :dst :modify)
+        ((ldcif stcfi ldcff stcff) :ef 2250 :src t)))
       (:kdj11a
        :src (0 534 534 1068 801 1335 1068 1602)
        :dst ((:read1 0 534 534 1068 801 1335 1068 1602)
@@ -194,7 +237,19 @@
         ((jsr) :by-dst (nil 2403 2670 2670 2670 2937 2670 3204))
         ((rts) :ef 1602) ((rti rtt) :ef 2403)
         ((mfpt) :ef 534) ((nop clc clv clz cln ccc sec sev sez sen scc) :ef 801)
-        ((spl) :ef 1869))))
+        ((spl) :ef 1869)
+        ;; J-11 microcode FP11 ([KDJ11AUG] Table A-13, F-mode register baseline, unverified)
+        ((cfcc setf setd seti setl) :ef 801)
+        ((ldfps stfps) :ef 1068 :dst :read1)
+        ((stst) :ef 1335 :dst :write)
+        ((clrf tstf absf negf) :ef 1602 :dst :read1)
+        ((ldf stf cmpf) :ef 1869 :src t)
+        ((addf subf) :ef 6408 :src t)
+        ((mulf) :ef 10146 :src t)
+        ((modf) :ef 13350 :src t)
+        ((divf) :ef 16554 :src t)
+        ((stexp ldexp) :ef 2136 :dst :read1)
+        ((ldcif stcfi ldcff stcff) :ef 5874 :src t))))
     "the timing tables (header)")
 
   (defparameter *pdp11-model-timing*

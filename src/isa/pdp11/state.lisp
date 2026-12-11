@@ -104,7 +104,9 @@
    :type (simple-array (unsigned-byte 64) (6)))
   (fps 0 :type (unsigned-byte 16))
   (fec 0 :type (unsigned-byte 16))
-  (fea 0 :type (unsigned-byte 16)))
+  (fea 0 :type (unsigned-byte 16))
+  ;; PDP-11/60 microbreak register (LDUB, cis.lisp)
+  (ubr 0 :type (unsigned-byte 16)))
 
 ;;; pending exceptions (pdp11-exc): 1 + the trap's number in the order of
 ;;; priority of [SIMH] (pdp11_defs.h TRAP_V_*, after the handbook's table
@@ -154,7 +156,7 @@
   (ac :count 6 :width 64)
   (fps :width 16 :fields ((fc 0) (fv 1) (fz 2) (fn 3) (ft 5) (fl 6) (fd 7)
                           (fic 8) (fiv 9) (fiu 10) (fiuv 11) (fid 14) (fer 15)))
-  (fec :width 16) (fea :width 16))
+  (fec :width 16) (fea :width 16) (ubr :width 16))
 
 ;; the processor modes, PSW bits 15-14 [PDP11AH] 9.?
 (defconstant +kernel+ 0)

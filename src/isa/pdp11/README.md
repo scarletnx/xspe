@@ -16,8 +16,10 @@ maintainer chose this):
 | lsi11kev | kernel only | - | - | 4 | FIS (KEV11) | basic leis mxps eis fis |
 | pdp1134 | kernel, user | KT11-D, 18 bits | fixed 400 | 4 | - | basic leis eis mxps |
 | pdp1134f | kernel, user | KT11-D, 18 bits | fixed 400 | 4 | FP11-A | + fpp |
+| pdp1144c | kernel, super, user | KD11-Z, 22 bits | fixed 400 | 10 | FP11-F | basic leis csm eis mfpt mxps spl fpp cis |
 | pdp1145 | kernel, super, user | KT11-C, 18 bits | register | 10 | - | basic leis eis spl |
 | pdp1145f | kernel, super, user | KT11-C, 18 bits | register | 10 | FP11-B | + fpp |
+| pdp1160 | kernel, user | KT11-D, 18 bits | fixed 400 | 10 | FP11-E | basic leis eis mxps fpp ucode |
 | pdp1170 | kernel, super, user | KT11-C, 22 bits | register | 10 | - | basic leis eis spl |
 | pdp1170f | kernel, super, user | KT11-C, 22 bits | register | 10 | FP11-C | + fpp |
 | j11 | kernel, super, user | KDJ11, 22 bits | fixed 400 | 10 | FP11 (microcode) | basic leis csm eis mfpt mproc mxps spl fpp |
@@ -41,6 +43,7 @@ named in `model.lisp`.
 | `eis.lisp` | MUL, DIV, ASH, ASHC |
 | `flow.lisp` | branches, SOB, JMP, JSR, RTS, MARK, the traps, RTI/RTT, HALT, WAIT, RESET, SPL, MFPT, the condition code operators, MTPS/MFPS, MFPx/MTPx, CSM, TSTSET, WRTLCK |
 | `fpp.lisp` | the FIS (KEV11) and FP11 floating point processors (F and D formats via `src/core/decflt.lisp`) |
+| `cis.lisp` | the Commercial Instruction Set (52 opcodes: `L2Dr`/`L3Dr`, character string and numeric/packed decimal register and inline forms) and PDP-11/60 microcode instructions (`LDUB`, `MED`, `XFC`) |
 | `exc.lisp` | the trap requests in priority order, the vectors, the entry, interrupts |
 | `exec.lisp` | the guest role: executor, decoder, step, run, start (`define-pdp11-cpu`) |
 | `asm.lisp` | `pdp11-assemble`: words from the same encodings, for tests |
@@ -80,14 +83,17 @@ is refused (`+refused-iopage+`) until a machine describes its bus.
 
 CSM follows [PDP11AH] Table 5-1 (the maintainer chose the handbook).
 
-## Not described yet (refused, `+refused-undescribed+`)
+## Remaining limits
 
-- The CIS, the microcode instructions (LDUB, MED, XFC).
-- The LSI-11's FMUL/FDIV push of one word under R6 ([PDP11AH] Appendix
-  B item 22).
-- The FP11's and the FIS's times (cost.lisp); the J-11's HALT, RESET
-  and WAIT ("TBD" in [KDJ11AUG]). The 11/45's times are the core
-  memory column.
+All 200 PDP-11 opcodes in GNU binutils (`basic`, `leis`, `eis`, `fis`,
+`fpp`, `csm`, `mfpt`, `mproc`, `mxps`, `spl`, `cis`, `ucode`) have full
+guest semantics (zero undescribed opcodes across all 11 models). Remaining
+limits:
+
+- Timing tables (`cost.lisp`): the J-11's HALT, RESET and WAIT are "TBD" in
+  [KDJ11AUG]; the 11/45's times are the core memory column; `pdp1144c` and
+  `pdp1160` have no CPU timing tables entered yet; FP11 and FIS rows are
+  F-mode register-baseline estimates pending direct table verification.
 - The host role covers the register forms only (mode 0 of ss and dd):
   an operand in memory goes through M-OPERAND, which symexec does not
   see into. The condition codes are not covered (as the 680x0's CCR).

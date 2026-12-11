@@ -31,9 +31,16 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *pdp11-encodings* nil "((name encoding models ext syntax also) ...), the last defined first")
 
+  (defun pdp11-model-has-enc-p (e m)
+    "does model M (a keyword) include encoding table entry E? Either M is
+     named in :in, or the model's :exts property contains the entry's :ext"
+    (or (member m (third e))
+        (let ((exts (getf (find-model (pdp11-model-isa m)) :exts)))
+          (and exts (member (fourth e) exts)))))
+
   (defun pdp11-encoding-entry (name m)
     "the table entry of instruction NAME in model M (a keyword), or nil"
-    (find-if (lambda (e) (and (eq (first e) name) (member m (third e)))) *pdp11-encodings*))
+    (find-if (lambda (e) (and (eq (first e) name) (pdp11-model-has-enc-p e m))) *pdp11-encodings*))
 
   (defun pdp11-encoding (name m)
     "the encoding string of NAME in model M, or nil"
@@ -41,7 +48,7 @@
 
   (defun pdp11-encodings (&optional m)
     "every encoding read (of model M): ((name encoding models ext syntax also) ...) in order"
-    (remove-if-not (lambda (e) (or (null m) (member m (third e)))) (reverse *pdp11-encodings*)))
+    (remove-if-not (lambda (e) (or (null m) (pdp11-model-has-enc-p e m))) (reverse *pdp11-encodings*)))
 
   (defun pdp11-size-of (name)
     "the operand size in bits of instruction NAME: 8 for the byte form of a
