@@ -490,6 +490,13 @@
               (push `(,(insn-index insn) (,fn insn emit)) cases)
               ;; covered by the tiles, not only in its r0 form (isel's MIPS-R0-NOOP)
               (when (some #'third variants) (push name names)))))))
+    ;; an instruction whose description writes nothing and has no trap condition (SYNC, PREF, the R5900's
+    ;; CACHE) changes no state: native with no code, where a call of the interpreter would run nothing
+    (dolist (i (isa-insn-list isa))
+      (unless (or (member (insn-index i) outside) (assoc (insn-index i) cases))
+        (let ((wt (ignore-errors (cons :ok (multiple-value-list (isel::mips-writes i))))))
+          (when (and wt (null (second wt)) (null (third wt)))
+            (push `(,(insn-index i) t) cases)))))
     `(progn
        ,@(nreverse defs)
        (defun ,(mips-rec-name prefix "NATIVE") (insn emit)

@@ -155,6 +155,15 @@
              '(far (addiu 3 3 1) (addu 5 4 3) (sw 5 #x10 20) (addu 7 7 6) (j loop) (sll 0 0 0)))
      #x00904000))
 
+  ;; instructions whose description writes nothing (SYNC, SYNC.P, PREF, CACHE) among ALU ones, in a loop: a block
+  ;; runs them natively, with no code, and calls the interpreter for none of them
+  (defparameter *noops*
+    (isa.mips::mips-assemble
+     :r5900
+     '(start (addiu 1 1 1) (sync) (addu 2 2 1) (pref 0 16 29) (sync.p) (cache 7 0 29) (xor 3 3 2)
+       (sync) (j start) (pref 1 32 29))
+     #x00905000))
+
   ;; the multimedia programs: straight code of the 128-bit instructions (a fixed list, as *DRAWN-NAMES*), with
   ;; 64-bit ones that write a GPR's low half only and LQ and SQ at r29 among them
   (defconstant +nmmi+ 8)
@@ -200,7 +209,7 @@
   ;; drawn in this order: the multimedia programs after the others' registers, which stay as they were
   (let* ((progs (all-programs)) (init (random-registers (length progs)))
          (mmi (mmi-programs)) (mmi-init (random-registers +nmmi+))
-         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi))))
+         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) *noops*)))
     `(progn
        (defconstant +nprogs+ ,(length progs))
        (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
@@ -212,6 +221,8 @@
        (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
        (defconstant +mmi-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*))
          "the multimedia programs' words")
+       (defconstant +noops-at+ ,(- (length words) (length *noops*)) "the no-effect loop's words")
+       (defconstant +noops-len+ ,(length *noops*))
        (declaim (type (simple-array u32 (,(length words))) *words*)
                 (type (simple-array u64 (,(* 64 (+ (length progs) +nmmi+)))) *init*))
        (defparameter *words* (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))
@@ -364,6 +375,11 @@
   (dotimes (k +nmmi+)
     (host-write-string "multimedia prog ") (host-write-dec k)
     (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (+ +mmi-at+ (* k +rlen+)) +rlen+ (+ +nprogs+ k)))
+  (host-write-string "instructions that write nothing")
+  (let ((c0 *rec-calls-run*))
+    (declare (type u64 c0))
+    (compare #x00905000 +noops-at+ +noops-len+ -1)
+    (host-write-string "  their interpreter calls ") (host-write-udec (- *rec-calls-run* c0)) (host-newline))
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
