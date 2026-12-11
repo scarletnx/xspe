@@ -1,0 +1,58 @@
+--- Test 1: N=2 ring & deferred FIFO RGB hashing ---
+ok n2 open (0)
+ok n2 slot-count (2)
+ok n2 disjoint up-off (1)
+ok n2 disjoint pic-off (1)
+ok n2 f0 zero waits (0)
+ok n2 f0 ready==0 (0)
+ok n2 f1 zero waits (0)
+ok n2 f1 ready==0 (0)
+ok n2 f2 waited oldest (1) (1)
+ok n2 f2 ready==1 (1)
+ok n2 f5 sync ready-before-take (2)
+ok n2 f6 dup hash-later refused (1)
+ok n2 pre-settle in-flight (2)
+ok n2 post-settle ready==2 (2)
+ok n2 all 7 deferred taken (7)
+ok n2 all 8 hashes exact (0)
+ok n2 outputs shown (8)
+present: swgrv raster: pipelines 1, dispatches 8, submissions 8 (early 0), uploads 0, reads 0, outputs 8, ring 2 slots, waits 6, hash-skips 0
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+--- Test 2: N=3 ring & swg-poll-complete ---
+ok n3 open (0)
+ok n3 slot-count (3)
+ok n3 3 distinct pic-off (1)
+ok n3 f0..2 zero waits (0)
+ok n3 f0..2 in-flight==3 (3)
+ok n3 f0..2 ready==0 (0)
+ok n3 poll-complete 2 zero waits (0)
+ok n3 poll-complete 2 in-flight==1 (1)
+ok n3 poll-complete 2 ready==2 (2)
+ok n3 f3..4 still zero waits (0)
+ok n3 f3..4 in-flight==3 (3)
+ok n3 f5 waits==1 (1)
+ok n3 f5 ready==1 (1)
+ok n3 all 6 deferred taken (6)
+ok n3 all 6 hashes exact (0)
+ok n3 outputs shown (6)
+present: swgrv raster: pipelines 1, dispatches 6, submissions 6 (early 0), uploads 0, reads 0, outputs 6, ring 3 slots, waits 2, hash-skips 0
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+--- Test 3: 4 KiB dirty-chunk upload hash-skip & coalescing ---
+ok 4k open 1024x16x32 (0)
+ok 4k cold uploads==1 (1)
+ok 4k cold hash-skips==0 (0)
+ok 4k cold readback apart (0)
+ok 4k split uploads==3 (3)
+ok 4k split hash-skips==2 (2)
+ok 4k split readback apart (0)
+ok 4k coal uploads==4 (4)
+ok 4k coal hash-skips==4 (4)
+ok 4k coal readback apart (0)
+ok 4k noop uploads==4 (4)
+ok 4k noop hash-skips==8 (8)
+ok 4k post-gpu-write re-uploaded (uploads==5) (5)
+ok 4k post-gpu-write readback restored (0)
+present: swgrv raster: pipelines 1, dispatches 1, submissions 1 (early 1), uploads 5, reads 4, outputs 0, ring 2 slots, waits 0, hash-skips 8
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+ok total failures (0)
+[exit 0]

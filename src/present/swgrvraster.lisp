@@ -1,14 +1,16 @@
-;;;; swgrvraster.lisp - CPU compute rasterizer over sxgrv.lisp + grvrun.lisp (XSPE_GPU=sw and adreno).
+;;;; swgrvraster.lisp - CPU compute rasterizer over sxgrv.lisp + grvrun.lisp + gputrack.lisp (XSPE_GPU=sw and adreno).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Implements the PRESENT-RASTER-* compute surface (and PRESENT-FRAME-END) on the CPU by
-;;;; snapshotting each compiled grv graph into flat Data-Oriented pools and executing 8-lane
-;;;; compute waves via ISEL::GRVRUN-WAVE (*GRV-GROUP-LOG2* = 3).
+;;;; snapshotting each compiled grv graph into flat Data-Oriented pools, executing 8-lane
+;;;; compute waves via ISEL::GRVRUN-WAVE (*GRV-GROUP-LOG2* = 3), and tracking 4 KiB dirty
+;;;; uploads, budget-predicted N-in-flight ring slices, and pipelined FIFO deferred FNV-1a
+;;;; RGB picture hashing through gputrack.lisp (:GPUTRACK).
 ;;;;
 ;;;; Bindings (matching sxgrv.lisp and amraster.lisp):
 ;;;;   0  local memory (*SWG-MEM*: linear u32 words, row stride *SWG-MEM-W*; 16-bit texels in low 16 bits)
-;;;;   1  parameter block (*SWG-UP* at byte offset param 0; words 0..6 mirrored in params 1..7)
-;;;;   2  picture output (*SWG-OUT*: linear RGBA8 words, row stride :W)
+;;;;   1  parameter block (*SWG-UP* at byte offset param 0, N disjoint slot slices; words 0..6 in params 1..7)
+;;;;   2  picture output (*SWG-OUT* at active slot slice GT-SLOT-PIC-OFF, linear RGBA8 words, row stride :W)
 ;;;;   3  bulk upload data (*SWG-UP* at block-offset + 1024)
 
 (in-package :present)
@@ -23,9 +25,16 @@
 (defconstant +swg-mem-words+ 4194304 "16 MiB local memory: 1024 x 4096 u32 words (PS1 & PS2 GS)")
 (defconstant +swg-up-words+ 1572864 "6 MiB upload buffer: parameter blocks, bulk data, and uploads")
 (defconstant +swg-up-bytes+ (* +swg-up-words+ 4))
-(defconstant +swg-out-words+ 2073600 "8 MiB linear RGBA8 picture output (up to 1920 x 1080)")
+(defconstant +swg-out-words+ 2073600 "8 MiB linear RGBA8 picture output (partitioned across N ring slots)")
+(defconstant +swg-out-bytes+ (* +swg-out-words+ 4))
 (defconstant +swg-rb-words+ 1048576 "4 MiB readback staging buffer")
 (defconstant +swg-rb-bytes+ (* +swg-rb-words+ 4))
+
+;; Configurable ring caps & depth (tests may shrink before PRESENT-RASTER-MEMORY)
+(declaim (type u32 *swg-up-bytes* *swg-out-bytes* *swg-ring-slots*))
+(defparameter *swg-up-bytes*  +swg-up-bytes+  "total upload ring cap across ring slots (<= 6 MiB)")
+(defparameter *swg-out-bytes* +swg-out-bytes+ "total picture output ring cap across ring slots (<= 8 MiB)")
+(defparameter *swg-ring-slots* 0 "in-flight ring depth (0 = gputrack budget default 2..3; 1..3 explicit)")
 
 ;;; ---- run-time state (Data-Oriented, zero dynamic allocation) -------------------------------------
 
@@ -42,10 +51,19 @@
          (type (simple-array u64 (131072)) *swg-n-imm*)
          (type (simple-array u32 (393216)) *swg-a-val*)
          (type (simple-array u32 (4096)) *swg-r-first* *swg-r-end* *swg-r-res* *swg-r-args*)
-         (type u8 *swg-open*)
-         (type u32 *swg-mem-w* *swg-mem-h* *swg-mem-bits* *swg-up-pos* *swg-out-w* *swg-out-h*
+         (type (simple-array u8 (3)) *swg-slot-hash-set* *swg-slot-show-pending*)
+         (type (simple-array u64 (3)) *swg-slot-show-fence*)
+         (type (simple-array u32 (3)) *swg-slot-show-w* *swg-slot-show-h*)
+         (type (simple-array u64 (4096)) *swg-chunk-hashes*)
+         (type u8 *swg-open* *swg-gpu-wrote-vram*)
+         (type u32 *swg-mem-w* *swg-mem-h* *swg-mem-bits*
+               *swg-up-slot-bytes* *swg-pic-slot-bytes* *swg-up-total* *swg-out-total*
+               *swg-slot* *swg-cur-out-word* *swg-last-out-off* *swg-track-hi*
+               *swg-up-pos* *swg-pending* *swg-out-w* *swg-out-h*
                *swg-npipes* *swg-cur-pipe* *swg-n-used* *swg-a-used* *swg-r-used* *swg-last-why*)
-         (type u64 *swg-dispatches* *swg-uploads* *swg-reads* *swg-outputs*))
+         (type u64 *swg-dispatches* *swg-submits* *swg-early* *swg-uploads* *swg-reads* *swg-outputs*
+               *swg-gpu-write-fence*)
+         (type gputrack:gputrack-budget *swg-budget*))
 
 (defvar *swg-mem* (make-array 4194304 :element-type 'u32 :initial-element 0))
 (defvar *swg-up* (make-array 1572864 :element-type 'u32 :initial-element 0))
@@ -75,11 +93,28 @@
 (defvar *swg-r-res* (make-array 4096 :element-type 'u32 :initial-element 0))
 (defvar *swg-r-args* (make-array 4096 :element-type 'u32 :initial-element 0))
 
+(defvar *swg-slot-hash-set*     (make-array 3 :element-type 'u8  :initial-element 0))
+(defvar *swg-slot-show-pending* (make-array 3 :element-type 'u8  :initial-element 0))
+(defvar *swg-slot-show-fence*   (make-array 3 :element-type 'u64 :initial-element 0))
+(defvar *swg-slot-show-w*       (make-array 3 :element-type 'u32 :initial-element 0))
+(defvar *swg-slot-show-h*       (make-array 3 :element-type 'u32 :initial-element 0))
+(defvar *swg-chunk-hashes*      (make-array 4096 :element-type 'u64 :initial-element 0))
+
 (defparameter *swg-open* 0)
+(defparameter *swg-gpu-wrote-vram* 0)
 (defparameter *swg-mem-w* 0)
 (defparameter *swg-mem-h* 0)
 (defparameter *swg-mem-bits* 32)
+(defparameter *swg-up-slot-bytes* 0)
+(defparameter *swg-pic-slot-bytes* 0)
+(defparameter *swg-up-total* 0)
+(defparameter *swg-out-total* 0)
+(defparameter *swg-slot* 0)
+(defparameter *swg-cur-out-word* 0)
+(defparameter *swg-last-out-off* 0)
+(defparameter *swg-track-hi* 0)
 (defparameter *swg-up-pos* 0)
+(defparameter *swg-pending* 0)
 (defparameter *swg-out-w* 0)
 (defparameter *swg-out-h* 0)
 (defparameter *swg-npipes* 0)
@@ -89,9 +124,13 @@
 (defparameter *swg-r-used* 0)
 (defparameter *swg-last-why* 0)
 (defparameter *swg-dispatches* 0)
+(defparameter *swg-submits* 0)
+(defparameter *swg-early* 0)
 (defparameter *swg-uploads* 0)
 (defparameter *swg-reads* 0)
 (defparameter *swg-outputs* 0)
+(defparameter *swg-gpu-write-fence* 0)
+(defvar *swg-budget* (gputrack:make-gputrack-budget))
 
 ;;; ---- grvrun compute binding hooks ----------------------------------------------------------------
 
@@ -103,7 +142,9 @@
     (case binding
       (0 (if (< w +swg-mem-words+) (aref *swg-mem* w) 0))
       ((1 3) (if (< w +swg-up-words+) (aref *swg-up* w) 0))
-      (2 (if (< w +swg-out-words+) (aref *swg-out* w) 0))
+      (2 (let ((ow (+ *swg-cur-out-word* w)))
+           (declare (type u32 ow))
+           (if (< ow +swg-out-words+) (aref *swg-out* ow) 0)))
       (t 0))))
 
 (defun isel::grvrun-store (binding addr val)
@@ -114,7 +155,9 @@
     (case binding
       (0 (when (< w +swg-mem-words+) (setf (aref *swg-mem* w) val)))
       ((1 3) (when (< w +swg-up-words+) (setf (aref *swg-up* w) val)))
-      (2 (when (< w +swg-out-words+) (setf (aref *swg-out* w) val)))))
+      (2 (let ((ow (+ *swg-cur-out-word* w)))
+           (declare (type u32 ow))
+           (when (< ow +swg-out-words+) (setf (aref *swg-out* ow) val))))))
   nil)
 
 (defun isel::grvrun-atomic (op binding addr val)
@@ -129,18 +172,160 @@
     (when (and (= binding 0) (< w +swg-mem-words+)) (setf (aref *swg-mem* w) nv))
     old))
 
+;;; ---- gputrack backend hooks (CPU fence retire & deferred FNV-1a RGB hashing) ---------------------
+
+(defun swg-hash-rgb-at (pic-off w h)
+  "compute 64-bit FNV-1a RGB hash of W x H RGBA8 pixels in *SWG-OUT* at byte PIC-OFF"
+  (declare (type u32 pic-off w h))
+  (when (or (= *swg-open* 0) (= w 0) (= h 0) (> (+ pic-off (* w h 4)) *swg-out-total*))
+    (return-from swg-hash-rgb-at 0))
+  (let ((w0 (ash pic-off -2))
+        (hash #xCBF29CE484222325))
+    (declare (type u32 w0) (type u64 hash))
+    (dotimes (i (* w h))
+      (let* ((px (aref *swg-out* (+ w0 i)))
+             (rgb (logior (ash (ldb (byte 8 0) px) 16)
+                          (ash (ldb (byte 8 8) px) 8)
+                          (ldb (byte 8 16) px))))
+        (declare (type u32 px rgb))
+        (setq hash (wrap 64 (* (logxor hash rgb) #x100000001B3)))))
+    hash))
+
+(defun gputrack:gputrack-wait-fence (fence)
+  "gputrack backend hook: synchronous CPU grvrun execution is already complete -> 1 ok, 0 if closed"
+  (declare (type u64 fence) (ignore fence))
+  (if (= *swg-open* 1) 1 0))
+
+(defun gputrack:gputrack-slot-hash-rgb (slot pic-off width height)
+  "gputrack backend hook: compute deferred FNV-1a RGB picture hash for retired SLOT at PIC-OFF"
+  (declare (type u32 slot pic-off width height) (ignore slot))
+  (swg-hash-rgb-at pic-off width height))
+
+;;; ---- retired show presentation & slot acquisition ------------------------------------------------
+
+(defun swg-show-slot-picture (s)
+  "present retired slot S's finished picture (or black) to the screen and clear its pending flag"
+  (declare (type u32 s))
+  (let ((kind (aref *swg-slot-show-pending* s))
+        (w (aref *swg-slot-show-w* s))
+        (h (aref *swg-slot-show-h* s)))
+    (declare (type u8 kind) (type u32 w h))
+    (setf (aref *swg-slot-show-pending* s) 0
+          (aref *swg-slot-show-fence* s) 0)
+    (cond
+      ((= kind 1)
+       (if (and (= *swg-open* 1) (> w 0) (> h 0) (= (present-picture w h) 1))
+           (let ((w0 (ash (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s) -2))
+                 (n (* w h)))
+             (declare (type u32 w0 n))
+             (dotimes (i n)
+               (present-picture-put i (aref *swg-out* (+ w0 i))))
+             (present-show)
+             (setq *swg-outputs* (+ *swg-outputs* 1)))
+           (present-show-black)))
+      ((= kind 2)
+       (present-show-black))))
+  nil)
+
+(defun swg-drain-retired-shows ()
+  "present all completed slot pictures (show-fence <= completed-fence) in strict FIFO fence order"
+  (let ((done (gputrack:gt-completed-fence gputrack:*gputrack*)))
+    (declare (type u64 done))
+    (dotimes (iter gputrack:+gputrack-max-slots+)
+      (declare (ignore iter))
+      (let ((best #xFFFFFFFF) (best-f #xFFFFFFFFFFFFFFFF))
+        (declare (type u32 best) (type u64 best-f))
+        (dotimes (s gputrack:+gputrack-max-slots+)
+          (when (and (/= (aref *swg-slot-show-pending* s) 0)
+                     (<= (aref *swg-slot-show-fence* s) done)
+                     (< (aref *swg-slot-show-fence* s) best-f))
+            (setq best s best-f (aref *swg-slot-show-fence* s))))
+        (if (= best #xFFFFFFFF)
+            (return)
+            (swg-show-slot-picture best)))))
+  nil)
+
+(defun swg-ensure-slot ()
+  "acquire the active gputrack ring slot (retiring ONLY the oldest slot when full) and reset cursors -> 1 or 0"
+  (when (= *swg-open* 0)
+    (return-from swg-ensure-slot 0))
+  (let ((tr gputrack:*gputrack*))
+    (when (/= (gputrack:gt-slot-acquired tr) 0)
+      (return-from swg-ensure-slot 1))
+    (let ((s (gputrack:gputrack-slot-acquire tr)))
+      (declare (type u32 s))
+      (when (= s #xFFFFFFFF)
+        (return-from swg-ensure-slot 0))
+      (swg-drain-retired-shows)
+      (setf (aref *swg-slot-hash-set* s) 0
+            (aref *swg-slot-show-pending* s) 0
+            (aref *swg-slot-show-fence* s) 0)
+      (setq *swg-slot* s
+            *swg-cur-out-word* (ash (gputrack:gputrack-slot-pic-off tr s) -2)
+            *swg-up-pos* 0
+            *swg-pending* 0)
+      1)))
+
+(defun swg-submit-slot ()
+  "submit active slot's completed CPU waves onto the gputrack ring -> fence (>= 1), or 0"
+  (when (or (= *swg-open* 0) (= *swg-pending* 0))
+    (return-from swg-submit-slot 0))
+  (setq *swg-submits* (+ *swg-submits* 1)
+        *swg-pending* 0)
+  (gputrack:gputrack-slot-submit gputrack:*gputrack*))
+
+(defun swg-wait-all ()
+  "retire every in-flight ring slot in FIFO order and drain retired shows -> 1 or 0"
+  (when (= *swg-open* 0)
+    (return-from swg-wait-all 0))
+  (let ((ok (gputrack:gputrack-wait-all gputrack:*gputrack*)))
+    (declare (type u32 ok))
+    (when (= ok 0)
+      (return-from swg-wait-all 0))
+    (swg-drain-retired-shows)
+    1))
+
+(defun swg-poll-complete (completed-fence)
+  "non-blocking completion update through GPUTRACK-POLL-COMPLETE, draining any newly-retired shows"
+  (declare (type u64 completed-fence))
+  (when (= *swg-open* 1)
+    (gputrack:gputrack-poll-complete gputrack:*gputrack* completed-fence)
+    (swg-drain-retired-shows))
+  nil)
+
 ;;; ---- memory and pipelines ------------------------------------------------------------------------
 
 (defun swg-align-up (v align)
   (declare (type u32 v align))
   (logand (+ v (- align 1)) (lognot (- align 1))))
 
+(defun swg-slot-slice (total n-slots)
+  "4 KiB-aligned per-slot slice partitioning TOTAL evenly across N-SLOTS (0 if < 4 KiB per slot)"
+  (declare (type u32 total n-slots))
+  (if (= n-slots 0)
+      0
+      (logand (floor total n-slots) #xFFFFF000)))
+
+(defun swg-reset-state ()
+  (dotimes (s gputrack:+gputrack-max-slots+)
+    (setf (aref *swg-slot-hash-set* s) 0
+          (aref *swg-slot-show-pending* s) 0
+          (aref *swg-slot-show-fence* s) 0
+          (aref *swg-slot-show-w* s) 0
+          (aref *swg-slot-show-h* s) 0))
+  (gputrack:gputrack-reset gputrack:*gputrack*)
+  (setq *swg-open* 0 *swg-gpu-wrote-vram* 0 *swg-gpu-write-fence* 0
+        *swg-track-hi* 0 *swg-slot* 0 *swg-cur-out-word* 0 *swg-last-out-off* 0
+        *swg-up-pos* 0 *swg-pending* 0 *swg-up-total* 0 *swg-out-total* 0
+        *swg-npipes* 0 *swg-cur-pipe* 0 *swg-n-used* 0 *swg-a-used* 0 *swg-r-used* 0)
+  nil)
+
 (defun present-raster-int64-p ()
   "1: grvrun supports 64-bit integer and f64 shaders natively"
   1)
 
 (defun present-raster-memory (width height bits)
-  "open CPU compute local memory (WIDTH x HEIGHT x BITS, 16 or 32, powers of two) -> 0, or negative"
+  "open CPU compute local memory (WIDTH x HEIGHT x BITS, 16 or 32, powers of two) with gputrack ring -> 0 or negative"
   (declare (type u32 width height bits))
   (when (= (pr-open *present*) 0)
     (return-from present-raster-memory -1))
@@ -150,17 +335,44 @@
             (and (/= bits 16) (/= bits 32))
             (> (* width height) +swg-mem-words+))
     (return-from present-raster-memory -2))
-  (let ((n (* width height)))
-    (declare (type u32 n))
-    (dotimes (i n) (setf (aref *swg-mem* i) 0)))
-  (setq isel::*grv-group-log2* 3
-        *sx-mem-w* width *sx-mem-h* height *sx-mem-bits* bits
-        *swg-mem-w* width *swg-mem-h* height *swg-mem-bits* bits
-        *swg-up-pos* 0 *swg-out-w* 0 *swg-out-h* 0
-        *swg-npipes* 0 *swg-cur-pipe* 0 *swg-n-used* 0 *swg-a-used* 0 *swg-r-used* 0
-        *swg-last-why* 0 *swg-dispatches* 0 *swg-uploads* 0 *swg-reads* 0 *swg-outputs* 0
-        *swg-open* 1)
-  0)
+  (when (= *swg-open* 1)
+    (present-raster-hashes-settle)
+    (swg-reset-state))
+  (let* ((mem-words (* width height))
+         (mem-bytes (* mem-words 4))
+         (up-cap (min +swg-up-bytes+ *swg-up-bytes*))
+         (out-cap (min +swg-out-bytes+ *swg-out-bytes*)))
+    (declare (type u32 mem-words mem-bytes up-cap out-cap))
+    (gputrack:gputrack-predict-budget *swg-budget* (wrap 64 mem-bytes) *swg-ring-slots* 0 0 0)
+    (let* ((n-slots (gputrack:gtb-slots *swg-budget*))
+           (up-slot (swg-slot-slice up-cap n-slots))
+           (pic-slot (swg-slot-slice out-cap n-slots))
+           (up-total (* n-slots up-slot))
+           (out-total (* n-slots pic-slot)))
+      (declare (type u32 n-slots up-slot pic-slot up-total out-total))
+      (when (or (= up-slot 0) (= pic-slot 0))
+        (return-from present-raster-memory -2))
+      (setf (gputrack:gtb-upload-slot-bytes *swg-budget*) up-slot
+            (gputrack:gtb-pic-slot-bytes *swg-budget*) pic-slot
+            (gputrack:gtb-upload-ring-bytes *swg-budget*) (wrap 64 up-total))
+      (gputrack:gputrack-apply-budget gputrack:*gputrack* 0 *swg-budget*)
+      (dotimes (i mem-words) (setf (aref *swg-mem* i) 0))
+      (setq isel::*grv-group-log2* 3
+            *sx-mem-w* width *sx-mem-h* height *sx-mem-bits* bits
+            *swg-mem-w* width *swg-mem-h* height *swg-mem-bits* bits
+            *swg-up-slot-bytes* up-slot *swg-pic-slot-bytes* pic-slot
+            *swg-up-total* up-total *swg-out-total* out-total
+            *swg-slot* 0 *swg-cur-out-word* 0 *swg-last-out-off* 0 *swg-track-hi* 0
+            *swg-up-pos* 0 *swg-pending* 0 *swg-out-w* 0 *swg-out-h* 0
+            *swg-npipes* 0 *swg-cur-pipe* 0 *swg-n-used* 0 *swg-a-used* 0 *swg-r-used* 0
+            *swg-last-why* 0 *swg-gpu-wrote-vram* 0 *swg-gpu-write-fence* 0
+            *swg-dispatches* 0 *swg-submits* 0 *swg-early* 0
+            *swg-uploads* 0 *swg-reads* 0 *swg-outputs* 0
+            *swg-open* 1)
+      (when (= (swg-ensure-slot) 0)
+        (swg-reset-state)
+        (return-from present-raster-memory -2))
+      0)))
 
 (defun present-raster-module-failed (name)
   "say why shader NAME failed to prepare on grv/grvrun"
@@ -249,32 +461,51 @@
             *swg-cur-pipe* handle)))
   nil)
 
-;;; ---- upload buffer (parameter blocks, bulk data, and direct puts) --------------------------------
+;;; ---- upload ring (per-slot disjoint parameter blocks, bulk data, and direct puts) ----------------
 
-(defun swg-alloc-up (bytes align)
-  "allocate BYTES aligned to ALIGN in *SWG-UP* (wrapping to 0 when full) -> byte offset, or #xFFFFFFFF"
-  (declare (type u32 bytes align))
-  (when (or (= *swg-open* 0) (> bytes +swg-up-bytes+))
-    (return-from swg-alloc-up #xFFFFFFFF))
-  (let ((at (swg-align-up *swg-up-pos* align)))
-    (declare (type u32 at))
-    (when (> (+ at bytes) +swg-up-bytes+)
-      (setq at 0))
-    (setq *swg-up-pos* (+ at bytes))
-    at))
+(defun swg-ensure-room (up-bytes)
+  "rotate ring slot when active slot's upload slice lacks UP-BYTES -> 1 or 0"
+  (declare (type u32 up-bytes))
+  (when (= (swg-ensure-slot) 0)
+    (return-from swg-ensure-room 0))
+  (when (> up-bytes *swg-up-slot-bytes*)
+    (return-from swg-ensure-room 0))
+  (when (> (+ *swg-up-pos* up-bytes) *swg-up-slot-bytes*)
+    (if (> *swg-pending* 0)
+        (progn
+          (setq *swg-early* (+ *swg-early* 1))
+          (when (= (swg-submit-slot) 0)
+            (return-from swg-ensure-room 0))
+          (when (= (swg-ensure-slot) 0)
+            (return-from swg-ensure-room 0)))
+        (setq *swg-up-pos* 0)))
+  1)
 
 (defun present-raster-block ()
-  "allocate one 512-byte parameter block in *SWG-UP* -> byte offset, or #xFFFFFFFF"
-  (swg-alloc-up +swg-param-bytes+ +swg-param-bytes+))
+  "allocate one 512-byte parameter block in the active slot's upload slice -> byte offset, or #xFFFFFFFF"
+  (when (= (swg-ensure-room (* 2 +swg-param-bytes+)) 0)
+    (return-from present-raster-block #xFFFFFFFF))
+  (let* ((rel (swg-align-up *swg-up-pos* +swg-param-bytes+))
+         (at (+ (gputrack:gputrack-slot-up-off gputrack:*gputrack* *swg-slot*) rel)))
+    (declare (type u32 rel at))
+    (setq *swg-up-pos* (+ rel +swg-param-bytes+))
+    at))
 
 (defun present-raster-block-data (bytes)
-  "allocate a 1024-byte parameter block followed by BYTES of bulk data -> byte offset, or #xFFFFFFFF"
+  "allocate a 1024-byte parameter block followed by BYTES of bulk data in the active slot's upload slice ->
+   byte offset (bulk data starts at AT + 1024), or #xFFFFFFFF"
   (declare (type u32 bytes))
-  (let ((need (if (= bytes 0) +swg-param-bytes+ (+ 1024 bytes))))
+  (let ((need (+ 1024 bytes +swg-param-bytes+)))
     (declare (type u32 need))
-    (when (> (+ 1024 bytes) +swg-up-bytes+)
+    (when (or (= *swg-open* 0) (> need *swg-up-slot-bytes*))
       (return-from present-raster-block-data #xFFFFFFFF))
-    (swg-alloc-up need +swg-param-bytes+)))
+    (when (= (swg-ensure-room need) 0)
+      (return-from present-raster-block-data #xFFFFFFFF))
+    (let* ((rel (swg-align-up *swg-up-pos* +swg-param-bytes+))
+           (at (+ (gputrack:gputrack-slot-up-off gputrack:*gputrack* *swg-slot*) rel)))
+      (declare (type u32 rel at))
+      (setq *swg-up-pos* (if (= bytes 0) (+ rel +swg-param-bytes+) (+ rel 1024 bytes)))
+      at)))
 
 (defun present-raster-data-word (at)
   "u32 word index into *SWG-UP* (binding 3) of the first bulk data word of block AT (at AT + 1024)"
@@ -283,13 +514,13 @@
 
 (defun present-raster-put32 (at v)
   (declare (type u32 at v))
-  (when (and (= *swg-open* 1) (<= (+ at 4) +swg-up-bytes+))
+  (when (and (= *swg-open* 1) (<= (+ at 4) *swg-up-total*))
     (setf (aref *swg-up* (ash at -2)) v))
   nil)
 
 (defun present-raster-put16 (at v)
   (declare (type u32 at v))
-  (when (and (= *swg-open* 1) (<= (+ at 2) +swg-up-bytes+))
+  (when (and (= *swg-open* 1) (<= (+ at 2) *swg-up-total*))
     (let* ((wi (ash at -2))
            (old (aref *swg-up* wi))
            (val (if (= (logand at 2) 0)
@@ -302,30 +533,33 @@
 (defun present-raster-put-words (at words from count)
   (declare (type u32 at from count) (type (simple-array u32 (256)) words))
   (when (= *swg-open* 1)
-    (let ((w0 (ash at -2)))
-      (declare (type u32 w0))
+    (let ((w0 (ash at -2))
+          (lim (ash *swg-up-total* -2)))
+      (declare (type u32 w0 lim))
       (dotimes (i count)
-        (when (and (< (+ from i) 256) (< (+ w0 i) +swg-up-words+))
+        (when (and (< (+ from i) 256) (< (+ w0 i) lim))
           (setf (aref *swg-up* (+ w0 i)) (aref words (+ from i)))))))
   nil)
 
 (defun present-raster-put-span (at words from count)
   (declare (type u32 at from count) (type (simple-array u32 (262144)) words))
   (when (= *swg-open* 1)
-    (let ((w0 (ash at -2)))
-      (declare (type u32 w0))
+    (let ((w0 (ash at -2))
+          (lim (ash *swg-up-total* -2)))
+      (declare (type u32 w0 lim))
       (dotimes (i count)
-        (when (and (< (+ from i) 262144) (< (+ w0 i) +swg-up-words+))
+        (when (and (< (+ from i) 262144) (< (+ w0 i) lim))
           (setf (aref *swg-up* (+ w0 i)) (aref words (+ from i)))))))
   nil)
 
 (defun present-raster-put-span64 (at words from count)
   (declare (type u32 at from count) (type (simple-array u64 (524288)) words))
   (when (= *swg-open* 1)
-    (let ((w0 (ash at -2)))
-      (declare (type u32 w0))
+    (let ((w0 (ash at -2))
+          (lim (ash *swg-up-total* -2)))
+      (declare (type u32 w0 lim))
       (dotimes (i count)
-        (when (and (< (+ from i) 524288) (< (+ w0 (* i 2) 1) +swg-up-words+))
+        (when (and (< (+ from i) 524288) (< (+ w0 (* i 2) 1) lim))
           (let ((v (aref words (+ from i))))
             (declare (type u64 v))
             (setf (aref *swg-up* (+ w0 (* i 2))) (wrap 32 v)
@@ -339,12 +573,17 @@
   (declare (type u64 pipeline) (type u32 at w h))
   (when (or (= *swg-open* 0) (= pipeline 0) (> pipeline *swg-npipes*) (= w 0) (= h 0))
     (return-from present-raster-dispatch 0))
-  (let ((w0 (ash at -2))
-        (gx-n (floor (+ w 7) 8))
-        (why 0))
-    (declare (type u32 w0 gx-n why))
+  (when (= (swg-ensure-slot) 0)
+    (return-from present-raster-dispatch 0))
+  (let* ((tr gputrack:*gputrack*)
+         (w0 (ash at -2))
+         (lim (ash *swg-up-total* -2))
+         (gx-n (floor (+ w 7) 8))
+         (why 0))
+    (declare (type u32 w0 lim gx-n why))
+    (setq *swg-cur-out-word* (ash (gputrack:gputrack-slot-pic-off tr *swg-slot*) -2))
     ;; Write :w (word 3) and :h (word 4) into parameter block
-    (when (< (+ w0 4) +swg-up-words+)
+    (when (< (+ w0 4) lim)
       (setf (aref *swg-up* (+ w0 3)) w
             (aref *swg-up* (+ w0 4)) h))
     (swg-load-pipe (wrap 32 pipeline))
@@ -352,52 +591,145 @@
           (aref *swg-frame* isel::+gf-param+) at)
     (dotimes (k 7)
       (setf (aref *swg-frame* (+ isel::+gf-param+ 1 k))
-            (if (< (+ w0 k) +swg-up-words+) (aref *swg-up* (+ w0 k)) 0)))
+            (if (< (+ w0 k) lim) (aref *swg-up* (+ w0 k)) 0)))
     (dotimes (gy h)
       (dotimes (gx gx-n)
         (let ((r (isel::grvrun-wave *swg-frame* *swg-banks* gx gy 0 0)))
           (declare (type u32 r))
           (when (/= r 0) (setq why r)))))
     (setq *swg-last-why* why
-          *swg-dispatches* (+ *swg-dispatches* 1))
+          *swg-pending* (+ *swg-pending* 1)
+          *swg-dispatches* (+ *swg-dispatches* 1)
+          *swg-gpu-wrote-vram* 1
+          *swg-gpu-write-fence* (gputrack:gt-next-fence tr))
     (if (= why 0) 1 0)))
 
-;;; ---- local memory upload & readback --------------------------------------------------------------
+;;; ---- local memory upload (4 KiB dirty tracking, hash-skip & coalescing) & readback ---------------
 
-(defun present-raster-upload-begin (w h)
-  "reserve room for W x H elements in *SWG-UP* -> byte offset, or #xFFFFFFFF"
-  (declare (type u32 w h))
-  (swg-alloc-up (* (if (= *swg-mem-bits* 32) 4 2) w h) 16))
+(defun swg-hash-upload-row (byte-off nwords)
+  "64-bit FNV-1a digest of NWORDS u32 words in *SWG-UP* starting at BYTE-OFF"
+  (declare (type u32 byte-off nwords))
+  (let ((w0 (ash byte-off -2))
+        (h #xCBF29CE484222325))
+    (declare (type u32 w0) (type u64 h))
+    (dotimes (i nwords h)
+      (setq h (gputrack:gputrack-hash-mix h (aref *swg-up* (+ w0 i)))))))
 
-(defun present-raster-upload (x y w h at)
+(defun swg-flush-gpu-vram-writes ()
+  "propagate pending compute VRAM writes into *GPUTRACK* so CPU upload hash-skips remain sound"
+  (when (/= *swg-gpu-wrote-vram* 0)
+    (when (> *swg-track-hi* 0)
+      (gputrack:gputrack-mark-gpu-write gputrack:*gputrack* 0
+                                        (ash (wrap 64 *swg-track-hi*) gputrack:+gputrack-chunk-shift+)
+                                        *swg-gpu-write-fence*))
+    (setq *swg-gpu-wrote-vram* 0))
+  nil)
+
+(defun swg-copy-rect-to-mem (x y w h at)
   "copy W x H elements from *SWG-UP* at byte offset AT into *SWG-MEM* rectangle (X, Y, W, H)"
   (declare (type u32 x y w h at))
-  (when (and (= *swg-open* 1) (> w 0) (> h 0))
-    (if (= *swg-mem-bits* 16)
-        (let ((off at))
-          (declare (type u32 off))
-          (dotimes (j h)
-            (let ((row (* (+ y j) *swg-mem-w*)))
-              (declare (type u32 row))
-              (dotimes (i w)
-                (let* ((word (aref *swg-up* (ash off -2)))
-                       (hv (if (= (logand off 2) 0) (logand word #xFFFF) (ldb (byte 16 16) word)))
-                       (dst (+ row x i)))
-                  (declare (type u32 word hv dst))
-                  (when (< dst +swg-mem-words+) (setf (aref *swg-mem* dst) hv))
-                  (setq off (+ off 2)))))))
-        (let ((src (ash at -2)))
-          (declare (type u32 src))
-          (dotimes (j h)
-            (let ((row (* (+ y j) *swg-mem-w*)))
-              (declare (type u32 row))
-              (dotimes (i w)
-                (let ((dst (+ row x i)))
-                  (declare (type u32 dst))
-                  (when (and (< src +swg-up-words+) (< dst +swg-mem-words+))
-                    (setf (aref *swg-mem* dst) (aref *swg-up* src)))
-                  (setq src (+ src 1))))))))
-    (setq *swg-uploads* (+ *swg-uploads* 1)))
+  (if (= *swg-mem-bits* 16)
+      (let ((off at))
+        (declare (type u32 off))
+        (dotimes (j h)
+          (let ((row (* (+ y j) *swg-mem-w*)))
+            (declare (type u32 row))
+            (dotimes (i w)
+              (let* ((word (aref *swg-up* (ash off -2)))
+                     (hv (if (= (logand off 2) 0) (logand word #xFFFF) (ldb (byte 16 16) word)))
+                     (dst (+ row x i)))
+                (declare (type u32 word hv dst))
+                (when (< dst +swg-mem-words+) (setf (aref *swg-mem* dst) hv))
+                (setq off (+ off 2)))))))
+      (let ((src (ash at -2))
+            (lim (ash *swg-up-total* -2)))
+        (declare (type u32 src lim))
+        (dotimes (j h)
+          (let ((row (* (+ y j) *swg-mem-w*)))
+            (declare (type u32 row))
+            (dotimes (i w)
+              (let ((dst (+ row x i)))
+                (declare (type u32 dst))
+                (when (and (< src lim) (< dst +swg-mem-words+))
+                  (setf (aref *swg-mem* dst) (aref *swg-up* src)))
+                (setq src (+ src 1))))))))
+  nil)
+
+(defun present-raster-upload-begin (w h)
+  "reserve room for W x H elements in the active slot's upload slice -> byte offset, or #xFFFFFFFF"
+  (declare (type u32 w h))
+  (let ((bytes (* (if (= *swg-mem-bits* 32) 4 2) w h)))
+    (declare (type u32 bytes))
+    (when (= (swg-ensure-room (+ bytes 16)) 0)
+      (return-from present-raster-upload-begin #xFFFFFFFF))
+    (let* ((rel (swg-align-up *swg-up-pos* 16))
+           (at (+ (gputrack:gputrack-slot-up-off gputrack:*gputrack* *swg-slot*) rel)))
+      (declare (type u32 rel at))
+      (setq *swg-up-pos* (+ rel bytes))
+      at)))
+
+(defun present-raster-upload (x y w h at)
+  "copy W x H elements from *SWG-UP* at byte offset AT into *SWG-MEM* rectangle (X, Y, W, H), tracking
+   4 KiB dirty chunks via GPUTRACK (skipping unchanged full-row 4 KiB chunks and coalescing dirty runs)"
+  (declare (type u32 x y w h at))
+  (when (or (= *swg-open* 0) (= w 0) (= h 0))
+    (return-from present-raster-upload nil))
+  (when (= (swg-ensure-slot) 0)
+    (return-from present-raster-upload nil))
+  (swg-flush-gpu-vram-writes)
+  (let ((tr gputrack:*gputrack*))
+    (if (and (= x 0) (= w *swg-mem-w*) (= *swg-mem-w* 1024) (<= (+ y h) *swg-mem-h*) (<= h 4096))
+        ;; Full-row 4 KiB chunk path (PS1 & PS2 VRAM: 1024 texels x 4 bytes = 4096 bytes/row == 1 chunk/row)
+        (let* ((row-up-bytes (if (= *swg-mem-bits* 32) 4096 2048))
+               (row-up-words (ash row-up-bytes -2))
+               (vram-addr (ash (wrap 64 y) gputrack:+gputrack-chunk-shift+))
+               (vram-bytes (ash (wrap 64 h) gputrack:+gputrack-chunk-shift+))
+               (end-c (+ y h)))
+          (declare (type u32 row-up-bytes row-up-words end-c)
+                   (type u64 vram-addr vram-bytes))
+          (gputrack:gputrack-mark-cpu-write tr vram-addr vram-bytes)
+          (when (> end-c *swg-track-hi*)
+            (setq *swg-track-hi* end-c))
+          (dotimes (r h)
+            (let* ((c (+ y r))
+                   (digest (swg-hash-upload-row (+ at (* r row-up-bytes)) row-up-words)))
+              (declare (type u32 c) (type u64 digest))
+              (when (= (gputrack:gputrack-check-chunk-hash tr c digest) 0)
+                (setf (aref *swg-chunk-hashes* r) digest))))
+          (let ((cursor y))
+            (declare (type u32 cursor))
+            (loop while (< cursor end-c)
+                  do (let ((cnt (gputrack:gputrack-next-upload-range tr cursor 0 gputrack:+gt-coalesce-any+)))
+                       (declare (type u32 cnt))
+                       (when (= cnt 0) (return))
+                       (let ((first (gputrack:gt-range-first tr)))
+                         (declare (type u32 first))
+                         (when (>= first end-c) (return))
+                         (let* ((run (min cnt (- end-c first)))
+                                (rel-y (- first y))
+                                (src-at (+ at (* rel-y row-up-bytes))))
+                           (declare (type u32 run rel-y src-at))
+                           (swg-copy-rect-to-mem 0 first w run src-at)
+                           (dotimes (k run)
+                             (gputrack:gputrack-chunk-uploaded-hash tr (+ first k) 0
+                                                                    (aref *swg-chunk-hashes* (+ rel-y k))))
+                           (setq *swg-uploads* (+ *swg-uploads* 1)
+                                 cursor (+ first run))))))))
+        ;; General sub-rectangle upload: track bounding VRAM chunks without hashing partial chunks
+        (let* ((vram-addr (wrap 64 (* (+ (* y *swg-mem-w*) x) 4)))
+               (vram-end (wrap 64 (* (+ (* (+ y (- h 1)) *swg-mem-w*) x w) 4)))
+               (vram-bytes (if (> vram-end vram-addr) (- vram-end vram-addr) 0)))
+          (declare (type u64 vram-addr vram-end vram-bytes))
+          (when (> vram-bytes 0)
+            (gputrack:gputrack-mark-cpu-write tr vram-addr vram-bytes)
+            (let ((end-c (wrap 32 (ash (+ vram-end 4095) (- gputrack:+gputrack-chunk-shift+)))))
+              (declare (type u32 end-c))
+              (when (> end-c *swg-track-hi*)
+                (setq *swg-track-hi* (min end-c (gputrack:gt-chunk-count tr))))))
+          (swg-copy-rect-to-mem x y w h at)
+          (when (> vram-bytes 0)
+            (gputrack:gputrack-mark-uploaded tr vram-addr vram-bytes 0 0))
+          (setq *swg-uploads* (+ *swg-uploads* 1)))))
   nil)
 
 (defun present-raster-read (x y w h)
@@ -434,6 +766,12 @@
                   (declare (type u32 src))
                   (setf (aref *swg-rb* dst) (if (< src +swg-mem-words+) (aref *swg-mem* src) 0))
                   (setq dst (+ dst 1))))))))
+    (let* ((vram-addr (wrap 64 (* (+ (* y *swg-mem-w*) x) 4)))
+           (vram-end (wrap 64 (* (+ (* (+ y (- h 1)) *swg-mem-w*) x w) 4)))
+           (vram-bytes (if (> vram-end vram-addr) (- vram-end vram-addr) 0)))
+      (declare (type u64 vram-addr vram-end vram-bytes))
+      (when (> vram-bytes 0)
+        (gputrack:gputrack-mark-downloaded gputrack:*gputrack* vram-addr vram-bytes 0)))
     (setq *swg-reads* (+ *swg-reads* 1))
     0))
 
@@ -448,62 +786,133 @@
         (if (= (logand at 2) 0) (logand w #xFFFF) (ldb (byte 16 16) w))
         w)))
 
-;;; ---- picture output, frame presentation & FNV-1a RGB hashing -------------------------------------
+;;; ---- picture output, pipelined frame presentation & deferred FNV-1a RGB hashing ------------------
 
 (defun present-raster-output (w h)
-  "prepare the W x H linear RGBA8 output buffer (binding 2) -> 1, or 0"
+  "prepare the active slot's W x H linear RGBA8 output slice (binding 2) before dispatch -> 1, or 0"
   (declare (type u32 w h))
-  (when (or (= *swg-open* 0) (= w 0) (= h 0) (> (* w h) +swg-out-words+))
+  (when (or (= *swg-open* 0) (= w 0) (= h 0) (> (* w h 4) *swg-pic-slot-bytes*))
     (return-from present-raster-output 0))
-  (setq *swg-out-w* w *swg-out-h* h)
+  (when (= (swg-ensure-slot) 0)
+    (return-from present-raster-output 0))
+  (let ((pic-off (gputrack:gputrack-slot-pic-off gputrack:*gputrack* *swg-slot*)))
+    (declare (type u32 pic-off))
+    (setq *swg-out-w* w
+          *swg-out-h* h
+          *swg-last-out-off* pic-off
+          *swg-cur-out-word* (ash pic-off -2)))
   1)
 
 (defun present-raster-hash-rgb (image w h)
-  "exact 64-bit FNV-1a RGB hash of W x H RGBA8 pixels in *SWG-OUT* (matching raster.lisp & amraster.lisp)"
+  "settle pending slots (retiring older deferred hashes in FIFO order) and return the exact 64-bit
+   FNV-1a RGB hash of W x H RGBA8 pixels (matching raster.lisp, amraster.lisp, and i9raster.lisp)"
   (declare (type u32 image w h))
-  (when (or (= *swg-open* 0) (= image 0) (= w 0) (= h 0) (> (* w h) +swg-out-words+))
+  (when (or (= *swg-open* 0) (= image 0) (= w 0) (= h 0) (> (* w h 4) *swg-pic-slot-bytes*))
     (return-from present-raster-hash-rgb 0))
-  (let ((hash #xCBF29CE484222325))
-    (declare (type u64 hash))
-    (dotimes (i (* w h))
-      (let* ((px (aref *swg-out* i))
-             (rgb (logior (ash (ldb (byte 8 0) px) 16)
-                          (ash (ldb (byte 8 8) px) 8)
-                          (ldb (byte 8 16) px))))
-        (declare (type u32 px rgb))
-        (setq hash (wrap 64 (* (logxor hash rgb) #x100000001B3)))))
-    hash))
+  (let ((pic-off *swg-last-out-off*))
+    (declare (type u32 pic-off))
+    (when (> *swg-pending* 0)
+      (setq pic-off (gputrack:gputrack-slot-pic-off gputrack:*gputrack* *swg-slot*))
+      (when (= (swg-submit-slot) 0)
+        (return-from present-raster-hash-rgb 0)))
+    (when (= (swg-wait-all) 0)
+      (return-from present-raster-hash-rgb 0))
+    (setq *swg-last-out-off* pic-off)
+    (swg-hash-rgb-at pic-off w h)))
 
 (defun present-raster-hash-later (image w h)
-  (declare (type u32 image w h) (ignore image w h))
-  -1)
+  "defer the FNV-1a RGB hash of picture IMAGE (W x H) until the active slot retires -> 0, or -1"
+  (declare (type u32 image w h))
+  (when (or (= *swg-open* 0) (= image 0) (= w 0) (= h 0)
+            (= *swg-pending* 0) (> (* w h 4) *swg-pic-slot-bytes*))
+    (return-from present-raster-hash-later -1))
+  (let ((s *swg-slot*))
+    (declare (type u32 s))
+    (when (/= (aref *swg-slot-hash-set* s) 0)
+      (return-from present-raster-hash-later -1))
+    (setf (aref *swg-slot-hash-set* s) 1)
+    (gputrack:gputrack-slot-defer-hash gputrack:*gputrack* s w h)
+    0))
 
-(defun present-raster-hashes () 0)
-(defun present-raster-hash-take () 0)
-(defun present-raster-hashes-settle () nil)
-(defun present-raster-flush () (setq *swg-up-pos* 0) 1)
+(defun present-raster-hashes ()
+  "number of completed deferred RGB picture hashes available in strict FIFO order"
+  (if (= *swg-open* 0) 0 (gputrack:gputrack-hashes-ready gputrack:*gputrack*)))
+
+(defun present-raster-hash-take ()
+  "pop the oldest completed deferred RGB picture hash (0 when empty)"
+  (if (= *swg-open* 0) 0 (gputrack:gputrack-hash-take gputrack:*gputrack*)))
+
+(defun present-raster-hashes-settle ()
+  "submit any pending slot and retire all in-flight slots so every deferred hash and show finishes"
+  (when (= *swg-open* 1)
+    (when (> *swg-pending* 0)
+      (swg-submit-slot))
+    (gputrack:gputrack-hashes-settle gputrack:*gputrack*)
+    (swg-drain-retired-shows))
+  nil)
+
+(defun present-raster-flush ()
+  "submit pending slot work and retire all in-flight slots in FIFO order -> 1 or 0"
+  (when (= *swg-open* 0)
+    (return-from present-raster-flush 0))
+  (when (> *swg-pending* 0)
+    (when (= (swg-submit-slot) 0)
+      (return-from present-raster-flush 0)))
+  (swg-wait-all))
 
 (defun present-frame-end (p image)
-  "end the frame, reset upload cursor, and present IMAGE (0: black) to the screen"
+  "end the frame, submitting the active slot onto the gputrack ring and scheduling IMAGE (0: black)
+   for FIFO presentation when its slot retires"
   (declare (type present p) (type u32 image) (ignore p))
-  (setq *swg-up-pos* 0)
-  (if (and (= *swg-open* 1) (/= image 0) (> *swg-out-w* 0) (> *swg-out-h* 0)
-           (= (present-picture *swg-out-w* *swg-out-h*) 1))
-      (let ((n (* *swg-out-w* *swg-out-h*)))
-        (declare (type u32 n))
-        (dotimes (i n)
-          (present-picture-put i (aref *swg-out* i)))
-        (present-show)
-        (setq *swg-outputs* (+ *swg-outputs* 1)))
-      (present-show-black))
+  (when (= *swg-open* 0)
+    (present-show-black)
+    (return-from present-frame-end nil))
+  (gputrack:gputrack-next-epoch gputrack:*gputrack*)
+  (if (> *swg-pending* 0)
+      (let* ((s *swg-slot*)
+             (has-img (if (and (/= image 0) (> *swg-out-w* 0) (> *swg-out-h* 0)) 1 0))
+             (f (swg-submit-slot)))
+        (declare (type u32 s has-img) (type u64 f))
+        (if (= f 0)
+            (present-show-black)
+            (progn
+              (setq *swg-last-out-off* (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s))
+              (setf (aref *swg-slot-show-pending* s) (if (= has-img 1) 1 2)
+                    (aref *swg-slot-show-fence* s) f
+                    (aref *swg-slot-show-w* s) *swg-out-w*
+                    (aref *swg-slot-show-h* s) *swg-out-h*))))
+      ;; Nothing pending in the active slot (e.g. synchronous present-raster-hash-rgb already settled it)
+      (if (and (/= image 0) (> *swg-out-w* 0) (> *swg-out-h* 0)
+               (= (present-picture *swg-out-w* *swg-out-h*) 1))
+          (let ((w0 (ash *swg-last-out-off* -2))
+                (n (* *swg-out-w* *swg-out-h*)))
+            (declare (type u32 w0 n))
+            (dotimes (i n)
+              (present-picture-put i (aref *swg-out* (+ w0 i))))
+            (present-show)
+            (setq *swg-outputs* (+ *swg-outputs* 1)))
+          (present-show-black)))
+  nil)
+
+(defun present-sw-raster-close ()
+  "settle in-flight ring slots and reset swgrv rasterizer state on close when opened"
+  (when (= *swg-open* 1)
+    (present-raster-hashes-settle)
+    (swg-reset-state))
   nil)
 
 (defun present-raster-status ()
   "print swgrv rasterizer counts"
-  (host-write-string "present: swgrv raster: pipelines ") (host-write-udec *swg-npipes*)
-  (host-write-string ", dispatches ") (host-write-udec *swg-dispatches*)
-  (host-write-string ", uploads ") (host-write-udec *swg-uploads*)
-  (host-write-string ", reads ") (host-write-udec *swg-reads*)
-  (host-write-string ", outputs ") (host-write-udec *swg-outputs*)
-  (host-newline)
+  (let ((tr gputrack:*gputrack*))
+    (host-write-string "present: swgrv raster: pipelines ") (host-write-udec *swg-npipes*)
+    (host-write-string ", dispatches ") (host-write-udec *swg-dispatches*)
+    (host-write-string ", submissions ") (host-write-udec *swg-submits*)
+    (host-write-string " (early ") (host-write-udec *swg-early*) (host-write-string ")")
+    (host-write-string ", uploads ") (host-write-udec *swg-uploads*)
+    (host-write-string ", reads ") (host-write-udec *swg-reads*)
+    (host-write-string ", outputs ") (host-write-udec *swg-outputs*)
+    (host-write-string ", ring ") (host-write-udec (gputrack:gt-slot-count tr))
+    (host-write-string " slots, waits ") (host-write-udec (gputrack:gt-waits tr))
+    (host-write-string ", hash-skips ") (host-write-udec (gputrack:gt-hash-skips tr))
+    (host-newline))
   nil)

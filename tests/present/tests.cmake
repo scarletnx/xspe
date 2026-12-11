@@ -800,6 +800,11 @@ xspe_eval_test(present_gssw ${XSPE_CORE} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/is
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
     ${XSPE_ISEL_GSVK} ${present_t}/gssw.lisp)
+# swgrvraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)
+xspe_eval_test(sw_raster_ring ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
+    ${present_t}/swring.lisp)
 # Step 6: full PS2 GS pair (gsvk.lisp + guest-gs.lisp) over sxgrv + grvrdna + amraster + rdnaexec (no GPU needed)
 if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
     xspe_eval_test(present_gsam ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}

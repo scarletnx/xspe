@@ -61,7 +61,7 @@
       (error "present_ps1sw: present-raster-show failed (~D)" rc))
     (dotimes (y h)
       (dotimes (x w)
-        (let* ((got (aref present::*swg-out* (+ (* y w) x)))
+        (let* ((got (aref present::*swg-out* (+ (ash present::*swg-last-out-off* -2) (* y w) x)))
                (ref
                  (if (= wide 1)
                      (let* ((byte (* 3 x))

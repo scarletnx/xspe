@@ -101,14 +101,18 @@
         ((= (host-scr-dump path) 0) 0)
         (t -2)))
 
-(declaim (notinline present-pair-summary))
+(declaim (notinline present-pair-summary present-sw-raster-close))
 (defun present-pair-summary ()
   "the machine's pair's counts when the presenter closes: a pair defines it again"
+  nil)
+(defun present-sw-raster-close ()
+  "overridden by swgrvraster.lisp to settle in-flight ring slots and reset tracker state on close"
   nil)
 
 (defun present-close ()
   "the summary; the screen closed"
   (when (= *sw-open* 1)
+    (present-sw-raster-close)
     (present-sw-status)
     (present-pair-summary)
     (when (= *sw-screen* 1) (host-scr-close))
