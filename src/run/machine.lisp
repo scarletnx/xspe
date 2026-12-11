@@ -1021,7 +1021,10 @@
           (t
            (host-write-string prefix)
            (host-write-string "shot kit-shot.ppm not written: ")
-           (host-write-string (if (= r -1) "no presenter is open" "the presenter's read-back failed"))
+           (host-write-string (cond ((= r -1) "no presenter is open")
+                                    ((= *opt-headless* 0)
+                                     "the presenter's read-back failed (windowed mode has no offscreen read-back; give --headless)")
+                                    (t "the presenter's read-back failed")))
            (host-write-string " (")
            (host-write-dec r)
            (host-write-string ")")

@@ -78,6 +78,8 @@
   nil)
 
 (defun present-shot (path)
-  "the shown frame (offscreen) as a PPM file at PATH -> 0, or negative"
+  "the shown frame (offscreen) as a PPM file at PATH -> 0, -1 when no presenter is open, or -2 when read-back failed"
   (declare (type string path))
-  (if (= (pr-open *present*) 1) (host-vkp-dump path) -1))
+  (if (= (pr-open *present*) 1)
+      (if (= (host-vkp-dump path) 0) 0 -2)
+      -1))
