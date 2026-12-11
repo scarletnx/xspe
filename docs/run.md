@@ -651,6 +651,7 @@ page ("Each machine's page").
 | `KIT_FB_DEV` |  | a build with the android_fbdev window host: the framebuffer (default `/dev/graphics/fb0`, else `/dev/fb0`) |
 | `KIT_ASIO_DRIVER` |  | a build with the ASIO audio host (`XSPE_AUDIO_HOST=asio`, Windows): the driver, by its name under `HKEY_LOCAL_MACHINE\SOFTWARE\ASIO` (default: the first there); one not there is refused, with the names there are ([audio.md](audio.md), "ASIO"). `KIT_AUDIO_RATE` asks the driver's rate (else its own) and `KIT_AUDIO_PERIOD` its buffer size (else its preferred) |
 | `KIT_AUDIO_QUEUE` |  | `adaptive`: SDL's queue held at a target that the device's underruns raise, by the stream's rate (default: the queue as deep as it filled while the device opened, a block dropped over 200 ms) |
+| `KIT_AUDIO_STRETCH` |  | pitch-preserving WSOLA time-stretching on live playback when the producer is slower than real time (`tools/ctil/resolute/common/audstretch.h`; `auto`, `on`, or `off`, default `auto`): active on live `host-audio-period` output and auto-engaged on first underrun for live `host-audio-commit` output; bit-identical passthrough at 1.0x speed, never alters `KIT_AUDIO_OUT` or emulation timing |
 
 The wait for the audio device is a build option, `-DXSPE_AUDIO_PACE`:
 `device` (the machine waits when the device's ring is full; the default

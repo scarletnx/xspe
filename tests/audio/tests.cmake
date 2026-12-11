@@ -6,6 +6,12 @@
 # 55 dB, the others to what their own error allows; audio_xverify_identity: SDL at equal rates gives the frames
 # unchanged, as every rule does.
 set(audio_t ${CMAKE_CURRENT_LIST_DIR})
+# Shared WSOLA time-stretcher (tools/ctil/resolute/common/audstretch.h): 1.0x bit-identical passthrough, 0.5x and
+# 0.2x smooth pitch-preserving stretch into an offscreen WAV sink, transitions, long-stall fade, and SPSC threads.
+add_executable(audio_stretch ${audio_t}/stretch.c)
+target_include_directories(audio_stretch PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+target_link_libraries(audio_stretch PRIVATE m Threads::Threads)
+add_test(NAME audio_stretch COMMAND audio_stretch ${CMAKE_CURRENT_BINARY_DIR})
 xspe_eval_test(audio_xvgen ${XSPE_CORE} ${audio_t}/xvgen.lisp)
 set_tests_properties(audio_xvgen PROPERTIES FIXTURES_SETUP audio_xv)
 if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)

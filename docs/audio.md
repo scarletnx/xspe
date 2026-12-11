@@ -1019,6 +1019,6 @@ Not yet, and what each needs:
 ## Settings
 
 `KIT_AUDIO_RATE`, `KIT_AUDIO_PERIOD`, `KIT_AUDIO_PERIODS`,
-`KIT_AUDIO_RESAMPLE`, `KIT_AUDIO_FORMAT`, `KIT_AUDIO_MIX`, with `KIT_AUDIO_OUT`,
+`KIT_AUDIO_RESAMPLE`, `KIT_AUDIO_FORMAT`, `KIT_AUDIO_MIX`, `KIT_AUDIO_STRETCH`, with `KIT_AUDIO_OUT`,
 `KIT_AUDIO` (`none`, or the build's host by name) `KIT_AUDIO_DEV` and `KIT_ASIO_DRIVER`: [run.md](run.md), "Settings".
 The host itself is the build's: `XSPE_AUDIO_HOST` ([Hosts](#hosts)).

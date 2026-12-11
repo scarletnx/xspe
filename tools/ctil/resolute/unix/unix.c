@@ -51,6 +51,7 @@
 #define CTIL_AUDIO_SDL3 1   /* a build that names no audio host (a test's): SDL 3's, as before the option */
 #endif
 #include "pcmhost.h"   /* the build's audio device host, if any (XSPE_AUDIO_HOST) */
+#include "audstretch.h"
 #ifdef CTIL_HAVE_SDL3
 #include "sdl3.h"
 #endif
@@ -1533,6 +1534,167 @@ static int audio_pcm;              /* the device host: 0 not opened, 2 open, -1 
 static pcm_out audio_dev;
 #endif
 
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+/* KIT_AUDIO_STRETCH: auto (default: smooth WSOLA underrun stretch on live host_audio_period output, and
+ * auto-engaged on first underrun for zero-copy host_audio_commit output), on (always active for live playback),
+ * or off (legacy direct writes, no stretch). Never alters KIT_AUDIO_OUT file output or emulation timing. */
+static int audio_stretch_mode(void)
+{
+	static int cached = -1;
+	const char *v;
+	if (cached >= 0)
+		return cached;
+	v = getenv(CTIL_ENV("AUDIO_STRETCH"));
+	if (!v || !*v || !strcmp(v, "auto"))
+		return (cached = 1);
+	if (!strcmp(v, "off") || !strcmp(v, "0"))
+		return (cached = 0);
+	if (!strcmp(v, "on") || !strcmp(v, "1"))
+		return (cached = 2);
+	fprintf(stderr, CTIL_NAME ": " CTIL_ENV_PREFIX "AUDIO_STRETCH=%s: auto, on or off is wanted: auto is taken\n",
+		v);
+	return (cached = 1);
+}
+
+static struct aud_stretch audio_st;
+static pthread_t audio_pump_thr;
+static pthread_mutex_t audio_pump_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t audio_pump_cv = PTHREAD_COND_INITIALIZER;
+static int audio_pump_run;         /* atomic: 1 while pump thread is running */
+static int audio_pump_stop;        /* atomic: 1 to request pump shutdown */
+static int audio_pump_waiters;     /* atomic: threads waiting in host_audio_wait */
+static int audio_pump_active;      /* 1 once pump owns live output */
+static int audio_pump_use_dev;     /* 1 -> PCM(write)(&audio_dev), 0 -> sdl3_audio_push */
+static uint32_t audio_pump_rate;
+static uint32_t audio_pump_period;
+static uint32_t audio_pump_fmt;
+static uint32_t audio_pump_fbytes;
+static int audio_pump_atexit;
+static uint64_t aout_pump_base;    /* committed frame base when host_audio_commit hands off to pump */
+
+static uint64_t audio_pump_now_ns(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static void audio_pump_sleep_ns(uint64_t ns)
+{
+	struct timespec ts;
+	ts.tv_sec = (time_t)(ns / 1000000000ull);
+	ts.tv_nsec = (long)(ns % 1000000000ull);
+	nanosleep(&ts, NULL);
+}
+
+static void *audio_pump_main(void *arg)
+{
+	static uint8_t buf[8192 * 4];
+	uint32_t period = audio_pump_period;
+	uint32_t fbytes = audio_pump_fbytes;
+	uint32_t bytes, prebuf, waited_ms = 0u;
+	uint64_t next_ns = 0u;
+	uint64_t period_ns;
+	(void)arg;
+	if (period > 8192u)
+		period = 8192u;
+	bytes = period * fbytes;
+	period_ns = (uint64_t)period * 1000000000ull / (audio_pump_rate ? audio_pump_rate : 48000u);
+	/* Prebuffer up to 2 periods (at most 25 ms) so 1.0x streams stay in exact bit-identical passthrough */
+	prebuf = period * 2u;
+	if (prebuf > audio_st.max_buf)
+		prebuf = audio_st.max_buf;
+	while (!__atomic_load_n(&audio_pump_stop, __ATOMIC_ACQUIRE)) {
+		uint64_t av = aud_stretch_avail(&audio_st);
+		if (av >= prebuf || (av >= period && waited_ms >= 15u) || waited_ms >= 25u)
+			break;
+		audio_pump_sleep_ns(1000000ull);
+		waited_ms++;
+	}
+	next_ns = audio_pump_now_ns();
+	while (!__atomic_load_n(&audio_pump_stop, __ATOMIC_ACQUIRE)) {
+		aud_stretch_pull_fmt(&audio_st, buf, period, audio_pump_fmt);
+		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		if (__atomic_load_n(&audio_pump_waiters, __ATOMIC_RELAXED) > 0) {
+			pthread_mutex_lock(&audio_pump_mu);
+			pthread_cond_broadcast(&audio_pump_cv);
+			pthread_mutex_unlock(&audio_pump_mu);
+		}
+#ifdef CTIL_AUDIO_DEVICE
+		if (audio_pump_use_dev) {
+			if (PCM(write)(&audio_dev, buf, bytes) != 0) {
+				fprintf(stderr, CTIL_NAME ": audio: " PCM_HOST ": %s: the audio is no longer played\n",
+					audio_dev.why);
+				audio_dev.stalled = 1;
+				break;
+			}
+			continue;
+		}
+#else
+		(void)audio_pump_use_dev;
+#endif
+#ifdef CTIL_AUDIO_SDL3
+		if (audio_sdl) {
+			uint64_t now;
+			CTIL_N(sdl3_audio_push)(buf, bytes, AUDIO_MAX_QUEUED_MS);
+			next_ns += period_ns;
+			now = audio_pump_now_ns();
+			if (next_ns > now)
+				audio_pump_sleep_ns(next_ns - now);
+			else if (now - next_ns > 50000000ull)
+				next_ns = now;
+			continue;
+		}
+#endif
+		(void)next_ns;
+		(void)period_ns;
+		break;
+	}
+	__atomic_store_n(&audio_pump_run, 0, __ATOMIC_RELEASE);
+	pthread_mutex_lock(&audio_pump_mu);
+	pthread_cond_broadcast(&audio_pump_cv);
+	pthread_mutex_unlock(&audio_pump_mu);
+	return NULL;
+}
+
+static void audio_pump_shutdown(void)
+{
+	if (!audio_pump_active)
+		return;
+	__atomic_store_n(&audio_pump_stop, 1, __ATOMIC_RELEASE);
+	pthread_join(audio_pump_thr, NULL);
+	audio_pump_active = 0;
+}
+
+static int audio_pump_start(int use_dev, uint32_t rate, uint32_t period, uint32_t fmt, uint32_t max_buf)
+{
+	if (audio_pump_active)
+		return 1;
+	if (!rate)
+		rate = 48000u;
+	if (!period)
+		period = 256u;
+	aud_stretch_init(&audio_st, rate, period, max_buf);
+	audio_pump_use_dev = use_dev;
+	audio_pump_rate = rate;
+	audio_pump_period = period;
+	audio_pump_fmt = fmt;
+	audio_pump_fbytes = fmt >= 2u ? 2u : 4u;
+	__atomic_store_n(&audio_pump_stop, 0, __ATOMIC_RELAXED);
+	__atomic_store_n(&audio_pump_run, 1, __ATOMIC_RELEASE);
+	if (pthread_create(&audio_pump_thr, NULL, audio_pump_main, NULL) != 0) {
+		__atomic_store_n(&audio_pump_run, 0, __ATOMIC_RELEASE);
+		return 0;
+	}
+	audio_pump_active = 1;
+	if (!audio_pump_atexit) {
+		audio_pump_atexit = 1;
+		atexit(audio_pump_shutdown);
+	}
+	return 1;
+}
+#endif
+
 /* KIT_AUDIO: none (no sound), or the build's host by its name (XSPE_AUDIO_HOST: sdl, oss, alsa, pulse,
  * pipewire), which plays even with KIT_AUDIO_OUT -> 0 the default (the host, unless KIT_AUDIO_OUT writes a file
  * instead), 1 none, 2 the host asked by name. The host is the build's: another's name is said and the default
@@ -1691,6 +1853,9 @@ void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uin
 void CTIL_N(host_audio_period)(uint64_t counter)
 {
 	unsigned char out[256 * 4];
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+	int16_t pcm[256 * 2];
+#endif
 	int i, c;
 	(void)counter;
 	if (!audio_sink())
@@ -1699,6 +1864,9 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 		for (c = 0; c < 2; c++) {
 			float x = audio_mix[i][c] * 32767.0f;
 			long v = x > 32767.0f ? 32767 : x < -32768.0f ? -32768 : (long)x;
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+			pcm[2 * i + c] = (int16_t)v;
+#endif
 			out[4 * i + 2 * c] = (unsigned char)(v & 0xFF);
 			out[4 * i + 2 * c + 1] = (unsigned char)((v >> 8) & 0xFF);
 			audio_mix[i][c] = 0;
@@ -1707,6 +1875,44 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 		fwrite(out, 1, sizeof out, audio_out);
 		fflush(audio_out);
 	}
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+	{
+		int have_dev = 0, have_sdl = 0;
+#ifdef CTIL_AUDIO_DEVICE
+		have_dev = audio_pcm == 2;
+#endif
+#ifdef CTIL_AUDIO_SDL3
+		have_sdl = audio_sdl != 0;
+#endif
+		if ((have_dev || have_sdl) && audio_stretch_mode() != 0) {
+			if (!audio_pump_active) {
+				uint32_t rate = 48000u, period = 256u, fmt = 0u;
+#ifdef CTIL_AUDIO_DEVICE
+				if (have_dev) {
+					rate = audio_dev.rate;
+					period = audio_dev.bpf ? audio_dev.frag / audio_dev.bpf : 256u;
+					fmt = audio_dev.fmt;
+				}
+#endif
+				audio_pump_start(have_dev, rate, period, fmt, 0u);
+			}
+			if (audio_pump_active) {
+				if (!__atomic_load_n(&audio_pump_run, __ATOMIC_ACQUIRE)) {
+					audio_pump_shutdown();
+#ifdef CTIL_AUDIO_DEVICE
+					if (have_dev) {
+						PCM(close)(&audio_dev);
+						audio_pcm = -1;
+					}
+#endif
+				} else {
+					aud_stretch_push(&audio_st, pcm, 256u);
+				}
+				return;
+			}
+		}
+	}
+#endif
 #ifdef CTIL_AUDIO_DEVICE
 	if (audio_pcm == 2 && PCM(write)(&audio_dev, out, sizeof out) != 0) {
 		fprintf(stderr, CTIL_NAME ": audio: " PCM_HOST ": %s: the audio is no longer played\n", audio_dev.why);
@@ -1753,9 +1959,11 @@ static uint32_t aout_os;        /* KIT_AUDIO_MIX=os: the host's mixer resamples 
 static int aout_conv;           /* os with a file: SDL's conversion to KIT_AUDIO_RATE */
 #endif
 static int aout_read;
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+static uint64_t aout_committed; /* frames the mixer gave the live host */
+#endif
 #ifdef CTIL_AUDIO_DEVICE
 static int aout_pcm;            /* the ring is the device host's (played where it is, or written) */
-static uint64_t aout_committed; /* frames the mixer gave the device */
 #ifndef PCM_STORE
 static uint32_t aout_pcm_ea;    /* the ring's guest address */
 #endif
@@ -1953,12 +2161,59 @@ uint32_t CTIL_N(host_audio_info)(uint32_t what)
 	}
 }
 
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+static int aout_pump_can_use(void)
+{
+	if (audio_stretch_mode() == 0)
+		return 0;
+#ifdef CTIL_AUDIO_DEVICE
+	if (aout_pcm) {
+		if (audio_dev.stalled)
+			return 0;
+#ifdef PCM_STORE
+		return 1;
+#else
+		/* mapped OSS/TinyALSA/AAudio/OpenSLES rings cannot switch to blocking write() mid-stream */
+		return !audio_dev.mapped;
+#endif
+	}
+#endif
+#ifdef CTIL_AUDIO_SDL3
+	if (audio_sdl && !audio_out)
+		return 1;
+#endif
+	return 0;
+}
+
+static void aout_pump_engage(uint64_t base_committed)
+{
+	uint32_t rate = aout_ring_rate, period = aout_period, fmt = aout_format;
+	uint32_t max_buf = aout_period * aout_periods;
+	int use_dev = 0;
+	if (audio_pump_active || !aout_pump_can_use())
+		return;
+#ifdef CTIL_AUDIO_DEVICE
+	if (aout_pcm) {
+		use_dev = 1;
+		rate = audio_dev.rate;
+		period = audio_dev.bpf ? audio_dev.frag / audio_dev.bpf : aout_period;
+		fmt = audio_dev.fmt;
+		max_buf = audio_dev.bpf ? audio_dev.bytes / audio_dev.bpf : aout_period * aout_periods;
+	}
+#endif
+	if (audio_pump_start(use_dev, rate, period, fmt, max_buf))
+		aout_pump_base = base_committed;
+}
+#endif
+
 uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 {
 	aout_settings();
 #ifdef CTIL_AUDIO_DEVICE
 	if (aout_pcm) {
 		aout_pcm_open(ea, rate);
+		if (audio_stretch_mode() == 2)
+			aout_pump_engage(0u);
 #ifdef PCM_STORE
 		return 1;       /* the host keeps the ring: offered none, 1 for output */
 #else
@@ -1984,6 +2239,10 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 #ifdef CTIL_HAVE_SDL3
 	if (audio_out && aout_ring_rate != aout_rate)
 		aout_conv = CTIL_N(sdl3_audio_convert_open)(aout_ring_rate, aout_rate, aout_format) == 0;
+#endif
+#ifdef CTIL_AUDIO_SDL3
+	if (audio_stretch_mode() == 2)
+		aout_pump_engage(0u);
 #endif
 #ifdef PCM_STORE
 	/* no device: the build's host keeps the ring, so the period is ours, written to the file from there */
@@ -2014,6 +2273,13 @@ static uint32_t aout_released;   /* sdl3_audio_released at the last look */
 
 uint64_t CTIL_N(host_audio_played)(void)
 {
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+	if (audio_pump_active) {
+		if (!__atomic_load_n(&audio_pump_run, __ATOMIC_ACQUIRE))
+			return aout_committed;
+		return aout_pump_base + aud_stretch_consumed(&audio_st);
+	}
+#endif
 #ifdef CTIL_AUDIO_DEVICE
 	if (aout_pcm)
 		return aout_dev_live() ? PCM(taken)(&audio_dev, aout_committed * audio_dev.bpf) / audio_dev.bpf
@@ -2033,6 +2299,18 @@ uint64_t CTIL_N(host_audio_played)(void)
  * here until it has given back FRAMES frames in all -> the frames given back */
 uint64_t CTIL_N(host_audio_wait)(uint64_t frames)
 {
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+	if (audio_pump_active) {
+		pthread_mutex_lock(&audio_pump_mu);
+		__atomic_fetch_add(&audio_pump_waiters, 1, __ATOMIC_SEQ_CST);
+		while (CTIL_N(host_audio_played)() < frames &&
+		       __atomic_load_n(&audio_pump_run, __ATOMIC_ACQUIRE))
+			pthread_cond_wait(&audio_pump_cv, &audio_pump_mu);
+		__atomic_fetch_sub(&audio_pump_waiters, 1, __ATOMIC_RELEASE);
+		pthread_mutex_unlock(&audio_pump_mu);
+		return CTIL_N(host_audio_played)();
+	}
+#endif
 #ifdef CTIL_AUDIO_DEVICE
 	if (aout_pcm && aout_dev_live()) {
 		uint64_t at = PCM(wait)(&audio_dev, frames * audio_dev.bpf, aout_committed * audio_dev.bpf,
@@ -2054,6 +2332,11 @@ void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
 {
 	uint8_t *p = NULL;
 	(void)at;
+	if (audio_pump_active) {
+		aout_cur_dev = 0;
+		CTIL_N(pcm_put).cur = aout_own;
+		return;
+	}
 	if (aout_pcm && !audio_dev.stalled) {
 		/* never blocks: the wait for room was HOST-AUDIO-WAIT's (none in a build with no wait) */
 		p = PCM(begin)(&audio_dev, frames * audio_dev.bpf);
@@ -2081,6 +2364,17 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 	const uint8_t *p = CTIL_MEM_PTR(ea);
 #endif
 	(void)end;
+#if defined(CTIL_AUDIO_DEVICE) || defined(CTIL_AUDIO_SDL3)
+	if (audio_pump_active) {
+		aout_committed = end;
+		if (audio_out)
+			fwrite(p, 1, (size_t)frames * audio_pump_fbytes, audio_out);
+		if (!__atomic_load_n(&audio_pump_run, __ATOMIC_ACQUIRE))
+			return end;
+		aud_stretch_push_fmt(&audio_st, p, frames, audio_pump_fmt);
+		return CTIL_N(host_audio_played)();
+	}
+#endif
 #ifdef CTIL_AUDIO_DEVICE
 	if (aout_pcm) {
 		aout_committed = end;
@@ -2103,11 +2397,17 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 		}
 		if (!audio_dev.started && end * audio_dev.bpf >= audio_dev.bytes && PCM(start)(&audio_dev) != 0)
 			audio_dev.stalled = 1;
+		if (audio_dev.started && !audio_dev.stalled && audio_stretch_mode() == 1 &&
+		    (audio_dev.underruns > 0u || PCM(driver_underruns)(&audio_dev) > 0))
+			aout_pump_engage(end);
 		return CTIL_N(host_audio_played)();
 #else
 		if (!audio_dev.mapped) {
 			/* blocking: the device paces; a failure is said at the exit, and the frames given back */
 			PCM(write)(&audio_dev, p, (size_t)frames * audio_dev.bpf);
+			if (!audio_dev.stalled && audio_stretch_mode() == 1 &&
+			    (audio_dev.underruns > 0u || PCM(driver_underruns)(&audio_dev) > 0))
+				aout_pump_engage(end);
 			return end;
 		}
 		/* the device starts when the ring is full */
