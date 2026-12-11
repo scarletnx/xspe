@@ -86,7 +86,7 @@ grvrdna gfx12 k2: 84 dwords, 19 vgprs, 53 sgprs, decode bad 0
 grvrdna gfx12 k2 (37 lanes): bad=0
 grvrdna gfx12 k4: 50 dwords, 17 vgprs, 53 sgprs, decode bad 0
 grvrdna gfx12 k4 (37 lanes): bad=0
-grvrdna gfx12 k5: 60 dwords, 17 vgprs, 53 sgprs, decode bad 0
+grvrdna gfx12 k5: 61 dwords, 17 vgprs, 53 sgprs, decode bad 0
 grvrdna gfx12 k5 (37 lanes): bad=0
 grvrdna gfx12 wide/fmin/fmax/fdiv64/clz/barrier/atomic (110 dwords): bad=0
 [exit 0]

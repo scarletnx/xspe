@@ -211,7 +211,7 @@
 (defconstant +rd-sgpr-hi+ 104)
 (defconstant +rd-s-vcc+ 106 "vcc_lo (wave32)")
 (defconstant +rd-s-exec+ 126 "exec_lo (wave32)")
-(defconstant +rd-s-null+ 124 "null / zero soffset")
+(defconstant +rd-s-null+ isa.rdna:+src-null+ "null / zero soffset (125 on GFX10, 124 on GFX11/12)")
 (defconstant +rd-s-lit+ 255 "32-bit inline literal marker")
 
 ;; Scratch VGPR pairs (even-aligned, low indices so small kernels stay high-occupancy)
@@ -356,12 +356,12 @@
   (if (>= (isa.rdna:rdna-gfx) 12)
       `(progn
          (defun rd-emit-global-raw (base vdst addr data saddr glc offset)
-           "emit 96-bit GFX12 VGLOBAL instruction; glc=1 sets TH_ATOMIC_RETURN (th=1) + SCOPE_DEV (scope=2)"
+           "emit 96-bit GFX12 VGLOBAL instruction; glc=1: TH_ATOMIC_RETURN+SCOPE_DEV, glc=2: SCOPE_DEV no-return"
            (declare (type u64 base) (type u32 vdst addr data saddr glc offset))
            (rd-put32 (logior (wrap 32 base) (logand saddr #x7F)))
            (rd-put32 (logior (logand vdst #xFF)
                              (ash (if (/= glc 0) 2 0) 18)
-                             (ash (if (/= glc 0) 1 0) 20)
+                             (ash (logand glc 1) 20)
                              (ash (logand data #xFF) 23)))
            (rd-put32 (logior (logand addr #xFF)
                              (ash (logand offset #xFFFFFF) 8)))
@@ -369,15 +369,19 @@
          (defun rd-wait-kmcnt ()
            (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_kmcnt) 0)
            nil)
+         (defun rd-wait-vscnt ()
+           "emit GFX12 s_wait_storecnt 0 when vector stores or no-return atomics are pending"
+           (when (/= *rd-vs-pending* 0)
+             (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_storecnt) 0)
+             (setq *rd-vs-pending* 0))
+           nil)
          (defun rd-wait-vmcnt ()
            "emit GFX12 s_wait_loadcnt 0 / s_wait_storecnt 0 when vector loads, atomics, or stores are pending"
            (when (/= *rd-vm-pending* 0)
              (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_loadcnt) 0)
              (setq *rd-vm-pending* 0)
              (dotimes (i 256) (setf (aref *rd-vwait* i) 0)))
-           (when (/= *rd-vs-pending* 0)
-             (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_storecnt) 0)
-             (setq *rd-vs-pending* 0))
+           (rd-wait-vscnt)
            nil)
          (defun rd-wait-all ()
            (rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_loadcnt) 0)
@@ -408,20 +412,31 @@
          (defun rd-wait-kmcnt ()
            (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #xC07F)
            nil)
+         (defconstant +rd-wait-vscnt0+
+           ,(wrap 32 (isa.rdna:rdna-encode 'isa.rdna::s_waitcnt_vscnt :sdst isa.rdna:+src-null+ :simm16 0))
+           "pre-encoded GFX10 s_waitcnt_vscnt null, 0")
+         (defun rd-wait-vscnt ()
+           "emit GFX10 s_waitcnt_vscnt null, 0 when vector stores or no-return atomics are pending"
+           (when (/= *rd-vs-pending* 0)
+             (rd-put32 +rd-wait-vscnt0+)
+             (setq *rd-vs-pending* 0))
+           nil)
          (defun rd-wait-vmcnt ()
-           "emit s_waitcnt vmcnt(0) when any vector memory load/atomic is pending"
+           "emit s_waitcnt vmcnt(0) and s_waitcnt_vscnt null, 0 when vector loads, atomics, or stores are pending"
            (when (/= *rd-vm-pending* 0)
              (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #x3F70)
              (setq *rd-vm-pending* 0)
              (dotimes (i 256) (setf (aref *rd-vwait* i) 0)))
+           (rd-wait-vscnt)
            nil)
          (defun rd-wait-all ()
            (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) 0)
-           (setq *rd-vm-pending* 0)
+           (rd-put32 +rd-wait-vscnt0+)
+           (setq *rd-vm-pending* 0 *rd-vs-pending* 0)
            (dotimes (i 256) (setf (aref *rd-vwait* i) 0))
            nil)
          (defun rd-note-store ()
-           (setq *rd-vm-pending* 1)
+           (setq *rd-vs-pending* 1)
            nil)
          (defun rd-barrier ()
            (rd-wait-all)
@@ -649,6 +664,7 @@
     (loop
       (when (>= v +rd-vgpr-pool+) (return +grv-none+))
       (when (= (aref *rd-vslot* v) 0)
+        (rd-wait-vreg v)
         (setf (aref *rd-vslot* v) 1)
         (rd-note-v v)
         (return v))
@@ -661,6 +677,8 @@
     (loop
       (when (>= (+ v 1) +rd-vgpr-pool+) (return +grv-none+))
       (when (and (= (aref *rd-vslot* v) 0) (= (aref *rd-vslot* (+ v 1)) 0))
+        (rd-wait-vreg v)
+        (rd-wait-vreg (+ v 1))
         (setf (aref *rd-vslot* v) 1 (aref *rd-vslot* (+ v 1)) 1)
         (rd-note-v (+ v 1))
         (return v))
@@ -813,10 +831,13 @@
         ((= ty +grv-u64+)
          (let ((sr (rd-in-vpair sn +rd-v-tmp0+)))
            (declare (type u32 sr))
+           (rd-wait-vreg dr)
+           (rd-wait-vreg (+ dr 1))
            (rd-mov-v64 dr sr)))
         (t
          (let ((s (rd-vop-src sn +rd-v-tmp0+ 0)))
            (declare (type u32 s))
+           (rd-wait-vreg dr)
            (rd-mov-v-src dr s))))))
   nil)
 
@@ -1325,6 +1346,7 @@
          (va (rd-in-vgpr (grv-arg-of x 1) +rd-v-tmp0+))
          (d (aref *rd-reg* x)))
     (declare (type u32 b saddr va d))
+    (rd-wait-vscnt)
     (rd-emit-global-raw (rd-op-global isa.rdna::global_load_dword) d va 0 saddr 0 0)
     (setq *rd-vm-pending* 1)
     (setf (aref *rd-vwait* d) 1))
@@ -1350,14 +1372,22 @@
          (va (rd-in-vgpr (grv-arg-of x n) +rd-v-tmp0+))
          (vv (rd-in-vgpr (grv-arg-of x (+ n 1)) +rd-v-tmp1+))
          (d (aref *rd-reg* x))
+         (need-ret (if (> (aref *rd-end* x) (aref *rd-pos* x)) 1 0))
          (op (cond ((= k (rd-k "atomic-add")) (rd-op-global isa.rdna::global_atomic_add))
                    ((= k (rd-k "atomic-and")) (rd-op-global isa.rdna::global_atomic_and))
                    (t                         (rd-op-global isa.rdna::global_atomic_or)))))
-    (declare (type u32 b saddr n va vv d) (type u64 op))
-    ;; glc=1 returns the pre-atomic value into v[d]
-    (rd-emit-global-raw op d va vv saddr 1 0)
-    (setq *rd-vm-pending* 1)
-    (setf (aref *rd-vwait* d) 1))
+    (declare (type u32 b saddr n va vv d need-ret) (type u64 op))
+    (rd-wait-vscnt)
+    (if (= need-ret 1)
+        (progn
+          ;; glc=1 returns the pre-atomic value into v[d]
+          (rd-emit-global-raw op d va vv saddr 1 0)
+          (setq *rd-vm-pending* 1)
+          (setf (aref *rd-vwait* d) 1))
+        (progn
+          ;; Fire-and-forget no-return atomic (GFX10 glc=0, GFX12 scope=DEV th=0): writes no VGPR, tracks vscnt
+          (rd-emit-global-raw op 0 va vv saddr 2 0)
+          (rd-note-store))))
   nil)
 
 ;;; ---- branches & EXEC-mask control flow (γ and θ) -------------------------------------------------

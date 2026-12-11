@@ -35,15 +35,16 @@
 (defconstant +amr-float-mode+ #xF0 "COMPUTE_PGM_RSRC1 FLOAT_MODE: RNE, f32 & f64 denormals preserved")
 (defconstant +amr-ib-reserve+ 256 "IB dwords reserved for final flush, acquire, and padding")
 
-;; Configurable buffer sizes (production defaults; tests can shrink before PRESENT-RASTER-MEMORY)
+;; Configurable buffer sizes and wait timeout (production defaults; tests can shrink before PRESENT-RASTER-MEMORY)
 (declaim (type u32 *amr-ib-bytes* *amr-shader-bytes* *amr-kernarg-bytes* *amr-upload-bytes*
-               *amr-out-bytes* *amr-readback-bytes*))
+               *amr-out-bytes* *amr-readback-bytes* *amr-wait-ms*))
 (defparameter *amr-ib-bytes*       #x400000  "4 MiB compute PM4 indirect buffer")
 (defparameter *amr-shader-bytes*   #x200000  "2 MiB executable shader BO")
 (defparameter *amr-kernarg-bytes*  #x200000  "2 MiB kernarg ring BO")
 (defparameter *amr-upload-bytes*   #x2000000 "32 MiB write-only upload ring BO")
 (defparameter *amr-out-bytes*      #x800000  "8 MiB linear RGBA8 picture output BO (up to 1920x1080)")
 (defparameter *amr-readback-bytes* #x1000000 "16 MiB GTT readback BO cap")
+(defparameter *amr-wait-ms*        10000    "WAIT_CS timeout in ms (10s for 2-CU iGPUs on heavy scenes)")
 
 ;;; ---- build-time built-in 2D wave32 rectangle copy kernels (upload & readback) --------------------
 ;;; Kernarg ABI (48 bytes):
@@ -100,7 +101,7 @@
                       (append (am-enc load-op :vdst 4 :addr 2 :saddr 4 :offset 0)
                               (am-enc 'isa.rdna::s_waitcnt :simm16 #x3F70)
                               (am-enc store-op :addr 3 :data 4 :saddr 6 :offset 0)
-                              (am-enc 'isa.rdna::s_waitcnt :simm16 0)))))
+                              (am-enc 'isa.rdna::s_waitcnt_vscnt :sdst +src-null+ :simm16 0)))))
            (br (am-enc 'isa.rdna::s_cbranch_execz :simm16 (length body)))
            (tail (am-enc 'isa.rdna::s_endpgm)))
       (append head br body tail)))
@@ -299,7 +300,7 @@
       (unless (and (= (amdgpu-submit g (amdgpu-const "AMDGPU_HW_IP_COMPUTE") 0 *amr-bo-ib* ndw
                                      (amdgpu-const "AMDGPU_IB_FLAG_EMIT_MEM_SYNC"))
                       1)
-                   (= (amdgpu-wait-cs g (amdgpu-const "AMDGPU_HW_IP_COMPUTE") 0 1000) 1))
+                   (= (amdgpu-wait-cs g (amdgpu-const "AMDGPU_HW_IP_COMPUTE") 0 *amr-wait-ms*) 1))
         (amr-reset-frame)
         (return-from amr-submit (am-gpu-failed)))
       (amr-reset-frame)
@@ -604,6 +605,13 @@
         (present-show)
         (setq *amr-outputs* (+ *amr-outputs* 1)))
       (present-show-black))
+  nil)
+
+(defun present-am-raster-close ()
+  "print amdgpu rasterizer counts and release raster BOs on close when opened"
+  (when (= *amr-open* 1)
+    (present-raster-status)
+    (amr-bo-free-all))
   nil)
 
 (defun present-raster-status ()

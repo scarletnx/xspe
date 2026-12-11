@@ -7,4 +7,5 @@ draws (sprite+tri+line): 0 words apart (drawn 3, batches 1)
 picture 32x16: img 1, hash match T (CC5F6007390732E3)
 amdgpu submits 5, rdnaexec dispatches 10
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
+present: amdgpu raster: pipelines 9, dispatches 5, submissions 5 (early 0), uploads 1, reads 4, outputs 1
 [exit 0]
