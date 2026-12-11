@@ -73,7 +73,6 @@ set(XSPE_PRESENT_DX12
 set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/i9pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp)
 # on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills of guest memory by a wave32 kernel on the compute ring, through
 # Linux's amdgpu driver (amframe.lisp), pictures to the platform's screen (vdhosts.lisp's)
@@ -122,6 +121,15 @@ if(XSPE_GPU STREQUAL "voodoo")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VD})
 elseif(XSPE_GPU STREQUAL "i915")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_I9})
+    if(XSPE_I915_MODEL STREQUAL "cfl")
+        list(APPEND XSPE_LISP
+            ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/i9raster.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sxspr.lisp)
+        if("gs" IN_LIST XSPE_GUESTS AND XSPE_ISEL_GSVK)
+            list(APPEND XSPE_LISP ${XSPE_ISEL_GSVK})
+        endif()
+    endif()
 elseif(XSPE_GPU STREQUAL "amdgpu")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_AM})
 elseif(XSPE_GPU STREQUAL "sw")

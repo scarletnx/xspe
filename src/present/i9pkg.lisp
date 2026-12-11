@@ -9,14 +9,28 @@
 (defpackage :present
   (:use :cl :core :isa.i915)
   (:export
-    ;; the presenter (i9frame.lisp)
-    #:present-open #:present-close #:present-poll #:present-video-mode
+    ;; the presenter (i9frame.lisp, i9raster.lisp)
+    #:present-open #:present-close #:present-poll #:present-video-mode #:present-frame-end
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-show-drawn #:present-pair-summary
     #:present-shot
     ;; the GPU: a fill of guest memory, run on the device (i9frame.lisp)
     #:present-i9-gpu #:present-i9-fill-guest #:present-i9-status
+    ;; the compute rasterizer on i915 (i9raster.lisp, sxspr.lisp; or noraster.lisp on non-cfl)
+    #:+put-span-words+
+    #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
+    #:present-raster-module-failed
+    #:present-raster-block #:present-raster-block-data #:present-raster-data-word
+    #:present-raster-put16 #:present-raster-put32 #:present-raster-put-words
+    #:present-raster-put-span #:present-raster-put-span64 #:present-raster-get
+    #:present-raster-dispatch #:present-raster-upload-begin #:present-raster-upload
+    #:present-raster-read #:present-raster-output #:present-raster-hash-rgb
+    #:present-raster-hash-later #:present-raster-hashes #:present-raster-hash-take
+    #:present-raster-hashes-settle #:present-raster-flush #:present-raster-status
+    #:present-raster-open #:present-raster-draw #:present-raster-show
+    #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
+    #:*raster* #:rs-open #:rs-draws #:rs-skipped #:rs-dispatches #:rs-bits
     ;; the platform's screen (vdhosts.lisp)
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
     ;; what the run layer's title reads (vdhosts.lisp)

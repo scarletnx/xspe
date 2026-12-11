@@ -205,6 +205,9 @@
   "cr0.0's bits a float kernel sets ([KBLPRM7] cr0, page 773-774): 7 and 10 denormals kept (F, HF: the
    kit's IEEE arithmetic has them), 11 IEEE min/max (an sNaN operand's result a NaN, as minNum's). Bit 12
    stays clear: a float to integer conversion truncates (RTZ), as f2i and f2u do; bits 5:4 RTNE")
+(declaim (type (simple-array u32 (4)) *be-binding-off*))
+(defvar *be-binding-off* (make-array 4 :element-type 'u32 :initial-element 0)
+  "stateless A32 byte offset in the data BO for each compute binding 0..3 (default 0: flat data BO)")
 (defparameter *grvi915-why* 0)
 (defparameter *grvi915-why-kind* 0 "why 1: the kind of node no EU form lowers")
 
@@ -253,7 +256,10 @@
     (dotimes (x *grv-n*)
       (when (>= x n) (setf (aref *be-alias* x) x))
       ;; an atomic's old values are its own register
-      (when (and (= (aref *grv-kind* x) (be-k "out")) (= (aref *grv-kind* (grv-arg-of x 0)) (be-k "atomic-add"))
+      (when (and (= (aref *grv-kind* x) (be-k "out"))
+                 (let ((gk (aref *grv-kind* (grv-arg-of x 0))))
+                   (declare (type u32 gk))
+                   (or (= gk (be-k "atomic-add")) (= gk (be-k "atomic-and")) (= gk (be-k "atomic-or"))))
                  (= (grv-imm-of x) 0))
         (setf (aref *be-alias* x) (grv-arg-of x 0)))
       (when (= (aref *grv-kind* x) (be-k "arg"))
@@ -313,7 +319,7 @@
         (declare (type u32 k u))
         (setf (aref *be-class* x)
               (cond ((be-direct-p x) +be-direct+)
-                    ((= k (be-k "atomic-add")) +be-vector+)     ; its old values (OUT 0, its alias)
+                    ((or (= k (be-k "atomic-add")) (= k (be-k "atomic-and")) (= k (be-k "atomic-or"))) +be-vector+) ; its old values (OUT 0, its alias)
                     ((or (= k (be-k "ffma")) (= k (be-k "fmad"))) +be-vector+) ; mad: Align16, a whole register
                     ((or (= (aref *grv-type* x) +grv-state+) (= (aref *grv-type* x) +grv-tuple+)) +be-none+)
                     ((or (= k (be-k "local-id")) (= k (be-k "load")) (= k (be-k "image-load"))) +be-vector+)
@@ -697,7 +703,9 @@
 
 (defconstant +be-read16+ #x04205EFD "untyped surface read, SIMD16, R, mlen 2, rlen 2, BTI 253")
 (defconstant +be-write16+ #x08025EFD "untyped surface write, SIMD16, R, mlen 4")
-(defconstant +be-atomic-add16+ #x0820A7FD "untyped atomic add, SIMD16, the old values back: mlen 4, rlen 2, BTI 253")
+(defconstant +be-atomic-and16+ #x0820A1FD "untyped atomic and (GEN_AOP_AND), SIMD16, old values back: mlen 4, rlen 2, BTI 253")
+(defconstant +be-atomic-or16+ #x0820A2FD "untyped atomic or (GEN_AOP_OR), SIMD16, old values back: mlen 4, rlen 2, BTI 253")
+(defconstant +be-atomic-add16+ #x0820A7FD "untyped atomic add (GEN_AOP_ADD), SIMD16, old values back: mlen 4, rlen 2, BTI 253")
 (defconstant +be-fence+ #x0219E000 "data port 0's memory fence, commit: a header, mlen 1, rlen 1")
 
 (defun be-send-dst (slot)
@@ -734,38 +742,55 @@
     (be-temp-free t0 1))
   nil)
 
+(defun be-addr-to (slot ref off)
+  "vector GRFs at SLOT := byte address REF + OFF (u32)"
+  (declare (type u32 slot off) (type u64 ref))
+  (cond ((= off 0) (be-mov-to slot 1 ref 0))
+        ((= (be-imm-ref-p ref) 1)
+         (be-mov-to slot 1 (logior #x100000000 (wrap 32 (+ (be-imm-value ref) off))) 0))
+        (t (be-emit (isa.i915::eu-op "add") 4 (be-ctl 1 0 0) (be-dst-slot slot 1 0)
+                    (be-src ref 0) (isa.i915::eu-imm (isa.i915::eu-type "ud" t) off))))
+  nil)
+
 (defun be-atomic (x)
-  "X := each lane's old dword at its address, V added there: the payload the address's two GRFs, then V's"
+  "X := each lane's old dword at its address, atomic op (add/and/or) with V: payload addr GRFs then V's"
   (declare (type u32 x))
-  (let ((t0 (be-temp-4)) (n (- (aref *grv-nargs* x) 2)))
-    (declare (type u32 t0 n))
-    (be-mov-to t0 1 (grv-arg-of x n) 0)
+  (let* ((t0 (be-temp-4)) (n (- (aref *grv-nargs* x) 2))
+         (off (aref *be-binding-off* (logand (grv-imm-of x) 3)))
+         (k (aref *grv-kind* x))
+         (desc (cond ((= k (be-k "atomic-and")) +be-atomic-and16+)
+                     ((= k (be-k "atomic-or")) +be-atomic-or16+)
+                     (t +be-atomic-add16+))))
+    (declare (type u32 t0 n off k desc))
+    (be-addr-to t0 (grv-arg-of x n) off)
     (be-mov-to (+ t0 16) 1 (grv-arg-of x (+ n 1)) 0)
-    (be-send (be-send-dst (aref *be-reg* x)) t0 +be-atomic-add16+ 0)
+    (be-send (be-send-dst (aref *be-reg* x)) t0 desc 0)
     (be-temp-free t0 1)
     (be-temp-free (+ t0 16) 1))
   nil)
 
 (defun be-load (x)
-  "X := the dwords at each lane's address"
+  "X := the dwords at each lane's address (+ binding base offset)"
   (declare (type u32 x))
-  (let* ((a (grv-arg-of x 1)) (vec (be-src-vector-p a)))
-    (declare (type u32 a vec))
-    (if (= vec 1)
+  (let* ((a (grv-arg-of x 1)) (vec (be-src-vector-p a))
+         (off (aref *be-binding-off* (logand (grv-imm-of x) 3))))
+    (declare (type u32 a vec off))
+    (if (and (= off 0) (= vec 1))
         (be-send (be-send-dst (aref *be-reg* x)) (aref *be-reg* (aref *be-alias* a)) +be-read16+ 0)
         (let ((t0 (be-temp 1)))
           (declare (type u32 t0))
-          (be-mov-to t0 1 a 0)
+          (be-addr-to t0 a off)
           (be-send (be-send-dst (aref *be-reg* x)) t0 +be-read16+ 0)
           (be-temp-free t0 1))))
   nil)
 
 (defun be-store (x)
-  "each lane's value to its address: the payload the address's two GRFs, then the value's"
+  "each lane's value to its address (+ binding base offset): the payload the address's two GRFs, then the value's"
   (declare (type u32 x))
-  (let ((t0 (be-temp-4)))
-    (declare (type u32 t0))
-    (be-mov-to t0 1 (grv-arg-of x 1) 0)
+  (let ((t0 (be-temp-4))
+        (off (aref *be-binding-off* (logand (grv-imm-of x) 3))))
+    (declare (type u32 t0 off))
+    (be-addr-to t0 (grv-arg-of x 1) off)
     (be-mov-to (+ t0 16) 1 (grv-arg-of x 2) 0)
     ;; the null register, of horizontal stride code 0 as every send's destination
     (be-send (isa.i915::eu-opnd isa.i915::+eu-arf+ 0 0 (isa.i915::eu-type "ud") 0 0 0) t0 +be-write16+ 0)
@@ -1098,7 +1123,7 @@
           ((= k (be-k "gamma")) (be-gamma x))
           ((= k (be-k "theta")) (be-theta x))
           ((= k (be-k "barrier")) (be-barrier))
-          ((= k (be-k "atomic-add"))
+          ((or (= k (be-k "atomic-add")) (= k (be-k "atomic-and")) (= k (be-k "atomic-or")))
            (let ((n (- (aref *grv-nargs* x) 2)))
              (declare (type u32 n))
              (be-use (grv-arg-of x n))

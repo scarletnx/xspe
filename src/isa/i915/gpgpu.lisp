@@ -112,10 +112,10 @@
     (dotimes (i 8) (host-dev-map-write32 m (+ +cs-curbe+ 32 (* 4 i)) 0))
     nil))
 
-(defun i915-cs-batch (d batch state data groups simd16 right)
-  "the batch in buffer BATCH: a dispatch of GROUPS thread groups of the kernel in STATE, each one thread of
+(defun i915-cs-batch-2d (d batch state data gx gy simd16 right)
+  "the batch in buffer BATCH: a 2D dispatch of GX x GY thread groups of the kernel in STATE, each one thread of
    SIMD16 (SIMD16 1) or SIMD8, its channels RIGHT -> its dwords"
-  (declare (type i915-drm d) (type u8 batch state data) (type u32 groups simd16 right))
+  (declare (type i915-drm d) (type u8 batch state data) (type u32 gx gy simd16 right))
   (let ((sb (aref (drm-gpu d) state)) (db (aref (drm-gpu d) data))
         (spages (floor (aref (drm-bytes d) state) 4096)) (dpages (floor (aref (drm-bytes d) data) 4096))
         (threads (* (cs-model :max-cs-threads) (cs-model :num-subslices))))
@@ -147,7 +147,7 @@
     (cs-cmd "MEDIA_INTERFACE_DESCRIPTOR_LOAD" ("Interface Descriptor Total Length" 32)
             ("Interface Descriptor Data Start Address" +cs-idd+))
     (cs-cmd "GPGPU_WALKER" ("SIMD Size" simd16) ("Thread Width Counter Maximum" 0)
-            ("Thread Group ID X Dimension" groups) ("Thread Group ID Y Dimension" 1)
+            ("Thread Group ID X Dimension" gx) ("Thread Group ID Y Dimension" gy)
             ("Thread Group ID Z Dimension" 1) ("Right Execution Mask" right) ("Bottom Execution Mask" #xFFFFFFFF))
     (cs-cmd "MEDIA_STATE_FLUSH")
     (cs-pipe-control 1)
@@ -155,19 +155,33 @@
     (when (= (logand *cs-at* 7) 4) (cs-cmd "MI_NOOP"))
     (floor *cs-at* 4)))
 
+(defun i915-cs-batch (d batch state data groups simd16 right)
+  "the batch in buffer BATCH: a dispatch of GROUPS thread groups of the kernel in STATE, each one thread of
+   SIMD16 (SIMD16 1) or SIMD8, its channels RIGHT -> its dwords"
+  (declare (type i915-drm d) (type u8 batch state data) (type u32 groups simd16 right))
+  (i915-cs-batch-2d d batch state data groups 1 simd16 right))
+
+(defun i915-cs-run-2d (d batch state data ninstr gx gy curbe simd16 right)
+  "the kernel of NINSTR instructions of *EU-CODE* over GX x GY thread groups of one thread, SIMD16 (SIMD16 1)
+   or SIMD8, of the channels RIGHT, CURBE in r1: written, run on the render engine and waited for -> 1, or 0
+   (said why)"
+  (declare (type i915-drm d) (type u8 batch state data) (type u32 ninstr gx gy simd16 right)
+           (type (simple-array u32 (8)) curbe))
+  (when (or (> (* 16 ninstr) +cs-idd+) (< (aref (drm-bytes d) state) #x10000))
+    (host-write-string "i915: a kernel past 32 KiB, or a state buffer under 64 KiB")
+    (host-newline)
+    (return-from i915-cs-run-2d 0))
+  (i915-cs-state d state data ninstr curbe)
+  (let ((n (i915-cs-batch-2d d batch state data gx gy simd16 right)))
+    (declare (type u32 n))
+    (if (and (= (i915-drm-exec d batch n (i915-kmd-const "I915_EXEC_RENDER")) 1) (= (i915-drm-wait d batch) 1))
+        1
+        0)))
+
 (defun i915-cs-run (d batch state data ninstr groups curbe simd16 right)
   "the kernel of NINSTR instructions of *EU-CODE* over GROUPS thread groups of one thread, SIMD16 (SIMD16 1)
    or SIMD8, of the channels RIGHT, CURBE in r1: written, run on the render engine and waited for -> 1, or 0
    (said why)"
   (declare (type i915-drm d) (type u8 batch state data) (type u32 ninstr groups simd16 right)
            (type (simple-array u32 (8)) curbe))
-  (when (or (> (* 16 ninstr) +cs-idd+) (< (aref (drm-bytes d) state) #x10000))
-    (host-write-string "i915: a kernel past 32 KiB, or a state buffer under 64 KiB")
-    (host-newline)
-    (return-from i915-cs-run 0))
-  (i915-cs-state d state data ninstr curbe)
-  (let ((n (i915-cs-batch d batch state data groups simd16 right)))
-    (declare (type u32 n))
-    (if (and (= (i915-drm-exec d batch n (i915-kmd-const "I915_EXEC_RENDER")) 1) (= (i915-drm-wait d batch) 1))
-        1
-        0)))
+  (i915-cs-run-2d d batch state data ninstr groups 1 curbe simd16 right))

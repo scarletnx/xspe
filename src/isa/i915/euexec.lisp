@@ -403,18 +403,24 @@
     (declare (type u32 type ctl bti simd n regs header mlen rlen src dst comps))
     (dotimes (k 4) (when (= (bit-field ctl k 1) 0) (setq comps (+ comps 1))))
     (cond ((= type 2)
-           ;; untyped atomic add: SIMD16 (control bit 4 0) or SIMD8, the address then the operand, a lane's
-           ;; old value back when bit 5 is set
-           (let* ((r8 (bit-field ctl 4 1)) (an (if (= r8 1) 8 16)) (ar (if (= r8 1) 1 2)) (ret (bit-field ctl 5 1)))
-             (declare (type u32 r8 an ar ret))
-             (if (or (/= (bit-field ctl 0 4) 7) (= header 1) (and (/= bti 253) (/= bti 255)) (/= mlen (* 2 ar))
-                     (/= rlen (* ret ar)))
+           ;; untyped atomic (GEN_AOP_AND 1, GEN_AOP_OR 2, GEN_AOP_ADD 7): SIMD16 (control bit 4 0) or SIMD8,
+           ;; the address then the operand, a lane's old value back when bit 5 is set
+           (let* ((aop (bit-field ctl 0 4)) (r8 (bit-field ctl 4 1)) (an (if (= r8 1) 8 16))
+                  (ar (if (= r8 1) 1 2)) (ret (bit-field ctl 5 1)))
+             (declare (type u32 aop r8 an ar ret))
+             (if (or (and (/= aop 1) (/= aop 2) (/= aop 7)) (= header 1) (and (/= bti 253) (/= bti 255))
+                     (/= mlen (* 2 ar)) (/= rlen (* ret ar)))
                  (eu-refuse +eu-why-send+)
                  (dotimes (i an)
                    (when (= (bit-field on i 1) 1)
-                     (let* ((a (eu-grf-get (+ src (* 4 i)) 4)) (old (eu-dp-read a)))
-                       (declare (type u32 a old))
-                       (eu-dp-write a (wrap 32 (+ old (eu-grf-get (+ src (* 32 ar) (* 4 i)) 4))))
+                     (let* ((a (eu-grf-get (+ src (* 4 i)) 4))
+                            (old (eu-dp-read a))
+                            (arg (eu-grf-get (+ src (* 32 ar) (* 4 i)) 4))
+                            (nv (cond ((= aop 1) (logand old arg))
+                                      ((= aop 2) (logior old arg))
+                                      (t (wrap 32 (+ old arg))))))
+                       (declare (type u32 a old arg nv))
+                       (eu-dp-write a nv)
                        (when (= ret 1) (eu-grf-set (+ dst (* 4 i)) 4 old))))))))
           ((or (= type 5) (= type 13))
            ;; typed: SIMD8 of slot group 1 or 2 (control bits 4-5), u and v then the data, a register each;
