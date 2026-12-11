@@ -7,6 +7,10 @@ $4015 is read inside the 2A03: the bus keeps its byte [ACCURACYCOIN Open Bus, 7]
 controller: A first ... Right last, A and Start pressed: ok
 controller: past eight reads, 1: ok
 controller: bits 5-7 are the bus's ($E0 last on it): ok
+controller: nes-run samples at frame start (buttons ready on frame 0): ok
+controller: nes-run sampled both ports once at frame start: ok
+controller: full frame samples once at start, not again at frame end: ok
+controller: released buttons seen on next frame: ok
 frame counter: reset, its count 0: ok
 frame counter: no flag at 29827 [ACCURACYCOIN Frame Counter IRQ, I]: ok
 frame counter: the flag at 29828 [J]: ok

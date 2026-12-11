@@ -18,11 +18,9 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
 4. **io_uring in the kit:** 2.6 times less late than epoll on launchpad (Linux 6.12). framewait.h stops the
    build on Linux today. Proposal: port tests/hostisa/waitlinux.c into framewait.h with a Linux kit test.
    Also missing: event ports, /dev/poll, pollset; frame waits on win32 and dos (table off there).
-5. **The NES samples its pad at the frame's end, before the wait.** Proposal: wire HOSTISA_INPUT_PLACE /
-   HOSTISA_INPUT_WAY into hid.c (with the input paths' solver), or move the sample to the frame's start.
-6. **The resolute conversion proof** needs a ctil form that emits a call sequence from a table. Proposal:
+5. **The resolute conversion proof** needs a ctil form that emits a call sequence from a table. Proposal:
    that form first, then DOS port I/O (VBE, the retrace, the 8042, the gameport).
-7. **Declared, not measured:** i915 raw, Adreno, Mali, Metal, DOS VBE, Android, the sdl3 and none windows,
+6. **Declared, not measured:** i915 raw, Adreno, Mali, Metal, DOS VBE, Android, the sdl3 and none windows,
    every input back end (estimates except SDL's 6 us).
 
 ## Input paths

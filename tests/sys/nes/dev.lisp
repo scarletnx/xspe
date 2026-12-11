@@ -62,6 +62,27 @@
 (check "controller: past eight reads, 1" (logand (rd #x4016) 1) 1)
 (wr #x0000 #xE0)
 (check "controller: bits 5-7 are the bus's ($E0 last on it)" (logand (rd #x4016) #xE0) #xE0)
+;; nes-run samples the pad at the frame's start (after the frame wait), not at frame end
+(fresh)
+(mem-write 8 (+ +prg-rom+ #x0000) #x4C)  ; JMP $8000 at $8000
+(mem-write 8 (+ +prg-rom+ #x0001) #x00)
+(mem-write 8 (+ +prg-rom+ #x0002) #x80)
+(mem-write 8 (+ +prg-rom+ #x7FFC) #x00)  ; reset vector -> $8000
+(mem-write 8 (+ +prg-rom+ #x7FFD) #x80)
+(nes-power-on)
+(setf (aref lib::*ref-hid-connected* 0) 1 (aref lib::*ref-hid-buttons* 0) #x2008) ; A (east/circle) + Start
+(let ((s0 lib::*ref-hid-samples*))
+  (setq *insn-limit* 1 *frame-limit* 0 *nes-stop* 0)
+  (nes-run)
+  (check "controller: nes-run samples at frame start (buttons ready on frame 0)" (aref *pad-buttons* 0) #x09)
+  (check "controller: nes-run sampled both ports once at frame start" (- lib::*ref-hid-samples* s0) 2))
+(setf (aref lib::*ref-hid-buttons* 0) 0)
+(let ((s1 lib::*ref-hid-samples*))
+  (setq *ppu-line* 240 *ppu-dot* 338 *insn-limit* 0 *frame-limit* 1 *nes-stop* 0)
+  (nes-run)
+  (check "controller: full frame samples once at start, not again at frame end" (- lib::*ref-hid-samples* s1) 2)
+  (check "controller: released buttons seen on next frame" (aref *pad-buttons* 0) 0))
+(setf (aref lib::*ref-hid-connected* 0) 0)
 
 ;;; ---- the frame counter ----------------------------------------------------------------------------------
 

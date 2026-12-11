@@ -3,9 +3,10 @@
 ;;;;
 ;;;; The 2A03 steps (src/isa/m6502/exec.lisp: an instruction, an interrupt
 ;;;; sequence, the reset sequence or a jammed cycle) and its bus's cycles move
-;;;; the PPU and the APU (mem.lisp): nothing runs ahead of it. A frame ends at
-;;;; VBlank's start (ppu.lisp); then the host's input is read onto the
-;;;; controllers. A JAM opcode halts the CPU, as on the console, until a reset.
+;;;; the PPU and the APU (mem.lisp): nothing runs ahead of it. At each frame's
+;;;; start (after the run loop's frame wait) the host's input is read onto the
+;;;; controllers; a frame ends at VBlank's start (ppu.lisp). A JAM opcode halts
+;;;; the CPU, as on the console, until a reset.
 
 (in-package :sys.nes)
 
@@ -19,6 +20,8 @@
   "run until a frame ends or a limit stops it"
   (let ((cpu *cpu*))
     (declare (type m6502 cpu))
+    (when (= *nes-stop* 0)
+      (pad-feed))
     (loop
       (when (or (/= *nes-stop* 0) (/= *frame-done* 0)) (return))
       (when (and (/= *insn-limit* 0) (>= *insns* *insn-limit*))
@@ -31,7 +34,6 @@
         (return)))
     (when (/= *frame-done* 0)
       (setq *frame-done* 0)
-      (pad-feed)
       (cart-save))
     (when (and (/= *frame-limit* 0) (>= *frames* *frame-limit*))
       (setq *nes-stop* 1))
