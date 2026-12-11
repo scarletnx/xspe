@@ -30,6 +30,6 @@
   :int-types (:level :level :level :level :level :level :timer :software :edge :edge :edge :edge :edge :edge
               :nmi)
   :features (:density :mul16 :mul32 :nsa :exception :interrupt :high-priority-interrupt :relocatable-vector
-             :unaligned-exception :depc)
-  :undescribed (:extended-l32r :debug :timer :prid :extern-regs))
+             :unaligned-exception :depc :extended-l32r :debug :timer :prid :extern-regs)
+  :undescribed ())
 (defisa xtensa :width 24 :endian :little :state xtensa :doc "Xtensa, the model lx106")

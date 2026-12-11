@@ -7,6 +7,7 @@
 # and qemu-xtensaeb [QEMUXT-RUN], src/isa/xtensa/README.md).
 set(xt_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(xtensa_sem ${XSPE_CORE} ${XSPE_XTENSA} ${xt_t}/run.lisp ${xt_t}/sem.lisp)
+xspe_eval_test(xtensa_opts ${XSPE_CORE} ${XSPE_XTENSA} ${xt_t}/opts.lisp)
 xspe_eval_test(xtensa_enc ${XSPE_CORE} ${XSPE_XTENSA} ${xt_t}/run.lisp ${xt_t}/encref.lisp ${xt_t}/enc.lisp)
 xspe_eval_test(xtensa_prog ${XSPE_CORE} ${XSPE_XTENSA} ${xt_t}/prog.lisp ${xt_t}/main.lisp)
 xspe_lower_test(xtensa ${XSPE_CORE} ${XSPE_XTENSA} ${xt_t}/prog.lisp)

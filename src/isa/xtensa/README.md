@@ -13,7 +13,7 @@ configured but not described are its `:undescribed`.
 
 | Model | From [QEMUXT] | Byte order | ARs | Options not in the others |
 | --- | --- | --- | --- | --- |
-| `de233` | `de233_fpu` (LX7) | little | 32 | FP and DFP (refused) |
+| `de233` | `de233_fpu` (LX7) | little | 32 | single-precision FP (DFP not described) |
 | `kc705be` | `test_kc705_be` | big | 32 | MUL32 high |
 | `lx106` | `lx106` (the ESP8266's) | little | 16 | no windows, no loops, no MAC16, no Boolean |
 
@@ -60,20 +60,9 @@ instruction names an AR of quad q, the window overflow check of [XTISA] 4.7.1.3 
 
 An option that the model lists in `:undescribed` is refused: its instructions and special registers stop the
 step with stop 3, and `xtensa-refused` names the kind. In a configuration without the option, the same words are
-illegal instructions.
-
-| Option | What is refused |
-| --- | --- |
-| Floating point (FP, DFP) | op1 8, 10, 11 and op0 3 |
-| Debug | BREAK, BREAK.N, IBREAKA, DBREAKA, DBREAKC, DDR, ICOUNT, ICOUNTLEVEL, IBREAKENABLE, DEBUGCAUSE |
-| MMU | the TLB instructions, PTEVADDR, RASID, ITLBCFG, DTLBCFG. Addresses are not translated. |
-| Caches | CACHE (op0 2, r 7), the IMP group, MEMCTL |
-| Timer | CCOUNT, CCOMPARE0-2 |
-| Processor ID | PRID, CONFIGID0, CONFIGID1 |
-| Thread pointer | RUR.THREADPTR, WUR.THREADPTR |
-| External registers | RER, WER |
-| Extended L32R | LITBASE (lx106). L32R does not use LITBASE. |
-| Coprocessors | CPENABLE |
+illegal instructions. All single-precision FP (`:fp`), Debug, MMU/TLB, Cache/IMP, Timer, Processor ID,
+Thread Pointer, External Registers, Extended L32R (`LITBASE`), and Coprocessor (`CPENABLE`) options are now
+described across `de233`, `kc705be`, and `lx106`; double-precision FP (`:dfp` on `de233`) remains undescribed.
 
 A configuration without the Exception Option cannot deliver an exception: the step is refused.
 

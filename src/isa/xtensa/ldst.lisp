@@ -46,12 +46,16 @@
   (with-ea (a 32 (+ (reg ar ss) (ash imm8 2)))
     (set-mem 32 a (reg ar tt))))
 
-;; L32R at, label: vAddr <- ((PC + 3)[31:2] || 00) + (1^14 || imm16 || 00),
-;; a literal below the instruction [XTISA] 6, L32R. The Extended L32R
-;; Option's LITBASE is not described (README.md).
+;; L32R at, label: vAddr <- (LITBASE[31:12]||0^12 when LITBASE[0]=1, else (PC+3)[31:2]||00) + (1^14 || imm16 || 00) [XTISA] 6, L32R.
 (defxt l32r (:ri16 imm16 tt 1) (:asm "l32r" tt (:l32r imm16)) (:doc "L32R at, label") (:ar tt)
-  (with-ea (a 32 (+ (logandc2 (+ (insn-pc) 3) 3) (ash imm16 2) #xFFFC0000))
-    (set-reg ar tt (mem 32 a))))
+  (let ((base (feature-case
+                (:extended-l32r
+                 (if (= (logand (reg litbase) 1) 1)
+                     (logandc2 (reg litbase) #xFFF)
+                     (logandc2 (+ (insn-pc) 3) 3)))
+                (t (logandc2 (+ (insn-pc) 3) 3)))))
+    (with-ea (a 32 (+ base (ash imm16 2) #xFFFC0000))
+      (set-reg ar tt (mem 32 a)))))
 
 ;; the Code Density Option's L32I.N and S32I.N at, as, 0..60
 (defxt l32i.n (:rrrn imm4 ss tt 8) (:asm "l32i.n" tt ss (:scale imm4 4)) (:doc "L32I.N at, as, 0..60")

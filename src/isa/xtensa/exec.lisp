@@ -105,7 +105,7 @@
 ;; the EXCCAUSE of an exception kind [XTISA] table 4-64
 (defmacro exc-cause (code)
   `(case ,code (,+exc-illegal+ 0) (,+exc-syscall+ 1) (,+exc-alloca+ 5) (,+exc-divide+ 6) (,+exc-privileged+ 8)
-     (,+exc-alignment+ 9) (t 0)))
+     (,+exc-alignment+ 9) (,+exc-cp0-disabled+ 32) (t 0)))
 
 ;; a general exception of CAUSE at the instruction (header)
 (defxtfn xtensa-general-exception ((cause (unsigned-byte 32)))
@@ -140,6 +140,12 @@
           (set-reg-fields ps owb wb excm 1)
           (set-reg epc 1 (insn-pc))
           (branch-to (vector-at (case n (1 (window-vecofs 1)) (2 (window-vecofs 3)) (t (window-vecofs 5)))))))
+       ((= code +exc-debug+)
+        (let ((dl (model-value :nlevels)))
+          (set-reg epc dl (insn-pc))
+          (set-reg eps dl (reg ps))
+          (set-reg-fields ps intlevel dl excm 1)
+          (branch-to (vector-at (level-vecofs dl)))))
        (t
         (when (= code +exc-alignment+) (set-reg excvaddr (xtensa-faddr cpu)))
         (xtensa-general-exception cpu (exc-cause code))))
@@ -209,7 +215,10 @@
            ((= code 0) (loop-back) (step-end))
            ((= code +exc-refused+) (setf (xtensa-stop cpu) 3))
            (t (setf (xtensa-exc cpu) 0)
-              (xtensa-deliver cpu code)))))
+              (xtensa-deliver cpu code))))
+       (feature-case
+         (:timer (set-reg ccount (wrap 32 (+ (reg ccount) 1))))
+         (t nil)))
      0)))
 
 ;; up to N steps; -> the steps made (fewer when refused)
@@ -233,6 +242,14 @@
      (set-reg lcount 0)
      (set-reg interrupt 0)
      (set-reg intenable 0)
+     (set-reg litbase 0)
+     (set-reg rasid #x04030201)
+     (set-reg cpenable 0)
+     (set-reg ccount 0)
+     (set-reg threadptr 0)
+     (set-reg fcr 0)
+     (set-reg fsr 0)
+     (set-reg debugcause 0)
      (set-reg vecbase (model-value :vecbase-reset))))
 
 ;; start CPU at PC with a1 = SP in ring 0, PS.EXCM 0, PS.INTLEVEL 0, PS.UM 1

@@ -36,7 +36,7 @@
               :level :timer :nmi :edge :edge :edge :edge :edge :edge :edge)
   :features (:density :windowed :loop :mul16 :mul32 :div32 :mac16 :sext :nsa :minmax :clamps :boolean
              :exception :interrupt :high-priority-interrupt :relocatable-vector :s32c1i :misc-sr
-             :unaligned-exception :depc :release-sync :rings)
-  ;; configured, not described: refused (README.md, "Not described")
-  :undescribed (:fp :dfp :coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs))
+             :unaligned-exception :depc :release-sync :rings
+             :fp :coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs)
+  :undescribed (:dfp))
 (defisa xtensa :width 24 :endian :little :state xtensa :doc "Xtensa, the model de233")

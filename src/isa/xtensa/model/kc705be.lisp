@@ -29,6 +29,7 @@
               :level :timer :nmi :profiling :edge :edge :edge :edge :edge :edge)
   :features (:density :windowed :loop :mul16 :mul32 :mul32high :div32 :mac16 :sext :nsa :minmax :clamps
              :boolean :exception :interrupt :high-priority-interrupt :relocatable-vector :s32c1i :misc-sr
-             :unaligned-exception :depc :release-sync :rings)
-  :undescribed (:coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs))
+             :unaligned-exception :depc :release-sync :rings
+             :coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs)
+  :undescribed ())
 (defisa xtensa :width 24 :endian :big :state xtensa :doc "Xtensa, the model kc705be")
