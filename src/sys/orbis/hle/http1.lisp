@@ -318,8 +318,8 @@
 (defun jar-size (j) (declare (type u64 j)) (let ((n 0)) (dotimes (i +ck-max+) (let ((k (+ (* j +ck-max+) i))) (when (/= (aref *ck-mem* k) 0) (setq n (+ n (ck-stored k)))))) n))
 
 (defun mem-eq (a b n) (declare (type u64 a b n)) (let ((r t)) (dotimes (i n) (when (/= (mem-read 8 (+ a i)) (mem-read 8 (+ b i))) (setq r nil))) r))
-(defun lower-byte (c) (declare (type u64 c)) (if (and (>= c 65) (<= c 90)) (+ c 32) c))
-(defun mem-eq-ci (a b n) (declare (type u64 a b n)) (let ((r t)) (dotimes (i n) (when (/= (lower-byte (mem-read 8 (+ a i))) (lower-byte (mem-read 8 (+ b i)))) (setq r nil))) r))
+(defun http-lower-byte (c) (declare (type u64 c)) (if (and (>= c 65) (<= c 90)) (+ c 32) c))
+(defun mem-eq-ci (a b n) (declare (type u64 a b n)) (let ((r t)) (dotimes (i n) (when (/= (http-lower-byte (mem-read 8 (+ a i))) (http-lower-byte (mem-read 8 (+ b i)))) (setq r nil))) r))
 (defun ws-p (c) (declare (type u64 c)) (or (= c 32) (= c 9)))
 
 (defun domain-match (host hl dom dl)
@@ -351,7 +351,7 @@
     (cond ((= o 2) +http-error-invalid-url+)
           ((= (aref *uri-len* +uri-host+) 0) +http-parse-value+)
           (t (let ((hl (min 255 (aref *uri-len* +uri-host+))) (h (aref *uri-start* +uri-host+)))
-               (dotimes (i hl) (mem-write 8 (+ buf i) (lower-byte (mem-read 8 (+ h i)))))
+               (dotimes (i hl) (mem-write 8 (+ buf i) (http-lower-byte (mem-read 8 (+ h i)))))
                (setq *cu-host* buf *cu-hl* hl *cu-path* (aref *uri-start* +uri-path+) *cu-pl* (aref *uri-len* +uri-path+)
                      *cu-secure* (if (and (= (aref *uri-len* +uri-scheme+) 5) (bytes-equal-ci-lit (aref *uri-start* +uri-scheme+) "https")) 1 0))
                0)))))
@@ -496,7 +496,7 @@
                  (spell (if (> dl 0) (+ hdr ds) *cu-host*)) (sl (if (> dl 0) dl *cu-hl*))
                  (d0 (if (and (> dl 0) (= (mem-read 8 spell) 46)) 1 0)) (dln (min 255 (- sl d0))))
             (declare (type u64 dom e spell sl d0 dln))
-            (dotimes (k dln) (mem-write 8 (+ dom k) (lower-byte (mem-read 8 (+ spell d0 k)))))
+            (dotimes (k dln) (mem-write 8 (+ dom k) (http-lower-byte (mem-read 8 (+ spell d0 k)))))
             (cond ((and (> dl 0) (not (domain-allowed dom dln))) (setq e (if (= *ck-h2* 1) +http-parse-value+ +http-error-invalid-value+)))
                   ((and (> dl 0) (not (domain-match *cu-host* *cu-hl* dom dln))) (setq e +http-parse-value+)))
             (let* ((pth (cond ((> pl 0) (+ hdr ps)) ((> (default-path-len) 0) *cu-path*) (t 0)))

@@ -1,0 +1,3 @@
+local LOCAL-MACRO
+ctil: <src>/tests/eval/defmacro_over_defun_b.lisp:<line>: the function MF::F, defined first at <src>/tests/eval/defmacro_over_defun_a.lisp:9, is defined as a macro here: refused, as a name has one definition (this one wants a name of its own)
+[exit 1]

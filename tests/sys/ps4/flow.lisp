@@ -72,7 +72,7 @@
     (vop2 3 6 +one+ 6)                                  ; v_add_f32 v6, 1.0, v6
     (vopc 1 (+ +v+ 6) 7)                                ; v_cmp_lt_f32 vcc, v6, v7
     (sop2 15 +exec+ +exec+ +vcc+)                       ; s_and_b64 exec, exec, vcc
-    (branch-to 9 loop1))                                ; s_cbranch_execnz LOOP1
+    (gcn-branch-to 9 loop1))                                ; s_cbranch_execnz LOOP1
   (sop1 4 +exec+ 10)                                    ; s_mov_b64 exec, s[10:11]
   ;; green: s12 = 0; do { g += 1/4; s12 += 1 } while (s12 < 3)
   (vop1 1 8 +zero+)
@@ -81,7 +81,7 @@
     (vop2 3 8 +lit+ 8) (put #x3E800000)                 ; v_add_f32 v8, 0.25, v8
     (sop2 0 12 12 129)                                  ; s_add_u32 s12, s12, 1
     (sopc 10 12 131)                                    ; s_cmp_lt_u32 s12, 3
-    (branch-to 5 loop2))                                ; s_cbranch_scc1 LOOP2
+    (gcn-branch-to 5 loop2))                                ; s_cbranch_scc1 LOOP2
   ;; blue: loop { b += 1/4; if (0.5 <= b) break; }
   (vop1 1 9 +zero+)
   (let ((loop3 (label)) (to-exit 0))
@@ -90,7 +90,7 @@
     (vopc 3 +half+ 9)                                   ; v_cmp_le_f32 vcc, 0.5, v9
     (setq to-exit (label))
     (sopp 7 0)                                          ; s_cbranch_vccnz EXIT
-    (branch-to 2 loop3)                                 ; s_branch LOOP3
+    (gcn-branch-to 2 loop3)                                 ; s_branch LOOP3
     (branch-fix to-exit (label)))
   (vop1 1 10 +one+)
   (exp4 0 5 8 9 10 1)

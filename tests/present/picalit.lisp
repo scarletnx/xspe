@@ -25,7 +25,7 @@
 (declaim (type isa.pica:pica-gpu *g*))
 (defvar *g* (isa.pica:make-pica-gpu))
 
-(defun reg (id v)
+(defun put-reg (id v)
   (declare (type u32 id v))
   (setf (aref (isa.pica:pg-regs *g*) id) v)
   nil)
@@ -94,10 +94,10 @@
 
 (defun unit0 (address w h type)
   (declare (type u32 address w h type))
-  (reg (+ isa.pica::+r-tex0+ 1) (logior (ash w 16) h))
-  (reg (+ isa.pica::+r-tex0+ 2) (ash type 28))
-  (reg (+ isa.pica::+r-tex0+ 3) 0)
-  (reg (+ isa.pica::+r-tex0+ 4) (floor address 8))
+  (put-reg (+ isa.pica::+r-tex0+ 1) (logior (ash w 16) h))
+  (put-reg (+ isa.pica::+r-tex0+ 2) (ash type 28))
+  (put-reg (+ isa.pica::+r-tex0+ 3) 0)
+  (put-reg (+ isa.pica::+r-tex0+ 4) (floor address 8))
   nil)
 
 (defconstant +tables-off+ (logior (ash #xFF 8) (ash 1 16) (ash 1 17) (ash 1 19) (ash 7 20) (ash #xFF 24)))
@@ -110,56 +110,56 @@
         (isa.pica:pica-write32 (+ +fb+ (isa.pica:pica-tile8-offset x y 64 4)) (isa.pica:pica-pixel-encode 0 #xFF404040))))
     (fill-texture +tex+ 8 8 #xFF408020 #xFFFFFFFF 0)
     (fill-texture (+ +tex+ #x1000) 8 8 #xFFFF8080 #xFFFF80FF 0)
-    (reg isa.pica::+r-fb-size+ (logior 64 (ash 63 12)))
-    (reg isa.pica::+r-fb-color-format+ 0)
-    (reg isa.pica::+r-fb-color-addr+ (floor +fb+ 8))
-    (reg isa.pica::+r-fb-color-write+ 15)
-    (reg isa.pica::+r-om-depth-color+ (ash #xF 8))
-    (reg isa.pica::+r-om-logic+ 3)
-    (reg isa.pica::+r-viewport-x+ (f24 32.0))
-    (reg isa.pica::+r-viewport-y+ (f24 32.0))
-    (reg isa.pica::+r-viewport-corner+ 0)
-    (reg isa.pica::+r-depth-near+ (f24 0.0))
-    (reg isa.pica::+r-depth-range+ (f24 -1.0))
+    (put-reg isa.pica::+r-fb-size+ (logior 64 (ash 63 12)))
+    (put-reg isa.pica::+r-fb-color-format+ 0)
+    (put-reg isa.pica::+r-fb-color-addr+ (floor +fb+ 8))
+    (put-reg isa.pica::+r-fb-color-write+ 15)
+    (put-reg isa.pica::+r-om-depth-color+ (ash #xF 8))
+    (put-reg isa.pica::+r-om-logic+ 3)
+    (put-reg isa.pica::+r-viewport-x+ (f24 32.0))
+    (put-reg isa.pica::+r-viewport-y+ (f24 32.0))
+    (put-reg isa.pica::+r-viewport-corner+ 0)
+    (put-reg isa.pica::+r-depth-near+ (f24 0.0))
+    (put-reg isa.pica::+r-depth-range+ (f24 -1.0))
     (dotimes (s 5)
       (let ((at (+ isa.pica::+r-tev0+ (case s (0 8) (1 16) (2 24) (3 48) (otherwise 56)))))
-        (reg at #x000F000F) (reg (+ at 1) 0) (reg (+ at 2) 0)))
-    (reg isa.pica::+r-tev0+ #x00010001)                         ; the lit primary, replace
-    (reg (+ isa.pica::+r-tev0+ 1) 0)
-    (reg (+ isa.pica::+r-tev0+ 2) 0)
-    (reg isa.pica::+r-tex-main+ 1)
-    (reg isa.pica::+r-tex0-format+ 0)
+        (put-reg at #x000F000F) (put-reg (+ at 1) 0) (put-reg (+ at 2) 0)))
+    (put-reg isa.pica::+r-tev0+ #x00010001)                         ; the lit primary, replace
+    (put-reg (+ isa.pica::+r-tev0+ 1) 0)
+    (put-reg (+ isa.pica::+r-tev0+ 2) 0)
+    (put-reg isa.pica::+r-tex-main+ 1)
+    (put-reg isa.pica::+r-tex0-format+ 0)
     (unit0 +tex+ 8 8 0)
     ;; the light
-    (reg isa.pica::+r-lighting-disable+ 0)
-    (reg #x140 0)                                              ; no specular
-    (reg #x141 0)
-    (reg #x142 (logior (ash 255 20) (ash 255 10) 255))         ; diffuse white
-    (reg #x143 0)
-    (reg #x144 0)                                              ; position x 0, y 0
-    (reg #x145 #x3C00)                                         ; z 1.0 (float16)
-    (reg #x149 1)                                              ; directional
-    (reg #x1c0 0)                                              ; no ambient
-    (reg #x1c2 0)                                              ; one light
-    (reg #x1c4 +tables-off+)
-    (reg #x1d9 0)
+    (put-reg isa.pica::+r-lighting-disable+ 0)
+    (put-reg #x140 0)                                              ; no specular
+    (put-reg #x141 0)
+    (put-reg #x142 (logior (ash 255 20) (ash 255 10) 255))         ; diffuse white
+    (put-reg #x143 0)
+    (put-reg #x144 0)                                              ; position x 0, y 0
+    (put-reg #x145 #x3C00)                                         ; z 1.0 (float16)
+    (put-reg #x149 1)                                              ; directional
+    (put-reg #x1c0 0)                                              ; no ambient
+    (put-reg #x1c2 0)                                              ; one light
+    (put-reg #x1c4 +tables-off+)
+    (put-reg #x1d9 0)
     (if (/= (present-open 64 64 2) 0)
         (progn (host-write-string "SKIP: no Vulkan device") (host-newline))
         (progn
-          (reg #x1c3 (logior 1 (ash 1 16)))                       ; shadow from unit 0 on the diffuse
+          (put-reg #x1c3 (logior 1 (ash 1 16)))                       ; shadow from unit 0 on the diffuse
           (band 0)
-          (reg #x1c3 (logior 1 (ash 1 16) (ash 1 18)))            ; inverted
+          (put-reg #x1c3 (logior 1 (ash 1 16) (ash 1 18)))            ; inverted
           (band 10)
-          (reg #x1c3 (logior 1 (ash 1 16)))
-          (reg #x1c4 (logior +tables-off+ 1))                     ; light 0's shadow off
+          (put-reg #x1c3 (logior 1 (ash 1 16)))
+          (put-reg #x1c4 (logior +tables-off+ 1))                     ; light 0's shadow off
           (band 20)
-          (reg #x1c4 +tables-off+)
+          (put-reg #x1c4 +tables-off+)
           (unit0 (+ +tex+ #x1000) 8 8 0)
-          (reg #x1c3 (ash 1 28))                                  ; normal map from unit 0, renormalized
+          (put-reg #x1c3 (ash 1 28))                                  ; normal map from unit 0, renormalized
           (band 30)
-          (reg #x1c3 (logior (ash 1 28) (ash 1 30)))              ; not renormalized
+          (put-reg #x1c3 (logior (ash 1 28) (ash 1 30)))              ; not renormalized
           (band 40)
-          (reg #x1c3 (ash 2 28))                                  ; tangent map
+          (put-reg #x1c3 (ash 2 28))                                  ; tangent map
           (band 50)
           (present-pica-sync 0 0)
           (count-line "draws" *pv-draws*)

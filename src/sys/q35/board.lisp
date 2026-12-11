@@ -246,7 +246,7 @@
     (cfg-write (ldb (byte 8 12) off) (logand off #xFFC) (wrap 32 (ash v (* 8 (logand off 3)))) (dev-lane-mask off size)))
   nil)
 
-(defun ones (size) (declare (type u32 size)) (ldb (byte (* 8 size) 0) #xFFFFFFFF))
+(defun all-ones (size) (declare (type u32 size)) (ldb (byte (* 8 size) 0) #xFFFFFFFF))
 
 ;;; ---- the decode, from the declarations ------------------------------------------------------------------
 
@@ -332,7 +332,7 @@
                           (declare (type u32 k))
                           (if (/= k 0)
                               (rom-read k pa size)
-                              (progn (unassigned 0 pa) (ones size))))))))
+                              (progn (unassigned 0 pa) (all-ones size))))))))
 
            (defun mmio-write (pa size v)
              (declare (type u64 pa) (type u32 size v))
@@ -360,7 +360,7 @@
              (declare (type u32 pa size) (ignorable pa))
              ,(if vga
                   `(,(f (first vga) "VGA-READ") (- pa #xA0000) size)
-                  `(ones size)))
+                  `(all-ones size)))
 
            (defun vga-write (pa size v)
              (declare (type u32 pa size v) (ignorable pa size v))
@@ -379,7 +379,7 @@
                                `((,(f (first e) "IO-P") port)
                                  (prog1 (,(f (first e) "IO-READ") port size) (intx-sync))))
                              (remove-if-not #'fourth pci))
-                   (t (unassigned 2 port) (ones size))))
+                   (t (unassigned 2 port) (all-ones size))))
 
            (defun port-write (port size v)
              (declare (type u32 port size v))

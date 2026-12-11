@@ -19,7 +19,7 @@
 (declaim (type isa.pica:pica-gpu *g*))
 (defvar *g* (isa.pica:make-pica-gpu))
 
-(defun reg (id v)
+(defun put-reg (id v)
   (declare (type u32 id v))
   (setf (aref (isa.pica:pg-regs *g*) id) v)
   nil)
@@ -112,31 +112,31 @@
     (dotimes (i 256)
       (setf (aref lut (+ 384 i)) (logior (logand (* 2 i) 255) (ash (logand (- 255 (* 2 i)) 255) 8) (ash 128 16) (ash 255 24))
             (aref lut (+ 640 i)) (logior 1 (ash #xFF 8))))
-    (reg isa.pica::+r-fb-size+ (logior 64 (ash 63 12)))
-    (reg isa.pica::+r-fb-color-format+ 0)
-    (reg isa.pica::+r-fb-color-addr+ (floor +fb+ 8))
-    (reg isa.pica::+r-fb-color-write+ 15)
-    (reg isa.pica::+r-om-depth-color+ (ash #xF 8))
-    (reg isa.pica::+r-om-logic+ 3)
-    (reg isa.pica::+r-viewport-x+ (f24 32.0))
-    (reg isa.pica::+r-viewport-y+ (f24 32.0))
-    (reg isa.pica::+r-viewport-corner+ 0)
-    (reg isa.pica::+r-depth-near+ (f24 0.0))
-    (reg isa.pica::+r-depth-range+ (f24 -1.0))
-    (reg isa.pica::+r-lighting-disable+ 1)
+    (put-reg isa.pica::+r-fb-size+ (logior 64 (ash 63 12)))
+    (put-reg isa.pica::+r-fb-color-format+ 0)
+    (put-reg isa.pica::+r-fb-color-addr+ (floor +fb+ 8))
+    (put-reg isa.pica::+r-fb-color-write+ 15)
+    (put-reg isa.pica::+r-om-depth-color+ (ash #xF 8))
+    (put-reg isa.pica::+r-om-logic+ 3)
+    (put-reg isa.pica::+r-viewport-x+ (f24 32.0))
+    (put-reg isa.pica::+r-viewport-y+ (f24 32.0))
+    (put-reg isa.pica::+r-viewport-corner+ 0)
+    (put-reg isa.pica::+r-depth-near+ (f24 0.0))
+    (put-reg isa.pica::+r-depth-range+ (f24 -1.0))
+    (put-reg isa.pica::+r-lighting-disable+ 1)
     (dotimes (s 5)
       (let ((at (+ isa.pica::+r-tev0+ (case s (0 8) (1 16) (2 24) (3 48) (otherwise 56)))))
-        (reg at #x000F000F) (reg (+ at 1) 0) (reg (+ at 2) 0)))
-    (reg isa.pica::+r-tev0+ #x00060006)                         ; texture 3, replace
-    (reg (+ isa.pica::+r-tev0+ 1) 0)
-    (reg (+ isa.pica::+r-tev0+ 2) 0)
-    (reg isa.pica::+r-tex-main+ 8)                              ; unit 3 alone, coordinate 0
-    (reg isa.pica::+r-proctex+ (logior 3 (ash 2 3) (ash 6 6) (ash 4 10) (ash 1 14) (ash 1 15) (ash 1 16)))
-    (reg isa.pica::+r-proctex-noise-u+ (logior 800 (ash #x3400 16)))          ; 800, phase 0.25
-    (reg isa.pica::+r-proctex-noise-v+ (logior #xFE0C (ash #x3800 16)))       ; -500, phase 0.5
-    (reg isa.pica::+r-proctex-noise-freq+ (logior #x3800 (ash #x3400 16)))    ; 0.5, 0.25
-    (reg isa.pica::+r-proctex-lut+ (logior 1 (ash 64 11)))                    ; linear, 64 wide
-    (reg isa.pica::+r-proctex-lut-offset+ 16)
+        (put-reg at #x000F000F) (put-reg (+ at 1) 0) (put-reg (+ at 2) 0)))
+    (put-reg isa.pica::+r-tev0+ #x00060006)                         ; texture 3, replace
+    (put-reg (+ isa.pica::+r-tev0+ 1) 0)
+    (put-reg (+ isa.pica::+r-tev0+ 2) 0)
+    (put-reg isa.pica::+r-tex-main+ 8)                              ; unit 3 alone, coordinate 0
+    (put-reg isa.pica::+r-proctex+ (logior 3 (ash 2 3) (ash 6 6) (ash 4 10) (ash 1 14) (ash 1 15) (ash 1 16)))
+    (put-reg isa.pica::+r-proctex-noise-u+ (logior 800 (ash #x3400 16)))          ; 800, phase 0.25
+    (put-reg isa.pica::+r-proctex-noise-v+ (logior #xFE0C (ash #x3800 16)))       ; -500, phase 0.5
+    (put-reg isa.pica::+r-proctex-noise-freq+ (logior #x3800 (ash #x3400 16)))    ; 0.5, 0.25
+    (put-reg isa.pica::+r-proctex-lut+ (logior 1 (ash 64 11)))                    ; linear, 64 wide
+    (put-reg isa.pica::+r-proctex-lut-offset+ 16)
     (if (/= (present-open 64 64 2) 0)
         (progn (host-write-string "SKIP: no Vulkan device") (host-newline))
         (progn

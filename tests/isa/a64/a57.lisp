@@ -28,7 +28,7 @@
 (defun setsr (i v) (setf (aref (a64-sr *cpu*) i) v))
 (defun pc () (a64-pc *cpu*))
 (defun setpc (v) (setf (a64-pc *cpu*) v (a64-npc *cpu*) v))
-(defun el () (a64-el *cpu*))
+(defun cur-el () (a64-el *cpu*))
 (defun ec (i) (ash (sr i) -26))
 
 ;; WORD at the pc (its physical address the pc: the MMU off, or mapped flat), one step

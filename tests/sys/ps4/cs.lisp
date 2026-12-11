@@ -62,7 +62,7 @@
   (vopc 196 160 0)                                      ; v_cmp_gt_u32 vcc, 32, v0
   (sop1 36 12 +vcc+)                                    ; s_and_saveexec_b64 s[12:13], vcc
   (let ((skip (label)))
-    (branch-to 8 0)                                     ; s_cbranch_execz (fixed below)
+    (gcn-branch-to 8 0)                                     ; s_cbranch_execz (fixed below)
     (vop2 27 6 143 0)                                   ; v6 = v0 & 15
     (vop2 22 7 132 0)                                   ; v7 = v0 >> 4
     (mimg 0 1 8 6 4 0)                                  ; image_load v8, v[6:7], s[4:11] dmask r

@@ -36,7 +36,7 @@
 (defun sopp (op simm) (declare (type u32 op simm)) (put (logior (ash #x17F 23) (ash op 16) (logand simm #xFFFF))))
 (defun endpgm () (put #xBF810000))
 (defun label () "the address of the next instruction" *at*)
-(defun branch-to (op target)
+(defun gcn-branch-to (op target)
   "SOPP branch OP (2 s_branch, 4/5 scc0/1, 6/7 vccz/nz, 8/9 execz/nz) to TARGET"
   (declare (type u32 op target))
   (sopp op (wrap 16 (floor (- (wrap 64 target) (+ *at* 4)) 4))))
@@ -57,14 +57,14 @@
   (put (f32-bits x)) (put (f32-bits y)) (put 0) (put (f32-bits 1.0)))
 
 ;; PM4
-(defun reg (op offset value)
+(defun emit-reg (op offset value)
   "a SET_*_REG packet of one register"
   (declare (type u32 op offset value))
   (put (pm4-header op 2)) (put offset) (put value))
 
-(defun sh (r v) (declare (type u32 r v)) (reg #x76 (- r #x2C00) v))
-(defun ctx (r v) (declare (type u32 r v)) (reg #x69 (- r #xA000) v))
-(defun ucfg (r v) (declare (type u32 r v)) (reg #x79 (- r #xC000) v))
+(defun sh (r v) (declare (type u32 r v)) (emit-reg #x76 (- r #x2C00) v))
+(defun ctx (r v) (declare (type u32 r v)) (emit-reg #x69 (- r #xA000) v))
+(defun ucfg (r v) (declare (type u32 r v)) (emit-reg #x79 (- r #xC000) v))
 
 (defun show (label x)
   (declare (type u32 x))

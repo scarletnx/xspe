@@ -112,6 +112,11 @@ ctil_golden(eval_err_defun_again --eval ${xspe_tests}/eval/defun_again.out
     ${xspe_tests}/eval/defun_again_a.lisp ${xspe_tests}/eval/defun_again_b.lisp)
 ctil_golden(eval_err_defvar_again --eval ${xspe_tests}/eval/defvar_again.out
     ${xspe_tests}/eval/defvar_again_a.lisp ${xspe_tests}/eval/defvar_again_b.lisp)
+# a DEFUN over another file's macro, or a DEFMACRO over its function (#867): refused, both places named
+ctil_golden(eval_err_defun_over_macro --eval ${xspe_tests}/eval/defun_over_macro.out
+    ${xspe_tests}/eval/defun_over_macro_a.lisp ${xspe_tests}/eval/defun_over_macro_b.lisp)
+ctil_golden(eval_err_defmacro_over_defun --eval ${xspe_tests}/eval/defmacro_over_defun.out
+    ${xspe_tests}/eval/defmacro_over_defun_a.lisp ${xspe_tests}/eval/defmacro_over_defun_b.lisp)
 
 # Machine-description files: ctil --eval against tests/golden/<name>.out,
 # and against ECL under XSPE_ECL_ORACLE (<name>_ecl).

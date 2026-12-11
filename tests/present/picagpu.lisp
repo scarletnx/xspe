@@ -28,7 +28,7 @@
 (declaim (type isa.pica:pica-gpu *g*))
 (defvar *g* (isa.pica:make-pica-gpu))
 
-(defun reg (id v)
+(defun put-reg (id v)
   (declare (type u32 id v))
   (setf (aref (isa.pica:pg-regs *g*) id) v)
   nil)
@@ -71,26 +71,26 @@
     (isa.pica:pica-gpu-init g)
     ;; grey in memory
     (dotimes (i (* 64 64)) (isa.pica:pica-write32 (+ +fb+ (* 4 i)) (isa.pica:pica-pixel-encode 0 #xFF404040)))
-    (reg isa.pica::+r-fb-size+ (logior 64 (ash 63 12)))
-    (reg isa.pica::+r-fb-color-format+ 0)
-    (reg isa.pica::+r-fb-color-addr+ (floor +fb+ 8))
-    (reg isa.pica::+r-fb-depth-addr+ 0)
-    (reg isa.pica::+r-fb-color-write+ 15)
-    (reg isa.pica::+r-om-depth-color+ (ash #xF 8))
-    (reg isa.pica::+r-om-logic+ 3)                 ; COPY: no blending, the colour as it is
-    (reg isa.pica::+r-viewport-x+ (f24 32.0))
-    (reg isa.pica::+r-viewport-y+ (f24 32.0))
-    (reg isa.pica::+r-viewport-corner+ 0)
-    (reg isa.pica::+r-depth-near+ (f24 0.0))
-    (reg isa.pica::+r-depth-range+ (f24 -1.0))
-    (reg isa.pica::+r-lighting-disable+ 1)
+    (put-reg isa.pica::+r-fb-size+ (logior 64 (ash 63 12)))
+    (put-reg isa.pica::+r-fb-color-format+ 0)
+    (put-reg isa.pica::+r-fb-color-addr+ (floor +fb+ 8))
+    (put-reg isa.pica::+r-fb-depth-addr+ 0)
+    (put-reg isa.pica::+r-fb-color-write+ 15)
+    (put-reg isa.pica::+r-om-depth-color+ (ash #xF 8))
+    (put-reg isa.pica::+r-om-logic+ 3)                 ; COPY: no blending, the colour as it is
+    (put-reg isa.pica::+r-viewport-x+ (f24 32.0))
+    (put-reg isa.pica::+r-viewport-y+ (f24 32.0))
+    (put-reg isa.pica::+r-viewport-corner+ 0)
+    (put-reg isa.pica::+r-depth-near+ (f24 0.0))
+    (put-reg isa.pica::+r-depth-range+ (f24 -1.0))
+    (put-reg isa.pica::+r-lighting-disable+ 1)
     ;; stage 0: the vertex colour; the others: the previous stage
-    (reg isa.pica::+r-tev0+ 0)
-    (reg (+ isa.pica::+r-tev0+ 1) 0)
-    (reg (+ isa.pica::+r-tev0+ 2) 0)
+    (put-reg isa.pica::+r-tev0+ 0)
+    (put-reg (+ isa.pica::+r-tev0+ 1) 0)
+    (put-reg (+ isa.pica::+r-tev0+ 2) 0)
     (dotimes (s 5)
       (let ((at (+ isa.pica::+r-tev0+ (case s (0 8) (1 16) (2 24) (3 48) (otherwise 56)))))
-        (reg at #x000F000F) (reg (+ at 1) 0) (reg (+ at 2) 0)))
+        (put-reg at #x000F000F) (put-reg (+ at 1) 0) (put-reg (+ at 2) 0)))
     (if (/= (present-open 64 64 2) 0)
         (progn (host-write-string "SKIP: no Vulkan device") (host-newline))
         (let ((p *present*) (b (isa.pica:pg-batch g)))
@@ -105,13 +105,13 @@
             (dotimes (x 8)
               (isa.pica:pica-write32 (+ +tex+ (* 4 (isa.pica:pica-morton8 x y)))
                                      (isa.pica:pica-pixel-encode 0 (if (< y 4) #xFF00FFFF #xFFFFFF00)))))
-          (reg isa.pica::+r-tex-main+ 1)
-          (reg (+ isa.pica::+r-tex0+ 1) (logior (ash 8 16) 8))
-          (reg (+ isa.pica::+r-tex0+ 2) 0)
-          (reg (+ isa.pica::+r-tex0+ 3) 0)
-          (reg (+ isa.pica::+r-tex0+ 4) (floor +tex+ 8))
-          (reg isa.pica::+r-tex0-format+ 0)
-          (reg isa.pica::+r-tev0+ #x00030003)
+          (put-reg isa.pica::+r-tex-main+ 1)
+          (put-reg (+ isa.pica::+r-tex0+ 1) (logior (ash 8 16) 8))
+          (put-reg (+ isa.pica::+r-tex0+ 2) 0)
+          (put-reg (+ isa.pica::+r-tex0+ 3) 0)
+          (put-reg (+ isa.pica::+r-tex0+ 4) (floor +tex+ 8))
+          (put-reg isa.pica::+r-tex0-format+ 0)
+          (put-reg isa.pica::+r-tev0+ #x00030003)
           (vertex b 0 1.0 1.0 0.0 0.0 0.0)
           (vertex b 1 -1.0 1.0 0.0 0.0 0.0)
           (vertex b 2 1.0 -1.0 0.0 0.0 0.0)
@@ -119,24 +119,24 @@
           (isa.pica:pica-derive g)
           (present-pica-draw g b)
           ;; the lit triangle: light 0 directional at +z, d0 on (N.H, absolute), the other factors off
-          (reg isa.pica::+r-tex-main+ 0)
-          (reg isa.pica::+r-lighting-disable+ 0)
-          (reg #x140 (logior (ash 255 20) (ash 255 10) 255))         ; specular0 white
-          (reg #x142 (ash 128 20))                                   ; diffuse (0.5, 0, 0)
-          (reg #x144 0)                                              ; position x 0, y 0
-          (reg #x145 #x3C00)                                         ; z 1.0 (float16)
-          (reg #x149 1)                                              ; directional
-          (reg #x1c0 64)                                             ; ambient (0, 0, 0.25)
-          (reg #x1c2 0)                                              ; one light
-          (reg #x1c3 0)                                              ; configuration 0
-          (reg #x1c4 (logior (ash #xFF 8) (ash #xFF 24) (ash 1 17) (ash 1 19) (ash 7 20)))  ; d0 only
-          (reg #x1d0 0)                                              ; absolute inputs
-          (reg #x1d1 0)                                              ; N.H
-          (reg #x1d2 0)                                              ; scale 1
-          (reg #x1d9 0)                                              ; light 0 first
+          (put-reg isa.pica::+r-tex-main+ 0)
+          (put-reg isa.pica::+r-lighting-disable+ 0)
+          (put-reg #x140 (logior (ash 255 20) (ash 255 10) 255))         ; specular0 white
+          (put-reg #x142 (ash 128 20))                                   ; diffuse (0.5, 0, 0)
+          (put-reg #x144 0)                                              ; position x 0, y 0
+          (put-reg #x145 #x3C00)                                         ; z 1.0 (float16)
+          (put-reg #x149 1)                                              ; directional
+          (put-reg #x1c0 64)                                             ; ambient (0, 0, 0.25)
+          (put-reg #x1c2 0)                                              ; one light
+          (put-reg #x1c3 0)                                              ; configuration 0
+          (put-reg #x1c4 (logior (ash #xFF 8) (ash #xFF 24) (ash 1 17) (ash 1 19) (ash 7 20)))  ; d0 only
+          (put-reg #x1d0 0)                                              ; absolute inputs
+          (put-reg #x1d1 0)                                              ; N.H
+          (put-reg #x1d2 0)                                              ; scale 1
+          (put-reg #x1d9 0)                                              ; light 0 first
           (dotimes (i 256) (setf (aref (isa.pica:pg-lut-light g) i) 2048))
-          (reg isa.pica::+r-tev0+ #x00210021)                         ; lit primary, lit secondary
-          (reg (+ isa.pica::+r-tev0+ 2) #x00020002)                   ; add
+          (put-reg isa.pica::+r-tev0+ #x00210021)                         ; lit primary, lit secondary
+          (put-reg (+ isa.pica::+r-tev0+ 2) #x00020002)                   ; add
           (vertex b 0 -0.5 -0.5 0.0 0.0 0.0)
           (vertex b 1 0.5 -0.5 0.0 0.0 0.0)
           (vertex b 2 0.0 0.5 0.0 0.0 0.0)

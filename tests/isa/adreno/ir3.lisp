@@ -72,7 +72,7 @@
   "WORD read as LEAF (in the override cases it is in) and written back"
   (ir3-reencode leaf word keep-asserts (leaf-params leaf)))
 
-(defun check-type (type decode)
+(defun check-ir3-type (type decode)
   (let ((leaves (ir3-type-leaves type)) (words 0) (bad 0) (overlap 0) (warn 0))
     (loop for leaf in leaves for i from 0
           do (dotimes (k 16)
@@ -97,7 +97,7 @@
              `(progn
                 ,@(loop for (root) in (reverse *ir3-roots*)
                         when (ir3-type-exists-p root)
-                          collect `(check-type ,root (lambda (v) (ir3-decode-type ,root v)))))))
+                          collect `(check-ir3-type ,root (lambda (v) (ir3-decode-type ,root v)))))))
   (every-type))
 
 ;; random words through the instruction decoder (the run-time function itself, two dwords)

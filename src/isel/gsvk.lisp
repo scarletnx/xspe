@@ -600,7 +600,7 @@
   (declare (type u32 p))
   (aref (gv-page-kind *gv*) (logand p 511)))
 
-(defun absdiff (a b)
+(defun gs-absdiff (a b)
   (declare (type u32 a b))
   (if (> a b) (- a b) (- b a)))
 
@@ -614,12 +614,12 @@
       (1 (dotimes (h 2)
            (let ((a (ldb (byte 16 (* 16 h)) dev)) (b (ldb (byte 16 (* 16 h)) ref)))
              (dotimes (c 3)
-               (when (> (absdiff (ldb (byte 5 (* 5 c)) a) (ldb (byte 5 (* 5 c)) b)) 1) (setq ok 0))))))
-      (2 (when (> (absdiff dev ref) 1) (setq ok 0)))
+               (when (> (gs-absdiff (ldb (byte 5 (* 5 c)) a) (ldb (byte 5 (* 5 c)) b)) 1) (setq ok 0))))))
+      (2 (when (> (gs-absdiff dev ref) 1) (setq ok 0)))
       (3 (dotimes (h 2)
-           (when (> (absdiff (ldb (byte 16 (* 16 h)) dev) (ldb (byte 16 (* 16 h)) ref)) 1) (setq ok 0))))
+           (when (> (gs-absdiff (ldb (byte 16 (* 16 h)) dev) (ldb (byte 16 (* 16 h)) ref)) 1) (setq ok 0))))
       (t (dotimes (k 4)
-           (when (> (absdiff (ldb (byte 8 (* 8 k)) dev) (ldb (byte 8 (* 8 k)) ref)) 2) (setq ok 0)))))
+           (when (> (gs-absdiff (ldb (byte 8 (* 8 k)) dev) (ldb (byte 8 (* 8 k)) ref)) 2) (setq ok 0)))))
     (= ok 1)))
 
 (defun gsvk-near-p (word dev ref)

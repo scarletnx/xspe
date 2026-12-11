@@ -354,7 +354,7 @@
 ;; a one's complement word as an ordered integer: -0 just below +0
 (defmacro ord48 (v) `(if (neg48-p ,v) (- -1 (* 2 (logxor ,v (ones 48)))) (* 2 ,v)))
 
-(defmacro search (test)
+(defmacro search48 (test)
   `(with-indirect (bb mx)
      (let ((found nil))
        (when (and (>= bb 1) (<= bb 6))
@@ -367,10 +367,10 @@
        (if (or found (lower-p)) (full-exit) (half-exit)))))
 
 (defmacro oc-equal (x y) `(or (= ,x ,y) (and (zero48-p ,x) (zero48-p ,y))))
-(defc48 eqs (search (oc-equal x (ar))))
-(defc48 ths (search (> (ord48 x) (ord48 (ar)))))
-(defc48 meq (search (oc-equal (logand x (qr)) (ar))))
-(defc48 mth (search (> (ord48 (logand x (qr))) (ord48 (ar)))))
+(defc48 eqs (search48 (oc-equal x (ar))))
+(defc48 ths (search48 (> (ord48 x) (ord48 (ar)))))
+(defc48 meq (search48 (oc-equal (logand x (qr)) (ar))))
+(defc48 mth (search48 (> (ord48 (logand x (qr))) (ord48 (ar)))))
 
 ;;; ---- replace (2-39, 2-40) ----------------------------------------------------------
 

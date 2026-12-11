@@ -21,10 +21,11 @@ L mv_list;
 
 /* Where a name was defined, (file id . line), in its plist: a macro's under S_MACRO_SITE, a function's under
  * S_FN_SITE, a variable's or a constant's under S_VAR_SITE; a variable's first declaimed type, (file id line type),
- * under S_TYPE_SITE. A name has one definition (#382, #798): a DEFMACRO, a
- * DEFVAR, a DEFPARAMETER or a DEFCONSTANT of a name that another file defined is refused, and so is a DEFUN unless
- * the name is declaimed notinline, the mark of a generic hook a machine defines again (docs/lisp.md). A file may
- * define its own name again. */
+ * under S_TYPE_SITE. A name has one definition (#382, #798, #867): a DEFMACRO, a
+ * DEFVAR, a DEFPARAMETER or a DEFCONSTANT of a name that another file defined is refused, a DEFUN over another
+ * file's macro or a DEFMACRO over its function is refused, and a DEFUN over another file's function is refused
+ * unless the name is declaimed notinline, the mark of a generic hook a machine defines again (docs/lisp.md). A file
+ * may define its own name again. */
 static L plist_get(L name, L key)
 {
 	L p;
@@ -80,6 +81,26 @@ static void define_once(L name, L key, L where, unsigned file, const char *what)
 		   SYM_NAME(name), ctil_file_name((int)file0), line0, key == S_MACRO_SITE ? "macro" : "definition",
 		   key == S_FN_SITE ? " (a hook a machine defines again is declaimed notinline, docs/lisp.md)"
 				    : " (this one wants a name of its own)");
+}
+
+/* NAME defined in another file as the other kind (OLD_WHAT, recorded under OLD_KEY) and now defined as NEW_WHAT
+ * at WHERE, in FILE: refused, both places named (#867); notinline does not apply across kinds */
+static void refuse_other_kind(L name, L old_key, const char *old_what, const char *new_what, L where, unsigned file)
+{
+	L site = plist_get(name, old_key);
+	unsigned file0, line0;
+	if (file == 0 || !CONSP(site))
+		return;
+	file0 = (unsigned)iv_to_i64(INT_IV(CAR(site)));
+	line0 = (unsigned)iv_to_i64(INT_IV(CDR(site)));
+	if (file0 == 0 || strcmp(ctil_file_name((int)file0), ctil_file_name((int)file)) == 0)
+		return;
+	ctil_cur_form = where;
+	ctil_error(ABSENT,
+		   "the %s %s%s%s, defined first at %s:%u, is defined as a %s here: refused, as a name has one "
+		   "definition (this one wants a name of its own)",
+		   old_what, SYM_HOME(name) ? SYM_HOME(name)->name : "#", (SYM_FLAGS(name) & SF_EXTERNAL) ? ":" : "::",
+		   SYM_NAME(name), ctil_file_name((int)file0), line0, new_what);
 }
 
 /* The macro call whose expansion is being evaluated: a DEFMACRO's own form, when its %DEFMACRO runs. The
@@ -1891,8 +1912,11 @@ L eval(L form, L env, L fenv)
 			L bname = SYMBOLP(car(CDR(form))) ? car(CDR(form)) : car(CDR(car(CDR(form))));
 			L fbody = append2(decls, list1(cons(S_BLOCK, cons(bname, body))));
 			L where = definition_place(form);
+			unsigned file = where != ABSENT ? OBJ_FILE(where) : 0u;
 			L clo;
-			define_once(name, S_FN_SITE, where, where != ABSENT ? OBJ_FILE(where) : 0u, "function");
+			if (SYM_FLAGS(name) & SF_MACRO)
+				refuse_other_kind(name, S_MACRO_SITE, "macro", "function", where, file);
+			define_once(name, S_FN_SITE, where, file, "function");
 			clo = mk_closure(name, car(CDR(CDR(form))), fbody,
 					   closure_env(env, form, car(CDR(CDR(form))), fbody, fenv, NIL), fenv);
 			SYM_FN(name) = clo;
@@ -1904,7 +1928,9 @@ L eval(L form, L env, L fenv)
 			unsigned file = where != ABSENT ? OBJ_FILE(where) : 0u;
 			unsigned line = where != ABSENT ? OBJ_LINE(where) : 0u;
 			L clo;
-			if (SYM_FLAGS(name) & SF_MACRO)
+			if ((SYM_FLAGS(name) & SF_FBOUND) && !(SYM_FLAGS(name) & SF_MACRO))
+				refuse_other_kind(name, S_FN_SITE, "function", "macro", where, file);
+			else if (SYM_FLAGS(name) & SF_MACRO)
 				define_once(name, S_MACRO_SITE, where, file, "macro");
 			clo = mk_closure(name, car(CDR(CDR(form))), CDR(CDR(CDR(form))),
 					 closure_env(env, form, car(CDR(CDR(form))), CDR(CDR(CDR(form))), fenv, NIL),
