@@ -1671,6 +1671,8 @@ int main(int argc, char **argv)
 		fprintf(stderr, "xmb: %s\n", err);
 		return 1;
 	}
+	/* no _NET_WM_BYPASS_COMPOSITOR on X11: KWin suspends compositing while such a window is open and flashes black on close */
+	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
 	if (o.shot && !getenv("SDL_VIDEODRIVER"))
 		SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
 	if (!SDL_Init(SDL_INIT_VIDEO)) {

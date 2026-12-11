@@ -66,6 +66,7 @@ uint32_t CTIL_N(win_display)(void)
 	SDL_Rect r;
 	uint32_t d = 0;
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
 	if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
 		return CTIL_N(win).display;
 	if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &r) && r.w > 0 && r.h > 0)
@@ -159,8 +160,10 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	uint64_t ns;
 	if (window[i])
 		return 0;
-	/* SIGTERM and SIGINT are the binary's (unix.c's stop_handlers), not an event to poll */
+	/* SIGTERM and SIGINT are the binary's (unix.c's stop_handlers), not an event to poll;
+	   no _NET_WM_BYPASS_COMPOSITOR on X11, which makes KWin suspend compositing and flash black on close */
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
 	if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
 		SDL_Log(CTIL_NAME ": SDL_Init: %s", SDL_GetError());
 		return -1;
