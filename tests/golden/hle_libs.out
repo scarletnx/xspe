@@ -126,4 +126,19 @@ ok aio: no such descriptor
 ok aio: no request
 ok aio: cancel
 ok aio: after finish
+ok sysmodule init
+ok sysmodule unloaded before load
+ok sysmodule load
+ok sysmodule loaded
+ok sysmodule unload
+ok sysmodule unloaded after unload
+ok sysmodule double unload
+ok sysmodule high id loaded
+ok sysmodule finalize clears
+ok chmod existing file
+ok chmod missing
+ok chmod read-only flash
+fs: /dev_usb001/x is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000, and /dev_flash with a firmware dump): CELL_ENOTMOUNTED
+ok chmod unmounted
+ok chmod null
 [exit 0]

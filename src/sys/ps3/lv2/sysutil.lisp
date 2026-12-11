@@ -47,11 +47,15 @@
 
 ;; 1 once the game lets the system's background music play over its own
 ;; sound (cellSysutilEnableBgmPlayback)
-(declaim (type (unsigned-byte 32) *sysutil-bgm-enabled*))
+(declaim (type (unsigned-byte 32) *sysutil-bgm-enabled*)
+         (type (simple-array (unsigned-byte 8) (8192)) *sysmod-loaded*))
 (defparameter *sysutil-bgm-enabled* 0)
+;; 65536-bit bitmap of module IDs loaded via cellSysmoduleLoadModule (all u16 IDs, including 0xF0xx)
+(defparameter *sysmod-loaded* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun sysutil-reset ()
   (dotimes (i 4) (setf (aref *sysutil-cb-func* i) 0 (aref *sysutil-cb-data* i) 0))
+  (dotimes (i 8192) (setf (aref *sysmod-loaded* i) 0))
   (setq *sysutil-ev-head* 0 *sysutil-ev-count* 0 *sysutil-next-slot* 4 *sysutil-in-check* 0
         *sysutil-cur-status* 0 *sysutil-cur-param* 0 *sysutil-ret-lr* 0
         *sysutil-bgm-enabled* 0))
@@ -234,10 +238,31 @@
   "cellSysutilSetBgmPlaybackExtraParam"
   "cellOskDialogLoadAsync" "cellOskDialogUnloadAsync")
 
-;;; ---- cellSysmodule: every library is HLE and always present -------------------------------
+;;; ---- cellSysmodule: track loaded module IDs in HLE (mle runs libsysmodule.sprx) ------------
+
+(defconstant cell_sysmodule_loaded 0)
+(defconstant cell_sysmodule_error_unloaded #x80012003)
+
+(defun sysmod-loaded-p (id)
+  (declare (type (unsigned-byte 16) id))
+  (logbitp (logand id 7) (aref *sysmod-loaded* (ash id -3))))
+
+(defun sysmod-set-loaded (id on)
+  (declare (type (unsigned-byte 16) id) (type (unsigned-byte 1) on))
+  (let* ((idx (ash id -3)) (mask (ash 1 (logand id 7))) (cur (aref *sysmod-loaded* idx)))
+    (setf (aref *sysmod-loaded* idx) (if (= on 1) (logior cur mask) (logand cur (logxor mask #xFF)))))
+  nil)
 
 (defhle "cellSysmodule" "cellSysmoduleInitialize" () cell_ok)
-(defhle "cellSysmodule" "cellSysmoduleFinalize" () cell_ok)
-(defhle "cellSysmodule" "cellSysmoduleLoadModule" ((id u16)) cell_ok)
-(defhle "cellSysmodule" "cellSysmoduleUnloadModule" ((id u16)) cell_ok)
-(defhle "cellSysmodule" "cellSysmoduleIsLoaded" ((id u16)) cell_ok) ; CELL_SYSMODULE_LOADED
+(defhle "cellSysmodule" "cellSysmoduleFinalize" ()
+  (dotimes (i 8192) (setf (aref *sysmod-loaded* i) 0))
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleLoadModule" ((id u16))
+  (sysmod-set-loaded id 1)
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleUnloadModule" ((id u16))
+  (if (sysmod-loaded-p id)
+      (progn (sysmod-set-loaded id 0) cell_ok)
+      cell_sysmodule_error_unloaded))
+(defhle "cellSysmodule" "cellSysmoduleIsLoaded" ((id u16))
+  (if (sysmod-loaded-p id) cell_sysmodule_loaded cell_sysmodule_error_unloaded))

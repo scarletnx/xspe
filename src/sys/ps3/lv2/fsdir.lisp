@@ -203,6 +203,16 @@
             (host-fs-close h)
             (if (< r 0) (fs-host-error r) cell_ok))))))
 
+;; Permissions are not modelled on the sandboxed host tree: check the path and
+;; existence, refuse read-only /dev_flash, and answer CELL_OK.
+(deflv2 834 "sys_fs_chmod" ((path u32) (mode s32))
+  (when (= path 0) (return-from hle cell_efault))
+  (fs-with-path (path len err) path 0
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
+    (when (fs-on-flash path len) (return-from hle cell_erofs))
+    (let ((st (host-fs-stat path len)))
+      (if (and (< st 0) (/= st host-fs-eisdir)) (fs-host-error st) cell_ok))))
+
 ;;; ---- directories ------------------------------------------------------------------
 ;;;; A directory descriptor (fs-dir-base + slot) keeps its path in the
 ;;;; scratch of its slot and the index of the next entry. Readdir returns
@@ -302,6 +312,7 @@
 (defhle "sys_fs" "cellFsRename" ((from u32) (to u32)) (call-lv2 "sys_fs_rename" cpu from to))
 (defhle "sys_fs" "cellFsFtruncate" ((fd u32) (size u64)) (call-lv2 "sys_fs_ftruncate" cpu fd size))
 (defhle "sys_fs" "cellFsTruncate" ((path u32) (size u64)) (call-lv2 "sys_fs_truncate" cpu path size))
+(defhle "sys_fs" "cellFsChmod" ((path u32) (mode s32)) (call-lv2 "sys_fs_chmod" cpu path mode))
 (defhle "sys_fs" "cellFsOpendir" ((path u32) (fd u32)) (call-lv2 "sys_fs_opendir" cpu path fd))
 (defhle "sys_fs" "cellFsReaddir" ((fd u32) (dir u32) (nread u32))
   (call-lv2 "sys_fs_readdir" cpu fd dir nread))
