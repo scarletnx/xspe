@@ -208,18 +208,23 @@
 
 ;;; ---- the debug console ----------------------------------------------------------------------
 
+(defconstant +kputchar-max+ 4096)      ; a line kept whole up to 4 KiB before splitting
 (declaim (type (unsigned-byte 32) *kputchar-n* *kputchar-buf*))
 (defparameter *kputchar-n* 0)          ; characters of the line so far
 (defparameter *kputchar-buf* 0)        ; the line, in staging
 
 (defun kputchar (c)
-  "a character of the debug console: the line is said when it ends"
+  "a character of the debug console: the line is said when it ends, or when the buffer is full
+   before the next printable character is kept"
   (declare (type (unsigned-byte 8) c))
-  (when (= *kputchar-buf* 0) (setq *kputchar-buf* (stage-alloc 256)))
-  (cond ((or (= c 10) (>= *kputchar-n* 255))
+  (when (= *kputchar-buf* 0) (setq *kputchar-buf* (stage-alloc +kputchar-max+)))
+  (cond ((= c 10)
          (say 1 "tty: " (text *kputchar-buf* *kputchar-n*))
          (setq *kputchar-n* 0))
         ((and (>= c 32) (< c 127))
+         (when (>= *kputchar-n* +kputchar-max+)
+           (say 1 "tty: " (text *kputchar-buf* *kputchar-n*))
+           (setq *kputchar-n* 0))
          (mem-write 8 (+ *kputchar-buf* *kputchar-n*) c)
          (setq *kputchar-n* (+ *kputchar-n* 1))))
   nil)

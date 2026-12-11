@@ -28,6 +28,8 @@ xspe_lower_test(ps2_mcfs ${ps2_files} ${ps2_t}/mcfs.lisp)
 xspe_lower_test(ps2_video ${ps2_files} ${ps2_t}/video.lisp)
 # FILEIO's writes: the TTY's descriptors print, a disc file takes none (#121); rom0:ROMVER's bytes
 xspe_eval_test(ps2_fileio ${ps2_files} ${ps2_t}/fileio.lisp)
+# the EE's SIO debug console (KPUTCHAR): long lines stay whole and a full buffer keeps the next character (#105)
+xspe_eval_test(ps2_kputchar ${ps2_files} ${ps2_t}/kputchar.lisp)
 xspe_lower_test(ps2_intc ${ps2_files} ${ps2_t}/intc.lisp)
 xspe_lower_test(ps2_deci2 ${ps2_files} ${ps2_t}/deci2.lisp)
 # every name of the machine's files defined once: the EE's and the IOP's kernels share the package
