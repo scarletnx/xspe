@@ -433,6 +433,15 @@
              ("imm_atomic_umax"     "Atomic" (addr val)     ,+dxbc-op-imm-atomic-umax+     1 0 :int)
              ("imm_atomic_exch"     "Atomic" (addr val)     ,+dxbc-op-imm-atomic-exch+     1 0 :int)
              ("imm_atomic_cmp_exch" "Atomic" (addr cmp val) ,+dxbc-op-imm-atomic-cmp-exch+ 1 0 :int)
+             ("atomic_iadd"         "Atomic" (addr val)     ,+dxbc-op-atomic-iadd+         0 nil :void)
+             ("atomic_and"          "Atomic" (addr val)     ,+dxbc-op-atomic-and+          0 nil :void)
+             ("atomic_or"           "Atomic" (addr val)     ,+dxbc-op-atomic-or+           0 nil :void)
+             ("atomic_xor"          "Atomic" (addr val)     ,+dxbc-op-atomic-xor+          0 nil :void)
+             ("atomic_imin"         "Atomic" (addr val)     ,+dxbc-op-atomic-imin+         0 nil :void)
+             ("atomic_imax"         "Atomic" (addr val)     ,+dxbc-op-atomic-imax+         0 nil :void)
+             ("atomic_umin"         "Atomic" (addr val)     ,+dxbc-op-atomic-umin+         0 nil :void)
+             ("atomic_umax"         "Atomic" (addr val)     ,+dxbc-op-atomic-umax+         0 nil :void)
+             ("atomic_cmp_store"    "Atomic" (addr cmp val) ,+dxbc-op-atomic-cmp-store+    0 nil :void)
              ("sync"                "Sync"   (flags)        ,+dxbc-op-sync+                0 nil :void)))
     (destructuring-bind (name class params op dst-count dst-slot rclass) spec
       (dxbc-register-inst name class params op

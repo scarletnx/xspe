@@ -94,6 +94,18 @@
 (check "atomic-iadd-res" (= (dxbc-eval (ld_raw u32 :ops (u32)) 0) #xCAFEBAC0))
 (check "atomic-cas" (= (dxbc-eval (imm_atomic_cmp_exch u32 :ops (u32 u32 u32)) 0 #xCAFEBAC0 #x00C0FFEE) #xCAFEBAC0))
 (check "atomic-cas-res" (= (dxbc-eval (ld_raw u32 :ops (u32)) 0) #x00C0FFEE))
+(dxbc-eval (atomic_iadd void :ops (u32 u32)) 0 2)
+(check "void-atomic-iadd" (= (dxbc-eval (ld_raw u32 :ops (u32)) 0) #x00C0FFF0))
+(dxbc-eval (atomic_and void :ops (u32 u32)) 0 #x00FFFFFF)
+(dxbc-eval (atomic_or void :ops (u32 u32)) 0 #x10000000)
+(dxbc-eval (atomic_xor void :ops (u32 u32)) 0 #x0000000F)
+(check "void-atomic-bit" (= (dxbc-eval (ld_raw u32 :ops (u32)) 0) #x10C0FFFF))
+(dxbc-eval (atomic_umin void :ops (u32 u32)) 0 #x00000010)
+(dxbc-eval (atomic_umax void :ops (u32 u32)) 0 #x00000020)
+(dxbc-eval (atomic_imin void :ops (u32 u32)) 0 #xFFFFFFFF)
+(dxbc-eval (atomic_imax void :ops (u32 u32)) 0 5)
+(dxbc-eval (atomic_cmp_store void :ops (u32 u32 u32)) 0 5 #x42)
+(check "void-atomic-cmp-store" (= (dxbc-eval (ld_raw u32 :ops (u32)) 0) #x42))
 (check "sync" (= (dxbc-eval (sync u32 :ops (u32)) 1) 0))
 
 ;; 5. Cost model
