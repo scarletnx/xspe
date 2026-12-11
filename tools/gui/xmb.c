@@ -1687,6 +1687,7 @@ int main(int argc, char **argv)
 		SDL_Quit();
 		return 1;
 	}
+	sv_set_icon(a->v.win);
 	a->scale = o.scale > 0 ? o.scale : SDL_GetWindowDisplayScale(a->v.win);
 	if (a->scale <= 0)
 		a->scale = 1;

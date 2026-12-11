@@ -9,6 +9,28 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef GUI_HAVE_ICON
+#include "xspe_icon.h"
+#endif
+
+void sv_set_icon(SDL_Window *win)
+{
+#ifdef GUI_HAVE_ICON
+	if (!win)
+		return;
+	SDL_IOStream *io = SDL_IOFromConstMem(xspe_icon_png, sizeof xspe_icon_png);
+	if (!io)
+		return;
+	SDL_Surface *icon = SDL_LoadPNG_IO(io, true);
+	if (icon) {
+		SDL_SetWindowIcon(win, icon);
+		SDL_DestroySurface(icon);
+	}
+#else
+	(void)win;
+#endif
+}
+
 /* ---- the canvas on the window ---- */
 
 int sv_begin(SdlView *v, SDL_Surface **sp)

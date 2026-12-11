@@ -30,7 +30,7 @@ typedef struct {
 	int done; /* build.c: run or found up to date */
 } Rule;
 
-enum { TGT_EXE, TGT_OBJLIB, TGT_CUSTOM };
+enum { TGT_EXE, TGT_OBJLIB, TGT_CUSTOM, TGT_IMPORTED };
 
 typedef struct {
 	char *name;

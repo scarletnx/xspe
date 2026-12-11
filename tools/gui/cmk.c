@@ -3181,11 +3181,16 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			strs_push(&dirs, "/usr/local/include");
 			strs_push(&dirs, "/usr/include");
 		} else {
+			if (sizeof(void *) == 8) {
+				strs_push(&dirs, "/usr/local/lib64");
+				strs_push(&dirs, "/usr/lib64");
+				strs_push(&dirs, "/lib64");
+				strs_push(&dirs, "/usr/lib/x86_64-linux-gnu");
+				strs_push(&dirs, "/usr/lib/aarch64-linux-gnu");
+			}
 			strs_push(&dirs, "/usr/local/lib");
 			strs_push(&dirs, "/usr/lib");
 			strs_push(&dirs, "/lib");
-			strs_push(&dirs, "/usr/lib64");
-			strs_push(&dirs, "/usr/lib/x86_64-linux-gnu");
 		}
 	}
 	{
@@ -3268,9 +3273,132 @@ static int cm_find_package(Cmk *m, Strs *a)
 		setvar(m, "Git_FOUND", g && !false_const(g) ? "TRUE" : "FALSE");
 		return rc;
 	}
+	if (!strcmp(p, "PkgConfig")) {
+		Strs f = {0};
+		strs_push(&f, "PKG_CONFIG_EXECUTABLE");
+		strs_push(&f, "pkg-config");
+		int rc = cm_find(m, &f, 0);
+		strs_free(&f);
+		Strs adv = {0};
+		strs_push(&adv, "PKG_CONFIG_EXECUTABLE");
+		cm_mark_as_advanced(m, &adv);
+		strs_free(&adv);
+		const char *pc = lookup(m, "PKG_CONFIG_EXECUTABLE");
+		const char *ok = pc && !false_const(pc) ? "TRUE" : "FALSE";
+		setvar(m, "PKG_CONFIG_FOUND", ok);
+		setvar(m, "PkgConfig_FOUND", ok);
+		if (required && !strcmp(ok, "FALSE"))
+			return fail(m, "PkgConfig: pkg-config not found");
+		return rc;
+	}
 	setvar(m, name, "FALSE");
 	if (required)
-		return fail(m, "the package %s: the GUI looks for Threads and Git only", p);
+		return fail(m, "the package %s: the GUI looks for Threads, Git and PkgConfig only", p);
+	return ST_OK;
+}
+
+static void split_ws(const char *s, Strs *out)
+{
+	if (!s)
+		return;
+	char *t = xstrdup(s);
+	for (char *w = strtok(t, " \t\r\n"); w; w = strtok(NULL, " \t\r\n"))
+		strs_push(out, w);
+	free(t);
+}
+
+static int cm_pkg_check_modules(Cmk *m, Strs *a)
+{
+	if (need(m, a, 2))
+		return ST_FATAL;
+	const char *prefix = a->v[0];
+	int required = 0, imported = 0;
+	Strs mods = {0};
+	for (size_t i = 1; i < a->n; i++) {
+		const char *w = a->v[i];
+		if (!strcmp(w, "REQUIRED"))
+			required = 1;
+		else if (!strcmp(w, "IMPORTED_TARGET"))
+			imported = 1;
+		else if (!strcmp(w, "QUIET") || !strcmp(w, "GLOBAL") ||
+		         !strcmp(w, "NO_CMAKE_PATH") || !strcmp(w, "NO_CMAKE_ENVIRONMENT_PATH"))
+			continue;
+		else
+			strs_push(&mods, w);
+	}
+	const char *pc = lookup(m, "PKG_CONFIG_EXECUTABLE");
+	if (!pc || false_const(pc) || mods.n == 0) {
+		strs_free(&mods);
+		char vn[256];
+		snprintf(vn, sizeof vn, "%s_FOUND", prefix);
+		setvar(m, vn, "0");
+		return required ? fail(m, "pkg_check_modules(%s): pkg-config not found", prefix) : ST_OK;
+	}
+	char **av = xmalloc((mods.n + 4) * sizeof *av);
+	av[0] = (char *)pc;
+	av[1] = "--exists";
+	for (size_t i = 0; i < mods.n; i++)
+		av[2 + i] = mods.v[i];
+	av[2 + mods.n] = NULL;
+	int st = run_capture(av, NULL, NULL, NULL, 1);
+	char vn[256];
+	snprintf(vn, sizeof vn, "%s_FOUND", prefix);
+	if (st != 0) {
+		free(av);
+		strs_free(&mods);
+		setvar(m, vn, "0");
+		return required ? fail(m, "pkg_check_modules(%s): package not found", prefix) : ST_OK;
+	}
+	setvar(m, vn, "1");
+	char *cf_out = NULL, *lb_out = NULL;
+	av[1] = "--cflags";
+	run_capture(av, NULL, &cf_out, NULL, 1);
+	av[1] = "--libs";
+	run_capture(av, NULL, &lb_out, NULL, 1);
+	free(av);
+	strs_free(&mods);
+	Strs cflags = {0}, lflags = {0}, incs = {0}, defs = {0}, copts = {0};
+	split_ws(cf_out, &cflags);
+	split_ws(lb_out, &lflags);
+	for (size_t i = 0; i < cflags.n; i++) {
+		const char *f = cflags.v[i];
+		if (!strncmp(f, "-I", 2) && f[2])
+			strs_push(&incs, f + 2);
+		else if (!strncmp(f, "-D", 2) && f[2])
+			strs_push(&defs, f + 2);
+		else
+			strs_push(&copts, f);
+	}
+	snprintf(vn, sizeof vn, "%s_INCLUDE_DIRS", prefix);
+	list_put(m, vn, &incs);
+	snprintf(vn, sizeof vn, "%s_CFLAGS", prefix);
+	list_put(m, vn, &cflags);
+	snprintf(vn, sizeof vn, "%s_LDFLAGS", prefix);
+	list_put(m, vn, &lflags);
+	snprintf(vn, sizeof vn, "%s_LIBRARIES", prefix);
+	list_put(m, vn, &lflags);
+	if (imported) {
+		char tn[256];
+		snprintf(tn, sizeof tn, "PkgConfig::%s", prefix);
+		Target *t = find_target(m, tn);
+		if (!t)
+			t = new_target(m, tn, TGT_IMPORTED);
+		for (size_t i = 0; i < incs.n; i++)
+			strs_push(&t->incs, incs.v[i]);
+		for (size_t i = 0; i < defs.n; i++)
+			strs_push(&t->defs, defs.v[i]);
+		for (size_t i = 0; i < copts.n; i++)
+			strs_push(&t->copts, copts.v[i]);
+		for (size_t i = 0; i < lflags.n; i++)
+			strs_push(&t->libs, lflags.v[i]);
+	}
+	free(cf_out);
+	free(lb_out);
+	strs_free(&cflags);
+	strs_free(&lflags);
+	strs_free(&incs);
+	strs_free(&defs);
+	strs_free(&copts);
 	return ST_OK;
 }
 
@@ -3750,6 +3878,7 @@ static const struct {
 	{"cmake_parse_arguments", cm_cmake_parse_arguments},
 	{"configure_file", cm_configure_file},
 	{"find_package", cm_find_package},
+	{"pkg_check_modules", cm_pkg_check_modules},
 	{"separate_arguments", cm_separate_arguments},
 	{"add_custom_command", cm_add_custom_command},
 	{"add_custom_target", cm_add_custom_target},

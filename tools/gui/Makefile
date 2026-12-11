@@ -20,6 +20,7 @@ DOSSRCS = $(SRCS) vga.c spawn.c
 DJGPP = i586-pc-msdosdjgpp-gcc
 FONTDIR = /usr/local/share/fonts/misc
 PKG_CONFIG = pkg-config
+RSVG = rsvg-convert
 DUMBOBJS = dumb.o sdlfe.o $(CORE) draw.o metro.o ftext.o icons.o
 XMBOBJS = xmb.o sdlfe.o $(CORE) draw.o metro.o ftext.o icons.o
 
@@ -75,8 +76,19 @@ dumb.o: dumb.c port.h front.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.
 	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags sdl3` -c dumb.c
 metro.o: metro.c port.h metro.h draw.h
 	$(CC) $(CFLAGS) -c metro.c
-sdlfe.o: sdlfe.c port.h sdlfe.h front.h cmk.h draw.h mopts.h mach.h proc.h
-	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags sdl3` -c sdlfe.c
+xspe_icon.h: ../../dist/mascot.svg
+	@if command -v $(RSVG) >/dev/null 2>&1; then \
+		$(RSVG) -w 256 -h 256 ../../dist/mascot.svg | \
+		od -An -tx1 -v | \
+		awk 'BEGIN { print "/* dist/mascot.svg drawn at 256x256 as PNG */"; print "static const unsigned char xspe_icon_png[] = {" } \
+		     { for (i = 1; i <= NF; i++) printf "0x%s,", $$i; print "" } \
+		     END { print "};" }' > xspe_icon.h.tmp && mv xspe_icon.h.tmp xspe_icon.h; \
+	else \
+		rm -f xspe_icon.h; \
+	fi
+
+sdlfe.o: sdlfe.c port.h sdlfe.h front.h cmk.h draw.h mopts.h mach.h proc.h xspe_icon.h
+	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags sdl3` `test -f xspe_icon.h && echo -DGUI_HAVE_ICON` -c sdlfe.c
 ftext.o: ftext.c port.h ftext.h metro.h draw.h
 	$(CC) $(CFLAGS) `$(PKG_CONFIG) --cflags freetype2` \
 		`$(PKG_CONFIG) --exists fontconfig && echo -DHAVE_FC && $(PKG_CONFIG) --cflags fontconfig` -c ftext.c
@@ -131,5 +143,5 @@ check: gui
 	done; echo 'options: the same as cmake -LH for nx, ps3 and n64'
 
 clean:
-	rm -f gui gui.exe dumb xmb fontgen $(OBJS) $(DUMBOBJS) xmb.o
+	rm -f gui gui.exe dumb xmb fontgen xspe_icon.h $(OBJS) $(DUMBOBJS) xmb.o
 	rm -rf w64

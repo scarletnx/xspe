@@ -21,6 +21,8 @@ typedef struct {
 /* the canvas for the next picture, and the window's surface (NULL: none) -> 1 when its size changed */
 int sv_begin(SdlView *v, SDL_Surface **sp);
 void sv_present(SdlView *v, SDL_Surface *s);
+/* set the window's icon from dist/mascot.svg when built with GUI_HAVE_ICON */
+void sv_set_icon(SDL_Window *win);
 
 /* the file dialogs answer on their own thread, maybe: the answer waits for the loop, which gets the event
    sv_pick_event() and calls sv_pick_take */

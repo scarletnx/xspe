@@ -9,3 +9,4 @@ tools/gui/dumb
 tools/gui/xmb
 tools/gui/w64/
 tools/gui/fontgen
+tools/gui/xspe_icon.h

@@ -433,7 +433,7 @@ static Node *target_node(Graph *g, Target *t)
 			dep_add(pre, rule_node(g, r), 0);
 	}
 	/* the libraries' objects and options */
-	Strs libs = {0};
+	Strs libs = {0}, imp_defs = {0}, imp_incs = {0}, imp_copts = {0};
 	for (size_t i = 0; i < t->libs.n; i++) {
 		const char *l = t->libs.v[i];
 		Target *lt = cmk_target(g->m, l);
@@ -442,6 +442,15 @@ static Node *target_node(Graph *g, Target *t)
 			dep_add(n, ln, 0);
 			for (size_t k = 0; k < ln->objs.n; k++)
 				strs_push(&n->objs, ln->objs.v[k]);
+			for (size_t k = 0; k < lt->libs.n; k++)
+				strs_push(&libs, lt->libs.v[k]);
+		} else if (lt && lt->kind == TGT_IMPORTED) {
+			for (size_t k = 0; k < lt->defs.n; k++)
+				strs_push(&imp_defs, lt->defs.v[k]);
+			for (size_t k = 0; k < lt->incs.n; k++)
+				strs_push(&imp_incs, lt->incs.v[k]);
+			for (size_t k = 0; k < lt->copts.n; k++)
+				strs_push(&imp_copts, lt->copts.v[k]);
 			for (size_t k = 0; k < lt->libs.n; k++)
 				strs_push(&libs, lt->libs.v[k]);
 		} else if (!strcmp(l, "Threads::Threads"))
@@ -484,6 +493,11 @@ static Node *target_node(Graph *g, Target *t)
 			strs_push(&a, d);
 			free(d);
 		}
+		for (size_t k = 0; k < imp_defs.n; k++) {
+			char *d = cat("-D", imp_defs.v[k], NULL);
+			strs_push(&a, d);
+			free(d);
+		}
 		for (size_t k = 0; k < t->incs.n; k++) {
 			Strs inc = {0};
 			genex(g, c, t->incs.v[k], &inc);
@@ -494,11 +508,18 @@ static Node *target_node(Graph *g, Target *t)
 			}
 			strs_free(&inc);
 		}
+		for (size_t k = 0; k < imp_incs.n; k++) {
+			char *d = cat("-I", imp_incs.v[k], NULL);
+			strs_push(&a, d);
+			free(d);
+		}
 		list_split(g->cflags_type, &a);
 		if (g->std)
 			strs_push(&a, g->std);
 		for (size_t k = 0; k < t->copts.n; k++)
 			strs_push(&a, t->copts.v[k]);
+		for (size_t k = 0; k < imp_copts.n; k++)
+			strs_push(&a, imp_copts.v[k]);
 		list_split(cmk_source_opts(g->m, s), &a);
 		strs_push(&a, "-MD");
 		strs_push(&a, "-MF");
@@ -511,6 +532,9 @@ static Node *target_node(Graph *g, Target *t)
 		dep_add(n, c, 0);
 		strs_push(&n->objs, c->out);
 	}
+	strs_free(&imp_defs);
+	strs_free(&imp_incs);
+	strs_free(&imp_copts);
 	strs_free(&srcs);
 	if (t->kind == TGT_EXE) {
 		n->out = target_file(g, t);
