@@ -460,7 +460,7 @@
              isa.sm53::shl-c isa.sm53::imul-c isa.sm53::imul-i isa.sm53::imul32i
              isa.sm53::imad-rc isa.sm53::imad-cr isa.sm53::imad-i isa.sm53::imad32i
              isa.sm53::iadd3-c isa.sm53::imnmx-c
-             isa.sm53::popc-c isa.sm53::popc-i isa.sm53::flo-i
+             isa.sm53::popc-c isa.sm53::popc-i isa.sm53::flo-r isa.sm53::flo-c isa.sm53::flo-i
              isa.sm53::lea-lc isa.sm53::lea-hr isa.sm53::lea-hc isa.sm53::shf-li isa.sm53::shf-ri
              isa.sm53::icmp-rc isa.sm53::i2i-i isa.sm53::cset
              isa.sm53::ffma32i isa.sm53::f2f-i isa.sm53::f2i-i isa.sm53::i2f-i
@@ -964,14 +964,22 @@
                       (setq h (isa.vk:vk-emit-shader-module ar (present:pr-device p) code (* 4 n)))
                       (isa.vk:vka-reset ar))))
               (when (= h 0) (setf (isel::mxspv-why x) 254))))))
-    ;; the bytes it read: the headers and each part to its last word
-    (let* ((wb (if (= (isel::mxspv-why x) 0) (+ 20 (* 2 (+ 1 (- (aref (isel::mxspv-part-last x) (- (isel::mxspv-parts x) 1))
-                                                          (aref (isel::mxspv-part-entry x) (- (isel::mxspv-parts x) 1))))))
-                   20))
-           (wa (if (or (= a 0) (/= (isel::mxspv-why x) 0)) 20 (+ 20 (* 2 (+ 1 (aref (isel::mxspv-part-last x) 0))))))
+    ;; the bytes it read: the headers and each part to its last word (or to fail-pc on translation failure so a
+    ;; different shader loaded at the same address with the same 20-word SPH header never hits a cached failure)
+    (let* ((why (isel::mxspv-why x))
+           (fpc (isel::mxspv-fail-pc x))
+           (last-p (if (> (isel::mxspv-parts x) 0) (- (isel::mxspv-parts x) 1) 0))
+           (last-e (aref (isel::mxspv-part-entry x) last-p))
+           (wb (cond ((= why 0)
+                      (+ 20 (* 2 (+ 1 (- (aref (isel::mxspv-part-last x) last-p) last-e)))))
+                     ((= why 255) 20)
+                     (t (+ 20 (* 2 (+ 1 (min (- half 1) (if (>= fpc last-e) (- fpc last-e) 15))))))))
+           (wa (cond ((or (= a 0) (= why 255)) 20)
+                     ((= why 0) (+ 20 (* 2 (+ 1 (aref (isel::mxspv-part-last x) 0)))))
+                     (t (+ 20 (* 2 (+ 1 (min (- half 1) (if (< fpc half) fpc 15))))))))
            (hash (mx-vk-hash b wb a wa))
            (lo (if (= a 0) b (min a b))) (hi (if (= a 0) (+ b (* 4 wb)) (max (+ a (* 4 wa)) (+ b (* 4 wb))))))
-      (declare (type (unsigned-byte 32) wb wa) (type (unsigned-byte 64) hash lo hi))
+      (declare (type (unsigned-byte 32) why fpc last-p last-e wb wa) (type (unsigned-byte 64) hash lo hi))
       (let ((i (present::progs-store b a stage key hash lo (- hi lo) h (if (= h 0) 0 (isel::mxspv-bank-mask x))
                                      (logior wb (ash wa 32)))))
         (declare (type (unsigned-byte 32) i))
