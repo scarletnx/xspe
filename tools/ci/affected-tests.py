@@ -238,8 +238,29 @@ class Reads:
         an error: what it added or removed, or None"""
         path = os.path.join(self.build, 'CMakeFiles', 'VerifyGlobs.cmake')
         text = open(path, encoding='utf-8', errors='replace').read() if os.path.isfile(path) else ''
-        check, n = re.subn(r'file\(TOUCH_NOCREATE "[^"]*"\)', 'message(FATAL_ERROR "affected-tests: a glob changed")',
-                           text)
+        # CMake <3.31 prints only "-- GLOB mismatch!" without listing the added/removed paths;
+        # compute the diff from NEW_GLOB / OLD_GLOB before stopping when the script does not print it.
+        if 'NEW_ONLY' in text:
+            repl = 'message(FATAL_ERROR "affected-tests: a glob changed")'
+        else:
+            repl = (
+                'set(_at_new ${NEW_GLOB})\n'
+                '  set(_at_old ${OLD_GLOB})\n'
+                '  if(_at_new AND OLD_GLOB)\n'
+                '    list(REMOVE_ITEM _at_new ${OLD_GLOB})\n'
+                '  endif()\n'
+                '  if(_at_old AND NEW_GLOB)\n'
+                '    list(REMOVE_ITEM _at_old ${NEW_GLOB})\n'
+                '  endif()\n'
+                '  foreach(_f IN LISTS _at_new)\n'
+                '    message("  +${_f}")\n'
+                '  endforeach()\n'
+                '  foreach(_f IN LISTS _at_old)\n'
+                '    message("  -${_f}")\n'
+                '  endforeach()\n'
+                '  message(FATAL_ERROR "affected-tests: a glob changed")'
+            )
+        check, n = re.subn(r'file\(TOUCH_NOCREATE "[^"]*"\)', repl, text)
         if not n:
             return ('ninja re-checks its globs on every run, and %s has no touch of its stamp this script can turn '
                     'into an answer' % path)
