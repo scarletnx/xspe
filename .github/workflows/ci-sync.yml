@@ -12,7 +12,7 @@
 #   table kept in sync with committed data
 # - tools/ci/todo-sync.py --check-links --report --strict-links: writes the todo/issue drift report to the step
 #   summary and hard-fails ONLY on broken local links so unrelated PRs are never blocked when a new issue is opened
-#   or someone has not run todo-sync.py yet (automated syncing lives in .github/workflows/todo-autosync.yml).
+#   or someone has not run todo-sync.py yet.
 #
 # Heavy CMake/ctil/ctest runners (live suite-set.py and affected-tests.py over full build trees, >10 min) are
 # intentionally excluded from this workflow to keep CI fast; their unit tests run here instead.
