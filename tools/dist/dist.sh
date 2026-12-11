@@ -254,7 +254,7 @@ else
 	build_dep sdl3 -DSDL_SHARED=$sdl_shared -DSDL_STATIC=$sdl_static -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF \
 		-DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF
 	build_dep freetype -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON \
-		-DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
+		-DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HVF=ON
 	# only the pinned builds: not the machine's own .pc files (and so no fontconfig: ftext.c's list of paths)
 	PKG_CONFIG_LIBDIR=$deps/lib/pkgconfig
 	export PKG_CONFIG_LIBDIR
