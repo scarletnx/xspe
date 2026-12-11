@@ -265,6 +265,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_ccline
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ccline -P ${cc_t}/ccline.cmake)
+    add_test(NAME xcc_warn
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_warn -P ${cc_t}/warn.cmake)
     # the link (tools/xcc/README.md, "The link"): a program and xcc's C library to the image cbcaot --exec takes,
     # with cbcstub.sh for that cbcaot (L1 is not there yet)
     if(NOT WIN32)

@@ -39,13 +39,7 @@ Harness in `~/.cache/ctildod` on fbsd-srv: `runkit.sh` (the kit step with any ct
 
 [tools/xcc/README.md](../../tools/xcc/README.md), "The cc command line".
 
-1. **No warnings.** xcc gives errors only. `-Wall` and `-Wextra` are taken and give no warning (the maintainer's
-   choice, 2026-12-11), so a build of xspe with xcc shows none of what gcc or clang would say. To do: the
-   warnings that the tree's own C needs most (unused objects, a conversion that loses bits, a missing return), each
-   from the tree and the type checker of `parse.c`, and each named as gcc names it, so that `-Wno-NAME` turns it
-   off.
-
-See also [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https://github.com/scarletnx/xspe/issues/967) for self-hosting `ctil` with `xcc`.
+See [#214](https://github.com/scarletnx/xspe/issues/214) and [#967](https://github.com/scarletnx/xspe/issues/967) for self-hosting `ctil` with `xcc`.
 
 ## Open GitHub issues
 

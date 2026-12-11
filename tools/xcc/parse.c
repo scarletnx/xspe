@@ -641,6 +641,9 @@ static struct {
 				 * declaration: its S.ctor value */
 	uint8_t inl;		/* always_inline and noinline in the
 				 * declaration: their S.inl bits */
+	uint8_t attr;		/* unused, noreturn in the declaration:
+				 * their S.attr bits */
+	uint8_t pattr[64];	/* each parameter's S.attr bits */
 	uint32_t *lbuf;		/* list building */
 	uint32_t nlbuf, lbcap;
 } PS;
@@ -793,8 +796,11 @@ sym_new(uint32_t name, uint32_t ty, int kind)
 		S->ctor = xrealloc(S->ctor, S->cap * sizeof *S->ctor);
 		S->inl = xrealloc(S->inl, S->cap);
 		S->assigned = xrealloc(S->assigned, S->cap);
+		S->used = xrealloc(S->used, S->cap);
+		S->attr = xrealloc(S->attr, S->cap);
 		S->val = xrealloc(S->val, S->cap * sizeof *S->val);
 		S->decl = xrealloc(S->decl, S->cap * sizeof *S->decl);
+		S->ntok = xrealloc(S->ntok, S->cap * sizeof *S->ntok);
 	}
 	i = S->n++;
 	S->name[i] = name;
@@ -804,11 +810,14 @@ sym_new(uint32_t name, uint32_t ty, int kind)
 	S->stclass[i] = 0;
 	S->addr_taken[i] = 0;
 	S->assigned[i] = 0;
+	S->used[i] = 0;
+	S->attr[i] = 0;
 	S->tls[i] = 0;
 	S->ctor[i] = 0;
 	S->inl[i] = 0;
 	S->val[i] = 0;
 	S->decl[i] = 0;
+	S->ntok[i] = 0;
 	return i;
 }
 
@@ -954,6 +963,11 @@ attribute(uint32_t i, int c23)
 		PS.inl |= CS_INL_ALWAYS;
 	if (!strcmp(name, "noinline"))
 		PS.inl |= CS_INL_NEVER;
+	if (!strcmp(name, "unused") || !strcmp(name, "maybe_unused") ||
+	    !strcmp(name, "used"))
+		PS.attr |= CS_ATTR_UNUSED;
+	if (!strcmp(name, "noreturn") || !strcmp(name, "_Noreturn"))
+		PS.attr |= CS_ATTR_NORETURN;
 	for (k = 0; attr_kept[k]; k++)
 		if (!strcmp(name, attr_kept[k]))
 			return;
@@ -1139,6 +1153,46 @@ static uint32_t assign_expr(void);
 static uint32_t cast_expr(void);
 static uint32_t type_name(void);
 static uint32_t initializer(uint32_t ty);
+
+/* mark identifiers referenced inside unevaluated sizeof/typeof expressions */
+static void
+mark_uneval(uint32_t n)
+{
+	uint32_t k;
+
+	if (!n)
+		return;
+	switch (A_.kind[n]) {
+	case CA_ID:
+		U->S.used[A_.iv[n]] = 1;
+		return;
+	case CA_CALL:
+		mark_uneval(A_.a[n]);
+		for (k = 0; k < A_.c[n]; k++)
+			mark_uneval(A_.lst[A_.b[n] + k]);
+		return;
+	case CA_INIT:
+		for (k = 0; k < A_.b[n]; k++)
+			mark_uneval(A_.lst[A_.a[n] + k]);
+		return;
+	case CA_INDEX: case CA_BIN: case CA_LAND: case CA_LOR:
+	case CA_ASSIGN: case CA_COMMA:
+		mark_uneval(A_.a[n]);
+		mark_uneval(A_.b[n]);
+		return;
+	case CA_COND:
+		mark_uneval(A_.a[n]);
+		mark_uneval(A_.b[n]);
+		mark_uneval(A_.c[n]);
+		return;
+	case CA_MEMBER: case CA_ARROW: case CA_POSTINC: case CA_POSTDEC:
+	case CA_PREINC: case CA_PREDEC: case CA_ADDR: case CA_DEREF:
+	case CA_PLUS: case CA_NEG: case CA_BNOT: case CA_LNOT:
+	case CA_CAST: case CA_COMPOUND:
+		mark_uneval(A_.a[n]);
+		return;
+	}
+}
 
 static int
 is_lvalue(uint32_t n)
@@ -1712,6 +1766,7 @@ unary(void)
 			expect(")");
 		} else {
 			a = unary();
+			mark_uneval(a);
 			ty = A_.ty[a];
 		}
 		if (!CT.complete[ty] && CT.kind[ty] != CT_ARRAY)
@@ -1953,6 +2008,7 @@ struct dspec {
 	int stc;	/* 't' typedef, 's' static, 'e' extern */
 	int tls;	/* _Thread_local, thread_local, __thread */
 	int inl;
+	int noreturn;	/* _Noreturn */
 	int cexpr;	/* constexpr */
 	uint32_t align;	/* alignas: 0 none */
 };
@@ -2004,7 +2060,7 @@ decl_spec(struct dspec *d)
 			any = 1;
 			continue;
 		}
-		if (accept("_Noreturn")) { any = 1; continue; }
+		if (accept("_Noreturn")) { d->noreturn = 1; any = 1; continue; }
 		if (accept("const")) { q |= CQ_CONST; any = 1; continue; }
 		if (accept("volatile")) { q |= CQ_VOLATILE; any = 1; continue; }
 		if (accept("restrict") || accept("__restrict") ||
@@ -2201,7 +2257,13 @@ typeof_spec(int unqual)
 	uint32_t t;
 
 	expect("(");
-	t = starts_type(PS.i) ? type_name() : A_.ty[expr()];
+	if (starts_type(PS.i)) {
+		t = type_name();
+	} else {
+		uint32_t e = expr();
+		mark_uneval(e);
+		t = A_.ty[e];
+	}
 	expect(")");
 	return unqual ? ct_unqual(t) : t;
 }
@@ -2467,6 +2529,7 @@ static uint32_t
 param_list(uint32_t ret, uint32_t *params, uint32_t *nparams)
 {
 	uint32_t pt[64], pn[64], np = 0, k, t;
+	uint8_t saved_attr = PS.attr;
 	int variadic = 0;
 
 	if (is(")")) {
@@ -2495,12 +2558,14 @@ param_list(uint32_t ret, uint32_t *params, uint32_t *nparams)
 			variadic = 1;
 			break;
 		}
+		PS.attr = 0;
 		skip_attribute();
 		if (!starts_type(PS.i))
 			perr("expected a parameter type (K&R definitions are not "
 			    "supported)");
 		decl_spec(&d);
 		ty = declarator(d.ty, &name, &nt, NULL, NULL);
+		skip_attribute();
 		/* adjust: arrays and functions become pointers */
 		if (CT.kind[ty] == CT_ARRAY)
 			ty = ct_qual(ct_ptr(CT.base[ty]), CT.qual[ty]);
@@ -2510,12 +2575,15 @@ param_list(uint32_t ret, uint32_t *params, uint32_t *nparams)
 			perr("too many parameters");
 		pt[np] = ty;
 		pn[np] = name;
-		if (params)
+		if (params) {
 			params[np] = nt;
+			PS.pattr[np] = PS.attr;
+		}
 		np++;
 		if (!accept(","))
 			break;
 	}
+	PS.attr = saved_attr;
 	expect(")");
 	t = ct_new(CT_FUNC);
 	CT.base[t] = ret;
@@ -2754,12 +2822,15 @@ declaration(int top)
 {
 	uint32_t t0 = PS.i, mk = lmark(), cnt, n;
 	struct dspec d;
+	uint8_t spec_attr;
 
 	if (static_assert_decl())
 		return node(CA_EMPTY, t0);
 	PS.ctor = 0;
 	PS.inl = 0;
+	PS.attr = 0;
 	decl_spec(&d);
+	spec_attr = PS.attr;
 	if (accept(";")) {
 		n = node(CA_EMPTY, t0);
 		return n;
@@ -2767,6 +2838,7 @@ declaration(int top)
 	do {
 		uint32_t name = 0, nt = 0, ty, s, dn, pt[64], np = 0, prev;
 		uint32_t dt0 = PS.i;
+		PS.attr = spec_attr;
 		ty = declarator(d.ty, &name, &nt, pt, &np);
 		skip_attribute();
 		if (name == 0)
@@ -2791,6 +2863,9 @@ declaration(int top)
 			}
 			U->S.stclass[s] = linkage(s == prev, U->S.stclass[s], d.stc);
 			U->S.inl[s] |= (uint8_t)(PS.inl | (d.inl ? CS_INL_KEYWORD : 0));
+			U->S.attr[s] |= (uint8_t)(PS.attr | (d.noreturn ? CS_ATTR_NORETURN : 0));
+			if (nt)
+				U->S.ntok[s] = nt;
 			if (PS.ctor) {
 				if (CT.nf[ty] != 0 || CT.variadic[ty])
 					perr("the constructor %s takes arguments", sym_str(name));
@@ -2806,6 +2881,10 @@ declaration(int top)
 				for (k = 0; k < CT.nf[ty]; k++) {
 					uint32_t ps = sym_new(CT.fname[CT.fst[ty] + k],
 					    CT.fty[CT.fst[ty] + k], CS_PARAM);
+					if (k < np) {
+						U->S.ntok[ps] = pt[k];
+						U->S.attr[ps] = PS.pattr[k];
+					}
 					if (CT.fname[CT.fst[ty] + k])
 						sc_bind(CT.fname[CT.fst[ty] + k], ps, 0);
 					lpush(ps);
@@ -2847,6 +2926,9 @@ declaration(int top)
 			sc_bind(name, s, 0);
 		}
 		U->S.stclass[s] = linkage(s == prev, U->S.stclass[s], d.stc);
+		U->S.attr[s] |= PS.attr;
+		if (nt)
+			U->S.ntok[s] = nt;
 		if (s == prev && U->S.tls[s] != d.tls)
 			perr("%s is declared thread-local and not", sym_str(name));
 		U->S.tls[s] = (uint8_t)d.tls;
@@ -3085,6 +3167,719 @@ stmt(void)
 	return n;
 }
 
+/* ---- warnings (parse.c, main.c) ---- */
+
+struct cc_warn cc_warn = {CW_DEFAULT, 0, 0, 0, 0};
+
+struct warn_ctx {
+	struct cf_unit *u;
+	uint8_t *read;
+	uint8_t *set;
+	uint32_t cur_fn;
+};
+
+static void
+warn_at(struct cf_unit *u, uint32_t tok, uint32_t bit, const char *wname,
+    const char *fmt, ...)
+{
+	va_list ap;
+	char m[320];
+	int is_err;
+
+	if (cc_warn.inhibit || !(cc_warn.on & bit))
+		return;
+	if (u->tk.n == 0)
+		return;
+	if (tok >= u->tk.n)
+		tok = u->tk.n - 1;
+	if (u->tk.fl[tok] & CTF_BUILTIN)
+		return;
+	is_err = (cc_warn.werror && !(cc_warn.noerr & bit)) ||
+	    (cc_warn.err & bit);
+	va_start(ap, fmt);
+	vsnprintf(m, sizeof m, fmt, ap);
+	va_end(ap);
+	sb_printf(&u->warn, "%s:%u:%u: %s: %s [-W%s%s]\n",
+	    u->fname[u->tk.file[tok]] ? u->fname[u->tk.file[tok]] : "?",
+	    u->tk.line[tok], u->tk.col[tok],
+	    is_err ? "error" : "warning", m,
+	    is_err ? "error=" : "", wname);
+	if (is_err)
+		u->warn_err = 1;
+}
+
+static int
+u64_bits(uint64_t v)
+{
+	int b = 0;
+
+	while (v) {
+		b++;
+		v >>= 1;
+	}
+	return b;
+}
+
+static int
+int_exact_in_float(uint64_t mag, int sig_bits)
+{
+	if (mag == 0)
+		return 1;
+	while ((mag & 1u) == 0)
+		mag >>= 1;
+	return sig_bits >= 64 || mag < (1ULL << sig_bits);
+}
+
+/* upper bound on unsigned value bits of expression e, or -1 if signed/unknown */
+static int
+expr_ubits(uint32_t e)
+{
+	uint32_t t;
+	int64_t c;
+
+	if (!e)
+		return -1;
+	switch (A_.kind[e]) {
+	case CA_LNOT:
+	case CA_LAND:
+	case CA_LOR:
+		return 1;
+	case CA_BIN: {
+		int op = (int)A_.iv[e];
+		if (op == '<' || op == '>' || op == CO_LE || op == CO_GE ||
+		    op == CO_EQ || op == CO_NE)
+			return 1;
+		if (op == '&') {
+			if (const_int(A_.b[e], &c) && c >= 0)
+				return u64_bits((uint64_t)c);
+			if (const_int(A_.a[e], &c) && c >= 0)
+				return u64_bits((uint64_t)c);
+		}
+		if (op == CO_SHR) {
+			uint32_t lt = rty(A_.a[e]);
+			if (ct_is_int(lt) && !ct_is_signed(lt) &&
+			    const_int(A_.b[e], &c) && c >= 0 && c < ct_width(lt))
+				return ct_width(lt) - (int)c;
+		}
+		if (op == '%') {
+			uint32_t lt = rty(A_.a[e]);
+			if (ct_is_int(lt) && !ct_is_signed(lt) &&
+			    const_int(A_.b[e], &c) && c > 0)
+				return u64_bits((uint64_t)(c - 1));
+		}
+		break;
+	}
+	case CA_CAST:
+		if (A_.iv[e] == 1)
+			break;	/* implicit cast: fall through to type check */
+		break;
+	}
+	t = rty(e);
+	if (ct_is_int(t) && !ct_is_signed(t))
+		return ct_width(t);
+	return -1;
+}
+
+static void
+check_conv(struct cf_unit *u, uint32_t dst, uint32_t e, uint32_t tok)
+{
+	uint32_t src;
+	struct sbuf sd = {0}, ss = {0};
+
+	if (cc_warn.inhibit || !(cc_warn.on & (CW_CONVERSION | CW_OVERFLOW)))
+		return;
+	dst = ct_unqual(dst);
+	src = rty(e);
+	if (dst == src || !ct_is_arith(dst) || !ct_is_arith(src))
+		return;
+	if (CT.kind[dst] == CT_BOOL || CT.kind[dst] == CT_COMPLEX ||
+	    CT.kind[src] == CT_COMPLEX)
+		return;
+	if (ct_is_int(dst) && ct_is_int(src)) {
+		int dw = ct_width(dst), sw = ct_width(src);
+		int ds = ct_is_signed(dst), is_s = ct_is_signed(src);
+		int64_t cv;
+
+		if (const_int(e, &cv)) {
+			uint64_t maxu = dw >= 64 ? ~0ULL : (1ULL << dw) - 1;
+			int64_t maxs = dw >= 64 ? INT64_MAX : (int64_t)((1ULL << (dw - 1)) - 1);
+			int64_t mins = dw >= 64 ? INT64_MIN : -maxs - 1;
+			int ovf = 0, conv = 0;
+
+			if (is_s && ds) {
+				if (cv < mins || cv > maxs)
+					ovf = 1;
+			} else if (is_s && !ds) {
+				if (cv >= 0 && (uint64_t)cv > maxu)
+					ovf = 1;
+			} else if (!is_s && !ds) {
+				if ((uint64_t)cv > maxu)
+					ovf = 1;
+			} else {
+				/* unsigned constant to signed dst */
+				if ((uint64_t)cv > maxu)
+					ovf = 1;
+				else if (dw < sw && (uint64_t)cv > (uint64_t)maxs)
+					conv = 1;
+			}
+			if (ovf && (cc_warn.on & CW_OVERFLOW)) {
+				int64_t nv = int_norm(ct_scalar(dst), cv);
+				ct_str(&ss, src, "");
+				ct_str(&sd, dst, "");
+				if (is_s)
+					warn_at(u, tok, CW_OVERFLOW, "overflow",
+					    "conversion from '%s' to '%s' changes value from '%lld' to '%lld'",
+					    sb_str(&ss), sb_str(&sd), (long long)cv, (long long)nv);
+				else
+					warn_at(u, tok, CW_OVERFLOW, "overflow",
+					    "conversion from '%s' to '%s' changes value from '%llu' to '%lld'",
+					    sb_str(&ss), sb_str(&sd), (unsigned long long)(uint64_t)cv, (long long)nv);
+				free(ss.p);
+				free(sd.p);
+			} else if (conv && (cc_warn.on & CW_CONVERSION)) {
+				ct_str(&ss, src, "");
+				ct_str(&sd, dst, "");
+				warn_at(u, tok, CW_CONVERSION, "conversion",
+				    "conversion from '%s' to '%s' changes value",
+				    sb_str(&ss), sb_str(&sd));
+				free(ss.p);
+				free(sd.p);
+			}
+			return;
+		}
+		if (cc_warn.on & CW_CONVERSION) {
+			int ub = expr_ubits(e);
+			if (ub >= 0 && (ds ? ub < dw : ub <= dw))
+				return;
+			if (dw < sw) {
+				ct_str(&ss, src, "");
+				ct_str(&sd, dst, "");
+				warn_at(u, tok, CW_CONVERSION, "conversion",
+				    "conversion from '%s' to '%s' may change value",
+				    sb_str(&ss), sb_str(&sd));
+				free(ss.p);
+				free(sd.p);
+			}
+		}
+		return;
+	}
+	if (!(cc_warn.on & CW_CONVERSION))
+		return;
+	if (ct_is_int(dst) && !ct_is_int(src)) {
+		if (A_.kind[e] == CA_FNUM) {
+			double v = A_.fv[e];
+			int dw = ct_width(dst), ds = ct_is_signed(dst);
+			if (v >= -9223372036854775808.0 && v < 9223372036854775808.0) {
+				int64_t iv = (int64_t)v;
+				if ((double)iv == v) {
+					uint64_t maxu = dw >= 64 ? ~0ULL : (1ULL << dw) - 1;
+					int64_t maxs = dw >= 64 ? INT64_MAX : (int64_t)((1ULL << (dw - 1)) - 1);
+					int64_t mins = dw >= 64 ? INT64_MIN : -maxs - 1;
+					if (ds ? (iv >= mins && iv <= maxs) : (iv >= 0 && (uint64_t)iv <= maxu))
+						return;
+				}
+			}
+		}
+		ct_str(&ss, src, "");
+		ct_str(&sd, dst, "");
+		warn_at(u, tok, CW_CONVERSION, "conversion",
+		    "conversion from '%s' to '%s' may change value",
+		    sb_str(&ss), sb_str(&sd));
+		free(ss.p);
+		free(sd.p);
+		return;
+	}
+	if (!ct_is_int(dst) && !ct_is_int(src)) {
+		int kd = CT.kind[dst], ks = CT.kind[src];
+		if ((ks == CT_DOUBLE && kd == CT_FLOAT) ||
+		    (ks == CT_LDOUBLE && kd != CT_LDOUBLE)) {
+			if (A_.kind[e] == CA_FNUM && kd == CT_FLOAT) {
+				double v = A_.fv[e];
+				if (v != v || (double)(float)v == v)
+					return;
+			}
+			ct_str(&ss, src, "");
+			ct_str(&sd, dst, "");
+			warn_at(u, tok, CW_CONVERSION, "conversion",
+			    "conversion from '%s' to '%s' may alter value",
+			    sb_str(&ss), sb_str(&sd));
+			free(ss.p);
+			free(sd.p);
+		}
+		return;
+	}
+	/* integer to floating point */
+	{
+		int sig = CT.kind[dst] == CT_FLOAT ? 24 : CT.kind[dst] == CT_DOUBLE ? 53 : 64;
+		int64_t cv;
+
+		if (const_int(e, &cv)) {
+			uint64_t mag = ct_is_signed(src) ?
+			    (cv < 0 ? (uint64_t)(0 - (uint64_t)cv) : (uint64_t)cv) :
+			    (uint64_t)cv;
+			if (int_exact_in_float(mag, sig))
+				return;
+		} else {
+			int ub = expr_ubits(e);
+			if ((ub >= 0 && ub <= sig) || ct_width(src) <= sig)
+				return;
+		}
+		ct_str(&ss, src, "");
+		ct_str(&sd, dst, "");
+		warn_at(u, tok, CW_CONVERSION, "conversion",
+		    "conversion from '%s' to '%s' may change value",
+		    sb_str(&ss), sb_str(&sd));
+		free(ss.p);
+		free(sd.p);
+	}
+}
+
+static int
+is_noreturn_name(const char *s)
+{
+	return !strcmp(s, "abort") || !strcmp(s, "exit") || !strcmp(s, "_Exit") ||
+	    !strcmp(s, "_exit") || !strcmp(s, "quick_exit") || !strcmp(s, "longjmp") ||
+	    !strcmp(s, "__builtin_unreachable") || !strcmp(s, "__builtin_trap");
+}
+
+static int
+is_noreturn_expr(struct cf_unit *u, uint32_t e)
+{
+	if (!e)
+		return 0;
+	if (A_.kind[e] == CA_CALL) {
+		uint32_t cal = A_.a[e];
+		if (A_.kind[cal] == CA_ID) {
+			uint32_t cs = (uint32_t)A_.iv[cal];
+			if ((u->S.attr[cs] & CS_ATTR_NORETURN) ||
+			    is_noreturn_name(sym_str(u->S.name[cs])))
+				return 1;
+		}
+		return 0;
+	}
+	if (A_.kind[e] == CA_COMMA)
+		return is_noreturn_expr(u, A_.a[e]) || is_noreturn_expr(u, A_.b[e]);
+	if (A_.kind[e] == CA_COND)
+		return is_noreturn_expr(u, A_.a[e]) ||
+		    (is_noreturn_expr(u, A_.b[e]) && is_noreturn_expr(u, A_.c[e]));
+	return 0;
+}
+
+/* 1 if statement n contains a break escaping the immediately enclosing loop/switch */
+static int
+stmt_has_break(uint32_t n)
+{
+	uint32_t k;
+
+	if (!n)
+		return 0;
+	switch (A_.kind[n]) {
+	case CA_BREAK:
+		return 1;
+	case CA_WHILE:
+	case CA_DO:
+	case CA_FOR:
+	case CA_SWITCH:
+		return 0;
+	case CA_BLOCK:
+		for (k = 0; k < A_.b[n]; k++)
+			if (stmt_has_break(A_.lst[A_.a[n] + k]))
+				return 1;
+		return 0;
+	case CA_IF:
+		return stmt_has_break(A_.b[n]) || stmt_has_break(A_.c[n]);
+	case CA_LABEL:
+	case CA_CASE:
+	case CA_DEFAULT:
+		return stmt_has_break(A_.a[n]);
+	}
+	return 0;
+}
+
+/* 1 if statement n contains a default: belonging to the enclosing switch */
+static int
+stmt_has_default(uint32_t n)
+{
+	uint32_t k;
+
+	if (!n)
+		return 0;
+	switch (A_.kind[n]) {
+	case CA_DEFAULT:
+		return 1;
+	case CA_SWITCH:
+		return 0;
+	case CA_BLOCK:
+		for (k = 0; k < A_.b[n]; k++)
+			if (stmt_has_default(A_.lst[A_.a[n] + k]))
+				return 1;
+		return 0;
+	case CA_IF:
+		return stmt_has_default(A_.b[n]) || stmt_has_default(A_.c[n]);
+	case CA_WHILE:
+		return stmt_has_default(A_.b[n]);
+	case CA_DO:
+		return stmt_has_default(A_.a[n]);
+	case CA_FOR:
+		return stmt_has_default(A_.d[n]);
+	case CA_LABEL:
+	case CA_CASE:
+		return stmt_has_default(A_.a[n]);
+	}
+	return 0;
+}
+
+/* 1 if statement n contains any goto/switch label that control can enter */
+static int
+stmt_has_label(uint32_t n, int in_switch)
+{
+	uint32_t k;
+
+	if (!n)
+		return 0;
+	switch (A_.kind[n]) {
+	case CA_LABEL:
+		return 1;
+	case CA_CASE:
+	case CA_DEFAULT:
+		return in_switch || stmt_has_label(A_.a[n], 0);
+	case CA_BLOCK:
+		for (k = 0; k < A_.b[n]; k++)
+			if (stmt_has_label(A_.lst[A_.a[n] + k], in_switch))
+				return 1;
+		return 0;
+	case CA_IF:
+		return stmt_has_label(A_.b[n], in_switch) ||
+		    stmt_has_label(A_.c[n], in_switch);
+	case CA_WHILE:
+		return stmt_has_label(A_.b[n], in_switch);
+	case CA_DO:
+		return stmt_has_label(A_.a[n], in_switch);
+	case CA_FOR:
+		return stmt_has_label(A_.d[n], in_switch);
+	case CA_SWITCH:
+		return stmt_has_label(A_.b[n], 0);
+	}
+	return 0;
+}
+
+/* 1 if statement n never falls through (returns, jumps, loops forever, noreturn) */
+static int
+stmt_returns(struct cf_unit *u, uint32_t n, int in_switch)
+{
+	uint32_t k;
+	int64_t cv;
+
+	if (!n)
+		return 0;
+	switch (A_.kind[n]) {
+	case CA_RETURN:
+	case CA_GOTO:
+		return 1;
+	case CA_EXPR:
+		return is_noreturn_expr(u, A_.a[n]);
+	case CA_LABEL:
+	case CA_CASE:
+	case CA_DEFAULT:
+		return stmt_returns(u, A_.a[n], in_switch);
+	case CA_BLOCK: {
+		int dead = 0;
+		for (k = 0; k < A_.b[n]; k++) {
+			uint32_t s = A_.lst[A_.a[n] + k];
+			if (dead && stmt_has_label(s, in_switch))
+				dead = 0;
+			if (!dead && stmt_returns(u, s, in_switch))
+				dead = 1;
+		}
+		return dead;
+	}
+	case CA_IF:
+		if (const_int(A_.a[n], &cv))
+			return cv ? stmt_returns(u, A_.b[n], in_switch) :
+			    (A_.c[n] ? stmt_returns(u, A_.c[n], in_switch) : 0);
+		return A_.c[n] != 0 && stmt_returns(u, A_.b[n], in_switch) &&
+		    stmt_returns(u, A_.c[n], in_switch);
+	case CA_WHILE:
+		return const_int(A_.a[n], &cv) && cv != 0 &&
+		    !stmt_has_break(A_.b[n]);
+	case CA_DO:
+		if (stmt_has_break(A_.a[n]))
+			return 0;
+		return stmt_returns(u, A_.a[n], in_switch) ||
+		    (const_int(A_.b[n], &cv) && cv != 0);
+	case CA_FOR:
+		return (A_.b[n] == 0 || (const_int(A_.b[n], &cv) && cv != 0)) &&
+		    !stmt_has_break(A_.d[n]);
+	case CA_SWITCH:
+		return stmt_has_default(A_.b[n]) && !stmt_has_break(A_.b[n]) &&
+		    stmt_returns(u, A_.b[n], 1);
+	}
+	return 0;
+}
+
+static void warn_expr(struct warn_ctx *W, uint32_t n, int discarded);
+
+static void
+warn_lval(struct warn_ctx *W, uint32_t n)
+{
+	if (!n)
+		return;
+	switch (A_.kind[n]) {
+	case CA_ID:
+		W->set[A_.iv[n]] = 1;
+		return;
+	case CA_MEMBER:
+		warn_lval(W, A_.a[n]);
+		return;
+	case CA_INDEX:
+		warn_expr(W, A_.b[n], 0);
+		if (CT.kind[A_.ty[A_.a[n]]] == CT_ARRAY)
+			warn_lval(W, A_.a[n]);
+		else
+			warn_expr(W, A_.a[n], 0);
+		return;
+	default:
+		warn_expr(W, n, 0);
+		return;
+	}
+}
+
+static void
+warn_expr(struct warn_ctx *W, uint32_t n, int discarded)
+{
+	uint32_t k;
+
+	if (!n)
+		return;
+	switch (A_.kind[n]) {
+	case CA_ID: {
+		uint32_t s = (uint32_t)A_.iv[n];
+		if (s != W->cur_fn)
+			W->read[s] = 1;
+		return;
+	}
+	case CA_CAST:
+		if (A_.iv[n] == 1)
+			check_conv(W->u, A_.ty[n], A_.a[n], A_.t0[n]);
+		warn_expr(W, A_.a[n], 0);
+		return;
+	case CA_ASSIGN: {
+		int op = (int)A_.iv[n];
+		uint32_t l = A_.a[n], r = A_.b[n];
+		if (op == '=') {
+			warn_lval(W, l);
+			check_conv(W->u, A_.ty[l], r, A_.t0[r]);
+			warn_expr(W, r, 0);
+		} else {
+			if (discarded && A_.kind[l] == CA_ID)
+				W->set[A_.iv[l]] = 1;
+			else
+				warn_expr(W, l, 0);
+			warn_expr(W, r, 0);
+			if (ct_is_arith(A_.ty[l]) && ct_is_arith(rty(r))) {
+				uint32_t lt = ct_unqual(A_.ty[l]);
+				uint32_t bt = (op == CO_SHL || op == CO_SHR) ?
+				    ct_promote(lt) : ct_usual(lt, rty(r));
+				if (bt != lt && CT.kind[lt] != CT_BOOL &&
+				    ct_is_int(lt) && ct_is_int(bt) &&
+				    ct_width(lt) < ct_width(bt) && op != '&') {
+					struct sbuf ss = {0}, sd = {0};
+					ct_str(&ss, bt, "");
+					ct_str(&sd, lt, "");
+					warn_at(W->u, A_.t0[n], CW_CONVERSION, "conversion",
+					    "conversion from '%s' to '%s' may change value",
+					    sb_str(&ss), sb_str(&sd));
+					free(ss.p);
+					free(sd.p);
+				} else if (bt != lt && CT.kind[lt] != CT_BOOL &&
+				    (!ct_is_int(bt) && (ct_is_int(lt) ||
+				    (CT.kind[bt] == CT_DOUBLE && CT.kind[lt] == CT_FLOAT)))) {
+					struct sbuf ss = {0}, sd = {0};
+					ct_str(&ss, bt, "");
+					ct_str(&sd, lt, "");
+					warn_at(W->u, A_.t0[n], CW_CONVERSION, "conversion",
+					    "conversion from '%s' to '%s' may change value",
+					    sb_str(&ss), sb_str(&sd));
+					free(ss.p);
+					free(sd.p);
+				}
+			}
+		}
+		return;
+	}
+	case CA_POSTINC: case CA_POSTDEC: case CA_PREINC: case CA_PREDEC:
+		if (discarded && A_.kind[A_.a[n]] == CA_ID)
+			W->set[A_.iv[A_.a[n]]] = 1;
+		else
+			warn_expr(W, A_.a[n], 0);
+		return;
+	case CA_CALL:
+		warn_expr(W, A_.a[n], 0);
+		for (k = 0; k < A_.c[n]; k++)
+			warn_expr(W, A_.lst[A_.b[n] + k], 0);
+		return;
+	case CA_INIT:
+		for (k = 0; k < A_.b[n]; k++)
+			warn_expr(W, A_.lst[A_.a[n] + k], 0);
+		return;
+	case CA_COMMA:
+		warn_expr(W, A_.a[n], 1);
+		warn_expr(W, A_.b[n], discarded);
+		return;
+	case CA_INDEX: case CA_BIN: case CA_LAND: case CA_LOR:
+		warn_expr(W, A_.a[n], 0);
+		warn_expr(W, A_.b[n], 0);
+		return;
+	case CA_COND:
+		warn_expr(W, A_.a[n], 0);
+		warn_expr(W, A_.b[n], discarded);
+		warn_expr(W, A_.c[n], discarded);
+		return;
+	case CA_MEMBER: case CA_ARROW: case CA_ADDR: case CA_DEREF:
+	case CA_PLUS: case CA_NEG: case CA_BNOT: case CA_LNOT:
+	case CA_COMPOUND:
+		warn_expr(W, A_.a[n], 0);
+		return;
+	}
+}
+
+static void
+warn_stmt(struct warn_ctx *W, uint32_t n)
+{
+	uint32_t k;
+
+	if (!n)
+		return;
+	switch (A_.kind[n]) {
+	case CA_BLOCK:
+		for (k = 0; k < A_.b[n]; k++)
+			warn_stmt(W, A_.lst[A_.a[n] + k]);
+		return;
+	case CA_DECL:
+		if (A_.a[n])
+			warn_expr(W, A_.a[n], 0);
+		return;
+	case CA_EXPR:
+		warn_expr(W, A_.a[n], 1);
+		return;
+	case CA_IF:
+		warn_expr(W, A_.a[n], 0);
+		warn_stmt(W, A_.b[n]);
+		warn_stmt(W, A_.c[n]);
+		return;
+	case CA_WHILE:
+		warn_expr(W, A_.a[n], 0);
+		warn_stmt(W, A_.b[n]);
+		return;
+	case CA_DO:
+		warn_stmt(W, A_.a[n]);
+		warn_expr(W, A_.b[n], 0);
+		return;
+	case CA_FOR:
+		warn_stmt(W, A_.a[n]);
+		warn_expr(W, A_.b[n], 0);
+		warn_expr(W, A_.c[n], 1);
+		warn_stmt(W, A_.d[n]);
+		return;
+	case CA_SWITCH:
+		warn_expr(W, A_.a[n], 0);
+		warn_stmt(W, A_.b[n]);
+		return;
+	case CA_LABEL:
+	case CA_CASE:
+	case CA_DEFAULT:
+		warn_stmt(W, A_.a[n]);
+		return;
+	case CA_RETURN: {
+		uint32_t rt = ct_unqual(CT.base[W->u->S.ty[W->cur_fn]]);
+		if (A_.a[n]) {
+			if (CT.kind[rt] == CT_VOID && CT.kind[rty(A_.a[n])] != CT_VOID)
+				warn_at(W->u, A_.t0[n], CW_RETURN_TYPE, "return-type",
+				    "'return' with a value, in function returning void");
+			warn_expr(W, A_.a[n], 0);
+		} else if (CT.kind[rt] != CT_VOID) {
+			warn_at(W->u, A_.t0[n], CW_RETURN_TYPE, "return-type",
+			    "'return' with no value, in function returning non-void");
+		}
+		return;
+	}
+	}
+}
+
+static void
+cf_check_warnings(struct cf_unit *u)
+{
+	struct warn_ctx W;
+	uint32_t i, cnt, s;
+
+	if (cc_warn.inhibit || cc_warn.on == 0)
+		return;
+	W.u = u;
+	W.read = xcalloc(u->S.n + 1, 1);
+	W.set = xcalloc(u->S.n + 1, 1);
+	W.cur_fn = 0;
+	cnt = u->A.d[0];
+	for (i = 0; i < cnt; i++) {
+		uint32_t n = u->A.lst[u->top + i];
+		if (u->A.kind[n] == CA_FUNC) {
+			uint32_t fn_s = (uint32_t)u->A.iv[n];
+			uint32_t rt = ct_unqual(CT.base[u->S.ty[fn_s]]);
+			W.cur_fn = fn_s;
+			warn_stmt(&W, u->A.a[n]);
+			if (CT.kind[rt] != CT_VOID &&
+			    !(u->S.attr[fn_s] & CS_ATTR_NORETURN) &&
+			    strcmp(sym_str(u->S.name[fn_s]), "main") != 0 &&
+			    !stmt_returns(u, u->A.a[n], 0))
+				warn_at(u, u->A.t1[n], CW_RETURN_TYPE, "return-type",
+				    "control reaches end of non-void function");
+			W.cur_fn = 0;
+		} else {
+			warn_stmt(&W, n);
+		}
+	}
+	for (s = 1; s < u->S.n; s++) {
+		uint32_t tok = u->S.ntok[s];
+		uint8_t k = u->S.kind[s], stc = u->S.stclass[s];
+
+		if (tok == 0 || (u->S.attr[s] & CS_ATTR_UNUSED) ||
+		    u->S.name[s] == 0)
+			continue;
+		if (CT.qual[u->S.ty[s]] & CQ_VOLATILE)
+			continue;
+		if (k == CS_PARAM) {
+			if (!W.read[s] && !W.set[s] && !u->S.used[s] &&
+			    !u->S.addr_taken[s])
+				warn_at(u, tok, CW_UNUSED_PARAM, "unused-parameter",
+				    "unused parameter '%s'", sym_str(u->S.name[s]));
+		} else if (k == CS_LOCAL || (k == CS_GLOBAL && stc == 's')) {
+			if (stc == 'e')
+				continue;
+			if (!W.read[s] && !u->S.used[s] && !u->S.addr_taken[s]) {
+				if (W.set[s])
+					warn_at(u, tok, CW_UNUSED_BUT_SET,
+					    "unused-but-set-variable",
+					    "variable '%s' set but not used",
+					    sym_str(u->S.name[s]));
+				else
+					warn_at(u, tok, CW_UNUSED_VAR,
+					    "unused-variable",
+					    "unused variable '%s'",
+					    sym_str(u->S.name[s]));
+			}
+		} else if (k == CS_FUNC && stc == 's') {
+			uint32_t d = u->S.decl[s];
+			if ((u->S.inl[s] & CS_INL_KEYWORD) || u->S.ctor[s] != 0 ||
+			    d == 0 || u->A.kind[d] != CA_FUNC)
+				continue;
+			if (!W.read[s] && !u->S.used[s] && !u->S.addr_taken[s])
+				warn_at(u, tok, CW_UNUSED_FUNC, "unused-function",
+				    "'%s' defined but not used", sym_str(u->S.name[s]));
+		}
+	}
+	free(W.read);
+	free(W.set);
+}
+
 int
 cf_const_int(struct cf_unit *u, uint32_t n, int64_t *v)
 {
@@ -3132,6 +3927,7 @@ cf_parse(struct cf_unit *u)
 	for (k = 0; k < (int)cnt; k++)
 		if (u->A.kind[u->A.lst[u->top + k]] == CA_FUNC)
 			u->fns[u->nfn++] = u->A.lst[u->top + k];
+	cf_check_warnings(u);
 	free(PS.sc_name);
 	free(PS.sc_sym);
 	free(PS.sc_tag);
@@ -3172,14 +3968,15 @@ cf_unit_free(struct cf_unit *u)
 	free(A->d); free(A->t0); free(A->t1); free(A->iv); free(A->fv);
 	free(A->lst);
 	free(S->name); free(S->ty); free(S->scope); free(S->kind);
-	free(S->stclass); free(S->addr_taken); free(S->assigned); free(S->val);
-	free(S->decl);
+	free(S->stclass); free(S->addr_taken); free(S->assigned); free(S->used);
+	free(S->attr); free(S->val); free(S->decl); free(S->ntok);
 	free(S->tls);
 	free(S->ctor);
 	free(S->inl);
 	free(u->fns);
 	free(u->includes.p);
 	free(u->err.p);
+	free(u->warn.p);
 	free(u->macros);
 	memset(u, 0, sizeof *u);
 }

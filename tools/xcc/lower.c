@@ -214,7 +214,7 @@ static struct {
 #define A_ (L.u->A)
 #define S_ (L.u->S)
 
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__xspe_cc__)
 __attribute__((noreturn))
 #endif
 static void

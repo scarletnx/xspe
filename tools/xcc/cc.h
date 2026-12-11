@@ -185,8 +185,9 @@ struct cf_syms {
 	uint32_t *name, *ty, *scope;
 	uint8_t *kind, *stclass;	/* stclass: 's' static, 'e' extern */
 	uint8_t *addr_taken, *assigned;
+	uint8_t *used, *attr;		/* used in unevaluated expr; CS_ATTR_* */
 	int64_t *val;			/* enum constants */
-	uint32_t *decl;			/* AST node */
+	uint32_t *decl, *ntok;		/* AST node; name token at declaration */
 	uint8_t *tls;			/* an object of thread storage duration */
 	uint32_t *ctor;			/* a constructor function: its priority
 					 * + 1, CS_CTOR_LAST without one; 0 not */
@@ -197,6 +198,31 @@ struct cf_syms {
 #define CS_INL_KEYWORD 1	/* declared inline */
 #define CS_INL_ALWAYS 2		/* __attribute__((always_inline)) */
 #define CS_INL_NEVER 4		/* __attribute__((noinline)) */
+#define CS_ATTR_UNUSED 1	/* unused, maybe_unused, used */
+#define CS_ATTR_NORETURN 2	/* _Noreturn, noreturn */
+
+/* ---- warnings (parse.c, main.c) ---- */
+enum {
+	CW_UNUSED_VAR = 1u << 0,	/* -Wunused-variable */
+	CW_UNUSED_PARAM = 1u << 1,	/* -Wunused-parameter */
+	CW_UNUSED_FUNC = 1u << 2,	/* -Wunused-function */
+	CW_UNUSED_BUT_SET = 1u << 3,	/* -Wunused-but-set-variable */
+	CW_CONVERSION = 1u << 4,	/* -Wconversion */
+	CW_OVERFLOW = 1u << 5,		/* -Woverflow */
+	CW_RETURN_TYPE = 1u << 6,	/* -Wreturn-type */
+	CW_DEFAULT = CW_RETURN_TYPE | CW_OVERFLOW,
+	CW_UNUSED = CW_UNUSED_VAR | CW_UNUSED_PARAM | CW_UNUSED_FUNC | CW_UNUSED_BUT_SET,
+	CW_ALL = CW_UNUSED_VAR | CW_UNUSED_FUNC | CW_UNUSED_BUT_SET | CW_RETURN_TYPE | CW_OVERFLOW,
+	CW_EXTRA = CW_UNUSED_PARAM
+};
+struct cc_warn {
+	uint32_t on;		/* enabled warning bits */
+	uint32_t err;		/* warnings promoted to errors (-Werror=NAME) */
+	uint32_t noerr;		/* warnings kept as warnings under -Werror (-Wno-error=NAME) */
+	int werror;		/* -Werror: every active warning is an error */
+	int inhibit;		/* -w: suppress all warnings */
+};
+extern struct cc_warn cc_warn;
 
 /* one translation unit */
 struct cf_unit {
@@ -215,6 +241,8 @@ struct cf_unit {
 	int c23;			/* the text uses C23: the host cc is asked
 					 * for it (cf_check.c) */
 	struct sbuf err;
+	struct sbuf warn;		/* warning lines from cf_parse */
+	int warn_err;			/* 1 if a warning was promoted to an error */
 	/* macro names defined anywhere (an emitted identifier must not
 	 * collide with one) */
 	uint32_t *macros;

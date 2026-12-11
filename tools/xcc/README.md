@@ -415,8 +415,8 @@ CMake also identifies the compiler before the build: it compiles
 The maintainer's answers, 2026-12-11: `cbcaot` writes the executable (no
 linker of many objects); xcc has its own C library, with no glibc and no
 system C library on any host; the flags that change nothing are taken;
-`-Wall` and `-Wextra` are taken and give no warnings (`docs/todo.md`,
-"xcc"); CMake knows xcc by a compiler module; the object of `-c` stays the
+`-Wall` and `-Wextra` are taken (warnings implemented in `parse.c`);
+CMake knows xcc by a compiler module; the object of `-c` stays the
 unit's C after the preprocessor.
 
 ### From a C file to a native object
@@ -563,7 +563,6 @@ and the link of each tool needs L1.
 
 | Name | What | Size, estimated |
 | --- | --- | --- |
-| C2 | warnings: `-Wall` and `-Wextra` are taken and give none (`docs/todo.md`, "xcc") | large |
 | C3 | the host system's macros (`__unix__`, `__linux__`, `__APPLE__`, `_WIN32`), which tests give by `-D` now | 30 lines |
 | C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
 | C6 | `-pthread`, `-include`, `-isystem`, `-M`, `-MP` | 100 lines |
@@ -606,10 +605,18 @@ and the link of each tool needs L1.
 - `-MD` (and `-MMD`: xcc's headers are built in) writes each file the unit
   read from the disk, its includes and `#embed`s, with gcc's names for the
   file and the target ([GCC16]).
+- Warnings from the tree and type checker (`parse.c`), named as gcc names
+  them: `-Wunused-variable`, `-Wunused-parameter`, `-Wunused-function`,
+  `-Wunused-but-set-variable`, `-Wconversion`, `-Woverflow` and
+  `-Wreturn-type` (default: `-Wreturn-type` and `-Woverflow`; `-Wall` adds
+  `-Wunused-variable`, `-Wunused-function` and `-Wunused-but-set-variable`;
+  `-Wextra` adds `-Wunused-parameter`; `-Wunused` enables all four unused
+  checks). `-Wno-NAME` turns a warning off (unknown `-Wno-NAME` is accepted
+  as a no-op), `-w` suppresses all warnings, `-Werror` / `-Werror=NAME`
+  promote warnings to errors, and `-Wno-error` / `-Wno-error=NAME` keep them
+  as warnings (`xcc_warn`).
 - Taken, because they change nothing that xcc makes: `-O`, `-O0` to `-O3`,
-  `-Os` (xcc has one level), `-w`, `-Werror`, `-Wno-...`, `-Wall` and
-  `-Wextra` (xcc gives no warnings) and `-ffp-contract=off` (xcc never
-  contracts).
+  `-Os` (xcc has one level) and `-ffp-contract=off` (xcc never contracts).
 - Refused by name, with the reason, each flag above that xcc cannot do yet:
   `-g`, `-march=`, `-mtune=`, `-m...`, `-f...`, `-pthread`, `-l`, `-L`,
   `-Wl,`, `-S`, `-include`, the other `-W...` ... (`cc_refused` in

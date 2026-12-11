@@ -403,9 +403,10 @@ static const struct {
 	{"-Wl,", 1, "an option of the linker: xspe has no linker yet"},
 	{"-Wa,", 1, "an option of the assembler: xspe has no assembler yet"},
 	{"-Wp,", 1, "an option of the preprocessor by this path: not there yet (-D, -U and -I are)"},
-	{"-Werror=", 1, "a warning as an error: xcc gives no warnings yet, only errors"},
-	{"-W", 1, "warnings: xcc gives no warnings yet, only errors (-w and -Wno-... are taken)"},
-	{"-pedantic", 1, "warnings: xcc gives no warnings yet, only errors"},
+	{"-Werror=", 1, "warnings: xcc does not know this warning name"},
+	{"-Wno-error=", 1, "warnings: xcc does not know this warning name"},
+	{"-W", 1, "warnings: xcc does not know this warning flag"},
+	{"-pedantic", 1, "warnings: xcc does not take -pedantic"},
 	{"-march=", 1, "the CPU of the machine code: xcc makes C bitcode, and cbcaot makes the code for the CPU "
 	    "of its own build"},
 	{"-mtune=", 1, "the CPU of the machine code: xcc makes C bitcode, and cbcaot makes the code for the CPU "
@@ -467,23 +468,105 @@ static const struct {
 	{"c23", "202311L"}, {"gnu23", "202311L"}, {"c2x", "202311L"}, {"gnu2x", "202311L"},
 };
 
+/* warning names xcc implements, as gcc names them */
+static const struct {
+	const char *name;
+	uint32_t bits;
+} cc_warn_names[] = {
+	{"all", CW_ALL},
+	{"extra", CW_EXTRA},
+	{"unused", CW_UNUSED},
+	{"unused-variable", CW_UNUSED_VAR},
+	{"unused-parameter", CW_UNUSED_PARAM},
+	{"unused-function", CW_UNUSED_FUNC},
+	{"unused-but-set-variable", CW_UNUSED_BUT_SET},
+	{"conversion", CW_CONVERSION},
+	{"overflow", CW_OVERFLOW},
+	{"return-type", CW_RETURN_TYPE},
+};
+
+static uint32_t
+cc_warn_lookup(const char *name)
+{
+	size_t k;
+
+	for (k = 0; k < sizeof cc_warn_names / sizeof cc_warn_names[0]; k++)
+		if (strcmp(name, cc_warn_names[k].name) == 0)
+			return cc_warn_names[k].bits;
+	return 0;
+}
+
+/* parse a warning flag (-w, -W..., -Wno-..., -Werror[=...], -Wno-error[=...]):
+ * 1 if handled, 0 to fall through to cc_refuse */
+static int
+cc_warn_flag(const char *a)
+{
+	uint32_t b;
+
+	if (strcmp(a, "-w") == 0) {
+		cc_warn.inhibit = 1;
+		return 1;
+	}
+	if (strcmp(a, "-Werror") == 0) {
+		cc_warn.werror = 1;
+		cc_warn.noerr = 0;
+		return 1;
+	}
+	if (strcmp(a, "-Wno-error") == 0) {
+		cc_warn.werror = 0;
+		cc_warn.err = 0;
+		cc_warn.noerr = ~0u;
+		return 1;
+	}
+	if (strncmp(a, "-Werror=", 8) == 0 && a[8]) {
+		b = cc_warn_lookup(a + 8);
+		if (!b)
+			return 0;
+		cc_warn.on |= b;
+		cc_warn.err |= b;
+		cc_warn.noerr &= ~b;
+		return 1;
+	}
+	if (strncmp(a, "-Wno-error=", 11) == 0 && a[11]) {
+		b = cc_warn_lookup(a + 11);
+		if (!b)
+			return 0;
+		cc_warn.err &= ~b;
+		cc_warn.noerr |= b;
+		return 1;
+	}
+	if (strncmp(a, "-Wno-", 5) == 0 && a[5]) {
+		b = cc_warn_lookup(a + 5);
+		if (b)
+			cc_warn.on &= ~b;
+		/* unknown -Wno-NAME stays taken as a no-op (for -Wno-unused-label, etc.) */
+		return 1;
+	}
+	if (strncmp(a, "-W", 2) == 0 && a[2]) {
+		b = cc_warn_lookup(a + 2);
+		if (!b)
+			return 0;
+		cc_warn.on |= b;
+		return 1;
+	}
+	return 0;
+}
+
 /* a flag of a C compiler that xcc takes and that changes nothing it makes:
- * an optimisation level (xcc has one), no warnings (xcc gives none) and no
- * contraction of floating operations (xcc never contracts). -Wall and
- * -Wextra ask for warnings that xcc does not give yet: taken, the
- * maintainer's choice, and the gap is in docs/todo.md ("xcc") */
+ * an optimisation level (xcc has one) and no contraction of floating
+ * operations (xcc never contracts) */
 static int
 cc_taken(const char *a)
 {
 	static const char *const same[] = {
-		"-O", "-O0", "-O1", "-O2", "-O3", "-Os", "-w", "-Werror", "-ffp-contract=off", "-Wall", "-Wextra", NULL
+		"-O", "-O0", "-O1", "-O2", "-O3", "-Os", "-ffp-contract=off", NULL
 	};
 	int k;
 
 	for (k = 0; same[k]; k++)
 		if (strcmp(a, same[k]) == 0)
 			return 1;
-	return strncmp(a, "-Wno-", 5) == 0 && a[5] && strncmp(a, "-Wno-error=", 11) != 0;
+	return 0;
 }
 
 /* a flag of the table above: its message, and 1 */
@@ -874,7 +957,7 @@ main(int argc, char **argv)
 	const char *to = NULL, **path, **incdir;
 	struct cf_unit **u;
 	struct sbuf out = {0}, defs = {0};
-	uint32_t i, npath = 0, nincdir = 0;
+	uint32_t i, npath = 0, nuser = 0, nincdir = 0;
 	int a, want_tree = 0, want_code = 0;
 	uint64_t base = 0x10000;
 
@@ -948,7 +1031,7 @@ main(int argc, char **argv)
 			std_value = std_version(argv[a] + 5);
 		} else if (strcmp(argv[a], "-nostdlib") == 0) {
 			no_libc = 1;
-		} else if (cc_taken(argv[a])) {
+		} else if (cc_warn_flag(argv[a]) || cc_taken(argv[a])) {
 			continue;
 		} else if (argv[a][0] != '-') {
 			if (cc_refuse_file(argv[a]))
@@ -962,6 +1045,7 @@ main(int argc, char **argv)
 		}
 	}
 	to_given = to;
+	nuser = npath;
 	if (want_c || want_e) {
 		if (want_tree || want_code || image_file) {
 			fprintf(stderr, "xcc: %s writes a unit's preprocessed C, and was given with %s\n",
@@ -1076,10 +1160,22 @@ main(int argc, char **argv)
 		cf_pp_defines = obj == 0 && defs.n ? sb_str(&defs) : NULL;
 		u[i] = xcalloc(1, sizeof *u[i]);
 		/* -E: no parse; -c: the parse finds the errors before the object is written (it changes no
-		 * token) */
-		if (!cf_preprocess(u[i], path[i], text, tg) || (!want_e && !cf_parse(u[i]))) {
-			fprintf(stderr, "%s\n", sb_str(&u[i]->err));
-			return 1;
+		 * token). Suppress warnings when parsing auto-added libc files during link. */
+		{
+			int saved_inh = cc_warn.inhibit;
+			if (link_mode && i >= nuser)
+				cc_warn.inhibit = 1;
+			if (!cf_preprocess(u[i], path[i], text, tg) || (!want_e && !cf_parse(u[i]))) {
+				cc_warn.inhibit = saved_inh;
+				fprintf(stderr, "%s\n", sb_str(&u[i]->err));
+				return 1;
+			}
+			cc_warn.inhibit = saved_inh;
+		}
+		if (!want_e && u[i]->warn.n) {
+			fputs(sb_str(&u[i]->warn), stderr);
+			if (u[i]->warn_err)
+				return 1;
 		}
 		if (want_e && !cc_unit(u[i], tg, path[i], to))
 			return 1;
