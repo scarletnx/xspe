@@ -10,7 +10,7 @@
   (:use :cl :core :isa.rdna)
   (:export
     ;; the presenter (amframe.lisp)
-    #:present-open #:present-close #:present-poll #:present-video-mode
+    #:present-open #:present-close #:present-poll #:present-video-mode #:present-frame-end
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-show-drawn #:present-pair-summary #:present-show-guest
@@ -18,13 +18,16 @@
     ;; the GPU: a fill of guest memory, run on the device (amframe.lisp)
     #:present-am-gpu #:present-am-fill-guest #:present-am-submit #:present-am-status #:present-am-compute
     ;; the raster compute API on amdgpu (amraster.lisp)
-    #:present-raster-memory #:present-raster-module-pipeline
+    #:+put-span-words+
+    #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
+    #:present-raster-module-failed
     #:present-raster-block #:present-raster-block-data #:present-raster-data-word
     #:present-raster-put16 #:present-raster-put32 #:present-raster-put-words
     #:present-raster-put-span #:present-raster-put-span64 #:present-raster-get
     #:present-raster-dispatch #:present-raster-upload-begin #:present-raster-upload
     #:present-raster-read #:present-raster-output #:present-raster-hash-rgb
-    #:present-raster-flush #:present-raster-status
+    #:present-raster-hash-later #:present-raster-hashes #:present-raster-hash-take
+    #:present-raster-hashes-settle #:present-raster-flush #:present-raster-status
     ;; the platform's screen (vdhosts.lisp)
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
     #:host-scr-guest #:host-scr-guest-held

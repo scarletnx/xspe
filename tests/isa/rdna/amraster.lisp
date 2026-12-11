@@ -134,7 +134,7 @@
          (inv (sx (and (< x (param :w)) (< y (param :h)))))
          (m (sx-when-begin inv)))
     (let* ((src (sx (mem x y)))
-           (bulk (sx (up x)))
+           (bulk (sx (up (+ (param 6) x))))
            (val (sx (+ (logxor src bulk) (param 5))))
            (r (sx (logand val 255)))
            (g (sx (logand (lsr val 8) 255)))
@@ -152,14 +152,16 @@
 ;; 4. Record full frame (upload 10x4 -> compute dispatch -> readback 10x4) in ONE IB and run on rdnaexec!
 (let* ((w 10) (h 4)
        (up-at (present-raster-upload-begin w h))
-       (blk (present-raster-block-data (* w 4))))
+       (blk (present-raster-block-data (* w 4)))
+       (img (present-raster-output w h)))
   (dotimes (y h)
     (dotimes (x w)
       (present-raster-put32 (+ up-at (* (+ (* y w) x) 4)) (logior #x100000 (* y 256) x))))
   (present-raster-upload 0 0 w h up-at)
   (present-raster-put32 (+ blk (* 5 4)) #x00010203)
+  (present-raster-put32 (+ blk (* 6 4)) (present-raster-data-word blk))
   (dotimes (x w)
-    (present-raster-put32 (present-raster-data-word blk x) (* x #x010101)))
+    (present-raster-put32 (+ blk 1024 (* x 4)) (* x #x010101)))
   (present-raster-dispatch *p1* blk w h)
   ;; Also record readback copy of rows 8..11 before executing the single IB
   (amr-record-rect-copy (aref (amdgpu-bo-va *am*) *amr-bo-mem*)
@@ -169,27 +171,27 @@
     (multiple-value-bind (nd nf na nn r1 r2) (exec-pm4-ib ib-dw)
       (format t "pm4 IB: ~D dwords, dispatches=~D flushes=~D acquires=~D nops=~D rsrc1=~8,'0X rsrc2=~8,'0X~%"
               ib-dw nd nf na nn r1 r2)))
-  ;; Submit once (one submission for the whole frame)
+  ;; Submit once (one submission for the whole frame) via hash-rgb + present-frame-end
   (let ((s0 *amr-submits*))
-    (present-raster-flush)
-    (format t "frame submissions: ~D (early ~D)~%" (- *amr-submits* s0) *amr-early*))
-  ;; Verify readback words & RGB picture hash against Lisp reference!
-  (let ((bad 0) (want-hash #xCBF29CE484222325))
-    (dotimes (y h)
-      (dotimes (x w)
-        (let* ((src (logior #x100000 (* y 256) x))
-               (want (wrap 32 (+ (logxor src (* x #x010101)) #x00010203)))
-               (got (present-raster-get (* (+ (* y w) x) 4) 4))
-               (rgb (logior (ash (ldb (byte 8 0) want) 16)
-                            (ash (ldb (byte 8 8) want) 8)
-                            (ldb (byte 8 16) want))))
-          (unless (= got want) (incf bad))
-          (setq want-hash (wrap 64 (* (logxor want-hash rgb) #x100000001B3))))))
-    (let ((got-hash (present-raster-hash-rgb w h)))
+    (let ((got-hash (present-raster-hash-rgb img w h))
+          (bad 0) (want-hash #xCBF29CE484222325))
+      (present-frame-end *present* img)
+      (format t "frame submissions: ~D (early ~D)~%" (- *amr-submits* s0) *amr-early*)
+      ;; Verify readback words & RGB picture hash against Lisp reference!
+      (dotimes (y h)
+        (dotimes (x w)
+          (let* ((src (logior #x100000 (* y 256) x))
+                 (want (wrap 32 (+ (logxor src (* x #x010101)) #x00010203)))
+                 (got (present-raster-get (* (+ (* y w) x) 4) 4))
+                 (rgb (logior (ash (ldb (byte 8 0) want) 16)
+                              (ash (ldb (byte 8 8) want) 8)
+                              (ldb (byte 8 16) want))))
+            (unless (= got want) (incf bad))
+            (setq want-hash (wrap 64 (* (logxor want-hash rgb) #x100000001B3))))))
       (format t "end-to-end rdnaexec: words apart ~D, hash match ~A (~16,'0X)~%"
               bad (= got-hash want-hash) got-hash)))
-  ;; Present picture output
-  (format t "present-raster-output: ~D~%" (present-raster-output w h)))
+  ;; Output handle
+  (format t "present-raster-output: ~D~%" img))
 
 ;; 5. Test early flush when upload ring fills & clean refusals
 (let ((e0 *amr-early*) (s0 *amr-submits*))

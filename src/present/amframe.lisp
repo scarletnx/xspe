@@ -436,6 +436,11 @@
         ((= (host-scr-dump path) 0) 0)
         (t -2)))
 
+(declaim (notinline present-pair-summary))
+(defun present-pair-summary ()
+  "the machine's pair summary, overridden by the machine when it has one"
+  nil)
+
 (defun present-close ()
   "the summary; the GPU's buffers, context and node closed; the screen closed"
   (when (= *am-open* 1)

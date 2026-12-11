@@ -28,6 +28,7 @@
 
 (in-package :present)
 
+(defconstant +put-span-words+ 262144 "maximum u32 span words copied in one call (matching hosts.lisp)")
 (defconstant +amr-param-bytes+ 512 "parameter block alignment & size (matching raster.lisp)")
 (defconstant +amr-kernarg-stride+ 128 "per-dispatch kernarg block stride (64-byte bindings + 32-byte params + pad)")
 (defconstant +amr-max-pipes+ 64 "maximum compiled grvrdna compute pipelines")
@@ -41,7 +42,7 @@
 (defparameter *amr-shader-bytes*   #x200000  "2 MiB executable shader BO")
 (defparameter *amr-kernarg-bytes*  #x200000  "2 MiB kernarg ring BO")
 (defparameter *amr-upload-bytes*   #x2000000 "32 MiB write-only upload ring BO")
-(defparameter *amr-out-bytes*      #x400000  "4 MiB linear RGBA8 picture output BO (1024x1024)")
+(defparameter *amr-out-bytes*      #x800000  "8 MiB linear RGBA8 picture output BO (up to 1920x1080)")
 (defparameter *amr-readback-bytes* #x1000000 "16 MiB GTT readback BO cap")
 
 ;;; ---- build-time built-in 2D wave32 rectangle copy kernels (upload & readback) --------------------
@@ -210,6 +211,19 @@
 
 ;;; ---- pipeline compilation (grv -> grvrdna -> shaders BO) -----------------------------------------
 
+(defun present-raster-int64-p ()
+  "1: RDNA supports 64-bit integer shaders natively"
+  1)
+
+(defun present-raster-module-failed (name)
+  "say why shader NAME failed to compile on grv/grvrdna"
+  (declare (type string name))
+  (host-write-string "gsvk: the ") (host-write-string name)
+  (host-write-string " shader was not built: grv has ")
+  (host-write-udec isel::*grv-n*) (host-write-string " nodes, rdna emitted ")
+  (host-write-udec isel::*rd-n*) (host-write-string " dwords") (host-newline)
+  nil)
+
 (defun present-raster-module-pipeline ()
   "compile the current grv graph with grvrdna-compile (wave32) and upload its RDNA 2 code into the
    shaders BO -> 1-based pipeline handle (1..64), or 0 on refusal"
@@ -315,12 +329,13 @@
       (return-from present-raster-block-data #xFFFFFFFF))
     (let ((at (amr-align-up *amr-up-pos* +amr-param-bytes+)))
       (declare (type u32 at))
-      (setq *amr-up-pos* (+ at 1024 bytes))
+      (setq *amr-up-pos* (if (= bytes 0) (+ at +amr-param-bytes+) (+ at 1024 bytes)))
       at)))
 
-(defun present-raster-data-word (at word)
-  (declare (type u32 at word))
-  (+ at 1024 (* 4 word)))
+(defun present-raster-data-word (at)
+  "the u32 word index into binding 3 (the upload ring) of the first bulk data word of block AT (at AT + 1024)"
+  (declare (type u32 at))
+  (ash (+ at 1024) -2))
 
 (defun present-raster-put32 (at v)
   (declare (type u32 at v))
@@ -400,12 +415,12 @@
     (host-amdgpu-map-write32 up-m (+ at 12) w)
     (host-amdgpu-map-write32 up-m (+ at 16) h)
     ;; Populate 128-byte kernarg block:
-    ;;   bytes  0..31: binding 0 (mem), binding 1 (upload base), binding 2 (out), binding 3 (upload + at + 1024)
+    ;;   bytes  0..31: binding 0 (mem), binding 1 (upload base), binding 2 (out), binding 3 (upload base)
     ;;   bytes 64..95: param 0 = at (byte offset in binding 1), params 1..7 = upload[at + 0..24]
     (host-amdgpu-map-write64 ka-m (+ ka-off 0)  (aref (amdgpu-bo-va g) *amr-bo-mem*))
     (host-amdgpu-map-write64 ka-m (+ ka-off 8)  up-va)
     (host-amdgpu-map-write64 ka-m (+ ka-off 16) (aref (amdgpu-bo-va g) *amr-bo-out*))
-    (host-amdgpu-map-write64 ka-m (+ ka-off 24) (+ up-va at 1024))
+    (host-amdgpu-map-write64 ka-m (+ ka-off 24) up-va)
     (host-amdgpu-map-write32 ka-m (+ ka-off 64) at)
     (dotimes (k 7)
       (host-amdgpu-map-write32 ka-m (+ ka-off 68 (* k 4))
@@ -506,29 +521,23 @@
           (if (= (logand at 2) 0) (logand w #xFFFF) (ldb (byte 16 16) w)))
         (host-amdgpu-map-read32 m at))))
 
-;;; ---- picture output & FNV-1a RGB hashing ---------------------------------------------------------
+;;; ---- picture output, frame presentation & FNV-1a RGB hashing -------------------------------------
 
 (defun present-raster-output (w h)
-  "submit pending raster dispatches (picture shader writing binding 2), wait, and present W x H RGBA8
-   pixels from the output BO onto the screen -> 1 (image handle) or 0 on failure"
+  "prepare the W x H linear RGBA8 output BO (binding 2) before the picture shader dispatches -> 1, or 0"
   (declare (type u32 w h))
   (when (or (= *amr-open* 0) (= *am-gpu* 0) (= w 0) (= h 0) (> (* w h 4) *amr-out-bytes*))
     (return-from present-raster-output 0))
-  (when (= (amr-submit +gcr-gl2-wb-inv+) 0)
-    (return-from present-raster-output 0))
-  (setq *amr-out-w* w *amr-out-h* h *amr-outputs* (+ *amr-outputs* 1))
-  (when (= (present-picture w h) 1)
-    (let ((m (aref (amdgpu-bo-map *am*) *amr-bo-out*)))
-      (declare (type u32 m))
-      (dotimes (i (* w h))
-        (present-picture-put i (host-amdgpu-map-read32 m (* i 4)))))
-    (present-show))
+  (setq *amr-out-w* w *amr-out-h* h)
   1)
 
-(defun present-raster-hash-rgb (w h)
-  "64-bit FNV-1a hash of the RGB channels of W x H RGBA8 pixels in the output BO (matching ps2-picture)"
-  (declare (type u32 w h))
-  (when (or (= *amr-open* 0) (= w 0) (= h 0) (> (* w h 4) *amr-out-bytes*))
+(defun present-raster-hash-rgb (image w h)
+  "flush pending dispatches with L2 writeback and compute the 64-bit FNV-1a RGB hash of W x H RGBA8 pixels
+   in the output BO (matching ps2-picture)"
+  (declare (type u32 image w h))
+  (when (or (= *amr-open* 0) (= image 0) (= w 0) (= h 0) (> (* w h 4) *amr-out-bytes*))
+    (return-from present-raster-hash-rgb 0))
+  (when (= (amr-submit +gcr-gl2-wb-inv+) 0)
     (return-from present-raster-hash-rgb 0))
   (let ((m (aref (amdgpu-bo-map *am*) *amr-bo-out*))
         (hash #xCBF29CE484222325))
@@ -541,6 +550,37 @@
         (declare (type u32 px rgb))
         (setq hash (wrap 64 (* (logxor hash rgb) #x100000001B3)))))
     hash))
+
+(defun present-raster-hash-later (image w h)
+  "deferred frame hashes are not used on amdgpu: return -1 so callers hash synchronously after wait"
+  (declare (type u32 image w h) (ignore image w h))
+  -1)
+
+(defun present-raster-hashes () 0)
+(defun present-raster-hash-take () 0)
+
+(defun present-raster-hashes-settle ()
+  "ensure pending raster work has finished"
+  (when (= *amr-open* 1)
+    (amr-submit +gcr-gl2-wb-inv+))
+  nil)
+
+(defun present-frame-end (p image)
+  "end the frame, flush pending dispatches with L2 writeback, and present IMAGE (0: black) to the screen"
+  (declare (type present p) (type u32 image) (ignore p))
+  (when (= *amr-open* 1)
+    (amr-submit +gcr-gl2-wb-inv+))
+  (if (and (= *amr-open* 1) (/= image 0) (> *amr-out-w* 0) (> *amr-out-h* 0)
+           (= (present-picture *amr-out-w* *amr-out-h*) 1))
+      (let ((m (aref (amdgpu-bo-map *am*) *amr-bo-out*))
+            (n (* *amr-out-w* *amr-out-h*)))
+        (declare (type u32 m n))
+        (dotimes (i n)
+          (present-picture-put i (host-amdgpu-map-read32 m (* i 4))))
+        (present-show)
+        (setq *amr-outputs* (+ *amr-outputs* 1)))
+      (present-show-black))
+  nil)
 
 (defun present-raster-status ()
   "print amdgpu rasterizer counts"
