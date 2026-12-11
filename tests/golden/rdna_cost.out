@@ -14,6 +14,7 @@ v_bfi_b32: logic, 1000
 v_bfm_b32: shift, 1005
 v_cmp_eq_i32: cmp, 1050
 v_cmp_eq_u32: cmp, 1050
+v_cmp_f_f32: cmp, 1050
 v_cmp_f_i32: cmp, 1050
 v_cmp_f_u32: cmp, 1050
 v_cmp_ge_i32: cmp, 1050
@@ -26,14 +27,18 @@ v_cmp_lt_i32: cmp, 1050
 v_cmp_lt_u32: cmp, 1050
 v_cmp_ne_i32: cmp, 1050
 v_cmp_ne_u32: cmp, 1050
+v_cmp_tru_f32: cmp, 1050
 v_cmp_t_i32: cmp, 1050
 v_cmp_t_u32: cmp, 1050
 v_cndmask_b32: select, 950
+v_lerp_u8: iadd, 933
 v_lshlrev_b32: shift, 1005
 v_lshl_add_u32: shift, 1005
 v_lshl_or_b32: shift, 1005
 v_lshrrev_b32: shift, 1005
+v_mad_i32_i16: imul, 3948
 v_mad_i32_i24: fmul, 1005
+v_mad_u32_u16: imul, 3948
 v_mad_u32_u24: fmul, 1005
 v_max_i32: minmax, 1080
 v_max_u32: minmax, 1080
@@ -50,6 +55,7 @@ v_mul_u32_u24: fmul, 1005
 v_not_b32: logic, 1000
 v_or3_b32: logic, 1000
 v_or_b32: logic, 1000
+v_pack_b32_f16: logic, 1000
 v_subrev_nc_u32: iadd, 933
 v_sub_nc_i32: iadd, 933
 v_sub_nc_u32: iadd, 933
@@ -57,6 +63,6 @@ v_xad_u32: iadd, 933
 v_xnor_b32: logic, 1000
 v_xor3_b32: logic, 1000
 v_xor_b32: logic, 1000
-58 integer VALU opcodes, 0 with no row
+64 integer VALU opcodes, 0 with no row
 v_fma_f32 (no row): NIL
 [exit 0]

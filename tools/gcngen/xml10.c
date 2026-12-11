@@ -75,6 +75,24 @@ static const Family k_families11[] = {
     {"ENC_FLAT", "flat", "ENC_FLAT", -1},          {"ENC_FLAT_SCRATCH", "scratch", "ENC_FLAT_SCRATCH", -1},
     {"ENC_FLAT_GLOBAL", "global", "ENC_FLAT_GLOBAL", -1}, {"ENC_EXP", "exp", "ENC_EXP", -1},
     {"VOPDXY", "vopd", "VOPDXY", -1},             {NULL, NULL, NULL, 0}};
+
+/* RDNA 4's (gfx12, amdgpu_isa_rdna4.xml): VDSDIR/VDS replace LDSDIR/DS, VBUFFER replaces MTBUF/MUBUF, VIMAGE and
+   VSAMPLE replace MIMG (fixed 96-bit with no NSA tail), VFLAT/VSCRATCH/VGLOBAL are 96-bit with SEG folded into
+   ENCODING, and VEXPORT carries the EXPORT instruction directly. */
+static const Family k_families12[] = {
+    {"ENC_SOP2", "sop2", "ENC_SOP2", -1},          {"ENC_SOPK", "sopk", "ENC_SOPK", -1},
+    {"ENC_SOP1", "sop1", "ENC_SOP1", -1},          {"ENC_SOPC", "sopc", "ENC_SOPC", -1},
+    {"ENC_SOPP", "sopp", "ENC_SOPP", -1},          {"ENC_SMEM", "smem", "ENC_SMEM", -1},
+    {"ENC_VOP2", "vop2", "ENC_VOP2", -1},          {"ENC_VOP1", "vop1", "ENC_VOP1", -1},
+    {"ENC_VOPC", "vopc", "ENC_VOPC", -1},          {"ENC_VOP3", "vop3a", "ENC_VOP3", -1},
+    {"VOP3_SDST_ENC", "vop3b", "VOP3_SDST_ENC", -1}, {"ENC_VOP3P", "vop3p", "ENC_VOP3P", -1},
+    {"VOP2_VOP_DPP16", "dpp16", "VOP2_VOP_DPP16", 32}, {"VOP2_VOP_DPP8", "dpp8", "VOP2_VOP_DPP8", 32},
+    {"ENC_VINTERP", "vinterp", "ENC_VINTERP", -1}, {"ENC_VDSDIR", "vdsdir", "ENC_VDSDIR", -1},
+    {"ENC_VDS", "vds", "ENC_VDS", -1},            {"ENC_VBUFFER", "vbuffer", "ENC_VBUFFER", -1},
+    {"ENC_VIMAGE", "vimage", "ENC_VIMAGE", -1},    {"ENC_VSAMPLE", "vsample", "ENC_VSAMPLE", -1},
+    {"ENC_VFLAT", "vflat", "ENC_VFLAT", -1},       {"ENC_VSCRATCH", "vscratch", "ENC_VSCRATCH", -1},
+    {"ENC_VGLOBAL", "vglobal", "ENC_VGLOBAL", -1}, {"ENC_VEXPORT", "vexport", "ENC_VEXPORT", -1},
+    {"VOPDXY", "vopd", "VOPDXY", -1},             {NULL, NULL, NULL, 0}};
 static const Family* fams = k_families;
 
 /* the XML's field names -> the guide's chapter 13's; a field the identifiers fix is written as its bits */
@@ -101,7 +119,12 @@ static const char* const k_names[][2] = {
     /* RDNA 3's (gfx11) */
     {"SVE", "sve"}, {"WAIT_EXP", "wait-exp"}, {"WAIT_VDST", "wait-vdst"}, {"ATTR_CHAN", "attr-chan"},
     {"ROW_EN", "row-en"}, {"OPY", "op"}, {"OPX", "opx"}, {"SRCX0", "srcx0"}, {"SRCY0", "srcy0"},
-    {"VSRCX1", "vsrcx1"}, {"VSRCY1", "vsrcy1"}, {"VDSTX", "vdstx"}, {"VDSTY", "vdsty"}, {NULL, NULL}};
+    {"VSRCX1", "vsrcx1"}, {"VSRCY1", "vsrcy1"}, {"VDSTX", "vdstx"}, {"VDSTY", "vdsty"},
+    /* RDNA 4's (gfx12) */
+    {"IOFFSET", "ioffset"}, {"NV", "nv"}, {"OPSEL", "opsel"}, {"OPSEL_HI", "opsel-hi"}, {"RSRC", "rsrc"},
+    {"SAMP", "samp"}, {"SCOPE", "scope"}, {"TH", "th"}, {"VADDR0", "vaddr0"}, {"VADDR1", "vaddr1"},
+    {"VADDR2", "vaddr2"}, {"VADDR3", "vaddr3"}, {"VADDR4", "vaddr4"}, {"WAIT_VA_VDST", "wait-va-vdst"},
+    {"WAIT_VM_VSRC", "wait-vm-vsrc"}, {NULL, NULL}};
 
 static void die(const char* what, const char* value) {
     fprintf(stderr, "gcngen --xml: %s: %s\n", what, value);
@@ -258,7 +281,7 @@ static void fmt_string(const XEnc* e, int lo, int bits, char* out, size_t cap) {
     out[0] = 0;
     for (b = lo + bits - 1; b >= lo;) {
         const char* f = owner[b];
-        if (bits == 64 && b == lo + 31) n += (size_t)snprintf(out + n, cap - n, " |"), last = 1;
+        if (bits > 32 && b < lo + bits - 1 && (b - lo) % 32 == 31) n += (size_t)snprintf(out + n, cap - n, " |"), last = 1;
         if (!f || !strcmp(f, "ENCODING") || !strcmp(f, "SEG")) { /* no field's, or fixed by the identifier */
             char c = !f ? '.' : bit_of(e->ident, e->bits, b) ? '1' : '0';
             int kind = c == '.' ? 3 : 2;
@@ -267,7 +290,8 @@ static void fmt_string(const XEnc* e, int lo, int bits, char* out, size_t cap) {
             --b;
         } else {
             int w = 0, p = part[b];
-            while (b - w >= lo && owner[b - w] == f && part[b - w] == p && !(bits == 64 && b - w == lo + 31 && w))
+            while (b - w >= lo && owner[b - w] == f && part[b - w] == p &&
+                   !(bits > 32 && (b - w - lo) % 32 == 31 && w))
                 ++w;
             /* a field in two ranges: OP's second is op-hi, another's NAME2 (gfx11's OP_SEL_HI, which gfx10's XML
                writes as OP_SEL_HI and OP_SEL_HI_2) */
@@ -295,8 +319,9 @@ int gfx10_xml(const char* xml, const char* sha, const char* dir, const char* mod
     fclose(in);
     read_doc();
     if (strcmp(licence, "MIT")) die("the XML's licence is not MIT", licence);
-    /* the families by the XML's architecture: RDNA 1 and 2 (gfx10), RDNA 3 and 3.5 (gfx11) */
-    if (!strcmp(arch, "AMD RDNA 3") || !strcmp(arch, "AMD RDNA 3.5")) fams = k_families11;
+    /* the families by the XML's architecture: RDNA 1 and 2 (gfx10), RDNA 3 and 3.5 (gfx11), RDNA 4 (gfx12) */
+    if (!strcmp(arch, "AMD RDNA 4")) fams = k_families12;
+    else if (!strcmp(arch, "AMD RDNA 3") || !strcmp(arch, "AMD RDNA 3.5")) fams = k_families11;
     else if (strcmp(arch, "AMD RDNA 1") && strcmp(arch, "AMD RDNA 2")) die("an architecture with no family table", arch);
 
     snprintf(path, sizeof path, "%s/fmt-%s.lisp", dir, model);
@@ -307,7 +332,7 @@ int gfx10_xml(const char* xml, const char* sha, const char* dir, const char* mod
     fprintf(out, ";;;; GENERATED by tools/gcngen (xml10.c) from AMD's Machine-Readable GPU ISA Specification, %s\n", arch);
     fprintf(out, ";;;; (release %s, schema %s, licence %s) [AMDMRISA]; the XML's SHA-256 is\n", release, schema, licence);
     fprintf(out, ";;;; %s.\n", sha);
-    if (fams == k_families11)
+    if (fams != k_families)
         fprintf(out, ";;;; Field names are the specification's, as gfx10's are written; the bits an encoding's identifier fixes 0\n");
     else
         fprintf(out, ";;;; Field names are the guide's ([RDNA2ISA] chapter 13), the bits an encoding's identifier fixes 0\n");
@@ -322,7 +347,7 @@ int gfx10_xml(const char* xml, const char* sha, const char* dir, const char* mod
             fmt_string(e, fa->ext_lo, 32, s, sizeof s);
             fprintf(out, "(defrdnafmt %s 32\n  \"%s\"\n  :ext t :section \"%s\")\n", fa->fam, s, fa->section);
         } else {
-            int bits = e->bits > 64 ? 64 : e->bits;
+            int bits = e->bits > 96 ? 96 : e->bits;
             fmt_string(e, 0, bits, s, sizeof s);
             fprintf(out, "(defrdnafmt %s %d \"%s\" :section \"%s\")\n", fa->fam, bits, s, fa->section);
         }
@@ -332,7 +357,7 @@ int gfx10_xml(const char* xml, const char* sha, const char* dir, const char* mod
     {
         static const char* const v1[][2] = {{"ENC_VOPC", "vopc"}, {"ENC_VOP2", "vop2"}, {"ENC_VOP1", "vop1"},
                                             {"ENC_VINTRP", "vintrp"}};
-        int nv1 = fams == k_families11 ? 3 : 4; /* gfx11 has no VINTRP */
+        int nv1 = fams != k_families ? 3 : 4; /* gfx11 and gfx12 have no VINTRP */
         for (k = 0; k < nv1; ++k) {
             int off = -1, n = 0;
             for (i = 0; i < ninsns; ++i) {

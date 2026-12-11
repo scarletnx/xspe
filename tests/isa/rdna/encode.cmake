@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# rdna_encode_llvm: the encoder's instructions (tests/isa/rdna/encode.lisp prints "text|[bytes]" each) through
-# llvm-mc's disassembler for gfx1030, which must read each back as its text, in order. Prints "SKIP: " without
-# llvm-mc.
-# cmake -DCTIL=... -DLLVM_MC=... -DINPUT="a.lisp;...;encode.lisp" -DOUT=<dir> -P encode.cmake
+# rdna_encode_llvm: the encoder's instructions (tests/isa/rdna/encode*.lisp prints "text|[bytes]" each) through
+# llvm-mc's disassembler for MCPU (gfx1030 by default), which must read each back as its text, in order. Prints
+# "SKIP: " without llvm-mc.
+# cmake -DCTIL=... -DLLVM_MC=... [-DMCPU=gfx1030] -DINPUT="a.lisp;...;encode.lisp" -DOUT=<dir> -P encode.cmake
+if(NOT DEFINED MCPU OR MCPU STREQUAL "")
+    set(MCPU gfx1030)
+endif()
 if(NOT LLVM_MC)
     message("SKIP: no llvm-mc (XSPE_LLVM_MC)")
     return()
@@ -27,7 +30,7 @@ string(REPLACE "[" "" bytes "${ours}")
 string(REPLACE "]" "" bytes "${bytes}")
 string(REPLACE ";" "\n" bytes "${bytes}")
 file(WRITE ${OUT}/insns.txt "${bytes}\n")
-execute_process(COMMAND ${LLVM_MC} --disassemble -triple=amdgcn -mcpu=gfx1030 ${OUT}/insns.txt
+execute_process(COMMAND ${LLVM_MC} --disassemble -triple=amdgcn -mcpu=${MCPU} ${OUT}/insns.txt
     OUTPUT_VARIABLE dis ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0 OR err MATCHES "invalid")
     message(FATAL_ERROR "llvm-mc --disassemble failed (${rc}): ${err}")

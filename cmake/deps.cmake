@@ -90,8 +90,8 @@ if(XSPE_REGEN)
     endforeach()
 
     # AMD's Machine-Readable GPU ISA Specification (MIT): a zip of one XML for each architecture, kept as the SDM is.
-    # The RDNA 1, RDNA 2 and RDNA 3 files are taken out beside it (src/isa/rdna/gen's families and opcodes, tools/gcngen
-    # --xml). XSPE_MRISA_RDNA<N>_XML and _SHA256 for N 1, 2 and 3.
+    # The RDNA 1, RDNA 2, RDNA 3 and RDNA 4 files are taken out beside it (src/isa/rdna/gen's families and opcodes,
+    # tools/gcngen --xml). XSPE_MRISA_RDNA<N>_XML and _SHA256 for N 1, 2, 3 and 4.
     string(JSON xspe_mrisa_url GET "${xspe_cpm_json}" amd-mr-isa url)
     string(JSON xspe_mrisa_version GET "${xspe_cpm_json}" amd-mr-isa version)
     string(JSON xspe_mrisa_package GET "${xspe_cpm_json}" amd-mr-isa package)
@@ -106,7 +106,7 @@ if(XSPE_REGEN)
     if(NOT xspe_mrisa_got STREQUAL xspe_mrisa_hash)
         message(FATAL_ERROR "${xspe_mrisa_zip} is not AMD's machine-readable ISA specification ${xspe_mrisa_version} cpmfile.json pins (SHA-512 ${xspe_mrisa_got})")
     endif()
-    foreach(n 1 2 3)
+    foreach(n 1 2 3 4)
         set(xspe_mrisa_xml "${xspe_mrisa_dir}/amdgpu_isa_rdna${n}.xml")
         if(NOT EXISTS "${xspe_mrisa_xml}" OR "${xspe_mrisa_zip}" IS_NEWER_THAN "${xspe_mrisa_xml}")
             file(ARCHIVE_EXTRACT INPUT "${xspe_mrisa_zip}" DESTINATION "${xspe_mrisa_dir}" PATTERNS amdgpu_isa_rdna${n}.xml TOUCH)

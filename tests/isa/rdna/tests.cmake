@@ -25,6 +25,10 @@ list(TRANSFORM XSPE_RDNA_GFX1036 REPLACE "/model/gfx1033\\.lisp$" "/model/gfx103
 set(XSPE_RDNA_GFX1100 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1100.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna3.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna3.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp)
+# RDNA 4 (gfx12): the table, decoder and encoder (no semantics are read for it yet)
+set(XSPE_RDNA_GFX1201 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1201.lisp ${rdna_src}/state.lisp
+    ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna4.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna4.lisp
+    ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp)
 set(XSPE_RDNA_GFX1013 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1013.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/tile.lisp ${rdna_src}/desc.lisp ${rdna_src}/gen/fmt-rdna1.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna1.lisp
     ${rdna_src}/add/bvh.lisp
@@ -33,6 +37,8 @@ set(XSPE_RDNA_GFX1013 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1013.lisp ${
 xspe_eval_test(rdna_decode ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/dectable.lisp ${rdna_t}/decode.lisp)
 # RDNA 1's semantics (the PS5's) on sample values worked out from the guide's rows (sem.lisp)
 xspe_eval_test(rdna_sem ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/sem.lisp)
+# expanded RDNA 2/3/4 ALU semantics (f64, f16, carry/borrow, bitops, packed, dot, dual) on concrete spec vectors
+xspe_eval_test(rdna_sem_ext ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/semext.lisp)
 # the descriptors' FORMAT as GCN's pair, each sample by its name in Mesa's enumeration (desc.lisp)
 xspe_eval_test(rdna_desc ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/desc.lisp)
 # the standard swizzles' offsets (tile.lisp, STD-TILE-OFFSET) on samples worked out from KytyPS5's masks (tile.lisp)
@@ -40,14 +46,17 @@ xspe_eval_test(rdna_tile ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/tile.lisp)
 xspe_eval_test(rdna_decode_gfx1013 ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/dectable.lisp ${rdna_t}/decode.lisp)
 # RDNA 3 (gfx11): the gfx1100 model's table (gen/rdna3.lisp) against itself and llvm-mc's gfx1100 words
 xspe_eval_test(rdna_decode_gfx1100 ${XSPE_CORE} ${XSPE_RDNA_GFX1100} ${rdna_t}/dectable.lisp ${rdna_t}/decode11.lisp)
+# RDNA 4 (gfx12): the gfx1201 model's table (gen/rdna4.lisp) against itself and llvm-mc's gfx1201 words
+xspe_eval_test(rdna_decode_gfx1201 ${XSPE_CORE} ${XSPE_RDNA_GFX1201} ${rdna_t}/dectable.lisp ${rdna_t}/decode12.lisp)
 # the decoder lowered to C, with the build's machine's RDNA model replaced by gfx1030
 xspe_lower_test(rdna ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/lower.lisp)
 if(XSPE_REGEN AND TARGET gcngen AND XSPE_RDNA1_TEXT AND XSPE_RDNA2_TEXT AND XSPE_MRISA_RDNA1_XML AND XSPE_MRISA_RDNA2_XML
-        AND XSPE_MRISA_RDNA3_XML)
+        AND XSPE_MRISA_RDNA3_XML AND XSPE_MRISA_RDNA4_XML)
     add_test(NAME rdna_regen
         COMMAND ${CMAKE_COMMAND} -DGCNGEN=$<TARGET_FILE:gcngen> -DXML1=${XSPE_MRISA_RDNA1_XML}
             -DXSHA1=${XSPE_MRISA_RDNA1_SHA256} -DXML2=${XSPE_MRISA_RDNA2_XML} -DXSHA2=${XSPE_MRISA_RDNA2_SHA256}
             -DXML3=${XSPE_MRISA_RDNA3_XML} -DXSHA3=${XSPE_MRISA_RDNA3_SHA256}
+            -DXML4=${XSPE_MRISA_RDNA4_XML} -DXSHA4=${XSPE_MRISA_RDNA4_SHA256}
             -DTEXT1=${XSPE_RDNA1_TEXT} -DSHA1=${XSPE_RDNA1_SHA256} -DTEXT2=${XSPE_RDNA2_TEXT} -DSHA2=${XSPE_RDNA2_SHA256}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_regen -DREF=${rdna_src}/gen -P ${rdna_t}/regen.cmake)
 endif()
@@ -62,17 +71,26 @@ get_filename_component(xspe_cc_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(XSPE_LLVM_MC NAMES llvm-mc llvm-mc19 HINTS ${xspe_cc_dir})
 # gfx1100: LLVM 19 does not disassemble all of RDNA 3 (v_swap_b16, s_endpgm_ordered_ps_done); a newer llvm-mc does
 find_program(XSPE_LLVM_MC_NEW NAMES llvm-mc23 llvm-mc22 llvm-mc21 llvm-mc20)
-# the same instructions judged by llvm-mc's assembler: its bytes for each text must be the encoder's
+# the same instructions judged by llvm-mc's disassembler: its text for each bytes must be the encoder's
 add_test(NAME rdna_encode_llvm
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DLLVM_MC=${XSPE_LLVM_MC}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx1030
         "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1030};${rdna_t}/encode.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_encode_llvm
         -P ${rdna_t}/encode.cmake)
 set_tests_properties(rdna_encode_llvm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+set(xspe_mc12 ${XSPE_LLVM_MC})
+if(XSPE_LLVM_MC_NEW)
+    set(xspe_mc12 ${XSPE_LLVM_MC_NEW})
+endif()
+add_test(NAME rdna_encode_llvm_gfx1201
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DLLVM_MC=${xspe_mc12} -DMCPU=gfx1201
+        "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1201};${rdna_t}/encode12.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_encode_llvm_gfx1201 -P ${rdna_t}/encode.cmake)
+set_tests_properties(rdna_encode_llvm_gfx1201 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 if(XSPE_REGEN AND XSPE_LLVM_MC)
-    foreach(m gfx1030 gfx1013 gfx1100)
+    foreach(m gfx1030 gfx1013 gfx1100 gfx1201)
         string(TOUPPER ${m} M)
         set(xspe_mc ${XSPE_LLVM_MC})
-        if(m STREQUAL gfx1100 AND XSPE_LLVM_MC_NEW)
+        if((m STREQUAL gfx1100 OR m STREQUAL gfx1201) AND XSPE_LLVM_MC_NEW)
             set(xspe_mc ${XSPE_LLVM_MC_NEW})
         endif()
         add_test(NAME rdna_llvm_${m}

@@ -1,4 +1,4 @@
-rdna tiles: 58 (42 to a lane, 16 to a mask bit)
+rdna tiles: 64 (46 to a lane, 18 to a mask bit)
 v_add3_u32 :u32 (:u32 :u32 :u32) [933]: (WRAP 32 (+ (WRAP 32 (+ S0 S1)) S2))
 v_add_lshl_u32 :u32 (:u32 :u32 :u32) [1005]: (WRAP 32 (ASH (WRAP 32 (+ S0 S1)) (LDB (BYTE 5 0) S2)))
 v_add_nc_i32 :u32 (:u32 :u32) [933]: (WRAP 32 (+ S0 S1))
@@ -14,6 +14,7 @@ v_bfi_b32 :u32 (:u32 :u32 :u32) [1000]: (LOGIOR (LOGAND S0 S1) (LOGAND (WRAP 32 
 v_bfm_b32 :u32 (:u32 :u32) [1005]: (WRAP 32 (ASH (WRAP 32 (- (WRAP 32 (ASH 1 (LDB (BYTE 5 0) S0))) 1)) (LDB (BYTE 5 0) S1)))
 v_cmp_eq_i32 :bool (:u32 :u32) [1050]: (B2I (= S0 S1))
 v_cmp_eq_u32 :bool (:u32 :u32) [1050]: (B2I (= S0 S1))
+v_cmp_f_f32 :bool nil [1050]: 0
 v_cmp_f_i32 :bool nil [1050]: 0
 v_cmp_f_u32 :bool nil [1050]: 0
 v_cmp_ge_i32 :bool (:u32 :u32) [1050]: (B2I (>= (SEXT 32 S0) (SEXT 32 S1)))
@@ -28,12 +29,16 @@ v_cmp_ne_i32 :bool (:u32 :u32) [1050]: (B2I (/= S0 S1))
 v_cmp_ne_u32 :bool (:u32 :u32) [1050]: (B2I (/= S0 S1))
 v_cmp_t_i32 :bool nil [1050]: 1
 v_cmp_t_u32 :bool nil [1050]: 1
+v_cmp_tru_f32 :bool nil [1050]: 1
 v_cndmask_b32 :u32 (:u32 :u32 :bool) [950]: (IF (= VCC 1) S1 S0)
+v_lerp_u8 :u32 (:u32 :u32 :u32) [933]: (LOGIOR (LDB (BYTE 8 0) (ASH (+ (LDB (BYTE 8 0) S0) (LDB (BYTE 8 0) S1) (LDB (BYTE 1 0) S2)) -1)) (ASH (LDB (BYTE 8 0) (ASH (+ (LDB (BYTE 8 8) S0) (LDB (BYTE 8 8) S1) (LDB (BYTE 1 8) S2)) -1)) 8) (ASH (LDB (BYTE 8 0) (ASH (+ (LDB (BYTE 8 16) S0) (LDB (BYTE 8 16) S1) (LDB (BYTE 1 16) S2)) -1)) 16) (ASH (LDB (BYTE 8 0) (ASH (+ (LDB (BYTE 8 24) S0) (LDB (BYTE 8 24) S1) (LDB (BYTE 1 24) S2)) -1)) 24))
 v_lshl_add_u32 :u32 (:u32 :u32 :u32) [1005]: (WRAP 32 (+ (WRAP 32 (ASH S0 (LDB (BYTE 5 0) S1))) S2))
 v_lshl_or_b32 :u32 (:u32 :u32 :u32) [1005]: (LOGIOR (WRAP 32 (ASH S0 (LDB (BYTE 5 0) S1))) S2)
 v_lshlrev_b32 :u32 (:u32 :u32) [1005]: (WRAP 32 (ASH S1 (LDB (BYTE 5 0) S0)))
 v_lshrrev_b32 :u32 (:u32 :u32) [1005]: (ASH S1 (- (LDB (BYTE 5 0) S0)))
+v_mad_i32_i16 :u32 (:u32 :u32 :u32) [3948]: (WRAP 32 (+ (WRAP 32 (* (SEXT 16 (LDB (BYTE 16 0) S0)) (SEXT 16 (LDB (BYTE 16 0) S1)))) S2))
 v_mad_i32_i24 :u32 (:u32 :u32 :u32) [1005]: (WRAP 32 (+ (WRAP 32 (* (SEXT 32 (SEXT 24 (LDB (BYTE 24 0) S0))) (SEXT 32 (SEXT 24 (LDB (BYTE 24 0) S1))))) S2))
+v_mad_u32_u16 :u32 (:u32 :u32 :u32) [3948]: (WRAP 32 (+ (WRAP 32 (* (LDB (BYTE 16 0) S0) (LDB (BYTE 16 0) S1))) S2))
 v_mad_u32_u24 :u32 (:u32 :u32 :u32) [1005]: (WRAP 32 (+ (WRAP 32 (* (LDB (BYTE 24 0) S0) (LDB (BYTE 24 0) S1))) S2))
 v_max_i32 :u32 (:u32 :u32) [1080]: (IF (/= (B2I (>= (SEXT 32 S0) (SEXT 32 S1))) 0) S0 S1)
 v_max_u32 :u32 (:u32 :u32) [1080]: (IF (/= (B2I (>= S0 S1)) 0) S0 S1)
@@ -50,6 +55,7 @@ v_mul_u32_u24 :u32 (:u32 :u32) [1005]: (WRAP 32 (* (LDB (BYTE 24 0) S0) (LDB (BY
 v_not_b32 :u32 (:u32) [1000]: (WRAP 32 (LOGNOT S0))
 v_or3_b32 :u32 (:u32 :u32 :u32) [1000]: (LOGIOR (LOGIOR S0 S1) S2)
 v_or_b32 :u32 (:u32 :u32) [1000]: (LOGIOR S0 S1)
+v_pack_b32_f16 :u32 (:u32 :u32) [1000]: (LOGIOR (ASH (LDB (BYTE 16 0) S1) 16) (LDB (BYTE 16 0) S0))
 v_sub_nc_i32 :u32 (:u32 :u32) [933]: (WRAP 32 (- S0 S1))
 v_sub_nc_u32 :u32 (:u32 :u32) [933]: (WRAP 32 (- S0 S1))
 v_subrev_nc_u32 :u32 (:u32 :u32) [933]: (WRAP 32 (- S1 S0))
@@ -133,7 +139,7 @@ shr-i [0] when 1 guards verified 8/8
 bfe-r [0] when 2 guards verified 8/8
 bfe-c [0] when 2 guards verified 8/8
 bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 8/8
-bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 5/5
+bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 7/7
 bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 8/8
 bfe-i [0] when 2 guards verified 8/8
 bfi-r [0] when 2 guards verified 8/8
@@ -184,8 +190,8 @@ xmad-r [6020] (:GPR ISA.SM53::RD): 9 steps when 11 guards verified 4/4
 xmad-r [0] when 3 guards verified 8/8
 xmad-rc [5015] (:GPR ISA.SM53::RD): 8 steps when 9 guards verified 2/2
 xmad-rc [0] when 3 guards verified 6/6
-xmad-cr [4015] (:GPR ISA.SM53::RD): 7 steps when 11 guards verified 2/2
-xmad-cr [5020] (:GPR ISA.SM53::RD): 8 steps when 11 guards verified 2/2
+xmad-cr [5015] (:GPR ISA.SM53::RD): 8 steps when 11 guards verified 2/2
+xmad-cr [6020] (:GPR ISA.SM53::RD): 9 steps when 11 guards verified 2/2
 xmad-cr [0] when 3 guards verified 6/6
 xmad-i [3943] (:GPR ISA.SM53::RD): 10 steps when 10 guards verified 8/8
 xmad-i [7819] (:GPR ISA.SM53::RD): 12 steps when 10 guards verified 8/8
@@ -234,8 +240,8 @@ i2i-i [0] when 3 guards verified 8/8
 pset [13015] (:GPR ISA.SM53::RD): 759 steps when 3 guards verified 8/8
 pset [13015] (:GPR ISA.SM53::RD): 759 steps when 3 guards verified 8/8
 pset [0] when 2 guards verified 8/8
-cset [6005] (:GPR ISA.SM53::RD): 176 steps when 100 guards verified 4/4
-cset [6005] (:GPR ISA.SM53::RD): 176 steps when 100 guards verified 4/4
+cset [6005] (:GPR ISA.SM53::RD): 175 steps when 100 guards verified 4/4
+cset [6005] (:GPR ISA.SM53::RD): 175 steps when 100 guards verified 4/4
 cset [0] when 3 guards verified 8/8
 p2r-r [0] when 1 guards verified 8/8
 p2r-c [0] when 1 guards verified 8/8
@@ -353,11 +359,11 @@ imul-i: proved
 imul-i/2: proved
 imul32i: proved
 imul32i/2: proved
-imad-r: unknown
+imad-r: proved
 imad-r/2: proved
-imad-rc: unknown
+imad-rc: proved
 imad-rc/2: proved
-imad-cr: unknown
+imad-cr: proved
 imad-cr/2: proved
 imad-i: unknown
 imad-i/2: proved
@@ -426,11 +432,13 @@ p2r-c: proved
 p2r-i: proved
 r2p-i: proved
 r2p-i/2: proved
-sm53 on rdna: 184 coverings, unknown 5, proved 179
+sm53 on rdna: 184 coverings, unknown 2, proved 182
 covered: 59 bfe-i bfi-i cset flo-i i2i-c i2i-i i2i-r iadd-c iadd-i iadd-r iadd3-c iadd3-i iadd3-r iadd32i icmp-cr icmp-i icmp-r icmp-rc imad-cr imad-i imad-r imad-rc imad32i imnmx-c imnmx-i imnmx-r imul-c imul-i imul-r imul32i iscadd-c iscadd-i iscadd-r iscadd32i iset-c iset-i iset-r lop3-c lop3-i lop32i mov-c mov-i mov-r mov32i popc-i pset r2p-i sel-c sel-i sel-r shf-li shf-ri shf-rr shl-i shr-i xmad-cr xmad-i xmad-r xmad-rc
 no-write: 21 bfe-c bfe-r bfi-cr bfi-r bfi-rc flo-c flo-r p2r-c p2r-i p2r-r popc-c popc-r prmt-cr prmt-i prmt-r prmt-rc shf-lr shl-c shl-r shr-c shr-r
 front-fails: 1 csetp
 no-cover: 15 isetp-c isetp-i isetp-r lea-hc lea-hr lea-lc lea-li lea-lr lop-c lop-i lop-r lop3-r psetp r2p-c r2p-r
 shf-li's plan as shf-ri: refuted
 shl-i's plan as shr-i: refuted
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
 [exit 0]

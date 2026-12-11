@@ -48,6 +48,12 @@ static const SemErratum k_sem_errata[] = {
 static const SemErratum k_sem_errata_rdna[] = {
     {"v_alignbyte_b32", "D.u = ({S0,S1} >> (8*S2.u[1:0])) & 0xffffffff.",
      "R-4: printed 8*S2.u[4:0]; the device shifts by S2's low two bits' bytes (rdna_sem_gpu)"},
+    {"s_abs_i32", "D.i = (S0.i < 0 ? -S0.i : S0.i); SCC = (D.i != 0).",
+     "guide typo: printed S.i for S0.i"},
+    {"v_rsq_f64", "D.d = 1.0 / sqrt(S0.d).",
+     "guide typo: printed D.f16 = 1.0 / sqrt(S0.f16)"},
+    {"v_log_f16", "D.f16 = log2(S0.f16).",
+     "guide typo: printed S0.f for S0.f16"},
     {NULL, NULL, NULL}};
 
 /* the compare family's U: the guide prints D.u = (!isNaN(S0) || !isNaN(S1)), O's negation is meant */
@@ -58,7 +64,7 @@ const char* sem_mend_compare(const char* op, const char* desc) {
 
 /* ---- the expression tree ---------------------------------------------------------------------------- */
 
-enum { T_U, T_I, T_F, T_D };    /* .u .i .f .d (f64: not read) */
+enum { T_U, T_I, T_F, T_D, T_H, T_U16, T_I16 }; /* .u .i .f .d/.f64 .f16 .u16 .i16 */
 typedef struct Node {
     int kind;    /* 'n' number, 'r' real, 'o' operand, 'b' binary, 'u' unary, 'c' cast, 'f' call, '?', '{' */
     int type;
@@ -66,7 +72,7 @@ typedef struct Node {
     long long num;
     double real;
     int hi, lo;    /* operand bits [hi:lo], -1 none */
-    struct Node *a, *b, *c;
+    struct Node *a, *b, *c, *idx;
 } Node;
 
 static int rdna;    /* sem_family("rdna"): the RDNA guide's spelling, the rdna- forms */
@@ -121,25 +127,32 @@ static int width24;    /* the last suffix was .u24 or .i24: the operand's low 24
 static int suffix(void) {
     width24 = 0;
     if (rdna && *src == '.' && strchr("uibf", src[1])) {
-        /* the RDNA guide's widths: .u32 .i32 .b32 .f32; .u24 .i24 (a multiply's 24-bit operands); a 64- or
-           16-bit or a byte operand is not read (f64, the halves and the packed bytes are not modelled) */
+        /* the RDNA guide's widths: .u32 .i32 .b32 .f32, .u64 .i64 .b64 .f64, .u16 .i16 .b16 .f16 (_lo),
+           .u24 .i24 (a multiply's 24-bit operands) */
         int w = 0, len = 2;
         while (isdigit((unsigned char)src[len])) w = w * 10 + (src[len++] - '0');
-        if (len > 2 && !isalnum((unsigned char)src[len])) {
+        if (len > 2 && (!isalnum((unsigned char)src[len]) || !strncmp(src + len, "_lo", 3))) {
             int t = src[1] == 'u' || src[1] == 'b' ? T_U : src[1] == 'i' ? T_I : T_F;
+            if (!strncmp(src + len, "_lo", 3)) len += 3;
             if (w == 32 || (w == 24 && t != T_F)) {
                 src += len;
                 width24 = w == 24;
                 return t;
             }
-            if (w == 64 && wide && t != T_F) return src += len, t;
-            if (w == 64) return src += len, T_D;
-            fail(w == 16 ? "a 16-bit operand: the halves are not modelled" : "an operand of another width");
+            if (w == 64) {
+                src += len;
+                return t == T_F ? T_D : t;
+            }
+            if (w == 16) {
+                src += len;
+                return t == T_F ? T_H : t == T_I ? T_I16 : T_U16;
+            }
+            fail("an operand of another width");
             src += len;
             return T_U;
         }
     }
-    if (!strncmp(src, ".f16", 4)) return src += 4, T_U;    /* a half's bits, in the low 16 */
+    if (!strncmp(src, ".f16", 4)) return src += 4, rdna ? T_H : T_U;    /* a half's bits, in the low 16 */
     if (*src == '.' && strchr("uifd", src[1]) && !isalnum((unsigned char)src[2])) {
         int t = src[1] == 'u' ? T_U : src[1] == 'i' ? T_I : src[1] == 'f' ? T_F : T_D;
         src += 2;
@@ -152,16 +165,17 @@ static Node* primary(void) {
     Node* n;
     ws();
     if (eat("(")) {
-        /* a cast: (float) (int) (unsigned) (uint) (unorm) */
-        static const char* casts[] = {"float)", "int)", "unsigned)", "uint)", "unorm)", "snorm)", NULL};
+        /* a cast: (float) (double) (int) (unsigned) (uint) (unorm) (snorm) */
+        static const char* casts[] = {"float)", "int)", "unsigned)", "uint)", "unorm)", "snorm)", "double)",
+                                      "float16)", "short)", "ushort)", NULL};
         int k;
         for (k = 0; casts[k]; ++k)
-            if (!strncmp(src, casts[k], strlen(casts[k]))) {
+            if ((rdna || k < 6) && !strncmp(src, casts[k], strlen(casts[k]))) {
                 src += strlen(casts[k]);
                 n = mk('c');
                 snprintf(n->op, sizeof n->op, "%.*s", (int)strlen(casts[k]) - 1, casts[k]);
                 n->a = primary();
-                n->type = k == 0 ? T_F : k == 1 ? T_I : T_U;
+                n->type = k == 0 ? T_F : k == 1 ? T_I : k == 6 ? T_D : k == 7 ? T_H : k == 8 ? T_I16 : k == 9 ? T_U16 : T_U;
                 return n;
             }
         n = expr();
@@ -188,14 +202,16 @@ static Node* primary(void) {
             if (dot && dot < e && isdigit((unsigned char)dot[1])) {
                 n = mk('r');
                 n->real = d;
-                n->type = T_F;
+                n->type = (rdna && (dtype == T_D || dtype == T_H)) ? dtype : T_F;
                 src = e;
+                if (rdna && (*src == 'f' || *src == 'F')) ++src;
                 return n;
             }
             n = mk('n');
             n->num = strtoll(src, &e, 10);
         }
         src = e;
+        if (rdna) while (*src == 'U' || *src == 'u' || *src == 'L' || *src == 'l') ++src;
         n->type = -1;
         return n;
     }
@@ -214,18 +230,28 @@ static Node* primary(void) {
             if (eat(",")) n->c = expr();
             if (!eat(")")) fail("a call without its ')'");
             n->type = -1;
+            if (rdna) {
+                if (!strcmp(name, "sqrt") || !strcmp(name, "floor") || !strcmp(name, "ceil") ||
+                    !strcmp(name, "trunc") || !strcmp(name, "round_nearest_even") || !strcmp(name, "log2") ||
+                    !strcmp(name, "pow") || !strcmp(name, "sin") || !strcmp(name, "cos") || !strcmp(name, "ldexp"))
+                    n->type = (n->a && (n->a->type == T_D || n->a->type == T_F || n->a->type == T_H)) ? n->a->type : dtype;
+                else if (!strcmp(name, "flt16_to_flt32")) n->type = T_F;
+                else if (!strcmp(name, "flt32_to_flt16")) n->type = T_H;
+            }
             return n;
         }
         if (!strcmp(name, "S0") || !strcmp(name, "S1") || !strcmp(name, "S2") || !strcmp(name, "D") ||
             !strcmp(name, "SCC") || !strcmp(name, "VCC") || !strcmp(name, "SIMM16") || !strcmp(name, "K") ||
-            !strcmp(name, "EXEC")) {
+            !strcmp(name, "EXEC") || (rdna && !strcmp(name, "EXEC_LO"))) {
             n = mk('o');
-            snprintf(n->op, sizeof n->op, "%s", name);
+            snprintf(n->op, sizeof n->op, "%s", !strcmp(name, "EXEC_LO") ? "EXEC" : name);
             n->type = suffix();
             if (width24) n->hi = 23, n->lo = 0;
             if (*src == '[' && isdigit((unsigned char)src[1])) {
                 int hi, lo, used;
-                if (sscanf(src, "[%d:%d]%n", &hi, &lo, &used) == 2) {
+                if (rdna && n->type == T_H)
+                    fail("packed half-word element index");
+                else if (sscanf(src, "[%d:%d]%n", &hi, &lo, &used) == 2) {
                     if (hi < lo) fail("bits reversed ([0:31]: a bit reversal)");
                     n->hi = hi, n->lo = lo, src += used;
                 } else if (sscanf(src, "[%d]%n", &hi, &used) == 1 && strcmp(name, "VCC") && strcmp(name, "S2"))
@@ -234,12 +260,18 @@ static Node* primary(void) {
                     src += 3, n->num = 1;
             } else if (!strncmp(src, "[i]", 3))
                 src += 3, n->num = 1;
+            else if (rdna && *src == '[') {
+                /* dynamic bit index: S0.u[S1.u[4:0]] (s_bitcmp0/1_b32/b64) */
+                ++src;
+                n->idx = expr();
+                if (!eat("]")) fail("an unclosed '['");
+            }
             if (!strcmp(name, "SCC") || !strcmp(name, "VCC")) n->type = T_U;
             /* RDNA's SIMM16[15:0] next to a .u32 operand is the field's bits, as the opcode's type reads them
                (S_CMPK_GT_U32: SCC = (S0.u32 > SIMM16[15:0]), unsigned); a signed one is written signext(...) */
             if (n->type < 0 && rdna && n->hi >= 0) n->type = nametype >= 0 ? nametype : T_U;
             if (n->type < 0) n->type = (!strcmp(name, "SIMM16")) ? T_I : (nametype >= 0 ? nametype : dtype);
-            if (n->type == T_D) fail("a double (.d) operand: f64 is not modelled");
+            if (!rdna && n->type == T_D) fail("a double (.d) operand: f64 is not modelled");
             return n;
         }
         if (!strcmp(name, "PI2")) {    /* 2 pi, as the errata spell it */
@@ -278,17 +310,31 @@ static Node* unary(void) {
     return primary();
 }
 
+static int is_float_t(int t) { return t == T_F || t == T_D || t == T_H; }
+static int is_signed_t(int t) { return t == T_I || t == T_I16; }
+static const char* flt_fmt(int t) { return t == T_D ? ":f64" : t == T_H ? ":f16" : ":f32"; }
+static int int_bits(int t) {
+    if (rdna && (dtype == T_U || dtype == T_I) && (t == T_U16 || t == T_I16)) return wide ? 64 : 32;
+    if (rdna && (dtype == T_U16 || dtype == T_I16)) return 16;
+    return (t == T_U16 || t == T_I16) ? 16 : wide ? 64 : 32;
+}
+
 static int numtype(Node* a, Node* b) {
     int ta = a->type, tb = b ? b->type : -1;
+    if (ta == T_D || tb == T_D) return T_D;
     if (ta == T_F || tb == T_F) return T_F;
+    if (ta == T_H || tb == T_H) return T_H;
+    if (ta == T_I16 || tb == T_I16) return T_I16;
+    if (ta == T_U16 || tb == T_U16) return T_U16;
     if (ta == T_I || tb == T_I) return T_I;
     if (ta < 0 && tb < 0) return dtype;
     return T_U;
 }
 
-/* binary levels, lowest first: || && | ^ & == != < > <= >= <> << >> + - * / */
+/* binary levels, lowest first: || && | ^ & == != < > <= >= <> << >> + - * / ** */
 static const char* levels[][5] = {{"||", 0}, {"&&", 0}, {"|", 0}, {"^", 0}, {"&", 0}, {"==", "!=", 0},
-                                  {"<=", ">=", "<>", "<", ">"}, {"<<", ">>", 0}, {"+", "-", 0}, {"*", "/", 0}};
+                                  {"<=", ">=", "<>", "<", ">"}, {"<<", ">>", 0}, {"+", "-", 0}, {"*", "/", 0},
+                                  {"**", 0}};
 #define NLEVELS ((int)(sizeof levels / sizeof *levels))
 
 static Node* binary(int lv) {
@@ -300,8 +346,9 @@ static Node* binary(int lv) {
         ws();
         for (k = 0; k < 5 && levels[lv][k]; ++k) {
             size_t len = strlen(levels[lv][k]);
+            if (lv == NLEVELS - 1 && !rdna) continue; /* ** only for RDNA */
             if (!strncmp(src, levels[lv][k], len)) {
-                /* '|' is not '||', '&' not '&&', '<' not '<<' or '<=' */
+                /* '|' is not '||', '&' not '&&', '<' not '<<' or '<=', '*' not '**' */
                 if (len == 1 && (src[1] == src[0] || src[1] == '=' || (src[0] == '<' && src[1] == '>'))) continue;
                 hit = k;
                 break;
@@ -352,10 +399,11 @@ static void put(const char* fmt, ...) {
 
 static void lisp(Node* n, int want);
 
-/* an integer read signed: (sext 32 x) */
+/* an integer read signed: (sext W x) */
 static void lisp_signed(Node* n) {
-    put("(sext 32 ");
-    lisp(n, T_I);
+    int w = n->type == T_I16 ? 16 : wide ? 64 : 32;
+    put("(sext %d ", w);
+    lisp(n, n->type == T_I16 ? T_I16 : T_I);
     put(")");
 }
 
@@ -378,27 +426,28 @@ static int is_real(Node* n, double v) {
     return (n->kind == 'r' && n->real == v) || (n->kind == 'n' && n->num == (long long)v && v == (long long)v);
 }
 
-static void lisp_float_cmp(const char* op, Node* a, Node* b) {
-    if (!strcmp(op, "<")) put("(flt :f32 "), lisp(a, T_F), put(" "), lisp(b, T_F), put(")");
-    else if (!strcmp(op, ">")) put("(flt :f32 "), lisp(b, T_F), put(" "), lisp(a, T_F), put(")");
-    else if (!strcmp(op, "<=")) put("(fle :f32 "), lisp(a, T_F), put(" "), lisp(b, T_F), put(")");
-    else if (!strcmp(op, ">=")) put("(fle :f32 "), lisp(b, T_F), put(" "), lisp(a, T_F), put(")");
-    else if (!strcmp(op, "==")) put("(feq :f32 "), lisp(a, T_F), put(" "), lisp(b, T_F), put(")");
-    else if (!strcmp(op, "!=")) put("(logxor 1 (feq :f32 "), lisp(a, T_F), put(" "), lisp(b, T_F), put("))");
+static void lisp_float_cmp(const char* op, Node* a, Node* b, int ft) {
+    const char* f = flt_fmt(ft);
+    if (!strcmp(op, "<")) put("(flt %s ", f), lisp(a, ft), put(" "), lisp(b, ft), put(")");
+    else if (!strcmp(op, ">")) put("(flt %s ", f), lisp(b, ft), put(" "), lisp(a, ft), put(")");
+    else if (!strcmp(op, "<=")) put("(fle %s ", f), lisp(a, ft), put(" "), lisp(b, ft), put(")");
+    else if (!strcmp(op, ">=")) put("(fle %s ", f), lisp(b, ft), put(" "), lisp(a, ft), put(")");
+    else if (!strcmp(op, "==")) put("(feq %s ", f), lisp(a, ft), put(" "), lisp(b, ft), put(")");
+    else if (!strcmp(op, "!=")) put("(logxor 1 (feq %s ", f), lisp(a, ft), put(" "), lisp(b, ft), put("))");
     else /* <>: ordered and not equal */
-        put("(logior (flt :f32 "), lisp(a, T_F), put(" "), lisp(b, T_F), put(") (flt :f32 "), lisp(b, T_F), put(" "),
-            lisp(a, T_F), put("))");
+        put("(logior (flt %s ", f), lisp(a, ft), put(" "), lisp(b, ft), put(") (flt %s ", f), lisp(b, ft), put(" "),
+            lisp(a, ft), put("))");
 }
 
 static void lisp(Node* n, int want) {
-    (void)want;
     switch (n->kind) {
     case 'n':
-        if (want == T_F) put("(fconst :f32 %lld.0)", n->num);
-        else put("%lld", n->num < 0 ? (n->num & 0xFFFFFFFFll) : n->num);
+        if (is_float_t(want)) put("(fconst %s %lld.0)", flt_fmt(want), n->num);
+        else put("%lld", n->num < 0 ? (n->num & (wide ? -1ll : 0xFFFFFFFFll)) : n->num);
         return;
     case 'r':
-        put("(fconst :f32 %.17g%s)", n->real, n->real == (long long)n->real ? ".0" : "");
+        put("(fconst %s %.17g%s)", flt_fmt(is_float_t(want) ? want : (is_float_t(dtype) ? dtype : T_F)), n->real,
+            n->real == (long long)n->real ? ".0" : "");
         return;
     case 'o': {
         char base[sizeof dexpr];
@@ -414,103 +463,163 @@ static void lisp(Node* n, int want) {
             put("(gcn-lane %s)", base);    /* S2[i]: this lane's bit of a lane mask */
             return;
         }
+        if (n->idx) {
+            put("(logand 1 (ash %s (- ", base);
+            lisp(n->idx, T_U);
+            put(")))");
+            return;
+        }
         if (n->hi >= 0) {
-            if (n->type == T_I && want != T_U) put("(sext %d (ldb (byte %d %d) %s))", n->hi - n->lo + 1, n->hi - n->lo + 1, n->lo, base);
+            if (is_signed_t(n->type) && want != T_U && want != T_U16)
+                put("(sext %d (ldb (byte %d %d) %s))", n->hi - n->lo + 1, n->hi - n->lo + 1, n->lo, base);
             else put("(ldb (byte %d %d) %s)", n->hi - n->lo + 1, n->lo, base);
-        } else
+        } else if (rdna && (n->type == T_H || n->type == T_U16 || n->type == T_I16))
+            put("(ldb (byte 16 0) %s)", base);
+        else
             put("%s", base);
         return;
     }
     case 'u':
         if (n->op[0] == '!') put("(logxor 1 "), lisp(n->a, T_U), put(")");
-        else if (n->op[0] == '~') put("(wrap 32 (lognot "), lisp(n->a, T_U), put("))");
-        else if (n->a->type == T_F) put("(fneg :f32 "), lisp(n->a, T_F), put(")");
-        else put("(wrap 32 (- "), lisp(n->a, T_U), put("))");
+        else if (n->op[0] == '~') put("(wrap %d (lognot ", int_bits(n->type)), lisp(n->a, T_U), put("))");
+        else if (is_float_t(n->a->type)) put("(fneg %s ", flt_fmt(n->a->type)), lisp(n->a, n->a->type), put(")");
+        else put("(wrap %d (- ", int_bits(n->type)), lisp(n->a, T_U), put("))");
         return;
-    case 'c':
-        if (!strcmp(n->op, "float")) {
-            if (n->a->type == T_I) put("(int-to-f :f32 :rne "), lisp_signed(n->a), put(")");
-            else put("(int-to-f :f32 :rne "), lisp(n->a, T_U), put(")");
+    case 'c': {
+        int st = n->a->type < 0 ? dtype : n->a->type;
+        if (!strcmp(n->op, "float") || !strcmp(n->op, "double") || !strcmp(n->op, "float16")) {
+            int dt = !strcmp(n->op, "double") ? T_D : !strcmp(n->op, "float16") ? T_H : T_F;
+            if (is_float_t(st)) {
+                put("(fcvt %s %s :rne ", flt_fmt(dt), flt_fmt(st));
+                lisp(n->a, st);
+                put(")");
+            } else if (is_signed_t(st)) {
+                put("(int-to-f %s :rne ", flt_fmt(dt));
+                lisp_signed(n->a);
+                put(")");
+            } else {
+                put("(int-to-f %s :rne ", flt_fmt(dt));
+                lisp(n->a, T_U);
+                put(")");
+            }
         } else if (!strcmp(n->op, "int"))
-            put("(wrap 32 (fcvt-to-int :f32 :rtz "), lisp(n->a, T_F), put(" -2147483648 2147483647))");
+            put("(wrap 32 (fcvt-to-int %s :rtz ", flt_fmt(st)), lisp(n->a, st), put(" -2147483648 2147483647))");
         else if (!strcmp(n->op, "unsigned") || !strcmp(n->op, "uint"))
-            put("(fcvt-to-int :f32 :rtz "), lisp(n->a, T_F), put(" 0 4294967295)");
+            put("(fcvt-to-int %s :rtz ", flt_fmt(st)), lisp(n->a, st), put(" 0 4294967295)");
+        else if (!strcmp(n->op, "short"))
+            put("(wrap 16 (fcvt-to-int %s :rtz ", flt_fmt(st)), lisp(n->a, st), put(" -32768 32767))");
+        else if (!strcmp(n->op, "ushort"))
+            put("(fcvt-to-int %s :rtz ", flt_fmt(st)), lisp(n->a, st), put(" 0 65535)");
         else
             fail("a normalising cast ((unorm), (snorm))");
         return;
+    }
     case '?':
         put("(if (/= "), lisp(n->a, T_U), put(" 0) "), lisp(n->b, n->type), put(" "), lisp(n->c, n->type), put(")");
         return;
     case '{':
-        if (rdna) /* RDNA's {S0, S1}: the 64-bit value, S0 its high word (V_ALIGNBIT_B32) */
-            put("(logior (ash "), lisp(n->a, T_U), put(" 32) "), lisp(n->b, T_U), put(")");
-        else
+        if (rdna) { /* RDNA's {S0, S1}: 64-bit concat, or {S1[15:0], S0[15:0]} 32-bit pack */
+            int sh = (n->b->kind == 'o' && n->b->hi >= 0) ? (n->b->hi - n->b->lo + 1) : 32;
+            put("(logior (ash "), lisp(n->a, T_U), put(" %d) ", sh), lisp(n->b, T_U), put(")");
+        } else
             put("(logior (ash (ldb (byte 16 0) "), lisp(n->a, T_U), put(") 16) (ldb (byte 16 0) "), lisp(n->b, T_U),
                 put("))");
         return;
     case 'f': {
         const char* f = n->op;
         int t = n->a ? (n->a->type < 0 ? dtype : n->a->type) : dtype;
+        int ft = is_float_t(t) ? t : (is_float_t(dtype) ? dtype : T_F);
         if (!strcmp(f, "min") || !strcmp(f, "max") || !strcmp(f, "median")) {
             int is3 = n->c != NULL;
-            if (t == T_F) {
+            if (is_float_t(t)) {
                 const char* g = !strcmp(f, "min") ? "fminnum" : "fmaxnum";
+                const char* ff = flt_fmt(ft);
                 if (!strcmp(f, "median")) {
                     /* median(a, b, c) = max(min(a, b), min(max(a, b), c)) */
-                    put("(fmaxnum :f32 (fminnum :f32 "), lisp(n->a, T_F), put(" "), lisp(n->b, T_F),
-                        put(") (fminnum :f32 (fmaxnum :f32 "), lisp(n->a, T_F), put(" "), lisp(n->b, T_F), put(") "),
-                        lisp(n->c, T_F), put("))");
+                    put("(fmaxnum %s (fminnum %s ", ff, ff), lisp(n->a, ft), put(" "), lisp(n->b, ft),
+                        put(") (fminnum %s (fmaxnum %s ", ff, ff), lisp(n->a, ft), put(" "), lisp(n->b, ft), put(") "),
+                        lisp(n->c, ft), put("))");
                 } else if (is3)
-                    put("(%s :f32 (%s :f32 ", g, g), lisp(n->a, T_F), put(" "), lisp(n->b, T_F), put(") "),
-                        lisp(n->c, T_F), put(")");
+                    put("(%s %s (%s %s ", g, ff, g, ff), lisp(n->a, ft), put(" "), lisp(n->b, ft), put(") "),
+                        lisp(n->c, ft), put(")");
                 else
-                    put("(%s :f32 ", g), lisp(n->a, T_F), put(" "), lisp(n->b, T_F), put(")");
+                    put("(%s %s ", g, ff), lisp(n->a, ft), put(" "), lisp(n->b, ft), put(")");
             } else {
                 const char* g = !strcmp(f, "min") ? "min" : "max";
-                int s = t == T_I;
+                int s = is_signed_t(t), bw = int_bits(t);
                 if (!strcmp(f, "median")) {
-                    put("(wrap 32 (max (min "), lisp_int2("%s %s", n->a, n->b, s),
+                    put("(wrap %d (max (min ", bw), lisp_int2("%s %s", n->a, n->b, s),
                         put(") (min (max "), lisp_int2("%s %s", n->a, n->b, s), put(") "),
                         s ? lisp_signed(n->c) : lisp(n->c, T_U), put(")))");
                 } else if (is3)
-                    put("(wrap 32 (%s ", g), lisp_int2("%s %s", n->a, n->b, s), put(" "),
+                    put("(wrap %d (%s ", bw, g), lisp_int2("%s %s", n->a, n->b, s), put(" "),
                         s ? lisp_signed(n->c) : lisp(n->c, T_U), put("))");
                 else
-                    put("(wrap 32 (%s ", g), lisp_int2("%s %s", n->a, n->b, s), put("))");
+                    put("(wrap %d (%s ", bw, g), lisp_int2("%s %s", n->a, n->b, s), put("))");
             }
         } else if (!strcmp(f, "sqrt"))
-            put("(fsqrt :f32 :rne "), lisp(n->a, T_F), put(")");
+            put("(fsqrt %s :rne ", flt_fmt(ft)), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "trunc"))
-            put("(fround-int :f32 :rtz "), lisp(n->a, T_F), put(")");
+            put("(fround-int %s :rtz ", flt_fmt(ft)), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "floor"))
-            put("(fround-int :f32 :rtn "), lisp(n->a, T_F), put(")");
+            put("(fround-int %s %s ", flt_fmt(ft), rdna ? ":rdn" : ":rtn"), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "ceil"))
-            put("(fround-int :f32 :rtp "), lisp(n->a, T_F), put(")");
+            put("(fround-int %s %s ", flt_fmt(ft), rdna ? ":rup" : ":rtp"), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "round_nearest_even"))
-            put("(fround-int :f32 :rne "), lisp(n->a, T_F), put(")");
+            put("(fround-int %s :rne ", flt_fmt(ft)), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "log2"))
-            put("(gcn-log2 "), lisp(n->a, T_F), put(")");
+            put("(gcn-log2 "), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "pow") && is_real(n->a, 2.0))
-            put("(gcn-exp2 "), lisp(n->b, T_F), put(")");
+            put("(gcn-exp2 "), lisp(n->b, ft), put(")");
         else if (!strcmp(f, "sin") || !strcmp(f, "cos"))
-            put("(gcn-%s ", f), lisp(n->a, T_F), put(")");
+            put("(gcn-%s ", f), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "ldexp"))
-            put("(gcn-ldexp "), lisp(n->a, T_F), put(" "), lisp(n->b, T_I), put(")");
+            put("(gcn-ldexp "), lisp(n->a, ft), put(" "), lisp(n->b, T_I), put(")");
         else if (!strcmp(f, "abs"))
-            put("(wrap 32 (abs "), lisp_signed(n->a), put("))");
-        else if (!strcmp(f, "isNaN"))
-            put("(funord :f32 "), lisp(n->a, T_F), put(" "), lisp(n->a, T_F), put(")");
+            put("(wrap %d (abs ", int_bits(t)), lisp_signed(n->a), put("))");
+        else if (!strcmp(f, "isNaN") || (rdna && !strcmp(f, "isNan")))
+            put("(funord %s ", flt_fmt(ft)), lisp(n->a, ft), put(" "), lisp(n->a, ft), put(")");
         else if (!strcmp(f, "signext") && n->a->kind == 'o' && !strcmp(n->a->op, "SIMM16"))
             put("(wrap 32 (sext 16 (gcn-simm16)))");
-        else if (!strcmp(f, "signext") && n->a->kind == 'o' && n->a->hi >= 0)
-            put("(wrap 32 (sext %d (ldb (byte %d %d) ", n->a->hi - n->a->lo + 1, n->a->hi - n->a->lo + 1, n->a->lo),
-                lisp(n->a, T_U), put(")))");
-        else if (!strcmp(f, "UINT2FLT"))
+        else if (!strcmp(f, "signext") && n->a->kind == 'o' && n->a->hi >= 0) {
+            int sw = n->a->hi - n->a->lo + 1;
+            if (rdna) {
+                if (want == 99) {
+                    put("(sext %d ", sw);
+                    lisp(n->a, T_U);
+                    put(")");
+                } else {
+                    put("(wrap %d (sext %d ", int_bits(dtype), sw);
+                    lisp(n->a, T_U);
+                    put("))");
+                }
+            } else {
+                put("(wrap 32 (sext %d (ldb (byte %d %d) ", sw, sw, n->a->lo);
+                lisp(n->a, T_U);
+                put(")))");
+            }
+        } else if (rdna && !strcmp(f, "signext") && n->a->kind == 'o') {
+            int sw = int_bits(n->a->type);
+            put("(sext %d ", sw);
+            lisp(n->a, T_U);
+            put(")");
+        } else if (!strcmp(f, "UINT2FLT"))
             put("(int-to-f :f32 :rne "), lisp(n->a, T_U), put(")");
         else if (!strcmp(f, "flt32_to_flt16"))
             put("(fcvt :f16 :f32 :rtz "), lisp(n->a, T_F), put(")");
-        else if (!strcmp(f, "flt16_to_flt32"))
-            put("(fcvt :f32 :f16 :rne (ldb (byte 16 0) "), lisp(n->a, T_U), put("))");
+        else if (!strcmp(f, "flt16_to_flt32")) {
+            if (rdna && n->a->type == T_H)
+                put("(fcvt :f32 :f16 :rne "), lisp(n->a, T_H), put(")");
+            else
+                put("(fcvt :f32 :f16 :rne (ldb (byte 16 0) "), lisp(n->a, T_U), put("))");
+        } else if (rdna && !strcmp(f, "flt16_to_int16"))
+            put("(wrap 16 (fcvt-to-int :f16 :rtz "), lisp(n->a, T_H), put(" -32768 32767))");
+        else if (rdna && !strcmp(f, "flt16_to_uint16"))
+            put("(fcvt-to-int :f16 :rtz "), lisp(n->a, T_H), put(" 0 65535)");
+        else if (rdna && !strcmp(f, "int16_to_flt16"))
+            put("(int-to-f :f16 :rne (sext 16 "), lisp(n->a, T_U), put("))");
+        else if (rdna && !strcmp(f, "uint16_to_flt16"))
+            put("(int-to-f :f16 :rne (ldb (byte 16 0) "), lisp(n->a, T_U), put("))");
         else if (!strcmp(f, "CountOneBits"))
             put("(popcnt 32 "), lisp(n->a, T_U), put(")");
         else {
@@ -523,34 +632,51 @@ static void lisp(Node* n, int want) {
     case 'b': {
         const char* op = n->op;
         int t = numtype(n->a, n->b);
+        int bw = int_bits(t);
+        if (rdna && !strcmp(op, "*") && n->b->kind == 'b' && !strcmp(n->b->op, "**") && is_real(n->b->a, 2.0)) {
+            /* S0.f * (2 ** S1.i): ldexp */
+            put("(gcn-ldexp "), lisp(n->a, is_float_t(n->a->type) ? n->a->type : dtype), put(" "),
+                lisp_signed(n->b->b), put(")");
+            return;
+        }
         if (!strcmp(op, "||")) put("(logior "), lisp(n->a, T_U), put(" "), lisp(n->b, T_U), put(")");
         else if (!strcmp(op, "&&")) put("(logand "), lisp(n->a, T_U), put(" "), lisp(n->b, T_U), put(")");
         else if (!strcmp(op, "&")) lisp_int2("(logand %s %s)", n->a, n->b, 0);
         else if (!strcmp(op, "|")) lisp_int2("(logior %s %s)", n->a, n->b, 0);
         else if (!strcmp(op, "^")) lisp_int2("(logxor %s %s)", n->a, n->b, 0);
-        else if (!strcmp(op, "<<")) lisp_int2("(wrap 32 (ash %s %s))", n->a, n->b, 0);
-        else if (!strcmp(op, ">>") && n->a->kind == 'b' && !strcmp(n->a->op, "*") && n->b->kind == 'n' &&
-                 n->b->num == 32) {
+        else if (!strcmp(op, "<<")) {
+            put("(wrap %d (ash ", bw), lisp(n->a, T_U), put(" "), lisp(n->b, T_U), put("))");
+        } else if (!strcmp(op, ">>") && n->a->kind == 'b' && !strcmp(n->a->op, "*") && n->b->kind == 'n' &&
+                   n->b->num == 32) {
             /* (S0 * S1) >> 32: the high word of the 64-bit product, not of the product wrapped to 32 bits */
             if (n->a->type == T_I)
                 put("(wrap 32 (ash (* "), lisp_signed(n->a->a), put(" "), lisp_signed(n->a->b), put(") (- 32)))");
             else
                 put("(ash (* "), lisp(n->a->a, T_U), put(" "), lisp(n->a->b, T_U), put(") (- 32))");
         } else if (!strcmp(op, ">>")) {
-            if (n->a->type == T_I) put("(wrap 32 (ash "), lisp_signed(n->a), put(" (- "), lisp(n->b, T_U), put(")))");
-            else lisp_int2("(ash %s (- %s))", n->a, n->b, 0);
-        } else if (t == T_F) {
-            if (!strcmp(op, "+")) put("(fadd :f32 :rne "), lisp(n->a, T_F), put(" "), lisp(n->b, T_F), put(")");
-            else if (!strcmp(op, "-")) put("(fsub :f32 :rne "), lisp(n->a, T_F), put(" "), lisp(n->b, T_F), put(")");
-            else if (!strcmp(op, "*")) put("(fmul :f32 :rne "), lisp(n->a, T_F), put(" "), lisp(n->b, T_F), put(")");
-            else if (!strcmp(op, "/")) put("(fdiv :f32 :rne "), lisp(n->a, T_F), put(" "), lisp(n->b, T_F), put(")");
-            else lisp_float_cmp(op, n->a, n->b);
+            if (is_signed_t(n->a->type) || (n->a->kind == 'f' && !strcmp(n->a->op, "signext"))) {
+                put("(wrap %d (ash ", bw);
+                if (n->a->kind == 'f' && !strcmp(n->a->op, "signext")) lisp(n->a, 99);
+                else lisp_signed(n->a);
+                put(" (- "), lisp(n->b, T_U), put(")))");
+            } else
+                lisp_int2("(ash %s (- %s))", n->a, n->b, 0);
+        } else if (is_float_t(t)) {
+            const char* ff = flt_fmt(t);
+            if (!strcmp(op, "+")) put("(fadd %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
+            else if (!strcmp(op, "-")) put("(fsub %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
+            else if (!strcmp(op, "*")) put("(fmul %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
+            else if (!strcmp(op, "/")) put("(fdiv %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
+            else lisp_float_cmp(op, n->a, n->b, t);
         } else {
-            int s = t == T_I;
-            if (!strcmp(op, "+")) lisp_int2("(wrap 32 (+ %s %s))", n->a, n->b, 0);
-            else if (!strcmp(op, "-")) lisp_int2("(wrap 32 (- %s %s))", n->a, n->b, 0);
-            else if (!strcmp(op, "*")) lisp_int2("(wrap 32 (* %s %s))", n->a, n->b, s);
-            else if (!strcmp(op, "/")) fail("an integer division");
+            int s = is_signed_t(t);
+            if (!strcmp(op, "+")) {
+                put("(wrap %d (+ ", bw), lisp(n->a, T_U), put(" "), lisp(n->b, T_U), put("))");
+            } else if (!strcmp(op, "-")) {
+                put("(wrap %d (- ", bw), lisp(n->a, T_U), put(" "), lisp(n->b, T_U), put("))");
+            } else if (!strcmp(op, "*")) {
+                put("(wrap %d (* ", bw), lisp_int2("%s %s", n->a, n->b, s), put("))");
+            } else if (!strcmp(op, "/")) fail("an integer division");
             else if (!strcmp(op, "==")) lisp_int2("(b2i (= %s %s))", n->a, n->b, 0);
             else if (!strcmp(op, "!=")) lisp_int2("(b2i (/= %s %s))", n->a, n->b, 0);
             else if (!strcmp(op, "<>")) lisp_int2("(b2i (/= %s %s))", n->a, n->b, 0);
@@ -576,6 +702,14 @@ static int ends_with(const char* s, const char* t) {
 }
 
 static int type_of_name(const char* name) {
+    if (rdna) {
+        if (ends_with(name, "_f64")) return T_D;
+        if (ends_with(name, "_f16") && !strstr(name, "_f32_f16") && !strstr(name, "_f16_f32")) return T_H;
+        if (ends_with(name, "_i16") && !strstr(name, "_i32_i16")) return T_I16;
+        if ((ends_with(name, "_u16") || ends_with(name, "_b16")) && !strstr(name, "_b32_b16")) return T_U16;
+        if (ends_with(name, "_i64")) return T_I;
+        if (ends_with(name, "_u64")) return T_U;
+    }
     if (ends_with(name, "_f32")) return T_F;
     if (ends_with(name, "_i32")) return T_I;
     if (ends_with(name, "_u32")) return T_U;
@@ -615,23 +749,26 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
         if (!strcmp(k_sem_errata_rdna[k].name, name)) d = k_sem_errata_rdna[k].desc;
     while (*d == ' ' || *d == '=') ++d;
     snprintf(desc, sizeof desc, "%s", d);
-    wide = rdna && (!strcmp(fmt, "sop1") || !strcmp(fmt, "sop2") || !strcmp(fmt, "sopc") || !strcmp(fmt, "sopk")) &&
-           (ends_with(name, "_b64") || ends_with(name, "_u64") || ends_with(name, "_i64"));
+    wide = rdna && (ends_with(name, "_b64") || ends_with(name, "_u64") || ends_with(name, "_i64"));
     dsubst = 0;
     /* what the guide adds after a description: a page footer, prose */
     if ((p = strstr(desc, "Vector ALU instructions"))) *p = 0;
     if ((p = strstr(desc, "Scalar ALU"))) *p = 0;
-    if (!wide && (ends_with(name, "_f64") || ends_with(name, "_i64") || ends_with(name, "_u64") ||
-                  strstr(name, "_f64_") || strstr(name, "_x2"))) {
+    if (!rdna && !wide && (ends_with(name, "_f64") || ends_with(name, "_i64") || ends_with(name, "_u64") ||
+                           strstr(name, "_f64_") || strstr(name, "_x2"))) {
         snprintf(why_out, sizeof why_out, "64-bit operands (f64, i64, u64): not modelled in the lanes yet");
         return 0;
     }
-    if (rdna && (ends_with(name, "_i16") || ends_with(name, "_u16") || ends_with(name, "_b16") ||
-                 ends_with(name, "_f16") || strstr(name, "_16_") || ends_with(name, "_u8") || ends_with(name, "_i8"))) {
-        snprintf(why_out, sizeof why_out, "16-bit or byte operands: the halves and the bytes are not modelled");
-        return 0;
-    }
-    if (ends_with(name, "_b64") || wide) width = 64;
+    if (rdna && (ends_with(name, "_f64") || strstr(name, "_f64_") || wide))
+        width = 64;
+    else if (rdna && (ends_with(name, "_f16") || ends_with(name, "_i16") || ends_with(name, "_u16") ||
+                      ends_with(name, "_b16")) &&
+             !strstr(name, "_b32_b16") && !strstr(name, "_i32_i16") && !strstr(name, "_u32_u16") &&
+             !strstr(name, "_f32_f16") && !strstr(name, "_i16_f32") && !strstr(name, "_u16_f32") &&
+             !strstr(name, "_u16_u32") && !strstr(name, "_i16_i32") && !strstr(name, "_pk_"))
+        width = 16;
+    else if (ends_with(name, "_b64") || wide)
+        width = 64;
     nametype = type_of_name(name);
     /* the hand-written (src/isa/gcn/sem.lisp): where the guide's formula is not the hardware's */
     if (!strcmp(name, "v_bfe_i32") || !strcmp(name, "s_bfe_i32") || !strcmp(name, "s_bfe_i64")) {
@@ -669,11 +806,15 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
         emit_def(o, name, width);
         return 1;
     }
-    /* if (SCC) D.t = expr; else NOP: s_cmov, s_cmovk */
+    /* if (SCC) [then] D.t = expr; [else NOP | endif]: s_cmov, s_cmovk */
     if (!strncmp(src, "if (SCC) ", 9) || !strncmp(src, "if(SCC) ", 8)) {
         Node* e;
         src = strchr(src, ')') + 1;
         ws();
+        if (rdna && !strncmp(src, "then", 4) && !isalnum((unsigned char)src[4])) {
+            src += 4;
+            ws();
+        }
         if (*src != 'D') {
             snprintf(why_out, sizeof why_out, "an if without 'D ='");
             return 0;
@@ -710,7 +851,7 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
         while (*src == '.' || *src == ' ') ++src;
         if (*src && !why) fail("a statement after the result");
         put("(gcn-set-exec ");
-        lisp(e, nametype >= 0 ? nametype : T_U);
+        lisp(e, T_U);
         put(")");
         if (why) {
             snprintf(why_out, sizeof why_out, "%s", why);
@@ -726,10 +867,23 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
     }
     ++src;
     /* RDNA's compares: D[threadId], this lane's bit of the destination mask (VCC, or VOP3's SDST) */
-    if (rdna && !strncmp(src, "[threadId]", 10)) src += 10;
+    int cmp_dst = 0;
+    if (rdna && !strncmp(src, "[threadId]", 10)) {
+        src += 10;
+        cmp_dst = 1;
+    }
     dtype = suffix();
+    /* RDNA's D.u[31:0] / D.u[15:0] / D.i[15:0] */
+    if (rdna && *src == '[' && isdigit((unsigned char)src[1])) {
+        int hi, lo, used;
+        if (sscanf(src, "[%d:%d]%n", &hi, &lo, &used) == 2 && lo == 0 && (hi == 31 || hi == 15)) {
+            src += used;
+            if (hi == 15 && dtype == T_I) dtype = T_I16;
+            else if (hi == 15 && dtype == T_U) dtype = T_U16;
+        }
+    }
     if (dtype < 0) dtype = nametype >= 0 ? nametype : T_U;
-    if (dtype == T_D) {
+    if (!rdna && dtype == T_D) {
         snprintf(why_out, sizeof why_out, "a double (.d) result: f64 is not modelled");
         return 0;
     }
@@ -748,7 +902,7 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
         put("(gcn-d ");
         {
             size_t at = olen;
-            lisp(e, dtype);
+            lisp(e, cmp_dst ? T_U : dtype);
             snprintf(dexpr, sizeof dexpr, "%.*s", (int)(olen - at), obuf + at);
         }
         put(")");
@@ -790,27 +944,48 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
             } else if (rdna && !strncmp(rest, "SCC = (D != 0)", 14)) {
                 put(" (gcn-set-scc (b2i (/= %s 0)))", dexpr); /* RDNA's spelling of the GCN sentence above */
                 rest += 14;
-            } else if (rdna && !strncmp(rest, "SCC = (", 7)) {
-                /* RDNA's SCC of the result, written over D: SCC = (D.u != 0), SCC = (S0.u[31] != S1.u[31] &&
-                   S0.u[31] != D.u[31]); D there is the result's form */
-                Node* e2;
-                src = rest + 6;
-                dsubst = 1;
-                e2 = expr();
-                put(" (gcn-set-scc ");
-                lisp(e2, T_U);
-                put(")");
-                dsubst = 0;
-                rest = src;
+            } else if (rdna && (!strncmp(rest, "SCC = ", 6) || !strncmp(rest, "VCC = ", 6) ||
+                                !strncmp(rest, "VCC[threadId] = ", 16))) {
+                /* RDNA's SCC/VCC sentences: carry-out (>= 0x100000000), borrow-out with carry-in, or an expr over D */
+                int vcc = rest[0] == 'V';
+                const char* rhs = strchr(rest, '=') + 1;
+                while (*rhs == ' ') ++rhs;
+                if (strstr(rhs, "0x100000000") && top->kind == 'b' && !strcmp(top->op, "+")) {
+                    put(vcc ? " (gcn-set-vcc " : " (gcn-set-scc ");
+                    if (top->a->kind == 'b' && !strcmp(top->a->op, "+")) {
+                        put("(carry-out 32 ");
+                        lisp(top->a->a, T_U), put(" "), lisp(top->a->b, T_U), put(" "), lisp(top->b, T_U), put("))");
+                    } else {
+                        put("(carry-out 32 ");
+                        lisp(top->a, T_U), put(" "), lisp(top->b, T_U), put("))");
+                    }
+                    rest = rhs + strlen(rhs);
+                } else if (top->kind == 'b' && !strcmp(top->op, "-") && top->a->kind == 'b' &&
+                           !strcmp(top->a->op, "-") && strstr(rhs, " > ")) {
+                    /* borrow-out of (a - b - cin): (S1 + cin > S0) would wrap if emitted via + */
+                    put(vcc ? " (gcn-set-vcc (borrow-out 32 " : " (gcn-set-scc (borrow-out 32 ");
+                    lisp(top->a->a, T_U), put(" "), lisp(top->a->b, T_U), put(" "), lisp(top->b, T_U), put("))");
+                    rest = rhs + strlen(rhs);
+                } else {
+                    Node* e2;
+                    src = rhs;
+                    dsubst = 1;
+                    e2 = expr();
+                    put(vcc ? " (gcn-set-vcc " : " (gcn-set-scc ");
+                    lisp(e2, T_U);
+                    put(")");
+                    dsubst = 0;
+                    rest = src;
+                }
             } else if (!strncmp(rest, "SCC = 1 if S0 is min", 20) || !strncmp(rest, "SCC = 1 if S0 is max", 20)) {
                 put(" (gcn-set-scc (b2i (= %s (gcn-s 0))))", dexpr);
                 rest += 20;
-            } else if (!strncmp(rest, "EXEC = ", 7)) {
+            } else if (!strncmp(rest, "EXEC = ", 7) || (rdna && !strncmp(rest, "EXEC_LO = ", 10))) {
                 /* the saveexec rows: D.u = EXEC, EXEC = expr. SCC = 1 if the new value of EXEC is non-zero */
                 char ex[4096];
                 size_t at;
                 Node* e2;
-                src = rest + 7;
+                src = strchr(rest, '=') + 1;
                 e2 = expr();
                 at = olen;
                 lisp(e2, T_U);
@@ -819,10 +994,13 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
                 obuf[olen] = 0;
                 put(" (gcn-set-exec %s)", ex);
                 rest = src;
-                while (*rest == '.' || *rest == ' ') ++rest;
+                while (*rest == '.' || *rest == ';' || *rest == ' ') ++rest;
                 if (!strncmp(rest, "SCC = 1 if the new value of EXEC is non-zero", 44)) {
                     put(" (gcn-set-scc (b2i (/= %s 0)))", ex);
                     rest += 44;
+                } else if (rdna && (!strncmp(rest, "SCC = (EXEC != 0)", 17) || !strncmp(rest, "SCC = (EXEC_LO != 0)", 20))) {
+                    put(" (gcn-set-scc (b2i (/= %s 0)))", ex);
+                    rest = strchr(rest, ')') + 1;
                 }
             } else if (isupper((unsigned char)*rest) && (!strncmp(rest, "SCC", 3) || !strncmp(rest, "VCC", 3) ||
                                                          !strncmp(rest, "EXEC", 4) || !strncmp(rest, "D", 1))) {

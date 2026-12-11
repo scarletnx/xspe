@@ -1,4 +1,4 @@
-# src/isa/rdna: AMD RDNA (gfx10, gfx11), the shader ISA of the PS5's, the Xbox Series' and Samsung Xclipse GPUs
+# src/isa/rdna: AMD RDNA (gfx10, gfx11, gfx12), the shader ISA of the PS5's, the Xbox Series' and Samsung Xclipse GPUs
 
 Package `ISA.RDNA`. The shader instruction set of AMD's gfx10 GPUs (RDNA 1
 and RDNA 2): the GPU of `src/sys/ps5`, and of the Xbox Series X and S
@@ -17,12 +17,12 @@ its VALU opcodes are the tiles a guest's shader is covered with).
 |---|---|
 | `package.lisp` | `ISA.RDNA` and its exports |
 | `state.lisp` | `defisa rdna` (32-bit little-endian dwords), the state of one wave (`rdna`: the scalar operand space with the SGPRs, VCC, TTMP, M0, NULL and EXEC in it; VGPRs by lane; SCC; wave32/64; MODE, STATUS, TRAPSTS; PC), docs/norm.md's declarations (`defregs`: NULL hard-wired to zero; `defexceptions`; `defcontrol`: branches relative to the next instruction, a 48-bit PC; `defmem`: little-endian), the operand codes (`+src-...+`) |
-| `model/gfx1013.lisp`, `model/gfx1030.lisp`, `model/xbsx.lisp`, `model/gfx1100.lisp` (RDNA 3) | the models (core `defmodel`), one loaded per build (`XSPE_RDNA_MODEL`): what differs between gfx10 GPUs (below) |
+| `model/gfx1013.lisp`, `model/gfx1030.lisp`, `model/xbsx.lisp`, `model/gfx1100.lisp` (RDNA 3), `model/gfx1201.lisp` (RDNA 4) | the models (core `defmodel`), one loaded per build (`XSPE_RDNA_MODEL`): what differs between RDNA GPUs (below) |
 | `tile.lisp` | `rt-tile-offset`: where an element of a surface of the render-target tile mode (#x1B, every PS5 scan-out buffer's) lies: 64 KiB blocks in rows, the XOR swizzle inside a block for 1 to 16 bytes an element [KYTYPS5]; `std-tile-offset`: the standard swizzles 256B_S, 4KB_S, 64KB_S (modes 1, 5, 9) from addrlib's patterns [MESAADDR] (test `rdna_tile`) |
 | `defrdna.lisp` | the tables: `defrdnafmt` (an encoding family), `defrdnaenc` (an instruction: its family and opcode), `defrdnavop3` (a family's VOP3 forms), `defrdnatail` (the dwords after a family's own); `rdna-encoding`, `rdna-field`, `define-rdna-classifier` |
-| `gen/fmt-rdna1.lisp`, `gen/fmt-rdna2.lisp`, `gen/fmt-rdna3.lisp` | each table's 25 encoding families and the VOP3 offsets of VOPC, VOP2, VOP1 and VINTRP (generated: `tools/gcngen --family gfx10 --xml`) |
-| `formats.lisp` | what the hand adds to the families: EXP's one instruction and the tails; the run-time classifier `rdna-format-of` / `rdna-format-dwords` |
-| `gen/rdna1.lisp`, `gen/rdna2.lisp`, `gen/rdna3.lisp` | RDNA 1's opcode table (1148 instructions), RDNA 2's (1152) and RDNA 3's (1147) (generated: `tools/gcngen --family gfx10 --xml`) |
+| `gen/fmt-rdna1.lisp`, `gen/fmt-rdna2.lisp`, `gen/fmt-rdna3.lisp`, `gen/fmt-rdna4.lisp` | each table's 25 encoding families and the VOP3 offsets of VOPC, VOP2, VOP1 (and VINTRP on gfx10) (generated: `tools/gcngen --family gfx10 --xml`) |
+| `formats.lisp` | what the hand adds to the families: EXP's one instruction (gfx10-11) and the tails; the run-time classifier `rdna-format-of` / `rdna-format-dwords` |
+| `gen/rdna1.lisp`, `gen/rdna2.lisp`, `gen/rdna3.lisp`, `gen/rdna4.lisp` | RDNA 1's opcode table (1148 instructions), RDNA 2's (1152), RDNA 3's (1147) and RDNA 4's (1264) (generated: `tools/gcngen --family gfx10 --xml`) |
 | `add/bvh.lisp` | RDNA 2's two BVH instructions, which gfx1013 adds to RDNA 1's table (`:opcodes-add`) |
 | `add/atc.lisp` | S_ATC_PROBE and S_ATC_PROBE_BUFFER, which the specification leaves out of RDNA 2 and gfx1030 and xbsx add |
 | `decode.lisp` | `rdna-decode`, `rdna-insn-dwords`, `rdna-say-op`, made from the tables above |
@@ -32,7 +32,7 @@ its VALU opcodes are the tiles a guest's shader is covered with).
 | `elf.lisp` | `rdna-co-write` (in the subset ctil lowers: a kit writes it at run time) and `rdna-code-object` (the same, evaluated, behind checks that name what they refuse): a kernel's dwords as the shared object ROCm's HSA runtime loads (the ELF header for the agent's processor, the kernel descriptor, the metadata note, both symbol tables), with no assembler or linker |
 | `host.lisp` | where RDNA is the GPU host's: the HSA runtime's calls a kit dispatches with (`host-hsa-open`, `-load`, `-alloc`, `-dispatch` ...; the hsa resolute, `tools/ctil/resolute/hsa`) |
 | `sem.lisp` | `defrdnasem` (one lane's semantics in the core vocabulary), the lane forms (`rdna-s`, `rdna-d`, `rdna-vcc` ...), the hand-written remainder, `rdna-int-valu` (the integer VALU view the ROCm host's tiles take) |
-| `gen/sem-rdna1.lisp`, `gen/unread-rdna1.lisp`, `gen/sem-rdna2.lisp`, `gen/unread-rdna2.lisp` | RDNA 1's ALU opcodes' semantics read from chapter 12's pseudo-code of its guide (183, 412 not read with why) and RDNA 2's (180, 413) (generated: `tools/gcngen --family gfx10 --sem`); the scalar unit's 64-bit opcodes as 64-bit values |
+| `gen/sem-rdna1.lisp`, `gen/unread-rdna1.lisp`, `gen/sem-rdna2.lisp`, `gen/unread-rdna2.lisp` | RDNA 1's ALU opcodes' semantics read from chapter 12's pseudo-code of its guide (423, 172 not read with why) and RDNA 2's (420, 173) (generated: `tools/gcngen --family gfx10 --sem`); 16-bit, 32-bit and 64-bit scalar and vector operands, carries and borrows |
 
 ## The families
 
@@ -68,6 +68,29 @@ takes it, and the shared files follow the model's `:gfx`
 Test `rdna_decode_gfx1100` (the table against itself and llvm-mc 23's
 gfx1100 words), `rdna_llvm_gfx1100` (every instruction through llvm-mc
 20 or later, `XSPE_REGEN`).
+
+### RDNA 4 (gfx12)
+
+RDNA 4 adds a fourth table, `gen/fmt-rdna4.lisp` and `gen/rdna4.lisp`
+(1264 instructions under their RDNA 4 names, e.g. `s_wait_loadcnt`,
+`global_load_b32`, `ds_load_b32`), from `amdgpu_isa_rdna4.xml` of
+[AMDMRISA]. A model with `:gfx 12` and `:opcodes :rdna4`
+(`model/gfx1201.lisp`, `:amdgpu-family 152`) selects it:
+
+* 96-bit (3-dword) vector memory families replace gfx10/11's 64-bit
+  ones: `VBUFFER`, `VIMAGE`, `VSAMPLE`, `VFLAT`, `VSCRATCH` and
+  `VGLOBAL` (fixed 3 dwords, with no NSA tail).
+* `VDS`, `VDSDIR` and `VEXPORT` replace `DS`, `LDSDIR` and `EXP`;
+  `VEXPORT` carries its single opcode in `gen/rdna4.lisp`.
+* `SOP2` gains literal-carrying `s_fmaak_f32` and `s_fmamk_f32`.
+* Operands 124 and 125 stay NULL and M0 (as gfx11), and VOP3/VOP3P DPP
+  and VOPD literal tails follow gfx11.
+
+Tests: `rdna_decode_gfx1201` (every table instruction and VOP3 form plus
+48 llvm-mc 23.1.6 gfx1201 vectors), `rdna_llvm_gfx1201` (all 1264/1264
+instructions through `llvm-mc --disassemble -mcpu=gfx1201`, `XSPE_REGEN`),
+and `rdna_encode_llvm_gfx1201` (31 encoded gfx1201 instructions read back
+by `llvm-mc`).
 
 Each family is one `defrdnafmt` in `gen/fmt-<table>.lisp`, written from
 the specification's `<Encoding>`: its fields by bit offset and width
@@ -173,8 +196,12 @@ function of the guide's) is listed in `gen/unread-rdna2.lisp` with why.
 (defrdnasem v_cmp_lt_i32 32 (rdna-d (b2i (< (sext 32 (rdna-s 0)) (sext 32 (rdna-s 1))))))
 ```
 
+The test `rdna_sem_ext` (`tests/isa/rdna/semext.lisp`) executes 105
+concrete vectors across the expanded 16/32/64-bit generated and
+hand-written semantics (carries, borrows, shifts, bitfields, f16/f32/f64,
+packed ops, dot products, cubemap, div fixup, VOPD and RDNA 3/4 renames).
 The test `rdna_sem_gpu` (`tests/isa/rdna/semgpu.lisp`) runs every 32-bit
-integer VALU opcode the semantics hold (58) on the device through ROCm
+integer VALU opcode the semantics hold (64) on the device through ROCm
 (`tests/isel/rocmgpu.cmake`, `-DXSPE_ROCM_DIR`) and compares each result
 with the body, bit for bit, on 1024 invocations of edge, small and random
 operands. It found R-4 and the end of G-14 below.
@@ -251,12 +278,13 @@ a device loads one (LLVM sets the XNACK flag with their machine).
 |---|---|
 | `rdna_decode`, `rdna_decode_gfx1013` | for the gfx1030 and the gfx1013 model: every instruction of the table, encoded from its string, decodes to itself with its length; every VOP3 form decodes to its instruction; 20 instructions from llvm-mc (literals, DPP16, DPP8, SDWA, a VOP3 literal, NSA, BVH, EXP; the same bytes for both gfx) give llvm-mc's name and length |
 | `lower_rdna` | the decoder lowered to C (ctil `--emit`): a stream of llvm-mc's instructions walked by `rdna-insn-dwords` |
-| `rdna_regen` | REGEN mode: the six generated files of `gen/` against a fresh gcngen run (the families and opcodes of both tables from the XML, RDNA 2's semantics from the guide) |
-| `rdna_llvm_gfx1030`, `rdna_llvm_gfx1013` | REGEN mode and an `llvm-mc`: every instruction of the model, as words, through `llvm-mc --disassemble -mcpu=<gfx>`, which must give its name: 1137 of 1155 and 1133 of 1151 do with LLVM 23.1.6, the other 18 are the packed and subsampled image forms (`image_load_pck2`, `image_store_by4` ...), which the specification lists and LLVM has no instruction for (the test names them and fails on any other). It checks OP and the families' fixed bits, not their other fields |
+| `rdna_regen` | REGEN mode: the generated files of `gen/` against a fresh gcngen run (the families and opcodes of RDNA 1-4 from the XML, RDNA 1 and 2's semantics from the guides) |
+| `rdna_llvm_gfx1030`, `rdna_llvm_gfx1013`, `rdna_llvm_gfx1100`, `rdna_llvm_gfx1201` | REGEN mode and an `llvm-mc`: every instruction of the model, as words, through `llvm-mc --disassemble -mcpu=<gfx>`, which must give its name: 1137/1155 (gfx1030), 1133/1151 (gfx1013), 1148/1148 (gfx1100) and 1264/1264 (gfx1201) do with LLVM 23.1.6; the 18 missing on gfx10 are the packed and subsampled image forms (`image_load_pck2`, `image_store_by4` ...), which the specification lists and LLVM has no instruction for |
 | `rdna_rop` | the two combinations' roles and plan, in any order and case of the ISAs; a set that is neither refused with its ISAs and the ones there are |
-| `rdna_cost` | the cost model: it is `*rdna-cost*` and leaves `*cost-gpu*` alone; each of the 58 integer VALU opcodes with its class and units, a float opcode with none |
+| `rdna_cost` | the cost model: it is `*rdna-cost*` and leaves `*cost-gpu*` alone; each of the 64 integer VALU opcodes with its class and units, a float opcode with none |
 | `rdna_encode`, `rdna_encode_refuse` | the encoder's instructions (every integer VALU opcode's VOP3 form, one-dword forms, constants, a literal, the kernels' loads, stores and waits), and a value its field cannot hold refused with both named |
-| `rdna_encode_llvm` | the encoder's bytes through llvm-mc's disassembler for gfx1030: each must read back as its text (all 75 do, with LLVM 22 and 23; a field the instruction does not read is not compared, the two versions fill it differently) |
+| `rdna_encode_llvm`, `rdna_encode_llvm_gfx1201` | the encoder's bytes through llvm-mc's disassembler for gfx1030 (81 instructions) and gfx1201 (31 instructions): each must read back as its text |
+| `rdna_sem`, `rdna_sem_ext` | the semantics registry and 105 concrete lane execution vectors across the generated and hand-written 16/32/64-bit SALU, VALU and VOPD bodies |
 | `rdna_elf`, `rdna_elf_refuse` | the code object writer: a file's header, segments, sections, symbols, descriptor and note read back out of its bytes, the VGPR granules of 1 to 256 VGPRs (as LLVM's assembler writes them); a processor with no machine flag refused with its name |
 | `rdna_elf_llvm` | with an `llvm-readelf` beside the compiler (else SKIP): its reading of the same file, which must name gfx1030, both symbols in both tables and the metadata's values, and warn of nothing |
 | `lower_rdna_elf` | the writer lowered to C (`elflow.lisp`): five kernels' files (two names, five processors, 1 to 15 arguments, 2 to 16384 dwords), each its size and hash, and seven values it refuses with their reason; evaluated, the same file prints the same |
@@ -281,7 +309,8 @@ it loads.
 | `xbsx` | the Xbox Series X and S: RDNA 2 [XBSXHC] *(unverified)*, taken as gfx1030 (the maintainer chose) | `:rdna2` | as gfx1030 |
 | `gfx1033` | Van Gogh / Sephiroth (the Steam Deck): RDNA 2, `:amdgpu-family` 144 | `:rdna2` | as gfx1030 |
 | `gfx1036` | Raphael and Granite Ridge's integrated GPU (Radeon 610M): RDNA 2, `:amdgpu-family` 149 | `:rdna2` | as gfx1030 |
-| `gfx1100` | RDNA 3 (gfx11), [AMDMRISA]'s table alone (no semantics) | `:rdna3` | `:bvh :dot :wmma :vopd` |
+| `gfx1100` | RDNA 3 (gfx11), [AMDMRISA]'s table | `:rdna3` | `:bvh :dot :wmma :vopd` |
+| `gfx1201` | RDNA 4 (gfx12), `:amdgpu-family` 152, [AMDMRISA]'s table | `:rdna4` | `:bvh :dot :wmma :vopd` |
 | `xclipse920`, `xclipse940`, `xclipse950` | Samsung's Xclipse (below): gfx11 shader core | `:rdna3` | `:bvh :dot :vopd` |
 
 The features follow the guide's "Feature Changes in RDNA2 Devices" and
@@ -461,9 +490,8 @@ the TITAN register map, gfx11 semantics, an Exynos 2200 or later machine
 
 ## Not done
 
-* The rest of the semantics (`gen/unread-rdna2.lisp`): the float bodies
-  with IEEE_MODE branches, the loops (V_BCNT, V_FFBH), the 16-bit and
-  64-bit operands, the carries into VCC, the scalar opcodes on 64-bit
-  masks, RDNA 1's (gfx1013's) table.
+* The remaining unread semantics (`gen/unread-rdna2.lisp`: memory/image/DS/SMEM,
+  wave-wide lane-permute/DPP/WMMA/interpolation ops, and IEEE_MODE/special
+  transcendental edge cases).
 * A step function that consumes the literal, DPP/SDWA and NSA dwords.
 * A machine for the Xbox Series.

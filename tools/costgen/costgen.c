@@ -1777,8 +1777,10 @@ write_rdna_model(const char *dir, const struct gpu_model *g, const char *doc, co
 			for (k = 0; k < nfam; k++)
 				if (!strcmp(fam[k][0], name))
 					family = fam[k][1];
-			if (!family)
-				die("%s: %s is not in the opcode table %s", sems[i], name, table);
+			if (!family) {
+				skipped++;
+				continue;
+			}
 			cls = rdna_class(family, d->kid[1], &why);
 			if (!cls) {
 				snprintf(unknown + strlen(unknown), sizeof unknown - strlen(unknown),

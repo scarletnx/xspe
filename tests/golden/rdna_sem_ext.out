@@ -1,0 +1,107 @@
+s_add_u32 -> #x1 scc=1 vcc=0 exec=#x0
+s_addc_u32 -> #x0 scc=1 vcc=0 exec=#x0
+s_sub_u32 -> #xFFFFFFFE scc=1 vcc=0 exec=#x0
+s_subb_u32 -> #x0 scc=1 vcc=0 exec=#x0
+s_addk_i32 -> #x80000000 scc=1 vcc=0 exec=#x0
+v_add_co_u32 -> #x0 scc=0 vcc=1 exec=#x0
+v_sub_co_u32 -> #xFFFFFFFF scc=0 vcc=1 exec=#x0
+v_add_co_ci_u32 -> #x0 scc=0 vcc=1 exec=#x0
+v_sub_co_ci_u32 -> #x0 scc=0 vcc=1 exec=#x0
+v_subrev_co_ci_u32 -> #x0 scc=0 vcc=1 exec=#x0
+s_ashr_i32 -> #xF8000000 scc=1 vcc=0 exec=#x0
+s_ashr_i64 -> #xF800000000000000 scc=1 vcc=0 exec=#x0
+s_bfm_b64 -> #xFF0
+s_bfe_i32 -> #xFFFFFF80 scc=1 vcc=0 exec=#x0
+s_bfe_i64 -> #xFFFFFFFFFFFFFF80 scc=1 vcc=0 exec=#x0
+s_pack_ll_b32_b16 -> #x44442222
+s_pack_lh_b32_b16 -> #x33332222
+s_pack_hh_b32_b16 -> #x33331111
+s_pack_hl_b32_b16 -> #x44441111
+s_sext_i32_i8 -> #xFFFFFF80
+s_sext_i32_i16 -> #xFFFF8000
+s_abs_i32 -> #x5 scc=1 vcc=0 exec=#x0
+s_absdiff_i32 -> #x7 scc=1 vcc=0 exec=#x0
+s_cmov_b32 -> #x12345678
+s_cmov_b32 -> #x99
+s_bitcmp1_b32 -> #x0 scc=1 vcc=0 exec=#x0
+s_bitcmp0_b64 -> #x0 scc=1 vcc=0 exec=#x0
+s_and_saveexec_b32 -> #xFF scc=1 vcc=0 exec=#xF
+s_andn1_wrexec_b32 -> #xF0 scc=1 vcc=0 exec=#xF0
+s_brev_b32 -> #x80000001
+s_bcnt1_i32_b32 -> #x10
+s_bcnt0_i32_b32 -> #x10
+s_ff0_i32_b32 -> #x4
+s_ff1_i32_b32 -> #x4
+s_flbit_i32_b32 -> #xB
+s_flbit_i32 -> #xB
+s_quadmask_b32 -> #x12
+s_bitreplicate_b64_b32 -> #x33
+s_wqm_b32 -> #xFF
+v_min_f32 -> #xC0400000
+v_min_f32 -> #x3FC00000
+v_max_f32 -> #x40000000
+v_ceil_f32 -> #x40000000
+v_min3_f32 -> #x3F800000
+v_max3_f32 -> #x40400000
+v_minmax_f32 -> #x40400000
+v_maxmin_f32 -> #x40400000
+v_add_f64 -> #x400E000000000000
+v_mul_f64 -> #x4028000000000000
+v_fma_f64 -> #x4024000000000000
+v_min_f64 -> #xBFF0000000000000
+v_ceil_f64 -> #x4000000000000000
+v_floor_f64 -> #xC000000000000000
+v_cvt_f64_i32 -> #xC014000000000000
+v_cvt_i32_f64 -> #xFFFFFFFB
+v_cvt_f32_f64 -> #x40600000
+v_cmp_lt_f64 -> #x1
+v_cmp_o_f32 -> #x1
+v_cmp_u_f32 -> #x1
+v_cmp_class_f32 -> #x1
+v_cmp_class_f32 -> #x0
+v_frexp_exp_i32_f32 -> #x3
+v_frexp_mant_f32 -> #x3F400000
+v_add_f16 -> #x4400
+v_mul_f16 -> #x4600
+v_cvt_f32_f16 -> #x40200000
+v_cmp_lt_f16 -> #x1
+v_add_nc_u16 -> #x1
+v_ashrrev_i16 -> #xF800
+v_lshlrev_b64 -> #x123456789ABCDEF0
+v_ashrrev_i64 -> #xF800000000000000
+v_bfrev_b32 -> #x80000000
+v_bcnt_u32_b32 -> #xB
+v_ffbh_u32 -> #xF
+v_ffbl_b32 -> #x10
+v_ffbh_i32 -> #x10
+v_med3_i32 -> #x1
+v_sad_u32 -> #x6B
+v_sad_u8 -> #xF
+v_lerp_u8 -> #x8040201
+v_perm_b32 -> #x11445588
+v_sat_pk_u8_i16 -> #xFF
+v_pk_add_u16 -> #x40006
+v_pk_add_f16 -> #x44004600
+v_dot2_i32_i16 -> #x21
+v_dot4_u32_u8 -> #x47
+v_dot2_f32_f16 -> #x41C00000
+v_cubeid_f32 -> #x40800000
+v_div_fixup_f32 -> #x7F800000
+v_mad_u64_u32 -> #x0 scc=0 vcc=1 exec=#x0
+v_dual_add_nc_u32 -> #x1E
+v_dual_add_f32 -> #x40800000
+v_cmp_f_f32 -> #x0
+v_cmp_tru_f32 -> #x1
+v_cmp_f_f64 -> #x0
+v_cmp_tru_f64 -> #x1
+v_cmp_f_f16 -> #x0
+v_cmp_tru_f16 -> #x1
+v_fract_f32 -> #x3F400000
+v_fract_f64 -> #x3FE8000000000000
+v_fract_f16 -> #x3A00
+v_cvt_flr_i32_f32 -> #xFFFFFFFE
+v_cvt_floor_i32_f32 -> #xFFFFFFFE
+v_cvt_rpi_i32_f32 -> #x2
+v_cvt_nearest_i32_f32 -> #x2
+ALL EXTENDED RDNA SEMANTICS CHECKS PASSED
+[exit 0]
