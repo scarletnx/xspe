@@ -1702,7 +1702,22 @@ DEF(p_sort)
 
 /* ---- hash tables -------------------------------------------------------- */
 
+/* An EQUAL key's hash reads at most HASH_CONS_BUDGET of its conses' elements, the first ones a walk in order
+ * meets: a key with fewer hashes as it did when the walk had no bound. A larger key, a DAG most of all (isel's
+ * forms, where a LET's value is one object at each of its reads), was hashed as the tree it unfolds to: its
+ * size can be exponential in the sharing, as EQUAL's walk was before its EQ test. Keys that differ only past
+ * the budget share a hash and EQUAL tells them apart */
+#define HASH_CONS_BUDGET 256
+
+static unsigned long hash_obj_in(L x, int test, int *budget);
+
 static unsigned long hash_obj(L x, int test)
+{
+	int budget = HASH_CONS_BUDGET;
+	return hash_obj_in(x, test, &budget);
+}
+
+static unsigned long hash_obj_in(L x, int test, int *budget)
 {
 	switch (KIND(x)) {
 	case K_INT: {
@@ -1733,8 +1748,10 @@ static unsigned long hash_obj(L x, int test)
 		if (test >= 2) {
 			unsigned long h = 17;
 			int k = 0;
-			for (; CONSP(x) && k < 8; x = CDR(x), k++)
-				h = h * 31 + hash_obj(CAR(x), test);
+			for (; CONSP(x) && k < 8 && *budget > 0; x = CDR(x), k++) {
+				--*budget;
+				h = h * 31 + hash_obj_in(CAR(x), test, budget);
+			}
 			return h;
 		}
 		break;
