@@ -27,10 +27,6 @@ Next, biggest first:
   terminators, printing through `%.*s` views. The names ctil compares (`sym_is`, `eval_sym_is`,
   `strcmp(SYM_NAME...)`, ~300 places, most in `lower.c`) become an X-macro list of tokens whose views
   are interned at start-up, so a comparison is one 64-bit compare.
-* **The unix resolute does not compile under gcc 14.2 (Debian 13) with `-Werror`**, on main too: 222 of
-  the 320 reader, eval, reject and lower tests fail on rivulet. 173 stop at a format truncation
-  (`resolute/unix/unix.c:657`, `snprintf` of a path into 4096 bytes), 45 at array bounds
-  (`resolute/unix/unix.h:585` and `:630`, a subscript of a `uint8_t[0]`). Fix the resolute, not the flags.
 * Keep EQUAL hashing as it is: table slot order is iteration order (`%hash-pairs`), so a new hash
   function could change emitted C.
 * Docs: an arenas/bounds section in docs/ctil.md (the 0 rule, index widths, how to raise a bound).

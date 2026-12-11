@@ -835,6 +835,16 @@ static inline uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 }
 #endif
 
+/* P, from wmem_span, is a span. Without the software page table, or in the native wide mode (where no software
+ * page table is used), wmem_span never splits across a page boundary: this is the constant 1, so the fallback
+ * path after it is not compiled. Testing P != NULL in CTIL_WMEM_NATIVE lets GCC take the fallback path as an
+ * access at address 0 (-Werror=array-bounds on uint8_t[0]). */
+#if !CTIL_WMEM_NATIVE && CTIL_SOFT_ALIAS
+#define CTIL_WMEM_SPAN_OK(p) ((p) != NULL)
+#else
+#define CTIL_WMEM_SPAN_OK(p) 1
+#endif
+
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 #define CTIL_WMEM_LE16(v) __builtin_bswap16(v)
 #define CTIL_WMEM_LE32(v) __builtin_bswap32(v)
@@ -850,7 +860,7 @@ static inline void CTIL_N(host_wmem_write8)(uint64_t ea, uint8_t v) { *CTIL_N(wm
 static inline uint16_t CTIL_N(host_wmem_read16)(uint64_t ea)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 2);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 		uint16_t v;
 		memcpy(&v, p, 2);
 		return CTIL_WMEM_LE16(v);
@@ -860,7 +870,7 @@ static inline uint16_t CTIL_N(host_wmem_read16)(uint64_t ea)
 static inline uint32_t CTIL_N(host_wmem_read32)(uint64_t ea)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 4);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 		uint32_t v;
 		memcpy(&v, p, 4);
 		return CTIL_WMEM_LE32(v);
@@ -870,7 +880,7 @@ static inline uint32_t CTIL_N(host_wmem_read32)(uint64_t ea)
 static inline uint64_t CTIL_N(host_wmem_read64)(uint64_t ea)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 8);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 		uint64_t v;
 		memcpy(&v, p, 8);
 		return CTIL_WMEM_LE64(v);
@@ -880,7 +890,7 @@ static inline uint64_t CTIL_N(host_wmem_read64)(uint64_t ea)
 static inline void CTIL_N(host_wmem_write16)(uint64_t ea, uint16_t v)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 2);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 		v = CTIL_WMEM_LE16(v);
 		memcpy(p, &v, 2);
 		return;
@@ -891,7 +901,7 @@ static inline void CTIL_N(host_wmem_write16)(uint64_t ea, uint16_t v)
 static inline void CTIL_N(host_wmem_write32)(uint64_t ea, uint32_t v)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 4);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 		v = CTIL_WMEM_LE32(v);
 		memcpy(p, &v, 4);
 		return;
@@ -902,7 +912,7 @@ static inline void CTIL_N(host_wmem_write32)(uint64_t ea, uint32_t v)
 static inline void CTIL_N(host_wmem_write64)(uint64_t ea, uint64_t v)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 8);
-	if (__builtin_expect(p != NULL, 1)) {
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 		v = CTIL_WMEM_LE64(v);
 		memcpy(p, &v, 8);
 		return;
@@ -947,7 +957,7 @@ static inline void CTIL_N(host_pl_font_copy)(uint32_t type, uint64_t to)
 		if (n > size - at)
 			n = size - at;
 		p = CTIL_N(wmem_span)(to + at, n);
-		if (p) {
+		if (CTIL_WMEM_SPAN_OK(p)) {
 			memcpy(p, xspe_pl_font[type] + at, n);
 		} else {
 			uint32_t i;
@@ -1041,7 +1051,7 @@ static inline uint8_t CTIL_N(host_wmem_cas16)(uint64_t ea, uint16_t old, uint16_
 	uint8_t r;
 	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 2)) {
 		uint8_t *p = CTIL_N(wmem_span)(ea, 2);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 			uint16_t o = CTIL_WMEM_LE16(old);
 			return CTIL_CAS((uint16_t *)(void *)p, o, CTIL_WMEM_LE16(new_));
 		}
@@ -1058,7 +1068,7 @@ static inline uint8_t CTIL_N(host_wmem_cas32)(uint64_t ea, uint32_t old, uint32_
 	uint8_t r;
 	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 4)) {
 		uint8_t *p = CTIL_N(wmem_span)(ea, 4);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 			uint32_t o = CTIL_WMEM_LE32(old);
 			return CTIL_CAS((uint32_t *)(void *)p, o, CTIL_WMEM_LE32(new_));
 		}
@@ -1075,7 +1085,7 @@ static inline uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_
 	uint8_t r;
 	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 8)) {
 		uint8_t *p = CTIL_N(wmem_span)(ea, 8);
-		if (__builtin_expect(p != NULL, 1)) {
+		if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 			uint64_t o = CTIL_WMEM_LE64(old);
 			return CTIL_CAS((uint64_t *)(void *)p, o, CTIL_WMEM_LE64(new_));
 		}
@@ -1113,12 +1123,15 @@ static inline uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_
 #define CTIL_RMW_FN(N, T, S, LE)                                                                                \
 	static inline T CTIL_N(host_wmem_rmw##N)(uint64_t ea, uint8_t op, T v, T c)                             \
 	{                                                                                                       \
-		uint8_t *raw = CTIL_WMEM_ATOMIC_ALIGNED(ea, sizeof(T))                                          \
-				       ? CTIL_N(wmem_span)(ea, (uint32_t)sizeof(T))                             \
-				       : NULL;                                                                  \
+		uint8_t *raw = NULL;                                                                            \
+		int ok = 0;                                                                                     \
 		T *p;                                                                                           \
 		T o, n;                                                                                         \
-		if (__builtin_expect(raw == NULL, 0)) {                                                         \
+		if (CTIL_WMEM_ATOMIC_ALIGNED(ea, sizeof(T))) {                                                  \
+			raw = CTIL_N(wmem_span)(ea, (uint32_t)sizeof(T));                                       \
+			ok = CTIL_WMEM_SPAN_OK(raw);                                                            \
+		}                                                                                               \
+		if (__builtin_expect(!ok, 0)) {                                                                 \
 			CTIL_N(host_cas_lock)();                                                                \
 			o = CTIL_N(host_wmem_read##N)(ea);                                                      \
 			n = (T)CTIL_RMW_NEW(T, S, op, o, v, c);                                                 \
