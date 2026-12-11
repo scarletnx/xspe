@@ -2400,11 +2400,77 @@
                  (hi-map (append (make-list 8) '(0 1 2 3 8 9 10 11)))
                  (lo (and (first halves) (x86-gather-plan (first halves) lo-map)))
                  (hi (and (second halves) (x86-gather-plan (second halves) hi-map))))
-            (when (and lo hi)
-              (let ((plan (list :op (getf por :op) :v128 '(:v128 :v128) lo hi)))
-                ;; its subplans priced once each, as a variant's are (tile.lisp's WALK-SHARED)
-                (values (writes-shared-cost (list (cons '(:v128) plan)) (lambda (target) (declare (ignore target)) :v128))
-                        plan))))))))
+            (flet ((price (plan)
+                     ;; its subplans priced once each, as a variant's are (tile.lisp's WALK-SHARED)
+                     (writes-shared-cost (list (cons '(:v128) plan)) (lambda (target) (declare (ignore target)) :v128))))
+              (let* ((plan (and lo hi (list :op (getf por :op) :v128 '(:v128 :v128) lo hi)))
+                     (c (and plan (price plan)))
+                     (eo (x86-vec-even-odd-plan params body (second lane) arg-plans))
+                     (ec (and eo (price eo))))
+                (cond ((and ec (or (null c) (< ec c)))
+                       (values ec eo))
+                      (plan (values c plan))
+                      (t (values nil nil))))))))))
+
+  (defun x86-whole-plan (expr holes)
+    "the plan of EXPR, a :v128 value over the plans HOLES ((register . plan) ...) stand for (each register a
+     128-bit leaf of EXPR), covered whole, each register's leaf the plan it stands for; nil when EXPR has none"
+    (let* ((outer *uwidth-leaf*)
+           (*uwidth-leaf* (lambda (x) (if (assoc x holes :test #'equal) 128 (and outer (funcall outer x))))))
+      (multiple-value-bind (c plan) (cover expr :v128 (mapcar #'car holes) (make-hash-table :test 'equal))
+        (when c
+          (let ((memo (make-hash-table :test 'eq)))
+            (labels ((put (p)
+                       (cond ((atom p) p)
+                             ((and (eq (car p) :leaf) (assoc (second p) holes :test #'equal))
+                              (cdr (assoc (second p) holes :test #'equal)))
+                             ((eq (car p) :leaf) p)
+                             (t (or (gethash p memo)
+                                    (setf (gethash p memo)
+                                          (if (eq (car p) :static)
+                                              (list :static (second p) (put (third p)) (put (fourth p)))
+                                              (list* (first p) (second p) (third p) (fourth p)
+                                                     (mapcar #'put (cddddr p))))))))))
+              (put plan)))))))
+
+  (defun x86-vec-even-odd-plan (params body lane arg-plans)
+    "the plan of BODY, a 32-bit lane of at most 32 bits over PARAMS, as LANE (its plan at 64 bits) on the even
+     lanes and on the odd ones: an operand's even lanes are its quadwords' low halves (the high ones cleared),
+     its odd lanes their high halves shifted down; the odd results shifted up and or'ed with the even ones. Nil
+     when BODY may be wider than 32 bits, its width is not written out in its form, or a part has no cover"
+    (let ((u (let* ((outer *uwidth-leaf*)
+                    (*uwidth-leaf* (lambda (x) (if (member x params) 32 (and outer (funcall outer x))))))
+               (uwidth body))))
+      ;; the width written out (wraps, masks, fields, constants, and shifts, ors and choices of those): the
+      ;; or of the two halves is then proved from the form, not from the range of an operation (a
+      ;; conversion's) the proof may not carry
+      (when (and u (<= u 32) (labels ((written (e)
+                                        (cond ((integerp e) (and (<= 0 e) (integer-length e)))
+                                              ((atom e) nil)
+                                              ((eq (car e) 'wrap) (and (integerp (second e)) (second e)))
+                                              ((eq (car e) 'bit-field) (and (integerp (fourth e)) (fourth e)))
+                                              ((eq (car e) 'bit-at) 1)
+                                              ((eq (car e) 'logand)
+                                               (let ((ws (remove nil (mapcar #'written (cdr e))))) (and ws (reduce #'min ws))))
+                                              ((member (car e) '(logior logxor))
+                                               (let ((ws (mapcar #'written (cdr e)))) (and (every #'identity ws) (reduce #'max ws))))
+                                              ((and (eq (car e) 'ash) (integerp (third e)))
+                                               (let ((w (written (second e)))) (and w (max 0 (+ w (third e))))))
+                                              ((eq (car e) 'if)
+                                               (let ((a (written (third e))) (b (written (fourth e)))) (and a b (max a b))))
+                                              (t nil))))
+                               (let ((w (written body))) (and w (<= w 32)))))
+        (let* ((x '(:reg %wide-x)) (y '(:reg %wide-y))
+               (halves
+                 (loop for spell in (list `(vmap 64 (lambda (q) (logand q 4294967295)) ,x)
+                                          `(vmap 64 (lambda (q) (ash q -32)) ,x))
+                       collect (let ((args (mapcar (lambda (ap) (cons (car ap) (x86-whole-plan spell (list (cons x (cdr ap))))))
+                                                   arg-plans))
+                                     (*x86-v128-memo* (make-hash-table :test 'eq)))
+                                 (and (every #'cdr args) (x86-lane-plan-v128 lane :lane64 64 args))))))
+          (when (every #'identity halves)
+            (x86-whole-plan `(logior ,x (vmap 64 (lambda (q) (wrap 64 (ash q 32))) ,y))
+                            (list (cons x (first halves)) (cons y (second halves)))))))))
 
   (defun x86-vec-host-tile (op)
     "the tile of form OP in the active tile source, or nil when absent on this host"
