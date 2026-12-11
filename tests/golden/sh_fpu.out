@@ -34,6 +34,42 @@ sh4  frchg fr bit                             00000001
 sh4  fsca 0: sin                              00000000
 sh4  fsca 0: cos 1.0                          3F800000
 sh4  fd=1 fpu disable                         00000800
+sh4  trap div0 expevt                         00000120
+sh4  trap div0 pc                             00004100
+sh4  trap div0 spc                            00001000
+sh4  trap div0 cause Z                        00000008
+sh4  trap div0 flag unchanged                 00000000
+sh4  trap div0 dest untouched                 3F800000
+sh4  trap invalid expevt                      00000120
+sh4  trap invalid cause V                     00000010
+sh4  trap invalid dest untouched              7F800000
+sh4  trap inexact expevt                      00000120
+sh4  trap inexact cause I                     00000001
+sh4  trap inexact dest untouched              3F800000
+sh4  trap overflow expevt                     00000120
+sh4  trap overflow cause O                    00000004
+sh4  trap overflow dest untouched             7F7FFFFF
+sh4  trap underflow expevt                    00000120
+sh4  trap underflow cause U                   00000002
+sh4  trap underflow dest untouched            00800000
+sh4  enabled non-trapping expevt              00000000
+sh4  enabled non-trapping result              40400000
+sh4  dn=0 denormal fadd expevt                00000120
+sh4  dn=0 denormal fadd cause E               00000020
+sh4  dn=0 denormal fadd dest untouched        00000001
+sh4  dn=0 denormal fsrra expevt               00000120
+sh4  dn=0 denormal fsrra cause E              00000020
+sh4  dn=0 denormal fsrra dest untouched       00000001
+sh4  trap fipr invalid expevt                 00000120
+sh4  trap fipr cause V                        00000010
+sh4  trap fipr dest untouched                 12345678
+sh4  trap fcmp/gt nan expevt                  00000120
+sh4  trap fcmp/gt nan T untouched             00000001
+sh4  trap ftrc nan expevt                     00000120
+sh4  trap ftrc nan fpul untouched             11223344
+sh4  trap delay slot expevt                   00000120
+sh4  trap delay slot spc = branch             00001000
+sh4  trap delay slot dest untouched           3F800000
 sh4  145 MAME vectors wrong                   00000000
-37 checks, 0 wrong
+73 checks, 0 wrong
 [exit 0]

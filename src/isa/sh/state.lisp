@@ -22,7 +22,8 @@
 ;;;;                the CPU core's control registers of level 3 and 4,
 ;;;;                which the program reaches at their addresses (mmu.lisp)
 ;;;;   sq           the SH-4's two store queues, 8 longwords each (mmu.lisp)
-;;;;   utlbh utlbl utlba         the SH-4's 64 UTLB entries (mmu.lisp)
+;;;;   utlbh utlbl utlba         the TLB entries: 64 on SH-4 (with utlba),
+;;;;                128 (32 sets x 4 ways) on SH-3 (mmu.lisp)
 ;;;;   ocram        the SH-4's operand cache as RAM, CCR.ORA (mmu.lisp)
 ;;;;   exc faddr    a pending exception and its address, for the step
 ;;;;   stop refused SLEEP's wait and a refusal (exec.lisp)
@@ -103,10 +104,10 @@
   (qacr1 0 :type (unsigned-byte 32))
   (sq (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
-  (utlbh (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (utlbl (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
+  (utlbh (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (128)))
+  (utlbl (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (128)))
   (utlba (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (64)))
   (ocram (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -133,13 +134,10 @@
 (defconstant +exc-tlb-multi+ 17)          ; two UTLB entries match: a reset
 (defconstant +exc-refused+ #x100)         ; not described yet: the step stops (sh-refused says what)
 
-;;; what a refusal names (sh-refused): each a thing the description does
-;;; not describe yet, with the reason in the file that refuses it
+;;; what a refusal names (sh-refused): each a boundary the description
+;;; refuses rather than silently guessing, with the reason in its file
 (defconstant +refused-undescribed+ 1)     ; an encoding of the table without semantics (exec.lisp)
-(defconstant +refused-sh3-mmu+ 2)         ; the SH-3's MMU (mmu.lisp)
-(defconstant +refused-fpu-trap+ 3)        ; an enabled FPU exception's trap (fpu.lisp)
-(defconstant +refused-blocked+ 4)         ; an exception while SR.BL = 1 in the HLE build (exc.lisp)
-(defconstant +refused-utlb-assoc+ 5)      ; an associative write of the UTLB address array (mmu.lisp)
+(defconstant +refused-blocked+ 4)         ; an exception while SR.BL = 1, or TLB multi-hit, in HLE (exc.lisp)
 
 ;;; ---- registers -------------------------------------------------------------------
 ;;;

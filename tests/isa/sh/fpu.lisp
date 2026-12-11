@@ -268,7 +268,81 @@
     (steps m cpu 1)
     (want m "fd=1 fpu disable" (sh-expevt cpu) #x800)))
 
+(defun fpu-traps (m)
+  ;; helper: run FORMS at #x1000 with VBR #x4000
+  (flet ((run (forms fpscr fr &key (steps 1) fpul)
+           (let ((cpu (setup m (sh-assemble m forms #x1000))))
+             (setf (sh-vbr cpu) #x4000 (sh-fpscr cpu) fpscr)
+             (loop for (i . v) in fr do (setf (aref (sh-fr cpu) i) v))
+             (when fpul (setf (sh-fpul cpu) fpul))
+             (steps m cpu steps)
+             cpu)))
+    ;; Enable.Z (bit 10 = #x400): FDIV 1.0 / 0.0 -> EXPEVT #x120, Cause.Z, Flag unchanged, FR1 untouched
+    (let ((c (run '((fdiv.frm.frn 1 2)) #x00040400 '((1 . #x3F800000) (2 . 0)))))
+      (want m "trap div0 expevt" (sh-expevt c) #x120)
+      (want m "trap div0 pc" (sh-pc c) #x4100)
+      (want m "trap div0 spc" (sh-spc c) #x1000)
+      (want m "trap div0 cause Z" (ldb (byte 6 12) (sh-fpscr c)) +cause-z+)
+      (want m "trap div0 flag unchanged" (ldb (byte 5 2) (sh-fpscr c)) 0)
+      (want m "trap div0 dest untouched" (frr c 1) #x3F800000))
+    ;; Enable.V (bit 11 = #x800): FSUB inf - inf -> EXPEVT #x120, Cause.V, dest untouched
+    (let ((c (run '((fsub.frm.frn 1 2)) #x00040800 '((1 . #x7F800000) (2 . #x7F800000)))))
+      (want m "trap invalid expevt" (sh-expevt c) #x120)
+      (want m "trap invalid cause V" (ldb (byte 6 12) (sh-fpscr c)) +cause-v+)
+      (want m "trap invalid dest untouched" (frr c 1) #x7F800000))
+    ;; Enable.I (bit 7 = #x80): FDIV 1.0 / 3.0 -> EXPEVT #x120, Cause.I, dest untouched
+    (let ((c (run '((fdiv.frm.frn 1 2)) #x00040080 '((1 . #x3F800000) (2 . #x40400000)))))
+      (want m "trap inexact expevt" (sh-expevt c) #x120)
+      (want m "trap inexact cause I" (ldb (byte 6 12) (sh-fpscr c)) +cause-i+)
+      (want m "trap inexact dest untouched" (frr c 1) #x3F800000))
+    ;; Enable.O (bit 9 = #x200): FADD max + max -> EXPEVT #x120, Cause has O
+    (let ((c (run '((fadd.frm.frn 1 2)) #x00040200 '((1 . #x7F7FFFFF) (2 . #x7F7FFFFF)))))
+      (want m "trap overflow expevt" (sh-expevt c) #x120)
+      (want m "trap overflow cause O" (logand (ldb (byte 6 12) (sh-fpscr c)) +cause-o+) +cause-o+)
+      (want m "trap overflow dest untouched" (frr c 1) #x7F7FFFFF))
+    ;; Enable.U (bit 8 = #x100): FMUL 2^-126 * 0.5 -> EXPEVT #x120, Cause has U
+    (let ((c (run '((fmul.frm.frn 1 2)) #x00040100 '((1 . #x00800000) (2 . #x3F000000)))))
+      (want m "trap underflow expevt" (sh-expevt c) #x120)
+      (want m "trap underflow cause U" (logand (ldb (byte 6 12) (sh-fpscr c)) +cause-u+) +cause-u+)
+      (want m "trap underflow dest untouched" (frr c 1) #x00800000))
+    ;; Enable.Z set, exact op FADD 1+2 does NOT trap
+    (let ((c (run '((fadd.frm.frn 1 2)) #x00040400 '((1 . #x3F800000) (2 . #x40000000)))))
+      (want m "enabled non-trapping expevt" (sh-expevt c) 0)
+      (want m "enabled non-trapping result" (frr c 1) #x40400000))
+    ;; DN = 0 with denormal operand: FPU error (Cause.E = #x20), traps even with Enable = 0
+    (let ((c (run '((fadd.frm.frn 1 2)) #x00000000 '((1 . #x00000001) (2 . #x3F800000)))))
+      (want m "dn=0 denormal fadd expevt" (sh-expevt c) #x120)
+      (want m "dn=0 denormal fadd cause E" (ldb (byte 6 12) (sh-fpscr c)) +cause-e+)
+      (want m "dn=0 denormal fadd dest untouched" (frr c 1) #x00000001))
+    ;; FSRRA positive denormal with DN = 0: Cause.E trap
+    (let ((c (run '((fsrra.frn 1)) #x00000000 '((1 . #x00000001)))))
+      (want m "dn=0 denormal fsrra expevt" (sh-expevt c) #x120)
+      (want m "dn=0 denormal fsrra cause E" (ldb (byte 6 12) (sh-fpscr c)) +cause-e+)
+      (want m "dn=0 denormal fsrra dest untouched" (frr c 1) #x00000001))
+    ;; FIPR FV1,FV0 with Enable.V = 1 on inf * 0: traps, FR3 untouched
+    (let ((c (run '((fipr.fvm.fvn 0 1)) #x00040800
+                  '((0 . #x7F800000) (1 . 0) (2 . 0) (3 . #x12345678)
+                    (4 . 0) (5 . 0) (6 . 0) (7 . 0)))))
+      (want m "trap fipr invalid expevt" (sh-expevt c) #x120)
+      (want m "trap fipr cause V" (ldb (byte 6 12) (sh-fpscr c)) +cause-v+)
+      (want m "trap fipr dest untouched" (frr c 3) #x12345678))
+    ;; FCMP/GT with Enable.V = 1 on NaN: traps, T untouched
+    (let ((c (run '((sett) (fcmp-gt.frm.frn 1 2)) #x00040800
+                  '((1 . #x7FBFFFFF) (2 . #x3F800000)) :steps 2)))
+      (want m "trap fcmp/gt nan expevt" (sh-expevt c) #x120)
+      (want m "trap fcmp/gt nan T untouched" (tb c) 1))
+    ;; FTRC with Enable.V = 1 on NaN: traps, FPUL untouched
+    (let ((c (run '((ftrc.frn.fpul 1)) #x00040800 '((1 . #x7FBFFFFF)) :fpul #x11223344)))
+      (want m "trap ftrc nan expevt" (sh-expevt c) #x120)
+      (want m "trap ftrc nan fpul untouched" (sh-fpul c) #x11223344))
+    ;; FPU trap in a delay slot: SPC is the branch address (#x1000)
+    (let ((c (run '((bra.d there) (fdiv.frm.frn 1 2) there (nop)) #x00040400
+                  '((1 . #x3F800000) (2 . 0)) :steps 2)))
+      (want m "trap delay slot expevt" (sh-expevt c) #x120)
+      (want m "trap delay slot spc = branch" (sh-spc c) #x1000)
+      (want m "trap delay slot dest untouched" (frr c 1) #x3F800000))))
+
 (dolist (m (sh-models))
   (when (model-prop (sh-model-isa m) :fpu)
-    (fpu-ieee m) (fpu-moves m) (check-vectors m)))
+    (fpu-ieee m) (fpu-moves m) (fpu-traps m) (check-vectors m)))
 (summary)

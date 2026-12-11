@@ -10,7 +10,7 @@ default). A model's differences are `prop-case`, `feature-case` and
 |---|---|---|---|---|---|
 | sh1 | 1 | big | SH7032 class | - | - |
 | sh2 | 2 | big | SH7604 (the Saturn's two CPUs) | - | - |
-| sh3 | 3 | big | SH7708/SH7709 class | - | SH-3's (refused when on) |
+| sh3 | 3 | big | SH7708/SH7709 class | - | 128-entry 4-way TLB |
 | sh4 | 4 | little | SH7750/SH7091 (the Dreamcast's) | single and double | UTLB, store queues |
 
 The levels: 1 and 2 have one register bank, the vector table exceptions
@@ -106,8 +106,8 @@ SuperH recompiler (`src/rec`) back end, and no `XSPE_HOST=sh` build yet.
 - the address error of a misaligned access (word or longword) and of an
   odd PC (`align-check`, state.lisp);
 - the cause and flag fields of the SH-4's IEEE operations (FADD ...
-  FSQRT, FLOAT, FTRC, FCNVxx, FCMP): the HLE build leaves them and
-  refuses an operation while an enable bit of FPSCR is set (fpu.lisp);
+  FSQRT, FLOAT, FTRC, FCNVxx, FCMP) when FPSCR.Enable is 0: the HLE
+  build skips them unless an enable bit is set (fpu.lisp);
 - the manual reset that an exception with SR.BL = 1, or a TLB multiple
   hit, makes (exc.lisp): the HLE build refuses it (`+refused-blocked+`).
 
@@ -117,16 +117,12 @@ SuperH recompiler (`src/rec`) back end, and no `XSPE_HOST=sh` build yet.
   other architecture sets): no model;
 - the SH-2's cache: the cache-through and purge areas are the machine's
   bus (see "The boundary");
-- the SH-3's MMU: refused when MMUCR.AT = 1 (`+refused-sh3-mmu+`);
 - the SH-4's ITLB as its own table (a fetch translates through the
-  UTLB), MMUCR.URC's advance on each UTLB access, an associative write
-  of the UTLB address array (refused, `+refused-utlb-assoc+`);
+  UTLB) and MMUCR.URC's advance on each UTLB access (LDTLB writes the
+  entry URC names, which software sets);
 - the caches of level 3 and 4: OCBI, OCBP, OCBWB do nothing, MOVCA.L is
   a store, the cache arrays read 0 (the operand cache RAM mode is
   described);
-- FPU exception traps: a cause that an FPSCR enable bit selects, and the
-  FPU error (a denormal operand with FPSCR.DN = 0), are refused
-  (`+refused-fpu-trap+`);
 - a bus interface: an access goes to core's flat memory (defmem) in the
   model's byte order; a machine that needs the data lines of a byte or
   word store on its bus (as `mips-bus-write8/16`, src/isa/mips README "A

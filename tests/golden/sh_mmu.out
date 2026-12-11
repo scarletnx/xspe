@@ -1,7 +1,37 @@
 sh3  sh3 pteh                                 12345678
 sh3  sh3 pteh read                            12345678
-sh3  sh3 at=1 refused                         00000002
-sh3  sh3 at=1 stops                           00000003
+sh3  sh3 mmucr at sv, tf reads 0              00000101
+sh3  sh3 mmucr read                           00000101
+sh3  sh3 tf invalidates entry 127             00000000
+sh3  sh3 ldtlb utlbh                          00400003
+sh3  sh3 4k translated read                   CAFEBABE
+sh3  sh3 1k page read                         778899AA
+sh3  sh3 ix=1 ldtlb idx 25                    00400003
+sh3  sh3 ix=1 translated read                 13572468
+sh3  sh3 miss pc                              8C004400
+sh3  sh3 miss expevt                          00000040
+sh3  sh3 miss tea                             00503004
+sh3  sh3 miss pteh keeps asid                 00503012
+sh3  sh3 miss rc = lowest invalid way 2       00000002
+sh3  sh3 write miss expevt                    00000060
+sh3  sh3 miss all-valid rc wraps to 0         00000000
+sh3  sh3 initial write expevt                 00000080
+sh3  sh3 initial write pc                     8C004100
+sh3  sh3 initial write rc = way 2             00000002
+sh3  sh3 prot write expevt                    000000C0
+sh3  sh3 prot write rc = way 3                00000003
+sh3  sh3 user prot read expevt                000000A0
+sh3  sh3 user prot rc = way 1                 00000001
+sh3  sh3 asid miss                            00000040
+sh3  sh3 sv=1 ignores asid                    42424242
+sh3  sh3 tlb aa readback                      0040010A
+sh3  sh3 tlb mmapped read                     FACEB00C
+sh3  sh3 assoc inval clears v                 00000000
+sh3  sh3 assoc inval misses                   00000040
+sh3  sh3 multi-hit expevt                     00000140
+sh3  sh3 multi-hit reset pc                   A0000000
+sh3  sh3 multi-hit tea                        0040A000
+sh3  sh3 multi-hit clears mmucr               00000000
 sh4  p1 read                                  11223344
 sh4  p2 read                                  11223344
 sh4  p0 at=0                                  00000055
@@ -33,5 +63,17 @@ sh4  oc ram read back (a[16] ignored)         00005A5A
 sh4  oc ram not memory                        00000000
 sh4  utlb address array                       00ABC305
 sh4  utlb address array sets d v              00000104
-35 checks, 0 wrong
+sh4  assoc inval clears matching v            00000000
+sh4  assoc inval keeps other asid             00000100
+sh4  assoc inval read misses                  00000040
+sh4  assoc sets d and v                       00000104
+sh4  assoc dirty store succeeds               BEEF1234
+sh4  assoc dirty no exc                       00000000
+sh4  assoc miss no exc                        00000000
+sh4  assoc sh=1 matches any asid              00000000
+sh4  assoc multi-hit expevt                   00000140
+sh4  assoc multi-hit reset pc                 A0000000
+sh4  assoc multi-hit tea                      F6000080
+sh4  assoc multi-hit clears mmucr             00000000
+77 checks, 0 wrong
 [exit 0]

@@ -5,8 +5,8 @@
 ;;;; model, the CPU core's control registers at #xFFFFFFD0-#xFFFFFFFF
 ;;;; [MAME] sh4.cpp sh3_base_device::ccn_map. The SH-3 chooses its byte
 ;;;; order by a pin; this model is big-endian (an SH-3 machine such as
-;;;; MAME's cv1000 runs so). Its MMU (128 entries, 4-way) is not described
-;;;; yet: MMUCR.AT = 1 is refused (mmu.lisp).
+;;;; MAME's cv1000 runs so). Its MMU (128 entries, 4-way set-associative)
+;;;; is in mmu.lisp.
 
 (in-package :isa.sh)
 

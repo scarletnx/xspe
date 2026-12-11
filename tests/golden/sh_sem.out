@@ -375,5 +375,6 @@ sh4  interrupt intevt                         00000200
 sh4  rte to spc                               00003000
 sh4  rte sr                                   40000001
 sh4  user stc vbr illegal                     00000180
-377 checks, 0 wrong
+sh4  undescribed encodings (all models)       00000000
+378 checks, 0 wrong
 [exit 0]

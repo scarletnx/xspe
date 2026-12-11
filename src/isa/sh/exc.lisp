@@ -80,11 +80,14 @@
      (mcall set-sr (logior (reg sr) #x70000000))
      (jump-to (wrap 32 (+ (reg vbr) ,offset)))))
 
-;; the manual reset of an exception while BL = 1 (header): LLE only
-(defmacro blocked-reset ()
+;; the manual reset of an exception while BL = 1, or a TLB multiple hit
+;; (EXPEVT #x140, TEA = faulting address): LLE only
+(defmacro blocked-reset (code)
   `(build-case
     (:hle (setf (sh-refused cpu) +refused-blocked+ (sh-stop cpu) 3))
-    (t (setf (sh-expevt cpu) #x020) (mcall reset-core))))
+    (t (when (= ,code +exc-tlb-multi+) (setf (sh-tea cpu) (sh-faddr cpu)))
+       (setf (sh-expevt cpu) (if (= ,code +exc-tlb-multi+) #x140 #x020))
+       (mcall reset-core))))
 
 (defshfn exception ((code (unsigned-byte 16)))
   (prop-case :level
@@ -96,7 +99,7 @@
     (t
      (cond
        ((or (= (reg-field sr bl) 1) (= code +exc-tlb-multi+))
-        (blocked-reset))
+        (blocked-reset code))
        (t
         (let ((spc (cond ((= code +exc-trapa+) (sh-npc cpu))
                          ((= (sh-slot cpu) 1) (wrap 32 (- (sh-pc cpu) 2)))

@@ -246,6 +246,13 @@
   (dolist (m (sh-models))
     (sem-int m) (sem-move m) (sem-flow m)
     (when (>= (level m) 3) (sem-sh34 m)))
+  ;; full encoding coverage guard across all SH models
+  (let ((undescribed 0))
+    (dolist (m (sh-models))
+      (dolist (in (isa-insn-list (sh-model-isa m)))
+        (when (equal (insn-doc in) "not described yet: refused")
+          (incf undescribed))))
+    (want :sh4 "undescribed encodings (all models)" undescribed 0))
   (summary))
 
 (sem-all)

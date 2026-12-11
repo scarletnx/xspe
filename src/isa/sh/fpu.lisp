@@ -19,15 +19,16 @@
 ;;;;   (IEEE's quiet bit) [MAME] sh4fpu.cpp; a NaN result is its qNaN,
 ;;;;   #x7FBFFFFF (single) or #x7FF7FFFFFFFFFFFF (double);
 ;;;; - FPSCR.DN = 1: a denormal operand is a zero of its sign, a denormal
-;;;;   result a zero; DN = 0: a denormal operand is an FPU error, which
-;;;;   always traps [SH4SM] 6.? *(unverified)*: refused (+refused-fpu-trap+);
+;;;;   result a zero; DN = 0: a denormal operand is an FPU error (Cause.E),
+;;;;   which always traps with EXPEVT #x120 [SH4SM] 6.4;
 ;;;; - the cause field (I 0, U 1, O 2, Z 3, V 4, E 5 of bits 17-12) is
-;;;;   replaced and the flag field (bits 6-2) gains the same bits.
-;;;;   LLE: the IEEE operations' cause and flags are in the LLE build only;
-;;;;   a game does not read them. The HLE build leaves them and refuses an
-;;;;   operation when an enable bit is set (it cannot tell whether it traps).
-;;;;   A cause that an enable bit (or E) selects is an FPU exception trap,
-;;;;   which is refused (+refused-fpu-trap+): not described yet.
+;;;;   replaced. When a cause bit is enabled (or E is set), an FPU
+;;;;   exception (#x120) is raised before writing the destination register
+;;;;   or updating the sticky flag field; otherwise the flag field (bits
+;;;;   6-2) gains the cause bits.
+;;;;   LLE: the IEEE operations update cause and flags on every operation;
+;;;;   HLE skips computing them when FPSCR.Enable is 0 and evaluates them
+;;;;   (delivering any enabled trap) when any enable bit is set.
 ;;;;
 ;;;; FIPR, FTRV, FSCA, FSRRA are not IEEE operations. They are translated
 ;;;; bit for bit from [MAME] sh4fpu.cpp (MIT license, below), the model of
@@ -103,25 +104,35 @@
        (logior (if (logtest ,g 16) +cause-i+ 0) (if (logtest ,g 8) +cause-u+ 0) (if (logtest ,g 4) +cause-o+ 0)
                (if (logtest ,g 2) +cause-z+ 0) (if (logtest ,g 1) +cause-v+ 0)))))
 
-;; record CAUSE in FPSCR, or refuse its trap (header)
+;; record CAUSE in FPSCR, raising an FPU exception (#x120) if enabled or E (header)
 (defmacro set-cause (cause)
   (let ((g (gensym "C")))
     `(let ((,g ,cause))
-       (when (/= (logand ,g (logior (reg-field fpscr enables) +cause-e+)) 0)
-         (refuse +refused-fpu-trap+))
-       (set-reg fpscr (logior (logand (reg fpscr) (lognot #x3F000)) (ash ,g 12)
-                              (logand (reg fpscr) #x7C) (ash (logand ,g 31) 2))))))
+       (if (/= (logand ,g (logior (reg-field fpscr enables) +cause-e+)) 0)
+           (progn
+             (set-reg fpscr (logior (logand (reg fpscr) (lognot #x3F000)) (ash ,g 12)))
+             (raise :float))
+           (set-reg fpscr (logior (logand (reg fpscr) (lognot #x3F000)) (ash ,g 12)
+                                  (ash (logand ,g 31) 2)))))))
 
-;; the cause of an IEEE operation: LLE only (header)
+;; the cause of an IEEE operation: LLE records every op; HLE checks when an enable bit is set
 (defmacro ieee-cause (cause)
   `(build-case
-    (:hle (when (/= (reg-field fpscr enables) 0) (refuse +refused-fpu-trap+)))
+    (:hle (when (/= (reg-field fpscr enables) 0) (set-cause ,cause)))
     (t (set-cause ,cause))))
 
-;; DN = 0 and a denormal operand: an FPU error (header)
+;; DN = 0 and a denormal operand: an FPU error (Cause.E = 1, always traps #x120)
 (defmacro denormal-check (fmt &rest xs)
   `(when (and (not (dn-p)) (or ,@(mapcar (lambda (x) `(fsubnormal-p ,fmt ,x)) xs)))
-     (refuse +refused-fpu-trap+)))
+     (set-cause +cause-e+)))
+
+;; when a result is subnormal: DN=1 flushes it to zero (underflow + inexact);
+;; DN=0 with Enable.U=1 traps on tininess even when exact (IEEE 754 / SH4SM 6.4.2)
+(defmacro subnormal-cause (fmt r base)
+  `(if (fsubnormal-p ,fmt ,r)
+       (logior ,base (if (dn-p) (logior +cause-u+ +cause-i+)
+                         (if (logtest (reg-field fpscr enables) +cause-u+) +cause-u+ 0)))
+       ,base))
 
 ;; the result of the IEEE operation (OP FMT rm . ARGS) on the operands
 ;; ARGS (bit patterns) by the rules of the header: -> the value; its
@@ -134,7 +145,7 @@
            (progn (ieee-cause (if (or ,@(mapcar (lambda (v) `(sh-snan-p ,fmt ,v)) vs)) +cause-v+ 0))
                   (sh-qnan ,fmt))
            (let ((,r (,op ,fmt (sh-rm) ,@vs)))
-             (ieee-cause (cause-of (fflags ,op ,fmt (sh-rm) ,@vs)))
+             (ieee-cause (subnormal-cause ,fmt ,r (cause-of (fflags ,op ,fmt (sh-rm) ,@vs))))
              (cond ((fnan-p ,fmt ,r) (sh-qnan ,fmt))
                    ((dn-p) (fftz ,fmt ,r))
                    (t ,r)))))))
@@ -229,6 +240,7 @@
 ;; with PR = 1 nothing
 (defsh fmac.fr0.frm.frn (:doc "FMAC FR0,FRm,FRn") (:fpu)
   (unless (pr-p)
+    (denormal-check :f32 (reg fr 0) (reg fr m) (reg fr n))
     (let* ((p (ieee-op fmul :f32 (reg fr 0) (reg fr m)))
            (v (ieee-op fadd :f32 p (reg fr n))))
       (set-reg fr n v))))
@@ -257,7 +269,7 @@
 (defsh float.fpul.frn (:doc "FLOAT FPUL,FRn; FLOAT FPUL,DRn") (:fpu)
   (let ((i (the (signed-byte 32) (sext 32 (reg fpul)))))
     (if (pr-p)
-        (set-dr (logand n 14) (int-to-f :f64 :rne i))
+        (progn (ieee-cause 0) (set-dr (logand n 14) (int-to-f :f64 :rne i)))
         (let ((v (int-to-f :f32 (sh-rm) i)))
           (ieee-cause (cause-of (fflags int-to-f :f32 (sh-rm) i)))
           (set-reg fr n v)))))
@@ -265,7 +277,7 @@
 ;; FTRC FRm,FPUL: toward zero, saturated to the signed 32-bit range; a
 ;; NaN gives #x80000000 [MAME] sh4.cpp FTRC; V when out of range or NaN
 (defmacro ftrc (fmt x)
-  `(let ((v ,x))
+  `(let ((v (if (dn-p) (fdaz ,fmt ,x) ,x)))
      (denormal-check ,fmt v)
      (ieee-cause (if (fnan-p ,fmt v) +cause-v+ (cause-of (fflags fcvt-to-int ,fmt :rtz v -2147483648 2147483647))))
      (if (fnan-p ,fmt v) #x80000000 (wrap 32 (fcvt-to-int ,fmt :rtz v -2147483648 2147483647)))))
@@ -281,7 +293,7 @@
       (if (fnan-p :f64 x)
           (progn (ieee-cause (if (sh-snan-p :f64 x) +cause-v+ 0)) (set-reg fpul +sh-qnan32+))
           (let ((v (fcvt :f32 :f64 (sh-rm) x)))
-            (ieee-cause (cause-of (fflags fcvt :f32 :f64 (sh-rm) x)))
+            (ieee-cause (subnormal-cause :f32 v (cause-of (fflags fcvt :f32 :f64 (sh-rm) x))))
             (set-reg fpul (if (dn-p) (fftz :f32 v) v)))))))
 (defsh fcnvsd.fpul.drn (:doc "FCNVSD FPUL,DRn: the single as a double (exact)") (:fpu)
   (when (pr-p)
