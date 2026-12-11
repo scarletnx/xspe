@@ -60,15 +60,16 @@
     (multiple-value-bind (w n) (apply #'rdna-encode-vop3 name fields)
       (loop for i below n collect (ldb (byte 32 (* 32 i)) w))))
 
-  (defun amr-rect-copy-kernel (bits)
-    (let* ((shift (if (= bits 16) 1 2))
+  (defun amr-rect-copy-kernel (src-bits dst-bits)
+    (let* ((src-shift (if (= src-bits 16) 1 2))
+           (dst-shift (if (= dst-bits 16) 1 2))
            (gfx12 (>= (rdna-gfx) 12))
            (load-op (if gfx12
-                        (if (= bits 16) 'isa.rdna::global_load_u16 'isa.rdna::global_load_b32)
-                        (if (= bits 16) 'isa.rdna::global_load_ushort 'isa.rdna::global_load_dword)))
+                        (if (= src-bits 16) 'isa.rdna::global_load_u16 'isa.rdna::global_load_b32)
+                        (if (= src-bits 16) 'isa.rdna::global_load_ushort 'isa.rdna::global_load_dword)))
            (store-op (if gfx12
-                         (if (= bits 16) 'isa.rdna::global_store_b16 'isa.rdna::global_store_b32)
-                         (if (= bits 16) 'isa.rdna::global_store_short 'isa.rdna::global_store_dword)))
+                         (if (= dst-bits 16) 'isa.rdna::global_store_b16 'isa.rdna::global_store_b32)
+                         (if (= dst-bits 16) 'isa.rdna::global_store_short 'isa.rdna::global_store_dword)))
            (sadd-op (if gfx12 'isa.rdna::s_add_co_u32 'isa.rdna::s_add_u32))
            (head (append
                   (if gfx12
@@ -87,12 +88,12 @@
                   (am-enc 'isa.rdna::s_mul_i32 :sdst 19 :ssrc0 19 :ssrc1 13)
                   (am-enc sadd-op :sdst 19 :ssrc0 19 :ssrc1 10)
                   (am-enc 'isa.rdna::v_add_nc_u32 :vdst 2 :src0 19 :vsrc1 1)
-                  (am-enc 'isa.rdna::v_lshlrev_b32 :vdst 2 :src0 (rdna-inline-operand shift) :vsrc1 2)
+                  (am-enc 'isa.rdna::v_lshlrev_b32 :vdst 2 :src0 (rdna-inline-operand src-shift) :vsrc1 2)
                   (am-enc sadd-op :sdst 20 :ssrc0 9 :ssrc1 3)
                   (am-enc 'isa.rdna::s_mul_i32 :sdst 20 :ssrc0 20 :ssrc1 14)
                   (am-enc sadd-op :sdst 20 :ssrc0 20 :ssrc1 8)
                   (am-enc 'isa.rdna::v_add_nc_u32 :vdst 3 :src0 20 :vsrc1 1)
-                  (am-enc 'isa.rdna::v_lshlrev_b32 :vdst 3 :src0 (rdna-inline-operand shift) :vsrc1 3)
+                  (am-enc 'isa.rdna::v_lshlrev_b32 :vdst 3 :src0 (rdna-inline-operand dst-shift) :vsrc1 3)
                   (if gfx12
                       (append (am-enc load-op :vdst 4 :vaddr 2 :saddr 4 :ioffset 0)
                               (am-enc 'isa.rdna::s_wait_loadcnt :simm16 0)
@@ -105,13 +106,16 @@
            (br (am-enc 'isa.rdna::s_cbranch_execz :simm16 (length body)))
            (tail (am-enc 'isa.rdna::s_endpgm)))
       (append head br body tail)))
-  (defun amr-copy32-kernel () (amr-rect-copy-kernel 32))
-  (defun amr-copy16-kernel () (amr-rect-copy-kernel 16)))
+  (defun amr-copy32-kernel () (amr-rect-copy-kernel 32 32))
+  (defun amr-copy16-kernel () (amr-rect-copy-kernel 16 32))
+  (defun amr-copy16r-kernel () (amr-rect-copy-kernel 32 16)))
 
 (am-kernel-def *amr-copy32* amr-copy32-len amr-copy32-kernel)
 (am-kernel-def *amr-copy16* amr-copy16-len amr-copy16-kernel)
-(defconstant +amr-copy32-off+ 0   "32-bit rect-copy kernel byte offset in shaders BO")
-(defconstant +amr-copy16-off+ 256 "16-bit rect-copy kernel byte offset in shaders BO")
+(am-kernel-def *amr-copy16r* amr-copy16r-len amr-copy16r-kernel)
+(defconstant +amr-copy32-off+  0   "32-bit -> 32-bit rect-copy kernel byte offset in shaders BO")
+(defconstant +amr-copy16-off+  256 "16-bit -> 32-bit upload rect-copy kernel byte offset in shaders BO")
+(defconstant +amr-copy16r-off+ 512 "32-bit -> 16-bit readback rect-copy kernel byte offset in shaders BO")
 (defconstant +amr-copy-vgprs+ 5   "VGPR count of rect-copy kernels (v0..v4)")
 
 ;;; ---- run-time state (Data-Oriented, zero dynamic allocation) -------------------------------------
@@ -194,8 +198,10 @@
     (return-from present-raster-memory -2))
   (when (= *amr-open* 1)
     (amr-bo-free-all))
-  (let* ((mem-bytes (* width height (if (= bits 32) 4 2)))
-         (rb-bytes (min *amr-readback-bytes* mem-bytes)))
+  ;; Always allocate 4 bytes per texel in VRAM so 16-bit texels occupy individual u32 slots with
+  ;; zero parallel write races (matching sxgrv's u32 binding 0 addressing); readback BO stays packed.
+  (let* ((mem-bytes (* width height 4))
+         (rb-bytes (min *amr-readback-bytes* (* width height (if (= bits 32) 4 2)))))
     (declare (type u32 mem-bytes rb-bytes))
     (setq *amr-bo-ib*  (am-bo *amr-ib-bytes*)
           *amr-bo-sh*  (am-bo *amr-shader-bytes*)
@@ -208,18 +214,20 @@
               (< *amr-bo-up* 0) (< *amr-bo-out* 0) (< *amr-bo-rb* 0))
       (amr-bo-free-all)
       (return-from present-raster-memory -2))
-    ;; Upload built-in 32-bit and 16-bit rect-copy wave32 kernels into shaders BO
+    ;; Upload built-in 32-bit and 16-bit upload/readback rect-copy wave32 kernels into shaders BO
     (let ((sm (aref (amdgpu-bo-map *am*) *amr-bo-sh*)))
       (declare (type u32 sm))
       (dotimes (i (amr-copy32-len))
         (host-amdgpu-map-write32 sm (+ +amr-copy32-off+ (* i 4)) (aref *amr-copy32* i)))
       (dotimes (i (amr-copy16-len))
-        (host-amdgpu-map-write32 sm (+ +amr-copy16-off+ (* i 4)) (aref *amr-copy16* i))))
+        (host-amdgpu-map-write32 sm (+ +amr-copy16-off+ (* i 4)) (aref *amr-copy16* i)))
+      (dotimes (i (amr-copy16r-len))
+        (host-amdgpu-map-write32 sm (+ +amr-copy16r-off+ (* i 4)) (aref *amr-copy16r* i))))
     (setq isel::*grv-group-log2* 5
           *sx-mem-w* width *sx-mem-h* height *sx-mem-bits* bits
           *amr-mem-w* width *amr-mem-h* height *amr-mem-bits* bits
           *amr-mem-bytes* mem-bytes *amr-rb-bytes* rb-bytes
-          *amr-sh-next* 512 *amr-npipes* 0 *amr-icache-dirty* 1
+          *amr-sh-next* 768 *amr-npipes* 0 *amr-icache-dirty* 1
           *amr-dispatches* 0 *amr-submits* 0 *amr-early* 0
           *amr-uploads* 0 *amr-reads* 0 *amr-outputs* 0
           *amr-open* 1)
@@ -462,17 +470,16 @@
 
 ;;; ---- VRAM rectangle upload & readback (via built-in wave32 rect-copy kernels) --------------------
 
-(defun amr-record-rect-copy (src-va dst-va src-x src-y dst-x dst-y w h src-stride dst-stride gcr-cntl)
+(defun amr-record-rect-copy-k (sh-off src-va dst-va src-x src-y dst-x dst-y w h src-stride dst-stride gcr-cntl)
   (declare (type u64 src-va dst-va)
-           (type u32 src-x src-y dst-x dst-y w h src-stride dst-stride gcr-cntl))
+           (type u32 sh-off src-x src-y dst-x dst-y w h src-stride dst-stride gcr-cntl))
   (when (= (amr-ensure-room 64 +amr-kernarg-stride+ 0) 0)
-    (return-from amr-record-rect-copy 0))
+    (return-from amr-record-rect-copy-k 0))
   (let* ((g *am*)
          (ka-m (aref (amdgpu-bo-map g) *amr-bo-ka*))
          (ka-off *amr-ka-pos*)
          (ka-va (+ (aref (amdgpu-bo-va g) *amr-bo-ka*) ka-off))
-         (sh-va (+ (aref (amdgpu-bo-va g) *amr-bo-sh*)
-                   (if (= *amr-mem-bits* 16) +amr-copy16-off+ +amr-copy32-off+)))
+         (sh-va (+ (aref (amdgpu-bo-va g) *amr-bo-sh*) sh-off))
          (gx (floor (+ w 31) 32)))
     (declare (type u32 ka-m ka-off gx) (type u64 ka-va sh-va))
     (host-amdgpu-map-write64 ka-m (+ ka-off 0)  src-va)
@@ -490,6 +497,12 @@
     (rdna-ib-dispatch-w32-2d *amr-ib* sh-va ka-va +amr-copy-vgprs+ gx h 32 +amr-float-mode+ gcr-cntl)
     (setq *amr-pending* (+ *amr-pending* 1))
     1))
+
+(defun amr-record-rect-copy (src-va dst-va src-x src-y dst-x dst-y w h src-stride dst-stride gcr-cntl)
+  (declare (type u64 src-va dst-va)
+           (type u32 src-x src-y dst-x dst-y w h src-stride dst-stride gcr-cntl))
+  (amr-record-rect-copy-k (if (= *amr-mem-bits* 16) +amr-copy16-off+ +amr-copy32-off+)
+                          src-va dst-va src-x src-y dst-x dst-y w h src-stride dst-stride gcr-cntl))
 
 (defun present-raster-upload-begin (w h)
   "reserve room for W x H elements in the upload ring -> byte offset, or #xFFFFFFFF on failure"
@@ -525,9 +538,10 @@
     (when (> bytes *amr-rb-bytes*)
       (return-from present-raster-read -1))
     (let ((g *am*))
-      (when (= (amr-record-rect-copy (aref (amdgpu-bo-va g) *amr-bo-mem*)
-                                     (aref (amdgpu-bo-va g) *amr-bo-rb*)
-                                     x y 0 0 w h *amr-mem-w* w +gcr-gl2-wb-inv+)
+      (when (= (amr-record-rect-copy-k (if (= *amr-mem-bits* 16) +amr-copy16r-off+ +amr-copy32-off+)
+                                       (aref (amdgpu-bo-va g) *amr-bo-mem*)
+                                       (aref (amdgpu-bo-va g) *amr-bo-rb*)
+                                       x y 0 0 w h *amr-mem-w* w +gcr-gl2-wb-inv+)
                0)
         (return-from present-raster-read -1))
       (setq *amr-reads* (+ *amr-reads* 1))

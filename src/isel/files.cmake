@@ -90,7 +90,8 @@ endif()
 # by SX's grv sink and the amdgpu compute rasterizer (amraster.lisp)
 if(XSPE_GPU STREQUAL "amdgpu")
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/rdnaforms.lisp ${CMAKE_CURRENT_LIST_DIR}/grvrdna.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp)
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
 endif()
 # the software presenter on an x86-64 host runs its shaders as grv graphs on the CPU's AVX2 lanes: grv.lisp,
 # its interpreter (grvrun.lisp, the reference and fallback) and the back end, whose plans come right after it

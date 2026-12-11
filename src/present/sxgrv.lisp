@@ -269,9 +269,11 @@
     (sxg-load 0 (sxg-mem-addr xx yy))))
 
 (defun sx-mem-write (x y v)
-  "store word V at (X, Y) of local memory (binding 0)"
+  "store word V at (X, Y) of local memory (binding 0); masked to 16 bits when *SX-MEM-BITS* is 16"
   (declare (type u32 x y v))
-  (sxg-store 0 (sxg-mem-addr x y) v))
+  (let ((val (if (= *sx-mem-bits* 16) (sxg-node "and" v (sxg-const #xFFFF)) v)))
+    (declare (type u32 val))
+    (sxg-store 0 (sxg-mem-addr x y) val)))
 
 (defun sx-mem-and (x y v)
   "atomically AND V into word (X, Y) of local memory (binding 0)"

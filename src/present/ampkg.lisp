@@ -17,7 +17,7 @@
     #:present-shot
     ;; the GPU: a fill of guest memory, run on the device (amframe.lisp)
     #:present-am-gpu #:present-am-fill-guest #:present-am-submit #:present-am-status #:present-am-compute
-    ;; the raster compute API on amdgpu (amraster.lisp)
+    ;; the raster compute API on amdgpu (amraster.lisp, sxspr.lisp)
     #:+put-span-words+
     #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
     #:present-raster-module-failed
@@ -28,6 +28,9 @@
     #:present-raster-read #:present-raster-output #:present-raster-hash-rgb
     #:present-raster-hash-later #:present-raster-hashes #:present-raster-hash-take
     #:present-raster-hashes-settle #:present-raster-flush #:present-raster-status
+    #:present-raster-open #:present-raster-draw #:present-raster-show
+    #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
+    #:*raster* #:rs-open #:rs-draws #:rs-skipped #:rs-dispatches #:rs-bits
     ;; the platform's screen (vdhosts.lisp)
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
     #:host-scr-guest #:host-scr-guest-held

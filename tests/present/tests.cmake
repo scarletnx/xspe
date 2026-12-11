@@ -790,6 +790,15 @@ if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
         ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp ${XSPE_ISEL_GSVK}
         ${present_t}/gsam.lisp)
+    # host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvrdna + amraster + rdnaexec (no GPU needed)
+    xspe_eval_test(present_ps1am ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_RDNA_GFX1036}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+        ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp
+        ${present_t}/ps1am.lisp)
 endif()
 # shared raw-GPU 4 KiB page/range tracker, static/dynamic splitter, budget predictor, and N-in-flight ring (gputrack.lisp)
 xspe_eval_test(present_gputrack ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp
