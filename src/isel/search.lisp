@@ -145,6 +145,8 @@
           ((and (eq (car target) :rf) *prove-isa* (symbolp (second target)) (operand-file (second target) *prove-isa*))
            (file-kind (second target) *prove-isa*))
           ((and (eq (car target) :slot) (eql (third target) 128)) :v128)
+          ;; a register of 128 bits by the leaf widths in scope: a DEFREGS :join view's (guest.lisp, JOIN-VIEWS)
+          ((and (eq (car target) :rf) *uwidth-leaf* (eql (funcall *uwidth-leaf* target) 128)) :v128)
           ((and *prove-isa* (eql (target-width *prove-isa* target) 128)) :v128)
           (t :i64)))
 

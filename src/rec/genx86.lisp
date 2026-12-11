@@ -130,6 +130,10 @@
                                  (push `(setq ,v (rec-vec-in ,(second x))) forms))
                                 ((and (consp x) (eq (car x) :slot))
                                  (push `(setq ,v (rec-vstate-in (rec-state-off ,(second x)))) forms))
+                                ;; a :join view's register whose low part is a GPR (gen.lisp, GEN-JOIN): its parts
+                                ((and (consp x) (eq (car x) :rf) (cddr x) (gen-join (second x)))
+                                 (push `(setq ,v (rec-vjoin-in ,(third x) (rec-file-off ,(gen-join (second x)) ,(third x))))
+                                       forms))
                                 ((and (consp x) (eq (car x) :rf) (cddr x))
                                  (push `(setq ,v (rec-vstate-in (rec-file-off ,(second x) ,(third x)))) forms))
                                 ((and (consp x) (keywordp (car x)))

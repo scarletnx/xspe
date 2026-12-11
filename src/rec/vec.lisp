@@ -322,6 +322,33 @@
         (rec-vstate-out (rec-gpr-off g) r)))
   nil)
 
+;; A 128-bit register of a DEFREGS :join view (isel's (:rf VIEW g), gen.lisp's GEN-JOIN: the R5900's gprq): its
+;; low 64 bits GPR G (a host register's alias or the state) and its high 64 bits the state at OFF (gprhi's register
+;; G). In: VMOVQ from the GPR, VPINSRQ of the high half; out: VMOVQ to the GPR, VPEXTRQ to the state. No general
+;; temporary.
+(defun rec-vjoin-in (g off)
+  "an XMM temporary holding the 128-bit register whose low 64 bits are guest GPR G and high 64 the state at OFF"
+  (declare (type u16 g) (type u32 off))
+  (let ((r (rec-vtemp)) (a (aref *rec-alias* g)))
+    (declare (type u8 r a))
+    (if (/= a +no-reg+)
+        (rec-x86 (rec-vform vmovq.xmm.r64/m64) r a 0 0)
+        (rec-x86-ctx (rec-vform vmovq.xmm.r64/m64) r (rec-gpr-off g)))
+    (rec-emit-m (rec-vform vpinsrq.xmm.xmm.r/m64.imm8) r (rec-reg :context) (rec-no-index) 1 off r 1)
+    r))
+
+(defun rec-vjoin-out (g off r)
+  "the 128-bit register whose low 64 bits are guest GPR G and high 64 the state at OFF = XMM register R"
+  (declare (type u16 g) (type u32 off) (type u8 r))
+  (let ((a (aref *rec-alias* g)))
+    (declare (type u8 a))
+    (if (/= a +no-reg+)
+        (progn (rec-x86 (rec-vform vmovq.r64/m64.xmm) r a 0 0)
+               (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot a)))))
+        (rec-x86-ctx (rec-vform vmovq.r64/m64.xmm) r (rec-gpr-off g)))
+    (rec-emit-m (rec-vform vpextrq.r64/m64.xmm.imm8) r (rec-reg :context) (rec-no-index) 1 off 0 1))
+  nil)
+
 (defun rec-vdest (want rwin o1 o2)
   "the XMM register a form writes its result to, as REC-DEST: WANT preferred
    when it does not clobber another input, else RWIN when it is a free temporary,

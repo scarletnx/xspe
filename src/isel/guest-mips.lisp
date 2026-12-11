@@ -61,16 +61,17 @@
 ;; multimedia instructions (mmi.lisp) read them as (logior (ash (:rf gprhi
 ;; r) 64) (:reg r)) and write both halves: a result of two writes, the GPR
 ;; and the file's register of the same field. A pair whose host holds the
-;; 128 bits whole (:wide) covers both with one value: the tiles choose how
-;; the halves meet (on x86-64 an XMM register, VMOVQ and VPUNPCKLQDQ in,
-;; VMOVQ and VPEXTRQ out).
+;; 128 bits whole (:wide) covers both with one value: when they are the
+;; parts of a DEFREGS :join view's register (the MIPS state's gprq;
+;; guest.lisp, JOIN-VIEW-WRITE), one write of it, a 128-bit register as a
+;; vector file's is.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(mips-guest-wide mips-file-width))
 
   (defun mips-file-width (file isa)
-    "the bits of a register of ISA's register file FILE (DEFREGS), nil when it has none of that name"
-    (let ((f (find (symbol-name file) (core::find-regs isa nil)
-                   :key (lambda (r) (symbol-name (core::rf-name r))) :test #'string=)))
+    "the bits of a register of ISA's register file FILE (DEFREGS; a view too), nil when it has none of that
+     name"
+    (let ((f (core::regs-file isa file nil)))
       (and f (integerp (core::rf-width f)) (core::rf-width f))))
 
   (defun mips-guest-wide (insn)
@@ -79,7 +80,10 @@
      value, its trap conditions, all in the guest's terms: an instruction
      whose result is a GPR and the same-numbered register of another file
      (above), and which reads no state but GPRs and FILE's registers
-     numbered by a field; nil for another"
+     numbered by a field; nil for another. Then (TARGET . X) when the two
+     are the parts of a register of a :join view (guest.lisp,
+     JOIN-VIEW-WRITE: the R5900's gprq), TARGET (:rf VIEW F) and X the
+     whole value, else nil"
     (multiple-value-bind (w traps) (mips-writes insn)
       (let* ((w (drop-place-reads w))
              (lo (find-if (lambda (x) (and (consp (car x)) (eq (car (car x)) :reg) (symbolp (second (car x))))) w))
@@ -101,7 +105,12 @@
                              (t (some #'other-p e)))))
               (unless (or (other-p (cdr lo)) (other-p (cdr hi)) (some #'other-p traps)
                           (null (mips-file-width file (insn-isa insn))))
-                (values (second (car lo)) (cdr lo) file (cdr hi) traps t)))))))))
+                (values (second (car lo)) (cdr lo) file (cdr hi) traps t
+                        (let* ((isa (insn-isa insn))
+                               (gpr (find :gpr (core::find-regs isa) :key #'core::rf-role)))
+                          (multiple-value-bind (target x)
+                              (join-view-write isa (core::rf-name gpr) file (second (car lo)) (cdr lo) (cdr hi))
+                            (and target (cons target x)))))))))))))
 
 ;; A MIPS model's branches and loads as a recompiled block holds them, whatever
 ;; the host: what each pair (mipsi386.lisp, mipsx86.lisp) covers in its own
@@ -449,11 +458,14 @@
        :inflight (insn e) -> the writes of E, the value a load puts in
                  flight (the R3000A's load delay), in the host's terms
                  (absent: the model has no load delay)
-       :wide     (insn dest lo file hi) -> the writes of an instruction
-                 whose result is GPR field DEST, LO, and FILE's register of
-                 that field, HI (MIPS-GUEST-WIDE: the R5900's 128-bit
-                 results), in the host's terms; nil when it has none
-                 (absent: the host leaves them to the interpreter)
+       :wide     (insn dest lo file hi whole) -> the writes of an
+                 instruction whose result is GPR field DEST, LO, and FILE's
+                 register of that field, HI (MIPS-GUEST-WIDE: the R5900's
+                 128-bit results), in the host's terms: one write of WHOLE,
+                 (TARGET . X) of a :join view's register when the two are
+                 its parts (else nil), or (:gpr DEST) and (:rf FILE DEST);
+                 nil when it has none (absent: the host leaves them to the
+                 interpreter)
        :cond     (insn c) -> (b2i C) in the host's terms, nil when none
        :address  (insn va base) -> the writes of a load's address VA, BASE
                  its base register field (nil for a window's: the RSP's),
@@ -529,12 +541,16 @@
               (values writes e ts)))
           (let ((wide (mips-rec-host key (insn-isa insn) :wide)))
             (when wide
-              (multiple-value-bind (dest lo file hi traps ok) (mips-guest-wide insn)
+              (multiple-value-bind (dest lo file hi traps ok whole) (mips-guest-wide insn)
                 (let* ((isa (insn-isa insn))
-                       (writes (and ok (funcall wide insn dest lo file hi)))
+                       (writes (and ok (funcall wide insn dest lo file hi whole)))
                        (ts (mapcar (lambda (tr) (funcall (mips-rec-host key isa :cond) insn tr)) traps)))
                   (when (and writes (every #'identity ts))
-                    (values writes `(((:gpr ,dest) . ,lo) ((:rf ,file ,dest) . ,hi)) ts)))))))))
+                    (values writes
+                            (if (and whole (assoc (car whole) writes :test #'equal))
+                                (list whole)
+                                `(((:gpr ,dest) . ,lo) ((:rf ,file ,dest) . ,hi)))
+                            ts)))))))))
 
   ;; An instruction whose one result goes to r0 (its field 0) and that
   ;; cannot trap writes nothing: the description's r0 keeps 0 (DEFREGS
@@ -719,13 +735,16 @@
     (let ((host (isel-host key)) (bits (mips-rec-host key guest :bits)) (fields (mips-field-widths insn)))
       (or (loop for (target . plan) in writes
                 for p = (catch 'unprovable (host-plan-expr plan host))
+                for w = (if (eq (car target) :rf) (mips-file-width (second target) guest) bits)
                 for r = (if (and (consp p) (eq (car p) :unsupported))
                             p
-                            (let ((x (funcall (host-entry host :operand) :i64 p)))
+                            ;; a :join view's register (the R5900's gprq) proved as its parts (JOIN-VIEW-UNFOLD)
+                            (let ((x (join-view-unfold (funcall (host-entry host :operand) (if (eql w 128) :v128 :i64) p)
+                                                       guest)))
                               (when (eq (car target) :gpr-then)
                                 (setq x (subst v (list :reg dest) x :test #'equal)))
                               (prove-same (funcall want target)
-                                          `(wrap ,(if (eq (car target) :slot) (third target) bits) ,x)
+                                          `(wrap ,(if (eq (car target) :slot) (third target) w) ,x)
                                           :fields fields :isa guest)))
                 unless (eq (car r) :proved) return r)
           (list :proved))))

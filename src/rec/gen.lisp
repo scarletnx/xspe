@@ -114,13 +114,28 @@
   (defvar *plan-temps-memo* nil
     "eq hash table memoizing PLAN-TEMPS within a single *OPERAND-ORDER*")
 
+  (defun gen-join (file)
+    "the file of the high part when FILE is a :join view of the guest (*PROVE-ISA*) whose low part is its GPR
+     file (DEFREGS: the R5900's gprq, gpr below gprhi), its register n read and written as GPR n and that
+     file's register n (vec.lisp, REC-VJOIN-IN and -OUT); nil for a file with storage"
+    (let ((j (and isel::*prove-isa* (symbolp file)
+                  (find file (isel::join-views isel::*prove-isa*) :key #'first :test #'core::same-name-p))))
+      (when j
+        (unless (eq (core::rf-role (core::regs-file isel::*prove-isa* (second j))) :gpr)
+          (error "no emitter for the view ~S: its low part ~S is not the GPR file" file (second j)))
+        (third j))))
+
   (defun plan-gprs (plan &optional (kind :i64) (class :i64))
     "the register fields a plan (a value of KIND) reads into CLASS (:i64 or :v128) registers"
     (let ((memo (make-hash-table :test 'eq)))
       (labels ((walk (p k)
                  (cond ((or (null p) (eq (car p) :call)) nil)
                        ((eq (car p) :leaf)
-                        (let ((x (second p))) (and (eq k class) (consp x) (eq (car x) :reg) (list (second x)))))
+                        (let ((x (second p)))
+                          (cond ((and (eq k class) (consp x) (eq (car x) :reg)) (list (second x)))
+                                ;; a :join view's register whose low part is a GPR (GEN-JOIN): that GPR
+                                ((and (eq class :i64) (consp x) (eq (car x) :rf) (cddr x) (gen-join (second x)))
+                                 (list (third x))))))
                        (t (let ((hit (assoc k (gethash p memo))))
                             (if hit
                                 (cdr hit)
@@ -943,7 +958,10 @@
                                         (case (car target)
                                           (:gpr `((rec-vec-out ,(second target) ,root)))
                                           (:slot `((rec-vstate-out (rec-state-off ,(second target)) ,root)))
-                                          (:rf `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root)))
+                                          (:rf (let ((hi (gen-join (second target))))
+                                                 (if hi
+                                                     `((rec-vjoin-out ,(third target) (rec-file-off ,hi ,(third target)) ,root))
+                                                     `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root)))))
                                           (t (error "no emitter for the 128-bit target ~S" target)))
                                         (case (car target)
                                           ((:gpr :gpr-then) `((rec-gpr-out ,(second target) ,root)))
@@ -1013,7 +1031,8 @@
       (let ((gprs (remove-duplicates
                    (append (loop for w in writes
                                  when (and (member (caar w) '(:gpr :gpr-then)) (eq (plan-kind (car w) (cdr w)) :i64))
-                                   collect (second (car w)))
+                                   collect (second (car w))
+                                 when (and (eq (caar w) :rf) (gen-join (second (car w)))) collect (third (car w)))
                            (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :i64)) writes))))
             (vgprs (remove-duplicates
                     (append (loop for w in writes

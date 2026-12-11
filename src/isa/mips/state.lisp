@@ -239,6 +239,9 @@
 (defregs mips
   (gpr :count 32 :width (model-value :xlen) :storage 64 :zero 0 :role :gpr)
   (gprhi :count 32 :width 64)
+  ;; the R5900's 128-bit GPR, gpr below gprhi (ee.lisp, GPRQ): one register to a plan (isel's JOIN-VIEW-FOLD). Its
+  ;; parts make 128 bits in a 64-bit model only: isel reads it in no other (JOIN-VIEWS)
+  (gprq :count 32 :width 128 :join (gpr gprhi))
   (hi :width (model-value :xlen) :storage 64)
   (lo :width (model-value :xlen) :storage 64)
   (hi1 :width 64) (lo1 :width 64) (sa :width 32)
