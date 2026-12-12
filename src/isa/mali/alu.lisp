@@ -13,7 +13,7 @@
 ;;;; Its value is written in the core's vocabulary (docs/norm.md; the IEEE primitives of docs/float.md on bit
 ;;;; patterns) and these forms, which the form builder replaces (MALI-SEM-FORM):
 ;;;;
-;;;;   mali-w, mali-fmt   a lane's width (32 or 16) and its float format (:f32 or :f16)
+;;;;   mali-w, mali-fmt   a lane's width (8, 16, 32 or 64) and its float format (:f32 or :f16)
 ;;;;   (mali-s i)         source i as the instruction reads it: the lane its swizzle names, its modifiers applied
 ;;;;   (mali-mod :round)  an instruction modifier, a keyword (below); a constant when the word is known
 ;;;;   (mali-ftz)         the shader's flush-to-zero mode (genxml's "Flush to zero mode": 0 preserve, 1 DX11, 2
@@ -63,6 +63,13 @@
     '((:f32 :abs :neg :h0 :h1) (:f16 :abs :neg :h00 :h10 :h01 :h11)
       (:i32 :not :h0 :h1 :b0 :b1 :b2 :b3) (:s32 :not :h0 :h1 :b0 :b1 :b2 :b3) (:u32 :not :h0 :h1 :b0 :b1 :b2 :b3)
       (:i16 :not :h00 :h10 :h01 :h11) (:s16 :not :h00 :h10 :h01 :h11) (:u16 :not :h00 :h10 :h01 :h11)
+      (:byte :b0 :b1 :b2 :b3) (:half :h0 :h1)
+      (:bytes :b00 :b10 :b20 :b30 :b01 :b11 :b21 :b31 :b02 :b12 :b22 :b32 :b03 :b13 :b23 :b33)
+      (:i64 :not) (:i8 :not :b0 :b1 :b2 :b3 :b0123 :b0000 :b1111 :b2222 :b3333
+                                      :b0011 :b2233 :b1032 :b3210 :b0101 :b2323 :b2301)
+      (:sh16 :b0 :b1 :b2 :b3 :b00 :b11 :b22 :b33 :b01 :b23 :b02)
+      (:sh8 :b0 :b1 :b2 :b3 :b0123 :b0000 :b1111 :b2222 :b3333
+            :b0011 :b2233 :b1032 :b3210 :b0101 :b2323 :b2301)
       (:sh :b0 :b1 :b2 :b3))
     "each source kind and the modifiers it takes")
 
@@ -79,7 +86,9 @@
     (dolist (m mods)
       (unless (assoc m *mali-ins-mods*)
         (error "defmalisem ~A: modifier ~S (the modifiers: ~{~(~S~)~^ ~})" name m (mapcar #'first *mali-ins-mods*))))
-    (let ((lanes (if (some (lambda (k) (member k '(:f16 :i16 :s16 :u16))) srcs) 2 1)))
+    (let ((lanes (cond ((member :i8 srcs) 4)
+                       ((some (lambda (k) (member k '(:bytes :f16 :i16 :s16 :u16))) srcs) 2)
+                       (t 1))))
       (unless (gethash name *mali-sems*) (push name *mali-sem-order*))
       (setf (gethash name *mali-sems*)
             (make-mali-sem :name name :lanes lanes :srcs srcs :mods mods :fact fact :body body))
@@ -112,8 +121,20 @@
                                  (w (if half 16 8))
                                  (pos (* w (position p (if half '(:h0 :h1) '(:b0 :b1 :b2 :b3))))))
                             (if signed `(wrap 32 (sext ,w (ldb (byte ,w ,pos) ,x))) `(ldb (byte ,w ,pos) ,x))))))
+                   (:byte `(ldb (byte 8 ,(* 8 (or (position (part) '(:b0 :b1 :b2 :b3)) 0))) ,x))
+                   (:half `(ldb (byte 16 ,(if (eq (part) :h1) 16 0)) ,x))
+                   (:i64 x)
+                   ((:bytes :i8 :sh8 :sh16)
+                    ;; [MESAPAN] lanes_int_m, shift_bitwise_i16_lanes_m.
+                    ;; [MESABI] swz0 defaults to b01 for byte pairs.
+                    (let* ((swz (or (find-if (lambda (m) (not (eq m :not))) mods)
+                                    (case kind (:bytes (if (bi-model-p) :b01 :b02))
+                                          (:sh16 :b02) (t :b0123))))
+                           (digits (string swz))
+                           (index (digit-char-p (char digits (if (= (length digits) 2) 1 (1+ lane))))))
+                      `(ldb (byte 8 ,(* 8 index)) ,x)))
                    (:sh `(ldb (byte 8 ,(* 8 (or (position (part) '(:b0 :b1 :b2 :b3)) 0))) ,x))))
-              (w (if (member kind '(:f16 :i16 :s16 :u16)) 16 32)))
+              (w (case kind (:i64 64) (:i8 8) ((:f16 :i16 :s16 :u16) 16) (t 32))))
           ;; abs before neg (bi_index's order: the absolute value, then its negation); not on the bits
           (when (member :abs mods) (setq v `(logand ,v ,(1- (ash 1 (1- w))))))
           (when (member :neg mods) (setq v `(logxor ,v ,(ash 1 (1- w)))))
@@ -128,7 +149,7 @@
       (walk body)))
 
   (defun mali-sem-form (sem &key (srcs '(s0 s1 s2 s3)) mods ins-mods (ftz 0))
-    "SEM's value as a form over SRCS (32-bit registers): a v2 instruction's lanes, lane 0 in the low half"
+    "SEM's value as a form over SRCS (words or joined i64 pairs), lane 0 in the low bits"
     (dolist (k (loop for (k nil) on ins-mods by #'cddr collect k))
       (unless (member k (msem-mods sem))
         (error "~A takes the modifiers ~{~(~S~)~^ ~}, not ~(~S~)" (msem-name sem) (msem-mods sem) k)))
@@ -145,13 +166,36 @@
                                             (unless (member v vals)
                                               (error "~A: ~(~S~) is one of ~{~(~S~)~^ ~}, not ~(~S~)" (msem-name sem) m vals v))
                                             v)))))))
-      (if (= (msem-lanes sem) 1)
-          (lane-form 0 32)
-          `(logior ,(lane-form 0 16) (ash ,(lane-form 1 16) 16))))))
+      (ecase (msem-lanes sem)
+        (1 (lane-form 0 (if (member :i64 (msem-srcs sem)) 64 32)))
+        (2 `(logior ,(lane-form 0 16) (ash ,(lane-form 1 16) 16)))
+        (4 `(logior ,(lane-form 0 8) (ash ,(lane-form 1 8) 8)
+                    (ash ,(lane-form 2 8) 16) (ash ,(lane-form 3 8) 24)))))))
+
+(defparameter *mali-bit-encodings* nil)
+
+(defmacro mali-bit-sem (name type shift logic &optional bi)
+  "A shift, a Boolean operation or both. BI lists the Bifrost words."
+  (let* ((amount (case type (:i8 :sh8) (:i16 :sh16) (t :sh)))
+         (unary (eq logic 'lognot))
+         (reserved (and (eq shift :ar) (null logic)))
+         (middle (or reserved (and logic (not unary))))
+         (args (append (list type) (when middle (list type)) (when shift (list amount))))
+         (row (append (list name name bi) (when (and bi reserved) '(:bi-lacks (:not-result))))))
+    `(progn
+       (push ',row *mali-bit-encodings*)
+       (defmalisem ,name ,args ,(unless unary '(:not-result)) "[MESAPAN] shift and logic"
+         ,(if unary '(wrap mali-w (lognot (mali-s 0)))
+              `(mali-shift-logic mali-w ,(or shift :l) ,(or logic 'logior) (mali-s 0)
+                 ,(if logic '(mali-s 1) 0)
+                 ,(if shift (if middle '(mali-s 2) '(mali-s 1)) 0)
+                 (mali-mod :not-result)))))))
 
 (defmacro defmalisem (name srcs mods fact &body body)
   "the value of instruction NAME (Mesa's IR name) with source kinds SRCS and instruction modifiers MODS; FACT
    names what the body is written from"
+  (when (eq srcs :bits)
+    (return-from defmalisem `(mali-bit-sem ,name ,mods ,fact ,@body)))
   (unless (= (length body) 1) (error "defmalisem ~A: one value form, not ~D" name (length body)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-mali-sem ,name ',srcs ',mods ,fact ',(first body))))
@@ -214,7 +258,7 @@
 (defmacro mali-cmp-result (rtype w bit)
   (ecase rtype
     (:i1 bit)
-    (:f1 `(* ,bit ,(if (= w 32) #x3F800000 #x3C00)))
+    (:f1 `(* ,bit ,(ecase w (32 #x3F800000) (16 #x3C00))))
     (:m1 `(* ,bit ,(1- (ash 1 w))))))
 
 (defmacro mali-cmpf (cmpf lt eq ordered)
@@ -311,33 +355,133 @@
 ;;; IADD.s32 and IADD.u32 (ISUB too) differ under saturate alone: the signed or the unsigned range
 ;;; (bi_emit_alu: iadd and isub as .s32, iadd_sat/isub_sat as .s32 saturated, uadd_sat/usub_sat as .u32).
 
-(defmacro mali-iaddsub (w signed sat op a b)
+(defmacro mali-int-arith (w signed sat op a b)
   (if signed
       `(if (= ,sat 1) (wrap ,w (sats ,w (,op (sext ,w ,a) (sext ,w ,b)))) (wrap ,w (,op ,a ,b)))
       `(if (= ,sat 1) (satu ,w (,op ,a ,b)) (wrap ,w (,op ,a ,b)))))
 
 (defmalisem "IADD.s32" (:s32 :s32) (:saturate) "iadd; iadd_sat saturated"
-  (mali-iaddsub 32 t (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
+  (mali-int-arith 32 t (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
 (defmalisem "IADD.u32" (:u32 :u32) (:saturate) "uadd_sat saturated"
-  (mali-iaddsub 32 nil (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
+  (mali-int-arith 32 nil (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
 (defmalisem "IADD.v2s16" (:s16 :s16) (:saturate) "iadd and iadd_sat at 16 bits"
-  (mali-iaddsub 16 t (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
+  (mali-int-arith 16 t (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
 (defmalisem "IADD.v2u16" (:u16 :u16) (:saturate) "uadd_sat at 16 bits"
-  (mali-iaddsub 16 nil (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
+  (mali-int-arith 16 nil (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
 (defmalisem "ISUB.s32" (:s32 :s32) (:saturate) "isub; isub_sat saturated; ineg as ISUB.s32 0, x"
-  (mali-iaddsub 32 t (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
+  (mali-int-arith 32 t (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
 (defmalisem "ISUB.u32" (:u32 :u32) (:saturate) "usub_sat saturated"
-  (mali-iaddsub 32 nil (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
+  (mali-int-arith 32 nil (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
 (defmalisem "ISUB.v2s16" (:s16 :s16) (:saturate) "isub, isub_sat, ineg at 16 bits"
-  (mali-iaddsub 16 t (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
+  (mali-int-arith 16 t (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
 (defmalisem "ISUB.v2u16" (:u16 :u16) (:saturate) "usub_sat at 16 bits"
-  (mali-iaddsub 16 nil (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
+  (mali-int-arith 16 nil (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
 ;; the product's low bits (Valhall's word is Arm's IMUL.u32, its datatype u32 with saturate clear)
+(defmalisem "IADD.v4s8" (:i8 :i8) (:saturate) "[MESAPAN] IADD with optional saturation"
+  (mali-int-arith 8 t (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
+(defmalisem "IADD.v4u8" (:i8 :i8) (:saturate) "[MESAPAN] IADD with optional saturation"
+  (mali-int-arith 8 nil (mali-mod :saturate) + (mali-s 0) (mali-s 1)))
+(defmalisem "ISUB.v4s8" (:i8 :i8) (:saturate) "[MESAPAN] ISUB with optional saturation"
+  (mali-int-arith 8 t (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
+(defmalisem "ISUB.v4u8" (:i8 :i8) (:saturate) "[MESAPAN] ISUB with optional saturation"
+  (mali-int-arith 8 nil (mali-mod :saturate) - (mali-s 0) (mali-s 1)))
+(defmalisem "IMUL.v4s8" (:i8 :i8) (:saturate) "[MESAPAN] IMUL with optional saturation"
+  (mali-int-arith 8 t (mali-mod :saturate) * (mali-s 0) (mali-s 1)))
+(defmalisem "IMUL.v4u8" (:i8 :i8) (:saturate) "[MESAPAN] IMUL with optional saturation"
+  (mali-int-arith 8 nil (mali-mod :saturate) * (mali-s 0) (mali-s 1)))
+(defmalisem "IMUL.v2s16" (:s16 :s16) (:saturate) "[MESAPAN] IMUL with optional saturation"
+  (mali-int-arith 16 t (mali-mod :saturate) * (mali-s 0) (mali-s 1)))
+(defmalisem "IMUL.v2u16" (:u16 :u16) (:saturate) "[MESAPAN] IMUL with optional saturation"
+  (mali-int-arith 16 nil (mali-mod :saturate) * (mali-s 0) (mali-s 1)))
+(defmalisem "IMUL.s32" (:s32 :s32) (:saturate) "[MESAPAN] IMUL with optional saturation"
+  (mali-int-arith 32 t (mali-mod :saturate) * (mali-s 0) (mali-s 1)))
+(defmalisem "IMUL.u32" (:u32 :u32) (:saturate) "[MESAPAN] IMUL with optional saturation"
+  (mali-int-arith 32 nil (mali-mod :saturate) * (mali-s 0) (mali-s 1)))
+(defmalisem "IMUL.v4i8" (:i8 :i8) () "imul at 8 bits" (wrap 8 (* (mali-s 0) (mali-s 1))))
+(defmalisem "IABS.v4s8" (:i8) () "iabs at 8 bits" (wrap 8 (abs (sext 8 (mali-s 0)))))
+
 (defmalisem "IMUL.i32" (:i32 :i32) () "imul" (wrap 32 (* (mali-s 0) (mali-s 1))))
 (defmalisem "IMUL.v2i16" (:i16 :i16) () "imul at 16 bits" (wrap 16 (* (mali-s 0) (mali-s 1))))
 ;; the magnitude, wrapped: the most negative value is itself (NIR's iabs)
 (defmalisem "IABS.s32" (:s32) () "iabs" (wrap 32 (abs (sext 32 (mali-s 0)))))
 (defmalisem "IABS.v2s16" (:s16) () "iabs at 16 bits" (wrap 16 (abs (sext 16 (mali-s 0)))))
+;; [MESABI] bi_emit_alu: ihadd/uhadd round down, irhadd/urhadd up.
+(defmacro mali-hadd (w signed round a b)
+  (let ((bias (ecase round ((:none :rtn) 0) (:rtp 1))))
+    `(wrap ,w (ash (+ ,(if signed `(sext ,w ,a) a)
+                      ,(if signed `(sext ,w ,b) b) ,bias) -1))))
+
+(defmalisem "HADD.s32" (:s32 :s32) (:round) "halving add"
+  (mali-hadd 32 t (mali-mod :round) (mali-s 0) (mali-s 1)))
+(defmalisem "HADD.u32" (:u32 :u32) (:round) "halving add"
+  (mali-hadd 32 nil (mali-mod :round) (mali-s 0) (mali-s 1)))
+(defmalisem "HADD.v2s16" (:s16 :s16) (:round) "halving add"
+  (mali-hadd 16 t (mali-mod :round) (mali-s 0) (mali-s 1)))
+(defmalisem "HADD.v2u16" (:u16 :u16) (:round) "halving add"
+  (mali-hadd 16 nil (mali-mod :round) (mali-s 0) (mali-s 1)))
+(defmalisem "HADD.v4s8" (:i8 :i8) (:round) "halving add"
+  (mali-hadd 8 t (mali-mod :round) (mali-s 0) (mali-s 1)))
+(defmalisem "HADD.v4u8" (:i8 :i8) (:round) "halving add"
+  (mali-hadd 8 nil (mali-mod :round) (mali-s 0) (mali-s 1)))
+
+;; [MESABI] bi_emit_alu: saturate only after the four products and the add.
+(defmacro mali-dot-add (signed sat a b c)
+  (flet ((element (x pos)
+           (let ((v `(ldb (byte 8 ,pos) ,x))) (if signed `(sext 8 ,v) v))))
+    `(let ((sum (+ ,(if signed `(sext 32 ,c) c)
+                   ,@(loop for pos in '(0 8 16 24)
+                           collect `(* ,(element a pos) ,(element b pos))))))
+       (wrap 32 ,(if (= sat 1) `(,(if signed 'sats 'satu) 32 sum) 'sum)))))
+
+(defmalisem "IDPADD.v4s8" (:i32 :i32 :s32) (:saturate) "sdot_4x8_iadd"
+  (mali-dot-add t (mali-mod :saturate) (mali-s 0) (mali-s 1) (mali-s 2)))
+(defmalisem "IDPADD.v4u8" (:i32 :i32 :u32) (:saturate) "udot_4x8_uadd"
+  (mali-dot-add nil (mali-mod :saturate) (mali-s 0) (mali-s 1) (mali-s 2)))
+
+;; [MESABI] bi_emit_alu uses CLZ with mask clear for nir_op_uclz.
+(defmalisem "CLZ.u32" (:u32) () "uclz, mask clear" (clz 32 (mali-s 0)))
+(defmalisem "CLZ.v2u16" (:u16) () "uclz, mask clear" (clz 16 (mali-s 0)))
+(defmalisem "CLZ.v4u8" (:i8) () "uclz, mask clear" (clz 8 (mali-s 0)))
+(defmalisem "BITREV.i32" (:i32) () "bitfield_reverse" (bitrev 32 (mali-s 0)))
+(defmalisem "POPCOUNT.i32" (:i32) () "bit_count" (popcnt 32 (mali-s 0)))
+
+;; [MESABI] MKVEC takes one element from each source, SWZ from one.
+(defmalisem "MKVEC.v2i16" (:half :half) () "two selected halves"
+  (logior (mali-s 0) (ash (mali-s 1) 16)))
+(defmalisem "MKVEC.v4i8" (:byte :byte :byte :byte) () "four selected bytes"
+  (logior (mali-s 0) (ash (mali-s 1) 8) (ash (mali-s 2) 16) (ash (mali-s 3) 24)))
+(defmalisem "SWZ.v2i16" (:i16) () "half permutation" (mali-s 0))
+(defmalisem "SWZ.v4i8" (:i8) () "byte permutation" (mali-s 0))
+
+;; [MESAPAN] imm1w is the full immediate word, in the last source slot.
+(defmalisem "MOV_IMM.i32" (:i32) () "[MESAPAN] MOV immediate" (mali-s 0))
+(defmalisem "IADD_IMM.i32" (:i32 :i32) () "[MESAPAN] IADD immediate" (wrap 32 (+ (mali-s 0) (mali-s 1))))
+(defmalisem "AND_IMM.i32" (:i32 :i32) () "[MESAPAN] AND immediate" (logand (mali-s 0) (mali-s 1)))
+(defmalisem "OR_IMM.i32" (:i32 :i32) () "[MESAPAN] OR immediate" (logior (mali-s 0) (mali-s 1)))
+(defmalisem "XOR_IMM.i32" (:i32 :i32) () "[MESAPAN] XOR immediate" (logxor (mali-s 0) (mali-s 1)))
+(defmalisem "MOV_IMM.v2i16" (:i16) () "[MESAPAN] MOV immediate" (mali-s 0))
+(defmalisem "IADD_IMM.v2i16" (:i16 :i16) () "[MESAPAN] IADD immediate" (wrap 16 (+ (mali-s 0) (mali-s 1))))
+(defmalisem "MOV_IMM.v4i8" (:i8) () "[MESAPAN] MOV immediate" (mali-s 0))
+(defmalisem "IADD_IMM.v4i8" (:i8 :i8) () "[MESAPAN] IADD immediate" (wrap 8 (+ (mali-s 0) (mali-s 1))))
+(defmalisem "FABS.f32" (:f32) (:clamp :dest) "[MESAPAN] FABS as addition"
+  (let ((x (mali-fin :f32 (mali-ftz) (logand (mali-s 0) 2147483647))) (y (mali-fin :f32 (mali-ftz) 2147483648)))
+    (mali-fadd-dest (mali-mod :dest) :none (mali-mod :clamp) (mali-ftz) x y)))
+(defmalisem "FNEG.f32" (:f32) (:clamp :dest) "[MESAPAN] FNEG as addition"
+  (let ((x (mali-fin :f32 (mali-ftz) (logxor (mali-s 0) 2147483648))) (y (mali-fin :f32 (mali-ftz) 2147483648)))
+    (mali-fadd-dest (mali-mod :dest) :none (mali-mod :clamp) (mali-ftz) x y)))
+(defmalisem "FADD_IMM.f32" (:f32 :f32) () "[MESAPAN] FADD_IMM as addition"
+  (let ((x (mali-fin :f32 (mali-ftz) (mali-s 0))) (y (mali-fin :f32 (mali-ftz) (mali-s 1))))
+    (mali-fadd-dest (mali-mod :dest) :none (mali-mod :clamp) (mali-ftz) x y)))
+(defmalisem "FABS.v2f16" (:f16) (:clamp) "[MESAPAN] FABS as addition"
+  (let ((x (mali-fin :f16 (mali-ftz) (logand (mali-s 0) 32767))) (y (mali-fin :f16 (mali-ftz) 32768)))
+    (mali-fres :f16 (mali-mod :clamp) (mali-ftz) (fadd :f16 :rne x y))))
+(defmalisem "FNEG.v2f16" (:f16) (:clamp) "[MESAPAN] FNEG as addition"
+  (let ((x (mali-fin :f16 (mali-ftz) (logxor (mali-s 0) 32768))) (y (mali-fin :f16 (mali-ftz) 32768)))
+    (mali-fres :f16 (mali-mod :clamp) (mali-ftz) (fadd :f16 :rne x y))))
+(defmalisem "FADD_IMM.v2f16" (:f16 :f16) () "[MESAPAN] FADD_IMM as addition"
+  (let ((x (mali-fin :f16 (mali-ftz) (mali-s 0))) (y (mali-fin :f16 (mali-ftz) (mali-s 1))))
+    (mali-fres :f16 (mali-mod :clamp) (mali-ftz) (fadd :f16 :rne x y))))
+
 (defmalisem "MOV.i32" (:i32) () "mov; i2i16 and u2u16 of 32 bits (the low half read)" (mali-s 0))
 
 ;; CSEL: (A cmpf B) ? C : D, A and B compared as the type's integers (bi_emit_alu: imin, umin with lt, imax,
@@ -399,29 +543,111 @@
     `(let ((,r (,logic (wrap ,w ,(ecase kind
                                     (:l `(ash ,a ,n))
                                     (:r `(ash ,a (- ,n)))
+                                    (:rol `(logior (ash ,a ,n) (ash ,a (- (logand (- ,n) ,(1- w))))))
+                                    (:ror `(logior (ash ,a (- ,n)) (ash ,a (logand (- ,n) ,(1- w)))))
                                     (:ar `(ash (sext ,w ,a) (- ,n)))))
                        ,b)))
        (if (= ,not-result 1) (wrap ,w (lognot ,r)) ,r))))
-(defmalisem "LSHIFT_OR.i32" (:i32 :i32 :sh) (:not-result) "ishl (B 0); ior (amount 0); inot (A 0, B not)"
-  (mali-shift-logic 32 :l logior (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-(defmalisem "LSHIFT_AND.i32" (:i32 :i32 :sh) (:not-result) "iand (amount 0)"
-  (mali-shift-logic 32 :l logand (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-(defmalisem "LSHIFT_XOR.i32" (:i32 :i32 :sh) (:not-result) "ixor (amount 0)"
-  (mali-shift-logic 32 :l logxor (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-(defmalisem "LSHIFT_OR.v2i16" (:i16 :i16 :sh) (:not-result) "ior, inot at 16 bits"
-  (mali-shift-logic 16 :l logior (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-(defmalisem "LSHIFT_AND.v2i16" (:i16 :i16 :sh) (:not-result) "iand at 16 bits"
-  (mali-shift-logic 16 :l logand (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-(defmalisem "LSHIFT_XOR.v2i16" (:i16 :i16 :sh) (:not-result) "ixor at 16 bits"
-  (mali-shift-logic 16 :l logxor (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-(defmalisem "RSHIFT_OR.i32" (:i32 :i32 :sh) (:not-result) "ushr (B 0)"
-  (mali-shift-logic 32 :r logior (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-;; ishr from v9: RSHIFT_OR with the arithmetic flag (Mesa's word; Arm's XML names it ARSHIFT_OR)
-(defmalisem "ARSHIFT_OR.i32" (:i32 :i32 :sh) (:not-result) "ishr from v9 (B 0)"
-  (mali-shift-logic 32 :ar logior (mali-s 0) (mali-s 1) (mali-s 2) (mali-mod :not-result)))
-;; ishr on Bifrost: ARSHIFT A, (none), amount
-(defmalisem "ARSHIFT.i32" (:i32 :i32 :sh) () "ishr before v9 (the second source unused)"
-  (mali-shift-logic 32 :ar logior (mali-s 0) 0 (mali-s 2) 0))
+;; [MESAPAN] shift_operation and bitwise_operation. Aliases fix the amount
+;; or the other input to zero. [MESABI] ARSHIFT has a reserved middle
+;; operand. Keep this slot in IR order for both architectures.
+
+(defmalisem "LSHIFT_AND.i32" :bits :i32 :l logand ("*LSHIFT_AND.i32"))
+(defmalisem "LSHIFT_OR.i32" :bits :i32 :l logior ("*LSHIFT_OR.i32"))
+(defmalisem "LSHIFT_XOR.i32" :bits :i32 :l logxor ("*LSHIFT_XOR.i32"))
+(defmalisem "LSHIFT.i32" :bits :i32 :l nil)
+(defmalisem "RSHIFT_AND.i32" :bits :i32 :r logand ("*RSHIFT_AND.i32"))
+(defmalisem "RSHIFT_OR.i32" :bits :i32 :r logior ("*RSHIFT_OR.i32"))
+(defmalisem "RSHIFT_XOR.i32" :bits :i32 :r logxor ("*RSHIFT_XOR.i32"))
+(defmalisem "RSHIFT.i32" :bits :i32 :r nil)
+(defmalisem "ARSHIFT_AND.i32" :bits :i32 :ar logand)
+(defmalisem "ARSHIFT_OR.i32" :bits :i32 :ar logior)
+(defmalisem "ARSHIFT_XOR.i32" :bits :i32 :ar logxor)
+(defmalisem "ARSHIFT.i32" :bits :i32 :ar nil ("*ARSHIFT.i32"))
+(defmalisem "LROT_AND.i32" :bits :i32 :rol logand)
+(defmalisem "LROT_OR.i32" :bits :i32 :rol logior)
+(defmalisem "LROT_XOR.i32" :bits :i32 :rol logxor)
+(defmalisem "LROT.i32" :bits :i32 :rol nil)
+(defmalisem "RROT_AND.i32" :bits :i32 :ror logand)
+(defmalisem "RROT_OR.i32" :bits :i32 :ror logior)
+(defmalisem "RROT_XOR.i32" :bits :i32 :ror logxor)
+(defmalisem "RROT.i32" :bits :i32 :ror nil)
+(defmalisem "AND.i32" :bits :i32 nil logand)
+(defmalisem "OR.i32" :bits :i32 nil logior)
+(defmalisem "XOR.i32" :bits :i32 nil logxor)
+(defmalisem "NOT.i32" :bits :i32 nil lognot)
+(defmalisem "LSHIFT_AND.v2i16" :bits :i16 :l logand ("*LSHIFT_AND.v2i16"))
+(defmalisem "LSHIFT_OR.v2i16" :bits :i16 :l logior ("*LSHIFT_OR.v2i16"))
+(defmalisem "LSHIFT_XOR.v2i16" :bits :i16 :l logxor ("*LSHIFT_XOR.v2i16"))
+(defmalisem "LSHIFT.v2i16" :bits :i16 :l nil)
+(defmalisem "RSHIFT_AND.v2i16" :bits :i16 :r logand ("*RSHIFT_AND.v2i16"))
+(defmalisem "RSHIFT_OR.v2i16" :bits :i16 :r logior ("*RSHIFT_OR.v2i16"))
+(defmalisem "RSHIFT_XOR.v2i16" :bits :i16 :r logxor ("*RSHIFT_XOR.v2i16"))
+(defmalisem "RSHIFT.v2i16" :bits :i16 :r nil)
+(defmalisem "ARSHIFT_AND.v2i16" :bits :i16 :ar logand)
+(defmalisem "ARSHIFT_OR.v2i16" :bits :i16 :ar logior)
+(defmalisem "ARSHIFT_XOR.v2i16" :bits :i16 :ar logxor)
+(defmalisem "ARSHIFT.v2i16" :bits :i16 :ar nil ("*ARSHIFT.v2i16"))
+(defmalisem "LROT_AND.v2i16" :bits :i16 :rol logand)
+(defmalisem "LROT_OR.v2i16" :bits :i16 :rol logior)
+(defmalisem "LROT_XOR.v2i16" :bits :i16 :rol logxor)
+(defmalisem "LROT.v2i16" :bits :i16 :rol nil)
+(defmalisem "RROT_AND.v2i16" :bits :i16 :ror logand)
+(defmalisem "RROT_OR.v2i16" :bits :i16 :ror logior)
+(defmalisem "RROT_XOR.v2i16" :bits :i16 :ror logxor)
+(defmalisem "RROT.v2i16" :bits :i16 :ror nil)
+(defmalisem "AND.v2i16" :bits :i16 nil logand)
+(defmalisem "OR.v2i16" :bits :i16 nil logior)
+(defmalisem "XOR.v2i16" :bits :i16 nil logxor)
+(defmalisem "NOT.v2i16" :bits :i16 nil lognot)
+(defmalisem "LSHIFT_AND.v4i8" :bits :i8 :l logand ("*LSHIFT_AND.v4i8"))
+(defmalisem "LSHIFT_OR.v4i8" :bits :i8 :l logior ("*LSHIFT_OR.v4i8"))
+(defmalisem "LSHIFT_XOR.v4i8" :bits :i8 :l logxor ("*LSHIFT_XOR.v4i8"))
+(defmalisem "LSHIFT.v4i8" :bits :i8 :l nil)
+(defmalisem "RSHIFT_AND.v4i8" :bits :i8 :r logand ("*RSHIFT_AND.v4i8"))
+(defmalisem "RSHIFT_OR.v4i8" :bits :i8 :r logior ("*RSHIFT_OR.v4i8"))
+(defmalisem "RSHIFT_XOR.v4i8" :bits :i8 :r logxor ("*RSHIFT_XOR.v4i8"))
+(defmalisem "RSHIFT.v4i8" :bits :i8 :r nil)
+(defmalisem "ARSHIFT_AND.v4i8" :bits :i8 :ar logand)
+(defmalisem "ARSHIFT_OR.v4i8" :bits :i8 :ar logior)
+(defmalisem "ARSHIFT_XOR.v4i8" :bits :i8 :ar logxor)
+(defmalisem "ARSHIFT.v4i8" :bits :i8 :ar nil ("*ARSHIFT.v4i8"))
+(defmalisem "LROT_AND.v4i8" :bits :i8 :rol logand)
+(defmalisem "LROT_OR.v4i8" :bits :i8 :rol logior)
+(defmalisem "LROT_XOR.v4i8" :bits :i8 :rol logxor)
+(defmalisem "LROT.v4i8" :bits :i8 :rol nil)
+(defmalisem "RROT_AND.v4i8" :bits :i8 :ror logand)
+(defmalisem "RROT_OR.v4i8" :bits :i8 :ror logior)
+(defmalisem "RROT_XOR.v4i8" :bits :i8 :ror logxor)
+(defmalisem "RROT.v4i8" :bits :i8 :ror nil)
+(defmalisem "AND.v4i8" :bits :i8 nil logand)
+(defmalisem "OR.v4i8" :bits :i8 nil logior)
+(defmalisem "XOR.v4i8" :bits :i8 nil logxor)
+(defmalisem "NOT.v4i8" :bits :i8 nil lognot)
+(defmalisem "LSHIFT_AND.i64" :bits :i64 :l logand)
+(defmalisem "LSHIFT_OR.i64" :bits :i64 :l logior)
+(defmalisem "LSHIFT_XOR.i64" :bits :i64 :l logxor)
+(defmalisem "LSHIFT.i64" :bits :i64 :l nil)
+(defmalisem "RSHIFT_AND.i64" :bits :i64 :r logand)
+(defmalisem "RSHIFT_OR.i64" :bits :i64 :r logior)
+(defmalisem "RSHIFT_XOR.i64" :bits :i64 :r logxor)
+(defmalisem "RSHIFT.i64" :bits :i64 :r nil)
+(defmalisem "ARSHIFT_AND.i64" :bits :i64 :ar logand)
+(defmalisem "ARSHIFT_OR.i64" :bits :i64 :ar logior)
+(defmalisem "ARSHIFT_XOR.i64" :bits :i64 :ar logxor)
+(defmalisem "ARSHIFT.i64" :bits :i64 :ar nil)
+(defmalisem "LROT_AND.i64" :bits :i64 :rol logand)
+(defmalisem "LROT_OR.i64" :bits :i64 :rol logior)
+(defmalisem "LROT_XOR.i64" :bits :i64 :rol logxor)
+(defmalisem "LROT.i64" :bits :i64 :rol nil)
+(defmalisem "RROT_AND.i64" :bits :i64 :ror logand)
+(defmalisem "RROT_OR.i64" :bits :i64 :ror logior)
+(defmalisem "RROT_XOR.i64" :bits :i64 :ror logxor)
+(defmalisem "RROT.i64" :bits :i64 :ror nil)
+(defmalisem "AND.i64" :bits :i64 nil logand)
+(defmalisem "OR.i64" :bits :i64 nil logior)
+(defmalisem "XOR.i64" :bits :i64 nil logxor)
+(defmalisem "NOT.i64" :bits :i64 nil lognot)
 
 ;;; ---- conversions -----------------------------------------------------------------------------------------
 ;;; To an integer: toward zero (Mesa's ISA.xml marks them rtz, the builder sets I->round = BI_ROUND_RTZ);
@@ -429,13 +655,13 @@
 ;;; zero are poison to NIR (SPIR-V's rule) and Mesa says nothing of the GPU's value there: (undefined 32).
 ;;; To a float: the shader's rounding (bi_round_mode: nearest even unless the float controls ask rtz).
 
-(defmacro mali-f2i (fmt signed rm x)
-  (let ((lo (if signed (- (ash 1 31)) 0)) (hi (if signed (1- (ash 1 31)) (1- (ash 1 32)))) (v (gensym "V")))
+(defmacro mali-f2i (fmt signed rm x &optional (w 32))
+  (let ((lo (if signed (- (ash 1 (1- w))) 0)) (hi (if signed (1- (ash 1 (1- w))) (1- (ash 1 w)))) (v (gensym "V")))
     `(let ((,v ,x))
        (if (and (= (logand (fflags fcvt-to-int ,fmt ,rm ,v ,lo ,hi) 1) 0)
                 ,@(unless signed `((= (flt ,fmt ,v 0) 0))))
-           (wrap 32 (fcvt-to-int ,fmt ,rm ,v ,lo ,hi))
-           (undefined 32)))))
+           (wrap ,w (fcvt-to-int ,fmt ,rm ,v ,lo ,hi))
+           (undefined ,w)))))
 
 (defmalisem "F32_TO_S32" (:f32) (:round) "f2i32 (rtz); f2i16 of 32 bits (the low half read)"
   (mali-f2i :f32 t (mali-rm (mali-mod :round)) (mali-fin :f32 (mali-ftz) (mali-s 0))))
@@ -457,6 +683,19 @@
   (mali-fres :f32 :none (mali-ftz) (mali-fin-widened (mali-ftz) (mali-s 0))))
 (defmalisem "S32_TO_F32" (:s32) (:round) "i2f32" (mali-fres :f32 :none (mali-ftz) (int-to-f :f32 (mali-rm (mali-mod :round)) (sext 32 (mali-s 0)))))
 (defmalisem "U32_TO_F32" (:u32) (:round) "u2f32" (mali-fres :f32 :none (mali-ftz) (int-to-f :f32 (mali-rm (mali-mod :round)) (mali-s 0))))
+;; [MESABI] lane0 and swz0. Every 8-bit integer fits in f16 and
+;; every 16-bit integer fits in f32, so the rounding mode is immaterial.
+(defmalisem "S8_TO_F32" (:byte) () "[MESABI] exact widening" (int-to-f :f32 :rne (sext 8 (mali-s 0))))
+(defmalisem "S16_TO_F32" (:half) () "[MESABI] exact widening" (int-to-f :f32 :rne (sext 16 (mali-s 0))))
+(defmalisem "S8_TO_S32" (:byte) () "[MESABI] exact widening" (wrap 32 (sext 8 (mali-s 0))))
+(defmalisem "V2S8_TO_V2F16" (:bytes) () "[MESABI] exact widening" (int-to-f :f16 :rne (sext 8 (mali-s 0))))
+(defmalisem "V2S8_TO_V2S16" (:bytes) () "[MESABI] exact widening" (wrap 16 (sext 8 (mali-s 0))))
+(defmalisem "U8_TO_F32" (:byte) () "[MESABI] exact widening" (int-to-f :f32 :rne (mali-s 0)))
+(defmalisem "U16_TO_F32" (:half) () "[MESABI] exact widening" (int-to-f :f32 :rne (mali-s 0)))
+(defmalisem "U8_TO_U32" (:byte) () "[MESABI] exact widening" (wrap 32 (mali-s 0)))
+(defmalisem "V2U8_TO_V2F16" (:bytes) () "[MESABI] exact widening" (int-to-f :f16 :rne (mali-s 0)))
+(defmalisem "V2U8_TO_V2U16" (:bytes) () "[MESABI] exact widening" (wrap 16 (mali-s 0)))
+
 ;; the half's integer, extended (S16_TO_S32 h0 or h1: va_pack's lane)
 (defmalisem "S16_TO_S32" (:s32) () "i2i32 of 16 bits, the half widened by its sign" (mali-s 0))
 (defmalisem "U16_TO_U32" (:u32) () "u2u32 of 16 bits, the half widened with zeros" (mali-s 0))
@@ -469,6 +708,49 @@
                           (fcvt :f16 :f32 (mali-rm (mali-mod :round)) (mali-fin :f32 (mali-ftz) (mali-s 1))))
                16)))
 
+(defmalisem "F32_TO_F16" (:f32) (:round :clamp) "[MESAPAN] narrow FADD with negative zero"
+  (mali-fadd-dest :h0 (mali-mod :round) (mali-mod :clamp) (mali-ftz)
+                  (mali-fin :f32 (mali-ftz) (mali-s 0)) #x80000000))
+(defmalisem "V2F16_TO_V2S16" (:f16) (:round) "f2i16"
+  (mali-f2i :f16 t (mali-rm (mali-mod :round)) (mali-fin :f16 (mali-ftz) (mali-s 0)) 16))
+(defmalisem "V2F16_TO_V2U16" (:f16) (:round) "f2u16"
+  (mali-f2i :f16 nil (mali-rm (mali-mod :round)) (mali-fin :f16 (mali-ftz) (mali-s 0)) 16))
+(defmalisem "V2S16_TO_V2F16" (:s16) (:round) "i2f16"
+  (int-to-f :f16 (mali-rm (mali-mod :round)) (sext 16 (mali-s 0))))
+(defmalisem "V2U16_TO_V2F16" (:u16) (:round) "u2f16"
+  (int-to-f :f16 (mali-rm (mali-mod :round)) (mali-s 0)))
+
+(defmalisem "MUX.v4i8" (:i8 :i8 :i8) (:mux) "byte select"
+  (mali-mux (mali-mod :mux) 8 (mali-s 0) (mali-s 1) (mali-s 2)))
+(defmalisem "NOT_OLD.i32" (:i32) () "inot" (wrap 32 (lognot (mali-s 0))))
+(defmalisem "NOT_OLD.i64" (:i64) () "inot" (wrap 64 (lognot (mali-s 0))))
+
+;; [MESABI] the i forms encode equality and inequality separately.
+(defmacro mali-equality (cmp a b)
+  (ecase cmp (:eq `(b2i (= ,a ,b))) (:ne `(b2i (/= ,a ,b)))))
+(defmalisem "ICMP.i32" (:i32 :i32) (:cmpf :result-type) "integer equality"
+  (mali-cmp-result (mali-mod :result-type) 32 (mali-equality (mali-mod :cmpf) (mali-s 0) (mali-s 1))))
+(defmalisem "CSEL.i32" (:i32 :i32 :i32 :i32) (:cmpf) "select by integer equality"
+  (if (= (mali-equality (mali-mod :cmpf) (mali-s 0) (mali-s 1)) 1) (mali-s 2) (mali-s 3)))
+(defmalisem "CSEL.f32" (:f32 :f32 :i32 :i32) (:cmpf) "select by float comparison"
+  (let ((x (mali-fin :f32 (mali-ftz) (mali-s 0))) (y (mali-fin :f32 (mali-ftz) (mali-s 1))))
+    (if (= (mali-cmpf (mali-mod :cmpf) (flt :f32 x y) (feq :f32 x y) (logxor 1 (funord :f32 x y))) 1)
+        (mali-s 2) (mali-s 3))))
+(defmalisem "ICMP.v2i16" (:i16 :i16) (:cmpf :result-type) "integer equality"
+  (mali-cmp-result (mali-mod :result-type) 16 (mali-equality (mali-mod :cmpf) (mali-s 0) (mali-s 1))))
+(defmalisem "CSEL.v2i16" (:i16 :i16 :i16 :i16) (:cmpf) "select by integer equality"
+  (if (= (mali-equality (mali-mod :cmpf) (mali-s 0) (mali-s 1)) 1) (mali-s 2) (mali-s 3)))
+(defmalisem "CSEL.v2f16" (:f16 :f16 :i16 :i16) (:cmpf) "select by float comparison"
+  (let ((x (mali-fin :f16 (mali-ftz) (mali-s 0))) (y (mali-fin :f16 (mali-ftz) (mali-s 1))))
+    (if (= (mali-cmpf (mali-mod :cmpf) (flt :f16 x y) (feq :f16 x y) (logxor 1 (funord :f16 x y))) 1)
+        (mali-s 2) (mali-s 3))))
+(defmalisem "ICMP.v4i8" (:i8 :i8) (:cmpf :result-type) "integer equality"
+  (mali-cmp-result (mali-mod :result-type) 8 (mali-equality (mali-mod :cmpf) (mali-s 0) (mali-s 1))))
+(defmalisem "ICMP.v4s8" (:i8 :i8) (:cmpf :result-type) "byte comparison"
+  (mali-cmp-result (mali-mod :result-type) 8 (mali-icmp (mali-mod :cmpf) 8 t (mali-s 0) (mali-s 1))))
+(defmalisem "ICMP.v4u8" (:i8 :i8) (:cmpf :result-type) "byte comparison"
+  (mali-cmp-result (mali-mod :result-type) 8 (mali-icmp (mali-mod :cmpf) 8 nil (mali-s 0) (mali-s 1))))
+
 ;;; ---- each semantics' words on the two ISAs ---------------------------------------------------------------
 ;;; The semantics is written once; this table says which instruction it is on each ISA: Valhall's in Arm's
 ;;; XML (Mesa's Valhall ISA.xml names some apart: IMUL.i32 is Arm's IMUL.u32, the arithmetic RSHIFT_OR Arm's
@@ -477,7 +759,7 @@
 ;;; otherwise there.
 
 (defparameter *mali-alu-encodings*
-  '(("FADD.f32" "FADD.f32" ("*FADD.f32" "+FADD.f32")) ("FADD.v2f16" "FADD.v2f16" ("*FADD.v2f16" "+FADD.v2f16"))
+  (append *mali-bit-encodings* '(("FADD.f32" "FADD.f32" ("*FADD.f32" "+FADD.f32")) ("FADD.v2f16" "FADD.v2f16" ("*FADD.v2f16" "+FADD.v2f16"))
     ("FMA.f32" "FMA.f32" ("*FMA.f32")) ("FMA.v2f16" "FMA.v2f16" ("*FMA.v2f16"))
     ("FMIN.f32" "FMIN.f32" ("+FMIN.f32")) ("FMIN.v2f16" "FMIN.v2f16" ("+FMIN.v2f16") :bi-lacks (:clamp))
     ("FMAX.f32" "FMAX.f32" ("+FMAX.f32")) ("FMAX.v2f16" "FMAX.v2f16" ("+FMAX.v2f16") :bi-lacks (:clamp))
@@ -489,6 +771,67 @@
     ("IADD.v2s16" "IADD.v2s16" ("+IADD.v2s16")) ("IADD.v2u16" "IADD.v2u16" ("+IADD.v2u16"))
     ("ISUB.s32" "ISUB.s32" ("+ISUB.s32")) ("ISUB.u32" "ISUB.u32" ("+ISUB.u32"))
     ("ISUB.v2s16" "ISUB.v2s16" ("+ISUB.v2s16")) ("ISUB.v2u16" "ISUB.v2u16" ("+ISUB.v2u16"))
+    ("IADD.v4s8" "IADD.v4s8" ("+IADD.v4s8"))
+    ("IADD.v4u8" "IADD.v4u8" ("+IADD.v4u8"))
+    ("ISUB.v4s8" "ISUB.v4s8" ("+ISUB.v4s8"))
+    ("ISUB.v4u8" "ISUB.v4u8" ("+ISUB.v4u8"))
+    ("IMUL.v4s8" "IMUL.v4s8" nil)
+    ("IMUL.v4u8" "IMUL.v4u8" nil)
+    ("IMUL.v2s16" "IMUL.v2s16" nil)
+    ("IMUL.v2u16" "IMUL.v2u16" nil)
+    ("IMUL.s32" "IMUL.s32" nil)
+    ("IMUL.u32" "IMUL.u32" nil)
+    ("MOV_IMM.i32" "MOV_IMM.i32" nil)
+    ("IADD_IMM.i32" "IADD_IMM.i32" nil)
+    ("AND_IMM.i32" "AND_IMM.i32" nil)
+    ("OR_IMM.i32" "OR_IMM.i32" nil)
+    ("XOR_IMM.i32" "XOR_IMM.i32" nil)
+    ("MOV_IMM.v2i16" "MOV_IMM.v2i16" nil)
+    ("IADD_IMM.v2i16" "IADD_IMM.v2i16" nil)
+    ("MOV_IMM.v4i8" "MOV_IMM.v4i8" nil)
+    ("IADD_IMM.v4i8" "IADD_IMM.v4i8" nil)
+    ("FABS.f32" "FABS.f32" nil)
+    ("FNEG.f32" "FNEG.f32" nil)
+    ("FADD_IMM.f32" "FADD_IMM.f32" nil)
+    ("FABS.v2f16" "FABS.v2f16" nil)
+    ("FNEG.v2f16" "FNEG.v2f16" nil)
+    ("FADD_IMM.v2f16" "FADD_IMM.v2f16" nil)
+    ("HADD.s32" "HADD.s32" ("+HADD.s32"))
+    ("HADD.u32" "HADD.u32" ("+HADD.u32"))
+    ("HADD.v2s16" "HADD.v2s16" ("+HADD.v2s16"))
+    ("HADD.v2u16" "HADD.v2u16" ("+HADD.v2u16"))
+    ("HADD.v4s8" "HADD.v4s8" ("+HADD.v4s8"))
+    ("HADD.v4u8" "HADD.v4u8" ("+HADD.v4u8"))
+    ("IDPADD.v4s8" "IDPADD.v4s8" nil)
+    ("IDPADD.v4u8" "IDPADD.v4u8" nil)
+    ("F32_TO_F16" "F32_TO_F16" nil)
+    ("V2F16_TO_V2S16" "V2F16_TO_V2S16" ("+V2F16_TO_V2S16"))
+    ("V2F16_TO_V2U16" "V2F16_TO_V2U16" ("+V2F16_TO_V2U16"))
+    ("V2S16_TO_V2F16" "V2S16_TO_V2F16" ("+V2S16_TO_V2F16"))
+    ("V2U16_TO_V2F16" "V2U16_TO_V2F16" ("+V2U16_TO_V2F16"))
+    ("MUX.v4i8" "MUX.v4i8" ("+MUX.v4i8"))
+    ("NOT_OLD.i32" "NOT_OLD.i32" nil)
+    ("NOT_OLD.i64" "NOT_OLD.i64" nil)
+    ("ICMP.i32" nil ("+ICMP.i32"))
+    ("CSEL.i32" nil ("*CSEL.i32"))
+    ("CSEL.f32" "CSEL.f32" ("*CSEL.f32"))
+    ("ICMP.v2i16" nil ("+ICMP.v2i16"))
+    ("CSEL.v2i16" nil ("*CSEL.v2i16"))
+    ("CSEL.v2f16" "CSEL.v2f16" ("*CSEL.v2f16"))
+    ("ICMP.v4i8" nil ("+ICMP.v4i8"))
+    ("ICMP.v4s8" "ICMP.v4s8" ("+ICMP.v4s8"))
+    ("ICMP.v4u8" "ICMP.v4u8" ("+ICMP.v4u8"))
+    ("CLZ.u32" "CLZ.u32" ("*CLZ.u32"))
+    ("CLZ.v2u16" "CLZ.v2u16" ("*CLZ.v2u16"))
+    ("CLZ.v4u8" "CLZ.v4u8" ("*CLZ.v4u8"))
+    ("BITREV.i32" "BITREV.i32" ("*BITREV.i32"))
+    ("POPCOUNT.i32" "POPCOUNT.i32" ("*POPCOUNT.i32"))
+    ("MKVEC.v2i16" "MKVEC.v2i16" ("*MKVEC.v2i16" "+MKVEC.v2i16"))
+    ("MKVEC.v4i8" nil ("*MKVEC.v4i8"))
+    ("SWZ.v2i16" "SWZ.v2i16" ("+SWZ.v2i16"))
+    ("SWZ.v4i8" "SWZ.v4i8" ("+SWZ.v4i8"))
+    ("IMUL.v4i8" "IMUL.v4u8" ("*IMUL.v4i8"))
+    ("IABS.v4s8" "IABS.v4s8" ("+IABS.v4s8"))
     ("IMUL.i32" "IMUL.u32" ("*IMUL.i32")) ("IMUL.v2i16" "IMUL.v2u16" ("*IMUL.v2i16"))
     ("IABS.s32" "IABS.s32" ("+IABS.s32")) ("IABS.v2s16" "IABS.v2s16" ("+IABS.v2s16"))
     ("MOV.i32" "MOV.i32" ("*MOV.i32" "+MOV.i32"))
@@ -499,18 +842,22 @@
     ("ICMP_OR.s32" "ICMP_OR.s32" nil) ("ICMP_OR.u32" "ICMP_OR.u32" nil)
     ("ICMP_OR.v2s16" "ICMP_OR.v2s16" nil) ("ICMP_OR.v2u16" "ICMP_OR.v2u16" nil)
     ("MUX.i32" "MUX.i32" ("+MUX.i32")) ("MUX.v2i16" "MUX.v2i16" ("+MUX.v2i16"))
-    ("LSHIFT_OR.i32" "LSHIFT_OR.i32" ("*LSHIFT_OR.i32")) ("LSHIFT_AND.i32" "LSHIFT_AND.i32" ("*LSHIFT_AND.i32"))
-    ("LSHIFT_XOR.i32" "LSHIFT_XOR.i32" ("*LSHIFT_XOR.i32"))
-    ("LSHIFT_OR.v2i16" "LSHIFT_OR.v2i16" ("*LSHIFT_OR.v2i16")) ("LSHIFT_AND.v2i16" "LSHIFT_AND.v2i16" ("*LSHIFT_AND.v2i16"))
-    ("LSHIFT_XOR.v2i16" "LSHIFT_XOR.v2i16" ("*LSHIFT_XOR.v2i16"))
-    ("RSHIFT_OR.i32" "RSHIFT_OR.i32" ("*RSHIFT_OR.i32")) ("ARSHIFT_OR.i32" "ARSHIFT_OR.i32" nil)
-    ("ARSHIFT.i32" nil ("*ARSHIFT.i32"))
     ("F32_TO_S32" "F32_TO_S32" ("+F32_TO_S32")) ("F32_TO_U32" "F32_TO_U32" ("+F32_TO_U32"))
     ("F16_TO_S32" "F16_TO_S32" ("+F16_TO_S32")) ("F16_TO_U32" "F16_TO_U32" ("+F16_TO_U32"))
     ("F16_TO_F32" "F16_TO_F32" ("*F16_TO_F32" "+F16_TO_F32"))
     ("S32_TO_F32" "S32_TO_F32" ("+S32_TO_F32")) ("U32_TO_F32" "U32_TO_F32" ("+U32_TO_F32"))
+    ("S8_TO_F32" "S8_TO_F32" ("+S8_TO_F32"))
+    ("S16_TO_F32" "S16_TO_F32" ("+S16_TO_F32"))
+    ("S8_TO_S32" "S8_TO_S32" ("*S8_TO_S32" "+S8_TO_S32"))
+    ("V2S8_TO_V2F16" "V2S8_TO_V2F16" ("+V2S8_TO_V2F16"))
+    ("V2S8_TO_V2S16" "V2S8_TO_V2S16" ("+V2S8_TO_V2S16"))
+    ("U8_TO_F32" "U8_TO_F32" ("+U8_TO_F32"))
+    ("U16_TO_F32" "U16_TO_F32" ("+U16_TO_F32"))
+    ("U8_TO_U32" "U8_TO_U32" ("*U8_TO_U32" "+U8_TO_U32"))
+    ("V2U8_TO_V2F16" "V2U8_TO_V2F16" ("+V2U8_TO_V2F16"))
+    ("V2U8_TO_V2U16" "V2U8_TO_V2U16" ("+V2U8_TO_V2U16"))
     ("S16_TO_S32" "S16_TO_S32" ("*S16_TO_S32" "+S16_TO_S32")) ("U16_TO_U32" "U16_TO_U32" ("*U16_TO_U32" "+U16_TO_U32"))
-    ("V2F32_TO_V2F16" nil ("*V2F32_TO_V2F16" "+V2F32_TO_V2F16")))
+    ("V2F32_TO_V2F16" nil ("*V2F32_TO_V2F16" "+V2F32_TO_V2F16"))))
   "(semantics Valhall-name Bifrost-names [:bi-lacks (modifier ...)]): :bi-lacks, the modifiers Bifrost's
    instruction has no field for (Bifrost's FMIN.v2f16 and FMAX.v2f16 have no clamp: Mesa never asks one there)")
 

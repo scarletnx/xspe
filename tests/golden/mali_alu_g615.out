@@ -22,10 +22,54 @@ model g615, v11 (Valhall)
   ISUB.u32 (u32 u32; saturate) as ISUB.u32: usub_sat saturated
   ISUB.v2s16 (s16 s16; saturate) as ISUB.v2s16: isub, isub_sat, ineg at 16 bits
   ISUB.v2u16 (u16 u16; saturate) as ISUB.v2u16: usub_sat at 16 bits
+  IADD.v4s8 (i8 i8; saturate) as none: [MESAPAN] IADD with optional saturation
+  IADD.v4u8 (i8 i8; saturate) as none: [MESAPAN] IADD with optional saturation
+  ISUB.v4s8 (i8 i8; saturate) as none: [MESAPAN] ISUB with optional saturation
+  ISUB.v4u8 (i8 i8; saturate) as none: [MESAPAN] ISUB with optional saturation
+  IMUL.v4s8 (i8 i8; saturate) as IMUL.v4s8: [MESAPAN] IMUL with optional saturation
+  IMUL.v4u8 (i8 i8; saturate) as IMUL.v4u8: [MESAPAN] IMUL with optional saturation
+  IMUL.v2s16 (s16 s16; saturate) as IMUL.v2s16: [MESAPAN] IMUL with optional saturation
+  IMUL.v2u16 (u16 u16; saturate) as IMUL.v2u16: [MESAPAN] IMUL with optional saturation
+  IMUL.s32 (s32 s32; saturate) as IMUL.s32: [MESAPAN] IMUL with optional saturation
+  IMUL.u32 (u32 u32; saturate) as IMUL.u32: [MESAPAN] IMUL with optional saturation
+  IMUL.v4i8 (i8 i8) as IMUL.v4u8: imul at 8 bits
+  IABS.v4s8 (i8) as none: iabs at 8 bits
   IMUL.i32 (i32 i32) as IMUL.u32: imul
   IMUL.v2i16 (i16 i16) as IMUL.v2u16: imul at 16 bits
   IABS.s32 (s32) as IABS.s32: iabs
   IABS.v2s16 (s16) as IABS.v2s16: iabs at 16 bits
+  HADD.s32 (s32 s32; round) as none: halving add
+  HADD.u32 (u32 u32; round) as none: halving add
+  HADD.v2s16 (s16 s16; round) as none: halving add
+  HADD.v2u16 (u16 u16; round) as none: halving add
+  HADD.v4s8 (i8 i8; round) as none: halving add
+  HADD.v4u8 (i8 i8; round) as none: halving add
+  IDPADD.v4s8 (i32 i32 s32; saturate) as IDPADD.v4s8: sdot_4x8_iadd
+  IDPADD.v4u8 (i32 i32 u32; saturate) as IDPADD.v4u8: udot_4x8_uadd
+  CLZ.u32 (u32) as CLZ.u32: uclz, mask clear
+  CLZ.v2u16 (u16) as CLZ.v2u16: uclz, mask clear
+  CLZ.v4u8 (i8) as CLZ.v4u8: uclz, mask clear
+  BITREV.i32 (i32) as BITREV.i32: bitfield_reverse
+  POPCOUNT.i32 (i32) as POPCOUNT.i32: bit_count
+  MKVEC.v2i16 (half half) as MKVEC.v2i16: two selected halves
+  MKVEC.v4i8 (byte byte byte byte) as none: four selected bytes
+  SWZ.v2i16 (i16) as SWZ.v2i16: half permutation
+  SWZ.v4i8 (i8) as none: byte permutation
+  MOV_IMM.i32 (i32) as MOV_IMM.i32: [MESAPAN] MOV immediate
+  IADD_IMM.i32 (i32 i32) as IADD_IMM.i32: [MESAPAN] IADD immediate
+  AND_IMM.i32 (i32 i32) as AND_IMM.i32: [MESAPAN] AND immediate
+  OR_IMM.i32 (i32 i32) as OR_IMM.i32: [MESAPAN] OR immediate
+  XOR_IMM.i32 (i32 i32) as XOR_IMM.i32: [MESAPAN] XOR immediate
+  MOV_IMM.v2i16 (i16) as MOV_IMM.v2i16: [MESAPAN] MOV immediate
+  IADD_IMM.v2i16 (i16 i16) as IADD_IMM.v2i16: [MESAPAN] IADD immediate
+  MOV_IMM.v4i8 (i8) as none: [MESAPAN] MOV immediate
+  IADD_IMM.v4i8 (i8 i8) as none: [MESAPAN] IADD immediate
+  FABS.f32 (f32; clamp dest) as FABS.f32: [MESAPAN] FABS as addition
+  FNEG.f32 (f32; clamp dest) as FNEG.f32: [MESAPAN] FNEG as addition
+  FADD_IMM.f32 (f32 f32) as FADD_IMM.f32: [MESAPAN] FADD_IMM as addition
+  FABS.v2f16 (f16; clamp) as FABS.v2f16: [MESAPAN] FABS as addition
+  FNEG.v2f16 (f16; clamp) as FNEG.v2f16: [MESAPAN] FNEG as addition
+  FADD_IMM.v2f16 (f16 f16) as FADD_IMM.v2f16: [MESAPAN] FADD_IMM as addition
   MOV.i32 (i32) as MOV.i32: mov; i2i16 and u2u16 of 32 bits (the low half read)
   CSEL.s32 (s32 s32 i32 i32; cmpf) as CSEL.s32: imin (lt), imax (gt)
   CSEL.u32 (u32 u32 i32 i32; cmpf) as CSEL.u32: umin (lt), umax (gt); bcsel_pan as CSEL.u32 c, 0, b, a (eq)
@@ -41,15 +85,102 @@ model g615, v11 (Valhall)
   ICMP_OR.v2u16 (u16 u16 i16; cmpf result-type) as ICMP_OR.v2u16: the unsigned compares at 16 bits on Valhall
   MUX.i32 (i32 i32 i32; mux) as MUX.i32: bcsel_pan, b2i32
   MUX.v2i16 (i16 i16 i16; mux) as MUX.v2i16: bcsel_pan, b2i16 at 16 bits
-  LSHIFT_OR.i32 (i32 i32 sh; not-result) as LSHIFT_OR.i32: ishl (B 0); ior (amount 0); inot (A 0, B not)
-  LSHIFT_AND.i32 (i32 i32 sh; not-result) as LSHIFT_AND.i32: iand (amount 0)
-  LSHIFT_XOR.i32 (i32 i32 sh; not-result) as LSHIFT_XOR.i32: ixor (amount 0)
-  LSHIFT_OR.v2i16 (i16 i16 sh; not-result) as LSHIFT_OR.v2i16: ior, inot at 16 bits
-  LSHIFT_AND.v2i16 (i16 i16 sh; not-result) as LSHIFT_AND.v2i16: iand at 16 bits
-  LSHIFT_XOR.v2i16 (i16 i16 sh; not-result) as LSHIFT_XOR.v2i16: ixor at 16 bits
-  RSHIFT_OR.i32 (i32 i32 sh; not-result) as RSHIFT_OR.i32: ushr (B 0)
-  ARSHIFT_OR.i32 (i32 i32 sh; not-result) as ARSHIFT_OR.i32: ishr from v9 (B 0)
-  ARSHIFT.i32 (i32 i32 sh) as none: ishr before v9 (the second source unused)
+  LSHIFT_AND.i32 (i32 i32 sh; not-result) as LSHIFT_AND.i32: [MESAPAN] shift and logic
+  LSHIFT_OR.i32 (i32 i32 sh; not-result) as LSHIFT_OR.i32: [MESAPAN] shift and logic
+  LSHIFT_XOR.i32 (i32 i32 sh; not-result) as LSHIFT_XOR.i32: [MESAPAN] shift and logic
+  LSHIFT.i32 (i32 sh; not-result) as LSHIFT.i32: [MESAPAN] shift and logic
+  RSHIFT_AND.i32 (i32 i32 sh; not-result) as RSHIFT_AND.i32: [MESAPAN] shift and logic
+  RSHIFT_OR.i32 (i32 i32 sh; not-result) as RSHIFT_OR.i32: [MESAPAN] shift and logic
+  RSHIFT_XOR.i32 (i32 i32 sh; not-result) as RSHIFT_XOR.i32: [MESAPAN] shift and logic
+  RSHIFT.i32 (i32 sh; not-result) as RSHIFT.i32: [MESAPAN] shift and logic
+  ARSHIFT_AND.i32 (i32 i32 sh; not-result) as ARSHIFT_AND.i32: [MESAPAN] shift and logic
+  ARSHIFT_OR.i32 (i32 i32 sh; not-result) as ARSHIFT_OR.i32: [MESAPAN] shift and logic
+  ARSHIFT_XOR.i32 (i32 i32 sh; not-result) as ARSHIFT_XOR.i32: [MESAPAN] shift and logic
+  ARSHIFT.i32 (i32 i32 sh; not-result) as ARSHIFT.i32: [MESAPAN] shift and logic
+  LROT_AND.i32 (i32 i32 sh; not-result) as LROT_AND.i32: [MESAPAN] shift and logic
+  LROT_OR.i32 (i32 i32 sh; not-result) as LROT_OR.i32: [MESAPAN] shift and logic
+  LROT_XOR.i32 (i32 i32 sh; not-result) as LROT_XOR.i32: [MESAPAN] shift and logic
+  LROT.i32 (i32 sh; not-result) as LROT.i32: [MESAPAN] shift and logic
+  RROT_AND.i32 (i32 i32 sh; not-result) as RROT_AND.i32: [MESAPAN] shift and logic
+  RROT_OR.i32 (i32 i32 sh; not-result) as RROT_OR.i32: [MESAPAN] shift and logic
+  RROT_XOR.i32 (i32 i32 sh; not-result) as RROT_XOR.i32: [MESAPAN] shift and logic
+  RROT.i32 (i32 sh; not-result) as RROT.i32: [MESAPAN] shift and logic
+  AND.i32 (i32 i32; not-result) as AND.i32: [MESAPAN] shift and logic
+  OR.i32 (i32 i32; not-result) as OR.i32: [MESAPAN] shift and logic
+  XOR.i32 (i32 i32; not-result) as XOR.i32: [MESAPAN] shift and logic
+  NOT.i32 (i32) as NOT.i32: [MESAPAN] shift and logic
+  LSHIFT_AND.v2i16 (i16 i16 sh16; not-result) as LSHIFT_AND.v2i16: [MESAPAN] shift and logic
+  LSHIFT_OR.v2i16 (i16 i16 sh16; not-result) as LSHIFT_OR.v2i16: [MESAPAN] shift and logic
+  LSHIFT_XOR.v2i16 (i16 i16 sh16; not-result) as LSHIFT_XOR.v2i16: [MESAPAN] shift and logic
+  LSHIFT.v2i16 (i16 sh16; not-result) as LSHIFT.v2i16: [MESAPAN] shift and logic
+  RSHIFT_AND.v2i16 (i16 i16 sh16; not-result) as RSHIFT_AND.v2i16: [MESAPAN] shift and logic
+  RSHIFT_OR.v2i16 (i16 i16 sh16; not-result) as RSHIFT_OR.v2i16: [MESAPAN] shift and logic
+  RSHIFT_XOR.v2i16 (i16 i16 sh16; not-result) as RSHIFT_XOR.v2i16: [MESAPAN] shift and logic
+  RSHIFT.v2i16 (i16 sh16; not-result) as RSHIFT.v2i16: [MESAPAN] shift and logic
+  ARSHIFT_AND.v2i16 (i16 i16 sh16; not-result) as ARSHIFT_AND.v2i16: [MESAPAN] shift and logic
+  ARSHIFT_OR.v2i16 (i16 i16 sh16; not-result) as ARSHIFT_OR.v2i16: [MESAPAN] shift and logic
+  ARSHIFT_XOR.v2i16 (i16 i16 sh16; not-result) as ARSHIFT_XOR.v2i16: [MESAPAN] shift and logic
+  ARSHIFT.v2i16 (i16 i16 sh16; not-result) as ARSHIFT.v2i16: [MESAPAN] shift and logic
+  LROT_AND.v2i16 (i16 i16 sh16; not-result) as LROT_AND.v2i16: [MESAPAN] shift and logic
+  LROT_OR.v2i16 (i16 i16 sh16; not-result) as LROT_OR.v2i16: [MESAPAN] shift and logic
+  LROT_XOR.v2i16 (i16 i16 sh16; not-result) as LROT_XOR.v2i16: [MESAPAN] shift and logic
+  LROT.v2i16 (i16 sh16; not-result) as LROT.v2i16: [MESAPAN] shift and logic
+  RROT_AND.v2i16 (i16 i16 sh16; not-result) as RROT_AND.v2i16: [MESAPAN] shift and logic
+  RROT_OR.v2i16 (i16 i16 sh16; not-result) as RROT_OR.v2i16: [MESAPAN] shift and logic
+  RROT_XOR.v2i16 (i16 i16 sh16; not-result) as RROT_XOR.v2i16: [MESAPAN] shift and logic
+  RROT.v2i16 (i16 sh16; not-result) as RROT.v2i16: [MESAPAN] shift and logic
+  AND.v2i16 (i16 i16; not-result) as AND.v2i16: [MESAPAN] shift and logic
+  OR.v2i16 (i16 i16; not-result) as OR.v2i16: [MESAPAN] shift and logic
+  XOR.v2i16 (i16 i16; not-result) as XOR.v2i16: [MESAPAN] shift and logic
+  NOT.v2i16 (i16) as NOT.v2i16: [MESAPAN] shift and logic
+  LSHIFT_AND.v4i8 (i8 i8 sh8; not-result) as LSHIFT_AND.v4i8: [MESAPAN] shift and logic
+  LSHIFT_OR.v4i8 (i8 i8 sh8; not-result) as LSHIFT_OR.v4i8: [MESAPAN] shift and logic
+  LSHIFT_XOR.v4i8 (i8 i8 sh8; not-result) as LSHIFT_XOR.v4i8: [MESAPAN] shift and logic
+  LSHIFT.v4i8 (i8 sh8; not-result) as LSHIFT.v4i8: [MESAPAN] shift and logic
+  RSHIFT_AND.v4i8 (i8 i8 sh8; not-result) as RSHIFT_AND.v4i8: [MESAPAN] shift and logic
+  RSHIFT_OR.v4i8 (i8 i8 sh8; not-result) as RSHIFT_OR.v4i8: [MESAPAN] shift and logic
+  RSHIFT_XOR.v4i8 (i8 i8 sh8; not-result) as RSHIFT_XOR.v4i8: [MESAPAN] shift and logic
+  RSHIFT.v4i8 (i8 sh8; not-result) as RSHIFT.v4i8: [MESAPAN] shift and logic
+  ARSHIFT_AND.v4i8 (i8 i8 sh8; not-result) as ARSHIFT_AND.v4i8: [MESAPAN] shift and logic
+  ARSHIFT_OR.v4i8 (i8 i8 sh8; not-result) as ARSHIFT_OR.v4i8: [MESAPAN] shift and logic
+  ARSHIFT_XOR.v4i8 (i8 i8 sh8; not-result) as ARSHIFT_XOR.v4i8: [MESAPAN] shift and logic
+  ARSHIFT.v4i8 (i8 i8 sh8; not-result) as ARSHIFT.v4i8: [MESAPAN] shift and logic
+  LROT_AND.v4i8 (i8 i8 sh8; not-result) as LROT_AND.v4i8: [MESAPAN] shift and logic
+  LROT_OR.v4i8 (i8 i8 sh8; not-result) as LROT_OR.v4i8: [MESAPAN] shift and logic
+  LROT_XOR.v4i8 (i8 i8 sh8; not-result) as LROT_XOR.v4i8: [MESAPAN] shift and logic
+  LROT.v4i8 (i8 sh8; not-result) as LROT.v4i8: [MESAPAN] shift and logic
+  RROT_AND.v4i8 (i8 i8 sh8; not-result) as RROT_AND.v4i8: [MESAPAN] shift and logic
+  RROT_OR.v4i8 (i8 i8 sh8; not-result) as RROT_OR.v4i8: [MESAPAN] shift and logic
+  RROT_XOR.v4i8 (i8 i8 sh8; not-result) as RROT_XOR.v4i8: [MESAPAN] shift and logic
+  RROT.v4i8 (i8 sh8; not-result) as RROT.v4i8: [MESAPAN] shift and logic
+  AND.v4i8 (i8 i8; not-result) as AND.v4i8: [MESAPAN] shift and logic
+  OR.v4i8 (i8 i8; not-result) as OR.v4i8: [MESAPAN] shift and logic
+  XOR.v4i8 (i8 i8; not-result) as XOR.v4i8: [MESAPAN] shift and logic
+  NOT.v4i8 (i8) as NOT.v4i8: [MESAPAN] shift and logic
+  LSHIFT_AND.i64 (i64 i64 sh; not-result) as LSHIFT_AND.i64: [MESAPAN] shift and logic
+  LSHIFT_OR.i64 (i64 i64 sh; not-result) as LSHIFT_OR.i64: [MESAPAN] shift and logic
+  LSHIFT_XOR.i64 (i64 i64 sh; not-result) as LSHIFT_XOR.i64: [MESAPAN] shift and logic
+  LSHIFT.i64 (i64 sh; not-result) as LSHIFT.i64: [MESAPAN] shift and logic
+  RSHIFT_AND.i64 (i64 i64 sh; not-result) as RSHIFT_AND.i64: [MESAPAN] shift and logic
+  RSHIFT_OR.i64 (i64 i64 sh; not-result) as RSHIFT_OR.i64: [MESAPAN] shift and logic
+  RSHIFT_XOR.i64 (i64 i64 sh; not-result) as RSHIFT_XOR.i64: [MESAPAN] shift and logic
+  RSHIFT.i64 (i64 sh; not-result) as RSHIFT.i64: [MESAPAN] shift and logic
+  ARSHIFT_AND.i64 (i64 i64 sh; not-result) as ARSHIFT_AND.i64: [MESAPAN] shift and logic
+  ARSHIFT_OR.i64 (i64 i64 sh; not-result) as ARSHIFT_OR.i64: [MESAPAN] shift and logic
+  ARSHIFT_XOR.i64 (i64 i64 sh; not-result) as ARSHIFT_XOR.i64: [MESAPAN] shift and logic
+  ARSHIFT.i64 (i64 i64 sh; not-result) as ARSHIFT.i64: [MESAPAN] shift and logic
+  LROT_AND.i64 (i64 i64 sh; not-result) as LROT_AND.i64: [MESAPAN] shift and logic
+  LROT_OR.i64 (i64 i64 sh; not-result) as LROT_OR.i64: [MESAPAN] shift and logic
+  LROT_XOR.i64 (i64 i64 sh; not-result) as LROT_XOR.i64: [MESAPAN] shift and logic
+  LROT.i64 (i64 sh; not-result) as LROT.i64: [MESAPAN] shift and logic
+  RROT_AND.i64 (i64 i64 sh; not-result) as RROT_AND.i64: [MESAPAN] shift and logic
+  RROT_OR.i64 (i64 i64 sh; not-result) as RROT_OR.i64: [MESAPAN] shift and logic
+  RROT_XOR.i64 (i64 i64 sh; not-result) as RROT_XOR.i64: [MESAPAN] shift and logic
+  RROT.i64 (i64 sh; not-result) as RROT.i64: [MESAPAN] shift and logic
+  AND.i64 (i64 i64; not-result) as AND.i64: [MESAPAN] shift and logic
+  OR.i64 (i64 i64; not-result) as OR.i64: [MESAPAN] shift and logic
+  XOR.i64 (i64 i64; not-result) as XOR.i64: [MESAPAN] shift and logic
+  NOT.i64 (i64) as NOT.i64: [MESAPAN] shift and logic
   F32_TO_S32 (f32; round) as F32_TO_S32: f2i32 (rtz); f2i16 of 32 bits (the low half read)
   F32_TO_U32 (f32; round) as F32_TO_U32: f2u32 (rtz); f2u16 of 32 bits
   F16_TO_S32 (f32; round) as none: f2i32 of 16 bits (before v11), the half widened
@@ -57,10 +188,37 @@ model g615, v11 (Valhall)
   F16_TO_F32 (f32) as F16_TO_F32: f2f32: the half widened (exact), read under the 16-bit mode, written under the 32-bit one
   S32_TO_F32 (s32; round) as S32_TO_F32: i2f32
   U32_TO_F32 (u32; round) as U32_TO_F32: u2f32
+  S8_TO_F32 (byte) as none: [MESABI] exact widening
+  S16_TO_F32 (half) as none: [MESABI] exact widening
+  S8_TO_S32 (byte) as S8_TO_S32: [MESABI] exact widening
+  V2S8_TO_V2F16 (bytes) as none: [MESABI] exact widening
+  V2S8_TO_V2S16 (bytes) as V2S8_TO_V2S16: [MESABI] exact widening
+  U8_TO_F32 (byte) as none: [MESABI] exact widening
+  U16_TO_F32 (half) as none: [MESABI] exact widening
+  U8_TO_U32 (byte) as U8_TO_U32: [MESABI] exact widening
+  V2U8_TO_V2F16 (bytes) as none: [MESABI] exact widening
+  V2U8_TO_V2U16 (bytes) as V2U8_TO_V2U16: [MESABI] exact widening
   S16_TO_S32 (s32) as S16_TO_S32: i2i32 of 16 bits, the half widened by its sign
   U16_TO_U32 (u32) as U16_TO_U32: u2u32 of 16 bits, the half widened with zeros
   V2F32_TO_V2F16 (f32 f32; round clamp) as none: f2f16_rtne, f2f16_rtz before v9 (the lanes from the two sources)
-61 semantics; none on this model: FCMP.f32 FCMP.v2f16 FROUND.v2f16 ICMP.s32 ICMP.u32 ICMP.v2s16 ICMP.v2u16 ARSHIFT.i32 F16_TO_S32 F16_TO_U32 V2F32_TO_V2F16
+  F32_TO_F16 (f32; round clamp) as F32_TO_F16: [MESAPAN] narrow FADD with negative zero
+  V2F16_TO_V2S16 (f16; round) as none: f2i16
+  V2F16_TO_V2U16 (f16; round) as none: f2u16
+  V2S16_TO_V2F16 (s16; round) as none: i2f16
+  V2U16_TO_V2F16 (u16; round) as none: u2f16
+  MUX.v4i8 (i8 i8 i8; mux) as MUX.v4i8: byte select
+  NOT_OLD.i32 (i32) as NOT_OLD.i32: inot
+  NOT_OLD.i64 (i64) as NOT_OLD.i64: inot
+  ICMP.i32 (i32 i32; cmpf result-type) as none: integer equality
+  CSEL.i32 (i32 i32 i32 i32; cmpf) as none: select by integer equality
+  CSEL.f32 (f32 f32 i32 i32; cmpf) as CSEL.f32: select by float comparison
+  ICMP.v2i16 (i16 i16; cmpf result-type) as none: integer equality
+  CSEL.v2i16 (i16 i16 i16 i16; cmpf) as none: select by integer equality
+  CSEL.v2f16 (f16 f16 i16 i16; cmpf) as CSEL.v2f16: select by float comparison
+  ICMP.v4i8 (i8 i8; cmpf result-type) as none: integer equality
+  ICMP.v4s8 (i8 i8; cmpf result-type) as none: byte comparison
+  ICMP.v4u8 (i8 i8; cmpf result-type) as none: byte comparison
+219 semantics; none on this model: FCMP.f32 FCMP.v2f16 FROUND.v2f16 IADD.v4s8 IADD.v4u8 ISUB.v4s8 ISUB.v4u8 IABS.v4s8 HADD.s32 HADD.u32 HADD.v2s16 HADD.v2u16 HADD.v4s8 HADD.v4u8 MKVEC.v4i8 SWZ.v4i8 MOV_IMM.v4i8 IADD_IMM.v4i8 ICMP.s32 ICMP.u32 ICMP.v2s16 ICMP.v2u16 F16_TO_S32 F16_TO_U32 S8_TO_F32 S16_TO_F32 V2S8_TO_V2F16 U8_TO_F32 U16_TO_F32 V2U8_TO_V2F16 V2F32_TO_V2F16 V2F16_TO_V2S16 V2F16_TO_V2U16 V2S16_TO_V2F16 V2U16_TO_V2F16 ICMP.i32 CSEL.i32 ICMP.v2i16 CSEL.v2i16 ICMP.v4i8 ICMP.v4s8 ICMP.v4u8
 0 problems of the table against the model's ISA
 flush-to-zero mode 0
   fadd at 32 bits of 3F800000 C0000000 (as bi_emit_alu writes it, mode 0): BF800000

@@ -122,9 +122,20 @@ ISA: Valhall's instruction in Arm's XML (Mesa's IMUL.i32 is Arm's IMUL.u32, the 
 ARSHIFT_OR, FADD.f32 to a half from v11 Arm's alias F32_TO_F16), Bifrost's FMA (`*`) and ADD (`+`)
 instructions, and the modifiers Bifrost's word lacks (FMIN.v2f16 and FMAX.v2f16 have no clamp there).
 `mali-alu-check` holds the table against the model's generated tables: every name on its ISA, every
-modifier a semantics reads a field of the word. 61 semantics: 50 on the G615 (v11), 53 on the G57 (v9),
-53 on the G52 (Bifrost has FCMP, ICMP, ARSHIFT and V2F32_TO_V2F16 where Valhall writes FCMP_OR, ICMP_OR,
-ARSHIFT_OR and FADD to a half).
+modifier a semantics reads a field of the word. The three ALU tests list the 219 definitions and their
+encodings on each model. A definition can cover several words. Some definitions
+cover only a subset of the modifiers, for example CLZ with the mask clear.
+
+The `:bits` form of `defmalisem` takes the lane type, shift or rotation, Boolean
+operation and optional Bifrost words. The forms use Mesa source order. For a
+combined operation the sources are the value, the Boolean operand and the shift
+amount. ARSHIFT keeps its unused middle slot. A 64-bit operand is a joined
+register pair. Packed operations number lanes from the low bits. By default,
+halfword shifts take bytes 0 and 2 as counts, and byte shifts take bytes 0
+through 3 ([MESAPAN], [MESABI]). An immediate is the final source word.
+The rotation and shift count masks beyond the lane width are unverified on
+hardware. The instruction tables describe the encodings, not the results of
+all possible inputs.
 
 A source is read through its modifiers by its kind: a float's abs and neg (abs first), widen h0/h1 (that
 half as an f16 made a float, exact) or a v2f16 lane's swizzle (h00 h10 h01 h11); an integer's not and widen
@@ -296,6 +307,8 @@ Only `ctest -R mali`.
 - `mali_alu_{g615,g57,g52}`: every ALU semantics with the model's words for it, `mali-alu-check` (no
   problem), and 61 values arithmetic fixes in each mode the model runs (modifiers, clamps, result types,
   shift amounts, the flush, `(undefined 32)`), every way Mesa writes an operation giving the same.
+  Another 47 fixed cases check packed arithmetic, shifts, rotations, logic,
+  conversions, swizzles, immediate operands and dot products.
 - `mali_alujudge_{g615,g57}_{preserve,dx11,always}`, `mali_alujudge_g52_preserve` (REGEN with
   `XSPE_MESA_NIR_BUILD`): the semantics against NIR's constant folding.
 - `mali_refuse_isa_{g52,g57}`: the other shader ISA refused (Valhall's on the G52, Bifrost's on the G57).
