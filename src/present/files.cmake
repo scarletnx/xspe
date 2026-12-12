@@ -75,14 +75,18 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/i9pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp)
-# on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills of guest memory by a wave32 kernel on the compute ring, through
-# Linux's amdgpu driver (amframe.lisp), shared 4 KiB page/range tracker and N-in-flight ring (gputrack.lisp),
+# on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills and compute rasterizer on the compute ring through
+# Linux's amdgpu driver (amframe.lisp, amraster.lisp, am3d.lisp), shared 4 KiB page/range tracker and
+# N-in-flight ring (gputrack.lisp), software vertex/setup front-end (bc.lisp, swshade.lisp, swraster.lisp),
 # pictures to the platform's screen (vdhosts.lisp's)
 set(XSPE_PRESENT_AM
     ${CMAKE_CURRENT_LIST_DIR}/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
 # on an Adreno (XSPE_GPU=adreno): the software rasterizer's vertices and triangles, drawn by the Adreno where it takes
 # them (a8raster.lisp), shared 4 KiB page/range tracker and N-in-flight ring (gputrack.lisp), the pictures shown
 # through KGSL by the 2D engine into the window's scanout buffers (a8hosts.lisp in vdhosts.lisp's place)

@@ -9,7 +9,9 @@ elseif(XSPE_GPU STREQUAL "dx12")
 elseif(XSPE_GPU STREQUAL "i915")
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presenti9.lisp)
 elseif(XSPE_GPU STREQUAL "amdgpu")
-    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentam.lisp)
+    # on an AMD GPU: the software rasterizer's state and vertices, clears and triangles drawn by RDNA wave32 compute (am3d.lisp)
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentsw.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${CMAKE_CURRENT_LIST_DIR}/presentam.lisp)
 elseif(XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "adreno")
     # on an Adreno too: the software rasterizer's state and vertices, its triangles drawn by the Adreno
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentsw.lisp)

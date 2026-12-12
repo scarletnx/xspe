@@ -459,12 +459,15 @@
         ((= (host-scr-dump path) 0) 0)
         (t -2)))
 
-(declaim (notinline present-pair-summary present-am-raster-close))
+(declaim (notinline present-pair-summary present-am-raster-close present-am-3d-close))
 (defun present-pair-summary ()
   "the machine's pair summary, overridden by the machine when it has one"
   nil)
 (defun present-am-raster-close ()
   "overridden by amraster.lisp to print raster counts and release raster BOs on close"
+  nil)
+(defun present-am-3d-close ()
+  "overridden by am3d.lisp to flush/release 3D compute rasterizer BOs on close"
   nil)
 
 (defun present-close ()
@@ -473,6 +476,7 @@
     (present-am-submit)
     (present-am-status)
     (present-am-raster-close)
+    (present-am-3d-close)
     (present-pair-summary)
     (amdgpu-close *am*)
     (when (= *am-screen* 1) (host-scr-close))

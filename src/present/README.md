@@ -402,15 +402,23 @@ no Vulkan; its pictures go to the screen resolute (a window, or offscreen for `-
   after the first, depth bias, the RSX's signed blend operations, MSAA; not in the abstract state,
   so drawn without: smooth points, lines and polygons, polygon stipple, point sprites.
 
-## On an AMD GPU (`-DXSPE_GPU=amdgpu`: `ampkg.lisp`, `amframe.lisp`)
+## On an AMD GPU (`-DXSPE_GPU=amdgpu`: `ampkg.lisp`, `amframe.lisp`, `amraster.lisp`, `am3d.lisp`)
 
 The raw AMD host: the GPU's render node through Linux's amdgpu driver (`src/isa/rdna/kmd.lisp`, the
-amdgpu resolute's system calls), with no Mesa, libdrm, ROCm or Vulkan. It has what the i915's
-presenter has: a machine's pair gives it fills of guest memory (a wave32 kernel of ours on the compute
-ring, its words written at build time by ISA.RDNA's encoder; the pixels copied back to guest memory,
-the bytes counted), and a flip's display buffer goes to the screen resolute as a picture (a window,
-or offscreen with `--headless`, `--shot` and `KIT_PRESENT_DUMP`). The PS3's pair is
-`src/sys/ps3/presentam.lisp`: a clear of colour target 0 on the GPU, flips shown, draws counted.
+amdgpu resolute's system calls), with no Mesa, libdrm, ROCm or Vulkan. It provides:
+
+- Guest-memory fills and compute kernels (`amframe.lisp`, wave32 kernels on the compute ring),
+  and flips shown on the platform's screen (a window, or offscreen with `--headless`, `--shot`
+  and `KIT_PRESENT_DUMP`).
+- The SX compute rasterizer for PS1 and PS2 (`amraster.lisp`, over `sxgrv.lisp`, `grvrdna.lisp`,
+  and `gputrack.lisp`).
+- The 3D wave32 compute rasterizer (`am3d.lisp`): mirrors `a8raster.lisp`'s architecture over
+  `swraster.lisp`, executing colour/depth clears directly in VRAM and splicing each fragment program
+  (`rsxgrv.lisp` on PS3 via `src/sys/ps3/presentam.lisp`) into a fused RDNA 2 / RDNA 4 wave32 compute
+  triangle rasterizer compiled by `grvrdna.lisp` (exact 1/256 subpixel top-left edge tests,
+  perspective/flat/noperspective interpolation, 2D nearest/bilinear textures, kill, alpha test, depth
+  test/write, blending, write mask, and 64x64 coarse tile binning for large meshes), with seamless
+  CPU fallback for any unsupported state or shader.
 
 The render target is in VRAM. A frame is one submission: each clear records a fill dispatch over its own
 region of the target, and the flip (before its display buffer is read) adds one copy dispatch of all the

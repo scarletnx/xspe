@@ -940,17 +940,24 @@
                   *sw-has-stencil* (ldb (byte 1 16) d)))))))
   1)
 
-;; a GPU host that mirrors the surfaces (the Adreno build's: a8raster.lisp): their copies brought back before the CPU
-;; reads or writes them, its depth told of a clear
-(declaim (notinline present-sw-gpu-sync present-sw-gpu-cleared present-sw-gpu-summary))
+;; a GPU host that mirrors the surfaces (the Adreno build's: a8raster.lisp; the AMD GPU build's: am3d.lisp):
+;; their copies brought back before the CPU reads or writes them, its depth told of a clear
+(declaim (notinline present-sw-gpu-sync present-sw-gpu-cleared present-sw-gpu-clear present-sw-gpu-summary))
 (defun present-sw-gpu-summary () "the GPU host's counts, when the presenter closes" nil)
 (defun present-sw-gpu-sync () "the surfaces a GPU host holds, brought back to the CPU's memory" nil)
 (defun present-sw-gpu-cleared () "the CPU cleared the draw's surfaces" nil)
+(defun present-sw-gpu-clear (gfx)
+  "clear on the GPU host directly -> 1 if handled, 0 to fall back to CPU clear"
+  (declare (type gfx gfx) (ignorable gfx))
+  0)
 
 (defun present-sw-clear (gfx)
   "the state's clear event: its rectangle of the colour attachment (its channels) and of the depth and stencil"
   (declare (type gfx gfx))
   (when (or (= (sw-targets gfx) 0) (/= (gs clear layer) 0)) (return-from present-sw-clear nil))
+  (when (= (present-sw-gpu-clear gfx) 1)
+    (setq *sw-clears* (wrap 32 (+ *sw-clears* 1)))
+    (return-from present-sw-clear nil))
   (present-sw-gpu-sync)
   (let ((aspects (gs clear aspects)) (x0 (max 0 (gs clear x))) (y0 (max 0 (gs clear y)))
         (smask (gs clear stencil-mask)))

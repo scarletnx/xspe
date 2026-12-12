@@ -833,6 +833,20 @@ if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
         ${present_t}/amring.lisp)
+    # PS3 RSX 3D draws on XSPE_GPU=amdgpu: presentsw + rsxgrv + presentam + grvrdna + am3d + rdnaexec (no GPU needed)
+    if(present_rsx)
+        xspe_eval_test(present_ps3am ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
+            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+            ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+            ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+            ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+            ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+            ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+            ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentsw.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentam.lisp
+            ${present_t}/ps3am.lisp)
+    endif()
 endif()
 # shared raw-GPU 4 KiB page/range tracker, static/dynamic splitter, budget predictor, and N-in-flight ring (gputrack.lisp)
 xspe_eval_test(present_gputrack ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp

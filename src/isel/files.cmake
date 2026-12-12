@@ -90,11 +90,11 @@ if(XSPE_GPU STREQUAL "adreno")
 endif()
 # on an AMD GPU (XSPE_GPU=amdgpu) a machine's compute shaders are grv graphs lowered to RDNA 2 wave32 (grvrdna.lisp,
 # its forms rdnaforms.lisp); its plans the build's (cmake/kit.cmake runs cmake/grvrdna.lisp), right after it, followed
-# by SX's grv sink and the amdgpu compute rasterizer (amraster.lisp)
+# by SX's grv sink, the amdgpu compute rasterizer (amraster.lisp), and the 3D wave32 compute rasterizer (am3d.lisp)
 if(XSPE_GPU STREQUAL "amdgpu")
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/rdnaforms.lisp ${CMAKE_CURRENT_LIST_DIR}/grvrdna.lisp
         ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
+        ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
 endif()
 # the software presenter runs SX compute shaders through grvrun.lisp (swgrvraster.lisp + sxspr.lisp) on every CPU host;
 # on x86-64 it also loads the AVX2 fragment back end (grvx64.lisp), whose plans come right after it
