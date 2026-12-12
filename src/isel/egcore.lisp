@@ -1087,7 +1087,7 @@
 ;; -- patterns
 
 (egc-entry egc-pattern "pattern" (kind x len)
-  "a pattern node whose LEN operands are the LEN patterns made last (egc-pattern-kid, in order);
+  "a pattern node with LEN slots for earlier pattern numbers (egc-pattern-kid, in order);
    -> its number"
   (declare (type u32 kind x len))
   (let ((p (egs pat-next)))
@@ -1106,6 +1106,7 @@
   0)
 
 (egc-entry egc-patterns "patterns" () (egs pat-next))
+(egc-entry egc-kids "kids" () (egs kid-next))
 
 (egc-entry egc-match "match" (first len c hook)
   "match the LEN patterns from FIRST against class C, with the unify hook when HOOK is 1; the

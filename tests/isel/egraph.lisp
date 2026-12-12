@@ -104,6 +104,15 @@
   (format t "a false axiom on a test, b2i (b2i t = 1) = b2i (not t): ~(~A~)~%"
           (car (prove-axiom '(wrong (tt) (b2i (= (b2i tt) 1)) (b2i (not tt)) nil)))))
 
+;; Check the low product against the independent restoring remainder for
+;; every signed five-bit pair, including zero divisors and the minimum / -1.
+(unless (eq :unsat
+            (with-prover ('((a . 5) (b . 5)) 64 nil *prove-isa*)
+              (let* ((expr '(rem (sext 5 a) (sext 5 b)))
+                     (full (blast expr nil nil)) (low (blast expr nil 4)))
+                (aig-sat (logxor 1 (bv-eq (bv-low full 4) (bv-low low 4))) 20000))))
+  (error "REM: low product differs from restoring division"))
+
 ;; 2. Saturation joins what the axioms connect: subf's ~a + b + 1 and b - a
 ;;    end in one class. rlwinm's write, which did not saturate in minutes
 ;;    before the op index and the deferred rebuild, saturates within the PPU
@@ -134,3 +143,9 @@
 ;;    cheaper ones (each proved against the PPU semantics), the dearer and
 ;;    the lost (what the axioms and the seeding do not reach yet)
 (print-ppu-eg-compare '(isa.ppc::subf isa.ppc::andc isa.ppc::addic isa.ppc::rlwinm isa.ppc::rldicl isa.ppc::extsb))
+
+;; The pinned vector WRAP group exceeded both pattern arrays as separate
+;; trees. Exercise it even when the scalar comparisons above do not need it.
+(with-ppu-x86
+  (let ((g (eg-new)))
+    (eg-tile-hits g (eg-add g '(wrap 128 (:reg a))) 'wrap :v128)))
