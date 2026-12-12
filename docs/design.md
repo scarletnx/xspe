@@ -399,6 +399,9 @@ src/isa/c6x       TI TMS320C6000 VLIW DSP (c62x, c64x, c64xp, c67x, c674x): 32-b
                   encodings generated from GNU binutils (tools/isagen/c6x.lisp) with dual
                   A/B register files, cross-path, predication, C64x SIMD and C67x/C674x
                   IEEE 754 floating-point semantics ([TIC6X-CPU], [TIC6X-C67], [BINUTILS])
+src/isa/sparc     SPARC v7/v8/v9 (sparcv8 32-bit, sparcv9 64-bit): encodings generated from
+                  GNU binutils (tools/isagen/sparc.lisp), register windows, ICC/XCC,
+                  delay-slot/annulled branches, ASI/atomics and IEEE 754 FPU ([SPARC8], [SPARC9], [BINUTILS])
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,

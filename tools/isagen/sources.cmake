@@ -161,6 +161,8 @@ xspe_isagen(csky SOURCE csky.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/csky/gen/opc
 xspe_isagen(c6x SOURCE c6x.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/c6x/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version}
         targets=c62x:C62X/c64x:C62X,C64X/c64xp:C62X,C64X,C64XP/c67x:C62X,C67X/c674x:C62X,C64X,C64XP,C67X,C67XP,C674X)
+xspe_isagen(sparc SOURCE sparc.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/sparc/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(m68k SOURCE m68k.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/m68k/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version}
         targets=m68000:m68000/m68008:m68000/m68010:m68010/m68ec020:m68020/m68020:m68020,m68881,m68851/m68ec030:m68030:-mmu/m68030:m68030,m68881/m68ec040:m68040:-fpu:-mmu/m68lc040:m68040:-fpu/m68040:m68040/m68ec060:m68060:-fpu:-mmu/m68lc060:m68060:-fpu/m68060:m68060/cpu32:cpu32/scc68070:m68000)

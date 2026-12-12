@@ -73,6 +73,7 @@
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
+  * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5107,6 +5108,25 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   and `include/opcode/tic6x-control-registers.h` (GPL-3.0-or-later):
   `tools/isagen/c6x.lisp` generates `src/isa/c6x/gen/opcodes.lisp` directly from
   these headers for `c62x`, `c64x`, `c64xp`, `c67x` and `c674x`.
+
+### SPARC (src/isa/sparc, tools/isagen/sparc.lisp)
+
+- **[SPARC8]** SPARC International, Inc. *The SPARC Architecture Manual*,
+  Version 8, 1992. 32-bit big-endian RISC architecture: circular register
+  windows (`CWP`, `PSR`, `WIM`, `TBR`, `SAVE`, `RESTORE`, `RETT`), `ICC`
+  condition codes, delay-slot and annulled branches, `Y`-register multiply/divide
+  and `MULScc`, tagged arithmetic, alternate-space (ASI) loads/stores,
+  `LDSTUB`/`SWAP`, and IEEE 754 FPU (`src/isa/sparc`, model `sparcv8`).
+- **[SPARC9]** Weaver, D. L., and Germond, T. (eds.), SPARC International, Inc.
+  *The SPARC Architecture Manual*, Version 9, 1994. 64-bit extensions: `XCC`
+  condition codes (`CCR`), `BPcc`/`BPr`/`FBPfcc` predicted branches, `MOVcc`,
+  `MOVr`, `FMOVcc`, `FMOVr`, `POPC`, 64-bit shifts and `MULX`/`UDIVX`/`SDIVX`,
+  `CANSAVE`/`CANRESTORE`/`CLEANWIN`/`OTHERWIN`/`WSTATE`, `RETURN`/`DONE`/`RETRY`,
+  `RDPR`/`WRPR`, little-endian ASIs (`0x88`/`0x89`), `CASA`/`CASXA`, and
+  32-double FPU with `fcc0..fcc3` (`src/isa/sparc`, model `sparcv9`).
+- **[BINUTILS]** (above) gives `include/opcode/sparc.h` and `opcodes/sparc-opc.c`
+  (GPL-3.0-or-later): `tools/isagen/sparc.lisp` parses both files to verify and
+  generate `src/isa/sparc/gen/opcodes.lisp`.
 
 ### Host: window systems (docs/window.md)
 

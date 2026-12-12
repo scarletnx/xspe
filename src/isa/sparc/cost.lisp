@@ -1,0 +1,12 @@
+;;;; cost.lisp - SPARC instruction prices under core's generic CPU model.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.sparc)
+
+(defun sparc-insn-cost (insn &optional (model 'generic-cpu))
+  (let ((i (if (symbolp insn) (find-insn 'sparc insn) insn)))
+    (when (insn-body i)
+      (cost-sem-entry (insn-body i) model))))
+
+(defun sparc-insn-cost-units (insn &optional (model 'generic-cpu))
+  (cost-units (sparc-insn-cost insn model)))

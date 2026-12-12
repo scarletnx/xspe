@@ -1,0 +1,52 @@
+;;;; exec.lisp - SPARC v7/v8/v9 guest executor, decoder, step and run loop.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.sparc)
+
+(defun sparc-illegal (cpu insn)
+  (declare (type sparc cpu) (type (unsigned-byte 32) insn) (ignore insn))
+  (with-isa (sparc) (raise :illegal)))
+
+(define-executor sparc-execute sparc :illegal sparc-illegal)
+(define-decoder sparc-decode sparc)
+
+(defun sparc-fetch (addr)
+  "Fetch 32-bit big-endian instruction word at ADDR."
+  (declare (type (unsigned-byte 64) addr))
+  (sparc-load 32 (sparc-mask-addr addr)))
+
+(defun sparc-reset-pc (cpu addr)
+  "Set PC to ADDR and initialise NPC = ADDR + 4, NNPC = ADDR + 8, JMP = 0, EXC = 0."
+  (declare (type sparc cpu) (type (unsigned-byte 64) addr))
+  (let ((a (sparc-mask-addr addr)))
+    (setf (sparc-pc cpu) a
+          (sparc-npc cpu) (sparc-mask-addr (+ a 4))
+          (sparc-nnpc cpu) (sparc-mask-addr (+ a 8))
+          (sparc-jmp cpu) 0
+          (sparc-exc cpu) 0
+          (sparc-trap-num cpu) 0))
+  nil)
+
+(defun sparc-step (cpu)
+  (declare (type sparc cpu))
+  (with-isa (sparc)
+    (let ((insn (sparc-fetch (insn-pc))))
+      (step-begin)
+      (sparc-execute cpu insn)
+      (when (= (sparc-exc cpu) 0)
+        (setf (sparc-tick cpu) (wrap 64 (+ (sparc-tick cpu) 1)))
+        (step-end)
+        (unless (model-has :v9)
+          (setf (sparc-pc cpu) (wrap 32 (sparc-pc cpu))
+                (sparc-npc cpu) (wrap 32 (sparc-npc cpu))
+                (sparc-nnpc cpu) (wrap 32 (sparc-nnpc cpu))))))))
+
+(defun sparc-run (cpu stop max)
+  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
+  (declare (type sparc cpu) (type (unsigned-byte 64) stop) (type (unsigned-byte 32) max))
+  (let ((n 0) (st (sparc-mask-addr stop)))
+    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) st))
+    (loop
+      (when (or (= (sparc-pc cpu) st) (/= (sparc-exc cpu) 0) (>= n max)) (return n))
+      (sparc-step cpu)
+      (setq n (+ n 1)))))
