@@ -359,6 +359,10 @@ list(REMOVE_ITEM xspe_gpuslot_in ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${P
 xspe_eval_test(core_gpuslot ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpuslot.lisp)
+# zero copy as a solver strategy (src/core/bufplan.lisp): the GS picture's flow on amdgpu, Vulkan (its GPU copy priced
+# by navi22's measured fit), sw and Adreno; the bounded check of a ring; BUFPLAN-CASE
+xspe_eval_test(core_bufplan ${XSPE_CORE} ${XSPE_SPIRV} ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp ${xspe_tests}/core/bufplan.lisp)
 # the contention models and the scheduler of jobs that share resources (src/core/contend.lisp)
 xspe_eval_test(core_contend ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/contend.lisp ${xspe_tests}/core/contend.lisp)
 # ... a build of one slot loads none of it (zero cost), and auto on the dynamic build model is CI's (cmake/gpuslots.cmake)

@@ -1,0 +1,122 @@
+amdgpu gs-picture: 1146880 bytes from out
+  class (none):
+    producer writes xr24/linear
+    screen: copy (shm)
+    elided: am-pic
+    price 1146880 cpu-read-cached + 1146880 cpu-write-cached + 1 call-ffi, today 2293760 cpu-read-cached + 573440 call-ffi + 2293760 cpu-write-cached + 1146880 cpu-swap
+    obligations: fence-before-read release-before-reuse; check ok (138 states)
+    not taken: screen dmabuf for xr24/linear: its mechanism is not written yet
+    not taken: screen dmabuf for xb24/linear: its mechanism is not written yet
+  class window-dmabuf:
+    producer writes xr24/linear
+    screen: copy (shm)
+    elided: am-pic
+    price 1146880 cpu-read-cached + 1146880 cpu-write-cached + 1 call-ffi, today 2293760 cpu-read-cached + 573440 call-ffi + 2293760 cpu-write-cached + 1146880 cpu-swap
+    obligations: fence-before-read release-before-reuse; check ok (138 states)
+    not taken: screen dmabuf for xr24/linear: its mechanism is not written yet
+    not taken: screen dmabuf for xb24/linear: its mechanism is not written yet
+  class frame-hashes:
+    producer writes xr24/linear
+    screen: copy (shm)
+    hash: fused (in-place, into screen's pass)
+    elided: am-pic
+    price 1146880 cpu-read-cached + 1146880 cpu-write-cached + 1 call-ffi + 1146880 cpu-hash, today 3440640 cpu-read-cached + 860160 call-ffi + 2293760 cpu-write-cached + 1146880 cpu-swap + 1146880 cpu-hash
+    obligations: fence-before-read release-before-reuse; check ok (138 states)
+    not taken: screen dmabuf for xr24/linear: its mechanism is not written yet
+    not taken: screen dmabuf for xb24/linear: its mechanism is not written yet
+  class window-dmabuf frame-hashes:
+    producer writes xr24/linear
+    screen: copy (shm)
+    hash: fused (in-place, into screen's pass)
+    elided: am-pic
+    price 1146880 cpu-read-cached + 1146880 cpu-write-cached + 1 call-ffi + 1146880 cpu-hash, today 3440640 cpu-read-cached + 860160 call-ffi + 2293760 cpu-write-cached + 1146880 cpu-swap + 1146880 cpu-hash
+    obligations: fence-before-read release-before-reuse; check ok (138 states)
+    not taken: screen dmabuf for xr24/linear: its mechanism is not written yet
+    not taken: screen dmabuf for xb24/linear: its mechanism is not written yet
+amdgpu-next gs-picture: 1146880 bytes from out
+  class (none):
+    producer writes xr24/linear
+    screen: copy (shm)
+    price 1146880 cpu-read-cached + 1146880 cpu-write-cached + 1 call-ffi, today 1146880 cpu-read-cached + 286720 call-ffi + 1146880 cpu-write-cached
+    obligations: fence-before-read release-before-reuse; check ok (138 states)
+    not taken: screen dmabuf for xr24/linear: needs window-dmabuf
+  class window-dmabuf:
+    today's passes stay: an unmeasured rate decides: window-import cpu-read-cached cpu-write-cached call-ffi (today 1146880 cpu-read-cached + 286720 call-ffi + 1146880 cpu-write-cached)
+amdgpu-next gs-picture: 1146880 bytes from out
+  class (none):
+    producer writes xr24/linear
+    screen: copy (shm)
+    price 229381000000 fs, today 1662976000000 fs
+    obligations: fence-before-read release-before-reuse; check ok (138 states)
+    not taken: screen dmabuf for xr24/linear: needs window-dmabuf
+  class window-dmabuf:
+    producer writes xr24/linear
+    screen: native (dmabuf)
+    price 40000000000 fs, today 1662976000000 fs
+    obligations: fence-before-read release-before-reuse; check ok (62 states)
+    not taken: screen shm: dearer
+vk gs-picture: 1146880 bytes from raster-out
+  class (none):
+    producer writes rgba8/optimal
+    screen: convert (blit)
+    price 2007040000 fs, today 2007040000 fs
+    obligations: fence-before-read release-before-reuse; check ok (13 states)
+    not taken: screen storage for rgba8/optimal: its mechanism is not written yet
+  class swapchain-storage:
+    producer writes rgba8/optimal
+    screen: convert (blit)
+    price 2007040000 fs, today 2007040000 fs
+    obligations: fence-before-read release-before-reuse; check ok (13 states)
+    not taken: screen storage for rgba8/optimal: its mechanism is not written yet
+  class frame-hashes:
+    producer writes rgba8/optimal
+    screen: convert (blit)
+    hash: convert (readback)
+    price 4014080000 fs + 1146880 cpu-read-cached + 1146880 cpu-hash, today 4014080000 fs + 1146880 cpu-read-cached + 1146880 cpu-hash
+    obligations: fence-before-read release-before-reuse; check ok (13 states)
+    not taken: screen storage for rgba8/optimal: its mechanism is not written yet
+    not taken: hash in-place for rgba8/optimal: the CPU cannot reach the source
+  class swapchain-storage frame-hashes:
+    producer writes rgba8/optimal
+    screen: convert (blit)
+    hash: convert (readback)
+    price 4014080000 fs + 1146880 cpu-read-cached + 1146880 cpu-hash, today 4014080000 fs + 1146880 cpu-read-cached + 1146880 cpu-hash
+    obligations: fence-before-read release-before-reuse; check ok (13 states)
+    not taken: screen storage for rgba8/optimal: its mechanism is not written yet
+    not taken: hash in-place for rgba8/optimal: the CPU cannot reach the source
+sw gs-picture: 1146880 bytes from swg-out
+  class (none):
+    producer writes xb24/linear
+    screen: convert (shm)
+    price 1146880 cpu-read-cached + 1146880 cpu-write-cached + 1 call-ffi + 1146880 cpu-swap, today 1146880 cpu-read-cached + 286720 call-ffi + 1146880 cpu-write-cached + 1146880 cpu-swap
+    obligations: release-before-reuse; check ok (125 states)
+  class frame-hashes:
+    producer writes xb24/linear
+    screen: convert (shm)
+    hash: fused (in-place, into screen's pass)
+    price 1146880 cpu-read-cached + 1146880 cpu-write-cached + 1 call-ffi + 1146880 cpu-swap + 1146880 cpu-hash, today 2293760 cpu-read-cached + 573440 call-ffi + 1146880 cpu-write-cached + 1146880 cpu-swap + 1146880 cpu-hash
+    obligations: release-before-reuse; check ok (125 states)
+adreno gs-picture: 1146880 bytes from swg-out
+  class (none):
+    producer writes xb24/linear
+    screen: convert (scanout-ubwc)
+    price 1146880 fs + 1146880 cpu-read-cached + 1146880 cpu-write-wc + 1 call-ffi, today 1146880 fs + 1146880 cpu-read-cached + 286720 call-ffi + 1146880 cpu-write-wc
+    obligations: release-before-reuse; check ok (125 states)
+    not taken: screen scanout-linear: dearer
+  class frame-hashes:
+    producer writes xb24/linear
+    screen: convert (scanout-ubwc)
+    hash: fused (in-place, into screen's pass)
+    price 1146880 fs + 1146880 cpu-read-cached + 1146880 cpu-write-wc + 1 call-ffi + 1146880 cpu-hash, today 1146880 fs + 2293760 cpu-read-cached + 573440 call-ffi + 1146880 cpu-write-wc + 1146880 cpu-hash
+    obligations: release-before-reuse; check ok (125 states)
+    not taken: screen scanout-linear: dearer
+check ring 3, 3 in flight, read at retire: ok 138
+check the same, the read not waiting for the fence: violation a read before the GPU's write retired 0
+check the same, the slot written again without waiting for the reader: violation a write into a slot a consumer still holds 4
+check a window that holds a frame, ring of 1: violation the ring cannot move: too few slots for the holds 0
+check a window that holds a frame, ring of 2: ok 21
+amdgpu class 0: screen shm, hash off
+amdgpu class 1: screen shm, hash off
+amdgpu class 2: screen shm, hash fused
+amdgpu class 3: screen shm, hash fused
+[exit 0]
