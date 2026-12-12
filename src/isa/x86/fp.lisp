@@ -41,6 +41,76 @@
 (defconstant +mxcsr-reset+ #x1F80)                ; every exception masked, nearest even
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +x86-indefinite-f64+ #xFFF8000000000000
+    "x86's default NaN of a binary64 result: the QNaN floating-point indefinite (Vol. 1, 4.8.3.7)")
+  (defconstant +x86-indefinite-f32+ #xFFC00000
+    "x86's default NaN of a binary32 result: the QNaN floating-point indefinite (Vol. 1, 4.8.3.7)")
+
+  (defun x86-fp-indefinite (fmt)
+    "x86's QNaN floating-point indefinite of format FMT (:f32 or :f64)"
+    (ecase fmt (:f32 +x86-indefinite-f32+) (:f64 +x86-indefinite-f64+)))
+
+  (defun x86-fp-invalid-form (op a b &optional (fmt :f64))
+    "the test that OP (fadd fsub fmul fdiv) of A and B of format FMT, neither a NaN, is invalid:
+     nested IFs, as symexec writes a guest's value"
+    (ecase op
+      (fadd `(if (finf-p ,fmt ,a) (if (finf-p ,fmt ,b) (/= (fsign ,fmt ,a) (fsign ,fmt ,b)) nil) nil))
+      (fsub `(if (finf-p ,fmt ,a) (if (finf-p ,fmt ,b) (= (fsign ,fmt ,a) (fsign ,fmt ,b)) nil) nil))
+      (fmul `(if (finf-p ,fmt ,a) (fzero-p ,fmt ,b) (if (fzero-p ,fmt ,a) (finf-p ,fmt ,b) nil)))
+      (fdiv `(if (finf-p ,fmt ,a) (finf-p ,fmt ,b) (if (fzero-p ,fmt ,a) (fzero-p ,fmt ,b) nil)))))
+
+  (defun x86-fp-exact-form (op mode a b &optional (fmt :f64))
+    "x86's exact reset-MXCSR value of OP (fadd fsub fmul fdiv) in MODE of A (SRC1) and B of format
+     FMT (:f64, :f32), NaNs included: first NaN quieted, QNaN indefinite on invalid, else OP"
+    `(if (fnan-p ,fmt ,a) (fquiet ,fmt ,a)
+         (if (fnan-p ,fmt ,b) (fquiet ,fmt ,b)
+             (if ,(x86-fp-invalid-form op a b fmt)
+                 ,(x86-fp-indefinite fmt)
+                 (,op ,fmt ,mode ,a ,b)))))
+
+  (defun x86-fp-sqrt-exact-form (mode b &optional (fmt :f64))
+    "x86's exact reset-MXCSR square root in MODE of B of format FMT (:f64, :f32), NaNs included:
+     a NaN quieted, QNaN indefinite for a negative non-zero B, else fsqrt"
+    `(if (fnan-p ,fmt ,b) (fquiet ,fmt ,b)
+         (if (if (= (fsign ,fmt ,b) 1) (not (fzero-p ,fmt ,b)) nil)
+             ,(x86-fp-indefinite fmt)
+             (fsqrt ,fmt ,mode ,b))))
+
+  (defun x86-fp-fma-exact-form (mode a b c &optional (fmt :f64))
+    "x86's exact reset-MXCSR fused A*B + C in MODE of format FMT (:f64, :f32), NaNs included: first
+     NaN of A, B, C (X86-FP-FMA's order) quieted, QNaN indefinite on invalid, else ffma"
+    `(if (fnan-p ,fmt ,a) (fquiet ,fmt ,a)
+         (if (fnan-p ,fmt ,b) (fquiet ,fmt ,b)
+             (if (fnan-p ,fmt ,c) (fquiet ,fmt ,c)
+                 (if (or (and (finf-p ,fmt ,a) (fzero-p ,fmt ,b)) (and (fzero-p ,fmt ,a) (finf-p ,fmt ,b))
+                         (and (or (finf-p ,fmt ,a) (finf-p ,fmt ,b)) (finf-p ,fmt ,c)
+                              (/= (logxor (fsign ,fmt ,a) (fsign ,fmt ,b)) (fsign ,fmt ,c))))
+                     ,(x86-fp-indefinite fmt)
+                     (ffma ,fmt ,mode ,a ,b ,c))))))
+
+  (defun x86-fp-cvt-exact-form (to from mode x)
+    "x86's exact reset-MXCSR conversion of X between binary64 and binary32 in MODE, NaNs included:
+     a NaN quieted, its sign and high payload bits kept (X86-FP-CVT)"
+    (if (eq to :f32)
+        `(if (fnan-p :f64 ,x)
+             (logior #x7FC00000 (ash (fsign :f64 ,x) 31) (bit-field ,x 29 23))
+             (fcvt :f32 :f64 ,mode ,x))
+        `(if (fnan-p :f32 ,x)
+             (logior #x7FF8000000000000 (ash (fsign :f32 ,x) 63) (ash (bit-field ,x 0 23) 29))
+             (fcvt :f64 :f32 ,mode ,x))))
+
+  (defun x86-fp-to-int-reset-form (from w signedness mode a)
+    "x86's reset-MXCSR conversion of A of format FROM to a W-bit integer in MODE (X86-FP-TO-INT):
+     the integer indefinite on NaN or out of range, else (wrap W v)"
+    (let* ((signed (eq signedness :signed))
+           (lo (if signed (- (ash 1 (- w 1))) 0))
+           (hi (if signed (- (ash 1 (- w 1)) 1) (- (ash 1 w) 1)))
+           (indefinite (if signed (ash 1 (- w 1)) (- (ash 1 w) 1)))
+           (v `(fcvt-to-int ,from ,mode ,a ,(- lo 1) ,(+ hi 1))))
+      `(if (fnan-p ,from ,a) ,indefinite
+           (if (< ,v ,lo) ,indefinite
+               (if (> ,v ,hi) ,indefinite (wrap ,w ,v))))))
+
   (defparameter *x86-fp-forms* '(x86-fp x86-fp-fma x86-fp-min x86-fp-max x86-fp-cvt x86-fp-cvt16 x86-fp-from-int x86-fp-to-int
                                   x86-fp-cmp x86-fp-compare x86-fp-round x86-fp-rndscale x86-fp-reduce x86-fp-getexp
                                   x86-fp-getmant x86-fp-scalef x86-fp-fixupimm)
@@ -283,7 +353,21 @@
                     ((member rel '("UNORD") :test #'string=) '(0 0 0))
                     ((member rel '("ORD") :test #'string=) '(1 1 1))
                     (t (error "the predicate ~S" name)))))
-      (logior unord (ash (first r) 1) (ash (second r) 2) (ash (third r) 3) (ash sig 4)))))
+      (logior unord (ash (first r) 1) (ash (second r) 2) (ash (third r) 3) (ash sig 4))))
+
+  (defun x86-cmp-truth-table ()
+    "the packed truth table of *X86-CMP-PREDICATES*: predicate k's four truth bits (unordered, less,
+     equal, greater) at bit 4k"
+    (loop for p in *x86-cmp-predicates* for k from 0
+          sum (ash (logand (x86-cmp-truth p) 15) (* 4 k))))
+
+  (defun x86-fp-cmp-reset-form (fmt pred a b)
+    "x86's reset-MXCSR comparison predicate PRED of A and B in format FMT (X86-FP-CMP): 1 or 0"
+    `(bit-at ,(x86-cmp-truth-table)
+             (+ (* ,pred 4)
+                (if (= (funord ,fmt ,a ,b) 1) 0
+                    (if (= (flt ,fmt ,a ,b) 1) 1
+                        (if (= (feq ,fmt ,a ,b) 1) 2 3)))))))
 
 (defmacro x86-fp-order (fmt a b)
   "0 unordered, 1 A < B, 2 A = B, 3 A > B: core's quiet comparisons"
@@ -295,8 +379,7 @@
    invalid for an SNaN, or a QNaN under a signaling predicate (the pages'
    SIMD Floating-Point Exceptions: 'Invalid if SNaN operand and invalid if
    QNaN and predicate as listed in Table 3-8'), else denormal"
-  (let ((truth (loop for p in *x86-cmp-predicates* for k from 0
-                     sum (ash (logand (x86-cmp-truth p) 15) (* 4 k))))
+  (let ((truth (x86-cmp-truth-table))
         (signals (loop for p in *x86-cmp-predicates* for k from 0
                        sum (ash (bit-at (x86-cmp-truth p) 4) k)))
         (s1 (gensym "S")) (s2 (gensym "S")) (o (gensym "O")) (p (gensym "P")) (f (gensym "F")))

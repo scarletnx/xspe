@@ -1034,6 +1034,288 @@
                            collect (let ((sp (fexact-flag-test test)))
                                      (list `(b2i ,test) (and sp `(b2i ,(first sp))))))))))
 
+  ;; ---- host-neutral exact-FP scalar alternatives (tile-driven) ----------------------------
+  ;; A guest's binary64 operation with its own NaN rule (first NaN quieted, invalid giving a
+  ;; static default Q), single-precision round-to-odd [BOLDO08], round-to-single (frsp), or
+  ;; choice on an IEEE flag (overflow, underflow, inexact) is rewritten in terms of whatever
+  ;; exact :i64 float tiles *TILE-SOURCE* provides, reading each host tile's NaN order and
+  ;; indefinite NaN constant directly from its :body (no host names or constants here).
+
+  (defconstant +single-in-double-mask+ #xFFFFFFFFE0000000
+    "a binary64's bits a binary32 keeps: the sign, the exponent, 23 bits of fraction")
+
+  (defvar *host-exact-fp-cache* nil "(tiles . hash-table): host :exact :i64 FP tiles indexed by op/mode")
+
+  (defun host-exact-fp-entry (tl)
+    "when TL is an :exact :i64 tile for binary64 fadd/fsub/fmul/fdiv/fsqrt/ffma (first NaN quieted,
+     constant indefinite NaN IND on invalid) or fcvt between :f32 and :f64, return (key . info);
+     else nil"
+    (when (and (eq (getf tl :rkind) :i64) (getf tl :exact))
+      (let ((b (getf tl :body)) (params (getf tl :params)))
+        (labels ((nan-arm-p (x)
+                   (and (consp x) (eq (car x) 'if) (= (length x) 4)
+                        (consp (second x)) (eq (car (second x)) 'fnan-p) (eq (second (second x)) :f64)
+                        (member (third (second x)) params)
+                        (equal (third x) `(fquiet :f64 ,(third (second x)))))))
+          (cond
+            ;; fcvt :f32 :f64 or :f64 :f32 (1 parameter)
+            ((and (= (length params) 1) (consp b) (eq (car b) 'if) (= (length b) 4)
+                  (consp (second b)) (eq (car (second b)) 'fnan-p) (= (length (second b)) 3)
+                  (consp (fourth b)) (eq (car (fourth b)) 'fcvt) (= (length (fourth b)) 5)
+                  (keywordp (fourth (fourth b)))
+                  (member (list (second (fourth b)) (third (fourth b))) '((:f32 :f64) (:f64 :f32)) :test #'equal)
+                  (eq (second (second b)) (third (fourth b)))
+                  (equal (third (second b)) (fifth (fourth b)))
+                  (not (integerp (third b))))
+             (let* ((p (first params))
+                    (arg (third (second b)))
+                    (ok (or (eq arg p)
+                            (and (consp arg) (eq (car arg) 'wrap) (eql (second arg) 32) (eq (third arg) p)))))
+               (when ok
+                 (cons (list 'fcvt (second (fourth b)) (third (fourth b)) (fourth (fourth b)))
+                       (list :param p :body b)))))
+            ;; unary fsqrt, binary fadd/fsub/fmul/fdiv, ternary ffma on :f64
+            ((nan-arm-p b)
+             (let ((nans nil) (cur b))
+               (loop while (nan-arm-p cur)
+                     do (push (third (second cur)) nans)
+                        (setq cur (fourth cur)))
+               (setq nans (nreverse nans))
+               (when (and (consp cur) (eq (car cur) 'if) (= (length cur) 4)
+                          (integerp (third cur)) (consp (fourth cur)))
+                 (let ((ind (third cur)) (prim (fourth cur)))
+                   (cond
+                     ((and (eq (car prim) 'fsqrt) (= (length prim) 4) (eq (second prim) :f64)
+                           (keywordp (third prim)) (= (length nans) 1) (eq (fourth prim) (first nans)))
+                      (cons (list 'fsqrt :f64 (third prim))
+                            (list :ind ind :params nans :nan-order :same :body b)))
+                     ((and (member (car prim) '(fadd fsub fmul fdiv)) (= (length prim) 5)
+                           (eq (second prim) :f64) (keywordp (third prim)) (= (length nans) 2)
+                           (not (eq (first nans) (second nans)))
+                           (equal (cdddr prim) nans))
+                      (cons (list (car prim) :f64 (third prim))
+                            (list :ind ind :params nans :nan-order :same :body b)))
+                     ((and (eq (car prim) 'ffma) (= (length prim) 6) (eq (second prim) :f64)
+                           (keywordp (third prim)) (= (length nans) 3)
+                           (= (length (remove-duplicates nans)) 3)
+                           (let ((args (cdddr prim)))
+                             (and (= (length (remove-duplicates args)) 3)
+                                  (subsetp args nans))))
+                      (let* ((args (cdddr prim))
+                             (order (cond ((equal nans args) :abc)
+                                          ((equal nans (list (first args) (third args) (second args))) :acb)
+                                          (t nil))))
+                        (when order
+                          (cons (list 'ffma :f64 (third prim))
+                                (list :ind ind :params args :nan-order order :body b)))))))))))))))
+
+  (defun host-exact-fp-table ()
+    "hash table mapping (op fmt mode) or (fcvt to from mode) -> tile entry for *TILE-SOURCE*"
+    (let ((tiles (funcall *tile-source*)))
+      (unless (eq (car *host-exact-fp-cache*) tiles)
+        (let ((ht (make-hash-table :test 'equal)))
+          (dolist (tl tiles)
+            (let ((e (host-exact-fp-entry tl)))
+              (when (and e (null (gethash (car e) ht)))
+                (setf (gethash (car e) ht) (cdr e)))))
+          (setq *host-exact-fp-cache* (cons tiles ht))))
+      (cdr *host-exact-fp-cache*)))
+
+  (defun host-exact-fp-inst (form mode)
+    "instantiate the host's exact :f64 tile body in MODE for FORM's operation and operands;
+     returns (values body ind nan-order), or nil when the host has no matching exact tile"
+    (let ((entry (gethash (list (car form) :f64 mode) (host-exact-fp-table))))
+      (when entry
+        (values (sublis (mapcar #'cons (getf entry :params) (cdddr form)) (getf entry :body))
+                (getf entry :ind)
+                (getf entry :nan-order)))))
+
+  (defun host-exact-fcvt-inst (to from mode x)
+    "instantiate the host's exact fcvt tile body for TO FROM MODE on X, or nil when absent"
+    (let ((entry (gethash (list 'fcvt to from mode) (host-exact-fp-table))))
+      (when entry
+        (sublis (list (cons (getf entry :param) x)) (getf entry :body)))))
+
+  (defun fp-nan-bits-p (x)
+    "the test, on X's bits, that the binary64 X is a NaN (its magnitude above an infinity's)"
+    `(> (logand ,x #x7FFFFFFFFFFFFFFF) #x7FF0000000000000))
+
+  (defun fp-guest-nan-form (expr)
+    "EXPR, a guest's float result with a NaN rule of its own, (if NAN-TEST NAN-ARM REST), REST its
+     invalid cases giving one static value Q and then the operation: -> (NAN-TEST NAN-ARM Q TAIL);
+     nil for another expression"
+    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+      (destructuring-bind (test nan rest) (cdr expr)
+        (let ((q nil) (tail rest))
+          (loop while (and (consp tail) (eq (car tail) 'if) (= (length tail) 4) (static-p (third tail))
+                           (or (null q) (equal q (third tail))))
+                do (setq q (third tail) tail (fourth tail)))
+          (and q (list test nan q tail))))))
+
+  (defun fp-guest-operands (form)
+    "the operands of FORM, (OP :f64 MODE . ARGS) of fadd fsub fmul fdiv (two), fsqrt (one) or ffma
+     (three), in guest NaN priority order (for ffma A*C + Y, (A B C) where B is Y un-negated);
+     nil for another form"
+    (when (and (consp form) (eq (second form) :f64) (keywordp (third form)))
+      (let ((args (cdddr form)))
+        (case (car form)
+          ((fadd fsub fmul fdiv) (and (= (length args) 2) args))
+          (fsqrt (and (= (length args) 1) args))
+          (ffma (and (= (length args) 3)
+                     (destructuring-bind (a c y) args
+                       (list a
+                             (cond ((and (consp y) (eq (car y) 'fneg) (eq (second y) :f64)) (third y))
+                                   ((and (consp y) (eq (car y) 'logxor) (= (length y) 3) (eql (third y) (ash 1 63)))
+                                    (second y))
+                                   ((and (consp y) (eq (car y) 'logxor) (= (length y) 3) (eql (second y) (ash 1 63)))
+                                    (third y))
+                                   (t y))
+                             c))))
+          (t nil)))))
+
+  (defun fp-guest-nan-arm-p (test nan ops mask)
+    "are TEST and NAN the first-NaN-quieted rule of OPS in order, cut to MASK's bits when MASK is given?"
+    (let* ((last-op (car (last ops)))
+           (any (reduce (lambda (x rest) `(if (fnan-p :f64 ,x) (fnan-p :f64 ,x) ,rest)) (butlast ops)
+                        :from-end t :initial-value `(fnan-p :f64 ,last-op)))
+           (quiet `(fquiet :f64 ,(reduce (lambda (x rest) `(if (fnan-p :f64 ,x) ,x ,rest)) (butlast ops)
+                                         :from-end t :initial-value last-op))))
+      (and (equal (simp test) (simp any))
+           (member (simp nan)
+                   (if mask
+                       (list (simp `(logand ,quiet ,mask)))
+                       (list (simp quiet) (simp `(wrap 64 ,quiet))))
+                   :test #'equal)
+           t)))
+
+  (defun fp-nan-rule-value (op ops x ind nan-order q mask)
+    "the guest's value of OP on OPS (first NaN quieted, invalid giving Q) from a host's exact value X
+     whose invalid result is IND (and NaN order NAN-ORDER for ffma), cut to MASK's bits when MASK is set"
+    (flet ((is-nan (v) (if mask (fp-nan-bits-p v) `(= ,v ,ind))))
+      (if (and (eq op 'ffma) (eq nan-order :abc))
+          (destructuring-bind (a b c) ops
+            `(if ,(fp-nan-bits-p a) ,x
+                 (if ,(fp-nan-bits-p b)
+                     ,(if mask `(logand (logior ,b ,(ash 1 51)) ,mask) `(logior ,b ,(ash 1 51)))
+                     (if (= ,x ,ind) (if ,(is-nan c) ,x ,q) ,x))))
+          `(if (= ,x ,ind)
+               ,(reduce (lambda (v rest) `(if ,(is-nan v) ,x ,rest)) ops :from-end t :initial-value q)
+               ,x))))
+
+  (defun fp-nan-rule-alternatives (expr)
+    "a guest's binary64 sum, difference, product, quotient, root or fused multiply-add with a NaN
+     rule of its own as the host's exact tile value X, repaired where X is the host's indefinite NaN
+     and no operand is one (and where ffma's NaN priority differs)"
+    (let ((parts (fp-guest-nan-form expr)))
+      (when parts
+        (destructuring-bind (test nan q tail) parts
+          (let ((ops (fp-guest-operands tail)))
+            (when (and ops (fp-guest-nan-arm-p test nan ops nil))
+              (multiple-value-bind (x ind nan-order) (host-exact-fp-inst tail (third tail))
+                (when (and x (not (and (eql ind q) (eq nan-order :same))))
+                  (let ((value (fp-nan-rule-value (car tail) ops x ind nan-order q nil)))
+                    (list (if (every (lambda (a) (or (atom a) (keywordp (car a)))) (cdddr tail)) (simp value) value)))))))))))
+
+  (defun fp-single-rule-alternatives (expr)
+    "a guest's single-precision OP of binary64 operands (rounded to odd in binary64 [BOLDO08], then
+     narrowed once to binary32 and widened back, with its NaN rule) via the host's exact :rtz/:rup/:rdn
+     and conversion tiles"
+    (let ((parts (fp-guest-nan-form expr)))
+      (when parts
+        (destructuring-bind (test nan q tail) parts
+          (when (and (consp tail) (= (length tail) 5) (equal (subseq tail 0 4) '(fcvt :f64 :f32 :rne))
+                     (consp (fifth tail)) (= (length (fifth tail)) 5)
+                     (equal (subseq (fifth tail) 0 3) '(fcvt :f32 :f64)) (keywordp (fourth (fifth tail))))
+            (let* ((narrow-mode (fourth (fifth tail)))
+                   (odd (fifth (fifth tail)))
+                   (z (and (consp odd) (eq (car odd) 'if) (consp (third odd)) (eq (car (third odd)) 'logior)
+                           (second (third odd))))
+                   (ops (and (consp z) (eq (third z) :rtz) (fp-guest-operands z))))
+              (when ops
+                (flet ((in-mode (m) (list* (first z) :f64 m (cdddr z))))
+                  (let ((want-odd (simp `(if (/= (logand (fflags ,(first z) :f64 :rtz ,@(cdddr z)) +fflag-inexact+) 0)
+                                             (logior ,z 1)
+                                             (if (fzero-p :f64 ,z) ,(in-mode narrow-mode) ,z)))))
+                    (when (and (equal (simp odd) want-odd)
+                               (fp-guest-nan-arm-p test nan ops +single-in-double-mask+))
+                      (multiple-value-bind (zx ind nan-order) (host-exact-fp-inst z :rtz)
+                        (let ((u (host-exact-fp-inst z :rup))
+                              (d (host-exact-fp-inst z :rdn))
+                              (nm (host-exact-fp-inst z narrow-mode)))
+                          (when (and zx u d nm)
+                            (let* ((exact-x (simp `(if (fzero-p :f64 ,zx) ,nm ,zx)))
+                                   (odd-x `(if (= ,u ,d) ,exact-x
+                                               (if (= (logand ,u #x7FFFFFFFFFFFFFFF) 0)
+                                                   (if (= (logand ,d #x7FFFFFFFFFFFFFFF) 0) ,exact-x (logior ,zx 1))
+                                                   (logior ,zx 1))))
+                                   (narrow (host-exact-fcvt-inst :f32 :f64 narrow-mode odd-x))
+                                   (sx (and narrow (host-exact-fcvt-inst :f64 :f32 :rne narrow))))
+                              (when sx
+                                (list (fp-nan-rule-value (first z) ops sx ind nan-order q +single-in-double-mask+)))))))))))))))))
+
+  (defun fp-round-single-alternatives (expr)
+    "a guest's binary64 B rounded to single precision (NaN quieted and cut to binary32 bits, else
+     narrowed to binary32 in MODE and widened back) via the host's exact fcvt tiles"
+    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+      (destructuring-bind (test nan tail) (cdr expr)
+        (when (and (consp tail) (= (length tail) 5) (equal (subseq tail 0 4) '(fcvt :f64 :f32 :rne))
+                   (consp (fifth tail)) (= (length (fifth tail)) 5)
+                   (equal (subseq (fifth tail) 0 3) '(fcvt :f32 :f64)) (keywordp (fourth (fifth tail))))
+          (let ((b (fifth (fifth tail))) (mode (fourth (fifth tail))))
+            (when (fp-guest-nan-arm-p test nan (list b) +single-in-double-mask+)
+              (let* ((narrow (host-exact-fcvt-inst :f32 :f64 mode b))
+                     (wide (and narrow (host-exact-fcvt-inst :f64 :f32 :rne narrow))))
+                (when wide (list wide)))))))))
+
+  (defun fp-flag-alternatives (expr)
+    "a choice on a guest's overflow (to nearest), underflow (tininess before rounding) or inexact
+     flag of a binary64 sum, difference, product, fused multiply-add or binary64-to-binary32
+     conversion as tests on the host's exact tile results in :rne or :rup/:rdn"
+    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+      (let ((parts (fexact-flag-parts (second expr))))
+        (when parts
+          (destructuring-bind (k op tiny negated) parts
+            (let* ((at (fexact-mode-position op))
+                   (cvt (and (eq (car op) 'fcvt) (eq (second op) :f32) (eq (third op) :f64)))
+                   (yes (if negated (fourth expr) (third expr)))
+                   (no (if negated (third expr) (fourth expr))))
+              (when (and at (keywordp (nth at op))
+                         (or cvt (and (member (car op) '(fadd fsub fmul ffma)) (eq (second op) :f64))))
+                (multiple-value-bind (mag inf) (if cvt (values #x7FFFFFFF #x7F800000)
+                                                   (values #x7FFFFFFFFFFFFFFF #x7FF0000000000000))
+                  (flet ((in-mode (m)
+                           (if cvt
+                               (host-exact-fcvt-inst :f32 :f64 m (fifth op))
+                               (host-exact-fp-inst op m))))
+                    (case k
+                      (4 (when (eq (nth at op) :rne)
+                           (let ((r (in-mode :rne)))
+                             (when r
+                               (list `(if (= (logand ,r ,mag) ,inf)
+                                          ,(reduce (lambda (v rest) `(if (= (logand ,v #x7FFFFFFFFFFFFFFF) #x7FF0000000000000) ,no ,rest))
+                                                   (nthcdr (1+ at) op) :from-end t :initial-value yes)
+                                          ,no))))))
+                      ((8 16)
+                       (when (or (= k 16) (eq tiny :before))
+                         (let ((u (in-mode :rup)) (d (in-mode :rdn)))
+                           (when (and u d)
+                             (let ((tiny-test (if (= k 16)
+                                                  yes
+                                                  `(if (= (logand ,u ,inf) 0) ,yes (if (= (logand ,d ,inf) 0) ,yes ,no)))))
+                               (list `(if (= ,u ,d) ,no
+                                          (if (= (logand ,u ,mag) 0)
+                                              (if (= (logand ,d ,mag) 0) ,no ,tiny-test)
+                                              ,tiny-test))))))))
+                      (t nil)))))))))))
+
+  (defun fp-scalar-alternatives (expr)
+    "host-neutral scalar exact-FP alternatives for EXPR (NaN rules, round-to-odd single, round to
+     single, and float exception flag tests), driven by the host's exact tiles in *TILE-SOURCE*"
+    (append (fp-nan-rule-alternatives expr)
+            (fp-single-rule-alternatives expr)
+            (fp-round-single-alternatives expr)
+            (fp-flag-alternatives expr)))
+
   (defun fexact-check ()
     "-> *FEXACT-CHECKED*, sampling each case once per run (the generator's
      seed kept, so a caller's own samples do not move)"
