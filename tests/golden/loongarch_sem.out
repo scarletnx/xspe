@@ -1,0 +1,2 @@
+PASS (LoongArch integer/memory/atomic/system semantics verified)
+[exit 0]

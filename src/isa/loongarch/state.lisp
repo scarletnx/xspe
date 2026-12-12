@@ -1,0 +1,272 @@
+;;;; state.lisp - LoongArch architected state, CSRs, FCSR, CRC and width helpers.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; [LAREF] Vol. 1 v1.10: 32 GPRs r0-r31 (r0 hardwired 0; 64-bit on LA64,
+;;;; 32-bit on LA32), 32 64-bit FPRs f0-f31, 8 1-bit FP condition flag
+;;;; registers fcc0-fcc7, 32-bit FCSR0 (with alias views FCSR1..FCSR3),
+;;;; LL/SC reservation state, CSRs (ERA, LLBCTL, TID, SAVE0..3, etc.),
+;;;; IOCSR space, stable timer counter, and pc/npc/exc.
+
+(in-package :isa.loongarch)
+
+(defisa loongarch :width 32 :endian :little :state loongarch
+  :doc "LoongArch32 / LoongArch64 RISC architecture")
+
+(defstruct (loongarch (:conc-name loongarch-))
+  (r (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (32)))
+  (f (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (32)))
+  (fcc (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (8)))
+  (fcsr 0 :type (unsigned-byte 32))          ; FCSR0: [28:24] Cause, [20:16] Flags, [9:8] RM, [4:0] Enables
+  (ll-valid 0 :type (unsigned-byte 8))       ; 1 when LL reservation is held (LLBCTL.ROLLB)
+  (ll-addr 0 :type (unsigned-byte 64))       ; reserved address
+  (csr (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (4096)))
+  (iocsr (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (256)))
+  (timer 0 :type (unsigned-byte 64))         ; stable counter read by rdtime*.w / rdtime.d
+  (pc 0 :type (unsigned-byte 64))
+  (npc 0 :type (unsigned-byte 64))
+  (exc 0 :type (unsigned-byte 8)))
+
+;;; Pending exceptions (loongarch-exc)
+(defconstant +exc-none+ 0)
+(defconstant +exc-illegal+ 1)                ; undefined encoding
+(defconstant +exc-syscall+ 2)                ; SYSCALL
+(defconstant +exc-break+ 3)                  ; BREAK
+(defconstant +exc-bce+ 4)                    ; Bounds Check Error (asrtle/asrtgt/ldgt/ldle/stgt/stle)
+(defconstant +exc-dbcl+ 5)                   ; DBCL debug call
+(defconstant +exc-idle+ 6)                   ; IDLE wait-for-interrupt
+
+(defexceptions loongarch :place (loongarch-exc cpu)
+  :kinds ((:illegal +exc-illegal+)
+          (:syscall +exc-syscall+)
+          (:break +exc-break+)
+          (:bce +exc-bce+)
+          (:dbcl +exc-dbcl+)
+          (:idle +exc-idle+)))
+
+(defregs loongarch
+  (gpr :count 32 :width 64 :zero 0 :role :gpr :slot loongarch-r)
+  (fpr :count 32 :width 64 :role :fpr :slot loongarch-f))
+
+(defcontrol loongarch :pc (loongarch-pc cpu) :npc (loongarch-npc cpu)
+  :addr-width 64 :insn-bytes 4 :rel-base :pc)
+
+(defmem loongarch :order :le :addr-width 64)
+
+;; Memory access helpers for loaders and tests outside DEFINSN
+(defmacro la-load (n a) `(with-isa (loongarch) (mem ,n ,a)))
+(defmacro la-store (n a v) `(with-isa (loongarch) (set-mem ,n ,a ,v)))
+
+;;; ---- Model-parametric width helpers (LA64 vs LA32) ------------------------
+
+(defmacro la-wrap (v)
+  "Wrap V to XLEN bits (64 on LA64, 32 on LA32)."
+  `(feature-case (:la64 (wrap 64 ,v)) (t (wrap 32 ,v))))
+
+(defmacro la-word-res (v)
+  "Format a 32-bit word result for GPR storage: sign-extended to 64 bits on LA64,
+   wrapped to 32 bits on LA32 ([LAREF] 2.1.2)."
+  `(feature-case (:la64 (wrap 64 (sext 32 ,v))) (t (wrap 32 ,v))))
+
+(defmacro la-reg-u (r)
+  "Read GPR R as an unsigned XLEN-bit value."
+  `(feature-case (:la64 (reg gpr ,r)) (t (wrap 32 (reg gpr ,r)))))
+
+(defmacro la-reg-s (r)
+  "Read GPR R as a signed XLEN-bit value."
+  `(feature-case (:la64 (sext 64 (reg gpr ,r))) (t (sext 32 (reg gpr ,r)))))
+
+(defmacro la-addr (a)
+  "Wrap effective address A to XLEN bits."
+  `(feature-case (:la64 (wrap 64 ,a)) (t (wrap 32 ,a))))
+
+;;; ---- Bit-manipulation and CRC helpers -------------------------------------
+
+(defun la-clz32 (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((n 0) (x v))
+    (declare (type (unsigned-byte 32) n x))
+    (loop while (and (< n 32) (= (logand x #x80000000) 0))
+          do (setf x (wrap 32 (ash x 1))
+                   n (+ n 1)))
+    n))
+
+(defun la-ctz32 (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((n 0) (x v))
+    (declare (type (unsigned-byte 32) n x))
+    (loop while (and (< n 32) (= (logand x 1) 0))
+          do (setf x (ash x -1)
+                   n (+ n 1)))
+    n))
+
+(defun la-clz64 (v)
+  (declare (type (unsigned-byte 64) v))
+  (let ((hi (ldb (byte 32 32) v)))
+    (if (= hi 0)
+        (+ 32 (la-clz32 (wrap 32 v)))
+        (la-clz32 hi))))
+
+(defun la-ctz64 (v)
+  (declare (type (unsigned-byte 64) v))
+  (let ((lo (wrap 32 v)))
+    (if (= lo 0)
+        (+ 32 (la-ctz32 (ldb (byte 32 32) v)))
+        (la-ctz32 lo))))
+
+(defun la-bitrev8 (b)
+  (declare (type (unsigned-byte 8) b))
+  (let ((r 0))
+    (declare (type (unsigned-byte 8) r))
+    (dotimes (i 8)
+      (when (/= (logand b (ash 1 i)) 0)
+        (setf r (logior r (ash 1 (- 7 i))))))
+    r))
+
+(defun la-bitrev32 (v)
+  (declare (type (unsigned-byte 32) v))
+  (logior (ash (la-bitrev8 (ldb (byte 8 0) v)) 24)
+          (ash (la-bitrev8 (ldb (byte 8 8) v)) 16)
+          (ash (la-bitrev8 (ldb (byte 8 16) v)) 8)
+          (la-bitrev8 (ldb (byte 8 24) v))))
+
+(defun la-bitrev64 (v)
+  (declare (type (unsigned-byte 64) v))
+  (logior (ash (la-bitrev32 (wrap 32 v)) 32)
+          (la-bitrev32 (ldb (byte 32 32) v))))
+
+(defun la-crc-step (crc data nbytes poly)
+  "Compute reflected CRC-32 over the low NBYTES of DATA with seed CRC and
+   reflected polynomial POLY ([LAREF] 2.2.8.1)."
+  (declare (type (unsigned-byte 32) crc poly)
+           (type (unsigned-byte 64) data)
+           (type (unsigned-byte 8) nbytes))
+  (let ((c crc)
+        (d data))
+    (declare (type (unsigned-byte 32) c)
+             (type (unsigned-byte 64) d))
+    (dotimes (byte nbytes)
+      (declare (ignore byte))
+      (setf c (logxor c (logand d #xFF))
+            d (ash d -8))
+      (dotimes (bit 8)
+        (declare (ignore bit))
+        (if (/= (logand c 1) 0)
+            (setf c (logxor (ash c -1) poly))
+            (setf c (ash c -1)))))
+    c))
+
+(defun la-crc32 (crc data nbytes)
+  "IEEE 802.3 CRC-32 (polynomial #xEDB88320)."
+  (declare (type (unsigned-byte 32) crc)
+           (type (unsigned-byte 64) data)
+           (type (unsigned-byte 8) nbytes))
+  (la-crc-step crc data nbytes #xEDB88320))
+
+(defun la-crcc32 (crc data nbytes)
+  "Castagnoli CRC-32C (polynomial #x82F63B78)."
+  (declare (type (unsigned-byte 32) crc)
+           (type (unsigned-byte 64) data)
+           (type (unsigned-byte 8) nbytes))
+  (la-crc-step crc data nbytes #x82F63B78))
+
+;;; ---- 64x64 -> high 64 multiply helpers (C99-clean, no 128-bit required) ---
+
+(defun la-mulh64-u (a b)
+  (declare (type (unsigned-byte 64) a b))
+  (let* ((a0 (ldb (byte 32 0) a)) (a1 (ldb (byte 32 32) a))
+         (b0 (ldb (byte 32 0) b)) (b1 (ldb (byte 32 32) b))
+         (p00 (* a0 b0))
+         (p01 (* a0 b1))
+         (p10 (* a1 b0))
+         (p11 (* a1 b1))
+         (mid (+ (ash p00 -32) (ldb (byte 32 0) p01) (ldb (byte 32 0) p10))))
+    (wrap 64 (+ p11 (ash p01 -32) (ash p10 -32) (ash mid -32)))))
+
+(defun la-mulh64-s (a b)
+  (declare (type (unsigned-byte 64) a b))
+  (let ((hi (la-mulh64-u a b)))
+    (when (/= (bit-at a 63) 0) (setf hi (wrap 64 (- hi b))))
+    (when (/= (bit-at b 63) 0) (setf hi (wrap 64 (- hi a))))
+    hi))
+
+;;; ---- Floating-point FCSR helpers ([LAREF] 3.1.2) --------------------------
+
+(defconstant +la-f32-qnan+ #x7FC00000)
+(defconstant +la-f64-qnan+ #x7FF8000000000000)
+
+(defun la-rm-code (cpu)
+  "Decode FCSR0.RM [9:8] to core rounding code (0=:rne 2=:rtz 3=:rup 4=:rdn)."
+  (declare (type loongarch cpu))
+  (case (bit-field (loongarch-fcsr cpu) 8 2)
+    (0 0)  ; RNE -> :rne
+    (1 2)  ; RZ  -> :rtz
+    (2 3)  ; RP  -> :rup
+    (t 4))) ; RM -> :rdn
+
+(defun la-accrue-fflags (cpu cflags)
+  "Update FCSR0 Cause [28:24] and sticky Flags [20:16] from core float flags
+   (bit0=NV bit1=DZ bit2=OF bit3=UF bit4=NX; LoongArch order is V Z O U I)."
+  (declare (type loongarch cpu) (type (unsigned-byte 8) cflags))
+  (let* ((la5 (logior (if (/= (logand cflags 1) 0) #x10 0)
+                      (if (/= (logand cflags 2) 0) #x08 0)
+                      (if (/= (logand cflags 4) 0) #x04 0)
+                      (if (/= (logand cflags 8) 0) #x02 0)
+                      (if (/= (logand cflags 16) 0) #x01 0)))
+         (cur (logand (loongarch-fcsr cpu) (lognot #x1F000000))))
+    (setf (loongarch-fcsr cpu)
+          (logior cur (ash la5 24) (ash la5 16)))
+    nil))
+
+(defun la-fcsr-read (cpu idx)
+  "Read FCSR0..FCSR3 ([LAREF] 3.1.2)."
+  (declare (type loongarch cpu) (type (unsigned-byte 8) idx))
+  (let ((f (loongarch-fcsr cpu)))
+    (case (logand idx 3)
+      (0 f)
+      (1 (logand f #x0000001F))
+      (2 (logand f #x1F1F0000))
+      (t (logand f #x00000300)))))
+
+(defun la-fcsr-write (cpu idx val)
+  "Write FCSR0..FCSR3 ([LAREF] 3.1.2)."
+  (declare (type loongarch cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) val))
+  (let ((f (loongarch-fcsr cpu)))
+    (setf (loongarch-fcsr cpu)
+          (case (logand idx 3)
+            (0 (logand val #x1F1F031F))
+            (1 (logior (logand f (lognot #x0000001F)) (logand val #x0000001F)))
+            (2 (logior (logand f (lognot #x1F1F0000)) (logand val #x1F1F0000)))
+            (t (logior (logand f (lognot #x00000300)) (logand val #x00000300))))))
+  nil)
+
+;;; ---- CSR accessors ([LAREF] Vol. 1 ch. 7) ---------------------------------
+
+(defconstant +csr-era+ #x0006)
+(defconstant +csr-tid+ #x0040)
+(defconstant +csr-llbctl+ #x0060)
+
+(defun la-csr-read (cpu idx)
+  "Read CSR IDX (14-bit address)."
+  (declare (type loongarch cpu) (type (unsigned-byte 16) idx))
+  (let ((slot (wrap 12 idx)))
+    (if (= idx +csr-llbctl+)
+        (logior (logand (aref (loongarch-csr cpu) slot) (lognot 1))
+                (loongarch-ll-valid cpu))
+        (aref (loongarch-csr cpu) slot))))
+
+(defun la-csr-write (cpu idx val)
+  "Write CSR IDX (14-bit address)."
+  (declare (type loongarch cpu) (type (unsigned-byte 16) idx) (type (unsigned-byte 64) val))
+  (let ((slot (wrap 12 idx)))
+    (when (= idx +csr-llbctl+)
+      (when (/= (logand val 2) 0)       ; WCLLB clears LLbit
+        (setf (loongarch-ll-valid cpu) 0))
+      ;; ROLLB (bit 0) is read-only; WCLLB (bit 1) is write-1-to-clear
+      (setf val (logand val (lognot 3))))
+    (setf (aref (loongarch-csr cpu) slot) val)
+    nil))

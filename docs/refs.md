@@ -74,6 +74,7 @@
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
+  * [Loongson LoongArch (src/isa/loongarch, tools/isagen/loongarch.lisp)](#loongson-loongarch-srcisaloongarch-toolsisagenloongarchlisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5127,6 +5128,20 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[BINUTILS]** (above) gives `include/opcode/sparc.h` and `opcodes/sparc-opc.c`
   (GPL-3.0-or-later): `tools/isagen/sparc.lisp` parses both files to verify and
   generate `src/isa/sparc/gen/opcodes.lisp`.
+
+### Loongson LoongArch (src/isa/loongarch, tools/isagen/loongarch.lisp)
+
+- **[LAREF]** Loongson Technology Corporation Limited. *LoongArch Reference
+  Manual, Volume 1: Basic Architecture*, Version 1.10, 2023. Architected state
+  (32 GPRs with `r0` hardwired zero, 32 64-bit FPRs, 8 `fcc` condition flags,
+  `FCSR0..3`, CSR and IOCSR spaces, `LLBCTL` reservation state, stable counter),
+  LA32 and LA64 integer arithmetic, shifts/rotates, bit-string/reverse/bytepick,
+  CRC32/CRC32C, bounds-checked memory, LL/SC, LAM/LAM_BH/LAMCAS atomics, and
+  IEEE 754 single/double floating-point semantics (`src/isa/loongarch`).
+- **[QEMU]** (above) gives `target/loongarch/insns.decode` and
+  `target/loongarch/tcg/insn_trans/*.c.inc` (GPL-2.0-or-later):
+  `tools/isagen/loongarch.lisp` generates `src/isa/loongarch/gen/opcodes.lisp`
+  (1,723 encodings: 357 scalar + 1,366 LSX/LASX vector) from them.
 
 ### Host: window systems (docs/window.md)
 

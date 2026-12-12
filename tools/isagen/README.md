@@ -28,6 +28,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `dx12.lisp` | DirectX-Headers to `src/isa/dx12/gen/` (`part`: enums, types, structs, cmds, formats, limits) |
 | `hexagon.lisp` | QEMU's `target/hexagon` to `src/isa/hexagon/gen/` (`part`: insns, hvx, tables), with a C preprocessor |
 | `hppa.lisp` | QEMU's `target/hppa/insns.decode` to `src/isa/hppa/gen/opcodes.lisp` |
+| `loongarch.lisp` | QEMU's `target/loongarch/insns.decode` and `tcg/insn_trans` to `src/isa/loongarch/gen/opcodes.lisp` |
 | `microblaze.lisp` | QEMU's `target/microblaze/insns.decode` to `src/isa/microblaze/gen/opcodes.lisp` |
 | `rx.lisp` | QEMU's `target/rx/insns.decode` to `src/isa/rx/gen/opcodes.lisp` |
 | `tricore.lisp` | QEMU's `target/tricore` (`tricore-opcodes.h`, `csfr.h.inc`) to `src/isa/tricore/gen/` (`part`: opcodes, csfr) |

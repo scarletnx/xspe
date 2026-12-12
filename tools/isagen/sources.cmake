@@ -106,6 +106,9 @@ xspe_isagen(microblaze SOURCE microblaze.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/
 # PA-RISC (HPPA): QEMU's target/hppa/insns.decode (cmake/deps.cmake)
 xspe_isagen(hppa SOURCE hppa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/hppa/gen/opcodes.lisp
     SETTINGS in=${XSPE_QEMU_HPPA_DIR}/insns.decode "version=commit ${xspe_qemu_version}")
+# LoongArch: QEMU's target/loongarch/insns.decode and tcg/insn_trans (cmake/deps.cmake)
+xspe_isagen(loongarch SOURCE loongarch.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/loongarch/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_QEMU_LOONGARCH_DIR} "version=commit ${xspe_qemu_version}")
 # Renesas RX: QEMU's target/rx/insns.decode (cmake/deps.cmake)
 xspe_isagen(rx SOURCE rx.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rx/gen/opcodes.lisp
     SETTINGS in=${XSPE_QEMU_RX_DIR}/insns.decode "version=commit ${xspe_qemu_version}")

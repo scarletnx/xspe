@@ -226,13 +226,15 @@ if(XSPE_REGEN)
     set(XSPE_RISCV_OPCODES_DIR "${riscv-opcodes_SOURCE_DIR}" CACHE INTERNAL "riscv-opcodes")
     message(STATUS "riscv-opcodes: ${XSPE_RISCV_OPCODES_DIR}")
 
-    # the Hexagon, HPPA, MicroBlaze and RX tables (src/isa/hexagon/gen, src/isa/hppa/gen, src/isa/microblaze/gen, src/isa/rx/gen):
-    # QEMU's target/hexagon, target/hppa, target/microblaze and target/rx (GPL-2.0-or-later / LGPL-2.1-or-later).
+    # the Hexagon, HPPA, LoongArch, MicroBlaze, RX and TriCore tables (src/isa/hexagon/gen, src/isa/hppa/gen,
+    # src/isa/loongarch/gen, src/isa/microblaze/gen, src/isa/rx/gen, src/isa/tricore/gen):
+    # QEMU's target/* (GPL-2.0-or-later / LGPL-2.1-or-later).
     # XSPE_QEMU_DIR may name a checkout of the pinned commit instead of the download.
-    set(XSPE_QEMU_DIR "" CACHE PATH "a QEMU checkout at the commit cpmfile.json pins, for tools/isagen/hexagon.lisp, hppa.lisp, microblaze.lisp and rx.lisp")
+    set(XSPE_QEMU_DIR "" CACHE PATH "a QEMU checkout at the commit cpmfile.json pins, for tools/isagen/hexagon.lisp, hppa.lisp, loongarch.lisp, microblaze.lisp, rx.lisp and tricore.lisp")
     if(XSPE_QEMU_DIR)
         set(XSPE_QEMU_HEXAGON_DIR "${XSPE_QEMU_DIR}/target/hexagon" CACHE INTERNAL "QEMU's target/hexagon")
         set(XSPE_QEMU_HPPA_DIR "${XSPE_QEMU_DIR}/target/hppa" CACHE INTERNAL "QEMU's target/hppa")
+        set(XSPE_QEMU_LOONGARCH_DIR "${XSPE_QEMU_DIR}/target/loongarch" CACHE INTERNAL "QEMU's target/loongarch")
         set(XSPE_QEMU_MICROBLAZE_DECODE "${XSPE_QEMU_DIR}/target/microblaze/insns.decode" CACHE INTERNAL "QEMU's target/microblaze/insns.decode")
         set(XSPE_QEMU_RX_DIR "${XSPE_QEMU_DIR}/target/rx" CACHE INTERNAL "QEMU's target/rx")
         set(XSPE_QEMU_TRICORE_DIR "${XSPE_QEMU_DIR}/target/tricore" CACHE INTERNAL "QEMU's target/tricore")
@@ -240,12 +242,14 @@ if(XSPE_REGEN)
         AddJsonPackage(NAME qemu DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
         set(XSPE_QEMU_HEXAGON_DIR "${qemu_SOURCE_DIR}/target/hexagon" CACHE INTERNAL "QEMU's target/hexagon")
         set(XSPE_QEMU_HPPA_DIR "${qemu_SOURCE_DIR}/target/hppa" CACHE INTERNAL "QEMU's target/hppa")
+        set(XSPE_QEMU_LOONGARCH_DIR "${qemu_SOURCE_DIR}/target/loongarch" CACHE INTERNAL "QEMU's target/loongarch")
         set(XSPE_QEMU_MICROBLAZE_DECODE "${qemu_SOURCE_DIR}/target/microblaze/insns.decode" CACHE INTERNAL "QEMU's target/microblaze/insns.decode")
         set(XSPE_QEMU_RX_DIR "${qemu_SOURCE_DIR}/target/rx" CACHE INTERNAL "QEMU's target/rx")
         set(XSPE_QEMU_TRICORE_DIR "${qemu_SOURCE_DIR}/target/tricore" CACHE INTERNAL "QEMU's target/tricore")
     endif()
     message(STATUS "QEMU's target/hexagon: ${XSPE_QEMU_HEXAGON_DIR}")
     message(STATUS "QEMU's target/hppa: ${XSPE_QEMU_HPPA_DIR}")
+    message(STATUS "QEMU's target/loongarch: ${XSPE_QEMU_LOONGARCH_DIR}")
     message(STATUS "QEMU's target/rx: ${XSPE_QEMU_RX_DIR}")
 
     # the GBSM83's opcode table (src/isa/gbsm83/gen, tools/isagen/gbsm83.lisp): gbdev's gb-opcodes, CC0, read for facts only
