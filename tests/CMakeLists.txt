@@ -605,6 +605,7 @@ foreach(area
         sys/wiiu
         sys/a2600
         sys/st
+        sys/jaguar
         sys/c64
         sys/amiga
         sys/mac

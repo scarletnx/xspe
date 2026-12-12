@@ -23,6 +23,7 @@
   * [PlayStation Vita (src/sys/vita)](#playstation-vita-srcsysvita)
   * [The PS Vita's GPU shaders (src/isa/usse, src/isel/ussespv*.lisp)](#the-ps-vitas-gpu-shaders-srcisausse-srciselussespvlisp)
   * [Atari 2600 (src/sys/a2600)](#atari-2600-srcsysa2600)
+  * [Atari Jaguar (src/sys/jaguar)](#atari-jaguar-srcsysjaguar)
   * [AArch32 (src/isa/a32: the Switch's Cortex-A57, the PS Vita's Cortex-A9, the DS's ARM7TDMI and ARM946E-S, the 3DS's ARM11 MPCore)](#aarch32-srcisaa32-the-switchs-cortex-a57-the-ps-vitas-cortex-a9-the-dss-arm7tdmi-and-arm946e-s-the-3dss-arm11-mpcore)
   * [Nintendo DS (src/sys/nds)](#nintendo-ds-srcsysnds)
   * [Nintendo Game Boy Advance (src/sys/gba)](#nintendo-game-boy-advance-srcsysgba)
@@ -2313,6 +2314,25 @@ they belong to.
   https://atariage.com/2600/programming/bankswitch_sizes.txt. The cartridge
   sizes: 2 KiB and 4 KiB boards by their image's size, the window at $1000
   and a 2 KiB board's A11 left unconnected.
+
+### Atari Jaguar (src/sys/jaguar)
+
+- **[JAG-SRM]** Atari Corporation. *Jaguar Software Reference Manual*, Version 2.4
+  (`jag_v8.pdf`, 26 February 1995): 24-bit MC68000 memory map (2 MiB DRAM
+  `$000000`–`$1FFFFF`, 6 MiB Cartridge ROM `$800000`–`$DFFFFF`, 128 KiB Boot ROM
+  `$E00000`–`$E1FFFF` mirrored at `$000000` when `MEMCON1.ROMHI=0`, Tom
+  `$F00000`–`$F0FFFF`, Jerry `$F10000`–`$F1FFFF`), Tom registers (`MEMCON1/2`,
+  word-swapped `OLP` `$F00020`, `VMODE` CRY16/RGB16 R5-B5-G6/VARMOD, `BG`,
+  `BORD1/2`, `HC`/`VC`, `VI`, `PIT0/1`, `INT1`/`INT2` user vector `$40` on IPL 2,
+  256-entry CLUT `$F00400`), Object Processor 64-bit phrase descriptors (Bitmap
+  Type 0/1, GPU Type 2, Branch Type 3, Stop Type 4, hardware `DATA`/`HEIGHT`
+  updates), Blitter (`A1`/`A2`/`B_CMD`/`B_COUNT`/`B_PATD` `$F02200`), GPU SRAM
+  (`$F03000`) and `G_CTRL` (`$F02114`), and Jerry (`JPIT1/2`, `J_INT`,
+  `JOYSTICK`/`JOYBUTS`, DSP SRAM `$F1B000`, `D_CTRL` `$F1A114`) (`src/sys/jaguar`).
+- **[VJJAG]** Virtual Jaguar (`src/{tom,jerry,blitter,objectp,dac}.cpp`, GPL-3.0):
+  cross-check for Tom `OLP` 68000 word swap, CRY16 chromaticity/luminance
+  conversion, `INT1` write-to-clear latch bits 12..8, and `JOYBUTS` NTSC bit 4
+  (`src/sys/jaguar/tom.lisp`, `src/sys/jaguar/jerry.lisp`).
 
 ### AArch32 (src/isa/a32: the Switch's Cortex-A57, the PS Vita's Cortex-A9, the DS's ARM7TDMI and ARM946E-S, the 3DS's ARM11 MPCore)
 
