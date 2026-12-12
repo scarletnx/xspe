@@ -1,0 +1,9 @@
+CK610: 110 encodings, 110 decoded, 0 shadowed
+CK801: 102 encodings, 102 decoded, 0 shadowed
+CK802: 165 encodings, 165 decoded, 0 shadowed
+CK803: 224 encodings, 224 decoded, 0 shadowed
+CK807: 232 encodings, 232 decoded, 0 shadowed
+CK810: 323 encodings, 323 decoded, 0 shadowed
+CK860: 492 encodings, 492 decoded, 0 shadowed
+csky_enc: 17 passed, 0 failed
+[exit 0]

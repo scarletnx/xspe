@@ -70,6 +70,7 @@
   * [Zilog eZ80 (src/isa/ez80, tools/isagen/ez80.lisp)](#zilog-ez80-srcisaez80-toolsisagenez80lisp)
   * [Analog Devices Blackfin (src/isa/bfin, tools/isagen/bfin.lisp)](#analog-devices-blackfin-srcisabfin-toolsisagenbfinlisp)
   * [Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)](#mitsubishirenesas-m32r-srcisam32r-toolsisagenm32rlisp)
+  * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5061,6 +5062,19 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `opcodes/m32r-desc.c` and `cpu/m32r.cpu` (GPL-3.0-or-later):
   `tools/isagen/m32r.lisp` generates `src/isa/m32r/gen/opcodes.lisp` from
   `opcodes/m32r-{opc.h,opc.c,desc.c}`.
+
+### C-SKY (src/isa/csky, tools/isagen/csky.lisp)
+
+- **[CSKY-ABI]** C-SKY Microsystems / T-Head. *C-SKY Architecture User Guide
+  (ABIv1 and ABIv2)* and *C-SKY V2 CPU Instruction Set Manual*. Architectural
+  state (ABIv1 16 GPRs with `r0`=SP, `r15`=LR; ABIv2 32 GPRs with `r14`=SP,
+  `r15`=LR; PSR C-bit, VBR/EPSR/EPC exception delivery, FPUv2 16-register and
+  FPUv3 32-register IEEE 754 floating point) (`src/isa/csky`).
+- **[BINUTILS]** (above) gives `include/opcode/csky.h`, `opcodes/csky-opc.h`,
+  `opcodes/csky-dis.c` and `gas/config/tc-csky.c` (GPL-3.0-or-later):
+  `tools/isagen/csky.lisp` generates `src/isa/csky/gen/opcodes.lisp` directly
+  from `include/opcode/csky.h` and `opcodes/csky-opc.h` for `ck610`, `ck801`,
+  `ck802`, `ck803`, `ck807`, `ck810` and `ck860`.
 
 ### Host: window systems (docs/window.md)
 
