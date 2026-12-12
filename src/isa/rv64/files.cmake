@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# RISC-V RV64 (src/isa/rv64/README.md): the encodings of RV64G from
-# riscv-opcodes (gen/, tools/isagen/rv64.lisp), full RV64G semantics (I, M, A, F, D,
-# Zicsr, Zifencei), the guest role (exec, asm) and the host role's encoders
-# (enc) and prices (cost).
+# RISC-V RV32 / RV64 / RV128 (src/isa/rv64/README.md): the encodings from
+# riscv-opcodes (+ QEMU insn32.decode for RV128; gen/, tools/isagen/rv64.lisp),
+# full G semantics (I, M, A, F, D, Zicsr, Zifencei) across XLEN 32/64/128,
+# guest role (exec, asm) and host role's encoders (enc) and prices (cost).
 # XSPE_RV64_MODEL: the RISC-V model the build loads (model/<name>.lisp)
 file(GLOB xspe_rv64_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_rv64_models REPLACE "\\.lisp$" "")
@@ -13,18 +13,29 @@ if(NOT XSPE_RV64_MODEL IN_LIST xspe_rv64_models)
 endif()
 function(xspe_rv64_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
+    if(model MATCHES "^rv32")
+        set(gen_file ${d}/gen/rv32.lisp)
+        set(extra_files)
+    elseif(model MATCHES "^rv128")
+        set(gen_file ${d}/gen/rv128.lisp)
+        set(extra_files ${d}/rv128.lisp)
+    else()
+        set(gen_file ${d}/gen/opcodes.lisp)
+        set(extra_files)
+    endif()
     set(${var}
         ${d}/package.lisp
-        ${d}/state.lisp
         ${d}/model/${model}.lisp
+        ${d}/state.lisp
         ${d}/defrv.lisp
-        ${d}/gen/opcodes.lisp
+        ${gen_file}
         ${d}/rv64i.lisp
         ${d}/rv64m.lisp
         ${d}/rv64a.lisp
         ${d}/rv64f.lisp
         ${d}/rv64d.lisp
         ${d}/rv64zicsr.lisp
+        ${extra_files}
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp

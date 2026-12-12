@@ -1,4 +1,4 @@
-;;;; rv64zicsr.lisp - Zicsr and Zifencei semantics (7 instructions).
+;;;; rv64zicsr.lisp - Zicsr and Zifencei semantics (7 instructions, XLEN 32/64/128).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; [RVUNPRIV] chapters 3 (Zifencei) and 9 (Zicsr).
@@ -24,7 +24,7 @@
   (let ((mask (reg gpr rs1))
         (old (rv-csr-read cpu csr)))
     (when (/= rs1 0)
-      (rv-csr-write cpu csr (logand old (wrap 64 (lognot mask)))))
+      (rv-csr-write cpu csr (logand old (xwrap (lognot mask)))))
     (set-reg gpr rd old)))
 
 (defrv csrrwi (:asm "csrrwi" rd csr zimm5) (:doc "Atomic Read/Write CSR Immediate")
@@ -41,7 +41,7 @@
 (defrv csrrci (:asm "csrrci" rd csr zimm5) (:doc "Atomic Read and Clear Bits in CSR Immediate")
   (let ((old (rv-csr-read cpu csr)))
     (when (/= zimm5 0)
-      (rv-csr-write cpu csr (logand old (wrap 64 (lognot zimm5)))))
+      (rv-csr-write cpu csr (logand old (xwrap (lognot zimm5)))))
     (set-reg gpr rd old)))
 
 ;;; ---- Zifencei ([RVUNPRIV] 3.1) --------------------------------------------

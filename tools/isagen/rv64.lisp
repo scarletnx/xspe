@@ -1,14 +1,16 @@
-;;;; rv64.lisp - riscv-opcodes as src/isa/rv64/gen/opcodes.lisp (was tools/rvgen)
+;;;; rv64.lisp - riscv-opcodes (+ QEMU insn32.decode for RV128) as src/isa/rv64/gen/*.lisp (was tools/rvgen)
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Settings: dir (a riscv-opcodes checkout), version (its commit), exts (the extension files to read, in order,
-;;;; apart by commas). It reads dir/arg_lut.csv (each operand field: its name, its most and least significant
+;;;; apart by commas). Optional: qemudecode (QEMU's target/riscv/insn32.decode for rv128_i/rv128_m), qemuver.
+;;;; It reads dir/arg_lut.csv (each operand field: its name, its most and least significant
 ;;;; bit) and dir/extensions/<ext> for each ext, and writes one (defrvenc NAME "ENCODING" :ext :EXT) for each
 ;;;; instruction. ENCODING is the instruction word MSB first in the notation of definsn (src/core/isa.lisp): runs
 ;;;; of 0 and 1 for fixed bits, as the source line groups them, and name:width for an operand field.
 ;;;;
 ;;;; An extension file's lines are "name arg... hi..lo=value bit=value ...". It skips "$pseudo_op" lines (aliases
-;;;; of a real instruction), "$import" lines and comments. Each bit of the 32-bit word must be set exactly once.
+;;;; of a real instruction, except rv32_i's canonical 5-bit shamtw slli/srli/srai), "$import" lines and comments.
+;;;; Each bit of the 32-bit word must be set exactly once.
 ;;;; The output depends only on the input, so a rerun gives identical bytes.
 
 (in-package :isagen)
@@ -73,19 +75,104 @@
                                 (decf i)))))))
     (emit "\" :ext :~A)~%" (substitute #\- #\_ (string-downcase ext)))))
 
-(defun rv-extension (args dir ext seen)
-  (let ((path (format nil "~A/extensions/~A" dir ext)) (n 0))
-    (emit "~%;;; ~A~%~%" ext)
-    (dolist (line (file-lines path))
-      (incf n)
-      (let ((p (string-left-trim '(#\Space #\Tab) line)))
-        (unless (or (zerop (length p)) (find (char p 0) "#$"))
-          (rv-insn args ext p (format nil "~A:~D" path n) seen))))))
+(defun rv-qemu-decode-rv128 (path section-marker ext seen)
+  "Parse RV128 instructions from QEMU target/riscv/insn32.decode under SECTION-MARKER."
+  (let ((in-sec nil) (in-shift-sec (string= ext "rv128_i"))
+        (lines (file-lines path)))
+    ;; For rv128_i, also emit the 7-bit shamt slli/srli/srai from QEMU's @sh lines.
+    (when in-shift-sec
+      (dolist (line lines)
+        (let* ((tr (trim line))
+               (toks (split tr (coerce '(#\Space #\Tab) 'string))))
+          (when (and (>= (length toks) 2)
+                     (member (first toks) '("slli" "srli" "srai") :test #'string=)
+                     (member "@sh" toks :test #'string=))
+            (let* ((name (first toks))
+                   (pat (apply #'concatenate 'string
+                               (loop for tk in (rest toks)
+                                     while (not (char= (char tk 0) #\@))
+                                     collect tk))))
+              (unless (= (length pat) 32)
+                (die "insn32.decode: ~A: bad 32-bit pattern ~S" name pat))
+              (when (gethash name seen) (die "insn32.decode: ~A: defined twice" name))
+              (setf (gethash name seen) t)
+              (emit "(defrvenc ~A \"~A shamtq:7 rs1:5 ~A rd:5 ~A ~A\" :ext :~A)~%"
+                    name (subseq pat 0 5) (subseq pat 17 20) (subseq pat 25 30) (subseq pat 30 32)
+                    (substitute #\- #\_ (string-downcase ext))))))))
+    (dolist (line lines)
+      (let ((tr (trim line)))
+        (cond
+          ((search section-marker tr) (setq in-sec t))
+          ((and in-sec (> (length tr) 4) (prefixp "# ***" tr) (not (search "RVI128" tr))
+                (not (search "Catches" tr)) (not (search "Zicbo" tr)))
+           (setq in-sec nil))
+          ((and in-sec (> (length tr) 0) (not (find (char tr 0) "#{}[]")))
+           (let* ((toks (split tr (coerce '(#\Space #\Tab) 'string)))
+                  (name (first toks))
+                  (fmt (car (last toks))))
+             (when (and (not (string= name "illegal"))
+                        (not (prefixp "cbo_" name))
+                        (char= (char fmt 0) #\@))
+               (let ((pat (apply #'concatenate 'string
+                                 (loop for tk in (rest toks)
+                                       while (not (char= (char tk 0) #\@))
+                                       collect tk))))
+                 (unless (= (length pat) 32)
+                   (die "insn32.decode: ~A: bad 32-bit pattern ~S" name pat))
+                 (when (gethash name seen) (die "insn32.decode: ~A: defined twice" name))
+                 (setf (gethash name seen) t)
+                 (let ((enc
+                         (cond
+                           ((string= fmt "@i")
+                            (format nil "imm12:12 rs1:5 ~A rd:5 ~A ~A"
+                                    (subseq pat 17 20) (subseq pat 25 30) (subseq pat 30 32)))
+                           ((string= fmt "@s")
+                            (format nil "imm12hi:7 rs2:5 rs1:5 ~A imm12lo:5 ~A ~A"
+                                    (subseq pat 17 20) (subseq pat 25 30) (subseq pat 30 32)))
+                           ((string= fmt "@sh6")
+                            (format nil "~A shamtd:6 rs1:5 ~A rd:5 ~A ~A"
+                                    (subseq pat 0 6) (subseq pat 17 20) (subseq pat 25 30) (subseq pat 30 32)))
+                           ((string= fmt "@r")
+                            (format nil "~A rs2:5 rs1:5 ~A rd:5 ~A ~A"
+                                    (subseq pat 0 7) (subseq pat 17 20) (subseq pat 25 30) (subseq pat 30 32)))
+                           (t (die "insn32.decode: ~A: unhandled format ~A" name fmt)))))
+                   (emit "(defrvenc ~A ~S :ext :~A)~%"
+                         name enc (substitute #\- #\_ (string-downcase ext)))))))))))))
+
+(defun rv-extension (args dir ext seen &key qemudecode skip-shifts)
+  (emit "~%;;; ~A~%~%" ext)
+  (cond
+    ((string= ext "rv128_i")
+     (rv-qemu-decode-rv128 qemudecode "# *** RV128I Base Instruction Set" ext seen))
+    ((string= ext "rv128_m")
+     (rv-qemu-decode-rv128 qemudecode "# *** RV128M Standard Extension" ext seen))
+    (t
+     (let ((path (format nil "~A/extensions/~A" dir ext)) (n 0))
+       (dolist (line (file-lines path))
+         (incf n)
+         (let ((p (string-left-trim '(#\Space #\Tab) line)))
+           (cond
+             ((and (string= ext "rv32_i") (prefixp "$pseudo_op " p))
+              (let ((toks (split p (coerce '(#\Space #\Tab) 'string))))
+                (when (and (>= (length toks) 4)
+                           (member (third toks) '("slli" "srli" "srai") :test #'string=))
+                  (let ((rest-line (format nil "~{~A~^ ~}" (cddr toks))))
+                    (rv-insn args ext rest-line (format nil "~A:~D" path n) seen)))))
+             ((or (zerop (length p)) (find (char p 0) "#$")))
+             (t
+              (let ((first-tok (first (split p (coerce '(#\Space #\Tab) 'string)))))
+                (unless (and skip-shifts
+                             (member first-tok '("slli" "srli" "srai") :test #'string=))
+                  (rv-insn args ext p (format nil "~A:~D" path n) seen)))))))))))
 
 (defun rv64 ()
   (let* ((dir (need-setting "dir"))
          (version (need-setting "version"))
          (exts (split (need-setting "exts") ","))
+         (qemudecode (setting "qemudecode"))
+         (qemuver (setting "qemuver"))
+         (target (or (setting "target") "rv64-regen"))
+         (has-rv128 (not (null (member "rv128_i" exts :test #'string=))))
          (args (rv-args dir))
          (seen (make-hash-table :test #'equal)))
     (emit-line ";;;; opcodes.lisp - RISC-V instruction encodings (generated, do not edit).")
@@ -94,11 +181,15 @@
     (emit-line ";;;; GENERATED by tools/isagen (rv64.lisp) from riscv-opcodes (github.com/riscv/riscv-opcodes,")
     (emit ";;;; BSD-3-Clause) commit ~A:~%" version)
     (emit ";;;; arg_lut.csv and, in this order, extensions/~{~A~^ ~}.~%" exts)
-    (emit-line ";;;; Do not edit: build with -DXSPE_REGEN=ON and run the target rv64-regen")
+    (when qemudecode
+      (emit ";;;; RV128I/RV128M additions from QEMU ~A target/riscv/insn32.decode [QEMU].~%" (or qemuver "unknown")))
+    (emit ";;;; Do not edit: build with -DXSPE_REGEN=ON and run the target ~A~%" target)
     (emit-line ";;;; (src/isa/rv64/README.md). Pseudo-instructions are left out.")
     (emit-line)
     (emit-line "(in-package :isa.rv64)")
     (dolist (ext exts)
-      (rv-extension args dir ext seen))))
+      (rv-extension args dir ext seen
+                    :qemudecode qemudecode
+                    :skip-shifts (and has-rv128 (string= ext "rv64_i"))))))
 
 (rv64)

@@ -29,6 +29,14 @@ string(JSON xspe_rv_version GET "${xspe_cpm_json}" riscv-opcodes version)
 xspe_isagen(rv64 SOURCE rv64.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rv64/gen/opcodes.lisp
     SETTINGS dir=${XSPE_RISCV_OPCODES_DIR} version=${xspe_rv_version}
         exts=rv_i,rv64_i,rv_m,rv64_m,rv_a,rv64_a,rv_f,rv64_f,rv_d,rv64_d,rv_zicsr,rv_zifencei)
+xspe_isagen(rv32 SOURCE rv64.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rv64/gen/rv32.lisp
+    SETTINGS dir=${XSPE_RISCV_OPCODES_DIR} version=${xspe_rv_version} target=rv32-regen
+        exts=rv_i,rv32_i,rv_m,rv_a,rv_f,rv_d,rv_zicsr,rv_zifencei)
+string(JSON xspe_qemu_rv_ver GET "${xspe_cpm_json}" qemu version)
+xspe_isagen(rv128 SOURCE rv64.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rv64/gen/rv128.lisp
+    SETTINGS dir=${XSPE_RISCV_OPCODES_DIR} version=${xspe_rv_version} target=rv128-regen
+        exts=rv_i,rv64_i,rv128_i,rv_m,rv64_m,rv128_m,rv_a,rv64_a,rv_f,rv64_f,rv_d,rv64_d,rv_zicsr,rv_zifencei
+        qemudecode=${XSPE_QEMU_RISCV_DECODE} "qemuver=commit ${xspe_qemu_rv_ver}")
 
 # the PSP's VFPU: PPSSPP's fitted coefficients (cmake/deps.cmake), its arrays alone
 xspe_isagen(mips_vfpu SOURCE vfpu.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/mips/gen/vfputab.lisp TARGET vfpu-regen

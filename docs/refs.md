@@ -1098,13 +1098,17 @@ they belong to.
   (`unpriv-isa-asciidoc.pdf` of riscv/riscv-isa-manual release `20240411`,
   PDF SHA-256
   `82f88088f1a159062f0dee6b8fc1f43afb9c889d6eea69083c21f1e79f55d83d`),
-  CC-BY-4.0. Chapters 1.4-1.5 (byte order), 2 (RV32I) and 4 (RV64I): the
-  semantics in src/isa/rv64/rv64i.lisp and state.lisp, quoted there.
+  CC-BY-4.0. Chapters 1.4-1.5 (byte order), 2 (RV32I), 4 (RV64I), 5 (RV128I),
+  7 (M), 8 (A), 9 (Zicsr), 11 (F), and 12 (D): the semantics in
+  src/isa/rv64/{rv64i,rv64m,rv64a,rv64f,rv64d,rv64zicsr,rv128}.lisp and
+  state.lisp, quoted there.
 - **[RVOPC]** riscv/riscv-opcodes, https://github.com/riscv/riscv-opcodes,
   commit `0d854ad60bdd23ddbd13986563005a7187313e78`, BSD-3-Clause:
-  `arg_lut.csv` and `extensions/{rv_i,rv64_i,rv_m,rv64_m,rv_a,rv64_a,rv_f,
-  rv64_f,rv_d,rv64_d,rv_zicsr,rv_zifencei}`. Every encoding in
-  src/isa/rv64/gen/opcodes.lisp (tools/isagen/rv64.lisp; cpmfile `riscv-opcodes`).
+  `arg_lut.csv` and `extensions/{rv_i,rv32_i,rv64_i,rv_m,rv64_m,rv_a,rv64_a,
+  rv_f,rv64_f,rv_d,rv64_d,rv_zicsr,rv_zifencei}`. Encodings in
+  src/isa/rv64/gen/{opcodes,rv32,rv128}.lisp (tools/isagen/rv64.lisp;
+  cpmfile `riscv-opcodes`). RV128I and RV128M additions in
+  src/isa/rv64/gen/rv128.lisp come from [QEMU]'s `target/riscv/insn32.decode`.
 
 ### MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex)
 

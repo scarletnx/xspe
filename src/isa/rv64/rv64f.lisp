@@ -14,10 +14,10 @@
 ;;; ---- loads and stores ([RVUNPRIV] 11.5) -----------------------------------
 
 (defrv flw (:asm "flw" fd (simm imm12) rs1) (:doc "Floating-Point Load Word")
-  (set-reg fpr fd (rv-box-f32 (mem 32 (+ (reg gpr rs1) (i-imm))))))
+  (set-reg fpr fd (rv-box-f32 (mem 32 (xaddr (+ (reg gpr rs1) (i-imm)))))))
 
 (defrv fsw (:asm "fsw" fs2 (s-off imm12hi imm12lo) rs1) (:doc "Floating-Point Store Word")
-  (set-mem 32 (+ (reg gpr rs1) (s-imm)) (wrap 32 (reg fpr fs2))))
+  (set-mem 32 (xaddr (+ (reg gpr rs1) (s-imm))) (wrap 32 (reg fpr fs2))))
 
 ;;; ---- fused multiply-add ([RVUNPRIV] 11.6) ---------------------------------
 
@@ -168,7 +168,7 @@
 ;;; ---- moves between integer and FP registers ([RVUNPRIV] 11.7) -------------
 
 (defrv fmv.x.w (:asm "fmv.x.w" rd fs1) (:doc "Move Single Bits to Integer Register")
-  (set-reg gpr rd (wrap 64 (sext 32 (wrap 32 (reg fpr fs1))))))
+  (set-reg gpr rd (xsign32 (wrap 32 (reg fpr fs1)))))
 
 (defrv fmv.w.x (:asm "fmv.w.x" fd rs1) (:doc "Move Integer Bits to Single Register")
   (set-reg fpr fd (rv-box-f32 (wrap 32 (reg gpr rs1)))))
@@ -182,16 +182,16 @@
           (progn (rv-accrue-fflags cpu 1)
                  (set-reg gpr rd #x000000007FFFFFFF))
           (progn (rv-accrue-fflags cpu (fflags fcvt-to-int :f32 r a -2147483648 2147483647))
-                 (set-reg gpr rd (wrap 64 (sext 32 (fcvt-to-int :f32 r a -2147483648 2147483647)))))))))
+                 (set-reg gpr rd (xsign32 (fcvt-to-int :f32 r a -2147483648 2147483647))))))))
 
 (defrv fcvt.wu.s (:asm "fcvt.wu.s" rd fs1 rm) (:doc "Convert Single to Unsigned Word")
   (rv-with-rm (r rm)
     (let ((a (rv-unbox-f32 (reg fpr fs1))))
       (if (fnan-p :f32 a)
           (progn (rv-accrue-fflags cpu 1)
-                 (set-reg gpr rd #xFFFFFFFFFFFFFFFF))
+                 (set-reg gpr rd (xallones)))
           (progn (rv-accrue-fflags cpu (fflags fcvt-to-int :f32 r a 0 4294967295))
-                 (set-reg gpr rd (wrap 64 (sext 32 (fcvt-to-int :f32 r a 0 4294967295)))))))))
+                 (set-reg gpr rd (xsign32 (fcvt-to-int :f32 r a 0 4294967295))))))))
 
 (defrv fcvt.l.s (:asm "fcvt.l.s" rd fs1 rm) (:doc "Convert Single to Signed Doubleword")
   (rv-with-rm (r rm)
@@ -200,16 +200,16 @@
           (progn (rv-accrue-fflags cpu 1)
                  (set-reg gpr rd #x7FFFFFFFFFFFFFFF))
           (progn (rv-accrue-fflags cpu (fflags fcvt-to-int :f32 r a -9223372036854775808 9223372036854775807))
-                 (set-reg gpr rd (wrap 64 (fcvt-to-int :f32 r a -9223372036854775808 9223372036854775807))))))))
+                 (set-reg gpr rd (xsign64 (fcvt-to-int :f32 r a -9223372036854775808 9223372036854775807))))))))
 
 (defrv fcvt.lu.s (:asm "fcvt.lu.s" rd fs1 rm) (:doc "Convert Single to Unsigned Doubleword")
   (rv-with-rm (r rm)
     (let ((a (rv-unbox-f32 (reg fpr fs1))))
       (if (fnan-p :f32 a)
           (progn (rv-accrue-fflags cpu 1)
-                 (set-reg gpr rd #xFFFFFFFFFFFFFFFF))
+                 (set-reg gpr rd (xallones)))
           (progn (rv-accrue-fflags cpu (fflags fcvt-to-int :f32 r a 0 18446744073709551615))
-                 (set-reg gpr rd (wrap 64 (fcvt-to-int :f32 r a 0 18446744073709551615))))))))
+                 (set-reg gpr rd (xsign64 (fcvt-to-int :f32 r a 0 18446744073709551615))))))))
 
 (defrv fcvt.s.w (:asm "fcvt.s.w" fd rs1 rm) (:doc "Convert Signed Word to Single")
   (rv-with-rm (r rm)
@@ -225,12 +225,12 @@
 
 (defrv fcvt.s.l (:asm "fcvt.s.l" fd rs1 rm) (:doc "Convert Signed Doubleword to Single")
   (rv-with-rm (r rm)
-    (let ((v (sext 64 (reg gpr rs1))))
+    (let ((v (sext 64 (wrap 64 (reg gpr rs1)))))
       (rv-accrue-fflags cpu (fflags int-to-f :f32 r v))
       (set-reg fpr fd (rv-box-f32 (int-to-f :f32 r v))))))
 
 (defrv fcvt.s.lu (:asm "fcvt.s.lu" fd rs1 rm) (:doc "Convert Unsigned Doubleword to Single")
   (rv-with-rm (r rm)
-    (let ((v (reg gpr rs1)))
+    (let ((v (wrap 64 (reg gpr rs1))))
       (rv-accrue-fflags cpu (fflags int-to-f :f32 r v))
       (set-reg fpr fd (rv-box-f32 (int-to-f :f32 r v))))))
