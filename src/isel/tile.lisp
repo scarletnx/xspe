@@ -1445,6 +1445,8 @@
          (when (and (eq (car expr) 'dpb) (consp (third expr)) (eq (car (third expr)) 'byte)
                     (eql (third (third expr)) 0) (eql (fourth expr) 0) (integerp (second (third expr))))
            (push (simp `(wrap ,(second (third expr)) ,(second expr))) out))
+         ;; a 128-bit value rotated or shifted by N < 64 bits as one map of 64-bit lanes
+         (dolist (r (funnel-shift-alternatives expr)) (push r out))
          (nreverse out)))
       ((and (eq kind :k64) (consp expr))
        (flet ((w16 (x)
@@ -1721,6 +1723,11 @@
          ;; a binary64 pattern in a register: the float exact cases (fexact.lisp: the sign is bit
          ;; 63, a zero has no other bit set ...), and a choice on a float test as on its bits
          (dolist (r (fexact-alternatives expr)) (push r out))
+         (when (fboundp 'fp-scalar-alternatives)
+           (dolist (r (fp-scalar-alternatives expr)) (push r out)))
+         (dolist (r (scalar-fp-cmp-alternatives expr)) (push r out))
+         (dolist (r (saturating-cvt-alternatives expr)) (push r out))
+         (dolist (r (narrow-division-alternatives expr)) (push r out))
          (when (and (eq (car expr) 'if) (= (length expr) 4))
            (let ((spelled (fexact-spell-test (second expr))))
              (when spelled (push `(if ,spelled ,(third expr) ,(fourth expr)) out))))
@@ -1732,6 +1739,194 @@
          (dolist (r (choice-common-alternatives expr)) (push r out))
          (nreverse out)))
       (t nil)))
+
+  (defun funnel-shift-alternatives (expr)
+    "a 128-bit value X rotated or shifted by N bits, N known below 64, as one map of 64-bit lanes:
+     each lane is X's lane and the 64 bits below it shifted together, those bits a lane of X rotated
+     by 64 (a rotate), moved up a lane (a left shift) or down one (a right shift)"
+    (flet ((small (n) (multiple-value-bind (lo hi) (const-range n) (and lo (>= lo 0) (<= hi 63))))
+           (wide (x) (let ((u (uwidth x))) (and u (<= u 128)))))
+      (cond ((and (eq (car expr) 'rotl) (eql (second expr) 128) (small (fourth expr)))
+             (let ((x (third expr)) (n (fourth expr)))
+               (list `(vmap 64 (lambda (a b) (logior (wrap 64 (ash a ,n)) (ash b (- (- 64 ,n)))))
+                            ,x (rotl 128 ,x 64)))))
+            ((and (eq (car expr) 'wrap) (eql (second expr) 128) (consp (third expr))
+                  (eq (car (third expr)) 'ash) (wide (second (third expr))) (small (third (third expr))))
+             (let ((x (second (third expr))) (n (third (third expr))))
+               (list `(vmap 64 (lambda (a b) (logior (wrap 64 (ash a ,n)) (ash b (- (- 64 ,n)))))
+                            ,x (wrap 128 (ash ,x 64))))))
+            ((and (eq (car expr) 'ash) (wide (second expr)) (consp (third expr)) (eq (car (third expr)) '-)
+                  (= (length (third expr)) 2) (small (second (third expr))))
+             (let ((x (second expr)) (k (second (third expr))))
+               (list `(vmap 64 (lambda (a b) (logior (ash a (- ,k)) (wrap 64 (ash b (- 64 ,k)))))
+                            ,x (ash ,x -64))))))))
+
+  (defun narrow-division-alternatives (expr)
+    "a signed quotient or remainder of W-bit values, W < 64 ((truncate (sext W A) (sext W B)),
+     (rem ...), or its low 64 bits), as the same of their 64-bit registers sign-extended: a 64-bit
+     signed division never overflows on narrow operands"
+    (let ((q (if (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 64)) (third expr) expr)))
+      (when (and (consp q) (member (car q) '(truncate rem)) (= (length q) 3))
+        (flet ((narrow-signed (x) (and (consp x) (eq (car x) 'sext) (integerp (second x)) (< (second x) 64))))
+          (when (and (narrow-signed (second q)) (narrow-signed (third q)))
+            (list `(wrap 64 (,(car q) (sext 64 (wrap 64 ,(second q))) (sext 64 (wrap 64 ,(third q)))))))))))
+
+  ;; ---- tile-driven scalar FP comparison & saturating truncation alternatives ----------------
+
+  (defvar *fp-cmp-tile-cache* nil "(tiles . entries): parsed table-indexed scalar FP compare tiles")
+
+  (defun fp-cmp-tile-info (tl)
+    "when TL is an :i64 tile whose body is a table-indexed IEEE comparison mask
+       (if (= (bit-at TABLE (+ (* PRED 4) (if (= (funord FMT A B) 1) 0 ...))) 1) MASK 0)
+     with an immediate predicate parameter IMM of low K bits and odd MASK, return
+     (FMT TABLE K A-PARAM A-WRAP B-PARAM B-WRAP IMM-PARAM BODY); else nil"
+    (when (eq (getf tl :rkind) :i64)
+      (let ((b (getf tl :body)) (params (getf tl :params)) (okinds (getf tl :okinds)))
+        (when (and (consp b) (eq (car b) 'if) (= (length b) 4)
+                   (integerp (third b)) (logbitp 0 (third b)) (eql (fourth b) 0)
+                   (consp (second b)) (eq (car (second b)) '=) (= (length (second b)) 3)
+                   (eql (third (second b)) 1)
+                   (consp (second (second b))) (eq (car (second (second b))) 'bit-at)
+                   (= (length (second (second b))) 3)
+                   (integerp (second (second (second b)))))
+          (let* ((table (second (second (second b))))
+                 (idx (third (second (second b)))))
+            (when (and (consp idx) (eq (car idx) '+) (= (length idx) 3)
+                       (consp (second idx)) (eq (car (second idx)) '*) (= (length (second idx)) 3)
+                       (eql (third (second idx)) 4))
+              (let* ((pred (second (second idx)))
+                     (ord (third idx))
+                     (imm-info
+                       (cond ((and (consp pred) (eq (car pred) 'bit-field) (= (length pred) 4)
+                                   (eql (third pred) 0) (integerp (fourth pred)) (member (second pred) params))
+                              (cons (second pred) (fourth pred)))
+                             ((and (consp pred) (eq (car pred) 'wrap) (= (length pred) 3)
+                                   (integerp (second pred)) (member (third pred) params))
+                              (cons (third pred) (second pred)))
+                             ((and (consp pred) (eq (car pred) 'logand) (= (length pred) 3)
+                                   (integerp (third pred)) (member (second pred) params)
+                                   (= (logand (third pred) (1+ (third pred))) 0))
+                              (cons (second pred) (integer-length (third pred))))
+                             ((member pred params)
+                              (let ((k (nth (position pred params) okinds)))
+                                (when (and (consp k) (eq (car k) :imm) (integerp (second k)))
+                                  (cons pred (second k))))))))
+                (when (and imm-info
+                           (consp ord) (eq (car ord) 'if) (= (length ord) 4) (eql (third ord) 0)
+                           (consp (second ord)) (eq (car (second ord)) '=) (eql (third (second ord)) 1)
+                           (consp (second (second ord))) (eq (car (second (second ord))) 'funord)
+                           (= (length (second (second ord))) 4))
+                  (destructuring-bind (fmt a b-arg) (cdr (second (second ord)))
+                    (flet ((unwrap (v)
+                             (cond ((member v params) (cons v nil))
+                                   ((and (consp v) (eq (car v) 'wrap) (integerp (second v)) (member (third v) params))
+                                    (cons (third v) (second v)))
+                                   (t nil))))
+                      (let ((ua (unwrap a)) (ub (unwrap b-arg)))
+                        (when (and (member fmt '(:f32 :f64)) ua ub)
+                          (list fmt table (cdr imm-info) (car ua) (cdr ua) (car ub) (cdr ub) (car imm-info) b)))))))))))))
+
+  (defun host-fp-cmp-tiles ()
+    "the parsed table-indexed scalar FP comparison tiles of *TILE-SOURCE*, memoized per tile list"
+    (let ((tiles (funcall *tile-source*)))
+      (unless (eq (car *fp-cmp-tile-cache*) tiles)
+        (setq *fp-cmp-tile-cache* (cons tiles (loop for tl in tiles for info = (fp-cmp-tile-info tl) when info collect info))))
+      (cdr *fp-cmp-tile-cache*)))
+
+  (defun scalar-fp-cmp-alternatives (expr)
+    "a guest's float comparison as a 0/1 value ((flt FMT X Y), (fle ...), (feq ...), or (- 1 (feq ...))),
+     as the low bit of each matching host table-indexed comparison tile's mask with the predicate whose
+     truth nibble matches the guest's"
+    (let* ((neq (and (eq (car expr) '-) (= (length expr) 3) (eql (second expr) 1)
+                     (consp (third expr)) (eq (car (third expr)) 'feq)))
+           (c (if neq (third expr) expr)))
+      (when (and (consp c) (member (car c) '(flt fle feq)) (= (length c) 4) (member (second c) '(:f32 :f64)))
+        (destructuring-bind (op fmt x y) c
+          (let ((nibble (if neq #b1011 (ecase op (flt #b0010) (fle #b0110) (feq #b0100)))))
+            (loop for entry in (host-fp-cmp-tiles)
+                  when (eq (first entry) fmt)
+                    append (destructuring-bind (efmt table bits a aw b bw imm body) entry
+                             (declare (ignore efmt))
+                             (let ((p (loop for k from 0 below (min (ash 1 bits) 32)
+                                            when (= (ldb (byte 4 (* 4 k)) table) nibble) return k)))
+                               (when p
+                                 (flet ((reg (v w)
+                                          (if (and w (consp v) (eq (car v) 'wrap) (eql (second v) w))
+                                              (third v)
+                                              v)))
+                                   (list `(logand ,(sublis (list (cons a (reg x aw)) (cons b (reg y bw)) (cons imm p)) body)
+                                                  1))))))))))))
+
+  (defvar *trunc-cvt-tile-cache* nil "(tiles . entries): parsed sentinel-returning truncating FP->int tiles")
+
+  (defun truncating-cvt-tile-info (tl)
+    "when TL is a 1-operand :i64 tile truncating a FMT float toward zero to a 64-bit integer with a
+     NaN/out-of-range sentinel (2^63 for :signed, 2^64-1 for :unsigned), return
+     (FMT SIGNEDNESS PARAM ARG-WRAP BODY); else nil"
+    (when (and (eq (getf tl :rkind) :i64) (= (length (getf tl :params)) 1))
+      (let ((b (getf tl :body)) (param (first (getf tl :params))))
+        (when (and (consp b) (eq (car b) 'if) (= (length b) 4)
+                   (consp (second b)) (eq (car (second b)) 'fnan-p) (= (length (second b)) 3)
+                   (member (second (second b)) '(:f32 :f64)))
+          (let* ((fmt (second (second b)))
+                 (arg (third (second b)))
+                 (ind (third b))
+                 (arg-wrap (cond ((eq arg param) nil)
+                                 ((and (consp arg) (eq (car arg) 'wrap) (integerp (second arg)) (eq (third arg) param))
+                                  (second arg))
+                                 (t :bad))))
+            (unless (eq arg-wrap :bad)
+              (labels ((find-cvt (x)
+                         (cond ((atom x) nil)
+                               ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)) x)
+                               (t (some #'find-cvt (cdr x))))))
+                (let ((c (find-cvt b)))
+                  (when (and c (eq (second c) fmt) (eq (third c) :rtz) (equal (fourth c) arg))
+                    (let ((signedness
+                            (cond ((and (eql (fifth c) (- -1 (ash 1 63))) (eql (sixth c) (ash 1 63)) (eql ind (ash 1 63)))
+                                   :signed)
+                                  ((and (eql (fifth c) -1) (eql (sixth c) (ash 1 64)) (eql ind (1- (ash 1 64))))
+                                   :unsigned))))
+                      (when signedness
+                        (list fmt signedness param arg-wrap b))))))))))))
+
+  (defun host-truncating-cvt-tiles ()
+    "the parsed truncating float-to-int tiles of *TILE-SOURCE*, memoized per tile list"
+    (let ((tiles (funcall *tile-source*)))
+      (unless (eq (car *trunc-cvt-tile-cache*) tiles)
+        (setq *trunc-cvt-tile-cache* (cons tiles (loop for tl in tiles for info = (truncating-cvt-tile-info tl) when info collect info))))
+      (cdr *trunc-cvt-tile-cache*)))
+
+  (defun saturating-cvt-alternatives (expr)
+    "a FMT value truncated to an integer saturated to the signed or unsigned 64-bit range, 0 for a
+     NaN ((fcvt-to-int FMT :rtz A LO HI), or its 64-bit wrap), as each host truncating conversion
+     tile of that signedness with its indefinite sentinel replaced by 0 on NaN or the bound on A's side"
+    (let ((c (if (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 64)) (third expr) expr)))
+      (when (and (consp c) (eq (car c) 'fcvt-to-int) (= (length c) 6) (member (second c) '(:f64 :f32))
+                 (eq (third c) :rtz))
+        (destructuring-bind (fmt rm a lo hi) (cdr c)
+          (declare (ignore rm))
+          (let* ((w (if (eq fmt :f64) 64 32))
+                 (signedness (cond ((and (eql lo (- (ash 1 63))) (eql hi (1- (ash 1 63)))) :signed)
+                                   ((and (eql lo 0) (eql hi (1- (ash 1 64)))) :unsigned)))
+                 (bits (simp `(wrap ,w ,a)))
+                 (nan `(> (logand ,bits ,(1- (ash 1 (1- w))))
+                          ,(if (= w 64) #x7FF0000000000000 #x7F800000))))
+            (when signedness
+              (loop for entry in (host-truncating-cvt-tiles)
+                    when (and (eq (first entry) fmt) (eq (second entry) signedness))
+                      collect (destructuring-bind (efmt esign param aw body) entry
+                                (declare (ignore efmt esign))
+                                (let* ((reg (simp (if (and aw (consp a) (eq (car a) 'wrap) (eql (second a) aw))
+                                                      (third a) a)))
+                                       (v (sublis (list (cons param reg)) body)))
+                                  (if (eq signedness :signed)
+                                      `(if (= ,v ,(ash 1 63))
+                                           (if ,nan 0 (if (> ,bits ,(1- (ash 1 (1- w)))) ,(ash 1 63) ,(1- (ash 1 63))))
+                                           ,v)
+                                      `(if (= ,v ,(1- (ash 1 64)))
+                                           (if (> ,bits ,(if (= w 64) #x7FF0000000000000 #x7F800000)) 0 ,(1- (ash 1 64)))
+                                           ,v)))))))))))
 
   (defun choice-alternatives (expr)
     "a choice on (and p q), (or p q) or (not p), as IF-FORMS writes them,
