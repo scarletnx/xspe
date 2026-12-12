@@ -347,6 +347,9 @@ src/isa/dx12      Direct3D 12 as an ISA: D3D12/DXGI constants, enums, bitmasks, 
 src/isa/dxbc      DirectX Bytecode (DXBC, Shader Model 5.0 / 5.1): token-stream
                   encodings, core-vocabulary int/float/memory semantics, GPU cost
                   model, SHDR/SHEX decoder, and DXBC container emitter ([DXBCSPEC])
+src/isa/avr       Atmel/Microchip 8-bit AVR RISC (avrxmegau, avr5, avrtiny): encodings
+                  generated from GNU binutils (tools/isagen/avr.lisp), full semantics
+                  including FIPS 46-3 DES and XMEGA atomic RMW ([AVRISAM], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])

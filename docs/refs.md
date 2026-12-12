@@ -58,6 +58,7 @@
   * [SUBLEQ (src/isa/subleq, src/sys/subleq, src/isel/sq.lisp)](#subleq-srcisasubleq-srcsyssubleq-srciselsqlisp)
   * [Qualcomm Hexagon (src/isa/hexagon, tools/isagen/hexagon.lisp)](#qualcomm-hexagon-srcisahexagon-toolsisagenhexagonlisp)
   * [Cadence Tensilica Xtensa (src/isa/xtensa)](#cadence-tensilica-xtensa-srcisaxtensa)
+  * [Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)](#atmelmicrochip-avr-srcisaavr-toolsisagenavrlisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -4852,6 +4853,24 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   (MIT), and the encodings were checked with [LLVMMC-XT]. A generator
   tools/xtgen from these tables is an open question (docs/todo.md,
   "Xtensa").
+
+### Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)
+
+- **[AVRISAM]** Microchip Technology Inc. *AVR Instruction Set Manual*,
+  DS40002198A (formerly Atmel doc0856), 2020. Architected state (32 GPRs,
+  X/Y/Z pointer pairs, SREG I/T/H/S/V/N/Z/C, SP, RAMPD/RAMPX/RAMPY/RAMPZ,
+  EIND), 16-bit and 32-bit instruction encodings, flag formulas (including
+  chained zero on SBC/SBCI/CPC), skip lengths, AVRrc 16-bit LDS/STS, XMEGA
+  atomic RMW (XCH/LAS/LAC/LAT) and DES round operation (`src/isa/avr`).
+- **[BINUTILS]** (above) gives `include/opcode/avr.h`, `opcodes/avr-dis.c`
+  and `gas/config/tc-avr.c` (GPL-3.0-or-later): `tools/isagen/avr.lisp`
+  generates `src/isa/avr/gen/opcodes.lisp` from `include/opcode/avr.h`.
+- **[FIPS46]** National Institute of Standards and Technology (NIST). *Data
+  Encryption Standard (DES)*, Federal Information Processing Standards
+  Publication 46-3 (FIPS PUB 46-3), October 25, 1999. Standard IP, IP^-1, E,
+  P, S1-S8, PC-1, PC-2 tables, key-rotation schedule and reference test
+  vector used by AVR XMEGA's `DES` instruction (`src/isa/avr/des.lisp`,
+  `tests/isa/avr/sem.lisp`).
 
 ### Host: window systems (docs/window.md)
 

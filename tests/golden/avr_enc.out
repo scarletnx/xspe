@@ -1,0 +1,5 @@
+generated 97 non-tiny 93 defined 93
+opcode-space valid 63982 undef 1554
+llvm-check 101/101 OK
+encoders 93/93 OK
+[exit 0]

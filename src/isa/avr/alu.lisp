@@ -1,0 +1,314 @@
+;;;; alu.lisp - AVR arithmetic, logic, shift, rotate, multiply and bit instructions.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; [AVRISAM] chapter 5: every ALU instruction in the core vocabulary.
+;;;; SREG flags: I(7) T(6) H(5) S(4) V(3) N(2) Z(1) C(0).
+
+(in-package :isa.avr)
+
+;;; ---- SREG flag-update helpers ---------------------------------------------
+
+(defmacro avr-set-add-flags (a b cin res)
+  `(let* ((hf (carry-out 4 (bit-field ,a 0 4) (bit-field ,b 0 4) ,cin))
+          (cf (carry-out 8 ,a ,b ,cin))
+          (vf (add-overflow 8 ,a ,b ,cin))
+          (nf (bit-at ,res 7))
+          (zf (b2i (= ,res 0)))
+          (sf (logxor nf vf)))
+     (set-reg-fields sreg h hf s sf v vf n nf z zf c cf)))
+
+(defmacro avr-set-sub-flags (a b res)
+  `(let* ((hf (borrow-out 4 (bit-field ,a 0 4) (bit-field ,b 0 4)))
+          (cf (borrow-out 8 ,a ,b))
+          (vf (sub-overflow 8 ,a ,b))
+          (nf (bit-at ,res 7))
+          (zf (b2i (= ,res 0)))
+          (sf (logxor nf vf)))
+     (set-reg-fields sreg h hf s sf v vf n nf z zf c cf)))
+
+;; SBC/SBCI/CPC: Z is cleared if result /= 0, left unchanged if result = 0 ([AVRISAM] SBC)
+(defmacro avr-set-sbc-flags (a b cin res)
+  `(let* ((hf (borrow-out 4 (bit-field ,a 0 4) (bit-field ,b 0 4) ,cin))
+          (cf (borrow-out 8 ,a ,b ,cin))
+          (vf (sub-overflow 8 ,a ,b ,cin))
+          (nf (bit-at ,res 7))
+          (zf (logand (reg-field sreg z) (b2i (= ,res 0))))
+          (sf (logxor nf vf)))
+     (set-reg-fields sreg h hf s sf v vf n nf z zf c cf)))
+
+(defmacro avr-set-logic-flags (res)
+  `(let* ((nf (bit-at ,res 7))
+          (zf (b2i (= ,res 0))))
+     (set-reg-fields sreg s nf v 0 n nf z zf)))
+
+;;; ---- 8-bit register-register arithmetic and compare -----------------------
+
+(defavr add (:asm "add" rd (rr r1 r0)) (:doc "Add without Carry")
+  (let* ((a (reg gpr rd))
+         (b (reg gpr (avr-rr)))
+         (res (wrap 8 (+ a b))))
+    (set-reg gpr rd res)
+    (avr-set-add-flags a b 0 res)))
+
+(defavr adc (:asm "adc" rd (rr r1 r0)) (:doc "Add with Carry")
+  (let* ((a (reg gpr rd))
+         (b (reg gpr (avr-rr)))
+         (cin (reg-field sreg c))
+         (res (wrap 8 (+ a b cin))))
+    (set-reg gpr rd res)
+    (avr-set-add-flags a b cin res)))
+
+(defavr sub (:asm "sub" rd (rr r1 r0)) (:doc "Subtract without Carry")
+  (let* ((a (reg gpr rd))
+         (b (reg gpr (avr-rr)))
+         (res (wrap 8 (- a b))))
+    (set-reg gpr rd res)
+    (avr-set-sub-flags a b res)))
+
+(defavr sbc (:asm "sbc" rd (rr r1 r0)) (:doc "Subtract with Carry")
+  (let* ((a (reg gpr rd))
+         (b (reg gpr (avr-rr)))
+         (cin (reg-field sreg c))
+         (res (wrap 8 (- a b cin))))
+    (set-reg gpr rd res)
+    (avr-set-sbc-flags a b cin res)))
+
+(defavr cp (:asm "cp" rd (rr r1 r0)) (:doc "Compare")
+  (let* ((a (reg gpr rd))
+         (b (reg gpr (avr-rr)))
+         (res (wrap 8 (- a b))))
+    (avr-set-sub-flags a b res)))
+
+(defavr cpc (:asm "cpc" rd (rr r1 r0)) (:doc "Compare with Carry")
+  (let* ((a (reg gpr rd))
+         (b (reg gpr (avr-rr)))
+         (cin (reg-field sreg c))
+         (res (wrap 8 (- a b cin))))
+    (avr-set-sbc-flags a b cin res)))
+
+;;; ---- 8-bit immediate arithmetic and compare -------------------------------
+
+(defavr subi (:asm "subi" (rhi rd4) (k8 k1 k0)) (:doc "Subtract Immediate")
+  (let* ((d (avr-rd4))
+         (a (reg gpr d))
+         (k (avr-k8))
+         (res (wrap 8 (- a k))))
+    (set-reg gpr d res)
+    (avr-set-sub-flags a k res)))
+
+(defavr sbci (:asm "sbci" (rhi rd4) (k8 k1 k0)) (:doc "Subtract Immediate with Carry")
+  (let* ((d (avr-rd4))
+         (a (reg gpr d))
+         (k (avr-k8))
+         (cin (reg-field sreg c))
+         (res (wrap 8 (- a k cin))))
+    (set-reg gpr d res)
+    (avr-set-sbc-flags a k cin res)))
+
+(defavr cpi (:asm "cpi" (rhi rd4) (k8 k1 k0)) (:doc "Compare with Immediate")
+  (let* ((a (reg gpr (avr-rd4)))
+         (k (avr-k8))
+         (res (wrap 8 (- a k))))
+    (avr-set-sub-flags a k res)))
+
+;;; ---- 16-bit immediate word arithmetic (r24, r26, r28, r30) ----------------
+
+(defavr adiw (:asm "adiw" (rw rw) (k6 k1 k0)) (:doc "Add Immediate to Word")
+  (let* ((d (avr-rw))
+         (a (avr-pair-read cpu d))
+         (k (avr-k6))
+         (res (wrap 16 (+ a k)))
+         (cf (carry-out 16 a k))
+         (vf (add-overflow 16 a k))
+         (nf (bit-at res 15))
+         (zf (b2i (= res 0)))
+         (sf (logxor nf vf)))
+    (avr-pair-write cpu d res)
+    (set-reg-fields sreg s sf v vf n nf z zf c cf)))
+
+(defavr sbiw (:asm "sbiw" (rw rw) (k6 k1 k0)) (:doc "Subtract Immediate from Word")
+  (let* ((d (avr-rw))
+         (a (avr-pair-read cpu d))
+         (k (avr-k6))
+         (res (wrap 16 (- a k)))
+         (cf (borrow-out 16 a k))
+         (vf (sub-overflow 16 a k))
+         (nf (bit-at res 15))
+         (zf (b2i (= res 0)))
+         (sf (logxor nf vf)))
+    (avr-pair-write cpu d res)
+    (set-reg-fields sreg s sf v vf n nf z zf c cf)))
+
+;;; ---- bitwise logic --------------------------------------------------------
+
+(defavr and (:asm "and" rd (rr r1 r0)) (:doc "Logical AND")
+  (let ((res (wrap 8 (logand (reg gpr rd) (reg gpr (avr-rr))))))
+    (set-reg gpr rd res)
+    (avr-set-logic-flags res)))
+
+(defavr andi (:asm "andi" (rhi rd4) (k8 k1 k0)) (:doc "Logical AND with Immediate")
+  (let* ((d (avr-rd4))
+         (res (wrap 8 (logand (reg gpr d) (avr-k8)))))
+    (set-reg gpr d res)
+    (avr-set-logic-flags res)))
+
+(defavr or (:asm "or" rd (rr r1 r0)) (:doc "Logical OR")
+  (let ((res (wrap 8 (logior (reg gpr rd) (reg gpr (avr-rr))))))
+    (set-reg gpr rd res)
+    (avr-set-logic-flags res)))
+
+(defavr ori (:asm "ori" (rhi rd4) (k8 k1 k0)) (:doc "Logical OR with Immediate")
+  (let* ((d (avr-rd4))
+         (res (wrap 8 (logior (reg gpr d) (avr-k8)))))
+    (set-reg gpr d res)
+    (avr-set-logic-flags res)))
+
+(defavr eor (:asm "eor" rd (rr r1 r0)) (:doc "Exclusive OR")
+  (let ((res (wrap 8 (logxor (reg gpr rd) (reg gpr (avr-rr))))))
+    (set-reg gpr rd res)
+    (avr-set-logic-flags res)))
+
+;;; ---- unary arithmetic, shift, rotate and swap -----------------------------
+
+(defavr com (:asm "com" rr) (:doc "One's Complement")
+  (let* ((res (wrap 8 (lognot (reg gpr rr))))
+         (nf (bit-at res 7))
+         (zf (b2i (= res 0))))
+    (set-reg gpr rr res)
+    (set-reg-fields sreg s nf v 0 n nf z zf c 1)))
+
+(defavr neg (:asm "neg" rr) (:doc "Two's Complement")
+  (let* ((a (reg gpr rr))
+         (res (wrap 8 (- 0 a)))
+         (hf (borrow-out 4 0 (bit-field a 0 4)))
+         (cf (borrow-out 8 0 a))
+         (vf (sub-overflow 8 0 a))
+         (nf (bit-at res 7))
+         (zf (b2i (= res 0)))
+         (sf (logxor nf vf)))
+    (set-reg gpr rr res)
+    (set-reg-fields sreg h hf s sf v vf n nf z zf c cf)))
+
+(defavr inc (:asm "inc" rr) (:doc "Increment")
+  (let* ((res (wrap 8 (+ (reg gpr rr) 1)))
+         (vf (b2i (= res #x80)))
+         (nf (bit-at res 7))
+         (zf (b2i (= res 0)))
+         (sf (logxor nf vf)))
+    (set-reg gpr rr res)
+    (set-reg-fields sreg s sf v vf n nf z zf)))
+
+(defavr dec (:asm "dec" rr) (:doc "Decrement")
+  (let* ((a (reg gpr rr))
+         (res (wrap 8 (- a 1)))
+         (vf (b2i (= a #x80)))
+         (nf (bit-at res 7))
+         (zf (b2i (= res 0)))
+         (sf (logxor nf vf)))
+    (set-reg gpr rr res)
+    (set-reg-fields sreg s sf v vf n nf z zf)))
+
+(defavr lsr (:asm "lsr" rr) (:doc "Logical Shift Right")
+  (let* ((a (reg gpr rr))
+         (cf (bit-at a 0))
+         (res (wrap 8 (ash a -1)))
+         (zf (b2i (= res 0))))
+    (set-reg gpr rr res)
+    (set-reg-fields sreg s cf v cf n 0 z zf c cf)))
+
+(defavr ror (:asm "ror" rr) (:doc "Rotate Right through Carry")
+  (let* ((a (reg gpr rr))
+         (old-c (reg-field sreg c))
+         (cf (bit-at a 0))
+         (res (wrap 8 (logior (ash old-c 7) (ash a -1))))
+         (nf (bit-at res 7))
+         (vf (logxor nf cf))
+         (sf (logxor nf vf))
+         (zf (b2i (= res 0))))
+    (set-reg gpr rr res)
+    (set-reg-fields sreg s sf v vf n nf z zf c cf)))
+
+(defavr asr (:asm "asr" rr) (:doc "Arithmetic Shift Right")
+  (let* ((a (reg gpr rr))
+         (cf (bit-at a 0))
+         (res (wrap 8 (logior (logand a #x80) (ash a -1))))
+         (nf (bit-at res 7))
+         (vf (logxor nf cf))
+         (sf (logxor nf vf))
+         (zf (b2i (= res 0))))
+    (set-reg gpr rr res)
+    (set-reg-fields sreg s sf v vf n nf z zf c cf)))
+
+(defavr swap (:asm "swap" rr) (:doc "Swap Nibbles")
+  (let ((a (reg gpr rr)))
+    (set-reg gpr rr (wrap 8 (logior (ash (bit-field a 0 4) 4) (bit-field a 4 4))))))
+
+;;; ---- 8x8 -> 16-bit multiply and fractional multiply (result in r1:r0) -----
+
+(defavr mul (:asm "mul" rd (rr r1 r0)) (:doc "Multiply Unsigned")
+  (let* ((p (wrap 16 (* (reg gpr rd) (reg gpr (avr-rr)))))
+         (cf (bit-at p 15))
+         (zf (b2i (= p 0))))
+    (avr-pair-write cpu 0 p)
+    (set-reg-fields sreg z zf c cf)))
+
+(defavr muls (:asm "muls" (rhi rd4) (rhi rr4)) (:doc "Multiply Signed")
+  (let* ((p (wrap 16 (* (sext 8 (reg gpr (avr-rd4))) (sext 8 (reg gpr (avr-rr4))))))
+         (cf (bit-at p 15))
+         (zf (b2i (= p 0))))
+    (avr-pair-write cpu 0 p)
+    (set-reg-fields sreg z zf c cf)))
+
+(defavr mulsu (:asm "mulsu" (rfm rd3) (rfm rr3)) (:doc "Multiply Signed with Unsigned")
+  (let* ((p (wrap 16 (* (sext 8 (reg gpr (avr-rd3))) (reg gpr (avr-rr3)))))
+         (cf (bit-at p 15))
+         (zf (b2i (= p 0))))
+    (avr-pair-write cpu 0 p)
+    (set-reg-fields sreg z zf c cf)))
+
+(defavr fmul (:asm "fmul" (rfm rd3) (rfm rr3)) (:doc "Fractional Multiply Unsigned")
+  (let* ((raw (wrap 16 (* (reg gpr (avr-rd3)) (reg gpr (avr-rr3)))))
+         (cf (bit-at raw 15))
+         (p (wrap 16 (ash raw 1)))
+         (zf (b2i (= p 0))))
+    (avr-pair-write cpu 0 p)
+    (set-reg-fields sreg z zf c cf)))
+
+(defavr fmuls (:asm "fmuls" (rfm rd3) (rfm rr3)) (:doc "Fractional Multiply Signed")
+  (let* ((raw (wrap 16 (* (sext 8 (reg gpr (avr-rd3))) (sext 8 (reg gpr (avr-rr3))))))
+         (cf (bit-at raw 15))
+         (p (wrap 16 (ash raw 1)))
+         (zf (b2i (= p 0))))
+    (avr-pair-write cpu 0 p)
+    (set-reg-fields sreg z zf c cf)))
+
+(defavr fmulsu (:asm "fmulsu" (rfm rd3) (rfm rr3)) (:doc "Fractional Multiply Signed with Unsigned")
+  (let* ((raw (wrap 16 (* (sext 8 (reg gpr (avr-rd3))) (reg gpr (avr-rr3)))))
+         (cf (bit-at raw 15))
+         (p (wrap 16 (ash raw 1)))
+         (zf (b2i (= p 0))))
+    (avr-pair-write cpu 0 p)
+    (set-reg-fields sreg z zf c cf)))
+
+;;; ---- status register, T-bit and I/O bit manipulation ----------------------
+
+(defavr bclr (:asm "bclr" s) (:doc "Bit Clear in SREG")
+  (set-reg sreg (wrap 8 (logandc2 (reg sreg) (ash 1 s)))))
+
+(defavr bset (:asm "bset" s) (:doc "Bit Set in SREG")
+  (set-reg sreg (wrap 8 (logior (reg sreg) (ash 1 s)))))
+
+(defavr bst (:asm "bst" rd s) (:doc "Bit Store from Bit in Register to T Flag in SREG")
+  (set-reg-field sreg t (bit-at (reg gpr rd) s)))
+
+(defavr bld (:asm "bld" rd s) (:doc "Bit Load from the T Flag in SREG to a Bit in Register")
+  (let* ((v (reg gpr rd))
+         (mask (ash 1 s))
+         (res (if (/= (reg-field sreg t) 0) (logior v mask) (logandc2 v mask))))
+    (set-reg gpr rd (wrap 8 res))))
+
+(defavr cbi (:asm "cbi" p s) (:doc "Clear Bit in I/O Register")
+  (avr-io-write cpu p (wrap 8 (logandc2 (avr-io-read cpu p) (ash 1 s)))))
+
+(defavr sbi (:asm "sbi" p s) (:doc "Set Bit in I/O Register")
+  (avr-io-write cpu p (wrap 8 (logior (avr-io-read cpu p) (ash 1 s)))))
