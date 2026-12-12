@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# IA-32 (src/isa/i386): its models, the emitter's bytes, the generated forms. The tests pin their model
+# IA-32 (src/isa/x86/ia32): its models, the emitter's bytes, the generated forms. The tests pin their model
 # and features (model/<m>.lisp, feat0.lisp or featsse.lisp in place of the build's choice), so their
 # output does not depend on XSPE_I386_MODELS.
 set(i386_t ${CMAKE_CURRENT_LIST_DIR})
-set(i386_src ${PROJECT_SOURCE_DIR}/src/isa/i386)
+set(i386_src ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32)
 # XSPE_I386 with model M and the feature file F
 function(i386_files out m f)
     set(l ${XSPE_I386})
@@ -25,6 +25,8 @@ if(NOT XSPE_I386_SYSTEM)
     xspe_eval_test(i386_model_p3 ${XSPE_CORE} ${files_p3} ${i386_t}/model.lisp)
     # the emitter against LLVM and the decoder against the emitter, every form of the Pentium III's model
     xspe_eval_test(i386_enc ${XSPE_CORE} ${files_p3} ${i386_t}/enc.lisp)
+    # semantics of the misc IA-32 forms (ia32/misc.lisp) and zero :unread forms across the IA-32 table
+    xspe_eval_test(i386_misc ${XSPE_CORE} ${files_p3} ${i386_t}/misc.lisp)
 endif()
 # code of the i486 that names a P6 form: refused
 xspe_eval_test(i386_refuse ${XSPE_CORE} ${files_i486} ${i386_t}/refuse.lisp)
@@ -38,7 +40,7 @@ if(XSPE_REGEN AND TARGET sdmgen)
     add_test(NAME i386_regen
         COMMAND ${CMAKE_COMMAND} -DSDMGEN=$<TARGET_FILE:sdmgen> -DPDFTOTEXT=${XSPE_PDFTOTEXT} -DPDF=${XSPE_SDM_PDF}
             -DSHA=${XSPE_SDM_SHA256} "-DOVERRIDES=${XSPE_SDM_OVERRIDES};${XSPE_SDM32_OVERRIDES}" -DMODE=32
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/i386_regen -DREF=${PROJECT_SOURCE_DIR}/src/isa/i386/gen
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/i386_regen -DREF=${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/gen
             -P ${PROJECT_SOURCE_DIR}/tests/isa/x86/regen.cmake)
 endif()
 

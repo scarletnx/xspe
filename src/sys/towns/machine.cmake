@@ -8,5 +8,5 @@ set(XSPE_MACHINE_NAME "FM Towns Marty")
 set(XSPE_MACHINE_MAKER "Fujitsu")
 set(XSPE_MACHINE_KIND home)
 message(FATAL_ERROR "XSPE_MACHINE=towns (Fujitsu FM Towns Marty) is a skeleton, not buildable yet "
-    "(the ISA is in xspe, this CPU's model is not). First missing: The x86's system level in `src/isa/i386`. "
+    "(the ISA is in xspe, this CPU's model is not). First missing: The x86's system level in `src/isa/x86/ia32`. "
     "See src/sys/towns/README.md.")

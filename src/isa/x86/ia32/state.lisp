@@ -94,7 +94,9 @@
   (sysacc 0 :type u8)
   ;; system-management mode ([SDM3] 34): SMBASE, 1 in SMM (the rest of the state is in the state save map,
   ;; sys.lisp)
-  (smbase #x30000 :type u32) (smm 0 :type u8))
+  (smbase #x30000 :type u32) (smm 0 :type u8)
+  ;; PRNG state for default RDRAND/RDSEED hooks
+  (rng #x9E3779B97F4A7C15 :type u64))
 
 ;; the register files ([SDM] Vol. 1, 3.4.1-3.4.3, 8.1, 10.2.3: EFLAGS's status flags and DF, MXCSR and
 ;; the x87 words at their architectural positions, LSB-0)
@@ -139,10 +141,38 @@
 (defmacro x86-load (w ea) `(mem ,w ,ea))
 (defmacro x86-store (w ea v) `(set-mem ,w ,ea ,v))
 
-;; the time-stamp counter RDTSC reads ([SDM] Vol. 3B, 18.17): the machine's (it defines it again); 0 here
-(declaim (notinline x86-tsc))
+;; the time-stamp counter RDTSC/RDTSCP read ([SDM] Vol. 3B, 18.17), IA32_TSC_AUX (RDTSCP, RDPID),
+;; hardware RNG (RDRAND, RDSEED), RTM active state, XCR0 (XGETBV, XSETBV), and PMC counters (RDPMC):
+;; the machine's (a machine defines them again); deterministic defaults here
+(declaim (notinline x86-tsc x86-tsc-aux x86-rdrand x86-rdseed x86-rtm-active x86-xcr x86-set-xcr x86-pmc))
 (defun x86-tsc (cpu)
   (declare (type i386 cpu) (ignorable cpu))
+  0)
+(defun x86-tsc-aux (cpu)
+  (declare (type i386 cpu) (ignorable cpu))
+  0)
+(defun x86-rdrand (cpu)
+  (declare (type i386 cpu))
+  (let* ((s (wrap 64 (+ (i386-rng cpu) #x9E3779B97F4A7C15)))
+         (z (wrap 64 (* (logxor s (ash s -30)) #xBF58476D1CE4E5B9))))
+    (declare (type u64 s z))
+    (setf (i386-rng cpu) s)
+    (setq z (wrap 64 (* (logxor z (ash z -27)) #x94D049BB133111EB)))
+    (logxor z (ash z -31))))
+(defun x86-rdseed (cpu)
+  (declare (type i386 cpu))
+  (x86-rdrand cpu))
+(defun x86-rtm-active (cpu)
+  (declare (type i386 cpu) (ignorable cpu))
+  0)
+(defun x86-xcr (cpu n)
+  (declare (type i386 cpu) (type u32 n) (ignorable cpu))
+  (if (= n 0) 3 0))
+(defun x86-set-xcr (cpu n v)
+  (declare (type i386 cpu) (type u32 n) (type u64 v) (ignorable cpu n v))
+  nil)
+(defun x86-pmc (cpu idx)
+  (declare (type i386 cpu) (type u32 idx) (ignorable cpu idx))
   0)
 
 ;; the segment registers (ES CS SS DS FS GS: 0..5) as MOV r/m16, Sreg and MOV Sreg, r/m16 see them: a flat

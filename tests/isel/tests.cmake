@@ -133,10 +133,10 @@ xspe_eval_test(isel_rsxgrv ${XSPE_CORE} ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISE
 # node by node against GRV-FOLD, and graphs with regions against grvrun.lisp; its plans proved as a kit's are
 # (cmake/grvx64.lisp), made by the target grvx64_plans
 if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
-    # the build's x86 files without the system level of 64-bit mode (x86-sys, the Q35 PC: src/isa/i386/long.lisp,
+    # the build's x86 files without the system level of 64-bit mode (x86-sys, the Q35 PC: src/isa/x86/ia32/long.lisp,
     # i386's package): the plans and the test run flat code, and sysforms.lisp's X86-SYS of no system level stands
     set(grvx64_x86 ${XSPE_X86_BUILD})
-    list(FILTER grvx64_x86 EXCLUDE REGEX "/i386/long\\.lisp$")
+    list(FILTER grvx64_x86 EXCLUDE REGEX "/ia32/long\\.lisp$")
     set(grvx64_test_plans ${CMAKE_CURRENT_BINARY_DIR}/grvx64pl.lisp)
     set(grvx64_test_plans_in ${XSPE_CORE} ${grvx64_x86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp
@@ -269,9 +269,9 @@ if(NOT XSPE_MIPS_BUS)
     set(xspe_i386_cost_i586 p5)
     set(xspe_i386_cost_i686 p6)
     foreach(m i486 i586 i686)
-        i386_files(f ${m} ${PROJECT_SOURCE_DIR}/tests/isa/i386/feat0.lisp)
-        set(mipsi386_${m} ${XSPE_CORE} ${XSPE_MIPS} ${f} ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/${xspe_i386_cost_${m}}.lisp
-            ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386})
+        i386_files(f ${m} ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
+        set(mipsi386_${m} ${XSPE_CORE} ${XSPE_MIPS} ${f} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/${xspe_i386_cost_${m}}.lisp
+            ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386})
         xspe_eval_test(isel_mipsi386_${m} ${mipsi386_${m}} ${CMAKE_CURRENT_LIST_DIR}/mipssets.lisp
             ${CMAKE_CURRENT_LIST_DIR}/mipsi386.lisp)
     endforeach()
@@ -283,15 +283,15 @@ endif()
 # bits, "high = the sign of low" where proved (mipsi386.lisp); every plan proved. The VR4300 alone, without
 # a machine's bus, in any build
 xspe_mips_files(isel_vr vr4300 OFF)
-i386_files(isel_vr_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/i386/feat0.lisp)
+i386_files(isel_vr_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
 xspe_eval_test(isel_vr4300i386 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_vr} ${isel_vr_i386}
-    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/i486.lisp ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386} ${CMAKE_CURRENT_LIST_DIR}/vr4300i386.lisp)
 # VR4300 -> IA-32 on a Pentium MMX (p5): each 64-bit value covered whole with the MMX class, proved and priced
 # against the halves' plans (what the pair, with no 64-bit write yet, would gain)
-i386_files(isel_vr_mmx i586 ${PROJECT_SOURCE_DIR}/tests/isa/i386/featmmx.lisp)
+i386_files(isel_vr_mmx i586 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/featmmx.lisp)
 xspe_eval_test(isel_vr4300mmx ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_vr} ${isel_vr_mmx}
-    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/p5.lisp ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p5.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386} ${CMAKE_CURRENT_LIST_DIR}/vr4300mmx.lisp)
 # VR4300 -> x86-64 (the tests' znver4 and every feature), an HLE build's: a guest register a host register
 # (mipsx86.lisp); the branches' conditions and the loads from RDRAM a block holds; every plan proved
@@ -331,24 +331,24 @@ xspe_eval_test(isel_rspx86 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrh
 # description alone (allegrex, the flat memory): every covering sampled and proved, then the count of the
 # instructions the pair covers, per instruction set (mipssets.lisp)
 xspe_mips_files(isel_alx allegrex OFF)
-i386_files(isel_alx_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/i386/feat0.lisp)
+i386_files(isel_alx_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
 xspe_eval_test(isel_alxi386 ${XSPE_CORE} ${isel_alx} ${isel_alx_i386}
-    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/p6.lisp ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386} ${CMAKE_CURRENT_LIST_DIR}/mipssets.lisp
     ${CMAKE_CURRENT_LIST_DIR}/alxi386.lisp)
 # The IA-32 host's MMX register class on a Pentium MMX (p5) and a Pentium III (p6): the MMX tiles (search
 # tiles), each kind's storage from the description's views, 64-bit values covered, proved and priced as blocks
-i386_files(isel_mmx_p5 i586 ${PROJECT_SOURCE_DIR}/tests/isa/i386/featmmx.lisp)
-xspe_eval_test(isel_i386mmx_p5 ${XSPE_CORE} ${isel_mmx_p5} ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/p5.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${CMAKE_CURRENT_LIST_DIR}/i386mmx.lisp)
-i386_files(isel_mmx_p6 i686 ${PROJECT_SOURCE_DIR}/tests/isa/i386/featsse.lisp)
-xspe_eval_test(isel_i386mmx_p6 ${XSPE_CORE} ${isel_mmx_p6} ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/p6.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${CMAKE_CURRENT_LIST_DIR}/i386mmx.lisp)
+i386_files(isel_mmx_p5 i586 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/featmmx.lisp)
+xspe_eval_test(isel_i386mmx_p5 ${XSPE_CORE} ${isel_mmx_p5} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p5.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${CMAKE_CURRENT_LIST_DIR}/i386mmx.lisp)
+i386_files(isel_mmx_p6 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/featsse.lisp)
+xspe_eval_test(isel_i386mmx_p6 ${XSPE_CORE} ${isel_mmx_p6} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${CMAKE_CURRENT_LIST_DIR}/i386mmx.lisp)
 # SPU -> IA-32 (i686), the PS3 on MS-DOS: a 128-bit register as four words of 32 bits (spui386.lisp);
 # every word's plan proved
-i386_files(isel_spu_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/i386/feat0.lisp)
-xspe_eval_test(isel_spui386 ${XSPE_CORE} ${XSPE_SPU} ${isel_spu_i386} ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/p6.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_SPUI386}
+i386_files(isel_spu_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
+xspe_eval_test(isel_spui386 ${XSPE_CORE} ${XSPE_SPU} ${isel_spu_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_SPUI386}
     ${CMAKE_CURRENT_LIST_DIR}/spui386.lisp)
 # 680x0 -> 680x0: the 68020 as its own host and as the 68000's, the 68060 as its own
 # (src/isel/m68k.lisp, m68km68k.lisp), every covering against the guest instruction on random inputs
@@ -464,9 +464,9 @@ xspe_cdc60_files(isel_glue_c60 "cdc6600" ON)
 xspe_eval_test(isel_glue ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_RV64} ${isel_glue_c60} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_A64} ${XSPE_ISEL_RV64} ${XSPE_ISEL_C60}
     ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp ${CMAKE_CURRENT_LIST_DIR}/glue.lisp)
-i386_files(isel_glue_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/i386/feat0.lisp)
-xspe_eval_test(isel_glue_i386 ${XSPE_CORE} ${isel_glue_i386} ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/i486.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/i386/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}
+i386_files(isel_glue_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
+xspe_eval_test(isel_glue_i386 ${XSPE_CORE} ${isel_glue_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}
     ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp ${CMAKE_CURRENT_LIST_DIR}/glue386.lisp)
 xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
     ${CMAKE_CURRENT_LIST_DIR}/a64x86.lisp)

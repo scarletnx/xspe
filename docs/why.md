@@ -164,7 +164,7 @@ release of it and holds each machine that has a build of it to its report
 | the AArch32 description (`src/isa/a32`) and the pair `a32x86` | the Vita, the 3DS, the DS's ARM9 and the GBA |
 | the PowerPC description (`src/isa/ppc`) and the pair `ppcx86` | the PS3's PPU (model `cell`) and the GameCube's Gekko (model `gekko`) |
 | the A64 description (`src/isa/a64`) and the pair `a64x86` | the Switch and the Switch 2 |
-| the x86 descriptions (`src/isa/x86`, `src/isa/i386`) | the host of every pair above, and the guest of the PS4, the PS5 and the Xbox |
+| the x86 description (`src/isa/x86`, including `ia32/`) | the host of every pair above, and the guest of the PS4, the PS5, Q35 and the Xbox |
 
 Eleven machines run their CPU recompiled by default (`XSPE_MACHINE_REC` in
 each `machine.cmake`): `ps3`, `ps1`, `psp`, `n64`, `gc`, `gba`, `nds`,

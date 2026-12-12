@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# i386host.cmake: the C of a build whose CPU host is IA-32 (XSPE_HOST=i386, src/isa/i386), included by
+# i386host.cmake: the C of a build whose CPU host is IA-32 (XSPE_HOST=i386, src/isa/x86/ia32), included by
 # cmake/kit.cmake. The binary is 32-bit (-m32), for the host's -march (XSPE_I386_HOST_MARCH when set,
-# i486 on DOS when i386 is also a guest so a q35/xbox guest model does not set the DOS host's -march,
-# else XSPE_I386_MARCH from XSPE_I386_MODELS in src/isa/i386/files.cmake), and its guest memory is one
+# i486 on DOS when IA-32 is also a guest so a q35/xbox guest model does not set the DOS host's -march,
+# else XSPE_I386_MARCH from XSPE_I386_MODELS in src/isa/x86/files.cmake), and its guest memory is one
 # of the layouts of the unix resolute (tools/ctil/resolute/unix/unix.h):
 #
 #   XSPE_HOST_MEM=window   (the default) XSPE_HOST_MEM_WINDOW bytes, 1 GiB by default, reserved where
@@ -18,7 +18,7 @@ set(XSPE_I386_HOST_MARCH "" CACHE STRING
     "C compiler -march for an IA-32 CPU host (empty: i486 on DOS when i386 is also a guest, else XSPE_I386_MARCH from XSPE_I386_MODELS)")
 if(XSPE_I386_HOST_MARCH)
     set(XSPE_I386_HOST_MARCH_IS ${XSPE_I386_HOST_MARCH})
-elseif(XSPE_PLATFORM STREQUAL "dos" AND "i386" IN_LIST XSPE_GUESTS)
+elseif(XSPE_PLATFORM STREQUAL "dos" AND "x86" IN_LIST XSPE_GUESTS AND (XSPE_I386_BUS OR XSPE_I386_SYSTEM))
     set(XSPE_I386_HOST_MARCH_IS i486)
 else()
     set(XSPE_I386_HOST_MARCH_IS ${XSPE_I386_MARCH})

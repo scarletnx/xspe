@@ -655,3 +655,136 @@
 (define-cmpxchg cmpxchg.r/m8.r8 "0F B0 /r" 8)
 (define-cmpxchg cmpxchg.r/m16.r16 "0F B1 /r" 16)
 (define-cmpxchg cmpxchg.r/m32.r32 "0F B1 /r" 32)
+
+;;; ---- protected-mode descriptor checks, RDPMC, SYSENTER/SYSEXIT, and privileged forms -------
+
+(defun i386-lsl (cpu sel)
+  "LSL: segment limit of SEL when CPL and RPL may see it (code, data, LDT, or TSS), else 2^32"
+  (declare (type i386 cpu) (type u32 sel))
+  (if (= (logand sel #xFFFC) 0)
+      #x100000000
+      (let* ((ldt (logbitp 2 sel)) (off (logand sel #xFFF8)) (limit (if ldt (i386-ldtl cpu) (i386-gdtl cpu)))
+             (cpl (i386-cpl cpu)))
+        (declare (type u32 off limit cpl))
+        (if (> (+ off 7) limit)
+            #x100000000
+            (let* ((d (i386-desc-read cpu (wrap 64 (+ (if ldt (i386-ldtb cpu) (i386-gdtb cpu)) off))))
+                   (attr (desc-attr d)) (dpl (attr-dpl attr)) (typ (attr-type attr)))
+              (declare (type u64 d) (type u32 attr dpl typ))
+              (if (and (or (attr-s-p attr) (= typ 1) (= typ 2) (= typ 3) (= typ 9) (= typ 11))
+                       (or (and (attr-s-p attr) (attr-code-p attr) (logbitp 2 typ))
+                           (and (>= dpl cpl) (>= dpl (logand sel 3)))))
+                  (desc-limit d)
+                  #x100000000))))))
+
+(defun i386-ver-seg (cpu sel writep)
+  "VERR (WRITEP 0) or VERW (1): 1 when SEL names a readable (writable) segment accessible at CPL/RPL, else 0"
+  (declare (type i386 cpu) (type u32 sel) (type u8 writep))
+  (if (= (logand sel #xFFFC) 0)
+      0
+      (let* ((ldt (logbitp 2 sel)) (off (logand sel #xFFF8)) (limit (if ldt (i386-ldtl cpu) (i386-gdtl cpu)))
+             (cpl (i386-cpl cpu)))
+        (declare (type u32 off limit cpl))
+        (if (> (+ off 7) limit)
+            0
+            (let* ((d (i386-desc-read cpu (wrap 64 (+ (if ldt (i386-ldtb cpu) (i386-gdtb cpu)) off))))
+                   (attr (desc-attr d)) (dpl (attr-dpl attr)) (typ (attr-type attr)))
+              (declare (type u64 d) (type u32 attr dpl typ))
+              (if (and (attr-s-p attr)
+                       (if (= writep 0)
+                           (and (or (not (attr-code-p attr)) (logbitp 1 typ))
+                                (or (and (attr-code-p attr) (logbitp 2 typ))
+                                    (and (>= dpl cpl) (>= dpl (logand sel 3)))))
+                           (and (not (attr-code-p attr)) (logbitp 1 typ)
+                                (>= dpl cpl) (>= dpl (logand sel 3)))))
+                  1 0))))))
+
+(defx86 arpl.r/m16.r16 "63 /r"
+  ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
+  (:asm "ARPL r/m16, r16") (:page "ARPL") (:opsize 16)
+  (when (or (not (pe-p cpu)) (vm-p cpu)) (i386-raise cpu +v-ud+ 0))
+  (sys-stop)
+  (if (< (bit-field dest 0 2) (bit-field src 0 2))
+      (setq zf 1 dest (dpb (bit-field src 0 2) (byte 2 0) dest))
+      (setq zf 0)))
+
+(defx86 lsl.r32.r32/m16 "0F 03 /r"
+  ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 16))
+  (:asm "LSL r32, r32/m16") (:page "LSL") (:opsize 32)
+  (when (or (not (pe-p cpu)) (vm-p cpu)) (i386-raise cpu +v-ud+ 0))
+  (sys-stop)
+  (let ((l (i386-lsl cpu (wrap 16 src))))
+    (if (logbitp 32 l)
+        (setq zf 0)
+        (setq dest (wrap 32 l) zf 1))))
+
+(defx86 m~4 "0F 00 /4"
+  ((src :rm gpr 16 :r :mem 16))
+  (:asm "VERR r/m16") (:page "VERR/VERW") (:opsize 32)
+  (when (or (not (pe-p cpu)) (vm-p cpu)) (i386-raise cpu +v-ud+ 0))
+  (sys-stop)
+  (setq zf (i386-ver-seg cpu (wrap 16 src) 0)))
+
+(defx86 m~5 "0F 00 /5"
+  ((src :rm gpr 16 :r :mem 16))
+  (:asm "VERW r/m16") (:page "VERR/VERW") (:opsize 32)
+  (when (or (not (pe-p cpu)) (vm-p cpu)) (i386-raise cpu +v-ud+ 0))
+  (sys-stop)
+  (setq zf (i386-ver-seg cpu (wrap 16 src) 1)))
+
+(defx86 rdpmc "0F 33" ()
+  (:asm "RDPMC") (:page "RDPMC") (:opsize 32)
+  (when (and (pe-p cpu) (/= (i386-cpl cpu) 0) (not (logbitp 8 (i386-cr4 cpu))))
+    (i386-raise cpu +v-gp+ 0))
+  (sys-stop)
+  (let ((v (x86-pmc cpu ecx)))
+    (psetq eax (wrap 32 v)
+           edx (wrap 32 (ash v -32)))))
+
+(defx86 sysenter "0F 34" ()
+  (:asm "SYSENTER") (:page "SYSENTER") (:opsize 32)
+  (let ((sel (logand (i386-sysenter-cs cpu) #xFFFC)))
+    (when (or (not (pe-p cpu)) (= sel 0)) (i386-raise cpu +v-gp+ 0))
+    (sys-stop)
+    (setf (i386-eflags cpu) (logand (i386-eflags cpu) (wrap 32 (lognot (logior +fl-vm+ +fl-if+)))))
+    (i386-seg-set cpu +cs+ sel 0 #xFFFFFFFF #xC09B)
+    (i386-seg-set cpu +ss+ (wrap 16 (+ sel 8)) 0 #xFFFFFFFF #xC093)
+    (psetq esp (i386-sysenter-esp cpu)
+           eip (i386-sysenter-eip cpu))))
+
+(defx86 sysexit "0F 35" ()
+  (:asm "SYSEXIT") (:page "SYSEXIT") (:opsize 32)
+  (let ((sel (logand (i386-sysenter-cs cpu) #xFFFC)))
+    (when (or (not (pe-p cpu)) (/= (i386-cpl cpu) 0) (= sel 0)) (i386-raise cpu +v-gp+ 0))
+    (sys-stop)
+    (i386-seg-set cpu +cs+ (logior (wrap 16 (+ sel 16)) 3) 0 #xFFFFFFFF #xC0FB)
+    (i386-seg-set cpu +ss+ (logior (wrap 16 (+ sel 24)) 3) 0 #xFFFFFFFF #xC0F3)
+    (psetq esp ecx
+           eip edx)))
+
+(defx86 monitor "0F 01 C8" ()
+  (:asm "MONITOR") (:page "MONITOR") (:opsize 32)
+  (i386-priv-p cpu) (sys-stop))
+
+(defx86 mwait "0F 01 C9" ()
+  (:asm "MWAIT") (:page "MWAIT") (:opsize 32)
+  (i386-priv-p cpu) (sys-stop))
+
+(defx86 wbnoinvd "F3 0F 09" ()
+  (:asm "WBNOINVD") (:page "WBNOINVD") (:opsize 32) (:cpuid :wbnoinvd)
+  (i386-priv-p cpu) (sys-stop))
+
+(defx86 wrmsrns "NP 0F 01 C6" ()
+  (:asm "WRMSRNS") (:page "WRMSRNS") (:opsize 32) (:cpuid :wrmsrns)
+  (when (i386-priv-p cpu)
+    (i386-wrmsr cpu ecx (logior (wrap 32 eax) (ash (wrap 32 edx) 32))))
+  (sys-stop))
+
+(defx86 invpcid.r32.m128 "66 0F 38 82 /r"
+  ((dest :reg gpr 32 :r) (src :rm mem 128 :r :mem 128))
+  (:asm "INVPCID r32, m128") (:page "INVPCID") (:opsize 32) (:cpuid :invpcid)
+  (when (i386-priv-p cpu)
+    (if (> dest 3)
+        (i386-raise cpu +v-gp+ 0)
+        (i386-tlb-flush cpu)))
+  (sys-stop))

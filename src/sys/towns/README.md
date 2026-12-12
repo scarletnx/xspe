@@ -20,11 +20,11 @@ CPU status: the ISA is in xspe, this CPU's model is not.
 
 ## What xspe has for it
 
-- `src/isa/i386`: IA-32 in flat 32-bit protected mode (no real mode, no segments, no paging yet)
+- `src/isa/x86/ia32`: IA-32 in 16/32-bit modes (real mode, protected mode, segments, paging)
 
 ## What is missing, in order
 
-1. The x86's system level in `src/isa/i386`: real mode, segmented protected mode, the descriptor tables, interrupts and exceptions, paging (Towns OS and DOS extenders use them)
+1. The x86's system level in `src/isa/x86/ia32`: real mode, segmented protected mode, the descriptor tables, interrupts and exceptions, paging (Towns OS and DOS extenders use them)
 2. The 386SX model: the 16-bit bus's timing, no FPU
 3. The memory map and I/O ports, the video layers and sprites, the CD-ROM controller
 4. The boot ROM (LLE)

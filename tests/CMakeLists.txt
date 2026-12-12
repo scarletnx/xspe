@@ -167,21 +167,27 @@ set(XSPE_COST_CPU znver4)
 set(XSPE_COST_GPU gp108)
 set(XSPE_HOST_CPU_LISP ${PROJECT_SOURCE_DIR}/src/isa/x86/hostall.lisp)
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
-# The x86-64 tests are the flat guest's: a machine's bus and its 64-bit system level (x86-bus, x86-sys:
-# the Q35 PC, whose tests are tests/sys/q35) change the forms and the step, so a build with them lists
-# the x86 files again without
-if(XSPE_X86_BUS OR XSPE_X86_SYSTEM)
+# The x86-64 and flat IA-32 tests are the flat guests': a machine's bus and system level (x86-bus, x86-sys,
+# i386-bus, i386-sys: the Q35 PC, Xbox) change the forms and the step, so a build with them lists the flat files
+# again without
+if(XSPE_X86_BUS OR XSPE_X86_SYSTEM OR XSPE_I386_BUS OR XSPE_I386_SYSTEM)
     set(xspe_lisp_kept ${XSPE_LISP})
     set(xspe_x86_bus_kept ${XSPE_X86_BUS})
     set(xspe_x86_sys_kept ${XSPE_X86_SYSTEM})
+    set(xspe_i386_bus_kept ${XSPE_I386_BUS})
+    set(xspe_i386_sys_kept ${XSPE_I386_SYSTEM})
     set(XSPE_X86_BUS OFF)
     set(XSPE_X86_SYSTEM OFF)
+    set(XSPE_I386_BUS OFF)
+    set(XSPE_I386_SYSTEM OFF)
     set(XSPE_LISP)
     include(${PROJECT_SOURCE_DIR}/src/isa/x86/files.cmake)
     set(XSPE_X86 ${XSPE_LISP})
     set(XSPE_LISP ${xspe_lisp_kept})
     set(XSPE_X86_BUS ${xspe_x86_bus_kept})
     set(XSPE_X86_SYSTEM ${xspe_x86_sys_kept})
+    set(XSPE_I386_BUS ${xspe_i386_bus_kept})
+    set(XSPE_I386_SYSTEM ${xspe_i386_sys_kept})
 endif()
 # The PowerPC's shared tests are the Cell's (the PS3's model, its files without a bus): a build of
 # another model or with a machine's bus (the GameCube's gekko, src/sys/gc) runs them on the cell

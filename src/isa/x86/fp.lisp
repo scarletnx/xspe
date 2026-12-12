@@ -476,7 +476,7 @@
              ((= ,exp 0)
               (setq fpx (logior fpx 2))
               (let ((,ue (- 1 ,bias)) (f ,frac))
-                (declare (type s64 ,ue) (type u64 f))
+                (declare (type s32 ,ue) (type u64 f))
                 (dotimes (k ,fb)
                   (when (= (bit-at f ,(- fb 1)) 0)
                     (setq f (ash f 1) ,ue (- ,ue 1))))

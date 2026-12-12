@@ -13,7 +13,7 @@ if(XSPE_MACHINE STREQUAL "nes")
     xspe_eval_test(nes_hidpad ${nes_lisp} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp
         ${PROJECT_SOURCE_DIR}/tests/lib/hidprove.lisp ${PROJECT_SOURCE_DIR}/tests/dev/ps2/i386pkg.lisp
-        ${PROJECT_SOURCE_DIR}/src/isa/i386/cost/i486.lisp ${nes_t}/hidpad.lisp)
+        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp ${nes_t}/hidpad.lisp)
     # nes_tv_other: --tv's refusal names the value given and the standards there are (no image is read)
     add_test(NAME nes_tv_other COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --no-gpu --deterministic --tv 3 none.nes)
     set_tests_properties(nes_tv_other PROPERTIES PASS_REGULAR_EXPRESSION

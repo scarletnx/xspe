@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # A generic PC as QEMU's q35 machine type models it (README.md): the Q35 MCH and ICH9, one x86-64 CPU, the
-# firmware the user gives (SeaBIOS). A full system: lle only. The CPU's legacy and compatibility modes are the
-# i386 guest's (src/isa/i386), its 64-bit mode the x86 guest's (src/isa/x86), on one system level
-# (src/isa/i386: sys.lisp, paging.lisp, long.lisp: real-address, protected and IA-32e mode, paging,
+# firmware the user gives (SeaBIOS). A full system: lle only. The CPU's legacy and compatibility modes are
+# IA-32's (src/isa/x86/ia32), its 64-bit mode x86-64's (src/isa/x86), on one system level
+# (src/isa/x86/ia32: sys.lisp, paging.lisp, long.lisp: real-address, protected and IA-32e mode, paging,
 # interrupts); interpreted.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PC (Q35)")
 set(XSPE_MACHINE_KIND computer)
-set(XSPE_GUESTS i386 x86)
+set(XSPE_GUESTS x86)
 # the CPU's accesses go through the machine's map (cpu.lisp: paging, then RAM, the BIOS, MMIO) and the system level
 set(XSPE_I386_BUS ON)
 set(XSPE_I386_SYSTEM ON)
 set(XSPE_X86_BUS ON)
 set(XSPE_X86_SYSTEM ON)
-# the CPU model: QEMU's qemu64, an x86-64 processor (src/isa/i386/model/qemu64.lisp), unless the user's
+# the CPU model: QEMU's qemu64, an x86-64 processor (src/isa/x86/ia32/model/qemu64.lisp), unless the user's
 # -DXSPE_I386_MODELS or -DXSPE_I386_FEATURES says otherwise (i686 with mmx fxsr sse: a P6 family one)
 if(NOT DEFINED CACHE{XSPE_I386_MODELS})
     set(XSPE_I386_MODELS qemu64 CACHE STRING

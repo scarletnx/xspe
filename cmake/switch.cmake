@@ -162,15 +162,15 @@ xspe_switch(a32-bus VAR XSPE_A32_BUS
 xspe_switch(m68k-bus VAR XSPE_M68K_BUS
     DOC "the 680x0's reads, writes, fetches and interrupt acknowledges go through the machine's memory map (src/isa/m68k/bus.lisp)")
 xspe_switch(i386-bus VAR XSPE_I386_BUS
-    DOC "IA-32's loads, stores and fetches go through the machine's memory map (src/isa/i386/bus.lisp)")
+    DOC "IA-32's loads, stores and fetches go through the machine's memory map (src/isa/x86/ia32/bus.lisp)")
 xspe_switch(i386-sys VAR XSPE_I386_SYSTEM
-    DOC "IA-32's system level: real-address and protected mode, segments, paging, interrupts and exceptions, the control registers and MSRs (src/isa/i386/sys.lisp); without it a program runs flat")
+    DOC "IA-32's system level: real-address and protected mode, segments, paging, interrupts and exceptions, the control registers and MSRs (src/isa/x86/ia32/sys.lisp); without it a program runs flat")
 xspe_switch(hexagon-bus VAR XSPE_HEXAGON_BUS
     DOC "Hexagon's loads, stores and fetches go through the machine's memory map (src/isa/hexagon/bus.lisp, core's defbus)")
 xspe_switch(x86-bus VAR XSPE_X86_BUS
     DOC "x86-64's loads, stores and fetches go through the machine's memory map (src/isa/x86/bus.lisp)")
 xspe_switch(x86-sys VAR XSPE_X86_SYSTEM
-    DOC "x86-64's 64-bit mode on the IA-32 system level: IA-32e mode, 4-level paging, the 64-bit IDT, SYSCALL (src/isa/x86/sysforms.lisp, src/isa/i386/long.lisp)")
+    DOC "x86-64's 64-bit mode on the IA-32 system level: IA-32e mode, 4-level paging, the 64-bit IDT, SYSCALL (src/isa/x86/sysforms.lisp, src/isa/x86/ia32/long.lisp)")
 xspe_switch(ppc-bus VAR XSPE_PPC_BUS
     DOC "the PowerPC's loads, stores and fetches go through the machine's memory map (src/isa/ppc/bus.lisp)")
 include(${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)

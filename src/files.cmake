@@ -24,8 +24,12 @@ set_property(CACHE XSPE_GPU PROPERTY STRINGS vk mtl vk-cuda cuda vk-cuda-rop vk-
 if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/sys/${XSPE_MACHINE}/machine.cmake)
     message(FATAL_ERROR "XSPE_MACHINE=${XSPE_MACHINE}: no src/sys/${XSPE_MACHINE}/machine.cmake")
 endif()
-if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/isa/${XSPE_HOST}/files.cmake)
-    message(FATAL_ERROR "XSPE_HOST=${XSPE_HOST}: no src/isa/${XSPE_HOST}")
+set(xspe_host_isa ${XSPE_HOST})
+if(DEFINED XSPE_CPU_HOST_ISA_${XSPE_HOST})
+    set(xspe_host_isa ${XSPE_CPU_HOST_ISA_${XSPE_HOST}})
+endif()
+if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/files.cmake)
+    message(FATAL_ERROR "XSPE_HOST=${XSPE_HOST}: no src/isa/${xspe_host_isa}")
 endif()
 # the GPU host's ISAs: Vulkan with its shaders' SPIR-V, Metal 4 with AIR, or the Voodoo (src/isa/voodoo), on which the
 # presenter plans its operations with the CPU host as an assist (src/present/README.md, "On a Voodoo")
@@ -338,6 +342,7 @@ foreach(area ${xspe_areas})
         if(name IN_LIST XSPE_GPU_ISAS)
             list(APPEND XSPE_LISP ${XSPE_${AREA}_GPU_HOST})
         endif()
+        list(REMOVE_DUPLICATES XSPE_LISP)
     elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
@@ -363,10 +368,11 @@ set(XSPE_PRESENT ${XSPE_PRESENT_VK})
 # parts that need what is missing (the emulator binary) are left out, with
 # this list as the reason.
 set(XSPE_HOST_MISSING)
-# prices for its forms: models of its own (cost/<model>.lisp), or its forms
-# priced by core's generic CPU model (cost.lisp, as RV64 does)
-file(GLOB xspe_host_costs ${CMAKE_CURRENT_LIST_DIR}/isa/${XSPE_HOST}/cost/*.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/isa/${XSPE_HOST}/cost.lisp)
+# prices for its forms: models of its own (cost/<model>.lisp, or ia32/cost/<model>.lisp for IA-32),
+# or its forms priced by core's generic CPU model (cost.lisp, as RV64 does)
+file(GLOB xspe_host_costs ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/cost/*.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/cost.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/ia32/cost/*.lisp)
 if(NOT xspe_host_costs)
     list(APPEND XSPE_HOST_MISSING
         "a cost model (src/isa/${XSPE_HOST}/cost/<model>.lisp, or cost.lisp pricing its forms by core's generic model, docs/cost.md)")

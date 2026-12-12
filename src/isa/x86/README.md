@@ -1,6 +1,6 @@
-# src/isa/x86: x86-64
+# src/isa/x86: x86 (x86-64 and IA-32)
 
-Package `ISA.X86`. x86-64 is the CPU host of today's builds: the PS3's
+Packages `ISA.X86` (64-bit mode) and `ISA.I386` (IA-32 16/32-bit modes, under `ia32/`). x86 is the CPU host of today's builds (`XSPE_HOST=x86` for x86-64, `XSPE_HOST=i386` for IA-32, both declared in `cpuhost.cmake`): the PS3's
 PowerPC code is translated to it (docs/isel.md). Like every ISA of
 `src/isa`, it is described from its specification so that it can play
 either role; as a host it is never emulated: each instruction form is described, with its encoding and its
@@ -165,7 +165,7 @@ or from a GPR, a store. A form with no class costs ucas's `:libm` estimate.
   the transcendental instructions are IA-32's description, one text for both
   modes: `x87stack.lisp` (the stack and its helpers) and `x87forms.lisp` (the
   forms), defined in this package by `x87x64.lisp` and in IA-32's by
-  src/isa/i386 (`define-x87-stack`, `define-x87-forms`); their values are
+  src/isa/x86/ia32 (`define-x87-stack`, `define-x87-forms`); their values are
   `x87.lisp`'s rules on core's `:ext80`. A pending unmasked exception raises
   `:x87-float` at the next waiting instruction. Test `x86_x87diff` runs the
   cases of the host's own x87 through `x86-step`, as `i386_x87diff` does through
@@ -380,7 +380,7 @@ semantics) are rows not read as forms. Next:
   `ymmh`, `ymm` the view of both (`:join`), `rflags` with its six status
   fields, `mxcsr` with its fields), the
   faults with `defexceptions` (kinds by meaning, codes = the vector + 1 of
-  Vol. 3A's Table 6-1: #MF 17, #XM 20, the same as src/isa/i386's),
+  Vol. 3A's Table 6-1: #MF 17, #XM 20, the same as `ia32/state.lisp`'s),
   memory with `defmem x86 :order :le :addr-width 64`. The six flag slots are
   one `rflags` slot; `x86-cf` ... `x86-of`, `x86-flag`, `x86-set-flag` are
   readers for code outside a body (tests).
@@ -432,3 +432,12 @@ and the ymm forms sdmgen doesn't read yet (`*x86-unread*`; among them
 VPSHUFB, VPMAXUB, VPMINUB, VPSUBUSB, VPSADBW (elided lanes), VPSRLW/VPSLLW/
 VPSRLQ (procedures named `..._256b` that no page defines), VPUNPCK*BW,
 VPMULUDQ, VPBLENDVB, VBLENDPS/PD).
+
+## IA-32 mode (`ia32/`, package `ISA.I386`)
+
+IA-32 (16/32-bit real, protected, virtual-8086, and compatibility modes) lives under `src/isa/x86/ia32/` as mode `:i386` of `defx86.lisp`'s shared machinery (`fp.lisp`, `aes.lisp`, `x87.lisp`, `x87stack.lisp`, `x87forms.lisp`, `encfit.lisp`). It keeps its own state (`ia32/state.lisp`, eight 32-bit GPRs, EFLAGS, EIP, eight XMM, x87/MMX, and system registers), models (`ia32/model/{i486,i586,i686,qemu64}.lisp`), forms (`ia32/gen/{gp,sse}.lisp`, `ia32/mmx.lisp`, `ia32/x87f.lisp`, `ia32/misc.lisp`, `ia32/sysforms.lisp`), system level (`ia32/sys.lisp`, `ia32/paging.lisp`, `ia32/long.lisp`), encoder/decoder (`ia32/enc.lisp`, `ia32/tables.lisp`), guest runner (`ia32/guest.lisp`), and host cost models (`ia32/cost/{i486,p5,p6}.lisp`, `ia32/cost.lisp`).
+
+- **Models:** `XSPE_I386_MODELS` selects one model (`i486`, `i586`, `i686`, `qemu64`); `XSPE_I386_FEATURES` adds optional features (`mmx`, `sep`, `fxsr`, `sse`).
+- **Host role (`XSPE_HOST=i386`):** builds a 32-bit binary (`cmake/i386host.cmake`, `-m32`), priced by `intel486`, `p5`, or `p6` (`ia32/cost/`), with guest address maps (`XSPE_HOST_MAP`, default `r4o28`) and guest memory windows (`XSPE_HOST_MEM`: `window` or `regions`), including freestanding MS-DOS builds (`XSPE_PLATFORM=dos`).
+- **System level (`XSPE_I386_SYSTEM`, `XSPE_X86_SYSTEM`):** `ia32/sys.lisp`, `ia32/paging.lisp`, `ia32/sysforms.lisp`, and `ia32/long.lisp` provide real-address, protected, virtual-8086, and IA-32e (64-bit + compatibility) modes on one shared system level (used by `src/sys/q35`).
+- **Coverage:** `ia32/misc.lisp` completes the remaining 44 IA-32 forms not read by `sdmgen` (MMX/SSE conversions `CVTPI2PD`/`CVTPI2PS`/`CVTPS2PI`/`CVTTPD2PI`/`CVTTPS2PI`, `XSAVE`/`XSAVEOPT`/`XSAVEC`/`XRSTOR`/`XSAVES`/`XRSTORS`, `XGETBV`/`XSETBV`, `RDTSCP`/`RDPID`, `RDRAND`/`RDSEED`, TSX, CET, `PTWRITE`, `LOCK`, `ARPL`, `LSL`, `VERR`/`VERW`, `RDPMC`, `SYSENTER`/`SYSEXIT`, and privileged/system forms), bringing the unified `src/isa/x86` architecture to 100% form coverage.

@@ -130,8 +130,8 @@ int main(void) { return 0; }" XSPE_NATIVE_AES_F16C)
     endif()
 endif()
 
-# the guest role's step (src/isa/x86/guest.lisp), only where x86 is a guest
-if("x86" IN_LIST XSPE_GUESTS)
+# the guest role's step (src/isa/x86/guest.lisp), only where x86-64 is a guest
+if("x86" IN_LIST XSPE_GUESTS AND (NOT XSPE_I386_BUS OR XSPE_X86_SYSTEM))
     xspe_eval_test(x86_step ${XSPE_CORE} ${XSPE_X86} ${x86_t}/sem.lisp ${x86_t}/step.lisp)
     # an x86-64 function's frame from its CFI (src/lib/cfi.lisp, src/isa/x86/frame.lisp) on our module frame.s:
     # the rows, the private leaves and what in them has no net effect, the cold code of a landing pad; evaluated
@@ -141,13 +141,13 @@ if("x86" IN_LIST XSPE_GUESTS)
     xspe_lower_run(lower_x86_frame x86_frame NO_ECL ${x86_frame_in})
     # the private leaves of that module run in the interpreter: nothing the caller sees depends on their frame
     xspe_eval_test(x86_framerun ${x86_frame_in} ${x86_t}/framerun.lisp)
-    # the x87 forms (x87forms.lisp) against this machine's own x87 (an x86 host only): i386_x87diff's cases
-    # (tests/isa/i386/x87diff.c, the same seed), written in this package, through x86-step
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
-        set(x86_x87_cases ${CMAKE_CURRENT_BINARY_DIR}/x86/x87cases.lisp)
-        add_test(NAME x86_x87diff_cases
-            COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}/tests/isa/i386/x87diff.c
-                "-DARGS=12;7;isa.x86" -DOUT=${x86_x87_cases} -P ${PROJECT_SOURCE_DIR}/tests/core/fltcases.cmake)
+        # the x87 forms (x87forms.lisp) against this machine's own x87 (an x86 host only): i386_x87diff's cases
+        # (tests/isa/x86/ia32/x87diff.c, the same seed), written in this package, through x86-step
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
+            set(x86_x87_cases ${CMAKE_CURRENT_BINARY_DIR}/x86/x87cases.lisp)
+            add_test(NAME x86_x87diff_cases
+                COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DSRC=${x86_t}/ia32/x87diff.c
+                    "-DARGS=12;7;isa.x86" -DOUT=${x86_x87_cases} -P ${PROJECT_SOURCE_DIR}/tests/core/fltcases.cmake)
         set_tests_properties(x86_x87diff_cases PROPERTIES FIXTURES_SETUP x86_x87_cases)
         xspe_eval_test(x86_x87diff ${XSPE_CORE} ${XSPE_X86} ${x86_x87_cases} ${x86_t}/x87case.lisp ${x86_t}/x87diff.lisp)
         set_tests_properties(x86_x87diff PROPERTIES FIXTURES_REQUIRED x86_x87_cases)
@@ -167,3 +167,6 @@ endforeach()
 # (map-pages.lisp): an element whose mask bit is 0 touches no memory; the last load reaches the page and stops
 xspe_eval_test(x86_maskmov ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${x86_t}/map-pages.lisp
     ${XSPE_X86} ${x86_t}/maskmov.lisp)
+
+# IA-32 (32-bit mode of src/isa/x86, ia32/)
+include(${x86_t}/ia32/tests.cmake)

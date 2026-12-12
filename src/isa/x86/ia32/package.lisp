@@ -40,8 +40,9 @@
   (:export
     ;; the state (state.lisp)
     #:i386 #:make-i386 #:i386-gprs #:i386-xmm #:i386-eflags #:i386-mxcsr #:i386-fcw #:i386-fsw #:i386-ftw
-    #:i386-st #:i386-fault #:i386-mval #:i386-eip #:i386-neip #:i386-fsbase #:i386-gsbase
+    #:i386-st #:i386-fault #:i386-mval #:i386-eip #:i386-neip #:i386-fsbase #:i386-gsbase #:i386-rng
     #:i386-flag #:i386-reg #:i386-set-reg
+    #:x86-tsc-aux #:x86-rdrand #:x86-rdseed #:x86-rtm-active #:x86-xcr #:x86-set-xcr #:x86-pmc
     ;; the models (model.lisp, model/*.lisp)
     #:i386-model #:i386-model-features #:i386-form-in-model-p #:i386-form-refusal #:i386-form-features #:define-i386-model
     #:i486 #:i586 #:i686
