@@ -942,13 +942,22 @@
 
 ;; a GPU host that mirrors the surfaces (the Adreno build's: a8raster.lisp; the AMD GPU build's: am3d.lisp):
 ;; their copies brought back before the CPU reads or writes them, its depth told of a clear
-(declaim (notinline present-sw-gpu-sync present-sw-gpu-cleared present-sw-gpu-clear present-sw-gpu-summary))
+(declaim (notinline present-sw-gpu-sync present-sw-gpu-cleared present-sw-gpu-clear
+                    present-sw-gpu-write-back present-sw-gpu-flip present-sw-gpu-summary))
 (defun present-sw-gpu-summary () "the GPU host's counts, when the presenter closes" nil)
 (defun present-sw-gpu-sync () "the surfaces a GPU host holds, brought back to the CPU's memory" nil)
 (defun present-sw-gpu-cleared () "the CPU cleared the draw's surfaces" nil)
 (defun present-sw-gpu-clear (gfx)
   "clear on the GPU host directly -> 1 if handled, 0 to fall back to CPU clear"
   (declare (type gfx gfx) (ignorable gfx))
+  0)
+(defun present-sw-gpu-write-back (address)
+  "a write-back taken by the GPU host (in-place surface already in guest memory) -> 1, or 0 for the CPU"
+  (declare (type u64 address) (ignorable address))
+  0)
+(defun present-sw-gpu-flip (address width height)
+  "a flip taken by the GPU host (direct 2D scanout from GPU/guest memory) -> 1, or 0 for the CPU"
+  (declare (type u64 address) (type u32 width height) (ignorable address width height))
   0)
 
 (defun present-sw-clear (gfx)
@@ -1199,6 +1208,9 @@
   "the colour surface that holds guest ADDRESS, when drawn since it was last written back, stored into guest
    memory at its pitch -> 1, or 0 (no such surface, or nothing new)"
   (declare (type u64 address))
+  (when (= (present-sw-gpu-write-back address) 1)
+    (setq *sw-written-back* (wrap 32 (+ *sw-written-back* 1)))
+    (return-from present-sw-write-back 1))
   (present-sw-gpu-sync)
   (dotimes (i 16)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-dirty* i) 1)
@@ -1224,16 +1236,28 @@
 (defun present-sw-flip (address width height)
   "the colour surface at guest ADDRESS shown, WIDTH x HEIGHT of it -> 1, or 0 when there is none"
   (declare (type u64 address) (type u32 width height))
+  (when (= (present-sw-gpu-flip address width height) 1)
+    (setq *sw-flips* (wrap 32 (+ *sw-flips* 1)))
+    (return-from present-sw-flip 1))
   (present-sw-gpu-sync)
   (dotimes (i 16)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address))
-      (let ((w (min width (aref *sw-sf-width* i))) (h (min height (aref *sw-sf-height* i))))
-        (declare (type u32 w h))
+      (let ((w (min width (aref *sw-sf-width* i))) (h (min height (aref *sw-sf-height* i)))
+            (sw (aref *sw-sf-width* i)) (base (aref *sw-sf-base* i)))
+        (declare (type u32 w h sw base))
         (when (= (present-picture w h) 1)
           (dotimes (y h)
-            (dotimes (x w)
-              (present-picture-put (+ (* y w) x)
-                                   (logior (present-sw-surface-pixel address x y) #xFF000000))))
+            (let ((row (+ base (* 4 (* y sw)))) (di (* y w)))
+              (declare (type u32 row di))
+              (dotimes (x w)
+                (let ((at (+ row (* 4 x))))
+                  (declare (type u32 at))
+                  (present-picture-put
+                   (+ di x)
+                   (logior #xFF000000
+                           (sw-unorm-int (aref *sw-color* at) 8)
+                           (ash (sw-unorm-int (aref *sw-color* (+ at 1)) 8) 8)
+                           (ash (sw-unorm-int (aref *sw-color* (+ at 2)) 8) 16)))))))
           (present-show)
           (setq *sw-flips* (wrap 32 (+ *sw-flips* 1)))
           (return-from present-sw-flip 1)))))
