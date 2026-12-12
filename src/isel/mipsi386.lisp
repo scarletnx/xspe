@@ -136,165 +136,35 @@
 
   (defun vr4300-halves (insn)
     "((guest (:reg f)) . f's value from its halves) for each register field
-     of INSN: the proof's view of a guest register"
-    (loop for f in (insn-fields insn)
-          collect (cons (list :reg (first f))
-                        `(logior (wrap 32 (:reg ,(first f))) (ash (wrap 32 (:reg (+ 32 ,(first f)))) 32)))))
+     of INSN: the proof's view of a guest register (split.lisp, WIDE-REG-VIEW)"
+    (wide-reg-view insn :limb-width 32 :limbs 2 :reg-stride 32))
 
   (defun vr4300-sext-p (insn e)
     "is the high half of E, a value VR4300 instruction INSN writes, its low
      half's sign, for every value of the registers and fields (proved)?"
-    (eq (car (prove-same `(wrap 32 (ash (wrap 64 ,e) -32)) `(wrap 32 (ash (sext 32 (wrap 32 ,e)) -32))
-                         :fields (mips-field-widths insn)
-                         :isa (insn-isa insn)))
-        :proved))
-
-  ;; The halves of a 64-bit value: exact identities of two's complement
-  ;; arithmetic on (hi * 2^32 + lo), the carry of a sum the unsigned
-  ;; compare of the low sum with an addend [HACKER] 2-16; a shift by a
-  ;; static amount K a static choice on K < 32 (the cover decides it when
-  ;; the instruction is translated). The prover checks each plan against
-  ;; the guest's own expression, so a wrong identity here is refuted, not
-  ;; emitted.
+    (wide-sext-p e :limb-width 32 :limbs 2
+                   :fields (mips-field-widths insn) :isa (insn-isa insn)))
 
   (defun vr4300-split (x)
     "-> the low and high halves (expressions of 32-bit values, not wrapped)
      of X, a 64-bit value of the guest's terms whose registers are (:reg
-     f); nil when X has a form this does not split"
-    (labels ((z (e)
-               ;; E with the zeros the identities leave dropped: x | 0, x ^ 0
-               ;; are x, x & 0 and a shift of 0 are 0
-               (cond ((atom e) e)
-                     ((eq (car e) 'quote) e)
-                     (t (let ((e (cons (car e) (mapcar #'z (cdr e)))))
-                          (cond ((and (member (car e) '(logior logxor)) (member 0 (cdr e)))
-                                 (let ((rest (remove 0 (cdr e))))
-                                   (cond ((null rest) 0) ((null (cdr rest)) (car rest)) (t (cons (car e) rest)))))
-                                ((and (eq (car e) 'logand) (member 0 (cdr e))) 0)
-                                ((and (member (car e) '(ash wrap)) (eql (if (eq (car e) 'ash) (second e) (third e)) 0)) 0)
-                                (t e))))))
-             (w (e) (z `(wrap 32 ,e)))
-             (cmp (c)
-               ;; a comparison of 64-bit values as one of their halves: = and
-               ;; /= half by half; > <= >= as < with the operands swapped or
-               ;; the result inverted
-               (cond
-                 ((and (consp c) (member (car c) '(= /=)) (= (length c) 3))
-                  (let ((sa (split (second c))) (sb (split (third c))))
-                    (when (and sa sb)
-                      (if (eq (car c) '=)
-                          `(logand (b2i (= ,(w (first sa)) ,(w (first sb)))) (b2i (= ,(w (second sa)) ,(w (second sb)))))
-                          `(logior (b2i (/= ,(w (first sa)) ,(w (first sb)))) (b2i (/= ,(w (second sa)) ,(w (second sb)))))))))
-                 ((and (consp c) (eq (car c) '>) (= (length c) 3)) (cmp `(< ,(third c) ,(second c))))
-                 ((and (consp c) (eq (car c) '<=) (= (length c) 3))
-                  (let ((x (cmp `(< ,(third c) ,(second c))))) (and x `(logxor ,x 1))))
-                 ((and (consp c) (eq (car c) '>=) (= (length c) 3))
-                  (let ((x (cmp `(< ,(second c) ,(third c))))) (and x `(logxor ,x 1))))
-                 (t (lt c))))
-             (lt (c)
-               (when (and (consp c) (eq (car c) '<) (= (length c) 3))
-                 (let* ((a (second c)) (b (third c))
-                        (signed (or (and (consp a) (eq (car a) 'sext) (eql (second a) 64))
-                                    (and (consp b) (eq (car b) 'sext) (eql (second b) 64))))
-                        (sa (split a)) (sb (split b)))
-                   (when (and sa sb)
-                     (destructuring-bind (al ah) sa
-                       (destructuring-bind (bl bh) sb
-                         ;; as a value: (b2i (or p (and q r))) is (logior (b2i p) (logand (b2i q) (b2i r)))
-                         `(logior (b2i ,(if signed `(< (sext 32 ,(w ah)) (sext 32 ,(w bh))) `(< ,(w ah) ,(w bh))))
-                                  ;; no 32-bit value is below 0 unsigned
-                                  (logand (b2i (= ,(w ah) ,(w bh)))
-                                          ,(if (eql (w bl) 0) 0 `(b2i (< ,(w al) ,(w bl))))))))))))
-             (split (x)
-               (cond
-                 ((and (consp x) (eq (car x) :reg))
-                  (list `(wrap 32 ,x) `(wrap 32 (:reg (+ 32 ,(second x))))))
-                 ((static-p x)
-                  (multiple-value-bind (lo hi) (const-range x)
-                    (list (w x) (cond ((and lo (>= lo 0) (< hi (ash 1 32))) 0)
-                                      ((and lo (>= lo (- (ash 1 31))) (< hi 0)) #xFFFFFFFF)
-                                      ;; within 32 bits signed: the high half is the low one's sign
-                                      ((and lo (>= lo (- (ash 1 31))) (< hi (ash 1 31)))
-                                       (w `(ash (sext 32 ,(w x)) -31)))
-                                      (t (w `(ash ,x -32)))))))
-                 ((atom x) nil)
-                 ((and (eq (car x) 'wrap) (eql (second x) 64)) (split (third x)))
-                 ((and (eq (car x) 'sext) (eql (second x) 64)) (split (third x)))
-                 ((and (eq (car x) 'wrap) (integerp (second x)) (<= (second x) 32))
-                  (let ((a (split (third x)))) (and a (list `(wrap ,(second x) ,(first a)) 0))))
-                 ;; a narrower sign extension: the low half's, the high half its sign
-                 ((and (eq (car x) 'sext) (integerp (second x)) (< (second x) 32))
-                  (let ((a (split (third x))))
-                    (and a (let ((lo (w `(sext ,(second x) ,(first a)))))
-                             (list lo (w `(ash (sext 32 ,lo) -31)))))))
-                 ((and (eq (car x) 'sext) (eql (second x) 32))
-                  (let ((a (split (third x))))
-                    (and a (list (w (first a)) (w `(ash (sext 32 ,(w (first a))) -32))))))
-                 ((member (car x) '(logand logior logxor))
-                  (let ((parts (mapcar #'split (cdr x))))
-                    (and (every #'identity parts)
-                         (list (cons (car x) (mapcar #'first parts)) (cons (car x) (mapcar #'second parts))))))
-                 ((eq (car x) 'lognot)
-                  (let ((a (split (second x)))) (and a (list (w `(lognot ,(first a))) (w `(lognot ,(second a)))))))
-                 ((and (eq (car x) '+) (= (length x) 3))
-                  (let ((a (split (second x))) (b (split (third x))))
-                    (when (and a b)
-                      (let ((lo (w `(+ ,(w (first a)) ,(w (first b))))))
-                        (list lo (w `(+ ,(w (second a)) ,(w (second b)) (b2i (< ,lo ,(w (first a)))))))))))
-                 ((and (eq (car x) '-) (= (length x) 3))
-                  (let ((a (split (second x))) (b (split (third x))))
-                    (when (and a b)
-                      (list (w `(- ,(w (first a)) ,(w (first b))))
-                            (w `(- ,(w (second a)) ,(w (second b)) (b2i (< ,(w (first a)) ,(w (first b))))))))))
-                 ((and (eq (car x) 'ash) (static-p (third x)))
-                  (let* ((k (third x)) (y (second x))
-                         (signed (and (consp y) (eq (car y) 'sext) (eql (second y) 64)))
-                         (a (split y)))
-                    (when a
-                      (destructuring-bind (al ah) (list (w (first a)) (w (second a)))
-                        (let ((h (if signed `(sext 32 ,ah) ah)))
-                          ;; the four cases of K, a static choice unless K's
-                          ;; range (its fields') is within one of them
-                          (flet ((case4 (left-lt left-ge right-gt right-le)
-                                   (multiple-value-bind (lo hi)
-                                       (if (and (consp k) (eq (car k) '-) (= (length k) 2))
-                                           (multiple-value-bind (l h) (const-range (second k))
-                                             (and l (values (- h) (- l))))
-                                           (const-range k))
-                                     ;; K = 0 is either shift's: both give the halves as they are
-                                     (cond ((and lo (>= lo 0) (< hi 32)) left-lt)
-                                           ((and lo (>= lo 32)) left-ge)
-                                           ((and lo (> lo -32) (<= hi 0)) right-gt)
-                                           ((and lo (<= hi -32)) right-le)
-                                           (t `(if (>= ,k 0)
-                                                   (if (< ,k 32) ,left-lt ,left-ge)
-                                                   (if (> ,k -32) ,right-gt ,right-le)))))))
-                            (list (case4 (w `(ash ,al ,k)) 0
-                                         (w `(logior (ash ,al ,k) (ash ,ah (+ 32 ,k)))) (w `(ash ,h (+ 32 ,k))))
-                                  (case4 (w `(logior (ash ,ah ,k) (ash ,al (- ,k 32)))) (w `(ash ,al (- ,k 32)))
-                                         (w `(ash ,h ,k)) (w `(ash ,h -32))))))))))
-                 ((eq (car x) 'b2i)
-                  (let ((c (cmp (second x)))) (and c (list c 0))))
-                 (t nil))))
-      (let ((h (split x))) (and h (mapcar #'z h)))))
+     f); nil when X has a form this does not split (split.lisp, WIDE-SPLIT)"
+    (wide-split x :limb-width 32 :limbs 2 :reg-stride 32))
 
   ;; The VR4300's terms on IA-32 (DEFINE-MIPS-REC-HOST, guest-mips.lisp): a
-  ;; value written as its halves (VR4300-SPLIT), the high one from the new
-  ;; low one where the prover shows it is its sign; a branch's condition and
-  ;; a trap's, 0 or 1, as the low half's; a load's address as its low half
-  ;; and the base's guard (below), the loaded word as two registers, (:reg
-  ;; +LOADED-REG+) its low half and (:reg +LOADED-HIGH-REG+) its high half (a
-  ;; doubleword's).
+  ;; value written as its halves (WIDE-GPR-WRITES, split.lisp), the high one
+  ;; from the new low one where the prover shows it is its sign; a branch's
+  ;; condition and a trap's, 0 or 1, as the low half's; a load's address as
+  ;; its low half and the base's guard (below), the loaded word as two
+  ;; registers, (:reg +LOADED-REG+) its low half and (:reg +LOADED-HIGH-REG+)
+  ;; its high half (a doubleword's).
   (defun vr4300-i386-value (insn dest e)
     "the writes of E, the 64-bit value INSN writes to GPR field DEST, as
-     its halves; nil when VR4300-SPLIT does not split it"
-    (let ((halves (vr4300-split e)))
-      (when halves
-        (list (cons (list :gpr dest) (mips-normal `(wrap 32 ,(first halves)) insn 32))
-              (if (vr4300-sext-p insn e)
-                  (cons (list :gpr-then `(+ 32 ,dest))
-                        (mips-normal `(wrap 32 (ash (sext 32 (wrap 32 (:reg ,dest))) -31)) insn 32))
-                  (cons (list :gpr `(+ 32 ,dest)) (mips-normal `(wrap 32 ,(second halves)) insn 32)))))))
+     its halves; nil when WIDE-SPLIT does not split it"
+    (wide-gpr-writes insn dest e :limb-width 32 :limbs 2 :reg-stride 32
+                     :fields (mips-field-widths insn) :isa (insn-isa insn)
+                     :normalizer (lambda (x) (mips-normal x insn 32))
+                     :allow-sext-then t))
 
   (defun vr4300-base-guard (f)
     "1 when register F is a negative sign-extended 32-bit value (its high
