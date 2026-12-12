@@ -1,0 +1,30 @@
+r3000a -> cdc6600: 24 one-result instructions, 3 covered
+  add not covered
+  addi not covered
+  addu not covered
+  addiu not covered
+  sub not covered
+  subu not covered
+  and cost 3 (:OP ISA.CDC60::BXAND :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
+  or cost 3 (:OP ISA.CDC60::BXOR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
+  xor cost 3 (:OP ISA.CDC60::BXXOR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
+  nor not covered
+  andi not covered
+  ori not covered
+  xori not covered
+  lui not covered
+  sll not covered
+  srl not covered
+  sra not covered
+  sllv not covered
+  srlv not covered
+  srav not covered
+  slt not covered
+  sltu not covered
+  slti not covered
+  sltiu not covered
+  and proved
+  or proved
+  xor proved
+r3000a -> cdc6600: 3 of 3 plans proved
+[exit 0]

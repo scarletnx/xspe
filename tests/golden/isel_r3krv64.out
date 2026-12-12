@@ -1,0 +1,32 @@
+r3000a -> rv64: 24 one-result instructions, 5 covered
+  add not covered
+  addi not covered
+  addu not covered
+  addiu not covered
+  sub not covered
+  subu not covered
+  and cost 1 (:OP AND :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
+  or cost 1 (:OP OR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
+  xor cost 1 (:OP ISA.RV64::XOR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
+  nor not covered
+  andi not covered
+  ori not covered
+  xori not covered
+  lui not covered
+  sll not covered
+  srl cost 1 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA))
+  sra not covered
+  sllv not covered
+  srlv not covered
+  srav not covered
+  slt not covered
+  sltu cost 1 (:OP ISA.RV64::SLTU :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
+  slti not covered
+  sltiu not covered
+  and proved
+  or proved
+  xor proved
+  srl proved
+  sltu proved
+r3000a -> rv64: 5 of 5 plans proved
+[exit 0]
