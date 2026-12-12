@@ -53,25 +53,30 @@
 
 ;;; ---- compares ------------------------------------------------------------------------------
 ;; _cmp_int, _cmp_bitwise: all ones where the test holds
-(defmacro defcmp (sname vname test &optional (ssizes '(3)))
-  `(progn (defa64 ,sname (:doc ,(format nil "~(~A~) (scalar)" sname)) (s3 ,ssizes (mask-if esize ,test)))
-          (defa64 ,vname (:doc ,(format nil "~(~A~) (vector)" sname)) (v3 (0 1 2 3) (mask-if esize ,test)))))
-(defcmp cmgt-advsimd-reg cmgt-advsimd-reg-int-simd (> (sext esize x) (sext esize y)))
-(defcmp cmge-advsimd-reg cmge-advsimd-reg-int-simd (>= (sext esize x) (sext esize y)))
-(defcmp cmhi-advsimd cmhi-advsimd-int-simd (> x y))
-(defcmp cmhs-advsimd cmhs-advsimd-int-simd (>= x y))
-(defcmp cmeq-advsimd-reg cmeq-advsimd-reg-bitwise-simd (= x y))
-(defcmp cmtst-advsimd cmtst-advsimd-bitwise-simd (/= (logand x y) 0))
+(defa64 cmgt-advsimd-reg (:doc "cmgt-advsimd-reg (scalar)") (s3 (3) (mask-if esize (> (sext esize x) (sext esize y)))))
+(defa64 cmgt-advsimd-reg-int-simd (:doc "cmgt-advsimd-reg (vector)") (v3 (0 1 2 3) (mask-if esize (> (sext esize x) (sext esize y)))))
+(defa64 cmge-advsimd-reg (:doc "cmge-advsimd-reg (scalar)") (s3 (3) (mask-if esize (>= (sext esize x) (sext esize y)))))
+(defa64 cmge-advsimd-reg-int-simd (:doc "cmge-advsimd-reg (vector)") (v3 (0 1 2 3) (mask-if esize (>= (sext esize x) (sext esize y)))))
+(defa64 cmhi-advsimd (:doc "cmhi-advsimd (scalar)") (s3 (3) (mask-if esize (> x y))))
+(defa64 cmhi-advsimd-int-simd (:doc "cmhi-advsimd (vector)") (v3 (0 1 2 3) (mask-if esize (> x y))))
+(defa64 cmhs-advsimd (:doc "cmhs-advsimd (scalar)") (s3 (3) (mask-if esize (>= x y))))
+(defa64 cmhs-advsimd-int-simd (:doc "cmhs-advsimd (vector)") (v3 (0 1 2 3) (mask-if esize (>= x y))))
+(defa64 cmeq-advsimd-reg (:doc "cmeq-advsimd-reg (scalar)") (s3 (3) (mask-if esize (= x y))))
+(defa64 cmeq-advsimd-reg-bitwise-simd (:doc "cmeq-advsimd-reg (vector)") (v3 (0 1 2 3) (mask-if esize (= x y))))
+(defa64 cmtst-advsimd (:doc "cmtst-advsimd (scalar)") (s3 (3) (mask-if esize (/= (logand x y) 0))))
+(defa64 cmtst-advsimd-bitwise-simd (:doc "cmtst-advsimd (vector)") (v3 (0 1 2 3) (mask-if esize (/= (logand x y) 0))))
 
 ;; _unary_cmp_int_bulk, _lessthan: against zero
-(defmacro defcmp0 (sname vname test)
-  `(progn (defa64 ,sname (:doc ,(format nil "~(~A~) (scalar, zero)" sname)) (s2 (3) (mask-if esize ,test)))
-          (defa64 ,vname (:doc ,(format nil "~(~A~) (vector, zero)" sname)) (v2 (0 1 2 3) (mask-if esize ,test)))))
-(defcmp0 cmgt-advsimd-zero cmgt-advsimd-zero-bulk-simd (> (sext esize x) 0))
-(defcmp0 cmge-advsimd-zero cmge-advsimd-zero-bulk-simd (>= (sext esize x) 0))
-(defcmp0 cmeq-advsimd-zero cmeq-advsimd-zero-bulk-simd (= x 0))
-(defcmp0 cmle-advsimd cmle-advsimd-bulk-simd (<= (sext esize x) 0))
-(defcmp0 cmlt-advsimd cmlt-advsimd-lessthan-simd (< (sext esize x) 0))
+(defa64 cmgt-advsimd-zero (:doc "cmgt-advsimd-zero (scalar, zero)") (s2 (3) (mask-if esize (> (sext esize x) 0))))
+(defa64 cmgt-advsimd-zero-bulk-simd (:doc "cmgt-advsimd-zero (vector, zero)") (v2 (0 1 2 3) (mask-if esize (> (sext esize x) 0))))
+(defa64 cmge-advsimd-zero (:doc "cmge-advsimd-zero (scalar, zero)") (s2 (3) (mask-if esize (>= (sext esize x) 0))))
+(defa64 cmge-advsimd-zero-bulk-simd (:doc "cmge-advsimd-zero (vector, zero)") (v2 (0 1 2 3) (mask-if esize (>= (sext esize x) 0))))
+(defa64 cmeq-advsimd-zero (:doc "cmeq-advsimd-zero (scalar, zero)") (s2 (3) (mask-if esize (= x 0))))
+(defa64 cmeq-advsimd-zero-bulk-simd (:doc "cmeq-advsimd-zero (vector, zero)") (v2 (0 1 2 3) (mask-if esize (= x 0))))
+(defa64 cmle-advsimd (:doc "cmle-advsimd (scalar, zero)") (s2 (3) (mask-if esize (<= (sext esize x) 0))))
+(defa64 cmle-advsimd-bulk-simd (:doc "cmle-advsimd (vector, zero)") (v2 (0 1 2 3) (mask-if esize (<= (sext esize x) 0))))
+(defa64 cmlt-advsimd (:doc "cmlt-advsimd (scalar, zero)") (s2 (3) (mask-if esize (< (sext esize x) 0))))
+(defa64 cmlt-advsimd-lessthan-simd (:doc "cmlt-advsimd (vector, zero)") (v2 (0 1 2 3) (mask-if esize (< (sext esize x) 0))))
 
 ;;; ---- maximum, minimum, absolute difference ------------------------------------------------------
 ;; _max_min_single, _diff

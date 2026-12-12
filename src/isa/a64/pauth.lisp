@@ -292,6 +292,26 @@
                                                        ,(ecase m (:x16 '(xreg 16 64)) (:sp '(xreg-sp 31 64)) (:zero 0))))))))
     (and clauses `(case (logior (ash ,crm 3) ,op2) ,@clauses))))
 
+(defmacro pac-hint-op (key sign dst mod)
+  (when (pac-enabled-p key)
+    `(set-x ,dst 64 (,(if (= sign 1) 'pac-add 'pac-auth) ,key (xreg ,dst 64)
+                     ,(ecase mod (:x16 '(xreg 16 64)) (:sp '(xreg-sp 31 64)) (:zero 0))))))
+
+;; Explicit hint-space PAC/AUT encodings (under :pauth, matching xpac-strip-hint):
+;; bit 9 selects CRm 0001 (17/16) vs 0011 (30/zero or sp); bit 5 selects op2<0>.
+(defa64x pacia1716 pacia-pacia-hint ((9 0) (5 0)) (:doc "pacia1716") (:feature :pauth) (pac-hint-op :ia 1 17 :x16))
+(defa64x paciaz pacia-pacia-hint ((9 1) (5 0)) (:doc "paciaz") (:feature :pauth) (pac-hint-op :ia 1 30 :zero))
+(defa64x paciasp pacia-pacia-hint ((9 1) (5 1)) (:doc "paciasp") (:feature :pauth) (pac-hint-op :ia 1 30 :sp))
+(defa64x pacib1716 pacib-pacib-hint ((9 0) (5 0)) (:doc "pacib1716") (:feature :pauth) (pac-hint-op :ib 1 17 :x16))
+(defa64x pacibz pacib-pacib-hint ((9 1) (5 0)) (:doc "pacibz") (:feature :pauth) (pac-hint-op :ib 1 30 :zero))
+(defa64x pacibsp pacib-pacib-hint ((9 1) (5 1)) (:doc "pacibsp") (:feature :pauth) (pac-hint-op :ib 1 30 :sp))
+(defa64x autia1716 autia-autia-hint ((9 0) (5 0)) (:doc "autia1716") (:feature :pauth) (pac-hint-op :ia 0 17 :x16))
+(defa64x autiaz autia-autia-hint ((9 1) (5 0)) (:doc "autiaz") (:feature :pauth) (pac-hint-op :ia 0 30 :zero))
+(defa64x autiasp autia-autia-hint ((9 1) (5 1)) (:doc "autiasp") (:feature :pauth) (pac-hint-op :ia 0 30 :sp))
+(defa64x autib1716 autib-autib-hint ((9 0) (5 0)) (:doc "autib1716") (:feature :pauth) (pac-hint-op :ib 0 17 :x16))
+(defa64x autibz autib-autib-hint ((9 1) (5 0)) (:doc "autibz") (:feature :pauth) (pac-hint-op :ib 0 30 :zero))
+(defa64x autibsp autib-autib-hint ((9 1) (5 1)) (:doc "autibsp") (:feature :pauth) (pac-hint-op :ib 0 30 :sp))
+
 ;;; ---- PACIA .. AUTDB: Xd signed or authenticated ----------------------------------------
 ;; the modifier Xn|SP (Z 0), or 0 (Z 1: PACIZA .. AUTDZB, where Rn must be 31)
 (defmacro pac-1src (op key)

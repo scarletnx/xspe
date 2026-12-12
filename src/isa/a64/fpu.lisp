@@ -10,8 +10,8 @@
 ;;;; from half precision are Armv8.0's) and FMOV's top half (ftype 10). A
 ;;;; scalar result clears the V register above it (set-v). FRINT32X,
 ;;;; FRINT32Z, FRINT64X, FRINT64Z (FEAT_FRINTTS), FJCVTZS (FEAT_JSCVT) and
-;;;; BFCVT (FEAT_BF16) are not the A57's: their encodings have no
-;;;; semantics, so they are undefined (src/isa/a64/README.md).
+;;;; BFCVT (FEAT_BF16) are gated by their model features (:frintts, :jscvt,
+;;;; :bf16), so they stay undefined on el0, a57 and a78c (src/isa/a64/README.md).
 
 (in-package :isa.a64)
 
@@ -126,6 +126,33 @@
 (defa64 frintz-float (:doc "frintz (scalar)") (frint-body 2 0))
 (defa64 frintx-float (:doc "frintx (scalar)") (frint-body (fp-rm c) 1))
 (defa64 frinti-float (:doc "frinti (scalar)") (frint-body (fp-rm c) 0))
+
+;; FRINT32Z, FRINT32X, FRINT64Z, FRINT64X (FEAT_FRINTTS): ftype<0> at bit 22
+;; picks single (0) or double (1) precision; Z rounds toward zero, X uses FPCR
+(defa64x frint32z-float-s frint32z-float ((22 0)) (:doc "frint32z (single)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 32 (fp-round-int-n-s cpu c (vget rn 32) 2 32))))
+(defa64x frint32z-float-d frint32z-float ((22 1)) (:doc "frint32z (double)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 64 (fp-round-int-n-d cpu c (vget rn 64) 2 32))))
+(defa64x frint32x-float-s frint32x-float ((22 0)) (:doc "frint32x (single)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 32 (fp-round-int-n-s cpu c (vget rn 32) (fp-rm c) 32))))
+(defa64x frint32x-float-d frint32x-float ((22 1)) (:doc "frint32x (double)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 64 (fp-round-int-n-d cpu c (vget rn 64) (fp-rm c) 32))))
+(defa64x frint64z-float-s frint64z-float ((22 0)) (:doc "frint64z (single)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 32 (fp-round-int-n-s cpu c (vget rn 32) 2 64))))
+(defa64x frint64z-float-d frint64z-float ((22 1)) (:doc "frint64z (double)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 64 (fp-round-int-n-d cpu c (vget rn 64) 2 64))))
+(defa64x frint64x-float-s frint64x-float ((22 0)) (:doc "frint64x (single)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 32 (fp-round-int-n-s cpu c (vget rn 32) (fp-rm c) 64))))
+(defa64x frint64x-float-d frint64x-float ((22 1)) (:doc "frint64x (double)") (:feature :frintts)
+  (let ((c (reg fpcr))) (set-v rd 64 (fp-round-int-n-d cpu c (vget rn 64) (fp-rm c) 64))))
+
+;; BFCVT (FEAT_BF16): scalar binary32 -> bfloat16 into low 16 bits of Vd
+(defa64 bfcvt-float (:doc "bfcvt") (:feature :bf16)
+  (set-v rd 16 (fp-s2bf cpu (reg fpcr) (vget rn 32))))
+
+;; FJCVTZS (FEAT_JSCVT): JavaScript binary64 -> signed 32-bit integer + NZCV
+(defa64 fjcvtzs (:doc "fjcvtzs") (:feature :jscvt)
+  (set-x rd 32 (fp-fjcvtzs cpu (reg fpcr) (vget rn 64))))
 
 ;;; ---- the conversions to and from integers -------------------------------------------------
 ;; [a64.sail] execute_aarch64_instrs_float_convert_int: FPToFixed with no

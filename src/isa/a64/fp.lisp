@@ -241,6 +241,94 @@
     (:f32 `(ash (+ 127 ,k) 23))
     (:f64 `(ash (+ 1023 ,k) 52))))
 
+;; FPRoundIntN (FEAT_FRINTTS): A to an integral value in RM (a core code),
+;; clamped to the signed INTSIZE-bit range [-2^(intsize-1), 2^(intsize-1)-1].
+;; Out-of-range values and infinities return -2^(intsize-1) with IOC; NaNs
+;; propagate via fp-nan1; in-range inexact results raise IXC.
+(defmacro fp-round-int-n-impl (fmt c a rm intsize)
+  (let ((sign (ecase fmt (:f32 #x80000000) (:f64 #x8000000000000000))))
+    `(let ((x (fp-in ,fmt ,c ,a)))
+       (if (fnan-p ,fmt x)
+           (fp-nan1 ,fmt ,c x)
+           (let* ((hi (if (= ,intsize 32) (fp-pow2 ,fmt 31) (fp-pow2 ,fmt 63)))
+                  (lo (logior ,sign hi)))
+             (if (finf-p ,fmt x)
+                 (progn (fp-raise 1) lo)
+                 (let ((r (fround-int ,fmt ,rm x)))
+                   (if (or (= (flt ,fmt r lo) 1) (= (fle ,fmt hi r) 1))
+                       (progn (fp-raise 1) lo)
+                       (progn (when (/= r x) (fp-raise-kept 16))
+                              r)))))))))
+(defun fp-round-int-n-s (cpu c a rm intsize)
+  (declare (type a64 cpu) (type (unsigned-byte 32) c a)
+           (type (unsigned-byte 3) rm) (type (unsigned-byte 7) intsize))
+  (with-isa (a64) (fp-round-int-n-impl :f32 c a rm intsize)))
+(defun fp-round-int-n-d (cpu c a rm intsize)
+  (declare (type a64 cpu) (type (unsigned-byte 32) c) (type (unsigned-byte 64) a)
+           (type (unsigned-byte 3) rm) (type (unsigned-byte 7) intsize))
+  (with-isa (a64) (fp-round-int-n-impl :f64 c a rm intsize)))
+
+;; FPConvertBF (FEAT_BF16): binary32 A -> bfloat16 (round to nearest even,
+;; subnormals flushed to signed zero, NaNs quietened without raising flags).
+(defun fp-s2bf (cpu c a)
+  (declare (type a64 cpu) (type (unsigned-byte 32) c a) (ignore cpu))
+  (let ((e (bit-field a 23 8)) (frac (bit-field a 0 23)) (sgn (ash (bit-at a 31) 15)))
+    (cond ((and (= e 255) (/= frac 0))
+           (if (dn-p c) #x7FC0 (logior (ash a -16) #x0040)))
+          ((= e 0) sgn)
+          ((= e 255) (ash a -16))
+          (t (wrap 16 (ash (+ a #x7FFF (bit-at a 16)) -16))))))
+
+;; FPToFixedJS (FEAT_JSCVT): binary64 A -> signed 32-bit integer modulo 2^32,
+;; setting NZCV to 0 Z 0 0 where Z = 1 iff A is a finite non-negative-zero
+;; exact integer in [-2^31, 2^31 - 1]. Raises IOC on NaN/Inf/out-of-range,
+;; IXC when in-range with a non-zero fractional part.
+(defun fp-fjcvtzs (cpu c a)
+  (declare (type a64 cpu) (type (unsigned-byte 32) c) (type (unsigned-byte 64) a))
+  (with-isa (a64)
+    (let* ((x (fp-in :f64 c a))
+           (sgn (fsign :f64 x))
+           (e (bit-field x 52 11))
+           (frac (bit-field x 0 52)))
+      (cond ((or (fnan-p :f64 x) (finf-p :f64 x))
+             (fp-raise 1)
+             (set-reg nzcv 0)
+             0)
+            ((fzero-p :f64 x)
+             (set-reg nzcv (if (= sgn 0) 4 0))
+             0)
+            (t
+             (let* ((exp (if (= e 0) -1022 (- e 1023)))
+                    (sig (if (= e 0) frac (logior (ash 1 52) frac)))
+                    (fits (or (< exp 31) (and (= exp 31) (= sgn 1) (= (ash sig -21) #x80000000))))
+                    (res 0)
+                    (inexact 0))
+               (declare (type (signed-byte 32) exp) (type (unsigned-byte 64) sig)
+                        (type (unsigned-byte 32) res) (type bit inexact))
+               (cond ((< exp 0)
+                      (setq res 0 inexact 1))
+                     ((< exp 52)
+                      (let* ((sh (- 52 exp))
+                             (mag (wrap 32 (ash sig (- sh))))
+                             (rem (logand sig (- (ash 1 sh) 1))))
+                        (setq res (if (= sgn 1) (wrap 32 (- mag)) mag)
+                              inexact (if (/= rem 0) 1 0))))
+                     ((< exp 84)
+                      (let ((mag (wrap 32 (ash sig (- exp 52)))))
+                        (setq res (if (= sgn 1) (wrap 32 (- mag)) mag)
+                              inexact 0)))
+                     (t
+                      (setq res 0 inexact 0)))
+               (cond ((not fits)
+                      (fp-raise 1)
+                      (set-reg nzcv 0))
+                     ((= inexact 1)
+                      (fp-raise 16)
+                      (set-reg nzcv 0))
+                     (t
+                      (set-reg nzcv 4)))
+               res))))))
+
 ;; FPToFixed: A times 2^FBITS rounded in RM (a core code) to an integer of
 ;; WIDTH (32 or 64) bits, signed unless UNSIGNED, saturated (IOC, no IXC);
 ;; a NaN gives 0 (IOC); IXC where inexact. For f16 (bias 15 < FBITS <= 64),

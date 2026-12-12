@@ -1,0 +1,6 @@
+bc.cond checks passed
+bfcvt checks passed
+fjcvtzs checks passed
+frint32/64 checks passed
+sysl/hints checks passed
+[exit 0]

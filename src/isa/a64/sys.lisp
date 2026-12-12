@@ -411,6 +411,10 @@
                (t (raise :illegal)))
          (raise :illegal)))))
 
+;; SYSL ([SAILARM] decode_sysl_aarch64_instrs_system_sysops): system instruction
+;; with result; no EL0 or ARMv8.0-A SYSL operation is defined, so it raises :illegal.
+(defa64 sysl (:doc "sysl") (raise :illegal))
+
 ;;; ---- hints and barriers ------------------------------------------------------------
 ;; HINT: NOP, YIELD, WFE, WFI, SEV, SEVL and the PAuth hints (PAC-HINT,
 ;; pauth.lisp), which do nothing with PAuth's keys disabled (nx.sail) and
@@ -449,6 +453,15 @@
 ;; register as it is (pauth.lisp), except XPACLRI, which strips X30; with a
 ;; key enabled PACIASP .. AUTIBSP sign or authenticate (PAC-HINT)
 (defa64 esb (:doc "esb") (:feature :ras) nil)
+;; Feature-gated system hints: when the model lacks the feature, HINT above
+;; executes them as NOPs as required by ARMv8.0 hint-space compatibility.
+(defa64 bti (:doc "bti") (:feature :bti) nil)
+(defa64 chkfeat (:doc "chkfeat") (:feature :chk)
+  (set-x 16 64 (logand (xreg 16 64) (lognot (if (a64-has :gcs) 1 0)))))
+(defa64 clrbhb (:doc "clrbhb") (:feature :clrbhb) nil)
+(defa64 csdb (:doc "csdb") (:feature :csdb) nil)
+(defa64 dgh (:doc "dgh") (:feature :dgh) nil)
+(defa64 gcsb (:doc "gcsb") (:feature :gcs) nil)
 (defa64 dmb (:doc "dmb") nil)
 (defa64 dsb (:doc "dsb") nil)
 (defa64 isb (:doc "isb") nil)

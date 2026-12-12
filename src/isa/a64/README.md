@@ -116,16 +116,20 @@ the two EL0 models: each A78C feature runs in a78c and is undefined in el0
 has not (JSCVT, FCMA, BF16, I8MM, SHA512, SHA3, SM3, FlagM2, FRINTTS, MSR
 and MRS SSBS, DIT) and MSR PAN and UAO at EL0 are undefined in both.
 
-## Not implemented
+## Feature gating and coverage
 
-The encodings of features neither the Cortex-A57 ([A57TRM]) nor the
-Cortex-A78C has have no semantics, so they are undefined in every model:
-BC.cond, CHKFEAT, CLRBHB, GCSB, DGH, CSDB, FRINT32X/Z, FRINT64X/Z,
-FJCVTZS and BFCVT (BTI is a hint, a NOP). The A78C's features after
-ARMv8.0 (LSE, the ordered accesses, RDM, DotProd, FP16, FlagM, ESB, PAuth)
-are the a78c model's: in el0 and a57 they are undefined too, their hints
-NOPs. The roots leave out BF16, FCMLA, FCADD, FMLAL, USDOT, SUDOT,
-SHA512, SHA3, SM3 and SM4 (tools/sailscaf/a64.roots names them).
+All 933 encodings in `gen/enc.lisp` have explicit `defa64` / `defa64x` /
+`defa64w` semantics (100%). Encodings of features neither the Cortex-A57
+([A57TRM]) nor the Cortex-A78C implements are gated by their model features
+(`:hbc` for `BC.cond`, `:bf16` for `BFCVT`, `:jscvt` for `FJCVTZS`,
+`:frintts` for `FRINT32X/Z` and `FRINT64X/Z`, and `:bti`/`:chk`/`:clrbhb`/
+`:csdb`/`:dgh`/`:gcs` for the system hints), so they remain undefined (or
+hint-space NOPs) on `el0`, `a57` and `a78c`, while `a64_extfeat` tests them
+directly. The A78C's features after ARMv8.0 (LSE, the ordered accesses, RDM,
+DotProd, FP16, FlagM, ESB, PAuth) are the a78c model's: in `el0` and `a57`
+they stay undefined too, their hints NOPs. The roots leave out vector BF16,
+FCMLA, FCADD, FMLAL, USDOT, SUDOT, SHA512, SHA3, SM3 and SM4
+(`tools/sailscaf/a64.roots` names them).
 
 ## Models
 

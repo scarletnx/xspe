@@ -30,6 +30,9 @@
 ;; pc + imm19 * 4 (+-1 MiB), pc + imm14 * 4 (+-32 KiB) where the test holds
 (defa64 b-cond (:doc "b.cond")
   (when (= (condition-holds cond) 1) (branch-to (pc-rel (sext 21 (ash imm19 2))))))
+;; BC.cond (FEAT_HBC, ARMv8.8): hinted conditional branch
+(defa64 bc-cond (:doc "bc.cond") (:feature :hbc)
+  (when (= (condition-holds cond) 1) (branch-to (pc-rel (sext 21 (ash imm19 2))))))
 (defa64w cbz (w) (when (= (xreg rt w) 0) (branch-to (pc-rel (sext 21 (ash imm19 2))))))
 (defa64w cbnz (w) (when (/= (xreg rt w) 0) (branch-to (pc-rel (sext 21 (ash imm19 2))))))
 ;; the bit b5:b40 of Xt (b5 picks the width, so the bit is in it)

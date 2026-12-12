@@ -1,11 +1,11 @@
-a64: 834 instructions, 834 priced
-kind alu: 246
+a64: 835 instructions, 835 priced
+kind alu: 251
 kind bitcnt: 10
 kind branch: 9
 kind div32: 1
 kind div64: 58
 kind load: 56
-kind mul: 205
+kind mul: 201
 kind mulh: 2
 kind setcc: 4
 kind shift: 207

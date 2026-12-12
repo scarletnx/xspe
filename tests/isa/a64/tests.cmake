@@ -78,6 +78,10 @@ foreach(mode hle mle)
 endforeach()
 # the system instructions at EL0: MRS, MSR, DC ZVA, hints and barriers
 xspe_eval_test(a64_sys ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/sys.lisp)
+# extended ARMv8.x/v9.x features (BC.cond, BFCVT, FJCVTZS, FRINT32/64, SYSL, system & PAuth hints)
+set(XSPE_A64_EXT ${XSPE_A64})
+list(TRANSFORM XSPE_A64_EXT REPLACE "/model/${XSPE_A64_MODEL}\\.lisp$" "/../../../tests/isa/a64/extmodel.lisp")
+xspe_eval_test(a64_extfeat ${XSPE_CORE} ${XSPE_A64_EXT} ${a64_t}/extfeat.lisp)
 # the groups against qemu-aarch64 -cpu cortex-a57 (qemu/qemu.cmake): left out, and configure says so,
 # without qemu-aarch64 or the LLVM tools
 find_program(XSPE_QEMU_AARCH64 qemu-aarch64)
