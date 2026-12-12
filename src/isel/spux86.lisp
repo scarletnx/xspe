@@ -15,7 +15,7 @@
   ;; seen changes them (the seeds of front.lisp, as the PPU's FPSCR[RN])
   (defparameter *spu-seeds* '((fpscr 104 4 0)))
 
-  (defun spu-x86-search (&optional names (strategy :cover))
+  (defun spu-x86-search (&optional names (strategy :best))
     "SPU -> x86-64 variants via the generic DEFINSN front (GUEST-SEARCH)"
     (guest-search 'isa.spu::spu (isel-host :x86) :names names :strategy strategy :seeds *spu-seeds*))
 

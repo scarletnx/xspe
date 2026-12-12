@@ -14,3 +14,24 @@
 (let ((p (pair-search "toy" #'toy-plans)))
   (format t "toy: searched ~D; the plans ~:[differ~;the same~]; a list held twice ~:[two lists~;one list~]~%"
           *searched* (let ((*searched* 0)) (same-plans-p p (toy-plans))) (eq (second (first p)) (third (first p)))))
+
+;; The mixed search compares whole cases. A lower price under a different
+;; guard or for fewer writes must never displace a covered variant.
+(defun check-plan-choice ()
+  (let* ((old '(10 (guard) (((:gpr r) :leaf a)) ((flag . 1))))
+         (tie '(10 (guard) (((:gpr r) :leaf b)) ((flag . 1))))
+         (winner '(7 (guard) (((:gpr r) :leaf c)) ((flag . 1))))
+         (bad '(3 (guard) (((:gpr r) :leaf d)) ((flag . 1))))
+         (narrow '(1 (extra guard) (((:gpr r) :leaf e)) ((flag . 1))))
+         (other '(2 (guard) (((:gpr s) :leaf f)) ((flag . 1))))
+         (tried nil))
+    (flet ((proof (v)
+             (push (car v) tried)
+             (if (eq v bad) '(:refuted) '(:proved))))
+      (unless (and (eq old (best-proved-variant old (list tie narrow other) #'proof))
+                   (null tried)
+                   (eq winner (best-proved-variant old (list winner bad) #'proof))
+                   (equal tried '(7 3))
+                   (null (best-proved-variant nil (list bad) #'proof)))
+        (error "bad plan selection or proof order ~S" tried)))))
+(check-plan-choice)

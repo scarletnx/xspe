@@ -345,7 +345,7 @@
         (eg-tile (static-split (simp (if store e `(wrap ,w ,e)))) kind
                  (and (not store) `(wrap ,w ,e))))))
 
-  (defun synth-strategy (&key slots isa)
+  (defun synth-strategy (&key slots isa enumerate-only)
     "CEGIS as a strategy: a write's expression (wrapped to 64 bits, static
      choices lifted) synthesised from the host's tiles (the tree cover, then
      the e-graph, trying each subterm), every candidate proved against it at
@@ -358,7 +358,7 @@
              (pins (remove-if-not (lambda (a) (member (car a) fields)) assume)))
         (flet ((pre (tests) `(and ,@guards ,@tests ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) pins))))
           (synth-plan (static-split (simp `(wrap 64 ,e))) w
-                      :fields fields :widths *field-widths* :pins pins
+                      :fields fields :widths *field-widths* :pins pins :enumerate-only enumerate-only
                       :cover-fn (lambda (y)
                                   (multiple-value-bind (c plan) (cover y :i64 nil (make-hash-table :test 'equal))
                                     (if c (values c plan) (eg-tile y :i64))))
@@ -372,3 +372,73 @@
                                      (prove-same `(wrap ,xw ,x) `(wrap ,xw (wrap 64 ,h))
                                                  :fields *field-widths* :slots slots :assume (pre tests)
                                                  :isa isa))))))))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun same-plan-case-p (a b)
+    "A cheaper variant must still apply to the same inputs and make the same writes."
+    (and (equal (fourth a) (fourth b))
+         (equal (second a) (second b))
+         (equal (mapcar #'car (third a)) (mapcar #'car (third b)))))
+
+  (defun best-proved-variant (old candidates prove)
+    "Keep OLD on ties. Check only strict improvements, cheapest first, against the guest."
+    (or (find-if (lambda (v)
+                   (and (or (null old) (and (< (first v) (first old)) (same-plan-case-p old v)))
+                        (eq :proved (car (funcall prove v)))))
+                 (stable-sort (copy-list candidates) #'< :key #'first))
+        old))
+
+  (defun within-search-size-p (expr limit)
+    "Stop at LIMIT even on a large shared lane DAG."
+    (labels ((visit (x)
+               (and (>= (decf limit) 0) (or (atom x) (every #'visit (cdr x))))))
+      (visit expr)))
+
+  (defun plan-synth-p (expr kind)
+    ;; Enumeration has integer samples for scalar leaves. In particular a
+    ;; 128-bit register is not an unconstrained 64-bit sample.
+    (and (eq kind :i64) (within-search-size-p expr *synth-size*) (engine-leaves-p expr)
+         (dynamic-leaves expr) (not (unsampled expr (mapcar #'car *field-widths*)))
+         (every (lambda (op)
+                  (member op '(wrap sext ash + - * logand logior logxor lognot logandc1 logandc2
+                               b2i bit-at logbitp logtest if = /= < <= > >= zerop not and or
+                               clz ctz logcount rotl rotr bswap ldb byte)))
+                (form-ops expr))))
+
+  (defun best-search-variants (insn items cover slots isa prove)
+    "Compare complete cases after CASE-VARIANT prices shared subplans. An engine
+     that misses a write may keep the cover for it. All use the emitter's tiles."
+    (let ((eg (egraph-strategy)) (synth (synth-strategy :slots slots :isa isa :enumerate-only t))
+          (memo (make-hash-table :test 'equal))
+          (*synth-iterations* (min 2 *synth-iterations*))
+          (*synth-pool* (min 8 *synth-pool*))
+          (*synth-holes-enabled* nil) (*synth-stoke-enabled* nil)
+          (*synth-stats* nil) (*seed* 12345))
+      (labels ((choices (target e assume guards)
+                 (let ((key (list target e assume)))
+                   (or (gethash key memo)
+                       (setf (gethash key memo)
+                             (let* ((base (multiple-value-list (funcall cover target e assume guards)))
+                                    (kind (write-kind target))
+                                    (try (and (member kind '(:i64 :effect))
+                                              (not (eql 0 (first base))) (within-search-size-p e 64))))
+                               (flet ((candidate (strategy)
+                                        (multiple-value-bind (cost plan) (funcall strategy target e assume guards)
+                                          (if cost (list (port-plan-cost plan cost kind) plan) base))))
+                                 (list base
+                                       (if try (candidate eg) base)
+                                       (if (and try (plan-synth-p e kind))
+                                           (let ((*synth-bound* (min *synth-bound* (or (first base) *synth-bound*))))
+                                             (candidate synth))
+                                           base))))))))
+               (run (item index)
+                 (search-variants insn (lambda (i) (declare (ignore i)) (list item))
+                                  (lambda (target e assume guards)
+                                    (values-list (nth index (choices target e assume guards)))))))
+        (loop for item in items append
+          (let* ((base (run item 0))
+                 (others (remove-duplicates (append (run item 1) (run item 2)) :test #'equal)))
+            (if base
+                (loop for old in base collect (best-proved-variant old others prove))
+                (let ((new (best-proved-variant nil others prove)))
+                  (and new (list new))))))))))

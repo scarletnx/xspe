@@ -49,7 +49,7 @@
              (*prove-isa* 'isa.ppc::ppu))
          ,@body)))
 
-  (defun ppu-x86-search (&optional names (strategy :cover))
+  (defun ppu-x86-search (&optional names (strategy :best))
     "PPU -> x86-64 variants via the generic DEFINSN front (GUEST-SEARCH)"
     (guest-search 'isa.ppc::ppu (isel-host :x86)
                   :names names :strategy strategy

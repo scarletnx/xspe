@@ -25,7 +25,7 @@
     "for each instruction (of NAMES, or all), the e-graph's variants against
      the tree cover's: same cost, cheaper, dearer, new (no tree cover) or
      lost (no e-graph cover), each new or cheaper one proved"
-    (let ((tree (if (and names (null *ppu-x86-tilings*)) (ppu-x86-search names) (ppu-x86-tilings)))
+    (let ((tree (ppu-x86-search names :cover))
           (same 0) (better nil) (worse nil) (new nil) (lost nil) (*print-pretty* nil))
       (x86-tiles)
       (multiple-value-bind (eg us) (timed (ppu-eg-search names))
