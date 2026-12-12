@@ -226,16 +226,19 @@ if(XSPE_REGEN)
     set(XSPE_RISCV_OPCODES_DIR "${riscv-opcodes_SOURCE_DIR}" CACHE INTERNAL "riscv-opcodes")
     message(STATUS "riscv-opcodes: ${XSPE_RISCV_OPCODES_DIR}")
 
-    # the Hexagon tables (src/isa/hexagon/gen, tools/isagen/hexagon.lisp): QEMU's target/hexagon, Qualcomm's imported tables
-    # (GPL-2.0-or-later). XSPE_QEMU_DIR may name a checkout of the pinned commit instead of the download.
-    set(XSPE_QEMU_DIR "" CACHE PATH "a QEMU checkout at the commit cpmfile.json pins, for tools/isagen/hexagon.lisp")
+    # the Hexagon and HPPA tables (src/isa/hexagon/gen, src/isa/hppa/gen): QEMU's target/hexagon and target/hppa
+    # (GPL-2.0-or-later / LGPL-2.1-or-later). XSPE_QEMU_DIR may name a checkout of the pinned commit instead of the download.
+    set(XSPE_QEMU_DIR "" CACHE PATH "a QEMU checkout at the commit cpmfile.json pins, for tools/isagen/hexagon.lisp and hppa.lisp")
     if(XSPE_QEMU_DIR)
         set(XSPE_QEMU_HEXAGON_DIR "${XSPE_QEMU_DIR}/target/hexagon" CACHE INTERNAL "QEMU's target/hexagon")
+        set(XSPE_QEMU_HPPA_DIR "${XSPE_QEMU_DIR}/target/hppa" CACHE INTERNAL "QEMU's target/hppa")
     else()
         AddJsonPackage(NAME qemu DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
         set(XSPE_QEMU_HEXAGON_DIR "${qemu_SOURCE_DIR}/target/hexagon" CACHE INTERNAL "QEMU's target/hexagon")
+        set(XSPE_QEMU_HPPA_DIR "${qemu_SOURCE_DIR}/target/hppa" CACHE INTERNAL "QEMU's target/hppa")
     endif()
     message(STATUS "QEMU's target/hexagon: ${XSPE_QEMU_HEXAGON_DIR}")
+    message(STATUS "QEMU's target/hppa: ${XSPE_QEMU_HPPA_DIR}")
 
     # the GBSM83's opcode table (src/isa/gbsm83/gen, tools/isagen/gbsm83.lisp): gbdev's gb-opcodes, CC0, read for facts only
     string(JSON xspe_gbop_url GET "${xspe_cpm_json}" gb-opcodes url)

@@ -56,6 +56,7 @@
   * [The flattened devicetree (src/lib/fdt, tools/fdt)](#the-flattened-devicetree-srclibfdt-toolsfdt)
   * [Vintage PC sound (src/core/audfm.lisp, src/dev/isa, src/dev/opl, src/dev/sb16, src/dev/gus)](#vintage-pc-sound-srccoreaudfmlisp-srcdevisa-srcdevopl-srcdevsb16-srcdevgus)
   * [SUBLEQ (src/isa/subleq, src/sys/subleq, src/isel/sq.lisp)](#subleq-srcisasubleq-srcsyssubleq-srciselsqlisp)
+  * [Hewlett-Packard PA-RISC (src/isa/hppa, tools/isagen/hppa.lisp)](#hewlett-packard-pa-risc-srcisahppa-toolsisagenhppalisp)
   * [Qualcomm Hexagon (src/isa/hexagon, tools/isagen/hexagon.lisp)](#qualcomm-hexagon-srcisahexagon-toolsisagenhexagonlisp)
   * [Cadence Tensilica Xtensa (src/isa/xtensa)](#cadence-tensilica-xtensa-srcisaxtensa)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
@@ -4654,6 +4655,27 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   SBN): Mem[b] = Mem[b] - Mem[a]; if Mem[b] < 0 goto c; after Gilreath and
   Laplante, *Computer Architecture: A Minimalist Perspective* (2003)
   *(unverified: the book is not at hand)*. The model sn32.
+
+### Hewlett-Packard PA-RISC (src/isa/hppa, tools/isagen/hppa.lisp)
+
+- **[QEMU-HPPA]** QEMU, https://gitlab.com/qemu-project/qemu, commit
+  `08c9bbb825148dec9669f5184ecf18823bb6d631` (pinned in `cpmfile.json`),
+  `target/hppa/insns.decode` (LGPL-2.1-or-later). `tools/isagen/hppa.lisp`
+  parses the decodetree specification (field slices, formats, overlap groups,
+  and all 286 32-bit instruction patterns) to write
+  `src/isa/hppa/gen/opcodes.lisp`. `target/hppa/translate.c` and
+  `target/hppa/cpu.h` were read as facts for the decodetree argument
+  expanders (`expand_16`, `expand_12a`, `expand_11a`, `assemble_6`,
+  `ma_to_m`, `cmpbid_c`, `pa20_d`), PSW bit positions, FPSR layout, and
+  single-precision half-register indexing.
+- **[PA11]** Hewlett-Packard. *PA-RISC 1.1 Architecture and Instruction Set
+  Reference Manual*, Third Edition (1994) *(unverified: not at hand)*.
+  Models `hppa32` (32-bit GRs, IAQ delay slots and nullification, IEEE 754
+  FPU).
+- **[PA20]** Gerry Kane, Hewlett-Packard. *PA-RISC 2.0 Architecture*
+  (Prentice Hall, 1996) *(unverified: not at hand)*. Models `hppa64`
+  (64-bit wide addressing `PSW.W`, 64-bit conditions `d=1`, MAX-2 halfword
+  multimedia, `fmpyfadd`, `bve`, `ldd`/`std`, `stdby`).
 
 ### Qualcomm Hexagon (src/isa/hexagon, tools/isagen/hexagon.lisp)
 

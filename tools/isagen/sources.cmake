@@ -101,6 +101,10 @@ foreach(p insns hvx tables)
         TARGET hexagon-regen SETTINGS dir=${XSPE_QEMU_HEXAGON_DIR} "version=commit ${xspe_qemu_version}" part=${p})
 endforeach()
 
+# PA-RISC (HPPA): QEMU's target/hppa/insns.decode (cmake/deps.cmake)
+xspe_isagen(hppa SOURCE hppa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/hppa/gen/opcodes.lisp
+    SETTINGS in=${XSPE_QEMU_HPPA_DIR}/insns.decode "version=commit ${xspe_qemu_version}")
+
 # The PSP's error codes: pspsdk's pspkerror.h (cmake/deps.cmake)
 xspe_isagen(psp_sce SOURCE psp.lisp OUT ${PROJECT_SOURCE_DIR}/src/sys/psp/gen/sce.lisp TARGET psp-regen
     SETTINGS in=${XSPE_PSPSDK_DIR}/src/user/pspkerror.h version=${XSPE_PSPSDK_VERSION})

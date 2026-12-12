@@ -1,0 +1,85 @@
+hppa32 gr0 stays zero                               0000000000000000
+hppa32 ldo r3=100                                   0000000000000064
+hppa32 ldo r4=75                                    000000000000004B
+hppa32 ldil+ldo r5=#x12345923                       0000000012345923
+hppa32 addil r1=r5                                  0000000012345923
+hppa32 sh2add r3=65                                 0000000000000041
+hppa32 sub r4=15                                    000000000000000F
+hppa32 cmpclr r5=0                                  0000000000000000
+hppa32 nullified ldo keeps r6=123                   000000000000007B
+hppa32 post-nullify ldo r7=77                       000000000000004D
+hppa32 add_c r6=31                                  000000000000001F
+hppa32 and                                          00000000000F000F
+hppa32 or                                           000000000FFF0FFF
+hppa32 xor                                          000000000FF00FF0
+hppa32 andcm (r1 & ~r2)                             000000000F0000F0
+hppa32 uaddcm ~r2 low32                             00000000FF00F0F0
+hppa32 extr_imm byte=0x34                           0000000000000034
+hppa32 dep_imm r3=#xAABB55DD                        00000000AABB55DD
+hppa32 shrp_imm r7=#xDD112233                       00000000DD112233
+hppa32 ldw #xDEADBEEF                               00000000DEADBEEF
+hppa32 ldb BE #xDE                                  00000000000000DE
+hppa32 ldh BE+2 #xBEEF                              000000000000BEEF
+hppa32 ldc old=#xDEADBEEF                           00000000DEADBEEF
+hppa32 ldc cleared=0                                0000000000000000
+hppa32 delay slot r3=10                             000000000000000A
+hppa32 subroutine r5=15                             000000000000000F
+hppa32 nullified bl,n keeps r4=42                   000000000000002A
+hppa32 fadd_d 2.0+3.0=5.0                           4014000000000000
+hppa32 fmpy_d 5.0*3.0=15.0                          402E000000000000
+hppa32 fsqrt_d sqrt(9.0)=3.0                        4008000000000000
+hppa32 ftest nullified r10=1                        0000000000000001
+hppa32 post-ftest r11=55                            0000000000000037
+hppa32 xmpyu 7*6=42                                 000000000000002A
+hppa32 mfctl SAR=19                                 0000000000000013
+hppa32 mfsp SR5=#x77                                0000000000000077
+hppa32 mfia=#x1010                                  0000000000001010
+hppa32 break raises +exc-break+                     0000000000000009
+hppa64 gr0 stays zero                               0000000000000000
+hppa64 ldo r3=100                                   0000000000000064
+hppa64 ldo r4=75                                    000000000000004B
+hppa64 ldil+ldo r5=#x12345923                       0000000012345923
+hppa64 addil r1=r5                                  0000000012345923
+hppa64 sh2add r3=65                                 0000000000000041
+hppa64 sub r4=15                                    000000000000000F
+hppa64 cmpclr r5=0                                  0000000000000000
+hppa64 nullified ldo keeps r6=123                   000000000000007B
+hppa64 post-nullify ldo r7=77                       000000000000004D
+hppa64 add_c r6=31                                  000000000000001F
+hppa64 and                                          00000000000F000F
+hppa64 or                                           000000000FFF0FFF
+hppa64 xor                                          000000000FF00FF0
+hppa64 andcm (r1 & ~r2)                             000000000F0000F0
+hppa64 uaddcm ~r2 low32                             00000000FF00F0F0
+hppa64 extr_imm byte=0x34                           0000000000000034
+hppa64 dep_imm r3=#xAABB55DD                        00000000AABB55DD
+hppa64 shrp_imm r7=#xDD112233                       00000000DD112233
+hppa64 ldw #xDEADBEEF                               00000000DEADBEEF
+hppa64 ldb BE #xDE                                  00000000000000DE
+hppa64 ldh BE+2 #xBEEF                              000000000000BEEF
+hppa64 ldc old=#xDEADBEEF                           00000000DEADBEEF
+hppa64 ldc cleared=0                                0000000000000000
+hppa64 delay slot r3=10                             000000000000000A
+hppa64 subroutine r5=15                             000000000000000F
+hppa64 nullified bl,n keeps r4=42                   000000000000002A
+hppa64 fadd_d 2.0+3.0=5.0                           4014000000000000
+hppa64 fmpy_d 5.0*3.0=15.0                          402E000000000000
+hppa64 fsqrt_d sqrt(9.0)=3.0                        4008000000000000
+hppa64 ftest nullified r10=1                        0000000000000001
+hppa64 post-ftest r11=55                            0000000000000037
+hppa64 xmpyu 7*6=42                                 000000000000002A
+hppa64 mfctl SAR=19                                 0000000000000013
+hppa64 mfsp SR5=#x77                                0000000000000077
+hppa64 mfia=#x1010                                  0000000000001010
+hppa64 break raises +exc-break+                     0000000000000009
+hppa64 64-bit add                                   0000000200000000
+hppa64 hadd modular                                 9000000500070009
+hppa64 hadd_ss sat                                  7FFF000500070009
+hppa64 hshladd sh=1                                 7FFF00060009000C
+hppa64 mixw_r                                       0002000300050006
+hppa64 permh reverse                                0003000200017000
+hppa64 mtsarcm ~7&63=56                             0000000000000038
+hppa64 fmpyfadd_d 2*3+4=10.0                        4024000000000000
+hppa32 hadd illegal on pa1.1                        0000000000000008
+83 checks, 0 wrong
+[exit 0]

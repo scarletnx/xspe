@@ -56,6 +56,7 @@ licence allows it, and writes Lisp forms the ISA's own macros read
 | `tools/isagen/alpha.lisp` | GNU binutils' `opcodes/alpha-opc.c` | `src/isa/alpha/gen` | [src/isa/alpha/README.md](../src/isa/alpha/README.md) |
 | `tools/isagen/ia64.lisp` | GNU binutils' `opcodes/ia64-opc-*.c` and `bfd/cpu-ia64-opc.c` | `src/isa/ia64/gen` | [src/isa/ia64/README.md](../src/isa/ia64/README.md) |
 | `tools/isagen/hexagon.lisp` | QEMU's `target/hexagon` (`imported/*.def`, `*.idef`, `tag_rev_info.c.inc`, `attribs_def.h.inc`) | `src/isa/hexagon/gen` | [src/isa/hexagon/README.md](../src/isa/hexagon/README.md) |
+| `tools/isagen/hppa.lisp` | QEMU's `target/hppa/insns.decode` | `src/isa/hppa/gen/opcodes.lisp` | [src/isa/hppa/README.md](../src/isa/hppa/README.md) |
 | `tools/isagen/gbsm83.lisp` | gbdev's gb-opcodes (`Opcodes.json`) | `src/isa/gbsm83/gen` | [src/isa/gbsm83/README.md](../src/isa/gbsm83/README.md) |
 | `tools/isagen/gcdsp.lisp` | the LaTeX source of the GameCube DSP's user's manual, for its facts | `src/isa/gcdsp/gen` | [src/isa/gcdsp/README.md](../src/isa/gcdsp/README.md) |
 | `tools/isagen/spirv.lisp` | SPIRV-Headers' JSON grammar | `src/isa/spirv/gen` | [src/isa/spirv/README.md](../src/isa/spirv/README.md) |
