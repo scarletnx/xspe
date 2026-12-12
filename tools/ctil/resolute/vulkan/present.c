@@ -275,6 +275,7 @@ static struct {
 	uint32_t up_chunk, up_n;          /* the chunk's bytes (a power of two), the allocations */
 	uint32_t up_want_local;           /* host_vkp_open's mode 16: the description never reads it back */
 	uint32_t up_local;                /* 1: it is DEVICE_LOCAL memory the host writes (never reads) */
+	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
 	VkPipelineLayout layout;
 	/* translated programs: set 1 = the constant banks (dynamic offsets into
 	   the upload buffer); set 0 is empty without push descriptors */
@@ -517,6 +518,14 @@ static int make_upload(void)
 		fprintf(stderr, "present: the upload buffer is %u allocations of %u MB (%s)\n", (unsigned)P.up_n,
 			(unsigned)(chunk >> 20), why ? why : "?");
 	P.up_local = local != 0;
+	{
+		VkMemoryRequirements ureq;
+		int32_t ut;
+		vkGetBufferMemoryRequirements(P.dev, P.up_buf[0], &ureq);
+		ut = memory_type(ureq.memoryTypeBits,
+			local ? local : (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
+		P.up_cached = (ut >= 0 && (mp.memoryTypes[ut].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) ? 1u : 0u;
+	}
 	if (P.up_want_local) {
 		if (P.up_local)
 			fprintf(stderr, "present: the upload buffer is in device memory the host writes (memory type %d, heap of "
@@ -2078,6 +2087,12 @@ uint32_t CTIL_N(host_vkp_upload_chunk)(void)
 	return P.up_chunk;
 }
 
+/* 1 when the upload buffer's memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT, else 0 */
+uint32_t CTIL_N(host_vkp_upload_cached)(void)
+{
+	return P.up_cached;
+}
+
 /* what the device can do with FORMAT (a VkFormat) in optimal tiling: bit 0
    depth/stencil attachment, 1 colour attachment, 2 sampled, 3 transfer
    source, 4 transfer destination, 5 storage image; 0 when no device is open */
@@ -2157,17 +2172,22 @@ void CTIL_N(host_vkp_put_words)(uint32_t offset, const uint32_t *words, uint32_t
 		memcpy(q, words + from, (size_t)count * 4);
 }
 
-/* COUNT words of WORDS, a span of PUT_SPAN_WORDS (hosts.lisp's +PUT-SPAN-WORDS+), from word FROM into the
-   upload buffer at OFFSET: bulk data gathered over many calls, in one copy */
-#define PUT_SPAN_WORDS 262144u
+/* COUNT 32-bit words of WORDS (up to PUT_SPAN_MAX, e.g. gsm-mem's 1048576 words or +PUT-SPAN-WORDS+)
+   from word FROM into the upload buffer at OFFSET: bulk data or GS pages in one copy */
+#define PUT_SPAN_MAX 1048576u
 void CTIL_N(host_vkp_put_span)(uint32_t offset, const uint32_t *words, uint32_t from, uint32_t count)
 {
 	uint8_t *q;
-	if (from > PUT_SPAN_WORDS || count > PUT_SPAN_WORDS - from)
+	if (count == 0 || from > PUT_SPAN_MAX || count > PUT_SPAN_MAX - from)
 		return;
 	q = up_at(offset, count * 4);
 	if (q)
 		memcpy(q, words + from, (size_t)count * 4);
+}
+
+void CTIL_N(host_vkp_put_pages)(uint32_t offset, const uint32_t *words, uint32_t from, uint32_t count)
+{
+	CTIL_N(host_vkp_put_span)(offset, words, from, count);
 }
 
 /* COUNT 64-bit words of WORDS, a span of PUT_SPAN64_WORDS (hosts.lisp's +PUT-SPAN64-WORDS+), from word FROM
@@ -3610,6 +3630,16 @@ uint32_t CTIL_N(host_vkp_get)(uint32_t offset, uint32_t bytes)
 		return 0;
 	memcpy(&v, P.wb_ptr + offset, bytes);
 	return v;
+}
+
+/* COUNT 32-bit words of the write-back buffer at OFFSET into WORDS from word FROM in one copy */
+void CTIL_N(host_vkp_get_span)(uint32_t offset, uint32_t *words, uint32_t from, uint32_t count)
+{
+	uint64_t bytes = (uint64_t)count * 4u;
+	if (!P.wb_ptr || count == 0 || from > PUT_SPAN_MAX || count > PUT_SPAN_MAX - from ||
+	    (uint64_t)offset + bytes > WRITEBACK_SIZE)
+		return;
+	memcpy(words + from, P.wb_ptr + offset, (size_t)bytes);
 }
 
 /* the 64-bit FNV-1a of PIXELS RGBA8 pixels at P, each pixel's R G B taken as one word R << 16 | G << 8 | B (alpha

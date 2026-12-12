@@ -41,6 +41,7 @@
     #:amdgpu-ib-size-align #:amdgpu-compute-rings #:amdgpu-seq
     #:amdgpu-bo-va #:amdgpu-bo-map #:amdgpu-bo-handle #:amdgpu-bo-bytes
     #:host-amdgpu-map-write32 #:host-amdgpu-map-write64 #:host-amdgpu-map-read32 #:host-amdgpu-map-read64
+    #:host-amdgpu-map-put-span #:host-amdgpu-map-put-pages #:host-amdgpu-map-put-span64 #:host-amdgpu-map-get-span
     #:host-amdgpu-now-ns #:host-amdgpu-map-to-guest #:host-amdgpu-map-to-host #:amdgpu-const
     ;; the encoder (encode.lisp): a kernel of our own written at build time (src/present/amframe.lisp)
     #:rdna-encode #:rdna-encode-vop3 #:rdna-inline-operand #:rdna-vgpr-operand

@@ -18,9 +18,7 @@ ioctl DRM_IOCTL_AMDGPU_GEM_CREATE (C0206440) on fd 5: bo_size=1000 alignment=100
 ioctl DRM_IOCTL_AMDGPU_GEM_MMAP (C0086441) on fd 5: handle=3 _pad=0
 mmap at 30000, 4096 bytes
 ioctl DRM_IOCTL_AMDGPU_GEM_VA (40406448) on fd 5: handle=3 _pad=0 operation=1 flags=E va_address=10020000 offset_in_bo=0 map_size=1000 vm_timeline_point=0 vm_timeline_syncobj_out=0 num_syncobj_handles=0 input_fence_syncobj_handles=0
-ioctl DRM_IOCTL_AMDGPU_GEM_CREATE (C0206440) on fd 5: bo_size=1000000 alignment=1000 domains=4 domain_flags=0
-ioctl DRM_IOCTL_AMDGPU_GEM_MMAP (C0086441) on fd 5: handle=4 _pad=0
-mmap at 40000, 16777216 bytes
+ioctl DRM_IOCTL_AMDGPU_GEM_CREATE (C0206440) on fd 5: bo_size=1000000 alignment=1000 domains=4 domain_flags=2
 ioctl DRM_IOCTL_AMDGPU_GEM_VA (40406448) on fd 5: handle=4 _pad=0 operation=1 flags=6 va_address=10030000 offset_in_bo=0 map_size=1000000 vm_timeline_point=0 vm_timeline_syncobj_out=0 num_syncobj_handles=0 input_fence_syncobj_handles=0
 ioctl DRM_IOCTL_AMDGPU_GEM_CREATE (C0206440) on fd 5: bo_size=1000000 alignment=1000 domains=2 domain_flags=2001
 ioctl DRM_IOCTL_AMDGPU_GEM_MMAP (C0086441) on fd 5: handle=5 _pad=0

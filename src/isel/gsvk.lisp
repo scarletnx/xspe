@@ -268,8 +268,7 @@
     (gsvk-xfer-flush)
     (batch-flush *gv* +why-upload+)
     (let* ((m (gsm-mem g)) (at (present-raster-upload-begin 1024 (* 2 n))) (w0 (* first 2048)))
-      (dotimes (i (* n 2048))
-        (present-raster-put32 (+ at (* 4 i)) (aref m (+ w0 i))))
+      (present-raster-put-pages at m w0 (* n 2048))
       (present-raster-upload 0 (* 2 first) 1024 (* 2 n) at)
       (setf (gv-uploaded *gv*) (+ (gv-uploaded *gv*) n))))
   nil)
@@ -548,6 +547,11 @@
   "word I of the last GSVK-READ"
   (declare (type u32 i))
   (present-raster-get (* 4 i) 4))
+
+(defun gsvk-get-span (dst from-dst from-wb count)
+  "COUNT 32-bit words of the last GSVK-READ from word FROM-WB into DST from word FROM-DST"
+  (declare (type (simple-array (unsigned-byte 32) (1048576)) dst) (type u32 from-dst from-wb count))
+  (present-raster-get-span (* 4 from-wb) dst from-dst count))
 
 ;;; ---- pages a rectangle of a buffer lies on ----------------------------------------------------------
 
@@ -1596,6 +1600,6 @@
     (gsvk-xfer-flush)
     (batch-flush *gv* +why-put+)
     (let ((at (present-raster-upload-begin 256 1)) (c (gsm-clut g)))
-      (dotimes (i 256) (present-raster-put32 (+ at (* 4 i)) (aref c i)))
+      (present-raster-put-words at c 0 256)
       (present-raster-upload 0 (gv-crow *gv*) 256 1 at)))
   nil)

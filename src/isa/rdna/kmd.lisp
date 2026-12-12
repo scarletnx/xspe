@@ -400,6 +400,42 @@
 (defhost host-amdgpu-map-read64 ((map u32) (off u64)) u64
   (let ((m (cdr (assoc map *amdgpu-ref-maps*))) (v 0))
     (dotimes (i 8 v) (setq v (logior v (ash (aref m (+ off i)) (* 8 i)))))))
+(defhost host-amdgpu-map-put-span ((map u32) (off u64) (words (simple-array (unsigned-byte 32) (262144))) (from u32) (count u32)) nil
+  (let ((m (cdr (assoc map *amdgpu-ref-maps*))))
+    (when m
+      (dotimes (i count)
+        (let ((v (aref words (+ from i)))
+              (at (+ off (* i 4))))
+          (dotimes (b 4)
+            (setf (aref m (+ at b)) (ldb (byte 8 (* 8 b)) v)))))))
+  nil)
+(defhost host-amdgpu-map-put-pages ((map u32) (off u64) (words (simple-array (unsigned-byte 32) (1048576))) (from u32) (count u32)) nil
+  (let ((m (cdr (assoc map *amdgpu-ref-maps*))))
+    (when m
+      (dotimes (i count)
+        (let ((v (aref words (+ from i)))
+              (at (+ off (* i 4))))
+          (dotimes (b 4)
+            (setf (aref m (+ at b)) (ldb (byte 8 (* 8 b)) v)))))))
+  nil)
+(defhost host-amdgpu-map-put-span64 ((map u32) (off u64) (words (simple-array (unsigned-byte 64) (524288))) (from u32) (count u32)) nil
+  (let ((m (cdr (assoc map *amdgpu-ref-maps*))))
+    (when m
+      (dotimes (i count)
+        (let ((v (aref words (+ from i)))
+              (at (+ off (* i 8))))
+          (dotimes (b 8)
+            (setf (aref m (+ at b)) (ldb (byte 8 (* 8 b)) v)))))))
+  nil)
+(defhost host-amdgpu-map-get-span ((map u32) (off u64) (words (simple-array (unsigned-byte 32) (1048576))) (from u32) (count u32)) nil
+  (let ((m (cdr (assoc map *amdgpu-ref-maps*))))
+    (when m
+      (dotimes (i count)
+        (let ((at (+ off (* i 4))) (v 0))
+          (dotimes (b 4)
+            (setq v (logior v (ash (aref m (+ at b)) (* 8 b)))))
+          (setf (aref words (+ from i)) v)))))
+  nil)
 (defhost host-amdgpu-map-to-guest ((map u32) (off u64) (ea u32) (n u32)) nil
   (let ((m (cdr (assoc map *amdgpu-ref-maps*))))
     (dotimes (i n) (mem-write 8 (wrap 32 (+ ea i)) (aref m (+ off i)))))
@@ -633,10 +669,12 @@
     (if (= rem 0) v (+ v (- align rem)))))
 
 (defun amdgpu-bo-alloc (g size domains create-flags vm-flags)
-  "allocate a GEM BO, mmap it, and map it into the GPU VM at a page-aligned 64-bit VA -> BO slot (0..15), or -1"
+  "allocate a GEM BO, mmap it (unless AMDGPU_GEM_CREATE_NO_CPU_ACCESS is set), and map it into the GPU VM at a
+   page-aligned 64-bit VA -> BO slot (0..15), or -1"
   (declare (type amdgpu g) (type u64 size domains create-flags) (type u32 vm-flags))
-  (let ((slot -1) (asize (amdgpu-align-up size 4096)) (rc 0) (handle 0) (mmap-off 0) (va 0) (m 0))
-    (declare (type (signed-byte 32) slot rc) (type u64 asize mmap-off va) (type u32 handle m))
+  (let ((slot -1) (asize (amdgpu-align-up size 4096)) (rc 0) (handle 0) (mmap-off 0) (va 0) (m 0)
+        (no-cpu (if (/= (logand create-flags (amdgpu-const "AMDGPU_GEM_CREATE_NO_CPU_ACCESS")) 0) 1 0)))
+    (declare (type (signed-byte 32) slot rc) (type u64 asize mmap-off va) (type u32 handle m) (type u8 no-cpu))
     (dotimes (i +amdgpu-max-bos+)
       (when (and (< slot 0) (= (aref (amdgpu-bo-alive g) i) 0))
         (setq slot i)))
@@ -654,40 +692,41 @@
               (progn (amdgpu-say-failed "GEM_CREATE" (- rc)) -1)
               (progn
                 (setq handle (amdgpu-get 0 "drm_amdgpu_gem_create_out" "handle"))
-                ;; 2. GEM_MMAP -> mmap offset
+                ;; 2. GEM_MMAP -> mmap offset (skipped under AMDGPU_GEM_CREATE_NO_CPU_ACCESS: bo-map stays 0)
+                (when (= no-cpu 0)
+                  (host-amdgpu-arg-clear)
+                  (amdgpu-put 0 "drm_amdgpu_gem_mmap_in" "handle" handle)
+                  (setq rc (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_AMDGPU_GEM_MMAP")))
+                  (when (< rc 0)
+                    (amdgpu-say-failed "GEM_MMAP" (- rc))
+                    (return-from amdgpu-bo-alloc -1))
+                  (setq mmap-off (amdgpu-get 0 "drm_amdgpu_gem_mmap_out" "addr_ptr"))
+                  (setq m (host-amdgpu-map (amdgpu-fd g) mmap-off asize))
+                  (when (= m 0)
+                    (amdgpu-say-failed "mmap" (host-amdgpu-errno))
+                    (return-from amdgpu-bo-alloc -1)))
+                ;; 3. GEM_VA map into GPU virtual address space
+                (setq va (amdgpu-align-up (amdgpu-va-next g) (amdgpu-va-align g)))
+                (setf (amdgpu-va-next g) (amdgpu-align-up (+ va asize) (amdgpu-va-align g)))
                 (host-amdgpu-arg-clear)
-                (amdgpu-put 0 "drm_amdgpu_gem_mmap_in" "handle" handle)
-                (setq rc (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_AMDGPU_GEM_MMAP")))
+                (amdgpu-put 0 "drm_amdgpu_gem_va" "handle" handle)
+                (amdgpu-put 0 "drm_amdgpu_gem_va" "operation" (amdgpu-const "AMDGPU_VA_OP_MAP"))
+                (amdgpu-put 0 "drm_amdgpu_gem_va" "flags" vm-flags)
+                (amdgpu-put 0 "drm_amdgpu_gem_va" "va_address" va)
+                (amdgpu-put 0 "drm_amdgpu_gem_va" "offset_in_bo" 0)
+                (amdgpu-put 0 "drm_amdgpu_gem_va" "map_size" asize)
+                (setq rc (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_AMDGPU_GEM_VA")))
                 (if (< rc 0)
-                    (progn (amdgpu-say-failed "GEM_MMAP" (- rc)) -1)
+                    (progn (when (/= m 0) (host-amdgpu-unmap m)) (amdgpu-say-failed "GEM_VA(MAP)" (- rc)) -1)
                     (progn
-                      (setq mmap-off (amdgpu-get 0 "drm_amdgpu_gem_mmap_out" "addr_ptr"))
-                      (setq m (host-amdgpu-map (amdgpu-fd g) mmap-off asize))
-                      (if (= m 0)
-                          (progn (amdgpu-say-failed "mmap" (host-amdgpu-errno)) -1)
-                          (progn
-                            ;; 3. GEM_VA map into GPU virtual address space
-                            (setq va (amdgpu-align-up (amdgpu-va-next g) (amdgpu-va-align g)))
-                            (setf (amdgpu-va-next g) (amdgpu-align-up (+ va asize) (amdgpu-va-align g)))
-                            (host-amdgpu-arg-clear)
-                            (amdgpu-put 0 "drm_amdgpu_gem_va" "handle" handle)
-                            (amdgpu-put 0 "drm_amdgpu_gem_va" "operation" (amdgpu-const "AMDGPU_VA_OP_MAP"))
-                            (amdgpu-put 0 "drm_amdgpu_gem_va" "flags" vm-flags)
-                            (amdgpu-put 0 "drm_amdgpu_gem_va" "va_address" va)
-                            (amdgpu-put 0 "drm_amdgpu_gem_va" "offset_in_bo" 0)
-                            (amdgpu-put 0 "drm_amdgpu_gem_va" "map_size" asize)
-                            (setq rc (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_AMDGPU_GEM_VA")))
-                            (if (< rc 0)
-                                (progn (host-amdgpu-unmap m) (amdgpu-say-failed "GEM_VA(MAP)" (- rc)) -1)
-                                (progn
-                                  (setf (aref (amdgpu-bo-alive g) slot) 1
-                                        (aref (amdgpu-bo-handle g) slot) handle
-                                        (aref (amdgpu-bo-va g) slot) va
-                                        (aref (amdgpu-bo-bytes g) slot) asize
-                                        (aref (amdgpu-bo-map g) slot) m)
-                                  (when (>= slot (amdgpu-nbos g))
-                                    (setf (amdgpu-nbos g) (+ slot 1)))
-                                  slot))))))))))))
+                      (setf (aref (amdgpu-bo-alive g) slot) 1
+                            (aref (amdgpu-bo-handle g) slot) handle
+                            (aref (amdgpu-bo-va g) slot) va
+                            (aref (amdgpu-bo-bytes g) slot) asize
+                            (aref (amdgpu-bo-map g) slot) m)
+                      (when (>= slot (amdgpu-nbos g))
+                        (setf (amdgpu-nbos g) (+ slot 1)))
+                      slot))))))))
 
 (defun amdgpu-bo-free (g slot)
   "unmap CPU mapping, unmap GPU VA, and GEM_CLOSE BO SLOT"

@@ -377,6 +377,11 @@ uint32_t CTIL_N(host_vkp_upload_size)(void)
 	return 0;
 }
 
+uint32_t CTIL_N(host_vkp_upload_cached)(void)
+{
+	return 0;
+}
+
 uint32_t CTIL_N(host_vkp_in_flight)(void)
 {
 	return 1u;
@@ -424,6 +429,14 @@ void CTIL_N(host_vkp_put_words)(uint32_t offset, const uint32_t *words, uint32_t
 }
 
 void CTIL_N(host_vkp_put_span)(uint32_t offset, const uint32_t *words, uint32_t from, uint32_t count)
+{
+	(void)offset;
+	(void)words;
+	(void)from;
+	(void)count;
+}
+
+void CTIL_N(host_vkp_put_pages)(uint32_t offset, const uint32_t *words, uint32_t from, uint32_t count)
 {
 	(void)offset;
 	(void)words;
@@ -589,6 +602,14 @@ uint32_t CTIL_N(host_vkp_get)(uint32_t offset, uint32_t bytes)
 	(void)offset;
 	(void)bytes;
 	return 0;
+}
+
+void CTIL_N(host_vkp_get_span)(uint32_t offset, uint32_t *words, uint32_t from, uint32_t count)
+{
+	(void)offset;
+	(void)words;
+	(void)from;
+	(void)count;
 }
 
 uint64_t CTIL_N(host_vkp_hash_rgb)(uint32_t offset, uint32_t pixels)

@@ -8,6 +8,7 @@
 # by bake.lisp, as the PICA's is. The texture cache
 # (texcache.lisp) names no GPU and no host: both lists load it.
 set(XSPE_PRESENT_VK
+    ${CMAKE_CURRENT_LIST_DIR}/../core/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/shader.lisp

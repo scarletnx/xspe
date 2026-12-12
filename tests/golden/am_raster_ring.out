@@ -118,5 +118,21 @@ ok bgrx outputs shown (7)
 ok bgrx picture array not written (512)
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 7 (in place 0)
 present: amdgpu raster: pipelines 1, dispatches 7, submissions 7 (early 0), uploads 0, reads 0, outputs 7, ring 2 slots, waits 6, hash-skips 0
+--- Test 7: PR 2 backend (honest VRAM, elided fills, span copies, counters) ---
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+ok pr2 fill-target elided at open (-1)
+ok pr2 fill-out elided at open (-1)
+ok pr2 open 64x64x32 (0)
+ok pr2 vram bo-map is 0 (NO_CPU_ACCESS) (0)
+ok pr2 read 64x4 (0)
+ok pr2 put-pages + get-span roundtrip apart (0)
+ok pr2 counter gs-pages-up :span bytes (1024)
+ok pr2 counter gs-pages-up :span calls (1)
+ok pr2 counter gs-rows-up :rect bytes (1024)
+ok pr2 counter gs-rows-up :rect calls (1)
+ok pr2 counter gs-pages-back :span bytes (1024)
+ok pr2 counter gs-pages-back :span calls (1)
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 0 (in place 0)
+present: amdgpu raster: pipelines 0, dispatches 0, submissions 1 (early 0), uploads 1, reads 1, outputs 0, ring 2 slots, waits 1, hash-skips 0
 ok total failures (0)
 [exit 0]

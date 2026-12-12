@@ -745,6 +745,16 @@
           (host-dev-map-write32 dm (+ *i9r-up-off* at (* i 4)) (aref words (+ from i)))))))
   nil)
 
+(defun present-raster-put-pages (at words from count)
+  (declare (type u32 at from count) (type (simple-array u32 (1048576)) words))
+  (when (= *i9r-open* 1)
+    (let ((dm (aref (drm-map *i9*) *i9r-bo-data*)))
+      (declare (type u32 dm))
+      (dotimes (i count)
+        (when (and (< (+ from i) 1048576) (<= (+ at (* i 4) 4) *i9r-up-total*))
+          (host-dev-map-write32 dm (+ *i9r-up-off* at (* i 4)) (aref words (+ from i)))))))
+  nil)
+
 (defun present-raster-put-span64 (at words from count)
   (declare (type u32 at from count) (type (simple-array u64 (524288)) words))
   (when (= *i9r-open* 1)
@@ -1001,6 +1011,16 @@
     (if (= bytes 2)
         (if (= (logand at 2) 0) (logand w #xFFFF) (ldb (byte 16 16) w))
         w)))
+
+(defun present-raster-get-span (at words from count)
+  "copy COUNT 32-bit words from *I9R-RB* at byte offset AT into WORDS[FROM..]"
+  (declare (type u32 at from count) (type (simple-array u32 (1048576)) words))
+  (when (and (= *i9r-open* 1) (> count 0) (<= (+ at (* count 4)) +i9r-rb-bytes+))
+    (let ((w0 (ash at -2)))
+      (declare (type u32 w0))
+      (dotimes (i count)
+        (setf (aref words (+ from i)) (aref *i9r-rb* (+ w0 i))))))
+  nil)
 
 ;;; ---- picture output, pipelined frame presentation & deferred FNV-1a RGB hashing ------------------
 

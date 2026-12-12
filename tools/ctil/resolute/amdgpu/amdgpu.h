@@ -37,6 +37,11 @@ void CTIL_N(host_amdgpu_map_write32)(uint32_t map, uint64_t off, uint32_t v);
 void CTIL_N(host_amdgpu_map_write64)(uint32_t map, uint64_t off, uint64_t v);
 uint32_t CTIL_N(host_amdgpu_map_read32)(uint32_t map, uint64_t off);
 uint64_t CTIL_N(host_amdgpu_map_read64)(uint32_t map, uint64_t off);
+/* COUNT u32/u64 words copied by memcpy between a mapped BO at OFF and WORDS[FROM..FROM+COUNT) */
+void CTIL_N(host_amdgpu_map_put_span)(uint32_t map, uint64_t off, const uint32_t *words, uint32_t from, uint32_t count);
+void CTIL_N(host_amdgpu_map_put_pages)(uint32_t map, uint64_t off, const uint32_t *words, uint32_t from, uint32_t count);
+void CTIL_N(host_amdgpu_map_put_span64)(uint32_t map, uint64_t off, const uint64_t *words, uint32_t from, uint32_t count);
+void CTIL_N(host_amdgpu_map_get_span)(uint32_t map, uint64_t off, uint32_t *words, uint32_t from, uint32_t count);
 /* N bytes of the map at OFF copied to guest memory at EA (a trap outside the map or past guest memory's top) */
 void CTIL_N(host_amdgpu_map_to_guest)(uint32_t map, uint64_t off, uint32_t ea, uint32_t n);
 /* N pixels of the map at OFF (R G B X, or B G R X with SRC_BGRX) stored at the host address DST (0: nowhere) in the

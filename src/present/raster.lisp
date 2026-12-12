@@ -17,6 +17,37 @@
 (defparameter *vkr-bits* 16)
 (defparameter *vkr-dispatches* 0)
 
+;;; ---- page copies on Vulkan, as facts (src/core/bufplan.lisp) -------------------------------------
+;;; The upload buffer's memory class (:upload-cached) is set at open from VK_MEMORY_PROPERTY_HOST_CACHED_BIT
+;;; on the upload memory type (HOST-VKP-UPLOAD-CACHED). Both page uploads (gsm-mem -> upload) and readbacks
+;;; (wb -> gsm-mem) have span copies (HOST-VKP-PUT-SPAN, HOST-VKP-GET-SPAN); the solver selects them over
+;;; word-by-word calls in both classes.
+
+(define-buffer-host :vk-pages
+  :memories ((:host-wc :where :host :cpu :wc :gpu :remote)
+             (:host-cached :where :host :cpu :cached :gpu :remote)
+             (:system :where :host :cpu :cached :gpu :none))
+  :rates (((:cpu :read :system) nil) ((:cpu :read :host-cached) nil) ((:cpu :write :host-wc) nil)
+          ((:cpu :write :host-cached) nil) ((:cpu :write :system) nil) ((:call :ffi) nil))
+  :classes (:upload-cached)
+  :engines ((:cpu-copy) (:gpu-copy) (:gpu-compute))
+  :in-flight 2)
+(define-buffer :vk-pages gsm-mem :memory :system :writer :cpu :ring 1)
+(define-buffer :vk-pages upload :memory (:if :upload-cached :host-cached :host-wc) :writer :cpu :ring 2)
+(define-buffer :vk-pages wb :memory :host-cached :writer :gpu :ring 1)
+(define-buffer-copy :vk-pages gs-pages-up :from gsm-mem :to upload :bytes (8192 4194304)
+  :options ((:put32 :engine :cpu-copy
+                    :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :words 1)))
+            (:put-span :engine :cpu-copy
+                       :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :n 1))))
+  :today :put32)
+(define-buffer-copy :vk-pages gs-pages-back :from wb :to gsm-mem :bytes (8192 4194304)
+  :options ((:get :engine :cpu-copy
+                  :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :words 1)))
+            (:get-span :engine :cpu-copy :available t
+                       :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :n 1))))
+  :today :get)
+
 ;;; ---- pipelines and memory ------------------------------------------------------------------------
 
 (defun present-raster-module-pipeline ()
@@ -45,6 +76,7 @@
         (t
          (setq *sx-mem-w* width *sx-mem-h* height *sx-mem-bits* bits
                *vkr-memory* 1 *vkr-bits* bits)
+         (bufplan-set-class :vk-pages :upload-cached (host-vkp-upload-cached))
          0)))
 
 ;;; ---- parameter blocks, bulk data, output, and dispatch -------------------------------------------
@@ -145,9 +177,54 @@
 (defmacro present-raster-put16 (at v) `(host-vkp-put16 ,at ,v))
 (defmacro present-raster-put32 (at v) `(host-vkp-put32 ,at ,v))
 (defmacro present-raster-put-words (at words from count) `(host-vkp-put-words ,at ,words ,from ,count))
-(defmacro present-raster-put-span (at words from count) `(host-vkp-put-span ,at ,words ,from ,count))
+(defun present-raster-put-span (at words from count)
+  "copy COUNT 32-bit words from WORDS[FROM..] into the upload buffer at AT, via the plan of :vk-pages gs-pages-up"
+  (declare (type u32 at from count) (type (simple-array (unsigned-byte 32) (262144)) words))
+  (when (> count 0)
+    (let ((bytes (wrap 64 (* (wrap 64 count) 4))))
+      (declare (type u64 bytes))
+      (bufplan-copy-case (:vk-pages gs-pages-up bytes)
+        (:put32
+         (dotimes (i count)
+           (host-vkp-put32 (+ at (* i 4)) (aref words (+ from i))))
+         (bufplan-count (:vk-pages gs-pages-up :put32) bytes))
+        (:put-span
+         (host-vkp-put-span at words from count)
+         (bufplan-count (:vk-pages gs-pages-up :put-span) bytes)))))
+  nil)
+(defun present-raster-put-pages (at words from count)
+  "copy COUNT 32-bit words of GS local memory (1048576 words) from WORDS[FROM..] into the upload buffer at AT,
+   via the plan of :vk-pages gs-pages-up"
+  (declare (type u32 at from count) (type (simple-array (unsigned-byte 32) (1048576)) words))
+  (when (> count 0)
+    (let ((bytes (wrap 64 (* (wrap 64 count) 4))))
+      (declare (type u64 bytes))
+      (bufplan-copy-case (:vk-pages gs-pages-up bytes)
+        (:put32
+         (dotimes (i count)
+           (host-vkp-put32 (+ at (* i 4)) (aref words (+ from i))))
+         (bufplan-count (:vk-pages gs-pages-up :put32) bytes))
+        (:put-span
+         (host-vkp-put-pages at words from count)
+         (bufplan-count (:vk-pages gs-pages-up :put-span) bytes)))))
+  nil)
 (defmacro present-raster-put-span64 (at words from count) `(host-vkp-put-span64 ,at ,words ,from ,count))
 (defmacro present-raster-get (at bytes) `(host-vkp-get ,at ,bytes))
+(defun present-raster-get-span (at words from count)
+  "copy COUNT 32-bit words from the write-back buffer at AT into WORDS[FROM..], via the plan of :vk-pages gs-pages-back"
+  (declare (type u32 at from count) (type (simple-array (unsigned-byte 32) (1048576)) words))
+  (when (> count 0)
+    (let ((bytes (wrap 64 (* (wrap 64 count) 4))))
+      (declare (type u64 bytes))
+      (bufplan-copy-case (:vk-pages gs-pages-back bytes)
+        (:get
+         (dotimes (i count)
+           (setf (aref words (+ from i)) (host-vkp-get (+ at (* i 4)) 4)))
+         (bufplan-count (:vk-pages gs-pages-back :get) bytes))
+        (:get-span
+         (host-vkp-get-span at words from count)
+         (bufplan-count (:vk-pages gs-pages-back :get-span) bytes)))))
+  nil)
 (defun present-raster-hash-rgb (image w h)
   "the 64-bit FNV-1a RGB hash of picture IMAGE (W x H), read back and waited for"
   (declare (type u32 image w h))

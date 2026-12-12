@@ -19,6 +19,19 @@
 
 (defparameter *ib-runs* 0)
 (defparameter *ib-dispatches* 0)
+(defparameter *sim-vram-key* nil)
+(defparameter *sim-vram-draw* (make-array (ash +draw-bytes+ -2) :element-type 'u32 :initial-element 0))
+(defparameter *sim-vram-tex* (make-array (ash +tex-bytes+ -2) :element-type 'u32 :initial-element 0))
+
+(defun copy-arr-to-rdna (arr base-va byte-off nbytes)
+  (let ((n (ash nbytes -2)))
+    (dotimes (i n)
+      (rdna-exec-mem-write32 (+ base-va byte-off (* i 4)) (aref arr i)))))
+
+(defun copy-rdna-to-arr (arr base-va byte-off nbytes)
+  (let ((n (ash nbytes -2)))
+    (dotimes (i n)
+      (setf (aref arr i) (rdna-exec-mem-read32 (+ base-va byte-off (* i 4)))))))
 
 (defun copy-map-to-rdna (map-id base-va byte-off nbytes)
   (let ((n (ash nbytes -2)))
@@ -40,6 +53,7 @@
          (sh-m (aref (amdgpu-bo-map g) present::*amr-bo-sh*))
          (sh-base (aref (amdgpu-bo-va g) present::*amr-bo-sh*))
          (mem-m (aref (amdgpu-bo-map g) present::*amr-bo-mem*))
+         (mem-h (aref (amdgpu-bo-handle g) present::*amr-bo-mem*))
          (mem-va (aref (amdgpu-bo-va g) present::*amr-bo-mem*))
          (ka-m (aref (amdgpu-bo-map g) present::*amr-bo-ka*))
          (ka-va (aref (amdgpu-bo-va g) present::*amr-bo-ka*))
@@ -61,8 +75,16 @@
     (rdna-exec-map-va up-va up-sz)
     (rdna-exec-map-va out-va out-sz)
     (rdna-exec-map-va rb-va rb-sz)
-    (copy-map-to-rdna mem-m mem-va 0 +draw-bytes+)
-    (copy-map-to-rdna mem-m mem-va +tex-byte-off+ +tex-bytes+)
+    (if (= mem-m 0)
+        (progn
+          (unless (equal *sim-vram-key* (cons mem-h mem-va))
+            (fill *sim-vram-draw* 0) (fill *sim-vram-tex* 0)
+            (setq *sim-vram-key* (cons mem-h mem-va)))
+          (copy-arr-to-rdna *sim-vram-draw* mem-va 0 +draw-bytes+)
+          (copy-arr-to-rdna *sim-vram-tex* mem-va +tex-byte-off+ +tex-bytes+))
+        (progn
+          (copy-map-to-rdna mem-m mem-va 0 +draw-bytes+)
+          (copy-map-to-rdna mem-m mem-va +tex-byte-off+ +tex-bytes+)))
     (copy-map-to-rdna ka-m ka-va 0 ka-sz)
     (copy-map-to-rdna up-m up-va 0 up-sz)
     (copy-map-to-rdna out-m out-va 0 out-sz)
@@ -113,8 +135,13 @@
                                          st *rdna-exec-bad-op*)))))
                           (incf *ib-dispatches*))))
                      (incf pos (+ 1 cnt))))))
-    (copy-rdna-to-map mem-m mem-va 0 +draw-bytes+)
-    (copy-rdna-to-map mem-m mem-va +tex-byte-off+ +tex-bytes+)
+    (if (= mem-m 0)
+        (progn
+          (copy-rdna-to-arr *sim-vram-draw* mem-va 0 +draw-bytes+)
+          (copy-rdna-to-arr *sim-vram-tex* mem-va +tex-byte-off+ +tex-bytes+))
+        (progn
+          (copy-rdna-to-map mem-m mem-va 0 +draw-bytes+)
+          (copy-rdna-to-map mem-m mem-va +tex-byte-off+ +tex-bytes+)))
     (copy-rdna-to-map out-m out-va 0 out-sz)
     (copy-rdna-to-map rb-m rb-va 0 rb-sz))
   nil)

@@ -5,6 +5,16 @@
 
 (defun present-pair-summary () (format t "pair summary~%"))
 
+(defparameter *trace-vram* nil)
+(defun trace-vram-buf (handle va sz)
+  (let* ((key (cons handle va))
+         (e (assoc key *trace-vram* :test #'equal)))
+    (if e
+        (cdr e)
+        (let ((a (make-array (ash sz -2) :element-type 'u32 :initial-element 0)))
+          (push (cons key a) *trace-vram*)
+          a))))
+
 ;; Minimal PM4 Type-3 compute IB interpreter over *AM* BOs -> executes every DISPATCH_DIRECT on rdnaexec.lisp!
 (defun exec-pm4-ib (ib-dwords)
   (let* ((g *am*)
@@ -17,10 +27,15 @@
     (dolist (slot (list *amr-bo-sh* *amr-bo-ka* *amr-bo-mem* *amr-bo-up* *amr-bo-out* *amr-bo-rb*))
       (let ((va (aref (amdgpu-bo-va g) slot))
             (sz (aref (amdgpu-bo-bytes g) slot))
+            (h  (aref (amdgpu-bo-handle g) slot))
             (m  (aref (amdgpu-bo-map g) slot)))
         (isa.rdna:rdna-exec-map-va va sz)
-        (dotimes (i (ash sz -2))
-          (isa.rdna:rdna-exec-mem-write32 (+ va (* i 4)) (host-amdgpu-map-read32 m (* i 4))))))
+        (if (= m 0)
+            (let ((v (trace-vram-buf h va sz)))
+              (dotimes (i (ash sz -2))
+                (isa.rdna:rdna-exec-mem-write32 (+ va (* i 4)) (aref v i))))
+            (dotimes (i (ash sz -2))
+              (isa.rdna:rdna-exec-mem-write32 (+ va (* i 4)) (host-amdgpu-map-read32 m (* i 4)))))))
     (loop while (< pos ib-dwords)
           do (let ((hdr (host-amdgpu-map-read32 ib-m (* pos 4))))
                (if (= hdr #xFFFF1000)
@@ -76,9 +91,14 @@
     (dolist (slot (list *amr-bo-mem* *amr-bo-out* *amr-bo-rb*))
       (let ((va (aref (amdgpu-bo-va g) slot))
             (sz (aref (amdgpu-bo-bytes g) slot))
+            (h  (aref (amdgpu-bo-handle g) slot))
             (m  (aref (amdgpu-bo-map g) slot)))
-        (dotimes (i (ash sz -2))
-          (host-amdgpu-map-write32 m (* i 4) (isa.rdna:rdna-exec-mem-read32 (+ va (* i 4)))))))
+        (if (= m 0)
+            (let ((v (trace-vram-buf h va sz)))
+              (dotimes (i (ash sz -2))
+                (setf (aref v i) (isa.rdna:rdna-exec-mem-read32 (+ va (* i 4))))))
+            (dotimes (i (ash sz -2))
+              (host-amdgpu-map-write32 m (* i 4) (isa.rdna:rdna-exec-mem-read32 (+ va (* i 4))))))))
     (values n-dispatches n-flushes n-acquires n-nops rsrc1 rsrc2)))
 
 ;; 1. Verify built-in rect-copy kernels decode cleanly

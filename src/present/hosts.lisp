@@ -83,6 +83,7 @@
 (defhost host-vkp-upload-buffer ((k u32)) u64 (+ #xB0F k))
 (defhost host-vkp-upload-size () u32 #x2000000)
 (defhost host-vkp-upload-chunk () u32 #x2000000)
+(defhost host-vkp-upload-cached () u32 0)
 (defhost host-vkp-in-flight () u32 1)
 ;; before a draw that reads its pixel's colour in place (set 0 binding 20): the earlier draws' writes
 ;; made visible to its reads
@@ -119,10 +120,14 @@
 (defhost host-vkp-put-words ((offset u32) (words (simple-array (unsigned-byte 32) (256))) (from u32) (count u32)) nil
   (declare (ignore words))
   nil)
-;; COUNT words of WORDS (a span of +PUT-SPAN-WORDS+, the device layer's PUT_SPAN_WORDS) from word FROM into
-;; the upload buffer at OFFSET: bulk data gathered over many calls (the GS's queued primitives) in one copy
+;; COUNT words of WORDS (up to 1048576, e.g. gsm-mem or +PUT-SPAN-WORDS+) from word FROM into
+;; the upload buffer at OFFSET: bulk data or GS pages in one copy
 (defconstant +put-span-words+ 262144)
 (defhost host-vkp-put-span ((offset u32) (words (simple-array (unsigned-byte 32) (262144))) (from u32) (count u32)) nil
+  (declare (ignore words))
+  nil)
+;; COUNT 32-bit words of GS local memory (1048576 words = 4 MiB) from word FROM into the upload buffer at OFFSET
+(defhost host-vkp-put-pages ((offset u32) (words (simple-array (unsigned-byte 32) (1048576))) (from u32) (count u32)) nil
   (declare (ignore words))
   nil)
 ;; COUNT 64-bit words of WORDS (a span of +PUT-SPAN64-WORDS+, the device layer's PUT_SPAN64_WORDS) from word
@@ -134,7 +139,7 @@
   (declare (ignore words))
   nil)
 ;; the upload buffer is the host's: nothing of the description reads it back
-(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put-words host-vkp-put-span host-vkp-put-span64)
+(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put-words host-vkp-put-span host-vkp-put-pages host-vkp-put-span64)
 
 ;; the frame's command buffer, recording (waits for the last frame first)
 (defhost host-vkp-frame-begin () u64
@@ -281,6 +286,10 @@
 
 ;; a little-endian word of BYTES (1, 2, 4) of the write-back buffer
 (defhost host-vkp-get ((offset u32) (bytes u32)) u32 0)
+;; COUNT 32-bit words of the write-back buffer at OFFSET into WORDS (1048576 words = 4 MiB) from word FROM in one copy
+(defhost host-vkp-get-span ((offset u32) (words (simple-array (unsigned-byte 32) (1048576))) (from u32) (count u32)) nil
+  (declare (ignore offset words from count))
+  nil)
 ;; the 64-bit FNV-1a of PIXELS RGBA8 pixels of the write-back buffer at OFFSET, each pixel's R G B as one
 ;; word R << 16 | G << 8 | B (the PS2's picture hash, src/sys/ps2/present.lisp); 0 when they do not fit
 (defhost host-vkp-hash-rgb ((offset u32) (pixels u32)) u64 0)
