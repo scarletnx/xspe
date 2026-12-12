@@ -5,13 +5,21 @@
 # (gen/, tools/isagen/sh.lisp); the guest role (exec, exc, asm).
 # the build's models of the family (cmake/models.cmake)
 xspe_isa_models(sh ${CMAKE_CURRENT_LIST_DIR} sh1 sh2 sh3 sh4)
-# xspe_sh_files(<var> <models>): the files of a description of MODELS (a
-# list of model names) in load order
+# xspe_sh_files(<var> <models> [<bus>]): the files of a description of MODELS (a
+# list of model names) in load order; BUS defaults to XSPE_SH_BUS
 function(xspe_sh_files var models)
+    if(ARGC GREATER 2)
+        set(bus ${ARGV2})
+    else()
+        set(bus ${XSPE_SH_BUS})
+    endif()
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files sh ${d} "${models}")
-    set(l ${d}/package.lisp ${d}/model.lisp ${model_files})
-    list(APPEND l ${d}/state.lisp ${d}/defsh.lisp ${d}/gen/opcodes.lisp ${d}/alu.lisp ${d}/move.lisp
+    set(l ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp)
+    if(bus)
+        list(APPEND l ${d}/bus.lisp)
+    endif()
+    list(APPEND l ${d}/defsh.lisp ${d}/gen/opcodes.lisp ${d}/alu.lisp ${d}/move.lisp
         ${d}/flow.lisp ${d}/fpu.lisp ${d}/mmu.lisp ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp
         ${d}/enc.lisp ${d}/cost.lisp)
     set(${var} ${l} PARENT_SCOPE)

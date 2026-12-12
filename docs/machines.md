@@ -40,6 +40,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Atari 2600 | `a2600` | `src/sys/a2600` |
 | Commodore 64 (MOS 6510 with PLA banking, VIC-II text/bitmap/sprites and raster IRQ, CIA1/CIA2, PRG loader) | `c64` | `src/sys/c64` |
 | Sega Mega Drive / Genesis | `md` | `src/sys/md` |
+| Sega Dreamcast (SH-4 with 16 MiB Main RAM, 8 MiB VRAM, Holly IRQs/DMA, PVR2 display scan-out, `1ST_READ.BIN` / ELF32 loader) | `dc` | `src/sys/dc` |
 | SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |
 | Microsoft Xbox (the machine, the XBE loader and the kernel's exports, mle; the guest stops at IA-32 forms not described yet; NV2A not connected) | `xbox` | `src/sys/xbox` |
 | Java (JVM) | `jvm` | `src/sys/jvm` |
@@ -71,7 +72,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Apple Macintosh Quadra 800 | `quadra800` | 68k | the CPU is in xspe |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
 | Sega Saturn | `saturn` | SH | the CPU is in xspe |
-| Sega Dreamcast | `dc` | SH | the CPU is in xspe |
 | NEC TurboGrafx-16 / PC Engine | `pce` | 8-bit | the ISA is in xspe, this CPU's model is not |
 | NEC PC-FX | `pcfx` | V810 | the CPU's ISA is not in xspe |
 | CDC 1604 (1604-A, 1604-C) | `cdc1604` | CDC 48-bit | the CPU is in xspe |

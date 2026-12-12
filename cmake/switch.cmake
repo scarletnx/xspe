@@ -173,6 +173,8 @@ xspe_switch(x86-sys VAR XSPE_X86_SYSTEM
     DOC "x86-64's 64-bit mode on the IA-32 system level: IA-32e mode, 4-level paging, the 64-bit IDT, SYSCALL (src/isa/x86/sysforms.lisp, src/isa/i386/long.lisp)")
 xspe_switch(ppc-bus VAR XSPE_PPC_BUS
     DOC "the PowerPC's loads, stores and fetches go through the machine's memory map (src/isa/ppc/bus.lisp)")
+xspe_switch(sh-bus VAR XSPE_SH_BUS
+    DOC "SuperH's loads, stores and fetches go through the machine's memory map (src/isa/sh/bus.lisp)")
 include(${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)
 # the platform the binary runs on: unix (a POSIX system), dos (MS-DOS under the loader XSPE.COM,
 # tools/dosload; cmake/dosplat.cmake) or android (Android: the unix resolute and the android back

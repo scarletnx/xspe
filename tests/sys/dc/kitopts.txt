@@ -1,0 +1,3 @@
+# The machine's own refusals, for the test kit_options (tests/run/kitopts.cmake).
+--cpi 0 no-such-image|--cpi takes 1 to 64, and was given 0
+--cpi 65 no-such-image|--cpi takes 1 to 64, and was given 65
