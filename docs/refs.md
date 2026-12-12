@@ -68,6 +68,7 @@
   * [Infineon TriCore (src/isa/tricore, tools/isagen/tricore.lisp)](#infineon-tricore-srcisatricore-toolsisagentricorelisp)
   * [Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)](#axis-cris-srcisacris-toolsisagencrislisp)
   * [Zilog eZ80 (src/isa/ez80, tools/isagen/ez80.lisp)](#zilog-ez80-srcisaez80-toolsisagenez80lisp)
+  * [Analog Devices Blackfin (src/isa/bfin, tools/isagen/bfin.lisp)](#analog-devices-blackfin-srcisabfin-toolsisagenbfinlisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5032,6 +5033,19 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[BINUTILS]** (above) gives `opcodes/z80-dis.c` (GPL-3.0-or-later):
   `tools/isagen/ez80.lisp` generates `src/isa/ez80/gen/opcodes.lisp` from
   `opc_main[]`, `cb1_str[]`/`cb2_str[]`, `opc_ed[]`, and `opc_ind[]`.
+
+### Analog Devices Blackfin (src/isa/bfin, tools/isagen/bfin.lisp)
+
+- **[BFINPRM]** Analog Devices, Inc. *Blackfin Processor Programming
+  Reference*, Revision 2.2, 2013. Architected register file (`R0..R7`,
+  `P0..P5`, `SP`, `FP`, `I/M/B/L0..3`, 40-bit `A0`/`A1`, `ASTAT`,
+  `LC/LT/LB0..1`, `RETS/I/X/N/E`, `CYCLES/2`), 16/32/64-bit multi-issue
+  packets, circular and FFT bit-reversed DAG addressing, zero-overhead
+  hardware loops, fractional/integer MAC modes, `DIVS`/`DIVQ`, video pixel
+  byte operations and Viterbi/bit-field shifts (`src/isa/bfin`).
+- **[BINUTILS]** (above) gives `include/opcode/bfin.h` and
+  `opcodes/bfin-dis.c` (GPL-3.0-or-later): `tools/isagen/bfin.lisp`
+  generates `src/isa/bfin/gen/opcodes.lisp` from those tables.
 
 ### Host: window systems (docs/window.md)
 

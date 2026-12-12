@@ -35,7 +35,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `costmean.lisp` | The committed GPU cost models to `src/isa/spirv/cost/generic/<name>.lisp`, their mean |
 | `svcgen.lisp` | ScarletNX's `hos.svc` to `src/sys/horizon/gen/svc.lisp` (with Eden's register allocation) |
 | `psp.lisp` | pspsdk's `pspkerror.h` to `src/sys/psp/gen/sce.lisp` |
-| `avr.lisp`, `or1k.lisp`, `cris.lisp`, `ez80.lisp`, `vax.lisp`, `pdp11.lisp`, `sh.lisp`, `h8300.lisp`, `alpha.lisp`, `ppc.lisp`, `ia64.lisp`, `m68k.lisp`, `mips.lisp`, `s390.lisp` | GNU binutils' opcode tables to each ISA's `gen/` (`targets`: each model's features) |
+| `avr.lisp`, `or1k.lisp`, `cris.lisp`, `ez80.lisp`, `bfin.lisp`, `vax.lisp`, `pdp11.lisp`, `sh.lisp`, `h8300.lisp`, `alpha.lisp`, `ppc.lisp`, `ia64.lisp`, `m68k.lisp`, `mips.lisp`, `s390.lisp` | GNU binutils' opcode tables to each ISA's `gen/` (`targets`: each model's features) |
 | `mx.lisp` | NVIDIA's open-gpu-doc class headers and nvgpu's GMMU header to `src/isa/sm53/gen/` (`part`, `model`) |
 | `mme2.lisp` | Mesa's description of the Turing macro unit to `src/isa/mme2/gen/enc.lisp` |
 | `adreno.lisp`, `mali.lisp`, `i915.lisp` | Mesa's freedreno, panfrost and Intel XML and tables to each ISA's `gen/` (`part`), each with its own XML reader |

@@ -370,6 +370,10 @@ src/isa/microblaze Xilinx/AMD 32-bit MicroBlaze RISC (mbeb, mbel): encodings gen
 src/isa/ez80      Zilog eZ80 8/16/24-bit CPU (ez80adl, ez80z80): all 839 main/CB/ED/DD/FD
                   opcodes generated from GNU binutils (tools/isagen/ez80.lisp), full ADL/Z80
                   mode, .SIS/.LIS/.SIL/.LIL suffixes, LEA/PEA/MLT and block I/O ([EZ80UM], [BINUTILS])
+src/isa/bfin      Analog Devices Blackfin DSP/MCU (bf533, bf561, bf609): 16/32-bit
+                  formats generated from GNU binutils (tools/isagen/bfin.lisp),
+                  64-bit parallel multi-issue packets, dual MACs, circular/BREV DAGs
+                  and zero-overhead hardware loops ([BFINPRM], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])

@@ -1,0 +1,4 @@
+formats 38 (16b=26 32b=12) coverage 100%
+bfin16-sweep defined=44768 undef=20768
+ok
+[exit 0]
