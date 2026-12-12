@@ -59,6 +59,7 @@
   * [Qualcomm Hexagon (src/isa/hexagon, tools/isagen/hexagon.lisp)](#qualcomm-hexagon-srcisahexagon-toolsisagenhexagonlisp)
   * [Cadence Tensilica Xtensa (src/isa/xtensa)](#cadence-tensilica-xtensa-srcisaxtensa)
   * [Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)](#atmelmicrochip-avr-srcisaavr-toolsisagenavrlisp)
+  * [OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)](#openrisc-1000-srcisaor1k-toolsisagenor1klisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -4887,6 +4888,21 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   P, S1-S8, PC-1, PC-2 tables, key-rotation schedule and reference test
   vector used by AVR XMEGA's `DES` instruction (`src/isa/avr/des.lisp`,
   `tests/isa/avr/sem.lisp`).
+
+### OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)
+
+- **[OR1KARCH]** OpenRISC Community. *OpenRISC 1000 Architecture Manual*,
+  Architecture Version 1.4, Revision 0, April 2020. Architected state
+  (32 GPRs with r0 hardwired 0, r9 link register, Supervision Register SR,
+  FPCSR, 64-bit MAC accumulator, SPR groups, LL/SC `l.lwa`/`l.swa`, delay
+  slot and no-delay-slot execution), ORBIS32, ORFPX32 and ORFPX64A32
+  instruction semantics (`src/isa/or1k`).
+- **[BINUTILS]** (above) gives `opcodes/or1k-desc.c`, `opcodes/or1k-opc.c`,
+  `cpu/or1kcommon.cpu`, `cpu/or1korbis.cpu` and `cpu/or1korfpx.cpu`
+  (GPL-3.0-or-later): `tools/isagen/or1k.lisp` generates
+  `src/isa/or1k/gen/opcodes.lisp` from `opcodes/or1k-desc.c` and
+  `opcodes/or1k-opc.c`, correcting `ifmt_l_swa`'s `F_SIMM16` erratum to
+  `F_SIMM16_SPLIT`.
 
 ### Host: window systems (docs/window.md)
 

@@ -350,6 +350,9 @@ src/isa/dxbc      DirectX Bytecode (DXBC, Shader Model 5.0 / 5.1): token-stream
 src/isa/avr       Atmel/Microchip 8-bit AVR RISC (avrxmegau, avr5, avrtiny): encodings
                   generated from GNU binutils (tools/isagen/avr.lisp), full semantics
                   including FIPS 46-3 DES and XMEGA atomic RMW ([AVRISAM], [BINUTILS])
+src/isa/or1k      OpenRISC 1000 32-bit big-endian (or32, or32nd): all 141 ORBIS32, ORFPX32
+                  and ORFPX64A32 encodings generated from GNU binutils (tools/isagen/or1k.lisp)
+                  with full integer, MAC, SPR, LL/SC and IEEE 754 FP semantics ([OR1KARCH], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])
