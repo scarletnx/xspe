@@ -20,11 +20,13 @@
 ;;;;     EADDRINUSE 48, ECONNREFUSED 61...), as libnet answers what lv2's
 ;;;;     sys_net_bnet_* calls give back negated. Descriptors start at 24,
 ;;;;     lv2_socket's first id; 64 sockets at once (EMFILE past them).
-;;;;   * AF_INET (2) alone (EAFNOSUPPORT); a stream (1) or datagrams (2):
-;;;;     raw and the P2P kinds need a network the kit does not give
-;;;;     (EPROTONOSUPPORT, said), as does any other kind.
-;;;;   * The sockaddr_in is 16 bytes: its length, the family, the port and
-;;;;     the address as the network orders them (the machine's own order).
+;;;;   * AF_INET (2) alone (EAFNOSUPPORT); streams (1), datagrams (2), and the
+;;;;     P2P kinds (6 datagrams, 10 streams, carrying a 16-bit virtual port in
+;;;;     sockaddr_in_p2p's sin_vport at +8, mapped onto the state's sub-port);
+;;;;     raw and any other kind are refused (EPROTONOSUPPORT, said).
+;;;;   * The sockaddr_in is 16 bytes: its length, the family, the port, the
+;;;;     address and (for P2P sockets) the virtual port as the network orders
+;;;;     them (the machine's own order).
 ;;;;   * A call that would block a socket left blocking (no SO_NBIO, no
 ;;;;     MSG_DONTWAIT 80h) makes its thread wait and asks again
 ;;;;     (thread.lisp's HLE-RETRY) until a socket changes, or until its
@@ -77,15 +79,20 @@
 (defconstant net-so-rcvtimeo #x1006)
 (defconstant net-so-sndtimeo #x1005)
 (defconstant net-so-error #x1007)
+(defconstant net-sock-stream 1)
+(defconstant net-sock-dgram 2)
+(defconstant net-sock-dgram-p2p 6)
+(defconstant net-sock-stream-p2p 10)
 (defconstant net-so-type #x1008)
 
-(declaim (type (simple-array (unsigned-byte 32) (64)) *net-nbio*)
+(declaim (type (simple-array (unsigned-byte 32) (64)) *net-nbio* *net-sock-type*)
          (type (simple-array (unsigned-byte 32) (32)) *net-opt-level* *net-opt-name* *net-opt-value*)
          (type (simple-array (unsigned-byte 64) (64)) *net-rcvtimeo* *net-sndtimeo*)
          (type (simple-array (unsigned-byte 32) (64)) *net-wait-pc*)
          (type (simple-array (unsigned-byte 64) (64)) *net-until*)
          (type (unsigned-byte 32) *net-changes*))
 (defparameter *net-nbio* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *net-sock-type* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *net-rcvtimeo* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))   ; us, 0 none
 (defparameter *net-sndtimeo* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 ;; the other options kept: a level and a name (socket << 16 | name) and the word given; a level of 0 is free
@@ -114,7 +121,9 @@
 (defun net-sockets-reset ()
   (lib:net-reset)
   (lib:loopnet-reset)
-  (dotimes (i 64) (setf (aref *net-nbio* i) 0 (aref *net-rcvtimeo* i) 0 (aref *net-sndtimeo* i) 0))
+  (dotimes (i 64)
+    (setf (aref *net-nbio* i) 0 (aref *net-sock-type* i) 0
+          (aref *net-rcvtimeo* i) 0 (aref *net-sndtimeo* i) 0))
   (dotimes (i 32) (setf (aref *net-opt-level* i) 0))
   (dotimes (i 64) (setf (aref *net-wait-pc* i) 0))
   (dotimes (k 16) (setf (aref *net-said* k) 0))
@@ -162,24 +171,35 @@
   (let ((s (wrap 32 (- fd net-fd-base))))
     (if (and (< s net-none) (lib:net-socket-p s)) s net-none)))
 
-(defun net-addr-in (addr len)
-  "the sockaddr_in at ADDR (LEN bytes) as the state's call's address -> 0, or sys_net's error"
-  (declare (type (unsigned-byte 32) addr len))
+(defun net-p2p-p (s)
+  "T when socket S is a P2P socket (SOCK_DGRAM_P2P or SOCK_STREAM_P2P)"
+  (declare (type (unsigned-byte 32) s))
+  (and (< s net-none)
+       (or (= (aref *net-sock-type* s) net-sock-dgram-p2p)
+           (= (aref *net-sock-type* s) net-sock-stream-p2p))))
+
+(defun net-addr-in (s addr len)
+  "the sockaddr_in (or sockaddr_in_p2p for a P2P socket S) at ADDR (LEN bytes) as the state's call's
+   address -> 0, or sys_net's error"
+  (declare (type (unsigned-byte 32) s addr len))
   (cond ((or (= addr 0) (< len 16)) net-einval)
         ((and (/= (mem-read 8 (+ addr 1)) 2) (/= (mem-read 8 (+ addr 1)) 0)) net-eafnosupport)
         (t (lib:net-addr-v4 (mem-read 32 (+ addr 4)) (mem-read 16 (+ addr 2)))
+           (when (net-p2p-p s) (setq lib:*net-sub* (mem-read 16 (+ addr 8))))
            0)))
 
-(defun net-addr-out (addr plen a port)
-  "the sockaddr_in of A:PORT at ADDR, as much of its 16 bytes as *PLEN holds; *PLEN 16 (nothing without ADDR)"
-  (declare (type (unsigned-byte 32) addr plen a port))
+(defun net-addr-out (addr plen a port vport)
+  "the sockaddr_in (or sockaddr_in_p2p with VPORT) of A:PORT at ADDR, as much of its 16 bytes as *PLEN
+   holds; *PLEN 16 (nothing without ADDR)"
+  (declare (type (unsigned-byte 32) addr plen a port vport))
   (unless (= addr 0)
     (let ((n (if (= plen 0) 16 (min 16 (mem-read 32 plen)))))
       (declare (type (unsigned-byte 32) n))
       (dotimes (k n)
         (mem-write 8 (+ addr k) (case k (0 16) (1 2) (2 (ldb (byte 8 8) port)) (3 (ldb (byte 8 0) port))
                                   (4 (ldb (byte 8 24) a)) (5 (ldb (byte 8 16) a)) (6 (ldb (byte 8 8) a))
-                                  (7 (ldb (byte 8 0) a)) (t 0))))
+                                  (7 (ldb (byte 8 0) a)) (8 (ldb (byte 8 8) vport)) (9 (ldb (byte 8 0) vport))
+                                  (t 0))))
       (unless (= plen 0) (mem-write 32 plen 16))))
   nil)
 
@@ -218,21 +238,25 @@
 
 (defhle "sys_net" "socket" ((family s32) (type s32) (protocol s32))
   (cond ((/= family 2) (net-fail-with cpu net-eafnosupport))
-        ((or (= type 1) (= type 2))
-         (let ((v (lib:net-open lib:+net-inet+ (wrap 32 type) 0)))
-           (declare (type (unsigned-byte 32) v))
+        ((or (= type net-sock-stream) (= type net-sock-dgram)
+             (= type net-sock-dgram-p2p) (= type net-sock-stream-p2p))
+         (let* ((k (if (or (= type net-sock-stream) (= type net-sock-stream-p2p))
+                       lib:+net-stream+ lib:+net-dgram+))
+                (v (lib:net-open lib:+net-inet+ k 0)))
+           (declare (type (unsigned-byte 32) k v))
            (unless (= v lib:+net-fail+)
-             (setf (aref *net-nbio* v) 0 (aref *net-rcvtimeo* v) 0 (aref *net-sndtimeo* v) 0)
-             (dotimes (k 32)
-               (when (= (ash (aref *net-opt-name* k) -16) v) (setf (aref *net-opt-level* k) 0)))
+             (setf (aref *net-nbio* v) 0 (aref *net-sock-type* v) (wrap 32 type)
+                   (aref *net-rcvtimeo* v) 0 (aref *net-sndtimeo* v) 0)
+             (dotimes (j 32)
+               (when (= (ash (aref *net-opt-name* j) -16) v) (setf (aref *net-opt-level* j) 0)))
              (setq v (+ v net-fd-base)))
            (net-answer cpu v)))
         (t (lib:say 0 "ps3: sys_net: socket of the kind " (dec type) " (protocol " (dec protocol) "): the kit's "
-                     "sys_net has streams (1) and datagrams (2) alone, refused (EPROTONOSUPPORT)")
+                     "sys_net has streams (1, 10) and datagrams (2, 6) alone, refused (EPROTONOSUPPORT)")
            (net-fail-with cpu net-eprotonosupport))))
 
 (defhle "sys_net" "bind" ((fd s32) (addr u32) (len u32))
-  (let ((s (net-sock fd)) (e (net-addr-in addr len)))
+  (let* ((s (net-sock fd)) (e (net-addr-in s addr len)))
     (declare (type (unsigned-byte 32) s e))
     (cond ((/= e 0) (net-fail-with cpu e))
           ((= s net-none) (net-fail-with cpu net-ebadf))
@@ -245,7 +269,7 @@
         (net-fail-with cpu net-ebadf)
         (let ((v (lib:net-name s)))
           (declare (type (unsigned-byte 32) v))
-          (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port*))
+          (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port* lib:*net-sub*))
           (net-answer cpu v)))))
 
 (defhle "sys_net" "getpeername" ((fd s32) (addr u32) (plen u32))
@@ -255,7 +279,7 @@
         (net-fail-with cpu net-ebadf)
         (let ((v (lib:net-peer-name s)))
           (declare (type (unsigned-byte 32) v))
-          (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port*))
+          (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port* lib:*net-sub*))
           (net-answer cpu v)))))
 
 (defhle "sys_net" "listen" ((fd s32) (backlog s32))
@@ -266,7 +290,7 @@
           (t (net-answer cpu (lib:net-listen s (wrap 32 backlog)))))))
 
 (defhle "sys_net" "connect" ((fd s32) (addr u32) (len u32))
-  (let ((s (net-sock fd)) (e (net-addr-in addr len)))
+  (let* ((s (net-sock fd)) (e (net-addr-in s addr len)))
     (declare (type (unsigned-byte 32) s e))
     (cond ((/= e 0) (net-fail-with cpu e))
           ((= s net-none) (net-fail-with cpu net-ebadf))
@@ -283,14 +307,15 @@
         (let ((v (lib:net-accept s)))
           (declare (type (unsigned-byte 32) v))
           (unless (= v lib:+net-fail+)
-            (setf (aref *net-nbio* v) 0 (aref *net-rcvtimeo* v) 0 (aref *net-sndtimeo* v) 0)
-            (net-addr-out addr plen (lib:net-v4) lib:*net-port*)
+            (setf (aref *net-nbio* v) 0 (aref *net-sock-type* v) (aref *net-sock-type* s)
+                  (aref *net-rcvtimeo* v) 0 (aref *net-sndtimeo* v) 0)
+            (net-addr-out addr plen (lib:net-v4) lib:*net-port* lib:*net-sub*)
             (setq v (+ v net-fd-base)))
           (net-call cpu s v 0 *net-rcvtimeo*)))))
 
 (defun net-send (cpu fd buf len flags addr alen)
   (declare (type ppu cpu) (type (unsigned-byte 32) fd buf len flags addr alen))
-  (let ((s (net-sock fd)) (e (if (= addr 0) 0 (net-addr-in addr alen))))
+  (let* ((s (net-sock fd)) (e (if (= addr 0) 0 (net-addr-in s addr alen))))
     (declare (type (unsigned-byte 32) s e))
     (cond ((/= e 0) (net-fail-with cpu e))
           ((= s net-none) (net-fail-with cpu net-ebadf))
@@ -306,7 +331,7 @@
         (net-fail-with cpu net-ebadf)
         (let ((v (lib:net-recv s buf len (if (= (logand flags net-msg-peek) 0) 0 lib:+net-msg-peek+))))
           (declare (type (unsigned-byte 32) v))
-          (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port*))
+          (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port* lib:*net-sub*))
           (net-call cpu s v flags *net-rcvtimeo*)))))
 
 (defhle "sys_net" "send" ((fd s32) (buf u32) (len u32) (flags s32))
@@ -385,7 +410,7 @@
                  0)))
           (t (let ((v (cond ((/= lv net-sol-socket) #xFFFFFFFF)
                             ((= nm net-so-nbio) (aref *net-nbio* s))
-                            ((= nm net-so-type) (lib:net-type s))
+                            ((= nm net-so-type) (aref *net-sock-type* s))
                             ((= nm net-so-error) 0)
                             (t #xFFFFFFFF)))
                    (k (net-opt-slot s lv nm)))

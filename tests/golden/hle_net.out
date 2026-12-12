@@ -35,9 +35,24 @@ ok a datagram socket
 ok sendto 5
 ok recvfrom 5, from the sender's port
 ok connect to a closed port: ECONNREFUSED (61)
+ok a P2P datagram socket
+ok a second P2P datagram socket
+ok P2P dgram SO_TYPE
+ok P2P bind port 3658 vport 7
+ok P2P bind port 3658 vport 8
+ok P2P getsockname: port and sin_vport
+ok P2P sendto 4
+ok P2P vport 8 has nothing
+ok P2P socketpoll: vport 7 alone is ready
+ok P2P recvfrom 4, with sender's port and sin_vport
+ok a P2P stream socket
+ok P2P stream SO_TYPE
+ok P2P stream accept
+ok P2P accepted SO_TYPE
+ok P2P getpeername: port and sin_vport
 ok an AF_INET6 socket
-ps3: sys_net: socket of the kind 6 (protocol 0): the kit's sys_net has streams (1) and datagrams (2) alone, refused (EPROTONOSUPPORT)
-ok a P2P socket
+ps3: sys_net: socket of the kind 3 (protocol 0): the kit's sys_net has streams (1, 10) and datagrams (2, 6) alone, refused (EPROTONOSUPPORT)
+ok a raw socket
 ok a descriptor that is none
 ok connect to an address of family 24
 ok connect with an address of 8 bytes
