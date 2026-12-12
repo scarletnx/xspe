@@ -430,11 +430,11 @@
 
   ;; ---- matching -------------------------------------------------------------------
 
-  (defun eg-pattern-kids (pat vars)
+  (defun eg-pattern-kids (pat vars &optional (child #'eg-pattern))
     "the pattern nodes of PAT's operands, made (an operation's; nil for any other pattern)"
     (if (or (member pat vars) (atom pat) (keywordp (car pat)) (not (symbolp (car pat))))
         nil
-        (mapcar (lambda (p) (eg-pattern p vars)) (cdr pat))))
+        (mapcar (lambda (p) (funcall child p vars)) (cdr pat))))
 
   (defun eg-pattern-node (pat vars kids)
     "PAT's own pattern node, its operands' nodes KIDS made: a variable (its place in VARS), an
@@ -630,38 +630,69 @@
               (setf (egx-tile-sets *eg-compiled*) (cons new (subseq sets 0 (min (length sets) 7))))
               (cdr new))))))
 
-  (defun eg-pattern-size (pat vars)
-    (if (or (member pat vars) (atom pat) (keywordp (car pat)) (not (symbolp (car pat))))
-        1
-        (1+ (reduce #'+ (mapcar (lambda (p) (eg-pattern-size p vars)) (cdr pat))))))
+  (defun eg-tile-batch (tiles limit)
+    "Compile a prefix of TILES. Share equal operands with the same variable slots, but give
+     each tile its own root in order. Charge both arrays before writing either one."
+    (let ((memo (make-hash-table :test 'equal)) (roots nil) (rest tiles) (count 0)
+          (nodes (egc-patterns)) (edges (egc-kids)) (limit (min limit +eg-patterns+)))
+      (labels ((reserve (kids)
+                 (incf nodes)
+                 (incf edges (length kids))
+                 (when (or (> nodes limit) (> edges limit)) (throw 'batch-full nil)))
+               (child (pat vars)
+                 (let ((key (cons pat vars)))
+                   (or (gethash key memo)
+                       (let ((kids (eg-pattern-kids pat vars #'child)))
+                         (reserve kids)
+                         (setf (gethash key memo) (eg-pattern-node pat vars kids)))))))
+        (catch 'batch-full
+          ;; Each root can also contribute one entry to the hit array.
+          (loop while (and rest (< count +eg-stack+))
+                do (let* ((tl (car rest))
+                          (kids (eg-pattern-kids (getf tl :body) (getf tl :params) #'child)))
+                     (reserve kids)
+                     (incf count)
+                     (push kids roots)
+                     (pop rest)))))
+      (let ((first (egc-patterns)) (batch (make-array count)))
+        (loop for tl in tiles for kids in (nreverse roots) for i from 0
+              do (setf (svref batch i) tl)
+                 (eg-pattern-node (getf tl :body) (getf tl :params) kids))
+        (eg-ok)
+        (values first batch rest))))
 
-  (defun eg-tile-group (op kind)
-    "the tiles of *TILE-SOURCE* whose body's operation is OP and whose result is of KIND, in their
-     order, their bodies the store's patterns FIRST ...: (first tiles), or nil"
-    (let* ((tiles (funcall *tile-source*)) (groups (eg-tile-set tiles)) (key (cons op kind)))
+  (defun eg-batch-hits (g c first tiles)
+    "Materialise the tiles and bindings before a new batch can reuse the pattern numbers."
+    (loop for hit in (eg-hits g first (length tiles) c (lambda (i) (getf (svref tiles i) :params)))
+          collect (cons (svref tiles (car hit)) (cdr hit))))
+
+  (defun eg-tile-hits (g c op kind &optional (limit +eg-patterns+))
+    "Match a group in tile order. Cache only a complete group in one store."
+    (let* ((tiles (funcall *tile-source*)) (key (cons op kind)) (groups (eg-tile-set tiles)))
       (multiple-value-bind (group found) (gethash key groups)
-        (if found
-            group
-            (let ((these (remove-if-not (lambda (tl) (let ((b (getf tl :body)))
-                                                       (and (consp b) (symbolp (car b)) (eq (car b) op)
-                                                            (equal (getf tl :rkind) kind))))
-                                        tiles)))
-              (when (and these
-                         (> (+ (egc-patterns)
-                               (reduce #'+ (mapcar (lambda (tl) (eg-pattern-size (getf tl :body) (getf tl :params))) these)))
-                            +eg-patterns+))
-                ;; the store's patterns would overflow: start again with this set alone
-                (eg-forget)
-                (setq groups (eg-tile-set tiles)))
-              (setf (gethash key groups)
-                    (and these
-                         ;; each body's operands first, then the bodies one after the other
-                         (let* ((kids (mapcar (lambda (tl) (eg-pattern-kids (getf tl :body) (getf tl :params))) these))
-                                (first (egc-patterns)))
-                           (loop for tl in these for k in kids
-                                 do (eg-pattern-node (getf tl :body) (getf tl :params) k))
-                           (eg-ok)
-                           (list first (coerce these 'simple-vector))))))))))
+        (when found
+          (return-from eg-tile-hits (and group (eg-batch-hits g c (first group) (second group))))))
+      (let* ((these (remove-if-not (lambda (tl) (let ((b (getf tl :body)))
+                                                  (and (consp b) (eq (car b) op)
+                                                       (equal (getf tl :rkind) kind))))
+                                   tiles))
+             (pending these) (hits nil) (used (egc-patterns)))
+        (unless these (setf (gethash key groups) nil))
+        (loop while pending
+              do (multiple-value-bind (first batch rest) (eg-tile-batch pending limit)
+                   (when (and rest (eq pending these) (> used 0))
+                     ;; Try the whole group in a fresh store before splitting it.
+                     (eg-forget)
+                     (setq groups (eg-tile-set tiles))
+                     (multiple-value-setq (first batch rest) (eg-tile-batch pending limit)))
+                   (when (eq pending rest)
+                     (error "e-graph: one tile exceeds the pattern store: ~S" (getf (car pending) :op)))
+                   (when (and (eq pending these) (null rest))
+                     (setf (gethash key groups) (list first batch)))
+                   (push (eg-batch-hits g c first batch) hits)
+                   (when (or rest (not (eq pending these))) (eg-forget))
+                   (setq pending rest)))
+        (loop for batch in (nreverse hits) nconc batch))))
 
   (defun eg-cover (g c kind memo)
     "-> cost and plan of the cheapest cover of class C as an operand of
@@ -697,34 +728,29 @@
                       (setq best cost best-plan (list :static (%eg-term g (second n)) pa pb)))))))))
         (unless (eql best 0)
           (dolist (op (remove-duplicates (mapcar #'car nodes)))
-            (let ((group (eg-tile-group op kind)))
-              (when group
-                (let ((these (second group)))
-                  ;; every tile of the group matched at once (matching is pure), only the hits back
-                  (dolist (hit (eg-hits g (first group) (length these) c
-                                        (lambda (at) (getf (svref these at) :params))))
-                    (let* ((tile (svref these (car hit)))
-                           (tc (funcall *tile-cost* (getf tile :op) (getf tile :rkind))))
-                      (when (or *plan-cost* (null best) (< tc best))
-                        (dolist (b (cdr hit))
-                          (let ((total tc) (plans nil) (ok t))
-                            (loop for p in (getf tile :params) for k in (getf tile :okinds)
-                                  while (and ok (or *plan-cost* (null best) (< total best)))
-                                  do (let* ((x (cdr (assoc p b)))
-                                            (sub (cond ((null x) nil) ((integerp x) (%eg-term g x)) (t (second x))))
-                                            (target (and x (if *bind-target* (funcall *bind-target* tile p k sub) sub))))
-                                       (if (or (null x) (eq target :reject))
-                                           (setq ok nil)
-                                           (multiple-value-bind (cost plan)
-                                               (if (and (integerp x) (equal target sub))
-                                                   (%eg-cover g x k memo)
-                                                   (%eg-cover g (%eg-add g target) k memo))
-                                             (if cost (progn (incf total cost) (push plan plans)) (setq ok nil))))))
-                            (when ok
-                              (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
-                                     (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
-                                (when (or (null best) (< cost best))
-                                  (setq best cost best-plan cand))))))))))))))
+            (dolist (hit (eg-tile-hits g c op kind))
+              (let* ((tile (car hit))
+                     (tc (funcall *tile-cost* (getf tile :op) (getf tile :rkind))))
+                (when (or *plan-cost* (null best) (< tc best))
+                  (dolist (b (cdr hit))
+                    (let ((total tc) (plans nil) (ok t))
+                      (loop for p in (getf tile :params) for k in (getf tile :okinds)
+                            while (and ok (or *plan-cost* (null best) (< total best)))
+                            do (let* ((x (cdr (assoc p b)))
+                                      (sub (cond ((null x) nil) ((integerp x) (%eg-term g x)) (t (second x))))
+                                      (target (and x (if *bind-target* (funcall *bind-target* tile p k sub) sub))))
+                                 (if (or (null x) (eq target :reject))
+                                     (setq ok nil)
+                                     (multiple-value-bind (cost plan)
+                                         (if (and (integerp x) (equal target sub))
+                                             (%eg-cover g x k memo)
+                                             (%eg-cover g (%eg-add g target) k memo))
+                                       (if cost (progn (incf total cost) (push plan plans)) (setq ok nil))))))
+                      (when ok
+                        (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
+                               (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
+                          (when (or (null best) (< cost best))
+                            (setq best cost best-plan cand)))))))))))
         (setf (gethash key memo) (cons best best-plan))
         (values best best-plan)))))
 

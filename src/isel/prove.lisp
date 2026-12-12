@@ -156,6 +156,16 @@
             (let ((pp (bv-make n (lambda (i) (if (< i j) 0 (aig-and bj (bv-bit a (- i j))))))))
               (setq acc (bv-add acc pp 0 n))))))))
 
+  (defun bv-product (args need)
+    "Order factors by the bits that affect the product, so equal low products share gates."
+    (flet ((factor (v)
+             (let ((n (bv-width (length v) need)))
+               (bv-trim (if (< n (length v)) (bv-sext v n) v)))))
+      (let ((vs (sort (mapcar #'factor args) #'bv-before)))
+        (if vs
+            (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-mul r v need))))
+            (bv-const 1)))))
+
   (defun bv-udivrem (a b)
     "Unsigned restoring division bit-blaster (as ucas/src/sat.c:w_udivrem). A, B
      are unsigned LSB-first literal vectors -> (q . rem). Division by 0 yields
@@ -553,10 +563,7 @@
                (bv-neg (car vs) need)
                (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-sub r v need)))))))
         ((eq op '*)
-         (let ((vs (sort (mapcar #'bv-trim (blast-args (flatten-args '* args) env need)) #'bv-before)))
-           (if vs
-               (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-mul r v need))))
-               (bv-const 1))))
+         (bv-product (blast-args (flatten-args '* args) env need) need))
         ((eq op '1+) (bv-add (blast (car args) env need) (bv-const 1) 0 need))
         ((eq op '1-) (bv-sub (blast (car args) env need) (bv-const 1) need))
         ((member op '(logand logior logxor))
@@ -684,6 +691,14 @@
         ((eq op 'the) (blast (second args) env need))
         ((eq op 'integer-length) (bv-integer-length (blast (car args) env nil)))
         ((eq op 'logcount) (bv-logcount (blast (car args) env nil)))
+        ;; For low bits use the definition of REM. Share the quotient and
+        ;; product gates with arithmetic on the same operands. The quotient
+        ;; needs both full inputs. Only the product may discard high bits.
+        ((and (eq op 'rem) need)
+         (let* ((a (blast (first args) env nil)) (b (blast (second args) env nil))
+                (q (bv-divrem a b 'truncate))
+                (prod (bv-product (list q b) need)))
+           (bv-mux (bv-zerop b) (bv-const 0) (bv-sub a prod need) need)))
         ((member op '(mod floor truncate rem))
          (let ((m (const-int (second args) nil)))
            (if (and m (> m 0) (= (logcount m) 1) (member op '(mod floor)))

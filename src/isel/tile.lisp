@@ -2260,6 +2260,7 @@
   (- 1 (feq :f32 x x)))
 
 ;; signed remainder a - truncate(a, b) * b: lets SPIR-V avoid OpSRem when banned
+;; Keep the zero divisor result of BV-UDIVREM. Test B before any truncation.
 (defrewrite srem-as-sdiv-mul-sub (w a b)
   (wrap w (rem (sext w a) b))
-  (wrap w (- a (wrap w (* (wrap w (truncate (sext w a) b)) b)))))
+  (wrap w (if (zerop b) 0 (- a (wrap w (* (wrap w (truncate (sext w a) b)) b))))))

@@ -73,3 +73,34 @@
                                                               (third (third x)))))
                               native))
           differ))
+
+;; Repeated operands share nodes but still take one edge per use. Six slots
+;; hold three roots and their two variables. The fourth root runs out of
+;; edges first. Changing the variable order must change the binding slots.
+(defun eg-test-batches ()
+  (let* ((tiles (loop for i below 7
+                      collect (list :op i :rkind :i64 :body '(+ a b)
+                                    :params (if (= i 6) '(b a) '(a b)))))
+         (*tile-source* (lambda () tiles))
+         (g (eg-new)) (c (eg-add g '(+ (:reg x) (:reg y)))))
+    (eg-forget)
+    (ematch g '(+ a b) c '(a b)) ; start with an occupied store
+    (let ((split (eg-tile-hits g c '+ :i64 6)))
+      (unless (and (zerop (egc-patterns)) (zerop (egc-kids)))
+        (error "e-graph: a partial group stayed in the store"))
+      (let ((whole (eg-tile-hits g c '+ :i64)))
+        (unless (and (equal (mapcar #'car split) tiles) (equal split whole)
+                     (equal whole (eg-tile-hits g c '+ :i64))
+                     (= (egc-patterns) 11) (= (egc-kids) 14)
+                     (every (lambda (hit)
+                              (let ((b (second hit)))
+                                (and (eql (cdr (assoc 'a b)) (eg-add g '(:reg x)))
+                                     (eql (cdr (assoc 'b b)) (eg-add g '(:reg y))))))
+                            whole))
+          (error "e-graph: tile order, sharing or bindings changed across batches"))))))
+
+(%natives t)
+(eg-test-batches)
+(%natives nil)
+(eg-test-batches)
+(%natives t)
