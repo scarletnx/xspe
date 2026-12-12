@@ -57,6 +57,7 @@ One a line, in alphabetical order (a new ISA adds its own line):
 - `c6x.lisp`
 - `cris.lisp`
 - `csky.lisp`
+- `epiphany.lisp`
 - `ez80.lisp`
 - `frv.lisp`
 - `h8300.lisp`

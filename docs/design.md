@@ -408,6 +408,10 @@ src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TI
 src/isa/score     Sunplus S+core 32-bit RISC+DSP (score7 16/32-bit + PCE parallel, score3
                   16/32/48-bit): encodings generated from GNU binutils (tools/isagen/score.lisp),
                   P-bit stream framing, Custom Engine 64-bit MAC, LL/SC and TLB ([SCOREARCH], [BINUTILS])
+src/isa/epiphany  Adapteva Epiphany 32-bit little-endian RISC/FPU (epiphany32): all 200
+                  mixed 16/32-bit CGEN encodings generated from GNU binutils (tools/isagen/epiphany.lisp),
+                  64 unified GPR/FPU registers, 4 special-register banks, atomic testset,
+                  bitfield/LFSR/BITR, dual-mode IEEE 754 FPU and IALU2 ([EPIPHANYARCH], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])

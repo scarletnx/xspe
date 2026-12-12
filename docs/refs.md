@@ -75,6 +75,7 @@
   * [Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)](#mitsubishirenesas-m32r-srcisam32r-toolsisagenm32rlisp)
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
+  * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
   * [Loongson LoongArch (src/isa/loongarch, tools/isagen/loongarch.lisp)](#loongson-loongarch-srcisaloongarch-toolsisagenloongarchlisp)
@@ -5169,6 +5170,20 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[BINUTILS]** (above) gives `opcodes/frv-desc.c` and `opcodes/frv-opc.c`
   (GPL-3.0-or-later): `tools/isagen/frv.lisp` generates
   `src/isa/frv/gen/opcodes.lisp` from those CGEN tables.
+
+### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
+
+- **[EPIPHANYARCH]** Adapteva, Inc. *Epiphany Architecture Reference*,
+  Rev. 14.03.11, 2014. Architected state (64 unified 32-bit GPR/FPU
+  registers `r0..r63`, four MMR special-register banks `core`/`dma`/`mem`/`mesh`,
+  dual integer `AZ/AN/AC/AV/AVS` and FPU/IALU2 `BZ/BN/BV/BIS/BVS/BUS` flags in
+  `STATUS`, `CONFIG.TRM` and `CONFIG.ARITHMODE`), mixed 16/32-bit instructions,
+  post-modify and atomic `testset` loads/stores, `bitr`/`fext`/`fdep`/`lfsr`,
+  conditional moves/branches, IEEE 754 single-precision FPU and IALU2 int32 mode
+  (`src/isa/epiphany`).
+- **[BINUTILS]** (above) gives `opcodes/epiphany-desc.c`, `opcodes/epiphany-opc.c`
+  and `cpu/epiphany.cpu` (GPL-3.0-or-later): `tools/isagen/epiphany.lisp`
+  generates `src/isa/epiphany/gen/opcodes.lisp` (200 canonical encodings).
 
 ### TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)
 
