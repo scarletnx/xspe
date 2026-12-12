@@ -72,6 +72,7 @@
   * [Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)](#mitsubishirenesas-m32r-srcisam32r-toolsisagenm32rlisp)
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
+  * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5089,6 +5090,23 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[BINUTILS]** (above) gives `opcodes/frv-desc.c` and `opcodes/frv-opc.c`
   (GPL-3.0-or-later): `tools/isagen/frv.lisp` generates
   `src/isa/frv/gen/opcodes.lisp` from those CGEN tables.
+
+### TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)
+
+- **[TIC6X-CPU]** Texas Instruments. *TMS320C64x/C64x+ DSP CPU and Instruction
+  Set Reference Guide* (SPRU732J, July 2010). Dual A/B register files, cross-path
+  (`x`), side (`s`), predication (`creg`/`z`), 40-bit and 64-bit register pairs,
+  12 `.D` addressing modes, saturating arithmetic, C64x/C64x+ packed SIMD and
+  control registers (`src/isa/c6x`).
+- **[TIC6X-C67]** Texas Instruments. *TMS320C67x/C67x+ DSP CPU and Instruction
+  Set Reference Guide* (SPRU733A, November 2006) and *TMS320C674x DSP CPU and
+  Instruction Set Reference Guide* (SPRUFE8B, July 2010). Single- and
+  double-precision IEEE 754 floating-point instructions (`src/isa/c6x/fpu.lisp`).
+- **[BINUTILS]** (above) gives `include/opcode/tic6x.h`,
+  `include/opcode/tic6x-insn-formats.h`, `include/opcode/tic6x-opcode-table.h`
+  and `include/opcode/tic6x-control-registers.h` (GPL-3.0-or-later):
+  `tools/isagen/c6x.lisp` generates `src/isa/c6x/gen/opcodes.lisp` directly from
+  these headers for `c62x`, `c64x`, `c64xp`, `c67x` and `c674x`.
 
 ### Host: window systems (docs/window.md)
 
