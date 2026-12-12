@@ -1,12 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Apple Macintosh (68k Quadra 800 through PowerPC, Intel x86-64 and Apple Silicon M1-M5): a skeleton
-# (README.md), future planning work. Nothing of the machine is written yet, so a build of it stops
-# here and names what is missing first. Replace this file with the machine's own when its first area
-# exists (src/sys/ps5/machine.cmake is a small one to follow). tests/sys/skeleton.cmake checks that it stops.
+# Apple Macintosh (src/sys/mac/README.md): currently implements the 68k Quadra 800
+# profile — MC68040 at 33 MHz (src/isa/m68k, model m68040 with XSPE_M68K_BUS),
+# 8 MiB DRAM, 1 MiB ROM ($40800000 with VIA1 PA4 overlay at $00000000), DAFB 1 MiB
+# VRAM ($F9000000) & RAMDAC CLUT ($F9800000: 1/8/16/32bpp 640x480), dual 6522 VIAs
+# (VIA1 IPL 1, VIA2 IPL 2), SCC/SCSI stubs, and ROM / flat 68040 binary loader.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Macintosh")
 set(XSPE_MACHINE_MAKER "Apple")
 set(XSPE_MACHINE_KIND computer)
-message(FATAL_ERROR "XSPE_MACHINE=mac (Apple Macintosh) is a skeleton, not buildable yet "
-    "(the CPU is in xspe). First missing: Classic 68k (Quadra 800: MC68040, DAFB, VIA1/VIA2) and modern Mach-O / Darwin / Metal layers. "
-    "See src/sys/mac/README.md.")
+set(XSPE_GUESTS m68k)
+xspe_machine_models(m68k m68040 REQUIRE m68040)
+set(XSPE_M68K_BUS ON)
+set(XSPE_MACHINE_MODES hle)
+set(XSPE_MACHINE_CPU m68040)
+set(XSPE_MACHINE_GPUS vk sw)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# its programs follow no host calling convention (68040 assembly / ROM): src/core/abi.lisp's none
+set(XSPE_MACHINE_ABI none)

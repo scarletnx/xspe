@@ -1,0 +1,5 @@
+mac: ROM loaded (65536 bytes) at $40800000
+overlay on DEAD0000 off 11223344 rom DEAD0000 pc 40800100
+via ifr1 C0 ipl1 1 ipl2 2 back 1 clr 0
+dafb 8bpp 123456 1bpp 000000/FFFFFF 16bpp FF0000 32bpp 00FF88
+[exit 0]

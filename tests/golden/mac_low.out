@@ -1,0 +1,7 @@
+mac: flat 68040 binary loaded at $00010000 (440 bytes)
+img rc 0, entry 00010000
+frame 1 hash 1B19BC9AB75F462C size 640x480
+frame 2 hash 696241E10D445E3C size 640x480
+frames 2, vbr 00004000, sentinel 04008000, via1 2, via2 2
+pixels p0 FFFF00 p1 00FF00 top 0000FF bot FF0000
+[exit 0]
