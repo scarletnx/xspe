@@ -1,0 +1,6 @@
+zeebo: stop 2 exit 0 frames 1 brew 9
+size 320x240 hash 82B51F8438AA5DA5
+clsid 0100BEEF gpu 01300000 heap 00800000 draws 3 gles 01F00400 sentinel 5A454542
+pixels 0000FF FF0000 00FF00
+unmapped 0
+[exit 0]

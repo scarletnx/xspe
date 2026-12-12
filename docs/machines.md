@@ -48,6 +48,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Sega Saturn (dual SH-2, SH7604 DIVU/FRT, SCU DMA/IRQs, SMPC, VDP1/VDP2 compositor, binary/ELF32 loader) | `saturn` | `src/sys/saturn` |
 | Sega Dreamcast (SH-4 with 16 MiB Main RAM, 8 MiB VRAM, Holly IRQs/DMA, PVR2 display scan-out, `1ST_READ.BIN` / ELF32 loader) | `dc` | `src/sys/dc` |
 | Panasonic 3DO Interactive Multiplayer (ARM60 `arm7di`, 2 MiB DRAM, 1 MiB VRAM, MADAM/SPORT, CLIO timers/IRQs, VDL RGB555 scan-out, AIF/Opera loader) | `threedo` | `src/sys/threedo` |
+| Zeebo (ARM11 `arm11`, 32 MiB SDRAM, 2 MiB MDP VRAM, Adreno 130/MSM MMIO, BREW vtable/SWI HLE, `.MOD`/ELF32 loader) | `zeebo` | `src/sys/zeebo` |
 | SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |
 | NEC TurboGrafx-16 / PC Engine (HuC6280 with 21-bit MPR MMU, HuC6270 VDC tiles/sprites/DMA, HuC6260 VCE palette, `.pce` HuCard loader) | `pce` | `src/sys/pce` |
 | Microsoft Xbox (the machine, the XBE loader and the kernel's exports, mle; the guest stops at IA-32 forms not described yet; NV2A not connected) | `xbox` | `src/sys/xbox` |
@@ -69,9 +70,6 @@ checks that it does). Replace both when the machine's first area is written.
 
 | Machine | `XSPE_MACHINE` | CPU family | CPU status |
 |---|---|---|---|
-| Zeebo | `zeebo` | ARM | the ISA is in xspe, this CPU's model is not |
-| Generic Android arm64 phone | `android` | ARM | the CPU is in xspe |
-| Samsung Galaxy S20+ 5G (Snapdragon 865) | `s20p` | ARM | the CPU is in xspe |
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
 | Android phone (generic ARMv8 HLE and SoC LLE targets, including Snapdragon 865 / Galaxy S20+ 5G) | `android` | ARM | the CPU is in xspe |
 | Apple iOS | `ios` | ARM | the CPU is in xspe |

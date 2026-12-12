@@ -1,48 +1,34 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/zeebo: Zeebo (a skeleton)
+# src/sys/zeebo: Zeebo
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=zeebo` stops at configure time (`machine.cmake`) and names what is missing.
+The Zeebo machine (`-DXSPE_MACHINE=zeebo`, target `kit.zeebo.arm11.hle`), built on the
+`arm11` (ARMv6K + VFPv2-D16) model in `src/isa/a32` with `XSPE_A32_BUS`.
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Implemented hardware and HLE
 
-CPU status: the ISA is in xspe, this CPU's model is not.
+- **CPU (`machine.cmake`, `sched.lisp`, `loop.lisp`):** `arm11` (ARM1136EJ-S class, 528 MHz,
+  60 Hz frame cadence) over `XSPE_A32_BUS`, entering modules with `R0 = IShell*` and `R1 = classId`.
+- **Memory map (`bus.lisp`):**
+  - `00000000h..01FFFFFFh`: 32 MiB application SDRAM (code at `00100000h`, heap at `00800000h`,
+    stack at `01EF0000h`, BREW interface objects/vtables at `01F00000h`, ARM trampolines at `01F10000h`)
+  - `10000000h..101FFFFFh`: 2 MiB MDP framebuffer VRAM (`RGB565` / `XRGB8888`, up to 640x480)
+  - `A0000000h..A000FFFFh`: 64 KiB MSM7201A / MDP / Gamepad / Timer / VIC / Audio / Adreno 130 MMIO
+- **Display & MMIO (`hw.lisp`, `present.lisp`, `show.lisp`):** MDP scan-out (320x240 default,
+  configurable up to 640x480, `RGB565` and `XRGB8888`) via `src/host/present`, gamepad button and
+  analogue stick registers, monotonic microsecond timer, VIC status/mask/acknowledge, PCM audio
+  sample tracking, and Adreno 130 identification/status registers.
+- **BREW vtable & SWI HLE (`brew.lisp`, `loader.lisp`):**
+  - Real in-memory COM-style vtables backed by ARM `SWI; BX LR` trampolines for `IShell`
+    (`CreateInstance`, `GetDeviceInfo`, `GetUpTimeMS`, `CloseApplet`), `IDisplay`
+    (`GetDeviceBitmap`, `ClearScreen`, `FillRect`, `Update`), `IHeap` (`Malloc`, `Free`),
+    `ISound` (`WritePCM`), and `IGLES` (`glClearColor`, `glClear`, `glDrawRect`, `eglSwapBuffers`).
+  - Loaders for BREW `.MOD` (`BREW` container), little-endian ARM `ELF32`, and raw flat ARMv6 images.
 
-## The hardware
+## Tests
 
-- SoC: Qualcomm MSM7201A: ARM1136EJ-S (ARMv6) at 528 MHz for applications, ARM926EJ-S for the modem
-- GPU: Adreno 130 (OpenGL ES 1.x)
-- OS: BREW (Qualcomm's Binary Runtime Environment for Wireless)
-- Memory: 160 MiB RAM, 1 GiB NAND (to check)
-
-## What xspe has for it
-
-- `src/isa/a32` (ARMv7-A `a9`, ARMv8 AArch32 `a57`)
-
-## What is missing, in order
-
-1. An ARMv6 model of `src/isa/a32` (ARM1136: ARMv6 with the media instructions, no Thumb-2 beyond what ARMv6 has, VFPv2)
-2. BREW as HLE: its module loader (MOD files) and its interfaces (IShell, IDisplay, ...)
-3. The Adreno 130's GLES 1.x as a guest API (as `src/isa/vk` describes Vulkan for the RSX)
-
-## Quirks to keep in mind
-
-- Games are BREW applications: an HLE of BREW's interfaces is the main work, not the SoC
-
-## Inputs
-
-- Games and the system's files (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+- `zeebo_dev`: unit tests for SDRAM/VRAM/MMIO, RGB565/XRGB8888 scan-out, BREW vtables, and `.MOD` loader.
+- `zeebo_low` & `lower_zeebo_low`: ARMv6 code calling real BREW vtable methods (`IShell->CreateInstance`,
+  `IHeap->Malloc`, `IGLES->glClearColor`/`glClear`/`glDrawRect`/`eglSwapBuffers`, `IShell->CloseApplet`)
+  and reading Adreno 130 MMIO ID, verifying deterministic frame hash and pixels.
+- `zeebo_mkimg`, `zeebo_kit_mod`, `zeebo_kit_elf`: builds both a BREW `.mod` and an ARM `ELF32` image
+  and runs them end-to-end through `kit.zeebo.arm11.hle`.

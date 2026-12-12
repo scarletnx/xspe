@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Zeebo: a skeleton (README.md), future planning work. Nothing of the machine
-# is written yet, so a build of it stops here and names what is missing first. Replace
-# this file with the machine's own when its first area exists (src/sys/ps5/machine.cmake
-# is a small one to follow). tests/sys/skeleton.cmake checks that it stops.
+# Zeebo (README.md): ARM1136EJ-S (ARMv6K + VFPv2 via src/isa/a32 arm11 + XSPE_A32_BUS),
+# 32 MiB SDRAM, 2 MiB MDP framebuffer VRAM, MSM7201A/Adreno 130 MMIO, and BREW vtable + SWI HLE.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Zeebo")
 set(XSPE_MACHINE_MAKER "Zeebo")
 set(XSPE_MACHINE_KIND home)
-message(FATAL_ERROR "XSPE_MACHINE=zeebo (Zeebo) is a skeleton, not buildable yet "
-    "(the ISA is in xspe, this CPU's model is not). First missing: An ARMv6 model of `src/isa/a32` (ARM1136. "
-    "See src/sys/zeebo/README.md.")
+set(XSPE_GUESTS a32)
+set(XSPE_A32_BUS ON)
+if(NOT DEFINED CACHE{XSPE_A32_MODELS})
+    set(XSPE_A32_MODELS arm11 CACHE STRING "AArch32 CPU models: src/isa/a32/model/<model>.lisp, a list (cmake/models.cmake)")
+endif()
+xspe_isa_old_model(a32 XSPE_A32_MODEL)
+set(XSPE_MACHINE_MODES hle)
+list(GET XSPE_A32_MODELS 0 XSPE_MACHINE_CPU)
+set(XSPE_MACHINE_GPU_BACKENDS vk sw)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

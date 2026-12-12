@@ -611,6 +611,7 @@ foreach(area
         sys/dc
         sys/saturn
         sys/threedo
+        sys/zeebo
         sys/nx
         sys/ps4
         sys/ps5
