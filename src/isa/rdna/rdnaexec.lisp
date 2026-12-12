@@ -447,7 +447,7 @@
 
   (defun rdna-exec-body-safe-p (body)
     "Verify BODY contains only forms supported by the static lane evaluator."
-    (not (search "RDNA-BF16-TO-F32" (format nil "~S" body))))
+    (rdna-alu-sem-p body))
 
   (defun rdna-exec-wrap-sem (name width body s0 s1 s2 d-in scc-in vcc-in exec-in simm16 k
                              nd-var nscc-var nvcc-var nexec-var)

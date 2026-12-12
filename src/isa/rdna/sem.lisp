@@ -1234,6 +1234,1818 @@
 (defrdnasem-hand v_dual_and_b32 32 "[AMDMRISA] RDNA 3/4 VOPD V_DUAL_AND_B32: S0 & S1"
   (rdna-d (logand (rdna-s 0) (rdna-s 1))))
 
+
+;;; ---- non-ALU / wave / memory / DS / image / WMMA semantics (completing 1527/1527) ---------------
+;;;
+;;; Beyond the single-lane ALU vocabulary above, wave-level, memory, LDS/GDS, image, interpolation,
+;;; and matrix opcodes use these declarative primitives (each defined below as a core-level contract
+;;; and excluded from rdnaexec's single-lane ALU generator / rdnaspv's SALU walker by RDNA-ALU-SEM-P):
+;;;   (rdna-pc) / (rdna-set-pc addr)          program counter read/write (next PC on read)
+;;;   (rdna-endpgm kind)                      terminate wave (:normal :saved :ordered-ps-done :code-end)
+;;;   (rdna-wait kind imm)                    waitcnt/barrier/sleep/schedule control
+;;;   (rdna-sys kind imm)                     mode/trap/sendmsg/cache/hint system control
+;;;   (rdna-hwreg-get imm) / (rdna-hwreg-set) hardware register bitfield access
+;;;   (rdna-mem-time kind)                    shader clock / realtime / waveid counter
+;;;   (rdna-sgpr-rel / rdna-vgpr-rel ...)     M0-relative SGPR/VGPR moves and swaps
+;;;   (rdna-lane-id) / (rdna-wave-lane ...)   lane index (0..63) and cross-lane shuffles
+;;;   (rdna-interp op ...)                    LDS parameter interpolation / direct load
+;;;   (rdna-wmma dst src m n k s0 s1 s2)      16x16x16 wave matrix multiply-accumulate
+;;;   (rdna-mem-load / -store / -atomic ...)  SMEM/GLOBAL/FLAT/SCRATCH/MUBUF/MTBUF memory ops
+;;;   (rdna-ds-load / -store / -atomic / -lane / -gws ...)  LDS/GDS operations
+;;;   (rdna-img-op op mods ...)               MIMG load/store/atomic/sample/gather/BVH operations
+
+(defmacro rdna-qsad-u8 (s0 s1 s2)
+  "V_QSAD_PK_U16_U8: 4 packed u16 lanes of sum_{j=0..3} |s0_byte[i+j] - s1_byte[j]| + s2_u16[i]"
+  (let ((a (gensym "A")) (b (gensym "B")) (c (gensym "C")))
+    `(let ((,a ,s0) (,b ,s1) (,c ,s2))
+       (logior ,@(loop for i below 4
+                       collect `(ash (wrap 16 (+ (ldb (byte 16 ,(* i 16)) ,c)
+                                                 ,@(loop for j below 4
+                                                         collect `(absdiff 8 (ldb (byte 8 ,(* (+ i j) 8)) ,a)
+                                                                           (ldb (byte 8 ,(* j 8)) ,b) :unsigned))))
+                                     ,(* i 16)))))))
+
+(defmacro rdna-mqsad-u8 (lane-bits s0 s1 s2)
+  "V_MQSAD_{PK_U16,U32}_U8: masked 4-lane quad SAD (skips byte j when s1_byte[j] == 0) + s2_lane[i]"
+  (let ((a (gensym "A")) (b (gensym "B")) (c (gensym "C")))
+    `(let ((,a ,s0) (,b ,s1) (,c ,s2))
+       (logior ,@(loop for i below 4
+                       collect `(ash (wrap ,lane-bits
+                                           (+ (ldb (byte ,lane-bits ,(* i lane-bits)) ,c)
+                                              ,@(loop for j below 4
+                                                      collect `(if (= (ldb (byte 8 ,(* j 8)) ,b) 0)
+                                                                   0
+                                                                   (absdiff 8 (ldb (byte 8 ,(* (+ i j) 8)) ,a)
+                                                                            (ldb (byte 8 ,(* j 8)) ,b) :unsigned)))))
+                                     ,(* i lane-bits)))))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *rdna-non-alu-heads*
+    '("RDNA-BF16-TO-F32" "RDNA-PC" "RDNA-SET-PC" "RDNA-ENDPGM" "RDNA-WAIT"
+      "RDNA-SYS" "RDNA-HWREG-GET" "RDNA-HWREG-SET" "RDNA-MEM-TIME"
+      "RDNA-SGPR-REL" "RDNA-VGPR-REL" "RDNA-LANE-ID" "RDNA-WAVE-LANE"
+      "RDNA-INTERP" "RDNA-WMMA" "RDNA-TRIG-PREOP"
+      "RDNA-MEM-LOAD" "RDNA-MEM-STORE" "RDNA-MEM-ATOMIC"
+      "RDNA-DS-LOAD" "RDNA-DS-STORE" "RDNA-DS-ATOMIC" "RDNA-DS-LANE" "RDNA-DS-GWS"
+      "RDNA-IMG-OP" "RDNA-QSAD-U8" "RDNA-MQSAD-U8")
+    "semantic form heads outside the single-lane static ALU evaluator")
+
+  (defun rdna-alu-sem-p (body)
+    "t when BODY uses only single-lane ALU forms supported by rdnaexec and rdnaspv"
+    (labels ((walk (x)
+               (cond ((atom x) t)
+                     ((and (symbolp (car x))
+                           (member (symbol-name (car x)) *rdna-non-alu-heads* :test #'string=))
+                      nil)
+                     (t (and (walk (car x)) (walk (cdr x)))))))
+      (walk body))))
+
+;; ---- SOPP control flow, synchronization and wave control (40 opcodes) ----
+(defrdnasem-hand s_barrier 32 "[RDNA2ISA] 12.4 S_BARRIER: synchronization/schedule control"
+  (rdna-wait :barrier (rdna-simm16)))
+(defrdnasem-hand s_branch 32 "[RDNA2ISA] 12.4 S_BRANCH: PC += sext16(SIMM16) * 4"
+  (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2)))))
+(defrdnasem-hand s_cbranch_cdbgsys 32 "[RDNA2ISA] 12.4 S_CBRANCH_CDBGSYS: branch if CDBG_SYS"
+  (when (/= (ldb (byte 1 20) (rdna-hwreg-get :status)) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_cdbgsys_and_user 32 "[RDNA2ISA] 12.4 S_CBRANCH_CDBGSYS_AND_USER: branch if CDBG_SYS & CDBG_USER"
+  (when (= (ldb (byte 2 20) (rdna-hwreg-get :status)) 3) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_cdbgsys_or_user 32 "[RDNA2ISA] 12.4 S_CBRANCH_CDBGSYS_OR_USER: branch if CDBG_SYS | CDBG_USER"
+  (when (/= (ldb (byte 2 20) (rdna-hwreg-get :status)) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_cdbguser 32 "[RDNA2ISA] 12.4 S_CBRANCH_CDBGUSER: branch if CDBG_USER"
+  (when (/= (ldb (byte 1 21) (rdna-hwreg-get :status)) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_execnz 32 "[RDNA2ISA] 12.4 S_CBRANCH_EXECNZ: branch if EXEC != 0"
+  (when (/= (rdna-exec) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_execz 32 "[RDNA2ISA] 12.4 S_CBRANCH_EXECZ: branch if EXEC == 0"
+  (when (= (rdna-exec) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_scc0 32 "[RDNA2ISA] 12.4 S_CBRANCH_SCC0: branch if SCC == 0"
+  (when (= (rdna-scc) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_scc1 32 "[RDNA2ISA] 12.4 S_CBRANCH_SCC1: branch if SCC != 0"
+  (when (/= (rdna-scc) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_vccnz 32 "[RDNA2ISA] 12.4 S_CBRANCH_VCCNZ: branch if VCC != 0"
+  (when (/= (rdna-vcc) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_cbranch_vccz 32 "[RDNA2ISA] 12.4 S_CBRANCH_VCCZ: branch if VCC == 0"
+  (when (= (rdna-vcc) 0) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2))))))
+(defrdnasem-hand s_clause 32 "[RDNA2ISA] 12.4 S_CLAUSE: synchronization/schedule control"
+  (rdna-wait :clause (rdna-simm16)))
+(defrdnasem-hand s_code_end 32 "[RDNA2ISA] 12.4 S_CODE_END: terminate wavefront"
+  (rdna-endpgm :code-end))
+(defrdnasem-hand s_decperflevel 32 "[RDNA2ISA] 12.4 S_DECPERFLEVEL: wave system/mode control"
+  (rdna-sys :decperflevel (rdna-simm16)))
+(defrdnasem-hand s_delay_alu 32 "[RDNA2ISA] 12.4 S_DELAY_ALU: synchronization/schedule control"
+  (rdna-wait :delay-alu (rdna-simm16)))
+(defrdnasem-hand s_denorm_mode 32 "[RDNA2ISA] 12.4 S_DENORM_MODE: wave system/mode control"
+  (rdna-sys :denorm-mode (rdna-simm16)))
+(defrdnasem-hand s_endpgm 32 "[RDNA2ISA] 12.4 S_ENDPGM: terminate wavefront"
+  (rdna-endpgm :normal))
+(defrdnasem-hand s_endpgm_ordered_ps_done 32 "[RDNA2ISA] 12.4 S_ENDPGM_ORDERED_PS_DONE: terminate wavefront"
+  (rdna-endpgm :ordered-ps-done))
+(defrdnasem-hand s_endpgm_saved 32 "[RDNA2ISA] 12.4 S_ENDPGM_SAVED: terminate wavefront"
+  (rdna-endpgm :saved))
+(defrdnasem-hand s_icache_inv 32 "[RDNA2ISA] 12.4 S_ICACHE_INV: wave system/mode control"
+  (rdna-sys :icache-inv (rdna-simm16)))
+(defrdnasem-hand s_incperflevel 32 "[RDNA2ISA] 12.4 S_INCPERFLEVEL: wave system/mode control"
+  (rdna-sys :incperflevel (rdna-simm16)))
+(defrdnasem-hand s_inst_prefetch 32 "[RDNA2ISA] 12.4 S_INST_PREFETCH: wave system/mode control"
+  (rdna-sys :inst-prefetch (rdna-simm16)))
+(defrdnasem-hand s_nop 32 "[RDNA2ISA] 12.4 S_NOP: synchronization/schedule control"
+  (rdna-wait :nop (rdna-simm16)))
+(defrdnasem-hand s_round_mode 32 "[RDNA2ISA] 12.4 S_ROUND_MODE: wave system/mode control"
+  (rdna-sys :round-mode (rdna-simm16)))
+(defrdnasem-hand s_sendmsg 32 "[RDNA2ISA] 12.4 S_SENDMSG: wave system/mode control"
+  (rdna-sys :sendmsg (rdna-simm16)))
+(defrdnasem-hand s_sendmsghalt 32 "[RDNA2ISA] 12.4 S_SENDMSGHALT: wave system/mode control"
+  (rdna-sys :sendmsghalt (rdna-simm16)))
+(defrdnasem-hand s_set_inst_prefetch_distance 32 "[RDNA2ISA] 12.4 S_SET_INST_PREFETCH_DISTANCE: wave system/mode control"
+  (rdna-sys :prefetch-dist (rdna-simm16)))
+(defrdnasem-hand s_sethalt 32 "[RDNA2ISA] 12.4 S_SETHALT: wave system/mode control"
+  (rdna-sys :sethalt (rdna-simm16)))
+(defrdnasem-hand s_setkill 32 "[RDNA2ISA] 12.4 S_SETKILL: wave system/mode control"
+  (rdna-sys :setkill (rdna-simm16)))
+(defrdnasem-hand s_setprio 32 "[RDNA2ISA] 12.4 S_SETPRIO: wave system/mode control"
+  (rdna-sys :setprio (rdna-simm16)))
+(defrdnasem-hand s_sleep 32 "[RDNA2ISA] 12.4 S_SLEEP: synchronization/schedule control"
+  (rdna-wait :sleep (rdna-simm16)))
+(defrdnasem-hand s_trap 32 "[RDNA2ISA] 12.4 S_TRAP: wave system/mode control"
+  (rdna-sys :trap (rdna-simm16)))
+(defrdnasem-hand s_ttracedata 32 "[RDNA2ISA] 12.4 S_TTRACEDATA: wave system/mode control"
+  (rdna-sys :ttracedata (rdna-simm16)))
+(defrdnasem-hand s_ttracedata_imm 32 "[RDNA2ISA] 12.4 S_TTRACEDATA_IMM: wave system/mode control"
+  (rdna-sys :ttracedata-imm (rdna-simm16)))
+(defrdnasem-hand s_wait_event 32 "[RDNA2ISA] 12.4 S_WAIT_EVENT: synchronization/schedule control"
+  (rdna-wait :event (rdna-simm16)))
+(defrdnasem-hand s_wait_idle 32 "[RDNA2ISA] 12.4 S_WAIT_IDLE: synchronization/schedule control"
+  (rdna-wait :idle (rdna-simm16)))
+(defrdnasem-hand s_waitcnt 32 "[RDNA2ISA] 12.4 S_WAITCNT: synchronization/schedule control"
+  (rdna-wait :waitcnt (rdna-simm16)))
+(defrdnasem-hand s_waitcnt_depctr 32 "[RDNA2ISA] 12.4 S_WAITCNT_DEPCTR: synchronization/schedule control"
+  (rdna-wait :depctr (rdna-simm16)))
+(defrdnasem-hand s_wakeup 32 "[RDNA2ISA] 12.4 S_WAKEUP: synchronization/schedule control"
+  (rdna-wait :wakeup (rdna-simm16)))
+
+;; ---- EXP shader output export (2 opcodes) ----
+(defrdnasem-hand exp 128 "[RDNA2ISA] 12.13 EXP: export pixel/position/parameter/primitive data"
+  (rdna-sys :export 0))
+(defrdnasem-hand export 128 "[AMDMRISA] RDNA 4 VEXPORT EXPORT: export pixel/position/parameter/primitive data"
+  (rdna-sys :export 0))
+
+;; ---- SOP1 PC, relative SGPR and message return (11 opcodes) ----
+(defrdnasem-hand s_getpc_b64 64 "[RDNA2ISA] 12.3 S_GETPC_B64: D = PC + 4"
+  (rdna-d (rdna-pc)))
+(defrdnasem-hand s_movreld_b32 32 "[RDNA2ISA] 12.3 S_MOVRELD_B32: SGPR[dst + M0] = S0"
+  (rdna-sgpr-rel :dst 32 (rdna-s 0)))
+(defrdnasem-hand s_movreld_b64 64 "[RDNA2ISA] 12.3 S_MOVRELD_B64: SGPR64[dst + M0] = S0"
+  (rdna-sgpr-rel :dst 64 (rdna-s 0)))
+(defrdnasem-hand s_movrels_b32 32 "[RDNA2ISA] 12.3 S_MOVRELS_B32: D = SGPR[src0 + M0]"
+  (rdna-d (rdna-sgpr-rel :src 32 (rdna-s 0))))
+(defrdnasem-hand s_movrels_b64 64 "[RDNA2ISA] 12.3 S_MOVRELS_B64: D = SGPR64[src0 + M0]"
+  (rdna-d (rdna-sgpr-rel :src 64 (rdna-s 0))))
+(defrdnasem-hand s_movrelsd_2_b32 32 "[RDNA2ISA] 12.3 S_MOVRELSD_2_B32: SGPR[dst + M0[31:16]] = SGPR[src0 + M0[15:0]]"
+  (rdna-sgpr-rel :src-dst 32 (rdna-s 0)))
+(defrdnasem-hand s_rfe_b64 64 "[RDNA2ISA] 12.3 S_RFE_B64: return from exception to S0"
+  (rdna-sys :rfe 0) (rdna-set-pc (rdna-s 0)))
+(defrdnasem-hand s_sendmsg_rtn_b32 32 "[AMDMRISA] RDNA 3/4 S_SENDMSG_RTN_B32: send message and return 32-bit result"
+  (rdna-d (rdna-sys :sendmsg-rtn 32)))
+(defrdnasem-hand s_sendmsg_rtn_b64 64 "[AMDMRISA] RDNA 3/4 S_SENDMSG_RTN_B64: send message and return 64-bit result"
+  (rdna-d (rdna-sys :sendmsg-rtn 64)))
+(defrdnasem-hand s_setpc_b64 64 "[RDNA2ISA] 12.3 S_SETPC_B64: PC = S0"
+  (rdna-set-pc (rdna-s 0)))
+(defrdnasem-hand s_swappc_b64 64 "[RDNA2ISA] 12.3 S_SWAPPC_B64: D = PC + 4; PC = S0"
+  (rdna-d (rdna-pc)) (rdna-set-pc (rdna-s 0)))
+
+;; ---- SOPK call, hardware registers and split waitcnt (11 opcodes) ----
+(defrdnasem-hand s_call_b64 64 "[RDNA2ISA] 12.2 S_CALL_B64: D = PC + 4; PC += sext16(SIMM16) * 4"
+  (rdna-d (rdna-pc)) (rdna-set-pc (wrap 64 (+ (rdna-pc) (ash (sext 16 (rdna-simm16)) 2)))))
+(defrdnasem-hand s_getreg_b32 32 "[RDNA2ISA] 12.2 S_GETREG_B32: D = hwreg[SIMM16]"
+  (rdna-d (rdna-hwreg-get (rdna-simm16))))
+(defrdnasem-hand s_setreg_b32 32 "[RDNA2ISA] 12.2 S_SETREG_B32: hwreg[SIMM16] = D"
+  (rdna-hwreg-set (rdna-simm16) (rdna-d)))
+(defrdnasem-hand s_setreg_imm32_b32 32 "[RDNA2ISA] 12.2 S_SETREG_IMM32_B32: hwreg[SIMM16] = K"
+  (rdna-hwreg-set (rdna-simm16) (rdna-k)))
+(defrdnasem-hand s_subvector_loop_begin 32 "[RDNA2ISA] 12.2 S_SUBVECTOR_LOOP_BEGIN: save EXEC and start subvector loop"
+  (rdna-d (rdna-exec)) (rdna-sys :subvector-loop-begin (rdna-simm16)))
+(defrdnasem-hand s_subvector_loop_end 32 "[RDNA2ISA] 12.2 S_SUBVECTOR_LOOP_END: advance subvector mask or exit loop"
+  (rdna-sys :subvector-loop-end (rdna-simm16)))
+(defrdnasem-hand s_version 32 "[RDNA2ISA] 12.2 S_VERSION: shader ISA version tag"
+  (rdna-sys :version (rdna-simm16)))
+(defrdnasem-hand s_waitcnt_expcnt 32 "[RDNA2ISA] 12.2 S_WAITCNT_EXPCNT: wait for export/GDS ops"
+  (rdna-wait :expcnt (rdna-simm16)))
+(defrdnasem-hand s_waitcnt_lgkmcnt 32 "[RDNA2ISA] 12.2 S_WAITCNT_LGKMCNT: wait for LDS/GDS/SMEM/message ops"
+  (rdna-wait :lgkmcnt (rdna-simm16)))
+(defrdnasem-hand s_waitcnt_vmcnt 32 "[RDNA2ISA] 12.2 S_WAITCNT_VMCNT: wait for vector memory loads"
+  (rdna-wait :vmcnt (rdna-simm16)))
+(defrdnasem-hand s_waitcnt_vscnt 32 "[RDNA2ISA] 12.2 S_WAITCNT_VSCNT: wait for vector memory stores"
+  (rdna-wait :vscnt (rdna-simm16)))
+
+;; ---- SMEM scalar loads, timers and cache control (30 opcodes) ----
+(defrdnasem-hand s_atc_probe 32 "[RDNA2ISA] 12.6 S_ATC_PROBE: probe address translation cache"
+  (rdna-sys :atc-probe 0))
+(defrdnasem-hand s_atc_probe_buffer 32 "[RDNA2ISA] 12.6 S_ATC_PROBE_BUFFER: probe buffer address translation cache"
+  (rdna-sys :atc-probe-buffer 0))
+(defrdnasem-hand s_buffer_load_b128 128 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_B128: scalar load 128-bit (4 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 128 4 :none nil)))
+(defrdnasem-hand s_buffer_load_b256 256 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_B256: scalar load 256-bit (8 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 256 8 :none nil)))
+(defrdnasem-hand s_buffer_load_b32 32 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_B32: scalar load 32-bit (1 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 32 1 :none nil)))
+(defrdnasem-hand s_buffer_load_b512 512 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_B512: scalar load 512-bit (16 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 512 16 :none nil)))
+(defrdnasem-hand s_buffer_load_b64 64 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_B64: scalar load 64-bit (2 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 64 2 :none nil)))
+(defrdnasem-hand s_buffer_load_dword 32 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_DWORD: scalar load 32-bit (1 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 32 1 :none nil)))
+(defrdnasem-hand s_buffer_load_dwordx16 512 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_DWORDX16: scalar load 512-bit (16 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 512 16 :none nil)))
+(defrdnasem-hand s_buffer_load_dwordx2 64 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_DWORDX2: scalar load 64-bit (2 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 64 2 :none nil)))
+(defrdnasem-hand s_buffer_load_dwordx4 128 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_DWORDX4: scalar load 128-bit (4 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 128 4 :none nil)))
+(defrdnasem-hand s_buffer_load_dwordx8 256 "[RDNA2ISA] 12.6 S_BUFFER_LOAD_DWORDX8: scalar load 256-bit (8 dwords)"
+  (rdna-d (rdna-mem-load :smem-buf :raw 256 8 :none nil)))
+(defrdnasem-hand s_dcache_inv 32 "[RDNA2ISA] 12.6 S_DCACHE_INV: invalidate scalar data cache"
+  (rdna-sys :dcache-inv 0))
+(defrdnasem-hand s_get_waveid_in_workgroup 32 "[RDNA2ISA] 12.6 S_GET_WAVEID_IN_WORKGROUP: D = wave index in workgroup"
+  (rdna-d (rdna-mem-time :waveid)))
+(defrdnasem-hand s_gl1_inv 32 "[RDNA2ISA] 12.6 S_GL1_INV: invalidate GL1 cache"
+  (rdna-sys :gl1-inv 0))
+(defrdnasem-hand s_load_b128 128 "[RDNA2ISA] 12.6 S_LOAD_B128: scalar load 128-bit (4 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 128 4 :none nil)))
+(defrdnasem-hand s_load_b256 256 "[RDNA2ISA] 12.6 S_LOAD_B256: scalar load 256-bit (8 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 256 8 :none nil)))
+(defrdnasem-hand s_load_b32 32 "[RDNA2ISA] 12.6 S_LOAD_B32: scalar load 32-bit (1 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 32 1 :none nil)))
+(defrdnasem-hand s_load_b512 512 "[RDNA2ISA] 12.6 S_LOAD_B512: scalar load 512-bit (16 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 512 16 :none nil)))
+(defrdnasem-hand s_load_b64 64 "[RDNA2ISA] 12.6 S_LOAD_B64: scalar load 64-bit (2 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 64 2 :none nil)))
+(defrdnasem-hand s_load_dword 32 "[RDNA2ISA] 12.6 S_LOAD_DWORD: scalar load 32-bit (1 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 32 1 :none nil)))
+(defrdnasem-hand s_load_dwordx16 512 "[RDNA2ISA] 12.6 S_LOAD_DWORDX16: scalar load 512-bit (16 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 512 16 :none nil)))
+(defrdnasem-hand s_load_dwordx2 64 "[RDNA2ISA] 12.6 S_LOAD_DWORDX2: scalar load 64-bit (2 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 64 2 :none nil)))
+(defrdnasem-hand s_load_dwordx4 128 "[RDNA2ISA] 12.6 S_LOAD_DWORDX4: scalar load 128-bit (4 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 128 4 :none nil)))
+(defrdnasem-hand s_load_dwordx8 256 "[RDNA2ISA] 12.6 S_LOAD_DWORDX8: scalar load 256-bit (8 dwords)"
+  (rdna-d (rdna-mem-load :smem :raw 256 8 :none nil)))
+(defrdnasem-hand s_memrealtime 64 "[RDNA2ISA] 12.6 S_MEMREALTIME: D = 64-bit fixed-rate realtime counter"
+  (rdna-d (rdna-mem-time :memrealtime)))
+(defrdnasem-hand s_memtime 64 "[RDNA2ISA] 12.6 S_MEMTIME: D = 64-bit shader clock counter"
+  (rdna-d (rdna-mem-time :memtime)))
+(defrdnasem-hand s_scratch_load_dword 32 "[RDNA2ISA] 12.6 S_SCRATCH_LOAD_DWORD: scalar load 32-bit (1 dwords)"
+  (rdna-d (rdna-mem-load :smem-scratch :raw 32 1 :none nil)))
+(defrdnasem-hand s_scratch_load_dwordx2 64 "[RDNA2ISA] 12.6 S_SCRATCH_LOAD_DWORDX2: scalar load 64-bit (2 dwords)"
+  (rdna-d (rdna-mem-load :smem-scratch :raw 64 2 :none nil)))
+(defrdnasem-hand s_scratch_load_dwordx4 128 "[RDNA2ISA] 12.6 S_SCRATCH_LOAD_DWORDX4: scalar load 128-bit (4 dwords)"
+  (rdna-d (rdna-mem-load :smem-scratch :raw 128 4 :none nil)))
+
+;; ---- Vector cross-lane, relative VGPR, QSAD, interpolation, LDSDIR and WMMA (40 opcodes) ----
+(defrdnasem-hand lds_direct_load 32 "[AMDMRISA] RDNA 3/4 LDSDIR LDS_DIRECT_LOAD: direct LDS read via M0"
+  (rdna-d (rdna-interp :lds-direct)))
+(defrdnasem-hand lds_param_load 32 "[AMDMRISA] RDNA 3/4 LDSDIR LDS_PARAM_LOAD: load interpolation parameter from LDS"
+  (rdna-d (rdna-interp :lds-param)))
+(defrdnasem-hand v_clrexcp 32 "[RDNA2ISA] 12.8 V_CLREXCP: clear vector exception status"
+  (rdna-sys :clrexcp 0))
+(defrdnasem-hand v_interp_mov_f32 32 "[RDNA2ISA] 12.11 V_INTERP_MOV_F32: D = P_param"
+  (rdna-d (rdna-interp :mov-f32)))
+(defrdnasem-hand v_interp_p10_f16_f32 32 "[AMDMRISA] RDNA 3/4 VINTERP V_INTERP_P10_F16_F32: D.f32 = P10.f16 * S0 + P0.f16"
+  (rdna-d (rdna-interp :p10-f16-f32 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_interp_p10_f32 32 "[AMDMRISA] RDNA 3/4 VINTERP V_INTERP_P10_F32: D = P10 * S0 + P0"
+  (rdna-d (rdna-interp :p10-f32 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_interp_p10_rtz_f16_f32 32 "[AMDMRISA] RDNA 3/4 VINTERP V_INTERP_P10_RTZ_F16_F32: RTZ f16->f32 P10"
+  (rdna-d (rdna-interp :p10-rtz-f16-f32 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_interp_p1_f32 32 "[RDNA2ISA] 12.11 V_INTERP_P1_F32: D = P10 * S0 + P0"
+  (rdna-d (rdna-interp :p1-f32 (rdna-s 0))))
+(defrdnasem-hand v_interp_p1ll_f16 32 "[RDNA2ISA] 12.12 V_INTERP_P1LL_F16: D.f32 = P10.f16_lo * S0.f32 + P0.f16_lo"
+  (rdna-d (rdna-interp :p1ll-f16 (rdna-s 0))))
+(defrdnasem-hand v_interp_p1lv_f16 32 "[RDNA2ISA] 12.12 V_INTERP_P1LV_F16: D.f32 = P10.f16_lo * S0.f32 + S2.f16"
+  (rdna-d (rdna-interp :p1lv-f16 (rdna-s 0) (rdna-s 2))))
+(defrdnasem-hand v_interp_p2_f16 16 "[RDNA2ISA] 12.12 V_INTERP_P2_F16: D.f16 = f16(P20.f16 * S0.f32 + S2.f32)"
+  (rdna-d (rdna-interp :p2-f16 (rdna-s 0) (rdna-s 2))))
+(defrdnasem-hand v_interp_p2_f16_f32 16 "[AMDMRISA] RDNA 3/4 VINTERP V_INTERP_P2_F16_F32: D.f16 = f16_rne(P20.f16 * S0 + S2)"
+  (rdna-d (rdna-interp :p2-f16-f32 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_interp_p2_f32 32 "[RDNA2ISA] 12.11 V_INTERP_P2_F32: D = P20 * S0 + D (or VINTERP fma(S0, S1, S2))"
+  (rdna-d (rdna-interp :p2-f32 (rdna-s 0) (rdna-s 1) (rdna-d))))
+(defrdnasem-hand v_interp_p2_rtz_f16_f32 16 "[AMDMRISA] RDNA 3/4 VINTERP V_INTERP_P2_RTZ_F16_F32: D.f16 = f16_rtz(P20.f16 * S0 + S2)"
+  (rdna-d (rdna-interp :p2-rtz-f16-f32 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_mbcnt_hi_u32_b32 32 "[RDNA2ISA] 12.12 V_MBCNT_HI_U32_B32: popcnt(S0 & ((1 << max(lane-32,0)) - 1)) + S1"
+  (rdna-d (wrap 32 (+ (popcnt 32 (if (< (rdna-lane-id) 32) 0 (logand (rdna-s 0) (- (ash 1 (- (rdna-lane-id) 32)) 1)))) (rdna-s 1)))))
+(defrdnasem-hand v_mbcnt_lo_u32_b32 32 "[RDNA2ISA] 12.12 V_MBCNT_LO_U32_B32: popcnt(S0 & ((1 << min(lane,32)) - 1)) + S1"
+  (rdna-d (wrap 32 (+ (popcnt 32 (logand (rdna-s 0) (- (ash 1 (min 32 (rdna-lane-id))) 1))) (rdna-s 1)))))
+(defrdnasem-hand v_movreld_b32 32 "[RDNA2ISA] 12.8 V_MOVRELD_B32: VGPR[dst + M0] = S0"
+  (rdna-vgpr-rel :dst 32 (rdna-s 0)))
+(defrdnasem-hand v_movrels_b32 32 "[RDNA2ISA] 12.8 V_MOVRELS_B32: D = VGPR[src0 + M0]"
+  (rdna-d (rdna-vgpr-rel :src 32 (rdna-s 0))))
+(defrdnasem-hand v_movrelsd_2_b32 32 "[RDNA2ISA] 12.8 V_MOVRELSD_2_B32: VGPR[dst + M0[31:16]] = VGPR[src0 + M0[15:0]]"
+  (rdna-vgpr-rel :src-dst2 32 (rdna-s 0)))
+(defrdnasem-hand v_movrelsd_b32 32 "[RDNA2ISA] 12.8 V_MOVRELSD_B32: VGPR[dst + M0] = VGPR[src0 + M0]"
+  (rdna-vgpr-rel :src-dst 32 (rdna-s 0)))
+(defrdnasem-hand v_mqsad_pk_u16_u8 64 "[RDNA2ISA] 12.12 V_MQSAD_PK_U16_U8: masked 4-lane packed u16 quad SAD + S2"
+  (rdna-d (rdna-mqsad-u8 16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_mqsad_u32_u8 128 "[RDNA2ISA] 12.12 V_MQSAD_U32_U8: masked 4-lane u32 quad SAD + S2"
+  (rdna-d (rdna-mqsad-u8 32 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_permlane16_b32 32 "[RDNA2ISA] 12.12 V_PERMLANE16_B32: cross-lane 16-lane permute using S1/S2 4-bit selectors"
+  (rdna-d (rdna-wave-lane :permlane16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_permlane64_b32 32 "[AMDMRISA] RDNA 3/4 V_PERMLANE64_B32: swap lanes [0..31] with [32..63]"
+  (rdna-d (rdna-wave-lane :permlane64 (rdna-s 0))))
+(defrdnasem-hand v_permlanex16_b32 32 "[RDNA2ISA] 12.12 V_PERMLANEX16_B32: cross-half 16-lane permute using S1/S2 4-bit selectors"
+  (rdna-d (rdna-wave-lane :permlanex16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_pipeflush 32 "[RDNA2ISA] 12.8 V_PIPEFLUSH: flush vector pipeline"
+  (rdna-wait :pipeflush 0))
+(defrdnasem-hand v_qsad_pk_u16_u8 64 "[RDNA2ISA] 12.12 V_QSAD_PK_U16_U8: 4-lane packed u16 quad SAD over 8x u8 S0 and 4x u8 S1 + S2"
+  (rdna-d (rdna-qsad-u8 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_readfirstlane_b32 32 "[RDNA2ISA] 12.8 V_READFIRSTLANE_B32: SGPR[D] = S0 of lowest active lane"
+  (rdna-d (rdna-wave-lane :readfirstlane (rdna-s 0))))
+(defrdnasem-hand v_readlane_b32 32 "[RDNA2ISA] 12.12 V_READLANE_B32: SGPR[D] = S0 of lane S1[5:0]"
+  (rdna-d (rdna-wave-lane :readlane (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand v_swap_b16 16 "[AMDMRISA] RDNA 3/4 V_SWAP_B16: swap 16-bit halves of VGPR[dst] and VGPR[src0]"
+  (rdna-vgpr-rel :swap 16 (rdna-s 0)))
+(defrdnasem-hand v_swap_b32 32 "[RDNA2ISA] 12.8 V_SWAP_B32: swap VGPR[dst] and VGPR[src0]"
+  (rdna-vgpr-rel :swap 32 (rdna-s 0)))
+(defrdnasem-hand v_swaprel_b32 32 "[RDNA2ISA] 12.8 V_SWAPREL_B32: swap VGPR[dst] and VGPR[src0 + M0]"
+  (rdna-vgpr-rel :swap-rel 32 (rdna-s 0)))
+(defrdnasem-hand v_trig_preop_f64 64 "[RDNA2ISA] 12.12 V_TRIG_PREOP_F64: 53-bit segment S1[4:0] of 2/pi * S0 for f64 range reduction"
+  (rdna-d (rdna-trig-preop (rdna-s 0) (ldb (byte 5 0) (rdna-s 1)))))
+(defrdnasem-hand v_wmma_bf16_16x16x16_bf16 128 "[AMDMRISA] RDNA 3/4 VOP3P WMMA 16x16x16 bf16->bf16 matrix multiply-accumulate"
+  (rdna-d (rdna-wmma :bf16 :bf16 16 16 16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_wmma_f16_16x16x16_f16 128 "[AMDMRISA] RDNA 3/4 VOP3P WMMA 16x16x16 f16->f16 matrix multiply-accumulate"
+  (rdna-d (rdna-wmma :f16 :f16 16 16 16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_wmma_f32_16x16x16_bf16 256 "[AMDMRISA] RDNA 3/4 VOP3P WMMA 16x16x16 bf16->f32 matrix multiply-accumulate"
+  (rdna-d (rdna-wmma :f32 :bf16 16 16 16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_wmma_f32_16x16x16_f16 256 "[AMDMRISA] RDNA 3/4 VOP3P WMMA 16x16x16 f16->f32 matrix multiply-accumulate"
+  (rdna-d (rdna-wmma :f32 :f16 16 16 16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_wmma_i32_16x16x16_iu4 256 "[AMDMRISA] RDNA 3/4 VOP3P WMMA 16x16x16 i4/u4->i32 matrix multiply-accumulate"
+  (rdna-d (rdna-wmma :i32 :iu4 16 16 16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_wmma_i32_16x16x16_iu8 256 "[AMDMRISA] RDNA 3/4 VOP3P WMMA 16x16x16 i8/u8->i32 matrix multiply-accumulate"
+  (rdna-d (rdna-wmma :i32 :iu8 16 16 16 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand v_writelane_b32 32 "[RDNA2ISA] 12.12 V_WRITELANE_B32: VGPR[D][lane S1[5:0]] = S0"
+  (rdna-d (rdna-wave-lane :writelane (rdna-s 0) (rdna-s 1) (rdna-d))))
+
+;; ---- DS local/global data share loads, stores, atomics, lane ops and GWS (172 opcodes) ----
+(defrdnasem-hand ds_add_f32 32 "[RDNA2ISA] 12.14 DS_ADD_F32: LDS atomic add (f32)"
+  (rdna-ds-atomic :add-f 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_add_gs_reg_rtn 64 "[RDNA2ISA] 12.14 DS_ADD_GS_REG_RTN: GS register atomic add-gs-reg"
+  (rdna-d (rdna-ds-atomic :add-gs-reg 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_add_rtn_f32 32 "[RDNA2ISA] 12.14 DS_ADD_RTN_F32: LDS atomic add (f32, rtn)"
+  (rdna-d (rdna-ds-atomic :add-f 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_add_rtn_u32 32 "[RDNA2ISA] 12.14 DS_ADD_RTN_U32: LDS atomic add (u32, rtn)"
+  (rdna-d (rdna-ds-atomic :add-u 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_add_rtn_u64 64 "[RDNA2ISA] 12.14 DS_ADD_RTN_U64: LDS atomic add (u64, rtn)"
+  (rdna-d (rdna-ds-atomic :add-u 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_add_u32 32 "[RDNA2ISA] 12.14 DS_ADD_U32: LDS atomic add (u32)"
+  (rdna-ds-atomic :add-u 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_add_u64 64 "[RDNA2ISA] 12.14 DS_ADD_U64: LDS atomic add (u64)"
+  (rdna-ds-atomic :add-u 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_and_b32 32 "[RDNA2ISA] 12.14 DS_AND_B32: LDS atomic and (b32)"
+  (rdna-ds-atomic :and 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_and_b64 64 "[RDNA2ISA] 12.14 DS_AND_B64: LDS atomic and (b64)"
+  (rdna-ds-atomic :and 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_and_rtn_b32 32 "[RDNA2ISA] 12.14 DS_AND_RTN_B32: LDS atomic and (b32, rtn)"
+  (rdna-d (rdna-ds-atomic :and 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_and_rtn_b64 64 "[RDNA2ISA] 12.14 DS_AND_RTN_B64: LDS atomic and (b64, rtn)"
+  (rdna-d (rdna-ds-atomic :and 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_append 32 "[RDNA2ISA] 12.14 DS_APPEND: GDS append"
+  (rdna-d (rdna-ds-lane :append (rdna-s 0))))
+(defrdnasem-hand ds_bpermute_b32 32 "[RDNA2ISA] 12.14 DS_BPERMUTE_B32: cross-lane bpermute"
+  (rdna-d (rdna-ds-lane :bpermute (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_bvh_stack_rtn_b32 32 "[AMDMRISA] RDNA 3/4 DS_BVH_STACK_RTN_B32: LDS BVH traversal stack push/pop"
+  (rdna-d (rdna-ds-lane :bvh-stack (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_cmpst_b32 32 "[RDNA2ISA] 12.14 DS_CMPST_B32: LDS atomic cmpst (b32)"
+  (rdna-ds-atomic :cmpst 32 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpst_b64 64 "[RDNA2ISA] 12.14 DS_CMPST_B64: LDS atomic cmpst (b64)"
+  (rdna-ds-atomic :cmpst 64 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpst_f32 32 "[RDNA2ISA] 12.14 DS_CMPST_F32: LDS atomic cmpst (f32)"
+  (rdna-ds-atomic :cmpst-f 32 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpst_f64 64 "[RDNA2ISA] 12.14 DS_CMPST_F64: LDS atomic cmpst (f64)"
+  (rdna-ds-atomic :cmpst-f 64 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpst_rtn_b32 32 "[RDNA2ISA] 12.14 DS_CMPST_RTN_B32: LDS atomic cmpst (b32, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst 32 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_cmpst_rtn_b64 64 "[RDNA2ISA] 12.14 DS_CMPST_RTN_B64: LDS atomic cmpst (b64, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst 64 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_cmpst_rtn_f32 32 "[RDNA2ISA] 12.14 DS_CMPST_RTN_F32: LDS atomic cmpst (f32, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst-f 32 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_cmpst_rtn_f64 64 "[RDNA2ISA] 12.14 DS_CMPST_RTN_F64: LDS atomic cmpst (f64, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst-f 64 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_cmpstore_b32 32 "[RDNA2ISA] 12.14 DS_CMPSTORE_B32: LDS atomic cmpst (b32)"
+  (rdna-ds-atomic :cmpst 32 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpstore_b64 64 "[RDNA2ISA] 12.14 DS_CMPSTORE_B64: LDS atomic cmpst (b64)"
+  (rdna-ds-atomic :cmpst 64 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpstore_f32 32 "[RDNA2ISA] 12.14 DS_CMPSTORE_F32: LDS atomic cmpst (f32)"
+  (rdna-ds-atomic :cmpst-f 32 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpstore_f64 64 "[RDNA2ISA] 12.14 DS_CMPSTORE_F64: LDS atomic cmpst (f64)"
+  (rdna-ds-atomic :cmpst-f 64 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_cmpstore_rtn_b32 32 "[RDNA2ISA] 12.14 DS_CMPSTORE_RTN_B32: LDS atomic cmpst (b32, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst 32 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_cmpstore_rtn_b64 64 "[RDNA2ISA] 12.14 DS_CMPSTORE_RTN_B64: LDS atomic cmpst (b64, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst 64 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_cmpstore_rtn_f32 32 "[RDNA2ISA] 12.14 DS_CMPSTORE_RTN_F32: LDS atomic cmpst (f32, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst-f 32 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_cmpstore_rtn_f64 64 "[RDNA2ISA] 12.14 DS_CMPSTORE_RTN_F64: LDS atomic cmpst (f64, rtn)"
+  (rdna-d (rdna-ds-atomic :cmpst-f 64 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_condxchg32_rtn_b64 64 "[RDNA2ISA] 12.14 DS_CONDXCHG32_RTN_B64: conditional 32-bit exchange on 64-bit LDS word"
+  (rdna-d (rdna-ds-atomic :condxchg32 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_consume 32 "[RDNA2ISA] 12.14 DS_CONSUME: GDS consume"
+  (rdna-d (rdna-ds-lane :consume (rdna-s 0))))
+(defrdnasem-hand ds_dec_rtn_u32 32 "[RDNA2ISA] 12.14 DS_DEC_RTN_U32: LDS atomic dec (u32, rtn)"
+  (rdna-d (rdna-ds-atomic :dec 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_dec_rtn_u64 64 "[RDNA2ISA] 12.14 DS_DEC_RTN_U64: LDS atomic dec (u64, rtn)"
+  (rdna-d (rdna-ds-atomic :dec 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_dec_u32 32 "[RDNA2ISA] 12.14 DS_DEC_U32: LDS atomic dec (u32)"
+  (rdna-ds-atomic :dec 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_dec_u64 64 "[RDNA2ISA] 12.14 DS_DEC_U64: LDS atomic dec (u64)"
+  (rdna-ds-atomic :dec 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_gws_barrier 32 "[RDNA2ISA] 12.14 DS_GWS_BARRIER: GDS global wave sync barrier"
+  (rdna-ds-gws :barrier (rdna-s 0)))
+(defrdnasem-hand ds_gws_init 32 "[RDNA2ISA] 12.14 DS_GWS_INIT: GDS global wave sync init"
+  (rdna-ds-gws :init (rdna-s 0)))
+(defrdnasem-hand ds_gws_sema_br 32 "[RDNA2ISA] 12.14 DS_GWS_SEMA_BR: GDS global wave sync sema-br"
+  (rdna-ds-gws :sema-br (rdna-s 0)))
+(defrdnasem-hand ds_gws_sema_p 32 "[RDNA2ISA] 12.14 DS_GWS_SEMA_P: GDS global wave sync sema-p"
+  (rdna-ds-gws :sema-p (rdna-s 0)))
+(defrdnasem-hand ds_gws_sema_release_all 32 "[RDNA2ISA] 12.14 DS_GWS_SEMA_RELEASE_ALL: GDS global wave sync sema-release-all"
+  (rdna-ds-gws :sema-release-all (rdna-s 0)))
+(defrdnasem-hand ds_gws_sema_v 32 "[RDNA2ISA] 12.14 DS_GWS_SEMA_V: GDS global wave sync sema-v"
+  (rdna-ds-gws :sema-v (rdna-s 0)))
+(defrdnasem-hand ds_inc_rtn_u32 32 "[RDNA2ISA] 12.14 DS_INC_RTN_U32: LDS atomic inc (u32, rtn)"
+  (rdna-d (rdna-ds-atomic :inc 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_inc_rtn_u64 64 "[RDNA2ISA] 12.14 DS_INC_RTN_U64: LDS atomic inc (u64, rtn)"
+  (rdna-d (rdna-ds-atomic :inc 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_inc_u32 32 "[RDNA2ISA] 12.14 DS_INC_U32: LDS atomic inc (u32)"
+  (rdna-ds-atomic :inc 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_inc_u64 64 "[RDNA2ISA] 12.14 DS_INC_U64: LDS atomic inc (u64)"
+  (rdna-ds-atomic :inc 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_load_2addr_b32 64 "[RDNA2ISA] 12.14 DS_LOAD_2ADDR_B32: LDS load 2addr_b32"
+  (rdna-d (rdna-ds-load :2addr 32 2 :none nil 1)))
+(defrdnasem-hand ds_load_2addr_b64 128 "[RDNA2ISA] 12.14 DS_LOAD_2ADDR_B64: LDS load 2addr_b64"
+  (rdna-d (rdna-ds-load :2addr 64 2 :none nil 1)))
+(defrdnasem-hand ds_load_2addr_stride64_b32 64 "[RDNA2ISA] 12.14 DS_LOAD_2ADDR_STRIDE64_B32: LDS load 2addr_stride64_b32"
+  (rdna-d (rdna-ds-load :2addr 32 2 :none nil 64)))
+(defrdnasem-hand ds_load_2addr_stride64_b64 128 "[RDNA2ISA] 12.14 DS_LOAD_2ADDR_STRIDE64_B64: LDS load 2addr_stride64_b64"
+  (rdna-d (rdna-ds-load :2addr 64 2 :none nil 64)))
+(defrdnasem-hand ds_load_addtid_b32 32 "[RDNA2ISA] 12.14 DS_LOAD_ADDTID_B32: LDS load addtid_b32"
+  (rdna-d (rdna-ds-load :addtid 32 1 :none nil nil)))
+(defrdnasem-hand ds_load_b128 128 "[RDNA2ISA] 12.14 DS_LOAD_B128: LDS load b128"
+  (rdna-d (rdna-ds-load :b128 128 4 :none nil nil)))
+(defrdnasem-hand ds_load_b32 32 "[RDNA2ISA] 12.14 DS_LOAD_B32: LDS load b32"
+  (rdna-d (rdna-ds-load :b32 32 1 :none nil nil)))
+(defrdnasem-hand ds_load_b64 64 "[RDNA2ISA] 12.14 DS_LOAD_B64: LDS load b64"
+  (rdna-d (rdna-ds-load :b64 64 2 :none nil nil)))
+(defrdnasem-hand ds_load_b96 96 "[RDNA2ISA] 12.14 DS_LOAD_B96: LDS load b96"
+  (rdna-d (rdna-ds-load :b96 96 3 :none nil nil)))
+(defrdnasem-hand ds_load_i16 32 "[RDNA2ISA] 12.14 DS_LOAD_I16: LDS load i16"
+  (rdna-d (rdna-ds-load :i16 16 1 :sext nil nil)))
+(defrdnasem-hand ds_load_i8 32 "[RDNA2ISA] 12.14 DS_LOAD_I8: LDS load i8"
+  (rdna-d (rdna-ds-load :i8 8 1 :sext nil nil)))
+(defrdnasem-hand ds_load_i8_d16 32 "[RDNA2ISA] 12.14 DS_LOAD_I8_D16: LDS load i8_d16"
+  (rdna-d (rdna-ds-load :i8 8 1 :sext :lo nil)))
+(defrdnasem-hand ds_load_i8_d16_hi 32 "[RDNA2ISA] 12.14 DS_LOAD_I8_D16_HI: LDS load i8_d16_hi"
+  (rdna-d (rdna-ds-load :i8 8 1 :sext :hi nil)))
+(defrdnasem-hand ds_load_u16 32 "[RDNA2ISA] 12.14 DS_LOAD_U16: LDS load u16"
+  (rdna-d (rdna-ds-load :u16 16 1 :zext nil nil)))
+(defrdnasem-hand ds_load_u16_d16 32 "[RDNA2ISA] 12.14 DS_LOAD_U16_D16: LDS load u16_d16"
+  (rdna-d (rdna-ds-load :u16 16 1 :zext :lo nil)))
+(defrdnasem-hand ds_load_u16_d16_hi 32 "[RDNA2ISA] 12.14 DS_LOAD_U16_D16_HI: LDS load u16_d16_hi"
+  (rdna-d (rdna-ds-load :u16 16 1 :zext :hi nil)))
+(defrdnasem-hand ds_load_u8 32 "[RDNA2ISA] 12.14 DS_LOAD_U8: LDS load u8"
+  (rdna-d (rdna-ds-load :u8 8 1 :zext nil nil)))
+(defrdnasem-hand ds_load_u8_d16 32 "[RDNA2ISA] 12.14 DS_LOAD_U8_D16: LDS load u8_d16"
+  (rdna-d (rdna-ds-load :u8 8 1 :zext :lo nil)))
+(defrdnasem-hand ds_load_u8_d16_hi 32 "[RDNA2ISA] 12.14 DS_LOAD_U8_D16_HI: LDS load u8_d16_hi"
+  (rdna-d (rdna-ds-load :u8 8 1 :zext :hi nil)))
+(defrdnasem-hand ds_max_f32 32 "[RDNA2ISA] 12.14 DS_MAX_F32: LDS atomic max (f32)"
+  (rdna-ds-atomic :max-f 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_max_f64 64 "[RDNA2ISA] 12.14 DS_MAX_F64: LDS atomic max (f64)"
+  (rdna-ds-atomic :max-f 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_max_i32 32 "[RDNA2ISA] 12.14 DS_MAX_I32: LDS atomic max (i32)"
+  (rdna-ds-atomic :max-i 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_max_i64 64 "[RDNA2ISA] 12.14 DS_MAX_I64: LDS atomic max (i64)"
+  (rdna-ds-atomic :max-i 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_max_rtn_f32 32 "[RDNA2ISA] 12.14 DS_MAX_RTN_F32: LDS atomic max (f32, rtn)"
+  (rdna-d (rdna-ds-atomic :max-f 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_max_rtn_f64 64 "[RDNA2ISA] 12.14 DS_MAX_RTN_F64: LDS atomic max (f64, rtn)"
+  (rdna-d (rdna-ds-atomic :max-f 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_max_rtn_i32 32 "[RDNA2ISA] 12.14 DS_MAX_RTN_I32: LDS atomic max (i32, rtn)"
+  (rdna-d (rdna-ds-atomic :max-i 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_max_rtn_i64 64 "[RDNA2ISA] 12.14 DS_MAX_RTN_I64: LDS atomic max (i64, rtn)"
+  (rdna-d (rdna-ds-atomic :max-i 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_max_rtn_u32 32 "[RDNA2ISA] 12.14 DS_MAX_RTN_U32: LDS atomic max (u32, rtn)"
+  (rdna-d (rdna-ds-atomic :max-u 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_max_rtn_u64 64 "[RDNA2ISA] 12.14 DS_MAX_RTN_U64: LDS atomic max (u64, rtn)"
+  (rdna-d (rdna-ds-atomic :max-u 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_max_u32 32 "[RDNA2ISA] 12.14 DS_MAX_U32: LDS atomic max (u32)"
+  (rdna-ds-atomic :max-u 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_max_u64 64 "[RDNA2ISA] 12.14 DS_MAX_U64: LDS atomic max (u64)"
+  (rdna-ds-atomic :max-u 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_min_f32 32 "[RDNA2ISA] 12.14 DS_MIN_F32: LDS atomic min (f32)"
+  (rdna-ds-atomic :min-f 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_min_f64 64 "[RDNA2ISA] 12.14 DS_MIN_F64: LDS atomic min (f64)"
+  (rdna-ds-atomic :min-f 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_min_i32 32 "[RDNA2ISA] 12.14 DS_MIN_I32: LDS atomic min (i32)"
+  (rdna-ds-atomic :min-i 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_min_i64 64 "[RDNA2ISA] 12.14 DS_MIN_I64: LDS atomic min (i64)"
+  (rdna-ds-atomic :min-i 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_min_rtn_f32 32 "[RDNA2ISA] 12.14 DS_MIN_RTN_F32: LDS atomic min (f32, rtn)"
+  (rdna-d (rdna-ds-atomic :min-f 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_min_rtn_f64 64 "[RDNA2ISA] 12.14 DS_MIN_RTN_F64: LDS atomic min (f64, rtn)"
+  (rdna-d (rdna-ds-atomic :min-f 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_min_rtn_i32 32 "[RDNA2ISA] 12.14 DS_MIN_RTN_I32: LDS atomic min (i32, rtn)"
+  (rdna-d (rdna-ds-atomic :min-i 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_min_rtn_i64 64 "[RDNA2ISA] 12.14 DS_MIN_RTN_I64: LDS atomic min (i64, rtn)"
+  (rdna-d (rdna-ds-atomic :min-i 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_min_rtn_u32 32 "[RDNA2ISA] 12.14 DS_MIN_RTN_U32: LDS atomic min (u32, rtn)"
+  (rdna-d (rdna-ds-atomic :min-u 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_min_rtn_u64 64 "[RDNA2ISA] 12.14 DS_MIN_RTN_U64: LDS atomic min (u64, rtn)"
+  (rdna-d (rdna-ds-atomic :min-u 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_min_u32 32 "[RDNA2ISA] 12.14 DS_MIN_U32: LDS atomic min (u32)"
+  (rdna-ds-atomic :min-u 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_min_u64 64 "[RDNA2ISA] 12.14 DS_MIN_U64: LDS atomic min (u64)"
+  (rdna-ds-atomic :min-u 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_mskor_b32 32 "[RDNA2ISA] 12.14 DS_MSKOR_B32: LDS atomic mskor (b32)"
+  (rdna-ds-atomic :mskor 32 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_mskor_b64 64 "[RDNA2ISA] 12.14 DS_MSKOR_B64: LDS atomic mskor (b64)"
+  (rdna-ds-atomic :mskor 64 nil (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+(defrdnasem-hand ds_mskor_rtn_b32 32 "[RDNA2ISA] 12.14 DS_MSKOR_RTN_B32: LDS atomic mskor (b32, rtn)"
+  (rdna-d (rdna-ds-atomic :mskor 32 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_mskor_rtn_b64 64 "[RDNA2ISA] 12.14 DS_MSKOR_RTN_B64: LDS atomic mskor (b64, rtn)"
+  (rdna-d (rdna-ds-atomic :mskor 64 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_nop 32 "[RDNA2ISA] 12.14 DS_NOP: LDS no-op"
+  (rdna-ds-lane :nop))
+(defrdnasem-hand ds_or_b32 32 "[RDNA2ISA] 12.14 DS_OR_B32: LDS atomic or (b32)"
+  (rdna-ds-atomic :or 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_or_b64 64 "[RDNA2ISA] 12.14 DS_OR_B64: LDS atomic or (b64)"
+  (rdna-ds-atomic :or 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_or_rtn_b32 32 "[RDNA2ISA] 12.14 DS_OR_RTN_B32: LDS atomic or (b32, rtn)"
+  (rdna-d (rdna-ds-atomic :or 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_or_rtn_b64 64 "[RDNA2ISA] 12.14 DS_OR_RTN_B64: LDS atomic or (b64, rtn)"
+  (rdna-d (rdna-ds-atomic :or 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_ordered_count 32 "[RDNA2ISA] 12.14 DS_ORDERED_COUNT: GDS ordered-count"
+  (rdna-d (rdna-ds-lane :ordered-count (rdna-s 0))))
+(defrdnasem-hand ds_permute_b32 32 "[RDNA2ISA] 12.14 DS_PERMUTE_B32: cross-lane permute"
+  (rdna-d (rdna-ds-lane :permute (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_read2_b32 64 "[RDNA2ISA] 12.14 DS_READ2_B32: dual-address LDS load (stride 1)"
+  (rdna-d (rdna-ds-load :2addr 32 2 :none nil 1)))
+(defrdnasem-hand ds_read2_b64 128 "[RDNA2ISA] 12.14 DS_READ2_B64: dual-address LDS load (stride 1)"
+  (rdna-d (rdna-ds-load :2addr 64 2 :none nil 1)))
+(defrdnasem-hand ds_read2st64_b32 64 "[RDNA2ISA] 12.14 DS_READ2ST64_B32: dual-address LDS load (stride 64)"
+  (rdna-d (rdna-ds-load :2addr 32 2 :none nil 64)))
+(defrdnasem-hand ds_read2st64_b64 128 "[RDNA2ISA] 12.14 DS_READ2ST64_B64: dual-address LDS load (stride 64)"
+  (rdna-d (rdna-ds-load :2addr 64 2 :none nil 64)))
+(defrdnasem-hand ds_read_addtid_b32 32 "[RDNA2ISA] 12.14 DS_READ_ADDTID_B32: LDS load addtid_b32"
+  (rdna-d (rdna-ds-load :addtid 32 1 :none nil nil)))
+(defrdnasem-hand ds_read_b128 128 "[RDNA2ISA] 12.14 DS_READ_B128: LDS load b128"
+  (rdna-d (rdna-ds-load :b128 128 4 :none nil nil)))
+(defrdnasem-hand ds_read_b32 32 "[RDNA2ISA] 12.14 DS_READ_B32: LDS load b32"
+  (rdna-d (rdna-ds-load :b32 32 1 :none nil nil)))
+(defrdnasem-hand ds_read_b64 64 "[RDNA2ISA] 12.14 DS_READ_B64: LDS load b64"
+  (rdna-d (rdna-ds-load :b64 64 2 :none nil nil)))
+(defrdnasem-hand ds_read_b96 96 "[RDNA2ISA] 12.14 DS_READ_B96: LDS load b96"
+  (rdna-d (rdna-ds-load :b96 96 3 :none nil nil)))
+(defrdnasem-hand ds_read_i16 32 "[RDNA2ISA] 12.14 DS_READ_I16: LDS load i16"
+  (rdna-d (rdna-ds-load :i16 16 1 :sext nil nil)))
+(defrdnasem-hand ds_read_i8 32 "[RDNA2ISA] 12.14 DS_READ_I8: LDS load i8"
+  (rdna-d (rdna-ds-load :i8 8 1 :sext nil nil)))
+(defrdnasem-hand ds_read_i8_d16 32 "[RDNA2ISA] 12.14 DS_READ_I8_D16: LDS load i8_d16"
+  (rdna-d (rdna-ds-load :i8 8 1 :sext :lo nil)))
+(defrdnasem-hand ds_read_i8_d16_hi 32 "[RDNA2ISA] 12.14 DS_READ_I8_D16_HI: LDS load i8_d16_hi"
+  (rdna-d (rdna-ds-load :i8 8 1 :sext :hi nil)))
+(defrdnasem-hand ds_read_u16 32 "[RDNA2ISA] 12.14 DS_READ_U16: LDS load u16"
+  (rdna-d (rdna-ds-load :u16 16 1 :zext nil nil)))
+(defrdnasem-hand ds_read_u16_d16 32 "[RDNA2ISA] 12.14 DS_READ_U16_D16: LDS load u16_d16"
+  (rdna-d (rdna-ds-load :u16 16 1 :zext :lo nil)))
+(defrdnasem-hand ds_read_u16_d16_hi 32 "[RDNA2ISA] 12.14 DS_READ_U16_D16_HI: LDS load u16_d16_hi"
+  (rdna-d (rdna-ds-load :u16 16 1 :zext :hi nil)))
+(defrdnasem-hand ds_read_u8 32 "[RDNA2ISA] 12.14 DS_READ_U8: LDS load u8"
+  (rdna-d (rdna-ds-load :u8 8 1 :zext nil nil)))
+(defrdnasem-hand ds_read_u8_d16 32 "[RDNA2ISA] 12.14 DS_READ_U8_D16: LDS load u8_d16"
+  (rdna-d (rdna-ds-load :u8 8 1 :zext :lo nil)))
+(defrdnasem-hand ds_read_u8_d16_hi 32 "[RDNA2ISA] 12.14 DS_READ_U8_D16_HI: LDS load u8_d16_hi"
+  (rdna-d (rdna-ds-load :u8 8 1 :zext :hi nil)))
+(defrdnasem-hand ds_rsub_rtn_u32 32 "[RDNA2ISA] 12.14 DS_RSUB_RTN_U32: LDS atomic rsub (u32, rtn)"
+  (rdna-d (rdna-ds-atomic :rsub 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_rsub_rtn_u64 64 "[RDNA2ISA] 12.14 DS_RSUB_RTN_U64: LDS atomic rsub (u64, rtn)"
+  (rdna-d (rdna-ds-atomic :rsub 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_rsub_u32 32 "[RDNA2ISA] 12.14 DS_RSUB_U32: LDS atomic rsub (u32)"
+  (rdna-ds-atomic :rsub 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_rsub_u64 64 "[RDNA2ISA] 12.14 DS_RSUB_U64: LDS atomic rsub (u64)"
+  (rdna-ds-atomic :rsub 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_store_2addr_b32 64 "[RDNA2ISA] 12.14 DS_STORE_2ADDR_B32: LDS store 2addr_b32"
+  (rdna-ds-store :2addr 32 2 nil 1))
+(defrdnasem-hand ds_store_2addr_b64 128 "[RDNA2ISA] 12.14 DS_STORE_2ADDR_B64: LDS store 2addr_b64"
+  (rdna-ds-store :2addr 64 2 nil 1))
+(defrdnasem-hand ds_store_2addr_stride64_b32 64 "[RDNA2ISA] 12.14 DS_STORE_2ADDR_STRIDE64_B32: LDS store 2addr_stride64_b32"
+  (rdna-ds-store :2addr 32 2 nil 64))
+(defrdnasem-hand ds_store_2addr_stride64_b64 128 "[RDNA2ISA] 12.14 DS_STORE_2ADDR_STRIDE64_B64: LDS store 2addr_stride64_b64"
+  (rdna-ds-store :2addr 64 2 nil 64))
+(defrdnasem-hand ds_store_addtid_b32 32 "[RDNA2ISA] 12.14 DS_STORE_ADDTID_B32: LDS store addtid_b32"
+  (rdna-ds-store :addtid 32 1 nil nil))
+(defrdnasem-hand ds_store_b128 128 "[RDNA2ISA] 12.14 DS_STORE_B128: LDS store b128"
+  (rdna-ds-store :b128 128 4 nil nil))
+(defrdnasem-hand ds_store_b16 16 "[RDNA2ISA] 12.14 DS_STORE_B16: LDS store b16"
+  (rdna-ds-store :b16 16 1 nil nil))
+(defrdnasem-hand ds_store_b16_d16_hi 16 "[RDNA2ISA] 12.14 DS_STORE_B16_D16_HI: LDS store b16_d16_hi"
+  (rdna-ds-store :b16 16 1 :hi nil))
+(defrdnasem-hand ds_store_b32 32 "[RDNA2ISA] 12.14 DS_STORE_B32: LDS store b32"
+  (rdna-ds-store :b32 32 1 nil nil))
+(defrdnasem-hand ds_store_b64 64 "[RDNA2ISA] 12.14 DS_STORE_B64: LDS store b64"
+  (rdna-ds-store :b64 64 2 nil nil))
+(defrdnasem-hand ds_store_b8 8 "[RDNA2ISA] 12.14 DS_STORE_B8: LDS store b8"
+  (rdna-ds-store :b8 8 1 nil nil))
+(defrdnasem-hand ds_store_b8_d16_hi 8 "[RDNA2ISA] 12.14 DS_STORE_B8_D16_HI: LDS store b8_d16_hi"
+  (rdna-ds-store :b8 8 1 :hi nil))
+(defrdnasem-hand ds_store_b96 96 "[RDNA2ISA] 12.14 DS_STORE_B96: LDS store b96"
+  (rdna-ds-store :b96 96 3 nil nil))
+(defrdnasem-hand ds_storexchg_2addr_rtn_b32 64 "[RDNA2ISA] 12.14 DS_STOREXCHG_2ADDR_RTN_B32: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 32 t (rdna-s 0) (rdna-s 1) 1)))
+(defrdnasem-hand ds_storexchg_2addr_rtn_b64 128 "[RDNA2ISA] 12.14 DS_STOREXCHG_2ADDR_RTN_B64: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 64 t (rdna-s 0) (rdna-s 1) 1)))
+(defrdnasem-hand ds_storexchg_2addr_stride64_rtn_b32 64 "[RDNA2ISA] 12.14 DS_STOREXCHG_2ADDR_STRIDE64_RTN_B32: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 32 t (rdna-s 0) (rdna-s 1) 64)))
+(defrdnasem-hand ds_storexchg_2addr_stride64_rtn_b64 128 "[RDNA2ISA] 12.14 DS_STOREXCHG_2ADDR_STRIDE64_RTN_B64: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 64 t (rdna-s 0) (rdna-s 1) 64)))
+(defrdnasem-hand ds_storexchg_rtn_b32 32 "[RDNA2ISA] 12.14 DS_STOREXCHG_RTN_B32: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg 32 t (rdna-s 0) (rdna-s 1) 0)))
+(defrdnasem-hand ds_storexchg_rtn_b64 64 "[RDNA2ISA] 12.14 DS_STOREXCHG_RTN_B64: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg 64 t (rdna-s 0) (rdna-s 1) 0)))
+(defrdnasem-hand ds_sub_gs_reg_rtn 64 "[RDNA2ISA] 12.14 DS_SUB_GS_REG_RTN: GS register atomic sub-gs-reg"
+  (rdna-d (rdna-ds-atomic :sub-gs-reg 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_sub_rtn_u32 32 "[RDNA2ISA] 12.14 DS_SUB_RTN_U32: LDS atomic sub (u32, rtn)"
+  (rdna-d (rdna-ds-atomic :sub 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_sub_rtn_u64 64 "[RDNA2ISA] 12.14 DS_SUB_RTN_U64: LDS atomic sub (u64, rtn)"
+  (rdna-d (rdna-ds-atomic :sub 64 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_sub_u32 32 "[RDNA2ISA] 12.14 DS_SUB_U32: LDS atomic sub (u32)"
+  (rdna-ds-atomic :sub 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_sub_u64 64 "[RDNA2ISA] 12.14 DS_SUB_U64: LDS atomic sub (u64)"
+  (rdna-ds-atomic :sub 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_swizzle_b32 32 "[RDNA2ISA] 12.14 DS_SWIZZLE_B32: cross-lane swizzle"
+  (rdna-d (rdna-ds-lane :swizzle (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_wrap_rtn_b32 32 "[RDNA2ISA] 12.14 DS_WRAP_RTN_B32: LDS wrap-add returning old value"
+  (rdna-d (rdna-ds-atomic :wrap 32 t (rdna-s 0) (rdna-s 1) (rdna-s 2))))
+(defrdnasem-hand ds_write2_b32 64 "[RDNA2ISA] 12.14 DS_WRITE2_B32: dual-address LDS store (stride 1)"
+  (rdna-ds-store :2addr 32 2 nil 1))
+(defrdnasem-hand ds_write2_b64 128 "[RDNA2ISA] 12.14 DS_WRITE2_B64: dual-address LDS store (stride 1)"
+  (rdna-ds-store :2addr 64 2 nil 1))
+(defrdnasem-hand ds_write2st64_b32 64 "[RDNA2ISA] 12.14 DS_WRITE2ST64_B32: dual-address LDS store (stride 64)"
+  (rdna-ds-store :2addr 32 2 nil 64))
+(defrdnasem-hand ds_write2st64_b64 128 "[RDNA2ISA] 12.14 DS_WRITE2ST64_B64: dual-address LDS store (stride 64)"
+  (rdna-ds-store :2addr 64 2 nil 64))
+(defrdnasem-hand ds_write_addtid_b32 32 "[RDNA2ISA] 12.14 DS_WRITE_ADDTID_B32: LDS store addtid_b32"
+  (rdna-ds-store :addtid 32 1 nil nil))
+(defrdnasem-hand ds_write_b128 128 "[RDNA2ISA] 12.14 DS_WRITE_B128: LDS store b128"
+  (rdna-ds-store :b128 128 4 nil nil))
+(defrdnasem-hand ds_write_b16 16 "[RDNA2ISA] 12.14 DS_WRITE_B16: LDS store b16"
+  (rdna-ds-store :b16 16 1 nil nil))
+(defrdnasem-hand ds_write_b16_d16_hi 16 "[RDNA2ISA] 12.14 DS_WRITE_B16_D16_HI: LDS store b16_d16_hi"
+  (rdna-ds-store :b16 16 1 :hi nil))
+(defrdnasem-hand ds_write_b32 32 "[RDNA2ISA] 12.14 DS_WRITE_B32: LDS store b32"
+  (rdna-ds-store :b32 32 1 nil nil))
+(defrdnasem-hand ds_write_b64 64 "[RDNA2ISA] 12.14 DS_WRITE_B64: LDS store b64"
+  (rdna-ds-store :b64 64 2 nil nil))
+(defrdnasem-hand ds_write_b8 8 "[RDNA2ISA] 12.14 DS_WRITE_B8: LDS store b8"
+  (rdna-ds-store :b8 8 1 nil nil))
+(defrdnasem-hand ds_write_b8_d16_hi 8 "[RDNA2ISA] 12.14 DS_WRITE_B8_D16_HI: LDS store b8_d16_hi"
+  (rdna-ds-store :b8 8 1 :hi nil))
+(defrdnasem-hand ds_write_b96 96 "[RDNA2ISA] 12.14 DS_WRITE_B96: LDS store b96"
+  (rdna-ds-store :b96 96 3 nil nil))
+(defrdnasem-hand ds_wrxchg2_rtn_b32 64 "[RDNA2ISA] 12.14 DS_WRXCHG2_RTN_B32: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 32 t (rdna-s 0) (rdna-s 1) 1)))
+(defrdnasem-hand ds_wrxchg2_rtn_b64 128 "[RDNA2ISA] 12.14 DS_WRXCHG2_RTN_B64: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 64 t (rdna-s 0) (rdna-s 1) 1)))
+(defrdnasem-hand ds_wrxchg2st64_rtn_b32 64 "[RDNA2ISA] 12.14 DS_WRXCHG2ST64_RTN_B32: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 32 t (rdna-s 0) (rdna-s 1) 64)))
+(defrdnasem-hand ds_wrxchg2st64_rtn_b64 128 "[RDNA2ISA] 12.14 DS_WRXCHG2ST64_RTN_B64: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg2 64 t (rdna-s 0) (rdna-s 1) 64)))
+(defrdnasem-hand ds_wrxchg_rtn_b32 32 "[RDNA2ISA] 12.14 DS_WRXCHG_RTN_B32: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg 32 t (rdna-s 0) (rdna-s 1) 0)))
+(defrdnasem-hand ds_wrxchg_rtn_b64 64 "[RDNA2ISA] 12.14 DS_WRXCHG_RTN_B64: LDS exchange returning old value"
+  (rdna-d (rdna-ds-atomic :wrxchg 64 t (rdna-s 0) (rdna-s 1) 0)))
+(defrdnasem-hand ds_xor_b32 32 "[RDNA2ISA] 12.14 DS_XOR_B32: LDS atomic xor (b32)"
+  (rdna-ds-atomic :xor 32 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_xor_b64 64 "[RDNA2ISA] 12.14 DS_XOR_B64: LDS atomic xor (b64)"
+  (rdna-ds-atomic :xor 64 nil (rdna-s 0) (rdna-s 1)))
+(defrdnasem-hand ds_xor_rtn_b32 32 "[RDNA2ISA] 12.14 DS_XOR_RTN_B32: LDS atomic xor (b32, rtn)"
+  (rdna-d (rdna-ds-atomic :xor 32 t (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand ds_xor_rtn_b64 64 "[RDNA2ISA] 12.14 DS_XOR_RTN_B64: LDS atomic xor (b64, rtn)"
+  (rdna-d (rdna-ds-atomic :xor 64 t (rdna-s 0) (rdna-s 1))))
+
+;; ---- GLOBAL address-space loads, stores and atomics (112 opcodes) ----
+(defrdnasem-hand global_atomic_add 32 "[RDNA2ISA] GLOBAL_ATOMIC_ADD: global 32-bit atomic add"
+  (rdna-d (rdna-mem-atomic :global :add 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_add_f32 32 "[RDNA2ISA] GLOBAL_ATOMIC_ADD_F32: global 32-bit atomic fadd"
+  (rdna-d (rdna-mem-atomic :global :fadd 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_add_u32 32 "[RDNA2ISA] GLOBAL_ATOMIC_ADD_U32: global 32-bit atomic add"
+  (rdna-d (rdna-mem-atomic :global :add 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_add_u64 64 "[RDNA2ISA] GLOBAL_ATOMIC_ADD_U64: global 64-bit atomic add"
+  (rdna-d (rdna-mem-atomic :global :add 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_add_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_ADD_X2: global 64-bit atomic add"
+  (rdna-d (rdna-mem-atomic :global :add 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_and 32 "[RDNA2ISA] GLOBAL_ATOMIC_AND: global 32-bit atomic and"
+  (rdna-d (rdna-mem-atomic :global :and 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_and_b32 32 "[RDNA2ISA] GLOBAL_ATOMIC_AND_B32: global 32-bit atomic and"
+  (rdna-d (rdna-mem-atomic :global :and 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_and_b64 64 "[RDNA2ISA] GLOBAL_ATOMIC_AND_B64: global 64-bit atomic and"
+  (rdna-d (rdna-mem-atomic :global :and 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_and_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_AND_X2: global 64-bit atomic and"
+  (rdna-d (rdna-mem-atomic :global :and 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_cmpswap 32 "[RDNA2ISA] GLOBAL_ATOMIC_CMPSWAP: global 32-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :global :cmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_cmpswap_b32 32 "[RDNA2ISA] GLOBAL_ATOMIC_CMPSWAP_B32: global 32-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :global :cmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_cmpswap_b64 64 "[RDNA2ISA] GLOBAL_ATOMIC_CMPSWAP_B64: global 64-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :global :cmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_cmpswap_f32 32 "[RDNA2ISA] GLOBAL_ATOMIC_CMPSWAP_F32: global 32-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :global :fcmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_cmpswap_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_CMPSWAP_X2: global 64-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :global :cmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_csub 32 "[RDNA2ISA] GLOBAL_ATOMIC_CSUB: global 32-bit atomic csub"
+  (rdna-d (rdna-mem-atomic :global :csub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_csub_u32 32 "[RDNA2ISA] GLOBAL_ATOMIC_CSUB_U32: global 32-bit atomic csub"
+  (rdna-d (rdna-mem-atomic :global :csub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_dec 32 "[RDNA2ISA] GLOBAL_ATOMIC_DEC: global 32-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :global :dec 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_dec_u32 32 "[RDNA2ISA] GLOBAL_ATOMIC_DEC_U32: global 32-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :global :dec 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_dec_u64 64 "[RDNA2ISA] GLOBAL_ATOMIC_DEC_U64: global 64-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :global :dec 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_dec_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_DEC_X2: global 64-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :global :dec 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_fcmpswap 32 "[RDNA2ISA] GLOBAL_ATOMIC_FCMPSWAP: global 32-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :global :fcmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_fcmpswap_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_FCMPSWAP_X2: global 64-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :global :fcmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_fmax 32 "[RDNA2ISA] GLOBAL_ATOMIC_FMAX: global 32-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :global :fmax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_fmax_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_FMAX_X2: global 64-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :global :fmax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_fmin 32 "[RDNA2ISA] GLOBAL_ATOMIC_FMIN: global 32-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :global :fmin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_fmin_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_FMIN_X2: global 64-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :global :fmin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_inc 32 "[RDNA2ISA] GLOBAL_ATOMIC_INC: global 32-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :global :inc 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_inc_u32 32 "[RDNA2ISA] GLOBAL_ATOMIC_INC_U32: global 32-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :global :inc 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_inc_u64 64 "[RDNA2ISA] GLOBAL_ATOMIC_INC_U64: global 64-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :global :inc 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_inc_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_INC_X2: global 64-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :global :inc 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_max_f32 32 "[RDNA2ISA] GLOBAL_ATOMIC_MAX_F32: global 32-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :global :fmax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_max_i32 32 "[RDNA2ISA] GLOBAL_ATOMIC_MAX_I32: global 32-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :global :smax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_max_i64 64 "[RDNA2ISA] GLOBAL_ATOMIC_MAX_I64: global 64-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :global :smax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_max_u32 32 "[RDNA2ISA] GLOBAL_ATOMIC_MAX_U32: global 32-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :global :umax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_max_u64 64 "[RDNA2ISA] GLOBAL_ATOMIC_MAX_U64: global 64-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :global :umax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_min_f32 32 "[RDNA2ISA] GLOBAL_ATOMIC_MIN_F32: global 32-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :global :fmin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_min_i32 32 "[RDNA2ISA] GLOBAL_ATOMIC_MIN_I32: global 32-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :global :smin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_min_i64 64 "[RDNA2ISA] GLOBAL_ATOMIC_MIN_I64: global 64-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :global :smin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_min_u32 32 "[RDNA2ISA] GLOBAL_ATOMIC_MIN_U32: global 32-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :global :umin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_min_u64 64 "[RDNA2ISA] GLOBAL_ATOMIC_MIN_U64: global 64-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :global :umin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_or 32 "[RDNA2ISA] GLOBAL_ATOMIC_OR: global 32-bit atomic or"
+  (rdna-d (rdna-mem-atomic :global :or 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_or_b32 32 "[RDNA2ISA] GLOBAL_ATOMIC_OR_B32: global 32-bit atomic or"
+  (rdna-d (rdna-mem-atomic :global :or 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_or_b64 64 "[RDNA2ISA] GLOBAL_ATOMIC_OR_B64: global 64-bit atomic or"
+  (rdna-d (rdna-mem-atomic :global :or 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_or_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_OR_X2: global 64-bit atomic or"
+  (rdna-d (rdna-mem-atomic :global :or 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_smax 32 "[RDNA2ISA] GLOBAL_ATOMIC_SMAX: global 32-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :global :smax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_smax_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_SMAX_X2: global 64-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :global :smax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_smin 32 "[RDNA2ISA] GLOBAL_ATOMIC_SMIN: global 32-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :global :smin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_smin_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_SMIN_X2: global 64-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :global :smin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_sub 32 "[RDNA2ISA] GLOBAL_ATOMIC_SUB: global 32-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :global :sub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_sub_u32 32 "[RDNA2ISA] GLOBAL_ATOMIC_SUB_U32: global 32-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :global :sub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_sub_u64 64 "[RDNA2ISA] GLOBAL_ATOMIC_SUB_U64: global 64-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :global :sub 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_sub_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_SUB_X2: global 64-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :global :sub 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_swap 32 "[RDNA2ISA] GLOBAL_ATOMIC_SWAP: global 32-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :global :swap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_swap_b32 32 "[RDNA2ISA] GLOBAL_ATOMIC_SWAP_B32: global 32-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :global :swap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_swap_b64 64 "[RDNA2ISA] GLOBAL_ATOMIC_SWAP_B64: global 64-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :global :swap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_swap_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_SWAP_X2: global 64-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :global :swap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_umax 32 "[RDNA2ISA] GLOBAL_ATOMIC_UMAX: global 32-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :global :umax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_umax_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_UMAX_X2: global 64-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :global :umax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_umin 32 "[RDNA2ISA] GLOBAL_ATOMIC_UMIN: global 32-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :global :umin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_umin_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_UMIN_X2: global 64-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :global :umin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_xor 32 "[RDNA2ISA] GLOBAL_ATOMIC_XOR: global 32-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :global :xor 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_xor_b32 32 "[RDNA2ISA] GLOBAL_ATOMIC_XOR_B32: global 32-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :global :xor 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_xor_b64 64 "[RDNA2ISA] GLOBAL_ATOMIC_XOR_B64: global 64-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :global :xor 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_atomic_xor_x2 64 "[RDNA2ISA] GLOBAL_ATOMIC_XOR_X2: global 64-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :global :xor 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand global_load_addtid_b32 32 "[RDNA2ISA] GLOBAL_LOAD_ADDTID_B32: global load addtid_b32"
+  (rdna-d (rdna-mem-load :global :raw 32 1 :addtid nil)))
+(defrdnasem-hand global_load_b128 128 "[RDNA2ISA] GLOBAL_LOAD_B128: global load b128"
+  (rdna-d (rdna-mem-load :global :raw 128 4 :none nil)))
+(defrdnasem-hand global_load_b32 32 "[RDNA2ISA] GLOBAL_LOAD_B32: global load b32"
+  (rdna-d (rdna-mem-load :global :raw 32 1 :none nil)))
+(defrdnasem-hand global_load_b64 64 "[RDNA2ISA] GLOBAL_LOAD_B64: global load b64"
+  (rdna-d (rdna-mem-load :global :raw 64 2 :none nil)))
+(defrdnasem-hand global_load_b96 96 "[RDNA2ISA] GLOBAL_LOAD_B96: global load b96"
+  (rdna-d (rdna-mem-load :global :raw 96 3 :none nil)))
+(defrdnasem-hand global_load_d16_b16 32 "[RDNA2ISA] GLOBAL_LOAD_D16_B16: global load d16_b16"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :none :lo)))
+(defrdnasem-hand global_load_d16_hi_b16 32 "[RDNA2ISA] GLOBAL_LOAD_D16_HI_B16: global load d16_hi_b16"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :none :hi)))
+(defrdnasem-hand global_load_d16_hi_i8 32 "[RDNA2ISA] GLOBAL_LOAD_D16_HI_I8: global load d16_hi_i8"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :sext :hi)))
+(defrdnasem-hand global_load_d16_hi_u8 32 "[RDNA2ISA] GLOBAL_LOAD_D16_HI_U8: global load d16_hi_u8"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :zext :hi)))
+(defrdnasem-hand global_load_d16_i8 32 "[RDNA2ISA] GLOBAL_LOAD_D16_I8: global load d16_i8"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :sext :lo)))
+(defrdnasem-hand global_load_d16_u8 32 "[RDNA2ISA] GLOBAL_LOAD_D16_U8: global load d16_u8"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :zext :lo)))
+(defrdnasem-hand global_load_dword 32 "[RDNA2ISA] GLOBAL_LOAD_DWORD: global load dword"
+  (rdna-d (rdna-mem-load :global :raw 32 1 :none nil)))
+(defrdnasem-hand global_load_dword_addtid 32 "[RDNA2ISA] GLOBAL_LOAD_DWORD_ADDTID: global load dword_addtid"
+  (rdna-d (rdna-mem-load :global :raw 32 1 :addtid nil)))
+(defrdnasem-hand global_load_dwordx2 64 "[RDNA2ISA] GLOBAL_LOAD_DWORDX2: global load dwordx2"
+  (rdna-d (rdna-mem-load :global :raw 64 2 :none nil)))
+(defrdnasem-hand global_load_dwordx3 96 "[RDNA2ISA] GLOBAL_LOAD_DWORDX3: global load dwordx3"
+  (rdna-d (rdna-mem-load :global :raw 96 3 :none nil)))
+(defrdnasem-hand global_load_dwordx4 128 "[RDNA2ISA] GLOBAL_LOAD_DWORDX4: global load dwordx4"
+  (rdna-d (rdna-mem-load :global :raw 128 4 :none nil)))
+(defrdnasem-hand global_load_i16 32 "[RDNA2ISA] GLOBAL_LOAD_I16: global load i16"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :sext nil)))
+(defrdnasem-hand global_load_i8 32 "[RDNA2ISA] GLOBAL_LOAD_I8: global load i8"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :sext nil)))
+(defrdnasem-hand global_load_sbyte 32 "[RDNA2ISA] GLOBAL_LOAD_SBYTE: global load sbyte"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :sext nil)))
+(defrdnasem-hand global_load_sbyte_d16 32 "[RDNA2ISA] GLOBAL_LOAD_SBYTE_D16: global load sbyte_d16"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :sext :lo)))
+(defrdnasem-hand global_load_sbyte_d16_hi 32 "[RDNA2ISA] GLOBAL_LOAD_SBYTE_D16_HI: global load sbyte_d16_hi"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :sext :hi)))
+(defrdnasem-hand global_load_short_d16 32 "[RDNA2ISA] GLOBAL_LOAD_SHORT_D16: global load short_d16"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :none :lo)))
+(defrdnasem-hand global_load_short_d16_hi 32 "[RDNA2ISA] GLOBAL_LOAD_SHORT_D16_HI: global load short_d16_hi"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :none :hi)))
+(defrdnasem-hand global_load_sshort 32 "[RDNA2ISA] GLOBAL_LOAD_SSHORT: global load sshort"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :sext nil)))
+(defrdnasem-hand global_load_u16 32 "[RDNA2ISA] GLOBAL_LOAD_U16: global load u16"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :zext nil)))
+(defrdnasem-hand global_load_u8 32 "[RDNA2ISA] GLOBAL_LOAD_U8: global load u8"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :zext nil)))
+(defrdnasem-hand global_load_ubyte 32 "[RDNA2ISA] GLOBAL_LOAD_UBYTE: global load ubyte"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :zext nil)))
+(defrdnasem-hand global_load_ubyte_d16 32 "[RDNA2ISA] GLOBAL_LOAD_UBYTE_D16: global load ubyte_d16"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :zext :lo)))
+(defrdnasem-hand global_load_ubyte_d16_hi 32 "[RDNA2ISA] GLOBAL_LOAD_UBYTE_D16_HI: global load ubyte_d16_hi"
+  (rdna-d (rdna-mem-load :global :raw 8 1 :zext :hi)))
+(defrdnasem-hand global_load_ushort 32 "[RDNA2ISA] GLOBAL_LOAD_USHORT: global load ushort"
+  (rdna-d (rdna-mem-load :global :raw 16 1 :zext nil)))
+(defrdnasem-hand global_store_addtid_b32 32 "[RDNA2ISA] GLOBAL_STORE_ADDTID_B32: global store addtid_b32"
+  (rdna-mem-store :global :raw 32 1 :addtid))
+(defrdnasem-hand global_store_b128 128 "[RDNA2ISA] GLOBAL_STORE_B128: global store b128"
+  (rdna-mem-store :global :raw 128 4 nil))
+(defrdnasem-hand global_store_b16 16 "[RDNA2ISA] GLOBAL_STORE_B16: global store b16"
+  (rdna-mem-store :global :raw 16 1 nil))
+(defrdnasem-hand global_store_b32 32 "[RDNA2ISA] GLOBAL_STORE_B32: global store b32"
+  (rdna-mem-store :global :raw 32 1 nil))
+(defrdnasem-hand global_store_b64 64 "[RDNA2ISA] GLOBAL_STORE_B64: global store b64"
+  (rdna-mem-store :global :raw 64 2 nil))
+(defrdnasem-hand global_store_b8 8 "[RDNA2ISA] GLOBAL_STORE_B8: global store b8"
+  (rdna-mem-store :global :raw 8 1 nil))
+(defrdnasem-hand global_store_b96 96 "[RDNA2ISA] GLOBAL_STORE_B96: global store b96"
+  (rdna-mem-store :global :raw 96 3 nil))
+(defrdnasem-hand global_store_byte 8 "[RDNA2ISA] GLOBAL_STORE_BYTE: global store byte"
+  (rdna-mem-store :global :raw 8 1 nil))
+(defrdnasem-hand global_store_byte_d16_hi 8 "[RDNA2ISA] GLOBAL_STORE_BYTE_D16_HI: global store byte_d16_hi"
+  (rdna-mem-store :global :raw 8 1 :hi))
+(defrdnasem-hand global_store_d16_hi_b16 16 "[RDNA2ISA] GLOBAL_STORE_D16_HI_B16: global store d16_hi_b16"
+  (rdna-mem-store :global :raw 16 1 :hi))
+(defrdnasem-hand global_store_d16_hi_b8 8 "[RDNA2ISA] GLOBAL_STORE_D16_HI_B8: global store d16_hi_b8"
+  (rdna-mem-store :global :raw 8 1 :hi))
+(defrdnasem-hand global_store_dword 32 "[RDNA2ISA] GLOBAL_STORE_DWORD: global store dword"
+  (rdna-mem-store :global :raw 32 1 nil))
+(defrdnasem-hand global_store_dword_addtid 32 "[RDNA2ISA] GLOBAL_STORE_DWORD_ADDTID: global store dword_addtid"
+  (rdna-mem-store :global :raw 32 1 :addtid))
+(defrdnasem-hand global_store_dwordx2 64 "[RDNA2ISA] GLOBAL_STORE_DWORDX2: global store dwordx2"
+  (rdna-mem-store :global :raw 64 2 nil))
+(defrdnasem-hand global_store_dwordx3 96 "[RDNA2ISA] GLOBAL_STORE_DWORDX3: global store dwordx3"
+  (rdna-mem-store :global :raw 96 3 nil))
+(defrdnasem-hand global_store_dwordx4 128 "[RDNA2ISA] GLOBAL_STORE_DWORDX4: global store dwordx4"
+  (rdna-mem-store :global :raw 128 4 nil))
+(defrdnasem-hand global_store_short 16 "[RDNA2ISA] GLOBAL_STORE_SHORT: global store short"
+  (rdna-mem-store :global :raw 16 1 nil))
+(defrdnasem-hand global_store_short_d16_hi 16 "[RDNA2ISA] GLOBAL_STORE_SHORT_D16_HI: global store short_d16_hi"
+  (rdna-mem-store :global :raw 16 1 :hi))
+
+;; ---- FLAT address-space loads, stores and atomics (106 opcodes) ----
+(defrdnasem-hand flat_atomic_add 32 "[RDNA2ISA] FLAT_ATOMIC_ADD: flat 32-bit atomic add"
+  (rdna-d (rdna-mem-atomic :flat :add 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_add_f32 32 "[RDNA2ISA] FLAT_ATOMIC_ADD_F32: flat 32-bit atomic fadd"
+  (rdna-d (rdna-mem-atomic :flat :fadd 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_add_u32 32 "[RDNA2ISA] FLAT_ATOMIC_ADD_U32: flat 32-bit atomic add"
+  (rdna-d (rdna-mem-atomic :flat :add 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_add_u64 64 "[RDNA2ISA] FLAT_ATOMIC_ADD_U64: flat 64-bit atomic add"
+  (rdna-d (rdna-mem-atomic :flat :add 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_add_x2 64 "[RDNA2ISA] FLAT_ATOMIC_ADD_X2: flat 64-bit atomic add"
+  (rdna-d (rdna-mem-atomic :flat :add 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_and 32 "[RDNA2ISA] FLAT_ATOMIC_AND: flat 32-bit atomic and"
+  (rdna-d (rdna-mem-atomic :flat :and 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_and_b32 32 "[RDNA2ISA] FLAT_ATOMIC_AND_B32: flat 32-bit atomic and"
+  (rdna-d (rdna-mem-atomic :flat :and 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_and_b64 64 "[RDNA2ISA] FLAT_ATOMIC_AND_B64: flat 64-bit atomic and"
+  (rdna-d (rdna-mem-atomic :flat :and 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_and_x2 64 "[RDNA2ISA] FLAT_ATOMIC_AND_X2: flat 64-bit atomic and"
+  (rdna-d (rdna-mem-atomic :flat :and 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_cmpswap 32 "[RDNA2ISA] FLAT_ATOMIC_CMPSWAP: flat 32-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :flat :cmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_cmpswap_b32 32 "[RDNA2ISA] FLAT_ATOMIC_CMPSWAP_B32: flat 32-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :flat :cmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_cmpswap_b64 64 "[RDNA2ISA] FLAT_ATOMIC_CMPSWAP_B64: flat 64-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :flat :cmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_cmpswap_f32 32 "[RDNA2ISA] FLAT_ATOMIC_CMPSWAP_F32: flat 32-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :flat :fcmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_cmpswap_x2 64 "[RDNA2ISA] FLAT_ATOMIC_CMPSWAP_X2: flat 64-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :flat :cmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_dec 32 "[RDNA2ISA] FLAT_ATOMIC_DEC: flat 32-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :flat :dec 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_dec_u32 32 "[RDNA2ISA] FLAT_ATOMIC_DEC_U32: flat 32-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :flat :dec 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_dec_u64 64 "[RDNA2ISA] FLAT_ATOMIC_DEC_U64: flat 64-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :flat :dec 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_dec_x2 64 "[RDNA2ISA] FLAT_ATOMIC_DEC_X2: flat 64-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :flat :dec 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_fcmpswap 32 "[RDNA2ISA] FLAT_ATOMIC_FCMPSWAP: flat 32-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :flat :fcmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_fcmpswap_x2 64 "[RDNA2ISA] FLAT_ATOMIC_FCMPSWAP_X2: flat 64-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :flat :fcmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_fmax 32 "[RDNA2ISA] FLAT_ATOMIC_FMAX: flat 32-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :flat :fmax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_fmax_x2 64 "[RDNA2ISA] FLAT_ATOMIC_FMAX_X2: flat 64-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :flat :fmax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_fmin 32 "[RDNA2ISA] FLAT_ATOMIC_FMIN: flat 32-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :flat :fmin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_fmin_x2 64 "[RDNA2ISA] FLAT_ATOMIC_FMIN_X2: flat 64-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :flat :fmin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_inc 32 "[RDNA2ISA] FLAT_ATOMIC_INC: flat 32-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :flat :inc 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_inc_u32 32 "[RDNA2ISA] FLAT_ATOMIC_INC_U32: flat 32-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :flat :inc 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_inc_u64 64 "[RDNA2ISA] FLAT_ATOMIC_INC_U64: flat 64-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :flat :inc 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_inc_x2 64 "[RDNA2ISA] FLAT_ATOMIC_INC_X2: flat 64-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :flat :inc 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_max_f32 32 "[RDNA2ISA] FLAT_ATOMIC_MAX_F32: flat 32-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :flat :fmax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_max_i32 32 "[RDNA2ISA] FLAT_ATOMIC_MAX_I32: flat 32-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :flat :smax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_max_i64 64 "[RDNA2ISA] FLAT_ATOMIC_MAX_I64: flat 64-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :flat :smax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_max_u32 32 "[RDNA2ISA] FLAT_ATOMIC_MAX_U32: flat 32-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :flat :umax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_max_u64 64 "[RDNA2ISA] FLAT_ATOMIC_MAX_U64: flat 64-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :flat :umax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_min_f32 32 "[RDNA2ISA] FLAT_ATOMIC_MIN_F32: flat 32-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :flat :fmin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_min_i32 32 "[RDNA2ISA] FLAT_ATOMIC_MIN_I32: flat 32-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :flat :smin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_min_i64 64 "[RDNA2ISA] FLAT_ATOMIC_MIN_I64: flat 64-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :flat :smin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_min_u32 32 "[RDNA2ISA] FLAT_ATOMIC_MIN_U32: flat 32-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :flat :umin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_min_u64 64 "[RDNA2ISA] FLAT_ATOMIC_MIN_U64: flat 64-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :flat :umin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_or 32 "[RDNA2ISA] FLAT_ATOMIC_OR: flat 32-bit atomic or"
+  (rdna-d (rdna-mem-atomic :flat :or 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_or_b32 32 "[RDNA2ISA] FLAT_ATOMIC_OR_B32: flat 32-bit atomic or"
+  (rdna-d (rdna-mem-atomic :flat :or 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_or_b64 64 "[RDNA2ISA] FLAT_ATOMIC_OR_B64: flat 64-bit atomic or"
+  (rdna-d (rdna-mem-atomic :flat :or 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_or_x2 64 "[RDNA2ISA] FLAT_ATOMIC_OR_X2: flat 64-bit atomic or"
+  (rdna-d (rdna-mem-atomic :flat :or 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_smax 32 "[RDNA2ISA] FLAT_ATOMIC_SMAX: flat 32-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :flat :smax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_smax_x2 64 "[RDNA2ISA] FLAT_ATOMIC_SMAX_X2: flat 64-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :flat :smax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_smin 32 "[RDNA2ISA] FLAT_ATOMIC_SMIN: flat 32-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :flat :smin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_smin_x2 64 "[RDNA2ISA] FLAT_ATOMIC_SMIN_X2: flat 64-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :flat :smin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_sub 32 "[RDNA2ISA] FLAT_ATOMIC_SUB: flat 32-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :flat :sub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_sub_u32 32 "[RDNA2ISA] FLAT_ATOMIC_SUB_U32: flat 32-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :flat :sub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_sub_u64 64 "[RDNA2ISA] FLAT_ATOMIC_SUB_U64: flat 64-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :flat :sub 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_sub_x2 64 "[RDNA2ISA] FLAT_ATOMIC_SUB_X2: flat 64-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :flat :sub 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_swap 32 "[RDNA2ISA] FLAT_ATOMIC_SWAP: flat 32-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :flat :swap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_swap_b32 32 "[RDNA2ISA] FLAT_ATOMIC_SWAP_B32: flat 32-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :flat :swap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_swap_b64 64 "[RDNA2ISA] FLAT_ATOMIC_SWAP_B64: flat 64-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :flat :swap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_swap_x2 64 "[RDNA2ISA] FLAT_ATOMIC_SWAP_X2: flat 64-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :flat :swap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_umax 32 "[RDNA2ISA] FLAT_ATOMIC_UMAX: flat 32-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :flat :umax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_umax_x2 64 "[RDNA2ISA] FLAT_ATOMIC_UMAX_X2: flat 64-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :flat :umax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_umin 32 "[RDNA2ISA] FLAT_ATOMIC_UMIN: flat 32-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :flat :umin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_umin_x2 64 "[RDNA2ISA] FLAT_ATOMIC_UMIN_X2: flat 64-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :flat :umin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_xor 32 "[RDNA2ISA] FLAT_ATOMIC_XOR: flat 32-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :flat :xor 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_xor_b32 32 "[RDNA2ISA] FLAT_ATOMIC_XOR_B32: flat 32-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :flat :xor 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_xor_b64 64 "[RDNA2ISA] FLAT_ATOMIC_XOR_B64: flat 64-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :flat :xor 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_atomic_xor_x2 64 "[RDNA2ISA] FLAT_ATOMIC_XOR_X2: flat 64-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :flat :xor 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand flat_load_b128 128 "[RDNA2ISA] FLAT_LOAD_B128: flat load b128"
+  (rdna-d (rdna-mem-load :flat :raw 128 4 :none nil)))
+(defrdnasem-hand flat_load_b32 32 "[RDNA2ISA] FLAT_LOAD_B32: flat load b32"
+  (rdna-d (rdna-mem-load :flat :raw 32 1 :none nil)))
+(defrdnasem-hand flat_load_b64 64 "[RDNA2ISA] FLAT_LOAD_B64: flat load b64"
+  (rdna-d (rdna-mem-load :flat :raw 64 2 :none nil)))
+(defrdnasem-hand flat_load_b96 96 "[RDNA2ISA] FLAT_LOAD_B96: flat load b96"
+  (rdna-d (rdna-mem-load :flat :raw 96 3 :none nil)))
+(defrdnasem-hand flat_load_d16_b16 32 "[RDNA2ISA] FLAT_LOAD_D16_B16: flat load d16_b16"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :none :lo)))
+(defrdnasem-hand flat_load_d16_hi_b16 32 "[RDNA2ISA] FLAT_LOAD_D16_HI_B16: flat load d16_hi_b16"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :none :hi)))
+(defrdnasem-hand flat_load_d16_hi_i8 32 "[RDNA2ISA] FLAT_LOAD_D16_HI_I8: flat load d16_hi_i8"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :sext :hi)))
+(defrdnasem-hand flat_load_d16_hi_u8 32 "[RDNA2ISA] FLAT_LOAD_D16_HI_U8: flat load d16_hi_u8"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :zext :hi)))
+(defrdnasem-hand flat_load_d16_i8 32 "[RDNA2ISA] FLAT_LOAD_D16_I8: flat load d16_i8"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :sext :lo)))
+(defrdnasem-hand flat_load_d16_u8 32 "[RDNA2ISA] FLAT_LOAD_D16_U8: flat load d16_u8"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :zext :lo)))
+(defrdnasem-hand flat_load_dword 32 "[RDNA2ISA] FLAT_LOAD_DWORD: flat load dword"
+  (rdna-d (rdna-mem-load :flat :raw 32 1 :none nil)))
+(defrdnasem-hand flat_load_dwordx2 64 "[RDNA2ISA] FLAT_LOAD_DWORDX2: flat load dwordx2"
+  (rdna-d (rdna-mem-load :flat :raw 64 2 :none nil)))
+(defrdnasem-hand flat_load_dwordx3 96 "[RDNA2ISA] FLAT_LOAD_DWORDX3: flat load dwordx3"
+  (rdna-d (rdna-mem-load :flat :raw 96 3 :none nil)))
+(defrdnasem-hand flat_load_dwordx4 128 "[RDNA2ISA] FLAT_LOAD_DWORDX4: flat load dwordx4"
+  (rdna-d (rdna-mem-load :flat :raw 128 4 :none nil)))
+(defrdnasem-hand flat_load_i16 32 "[RDNA2ISA] FLAT_LOAD_I16: flat load i16"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :sext nil)))
+(defrdnasem-hand flat_load_i8 32 "[RDNA2ISA] FLAT_LOAD_I8: flat load i8"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :sext nil)))
+(defrdnasem-hand flat_load_sbyte 32 "[RDNA2ISA] FLAT_LOAD_SBYTE: flat load sbyte"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :sext nil)))
+(defrdnasem-hand flat_load_sbyte_d16 32 "[RDNA2ISA] FLAT_LOAD_SBYTE_D16: flat load sbyte_d16"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :sext :lo)))
+(defrdnasem-hand flat_load_sbyte_d16_hi 32 "[RDNA2ISA] FLAT_LOAD_SBYTE_D16_HI: flat load sbyte_d16_hi"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :sext :hi)))
+(defrdnasem-hand flat_load_short_d16 32 "[RDNA2ISA] FLAT_LOAD_SHORT_D16: flat load short_d16"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :none :lo)))
+(defrdnasem-hand flat_load_short_d16_hi 32 "[RDNA2ISA] FLAT_LOAD_SHORT_D16_HI: flat load short_d16_hi"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :none :hi)))
+(defrdnasem-hand flat_load_sshort 32 "[RDNA2ISA] FLAT_LOAD_SSHORT: flat load sshort"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :sext nil)))
+(defrdnasem-hand flat_load_u16 32 "[RDNA2ISA] FLAT_LOAD_U16: flat load u16"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :zext nil)))
+(defrdnasem-hand flat_load_u8 32 "[RDNA2ISA] FLAT_LOAD_U8: flat load u8"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :zext nil)))
+(defrdnasem-hand flat_load_ubyte 32 "[RDNA2ISA] FLAT_LOAD_UBYTE: flat load ubyte"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :zext nil)))
+(defrdnasem-hand flat_load_ubyte_d16 32 "[RDNA2ISA] FLAT_LOAD_UBYTE_D16: flat load ubyte_d16"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :zext :lo)))
+(defrdnasem-hand flat_load_ubyte_d16_hi 32 "[RDNA2ISA] FLAT_LOAD_UBYTE_D16_HI: flat load ubyte_d16_hi"
+  (rdna-d (rdna-mem-load :flat :raw 8 1 :zext :hi)))
+(defrdnasem-hand flat_load_ushort 32 "[RDNA2ISA] FLAT_LOAD_USHORT: flat load ushort"
+  (rdna-d (rdna-mem-load :flat :raw 16 1 :zext nil)))
+(defrdnasem-hand flat_store_b128 128 "[RDNA2ISA] FLAT_STORE_B128: flat store b128"
+  (rdna-mem-store :flat :raw 128 4 nil))
+(defrdnasem-hand flat_store_b16 16 "[RDNA2ISA] FLAT_STORE_B16: flat store b16"
+  (rdna-mem-store :flat :raw 16 1 nil))
+(defrdnasem-hand flat_store_b32 32 "[RDNA2ISA] FLAT_STORE_B32: flat store b32"
+  (rdna-mem-store :flat :raw 32 1 nil))
+(defrdnasem-hand flat_store_b64 64 "[RDNA2ISA] FLAT_STORE_B64: flat store b64"
+  (rdna-mem-store :flat :raw 64 2 nil))
+(defrdnasem-hand flat_store_b8 8 "[RDNA2ISA] FLAT_STORE_B8: flat store b8"
+  (rdna-mem-store :flat :raw 8 1 nil))
+(defrdnasem-hand flat_store_b96 96 "[RDNA2ISA] FLAT_STORE_B96: flat store b96"
+  (rdna-mem-store :flat :raw 96 3 nil))
+(defrdnasem-hand flat_store_byte 8 "[RDNA2ISA] FLAT_STORE_BYTE: flat store byte"
+  (rdna-mem-store :flat :raw 8 1 nil))
+(defrdnasem-hand flat_store_byte_d16_hi 8 "[RDNA2ISA] FLAT_STORE_BYTE_D16_HI: flat store byte_d16_hi"
+  (rdna-mem-store :flat :raw 8 1 :hi))
+(defrdnasem-hand flat_store_d16_hi_b16 16 "[RDNA2ISA] FLAT_STORE_D16_HI_B16: flat store d16_hi_b16"
+  (rdna-mem-store :flat :raw 16 1 :hi))
+(defrdnasem-hand flat_store_d16_hi_b8 8 "[RDNA2ISA] FLAT_STORE_D16_HI_B8: flat store d16_hi_b8"
+  (rdna-mem-store :flat :raw 8 1 :hi))
+(defrdnasem-hand flat_store_dword 32 "[RDNA2ISA] FLAT_STORE_DWORD: flat store dword"
+  (rdna-mem-store :flat :raw 32 1 nil))
+(defrdnasem-hand flat_store_dwordx2 64 "[RDNA2ISA] FLAT_STORE_DWORDX2: flat store dwordx2"
+  (rdna-mem-store :flat :raw 64 2 nil))
+(defrdnasem-hand flat_store_dwordx3 96 "[RDNA2ISA] FLAT_STORE_DWORDX3: flat store dwordx3"
+  (rdna-mem-store :flat :raw 96 3 nil))
+(defrdnasem-hand flat_store_dwordx4 128 "[RDNA2ISA] FLAT_STORE_DWORDX4: flat store dwordx4"
+  (rdna-mem-store :flat :raw 128 4 nil))
+(defrdnasem-hand flat_store_short 16 "[RDNA2ISA] FLAT_STORE_SHORT: flat store short"
+  (rdna-mem-store :flat :raw 16 1 nil))
+(defrdnasem-hand flat_store_short_d16_hi 16 "[RDNA2ISA] FLAT_STORE_SHORT_D16_HI: flat store short_d16_hi"
+  (rdna-mem-store :flat :raw 16 1 :hi))
+
+;; ---- SCRATCH private-memory loads and stores (44 opcodes) ----
+(defrdnasem-hand scratch_load_b128 128 "[RDNA2ISA] SCRATCH_LOAD_B128: scratch load b128"
+  (rdna-d (rdna-mem-load :scratch :raw 128 4 :none nil)))
+(defrdnasem-hand scratch_load_b32 32 "[RDNA2ISA] SCRATCH_LOAD_B32: scratch load b32"
+  (rdna-d (rdna-mem-load :scratch :raw 32 1 :none nil)))
+(defrdnasem-hand scratch_load_b64 64 "[RDNA2ISA] SCRATCH_LOAD_B64: scratch load b64"
+  (rdna-d (rdna-mem-load :scratch :raw 64 2 :none nil)))
+(defrdnasem-hand scratch_load_b96 96 "[RDNA2ISA] SCRATCH_LOAD_B96: scratch load b96"
+  (rdna-d (rdna-mem-load :scratch :raw 96 3 :none nil)))
+(defrdnasem-hand scratch_load_d16_b16 32 "[RDNA2ISA] SCRATCH_LOAD_D16_B16: scratch load d16_b16"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :none :lo)))
+(defrdnasem-hand scratch_load_d16_hi_b16 32 "[RDNA2ISA] SCRATCH_LOAD_D16_HI_B16: scratch load d16_hi_b16"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :none :hi)))
+(defrdnasem-hand scratch_load_d16_hi_i8 32 "[RDNA2ISA] SCRATCH_LOAD_D16_HI_I8: scratch load d16_hi_i8"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :sext :hi)))
+(defrdnasem-hand scratch_load_d16_hi_u8 32 "[RDNA2ISA] SCRATCH_LOAD_D16_HI_U8: scratch load d16_hi_u8"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :zext :hi)))
+(defrdnasem-hand scratch_load_d16_i8 32 "[RDNA2ISA] SCRATCH_LOAD_D16_I8: scratch load d16_i8"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :sext :lo)))
+(defrdnasem-hand scratch_load_d16_u8 32 "[RDNA2ISA] SCRATCH_LOAD_D16_U8: scratch load d16_u8"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :zext :lo)))
+(defrdnasem-hand scratch_load_dword 32 "[RDNA2ISA] SCRATCH_LOAD_DWORD: scratch load dword"
+  (rdna-d (rdna-mem-load :scratch :raw 32 1 :none nil)))
+(defrdnasem-hand scratch_load_dwordx2 64 "[RDNA2ISA] SCRATCH_LOAD_DWORDX2: scratch load dwordx2"
+  (rdna-d (rdna-mem-load :scratch :raw 64 2 :none nil)))
+(defrdnasem-hand scratch_load_dwordx3 96 "[RDNA2ISA] SCRATCH_LOAD_DWORDX3: scratch load dwordx3"
+  (rdna-d (rdna-mem-load :scratch :raw 96 3 :none nil)))
+(defrdnasem-hand scratch_load_dwordx4 128 "[RDNA2ISA] SCRATCH_LOAD_DWORDX4: scratch load dwordx4"
+  (rdna-d (rdna-mem-load :scratch :raw 128 4 :none nil)))
+(defrdnasem-hand scratch_load_i16 32 "[RDNA2ISA] SCRATCH_LOAD_I16: scratch load i16"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :sext nil)))
+(defrdnasem-hand scratch_load_i8 32 "[RDNA2ISA] SCRATCH_LOAD_I8: scratch load i8"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :sext nil)))
+(defrdnasem-hand scratch_load_sbyte 32 "[RDNA2ISA] SCRATCH_LOAD_SBYTE: scratch load sbyte"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :sext nil)))
+(defrdnasem-hand scratch_load_sbyte_d16 32 "[RDNA2ISA] SCRATCH_LOAD_SBYTE_D16: scratch load sbyte_d16"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :sext :lo)))
+(defrdnasem-hand scratch_load_sbyte_d16_hi 32 "[RDNA2ISA] SCRATCH_LOAD_SBYTE_D16_HI: scratch load sbyte_d16_hi"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :sext :hi)))
+(defrdnasem-hand scratch_load_short_d16 32 "[RDNA2ISA] SCRATCH_LOAD_SHORT_D16: scratch load short_d16"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :none :lo)))
+(defrdnasem-hand scratch_load_short_d16_hi 32 "[RDNA2ISA] SCRATCH_LOAD_SHORT_D16_HI: scratch load short_d16_hi"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :none :hi)))
+(defrdnasem-hand scratch_load_sshort 32 "[RDNA2ISA] SCRATCH_LOAD_SSHORT: scratch load sshort"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :sext nil)))
+(defrdnasem-hand scratch_load_u16 32 "[RDNA2ISA] SCRATCH_LOAD_U16: scratch load u16"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :zext nil)))
+(defrdnasem-hand scratch_load_u8 32 "[RDNA2ISA] SCRATCH_LOAD_U8: scratch load u8"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :zext nil)))
+(defrdnasem-hand scratch_load_ubyte 32 "[RDNA2ISA] SCRATCH_LOAD_UBYTE: scratch load ubyte"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :zext nil)))
+(defrdnasem-hand scratch_load_ubyte_d16 32 "[RDNA2ISA] SCRATCH_LOAD_UBYTE_D16: scratch load ubyte_d16"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :zext :lo)))
+(defrdnasem-hand scratch_load_ubyte_d16_hi 32 "[RDNA2ISA] SCRATCH_LOAD_UBYTE_D16_HI: scratch load ubyte_d16_hi"
+  (rdna-d (rdna-mem-load :scratch :raw 8 1 :zext :hi)))
+(defrdnasem-hand scratch_load_ushort 32 "[RDNA2ISA] SCRATCH_LOAD_USHORT: scratch load ushort"
+  (rdna-d (rdna-mem-load :scratch :raw 16 1 :zext nil)))
+(defrdnasem-hand scratch_store_b128 128 "[RDNA2ISA] SCRATCH_STORE_B128: scratch store b128"
+  (rdna-mem-store :scratch :raw 128 4 nil))
+(defrdnasem-hand scratch_store_b16 16 "[RDNA2ISA] SCRATCH_STORE_B16: scratch store b16"
+  (rdna-mem-store :scratch :raw 16 1 nil))
+(defrdnasem-hand scratch_store_b32 32 "[RDNA2ISA] SCRATCH_STORE_B32: scratch store b32"
+  (rdna-mem-store :scratch :raw 32 1 nil))
+(defrdnasem-hand scratch_store_b64 64 "[RDNA2ISA] SCRATCH_STORE_B64: scratch store b64"
+  (rdna-mem-store :scratch :raw 64 2 nil))
+(defrdnasem-hand scratch_store_b8 8 "[RDNA2ISA] SCRATCH_STORE_B8: scratch store b8"
+  (rdna-mem-store :scratch :raw 8 1 nil))
+(defrdnasem-hand scratch_store_b96 96 "[RDNA2ISA] SCRATCH_STORE_B96: scratch store b96"
+  (rdna-mem-store :scratch :raw 96 3 nil))
+(defrdnasem-hand scratch_store_byte 8 "[RDNA2ISA] SCRATCH_STORE_BYTE: scratch store byte"
+  (rdna-mem-store :scratch :raw 8 1 nil))
+(defrdnasem-hand scratch_store_byte_d16_hi 8 "[RDNA2ISA] SCRATCH_STORE_BYTE_D16_HI: scratch store byte_d16_hi"
+  (rdna-mem-store :scratch :raw 8 1 :hi))
+(defrdnasem-hand scratch_store_d16_hi_b16 16 "[RDNA2ISA] SCRATCH_STORE_D16_HI_B16: scratch store d16_hi_b16"
+  (rdna-mem-store :scratch :raw 16 1 :hi))
+(defrdnasem-hand scratch_store_d16_hi_b8 8 "[RDNA2ISA] SCRATCH_STORE_D16_HI_B8: scratch store d16_hi_b8"
+  (rdna-mem-store :scratch :raw 8 1 :hi))
+(defrdnasem-hand scratch_store_dword 32 "[RDNA2ISA] SCRATCH_STORE_DWORD: scratch store dword"
+  (rdna-mem-store :scratch :raw 32 1 nil))
+(defrdnasem-hand scratch_store_dwordx2 64 "[RDNA2ISA] SCRATCH_STORE_DWORDX2: scratch store dwordx2"
+  (rdna-mem-store :scratch :raw 64 2 nil))
+(defrdnasem-hand scratch_store_dwordx3 96 "[RDNA2ISA] SCRATCH_STORE_DWORDX3: scratch store dwordx3"
+  (rdna-mem-store :scratch :raw 96 3 nil))
+(defrdnasem-hand scratch_store_dwordx4 128 "[RDNA2ISA] SCRATCH_STORE_DWORDX4: scratch store dwordx4"
+  (rdna-mem-store :scratch :raw 128 4 nil))
+(defrdnasem-hand scratch_store_short 16 "[RDNA2ISA] SCRATCH_STORE_SHORT: scratch store short"
+  (rdna-mem-store :scratch :raw 16 1 nil))
+(defrdnasem-hand scratch_store_short_d16_hi 16 "[RDNA2ISA] SCRATCH_STORE_SHORT_D16_HI: scratch store short_d16_hi"
+  (rdna-mem-store :scratch :raw 16 1 :hi))
+
+;; ---- MUBUF untyped buffer loads, stores, atomics and cache control (138 opcodes) ----
+(defrdnasem-hand buffer_atomic_add 32 "[RDNA2ISA] BUFFER_ATOMIC_ADD: mubuf 32-bit atomic add"
+  (rdna-d (rdna-mem-atomic :buffer :add 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_add_f32 32 "[RDNA2ISA] BUFFER_ATOMIC_ADD_F32: mubuf 32-bit atomic fadd"
+  (rdna-d (rdna-mem-atomic :buffer :fadd 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_add_u32 32 "[RDNA2ISA] BUFFER_ATOMIC_ADD_U32: mubuf 32-bit atomic add"
+  (rdna-d (rdna-mem-atomic :buffer :add 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_add_u64 64 "[RDNA2ISA] BUFFER_ATOMIC_ADD_U64: mubuf 64-bit atomic add"
+  (rdna-d (rdna-mem-atomic :buffer :add 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_add_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_ADD_X2: mubuf 64-bit atomic add"
+  (rdna-d (rdna-mem-atomic :buffer :add 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_and 32 "[RDNA2ISA] BUFFER_ATOMIC_AND: mubuf 32-bit atomic and"
+  (rdna-d (rdna-mem-atomic :buffer :and 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_and_b32 32 "[RDNA2ISA] BUFFER_ATOMIC_AND_B32: mubuf 32-bit atomic and"
+  (rdna-d (rdna-mem-atomic :buffer :and 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_and_b64 64 "[RDNA2ISA] BUFFER_ATOMIC_AND_B64: mubuf 64-bit atomic and"
+  (rdna-d (rdna-mem-atomic :buffer :and 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_and_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_AND_X2: mubuf 64-bit atomic and"
+  (rdna-d (rdna-mem-atomic :buffer :and 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_cmpswap 32 "[RDNA2ISA] BUFFER_ATOMIC_CMPSWAP: mubuf 32-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :buffer :cmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_cmpswap_b32 32 "[RDNA2ISA] BUFFER_ATOMIC_CMPSWAP_B32: mubuf 32-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :buffer :cmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_cmpswap_b64 64 "[RDNA2ISA] BUFFER_ATOMIC_CMPSWAP_B64: mubuf 64-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :buffer :cmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_cmpswap_f32 32 "[RDNA2ISA] BUFFER_ATOMIC_CMPSWAP_F32: mubuf 32-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :buffer :fcmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_cmpswap_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_CMPSWAP_X2: mubuf 64-bit atomic cmpswap"
+  (rdna-d (rdna-mem-atomic :buffer :cmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_csub 32 "[RDNA2ISA] BUFFER_ATOMIC_CSUB: mubuf 32-bit atomic csub"
+  (rdna-d (rdna-mem-atomic :buffer :csub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_csub_u32 32 "[RDNA2ISA] BUFFER_ATOMIC_CSUB_U32: mubuf 32-bit atomic csub"
+  (rdna-d (rdna-mem-atomic :buffer :csub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_dec 32 "[RDNA2ISA] BUFFER_ATOMIC_DEC: mubuf 32-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :buffer :dec 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_dec_u32 32 "[RDNA2ISA] BUFFER_ATOMIC_DEC_U32: mubuf 32-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :buffer :dec 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_dec_u64 64 "[RDNA2ISA] BUFFER_ATOMIC_DEC_U64: mubuf 64-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :buffer :dec 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_dec_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_DEC_X2: mubuf 64-bit atomic dec"
+  (rdna-d (rdna-mem-atomic :buffer :dec 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_fcmpswap 32 "[RDNA2ISA] BUFFER_ATOMIC_FCMPSWAP: mubuf 32-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :buffer :fcmpswap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_fcmpswap_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_FCMPSWAP_X2: mubuf 64-bit atomic fcmpswap"
+  (rdna-d (rdna-mem-atomic :buffer :fcmpswap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_fmax 32 "[RDNA2ISA] BUFFER_ATOMIC_FMAX: mubuf 32-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :buffer :fmax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_fmax_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_FMAX_X2: mubuf 64-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :buffer :fmax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_fmin 32 "[RDNA2ISA] BUFFER_ATOMIC_FMIN: mubuf 32-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :buffer :fmin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_fmin_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_FMIN_X2: mubuf 64-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :buffer :fmin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_inc 32 "[RDNA2ISA] BUFFER_ATOMIC_INC: mubuf 32-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :buffer :inc 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_inc_u32 32 "[RDNA2ISA] BUFFER_ATOMIC_INC_U32: mubuf 32-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :buffer :inc 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_inc_u64 64 "[RDNA2ISA] BUFFER_ATOMIC_INC_U64: mubuf 64-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :buffer :inc 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_inc_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_INC_X2: mubuf 64-bit atomic inc"
+  (rdna-d (rdna-mem-atomic :buffer :inc 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_max_f32 32 "[RDNA2ISA] BUFFER_ATOMIC_MAX_F32: mubuf 32-bit atomic fmax"
+  (rdna-d (rdna-mem-atomic :buffer :fmax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_max_i32 32 "[RDNA2ISA] BUFFER_ATOMIC_MAX_I32: mubuf 32-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :buffer :smax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_max_i64 64 "[RDNA2ISA] BUFFER_ATOMIC_MAX_I64: mubuf 64-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :buffer :smax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_max_u32 32 "[RDNA2ISA] BUFFER_ATOMIC_MAX_U32: mubuf 32-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :buffer :umax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_max_u64 64 "[RDNA2ISA] BUFFER_ATOMIC_MAX_U64: mubuf 64-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :buffer :umax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_min_f32 32 "[RDNA2ISA] BUFFER_ATOMIC_MIN_F32: mubuf 32-bit atomic fmin"
+  (rdna-d (rdna-mem-atomic :buffer :fmin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_min_i32 32 "[RDNA2ISA] BUFFER_ATOMIC_MIN_I32: mubuf 32-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :buffer :smin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_min_i64 64 "[RDNA2ISA] BUFFER_ATOMIC_MIN_I64: mubuf 64-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :buffer :smin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_min_u32 32 "[RDNA2ISA] BUFFER_ATOMIC_MIN_U32: mubuf 32-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :buffer :umin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_min_u64 64 "[RDNA2ISA] BUFFER_ATOMIC_MIN_U64: mubuf 64-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :buffer :umin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_or 32 "[RDNA2ISA] BUFFER_ATOMIC_OR: mubuf 32-bit atomic or"
+  (rdna-d (rdna-mem-atomic :buffer :or 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_or_b32 32 "[RDNA2ISA] BUFFER_ATOMIC_OR_B32: mubuf 32-bit atomic or"
+  (rdna-d (rdna-mem-atomic :buffer :or 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_or_b64 64 "[RDNA2ISA] BUFFER_ATOMIC_OR_B64: mubuf 64-bit atomic or"
+  (rdna-d (rdna-mem-atomic :buffer :or 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_or_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_OR_X2: mubuf 64-bit atomic or"
+  (rdna-d (rdna-mem-atomic :buffer :or 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_smax 32 "[RDNA2ISA] BUFFER_ATOMIC_SMAX: mubuf 32-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :buffer :smax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_smax_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_SMAX_X2: mubuf 64-bit atomic smax"
+  (rdna-d (rdna-mem-atomic :buffer :smax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_smin 32 "[RDNA2ISA] BUFFER_ATOMIC_SMIN: mubuf 32-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :buffer :smin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_smin_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_SMIN_X2: mubuf 64-bit atomic smin"
+  (rdna-d (rdna-mem-atomic :buffer :smin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_sub 32 "[RDNA2ISA] BUFFER_ATOMIC_SUB: mubuf 32-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :buffer :sub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_sub_u32 32 "[RDNA2ISA] BUFFER_ATOMIC_SUB_U32: mubuf 32-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :buffer :sub 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_sub_u64 64 "[RDNA2ISA] BUFFER_ATOMIC_SUB_U64: mubuf 64-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :buffer :sub 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_sub_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_SUB_X2: mubuf 64-bit atomic sub"
+  (rdna-d (rdna-mem-atomic :buffer :sub 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_swap 32 "[RDNA2ISA] BUFFER_ATOMIC_SWAP: mubuf 32-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :buffer :swap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_swap_b32 32 "[RDNA2ISA] BUFFER_ATOMIC_SWAP_B32: mubuf 32-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :buffer :swap 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_swap_b64 64 "[RDNA2ISA] BUFFER_ATOMIC_SWAP_B64: mubuf 64-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :buffer :swap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_swap_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_SWAP_X2: mubuf 64-bit atomic swap"
+  (rdna-d (rdna-mem-atomic :buffer :swap 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_umax 32 "[RDNA2ISA] BUFFER_ATOMIC_UMAX: mubuf 32-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :buffer :umax 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_umax_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_UMAX_X2: mubuf 64-bit atomic umax"
+  (rdna-d (rdna-mem-atomic :buffer :umax 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_umin 32 "[RDNA2ISA] BUFFER_ATOMIC_UMIN: mubuf 32-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :buffer :umin 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_umin_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_UMIN_X2: mubuf 64-bit atomic umin"
+  (rdna-d (rdna-mem-atomic :buffer :umin 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_xor 32 "[RDNA2ISA] BUFFER_ATOMIC_XOR: mubuf 32-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :buffer :xor 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_xor_b32 32 "[RDNA2ISA] BUFFER_ATOMIC_XOR_B32: mubuf 32-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :buffer :xor 32 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_xor_b64 64 "[RDNA2ISA] BUFFER_ATOMIC_XOR_B64: mubuf 64-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :buffer :xor 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_atomic_xor_x2 64 "[RDNA2ISA] BUFFER_ATOMIC_XOR_X2: mubuf 64-bit atomic xor"
+  (rdna-d (rdna-mem-atomic :buffer :xor 64 (rdna-s 0) (rdna-s 1))))
+(defrdnasem-hand buffer_gl0_inv 32 "[RDNA2ISA] 12.15 BUFFER_GL0_INV: invalidate GL0 vector data cache"
+  (rdna-sys :gl0-inv 0))
+(defrdnasem-hand buffer_gl1_inv 32 "[RDNA2ISA] 12.15 BUFFER_GL1_INV: invalidate GL1 cache"
+  (rdna-sys :gl1-inv 0))
+(defrdnasem-hand buffer_load_b128 128 "[RDNA2ISA] BUFFER_LOAD_B128: mubuf load b128"
+  (rdna-d (rdna-mem-load :buffer :raw 128 4 :none nil)))
+(defrdnasem-hand buffer_load_b32 32 "[RDNA2ISA] BUFFER_LOAD_B32: mubuf load b32"
+  (rdna-d (rdna-mem-load :buffer :raw 32 1 :none nil)))
+(defrdnasem-hand buffer_load_b64 64 "[RDNA2ISA] BUFFER_LOAD_B64: mubuf load b64"
+  (rdna-d (rdna-mem-load :buffer :raw 64 2 :none nil)))
+(defrdnasem-hand buffer_load_b96 96 "[RDNA2ISA] BUFFER_LOAD_B96: mubuf load b96"
+  (rdna-d (rdna-mem-load :buffer :raw 96 3 :none nil)))
+(defrdnasem-hand buffer_load_d16_b16 32 "[RDNA2ISA] BUFFER_LOAD_D16_B16: mubuf load d16_b16"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :none :lo)))
+(defrdnasem-hand buffer_load_d16_format_x 32 "[RDNA2ISA] BUFFER_LOAD_D16_FORMAT_X: formatted mubuf load (x)"
+  (rdna-d (rdna-mem-load :buffer :format 32 1 :none :lo)))
+(defrdnasem-hand buffer_load_d16_format_xy 32 "[RDNA2ISA] BUFFER_LOAD_D16_FORMAT_XY: formatted mubuf load (xy)"
+  (rdna-d (rdna-mem-load :buffer :format 32 2 :none :lo)))
+(defrdnasem-hand buffer_load_d16_format_xyz 48 "[RDNA2ISA] BUFFER_LOAD_D16_FORMAT_XYZ: formatted mubuf load (xyz)"
+  (rdna-d (rdna-mem-load :buffer :format 48 3 :none :lo)))
+(defrdnasem-hand buffer_load_d16_format_xyzw 64 "[RDNA2ISA] BUFFER_LOAD_D16_FORMAT_XYZW: formatted mubuf load (xyzw)"
+  (rdna-d (rdna-mem-load :buffer :format 64 4 :none :lo)))
+(defrdnasem-hand buffer_load_d16_hi_b16 32 "[RDNA2ISA] BUFFER_LOAD_D16_HI_B16: mubuf load d16_hi_b16"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :none :hi)))
+(defrdnasem-hand buffer_load_d16_hi_format_x 32 "[RDNA2ISA] BUFFER_LOAD_D16_HI_FORMAT_X: formatted mubuf load (x)"
+  (rdna-d (rdna-mem-load :buffer :format 32 1 :none :hi)))
+(defrdnasem-hand buffer_load_d16_hi_i8 32 "[RDNA2ISA] BUFFER_LOAD_D16_HI_I8: mubuf load d16_hi_i8"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :sext :hi)))
+(defrdnasem-hand buffer_load_d16_hi_u8 32 "[RDNA2ISA] BUFFER_LOAD_D16_HI_U8: mubuf load d16_hi_u8"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :zext :hi)))
+(defrdnasem-hand buffer_load_d16_i8 32 "[RDNA2ISA] BUFFER_LOAD_D16_I8: mubuf load d16_i8"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :sext :lo)))
+(defrdnasem-hand buffer_load_d16_u8 32 "[RDNA2ISA] BUFFER_LOAD_D16_U8: mubuf load d16_u8"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :zext :lo)))
+(defrdnasem-hand buffer_load_dword 32 "[RDNA2ISA] BUFFER_LOAD_DWORD: mubuf load dword"
+  (rdna-d (rdna-mem-load :buffer :raw 32 1 :none nil)))
+(defrdnasem-hand buffer_load_dwordx2 64 "[RDNA2ISA] BUFFER_LOAD_DWORDX2: mubuf load dwordx2"
+  (rdna-d (rdna-mem-load :buffer :raw 64 2 :none nil)))
+(defrdnasem-hand buffer_load_dwordx3 96 "[RDNA2ISA] BUFFER_LOAD_DWORDX3: mubuf load dwordx3"
+  (rdna-d (rdna-mem-load :buffer :raw 96 3 :none nil)))
+(defrdnasem-hand buffer_load_dwordx4 128 "[RDNA2ISA] BUFFER_LOAD_DWORDX4: mubuf load dwordx4"
+  (rdna-d (rdna-mem-load :buffer :raw 128 4 :none nil)))
+(defrdnasem-hand buffer_load_format_d16_hi_x 32 "[RDNA2ISA] BUFFER_LOAD_FORMAT_D16_HI_X: formatted mubuf load (x)"
+  (rdna-d (rdna-mem-load :buffer :format 32 1 :none :hi)))
+(defrdnasem-hand buffer_load_format_d16_x 32 "[RDNA2ISA] BUFFER_LOAD_FORMAT_D16_X: formatted mubuf load (x)"
+  (rdna-d (rdna-mem-load :buffer :format 32 1 :none :lo)))
+(defrdnasem-hand buffer_load_format_d16_xy 32 "[RDNA2ISA] BUFFER_LOAD_FORMAT_D16_XY: formatted mubuf load (xy)"
+  (rdna-d (rdna-mem-load :buffer :format 32 2 :none :lo)))
+(defrdnasem-hand buffer_load_format_d16_xyz 48 "[RDNA2ISA] BUFFER_LOAD_FORMAT_D16_XYZ: formatted mubuf load (xyz)"
+  (rdna-d (rdna-mem-load :buffer :format 48 3 :none :lo)))
+(defrdnasem-hand buffer_load_format_d16_xyzw 64 "[RDNA2ISA] BUFFER_LOAD_FORMAT_D16_XYZW: formatted mubuf load (xyzw)"
+  (rdna-d (rdna-mem-load :buffer :format 64 4 :none :lo)))
+(defrdnasem-hand buffer_load_format_x 32 "[RDNA2ISA] BUFFER_LOAD_FORMAT_X: formatted mubuf load (x)"
+  (rdna-d (rdna-mem-load :buffer :format 32 1 :none nil)))
+(defrdnasem-hand buffer_load_format_xy 64 "[RDNA2ISA] BUFFER_LOAD_FORMAT_XY: formatted mubuf load (xy)"
+  (rdna-d (rdna-mem-load :buffer :format 64 2 :none nil)))
+(defrdnasem-hand buffer_load_format_xyz 96 "[RDNA2ISA] BUFFER_LOAD_FORMAT_XYZ: formatted mubuf load (xyz)"
+  (rdna-d (rdna-mem-load :buffer :format 96 3 :none nil)))
+(defrdnasem-hand buffer_load_format_xyzw 128 "[RDNA2ISA] BUFFER_LOAD_FORMAT_XYZW: formatted mubuf load (xyzw)"
+  (rdna-d (rdna-mem-load :buffer :format 128 4 :none nil)))
+(defrdnasem-hand buffer_load_i16 32 "[RDNA2ISA] BUFFER_LOAD_I16: mubuf load i16"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :sext nil)))
+(defrdnasem-hand buffer_load_i8 32 "[RDNA2ISA] BUFFER_LOAD_I8: mubuf load i8"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :sext nil)))
+(defrdnasem-hand buffer_load_sbyte 32 "[RDNA2ISA] BUFFER_LOAD_SBYTE: mubuf load sbyte"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :sext nil)))
+(defrdnasem-hand buffer_load_sbyte_d16 32 "[RDNA2ISA] BUFFER_LOAD_SBYTE_D16: mubuf load sbyte_d16"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :sext :lo)))
+(defrdnasem-hand buffer_load_sbyte_d16_hi 32 "[RDNA2ISA] BUFFER_LOAD_SBYTE_D16_HI: mubuf load sbyte_d16_hi"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :sext :hi)))
+(defrdnasem-hand buffer_load_short_d16 32 "[RDNA2ISA] BUFFER_LOAD_SHORT_D16: mubuf load short_d16"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :none :lo)))
+(defrdnasem-hand buffer_load_short_d16_hi 32 "[RDNA2ISA] BUFFER_LOAD_SHORT_D16_HI: mubuf load short_d16_hi"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :none :hi)))
+(defrdnasem-hand buffer_load_sshort 32 "[RDNA2ISA] BUFFER_LOAD_SSHORT: mubuf load sshort"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :sext nil)))
+(defrdnasem-hand buffer_load_u16 32 "[RDNA2ISA] BUFFER_LOAD_U16: mubuf load u16"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :zext nil)))
+(defrdnasem-hand buffer_load_u8 32 "[RDNA2ISA] BUFFER_LOAD_U8: mubuf load u8"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :zext nil)))
+(defrdnasem-hand buffer_load_ubyte 32 "[RDNA2ISA] BUFFER_LOAD_UBYTE: mubuf load ubyte"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :zext nil)))
+(defrdnasem-hand buffer_load_ubyte_d16 32 "[RDNA2ISA] BUFFER_LOAD_UBYTE_D16: mubuf load ubyte_d16"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :zext :lo)))
+(defrdnasem-hand buffer_load_ubyte_d16_hi 32 "[RDNA2ISA] BUFFER_LOAD_UBYTE_D16_HI: mubuf load ubyte_d16_hi"
+  (rdna-d (rdna-mem-load :buffer :raw 8 1 :zext :hi)))
+(defrdnasem-hand buffer_load_ushort 32 "[RDNA2ISA] BUFFER_LOAD_USHORT: mubuf load ushort"
+  (rdna-d (rdna-mem-load :buffer :raw 16 1 :zext nil)))
+(defrdnasem-hand buffer_store_b128 128 "[RDNA2ISA] BUFFER_STORE_B128: mubuf store b128"
+  (rdna-mem-store :buffer :raw 128 4 nil))
+(defrdnasem-hand buffer_store_b16 16 "[RDNA2ISA] BUFFER_STORE_B16: mubuf store b16"
+  (rdna-mem-store :buffer :raw 16 1 nil))
+(defrdnasem-hand buffer_store_b32 32 "[RDNA2ISA] BUFFER_STORE_B32: mubuf store b32"
+  (rdna-mem-store :buffer :raw 32 1 nil))
+(defrdnasem-hand buffer_store_b64 64 "[RDNA2ISA] BUFFER_STORE_B64: mubuf store b64"
+  (rdna-mem-store :buffer :raw 64 2 nil))
+(defrdnasem-hand buffer_store_b8 8 "[RDNA2ISA] BUFFER_STORE_B8: mubuf store b8"
+  (rdna-mem-store :buffer :raw 8 1 nil))
+(defrdnasem-hand buffer_store_b96 96 "[RDNA2ISA] BUFFER_STORE_B96: mubuf store b96"
+  (rdna-mem-store :buffer :raw 96 3 nil))
+(defrdnasem-hand buffer_store_byte 8 "[RDNA2ISA] BUFFER_STORE_BYTE: mubuf store byte"
+  (rdna-mem-store :buffer :raw 8 1 nil))
+(defrdnasem-hand buffer_store_byte_d16_hi 8 "[RDNA2ISA] BUFFER_STORE_BYTE_D16_HI: mubuf store byte_d16_hi"
+  (rdna-mem-store :buffer :raw 8 1 :hi))
+(defrdnasem-hand buffer_store_d16_format_x 32 "[RDNA2ISA] BUFFER_STORE_D16_FORMAT_X: formatted mubuf store (x)"
+  (rdna-mem-store :buffer :format 32 1 :lo))
+(defrdnasem-hand buffer_store_d16_format_xy 32 "[RDNA2ISA] BUFFER_STORE_D16_FORMAT_XY: formatted mubuf store (xy)"
+  (rdna-mem-store :buffer :format 32 2 :lo))
+(defrdnasem-hand buffer_store_d16_format_xyz 48 "[RDNA2ISA] BUFFER_STORE_D16_FORMAT_XYZ: formatted mubuf store (xyz)"
+  (rdna-mem-store :buffer :format 48 3 :lo))
+(defrdnasem-hand buffer_store_d16_format_xyzw 64 "[RDNA2ISA] BUFFER_STORE_D16_FORMAT_XYZW: formatted mubuf store (xyzw)"
+  (rdna-mem-store :buffer :format 64 4 :lo))
+(defrdnasem-hand buffer_store_d16_hi_b16 16 "[RDNA2ISA] BUFFER_STORE_D16_HI_B16: mubuf store d16_hi_b16"
+  (rdna-mem-store :buffer :raw 16 1 :hi))
+(defrdnasem-hand buffer_store_d16_hi_b8 8 "[RDNA2ISA] BUFFER_STORE_D16_HI_B8: mubuf store d16_hi_b8"
+  (rdna-mem-store :buffer :raw 8 1 :hi))
+(defrdnasem-hand buffer_store_d16_hi_format_x 32 "[RDNA2ISA] BUFFER_STORE_D16_HI_FORMAT_X: formatted mubuf store (x)"
+  (rdna-mem-store :buffer :format 32 1 :hi))
+(defrdnasem-hand buffer_store_dword 32 "[RDNA2ISA] BUFFER_STORE_DWORD: mubuf store dword"
+  (rdna-mem-store :buffer :raw 32 1 nil))
+(defrdnasem-hand buffer_store_dwordx2 64 "[RDNA2ISA] BUFFER_STORE_DWORDX2: mubuf store dwordx2"
+  (rdna-mem-store :buffer :raw 64 2 nil))
+(defrdnasem-hand buffer_store_dwordx3 96 "[RDNA2ISA] BUFFER_STORE_DWORDX3: mubuf store dwordx3"
+  (rdna-mem-store :buffer :raw 96 3 nil))
+(defrdnasem-hand buffer_store_dwordx4 128 "[RDNA2ISA] BUFFER_STORE_DWORDX4: mubuf store dwordx4"
+  (rdna-mem-store :buffer :raw 128 4 nil))
+(defrdnasem-hand buffer_store_format_d16_hi_x 32 "[RDNA2ISA] BUFFER_STORE_FORMAT_D16_HI_X: formatted mubuf store (x)"
+  (rdna-mem-store :buffer :format 32 1 :hi))
+(defrdnasem-hand buffer_store_format_d16_x 32 "[RDNA2ISA] BUFFER_STORE_FORMAT_D16_X: formatted mubuf store (x)"
+  (rdna-mem-store :buffer :format 32 1 :lo))
+(defrdnasem-hand buffer_store_format_d16_xy 32 "[RDNA2ISA] BUFFER_STORE_FORMAT_D16_XY: formatted mubuf store (xy)"
+  (rdna-mem-store :buffer :format 32 2 :lo))
+(defrdnasem-hand buffer_store_format_d16_xyz 48 "[RDNA2ISA] BUFFER_STORE_FORMAT_D16_XYZ: formatted mubuf store (xyz)"
+  (rdna-mem-store :buffer :format 48 3 :lo))
+(defrdnasem-hand buffer_store_format_d16_xyzw 64 "[RDNA2ISA] BUFFER_STORE_FORMAT_D16_XYZW: formatted mubuf store (xyzw)"
+  (rdna-mem-store :buffer :format 64 4 :lo))
+(defrdnasem-hand buffer_store_format_x 32 "[RDNA2ISA] BUFFER_STORE_FORMAT_X: formatted mubuf store (x)"
+  (rdna-mem-store :buffer :format 32 1 nil))
+(defrdnasem-hand buffer_store_format_xy 64 "[RDNA2ISA] BUFFER_STORE_FORMAT_XY: formatted mubuf store (xy)"
+  (rdna-mem-store :buffer :format 64 2 nil))
+(defrdnasem-hand buffer_store_format_xyz 96 "[RDNA2ISA] BUFFER_STORE_FORMAT_XYZ: formatted mubuf store (xyz)"
+  (rdna-mem-store :buffer :format 96 3 nil))
+(defrdnasem-hand buffer_store_format_xyzw 128 "[RDNA2ISA] BUFFER_STORE_FORMAT_XYZW: formatted mubuf store (xyzw)"
+  (rdna-mem-store :buffer :format 128 4 nil))
+(defrdnasem-hand buffer_store_short 16 "[RDNA2ISA] BUFFER_STORE_SHORT: mubuf store short"
+  (rdna-mem-store :buffer :raw 16 1 nil))
+(defrdnasem-hand buffer_store_short_d16_hi 16 "[RDNA2ISA] BUFFER_STORE_SHORT_D16_HI: mubuf store short_d16_hi"
+  (rdna-mem-store :buffer :raw 16 1 :hi))
+
+;; ---- MTBUF typed format buffer loads and stores (24 opcodes) ----
+(defrdnasem-hand tbuffer_load_d16_format_x 32 "[RDNA2ISA] TBUFFER_LOAD_D16_FORMAT_X: formatted mtbuf load (x)"
+  (rdna-d (rdna-mem-load :tbuffer :format 32 1 :none :lo)))
+(defrdnasem-hand tbuffer_load_d16_format_xy 32 "[RDNA2ISA] TBUFFER_LOAD_D16_FORMAT_XY: formatted mtbuf load (xy)"
+  (rdna-d (rdna-mem-load :tbuffer :format 32 2 :none :lo)))
+(defrdnasem-hand tbuffer_load_d16_format_xyz 48 "[RDNA2ISA] TBUFFER_LOAD_D16_FORMAT_XYZ: formatted mtbuf load (xyz)"
+  (rdna-d (rdna-mem-load :tbuffer :format 48 3 :none :lo)))
+(defrdnasem-hand tbuffer_load_d16_format_xyzw 64 "[RDNA2ISA] TBUFFER_LOAD_D16_FORMAT_XYZW: formatted mtbuf load (xyzw)"
+  (rdna-d (rdna-mem-load :tbuffer :format 64 4 :none :lo)))
+(defrdnasem-hand tbuffer_load_format_d16_x 32 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_D16_X: formatted mtbuf load (x)"
+  (rdna-d (rdna-mem-load :tbuffer :format 32 1 :none :lo)))
+(defrdnasem-hand tbuffer_load_format_d16_xy 32 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_D16_XY: formatted mtbuf load (xy)"
+  (rdna-d (rdna-mem-load :tbuffer :format 32 2 :none :lo)))
+(defrdnasem-hand tbuffer_load_format_d16_xyz 48 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_D16_XYZ: formatted mtbuf load (xyz)"
+  (rdna-d (rdna-mem-load :tbuffer :format 48 3 :none :lo)))
+(defrdnasem-hand tbuffer_load_format_d16_xyzw 64 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_D16_XYZW: formatted mtbuf load (xyzw)"
+  (rdna-d (rdna-mem-load :tbuffer :format 64 4 :none :lo)))
+(defrdnasem-hand tbuffer_load_format_x 32 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_X: formatted mtbuf load (x)"
+  (rdna-d (rdna-mem-load :tbuffer :format 32 1 :none nil)))
+(defrdnasem-hand tbuffer_load_format_xy 64 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_XY: formatted mtbuf load (xy)"
+  (rdna-d (rdna-mem-load :tbuffer :format 64 2 :none nil)))
+(defrdnasem-hand tbuffer_load_format_xyz 96 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_XYZ: formatted mtbuf load (xyz)"
+  (rdna-d (rdna-mem-load :tbuffer :format 96 3 :none nil)))
+(defrdnasem-hand tbuffer_load_format_xyzw 128 "[RDNA2ISA] TBUFFER_LOAD_FORMAT_XYZW: formatted mtbuf load (xyzw)"
+  (rdna-d (rdna-mem-load :tbuffer :format 128 4 :none nil)))
+(defrdnasem-hand tbuffer_store_d16_format_x 32 "[RDNA2ISA] TBUFFER_STORE_D16_FORMAT_X: formatted mtbuf store (x)"
+  (rdna-mem-store :tbuffer :format 32 1 :lo))
+(defrdnasem-hand tbuffer_store_d16_format_xy 32 "[RDNA2ISA] TBUFFER_STORE_D16_FORMAT_XY: formatted mtbuf store (xy)"
+  (rdna-mem-store :tbuffer :format 32 2 :lo))
+(defrdnasem-hand tbuffer_store_d16_format_xyz 48 "[RDNA2ISA] TBUFFER_STORE_D16_FORMAT_XYZ: formatted mtbuf store (xyz)"
+  (rdna-mem-store :tbuffer :format 48 3 :lo))
+(defrdnasem-hand tbuffer_store_d16_format_xyzw 64 "[RDNA2ISA] TBUFFER_STORE_D16_FORMAT_XYZW: formatted mtbuf store (xyzw)"
+  (rdna-mem-store :tbuffer :format 64 4 :lo))
+(defrdnasem-hand tbuffer_store_format_d16_x 32 "[RDNA2ISA] TBUFFER_STORE_FORMAT_D16_X: formatted mtbuf store (x)"
+  (rdna-mem-store :tbuffer :format 32 1 :lo))
+(defrdnasem-hand tbuffer_store_format_d16_xy 32 "[RDNA2ISA] TBUFFER_STORE_FORMAT_D16_XY: formatted mtbuf store (xy)"
+  (rdna-mem-store :tbuffer :format 32 2 :lo))
+(defrdnasem-hand tbuffer_store_format_d16_xyz 48 "[RDNA2ISA] TBUFFER_STORE_FORMAT_D16_XYZ: formatted mtbuf store (xyz)"
+  (rdna-mem-store :tbuffer :format 48 3 :lo))
+(defrdnasem-hand tbuffer_store_format_d16_xyzw 64 "[RDNA2ISA] TBUFFER_STORE_FORMAT_D16_XYZW: formatted mtbuf store (xyzw)"
+  (rdna-mem-store :tbuffer :format 64 4 :lo))
+(defrdnasem-hand tbuffer_store_format_x 32 "[RDNA2ISA] TBUFFER_STORE_FORMAT_X: formatted mtbuf store (x)"
+  (rdna-mem-store :tbuffer :format 32 1 nil))
+(defrdnasem-hand tbuffer_store_format_xy 64 "[RDNA2ISA] TBUFFER_STORE_FORMAT_XY: formatted mtbuf store (xy)"
+  (rdna-mem-store :tbuffer :format 64 2 nil))
+(defrdnasem-hand tbuffer_store_format_xyz 96 "[RDNA2ISA] TBUFFER_STORE_FORMAT_XYZ: formatted mtbuf store (xyz)"
+  (rdna-mem-store :tbuffer :format 96 3 nil))
+(defrdnasem-hand tbuffer_store_format_xyzw 128 "[RDNA2ISA] TBUFFER_STORE_FORMAT_XYZW: formatted mtbuf store (xyzw)"
+  (rdna-mem-store :tbuffer :format 128 4 nil))
+
+;; ---- MIMG image loads, stores, atomics, sampling, gather and BVH ray intersection (130 opcodes) ----
+(defrdnasem-hand image_atomic_add 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_ADD: image atomic add"
+  (rdna-d (rdna-img-op :atomic :add)))
+(defrdnasem-hand image_atomic_and 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_AND: image atomic and"
+  (rdna-d (rdna-img-op :atomic :and)))
+(defrdnasem-hand image_atomic_cmpswap 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_CMPSWAP: image atomic cmpswap"
+  (rdna-d (rdna-img-op :atomic :cmpswap)))
+(defrdnasem-hand image_atomic_dec 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_DEC: image atomic dec"
+  (rdna-d (rdna-img-op :atomic :dec)))
+(defrdnasem-hand image_atomic_fcmpswap 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_FCMPSWAP: image atomic fcmpswap"
+  (rdna-d (rdna-img-op :atomic :fcmpswap)))
+(defrdnasem-hand image_atomic_fmax 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_FMAX: image atomic fmax"
+  (rdna-d (rdna-img-op :atomic :fmax)))
+(defrdnasem-hand image_atomic_fmin 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_FMIN: image atomic fmin"
+  (rdna-d (rdna-img-op :atomic :fmin)))
+(defrdnasem-hand image_atomic_inc 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_INC: image atomic inc"
+  (rdna-d (rdna-img-op :atomic :inc)))
+(defrdnasem-hand image_atomic_or 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_OR: image atomic or"
+  (rdna-d (rdna-img-op :atomic :or)))
+(defrdnasem-hand image_atomic_smax 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_SMAX: image atomic smax"
+  (rdna-d (rdna-img-op :atomic :smax)))
+(defrdnasem-hand image_atomic_smin 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_SMIN: image atomic smin"
+  (rdna-d (rdna-img-op :atomic :smin)))
+(defrdnasem-hand image_atomic_sub 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_SUB: image atomic sub"
+  (rdna-d (rdna-img-op :atomic :sub)))
+(defrdnasem-hand image_atomic_swap 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_SWAP: image atomic swap"
+  (rdna-d (rdna-img-op :atomic :swap)))
+(defrdnasem-hand image_atomic_umax 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_UMAX: image atomic umax"
+  (rdna-d (rdna-img-op :atomic :umax)))
+(defrdnasem-hand image_atomic_umin 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_UMIN: image atomic umin"
+  (rdna-d (rdna-img-op :atomic :umin)))
+(defrdnasem-hand image_atomic_xor 32 "[RDNA2ISA] 12.16 IMAGE_ATOMIC_XOR: image atomic xor"
+  (rdna-d (rdna-img-op :atomic :xor)))
+(defrdnasem-hand image_bvh64_intersect_ray 128 "[RDNA2ISA] 12.16 IMAGE_BVH64_INTERSECT_RAY: 64-bit ray-BVH box/triangle intersection"
+  (rdna-d (rdna-img-op :bvh-intersect :b64)))
+(defrdnasem-hand image_bvh_intersect_ray 128 "[RDNA2ISA] 12.16 IMAGE_BVH_INTERSECT_RAY: 32-bit ray-BVH box/triangle intersection"
+  (rdna-d (rdna-img-op :bvh-intersect :b32)))
+(defrdnasem-hand image_gather4 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4: image gather4 (base)"
+  (rdna-d (rdna-img-op :gather4 '(:none))))
+(defrdnasem-hand image_gather4_b 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_B: image gather4 (b)"
+  (rdna-d (rdna-img-op :gather4 '(:b))))
+(defrdnasem-hand image_gather4_b_cl 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_B_CL: image gather4 (b_cl)"
+  (rdna-d (rdna-img-op :gather4 '(:b :cl))))
+(defrdnasem-hand image_gather4_b_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_B_CL_O: image gather4 (b_cl_o)"
+  (rdna-d (rdna-img-op :gather4 '(:b :cl :o))))
+(defrdnasem-hand image_gather4_b_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_B_O: image gather4 (b_o)"
+  (rdna-d (rdna-img-op :gather4 '(:b :o))))
+(defrdnasem-hand image_gather4_c 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C: image gather4 (c)"
+  (rdna-d (rdna-img-op :gather4 '(:c))))
+(defrdnasem-hand image_gather4_c_b 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_B: image gather4 (c_b)"
+  (rdna-d (rdna-img-op :gather4 '(:c :b))))
+(defrdnasem-hand image_gather4_c_b_cl 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_B_CL: image gather4 (c_b_cl)"
+  (rdna-d (rdna-img-op :gather4 '(:c :b :cl))))
+(defrdnasem-hand image_gather4_c_b_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_B_CL_O: image gather4 (c_b_cl_o)"
+  (rdna-d (rdna-img-op :gather4 '(:c :b :cl :o))))
+(defrdnasem-hand image_gather4_c_b_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_B_O: image gather4 (c_b_o)"
+  (rdna-d (rdna-img-op :gather4 '(:c :b :o))))
+(defrdnasem-hand image_gather4_c_cl 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_CL: image gather4 (c_cl)"
+  (rdna-d (rdna-img-op :gather4 '(:c :cl))))
+(defrdnasem-hand image_gather4_c_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_CL_O: image gather4 (c_cl_o)"
+  (rdna-d (rdna-img-op :gather4 '(:c :cl :o))))
+(defrdnasem-hand image_gather4_c_l 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_L: image gather4 (c_l)"
+  (rdna-d (rdna-img-op :gather4 '(:c :l))))
+(defrdnasem-hand image_gather4_c_l_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_L_O: image gather4 (c_l_o)"
+  (rdna-d (rdna-img-op :gather4 '(:c :l :o))))
+(defrdnasem-hand image_gather4_c_lz 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_LZ: image gather4 (c_lz)"
+  (rdna-d (rdna-img-op :gather4 '(:c :lz))))
+(defrdnasem-hand image_gather4_c_lz_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_LZ_O: image gather4 (c_lz_o)"
+  (rdna-d (rdna-img-op :gather4 '(:c :lz :o))))
+(defrdnasem-hand image_gather4_c_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_C_O: image gather4 (c_o)"
+  (rdna-d (rdna-img-op :gather4 '(:c :o))))
+(defrdnasem-hand image_gather4_cl 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_CL: image gather4 (cl)"
+  (rdna-d (rdna-img-op :gather4 '(:cl))))
+(defrdnasem-hand image_gather4_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_CL_O: image gather4 (cl_o)"
+  (rdna-d (rdna-img-op :gather4 '(:cl :o))))
+(defrdnasem-hand image_gather4_l 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_L: image gather4 (l)"
+  (rdna-d (rdna-img-op :gather4 '(:l))))
+(defrdnasem-hand image_gather4_l_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_L_O: image gather4 (l_o)"
+  (rdna-d (rdna-img-op :gather4 '(:l :o))))
+(defrdnasem-hand image_gather4_lz 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_LZ: image gather4 (lz)"
+  (rdna-d (rdna-img-op :gather4 '(:lz))))
+(defrdnasem-hand image_gather4_lz_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_LZ_O: image gather4 (lz_o)"
+  (rdna-d (rdna-img-op :gather4 '(:lz :o))))
+(defrdnasem-hand image_gather4_o 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4_O: image gather4 (o)"
+  (rdna-d (rdna-img-op :gather4 '(:o))))
+(defrdnasem-hand image_gather4h 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4H: image gather4h (base)"
+  (rdna-d (rdna-img-op :gather4h '(:none))))
+(defrdnasem-hand image_gather4h_pck 128 "[RDNA2ISA] 12.16 IMAGE_GATHER4H_PCK: image gather4h (pck)"
+  (rdna-d (rdna-img-op :gather4h '(:pck))))
+(defrdnasem-hand image_gather8h_pck 128 "[RDNA2ISA] 12.16 IMAGE_GATHER8H_PCK: image gather8h (pck)"
+  (rdna-d (rdna-img-op :gather8h '(:pck))))
+(defrdnasem-hand image_get_lod 128 "[RDNA2ISA] 12.16 IMAGE_GET_LOD: image get-lod"
+  (rdna-d (rdna-img-op :get-lod :none)))
+(defrdnasem-hand image_get_resinfo 128 "[RDNA2ISA] 12.16 IMAGE_GET_RESINFO: image get-resinfo"
+  (rdna-d (rdna-img-op :get-resinfo :none)))
+(defrdnasem-hand image_load 128 "[RDNA2ISA] 12.16 IMAGE_LOAD: image load (base)"
+  (rdna-d (rdna-img-op :load '(:none))))
+(defrdnasem-hand image_load_by2 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_BY2: image load (by2)"
+  (rdna-d (rdna-img-op :load '(:by2))))
+(defrdnasem-hand image_load_by4 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_BY4: image load (by4)"
+  (rdna-d (rdna-img-op :load '(:by4))))
+(defrdnasem-hand image_load_mip 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_MIP: image load (mip)"
+  (rdna-d (rdna-img-op :load '(:mip))))
+(defrdnasem-hand image_load_mip_by2 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_MIP_BY2: image load (mip_by2)"
+  (rdna-d (rdna-img-op :load '(:mip :by2))))
+(defrdnasem-hand image_load_mip_by4 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_MIP_BY4: image load (mip_by4)"
+  (rdna-d (rdna-img-op :load '(:mip :by4))))
+(defrdnasem-hand image_load_mip_pck 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_MIP_PCK: image load (mip_pck)"
+  (rdna-d (rdna-img-op :load '(:mip :pck))))
+(defrdnasem-hand image_load_mip_pck2 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_MIP_PCK2: image load (mip_pck2)"
+  (rdna-d (rdna-img-op :load '(:mip :pck2))))
+(defrdnasem-hand image_load_mip_pck4 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_MIP_PCK4: image load (mip_pck4)"
+  (rdna-d (rdna-img-op :load '(:mip :pck4))))
+(defrdnasem-hand image_load_mip_pck_sgn 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_MIP_PCK_SGN: image load (mip_pck_sgn)"
+  (rdna-d (rdna-img-op :load '(:mip :pck :sgn))))
+(defrdnasem-hand image_load_pck 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_PCK: image load (pck)"
+  (rdna-d (rdna-img-op :load '(:pck))))
+(defrdnasem-hand image_load_pck2 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_PCK2: image load (pck2)"
+  (rdna-d (rdna-img-op :load '(:pck2))))
+(defrdnasem-hand image_load_pck4 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_PCK4: image load (pck4)"
+  (rdna-d (rdna-img-op :load '(:pck4))))
+(defrdnasem-hand image_load_pck_sgn 128 "[RDNA2ISA] 12.16 IMAGE_LOAD_PCK_SGN: image load (pck_sgn)"
+  (rdna-d (rdna-img-op :load '(:pck :sgn))))
+(defrdnasem-hand image_msaa_load 128 "[RDNA2ISA] 12.16 IMAGE_MSAA_LOAD: image msaa-load"
+  (rdna-d (rdna-img-op :msaa-load :none)))
+(defrdnasem-hand image_sample 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE: image sample (base)"
+  (rdna-d (rdna-img-op :sample '(:none))))
+(defrdnasem-hand image_sample_b 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_B: image sample (b)"
+  (rdna-d (rdna-img-op :sample '(:b))))
+(defrdnasem-hand image_sample_b_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_B_CL: image sample (b_cl)"
+  (rdna-d (rdna-img-op :sample '(:b :cl))))
+(defrdnasem-hand image_sample_b_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_B_CL_O: image sample (b_cl_o)"
+  (rdna-d (rdna-img-op :sample '(:b :cl :o))))
+(defrdnasem-hand image_sample_b_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_B_O: image sample (b_o)"
+  (rdna-d (rdna-img-op :sample '(:b :o))))
+(defrdnasem-hand image_sample_c 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C: image sample (c)"
+  (rdna-d (rdna-img-op :sample '(:c))))
+(defrdnasem-hand image_sample_c_b 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_B: image sample (c_b)"
+  (rdna-d (rdna-img-op :sample '(:c :b))))
+(defrdnasem-hand image_sample_c_b_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_B_CL: image sample (c_b_cl)"
+  (rdna-d (rdna-img-op :sample '(:c :b :cl))))
+(defrdnasem-hand image_sample_c_b_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_B_CL_O: image sample (c_b_cl_o)"
+  (rdna-d (rdna-img-op :sample '(:c :b :cl :o))))
+(defrdnasem-hand image_sample_c_b_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_B_O: image sample (c_b_o)"
+  (rdna-d (rdna-img-op :sample '(:c :b :o))))
+(defrdnasem-hand image_sample_c_cd 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD: image sample (c_cd)"
+  (rdna-d (rdna-img-op :sample '(:c :cd))))
+(defrdnasem-hand image_sample_c_cd_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD_CL: image sample (c_cd_cl)"
+  (rdna-d (rdna-img-op :sample '(:c :cd :cl))))
+(defrdnasem-hand image_sample_c_cd_cl_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD_CL_G16: image sample (c_cd_cl_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :cd :cl :g16))))
+(defrdnasem-hand image_sample_c_cd_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD_CL_O: image sample (c_cd_cl_o)"
+  (rdna-d (rdna-img-op :sample '(:c :cd :cl :o))))
+(defrdnasem-hand image_sample_c_cd_cl_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD_CL_O_G16: image sample (c_cd_cl_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :cd :cl :o :g16))))
+(defrdnasem-hand image_sample_c_cd_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD_G16: image sample (c_cd_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :cd :g16))))
+(defrdnasem-hand image_sample_c_cd_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD_O: image sample (c_cd_o)"
+  (rdna-d (rdna-img-op :sample '(:c :cd :o))))
+(defrdnasem-hand image_sample_c_cd_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CD_O_G16: image sample (c_cd_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :cd :o :g16))))
+(defrdnasem-hand image_sample_c_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CL: image sample (c_cl)"
+  (rdna-d (rdna-img-op :sample '(:c :cl))))
+(defrdnasem-hand image_sample_c_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_CL_O: image sample (c_cl_o)"
+  (rdna-d (rdna-img-op :sample '(:c :cl :o))))
+(defrdnasem-hand image_sample_c_d 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D: image sample (c_d)"
+  (rdna-d (rdna-img-op :sample '(:c :d))))
+(defrdnasem-hand image_sample_c_d_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D_CL: image sample (c_d_cl)"
+  (rdna-d (rdna-img-op :sample '(:c :d :cl))))
+(defrdnasem-hand image_sample_c_d_cl_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D_CL_G16: image sample (c_d_cl_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :d :cl :g16))))
+(defrdnasem-hand image_sample_c_d_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D_CL_O: image sample (c_d_cl_o)"
+  (rdna-d (rdna-img-op :sample '(:c :d :cl :o))))
+(defrdnasem-hand image_sample_c_d_cl_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D_CL_O_G16: image sample (c_d_cl_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :d :cl :o :g16))))
+(defrdnasem-hand image_sample_c_d_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D_G16: image sample (c_d_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :d :g16))))
+(defrdnasem-hand image_sample_c_d_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D_O: image sample (c_d_o)"
+  (rdna-d (rdna-img-op :sample '(:c :d :o))))
+(defrdnasem-hand image_sample_c_d_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_D_O_G16: image sample (c_d_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:c :d :o :g16))))
+(defrdnasem-hand image_sample_c_l 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_L: image sample (c_l)"
+  (rdna-d (rdna-img-op :sample '(:c :l))))
+(defrdnasem-hand image_sample_c_l_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_L_O: image sample (c_l_o)"
+  (rdna-d (rdna-img-op :sample '(:c :l :o))))
+(defrdnasem-hand image_sample_c_lz 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_LZ: image sample (c_lz)"
+  (rdna-d (rdna-img-op :sample '(:c :lz))))
+(defrdnasem-hand image_sample_c_lz_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_LZ_O: image sample (c_lz_o)"
+  (rdna-d (rdna-img-op :sample '(:c :lz :o))))
+(defrdnasem-hand image_sample_c_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_C_O: image sample (c_o)"
+  (rdna-d (rdna-img-op :sample '(:c :o))))
+(defrdnasem-hand image_sample_cd 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD: image sample (cd)"
+  (rdna-d (rdna-img-op :sample '(:cd))))
+(defrdnasem-hand image_sample_cd_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD_CL: image sample (cd_cl)"
+  (rdna-d (rdna-img-op :sample '(:cd :cl))))
+(defrdnasem-hand image_sample_cd_cl_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD_CL_G16: image sample (cd_cl_g16)"
+  (rdna-d (rdna-img-op :sample '(:cd :cl :g16))))
+(defrdnasem-hand image_sample_cd_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD_CL_O: image sample (cd_cl_o)"
+  (rdna-d (rdna-img-op :sample '(:cd :cl :o))))
+(defrdnasem-hand image_sample_cd_cl_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD_CL_O_G16: image sample (cd_cl_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:cd :cl :o :g16))))
+(defrdnasem-hand image_sample_cd_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD_G16: image sample (cd_g16)"
+  (rdna-d (rdna-img-op :sample '(:cd :g16))))
+(defrdnasem-hand image_sample_cd_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD_O: image sample (cd_o)"
+  (rdna-d (rdna-img-op :sample '(:cd :o))))
+(defrdnasem-hand image_sample_cd_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CD_O_G16: image sample (cd_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:cd :o :g16))))
+(defrdnasem-hand image_sample_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CL: image sample (cl)"
+  (rdna-d (rdna-img-op :sample '(:cl))))
+(defrdnasem-hand image_sample_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_CL_O: image sample (cl_o)"
+  (rdna-d (rdna-img-op :sample '(:cl :o))))
+(defrdnasem-hand image_sample_d 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D: image sample (d)"
+  (rdna-d (rdna-img-op :sample '(:d))))
+(defrdnasem-hand image_sample_d_cl 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D_CL: image sample (d_cl)"
+  (rdna-d (rdna-img-op :sample '(:d :cl))))
+(defrdnasem-hand image_sample_d_cl_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D_CL_G16: image sample (d_cl_g16)"
+  (rdna-d (rdna-img-op :sample '(:d :cl :g16))))
+(defrdnasem-hand image_sample_d_cl_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D_CL_O: image sample (d_cl_o)"
+  (rdna-d (rdna-img-op :sample '(:d :cl :o))))
+(defrdnasem-hand image_sample_d_cl_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D_CL_O_G16: image sample (d_cl_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:d :cl :o :g16))))
+(defrdnasem-hand image_sample_d_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D_G16: image sample (d_g16)"
+  (rdna-d (rdna-img-op :sample '(:d :g16))))
+(defrdnasem-hand image_sample_d_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D_O: image sample (d_o)"
+  (rdna-d (rdna-img-op :sample '(:d :o))))
+(defrdnasem-hand image_sample_d_o_g16 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_D_O_G16: image sample (d_o_g16)"
+  (rdna-d (rdna-img-op :sample '(:d :o :g16))))
+(defrdnasem-hand image_sample_l 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_L: image sample (l)"
+  (rdna-d (rdna-img-op :sample '(:l))))
+(defrdnasem-hand image_sample_l_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_L_O: image sample (l_o)"
+  (rdna-d (rdna-img-op :sample '(:l :o))))
+(defrdnasem-hand image_sample_lz 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_LZ: image sample (lz)"
+  (rdna-d (rdna-img-op :sample '(:lz))))
+(defrdnasem-hand image_sample_lz_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_LZ_O: image sample (lz_o)"
+  (rdna-d (rdna-img-op :sample '(:lz :o))))
+(defrdnasem-hand image_sample_o 128 "[RDNA2ISA] 12.16 IMAGE_SAMPLE_O: image sample (o)"
+  (rdna-d (rdna-img-op :sample '(:o))))
+(defrdnasem-hand image_store 128 "[RDNA2ISA] 12.16 IMAGE_STORE: image store (base)"
+  (rdna-img-op :store '(:none)))
+(defrdnasem-hand image_store_by2 128 "[RDNA2ISA] 12.16 IMAGE_STORE_BY2: image store (by2)"
+  (rdna-img-op :store '(:by2)))
+(defrdnasem-hand image_store_by4 128 "[RDNA2ISA] 12.16 IMAGE_STORE_BY4: image store (by4)"
+  (rdna-img-op :store '(:by4)))
+(defrdnasem-hand image_store_mip 128 "[RDNA2ISA] 12.16 IMAGE_STORE_MIP: image store (mip)"
+  (rdna-img-op :store '(:mip)))
+(defrdnasem-hand image_store_mip_by2 128 "[RDNA2ISA] 12.16 IMAGE_STORE_MIP_BY2: image store (mip_by2)"
+  (rdna-img-op :store '(:mip :by2)))
+(defrdnasem-hand image_store_mip_by4 128 "[RDNA2ISA] 12.16 IMAGE_STORE_MIP_BY4: image store (mip_by4)"
+  (rdna-img-op :store '(:mip :by4)))
+(defrdnasem-hand image_store_mip_pck 128 "[RDNA2ISA] 12.16 IMAGE_STORE_MIP_PCK: image store (mip_pck)"
+  (rdna-img-op :store '(:mip :pck)))
+(defrdnasem-hand image_store_mip_pck2 128 "[RDNA2ISA] 12.16 IMAGE_STORE_MIP_PCK2: image store (mip_pck2)"
+  (rdna-img-op :store '(:mip :pck2)))
+(defrdnasem-hand image_store_mip_pck4 128 "[RDNA2ISA] 12.16 IMAGE_STORE_MIP_PCK4: image store (mip_pck4)"
+  (rdna-img-op :store '(:mip :pck4)))
+(defrdnasem-hand image_store_pck 128 "[RDNA2ISA] 12.16 IMAGE_STORE_PCK: image store (pck)"
+  (rdna-img-op :store '(:pck)))
+(defrdnasem-hand image_store_pck2 128 "[RDNA2ISA] 12.16 IMAGE_STORE_PCK2: image store (pck2)"
+  (rdna-img-op :store '(:pck2)))
+(defrdnasem-hand image_store_pck4 128 "[RDNA2ISA] 12.16 IMAGE_STORE_PCK4: image store (pck4)"
+  (rdna-img-op :store '(:pck4)))
+
 ;;; ---- the integer VALU view (the ROCm host's tiles, src/isel/rdna.lisp; rdna_sem_gpu) -------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

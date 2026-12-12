@@ -103,5 +103,8 @@ v_cvt_flr_i32_f32 -> #xFFFFFFFE
 v_cvt_floor_i32_f32 -> #xFFFFFFFE
 v_cvt_rpi_i32_f32 -> #x2
 v_cvt_nearest_i32_f32 -> #x2
+flow/sys/hwreg checks passed
+mbcnt/qsad checks passed: mlo=15 mhi=6 qs=#x7C0053002A0001 mq16=#x5E003F00200001
+coverage: 1155/1155 opcodes in active table have semantics (1525 registered total)
 ALL EXTENDED RDNA SEMANTICS CHECKS PASSED
 [exit 0]

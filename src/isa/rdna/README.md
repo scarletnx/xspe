@@ -7,10 +7,10 @@ Architecture Reference Guide*, 30 November 2020 [RDNA2ISA], and *"RDNA
 1.0" Instruction Set Architecture Reference Guide*, 25 September 2020
 [RDNA1ISA], and its *Machine-Readable GPU ISA Specification* [AMDMRISA]
 (docs/refs.md; pinned in `cpmfile.json` as `amd-rdna2-isa`,
-`amd-rdna1-isa`, `amd-mr-isa`). So far: **encodings, the RDNA 1 and RDNA 2 opcode
-tables, a decoder, and RDNA 1's and RDNA 2's ALU semantics read from the guides'
-pseudo-code**. It is a guest of `-DXSPE_MACHINE=ps5`, whose binary loads
-it but runs no shader yet, and the ROCm host's ISA (`src/isel/rdna.lisp`:
+`amd-rdna1-isa`, `amd-mr-isa`). So far: **encodings, the RDNA 1-4 opcode
+tables, a decoder, an encoder, wave32/wave64 compute execution, and complete
+semantics across all 1527 opcodes (100%)**. It is a guest of `-DXSPE_MACHINE=ps5`,
+whose binary loads it, and the ROCm / raw amdgpu host's ISA (`src/isel/rdna.lisp`:
 its VALU opcodes are the tiles a guest's shader is covered with).
 
 | File | What |
@@ -197,10 +197,12 @@ function of the guide's) is listed in `gen/unread-rdna2.lisp` with why.
 (defrdnasem v_cmp_lt_i32 32 (rdna-d (b2i (< (sext 32 (rdna-s 0)) (sext 32 (rdna-s 1))))))
 ```
 
-The test `rdna_sem_ext` (`tests/isa/rdna/semext.lisp`) executes 105
-concrete vectors across the expanded 16/32/64-bit generated and
-hand-written semantics (carries, borrows, shifts, bitfields, f16/f32/f64,
-packed ops, dot products, cubemap, div fixup, VOPD and RDNA 3/4 renames).
+The test `rdna_sem_ext` (`tests/isa/rdna/semext.lisp`) executes concrete
+vectors across the generated and hand-written semantics (16/32/64-bit ALU,
+carries, borrows, shifts, bitfields, f16/f32/f64, packed ops, dot products,
+cubemap, div fixup, VOPD, RDNA 3/4 renames, control flow, hardware registers,
+`v_mbcnt`, QSAD/MQSAD, SMEM, DS, GLOBAL/FLAT/SCRATCH/MUBUF/MTBUF, MIMG,
+interpolation, and WMMA) and checks 100% opcode coverage (1527/1527).
 The test `rdna_sem_gpu` (`tests/isa/rdna/semgpu.lisp`) runs every 32-bit
 integer VALU opcode the semantics hold (64) on the device through ROCm
 (`tests/isel/rocmgpu.cmake`, `-DXSPE_ROCM_DIR`) and compares each result
