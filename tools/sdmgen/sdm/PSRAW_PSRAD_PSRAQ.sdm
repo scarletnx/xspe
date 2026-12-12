@@ -1,11 +1,12 @@
 # PSRAW/PSRAD/PSRAQ—Shift Packed Data Right Arithmetic -- override
-# Erratum L-5: signed lanes. The EVEX sections call ARITHMETIC_RIGHT_SHIFT_*_128b / ARITHMETIC_RIGHT_SHIFT_QWORDS
-# and use undeclared SignBit. Expanded cleanly with FOR loops and unsigned count saturation (immune to @signed).
-@signed
+# Erratum L-5: the EVEX sections call ARITHMETIC_RIGHT_SHIFT_*_128b / ARITHMETIC_RIGHT_SHIFT_QWORDS
+# and use undeclared SignBit. Expand all sections using SignExtend(lane >> COUNT) (signed lane,
+# unsigned count without @signed) and canonical SDM count clamping (COUNT > 15/31/63 -> 16/32/64).
 @operation
 VPSRAW (EVEX versions, xmm/m128)
 (KL, VL) = (8, 128), (16, 256), (32, 512)
-IF SRC2[63:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(SRC2[3:0]); FI;
+COUNT := SRC2[63:0];
+IF (COUNT > 15) THEN COUNT := 16; FI;
 FOR j := 0 TO KL-1
     i := j * 16;
     IF k1[j] OR *no writemask*
@@ -17,7 +18,8 @@ DEST[MAXVL-1:VL] := 0;
 
 VPSRAW (EVEX Versions, imm8)
 (KL, VL) = (8, 128), (16, 256), (32, 512)
-IF imm8[7:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(imm8[3:0]); FI;
+COUNT := imm8;
+IF (COUNT > 15) THEN COUNT := 16; FI;
 FOR j := 0 TO KL-1
     i := j * 16;
     IF k1[j] OR *no writemask*
@@ -28,54 +30,55 @@ ENDFOR;
 DEST[MAXVL-1:VL] := 0;
 
 VPSRAW (ymm, ymm, xmm/m128) - VEX
-IF SRC2[63:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(SRC2[3:0]); FI;
-FOR j := 0 TO 15
-    i := j * 16;
-    DEST[i+15:i] := SignExtend(SRC1[i+15:i] >> COUNT);
-ENDFOR;
+COUNT := SRC2[63:0];
+IF (COUNT > 15) THEN COUNT := 16; FI;
+DEST[15:0] := SignExtend(SRC1[15:0] >> COUNT);
+(* Repeat shift operation for 2nd through 15th words *)
+DEST[255:240] := SignExtend(SRC1[255:240] >> COUNT);
 DEST[MAXVL-1:256] := 0;
 
 VPSRAW (ymm, imm8) - VEX
-IF imm8[7:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(imm8[3:0]); FI;
-FOR j := 0 TO 15
-    i := j * 16;
-    DEST[i+15:i] := SignExtend(SRC1[i+15:i] >> COUNT);
-ENDFOR;
+COUNT := imm8;
+IF (COUNT > 15) THEN COUNT := 16; FI;
+DEST[15:0] := SignExtend(SRC1[15:0] >> COUNT);
+(* Repeat shift operation for 2nd through 15th words *)
+DEST[255:240] := SignExtend(SRC1[255:240] >> COUNT);
 DEST[MAXVL-1:256] := 0;
 
 VPSRAW (xmm, xmm, xmm/m128) - VEX
-IF SRC2[63:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(SRC2[3:0]); FI;
-FOR j := 0 TO 7
-    i := j * 16;
-    DEST[i+15:i] := SignExtend(SRC1[i+15:i] >> COUNT);
-ENDFOR;
+COUNT := SRC2[63:0];
+IF (COUNT > 15) THEN COUNT := 16; FI;
+DEST[15:0] := SignExtend(SRC1[15:0] >> COUNT);
+(* Repeat shift operation for 2nd through 7th words *)
+DEST[127:112] := SignExtend(SRC1[127:112] >> COUNT);
 DEST[MAXVL-1:128] := 0;
 
 VPSRAW (xmm, imm8) - VEX
-IF imm8[7:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(imm8[3:0]); FI;
-FOR j := 0 TO 7
-    i := j * 16;
-    DEST[i+15:i] := SignExtend(SRC1[i+15:i] >> COUNT);
-ENDFOR;
+COUNT := imm8;
+IF (COUNT > 15) THEN COUNT := 16; FI;
+DEST[15:0] := SignExtend(SRC1[15:0] >> COUNT);
+(* Repeat shift operation for 2nd through 7th words *)
+DEST[127:112] := SignExtend(SRC1[127:112] >> COUNT);
 DEST[MAXVL-1:128] := 0;
 
 PSRAW (xmm, xmm, xmm/m128)
-IF SRC[63:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(SRC[3:0]); FI;
-FOR j := 0 TO 7
-    i := j * 16;
-    DEST[i+15:i] := SignExtend(DEST[i+15:i] >> COUNT);
-ENDFOR;
+COUNT := SRC[63:0];
+IF (COUNT > 15) THEN COUNT := 16; FI;
+DEST[15:0] := SignExtend(DEST[15:0] >> COUNT);
+(* Repeat shift operation for 2nd through 7th words *)
+DEST[127:112] := SignExtend(DEST[127:112] >> COUNT);
 
 PSRAW (xmm, imm8)
-IF imm8[7:4] != 0 THEN COUNT := 15; ELSE COUNT := ZeroExtend(imm8[3:0]); FI;
-FOR j := 0 TO 7
-    i := j * 16;
-    DEST[i+15:i] := SignExtend(DEST[i+15:i] >> COUNT);
-ENDFOR;
+COUNT := imm8;
+IF (COUNT > 15) THEN COUNT := 16; FI;
+DEST[15:0] := SignExtend(DEST[15:0] >> COUNT);
+(* Repeat shift operation for 2nd through 7th words *)
+DEST[127:112] := SignExtend(DEST[127:112] >> COUNT);
 
 VPSRAD (EVEX Versions, imm8)
 (KL, VL) = (4, 128), (8, 256), (16, 512)
-IF imm8[7:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(imm8[4:0]); FI;
+COUNT := imm8;
+IF (COUNT > 31) THEN COUNT := 32; FI;
 FOR j := 0 TO KL-1
     i := j * 32;
     IF k1[j] OR *no writemask*
@@ -87,7 +90,8 @@ DEST[MAXVL-1:VL] := 0;
 
 VPSRAD (EVEX Versions, xmm/m128)
 (KL, VL) = (4, 128), (8, 256), (16, 512)
-IF SRC2[63:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(SRC2[4:0]); FI;
+COUNT := SRC2[63:0];
+IF (COUNT > 31) THEN COUNT := 32; FI;
 FOR j := 0 TO KL-1
     i := j * 32;
     IF k1[j] OR *no writemask*
@@ -98,54 +102,55 @@ ENDFOR;
 DEST[MAXVL-1:VL] := 0;
 
 VPSRAD (ymm, ymm, xmm/m128) - VEX
-IF SRC2[63:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(SRC2[4:0]); FI;
-FOR j := 0 TO 7
-    i := j * 32;
-    DEST[i+31:i] := SignExtend(SRC1[i+31:i] >> COUNT);
-ENDFOR;
+COUNT := SRC2[63:0];
+IF (COUNT > 31) THEN COUNT := 32; FI;
+DEST[31:0] := SignExtend(SRC1[31:0] >> COUNT);
+(* Repeat shift operation for 2nd through 7th dwords *)
+DEST[255:224] := SignExtend(SRC1[255:224] >> COUNT);
 DEST[MAXVL-1:256] := 0;
 
 VPSRAD (ymm, imm8) - VEX
-IF imm8[7:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(imm8[4:0]); FI;
-FOR j := 0 TO 7
-    i := j * 32;
-    DEST[i+31:i] := SignExtend(SRC1[i+31:i] >> COUNT);
-ENDFOR;
+COUNT := imm8;
+IF (COUNT > 31) THEN COUNT := 32; FI;
+DEST[31:0] := SignExtend(SRC1[31:0] >> COUNT);
+(* Repeat shift operation for 2nd through 7th dwords *)
+DEST[255:224] := SignExtend(SRC1[255:224] >> COUNT);
 DEST[MAXVL-1:256] := 0;
 
 VPSRAD (xmm, xmm, xmm/m128) - VEX
-IF SRC2[63:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(SRC2[4:0]); FI;
-FOR j := 0 TO 3
-    i := j * 32;
-    DEST[i+31:i] := SignExtend(SRC1[i+31:i] >> COUNT);
-ENDFOR;
+COUNT := SRC2[63:0];
+IF (COUNT > 31) THEN COUNT := 32; FI;
+DEST[31:0] := SignExtend(SRC1[31:0] >> COUNT);
+(* Repeat shift operation for 2nd through 3rd dwords *)
+DEST[127:96] := SignExtend(SRC1[127:96] >> COUNT);
 DEST[MAXVL-1:128] := 0;
 
 VPSRAD (xmm, imm8) - VEX
-IF imm8[7:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(imm8[4:0]); FI;
-FOR j := 0 TO 3
-    i := j * 32;
-    DEST[i+31:i] := SignExtend(SRC1[i+31:i] >> COUNT);
-ENDFOR;
+COUNT := imm8;
+IF (COUNT > 31) THEN COUNT := 32; FI;
+DEST[31:0] := SignExtend(SRC1[31:0] >> COUNT);
+(* Repeat shift operation for 2nd through 3rd dwords *)
+DEST[127:96] := SignExtend(SRC1[127:96] >> COUNT);
 DEST[MAXVL-1:128] := 0;
 
 PSRAD (xmm, xmm, xmm/m128)
-IF SRC[63:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(SRC[4:0]); FI;
-FOR j := 0 TO 3
-    i := j * 32;
-    DEST[i+31:i] := SignExtend(DEST[i+31:i] >> COUNT);
-ENDFOR;
+COUNT := SRC[63:0];
+IF (COUNT > 31) THEN COUNT := 32; FI;
+DEST[31:0] := SignExtend(DEST[31:0] >> COUNT);
+(* Repeat shift operation for 2nd through 3rd dwords *)
+DEST[127:96] := SignExtend(DEST[127:96] >> COUNT);
 
 PSRAD (xmm, imm8)
-IF imm8[7:5] != 0 THEN COUNT := 31; ELSE COUNT := ZeroExtend(imm8[4:0]); FI;
-FOR j := 0 TO 3
-    i := j * 32;
-    DEST[i+31:i] := SignExtend(DEST[i+31:i] >> COUNT);
-ENDFOR;
+COUNT := imm8;
+IF (COUNT > 31) THEN COUNT := 32; FI;
+DEST[31:0] := SignExtend(DEST[31:0] >> COUNT);
+(* Repeat shift operation for 2nd through 3rd dwords *)
+DEST[127:96] := SignExtend(DEST[127:96] >> COUNT);
 
 VPSRAQ (EVEX Versions, imm8)
 (KL, VL) = (2, 128), (4, 256), (8, 512)
-IF imm8[7:6] != 0 THEN COUNT := 63; ELSE COUNT := ZeroExtend(imm8[5:0]); FI;
+COUNT := imm8;
+IF (COUNT > 63) THEN COUNT := 64; FI;
 FOR j := 0 TO KL-1
     i := j * 64;
     IF k1[j] OR *no writemask*
@@ -157,7 +162,8 @@ DEST[MAXVL-1:VL] := 0;
 
 VPSRAQ (EVEX Versions, xmm/m128)
 (KL, VL) = (2, 128), (4, 256), (8, 512)
-IF SRC2[63:6] != 0 THEN COUNT := 63; ELSE COUNT := ZeroExtend(SRC2[5:0]); FI;
+COUNT := SRC2[63:0];
+IF (COUNT > 63) THEN COUNT := 64; FI;
 FOR j := 0 TO KL-1
     i := j * 64;
     IF k1[j] OR *no writemask*
