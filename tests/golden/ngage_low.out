@@ -1,0 +1,6 @@
+ngage: stop 2 exit 0 frames 1 swi 12
+size 176x208 hash 36AAE69B74D4F213
+uid 101F8C19 dim 176x208 chunk 00400000 audio 2048 sentinel 600D600D
+pixels FF0000 00FF00 FFFFFF 0000FF
+unmapped 0
+[exit 0]
