@@ -56,9 +56,10 @@
 (defun vi-half-lines-even () (+ (* 3 (vi-equ)) (vi-prb #x10) (* 2 (vi-acv)) (vi-psb #x10)))
 
 (defun vi-ticks-per-half-line ()
-  "core cycles a half-line: HLW samples of 2 * 486 MHz / the VI's clock ([DOLPHIN] GetTicksPerHalfLine);
+  "core cycles a half-line: HLW samples of 2 * +cpu-hz+ / the VI's clock ([DOLPHIN] GetTicksPerHalfLine);
    a timing with no half-line (HLW 0) takes the IPL's 429, said once"
-  (let ((sample (if (= (logand (vi-reg #x6C) 1) 1) 18 36)) (hlw (vi-hlw)))
+  (let ((sample (floor (* 2 +cpu-hz+) (if (= (logand (vi-reg #x6C) 1) 1) 54000000 27000000)))
+        (hlw (vi-hlw)))
     (declare (type u32 sample hlw))
     (when (= hlw 0)
       (when (= (logand *vi-said* 1) 0)

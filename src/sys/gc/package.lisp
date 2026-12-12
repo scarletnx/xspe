@@ -4,6 +4,8 @@
 (defpackage :sys.gc
   (:use :cl :core :lib :isa.ppc)
   (:export
+    ;; model (model.lisp)
+    #:+gc-wii+
     ;; the machine and its clock (sched.lisp, loop.lisp)
     #:*cpu* #:*now* #:*insns* #:*frames* #:*cpi* #:*gc-stop* #:*frame-limit* #:*insn-limit* #:+cpu-hz+
     #:gc-reset #:gc-run #:run-events
@@ -11,9 +13,9 @@
     #:cpu-block #:cpu-block-say #:cpu-block-fits #:cpu-block-clock #:cpu-loop-acts-p #:cpu-exception
     #:code-block-p #:code-read #:code-dirty-next #:+code-none+ #:+code-all+ #:*code-stored*
     ;; interrupts (pi.lisp)
-    #:pi-set #:*pi-cause* #:*pi-mask*
+    #:pi-set #:*pi-cause* #:*pi-mask* #:+int-acr+
     ;; memory (bus.lisp)
-    #:+mem1-size+ #:gc-read32 #:gc-write32 #:gc-read16 #:gc-write16 #:*gc-unmapped*
+    #:+mem1-size+ #:+mem2-base+ #:+mem2-size+ #:gc-read32 #:gc-write32 #:gc-read16 #:gc-write16 #:*gc-unmapped*
     ;; the boot (dol.lisp)
     #:dol-load #:dol-boot #:*dol-entry*
     ;; the picture (present.lisp)

@@ -32,6 +32,7 @@
 (defconstant +int-pe-token+ #x200)
 (defconstant +int-pe-finish+ #x400)
 (defconstant +int-cp+ #x800)
+(defconstant +int-acr+ #x4000)          ; Hollywood ACR/IPC interrupt line (src/sys/wii)
 (defconstant +rsw-up+ #x10000)        ; the reset switch's state: not pressed
 
 (declaim (type u32 *pi-cause* *pi-mask* *pi-fifo-base* *pi-fifo-end* *pi-fifo-wptr* *pi-reset-code*

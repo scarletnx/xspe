@@ -42,15 +42,24 @@
   (declare (type u32 a))
   (logand a #x3FFFFFFF))
 
+(defun dol-ram-ok (pa size)
+  "does SIZE bytes at physical PA fit in MEM1, or in MEM2 on Wii?"
+  (declare (type u32 pa size))
+  (or (= size 0)
+      (<= (+ pa size) +mem1-size+)
+      (and (= +gc-wii+ 1) (>= pa +mem2-base+) (<= (+ pa size) (+ +mem2-base+ +mem2-size+)))))
+
 (defun dol-section-ok (off addr size file-size)
   (declare (type u32 off addr size file-size))
   (or (= size 0)
-      (and (<= (+ off size) file-size) (<= (+ (dol-phys addr) size) +mem1-size+))))
+      (and (<= (+ off size) file-size) (dol-ram-ok (dol-phys addr) size))))
 
 (defun dol-load (path-arg)
-  "the DOL named by command-line argument PATH-ARG into MEM1 -> 0, or an error (said)"
+  "the DOL named by command-line argument PATH-ARG into RAM -> 0, or an error (said)"
   (declare (type u32 path-arg))
-  (arg-file-load (size path-arg (setq *dol-ea* (stage-alloc size)) #x100 +mem1-size+) "dol" "the DOL"
+  (arg-file-load (size path-arg (setq *dol-ea* (stage-alloc size)) #x100
+                       (if (= +gc-wii+ 1) (+ +mem1-size+ +mem2-size+) +mem1-size+))
+      "dol" "the DOL"
     (dol-parse size)))
 
 ;; the header's word at O of the DOL at D
@@ -73,14 +82,19 @@
                 (setq bad 1)))))
       (let ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)))
         (declare (type u32 bss bss-size))
-        (if (> (+ (dol-phys bss) bss-size) +mem1-size+)
-            (progn (say 0 "dol: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside MEM1")
+        (if (not (dol-ram-ok (dol-phys bss) bss-size))
+            (progn (say 0 "dol: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
                    (setq bad 1))
             (dotimes (k bss-size) (mem-write 8 (+ (dol-phys bss) k) 0))))
       (setq *dol-entry* (dol-word #xE0)))
     (if (= bad 1)
         fmt-e-format
         (progn (say 1 "dol: " (udec size) " bytes, entry " (hex *dol-entry* 8)) 0))))
+
+(declaim (notinline dol-boot-more))
+(defun dol-boot-more ()
+  "extra CPU and low-memory setup after DOL-BOOT (src/sys/wii/hollywood.lisp defines it again)"
+  nil)
 
 (defun dol-boot ()
   "the CPU and low memory as the IPL leaves them, pc at the entry"
@@ -103,4 +117,5 @@
     (mem-write 32 #x300 #x4C000064)                      ; rfi
     (mem-write 32 #x800 #x4C000064)
     (mem-write 32 #xC00 #x4C000064))
+  (dol-boot-more)
   nil)

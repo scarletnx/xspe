@@ -1,0 +1,12 @@
+clock: cpu 729000000, vi54 11583, vi27 23166
+mem2: phys CAFEBABE 12345678, bat4 10001000, bat5 10001000, ibat4 10001000
+mem2-via-bus: cached CAFEBABE, uncached 12345678
+hw: ver 00000021 mirror 00000021 ahbprot FFFFFFFF timer 42
+mirror-ai: 0C 00005A5A 0D 00005A5A
+ipc-open: fd 0 armmsg 10002100 ctrl 16 irqflag 40000000 pi 00014000
+ipc-ack: ctrl 10 irqflag 00000000 pi 00010000
+ipc-es-devid: res 0 devid 04000001
+ipc-close: res 0
+wii: IOS_OPEN for an unimplemented device at 10002000 returns IPC_ENOENT (-6)
+ipc-missing: res FFFFFFFA requests 4 unknown 0 unmapped 0
+[exit 0]

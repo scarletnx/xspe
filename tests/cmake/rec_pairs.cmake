@@ -32,6 +32,8 @@ set(want_ounce_x86 a64x86)
 set(want_ounce_i386 "")
 set(want_gc_x86 ppcx86)
 set(want_gc_i386 ppci386)
+set(want_wii_x86 ppcx86)
+set(want_wii_i386 ppci386)
 set(want_md_x86 m68kx86)
 set(want_md_i386 "")
 # the C bitcode's (tools/xcc's programs): x86-64 only

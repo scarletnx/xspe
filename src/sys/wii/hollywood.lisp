@@ -1,0 +1,317 @@
+;;;; hollywood.lisp - Hollywood registers, Broadway boot setup, IPC and minimal IOS HLE for the Wii.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Loaded after src/sys/gc (XSPE_MACHINE_BASE), defining again the hooks
+;;;; left in bus.lisp and dol.lisp (HW-RESET, HW-READ32, HW-WRITE32,
+;;;; DOL-BOOT-MORE).
+;;;;
+;;;; From [DOLPHIN] Source/Core/Core/HW/WII_IPC.cpp, HW/Memmap.cpp,
+;;;; Boot/Boot_BS2Emu.cpp and IOS/IOS.cpp:
+;;;;
+;;;;   - MEM2: 64 MiB GDDR3 at physical 10000000h-13FFFFFFh, mapped by
+;;;;     Broadway's secondary BATs (HID4[SBE] = 1, IBAT4/DBAT4 90000000h ->
+;;;;     10000000h cached, DBAT5 D0000000h -> 10000000h uncached/guarded).
+;;;;   - Hollywood registers at physical 0D000000h (mirrored at 0D800000h):
+;;;;       000  HW_IPC_PPCMSG   Broadway -> Starlet IPC command physical address
+;;;;       004  HW_IPC_PPCCTRL  X1 (0), Y2 (1, W1C), Y1 (2, W1C), X2 (3),
+;;;;                            IY1 (4), IY2 (5)
+;;;;       008  HW_IPC_ARMMSG   Starlet -> Broadway IPC reply physical address
+;;;;       00C  HW_IPC_ARMCTRL  Starlet-side control (read-only mirror)
+;;;;       010  HW_TIMER        free-running counter at 243 MHz / 128 (~1.898 MHz)
+;;;;       014  HW_ALARM        alarm compare register (kept as written)
+;;;;       030  HW_PPCIRQFLAG   Hollywood IRQ flags to Broadway (W1C; bit 30 IPC)
+;;;;       034  HW_PPCIRQMASK   Hollywood IRQ mask; raises PI +INT-ACR+ (bit 14)
+;;;;       038  HW_ARMIRQFLAG, 03C HW_ARMIRQMASK (kept as written)
+;;;;       060  HW_AHBPROT      AHB access protection (default FFFFFFFFh)
+;;;;       0C0-0FC  GPIO registers (kept as written)
+;;;;       194  HW_RESETS       system resets (default FFFFFFFFh)
+;;;;       214  HW_VERSION      Hollywood revision (00000021h)
+;;;;   - Minimal synchronous IOS HLE over IPC (commands 1..7: Open, Close, Read,
+;;;;     Write, Seek, Ioctl, Ioctlv) serving /dev/es, /dev/stm/immediate,
+;;;;     /dev/stm/eventhook, /dev/fs, /dev/di, /dev/sha and /dev/aes. Unknown
+;;;;     paths return IPC_ENOENT (-6); unsupported ioctls return IPC_EINVAL
+;;;;     (-1017) and are logged once.
+
+(in-package :sys.gc)
+
+(defconstant +hw-irq-ipc+ #x40000000)   ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
+(defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
+(defconstant +ios-max-fds+ 32)
+
+;; IOS device kinds held in *IOS-FD-KIND* (0 = closed)
+(defconstant +ios-dev-none+ 0)
+(defconstant +ios-dev-es+ 1)
+(defconstant +ios-dev-stm+ 2)
+(defconstant +ios-dev-fs+ 3)
+(defconstant +ios-dev-di+ 4)
+(defconstant +ios-dev-sha+ 5)
+(defconstant +ios-dev-aes+ 6)
+
+;; IOS status codes (signed 32-bit values in u32)
+(defconstant +ipc-enoent+ #xFFFFFFFA)   ; -6
+(defconstant +ipc-einval+ #xFFFFFC07)   ; -1017
+(defconstant +fs-enoent+ #xFFFFFF96)    ; -106
+
+(declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
+               *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
+               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-resets*
+               *ipc-requests* *ios-said*)
+         (type (simple-array u32 (16)) *hw-gpio*)
+         (type (simple-array u8 (32)) *ios-fd-kind*))
+
+(defparameter *ipc-ppcmsg* 0)
+(defparameter *ipc-ppcctrl* 0)
+(defparameter *ipc-armmsg* 0)
+(defparameter *ipc-armctrl* 0)
+(defparameter *hw-alarm* 0)
+(defparameter *hw-ppc-irq-flag* 0)
+(defparameter *hw-ppc-irq-mask* 0)
+(defparameter *hw-arm-irq-flag* 0)
+(defparameter *hw-arm-irq-mask* 0)
+(defparameter *hw-ahbprot* #xFFFFFFFF)
+(defparameter *hw-resets* #xFFFFFFFF)
+(defparameter *ipc-requests* 0)
+(defparameter *ios-said* 0)
+(defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *ios-fd-kind* (make-array 32 :element-type 'u8 :initial-element 0))
+
+(defun hw-update-irqs ()
+  "drive PI +INT-ACR+ from HW_PPCIRQFLAG & HW_PPCIRQMASK"
+  (pi-set +int-acr+ (if (/= (logand *hw-ppc-irq-flag* *hw-ppc-irq-mask*) 0) 1 0))
+  nil)
+
+(defun hw-reset ()
+  "power-on state of Hollywood registers and IOS file descriptors"
+  (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
+        *hw-alarm* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
+        *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
+        *hw-ahbprot* #xFFFFFFFF *hw-resets* #xFFFFFFFF
+        *ipc-requests* 0 *ios-said* 0)
+  (dotimes (i 16) (setf (aref *hw-gpio* i) 0))
+  (dotimes (i +ios-max-fds+) (setf (aref *ios-fd-kind* i) +ios-dev-none+))
+  (hw-update-irqs)
+  nil)
+
+;;; ---- minimal synchronous IOS HLE over IPC ----------------------------------------------------
+
+;; compare a NUL-terminated ASCII path in physical RAM at PA with literal S (no runtime allocation)
+(defmacro ios-path-eq (pa s)
+  (let ((a (gensym "PA")))
+    `(let ((,a ,pa))
+       (declare (type u32 ,a))
+       (and ,@(loop for i from 0 below (length s)
+                    collect `(= (gc-read8 (+ ,a ,i)) ,(char-code (char s i))))
+            (= (gc-read8 (+ ,a ,(length s))) 0)))))
+
+(defun ios-classify-path (pa)
+  "IOS device kind for the NUL-terminated path at physical PA, or +IOS-DEV-NONE+"
+  (declare (type u32 pa))
+  (cond ((ios-path-eq pa "/dev/es") +ios-dev-es+)
+        ((ios-path-eq pa "/dev/stm/immediate") +ios-dev-stm+)
+        ((ios-path-eq pa "/dev/stm/eventhook") +ios-dev-stm+)
+        ((ios-path-eq pa "/dev/fs") +ios-dev-fs+)
+        ((ios-path-eq pa "/dev/di") +ios-dev-di+)
+        ((ios-path-eq pa "/dev/sha") +ios-dev-sha+)
+        ((ios-path-eq pa "/dev/aes") +ios-dev-aes+)
+        (t +ios-dev-none+)))
+
+(defun ios-open (path-pa)
+  "allocate an IOS file descriptor for PATH-PA -> fd (>= 0) or +IPC-ENOENT+"
+  (declare (type u32 path-pa))
+  (let ((kind (ios-classify-path path-pa)))
+    (declare (type u8 kind))
+    (if (= kind +ios-dev-none+)
+        (progn
+          (when (= (logand *ios-said* 1) 0)
+            (setq *ios-said* (logior *ios-said* 1))
+            (say 1 "wii: IOS_OPEN for an unimplemented device at " (hex path-pa 8) " returns IPC_ENOENT (-6)"))
+          +ipc-enoent+)
+        (let ((found #xFFFFFFFF))
+          (declare (type u32 found))
+          (dotimes (i +ios-max-fds+)
+            (when (and (= found #xFFFFFFFF) (= (aref *ios-fd-kind* i) +ios-dev-none+))
+              (setf (aref *ios-fd-kind* i) kind)
+              (setq found i)))
+          (if (= found #xFFFFFFFF) +ipc-enoent+ found)))))
+
+(defun ios-close (fd)
+  (declare (type u32 fd))
+  (if (and (< fd +ios-max-fds+) (/= (aref *ios-fd-kind* fd) +ios-dev-none+))
+      (progn (setf (aref *ios-fd-kind* fd) +ios-dev-none+) 0)
+      +ipc-einval+))
+
+(defun ios-handle-ioctl (kind ioctl out-pa out-len)
+  "minimal IOS_IOCTL handler for device KIND"
+  (declare (type u8 kind) (type u32 ioctl out-pa out-len))
+  (case kind
+    (2                                  ; /dev/stm/*
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
+    (3                                  ; /dev/fs
+     +fs-enoent+)
+    (4                                  ; /dev/di (returns 1 on success)
+     (cond ((= ioctl #x12)              ; DVDLowGetCoverRegister
+            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+            1)
+           ((= ioctl #x88)              ; DVDLowGetStatusRegister
+            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+            1)
+           ((= ioctl #xE0)              ; DVDLowGetVersion
+            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa #x20080714))
+            1)
+           (t 1)))
+    (t
+     (when (= (logand *ios-said* 2) 0)
+       (setq *ios-said* (logior *ios-said* 2))
+       (say 1 "wii: IOS_IOCTL " (hex ioctl 4) " on device kind " (udec kind) " is not implemented"))
+     +ipc-einval+)))
+
+(defun ios-handle-ioctlv (kind ioctl in-cnt out-cnt vec-pa)
+  "minimal IOS_IOCTLV handler for device KIND"
+  (declare (type u8 kind) (type u32 ioctl in-cnt out-cnt vec-pa))
+  (let* ((out0-off (* 8 in-cnt))
+         (out0-pa (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off)) 0))
+         (out0-len (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off 4)) 0)))
+    (declare (type u32 out0-off out0-pa out0-len))
+    (case kind
+      (1                                ; /dev/es
+       (cond ((= ioctl #x07)            ; ES_GETDEVICEID
+              (if (and (> out-cnt 0) (>= out0-len 4))
+                  (progn (gc-write32 out0-pa #x04000001) 0)
+                  +ipc-einval+))
+             ((= ioctl #x08)            ; ES_GETNUMSHAREDCONTENTS
+              (if (and (> out-cnt 0) (>= out0-len 4))
+                  (progn (gc-write32 out0-pa 0) 0)
+                  +ipc-einval+))
+             ((= ioctl #x12)            ; ES_GETNUMTICKETVIEWS
+              (if (and (> out-cnt 0) (>= out0-len 4))
+                  (progn (gc-write32 out0-pa 0) 0)
+                  +ipc-einval+))
+             ((= ioctl #x20)            ; ES_GETTITLEID
+              (if (and (> out-cnt 0) (>= out0-len 8))
+                  (progn (gc-write32 out0-pa 0) (gc-write32 (+ out0-pa 4) 0) 0)
+                  +ipc-einval+))
+             (t
+              (when (= (logand *ios-said* 4) 0)
+                (setq *ios-said* (logior *ios-said* 4))
+                (say 1 "wii: /dev/es IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
+              +ipc-einval+)))
+      (3 +fs-enoent+)
+      (t
+       (when (= (logand *ios-said* 4) 0)
+         (setq *ios-said* (logior *ios-said* 4))
+         (say 1 "wii: IOS_IOCTLV " (hex ioctl 4) " on device kind " (udec kind) " is not implemented"))
+       +ipc-einval+))))
+
+(defun ios-dispatch (req-pa)
+  "process the 32-byte IOS IPC command block at physical REQ-PA and store its result"
+  (declare (type u32 req-pa))
+  (setq *ipc-requests* (+ *ipc-requests* 1))
+  (let* ((cmd (gc-read32 req-pa))
+         (fd (gc-read32 (+ req-pa 8)))
+         (a0 (gc-read32 (+ req-pa 12)))
+         (a1 (gc-read32 (+ req-pa 16)))
+         (a2 (gc-read32 (+ req-pa 20)))
+         (a3 (gc-read32 (+ req-pa 24)))
+         (a4 (gc-read32 (+ req-pa 28)))
+         (kind (if (< fd +ios-max-fds+) (aref *ios-fd-kind* fd) +ios-dev-none+))
+         (res +ipc-einval+))
+    (declare (type u32 cmd fd a0 a1 a2 a3 a4 res) (type u8 kind))
+    (setq res
+          (case cmd
+            (1 (ios-open a0))
+            (2 (ios-close fd))
+            (3 (if (/= kind +ios-dev-none+) 0 +ipc-einval+))     ; IOS_READ stub
+            (4 (if (/= kind +ios-dev-none+) a1 +ipc-einval+))    ; IOS_WRITE stub
+            (5 (if (/= kind +ios-dev-none+) 0 +ipc-einval+))     ; IOS_SEEK stub
+            (6 (if (/= kind +ios-dev-none+) (ios-handle-ioctl kind a0 a3 a4) +ipc-einval+))
+            (7 (if (/= kind +ios-dev-none+) (ios-handle-ioctlv kind a0 a1 a2 a3) +ipc-einval+))
+            (t +ipc-einval+)))
+    (gc-write32 (+ req-pa 4) res))
+  nil)
+
+;;; ---- Hollywood MMIO registers (0D000000h / 0D800000h) ----------------------------------------
+
+(defun hw-read32 (off)
+  "read 32-bit Hollywood register at offset OFF (000h-FFCh)"
+  (declare (type u32 off))
+  (cond ((= off #x000) *ipc-ppcmsg*)
+        ((= off #x004) *ipc-ppcctrl*)
+        ((= off #x008) *ipc-armmsg*)
+        ((= off #x00C) *ipc-armctrl*)
+        ((= off #x010) (wrap 32 (floor *now* +hw-timer-div+)))
+        ((= off #x014) *hw-alarm*)
+        ((= off #x030) *hw-ppc-irq-flag*)
+        ((= off #x034) *hw-ppc-irq-mask*)
+        ((= off #x038) *hw-arm-irq-flag*)
+        ((= off #x03C) *hw-arm-irq-mask*)
+        ((= off #x060) *hw-ahbprot*)
+        ((and (>= off #x0C0) (< off #x100)) (aref *hw-gpio* (ash (- off #x0C0) -2)))
+        ((= off #x194) *hw-resets*)
+        ((= off #x214) #x00000021)      ; Hollywood revision 2.1
+        (t (io-unknown +dev-hw+ off 32 0 0) 0)))
+
+(defun hw-write32 (off v)
+  "write 32-bit Hollywood register at offset OFF (000h-FFCh)"
+  (declare (type u32 off v))
+  (cond ((= off #x000) (setq *ipc-ppcmsg* v))
+        ((= off #x004)
+         ;; IY1 (bit 4) and IY2 (bit 5) are R/W; Y2 (bit 1) and Y1 (bit 2) are W1C
+         (let ((ctrl (logior (logandc2 (logand *ipc-ppcctrl* #x06) (logand v #x06))
+                             (logand v #x30))))
+           (declare (type u32 ctrl))
+           (setq *ipc-ppcctrl* ctrl)
+           ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
+           (when (= (logand v 1) 1)
+             (ios-dispatch *ipc-ppcmsg*)
+             (setq *ipc-armmsg* *ipc-ppcmsg*
+                   *ipc-ppcctrl* (logior *ipc-ppcctrl* #x06))    ; Y2 (ack) + Y1 (reply ready)
+             (when (or (/= (logand *ipc-ppcctrl* #x10) 0)
+                       (/= (logand *ipc-ppcctrl* #x20) 0))
+               (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+))))
+           (hw-update-irqs)))
+        ((= off #x008) (setq *ipc-armmsg* v))
+        ((= off #x00C) (setq *ipc-armctrl* v))
+        ((= off #x014) (setq *hw-alarm* v))
+        ((= off #x030)
+         (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* v))
+         (hw-update-irqs))
+        ((= off #x034)
+         (setq *hw-ppc-irq-mask* v)
+         (hw-update-irqs))
+        ((= off #x038) (setq *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* v)))
+        ((= off #x03C) (setq *hw-arm-irq-mask* v))
+        ((= off #x060) (setq *hw-ahbprot* v))
+        ((and (>= off #x0C0) (< off #x100)) (setf (aref *hw-gpio* (ash (- off #x0C0) -2)) v))
+        ((= off #x194) (setq *hw-resets* v))
+        (t (io-unknown +dev-hw+ off 32 1 v)))
+  nil)
+
+;;; ---- Broadway boot setup (hooked from src/sys/gc/dol.lisp) -----------------------------------
+
+(defun dol-boot-more ()
+  "Broadway high-BAT setup (MEM2 at 90000000h/D0000000h) and Wii low-memory globals ([DOLPHIN] Boot_BS2Emu.cpp)"
+  (let ((cpu *cpu*))
+    (setf (aref (ppu-spr cpu) 1011) #x82000000                   ; HID4: H4A (bit 31) + SBE (bit 25)
+          (aref (ppu-spr cpu) 560) #x90001FFF (aref (ppu-spr cpu) 561) #x10000002 ; IBAT4: 90000000h -> MEM2
+          (aref (ppu-spr cpu) 568) #x90001FFF (aref (ppu-spr cpu) 569) #x10000002 ; DBAT4: 90000000h -> MEM2
+          (aref (ppu-spr cpu) 570) #xD0001FFF (aref (ppu-spr cpu) 571) #x1000002A) ; DBAT5: D0000000h -> MEM2 uncached
+    ;; Wii retail low-memory globals
+    (mem-write 32 #x2C #x20000001)                               ; retail Hollywood console type
+    (mem-write 32 #xD0 0)                                        ; no ARAM on Wii
+    (mem-write 32 #xF0 +mem1-size+)                              ; MEM1 simulated size (24 MiB)
+    (mem-write 32 #xF8 #x0E7BE2C0)                               ; 243 MHz bus clock
+    (mem-write 32 #xFC #x2B73A840)                               ; 729 MHz Broadway core clock
+    ;; Wii OS globals at 3100h-3188h (only when the DOL did not load code/data over 3100h)
+    (when (or (= (mem-read 32 #x3100) 0) (= (mem-read 32 #x3100) +mem1-size+))
+      (mem-write 32 #x3100 +mem1-size+)                          ; MEM1 physical size
+      (mem-write 32 #x3104 +mem1-size+)                          ; MEM1 simulated size
+      (mem-write 32 #x3108 #x817FEFF0)                           ; MEM1 arena end
+      (mem-write 32 #x3118 +mem2-size+)                          ; MEM2 physical size (64 MiB)
+      (mem-write 32 #x311C +mem2-size+)                          ; MEM2 simulated size
+      (mem-write 32 #x3120 #x93400000)                           ; MEM2 arena end (below IOS)
+      (mem-write 32 #x3124 #x90000800)                           ; MEM2 arena start
+      (mem-write 32 #x3128 #x933E0000)                           ; MEM2 usable end
+      (mem-write 32 #x3140 #x003A1920)                           ; IOS58 v6432
+      (mem-write 32 #x3188 #x003A1920)))
+  nil)

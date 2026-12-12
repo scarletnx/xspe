@@ -1,12 +1,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Nintendo Wii: a skeleton (README.md), future planning work. Nothing of the machine
-# is written yet, so a build of it stops here and names what is missing first. Replace
-# this file with the machine's own when its first area exists (src/sys/ps5/machine.cmake
-# is a small one to follow). tests/sys/skeleton.cmake checks that it stops.
+# The Wii (src/sys/wii/README.md): Broadway (src/isa/ppc, model broadway: a 32-bit PowerPC 750CL with
+# paired singles and 8 IBAT/8 DBAT) built on the GameCube's shared hardware (src/sys/gc, XSPE_MACHINE_BASE)
+# with Wii's model (model.lisp, XSPE_GC_MODEL) and Hollywood additions (files.cmake: 64 MiB MEM2, Hollywood
+# registers and minimal synchronous IOS HLE over IPC). The CPU is recompiled (src/sys/gc/loop.lisp; the
+# interp switch or --interp interprets it); every access goes through the memory map behind Broadway's BATs
+# (the ppc-bus switch, src/isa/ppc/bus.lisp); the presenter shows the VI's picture.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo Wii")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
-message(FATAL_ERROR "XSPE_MACHINE=wii (Nintendo Wii) is a skeleton, not buildable yet "
-    "(the ISA is in xspe, this CPU's model is not). First missing: The GameCube's work first (`src/sys/gc`): Broadway is Gekko with more of the same. "
-    "See src/sys/wii/README.md.")
+set(XSPE_GUESTS ppc gx)
+set(XSPE_MACHINE_REC ppc)
+if(NOT DEFINED CACHE{XSPE_PPC_MODEL})
+    set(XSPE_PPC_MODEL broadway CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
+endif()
+set(XSPE_MACHINE_MODES hle)
+set(XSPE_MACHINE_CPU ${XSPE_PPC_MODEL})
+set(XSPE_PPC_BUS ON)
+set(XSPE_MACHINE_BASE sys/gc)
+set(XSPE_GC_MODEL ${CMAKE_CURRENT_LIST_DIR}/model.lisp)
+set(XSPE_MACHINE_GPUS vk)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../gc/gpuvk.lisp ${CMAKE_CURRENT_LIST_DIR}/../gc/show.lisp ${CMAKE_CURRENT_LIST_DIR}/../gc/main.lisp)

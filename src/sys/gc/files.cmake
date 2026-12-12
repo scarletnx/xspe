@@ -3,8 +3,13 @@
 # the video, serial and expansion interfaces, the DSP's interface and ARAM, the audio and disc
 # interfaces, the graphics processor's registers, the memory map, the DOL boot, the picture and
 # the run loop (src/sys/gc/README.md). Each file is loaded after those it calls.
+# the model (model.lisp: the GameCube), or the one of the machine built on this area (its XSPE_GC_MODEL)
+if(NOT XSPE_GC_MODEL)
+    set(XSPE_GC_MODEL ${CMAKE_CURRENT_LIST_DIR}/model.lisp)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_GC_MODEL}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vi.lisp

@@ -54,12 +54,14 @@
          (line (if interlaced (ash y -1) y))
          (a (+ (vi-xfb-address field) (* line (vi-stride-bytes)) (* 4 (ash x -1)))))
     (declare (type u32 field line) (type u64 a))
-    (if (> (+ a 4) +mem1-size+)
-        #xFF
-        (let ((w (progn (isa.gx:gx-touch *gx* (wrap 32 a) 4) (mem-read 32 a))))
+    (if (or (<= (+ a 4) +mem1-size+)
+            (and (= +gc-wii+ 1) (>= a +mem2-base+) (<= (+ a 4) (+ +mem2-base+ +mem2-size+))))
+        (let ((w (progn (when (<= (+ a 4) +mem1-size+) (isa.gx:gx-touch *gx* (wrap 32 a) 4))
+                        (mem-read 32 a))))
           (declare (type u32 w))
           (isa.gx:xfb-rgb (if (= (logand x 1) 0) (ldb (byte 8 24) w) (ldb (byte 8 8) w))
-                          (ldb (byte 8 16) w) (ldb (byte 8 0) w))))))
+                          (ldb (byte 8 16) w) (ldb (byte 8 0) w)))
+        #xFF)))
 
 ;; a 64-bit FNV-1a hash of the picture's pixels (src/lib/picture.lisp)
 (define-picture-hash gc-frame-hash (xfb-picture-size) (x y) (xfb-pixel x y))

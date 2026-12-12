@@ -25,7 +25,7 @@
 (defparameter *opt-cpi* 1)
 (defparameter *opt-raster-check* 0)
 
-(define-machine-options "IMAGE: a DOL (a GameCube program)"
+(define-machine-options "IMAGE: a DOL (a GameCube or Wii program)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the VI's picture every N frames (default 0: never)")
   (:number "--cpi" *opt-cpi* "N" "core cycles an instruction takes, 1 to 64 (default 1)" :range (1 64))
   (:number "--raster-check" *opt-raster-check* "N" "every N-th EFB copy or CPU read of the EFB after a draw, the GPU's EFB against the reference rasterizer's (default 0: never)"))
@@ -48,15 +48,17 @@
       0))
 
 (defun virtual-usec ()
-  "the machine's time in microseconds (486 core cycles each)"
-  (floor *now* 486))
+  "the machine's time in microseconds (+cpu-hz+ / 1000000 core cycles each)"
+  (floor *now* (floor +cpu-hz+ 1000000)))
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
 (defun machine-size () (+ 640 (* 65536 480)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
                          :loaded ((apply-options) (rec-reset-if-any)))
-(defun machine-peek (address) (declare (type u32 address)) (gc-read32 (logand address #x01FFFFFC)))
+(defun machine-peek (address)
+  (declare (type u32 address))
+  (gc-read32 (logand address (if (= +gc-wii+ 1) #x3FFFFFFC #x01FFFFFC))))
 ;; GX's copies kept on the GPU: into memory before a state is saved, forgotten before one loads over it
 (defun machine-before-save () (gxvk:present-gx-write-back-all *gx*) nil)
 (defun machine-before-load () (gxvk:present-gx-forget-all *gx*) nil)

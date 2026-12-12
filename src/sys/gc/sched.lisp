@@ -20,7 +20,7 @@
 
 (in-package :sys.gc)
 
-(defconstant +cpu-hz+ 486000000)
+(defconstant +cpu-hz+ (if (= +gc-wii+ 1) 729000000 486000000))
 (defconstant +tb-ratio+ 12)
 
 ;; the Gekko (src/isa/ppc, model gekko)
@@ -86,6 +86,7 @@
 (defconstant +dev-exi+ 8)
 (defconstant +dev-ai+ 9)
 (defconstant +dev-bus+ 10)              ; a physical address no device answers
+(defconstant +dev-hw+ 11)               ; Hollywood registers (src/sys/wii)
 
 (declaim (type u32 *io-unknown-count*) (type (simple-array (unsigned-byte 32) (64)) *io-unknown-seen*))
 (defparameter *io-unknown-count* 0)
@@ -97,7 +98,7 @@
     (0 (host-write-string "cp")) (1 (host-write-string "pe")) (2 (host-write-string "vi"))
     (3 (host-write-string "pi")) (4 (host-write-string "mi")) (5 (host-write-string "dsp"))
     (6 (host-write-string "di")) (7 (host-write-string "si")) (8 (host-write-string "exi"))
-    (9 (host-write-string "ai")) (t (host-write-string "bus")))
+    (9 (host-write-string "ai")) (11 (host-write-string "hw")) (t (host-write-string "bus")))
   nil)
 
 (defun io-unknown (dev off width write value)

@@ -30,6 +30,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo Switch 2 (Cortex-A78C at EL0, GA10F GPU model with `mme2` and `sm86`, GPU presenter and NVN HLE hooks) | `ounce` | `src/sys/ounce` |
 | Nintendo 64 | `n64` | `src/sys/n64` |
 | Nintendo GameCube (a DOL as the IPL leaves one; `gx` described with a reference rasterizer) | `gc` | `src/sys/gc` |
+| Nintendo Wii (Broadway with 8 BATs, 64 MiB MEM2, Hollywood MMIO and minimal synchronous IOS HLE on `src/sys/gc`) | `wii` | `src/sys/wii`, `src/sys/gc` |
 | Nintendo DS | `nds` | `src/sys/nds` |
 | Nintendo Game Boy Advance | `gba` | `src/sys/gba` |
 | Nintendo Game Boy | `gb` | `src/sys/gb` |
@@ -59,7 +60,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
 | Generic Android arm64 phone | `android` | ARM | the CPU is in xspe |
 | Samsung Galaxy S20+ 5G (Snapdragon 865) | `s20p` | ARM | the CPU is in xspe |
-| Nintendo Wii | `wii` | PowerPC | the CPU is in xspe |
 | Nintendo Wii U | `wiiu` | PowerPC | the CPU is in xspe |
 | Microsoft Xbox 360 | `x360` | PowerPC | the ISA is in xspe, this CPU's model is not |
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |

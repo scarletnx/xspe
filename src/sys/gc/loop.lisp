@@ -45,6 +45,7 @@
   (sched-reset)
   (pi-reset)
   (bus-reset)
+  (hw-reset)
   (exi-reset)
   (si-reset)
   (dsp-reset)

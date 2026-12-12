@@ -1,50 +1,50 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/wii: Nintendo Wii (a skeleton)
+# src/sys/wii: Wii
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=wii` stops at configure time (`machine.cmake`) and names what is missing.
+Broadway (`src/isa/ppc`, model `broadway`: 32-bit PowerPC 750CL at 729 MHz with paired singles and 8 IBAT/8 DBAT)
+and Hollywood built on `src/sys/gc` (`XSPE_MACHINE_BASE`), loading DOL executables into MEM1 or MEM2 with
+Hollywood MMIO and minimal synchronous IOS HLE over IPC.
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Layout
 
-CPU status: the CPU is in xspe (`src/isa/ppc`, model `broadway`; Starlet: `src/isa/a32`, model `arm926ej`).
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `broadway` (`src/isa/ppc`), `gx`, `XSPE_MACHINE_BASE sys/gc`, `XSPE_GC_MODEL`, and the shared binary entry |
+| `model.lisp` | Sets `+gc-wii+` to `1` for `src/sys/gc` |
+| `files.cmake` | Loads `hollywood.lisp` after `src/sys/gc` |
+| `hollywood.lisp` | Hollywood registers (`0D000000h` / `0D800000h`), IPC and minimal synchronous IOS HLE (`/dev/es`, `/dev/stm/*`, `/dev/fs`, `/dev/di`, `/dev/sha`, `/dev/aes`), plus Broadway's `HID4`/IBAT4/DBAT4/DBAT5 and low-memory boot setup |
 
-## The hardware
+## What is described
 
-- CPU: IBM Broadway (Gekko's successor) at 729 MHz
-- Memory: 24 MiB 1T-SRAM (MEM1), 64 MiB GDDR3 (MEM2)
-- GPU: ATI Hollywood (Flipper's design); Starlet: an ARM926EJ-S (ARMv5TEJ) running IOS
-- Shares most of its design with `src/sys/gc` (a skeleton)
+- **CPU:** Broadway (`src/isa/ppc`, model `broadway`, PVR `#x00087102`, 729 MHz core clock, 60.75 MHz time base),
+  interpreted (`--interp`) or recompiled (`XSPE_MACHINE_REC ppc`).
+- **Memory map:** 24 MiB MEM1 (`00000000h-017FFFFFh`), 64 MiB MEM2 (`10000000h-13FFFFFFh`, mapped at `90000000h`
+  cached via IBAT4/DBAT4 and `D0000000h` uncached/guarded via DBAT5), 16 KiB locked L1 cache (`E0000000h`), shared
+  Flipper/Hollywood legacy MMIO (`0C000000h-0C008FFFh`, plus `0D006000h` mirror of DI/SI/EXI/AI), and Hollywood
+  registers (`0D000000h` / `0D800000h`).
+- **Video & graphics:** Shared `src/sys/gc` VI (scaled to Broadway's 729 MHz clock, scanning XFB from MEM1 or MEM2),
+  GX (`src/isa/gx`), and presenter (`src/sys/gc/gpuvk.lisp`, `show.lisp`).
+- **Hollywood IPC & IOS HLE:** Synchronous IPC over `HW_IPC_PPCMSG` (`0D000000h`), `HW_IPC_PPCCTRL` (`0D000004h`),
+  `HW_IPC_ARMMSG` (`0D000008h`), and Hollywood IRQ routing (`HW_PPCIRQFLAG`/`HW_PPCIRQMASK` bit 30 -> PI bit 14
+  `+int-acr+`). Minimal stubs for `/dev/es`, `/dev/stm/immediate`, `/dev/stm/eventhook`, `/dev/fs`, `/dev/di`,
+  `/dev/sha`, and `/dev/aes`; unimplemented devices return `IPC_ENOENT` (`-6`) and unimplemented ioctls return
+  `IPC_EINVAL` (`-1017`), logged once.
 
-## What xspe has for it
+## Gaps
 
-- `src/isa/ppc`, model `broadway` (PowerPC 750CL with paired singles, OEA, and 8 IBAT/8 DBAT)
-- `src/isa/a32`, model `arm926ej` (ARMv5TEJ for Starlet)
+- Encrypted disc images, NAND filesystem backing, Bluetooth/USB/Wi-Fi resource managers, hardware AES/SHA engines,
+  and Starlet LLE (`src/isa/a32`, model `arm926ej`) are not described yet.
 
-## What is missing, in order
+## Tests
 
-1. The GameCube's work first (`src/sys/gc`): Broadway is Gekko with more of the same
-2. IOS as HLE: its resource managers (/dev/fs, /dev/es, /dev/di, /dev/usb, ...) over IPC
-3. MEM2 and Hollywood's registers, the AES and SHA engines
-4. Starlet LLE (ARMv5TE) only if HLE is not enough
+In a `wii` build (`tests/sys/wii/tests.cmake`):
 
-## Quirks to keep in mind
+- `wii_dev`: MEM2 accesses, Broadway high-BAT translation, Hollywood timer/revision/IRQ routing to PI `+int-acr+`,
+  and synchronous IOS IPC (`/dev/es` open, `ES_GETDEVICEID` ioctlv, close, unknown device `-6`).
+- `wii_low` / `lower_wii_low`: a Broadway DOL assembled with `ppu-assemble` that verifies Broadway PVR, executes
+  code in MEM2 through IBAT4, performs IOS IPC with external IRQ handling, and renders a 4-bar XFB in MEM2
+  scanned out by VI.
+- `wii_rec` / `wii_rec_same`: an assembled `.dol` run through the `wii` binary (verifying Broadway PVR, MEM2,
+  and IOS IPC via `--peek 0x10200000`, and checking identical frame hashes between interpreted and recompiled runs).
 
-- Disc images are encrypted: the common key is needed (local only)
-
-## Inputs
-
-- The common key, NAND image for LLE, game images (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+Sources: `[DOLPHIN]` (`docs/refs.md`).
