@@ -161,7 +161,8 @@
             (multiple-value-list
              (regions-disjoint-p (append rs (list (region (funcall w `(+ ,ra 6)) 4 :bits 32))))))))
 
-;; 3. the regions of the access forms that prove.lisp knows
+;; 3. the regions of the access forms that prove.lisp knows (including a registered host space pair)
+(register-host-space-memory 'x86-smem 'x86-sstore :address-width 64)
 (dolist (x '((mem-write 32 (wrap 32 (+ (:reg isa.ppc::ra) 4)) 0)
              (mem-read 16 (:reg isa.ppc::ra))
              (wmem-write 64 (:reg isa.ppc::ra) 0 :be)

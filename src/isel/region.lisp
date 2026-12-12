@@ -184,14 +184,14 @@
 
   (defun region-of-access (x &key leaf-known leaf-range)
     "the region a load or a store X reads or writes, or nil when its width or
-     space is not a constant: MEM-READ, LE-MEM, WMEM-READ, SMEM-READ, X86-SMEM,
-     HOST-MEM-READn, MEM-WRITE, LE-STORE, WMEM-WRITE, SMEM-WRITE, X86-SSTORE (the
-     forms prove.lisp knows)"
+     space is not a constant: MEM-READ, LE-MEM, WMEM-READ, SMEM-READ,
+     HOST-MEM-READn, MEM-WRITE, LE-STORE, WMEM-WRITE, SMEM-WRITE, and any
+     registered host linear secondary-space ops (REGISTER-HOST-SPACE-MEMORY)"
     (let ((name (head-name x)))
       (flet ((make (n addr bits space)
                (and n bits (region addr (floor n 8) :bits bits :space space
                                                     :leaf-known leaf-known :leaf-range leaf-range)))
-             (host-bits (sp) (cond ((eq sp :wide) 64) ((integerp sp) 64) (t nil))))
+             (valid-sp (sp) (or (eq sp :wide) (integerp sp))))
         (cond
           ((null name) nil)
           ((eq (car x) '%plan-node) (region-of-access (third x) :leaf-known leaf-known :leaf-range leaf-range))
@@ -205,11 +205,13 @@
            (let ((bits (const-int (fourth x) nil))) (make (const-int (second x) nil) (third x) bits bits)))
           ((string= name "SMEM-WRITE")
            (let ((bits (const-int (fifth x) nil))) (make (const-int (second x) nil) (third x) bits bits)))
-          ;; the host's access is linear: [base + addr], 64 bits, no wrap at the space's end
-          ((string= name "X86-SMEM")
-           (make (const-int (second x) nil) (third x) (host-bits (fourth x)) (fourth x)))
-          ((string= name "X86-SSTORE")
-           (make (const-int (second x) nil) (third x) (host-bits (fifth x)) (fifth x)))
+          ;; registered host linear secondary-space accesses: [base + addr], no wrap at the space's end
+          ((host-space-read-bits name)
+           (let ((sp (fourth x)))
+             (make (const-int (second x) nil) (third x) (and (valid-sp sp) (host-space-read-bits name)) sp)))
+          ((host-space-write-bits name)
+           (let ((sp (fifth x)))
+             (make (const-int (second x) nil) (third x) (and (valid-sp sp) (host-space-write-bits name)) sp)))
           ((and (> (length name) 13) (string= (subseq name 0 13) "HOST-MEM-READ"))
            (make (parse-integer (subseq name 13)) (second x) 32 :flat))
           (t nil)))))

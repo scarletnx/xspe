@@ -56,7 +56,7 @@ RV64: the glue on 64-bit words
   const none: no cover on the host's tiles
   add-imm none: no cover on the host's tiles
   move cost 0 proved (:LEAF (:REG A))
-  eq none: no cover on the host's tiles
+  eq cost 2 proved (:OP ISA.RV64::SLTIU :I64 (:I64 (:FIELD 12)) (:OP ISA.RV64::XOR :I64 (:I64 :I64) (:LEAF (:REG B)) (:LEAF (:REG A))) (:LEAF 1))
   ltu cost 1 proved (:OP ISA.RV64::SLTU :I64 (:I64 :I64) (:LEAF (:REG B)) (:LEAF (:REG A)))
   lt cost 1 proved (:OP ISA.RV64::SLT :I64 (:I64 :I64) (:LEAF (:REG B)) (:LEAF (:REG A)))
   v128-load none: no cover on the host's tiles
@@ -68,7 +68,7 @@ RV64: the glue on 64-bit words
   call none: control flow: a tile's result is a value or a store, not a jump
   return none: control flow: a tile's result is a value or a store, not a jump
   save-restore none: control flow: a tile's result is a value or a store, not a jump
-RV64: 3 of 19 goals covered, 3 proved
+RV64: 4 of 19 goals covered, 4 proved
 PPC64: the glue on 64-bit words
   load cost 3 proved (:OP ISA.PPC::LDBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
   load32 cost 3 proved (:OP ISA.PPC::LWBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
