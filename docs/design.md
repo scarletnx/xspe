@@ -370,6 +370,10 @@ src/isa/microblaze Xilinx/AMD 32-bit MicroBlaze RISC (mbeb, mbel): encodings gen
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])
+src/isa/tricore   Infineon TriCore (TC1.3 through TC1.6.2): 16-bit and 32-bit encodings
+                  and CSFR map generated from QEMU target/tricore (tools/isagen/tricore.lisp),
+                  PSW flags, CSA upper-context save/restore, atomics and IEEE 754 FPU
+                  ([TC16ARCH], [QEMU-TRICORE])
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,

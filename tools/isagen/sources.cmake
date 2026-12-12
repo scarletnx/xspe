@@ -110,6 +110,12 @@ xspe_isagen(hppa SOURCE hppa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/hppa/gen/opc
 xspe_isagen(rx SOURCE rx.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rx/gen/opcodes.lisp
     SETTINGS in=${XSPE_QEMU_RX_DIR}/insns.decode "version=commit ${xspe_qemu_version}")
 
+# TriCore: QEMU's target/tricore (cmake/deps.cmake); the target tricore-regen writes its files
+foreach(p opcodes csfr)
+    xspe_isagen(tricore_${p} SOURCE tricore.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/tricore/gen/${p}.lisp
+        TARGET tricore-regen SETTINGS dir=${XSPE_QEMU_TRICORE_DIR} "version=commit ${xspe_qemu_version}" part=${p})
+endforeach()
+
 # The PSP's error codes: pspsdk's pspkerror.h (cmake/deps.cmake)
 xspe_isagen(psp_sce SOURCE psp.lisp OUT ${PROJECT_SOURCE_DIR}/src/sys/psp/gen/sce.lisp TARGET psp-regen
     SETTINGS in=${XSPE_PSPSDK_DIR}/src/user/pspkerror.h version=${XSPE_PSPSDK_VERSION})

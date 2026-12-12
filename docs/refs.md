@@ -65,6 +65,7 @@
   * [Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)](#atmelmicrochip-avr-srcisaavr-toolsisagenavrlisp)
   * [OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)](#openrisc-1000-srcisaor1k-toolsisagenor1klisp)
   * [Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)](#xilinxamd-microblaze-srcisamicroblaze-toolsisagenmicroblazelisp)
+  * [Infineon TriCore (src/isa/tricore, tools/isagen/tricore.lisp)](#infineon-tricore-srcisatricore-toolsisagentricorelisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -4985,6 +4986,22 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[QEMU]** (above) gives `target/microblaze/insns.decode`
   (LGPL-2.1-or-later): `tools/isagen/microblaze.lisp` generates
   `src/isa/microblaze/gen/opcodes.lisp` from it.
+
+### Infineon TriCore (src/isa/tricore, tools/isagen/tricore.lisp)
+
+- **[TC16ARCH]** Infineon Technologies AG. *TriCore TC1.6P & TC1.6E 32-bit
+  Unified Processor Core — Core Architecture (Vol. 1) and Instruction Set
+  (Vol. 2)*, V1.0D15, 2013. Architected state (`D[0..15]`, `A[0..15]`, `E[0..14]`
+  64-bit pairs, `PSW` `C`/`V`/`SV`/`AV`/`SAV` flags, `PCXI`/`FCX`/`LCX` CSA
+  upper-context save/restore, `CSFR` space), mixed 16-bit and 32-bit little-endian
+  encoding (bit 0 selects 16-bit vs 32-bit), split-immediate addressing modes
+  (`ABS`, `BO`, `BOL`), saturating ALU, bitfield operations, `SWAP.W`/`CMPSWAP.W`
+  atomics, and TC1.3.1+ IEEE 754 single-precision FPU (`src/isa/tricore`).
+- **[QEMU-TRICORE]** QEMU (`qemu` pinned at `08c9bbb825148dec9669f5184ecf18823bb6d631`,
+  `cpmfile.json`, GPL-2.0-or-later): `target/tricore/tricore-opcodes.h` and
+  `target/tricore/csfr.h.inc`. `tools/isagen/tricore.lisp` generates
+  `src/isa/tricore/gen/opcodes.lisp` (827 encodings: 113 16-bit + 714 32-bit)
+  and `src/isa/tricore/gen/csfr.lisp` (114 CSFRs) directly from these headers.
 
 ### Host: window systems (docs/window.md)
 

@@ -30,6 +30,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `hppa.lisp` | QEMU's `target/hppa/insns.decode` to `src/isa/hppa/gen/opcodes.lisp` |
 | `microblaze.lisp` | QEMU's `target/microblaze/insns.decode` to `src/isa/microblaze/gen/opcodes.lisp` |
 | `rx.lisp` | QEMU's `target/rx/insns.decode` to `src/isa/rx/gen/opcodes.lisp` |
+| `tricore.lisp` | QEMU's `target/tricore` (`tricore-opcodes.h`, `csfr.h.inc`) to `src/isa/tricore/gen/` (`part`: opcodes, csfr) |
 | `opusgen.lisp` | RFC 6716's Appendix A source to `src/lib/opus/gen/` (`part`: silk, celt) |
 | `costmean.lisp` | The committed GPU cost models to `src/isa/spirv/cost/generic/<name>.lisp`, their mean |
 | `svcgen.lisp` | ScarletNX's `hos.svc` to `src/sys/horizon/gen/svc.lisp` (with Eden's register allocation) |

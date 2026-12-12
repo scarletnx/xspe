@@ -1,0 +1,2 @@
+tricore_enc: 113 16-bit + 714 32-bit encodings + 114 CSFRs OK
+[exit 0]
