@@ -205,11 +205,13 @@
         "package": "wasm-threads",
         "repo": "WebAssembly/threads",
         "version": "cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0"
+    },
     "smali": {
         "hash": "4f9751b6a0785c59eca5fd29066534a0193088ec52c14733b91da96f774637f9a668240c1690c989519d1146449e2da21fe5bdc6405b2d55aa9363006eabf81e",
         "package": "smali",
         "repo": "JesusFreke/smali",
         "version": "cbd41d36ccde221ccc4ec2aa0c15ca2fa4491a62"
+    },
     "libpcap": {
         "hash": "f4288fa7213872c4dcdf813e5bdc3234e9c6035fd88e324fcbd80a3e5078423828a0da30469284b23cf8aed5d6e2ff8288b3d5634e7afbc7fbaa21f32717ee07",
         "package": "libpcap",
@@ -281,6 +283,7 @@
         "package": "BinutilsA29kOpc",
         "url": "https://sourceware.org/git/?p=binutils-gdb.git;a=blob_plain;f=include/opcode/a29k.h;hb=binutils-2_15",
         "version": "2.15"
+    },
     "binutils-nios2-opc": {
         "hash": "c5cda0bc603fe7b157bd47c5ad4c65d92d5747c0a10a92a9296031087af147ac97419106f10654da983ff67ca211c78d5d11b551bac7dcc85ad09d4e10984fc9",
         "package": "BinutilsNios2Opc",

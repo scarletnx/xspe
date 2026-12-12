@@ -170,7 +170,9 @@ xspe_isagen(amd29k SOURCE amd29k.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/amd29k/g
     SETTINGS in=${XSPE_A29K_OPC} version=${XSPE_A29K_VERSION}
         targets=am29000:base/am29050:base,am29050)
 xspe_isagen(score SOURCE score.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/score/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(epiphany SOURCE epiphany.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/epiphany/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(vax SOURCE vax.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/vax/gen/opcodes.lisp
     SETTINGS in=${XSPE_BINUTILS_DIR}/include/opcode/vax.h version=${xspe_binutils_version})
 xspe_isagen(pdp11 SOURCE pdp11.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/pdp11/gen/opcodes.lisp
@@ -203,6 +205,7 @@ xspe_isagen(c6x SOURCE c6x.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/c6x/gen/opcode
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version}
         targets=c62x:C62X/c64x:C62X,C64X/c64xp:C62X,C64X,C64XP/c67x:C62X,C67X/c674x:C62X,C64X,C64XP,C67X,C67XP,C674X)
 xspe_isagen(sparc SOURCE sparc.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/sparc/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(msp430 SOURCE msp430.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/msp430/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(arc SOURCE arc.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/arc/gen/opcodes.lisp
