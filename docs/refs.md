@@ -58,6 +58,7 @@
   * [Vintage PC sound (src/core/audfm.lisp, src/dev/isa, src/dev/opl, src/dev/sb16, src/dev/gus)](#vintage-pc-sound-srccoreaudfmlisp-srcdevisa-srcdevopl-srcdevsb16-srcdevgus)
   * [SUBLEQ (src/isa/subleq, src/sys/subleq, src/isel/sq.lisp)](#subleq-srcisasubleq-srcsyssubleq-srciselsqlisp)
   * [Hewlett-Packard PA-RISC (src/isa/hppa, tools/isagen/hppa.lisp)](#hewlett-packard-pa-risc-srcisahppa-toolsisagenhppalisp)
+  * [Renesas RX (src/isa/rx, tools/isagen/rx.lisp)](#renesas-rx-srcisarx-toolsisagenrxlisp)
   * [Qualcomm Hexagon (src/isa/hexagon, tools/isagen/hexagon.lisp)](#qualcomm-hexagon-srcisahexagon-toolsisagenhexagonlisp)
   * [Cadence Tensilica Xtensa (src/isa/xtensa)](#cadence-tensilica-xtensa-srcisaxtensa)
   * [Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)](#atmelmicrochip-avr-srcisaavr-toolsisagenavrlisp)
@@ -4692,6 +4693,26 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   (Prentice Hall, 1996) *(unverified: not at hand)*. Models `hppa64`
   (64-bit wide addressing `PSW.W`, 64-bit conditions `d=1`, MAX-2 halfword
   multimedia, `fmpyfadd`, `bve`, `ldd`/`std`, `stdby`).
+
+### Renesas RX (src/isa/rx, tools/isagen/rx.lisp)
+
+- **[QEMU-RX]** QEMU, https://gitlab.com/qemu-project/qemu, commit
+  `08c9bbb825148dec9669f5184ecf18823bb6d631` (pinned in `cpmfile.json`),
+  `target/rx/insns.decode` (LGPL-2.1-or-later). `tools/isagen/rx.lisp`
+  parses the variable-width decodetree specification (1- to 4-byte opcode
+  prefixes left-aligned in a 32-bit fetch word, field slices, formats,
+  overlap groups, and all 202 patterns) to write `src/isa/rx/gen/opcodes.lisp`.
+  `target/rx/translate.c` and `target/rx/cpu.h` were read as facts for the
+  `li` and `bdsp_s` expanders, `mi` memory-size encoding, `MOV_mm` field
+  ordering, PSW/FPSW bit layouts, and DSP/string semantics.
+- **[RXV1]** Renesas Electronics. *RX Family RXv1 Architecture User's Manual:
+  Software*, R01US0032EJ *(unverified: not at hand)*. Models `rxv1`.
+- **[RXV2]** Renesas Electronics. *RX Family RXv2 Architecture User's Manual:
+  Software*, R01US0071EJ *(unverified: not at hand)*. Models `rxv2` (`EXTB`
+  control register CR13, dual accumulator state).
+- **[RXV3]** Renesas Electronics. *RX Family RXv3 Architecture User's Manual:
+  Software*, R01US0317EJ *(unverified: not at hand)*. Models `rxv3`
+  (double-precision FPU state).
 
 ### Qualcomm Hexagon (src/isa/hexagon, tools/isagen/hexagon.lisp)
 

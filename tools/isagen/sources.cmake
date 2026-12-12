@@ -106,6 +106,9 @@ xspe_isagen(microblaze SOURCE microblaze.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/
 # PA-RISC (HPPA): QEMU's target/hppa/insns.decode (cmake/deps.cmake)
 xspe_isagen(hppa SOURCE hppa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/hppa/gen/opcodes.lisp
     SETTINGS in=${XSPE_QEMU_HPPA_DIR}/insns.decode "version=commit ${xspe_qemu_version}")
+# Renesas RX: QEMU's target/rx/insns.decode (cmake/deps.cmake)
+xspe_isagen(rx SOURCE rx.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rx/gen/opcodes.lisp
+    SETTINGS in=${XSPE_QEMU_RX_DIR}/insns.decode "version=commit ${xspe_qemu_version}")
 
 # The PSP's error codes: pspsdk's pspkerror.h (cmake/deps.cmake)
 xspe_isagen(psp_sce SOURCE psp.lisp OUT ${PROJECT_SOURCE_DIR}/src/sys/psp/gen/sce.lisp TARGET psp-regen

@@ -1,0 +1,62 @@
+rxv1  add_rrr r3=35                                00000023
+rxv1  sub_rrr r4=15                                0000000F
+rxv1  divu r5=25                                   00000019
+rxv1  revl r7=#x78563412                           78563412
+rxv1  revw r8=#x34127856                           34127856
+rxv1  abs(-15) r10=15                              0000000F
+rxv1  bit+shift+rot r1=320                         00000140
+rxv1  btst+sccnd r2=1                              00000001
+rxv1  smovf copied #xCAFEBABE                      CAFEBABE
+rxv1  xchg+pushm/popm r4=#x55667788                55667788
+rxv1  xchg+pushm/popm r5=#x11223344                11223344
+rxv1  bsr/rts r3=13                                0000000D
+rxv1  mullo+maclo+mvfacmi r6=54                    00000036
+rxv1  fpu 15.0*1.5=22.5f                           41B40000
+rxv1  ftoi(22.5)=22                                00000016
+rxv1  fcmp eq r4=1                                 00000001
+rxv1  mvtipl+setpsw PSW                            07010000
+rxv1  int raises +exc-int+                         0000001B
+rxv1  int trap-vec=#x42                            00000042
+rxv2  add_rrr r3=35                                00000023
+rxv2  sub_rrr r4=15                                0000000F
+rxv2  divu r5=25                                   00000019
+rxv2  revl r7=#x78563412                           78563412
+rxv2  revw r8=#x34127856                           34127856
+rxv2  abs(-15) r10=15                              0000000F
+rxv2  bit+shift+rot r1=320                         00000140
+rxv2  btst+sccnd r2=1                              00000001
+rxv2  smovf copied #xCAFEBABE                      CAFEBABE
+rxv2  xchg+pushm/popm r4=#x55667788                55667788
+rxv2  xchg+pushm/popm r5=#x11223344                11223344
+rxv2  bsr/rts r3=13                                0000000D
+rxv2  mullo+maclo+mvfacmi r6=54                    00000036
+rxv2  fpu 15.0*1.5=22.5f                           41B40000
+rxv2  ftoi(22.5)=22                                00000016
+rxv2  fcmp eq r4=1                                 00000001
+rxv2  mvtipl+setpsw PSW                            07010000
+rxv2  int raises +exc-int+                         0000001B
+rxv2  int trap-vec=#x42                            00000042
+rxv3  add_rrr r3=35                                00000023
+rxv3  sub_rrr r4=15                                0000000F
+rxv3  divu r5=25                                   00000019
+rxv3  revl r7=#x78563412                           78563412
+rxv3  revw r8=#x34127856                           34127856
+rxv3  abs(-15) r10=15                              0000000F
+rxv3  bit+shift+rot r1=320                         00000140
+rxv3  btst+sccnd r2=1                              00000001
+rxv3  smovf copied #xCAFEBABE                      CAFEBABE
+rxv3  xchg+pushm/popm r4=#x55667788                55667788
+rxv3  xchg+pushm/popm r5=#x11223344                11223344
+rxv3  bsr/rts r3=13                                0000000D
+rxv3  mullo+maclo+mvfacmi r6=54                    00000036
+rxv3  fpu 15.0*1.5=22.5f                           41B40000
+rxv3  ftoi(22.5)=22                                00000016
+rxv3  fcmp eq r4=1                                 00000001
+rxv3  mvtipl+setpsw PSW                            07010000
+rxv3  int raises +exc-int+                         0000001B
+rxv3  int trap-vec=#x42                            00000042
+rxv1  extb illegal on rxv1                         00000017
+rxv2  extb rw on rxv2/v3                           FFFF0000
+rxv3  extb rw on rxv2/v3                           FFFF0000
+60 checks, 0 wrong
+[exit 0]

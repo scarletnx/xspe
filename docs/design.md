@@ -311,6 +311,9 @@ src/isa/hexagon   Qualcomm Hexagon: V5 to V85 as models of one description (gen/
 src/isa/hppa      Hewlett-Packard PA-RISC (HPPA): PA-RISC 1.1 (hppa32) and PA-RISC 2.0 (hppa64) as models of one
                   description (gen/ from QEMU's target/hppa/insns.decode, tools/isagen/hppa.lisp); IAQ delay slots and
                   nullification, IEEE 754 FPU, MAX-2 multimedia (286/286); no machine yet
+src/isa/rx        Renesas RX: RXv1, RXv2, and RXv3 as models of one description (gen/ from QEMU's
+                  target/rx/insns.decode, tools/isagen/rx.lisp); variable-length CISC, DSP accumulators, string/RMPA,
+                  single-precision IEEE 754 FPU (202/202); no machine yet
 src/isa/xtensa    Cadence Tensilica Xtensa: one configuration a build as a model (de233, kc705be, lx106), the
                   core and its options (FPU, MMU/TLB, debug, timer, cache, system: 307/307), the register window,
                   XEA2 exceptions and interrupts; a guest, no machine yet
