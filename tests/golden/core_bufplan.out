@@ -200,4 +200,29 @@ headless gs-picture: 1146880 bytes from out
     price 1146880 cpu-read-cached + 1146880 cpu-hash, today 1146880 cpu-read-cached + 1146880 cpu-hash
     obligations: fence-before-read release-before-reuse; check ok (41 states)
 vk pages up: (PROGN "span"), span 1
+amdgpu-up upload: 2097152 bytes, 2 CPU reads
+  class (none):
+    host-cached: param-words in-place, row-hash drop; price 2097152 cpu-write-host-cached + 2621440 gpu-read-host-cached + 28000 cpu-read-host-cached + 7000 call-ffi + 1 gpu-dispatch
+      param-words: an unmeasured rate decides: cpu-read-host-cached call-ffi cpu-write-system inline-write
+    host-wc: param-words shadow, row-hash drop; price 2097152 cpu-write-host-wc + 2621440 gpu-read-host-wc + 28000 cpu-write-system + 1 gpu-dispatch
+      param-words not in-place: a CPU read of write-combined memory
+      row-hash not in-place: a CPU read of write-combined memory
+      param-words: an unmeasured rate decides: cpu-write-system inline-write
+    plan: host-cached, today's memory stays (an unmeasured rate decides: cpu-write-host-cached gpu-read-host-cached cpu-read-host-cached call-ffi gpu-dispatch cpu-write-host-wc gpu-read-host-wc cpu-write-system); obligations: none; today 2097152 cpu-write-host-cached + 2621440 gpu-read-host-cached + 552288 cpu-read-host-cached + 138072 call-ffi + 524288 cpu-hash + 1 gpu-dispatch
+amdgpu-up upload: 2097152 bytes, 2 CPU reads
+  class (none):
+    host-cached: param-words shadow, row-hash drop; price 425830400000 fs
+    host-wc: param-words shadow, row-hash drop; price 237086720000 fs
+      param-words not in-place: a CPU read of write-combined memory
+      row-hash not in-place: a CPU read of write-combined memory
+    plan: host-wc; obligations: writer-writes-shadow; today 1327305600000 fs
+amdgpu-up: memory wc, words shadow, rows dropped
+i915-up data: 2097152 bytes, 2 CPU reads
+  class (none):
+    today's in-place reads break a fact: param-words row-hash (a CPU read of host-wc)
+    host-wc: param-words shadow, row-hash drop; price 2097152 cpu-write-host-wc + 2621440 gpu-read-host-wc + 28000 cpu-write-system + 1 gpu-dispatch
+      param-words not in-place: a CPU read of write-combined memory
+      row-hash not in-place: a CPU read of write-combined memory
+    plan: host-wc; obligations: writer-writes-shadow; today 2097152 cpu-write-host-wc + 2621440 gpu-read-host-wc + 552288 cpu-read-host-wc + 138072 call-ffi + 524288 cpu-hash + 1 gpu-dispatch
+i915: words shadow, rows dropped
 [exit 0]

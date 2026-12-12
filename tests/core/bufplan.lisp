@@ -364,3 +364,69 @@
 ;; a copy whose plan is the same in both classes (Vulkan's pages up: the span, the store's rate differs): one body
 (let ((e (macroexpand-1 '(bufplan-copy-case (:vk-pages gs-pages-up n) (:put32 "put32") (:put-span "span")))))
   (format t "vk pages up: ~S, span ~D~%" (car (last e)) (copies "span" e)))
+
+;;;; ---- CPU reads of a buffer: shadows (PR 3) ---------------------------------------------------------------------
+;;;; The upload ring is written by the CPU and read by the GPU, and read back by the CPU in two places: the 7
+;;;; parameter words of each dispatch, copied from upload into its kernel arguments (a value, 28 bytes), and the
+;;;; hash of each uploaded row, which skips the rect copy into device memory when the row is unchanged (a check;
+;;;; its hit rate after any draw is 0: every dispatch clears the digests). A frame here: 1000 dispatches, 64 pages
+;;;; of rows (the test's). A CPU read makes write-combined memory illegal; a shadow (the writer keeps the words in a
+;;;; CPU array too) or a dropped check makes the buffer write-only, and :host-wc legal.
+
+(defmacro declare-upload (host rates)
+  `(progn
+     (define-buffer-host ,host
+       :memories ((:host-cached :where :host :cpu :cached :gpu :remote) (:host-wc :where :host :cpu :wc :gpu :remote)
+                  (:system :where :host :cpu :cached :gpu :none))
+       :rates ,rates
+       :engines ((:cpu-copy) (:gpu-compute) (:inline-write :max-bytes 1024))
+       :in-flight 3)
+     (define-buffer ,host upload :memory (:any-of :host-cached :host-wc) :writer :cpu :ring 3 :bytes 2097152
+       :access (((:cpu :write :mem) :bytes 1) ((:gpu :read :mem) :bytes 1))
+       :cpu-reads ((:param-words :kind :value :bytes 28 :count 1000
+                                 :terms (((:cpu :read :mem) :bytes 1) ((:call :ffi) :words 1))
+                                 :shadow (((:cpu :write :system) :bytes 1))
+                                 :inline (((:inline :write) :bytes 1)))
+                   (:row-hash :kind :check :bytes 524288 :hit 0
+                              :terms (((:cpu :read :mem) :bytes 1) ((:call :ffi) :words 1) ((:cpu :hash) :bytes 1))
+                              :saves (((:gpu :read :mem) :bytes 1) ((:gpu :dispatch) :n 1)))))))
+;; nothing measured: the row hash is dropped (it costs a read and saves nothing); the parameter words stay in place
+;; on cached memory (a shadow's store against a read: a rate decides); on write-combined memory the words must be
+;; shadowed or inline, and which needs a rate: the first, the shadow, and the plan says so. Today's memory stays
+(declare-upload :amdgpu-up
+  (((:cpu :write :host-cached) nil) ((:cpu :write :host-wc) nil) ((:cpu :read :host-cached) nil)
+   ((:gpu :read :host-cached) nil) ((:gpu :read :host-wc) nil) ((:cpu :write :system) nil) ((:cpu :hash) nil)
+   ((:call :ffi) nil) ((:inline :write) nil) ((:gpu :dispatch) nil)))
+(bufplan-reads-table :amdgpu-up 'upload)
+;; measured (the test's numbers): stores to write-combined memory and the GPU's reads of it cheaper than snooped
+;; cached memory; a shadow's store cheaper than a read through a call: write-combined, the words shadowed
+(declare-upload :amdgpu-up
+  (((:cpu :write :host-cached) 100000) ((:cpu :write :host-wc) 60000) ((:cpu :read :host-cached) 100000)
+   ((:gpu :read :host-cached) 80000) ((:gpu :read :host-wc) 40000) ((:cpu :write :system) 50000)
+   ((:cpu :hash) 300000) ((:call :ffi) 5000000) ((:inline :write) 2000000) ((:gpu :dispatch) 5000000000)))
+(bufplan-reads-table :amdgpu-up 'upload)
+(format t "amdgpu-up: memory ~A, words ~A, rows ~A~%"
+        (bufplan-memory-case (:amdgpu-up upload) (:host-cached "cached") (:host-wc "wc"))
+        (bufplan-read-case (:amdgpu-up upload :param-words) (:in-place "in place") (:shadow "shadow") (:inline "inline"))
+        (bufplan-read-case (:amdgpu-up upload :row-hash) (:in-place "hashed") (:drop "dropped")))
+
+;; ---- i915: one write-combined buffer; today both reads are CPU reads of it ---------------------------------------
+(define-buffer-host :i915-up
+  :memories ((:host-wc :where :host :cpu :wc :gpu :local) (:system :where :host :cpu :cached :gpu :none))
+  :rates (((:cpu :write :host-wc) nil) ((:gpu :read :host-wc) nil) ((:cpu :read :host-wc) nil)
+          ((:cpu :write :system) nil) ((:cpu :hash) nil) ((:call :ffi) nil) ((:gpu :dispatch) nil))
+  :engines ((:cpu-copy) (:gpu-compute))
+  :in-flight 1)
+(define-buffer :i915-up data :memory :host-wc :writer :cpu :ring 1 :bytes 2097152
+  :access (((:cpu :write :mem) :bytes 1) ((:gpu :read :mem) :bytes 1))
+  :cpu-reads ((:param-words :kind :value :bytes 28 :count 1000
+                            :terms (((:cpu :read :mem) :bytes 1) ((:call :ffi) :words 1))
+                            :shadow (((:cpu :write :system) :bytes 1)))
+              (:row-hash :kind :check :bytes 524288 :hit 0
+                         :terms (((:cpu :read :mem) :bytes 1) ((:call :ffi) :words 1) ((:cpu :hash) :bytes 1))
+                         :saves (((:gpu :read :mem) :bytes 1) ((:gpu :dispatch) :n 1)))))
+;; both forced by the fact, no rate needed: the words shadowed, the hash dropped
+(bufplan-reads-table :i915-up 'data)
+(format t "i915: words ~A, rows ~A~%"
+        (bufplan-read-case (:i915-up data :param-words) (:shadow "shadow"))
+        (bufplan-read-case (:i915-up data :row-hash) (:drop "dropped")))

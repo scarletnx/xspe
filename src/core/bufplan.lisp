@@ -25,7 +25,14 @@
 ;;;;                                     ; most one call takes; nil: the host has it but it is not usable here
 ;;;;   :in-flight N)                     ; submissions the GPU may have in flight
 ;;;;
-;;;; (define-buffer HOST NAME :memory MEM|(:if FACT MEM MEM) :writer :gpu|:cpu :ring DEPTH
+;;;; (define-buffer HOST NAME :memory MEM|(:if FACT MEM MEM)|(:any-of MEM ...) :writer :gpu|:cpu :ring DEPTH
+;;;;   :bytes N                          ; written a frame (a placed buffer's price)
+;;;;   :access (TERM ...)                ; what writing and reading it costs, :mem in a key its memory
+;;;;   :cpu-reads ((READ :kind :value|:check :bytes N :count N :terms (TERM ...)   ; every CPU read of it
+;;;;                     :shadow (TERM ...)        ; a value kept where the CPU reads it too: the writer's extra stores
+;;;;                     :inline (TERM ...)        ; a value written into the command stream instead
+;;;;                     :saves (TERM ...) :hit PERCENT)   ; a check: the work it skips, and how often it does
+;;;;               ...)
 ;;;;   :layouts ((LAYOUT TERM ...) ...)) ; the layouts the writer can produce, each with the price of producing it
 ;;;;
 ;;;; (define-buffer-flow HOST FLOW :from BUFFER :bytes N
@@ -75,6 +82,15 @@
 ;;;; word: one call against a call a word, the same bytes), else today's, and the plan names the rates. A copy
 ;;;; whose :when does not hold is elided. Buffers no flow or copy names are unread: their allocation is elided.
 ;;;;
+;;;; A buffer's CPU reads decide which memories it may take. In each memory each read takes a way: in place
+;;;; (never in :wc or :none memory), a shadow (a value the writer also keeps where the CPU reads it: the buffer
+;;;; becomes write-only), inline (into the command stream, within :inline-write's :max-bytes), or, for a check
+;;;; that only skips work, dropped (its read gone, the work always done; a check that never hits is dropped by
+;;;; dominance, no rate needed). A memory where a read has no legal way is not legal. The buffer of (:any-of ...)
+;;;; takes the cheapest legal memory no more than every other, else today's (the first), and the plan names the
+;;;; rates that decide. Where today's own reads break a fact (a CPU read of write-combined memory), the plan says
+;;;; so and takes a legal way.
+;;;;
 ;;;; Strategies, per consumer: native (the consumer takes the producer's layout, in place or by import: no copy),
 ;;;; copy (a copy into the consumer in the same layout), convert (a copy that changes the layout), fused (a read
 ;;;; folded into another consumer's pass), today. Buffers of :intermediates the plan does not use are elided.
@@ -97,6 +113,9 @@
 ;;;; (bufplan-copy-case (HOST COPY BYTES) (OPTION form ...) ... (:elide form ...))
 ;;;;   expands to the clause of the option the plan chose at BYTES: a test of BYTES against each threshold, none
 ;;;;   when one option takes every size; switched on the class where the classes differ.
+;;;; (bufplan-read-case (HOST BUFFER READ) (:in-place form ...) (:shadow ...) (:inline ...) (:drop ...))
+;;;;   the clause of the way the plan chose for READ of BUFFER.
+;;;; (bufplan-memory-case (HOST BUFFER) (MEMORY form ...) ...)   the memory the plan placed BUFFER in.
 ;;;; (bufplan-set-class HOST FACT VALUE)   at open: the run's fact (VALUE 0 or 1)
 ;;;;
 ;;;; ---- Counters -------------------------------------------------------------------------------------------------
@@ -158,9 +177,9 @@
   (defun bufplan-buffer-memory (host buffer facts)
     "the name of BUFFER's memory under FACTS: its :memory, or of (:if FACT A B) A when FACT holds, else B"
     (let ((m (getf buffer :memory)))
-      (if (and (consp m) (eq (car m) :if))
-          (if (member (second m) facts) (third m) (fourth m))
-          m)))
+      (cond ((and (consp m) (eq (car m) :if)) (if (member (second m) facts) (third m) (fourth m)))
+            ((and (consp m) (eq (car m) :any-of)) (second m))   ; placed by BUFPLAN-READS-SOLVE; today's first
+            (t m))))
 
   (defun bufplan-flow (host name)
     (or (cdr (assoc name (getf (bufplan-host host) :flows)))
@@ -605,6 +624,153 @@
                           (mapcan (lambda (c) (list (getf (cdr c) :from) (getf (cdr c) :to))) (getf h :copies)))))
       (remove-if (lambda (b) (member b named)) (mapcar #'car (getf h :buffers)))))
 
+  ;; ---- CPU reads of a buffer: in place, shadowed, dropped; the buffer's memory --------------------------------
+
+  (defun bufplan-buffer-memories (buffer facts host)
+    "the memories BUFFER may be placed in under FACTS: its :any-of (today's first), else its one memory"
+    (let ((m (getf buffer :memory)))
+      (if (and (consp m) (eq (car m) :any-of)) (cdr m) (list (bufplan-buffer-memory host buffer facts)))))
+
+  (defun bufplan-mem-terms (terms mem)
+    "TERMS with :mem in a key replaced by the memory's name"
+    (mapcar (lambda (tm) (cons (mapcar (lambda (k) (if (eq k :mem) mem k)) (first tm)) (cdr tm))) terms))
+
+  (defun bufplan-scale (counts num den)
+    "COUNTS x NUM / DEN, each count rounded down"
+    (mapcar (lambda (c) (cons (car c) (floor (* (cdr c) num) den))) counts))
+
+  (defun bufplan-read-in-place (read memname)
+    "the counts of READ in place in MEMNAME (a check also does the work it fails to skip), legal or not"
+    (let* ((p (cdr read)) (bytes (getf p :bytes)) (n (or (getf p :count) 1))
+           (counts (bufplan-scale (bufplan-terms (bufplan-mem-terms (getf p :terms) memname) bytes) n 1)))
+      (if (eq (getf p :kind) :check)
+          (bufplan-add counts (bufplan-scale (bufplan-terms (bufplan-mem-terms (getf p :saves) memname)
+                                                            (or (getf p :saved-bytes) bytes))
+                                             (* n (- 100 (getf p :hit 0))) 100))
+          counts)))
+
+  (defun bufplan-read-ways (host read memname)
+    "the legal ways of READ (a :cpu-reads entry) when its buffer is in MEMNAME: ((way counts obligation) ...),
+     and the reasons of the illegal ones"
+    (let* ((p (cdr read)) (mem (bufplan-memory host memname)) (bytes (getf p :bytes)) (n (or (getf p :count) 1))
+           (inline (assoc :inline-write (getf (bufplan-host host) :engines)))
+           (work (bufplan-terms (bufplan-mem-terms (getf p :saves) memname) (or (getf p :saved-bytes) bytes)))
+           (ways nil) (why nil))
+      ;; in place: the CPU reads the buffer's memory (a check also does the work it fails to skip)
+      (cond ((eq (getf mem :cpu) :wc) (push "in-place: a CPU read of write-combined memory" why))
+            ((eq (getf mem :cpu) :none) (push "in-place: the CPU cannot reach the memory" why))
+            (t (push (list :in-place (bufplan-read-in-place read memname) nil) ways)))
+      (if (eq (getf p :kind) :check)
+          ;; a check whose only use is to skip work: dropped, the work always done
+          (push (list :drop (bufplan-scale work n 1) nil) ways)
+          (progn
+            ;; a value: kept where the CPU reads it (the writer writes both), or written into the command stream
+            (if (getf p :shadow)
+                (push (list :shadow (bufplan-scale (bufplan-terms (getf p :shadow) bytes) n 1) :writer-writes-shadow) ways)
+                (push "shadow: not bounded (no :shadow price)" why))
+            (when (getf p :inline)
+              (cond ((null inline) (push "inline: the host has no inline-write engine" why))
+                    ((and (getf (cdr inline) :max-bytes) (> bytes (getf (cdr inline) :max-bytes)))
+                     (push (format nil "inline: ~D bytes, the engine takes ~D at most" bytes (getf (cdr inline) :max-bytes))
+                           why))
+                    (t (push (list :inline (bufplan-scale (bufplan-terms (getf p :inline) bytes) n 1) :writer-writes-inline)
+                             ways))))))
+      (values (reverse ways) (reverse why))))
+
+  (defun bufplan-pick (host ways today)
+    "the way among WAYS ((way counts ...) ...) no more than every other, TODAY's first among equals -> the way and
+     nil; else today's when legal, or the first, and the unmeasured rates that decide"
+    (let ((order (append (remove-if-not (lambda (w) (eq (car w) today)) ways)
+                         (remove-if (lambda (w) (eq (car w) today)) ways))))
+      (dolist (w order)
+        (when (every (lambda (o) (or (eq o w) (eq (bufplan-le host (second w) (second o)) :yes))) ways)
+          (return-from bufplan-pick (values w nil))))
+      (let ((u nil))
+        (dolist (w ways) (dolist (k (nth-value 1 (bufplan-split host (second w)))) (pushnew (car k) u :test #'equal)))
+        (values (first order) (reverse u)))))
+
+  (defun bufplan-reads-solve (host name class)
+    "buffer NAME's memory and the way of each CPU read in CLASS: (:memory M :ways ((read way obligation) ...)
+     :counts C :today-counts T :note why :places ((memory legal-p ways-or-why counts) ...)). In each memory each
+     read takes its cheapest legal way (in place, a shadow, the command stream, or dropped when it is a check);
+     a memory where a read has no legal way is not legal. The memory: the cheapest legal one no more than
+     every other, else today's (the first) when legal, and the rates that decide"
+    (let* ((facts (bufplan-class-facts host class)) (buf (bufplan-buffer host name))
+           (mems (bufplan-buffer-memories buf facts host)) (bytes (or (getf buf :bytes) 0))
+           (places nil) (today-counts nil) (today-mem (first mems)))
+      (dolist (m mems)
+        (let ((counts (bufplan-terms (bufplan-mem-terms (getf buf :access) m) bytes)) (chosen nil) (bad nil) (notes nil))
+          (dolist (r (getf buf :cpu-reads))
+            (multiple-value-bind (ways why) (bufplan-read-ways host r m)
+              (if (null ways)
+                  (setq bad (format nil "~(~A~) has no legal way:~{ ~A;~}" (car r) why))
+                  (multiple-value-bind (w unknown) (bufplan-pick host ways :in-place)
+                    (when unknown (push (format nil "~(~A~): an unmeasured rate decides:~{ ~A~}" (car r)
+                                                (mapcar (lambda (k) (format nil "~(~{~A~^-~}~)" k)) unknown))
+                                        notes))
+                    (setq counts (bufplan-add counts (second w)))
+                    (push (list (car r) (first w) (third w) why) chosen)))
+              ;; today: every read in place, in today's memory
+              (when (eq m today-mem)
+                (setq today-counts (bufplan-add today-counts (bufplan-read-in-place r m))))))
+          (when (eq m today-mem)
+            (setq today-counts (bufplan-add (bufplan-terms (bufplan-mem-terms (getf buf :access) m) bytes) today-counts)))
+          (push (list m (not bad) (if bad bad (reverse chosen)) counts (reverse notes)) places)))
+      (setq places (reverse places))
+      (let* ((legal (remove-if-not #'second places))
+             (best (find-if (lambda (p) (every (lambda (o) (or (eq o p) (eq (bufplan-le host (fourth p) (fourth o)) :yes)))
+                                               legal))
+                            legal))
+             (note nil))
+        (unless best
+          (setq best (or (and (second (first places)) (first places)) (first legal)))
+          (when best
+            (let ((u nil))
+              (dolist (p legal) (dolist (k (nth-value 1 (bufplan-split host (fourth p)))) (pushnew (car k) u :test #'equal)))
+              (setq note (format nil "an unmeasured rate decides:~{ ~A~}"
+                                 (mapcar (lambda (k) (format nil "~(~{~A~^-~}~)" k)) (reverse u)))))))
+        (list :memory (and best (first best)) :ways (and best (third best)) :counts (and best (fourth best))
+              :today-counts today-counts :note note :places places
+              :today-bad (let ((tp (first places)))
+                           (remove nil (mapcar (lambda (r)
+                                                 (and (not (assoc :in-place (bufplan-read-ways host r (first tp))))
+                                                      (car r)))
+                                               (getf buf :cpu-reads))))))))
+
+  (defun bufplan-reads-table (host name)
+    "print buffer NAME's plan in every class: each memory it may take, each CPU read's way there, the choice"
+    (let* ((h (bufplan-host host)) (buf (bufplan-buffer host name)) (nclass (ash 1 (length (getf h :classes)))))
+      (format t "~(~A~) ~(~A~): ~D bytes, ~D CPU reads~%" host name (or (getf buf :bytes) 0)
+              (length (getf buf :cpu-reads)))
+      (dotimes (class nclass)
+        (let* ((facts (bufplan-class-facts host class)) (plan (bufplan-reads-solve host name class)))
+          (format t "  class~{ ~(~A~)~}~A:~%" facts (if facts "" " (none)"))
+          (when (getf plan :today-bad)
+            (format t "    today's in-place reads break a fact:~{ ~(~A~)~} (a CPU read of ~(~A~))~%" (getf plan :today-bad)
+                    (first (first (getf plan :places)))))
+          (dolist (p (getf plan :places))
+            (if (second p)
+                (progn
+                  (format t "    ~(~A~):~{ ~A~^,~}; price ~A~%" (first p)
+                          (mapcar (lambda (w) (format nil "~(~A~) ~(~A~)" (first w) (second w))) (third p))
+                          (bufplan-counts-string host (fourth p)))
+                  (dolist (w (third p))
+                    (dolist (y (fourth w)) (format t "      ~(~A~) not ~A~%" (first w) y)))
+                  (dolist (nt (fifth p)) (format t "      ~A~%" nt)))
+                (format t "    ~(~A~): not legal: ~A~%" (first p) (third p))))
+          (if (getf plan :memory)
+              (format t "    plan: ~(~A~)~A; obligations:~{ ~(~A~)~}~A; today ~A~%" (getf plan :memory)
+                      (if (getf plan :note) (format nil ", today's memory stays (~A)" (getf plan :note)) "")
+                      (remove-duplicates (remove nil (mapcar #'third (getf plan :ways))))
+                      (if (some #'third (getf plan :ways)) "" " none")
+                      (bufplan-counts-string host (getf plan :today-counts)))
+              (format t "    plan: none: no memory is legal~%"))))))
+
+  (defun bufplan-read-key (host name read class)
+    "the clause BUFPLAN-READ-CASE takes for READ of buffer NAME in CLASS"
+    (let ((w (assoc read (getf (bufplan-reads-solve host name class) :ways))))
+      (if w (second w) :in-place)))
+
   ;; ---- counters: the bytes each way moves ------------------------------------------------------------------
 
   (defvar *bufplan-counter-keys* nil "((host name . path) ...): the counters, the newest first; index = position from the end")
@@ -682,7 +848,9 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      ,@(let ((m (getf props :memory)))
          (mapcar (lambda (x) `(bufplan-memory ',host ',x))
-                 (if (and (consp m) (eq (car m) :if)) (cddr m) (list m))))
+                 (cond ((and (consp m) (eq (car m) :if)) (cddr m))
+                       ((and (consp m) (eq (car m) :any-of)) (cdr m))
+                       (t (list m)))))
      (bufplan-put ',host :buffers ',name ',props)))
 
 (defmacro define-buffer-flow (host name &rest props)
@@ -829,6 +997,27 @@
                   (format t "  measures together:~{ ~A~}~%"
                           (mapcar (lambda (k) (format nil "~(~{~A~^-~}~)" k)) tied))))))))
       (setq i (+ i 1)))))
+
+(defmacro bufplan-read-case ((host buffer read) &body clauses)
+  "the clause of the way the plan chose for READ of BUFFER: :in-place, :shadow, :inline or :drop (the file's header)"
+  (let* ((h (bufplan-host host)) (n (ash 1 (length (getf h :classes)))))
+    (bufplan-class-switch h (loop for c below n collect (bufplan-read-key host buffer read c))
+                          (lambda (k)
+                            (let ((cl (assoc k clauses)))
+                              (unless cl
+                                (error "bufplan-read-case ~S ~S ~S: the plan chose ~S, which has no clause"
+                                       host buffer read k))
+                              `(progn ,@(cdr cl)))))))
+
+(defmacro bufplan-memory-case ((host buffer) &body clauses)
+  "the clause of the memory the plan placed BUFFER in (its allocation; the file's header)"
+  (let* ((h (bufplan-host host)) (n (ash 1 (length (getf h :classes)))))
+    (bufplan-class-switch h (loop for c below n collect (getf (bufplan-reads-solve host buffer c) :memory))
+                          (lambda (k)
+                            (let ((cl (assoc k clauses)))
+                              (unless cl
+                                (error "bufplan-memory-case ~S ~S: the plan chose ~S, which has no clause" host buffer k))
+                              `(progn ,@(cdr cl)))))))
 
 (defmacro bufplan-set-class (host fact value)
   "the run's FACT of HOST (VALUE 0 or 1), at open"
