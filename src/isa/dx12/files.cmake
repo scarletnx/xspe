@@ -25,6 +25,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/defdx12.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pipe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sem.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sem-cmdlist.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sem-device.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sem-objects.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/emit.lisp

@@ -24,11 +24,286 @@
   (rtv-count 0 :type (unsigned-byte 32))
   (dsv 0 :type (unsigned-byte 64))
   (views (make-hash-table :test 'eql))
-  (render-pass-active nil :type boolean))
+  (render-pass-active nil :type boolean)
+  ;; handle generator & device state
+  (next-handle 1 :type (unsigned-byte 32))
+  (node-count 1 :type (unsigned-byte 32))
+  (device-removed-reason 0 :type (unsigned-byte 32))
+  (device-error-code 0 :type (unsigned-byte 32))
+  (stable-power-state 0 :type (unsigned-byte 8))
+  (bg-proc-mode 0 :type (unsigned-byte 32))
+  (device-handle 1 :type (unsigned-byte 64))
+  (adapter-luid-lo #x12345678 :type (unsigned-byte 32))
+  (adapter-luid-hi 0 :type (unsigned-byte 32))
+  ;; command lists, allocators & queues
+  (cmdlist-type 0 :type (unsigned-byte 32))
+  (cmdlist-open 1 :type (unsigned-byte 8))
+  (cmdlist-reset-count 0 :type (unsigned-byte 32))
+  (cmdlist-close-count 0 :type (unsigned-byte 32))
+  (cmdalloc-reset-count 0 :type (unsigned-byte 32))
+  (bundle-exec-count 0 :type (unsigned-byte 32))
+  (queue-exec-count 0 :type (unsigned-byte 32))
+  (queue-type 0 :type (unsigned-byte 32))
+  (queue-priority 0 :type (unsigned-byte 32))
+  (queue-flags 0 :type (unsigned-byte 32))
+  (queue-process-priority 0 :type (unsigned-byte 32))
+  (queue-global-priority 0 :type (unsigned-byte 32))
+  (timestamp-frequency 1000000000 :type (unsigned-byte 64))
+  (gpu-timestamp 0 :type (unsigned-byte 64))
+  (cpu-timestamp 0 :type (unsigned-byte 64))
+  ;; resources (32 slots), heaps (16 slots), descriptor heaps (16 slots), fences (32 slots)
+  (resource-count 0 :type (unsigned-byte 32))
+  (resource-dim (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+  (resource-width (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+  (resource-height (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1))
+  (resource-depth (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1))
+  (resource-mips (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1))
+  (resource-format (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+  (resource-flags (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+  (resource-state (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+  (resource-va (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+  (resource-heap-type (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1))
+  (resource-heap-flags (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+  (resource-mapped (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+  (resource-castable-count (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+  (active-resource 0 :type (unsigned-byte 32))
+  (next-gpu-va #x100000000 :type (unsigned-byte 64))
+  (forced-next-va 0 :type (unsigned-byte 64))
+  (heap-count 0 :type (unsigned-byte 32))
+  (heap-size (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+  (heap-type (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1))
+  (heap-flags (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+  (active-heap 0 :type (unsigned-byte 32))
+  (dheap-count 0 :type (unsigned-byte 32))
+  (dheap-type (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+  (dheap-num (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+  (dheap-flags (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+  (active-dheap 0 :type (unsigned-byte 32))
+  (desc-copy-count 0 :type (unsigned-byte 32))
+  (fence-count 0 :type (unsigned-byte 32))
+  (fence-value (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+  (fence-flags (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+  (fence-event (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+  (active-fence 0 :type (unsigned-byte 32))
+  ;; compute root bindings, graphics root UAV & inline 32-bit root constants
+  (compute-desc-table (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+  (compute-cbv (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+  (compute-srv (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+  (compute-uav (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+  (graphics-uav (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+  (compute-root-const (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+  (graphics-root-const (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+  ;; stream output targets (4 slots)
+  (so-va (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
+  (so-size (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
+  (so-filled-va (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
+  ;; extended dynamic command-list state
+  (shading-rate 0 :type (unsigned-byte 32))
+  (shading-rate-combiner0 0 :type (unsigned-byte 32))
+  (shading-rate-combiner1 0 :type (unsigned-byte 32))
+  (shading-rate-image 0 :type (unsigned-byte 64))
+  (view-instance-mask #xFFFFFFFF :type (unsigned-byte 32))
+  (ib-strip-cut-value 0 :type (unsigned-byte 32))
+  (sample-pos-per-pixel 0 :type (unsigned-byte 32))
+  (sample-pos-pixels 0 :type (unsigned-byte 32))
+  (predication-buffer 0 :type (unsigned-byte 64))
+  (predication-offset 0 :type (unsigned-byte 64))
+  (predication-op 0 :type (unsigned-byte 32))
+  (protected-session 0 :type (unsigned-byte 64))
+  (protected-session-flags 0 :type (unsigned-byte 32))
+  (protected-session-status 0 :type (unsigned-byte 32))
+  ;; dispatches, raytracing, mesh, work graphs, state objects & meta-commands
+  (dispatch-x 0 :type (unsigned-byte 32))
+  (dispatch-y 0 :type (unsigned-byte 32))
+  (dispatch-z 0 :type (unsigned-byte 32))
+  (dispatch-count 0 :type (unsigned-byte 32))
+  (mesh-x 0 :type (unsigned-byte 32))
+  (mesh-y 0 :type (unsigned-byte 32))
+  (mesh-z 0 :type (unsigned-byte 32))
+  (mesh-count 0 :type (unsigned-byte 32))
+  (rays-width 0 :type (unsigned-byte 32))
+  (rays-height 0 :type (unsigned-byte 32))
+  (rays-depth 0 :type (unsigned-byte 32))
+  (rays-count 0 :type (unsigned-byte 32))
+  (bvh-build-count 0 :type (unsigned-byte 32))
+  (bvh-copy-count 0 :type (unsigned-byte 32))
+  (active-state-object 0 :type (unsigned-byte 64))
+  (state-object-count 0 :type (unsigned-byte 32))
+  (pipeline-stack-size 1024 :type (unsigned-byte 64))
+  (program-type 0 :type (unsigned-byte 32))
+  (graph-dispatch-count 0 :type (unsigned-byte 32))
+  (meta-cmd-count 0 :type (unsigned-byte 32))
+  (meta-cmd-init-count 0 :type (unsigned-byte 32))
+  (meta-cmd-exec-count 0 :type (unsigned-byte 32))
+  (linalg-convert-count 0 :type (unsigned-byte 32))
+  ;; copies, barriers, clears, discards, queries, residency & tiling
+  (copy-count 0 :type (unsigned-byte 32))
+  (last-copy-bytes 0 :type (unsigned-byte 64))
+  (resolve-count 0 :type (unsigned-byte 32))
+  (barrier-count 0 :type (unsigned-byte 32))
+  (uav-clear-count 0 :type (unsigned-byte 32))
+  (discard-count 0 :type (unsigned-byte 32))
+  (write-imm-count 0 :type (unsigned-byte 32))
+  (tile-update-count 0 :type (unsigned-byte 32))
+  (resident-count 0 :type (unsigned-byte 32))
+  (query-heap-count 0 :type (unsigned-byte 32))
+  (query-active-count 0 :type (unsigned-byte 32))
+  (query-resolved-count 0 :type (unsigned-byte 32))
+  (query-values (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+  ;; debug events, markers, private data, callbacks & lifetime
+  (event-depth 0 :type (unsigned-byte 32))
+  (marker-count 0 :type (unsigned-byte 32))
+  (object-name 0 :type (unsigned-byte 64))
+  (private-data-size 0 :type (unsigned-byte 32))
+  (private-data-ptr 0 :type (unsigned-byte 64))
+  (callback-count 0 :type (unsigned-byte 32))
+  (trim-cookie-count 0 :type (unsigned-byte 32))
+  (lifetime-state 0 :type (unsigned-byte 32))
+  (owned-destroyed-count 0 :type (unsigned-byte 32))
+  ;; pipeline library, shader cache, state-object DB, DRED, dump, tools & SDK
+  (lib-pipe-count 0 :type (unsigned-byte 32))
+  (cache-entry-count 0 :type (unsigned-byte 32))
+  (cache-size-bytes 0 :type (unsigned-byte 64))
+  (cache-delete-on-destroy 0 :type (unsigned-byte 8))
+  (cache-mode 0 :type (unsigned-byte 32))
+  (default-cache-session 0 :type (unsigned-byte 64))
+  (sodb-pso-count 0 :type (unsigned-byte 32))
+  (sodb-so-count 0 :type (unsigned-byte 32))
+  (sodb-tx-active 0 :type (unsigned-byte 8))
+  (sodb-tx-type 0 :type (unsigned-byte 32))
+  (sodb-journal-mode 0 :type (unsigned-byte 32))
+  (sodb-capture-enabled 0 :type (unsigned-byte 8))
+  (sodb-app-desc 0 :type (unsigned-byte 64))
+  (dred-breadcrumbs-enable 0 :type (unsigned-byte 32))
+  (dred-pagefault-enable 0 :type (unsigned-byte 32))
+  (dred-watson-enable 0 :type (unsigned-byte 32))
+  (dred-context-enable 0 :type (unsigned-byte 32))
+  (dred-markers-only 0 :type (unsigned-byte 8))
+  (dump-driver-options 0 :type (unsigned-byte 32))
+  (dump-retain 0 :type (unsigned-byte 8))
+  (dump-blob-count 0 :type (unsigned-byte 32))
+  (tools-instrumentation 0 :type (unsigned-byte 8))
+  (tools-annotation-mode 0 :type (unsigned-byte 32))
+  (tools-reserved-va-count 0 :type (unsigned-byte 32))
+  (tools-driver-blob 0 :type (unsigned-byte 64))
+  (sdk-version 614 :type (unsigned-byte 32))
+  (factory-flags 0 :type (unsigned-byte 32))
+  (experimental-feature-count 0 :type (unsigned-byte 32))
+  (async-fallback-enabled 0 :type (unsigned-byte 8))
+  (strict-validation-disabled 0 :type (unsigned-byte 8))
+  (blob-ptr 0 :type (unsigned-byte 64))
+  (blob-size 0 :type (unsigned-byte 64))
+  (swapchain-sync-count 0 :type (unsigned-byte 32))
+  (shared-handle-count 0 :type (unsigned-byte 32)))
 
 (defun dx12-bool (x)
   "normalize a C BOOL / uint8_t flag to 0 or 1"
   (if (zerop x) 0 1))
+
+(defun dx12-alloc-handle (m tag)
+  "allocate a tagged 64-bit COM object handle on M"
+  (let ((id (dx12-model-next-handle m)))
+    (setf (dx12-model-next-handle m) (1+ id))
+    (logior (ash tag 32) id)))
+
+(defun dx12-store-u64 (arena ptr val)
+  "write a uint64_t VAL to arena address PTR when non-null"
+  (when (/= ptr 0)
+    (dx12a-put64 arena (dx12a-off arena ptr) val))
+  val)
+
+(defun dx12-store-u32 (arena ptr val)
+  "write a uint32_t VAL to arena address PTR when non-null"
+  (when (/= ptr 0)
+    (dx12a-put32 arena (dx12a-off arena ptr) val))
+  val)
+
+(defun dx12-store-s32 (arena ptr val)
+  "write an int32_t VAL to arena address PTR when non-null"
+  (when (/= ptr 0)
+    (dx12a-put32 arena (dx12a-off arena ptr) (ldb (byte 32 0) val)))
+  val)
+
+(defun dx12-resource-slot (handle)
+  (logand handle 31))
+
+(defun dx12-fence-slot (handle)
+  (logand handle 31))
+
+(defun dx12-heap-slot (handle)
+  (logand handle 15))
+
+(defun dx12-dheap-slot (handle)
+  (logand handle 15))
+
+(defun dx12-resource-byte-size (dim width height depth)
+  "estimate aligned resource allocation size in bytes"
+  (let* ((w (max 1 width))
+         (h (max 1 height))
+         (d (max 1 depth))
+         (raw (if (= dim 1) w (* w h d 4))))
+    (logand (+ raw 65535) (lognot 65535))))
+
+(defun dx12-register-resource (m dim width height depth mips fmt flags init-state
+                               heap-type heap-flags castable-count)
+  "register a newly created ID3D12Resource in M and return its tagged handle"
+  (let* ((idx (logand (dx12-model-resource-count m) 31))
+         (sz (dx12-resource-byte-size dim width height depth))
+         (va (if (/= (dx12-model-forced-next-va m) 0)
+                 (prog1 (dx12-model-forced-next-va m)
+                   (setf (dx12-model-forced-next-va m) 0))
+                 (prog1 (dx12-model-next-gpu-va m)
+                   (setf (dx12-model-next-gpu-va m) (+ (dx12-model-next-gpu-va m) sz)))))
+         (h (logior (ash #x8E 32) idx)))
+    (setf (dx12-model-resource-count m) (1+ (dx12-model-resource-count m))
+          (dx12-model-active-resource m) idx
+          (aref (dx12-model-resource-dim m) idx) dim
+          (aref (dx12-model-resource-width m) idx) width
+          (aref (dx12-model-resource-height m) idx) (max 1 height)
+          (aref (dx12-model-resource-depth m) idx) (max 1 depth)
+          (aref (dx12-model-resource-mips m) idx) (max 1 mips)
+          (aref (dx12-model-resource-format m) idx) fmt
+          (aref (dx12-model-resource-flags m) idx) flags
+          (aref (dx12-model-resource-state m) idx) init-state
+          (aref (dx12-model-resource-va m) idx) va
+          (aref (dx12-model-resource-heap-type m) idx) heap-type
+          (aref (dx12-model-resource-heap-flags m) idx) heap-flags
+          (aref (dx12-model-resource-mapped m) idx) 0
+          (aref (dx12-model-resource-castable-count m) idx) castable-count)
+    h))
+
+(defun dx12-register-heap (m size htype hflags)
+  "register a newly created ID3D12Heap in M and return its tagged handle"
+  (let* ((idx (logand (dx12-model-heap-count m) 15))
+         (h (logior (ash #xAE 32) idx)))
+    (setf (dx12-model-heap-count m) (1+ (dx12-model-heap-count m))
+          (dx12-model-active-heap m) idx
+          (aref (dx12-model-heap-size m) idx) size
+          (aref (dx12-model-heap-type m) idx) htype
+          (aref (dx12-model-heap-flags m) idx) hflags)
+    h))
+
+(defun dx12-register-dheap (m dtype num flags)
+  "register a newly created ID3D12DescriptorHeap in M and return its tagged handle"
+  (let* ((idx (logand (dx12-model-dheap-count m) 15))
+         (h (logior (ash #xD0 32) idx)))
+    (setf (dx12-model-dheap-count m) (1+ (dx12-model-dheap-count m))
+          (dx12-model-active-dheap m) idx
+          (aref (dx12-model-dheap-type m) idx) dtype
+          (aref (dx12-model-dheap-num m) idx) num
+          (aref (dx12-model-dheap-flags m) idx) flags)
+    h))
+
+(defun dx12-register-fence (m init-val flags)
+  "register a newly created ID3D12Fence in M and return its tagged handle"
+  (let* ((idx (logand (dx12-model-fence-count m) 31))
+         (h (logior (ash #xFE 32) idx)))
+    (setf (dx12-model-fence-count m) (1+ (dx12-model-fence-count m))
+          (dx12-model-active-fence m) idx
+          (aref (dx12-model-fence-value m) idx) init-val
+          (aref (dx12-model-fence-flags m) idx) flags
+          (aref (dx12-model-fence-event m) idx) 0)
+    h))
 
 ;; ---- canonical core:gfx <-> Direct3D 12 enum maps ----
 
@@ -201,6 +476,21 @@
           (push (char-upcase c) out)))
       (coerce (nreverse out) 'string)))
 
+  (defun dx12-iface-short-kebab (iface)
+    "strip ID3D12 / ID3D10 / ID3D prefix and convert to kebab-case"
+    (let ((s (cond
+               ((and (>= (length iface) 6) (string= (subseq iface 0 6) "ID3D12"))
+                (subseq iface 6))
+               ((and (>= (length iface) 6) (string= (subseq iface 0 6) "ID3D10"))
+                (subseq iface 6))
+               ((and (>= (length iface) 4) (string= (subseq iface 0 4) "ID3D"))
+                (subseq iface 4))
+               (t iface))))
+      (dx12-method-kebab s)))
+
+  (defun dx12-method-unique-p (method)
+    (<= (count method *dx12-command-list* :key #'dx12c-name :test #'string=) 1))
+
   (defun dx12-rewrite-io (form arena-expr)
     (cond
       ((atom form) form)
@@ -236,7 +526,11 @@
   (let ((cmd (dx12-find-command iface method)))
     (multiple-value-bind (doc cost inputs extra-writes sem-body) (dx12-parse-sem-body body)
       (let* ((writes nil)
-             (fn-name (intern (format nil "DX12/~A" (dx12-method-kebab method))))
+             (fn-name (intern (if (dx12-method-unique-p method)
+                                  (format nil "DX12/~A" (dx12-method-kebab method))
+                                  (format nil "DX12/~A/~A"
+                                          (dx12-iface-short-kebab iface)
+                                          (dx12-method-kebab method)))))
              (m-var (intern "M"))
              (a-var (intern "ARENA"))
              (gfx-var (intern "GFX" :core))

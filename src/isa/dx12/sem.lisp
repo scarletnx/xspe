@@ -284,5 +284,8 @@
     (thread-group-count-x thread-group-count-y thread-group-count-z)
   "dispatch compute thread groups"
   (:cost :draw)
-  (declare (ignore thread-group-count-x thread-group-count-y thread-group-count-z))
-  (setf (gs draw serial) (wrap 32 (+ (gs draw serial) 1))))
+  (setf (dx12-model-dispatch-x m) thread-group-count-x
+        (dx12-model-dispatch-y m) thread-group-count-y
+        (dx12-model-dispatch-z m) thread-group-count-z
+        (dx12-model-dispatch-count m) (1+ (dx12-model-dispatch-count m))
+        (gs draw serial) (wrap 32 (+ (gs draw serial) 1))))

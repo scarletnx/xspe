@@ -1,0 +1,9 @@
+coverage: 372/372 missing=0 unbound=0 dups=0
+queue: type=0 prio=100 proc-prio=2
+cmdlist: type=0 open=0 resets=1 closes=1 alloc-resets=1
+dheap: num=128 inc=32 copied=1 view=CBV
+res: heap=1048576 width=4096 alloc=65536 va=#x400000000 map=#x400000000 state=4 barriers=1
+sync: v1=25 v2=42 flags=1 execs=2 gpu-ts=2100
+exec: disp=(8,4,1) mesh=(16,1,1) rays=(1920,1080,1) bvh-pre=12288 stack=4096 vrs=5 cut=2 vim=3 qval=3100
+meta: cache=1/512 tx=1->0 psos=1 stat-so=1 instr=1 fb=1 val=1
+[exit 0]

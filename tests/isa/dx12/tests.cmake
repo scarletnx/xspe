@@ -54,6 +54,7 @@ endif()
 
 # semantics on core:gfx, PSO/RootSig bake, cost planner & emitter round-trip
 xspe_eval_test(dx12_sem ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/sem.lisp)
+xspe_eval_test(dx12_sem_all ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/sem_all.lisp)
 xspe_eval_test(dx12_cost ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/cost.lisp)
 xspe_eval_test(dx12_emit_sem ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/emitsem.lisp)
 
