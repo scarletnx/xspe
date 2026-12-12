@@ -511,9 +511,19 @@ xspe_eval_test(isel_spux86_avx2 ${XSPE_CORE} ${XSPE_SPU} ${xspe_x86_zen3} ${XSPE
     ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/spux86q.lisp)
 # the A64 plans the recompiler takes (*a64-x86-groups*): searched in XSPE_CTIL_WORKERS workers, each test taking as
 # many of ctest's jobs, then each checked on samples and proved
-# A64 host tiles derived from src/isa/a64 DEFINSNs (src/isel/a64.lisp): semantic soundness and encode/decode round-trip
-xspe_eval_test(isel_a64tiles ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+# A64 host tiles derived from src/isa/a64 DEFINSNs (src/isel/a64.lisp, a64vec.lisp):
+# semantic soundness and encode/decode round-trip across integer, scalar FP, and 128-bit NEON tiles
+xspe_eval_test(isel_a64tiles ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/a64tiles.lisp)
+set_tests_properties(isel_a64tiles PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_a64tiles OPTS --workers ${XSPE_CTIL_WORKERS})
+# SPU -> A64 through the generic front (src/isel/front.lisp, a64vec.lisp, spua64.lisp):
+# 128-bit registers in derived NEON tiles, local store as a declared space, every covering
+# checked on samples, proved by SAT, and every emitted A64 tile round-tripped through decode
+xspe_eval_test(isel_spua64 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
+    ${XSPE_ISEL_SPUA64} ${CMAKE_CURRENT_LIST_DIR}/spua64.lisp)
+set_tests_properties(isel_spua64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_spua64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # the PPU's instructions with an A64 plan (the A64 recompiler's native set)
 xspe_eval_test(isel_ppca64 ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${CMAKE_CURRENT_LIST_DIR}/ppca64.lisp)

@@ -18,7 +18,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(a64-tiles a64-insn-tiles a64-tile-of))
+  (export '(a64-tiles a64-scalar-tiles a64-insn-tiles a64-tile-of))
 
   (defparameter *a64-source-fields* '(isa.a64::rn isa.a64::rm isa.a64::ra)
     "the register fields a form reads, in the order of the tile's sources")
@@ -480,7 +480,7 @@
   (defun a64-cc-table (w)
     "((candidate producer condition) ...): each canonical comparison of PA and PB at width W (X86-CC-CANDIDATES)
      with the producer (:cmp, SUBS; :tst, ANDS) and the condition code that computes it; the bit tests have none"
-    (let ((cs (x86-cc-candidates 'pa 'pb w)))
+    (let ((cs (cc-candidates 'pa 'pb w)))
       (loop for c in cs
             for (producer cond) in '((:cmp lt) (:cmp le) (:cmp gt) (:cmp ge) (:cmp lo) (:cmp ls) (:cmp hi) (:cmp hs)
                                      (:cmp eq) (:cmp ne) (:tst eq) (:tst ne) (:tst mi) (:tst pl) (nil nil) (nil nil))
@@ -551,13 +551,23 @@
           (list :op '(:shift7 :right) :rkind :i64 :params '(s0 s1) :okinds '(:i64 :i64)
                 :body '(ash s0 (- (bit-field s1 0 7))) :insn 'isa.a64::lsrv-64 :consumer 'isa.a64::and-log-shift-64)))
 
+  (defvar *a64-scalar-tiles* nil)
   (defvar *a64-tiles* nil)
   (defvar *a64-tile-index* nil "the tiles by their :op (EQUAL)")
 
+  (defun a64-scalar-tiles ()
+    "scalar integer A64 tiles: the DEFINSN-derived integer forms, comparisons, flat loads/stores and 7-bit shifts"
+    (or *a64-scalar-tiles*
+        (setq *a64-scalar-tiles*
+              (append (a64-insn-tiles) (a64-cc-tiles) (a64-memory-tiles) (a64-shift7-tiles)))))
+
   (defun a64-tiles ()
-    "every A64 tile: the DEFINSN-derived integer forms, the comparisons, the loads/stores and the 7-bit shifts"
+    "every A64 tile: scalar integer, derived scalar FP and 128-bit NEON (a64vec.lisp), comparisons, memory and shift7"
     (or *a64-tiles*
-        (let ((ts (append (a64-insn-tiles) (a64-cc-tiles) (a64-memory-tiles) (a64-shift7-tiles)))
+        (let ((ts (append (a64-scalar-tiles)
+                          (when (fboundp 'a64-fp-tiles) (a64-fp-tiles))
+                          (when (fboundp 'a64-neon-tiles) (a64-neon-tiles))
+                          (when (fboundp 'a64-smem-tiles) (a64-smem-tiles))))
               (h (make-hash-table :test #'equal)))
           (dolist (tl ts) (setf (gethash (getf tl :op) h) tl))
           (setq *a64-tile-index* h *a64-tiles* ts))))
@@ -572,8 +582,13 @@
     (or (host-gpr-width 'isa.a64::a64) 64))
 
   (defun a64-operand-value (kind x)
-    "operand X as an A64 form sees it: a register its W bits, an immediate of w bits its low w bits"
+    "operand X as an A64 form sees it: a GPR its W bits, a NEON V reg its 128 bits, a scalar float its 32/64 bits,
+     an immediate of w bits its low w bits"
     (cond ((eq kind :i64) `(wrap ,(a64-gpr-width) ,x))
+          ((eq kind :v128) `(wrap 128 ,x))
+          ((eq kind :f32) `(wrap 32 ,x))
+          ((eq kind :f64) `(wrap 64 ,x))
+          ((eq kind :space) x)
           ((and (consp kind) (eq (car kind) :imm))
            (if (eq (third kind) :sext)
                `(sext ,(second kind) (wrap ,(second kind) ,x))
@@ -581,13 +596,20 @@
           (t x)))
 
   (defun a64-leaf-p (expr kind leaves)
-    "a register operand: a guest register, a word of the guest's state or a float register's 64 bits (a GPR holds
-     them: loads, stores and moves of floats need no float unit), or a constant (loaded: MOVZ and MOVKs);
+    "a register operand: a guest register, state slot, or constant matching KIND (:i64, :v128, :f32, :f64, :space);
      an immediate: a constant that fits it"
     (declare (ignore leaves))
     (let ((w (a64-gpr-width)))
-      (cond ((eq kind :i64)
-             (or (and (consp expr) (member (car expr) '(:reg :slot :fpr)))
+      (cond ((eq kind :space) (or (eq expr :wide) (integerp expr)))
+            ((eq kind :v128)
+             (or (and (consp expr) (member (car expr) '(:reg :slot :rf)) (eql (uwidth expr) 128))
+                 (static-p expr)))
+            ((member kind '(:f32 :f64))
+             (or (and (consp expr) (member (car expr) '(:fpr :rf :slot)))
+                 (static-p expr)))
+            ((eq kind :i64)
+             (or (and (consp expr) (member (car expr) '(:reg :slot :fpr :rf :call-result))
+                      (let ((uw (uwidth expr))) (or (null uw) (<= uw w))))
                  (and (static-p expr)
                       (multiple-value-bind (lo hi) (const-range expr)
                         (and lo (>= lo (- (ash 1 (1- w)))) (< hi (ash 1 w)))))))
@@ -601,13 +623,26 @@
             (t nil))))
 
   (defun a64-bind-target (tile var kind sub)
-    "a register operand holds (wrap W SUB) via WIDTH-BIND-TARGET; an immediate wraps to its modular width"
-    (if (consp kind)
-        (let ((m (modular-width var (getf tile :body))) (w (second kind)))
-          (if (and m (<= m w) (not (a64-leaf-p sub kind nil)))
-              (simp (if (eq (third kind) :sext) `(sext ,m (wrap ,m ,sub)) `(wrap ,m ,sub)))
-              sub))
-        (funcall (width-bind-target (a64-gpr-width)) tile var kind sub)))
+    "bind target SUB for operand VAR of KIND: enforces finite operands on :finite float tiles, 128-bit width on :v128,
+     GPR width via WIDTH-BIND-TARGET on :i64, and modular width on immediates"
+    (cond ((eq kind :space) sub)
+          ((and (getf tile :finite) (eq kind :v128)) :reject)
+          ((and (getf tile :finite) (eq kind :f64))
+           (if (and (fboundp 'a64-finite-p) (a64-finite-p sub)) sub :reject))
+          ((and (getf tile :finite) (eq kind :f32)) :reject)
+          ((eq kind :v128)
+           (cond ((let ((w (uwidth sub))) (and w (<= w 128))) sub)
+                 ((modular-only-p var (getf tile :body) 128) (simp `(wrap 128 ,sub)))
+                 (t :reject)))
+          ((member kind '(:f32 :f64)) sub)
+          ((consp kind)
+           (let ((m (modular-width var (getf tile :body))) (w (second kind)))
+             (if (and m (<= m w) (not (a64-leaf-p sub kind nil)))
+                 (simp (if (eq (third kind) :sext) `(sext ,m (wrap ,m ,sub)) `(wrap ,m ,sub)))
+                 sub)))
+          ((and (eq var 'addr) (consp (getf tile :op)) (eq (car (getf tile :op)) :smem))
+           (let ((w (uwidth sub))) (if (and w (<= w 64)) sub :reject)))
+          (t (funcall (width-bind-target (a64-gpr-width)) tile var kind sub))))
 
   (defun a64-units (insn)
     "the price of encoding INSN in A64's cost model (isa/a64/cost.lisp)"
@@ -623,11 +658,24 @@
         (a64-units 'isa.a64::add-addsub-shift-64)
         (a64-units insn)))
 
+  (defun a64-call-cost (fn)
+    "price of a call effect FN under A64's cost model"
+    (let* ((c (core:find-call fn))
+           (nargs (if c (length (core:call-params c)) 0))
+           (call-u (or (isa.a64::a64-insn-cost-units 'isa.a64::blr) 1000))
+           (st-u (a64-form-units 'isa.a64::str-64-reg))
+           (ld-u (a64-form-units 'isa.a64::ldr-64-reg))
+           (mov-u (a64-form-units 'isa.a64::add-addsub-shift-64)))
+      (+ call-u (* (+ 2 nargs) (+ st-u ld-u)) (* 2 mov-u)
+         (if (and c (core:call-blocks-p c)) 500 0))))
+
   (defun a64-cost (op kind)
-    "OP's price: its form's, a comparison's two forms', a load's or a store's"
+    "OP's price: its form's, a comparison's two forms', a call's, a load's or a store's"
     (declare (ignore kind))
-    (let ((tl (a64-tile-of op)))
-      (+ (a64-form-units (getf tl :insn)) (if (getf tl :consumer) (a64-form-units (getf tl :consumer)) 0))))
+    (if (and (consp op) (eq (car op) :call))
+        (a64-call-cost (second op))
+        (let ((tl (a64-tile-of op)))
+          (+ (a64-form-units (getf tl :insn)) (if (getf tl :consumer) (a64-form-units (getf tl :consumer)) 0)))))
 
   (defun a64-constant-moves (v)
     "how many forms put the 64-bit constant V in a register: a MOVZ and a MOVK per further nonzero halfword"
@@ -635,14 +683,74 @@
       (max 1 (loop for i below 4 count (/= 0 (ldb (byte 16 (* 16 i)) v))))))
 
   (defun a64-leaf-cost (expr kind)
-    "a constant as a register operand is moved in first (MOVZ, MOVKs); guest registers and immediates are free"
-    (cond ((not (eq kind :i64)) 0)
-          ((and (consp expr) (member (car expr) '(:reg :slot))) 0)
+    "a constant as a register operand is moved/loaded in first; guest registers, immediates and space tags are free"
+    (cond ((eq kind :v128)
+           (if (and (consp expr) (eq (car expr) :reg))
+               0
+               (a64-form-units 'isa.a64::ldr-v-q-reg)))
+          ((member kind '(:f32 :f64))
+           (if (and (consp expr) (member (car expr) '(:fpr :rf)))
+               0
+               (a64-form-units 'isa.a64::ldr-v-bhsd-reg)))
+          ((not (eq kind :i64)) 0)
+          ((and (consp expr) (member (car expr) '(:reg :slot :call-result))) 0)
           ((integerp expr) (* (a64-constant-moves expr) (a64-form-units 'isa.a64::movz-64)))
           (t (a64-form-units 'isa.a64::movz-64))))
 
+  (defun a64-alternatives (expr kind)
+    "Sound scalar A64 identities (plus VOCABULARY-ALTERNATIVES) bridging guest expressions to derived A64 scalar tiles:
+     (1) shift counts already fitting in 6 bits match LSLV-64's (bit-field s1 0 6),
+     (2) signed comparisons with a narrower (sext k b) operand (k < w) widen to (sext w (wrap w (sext k b)))
+         so 32/64-bit CMP+CSEL/CSET tiles match directly."
+    (let ((out (vocabulary-alternatives expr kind)))
+      (when (consp expr)
+        (case (car expr)
+          (dpb
+           ;; (dpb v (byte w pos) base) where v fits in w bits -> (dpb (wrap w v) (byte w pos) base) (matches INS)
+           (when (and (eq kind :v128) (= (length expr) 4)
+                      (consp (third expr)) (eq (car (third expr)) 'byte))
+             (let* ((v (second expr)) (bw (second (third expr))) (uv (uwidth v)))
+               (when (and (integerp bw) (< bw 64) uv (<= uv bw)
+                          (not (and (consp v) (eq (car v) 'wrap) (eql (second v) bw))))
+                 (push `(dpb (wrap ,bw ,v) ,(third expr) ,(fourth expr)) out)))))
+          (wrap
+           (when (and (eql (second expr) 64) (= (length expr) 3)
+                      (consp (third expr)) (eq (car (third expr)) 'ash) (= (length (third expr)) 3))
+             (let* ((x (second (third expr)))
+                    (n (third (third expr)))
+                    (un (uwidth n)))
+               (when (and un (<= un 6) (not (integerp n))
+                          (not (and (consp n) (eq (car n) 'bit-field) (eql (third n) 0) (eql (fourth n) 6))))
+                 (push `(wrap 64 (ash ,x (bit-field ,n 0 6))) out)))))
+          (if
+           (when (and (= (length expr) 4) (consp (second expr))
+                      (member (car (second expr)) '(< <= > >=)) (= (length (second expr)) 3))
+             (let ((op (car (second expr))) (a (second (second expr))) (b (third (second expr)))
+                   (tb (third expr)) (fb (fourth expr)))
+               (when (and (consp a) (eq (car a) 'sext) (member (second a) '(32 64))
+                          (consp b) (eq (car b) 'sext) (integerp (second b)) (< (second b) (second a)))
+                 (let ((w (second a)))
+                   (push `(if (,op ,a (sext ,w (wrap ,w ,b))) ,tb ,fb) out)))
+               (when (and (consp b) (eq (car b) 'sext) (member (second b) '(32 64))
+                          (consp a) (eq (car a) 'sext) (integerp (second a)) (< (second a) (second b)))
+                 (let ((w (second b)))
+                   (push `(if (,op (sext ,w (wrap ,w ,a)) ,b) ,tb ,fb) out))))))
+          ((b2i)
+           (when (and (= (length expr) 2) (consp (second expr))
+                      (member (car (second expr)) '(< <= > >=)) (= (length (second expr)) 3))
+             (let ((op (car (second expr))) (a (second (second expr))) (b (third (second expr))))
+               (when (and (consp a) (eq (car a) 'sext) (member (second a) '(32 64))
+                          (consp b) (eq (car b) 'sext) (integerp (second b)) (< (second b) (second a)))
+                 (let ((w (second a)))
+                   (push `(b2i (,op ,a (sext ,w (wrap ,w ,b)))) out)))
+               (when (and (consp b) (eq (car b) 'sext) (member (second b) '(32 64))
+                          (consp a) (eq (car a) 'sext) (integerp (second a)) (< (second a) (second b)))
+                 (let ((w (second b)))
+                   (push `(b2i (,op (sext ,w (wrap ,w ,a)) ,b)) out))))))))
+      out))
+
   ;; the host table (tile.lisp): what a pair onto A64 binds with
   (define-isel-host :a64
-    :tiles a64-tiles :leaf-p a64-leaf-p :cost a64-cost :leaf-cost a64-leaf-cost
-    :bind-target a64-bind-target :operand a64-operand-value
-    :memory (:order :le :read le-mem :write le-store :address-width 32)))
+    :tiles a64-tiles :narrow-tiles a64-scalar-tiles :leaf-p a64-leaf-p :cost a64-cost :leaf-cost a64-leaf-cost
+    :bind-target a64-bind-target :operand a64-operand-value :alternatives a64-alternatives :lane-cover a64-vec-lane-cover
+    :memory (:order :le :read le-mem :write le-store :address-width 32 :space-read a64-smem :space-write a64-sstore)))
