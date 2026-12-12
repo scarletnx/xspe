@@ -67,6 +67,7 @@
   * [Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)](#xilinxamd-microblaze-srcisamicroblaze-toolsisagenmicroblazelisp)
   * [Infineon TriCore (src/isa/tricore, tools/isagen/tricore.lisp)](#infineon-tricore-srcisatricore-toolsisagentricorelisp)
   * [Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)](#axis-cris-srcisacris-toolsisagencrislisp)
+  * [Zilog eZ80 (src/isa/ez80, tools/isagen/ez80.lisp)](#zilog-ez80-srcisaez80-toolsisagenez80lisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5018,6 +5019,19 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   and `cpu/cris.cpu` (GPL-3.0-or-later): `tools/isagen/cris.lisp` generates
   `src/isa/cris/gen/opcodes.lisp` from `include/opcode/cris.h` and
   `opcodes/cris-opc.c`.
+
+### Zilog eZ80 (src/isa/ez80, tools/isagen/ez80.lisp)
+
+- **[EZ80UM]** Zilog, Inc. *eZ80 CPU User Manual*, UM007715-0617, June 2017.
+  Architected state (24-bit `BC`/`DE`/`HL`/`IX`/`IY`/`SPL`/`PC`, 16-bit `SPS`
+  and `I`, `MBASE`, `ADL`/`MADL` mode bits), `.SIS`/`.LIS`/`.SIL`/`.LIL`
+  suffix prefixes (`40h`/`49h`/`52h`/`5Bh`), mixed-mode `CALL`/`RET`/`RST`,
+  and eZ80 extensions (`LEA`, `PEA`, `MLT`, `TST`, `TSTIO`, `IN0`/`OUT0`,
+  `LD rr,(HL)`/`(IX+d)`/`(IY+d)`, `STMIX`/`RSMIX`, `SLP`, `INIM`/`OTIM`,
+  `INI2`/`OUTI2`, `INIRX`/`OTIRX`) (`src/isa/ez80`).
+- **[BINUTILS]** (above) gives `opcodes/z80-dis.c` (GPL-3.0-or-later):
+  `tools/isagen/ez80.lisp` generates `src/isa/ez80/gen/opcodes.lisp` from
+  `opc_main[]`, `cb1_str[]`/`cb2_str[]`, `opc_ed[]`, and `opc_ind[]`.
 
 ### Host: window systems (docs/window.md)
 

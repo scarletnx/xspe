@@ -367,6 +367,9 @@ src/isa/or1k      OpenRISC 1000 32-bit big-endian (or32, or32nd): all 141 ORBIS3
 src/isa/microblaze Xilinx/AMD 32-bit MicroBlaze RISC (mbeb, mbel): encodings generated
                   from QEMU decodetree (tools/isagen/microblaze.lisp), full integer,
                   IMM prefix, delay-slot, LL/SC and IEEE 754 FPU semantics ([MBREF], [QEMU])
+src/isa/ez80      Zilog eZ80 8/16/24-bit CPU (ez80adl, ez80z80): all 839 main/CB/ED/DD/FD
+                  opcodes generated from GNU binutils (tools/isagen/ez80.lisp), full ADL/Z80
+                  mode, .SIS/.LIS/.SIL/.LIL suffixes, LEA/PEA/MLT and block I/O ([EZ80UM], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])
