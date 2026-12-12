@@ -489,7 +489,7 @@ registered where /dev/kfd exists).
 
 Not done: a run on an Xclipse (a phone with Samsung's kernel), PM4 with
 the TITAN register map, gfx11 semantics, an Exynos 2200 or later machine
-(src/sys/s20p is the S20+, a Snapdragon 865 or an Exynos 990, neither an Xclipse).
+(the S20+ target under src/sys/android is a Snapdragon 865 or an Exynos 990, neither an Xclipse).
 
 ## Not done
 

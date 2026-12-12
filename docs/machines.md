@@ -66,12 +66,12 @@ checks that it does). Replace both when the machine's first area is written.
 |---|---|---|---|
 | Zeebo | `zeebo` | ARM | the ISA is in xspe, this CPU's model is not |
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
-| Generic Android arm64 phone | `android` | ARM | the CPU is in xspe |
-| Samsung Galaxy S20+ 5G (Snapdragon 865) | `s20p` | ARM | the CPU is in xspe |
+| Android phone (generic ARMv8 HLE and SoC LLE targets, including Snapdragon 865 / Galaxy S20+ 5G) | `android` | ARM | the CPU is in xspe |
+| Apple iOS | `ios` | ARM | the CPU is in xspe |
 | Microsoft Xbox 360 | `x360` | PowerPC | the ISA is in xspe, this CPU's model is not |
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
 | Microsoft Xbox One | `xone` | x86 | the CPU is in xspe |
-| Apple Macintosh Quadra 800 | `quadra800` | 68k | the CPU is in xspe |
+| Apple Macintosh (68k Quadra 800 through PowerPC, Intel x86-64 and Apple Silicon M1–M5) | `mac` | 68k, PowerPC, x86, ARM | the CPU is in xspe |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
 | NEC TurboGrafx-16 / PC Engine | `pce` | 8-bit | the ISA is in xspe, this CPU's model is not |
 | NEC PC-FX | `pcfx` | V810 | the CPU's ISA is not in xspe |
@@ -111,7 +111,7 @@ Work that more than one skeleton waits on, so it is worth doing once:
   and HuC6280 is a model of `src/isa/m6502`, not a new ISA.
 - **OS HLE:** BREW (Zeebo), Symbian (N-Gage), bionic (Android), the 3DS's Horizon, IOS and Cafe OS,
   the Xbox 360's kernel (the Xbox's is in `src/sys/xbox/kernel`); the Vita's NID machinery (`src/sys/vita/hle`) is the pattern for the PSP.
-- **Phone GPUs by SoC** (`android`, `s20p`): a Snapdragon has an Adreno (`src/isa/adreno`: the S20+'s
+- **Phone GPUs by SoC** (`android`, `ios`): on Android, a Snapdragon has an Adreno (`src/isa/adreno`: the S20+'s
   Snapdragon 865 an Adreno 650, the 8 Elite an Adreno 830). An Exynos up to the 990 (the international
   S20+) has an Arm Mali (the 990 a Mali-G77, Valhall, not yet a model of `src/isa/mali`); the Exynos 2200
   and later have a Samsung Xclipse, which is AMD RDNA with a gfx11 shader core behind Samsung's sgpu

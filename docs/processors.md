@@ -145,7 +145,8 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `jaguar` | Tom's object processor | display list | no | the same manual; hand |
 | `amiga` | 68000 | CPU | yes: `m68k` | |
 | `amiga` | the Copper | coprocessor (3 instructions) | **no** | the Amiga Hardware Reference Manual; hand |
-| `st`, `quadra800` | 68000, 68040 | CPU | yes: `m68k`, models `m68000`, `m68040` | |
+| `st`, `mac` | 68000, 68040 | CPU | yes: `m68k`, models `m68000`, `m68040` | |
+| `mac` | Apple Silicon (M1–M5) | CPU, GPU | yes: `a64`, `agx`, `mtl`, `air` | |
 | `towns` | 386SX | CPU | model: `i386` has `i486`, `i586`, `i686` | |
 | `c64` | 6510, the 1541's 6502 | CPUs | yes: `m6502`, models `mos6510`, `mos6502` | |
 | `threedo` | ARM60 (ARMv3) | CPU | yes: `a32`, model `arm7di` | |
@@ -159,10 +160,11 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 
 | Machine | Processor | Kind | In xspe | Source if missing |
 |---|---|---|---|---|
-| `android`, `s20p` | ARMv8 cores (Kryo 585) | CPU | yes: `a64` | |
-| `s20p` | Adreno 650 | shaders (ir3) | model: `adreno` (`a610`, `a830` modelled; 214/249 ir3 semantics described), `a650` is not | Mesa's freedreno isaspec, `src/freedreno/isa/ir3-cat*.xml` (MIT): gen |
-| `s20p` | Hexagon 698 with HVX | DSP | yes: `hexagon` (V5-V85 and HVX described, 2446/2446) | QEMU's `target/hexagon/imported/*.def` and `*.idef` (GPL-2.0-or-later): gen |
-| `s20p` | Hexagon Tensor Accelerator | NPU | no (`hexagon` is the DSP beside it: this NPU has no public ISA) | no public ISA |
+| `android` | ARMv8 cores (e.g. Kryo 585) | CPU | yes: `a64` | |
+| `android` | Adreno 650 | shaders (ir3) | model: `adreno` (`a610`, `a830` modelled; 214/249 ir3 semantics described), `a650` is not | Mesa's freedreno isaspec, `src/freedreno/isa/ir3-cat*.xml` (MIT): gen |
+| `android` | Hexagon 698 with HVX | DSP | yes: `hexagon` (V5-V85 and HVX described, 2446/2446) | QEMU's `target/hexagon/imported/*.def` and `*.idef` (GPL-2.0-or-later): gen |
+| `android` | Hexagon Tensor Accelerator | NPU | no (`hexagon` is the DSP beside it: this NPU has no public ISA) | no public ISA |
+| `ios` | Apple A-series | CPU, GPU | yes: `a64`, `a32`, `agx`, `mtl`, `air` | |
 
 ## What Amberlith already runs on
 

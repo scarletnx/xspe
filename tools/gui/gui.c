@@ -2783,7 +2783,7 @@ static const char *sample_for(const char *machine)
 	char m[32] = "";
 	sscanf(machine, "%31s", m);
 	static const char *const ppc[] = {"ps3", "gc", "wii", "wiiu", "x360", NULL};
-	static const char *const a64[] = {"nx", "ounce", "android", "s20p", NULL};
+	static const char *const a64[] = {"nx", "ounce", "android", "ios", "mac", NULL};
 	static const char *const mips[] = {"ps1", "ps2", "n64", "psp", NULL};
 	static const char *const x86[] = {"ps4", "ps5", "xbox", "xone", "xsx", "q35", "towns", NULL};
 	for (int i = 0; ppc[i]; i++)
