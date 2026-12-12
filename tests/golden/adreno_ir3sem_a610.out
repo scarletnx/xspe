@@ -1,30 +1,5 @@
-model a610 (gen 600): 218 leaves on model, 193 described, 25 refused
-all generations: 214 / 249 instructions described (63 ALU + 151 non-ALU), 35 refused
-  refused emit: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
-  refused cut: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
-  refused flow_rev: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
-  refused bkt: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
-  refused brax: Mesa's compiler never emits it and ir3-cat0.xml documents no semantics
-  refused cmpv.f: Mesa's compiler never emits it: no fact to write it from
-  refused rndaz.f: Mesa's compiler never emits it: no fact to write it from
-  refused cmpv.u: Mesa's compiler never emits it: no fact to write it from
-  refused cmpv.s: Mesa's compiler never emits it: no fact to write it from
-  refused setrm: Mesa's compiler never emits it: no fact to write it from
-  refused shb: Mesa's compiler never emits it: no fact to write it from
-  refused msad: Mesa's compiler never emits it: no fact to write it from
-  refused mad.u16: Mesa's compiler never emits it: no fact to write it from
-  refused madsh.u16: Mesa's compiler never emits it: no fact to write it from
-  refused mad.s16: Mesa's compiler never emits it: no fact to write it from
-  refused mad.u24: Mesa's compiler never emits it: no fact to write it from
-  refused sel.s16: Mesa's compiler never emits it: no fact to write it from
-  refused sel.s32: Mesa's compiler never emits it: no fact to write it from
-  refused sel.f16: Mesa's compiler never emits it: no fact to write it from
-  refused sel.f32: Mesa's compiler never emits it: no fact to write it from
-  refused conv: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
-  refused convm: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
-  refused getpos: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
-  refused rgetinfo: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
-  refused tcinv: Mesa's compiler never emits it and ir3-cat5.xml documents no semantics
+model a610 (gen 600): 218 leaves on model, 218 described, 0 refused
+all generations: 249 / 249 instructions described (86 ALU + 163 non-ALU), 0 refused
 cat0 braa/brao: r2.x=10,0,10,10 r2.y=0,0,20,0
 cat0 bany/ball: r1.x=0,0,0,0 r1.y=2,2,2,2 r1.z=0,0,0,0
 cat0 brac: r1.x=0 r1.y=22
@@ -44,5 +19,9 @@ cat6 ldg/stg/ldc/res: ldg=1234 ldg.a=1234 mem7=1234 ldc=(66,77) ldc.k=(11,22,33,
 cat6 shfl: xor=11,10,13,12 up=0,10,11,12 dn=11,12,13,0 rup=13,10,11,12 rdn=11,12,13,10; ids=(0,1,2,3;w=0;sp=3)
 cat6 atomics: local=(42,0) old=(10,15,10) mem=(99,33) b.old=20 g.old=0
 cat7 sync/cache: r1.x=123 aliases=0
+cat0 emit/cut/bkt/brax: gs=4 bkt=2 r1=(0,0,33)
+cat2/3 extra: rndaz=(40400000,C0400000) cmpv=(FFFFFFFF,FFFFFFFF,FFFFFFFF) rm=2 shb=(34567800,00123456) msad=9
+cat3 mad/sel: madsh.u16=000C0005 mad.u24=17 sel.s32=5 sel.f32=40200000 h16=(17,FFFD,5,BC00)
+cat5 extra: conv=(102,1) convm=(203,2) getpos=(3E800000,3E800000) rgetinfo=(4,1)
 ir3sem: PASS
 [exit 0]

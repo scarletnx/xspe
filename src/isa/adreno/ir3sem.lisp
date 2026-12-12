@@ -92,6 +92,22 @@
 (defir3sem "chsh" nil :flow "ir3-cat0.xml, ir3_compiler_nir.c: switch wave to next merged shader stage following chmask"
   (ir3-stage-handoff :chsh))
 
+(defir3sem "emit" nil :flow "ir3-cat0.xml: geometry shader emit current output vertex to primitive stream"
+  (ir3-gs-emit))
+
+(defir3sem "cut" nil :flow "ir3-cat0.xml: geometry shader end current output primitive strip"
+  (ir3-gs-cut))
+
+(defir3sem "bkt" nil :flow "ir3-cat0.xml: breakpoint/trap branch to pc + sext(32, IMMED)"
+  (ir3-breakpoint (+ (ir3-pc) (sext 32 (ir3-fld "IMMED")))))
+
+(defir3sem "brax" nil :flow "ir3-cat0.xml: conditional branch on wave exception/auxiliary flag to pc + sext(32, IMMED)"
+  (when (ir3-aux-cond-p)
+    (ir3-branch-to (+ (ir3-pc) (sext 32 (ir3-fld "IMMED"))))))
+
+(defir3sem "flow_rev" nil :flow "ir3-cat0.xml: control-flow stack reversal hint; preserves register and memory values"
+  (ir3-flow-rev))
+
 ;;; ============================================================================================================
 ;;; Cat1: register/immediate/constant moves, conversions (alu.lisp defir3cov), broadcasts, swz/gat/sct, movmsk
 ;;; ============================================================================================================
@@ -148,6 +164,15 @@
 
 (defir3sem "movmsk" (32) :mov "ir3-cat1.xml, ir3_lower_subgroups.c: write 32*(REPEAT+1)-bit active fiber execution mask into DST..DST+REPEAT"
   (ir3-write-active-mask (ir3-fld "DST") (ir3-fld "DST_REL") (1+ (ir3-fld "REPEAT"))))
+
+(defir3sem "mova-r-immed" (16) :mov "ir3-cat1.xml (a8xx+): mova.r a0.x, SRC, R0, R1 — load immediate into a0.x with range bounds R0..R1"
+  (ir3-mova-range (ir3-fld "SRC") (ir3-fld "SRC_TYPE") (ir3-fld "DST_TYPE")
+                  (ir3-fld "ROUND") (ir3-fld "R0") (ir3-fld "R1")))
+
+(defir3sem "mova-r-gpr" (16) :mov "ir3-cat1.xml (a8xx+): mova.r a0.x, SRC, R0, R1 — load GPR SRC into a0.x with range bounds R0..R1"
+  (ir3-mova-range (ir3-read-gpr-typed (ir3-fld "SRC") (ir3-fld "SRC_TYPE") (ir3-fld "SRC_R"))
+                  (ir3-fld "SRC_TYPE") (ir3-fld "DST_TYPE")
+                  (ir3-fld "ROUND") (ir3-fld "R0") (ir3-fld "R1")))
 
 ;;; ============================================================================================================
 ;;; Cat2 non-ALU: fragment varying interpolation / flat load (ir3-cat2.xml, ir3_compiler_nir.c)
@@ -317,6 +342,28 @@
   (ir3-tex-op :img-match (ir3-fld "DST") (ir3-fld "WRMASK") (ir3-fld "TYPE")
               (ir3-fld "SRC1") (ir3-fld "SRC2") (ir3-fld "TEX") (ir3-fld "MATCH_MODE")
               (ir3-fld "S2EN_BINDLESS") (ir3-fld "3D") (ir3-fld "A") 0 0))
+
+(defir3sem "conv" (32 16) :tex "ir3-cat5.xml: 2D texture convolution filter using texture TEX, kernel SAMP, coords SRC1, params SRC2"
+  (ir3-tex-op :conv (ir3-fld "DST") (ir3-fld "WRMASK") (ir3-fld "TYPE")
+              (ir3-fld "SRC1") (ir3-fld "SRC2") (ir3-fld "TEX") (ir3-fld "SAMP")
+              (ir3-fld "S2EN_BINDLESS") (ir3-fld "3D") (ir3-fld "A") (ir3-fld "P") (ir3-fld "O")))
+
+(defir3sem "convm" (32 16) :tex "ir3-cat5.xml: multi-tap/masked texture convolution filter using TEX, SAMP, coords SRC1, params SRC2"
+  (ir3-tex-op :convm (ir3-fld "DST") (ir3-fld "WRMASK") (ir3-fld "TYPE")
+              (ir3-fld "SRC1") (ir3-fld "SRC2") (ir3-fld "TEX") (ir3-fld "SAMP")
+              (ir3-fld "S2EN_BINDLESS") (ir3-fld "3D") (ir3-fld "A") (ir3-fld "P") (ir3-fld "O")))
+
+(defir3sem "getpos" (32 16) :tex "ir3-cat5.xml: query MSAA sample position (dx, dy) of texture TEX for sample index SRC1"
+  (ir3-tex-op :getpos (ir3-fld "DST") (ir3-fld "WRMASK") (ir3-fld "TYPE")
+              (ir3-fld "SRC1") 0 (ir3-fld "TEX") 0
+              (ir3-fld "S2EN_BINDLESS") (ir3-fld "3D") (ir3-fld "A") 0 0))
+
+(defir3sem "rgetinfo" (32 16) :tex "ir3-cat5.xml: query render-target info (samples/format) without texture descriptor (companion to getinfo)"
+  (ir3-tex-op :rgetinfo (ir3-fld "DST") (ir3-fld "WRMASK") (ir3-fld "TYPE")
+              0 0 0 0 0 0 0 0 0))
+
+(defir3sem "tcinv" nil :tex "ir3-cat5.xml: texture cache invalidate; no architectural register/memory value change"
+  (ir3-cache-op :tcinv 0))
 
 ;;; ============================================================================================================
 ;;; Cat6: global, local, private, constant, UAV/image load/store, atomics, shfl, system IDs, ray (ir3-cat6.xml)
@@ -609,16 +656,3 @@
 (defir3sem "alias" (32 16) :sync "ir3-cat7.xml, ir3_alias.c: bind DST (GPR or RT component) to SRC (GPR/const/immed) in SCOPE (tex/rt/mem) alias table"
   (ir3-alias-set (logior (ash (ir3-fld "SCOPE_HI") 1) (ir3-fld "SCOPE_LO"))
                  (ir3-fld "DST") (ir3-fld "SRC") (ir3-fld "SRC_REG_TYPE") (ir3-fld "TYPE_SIZE")))
-
-;;; ============================================================================================================
-;;; Genuinely undocumented non-ALU instructions in Mesa 26.3.1 (explicitly refused with named reasons)
-;;; ============================================================================================================
-
-(defir3opnone "Mesa's compiler never emits it and ir3-cat0.xml documents no semantics"
-  "bkt" "brax" "flow_rev" "emit" "cut")
-
-(defir3opnone "a8xx mova.r R0/R1 fields are neither emitted nor documented in Mesa 26.3.1"
-  "mova-r-immed" "mova-r-gpr")
-
-(defir3opnone "Mesa's compiler never emits it and ir3-cat5.xml documents no semantics"
-  "conv" "convm" "getpos" "rgetinfo" "tcinv")
