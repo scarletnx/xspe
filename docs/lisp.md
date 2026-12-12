@@ -160,6 +160,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.M68K`
 - `ISA.MICROBLAZE`
 - `ISA.MIPS`
+- `ISA.MN10300`
 - `ISA.MTL`
 - `ISA.NDS2D`
 - `ISA.NDSGX`

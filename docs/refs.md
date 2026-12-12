@@ -65,6 +65,7 @@
   * [Cadence Tensilica Xtensa (src/isa/xtensa)](#cadence-tensilica-xtensa-srcisaxtensa)
   * [Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)](#atmelmicrochip-avr-srcisaavr-toolsisagenavrlisp)
   * [OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)](#openrisc-1000-srcisaor1k-toolsisagenor1klisp)
+  * [Matsushita/Panasonic MN10300 / AM33 (src/isa/mn10300, tools/isagen/mn10300.lisp)](#matsushitapanasonic-mn10300--am33-srcisamn10300-toolsisagenmn10300lisp)
   * [Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)](#xilinxamd-microblaze-srcisamicroblaze-toolsisagenmicroblazelisp)
   * [Infineon TriCore (src/isa/tricore, tools/isagen/tricore.lisp)](#infineon-tricore-srcisatricore-toolsisagentricorelisp)
   * [Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)](#axis-cris-srcisacris-toolsisagencrislisp)
@@ -5002,6 +5003,21 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `src/isa/or1k/gen/opcodes.lisp` from `opcodes/or1k-desc.c` and
   `opcodes/or1k-opc.c`, correcting `ifmt_l_swa`'s `F_SIMM16` erratum to
   `F_SIMM16_SPLIT`.
+
+### Matsushita/Panasonic MN10300 / AM33 (src/isa/mn10300, tools/isagen/mn10300.lisp)
+
+- **[MN10300ARCH]** Matsushita Electric Industrial / Panasonic Corporation.
+  *MN10300 / AM33 (MN103E) / AM33-2 LSI User's Manual — Instruction Set*.
+  32-bit little-endian variable-length (1–7 byte) RISC/DSP architecture:
+  unified `r0..r7` (`e0..e7`) / `a0..a3` / `d0..d3` register bank, `sp`/`usp`/`ssp`/`msp`,
+  `epsw`/`psw` (`Z/N/C/V` and AM33 `ZX/NX/CX/VX`), `mdr`/`mdrq`, `mcrh`/`mcrl`/`mcvf`,
+  zero-overhead loop registers `lir`/`lar` (`setlb`/`l*`), `movm`/`call`/`ret`/`retf`,
+  AM33 `0xF7` dual-issue parallel DSP instructions, and AM33-2 IEEE 754 single/double
+  FPU (`fs0..fs31`, `fd0..fd30`, `fpcr`) (`src/isa/mn10300`).
+- **[BINUTILS]** (above) gives `include/opcode/mn10300.h`, `opcodes/m10300-opc.c`
+  and `opcodes/m10300-dis.c` (GPL-3.0-or-later): `tools/isagen/mn10300.lisp`
+  generates `src/isa/mn10300/gen/opcodes.lisp` (834 canonical encodings across
+  `am33_2`, `am33` and `mn10300`).
 
 ### Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)
 

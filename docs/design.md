@@ -367,6 +367,10 @@ src/isa/avr       Atmel/Microchip 8-bit AVR RISC (avrxmegau, avr5, avrtiny): enc
 src/isa/or1k      OpenRISC 1000 32-bit big-endian (or32, or32nd): all 141 ORBIS32, ORFPX32
                   and ORFPX64A32 encodings generated from GNU binutils (tools/isagen/or1k.lisp)
                   with full integer, MAC, SPR, LL/SC and IEEE 754 FP semantics ([OR1KARCH], [BINUTILS])
+src/isa/mn10300   Matsushita/Panasonic MN10300 / AM33 / AM33-2 (am33_2, am33, mn10300):
+                  variable-length 1–7 byte little-endian RISC/DSP encodings (834 canonical)
+                  generated from GNU binutils (tools/isagen/mn10300.lisp), full integer,
+                  zero-overhead loop, MAC, 0xF7 parallel DSP and IEEE 754 FPU semantics ([MN10300ARCH], [BINUTILS])
 src/isa/microblaze Xilinx/AMD 32-bit MicroBlaze RISC (mbeb, mbel): encodings generated
                   from QEMU decodetree (tools/isagen/microblaze.lisp), full integer,
                   IMM prefix, delay-slot, LL/SC and IEEE 754 FPU semantics ([MBREF], [QEMU])

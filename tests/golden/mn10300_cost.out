@@ -1,0 +1,2 @@
+mn10300_cost: ok (add=377 mul=1003 div=9515 fadd=503 fdiv=3010)
+[exit 0]
