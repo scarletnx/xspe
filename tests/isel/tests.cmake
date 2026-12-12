@@ -340,6 +340,12 @@ xspe_ppc_files(isel_ppc_cell cell OFF)
 xspe_eval_test(isel_r3kppc ${XSPE_CORE} ${isel_r3k_flat} ${isel_ppc_cell} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${XSPE_ISEL_PPC}
     ${CMAKE_CURRENT_LIST_DIR}/r3kppc.lisp)
+# Arbitrary cross-ISA automatic isel matrix with zero pair files and zero hand-written host tiles,
+# plus neutral host-core hook checks (*never-static*, register-host-space-memory, :call-cost)
+xspe_sh_files(isel_cross_sh4 "sh4" OFF)
+xspe_eval_test(isel_cross_matrix ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_OR1K} ${XSPE_MICROBLAZE}
+    ${XSPE_LOONGARCH} ${isel_cross_sh4} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64} ${XSPE_ISEL_SH}
+    ${CMAKE_CURRENT_LIST_DIR}/cross_matrix.lisp)
 # R5900 -> x86-64, a PS2 build's: the VR4300's terms (a GPR's low 64 bits); every plan proved, each load's
 # address error against the block's alignment test
 xspe_mips_files(isel_eebus r5900 ON)

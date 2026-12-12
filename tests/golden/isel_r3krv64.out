@@ -1,32 +1,43 @@
-r3000a -> rv64: 24 one-result instructions, 5 covered
-  add not covered
+r3000a -> rv64: 24 one-result instructions, 16 covered
+  add cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::ADDW :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS))) (:LEAF 32)) (:LEAF 32))
   addi not covered
-  addu not covered
+  addu cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::ADDW :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS))) (:LEAF 32)) (:LEAF 32))
   addiu not covered
-  sub not covered
-  subu not covered
+  sub cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SUBW :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS))) (:LEAF 32)) (:LEAF 32))
+  subu cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SUBW :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS))) (:LEAF 32)) (:LEAF 32))
   and cost 1 (:OP AND :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
   or cost 1 (:OP OR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
   xor cost 1 (:OP ISA.RV64::XOR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
-  nor not covered
+  nor cost 4 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::XORI :I64 (:I64 (:FIELD 12)) (:OP OR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS))) (:LEAF 4095)) (:LEAF 32)) (:LEAF 32))
   andi not covered
   ori not covered
   xori not covered
   lui not covered
-  sll not covered
+  sll cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLIW :I64 (:I64 (:FIELD 5)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA)) (:LEAF 32)) (:LEAF 32))
   srl cost 1 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA))
-  sra not covered
-  sllv not covered
-  srlv not covered
-  srav not covered
-  slt not covered
+  sra cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SRAIW :I64 (:I64 (:FIELD 5)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA)) (:LEAF 32)) (:LEAF 32))
+  sllv cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLW :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT))) (:LEAF 32)) (:LEAF 32))
+  srlv cost 2 (:OP ISA.RV64::SRL :I64 (:I64 :I64) (:OP ISA.RV64::ANDI :I64 (:I64 (:FIELD 12)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 31)) (:LEAF (:REG ISA.MIPS::RT)))
+  srav cost 3 (:OP ISA.RV64::SRLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SLLI :I64 (:I64 (:FIELD 6)) (:OP ISA.RV64::SRAW :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT))) (:LEAF 32)) (:LEAF 32))
+  slt cost 3 (:OP ISA.RV64::SLT :I64 (:I64 :I64) (:OP ISA.RV64::ADDIW :I64 (:I64 (:FIELD 12)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF 0)) (:OP ISA.RV64::ADDIW :I64 (:I64 (:FIELD 12)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 0)))
   sltu cost 1 (:OP ISA.RV64::SLTU :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
   slti not covered
   sltiu not covered
+  add proved
+  addu proved
+  sub proved
+  subu proved
   and proved
   or proved
   xor proved
+  nor proved
+  sll proved
   srl proved
+  sra proved
+  sllv proved
+  srlv proved
+  srav proved
+  slt proved
   sltu proved
-r3000a -> rv64: 5 of 5 plans proved
+r3000a -> rv64: 16 of 16 plans proved
 [exit 0]

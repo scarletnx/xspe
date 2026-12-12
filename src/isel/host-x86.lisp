@@ -105,7 +105,7 @@
         (let* ((core:*undefined* core:*undefined*)
                (fn (eval `(function (lambda (,x ,y) (if ,composed 1 0)))))
                (want (mapcar (lambda (p) (funcall fn (car p) (cdr p))) pairs)))
-          (dolist (c (x86-cc-candidates x y w) nil)
+          (dolist (c (cc-candidates x y w) nil)
             (let ((g (eval `(function (lambda (,x ,y) (if ,c 1 0))))))
               (when (loop for p in pairs for v in want
                           always (= v (funcall g (car p) (cdr p))))
@@ -198,8 +198,10 @@
 
 ;; ---- a declared secondary space, which both hosts address alike -------------------
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  ;; the host's reads of a declared secondary space are N-bit values (UWIDTH)
-  (pushnew 'x86-smem *sized-forms*)
+  ;; register x86-smem / x86-sstore as linear 64-bit secondary-space access forms
+  (register-host-space-memory 'x86-smem 'x86-sstore :address-width 64)
+  ;; attach x86-64's helper call cost hook to its host table
+  (define-isel-host-entry :x86 :call-cost 'x86-call-cost)
 
   ;; A declared secondary space (DEFMEM :space, e.g. A64's 39-bit wide
   ;; space or the SPU's 18-bit local store) is read and written as (x86-smem

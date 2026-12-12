@@ -26,7 +26,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(host-gpr-width host-gpr-storage fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind insn-results insn-projection-tiles insn-projections tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
             insn-leaf-p insn-tile-cost insn-operand-value insn-host le-mem le-store
-            word-mem word-store word-mem-bytes word-memory-tiles word-host-alternatives narrow-masks))
+            word-mem word-store word-mem-bytes word-memory-tiles word-host-alternatives narrow-masks cc-candidates))
 
   ;; ---- an x86 host's accesses to guest memory ------------------------------------
   ;; x86-64 (x86.lisp) and IA-32 (i386.lisp) read and write guest memory the
@@ -238,13 +238,17 @@
                      (t (cons (car x) (mapcar (lambda (y) (walk y nil)) (cdr x)))))))
       (walk e nil)))
 
-  (defun x86-cc-candidates (x y w)
+  (defun cc-candidates (x y w)
     "canonical comparisons of operands X and Y read at width W"
     (let* ((a `(wrap ,w ,x)) (b `(wrap ,w ,y)) (sa `(sext ,w ,a)) (sb `(sext ,w ,b)) (ab `(logand ,a ,b)))
       (list `(< ,sa ,sb) `(<= ,sa ,sb) `(> ,sa ,sb) `(>= ,sa ,sb)
             `(< ,a ,b) `(<= ,a ,b) `(> ,a ,b) `(>= ,a ,b) `(= ,a ,b) `(/= ,a ,b)
             `(= ,ab 0) `(/= ,ab 0) `(< (sext ,w ,ab) 0) `(>= (sext ,w ,ab) 0)
             `(= (bit-at ,a (logand ,y ,(1- w))) 1) `(= (bit-at ,a (logand ,y ,(1- w))) 0))))
+
+  (defun x86-cc-candidates (x y w)
+    "compatibility alias for CC-CANDIDATES"
+    (cc-candidates x y w))
 
   (defun modular-only-p (var form &optional (max-width 64))
     "is every use of VAR in FORM under (wrap w ...) or (sext w ...) (w <=
@@ -604,8 +608,13 @@
     (lambda (tile var kind sub)
       (let ((hw (if *guest-value-widths* w storage)))
         (cond ((not (eq kind :i64)) sub)
-              ;; a register of a width the pair does not give (a self pair's): as it is, as before the width facts
-              ((and (consp sub) (eq (car sub) :reg) (null (uwidth sub))) sub)
+              ;; a register whose width the pair does not give (or a non-value-width pair whose guest
+              ;; GPR value width fits HW, e.g. CDC 6600's 60-bit X registers in 64-bit storage): as it is
+              ((and (consp sub) (eq (car sub) :reg)
+                    (or (null (uwidth sub))
+                        (and (not *guest-value-widths*) *prove-isa*
+                             (let ((gw (host-gpr-width *prove-isa*))) (and gw (<= gw hw))))))
+               sub)
               ((let ((u (uwidth sub))) (and u (<= u hw))) sub)
               ((let ((m (modular-width var (getf tile :body)))) (and m (<= m hw))) (simp `(wrap ,hw ,sub)))
               ((and (signed-only-p var hw (getf tile :body))
@@ -615,16 +624,205 @@
                (simp `(wrap ,hw ,sub)))
               (t :reject)))))
 
+  (defun insn-unify-hook (w)
+    "unify hook for a DEFINSN host whose :i64 registers hold W bits: matches
+     negated immediate fields ((- imm) vs -n), sign-extended immediate fields
+     ((sext k imm) and (wrap vw (sext k imm)) vs integer constants), and narrow
+     wraps/masks ((wrap k v) and (logand v (2^k - 1)))"
+    (labels ((bind-val (var val bindings)
+               (let ((b (assoc var bindings)))
+                 (cond ((null b) (acons var val bindings))
+                       ((equal (cdr b) val) bindings)
+                       (t :none))))
+             (hook (pattern subject vars bindings)
+               (cond
+                 ;; (- pat) against a negative integer constant (e.g. SRLI/SRAI's (- shamt) vs -32)
+                 ((and (consp pattern) (eq (car pattern) '-) (= (length pattern) 2)
+                       (integerp subject) (< subject 0))
+                  (let ((pos (- subject)))
+                    (if (member (second pattern) vars)
+                        (bind-val (second pattern) pos bindings)
+                        (hook (second pattern) pos vars bindings))))
+                 ;; (sext k var) against a signed k-bit integer constant -> unsigned k-bit field value
+                 ((and (consp pattern) (eq (car pattern) 'sext) (= (length pattern) 3)
+                       (integerp (second pattern)) (member (third pattern) vars)
+                       (integerp subject)
+                       (let* ((k (second pattern)) (lim (ash 1 (1- k))))
+                         (and (>= subject (- lim)) (< subject lim))))
+                  (bind-val (third pattern) (ldb (byte (second pattern) 0) subject) bindings))
+                 ;; (wrap vw (sext k var)) against an integer constant representable as a k-bit signed immediate
+                 ((and (consp pattern) (eq (car pattern) 'wrap) (= (length pattern) 3)
+                       (integerp (second pattern)) (consp (third pattern))
+                       (eq (car (third pattern)) 'sext) (= (length (third pattern)) 3)
+                       (integerp (second (third pattern))) (member (third (third pattern)) vars)
+                       (integerp subject))
+                  (let* ((vw (second pattern)) (k (second (third pattern)))
+                         (imm (ldb (byte k 0) subject))
+                         (sv (if (logbitp (1- k) imm) (- imm (ash 1 k)) imm)))
+                    (if (eql (ldb (byte vw 0) sv) subject)
+                        (bind-val (third (third pattern)) imm bindings)
+                        :none)))
+                 ;; (wrap k var) against a value known <= k bits, or (logand sub (2^k - 1))
+                 ((and (consp pattern) (eq (car pattern) 'wrap) (= (length pattern) 3)
+                       (integerp (second pattern)) (member (third pattern) vars))
+                  (let ((k (second pattern)) (var (third pattern)))
+                    (cond ((and (integerp subject) (<= 0 subject) (< subject (ash 1 k)))
+                           (bind-val var subject bindings))
+                          ((and (consp subject) (eq (car subject) 'logand) (= (length subject) 3)
+                                (eql (third subject) (1- (ash 1 k)))
+                                (let ((u (uwidth (second subject)))) (and u (<= u w))))
+                           (bind-val var (second subject) bindings))
+                          ((and (not (integerp subject)) (let ((u (uwidth subject))) (and u (<= u k))))
+                           (bind-val var subject bindings))
+                          (t :none))))
+                 ;; (logand var (2^k - 1)) against (wrap k sub), an integer in [0, 2^k), or a value <= k bits
+                 ((and (consp pattern) (eq (car pattern) 'logand) (= (length pattern) 3)
+                       (member (second pattern) vars)
+                       (integerp (third pattern)) (> (third pattern) 0)
+                       (= (logand (third pattern) (1+ (third pattern))) 0))
+                  (let ((var (second pattern)) (m (third pattern)) (k (integer-length (third pattern))))
+                    (cond ((and (integerp subject) (<= 0 subject) (<= subject m))
+                           (bind-val var subject bindings))
+                          ((and (consp subject) (eq (car subject) 'wrap) (= (length subject) 3)
+                                (eql (second subject) k)
+                                (let ((u (uwidth (third subject)))) (and u (<= u w))))
+                           (bind-val var (third subject) bindings))
+                          ((and (not (integerp subject)) (let ((u (uwidth subject))) (and u (<= u k))))
+                           (bind-val var subject bindings))
+                          (t :none))))
+                 (t :none))))
+      #'hook))
+
+  (defun insn-alternatives (w)
+    "host-width-parameterized alternatives for a DEFINSN host whose :i64
+     registers hold W bits, extending VOCABULARY-ALTERNATIVES with terminating
+     width narrowing/sign-extension, bitwise complement and comparison identities"
+    (let ((all-ones (1- (ash 1 w))))
+      (lambda (expr kind)
+        (let ((out (vocabulary-alternatives expr kind)))
+          (when (and (eq kind :i64) (consp expr))
+            ;; (wrap k x) on a wider W-bit host: logical shift-left then shift-right,
+            ;; or via W-bit sign-extended k-bit op (matches RV64/LoongArch *W tiles);
+            ;; skip when X already fits in k bits, is a nested wrap/logand, or is already a shift-truncate
+            (when (and (eq (car expr) 'wrap) (= (length expr) 3)
+                       (integerp (second expr)) (< 0 (second expr) w)
+                       (not (static-p (third expr)))
+                       (let ((x (third expr)))
+                         (and (not (and (uwidth x) (<= (uwidth x) (second expr))))
+                              (not (and (consp x) (member (car x) '(wrap logand))))
+                              (not (and (consp x) (eq (car x) 'ash) (integerp (third x)) (< (third x) 0)
+                                        (consp (second x)) (eq (car (second x)) 'wrap))))))
+              (let* ((k (second expr)) (x (third expr)) (s (- w k))
+                     (xw (if (let ((u (uwidth x))) (and u (<= u w))) x `(wrap ,w ,x))))
+                (push `(ash (wrap ,w (ash ,xw ,s)) ,(- s)) out)
+                (unless (and (consp x) (member (car x) '(sext wrap lognot)))
+                  (push `(ash (wrap ,w (ash (wrap ,w (sext ,k ,x)) ,s)) ,(- s)) out))
+                ;; narrow arithmetic right shift on a W-bit host without k-bit SRA:
+                ;; sign-extend to W, shift right at W, then truncate back to k via shifts
+                (when (and (consp x) (eq (car x) 'ash) (= (length x) 3)
+                           (consp (second x)) (eq (car (second x)) 'sext) (eql (second (second x)) k))
+                  (push `(ash (wrap ,w (ash (wrap ,w (ash (sext ,w (wrap ,w (sext ,k ,(third (second x)))))
+                                                          ,(third x)))
+                                            ,s))
+                              ,(- s))
+                        out))
+                ;; narrow complement: XOR with all-ones, or NOR(y, y) once
+                (when (and (consp x) (eq (car x) 'lognot) (= (length x) 2))
+                  (let ((y (second x)))
+                    (push `(wrap ,k (logxor ,y ,(1- (ash 1 k)))) out)
+                    (push `(ash (wrap ,w (ash (logxor ,(if (let ((u (uwidth y))) (and u (<= u w))) y `(wrap ,w ,y))
+                                                      ,all-ones)
+                                              ,s))
+                                ,(- s))
+                          out)
+                    (unless (and (consp y) (eq (car y) 'logior))
+                      (push `(wrap ,k (lognot (logior ,y ,y))) out))))))
+            ;; full-width complement: XOR with all-ones, or NOR(y, y) once
+            (when (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) w)
+                       (consp (third expr)) (eq (car (third expr)) 'lognot) (= (length (third expr)) 2))
+              (let ((y (second (third expr))))
+                (push `(logxor ,y ,all-ones) out)
+                (unless (and (consp y) (eq (car y) 'logior))
+                  (push `(wrap ,w (lognot (logior ,y ,y))) out))))
+            ;; (wrap w (sext k x)) for 0 < k < w: shift-left then arithmetic shift-right, or (+ x 0) once
+            (when (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) w)
+                       (consp (third expr)) (eq (car (third expr)) 'sext) (= (length (third expr)) 3)
+                       (integerp (second (third expr))) (< 0 (second (third expr)) w)
+                       (not (static-p (third (third expr)))))
+              (let* ((k (second (third expr))) (x (third (third expr))) (s (- w k)))
+                (unless (and (consp x) (eq (car x) 'ash))
+                  (push `(wrap ,w (ash (sext ,w (wrap ,w (ash ,x ,s))) ,(- s))) out))
+                (unless (and (consp x) (eq (car x) '+))
+                  (push `(wrap ,w (sext ,k (+ ,x 0))) out))))
+            ;; (logand a (lognot b)) where a fits W bits -> (logand a (wrap W (lognot b)))
+            (when (and (eq (car expr) 'logand) (= (length expr) 3)
+                       (consp (third expr)) (eq (car (third expr)) 'lognot) (= (length (third expr)) 2)
+                       (let ((u (uwidth (second expr)))) (and u (<= u w))))
+              (push `(logand ,(second expr) (wrap ,w ,(third expr))) out))
+            ;; (wrap k (logandc2 a b)) / (wrap k (logandc1 a b)) where the un-inverted operand fits k <= w bits
+            (when (and (eq (car expr) 'wrap) (= (length expr) 3)
+                       (integerp (second expr)) (<= (second expr) w)
+                       (consp (third expr)) (= (length (third expr)) 3))
+              (let ((k (second expr)) (op (car (third expr))) (a (second (third expr))) (b (third (third expr))))
+                (cond ((and (eq op 'logandc2) (let ((ua (uwidth a))) (and ua (<= ua k))))
+                       (push `(logand ,a (wrap ,w (lognot ,b))) out)
+                       (push `(logand ,a (lognot ,b)) out))
+                      ((and (eq op 'logandc1) (let ((ub (uwidth b))) (and ub (<= ub k))))
+                       (push `(logand (wrap ,w (lognot ,a)) ,b) out)
+                       (push `(logand (lognot ,a) ,b) out)))))
+            ;; (logandc2 a b) == (logand a (lognot b)), (logandc1 a b) == (logand (lognot a) b)
+            (when (and (eq (car expr) 'logandc2) (= (length expr) 3))
+              (push `(logand ,(second expr) (wrap ,w (lognot ,(third expr)))) out))
+            (when (and (eq (car expr) 'logandc1) (= (length expr) 3))
+              (push `(logand (wrap ,w (lognot ,(second expr))) ,(third expr)) out))
+            ;; constant-amount rotate: rotr <-> rotl, and shift-or-shift expansion
+            (when (and (member (car expr) '(rotr rotl)) (= (length expr) 4)
+                       (integerp (second expr)) (<= (second expr) w)
+                       (integerp (fourth expr)) (< 0 (fourth expr) (second expr)))
+              (let* ((n (second expr)) (x (third expr)) (c (fourth expr))
+                     (v (if (let ((u (uwidth x))) (and u (<= u n))) x `(wrap ,n ,x))))
+                (if (eq (car expr) 'rotr)
+                    (progn
+                      (push `(rotl ,n ,x ,(- n c)) out)
+                      (push `(logior (ash ,v ,(- c)) (wrap ,n (ash ,v ,(- n c)))) out))
+                    (progn
+                      (push `(rotr ,n ,x ,(- n c)) out)
+                      (push `(logior (wrap ,n (ash ,v ,c)) (ash ,v ,(- (- n c)))) out)))))
+            ;; comparisons: lift narrower signed operands to W-bit signed; normalize > / <= / >= / = / /=
+            (when (and (eq (car expr) 'b2i) (= (length expr) 2) (consp (second expr))
+                       (= (length (second expr)) 3))
+              (let ((cmp (car (second expr))) (a (second (second expr))) (b (third (second expr))))
+                (when (member cmp '(< <= > >=))
+                  (let ((a-s (and (consp a) (eq (car a) 'sext) (integerp (second a)) (< (second a) w)))
+                        (b-s (and (consp b) (eq (car b) 'sext) (integerp (second b)) (< (second b) w))))
+                    (when (or a-s b-s)
+                      (push `(b2i (,cmp ,(if a-s `(sext ,w (wrap ,w ,a)) a)
+                                        ,(if b-s `(sext ,w (wrap ,w ,b)) b)))
+                            out))))
+                (case cmp
+                  (>  (push `(b2i (< ,b ,a)) out))
+                  (<= (push `(logxor (b2i (< ,b ,a)) 1) out))
+                  (>= (push `(logxor (b2i (< ,a ,b)) 1) out))
+                  (=  (when (and (let ((ua (uwidth a))) (and ua (<= ua w)))
+                                 (let ((ub (uwidth b))) (and ub (<= ub w))))
+                        (push `(b2i (< (logxor ,a ,b) 1)) out)))
+                  (/= (when (and (let ((ua (uwidth a))) (and ua (<= ua w)))
+                                 (let ((ub (uwidth b))) (and ub (<= ub w))))
+                        (push `(logxor (b2i (< (logxor ,a ,b) 1)) 1) out)))))))
+          out))))
+
   (defun insn-host (isa &rest entries)
     "the host table (tile.lisp) of the DEFINSN ISA ISA: its tiles, leaf
      kinds, cost, and its width facts from its :gpr file (HOST-GPR-WIDTH: the
-     bind target) and operand view; ENTRIES, a table's keys, add to them
-     or replace them (an ISA's own layer: MIPS's bind target). Its memory is
-     the guest's unless ENTRIES declares :memory"
+     bind target, unify hook, and width alternatives) and operand view; ENTRIES,
+     a table's keys, add to them or replace them (an ISA's own layer: MIPS's
+     bind target). Its memory is the guest's unless ENTRIES declares :memory"
     (let ((w (or (host-gpr-width isa) 64))
           (s (or (host-gpr-storage isa) 64)))
       (append entries
               (list :tiles (lambda () (insn-tiles isa)) :projections (lambda () (insn-projections isa))
                     :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)
                     :bind-target (width-bind-target w s)
+                    :unify-hook (insn-unify-hook w)
+                    :alternatives (insn-alternatives w)
                     :operand #'insn-operand-value)))))

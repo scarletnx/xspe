@@ -257,7 +257,7 @@
       (let* ((kind (write-kind target)))
         (if (eq kind :call)
             (if (and (consp e) (eq (car e) :call) (core:find-call (second e)))
-                (let ((cost (if (fboundp 'x86-call-cost) (funcall 'x86-call-cost (second e)) 1000)))
+                (let ((cost (if *call-cost* (funcall *call-cost* (second e)) 1000)))
                   (values cost e))
                 (values nil nil))
             (let* ((store (eq kind :effect))

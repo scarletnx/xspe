@@ -143,6 +143,52 @@
     "a function (expr kind) -> what using leaf EXPR as an operand of KIND
      costs (a constant in a register must be loaded); nil: leaves are free")
 
+  (defvar *call-cost* nil
+    "a function (fn) -> what calling helper FN costs (a host table's :call-cost);
+     nil: 1000")
+
+  (defvar *never-static*
+    '(mem-read mem-write wmem-read wmem-write smem-read smem-write le-mem le-store word-mem word-store)
+    "forms whose value is not known when an instruction is translated; host
+     layers add their own secondary-space memory forms via REGISTER-HOST-SPACE-MEMORY")
+
+  (defvar *host-space-reads* nil
+    "((op-name . address-width) ...): host linear secondary-space load forms
+     registered by host layers (REGISTER-HOST-SPACE-MEMORY)")
+
+  (defvar *host-space-writes* nil
+    "((op-name . address-width) ...): host linear secondary-space store forms
+     registered by host layers (REGISTER-HOST-SPACE-MEMORY)")
+
+  (defun register-host-space-memory (read-op write-op &key (address-width 64))
+    "register READ-OP and WRITE-OP as a host's linear secondary-space memory
+     access forms: marks READ-OP sized (*SIZED-FORMS*), both non-static
+     (*NEVER-STATIC*), and records their address width for prove.lisp and region.lisp"
+    (when read-op
+      (pushnew read-op *sized-forms*)
+      (pushnew read-op *never-static*)
+      (let ((n (symbol-name read-op)))
+        (setq *host-space-reads* (cons (cons n address-width)
+                                       (remove-if (lambda (e) (string= (car e) n)) *host-space-reads*)))))
+    (when write-op
+      (pushnew write-op *never-static*)
+      (let ((n (symbol-name write-op)))
+        (setq *host-space-writes* (cons (cons n address-width)
+                                        (remove-if (lambda (e) (string= (car e) n)) *host-space-writes*)))))
+    (values read-op write-op))
+
+  (defun host-space-read-bits (name)
+    "address width in bits of registered host secondary-space load form NAME (a string), or nil"
+    (when (stringp name)
+      (dolist (e *host-space-reads* nil)
+        (when (string= (car e) name) (return (cdr e))))))
+
+  (defun host-space-write-bits (name)
+    "address width in bits of registered host secondary-space store form NAME (a string), or nil"
+    (when (stringp name)
+      (dolist (e *host-space-writes* nil)
+        (when (string= (car e) name) (return (cdr e))))))
+
   (defvar *tile-index* nil "(tiles . table): the tiles of *tile-source* by the head of their body")
 
   ;; ---- host tables ---------------------------------------------------------------
@@ -158,8 +204,8 @@
   ;;                  VMAP or a whole-register logic form, covered lane by
   ;;                  lane with the tiles' lane bodies
   ;;                  (*LANE-COVER*); absent: a vmap is matched whole only
-  ;;   :leaf-p :cost :leaf-cost :unify-hook :bind-target
-  ;;                  *LEAF-P*, *TILE-COST*, *LEAF-COST*, *UNIFY-HOOK*,
+  ;;   :leaf-p :cost :leaf-cost :call-cost :unify-hook :bind-target
+  ;;                  *LEAF-P*, *TILE-COST*, *LEAF-COST*, *CALL-COST*, *UNIFY-HOOK*,
   ;;                  *BIND-TARGET*
   ;;   :operand       (kind expr) -> the operand as a tile sees it (PLAN-EXPR)
   ;;   :memory        (:order o :read r :write w :address-width n [:word-bits wb :word-bytes kb] [:base b :offset-width ow]):
@@ -186,13 +232,41 @@
   ;; A function loaded after isel (the recompiler's) is named (package name).
 
   (defvar *isel-hosts* nil "((name . table) ...): the hosts DEFINE-ISEL-HOST declared")
+  (defvar *isel-host-entries* nil "((name key value) ...): host-table entries attached via DEFINE-ISEL-HOST-ENTRY")
+
+  (defun merge-host-entries (name table)
+    "TABLE with any DEFINE-ISEL-HOST-ENTRY entries for NAME whose key TABLE does not already bind"
+    (let ((out table))
+      (dolist (e *isel-host-entries* out)
+        (when (and (eq (first e) name) (eq (getf out (second e) :absent) :absent))
+          (setq out (list* (second e) (third e) out))))))
+
+  (defun register-host-memory-ops (table)
+    "register any :space-read / :space-write ops declared in TABLE's :memory plist"
+    (let ((mem (getf table :memory)))
+      (when (and (consp mem) (or (getf mem :space-read) (getf mem :space-write)))
+        (register-host-space-memory (getf mem :space-read) (getf mem :space-write)
+                                    :address-width (or (getf mem :space-address-width) 64)))))
+
+  (defun define-isel-host-entry (name key value)
+    "attach KEY -> VALUE to host NAME's table (immediately when defined, and merged by DEFINE-ISEL-HOST)"
+    (setq *isel-host-entries*
+          (cons (list name key value)
+                (remove-if (lambda (e) (and (eq (first e) name) (eq (second e) key))) *isel-host-entries*)))
+    (let ((hit (assoc name *isel-hosts*)))
+      (when (and hit (eq (getf (cdr hit) key :absent) :absent))
+        (setf (cdr hit) (list* key value (cdr hit)))))
+    value)
 
   (defmacro define-isel-host (name &rest table)
     "declare host NAME's table (the keys above)"
     `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *isel-hosts* (cons (cons ',name (list ,@(loop for (k v) on table by #'cddr
-                                                          append (list k (if (keywordp k) `',v v)))))
-                                (remove ',name *isel-hosts* :key #'car)))
+       (let ((tbl (merge-host-entries ',name
+                                      (list ,@(loop for (k v) on table by #'cddr
+                                                    append (list k (if (keywordp k) `',v v)))))))
+         (register-host-memory-ops tbl)
+         (setq *isel-hosts* (cons (cons ',name tbl)
+                                  (remove ',name *isel-hosts* :key #'car))))
        ',name))
 
   (defun isel-host (name)
@@ -228,6 +302,7 @@
               (*tile-cost* (host-entry ,h :cost *tile-cost*))
               (*plan-cost* (host-entry ,h :plan-cost nil))
               (*leaf-cost* (host-entry ,h :leaf-cost nil))
+              (*call-cost* (host-entry ,h :call-cost nil))
               (*unify-hook* (host-entry ,h :unify-hook nil))
               (*bind-target* (host-entry ,h :bind-target nil))
               (*lane-cover* (host-entry ,h :lane-cover nil))
@@ -1143,10 +1218,6 @@
     (cond ((and (consp x) (eq (car x) :reg)) t)
           ((consp x) (some #'regs-in-p x))
           (t nil)))
-
-  (defparameter *never-static*
-    '(mem-read mem-write wmem-read wmem-write smem-read smem-write le-mem le-store word-mem word-store x86-smem x86-sstore)
-    "forms whose value is not known when an instruction is translated")
 
   (defvar *static-leaves* nil
     "forms other than the fields that a pair knows when it translates one instruction word (a decoded
