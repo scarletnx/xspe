@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Implements [R700ISA] Chapter 4 ("ALU Clauses") and Section 9.2 ("ALU Instructions"):
-;;;;   - Full 32-bit OP2 and OP3 scalar semantics using CORE IEEE 754 primitives (src/core/float.lisp)
-;;;;     and transcendentals (src/core/shade.lisp);
+;;;;   - Full 32-bit and 64-bit (double-precision) OP2 and OP3 ALU semantics using CORE IEEE 754
+;;;;     primitives (src/core/float.lisp) and transcendentals (src/core/shade.lisp);
 ;;;;   - DX9 non-IEEE multiply rule (0 * anything = 0) vs IEEE multiply (MUL / MUL_IEEE, DOT4 / DOT4_IEEE,
 ;;;;     MULADD / MULADD_IEEE, MUL_LIT);
 ;;;;   - Hardware errata verified against Mesa's r600/r700 backend:
@@ -11,15 +11,19 @@
 ;;;;       * LSHR_INT shifts right (the guide prints <<);
 ;;;;       * SQRT_IEEE computes sqrt(src0) (the guide prints ApproximateRecipSqrt);
 ;;;;       * SIN and COS on R700 take normalized turns in [-0.5, +0.5], computing sin(2*pi*x) and
-;;;;         cos(2*pi*x) (Mesa sfn_nir_lower_alu.cpp LowerSinCos: R600 used radians, R700+ uses turns).
+;;;;         cos(2*pi*x) (Mesa sfn_nir_lower_alu.cpp LowerSinCos: R600 used radians, R700+ uses turns);
+;;;;       * LDEXP_64 takes the 64-bit float in src0 and the integer exponent in src1 (the guide's
+;;;;         p. 9-77 prose swaps src0/src1, while its p. 9-78 example and input-modifier rules match).
 ;;;;   - Input modifiers (ABS before NEG on float inputs), output modifiers (OMOD *2/*4/2, CLAMP [0,1]);
 ;;;;   - Operand resolution across GPR[0..127], KCache KC0/KC1 (LOCK_1/LOCK_2/LOCK_LOOP_INDEX),
 ;;;;     DX9 C[0..255], inline constants, trailing group literals, PV.xyzw, PS, relative addressing
 ;;;;     via AR.xyzw and loop index aL, and Section 4.6.3 out-of-bounds rules;
 ;;;;   - VLIW5 instruction group execution: simultaneous read-before-write of up to 5 slots (X,Y,Z,W,Trans),
 ;;;;     LAST delimiter, trailing 1- or 2-qword literal slots, 4-slot reductions (DOT4, DOT4_IEEE, CUBE,
-;;;;     MAX4), Trans-over-vector write dominance, PV/PS writeback at end of group, predication, MOVA*,
-;;;;     PRED_SET*, KILL*, and explicit refusal (+R700-STATUS-REFUSED+) for any undescribed/64-bit opcode.
+;;;;     MAX4), 2-slot and 4-slot 64-bit FP ops (ADD_64, MUL_64, MULADD_64*, FLT32_TO_FLT64,
+;;;;     FLT64_TO_FLT32, FREXP_64, LDEXP_64, FRACT_64, PRED_SET*_64), Trans-over-vector write dominance,
+;;;;     PV/PS writeback at end of group, predication, MOVA*, PRED_SET*, KILL*, and explicit refusal
+;;;;     (+R700-STATUS-REFUSED+) for any undescribed opcode.
 
 (in-package :isa.r700)
 
@@ -38,6 +42,151 @@
 (defconstant +r700-f32-neg-inf+ #xFF800000)
 (defconstant +r700-f32-neg256+ #xC3800000)
 (defconstant +r700-f32-255+ #x437F0000)
+
+;;; ---- 64-bit double-precision float helpers ([R700ISA] Section 4.12 & Chapter 9) -----------------
+
+(defconstant +r700-f64-zero+ #x0000000000000000)
+(defconstant +r700-f64-half+ #x3FE0000000000000)
+(defconstant +r700-f64-one+ #x3FF0000000000000)
+(defconstant +r700-f64-two+ #x4000000000000000)
+(defconstant +r700-f64-four+ #x4010000000000000)
+(defconstant +r700-f64-nan+ #xFFF8000000000000)
+
+(defun r700-pack-u64 (hi lo)
+  (declare (type u32 hi lo))
+  (logior (ash (the u64 hi) 32) (the u64 lo)))
+
+(defun r700-u64-lo (v)
+  (declare (type u64 v))
+  (wrap 32 v))
+
+(defun r700-u64-hi (v)
+  (declare (type u64 v))
+  (wrap 32 (ash v -32)))
+
+(defun r700-f64-add (a b)
+  "R700 ADD_64 core ([R700ISA] Table 9.1): DAZ inputs, IEEE RNE add, canonical NaN64, FTZ output."
+  (declare (type u64 a b))
+  (let ((da (fdaz :f64 a))
+        (db (fdaz :f64 b)))
+    (declare (type u64 da db))
+    (cond ((fnan-p :f64 da) da)
+          ((fnan-p :f64 db) db)
+          (t (let ((r (fadd :f64 :rne da db)))
+               (declare (type u64 r))
+               (if (fnan-p :f64 r) +r700-f64-nan+ (fftz :f64 r)))))))
+
+(defun r700-f64-mul (a b)
+  "R700 MUL_64 core ([R700ISA] Table 9.7): DAZ inputs, IEEE RNE mul, canonical NaN64, FTZ output."
+  (declare (type u64 a b))
+  (let ((da (fdaz :f64 a))
+        (db (fdaz :f64 b)))
+    (declare (type u64 da db))
+    (cond ((fnan-p :f64 da) da)
+          ((fnan-p :f64 db) db)
+          (t (let ((r (fmul :f64 :rne da db)))
+               (declare (type u64 r))
+               (if (fnan-p :f64 r) +r700-f64-nan+ (fftz :f64 r)))))))
+
+(defun r700-f64-omod (x omod)
+  (declare (type u64 x) (type u8 omod))
+  (case omod
+    (1 (r700-f64-mul x +r700-f64-two+))
+    (2 (r700-f64-mul x +r700-f64-four+))
+    (3 (r700-f64-mul x +r700-f64-half+))
+    (t x)))
+
+(defun r700-f64-clamp (x)
+  "Clamp double X to [0.0, 1.0]; NaN clamps to +0.0."
+  (declare (type u64 x))
+  (cond ((fnan-p :f64 x) +r700-f64-zero+)
+        ((= (flt :f64 x +r700-f64-zero+) 1) +r700-f64-zero+)
+        ((= (flt :f64 +r700-f64-one+ x) 1) +r700-f64-one+)
+        (t x)))
+
+(defun r700-apply-dst-mod-64 (val omod clamp)
+  (declare (type u64 val) (type u8 omod clamp))
+  (let ((x (r700-f64-omod val omod)))
+    (declare (type u64 x))
+    (if (/= clamp 0) (r700-f64-clamp x) x)))
+
+(defun r700-flt32-to-flt64 (s0)
+  "R700 FLT32_TO_FLT64 ([R700ISA] p. 9-63, Table 9.2): DAZ, NaN payload propagation."
+  (declare (type u32 s0))
+  (let ((sign (the u64 (logand (ash s0 -31) 1)))
+        (exp (logand (ash s0 -23) #xFF))
+        (mant (the u64 (logand s0 #x7FFFFF))))
+    (declare (type u64 sign mant) (type u32 exp))
+    (cond ((= exp #xFF)
+           (if (/= mant 0)
+               (logior (ash sign 63) (ash (the u64 #x7FF) 52) (ash mant 29))
+               (logior (ash sign 63) (ash (the u64 #x7FF) 52))))
+          ((= exp 0)
+           (ash sign 63))
+          (t
+           (logior (ash sign 63) (ash (the u64 (+ exp 896)) 52) (ash mant 29))))))
+
+(defun r700-flt64-to-flt32 (a)
+  "R700 FLT64_TO_FLT32 ([R700ISA] p. 9-65, Table 9.3): DAZ, signed quiet NaN, RNE rounding."
+  (declare (type u64 a))
+  (let ((sign (logand (ash a -63) 1))
+        (exp (logand (ash a -52) #x7FF))
+        (mant (logand a #xFFFFFFFFFFFFF)))
+    (declare (type u64 sign exp mant))
+    (cond ((= exp #x7FF)
+           (if (/= mant 0)
+               (if (/= sign 0) #xFFC00000 #x7FC00000)
+               (if (/= sign 0) #xFF800000 #x7F800000)))
+          ((= exp 0)
+           (if (/= sign 0) #x80000000 0))
+          (t (fcvt :f32 :f64 :rne a)))))
+
+(defun r700-f64-fract (a)
+  "R700 FRACT_64 ([R700ISA] p. 9-68, Table 9.4): positive fractional part in [0.0, 1.0)."
+  (declare (type u64 a))
+  (let ((exp (logand (ash a -52) #x7FF))
+        (mant (logand a #xFFFFFFFFFFFFF)))
+    (declare (type u64 exp mant))
+    (cond ((= exp #x7FF) (if (/= mant 0) a +r700-f64-nan+))
+          ((= exp 0) +r700-f64-zero+)
+          (t (let ((r (fsub :f64 :rne a (fround-int :f64 :rdn a))))
+               (declare (type u64 r))
+               (if (fzero-p :f64 r) +r700-f64-zero+ r))))))
+
+(defun r700-f64-ldexp (a exp-u32)
+  "R700 LDEXP_64 ([R700ISA] p. 9-77..9-78): scale double A by 2^(signed EXP-U32)."
+  (declare (type u64 a) (type u32 exp-u32))
+  (let ((sign (logand (ash a -63) 1))
+        (exp (logand (ash a -52) #x7FF))
+        (mant (logand a #xFFFFFFFFFFFFF)))
+    (declare (type u64 sign exp mant))
+    (cond ((= exp #x7FF) a)
+          ((= exp 0) (ash sign 63))
+          (t (let ((ne (+ (the s64 exp) (the s64 (sext 32 exp-u32)))))
+               (declare (type s64 ne))
+               (cond ((>= ne #x7FF) (logior (ash sign 63) (ash (the u64 #x7FF) 52)))
+                     ((<= ne 0) (ash sign 63))
+                     (t (logior (ash sign 63) (ash (the u64 ne) 52) mant))))))))
+
+(defun r700-f64-frexp-exp (a)
+  "R700 FREXP_64 signed 32-bit exponent output ([R700ISA] p. 9-70, Table 9.5)."
+  (declare (type u64 a))
+  (let ((exp (logand (ash a -52) #x7FF)))
+    (declare (type u64 exp))
+    (cond ((= exp #x7FF) #xFFFFFFFF)
+          ((= exp 0) 0)
+          (t (wrap 32 (- (the s64 exp) 1022))))))
+
+(defun r700-f64-frexp-frac (a)
+  "R700 FREXP_64 double fraction output in (-1,-0.5] U [0.5,1) ([R700ISA] p. 9-70, Table 9.5)."
+  (declare (type u64 a))
+  (let ((sign (logand (ash a -63) 1))
+        (exp (logand (ash a -52) #x7FF))
+        (mant (logand a #xFFFFFFFFFFFFF)))
+    (declare (type u64 sign exp mant))
+    (cond ((= exp #x7FF) (if (= mant 0) +r700-f64-nan+ a))
+          ((= exp 0) (ash sign 63))
+          (t (logior (ash sign 63) (ash (the u64 #x3FE) 52) mant)))))
 
 (defun r700-fmul-dx9 (a b)
   "DX9 non-IEEE multiply: 0.0 * anything = +0.0 (even infinity or NaN)."
@@ -222,12 +371,30 @@
         (t 0))))
 
 (defun r700-alu-vec-only-p (op3 inst)
-  "1 if the ALU instruction can execute ONLY in ALU.[X,Y,Z,W] on R700 (OP3, reductions, MOVA*)."
+  "1 if the ALU instruction can execute ONLY in ALU.[X,Y,Z,W] on R700 (OP3, reductions, MOVA*, 64-bit FP)."
   (declare (type u8 op3) (type u32 inst))
   (if (/= op3 0)
       1
       (case inst
-        ((21 22 24 80 81 82 83 96) 1)
+        ((7 21 22 23 24 27 28 29 80 81 82 83 96 122 123 124 125 126) 1)
+        (t 0))))
+
+(defun r700-alu-64-p (op3 inst)
+  "1 if this is a 2-slot or 4-slot 64-bit double-precision FP instruction."
+  (declare (type u8 op3) (type u32 inst))
+  (if (/= op3 0)
+      (case inst ((8 9 10 11) 1) (t 0))
+      (case inst ((7 23 27 28 29 122 123 124 125 126) 1) (t 0))))
+
+(defun r700-alu-64-lsw-slot-p (op3 inst slot)
+  "1 if SLOT of a 64-bit FP instruction carries LSW/unused sources (so float ABS/NEG must not apply)."
+  (declare (type u8 op3 slot) (type u32 inst))
+  (if (/= op3 0)
+      (if (and (>= inst 8) (<= inst 11)) (b2i (= slot 3)) 0)
+      (case inst
+        (7 (b2i (/= slot 0)))
+        (27 (b2i (= slot 3)))
+        ((23 28 29 122 123 124 125 126) (b2i (or (= slot 1) (= slot 3))))
         (t 0))))
 
 (defun r700-alu-reduction-p (op3 inst)
@@ -264,7 +431,7 @@
   (if (/= op3 0)
       0
       (case inst
-        ((30 31 32 33 34 35 36 37 38 39 40 41 42 43 66 67 68 69 74 75 76 77 78 79) 1)
+        ((30 31 32 33 34 35 36 37 38 39 40 41 42 43 66 67 68 69 74 75 76 77 78 79 124 125 126) 1)
         (t 0))))
 
 (defun r700-alu-kill-op-p (op3 inst)
@@ -393,16 +560,44 @@
     (3 (b2i (/= pred 0)))              ; PRED_SEL_ONE
     (t 0)))
 
-;;; ---- scalar OP2 / OP3 evaluation ----------------------------------------------------------------
-;;; Returns 1 on success (result stored in OUT-ARR[OUT-IDX], optional pred/kill flag in AUX-ARR[OUT-IDX]),
-;;; or 0 if the opcode is undescribed / 64-bit FP (caller halts with +R700-STATUS-REFUSED+).
+;;; ---- multi-slot 64-bit helpers & OP2 / OP3 evaluation -------------------------------------------
+;;; Returns 1 on success (result stored in OUT-ARR, optional pred/kill flag in AUX-ARR),
+;;; or 0 if the opcode is undescribed or a 64-bit multi-slot instruction is malformed
+;;; (caller halts with +R700-STATUS-REFUSED+).
 
-(defun r700-eval-op2-scalar (inst s0 s1 out-arr aux-arr idx)
-  (declare (type u32 inst s0 s1 idx)
+(defun r700-find-slot (gslot nins target)
+  "Find instruction index (0..NINS-1) assigned to VLIW slot TARGET (0..4), or -1 if absent."
+  (declare (type (simple-array (unsigned-byte 8) (5)) gslot) (type u32 nins) (type u8 target))
+  (dotimes (i nins)
+    (when (= (aref gslot i) target)
+      (return-from r700-find-slot (the s32 i))))
+  -1)
+
+(defun r700-slot-matches-p (gw1 idx want-op3 want-inst)
+  "1 if IDX >= 0 and GW1[IDX] encodes WANT-OP3 with ALU_INST = WANT-INST."
+  (declare (type (simple-array (unsigned-byte 32) (5)) gw1) (type s32 idx)
+           (type u8 want-op3) (type u32 want-inst))
+  (if (< idx 0)
+      0
+      (let* ((w1 (aref gw1 (wrap 32 idx)))
+             (op3 (b2i (r700-alu-op3-p w1)))
+             (inst (if (/= op3 0)
+                       (r700-field alu_word1_op3 alu_inst w1)
+                       (r700-field alu_word1_op2_v2 alu_inst w1))))
+        (declare (type u32 w1 inst) (type u8 op3))
+        (b2i (and (= op3 want-op3) (= inst want-inst))))))
+
+(defun r700-eval-op2-scalar (st inst s0 s1 out-arr aux-arr idx nins)
+  (declare (type r700 st) (type u32 inst s0 s1 idx nins)
            (type (simple-array (unsigned-byte 32) (5)) out-arr)
            (type (simple-array (unsigned-byte 8) (5)) aux-arr))
-  (let ((res 0) (aux 0) (ok 1))
-    (declare (type u32 res) (type u8 aux ok))
+  (let ((res 0) (aux 0) (ok 1) (handled-64 0)
+        (gslot (r700-grp-slot st))
+        (gw1 (r700-grp-w1 st))
+        (s0a (r700-grp-s0 st))
+        (s1a (r700-grp-s1 st))
+        (done (r700-grp-done st)))
+    (declare (type u32 res) (type u8 aux ok handled-64))
     (case inst
       ;; Float arithmetic
       (0  (setq res (fadd :f32 :rne s0 s1)))                                      ; ADD
@@ -412,6 +607,31 @@
       (4  (setq res (r700-fmin-dx9 s0 s1)))                                       ; MIN
       (5  (setq res (r700-fmax-dx10 s0 s1)))                                      ; MAX_DX10
       (6  (setq res (r700-fmin-dx10 s0 s1)))                                      ; MIN_DX10
+      ;; 4-slot 64-bit FREXP_64: slot0=MSW, slot1=LSW -> slot0=0, slot1=exp, slot2=frac.lo, slot3=frac.hi
+      (7
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (/= slot 0)
+             (setq ok 0)
+             (let ((i1 (r700-find-slot gslot nins 1))
+                   (i2 (r700-find-slot gslot nins 2))
+                   (i3 (r700-find-slot gslot nins 3)))
+               (declare (type s32 i1 i2 i3))
+               (if (and (/= (r700-slot-matches-p gw1 i1 0 7) 0)
+                        (/= (r700-slot-matches-p gw1 i2 0 7) 0)
+                        (/= (r700-slot-matches-p gw1 i3 0 7) 0))
+                   (let* ((u1 (wrap 32 i1)) (u2 (wrap 32 i2)) (u3 (wrap 32 i3))
+                          (a (r700-pack-u64 (aref s0a idx) (aref s0a u1)))
+                          (rexp (r700-f64-frexp-exp a))
+                          (rfrac (r700-f64-frexp-frac a)))
+                     (declare (type u32 u1 u2 u3 rexp) (type u64 a rfrac))
+                     (setf (aref out-arr idx) 0
+                           (aref out-arr u1) rexp
+                           (aref out-arr u2) (r700-u64-lo rfrac)
+                           (aref out-arr u3) (r700-u64-hi rfrac)
+                           (aref done idx) 1 (aref done u1) 1 (aref done u2) 1 (aref done u3) 1))
+                   (setq ok 0))))))
       ;; Float compares (DX9 -> 1.0f/0.0f, DX10 -> 0xFFFFFFFF/0)
       (8  (setq res (if (= (feq :f32 s0 s1) 1) +r700-f32-one+ 0)))                ; SETE
       (9  (setq res (if (= (flt :f32 s1 s0) 1) +r700-f32-one+ 0)))                ; SETGT
@@ -431,9 +651,100 @@
       (20 (setq res (fround-int :f32 :rdn s0)))                                   ; FLOOR
       (21 (setq res (wrap 32 (r700-mova-clamp-f (fround-int :f32 :rdn (fadd :f32 :rne s0 +r700-f32-half+)))))) ; MOVA
       (22 (setq res (wrap 32 (r700-mova-clamp-f (fround-int :f32 :rdn s0)))))     ; MOVA_FLOOR
+      ;; 2-slot 64-bit ADD_64: even=MSW, odd=LSW -> even=LSW, odd=MSW
+      (23
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (and (/= slot 0) (/= slot 2))
+             (setq ok 0)
+             (let ((j (r700-find-slot gslot nins (+ slot 1))))
+               (declare (type s32 j))
+               (if (/= (r700-slot-matches-p gw1 j 0 23) 0)
+                   (let* ((uj (wrap 32 j))
+                          (w1 (aref gw1 idx))
+                          (omod (r700-field alu_word1_op2_v2 omod w1))
+                          (clmp (r700-field alu_word1_op2_v2 clamp w1))
+                          (a (r700-pack-u64 (aref s0a idx) (aref s0a uj)))
+                          (b (r700-pack-u64 (aref s1a idx) (aref s1a uj)))
+                          (r (r700-apply-dst-mod-64 (r700-f64-add a b) omod clmp)))
+                     (declare (type u32 uj w1) (type u8 omod clmp) (type u64 a b r))
+                     (setf (aref out-arr idx) (r700-u64-lo r)
+                           (aref out-arr uj) (r700-u64-hi r)
+                           (aref done idx) 1 (aref done uj) 1))
+                   (setq ok 0))))))
       (24 (setq res (wrap 32 (r700-mova-clamp-i s0))))                            ; MOVA_INT
       (25 (setq res s0))                                                          ; MOV
       (26 (setq res 0))                                                           ; NOP
+      ;; 4-slot 64-bit MUL_64: slot0..2=MSW, slot3=LSW -> slot0/2=LSW, slot1/3=MSW
+      (27
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (/= slot 0)
+             (setq ok 0)
+             (let ((i1 (r700-find-slot gslot nins 1))
+                   (i2 (r700-find-slot gslot nins 2))
+                   (i3 (r700-find-slot gslot nins 3)))
+               (declare (type s32 i1 i2 i3))
+               (if (and (/= (r700-slot-matches-p gw1 i1 0 27) 0)
+                        (/= (r700-slot-matches-p gw1 i2 0 27) 0)
+                        (/= (r700-slot-matches-p gw1 i3 0 27) 0))
+                   (let* ((u1 (wrap 32 i1)) (u2 (wrap 32 i2)) (u3 (wrap 32 i3))
+                          (w1 (aref gw1 idx))
+                          (omod (r700-field alu_word1_op2_v2 omod w1))
+                          (clmp (r700-field alu_word1_op2_v2 clamp w1))
+                          (a (r700-pack-u64 (aref s0a idx) (aref s0a u3)))
+                          (b (r700-pack-u64 (aref s1a idx) (aref s1a u3)))
+                          (r (r700-apply-dst-mod-64 (r700-f64-mul a b) omod clmp))
+                          (rlo (r700-u64-lo r))
+                          (rhi (r700-u64-hi r)))
+                     (declare (type u32 u1 u2 u3 w1 rlo rhi) (type u8 omod clmp) (type u64 a b r))
+                     (setf (aref out-arr idx) rlo (aref out-arr u1) rhi
+                           (aref out-arr u2) rlo (aref out-arr u3) rhi
+                           (aref done idx) 1 (aref done u1) 1 (aref done u2) 1 (aref done u3) 1))
+                   (setq ok 0))))))
+      ;; 2-slot 64-bit FLT64_TO_FLT32: even=MSW, odd=LSW -> even=f32, odd=0
+      (28
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (and (/= slot 0) (/= slot 2))
+             (setq ok 0)
+             (let ((j (r700-find-slot gslot nins (+ slot 1))))
+               (declare (type s32 j))
+               (if (/= (r700-slot-matches-p gw1 j 0 28) 0)
+                   (let* ((uj (wrap 32 j))
+                          (w1 (aref gw1 idx))
+                          (omod (r700-field alu_word1_op2_v2 omod w1))
+                          (clmp (r700-field alu_word1_op2_v2 clamp w1))
+                          (a (r700-pack-u64 (aref s0a idx) (aref s0a uj)))
+                          (r32 (r700-apply-dst-mod (r700-flt64-to-flt32 a) omod clmp 0)))
+                     (declare (type u32 uj w1 r32) (type u8 omod clmp) (type u64 a))
+                     (setf (aref out-arr idx) r32
+                           (aref out-arr uj) 0
+                           (aref done idx) 1 (aref done uj) 1))
+                   (setq ok 0))))))
+      ;; 2-slot 64-bit FLT32_TO_FLT64: even=f32 -> even=LSW, odd=MSW
+      (29
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (and (/= slot 0) (/= slot 2))
+             (setq ok 0)
+             (let ((j (r700-find-slot gslot nins (+ slot 1))))
+               (declare (type s32 j))
+               (if (/= (r700-slot-matches-p gw1 j 0 29) 0)
+                   (let* ((uj (wrap 32 j))
+                          (w1 (aref gw1 idx))
+                          (omod (r700-field alu_word1_op2_v2 omod w1))
+                          (clmp (r700-field alu_word1_op2_v2 clamp w1))
+                          (r (r700-apply-dst-mod-64 (r700-flt32-to-flt64 (aref s0a idx)) omod clmp)))
+                     (declare (type u32 uj w1) (type u8 omod clmp) (type u64 r))
+                     (setf (aref out-arr idx) (r700-u64-lo r)
+                           (aref out-arr uj) (r700-u64-hi r)
+                           (aref done idx) 1 (aref done uj) 1))
+                   (setq ok 0))))))
       (96 (setq res (wrap 32 (r700-mova-clamp-i s0))))                            ; MOVA_GPR_INT
       ;; Predicate ops: aux = 1 (execute) or 0 (skip), res = counter/0.0f/1.0f
       (30 (let ((p (b2i (> s0 s1))))                                              ; PRED_SETGT_UINT
@@ -566,18 +877,119 @@
       (119 (setq res (r700-recip-int s0)))                                        ; RECIP_INT
       (120 (setq res (r700-recip-uint s0)))                                       ; RECIP_UINT
       (121 (setq res (wrap 32 (fcvt-to-int :f32 :rtz s0 0 4294967295))))          ; FLT_TO_UINT
-      ;; Undescribed or 64-bit FP OP2 opcodes refuse explicitly
+      ;; 2-slot 64-bit LDEXP_64: src0=double (even=MSW, odd=LSW), src1=int exp -> even=LSW, odd=MSW
+      (122
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (and (/= slot 0) (/= slot 2))
+             (setq ok 0)
+             (let ((j (r700-find-slot gslot nins (+ slot 1))))
+               (declare (type s32 j))
+               (if (/= (r700-slot-matches-p gw1 j 0 122) 0)
+                   (let* ((uj (wrap 32 j))
+                          (w1 (aref gw1 idx))
+                          (omod (r700-field alu_word1_op2_v2 omod w1))
+                          (clmp (r700-field alu_word1_op2_v2 clamp w1))
+                          (a (r700-pack-u64 (aref s0a idx) (aref s0a uj)))
+                          (r (r700-apply-dst-mod-64 (r700-f64-ldexp a (aref s1a idx)) omod clmp)))
+                     (declare (type u32 uj w1) (type u8 omod clmp) (type u64 a r))
+                     (setf (aref out-arr idx) (r700-u64-lo r)
+                           (aref out-arr uj) (r700-u64-hi r)
+                           (aref done idx) 1 (aref done uj) 1))
+                   (setq ok 0))))))
+      ;; 2-slot 64-bit FRACT_64: even=MSW, odd=LSW -> even=LSW, odd=MSW
+      (123
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (and (/= slot 0) (/= slot 2))
+             (setq ok 0)
+             (let ((j (r700-find-slot gslot nins (+ slot 1))))
+               (declare (type s32 j))
+               (if (/= (r700-slot-matches-p gw1 j 0 123) 0)
+                   (let* ((uj (wrap 32 j))
+                          (w1 (aref gw1 idx))
+                          (omod (r700-field alu_word1_op2_v2 omod w1))
+                          (clmp (r700-field alu_word1_op2_v2 clamp w1))
+                          (a (r700-pack-u64 (aref s0a idx) (aref s0a uj)))
+                          (r (r700-apply-dst-mod-64 (r700-f64-fract a) omod clmp)))
+                     (declare (type u32 uj w1) (type u8 omod clmp) (type u64 a r))
+                     (setf (aref out-arr idx) (r700-u64-lo r)
+                           (aref out-arr uj) (r700-u64-hi r)
+                           (aref done idx) 1 (aref done uj) 1))
+                   (setq ok 0))))))
+      ;; 2-slot 64-bit PRED_SET{GT,E,GE}_64: even=MSW, odd=LSW -> 0x0 (true/exec) or 0xFFFFFFFF (false/skip)
+      ((124 125 126)
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (and (/= slot 0) (/= slot 2))
+             (setq ok 0)
+             (let ((j (r700-find-slot gslot nins (+ slot 1))))
+               (declare (type s32 j))
+               (if (/= (r700-slot-matches-p gw1 j 0 inst) 0)
+                   (let* ((uj (wrap 32 j))
+                          (a (fdaz :f64 (r700-pack-u64 (aref s0a idx) (aref s0a uj))))
+                          (b (fdaz :f64 (r700-pack-u64 (aref s1a idx) (aref s1a uj))))
+                          (p (case inst
+                               (124 (flt :f64 b a))
+                               (125 (feq :f64 a b))
+                               (t (fle :f64 b a))))
+                          (r (if (/= p 0) 0 #xFFFFFFFF)))
+                     (declare (type u32 uj r) (type u64 a b) (type u8 p))
+                     (setf (aref out-arr idx) r (aref out-arr uj) r
+                           (aref aux-arr idx) p (aref aux-arr uj) p
+                           (aref done idx) 1 (aref done uj) 1))
+                   (setq ok 0))))))
+      ;; Undescribed OP2 opcodes refuse explicitly
       (t (setq ok 0)))
-    (setf (aref out-arr idx) res
-          (aref aux-arr idx) aux)
+    (when (= handled-64 0)
+      (setf (aref out-arr idx) res
+            (aref aux-arr idx) aux))
     ok))
 
-(defun r700-eval-op3-scalar (inst s0 s1 s2 out-arr idx)
-  (declare (type u32 inst s0 s1 s2 idx)
+(defun r700-eval-op3-scalar (st inst s0 s1 s2 out-arr idx nins)
+  (declare (type r700 st) (type u32 inst s0 s1 s2 idx nins)
            (type (simple-array (unsigned-byte 32) (5)) out-arr))
-  (let ((res 0) (ok 1))
-    (declare (type u32 res) (type u8 ok))
+  (let ((res 0) (ok 1) (handled-64 0)
+        (gslot (r700-grp-slot st))
+        (gw1 (r700-grp-w1 st))
+        (s0a (r700-grp-s0 st))
+        (s1a (r700-grp-s1 st))
+        (s2a (r700-grp-s2 st))
+        (done (r700-grp-done st)))
+    (declare (type u32 res) (type u8 ok handled-64))
     (case inst
+      ;; 4-slot 64-bit MULADD_64{,_M2,_M4,_D2}: slot0..2=MSW, slot3=LSW -> slot0/2=LSW, slot1/3=MSW
+      ((8 9 10 11)
+       (setq handled-64 1)
+       (let ((slot (aref gslot idx)))
+         (declare (type u8 slot))
+         (if (/= slot 0)
+             (setq ok 0)
+             (let ((i1 (r700-find-slot gslot nins 1))
+                   (i2 (r700-find-slot gslot nins 2))
+                   (i3 (r700-find-slot gslot nins 3)))
+               (declare (type s32 i1 i2 i3))
+               (if (and (/= (r700-slot-matches-p gw1 i1 1 inst) 0)
+                        (/= (r700-slot-matches-p gw1 i2 1 inst) 0)
+                        (/= (r700-slot-matches-p gw1 i3 1 inst) 0))
+                   (let* ((u1 (wrap 32 i1)) (u2 (wrap 32 i2)) (u3 (wrap 32 i3))
+                          (w1 (aref gw1 idx))
+                          (omod (wrap 8 (- inst 8)))
+                          (clmp (r700-field alu_word1_op3 clamp w1))
+                          (a (r700-pack-u64 (aref s0a idx) (aref s0a u3)))
+                          (b (r700-pack-u64 (aref s1a idx) (aref s1a u3)))
+                          (c (r700-pack-u64 (aref s2a idx) (aref s2a u3)))
+                          (r (r700-apply-dst-mod-64 (r700-f64-add (r700-f64-mul a b) c) omod clmp))
+                          (rlo (r700-u64-lo r))
+                          (rhi (r700-u64-hi r)))
+                     (declare (type u32 u1 u2 u3 w1 rlo rhi) (type u8 omod clmp) (type u64 a b c r))
+                     (setf (aref out-arr idx) rlo (aref out-arr u1) rhi
+                           (aref out-arr u2) rlo (aref out-arr u3) rhi
+                           (aref done idx) 1 (aref done u1) 1 (aref done u2) 1 (aref done u3) 1))
+                   (setq ok 0))))))
       ;; MUL_LIT*
       (12 (setq res (r700-mul-lit s0 s1 s2)))
       (13 (setq res (r700-fomod (r700-mul-lit s0 s1 s2) 1)))
@@ -600,9 +1012,10 @@
       (28 (setq res (if (= s0 0) s1 s2)))                                         ; CNDE_INT
       (29 (setq res (if (> (sext 32 s0) 0) s1 s2)))                               ; CNDGT_INT
       (30 (setq res (if (>= (sext 32 s0) 0) s1 s2)))                              ; CNDGE_INT
-      ;; Undescribed or 64-bit FP OP3 opcodes refuse explicitly
+      ;; Undescribed OP3 opcodes refuse explicitly
       (t (setq ok 0)))
-    (setf (aref out-arr idx) res)
+    (when (= handled-64 0)
+      (setf (aref out-arr idx) res))
     ok))
 
 ;;; ---- 4-slot reduction evaluation (DOT4, DOT4_IEEE, CUBE, MAX4) ----------------------------------
@@ -685,12 +1098,13 @@
         (out (r700-grp-out st))
         (aux (r700-grp-aux st))
         (used (r700-grp-used st))
+        (done (r700-grp-done st))
         (nins 0) (q qstart) (max-lit -1)
         (lit0 0) (lit1 0) (lit2 0) (lit3 0))
     (declare (type u32 plen nins q lit0 lit1 lit2 lit3)
              (type s32 max-lit))
     (dotimes (k 5)
-      (setf (aref used k) 0 (aref aux k) 0 (aref out k) 0))
+      (setf (aref used k) 0 (aref done k) 0 (aref aux k) 0 (aref out k) 0))
     ;; 1. Collect 1..5 instruction slots up to LAST = 1 and detect literal channel references
     (loop while (and (< q qend) (< nins 5))
           do (let ((dw (* q 2)))
@@ -772,6 +1186,10 @@
                        (r700-field alu_word1_op2_v2 alu_inst w1)))
              (imode (r700-field alu_word0 index_mode w0))
              (is-int (r700-alu-int-src-p op3 inst))
+             (lsw64 (r700-alu-64-lsw-slot-p op3 inst (aref gslot i)))
+             (no-mod0 (b2i (or (/= is-int 0) (/= lsw64 0))))
+             (no-mod1 (b2i (or (/= is-int 0) (/= lsw64 0) (and (= op3 0) (= inst 122)))))
+             (no-mod2 (b2i (or (/= is-int 0) (/= lsw64 0))))
              (a0 (if (= op3 0) (r700-field alu_word1_op2_v2 src0_abs w1) 0))
              (a1 (if (= op3 0) (r700-field alu_word1_op2_v2 src1_abs w1) 0))
              (r0 (r700-alu-read-src st (r700-field alu_word0 src0_sel w0)
@@ -788,11 +1206,12 @@
                                         (r700-field alu_word1_op3 src2_rel w1)
                                         imode lit0 lit1 lit2 lit3)
                      0)))
-        (declare (type u32 w0 w1 inst r0 r1 r2) (type u8 op3 imode is-int a0 a1))
-        (setf (aref s0a i) (r700-apply-src-mod r0 a0 (r700-field alu_word0 src0_neg w0) is-int)
-              (aref s1a i) (r700-apply-src-mod r1 a1 (r700-field alu_word0 src1_neg w0) is-int)
+        (declare (type u32 w0 w1 inst r0 r1 r2)
+                 (type u8 op3 imode is-int lsw64 no-mod0 no-mod1 no-mod2 a0 a1))
+        (setf (aref s0a i) (r700-apply-src-mod r0 a0 (r700-field alu_word0 src0_neg w0) no-mod0)
+              (aref s1a i) (r700-apply-src-mod r1 a1 (r700-field alu_word0 src1_neg w0) no-mod1)
               (aref s2a i) (if (/= op3 0)
-                               (r700-apply-src-mod r2 0 (r700-field alu_word1_op3 src2_neg w1) is-int)
+                               (r700-apply-src-mod r2 0 (r700-field alu_word1_op3 src2_neg w1) no-mod2)
                                0))))
     ;; 5. Evaluate instructions (handle 4-slot reductions first if present)
     (let ((red-done 0) (red-omod 0) (red-clamp 0)
@@ -847,9 +1266,10 @@
                  (declare (type u32 m01 m23 m))
                  (setq red-res (r700-apply-dst-mod m red-omod red-clamp 0))
                  (dotimes (k 4) (setf (aref out k) red-res))))))))
-      ;; Evaluate all non-reduction instructions
+      ;; Evaluate all non-reduction instructions (skipping companion slots already handled by a 64-bit op)
       (dotimes (i nins)
-        (when (or (= red-done 0) (>= i 4))
+        (when (and (or (= red-done 0) (>= i 4))
+                   (= (aref done i) 0))
           (let* ((w0 (aref gw0 i))
                  (w1 (aref gw1 i))
                  (op3 (b2i (r700-alu-op3-p w1)))
@@ -857,22 +1277,23 @@
                            (r700-field alu_word1_op3 alu_inst w1)
                            (r700-field alu_word1_op2_v2 alu_inst w1)))
                  (ok (if (/= op3 0)
-                         (r700-eval-op3-scalar inst (aref s0a i) (aref s1a i) (aref s2a i) out i)
-                         (r700-eval-op2-scalar inst (aref s0a i) (aref s1a i) out aux i))))
+                         (r700-eval-op3-scalar st inst (aref s0a i) (aref s1a i) (aref s2a i) out i nins)
+                         (r700-eval-op2-scalar st inst (aref s0a i) (aref s1a i) out aux i nins))))
             (declare (type u32 w0 w1 inst) (type u8 op3 ok))
             (when (= ok 0)
               (r700-refuse st (r700-alu-op w1) w0 w1)
               (return-from r700-exec-alu-group -1))
-            (let ((omod (if (= op3 0) (r700-field alu_word1_op2_v2 omod w1) 0))
-                  (clmp (if (/= op3 0)
-                            (r700-field alu_word1_op3 clamp w1)
-                            (r700-field alu_word1_op2_v2 clamp w1)))
-                  (is-int (r700-alu-int-dst-p op3 inst)))
-              (declare (type u8 omod clmp is-int))
-              (when (and (= (r700-alu-pred-op-p op3 inst) 0)
-                         (= (r700-alu-kill-op-p op3 inst) 0)
-                         (= (r700-alu-mova-op-p op3 inst) 0))
-                (setf (aref out i) (r700-apply-dst-mod (aref out i) omod clmp is-int)))))))
+            (when (= (r700-alu-64-p op3 inst) 0)
+              (let ((omod (if (= op3 0) (r700-field alu_word1_op2_v2 omod w1) 0))
+                    (clmp (if (/= op3 0)
+                              (r700-field alu_word1_op3 clamp w1)
+                              (r700-field alu_word1_op2_v2 clamp w1)))
+                    (is-int (r700-alu-int-dst-p op3 inst)))
+                (declare (type u8 omod clmp is-int))
+                (when (and (= (r700-alu-pred-op-p op3 inst) 0)
+                           (= (r700-alu-kill-op-p op3 inst) 0)
+                           (= (r700-alu-mova-op-p op3 inst) 0))
+                  (setf (aref out i) (r700-apply-dst-mod (aref out i) omod clmp is-int))))))))
       ;; 6. Writeback phase: vector slots (0..3) first, then Trans (4) so Trans dominates GPR writes
       (dotimes (pass 2)
         (dotimes (i nins)

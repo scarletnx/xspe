@@ -197,6 +197,8 @@
    :type (simple-array (unsigned-byte 8) (5)))
   (grp-used (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (5)))
+  (grp-done (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (5)))
   (grp-new-pv (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (4)))
   (grp-pv-keep (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -239,6 +241,9 @@
    :type (simple-array (unsigned-byte 32) (16)))
   (tex-mips (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1)
    :type (simple-array (unsigned-byte 32) (16)))
+  (tex-samples (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (tex-lod-bias 0 :type (unsigned-byte 8))
   ;; execution status, step counter, and refusal diagnostics
   (status 0 :type (unsigned-byte 8))
   (steps 0 :type (unsigned-byte 32))
@@ -285,6 +290,7 @@
         (th (r700-tex-h st))
         (td (r700-tex-d st))
         (tm (r700-tex-mips st))
+        (ts (r700-tex-samples st))
         (scr (r700-scratch st))
         (lds (r700-lds st)))
     (dotimes (i +r700-gpr-words+) (setf (aref gpr i) 0))
@@ -303,7 +309,7 @@
       (setf (aref vb i) 0 (aref vs i) 0 (aref vst i) 0 (aref vf i) 0 (aref vn i) 0 (aref vc i) 0))
     (dotimes (i +r700-sem-max+) (setf (aref sg i) i))
     (dotimes (i +r700-tex-max+)
-      (setf (aref tb i) 0 (aref tw i) 0 (aref th i) 0 (aref td i) 0 (aref tm i) 1))
+      (setf (aref tb i) 0 (aref tw i) 0 (aref th i) 0 (aref td i) 0 (aref tm i) 1 (aref ts i) 1))
     (dotimes (i +r700-scratch-words+) (setf (aref scr i) 0))
     (dotimes (i +r700-lds-words+) (setf (aref lds i) 0)))
   (setf (r700-ps st) 0
@@ -334,6 +340,7 @@
         (r700-exp-z-written st) 0
         (r700-emit-count st) 0
         (r700-cut-count st) 0
+        (r700-tex-lod-bias st) 0
         (r700-prog-len st) 0
         (r700-status st) +r700-status-running+
         (r700-steps st) 0
@@ -535,7 +542,14 @@
           (aref (r700-tex-w st) id) w
           (aref (r700-tex-h st) id) h
           (aref (r700-tex-d st) id) d
-          (aref (r700-tex-mips st) id) mips))
+          (aref (r700-tex-mips st) id) mips
+          (aref (r700-tex-samples st) id) 1))
+  nil)
+
+(defun r700-tex-samples-set (st id samples)
+  (declare (type r700 st) (type u32 id samples))
+  (when (< id +r700-tex-max+)
+    (setf (aref (r700-tex-samples st) id) samples))
   nil)
 
 (defun r700-exp-pos-get (st idx chan)

@@ -234,7 +234,7 @@
                      0))
 
 (defmacro r700-put-tex (st qidx tex-inst resource-id src-gpr dst-gpr &key
-                        (src-rel 0) (dst-rel 0)
+                        (src-rel 0) (dst-rel 0) (lod-bias 0)
                         (dst-sel-x 0) (dst-sel-y 1) (dst-sel-z 2) (dst-sel-w 3)
                         (coord-x 1) (coord-y 1) (coord-z 1) (coord-w 1)
                         (sampler-id 0) (src-sel-x 0) (src-sel-y 1) (src-sel-z 2) (src-sel-w 3))
@@ -244,6 +244,7 @@
                      (r700-word tex_word1 :dst_gpr ,dst-gpr :dst_rel ,dst-rel
                                 :dst_sel_x ,dst-sel-x :dst_sel_y ,dst-sel-y
                                 :dst_sel_z ,dst-sel-z :dst_sel_w ,dst-sel-w
+                                :lod_bias ,lod-bias
                                 :coord_type_x ,coord-x :coord_type_y ,coord-y
                                 :coord_type_z ,coord-z :coord_type_w ,coord-w)
                      (r700-word tex_word2 :sampler_id ,sampler-id

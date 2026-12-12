@@ -359,7 +359,44 @@
   (check-eq "PS RESINFO w = 2.0" (r700-gpr-get *st* 2 0) (fconst :f32 2.0))
   (check-eq "PS RESINFO mips = 3.0" (r700-gpr-get *st* 2 3) (fconst :f32 3.0)))
 
-;;; ---- 8. Refusal on undescribed CF opcode --------------------------------------------------------
+;;; ---- 8. TEX query & gradient instructions (GET_NUMBER_OF_SAMPLES, GET_COMP_TEX_LOD, GET_LERP, KEEP_GRADIENTS)
+
+(r700-reset *st*)
+(r700-tex-set *st* 2 0 16 8 1 4)
+(r700-tex-samples-set *st* 2 4)
+;; Coordinates in R0: (0.25, 0.5, 0.0, 0.0) -> scaled (4.0, 4.0) - 0.5 = (3.5, 3.5) -> lerp (0.5, 0.5)
+(r700-gpr-set4 *st* 0 (fconst :f32 0.25) (fconst :f32 0.5) 0 0)
+;; Gradients in R1: grad-h = (0.25, 0.0, 0.0, 0.0) -> 0.25*16 = 4.0 -> rho2 = 16 -> log2(4) = 2.0
+(r700-gpr-set4 *st* 1 (fconst :f32 0.25) 0 0 0)
+;; CF0: TEX @ q2 (7 instructions: SET_GRAD_H, KEEP_GRADIENTS, GET_GRAD_H, GET_NUMBER_OF_SAMPLES,
+;;                 GET_COMP_TEX_LOD bias=0, GET_COMP_TEX_LOD bias=+2.0, GET_LERP bias=+0.5)
+(r700-put-cf *st* 0 2 'cf_inst_tex :count 6)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+(r700-put-tex *st* 2 'tex_inst_set_gradients_h 2 1 0)
+(r700-put-tex *st* 4 'tex_inst_keep_gradients 2 0 2 :dst-sel-w 5) ; border colour (0,0,0), W=1.0 via sel_1
+(r700-put-tex *st* 6 'tex_inst_get_gradients_h 2 0 3)
+(r700-put-tex *st* 8 'tex_inst_get_number_of_samples 2 0 4)
+(r700-put-tex *st* 10 'tex_inst_get_comp_tex_lod 2 0 5 :lod-bias 0)
+(r700-put-tex *st* 12 'tex_inst_get_comp_tex_lod 2 0 6 :lod-bias 32) ; +2.0 -> unclamped 4.0, clamped 3.0
+(r700-put-tex *st* 14 'tex_inst_get_lerp 2 0 7 :lod-bias 8)          ; +0.5 -> lod 2.5 -> mip lerp 0.5
+(check-eq "TEX query/grad ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "KEEP_GRADIENTS border X=0.0" (r700-gpr-get *st* 2 0) 0)
+(check-eq "KEEP_GRADIENTS sel_1 W=1.0" (r700-gpr-get *st* 2 3) (fconst :f32 1.0))
+(check-eq "KEEP_GRADIENTS retained grad-h.x" (r700-gpr-get *st* 3 0) (fconst :f32 0.25))
+(check-eq "GET_NUMBER_OF_SAMPLES w=16" (r700-gpr-get *st* 4 0) 16)
+(check-eq "GET_NUMBER_OF_SAMPLES h=8" (r700-gpr-get *st* 4 1) 8)
+(check-eq "GET_NUMBER_OF_SAMPLES d=1" (r700-gpr-get *st* 4 2) 1)
+(check-eq "GET_NUMBER_OF_SAMPLES samples=4" (r700-gpr-get *st* 4 3) 4)
+(check-eq "GET_COMP_TEX_LOD clamped=2.0" (r700-gpr-get *st* 5 0) (fconst :f32 2.0))
+(check-eq "GET_COMP_TEX_LOD unclamped=2.0" (r700-gpr-get *st* 5 1) (fconst :f32 2.0))
+(check-eq "GET_COMP_TEX_LOD bias+2 clamped=3.0" (r700-gpr-get *st* 6 0) (fconst :f32 3.0))
+(check-eq "GET_COMP_TEX_LOD bias+2 unclamped=4.0" (r700-gpr-get *st* 6 1) (fconst :f32 4.0))
+(check-eq "GET_LERP horiz=0.5" (r700-gpr-get *st* 7 0) (fconst :f32 0.5))
+(check-eq "GET_LERP vert=0.5" (r700-gpr-get *st* 7 1) (fconst :f32 0.5))
+(check-eq "GET_LERP slice=0.0" (r700-gpr-get *st* 7 2) 0)
+(check-eq "GET_LERP mip=0.5" (r700-gpr-get *st* 7 3) (fconst :f32 0.5))
+
+;;; ---- 9. Refusal on undescribed CF opcode --------------------------------------------------------
 
 (r700-reset *st*)
 (r700-prog-put64 *st* 0 0 (ash 63 23))

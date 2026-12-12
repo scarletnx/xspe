@@ -135,11 +135,39 @@
       (when (/= mb #x3F000000) (setq wrong (+ wrong 1)))
       (say-kv "ps_mrt0_b " mb))
 
-    ;; 5. Refusal on undescribed 64-bit opcode
+    ;; 5. 64-bit FP (ADD_64, MULADD_64, FREXP_64, LDEXP_64, FLT64_TO_FLT32, PRED_SETGT_64) & TEX queries
+    (r700-reset st)
+    (r700-gpr-set4 st 0 #x40080000 #x00000000 #x40180000 #x00000000) ; 3.0, 6.0
+    (r700-gpr-set4 st 1 #x40280000 #x00000000 0 0)                   ; 12.0
+    (r700-tex-set st 0 0 16 8 1 4)
+    (r700-tex-samples-set st 0 4)
+    (r700-put-cf-alu st 0 4 7) ; 8 slots: q4..q11 (MULADD_64 + FLT64_TO_FLT32 + PRED_SETGT_64)
+    (r700-put-cf st 1 12 'cf_inst_tex :count 0) ; GET_NUMBER_OF_SAMPLES
+    (r700-put-cf st 2 0 'cf_inst_nop :end-of-program 1)
+    ;; Group 0: MULADD_64(3.0, 6.0, 12.0) -> R2.xy = (0, 0x403E0000) = 30.0
+    (r700-put-alu-op3 st 4 'op3_inst_muladd_64 2 0 0 0 0 2 1 0 :last 0)
+    (r700-put-alu-op3 st 5 'op3_inst_muladd_64 2 1 0 0 0 2 1 0 :last 0)
+    (r700-put-alu-op3 st 6 'op3_inst_muladd_64 2 2 0 0 0 2 1 0 :last 0)
+    (r700-put-alu-op3 st 7 'op3_inst_muladd_64 2 3 0 1 0 3 1 1 :last 1)
+    ;; Group 1: FLT64_TO_FLT32(R2.yx) -> R3.x (30.0f = #x41F00000) + PRED_SETGT_64(6.0, 3.0) -> R3.zw (0, 0)
+    (r700-put-alu-op2 st 8 'op2_inst_flt64_to_flt32 3 0 2 1 :last 0)
+    (r700-put-alu-op2 st 9 'op2_inst_flt64_to_flt32 3 1 2 0 :last 0)
+    (r700-put-alu-op2 st 10 'op2_inst_pred_setgt_64 3 2 0 2 :src1-sel 0 :src1-chan 0 :last 0)
+    (r700-put-alu-op2 st 11 'op2_inst_pred_setgt_64 3 3 0 3 :src1-sel 0 :src1-chan 1 :last 1)
+    (r700-put-tex st 12 'tex_inst_get_number_of_samples 0 0 4)
+    (let ((s5a (r700-run st 64)))
+      (declare (type u8 s5a))
+      (when (/= s5a +r700-status-ended+) (setq wrong (+ wrong 1)))
+      (when (/= (r700-gpr-get st 2 1) #x403E0000) (setq wrong (+ wrong 1)))
+      (when (/= (r700-gpr-get st 3 0) #x41F00000) (setq wrong (+ wrong 1)))
+      (when (/= (r700-gpr-get st 3 2) 0) (setq wrong (+ wrong 1)))
+      (when (/= (r700-gpr-get st 4 3) 4) (setq wrong (+ wrong 1))))
+
+    ;; 6. Refusal on undescribed OP3 opcode (31)
     (r700-reset st)
     (r700-put-cf-alu st 0 2 0)
     (r700-put-cf st 1 0 'cf_inst_nop :end-of-program 1)
-    (r700-put-alu-op2 st 2 'op2_inst_add_64 0 0 0 0 :src1-sel 0 :src1-chan 0 :last 1)
+    (r700-put-alu-op3 st 2 31 0 0 0 0 0 0 0 0 :last 1)
     (let ((s5 (r700-run st 64)))
       (declare (type u8 s5))
       (when (/= s5 +r700-status-refused+) (setq wrong (+ wrong 1)))

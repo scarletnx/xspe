@@ -8,9 +8,10 @@
 ;;;;   - Memory read & Local Data Share (VTX_INST_MEM: MEM_OP_RD_SCRATCH, MEM_OP_RD_REDUC,
 ;;;;     MEM_OP_RD_SCATTER, MEM_OP_LOCAL_DS_WRITE, MEM_OP_LOCAL_DS_READ);
 ;;;;   - Texture fetch (TEX_INST_SAMPLE*, TEX_INST_LD, TEX_INST_GET_TEXTURE_RESINFO,
-;;;;     TEX_INST_{SET,GET}_GRADIENTS_{H,V}) routed through NOTINLINE hooks R700-TEX-SAMPLE,
-;;;;     R700-MEM-READ, and R700-MEM-WRITE so tests run full VS/PS pipelines end-to-end and lower
-;;;;     cleanly to C99 while allowing host harnesses to override memory/texture backends.
+;;;;     TEX_INST_GET_NUMBER_OF_SAMPLES, TEX_INST_GET_COMP_TEX_LOD, TEX_INST_GET_LERP,
+;;;;     TEX_INST_KEEP_GRADIENTS, TEX_INST_{SET,GET}_GRADIENTS_{H,V}) routed through NOTINLINE hooks
+;;;;     R700-TEX-SAMPLE, R700-MEM-READ, and R700-MEM-WRITE so tests run full VS/PS pipelines
+;;;;     end-to-end and lower cleanly to C99 while allowing host harnesses to override backends.
 
 (in-package :isa.r700)
 
@@ -46,12 +47,52 @@
         ((>= v (the s32 lim)) (- lim 1))
         (t (wrap 32 v))))
 
+(defun r700-tex-unclamped-lod (st w h coord-norm-mask)
+  "Compute unclamped texture LOD from stored horizontal/vertical gradients and TEX_WORD1 LOD_BIAS."
+  (declare (type r700 st) (type u32 w h) (type u8 coord-norm-mask))
+  (let* ((gh (r700-grad-h st))
+         (gv (r700-grad-v st))
+         (fw (int-to-f :f32 :rne (the u64 w)))
+         (fh (int-to-f :f32 :rne (the u64 h)))
+         (nx (logand coord-norm-mask 1))
+         (ny (logand coord-norm-mask 2))
+         (dhx (if (/= nx 0) (fmul :f32 :rne (aref gh 0) fw) (aref gh 0)))
+         (dhy (if (/= ny 0) (fmul :f32 :rne (aref gh 1) fh) (aref gh 1)))
+         (dvx (if (/= nx 0) (fmul :f32 :rne (aref gv 0) fw) (aref gv 0)))
+         (dvy (if (/= ny 0) (fmul :f32 :rne (aref gv 1) fh) (aref gv 1)))
+         (rh2 (fadd :f32 :rne (fmul :f32 :rne dhx dhx) (fmul :f32 :rne dhy dhy)))
+         (rv2 (fadd :f32 :rne (fmul :f32 :rne dvx dvx) (fmul :f32 :rne dvy dvy)))
+         (rho2 (r700-fmax-dx10 rh2 rv2))
+         ;; TEX_WORD1.LOD_BIAS is signed 7-bit S3.4 fixed-point ([-4.0, +4.0))
+         (bias (fdiv :f32 :rne (int-to-f :f32 :rne (sext 7 (r700-tex-lod-bias st))) #x41800000))
+         (base-lod (if (= (flt :f32 +r700-f32-zero+ rho2) 1)
+                       (fmul :f32 :rne +r700-f32-half+ (r700-flog-ieee rho2))
+                       +r700-f32-zero+)))
+    (declare (type u32 fw fh dhx dhy dvx dvy rh2 rv2 rho2 bias base-lod) (type u8 nx ny))
+    (fadd :f32 :rne base-lod bias)))
+
+(defun r700-tex-clamp-lod (lod mips)
+  "Clamp computed LOD to [0.0, max(0, mips - 1)]."
+  (declare (type u32 lod mips))
+  (let ((hi (if (> mips 1) (int-to-f :f32 :rne (the u64 (- mips 1))) +r700-f32-zero+)))
+    (declare (type u32 hi))
+    (r700-fmin-dx10 hi (r700-fmax-dx10 +r700-f32-zero+ lod))))
+
+(defun r700-tex-lerp-weight (coord dim norm-p)
+  "Bilinear fractional weight in [0.0, 1.0) for texel-centred coordinate."
+  (declare (type u32 coord dim) (type u8 norm-p))
+  (let* ((sc (if (/= norm-p 0) (fmul :f32 :rne coord (int-to-f :f32 :rne (the u64 dim))) coord))
+         (tc (fsub :f32 :rne sc +r700-f32-half+))
+         (fr (fsub :f32 :rne tc (fround-int :f32 :rdn tc))))
+    (declare (type u32 sc tc fr))
+    (if (fzero-p :f32 fr) +r700-f32-zero+ fr)))
+
 (defun r700-tex-sample (st tex-inst resource-id sampler-id cx cy cz cw coord-norm-mask)
   "Default texture fetch/sample hook: writes 4 result channels into (r700-tex-out st).
    Backed by ST's texture descriptors (RGBA32F linear in ST's mem). Declared NOTINLINE for overriding."
   (declare (type r700 st) (type u32 tex-inst resource-id sampler-id cx cy cz cw)
            (type u8 coord-norm-mask))
-  (declare (ignore sampler-id cz cw))
+  (declare (ignore sampler-id cw))
   (let ((out (r700-tex-out st)))
     (setf (aref out 0) 0 (aref out 1) 0 (aref out 2) 0 (aref out 3) +r700-f32-one+)
     (when (< resource-id +r700-tex-max+)
@@ -59,14 +100,44 @@
             (w (aref (r700-tex-w st) resource-id))
             (h (aref (r700-tex-h st) resource-id))
             (d (aref (r700-tex-d st) resource-id))
-            (mips (aref (r700-tex-mips st) resource-id)))
-        (declare (type u32 base w h d mips))
+            (mips (aref (r700-tex-mips st) resource-id))
+            (samples (aref (r700-tex-samples st) resource-id)))
+        (declare (type u32 base w h d mips samples))
         (cond
           ((= tex-inst 4)                                ; TEX_INST_GET_TEXTURE_RESINFO
            (setf (aref out 0) (int-to-f :f32 :rne (the u64 w))
                  (aref out 1) (int-to-f :f32 :rne (the u64 h))
                  (aref out 2) (int-to-f :f32 :rne (the u64 d))
                  (aref out 3) (int-to-f :f32 :rne (the u64 mips))))
+          ((= tex-inst 5)                                ; TEX_INST_GET_NUMBER_OF_SAMPLES
+           (setf (aref out 0) w
+                 (aref out 1) h
+                 (aref out 2) d
+                 (aref out 3) samples))
+          ((= tex-inst 6)                                ; TEX_INST_GET_COMP_TEX_LOD
+           (let* ((lod-u (r700-tex-unclamped-lod st w h coord-norm-mask))
+                  (lod-c (r700-tex-clamp-lod lod-u mips)))
+             (declare (type u32 lod-u lod-c))
+             (setf (aref out 0) lod-c
+                   (aref out 1) lod-u
+                   (aref out 2) +r700-f32-zero+
+                   (aref out 3) +r700-f32-zero+)))
+          ((= tex-inst 9)                                ; TEX_INST_GET_LERP
+           (let* ((lod-c (r700-tex-clamp-lod (r700-tex-unclamped-lod st w h coord-norm-mask) mips))
+                  (lw (fsub :f32 :rne lod-c (fround-int :f32 :rdn lod-c))))
+             (declare (type u32 lod-c lw))
+             (setf (aref out 0) (r700-tex-lerp-weight cx w (logand coord-norm-mask 1))
+                   (aref out 1) (r700-tex-lerp-weight cy h (logand coord-norm-mask 2))
+                   (aref out 2) (if (> d 1)
+                                    (r700-tex-lerp-weight cz d (logand coord-norm-mask 4))
+                                    +r700-f32-zero+)
+                   (aref out 3) (if (fzero-p :f32 lw) +r700-f32-zero+ lw))))
+          ((= tex-inst 10)                               ; TEX_INST_KEEP_GRADIENTS
+           ;; Retain stored gradients; return border colour (0,0,0,0) when destination is unmasked
+           (setf (aref out 0) +r700-f32-zero+
+                 (aref out 1) +r700-f32-zero+
+                 (aref out 2) +r700-f32-zero+
+                 (aref out 3) +r700-f32-zero+))
           ((and (> w 0) (> h 0))
            (let ((tx 0) (ty 0))
              (declare (type u32 tx ty))
@@ -439,8 +510,8 @@
              (when (= (r700-exec-vtx-fetch st w0 w1 w2 1) 0) (return-from r700-exec-tex-clause 0)))
             ((= tinst 2)
              (when (= (r700-exec-mem-op st w0 w1 w2) 0) (return-from r700-exec-tex-clause 0)))
-            ((or (= tinst 3) (= tinst 4) (= tinst 7) (= tinst 8)
-                 (= tinst 11) (= tinst 12) (and (>= tinst 16) (<= tinst 31)))
+            ((or (= tinst 3) (= tinst 4) (= tinst 5) (= tinst 6) (= tinst 7) (= tinst 8)
+                 (= tinst 9) (= tinst 10) (= tinst 11) (= tinst 12) (and (>= tinst 16) (<= tinst 31)))
              (let* ((res-id (r700-field tex_word0 resource_id w0))
                     (sgpr (r700-field tex_word0 src_gpr w0))
                     (srel (r700-field tex_word0 src_rel w0))
@@ -477,6 +548,7 @@
                     (r700-fetch-swizzle-write st dgpr drel dx dy dz dw-sel
                                               (aref gv 0) (aref gv 1) (aref gv 2) (aref gv 3) 0)))
                  (t
+                  (setf (r700-tex-lod-bias st) (r700-field tex_word1 lod_bias w1))
                   (r700-tex-sample st tinst res-id samp-id cx cy cz cw cnorm)
                   (let ((to (r700-tex-out st)))
                     (r700-fetch-swizzle-write st dgpr drel dx dy dz dw-sel

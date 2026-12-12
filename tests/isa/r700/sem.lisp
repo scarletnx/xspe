@@ -369,20 +369,185 @@
 (check-eq "PRED_SETE_PUSH(0,0)->0" (run-one-alu-op2 'op2_inst_pred_sete_push 0 0) 0)
 (check-eq "PRED_SETE_PUSH(1,0)->2" (run-one-alu-op2 'op2_inst_pred_sete_push (fconst :f32 1.0) 0) (fconst :f32 2.0))
 
-;;; ---- 8. Explicit refusal on undescribed / 64-bit opcodes ----------------------------------------
+;;; ---- 8. 64-bit double-precision ALU operations ([R700ISA] Section 4.12 & Chapter 9) ------------
+
+;; 8a. Coissued ADD_64 (slots 0+1 and 2+3, [R700ISA] p. 9-45): 3.0+6.0=9.0, 6.0+12.0=18.0
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 #x40080000 #x00000000 #x40180000 #x00000000) ; R0.xy=3.0 (hi,lo), R0.zw=6.0 (hi,lo)
+(r700-gpr-set4 *st* 1 #x40280000 #x00000000 0 0)                   ; R1.xy=12.0 (hi,lo)
+(r700-put-cf-alu *st* 0 2 3)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+(r700-put-alu-op2 *st* 2 'op2_inst_add_64 2 0 0 0 :src1-sel 0 :src1-chan 2 :last 0) ; X = lo(3+6)
+(r700-put-alu-op2 *st* 3 'op2_inst_add_64 2 1 0 1 :src1-sel 0 :src1-chan 3 :last 0) ; Y = hi(3+6)
+(r700-put-alu-op2 *st* 4 'op2_inst_add_64 2 2 0 2 :src1-sel 1 :src1-chan 0 :last 0) ; Z = lo(6+12)
+(r700-put-alu-op2 *st* 5 'op2_inst_add_64 2 3 0 3 :src1-sel 1 :src1-chan 1 :last 1) ; W = hi(6+12)
+(check-eq "ADD_64 coissue ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "ADD_64 3+6 lo=0" (r700-gpr-get *st* 2 0) #x00000000)
+(check-eq "ADD_64 3+6 hi=9.0" (r700-gpr-get *st* 2 1) #x40220000)
+(check-eq "ADD_64 6+12 lo=0" (r700-gpr-get *st* 2 2) #x00000000)
+(check-eq "ADD_64 6+12 hi=18.0" (r700-gpr-get *st* 2 3) #x40320000)
+
+;; ADD_64 with src1_neg, omod*2, and +inf + -inf = NaN64
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 #x40180000 #x00000000 #x40080000 #x00000000) ; 6.0, 3.0
+(r700-gpr-set4 *st* 1 #x7FF00000 #x00000000 #xFFF00000 #x00000000) ; +inf, -inf
+(r700-put-cf-alu *st* 0 2 3)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+(r700-put-alu-op2 *st* 2 'op2_inst_add_64 2 0 0 0 :src1-sel 0 :src1-chan 2 :src1-neg 1 :omod 1 :last 0) ; (6-3)*2 = 6.0
+(r700-put-alu-op2 *st* 3 'op2_inst_add_64 2 1 0 1 :src1-sel 0 :src1-chan 3 :last 0)
+(r700-put-alu-op2 *st* 4 'op2_inst_add_64 2 2 1 0 :src1-sel 1 :src1-chan 2 :last 0) ; +inf + -inf = NaN64
+(r700-put-alu-op2 *st* 5 'op2_inst_add_64 2 3 1 1 :src1-sel 1 :src1-chan 3 :last 1)
+(check-eq "ADD_64 mod/NaN ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "ADD_64 (6-3)*2 hi=6.0" (r700-gpr-get *st* 2 1) #x40180000)
+(check-eq "ADD_64 inf-inf lo=0" (r700-gpr-get *st* 2 2) #x00000000)
+(check-eq "ADD_64 inf-inf hi=NaN64" (r700-gpr-get *st* 2 3) #xFFF80000)
+
+;; 8b. 4-slot MUL_64 ([R700ISA] p. 9-98): 3.0 * 6.0 = 18.0 replicated to (X,Y) and (Z,W) + coissued Trans SQRT
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 #x40080000 #x00000000 #x40180000 #x00000000) ; 3.0, 6.0
+(r700-gpr-set *st* 1 0 (fconst :f32 25.0))
+(r700-put-cf-alu *st* 0 2 4)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+(r700-put-alu-op2 *st* 2 'op2_inst_mul_64 2 0 0 0 :src1-sel 0 :src1-chan 2 :last 0)
+(r700-put-alu-op2 *st* 3 'op2_inst_mul_64 2 1 0 0 :src1-sel 0 :src1-chan 2 :last 0)
+(r700-put-alu-op2 *st* 4 'op2_inst_mul_64 2 2 0 0 :src1-sel 0 :src1-chan 2 :last 0)
+(r700-put-alu-op2 *st* 5 'op2_inst_mul_64 2 3 0 1 :src1-sel 0 :src1-chan 3 :last 0)
+(r700-put-alu-op2 *st* 6 'op2_inst_sqrt_ieee 3 0 1 0 :last 1) ; Trans slot coissue!
+(check-eq "MUL_64+Trans ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "MUL_64 3*6 X=lo" (r700-gpr-get *st* 2 0) #x00000000)
+(check-eq "MUL_64 3*6 Y=hi(18.0)" (r700-gpr-get *st* 2 1) #x40320000)
+(check-eq "MUL_64 3*6 Z=lo" (r700-gpr-get *st* 2 2) #x00000000)
+(check-eq "MUL_64 3*6 W=hi(18.0)" (r700-gpr-get *st* 2 3) #x40320000)
+(check-eq "MUL_64 coissue Trans SQRT(25)=5" (r700-gpr-get *st* 3 0) (fconst :f32 5.0))
+
+;; 8c. 4-slot MULADD_64, _M2, _M4, _D2 ([R700ISA] p. 9-107): 3.0*6.0+12.0 = 30.0, 60.0, 120.0, 15.0
+(dolist (tc (list (list 'op3_inst_muladd_64    #x403E0000)  ; 30.0
+                  (list 'op3_inst_muladd_64_m2 #x404E0000)  ; 60.0
+                  (list 'op3_inst_muladd_64_m4 #x405E0000)  ; 120.0
+                  (list 'op3_inst_muladd_64_d2 #x402E0000))) ; 15.0
+  (let ((code (r700-resolve-enum 'alu_word1_op3 'alu_inst (first tc))))
+    (r700-reset *st*)
+    (r700-gpr-set4 *st* 0 #x40080000 #x00000000 #x40180000 #x00000000) ; 3.0, 6.0
+    (r700-gpr-set4 *st* 1 #x40280000 #x00000000 0 0)                   ; 12.0
+    (r700-put-cf-alu *st* 0 2 3)
+    (r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+    (r700-put-alu-op3 *st* 2 code 2 0 0 0 0 2 1 0 :last 0)
+    (r700-put-alu-op3 *st* 3 code 2 1 0 0 0 2 1 0 :last 0)
+    (r700-put-alu-op3 *st* 4 code 2 2 0 0 0 2 1 0 :last 0)
+    (r700-put-alu-op3 *st* 5 code 2 3 0 1 0 3 1 1 :last 1)
+    (check-eq "MULADD_64* ended" (r700-run *st* 64) +r700-status-ended+)
+    (check-eq "MULADD_64* lo=0" (r700-gpr-get *st* 2 0) 0)
+    (check-eq "MULADD_64* hi" (r700-gpr-get *st* 2 1) (second tc))
+    (check-eq "MULADD_64* W=hi" (r700-gpr-get *st* 2 3) (second tc))))
+
+;; 8d. FLT32_TO_FLT64 & FLT64_TO_FLT32 ([R700ISA] p. 9-64, 9-66)
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 (fconst :f32 0.5) (fconst :f32 1.0) #xFFC00000 0)
+(r700-put-cf-alu *st* 0 2 7)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+;; Group 0: FLT32_TO_FLT64(0.5f -> R1.xy, -qNaN -> R1.zw)
+(r700-put-alu-op2 *st* 2 'op2_inst_flt32_to_flt64 1 0 0 0 :last 0)
+(r700-put-alu-op2 *st* 3 'op2_inst_flt32_to_flt64 1 1 0 0 :last 0)
+(r700-put-alu-op2 *st* 4 'op2_inst_flt32_to_flt64 1 2 0 2 :last 0)
+(r700-put-alu-op2 *st* 5 'op2_inst_flt32_to_flt64 1 3 0 0 :last 1)
+;; Group 1: FLT64_TO_FLT32(R1.yx=0.5 -> R2.x, R1.wz=-qNaN -> R2.z)
+(r700-put-alu-op2 *st* 6 'op2_inst_flt64_to_flt32 2 0 1 1 :last 0) ; even = MSW (R1.y)
+(r700-put-alu-op2 *st* 7 'op2_inst_flt64_to_flt32 2 1 1 0 :last 0) ; odd  = LSW (R1.x)
+(r700-put-alu-op2 *st* 8 'op2_inst_flt64_to_flt32 2 2 1 3 :last 0) ; even = MSW (R1.w)
+(r700-put-alu-op2 *st* 9 'op2_inst_flt64_to_flt32 2 3 1 2 :last 1) ; odd  = LSW (R1.z)
+(check-eq "FLT32<->FLT64 ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "FLT32_TO_FLT64(0.5) lo" (r700-gpr-get *st* 1 0) #x00000000)
+(check-eq "FLT32_TO_FLT64(0.5) hi" (r700-gpr-get *st* 1 1) #x3FE00000)
+(check-eq "FLT32_TO_FLT64(-qNaN) hi=NaN64" (r700-gpr-get *st* 1 3) #xFFF80000)
+(check-eq "FLT64_TO_FLT32(0.5)=0.5f" (r700-gpr-get *st* 2 0) (fconst :f32 0.5))
+(check-eq "FLT64_TO_FLT32 odd=0" (r700-gpr-get *st* 2 1) 0)
+(check-eq "FLT64_TO_FLT32(-qNaN)=0xFFC00000" (r700-gpr-get *st* 2 2) #xFFC00000)
+
+;; 8e. FRACT_64 ([R700ISA] p. 9-69 exact worked examples)
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 #x4021A0F4 #xF077BCA7 #x402A39F1 #xA0AC1721)
+(r700-put-cf-alu *st* 0 2 3)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+(r700-put-alu-op2 *st* 2 'op2_inst_fract_64 1 0 0 0 :last 0)
+(r700-put-alu-op2 *st* 3 'op2_inst_fract_64 1 1 0 1 :last 0)
+(r700-put-alu-op2 *st* 4 'op2_inst_fract_64 1 2 0 2 :last 0)
+(r700-put-alu-op2 *st* 5 'op2_inst_fract_64 1 3 0 3 :last 1)
+(check-eq "FRACT_64 ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "FRACT_64(8.814369) lo" (r700-gpr-get *st* 1 0) #x077BCA70)
+(check-eq "FRACT_64(8.814369) hi" (r700-gpr-get *st* 1 1) #x3FEA0F4F)
+(check-eq "FRACT_64(13.113172) lo" (r700-gpr-get *st* 1 2) #x560B9080)
+(check-eq "FRACT_64(13.113172) hi" (r700-gpr-get *st* 1 3) #x3FBCF8D0)
+
+;; 8f. FREXP_64 ([R700ISA] p. 9-71 exact worked example: 3.0 -> X=0, Y=2, Z=0, W=0x3FE80000)
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 #x40080000 #x00000000 0 0)
+(r700-put-cf-alu *st* 0 2 3)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+(r700-put-alu-op2 *st* 2 'op2_inst_frexp_64 1 0 0 0 :last 0)
+(r700-put-alu-op2 *st* 3 'op2_inst_frexp_64 1 1 0 1 :last 0)
+(r700-put-alu-op2 *st* 4 'op2_inst_frexp_64 1 2 0 0 :last 0)
+(r700-put-alu-op2 *st* 5 'op2_inst_frexp_64 1 3 0 0 :last 1)
+(check-eq "FREXP_64 ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "FREXP_64(3.0) X=0" (r700-gpr-get *st* 1 0) 0)
+(check-eq "FREXP_64(3.0) Y=exp(2)" (r700-gpr-get *st* 1 1) 2)
+(check-eq "FREXP_64(3.0) Z=frac.lo(0)" (r700-gpr-get *st* 1 2) 0)
+(check-eq "FREXP_64(3.0) W=frac.hi(0.75)" (r700-gpr-get *st* 1 3) #x3FE80000)
+
+;; 8g. LDEXP_64 ([R700ISA] p. 9-78 exact worked examples)
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 #x47F00000 #x6FC6A731 #xC7EFFFFE #xE072B19F)
+(r700-gpr-set4 *st* 1 #x2C6 #x15E 0 0)
+(r700-put-cf-alu *st* 0 2 3)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+(r700-put-alu-op2 *st* 2 'op2_inst_ldexp_64 2 0 0 0 :src1-sel 1 :src1-chan 0 :last 0)
+(r700-put-alu-op2 *st* 3 'op2_inst_ldexp_64 2 1 0 1 :src1-sel 1 :src1-chan 0 :last 0)
+(r700-put-alu-op2 *st* 4 'op2_inst_ldexp_64 2 2 0 2 :src1-sel 1 :src1-chan 1 :last 0)
+(r700-put-alu-op2 *st* 5 'op2_inst_ldexp_64 2 3 0 3 :src1-sel 1 :src1-chan 1 :last 1)
+(check-eq "LDEXP_64 ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "LDEXP_64 ex1 lo" (r700-gpr-get *st* 2 0) #x6FC6A731)
+(check-eq "LDEXP_64 ex1 hi" (r700-gpr-get *st* 2 1) #x74500000)
+(check-eq "LDEXP_64 ex2 lo" (r700-gpr-get *st* 2 2) #xE072B19F)
+(check-eq "LDEXP_64 ex2 hi" (r700-gpr-get *st* 2 3) #xDDCFFFFE)
+
+;; 8h. PRED_SETE_64, PRED_SETGT_64, PRED_SETGE_64 ([R700ISA] p. 9-128..9-140)
+(r700-reset *st*)
+(r700-gpr-set4 *st* 0 #x40180000 #x00000000 #x40080000 #x00000000) ; 6.0, 3.0
+(r700-gpr-set *st* 4 0 99) ; sentinel for predicated instruction
+(r700-put-cf-alu *st* 0 2 6)
+(r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
+;; Group 0: PRED_SETE_64(6.0, 6.0 -> true: 0, pred=1) and PRED_SETGE_64(3.0, 6.0 -> false: -1)
+(r700-put-alu-op2 *st* 2 'op2_inst_pred_sete_64 1 0 0 0 :src1-sel 0 :src1-chan 0 :last 0)
+(r700-put-alu-op2 *st* 3 'op2_inst_pred_sete_64 1 1 0 1 :src1-sel 0 :src1-chan 1 :last 0)
+(r700-put-alu-op2 *st* 4 'op2_inst_pred_setge_64 1 2 0 2 :src1-sel 0 :src1-chan 0 :last 0)
+(r700-put-alu-op2 *st* 5 'op2_inst_pred_setge_64 1 3 0 3 :src1-sel 0 :src1-chan 1 :last 1)
+;; Group 1: PRED_SETGT_64(6.0, 3.0 -> true: 0, update_pred=1)
+(r700-put-alu-op2 *st* 6 'op2_inst_pred_setgt_64 2 0 0 0 :src1-sel 0 :src1-chan 2 :update-pred 1 :last 0)
+(r700-put-alu-op2 *st* 7 'op2_inst_pred_setgt_64 2 1 0 1 :src1-sel 0 :src1-chan 3 :last 1)
+;; Group 2: PRED_SEL_ONE MOV R4.x = 1_int (executes because pred=1!)
+(r700-put-alu-op2 *st* 8 'op2_inst_mov 4 0 +r700-src-1-int+ 0 :pred-sel 3 :last 1)
+(check-eq "PRED_SET*_64 ended" (r700-run *st* 64) +r700-status-ended+)
+(check-eq "PRED_SETE_64(6,6) X=0" (r700-gpr-get *st* 1 0) 0)
+(check-eq "PRED_SETE_64(6,6) Y=0" (r700-gpr-get *st* 1 1) 0)
+(check-eq "PRED_SETGE_64(3,6) Z=-1" (r700-gpr-get *st* 1 2) #xFFFFFFFF)
+(check-eq "PRED_SETGE_64(3,6) W=-1" (r700-gpr-get *st* 1 3) #xFFFFFFFF)
+(check-eq "PRED_SETGT_64(6,3) X=0" (r700-gpr-get *st* 2 0) 0)
+(check-eq "PRED_SETGT_64(6,3) pred=1" (r700-pred *st*) 1)
+(check-eq "PRED_SETGT_64 gated MOV ran" (r700-gpr-get *st* 4 0) 1)
+
+;;; ---- 9. Explicit refusal on undescribed or malformed multi-slot opcodes ------------------------
 
 (r700-reset *st*)
 (r700-put-cf-alu *st* 0 2 0)
 (r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
-(r700-put-alu-op2 *st* 2 'op2_inst_add_64 0 0 0 0 :src1-sel 0 :src1-chan 0 :last 1)
-(check-eq "ADD_64 refused" (r700-run *st* 64) +r700-status-refused+)
-(check "ADD_64 bad-op recorded" (>= (r700-bad-op *st*) 0))
+(r700-put-alu-op2 *st* 2 'op2_inst_add_64 0 0 0 0 :src1-sel 0 :src1-chan 0 :last 1) ; malformed 1-slot ADD_64
+(check-eq "malformed 1-slot ADD_64 refused" (r700-run *st* 64) +r700-status-refused+)
+(check "malformed ADD_64 bad-op recorded" (>= (r700-bad-op *st*) 0))
 
 (r700-reset *st*)
 (r700-put-cf-alu *st* 0 2 0)
 (r700-put-cf *st* 1 0 'cf_inst_nop :end-of-program 1)
-(r700-put-alu-op3 *st* 2 'op3_inst_muladd_64 0 0 0 0 0 0 0 0 :last 1)
-(check-eq "MULADD_64 refused" (r700-run *st* 64) +r700-status-refused+)
+(r700-put-alu-op3 *st* 2 31 0 0 0 0 0 0 0 0 :last 1) ; undescribed OP3 opcode 31
+(check-eq "undescribed OP3 31 refused" (r700-run *st* 64) +r700-status-refused+)
 
 (format t "r700_sem: ~D checks, ~D failed~%" *checks* *fails*)
 (unless (= *fails* 0) (error "r700_sem failed"))

@@ -33,7 +33,7 @@
     #:r700-set-bool-const #:r700-set-loop-const
     #:r700-prog-put #:r700-prog-put64 #:r700-prog-put128
     #:r700-mem-read32 #:r700-mem-write32 #:r700-mem-read8 #:r700-mem-read16
-    #:r700-vbuf-set #:r700-tex-set
+    #:r700-vbuf-set #:r700-tex-set #:r700-tex-samples-set
     #:r700-exp-pos-get #:r700-exp-param-get #:r700-exp-pix-get
     ;; encoders (asm.lisp)
     #:r700-enum-val #:r700-word
