@@ -13,7 +13,7 @@ for machine M, configured; --base-build the same machine's tree configured from 
 - a heavy test (HEAVY) runs when a changed path is one it reads in either tree, or when it is new or its
   command line changed; the others leave the suite (the exclude regex);
 - what a test reads: the source files and folders its command line names, the ctil binary's sources
-  (tools/ctil/), for a file the build makes, what the build reads to make it, and for a file the configure
+  (tools/ctil/, tools/btil/), for a file the build makes, what the build reads to make it, and for a file the configure
   step writes, its text (compared between the trees); what the build reads:
   `ninja -t inputs all`, and the files the configure step read when the build.ninja it wrote differs;
 - a change to the CI itself (.github/, tools/ci/) runs everything, as --full does;
@@ -27,9 +27,9 @@ import argparse, hashlib, json, os, subprocess, sys
 # over 5 minutes each on the reference runner (4 cores): the rest of the suite always runs
 HEAVY = ['isel_prove', 'isel_synth', 'isel_egraph', 'isel_ppu', 'rec_enc', 'rec_diff', 'all_areas']
 # the area rule, where a test's inputs cannot be read
-AREA_HEAVY = ['src/isel/', 'src/rec/', 'src/isa/', 'src/core/', 'tools/ctil/',
+AREA_HEAVY = ['src/isel/', 'src/rec/', 'src/isa/', 'src/core/', 'tools/ctil/', 'tools/btil/',
               'tests/isel/', 'tests/rec/', 'tests/isa/', 'tests/core/']
-AREA_SHARED = ['src/core/', 'tools/ctil/', 'src/isa/', 'src/lib/', 'cmake/', 'tests/core/', 'tests/isa/',
+AREA_SHARED = ['src/core/', 'tools/ctil/', 'tools/btil/', 'src/isa/', 'src/lib/', 'cmake/', 'tests/core/', 'tests/isa/',
                'tests/lib/', 'tests/lower/', 'tests/reader/', 'tests/eval/', 'tests/reject/']
 CI_SELF = ['.github/', 'tools/ci/']
 # -D values that name the trees or an output, not an input
@@ -157,6 +157,7 @@ class Tree:
                     if self.inbuild(os.path.normpath(v)):
                         if v.endswith(os.sep + ctil):
                             prefixes.add('tools/ctil/')
+                            prefixes.add('tools/btil/')
                             continue
                         built = None if os.path.isdir(v) else self._built_inputs(v)
                         if built is not None:

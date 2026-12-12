@@ -27,11 +27,12 @@ class T:
 
 
 CORE = ['src/core/package.lisp', 'src/core/bits.lisp', 'src/core/texfmt.lisp']
-TREE = {'isel_prove': {'files': CORE + ['src/isel/prove.lisp', 'tests/isel/prove.lisp'], 'prefixes': ['tools/ctil/']},
-        'rec_enc': {'files': CORE + ['src/rec/enc.lisp'], 'prefixes': ['tools/ctil/']},
-        'core_bc': {'files': CORE + ['src/core/bc.lisp', 'tests/core/bc.lisp'], 'prefixes': ['tools/ctil/']},
-        'core_float': {'files': CORE + ['src/core/float.lisp'], 'prefixes': ['tools/ctil/']}}
-PS1 = {'ps1_gpu': {'files': CORE + ['src/sys/ps1/gpu.lisp'], 'prefixes': ['tools/ctil/']},
+CTIL = ['tools/ctil/', 'tools/btil/']
+TREE = {'isel_prove': {'files': CORE + ['src/isel/prove.lisp', 'tests/isel/prove.lisp'], 'prefixes': CTIL},
+        'rec_enc': {'files': CORE + ['src/rec/enc.lisp'], 'prefixes': CTIL},
+        'core_bc': {'files': CORE + ['src/core/bc.lisp', 'tests/core/bc.lisp'], 'prefixes': CTIL},
+        'core_float': {'files': CORE + ['src/core/float.lisp'], 'prefixes': CTIL}}
+PS1 = {'ps1_gpu': {'files': CORE + ['src/sys/ps1/gpu.lisp'], 'prefixes': CTIL},
        'isel_prove': TREE['isel_prove']}
 bad = 0
 
@@ -53,6 +54,7 @@ case('prove reads it', 'ps3', ['src/isel/prove.lisp'], h, b, True, ['rec_enc'], 
 case('core for all', 'ps3', ['src/core/package.lisp'], h, b, True, [])
 # ctil's sources reach every test through the ctil binary
 case('ctil', 'ps3', ['tools/btil/src/lower.c'], h, b, True, [])
+case('ctil lisp', 'ps3', ['tools/ctil/lisp/prelude.lisp'], h, b, True, [])
 # a command line that changed (an input added to every test) selects the test
 grown = dict(TREE, isel_prove=dict(TREE['isel_prove'], argv=['isel_prove', 'src/core/bc.lisp']))
 case('command changed', 'ps3', ['src/core/bc.lisp'], T(grown), b, True, ['rec_enc'], 'command line changed')
@@ -85,6 +87,7 @@ case('area fallback in', 'ps3', ['src/isel/x.lisp'], T(blind), T(blind), True, [
 case('no base, isel', 'ps3', ['src/isel/x.lisp'], h, None, True, [], 'rule: area')
 case('no base, present', 'ps3', ['src/present/x.lisp'], h, None, True, ['isel_prove', 'rec_enc'])
 case('no base, ps1 shared', 'ps1', ['src/lib/x.lisp'], T(PS1), None, True, ['isel_prove'])
+case('no base, ps1 btil', 'ps1', ['tools/btil/src/lower.c'], T(PS1), None, True, [])
 case('no base, ps1 ps3-only', 'ps1', ['src/sys/ps3/x.lisp'], T(PS1), None, False, [])
 print('OK' if bad == 0 else '%d failed' % bad)
 sys.exit(1 if bad else 0)
