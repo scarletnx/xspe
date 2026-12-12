@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Atari Jaguar: a skeleton (README.md), future planning work. Nothing of the machine
-# is written yet, so a build of it stops here and names what is missing first. Replace
-# this file with the machine's own when its first area exists (src/sys/ps5/machine.cmake
-# is a small one to follow). tests/sys/skeleton.cmake checks that it stops.
+# Atari Jaguar (src/sys/jaguar/README.md): MC68000 at 13.295 MHz (src/isa/m68k, model m68000
+# with XSPE_M68K_BUS), 2 MiB DRAM ($000000-$1FFFFF), Cartridge ROM ($800000-$DFFFFF),
+# Boot ROM ($E00000-$E1FFFF), Tom ($F00000: MEMCON1/2, VMODE, BG, BORD1/2, VI/VC, INT1/2,
+# PIT0/1, OLP Object Processor RGB16/CRY16 320x240, Blitter, GPU SRAM/refusal), Jerry
+# ($F10000: JPIT1/2, J_INT, JOYSTICK/JOYBUTS, DSP SRAM/refusal), and Cartridge/ABS/binary loader.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Atari Jaguar")
 set(XSPE_MACHINE_MAKER "Atari")
 set(XSPE_MACHINE_KIND home)
-message(FATAL_ERROR "XSPE_MACHINE=jaguar (Atari Jaguar) is a skeleton, not buildable yet "
-    "(the CPU's ISA is not in xspe). First missing: The Jaguar's RISC ISA (Tom's and Jerry's. "
-    "See src/sys/jaguar/README.md.")
+set(XSPE_GUESTS m68k)
+xspe_machine_models(m68k m68000 REQUIRE m68000)
+set(XSPE_M68K_BUS ON)
+set(XSPE_MACHINE_MODES hle)
+set(XSPE_MACHINE_CPU m68000)
+set(XSPE_MACHINE_GPUS vk sw)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+set(XSPE_MACHINE_ABI none)

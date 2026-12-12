@@ -1,0 +1,4 @@
+jaguar: Tom JRISC GPU execution (G_CTRL GO=1, G_PC 0xF03000) is not described yet
+jaguar: Jerry JRISC DSP execution (D_CTRL GO=1, D_PC 0xF1B000) is not described yet
+jaguar_dev: 0 failures
+[exit 0]

@@ -1,0 +1,5 @@
+jaguar: stop 1 frames 2 op 64 blits 2 vi 2
+size 320x240 hash 7E31FA73E24F9325
+vbl 2 sentinel 4A414731 600D600D
+pixels 000040 FE0000 00FF00
+unmapped 0
