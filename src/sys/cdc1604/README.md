@@ -1,45 +1,82 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/cdc1604: CDC 1604 (1604-A, 1604-C) (a skeleton)
+# src/sys/cdc1604: CDC 1604 (1604-A, 1604-C)
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=cdc1604` stops at configure time (`machine.cmake`) and names what is missing.
+`XSPE_MACHINE=cdc1604`: the Control Data 1604 48-bit central processor (`src/isa/cdc48`, model
+`cdc1604`, one's-complement 48-bit words, two 24-bit instructions per word), 32,768 words of core
+storage, six concurrent buffered I/O channels (`XSPE_CDC48_IO OFF`), console typewriter (6-bit CDC
+BCD and 7-bit ASCII modes), and paper tape reader/punch. Runs in the interpreter; `lle` is the only
+mode; no display.
 
-The facts below are from general knowledge and the manuals' titles, and are not checked
-against a source yet; each becomes a cited entry in `docs/refs.md` when the area that uses it
-is written (`CLAUDE.md`). "To check" marks the ones most in doubt.
+    kit [options] IMAGE
 
-CPU status: the CPU is in xspe.
+`IMAGE` is a text core image of 16-digit octal 48-bit words (`0000000000000000`–`7777777777777777`)
+separated by whitespace, with `*` to the end of the line as a comment.
 
-## The hardware
+## Layout
 
-- CPU: the 1604 central processor, 48-bit words, two 24-bit instructions a word, 4.8 us storage cycle (src/isa/cdc48, model `cdc1604`)
-- Memory: 32768 words of core
-- I/O: six buffered input and six buffered output channels, external function select and sense codes; consoles typewriter, paper tape, 1607 tape units, 160 as a satellite
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `cdc48` (`cdc1604`), `XSPE_CDC48_IO OFF`, `lle` mode, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.cdc1604` package and exports |
+| `io.lisp` | Six buffered I/O channels, `EXF`/`INT`/`OUT` equipment hooks, console typewriter (BCD/ASCII), paper tape |
+| `loader.lisp` | Octal 48-bit core image parser |
+| `loop.lisp` | Power-on reset, instruction step with concurrent channel transfer ticks, and run loop |
+| `main.lisp` | CLI options, octal register/memory dump, and executable kit entry |
 
-## What xspe has for it
+## What is described
 
-- `src/isa/cdc48`, model `cdc1604` (guest and host; the floating point's rounding *unverified*)
-- `src/isa/cdc12`, model `cdc160` (the 160 satellite)
+- **Core storage:** 32,768 x 48-bit words (stored big-endian as 64-bit slots matching `src/isa/cdc48`).
+- **Six concurrent buffered I/O channels (1–6):** `EXF 1..6, m` reads the buffer control word at `m`
+  (FWA in bits 38..24, LWA in bits 14..0) and transfers one word per CPU step on odd (input) or even
+  (output) channels while the CPU runs concurrently; `EXF 7, 000c0`/`000c1` senses active/inactive
+  channel state and `EXF 7, 0020c` senses and clears channel completion.
+- **Direct transfers (`INT`/`OUT`) & equipment select (`EXF 0`):**
+  - `#o0010`: Console Typewriter in 6-bit CDC 1604 BCD mode (8 characters per 48-bit word).
+  - `#o0011`: Console Typewriter in 7-bit ASCII mode (1 character per word).
+  - `#o0020`: Paper Tape Reader (`--input` bytes; `EXF 7, #o0220` senses data ready).
+  - `#o0030`: Paper Tape Punch.
 
-## What is missing, in order
+## Options
 
-1. The buffer channels and the interrupt on their ends, the console typewriter and paper tape reader
-2. The 1607 tape units and a load from tape (a CO-OP monitor tape, local only)
+The options of every machine are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
 
-## Quirks to keep in mind
+<!-- modes -->
+Modes: `lle` (the only one: the program runs directly on the modelled CDC 1604 processor and I/O
+channels).
 
-- The six channels run at the same time as the CPU: their buffers share the storage cycles
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--org ADDR` | 0 | word address of IMAGE's first word in decimal |
+| `--start ADDR` | `--org` | where execution starts in decimal |
+| `--keys N` | 1 | console switches: bits 0–2 jump keys 1–3, bits 3–5 stop keys 1–3 |
+| `--input FILE` | none | paper tape reader input bytes |
+| `--dump ADDR` | none | at the end: print 8 48-bit words from ADDR in octal |
+
+## Gaps
+
+- Channel-end interrupt vectors (automatic jump to location 7 on buffer completion), 1607 magnetic
+  tape units, and CDC 160 satellite processor link are not described yet.
+- Floating-point arithmetic (`FAD`/`FSB`/`FMU`/`FDV`) follows `src/isa/cdc48` status.
 
 ## Inputs
 
-- tape images of 1604 programs (local only)
-- No OS image, deadstart tape, manual or key goes into git; tests take them through
-  `xspe_test_input` (`tests/input.cmake`) or are left out (`docs/tests.md`).
+- Octal core images and optional paper tape input files (local only for CO-OP monitor tapes). No OS
+  image, deadstart tape, manual, or key goes into git ([docs/tests.md](../../../docs/tests.md)).
 
-## Where to start
+## Tests
 
-- `src/sys/cyber`, `src/sys/cdc6600`: the CDC machines that run (deadstart, PPs, console)
-- `src/isa/cdc12`, `src/isa/cdc48`, `src/isa/cdc60`: the CDC ISAs, each a guest and a host
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/machines.md`: every machine and its state
+In a `cdc1604` build (`tests/sys/cdc1604/tests.cmake`):
+
+- `cdc1604_dev`: 48-bit core storage, 6-bit BCD conversion, `EXF 0` equipment select, `OUT` to
+  Console Typewriter, `INT` from Paper Tape Reader + ready sense, and asynchronous Channel 2 buffer
+  transfer with active/inactive channel sensing.
+- `cdc1604_low` / `lower_cdc1604_low`: parses and runs an octal CDC 1604 core image that computes a
+  one's-complement sum in `A`, selects Console Typewriter BCD mode, starts Channel 2 to print
+  `"HELLO, CDC 1604!"`, polls `EXF 7, 00021` until Channel 2 completes, stores `A` to core, and
+  halts on `SLS 0`.
+- `cdc1604_kit`, `cdc1604_echo`, `cdc1604_dump`: run octal core images through the `cdc1604` binary
+  and verify console output, `--input` paper tape echo, register output, and `--dump`.

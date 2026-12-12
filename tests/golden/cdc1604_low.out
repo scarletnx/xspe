@@ -1,0 +1,3 @@
+steps 11 stop 2 P 5 A 63 sum 63 len 17
+out HELLO, CDC 1604!
+[exit 0]

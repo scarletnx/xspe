@@ -56,6 +56,7 @@ checks that it does). Replace both when the machine's first area is written.
 | CDC 6600 (ten PPs, the CP, the 6612 console, 669 tapes; deadstarts KRONOS 2.1 to ENTER DATE and ENTER TIME; no disks yet) | `cdc6600` | `src/sys/cdc6600`, `src/sys/cyber` |
 | CDC Cyber 175 (twenty PPs, the CP; deadstarts NOS 2.8.7's tape to CTI's menu on the console; no disks yet) | `cy175` | `src/sys/cy175`, `src/sys/cyber` |
 | CDC Cyber 18 (the 1700 line; a core image, the 1711/1713 teletypewriter; no MSOS: no disks yet) | `cy18` | `src/sys/cy18` |
+| CDC 1604 (48-bit central processor, 32K core, six buffered I/O channels, console typewriter and paper tape) | `cdc1604` | `src/sys/cdc1604` |
 | Generic Q35 machine (x86-64, SeaBIOS and OVMF boot to the UEFI shell) | `q35` | `src/sys/q35` |
 | C bitcode (`src/isa/cbc` runner for `tools/xcc` programs) | `cbc` | `src/sys/cbc` |
 
@@ -74,7 +75,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
 | NEC TurboGrafx-16 / PC Engine | `pce` | 8-bit | the ISA is in xspe, this CPU's model is not |
 | NEC PC-FX | `pcfx` | V810 | the CPU's ISA is not in xspe |
-| CDC 1604 (1604-A, 1604-C) | `cdc1604` | CDC 48-bit | the CPU is in xspe |
 | CDC 3600 | `cdc3600` | CDC 48-bit | the ISA is in xspe, this CPU's model is not |
 | CDC 3300 (and the 3100, 3200, 3500 of the 3000 lower series) | `cdc3300` | CDC 24-bit | the ISA is not in xspe |
 | CDC Cyber 170-865 and 875 (170 state) | `cy865` | CDC 60-bit, CDC 12-bit | the CPU is in xspe |

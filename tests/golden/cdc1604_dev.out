@@ -1,0 +1,5 @@
+core 6158E39BBC13 bcdH 72 bcd0 48 bcd! 33
+pt ready 1 eof 0 words 65 66 67
+chan2 act 1 1 0 done 1/0 len 16
+tty HELLO, CDC 1604!
+[exit 0]
