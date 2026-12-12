@@ -1,0 +1,4 @@
+h8300  ran 100 stop 1 r=0000 r=0037 r=0190 r=0190 sp=7F00
+h8300h ran 100 stop 1 r=0000 r=0037 r=0190 r=0190 sp=7F00
+h8s    ran 100 stop 1 r=0000 r=0037 r=0190 r=0190 sp=7F00
+h8sx   ran 100 stop 1 r=0000 r=0037 r=0190 r=0190 sp=7F00

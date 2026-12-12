@@ -34,6 +34,7 @@
   * [The 6502 family (src/isa/m6502)](#the-6502-family-srcisam6502)
   * [Hitachi/Renesas SuperH (src/isa/sh: the SH-1, SH-2, SH-3, SH-4)](#hitachirenesas-superh-srcisash-the-sh-1-sh-2-sh-3-sh-4)
   * [The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)](#the-nintendo-dss-display-srcisandsgx-srcisands2d-srcsysndsgpulisp)
+  * [Hitachi/Renesas H8/300 family (src/isa/h8300: H8/300, H8/300H, H8S, H8SX)](#hitachirenesas-h8300-family-srcisah8300-h8300-h8300h-h8s-h8sx)
   * [DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)](#dec-pdp-11-srcisapdp11-the-lsi-11-1134-1145-1170-j-11)
   * [IBM System/360 to z/Architecture (src/isa/s390)](#ibm-system360-to-zarchitecture-srcisas390)
   * [DEC Alpha AXP (src/isa/alpha: the 21064 to the 21264)](#dec-alpha-axp-srcisaalpha-the-21064-to-the-21264)
@@ -2861,6 +2862,17 @@ they belong to.
   effects, the windows, the capture, the master brightness, the rendering
   rules). Not read for this description: the facts taken from it are from
   memory and marked *(unverified)* where they are used.
+
+### Hitachi/Renesas H8/300 family (src/isa/h8300: H8/300, H8/300H, H8S, H8SX)
+
+- **[BINUTILS]** (above) also gives `include/opcode/h8300.h` and
+  `opcodes/h8300-dis.c`, the H8/300 family opcode table (GPL-3.0-or-later):
+  every encoding in src/isa/h8300/gen/opcodes.lisp (tools/isagen/h8300.lisp)
+  across `AV_H8`, `AV_H8H`, `AV_H8S` and `AV_H8SX`.
+- **[H8300PM]** Hitachi / Renesas. *H8/300 Series Programming Manual*,
+  *H8/300H Series Programming Manual*, *H8S/2600, H8S/2000 Series Software
+  Manual*, and *H8SX Family Software Manual*. Instruction semantics, CCR/EXR
+  flags, stack frames, MAC accumulator and addressing modes. *(unverified.)*
 
 ### DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)
 

@@ -1,0 +1,5 @@
+h8300 : 167 encodings, 22 hand words, 0 wrong
+h8300h: 261 encodings, 31 hand words, 0 wrong
+h8s   : 315 encodings, 39 hand words, 0 wrong
+h8sx  : 503 encodings, 45 hand words, 0 wrong
+[exit 0]

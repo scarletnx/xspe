@@ -1,0 +1,74 @@
+h8300  add.b 7F+1 -> R0L                          00000080
+h8300  add.b 7F+1 CCR (HNV)                       0000002A
+h8300  sub.b 80-1 -> R0L                          0000007F
+h8300  sub.b 80-1 CCR (HV)                        00000022
+h8300  addx 5+0+C(1) -> R3L                       00000006
+h8300  add.w 1234+000A -> R0                      0000123E
+h8300  mulxu.b 7*9 -> R2                          0000003F
+h8300  divxu.b 100/7 -> R4                        0000020E
+h8300  bset/bclr R0L                              0000003C
+h8300  btst bit2 Z=0                              00000000
+h8300  mov.w @R0 + bsr/rts -> R2                  0000CB00
+h8300  sleep stop=1                               00000001
+h8300h add.b 7F+1 -> R0L                          00000080
+h8300h add.b 7F+1 CCR (HNV)                       0000002A
+h8300h sub.b 80-1 -> R0L                          0000007F
+h8300h sub.b 80-1 CCR (HV)                        00000022
+h8300h addx 5+0+C(1) -> R3L                       00000006
+h8300h add.w 1234+000A -> R0                      0000123E
+h8300h mulxu.b 7*9 -> R2                          0000003F
+h8300h divxu.b 100/7 -> R4                        0000020E
+h8300h bset/bclr R0L                              0000003C
+h8300h btst bit2 Z=0                              00000000
+h8300h mov.w @R0 + bsr/rts -> R2                  0000CB00
+h8300h sleep stop=1                               00000001
+h8300h add.l 32-bit -> ER0                        00123456
+h8300h mulxs.w -5*7 -> ER1                        FFFFFFDD
+h8300h trapa #0 handler -> ER5                    55AA1234
+h8s    add.b 7F+1 -> R0L                          00000080
+h8s    add.b 7F+1 CCR (HNV)                       0000002A
+h8s    sub.b 80-1 -> R0L                          0000007F
+h8s    sub.b 80-1 CCR (HV)                        00000022
+h8s    addx 5+0+C(1) -> R3L                       00000006
+h8s    add.w 1234+000A -> R0                      0000123E
+h8s    mulxu.b 7*9 -> R2                          0000003F
+h8s    divxu.b 100/7 -> R4                        0000020E
+h8s    bset/bclr R0L                              0000003C
+h8s    btst bit2 Z=0                              00000000
+h8s    mov.w @R0 + bsr/rts -> R2                  0000CB00
+h8s    sleep stop=1                               00000001
+h8s    add.l 32-bit -> ER0                        00123456
+h8s    mulxs.w -5*7 -> ER1                        FFFFFFDD
+h8s    trapa #0 handler -> ER5                    55AA1234
+h8s    mac 3*4+10*20 -> ER2                       000000D4
+h8s    stm/ldm ER3                                11111111
+h8s    stm/ldm ER4                                22222222
+h8s    ldc/stc EXR -> R6L                         00000083
+h8s    tas + bset @aa:16                          00000087
+h8sx   add.b 7F+1 -> R0L                          00000080
+h8sx   add.b 7F+1 CCR (HNV)                       0000002A
+h8sx   sub.b 80-1 -> R0L                          0000007F
+h8sx   sub.b 80-1 CCR (HV)                        00000022
+h8sx   addx 5+0+C(1) -> R3L                       00000006
+h8sx   add.w 1234+000A -> R0                      0000123E
+h8sx   mulxu.b 7*9 -> R2                          0000003F
+h8sx   divxu.b 100/7 -> R4                        0000020E
+h8sx   bset/bclr R0L                              0000003C
+h8sx   btst bit2 Z=0                              00000000
+h8sx   mov.w @R0 + bsr/rts -> R2                  0000CB00
+h8sx   sleep stop=1                               00000001
+h8sx   add.l 32-bit -> ER0                        00123456
+h8sx   mulxs.w -5*7 -> ER1                        FFFFFFDD
+h8sx   trapa #0 handler -> ER5                    55AA1234
+h8sx   mac 3*4+10*20 -> ER2                       000000D4
+h8sx   stm/ldm ER3                                11111111
+h8sx   stm/ldm ER4                                22222222
+h8sx   ldc/stc EXR -> R6L                         00000083
+h8sx   tas + bset @aa:16                          00000087
+h8sx   muls.l/divs.l -> ER0                       FFFFFF83
+h8sx   movmd.w word 0                             00001122
+h8sx   movmd.w word 1                             00003344
+h8sx   mova/l.l -> ER2                            00001014
+h8sx   ldc/stc VBR -> ER1                         00004000
+72 checks, 0 wrong
+[exit 0]
