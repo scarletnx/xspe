@@ -2,7 +2,7 @@
 
 Package `ISA.MALI`. Arm's Mali GPUs, described below their API: the descriptors (textures, samplers,
 buffers, render targets), the job headers of the job-manager frontend, the command stream instructions
-of the CSF frontend (v10 on), and the Valhall and Bifrost shader ISAs' encodings. The goal is the same as for
+of the CSF frontend (v10 on), and the Valhall and Bifrost shader ISAs' encodings and operations. The goal is the same as for
 src/isa/adreno and src/isa/i915: a GPU host that writes the GPU's own words and hands them to the kernel's
 driver (kbase, the driver Arm ships with Android and most ARM boards) with no Mesa in between.
 
@@ -184,9 +184,64 @@ has one, 309 to 316 poison where the semantics say `(undefined 32)`. Four wrong 
 unfused FMA, a clamp whose NaN is not 0, DX11 flushing nothing, uadd_sat at 16 bits in the signed range) were
 each caught (26, 10, 825 and 421 values).
 
-Not described yet: the transcendentals (FRCP, FRSQ, FEXP, FLOG and their tables), the 64-bit and 8-bit
-forms, the dot products (IDPADD), CLZ, POPCOUNT, BITREV, the HADD averages, LDEXP and FREXP, the
-subgroup and lane operations.
+## Reference shader operations
+
+The generated tables have 723 distinct names across all architectures,
+including aliases and Bifrost unit prefixes. The reference takes resolved
+operands, as the ALU does. It does not decode a shader binary or schedule
+clauses. The tests load one model at a time but can exercise the operations
+of any table revision. Use the model's decoder to check availability.
+
+`(defmalisem name :shader (s ...) ...)` describes an operation on one
+invocation. `mali-step` takes this state, the name and the source values.
+It returns the destination bits. Use `mali-read` and `mali-write` for a
+range of 32-bit registers, with the low word first. For example, this
+sequence reads a word, adds one and stores the result at a new address.
+
+```lisp
+(let ((s (make-mali-shader)))
+  (mali-step s "STORE.i32" 0 41)
+  (mali-write s 2 1 (mali-step s "LOAD.i32" 0))
+  (mali-step s "STORE.i32" 4 (mali-step s "IADD.u32" (mali-read s 2 1) 1))
+  (mali-step s "LOAD.i32" 4))
+```
+
+- `shader.lisp` shares the ALU forms with default modifiers. It counts
+  one logical instruction per step. Relative offsets start at the next
+  PC. The caller resolves Bifrost clause targets and takes snapshots of
+  the two subgroup inputs before issue. The active mask controls lane
+  reads. WMASK uses the participation mask. Job messages go to an event
+  list. Invocations that share a `mali-barrier` wait until the last
+  arrival. The caller can check `mali-ready-p` before issue.
+- `math.lisp` adds packed conditions, comparisons of successive words,
+  shifts of register pairs, cube face selection and special functions.
+  The table functions use mathematical approximations [BIFNOTES],
+  [MESABI]. For example, FRCP_APPROX takes the reciprocal of a reduced
+  mantissa. FRCP takes the reciprocal of the full operand.
+- `message.lisp` uses a shared little-endian byte image. Bind segment
+  bases for shared and private storage and resources for uniforms and
+  other buffers. Pass an effective byte address to LOAD and STORE.
+  Checked messages take a base, offset and byte limit. An out-of-range
+  read gives zero and a write leaves the image intact. ATOM_C describes
+  the request which ATOM_CX consumes [MESABI]. Issue atomics in lane order.
+- `texture.lisp` takes one component at a time. A binding gives the base,
+  byte length, pixel stride, row pitch and format (raw word, f32, f16 or
+  unorm8). LEA returns the address and format as two values. Varying rows
+  hold the three vertices. Supply the two barycentric weights after
+  perspective correction. Sampling uses normalised coordinates and clamps
+  to the edge. Successive slots hold mip levels or cube faces. Gradients
+  are lengths in texels. BLEND uses source alpha. ATEST can clear coverage
+  without terminating the invocation.
+
+This is an evaluated reference. It does not model timing, physical table
+contents, all descriptor layouts or all modifiers. The following details
+are **unverified** on hardware. The XML gives fields without a complete
+description of their results. The reference uses a row-major matrix tile,
+a logical return stack, a per-step clock and serial atomic prefixes.
+The low-bit branch predicate, carry and borrow modes, paired shifts,
+FPCLASS mask, power token, product slices, vector normalisation assists,
+reciprocal cube-root factors and special-function rounding are provisional.
+A name count cannot establish those results.
 
 ## Command streams and job chains: cs.lisp
 
@@ -309,6 +364,9 @@ Only `ctest -R mali`.
   shift amounts, the flush, `(undefined 32)`), every way Mesa writes an operation giving the same.
   Another 61 fixed cases check packed arithmetic, shifts, rotations, logic,
   conversions, swizzles, immediate operands, dot products, float decomposition and register pairs.
+- `mali_shader_{g615,g57,g52}` checks the generated names and exercises
+  control flow, subgroup inputs, matrix products, arithmetic, buffer bounds,
+  atomics, texture samples, interpolation and fragment coverage.
 - `mali_alujudge_{g615,g57}_{preserve,dx11,always}`, `mali_alujudge_g52_preserve` (REGEN with
   `XSPE_MESA_NIR_BUILD`): the semantics against NIR's constant folding.
 - `mali_refuse_isa_{g52,g57}`: the other shader ISA refused (Valhall's on the G52, Bifrost's on the G57).

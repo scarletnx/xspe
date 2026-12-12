@@ -893,7 +893,9 @@ they belong to.
   `src/panfrost/compiler/kraid/isa-v9-v14.xml`
   (`1e730019522fa164fc4466bf9748aa2d0dab969f88ba457b734677d8eaed967f`),
   Arm's description of the Valhall ISA v9 to v14 (Copyright Arm Ltd., MIT,
-  its header's mali-isa 9.0.12). Read for facts: `genxml/gen_pack.py` and
+  its header's mali-isa 9.0.12). The shader reference also uses
+  `compiler/kraid/ops.rs` (OpICmpMulti) and `compiler/pan_nir_lower_tex.c`
+  (cube coordinate selection and packing). Read for facts: `genxml/gen_pack.py` and
   `lib/pan_pack_helpers.h` (how a field packs: modifiers, padded, the 8
   fraction bits of ulod/slod; src/isa/mali/defxml.lisp),
   `include/drm-uapi/panthor_drm.h`, `panfrost_drm.h` and `drm.h` (the DRM
@@ -921,6 +923,10 @@ they belong to.
   (`b7b6943fcc96175e9fde553a5fc340b6abd383cb678e7fe8a76013f8ae02a9d3`), the
   words of Mesa's Valhall assembler and disassembler with their text
   (tests/isa/mali/mesa.lisp).
+- **[BIFNOTES]** Panfrost, [Bifrost ISA notes](https://gitlab.freedesktop.org/panfrost/mali-isa-docs/-/blob/c8a581a2c1fe4bc9512a56845a80b95067172213/Bifrost.adoc),
+  commit `c8a581a2c1fe4bc9512a56845a80b95067172213`. No licence stated.
+  Facts only for src/isa/mali/math.lisp. Reciprocal and logarithm
+  range reduction, and the slope and scale of ATAN_ASSIST.
 - **[MESABI]** The Mesa project. *Mesa 26.3.1*, the same release tarball as
   [MESAPAN] (SHA-512 `9d56fe98a0b3199f671363c1e3c195eaf5a7465cff6b4fddf6663ca2272537f950b666c466468f5e94318d660f6ef503c4e523feda42c0d1ef89b31392a26272`,
   cpmfile.json's `mesa`, fetched only with XSPE_REGEN), its Bifrost compiler
@@ -928,7 +934,9 @@ they belong to.
   src/isa/mali/gen/bifrost.lisp: `bifrost/ISA.xml` (Copyright 2020 Collabora
   Ltd.; SHA-256 `86b191823bd163c38a10052f0577300fae5a3b761e538a01264002ce44b0a4a9`),
   the Bifrost ISA (v6, v7: the Mali-G52) as Mesa describes it. Read for
-  facts: `bifrost_isa.py` (`33ce7ea8a8398b13f13ccab4c4325a4c5768725db4eba1661d07ed23ed282fac`:
+  facts: `valhall/ISA.xml` (instruction descriptions), `bifrost/bi_schedule.c`
+  (paired atomics), `bifrost_compile.c` (math sequences and shader messages),
+  `bifrost_isa.py` (`33ce7ea8a8398b13f13ccab4c4325a4c5768725db4eba1661d07ed23ed282fac`:
   parse_cond, parse_derived, parse_modifiers, parse_copy, expand_states:
   maligen's normalization), `gen_disasm.py`
   (`0423fc0ca9afa2c0fdd65ce757f3a2ac0539836102487c7ea45cc87d3d449053`: the

@@ -1,0 +1,203 @@
+;;;; message.lisp - Mali byte addresses, buffer messages and atomic transactions.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; [MESABI] valhall/ISA.xml, bifrost/bi_schedule.c and
+;;;; bifrost_compile.c. Resource handles index the caller's resolved
+;;;; descriptors. A segment base maps WLS or per-invocation TLS into
+;;;; the byte image. Bounds are checked before any write.
+
+(in-package :isa.mali)
+
+(defstruct (mali-resource (:conc-name mr-))
+  (base 0) (size 0) (descriptor 0) (stride 4) (pitch 0)
+  (width 1) (height 1) (format :raw) (levels 1))
+
+(defun ms-resource (s id)
+  (or (aref (ms-resources s) id) (error "Mali: unbound resource ~D" id)))
+
+(defun ms-access (s address bytes &optional value)
+  (let ((mem (ms-memory s)) (out 0))
+    (unless (and (plusp bytes) (<= 0 address (- (length mem) bytes)))
+      (error "Mali: memory range ~D + ~D" address bytes))
+    (dotimes (i bytes out)
+      (let ((pos (* 8 i)))
+        (if value
+            (setf (aref mem (+ address i)) (ldb (byte 8 pos) value))
+            (setq out (logior out (ash (aref mem (+ address i)) pos))))))))
+
+(defun ms-checked (s bytes base offset size &optional value)
+  (if (<= 0 offset (- size bytes))
+      (ms-access s (+ base offset) bytes value)
+      0))
+
+(defun ms-pka-base (s mode)
+  (let ((r (ms-resource s (wrap 8 mode))))
+    (ecase (ldb (byte 7 25) mode) (0 (mr-base r)) (127 (mr-descriptor r)))))
+
+(defun ms-pka (s bytes offset mode)
+  (let ((r (ms-resource s (wrap 8 mode))))
+    (ms-checked s bytes (ms-pka-base s mode) offset
+                (if (logbitp 31 mode) 16 (mr-size r)))))
+
+(defmalisem "LEA_PKA" :shader (s offset mode) (wrap 64 (+ (ms-pka-base s mode) offset)))
+(defmalisem "LEA_BUF" :shader (s offset id) (wrap 64 (+ (mr-base (ms-resource s id)) offset)))
+(defmalisem "LEA_BUF_IMM" :shader (s offset id) (wrap 64 (+ (mr-base (ms-resource s id)) offset)))
+(defmalisem "DTSEL_IMM" :shader (s id table)
+  (setf (ms-table s) table)
+  (values (wrap 32 id) table))
+(defmalisem "SEG_ADD" :shader (s offset seg)
+  (wrap 64 (+ (aref (ms-segments s) seg) offset)))
+(defmalisem "SEG_SUB" :shader (s address seg)
+  (wrap 32 (- address (aref (ms-segments s) seg))))
+(defmalisem "SEG_ADD.u64" :shader (s base offset &key preserve-null)
+  (if (and preserve-null (zerop offset)) 0 (wrap 64 (+ base offset))))
+(defmalisem "SEG_SUB.u64" :shader (s base address &key preserve-null)
+  (if (and preserve-null (zerop address)) 0 (wrap 64 (- address base))))
+
+(defmalisem "LD_MULTI" :shader (s address count) (ms-access s address (* 4 count)))
+(defmalisem "ST_MULTI" :shader (s address count value) (ms-access s address (* 4 count) value))
+
+(defmalisem "LOAD.i8" :shader (s addr) (ms-access s addr 1))
+(defmalisem "STORE.i8" :shader (s addr v) (ms-access s addr 1 v))
+(defmalisem "LD_PKA.i8" :shader (s off mode) (ms-pka s 1 off mode))
+(defmalisem "LD_CHECKED.i8" :shader (s base off size) (ms-checked s 1 base off size))
+(defmalisem "ST_CHECKED.i8" :shader (s base off size v) (ms-checked s 1 base off size v))
+(defmalisem "LD_CHECKED_IMM.i8" :shader (s base off size) (ms-checked s 1 base off size))
+(defmalisem "ST_CHECKED_IMM.i8" :shader (s base off size v) (ms-checked s 1 base off size v))
+
+(defmalisem "LOAD.i16" :shader (s addr) (ms-access s addr 2))
+(defmalisem "STORE.i16" :shader (s addr v) (ms-access s addr 2 v))
+(defmalisem "LD_PKA.i16" :shader (s off mode) (ms-pka s 2 off mode))
+(defmalisem "LD_CHECKED.i16" :shader (s base off size) (ms-checked s 2 base off size))
+(defmalisem "ST_CHECKED.i16" :shader (s base off size v) (ms-checked s 2 base off size v))
+(defmalisem "LD_CHECKED_IMM.i16" :shader (s base off size) (ms-checked s 2 base off size))
+(defmalisem "ST_CHECKED_IMM.i16" :shader (s base off size v) (ms-checked s 2 base off size v))
+
+(defmalisem "LOAD.i24" :shader (s addr) (ms-access s addr 3))
+(defmalisem "STORE.i24" :shader (s addr v) (ms-access s addr 3 v))
+(defmalisem "LD_PKA.i24" :shader (s off mode) (ms-pka s 3 off mode))
+(defmalisem "LD_CHECKED.i24" :shader (s base off size) (ms-checked s 3 base off size))
+(defmalisem "ST_CHECKED.i24" :shader (s base off size v) (ms-checked s 3 base off size v))
+(defmalisem "LD_CHECKED_IMM.i24" :shader (s base off size) (ms-checked s 3 base off size))
+(defmalisem "ST_CHECKED_IMM.i24" :shader (s base off size v) (ms-checked s 3 base off size v))
+
+(defmalisem "LOAD.i32" :shader (s addr) (ms-access s addr 4))
+(defmalisem "STORE.i32" :shader (s addr v) (ms-access s addr 4 v))
+(defmalisem "LD_PKA.i32" :shader (s off mode) (ms-pka s 4 off mode))
+(defmalisem "LD_CHECKED.i32" :shader (s base off size) (ms-checked s 4 base off size))
+(defmalisem "ST_CHECKED.i32" :shader (s base off size v) (ms-checked s 4 base off size v))
+(defmalisem "LD_CHECKED_IMM.i32" :shader (s base off size) (ms-checked s 4 base off size))
+(defmalisem "ST_CHECKED_IMM.i32" :shader (s base off size v) (ms-checked s 4 base off size v))
+
+(defmalisem "LOAD.i48" :shader (s addr) (ms-access s addr 6))
+(defmalisem "STORE.i48" :shader (s addr v) (ms-access s addr 6 v))
+(defmalisem "LD_PKA.i48" :shader (s off mode) (ms-pka s 6 off mode))
+(defmalisem "LD_CHECKED.i48" :shader (s base off size) (ms-checked s 6 base off size))
+(defmalisem "ST_CHECKED.i48" :shader (s base off size v) (ms-checked s 6 base off size v))
+(defmalisem "LD_CHECKED_IMM.i48" :shader (s base off size) (ms-checked s 6 base off size))
+(defmalisem "ST_CHECKED_IMM.i48" :shader (s base off size v) (ms-checked s 6 base off size v))
+
+(defmalisem "LOAD.i64" :shader (s addr) (ms-access s addr 8))
+(defmalisem "STORE.i64" :shader (s addr v) (ms-access s addr 8 v))
+(defmalisem "LD_PKA.i64" :shader (s off mode) (ms-pka s 8 off mode))
+(defmalisem "LD_CHECKED.i64" :shader (s base off size) (ms-checked s 8 base off size))
+(defmalisem "ST_CHECKED.i64" :shader (s base off size v) (ms-checked s 8 base off size v))
+(defmalisem "LD_CHECKED_IMM.i64" :shader (s base off size) (ms-checked s 8 base off size))
+(defmalisem "ST_CHECKED_IMM.i64" :shader (s base off size v) (ms-checked s 8 base off size v))
+
+(defmalisem "LOAD.i96" :shader (s addr) (ms-access s addr 12))
+(defmalisem "STORE.i96" :shader (s addr v) (ms-access s addr 12 v))
+(defmalisem "LD_PKA.i96" :shader (s off mode) (ms-pka s 12 off mode))
+(defmalisem "LD_CHECKED.i96" :shader (s base off size) (ms-checked s 12 base off size))
+(defmalisem "ST_CHECKED.i96" :shader (s base off size v) (ms-checked s 12 base off size v))
+(defmalisem "LD_CHECKED_IMM.i96" :shader (s base off size) (ms-checked s 12 base off size))
+(defmalisem "ST_CHECKED_IMM.i96" :shader (s base off size v) (ms-checked s 12 base off size v))
+
+(defmalisem "LOAD.i128" :shader (s addr) (ms-access s addr 16))
+(defmalisem "STORE.i128" :shader (s addr v) (ms-access s addr 16 v))
+(defmalisem "LD_PKA.i128" :shader (s off mode) (ms-pka s 16 off mode))
+(defmalisem "LD_CHECKED.i128" :shader (s base off size) (ms-checked s 16 base off size))
+(defmalisem "ST_CHECKED.i128" :shader (s base off size v) (ms-checked s 16 base off size v))
+(defmalisem "LD_CHECKED_IMM.i128" :shader (s base off size) (ms-checked s 16 base off size))
+(defmalisem "ST_CHECKED_IMM.i128" :shader (s base off size v) (ms-checked s 16 base off size v))
+
+;; [MESABI] bi_atom_opc_for_nir and bi_promote_atom_c1. Serial
+;; lane order makes each read and its update one transaction.
+(defun ms-reduce (w op a b)
+  (wrap w
+    (ecase op
+      (:add (+ a b)) (:sub (- a b)) (:and (logand a b))
+      (:or (logior a b)) (:xor (logxor a b)) (:exchange b)
+      (:umin (min a (wrap w b))) (:umax (max a (wrap w b)))
+      (:smin (min (sext w a) (sext w b)))
+      (:smax (max (sext w a) (sext w b))))))
+
+(defun ms-atomic (s w address op value return &optional compare)
+  (let* ((size (ash w -3)) (old (ms-access s address size)))
+    (when (or (null compare) (= old (wrap w compare)))
+      (ms-access s address size (ms-reduce w op old value)))
+    (when return old)))
+
+;; Bifrost splits the transaction between FMA and ADD. ATOM_CX
+;; consumes the pending request exactly once. PRE and POST combine
+;; supplied prefix values with the same operator as the transaction.
+(defun ms-request (s w addr op v return)
+  (when (ms-pending s) (error "Mali: unpaired ATOM_C"))
+  (setf (ms-pending s) (list w addr op v return)))
+
+(defmalisem "ATOM_CX" :shader (s)
+  (let ((request (or (ms-pending s) (error "Mali: ATOM_CX without ATOM_C"))))
+    (setf (ms-pending s) nil)
+    (apply #'ms-atomic s request)))
+(defmalisem "ATOM_PRE.i64" :shader (s lo hi v op)
+  (ms-reduce 64 op (logior lo (ash hi 32)) v))
+
+(defmalisem "ATOM_POST.i32" :shader (s a b op)
+  (ms-reduce 32 op a b))
+(defmalisem "AXCHG.i32" :shader (s addr v)
+  (ms-atomic s 32 addr :exchange v t))
+(defmalisem "ACMPXCHG.i32" :shader (s addr cmp v)
+  (ms-atomic s 32 addr :exchange v t cmp))
+(defmalisem "ATOM_RETURN.i32" :shader (s addr v &optional (op :add))
+  (ms-atomic s 32 addr op v t))
+(defmalisem "ATOM1_RETURN.i32" :shader (s addr &optional (op :add))
+  (ms-atomic s 32 addr op 1 t))
+(defmalisem "ATOM_C_RETURN.i32" :shader (s addr v &optional (op :add))
+  (ms-request s 32 addr op v t))
+(defmalisem "ATOM_C1_RETURN.i32" :shader (s addr &optional (op :add))
+  (ms-request s 32 addr op 1 t))
+(defmalisem "ACMPSTORE.i32" :shader (s addr cmp v)
+  (ms-atomic s 32 addr :exchange v nil cmp))
+(defmalisem "ATOM.i32" :shader (s addr v &optional (op :add))
+  (ms-atomic s 32 addr op v nil))
+(defmalisem "ATOM1.i32" :shader (s addr &optional (op :add))
+  (ms-atomic s 32 addr op 1 nil))
+(defmalisem "ATOM_C.i32" :shader (s addr v &optional (op :add))
+  (ms-request s 32 addr op v nil))
+(defmalisem "ATOM_C1.i32" :shader (s addr &optional (op :add))
+  (ms-request s 32 addr op 1 nil))
+
+(defmalisem "ATOM_POST.i64" :shader (s a b op)
+  (ms-reduce 64 op a b))
+(defmalisem "AXCHG.i64" :shader (s addr v)
+  (ms-atomic s 64 addr :exchange v t))
+(defmalisem "ACMPXCHG.i64" :shader (s addr cmp v)
+  (ms-atomic s 64 addr :exchange v t cmp))
+(defmalisem "ATOM_RETURN.i64" :shader (s addr v &optional (op :add))
+  (ms-atomic s 64 addr op v t))
+(defmalisem "ATOM1_RETURN.i64" :shader (s addr &optional (op :add))
+  (ms-atomic s 64 addr op 1 t))
+(defmalisem "ATOM_C_RETURN.i64" :shader (s addr v &optional (op :add))
+  (ms-request s 64 addr op v t))
+(defmalisem "ATOM_C1_RETURN.i64" :shader (s addr &optional (op :add))
+  (ms-request s 64 addr op 1 t))
+(defmalisem "ACMPSTORE.i64" :shader (s addr cmp v)
+  (ms-atomic s 64 addr :exchange v nil cmp))
+(defmalisem "ATOM.i64" :shader (s addr v &optional (op :add))
+  (ms-atomic s 64 addr op v nil))
+(defmalisem "ATOM1.i64" :shader (s addr &optional (op :add))
+  (ms-atomic s 64 addr op 1 nil))
+(defmalisem "ATOM_C.i64" :shader (s addr v &optional (op :add))
+  (ms-request s 64 addr op v nil))
+(defmalisem "ATOM_C1.i64" :shader (s addr &optional (op :add))
+  (ms-request s 64 addr op 1 nil))

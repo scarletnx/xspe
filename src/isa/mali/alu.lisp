@@ -191,14 +191,22 @@
                  ,(if shift (if middle '(mali-s 2) '(mali-s 1)) 0)
                  (mali-mod :not-result)))))))
 
-(defmacro defmalisem (name srcs mods fact &body body)
-  "the value of instruction NAME (Mesa's IR name) with source kinds SRCS and instruction modifiers MODS; FACT
-   names what the body is written from"
-  (when (eq srcs :bits)
-    (return-from defmalisem `(mali-bit-sem ,name ,mods ,fact ,@body)))
-  (unless (= (length body) 1) (error "defmalisem ~A: one value form, not ~D" name (length body)))
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (register-mali-sem ,name ',srcs ',mods ,fact ',(first body))))
+;; Evaluated shader operations have explicit operands and may change state.
+(defvar *mali-shader-ops* (make-hash-table :test 'equal))
+
+(defmacro defmalisem (name srcs mods &body forms)
+  "Define an ALU value with source kinds, modifiers and a reference,
+   a :bits family member, or a :shader operation with its argument list."
+  (case srcs
+    (:shader
+     (unless (and (consp mods) forms) (error "defmalisem ~A: missing state or body" name))
+     `(setf (gethash ,name *mali-shader-ops*)
+            (lambda ,mods (declare (ignorable ,(first mods))) ,@forms)))
+    (:bits `(mali-bit-sem ,name ,mods ,@forms))
+    (t
+     (unless (= (length forms) 2) (error "defmalisem ~A: expected a reference and one value" name))
+     `(eval-when (:compile-toplevel :load-toplevel :execute)
+        (register-mali-sem ,name ',srcs ',mods ,(first forms) ',(second forms))))))
 
 ;;; ---- floats: the flush, the clamp, the rounding modes ----------------------------------------------------
 ;;; The mode is the shader's (pan_compiler.c: ftz_fp16, ftz_fp32 from the float controls; panvk_vX_shader.c's

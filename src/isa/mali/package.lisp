@@ -23,6 +23,10 @@
     #:bi-say-add #:bi-encode #:bi-mod #:*bi-clause-formats* #:bi-header-ct #:bi-header-fields-ct #:bi-regs-ct
     #:bi-regs-fields-ct #:bi-tuple-ct #:bi-tuple-parts-ct #:bi-pack-sync-ct #:bi-pack-format-ct
     #:bi-pack-constants-ct #:bi-pack-clause-ct #:bi-unpack-clause-ct
+    ;; resolved reference shader operations
+    #:make-mali-barrier #:mali-ready-p #:ms-events #:ms-segments
+    #:mali-shader #:make-mali-shader #:mali-step #:mali-read #:mali-write #:make-mali-resource
+    #:ms-pc #:ms-live #:ms-memory #:ms-resources #:ms-coverage #:ms-lane #:ms-left #:ms-right #:ms-active #:ms-participants
     ;; the ALU semantics, Valhall's and Bifrost's (alu.lisp)
     #:defmalisem #:mali-sem #:msem-name #:msem-lanes #:msem-srcs #:msem-mods #:msem-fact #:msem-body
     #:find-mali-sem #:mali-sem-list #:mali-sem-form #:mali-alu-encoding #:mali-alu-on-model #:mali-alu-check

@@ -18,6 +18,9 @@ foreach(m g615 g57 g52)
     xspe_eval_test(mali_formats_${m} ${XSPE_CORE} ${XSPE_MALI_${M}} ${mali_t}/formats-mesa.lisp ${mali_t}/formats.lisp)
     # the ALU semantics (alu.lisp): the table against the model's ISA, values arithmetic fixes in each mode
     xspe_eval_test(mali_alu_${m} ${XSPE_CORE} ${XSPE_MALI_${M}} ${mali_t}/alumap.lisp ${mali_t}/alu.lisp)
+    xspe_eval_test(mali_shader_${m} ${XSPE_CORE} ${XSPE_MALI_${M}}
+        ${mali_src}/shader.lisp ${mali_src}/math.lisp ${mali_src}/message.lisp ${mali_src}/texture.lisp
+        ${mali_t}/shader.lisp)
 endforeach()
 # the ALU semantics judged by NIR's constant folding (tests/isa/nirjudge.cmake: REGEN mode with
 # XSPE_MESA_NIR_BUILD), in each flush-to-zero mode Mesa programs: Valhall's preserve, DX11 (32-bit flushed) and
