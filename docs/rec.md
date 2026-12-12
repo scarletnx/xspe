@@ -284,8 +284,8 @@ role is a one-line change; build-time checks keep the roles apart and keep `rsp`
 | `r9` | guest memory: the unix resolute maps the 4 GiB effective address space flat, so its base is a one-level page table; a guest access at `a` is `[r9 + (wrap 32 a)]` |
 | `r10` | the runtime context: the PPU state struct (`src/isa/ppc/state.lisp`) |
 | `r11`–`r15` | the block's hot guest GPRs |
-| `xmm0`–`xmm7` | vector scratch, shared by every guest of a build (128-bit plans take up to eight) |
-| `xmm8`–`xmm15` | hot guest vector registers (VMX/FPR; no emitter uses them yet) |
+| `xmm0`–`xmm15` | vector scratch, shared by every guest of a build |
+| `xmm16`–`xmm31` | the SPU's hot guest registers, on a host with AVX-512VL (only an EVEX form names them) |
 | `rax rcx rdx rsi rdi r8 rbx rbp` | scratch, taken in this order, dead at the end of each guest instruction; `rax` and `rdi` are also the call sequence's |
 
 **From the ABIs.** What a host's code must keep and which registers its ABI gives the stack are the host's ABI,
@@ -303,6 +303,20 @@ would run on the guest's stack; that needs a stack switch around each call that 
 | Register | Role (the PS1's map, `mipsx86m.lisp`, where its stack is direct) |
 |---|---|
 | `rbp` | `:stack-host`: guest memory's base + the guest `sp`'s offset in its RAM; computed at a block's entry, moved by `ADDIU sp, sp, n`, saved by the trampolines (`*rec-held-host*`) |
+
+**Derived.** A map can be computed from the host's description instead of written by hand
+(`define-derived-regmap`, `regmap-derive` in `regmap.lisp`): from the host ISA's general registers (`defabi-isa`),
+its ABI (the fixed registers, the link, the arguments and results, the callee-saved set) and the roles, with a few
+facts of the host's recompiler layer (`*rec-host-layers*`: whether it keeps a membase, the scratch registers its
+plans need at least, the registers it keeps for itself, its vector files). The rule, over the registers a role may
+take in encoding order: the lowest are scratch (as many as leave 8 after the aliases; those the call sequence does
+not write first, then the argument and result registers, then the callee-saved), the next the membase and the
+context, the rest up to the top the GPR aliases (8 at most; none for a guest whose GPRs are wider than 64 bits);
+`:stack-host` takes the ABI's frame pointer out of the role the rule gave it; the vector scratch is the file every
+form names, and a guest whose GPRs are 128-bit vectors gets the registers only the widest encoding names as
+aliases. On x86-64 this is the table above. A pair may pin a role, giving its registers and the reason; the test
+`rec_regmapderive` prints each CPU host's derived map (RV64's from its ABI alone: no hand map, no layer yet) and
+every x86-64 pair's against the table it wrote by hand.
 
 **Assumption, to confirm:** the request named `%r10` both as the runtime
 pointer and as the first of the hot aliases (`%r10, %r11, ..., %r15`). Here

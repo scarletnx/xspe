@@ -1136,6 +1136,12 @@ they belong to.
   7 (M), 8 (A), 9 (Zicsr), 11 (F), and 12 (D): the semantics in
   src/isa/rv64/{rv64i,rv64m,rv64a,rv64f,rv64d,rv64zicsr,rv128}.lisp and
   state.lisp, quoted there.
+- **[RVPSABI]** RISC-V International. *RISC-V ELF psABI Specification*,
+  `riscv-cc.adoc` of https://github.com/riscv-non-isa/riscv-elf-psabi-doc,
+  *(unverified: from memory, no release pinned)*: the integer and the
+  hardware floating-point calling conventions and the DWARF register numbers,
+  the RV64 host's ABI (src/core/abi.lisp's `lp64d`) and its register map
+  (src/rec/regmap.lisp, derived).
 - **[RVOPC]** riscv/riscv-opcodes, https://github.com/riscv/riscv-opcodes,
   commit `0d854ad60bdd23ddbd13986563005a7187313e78`, BSD-3-Clause:
   `arg_lut.csv` and `extensions/{rv_i,rv32_i,rv64_i,rv_m,rv64_m,rv_a,rv64_a,

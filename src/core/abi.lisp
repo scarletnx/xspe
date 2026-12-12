@@ -227,6 +227,14 @@
   :gprs ("R0" "R1" "R2" "R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10" "R11" "R12" "R13" "R14" "R15")
   :dwarf ("R0" "R1" "R2" "R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10" "R11" "R12" "R13" "R14" "R15"))
 
+;; X0-X31 as [RVUNPRIV] 2.1 names them (ra, sp, gp, tp, t0-t6, s0-s11 and a0-a7 are the psABI's names for them);
+;; DWARF's 0-31 are X0-X31 ([RVPSABI], "DWARF Register Numbers")
+(defabi-isa rv64
+  :gprs ("X0" "X1" "X2" "X3" "X4" "X5" "X6" "X7" "X8" "X9" "X10" "X11" "X12" "X13" "X14" "X15" "X16" "X17"
+         "X18" "X19" "X20" "X21" "X22" "X23" "X24" "X25" "X26" "X27" "X28" "X29" "X30" "X31")
+  :dwarf ("X0" "X1" "X2" "X3" "X4" "X5" "X6" "X7" "X8" "X9" "X10" "X11" "X12" "X13" "X14" "X15" "X16" "X17"
+          "X18" "X19" "X20" "X21" "X22" "X23" "X24" "X25" "X26" "X27" "X28" "X29" "X30" "X31"))
+
 ;;; ---- the ABIs ----------------------------------------------------------------------------------
 
 ;; no convention: the machine's programs give no facts (header)
@@ -446,3 +454,18 @@
    :names ("1" "2" "3" "4" "5" "6" "7" "8" "9" "N" "S" "Z")
    :untyped-vtables t
    :symbols (:vtable "_ZTV" :typeinfo "_ZTI" :name "_ZTS")))
+
+;; The RISC-V psABI's integer calling convention with the D extension's floats (LP64D): the RV64 host on unix (no
+;; recompiler layer writes its code yet: its register map is derived, src/rec/regmap.lisp). X1 (ra) the link, X8
+;; (s0) the frame pointer a compiler may omit, X3 (gp) the linker's global pointer, X4 (tp) the thread's
+;; *(unverified: from memory, [RVPSABI] not pinned)*
+(defabi lp64d :isa rv64 :ref "[RVPSABI] \"Integer Calling Convention\", \"Hardware Floating-point Calling Convention\""
+  :host t
+  :word-bits 64
+  :sp "X2" :grows :down :align 16 :red-zone 0
+  :fp "X8" :fp-optional t :link "X1"
+  :args (:int ("X10" "X11" "X12" "X13" "X14" "X15" "X16" "X17")
+         :float ("F10" "F11" "F12" "F13" "F14" "F15" "F16" "F17"))
+  :results (:int ("X10" "X11") :float ("F10" "F11"))
+  :callee-saved ("X8" "X9" "X18" "X19" "X20" "X21" "X22" "X23" "X24" "X25" "X26" "X27")
+  :reserved ((:zero "X0") (:gp "X3") (:tls "X4")))

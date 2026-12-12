@@ -4,9 +4,11 @@
 ;;;; One table per guest says what every host register is for inside its
 ;;;; recompiled code (docs/rec.md); (define-regmap guest table :state type)
 ;;;; installs it for the guest GUEST (a keyword, as define-rec-guest names
-;;;; it), checks it, and makes the run-time tables the emitter reads. The host
-;;;; is x86-64 or IA-32 (src/isel/host-x86.lisp's family): the table's :host
-;;;; says which. Guests that share a build (the PS3's PPU and SPU) share the
+;;;; it), checks it, and makes the run-time tables the emitter reads; or
+;;;; (define-derived-regmap guest :state type ...) computes the table from the
+;;;; host's registers, its ABI and the roles (REGMAP-DERIVE, below), with what
+;;;; the pair pins. The host is a key of *REC-HOST-LAYERS* (x86-64 when the
+;;;; table's :host is absent; IA-32, A64, RV64). Guests that share a build (the PS3's PPU and SPU) share the
 ;;;; roles every block's trampolines use (:membase, :context, :scratch,
 ;;;; :vec-scratch): a second guest's table that differs there is refused, with
 ;;;; both; each keeps its own aliases (src/rec/guest.lisp), and the map's
@@ -115,6 +117,156 @@
            (member (abi h :fp) (abi h :callee-saved) :test #'string=)
            (abi h :fp))))
 
+  ;; ---- the map derived from the host's description ----------------------------------------------------------
+  ;;
+  ;; A pair's map is computed (REGMAP-DERIVE, DEFINE-DERIVED-REGMAP) from three things: the host's general
+  ;; registers (DEFABI-ISA), its ABI (src/core/abi.lisp: the stack and frame pointers, the link, the reserved
+  ;; registers, the arguments and results, the callee-saved set) and the roles above. Besides those, a host's
+  ;; recompiler layer has a few facts of its own, *REC-HOST-LAYERS*. The rule, for a host whose roles a register
+  ;; may take in encoding order (REGMAP-ALLOCATABLE: its GPRs less the ABI's fixed ones, the link and the layer's
+  ;; own):
+  ;;
+  ;;   - the lowest-numbered are the scratch registers: as many as leave *REGMAP-SCRATCH-WANT* of them after the
+  ;;     aliases, the most used of a block's registers, cheapest to encode (x86-64: 0 to 7 need no REX); taken
+  ;;     first those the call sequence does not write, then the argument and result registers, then the
+  ;;     callee-saved (a block saves one only when it needs that many temporaries)
+  ;;   - the next are the membase (where the layer has one) and the context
+  ;;   - the rest, up to the top, the GPR aliases, *REGMAP-ALIAS-MOST* at most; none for a guest whose GPRs a
+  ;;     host register does not hold (wider than 64 bits: GUEST-CONTEXT)
+  ;;   - :stack-host, for a guest whose glue keeps it (REGMAP-STACK-HOST, the ABI's frame pointer), leaves the
+  ;;     role the rule gave it
+  ;;   - :vec-scratch the vector registers every form of the layer names; :vec-alias, for a guest whose GPRs are
+  ;;     vectors (128 bits), those only the widest encoding names, where the host's model has it
+  ;;
+  ;; A pair may pin a role (its registers given by hand), with its reason: REGMAP-DERIVE refuses a pin without
+  ;; one, and the map is checked as any other (CHECK-REGMAP).
+
+  (defparameter *rec-host-layers*
+    '((:x86-64 :name "x86-64" :layer "emitx86.lisp" :membase t :min-scratch 6
+               :vectors (:prefix "XMM" :first 0 :count 16)
+               ;; xmm16..xmm31: only an EVEX form names them ([SDM] Vol. 2A, 2.6.1.1), on a host with AVX-512VL
+               :wide-vectors (:prefix "XMM" :first 16 :count 16 :model (:isa.x86 "HOST") :features (:avx512f :avx512vl)))
+      ;; no membase: a guest address's host offset is the displacement's base, HOST-EA's window, or a call
+      (:i386 :name "IA-32" :layer "emitx86.lisp" :membase nil :min-scratch 3)
+      ;; X0 the calls' argument and result, X29 and X30 the frame record's (emita64.lisp)
+      (:a64 :name "A64" :layer "emita64.lisp" :membase t :min-scratch 6 :own ("X0" :fp :link))
+      ;; no layer writes its code yet (src/isa/rv64/cpuhost.cmake)
+      (:rv64 :name "RV64" :layer "none" :membase t :min-scratch 6))
+    "the recompiler's host layers' own facts, by host key: :membase whether its maps keep one; :min-scratch the
+     scratch registers its plans need at least; :own the GPRs (names, or :fp :link, the ABI's) its blocks keep for
+     themselves, no role's; :vectors the vector registers every form names, :wide-vectors those only the widest
+     encoding names (:model and :features: the host model that has them)")
+
+  (defparameter *regmap-scratch-want* 8
+    "the scratch registers a derived map keeps before it gives a register to an alias: the plans' temporaries (at
+     least the layer's :min-scratch) and room for a fixed operand's copy")
+
+  (defparameter *regmap-alias-most* 8
+    "the most GPR aliases a derived map gives: a block runs at most 64 instructions, and its hot registers are
+     those used twice or more (emit.lisp, REC-CHOOSE-HOT)")
+
+  (defun host-layer (host key)
+    "the fact KEY of HOST's recompiler layer (*REC-HOST-LAYERS*)"
+    (getf (cdr (or (assoc host *rec-host-layers*)
+                   (error "no recompiler host layer ~S (*rec-host-layers*: ~{~S~^ ~})" host
+                          (mapcar #'car *rec-host-layers*))))
+          key))
+
+  (defun host-layer-own (host)
+    "the GPRs (names) HOST's layer keeps for its blocks, no role's"
+    (let ((a (abi-of-host host)))
+      (mapcar (lambda (r) (if (keywordp r) (abi a r) r)) (host-layer host :own))))
+
+  (defun host-call-regs (host)
+    "the GPRs (names) a block's calls write that a map keeps scratch: the ABI's first integer result and first
+     integer argument; where it passes no argument in a register (cdecl), each register a callee may clobber;
+     less the layer's own"
+    (let* ((a (abi-of-host host))
+           (regs (if (abi-args a :int)
+                     (list (first (abi-results a :int)) (first (abi-args a :int)))
+                     (remove-if (lambda (r) (member r (abi a :callee-saved) :test #'string=))
+                                (regmap-allocatable host)))))
+      (remove-if (lambda (r) (member r (host-layer-own host) :test #'string=))
+                 (remove-duplicates regs :test #'string= :from-end t))))
+
+  (defun regmap-allocatable (host)
+    "the GPRs (names) of HOST a role may take, in encoding order: its ISA's, less those its ABI fixes (the stack
+     pointer, the reserved, a frame pointer code may not omit), its link register and its layer's own"
+    (let* ((a (abi-of-host host))
+           (out (append (abi-fixed-regs a) (and (stringp (abi a :link)) (list (abi a :link))) (host-layer-own host))))
+      (remove-if (lambda (r) (member r out :test #'string=)) (abi-isa-names (abi a :isa) :gprs))))
+
+  (defun host-vector-names (spec)
+    (loop for i from (getf spec :first) below (+ (getf spec :first) (getf spec :count))
+          collect (format nil "~A~D" (getf spec :prefix) i)))
+
+  (defun host-wide-vectors-p (host)
+    "whether the build's model of HOST has the vector registers only the widest encoding names"
+    (let* ((w (host-layer host :wide-vectors)) (m (getf w :model)))
+      (and w (find-package (first m))
+           (let ((s (find-symbol (second m) (first m)))) (and s (model-has-all s (getf w :features)))))))
+
+  (defun regmap-without (r names)
+    (if r (remove r names :test #'string=) names))
+
+  (defun regmap-symbols (names)
+    "register NAMES as the maps write them: symbols of REC"
+    (mapcar (lambda (r) (intern (string-upcase r) :rec)) names))
+
+  (defun regmap-derive (host &key (gpr-alias t) stack-host vec-alias wide-vectors pins keys)
+    "the register map of a guest on HOST by the rule above: GPR-ALIAS whether the guest's GPRs take aliases,
+     STACK-HOST the register (a name) of :stack-host or nil, VEC-ALIAS whether its GPRs are vectors,
+     WIDE-VECTORS whether the host has the wide vector registers; PINS ((role (register ...) reason) ...)
+     replace a role's registers, KEYS ((key value) ...) the map's other keys (:gpr-bits, :pc-bits ...)"
+    (let* ((a (abi-of-host host))
+           (p (regmap-allocatable host))
+           (bases (if (host-layer host :membase) '(:membase :context) '(:context)))
+           (n (length p))
+           (na (max 0 (min *regmap-alias-most* (- n (length bases) *regmap-scratch-want*))))
+           (ns (- n (length bases) na))
+           (low (subseq p 0 ns))
+           (base-regs (subseq p ns (+ ns (length bases))))
+           (top (subseq p (+ ns (length bases))))
+           (call (append (abi-args a :int) (abi-results a :int)))
+           (saved (abi a :callee-saved))
+           (scratch (append (remove-if (lambda (r) (or (member r call :test #'string=) (member r saved :test #'string=)))
+                                       low)
+                            (remove-if-not (lambda (r) (and (member r call :test #'string=)
+                                                            (not (member r saved :test #'string=))))
+                                           low)
+                            (remove-if-not (lambda (r) (member r saved :test #'string=)) low)))
+           (vecs (host-layer host :vectors))
+           (roles
+             (append
+              (mapcar #'list bases base-regs)
+              (and stack-host (list (list :stack-host stack-host)))
+              (and gpr-alias (list (cons :gpr-alias (regmap-without stack-host top))))
+              (and vecs (list (cons :vec-scratch (host-vector-names vecs))
+                              (cons :vec-alias (and vec-alias wide-vectors
+                                                    (host-vector-names (host-layer host :wide-vectors))))))
+              (list (cons :scratch (regmap-without stack-host scratch)))))
+           (roles (mapcar (lambda (e) (cons (car e) (regmap-symbols (cdr e)))) roles)))
+      (dolist (pin pins)
+        (destructuring-bind (role regs &optional reason) pin
+          (unless (and (stringp reason) (plusp (length reason)))
+            (error "regmap-derive: the pin of ~S gives no reason (a pin is (role (register ...) reason))" role))
+          (unless (member role '(:membase :context :stack-host :gpr-alias :vec-scratch :vec-alias :scratch))
+            (error "regmap-derive: ~S is not a role" role))
+          (let ((e (cons role (regmap-symbols (mapcar #'symbol-name regs)))))
+            (if (assoc role roles)
+                (setf (cdr (assoc role roles)) (cdr e))
+                (setq roles (append roles (list e)))))))
+      (append roles
+              (and (not (eq host :x86-64)) (list (list :host host)))
+              keys)))
+
+  (defun regmap-guest-gpr-bits (state)
+    "the width of the GPR file (DEFREGS :role :gpr) of the guest state STATE, nil when STATE is nil"
+    (and state
+         (let ((g (find :gpr (find-regs state) :key #'rf-role)))
+           (unless g (error "~S declares no register file of role :gpr (DEFREGS)" state))
+           (rf-width g))))
+
   (defun guest-regmap (guest)
     (or (cdr (assoc guest *rec-regmaps*)) (error "no register map for the guest ~S (define-regmap)" guest)))
 
@@ -188,9 +340,10 @@
   (defun regmap-numbers-opt (role) (mapcar #'host-reg-number (regmap-opt role)))
 
   ;; the map's invariants: the GPR roles do not overlap, the stack pointer
-  ;; has none, the call sequence's registers are scratch (x86-64: rax, the
-  ;; callee's address and the result, and rdi, the argument; IA-32: EAX
-  ;; ECX EDX, which a cdecl callee may clobber)
+  ;; has none, the call sequence's registers are scratch (HOST-CALL-REGS:
+  ;; x86-64 rax, the callee's address and the result, and rdi, the argument;
+  ;; IA-32 EAX ECX EDX, which a cdecl callee may clobber), and the host
+  ;; layer's own registers have none (A64: X0, the frame's X29 and X30)
   (defun check-regmap ()
    ;; a guest may have no GPR aliases (its GPRs wider than a host register)
    ;; a register may be both an alias and a scratch one: the block's need of temporaries decides
@@ -199,27 +352,29 @@
                        (remove-if (lambda (r) (member (symbol-name r) (mapcar #'symbol-name (regmap :scratch))
                                                       :test #'string=))
                                   (regmap-opt :gpr-alias))
-                       (regmap :scratch))))
-    (unless (member (rec-host-key) (abi-hosts))
+                       (regmap :scratch)))
+         (host (rec-host-key)))
+    (unless (member host (abi-hosts))
       (error "*rec-regmap*: no host ~S (the hosts: the ISAs of the ABIs that declare :host, ~{~S~^ ~})"
-             (rec-host-key) (abi-hosts)))
-    (unless (or (rec-i386-p) (regmap-opt :membase))
-      (error "*rec-regmap*: a ~(~A~) map needs a membase" (rec-host-key)))
+             host (abi-hosts)))
+    (unless (or (not (host-layer host :membase)) (regmap-opt :membase))
+      (error "*rec-regmap*: a ~(~A~) map needs a membase" host))
     (unless (= (length (remove-duplicates (mapcar #'symbol-name gprs) :test #'string=)) (length gprs))
       (error "*rec-regmap*: a GPR has two roles"))
     (when (member (abi (host-abi) :sp) gprs :key #'symbol-name :test #'string=)
       (error "*rec-regmap*: the stack pointer has a role"))
     ;; A64: X0 is the calls' argument and result, X16 and X17 the emitter's (the ABI's veneer registers), X18
     ;; the platform's, X29 and X30 the frame's (emita64.lisp): no role
-    (when (rec-a64-p)
-      (dolist (r (list* "X0" (abi (host-abi) :fp) (abi (host-abi) :link) (abi-fixed-regs (host-abi))))
+    (when (host-layer host :own)
+      (dolist (r (append (host-layer-own host) (abi-fixed-regs (host-abi))))
         (when (member r gprs :key #'symbol-name :test #'string=)
-          (error "*rec-regmap*: ~A has a role, and an A64 block keeps it for itself (emita64.lisp)" r))))
-    (dolist (r (cond ((rec-i386-p) '("EAX" "ECX" "EDX")) ((rec-a64-p) nil) (t '("RAX" "RDI"))))
+          (error "*rec-regmap*: ~A has a role, and an ~A block keeps it for itself (~A)" r
+                 (host-layer host :name) (host-layer host :layer)))))
+    (dolist (r (host-call-regs host))
       (unless (member r (regmap :scratch) :key #'symbol-name :test #'string=)
         (error "*rec-regmap*: ~A must be scratch" r)))
-    (when (< (length (regmap :scratch)) (if (rec-i386-p) 3 6))
-      (error "*rec-regmap*: plans need at least ~D scratch registers" (if (rec-i386-p) 3 6))))))
+    (when (< (length (regmap :scratch)) (host-layer host :min-scratch))
+      (error "*rec-regmap*: plans need at least ~D scratch registers" (host-layer host :min-scratch))))))
 
 (defmacro rec-reg (role &optional (i 0))
   "the number of the I-th register of ROLE (a constant)"
@@ -290,6 +445,20 @@
          (install-regmap ',guest ',table)
          (setf *rec-guest-states* (cons (cons ',guest ',state) (remove ',guest *rec-guest-states* :key #'car))))
        ,@(when first '((define-regmap-tables))))))
+
+(defmacro define-derived-regmap (guest &key state (host :x86-64) stack-host pins keys)
+  "GUEST's register map derived (REGMAP-DERIVE) from HOST's registers and ABI and from the guest: the GPR width
+   of its state STATE (no GPR aliases past 64 bits, vector aliases at 128), STACK-HOST t when its glue keeps the
+   guest's stack pointer in a host register (REGMAP-STACK-HOST); PINS ((role (register ...) reason) ...) and KEYS
+   as REGMAP-DERIVE's. Installed as DEFINE-REGMAP installs a table"
+  (let ((bits (regmap-guest-gpr-bits state)))
+    `(define-regmap ,guest
+         ,(regmap-derive host :gpr-alias (not (and (integerp bits) (> bits 64)))
+                              :stack-host (and stack-host (regmap-stack-host host))
+                              :vec-alias (eql bits 128)
+                              :wide-vectors (host-wide-vectors-p host)
+                              :pins pins :keys keys)
+       :state ,state)))
 
 (defmacro define-regmap-tables ()
   (let ((scratch (regmap-numbers :scratch)))
