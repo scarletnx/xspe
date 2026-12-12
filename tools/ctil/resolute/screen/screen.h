@@ -110,6 +110,13 @@ static inline void CTIL_N(host_scr_put)(uint32_t i, uint32_t rgba)
 }
 /* the picture of WIDTH x HEIGHT pixels (rows packed) shown -> 0, or -1 */
 int32_t CTIL_N(host_scr_show)(uint32_t width, uint32_t height);
+/* the address of the memory of the picture begun when it takes N pixels in one span, rows packed (the window's own,
+   or the screen's), for a presenter that copies its pixels there in one pass; 0 when it does not (split between
+   windows, smaller, or none) */
+uint64_t CTIL_N(host_scr_pix)(uint32_t n);
+/* 1 when that memory takes B G R X bytes (CTIL_WIN_PIC_BGRX's window), 0 R G B X; before a picture is begun, the
+   order the window takes (0 offscreen) */
+uint32_t CTIL_N(host_scr_bgrx)(void);
 /* display buffer BUF (0..7) of guest memory, WIDTH x HEIGHT at EA, rows of PITCH bytes, its pixels a DRM FOURCC,
    shown in place: a dma-buf of the display memory's pages, no copy (screen.c) -> 1 shown, 0 not (the caller
    shows it as a picture: the build has no such way, the window refused it, or the window holds it still) */

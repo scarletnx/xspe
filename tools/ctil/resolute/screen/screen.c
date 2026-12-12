@@ -256,6 +256,25 @@ void CTIL_N(host_scr_begin)(uint32_t width, uint32_t height)
 	own_begin(n);
 }
 
+uint64_t CTIL_N(host_scr_pix)(uint32_t n)
+{
+	const struct ctil_screen *s = &CTIL_N(scr);
+#if CTIL_SCR_SPLIT
+	if (s->split)
+		return 0;
+#endif
+	if (!S.open || !s->pix || n == 0 || n > s->cap)
+		return 0;
+	return (uint64_t)(uintptr_t)s->pix;
+}
+
+uint32_t CTIL_N(host_scr_bgrx)(void)
+{
+	if (CTIL_N(scr).pix)
+		return CTIL_N(scr).bgrx;
+	return S.window ? CTIL_WIN_PIC_BGRX : 0;
+}
+
 void CTIL_N(scr_put_far)(uint32_t i, uint32_t rgba)
 {
 	/* a presenter that began no picture, or a pixel past its size: the screen's own memory, grown */

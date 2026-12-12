@@ -518,5 +518,62 @@
     (ring-check "theta divergent nested + partial wave apart" bad 0)))
 (present-close)
 
+;;; ---- Test 6: a B G R X window: the picture in its order, the frame hash fused into the show ------------
+;;; The zero-copy plan of gs-picture (src/core/bufplan.lisp, the facts in amraster.lisp): the picture shader writes
+;;; the byte order the window takes (XR24), the screen takes the out slice with no swap, each deferred frame hash is
+;;; made by the show's own read, and the picture array (*AM-PIC*) is not written. The hashes are the CPU's, bit for
+;;; bit, as with R G B X. The reference screen takes R G B X (HOST-SCR-BGRX 0), so the test gives the order a
+;;; B G R X window gives at open (PRESENT-RASTER-MEMORY) before the shader is built.
+
+(format t "--- Test 6: B G R X window, hash fused into the show ---~%")
+(dotimes (i 512) (setf (aref *am-pic* i) #x5A5A5A5A))
+(setq *amr-ring-slots* 2
+      *amr-max-submit-dispatches* 256
+      *amr-max-submit-work* 524288)
+(present-open 32 16 2)
+(ring-check "bgrx open" (present-raster-memory 64 64 32) 0)
+(ring-check "bgrx out slice order of the reference screen" *amr-out-bgrx* 0)
+(setq *amr-out-bgrx* 1 *sx-out-bgrx* 1)
+(ring-check "bgrx class at open (no hashes asked)" (aref core::*bufplan-classes* 0) 0)
+(build-pic-shader)
+(let* ((pipe (present-raster-module-pipeline))
+       (w 16) (h 8)
+       (want (make-array 6 :element-type 'u64 :initial-element 0))
+       (taken 0) (hash-bad 0) (last-seed 0))
+  (dotimes (k 6)
+    (let* ((seed (wrap 32 (+ #x0A0B0C (* k #x2468AC))))
+           (img (render-pic-frame pipe seed w h)))
+      (setf (aref want k) (cpu-pic-hash seed w h) last-seed seed)
+      (ring-check "bgrx hash-later" (present-raster-hash-later img w h) 0)
+      (present-frame-end *present* img)
+      (loop while (> (present-raster-hashes) 0) do
+        (unless (= (present-raster-hash-take) (aref want taken)) (incf hash-bad))
+        (incf taken))))
+  (present-raster-hashes-settle)
+  (loop while (> (present-raster-hashes) 0) do
+    (unless (= (present-raster-hash-take) (aref want taken)) (incf hash-bad))
+    (incf taken))
+  (ring-check "bgrx all 6 deferred taken" taken 6)
+  (ring-check "bgrx all 6 hashes exact" hash-bad 0)
+  (ring-check "bgrx class frame-hashes" (aref core::*bufplan-classes* 0) 2)
+  (ring-check "bgrx hashes fused into the show" *amr-fused* 6)
+  ;; the last picture's pixel (1, 0) in the out slice (B G R X), and as the screen takes it (R low)
+  (let* ((v (wrap 32 (+ last-seed 17)))
+         (r (ldb (byte 8 0) v)) (g (ldb (byte 8 8) v)) (b (ldb (byte 8 16) v))
+         (px (host-amdgpu-map-read32 (aref (amdgpu-bo-map *am*) *amr-bo-out*) (+ *amr-last-out-off* 4))))
+    (ring-check "bgrx slice pixel B G R X" (if (= px (logior b (ash g 8) (ash r 16) #xFF000000)) 1 0) 1)
+    (ring-check "bgrx pixel as the presenters' (R low)"
+                (if (= (amr-rgba px) (logior r (ash g 8) (ash b 16) #xFF000000)) 1 0) 1))
+  ;; a synchronous hash in the same order, then the settled show of that picture
+  (let* ((seed #x00C0FFEE)
+         (img (render-pic-frame pipe seed w h)))
+    (ring-check "bgrx sync hash exact" (if (= (present-raster-hash-rgb img w h) (cpu-pic-hash seed w h)) 1 0) 1)
+    (present-frame-end *present* img))
+  (ring-check "bgrx outputs shown" *amr-outputs* 7)
+  (let ((kept 0))
+    (dotimes (i 512) (when (= (aref *am-pic* i) #x5A5A5A5A) (incf kept)))
+    (ring-check "bgrx picture array not written" kept 512)))
+(present-close)
+
 (ring-check "total failures" *ring-fail* 0)
 (when (/= *ring-fail* 0) (error "am_raster_ring: ~D checks failed" *ring-fail*))

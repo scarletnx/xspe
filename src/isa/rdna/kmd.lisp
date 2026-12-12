@@ -404,6 +404,23 @@
   (let ((m (cdr (assoc map *amdgpu-ref-maps*))))
     (dotimes (i n) (mem-write 8 (wrap 32 (+ ea i)) (aref m (+ off i)))))
   nil)
+;; N pixels of the map at OFF (4 bytes each: R G B X with SRC-BGRX 0, B G R X with 1) stored at the host address DST
+;; (a window's picture memory: HOST-SCR-PIX) in the order DST-BGRX gives, R and B exchanged only where the two orders
+;; differ, in one pass; DST 0 stores nothing -> with HASH 1 the 64-bit FNV-1a of each pixel's R G B as the word
+;; R << 16 | G << 8 | B (the presenters' picture hash), else 0. The reference has no host memory: it stores nothing
+;; and hashes as the resolute does
+(defhost host-amdgpu-map-to-host ((map u32) (off u64) (dst u64) (n u32) (src-bgrx u32) (dst-bgrx u32) (hash u32)) u64
+  (declare (ignore dst dst-bgrx))
+  (let ((m (cdr (assoc map *amdgpu-ref-maps*))) (h #xCBF29CE484222325))
+    (if (= hash 0)
+        0
+        (dotimes (i n h)
+          (let* ((at (+ off (* 4 i)))
+                 (b0 (aref m at)) (b1 (aref m (+ at 1))) (b2 (aref m (+ at 2)))
+                 (rgb (if (= src-bgrx 0)
+                          (logior (ash b0 16) (ash b1 8) b2)
+                          (logior (ash b2 16) (ash b1 8) b0))))
+            (setq h (wrap 64 (* (logxor h rgb) #x100000001B3))))))))
 (defhost host-amdgpu-errno () s32 *amdgpu-ref-errno*)
 (defhost host-amdgpu-say-errno ((e s32)) nil
   (host-write-string (if (= e 2) "No such file or directory" "an error")) nil)

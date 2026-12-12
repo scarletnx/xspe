@@ -191,4 +191,6 @@
     #:call-stalls-p #:call-halts-p #:call-yields-p #:call-blocks-p #:call-blocking-slots
     #:call-exit-mask #:call-running-test #:call-reads-slots #:call-writes-slots
     #:call-reads-regs #:call-writes-regs #:call-reads-flags #:call-writes-flags
-    #:call-side-effects-summary))
+    #:call-side-effects-summary
+    ;; zero copy as a solver strategy: a backend's buffer facts, the plan's branch, the run's class (bufplan.lisp)
+    #:define-buffer-host #:define-buffer #:define-buffer-flow #:bufplan-case #:bufplan-set-class))
