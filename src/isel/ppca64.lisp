@@ -8,12 +8,20 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(ppu-a64-tilings ppu-a64-search print-ppu-a64))
+  (export '(ppu-a64-tilings ppu-a64-search ppu-a64-vec-search print-ppu-a64))
 
   (defvar *ppu-a64-tilings* nil "the plans, once searched in this process")
 
   (defun ppu-a64-search (&optional names (strategy :cover))
-    "PPU -> A64 variants via the generic DEFINSN front (GUEST-SEARCH)"
+    "PPU -> A64 integer/scalar variants via the generic DEFINSN front (GUEST-SEARCH);
+     leaves 128-bit VMX files out until src/rec/gena64.lisp emits NEON plans"
+    (guest-search 'isa.ppc::ppu (isel-host :a64)
+                  :names names :strategy strategy
+                  :slots *ppu-slots* :files '(fpr)
+                  :extra-readers *ppu-extra-readers* :fpr-compat t :seeds *ppu-seeds* :narrow-scalar t))
+
+  (defun ppu-a64-vec-search (&optional names (strategy :cover))
+    "PPU -> A64 full variants (integer + VMX 128-bit NEON) via the generic DEFINSN front"
     (guest-search 'isa.ppc::ppu (isel-host :a64)
                   :names names :strategy strategy
                   :slots *ppu-slots* :files *ppu-files*

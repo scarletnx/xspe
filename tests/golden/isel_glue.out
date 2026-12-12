@@ -28,26 +28,26 @@ x86-64: 12 of 19 goals covered, 12 proved
   emitx86 v128-load: movdqu.xmm.xmm/m128, the plan more than one form
   emitx86 v128-store: movdqu.xmm/m128.xmm, no plan
 A64: the glue on 64-bit words
-  load none: the table's memory is the guest's (32-bit addresses), the context's has no model
-  load32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
-  store none: the table's memory is the guest's (32-bit addresses), the context's has no model
-  store32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  load cost 2005 proved (:OP (:SMEM :LOAD 64) :I64 (:I64 :SPACE) (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
+  load32 cost 2005 proved (:OP (:SMEM :LOAD 32) :I64 (:I64 :SPACE) (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
+  store cost 2005 proved (:OP (:SMEM :STORE 64) :EFFECT (:I64 :I64 :SPACE) (:LEAF (:REG V)) (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
+  store32 cost 2005 proved (:OP (:SMEM :STORE 32) :EFFECT (:I64 :I64 :SPACE) (:LEAF (:REG V)) (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
   const cost 501 proved (:LEAF IMM)
   add-imm cost 1002 proved (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (WRAP 64 (SEXT 32 IMM))))
   move cost 0 proved (:LEAF (:REG A))
   eq cost 1002 proved (:OP (:CC :CMP 64 EQ NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
   ltu cost 1002 proved (:OP (:CC :CMP 64 LO NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
   lt cost 1002 proved (:OP (:CC :CMP 64 LT NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
-  v128-load none: the table's memory is the guest's (32-bit addresses), the context's has no model
-  v128-store none: the table's memory is the guest's (32-bit addresses), the context's has no model
-  gpr-to-v128 none: no cover on the host's tiles
+  v128-load cost 2005 proved (:OP (:SMEM :LOAD 128) :V128 (:I64 :SPACE) (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
+  v128-store none: no cover on the host's tiles
+  gpr-to-v128 cost 377 proved (:OP "fmov-float-gen-x2d/v128" :V128 (:I64) (:LEAF (:REG A)))
   jump none: control flow: a tile's result is a value or a store, not a jump
   patchable-jump none: control flow: a tile's result is a value or a store, not a jump
   compare-branch none: control flow: a tile's result is a value or a store, not a jump
   call none: control flow: a tile's result is a value or a store, not a jump
   return none: control flow: a tile's result is a value or a store, not a jump
   save-restore none: control flow: a tile's result is a value or a store, not a jump
-A64: 6 of 19 goals covered, 6 proved
+A64: 12 of 19 goals covered, 12 proved
 RV64: the glue on 64-bit words
   load none: no cover on the host's tiles
   load32 none: no cover on the host's tiles
