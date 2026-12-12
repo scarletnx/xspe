@@ -1,0 +1,162 @@
+;;;; low.lisp - Saturn evaluated and lowered to C: assembled SH-2 program uses SH7604 DIVU,
+;;;; SCU DMA into VDP1 VRAM, VDP2 back-screen + VDP1 polygon compositing and VBlank-in IRQs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.saturn)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun sat-intern-sh-forms (forms)
+    (mapcar (lambda (f)
+              (if (and (consp f) (symbolp (first f)))
+                  (cons (intern (symbol-name (first f)) :isa.sh) (rest f))
+                  f))
+            forms)))
+
+(defmacro def-sh2-words (name forms org)
+  (let ((ws (sh-assemble :sh2 (sat-intern-sh-forms forms) org)))
+    `(progn
+       (declaim (type (simple-array u16 (,(length ws))) ,name))
+       (defparameter ,name (make-array ,(length ws) :element-type 'u16 :initial-contents ',ws)))))
+
+;; Master SH-2 program at 06004000h:
+;;   - Stores SCU VER (4) at 06020000h
+;;   - Runs SH7604 DIVU (100 / 7 = 14 rem 2) -> stores 14 at 06020004h, 2 at 06020008h
+;;   - Triggers SCU DMA ch0 from 06010000h -> VDP1 VRAM 05C00000h (128 bytes)
+;;   - Configures VDP2 back-screen blue (#xFC00), TVMD=#x8000 (320x224) and VDP1 PTMR=1
+;;   - Unmasks SCU VBlank-in (IMS = 0000BFFEh), writes sentinel 600D600Dh at 06020010h, loops on SLEEP
+(def-sh2-words *sat-main*
+  ((mov.l.disppc.n 10 l-out)
+   ;; [0] SCU VER -> out+0
+   (mov.l.disppc.n 1 l-scuver)
+   (mov.l.atm.n 2 1)
+   (mov.l.m.dispn 10 2 0)
+   ;; [4],[8] SH7604 DIVU: 100 / 7
+   (mov.l.disppc.n 1 l-dvsr)
+   (mov.i.n 2 7)
+   (mov.l.m.atn 1 2)
+   (mov.l.disppc.n 1 l-dvdnt)
+   (mov.i.n 2 100)
+   (mov.l.m.atn 1 2)
+   (mov.l.disppc.n 1 l-dvdntl)
+   (mov.l.atm.n 2 1)
+   (mov.l.m.dispn 10 2 1)
+   (mov.l.disppc.n 1 l-dvdnth)
+   (mov.l.atm.n 2 1)
+   (mov.l.m.dispn 10 2 2)
+   ;; SCU DMA ch0: 06010000h -> 05C00000h, 128 bytes, add=0102h, en=0101h
+   (mov.l.disppc.n 1 l-dma0)
+   (mov.l.disppc.n 2 l-src)  (mov.l.m.dispn 1 2 0)
+   (mov.l.disppc.n 2 l-dst)  (mov.l.m.dispn 1 2 1)
+   (mov.l.disppc.n 2 l-dcnt) (mov.l.m.dispn 1 2 2)
+   (mov.l.disppc.n 2 l-dadd) (mov.l.m.dispn 1 2 3)
+   (mov.l.disppc.n 2 l-den)  (mov.l.m.dispn 1 2 4)
+   ;; VDP2 back-screen blue at VDP2 VRAM 0, TVMD = 8000h
+   (mov.l.disppc.n 1 l-v2vram)
+   (mov.w.disppc.n 2 w-blue)
+   (mov.w.m.atn 1 2)
+   (mov.l.disppc.n 1 l-tvmd)
+   (mov.w.disppc.n 2 w-disp)
+   (mov.w.m.atn 1 2)
+   ;; VDP1 trigger PTMR = 1
+   (mov.l.disppc.n 1 l-ptmr)
+   (mov.i.n 2 1)
+   (mov.w.m.atn 1 2)
+   ;; Unmask SCU VBlank-in (IMS = 0000BFFEh) and write sentinel 600D600Dh at out+16
+   (mov.l.disppc.n 1 l-ims)
+   (mov.l.disppc.n 2 l-imsv)
+   (mov.l.m.atn 1 2)
+   (mov.l.disppc.n 2 l-good)
+   (mov.l.m.dispn 10 2 4)
+   spin (sleep) (bra.d spin) (nop)
+   (.align4)
+   l-out    (.long #x06020000)
+   l-scuver (.long #x25FE00C8)
+   l-dvsr   (.long #xFFFFFF00)
+   l-dvdnt  (.long #xFFFFFF04)
+   l-dvdnth (.long #xFFFFFF10)
+   l-dvdntl (.long #xFFFFFF14)
+   l-dma0   (.long #x25FE0000)
+   l-src    (.long #x06010000)
+   l-dst    (.long #x05C00000)
+   l-dcnt   (.long 128)
+   l-dadd   (.long #x00000102)
+   l-den    (.long #x00000101)
+   l-v2vram (.long #x25E00000)
+   l-tvmd   (.long #x25F80000)
+   l-ptmr   (.long #x25D00004)
+   l-ims    (.long #x25FE00A0)
+   l-imsv   (.long #x0000BFFE)
+   l-good   (.long #x600D600D)
+   w-blue   (.word #xFC00)
+   w-disp   (.word #x8000))
+  #x06004000)
+
+;; SH-2 VBlank-in handler at 06005000h (vector 40h at VBR+100h = 06000100h):
+;; acknowledges SCU IST bit 0 and increments counter at 0602000Ch
+(def-sh2-words *sat-vbl-isr*
+  ((mov.l.m.pdn 15 0)
+   (mov.l.m.pdn 15 1)
+   (mov.l.disppc.n 0 l-ist)
+   (mov.l.disppc.n 1 l-ack)
+   (mov.l.m.atn 0 1)
+   (mov.l.disppc.n 0 l-cnt)
+   (mov.l.atm.n 1 0)
+   (add.i.n 1 1)
+   (mov.l.m.atn 0 1)
+   (mov.l.pim.n 1 15)
+   (mov.l.pim.n 0 15)
+   (rte)
+   (nop)
+   (.align4)
+   l-ist (.long #x25FE00A4)
+   l-ack (.long #xFFFFFFFE)
+   l-cnt (.long #x0602000C))
+  #x06005000)
+
+(define-entry main "main" ()
+  (saturn-reset)
+  ;; Load main code at 06004000h and VBlank-in ISR at 06005000h
+  (let ((n (length *sat-main*))
+        (m (length *sat-vbl-isr*)))
+    (declare (type u32 n m))
+    (dotimes (i n) (sat-write16 (+ #x06004000 (* i 2)) (aref *sat-main* i)))
+    (dotimes (i m) (sat-write16 (+ #x06005000 (* i 2)) (aref *sat-vbl-isr* i))))
+  ;; Install vector 40h (VBR+100h = 06000100h) -> 06005000h
+  (sat-write32 #x06000100 #x06005000)
+  ;; Stage 128-byte VDP1 command list at 06010000h (copied by SCU DMA):
+  ;; Cmd 0: System Clip (0,0)-(319,223)
+  ;; Cmd 1: Red Polygon (20,20)-(120,100) #x801F
+  ;; Cmd 2: Green Polygon (180,60)-(280,180) #x83E0
+  ;; Cmd 3: End of Command List (#x8000)
+  (dotimes (i 64) (sat-write16 (+ #x06010000 (* i 2)) 0))
+  (sat-write16 #x06010000 #x0009)
+  (sat-write16 #x06010014 319) (sat-write16 #x06010016 223)
+  (sat-write16 #x06010020 #x0004) (sat-write16 #x06010026 #x801F)
+  (sat-write16 #x0601002C 20)  (sat-write16 #x0601002E 20)
+  (sat-write16 #x06010030 120) (sat-write16 #x06010032 20)
+  (sat-write16 #x06010034 120) (sat-write16 #x06010036 100)
+  (sat-write16 #x06010038 20)  (sat-write16 #x0601003A 100)
+  (sat-write16 #x06010040 #x0004) (sat-write16 #x06010046 #x83E0)
+  (sat-write16 #x0601004C 180) (sat-write16 #x0601004E 60)
+  (sat-write16 #x06010050 280) (sat-write16 #x06010052 60)
+  (sat-write16 #x06010054 280) (sat-write16 #x06010056 180)
+  (sat-write16 #x06010058 180) (sat-write16 #x0601005A 180)
+  (sat-write16 #x06010060 #x8000)
+  (setq *sat-entry* #x06004000 *frame-limit* 3 *insn-limit* 0)
+  (saturn-boot)
+  (saturn-run)
+  (let ((sz (saturn-size))
+        (h (saturn-frame-hash)))
+    (declare (type u32 sz) (type u64 h))
+    (say 0 "saturn: stop " (udec *saturn-stop*) " frames " (udec *frames*)
+         " vdp1 " (udec *vdp1-cmds-run*) " dma " (udec *scu-dma-count*))
+    (say 0 "size " (udec (ldb (byte 16 0) sz)) "x" (udec (ldb (byte 16 16) sz))
+         " hash " (hex h 16))
+    (say 0 "scu " (hex (sat-peek32 #x06020000) 8)
+         " div " (udec (sat-peek32 #x06020004)) "/" (udec (sat-peek32 #x06020008))
+         " vbl " (udec (sat-peek32 #x0602000C))
+         " sentinel " (hex (sat-peek32 #x06020010) 8))
+    (say 0 "pixels " (hex (screen-pixel 5 5) 6) " " (hex (screen-pixel 50 50) 6) " "
+         (hex (screen-pixel 220 120) 6))
+    (say 0 "unmapped " (udec *sat-unmapped*)))
+  0)

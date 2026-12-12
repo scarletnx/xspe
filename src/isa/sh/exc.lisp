@@ -125,8 +125,8 @@
             ((1 2)
              (let ((vec (if (= nmi 1) 11 (sh-ivec cpu))))
                (setf (sh-nmi cpu) 0)
-               (set-reg-field sr imask (if (= nmi 1) 15 lvl))
-               (push-and-vector (sh-pc cpu) vec)))
+               (push-and-vector (sh-pc cpu) vec)
+               (set-reg-field sr imask (if (= nmi 1) 15 lvl))))
             (t
              (setf (sh-intevt cpu) (if (= nmi 1) #x1C0 (sh-ivec cpu)) (sh-nmi cpu) 0)
              (enter-34 (sh-pc cpu) #x600)))

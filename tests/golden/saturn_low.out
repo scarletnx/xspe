@@ -1,0 +1,6 @@
+saturn: stop 1 frames 3 vdp1 3 dma 1
+size 320x224 hash 6B4FBB2287809FE5
+scu 00000004 div 14/2 vbl 2 sentinel 600D600D
+pixels 0000FF FF0000 00FF00
+unmapped 0
+[exit 0]
