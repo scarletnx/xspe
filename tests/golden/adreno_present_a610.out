@@ -1,6 +1,7 @@
 init: 7 dwords, turnip's
 copy into UBWC: 91 dwords, turnip's
 copy into linear: 87 dwords, the destination 408C1704 00000030 00090000 00000005 00000010
+copy argb into UBWC: 91 dwords, 1 diff: [47] 00500030->00500830
 adreno: the frame's pitch 68 bytes is no multiple of 64, the source pitch this chip takes: no copy
 copy from a 68-byte pitch: 0
 [exit 0]

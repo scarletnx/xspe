@@ -44,4 +44,4 @@
     #:+acs-shared-mem-max+ #:+acs-fibers-per-sp+ #:+acs-wave-granularity+
     #:adreno-cs-shared-valid-p #:adreno-cs-shared-size-units
     #:adreno-buffer-descriptor #:adreno-compute-dispatch #:*acs-no-consts*
-    #:+apr-linear+ #:+apr-ubwc+ #:+apr-scanout-ubwc+ #:adreno-present-init #:adreno-present-copy))
+    #:+apr-linear+ #:+apr-ubwc+ #:+apr-scanout-ubwc+ #:adreno-present-init #:adreno-present-copy #:adreno-present-copy-argb))

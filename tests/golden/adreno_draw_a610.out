@@ -13,7 +13,8 @@ SP_PS_CNTL_0: ours 85400100, turnip's 85400180
 SP_PS_OUTPUT[0].REG: ours 4, turnip's 0
 SP_VS_CONST_CONFIG: ours 100, turnip's 102
 SP_UPDATE_CNTL: ours 7FE00, turnip's 7C000
-draw: 649 dwords; 222 of turnip's 236 registers the same, 14 differ
+draw: 677 dwords; 222 of turnip's 236 registers the same, 14 differ
+depth-only rt=3: 677 dwords, rb-mask 0, sp-mask 0, mrt-ctl 60
 depth and blending: 12 of 12 registers turnip's
 adreno: a depth buffer of test 2, write 1, 200 bytes a row and 64 rows at 0000000500062000 is refused: test 1 to 8, write 0 or 1, the base 64-byte aligned, rows a multiple of 256 bytes under 1 MiB holding the width, a multiple of 32 of them holding the height
 a pitch of 200: 0

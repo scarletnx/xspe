@@ -67,31 +67,51 @@
                   (progn (incf differ)
                          (format t "~A: ours ~A, turnip's ~X~%" name (if ours (format nil "~X" ours) "unwritten") v)))))
           (format t "draw: ~D dwords; ~D of turnip's ~D registers the same, ~D differ~%" end same (length lines)
-                  differ)))))
+                  differ)
+          (when (= (adreno-chip) 8)
+            (format t "a8xx gmem vpc: attr ~X, pos ~X, bv-pos ~X~%"
+                    (or (cdr (find (reg-offset "VPC_ATTR_BUF_GMEM_BASE") w :key #'car :from-end t)) 0)
+                    (or (cdr (find (reg-offset "VPC_POS_BUF_GMEM_BASE") w :key #'car :from-end t)) 0)
+                    (or (cdr (find (reg-offset "VPC_BV_POS_BUF_GMEM_BASE") w :key #'car :from-end t)) 0))))))
+  ;; depth-only (rt = 3): colour output masks zeroed
+  (let* ((hi (if (= (adreno-chip) 8) #x4000000000 #x500000000))
+         (end (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi #x35680) 16 (+ hi #x35d80) 16 2 0 0 4
+                           *adr-no-consts* 0 3 (+ hi #x62000) *adr-no-st*))
+         (w (stream-writes 0 end)))
+    (format t "depth-only rt=3: ~D dwords, rb-mask ~X, sp-mask ~X, mrt-ctl ~X~%"
+            end
+            (or (cdr (find (reg-offset "RB_PS_OUTPUT_MASK") w :key #'car :from-end t)) #xffffffff)
+            (or (cdr (find (reg-offset "SP_PS_OUTPUT_MASK") w :key #'car :from-end t)) #xffffffff)
+            (or (cdr (find (reg-offset "RB_MRT[0].CONTROL") w :key #'car :from-end t)) #xffffffff))))
 
-;; the depth buffer and the blending (ZB) against turnip's zblend draw on the M3 (tudraw ... direct zblend: a D32
-;; buffer at 0x5_0006_2000, 256 bytes a row, 64 rows, test LESS with writes, SRC_ALPHA / ONE_MINUS_SRC_ALPHA): each
-;; register the last value the stream writes, as the capture's; the a830's capture waits for the F8
-(if (/= (adreno-chip) 6)
-    (format t "depth and blending: no a830 capture yet~%")
-    (let* ((zb (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
-           (want '(("GRAS_SU_DEPTH_CNTL" . #x1) ("GRAS_SU_DEPTH_BUFFER_INFO" . #x4) ("RB_DEPTH_BUFFER_INFO" . #x4)
+;; the depth buffer and the blending (ZB): on the a610 against turnip's zblend capture, on the a830 verifying
+;; TILE6_3 on RB_DEPTH_BUFFER_INFO and COLOR_BLEND_EN/ALPHA_BLEND_EN on SP_MRT_BLEND_CNTL[0].REG (proven on F8 by drawzrun)
+(let* ((zb (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+       (hi (if (= (adreno-chip) 8) #x4000000000 #x500000000))
+       (want (if (= (adreno-chip) 6)
+                 '(("GRAS_SU_DEPTH_CNTL" . #x1) ("GRAS_SU_DEPTH_BUFFER_INFO" . #x4) ("RB_DEPTH_BUFFER_INFO" . #x4)
                    ("RB_DEPTH_CNTL" . #x47) ("RB_DEPTH_BUFFER_PITCH" . #x4) ("RB_DEPTH_BUFFER_ARRAY_PITCH" . #x100)
                    ("RB_DEPTH_BUFFER_BASE" . #x00062000) ("RB_DEPTH_BOUND_MAX" . #x3f800000) ("SP_BLEND_CNTL" . #x101)
-                   ("RB_BLEND_CNTL" . #xffff0101) ("RB_MRT[0].CONTROL" . #x7e3) ("RB_MRT[0].BLEND_CONTROL" . #x10706)))
-           (end 0) (last (make-hash-table)) (bad 0))
-      (setf (aref zb +adr-st-func+) 2 (aref zb +adr-st-write+) 1 (aref zb +adr-st-lo+) #x00062000
-            (aref zb +adr-st-hi+) 5 (aref zb +adr-st-pitch+) 256 (aref zb +adr-st-rows+) 64
-            (aref zb +adr-st-blend+) #x10706)
-      (setq end (adreno-draw *k* 0 0 #x50005d000 256 64 64 #x500056000 6 1 #x500035680 16 #x500035d80 16 2 0 0 4
-                             *adr-no-consts* 0 0 #x500062000 zb))
-      (dolist (w (stream-writes 0 end)) (setf (gethash (car w) last) (cdr w)))
-      (dolist (r want)
-        (let ((got (gethash (reg-offset (car r)) last)))
-          (unless (eql got (cdr r))
-            (format t "depth and blending: ~A ~:[unwritten~;~:*~8,'0X~], turnip's ~8,'0X~%" (car r) got (cdr r))
-            (incf bad))))
-      (format t "depth and blending: ~D of ~D registers turnip's~%" (- (length want) bad) (length want))
-      (setf (aref zb +adr-st-pitch+) 200)
-      (format t "a pitch of 200: ~D~%" (adreno-draw *k* 0 0 #x50005d000 256 64 64 #x500056000 6 1 #x500035680 16
-                                                    #x500035d80 16 2 0 0 4 *adr-no-consts* 0 0 #x500062000 zb))))
+                   ("RB_BLEND_CNTL" . #xffff0101) ("RB_MRT[0].CONTROL" . #x7e3) ("RB_MRT[0].BLEND_CONTROL" . #x10706))
+                 '(("GRAS_SU_DEPTH_CNTL" . #x1) ("GRAS_SU_DEPTH_BUFFER_INFO" . #x4) ("RB_DEPTH_BUFFER_INFO" . #x64)
+                   ("RB_DEPTH_CNTL" . #x47) ("RB_DEPTH_BUFFER_PITCH" . #x4) ("RB_DEPTH_BUFFER_ARRAY_PITCH" . #x100)
+                   ("RB_DEPTH_BUFFER_BASE" . #x00062000) ("RB_DEPTH_BOUND_MAX" . #x3f800000) ("SP_BLEND_CNTL" . #x101)
+                   ("SP_MRT_BLEND_CNTL[0].REG" . #x783) ("RB_BLEND_CNTL" . #xffff0101) ("RB_MRT[0].CONTROL" . #x7e3)
+                   ("RB_MRT[0].BLEND_CONTROL" . #x10706))))
+       (end 0) (last (make-hash-table)) (bad 0))
+  (setf (aref zb +adr-st-func+) 2 (aref zb +adr-st-write+) 1 (aref zb +adr-st-lo+) #x00062000
+        (aref zb +adr-st-hi+) (ash hi -32) (aref zb +adr-st-pitch+) 256 (aref zb +adr-st-rows+) 64
+        (aref zb +adr-st-blend+) #x10706)
+  (setq end (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi #x35680) 16 (+ hi #x35d80) 16 2 0 0 4
+                         *adr-no-consts* 0 0 (+ hi #x62000) zb))
+  (dolist (w (stream-writes 0 end)) (setf (gethash (car w) last) (cdr w)))
+  (dolist (r want)
+    (let ((got (gethash (reg-offset (car r)) last)))
+      (unless (eql got (cdr r))
+        (format t "depth and blending: ~A ~:[unwritten~;~:*~8,'0X~], want ~8,'0X~%" (car r) got (cdr r))
+        (incf bad))))
+  (format t "depth and blending: ~D of ~D registers ~A~%" (- (length want) bad) (length want)
+          (if (= (adreno-chip) 6) "turnip's" "expected"))
+  (setf (aref zb +adr-st-pitch+) 200)
+  (format t "a pitch of 200: ~D~%" (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi #x35680) 16
+                                                (+ hi #x35d80) 16 2 0 0 4 *adr-no-consts* 0 0 (+ hi #x62000) zb)))

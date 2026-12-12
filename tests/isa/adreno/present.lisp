@@ -57,7 +57,17 @@
   ;; a linear destination: the tile mode linear, no FLAGS, no flag plane's packet, the colour at its start
   (let ((end (adreno-present-copy *k* 0 scratch (+ base #x78000) 1024 256 64 (+ base #x90000) 1024 +apr-linear+ 0 0)))
     (format t "copy into linear: ~D dwords, the destination ~{~8,'0X~^ ~}~%" end
-            (words (getf r :dest) (+ (getf r :dest) 5)))))
+            (words (getf r :dest) (+ (getf r :dest) 5))))
+  ;; ARGB guest source into UBWC: identical length to copy into UBWC, differing only in TPL1_A2D_SRC_TEXTURE_INFO swap (ZYXW)
+  (let* ((ref-end (adreno-present-copy *k* 0 scratch (+ base #x78000) 1024 256 64 (+ base #x56000) 1024 +apr-ubwc+ 64 4096))
+         (ref-w (words 0 ref-end))
+         (argb-end (adreno-present-copy-argb *k* 0 scratch (+ base #x78000) 1024 256 64 (+ base #x56000) 1024 +apr-ubwc+ 64 4096))
+         (argb-w (words 0 argb-end))
+         (diffs (loop for i from 0 below (min ref-end argb-end)
+                      for a in ref-w for b in argb-w
+                      unless (= a b) collect (list i a b))))
+    (format t "copy argb into UBWC: ~D dwords, ~D diff~:[s~;~]:~{ [~D] ~8,'0X->~8,'0X~}~%"
+            argb-end (length diffs) (= (length diffs) 1) (apply #'append diffs))))
 ;; a frame's pitch the chip's source pitch cannot hold (an a6xx's counts 64 bytes): refused, said, on the a6xx
 (format t "copy from a 68-byte pitch: ~D~%"
         (adreno-present-copy *k* 0 (getf *ref* :scratch) #x500078000 68 17 5 #x500090000 128 +apr-linear+ 0 0))

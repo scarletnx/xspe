@@ -387,10 +387,14 @@
 (defmacro adreno-reg-value (reg &rest fields)
   "register REG's word with FIELDS (:name value ...) set and the rest 0; for an array member, REG is
    (\"ARRAY\" \"MEMBER\"); for a dword of a packet's payload, (:packet \"CP_DRAW_INDX_OFFSET\" \"0\")"
-  (let* ((spec (cond ((and (consp reg) (eq (first reg) :packet)) (adreno-reg-spec (third reg) (second reg)))
+  (let* ((spec (cond ((and (consp reg) (eq (first reg) :packet))
+                      (if (fourth reg)
+                          (adreno-member-spec (third reg) (fourth reg) (second reg))
+                          (adreno-reg-spec (third reg) (second reg))))
                      ((consp reg) (adreno-member-spec (first reg) (second reg)))
                      (t (adreno-reg-spec reg))))
-         (name (cond ((and (consp reg) (eq (first reg) :packet)) (format nil "~A.~A" (second reg) (third reg)))
+         (name (cond ((and (consp reg) (eq (first reg) :packet))
+                      (format nil "~A.~A" (second reg) (or (fourth reg) (third reg))))
                      ((consp reg) (format nil "~A.~A" (first reg) (second reg)))
                      (t reg)))
          (const 0) (terms nil))

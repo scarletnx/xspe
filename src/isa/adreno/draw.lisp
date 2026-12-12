@@ -121,9 +121,9 @@
     ((and (/= +apr-chip+ 6) (/= +apr-chip+ 8))
      (host-write-string "adreno: the draw has a state for the a6xx and the a8xx (their captures): this build's chip is A")
      (host-write-udec +apr-chip+) (host-write-string "XX") (host-newline) 0)
-    ((> rt 2)
+    ((> rt 3)
      (host-write-string "adreno: a draw's target kind ") (host-write-udec rt)
-     (host-write-string " is refused: 0 (RGBA8 unorm), 1 (RGBA32 uint) or 2 (RGBA8 unorm, bytes A R G B)") (host-newline) 0)
+     (host-write-string " is refused: 0 (RGBA8 unorm), 1 (RGBA32 uint), 2 (RGBA8 unorm, bytes A R G B) or 3 (depth only)") (host-newline) 0)
     ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0)
          (< pitch (* (if (= rt 1) 16 4) width)))
      (host-write-string "adreno: a draw's target of ") (host-write-udec width) (host-write-string "x")
@@ -164,13 +164,78 @@
        ;; the chip's state: turnip's draw's zeros (depth, stencil, LRZ, blending off, the other stages), then its
        ;; registers as turnip has them; the draw's own values after them
        (apr-chip-case
-        (8 (apr-put m (adreno-pkt7 (adreno-op "CP_THREAD_CONTROL") 1))
-           (apr-put m (adreno-reg-value (:packet "CP_THREAD_CONTROL" "0") :thread "CP_SET_THREAD_BR"
-                                        :concurrent_bin_disable 1))
+        (8 ;; turnip's a8xx static init (tu6_init_static_regs + emit_vpc_attr_buf, tudraw-a830-sysmem-noubwc):
+           ;; programmed under CP_SET_THREAD_BOTH before switching to BR so both BV and BR see the GMEM VPC
+           ;; attribute/position buffer layout and static modes (a fresh KGSL context promises none of these)
+           (apr-put m (adreno-pkt7 (adreno-op "CP_THREAD_CONTROL") 1))
+           (apr-put m (adreno-reg-value (:packet "CP_THREAD_CONTROL" "0") :thread "CP_SET_THREAD_BOTH"))
            ;; every stage's cached state dropped, as turnip's init does: the programs below are loaded anew
            (apr-reg m (adreno-reg "SP_UPDATE_CNTL")
                     (adreno-reg-value "SP_UPDATE_CNTL" :vs_state 1 :hs_state 1 :ds_state 1 :gs_state 1 :fs_state 1
                                       :cs_state 1))
+           (apr-put m (adreno-pkt7 (adreno-op "CP_WAIT_FOR_IDLE") 0))
+           (adr-zeros m
+              ("GRAS_BIN_FOVEAT_XY_FDM" 0 "OFFSET")
+              ("GRAS_BIN_FOVEAT_XY_FDM" 1 "OFFSET")
+              ("GRAS_BIN_FOVEAT_XY_FDM" 2 "OFFSET")
+              ("GRAS_BIN_FOVEAT_XY_FDM" 3 "OFFSET")
+              ("GRAS_BIN_FOVEAT_XY_FDM" 4 "OFFSET")
+              ("GRAS_BIN_FOVEAT_XY_FDM" 5 "OFFSET")
+              "RB_UNKNOWN_8818"
+              "RB_UNKNOWN_8819"
+              "RB_UNKNOWN_881A"
+              "RB_UNKNOWN_881B"
+              "RB_UNKNOWN_881C"
+              "RB_UNKNOWN_881D"
+              "RB_UNKNOWN_881E"
+              "RB_LRZ_CNTL2"
+              "SP_UNKNOWN_AB01"
+              "SP_HLSQ_MODE_CNTL"
+              "SP_UNKNOWN_AB23"
+              "TPL1_PS_ROTATION_CNTL"
+              "TPL1_PS_SWIZZLE_CNTL"
+              "SP_GFX_USIZE"
+              "SP_UNKNOWN_A9A8"
+              "VPC_REPLACE_MODE_CNTL"
+              "VPC_ROTATION_CNTL"
+              "GRAS_SC_SCREEN_SCISSOR_CNTL"
+              "VFD_RENDER_MODE"
+              "RB_ALPHA_TEST_CNTL"
+              "SP_ALPHA_TEST_CNTL"
+              "RB_A2D_DEST_BUFFER_ARRAY_PITCH")
+           (apr-reg m (adreno-reg "RB_RESOLVE_CNTL_5") #x00000001)
+           (apr-reg m (adreno-reg "PC_UNKNOWN_980B") #x00800280)
+           (apr-reg m (adreno-reg "SP_PERFCTR_SHADER_MASK") #x0000003f)
+           (apr-reg m (adreno-reg "VFD_MODE_CNTL") (adreno-reg-value "VFD_MODE_CNTL" :vertex 1 :instance 1))
+           (apr-reg m (adreno-reg "RB_MODE_CNTL") #x00000010)
+           (apr-reg m (adreno-reg "TPL1_MODE_CNTL")
+                    (adreno-reg-value "TPL1_MODE_CNTL" :isammode "ISAMMODE_GL" :texcoordroundmode "COORD_TRUNCATE"
+                                      :nearestmipsnap "CLAMP_ROUND_TRUNCATE" :destdatatypeoverride 1
+                                      :clamp_disable 1))
+           (apr-reg m (adreno-reg "PC_HS_BUFFER_SIZE") #x00040000)
+           (apr-reg m (adreno-reg "PC_TF_BUFFER_SIZE") #x00004040)
+           ;; GMEM sysmem VPC attribute/position buffers derived from the model's :gmem-size and :num-ccu
+           ;; (without these, VPC_POS_BUF and VPC_ATTR_BUF collide in GMEM on a830)
+           (when (> +apr-vpc-attr-size+ 0)
+             (apr-reg m (adreno-reg "VPC_ATTR_BUF_GMEM_SIZE") +apr-vpc-attr-size+)
+             (apr-reg m (adreno-reg "VPC_ATTR_BUF_GMEM_BASE") +apr-vpc-attr-base+)
+             (apr-reg m (adreno-reg "PC_ATTR_BUF_GMEM_SIZE") +apr-vpc-attr-size+)
+             (apr-reg m (adreno-reg "VPC_POS_BUF_GMEM_SIZE") +apr-vpc-pos-size+)
+             (apr-reg m (adreno-reg "VPC_POS_BUF_GMEM_BASE") +apr-vpc-pos-base+)
+             (apr-reg m (adreno-reg "PC_POS_BUF_GMEM_SIZE") +apr-vpc-pos-size+)
+             (apr-reg m (adreno-reg "VPC_BV_POS_BUF_GMEM_BASE") +apr-vpc-bv-pos-base+)
+             (apr-reg m (adreno-reg "VPC_BV_POS_BUF_GMEM_SIZE") +apr-vpc-bv-pos-size+)
+             (apr-reg m (adreno-reg "PC_BV_POS_BUF_GMEM_SIZE") +apr-vpc-bv-pos-size+))
+           (apr-put m (adreno-pkt7 (adreno-op "CP_SET_DRAW_STATE") 3))
+           (apr-put m (adreno-reg-value (:packet "CP_SET_DRAW_STATE" "" "0") :disable_all_groups 1))
+           (apr-put m 0)
+           (apr-put m 0)
+           (apr-put m (adreno-pkt7 (adreno-op "CP_BV_BR_COUNT_OPS") 2))
+           (apr-put m (adreno-reg-value (:packet "CP_BV_BR_COUNT_OPS" "0") :op "PIPE_SET_BR_OFFSET"))
+           (apr-put m 1)
+           (apr-put m (adreno-pkt7 (adreno-op "CP_THREAD_CONTROL") 1))
+           (apr-put m (adreno-reg-value (:packet "CP_THREAD_CONTROL" "0") :thread "CP_SET_THREAD_BR"
+                                        :concurrent_bin_disable 1))
            (adr-zeros m
               "GRAS_SU_DEPTH_CNTL"
               "GRAS_SU_STENCIL_CNTL"
@@ -295,7 +360,21 @@
               "VPC_STEREO_RENDERING_VIEWMASK"
               "VPC_SO_MAPPING_WPTR"
               ("VPC_VARYING_INTERP_MODE" 0 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 1 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 2 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 3 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 4 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 5 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 6 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 7 "MODE")
               ("VPC_VARYING_REPLACE_MODE" 0 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 1 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 2 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 3 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 4 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 5 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 6 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 7 "MODE")
               "VPC_SO_CNTL"
               "VPC_RAST_STREAM_CNTL"
               "VPC_PC_CNTL"
@@ -364,9 +443,9 @@
            (apr-reg m (adreno-reg "RB_DEST_MSAA_CNTL") (adreno-reg-value "RB_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
            (apr-reg m (adreno-reg "RB_INTERP_CNTL") (adreno-reg-value "RB_INTERP_CNTL" :ij_persp_pixel 1 :interp_en 1))
            (apr-reg m (adreno-reg "RB_PS_MRT_CNTL") (adreno-reg-value "RB_PS_MRT_CNTL" :mrt 1))
-           (apr-reg m (adreno-reg "RB_PS_OUTPUT_MASK") (adreno-reg-value "RB_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "RB_PS_OUTPUT_MASK") (adreno-reg-value "RB_PS_OUTPUT_MASK" :rt0 (if (= rt 3) 0 #xf)))
            (apr-reg m (adreno-reg "RB_BUFFER_CNTL") (adreno-reg-value "RB_BUFFER_CNTL" :z_sysmem 1 :s_sysmem 1 :rt0_sysmem 1 :rt1_sysmem 1 :rt2_sysmem 1 :rt3_sysmem 1 :rt4_sysmem 1 :rt5_sysmem 1 :rt6_sysmem 1 :rt7_sysmem 1))
-           (apr-reg m (adreno-reg "RB_PS_CNTL") (adreno-reg-value "RB_PS_CNTL" :pixlodenable 1))
+           (apr-reg m (adreno-reg "RB_PS_CNTL") (adreno-reg-value "RB_PS_CNTL" :pixlodenable 1 :lodpixmask fs-quad))
            (apr-reg m (adreno-reg "RB_BLEND_CNTL") (adreno-reg-value "RB_BLEND_CNTL" :independent_blend 1 :sample_mask #xffff))
            (apr-reg m (adreno-reg "RB_LB_PARAM_LIMIT") (adreno-reg-value "RB_LB_PARAM_LIMIT" :primallocthreshold 7))
            (apr-reg m (adreno-reg "RB_VIEWPORT_ZCLAMP_MAX" 0 "REG") #x3f800000)  ; 1.000000
@@ -386,10 +465,10 @@
            (apr-reg m (adreno-reg "VFD_CNTL_5") (adreno-reg-value "VFD_CNTL_5" :regid_gsheader #xfc :regid_gsviewid #xfc))
            (apr-reg m (adreno-reg "VFD_STEREO_RENDERING_CNTL") (adreno-reg-value "VFD_STEREO_RENDERING_CNTL" :disablemultipos 1 :views 1))
            (apr-reg m (adreno-reg "SP_BLEND_CNTL") (adreno-reg-value "SP_BLEND_CNTL" :independent_blend_en 1))
-           (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 (if (= rt 3) 0 #xf)))
            (apr-reg m (adreno-reg "SP_PS_OUTPUT_CNTL") (adreno-reg-value "SP_PS_OUTPUT_CNTL" :depth_regid #xfc :sampmask_regid #xfc :stencilref_regid #xfc))
            (apr-reg m (adreno-reg "SP_PS_MRT_CNTL") (adreno-reg-value "SP_PS_MRT_CNTL" :mrt 1))
-           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adr-rt-format rt ("SP_PS_MRT" "REG") :color_uint rt))
+           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adr-rt-format rt ("SP_PS_MRT" "REG") :color_uint (if (= rt 1) 1 0)))
            (apr-reg m (adreno-reg "SP_PS_CNTL_1") (adreno-reg-value "SP_PS_CNTL_1" :sysval_regs_count 2 :defer_wave_alloc_dis 1 :evict_buf_mode #x1))
            (apr-reg m (adreno-reg "SP_PS_WAVE_CNTL") (adreno-reg-value "SP_PS_WAVE_CNTL" :varyings 1))
            (apr-reg m (adreno-reg "SP_LB_PARAM_LIMIT") (adreno-reg-value "SP_LB_PARAM_LIMIT" :primallocthreshold 7))
@@ -397,7 +476,8 @@
            (apr-reg m (adreno-reg "SP_REG_PROG_ID_1") (adreno-reg-value "SP_REG_PROG_ID_1" :ij_persp_pixel #x0 :ij_linear_pixel #xfc :ij_persp_centroid #xfc :ij_linear_centroid #xfc))
            (apr-reg m (adreno-reg "SP_REG_PROG_ID_2") (adreno-reg-value "SP_REG_PROG_ID_2" :ij_persp_sample #xfc :ij_linear_sample #xfc :xycoordregid #xfc :zwcoordregid #xfc))
            (apr-reg m (adreno-reg "SP_REG_PROG_ID_3") (adreno-reg-value "SP_REG_PROG_ID_3" :linelengthregid #xfc :foveationqualityregid #xfc))
-           (apr-reg m (adreno-reg "SP_MRT_BLEND_CNTL" 0 "REG") (adreno-reg-value ("SP_MRT_BLEND_CNTL" "REG") :component_write_mask #xf))
+           (apr-reg m (adreno-reg "SP_MRT_BLEND_CNTL" 0 "REG")
+                    (adreno-reg-value ("SP_MRT_BLEND_CNTL" "REG") :component_write_mask (if (= rt 3) 0 #xf)))
            (apr-reg m (adreno-reg "SP_MODE_CNTL") (adreno-reg-value "SP_MODE_CNTL" :constant_demotion_enable 1 :isammode "ISAMMODE_GL"))
            (apr-reg m (adreno-reg "TPL1_DEST_MSAA_CNTL") (adreno-reg-value "TPL1_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
            ;; no texture prefetch
@@ -545,7 +625,21 @@
               ("RB_COLOR_FLAG_BUFFER" 0 "PITCH")
               "VPC_RAST_STREAM_CNTL"
               ("VPC_VARYING_INTERP_MODE" 0 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 1 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 2 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 3 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 4 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 5 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 6 "MODE")
+              ("VPC_VARYING_INTERP_MODE" 7 "MODE")
               ("VPC_VARYING_REPLACE_MODE" 0 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 1 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 2 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 3 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 4 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 5 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 6 "MODE")
+              ("VPC_VARYING_REPLACE_MODE" 7 "MODE")
               "VPC_SO_MAPPING_WPTR"
               "VPC_SO_CNTL"
               "PC_DS_PARAM"
@@ -605,7 +699,7 @@
            (apr-reg m (adreno-reg "RB_DEST_MSAA_CNTL") (adreno-reg-value "RB_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
            (apr-reg m (adreno-reg "RB_INTERP_CNTL") (adreno-reg-value "RB_INTERP_CNTL" :ij_persp_pixel 1 :interp_en 1))
            (apr-reg m (adreno-reg "RB_PS_MRT_CNTL") (adreno-reg-value "RB_PS_MRT_CNTL" :mrt 1))
-           (apr-reg m (adreno-reg "RB_PS_OUTPUT_MASK") (adreno-reg-value "RB_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "RB_PS_OUTPUT_MASK") (adreno-reg-value "RB_PS_OUTPUT_MASK" :rt0 (if (= rt 3) 0 #xf)))
            (apr-reg m (adreno-reg "RB_BLEND_CNTL") (adreno-reg-value "RB_BLEND_CNTL" :independent_blend 1 :sample_mask #xffff))
            (apr-reg m (adreno-reg "RB_VIEWPORT_ZCLAMP_MAX") #x3f800000)  ; 1.000000
            (apr-reg m (adreno-reg "VPC_VS_CLIP_CULL_CNTL") (adreno-reg-value "VPC_VS_CLIP_CULL_CNTL" :clip_dist_03_loc 255 :clip_dist_47_loc 255))
@@ -624,10 +718,10 @@
            (apr-reg m (adreno-reg "VFD_CNTL_5") (adreno-reg-value "VFD_CNTL_5" :regid_gsheader #xfc :regid_gsviewid #xfc))
            (apr-reg m (adreno-reg "VFD_STEREO_RENDERING_CNTL") (adreno-reg-value "VFD_STEREO_RENDERING_CNTL" :disablemultipos 1 :views 1))
            (apr-reg m (adreno-reg "SP_BLEND_CNTL") (adreno-reg-value "SP_BLEND_CNTL" :independent_blend_en 1))
-           (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 #xf))
+           (apr-reg m (adreno-reg "SP_PS_OUTPUT_MASK") (adreno-reg-value "SP_PS_OUTPUT_MASK" :rt0 (if (= rt 3) 0 #xf)))
            (apr-reg m (adreno-reg "SP_PS_OUTPUT_CNTL") (adreno-reg-value "SP_PS_OUTPUT_CNTL" :depth_regid #xfc :sampmask_regid #xfc :stencilref_regid #xfc))
            (apr-reg m (adreno-reg "SP_PS_MRT_CNTL") (adreno-reg-value "SP_PS_MRT_CNTL" :mrt 1))
-           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adr-rt-format rt ("SP_PS_MRT" "REG") :color_uint rt))
+           (apr-reg m (adreno-reg "SP_PS_MRT" 0 "REG") (adr-rt-format rt ("SP_PS_MRT" "REG") :color_uint (if (= rt 1) 1 0)))
            (apr-reg m (adreno-reg "SP_MODE_CNTL") (adreno-reg-value "SP_MODE_CNTL" :constant_demotion_enable 1 :isammode "ISAMMODE_GL"))
            (apr-reg m (adreno-reg "TPL1_DEST_MSAA_CNTL") (adreno-reg-value "TPL1_DEST_MSAA_CNTL" :samples "MSAA_ONE" :msaa_disable 1))
            (apr-reg m (adreno-reg "SP_PS_WAVE_CNTL") (adreno-reg-value "SP_PS_WAVE_CNTL" :threadsize "THREAD64" :varyings 1))
@@ -667,9 +761,9 @@
            (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "YSCALE") (aref st +adr-st-yscale+))
            (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "ZOFFSET") (aref st +adr-st-zoff+))
            (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "ZSCALE") (aref st +adr-st-zscale+))))
-       ;; the colour target, linear; PITCH counts 64 bytes, ARRAY_PITCH a layer's bytes in 64s
+       ;; the colour target, linear; PITCH counts 64 bytes, ARRAY_PITCH a layer's bytes in 64s (RT 3: depth-only, no colour writes)
        (apr-reg m (adreno-reg "RB_MRT" 0 "CONTROL")
-                (adreno-reg-value ("RB_MRT" "CONTROL") :rop_code "ROP_COPY" :component_enable #xf))
+                (adreno-reg-value ("RB_MRT" "CONTROL") :rop_code "ROP_COPY" :component_enable (if (= rt 3) 0 #xf)))
        (apr-reg m (adreno-reg "RB_MRT" 0 "BUF_INFO")
                 (if (= rt 2)
                     (adr-rt-format rt ("RB_MRT" "BUF_INFO") :color_tile_mode "TILE6_LINEAR" :color_swap "ZYXW")
@@ -685,7 +779,11 @@
            (apr-reg m (adreno-reg "GRAS_SU_DEPTH_CNTL") (adreno-reg-value "GRAS_SU_DEPTH_CNTL" :z_test_enable 1))
            (apr-reg m (adreno-reg "GRAS_SU_DEPTH_BUFFER_INFO")
                     (adreno-reg-value "GRAS_SU_DEPTH_BUFFER_INFO" :depth_format "DEPTH6_32"))
-           (apr-reg m (adreno-reg "RB_DEPTH_BUFFER_INFO") (adreno-reg-value "RB_DEPTH_BUFFER_INFO" :depth_format "DEPTH6_32"))
+           (apr-chip-case
+            (6 (apr-reg m (adreno-reg "RB_DEPTH_BUFFER_INFO")
+                        (adreno-reg-value "RB_DEPTH_BUFFER_INFO" :depth_format "DEPTH6_32")))
+            (8 (apr-reg m (adreno-reg "RB_DEPTH_BUFFER_INFO")
+                        (adreno-reg-value "RB_DEPTH_BUFFER_INFO" :depth_format "DEPTH6_32" :tilemode "TILE6_3"))))
            (apr-reg m (adreno-reg "RB_DEPTH_CNTL")
                     (adreno-reg-value "RB_DEPTH_CNTL" :z_test_enable 1 :z_write_enable (aref st +adr-st-write+)
                                       :zfunc (- (aref st +adr-st-func+) 1) :z_read_enable 1))
@@ -695,6 +793,10 @@
            (apr-reg m (adreno-reg "RB_DEPTH_BOUND_MAX") #x3f800000)))
        (unless (= (aref st +adr-st-blend+) 0)
          (apr-reg m (adreno-reg "SP_BLEND_CNTL") (adreno-reg-value "SP_BLEND_CNTL" :enable_blend 1 :independent_blend_en 1))
+         (apr-chip-case
+          (8 (apr-reg m (adreno-reg "SP_MRT_BLEND_CNTL" 0 "REG")
+                      (adreno-reg-value ("SP_MRT_BLEND_CNTL" "REG") :color_blend_en 1 :alpha_blend_en 1
+                                        :component_write_mask #xf))))
          (apr-reg m (adreno-reg "RB_BLEND_CNTL")
                   (adreno-reg-value "RB_BLEND_CNTL" :blend_reads_dest 1 :independent_blend 1 :sample_mask #xffff))
          (apr-reg m (adreno-reg "RB_MRT" 0 "CONTROL")

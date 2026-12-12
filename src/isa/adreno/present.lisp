@@ -25,10 +25,32 @@
 (defconstant +apr-linear+ 1)
 (defconstant +apr-ubwc+ 2)
 
-;; the build's chip, and the CCU's layout in sysmem mode, the model's (0: none known): turnip's config_sysmem
+;; the build's chip, and the CCU/VPC GMEM layout in sysmem mode, derived from the model's :gmem-size and :num-ccu
+;; (Mesa's fd6_calc_gmem_cache_offsets, src/freedreno/common/fd6_gmem_cache.h) on a8xx, or the model's explicit
+;; offsets on a6xx (0: none known): turnip's config_sysmem
 (defconstant +apr-chip+ (adreno-chip))
-(defconstant +apr-ccu-color+ (getf (find-model (adreno-model)) :ccu-sysmem-color-offset 0))
-(defconstant +apr-ccu-depth+ (getf (find-model (adreno-model)) :ccu-sysmem-depth-offset 0))
+(defconstant +apr-num-ccu+ (getf (find-model (adreno-model)) :num-ccu 1))
+(defconstant +apr-vpc-bv-pos-size+ (getf (find-model (adreno-model)) :sysmem-vpc-bv-pos-buf-size 0))
+(defconstant +apr-vpc-attr-size+ (getf (find-model (adreno-model)) :sysmem-vpc-attr-buf-size 0))
+(defconstant +apr-vpc-pos-size+ (getf (find-model (adreno-model)) :sysmem-vpc-pos-buf-size 0))
+(defconstant +apr-ccu-color-per-ccu+ (getf (find-model (adreno-model)) :sysmem-ccu-color-per-ccu 0))
+(defconstant +apr-ccu-depth-per-ccu+ (getf (find-model (adreno-model)) :sysmem-ccu-depth-per-ccu 0))
+(defconstant +apr-vpc-bv-pos-base+
+  (if (and (= +apr-chip+ 8) (> +adreno-gmem-size+ 0) (> +apr-vpc-bv-pos-size+ 0))
+      (- +adreno-gmem-size+ (* +apr-num-ccu+ +apr-vpc-bv-pos-size+))
+      0))
+(defconstant +apr-vpc-attr-base+
+  (if (> +apr-vpc-bv-pos-base+ 0) (- +apr-vpc-bv-pos-base+ (* +apr-num-ccu+ +apr-vpc-attr-size+)) 0))
+(defconstant +apr-vpc-pos-base+
+  (if (> +apr-vpc-attr-base+ 0) (- +apr-vpc-attr-base+ (* +apr-num-ccu+ +apr-vpc-pos-size+)) 0))
+(defconstant +apr-ccu-color+
+  (if (and (> +apr-vpc-pos-base+ 0) (> +apr-ccu-color-per-ccu+ 0))
+      (- +apr-vpc-pos-base+ (* +apr-num-ccu+ +apr-ccu-color-per-ccu+))
+      (getf (find-model (adreno-model)) :ccu-sysmem-color-offset 0)))
+(defconstant +apr-ccu-depth+
+  (if (and (> +apr-ccu-color+ 0) (> +apr-ccu-depth-per-ccu+ 0))
+      (- +apr-ccu-color+ (* +apr-num-ccu+ +apr-ccu-depth-per-ccu+))
+      (getf (find-model (adreno-model)) :ccu-sysmem-depth-offset 0)))
 ;; the layout the build's GPU asks of the window's scanout buffers: UBWC where the model says its gralloc gives it
 (defconstant +apr-scanout-ubwc+ (if (getf (find-model (adreno-model)) :scanout-ubwc) 1 0))
 (defconstant +apr-ccu-fast-clear-off+ (if (getf (find-model (adreno-model)) :ccu-gmem-fast-clear-disable) 1 0))
@@ -137,11 +159,10 @@
                                        :depth_cache_size "CCU_CACHE_SIZE_FULL"))))
         *apr-at*)))
 
-(defun adreno-present-copy (k at scratch src src-pitch w h dst dst-pitch layout flag-pitch flag-size)
-  "a W x H RGBA8 copy from SRC (linear, SRC-PITCH bytes a row) into DST laid out LAYOUT, the commands from the
-   command buffer's dword AT -> the dword after them, or 0 and why (a SRC-PITCH the chip's source pitch cannot
-   hold: an a6xx's counts 64 bytes)"
-  (declare (type kmd k) (type (unsigned-byte 32) at src-pitch w h dst-pitch layout flag-pitch flag-size)
+(defun apr-copy-impl (k at scratch src src-pitch w h dst dst-pitch layout flag-pitch flag-size src-argb)
+  "a W x H RGBA8 copy from SRC (linear, SRC-PITCH bytes a row; SRC-ARGB 0 RGBA/WZYX, 1 ARGB/ZYXW) into DST laid out
+   LAYOUT, the commands from the command buffer's dword AT -> the dword after them, or 0 and why"
+  (declare (type kmd k) (type (unsigned-byte 32) at src-pitch w h dst-pitch layout flag-pitch flag-size src-argb)
            (type (unsigned-byte 64) scratch src dst))
   (unless (= (logand src-pitch (- (ash 1 (apr-shr "TPL1_A2D_SRC_TEXTURE_PITCH" "PITCH")) 1)) 0)
     (host-write-string "adreno: the frame's pitch ")
@@ -150,7 +171,7 @@
     (host-write-udec (ash 1 (apr-shr "TPL1_A2D_SRC_TEXTURE_PITCH" "PITCH")))
     (host-write-string ", the source pitch this chip takes: no copy")
     (host-newline)
-    (return-from adreno-present-copy 0))
+    (return-from apr-copy-impl 0))
   (let ((m (aref (kmd-map k) 0)) (ubwc (if (= layout +apr-ubwc+) 1 0)))
     (declare (type (unsigned-byte 32) m ubwc))
     (setq *apr-at* at)
@@ -185,12 +206,16 @@
                                    :pitch (ash flag-pitch (- (apr-shr "RB_A2D_DEST_FLAG_BUFFER_PITCH" "PITCH")))
                                    :array_pitch (ash (ash flag-size -2)
                                                      (- (apr-shr "RB_A2D_DEST_FLAG_BUFFER_PITCH" "ARRAY_PITCH"))))))
-    ;; the source: a linear buffer
+    ;; the source: a linear buffer (WZYX for RGBA8/XB24, ZYXW for guest A8R8G8B8 bytes A R G B)
     (apr-chip-case
      (8 (apr-reg m (adreno-reg "TPL1_A2D_BLT_CNTL")
                  (adreno-reg-value "TPL1_A2D_BLT_CNTL" :type "A6XX_TEX_IMG_BUFFER"))))
     (apr-put m (adreno-pkt4 (adreno-reg "TPL1_A2D_SRC_TEXTURE_INFO") 5))
-    (apr-put m (adreno-reg-value "TPL1_A2D_SRC_TEXTURE_INFO" :color_format "FMT6_8_8_8_8_UNORM" :unk20 1 :unk22 1))
+    (apr-put m (if (= src-argb 1)
+                   (adreno-reg-value "TPL1_A2D_SRC_TEXTURE_INFO" :color_format "FMT6_8_8_8_8_UNORM"
+                                     :color_swap "ZYXW" :unk20 1 :unk22 1)
+                   (adreno-reg-value "TPL1_A2D_SRC_TEXTURE_INFO" :color_format "FMT6_8_8_8_8_UNORM"
+                                     :unk20 1 :unk22 1)))
     (apr-put m (adreno-reg-value "TPL1_A2D_SRC_TEXTURE_SIZE" :width w :height h))
     (apr-put m (ldb (byte 32 0) src))
     (apr-put m (ldb (byte 32 32) src))
@@ -210,3 +235,18 @@
     ;; the copy's writes out of the CCU before the display reads them
     (apr-caches m scratch)
     *apr-at*))
+
+(defun adreno-present-copy (k at scratch src src-pitch w h dst dst-pitch layout flag-pitch flag-size)
+  "a W x H RGBA8 copy from SRC (linear, SRC-PITCH bytes a row) into DST laid out LAYOUT, the commands from the
+   command buffer's dword AT -> the dword after them, or 0 and why (a SRC-PITCH the chip's source pitch cannot
+   hold: an a6xx's counts 64 bytes)"
+  (declare (type kmd k) (type (unsigned-byte 32) at src-pitch w h dst-pitch layout flag-pitch flag-size)
+           (type (unsigned-byte 64) scratch src dst))
+  (apr-copy-impl k at scratch src src-pitch w h dst dst-pitch layout flag-pitch flag-size 0))
+
+(defun adreno-present-copy-argb (k at scratch src src-pitch w h dst dst-pitch layout flag-pitch flag-size)
+  "a W x H copy from SRC (linear guest A8R8G8B8, bytes A R G B, swap ZYXW) into DST (RGBA8/XB24, swap WZYX),
+   laid out LAYOUT -> the dword after the commands, or 0 and why"
+  (declare (type kmd k) (type (unsigned-byte 32) at src-pitch w h dst-pitch layout flag-pitch flag-size)
+           (type (unsigned-byte 64) scratch src dst))
+  (apr-copy-impl k at scratch src src-pitch w h dst dst-pitch layout flag-pitch flag-size 1))

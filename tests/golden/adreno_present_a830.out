@@ -1,5 +1,6 @@
 init: 16 dwords, turnip's
 copy into UBWC: 75 dwords, turnip's
 copy into linear: 71 dwords, the destination 408C1704 00000030 00090000 00000040 00000010
+copy argb into UBWC: 75 dwords, 1 diff: [41] 00500030->00500830
 copy from a 68-byte pitch: 71
 [exit 0]
