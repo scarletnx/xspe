@@ -197,4 +197,14 @@
     #:define-buffer-host #:define-buffer #:define-buffer-flow #:define-buffer-copy
     #:bufplan-case #:bufplan-copy-case #:bufplan-read-case #:bufplan-memory-case #:bufplan-set-class
     #:bufplan-count #:bufplan-sample #:bufplan-counter-report #:bufplan-counters-reset
-    #:bufplan-unread-buffers #:bufplan-table #:bufplan-copy-table #:bufplan-reads-table))
+    #:bufplan-unread-buffers #:bufplan-table #:bufplan-copy-table #:bufplan-reads-table
+    ;; declarative, cost-driven render-pass and barrier DAG planner (passplan.lisp)
+    #:define-pass-host #:*passplan-hosts* #:passplan-host #:passplan-hosts
+    #:pass-access #:make-pass-access #:pass-access-p
+    #:pa-res #:pa-mode #:pa-domain #:pa-full-overwrite #:pa-offset #:pa-size
+    #:pass-op #:make-pass-op #:pass-op-p
+    #:po-id #:po-kind #:po-accesses #:po-target-group #:po-programmable-blend #:po-label
+    #:pass-edge #:make-pass-edge #:pass-edge-p
+    #:pe-from #:pe-to #:pe-kind #:pe-res #:pe-prod-domain #:pe-cons-domain
+    #:gfx->pass-op #:gfx-state->pass-op
+    #:passplan-dag #:passplan-barrier-cover #:passplan-solve #:passplan-verify #:passplan-report))

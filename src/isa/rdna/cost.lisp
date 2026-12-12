@@ -37,3 +37,30 @@
   "Define the RDNA cost model NAME (header) and make it *RDNA-COST*"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-rdna-cost ',name ,unit ,doc ',props ',rows)))
+
+;;; ---- render-pass and barrier planner host model (src/core/passplan.lisp) ---------------------------
+;;;
+;;; Immediate-mode renderer (IMR): low render-pass begin/end and L2-backed attachment load/store costs,
+;;; asynchronous compute (ACE) and copy (SDMA) rings overlapping with graphics, ordered pixel interlock
+;;; (fragment shader interlock / PS ordered section), and surgical PM4 ACQUIRE_MEM / EVENT_WRITE /
+;;; RELEASE_MEM cache sync primitives (pm4.lisp) versus full WAIT_FOR_IDLE.
+
+(define-pass-host :rdna
+  :architecture :imr
+  :engines ((:graphics :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :base-cost 4 :op-cost ((:copy . 12) (:fill . 8)) :switch-cost 18 :async-with (:compute :copy))
+            (:compute  :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :base-cost 4 :op-cost ((:copy . 7) (:fill . 5)) :switch-cost 12 :async-with (:graphics :copy))
+            (:copy     :ops (:copy :fill :write-back)
+                       :base-cost 2 :switch-cost 8 :async-with (:graphics :compute)))
+  :pass-cost (:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
+              :tile-read nil :pixel-interlock 10)
+  :barriers ((:rdna-acquire-gl0-tex    :cost 10  :domains (:texture))
+             (:rdna-acquire-gl0-vtx    :cost 10  :domains (:vertex))
+             (:rdna-acquire-gl0-shader :cost 12  :domains (:shader))
+             (:rdna-event-cb-flush     :cost 16  :domains (:color))
+             (:rdna-event-db-flush     :cost 16  :domains (:depth))
+             (:rdna-sdma-sync          :cost 14  :domains (:copy))
+             (:rdna-acquire-gl2        :cost 32  :domains (:color :depth :texture :shader :vertex :copy))
+             (:rdna-release-host       :cost 30  :domains (:host))
+             (:rdna-wait-for-idle      :cost 140 :domains (:all))))

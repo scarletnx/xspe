@@ -369,6 +369,13 @@ xspe_eval_test(core_gpuslot ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cp
 # upload's CPU reads (parameter words shadowed, the row hash dropped) and its memory, amdgpu and i915
 xspe_eval_test(core_bufplan ${XSPE_CORE} ${XSPE_SPIRV} ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp
     ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp ${xspe_tests}/core/bufplan.lisp)
+# declarative, cost-driven GPU render-pass & barrier DAG planner (src/core/passplan.lisp): hazard DAG,
+# non-adjacent pass fusion, prerequisite hoisting, dead clear/fill/write-back DCE, exact barrier set cover,
+# cross-architecture TBDR/IMR planning (:vk, :vk-tbdr, :rdna, :adreno) and formal verification
+xspe_eval_test(core_passplan ${XSPE_CORE} ${XSPE_VK}
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/adreno/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/adreno/cost.lisp
+    ${xspe_tests}/core/passplan.lisp)
 # the contention models and the scheduler of jobs that share resources (src/core/contend.lisp)
 xspe_eval_test(core_contend ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/contend.lisp ${xspe_tests}/core/contend.lisp)
 # ... a build of one slot loads none of it (zero cost), and auto on the dynamic build model is CI's (cmake/gpuslots.cmake)

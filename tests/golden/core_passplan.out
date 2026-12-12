@@ -1,0 +1,92 @@
+=== 1. Hazard DAG & byte-range aliasing ===
+  vk: passes 2 -> 1, cost 217 (naive 764)
+  rdna: passes 2 -> 1, cost 168 (naive 448)
+  adreno: passes 2 -> 1, cost 586 (naive 1957)
+=== 2. Non-adjacent RenderPass fusion (compositing workload) ===
+passplan adreno (tbdr): 11 -> 11 ops, 7 -> 3 render passes, cost 1443 (naive 6344)
+  cost breakdown: ops 33, passes 540, ram-io 744, barriers 106, in-pass-sync 0, switches 20
+  step 1 [copy on 2d]: op 7 (upload-lut)
+  step 2 [render-pass graphics, target (:DEPTH-A :RT-A)]: ops (1 2 3 6)
+    att :RT-A (color): load-clear / store-ram
+    att :DEPTH-A (depth): load-clear / store-dont-care
+  step 3 [render-pass graphics, target (:RT-B)]: ops (4 5 8)
+    att :RT-B (color): load-clear / store-ram
+  barrier before step 4: adreno-ccu-flush-color + adreno-uche-inv-tex + adreno-ccu-inv-2d (domains color texture copy, cost 50)
+  step 4 [render-pass graphics, target (:RT-FINAL)]: ops (9 10)
+    att :RT-FINAL (color): load-clear / store-ram
+  barrier before step 5: adreno-ccu-flush-color + adreno-host-sync (domains color host, cost 56)
+  step 5 [flip on graphics]: op 11 (present)
+  verify: ok (19 hazard checks, 19 barrier edges, 0 eliminated, 3 passes)
+passplan rdna (imr): 11 -> 11 ops, 7 -> 3 render passes, cost 288 (naive 974)
+  cost breakdown: ops 26, passes 108, ram-io 76, barriers 78, in-pass-sync 0, switches 0
+  step 1 [copy on copy]: op 7 (upload-lut)
+  step 2 [render-pass graphics, target (:DEPTH-A :RT-A)]: ops (1 2 3 6)
+    att :RT-A (color): load-clear / store-ram
+    att :DEPTH-A (depth): load-clear / store-dont-care
+  step 3 [render-pass graphics, target (:RT-B)]: ops (4 5 8)
+    att :RT-B (color): load-clear / store-ram
+  barrier before step 4: rdna-acquire-gl2 (domains color depth texture shader vertex copy, cost 32)
+  step 4 [render-pass graphics, target (:RT-FINAL)]: ops (9 10)
+    att :RT-FINAL (color): load-clear / store-ram
+  barrier before step 5: rdna-event-cb-flush + rdna-release-host (domains color host, cost 46)
+  step 5 [flip on graphics]: op 11 (present)
+  async overlap: step-1(copy) step-2(graphics)
+  verify: ok (19 hazard checks, 19 barrier edges, 0 eliminated, 3 passes)
+passplan vk (imr): 11 -> 11 ops, 7 -> 3 render passes, cost 433 (naive 1748)
+  cost breakdown: ops 27, passes 180, ram-io 144, barriers 82, in-pass-sync 0, switches 0
+  step 1 [copy on copy]: op 7 (upload-lut)
+  step 2 [render-pass graphics, target (:DEPTH-A :RT-A)]: ops (1 2 3 6)
+    att :RT-A (color): load-clear / store-ram
+    att :DEPTH-A (depth): load-clear / store-dont-care
+  step 3 [render-pass graphics, target (:RT-B)]: ops (4 5 8)
+    att :RT-B (color): load-clear / store-ram
+  barrier before step 4: vk-barrier-color-tex + vk-barrier-transfer (domains color texture copy, cost 38)
+  step 4 [render-pass graphics, target (:RT-FINAL)]: ops (9 10)
+    att :RT-FINAL (color): load-clear / store-ram
+  barrier before step 5: vk-barrier-color + vk-barrier-host (domains color host, cost 44)
+  step 5 [flip on graphics]: op 11 (present)
+  async overlap: step-1(copy) step-2(graphics)
+  verify: ok (19 hazard checks, 19 barrier edges, 0 eliminated, 3 passes)
+=== 3. Prerequisite hoisting ===
+  adreno: passes 2 -> 1, cost 538 (naive 1653)
+  rdna: passes 2 -> 1, cost 134 (naive 296)
+  vk: passes 2 -> 1, cost 199 (naive 554)
+=== 4. Dead-code elimination & masked clear preservation ===
+passplan adreno (tbdr): 12 -> 8 ops, 2 -> 2 render passes, cost 1077 (naive 2090)
+  cost breakdown: ops 31, passes 360, ram-io 486, barriers 122, in-pass-sync 0, switches 78
+  eliminated op 1 (clear dead-clear-rt0): post-dominated by full-overwrite op 2 (clear) on :RT0
+  eliminated op 5 (clear dead-clear-rt1): post-dominated by full-overwrite op 6 (draw) on :RT1
+  eliminated op 7 (fill dead-fill): post-dominated by full-overwrite op 8 (fill) on :SCRATCH
+  eliminated op 10 (write-back dead-wb): post-dominated by full-overwrite op 11 (write-back) on :HOST-OUT
+  step 1 [fill on 2d]: op 8 (live-fill)
+  step 2 [render-pass graphics, target (:RT1)]: ops (6)
+    att :RT1 (color): load-dont-care / store-ram
+  barrier before step 3: adreno-ccu-flush-color + adreno-uche-inv-tex + adreno-uche-flush-shdr + adreno-ccu-inv-2d (domains color texture shader copy, cost 66)
+  step 3 [dispatch on compute]: op 9 (post)
+  step 4 [render-pass graphics, target (:RT0)]: ops (2 3 4)
+    att :RT0 (color): load-clear / store-ram
+  barrier before step 5: adreno-ccu-flush-color + adreno-host-sync (domains color host, cost 56)
+  step 5 [flip on graphics]: op 12 (present)
+  step 6 [write-back on 2d]: op 11 (live-wb)
+  verify: ok (11 hazard checks, 11 barrier edges, 4 eliminated, 2 passes)
+=== 5. Exact minimum-cost surgical barrier cover ===
+  vk     color+tex: (:VK-BARRIER-COLOR-TEX) (cost 24 vs blanket 120)
+  rdna   color+tex: (:RDNA-EVENT-CB-FLUSH :RDNA-ACQUIRE-GL0-TEX) (cost 26 vs blanket 140)
+  rdna   4-domains: (:RDNA-ACQUIRE-GL2) (cost 32 vs blanket 140)
+  adreno color+tex: (:ADRENO-CCU-FLUSH-COLOR :ADRENO-UCHE-INV-TEX) (cost 34 vs blanket 180)
+=== 6. Cross-architecture planning (TBDR vs IMR vs split-only) ===
+  adreno (tbdr): passes 1, pblend tile-read, copy-eng 2d, async-groups 0, cost 559 (naive 2623)
+  vk-tbdr (tbdr): passes 1, pblend tile-read, copy-eng copy, async-groups 1, cost 460 (naive 2202)
+  rdna (imr): passes 1, pblend pixel-interlock, copy-eng copy, async-groups 1, cost 138 (naive 388)
+  vk (imr): passes 1, pblend pixel-interlock, copy-eng copy, async-groups 1, cost 202 (naive 722)
+  split-only (imr): passes 2, pblend pass-split, copy-eng copy, async-groups 0, cost 368 (naive 584)
+=== 7. Formal verifier negative tests ===
+  caught missing barrier: missing-barrier - missing barrier for RAW edge 1 -> 5 on :RT-A (:COLOR -> :TEXTURE)
+  caught RAW reorder: hazard-reordered - RAW hazard on :RT-A violated: op 1 scheduled after op 5
+  caught WAW reorder: hazard-reordered - WAW hazard on :BUF violated: op 1 scheduled after op 2
+  caught live write drop: live-write-eliminated - eliminated op 2 (draw) wrote live resource :RT-A
+  caught missing pblend sync: missing-in-pass-sync - programmable-blend op 3 reads :RT-A from op 1 without :tile-read or :pixel-interlock
+  caught unsafe store-dont-care: unsafe-store-dont-care - pass 1 elides store (:store-dont-care) on live resource :RT-A
+  caught unsafe async overlap: unsafe-async-overlap - async group contains dependent ops 1 and 5
+ALL PASSPLAN CHECKS PASSED
+[exit 0]

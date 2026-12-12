@@ -27,6 +27,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/ir3sem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ubwc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/kmd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/wait.lisp

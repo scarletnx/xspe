@@ -295,3 +295,52 @@
                                     ,@(mapcar (lambda (e) `(= (vk-on ,e) 1)) (getf p :requires)))
                                ,@(cdr c)))
            (t ,@(or otherwise '(nil))))))
+
+;;; ---- render-pass and barrier planner host models (src/core/passplan.lisp) --------------------------
+;;;
+;;; Derived from *VK-COST-CLASSES* (:draw 4, :pass 60 = :begin 30 + :end 30) and Vulkan 1.3 dynamic
+;;; rendering / synchronization2 primitives: surgical per-domain pipeline barriers, combined color/depth
+;;; -> sampled-image barriers, async transfer queue, and IMR vs TBDR (tile-image / input attachment)
+;;; render-pass profiles.
+
+(define-pass-host :vk
+  :architecture :imr
+  :engines ((:graphics :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :base-cost 4 :op-cost ((:copy . 8) (:fill . 6)) :switch-cost 15 :async-with (:copy))
+            (:compute  :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :base-cost 4 :op-cost ((:copy . 6) (:fill . 5)) :switch-cost 15 :async-with (:copy))
+            (:copy     :ops (:copy :fill :write-back)
+                       :base-cost 3 :switch-cost 10 :async-with (:graphics :compute)))
+  :pass-cost (:begin 30 :end 30 :load-ram 40 :store-ram 40 :load-clear 6
+              :tile-read nil :pixel-interlock 12)
+  :barriers ((:vk-barrier-color     :cost 16  :domains (:color))
+             (:vk-barrier-depth     :cost 16  :domains (:depth))
+             (:vk-barrier-tex       :cost 14  :domains (:texture))
+             (:vk-barrier-shader    :cost 18  :domains (:shader))
+             (:vk-barrier-vertex    :cost 12  :domains (:vertex))
+             (:vk-barrier-transfer  :cost 14  :domains (:copy))
+             (:vk-barrier-host      :cost 28  :domains (:host))
+             (:vk-barrier-color-tex :cost 24  :domains (:color :texture))
+             (:vk-barrier-depth-tex :cost 24  :domains (:depth :texture))
+             (:vk-barrier-all       :cost 120 :domains (:all))))
+
+(define-pass-host :vk-tbdr
+  :architecture :tbdr
+  :engines ((:graphics :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :base-cost 4 :op-cost ((:copy . 8) (:fill . 6)) :switch-cost 15 :async-with (:copy))
+            (:compute  :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :base-cost 4 :op-cost ((:copy . 6) (:fill . 5)) :switch-cost 15 :async-with (:copy))
+            (:copy     :ops (:copy :fill :write-back)
+                       :base-cost 3 :switch-cost 10 :async-with (:graphics :compute)))
+  :pass-cost (:begin 80 :end 80 :load-ram 200 :store-ram 200 :load-clear 8
+              :tile-read 6 :pixel-interlock nil)
+  :barriers ((:vk-barrier-color     :cost 16  :domains (:color))
+             (:vk-barrier-depth     :cost 16  :domains (:depth))
+             (:vk-barrier-tex       :cost 14  :domains (:texture))
+             (:vk-barrier-shader    :cost 18  :domains (:shader))
+             (:vk-barrier-vertex    :cost 12  :domains (:vertex))
+             (:vk-barrier-transfer  :cost 14  :domains (:copy))
+             (:vk-barrier-host      :cost 28  :domains (:host))
+             (:vk-barrier-color-tex :cost 24  :domains (:color :texture))
+             (:vk-barrier-depth-tex :cost 24  :domains (:depth :texture))
+             (:vk-barrier-all       :cost 120 :domains (:all))))
