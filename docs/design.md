@@ -306,6 +306,8 @@ src/isa/h8300     Hitachi/Renesas H8/300 family: H8/300, H8/300H, H8S and H8SX a
                   (gen/ from binutils, tools/isagen/h8300.lisp); a guest ISA, the CPU only, no machine yet
 src/isa/ns32k     National Semiconductor NS32000 family: NS32032 and NS32532 as models of one description
                   (gen/ from binutils, tools/isagen/ns32k.lisp), all 32 addressing modes, IEEE FPU; no machine yet
+src/isa/amd29k    AMD Am29000 / Am29050 RISC family: Am29000 and Am29050 as models of one description
+                  (gen/ from GNU binutils 2.15, tools/isagen/amd29k.lisp), register stack cache, IEEE FPU; no machine yet
 src/isa/pdp11     DEC PDP-11: the LSI-11, 11/34, 11/45, 11/70 and J-11 as models of one description
                   (gen/ from binutils, tools/isagen/pdp11.lisp); a guest ISA, the CPU and MMU only, no machine yet
 src/isa/alpha     DEC Alpha AXP: the EV4 to the EV68 as models of one description (gen/ from binutils,

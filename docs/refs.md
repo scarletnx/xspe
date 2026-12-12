@@ -36,6 +36,7 @@
   * [The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)](#the-nintendo-dss-display-srcisandsgx-srcisands2d-srcsysndsgpulisp)
   * [Hitachi/Renesas H8/300 family (src/isa/h8300: H8/300, H8/300H, H8S, H8SX)](#hitachirenesas-h8300-family-srcisah8300-h8300-h8300h-h8s-h8sx)
   * [National Semiconductor NS32000 family (src/isa/ns32k: NS32032, NS32532)](#national-semiconductor-ns32000-family-srcisans32k-ns32032-ns32532)
+  * [AMD Am29000 family (src/isa/amd29k: Am29000, Am29050)](#amd-am29000-family-srcisaamd29k-am29000-am29050)
   * [DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)](#dec-pdp-11-srcisapdp11-the-lsi-11-1134-1145-1170-j-11)
   * [IBM System/360 to z/Architecture (src/isa/s390)](#ibm-system360-to-zarchitecture-srcisas390)
   * [DEC Alpha AXP (src/isa/alpha: the 21064 to the 21264)](#dec-alpha-axp-srcisaalpha-the-21064-to-the-21264)
@@ -2920,6 +2921,17 @@ they belong to.
   Reference Manual* and *NS32532 / NS32381 Programmer's Reference Manuals*.
   Instruction semantics, PSR/FSR flags, stack frames, module calls and
   IEEE 754 floating-point extensions. *(unverified.)*
+
+### AMD Am29000 family (src/isa/amd29k: Am29000, Am29050)
+
+- **[BINUTILS215]** GNU binutils 2.15, `include/opcode/a29k.h`
+  (GPL-2.0-or-later, pinned in `cpmfile.json` as `binutils-a29k-opc`): every
+  encoding in src/isa/amd29k/gen/opcodes.lisp (tools/isagen/amd29k.lisp)
+  across Am29000 and Am29050.
+- **[AM29KUM]** Advanced Micro Devices. *Am29000 32-Bit Streamlined
+  Instruction Processor User's Manual* and *Am29050 Microprocessor User's
+  Manual*. Register stack cache (`gr1`), indirect pointers, delayed branches,
+  ALU status (`BP`/`FC`), and IEEE 754 FPU accumulators. *(unverified.)*
 
 ### DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)
 

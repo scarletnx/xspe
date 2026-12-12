@@ -160,6 +160,9 @@ foreach(p tilegx tilepro)
 endforeach()
 xspe_isagen(mn10300 SOURCE mn10300.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/mn10300/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
+xspe_isagen(amd29k SOURCE amd29k.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/amd29k/gen/opcodes.lisp
+    SETTINGS in=${XSPE_A29K_OPC} version=${XSPE_A29K_VERSION}
+        targets=am29000:base/am29050:base,am29050)
 xspe_isagen(vax SOURCE vax.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/vax/gen/opcodes.lisp
     SETTINGS in=${XSPE_BINUTILS_DIR}/include/opcode/vax.h version=${xspe_binutils_version})
 xspe_isagen(pdp11 SOURCE pdp11.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/pdp11/gen/opcodes.lisp

@@ -53,6 +53,7 @@ licence allows it, and writes Lisp forms the ISA's own macros read
 | `tools/isagen/sh.lisp` | GNU binutils' `opcodes/sh-opc.h` | `src/isa/sh/gen` | [src/isa/sh/README.md](../src/isa/sh/README.md) |
 | `tools/isagen/h8300.lisp` | GNU binutils' `include/opcode/h8300.h` | `src/isa/h8300/gen` | [src/isa/h8300/README.md](../src/isa/h8300/README.md) |
 | `tools/isagen/ns32k.lisp` | GNU binutils' `include/opcode/ns32k.h` | `src/isa/ns32k/gen` | [src/isa/ns32k/README.md](../src/isa/ns32k/README.md) |
+| `tools/isagen/amd29k.lisp` | GNU binutils 2.15's `include/opcode/a29k.h` | `src/isa/amd29k/gen` | [src/isa/amd29k/README.md](../src/isa/amd29k/README.md) |
 | `tools/isagen/pdp11.lisp` | GNU binutils' `opcodes/pdp11-opc.c` | `src/isa/pdp11/gen` | [src/isa/pdp11/README.md](../src/isa/pdp11/README.md) |
 | `tools/isagen/vax.lisp` | GNU binutils' `include/opcode/vax.h` | `src/isa/vax/gen` | [src/isa/vax/README.md](../src/isa/vax/README.md) |
 | `tools/isagen/alpha.lisp` | GNU binutils' `opcodes/alpha-opc.c` | `src/isa/alpha/gen` | [src/isa/alpha/README.md](../src/isa/alpha/README.md) |

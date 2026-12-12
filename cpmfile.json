@@ -271,6 +271,12 @@
         "url": "https://raw.githubusercontent.com/pspdev/binutils-gdb/a8b53fe2b5825fa86337623c743d21a19aeb0daf/include/opcode/vfpu.h",
         "version": "a8b53fe2b5825fa86337623c743d21a19aeb0daf"
     },
+    "binutils-a29k-opc": {
+        "hash": "9dc212f0ead653c43ef79492485fd24b503adb9548ce60f29ff24906f55252736f74c4600e08750cd5e730a1464563defa821e6ccf992bd41797075ffaf9e5fb",
+        "package": "BinutilsA29kOpc",
+        "url": "https://sourceware.org/git/?p=binutils-gdb.git;a=blob_plain;f=include/opcode/a29k.h;hb=binutils-2_15",
+        "version": "2.15"
+    },
     "ppsspp-vfpu-utils": {
         "hash": "7db5c7337149129bd0df18d33a574b7c8b4d4d182a5eedae98423b01ef02d7a89e2442331cc2401bd634a82a935314b2fbbff8d125cd6264de6d31efa9a2d803",
         "package": "PpssppVfpuUtils",
