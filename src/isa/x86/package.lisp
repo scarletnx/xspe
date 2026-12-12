@@ -8,6 +8,7 @@
     #:x86 #:make-x86 #:x86-gprs #:x86-xmm #:x86-ymmh #:x86-k #:x86-rflags #:x86-cf #:x86-pf #:x86-af #:x86-zf #:x86-sf #:x86-of
     #:x86-flag #:x86-set-flag
     #:x86-mxcsr #:x86-fcw #:x86-fsw #:x86-ftw #:x86-st #:x86-fault #:x86-mval #:x86-reg #:x86-set-reg #:x86-vreg #:x86-set-vreg
+    #:x86-uif #:x86-rng #:x86-mmreg #:x86-set-mmreg
     ;; the forms
     #:defx86 #:x86-form #:find-x86-form #:x86-form-list #:x86f-name #:x86f-opcode #:x86f-operands
     #:x86f-asm #:x86f-page #:x86f-opsize #:x86f-vlen #:x86f-cpuid #:x86f-undefined #:x86f-flags-unread
@@ -43,6 +44,7 @@
     #:x86i-form #:x86i-reg #:x86i-rm #:x86i-vvvv #:x86i-mem #:x86i-base #:x86i-index #:x86i-scale
     #:x86i-disp #:x86i-imm #:x86i-len
     ;; the guest role (state.lisp, guest.lisp)
-    #:x86-rip #:x86-nrip #:x86-fsbase #:x86-gsbase #:x86-tsc #:x86-cpuid #:x86-xcr #:x86-sreg #:x86-set-sreg #:x86-load #:x86-store
+    #:x86-rip #:x86-nrip #:x86-fsbase #:x86-gsbase #:x86-tsc #:x86-tsc-aux #:x86-rdrand #:x86-rdseed #:x86-rtm-active
+    #:x86-cpuid #:x86-xcr #:x86-sreg #:x86-set-sreg #:x86-load #:x86-store
     #:x86-step #:x86-say-form #:x86-fetch #:x86-cache-flush #:x86-decode-at #:*x86-last-form* #:*xc-len*
     #:+x86-ok+ #:+x86-fault+ #:+x86-undecoded+ #:+x86-unread+ #:+x86-hireg+))

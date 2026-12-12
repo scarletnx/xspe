@@ -24,6 +24,7 @@ The forms are not written by hand. `tools/sdmgen` (C99, run only with
 | `gen/avx512.lisp` | the EVEX forms read: AVX-512F's scalar forms with embedded rounding (one per rounding), and the unmasked `EVEX.128` vector forms without broadcast or embedded rounding (generated) |
 | `aes.lisp` | the AES transformations the AES-NI pages name and do not define (ShiftRows, SubBytes, MixColumns, their inverses, SubWord, RotWord), from [FIPS197]: sdmgen reads each call as its macro |
 | `pcmpstr.lisp` | SSE4.2's string compares, PCMPESTRI/M and PCMPISTRI/M and their VEX forms: no Operation section on their pages, written from the SDM's section 4.1 (by hand) |
+| `misc.lisp` | remaining user-mode instructions not read by sdmgen: MMX/SSE conversions (`CVTPI2PD`, `CVTPI2PS`, `CVTPS2PI`, `CVTTPD2PI`, `CVTTPS2PI`, `MASKMOVQ`, `PSHUFW`), `FXSAVE`/`FXRSTOR`, `XSAVE`/`XSAVEOPT`/`XSAVEC`/`XRSTOR`, `RDTSCP`/`RDPID`, `RDRAND`/`RDSEED`, `TESTUI`/`UIRET`, TSX (`XTEST`/`XABORT`/`XEND`/`XSUSLDTRK`/`XRESLDTRK`), CET user (`INCSSPD`/`INCSSPQ`/`SAVEPREVSSP`), `PTWRITE`, and `LOCK` |
 | `gen/unread.lisp` | `*x86-unread*`: every form or row not read, with why (generated) |
 | `encfit.lisp` | `x86e` (an encoding word's field), `define-x86-mode-tables`, and `x86-unfit-p`: every value an emitter is given (here and IA-32's) against the field that holds it, a refusal said and the run stopped (IA-32 loads it too) |
 | `enc.lisp` | `x86-emit`, `x86-emit-mem` (each through `x86-check`), `x86-decode` over the encoding words |

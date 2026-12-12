@@ -41,7 +41,10 @@
   (rip 0 :type u64)
   (nrip 0 :type u64)
   (fsbase 0 :type u64)
-  (gsbase 0 :type u64))
+  (gsbase 0 :type u64)
+  ;; User Interrupt Flag (TESTUI, UIRET) and PRNG state for default RDRAND/RDSEED hooks
+  (uif 0 :type u8)
+  (rng #x9E3779B97F4A7C15 :type u64))
 
 ;; the register files ([SDM] Vol. 1, 3.4.1-3.4.3 and 10.2.3: RFLAGS's status
 ;; flags and MXCSR at their architectural positions, LSB-0)
@@ -60,7 +63,9 @@
   (fsw :width 16 :fields ((ie 0) (de 1) (ze 2) (oe 3) (ue 4) (pe 5) (sf 6) (es 7) (c0 8) (c1 9) (c2 10)
                           (top 11 3) (c3 14) (b 15)))
   (ftw :width 16)
-  (st :count 8 :width 80 :storage 128 :slot x86-st))
+  (st :count 8 :width 80 :storage 128 :slot x86-st)
+  ;; MMX's mm0-mm7: the low 64 bits of the x87's physical registers R0-R7 (Vol. 1, 9.5.1)
+  (mm :count 8 :width 64 :alias (st 0)))
 
 ;; the faults a form raises, by meaning ((raise kind) in a body: docs/norm.md,
 ;; topic 3), with the code X86-FAULT records: the vector + 1 of [SDM] Vol. 3A,
@@ -102,10 +107,30 @@
       `(progn (set-mem 128 ,ea (wrap 128 ,v)) (set-mem 128 (+ ,ea 16) (bit-field ,v 128 128)))
       `(set-mem ,w ,ea ,v)))
 
-;; the time-stamp counter RDTSC reads ([SDM] Vol. 3B, 18.17): the machine's
-;; (a machine defines it again); 0 here
-(declaim (notinline x86-tsc))
+;; the time-stamp counter RDTSC/RDTSCP read ([SDM] Vol. 3B, 18.17) and IA32_TSC_AUX (RDTSCP, RDPID):
+;; the machine's (a machine defines them again); 0 here
+(declaim (notinline x86-tsc x86-tsc-aux x86-rdrand x86-rdseed x86-rtm-active))
 (defun x86-tsc (cpu)
+  (declare (type x86 cpu) (ignorable cpu))
+  0)
+(defun x86-tsc-aux (cpu)
+  (declare (type x86 cpu) (ignorable cpu))
+  0)
+;; RDRAND and RDSEED hardware random generators: deterministic SplitMix64 step on the state's RNG slot
+;; by default so ctil and ECL agree; a machine may define them again for host entropy
+(defun x86-rdrand (cpu)
+  (declare (type x86 cpu))
+  (let* ((s (wrap 64 (+ (x86-rng cpu) #x9E3779B97F4A7C15)))
+         (z (wrap 64 (* (logxor s (ash s -30)) #xBF58476D1CE4E5B9))))
+    (declare (type u64 s z))
+    (setf (x86-rng cpu) s)
+    (setq z (wrap 64 (* (logxor z (ash z -27)) #x94D049BB133111EB)))
+    (logxor z (ash z -31))))
+(defun x86-rdseed (cpu)
+  (declare (type x86 cpu))
+  (x86-rdrand cpu))
+;; TSX RTM active state (XTEST, XABORT, XEND, XSUSLDTRK, XRESLDTRK): 0 outside a transaction
+(defun x86-rtm-active (cpu)
   (declare (type x86 cpu) (ignorable cpu))
   0)
 

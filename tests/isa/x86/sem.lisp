@@ -266,5 +266,146 @@
 (fresh 0 0 #xFFFFFFFFFFFFFFFF 3)
 (check-op "mulx" (x86-run mulx.r64a.r64b.r/m64 0 1 3) ((0 2) (1 #xFFFFFFFFFFFFFFFD)))
 
+;;; misc user-mode forms (misc.lisp): MMX/SSE conversions, PSHUFW, MASKMOVQ, FXSAVE/FXRSTOR,
+;;; XSAVE/XSAVEC/XRSTOR, RDTSCP/RDPID, RDRAND/RDSEED, UINTR, TSX, CET, PTWRITE, LOCK
+(fresh)
+(x86-set-mmreg *cpu* 1 (dpb (ldb (byte 32 0) -5) (byte 32 0) (ash 42 32)))
+(x86-run rm 0 1)
+(check "cvtpi2pd" (aref (x86-xmm *cpu*) 0) #x4045000000000000C014000000000000)
+
+(fresh)
+(setf (aref (x86-xmm *cpu*) 0) #x11223344556677880000000000000000)
+(x86-set-mmreg *cpu* 1 (dpb (ldb (byte 32 0) -5) (byte 32 0) (ash 42 32)))
+(x86-run rm~2 0 1)
+(check "cvtpi2ps keeps high 64 bits" (aref (x86-xmm *cpu*) 0) #x112233445566778842280000C0A00000)
+
+(fresh)
+;; 3.75f0 = #x40700000 -> 4, -2.5f0 = #xC0200000 -> -2 (round-to-nearest-even)
+(setf (aref (x86-xmm *cpu*) 1) #x0000000000000000C020000040700000)
+(x86-run rm~3 0 1)
+(check "cvtps2pi" (x86-mmreg *cpu* 0) (dpb (ldb (byte 32 0) -2) (byte 32 32) 4))
+
+(fresh)
+;; 3.9d0 = #x400F333333333333 -> 3, -2.9d0 = #xC007333333333333 -> -2 (truncate)
+(setf (aref (x86-xmm *cpu*) 1) #xC007333333333333400F333333333333)
+(x86-run rm~4 0 1)
+(check "cvttpd2pi" (x86-mmreg *cpu* 0) (dpb (ldb (byte 32 0) -2) (byte 32 32) 3))
+
+(fresh)
+;; 3.9f0 = #x4079999A -> 3, -2.9f0 = #xC039999A -> -2 (truncate)
+(setf (aref (x86-xmm *cpu*) 1) #x0000000000000000C039999A4079999A)
+(x86-run rm~5 0 1)
+(check "cvttps2pi" (x86-mmreg *cpu* 0) (dpb (ldb (byte 32 0) -2) (byte 32 32) 3))
+
+(fresh)
+(x86-set-mmreg *cpu* 1 #x4444333322221111)
+(x86-run rmi 0 1 #x1B)
+(check "pshufw" (x86-mmreg *cpu* 0) #x1111222233334444)
+
+(fresh 0 0 0 0 0 0 0 #x4000)
+(mem-write 64 #x4000 #xAAAAAAAAAAAAAAAA :le)
+(x86-set-mmreg *cpu* 0 #x8877665544332211)
+(x86-set-mmreg *cpu* 1 #x8000800000800080)
+(x86-run rm~6 0 1)
+(check "maskmovq" (mem-read 64 #x4000 :le) #x88AA66AAAA33AA11)
+
+(fresh #xFFFFFFFF11111111 #xFFFFFFFF22222222 #xFFFFFFFF33333333)
+(x86-run rdtscp)
+(check "rdtscp" (list (gpr 0) (gpr 1) (gpr 2)) (list 0 0 0))
+
+(fresh #xFFFFFFFF12345678)
+(x86-run rdpid.r64 0)
+(check "rdpid" (gpr 0) 0)
+
+(fresh #x1122334455660000)
+(set-flags "-PAZSO")
+(x86-run rdrand.r16 0)
+(check "rdrand r16 keeps upper 48 and sets CF"
+       (list (ash (gpr 0) -16) (flags)) (list #x112233445566 "C-----"))
+(fresh #xFFFFFFFF00000000)
+(x86-run rdrand.r32 0)
+(check "rdrand r32 zero extends and sets CF"
+       (list (ash (gpr 0) -32) (/= (gpr 0) 0) (flags)) (list 0 t "C-----"))
+(fresh 0)
+(x86-run rdrand.r64 0)
+(let ((v1 (gpr 0)))
+  (x86-run rdseed.r64 0)
+  (check "rdrand/rdseed r64 distinct non-zero" (list (/= v1 0) (/= (gpr 0) 0) (/= v1 (gpr 0)) (flags))
+         (list t t t "C-----")))
+
+(fresh)
+(set-flags "CPAZSO")
+(setf (x86-uif *cpu*) 0)
+(x86-run testui)
+(check "testui uif=0" (flags) "------")
+(setf (x86-uif *cpu*) 1)
+(x86-run testui)
+(check "testui uif=1" (flags) "C-----")
+
+(fresh 0 0 0 0 #x4100)
+(setf (x86-uif *cpu*) 0)
+(mem-write 64 #x4100 #xDEAD0000 :le)
+(mem-write 64 #x4108 #x00000441 :le) ; CF=1, ZF=1, DF=1
+(mem-write 64 #x4110 #x4200 :le)
+(x86-run uiret)
+(check "uiret" (list (x86-nrip *cpu*) (gpr 4) (flags) (ldb (byte 1 10) (x86-rflags *cpu*)) (x86-uif *cpu*))
+       (list #xDEAD0000 #x4200 "C--Z--" 1 1))
+
+(fresh)
+(set-flags "CP-ZSO")
+(x86-run xtest)
+(check "xtest outside RTM" (flags) "---Z--")
+(fresh #x1234)
+(x86-run xabort.imm8 #x42)
+(check "xabort outside RTM is nop" (list (gpr 0) (x86-fault *cpu*)) (list #x1234 0))
+(fresh)
+(x86-run xend)
+(check "xend outside RTM raises #GP" (x86-fault *cpu*) 14)
+(fresh #x5678)
+(x86-run xsusldtrk)
+(x86-run xresldtrk)
+(x86-run incsspd.r32 0)
+(x86-run incsspq.r64 0)
+(x86-run ptwrite.r32/m32 0)
+(x86-run lock)
+(check "tsxldtrk/incssp/ptwrite/lock nop" (list (gpr 0) (x86-fault *cpu*)) (list #x5678 0))
+(fresh)
+(x86-run saveprevssp)
+(check "saveprevssp raises #UD" (x86-fault *cpu*) 7)
+
+;; XSAVE / XRSTOR standard and XSAVEC compacted round-trip (x87 + SSE)
+(fresh 3 0 0) ; EAX=3 (x87+SSE), EDX=0
+(setf (x86-fcw *cpu*) #x027F
+      (x86-mxcsr *cpu*) #x3F80
+      (aref (x86-xmm *cpu*) 2) #x0123456789ABCDEF1122334455667788)
+(mem-write 64 (+ #x4400 512) 0 :le)
+(mem-write 64 (+ #x4400 520) 0 :le)
+(dotimes (k 6) (mem-write 64 (+ #x4400 528 (* 8 k)) 0 :le))
+(x86m/xsave.mem *cpu* #x4400)
+(setf (x86-fcw *cpu*) #x037F (x86-mxcsr *cpu*) #x1F80 (aref (x86-xmm *cpu*) 2) 0)
+(x86m/xrstor.mem *cpu* #x4400)
+(check "xsave/xrstor standard round-trip"
+       (list (x86-fcw *cpu*) (x86-mxcsr *cpu*) (aref (x86-xmm *cpu*) 2) (x86-fault *cpu*))
+       (list #x027F #x3F80 #x0123456789ABCDEF1122334455667788 0))
+
+;; XSAVEC compacted round-trip
+(fresh 3 0 0)
+(setf (x86-mxcsr *cpu*) #x5F80 (aref (x86-xmm *cpu*) 5) #xAABBCCDDEEFF00112233445566778899)
+(x86m/xsavec.mem *cpu* #x4800)
+(setf (x86-mxcsr *cpu*) #x1F80 (aref (x86-xmm *cpu*) 5) 0)
+(x86m/xrstor.mem *cpu* #x4800)
+(check "xsavec/xrstor compacted round-trip"
+       (list (mem-read 64 (+ #x4800 520) :le) (x86-mxcsr *cpu*) (aref (x86-xmm *cpu*) 5) (x86-fault *cpu*))
+       (list #x8000000000000003 #x5F80 #xAABBCCDDEEFF00112233445566778899 0))
+
+;; XRSTOR init-state when XSTATE_BV bit 1 = 0, and #GP on invalid header
+(mem-write 64 (+ #x4400 512) 1 :le)
+(x86m/xrstor.mem *cpu* #x4400)
+(check "xrstor init-state SSE" (list (x86-mxcsr *cpu*) (aref (x86-xmm *cpu*) 5) (x86-fault *cpu*))
+       (list #x1F80 0 0))
+(mem-write 64 (+ #x4400 528) 1 :le)
+(x86m/xrstor.mem *cpu* #x4400)
+(check "xrstor invalid header raises #GP" (x86-fault *cpu*) 14)
+
 (format t "~D checks, ~D failed~%" *checks* *failed*)
 (unless (= *failed* 0) (error "~D x86 semantics checks failed" *failed*))
