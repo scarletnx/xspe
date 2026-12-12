@@ -189,3 +189,14 @@
   (bufplan-set-class :amdgpu :window-dmabuf (logand c 1))
   (bufplan-set-class :amdgpu :frame-hashes (ash c -1))
   (format t "amdgpu class ~D: screen ~A, hash ~A~%" c (show-way) (hash-way)))
+;; each clause's body once in an expansion: a choice that follows one fact tests its bit; else the classes of a
+;; clause are grouped in one CASE arm, the last group the fallthrough
+(defun copies (x tree)
+  (cond ((equal x tree) 1) ((consp tree) (+ (copies x (car tree)) (copies x (cdr tree)))) (t 0)))
+(let ((e (macroexpand-1 '(bufplan-case (:amdgpu gs-picture :hash) (:fused "fused") (:in-place "in place")
+                                       (:inactive "off")))))
+  (format t "hash: ~S~%  copies: fused ~D, in place ~D, off ~D~%" e (copies "fused" e) (copies "in place" e)
+          (copies "off" e)))
+(let ((e (bufplan-class-switch (bufplan-host :amdgpu) '(:a :b :b :c) (lambda (k) (list :body k)))))
+  (format t "three ways over four classes: ~S~%  copies: a ~D, b ~D, c ~D~%" e (copies '(:body :a) e)
+          (copies '(:body :b) e) (copies '(:body :c) e)))
