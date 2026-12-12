@@ -226,16 +226,19 @@ if(XSPE_REGEN)
     set(XSPE_RISCV_OPCODES_DIR "${riscv-opcodes_SOURCE_DIR}" CACHE INTERNAL "riscv-opcodes")
     message(STATUS "riscv-opcodes: ${XSPE_RISCV_OPCODES_DIR}")
 
-    # the Hexagon and HPPA tables (src/isa/hexagon/gen, src/isa/hppa/gen): QEMU's target/hexagon and target/hppa
-    # (GPL-2.0-or-later / LGPL-2.1-or-later). XSPE_QEMU_DIR may name a checkout of the pinned commit instead of the download.
-    set(XSPE_QEMU_DIR "" CACHE PATH "a QEMU checkout at the commit cpmfile.json pins, for tools/isagen/hexagon.lisp and hppa.lisp")
+    # the Hexagon, HPPA and MicroBlaze tables (src/isa/hexagon/gen, src/isa/hppa/gen, src/isa/microblaze/gen):
+    # QEMU's target/hexagon, target/hppa and target/microblaze (GPL-2.0-or-later / LGPL-2.1-or-later).
+    # XSPE_QEMU_DIR may name a checkout of the pinned commit instead of the download.
+    set(XSPE_QEMU_DIR "" CACHE PATH "a QEMU checkout at the commit cpmfile.json pins, for tools/isagen/hexagon.lisp, hppa.lisp and microblaze.lisp")
     if(XSPE_QEMU_DIR)
         set(XSPE_QEMU_HEXAGON_DIR "${XSPE_QEMU_DIR}/target/hexagon" CACHE INTERNAL "QEMU's target/hexagon")
         set(XSPE_QEMU_HPPA_DIR "${XSPE_QEMU_DIR}/target/hppa" CACHE INTERNAL "QEMU's target/hppa")
+        set(XSPE_QEMU_MICROBLAZE_DECODE "${XSPE_QEMU_DIR}/target/microblaze/insns.decode" CACHE INTERNAL "QEMU's target/microblaze/insns.decode")
     else()
         AddJsonPackage(NAME qemu DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
         set(XSPE_QEMU_HEXAGON_DIR "${qemu_SOURCE_DIR}/target/hexagon" CACHE INTERNAL "QEMU's target/hexagon")
         set(XSPE_QEMU_HPPA_DIR "${qemu_SOURCE_DIR}/target/hppa" CACHE INTERNAL "QEMU's target/hppa")
+        set(XSPE_QEMU_MICROBLAZE_DECODE "${qemu_SOURCE_DIR}/target/microblaze/insns.decode" CACHE INTERNAL "QEMU's target/microblaze/insns.decode")
     endif()
     message(STATUS "QEMU's target/hexagon: ${XSPE_QEMU_HEXAGON_DIR}")
     message(STATUS "QEMU's target/hppa: ${XSPE_QEMU_HPPA_DIR}")

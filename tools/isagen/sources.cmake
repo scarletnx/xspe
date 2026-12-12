@@ -100,6 +100,8 @@ foreach(p insns hvx tables)
     xspe_isagen(hexagon_${p} SOURCE hexagon.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/hexagon/gen/${p}.lisp
         TARGET hexagon-regen SETTINGS dir=${XSPE_QEMU_HEXAGON_DIR} "version=commit ${xspe_qemu_version}" part=${p})
 endforeach()
+xspe_isagen(microblaze SOURCE microblaze.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/microblaze/gen/opcodes.lisp
+    SETTINGS in=${XSPE_QEMU_MICROBLAZE_DECODE} "version=commit ${xspe_qemu_version}")
 
 # PA-RISC (HPPA): QEMU's target/hppa/insns.decode (cmake/deps.cmake)
 xspe_isagen(hppa SOURCE hppa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/hppa/gen/opcodes.lisp

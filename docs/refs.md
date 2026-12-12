@@ -62,6 +62,7 @@
   * [Cadence Tensilica Xtensa (src/isa/xtensa)](#cadence-tensilica-xtensa-srcisaxtensa)
   * [Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)](#atmelmicrochip-avr-srcisaavr-toolsisagenavrlisp)
   * [OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)](#openrisc-1000-srcisaor1k-toolsisagenor1klisp)
+  * [Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)](#xilinxamd-microblaze-srcisamicroblaze-toolsisagenmicroblazelisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -4938,6 +4939,19 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `src/isa/or1k/gen/opcodes.lisp` from `opcodes/or1k-desc.c` and
   `opcodes/or1k-opc.c`, correcting `ifmt_l_swa`'s `F_SIMM16` erratum to
   `F_SIMM16_SPLIT`.
+
+### Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)
+
+- **[MBREF]** AMD / Xilinx. *MicroBlaze Processor Reference Guide*, UG984
+  (v2024.1), May 2024. Architected state (32 GPRs with `r0` hardwired zero,
+  MSR with `C`/`CC` mirror, EAR/ESR/FSR/BTR/EDR SPRs, 16-bit `IMM` prefix
+  latch, `lwx`/`swx` reservation, FSL channels, optional delay-slot branches),
+  32-bit instruction encodings, non-commutative `rB op rA` operand order,
+  barrel-shift/bitfield, multiply/divide, and single-precision IEEE 754 FPU
+  semantics (`src/isa/microblaze`).
+- **[QEMU]** (above) gives `target/microblaze/insns.decode`
+  (LGPL-2.1-or-later): `tools/isagen/microblaze.lisp` generates
+  `src/isa/microblaze/gen/opcodes.lisp` from it.
 
 ### Host: window systems (docs/window.md)
 
