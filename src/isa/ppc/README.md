@@ -8,6 +8,7 @@ and its state keep the name `ppu`.
 | File | Contents |
 |---|---|
 | `model/cell.lisp` | the Cell PPU, a core `defmodel` of the ISA `ppu` (docs/norm.md, topic 9): big-endian; features `:estimate-tables`, `:fctiw-sext`, `:vmx-left-right`; 128-byte cache line and reservation granule; 79.8 MHz timebase |
+| `model/xenon.lisp` | IBM Xenon (`x360`), a tri-core 64-bit big-endian PowerPC model (`:xlen 64`, `:cores 3`, 3.2 GHz core / 49.875 MHz timebase, 128-byte cache line and reservation granule, PVR `#x00710500`): shares the Cell PPU's PowerISA 2.02 + VMX base; VMX128 register bank extensions remain to come |
 | `model/ppc64le.lisp` | a generic 64-bit little-endian PowerPC (POWER8 and later): no Cell features; 128-byte line and granule, 512 MHz timebase; VMX lanes still numbered big-endian |
 | `model/gekko.lisp` | Gekko, a 32-bit PowerPC 750 (`:xlen 32`): none of the 64-bit instructions, VMX or fsqrt; 32-byte line and granule, 40.5 MHz timebase; a 750's results where Book I leaves them undefined ([DOLPHIN], `g750-choice`) |
 | `model/broadway.lisp` | Broadway (`wii`), a 32-bit PowerPC 750CL (`:xlen 32`, `:high-bats`): Gekko's paired singles and OEA plus 8 IBAT/8 DBAT gated by `HID4[SBE]` (SPR 1011), PVR `#x00087102`, 729 MHz core / 60.75 MHz timebase |

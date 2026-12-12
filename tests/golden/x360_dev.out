@@ -1,0 +1,4 @@
+x360: encrypted XEX2 basefile not supported yet (encryption_type 1)
+x360: compressed XEX2 basefile (LZX/delta) not supported yet (compression_type 2)
+x360_dev: 0 failures
+[exit 0]

@@ -55,6 +55,7 @@
   * [The Q35 PC (src/sys/q35, the i386 system level, src/dev/i8259 and the other PC devices)](#the-q35-pc-srcsysq35-the-i386-system-level-srcdevi8259-and-the-other-pc-devices)
   * [ACPI tables and AML (src/lib/acpi, tools/acpi)](#acpi-tables-and-aml-srclibacpi-toolsacpi)
   * [Microsoft Xbox (src/sys/xbox, src/lib/xdvdfs.lisp)](#microsoft-xbox-srcsysxbox-srclibxdvdfslisp)
+  * [Xbox 360 (src/sys/x360, src/isa/ppc/model/xenon.lisp)](#xbox-360-srcsysx360-srcisappcmodelxenonlisp)
   * [Microsoft Xbox Series X|S (src/sys/xsx, tools/xgdkgen)](#microsoft-xbox-series-xs-srcsysxsx-toolsxgdkgen)
   * [Sega Mega Drive / Genesis (src/sys/md)](#sega-mega-drive--genesis-srcsysmd)
   * [The flattened devicetree (src/lib/fdt, tools/fdt)](#the-flattened-devicetree-srclibfdt-toolsfdt)
@@ -4272,6 +4273,28 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   (2022-03-22), read 2026-12-07: the retail disk's fixed layout, the config area at byte 0, 80000h bytes,
   the device object \Device\Harddisk0\Partition0, before the cache partitions 3, 4 and 5 and the
   partitions 2 and 1 (src/sys/xbox/kernel/io.lisp: Partition0 as the config area).
+
+### Xbox 360 (src/sys/x360, src/isa/ppc/model/xenon.lisp)
+
+- **[FREE60]** Free60 Project Wiki, *Xenon*, *Memory Map*, and *XEX* documentation
+  (https://free60.org/System-Software/Formats/XEX/, https://free60.org/Hardware/Xenon/):
+  tri-core 64-bit big-endian IBM Xenon CPU at 3.2 GHz (2 SMT hardware threads per core, 6 threads
+  total, 49.875 MHz timebase, 128-byte cache line), 512 MiB unified GDDR3 physical memory map
+  (`00000000h`–`1FFFFFFFh`, uncached/cached aliases at `A0000000h`/`C0000000h`, title space at
+  `82000000h`), and XEX2 header/optional-header layout (`"XEX2"`, `XEX_HEADER_FILE_FORMAT_INFO`
+  `000003FFh`, `XEX_HEADER_ENTRY_POINT` `00010100h`, `XEX_HEADER_IMAGE_BASE_ADDRESS` `00010201h`,
+  `XEX_HEADER_IMPORT_LIBRARIES` `000103FFh`, `XEX_HEADER_DEFAULT_STACK_SIZE` `00020200h`)
+  (`src/isa/ppc/model/xenon.lisp`, `src/sys/x360/mem.lisp`, `src/sys/x360/loader.lisp`).
+- **[XENIA]** Ben Vanik et al., *Xenia* (BSD-3-Clause, https://github.com/xenia-project/xenia,
+  read for public ordinal/ABI facts only): `xboxkrnl.exe` and `xam.xex` ordinal numbers
+  (`DbgPrint` 3, `ExCreateThread` 12, `ExTerminateThread` 13, `KeQueryPerformanceFrequency` 114,
+  `KeQuerySystemTime` 115, `KeTls*` 154–157, `MmAllocatePhysicalMemory*` 177–178,
+  `MmFreePhysicalMemory` 185, `MmGetPhysicalAddress` 190, `MmQueryAllocationSize` 196,
+  `MmQueryStatistics` 197, `NtAllocateVirtualMemory` 204, `NtFreeVirtualMemory` 220,
+  `RtlInitAnsiString` 299, `RtlInitUnicodeString` 300, `XboxKrnlVersion` 342,
+  `XboxHardwareInfo` 344, `XexGetProcedureAddress` 407, `VdQueryVideoMode` 452,
+  `VdSetDisplayMode` 456, `VdSwap` 461; `XamInputGetState` 401, `XamLoaderTerminateTitle` 651)
+  and XEX2 import library descriptor encoding (`src/sys/x360/krnl.lisp`, `src/sys/x360/loader.lisp`).
 
 ### Microsoft Xbox Series X|S (src/sys/xsx, tools/xgdkgen)
 

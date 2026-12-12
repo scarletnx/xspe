@@ -1,0 +1,6 @@
+x360: stop 2 exit 0 frames 1 swaps 1 krnl 11
+size 64x48 hash 2194A18B41AE9473
+freq 02F90838 phys 01000000 virt 40000000
+tls 0000A5A5 pad 00001000 sentinel 600D3600 dbg 4
+pixels FF0000 00FF00 0000FF FFFFFF
+[exit 0]
