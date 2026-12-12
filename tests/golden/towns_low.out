@@ -1,0 +1,6 @@
+towns: stop 2 exit 0 frames 1 ints 5
+size 320x240 hash B131F5C40211AE25
+id 0004 ver 0005/544F heap 00180000 dim 320x240 sentinel 544F574E
+pixels FF0000 0000FF 00FF00 FFFFFF
+unmapped 0
+[exit 0]

@@ -170,6 +170,7 @@ include(${PROJECT_SOURCE_DIR}/src/files.cmake)
 # The x86-64 and flat IA-32 tests are the flat guests': a machine's bus and system level (x86-bus, x86-sys,
 # i386-bus, i386-sys: the Q35 PC, Xbox) change the forms and the step, so a build with them lists the flat files
 # again without
+set(XSPE_I386_MACHINE ${XSPE_I386})
 if(XSPE_X86_BUS OR XSPE_X86_SYSTEM OR XSPE_I386_BUS OR XSPE_I386_SYSTEM)
     set(xspe_lisp_kept ${XSPE_LISP})
     set(xspe_x86_bus_kept ${XSPE_X86_BUS})

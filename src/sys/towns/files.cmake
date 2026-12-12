@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FM Towns Marty machine (src/sys/towns): IA-32 system-level CPU, memory map, CRTC/VRAM/sprites,
+# I/O ports (timers, PIC, PIT, joypads, YM2612/RF5C68, CD-ROM), Towns OS/Phar Lap HLE and loader.
+set(XSPE_TOWNS
+    ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/video.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/present.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/hw.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dos.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/loader.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
+list(APPEND XSPE_LISP ${XSPE_TOWNS})

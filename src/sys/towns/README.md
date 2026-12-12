@@ -1,49 +1,41 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/towns: Fujitsu FM Towns Marty (a skeleton)
+# src/sys/towns: FM Towns Marty
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=towns` stops at configure time (`machine.cmake`) and names what is missing.
+The FM Towns Marty machine (`-DXSPE_MACHINE=towns`, target `kit.towns.i486.hle`), running on
+the unified IA-32 system-level CPU in `src/isa/x86/ia32` (`XSPE_I386_BUS`, `XSPE_I386_SYSTEM`).
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Implemented hardware and HLE
 
-CPU status: the ISA is in xspe, this CPU's model is not.
+- **CPU (`machine.cmake`, `bus.lisp`, `sched.lisp`):** IA-32 (`i486` model, 16 MHz clock, 60 Hz
+  frame cadence) in system mode with flat 32-bit protected-mode GDT/IDT setup, linear-to-physical
+  translation when `CR0.PG` is enabled, and real `INT`/`IRETD`/`HLT`/`IN`/`OUT` execution.
+- **Memory map (`bus.lisp`):**
+  - `00000000h..003FFFFFh`: 4 MiB main RAM
+  - `80000000h..8007FFFFh`: 512 KiB two-layer Graphics VRAM (Layer 0 + Layer 1)
+  - `81000000h..8101FFFFh`: 128 KiB Sprite RAM (up to 1024 8-byte sprite attributes + patterns)
+  - `C2000000h..C203FFFFh`: 256 KiB Font ROM
+  - `C2180000h..C2180FFFh`: 4 KiB CMOS NVRAM
+  - `FFFC0000h..FFFFFFFFh`: 256 KiB System ROM region (including `FFFE0000h` IDT trap page)
+- **Video & compositor (`video.lisp`, `present.lisp`, `show.lisp`):** 320x240 scan-out via
+  `src/host/present`, supporting two priority-ordered VRAM layers in 15-bit `GRB555`, 8-bit
+  256-colour, and 4-bit 16-colour modes with the 256-entry RGB palette (`FD90h..FD96h`), plus
+  16x16 hardware sprites (both 16-colour indexed and direct `GRB555` patterns with H/V flip).
+- **I/O ports (`hw.lisp`):** Master/Slave 8259 PIC (`0000h..0012h`), System/Power control
+  (`0020h`, `0022h`), 1 µs free-running timer (`0026h`/`0027h`), Machine ID (`0030h`/`0031h` =
+  `0004h`), 8253/8254 PIT (`0040h..0046h`), CRTC (`0440h..0443h`), Video Out (`0448h`/`044Ah`),
+  Sprite controller (`0450h`/`0452h`), CD-ROM (`04C0h..04CEh`), Joypads (`04D0h`, `04D2h`,
+  `04D6h`), YM2612 FM (`04D8h..04DFh`), RF5C68 PCM (`04F0h..04F7h`), Palette DAC (`FD90h..FD96h`),
+  and Video mode (`FDA0h`).
+- **Towns OS / Phar Lap HLE (`dos.lisp`, `loader.lisp`):**
+  - Loaders for Phar Lap `.EXP` (`MP` and `P3`), IA-32 `ELF32`, and raw flat 32-bit binaries.
+  - Real IDT trap gates dispatching `INT 21h` (console output, time, DOS/Towns OS version, heap
+    allocation, clean exit) and `INT 90h` TBIOS (screen/VRAM query, VBlank/present, joypad read).
 
-## The hardware
+## Tests
 
-- CPU: Intel 386SX at 16 MHz (16-bit external bus)
-- Memory: 2 MiB
-- Video: FM Towns graphics: two layers, sprites, a CRTC
-- Media: CD-ROM, floppy; sound: YM2612 FM and RF5c68 PCM
-
-## What xspe has for it
-
-- `src/isa/x86/ia32`: IA-32 in 16/32-bit modes (real mode, protected mode, segments, paging)
-
-## What is missing, in order
-
-1. The x86's system level in `src/isa/x86/ia32`: real mode, segmented protected mode, the descriptor tables, interrupts and exceptions, paging (Towns OS and DOS extenders use them)
-2. The 386SX model: the 16-bit bus's timing, no FPU
-3. The memory map and I/O ports, the video layers and sprites, the CD-ROM controller
-4. The boot ROM (LLE)
-
-## Quirks to keep in mind
-
-- Games boot from CD through the ROM; many run under Towns OS with a DOS extender (Phar Lap)
-
-## Inputs
-
-- The system ROMs (local only), CD images (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+- `towns_dev`: unit tests for physical memory, CRTC/palette/layers/sprites compositor, I/O ports,
+  and Phar Lap `.EXP` / `ELF32` loaders.
+- `towns_low` & `lower_towns_low`: executes a 32-bit IA-32 program exercising I/O ports, `INT 21h`,
+  `INT 90h`, Layer 0 + Layer 1 + Sprite rendering, and verifies deterministic frame hash and pixels.
+- `towns_mkimg`, `towns_kit_exp`, `towns_kit_elf`: builds both a Phar Lap `MP` `.exp` and an
+  IA-32 `ELF32` executable and runs them end-to-end through `kit.towns.i486.hle`.
