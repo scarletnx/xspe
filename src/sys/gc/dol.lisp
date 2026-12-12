@@ -1,4 +1,4 @@
-;;;; dol.lisp - a DOL into MEM1, and the CPU and low memory as the IPL leaves them for it.
+;;;; dol.lisp - DOL and GCM disc image loader, and the CPU and low memory as the IPL/apploader leaves them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A DOL ([DOLPHIN] Source/Core/Core/Boot/DolReader.cpp) is a header of
@@ -9,6 +9,15 @@
 ;;;; C0000000h both map MEM1 from 0: the address without its top two
 ;;;; bits), and the BSS zeroed; a section or a BSS outside MEM1 or the file
 ;;;; is refused, said.
+;;;;
+;;;; A GameCube disc image (.iso / .gcm, [DOLPHIN] Boot/Boot_BS2Emu.cpp)
+;;;; carries the magic word C2339F3Dh at 1Ch, the main DOL offset at 420h,
+;;;; the FST offset, size and max size at 424h-42Ch, and bi2.bin at 440h
+;;;; (8 KiB). In HLE mode, the disc image is mounted in the disc interface
+;;;; (di.lisp: cover closed, DMA reads live) while the loader acts as the
+;;;; apploader: it streams the main DOL into MEM1, places the FST and
+;;;; bi2.bin at the top of MEM1, copies the 32-byte disc header to 0000h
+;;;; and populates the OS arena/FST/BI2 globals (30h-3Ch, F0h, F4h).
 ;;;;
 ;;;; No IPL runs (the hle mode). The program starts as the IPL leaves a
 ;;;; program it boots ([DOLPHIN] Boot/Boot_BS2Emu.cpp, the executable's
@@ -33,9 +42,20 @@
 
 (in-package :sys.gc)
 
-(declaim (type u32 *dol-entry* *dol-ea*))
+(declaim (type u32 *dol-entry* *dol-ea* *gcm-arena-lo* *gcm-arena-hi* *gcm-fst-addr* *gcm-fst-size*
+               *gcm-bi2-addr* *gcm-sim-mem*)
+         (type u8 *gcm-boot*)
+         (type (simple-array (unsigned-byte 8) (32)) *gcm-hdr*))
 (defparameter *dol-entry* 0)
-(defparameter *dol-ea* 0)              ; the file in staging memory
+(defparameter *dol-ea* 0)              ; standalone DOL file in staging memory
+(defparameter *gcm-boot* 0)            ; 1 when booted from a GameCube disc image (.iso/.gcm)
+(defparameter *gcm-arena-lo* 0)
+(defparameter *gcm-arena-hi* 0)
+(defparameter *gcm-fst-addr* 0)
+(defparameter *gcm-fst-size* 0)
+(defparameter *gcm-bi2-addr* 0)
+(defparameter *gcm-sim-mem* +mem1-size+)
+(defparameter *gcm-hdr* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun dol-phys (a)
   "a DOL section's address in MEM1"
@@ -54,16 +74,152 @@
   (or (= size 0)
       (and (<= (+ off size) file-size) (dol-ram-ok (dol-phys addr) size))))
 
-(defun dol-load (path-arg)
-  "the DOL named by command-line argument PATH-ARG into RAM -> 0, or an error (said)"
-  (declare (type u32 path-arg))
-  (arg-file-load (size path-arg (setq *dol-ea* (stage-alloc size)) #x100
-                       (if (= +gc-wii+ 1) (+ +mem1-size+ +mem2-size+) +mem1-size+))
-      "dol" "the DOL"
-    (dol-parse size)))
-
 ;; the header's word at O of the DOL at D
 (defmacro dol-word (o) `(mem-read 32 (+ d ,o)))
+
+(defun dol-load-from-handle (h dol-off dol-max)
+  "stream a DOL starting at DOL-OFF inside open host file H (DOL-MAX bytes available) into RAM -> 0 or error"
+  (declare (type u32 h) (type u64 dol-off dol-max))
+  (when (< dol-max #x100)
+    (say 0 "dol: DOL in disc image is truncated (" (udec dol-max) " bytes)")
+    (return-from dol-load-from-handle fmt-e-format))
+  (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
+  (let ((got (host-file-read h dol-off *di-hdr-buf* #x100)))
+    (declare (type s64 got))
+    (when (/= got #x100)
+      (say 0 "dol: cannot read DOL header at disc offset " (hex dol-off 8))
+      (return-from dol-load-from-handle fmt-e-io)))
+  (let ((d *di-hdr-buf*) (bad 0) (max-end 0))
+    (declare (type u32 d max-end) (type u8 bad))
+    (dotimes (i 18)
+      (let* ((off (dol-word (* 4 i))) (addr (dol-word (+ #x48 (* 4 i)))) (sz (dol-word (+ #x90 (* 4 i))))
+             (pa (dol-phys addr)))
+        (declare (type u32 off addr sz pa))
+        (if (or (= sz 0) (and (<= (+ (the u64 off) (the u64 sz)) dol-max) (dol-ram-ok pa sz)))
+            (unless (= sz 0)
+              (when (/= (di-dma-read-handle h (+ dol-off (the u64 off)) pa sz) 0) (setq bad 1))
+              (when (and (< pa +mem1-size+) (> (+ pa sz) max-end)) (setq max-end (+ pa sz))))
+            (progn
+              (say 0 "dol: section " (udec i) " (offset " (hex off 8) ", address " (hex addr 8) ", "
+                   (udec sz) " bytes) is outside the disc or RAM")
+              (setq bad 1)))))
+    (let* ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)) (bpa (dol-phys bss)))
+      (declare (type u32 bss bss-size bpa))
+      (if (not (dol-ram-ok bpa bss-size))
+          (progn (say 0 "dol: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
+                 (setq bad 1))
+          (progn
+            (dotimes (k bss-size) (gc-write8 (+ bpa k) 0))
+            (when (and (> bss-size 0) (< bpa +mem1-size+) (> (+ bpa bss-size) max-end))
+              (setq max-end (+ bpa bss-size))))))
+    (setq *dol-entry* (dol-word #xE0)
+          *gcm-arena-lo* (logior #x80000000 (min +mem1-size+ (logand (+ max-end 31) #xFFFFFFE0))))
+    (if (= bad 1) fmt-e-format 0)))
+
+(defun gcm-load-handle (h size)
+  "mount a GameCube disc image (.iso/.gcm) from open handle H (SIZE bytes) and HLE-boot its main DOL -> 0 or error"
+  (declare (type s32 h) (type u64 size))
+  (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
+  (let ((hu (wrap 32 h)))
+    (declare (type u32 hu))
+    (when (/= (host-file-read hu 0 *di-hdr-buf* #x440) #x440)
+      (host-file-close hu)
+      (say 0 "gcm: cannot read boot header (0440h bytes)")
+      (return-from gcm-load-handle fmt-e-io))
+    (dotimes (i 32) (setf (aref *gcm-hdr* i) (mem-read 8 (+ *di-hdr-buf* i))))
+    (let* ((dol-off (mem-read 32 (+ *di-hdr-buf* #x420)))
+           (fst-off (mem-read 32 (+ *di-hdr-buf* #x424)))
+           (fst-size (mem-read 32 (+ *di-hdr-buf* #x428)))
+           (fst-max (mem-read 32 (+ *di-hdr-buf* #x42C)))
+           (fst-span (max fst-size fst-max))
+           (top-pa +mem1-size+))
+      (declare (type u32 dol-off fst-off fst-size fst-max fst-span top-pa))
+      (when (or (< dol-off #x440) (>= (the u64 dol-off) size))
+        (host-file-close hu)
+        (say 0 "gcm: main DOL offset " (hex dol-off 8) " is outside the disc (" (udec size) " bytes)")
+        (return-from gcm-load-handle fmt-e-format))
+      (di-mount-handle h size)
+      (let ((r (dol-load-from-handle hu (the u64 dol-off) (- size (the u64 dol-off)))))
+        (declare (type s32 r))
+        (when (/= r 0)
+          (di-unmount)
+          (return-from gcm-load-handle r)))
+      (if (> fst-size 0)
+          (if (and (<= (+ (the u64 fst-off) (the u64 fst-size)) size)
+                   (<= fst-span (- +mem1-size+ #x4000)))
+              (let ((fst-pa (logand (- +mem1-size+ fst-span) #xFFFFFFE0)))
+                (declare (type u32 fst-pa))
+                (when (/= (di-dma-read (the u64 fst-off) fst-pa fst-size) 0)
+                  (di-unmount)
+                  (say 0 "gcm: cannot read FST at " (hex fst-off 8))
+                  (return-from gcm-load-handle fmt-e-io))
+                (setq *gcm-fst-addr* (logior #x80000000 fst-pa)
+                      *gcm-fst-size* fst-span
+                      top-pa fst-pa))
+              (progn
+                (di-unmount)
+                (say 0 "gcm: FST (" (hex fst-off 8) ", " (udec fst-size) " bytes) is outside the disc or MEM1")
+                (return-from gcm-load-handle fmt-e-format)))
+          (setq *gcm-fst-addr* 0 *gcm-fst-size* 0))
+      (if (and (>= size #x2440) (>= top-pa #x6000))
+          (let ((bi2-pa (logand (- top-pa #x2000) #xFFFFFFE0)))
+            (declare (type u32 bi2-pa))
+            (when (/= (di-dma-read #x440 bi2-pa #x2000) 0)
+              (di-unmount)
+              (say 0 "gcm: cannot read bi2.bin")
+              (return-from gcm-load-handle fmt-e-io))
+            (let ((sim (mem-read 32 (+ bi2-pa 4))))
+              (declare (type u32 sim))
+              (setq *gcm-sim-mem* (if (/= sim 0) sim +mem1-size+)
+                    *gcm-bi2-addr* (logior #x80000000 bi2-pa)
+                    top-pa bi2-pa)))
+          (setq *gcm-bi2-addr* 0 *gcm-sim-mem* +mem1-size+))
+      (setq *gcm-arena-hi* (logior #x80000000 top-pa)
+            *gcm-boot* 1)
+      (say 1 "gcm: " (udec size) " bytes, dol " (hex dol-off 8) ", fst " (hex fst-off 8)
+           " (" (udec fst-size) " bytes), entry " (hex *dol-entry* 8))
+      0)))
+
+(defun dol-load (path-arg)
+  "the DOL or GameCube disc image (.iso/.gcm) named by command-line argument PATH-ARG into RAM -> 0, or an error (said)"
+  (declare (type u32 path-arg))
+  (setq *gcm-boot* 0 *gcm-arena-lo* 0 *gcm-arena-hi* 0 *gcm-fst-addr* 0 *gcm-fst-size* 0
+        *gcm-bi2-addr* 0 *gcm-sim-mem* +mem1-size+)
+  (let* ((name (stage-alloc 4096))
+         (len (host-arg path-arg name 4000))
+         (h (if (< len 0) -1 (host-file-open name (wrap 32 len)))))
+    (declare (type u32 name) (type s32 len h))
+    (cond ((< len 0) (say 0 "dol: no image was named (argument " (udec path-arg) ")") fmt-e-io)
+          ((< h 0) (say 0 "dol: cannot open the image " (text name len)) fmt-e-io)
+          (t
+           (let* ((hu (wrap 32 h)) (size (host-file-size hu)))
+             (declare (type u32 hu) (type s64 size))
+             (when (< size 0)
+               (host-file-close hu)
+               (say 0 "dol: cannot read the size of the image " (text name len))
+               (return-from dol-load fmt-e-io))
+             (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
+             ;; detect a GameCube disc image by its DVD magic word at offset 1Ch
+             (when (and (>= size #x440)
+                        (= (host-file-read hu 0 *di-hdr-buf* #x20) #x20)
+                        (= (mem-read 32 (+ *di-hdr-buf* #x1C)) +gcm-magic+))
+               (return-from dol-load (gcm-load-handle h (the u64 size))))
+             (let ((max (if (= +gc-wii+ 1) (+ +mem1-size+ +mem2-size+) +mem1-size+)))
+               (declare (type u32 max))
+               (cond ((or (< size #x100) (> size (the s64 max)))
+                      (host-file-close hu)
+                      (say 0 "dol: the DOL " (text name len) " is " (dec size) " bytes, outside 256 to " (udec max))
+                      fmt-e-format)
+                     (t
+                      (setq *dol-ea* (stage-alloc (wrap 32 size)))
+                      (if (< (host-file-read hu 0 *dol-ea* (wrap 32 size)) size)
+                          (progn
+                            (host-file-close hu)
+                            (say 0 "dol: the DOL " (text name len) " could not be read whole (" (dec size) " bytes)")
+                            fmt-e-io)
+                          (progn
+                            (host-file-close hu)
+                            (dol-parse (wrap 32 size))))))))))))
 
 (defun dol-parse (size)
   "the DOL at *DOL-EA* (SIZE bytes) into MEM1 -> 0, or fmt-e-format (said)"
@@ -97,7 +253,7 @@
   nil)
 
 (defun dol-boot ()
-  "the CPU and low memory as the IPL leaves them, pc at the entry"
+  "the CPU and low memory as the IPL/apploader leaves them, pc at the entry"
   (let ((cpu *cpu*))
     (setf (ppu-msr cpu) #x2032                            ; FP IR DR RI
           (aref (ppu-spr cpu) 1008) #x0011C464            ; HID0 (DCFI reads 0)
@@ -107,6 +263,15 @@
           (aref (ppu-spr cpu) 536) #x80001FFF (aref (ppu-spr cpu) 537) #x00000002
           (aref (ppu-spr cpu) 538) #xC0001FFF (aref (ppu-spr cpu) 539) #x0000002A
           (ppu-pc cpu) *dol-entry* (ppu-npc cpu) *dol-entry*)
+    (when (= *gcm-boot* 1)
+      (dotimes (i 32) (mem-write 8 i (aref *gcm-hdr* i)))
+      (mem-write 32 #x24 1)
+      (mem-write 32 #x30 *gcm-arena-lo*)
+      (mem-write 32 #x34 *gcm-arena-hi*)
+      (mem-write 32 #x38 *gcm-fst-addr*)
+      (mem-write 32 #x3C *gcm-fst-size*)
+      (mem-write 32 #xF0 *gcm-sim-mem*)
+      (mem-write 32 #xF4 *gcm-bi2-addr*))
     (mem-write 32 #x20 #x0D15EA5E)
     (mem-write 32 #x28 +mem1-size+)
     (mem-write 32 #x2C 3)

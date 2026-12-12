@@ -18,6 +18,8 @@
     #:+mem1-size+ #:+mem2-base+ #:+mem2-size+ #:gc-read32 #:gc-write32 #:gc-read16 #:gc-write16 #:*gc-unmapped*
     ;; the boot (dol.lisp)
     #:dol-load #:dol-boot #:*dol-entry*
+    ;; the disc interface (di.lisp)
+    #:*di-fh* #:*di-size* #:*di-buf* #:*di-hdr-buf* #:di-mount-handle #:di-unmount #:di-disc-present-p
     ;; the picture (present.lisp)
     #:gc-frame-hash #:gc-show #:*hash-every* #:*present-every* #:xfb-picture-size #:xfb-pixel
     ;; the expansion interface's UART: the text a program writes to it (exi.lisp)
