@@ -7,6 +7,8 @@ set(agx_src ${PROJECT_SOURCE_DIR}/src/isa/agx)
 xspe_eval_test(agx_tables ${XSPE_CORE} ${XSPE_AGX} ${agx_t}/tables.lisp)
 # the guest runs Mesa's compile of vkfill.comp from a control stream of our own
 xspe_eval_test(agx_exec ${XSPE_CORE} ${XSPE_AGX} ${agx_t}/exec.lisp)
+# concrete execution tests across all AGX instruction groups (136/136)
+xspe_eval_test(agx_sem ${XSPE_CORE} ${XSPE_AGX} ${agx_t}/sem.lisp)
 # the raw host's DRM steps (drm.lisp) on the guest (devref.lisp): the same work, our own AGX program; its hash is
 # the one of the loop through Mesa
 xspe_eval_test(agx_host ${XSPE_CORE} ${XSPE_AGX} ${agx_src}/devref.lisp ${agx_t}/hostrun.lisp)

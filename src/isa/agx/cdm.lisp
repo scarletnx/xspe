@@ -57,7 +57,9 @@
   (declare (type agx cpu))
   (dotimes (k 256) (setf (aref (agx-r cpu) k) 0))
   (dotimes (k 128) (setf (aref (agx-srs cpu) k) 0))
-  (setf (agx-live cpu) 0 (agx-exec cpu) 0))
+  (setf (agx-live cpu) 0 (agx-exec cpu) 0 (agx-sp cpu) 0
+        (agx-sample-mask cpu) #xFFFF (agx-depth cpu) 0 (agx-stencil cpu) 0
+        (agx-frag-x cpu) 0 (agx-frag-y cpu) 0))
 
 (defun agx-launch (usc-base pipeline gx gy gz lx ly lz)
   "run one launch: 0, or the first refusal's code (of the instructions, else of the stream)"
@@ -112,6 +114,7 @@
       (dotimes (z tz)
         (dotimes (y ty)
           (dotimes (x tx)
+            (dotimes (k 65536) (setf (aref *agx-local-mem* k) 0))
             (dotimes (g groups)
               (when (= *agx-refusal* 0)
                 (dotimes (l +agx-simd+)

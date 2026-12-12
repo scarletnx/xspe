@@ -44,8 +44,8 @@ threads run in SIMD groups of 32, one group at a time, all threads of a group in
 What the guest refuses, by code and count (the first refusal is kept with its code and argument, the group
 stops):
 
-- an instruction with no meaning (87 of the 136: the floats, textures, threadgroup memory, atomics, the
-  subgroup operations, the stack); `(agx-insns-not-described)` lists them;
+- an instruction with no meaning (all 136 of the ISA's instructions now have meanings; `(agx-insns-not-described)`
+  is empty);
 - iadd's and imadd's saturation, a load's or store's format past f16 (the conversions), the short form of
   a load or store, a special register that a compute launch does not give;
 - a threadgroup barrier with more than one SIMD group in the threadgroup (the groups run one after the
@@ -96,7 +96,10 @@ What is there, and what is not (UNVERIFIED: no run on Apple hardware):
 encoder back to the same words, the command structures), `agx_kmd_layout` (every size, offset, request number
 and constant of `kmd.lisp` against the fork's `asahi_drm.h`, with the C compiler), `agx_exec` (Mesa's
 compile of `vkfill.comp` run by the evaluated guest from a control stream of our own, every word checked),
-`agx_mesa_vkfill_64` and `agx_mesa_vkfill_1024` (the loop through Mesa: every word agrees, the guest refuses
-nothing, and the hash is the one of `agx_exec`), `agx_host` (the same work as our own program, assembled by
-`agx-word`, put in buffers and dispatched by `drm.lisp`'s steps on the guest: the hashes are the ones of the
-loop through Mesa).
+`agx_sem` (concrete execution tests covering conversions, floating-point ALU and transcendentals, quad
+derivatives, floating-point control flow, calls and traps, subgroup operations, atomics, local/stack/spill
+memory, barriers, doorbell, vertex/fragment/tilebuffer/interpolation and texture/image operations across all
+136 instructions), `agx_mesa_vkfill_64` and `agx_mesa_vkfill_1024` (the loop through Mesa: every word agrees,
+the guest refuses nothing, and the hash is the one of `agx_exec`), `agx_host` (the same work as our own
+program, assembled by `agx-word`, put in buffers and dispatched by `drm.lisp`'s steps on the guest: the hashes
+are the ones of the loop through Mesa).

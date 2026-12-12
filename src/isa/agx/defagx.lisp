@@ -166,31 +166,40 @@
           ((assoc "size16" props :test #'string=) 16)
           (t nil)))
 
+  (defun agx-count-of-props (props)
+    (let ((p (assoc "count" props :test #'string=)))
+      (and p (second p))))
+
   (defun agx-pick-case (encoding imm-name keys)
-    "the first case of ENCODING whose immediate is IMM-NAME, whose size property agrees with :size in KEYS
-     and that has every modifier KEYS names"
-    (let ((size (getf keys :size)) (named (loop for (k nil) on keys by #'cddr unless (eq k :size) collect k)))
+    "the first case of ENCODING whose immediate is IMM-NAME (or :none for a case without an immediate), whose
+     size/prop-count properties agree with :size/:prop-count in KEYS and that has every modifier KEYS names"
+    (let ((size (getf keys :size)) (cnt (getf keys :prop-count))
+          (named (loop for (k nil) on keys by #'cddr unless (member k '(:size :prop-count)) collect k)))
       (or (find-if (lambda (c)
-                     (let ((imm (getf c :imm)) (ps (agx-size-of-props (getf c :props))))
-                       (and imm (string-equal (first imm) (string imm-name))
+                     (let ((imm (getf c :imm))
+                           (ps (agx-size-of-props (getf c :props)))
+                           (pc (agx-count-of-props (getf c :props))))
+                       (and (if (eq imm-name :none) (null imm) (and imm (string-equal (first imm) (string imm-name))))
                             (or (null size) (null ps) (= size ps))
+                            (or (null cnt) (and pc (= cnt pc)))
                             (every (lambda (k) (find (string-downcase (symbol-name k)) (getf c :mods)
                                                      :key #'first :test #'string=))
                                    named))))
                    (agx-encoding encoding))
-          (error "the AGX encoding ~S has no case of immediate ~A~@[ of size ~D~] with ~{~(~A~)~^, ~}"
-                 encoding imm-name size named))))
+          (error "the AGX encoding ~S has no case of immediate ~A~@[ of size ~D~]~@[ of count ~D~] with ~{~(~A~)~^, ~}"
+                 encoding imm-name size cnt named))))
 
   (defun agx-operand-forms (encoding op)
     "(fixed . forms): the operand OP's value in ENCODING as fixed bits and value forms (each in the operand's
      own bits)"
     (destructuring-bind (case-name value &rest keys) op
       (let* ((c (agx-pick-case encoding case-name keys))
-             (imm (getf c :imm)) (shift (third imm)) (bits (fourth imm))
-             (forms nil))
-        (push (agx-deposit-form (if (= shift 0) value `(ash ,value ,(- shift))) bits) forms)
+             (imm (getf c :imm)) (forms nil))
+        (when imm
+          (let ((shift (third imm)) (bits (fourth imm)))
+            (push (agx-deposit-form (if (= shift 0) value `(ash ,value ,(- shift))) bits) forms)))
         (loop for (k v) on keys by #'cddr
-              unless (eq k :size)
+              unless (member k '(:size :prop-count))
                 do (let ((m (find (string-downcase (symbol-name k)) (getf c :mods) :key #'first :test #'string=)))
                      (push (agx-deposit-form v (third m)) forms)))
         ;; a modifier not given takes its enumeration's default (a register's hint: none, 1; never 0, which

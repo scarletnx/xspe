@@ -52,7 +52,9 @@
   (agx-vm-reset)
   (setq *agx-vm-next* 0 *agx-queues-next* 0 *agx-submits* 0 *agx-computes* 0 *agx-refused-cmds* 0 *agx-objects* 0
         *agx-bad-requests* 0 *agx-time-ns* 0 *agx-refusal* 0 *agx-refusal-arg* 0 *agx-refusals* 0 *agx-steps* 0
-        *agx-cdm-refusal* 0 *agx-cdm-refusal-arg* 0 *agx-launches* 0 *agx-groups-run* 0)
+        *agx-cdm-refusal* 0 *agx-cdm-refusal-arg* 0 *agx-launches* 0 *agx-groups-run* 0
+        *agx-call-depth* 0 *agx-trapped* 0 *agx-doorbell* 0 *agx-doorbell-count* 0
+        *agx-skip-doorbell* 0 *agx-no-varyings* 0)
   (dotimes (q +agx-max-queues+) (setf (aref *agx-queue-live* q) 0 (aref *agx-queue-usc* q) 0 (aref *agx-queue-vm* q) 0)))
 
 ;;; a field of the request's struct at the variable ARG
