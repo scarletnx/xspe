@@ -276,7 +276,7 @@
                              (let ((a (scan (car y)))
                                    (b (scan (cdr y))))
                                (setf (gethash y impure)
-                                     (or (member (car y) '(throw setq setf mem-write wmem-write smem-write))
+                                     (or (member (car y) '(throw setq setf mem-write wmem-write smem-write le-store word-store))
                                          a b)))))))))
                (hoistable-p (y env expr-p)
                  (and expr-p (null env) (consp y) (symbolp (car y))

@@ -725,6 +725,26 @@
            (unless n (unprovable "a variable access width" x))
            (mem-value n (bv-low (blast (second args) env 32) 32)
                       (and (string= name "MEM-READ") (not (member (third args) '(:le :little)))))))
+        ((and name (string= name "WORD-MEM"))
+         (let ((w (const-int (first args) nil))
+               (k (const-int (second args) nil))
+               (be (member (third args) '(:be :big))))
+           (unless (and w k (> k 0) (<= (* 8 k) w))
+             (unprovable "a variable word-memory shape" x))
+           (let* ((wa (bv-low (blast (fourth args) env 32) 32))
+                  (base (if (= (logand k (1- k)) 0)
+                            (bv-low (bv-shl-const wa (1- (integer-length k)) 32) 32)
+                            (bv-low (bv-mul wa (bv-const k) 32) 32)))
+                  (lo (mem-value (* 8 k) base be))
+                  (v (make-array (1+ w) :initial-element 0)))
+             (dotimes (i (* 8 k)) (setf (svref v i) (bv-bit lo i)))
+             ;; upper padding bits above 8*K are symbolic so no plan may assume they are zero
+             (when (> w (* 8 k))
+               (let* ((pbits (- w (* 8 k)))
+                      (pbytes (ceiling pbits 8))
+                      (pad (mem-value (* 8 pbytes) base nil :space :word-pad)))
+                 (dotimes (i pbits) (setf (svref v (+ (* 8 k) i)) (bv-bit pad i)))))
+             v)))
         ((and name (string= name "WMEM-READ"))
          (let ((n (const-int (first args) nil)))
            (unless n (unprovable "a variable access width" x))
@@ -752,7 +772,7 @@
          (when *prove-run* (throw 'prove-run "an undefined value"))
          (bv-input (or (const-int (first args) nil) 64)))
         ((and (macro-function op)
-              (not (member name '("MEM-WRITE" "LE-STORE" "WMEM-WRITE" "SMEM-WRITE" "X86-SSTORE") :test #'string=)))
+              (not (member name '("MEM-WRITE" "LE-STORE" "WORD-STORE" "WMEM-WRITE" "SMEM-WRITE" "X86-SSTORE") :test #'string=)))
          (blast (macroexpand-1 x) env need))
         (t (unprovable "an operation the prover does not know" op)))))
 
@@ -896,7 +916,8 @@
          (multiple-value-bind (new names) (blast-bindings (car x) (second x) env)
            (let ((*fexact-bindings* names)) (blast-store (car (last (cddr x))) new))))
         ((or (string= name "MEM-WRITE") (string= name "LE-STORE"))
-         (let* ((n (const-int (second x) nil)) (k (floor n 8)) (be (string= name "MEM-WRITE"))
+         (let* ((n (const-int (second x) nil)) (k (floor n 8))
+                (be (and (string= name "MEM-WRITE") (not (member (fifth x) '(:le :little)))))
                 (a (bv-low (blast (third x) env 32) 32)) (v (blast (fourth x) env n)))
            (values
             (loop for j below k
@@ -904,6 +925,23 @@
                                 (let ((pos (if be (- k 1 j) j)))
                                   (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
             :flat)))
+        ((string= name "WORD-STORE")
+         (let* ((w (const-int (second x) nil))
+                (k (const-int (third x) nil))
+                (be (member (fourth x) '(:be :big))))
+           (unless (and w k (> k 0) (<= (* 8 k) w))
+             (unprovable "a variable word-store shape" x))
+           (let* ((wa (bv-low (blast (fifth x) env 32) 32))
+                  (base (if (= (logand k (1- k)) 0)
+                            (bv-low (bv-shl-const wa (1- (integer-length k)) 32) 32)
+                            (bv-low (bv-mul wa (bv-const k) 32) 32)))
+                  (v (blast (sixth x) env (* 8 k))))
+             (values
+              (loop for j below k
+                    collect (cons (byte-address base j 32)
+                                  (let ((pos (if be (- k 1 j) j)))
+                                    (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
+              :flat))))
         ((string= name "WMEM-WRITE")
          (let* ((n (const-int (second x) nil)) (k (floor n 8)) (be (member (fifth x) '(:be :big)))
                 (a (bv-low (blast (third x) env 64) 64)) (v (blast (fourth x) env n)))
@@ -1850,9 +1888,7 @@
           (let ((pre (if assume (blast-bool assume nil) 1)))
             (cond ((not (equal spa spb))
                    (list :refuted (list (cons :space (list spa spb)))))
-                  ((/= (length sa) (length sb))
-                   (list :refuted (list (cons :bytes (list (length sa) (length sb))))))
-                  (t
+                  ((= (length sa) (length sb))
                    (let ((same 1))
                      (loop for (aa . ab) in sa for (ba . bb) in sb
                            do (setq same (aig-and same (aig-and (bv-eq aa ba) (bv-eq ab bb)))))
@@ -1861,6 +1897,26 @@
                               (let ((bytes (mapcar (lambda (ab) (cons (bv-constant (car ab)) (bv-constant (cdr ab))))
                                                    (let ((*prove-host* host)) (blast-store store nil)))))
                                 (and (every (lambda (ab) (and (car ab) (cdr ab))) bytes) bytes))))
+                       (miter (logxor 1 same) pre
+                              :assume-test assume
+                              :sides (lambda () (list (run a nil) (run b t)))))))
+                  (t
+                   ;; Different byte counts (e.g. a byte/halfword guest store lowered to a K-byte
+                   ;; read-modify-write word store): the two stores agree iff every touched byte
+                   ;; address ends with the same final byte (unchanged bytes match initial memory)
+                   (let* ((addr-bits (cond ((eq spa :flat) 32) ((eq spa :wide) 64) ((integerp spa) spa) (t 32)))
+                          (same 1)
+                          (addrs (append (mapcar #'car sa) (mapcar #'car sb))))
+                     (flet ((final-byte (writes addr)
+                              (let ((cur (mem-value 8 addr nil :addr-bits addr-bits :space spa)))
+                                (dolist (wb writes cur)
+                                  (setq cur (bv-mux (bv-eq (car wb) addr) (cdr wb) cur 9)))))
+                            (run (store host)
+                              (let ((bytes (mapcar (lambda (ab) (cons (bv-constant (car ab)) (bv-constant (cdr ab))))
+                                                   (let ((*prove-host* host)) (blast-store store nil)))))
+                                (and (every (lambda (ab) (and (car ab) (cdr ab))) bytes) bytes))))
+                       (dolist (p addrs)
+                         (setq same (aig-and same (bv-eq (final-byte sa p) (final-byte sb p)))))
                        (miter (logxor 1 same) pre
                               :assume-test assume
                               :sides (lambda () (list (run a nil) (run b t)))))))))))))
