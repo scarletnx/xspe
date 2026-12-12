@@ -1,50 +1,78 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/threedo: Panasonic 3DO Interactive Multiplayer (a skeleton)
+# src/sys/threedo: Panasonic 3DO Interactive Multiplayer
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=threedo` stops at configure time (`machine.cmake`) and names what is missing.
+ARM60 at 12.5 MHz (`src/isa/a32`, model `arm7di` with `XSPE_A32_BUS`), 2 MiB DRAM, 1 MiB VRAM,
+32 KiB word-strided NVRAM, optional 1 MiB BIOS ROM (`$03000000`, overlaid at `$00000000`),
+MADAM ASIC (with SPORT 2 KiB page fill/copy), CLIO ASIC (16 hardware timers, INT0/INT1 IRQ and FIQ
+routing, scanline counter `VCNT`), VDL RGB555 display scan-out (linear and `LRFORM`, with CLUT
+overrides), and an AIF / Opera / raw ARM60 binary loader.
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Layout
 
-CPU status: the CPU is in xspe (`src/isa/a32`, model `arm7di`).
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `a32` (`arm7di`), `XSPE_A32_BUS`, `vk`/`sw` presenter, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.threedo` package and exports |
+| `sched.lisp` | 12.5 MHz NTSC timing (792 cycles/line, 263 lines/frame) and guest memory layout |
+| `madam.lisp` | MADAM ASIC (`$03300000`): revision/config, DMA control, SPORT 2 KiB VRAM fill/copy |
+| `clio.lisp` | CLIO ASIC (`$03400000`): `VCNT`, `VDLPTR`, `DISPCTL`, INT0/INT1 IRQ/FIQ, 16 timers |
+| `vdl.lisp` | Video Display List (VDL) chain parser, 32-entry CLUT, and 320x240 linear/`LRFORM` RGB555 renderer |
+| `mem.lisp` | 32-bit 3DO memory map, cycle clock, and `arm-bus` callbacks |
+| `loader.lisp` | ARM Image Format (AIF), Opera volume header detector, raw ARM60 binary, and `--bios` loader |
+| `present.lisp`, `show.lisp` | 320x240 picture hashing and presenter hook |
+| `loop.lisp`, `main.lisp` | Power-on reset, frame loop, and CLI options |
 
-## The hardware
+## What is described
 
-- CPU: ARM60, ARMv3, 12.5 MHz (big-endian in the 3DO: to check)
-- Memory: 2 MiB DRAM, 1 MiB VRAM
-- Custom chips: MADAM (the CEL engine, a 2D quad drawer; DMA; the math co-processor) and CLIO (DSP for audio, timers, I/O)
-- Media: 2x CD-ROM
+- **Memory map:** 2 MiB DRAM (`$00000000`), 1 MiB VRAM (`$00200000`), 1 MiB BIOS ROM (`$03000000`,
+  overlaid at `$00000000` until MADAM `MSYSBITS` clears bit 0), 32 KiB NVRAM (`$03140000`, byte on
+  4-byte word stride), MADAM (`$03300000`), and CLIO (`$03400000`).
+- **MADAM & SPORT:** Hardware revision/memory configuration, DMA control, and 2 KiB VRAM page colour
+  fill and VRAM-to-VRAM page copy with 32-bit write mask.
+- **CLIO timers & interrupts:** 16 x 16-bit timers with auto-reload and odd-timer INT0 interrupt
+  generation, VBlank `V0`/`V1` interrupts, and INT0/INT1 routing to ARM60 `IRQ` and `FIQ`.
+- **VDL display scan-out:** Direct linear 320x240 16-bit RGB555 framebuffer or chained VDL nodes
+  supporting per-segment framebuffer pointers, `LRFORM` two-row interleaving, 32-entry RGB CLUT
+  loads, and solid background fills.
 
-## What xspe has for it
+## Options
 
-- `src/isa/a32`: A32/T32/T16 from sail-arm, model `arm7di` (ARMv3, 32-bit configuration)
+The options of every machine are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
 
-## What is missing, in order
+<!-- modes -->
+Modes: `hle` (the default; `-DXSPE_MODE`). Programs run directly from a loaded AIF or raw ARM60
+binary, or from an optional local BIOS ROM via `--bios`.
 
-1. An ARMv3 model of `src/isa/a32`: no Thumb, no BX, no halfword or signed loads, no CLZ; MUL/MLA and the long multiplies only where ARMv3M has them; the 26-bit address modes if the 3DO uses them (to check)
-2. The memory map, MADAM's CEL engine, CLIO's timers and interrupts
-3. CLIO's DSP (a custom ISA of its own)
-4. The OS (Portfolio): its kernel and folios, HLE or LLE from its BIOS
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hash N` | 0: never | print a hash of the screen every N frames |
+| `--entry ADDR` | 0: from AIF or `$010000` | override start address in decimal |
+| `--bios FILE` | none | optional 1 MiB 3DO BIOS ROM image |
 
-## Quirks to keep in mind
+## Gaps
 
-- ARMv3's PC reads as the instruction + 8, as later ARMs, but a store of R15 is implementation defined
-- The CEL engine's pixel formats and its packed/coded cels
+- MADAM CEL quad rasteriser, hardware matrix/divider co-processor, CLIO audio DSP, CD-ROM drive
+  protocol, and Portfolio OS HLE folios are not described yet.
 
 ## Inputs
 
-- The BIOS (local only, never in git)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
+- AIF / raw ARM60 binaries, Opera disc images, and optional 3DO BIOS ROMs (all local only). No ROM,
+  BIOS, firmware, or disc image goes into git ([docs/tests.md](../../../docs/tests.md)).
 
-## Where to start
+## Tests
 
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+In a `threedo` build (`tests/sys/threedo/tests.cmake`):
+
+- `threedo_dev`: DRAM/VRAM/NVRAM byte-strided map, MADAM SPORT fill/copy with write mask, CLIO timer
+  underflow & INT0/IRQ/FIQ routing, VDL chain with CLUT override and `LRFORM` rendering, and AIF /
+  Opera header detection.
+- `threedo_low` / `lower_threedo_low`: boots a real ARM60 (`arm7di`) AIF binary that fills two VRAM
+  regions via SPORT, constructs a 2-node VDL split screen in DRAM, enables CLIO VBlank (`V0`) and
+  Timer 1 IRQs with a custom ARM IRQ handler at `$00000018`, and checks deterministic pixels,
+  sentinel/counters, and frame hash over 2 frames.
+- `threedo_kit`: runs a generated `.aif` binary through the `threedo` kit binary and checks `--peek`
+  and `--frame-hash 1`.
