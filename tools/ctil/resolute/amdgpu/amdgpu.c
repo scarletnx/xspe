@@ -211,6 +211,41 @@ void CTIL_N(host_amdgpu_map_to_guest)(uint32_t map, uint64_t off, uint32_t ea, u
     memcpy(CTIL_MEM_PTR(ea), (unsigned char *)maps[map - 1].p + off, n);
 }
 
+/* a pixel's R and B bytes exchanged (R G B X and B G R X are each other's) */
+#define AMDGPU_SWAP_RB(c) (((c) & 0xFF00FF00u) | ((c) & 0xFFu) << 16 | ((c) >> 16 & 0xFFu))
+
+uint64_t CTIL_N(host_amdgpu_map_to_host)(uint32_t map, uint64_t off, uint64_t dst, uint32_t n, uint32_t src_bgrx,
+                                         uint32_t dst_bgrx, uint32_t hash)
+{
+    const uint32_t *s;
+    uint32_t *d = (uint32_t *)(uintptr_t)dst;
+    uint32_t i, swap = (src_bgrx != 0) != (dst_bgrx != 0);
+    uint64_t h = 0xCBF29CE484222325ull;
+    if (map < 1 || map > AMDGPU_MAPS || !maps[map - 1].p || off > maps[map - 1].size ||
+        maps[map - 1].size - off < (uint64_t)n * 4 || off % 4) {
+        CTIL_N(trap)("a map access outside its mapping", "amdgpu");
+        return 0;
+    }
+    s = (const uint32_t *)((const unsigned char *)maps[map - 1].p + off);
+    if (!hash) {
+        if (d && !swap)
+            memcpy(d, s, (size_t)n * 4);
+        else if (d)
+            for (i = 0; i < n; i++)
+                d[i] = AMDGPU_SWAP_RB(s[i]);
+        return 0;
+    }
+    /* one read of each pixel: stored (as it is, or swapped) and hashed as R << 16 | G << 8 | B */
+    for (i = 0; i < n; i++) {
+        uint32_t c = s[i];
+        if (d)
+            d[i] = swap ? AMDGPU_SWAP_RB(c) : c;
+        h = (h ^ (src_bgrx ? (c & 0xFFFFFFu) : ((c & 0xFFu) << 16 | (c & 0xFF00u) | (c >> 16 & 0xFFu)))) *
+            0x100000001B3ull;
+    }
+    return h;
+}
+
 uint64_t CTIL_N(host_amdgpu_now_ns)(void)
 {
     struct timespec ts;
@@ -282,6 +317,19 @@ void CTIL_N(host_amdgpu_map_to_guest)(uint32_t map, uint64_t off, uint32_t ea, u
     (void)ea;
     (void)n;
     CTIL_N(trap)("no mapping here", "amdgpu");
+}
+uint64_t CTIL_N(host_amdgpu_map_to_host)(uint32_t map, uint64_t off, uint64_t dst, uint32_t n, uint32_t src_bgrx,
+                                         uint32_t dst_bgrx, uint32_t hash)
+{
+    (void)map;
+    (void)off;
+    (void)dst;
+    (void)n;
+    (void)src_bgrx;
+    (void)dst_bgrx;
+    (void)hash;
+    CTIL_N(trap)("no mapping here", "amdgpu");
+    return 0;
 }
 uint64_t CTIL_N(host_amdgpu_now_ns)(void) { return 0; }
 #endif

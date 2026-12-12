@@ -429,6 +429,13 @@ counted. Every buffer is made when the GPU opens. A clear lands in guest memory 
 guest that reads or writes the cleared pixels with its CPU before the flip sees the old pixels, or loses its
 writes. Nothing fences that yet (a question for the maintainer in the commit).
 
+The SX rasterizer's picture goes to the screen as core's zero-copy solver plans it (`src/core/bufplan.lisp`,
+from the facts at the top of `amraster.lisp`): the picture shader writes the byte order the window takes (B G R X
+in an X11, Win32 or Wayland window, else R G B X), and when its frame retires the out slice is copied once into the
+window's picture memory, with no swap, in one call (`host-amdgpu-map-to-host`). With `--frame-hashes` the same read
+makes the frame's hash. That copy (the CPU's) is the one that stays: the window's import of the slice as a dma-buf
+is not written. The picture array of `amframe.lisp` is not used on this way.
+
 It does not touch the desktop. The node is the build model's (gfx1036 by default: Raphael's and
 Granite Ridge's integrated GPU, which on a desktop usually drives no screen); a GPU of another family,
 such as the discrete GPU a Wayland compositor draws with, is closed as soon as its family is read.

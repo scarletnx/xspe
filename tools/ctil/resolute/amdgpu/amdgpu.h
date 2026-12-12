@@ -39,6 +39,11 @@ uint32_t CTIL_N(host_amdgpu_map_read32)(uint32_t map, uint64_t off);
 uint64_t CTIL_N(host_amdgpu_map_read64)(uint32_t map, uint64_t off);
 /* N bytes of the map at OFF copied to guest memory at EA (a trap outside the map or past guest memory's top) */
 void CTIL_N(host_amdgpu_map_to_guest)(uint32_t map, uint64_t off, uint32_t ea, uint32_t n);
+/* N pixels of the map at OFF (R G B X, or B G R X with SRC_BGRX) stored at the host address DST (0: nowhere) in the
+   order DST_BGRX gives, one pass -> with HASH the 64-bit FNV-1a of each pixel's R << 16 | G << 8 | B, else 0
+   (src/isa/rdna/kmd.lisp, HOST-AMDGPU-MAP-TO-HOST) */
+uint64_t CTIL_N(host_amdgpu_map_to_host)(uint32_t map, uint64_t off, uint64_t dst, uint32_t n, uint32_t src_bgrx,
+                                         uint32_t dst_bgrx, uint32_t hash);
 /* the last failure's errno, and an errno's text printed (strerror) */
 int32_t CTIL_N(host_amdgpu_errno)(void);
 void CTIL_N(host_amdgpu_say_errno)(int32_t e);

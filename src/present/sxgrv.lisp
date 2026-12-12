@@ -18,7 +18,8 @@
 ;;;;   0  local memory (mem, sx-mem-read/write/and/or): linear u32 words of row stride *SX-MEM-W*
 ;;;;   1  the parameter block (param): byte offset is word 0 of the dispatch's constants, words 0..6 are
 ;;;;      words 1..7 of the constants as well; any other K is a load of binding 1
-;;;;   2  the output picture (sx-out-write: linear RGBA8 words of row stride (param :w)), or codec tables (sxgcd.lisp)
+;;;;   2  the output picture (sx-out-write: linear 32-bit pixels of row stride (param :w), R G B X or, with
+;;;;      *SX-OUT-BGRX*, B G R X bytes), or codec tables (sxgcd.lisp)
 ;;;;   3  the upload chunk (up: bulk data, word K at byte offset 4 * K)
 ;;;;
 ;;;; Memory is ordered per binding (SXG-STATE): SXG-STORE gives a binding its next state, after the loads of
@@ -287,16 +288,25 @@
   (sxg-atomic-or 0 (sxg-mem-addr x y) v)
   nil)
 
+(declaim (type u32 *sx-out-bgrx*))
+(defparameter *sx-out-bgrx* 0
+  "the byte order SX-OUT-WRITE stores a pixel in, fixed when a shader is built: 0 R G B X (DRM's XB24, R the low
+   byte), 1 B G R X (XR24, an X11 or Win32 window's own). A presenter whose screen takes its output picture as it
+   is (amraster.lisp) sets it to the screen's order before it builds its shaders; the others keep 0")
+
 (defun sx-out-write (x y r g b)
-  "store opaque RGBA8 pixel (R, G, B, 255) at (X, Y) of the output picture (binding 2, stride :W)"
+  "store opaque pixel (R, G, B, 255) at (X, Y) of the output picture (binding 2, stride :W), its bytes in the
+   order *SX-OUT-BGRX* gives"
   (declare (type u32 x y r g b))
   (let* ((w (sxg-param (sxg-const 3)))
          (addr (sxg-node "shl" (sxg-node "add" (sxg-node "mul" y w) x) (sxg-const 2)))
-         (rg (sxg-node "or" (sxg-node "and" r (sxg-const 255))
+         (lo (if (= *sx-out-bgrx* 0) r b))
+         (hi (if (= *sx-out-bgrx* 0) b r))
+         (rg (sxg-node "or" (sxg-node "and" lo (sxg-const 255))
                        (sxg-node "shl" (sxg-node "and" g (sxg-const 255)) (sxg-const 8))))
-         (ba (sxg-node "or" (sxg-node "shl" (sxg-node "and" b (sxg-const 255)) (sxg-const 16))
+         (ba (sxg-node "or" (sxg-node "shl" (sxg-node "and" hi (sxg-const 255)) (sxg-const 16))
                        (sxg-const #xFF000000))))
-    (declare (type u32 w addr rg ba))
+    (declare (type u32 w addr lo hi rg ba))
     (sxg-store 2 addr (sxg-node "or" rg ba))))
 
 ;;; ---- 32/64-bit integer and float value helpers
