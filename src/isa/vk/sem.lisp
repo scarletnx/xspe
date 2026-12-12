@@ -191,6 +191,12 @@
   (setf (gs raster line-stipple-factor) factor
         (gs raster line-stipple-pattern) pattern))
 
+(defvk vkCmdSetLineRasterizationModeEXT (mode)
+  (setf (vkm-cmd-line-raster-mode vk) mode))
+
+(defvk vkCmdSetTessellationDomainOriginEXT (origin)
+  (setf (vkm-cmd-tess-origin vk) origin))
+
 (defvk vkCmdSetPrimitiveRestartIndexEXT (index)
   (setf (gs primitive restart-index) index))
 

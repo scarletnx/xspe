@@ -296,6 +296,8 @@
 
 (defvk vkCmdBindPipeline (bind-point pipeline)
   (:cost :pipeline)
-  (when (= bind-point (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS))
-    (setf (gs pipeline handle) pipeline)
-    (vk-pipeline-apply vk pipeline)))
+  (cond ((= bind-point (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS))
+         (setf (gs pipeline handle) pipeline)
+         (vk-pipeline-apply vk pipeline))
+        ((= bind-point (vk-value VK_PIPELINE_BIND_POINT_COMPUTE))
+         (setf (vkm-cmd-compute-pipeline vk) pipeline))))

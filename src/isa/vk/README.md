@@ -25,6 +25,8 @@ effect on the same state.
 | `defvk.lisp` | `defvk`, the reference model, the canonical and Vulkan enumeration maps, dynamic-state bits |
 | `sem.lisp` | Command semantics: dynamic state, binds, rendering, draws, clears |
 | `pipe.lisp` | The state a pipeline bakes in (`vkCreateGraphicsPipelines`), and binding it |
+| `sem-cmd.lisp` | Command-buffer semantics: compute dispatch, indirect-count draws, transfers, barriers, events, queries, render pass 2, descriptor buffers, debug labels |
+| `sem-obj.lisp` | Object lifecycle, memory allocation and binding, synchronisation, queues, WSI/swapchain and physical-device/device queries |
 | `cost.lisp` | Cost classes, the cost hook, `vk-state-change-plan`, and `vk-op-plan` (an operation to its command) |
 | `host.lisp` | Commands as `defhost`s for the `vulkan` resolute, and the reference trace |
 | `emit.lisp` | The run-time emitter (static subset): canonical state to structs and calls |
