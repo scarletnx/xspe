@@ -8,20 +8,20 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(ppu-a64-tilings ppu-a64-search ppu-a64-vec-search print-ppu-a64))
+  (export '(ppu-a64-tilings ppu-a64-vec-tilings ppu-a64-search ppu-a64-vec-search print-ppu-a64))
 
-  (defvar *ppu-a64-tilings* nil "the plans, once searched in this process")
+  (defvar *ppu-a64-tilings* nil "the scalar integer plans, once searched in this process")
+  (defvar *ppu-a64-vec-tilings* nil "the full integer + VMX/FP plans, once searched in this process")
 
   (defun ppu-a64-search (&optional names (strategy :cover))
-    "PPU -> A64 integer/scalar variants via the generic DEFINSN front (GUEST-SEARCH);
-     leaves 128-bit VMX files out until src/rec/gena64.lisp emits NEON plans"
+    "PPU -> A64 integer/scalar variants via the generic DEFINSN front (GUEST-SEARCH)"
     (guest-search 'isa.ppc::ppu (isel-host :a64)
                   :names names :strategy strategy
                   :slots *ppu-slots* :files '(fpr)
                   :extra-readers *ppu-extra-readers* :fpr-compat t :seeds *ppu-seeds* :narrow-scalar t))
 
   (defun ppu-a64-vec-search (&optional names (strategy :cover))
-    "PPU -> A64 full variants (integer + VMX 128-bit NEON) via the generic DEFINSN front"
+    "PPU -> A64 full variants (integer + scalar FP + VMX 128-bit NEON) via the generic DEFINSN front"
     (guest-search 'isa.ppc::ppu (isel-host :a64)
                   :names names :strategy strategy
                   :slots *ppu-slots* :files *ppu-files*
@@ -30,6 +30,10 @@
   (defun ppu-a64-tilings ()
     "PPU-A64-SEARCH's result"
     (or *ppu-a64-tilings* (setq *ppu-a64-tilings* (pair-search "PPU -> A64" #'ppu-a64-search))))
+
+  (defun ppu-a64-vec-tilings ()
+    "PPU-A64-VEC-SEARCH's result (integer + VMX/FP)"
+    (or *ppu-a64-vec-tilings* (setq *ppu-a64-vec-tilings* (pair-search "PPU -> A64 (vec)" #'ppu-a64-vec-search))))
 
   (defun print-ppu-a64 (&optional (samples 0))
     (print-guest-tilings 'isa.ppc::ppu (isel-host :a64) (ppu-a64-tilings)

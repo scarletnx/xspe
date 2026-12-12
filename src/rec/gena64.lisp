@@ -1,60 +1,94 @@
-;;;; gena64.lisp - emitters made from isel plans, at build time: the A64 forms of a plan.
+;;;; gena64.lisp - emitters made from isel plans, at build time: the A64 scalar, FP and NEON forms of a plan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The host layer of gen.lisp (its header) for A64 (src/isel/a64.lisp's tiles, emita64.lisp's emitter). A plan
-;;;; node is (:op op rkind okinds child...) or (:leaf x) or (:static test a b), as on x86-64; an A64 tile is
-;;;; one of three:
+;;;; The host layer of gen.lisp for A64 (src/isel/a64.lisp + a64vec.lisp tiles, emita64.lisp + veca64.lisp +
+;;;; spacea64.lisp runtime). A plan node is (:op op rkind okinds child...) or (:leaf x) or (:static test a b):
 ;;;;
-;;;;   a form       its encoding (:insn), the fields it fixes (:fixed, :bits), the field each operand is
-;;;;                (:fields: Rn, Rm, Ra, an immediate field; Rd for a tied first operand, MOVK's), the fields
-;;;;                that repeat another (:same: ROR's Rm is its Rn) or are computed from an immediate (:exprs:
-;;;;                ROL's imms from k); its result is Rd, three-address, so no operand is copied into it first
-;;;;                but a tied one
-;;;;   a comparison (:cc producer width cond imm consumer): CMP (SUBS) or TST (ANDS) of the first two operands,
-;;;;                its Rd the zero register, then CSET (CSINC Rd, ZR, ZR, the inverse condition) or CSEL
-;;;;   memory       (:mem :load w), (:mem :store w), (:mem :store-whole w), (:mem :store-swap 16): the register-offset forms at
-;;;;                [membase, Waddr, UXTW] (emita64.lisp's REC-A64-MEM)
+;;;;   a form       its encoding (:insn), fixed fields (:fixed, :bits), operand fields (:fields), repeated
+;;;;                fields (:same) and immediate expressions (:exprs); three-address into Rd (GPR for :i64,
+;;;;                V register for :v128/:f32/:f64), with tied first operand copied into Rd first (MOVK, MLA,
+;;;;                FMLA, BSL, INS)
+;;;;   comparison   (:cc producer width cond imm consumer) for scalar integers and (:fcc fmt cond consumer)
+;;;;                for scalar FP (FCMP + CSET/FCSEL)
+;;;;   memory       (:mem :load/:store/:store-whole/:store-swap w) on flat [membase, Waddr, UXTW] (8..128 bits)
+;;;;                and (:smem :load/:store w) on a declared secondary space (spacea64.lisp)
+;;;;   7-bit shift  (:shift7 :left/:right) via REC-A64-SHIFT7
 ;;;;
-;;;; Every operand is computed in the tile's order. A subplan the variant repeats (gen.lisp's VARIANT-SHARE) is
-;;;; computed again where it repeats: its value is the same, and the count of the temporaries (PLAN-TEMPS)
-;;;; covers each computation.
+;;;; Shared subplans (gen.lisp's VARIANT-SHARE) are computed once and pinned in their GPR or V register until
+;;;; their last reader, matching gen.lisp's SHARED-TEMPS and avoiding redundant memory reads.
 
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defun tile-of (op)
-    "the A64 tile OP (src/isel/a64.lisp)"
+    "the A64 tile OP (src/isel/a64.lisp and a64vec.lisp)"
     (isel::a64-tile-of op))
 
   (defun host-tile-traps-p (op)
-    "no A64 form traps on what it reads (a division by zero gives 0)"
+    "no A64 form traps on what it reads (integer division by zero yields 0)"
     (declare (ignore op))
     nil)
 
-  ;; what gen.lisp asks of a host that the x86 family answers from its forms (genx86.lisp)
+  ;; what gen.lisp asks of a host that x86 answers from its forms (genx86.lisp)
   (defun pool-operands (plan) plan)
   (defun writes-pool-operands (writes) writes)
   (defun non-evex-vec-bounce-count (plan) (declare (ignore plan)) 0)
   (defun result-in-operand-p (plan)
-    "does PLAN's form write its result into one of its operands? An A64 form writes Rd, but a tied one (MOVK)"
+    "does PLAN's form write its result into one of its operands? A64 forms write Rd, except tied ones (MOVK, MLA, BSL, INS)"
     (and (eq (car plan) :op) (stringp (second plan)) (getf (tile-of (second plan)) :tied) t))
+
+  (defun a64-vec-kind-p (kind)
+    "does KIND live in an A64 SIMD/FP V register?"
+    (member kind '(:v128 :f32 :f64)))
 
   (defun gen-plan (plan kind want &optional share path)
     "-> the forms emitting PLAN (a value of KIND), the variable holding its result register (nil for an
      effect), and the variables to bind (name . type); WANT: the preferred result register (a form). SHARE and
-     PATH are gen.lisp's (VARIANT-SHARE); a repeated subplan is computed again (this file's header)"
-    (declare (ignore share))
-    (let ((forms nil) (vars nil) (n 0))
+     PATH are gen.lisp's (VARIANT-SHARE): repeated subplans are computed once and pinned until their last reader."
+    (let ((forms nil) (vars nil) (n 0) (frames nil))
       (labels ((new-var (type)
                  (let ((v (intern (format nil "V~D" (incf n)) :rec)))
                    (push (cons v type) vars)
                    v))
                (leaf (x kind)
-                 (multiple-value-bind (expr type) (rec-scalar-leaf x kind)
-                   (let ((v (new-var type)))
-                     (push `(setq ,v ,expr) forms)
-                     v)))
+                 (cond
+                   ((eq kind :space)
+                    (let ((v (new-var 'u64)))
+                      (push `(setq ,v ,(if (integerp x) x 0)) forms)
+                      v))
+                   ((eq kind :v128)
+                    (let ((v (new-var 'u8)))
+                      (cond ((and (consp x) (eq (car x) :reg))
+                             (push `(setq ,v (rec-vec-in ,(second x))) forms))
+                            ((and (consp x) (eq (car x) :slot))
+                             (push `(setq ,v (rec-vstate-in (rec-state-off ,(second x)))) forms))
+                            ((and (consp x) (eq (car x) :rf) (cddr x))
+                             (push `(setq ,v (rec-vstate-in (rec-file-off ,(second x) ,(third x)))) forms))
+                            ((and (consp x) (keywordp (car x)))
+                             (error "gena64: no emitter for 128-bit leaf ~S" x))
+                            (t (let ((c (new-var '(unsigned-byte 128))))
+                                 (push `(setq ,c (wrap 128 ,x)) forms)
+                                 (push `(setq ,v (rec-vconst-in (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c)))
+                                       forms))))
+                      v))
+                   ((member kind '(:f32 :f64))
+                    (let ((v (new-var 'u8)) (fw (if (eq kind :f32) 32 64)))
+                      (cond ((and (consp x) (eq (car x) :fpr))
+                             (push `(setq ,v (rec-fstate-in (rec-fpr-off ,(second x)) ,fw)) forms))
+                            ((and (consp x) (eq (car x) :slot))
+                             (push `(setq ,v (rec-fstate-in (rec-state-off ,(second x)) ,fw)) forms))
+                            ((and (consp x) (eq (car x) :rf) (cddr x))
+                             (push `(setq ,v (rec-fstate-in (rec-file-off ,(second x) ,(third x)) ,fw)) forms))
+                            ((and (consp x) (keywordp (car x)))
+                             (error "gena64: no emitter for ~S leaf ~S" kind x))
+                            (t (push `(setq ,v (rec-fconst-in ,fw (wrap ,fw ,x))) forms)))
+                      v))
+                   (t
+                    (multiple-value-bind (expr type) (rec-scalar-leaf x kind)
+                      (let ((v (new-var type)))
+                        (push `(setq ,v ,expr) forms)
+                        v)))))
                (branch (p kind want)
                  (let ((saved forms))
                    (setq forms nil)
@@ -62,53 +96,112 @@
                      (setq forms saved)
                      (values mine r))))
                (operands (p)
-                 "each operand of form node P computed, in the tile's order -> their values"
-                 (loop for c in (cddddr p) for k in (fourth p) collect (node c k 255)))
-               (free-operands (args okinds keep)
+                 "each operand of form node P computed in *OPERAND-ORDER*, returned in P's operand order"
+                 (let ((out (make-list (length (cddddr p)))))
+                   (dolist (o (isel::ordered-operands p) out)
+                     (setf (nth (first o) out) (node (second o) (third o) 255)))))
+               (free-operands (args okinds gpr-keep vec-keep)
                  (loop for a in args for k in okinds
-                       when (eq k :i64) do (push `(rec-temp-free ,a ,keep) forms)))
+                       do (cond ((eq k :i64) (push `(rec-temp-free ,a ,gpr-keep) forms))
+                                ((a64-vec-kind-p k) (push `(rec-vtemp-free ,a ,vec-keep) forms)))))
                (cc-node (p want)
                  (let ((tile (tile-of (second p))) (args (operands p)) (r (new-var 'u8)))
                    (push `(rec-a64 ,(a64-cc-word tile (first args) (second args))) forms)
                    (push `(setq ,r (rec-dest ,want 255 255 255)) forms)
                    (push `(rec-a64 ,(a64-consumer-word tile r args)) forms)
-                   (free-operands args (fourth p) r)
+                   (free-operands args (fourth p) r 255)
+                   r))
+               (fcc-node (p want)
+                 (let* ((tile (tile-of (second p)))
+                        (args (operands p))
+                        (is-vec (a64-vec-kind-p (third p)))
+                        (r (new-var 'u8)))
+                   (push `(rec-a64 ,(a64-fcc-word tile (first args) (second args))) forms)
+                   (push `(setq ,r ,(if is-vec
+                                        `(rec-vdest ,want 255 255 255)
+                                        `(rec-dest ,want 255 255 255)))
+                         forms)
+                   (push `(rec-a64 ,(a64-fconsumer-word tile r args)) forms)
+                   (free-operands args (fourth p) (if is-vec 255 r) (if is-vec r 255))
                    r))
                (mem-node (p want)
                  (destructuring-bind ((m what w) rkind okinds &rest children) (cdr p)
-                   (declare (ignore m rkind children))
-                   (let ((args (operands p)))
+                   (declare (ignore m children))
+                   (let ((args (operands p)) (is-vec (eq rkind :v128)))
                      (if (eq what :load)
                          (let ((r (new-var 'u8)))
-                           (push `(setq ,r (rec-dest ,want 255 255 255)) forms)
-                           (push `(rec-a64-mem 1 ,w ,r ,(first args)) forms)
-                           (free-operands args okinds r)
+                           (push `(setq ,r ,(if is-vec
+                                                `(rec-vdest ,want 255 255 255)
+                                                `(rec-dest ,want 255 255 255)))
+                                 forms)
+                           (if (= w 128)
+                               (push `(rec-a64-vmem 1 ,r ,(first args)) forms)
+                               (push `(rec-a64-mem 1 ,w ,r ,(first args)) forms))
+                           (free-operands args okinds (if is-vec 255 r) (if is-vec r 255))
                            r)
                          (progn
-                           (if (eq what :store-swap)
-                               (push `(progn (rec-a64-rev16 17 ,(first args)) (rec-a64-mem 0 ,w 17 ,(second args))) forms)
-                               (push `(rec-a64-mem 0 ,w ,(first args) ,(second args)) forms))
-                           (free-operands args okinds 255)
+                           (cond ((= w 128)
+                                  (push `(rec-a64-vmem 0 ,(first args) ,(second args)) forms))
+                                 ((eq what :store-swap)
+                                  (push `(progn (rec-a64-rev16 17 ,(first args)) (rec-a64-mem 0 ,w 17 ,(second args))) forms))
+                                 (t
+                                  (push `(rec-a64-mem 0 ,w ,(first args) ,(second args)) forms)))
+                           (free-operands args okinds 255 255)
+                           nil)))))
+               (smem-node (p want)
+                 (destructuring-bind ((m what w) rkind okinds &rest children) (cdr p)
+                   (declare (ignore m children))
+                   (let ((args (operands p)) (is-vec (eq rkind :v128)))
+                     (if (eq what :load)
+                         (let ((r (new-var 'u8)))
+                           (push `(setq ,r ,(if is-vec
+                                                `(rec-vdest ,want 255 255 255)
+                                                `(rec-dest ,want 255 255 255)))
+                                 forms)
+                           (push `(rec-a64-space 1 ,w ,r ,(first args)) forms)
+                           (free-operands args okinds (if is-vec 255 r) (if is-vec r 255))
+                           r)
+                         (progn
+                           ;; args: (v addr space)
+                           (push `(rec-a64-space 0 ,w ,(first args) ,(second args)) forms)
+                           ;; keep the address in a dedicated register or record before freeing:
+                           ;; rec-space-store-check runs at instruction end, so preserve addr in *rec-store-reg*
+                           ;; (do not free addr until after rec-space-store-check, or copy to a scratch temp).
+                           (push `(rec-space-stored ,(second args) ,(floor w 8)) forms)
+                           (when (a64-vec-kind-p (first okinds))
+                             (push `(rec-vtemp-free ,(first args) 255) forms))
+                           (when (eq (first okinds) :i64)
+                             (push `(rec-temp-free ,(first args) ,(second args)) forms))
                            nil)))))
                (shift7-node (p want)
                  (let ((args (operands p)) (r (new-var 'u8)))
                    (push `(setq ,r (rec-dest ,want 255 255 255)) forms)
                    (push `(rec-a64-shift7 ,(if (eq (second (second p)) :left) 1 0) ,r ,(first args) ,(second args)) forms)
-                   (free-operands args (fourth p) r)
+                   (free-operands args (fourth p) r 255)
                    r))
                (form-node (p want)
                  (let* ((tile (tile-of (second p)))
+                        (rkind (third p))
+                        (okinds (fourth p))
+                        (is-vec (a64-vec-kind-p rkind))
                         (args (operands p))
                         (tied (getf tile :tied))
-                        (regs (loop for a in args for k in (fourth p) when (eq k :i64) collect a))
+                        (same-class-regs (loop for a in args for k in okinds
+                                               when (if is-vec (a64-vec-kind-p k) (eq k :i64))
+                                                 collect a))
                         (r (new-var 'u8)))
-                   ;; a tied first operand is copied into the result first (rec-dest's RWIN)
-                   (push `(setq ,r (rec-dest ,want ,(if tied (first args) 255) ,(or (second regs) 255) ,(or (third regs) 255)))
+                   (push `(setq ,r ,(if is-vec
+                                        `(rec-vdest ,want ,(if tied (first args) 255)
+                                                    ,(or (second same-class-regs) 255)
+                                                    ,(or (third same-class-regs) 255))
+                                        `(rec-dest ,want ,(if tied (first args) 255)
+                                                   ,(or (second same-class-regs) 255)
+                                                   ,(or (third same-class-regs) 255))))
                          forms)
                    (push `(rec-a64 ,(a64-form-word tile r args)) forms)
-                   (free-operands args (fourth p) r)
+                   (free-operands args okinds (if is-vec 255 r) (if is-vec r 255))
                    r))
-               (node (p kind want)
+               (compute (p kind want)
                  (cond
                    ((eq (car p) :leaf) (leaf (second p) kind))
                    ((eq (car p) :static)
@@ -122,9 +215,56 @@
                                 forms)))
                       r))
                    ((and (consp (second p)) (eq (car (second p)) :cc)) (cc-node p want))
+                   ((and (consp (second p)) (eq (car (second p)) :fcc)) (fcc-node p want))
                    ((and (consp (second p)) (eq (car (second p)) :mem)) (mem-node p want))
+                   ((and (consp (second p)) (eq (car (second p)) :smem)) (smem-node p want))
                    ((and (consp (second p)) (eq (car (second p)) :shift7)) (shift7-node p want))
                    ((stringp (second p)) (form-node p want))
-                   (t (error "gena64: no emitter for the plan node ~S" (second p))))))
+                   (t (error "gena64: no emitter for the plan node ~S" (second p)))))
+               (prefix-p (a b)
+                 "is static path A a prefix of path B (i.e. A dominates B)?"
+                 (let ((na (length a)) (nb (length b)))
+                   (and (<= na nb) (equal a (nthcdr (- nb na) b)))))
+               (node (p kind want)
+                 (let* ((shareable (and share (member kind '(:i64 :v128))
+                                        (not (pool-leaf-p p kind))
+                                        (not (eq (car p) :static))))
+                        (use (and shareable (assoc (cons kind p) (getf (cdr share) :uses) :test #'equal)))
+                        (multi (and use (> (cdr use) 1)))
+                        (def (and multi (find-if (lambda (d) (and (equal (first d) (cons kind p))
+                                                                  (prefix-p (second d) path)))
+                                                 (getf (cdr share) :defs)))))
+                   (cond
+                     (def
+                      ;; already computed in a dominating path: decrement remaining uses and unpin on last reader
+                      (let ((rem (decf (fourth def)))
+                            (reg (third def)))
+                        (when (and (= rem 0) (null path)
+                                   (not (some (lambda (f) (member (first def) f :test #'equal)) frames)))
+                          (push (if (eq kind :v128) `(rec-vunpin ,reg) `(rec-unpin ,reg)) forms))
+                        (when frames (push (first def) (first frames)))
+                        reg))
+                     (multi
+                      ;; first occurrence of a shared subplan: compute once (ignoring WANT so aliases stay clean), pin
+                      (push nil frames)
+                      (let ((reg (compute p kind 255)))
+                        (pop frames)
+                        (push (if (eq kind :v128) `(rec-vpin ,reg) `(rec-pin ,reg)) forms)
+                        (push (list (cons kind p) path reg (1- (cdr use))) (getf (cdr share) :defs))
+                        (when frames (push (cons kind p) (first frames)))
+                        reg))
+                     (t
+                      (if (eq (car p) :op)
+                          (progn (push nil frames)
+                                 (prog1 (compute p kind want) (pop frames)))
+                          (compute p kind want)))))))
         (let ((root (node plan kind want)))
+          ;; gen.lisp commits :f32/:f64 roots via scalar rec-state-out (which expects a GPR):
+          ;; move the final scalar FP V-register result to a GPR via FMOV and free the V temp.
+          (when (and root (member kind '(:f32 :f64)))
+            (let ((g (new-var 'u8)))
+              (push `(setq ,g (rec-dest ,want 255 255 255)) forms)
+              (push `(rec-f2g ,(if (eq kind :f32) 32 64) ,g ,root) forms)
+              (push `(rec-vtemp-free ,root 255) forms)
+              (setq root g)))
           (values (nreverse forms) root (nreverse vars)))))))

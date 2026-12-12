@@ -26,7 +26,7 @@
 ;; translator and lookup. The prefix rec keeps the names the tests and the
 ;; machine use (rec-native, rec-translate, rec_step_<index>); on the GameCube
 ;; linked: a block's normal exit goes on to the next through its cell (emita64.lisp, rec-emit-link).
-(rec-ppu-guest (ppu-a64-tilings))
+(rec-ppu-guest (ppu-a64-vec-tilings))
 
 ;; a block of PPU code: uint32_t (*)(ppu *cpu, uint8_t *mem) -> the
 ;; instructions run. A Lisp runs no machine code: the reference interprets

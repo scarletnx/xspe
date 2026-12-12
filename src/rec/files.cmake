@@ -47,6 +47,10 @@ if(xspe_rec_pairs)
         list(APPEND XSPE_LISP
             ${CMAKE_CURRENT_LIST_DIR}/vec.lisp
             ${CMAKE_CURRENT_LIST_DIR}/space.lisp)
+    elseif(xspe_rec_family STREQUAL "a64")
+        list(APPEND XSPE_LISP
+            ${CMAKE_CURRENT_LIST_DIR}/veca64.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/spacea64.lisp)
     endif()
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/gen.lisp
