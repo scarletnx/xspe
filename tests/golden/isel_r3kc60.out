@@ -1,4 +1,4 @@
-r3000a -> cdc6600: 24 one-result instructions, 3 covered
+r3000a -> cdc6600: 24 one-result instructions, 5 covered
   add not covered
   addi not covered
   addu not covered
@@ -8,7 +8,7 @@ r3000a -> cdc6600: 24 one-result instructions, 3 covered
   and cost 3 (:OP ISA.CDC60::BXAND :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
   or cost 3 (:OP ISA.CDC60::BXOR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
   xor cost 3 (:OP ISA.CDC60::BXXOR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
-  nor not covered
+  nor cost 12 (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP ISA.CDC60::BXNOT :I64 (:I64) (:OP ISA.CDC60::BXOR :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))) (:OP (:MX-CONST ISA.CDC60::MX 28) :I64 NIL))
   andi not covered
   ori not covered
   xori not covered
@@ -17,7 +17,7 @@ r3000a -> cdc6600: 24 one-result instructions, 3 covered
   srl not covered
   sra not covered
   sllv not covered
-  srlv not covered
+  srlv cost 13 (:OP ISA.CDC60::AXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:LEAF (:REG ISA.MIPS::RT)) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 55) :I64 NIL))))
   srav not covered
   slt not covered
   sltu not covered
@@ -26,5 +26,29 @@ r3000a -> cdc6600: 24 one-result instructions, 3 covered
   and proved
   or proved
   xor proved
-r3000a -> cdc6600: 3 of 3 plans proved
+  nor proved
+  srlv proved
+r3000a -> cdc6600: 5 of 5 plans proved
+r3000a -> cdc6600 word memory: 8 accesses
+  lbu cost 28 verified 50/50 proved (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP ISA.CDC60::AXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP (:WORD-LOAD ISA.CDC60::SA-XK) :I64 (:I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2))) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3)))) (:OP (:MX-CONST ISA.CDC60::MX 52) :I64 NIL))
+  lb cost 34 verified 50/50 proved (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::AXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP (:WORD-LOAD ISA.CDC60::SA-XK) :I64 (:I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2))) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3)))) (:LEAF 52)) (:LEAF 52)) (:OP (:MX-CONST ISA.CDC60::MX 28) :I64 NIL))
+  lhu cost 28 verified 50/50 proved (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP ISA.CDC60::AXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP (:WORD-LOAD ISA.CDC60::SA-XK) :I64 (:I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2))) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3)))) (:OP (:MX-CONST ISA.CDC60::MX 44) :I64 NIL))
+  lh cost 34 verified 50/50 proved (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::AXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP (:WORD-LOAD ISA.CDC60::SA-XK) :I64 (:I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2))) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3)))) (:LEAF 44)) (:LEAF 44)) (:OP (:MX-CONST ISA.CDC60::MX 28) :I64 NIL))
+  lw cost 12 verified 50/50 proved (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP (:WORD-LOAD ISA.CDC60::SA-XK) :I64 (:I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2))) (:OP (:MX-CONST ISA.CDC60::MX 28) :I64 NIL))
+  sb cost 62 verified 50/50 proved (:OP (:WORD-STORE ISA.CDC60::SA-XK) :EFFECT (:I64 :I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2)) (:OP ISA.CDC60::BXOR :I64 (:I64 :I64) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP (:WORD-LOAD ISA.CDC60::SA-XK) :I64 (:I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2))) (:OP ISA.CDC60::LXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP ISA.CDC60::BXNOT :I64 (:I64) (:OP (:MX-CONST ISA.CDC60::MX 52) :I64 NIL)) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3))))) (:OP ISA.CDC60::LXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:OP (:MX-CONST ISA.CDC60::MX 52) :I64 NIL)) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3))))))
+  sh cost 62 verified 50/50 proved (:OP (:WORD-STORE ISA.CDC60::SA-XK) :EFFECT (:I64 :I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2)) (:OP ISA.CDC60::BXOR :I64 (:I64 :I64) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:OP (:WORD-LOAD ISA.CDC60::SA-XK) :I64 (:I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2))) (:OP ISA.CDC60::LXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP ISA.CDC60::BXNOT :I64 (:I64) (:OP (:MX-CONST ISA.CDC60::MX 44) :I64 NIL)) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3))))) (:OP ISA.CDC60::LXB :I64 (:I64 (:RF ISA.CDC60::BREG 18)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:OP (:MX-CONST ISA.CDC60::MX 44) :I64 NIL)) (:OP (:SB-XK0 ISA.CDC60::SB-XK) (:RF ISA.CDC60::BREG 18) (:I64) (:OP ISA.CDC60::LX :I64 (:I64 (:FIELD 6)) (:OP ISA.CDC60::BXANDN :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:OP (:MX-CONST ISA.CDC60::MX 58) :I64 NIL)) (:LEAF 3))))))
+  sw cost 6 verified 50/50 proved (:OP (:WORD-STORE ISA.CDC60::SA-XK) :EFFECT (:I64 :I64) (:OP ISA.CDC60::AX :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 2)) (:LEAF (:REG ISA.MIPS::RT)))
+r3000a -> cdc6600 word memory: 8 of 8 covered, 8 proved
+generic word-memory model: 10 shapes
+  be48-lbu proved
+  be48-lhu-le proved
+  be48-lhu-be proved
+  be48-lw-be proved
+  be48-sb proved
+  be48-sh-le proved
+  be48-sw-be proved
+  le48x6-lbu proved
+  le48x6-sb proved
+  le60-ld64 proved
+generic word-memory model: 10 of 10 proved
 [exit 0]

@@ -70,18 +70,18 @@ RV64: the glue on 64-bit words
   save-restore none: control flow: a tile's result is a value or a store, not a jump
 RV64: 3 of 19 goals covered, 3 proved
 CDC 6600: the glue on 60-bit words
-  load none: no cover on the host's tiles
-  load32 none: no cover on the host's tiles
-  store none: no cover on the host's tiles
-  store32 none: no cover on the host's tiles
+  load none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  load32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  store none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  store32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
   const none: no cover on the host's tiles
   add-imm none: no cover on the host's tiles
   move cost 0 proved (:LEAF (:REG A))
   eq none: no cover on the host's tiles
   ltu none: no cover on the host's tiles
   lt none: no cover on the host's tiles
-  v128-load none: no cover on the host's tiles
-  v128-store none: no cover on the host's tiles
+  v128-load none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  v128-store none: the table's memory is the guest's (32-bit addresses), the context's has no model
   gpr-to-v128 none: no cover on the host's tiles
   jump none: control flow: a tile's result is a value or a store, not a jump
   patchable-jump none: control flow: a tile's result is a value or a store, not a jump

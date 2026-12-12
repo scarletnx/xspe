@@ -145,7 +145,8 @@
           (dolist (insn (isa-insn-list guest) (nreverse out))
             (multiple-value-bind (dest e traps) (funcall result insn)
               (when e
-                (let ((*tile-source* (if traps (lambda () all) (lambda () safe)))
+                (let* ((e (if (getf host :memory) (host-memory-model e host guest) e))
+                       (*tile-source* (if traps (lambda () all) (lambda () safe)))
                       (*uwidth-leaf* (cond ((functionp uwidth) (funcall uwidth insn))
                                            (uwidth (guest-uwidth-leaf insn))
                                            (t *uwidth-leaf*)))
@@ -200,23 +201,25 @@
                         (timed
                           (let* ((insn (find-insn guest name))
                                  ;; what it writes where no trap condition holds, the plan's domain
-                                 (ws (guest-writes insn (guest-assumptions insn) :traps t))
-                                 ;; the fields, and the instruction's address (a return jump stores P + 1)
                                  (fields (guest-field-widths guest insn))
                                  (slots (guest-slots guest)))
-                            (if (eq dest :writes)
-                                ;; each result against its plan: the first that is not proved, else proved
-                                (or (loop for (target . p) in (cdr plan)
-                                          for w = (find target ws :key (lambda (x) (key-target (result-key x guest) guest))
-                                                                  :test #'equal)
-                                          for r = (if w
-                                                      (prove-write target (cdr w) p :host host :fields fields :slots slots
-                                                                   :isa guest)
-                                                      (list :unsupported (format nil "no write of ~S" target)))
-                                          unless (eq (car r) :proved) return r)
-                                    '(:proved))
-                                (prove-write (dest-target dest) (cdr (first ws)) plan :host host :fields fields
-                                             :slots slots :isa guest))))
+                            (multiple-value-bind (ws traps) (guest-writes insn (guest-assumptions insn) :traps t)
+                              (let* ((mem-p (and (getf host :memory)
+                                                 (some (lambda (w) (mentions-p (cdr w) '(mem-read mem-write))) ws)))
+                                     (no-trap (and mem-p traps `(and ,@(mapcar (lambda (tr) `(not ,tr)) traps)))))
+                                (if (eq dest :writes)
+                                    ;; each result against its plan: the first that is not proved, else proved
+                                    (or (loop for (target . p) in (cdr plan)
+                                              for w = (find target ws :key (lambda (x) (key-target (result-key x guest) guest))
+                                                                      :test #'equal)
+                                              for r = (if w
+                                                          (prove-write target (cdr w) p :host host :fields fields :slots slots
+                                                                       :assume no-trap :isa guest)
+                                                          (list :unsupported (format nil "no write of ~S" target)))
+                                              unless (eq (car r) :proved) return r)
+                                        '(:proved))
+                                    (prove-write (dest-target dest) (cdr (first ws)) plan :host host :fields fields
+                                                 :slots slots :assume no-trap :isa guest))))))
                       (list name r us))))
 
   ;; ---- a lane guest -------------------------------------------------------------------

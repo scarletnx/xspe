@@ -102,7 +102,14 @@ one front-end per pair:
 * `host.lisp`: a host written with DEFINSN (MIPS, RV64): its instructions
   that write one register, or memory, as tiles (`insn-tiles`), the operand
   kinds and how a tile sees them (`insn-operand-value`), the cost while it
-  has no cost model, one normal form by register width (`width-normal`);
+  has no cost model, one normal form by register width (`width-normal`),
+  and word-addressed host memory (`word-mem`, `word-store`,
+  `word-memory-tiles`, `word-host-alternatives`): when a host table's
+  `:memory` declares `:word-bits` (and optional `:word-bytes` and `:order`,
+  as `c60.lisp` does for the CDC 6600's 60-bit words), `host-memory-model`
+  lowers guest byte, halfword and word accesses to word loads with shift
+  and mask and read-modify-write word stores, proved against flat byte
+  memory in `prove.lisp` (`isel_r3kc60`);
 * `adreno.lisp`: the a6xx host layer (src/isa/adreno): a state group's
   registers solved together by SAT (`a6xx-solve-group`): each wanted place
   of the abstract graphics state a constraint over the registers' fields

@@ -1,4 +1,109 @@
-;;;; r3kc60.lisp - the R3000A on the CDC 6600 through the generic pair (r3khost.lisp).
+;;;; r3kc60.lisp - the R3000A on the CDC 6600 through the generic pair (r3khost.lisp) and word-addressed host memory.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :isel)
+
 (print-r3k-on "r3000a -> cdc6600" (c60-host 'isa.cdc60::cdc6600))
+
+;; Word-addressed host memory (host.lisp / tile.lisp / prove.lisp):
+;; 1. R3000A byte, halfword and word loads/stores on the CDC 6600 (60-bit words, 4 bytes/word, :le),
+;;    covered by the 6600's own DEFC60 tiles, verified on random samples and proved by SAT.
+;; 2. Generic word-memory lowering across word widths, byte orders and multi-word reads, proved by SAT.
+(let* ((*print-pretty* nil)
+       (*guest-value-widths* t)
+       (host (c60-host 'isa.cdc60::cdc6600))
+       (tiles (funcall (host-entry host :tiles)))
+       (operand (host-entry host :operand (lambda (k x) (declare (ignore k)) x)))
+       (cases
+         (list
+          (list 'lbu '(:gpr isa.mips::rt) '(mem-read 8 (:reg isa.mips::rs) :le) 1 nil)
+          (list 'lb  '(:gpr isa.mips::rt) '(wrap 32 (sext 8 (mem-read 8 (:reg isa.mips::rs) :le))) 1 nil)
+          (list 'lhu '(:gpr isa.mips::rt) '(mem-read 16 (:reg isa.mips::rs) :le) 2 '(= (wrap 1 (:reg isa.mips::rs)) 0))
+          (list 'lh  '(:gpr isa.mips::rt) '(wrap 32 (sext 16 (mem-read 16 (:reg isa.mips::rs) :le))) 2 '(= (wrap 1 (:reg isa.mips::rs)) 0))
+          (list 'lw  '(:gpr isa.mips::rt) '(wrap 32 (mem-read 32 (:reg isa.mips::rs) :le)) 4 '(= (wrap 2 (:reg isa.mips::rs)) 0))
+          (list 'sb  '(:store) '(mem-write 8 (:reg isa.mips::rs) (wrap 8 (:reg isa.mips::rt)) :le) 1 nil)
+          (list 'sh  '(:store) '(mem-write 16 (:reg isa.mips::rs) (wrap 16 (:reg isa.mips::rt)) :le) 2 '(= (wrap 1 (:reg isa.mips::rs)) 0))
+          (list 'sw  '(:store) '(mem-write 32 (:reg isa.mips::rs) (wrap 32 (:reg isa.mips::rt)) :le) 4 '(= (wrap 2 (:reg isa.mips::rs)) 0))))
+       (covered 0)
+       (proved 0))
+  (labels ((eval-expr (x rs rt)
+             (let ((form (sublis '(((:reg isa.mips::rs) . %rs) ((:reg isa.mips::rt) . %rt))
+                                 x :test #'equal)))
+               (funcall (eval `(function (lambda (%rs %rt) (declare (ignorable %rs %rt)) ,(share-dag form))))
+                        rs rt)))
+           (verify-mem-case (guest-expr plan-form store-p align samples)
+             (let ((*seed* 20260412)
+                   (ok 0))
+               (dotimes (i samples ok)
+                 (let* ((raw-a (rnd 16))
+                        (a (logand raw-a (lognot (1- align))))
+                        (base (logand a (lognot 3)))
+                        (rt (rnd 32))
+                        (init (loop for j below 8 collect (rnd 8))))
+                   (clrhash core::*guest-memory*)
+                   (loop for b in init for j from 0 do (mem-write 8 (+ base j) b))
+                   (if store-p
+                       (let (g-bytes h-bytes)
+                         (eval-expr guest-expr a rt)
+                         (setq g-bytes (loop for j below 8 collect (mem-read 8 (+ base j))))
+                         (loop for b in init for j from 0 do (mem-write 8 (+ base j) b))
+                         (eval-expr plan-form a rt)
+                         (setq h-bytes (loop for j below 8 collect (mem-read 8 (+ base j))))
+                         (when (equal g-bytes h-bytes) (incf ok)))
+                       (let ((gv (eval-expr guest-expr a rt))
+                             (hv (eval-expr plan-form a rt)))
+                         (when (eql gv hv) (incf ok)))))))))
+    (format t "r3000a -> cdc6600 word memory: ~D accesses~%" (length cases))
+    (with-isel-host (host)
+      (let ((*prove-isa* 'isa.mips::r3000a)
+            (*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 32))))
+        (dolist (c cases)
+          (destructuring-bind (name target guest-expr align assume) c
+            (let* ((store-p (eq (car target) :store))
+                   (kind (if store-p :effect :i64))
+                   (lowered (simp (host-memory-model guest-expr host 'isa.mips::r3000a))))
+              (multiple-value-bind (cost plan) (cover lowered kind nil (make-hash-table :test 'equal))
+                (if plan
+                    (let* ((pr (prove-write target guest-expr plan :host host :assume assume
+                                            :isa 'isa.mips::r3000a))
+                           (pform (plan-expr plan tiles operand))
+                           (ok (verify-mem-case guest-expr pform store-p align 50)))
+                      (incf covered)
+                      (when (eq (car pr) :proved) (incf proved))
+                      (format t "  ~(~A~) cost ~D verified ~D/50 ~(~A~) ~S~%"
+                              name cost ok (car pr) plan))
+                    (format t "  ~(~A~) not covered~%" name))))))))
+    (format t "r3000a -> cdc6600 word memory: ~D of ~D covered, ~D proved~%"
+            covered (length cases) proved))
+  (let* ((generic-cases
+           (list
+            (list "be48-lbu"  '(:memory (:order :be :word-bits 48 :address-width 32))
+                  nil '(mem-read 8 (:reg isa.mips::rs) :le) nil)
+            (list "be48-lhu-le" '(:memory (:order :be :word-bits 48 :address-width 32))
+                  nil '(mem-read 16 (:reg isa.mips::rs) :le) '(= (wrap 1 (:reg isa.mips::rs)) 0))
+            (list "be48-lhu-be" '(:memory (:order :be :word-bits 48 :address-width 32))
+                  nil '(mem-read 16 (:reg isa.mips::rs) :be) '(= (wrap 1 (:reg isa.mips::rs)) 0))
+            (list "be48-lw-be" '(:memory (:order :be :word-bits 48 :address-width 32))
+                  nil '(mem-read 32 (:reg isa.mips::rs) :be) '(= (wrap 2 (:reg isa.mips::rs)) 0))
+            (list "be48-sb"   '(:memory (:order :be :word-bits 48 :address-width 32))
+                  t '(mem-write 8 (:reg isa.mips::rs) (wrap 8 (:reg isa.mips::rt)) :le) nil)
+            (list "be48-sh-le" '(:memory (:order :be :word-bits 48 :address-width 32))
+                  t '(mem-write 16 (:reg isa.mips::rs) (wrap 16 (:reg isa.mips::rt)) :le) '(= (wrap 1 (:reg isa.mips::rs)) 0))
+            (list "be48-sw-be" '(:memory (:order :be :word-bits 48 :address-width 32))
+                  t '(mem-write 32 (:reg isa.mips::rs) (wrap 32 (:reg isa.mips::rt)) :be) '(= (wrap 2 (:reg isa.mips::rs)) 0))
+            (list "le48x6-lbu" '(:memory (:order :le :word-bits 48 :word-bytes 6 :address-width 32))
+                  nil '(mem-read 8 (:reg isa.mips::rs) :le) nil)
+            (list "le48x6-sb" '(:memory (:order :le :word-bits 48 :word-bytes 6 :address-width 32))
+                  t '(mem-write 8 (:reg isa.mips::rs) (wrap 8 (:reg isa.mips::rt)) :le) nil)
+            (list "le60-ld64" '(:memory (:order :le :word-bits 60 :word-bytes 4 :address-width 32))
+                  nil '(mem-read 64 (:reg isa.mips::rs) :le) '(= (wrap 2 (:reg isa.mips::rs)) 0))))
+         (gok 0))
+    (format t "generic word-memory model: ~D shapes~%" (length generic-cases))
+    (dolist (gc generic-cases)
+      (destructuring-bind (label htab store-p gexpr assume) gc
+        (let* ((lowered (host-memory-model gexpr htab 'isa.mips::r3000a))
+               (pr (if store-p
+                       (prove-store-same gexpr lowered :reg-width 32 :assume assume :isa 'isa.mips::r3000a)
+                       (prove-same gexpr lowered :reg-width 32 :assume assume :isa 'isa.mips::r3000a))))
+          (when (eq (car pr) :proved) (incf gok))
+          (format t "  ~A ~(~A~)~%" label (car pr)))))
+    (format t "generic word-memory model: ~D of ~D proved~%" gok (length generic-cases))))

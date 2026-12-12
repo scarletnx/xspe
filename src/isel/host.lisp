@@ -24,8 +24,9 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(host-gpr-width fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind insn-results insn-projection-tiles insn-projections tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
-            insn-leaf-p insn-tile-cost insn-operand-value insn-host le-mem le-store narrow-masks))
+  (export '(host-gpr-width host-gpr-storage fpr-file-name fpr-place-p operand-file operand-files file-place-p file-kind insn-results insn-projection-tiles insn-projections tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
+            insn-leaf-p insn-tile-cost insn-operand-value insn-host le-mem le-store
+            word-mem word-store word-mem-bytes word-memory-tiles word-host-alternatives narrow-masks))
 
   ;; ---- an x86 host's accesses to guest memory ------------------------------------
   ;; x86-64 (x86.lisp) and IA-32 (i386.lisp) read and write guest memory the
@@ -47,6 +48,174 @@
     "write V's low W bits little-endian at guest address A (verification)"
     (dotimes (i (floor w 8) nil)
       (mem-write 8 (+ a i) (ldb (byte 8 (* 8 i)) v))))
+
+  ;; ---- a word-addressed host's accesses to guest memory ----------------------------
+  ;; A word-addressed host (CDC 6600 60-bit words, CDC 1604 48-bit words, PDP-10 36-bit
+  ;; words ...) packs K guest bytes into the low 8*K bits of each W-bit host word in byte
+  ;; order ORDER (:le or :be). (word-mem w k order wa) reads the W-bit word at word index
+  ;; WA and (word-store w k order wa v) writes its low 8*K bits back. Sub-word guest loads
+  ;; and stores lower to shift/mask reads and read-modify-write stores in HOST-MEMORY-MODEL
+  ;; (tile.lisp), covered by the host's own DEFINSN tiles and proved against guest byte
+  ;; memory in prove.lisp.
+
+  (pushnew 'word-mem *sized-forms*)
+
+  (defun word-mem-bytes (w)
+    "default guest bytes packed per W-bit host word: the largest power of 2 at most floor(W / 8)"
+    (let ((b (floor w 8)))
+      (if (<= b 1) 1 (ash 1 (1- (integer-length b))))))
+
+  (defun word-mem (w k order wa)
+    "read the W-bit host word at word index WA, packing K guest bytes in ORDER (:le or :be) (verification)"
+    (declare (ignore w))
+    (let ((v 0) (base (* wa k)))
+      (dotimes (j k v)
+        (let ((pos (if (eq order :be) (- k 1 j) j)))
+          (setq v (logior v (ash (mem-read 8 (ldb (byte 32 0) (+ base j))) (* 8 pos))))))))
+
+  (defun word-store (w k order wa val)
+    "write the low 8*K bits of W-bit host word VAL to word index WA in ORDER (verification)"
+    (declare (ignore w))
+    (let ((base (* wa k)))
+      (dotimes (j k nil)
+        (let ((pos (if (eq order :be) (- k 1 j) j)))
+          (mem-write 8 (ldb (byte 32 0) (+ base j)) (ldb (byte 8 (* 8 pos)) val))))))
+
+  (defun word-memory-tiles (memory load-op store-op)
+    "word-load and word-store tiles for a host table whose :memory plist MEMORY declares :word-bits,
+     backed by host instructions LOAD-OP and STORE-OP"
+    (destructuring-bind (&key ((:order horder) :le) (read 'word-mem) (write 'word-store)
+                              word-bits word-bytes &allow-other-keys)
+        memory
+      (let ((k (or word-bytes (word-mem-bytes word-bits))))
+        (list (list :op (list :word-load load-op) :rkind :i64
+                    :params '(addr) :okinds '(:i64)
+                    :body `(,read ,word-bits ,k ,horder addr))
+              (list :op (list :word-store store-op) :rkind :effect
+                    :params '(addr val) :okinds '(:i64 :i64)
+                    :body `(,write ,word-bits ,k ,horder addr val))))))
+
+  (defun word-host-alternatives (w)
+    "host-neutral algebraic alternatives connecting core byte/halfword/word shifts, masks and sign
+     extensions to a W-bit host's circular shifts, arithmetic right shifts, top-bit masks and ANDN"
+    (let ((all-ones (1- (ash 1 w))))
+      (lambda (expr kind)
+        (let ((out nil))
+          ;; Secondary register file move (e.g. X -> B on CDC 6600): wrap to the file's width
+          (when (and (consp kind) (eq (car kind) :rf) (integerp (third kind))
+                     (not (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) (third kind)))))
+            (let ((u (uwidth expr)))
+              (when (and u (<= u (third kind)))
+                (push `(wrap ,(third kind) ,expr) out))))
+          (when (integerp expr)
+            ;; Low-n-bit constant mask (2^n - 1, 0 < n < W) as complement of a top-(W-n)-bit mask
+            (when (and (> expr 0) (< expr all-ones) (= (logand expr (1+ expr)) 0))
+              (let* ((n (integer-length expr))
+                     (top (wrap w (ash (1- (ash 1 (- w n))) n))))
+                (when (< n w)
+                  (push `(wrap ,w (logxor ,top ,all-ones)) out)))))
+          (when (consp expr)
+            (case (car expr)
+              (wrap
+               (let ((n (second expr)) (x (third expr)))
+                 (when (and (integerp n) (> n 0) (< n w))
+                   ;; Low-n-bit wrap via ANDN with a top-(W-n)-bit mask, or via AND with (2^n - 1)
+                   (let ((top (wrap w (ash (1- (ash 1 (- w n))) n))))
+                     (push `(wrap ,w (logand ,x (logxor ,top ,all-ones))) out))
+                   (push `(wrap ,w (logand ,x ,(1- (ash 1 n)))) out)
+                   ;; Masked right shift (wrap n (ash y (- s))): arithmetic right shift of W-bit y
+                   ;; gives the same low n bits whenever 0 <= s and s + n <= W
+                   (when (and (consp x) (eq (car x) 'ash) (= (length x) 3))
+                     (let* ((y (second x)) (c (third x))
+                            (s (cond ((and (integerp c) (< c 0)) (- c))
+                                     ((and (consp c) (eq (car c) '-) (= (length c) 2)) (second c))
+                                     (t nil))))
+                       (when s
+                         (multiple-value-bind (lo hi) (const-range s)
+                           (when (and lo (>= lo 0) hi (<= (+ n hi) w))
+                             (push `(wrap ,n (wrap ,w (ash (sext ,w ,y) (- ,s)))) out)))))))
+                 ;; (wrap W (lognot x)) -> (wrap W (logxor x all-ones))
+                 (when (and (eql n w) (consp x) (eq (car x) 'lognot) (= (length x) 2))
+                   (push `(wrap ,w (logxor ,(second x) ,all-ones)) out))
+                 ;; (wrap W (ash y c)) -> (rotl W y c) when 0 <= c and uwidth(y) + hi(c) <= W
+                 (when (and (eql n w) (consp x) (eq (car x) 'ash) (= (length x) 3))
+                   (let ((y (second x)) (c (third x)))
+                     (multiple-value-bind (lo hi) (const-range c)
+                       (let ((uy (uwidth y)))
+                         (when (and uy lo (>= lo 0) hi (<= (+ uy hi) w))
+                           (push `(rotl ,w ,y ,c) out))))))
+                 ;; (wrap W (sext m y)) -> rotate-left (W - m) then arithmetic right shift (W - m)
+                 (when (and (eql n w) (consp x) (eq (car x) 'sext) (= (length x) 3)
+                            (integerp (second x)) (> (second x) 0) (< (second x) w))
+                   (let* ((m (second x)) (y (third x)) (sh (- w m)))
+                     (when (and (consp y) (eq (car y) 'wrap) (eql (second y) m))
+                       (push `(wrap ,w (sext ,m ,(third y))) out))
+                     (when (and (consp y) (eq (car y) 'ash) (= (length y) 3))
+                       (let* ((ay (second y)) (ac (third y))
+                              (s (cond ((and (integerp ac) (< ac 0)) (- ac))
+                                       ((and (consp ac) (eq (car ac) '-) (= (length ac) 2)) (second ac))
+                                       (t nil))))
+                         (when s
+                           (multiple-value-bind (lo hi) (const-range s)
+                             (when (and lo (>= lo 0) hi (<= (+ m hi) w))
+                               (push `(wrap ,w (sext ,m (wrap ,w (ash (sext ,w ,ay) (- ,s))))) out))))))
+                     (push `(wrap ,w (ash (sext ,w (rotl ,w ,y ,sh)) (- ,sh))) out)))
+                 ;; (wrap W (logand a (wrap W (lognot b)))) -> (wrap W (logand a (logxor b all-ones)))
+                 (when (and (eql n w) (consp x) (eq (car x) 'logand) (= (length x) 3))
+                   (let ((a (second x)) (b (third x)))
+                     (when (and (consp b) (eq (car b) 'wrap) (eql (second b) w)
+                                (consp (third b)) (eq (car (third b)) 'lognot) (= (length (third b)) 2))
+                       (push `(wrap ,w (logand ,a (logxor ,(second (third b)) ,all-ones))) out))
+                     (when (and (consp a) (eq (car a) 'wrap) (eql (second a) w)
+                                (consp (third a)) (eq (car (third a)) 'lognot) (= (length (third a)) 2))
+                       (push `(wrap ,w (logand ,b (logxor ,(second (third a)) ,all-ones))) out))))))
+              (logand
+               (when (= (length expr) 3)
+                 (let ((a (second expr)) (b (third expr)))
+                   (when (and (consp b) (eq (car b) 'wrap) (eql (second b) w)
+                              (consp (third b)) (eq (car (third b)) 'lognot) (= (length (third b)) 2))
+                     (push `(wrap ,w (logand ,a (logxor ,(second (third b)) ,all-ones))) out))
+                   (when (and (consp a) (eq (car a) 'wrap) (eql (second a) w)
+                              (consp (third a)) (eq (car (third a)) 'lognot) (= (length (third a)) 2))
+                     (push `(wrap ,w (logand ,b (logxor ,(second (third a)) ,all-ones))) out)))))
+              (ash
+               (when (= (length expr) 3)
+                 (let ((x (second expr)) (c (third expr)))
+                   ;; Left shift without overflow past W bits -> circular left shift (rotl W x c)
+                   (multiple-value-bind (lo hi) (const-range c)
+                     (let ((ux (uwidth x)))
+                       (when (and ux lo (>= lo 0) hi (<= (+ ux hi) w))
+                         (push `(rotl ,w ,x ,c) out))))
+                   ;; Logical right shift of an unsigned (< W)-bit value -> W-bit arithmetic right shift
+                   (let ((s (cond ((and (integerp c) (< c 0)) (- c))
+                                  ((and (consp c) (eq (car c) '-) (= (length c) 2)) (second c))
+                                  (t nil))))
+                     (when s
+                       (let ((ux (uwidth x)))
+                         (multiple-value-bind (lo hi) (const-range s)
+                           (when (and ux (< ux w) lo (>= lo 0) hi (< hi w))
+                             (push `(wrap ,w (ash (sext ,w ,x) (- ,s))) out)))))))))
+              (sext
+               (let ((n (second expr)) (x (third expr)))
+                 (when (and (integerp n) (> n 0) (< n w))
+                   ;; Drop redundant inner (wrap n ...) before sign extension
+                   (when (and (consp x) (eq (car x) 'wrap) (eql (second x) n))
+                     (push `(sext ,n ,(third x)) out))
+                   ;; Sign-extended right shift (sext n (ash y (- s))) where 0 <= s and s + n <= W:
+                   ;; arithmetic right shift of W-bit y gives the same low n bits
+                   (when (and (consp x) (eq (car x) 'ash) (= (length x) 3))
+                     (let* ((y (second x)) (c (third x))
+                            (s (cond ((and (integerp c) (< c 0)) (- c))
+                                     ((and (consp c) (eq (car c) '-) (= (length c) 2)) (second c))
+                                     (t nil))))
+                       (when s
+                         (multiple-value-bind (lo hi) (const-range s)
+                           (when (and lo (>= lo 0) hi (<= (+ n hi) w))
+                             (push `(sext ,n (wrap ,w (ash (sext ,w ,y) (- ,s)))) out))))))
+                   ;; Sign-extend n bits via rotate-left (W - n) then arithmetic right shift (W - n)
+                   (let ((sh (- w n)))
+                     (push `(wrap ,w (ash (sext ,w (rotl ,w ,x ,sh)) (- ,sh))) out)))))))
+          (nreverse out)))))
 
 
   ;; what every host layer reads of a tile's body: the operand wraps it may leave out, the widths an operand
@@ -424,30 +593,38 @@
     (let ((f (find :gpr (core::find-regs isa) :key #'core::rf-role)))
       (and f (file-value-width isa f))))
 
-  (defun width-bind-target (w)
-    "the bind target (tile.lisp) of a host whose :i64 registers hold W bits"
+  (defun host-gpr-storage (isa)
+    "the storage bits of ISA's :gpr file, nil when it has no such file"
+    (let ((f (find :gpr (core::find-regs isa) :key #'core::rf-role)))
+      (and f (or (core::rf-storage f) (file-value-width isa f)))))
+
+  (defun width-bind-target (w &optional (storage w))
+    "the bind target (tile.lisp) of a host whose :i64 registers hold W bits (storage STORAGE when
+     *GUEST-VALUE-WIDTHS* is nil)"
     (lambda (tile var kind sub)
-      (cond ((not (eq kind :i64)) sub)
-            ;; a register of a width the pair does not give (a self pair's): as it is, as before the width facts
-            ((and (consp sub) (eq (car sub) :reg) (null (uwidth sub))) sub)
-            ((let ((u (uwidth sub))) (and u (<= u w))) sub)
-            ((let ((m (modular-width var (getf tile :body)))) (and m (<= m w))) (simp `(wrap ,w ,sub)))
-            ((and (signed-only-p var w (getf tile :body))
-                  (or (not (static-p sub))
-                      (multiple-value-bind (lo hi) (const-range sub)
-                        (and lo (>= lo (- (ash 1 (1- w)))) (< hi (ash 1 (1- w)))))))
-             (simp `(wrap ,w ,sub)))
-            (t :reject))))
+      (let ((hw (if *guest-value-widths* w storage)))
+        (cond ((not (eq kind :i64)) sub)
+              ;; a register of a width the pair does not give (a self pair's): as it is, as before the width facts
+              ((and (consp sub) (eq (car sub) :reg) (null (uwidth sub))) sub)
+              ((let ((u (uwidth sub))) (and u (<= u hw))) sub)
+              ((let ((m (modular-width var (getf tile :body)))) (and m (<= m hw))) (simp `(wrap ,hw ,sub)))
+              ((and (signed-only-p var hw (getf tile :body))
+                    (or (not (static-p sub))
+                        (multiple-value-bind (lo hi) (const-range sub)
+                          (and lo (>= lo (- (ash 1 (1- hw)))) (< hi (ash 1 (1- hw)))))))
+               (simp `(wrap ,hw ,sub)))
+              (t :reject)))))
 
   (defun insn-host (isa &rest entries)
     "the host table (tile.lisp) of the DEFINSN ISA ISA: its tiles, leaf
      kinds, cost, and its width facts from its :gpr file (HOST-GPR-WIDTH: the
      bind target) and operand view; ENTRIES, a table's keys, add to them
      or replace them (an ISA's own layer: MIPS's bind target). Its memory is
-     the guest's: the same accesses, no map"
-    (let ((w (or (host-gpr-width isa) 64)))
+     the guest's unless ENTRIES declares :memory"
+    (let ((w (or (host-gpr-width isa) 64))
+          (s (or (host-gpr-storage isa) 64)))
       (append entries
               (list :tiles (lambda () (insn-tiles isa)) :projections (lambda () (insn-projections isa))
                     :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)
-                    :bind-target (width-bind-target w)
+                    :bind-target (width-bind-target w s)
                     :operand #'insn-operand-value)))))
