@@ -103,3 +103,36 @@
   (shade-reset sh)
   (format t "control: ~D instructions, killed ~D~%" (fp-run sh a 100) (sh-killed sh))
   (show-regs sh))
+
+;; texbem, txpbem, bemlum, timeswtex, and cal/ret subroutine call
+(let ((sh (make-shade)) (a #x5000))
+  (store-program a (fp-memory-words
+                    (list
+                     ;; slot 0: R0 = texbem(f[TEX0], f[TEX1], const) on unit 0
+                     (fp-assemble 'texbem :dst 0 :tex 0 :src0 (fp-src-bits :input 0) :attr 4
+                                  :src1 (fp-src-bits :temp 4) :src2 (fp-src-bits :const 0))
+                     (fp-constant 2.0 0.0 0.0 4.0)
+                     ;; slot 2: R1 = txpbem(f[TEX0], R4, const) on unit 0
+                     (fp-assemble 'txpbem :dst 1 :tex 0 :src0 (fp-src-bits :input 0) :attr 4
+                                  :src1 (fp-src-bits :temp 4) :src2 (fp-src-bits :const 0))
+                     (fp-constant 2.0 0.0 0.0 4.0)
+                     ;; slot 4: R2 = bemlum(R0, R4, const(0.5, 0.25, 0, 0)): lum = clamp(R4.z*0.5 + 0.25, 0, 1)
+                     (fp-assemble 'bemlum :dst 2 :src0 (fp-src-bits :temp 0) :src1 (fp-src-bits :temp 4)
+                                  :src2 (fp-src-bits :const 0))
+                     (fp-constant 0.5 0.25 0.0 0.0)
+                     ;; slot 6: R3 = timeswtex(f[TEX0]) on unit 0 (scaled by w=2.0)
+                     (fp-assemble 'timeswtex :dst 3 :tex 0 :src0 (fp-src-bits :input 0) :attr 4)
+                     ;; slot 7: CAL slot 9 (adds 10 to R5)
+                     (fp-assemble 'cal :else 9 :endo 0)
+                     ;; slot 8: END
+                     (fp-assemble 'nop :end t)
+                     ;; slot 9: subroutine: R5 = R5 + 10; RET
+                     (fp-assemble 'add :dst 5 :src0 (fp-src-bits :temp 5) :src1 (fp-src-bits :const 0))
+                     (fp-constant 10.0 10.0 10.0 10.0)
+                     (fp-assemble 'ret))))
+  (shade-reset sh)
+  (shade-set-in sh 4 (vec4 1.0 2.0 0.0 2.0))
+  (shade-set-temp sh 4 (vec4 0.5 0.25 0.5 1.0))
+  (shade-set-temp sh 5 (vec4 3.0 3.0 3.0 3.0))
+  (format t "bem/cal: ~D instructions~%" (fp-run sh a 100))
+  (show-regs sh))

@@ -134,7 +134,10 @@
   (display-written (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))  ; RSX writes into buffer i since its last flip
   (display-shown 0 :type u8)            ; bit i: buffer i was flipped, DISPLAY-HASH holds its bytes
-  (sync-addr 0 :type u32))              ; guest address +rsx-event-sync+ needs in memory (0 = active colour target 0)
+  (sync-addr 0 :type u32)               ; guest address +rsx-event-sync+ needs in memory (0 = active colour target 0)
+  (report-zpass 0 :type u32)            ; cleared by NV4097_CLEAR_REPORT_VALUE
+  (report-zcull 0 :type u32)            ; cleared by NV4097_CLEAR_REPORT_VALUE
+  (render-enabled 1 :type u1))          ; conditional rendering gate (NV4097_SET_RENDER_ENABLE)
 
 ;; a machine as MAKE-RSX makes it, in place (the HLE's RSX is a global)
 (defmacro rsx-fill (array n value)
@@ -176,7 +179,8 @@
            (rsx-display-count rsx) 0 (rsx-flips rsx) 0 (rsx-flip-buffer rsx) 0 (rsx-flip-status rsx) 0
            (rsx-flip-handlers rsx) 0 (rsx-flip-sync rsx) 0 (rsx-flip-wait rsx) 0 (rsx-flip-latch rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
            (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0
-           (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0)
+           (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0 (rsx-sync-addr rsx) 0
+           (rsx-report-zpass rsx) 0 (rsx-report-zcull rsx) 0 (rsx-render-enabled rsx) 1)
      (rsx-reset-clip rsx)
      nil))
 (define-rsx-reset)

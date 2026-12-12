@@ -44,7 +44,7 @@
   (NV4097_SET_TEXTURE_ADDRESS (#x1A08 16 #x20)) (NV4097_SET_TEXTURE_CONTROL0 (#x1A0C 16 #x20))
   (NV4097_SET_TEXTURE_CONTROL1 (#x1A10 16 #x20)) (NV4097_SET_TEXTURE_FILTER (#x1A14 16 #x20))
   (NV4097_SET_TEXTURE_IMAGE_RECT (#x1A18 16 #x20)) (NV4097_SET_TEXTURE_BORDER_COLOR (#x1A1C 16 #x20))
-  (NV4097_SET_TEXTURE_CONTROL2 (#x0B00 16 4) "anisotropy and LOD fine control: not modelled")
+  (NV4097_SET_TEXTURE_CONTROL2 (#x0B00 16 4) "anisotropy/ISO/slope-scale LOD fine control")
   (NV4097_SET_TEXTURE_CONTROL3 (#x1840 16 4))
   (NV4097_SET_VERTEX_TEXTURE_OFFSET (#x0900 4 #x20)) (NV4097_SET_VERTEX_TEXTURE_FORMAT (#x0904 4 #x20))
   (NV4097_SET_VERTEX_TEXTURE_ADDRESS (#x0908 4 #x20)) (NV4097_SET_VERTEX_TEXTURE_CONTROL0 (#x090C 4 #x20))
@@ -215,11 +215,17 @@
                            (mreg NV4097_SET_VERTEX_TEXTURE_BORDER_COLOR i)
                            (mreg NV4097_SET_VERTEX_TEXTURE_CONTROL3 i)))
 
+(defun rsx-texture-control2 (rsx i)
+  "fragment texture unit I's fine LOD/anisotropy control word (slope 0..4, iso 5..6, aniso 7)"
+  (declare (type rsx rsx) (type u16 i))
+  (mreg NV4097_SET_TEXTURE_CONTROL2 i))
+
 (defmethods-rsx ((NV4097_SET_TEXTURE_OFFSET (#x1A00 16 #x20)) (NV4097_SET_TEXTURE_FORMAT (#x1A04 16 #x20))
                  (NV4097_SET_TEXTURE_ADDRESS (#x1A08 16 #x20)) (NV4097_SET_TEXTURE_CONTROL0 (#x1A0C 16 #x20))
                  (NV4097_SET_TEXTURE_CONTROL1 (#x1A10 16 #x20)) (NV4097_SET_TEXTURE_FILTER (#x1A14 16 #x20))
                  (NV4097_SET_TEXTURE_IMAGE_RECT (#x1A18 16 #x20))
                  (NV4097_SET_TEXTURE_BORDER_COLOR (#x1A1C 16 #x20))
+                 (NV4097_SET_TEXTURE_CONTROL2 (#x0B00 16 4))
                  (NV4097_SET_TEXTURE_CONTROL3 (#x1840 16 4)))
     (value i)
   (rsx-derive-texture rsx i))

@@ -303,8 +303,16 @@
   (when (vp-static-p cpu insn) (vp-jump cpu (vp-target insn))))
 (defvp sca sclb #x12 "Call on a transform branch bit"
   (when (vp-static-p cpu insn) (vp-call cpu (vp-target insn))))
-(defvp sca spsh #x13 "Push (not done)")
-(defvp sca spop #x14 "Pop (not done)")
+(defvp sca spsh #x13 "Push address register component A[ars].aswz onto the stack when the condition holds"
+  (when (vp-dynamic-p cpu insn)
+    (when (< (sh-sp cpu) (shade-stack))
+      (setf (aref (sh-stack cpu) (sh-sp cpu)) (lane-be 32 (shade-addr cpu ars) aswz)
+            (sh-sp cpu) (+ (sh-sp cpu) 1)))))
+(defvp sca spop #x14 "Pop the stack into address register component A[ars].aswz when the condition holds"
+  (when (and (vp-dynamic-p cpu insn) (> (sh-sp cpu) 0))
+    (setf (sh-sp cpu) (- (sh-sp cpu) 1))
+    (let ((v (aref (sh-stack cpu) (sh-sp cpu))))
+      (shade-set-addr cpu ars (vec4-merge (shade-addr cpu ars) (vsplat 32 v) (ash 1 aswz))))))
 
 (define-decoder vp-decode-vec rsx-vpv)
 (define-decoder vp-decode-sca rsx-vps)

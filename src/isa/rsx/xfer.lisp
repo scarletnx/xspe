@@ -1,15 +1,26 @@
 ;;;; xfer.lisp - the transfer classes: NV0039 (memory to memory), NV3062/NV309E (2D surfaces),
-;;;; NV308A (image from the CPU), NV3089 (scaled image from memory). Scaffold.
+;;;; NV308A (image from the CPU), NV3089 (scaled image from memory).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; These change guest memory, not the graphics state: they are DMA and
-;;;; blit engines. NV0039 copies lines; NV308A writes the words of its COLOR
-;;;; methods into the NV3062 destination surface. NV3089 (scaled,
-;;;; format-converting blits) is registers only for now: TODO. Each finished
-;;;; transfer counts in RSX-TRANSFERS. A Vulkan translation would match these
-;;;; against vkCmdCopyBuffer / vkCmdBlitImage on cached surfaces (TODO).
+;;;; blit engines. NV0039 copies lines (with element strides from FORMAT);
+;;;; NV308A writes the words of its COLOR methods into the NV3062 (linear)
+;;;; or NV309E (swizzled) destination surface; NV3089 performs scaled or
+;;;; unscaled 2D blits into linear or swizzled destinations. Each finished
+;;;; transfer counts in RSX-TRANSFERS / RSX-BLITS.
 
 (in-package :isa.rsx)
+
+(defun rsx-dma-notify (rsx dma)
+  "write a 16-byte completion notification (status 0) to DMA object DMA when mapped"
+  (declare (type rsx rsx) (type u32 dma))
+  (unless (= dma 0)
+    (let ((a (rsx-address rsx dma 0)))
+      (unless (= a 0)
+        (mem-write 64 a (rsx-commands rsx))
+        (mem-write 32 (wrap 32 (+ a 8)) 0)
+        (mem-write 32 (wrap 32 (+ a 12)) 0))))
+  nil)
 
 ;;; ---- NV0039: memory to memory ----------------------------------------------------------------------
 
@@ -21,18 +32,29 @@
   (NV0039_LINE_LENGTH_IN #x231C "bytes") (NV0039_LINE_COUNT #x2320)
   (NV0039_FORMAT #x2324 "input stride 0..7, output stride 8..15 (bytes between elements)"))
 
+(defmethod-rsx NV0039_SET_OBJECT #x2000 (value)
+  "bind NV0039 memory-to-memory DMA object on its subchannel")
+
 (defmethod-rsx NV0039_BUFFER_NOTIFY #x2328 (value)
-  "copy LINE_COUNT lines of LINE_LENGTH_IN bytes (TODO: element strides other than 1)"
-  (let ((in (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_IN) (mreg NV0039_OFFSET_IN)))
-        (out (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_OUT) (mreg NV0039_OFFSET_OUT)))
-        (pitch-in (sext 32 (mreg NV0039_PITCH_IN)))
-        (pitch-out (sext 32 (mreg NV0039_PITCH_OUT)))
-        (length (mreg NV0039_LINE_LENGTH_IN)))
+  "copy LINE_COUNT lines of LINE_LENGTH_IN elements with FORMAT strides, optionally notifying"
+  (let* ((in (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_IN) (mreg NV0039_OFFSET_IN)))
+         (out (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_OUT) (mreg NV0039_OFFSET_OUT)))
+         (pitch-in (sext 32 (mreg NV0039_PITCH_IN)))
+         (pitch-out (sext 32 (mreg NV0039_PITCH_OUT)))
+         (length (mreg NV0039_LINE_LENGTH_IN))
+         (fmt (mreg NV0039_FORMAT))
+         (in-inc (max 1 (ldb (byte 8 0) fmt)))
+         (out-inc (max 1 (ldb (byte 8 8) fmt))))
     (dotimes (line (mreg NV0039_LINE_COUNT))
       (let ((src (wrap 32 (+ in (* line pitch-in)))) (dst (wrap 32 (+ out (* line pitch-out)))))
-        (rsx-display-wrote rsx dst length)
-        (dotimes (b length)
-          (mem-write 8 (+ dst b) (mem-read 8 (+ src b))))))
+        (rsx-display-wrote rsx dst (* length out-inc))
+        (if (and (= in-inc 1) (= out-inc 1))
+            (dotimes (b length)
+              (mem-write 8 (wrap 32 (+ dst b)) (mem-read 8 (wrap 32 (+ src b)))))
+            (dotimes (b length)
+              (mem-write 8 (wrap 32 (+ dst (* b out-inc))) (mem-read 8 (wrap 32 (+ src (* b in-inc)))))))))
+    (when (/= value 0)
+      (rsx-dma-notify rsx (mreg NV0039_SET_CONTEXT_DMA_NOTIFIES)))
     (setf (rsx-transfers rsx) (wrap 32 (+ (rsx-transfers rsx) 1)))))
 
 ;;; ---- NV3062 / NV309E: the 2D surfaces the image classes write ----------------------------------------
@@ -46,6 +68,34 @@
   (NV309E_SET_OBJECT #x8000) (NV309E_SET_CONTEXT_DMA_NOTIFIES #x8180)
   (NV309E_SET_CONTEXT_DMA_IMAGE #x8184) (NV309E_SET_FORMAT #x8300) (NV309E_SET_OFFSET #x8304))
 
+(defun rsx-2d-source-address (rsx)
+  "guest address of the NV3062 2D source surface"
+  (declare (type rsx rsx))
+  (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_SOURCE) (mreg NV3062_SET_OFFSET_SOURCE)))
+
+(defun rsx-2d-notify (rsx swizzled)
+  "notify completion on the active NV3062 or NV309E destination surface"
+  (declare (type rsx rsx) (type u1 swizzled))
+  (rsx-dma-notify rsx (if (= swizzled 1)
+                          (mreg NV309E_SET_CONTEXT_DMA_NOTIFIES)
+                          (mreg NV3062_SET_CONTEXT_DMA_NOTIFIES))))
+
+(defun rsx-surface-is-swizzled-p (rsx surf)
+  "true when surface handle SURF names the NV309E swizzled surface class"
+  (declare (type rsx rsx) (type u32 surf))
+  (or (= surf #x31337A73) (and (/= surf 0) (= surf (mreg NV309E_SET_OBJECT)))))
+
+(defun rsx-swizzled-dest-address (rsx x y bpp)
+  "guest address of pixel (X, Y) in the NV309E Morton-swizzled surface (0 if unmapped)"
+  (declare (type rsx rsx) (type u32 x y bpp))
+  (let ((base (rsx-address rsx (mreg NV309E_SET_CONTEXT_DMA_IMAGE) (mreg NV309E_SET_OFFSET))))
+    (if (= base 0)
+        0
+        (let* ((fmt (mreg NV309E_SET_FORMAT))
+               (lw (ldb (byte 8 16) fmt))
+               (lh (ldb (byte 8 24) fmt)))
+          (wrap 32 (+ base (* bpp (texfmt-morton-3d x y 0 lw lh 0))))))))
+
 ;;; ---- NV308A: image from the CPU ----------------------------------------------------------------------
 
 (define-rsx-registers
@@ -53,20 +103,61 @@
   (NV308A_SET_CONTEXT_COLOR_KEY #xA184) (NV308A_SET_CONTEXT_CLIP_RECTANGLE #xA188)
   (NV308A_SET_CONTEXT_PATTERN #xA18C) (NV308A_SET_CONTEXT_ROP #xA190)
   (NV308A_SET_CONTEXT_BETA1 #xA194) (NV308A_SET_CONTEXT_BETA4 #xA198)
-  (NV308A_SET_CONTEXT_SURFACE #xA19C "TODO: NV309E (swizzled) destinations")
+  (NV308A_SET_CONTEXT_SURFACE #xA19C "NV3062 (linear) or NV309E (swizzled) destination")
   (NV308A_SET_COLOR_CONVERSION #xA2F8) (NV308A_SET_OPERATION #xA2FC) (NV308A_SET_COLOR_FORMAT #xA300)
   (NV308A_POINT #xA304 "x 0..15, y 16..31") (NV308A_SIZE_OUT #xA308) (NV308A_SIZE_IN #xA30C))
 
+(defun rsx-308a-context-mask (rsx)
+  "bitmask of configured NV308A auxiliary context handles (object, notifies, color-key, clip, pattern, rop, beta1/4)"
+  (declare (type rsx rsx))
+  (logior (b2i (/= (mreg NV308A_SET_OBJECT) 0))
+          (ash (b2i (/= (mreg NV308A_SET_CONTEXT_DMA_NOTIFIES) 0)) 1)
+          (ash (b2i (/= (mreg NV308A_SET_CONTEXT_COLOR_KEY) 0)) 2)
+          (ash (b2i (/= (mreg NV308A_SET_CONTEXT_CLIP_RECTANGLE) 0)) 3)
+          (ash (b2i (/= (mreg NV308A_SET_CONTEXT_PATTERN) 0)) 4)
+          (ash (b2i (/= (mreg NV308A_SET_CONTEXT_ROP) 0)) 5)
+          (ash (b2i (/= (mreg NV308A_SET_CONTEXT_BETA1) 0)) 6)
+          (ash (b2i (/= (mreg NV308A_SET_CONTEXT_BETA4) 0)) 7)))
+
 (defmethod-rsx NV308A_COLOR (#xA400 #x700 4) (value i)
-  "word I of the image's row at POINT, into the NV3062 destination (TODO: clipping, conversions)"
+  "word I of the CPU image upload at POINT into the NV3062 (linear) or NV309E (swizzled) destination"
   (let* ((point (mreg NV308A_POINT))
-         (bpp (if (= (mreg NV3062_SET_COLOR_FORMAT) 4) 2 4))
-         (base (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN)))
-         (row (wrap 32 (+ base (* (ldb (byte 16 16) point) (ldb (byte 16 16) (mreg NV3062_SET_PITCH))))))
-         (at (wrap 32 (+ row (* (ldb (byte 16 0) point) bpp) (* 4 i)))))
+         (px (ldb (byte 16 0) point)) (py (ldb (byte 16 16) point))
+         (size-in (mreg NV308A_SIZE_IN)) (size-out (mreg NV308A_SIZE_OUT))
+         (in-w (ldb (byte 16 0) size-in))
+         (out-w (ldb (byte 16 0) size-out)) (out-h (ldb (byte 16 16) size-out))
+         (surf (mreg NV308A_SET_CONTEXT_SURFACE))
+         (swz (rsx-surface-is-swizzled-p rsx surf))
+         (sfmt (mreg NV308A_SET_COLOR_FORMAT))
+         (dfmt (if swz (ldb (byte 16 0) (mreg NV309E_SET_FORMAT)) (mreg NV3062_SET_COLOR_FORMAT)))
+         (bpp (if (or (= dfmt 4) (= sfmt 2) (= sfmt 7)) 2 4))
+         (op (mreg NV308A_SET_OPERATION))
+         (conv (mreg NV308A_SET_COLOR_CONVERSION))
+         (skip (and (= op 1) (= value 0))))
+    (declare (ignorable conv))
     (when (= i 0) (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1))))
-    (rsx-display-wrote rsx at 4)
-    (mem-write 32 at value)))
+    (unless skip
+      (let* ((row-words (if (and (> in-w 0) (> bpp 0)) (max 1 (ash (* in-w bpp) -2)) 0))
+             (wy (if (> row-words 0) (floor i row-words) 0))
+             (wx-word (if (> row-words 0) (mod i row-words) i))
+             (clipped (and (> out-w 0) (> out-h 0)
+                           (or (>= wy out-h) (>= (ash (* wx-word 4) (if (= bpp 2) -1 -2)) out-w)))))
+        (unless clipped
+          (if swz
+              (let ((x0 (+ px (if (= bpp 2) (* wx-word 2) wx-word))) (y0 (+ py wy)))
+                (if (= bpp 4)
+                    (let ((at (rsx-swizzled-dest-address rsx x0 y0 4)))
+                      (unless (= at 0) (rsx-display-wrote rsx at 4) (mem-write 32 at value)))
+                    (let ((a0 (rsx-swizzled-dest-address rsx x0 y0 2))
+                          (a1 (rsx-swizzled-dest-address rsx (+ x0 1) y0 2)))
+                      (unless (= a0 0) (rsx-display-wrote rsx a0 2) (mem-write 16 a0 (ldb (byte 16 0) value)))
+                      (unless (= a1 0) (rsx-display-wrote rsx a1 2) (mem-write 16 a1 (ldb (byte 16 16) value))))))
+              (let* ((base (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN)))
+                     (pitch (ldb (byte 16 16) (mreg NV3062_SET_PITCH)))
+                     (row (wrap 32 (+ base (* (+ py wy) pitch))))
+                     (at (wrap 32 (+ row (* px bpp) (* 4 wx-word)))))
+                (rsx-display-wrote rsx at 4)
+                (mem-write 32 at value))))))))
 
 ;;; ---- NV3089: scaled image from memory ------------------------------------------------------------------
 
@@ -82,12 +173,25 @@
   (NV3089_IMAGE_IN_SIZE #xC400) (NV3089_IMAGE_IN_FORMAT #xC404 "pitch 0..15, origin, interpolator")
   (NV3089_IMAGE_IN_OFFSET #xC408))
 
+(defun rsx-3089-context-mask (rsx)
+  "bitmask of configured NV3089 auxiliary context handles (object, notifies, pattern, rop, beta1/4)"
+  (declare (type rsx rsx))
+  (logior (b2i (/= (mreg NV3089_SET_OBJECT) 0))
+          (ash (b2i (/= (mreg NV3089_SET_CONTEXT_DMA_NOTIFIES) 0)) 1)
+          (ash (b2i (/= (mreg NV3089_SET_CONTEXT_PATTERN) 0)) 2)
+          (ash (b2i (/= (mreg NV3089_SET_CONTEXT_ROP) 0)) 3)
+          (ash (b2i (/= (mreg NV3089_SET_CONTEXT_BETA1) 0)) 4)
+          (ash (b2i (/= (mreg NV3089_SET_CONTEXT_BETA4) 0)) 5)))
+
 (defmethod-rsx NV3089_IMAGE_IN #xC40C (value)
-  "scaled/unscaled 2D blit from memory to NV3062 destination (syncs Vulkan render target if SRC is one)"
+  "scaled/unscaled 2D blit from memory to NV3062 (linear) or NV309E (swizzled) destination"
   (let* ((surf (mreg NV3089_SET_CONTEXT_SURFACE))
          (is-2d (or (= surf #x313371C3) (and (/= surf 0) (= surf (mreg NV3062_SET_OBJECT)))))
+         (is-swz (rsx-surface-is-swizzled-p rsx surf))
          (src (rsx-address rsx (mreg NV3089_SET_CONTEXT_DMA_IMAGE) (mreg NV3089_IMAGE_IN_OFFSET)))
-         (dst (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN)))
+         (dst (if is-swz
+                  (rsx-address rsx (mreg NV309E_SET_CONTEXT_DMA_IMAGE) (mreg NV309E_SET_OFFSET))
+                  (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN))))
          (in-sz (mreg NV3089_IMAGE_IN_SIZE))
          (out-sz (mreg NV3089_IMAGE_OUT_SIZE))
          (out-pt (mreg NV3089_IMAGE_OUT_POINT))
@@ -102,11 +206,14 @@
          (in-pitch (ldb (byte 16 0) (mreg NV3089_IMAGE_IN_FORMAT)))
          (out-pitch (ldb (byte 16 16) (mreg NV3062_SET_PITCH)))
          (sfmt (mreg NV3089_SET_COLOR_FORMAT))
-         (dfmt (mreg NV3062_SET_COLOR_FORMAT))
+         (dfmt (if is-swz (ldb (byte 16 0) (mreg NV309E_SET_FORMAT)) (mreg NV3062_SET_COLOR_FORMAT)))
          (sbpp (if (or (= sfmt 2) (= sfmt 7)) 2 4))
          (dbpp (if (= dfmt 4) 2 4))
+         (op (mreg NV3089_SET_OPERATION))
+         (conv (mreg NV3089_SET_COLOR_CONVERSION))
          (ds-dx (mreg NV3089_DS_DX)) (dt-dy (mreg NV3089_DT_DY)))
-    (when (and is-2d (/= src 0) (/= dst 0) (> out-w 0) (> out-h 0) (> in-w 0) (> in-h 0) (= sbpp dbpp))
+    (declare (ignorable conv))
+    (when (and (or is-2d is-swz) (/= src 0) (/= dst 0) (> out-w 0) (> out-h 0) (> in-w 0) (> in-h 0) (= sbpp dbpp))
       (let* ((x0 (if (> clip-w 0) (max out-x clip-x) out-x))
              (y0 (if (> clip-h 0) (max out-y clip-y) out-y))
              (x1 (if (> clip-w 0) (min (+ out-x out-w) (+ clip-x clip-w)) (+ out-x out-w)))
@@ -120,25 +227,56 @@
           (rsx-event rsx +rsx-event-sync+)
           (let ((s-stride (if (> in-pitch 0) in-pitch (* in-w sbpp)))
                 (d-stride (if (> out-pitch 0) out-pitch (* out-w dbpp))))
-            (if (and (= ds-dx #x100000) (= dt-dy #x100000))
-                (let ((row-bytes (* w-clip sbpp)))
-                  (dotimes (y h-clip)
-                    (let ((sa (wrap 32 (+ src (* (+ in-y dy0 y) s-stride) (* (+ in-x dx0) sbpp))))
-                          (da (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
-                      (rsx-display-wrote rsx da row-bytes)
-                      (if (and (= (logand sa 3) 0) (= (logand da 3) 0) (= (logand row-bytes 3) 0))
-                          (dotimes (w (ash row-bytes -2))
-                            (mem-write 32 (wrap 32 (+ da (* 4 w))) (mem-read 32 (wrap 32 (+ sa (* 4 w))))))
-                          (dotimes (b row-bytes)
-                            (mem-write 8 (wrap 32 (+ da b)) (mem-read 8 (wrap 32 (+ sa b)))))))))
-                (dotimes (y h-clip)
-                  (let* ((sy (min (- in-h 1) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
-                         (srow (wrap 32 (+ src (* sy s-stride))))
-                         (drow (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
-                    (rsx-display-wrote rsx drow (* w-clip dbpp))
-                    (dotimes (x w-clip)
-                      (let ((sx (min (- in-w 1) (+ in-x (ash (* (+ dx0 x) ds-dx) -20)))))
-                        (if (= sbpp 4)
-                            (mem-write 32 (wrap 32 (+ drow (* 4 x))) (mem-read 32 (wrap 32 (+ srow (* 4 sx)))))
-                            (mem-write 16 (wrap 32 (+ drow (* 2 x))) (mem-read 16 (wrap 32 (+ srow (* 2 sx))))))))))))))))
+            (cond
+              (is-swz
+               (dotimes (y h-clip)
+                 (let* ((sy (min (- in-h 1) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
+                        (srow (wrap 32 (+ src (* sy s-stride)))))
+                   (dotimes (x w-clip)
+                     (let* ((sx (min (- in-w 1) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
+                            (px (if (= sbpp 4)
+                                    (mem-read 32 (wrap 32 (+ srow (* 4 sx))))
+                                    (mem-read 16 (wrap 32 (+ srow (* 2 sx)))))))
+                       (unless (and (= op 1) (= px 0))
+                         (let ((da (rsx-swizzled-dest-address rsx (+ x0 x) (+ y0 y) dbpp)))
+                           (unless (= da 0)
+                             (rsx-display-wrote rsx da dbpp)
+                             (if (= sbpp 4) (mem-write 32 da px) (mem-write 16 da px))))))))))
+              ((and (= op 3) (= ds-dx #x100000) (= dt-dy #x100000))
+               (let ((row-bytes (* w-clip sbpp)))
+                 (dotimes (y h-clip)
+                   (let ((sa (wrap 32 (+ src (* (+ in-y dy0 y) s-stride) (* (+ in-x dx0) sbpp))))
+                         (da (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
+                     (rsx-display-wrote rsx da row-bytes)
+                     (if (and (= (logand sa 3) 0) (= (logand da 3) 0) (= (logand row-bytes 3) 0))
+                         (dotimes (w (ash row-bytes -2))
+                           (mem-write 32 (wrap 32 (+ da (* 4 w))) (mem-read 32 (wrap 32 (+ sa (* 4 w))))))
+                         (dotimes (b row-bytes)
+                           (mem-write 8 (wrap 32 (+ da b)) (mem-read 8 (wrap 32 (+ sa b))))))))))
+              ((and (/= op 1) (= ds-dx #x100000) (= dt-dy #x100000))
+               (let ((row-bytes (* w-clip sbpp)))
+                 (dotimes (y h-clip)
+                   (let ((sa (wrap 32 (+ src (* (+ in-y dy0 y) s-stride) (* (+ in-x dx0) sbpp))))
+                         (da (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
+                     (rsx-display-wrote rsx da row-bytes)
+                     (if (and (= (logand sa 3) 0) (= (logand da 3) 0) (= (logand row-bytes 3) 0))
+                         (dotimes (w (ash row-bytes -2))
+                           (mem-write 32 (wrap 32 (+ da (* 4 w))) (mem-read 32 (wrap 32 (+ sa (* 4 w))))))
+                         (dotimes (b row-bytes)
+                           (mem-write 8 (wrap 32 (+ da b)) (mem-read 8 (wrap 32 (+ sa b))))))))))
+              (t
+               (dotimes (y h-clip)
+                 (let* ((sy (min (- in-h 1) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
+                        (srow (wrap 32 (+ src (* sy s-stride))))
+                        (drow (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
+                   (rsx-display-wrote rsx drow (* w-clip dbpp))
+                   (dotimes (x w-clip)
+                     (let* ((sx (min (- in-w 1) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
+                            (px (if (= sbpp 4)
+                                    (mem-read 32 (wrap 32 (+ srow (* 4 sx))))
+                                    (mem-read 16 (wrap 32 (+ srow (* 2 sx)))))))
+                       (unless (and (= op 1) (= px 0))
+                         (if (= sbpp 4)
+                             (mem-write 32 (wrap 32 (+ drow (* 4 x))) px)
+                             (mem-write 16 (wrap 32 (+ drow (* 2 x))) px))))))))))))))
   (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1))))

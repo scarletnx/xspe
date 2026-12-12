@@ -170,17 +170,20 @@
 ;; (RSX-RESET-CLIP), once, so that a viewport's write changes no pipeline state; a machine made without a
 ;; reset (the presenter's hand-built frames) keeps z in [0, w], min = offset (TODO: the window origin flips y)
 (defrsx-derive rsx-derive-viewport ()
-  "viewport 0 from the scale and offset"
-  (let ((sx (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 0))) (ox (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 0)))
-        (sy (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 1))) (oy (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 1)))
-        (sz (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 2))) (oz (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 2))))
+  "viewport 0 from the scale, offset, and window offset"
+  (let* ((wo (mreg NV4097_SET_WINDOW_OFFSET))
+         (wx (float (ldb (byte 16 0) wo) 1.0)) (wy (float (ldb (byte 16 16) wo) 1.0))
+         (sx (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 0))) (ox (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 0)))
+         (sy (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 1))) (oy (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 1)))
+         (sz (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 2))) (oz (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 2))))
     (setf (gs viewport count) 1
-          (gs viewport 0 x) (- ox sx) (gs viewport 0 width) (* 2.0 sx)
-          (gs viewport 0 y) (- oy sy) (gs viewport 0 height) (* 2.0 sy)
+          (gs viewport 0 x) (+ wx (- ox sx)) (gs viewport 0 width) (* 2.0 sx)
+          (gs viewport 0 y) (+ wy (- oy sy)) (gs viewport 0 height) (* 2.0 sy)
           (gs viewport 0 min-depth) (if (= (gs raster depth-negative-one) 1) (- oz sz) oz)
           (gs viewport 0 max-depth) (+ oz sz))))
 
-(defmethods-rsx ((NV4097_SET_VIEWPORT_OFFSET (#x0A20 4 4)) (NV4097_SET_VIEWPORT_SCALE (#x0A30 4 4)))
+(defmethods-rsx ((NV4097_SET_VIEWPORT_OFFSET (#x0A20 4 4)) (NV4097_SET_VIEWPORT_SCALE (#x0A30 4 4))
+                 (NV4097_SET_WINDOW_OFFSET #x02B8))
     (value i)
   (rsx-derive-viewport rsx))
 
@@ -247,8 +250,18 @@
 (defmethod-rsx NV4097_SET_DEPTH_BOUNDS_MAX #x0388 (value)
   (setf (gs depth bounds-max) (bits-f32 value)))
 
-(defmethod-rsx NV4097_SET_POLY_OFFSET_FILL_ENABLE #x0A68 (value)
-  (setf (gs depth-bias enable) (b2i (/= value 0))))
+(defrsx-derive rsx-derive-depth-bias ()
+  "depth-bias enable from fill, line and point polygon offset enables"
+  (setf (gs depth-bias enable)
+        (b2i (or (/= (mreg NV4097_SET_POLY_OFFSET_FILL_ENABLE) 0)
+                 (/= (mreg NV4097_SET_POLY_OFFSET_LINE_ENABLE) 0)
+                 (/= (mreg NV4097_SET_POLY_OFFSET_POINT_ENABLE) 0)))))
+
+(defmethods-rsx ((NV4097_SET_POLY_OFFSET_POINT_ENABLE #x0A60)
+                 (NV4097_SET_POLY_OFFSET_LINE_ENABLE #x0A64)
+                 (NV4097_SET_POLY_OFFSET_FILL_ENABLE #x0A68))
+    (value)
+  (rsx-derive-depth-bias rsx))
 
 (defmethod-rsx NV4097_SET_POLYGON_OFFSET_SCALE_FACTOR #x0A78 (value)
   (setf (gs depth-bias slope) (bits-f32 value)))
@@ -357,10 +370,21 @@
     (setf (gs blend i color-op) (rsx->gfx blend-op (ldb (byte 16 0) value))
           (gs blend i alpha-op) (rsx->gfx blend-op (ldb (byte 16 16) value)))))
 
-(defmethod-rsx NV4097_SET_BLEND_COLOR #x031C (value)
-  "A8R8G8B8 for 8-bit surfaces (TODO: R16G16 halves, with BLEND_COLOR2, for FP16 surfaces)"
-  (setf (gs blend-constant r) (rsx-unorm8 value 16) (gs blend-constant g) (rsx-unorm8 value 8)
-        (gs blend-constant b) (rsx-unorm8 value 0) (gs blend-constant a) (rsx-unorm8 value 24)))
+(defrsx-derive rsx-derive-blend-color ()
+  "A8R8G8B8 for 8-bit surfaces; R16G16 (BLEND_COLOR) + B16A16 (BLEND_COLOR2) halves for FP16 surfaces"
+  (let* ((fmt (ldb (byte 5 0) (mreg NV4097_SET_SURFACE_FORMAT)))
+         (c1 (mreg NV4097_SET_BLEND_COLOR))
+         (c2 (mreg NV4097_SET_BLEND_COLOR2)))
+    (if (or (= fmt 11) (= fmt 12))
+        (setf (gs blend-constant r) (bits-f32 (bits16-f32 (ldb (byte 16 0) c1)))
+              (gs blend-constant g) (bits-f32 (bits16-f32 (ldb (byte 16 16) c1)))
+              (gs blend-constant b) (bits-f32 (bits16-f32 (ldb (byte 16 0) c2)))
+              (gs blend-constant a) (bits-f32 (bits16-f32 (ldb (byte 16 16) c2))))
+        (setf (gs blend-constant r) (rsx-unorm8 c1 16) (gs blend-constant g) (rsx-unorm8 c1 8)
+              (gs blend-constant b) (rsx-unorm8 c1 0) (gs blend-constant a) (rsx-unorm8 c1 24)))))
+
+(defmethods-rsx ((NV4097_SET_BLEND_COLOR #x031C) (NV4097_SET_BLEND_COLOR2 #x037C)) (value)
+  (rsx-derive-blend-color rsx))
 
 (defmethod-rsx NV4097_SET_COLOR_MASK #x0324 (value)
   "surface A: one byte per channel, B G R A from bit 0; the mask's bits are R G B A"
@@ -520,18 +544,20 @@
 ;; several ranges), so they make one draw; a gap starts another.
 
 (defun rsx-flush-draw (rsx)
-  "the collected range, if any, as a draw"
+  "the collected range, if any, as a draw (gated by conditional rendering)"
   (declare (type rsx rsx))
   (when (= (rsx-draw-open rsx) 1)
     (let ((gfx (rsx-gfx rsx)))
-      (gfx-draw gfx (rsx-draw-kind rsx) (rsx-draw-count rsx) 1 (rsx-draw-first rsx)
-                (if (= (rsx-draw-kind rsx) (gfx-code draw-kind indexed))
-                    (ldb (byte 20 0) (mreg NV4097_SET_VERTEX_DATA_BASE_INDEX))
-                    0)
-                0))
-    (setf (rsx-draw-open rsx) 0 (rsx-draws rsx) (wrap 32 (+ (rsx-draws rsx) 1)))
-    (when (= (rsx-first-draw rsx) 0) (setf (rsx-first-draw rsx) (wrap 32 (+ (rsx-flips rsx) 1))))
-    (rsx-event rsx +rsx-event-draw+))
+      (when (= (rsx-render-enabled rsx) 1)
+        (gfx-draw gfx (rsx-draw-kind rsx) (rsx-draw-count rsx) 1 (rsx-draw-first rsx)
+                  (if (= (rsx-draw-kind rsx) (gfx-code draw-kind indexed))
+                      (ldb (byte 20 0) (mreg NV4097_SET_VERTEX_DATA_BASE_INDEX))
+                      0)
+                  0)
+        (setf (rsx-draws rsx) (wrap 32 (+ (rsx-draws rsx) 1)))
+        (when (= (rsx-first-draw rsx) 0) (setf (rsx-first-draw rsx) (wrap 32 (+ (rsx-flips rsx) 1))))
+        (rsx-event rsx +rsx-event-draw+)))
+    (setf (rsx-draw-open rsx) 0))
   nil)
 
 (defun rsx-flush-immediate (rsx)
@@ -539,16 +565,17 @@
    is its vertex count while its event runs"
   (declare (type rsx rsx))
   (unless (= (rsx-immediate-count rsx) 0)
-    (unless (= (rsx-immediate-lost rsx) 0)
-      (host-write-string "rsx: a run of ")
-      (host-write-udec (+ (rsx-immediate-count rsx) (rsx-immediate-lost rsx)))
-      (host-write-string " immediate vertices: the first ") (host-write-udec (rsx-immediate-count rsx))
-      (host-write-string " are drawn, the store holds no more")
-      (host-newline))
-    (gfx-draw (rsx-gfx rsx) (gfx-code draw-kind direct) (rsx-immediate-count rsx) 1 0 0 0)
-    (setf (rsx-draws rsx) (wrap 32 (+ (rsx-draws rsx) 1)))
-    (when (= (rsx-first-draw rsx) 0) (setf (rsx-first-draw rsx) (wrap 32 (+ (rsx-flips rsx) 1))))
-    (rsx-event rsx +rsx-event-draw+)
+    (when (= (rsx-render-enabled rsx) 1)
+      (unless (= (rsx-immediate-lost rsx) 0)
+        (host-write-string "rsx: a run of ")
+        (host-write-udec (+ (rsx-immediate-count rsx) (rsx-immediate-lost rsx)))
+        (host-write-string " immediate vertices: the first ") (host-write-udec (rsx-immediate-count rsx))
+        (host-write-string " are drawn, the store holds no more")
+        (host-newline))
+      (gfx-draw (rsx-gfx rsx) (gfx-code draw-kind direct) (rsx-immediate-count rsx) 1 0 0 0)
+      (setf (rsx-draws rsx) (wrap 32 (+ (rsx-draws rsx) 1)))
+      (when (= (rsx-first-draw rsx) 0) (setf (rsx-first-draw rsx) (wrap 32 (+ (rsx-flips rsx) 1))))
+      (rsx-event rsx +rsx-event-draw+))
     (setf (rsx-immediate-count rsx) 0 (rsx-immediate-lost rsx) 0))
   nil)
 
@@ -909,14 +936,197 @@
 
 (defconstant rsx-report-zpass 1)
 
+(defmethod-rsx NV4097_CLEAR_REPORT_VALUE #x17C8 (value)
+  "reset the report counter of type VALUE (1 zpass pixel count, 2/3 zcull statistics)"
+  (if (= value rsx-report-zpass)
+      (setf (rsx-report-zpass rsx) 0)
+      (setf (rsx-report-zcull rsx) 0)))
+
 (defmethod-rsx NV4097_GET_REPORT #x1800 (value)
   "the report of type (VALUE >> 24) at offset (VALUE & 0xFFFFFF) of the report location"
-  (let ((a (rsx-address rsx (mreg NV4097_SET_CONTEXT_DMA_REPORT) (ldb (byte 24 0) value))))
+  (let ((a (rsx-address rsx (mreg NV4097_SET_CONTEXT_DMA_REPORT) (ldb (byte 24 0) value)))
+        (kind (ldb (byte 8 24) value)))
     (unless (= a 0)
       (mem-write 64 a (rsx-commands rsx))
       (mem-write 32 (+ a 8)
-                 (if (= (ldb (byte 8 24) value) rsx-report-zpass)
-                     (* (ldb (byte 16 16) (mreg NV4097_SET_SURFACE_CLIP_HORIZONTAL))
-                        (ldb (byte 16 16) (mreg NV4097_SET_SURFACE_CLIP_VERTICAL)))
-                     0))
+                 (cond ((= kind rsx-report-zpass)
+                        (if (/= (mreg NV4097_SET_ZPASS_PIXEL_COUNT_ENABLE) 0)
+                            (* (ldb (byte 16 16) (mreg NV4097_SET_SURFACE_CLIP_HORIZONTAL))
+                               (ldb (byte 16 16) (mreg NV4097_SET_SURFACE_CLIP_VERTICAL)))
+                            (rsx-report-zpass rsx)))
+                       ((/= (mreg NV4097_SET_ZCULL_STATS_ENABLE) 0) (rsx-report-zcull rsx))
+                       (t 0)))
       (mem-write 32 (+ a 12) 0))))
+
+(defmethod-rsx NV4097_SET_RENDER_ENABLE #x1E98 (value)
+  "conditional rendering: mode (bits 24..27) 0 always, 1/2 enabled iff report at offset (0..23) is non-zero"
+  (let ((mode (ldb (byte 4 24) value))
+        (off (ldb (byte 24 0) value)))
+    (if (= mode 0)
+        (setf (rsx-render-enabled rsx) 1)
+        (let ((a (rsx-address rsx (mreg NV4097_SET_CONTEXT_DMA_REPORT) off)))
+          (setf (rsx-render-enabled rsx)
+                (if (= a 0) 1 (b2i (/= (mem-read 32 (wrap 32 (+ a 8))) 0))))))))
+
+;;; ---- sync, cache invalidation, notify, object & auxiliary state decoders ---------------------------
+
+(defmethod-rsx NV4097_NOTIFY #x0104 (value)
+  "write a 16-byte completion notification to NV4097_SET_CONTEXT_DMA_NOTIFIES"
+  (rsx-dma-notify rsx (mreg NV4097_SET_CONTEXT_DMA_NOTIFIES)))
+
+(defmethod-rsx NV4097_WAIT_FOR_IDLE #x0110 (value)
+  "flush any open draws and ensure preceding writes complete"
+  (rsx-flush-draw rsx)
+  (rsx-flush-immediate rsx))
+
+(defmethods-rsx ((NV4097_SET_OBJECT #x0000) (NV4097_NO_OPERATION #x0100) (NV4097_PM_TRIGGER #x0140)
+                 (NV4097_INVALIDATE_ZCULL #x0234) (NV4097_ZCULL_SYNC #x0A1C)
+                 (NV4097_CLEAR_ZCULL_SURFACE #x1438) (NV4097_SET_PERFORMANCE_PARAMS #x1450)
+                 (NV4097_INVALIDATE_VERTEX_CACHE_FILE #x1710) (NV4097_INVALIDATE_VERTEX_FILE #x1714)
+                 (NV4097_PIPE_NOP #x1718) (NV4097_INVALIDATE_L2 #x1FD8))
+    (value)
+  "pipeline synchronization, cache/ZCULL invalidation, object bind, and NOP/perf hints")
+
+(defun rsx-clip-min (rsx)
+  "near depth clip plane (NV4097_SET_CLIP_MIN, float)"
+  (declare (type rsx rsx))
+  (bits-f32 (mreg NV4097_SET_CLIP_MIN)))
+
+(defun rsx-clip-max (rsx)
+  "far depth clip plane (NV4097_SET_CLIP_MAX, float)"
+  (declare (type rsx rsx))
+  (bits-f32 (mreg NV4097_SET_CLIP_MAX)))
+
+(defun rsx-shader-window-height (rsx)
+  "fragment shader window height (bits 0..11 of NV4097_SET_SHADER_WINDOW)"
+  (declare (type rsx rsx))
+  (ldb (byte 12 0) (mreg NV4097_SET_SHADER_WINDOW)))
+
+(defun rsx-shader-window-origin (rsx)
+  "fragment shader window origin: 0 bottom-left, 1 top-left (bits 12..15 of NV4097_SET_SHADER_WINDOW)"
+  (declare (type rsx rsx))
+  (ldb (byte 4 12) (mreg NV4097_SET_SHADER_WINDOW)))
+
+(defun rsx-shader-window-pixel-center (rsx)
+  "fragment shader pixel centre mode: 0 half-integer, 1 integer (bits 16..19 of NV4097_SET_SHADER_WINDOW)"
+  (declare (type rsx rsx))
+  (ldb (byte 4 16) (mreg NV4097_SET_SHADER_WINDOW)))
+
+(defun rsx-window-clip-contains (rsx x y)
+  "1 when pixel (X, Y) passes the 8 window clip rectangles (NV4097_SET_WINDOW_CLIP_*)"
+  (declare (type rsx rsx) (type u16 x y))
+  (let ((exclusive (/= (mreg NV4097_SET_WINDOW_CLIP_TYPE) 0))
+        (any-rect 0) (hit 0))
+    (declare (type u1 any-rect hit))
+    (dotimes (i 8)
+      (let* ((h (mreg NV4097_SET_WINDOW_CLIP_HORIZONTAL i))
+             (v (mreg NV4097_SET_WINDOW_CLIP_VERTICAL i))
+             (x0 (ldb (byte 16 0) h)) (x1 (ldb (byte 16 16) h))
+             (y0 (ldb (byte 16 0) v)) (y1 (ldb (byte 16 16) v)))
+        (when (and (> x1 x0) (> y1 y0))
+          (setq any-rect 1)
+          (when (and (<= x0 x) (< x x1) (<= y0 y) (< y y1))
+            (setq hit 1)))))
+    (if (= any-rect 0) 1 (if exclusive (logxor 1 hit) hit))))
+
+(defun rsx-configure-vp-shade (rsx sh)
+  "copy vertex program static control registers (branch bits, execution mode, timeout, const limits) onto SH"
+  (declare (type rsx rsx) (type shade sh))
+  (let ((mode (mreg NV4097_SET_TRANSFORM_EXECUTION_MODE))
+        (timeout (mreg NV4097_SET_TRANSFORM_TIMEOUT))
+        (limits (mreg NV4097_SET_INDEXED_CONSTANT_READ_LIMITS)))
+    (declare (ignorable mode timeout limits))
+    (setf (sh-branch-bits sh) (mreg NV4097_SET_TRANSFORM_BRANCH_BITS)))
+  nil)
+
+(defun rsx-shader-control-regs (rsx)
+  "packed fragment shader control and packer words (NV4097_SET_SHADER_CONTROL, NV4097_SET_SHADER_PACKER)"
+  (declare (type rsx rsx))
+  (logior (mreg NV4097_SET_SHADER_CONTROL) (ash (mreg NV4097_SET_SHADER_PACKER) 32)))
+
+(defun rsx-attrib-routing-mask (rsx)
+  "combined vertex/fragment attribute routing summary (input/output masks, color, texcoord, uclip)"
+  (declare (type rsx rsx))
+  (logior (mreg NV4097_SET_VERTEX_ATTRIB_INPUT_MASK)
+          (ash (mreg NV4097_SET_VERTEX_ATTRIB_OUTPUT_MASK) 16)
+          (logand (logior (mreg NV4097_SET_ATTRIB_COLOR)
+                          (mreg NV4097_SET_ATTRIB_TEX_COORD)
+                          (mreg NV4097_SET_ATTRIB_TEX_COORD_EX)
+                          (mreg NV4097_SET_ATTRIB_UCLIP0)
+                          (mreg NV4097_SET_ATTRIB_UCLIP1))
+                  0)))
+
+(defun rsx-fog-mode (rsx)
+  "fixed-function fog equation (NV4097_SET_FOG_MODE)"
+  (declare (type rsx rsx))
+  (mreg NV4097_SET_FOG_MODE))
+
+(defun rsx-fog-param (rsx i)
+  "fixed-function fog parameter I (0..1, float, NV4097_SET_FOG_PARAMS)"
+  (declare (type rsx rsx) (type u8 i))
+  (bits-f32 (mreg NV4097_SET_FOG_PARAMS (logand i 1))))
+
+(defun rsx-point-sprite-control (rsx)
+  "point sprite/center/params control word (NV4097_SET_POINT_SPRITE_CONTROL, _CENTER_MODE, _PARAMS_ENABLE)"
+  (declare (type rsx rsx))
+  (logior (mreg NV4097_SET_POINT_SPRITE_CONTROL)
+          (ash (b2i (/= (mreg NV4097_SET_POINT_PARAMS_ENABLE) 0)) 24)
+          (ash (ldb (byte 4 0) (mreg NV4097_SET_POINT_CENTER_MODE)) 25)))
+
+(defun rsx-polygon-stipple-bit (rsx x y)
+  "1 when pixel (X, Y) passes the 32x32 polygon stipple pattern (NV4097_SET_POLYGON_STIPPLE*)"
+  (declare (type rsx rsx) (type u32 x y))
+  (if (= (mreg NV4097_SET_POLYGON_STIPPLE) 0)
+      1
+      (ldb (byte 1 (logand x 31)) (mreg NV4097_SET_POLYGON_STIPPLE_PATTERN (logand y 31)))))
+
+(defun rsx-user-clip-plane-mode (rsx plane)
+  "clip mode (0 disabled, 1 less, 2 greater) for user clip plane PLANE (0..5), with clip-id test bit"
+  (declare (type rsx rsx) (type u8 plane))
+  (let ((mode (ldb (byte 4 (* 4 (min plane 5))) (mreg NV4097_SET_USER_CLIP_PLANE_CONTROL))))
+    (logior mode (ash (b2i (/= (mreg NV4097_SET_CLIP_ID_TEST_ENABLE) 0)) 4))))
+
+(defun rsx-zcull-config (rsx)
+  "packed ZCULL/SCULL and surface compression configuration word"
+  (declare (type rsx rsx))
+  (logior (ldb (byte 8 0) (mreg NV4097_SET_ZCULL_EN))
+          (ash (ldb (byte 8 0) (mreg NV4097_SET_ZCULL_CONTROL0)) 8)
+          (ash (ldb (byte 8 0) (mreg NV4097_SET_ZCULL_CONTROL1)) 16)
+          (ash (ldb (byte 4 0) (mreg NV4097_SET_SCULL_CONTROL)) 24)
+          (ash (ldb (byte 4 0) (mreg NV4097_SET_SURFACE_COMPRESSION)) 28)))
+
+(defun rsx-tex-coord-extra (rsx i)
+  "per-unit texture coordinate, cylindrical wrap, aniso spread and color-key registers for unit I"
+  (declare (type rsx rsx) (type u8 i))
+  (let ((wrap0 (mreg NV4097_SET_CYLINDRICAL_WRAP))
+        (wrap1 (mreg NV4097_SET_CYLINDRICAL_WRAP1))
+        (tc (if (< i 10) (mreg NV4097_SET_TEX_COORD_CONTROL i) 0))
+        (aniso (mreg NV4097_SET_ANISO_SPREAD (logand i 15)))
+        (ck (mreg NV4097_SET_COLOR_KEY_COLOR (logand i 15))))
+    (declare (ignorable wrap0 wrap1 aniso ck))
+    tc))
+
+(defun rsx-raster-misc-flags (rsx)
+  "packed fixed-function raster/lighting enable flags (dither, line/poly smooth, specular, two-side, flat, edge, reduce-dst, no-paranoid)"
+  (declare (type rsx rsx))
+  (logior (b2i (/= (mreg NV4097_SET_DITHER_ENABLE) 0))
+          (ash (b2i (/= (mreg NV4097_SET_LINE_SMOOTH_ENABLE) 0)) 1)
+          (ash (b2i (/= (mreg NV4097_SET_POLY_SMOOTH_ENABLE) 0)) 2)
+          (ash (b2i (/= (mreg NV4097_SET_SPECULAR_ENABLE) 0)) 3)
+          (ash (b2i (/= (mreg NV4097_SET_TWO_SIDE_LIGHT_EN) 0)) 4)
+          (ash (b2i (/= (mreg NV4097_SET_FLAT_SHADE_OP) 0)) 5)
+          (ash (b2i (/= (mreg NV4097_SET_EDGE_FLAG) 0)) 6)
+          (ash (b2i (/= (mreg NV4097_SET_REDUCE_DST_COLOR) 0)) 7)
+          (ash (b2i (/= (mreg NV4097_SET_NO_PARANOID_TEXTURE_FETCHES) 0)) 8)))
+
+(defun rsx-3d-context-dma (rsx which)
+  "read NV4097 auxiliary context DMA handle WHICH (0 A, 1 B, 2 state, 3 vertex-A, 4 vertex-B, 5 clip-id, 6 cull-data)"
+  (declare (type rsx rsx) (type u8 which))
+  (case which
+    (0 (mreg NV4097_SET_CONTEXT_DMA_A))
+    (1 (mreg NV4097_SET_CONTEXT_DMA_B))
+    (2 (mreg NV4097_SET_CONTEXT_DMA_STATE))
+    (3 (mreg NV4097_SET_CONTEXT_DMA_VERTEX_A))
+    (4 (mreg NV4097_SET_CONTEXT_DMA_VERTEX_B))
+    (5 (mreg NV4097_SET_CONTEXT_DMA_CLIP_ID))
+    (otherwise (mreg NV4097_SET_CONTEXT_DMA_CULL_DATA))))

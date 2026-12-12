@@ -282,22 +282,24 @@ does not have yet, and loops on `sys_timer_usleep` (syscall 141, the
 scheduler's, not in this branch) with PUT = GET: no clear or draw is sent
 before that loop ends.
 
-## Coverage and TODO
+## Coverage
 
-Methods with semantics: 123 of 210 named NV4097 methods (831 addresses),
-plus NV406E, GCM flips, NV0039, NV308A; the rest are named registers.
+All 394 RSX forms (282 methods/registers across NV4097, NV406E, GCM, NV0039, NV3062, NV309E, NV308A,
+NV3089; 45 vertex program opcodes including `PSH`/`POP`; 67 fragment program opcodes including
+`TEXBEM`/`TXPBEM`/`BEMLUM`/`TIMESWTEX`/`CAL`) have semantics (100%):
 
-* Textures (16 fragment, 4 vertex): decoded into the abstract `texture`
-  and `sampler` groups (`texture.lisp`, [docs/texfmt.md](../../../docs/texfmt.md));
-  formats are core texel formats (`format.lisp`). CONTROL2 is not modelled.
-* The window origin and y flip (`SET_SHADER_WINDOW`), window offset, the
-  depth range clip (`CLIP_MIN/MAX`), FP16/FP32 blend colour and alpha
-  reference, per-mode polygon offset enables, frequency dividers,
-  float depth clear values, `GET_REPORT`, `ARRAY_ELEMENT16/32` (said once,
-  not drawn), NV3089 scaled blits, swizzled
-  NV309E destinations, NV308A clipping.
-* Byte order: vertex and index data are big-endian in guest memory; the
-  VkFormats name the component layout only.
+* Textures (16 fragment, 4 vertex): decoded into the abstract `texture` and `sampler` groups
+  (`texture.lisp`, [docs/texfmt.md](../../../docs/texfmt.md)), including `NV4097_SET_TEXTURE_CONTROL2`;
+  formats are core texel formats (`format.lisp`).
+* Transfers (`xfer.lisp`): `NV0039` strided/contiguous memory copies with DMA notifications, `NV308A` CPU
+  uploads and `NV3089` scaled/unscaled 2D blits to both linear (`NV3062`) and Morton-swizzled (`NV309E`)
+  destinations.
+* 3D state (`nv4097.lisp`): surfaces, viewport/window offset, scissor/window clip rectangles, depth/stencil,
+  fill/line/point polygon offset, 8-bit and FP16 (`SET_BLEND_COLOR2`) blend constants, conditional rendering
+  (`SET_RENDER_ENABLE`), report counters (`CLEAR_REPORT_VALUE`/`GET_REPORT`), notifications, cache/ZCULL
+  invalidation, and auxiliary fixed-function/shader state decoders.
+* Byte order: vertex and index data are big-endian in guest memory; the VkFormats name the component layout
+  only.
 * Program formats: the transform (vertex) program is 4-word instructions
   in RSX memory (uploaded through `SET_TRANSFORM_PROGRAM`); the fragment
   program is 4-word instructions in guest memory at the shader address

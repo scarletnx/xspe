@@ -95,3 +95,26 @@
   (shade-set-const sh 2 (vec4 10.0 10.0 10.0 10.0))
   (format t "branches: ~D instructions~%" (vp-run sh prog 0 1000))
   (show sh "o" :out 1))
+
+;; address register stack: A0.x := 2, PSH A0.x, A0.x := 5, POP A0.x, o[0] = c[A0.x + 1] (= c[3])
+(let* ((prog (load-program
+              (loop for i in (list
+                              ;; 0: ARL A0.x, c[0] (2)
+                              (vp-assemble :vec 'varl :dtmp 0 :vmask "x" :src0 (vp-src-bits :const 0) :csrc 0)
+                              ;; 1: PSH A0.x
+                              (vp-assemble :sca 'spsh :ars 0 :aswz 0)
+                              ;; 2: ARL A0.x, c[1] (5)
+                              (vp-assemble :vec 'varl :dtmp 0 :vmask "x" :src0 (vp-src-bits :const 0) :csrc 1)
+                              ;; 3: POP A0.x -> restores 2
+                              (vp-assemble :sca 'spop :ars 0 :aswz 0)
+                              ;; 4: o[0] = c[A0.x + 1] = c[3]; end
+                              (vp-assemble :vec 'vmov :vres t :dst 0 :src0 (vp-src-bits :const 0) :csrc 1 :icst t :ars 0 :aswz 0 :end t))
+                    append (loop for k below 4 collect (ldb (byte 32 (* 32 (- 3 k))) i)))
+              0))
+       (sh (make-shade)))
+  (shade-reset sh)
+  (shade-set-const sh 0 (vec4 2.0 0.0 0.0 0.0))
+  (shade-set-const sh 1 (vec4 5.0 0.0 0.0 0.0))
+  (shade-set-const sh 3 (vec4 7.0 8.0 9.0 1.0))
+  (format t "spsh/spop: ~D instructions, A0.x=~D~%" (vp-run sh prog 0 100) (lane-be 32 (shade-addr sh 0) 0))
+  (show sh "o" :out 1))

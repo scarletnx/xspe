@@ -29,8 +29,8 @@
 
 ;;; ---- the GCM driver's methods (the hypervisor's, in the real system) --------------------------------
 
-(define-rsx-registers
-  (GCM_SET_DRIVER_OBJECT #xE000))
+(defmethod-rsx GCM_SET_DRIVER_OBJECT #xE000 (value)
+  "bind the GCM driver object on subchannel 7 (stored in its register)")
 
 (defconstant rsx-user-max 16)
 

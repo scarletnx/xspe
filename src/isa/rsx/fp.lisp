@@ -425,14 +425,33 @@
   (fp-write (fp-sample cpu insn (fp-src 0) (gfx-code shade-lod explicit) (vec4-ref (fp-src 1) 0) 0 0 0)))
 (deffp txb #x31 "Texture sample with a level bias (source 1's x, unverified)"
   (fp-write (fp-sample cpu insn (fp-src 0) (gfx-code shade-lod bias) (vec4-ref (fp-src 1) 0) 0 0 0)))
-(deffp texbem #x33 "Bump-mapped texture sample (not done)")
-(deffp txpbem #x34 "Bump-mapped projective texture sample (not done)")
-(deffp bemlum #x35 "Bump-mapped luminance (not done)")
+(defun fp-bem-coords (a b c)
+  "bump-environment perturbed coordinates: (a.x + b.x*c.x + b.y*c.y, a.y + b.x*c.z + b.y*c.w, a.z, a.w)"
+  (declare (type vec4 a b c))
+  (let ((p (fmap (a0 b0 c0 b1 c1) (fadd :f32 :rne (fadd :f32 :rne a0 (fmul :f32 :rne b0 c0)) (fmul :f32 :rne b1 c1))
+                 (vec4-swizzle a #b01000100) (vec4-swizzle b 0) (vec4-swizzle c #b10001000)
+                 (vec4-swizzle b #b01010101) (vec4-swizzle c #b11011101))))
+    (vec4-bits (vec4-ref p 0) (vec4-ref p 1) (vec4-ref a 2) (vec4-ref a 3))))
+
+(deffp texbem #x33 "Bump-mapped texture sample: sample at BEM-perturbed coordinates (s0, s1, s2)"
+  (fp-write (fp-sample cpu insn (fp-bem-coords (fp-src 0) (fp-src 1) (fp-src 2)) (gfx-code shade-lod implicit) 0 0 0 0)))
+(deffp txpbem #x34 "Bump-mapped projective texture sample: sample at BEM-perturbed coordinates divided by w"
+  (fp-write (fp-sample cpu insn (fp-bem-coords (fp-src 0) (fp-src 1) (fp-src 2))
+                       (gfx-code shade-lod implicit) 0 0 0 +shade-sample-project+)))
+(deffp bemlum #x35 "Bump-mapped texture sample with luminance modulation on RGB: sample(bem(s0,s1,s2)).rgb * clamp(s1.z*s2.x+s2.y, 0, 1)"
+  (let* ((a (fp-src 0)) (b (fp-src 1)) (c (fp-src 2))
+         (s (fp-sample cpu insn (fp-bem-coords a b c) (gfx-code shade-lod implicit) 0 0 0 0))
+         (lum (fsat (fadd :f32 :rne (fmul :f32 :rne (vec4-ref b 2) (vec4-ref c 0)) (vec4-ref c 1)))))
+    (fp-write (vec4-bits (fmul :f32 :rne (vec4-ref s 0) lum) (fmul :f32 :rne (vec4-ref s 1) lum)
+                         (fmul :f32 :rne (vec4-ref s 2) lum) (vec4-ref s 3)))))
 (deffp refl #x36 "Reflection: b - 2 * a * dot(a, b) / dot(a, a) (a: the normal), over x y z"
   (let* ((a (fp-src 0)) (b (fp-src 1))
          (k (fdiv :f32 :rne (fmul :f32 :rne (fconst :f32 2.0) (vec4-dot 3 a b)) (vec4-dot 3 a a))))
     (fp-write (fmap (n i) (fsub :f32 :rne i (fmul :f32 :rne k n)) a b))))
-(deffp timeswtex #x37 "(not done)")
+(deffp timeswtex #x37 "Texture sample scaled by source 0's w component"
+  (let* ((c (fp-src 0)) (w (vec4-ref c 3))
+         (s (fp-sample cpu insn c (gfx-code shade-lod implicit) 0 0 0 0)))
+    (fp-write (fmap (x) (fmul :f32 :rne x w) s))))
 (deffp dp2 #x38 "Two-component dot product" (fp-write (vec4-splat (vec4-dot 2 (fp-src 0) (fp-src 1)))))
 (deffp nrm #x39 "Normalise x y z (a zero vector is kept); w := z"
   (let* ((a (fp-src 0)) (l (fsqrt :f32 :rne (vec4-dot 3 a a))))
@@ -461,7 +480,14 @@
           (return))
         (setf (sh-ifs cpu) (- (sh-ifs cpu) 1)))
       (setf (sh-next cpu) (aref (sh-loop-end cpu) l) (sh-loops cpu) l))))
-(deffp cal #x41 "Call (not done: the Cg compiler does not use it)")
+(deffp cal #x41 "Call subroutine at else-slot when the condition holds"
+  :ife
+  (when (fp-cond-any cpu insn)
+    (if (< (sh-sp cpu) (shade-stack))
+        (setf (aref (sh-stack cpu) (sh-sp cpu)) (sh-next cpu)
+              (sh-sp cpu) (+ (sh-sp cpu) 1)
+              (sh-next cpu) (ash else -2))
+        (setf (sh-done cpu) 1))))
 (deffp ife #x42 "If: the next slots up to else run when the condition holds, else those from else to end"
   :ife
   (let ((else-slot (ash else -2)) (end-slot (ash endo -2)))
@@ -475,7 +501,12 @@
   (fp-enter-loop cpu insn count start step (ash endo -2)))
 (deffp rep #x44 "Repeat COUNT times up to end" :loop
   (fp-enter-loop cpu insn count start step (ash endo -2)))
-(deffp ret #x45 "End the program when the condition holds" (when (fp-cond-any cpu insn) (setf (sh-done cpu) 1)))
+(deffp ret #x45 "Return from subroutine (or end the program at depth 0) when the condition holds"
+  (when (fp-cond-any cpu insn)
+    (if (= (sh-sp cpu) 0)
+        (setf (sh-done cpu) 1)
+        (setf (sh-sp cpu) (- (sh-sp cpu) 1)
+              (sh-next cpu) (aref (sh-stack cpu) (sh-sp cpu))))))
 
 (defun fp-enter-loop (sh insn count start step end)
   (declare (type shade sh) (type (unsigned-byte 128) insn) (type u8 count start step) (type u32 end))
