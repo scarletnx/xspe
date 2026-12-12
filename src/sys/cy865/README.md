@@ -1,47 +1,34 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/cy865: CDC Cyber 170-865 and 875 (170 state) (a skeleton)
+# src/sys/cy865: CDC Cyber 170-865 and 875 (170 state)
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=cy865` stops at configure time (`machine.cmake`) and names what is missing.
+The CDC Cyber 170-865 / 875 in 170 state: twenty PPs (`src/isa/cdc12` `pp170`) and the 865
+central processor (`src/isa/cdc60` `cyber865`: 21-bit RA/FL, `f175` floating point, microsecond
+clock `016`, no central memory wrap), up to 512K 60-bit words of central memory, 865 Status and
+Control Register model/memory bits on channels 16 and 36 (`+SCR+ = 2`), and the 800-series
+maintenance channel on channel 17. The shared mainframe is `src/sys/cyber`'s ([its README](../cyber/README.md));
+`model.lisp` here holds the 865's counts, channels, and processor models.
 
-The facts below are from general knowledge and the manuals' titles, and are not checked
-against a source yet; each becomes a cited entry in `docs/refs.md` when the area that uses it
-is written (`CLAUDE.md`). "To check" marks the ones most in doubt.
+    cmake -S . -B build-cy865 -G Ninja -DXSPE_MACHINE=cy865
+    ninja -C build-cy865 kit
 
-CPU status: the CPU is in xspe.
+<!-- modes -->
+Modes: `hle`, `mle`, `lle` (one description: the PPs and the 865 CP are modelled in each).
 
-## The hardware
+The options are those of `src/sys/cyber` ([its README](../cyber/README.md)).
 
-- CPU: the 170 state central processor (src/isa/cdc60, model `cyber865`)
-- PPs: 10 to 20 of the 800 series, with the R register (LRD, SRD) and 22-bit addresses (src/isa/cdc12, model `pp170` to extend)
-- Memory: up to 2 Mi 60-bit words of central memory, unified extended memory, the maintenance channel (17) and the status and control register (16)
-- Disks: 885 on 7155 controllers; tapes: 679 on the 7021 controller
+## Gaps
 
-## What xspe has for it
+- 800-series PP `R` relocation register (`LRD`/`SRD`, 22-bit PP addresses) and 885 disk / 7155
+  controller are not described yet.
 
-- `src/isa/cdc60`, model `cyber865`; `src/isa/cdc12`, model `pp170`
-- `src/sys/cyber`: the 6612 console, the 679 tapes, the deadstart panel and the PP loop (the 175 boots NOS 2.8.7's tape to CTI's menu)
+## Tests
 
-## What is missing, in order
+In a `cy865` build (`tests/sys/cy865/tests.cmake`):
 
-1. The 800-series PP: the R register, LRD/SRD, relocated addresses ([C170-800HR] 60469290 H has no text layer)
-2. The maintenance channel and the status and control register, which CTI and NOS read on an 865
-3. The 885 disks (7155 controller) in src/sys/cyber, then NOS from a DtCyber disk set
-
-## Quirks to keep in mind
-
-- NOS takes the model from the status and control register: a wrong answer gives a 6600-style path
-
-## Inputs
-
-- NOS 2.8.7 deadstart tape and disk set (in ~/.cache/cdc, local only)
-- No OS image, deadstart tape, manual or key goes into git; tests take them through
-  `xspe_test_input` (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `src/sys/cyber`, `src/sys/cdc6600`: the CDC machines that run (deadstart, PPs, console)
-- `src/isa/cdc12`, `src/isa/cdc48`, `src/isa/cdc60`: the CDC ISAs, each a guest and a host
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/machines.md`: every machine and its state
+- `cy865_dev`: verifies 865 Status and Control Register model/memory bits (words 16/17/20 octal),
+  maintenance channel 17 function/status handling, and `cyber865` CP execution (60-bit arithmetic
+  and microsecond clock `016`).
+- `cy865_low` / `lower_cy865_low`: deadstarts PP 0 to read 865 SCR words, probe channel 17, draw
+  `"CY865"` on the 6612 console, and exchange-jump (`EXN`) the `cyber865` CP.
+- `cy865_kit`: generates a 679 TAP deadstart tape image and boots `kit.cy865.cyber865.hle` to verify
+  console text output.

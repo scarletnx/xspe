@@ -1,0 +1,4 @@
+scr w16 100 w17 001 w20 001 ch16 1 ch17eq 8
+mch fc 053 act 1 in 0
+cp stop 2 x6 123 cm205 123
+[exit 0]

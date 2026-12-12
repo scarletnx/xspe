@@ -1,0 +1,5 @@
+-- left screen
+        CY865                                                   
+-- right screen
+scr 100 001 001 mch 022
+cp stop 2 x6 865 cm205 865

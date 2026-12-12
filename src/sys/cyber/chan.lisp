@@ -36,6 +36,7 @@
 (defconstant +eq-dd844+ 5)
 (defconstant +eq-scr+ 6)
 (defconstant +eq-mt669+ 7)
+(defconstant +eq-mch+ 8)
 
 (defconstant +fc-declined+ 0)
 (defconstant +fc-accepted+ 1)
@@ -91,6 +92,7 @@
                    ((= k +eq-mt669+) (mt9-function ch code))
                    ((= k +eq-dd844+) (dd-function ch code))
                    ((= k +eq-scr+) +fc-accepted+)
+                   ((= k +eq-mch+) (mch-function ch code))
                    (t +fc-declined+)))))
 
 (defun chan-io (ch)
@@ -104,6 +106,7 @@
             ((= k +eq-mt669+) (mt9-io ch))
             ((= k +eq-dd844+) (dd-io ch))
             ((= k +eq-scr+) (scr-io ch))
+            ((= k +eq-mch+) (mch-io ch))
             (t nil))))
   nil)
 

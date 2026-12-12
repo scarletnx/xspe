@@ -65,6 +65,15 @@
                (setf (aref *scr-reg* (+ base 5))
                      (if (and (< (logand (aref *scr-reg* (+ base #o12)) #o17) #o12) (< pp +pp-count+)) (pp-pc pp) 0)))))
           ((= word 6) (setf (aref *scr-reg* (+ base 6)) (logand (aref *scr-reg* (+ base 6)) #o7760)))
+          ((= word #o16)
+           (when (= +scr+ 2)
+             ;; 865 memory size bits (260-263 octal -> bits 8-11 of word 16 octal)
+             (scr-bit-set r #o260 (if (>= *cm-words* #o1000000) 1 0))
+             (scr-bit-set r #o261 (if (>= *cm-words* #o2000000) 1 0))))
+          ((= word #o17)
+           (when (= +scr+ 2)
+             ;; 800-series model bit (264 octal -> bit 0 of word 17 octal)
+             (scr-bit-set r #o264 1)))
           ((= word #o20)
            (scr-bit-set r #o300 (if (= (isa.cdc60:cdc60-stop *cp*) isa.cdc60:+stop-run+) 0 1))
            (scr-bit-set r #o303 (isa.cdc60:cdc60-mf *cp*)))
@@ -109,14 +118,42 @@
   (setf (aref *scr-pend* (scr-index ch)) 0)
   nil)
 
+;;; ---- 800-series maintenance channel (channel 17 when +SCR+ = 2) --------------------
+
+(declaim (type u32 *mch-last-fc* *mch-word*))
+(defparameter *mch-last-fc* 0)
+(defparameter *mch-word* 0)
+
+(defun mch-function (ch code)
+  "800-series maintenance channel function: accept status/control codes cleanly"
+  (declare (type u32 ch code))
+  (setq *mch-last-fc* (logand code #o7777))
+  (setf (aref *ch-fcode* ch) *mch-last-fc*)
+  (the u32 +fc-accepted+))
+
+(defun mch-io (ch)
+  "maintenance channel I/O: consume output words, answer input with zero error status"
+  (declare (type u32 ch))
+  (if (= (aref *ch-full* ch) 1)
+      (progn
+        (setq *mch-word* (logand (aref *ch-data* ch) #o7777))
+        (setf (aref *ch-full* ch) 0))
+      (setf (aref *ch-data* ch) 0
+            (aref *ch-full* ch) 1))
+  nil)
+
 (defun scr-deadstart ()
   "the registers cleared and their channels wired, on the models with them"
-  (when (= +scr+ 1)
+  (when (/= +scr+ 0)
     (dotimes (i (* 2 +scr-words+)) (setf (aref *scr-reg* i) 0))
     (setf (aref *scr-pend* 0) 0 (aref *scr-pend* 1) 0)
     (let ((n (if (> +pp-count+ #o12) 2 1)))
       (dotimes (r n)
         (let ((ch (if (= r 0) #o16 #o36)))
           (setf (aref *ch-eq* ch) +eq-scr+ (aref *ch-sel* ch) +eq-scr+
-                (aref *ch-active* ch) 1 (aref *ch-full* ch) 0)))))
+                (aref *ch-active* ch) 1 (aref *ch-full* ch) 0))))
+    (when (= +scr+ 2)
+      (setq *mch-last-fc* 0 *mch-word* 0)
+      (setf (aref *ch-eq* #o17) +eq-mch+ (aref *ch-sel* #o17) 0
+            (aref *ch-active* #o17) 0 (aref *ch-full* #o17) 0)))
   nil)

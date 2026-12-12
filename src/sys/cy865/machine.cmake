@@ -1,12 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# CDC Cyber 170-865 and 875 (170 state): a skeleton (README.md), future planning work. Nothing of the machine
-# is written yet, so a build of it stops here and names what is missing first. Replace
-# this file with the machine's own when its first area exists (src/sys/cdc6600/machine.cmake
-# is the CDC one to follow). tests/sys/skeleton.cmake checks that it stops.
+# The CDC Cyber 170-865 / 875 in 170 state (src/sys/cy865/README.md): twenty PPs
+# (src/isa/cdc12, pp170) and the 865 central processor (src/isa/cdc60, cyber865:
+# 21-bit RA/FL, RX/WX, microsecond clock 016, nowrap) on the shared mainframe of
+# src/sys/cyber (XSPE_MACHINE_BASE) with the 865's model (model.lisp), SCR model
+# bits on channels 16/36, and the 800-series maintenance channel on channel 17.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "CDC Cyber 170-865")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)
-message(FATAL_ERROR "XSPE_MACHINE=cy865 (CDC Cyber 170-865 and 875 (170 state)) is a skeleton, not buildable yet "
-    "(the CPU is in xspe). First missing: The 800-series PP: the R register, LRD/SRD, relocated addresses ([C170-800HR] 60469290 H has no text layer). "
-    "See src/sys/cy865/README.md.")
+set(XSPE_GUESTS cdc12 cdc60)
+xspe_machine_models(cdc12 pp170 REQUIRE pp170)
+xspe_machine_models(cdc60 cyber865 REQUIRE cyber865)
+set(XSPE_CDC12_IO OFF)
+set(XSPE_MACHINE_MODES hle mle lle)
+set(XSPE_MACHINE_CPU cyber865)
+set(XSPE_MACHINE_BASE sys/cyber)
+set(XSPE_CYBER_MODEL ${CMAKE_CURRENT_LIST_DIR}/model.lisp)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../cyber/show.lisp ${CMAKE_CURRENT_LIST_DIR}/../cyber/main.lisp)
