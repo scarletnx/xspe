@@ -68,6 +68,7 @@
 (defmacro bus-address (a)
   `(feature-case
      (:a13 (wrap 13 ,a))                          ; [MOS6507]: A0-A12
+     (:huc6280 (logior (ash (aref (m6502-mpr cpu) (ldb (byte 3 13) ,a)) 13) (logand ,a #x1FFF)))
      (t ,a)))
 
 ;; the 6510's port [MOS6510]: $0000 reads the direction register, $0001 the
@@ -129,7 +130,9 @@
 ;;; ---- the stack ([MCS6500] 8.1: page 1, S post-decremented by a push) ---------------
 
 (defmacro stack-address (&optional (s '(reg s)))
-  `(logior #x100 (wrap 8 ,s)))
+  `(feature-case
+     (:huc6280 (logior #x2100 (wrap 8 ,s)))
+     (t (logior #x100 (wrap 8 ,s)))))
 
 (defmacro push-byte (v)
   `(progn (bus-wr (stack-address) ,v)
@@ -146,7 +149,10 @@
 ;;; ---- the zero page ---------------------------------------------------------------
 
 ;; zero-page address N (an 8-bit offset)
-(defmacro zpa (n) `(wrap 8 ,n))
+(defmacro zpa (n)
+  `(feature-case
+     (:huc6280 (logior #x2000 (wrap 8 ,n)))
+     (t (wrap 8 ,n))))
 
 ;; the 16-bit pointer at zero-page address N: its high byte from N + 1, which
 ;; wraps within the page [MCS6500] 6.4 ("the second byte is in the next

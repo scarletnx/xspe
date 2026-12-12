@@ -47,6 +47,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Sega Dreamcast (SH-4 with 16 MiB Main RAM, 8 MiB VRAM, Holly IRQs/DMA, PVR2 display scan-out, `1ST_READ.BIN` / ELF32 loader) | `dc` | `src/sys/dc` |
 | Panasonic 3DO Interactive Multiplayer (ARM60 `arm7di`, 2 MiB DRAM, 1 MiB VRAM, MADAM/SPORT, CLIO timers/IRQs, VDL RGB555 scan-out, AIF/Opera loader) | `threedo` | `src/sys/threedo` |
 | SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |
+| NEC TurboGrafx-16 / PC Engine (HuC6280 with 21-bit MPR MMU, HuC6270 VDC tiles/sprites/DMA, HuC6260 VCE palette, `.pce` HuCard loader) | `pce` | `src/sys/pce` |
 | Microsoft Xbox (the machine, the XBE loader and the kernel's exports, mle; the guest stops at IA-32 forms not described yet; NV2A not connected) | `xbox` | `src/sys/xbox` |
 | Java (JVM) | `jvm` | `src/sys/jvm` |
 | Adobe Flash Player (AVM1 and AVM2) | `flash` | `src/sys/flash` |
@@ -73,7 +74,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Microsoft Xbox One | `xone` | x86 | the CPU is in xspe |
 | Apple Macintosh (68k Quadra 800 through PowerPC, Intel x86-64 and Apple Silicon M1–M5) | `mac` | 68k, PowerPC, x86, ARM | the CPU is in xspe |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
-| NEC TurboGrafx-16 / PC Engine | `pce` | 8-bit | the ISA is in xspe, this CPU's model is not |
 | NEC PC-FX | `pcfx` | V810 | the CPU's ISA is not in xspe |
 | CDC 3600 | `cdc3600` | CDC 48-bit | the ISA is in xspe, this CPU's model is not |
 | CDC 3300 (and the 3100, 3200, 3500 of the 3000 lower series) | `cdc3300` | CDC 24-bit | the ISA is not in xspe |

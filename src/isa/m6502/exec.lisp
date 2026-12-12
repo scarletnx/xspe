@@ -90,7 +90,15 @@
         (set-reg s (wrap 8 (- (reg s) 1))))
       (set-reg-field p i 1)
       (feature-case (:cmos (set-reg-field p d 0)))
-      (let* ((lo (bus-rd +vector-reset+)) (hi (bus-rd (+ +vector-reset+ 1))))
+      (feature-case
+        (:huc6280
+         (set-reg-field p tf 0)
+         (setf (m6502-spd cpu) 0
+               (aref (m6502-mpr cpu) 0) #xFF
+               (aref (m6502-mpr cpu) 1) #xF8
+               (aref (m6502-mpr cpu) 7) #x00)))
+      (let* ((rvec (feature-case (:huc6280 #xFFFE) (t +vector-reset+)))
+             (lo (bus-rd rvec)) (hi (bus-rd (+ rvec 1))))
         (setf (m6502-pc cpu) (logior lo (ash hi 8))
               (m6502-npc cpu) (logior lo (ash hi 8))
               (m6502-halt cpu) +halt-run+
