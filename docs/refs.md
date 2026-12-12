@@ -71,6 +71,7 @@
   * [Analog Devices Blackfin (src/isa/bfin, tools/isagen/bfin.lisp)](#analog-devices-blackfin-srcisabfin-toolsisagenbfinlisp)
   * [Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)](#mitsubishirenesas-m32r-srcisam32r-toolsisagenm32rlisp)
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
+  * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5075,6 +5076,19 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `tools/isagen/csky.lisp` generates `src/isa/csky/gen/opcodes.lisp` directly
   from `include/opcode/csky.h` and `opcodes/csky-opc.h` for `ck610`, `ck801`,
   `ck802`, `ck803`, `ck807`, `ck810` and `ck860`.
+
+### Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)
+
+- **[FRVARCH]** Fujitsu Limited. *FR-V Family Instruction Manual*,
+  Version 1.5, 2004. Architected state (`gr0..gr63` with `gr0` hardwired 0,
+  `fr0..fr63`, `cpr0..cpr63`, 40-bit `acc0..acc7` with guard bytes, `CCR`
+  `icc0..3`/`fcc0..3`, `CCCR` `cr0..7`, `LR`, `LCR`, `IACC0H/L`, `PSR`,
+  `TBR`, `FSR0`, `MSR0/1`), VLIW packet packing bit `P`, predicated
+  conditional execution, IEEE 754 single/dual-single/double FPU and packed
+  media SIMD (`src/isa/frv`).
+- **[BINUTILS]** (above) gives `opcodes/frv-desc.c` and `opcodes/frv-opc.c`
+  (GPL-3.0-or-later): `tools/isagen/frv.lisp` generates
+  `src/isa/frv/gen/opcodes.lisp` from those CGEN tables.
 
 ### Host: window systems (docs/window.md)
 

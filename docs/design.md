@@ -381,6 +381,10 @@ src/isa/csky      C-SKY ABIv1 and ABIv2 32-bit RISC (ck610, ck801, ck802, ck803,
                   ck860): 16-bit and mixed 16/32-bit encodings generated from GNU binutils
                   (tools/isagen/csky.lisp) with integer, bitfield, exception and FPUv2/FPUv3
                   semantics ([CSKY-ABI], [BINUTILS])
+src/isa/frv       Fujitsu FR-V 32-bit big-endian VLIW (frv, fr550, fr500, fr400): all 743
+                  CGEN encodings generated from GNU binutils (tools/isagen/frv.lisp), VLIW
+                  packet execution, predicated ops, single/dual-single/double IEEE 754 FPU
+                  and 40-bit media SIMD ([FRVARCH], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])

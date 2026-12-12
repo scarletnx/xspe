@@ -1,0 +1,228 @@
+;;;; fpu.lisp - Fujitsu FR-V IEEE 754 single, dual-single SIMD and double-precision FPU semantics.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Uses core's IEEE 754 primitives (fadd, fsub, fmul, fdiv, fsqrt, ffma,
+;;;; int-to-f, fcvt-to-int, feq, flt, funord, fnan-p) from src/core/float.lisp.
+
+(in-package :isa.frv)
+
+;;; ---- helper macros for single / dual-single / double / conditional FP -----
+
+(defun frv-fcmp32 (cpu idx a b)
+  (declare (type frv cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) a b))
+  (let* ((u (funord :f32 a b))
+         (e (if (/= u 0) 0 (feq :f32 a b)))
+         (l (if (/= u 0) 0 (flt :f32 a b)))
+         (g (if (and (= u 0) (= e 0) (= l 0)) 1 0)))
+    (frv-fcc-write cpu idx e l g u)))
+
+(defun frv-fcmp64 (cpu idx a b)
+  (declare (type frv cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 64) a b))
+  (let* ((u (funord :f64 a b))
+         (e (if (/= u 0) 0 (feq :f64 a b)))
+         (l (if (/= u 0) 0 (flt :f64 a b)))
+         (g (if (and (= u 0) (= e 0) (= l 0)) 1 0)))
+    (frv-fcc-write cpu idx e l g u)))
+
+(defun frv-f32-to-i32 (rm bits)
+  (declare (type (unsigned-byte 8) rm) (type (unsigned-byte 32) bits))
+  (if (fnan-p :f32 bits)
+      #x7FFFFFFF
+      (wrap 32 (fcvt-to-int :f32 rm bits -2147483648 2147483647))))
+
+(defun frv-f64-to-i32 (rm bits)
+  (declare (type (unsigned-byte 8) rm) (type (unsigned-byte 64) bits))
+  (if (fnan-p :f64 bits)
+      #x7FFFFFFF
+      (wrap 32 (fcvt-to-int :f64 rm bits -2147483648 2147483647))))
+
+(defmacro def-frv-fp32-bin (name op &key cond-p)
+  `(deffrv ,name (:doc "Single-precision IEEE 754 binary operation")
+     (declare (ignore p))
+     (when ,(if cond-p '(frv-cond-ok-p cpu cci cnd) t)
+       (let ((rm (frv-fp-rm cpu))
+             (a (frv-fr-read cpu fri))
+             (b (frv-fr-read cpu frj))
+             (c (frv-fr-read cpu frk)))
+         (declare (ignorable rm c))
+         (frv-fr-write cpu frk ,op)))))
+
+(defmacro def-frv-fp32-un (name op &key cond-p)
+  `(deffrv ,name (:doc "Single-precision IEEE 754 unary/convert operation")
+     (declare (ignore p))
+     (when ,(if cond-p '(frv-cond-ok-p cpu cci cnd) t)
+       (let ((rm (frv-fp-rm cpu))
+             (a (frv-fr-read cpu frj)))
+         (declare (ignorable rm))
+         (frv-fr-write cpu frk ,op)))))
+
+(defmacro def-frv-fp64-bin (name op)
+  `(deffrv ,name (:doc "Double-precision IEEE 754 binary operation")
+     (declare (ignore p))
+     (let ((rm (frv-fp-rm cpu))
+           (a (frv-f64-read cpu fri))
+           (b (frv-f64-read cpu frj))
+           (c (frv-f64-read cpu frk)))
+       (declare (ignorable rm c))
+       (frv-f64-write cpu frk ,op))))
+
+(defmacro def-frv-fp64-un (name op)
+  `(deffrv ,name (:doc "Double-precision IEEE 754 unary operation")
+     (declare (ignore p))
+     (let ((rm (frv-fp-rm cpu))
+           (a (frv-f64-read cpu frj)))
+       (declare (ignorable rm))
+       (frv-f64-write cpu frk ,op))))
+
+(defmacro def-frv-fdual-bin (name op0 op1)
+  `(deffrv ,name (:doc "Dual single-precision SIMD FP binary operation")
+     (declare (ignore p))
+     (let* ((rm (frv-fp-rm cpu))
+            (i0 (logand fri 62)) (j0 (logand frj 62)) (k0 (logand frk 62))
+            (a0 (frv-fr-read cpu i0)) (a1 (frv-fr-read cpu (+ i0 1)))
+            (b0 (frv-fr-read cpu j0)) (b1 (frv-fr-read cpu (+ j0 1)))
+            (c0 (frv-fr-read cpu k0)) (c1 (frv-fr-read cpu (+ k0 1))))
+       (declare (ignorable rm c0 c1))
+       (frv-fr-write cpu k0 ,op0)
+       (frv-fr-write cpu (+ k0 1) ,op1))))
+
+(defmacro def-frv-fdual-un (name op)
+  `(deffrv ,name (:doc "Dual single-precision SIMD FP unary operation")
+     (declare (ignore p))
+     (let* ((rm (frv-fp-rm cpu))
+            (j0 (logand frj 62)) (k0 (logand frk 62))
+            (a0 (frv-fr-read cpu j0)) (a1 (frv-fr-read cpu (+ j0 1))))
+       (declare (ignorable rm))
+       (let ((a a0)) (frv-fr-write cpu k0 ,op))
+       (let ((a a1)) (frv-fr-write cpu (+ k0 1) ,op)))))
+
+;;; ---- Single-precision FP (normal, non-excepting, conditional) -------------
+
+(def-frv-fp32-bin fadds   (fadd :f32 rm a b))
+(def-frv-fp32-bin fsubs   (fsub :f32 rm a b))
+(def-frv-fp32-bin fmuls   (fmul :f32 rm a b))
+(def-frv-fp32-bin fdivs   (fdiv :f32 rm a b))
+(def-frv-fp32-bin nfadds  (fadd :f32 rm a b))
+(def-frv-fp32-bin nfsubs  (fsub :f32 rm a b))
+(def-frv-fp32-bin nfmuls  (fmul :f32 rm a b))
+(def-frv-fp32-bin nfdivs  (fdiv :f32 rm a b))
+(def-frv-fp32-bin fmadds  (ffma :f32 rm a b c))
+(def-frv-fp32-bin fmsubs  (ffma :f32 rm a b (logxor c #x80000000)))
+(def-frv-fp32-bin nfmadds (ffma :f32 rm a b c))
+(def-frv-fp32-bin nfmsubs (ffma :f32 rm a b (logxor c #x80000000)))
+(def-frv-fp32-bin fmas    (fadd :f32 rm c (fmul :f32 rm a b)))
+(def-frv-fp32-bin fmss    (fsub :f32 rm (fmul :f32 rm a b) c))
+(def-frv-fp32-bin nfmas   (fadd :f32 rm c (fmul :f32 rm a b)))
+(def-frv-fp32-bin nfmss   (fsub :f32 rm (fmul :f32 rm a b) c))
+
+(def-frv-fp32-bin cfadds  (fadd :f32 rm a b) :cond-p t)
+(def-frv-fp32-bin cfsubs  (fsub :f32 rm a b) :cond-p t)
+(def-frv-fp32-bin cfmuls  (fmul :f32 rm a b) :cond-p t)
+(def-frv-fp32-bin cfdivs  (fdiv :f32 rm a b) :cond-p t)
+(def-frv-fp32-bin cfmadds (ffma :f32 rm a b c) :cond-p t)
+(def-frv-fp32-bin cfmsubs (ffma :f32 rm a b (logxor c #x80000000)) :cond-p t)
+(def-frv-fp32-bin cfmas   (fadd :f32 rm c (fmul :f32 rm a b)) :cond-p t)
+(def-frv-fp32-bin cfmss   (fsub :f32 rm (fmul :f32 rm a b) c) :cond-p t)
+
+(def-frv-fp32-un fmovs   a)
+(def-frv-fp32-un fnegs   (logxor a #x80000000))
+(def-frv-fp32-un fabss   (logand a #x7FFFFFFF))
+(def-frv-fp32-un fsqrts  (fsqrt :f32 rm a))
+(def-frv-fp32-un nfsqrts (fsqrt :f32 rm a))
+(def-frv-fp32-un fitos   (int-to-f :f32 rm (frv-sext32 a 32)))
+(def-frv-fp32-un nfitos  (int-to-f :f32 rm (frv-sext32 a 32)))
+(def-frv-fp32-un fstoi   (frv-f32-to-i32 rm a))
+(def-frv-fp32-un nfstoi  (frv-f32-to-i32 rm a))
+
+(def-frv-fp32-un cfmovs  a :cond-p t)
+(def-frv-fp32-un cfnegs  (logxor a #x80000000) :cond-p t)
+(def-frv-fp32-un cfabss  (logand a #x7FFFFFFF) :cond-p t)
+(def-frv-fp32-un cfsqrts (fsqrt :f32 rm a) :cond-p t)
+(def-frv-fp32-un cfitos  (int-to-f :f32 rm (frv-sext32 a 32)) :cond-p t)
+(def-frv-fp32-un cfstoi  (frv-f32-to-i32 rm a) :cond-p t)
+
+;;; ---- Dual single-precision SIMD FP (FD*S / NFD*S) -------------------------
+
+(def-frv-fdual-bin fdadds   (fadd :f32 rm a0 b0) (fadd :f32 rm a1 b1))
+(def-frv-fdual-bin fdsubs   (fsub :f32 rm a0 b0) (fsub :f32 rm a1 b1))
+(def-frv-fdual-bin fdmuls   (fmul :f32 rm a0 b0) (fmul :f32 rm a1 b1))
+(def-frv-fdual-bin fddivs   (fdiv :f32 rm a0 b0) (fdiv :f32 rm a1 b1))
+(def-frv-fdual-bin fdsads   (fadd :f32 rm a0 b0) (fsub :f32 rm a1 b1))
+(def-frv-fdual-bin fdmulcs  (fsub :f32 rm (fmul :f32 rm a0 b0) (fmul :f32 rm a1 b1))
+                            (fadd :f32 rm (fmul :f32 rm a0 b1) (fmul :f32 rm a1 b0)))
+(def-frv-fdual-bin fdmadds  (ffma :f32 rm a0 b0 c0) (ffma :f32 rm a1 b1 c1))
+(def-frv-fdual-bin fdmas    (fadd :f32 rm c0 (fmul :f32 rm a0 b0)) (fadd :f32 rm c1 (fmul :f32 rm a1 b1)))
+(def-frv-fdual-bin fdmss    (fsub :f32 rm (fmul :f32 rm a0 b0) c0) (fsub :f32 rm (fmul :f32 rm a1 b1) c1))
+(def-frv-fdual-bin nfdadds  (fadd :f32 rm a0 b0) (fadd :f32 rm a1 b1))
+(def-frv-fdual-bin nfdsubs  (fsub :f32 rm a0 b0) (fsub :f32 rm a1 b1))
+(def-frv-fdual-bin nfdmuls  (fmul :f32 rm a0 b0) (fmul :f32 rm a1 b1))
+(def-frv-fdual-bin nfddivs  (fdiv :f32 rm a0 b0) (fdiv :f32 rm a1 b1))
+(def-frv-fdual-bin nfdsads  (fadd :f32 rm a0 b0) (fsub :f32 rm a1 b1))
+(def-frv-fdual-bin nfdmulcs (fsub :f32 rm (fmul :f32 rm a0 b0) (fmul :f32 rm a1 b1))
+                            (fadd :f32 rm (fmul :f32 rm a0 b1) (fmul :f32 rm a1 b0)))
+(def-frv-fdual-bin nfdmadds (ffma :f32 rm a0 b0 c0) (ffma :f32 rm a1 b1 c1))
+(def-frv-fdual-bin nfdmas   (fadd :f32 rm c0 (fmul :f32 rm a0 b0)) (fadd :f32 rm c1 (fmul :f32 rm a1 b1)))
+(def-frv-fdual-bin nfdmss   (fsub :f32 rm (fmul :f32 rm a0 b0) c0) (fsub :f32 rm (fmul :f32 rm a1 b1) c1))
+
+(def-frv-fdual-un fdmovs   a)
+(def-frv-fdual-un fdnegs   (logxor a #x80000000))
+(def-frv-fdual-un fdabss   (logand a #x7FFFFFFF))
+(def-frv-fdual-un fdsqrts  (fsqrt :f32 rm a))
+(def-frv-fdual-un nfdsqrts (fsqrt :f32 rm a))
+(def-frv-fdual-un fditos   (int-to-f :f32 rm (frv-sext32 a 32)))
+(def-frv-fdual-un nfditos  (int-to-f :f32 rm (frv-sext32 a 32)))
+(def-frv-fdual-un fdstoi   (frv-f32-to-i32 rm a))
+(def-frv-fdual-un nfdstoi  (frv-f32-to-i32 rm a))
+
+;;; ---- Double-precision FP (F*D) --------------------------------------------
+
+(def-frv-fp64-bin faddd  (fadd :f64 rm a b))
+(def-frv-fp64-bin fsubd  (fsub :f64 rm a b))
+(def-frv-fp64-bin fmuld  (fmul :f64 rm a b))
+(def-frv-fp64-bin fdivd  (fdiv :f64 rm a b))
+(def-frv-fp64-bin fmaddd (ffma :f64 rm a b c))
+(def-frv-fp64-bin fmsubd (ffma :f64 rm a b (logxor c #x8000000000000000)))
+(def-frv-fp64-bin fmad   (fadd :f64 rm c (fmul :f64 rm a b)))
+(def-frv-fp64-bin fmsd   (fsub :f64 rm (fmul :f64 rm a b) c))
+
+(def-frv-fp64-un fmovd   a)
+(def-frv-fp64-un fnegd   (logxor a #x8000000000000000))
+(def-frv-fp64-un fabsd   (logand a #x7FFFFFFFFFFFFFFF))
+(def-frv-fp64-un fsqrtd  (fsqrt :f64 rm a))
+
+(deffrv fitod (:doc "Convert signed 32-bit int in FRj to IEEE 754 double in FRk:FRk+1")
+  (declare (ignore p))
+  (frv-f64-write cpu frk (int-to-f :f64 (frv-fp-rm cpu) (frv-sext32 (frv-fr-read cpu frj) 32))))
+
+(deffrv fdtoi (:doc "Convert IEEE 754 double in FRj:FRj+1 to signed 32-bit int in FRk")
+  (declare (ignore p))
+  (frv-fr-write cpu frk (frv-f64-to-i32 (frv-fp-rm cpu) (frv-f64-read cpu frj))))
+
+;;; ---- FP comparisons & FNOP ------------------------------------------------
+
+(deffrv fcmps (:doc "Compare single-precision FRi vs FRj -> FCC[fcci]")
+  (declare (ignore p))
+  (frv-fcmp32 cpu fcci (frv-fr-read cpu fri) (frv-fr-read cpu frj)))
+
+(deffrv cfcmps (:doc "Conditional compare single-precision -> FCC[fcci]")
+  (declare (ignore p))
+  (when (frv-cond-ok-p cpu cci cnd)
+    (frv-fcmp32 cpu fcci (frv-fr-read cpu fri) (frv-fr-read cpu frj))))
+
+(deffrv fcmpd (:doc "Compare double-precision FRi vs FRj -> FCC[fcci]")
+  (declare (ignore p))
+  (frv-fcmp64 cpu fcci (frv-f64-read cpu fri) (frv-f64-read cpu frj)))
+
+(deffrv fdcmps (:doc "Dual single-precision compare -> FCC[fcci], FCC[fcci+1]")
+  (declare (ignore p))
+  (let ((i0 (logand fri 62)) (j0 (logand frj 62)) (c0 (logand fcci 2)))
+    (frv-fcmp32 cpu c0 (frv-fr-read cpu i0) (frv-fr-read cpu j0))
+    (frv-fcmp32 cpu (+ c0 1) (frv-fr-read cpu (+ i0 1)) (frv-fr-read cpu (+ j0 1)))))
+
+(deffrv nfdcmps (:doc "Non-excepting dual single-precision compare")
+  (declare (ignore p))
+  (let ((i0 (logand fri 62)) (j0 (logand frj 62)) (c0 (logand fcci 2)))
+    (frv-fcmp32 cpu c0 (frv-fr-read cpu i0) (frv-fr-read cpu j0))
+    (frv-fcmp32 cpu (+ c0 1) (frv-fr-read cpu (+ i0 1)) (frv-fr-read cpu (+ j0 1)))))
+
+(deffrv fnop (:doc "FP unit NOP") (declare (ignore p)) nil)
