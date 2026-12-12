@@ -79,6 +79,8 @@
             (setq *rec-insn-pc* (+ +org+ (* 4 i)) *rec-insn-index* i)
             (rec-native (aref *block* i) t))
           (emit-end (+ +org+ (* 4 *block-n*)) *block-n*)
+          ;; committed as a block of the recompiler is (REC-BYTES-BLOCK: bytes.lisp hashes it)
+          (rec-bytes-block +org+)
           (host-code-run (+ (host-code-commit *rec-code* *rec-pos*) entry) cpu))
         99)))
 
