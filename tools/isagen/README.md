@@ -58,6 +58,7 @@ One a line, in alphabetical order (a new ISA adds its own line):
 - `frv.lisp`
 - `h8300.lisp`
 - `ia64.lisp`
+- `lm32.lisp`
 - `m32r.lisp`
 - `m68k.lisp`
 - `mips.lisp`

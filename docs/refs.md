@@ -80,6 +80,7 @@
   * [Tilera TILE-Gx / TILEPro (src/isa/tile, tools/isagen/tile.lisp)](#tilera-tile-gx--tilepro-srcisatile-toolsisagentilelisp)
   * [TI MSP430 / MSP430X (src/isa/msp430, tools/isagen/msp430.lisp)](#ti-msp430--msp430x-srcisamsp430-toolsisagenmsp430lisp)
   * [Synopsys ARC (src/isa/arc, tools/isagen/arc.lisp)](#synopsys-arc-srcisaarc-toolsisagenarclisp)
+  * [LatticeMico32 (src/isa/lm32, tools/isagen/lm32.lisp)](#latticemico32-srcisalm32-toolsisagenlm32lisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5231,6 +5232,19 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `opcodes/arc-fxi.h` and `opcodes/arc-dis.c` (GPL-3.0-or-later):
   `tools/isagen/arc.lisp` generates `src/isa/arc/gen/opcodes.lisp` (1,678
   canonical scalar encodings across `arc700`, `arcem` and `archs`) from them.
+
+### LatticeMico32 (src/isa/lm32, tools/isagen/lm32.lisp)
+
+- **[LM32PRM]** Lattice Semiconductor Corporation. *LatticeMico32 Processor
+  Reference Manual*, PM1004, Version 3.9, 2012. Architected state (32 32-bit
+  GPRs with `r0` hardwired zero, `r26=gp`, `r27=fp`, `r28=sp`, `r29=ra`,
+  `r30=ea`, `r31=ba`; 32 CSRs including `IE`/`IM`/`IP`/`CC`/`CFG`/`EBA`/`DEBA`),
+  big-endian 32-bit encoding with zero branch delay slots, `ERET`/`BRET`
+  interrupt-enable restoration, optional hardware multiplier, divider, barrel
+  shifter, sign-extension and user instructions (`src/isa/lm32`).
+- **[BINUTILS]** (above) gives `opcodes/lm32-desc.c` and `opcodes/lm32-opc.c`
+  (GPL-3.0-or-later): `tools/isagen/lm32.lisp` generates
+  `src/isa/lm32/gen/opcodes.lisp` (all 62 hardware encodings) from them.
 
 ### Host: window systems (docs/window.md)
 
