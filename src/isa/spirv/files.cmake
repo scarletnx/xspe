@@ -41,6 +41,17 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/comp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ext450.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/math.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/env.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/glsl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/module.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/group.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/image.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/device.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/coop.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ray.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vendor.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/avc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/opt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/shade.lisp

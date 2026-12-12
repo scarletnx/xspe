@@ -1,3 +1,3 @@
-semantics: 99 core instructions (and GLSL.std.450); 3766 instances, 19620 lane checks, 0 mismatches
-core computational instructions without semantics (TODO): OpTranspose OpQuantizeToF16 OpConvertPtrToU OpSatConvertSToU OpSatConvertUToS OpConvertUToPtr OpPtrCastToGeneric OpGenericCastToPtr OpGenericCastToPtrExplicit OpMatrixTimesScalar OpVectorTimesMatrix OpMatrixTimesVector OpMatrixTimesMatrix OpOuterProduct OpDot OpIsFinite OpIsNormal OpSignBitSet OpLessOrGreater OpOrdered OpUnordered OpCopyLogical
+semantics: 877 core instructions (and GLSL.std.450); 4646 instances, 25560 lane checks, 0 mismatches
+core computational instructions without semantics (TODO):
 [exit 0]

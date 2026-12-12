@@ -5,6 +5,8 @@ xspe_eval_test(spirv_grammar ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/grammar.lisp)
 
 # the committed src/isa/spirv/gen against a fresh run of its generator: spirv_<part>_regen (tools/isagen/sources.cmake)
 xspe_eval_test(spirv_sem ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/sem.lisp)
+add_test(NAME spirv_reference COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/spirv_reference.rsp
+    --eval ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/ref.lisp)
 
 # every componentwise semantics on many types and float environments,
 # vector lanes against the scalar instances

@@ -16,6 +16,17 @@ same grammar also drives the run-time encoder that writes modules.
 | `comp.lisp` | Composite and vector operations, `OpBitcast` |
 | `mem.lisp` | Pointers as byte offsets in their storage class, `OpVariable`, `OpAccessChain`, `OpLoad`, `OpStore`, the integer `OpAtomic*`, `OpControlBarrier` (one invocation's view) |
 | `ext450.lisp` | GLSL.std.450: `FindUMsb`, `SAbs`, `FClamp`, `Fma`, rounding, ... |
+| `math.lisp` | Saturating integer conversions, float classification, `OpQuantizeToF16`, BF16/TF32/INTEL integer helpers, matrix/dot products and integer dot products |
+| `glsl.lisp` | Remaining GLSL.std.450 functions: transcendentals, geometry, packing/unpacking, `Modf`/`Frexp`/`Ldexp`, `Determinant`/`MatrixInverse`, interpolation |
+| `env.lisp` | Reference state (`*spv-state*`) and memory, pointer, access-chain, masked/predicated load-store, float atomic and barrier reference semantics |
+| `module.lisp` | Module declarations, types, constants, specialisation constants, decorations, functions, control flow and geometry/interlock/clock reference semantics |
+| `group.lisp` | Group and non-uniform subgroup votes, reductions, scans, ballots, shuffles, rotations, async copies and quad derivatives |
+| `image.lisp` | Image read/write, fetch, sampling, gather, sparse residency, queries, attachment reads, handle conversions and QCOM/AMD/NV image extensions |
+| `device.lisp` | OpenCL kernel pipes, queues, user events, NDRange queries, Altera task sequences, Arm graphs/tensors, NV tensor layouts/views, AMDX node payloads and mesh outputs |
+| `coop.lisp` | Cooperative matrices and vectors (`KHR`/`NV`/`EXT`/`QCOM`), subgroup matrix multiply-accumulate and Intel subgroup 1D/2D block I/O |
+| `ray.lisp` | Ray queries (`KHR`), ray tracing, hit objects (`NV`/`EXT`), thread reordering and micro-triangle/sphere/LSS queries |
+| `vendor.lisp` | Vendor extensions: `OpBitcastExtractEXT`, `OpBitwiseFunctionINTEL`, `OpBFloat16MulAddQCOM`, Altera/Intel arbitrary-precision floats and fixed-point math, Valve mixed-precision dot products |
+| `avc.lisp` | `SPV_INTEL_device_side_avc_motion_estimation` MCE/IME/FME/BME/REF/SIC payloads, stream-in/stream-out and candidate search |
 | `emit.lisp` | The run-time module builder and encoder |
 | `opt.lisp` | Post-emission SPIR-V word-stream pass (`spv-opt-values`) [SCARLETNX]: intra-block `Private`/`Function` store-to-load forwarding + 32-bit known-bits folding, `OpBitFieldInsert`, and integer `UMin`/`SMin`/`UMax`/`SMax` across emitted `spvxl` instruction boundaries (a joint where per-instruction `isel` cover cannot see inter-instruction `Private` stores/loads) |
 | `cost/<vendor>/<family>/<chip>.lisp` (`nvidia/pascal/gp108`, `nvidia/pascal/gp107`, `nvidia/turing/sm75`, `nvidia/ampere/ga104`, `nvidia/ada/ad102`, `amd/gcn5/raven`, `amd/gcn5/renoir`, `amd/rdna2/vangogh`, `amd/rdna2/navi22`, `arm/valhall/g715`, `apple/apple10/m5`), `cost/generic.lisp` | The GT 1030, GTX 1050, RTX 3060 Ti, RTX 4090, two Vega 8 (Picasso, Barcelo), Steam Deck, RX 6700 XT, Mali-G715 and Apple M5 cost models, each named by its chip, and ucas's estimate for Turing (`sm75`), transliterated from ucas (its prelude; the RTX 4090 and Apple M5 fitted blocks) by `tools/costgen`, and the generic model, their median per class; the build loads `XSPE_COST_GPU` (default `auto`: the build GPU's, else `generic`) |
@@ -90,7 +101,13 @@ Type designators: `(:int w)`, `(:float w)`, `(:bool)`, `(:vec n T)`,
   types are valid.
 * **`(:expand (rt ts lits) body...)`** is compile-time code. Given the
   result type, the operand types and the literal operands, it returns the
-  form. Composites, `OpSelect` and `OpBitcast` use it.
+  form. Composites, `OpSelect`, `OpBitcast`, matrix/dot products and
+  `OpBFloat16MulAddQCOM` use it.
+* **`(:reference body...)`** is an evaluated reference handler invoked through
+  `spv-reference` (and wrapped by `spv-sem-lambda` when instantiated). It
+  receives `rt`, `ts`, and all operands in grammar order, keeping opaque
+  objects and environment-dependent instructions out of the scalar tile
+  language.
 * Float bodies are written with the kit's IEEE primitives on the
   components' bits ([docs/float.md](../../../docs/float.md): `fadd`,
   `fround-int`, `flt`, `fnan-p` ...); `(ffmt w)` in a template is the format
@@ -155,6 +172,47 @@ transcendentals use `fexp2` `flog2` `fsin` `fcos` `fpow`, local helpers in
 src/core/shade.lisp until float.lisp has IEEE 754-2019's recommended
 operations.
 
+## Reference operations
+
+All 958 grammar forms (`877` core and extension instructions in `gen/insts.lisp`
+plus `81` `GLSL.std.450` instructions in `gen/glsl450.lisp`) carry `defspv`
+semantics. Instructions whose meaning is purely value-level stay as
+componentwise or `:expand` clauses for `isel`; instructions that operate on
+module declarations, control flow, opaque objects, peer lanes or device hooks
+use `:reference` clauses evaluated against `*spv-state*` (`env.lisp`).
+
+Bind a fresh hash table to `*spv-state*` per invocation and supply any external
+data or callbacks via `spv-bind` (keys such as `:peers`, `:width`, `:lane`,
+`:active`, `:extent`, `:levels`, `(:function :traverse)`, `(:function :predictions)`).
+Side effects that have no direct return value (fences, prefetches, mesh
+dispatches, thread reorders, emitted primitives) append records to `:events`.
+
+This is an evaluated single-invocation reference on synthetic state; it is not
+a GPU driver or a multi-invocation memory-model checker. The following profile
+choices and extension details are **provisional** or **unverified** on vendor
+hardware:
+
+* **Opaque objects and handles:** pipes, queues, user events, named barriers,
+  acceleration structures, ray queries, hit objects, tensor layouts/views and
+  AVC payloads are represented as property lists or handle IDs in `*spv-state*`.
+* **Group and derivative operations:** peer invocation values come from a
+  caller-supplied `:peers` snapshot under `:width`, `:lane` and `:active`.
+* **Image sampling:** uses normalised nearest sampling, clamp-to-edge
+  addressing and less-than depth comparison against caller-supplied texels,
+  extents and implicit LODs.
+* **Callbacks:** ray traversal (`:traverse`, `:closest`, `:any-hit`), callable
+  and hit shaders, inline assembly (`OpAsmCallINTEL`) and AVC candidate
+  predictions (`:predictions`) call hooks bound under `(:function ...)`.
+* **Cooperative matrices:** a single invocation owns the full column-major
+  matrix in the reference profile (`layout 0` is row-major in memory).
+* **Removed and vendor-specific operations:** `GLSL.std.450` `IMix` (removed in
+  bug 15452) is provisionally read as Boolean component selection;
+  `OpAtomicCompareExchangeWeak` takes the permitted non-spurious outcome;
+  Altera/Intel arbitrary-precision floats are evaluated via `binary64`
+  (`2 <= e <= 11`, `1 <= m <= 52`); vendor extensions (`INTEL`, `ALTERA`, `NV`,
+  `EXT`, `QCOM`, `ARM`, `AMDX`, `VALVE`) are checked on synthetic data rather
+  than vendor hardware.
+
 ## Encoder: `emit.lisp`
 
 ```lisp
@@ -188,6 +246,7 @@ instruction whose length is only known at run time. A full section sets
 |---|---|
 | `spirv_grammar` | opcodes, enumerants, aliases, operands |
 | `spirv_sem` | sample values and canonical trees |
+| `spirv_reference` | reference checks covering `math`, `glsl`, `module`, `group`, `image`, `env`, `device`, `coop`, `ray`, `vendor` and `avc` (`tests/isa/spirv/ref.lisp`) |
 | `spirv_semall` | every componentwise semantics on many types and environments, with vector lanes checked against scalar instances |
 | `spirv_module` | a compute module's words |
 | `spirv_module_val` | the module ctil writes, compared byte for byte with `tests/golden/spirv_module_val.spv` (and ECL's under `XSPE_ECL_ORACLE`), then checked with `spirv-val --target-env vulkan1.1` |
@@ -195,12 +254,8 @@ instruction whose length is only known at run time. A full section sets
 
 ## TODO
 
-* f16 components (an f16 to f32 rounding helper is needed) and
-  `RoundingModeRTZ`.
-* `OpDot`, matrix operations, `OpQuantizeToF16`, `OpSatConvert*`, the
-  Kernel-only `OpIsFinite`/`OpOrdered`/..., packing, `Step`, and the other
-  transcendentals.
-* Image and control-flow semantics. The memory, atomic and barrier
-  semantics are in `mem.lisp` (one invocation's view: the memory model
-  between invocations, the scopes and the memory semantics are not
-  described), and only for the packed layout of 32-bit scalars.
+* `f16` componentwise tile lowering (an `f16` to `f32` rounding helper is
+  needed in the scalar tile matcher) and `RoundingModeRTZ`.
+* Multi-invocation memory model: scopes, memory semantics and non-packed
+  storage layouts beyond the single-invocation reference in `mem.lisp` and
+  `env.lisp`.

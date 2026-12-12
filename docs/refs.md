@@ -215,6 +215,22 @@ they belong to.
   KhronosGroup/SPIRV-Headers commit `496543121ce6419f23d6fa5d7194ba66c36212d2`
   (core grammar, and `extinst.glsl.std.450.grammar.json` version 100
   revision 2). src/isa/spirv/gen (tools/isagen/spirv.lisp; cpmfile `spirv-headers`).
+- **[SPVSEM]** The Khronos Group. *SPIR-V Specification*, unified version 1.6,
+  revision 8, https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html
+  (CC-BY-4.0). Core instruction semantics, execution model, control flow, group
+  and image operations, pipes, device-side enqueue and memory semantics for
+  src/isa/spirv/{math,env,module,group,image,device}.lisp and
+  tests/isa/spirv/ref.lisp.
+- **[SPVEXT]** The Khronos Group. *SPIRV-Registry*,
+  https://github.com/KhronosGroup/SPIRV-Registry, commit
+  `e33684300eca3d028c6d5aeaff78f9ed75434eb3`. Extension instruction
+  specifications (`KHR`, `EXT`, `NV`, `AMD`/`AMDX`, `ARM`, `INTEL`, `ALTERA`,
+  `QCOM`, `VALVE`), including ray query and hit objects, cooperative matrices
+  and vectors, subgroup block I/O, arbitrary-precision float and fixed-point
+  arithmetic, ternary bitwise functions, mixed-precision dot products and
+  `SPV_INTEL_device_side_avc_motion_estimation` for
+  src/isa/spirv/{math,env,module,group,image,device,coop,ray,vendor,avc}.lisp
+  and tests/isa/spirv/ref.lisp.
 - **[VKXML]** The Khronos Group. Vulkan API registry `registry/vk.xml`, from
   KhronosGroup/Vulkan-Headers tag `v1.4.367`. src/isa/vk/gen (tools/isagen/vk.lisp;
   cpmfile `vulkan-headers`).

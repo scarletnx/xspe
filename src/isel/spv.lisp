@@ -205,8 +205,13 @@
       (dolist (i isa.spirv::*spv-inst-list*)
         (let ((sem (isa.spirv::spvi-sem i)))
           (when (and sem (null (isa.spirv::spvi-set i))
+                     ;; Vulkan Shader modules only declare Shader (no Kernel or vendor extensions)
+                     (null (isa.spirv::spvi-exts i))
+                     (or (null (isa.spirv::spvi-caps i))
+                         (member "Shader" (isa.spirv::spvi-caps i) :test #'string=))
                      (assoc :int (isa.spirv::spvs-clauses sem))
                      (null (isa.spirv::spvs-expander sem))
+                     (null (isa.spirv::spvs-reference sem))
                      ;; comparisons yield bool vectors, not a uvec4
                      (not (search "Relational" (isa.spirv::spvi-class i)))
                      ;; one type for operands and result (conversions need two)

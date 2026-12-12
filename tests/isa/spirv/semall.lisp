@@ -54,6 +54,11 @@
         ((member name '("OPIEQUAL" "OPINOTEQUAL" "OPFORDEQUAL" "OPFUNORDEQUAL" "OPFORDNOTEQUAL"
                         "OPFUNORDNOTEQUAL" "OPLOGICALEQUAL" "OPLOGICALNOTEQUAL") :test #'string=)
          (list bool tv tv))
+        ((member name '("OPISFINITE" "OPISNORMAL" "OPSIGNBITSET") :test #'string=) (list bool tv))
+        ((member name '("OPLESSORGREATER" "OPORDERED" "OPUNORDERED") :test #'string=) (list bool tv tv))
+        ((member name '("OPQUANTIZETOF16" "OPROUNDFTOTF32INTEL") :test #'string=) (and (= w 32) (same 1)))
+        ((string= name "OPCONVERTFTOBF16INTEL") (and (= w 32) (list (funcall vec '(:int 16)) tv)))
+        ((string= name "OPCONVERTBF16TOFINTEL") (and (= w 16) (list (funcall vec '(:float 32)) tv)))
         ((member name '("OPISNAN" "OPISINF") :test #'string=) (list bool tv))
         (t (let ((k (count-if (lambda (p) (not (spv-literal-kind-p (second p))))
                                   (spvs-params (spv-find-sem op)))))
@@ -180,5 +185,5 @@
       (push (spvi-name i) missing)))
   (format t "semantics: ~D core instructions (and GLSL.std.450); ~D instances, ~D lane checks, ~D mismatches~%"
           (count-if #'spvi-sem *spv-inst-list*) *instances* *checks* *fails*)
-  (format t "core computational instructions without semantics (TODO): ~{~A~^ ~}~%" (reverse missing)))
+  (format t "core computational instructions without semantics (TODO):~{ ~A~}~%" (reverse missing)))
 (when (> *fails* 0) (error "~D mismatches" *fails*))

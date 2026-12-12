@@ -106,7 +106,7 @@
       ((and (consp x) (eq (car x) :ptr)) (list :ptr (cadr x) (spv-type (caddr x))))
       ((or (equal x '(:void)) (and (symbolp x) (string= (symbol-name x) "VOID"))) '(:void))
       ((and (consp x) (member (car x) '(:int :float)))
-       (list (car x) (cadr x)))
+       (if (third x) (list (car x) (cadr x) (third x)) (list (car x) (cadr x))))
       ((and (consp x) (eq (car x) :bool)) '(:bool))
       ((and (consp x) (eq (car x) :vec)) (list :vec (cadr x) (spv-type (caddr x))))
       ((and (consp x) (eq (car x) :array)) (list :array (cadr x) (spv-type (caddr x))))
@@ -326,7 +326,7 @@
         (member kind '("StorageClass" "MemoryAccess" "IdScope" "IdMemorySemantics") :test #'string=)))
 
   (defstruct (spv-sem (:conc-name spvs-))
-    name params doc clauses expander)
+    name params doc clauses expander reference)
 
   (defun spv-componentwise-form (vals otypes rtype params body)
     "Instantiate the componentwise BODY (a template over PARAMS (w rw n),
@@ -367,21 +367,44 @@
       (let ((i (spv-find-inst name set)))
         (or (spvi-sem i) (error "no semantics for ~A" (spvi-name i))))))
 
+  ;; Reference clauses also take the non-value operands, in grammar order.
+  ;; Keep opaque objects and the environment out of the scalar tile language.
+  (defun spv-reference (op rt ts &rest args)
+    (let ((fn (spvs-reference (spv-find-sem op))))
+      (unless fn (error "~S needs a value instance" op))
+      (apply fn (spv-type rt) (mapcar #'spv-type ts) args)))
+
+  (defun spv-immediate-p (kind)
+    (not (member kind '("IdRef" "PairIdRefIdRef") :test #'string=)))
+
+  (defun spv-reference-form (op rt ts vals params lits)
+    (let ((args nil))
+      (loop for (name kind q) in params do
+        (let* ((imm (spv-immediate-p kind))
+               (xs (if imm lits vals)))
+          (when (and (null xs) (null q))
+            (error "~S lacks operand ~S" op name))
+          (dotimes (i (if (eq q :rest) (length xs) (if xs 1 0)))
+            (push (if imm `',(pop lits) (pop vals)) args))))
+      (when (or vals lits) (error "~S has excess operands" op))
+      `(spv-reference ',op ',rt ',ts ,@(nreverse args))))
+
   (defun spv-sem-lambda (op rtype &key ops lits (fenv *spv-fenv*))
     "The semantics of OP producing RTYPE from value operands of types OPS
      (default: RTYPE for each) and literal operands LITS, as a lambda over
      the value operands, under the float environment FENV."
     (let* ((*spv-fenv* fenv)
            (sem (spv-find-sem op))
+           (nonvalue (if (spvs-reference sem) #'spv-immediate-p #'spv-nonvalue-kind-p))
            ;; an optional value operand (OpVariable's initializer) is one only when OPS gives its type
            (vals (let ((all (loop for (p kind) in (spvs-params sem)
-                                  unless (spv-nonvalue-kind-p kind) collect p))
+                                  unless (funcall nonvalue kind) collect p))
                        (optional (loop for (p kind o) in (spvs-params sem)
-                                       when (and (eq o :optional) (not (spv-nonvalue-kind-p kind))) collect p)))
+                                       when (and (eq o :optional) (not (funcall nonvalue kind))) collect p)))
                    (if (> (length all) (length ops))
                        (remove-if (lambda (p) (member p optional)) all)
                        all)))
-           (restp (find-if (lambda (p) (and (eq (third p) :rest) (not (spv-nonvalue-kind-p (second p)))))
+           (restp (find-if (lambda (p) (and (eq (third p) :rest) (not (funcall nonvalue (second p)))))
                            (spvs-params sem)))
            (rtype (spv-type rtype))
            (otypes (if ops (mapcar #'spv-type ops) (make-list (length vals) :initial-element rtype)))
@@ -392,9 +415,11 @@
                                    collect (spv-operand-var (- i (1- (length vals))))))
                      vals))
            (body
-             (if (spvs-expander sem)
-                 (funcall (spvs-expander sem) rtype otypes lits)
-                 (let* ((class (spv-comp (first otypes)))
+             (cond
+               ((spvs-reference sem)
+                (spv-reference-form op rtype otypes vals (spvs-params sem) lits))
+               ((spvs-expander sem) (funcall (spvs-expander sem) rtype otypes lits))
+               (t (let* ((class (spv-comp (first otypes)))
                         (clause (or (assoc class (spvs-clauses sem))
                                     (error "~A has no ~S semantics" (spvs-name sem) class)))
                         (params (second clause))
@@ -411,7 +436,7 @@
                      (error "~A: ~S does not hold for ~S" (spvs-name sem) require otypes))
                    (if (and (consp body) (eq (car body) 'spv-members))
                        (spv-members-form vals otypes rtype params body)
-                       (spv-componentwise-form vals otypes rtype params body))))))
+                       (spv-componentwise-form vals otypes rtype params body)))))))
       (unless (= (length otypes) (length vals))
         (error "~A takes ~D value operands, given types ~S" (spvs-name sem) (length vals) otypes))
       `(lambda ,vals
@@ -433,11 +458,25 @@
     (let* ((inst (spv-find-inst name set))
            (named (spv-check-params inst params))
            (doc (and (stringp (car clauses)) (pop clauses)))
-           (expand (assoc :expand clauses)))
+           (expand (assoc :expand clauses))
+           (ref (assoc :reference clauses))
+           (args (loop for (p kind q) in named
+                       append (case q
+                                (:rest (list '&rest p))
+                                (:optional (list '&optional p))
+                                (t (list p))))))
+      (when ref
+        (let ((seen nil))
+          (setq args (remove-if (lambda (x) (and (eq x '&optional)
+                                                 (if seen t (progn (setq seen t) nil)))) args))))
       `(eval-when (:compile-toplevel :load-toplevel :execute)
          (setf (spvi-sem (spv-find-inst ',name ,set))
                (make-spv-sem :name ,(spvi-name inst) :params ',named :doc ,doc
                              :clauses ',(remove :expand clauses :key #'car)
+                              :reference ,(and ref
+                                              `(lambda (rt ts ,@args)
+                                                 (declare (ignorable rt ts ,@(mapcar #'first named)))
+                                                 ,@(cdr ref)))
                              :expander ,(and expand `(lambda ,@(cdr expand)))))
          ',name))))
 
