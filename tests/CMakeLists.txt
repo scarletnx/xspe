@@ -616,6 +616,7 @@ foreach(area
         sys/saturn
         sys/threedo
         sys/pce
+        sys/pcfx
         sys/towns
         sys/ngage
         sys/zeebo

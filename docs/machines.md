@@ -51,6 +51,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Zeebo (ARM11 `arm11`, 32 MiB SDRAM, 2 MiB MDP VRAM, Adreno 130/MSM MMIO, BREW vtable/SWI HLE, `.MOD`/ELF32 loader) | `zeebo` | `src/sys/zeebo` |
 | SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |
 | NEC TurboGrafx-16 / PC Engine (HuC6280 with 21-bit MPR MMU, HuC6270 VDC tiles/sprites/DMA, HuC6260 VCE palette, `.pce` HuCard loader) | `pce` | `src/sys/pce` |
+| NEC PC-FX (V810 with separate memory/I/O bus, 2 MiB RAM, dual HuC6270 VDCs, HuC6261 YUV compositor, HuC6272 KING KRAM, priority ICU/Timer, BIOS/ELF32/flat loader) | `pcfx` | `src/sys/pcfx` |
 | Microsoft Xbox (the machine, the XBE loader and the kernel's exports, mle; the guest stops at IA-32 forms not described yet; NV2A not connected) | `xbox` | `src/sys/xbox` |
 | Fujitsu FM Towns Marty (IA-32 system mode, 4 MiB RAM, two-layer GRB555/paletted VRAM, 16x16 sprites, I/O ports, Towns OS/Phar Lap `.EXP`/ELF32 HLE) | `towns` | `src/sys/towns` |
 | Java (JVM) | `jvm` | `src/sys/jvm` |
@@ -77,7 +78,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
 | Apple Macintosh (68k Quadra 800 through PowerPC, Intel x86-64 and Apple Silicon M1–M5) | `mac` | 68k, PowerPC, x86, ARM | the CPU is in xspe |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
-| NEC PC-FX | `pcfx` | V810 | the CPU's ISA is not in xspe |
 | CDC 3600 | `cdc3600` | CDC 48-bit | the ISA is in xspe, this CPU's model is not |
 | CDC 3300 (and the 3100, 3200, 3500 of the 3000 lower series) | `cdc3300` | CDC 24-bit | the ISA is not in xspe |
 | CDC Cyber 180 (the 800 series in virtual state) | `cy180` | CDC Cyber 180 (64-bit) | the ISA is not in xspe |
@@ -108,8 +108,8 @@ Work that more than one skeleton waits on, so it is worth doing once:
   (`wii`, 8 IBAT/8 DBAT) and `espresso` (`wiiu`, tri-core, HID5/PIR); `src/sys/gc`'s devices are the `wii` base.
 - **The x86's system level** (real mode, segments, paging, interrupts): FM Towns Marty, Q35, the Xbox's LLE
   (`src/sys/xbox` is mle).
-- **New ISAs** ([processors.md](processors.md) lists every processor and its public source): V810 (PC-FX) and the
-  Jaguar's RISC are not described yet; Z80 (`src/isa/z80`) and Allegrex with its VFPU (`src/isa/mips`) are in xspe,
+- **New ISAs** ([processors.md](processors.md) lists every processor and its public source): the
+  Jaguar's RISC is not described yet; V810 (`src/isa/v810`), Z80 (`src/isa/z80`) and Allegrex with its VFPU (`src/isa/mips`) are in xspe,
   and HuC6280 is a model of `src/isa/m6502`, not a new ISA.
 - **OS HLE:** BREW (Zeebo), Symbian (N-Gage), bionic (Android), the 3DS's Horizon, IOS and Cafe OS,
   the Xbox 360's kernel (the Xbox's is in `src/sys/xbox/kernel`); the Vita's NID machinery (`src/sys/vita/hle`) is the pattern for the PSP.

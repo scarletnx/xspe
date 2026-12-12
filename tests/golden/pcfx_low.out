@@ -1,0 +1,6 @@
+pcfx: stop 1 frames 3 dmas 1
+size 256x240 hash BAC061A80E1A2613
+sentinel 50434658 vbl 2 timer 4
+pixels ED1100 0FF708 FFCF25 0905E6
+unmapped 0
+[exit 0]

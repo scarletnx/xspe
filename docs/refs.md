@@ -86,6 +86,7 @@
   * [LatticeMico32 (src/isa/lm32, tools/isagen/lm32.lisp)](#latticemico32-srcisalm32-toolsisagenlm32lisp)
   * [Andes NDS32 (src/isa/nds32, tools/isagen/nds32.lisp)](#andes-nds32-srcisands32-toolsisagennds32lisp)
   * [NEC V810 / VUE (src/isa/v810, tools/isagen/v810.lisp)](#nec-v810--vue-srcisav810-toolsisagenv810lisp)
+  * [NEC PC-FX (src/sys/pcfx)](#nec-pc-fx-srcsyspcfx)
   * [Sunplus S+core (src/isa/score, tools/isagen/score.lisp)](#sunplus-score-srcisascore-toolsisagenscorelisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
@@ -5352,6 +5353,33 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `src/devices/cpu/v810/v810dasm.cpp` and `src/devices/cpu/v810/v810.cpp`.
   `tools/isagen/v810.lisp` generates `src/isa/v810/gen/opcodes.lisp` (91
   encodings: 87 standard V810 + 4 VUE) directly from these files.
+
+### NEC PC-FX (src/sys/pcfx)
+
+- **[V810UM]** (above) Section 3.3 and Section 7.2: V810 reset state (`PSW.ID=1`,
+  `ECR=FFF0h`, reset vector `FFFFFFF0h`), separate memory and I/O bus cycles
+  (`M/IO#` low for `IN.*`/`OUT.*`), maskable external interrupt levels 0–15
+  (`FFFFFE00h`–`FFFFFEF0h`, `PSW.I3..I0` mask, `EIPC`/`EIPSW`/`ECR` update),
+  and `HALT` wake-on-interrupt (`src/isa/v810/bus.lisp`, `src/isa/v810/exec.lisp`).
+- **[PCFX-TECH]** Alex Marshall (trap15) and David Shadoff. *PC-FX Hardware
+  Reference / Tech Docs* (https://trap15.dev/ and `pcfxwiki`): 21.47727 MHz V810
+  memory map (2 MiB Work RAM at `00000000h`, 32 KiB Internal Backup RAM at
+  `E0000000h` write-gated by port `0C80h`, 1 MiB BIOS ROM at `FFF00000h`),
+  I/O port map (FX-PAD `0000h`/`0040h`/`0080h`/`00C0h`, HuC6261 VCE
+  `0300h`/`0304h`, dual HuC6270 VDCs `0400h`/`0404h` and `0500h`/`0504h`,
+  HuC6272 KING `0600h`/`0604h`, HuC6271 RAINBOW `0700h`/`0704h`, HuC6230
+  SoundBox `0800h`, ICU `0E00h`/`0E40h`/`0E80h`, Timer `0F00h`/`0F80h`/`0FC0h`),
+  HuC6261 registers `00h`–`0Fh` (YUV844 512-entry palette, 7up palette offsets,
+  layer priorities) and 7-source ICU priority mapping (`src/sys/pcfx`).
+- **[HUC6270]** Hudson Soft / Charles MacDonald. *HuC6270 Video Display
+  Controller Hardware Manual / PC Engine Video Hardware Reference*: register
+  index `00h`–`13h` (`MAWR`, `MARR`, `VWR`/`VRR`, `CR`, `RCR`, `BXR`, `BYR`,
+  `MWR`, `DCR`, `SOUR`, `DESR`, `LENR`, `DVSSR`), 8x8 4bpp planar BG tiles,
+  64-entry SATB sprites, VRAM-to-VRAM and VRAM-to-SATB DMA (`src/sys/pcfx/vdc.lisp`).
+- **[MEDNAFEN-PCFX]** Mednafen (`src/pcfx/{pcfx,huc6261,huc6270,king,interrupt,timer}.cpp`,
+  GPL-2.0): HuC6261 YUV844-to-RGB888 conversion matrix, 15-cycle Timer prescaler
+  (21.47727 MHz / 15 = 1.4318 MHz), and KING 512 KiB KRAM auto-increment addressing
+  (`src/sys/pcfx/vdc.lisp`, `src/sys/pcfx/mem.lisp`).
 
 ### Sunplus S+core (src/isa/score, tools/isagen/score.lisp)
 

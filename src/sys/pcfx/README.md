@@ -1,48 +1,79 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/pcfx: NEC PC-FX (a skeleton)
+# src/sys/pcfx: NEC PC-FX
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=pcfx` stops at configure time (`machine.cmake`) and names what is missing.
+The NEC PC-FX machine (`-DXSPE_MACHINE=pcfx`, target `kit.pcfx.v810.lle`) built on `src/isa/v810`
+(model `v810`, 32-bit memory and separate I/O port bus via `XSPE_V810_BUS`).
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Layout
 
-CPU status: the CPU's ISA is not in xspe.
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `v810` (`v810` base model), `XSPE_V810_BUS`, `lle` mode, `vk`/`sw` presenter, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.pcfx` package and exports |
+| `sched.lisp` | 21.48 MHz V810 clock, 262-line NTSC timing, and disjoint backing memory windows |
+| `vdc.lisp` | Dual HuC6270 VDCs, HuC6261 VCE YUV844 palette and priority compositor, HuC6272 KING, RAINBOW and SoundBox |
+| `mem.lisp` | 32-bit memory map, separate I/O port space (`IN.*`/`OUT.*`), 7-source priority ICU, and 1.43 MHz Timer |
+| `present.lisp` | 256x240 framebuffer readback and FNV-1a picture hashing |
+| `show.lisp` | Presenter hook for 256x240 XRGB8888 output |
+| `loader.lisp` | 1 MiB BIOS ROM, little-endian V810 `ELF32`, and flat binary loader |
+| `loop.lisp` | Hardware reset, V810 interrupt delivery, `HALT` wake-on-IRQ, and `lib:run-until-frame-end` frame loop |
+| `main.lisp` | CLI options, status/summary, and executable kit entry |
 
-## The hardware
+## What is described
 
-- CPU: NEC V810 (a 32-bit RISC) at 21.5 MHz
-- Memory: 2 MiB
-- Video: two HuC6270 VDCs, the HuC6261, the KING chip (its RAINBOW motion-JPEG decoder, backgrounds)
-- Media: CD-ROM
+- **CPU (`src/isa/v810`, model `v810`):** NEC V810 (uPD70732) at 21.47727 MHz with separate 32-bit
+  memory (`LD.*`/`ST.*`) and I/O (`IN.*`/`OUT.*`) address spaces (`XSPE_V810_BUS`), hardware maskable
+  interrupt levels 0–15 (`FFFFFE00h`–`FFFFFEF0h`), and `HALT` wake-on-IRQ.
+- **Memory map (`mem.lisp`):**
+  - `00000000h..001FFFFFh`: 2 MiB Main Work RAM
+  - `E0000000h..E000FFFFh`: 32 KiB Internal Backup RAM (even bytes, write-gated by I/O `0C80h` bit 0)
+  - `FFF00000h..FFFFFFFFh`: 1 MiB BIOS ROM (reset vector `FFFFFFF0h`, IRQ vectors `FFFFFE00h..FFFFFEF0h`)
+- **Video (`vdc.lisp`, `present.lisp`, `show.lisp`):**
+  - Dual **HuC6270 VDCs** (`0400h`/`0404h` VDC-A and `0500h`/`0504h` VDC-B): independent 64 KiB VRAM,
+    8x8 4bpp planar BG tilemaps with scrolling, 64 SATB sprites with H/V flip and size selection,
+    synchronous VRAM-to-VRAM and VRAM-to-SATB DMA, and `RCR`/VBlank IRQs.
+  - **HuC6261 VCE** (`0300h`/`0304h`): 512x16-bit YUV844 palette converted to RGB888, layer enables
+    (Reg `00h`), 7up palette offsets (Reg `04h`), and priority-ordered per-scanline compositing
+    (Reg `08h`) into a 256x240 NTSC framebuffer.
+  - **HuC6272 KING** (`0600h`/`0604h`): 512 KiB KRAM read/write with auto-increment (Regs `08h`–`0Bh`)
+    plus SCSI/CD-ROM, BG0–BG3, microprogram, and ADPCM register bank stubs; **HuC6271 RAINBOW**
+    (`0700h`/`0704h`) and **HuC6230 SoundBox** (`0800h`–`08FFh`) register banks.
+- **ICU, Timer & Joypads (`mem.lisp`):** 7-source priority interrupt controller (`0E00h` mask,
+  `0E40h`/`0E80h` 3-bit priorities mapping to V810 IRQ levels 9–15), 1.43 MHz programmable countdown
+  timer (`0F00h`/`0F80h`/`0FC0h`), and FX-PAD ports (`0000h`/`0040h`/`0080h`/`00C0h`).
 
-## What xspe has for it
+## Options
 
-- Nothing yet.
+The options of every machine are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
 
-## What is missing, in order
+<!-- modes -->
+Modes: `lle` (the only one: programs and BIOS images run directly on the modelled V810 and PC-FX
+hardware).
 
-1. The V810 (a new ISA area: 32 registers, a 16/32-bit encoding, its FPU-like float instructions and bit-string instructions)
-2. The memory map, the VDCs (as the PC Engine's), KING and RAINBOW
-3. The BIOS's boot (LLE)
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hash N` | 0 | print a hash of the screen every N frames (0: never) |
 
-## Quirks to keep in mind
+## What is not described yet
 
-- Most games are motion-JPEG video and backgrounds: RAINBOW decoding is the main graphics work
+- HuC6272 KING BG0–BG3 scanline rendering (rotation/affine modes) and SCSI CD-ROM disc image transport
+- HuC6271 RAINBOW motion-JPEG / IDCT macroblock decoding
+- HuC6230 SoundBox 6-channel PSG and dual ADPCM audio synthesis output
+- High-resolution 341px / interlace HuC6261 display modes and cellophane blending
 
 ## Inputs
 
-- The BIOS (local only), CD images (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
+- BIOS ROM and CD-ROM disc images are local only; no BIOS, ROM, or disc image goes into git
+  ([docs/tests.md](../../../docs/tests.md)).
 
-## Where to start
+## Building and testing
 
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+```sh
+cmake -B build-pcfx -G Ninja -DXSPE_MACHINE=pcfx -DXSPE_ENABLE_TESTING=ON
+cmake --build build-pcfx --target kit.pcfx.v810.lle
+ctest --test-dir build-pcfx -R '^(pcfx_.*|lower_pcfx_.*)$' --output-on-failure
+```
