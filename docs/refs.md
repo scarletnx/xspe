@@ -3405,8 +3405,14 @@ were read as images.
   format and one's-complement arithmetic referenced by `cdc3300`.
 - **[C180VS]** Control Data Corporation. *CYBER 170/180 Virtual State
   Hardware Reference*, volume 2, publication 60458890, revision G,
-  1988-08. Not read yet: named by the src/sys/cy180 skeleton, whose facts
-  are *(unverified)*.
+  1988-08. Architectural model (`src/isa/cy180`, `src/sys/cy180`): 16 ×
+  64-bit `X` data registers, 16 × 48-bit `A` address registers, 48-bit
+  Process Virtual Address (PVA: 4-bit ring, 12-bit segment, 32-bit byte
+  offset), mixed 16-bit and 32-bit big-endian instruction encodings,
+  ring-bracket segment descriptors with 4 KiB page tables, IEEE/Cyber-180
+  64-bit floating-point core ops, and exchange/trap mechanisms; exact
+  opcode numbering and full NOS/VE hardware exchange-package layout
+  remain *(unverified)* until the scan is transcribed.
 - **[C205HR]** Control Data Corporation. *CYBER 200 Model 205 Computer
   System Hardware Reference Manual*, publication 60256020, revision C,
   1983-11. Not read yet: named by the src/sys/cy205 skeleton, whose facts

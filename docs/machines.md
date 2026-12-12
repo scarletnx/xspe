@@ -67,6 +67,7 @@ checks that it does). Replace both when the machine's first area is written.
 | CDC 6600 (ten PPs, the CP, the 6612 console, 669 tapes; deadstarts KRONOS 2.1 to ENTER DATE and ENTER TIME; no disks yet) | `cdc6600` | `src/sys/cdc6600`, `src/sys/cyber` |
 | CDC Cyber 175 (twenty PPs, the CP; deadstarts NOS 2.8.7's tape to CTI's menu on the console; no disks yet) | `cy175` | `src/sys/cy175`, `src/sys/cyber` |
 | CDC Cyber 170-865 and 875 (170 state: twenty PPs, `cyber865` CP with 21-bit RA/FL, 865 SCR model/memory bits and maintenance channel 17) | `cy865` | `src/sys/cy865`, `src/sys/cyber` |
+| CDC Cyber 180 (64-bit Virtual State CPU, 48-bit segmented PVA MMU with ring brackets and 4 KiB page tables, Segment 15 console/maintenance channel MMIO, monitor traps and hex image loader) | `cy180` | `src/sys/cy180` |
 | CDC Cyber 18 (the 1700 line; a core image, the 1711/1713 teletypewriter; no MSOS: no disks yet) | `cy18` | `src/sys/cy18` |
 | CDC 1604 (48-bit central processor, 32K core, six buffered I/O channels, console typewriter and paper tape) | `cdc1604` | `src/sys/cdc1604` |
 | CDC 3600 (48-bit central processor, 262K 8-bank core, OB/IB bank registers, storage-protect bounds, six 18-bit data channels, typewriter, paper tape and card reader) | `cdc3600` | `src/sys/cdc3600` |
@@ -80,7 +81,6 @@ checks that it does). Replace both when the machine's first area is written.
 |---|---|---|---|
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
-| CDC Cyber 180 (the 800 series in virtual state) | `cy180` | CDC Cyber 180 (64-bit) | the ISA is not in xspe |
 | CDC Cyber 200 model 205 | `cy205` | CDC Cyber 200 (64-bit, vector) | the ISA is not in xspe |
 
 ## The names

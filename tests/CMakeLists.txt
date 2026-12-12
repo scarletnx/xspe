@@ -645,6 +645,7 @@ foreach(area
         sys/subleq
         sys/cy18
         sys/cy865
+        sys/cy180
         sys/cdc1604
         sys/cdc3600
         sys/cdc3300
