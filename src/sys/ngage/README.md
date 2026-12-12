@@ -1,47 +1,34 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/ngage: Nokia N-Gage (a skeleton)
+# src/sys/ngage: N-Gage
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=ngage` stops at configure time (`machine.cmake`) and names what is missing.
+The N-Gage machine built on `src/isa/a32` (ARMv4T `arm7tdmi` model, routed through `XSPE_A32_BUS`).
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## What is described
 
-CPU status: the ISA is in xspe, this CPU's model is not.
+- **CPU (`sched.lisp`, `loop.lisp`):** 104 MHz ARMv4T (A32 + T16 Thumb-1) with 60 Hz LCD refresh
+  scheduling and `+exc-syscall+` interception for Symbian OS 6.1 (EKA1) executive `SWI` calls.
+- **Memory map & MMIO (`bus.lisp`, `hw.lisp`):** 16 MiB SDRAM (`00000000h`), 1 MiB LCD framebuffer
+  RAM (`04000000h`), 16 MiB E32 code/XIP window (`10000000h`), Symbian HLE thunk area (`0F000000h`),
+  and hardware MMIO (`FF000000h`: LCD control/format/VBL, keypad state, 64 Hz tick counter, audio
+  PCM status, machine UID `101F8C19h`).
+- **Symbian OS 6.1 HLE (`symbian.lisp`):** Executive `SWI` handlers for `UserExit`, `TickCount`,
+  `UserAfter`, `HalGet`, `ChunkCreate`/`User::Alloc`, `ScreenFlush`, `KeypadRead`, `DebugPrint`,
+  `AudioOpen`/`AudioWrite`, `ScreenSetPixel`, and `ScreenClear`.
+- **Display (`present.lisp`, `show.lisp`):** 176x208 LCD scan-out supporting 12-bit RGB444,
+  16-bit RGB565, and 32-bit XRGB8888 formats with FNV-1a frame hashing.
+- **Loader (`loader.lisp`, `main.lisp`):** Symbian E32 images (`"EPOC"` header, `.text`/`.data`/`.bss`,
+  base relocations, UID1/UID3), little-endian ARM `ELF32` (`EM_ARM`), and raw ARMv4T binaries.
 
-## The hardware
+## What is not described yet
 
-- CPU: ARM920T (ARMv4T) at 104 MHz
-- OS: Symbian OS 6.1 with the Series 60 platform
-- Display: 176x208, no GPU
+- Full Symbian client-server IPC (`RSessionBase`), Window Server (`RWsSession`), and File Server (`RFs`)
+- E32 inflate/byte-pair compressed executables and multi-DLL ordinal import linking
+- Audio playback synthesis and Bluetooth multiplayer transport
 
-## What xspe has for it
+## Building and testing
 
-- `src/isa/a32` with its A32 and T16 encodings
-
-## What is missing, in order
-
-1. An ARMv4T model of `src/isa/a32` (shared with the GBA's and the DS's ARM7)
-2. Symbian as HLE: the E32 image loader (EXE/APP/DLL), the executive calls, the servers (window, file, font) over their client-server IPC
-3. The N-Gage's own APIs for games
-
-## Quirks to keep in mind
-
-- Games are Symbian applications: Symbian's HLE is the work, as BREW for the Zeebo
-
-## Inputs
-
-- Games, and the phone's ROM only if LLE is wanted (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+```sh
+cmake -B build-ngage -G Ninja -DXSPE_MACHINE=ngage -DXSPE_ENABLE_TESTING=ON
+cmake --build build-ngage --target kit.ngage.arm7tdmi.hle
+ctest --test-dir build-ngage -R '^(ngage_.*|lower_ngage_.*)$' --output-on-failure
+```

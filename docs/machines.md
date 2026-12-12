@@ -38,6 +38,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo Game Boy Color (on the Game Boy's machine) | `gbc` | `src/sys/gbc` |
 | Nintendo Entertainment System (NTSC) | `nes` | `src/sys/nes` |
 | Nintendo 3DS | `ctr` | `src/sys/ctr` |
+| Nokia N-Gage (ARMv4T, 176x208 LCD, keypad/audio MMIO, Symbian OS 6.1 SWI HLE and E32/ELF32 loader) | `ngage` | `src/sys/ngage` |
 | Atari 2600 | `a2600` | `src/sys/a2600` |
 | Atari ST (MC68000 with 24-bit bus errors, ST Shifter low/med/high planar video, MC68901 MFP timers/IRQs, YM2149 stubs, GEMDOS `.PRG` loader) | `st` | `src/sys/st` |
 | Commodore 64 (MOS 6510 with PLA banking, VIC-II text/bitmap/sprites and raster IRQ, CIA1/CIA2, PRG loader) | `c64` | `src/sys/c64` |
@@ -66,6 +67,8 @@ checks that it does). Replace both when the machine's first area is written.
 | Machine | `XSPE_MACHINE` | CPU family | CPU status |
 |---|---|---|---|
 | Zeebo | `zeebo` | ARM | the ISA is in xspe, this CPU's model is not |
+| Generic Android arm64 phone | `android` | ARM | the CPU is in xspe |
+| Samsung Galaxy S20+ 5G (Snapdragon 865) | `s20p` | ARM | the CPU is in xspe |
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
 | Android phone (generic ARMv8 HLE and SoC LLE targets, including Snapdragon 865 / Galaxy S20+ 5G) | `android` | ARM | the CPU is in xspe |
 | Apple iOS | `ios` | ARM | the CPU is in xspe |
