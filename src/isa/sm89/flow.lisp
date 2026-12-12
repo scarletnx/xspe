@@ -199,5 +199,9 @@
 (defsm89 bmov-bl (:doc "BMOV.32 B, R/B: convergence barrier move (< 16), refused for state regs")
   (if (< rd 16) nil (raise :not-described)))
 
-(defsm89 stub-set (:doc "STUB_SET: refused outside geometry shaders") (raise :not-described))
-(defsm89 stub-end (:doc "STUB_END: refused outside geometry shaders") (raise :not-described))
+(defsm89 stub-set (:doc "STUB_SET: enter geometry shader output stub region")
+  (setf (sm89-stub-active cpu) 1)
+  nil)
+(defsm89 stub-end (:doc "STUB_END: leave geometry shader output stub region")
+  (setf (sm89-stub-active cpu) 0)
+  nil)

@@ -243,12 +243,17 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (setq *sm86-ualu* (union '(up2ur-rr up2ur-ri up2ur-ir) *sm86-ualu*)))
 
-(defsm86 up2ur-rr (:doc "UP2UR: refused with a register mask") (raise :not-described))
-(defsm86 up2ur-ri (:doc "UP2UR: refused with a register mask") (raise :not-described))
+(defmacro up2ur-body (mask-expr)
+  `(let* ((m (wrap 8 ,mask-expr)) (sh (* 8 byte-sel))
+          (prs (logand m (logior #x80 (reg upr)))))
+     (set-dst 1 (wrap 32 (logior (logand (reg ugpr (wrap 6 ra)) (lognot (ash m sh))) (ash prs sh))))))
+
+(defsm86 up2ur-rr (:doc "UP2UR: uniform predicates under a uniform register mask into a byte of a")
+  (up2ur-body (reg ugpr (wrap 6 rb))))
+(defsm86 up2ur-ri (:doc "UP2UR: uniform predicates under a uniform register mask (ri form) into a byte of a")
+  (up2ur-body (reg ugpr (wrap 6 rb))))
 (defsm86 up2ur-ir (:doc "UP2UR: uniform predicates under an immediate mask into a byte of a")
-  (let* ((m (wrap 8 imm)) (sh (* 8 byte-sel))
-         (prs (logand m (logior #x80 (reg upr)))))
-    (set-dst 1 (wrap 32 (logior (logand (reg ugpr (wrap 6 ra)) (lognot (ash m sh))) (ash prs sh))))))
+  (up2ur-body imm))
 
 (defsm86-alu r2p (:doc "R2P: the bits of a byte of a under a mask into P0-P6"
                   :refused (r2p-rr r2p-cr r2p-ur))

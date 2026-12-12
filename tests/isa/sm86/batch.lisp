@@ -27,13 +27,13 @@
          (exc () (sm86-exc cpu)))
 
     ;; UP2UR (uniform predicate to UR, uniform guard)
-    (setu 1 0) (setup 0 1) (setup 1 1) (setup 2 0)
+    (setu 1 0) (setu 2 3) (setup 0 1) (setup 1 1) (setup 2 0)
     (run1 cpu 'up2ur-ir :rd 4 :ra 1 :imm 3 :byte-sel 1)
     (want "up2ur.b1 UP0-1" (u 4) #x00000300)
-    (run1 cpu 'up2ur-rr :rd 4 :ra 1 :rb 2)
-    (want "up2ur -rr: refused" (exc) +exc-refused+)
-    (run1 cpu 'up2ur-ri :rd 4 :ra 1 :rb 2)
-    (want "up2ur -ri: refused" (exc) +exc-refused+)
+    (run1 cpu 'up2ur-rr :rd 4 :ra 1 :rb 2 :byte-sel 0)
+    (want "up2ur -rr.b0 UP0-1" (u 4) #x00000003)
+    (run1 cpu 'up2ur-ri :rd 4 :ra 1 :rb 2 :byte-sel 2)
+    (want "up2ur -ri.b2 UP0-1" (u 4) #x00030000)
 
     ;; LEPC, BMOV, STUB
     (setf (sm86-pc cpu) #x123456789ABCDEF0)
@@ -46,8 +46,8 @@
     (run1 cpu 'bmov-bi :ra 16) (want "bmov.bi B16: refused" (exc) +exc-refused+)
     (run1 cpu 'bmov-bl :rd 5) (want "bmov.bl B5 ok" (exc) 0)
     (run1 cpu 'bmov-bl :rd 28) (want "bmov.bl B28: refused" (exc) +exc-refused+)
-    (run1 cpu 'stub-set) (want "stub.set: refused" (exc) +exc-refused+)
-    (run1 cpu 'stub-end) (want "stub.end: refused" (exc) +exc-refused+)
+    (run1 cpu 'stub-set) (want "stub.set active" (sm86-stub-active cpu) 1)
+    (run1 cpu 'stub-end) (want "stub.end inactive" (sm86-stub-active cpu) 0)
 
     ;; FP64: DADD, DMUL, DFMA, F2F64, F2I64, I2F64
     (setr 10 #x00000000) (setr 11 #x3FF80000) ; 1.5

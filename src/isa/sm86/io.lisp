@@ -93,13 +93,58 @@
         (with-attr (a 1)
           (set-reg gpr rd (ain-word a))))))
 
-;;; ---- OUT, ISBERD, ISBEWR: refused ---------------------------------------------------
-(defsm86 out-rr (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm86 out-ir (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm86 out-cr (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm86 out-ur (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm86 isberd (:doc "ISBERD: a stage buffer's word (the mesh stages)") (raise :not-described))
-(defsm86 isbewr (:doc "ISBEWR: a word to a stage buffer (the mesh stages)") (raise :not-described))
+;;; ---- OUT, ISBERD, ISBEWR ------------------------------------------------------------
+(defmacro sm86-out-body (stream-expr)
+  `(progn
+     (setf (sm86-gs-stream cpu) ,stream-expr)
+     (when (= (bit-at kind 0) 1)
+       (setf (sm86-gs-emits cpu) (wrap 32 (+ (sm86-gs-emits cpu) 1))))
+     (when (= (bit-at kind 1) 1)
+       (setf (sm86-gs-cuts cpu) (wrap 32 (+ (sm86-gs-cuts cpu) 1))))
+     (set-reg gpr rd (int-neg (reg gpr ra) a-neg))))
+
+(defsm86 out-rr (:doc "OUT: geometry stage emit/cut with register stream")
+  (sm86-out-body (reg gpr rb)))
+(defsm86 out-ir (:doc "OUT: geometry stage emit/cut with immediate stream")
+  (sm86-out-body imm))
+(defsm86 out-cr (:doc "OUT: geometry stage emit/cut with constant-buffer stream")
+  (if (= cbuf-cx 1)
+      (raise :not-described)
+      (sm86-out-body (cbuf cbuf-bank cbuf-offset))))
+(defsm86 out-ur (:doc "OUT: geometry stage emit/cut with uniform-register stream")
+  (sm86-out-body (reg ugpr ub)))
+
+(defmacro isbe-word-index (out byte-addr)
+  `(+ (* ,out +isbe-words+) (logand (ash ,byte-addr -2) #xFFF)))
+
+(defsm86 isberd (:doc "ISBERD: read byte, halfword or word from stage ISBE buffer")
+  (let* ((a (wrap 32 (+ (attr-base ra) imm)))
+         (w (aref *sm86-isbe* (isbe-word-index output a))))
+    (case mem-type
+      (0 (set-reg gpr rd (bit-field w (* 8 (logand a 3)) 8)))
+      (1 (set-reg gpr rd (bit-field w (* 8 (logand a 2)) 16)))
+      (2 (set-reg gpr rd w))
+      (t (raise :illegal)))))
+
+(defsm86 isbewr (:doc "ISBEWR: write byte, halfword or word to stage ISBE buffer")
+  (if (and (/= access 0) (/= access 3))
+      (raise :illegal)
+      (let* ((a (wrap 32 (+ (attr-base ra) imm)))
+             (idx (isbe-word-index output a))
+             (v (if (= data 255) 0 (reg gpr data))))
+        (case mem-type
+          (0 (let* ((sh (* 8 (logand a 3)))
+                    (cur (aref *sm86-isbe* idx)))
+               (setf (aref *sm86-isbe* idx)
+                     (wrap 32 (logior (logand cur (lognot (ash #xFF sh)))
+                                      (ash (logand v #xFF) sh))))))
+          (1 (let* ((sh (* 8 (logand a 2)))
+                    (cur (aref *sm86-isbe* idx)))
+               (setf (aref *sm86-isbe* idx)
+                     (wrap 32 (logior (logand cur (lognot (ash #xFFFF sh)))
+                                      (ash (logand v #xFFFF) sh))))))
+          (2 (setf (aref *sm86-isbe* idx) v))
+          (t (raise :illegal))))))
 
 ;;; ---- S2R, S2UR --------------------------------------------------------------------
 ;; system register n of the lane: the lane's number and its masks from the

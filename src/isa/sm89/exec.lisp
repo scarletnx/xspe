@@ -38,7 +38,7 @@
   (or (= op #xF89) (= op #x589) (= op #x989) (= op #x389) ; SHFL
       (= op #x806) (= op #x886)                           ; VOTE, UVOTE
       (= op #x3A1) (= op #x3C4)                           ; MATCH, REDUX
-      (= op #x23A) (= op #x83B) (= op #x23C)))            ; MOVM, LDSM, HMMA
+      (= op #x23A) (= op #x83B) (= op #x23C) (= op #x27A))) ; MOVM, LDSM, HMMA, QMMA
 
 (defun sm89-warp-prepare (w insn pc)
   "Snapshot active lanes' source registers and predicates before a collective or matrix step."

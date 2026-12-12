@@ -14,14 +14,14 @@ instructions have their semantics.
 | `gen/enc.lisp` | 355 encodings: each opcode, and each ALU instruction's forms (`-rr -ri -rc -ir -cr -ur -ru`, the kinds of b and c), from ScarletNX's Sail and `sm86.decode` (`tools/sailscaf`, `tools/sailscaf/sm86.names`); a constant operand's bindless bit 91 is the field `cbuf-cx` |
 | `gen/stubs.lisp` | not loaded: each form's Sail as a comment and a `(todo)` body |
 | `int.lisp` | IADD3, IMAD (and .WIDE, .HI), IMNMX, SEL, FLO, POPC, BREV, IABS, SGXT, MOV, LEA, LOP3, SHF, PRMT, P2R, UP2UR, R2P, CS2R, R2UR and their uniform forms |
-| `pred.lisp` | ISETP, PLOP3 and their uniform forms; PSETP refused |
-| `io.lisp` | ALD, AST, IPA, IPA.U, S2R, S2UR, LDC, ULDC, ULDC.IDX; OUT, ISBERD and ISBEWR refused |
+| `pred.lisp` | ISETP, PLOP3 and their uniform forms, PSETP |
+| `io.lisp` | ALD, AST, IPA, IPA.U, OUT, ISBERD, ISBEWR, S2R, S2UR, LDC, ULDC, ULDC.IDX |
 | `fpu.lisp` | FADD, FMUL, FFMA, FMNMX, FSET, FSETP, FSEL, MUFU, F2F, F2I, I2F, FRND |
 | `fp64.lisp` | DADD, DMUL, DFMA, F2F64, F2I64, I2F64 (`UNVERIFIED` edge traps) |
 | `fp16.lisp` | HADD2, HMUL2, HMNMX2, HFMA2, HSETP2, F2FP, I2FP, F2IP, FSWZADD (`UNVERIFIED` FTZ/edge rounding) |
 | `ldst.lisp` | LDG, STG, LDS, STS, LDL, STL (and `-NOU`), ATOMG, RED, ATOMS, ATOMS.POPC.INC, MEMBAR, BAR |
 | `tex.lisp` | TEX, TEX.B, TEX.U, TLD, TLD.U, TLD4, TLD4.B, TLD4.U, TXQ, TXQ.B, TXQ.U, TMML, TXD, TXD.U, SULD.P, SUST.P, SURED, SUATOM |
-| `flow.lisp` | BRA, EXIT, KILL, NOP, DEPBAR, BSSY, BSYNC, BREAK, ERRBAR, WARPSYNC, LEPC, BMOV; STUB_SET and STUB_END refused |
+| `flow.lisp` | BRA, EXIT, KILL, NOP, DEPBAR, BSSY, BSYNC, BREAK, ERRBAR, WARPSYNC, LEPC, BMOV, STUB_SET, STUB_END |
 | `warp.lisp` | SHFL, VOTE, UVOTE, MATCH, REDUX (`UNVERIFIED` inactive/lone lane rules) |
 | `tensor.lisp` | HFMA2.MMA, MOVM, LDSM, HMMA (`UNVERIFIED` warp matrix fragments) |
 | `exec.lisp` | the executor, the decoder, one warp's step with the guard predicate (a uniform one for the uniform datapath) |

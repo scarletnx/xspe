@@ -42,14 +42,58 @@
         (with-attr (a 1)
           (set-reg gpr rd (ain-word a))))))
 
-;;; ---- OUT, ISBERD, ISBEWR, QMMA: refused until their layers are described ----------
-(defsm89 out-rr (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm89 out-ir (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm89 out-cr (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm89 out-ur (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm89 isberd (:doc "ISBERD: a stage buffer's word (mesh stages)") (raise :not-described))
-(defsm89 isbewr (:doc "ISBEWR: a word to a stage buffer (mesh stages)") (raise :not-described))
-(defsm89 qmma (:doc "QMMA: Ada FP8 quarter-precision tensor MMA (not described yet)") (raise :not-described))
+;;; ---- OUT, ISBERD, ISBEWR ------------------------------------------------------------
+(defmacro sm89-out-body (stream-expr)
+  `(progn
+     (setf (sm89-gs-stream cpu) ,stream-expr)
+     (when (= (bit-at kind 0) 1)
+       (setf (sm89-gs-emits cpu) (wrap 32 (+ (sm89-gs-emits cpu) 1))))
+     (when (= (bit-at kind 1) 1)
+       (setf (sm89-gs-cuts cpu) (wrap 32 (+ (sm89-gs-cuts cpu) 1))))
+     (set-reg gpr rd (int-neg (reg gpr ra) a-neg))))
+
+(defsm89 out-rr (:doc "OUT: geometry stage emit/cut with register stream")
+  (sm89-out-body (reg gpr rb)))
+(defsm89 out-ir (:doc "OUT: geometry stage emit/cut with immediate stream")
+  (sm89-out-body imm))
+(defsm89 out-cr (:doc "OUT: geometry stage emit/cut with constant-buffer stream")
+  (if (= cbuf-cx 1)
+      (raise :not-described)
+      (sm89-out-body (cbuf cbuf-bank cbuf-offset))))
+(defsm89 out-ur (:doc "OUT: geometry stage emit/cut with uniform-register stream")
+  (sm89-out-body (reg ugpr ub)))
+
+(defmacro isbe-word-index (out byte-addr)
+  `(+ (* ,out +isbe-words+) (logand (ash ,byte-addr -2) #xFFF)))
+
+(defsm89 isberd (:doc "ISBERD: read byte, halfword or word from stage ISBE buffer")
+  (let* ((a (wrap 32 (+ (if (= ra 255) 0 (reg gpr ra)) imm)))
+         (w (aref *sm89-isbe* (isbe-word-index output a))))
+    (case mem-type
+      (0 (set-reg gpr rd (bit-field w (* 8 (logand a 3)) 8)))
+      (1 (set-reg gpr rd (bit-field w (* 8 (logand a 2)) 16)))
+      (2 (set-reg gpr rd w))
+      (t (raise :illegal)))))
+
+(defsm89 isbewr (:doc "ISBEWR: write byte, halfword or word to stage ISBE buffer")
+  (if (and (/= access 0) (/= access 3))
+      (raise :illegal)
+      (let* ((a (wrap 32 (+ (if (= ra 255) 0 (reg gpr ra)) imm)))
+             (idx (isbe-word-index output a))
+             (v (if (= data 255) 0 (reg gpr data))))
+        (case mem-type
+          (0 (let* ((sh (* 8 (logand a 3)))
+                    (cur (aref *sm89-isbe* idx)))
+               (setf (aref *sm89-isbe* idx)
+                     (wrap 32 (logior (logand cur (lognot (ash #xFF sh)))
+                                      (ash (logand v #xFF) sh))))))
+          (1 (let* ((sh (* 8 (logand a 2)))
+                    (cur (aref *sm89-isbe* idx)))
+               (setf (aref *sm89-isbe* idx)
+                     (wrap 32 (logior (logand cur (lognot (ash #xFFFF sh)))
+                                      (ash (logand v #xFFFF) sh))))))
+          (2 (setf (aref *sm89-isbe* idx) v))
+          (t (raise :illegal))))))
 
 ;;; ---- S2R, S2UR --------------------------------------------------------------------
 (defmacro sysreg (n)

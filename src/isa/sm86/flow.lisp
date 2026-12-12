@@ -53,9 +53,13 @@
     (set-reg gpr rd (wrap 32 pc))
     (when (< rd 254) (set-reg gpr (wrap 8 (+ rd 1)) (wrap 32 (ash pc -32))))))
 
-;; UNVERIFIED: Geometry shader exit stubs refused outside a geometry stage.
-(defsm86 stub-set (:doc "STUB_SET: refused outside geometry shaders") (raise :not-described))
-(defsm86 stub-end (:doc "STUB_END: refused outside geometry shaders") (raise :not-described))
+;; Geometry shader stub region markers (enter/leave output stub bracket).
+(defsm86 stub-set (:doc "STUB_SET: enter geometry shader output stub region")
+  (setf (sm86-stub-active cpu) 1)
+  nil)
+(defsm86 stub-end (:doc "STUB_END: leave geometry shader output stub region")
+  (setf (sm86-stub-active cpu) 0)
+  nil)
 
 ;; UNVERIFIED: BMOV convergence barrier state is not modeled; RZ / B0..B15 clears succeed cleanly.
 (defsm86 bmov-r (:doc "BMOV.32 R, B: no-op into RZ, refused into other GPRs")

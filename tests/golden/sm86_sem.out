@@ -95,7 +95,10 @@ plop3 0x80: P0 & P1 & P2             00000000
 plop3 0xFE: P0 | P1 | P2             00000001
 uplop3 0xC0: UP0 & UP1               00000001
 uplop3 0x01: none of them            00000000
-psetp: refused                       00000002
+psetp (P0 & P1) & PT                 00000001
+psetp !(P0 & P1) & PT                00000000
+psetp (P0 ^ P2) & P1                 00000001
+psetp !(P0 ^ P2) & P1                00000000
 cs2r.64 SRZ lo                       00000000
 cs2r.64 SRZ hi                       00000000
 cs2r of a clock: refused             00000002
@@ -129,7 +132,19 @@ ipa a[0x80]                          00000001
 ipa of the state: refused            00000002
 ipa at an offset: refused            00000002
 ipa a[UR12]                          00000002
-out: refused                         00000002
+out-rr rd                            00000042
+out-rr emits                         00000001
+out-rr stream                        00000002
+out-ir neg rd                        FFFFFFBE
+out-ir emits                         00000002
+out-ir cuts                          00000001
+out-cr cuts                          00000002
+out-cr stream                        11223344
+out-cr bindless: refused             00000002
+out-ur stream                        00000003
+isberd b32                           CAFEBABE
+isberd u16 hi                        0000CAFE
+isberd after u8 wr                   CAFE5ABE
 imad with p P0: refused              00000002
 imnmx with q P0: refused             00000002
 mov with lanes 3: refused            00000002

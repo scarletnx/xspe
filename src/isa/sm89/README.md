@@ -14,12 +14,12 @@ uniform predicates UP0-UP6/UPT.
 | `gen/enc.lisp` | 385 encodings: Ampere-family base encodings verified against `[DOCUMENTSASS]` `sm_89_instructions.txt`, plus Ada Lovelace `QMMA` |
 | `int.lisp` | IADD3, IMAD (.WIDE, .HI), IMNMX, SEL, FLO, POPC, BREV, IABS, SGXT, MOV, LEA, LOP3, SHF, PRMT, P2R, UP2UR, R2P, CS2R, R2UR and their uniform forms |
 | `fpu.lisp` | FADD, FMUL, FFMA, FMNMX, FSET, FSETP, FSEL, FSWZADD, MUFU, DADD, DMUL, DFMA, DSETP, F2F, F2I, I2F, I2FP, F2IP, FRND, HADD2, HMUL2, HFMA2, HMNMX2, HSETP2, and Ada FP8 F2FP |
-| `pred.lisp` | ISETP, PLOP3 and uniform forms; PSETP refused |
-| `io.lisp` | ALD, AST, IPA, IPA.U, S2R, S2UR, ULDC, ULDC.IDX; OUT, ISBERD, ISBEWR, QMMA refused |
+| `pred.lisp` | ISETP, PLOP3 and uniform forms, PSETP |
+| `io.lisp` | ALD, AST, IPA, IPA.U, OUT, ISBERD, ISBEWR, S2R, S2UR, ULDC, ULDC.IDX |
 | `ldst.lisp` | LDC, LDG, STG, LDS, STS, LDL, STL, ATOMG, RED, ATOMS, ATOMS.POPC.INC |
-| `flow.lisp` | BRA, BRX, JMP, JMX, CALL, RET, LEPC, EXIT, KILL, NOP, DEPBAR, ERRBAR, BSSY, BSYNC, BREAK, WARPSYNC, MEMBAR, BAR, BMOV; STUB refused |
+| `flow.lisp` | BRA, BRX, JMP, JMX, CALL, RET, LEPC, EXIT, KILL, NOP, DEPBAR, ERRBAR, BSSY, BSYNC, BREAK, WARPSYNC, MEMBAR, BAR, BMOV, STUB_SET, STUB_END |
 | `warp.lisp` | SHFL, VOTE, UVOTE, MATCH, REDUX warp-wide collectives |
-| `tensor.lisp` | HFMA2.MMA, MOVM, LDSM, HMMA warp-matrix and tensor-core operations |
+| `tensor.lisp` | HFMA2.MMA, MOVM, LDSM, HMMA, QMMA (Ada FP8) warp-matrix and tensor-core operations |
 | `tex.lisp` | TEX, TLD, TLD4, TXQ, TMML, TXD, SULD.P, SUST.P, SURED, SUATOM |
 | `exec.lisp` | `sm89-execute`, `sm89-decode`, `sm89-lane-step`, `sm89-warp-step`, `sm89-warp-run` |
 | `asm.lisp` | `sm89-assemble` (with optional `:stall`, `:yield`, `:wr-bar`, `:rd-bar`, `:wait-mask`, `:reuse`), `sm89-program`, `sm89-disassemble` |

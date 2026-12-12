@@ -4,5 +4,5 @@ qmma: ................................................ src-fmt-b:1 src-fmt-a:1 d
 PASS
 illegal: exc 1 pc 4000 lane1 exc 1 lane2 exc 0
 @!PT: exc 0 pc 4020
-qmma refused: exc 2 pc 4020
+qmma ok: exc 0 pc 4030
 [exit 0]

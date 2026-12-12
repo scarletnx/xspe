@@ -339,8 +339,8 @@
       (chk "up2ur-ir" (aref *sm89-ur* 8) #x00000300)
       (run1 cpu (sm89-assemble 'up2ur-rr :rd 9 :ra 6 :rb 7 :byte-sel 0))
       (chk "up2ur-rr" (aref *sm89-ur* 9) #x00000003)
-      (run1 cpu (sm89-assemble 'up2ur-ri :rd 8 :ra 6 :rb 7))
-      (chk "up2ur-ri-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'up2ur-ri :rd 8 :ra 6 :rb 7 :byte-sel 2))
+      (chk "up2ur-ri" (aref *sm89-ur* 8) #x00030000)
 
       (run1 cpu (sm89-assemble 'bmov-r :rd 255))
       (chk "bmov-r-rz" (sm89-exc cpu) 0)
@@ -468,19 +468,78 @@
           (chk "warp-hmma-d0" (aref (sm89-r l0) 16) #x41000000) ; 8.0f
           (chk "warp-hmma-d3" (aref (sm89-r l3) 19) #x41000000)))
 
-      ;; Refused instructions raise +exc-refused+
-      (run1 cpu (sm89-assemble 'psetp))
-      (chk "psetp-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'qmma :rd 1 :ra 2 :rb 3 :rc 4))
-      (chk "qmma-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'mufu-rr :rd 1 :rb 2 :mufuop 9))
-      (chk "mufu-tanh-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'out-rr :rd 1 :ra 2))
-      (chk "out-refused" (sm89-exc cpu) +exc-refused+)
-      (run1 cpu (sm89-assemble 'isberd))
-      (chk "isberd-refused" (sm89-exc cpu) +exc-refused+)
+      ;; PSETP, OUT (-rr/-ir/-cr/-ur), ISBEWR/ISBERD, STUB_SET/STUB_END, and QMMA
+      (setf (sm89-pr cpu) #x83)
+      (run1 cpu (sm89-assemble 'psetp :pred-a 0 :pred-b 1 :bop-ab 0 :pred-c 7 :bop 0 :pred-d 3 :pred-dn 4))
+      (chk "psetp-and-d" (bit-at (sm89-pr cpu) 3) 1)
+      (chk "psetp-and-dn" (bit-at (sm89-pr cpu) 4) 0)
+      (run1 cpu (sm89-assemble 'psetp :pred-a 0 :pred-b 2 :bop-ab 2 :pred-c 1 :bop 0 :pred-d 5 :pred-dn 6))
+      (chk "psetp-xor-d" (bit-at (sm89-pr cpu) 5) 1)
+      (chk "psetp-xor-dn" (bit-at (sm89-pr cpu) 6) 0)
+
+      (setf (sm89-gs-emits cpu) 0 (sm89-gs-cuts cpu) 0 (sm89-gs-stream cpu) 0
+            (aref (sm89-r cpu) 2) #x42 (aref (sm89-r cpu) 3) 2
+            (aref *sm89-ur* 14) 3
+            (aref *sm89-cb* (+ (* 2 +cb-words+) 2)) #x11223344)
+      (run1 cpu (sm89-assemble 'out-rr :rd 1 :ra 2 :rb 3 :kind 1))
+      (chk "out-rr-rd" (aref (sm89-r cpu) 1) #x42)
+      (chk "out-rr-emits" (sm89-gs-emits cpu) 1)
+      (chk "out-rr-stream" (sm89-gs-stream cpu) 2)
+      (run1 cpu (sm89-assemble 'out-ir :rd 1 :ra 2 :imm 1 :kind 3 :a-neg 1))
+      (chk "out-ir-neg" (aref (sm89-r cpu) 1) #xFFFFFFBE)
+      (chk "out-ir-emits" (sm89-gs-emits cpu) 2)
+      (chk "out-ir-cuts" (sm89-gs-cuts cpu) 1)
+      (run1 cpu (sm89-assemble 'out-cr :rd 1 :ra 2 :cbuf-bank 2 :cbuf-offset 8 :kind 2))
+      (chk "out-cr-cuts" (sm89-gs-cuts cpu) 2)
+      (chk "out-cr-stream" (sm89-gs-stream cpu) #x11223344)
+      (run1 cpu (sm89-assemble 'out-ur :rd 1 :ra 2 :ub 14 :kind 0))
+      (chk "out-ur-stream" (sm89-gs-stream cpu) 3)
+
+      (setf (aref (sm89-r cpu) 4) #x20 (aref (sm89-r cpu) 5) #xDEADBEEF)
+      (run1 cpu (sm89-assemble 'isbewr :ra 4 :data 5 :imm 4 :mem-type 2 :access 3 :output 1))
+      (run1 cpu (sm89-assemble 'isberd :rd 1 :ra 4 :imm 4 :mem-type 2 :access 3 :output 1))
+      (chk "isberd-b32" (aref (sm89-r cpu) 1) #xDEADBEEF)
+      (run1 cpu (sm89-assemble 'isberd :rd 1 :ra 4 :imm 6 :mem-type 1 :access 3 :output 1))
+      (chk "isberd-u16" (aref (sm89-r cpu) 1) #xDEAD)
+      (setf (aref (sm89-r cpu) 5) #x77)
+      (run1 cpu (sm89-assemble 'isbewr :ra 4 :data 5 :imm 5 :mem-type 0 :access 0 :output 1))
+      (run1 cpu (sm89-assemble 'isberd :rd 1 :ra 4 :imm 4 :mem-type 2 :access 0 :output 1))
+      (chk "isberd-u8-wr" (aref (sm89-r cpu) 1) #xDEAD77EF)
+
       (run1 cpu (sm89-assemble 'stub-set))
-      (chk "stub-set-refused" (sm89-exc cpu) +exc-refused+))
+      (chk "stub-set" (sm89-stub-active cpu) 1)
+      (run1 cpu (sm89-assemble 'stub-end))
+      (chk "stub-end" (sm89-stub-active cpu) 0)
+
+      ;; Ada FP8 QMMA full-warp tests: m16n8k16 E4M3*E4M3->F32 and m16n8k32 (-E5M2)*E4M3->F16
+      (let* ((w (make-sm89-warp))
+             (prog (sm89-program
+                    (list (list 'qmma :rd 20 :ra 0 :rb 4 :rc 255 :size 0 :dst-fmt 1 :src-fmt-a 0 :src-fmt-b 0)
+                          (list 'qmma :rd 24 :ra 8 :rb 12 :rc 255 :size 1 :dst-fmt 0 :src-fmt-a 1 :src-fmt-b 0 :a-neg 1))
+                    :code #x50000)))
+        (dotimes (i (length prog))
+          (with-isa (sm89) (set-mem 128 (+ #x50000 (* 16 i)) (aref prog i))))
+        (dotimes (lane 32)
+          (let ((lc (aref (sm89-warp-lanes w) lane)))
+            ;; E4M3 1.0 = 0x38, E4M3 0.5 = 0x30, E5M2 1.0 = 0x3C
+            (setf (aref (sm89-r lc) 0) #x38383838 (aref (sm89-r lc) 1) #x38383838
+                  (aref (sm89-r lc) 4) #x38383838
+                  (aref (sm89-r lc) 8) #x3C3C3C3C (aref (sm89-r lc) 9) #x3C3C3C3C
+                  (aref (sm89-r lc) 10) #x3C3C3C3C (aref (sm89-r lc) 11) #x3C3C3C3C
+                  (aref (sm89-r lc) 12) #x30303030 (aref (sm89-r lc) 13) #x30303030)))
+        (setf (sm89-warp-mask w) #xFFFFFFFF (sm89-warp-pc w) #x50000)
+        (sm89-warp-step w)
+        (sm89-warp-step w)
+        (let ((l0 (aref (sm89-warp-lanes w) 0))
+              (l3 (aref (sm89-warp-lanes w) 3)))
+          (chk "qmma-k16-e4m3-f32-d0" (aref (sm89-r l0) 20) #x41800000) ; 16.0f
+          (chk "qmma-k16-e4m3-f32-d3" (aref (sm89-r l3) 23) #x41800000)
+          (chk "qmma-k32-neg-f16-d0" (aref (sm89-r l0) 24) #xCC00CC00) ; (-16.0, -16.0)
+          (chk "qmma-k32-neg-f16-d1" (aref (sm89-r l3) 25) #xCC00CC00)))
+
+      ;; Refused sub-case raises +exc-refused+
+      (run1 cpu (sm89-assemble 'mufu-rr :rd 1 :rb 2 :mufuop 9))
+      (chk "mufu-tanh-refused" (sm89-exc cpu) +exc-refused+))
 
     ;; Texture & surface semantics (TEX, TLD, TLD4, TXQ, TMML, TXD, SULD.P, SUST.P, SURED, SUATOM)
     (let ((cpu (make-sm89 :lane 0))

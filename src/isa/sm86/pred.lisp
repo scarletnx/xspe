@@ -60,4 +60,10 @@
 (defsm86 plop3 (:doc "PLOP3: two truth tables of three predicates") (plop3-body 0))
 (defsm86 uplop3 (:doc "UPLOP3: PLOP3 of the uniform predicates") (plop3-body 1))
 
-(defsm86 psetp (:doc "PSETP: refused, how it combines its predicates is in no source") (raise :not-described))
+(defsm86 psetp (:doc "PSETP: combine three predicates by two boolean ops into pred-d and pred-dn")
+  (let* ((a (pred-at 0 pred-a pred-a-not))
+         (b (pred-at 0 pred-b pred-b-not))
+         (c (pred-at 0 pred-c pred-c-not))
+         (ab (pred-combine bop-ab a b)))
+    (set-pred pred-d (pred-combine bop ab c))
+    (set-pred pred-dn (pred-combine bop (- 1 ab) c))))

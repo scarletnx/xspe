@@ -27,6 +27,7 @@
 (defconstant +shared-words+ 25600)      ; 100 KiB
 (defconstant +local-words+ 4096)        ; 16 KiB a lane
 (defconstant +attr-words+ 256)          ; attribute space: addresses 0x000-0x3FC
+(defconstant +isbe-words+ 4096)         ; 16 KiB per ISBE half (input and output staging buffers)
 
 ;;; one lane
 (defstruct (sm89 (:conc-name sm89-))
@@ -47,7 +48,12 @@
   (aout (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (sv (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (256))))
+   :type (simple-array (unsigned-byte 32) (256)))
+  ;; geometry stage output counters and stub bracket state (io.lisp, flow.lisp)
+  (gs-emits 0 :type (unsigned-byte 32))
+  (gs-cuts 0 :type (unsigned-byte 32))
+  (gs-stream 0 :type (unsigned-byte 32))
+  (stub-active 0 :type (unsigned-byte 1)))
 
 ;;; the warp
 (defstruct (sm89-warp (:conc-name sm89-warp-))
@@ -64,6 +70,7 @@
          (type (unsigned-byte 8) *sm89-up*)
          (type (simple-array (unsigned-byte 32) (524288)) *sm89-cb*)
          (type (simple-array (unsigned-byte 32) (25600)) *sm89-shared*)
+         (type (simple-array (unsigned-byte 32) (8192)) *sm89-isbe*)
          (type (unsigned-byte 32) *sm89-warp-active* *sm89-warp-p0*)
          (type (simple-array (unsigned-byte 32) (32))
                *sm89-warp-r0* *sm89-warp-r1* *sm89-warp-r2* *sm89-warp-r3*
@@ -72,6 +79,7 @@
 (defvar *sm89-up* #x80)                 ; UP0-UP6 at bits 0-6, UPT at bit 7 (always 1)
 (defvar *sm89-cb* (make-array (* 32 16384) :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *sm89-shared* (make-array 25600 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm89-isbe* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; Pre-step per-lane snapshots captured by SM89-WARP-STEP for warp collectives
 ;; and matrix ops (SHFL, VOTE, UVOTE, MATCH, REDUX, MOVM, LDSM, HMMA).
 ;; *SM89-WARP-ACTIVE* is 0 outside SM89-WARP-STEP (single-lane execution).

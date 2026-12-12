@@ -1,6 +1,6 @@
 up2ur.b1 UP0-1                       00000300
-up2ur -rr: refused                   00000002
-up2ur -ri: refused                   00000002
+up2ur -rr.b0 UP0-1                   00000003
+up2ur -ri.b2 UP0-1                   00030000
 lepc lo                              9ABCDEF0
 lepc hi                              12345678
 bmov.r RZ ok                         00000000
@@ -9,8 +9,8 @@ bmov.bi B3 ok                        00000000
 bmov.bi B16: refused                 00000002
 bmov.bl B5 ok                        00000000
 bmov.bl B28: refused                 00000002
-stub.set: refused                    00000002
-stub.end: refused                    00000002
+stub.set active                      00000001
+stub.end inactive                    00000000
 dadd 1.5 + 2.25 lo                   00000000
 dadd 1.5 + 2.25 hi                   400E0000
 dadd -ri: refused                    00000002

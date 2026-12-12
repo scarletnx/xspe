@@ -44,6 +44,7 @@
 (defconstant +shared-words+ 25600)      ; 100 KiB
 (defconstant +local-words+ 4096)        ; 16 KiB a lane
 (defconstant +attr-words+ 256)          ; an attribute space: addresses 0x000-0x3FC
+(defconstant +isbe-words+ 4096)         ; 16 KiB per ISBE half (input and output staging buffers)
 
 ;;; one lane
 (defstruct (sm86 (:conc-name sm86-))
@@ -64,7 +65,12 @@
   (aout (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (sv (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (256))))
+   :type (simple-array (unsigned-byte 32) (256)))
+  ;; geometry stage output counters and stub bracket state (io.lisp, flow.lisp)
+  (gs-emits 0 :type (unsigned-byte 32))
+  (gs-cuts 0 :type (unsigned-byte 32))
+  (gs-stream 0 :type (unsigned-byte 32))
+  (stub-active 0 :type (unsigned-byte 1)))
 
 ;;; the warp
 (defstruct (sm86-warp (:conc-name sm86-warp-))
@@ -81,6 +87,7 @@
          (type (unsigned-byte 8) *sm86-up*)
          (type (simple-array (unsigned-byte 32) (524288)) *sm86-cb*)
          (type (simple-array (unsigned-byte 32) (25600)) *sm86-shared*)
+         (type (simple-array (unsigned-byte 32) (8192)) *sm86-isbe*)
          (type (unsigned-byte 32) *sm86-warp-active* *sm86-warp-p0*)
          (type (simple-array (unsigned-byte 32) (32))
                *sm86-warp-r0* *sm86-warp-r1* *sm86-warp-r2* *sm86-warp-r3*
@@ -89,6 +96,7 @@
 (defvar *sm86-up* #x80)                 ; UP0-UP6 at bits 0-6, UPT at bit 7 (always 1)
 (defvar *sm86-cb* (make-array (* 32 16384) :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *sm86-shared* (make-array 25600 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm86-isbe* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; Pre-step per-lane snapshots captured by SM86-WARP-STEP for warp collectives
 ;; and matrix ops (SHFL, VOTE, UVOTE, MATCH, REDUX, MOVM, LDSM, HMMA).
 ;; *SM86-WARP-ACTIVE* is 0 outside SM86-WARP-STEP (single-lane execution).
