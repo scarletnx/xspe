@@ -374,14 +374,15 @@ CPU and its Media Engine's. Not a default model: its own tests (`mips_alx*`), ov
 * **Its own** (`allegrex.lisp`): `clo` `clz` `min` `max` `seb` `seh` `wsbh` `wsbw` `bitrev` `ror` `rorv`
   `ext` `ins`, HI:LO's `madd` `maddu` `msub` `msubu` (`alxenc.lisp` marks the first two its own: the
   R5900's write a register too), `divu` by zero (LO FFFFh for a dividend up to FFFFh [PPSSPP]), `ll`/`sc`,
-  `mfic`/`mtic` (the interrupt enable, `mips-ic`, bit 0), `cache` (no cache: nothing a program reads
-  changes), and the IEEE single-precision FPU: FCR31's rounding and FS, the conversions to a word
-  saturated (a NaN 7FFFFFFFh), the 16 compares, FCR0 00003351h, an enabled exception raising the FPE
-  with its destination unwritten.
+  `mfic`/`mtic` (the interrupt enable, `mips-ic`, bit 0), the debug unit (`mfdr`/`mtdr` on `mips-dr`,
+  `dbreak` saving DEPC and raising `:breakpoint`, `dret` returning from DEPC without a delay slot),
+  `jalx` (Reserved Instruction, no MIPS16), `c3` (Coprocessor Unusable, unit 3), `cache` (no cache:
+  nothing a program reads changes), and the IEEE single-precision FPU: FCR31's rounding and FS, the
+  conversions to a word saturated (a NaN 7FFFFFFFh), the 16 compares, FCR0 00003351h, an enabled
+  exception raising the FPE with its destination unwritten.
 * **Refused** (`mips-why`, `+exc-unsupported+`): coprocessor 0 (`mfc0` ... `eret`, the TLB
-  instructions: the kernel's, which the PSP machine describes), the debug unit (`dbreak`, `dret`,
-  `mfdr`, `mtdr`), `jalx`, `c1`/`c3`, binutils' generic coprocessor 2 encodings the VFPU's leave
-  (`mfc2` `mtc2` `cfc2` `ctc2` `c2`), and the VFPU instructions below not described yet.
+  instructions: the kernel's, which the PSP machine describes), `c1`, binutils' generic coprocessor 2
+  encodings the VFPU's leave (`mfc2` `mtc2` `cfc2` `ctc2` `c2`).
 * **The VFPU** (`vfpu.lisp`): 128 singles (`mips-vfr`, numbered as an encoding numbers a single) seen
   as vectors and matrices, 16 control registers (`mips-vfc`: the prefixes, CC ...); the S, T and D
   prefixes (swizzle, constants, abs, negation; saturation, mask), the "last lane" rule of VDIV; the

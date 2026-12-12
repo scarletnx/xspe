@@ -143,14 +143,30 @@
 ;; program reads (the PSP machine's DMA and the GE read memory as the CPU wrote it)
 (defmips cache (:only :allegrex) (:asm "cache" op (simm imm) rs) (:doc "Cache Operation") nil)
 
-(defmips dbreak (:only :allegrex) (:asm "dbreak") (:doc "Debug Breakpoint") (alx-refuse +alx-why-debug+))
-(defmips dret (:only :allegrex) (:asm "dret") (:doc "Debug Return") (alx-refuse +alx-why-debug+))
-(defmips mfdr (:only :allegrex) (:asm "mfdr" rt rd) (:doc "Move from Debug Register") (alx-refuse +alx-why-debug+))
-(defmips mtdr (:only :allegrex) (:asm "mtdr" rt rd) (:doc "Move to Debug Register") (alx-refuse +alx-why-debug+))
-(defmips jalx (:only :allegrex) (:asm "jalx" (j-abs target)) (:doc "(no MIPS16 on the Allegrex)")
-  (alx-refuse +alx-why-reserved+))
-(defmips c3 (:only :allegrex) (:asm "c3" cofun) (:doc "(no coprocessor 3 on the Allegrex)")
-  (alx-refuse +alx-why-reserved+))
+;; the Allegrex's debug unit (DR0=DRCNTL, DR1=DEPC, DR2-3=DDATA0-1, DR4=IBC, DR5=DBC, DR8-9=IBA/IBAM,
+;; DR12-15=DBA/DBAM/DBD/DBDM): MFDR/MTDR move between GPR rt and debug register rd; DBREAK saves the
+;; faulting PC (pc - 4 in a delay slot) to DEPC, marks debug mode in DRCNTL bit 0, and raises
+;; :breakpoint; DRET returns from DEPC without a delay slot, clearing DRCNTL bit 0 and llbit.
+(defmips dbreak (:only :allegrex) (:asm "dbreak") (:doc "Debug Breakpoint")
+  (setf (aref (mips-dr cpu) 1) (if (/= (mips-bd cpu) 0) (wrap 32 (- (mips-pc cpu) 4)) (mips-pc cpu))
+        (aref (mips-dr cpu) 0) (logior (aref (mips-dr cpu) 0) 1))
+  (raise :breakpoint))
+(defmips dret (:only :allegrex) (:asm "dret") (:doc "Debug Return")
+  (let ((target (logandc2 (aref (mips-dr cpu) 1) 3)))
+    (setf (aref (mips-dr cpu) 0) (logandc2 (aref (mips-dr cpu) 0) 1)
+          (mips-npc cpu) target
+          (mips-nnpc cpu) (wrap 32 (+ target 4))
+          (mips-llbit cpu) 0)))
+(defmips mfdr (:only :allegrex) (:asm "mfdr" rt rd) (:doc "Move from Debug Register")
+  (set-reg gpr rt (aref (mips-dr cpu) rd)))
+(defmips mtdr (:only :allegrex) (:asm "mtdr" rt rd) (:doc "Move to Debug Register")
+  (setf (aref (mips-dr cpu) rd) (wrap 32 (reg gpr rt))))
+;; JALX (no MIPS16 on the Allegrex: Reserved Instruction, matching R3000A/R5900/VR4300)
+(defmips jalx (:only :allegrex) (:asm "jalx" (j-abs target)) (:doc "Jump and Link Exchange (reserved on Allegrex)")
+  (raise :illegal))
+;; C3 (no coprocessor 3 on the Allegrex: Coprocessor Unusable, Cause.CE = 3)
+(defmips c3 (:only :allegrex) (:asm "c3" cofun) (:doc "Coprocessor 3 operation (absent on Allegrex)")
+  (raise :cop-unusable :unit 3))
 ;; C1: a coprocessor 1 word that is none of the FPU's instructions below (binutils' generic encoding)
 (defmips c1 (:only :allegrex) (:asm "c1" cofun) (:doc "(no such FPU operation on the Allegrex)")
   (alx-refuse +alx-why-reserved+))

@@ -195,7 +195,11 @@
   (vfr (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (128)))
   (vfc (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16))))
+   :type (simple-array (unsigned-byte 32) (16)))
+  ;; the Allegrex's debug registers (DR0=DRCNTL, DR1=DEPC, DR2-3=DDATA0-1, DR4=IBC, DR5=DBC,
+  ;; DR8-9=IBA/IBAM, DR12-15=DBA/DBAM/DBD/DBDM; MFDR, MTDR, DBREAK, DRET)
+  (dr (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32))))
 
 ;;; pending exceptions (mips-exc): the ExcCode of Cause [MIPSIV] 5.2, plus 1
 ;;; for "illegal" (reserved instruction: no instruction of the model has

@@ -57,6 +57,6 @@
     ;; the Allegrex's (the PSP's: allegrex.lisp, vfpu.lisp): its step and run, its interrupt enable, the VFPU's
     ;; registers
     #:allegrex-step #:allegrex-run #:allegrex-execute #:mips-ic #:mips-fcch #:mips-slotk #:mips-slota #:mips-vfr
-    #:mips-vfc
+    #:mips-vfc #:mips-dr
     ;; the host role (enc.lisp)
     #:mips-emit32 #:mips-encoder-name))

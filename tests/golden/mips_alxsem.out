@@ -81,9 +81,16 @@ ctc1 FCR0: no change                             3351
 cfc1 FCR26: 0                                    0
 cfc1 FCR30: refused                              66
 jr 08800103h: the low two bits dropped           8800100
+mtdr/mfdr DR8 (IBA)                              8804020
+dbreak: raises breakpoint                        3
+dbreak: saves PC in DEPC (DR1)                   8800000
+dbreak: sets DRCNTL bit 0                        1
+dret: returns to DEPC aligned                    8800200
+dret: clears DRCNTL bit 0                        0
+jalx: illegal (no MIPS16)                        1
+c3: coprocessor 3 unusable                       8
 mfc0: the kernel's, refused                      65
 mfc0: pending as unsupported                     12
-dbreak: refused                                  64
 syscall: the exception                           2
 PASS (0 wrong)
 [exit 0]
