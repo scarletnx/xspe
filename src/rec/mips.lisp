@@ -67,19 +67,42 @@
 
   (defun rec-mips-isa () (isa.mips::mips-model-isa (rec-mips-model)))
 
-  (defun rec-mips-has (feature) (model-has-all (rec-mips-model) (list feature)))
-
   (defun rec-mips-isel-host ()
     "the isel key of the host's pair (src/isel/guest-mips.lisp, DEFINE-MIPS-REC-HOST)"
     (if (rec-i386-p) :i386 :x86)))
 
-(defmacro rec-mips-if (feature then &optional else)
-  "THEN where the model has FEATURE (:load-delay the R3000A, :pc64 the VR4300), else ELSE"
-  (if (rec-mips-has feature) then else))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun mips-control-test (isa test)
+    (let ((core::*isa-context* isa)) (core::static-value test nil)))
 
-(defmacro rec-mips-model-if (model then &optional else)
-  "THEN where the model is MODEL (a keyword: what no feature names, the Allegrex's delay slots), else ELSE"
-  (if (eq (rec-mips-model) model) then else))
+  (defun mips-load-delay (isa)
+    (let ((ld (getf (find-control isa) :load-delay)))
+      (and ld (mips-control-test isa (getf ld :when t)) ld)))
+
+  (defun mips-control-off (place &optional carried)
+    "The offset of a control place. Check that a boundary flag is in :carried."
+    (when (and carried (not (member place (getf (find-control 'isa.mips::mips) :carried) :test #'equal)))
+      (error "MIPS: missing carried place ~S" place))
+    `(slot-offset isa.mips::mips ,(state-slot 'isa.mips::mips (car place)))))
+
+(defmacro rec-with-load-delay (&body forms)
+  (when (mips-load-delay (rec-mips-isa)) `(progn ,@forms)))
+
+;; A link follows a completed slot. Only the load can still be in
+;; flight. Its carried register must be zero and even a load to r0
+;; must have left the step's copy equal to the pending value.
+(defmacro rec-load-boundary (cpu &key emit)
+  (let* ((ld (mips-load-delay (rec-mips-isa)))
+         (reg (getf ld :reg)) (copy (getf ld :copy)) (value (getf ld :value)))
+    (cond ((null ld) (error "REC-LOAD-BOUNDARY requires a declared load delay"))
+          (emit
+           `(progn
+              (rec-x86-ctx (rec-form mov.r64.r/m64) 0 ,(mips-control-off copy))
+              (rec-x86-ctx (rec-form xor.r64.r/m64) 0 ,(mips-control-off value))
+              (rec-x86-ctx (rec-form movzx.r32.r/m8) 8 ,(mips-control-off reg t))
+              (rec-x86 (rec-form or.r64.r/m64) 0 8 0 0)))
+          ;; REC-BOUNDARY-CLEAR-P already checks every carried register.
+          (t `(= (,(car copy) ,cpu) (,(car value) ,cpu))))))
 
 (defmacro rec-mips-decode (insn)
   "the index of INSN, a word, among the model's instructions (its decoder)"
@@ -110,10 +133,9 @@
         (walk (mips-writes insn)))
       out))
 
-  (defparameter *mips-outside-names*
-    '("MIPS-NPC" "MIPS-NNPC" "MIPS-JMP" "MIPS-PC" "VR4300-COP0-WRITE" "VR4300-COP0-READ"
-      "VR4300-PC-TARGET" "NULLIFY" "VR4300-TLB-WRITE" "VR4300-TLB-PROBE" "VR4300-CACHE-OP")
-    "the places and functions whose mention puts an instruction outside the blocks (header)")
+  (defun mips-control-names (isa keys)
+    (let ((c (find-control isa)))
+      (loop for key in keys collect (symbol-name (car (getf c key))))))
 
   (defun mips-outside-p (insn)
     "does instruction INSN write the flow of control, or (the VR4300) move to
@@ -121,7 +143,11 @@
      record (BadVAddr, Cause) and a store (what symexec cannot tell: memory)
      are not: the interpreter runs them in a block, which it leaves on an
      exception (REC-STEP)"
-    (intersection (mips-writes-names insn) *mips-outside-names* :test #'string=))
+    (let* ((isa (insn-isa insn)) (model (find-model (isa-model isa))))
+      (intersection (mips-writes-names insn)
+                    (append (mips-control-names isa '(:npc :nnpc :taken :pc))
+                            (mapcar #'symbol-name (getf model :serial-effects)) '("NULLIFY"))
+                    :test #'string=)))
 
   (defun mips-static-code (e insn)
     "E, an expression of INSN's fields and of the pc its semantics read
@@ -145,8 +171,9 @@
      model with :translate), or the one its access of the machine's bus
      names (the R3000A's; an unaligned access's word); nil for an
      instruction with no access"
-    (let ((tr (cdr (find-if (lambda (w) (and (consp (car w)) (eq (car (car w)) :effect)
-                                              (string= (symbol-name (second (car w))) "VR4300-TRANSLATE")))
+    (let* ((translate (getf (find-model (isa-model (insn-isa insn))) :address-translation))
+           (tr (cdr (find-if (lambda (w) (and (consp (car w)) (eq (car (car w)) :effect)
+                                              (eq (second (car w)) translate)))
                             (mips-writes insn))))
           (bus nil))
       (labels ((find-bus (e)
@@ -160,7 +187,7 @@
         (mapc (lambda (w) (find-bus (cdr w))) (mips-writes insn)))
       ;; a model that translates its addresses (:translate) names them in its translation only
       (let ((x (cond ((and (consp tr) (not (eq tr :unknown))) (third tr))
-                     ((not (rec-mips-has :translate)) bus))))
+                     ((not translate) bus))))
         (when x
           (loop for (f pos w) in (insn-fields insn)
                 do (setq x (subst `(aref (isa.mips::mips-gpr cpu) (ldb (byte ,w ,pos) insn)) (list :reg f) x
@@ -181,13 +208,13 @@
      code of INSN, or nil when it puts none: its body's SET-REG-LOAD (and a
      load in flight written out, (setf (mips-ldr cpu) n ...)), read as the
      step reads what an instruction writes (exec.lisp, MIPS-EXPAND-OWN)"
-    (let ((out nil))
+    (let ((out nil) (reg (getf (mips-load-delay (insn-isa i)) :reg)))
       (labels ((walk (x)
                  (when (and (consp x) (not (eq (car x) 'quote)) (null (cdr (last x))))
                    (cond ((and (eq (car x) 'isa.mips::set-reg-load) (symbolp (second x))
                                (string= (symbol-name (second x)) "GPR"))
                           (pushnew (third x) out :test #'equal))
-                         ((and (eq (car x) 'setf) (equal (second x) '(isa.mips:mips-ldr cpu)))
+                         ((and (eq (car x) 'setf) (equal (second x) reg))
                           (pushnew (third x) out :test #'equal)))
                    (mapc #'walk x))))
         (walk (isa.mips::mips-expand-own (insn-body i) (insn-isa i))))
@@ -290,7 +317,7 @@
      it writes, its own load's included, 0 none); in another model both are
      0"
     (let ((rts nil) (ws nil))
-      (when (rec-mips-has :load-delay)
+      (when (mips-load-delay (rec-mips-isa))
         (dolist (i (isa-insn-list (rec-mips-isa)))
           (let ((rt (mips-inflight-rt i)) (w (mips-gpr-written i)))
             (when rt (push `(,(insn-index i) (+ 32 ,rt)) rts))
@@ -391,9 +418,9 @@
           (labels ((reads-reg-p (x) (cond ((atom x) nil) ((eq (car x) :reg) t) (t (some #'reads-reg-p x)))))
             (dolist (x (isel::mips-writes insn))
               (let ((k (car x)) (v (cdr x)))
-                (cond ((member (isel::mips-place-name k) '("MIPS-JMP" "MIPS-NNPC") :test #'equal))
+                (cond ((member (isel::mips-place-name k) (mips-control-names (insn-isa insn) '(:taken :nnpc)) :test #'equal))
                       ((and (consp k) (eq (car k) :effect)
-                            (member (symbol-name (second k)) '("MIPS-NPC" "MIPS-PC") :test #'string=)))
+                            (member (symbol-name (second k)) (mips-control-names (insn-isa insn) '(:npc :pc)) :test #'string=)))
                       ((and (consp k) (eq (car k) :reg) (not (reads-reg-p v))) (push (cons (second k) v) links))
                       (t (setq ok nil))))))
           (and ok (list :reg (second (third e)) :links links))))))
@@ -410,7 +437,7 @@
      P-BRANCH-LINK-REG and P-BRANCH-LINK (a link's register, 255 for none,
      and its value)"
     (let* ((variants (isel:mips-rec-branch-variants key isa)) (decode (mips-decoder isa))
-           (pc64 (model-has-all (intern (symbol-name isa) :keyword) '(:pc64)))
+           (pc64 (model-has-all (isa-model isa) '(:pc64)))
            (defs nil) (kinds nil) (conds nil) (targets nil) (lregs nil) (lvals nil) (bregs nil))
       (dolist (i (isa-insn-list isa))
         (let ((info (mips-branch-info i)) (k (insn-index i))
@@ -785,19 +812,34 @@
       (+ (slot-offset isa.mips::mips isa.mips::gpr) (* 8 g))
       (+ (slot-offset isa.mips::mips isa.mips::gpr) (* 8 (- g 32)) 4)))
 (defun rec-fpr-off (f) (declare (type u8 f)) (+ (slot-offset isa.mips::mips isa.mips::gpr) (* 8 f)))
-(defun rec-pc-off () (slot-offset isa.mips::mips isa.mips::pc))
-(defun rec-npc-off () (slot-offset isa.mips::mips isa.mips::npc))
-(defun rec-nnpc-off () (slot-offset isa.mips::mips isa.mips::nnpc))
-(defun rec-ldv-off () (slot-offset isa.mips::mips isa.mips::ldv))
-(defun rec-ldr-off () (slot-offset isa.mips::mips isa.mips::ldr))
-(defun rec-lfv-off () (slot-offset isa.mips::mips isa.mips::lfv))
+(defmacro define-mips-control-offsets ()
+  (let* ((c (find-control 'isa.mips::mips)) (ld (getf c :load-delay)))
+    `(progn
+       (defun rec-pc-off () ,(mips-control-off (getf c :pc)))
+       (defun rec-npc-off () ,(mips-control-off (getf c :npc)))
+       (defun rec-nnpc-off () ,(mips-control-off (getf c :nnpc)))
+       (defun rec-ldv-off () ,(mips-control-off (getf ld :value)))
+       (defun rec-ldr-off () ,(mips-control-off (getf ld :reg) t))
+       (defun rec-lfv-off () ,(mips-control-off (getf ld :copy))))))
+
+(define-mips-control-offsets)
+
 ;; the state slots a plan writes: nnpc, where a block keeps its branch's
 ;; condition; ldv, a load's value in flight (the R3000A's)
-(defmacro rec-state-off (slot)
-  (cond ((string= (symbol-name slot) "NNPC") '(rec-nnpc-off))
-        ((string= (symbol-name slot) "LDV") '(rec-ldv-off))
-        (t (error "a MIPS plan writes no state slot ~S but nnpc and ldv" slot))))
-(defmacro rec-state-width (slot) (if (string= (symbol-name slot) "LDV") 64 32))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun mips-plan-place (slot)
+    (let* ((c (find-control 'isa.mips::mips))
+           (value (getf (getf c :load-delay) :value)))
+      (dolist (place (list (getf c :nnpc) value))
+        (when (core::same-name-p slot (state-slot 'isa.mips::mips (car place)))
+          (return-from mips-plan-place place)))
+      (error "No MIPS control plan writes ~S" slot))))
+
+(defmacro rec-state-off (slot) (mips-control-off (mips-plan-place slot)))
+(defmacro rec-state-width (slot)
+  (let ((c (find-control 'isa.mips::mips)))
+    (if (equal (mips-plan-place slot) (getf c :nnpc)) (getf c :addr-width) 64)))
+
 ;; a register of a file of the state, isel's (:rf FILE n) (the R5900's gprhi, a GPR's high 64 bits, which a
 ;; multimedia instruction's plans read and write): its offset, N an expression of the fields, and its bits, from
 ;; DEFREGS (as guest.lisp's REC-GUEST-SLOTS gives them)
@@ -833,18 +875,19 @@
    nothing is in flight. A load (REC-EMIT-LOAD) lands the value before its
    own, and only when it is to another GPR: one to the same replaces it,
    ldr as it was"
-  (declare (type u8 prev) (type u32 insn))
-  (when (/= prev 0)
-    (let ((r (wrap 8 (- prev 32))) (load (/= (rec-inflight insn) 0)))
-      (declare (type u8 r))
-      (rec-begin-insn)
-      (let ((t0 (rec-temp)))
-        (rec-x86-ctx (rec-form mov.r64.r/m64) t0 (rec-ldv-off))
-        (rec-x86-ctx (rec-form mov.r/m64.r64) t0 (rec-lfv-off))
-        (unless (or (= r 0) (= (rec-writes-gpr insn) r))
-          (rec-gpr-out r t0)))
-      (unless (and load (= (rec-writes-gpr insn) r))
-        (rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (rec-ldr-off) 0))))
+  (declare (type u8 prev) (type u32 insn) (ignorable prev insn))
+  (rec-with-load-delay
+    (when (/= prev 0)
+      (let ((r (wrap 8 (- prev 32))) (load (/= (rec-inflight insn) 0)))
+        (declare (type u8 r))
+        (rec-begin-insn)
+        (let ((t0 (rec-temp)))
+          (rec-x86-ctx (rec-form mov.r64.r/m64) t0 (rec-ldv-off))
+          (rec-x86-ctx (rec-form mov.r/m64.r64) t0 (rec-lfv-off))
+          (unless (or (= r 0) (= (rec-writes-gpr insn) r))
+            (rec-gpr-out r t0)))
+        (unless (and load (= (rec-writes-gpr insn) r))
+          (rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (rec-ldr-off) 0)))))
   nil)
 
 ;;; The branch at a block's end. A branch or jump whose target is static in
@@ -903,12 +946,17 @@
 (defmacro define-mips-block-glue (prefix &key (isa '(rec-mips-isa)) (map :mips) step-address mask cpu
                                          access-p count-access emit-access)
   (let* ((isa (eval isa))
-         (pc64 (model-has-all (intern (symbol-name isa) :keyword) '(:pc64)))
-         (delay (model-has-all (intern (symbol-name isa) :keyword) '(:load-delay)))
-         ;; what no feature names: the Allegrex's delay slots (the header's)
-         (alx (string= (symbol-name isa) "ALLEGREX"))
-         ;; a CPU whose step leaves bd jmp, whether its branch was taken (exec.lisp): the Allegrex and the R5900
-         (bdjmp (or alx (string= (symbol-name isa) "R5900"))))
+         (pc64 (model-has-all (isa-model isa) '(:pc64)))
+         (control (find-control isa))
+         (slot (getf control :delay-state))
+         (bytes (getf control :insn-bytes))
+         (past (* bytes (1+ (getf control :delay))))
+         (delay (mips-load-delay isa))
+         (target-slot (mips-control-test isa (getf slot :when)))
+         (taken-only (mips-control-test isa (getf slot :taken-only)))
+         (flag (mips-control-off (getf slot :flag) t)))
+    (unless (= (getf control :delay) 1)
+      (error "MIPS block glue needs one delay slot for ~S" isa))
     (flet ((n (&rest parts) (apply #'mips-rec-name prefix parts))
            (cut (form) (if mask `(logand ,form ,mask) `(wrap 32 ,form))))
       (let ((branches (intern (format nil "*~A-BRANCHES*" (symbol-name prefix)) :rec))
@@ -917,7 +965,7 @@
             (link-reg (n "BRANCH-LINK-REG")) (link (n "BRANCH-LINK")) (native (n "NATIVE"))
             (next (n "BRANCH-NEXT")) (link-out (n "BRANCH-LINK-OUT")) (emit-branch (n "EMIT-BRANCH"))
             (slot-state (n "SLOT-STATE"))
-            (land (lambda (prev) (and cpu `((rec-land ,prev insn))))))
+            (land (lambda (prev) (and delay `((rec-land ,prev insn))))))
         `(progn
            (declaim (type u64 ,branches ,slots))
            (defparameter ,branches 0 "branches translated at a block's end")
@@ -940,7 +988,7 @@
                   "is INSN at AT a branch a block holds with its slot")
              (declare (type u64 at) (type u32 insn) (ignorable at))
              (and (/= (,kind insn) 0)
-                  ,@(when alx
+                  ,@(when target-slot
                       ;; the Allegrex's taken branch leaves slota its target, a static one here (BLOCK-END-PC)
                       `((= (logand (,kind insn) 8) 0)))
                   ;; its condition's plan holds under the fields (a guard of every variant fails: no plan)
@@ -976,7 +1024,7 @@
               in nnpc selects the target or the address past the slot, branch-free;
               a register jump's target is in nnpc itself"
              (declare (type u8 r))
-             (let ((past ,(cut '(+ *rec-br-pc* 8))))
+             (let ((past ,(cut `(+ *rec-br-pc* ,past))))
                (rec-x86-ctx (rec-form mov.r32.r/m32) r (rec-nnpc-off))
                (when (= *rec-br-reg* 0)
                  (rec-x86 (rec-form neg.r/m32) 0 r 0 0)
@@ -1026,7 +1074,7 @@
                  (rec-flush-dirty)
                  (rec-x86-ctx-imm (rec-form cmp.r/m32.imm8) (rec-nnpc-off) 0)
                  (rec-x86 (rec-form jne.rel8) 0 0 0 0)
-                 (let ((patch (- *rec-pos* 1)) (past ,(cut '(+ at 8))))
+                 (let ((patch (- *rec-pos* 1)) (past ,(cut `(+ at ,past))))
                    (rec-store-pc (rec-pc-off) past)
                    (rec-npc-sync past)
                    (when (= *rec-chain* 1)
@@ -1045,20 +1093,20 @@
              (if (= *rec-br-reg* 1)
                  (rec-x86 (rec-form mov.r32.imm32) 0 1 0 1)
                  (rec-x86-ctx (rec-form mov.r32.r/m32) 1 (rec-nnpc-off)))
-             (rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::jmp))
+             (rec-x86-ctx (rec-form mov.r/m8.r8) 1 ,(mips-control-off (getf control :taken)))
              ,@(when delay
-                 '((rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::bt))))
-             ,@(when bdjmp
-                 '((rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::bd))))
-             ,@(when alx
-                 '(;; the step leaves slotk the kind (1 a jump, 2 a conditional branch); the
+                 `((rec-x86-ctx (rec-form mov.r/m8.r8) 1 ,(mips-control-off (getf slot :taken) t))))
+             ,@(when taken-only
+                 `((rec-x86-ctx (rec-form mov.r/m8.r8) 1 ,flag)))
+             ,@(when target-slot
+                 `(;; the step leaves slotk the kind (1 a jump, 2 a conditional branch); the
                    ;; slot's step reads the kind only when the slot holds a branch, which a
                    ;; block never does, and clears it, so the condition stands for it
-                   (rec-x86-ctx (rec-form mov.r/m8.r8) 1 (slot-offset isa.mips::mips isa.mips::slotk))))
+                   (rec-x86-ctx (rec-form mov.r/m8.r8) 1 ,(mips-control-off (getf slot :kind) t))))
              (,next 0)
              (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-npc-off))
-             ,@(unless bdjmp
-                 '((rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (slot-offset isa.mips::mips isa.mips::bd) 1)))
+             ,@(unless taken-only
+                 `((rec-x86-ctx-imm (rec-form mov.r/m8.imm8) ,flag 1)))
              (setq *rec-no-sync* 1)
              nil)
 
@@ -1114,7 +1162,7 @@
                        ((,native insn t) ,@(funcall land 'prev) t)
                        (t (rec-emit-fallback at i insn (,step-address insn)) nil)))
                ;; the value this instruction put in flight, natively or not: the next lands it
-               ,(if cpu '(setq *rec-ld* (rec-inflight insn)) '(setq *rec-ld* 0))
+               ,(if delay '(setq *rec-ld* (rec-inflight insn)) '(setq *rec-ld* 0))
                ,@(when cpu '((rec-stack-after insn native t)))
                native))
 
@@ -1125,19 +1173,19 @@
              (declare (type u64 at) (ignore at))
              (when (= *rec-br-slot* 1)
                (rec-flush-dirty)
-               ,@(when cpu '((unless (= *rec-call-plan* 0) (rec-emit-call-plan *rec-call-plan* *rec-call-n*
-                                                                               (wrap 32 (+ *rec-br-pc* 8))))))
-               ,@(when alx
+               ,@(when cpu `((unless (= *rec-call-plan* 0) (rec-emit-call-plan *rec-call-plan* *rec-call-n*
+                                                                               (wrap 32 (+ *rec-br-pc* ,past))))))
+               ,@(when target-slot
                    ;; a taken branch: the slot's step left slota its target
-                   '((rec-x86-ctx-imm (rec-form cmp.r/m32.imm8) (rec-nnpc-off) 0)
+                   `((rec-x86-ctx-imm (rec-form cmp.r/m32.imm8) (rec-nnpc-off) 0)
                      (rec-x86 (rec-form je.rel8) 0 0 0 0)
                      (let ((patch (- *rec-pos* 1)))
-                       (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) (slot-offset isa.mips::mips isa.mips::slota)
+                       (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) ,(mips-control-off (getf slot :target))
                                         *rec-br-target*)
                        (setf (aref *rec-code* patch) (- *rec-pos* (+ patch 1))))))
                (,next 0)
                (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-pc-off))
-               (rec-x86 (rec-form add.r/m32.imm8) 0 0 0 4)
+               (rec-x86 (rec-form add.r/m32.imm8) 0 0 0 ,bytes)
                ,@(when mask `((rec-x86 (rec-form and.r/m32.imm32) 0 0 0 ,mask)))
                (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-npc-off))
                (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-nnpc-off))
@@ -1285,7 +1333,7 @@
        (setq *rec-reserved* 0))
      (let ((rt (rec-inflight insn)))
        (declare (type u8 rt) (ignorable rt))
-       (rec-mips-if :load-delay (rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (rec-ldr-off) (wrap 8 (- rt 32))))))
+       (rec-with-load-delay (rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (rec-ldr-off) (wrap 8 (- rt 32))))))
    nil)
   t)
 
@@ -1428,10 +1476,13 @@
 
 ;;; A machine's load from its RAM, from its memory map (DEFINE-REC-RAM-READ): REC-MEM-READ, the N-bit load at the
 ;;; address in the kept register (REC-LOAD-ADDR's), out to the interpreter's way (REC-OUT) unless every step
-;;; holds, read into the kept register in the host's byte order (the guest's: the PS1's, the PS2's, the PSP's
-;;; RAM is little-endian). The steps, in order, are the map's facts:
+;;; holds, read into the kept register in guest order. The steps, in order, are the map's facts:
 ;;;   (:below V)      the address is below V (unsigned)
 ;;;   (:clear M)      the address has no bit of M set (a segment, a mirror outside RAM)
+;;;   :sext32         the address is a sign-extended word (on IA-32 the plan supplies the guard)
+;;;   (:range M B S)  the offset (address AND M) - B is below S
+;;;   (:wrap-window B S) the plans give an offset in S bytes at B; a crossing access goes to the step
+;;;   :bswap          last: reverse the bytes of a load or a window store
 ;;;   :align          the address is a multiple of the access's size
 ;;;   (:mask M)       the offset in guest memory is the address AND M (RAM's mirrors folded)
 ;;;   (:in LO HI)     that offset is in [LO, HI)
@@ -1492,11 +1543,32 @@
                                 (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(third st))
                                 (rec-x86 (rec-form jb.rel32) 0 0 0 0)
                                 (setq windows *rec-pos*)))
+                             ((eq st :sext32)
+                              '((rec-host-case
+                                  :x86-64 ((rec-x86 (rec-form movsxd.r64.r/m32) k1 k0 0 0)
+                                           (rec-x86 (rec-form cmp.r/m64.r64) k0 k1 0 0)
+                                           (rec-out (rec-form jne.rel32)))
+                                  :i386 ((rec-x86 (rec-form test.r/m32.r32) k1 k1 0 0)
+                                         (rec-out (rec-form je.rel32))))))
+                             ((and (consp st) (eq (car st) :range))
+                              `((rec-mov k1 k0)
+                                (rec-x86 (rec-form and.r/m32.imm32) 0 k1 0 ,(second st))
+                                (rec-x86 (rec-form sub.r/m32.imm32) 0 k1 0 ,(third st))
+                                (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 ,(fourth st))
+                                (rec-out (rec-form jae.rel32))))
+                             ((and (consp st) (eq (car st) :wrap-window))
+                              (unless (eq who 'define-rec-window)
+                                (error "~S: a wrapping window needs an offset plan" who))
+                              `((when (> n 8)
+                                  (rec-x86 (rec-form cmp.r/m32.imm32) 0 k0 0 (- ,(third st) (ash n -3)))
+                                  (rec-out (rec-form ja.rel32)))))
+                             ((and (eq st :bswap) (not store-p) (eq st (car (last steps)))) nil)
                              ((eq st :align)
                               '((when (> n 8)
                                   (rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 (- (ash n -3) 1))
                                   (rec-out (rec-form jne.rel32)))))
-                             ((and (consp st) (eq (car st) :code))
+                             ((atom st) (error "~S: invalid step ~S" who st))
+                             ((eq (car st) :code)
                               (unless store-p (error "~(~A~): (:code M) is a store's step" who))
                               (code-step-forms who st steps))
                              ((eq (car st) :below)
@@ -1527,25 +1599,95 @@
                    (rec-x86 (rec-form mov.r32.r/m32) k1 k0 0 0)
                    (rec-patch-rel32 past))))))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ram-transfer (steps store &optional base)
+    "The transfer after the address steps. An indexed window has a BASE and K0 as its offset.
+     A RAM read has K1 as its offset. Loads put the zero-extended result in K0."
+    (let ((swap (member :bswap steps)))
+      (flet ((access (form)
+               (if base
+                   `(rec-emit-m (rec-form ,form) ,(if store 'k1 'k0) (rec-reg :membase) k0 1 ,base 0 0)
+                   `(rec-x86-mem (rec-form ,form) k0 k1 0 0))))
+        (if store
+            `(case n
+               (8 ,(access 'mov.r/m8.r8))
+               (16 ,@(when swap '((rec-x86 (rec-form rol.r/m16.imm8) 0 k1 0 8)))
+                   ,(access 'mov.r/m16.r16))
+               (32 ,@(when swap '((rec-x86 (rec-form bswap.r32) 0 k1 0 0)))
+                   ,(access 'mov.r/m32.r32)))
+            `(case n
+               (8 ,(access 'movzx.r32.r/m8))
+               (16 ,(access 'movzx.r32.r/m16)
+                   ,@(when swap '((rec-x86 (rec-form bswap.r32) 0 k0 0 0)
+                                  (rec-x86 (rec-form shr.r/m32.imm8) 0 k0 0 16))))
+               (32 ,(access 'mov.r32.r/m32)
+                   ,@(when swap '((rec-x86 (rec-form bswap.r32) 0 k0 0 0))))
+               ,@(cond (base nil)
+                       (swap
+                        ;; IA-32: low word at +4 first, then the high word over the offset.
+                        '((64 (rec-host-case
+                                :x86-64 ((rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
+                                         (rec-x86 (rec-form bswap.r64) 0 k0 0 0))
+                                :i386 ((rec-emit-m (rec-form mov.r32.r/m32) k0 k1 (rec-no-index) 1
+                                                   (sext 32 (wrap 32 (+ (sext 32 (host-mem-base)) 4))) 0 0)
+                                       (rec-x86 (rec-form bswap.r32) 0 k0 0 0)
+                                       (rec-x86-mem (rec-form mov.r32.r/m32) k1 k1 0 0)
+                                       (rec-x86 (rec-form bswap.r32) 0 k1 0 0))))))
+                       (t '((64 (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0))
+                            (128 (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
+                                 (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
+                                 (rec-x86-mem (rec-form mov.r64.r/m64) k1 k1 0 0)
+                                 (rec-x86-ctx (rec-form mov.r/m64.r64) k1 high)))))))))))
+
 (defmacro define-rec-ram-read (&rest steps)
   `(defun rec-mem-read (n high)
-     "the N-bit load at the address in the kept register: RAM's, by the memory map's steps (mips.lisp), else
-      the interpreter's way; N 128: the low 64 bits to the kept register, the high 64 to the state at HIGH"
+     "The N-bit load at the address in the kept register, else the interpreter's way."
      (declare (type u32 n high) (ignorable high))
-     (let ((k0 (aref *rec-kept* 0)) (k1 (rec-temp)) (windows 0) (past 0))
+     (let ((k0 (aref *rec-kept* 0))
+           (k1 ,(if (and (member :sext32 steps) (rec-i386-p)) '(aref *rec-kept* 1) '(rec-temp)))
+           (windows 0) (past 0))
        (declare (type u8 k0 k1) (type u32 windows past) (ignorable windows past))
        ,@(ram-step-forms 'define-rec-ram-read steps)
-       (case n
-         (8 (rec-x86-mem (rec-form movzx.r32.r/m8) k0 k1 0 0))
-         (16 (rec-x86-mem (rec-form movzx.r32.r/m16) k0 k1 0 0))
-         (32 (rec-x86-mem (rec-form mov.r32.r/m32) k0 k1 0 0))
-         (64 (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0))
-         ;; the low 64 bits, then the high 64 at the next 8 bytes to the state
-         (t (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
-            (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
-            (rec-x86-mem (rec-form mov.r64.r/m64) k1 k1 0 0)
-            (rec-x86-ctx (rec-form mov.r/m64.r64) k1 high))))
+       ,(ram-transfer steps nil))
      nil))
+
+(defmacro define-rec-window (prefix &rest steps)
+  "Load and store plans over a wrapping data window. Only a crossing access needs the interpreter."
+  (unless (and (consp (first steps)) (eq (caar steps) :wrap-window)
+               (member (cdr steps) '(nil (:bswap)) :test #'equal))
+    (error "define-rec-window: expected (:wrap-window base size) and optional :bswap, got ~S" steps))
+  (let ((base (second (first steps))) (value (mips-rec-name prefix "WINDOW-VALUE")))
+    `(defun ,(mips-rec-name prefix "EMIT-WINDOW") (at i insn prev)
+       (declare (type u64 at) (type u32 i insn) (type u8 prev) (ignore prev))
+       (let ((n (,(mips-rec-name prefix "WINDOW-BITS") insn))
+             (store (,(mips-rec-name prefix "WINDOW-STORE-P") insn)))
+         (declare (type u32 n))
+         (when (> n 8) (rec-flush-dirty))
+         (setq *rec-reserved* 0 *rec-nouts* 0)
+         (rec-begin-insn)
+         (,(mips-rec-name prefix "WINDOW-ADDR") insn t)
+         (when store (,value insn t))
+         (let ((k0 (aref *rec-kept* 0)) (k1 (aref *rec-kept* 1)))
+           (declare (type u8 k0 k1))
+           ,@(ram-step-forms 'define-rec-window steps)
+           (if store
+               ,(ram-transfer steps t base)
+               (progn ,(ram-transfer steps nil base)
+                      (setf (aref *rec-loaded* 0) k0)
+                      (setq *rec-reserved* 0)
+                      (rec-reserve k0)
+                      (,value insn t))))
+         (setq *rec-reserved* 0)
+         (when (/= *rec-nouts* 0)
+           (let ((dirty *rec-dirty*))
+             (declare (type u64 dirty))
+             (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+             (let ((done *rec-pos*))
+               (rec-patch-rel32 (aref *rec-outs* 0))
+               (rec-emit-fallback at i insn (,(mips-rec-name prefix "STEP-ADDRESS") insn))
+               (setq *rec-dirty* dirty)
+               (rec-patch-rel32 done)))))
+       t)))
 
 (defmacro define-rec-ram-write (&rest steps)
   `(progn
@@ -1606,7 +1748,7 @@
     (setq *rec-reserved* 0)
     (let ((rt (rec-inflight insn)))
       (declare (type u8 rt) (ignorable rt))
-      (rec-mips-if :load-delay (rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (rec-ldr-off) (wrap 8 (- rt 32)))))
+      (rec-with-load-delay (rec-x86-ctx-imm (rec-form mov.r/m8.imm8) (rec-ldr-off) (wrap 8 (- rt 32)))))
     (let ((dirty *rec-dirty*))
       (declare (type u64 dirty))
       (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
@@ -1620,23 +1762,20 @@
   t)
 
 ;;; ---- an instruction's own interpreter entry ---------------------------------------------------------------
-;;; (define-mips-rec-steps M ENTRY BODY [:prefix P] [:pos T]): for each instruction of model M (a keyword), an
+;;; (define-mips-rec-steps M ENTRY BODY [:prefix P] [:pos T] [:fetch T]): for each instruction of model M (a keyword), an
 ;;; entry (C name p_<index>, P's name in lower case: rec_step_<index> by default) of (cpu insn pos), or of (cpu
 ;;; insn) with :pos nil, whose word was decoded when its block was translated: BODY, a macro of one form, around
-;;; the instruction's function as M's step runs it (exec.lisp, MIPS-INSN-STEP: no fetch and no decoding switch);
+;;; the instruction's function as M's step runs it (exec.lisp, MIPS-INSN-STEP: no decoding switch);
 ;;; and P-ADDRESS (REC-STEP-ADDRESS), which gives it, or ENTRY (the machine's step that fetches and decodes) for a
 ;;; word that no instruction decodes, counted in *REC-DECODING-STEPS* (the interpreter calls translated to the
-;;; step that decodes). The CPU's (the PS2's R5900) and a second MIPS guest's (the N64's RSP) are made so. A block's pc is code
-;;; its machine fetches as data (the CPU's REC-PHYS: aligned RAM; the RSP's IMEM), so the fetch that this skips
-;;; raises nothing and reads the word the block was made from (a write of it drops the block first). Only for a
-;;; model whose step keeps no record of what an instruction wrote (MIPS-INSN-STEP: no load delay, no delay-slot
-;;; record, no 64-bit pc).
+;;; step that decodes). FETCH keeps the fetch for a bus that charges it or translates the address. A translated
+;;; word is valid until a write drops its block. Each machine still supplies the whole step for the reference.
 
 (declaim (type u64 *rec-decoding-steps* *rec-calls-run*))
 (defparameter *rec-calls-run* 0 "interpreter calls blocks made at run time (a machine's BODY counts them)")
 (defparameter *rec-decoding-steps* 0 "interpreter calls translated to the step that decodes, not to an own entry (above)")
 
-(defmacro define-mips-rec-steps (m entry body &key (prefix "REC-STEP") (pos t))
+(defmacro define-mips-rec-steps (m entry body &key (prefix "REC-STEP") (pos t) fetch)
   (let* ((isa (isa.mips:mips-model-isa m))
          (insns (isa-insn-list isa))
          (decode (intern (format nil "~A-DECODE" (symbol-name m)) :isa.mips))
@@ -1647,7 +1786,7 @@
                  collect `(define-entry ,(name i) ,(format nil "~A_~D" c (insn-index i))
                               ,(if pos '(cpu insn pos) '(cpu insn))
                             (declare (type isa.mips::mips cpu) (type u32 insn ,@(when pos '(pos))))
-                            (,body (isa.mips::mips-insn-step ,m (,(insn-fn i) cpu insn)))))
+                            (,body (isa.mips::mips-insn-step ,m ,(insn-name i) ,fetch))))
          (defun ,(intern (format nil "~A-ADDRESS" prefix) :rec) (insn)
            "the interpreter entry for INSN: its instruction's own, else the step that decodes (above)"
            (declare (type u32 insn))

@@ -264,8 +264,7 @@
 ;; charged first and its own cycles after it (header); true when the block
 ;; must be left: an exception, the instruction went elsewhere than the next
 ;; one, it wrote translated code, or an interrupt is pending (the run loop
-;; takes it before the next step). INSN, the word, is decoded again by the
-;; step. A device's access is not run: the block leaves before it.
+;; takes it before the next step). The block leaves before a device access.
 (declaim (type u8 *rec-unrun* *rec-step-next*) (type u64 *rec-io-exits* *rec-worst-steps*))
 (defparameter *rec-unrun* 0 "1: the block left before its last instruction (REC-STEP)")
 (defparameter *rec-step-next* 0 "1: the run loop steps the next instruction (one a block left unrun)")
@@ -284,27 +283,28 @@
                (let ((p (logand a #x1FFFFFFF)))
                  (not (or (< p #x800000) (and (>= p #x1F800000) (< p #x1F800400))))))))))
 
+(defmacro rec-step-body (form)
+  `(let ((pc (isa.mips::mips-pc cpu)))
+     (declare (type u32 pc))
+     (rec-account pos)
+     (if (rec-io-p insn cpu)
+         (progn (setq *rec-unrun* 1 *rec-io-exits* (+ *rec-io-exits* 1))
+                t)
+         (progn
+           (setq sys.ps1::*fetch-cycles* 1 sys.ps1::*data-cycles* 0 sys.ps1::*fetch-word* 0)
+           ,form
+           (sys.ps1::ps1-cpu-charge cpu)
+           (setq *rec-acc* (+ pos 1))
+           (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
+               ;; a store into translated code (the next instruction may be new)
+               (/= sys.ps1::*code-ndirty* 0) (/= sys.ps1::*code-overflow* 0)
+               (isa.mips::r3000a-interrupt-pending-p cpu))))))
+
 (define-entry rec-step "rec_step" (cpu insn pos)
   (declare (type isa.mips::mips cpu) (type u32 insn pos))
-  (let ((pc (isa.mips::mips-pc cpu)))
-    (declare (type u32 pc))
-    (rec-account pos)
-    (if (rec-io-p insn cpu)
-        (progn (setq *rec-unrun* 1 *rec-io-exits* (+ *rec-io-exits* 1))
-               t)
-        (progn
-          (setq sys.ps1::*fetch-cycles* 1 sys.ps1::*data-cycles* 0 sys.ps1::*fetch-word* 0)
-          (isa.mips::r3000a-step cpu)
-          (sys.ps1::ps1-cpu-charge cpu)
-          (setq *rec-acc* (+ pos 1))
-          (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
-              ;; a store into translated code (the next instruction may be new)
-              (/= sys.ps1::*code-ndirty* 0) (/= sys.ps1::*code-overflow* 0)
-              (isa.mips::r3000a-interrupt-pending-p cpu))))))
+  (rec-step-body (isa.mips::r3000a-step cpu)))
 
-(defun rec-step-address (insn)
-  (declare (type u32 insn) (ignore insn))
-  (entry-address rec-step))
+(define-mips-rec-steps :r3000a rec-step rec-step-body :fetch t)
 
 ;; a block of R3000A code: uint32_t (*)(mips *cpu, uint8_t *mem, chain *c) ->
 ;; the instructions run, its own and those of the blocks its normal end went
@@ -322,10 +322,7 @@
 (defun rec-emit-link-guard ()
   "before an exit goes on (emit.lisp, RCX and RDX kept): back to the run loop unless no load is in flight (ldr 0,
    lfv as ldv) and SR.IsC is clear (header), the three tested at once in RAX, R8 a scratch"
-  (rec-x86-ctx (rec-form mov.r64.r/m64) 0 (rec-lfv-off))                       ; rax: lfv
-  (rec-x86-ctx (rec-form xor.r64.r/m64) 0 (rec-ldv-off))                       ; 0 when lfv is ldv
-  (rec-x86-ctx (rec-form movzx.r32.r/m8) 8 (rec-ldr-off))                      ; r8d: ldr
-  (rec-x86 (rec-form or.r64.r/m64) 0 8 0 0)
+  (rec-load-boundary cpu :emit t)
   (rec-x86-ctx (rec-form mov.r32.r/m32) 8 (+ (slot-offset isa.mips::mips isa.mips::cop0) (* 4 12))) ; r8d: SR
   (rec-x86 (rec-form and.r/m32.imm32) 0 8 0 #x10000)                           ; its IsC
   (rec-x86 (rec-form or.r64.r/m64) 0 8 0 0)
@@ -360,7 +357,7 @@
   (and (= *rec-enabled* 1) (= *rec-step-next* 0)
        (rec-boundary-clear-p isa.mips::mips cpu)
        ;; lfv is the step's copy of ldv: they differ only after a load to r0, which the next step evens
-       (= (isa.mips::mips-lfv cpu) (isa.mips::mips-ldv cpu))
+       (rec-load-boundary cpu)
        (/= (rec-phys (isa.mips::mips-pc cpu)) #xFFFFFFFF)
        (not (logbitp 16 (aref (isa.mips::mips-cop0 cpu) 12)))
        (<= sys.ps1::*dma-busy-until* sys.ps1::*now*)

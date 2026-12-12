@@ -110,7 +110,9 @@
            (progn (setf (aref *rec-code* *rec-pos*) #xF3) (setq *rec-pos* (+ *rec-pos* 1))
                   (rec-x86 (rec-form movsb) 0 0 0 0)))
        ;; what it wrote: the code lines (REC-STEP), the block left past the slot when it held code
-       (rec-emit-fallback ra *rec-insn-index* (logior #x0000000C (ash (logior #x80000 (ash dst 14) n) 6)))
+       ;; This word describes the write. It is not the instruction at RA.
+       (rec-emit-fallback ra *rec-insn-index* (logior #x0000000C (ash (logior #x80000 (ash dst 14) n) 6))
+                          (entry-address rec-step))
        (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) (rec-nnpc-off) 0)
        (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
        (let ((done *rec-pos*))
@@ -137,57 +139,13 @@
 ;;; (src/isel/mipsi386.lisp), tests the guard, and reads a doubleword as two
 ;;; words, the loaded bits' halves (:reg +LOADED-REG+) and (:reg
 ;;; +LOADED-HIGH-REG+).
-(defun rec-mem-read (n high)
-  "the N-bit load at the address in the kept register (REC-LOAD-ADDR's, on
-   IA-32 the base's guard in the second): out to the interpreter's way (REC-
-   OUT) unless the address is RDRAM's as above; read into the kept register
-   (HIGH: no load of the VR4300 is of 128 bits)"
-  (declare (type u32 n high) (ignore high))
-  ;; K1: the offset in RDRAM, on IA-32 after the guard it holds
-  (let* ((k0 (aref *rec-kept* 0)) (k1 (rec-host-case :x86-64 ((rec-temp)) :i386 ((aref *rec-kept* 1)))))
-    (declare (type u8 k0 k1))
-    ;; a sign-extended 32-bit address
-    (rec-host-case
-      :x86-64 ((rec-x86 (rec-form movsxd.r64.r/m32) k1 k0 0 0)
-               (rec-x86 (rec-form cmp.r/m64.r64) k0 k1 0 0)
-               (rec-out (rec-form jne.rel32)))
-      :i386 ((rec-x86 (rec-form test.r/m32.r32) k1 k1 0 0)
-             (rec-out (rec-form je.rel32))))
-    ;; aligned
-    (when (> n 8)
-      (rec-x86 (rec-form test.r/m32.imm32) 0 k0 0 (- (ash n -3) 1))
-      (rec-out (rec-form jne.rel32)))
-    ;; in RDRAM: the 32-bit operations leave the offset zero-extended
-    (rec-mov k1 k0)
-    (rec-x86 (rec-form and.r/m32.imm32) 0 k1 0 #xDFFFFFFF)
-    (rec-x86 (rec-form sub.r/m32.imm32) 0 k1 0 #x80000000)
-    (rec-x86 (rec-form cmp.r/m32.imm32) 0 k1 0 sys.n64::*rdram-size*)
-    (rec-out (rec-form jae.rel32))
-    ;; the bytes, big-endian
-    (case n
-      (8 (rec-x86-mem (rec-form movzx.r32.r/m8) k0 k1 0 0))
-      (16 (rec-x86-mem (rec-form movzx.r32.r/m16) k0 k1 0 0)
-          (rec-x86 (rec-form bswap.r32) 0 k0 0 0)
-          (rec-x86 (rec-form shr.r/m32.imm8) 0 k0 0 16))
-      (32 (rec-x86-mem (rec-form mov.r32.r/m32) k0 k1 0 0)
-          (rec-x86 (rec-form bswap.r32) 0 k0 0 0))
-      (t (rec-host-case
-           :x86-64 ((rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
-                    (rec-x86 (rec-form bswap.r64) 0 k0 0 0))
-           ;; the low word (at +4) into K0, then the high one over the offset
-           :i386 ((rec-emit-m (rec-form mov.r32.r/m32) k0 k1 (rec-no-index) 1
-                              (sext 32 (wrap 32 (+ (sext 32 (host-mem-base)) 4))) 0 0)
-                  (rec-x86 (rec-form bswap.r32) 0 k0 0 0)
-                  (rec-x86-mem (rec-form mov.r32.r/m32) k1 k1 0 0)
-                  (rec-x86 (rec-form bswap.r32) 0 k1 0 0))))))
-  nil)
+(define-rec-ram-read :sext32 :align (:range #xDFFFFFFF #x80000000 sys.n64::*rdram-size*) :bswap)
 
 ;; the interpreter for one instruction, called from recompiled code: one
 ;; step at (mips-pc cpu) (pc, npc and nnpc made exact by the block); true
 ;; when the block must be left (an exception, the instruction went
 ;; elsewhere than the next one, it wrote translated code, or an interrupt
-;; is to be taken: the run loop takes it before the next step). INSN, the
-;; word, is decoded again by the step.
+;; is to be taken: the run loop takes it before the next step).
 (declaim (type u8 *rec-unrun* *rec-step-next*) (type u64 *rec-io-exits*))
 (defparameter *rec-unrun* 0 "1: the block left before its last instruction (REC-STEP)")
 (defparameter *rec-step-next* 0 "1: the run loop steps the next instruction (one a block left unrun)")
@@ -204,51 +162,52 @@
     (and (/= v 1)
          (or (/= v (wrap 64 (sext 32 v))) (= (rec-phys (wrap 32 v)) #xFFFFFFFF)))))
 
+(defmacro rec-step-body (form)
+  `(let ((pc (isa.mips::mips-pc cpu)))
+     ;; a device access: the block leaves before it, so that the run loop
+     ;; brings time, the RSP and the events up to it first and steps it
+     (cond
+       ;; an inline site's HLE (src/sys/n64/libultra.lisp): it returns to the caller, the block left; its charge
+       ;; beyond this one instruction to the run loop (REC-RUN-BLOCKS). Declined, or the code no longer the
+       ;; function's: the guest's own instruction, stepped
+       ;; (the reference run of a Lisp, which runs no block, steps with no word: the site then)
+       ((or (= insn sys.n64.libultra:+ultra-word+)
+            (and (= insn 0) (= (sys.n64.libultra:ultra-inline-site (wrap 32 pc)) 1)))
+        (let ((c (sys.n64.libultra:ultra-enter cpu)))
+          (declare (type u32 c))
+          (if (/= c 0)
+              (progn (setq sys.n64.libultra:*ultra-extra* (+ sys.n64.libultra:*ultra-extra* (- c 1))
+                           *rec-ultra-inline* (+ *rec-ultra-inline* 1))
+                     t)
+              (progn (isa.mips::vr4300-step cpu)
+                     (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
+                         (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0)
+                         (isa.mips::vr4300-interrupt-p cpu))))))
+       ;; after a call's plan wrote RDRAM (REC-EMIT-CALL-PLAN): its lines that hold code marked written, the
+       ;; block left when there are any (the next instruction may be new)
+       ((= (logand insn #xFFF8003F) (logior #x0000000C (ash #x80000 6)))
+        (let* ((code (ldb (byte 20 6) insn)) (g (ldb (byte 5 14) code)) (n (ldb (byte 14 0) code))
+               (p (logand (wrap 32 (aref (isa.mips::mips-gpr cpu) g)) #x1FFFFFFF)))
+          (declare (type u32 code g n p))
+          (loop for a of-type u32 from (logand p #xFFFFFF00) below (+ p n) by 256
+                do (sys.n64::code-line-check a))
+          (or (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0))))
+       ((rec-io-p insn cpu)
+        (setq *rec-unrun* 1 *rec-io-exits* (+ *rec-io-exits* 1))
+        t)
+       (t
+        ,form
+        (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
+            ;; a store into translated code (the next instruction may be new), or
+            ;; one that raised an interrupt the CPU takes before the next
+            (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0)
+            (isa.mips::vr4300-interrupt-p cpu))))))
+
 (define-entry rec-step "rec_step" (cpu insn)
   (declare (type isa.mips::mips cpu) (type u32 insn))
-  (let ((pc (isa.mips::mips-pc cpu)))
-    ;; a device access: the block leaves before it, so that the run loop
-    ;; brings time, the RSP and the events up to it first and steps it
-    (cond
-      ;; an inline site's HLE (src/sys/n64/libultra.lisp): it returns to the caller, the block left; its charge
-      ;; beyond this one instruction to the run loop (REC-RUN-BLOCKS). Declined, or the code no longer the
-      ;; function's: the guest's own instruction, stepped
-      ;; (the reference run of a Lisp, which runs no block, steps with no word: the site then)
-      ((or (= insn sys.n64.libultra:+ultra-word+)
-           (and (= insn 0) (= (sys.n64.libultra:ultra-inline-site (wrap 32 pc)) 1)))
-       (let ((c (sys.n64.libultra:ultra-enter cpu)))
-         (declare (type u32 c))
-         (if (/= c 0)
-             (progn (setq sys.n64.libultra:*ultra-extra* (+ sys.n64.libultra:*ultra-extra* (- c 1))
-                          *rec-ultra-inline* (+ *rec-ultra-inline* 1))
-                    t)
-             (progn (isa.mips::vr4300-step cpu)
-                    (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
-                        (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0)
-                        (isa.mips::vr4300-interrupt-p cpu))))))
-      ;; after a call's plan wrote RDRAM (REC-EMIT-CALL-PLAN): its lines that hold code marked written, the
-      ;; block left when there are any (the next instruction may be new)
-      ((= (logand insn #xFFF8003F) (logior #x0000000C (ash #x80000 6)))
-       (let* ((code (ldb (byte 20 6) insn)) (g (ldb (byte 5 14) code)) (n (ldb (byte 14 0) code))
-              (p (logand (wrap 32 (aref (isa.mips::mips-gpr cpu) g)) #x1FFFFFFF)))
-         (declare (type u32 code g n p))
-         (loop for a of-type u32 from (logand p #xFFFFFF00) below (+ p n) by 256
-               do (sys.n64::code-line-check a))
-         (or (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0))))
-      ((rec-io-p insn cpu)
-       (setq *rec-unrun* 1 *rec-io-exits* (+ *rec-io-exits* 1))
-       t)
-      (t
-       (isa.mips::vr4300-step cpu)
-       (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
-           ;; a store into translated code (the next instruction may be new), or
-           ;; one that raised an interrupt the CPU takes before the next
-           (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0)
-           (isa.mips::vr4300-interrupt-p cpu))))))
+  (rec-step-body (isa.mips::vr4300-step cpu)))
 
-(defun rec-step-address (insn)
-  (declare (type u32 insn) (ignore insn))
-  (entry-address rec-step))
+(define-mips-rec-steps :vr4300 rec-step rec-step-body :pos nil :fetch t)
 
 ;; a block of VR4300 code: uint32_t (*)(mips *cpu, uint8_t *mem) -> the
 ;; instructions run. A Lisp runs no machine code: the reference interprets

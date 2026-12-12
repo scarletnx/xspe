@@ -198,20 +198,25 @@
                  (slot '(setf (mips-bd cpu) (logior (logand w 1) (mips-jmp cpu))))
                  (t '(setf (mips-bd cpu) (mips-jmp cpu)))))))))
 
-;; one instruction of model M (a keyword) as M's step runs it, its fetch
-;; and its decoding done: FORM runs it (a recompiler's interpreter call,
-;; the word decoded when it translated: src/rec/mipsx86.lisp). Only for a
-;; model whose step keeps no record of what the instruction wrote (no load
-;; delay, no delay-slot record, no 64-bit pc: the RSP); its body runs
-;; when no stop or exception is pending, as the step's
-(defmacro mips-insn-step (m form)
-  (when (or (model-has-all m '(:load-delay)) (model-has-all m '(:slot-bd)) (model-has-all m '(:pc64)))
-    (error "mips-insn-step: the model ~S's step records what an instruction wrote (a load delay, a delay slot's, ~
-            the 64-bit pc's): only its own step runs one" m))
-  `(with-isa (,(mips-model-isa m))
-     (when (= (mips-exc cpu) 0)
-       ,@(mips-step-run m form nil))
-     nil))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun mips-step-bindings (m)
+    (cond ((model-has-all m '(:load-delay)) '((r (mips-ldr cpu)) (w 0)))
+          ((model-has-all m '(:slot-bd)) '((w 0))))))
+
+;; A block already decoded INSN. Use the very leaf of EXECUTE-W so that
+;; landing a load and nullifying a slot read the same write record. Keep
+;; a fetch with observable effects (cache timing or address translation).
+(defmacro mips-insn-step (m name fetch)
+  (let* ((isa (mips-model-isa m)) (i (find-insn isa name))
+         (leaf (cond ((model-has-all m '(:load-delay)) (mips-delay-leaf i))
+                     ((model-has-all m '(:slot-bd)) (mips-slot-leaf i)))))
+    `(with-isa (,isa)
+       ,@(mips-hook m "STEP-PRE")
+       ,@(when fetch (or (mips-hook m "FETCH") '((mips-fetch (mips-pc cpu)))))
+       (let ,(mips-step-bindings m)
+         (when (= (mips-exc cpu) 0)
+           ,@(mips-step-run m `(,(insn-fn i) cpu insn) `(setq w ,leaf))))
+       nil)))
 
 (defmacro define-mips-cpu (m)
   (let ((isa (mips-model-isa m))
@@ -241,14 +246,12 @@
            ,(let ((run (mips-step-run m `(,execute cpu insn) `(setq w (,execute-w cpu insn)))))
               (if fetch
                   `(let ((insn ,fetch)
-                         ,@(cond (delay '((r (mips-ldr cpu)) (w 0)))
-                                (slot '((w 0)))))
+                         ,@(mips-step-bindings m))
                      (when (= (mips-exc cpu) 0) ,@run))
                   `(if (/= (wrap 2 (mips-pc cpu)) 0)
                        (raise :address-error :access :fetch)
                        (let ((insn (mips-fetch (mips-pc cpu)))
-                             ,@(cond (delay '((r (mips-ldr cpu)) (w 0)))
-                                     (slot '((w 0)))))
+                             ,@(mips-step-bindings m))
                          ,@run))))))
        ;; step until pc = STOP, an exception is pending, or MAX steps ran; ->
        ;; the number of steps (the contract of ppu-run, docs/rec.md)

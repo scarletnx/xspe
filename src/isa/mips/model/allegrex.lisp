@@ -8,6 +8,8 @@
 ;;;; MTIC, the debug unit's); a single-precision IEEE FPU (coprocessor 1);
 ;;;; the VFPU (coprocessor 2) [PPSSPP] [PSPDEVBINUTILS]. allegrex.lisp holds
 ;;;; what is its own. Its features:
+;;;;   :bd-taken    the slot flag records the taken condition
+;;;;   :slot-target the slot keeps the branch kind and destination
 ;;;;   :jr-align    JR and JALR drop their target's low two bits, where MIPS
 ;;;;                raises an address error at the fetch ([PSPAUTOTESTS]
 ;;;;                cpu/jump/unaligned; state.lisp JUMP-TARGET)
@@ -19,5 +21,5 @@
   :level 2
   :xlen 32
   :endian :little
-  :features (:jr-align))
+  :features (:bd-taken :slot-target :jr-align))
 (defisa allegrex :width 32 :endian :little :state mips :doc "MIPS, the model allegrex")

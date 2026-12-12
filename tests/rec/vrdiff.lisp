@@ -317,6 +317,10 @@
     (rec-reset)))
 
 (define-entry main "main" ()
+  ;; The decoded NOP must have an entry of its own, even on a model with slot state.
+  (when (= (rec-step-address 0) (entry-address rec-step))
+    (host-write-string "decoded instruction uses the full step")
+    (return-from main 1))
   (run-unaligned)
   (dotimes (k +nprogs+)
     (rec-reset)

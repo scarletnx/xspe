@@ -64,58 +64,7 @@
 ;; memory + 0400_0000h + K0: a load reads into K0, swaps its bytes into the
 ;; value's (big-endian), and gives them to the value's plans as the loaded
 ;; bits; a store swaps K1's and writes them.
-(defun rsp-rec-emit-window (at i insn prev)
-  "the DMEM access INSN at AT, the block's I-th (RSP-REC-WINDOW-P: its plans
-   hold), natively, or through the interpreter where its bytes wrap; PREV
-   unused (the RSP has no load delay)"
-  (declare (type u64 at) (type u32 i insn) (type u8 prev) (ignore prev))
-  (let ((n (rsp-rec-window-bits insn)) (store (rsp-rec-window-store-p insn)) (slow 0) (done 0)
-        (base isa.mips:+rsp-dmem+))
-    (declare (type u32 n slow done base))
-    (when (> n 8) (rec-flush-dirty))
-    ;; the temporaries free again: RSP-REC-WINDOW-P counted the plans
-    (setq *rec-reserved* 0)
-    (rec-begin-insn)
-    (rsp-rec-window-addr insn t)
-    (when store (rsp-rec-window-value insn t))
-    (let ((k0 (aref *rec-kept* 0)) (k1 (aref *rec-kept* 1)) (m (rec-reg :membase)))
-      (declare (type u8 k0 k1 m))
-      (when (> n 8)
-        (rec-x86 (rec-form cmp.r/m32.imm32) 0 k0 0 (- #x1000 (ash n -3)))
-        (rec-x86 (rec-form ja.rel32) 0 0 0 0)
-        (setq slow *rec-pos*))
-      (if store
-          (case n
-            (8 (rec-emit-m (rec-form mov.r/m8.r8) k1 m k0 1 base 0 0))
-            (16 (rec-x86 (rec-form rol.r/m16.imm8) 0 k1 0 8)
-                (rec-emit-m (rec-form mov.r/m16.r16) k1 m k0 1 base 0 0))
-            (t (rec-x86 (rec-form bswap.r32) 0 k1 0 0)
-               (rec-emit-m (rec-form mov.r/m32.r32) k1 m k0 1 base 0 0)))
-          (progn
-            (case n
-              (8 (rec-emit-m (rec-form movzx.r32.r/m8) k0 m k0 1 base 0 0))
-              (16 (rec-emit-m (rec-form movzx.r32.r/m16) k0 m k0 1 base 0 0)
-                  (rec-x86 (rec-form bswap.r32) 0 k0 0 0)
-                  (rec-x86 (rec-form shr.r/m32.imm8) 0 k0 0 16))
-              (t (rec-emit-m (rec-form mov.r32.r/m32) k0 m k0 1 base 0 0)
-                 (rec-x86 (rec-form bswap.r32) 0 k0 0 0)))
-            (setf (aref *rec-loaded* 0) k0)
-            (setq *rec-reserved* 0)
-            (rec-reserve k0)
-            (rsp-rec-window-value insn t)))
-      (setq *rec-reserved* 0)
-      (when (> n 8)
-        (let ((dirty *rec-dirty*))
-          (declare (type u64 dirty))
-          (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
-          (setq done *rec-pos*)
-          ;; the interpreter's way; after it the aliases are what the state
-          ;; holds, so the native way's dirty ones stay right
-          (rec-patch-rel32 slow)
-          (rec-emit-fallback at i insn (rsp-rec-step-address insn))
-          (setq *rec-dirty* dirty)
-          (rec-patch-rel32 done)))))
-  t)
+(define-rec-window rsp-rec (:wrap-window isa.mips:+rsp-dmem+ #x1000) :bswap)
 
 (define-mips-block-glue rsp-rec :isa 'isa.mips::rsp :map :rsp :step-address rsp-rec-step-address :mask #xFFC
   :access-p rsp-rec-window-p :count-access rsp-rec-window-count :emit-access rsp-rec-emit-window)
