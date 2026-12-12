@@ -7,6 +7,7 @@ set(failed "")
 foreach(c "x86_64;x86" "amd64;x86" "AMD64;x86" "sparc64;x86" ";x86"
           "arm64;a64" "ARM64;a64" "aarch64;a64" "AARCH64;a64"
           "riscv64;rv64" "RISCV64;rv64"
+          "ppc64;ppc" "powerpc64;ppc" "ppc64le;ppc"
           "i386;i386" "i686;i386" "x86;i386")
     list(GET c 0 proc)
     list(GET c 1 want)

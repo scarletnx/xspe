@@ -1,4 +1,4 @@
-;;;; glue.lisp - the recompiler's glue goals on x86-64, A64, RV64 and the CDC 6600 (src/isel/glue.lisp).
+;;;; glue.lisp - the recompiler's glue goals on x86-64, A64, RV64, PPC64 and the CDC 6600 (src/isel/glue.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each host's table: the plan of each goal on the host's own tiles and its proof, or why it has none
@@ -57,4 +57,5 @@
 (glue-x86-check)
 (glue-table "A64" (isel-host :a64) 64)
 (glue-table "RV64" (insn-host 'isa.rv64::rv64) 64)
+(glue-table "PPC64" (isel-host :ppc) 64)
 (glue-table "CDC 6600" (c60-host 'isa.cdc60::cdc6600) 60)
