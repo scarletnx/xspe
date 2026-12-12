@@ -1,0 +1,6 @@
+salu checks passed
+float/vopc/cvt checks passed
+packed/sad/mbcnt checks passed
+flow/memory/ds/image/interp checks passed
+coverage: 879/879 GCN opcodes have semantics (100%)
+[exit 0]

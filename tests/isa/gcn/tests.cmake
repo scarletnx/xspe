@@ -3,6 +3,7 @@
 # exact arithmetic (gcn_sem).
 set(gcn_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(gcn_sem ${XSPE_CORE} ${XSPE_GCN} ${gcn_t}/sem.lisp)
+xspe_eval_test(gcn_sem_ext ${XSPE_CORE} ${XSPE_GCN} ${gcn_t}/semext.lisp)
 if(XSPE_REGEN AND TARGET gcngen)
     add_test(NAME gcn_regen
         COMMAND ${CMAKE_COMMAND} -DGCNGEN=$<TARGET_FILE:gcngen> -DPDFTOTEXT=${XSPE_PDFTOTEXT} -DPDF=${XSPE_GCN_PDF}

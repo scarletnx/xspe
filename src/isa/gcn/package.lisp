@@ -9,4 +9,5 @@
     #:gcn-field #:gcn-decode #:gcn-insn-size #:gcn-say-op
     ;; semantics (sem.lisp, gen/sem.lisp)
     #:defgcnsem #:defgcnsem-hand #:find-gcn-sem #:gcn-sem-list #:gcns-name #:gcns-width #:gcns-body #:gcns-hand
+    #:gcn-alu-sem-p
     #:find-gcn-op #:gcn-op-format-name))

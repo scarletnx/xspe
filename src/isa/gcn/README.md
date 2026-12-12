@@ -13,7 +13,7 @@ Revision 1.3, December 2013 [AMDCI] (pinned in `cpmfile.json` as
 | `defgcn.lisp` | `defgcnformat`, `defgcnop`, their registry, `gcn-field` |
 | `gen/enc.lisp` | 18 formats (SOP2 SOPK SOP1 SOPC SOPP SMRD VOP2 VOP1 VOPC VOP3a VOP3b VINTRP DS MUBUF MTBUF MIMG EXP FLAT): fields and ENCODING; 790 opcodes with the guide's description (generated) |
 | `gen/unread.lisp` | `*gcn-unread*`: what is not read, with why (generated) |
-| `sem.lisp` | `defgcnsem` (one lane's semantics in the core vocabulary), the lane forms (`gcn-s`, `gcn-d`, `gcn-set-scc` ...), the hand-written remainder (G-14) |
+| `sem.lisp` | `defgcnsem` / `defgcnsem-hand`, lane and wave/memory/DS/image/interp primitives, and hand-written semantics completing all 879 opcodes (100%) |
 | `gen/sem.lisp` | 279 opcodes' semantics read from the guide's descriptions by `tools/gcngen/sem.c` (generated) |
 | `decode.lisp` | `gcn-decode`, `gcn-insn-size`, `gcn-say-op`: formats by their ENCODING, the widest first |
 
@@ -52,13 +52,14 @@ each (`add_family`). Semantics errata (`tools/gcngen/sem.c`, `k_sem_errata`):
 | G-14 | v_bfe_i32, s_bfe_i32 | the field not sign-extended | hand-written in `sem.lisp` (LLVM, shadPS4) |
 | (U) | v_cmp_u_* | `!isNaN(S0) \|\| !isNaN(S1)` | `isNaN(S0) \|\| isNaN(S1)` |
 
-Not read (gen/unread.lisp, `(:sem name why)`): 64-bit operands (f64, i64,
-u64: not modelled yet), prose descriptions (memory, export, interpolation,
-image, branch and wave opcodes: the translator's, src/isel/amdspvt.lisp),
-cross-lane functions (CountZeroBits, FindFirstOne, QuadMask ...).
-`gcn-say-op` prints the opcode's name (1182 strings: ctil's lowering of the
-PS4 machine takes them since the arena fix 2bd14e9; before it printed a
-format and an opcode index).
+All 879 unique opcodes in `gen/enc.lisp` have declarative semantics (279
+generated in `gen/sem.lisp` and 600 hand-written in `sem.lisp`, including
+64-bit integer and binary64 ALU/VOPC, packed conversions, SAD/QSAD/MQSAD,
+wave/branch/fork control, SMRD, DS including `src2`/GWS, FLAT, MUBUF, MTBUF,
+MIMG, and VINTRP). `gcn-alu-sem-p` separates single-lane ALU semantics for
+the static SALU walker in `src/isel/gcnspv.lisp`. `gcn-say-op` prints the
+opcode's name (1182 strings: ctil's lowering of the PS4 machine takes them
+since the arena fix 2bd14e9; before it printed a format and an opcode index).
 
 ## Not done yet, and the seams
 
