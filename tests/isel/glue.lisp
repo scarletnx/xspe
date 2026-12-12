@@ -47,6 +47,8 @@
                            (glue-x86-bytes form mem (count-if (lambda (k) (member k '(:i64 :v128))) (fourth p))
                                            ;; a memory form's immediate operand is its displacement
                                            (and (not mem) (some #'consp (fourth p))))))
+                  ((null p)
+                   (format t "  emitx86 ~(~A~): ~(~A~), no plan~%" (car e) (cdr e)))
                   ((and (consp p) (eq (car p) :leaf))
                    (format t "  emitx86 ~(~A~): ~(~A~), the plan a leaf (the host's leaf rule)~%" (car e) (cdr e)))
                   (t (format t "  emitx86 ~(~A~): ~(~A~), the plan more than one form~%" (car e) (cdr e))))))))))

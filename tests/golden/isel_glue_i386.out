@@ -1,0 +1,22 @@
+IA-32: the glue on 32-bit words
+  load none: no cover on the host's tiles
+  load32 none: no cover on the host's tiles
+  store none: no cover on the host's tiles
+  store32 none: no cover on the host's tiles
+  const cost 1001 proved (:LEAF IMM)
+  add-imm cost 1001 proved (:OP ISA.I386::ADD.R/M32.IMM32 :I64 (:I64 (:IMM 32 :ZEXT)) (:LEAF (:REG A)) (:LEAF IMM))
+  move cost 0 proved (:LEAF (:REG A))
+  eq cost 6006 proved (:OP (:CC ISA.I386::CMP.R/M32.R32 ISA.I386::SETE.R/M8) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  ltu cost 6006 proved (:OP (:CC ISA.I386::CMP.R/M32.R32 ISA.I386::SETB.R/M8) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  lt cost 6006 proved (:OP (:CC ISA.I386::CMP.R/M32.R32 ISA.I386::SETL.R/M8) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  v128-load none: no cover on the host's tiles
+  v128-store none: no cover on the host's tiles
+  gpr-to-v128 none: no cover on the host's tiles
+  jump none: control flow: a tile's result is a value or a store, not a jump
+  patchable-jump none: control flow: a tile's result is a value or a store, not a jump
+  compare-branch none: control flow: a tile's result is a value or a store, not a jump
+  call none: control flow: a tile's result is a value or a store, not a jump
+  return none: control flow: a tile's result is a value or a store, not a jump
+  save-restore none: control flow: a tile's result is a value or a store, not a jump
+IA-32: 6 of 19 goals covered, 6 proved
+[exit 0]

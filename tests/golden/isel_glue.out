@@ -1,0 +1,93 @@
+x86-64: the glue on 64-bit words
+  load cost 340 proved (:OP (:SMEM ISA.X86::MOV.R64.R/M64 :DISP) :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D))
+  load32 cost 340 proved (:OP (:SMEM ISA.X86::MOV.R32.R/M32 :DISP) :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D))
+  store cost 502 proved (:OP (:SMEM ISA.X86::MOV.R/M64.R64 :DISP) :EFFECT (:I64 :I64 (:IMM 32 :SEXT)) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
+  store32 cost 502 proved (:OP (:SMEM ISA.X86::MOV.R/M32.R32 :DISP) :EFFECT (:I64 :I64 (:IMM 32 :SEXT)) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
+  const cost 252 proved (:LEAF IMM)
+  add-imm cost 252 proved (:OP ISA.X86::ADD.R/M64.IMM32 :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG A)) (:LEAF (SEXT 32 IMM)))
+  move cost 0 proved (:LEAF (:REG A))
+  eq cost 756 proved (:OP (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::SETE.R/M8) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  ltu cost 756 proved (:OP (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::SETB.R/M8) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  lt cost 756 proved (:OP (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::SETL.R/M8) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  v128-load cost 508 proved (:OP (:SMEM ISA.X86::VMOVDQU8.XMM.XMM/M128) :V128 (:I64 :SPACE) (:OP ISA.X86::ADD.R/M64.IMM32 :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
+  v128-store none: no cover on the host's tiles
+  gpr-to-v128 cost 1005 proved (:OP ISA.X86::VMOVQ.XMM.R64/M64 :V128 (:I64) (:LEAF (:REG A)))
+  jump none: control flow: a tile's result is a value or a store, not a jump
+  patchable-jump none: control flow: a tile's result is a value or a store, not a jump
+  compare-branch none: control flow: a tile's result is a value or a store, not a jump
+  call none: control flow: a tile's result is a value or a store, not a jump
+  return none: control flow: a tile's result is a value or a store, not a jump
+  save-restore none: control flow: a tile's result is a value or a store, not a jump
+x86-64: 12 of 19 goals covered, 12 proved
+  emitx86 load: mov.r64.r/m64, the plan's mov.r64.r/m64: same; 48 8B 8B 34 12 00 00
+  emitx86 load32: mov.r32.r/m32, the plan's mov.r32.r/m32: same; 8B 8B 34 12 00 00
+  emitx86 store: mov.r/m64.r64, the plan's mov.r/m64.r64: same; 48 89 8B 34 12 00 00
+  emitx86 store32: mov.r/m32.r32, the plan's mov.r/m32.r32: same; 89 8B 34 12 00 00
+  emitx86 const: mov.r64.imm64, the plan a leaf (the host's leaf rule)
+  emitx86 add-imm: add.r/m64.imm32, the plan's add.r/m64.imm32: same; 48 81 C1 78 56 34 12
+  emitx86 v128-load: movdqu.xmm.xmm/m128, the plan more than one form
+  emitx86 v128-store: movdqu.xmm/m128.xmm, no plan
+A64: the glue on 64-bit words
+  load none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  load32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  store none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  store32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  const cost 501 proved (:LEAF IMM)
+  add-imm cost 1002 proved (:OP "add.x" :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (WRAP 64 (SEXT 32 IMM))))
+  move cost 0 proved (:LEAF (:REG A))
+  eq cost 1002 proved (:OP (:CC :CMP 64 EQ NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  ltu cost 1002 proved (:OP (:CC :CMP 64 LO NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  lt cost 1002 proved (:OP (:CC :CMP 64 LT NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  v128-load none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  v128-store none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  gpr-to-v128 none: no cover on the host's tiles
+  jump none: control flow: a tile's result is a value or a store, not a jump
+  patchable-jump none: control flow: a tile's result is a value or a store, not a jump
+  compare-branch none: control flow: a tile's result is a value or a store, not a jump
+  call none: control flow: a tile's result is a value or a store, not a jump
+  return none: control flow: a tile's result is a value or a store, not a jump
+  save-restore none: control flow: a tile's result is a value or a store, not a jump
+A64: 6 of 19 goals covered, 6 proved
+RV64: the glue on 64-bit words
+  load none: no cover on the host's tiles
+  load32 none: no cover on the host's tiles
+  store none: no cover on the host's tiles
+  store32 none: no cover on the host's tiles
+  const none: no cover on the host's tiles
+  add-imm none: no cover on the host's tiles
+  move cost 0 proved (:LEAF (:REG A))
+  eq none: no cover on the host's tiles
+  ltu cost 1 proved (:OP ISA.RV64::SLTU :I64 (:I64 :I64) (:LEAF (:REG B)) (:LEAF (:REG A)))
+  lt cost 1 proved (:OP ISA.RV64::SLT :I64 (:I64 :I64) (:LEAF (:REG B)) (:LEAF (:REG A)))
+  v128-load none: no cover on the host's tiles
+  v128-store none: no cover on the host's tiles
+  gpr-to-v128 none: no cover on the host's tiles
+  jump none: control flow: a tile's result is a value or a store, not a jump
+  patchable-jump none: control flow: a tile's result is a value or a store, not a jump
+  compare-branch none: control flow: a tile's result is a value or a store, not a jump
+  call none: control flow: a tile's result is a value or a store, not a jump
+  return none: control flow: a tile's result is a value or a store, not a jump
+  save-restore none: control flow: a tile's result is a value or a store, not a jump
+RV64: 3 of 19 goals covered, 3 proved
+CDC 6600: the glue on 60-bit words
+  load none: no cover on the host's tiles
+  load32 none: no cover on the host's tiles
+  store none: no cover on the host's tiles
+  store32 none: no cover on the host's tiles
+  const none: no cover on the host's tiles
+  add-imm none: no cover on the host's tiles
+  move cost 0 proved (:LEAF (:REG A))
+  eq none: no cover on the host's tiles
+  ltu none: no cover on the host's tiles
+  lt none: no cover on the host's tiles
+  v128-load none: no cover on the host's tiles
+  v128-store none: no cover on the host's tiles
+  gpr-to-v128 none: no cover on the host's tiles
+  jump none: control flow: a tile's result is a value or a store, not a jump
+  patchable-jump none: control flow: a tile's result is a value or a store, not a jump
+  compare-branch none: control flow: a tile's result is a value or a store, not a jump
+  call none: control flow: a tile's result is a value or a store, not a jump
+  return none: control flow: a tile's result is a value or a store, not a jump
+  save-restore none: control flow: a tile's result is a value or a store, not a jump
+CDC 6600: 1 of 19 goals covered, 1 proved
+[exit 0]
