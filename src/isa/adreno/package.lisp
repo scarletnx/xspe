@@ -30,12 +30,18 @@
     ;; the formats (format.lisp)
     #:adreno-format #:adreno-vertex-format #:adreno-format-rows #:adreno-formats-not-described
     #:adreno-format-parse #:adreno-swap-channels
-    ;; the UBWC layout (ubwc.lisp)
+    ;; the UBWC layout and GMEM facts (ubwc.lisp)
+    #:+ubwc-mode+ #:+ubwc-highest-bank-bit+ #:+adreno-gmem-size+ #:+adreno-uche-gmem-vaddr+
+    #:+adreno-tile-align-w+ #:+adreno-tile-align-h+
     #:ubwc-cpp-p #:ubwc-flag-pitch #:ubwc-flag-rows #:ubwc-flag-size #:ubwc-pitch #:ubwc-rows #:ubwc-size
+    #:ubwc-macrotile-channels #:ubwc-bank-swizzle-levels #:ubwc-bank-shift #:ubwc-tpl1-nc-mode-cntl
+    #:adreno-gmem-tile-bytes #:adreno-tile-fits-gmem-p #:adreno-uche-gmem-addr
     ;; the graphics host (host.lisp)
     #:a6xx #:make-a6xx #:a6xx-regs #:a6xx-gfx #:a6xx-draws #:a6xx-indices #:a6xx-unknown #:a6xx-bad
     #:defa6xx #:a6xx-apply #:a6xx-cp-run #:a6xx-sems #:a6xx-state-value #:a6xx-dynamic-place-p #:adreno->gfx #:adreno-packet-field
     #:*a6xx-unknown-values*
-    ;; the raw present writer (present.lisp)
+    ;; the raw present writer and compute dispatch (present.lisp, compute.lisp)
+    #:+acs-shared-mem-max+ #:+acs-fibers-per-sp+ #:+acs-wave-granularity+
+    #:adreno-cs-shared-valid-p #:adreno-cs-shared-size-units
     #:adreno-buffer-descriptor #:adreno-compute-dispatch #:*acs-no-consts*
     #:+apr-linear+ #:+apr-ubwc+ #:+apr-scanout-ubwc+ #:adreno-present-init #:adreno-present-copy))

@@ -27,8 +27,24 @@
 (defconstant +acs-r48x+ #xc0)
 (defconstant +acs-r63x+ #xfc)                    ; none: the ID is not given
 (defconstant +acs-local+ 64)                     ; invocations a workgroup, on X
+;; model-derived compute resource limits (defmodel: :cs-shared-mem-size, :fibers-per-sp, :wave-granularity)
+(defconstant +acs-shared-mem-max+ (getf (find-model (adreno-model)) :cs-shared-mem-size 0))
+(defconstant +acs-fibers-per-sp+ (getf (find-model (adreno-model)) :fibers-per-sp 0))
+(defconstant +acs-wave-granularity+ (getf (find-model (adreno-model)) :wave-granularity 1))
 (declaim (type (simple-array (unsigned-byte 32) (64)) *acs-no-consts*))
 (defvar *acs-no-consts* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0) "a dispatch of none")
+
+(defun adreno-cs-shared-valid-p (bytes)
+  "1 when BYTES of compute shared memory fits within the model's :cs-shared-mem-size, else 0"
+  (declare (type (unsigned-byte 32) bytes))
+  (if (<= bytes +acs-shared-mem-max+) 1 0))
+
+(defun adreno-cs-shared-size-units (bytes)
+  "SP_CS_CNTL_1.SHARED_SIZE encoding (1 KiB units, min 1 when BYTES <= :cs-shared-mem-size), or 0 when over budget"
+  (declare (type (unsigned-byte 32) bytes))
+  (if (> bytes +acs-shared-mem-max+)
+      0
+      (max 1 (ash (+ bytes 1023) -10))))
 
 (defun adreno-buffer-descriptor (m off addr bytes)
   "the storage-buffer descriptor of BYTES at ADDR at byte OFF of map M: 16 dwords -> 1, or 0 and why"
@@ -97,8 +113,9 @@
             (apr-reg m (adreno-reg "SP_CS_PVT_MEM_SIZE") (adreno-reg-value "SP_CS_PVT_MEM_SIZE" :perwavememlayout 1))
             (apr-reg m (adreno-reg "SP_CS_PVT_MEM_STACK_OFFSET") 0)
             (apr-reg m (adreno-reg "SP_CS_VGS_CNTL") 0)
-            (apr-reg m (adreno-reg "SP_CS_CNTL_1") (adreno-reg-value "SP_CS_CNTL_1" :shared_size 1
-                                                                     :constantrammode "CONSTLEN_128"))
+            (apr-reg m (adreno-reg "SP_CS_CNTL_1")
+                     (adreno-reg-value "SP_CS_CNTL_1" :shared_size (adreno-cs-shared-size-units 1024)
+                                       :constantrammode "CONSTLEN_128"))
             (apr-reg m (adreno-reg "SP_CS_WGE_CNTL")
                      (adreno-reg-value "SP_CS_WGE_CNTL" :linearlocalidregid +acs-r63x+ :threadsize "THREAD128"
                                        :workgrouprastorderzfirsten 1 :wgtilewidth 4 :wgtileheight #x11))

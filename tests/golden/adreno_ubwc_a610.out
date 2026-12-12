@@ -29,4 +29,7 @@ f8 2049x129 size: 1228800
 f8 4096x2160 pitch: 16384
 f8 4096x2160 size: 35528704
 3 bytes a pixel: flag pitch 0, pitch 0, size 0
+model A610: ubwc-mode 1, hbb 14, channels 4, swizzle 7, shift 13, nc-mode 00000002
+gmem 135168, uche 100000, tile 128x128x4 65536 (fits 1), tile 1920x1080x4 (fits 0), uche+4096 101000, oob 0
+cs-shared max 16384: 16384 valid 1 units 16, over valid 0 units 0
 [exit 0]

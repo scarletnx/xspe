@@ -30,3 +30,16 @@
 ;; 3 bytes a pixel is none of android_sc's formats: every value 0
 (format t "3 bytes a pixel: flag pitch ~D, pitch ~D, size ~D~%" (ubwc-flag-pitch 640 3) (ubwc-pitch 640 3)
         (ubwc-size 640 448 3))
+;; model-derived UBWC, GMEM, UCHE, and compute shared-memory facts (defmodel)
+(format t "model ~A: ubwc-mode ~D, hbb ~D, channels ~D, swizzle ~D, shift ~D, nc-mode ~8,'0X~%"
+        (adreno-model) +ubwc-mode+ +ubwc-highest-bank-bit+ (ubwc-macrotile-channels +ubwc-mode+)
+        (ubwc-bank-swizzle-levels +ubwc-mode+) (ubwc-bank-shift +ubwc-highest-bank-bit+)
+        (ubwc-tpl1-nc-mode-cntl +ubwc-mode+ +ubwc-highest-bank-bit+))
+(format t "gmem ~D, uche ~X, tile 128x128x4 ~D (fits ~D), tile 1920x1080x4 (fits ~D), uche+4096 ~X, oob ~X~%"
+        +adreno-gmem-size+ +adreno-uche-gmem-vaddr+ (adreno-gmem-tile-bytes 128 128 4)
+        (adreno-tile-fits-gmem-p 128 128 4) (adreno-tile-fits-gmem-p 1920 1080 4)
+        (adreno-uche-gmem-addr 4096) (adreno-uche-gmem-addr +adreno-gmem-size+))
+(format t "cs-shared max ~D: 16384 valid ~D units ~D, over valid ~D units ~D~%"
+        +acs-shared-mem-max+ (adreno-cs-shared-valid-p 16384) (adreno-cs-shared-size-units 16384)
+        (adreno-cs-shared-valid-p (+ +acs-shared-mem-max+ 1024))
+        (adreno-cs-shared-size-units (+ +acs-shared-mem-max+ 1024)))

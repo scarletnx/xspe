@@ -29,4 +29,7 @@ f8 2049x129 size: 1228800
 f8 4096x2160 pitch: 16384
 f8 4096x2160 size: 35528704
 3 bytes a pixel: flag pitch 0, pitch 0, size 0
+model A830: ubwc-mode 5, hbb 16, channels 8, swizzle 6, shift 15, nc-mode 00000007
+gmem 12582912, uche 4000000, tile 128x128x4 98304 (fits 1), tile 1920x1080x4 (fits 1), uche+4096 4001000, oob 0
+cs-shared max 32768: 16384 valid 1 units 16, over valid 0 units 0
 [exit 0]
