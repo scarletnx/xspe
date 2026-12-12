@@ -65,6 +65,7 @@ One a line, in alphabetical order (a new ISA adds its own line):
 - `s390.lisp`
 - `sh.lisp`
 - `sparc.lisp`
+- `tile.lisp`
 - `vax.lisp`
 
 ## Build-time files

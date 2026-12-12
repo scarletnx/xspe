@@ -179,6 +179,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.SPIRV`
 - `ISA.SPU`
 - `ISA.SUBLEQ`
+- `ISA.TILE`
 - `ISA.TRICORE`
 - `ISA.USSE`
 - `ISA.VAX`

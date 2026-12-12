@@ -128,7 +128,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | Machine | Processor | Kind | In xspe | Source if missing |
 |---|---|---|---|---|
 | `dc` | SH-4 | CPU | yes: `sh`, model `sh4` | |
-| `dc` | PowerVR2 (CLX2) and its tile accelerator | GPU commands (display lists) | no | KallistiOS' `dc/pvr.h` (KOS licence, BSD-style) *(unverified)*; hand |
+| `dc` | PowerVR2 (CLX2) and its tile accelerator | GPU commands (display lists) | no: `tile` is Tilera's VLIW CPU, not PowerVR2 | KallistiOS' `dc/pvr.h` (KOS licence, BSD-style) *(unverified)*; hand |
 | `dc` | AICA's ARM7DI (ARMv3) | sound CPU | yes: `a32`, model `arm7di` | |
 | `dc` | AICA's DSP | effects DSP (microprogram) | **no** | MAME's `aicadsp.cpp` (BSD-3-Clause, facts); hand |
 | `saturn` | two SH-2, the CD block's SH-1 | CPUs | yes: `sh`, models `sh2`, `sh1` | |

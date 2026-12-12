@@ -75,6 +75,7 @@
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
   * [Loongson LoongArch (src/isa/loongarch, tools/isagen/loongarch.lisp)](#loongson-loongarch-srcisaloongarch-toolsisagenloongarchlisp)
+  * [Tilera TILE-Gx / TILEPro (src/isa/tile, tools/isagen/tile.lisp)](#tilera-tile-gx--tilepro-srcisatile-toolsisagentilelisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5146,6 +5147,21 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `target/loongarch/tcg/insn_trans/*.c.inc` (GPL-2.0-or-later):
   `tools/isagen/loongarch.lisp` generates `src/isa/loongarch/gen/opcodes.lisp`
   (1,723 encodings: 357 scalar + 1,366 LSX/LASX vector) from them.
+
+### Tilera TILE-Gx / TILEPro (src/isa/tile, tools/isagen/tile.lisp)
+
+- **[TILEISA]** Tilera Corporation. *TILE-Gx Instruction Set Architecture*
+  (UG101, 2012) and *TILEPro Instruction Set Architecture* (UG101, 2010).
+  Architected state (64 registers `r0..r63` with `r55` link register and
+  `r63` hardwired zero, SPRs including `CMPEXCH_VALUE`), 64-bit little-endian
+  VLIW bundles (`X0||X1` and `Y0||Y1||Y2`) with parallel pre-bundle reads and
+  end-of-bundle commits, scalar/bitfield/CRC-32/complex ALU, `v1`/`v2`/`v4`
+  SIMD, atomic RMW (`cmpexch*`, `exch*`, `fetchadd*`, `tns`), and hardware
+  FP assist (`fsingle_*`, `fdouble_*`) (`src/isa/tile`).
+- **[BINUTILS]** (above) gives `include/opcode/tilegx.h`,
+  `opcodes/tilegx-opc.c`, `include/opcode/tilepro.h`, and
+  `opcodes/tilepro-opc.c` (GPL-3.0-or-later): `tools/isagen/tile.lisp`
+  generates `src/isa/tile/gen/tilegx.lisp` and `src/isa/tile/gen/tilepro.lisp`.
 
 ### Host: window systems (docs/window.md)
 
