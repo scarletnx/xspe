@@ -33,7 +33,7 @@ A64: the glue on 64-bit words
   store none: the table's memory is the guest's (32-bit addresses), the context's has no model
   store32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
   const cost 501 proved (:LEAF IMM)
-  add-imm cost 1002 proved (:OP "add.x" :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (WRAP 64 (SEXT 32 IMM))))
+  add-imm cost 1002 proved (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (WRAP 64 (SEXT 32 IMM))))
   move cost 0 proved (:LEAF (:REG A))
   eq cost 1002 proved (:OP (:CC :CMP 64 EQ NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
   ltu cost 1002 proved (:OP (:CC :CMP 64 LO NIL :CSET) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))

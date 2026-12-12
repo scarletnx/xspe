@@ -457,9 +457,14 @@ xspe_eval_test(isel_spux86_avx2 ${XSPE_CORE} ${XSPE_SPU} ${xspe_x86_zen3} ${XSPE
     ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/spux86q.lisp)
 # the A64 plans the recompiler takes (*a64-x86-groups*): searched in XSPE_CTIL_WORKERS workers, each test taking as
 # many of ctest's jobs, then each checked on samples and proved
+# A64 host tiles derived from src/isa/a64 DEFINSNs (src/isel/a64.lisp): semantic soundness and encode/decode round-trip
+xspe_eval_test(isel_a64tiles ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/a64tiles.lisp)
 # the PPU's instructions with an A64 plan (the A64 recompiler's native set)
 xspe_eval_test(isel_ppca64 ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${CMAKE_CURRENT_LIST_DIR}/ppca64.lisp)
+set_tests_properties(isel_ppca64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_ppca64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # the recompiler's glue as goals in the core vocabulary (src/isel/glue.lisp), covered on each host's own tiles
 # and proved: x86-64 (the tiles the build made once, its plans beside emitx86.lisp's forms), A64, RV64 and
 # the CDC 6600; IA-32 alone (its forms and x86-64's are not loaded together)

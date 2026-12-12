@@ -1,101 +1,34 @@
-;;;; a64.lisp - the A64 host layer: src/isa/a64's forms as tiles, each body its own semantics (GUEST-WRITES), for every guest.
+;;;; a64.lisp - the A64 host layer: src/isa/a64's forms as tiles, derived from its DEFINSN semantics (GUEST-WRITES), for every guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The tiles are made as ir3.lisp makes the Adreno's: a list of forms (*A64-TILE-SPECS*), each an encoding of
-;;;; src/isa/a64 with some of its fields fixed and some taken as the tile's immediates; the body is what the
-;;;; form writes to Rd, read from the instruction's own canonical body by symbolic execution (guest.lisp's
-;;;; GUEST-WRITES, the one the pairs read their guests with), its register reads Rn, Rm and Ra the tile's
-;;;; sources S0, S1 and S2. No semantics is written twice: a form's tile is what isa/a64 says it does.
+;;;; Every scalar integer tile is derived automatically by walking (ISA-INSN-LIST 'ISA.A64::A64): for each
+;;;; encoding whose fields are integer GPRs and immediates and whose single write is Rd (no other state read or
+;;;; written, no :illegal trap), GUEST-WRITES extracts the body directly from src/isa/a64's canonical semantics,
+;;;; reading Rn, Rm and Ra as the tile's sources S0, S1 and S2 (and Rd as a tied first source when the body reads
+;;;; Rd, as MOVK does). Selector/mode fields (shift/imm6, sh/imm12, hw/imm16, bitfield n/immr/imms, extract n/imms)
+;;;; and zero-register aliases (Ra=31, Rn=31 where XZR reads as 0) are specialised purely from each instruction's
+;;;; field signature and semantics, never from a hand-written list of mnemonics.
 ;;;;
-;;;; A register is 64 bits, of the kind :i64 (tile.lisp: "a GPR"); a 32-bit form reads its registers' low halves
-;;;; and writes its result zero-extended, as its body says. The register fields are given distinct values below
-;;;; 31 by the base assumptions (GUEST-ASSUMPTIONS), so no tile reads the zero register or the SP: the emitter never
-;;;; places a value in X31.
-;;;;
-;;;; The hot paths first (DraVee, 09/12): the integer forms a PPU's logic runs most (add, subtract, logic, shifts by
-;;;; a register and by an immediate through UBFM and SBFM, EXTR's rotates, multiplies and divides, CLZ, byte
-;;;; reversals, moves of immediates); the flags (NZCV, CSEL), memory and NEON come after (notas: PLANO.md).
+;;;; A register is W bits (HOST-GPR-WIDTH 'ISA.A64::A64 = 64), of kind :i64 (tile.lisp: "a GPR"); a 32-bit form
+;;;; reads its registers' low halves and writes its result zero-extended, as its body says. The register fields
+;;;; are given distinct values below 31 by GUEST-ASSUMPTIONS, so no tile accidentally reads XZR or SP unless
+;;;; explicitly specialised to 31 (and SP-using forms like ADD imm are automatically rejected when Rn=31 because
+;;;; (:reg 31) remains unbound in the body).
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(a64-tiles a64-tile-of a64-tile-emit *a64-tile-specs*))
-
-  ;; (op name fixed imms &key cost): OP the tile's form, NAME its encoding in src/isa/a64, FIXED ((field . value) ...)
-  ;; the fields it sets, IMMS the fields that are the tile's immediate operands, in order after the sources
-  (defparameter *a64-tile-specs*
-    (append
-     (loop for (op name) in '(("add" add-addsub-shift) ("sub" sub-addsub-shift))
-           append (loop for w in '(64 32)
-                        collect (list (format nil "~A.~A" op (if (= w 64) "x" "w"))
-                                      (intern (format nil "~:@(~A-~D~)" name w) :isa.a64)
-                                      '((shift . 0) (imm6 . 0)) nil)))
-     ;; BIC, ORN and EON are encodings of their own (their N fixed in them), each its second operand inverted
-     (loop for (op name) in '(("and" and-log-shift) ("orr" orr-log-shift) ("eor" eor-log-shift)
-                              ("bic" bic-log-shift) ("orn" orn-log-shift) ("eon" eon))
-           append (loop for w in '(64 32)
-                        collect (list (format nil "~A.~A" op (if (= w 64) "x" "w"))
-                                      (intern (format nil "~:@(~A-~D~)" name w) :isa.a64)
-                                      '((shift . 0) (imm6 . 0)) nil)))
-     (loop for (op name) in '(("lslv" lslv) ("lsrv" lsrv) ("asrv" asrv) ("rorv" rorv) ("udiv" udiv) ("sdiv" sdiv)
-                              ("clz" clz-int))
-           append (loop for w in '(64 32)
-                        collect (list (format nil "~A.~A" op (if (= w 64) "x" "w"))
-                                      (intern (format nil "~:@(~A-~D~)" name w) :isa.a64) nil nil)))
-     (loop for w in '(64 32)
-           for s = (if (= w 64) "x" "w")
-           append (list* (list (format nil "mul.~A" s) (intern (format nil "MADD-~D" w) :isa.a64) '((ra . 31)) nil)
-                        (list (format nil "madd.~A" s) (intern (format nil "MADD-~D" w) :isa.a64) nil nil)
-                        (list (format nil "msub.~A" s) (intern (format nil "MSUB-~D" w) :isa.a64) nil nil)
-                        (list (format nil "add.~A.imm" s) (intern (format nil "ADD-ADDSUB-IMM-~D" w) :isa.a64) '((sh . 0)) '(imm12))
-                        (list (format nil "sub.~A.imm" s) (intern (format nil "SUB-ADDSUB-IMM-~D" w) :isa.a64) '((sh . 0)) '(imm12))
-                        ;; the moves of a halfword by its place, each a tile (a 32-bit form's hw past 1 is not
-                        ;; an encoding); MOVK keeps the other halfwords, so Rd is read too: the first source, tied
-                        ;; to the result
-                        (loop for hw below (if (= w 64) 4 2)
-                              collect (list (format nil "movz.~A.~D" s (* 16 hw)) (intern (format nil "MOVZ-~D" w) :isa.a64)
-                                            `((hw . ,hw)) '(imm16))
-                              collect (list (format nil "movk.~A.~D" s (* 16 hw)) (intern (format nil "MOVK-~D" w) :isa.a64)
-                                            `((hw . ,hw)) '(imm16) :tied t)
-                              collect (list (format nil "movn.~A.~D" s (* 16 hw)) (intern (format nil "MOVN-~D" w) :isa.a64)
-                                            `((hw . ,hw)) '(imm16)))))
-     ;; UBFM, SBFM and EXTR by their aliases' values, each a tile of its own (their bodies with free immr and imms are
-     ;; DecodeBitMasks whole, which no cover matches): LSL, LSR and ASR by n, ROR by n (EXTR of one register), the
-     ;; sign and zero extensions
-     (loop for w in '(64 32)
-           for s = (if (= w 64) "x" "w")
-           for nb = (if (= w 64) 1 0)
-           append (loop for n from 1 below w
-                        collect (list (format nil "lsl.~A.~D" s n) (intern (format nil "UBFM-~D" w) :isa.a64)
-                                      `((n . ,nb) (immr . ,(mod (- n) w)) (imms . ,(- w 1 n))) nil)
-                        collect (list (format nil "lsr.~A.~D" s n) (intern (format nil "UBFM-~D" w) :isa.a64)
-                                      `((n . ,nb) (immr . ,n) (imms . ,(- w 1))) nil)
-                        collect (list (format nil "asr.~A.~D" s n) (intern (format nil "SBFM-~D" w) :isa.a64)
-                                      `((n . ,nb) (immr . ,n) (imms . ,(- w 1))) nil)
-                        collect (list (format nil "ror.~A.~D" s n) (intern (format nil "EXTR-~D" w) :isa.a64)
-                                      `((n . ,nb) (imms . ,n)) nil :same '(rn rm))))
-     ;; the rotates by an immediate: EXTR of one register by lsb is ROR by lsb, and by (w - k) mod w ROL by k
-     (loop for w in '(64 32)
-           for s = (if (= w 64) "x" "w")
-           for wb = (if (= w 64) 6 5)
-           collect (list (format nil "ror.~A.imm" s) (intern (format nil "EXTR-~D" w) :isa.a64)
-                         `((n . ,(if (= w 64) 1 0))) '(imms) :same '(rn rm) :widths `((imms . ,wb)))
-           collect (list (format nil "rol.~A.imm" s) (intern (format nil "EXTR-~D" w) :isa.a64)
-                         `((n . ,(if (= w 64) 1 0))) '(k) :same '(rn rm) :widths `((k . ,wb))
-                         :exprs `((imms . (mod (- ,w k) ,w)))))
-     (loop for (op name w imms) in '(("sxtb.x" sbfm-64 64 7) ("sxth.x" sbfm-64 64 15) ("sxtw.x" sbfm-64 64 31)
-                                     ("sxtb.w" sbfm-32 32 7) ("sxth.w" sbfm-32 32 15)
-                                     ("uxtb.w" ubfm-32 32 7) ("uxth.w" ubfm-32 32 15))
-           collect (list op (intern (symbol-name name) :isa.a64) `((n . ,(if (= w 64) 1 0)) (immr . 0) (imms . ,imms)) nil))
-     '(("umulh" isa.a64::umulh nil nil) ("smulh" isa.a64::smulh nil nil)
-       ;; REV's encodings leave bit 10 (opc's low bit) to the semantics: REV of 64 bits has it 1, of 32 bits 0
-       ("rev.x" isa.a64::rev-64 nil nil :bits ((10 . 1))) ("rev.w" isa.a64::rev-32 nil nil :bits ((10 . 0)))
-       ("rev32.x" isa.a64::rev32-int nil nil)
-       ("rev16.w" isa.a64::rev16-int-32 nil nil) ("rev16.x" isa.a64::rev16-int-64 nil nil)))
-    "the A64 forms offered as tiles (the hot integer ones first)")
+  (export '(a64-tiles a64-insn-tiles a64-tile-of))
 
   (defparameter *a64-source-fields* '(isa.a64::rn isa.a64::rm isa.a64::ra)
     "the register fields a form reads, in the order of the tile's sources")
+
+  (defparameter *a64-int-fields*
+    '(isa.a64::rd isa.a64::rn isa.a64::rm isa.a64::ra
+      isa.a64::shift isa.a64::imm6 isa.a64::sh isa.a64::imm12
+      isa.a64::option isa.a64::imm3 isa.a64::hw isa.a64::imm16
+      isa.a64::n isa.a64::immr isa.a64::imms)
+    "the encoding fields of A64's scalar integer instructions")
 
   (defun a64-sym-tree (e)
     "E with its symbols in isa.a64 but the core vocabulary's and CL's (a field expression of a spec)"
@@ -141,8 +74,7 @@
   ;; ---- the bodies in the shape the guests' semantics have ------------------------------------------------------
   ;; A form's body is what its encoding's semantics computes, and an alias's encoding computes it in the general
   ;; form's way: LSL #n is UBFM's rotate and mask, SXTW SBFM's mask and sign fill. The cover matches shapes (with
-  ;; its rewrites), so these are put in the shapes a guest's semantics uses by exact identities of w-bit values,
-  ;; each a rule below; A64-CHECK-TILES tests every normalized body against its raw one on sample values.
+  ;; its rewrites), so these are put in the shapes a guest's semantics uses by exact identities of w-bit values.
 
   (defun a64-ones (w) (1- (ash 1 w)))
 
@@ -163,6 +95,16 @@
                           (when (and (consp c) (eq (car c) 'wrap) (integerp (second c)) (>= (second c) w))
                             (setq c (third c)))
                           (and (consp c) (eq (car c) 'lognot) `(wrap ,w (- ,(second e) ,(second c))))))
+                   ;; 0 + ~a + 1 = -a modulo 2^w (NEG = SUB Rd, XZR, Rm)
+                   (and (integerp w) (consp e) (eq (car e) '+) (= (length e) 3) (eql (third e) 1)
+                        (let ((c (second e)))
+                          (when (and (consp c) (eq (car c) 'wrap) (integerp (second c)) (>= (second c) w))
+                            (setq c (third c)))
+                          (and (consp c) (eq (car c) 'lognot) `(wrap ,w (- ,(second c))))))
+                   ;; (wrap w (bit-field v 0 k)) = (wrap k v) for 0 < k <= w (unsigned ExtendReg)
+                   (and (integerp w) (consp e) (eq (car e) 'bit-field) (= (length e) 4)
+                        (eql (third e) 0) (integerp (fourth e)) (> (fourth e) 0) (<= (fourth e) w)
+                        `(wrap ,(fourth e) ,(second e)))
                    x)))
             ;; EXTR's rotate: (x >> n) | (x's low n bits << (w - n)) is (rotr w x n), and EXTR's n = 0 case
             ;; (Rm whole) is its value too
@@ -179,10 +121,34 @@
                         (eql (second (second n)) w) (= (length (second n)) 3)
                         `(rotl ,w ,(third x) ,(third (second n))))
                    x)))
-            ;; 0 is the unit of + and the ORs
-            ((+ logxor)
+            ;; 0 - x = -x (MNEG = MSUB Rd, Rn, Rm, XZR);
+            ;; x - (bit-at(x, k-1) << k) where x = (bit-field v 0 k) is (sext k (wrap k v)) (ExtendReg signed)
+            (- (cond ((and (= (length x) 3) (eql (second x) 0)) `(- ,(third x)))
+                     ((and (= (length x) 3)
+                           (consp (second x)) (eq (car (second x)) 'bit-field)
+                           (eql (third (second x)) 0) (integerp (fourth (second x))) (> (fourth (second x)) 0)
+                           (consp (third x)) (eq (car (third x)) 'ash) (eql (third (third x)) (fourth (second x)))
+                           (consp (second (third x))) (eq (car (second (third x))) 'bit-at)
+                           (eql (third (second (third x))) (1- (fourth (second x))))
+                           (equal (second (second (third x))) (second x)))
+                      `(sext ,(fourth (second x)) (wrap ,(fourth (second x)) ,(second (second x)))))
+                     ;; unsigned ExtendReg: (- a (bit-field v 0 k)) -> (- a (wrap k v))
+                     ((and (= (length x) 3)
+                           (consp (third x)) (eq (car (third x)) 'bit-field)
+                           (eql (third (third x)) 0) (integerp (fourth (third x))) (> (fourth (third x)) 0))
+                      `(- ,(second x) (wrap ,(fourth (third x)) ,(second (third x)))))
+                     (t x)))
+            ;; 0 is the unit of + and the ORs; unsigned ExtendReg: (+ a (bit-field v 0 k)) -> (+ a (wrap k v))
+            (+ (let ((args (mapcar (lambda (a)
+                                     (if (and (consp a) (eq (car a) 'bit-field)
+                                              (eql (third a) 0) (integerp (fourth a)) (> (fourth a) 0))
+                                         `(wrap ,(fourth a) ,(second a))
+                                         a))
+                                   (remove 0 (cdr x)))))
+                 (cond ((null args) 0) ((null (cdr args)) (car args)) (t (cons '+ args)))))
+            (logxor
              (let ((args (remove 0 (cdr x))))
-               (cond ((null args) 0) ((null (cdr args)) (car args)) (t (cons (car x) args)))))
+               (cond ((null args) 0) ((null (cdr args)) (car args)) (t (cons 'logxor args)))))
             (logior
              (let ((args (remove 0 (cdr x))))
                (cond ((null args) 0) ((null (cdr args)) (car args))
@@ -192,6 +158,7 @@
             (logand
              (let ((a (second x)) (m (third x)))
                (cond
+                 ((member 0 (cdr x)) 0)
                  ((not (and (= (length x) 3) (integerp m))) x)
                  ;; a mask on a select is the select of the masked values
                  ((and (consp a) (eq (car a) 'if))
@@ -278,60 +245,227 @@
            (a64-amount-shape (third x) params))
           (t (cons (car x) (mapcar (lambda (y) (a64-amount-shape y params)) (cdr x))))))
 
-  (defun a64-tile (spec)
-    "the tile of SPEC (an entry of *A64-TILE-SPECS*): its body the write to Rd of its encoding's semantics"
-    (destructuring-bind (op name fixed0 imms0 &key (cost 1) tied same bits widths exprs) spec
-      (declare (ignore cost))
-      (flet ((a64-sym (f) (intern (symbol-name f) :isa.a64)))
-        (let* ((fixed (loop for (f . v) in fixed0 collect (cons (a64-sym f) v)))
-               (imms (mapcar #'a64-sym imms0))
-               ;; WIDTHS ((field . bits) ...): an immediate narrower than its field (a 32-bit form's shift), or a
-               ;; tile's own immediate that no field is (EXPRS gives the fields computed from it)
-               (widths (loop for (f . b) in widths collect (cons (a64-sym f) b)))
-               (exprs (loop for (f . e) in exprs collect (cons (a64-sym f) (a64-sym-tree e))))
-               (same (mapcar #'a64-sym same))
-               (insn (find-insn 'isa.a64::a64 name))
-               (base0 (remove-if (lambda (a) (or (assoc (car a) fixed) (assoc (car a) exprs))) (guest-assumptions insn)))
-               ;; fields that name one register (ROR: EXTR's Rn and Rm) take the first one's assumed value
-               (base (if same
-                         (let ((v (cdr (assoc (first same) base0))))
-                           (loop for a in base0 collect (if (member (car a) (rest same)) (cons (car a) v) a)))
-                         base0))
-               (assume (append fixed base))
-               (writes (guest-writes insn assume))
-               (w (find-if (lambda (x) (equal (car x) '(:reg isa.a64::rd))) writes))
-               (regs (append (when tied '(isa.a64::rd))
-                             (loop for f in *a64-source-fields*
-                                   when (and (assoc f base) (not (assoc f fixed)) (not (member f (rest same))))
-                                     collect f)))
-               (params (loop for i below (+ (length regs) (length imms)) collect (intern (format nil "S~D" i) :isel)))
-               (sub (append (loop for f in regs for p in params collect (cons (list :reg f) p))
-                            (loop for f in (rest same) collect (cons (list :reg f) (second (assoc (first same) (mapcar #'list regs params)))))
-                            (loop for f in imms for p in (nthcdr (length regs) params) collect (cons f p))))
-               ;; a field computed from the tile's immediates (EXPRS), its expression over their params
-               (computed (loop for (f . e) in exprs collect (cons f (sublis sub e :test #'equal))))
-               ;; a fixed field the body reads as a value (imm6, sh), not only in a guard: its value
-               (body (sublis (append sub computed fixed) (cdr w) :test #'equal))
-               ;; the word's bits the encoding fixes, and those the spec sets (BITS: ((bit . value) ...))
-               (*a64-fixed-bits* (cons (logior (insn-mask insn) (loop for (b . v) in bits sum (ash 1 b)))
-                                       (logior (logandc2 (insn-match insn) (loop for (b . v) in bits sum (ash 1 b)))
-                                               (loop for (b . v) in bits sum (ash v b)))))
-               (raw (let-inline body))
-               (*a64-param-widths* (loop for f in imms for p in (nthcdr (length regs) params)
-                                         collect (cons p (or (cdr (assoc f widths)) (a64-field-width insn f))))))
-          (unless w (error "a64.lisp: ~A (~S) writes no Rd: ~S" op name writes))
-          ;; :insn, :fixed and :fields are the emitter's: the encoding, its set fields, and the field of each param
-          ;; (Rd for a tied first source: the emitter puts that value in the result register first)
-          (list :op op :rkind :i64 :params params :tied (and tied 0)
-                :okinds (append (loop repeat (length regs) collect :i64)
-                                (loop for f in imms
-                                      collect (list :imm (or (cdr (assoc f widths)) (a64-field-width insn f)) :zext)))
-                ;; in the shape the x86-64 tiles have (x86.lisp, X86-TILE-VARIANT): simplified with every source a
-                ;; 64-bit register, its operand wraps left to the host's :operand
-                :body (let ((*uwidth-leaf* (lambda (x) (and (member x params) 64))))
-                        (a64-amount-shape (simp (strip-operand-wraps (simp (a64-normal raw)) params)) params))
-                :raw (a64-fold raw)
-                :insn name :fixed fixed :fields (append regs imms) :same same :bits bits :exprs exprs)))))
+  ;; ---- deriving scalar integer tiles directly from src/isa/a64 DEFINSNs ---------------------------------------
+
+  (defun a64-body-closed-p (x)
+    "T when X references no leftover guest state (:reg/:rf/:slot/:effect), :unknown, or ISA.A64 field symbol"
+    (cond ((null x) t)
+          ((eq x :unknown) nil)
+          ((symbolp x) (not (eq (symbol-package x) (find-package :isa.a64))))
+          ((atom x) t)
+          ((eq (car x) 'quote) t)
+          ((member (car x) '(:reg :rf :slot :effect raise mem-read mem-write wmem-read wmem-write)) nil)
+          (t (every #'a64-body-closed-p (cdr x)))))
+
+  (defun a64-build-tile (op insn fixed0 imms0 &key same bits widths exprs)
+    "Derive one A64 tile from DEFINSN INSN with FIXED0 fixed fields and IMMS0 immediate fields, or nil when the
+     specialisation raises a trap, does not write solely (:reg rd), or reads unmodelled state. Tied Rd (MOVK) is
+     detected automatically whenever the body reads (:reg rd)."
+    (flet ((a64-sym (f) (intern (symbol-name f) :isa.a64)))
+      (let* ((fixed (loop for (f . v) in fixed0 collect (cons (a64-sym f) v)))
+             (imms (mapcar #'a64-sym imms0))
+             (widths (loop for (f . b) in widths collect (cons (a64-sym f) b)))
+             (exprs (loop for (f . e) in exprs collect (cons (a64-sym f) (a64-sym-tree e))))
+             (same (mapcar #'a64-sym same))
+             (base0 (remove-if (lambda (a) (or (assoc (car a) fixed) (assoc (car a) exprs))) (guest-assumptions insn)))
+             (base (if same
+                       (let ((v (cdr (assoc (first same) base0))))
+                         (loop for a in base0 collect (if (member (car a) (rest same)) (cons (car a) v) a)))
+                       base0))
+             (assume (append fixed base))
+             (*a64-fixed-bits* (cons (logior (insn-mask insn) (loop for (b . v) in bits sum (ash 1 b)))
+                                     (logior (logandc2 (insn-match insn) (loop for (b . v) in bits sum (ash 1 b)))
+                                             (loop for (b . v) in bits sum (ash v b))))))
+        (multiple-value-bind (w0 traps) (guest-writes insn assume :traps t)
+          (let* ((writes (latest-writes w0))
+                 (w (and (= (length writes) 1) (equal (caar writes) '(:reg isa.a64::rd)) (first writes))))
+            (when (and w (not (eq (cdr w) :unknown))
+                       (not (reads-other-state-p (cdr w) 'isa.a64::a64)))
+              ;; check whether any trap survives folding under the fixed bits and parameter widths
+              (let* ((rhs (cdr w))
+                     (tied (tree-has '(:reg isa.a64::rd) rhs))
+                     (regs (append (when tied '(isa.a64::rd))
+                                   (loop for f in *a64-source-fields*
+                                         when (and (assoc f base) (not (assoc f fixed)) (not (member f (rest same)))
+                                                   (or (tree-has (list :reg f) rhs)
+                                                       (some (lambda (sf) (tree-has (list :reg sf) rhs)) (rest same))))
+                                           collect f)))
+                     (params (loop for i below (+ (length regs) (length imms))
+                                   collect (intern (format nil "S~D" i) :isel)))
+                     (sub (append (loop for f in regs for p in params collect (cons (list :reg f) p))
+                                  (loop for f in (rest same)
+                                        collect (cons (list :reg f) (second (assoc (first same) (mapcar #'list regs params)))))
+                                  (loop for f in imms for p in (nthcdr (length regs) params) collect (cons f p))))
+                     (computed (loop for (f . e) in exprs collect (cons f (sublis sub e :test #'equal))))
+                     (full-sub (append sub computed fixed))
+                     (*a64-param-widths* (loop for f in imms for p in (nthcdr (length regs) params)
+                                               collect (cons p (or (cdr (assoc f widths)) (a64-field-width insn f)))))
+                     (live-traps (remove nil (mapcar (lambda (tr) (a64-fold (let-inline (sublis full-sub tr :test #'equal))))
+                                                     traps))))
+                (when (null live-traps)
+                  (let* ((raw (let-inline (sublis full-sub rhs :test #'equal)))
+                         (folded-raw (a64-fold raw))
+                         (body (let ((*uwidth-leaf* (lambda (x) (and (member x params) 64))))
+                                 (a64-amount-shape (simp (strip-operand-wraps (simp (a64-normal raw)) params)) params))))
+                    (when (a64-body-closed-p body)
+                      (list :op op :rkind :i64 :params params :tied (and tied 0)
+                            :okinds (append (loop repeat (length regs) collect :i64)
+                                            (loop for f in imms
+                                                  collect (list :imm (or (cdr (assoc f widths)) (a64-field-width insn f)) :zext)))
+                            :body body :raw folded-raw
+                            :insn (insn-name insn) :fixed fixed :fields (append regs imms)
+                            :same same :bits bits :exprs exprs)))))))))))
+
+  (defun a64-free-bits (insn)
+    "bit positions 0..31 of INSN that are neither fixed by INSN-MASK nor covered by any field"
+    (loop for b below 32
+          unless (or (logbitp b (insn-mask insn))
+                     (some (lambda (f) (and (>= b (second f)) (< b (+ (second f) (third f)))))
+                           (insn-fields insn)))
+            collect b))
+
+  (defun a64-bit-claimed-p (insn b v all-insns)
+    "T when another DEFINSN in ALL-INSNS fixes bit B to V and is strictly more specific than INSN"
+    (let ((m (insn-mask insn)) (k (insn-match insn)))
+      (some (lambda (o)
+              (and (not (eq o insn))
+                   (logbitp b (insn-mask o))
+                   (= (if (logbitp b (insn-match o)) 1 0) v)
+                   (= (logand (insn-mask o) m) m)
+                   (= (logand (insn-match o) m) k)))
+            all-insns)))
+
+  (defun a64-resolve-bits (insn all-insns)
+    "list of valid ((bit . val) ...) assignments for INSN's unfixed encoding bits (usually '(nil))"
+    (let ((fb (a64-free-bits insn)))
+      (if (null fb)
+          (list nil)
+          (if (> (length fb) 2)
+              nil
+              (labels ((walk (rest acc)
+                         (if (null rest)
+                             (list (nreverse acc))
+                             (let ((b (car rest)))
+                               (append (unless (a64-bit-claimed-p insn b 0 all-insns)
+                                         (walk (cdr rest) (cons (cons b 0) acc)))
+                                       (unless (a64-bit-claimed-p insn b 1 all-insns)
+                                         (walk (cdr rest) (cons (cons b 1) acc))))))))
+                (walk fb nil))))))
+
+  (defun a64-op-name (insn &optional suffix)
+    (let ((base (string-downcase (symbol-name (insn-name insn)))))
+      (if suffix (format nil "~A/~A" base suffix) base)))
+
+  (defun a64-has-fields-p (fset want)
+    (and (= (length fset) (length want))
+         (every (lambda (f) (member f fset)) want)))
+
+  (defun a64-clean-shift-body-p (body)
+    "T when BODY is a pure shift without residual IF or BIT-AT (excludes SBFIZ from UBFM's LSL sweep)"
+    (not (or (tree-has 'if body) (tree-has 'bit-at body))))
+
+  (defun a64-trivial-unary-p (body params)
+    "T when a zero-register unary specialisation collapses to a constant or an identity pass-through"
+    (or (integerp body)
+        (member body params)
+        (and (consp body) (eq (car body) 'wrap) (member (third body) params))))
+
+  (defun a64-derive-insn (insn all-insns)
+    "Derive all scalar integer tiles for DEFINSN INSN from its field signature and GUEST-WRITES semantics"
+    (let* ((fields (insn-fields insn))
+           (fnames (mapcar #'first fields)))
+      (when (and (insn-body insn)
+                 (member 'isa.a64::rd fnames)
+                 (every (lambda (f) (member f *a64-int-fields*)) fnames))
+        (let* ((imm-fields (remove-if (lambda (f) (member f '(isa.a64::rd isa.a64::rn isa.a64::rm isa.a64::ra))) fnames))
+               (bit-choices (a64-resolve-bits insn all-insns))
+               (out nil))
+          (flet ((emit (tl) (when tl (push tl out))))
+            (dolist (bits bit-choices)
+              (cond
+                ;; Pure register-to-register forms: (rn rd), (rm rn rd), (rm ra rn rd)
+                ((null imm-fields)
+                 (emit (a64-build-tile (a64-op-name insn) insn nil nil :bits bits))
+                 (when (member 'isa.a64::ra fnames)
+                   (emit (a64-build-tile (a64-op-name insn "ra31") insn '((ra . 31)) nil :bits bits))))
+
+                ;; Shifted-register ALU: (shift imm6) -> unshifted base + unary XZR (NEG, MVN)
+                ((a64-has-fields-p imm-fields '(isa.a64::shift isa.a64::imm6))
+                 (emit (a64-build-tile (a64-op-name insn) insn '((shift . 0) (imm6 . 0)) nil :bits bits))
+                 (when (member 'isa.a64::rn fnames)
+                   (let ((u (a64-build-tile (a64-op-name insn "rn31") insn '((shift . 0) (imm6 . 0) (rn . 31)) nil :bits bits)))
+                     (when (and u (not (a64-trivial-unary-p (getf u :body) (getf u :params))))
+                       (emit u)))))
+
+                ;; Extended-register add/sub: (option imm3) -> imm3=0 across all 8 extend modes (UXTB..SXTX)
+                ((a64-has-fields-p imm-fields '(isa.a64::option isa.a64::imm3))
+                 (dotimes (opt 8)
+                   (emit (a64-build-tile (a64-op-name insn (format nil "opt~D" opt)) insn
+                                         `((option . ,opt) (imm3 . 0)) nil :bits bits))))
+
+                ;; Immediate add/sub: (sh imm12) -> sh=0 with 12-bit unsigned immediate
+                ((a64-has-fields-p imm-fields '(isa.a64::sh isa.a64::imm12))
+                 (emit (a64-build-tile (a64-op-name insn) insn '((sh . 0)) '(imm12) :bits bits)))
+
+                ;; Wide moves: (hw imm16) -> each legal halfword slot hw in 0..3 (MOVK auto-detects :tied)
+                ((a64-has-fields-p imm-fields '(isa.a64::hw isa.a64::imm16))
+                 (dotimes (hw 4)
+                   (emit (a64-build-tile (a64-op-name insn (format nil "hw~D" hw)) insn `((hw . ,hw)) '(imm16) :bits bits))))
+
+                ;; Bitfields: (n immr imms) -> probe legal N (0=32-bit, 1=64-bit); skip logical-imm and tied BFM
+                ;; automatically via semantics (imms = w - 1 is :illegal for DecodeBitMasks logical immediates)
+                ((a64-has-fields-p imm-fields '(isa.a64::n isa.a64::immr isa.a64::imms))
+                 (dolist (nb '(1 0))
+                   (let* ((w (if (= nb 1) 64 32))
+                          (probe (a64-build-tile (a64-op-name insn "probe") insn `((n . ,nb) (immr . 1) (imms . ,(1- w))) nil :bits bits)))
+                     (when (and probe (not (getf probe :tied)))
+                       ;; Zero/sign extensions (immr = 0, imms = 7, 15, 31 below w - 1)
+                       (dolist (imms '(7 15 31))
+                         (when (< imms (1- w))
+                           (emit (a64-build-tile (a64-op-name insn (format nil "ext~D" (1+ imms))) insn
+                                                 `((n . ,nb) (immr . 0) (imms . ,imms)) nil :bits bits))))
+                       ;; Immediate right shifts (imms = w - 1, immr = 1..w-1): LSR (UBFM), ASR (SBFM)
+                       (loop for k from 1 below w
+                             do (emit (a64-build-tile (a64-op-name insn (format nil "shr~D" k)) insn
+                                                      `((n . ,nb) (immr . ,k) (imms . ,(1- w))) nil :bits bits)))
+                       ;; Immediate left shifts (immr = -k mod w, imms = w - 1 - k): LSL (UBFM)
+                       (loop for k from 1 below w
+                             for tl = (a64-build-tile (a64-op-name insn (format nil "shl~D" k)) insn
+                                                      `((n . ,nb) (immr . ,(mod (- k) w)) (imms . ,(- w 1 k))) nil :bits bits)
+                             when (and tl (a64-clean-shift-body-p (getf tl :body)))
+                               do (emit tl))))))
+
+                ;; Extract: (n imms) with rn and rm -> aliased Rn=Rm yields ROR #imm and ROL #imm
+                ((and (a64-has-fields-p imm-fields '(isa.a64::n isa.a64::imms))
+                      (member 'isa.a64::rn fnames) (member 'isa.a64::rm fnames))
+                 (dolist (nb '(1 0))
+                   (let* ((w (if (= nb 1) 64 32))
+                          (wb (if (= nb 1) 6 5))
+                          (ror (a64-build-tile (a64-op-name insn "ror") insn `((n . ,nb)) '(imms)
+                                               :same '(rn rm) :widths `((imms . ,wb)) :bits bits)))
+                     (when ror
+                       (emit ror)
+                       (emit (a64-build-tile (a64-op-name insn "rol") insn `((n . ,nb)) '(k)
+                                             :same '(rn rm) :widths `((k . ,wb))
+                                             :exprs `((imms . (mod (- ,w k) ,w))) :bits bits)))))))))
+          (nreverse out)))))
+
+  (defun a64-insn-tiles (&optional (isa 'isa.a64::a64))
+    "Every scalar integer tile derived from ISA's DEFINSN descriptions, deduplicated by (body . okinds)"
+    (let* ((insns (isa-insn-list isa))
+           (best (make-hash-table :test #'equal))
+           (order nil))
+      (dolist (i insns)
+        (dolist (tl (a64-derive-insn i insns))
+          (let* ((key (cons (getf tl :body) (getf tl :okinds)))
+                 (old (gethash key best))
+                 (c (a64-form-units (getf tl :insn))))
+            (cond ((null old)
+                   (setf (gethash key best) (cons c tl))
+                   (push key order))
+                  ((< c (car old))
+                   (setf (gethash key best) (cons c tl)))))))
+      (loop for key in (nreverse order) collect (cdr (gethash key best)))))
 
   ;; ---- comparisons: CMP or TST, then CSET or CSEL ------------------------------------------------------------
   ;; The A64 forms that read NZCV take a condition code; a comparison of two values is a pair of forms, the producer
@@ -421,9 +555,9 @@
   (defvar *a64-tile-index* nil "the tiles by their :op (EQUAL)")
 
   (defun a64-tiles ()
-    "every A64 tile: the forms of *A64-TILE-SPECS*, the comparisons and the loads and stores"
+    "every A64 tile: the DEFINSN-derived integer forms, the comparisons, the loads/stores and the 7-bit shifts"
     (or *a64-tiles*
-        (let ((ts (append (mapcar #'a64-tile *a64-tile-specs*) (a64-cc-tiles) (a64-memory-tiles) (a64-shift7-tiles)))
+        (let ((ts (append (a64-insn-tiles) (a64-cc-tiles) (a64-memory-tiles) (a64-shift7-tiles)))
               (h (make-hash-table :test #'equal)))
           (dolist (tl ts) (setf (gethash (getf tl :op) h) tl))
           (setq *a64-tile-index* h *a64-tiles* ts))))
@@ -432,11 +566,14 @@
     (a64-tiles)
     (or (gethash op *a64-tile-index*) (error "a64.lisp: no tile ~S" op)))
 
-  ;; ---- the host table's functions (i386.lisp's, for a 64-bit register) -------------------------------------
+  ;; ---- the host table's functions (width facts derived from DEFREGS via HOST-GPR-WIDTH) -------------------
+
+  (defun a64-gpr-width ()
+    (or (host-gpr-width 'isa.a64::a64) 64))
 
   (defun a64-operand-value (kind x)
-    "operand X as an A64 form sees it: a register its 64 bits, an immediate of w bits its low w bits"
-    (cond ((eq kind :i64) `(wrap 64 ,x))
+    "operand X as an A64 form sees it: a register its W bits, an immediate of w bits its low w bits"
+    (cond ((eq kind :i64) `(wrap ,(a64-gpr-width) ,x))
           ((and (consp kind) (eq (car kind) :imm))
            (if (eq (third kind) :sext)
                `(sext ,(second kind) (wrap ,(second kind) ,x))
@@ -448,37 +585,29 @@
      them: loads, stores and moves of floats need no float unit), or a constant (loaded: MOVZ and MOVKs);
      an immediate: a constant that fits it"
     (declare (ignore leaves))
-    (cond ((eq kind :i64)
-           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr)))
-               (and (static-p expr)
-                    (multiple-value-bind (lo hi) (const-range expr)
-                      (and lo (>= lo (- (ash 1 63))) (< hi (ash 1 64)))))))
-          ((consp kind)
-           (and (static-p expr)
-                (multiple-value-bind (lo hi) (const-range expr)
-                  (and lo
-                       (if (eq (third kind) :sext)
-                           (and (>= lo (- (ash 1 (1- (second kind))))) (< hi (ash 1 (1- (second kind)))))
-                           (and (>= lo 0) (< hi (ash 1 (second kind)))))))))
-          (t nil)))
+    (let ((w (a64-gpr-width)))
+      (cond ((eq kind :i64)
+             (or (and (consp expr) (member (car expr) '(:reg :slot :fpr)))
+                 (and (static-p expr)
+                      (multiple-value-bind (lo hi) (const-range expr)
+                        (and lo (>= lo (- (ash 1 (1- w)))) (< hi (ash 1 w)))))))
+            ((consp kind)
+             (and (static-p expr)
+                  (multiple-value-bind (lo hi) (const-range expr)
+                    (and lo
+                         (if (eq (third kind) :sext)
+                             (and (>= lo (- (ash 1 (1- (second kind))))) (< hi (ash 1 (1- (second kind)))))
+                             (and (>= lo 0) (< hi (ash 1 (second kind)))))))))
+            (t nil))))
 
   (defun a64-bind-target (tile var kind sub)
-    "a register operand holds (wrap 64 SUB): sound when SUB is a 64-bit value or the tile uses the operand only
-     modulo 2^64 or as a signed 64-bit value (I386-BIND-TARGET at 64 bits)"
-    (cond ((consp kind)
-           (let ((m (modular-width var (getf tile :body))) (w (second kind)))
-             (cond ((and m (<= m w) (not (a64-leaf-p sub kind nil)))
-                    (simp (if (eq (third kind) :sext) `(sext ,m (wrap ,m ,sub)) `(wrap ,m ,sub))))
-                   (t sub))))
-          ((not (eq kind :i64)) sub)
-          ((let ((w (uwidth sub))) (and w (<= w 64))) sub)
-          ((let ((m (modular-width var (getf tile :body)))) (and m (<= m 64))) (simp `(wrap 64 ,sub)))
-          ((and (signed-only-p var 64 (getf tile :body))
-                (or (not (static-p sub))
-                    (multiple-value-bind (lo hi) (const-range sub)
-                      (and lo (>= lo (- (ash 1 63))) (< hi (ash 1 63))))))
-           (simp `(wrap 64 ,sub)))
-          (t :reject)))
+    "a register operand holds (wrap W SUB) via WIDTH-BIND-TARGET; an immediate wraps to its modular width"
+    (if (consp kind)
+        (let ((m (modular-width var (getf tile :body))) (w (second kind)))
+          (if (and m (<= m w) (not (a64-leaf-p sub kind nil)))
+              (simp (if (eq (third kind) :sext) `(sext ,m (wrap ,m ,sub)) `(wrap ,m ,sub)))
+              sub))
+        (funcall (width-bind-target (a64-gpr-width)) tile var kind sub)))
 
   (defun a64-units (insn)
     "the price of encoding INSN in A64's cost model (isa/a64/cost.lisp)"

@@ -1,0 +1,19 @@
+A64 tiles: 507 total (397 derived form tiles), gpr-width 64
+soundness: 0 semantic mismatches, 0 encode/decode mismatches
+  add-addsub-shift-64 insn=add-addsub-shift-64 tied=NIL bits=NIL body=(WRAP 64 (+ S0 S1))
+  sub-addsub-shift-64/rn31 insn=sub-addsub-shift-64 tied=NIL bits=NIL body=(WRAP 64 (- S0))
+  orn-log-shift-64/rn31 insn=orn-log-shift-64 tied=NIL bits=NIL body=(WRAP 64 (LOGNOT S0))
+  add-addsub-ext-64/opt6 insn=add-addsub-ext-64 tied=NIL bits=NIL body=(WRAP 64 (+ S0 (WRAP 64 (SEXT 32 S1))))
+  madd-64/ra31 insn=madd-64 tied=NIL bits=NIL body=(WRAP 64 (* S0 S1))
+  smaddl/ra31 insn=smaddl tied=NIL bits=NIL body=(WRAP 64 (* (SEXT 32 S0) (SEXT 32 S1)))
+  umaddl/ra31 insn=umaddl tied=NIL bits=NIL body=(WRAP 64 (* (WRAP 32 S0) (WRAP 32 S1)))
+  movk-64/hw0 insn=movk-64 tied=0 bits=NIL body=(WRAP 64 (DPB S1 (BYTE 16 0) S0))
+  rev-32 insn=rev-32 tied=NIL bits=((10 . 0)) body=(BSWAP 32 S0)
+  rev-64 insn=rev-64 tied=NIL bits=((10 . 1)) body=(BSWAP 64 S0)
+  rbit-int-64 insn=rbit-int-64 tied=NIL bits=NIL body=(BITREV 64 S0)
+  cls-int-64 insn=cls-int-64 tied=NIL bits=NIL body=(WRAP 64 (CLS 64 S0))
+  ubfm-64/ext32 insn=ubfm-64 tied=NIL bits=NIL body=(WRAP 32 S0)
+  sbfm-64/ext32 insn=sbfm-64 tied=NIL bits=NIL body=(WRAP 64 (SEXT 32 S0))
+  extr-64/ror insn=extr-64 tied=NIL bits=NIL body=(ROTR 64 S0 S1)
+  extr-64/rol insn=extr-64 tied=NIL bits=NIL body=(ROTL 64 S0 S1)
+[exit 0]
