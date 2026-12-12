@@ -69,6 +69,27 @@ RV64: the glue on 64-bit words
   return none: control flow: a tile's result is a value or a store, not a jump
   save-restore none: control flow: a tile's result is a value or a store, not a jump
 RV64: 3 of 19 goals covered, 3 proved
+PPC64: the glue on 64-bit words
+  load cost 3 proved (:OP ISA.PPC::LDBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
+  load32 cost 3 proved (:OP ISA.PPC::LWBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
+  store cost 3 proved (:OP ISA.PPC::STDBRX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
+  store32 cost 4 proved (:OP ISA.PPC::STWBRX :EFFECT (:I64 :I64 :I64) (:OP (:CLRLWI 32) :I64 (:I64) (:LEAF (:REG V))) (:LEAF (:REG BASE)) (:LEAF D))
+  const cost 5 proved (:LEAF IMM)
+  add-imm cost 4 proved (:OP ISA.PPC::ADD :I64 (:I64 :I64) (:LEAF (:REG A)) (:OP ISA.PPC::EXTSW :I64 (:I64) (:LEAF IMM)))
+  move cost 0 proved (:LEAF (:REG A))
+  eq cost 3 proved (:OP (:CC ISA.PPC::CMP 64 :EQ) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  ltu cost 3 proved (:OP (:CC ISA.PPC::CMPL 64 :LT) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  lt cost 3 proved (:OP (:CC ISA.PPC::CMP 64 :LT) :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B)))
+  v128-load none: no cover on the host's tiles
+  v128-store none: no cover on the host's tiles
+  gpr-to-v128 none: no cover on the host's tiles
+  jump none: control flow: a tile's result is a value or a store, not a jump
+  patchable-jump none: control flow: a tile's result is a value or a store, not a jump
+  compare-branch none: control flow: a tile's result is a value or a store, not a jump
+  call none: control flow: a tile's result is a value or a store, not a jump
+  return none: control flow: a tile's result is a value or a store, not a jump
+  save-restore none: control flow: a tile's result is a value or a store, not a jump
+PPC64: 10 of 19 goals covered, 10 proved
 CDC 6600: the glue on 60-bit words
   load none: the table's memory is the guest's (32-bit addresses), the context's has no model
   load32 none: the table's memory is the guest's (32-bit addresses), the context's has no model

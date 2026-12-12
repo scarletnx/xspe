@@ -162,12 +162,14 @@
   ;;                  *LEAF-P*, *TILE-COST*, *LEAF-COST*, *UNIFY-HOOK*,
   ;;                  *BIND-TARGET*
   ;;   :operand       (kind expr) -> the operand as a tile sees it (PLAN-EXPR)
-  ;;   :memory        (:order o :read r :write w :address-width n [:word-bits wb :word-bytes kb]):
+  ;;   :memory        (:order o :read r :write w :address-width n [:word-bits wb :word-bytes kb] [:base b :offset-width ow]):
   ;;                  the host's accesses to guest memory. Byte-addressed hosts use (r n a) and
-  ;;                  (w n a v) in byte order O at N-bit addresses; word-addressed hosts declare
-  ;;                  :word-bits WB (and optionally :word-bytes KB, defaulting to the largest
-  ;;                  power of 2 <= floor(WB/8)), lowering sub-word loads to shift/mask reads
-  ;;                  and sub-word stores to read-modify-write stores (HOST-MEMORY-MODEL)
+  ;;                  (w n a v) in byte order O at N-bit addresses (with :base B, at the host
+  ;;                  address (wrap N (+ (:reg B) (wrap OW a))), e.g. the PPU's lwzx and lwbrx);
+  ;;                  word-addressed hosts declare :word-bits WB (and optionally :word-bytes KB,
+  ;;                  defaulting to the largest power of 2 <= floor(WB/8)), lowering sub-word
+  ;;                  loads to shift/mask reads and sub-word stores to read-modify-write stores
+  ;;                  (HOST-MEMORY-MODEL)
   ;;   :write-kind    (target) -> the cover's kind of a write to TARGET
   ;;                  (WRITE-KIND); absent: the kind from the target's form
   ;;   :trap-tiles    () -> tiles that trap themselves (their :traps: x86's
@@ -237,13 +239,15 @@
      (MEM-READ, MEM-WRITE in flat memory; WMEM-READ, WMEM-WRITE and
      SMEM-READ, SMEM-WRITE in a declared secondary space DEFMEM :space)
      written as HOST's (its table's :memory): at the address wrapped to the
-     space's width, swapped when the orders differ. When :memory declares
-     :word-bits (a word-addressed host), flat byte/halfword/word accesses
-     lower to word loads with shift/mask and read-modify-write word stores"
+     space's width, swapped when the orders differ. With :base, a flat access
+     uses the base register plus the guest's address wrapped to :offset-width
+     bits. When :memory declares :word-bits (a word-addressed host), flat
+     byte/halfword/word accesses lower to word loads with shift/mask and
+     read-modify-write word stores"
     (let ((mem (getf host :memory)))
       (unless mem (return-from host-memory-model x))
       (destructuring-bind (&key ((:order horder)) read write address-width
-                                word-bits word-bytes space-read space-write)
+                                word-bits word-bytes space-read space-write base offset-width)
           mem
         (let* ((gspace (and guest (let ((m (core::find-mem guest nil))) (and m (getf m :space)))))
                (horder (or horder :le))
@@ -258,6 +262,12 @@
                (shift-k (and pow2-p (1- (integer-length k)))))
           (labels ((order (o default) (if o (let ((core::*isa-context* guest)) (core::mem-order-key o nil)) default))
                    (swap (n o default v) (if (or (= n 8) (eq (order o default) horder)) v `(bswap ,n ,v)))
+                   (wrap-if (w e) (if (and (consp e) (eq (car e) 'wrap) (integerp (second e)) (<= (second e) w))
+                                      e
+                                      `(wrap ,w ,e)))
+                   (at (a) (if base
+                               `(wrap ,address-width (+ (:reg ,base) ,(wrap-if (or offset-width address-width) a)))
+                               (wrap-if address-width a)))
                    (waddr (a)
                      (let ((a (if aw `(wrap ,aw ,a) a)))
                        (cond ((= k 1) a)
@@ -320,11 +330,11 @@
                             (word-write-form (second y) (walk (third y)) (walk (fourth y)) (fifth y)))
                            ((and (eq (car y) 'mem-read) (integerp (second y)))
                             (swap (second y) (fourth y) :be
-                                  `(,read ,(second y) (wrap ,address-width ,(walk (third y))))))
+                                  `(,read ,(second y) ,(at (walk (third y))))))
                            ((and (eq (car y) 'mem-write) (integerp (second y)))
                             (let ((n (second y)))
-                              `(,write ,n (wrap ,address-width ,(walk (third y)))
-                                       ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (fifth y) :be (walk (fourth y)))))))
+                              `(,write ,n ,(at (walk (third y)))
+                                       ,(if (= n 8) (wrap-if 8 (walk (fourth y))) (swap n (fifth y) :be (walk (fourth y)))))))
                            ((and space-read (eq (car y) 'wmem-read) (integerp (second y)))
                             (let ((a (walk (third y))))
                               (swap (second y) (fourth y) :le

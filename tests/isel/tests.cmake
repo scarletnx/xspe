@@ -331,6 +331,15 @@ xspe_eval_test(isel_r3krv64 ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_ISEL_CO
 xspe_mips_files(isel_vr_r3k "vr4300;r3000a" OFF)
 xspe_eval_test(isel_split ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_vr_r3k} ${isel_c60_6600}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS} ${XSPE_ISEL_C60} ${CMAKE_CURRENT_LIST_DIR}/split.lisp)
+# R3000A (flat memory) -> PPC64/PPU (Cell) through the generic pair, zero hand-authored tiles: PPC64 host
+# facts (ABI, I-cache flush, derived tile SAT self-check), all 24/24 R3000A ALU + aligned stores, :base
+# membase big-endian memory loads/stores (lbzx/lhbrx/lwbrx/stbx/sthbrx/stwbrx), all 8 conditional branches,
+# and encoder round-trip verification (src/isel/ppc.lisp)
+xspe_mips_files(isel_r3k_flat r3000a OFF)
+xspe_ppc_files(isel_ppc_cell cell OFF)
+xspe_eval_test(isel_r3kppc ${XSPE_CORE} ${isel_r3k_flat} ${isel_ppc_cell} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${XSPE_ISEL_PPC}
+    ${CMAKE_CURRENT_LIST_DIR}/r3kppc.lisp)
 # R5900 -> x86-64, a PS2 build's: the VR4300's terms (a GPR's low 64 bits); every plan proved, each load's
 # address error against the block's alignment test
 xspe_mips_files(isel_eebus r5900 ON)
@@ -505,12 +514,12 @@ xspe_eval_test(isel_ppca64 ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} 
 set_tests_properties(isel_ppca64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_ppca64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # the recompiler's glue as goals in the core vocabulary (src/isel/glue.lisp), covered on each host's own tiles
-# and proved: x86-64 (the tiles the build made once, its plans beside emitx86.lisp's forms), A64, RV64 and
-# the CDC 6600; IA-32 alone (its forms and x86-64's are not loaded together)
+# and proved: x86-64 (the tiles the build made once, its plans beside emitx86.lisp's forms), A64, RV64, PPC64
+# and the CDC 6600; IA-32 alone (its forms and x86-64's are not loaded together)
 xspe_cdc60_files(isel_glue_c60 "cdc6600" ON)
-xspe_eval_test(isel_glue ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_RV64} ${isel_glue_c60} ${XSPE_ISEL_CORE}
-    ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_A64} ${XSPE_ISEL_RV64} ${XSPE_ISEL_C60}
-    ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp ${CMAKE_CURRENT_LIST_DIR}/glue.lisp)
+xspe_eval_test(isel_glue ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_RV64} ${isel_ppc_cell} ${isel_glue_c60}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_A64} ${XSPE_ISEL_RV64} ${XSPE_ISEL_PPC}
+    ${XSPE_ISEL_C60} ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp ${CMAKE_CURRENT_LIST_DIR}/glue.lisp)
 i386_files(isel_glue_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
 xspe_eval_test(isel_glue_i386 ${XSPE_CORE} ${isel_glue_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}

@@ -33,7 +33,7 @@
 ;;;;     :reserved ((ROLE REG) ...)  registers the ABI gives a fixed use (:zero :toc :tls :gp :platform :kernel
 ;;;;                             :assembler :veneer): never a value's)
 ;;;;     :host T                 the convention the recompiler's blocks keep on a CPU host of its ISA (the
-;;;;                             recompiler's host key is the ISA's name: :x86-64, :i386, :a64; ABI-OF-HOST)
+;;;;                             recompiler's host key is the ISA's name: :x86-64, :i386, :a64, :ppc; ABI-OF-HOST)
 ;;;;
 ;;;;     :object-model PLIST     the C++ object model (below), nil when the ABI's programs have none known
 ;;;;
@@ -417,15 +417,17 @@
   ;; vtable entries) is not described from a source yet (docs/todo.md, "Shared hooks")
   :object-model nil)
 
-;; the 64-bit PowerPC ELF ABI as the PS3's PPU programs use it (src/sys/ps3/lv2/abi.lisp); the link is LR, a
-;; special register
+;; the 64-bit PowerPC ELF ABI as the PS3's PPU programs and a PPC64 host use it (src/sys/ps3/lv2/abi.lisp);
+;; the link is LR, a special register, and VMX arguments/results use V2-V13 / V2 (V20-V31 callee-saved)
 (defabi ppc64-elf :isa ppc :ref "[PPC64ELF], the calling convention"
+  :host t
   :word-bits 64
   :sp "R1" :grows :down :align 16 :red-zone 288
   :fp nil :link :lr
   :args (:int ("R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10")
-         :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8" "F9" "F10" "F11" "F12" "F13"))
-  :results (:int ("R3") :float ("F1"))
+         :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8" "F9" "F10" "F11" "F12" "F13")
+         :vec ("V2" "V3" "V4" "V5" "V6" "V7" "V8" "V9" "V10" "V11" "V12" "V13"))
+  :results (:int ("R3") :float ("F1") :vec ("V2"))
   :callee-saved ("R14" "R15" "R16" "R17" "R18" "R19" "R20" "R21" "R22" "R23" "R24" "R25" "R26" "R27" "R28"
                  "R29" "R30" "R31")
   :reserved ((:toc "R2") (:tls "R13"))
