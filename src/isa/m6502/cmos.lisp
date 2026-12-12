@@ -117,21 +117,29 @@
 ;;; read of the last byte) where odd.
 
 (defmacro defnops1 ()
-  `(defop (nop :cmos) "No Operation (1 byte, 1 cycle)" :none
-       ,(loop for hi below 16 append
-              (loop for lo in '(#x03 #x0B)
-                    for op = (+ (* 16 hi) lo)
-                    unless (member op '(#xCB #xDB))
-                      collect `(:imp ,op)))
-     nil))
+  `(progn
+     (defop (nop :cmos) "No Operation (1 byte, 1 cycle)" :none
+         ,(loop for hi below 16 append
+                (loop for lo in '(#x03 #x0B)
+                      for op = (+ (* 16 hi) lo)
+                      unless (or (member op '(#xCB #xDB))
+                                 (member op '(#x03 #x13 #x23 #x43 #x53 #x73 #x83 #x93 #xA3 #xB3 #xC3 #xD3 #xE3 #xF3)))
+                        collect `(:imp ,op)))
+       nil)
+     (defop (nop :cmos (not :huc6280)) "No Operation (1 byte, 1 cycle)" :none
+         ,(loop for op in '(#x03 #x13 #x23 #x43 #x53 #x73 #x83 #x93 #xA3 #xB3 #xC3 #xD3 #xE3 #xF3)
+                collect `(:imp ,op))
+       nil)))
 
 (defnops1)
 
 (defop (nop :cmos (not :wai-stp)) "No Operation (1 byte, 2 cycles)" :imp ((:imp #xCB)) nil)
 
 (defop (nop :cmos) "No Operation (reads its operand)" :read
-    ((:imm #x02) (:imm #x22) (:imm #x42) (:imm #x62) (:imm #x82) (:imm #xC2) (:imm #xE2)
-     (:zp #x44) (:zpx #x54) (:zpx #xD4) (:zpx #xF4) (:zpx #xDB (not :wai-stp)))
+    ((:imm #x02 (not :huc6280)) (:imm #x22 (not :huc6280)) (:imm #x42 (not :huc6280))
+     (:imm #x62 (not :huc6280)) (:imm #x82 (not :huc6280)) (:imm #xC2 (not :huc6280)) (:imm #xE2)
+     (:zp #x44 (not :huc6280)) (:zpx #x54 (not :huc6280)) (:zpx #xD4 (not :huc6280))
+     (:zpx #xF4 (not :huc6280)) (:zpx #xDB (not :wai-stp)))
   nil)
 
 (defop (nop :cmos) "No Operation (3 bytes, 4 cycles)" :none

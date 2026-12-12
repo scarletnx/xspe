@@ -247,12 +247,20 @@
   `(let ((ret ,ret))
      (push-byte (ash ret -8))
      (push-byte (wrap 8 ret))
-     (let ((vec (if (/= (m6502-nmi cpu) 0)
-                    (progn (setf (m6502-nmi cpu) 0) +vector-nmi+)
-                    +vector-irq+)))
+     (let ((vec (feature-case
+                  (:huc6280
+                   (cond ((/= (m6502-nmi cpu) 0) (setf (m6502-nmi cpu) 0) #xFFFC)
+                         ((/= ,b 0) #xFFF6)
+                         ((/= (logand (m6502-irq cpu) 4) 0) #xFFFA)
+                         ((/= (logand (m6502-irq cpu) 2) 0) #xFFF8)
+                         (t #xFFF6)))
+                  (t (if (/= (m6502-nmi cpu) 0)
+                         (progn (setf (m6502-nmi cpu) 0) +vector-nmi+)
+                         +vector-irq+)))))
        (push-byte (p-pushed ,b))
        (set-reg-field p i 1)
        (feature-case (:cmos (set-reg-field p d 0)))
+       (feature-case (:huc6280 (set-reg-field p tf 0)))
        (let* ((lo (bus-rd vec)) (hi (bus-rd (+ vec 1))))
          (branch-to (logior lo (ash hi 8))))
        ;; no poll at the sequence's end
