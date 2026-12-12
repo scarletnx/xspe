@@ -241,6 +241,13 @@ they belong to.
   instruction table and atomic operations. The repository licence
   lists no separate terms for proposals. Only encoding facts are used.
   https://github.com/WebAssembly/threads/blob/cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0/proposals/threads/Overview.md
+- **[DEX039]** Android Open Source Project, DEX version 039,
+  [Dalvik bytecode](https://source.android.com/docs/core/runtime/dalvik-bytecode)
+  and [Instruction formats](https://source.android.com/docs/core/runtime/instruction-formats),
+  editions of 2026-10-09. Apache-2.0. Instruction facts only.
+- **[DEXLIB2]** Google Inc. and dexlib2 contributors. *smali* v2.5.2,
+  [Opcode.java](https://github.com/JesusFreke/smali/blob/cbd41d36ccde221ccc4ec2aa0c15ca2fa4491a62/dexlib2/src/main/java/org/jf/dexlib2/Opcode.java),
+  BSD-3-Clause. Opcode numbers, names, reference kinds and formats.
 - **[SPIRV]** The Khronos Group. *SPIR-V* machine-readable grammars, from
   KhronosGroup/SPIRV-Headers commit `496543121ce6419f23d6fa5d7194ba66c36212d2`
   (core grammar, and `extinst.glsl.std.450.grammar.json` version 100

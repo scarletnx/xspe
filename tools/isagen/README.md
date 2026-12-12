@@ -17,6 +17,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `sources.cmake` | Each generator, its settings and the file it writes |
 | `core/scan.lisp` | A cursor over a text: spaces, an expected character, a key, C's integers in place |
 | `wasm.lisp` | WebAssembly Core 3.0 SpecTec binary and text grammars and the threads table to `src/isa/wasm/gen/opcodes.lisp` |
+| `dex.lisp` | dexlib2 Opcode.java and the Android DEX 039 format diagrams to `src/isa/dex/gen/opcodes.lisp` |
 | `rv64.lisp` | riscv-opcodes to `src/isa/rv64/gen/opcodes.lisp` |
 | `vfpu.lisp` | PPSSPP's VFPU coefficients to `src/isa/mips/gen/vfputab.lisp` |
 | `gbsm83.lisp` | gbdev's `Opcodes.json` to `src/isa/gbsm83/gen/opcodes.lisp` |

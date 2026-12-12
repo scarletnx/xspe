@@ -205,6 +205,11 @@
         "package": "wasm-threads",
         "repo": "WebAssembly/threads",
         "version": "cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0"
+    "smali": {
+        "hash": "4f9751b6a0785c59eca5fd29066534a0193088ec52c14733b91da96f774637f9a668240c1690c989519d1146449e2da21fe5bdc6405b2d55aa9363006eabf81e",
+        "package": "smali",
+        "repo": "JesusFreke/smali",
+        "version": "cbd41d36ccde221ccc4ec2aa0c15ca2fa4491a62"
     },
     "riscv-opcodes": {
         "hash": "1db6a76198fc26d8192afaaa8998c74dfb9179d7dea41372d2f51d537fd4212f2f49debe557221ba4cab044f7ff3303c7788cd9f5ee4a054ebc341986e7041dc",

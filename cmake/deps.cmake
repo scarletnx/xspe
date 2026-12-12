@@ -227,6 +227,9 @@ if(XSPE_REGEN)
     endforeach()
     set(XSPE_WASM_SPEC "${wasm-spec_SOURCE_DIR}/specification/wasm-3.0")
     set(XSPE_WASM_THREADS "${wasm-threads_SOURCE_DIR}/proposals/threads/Overview.md")
+    # Android DEX instruction formats [DEXLIB2].
+    AddJsonPackage(NAME smali DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
+    set(XSPE_DEX_TABLE "${smali_SOURCE_DIR}/dexlib2/src/main/java/org/jf/dexlib2/Opcode.java")
 
     # the RISC-V encodings (src/isa/rv64/gen, tools/isagen/rv64.lisp)
     AddJsonPackage(NAME riscv-opcodes DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)

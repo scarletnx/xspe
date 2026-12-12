@@ -25,6 +25,9 @@ endif()
 # WebAssembly Core 3.0 and the threads proposal.
 xspe_isagen(wasm SOURCE wasm.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/wasm/gen/opcodes.lisp
     SETTINGS spec=${XSPE_WASM_SPEC} threads=${XSPE_WASM_THREADS})
+# Standard Android DEX instructions and data payloads.
+xspe_isagen(dex SOURCE dex.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/dex/gen/opcodes.lisp
+    SETTINGS table=${XSPE_DEX_TABLE})
 
 # RISC-V: riscv-opcodes (cmake/deps.cmake). The extensions read, in order: RV64G (I, M, A, F, D, Zicsr,
 # Zifencei); add one here and regenerate to describe more of RISC-V.

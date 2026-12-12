@@ -147,6 +147,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.CBC`
 - `ISA.CRIS`
 - `ISA.CUDA`
+- `ISA.DEX`
 - `ISA.DX12`
 - `ISA.DXBC`
 - `ISA.DXIL`
