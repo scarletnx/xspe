@@ -252,12 +252,16 @@
   (defun eu-sem-choices ()
     "((op-number cmod-or-nil signed-or-nil params body) ...): eusem.lisp's forms the executor takes"
     (let ((forms (remove-if (lambda (s) (let ((e (getf (rest s) :emit)))
-                                          (or (/= (third e) 0)
+                                          (or (null e)
+                                              (null (assoc (i915-encoding) (getf (rest (i915-op-spec (first e))) :hw)
+                                                           :test #'string=))
+                                              (/= (third e) 0)
+                                              (> (length (getf (rest s) :params)) 3)
                                               (not (member (fourth e) '("ud" "d" "f" "hf") :test #'string=)))))
                             (i915-sem-list))))
       (mapcar (lambda (s)
                 (let* ((e (getf (rest s) :emit)) (op (first e))
-                       (by-cmod (member op '("cmp" "sel" "math") :test #'string=))
+                       (by-cmod (member op '("cmp" "cmpn" "sel" "csel" "math") :test #'string=))
                        (twins (remove-if-not (lambda (o) (let ((f (getf (rest o) :emit)))
                                                            (and (string= (first f) op)
                                                                 (or (not by-cmod) (= (second f) (second e))))))
@@ -305,7 +309,9 @@
   "the widest execution size eusem.lisp gives the form of opcode OP and condition modifier (or function) CMOD"
   `(cond ,@(loop for s in (i915-sem-list)
                  for e = (getf (rest s) :emit)
-                 when (< (getf (rest s) :max-exec) 32)
+                 when (and e
+                           (assoc (i915-encoding) (getf (rest (i915-op-spec (first e))) :hw) :test #'string=)
+                           (< (getf (rest s) :max-exec) 32))
                    collect `((and (= ,op ,(i915-op-hw (first e))) (= ,cmod ,(second e))) ,(getf (rest s) :max-exec)))
          (t 32)))
 

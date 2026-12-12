@@ -24,8 +24,11 @@
   (defvar *i915-tiles* nil)
 
   (defun i915-tiles ()
-    "every EU form as a tile"
-    (or *i915-tiles* (setq *i915-tiles* (mapcar #'i915-tile (isa.i915::i915-sem-list)))))
+    "every Gen 9 scalar host EU form as a tile"
+    (or *i915-tiles*
+        (setq *i915-tiles*
+              (mapcar #'i915-tile
+                      (remove-if-not (lambda (s) (getf (rest s) :host)) (isa.i915::i915-sem-list))))))
 
   (defun i915-tile-cost (op kind)
     "the issue cycles of form OP (eusem.lisp)"

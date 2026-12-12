@@ -37,6 +37,8 @@ xspe_eval_test(i915_drm ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/smoke.lisp ${i91
 xspe_eval_test(i915_drm_xe ${XSPE_CORE} ${XSPE_I915_LNL} ${i915_t}/smoke.lisp ${i915_t}/drmxe.lisp)
 # the Pre_Xe encoder (src/isa/i915/euenc.lisp) against the words of Mesa's EU tests (skl)
 xspe_eval_test(i915_euenc ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euenc.lisp ${i915_t}/euenc.lisp)
+# EU semantics across all 92 opcodes of gen/eu.lisp (src/isa/i915/eusem.lisp)
+xspe_eval_test(i915_eusem ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/eusem.lisp ${i915_t}/eusem.lisp)
 # a compute dispatch (src/isa/i915/gpgpu.lisp) of the fill kernel (csfill.lisp) against the reference kernel
 xspe_eval_test(i915_cs ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euenc.lisp ${i915_src}/eusem.lisp ${i915_src}/euexec.lisp
     ${i915_src}/gpgpu.lisp ${i915_t}/csflow.lisp ${i915_t}/csfill.lisp
