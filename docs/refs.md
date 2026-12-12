@@ -82,6 +82,7 @@
   * [TI MSP430 / MSP430X (src/isa/msp430, tools/isagen/msp430.lisp)](#ti-msp430--msp430x-srcisamsp430-toolsisagenmsp430lisp)
   * [Synopsys ARC (src/isa/arc, tools/isagen/arc.lisp)](#synopsys-arc-srcisaarc-toolsisagenarclisp)
   * [LatticeMico32 (src/isa/lm32, tools/isagen/lm32.lisp)](#latticemico32-srcisalm32-toolsisagenlm32lisp)
+  * [Andes NDS32 (src/isa/nds32, tools/isagen/nds32.lisp)](#andes-nds32-srcisands32-toolsisagennds32lisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5264,6 +5265,25 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[BINUTILS]** (above) gives `opcodes/lm32-desc.c` and `opcodes/lm32-opc.c`
   (GPL-3.0-or-later): `tools/isagen/lm32.lisp` generates
   `src/isa/lm32/gen/opcodes.lisp` (all 62 hardware encodings) from them.
+
+### Andes NDS32 (src/isa/nds32, tools/isagen/nds32.lisp)
+
+- **[ANDESTARV3]** Andes Technology Corporation. *AndeStar V3 Instruction Set
+  Architecture (ISA) Specification*, Revision 1.6 (UM065), 2016. Architected
+  state (32 general-purpose registers `$r0..$r31` with `$fp=$r28`, `$gp=$r29`,
+  `$lp=$r30`, `$sp=$r31`, `d0`/`d1` 64-bit accumulators in USR space, PSW with
+  `GIE`/`BE`/`OV`, SR/USR spaces, 32 single/double FPRs and `FPCSR`/`FPCFG`),
+  mixed 16/32-bit big-endian instruction stream (bit 31 = 1 selects 16-bit),
+  bi-endian data memory (`setend.l`/`setend.b`), base V3/V3M ALU, shift-ALU,
+  Perf/Perf2 (`max`/`min`/`ave`/`abs`/`clip*`/`clz`/`clo`/`bset`/`bclr`/
+  `btgl`/`btst`/`bse`/`bsp`/`pbsad*`), String (`ffb`/`ffbi`/`ffmism`/
+  `flmism`/`ffzmism`), Saturating (`kadd*`/`ksub*`/`kdm*`/`khm*`/`kslraw*`),
+  `lmw`/`smw`/`push25`/`pop25`, `llw`/`scw`, and IEEE 754 SP/DP FPU
+  (`src/isa/nds32`).
+- **[BINUTILS]** (above) gives `include/opcode/nds32.h`, `opcodes/nds32-asm.h`,
+  `opcodes/nds32-asm.c`, `opcodes/nds32-opc.h` and `opcodes/nds32-dis.c`
+  (GPL-3.0-or-later): `tools/isagen/nds32.lisp` generates
+  `src/isa/nds32/gen/opcodes.lisp` (676 canonical encodings) from them.
 
 ### Host: window systems (docs/window.md)
 

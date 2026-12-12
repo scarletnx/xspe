@@ -1,0 +1,32 @@
+;;;; enc.lisp - NDS32 encoding coverage and decoder verification (v3f model).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.nds32)
+
+(let ((ok t))
+  (flet ((check (label got want)
+           (unless (eql got want)
+             (setq ok nil)
+             (format t "FAIL ~A: got ~S want ~S~%" label got want))))
+    (check "gen-total" (length (nds-encodings)) 676)
+    (check "scalar-total" (length (nds-scalar-encodings)) 386)
+    (let* ((l32 (isa-insn-list 'nds32))
+           (l16 (isa-insn-list 'nds16))
+           (got-names (append (mapcar #'insn-name l32) (mapcar #'insn-name l16)))
+           (want-names (mapcar #'first (nds-model-encodings))))
+      (check "v3f-total" (length got-names) 386)
+      (dolist (n want-names)
+        (unless (member n got-names)
+          (check (format nil "missing/~A" n) nil t)))
+      ;; Every 32-bit and 16-bit instruction decodes cleanly
+      (let ((ok32 0) (ok16 0))
+        (dolist (i l32)
+          (let ((idx (nds32-decode (insn-match i))))
+            (if (>= idx 0) (incf ok32) (check (format nil "dec32/~A" (insn-name i)) idx '>=0))))
+        (dolist (i l16)
+          (let ((idx (nds16-decode (insn-match i))))
+            (if (>= idx 0) (incf ok16) (check (format nil "dec16/~A" (insn-name i)) idx '>=0))))
+        (check "dec32-all" ok32 (length l32))
+        (check "dec16-all" ok16 (length l16)))))
+  (format t "~A (386/386 AndeStar V3F encodings verified)~%" (if ok "PASS" "FAIL"))
+  (unless ok (error "nds32_enc failed")))

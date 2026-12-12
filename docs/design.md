@@ -433,6 +433,10 @@ src/isa/arc       Synopsys ARC 32-bit ARCompact / ARCv2 (archs, arcem, arc700): 
 src/isa/lm32      LatticeMico32 32-bit big-endian RISC (lm32, lm32min): all 62 CGEN encodings
                   generated from GNU binutils (tools/isagen/lm32.lisp), full integer, compare,
                   mul/div, barrel-shift, sign-extend, CSR and exception semantics ([LM32PRM], [BINUTILS])
+src/isa/nds32     Andes NDS32 / AndeStar V3 (v3f, v3m): all 676 16/32-bit encodings
+                  generated from GNU binutils (tools/isagen/nds32.lisp), full scalar,
+                  16-bit compressed, Perf/Perf2, String, Saturating, LLW/SCW, LMW/SMW,
+                  PUSH25/POP25, bi-endian data and IEEE 754 SP/DP FPU ([ANDESTARV3], [BINUTILS])
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,

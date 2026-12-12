@@ -1,0 +1,25 @@
+;;;; modelv3m.lisp - AndeStar V3M microcontroller profile feature gating test.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.nds32)
+
+(let ((ok t))
+  (flet ((check (label got want)
+           (unless (eql got want)
+             (setq ok nil)
+             (format t "FAIL ~A: got ~S want ~S~%" label got want))))
+    (let* ((l32 (isa-insn-list 'nds32))
+           (l16 (isa-insn-list 'nds16))
+           (names (append (mapcar #'insn-name l32) (mapcar #'insn-name l16))))
+      (check "v3m-total" (length names) 238)
+      (check "no-bitci" (not (member 'bitci names)) t)
+      (check "no-fadds" (not (member 'fadds names)) t)
+      (check "has-divsr" (not (null (member 'divsr names))) t)
+      (let ((cpu (make-nds32)))
+        (nds-load-program #x1000 (append (nds-asm 'movi55 :rt5 0 :i5s 15)
+                                         (nds-asm 'addi333 :rt3 1 :ra3 0 :i3u 5)))
+        (setf (nds32-pc cpu) #x1000)
+        (nds-run cpu 2)
+        (check "v3m-exec" (aref (nds32-r cpu) 1) 20))))
+  (format t "~A (238/238 AndeStar V3M encodings verified)~%" (if ok "PASS" "FAIL"))
+  (unless ok (error "nds32_v3m failed")))

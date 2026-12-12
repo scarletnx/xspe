@@ -357,6 +357,7 @@ if(XSPE_REGEN)
     # the IA-64 encodings (src/isa/ia64/gen, tools/isagen/ia64.lisp): the same binutils, its instruction tables
     # (opcodes/ia64-opc-*.c) and its operand table (bfd/cpu-ia64-opc.c)
     # the ARC encodings (src/isa/arc/gen, tools/isagen/arc.lisp): the same binutils, opcodes/arc-tbl.h
+    # the NDS32 encodings (src/isa/nds32/gen, tools/isagen/nds32.lisp): the same binutils, opcodes/nds32-*.[ch]
     set(XSPE_IA64_OPC "${binutils_SOURCE_DIR}/opcodes/ia64-opc-a.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-i.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-m.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-b.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-f.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-x.c"
         CACHE INTERNAL "binutils' IA-64 instruction tables")
     # the Adreno GPUs' register database and ir3 (src/isa/adreno/gen, tools/isagen/adreno.lisp): Mesa's release

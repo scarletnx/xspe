@@ -1,0 +1,2 @@
+PASS (NDS32 integer/Perf/String/Sat/bi-endian/atomic/16-bit semantics verified)
+[exit 0]
