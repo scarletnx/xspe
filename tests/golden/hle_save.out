@@ -24,8 +24,9 @@ ok list auto load done
 ok fixed load: a name no save has is a new save
 ok fixed load done
 ok funcFixed's OK_LAST ends it
-savedata: the fixed save: funcFixed answered 2, none of 0 (OK_NEXT), 1 (OK_LAST) and the errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM
-ok funcFixed's OK_LAST_NOCONFIRM is refused
+ok funcFixed's OK_LAST_NOCONFIRM ends it
+savedata: the fixed save: funcFixed answered 3, none of 0 to 2 (OK_NEXT, OK_LAST, OK_LAST_NOCONFIRM) and the errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM
+ok funcFixed's 3 is refused
 savedata: the fixed save: fixedSet's option 2 is none of 0 (NONE) and 1 (NOCONFIRM): CELL_SAVEDATA_ERROR_PARAM
 ok fixedSet's option 2 is refused
 savedata: the fixed save: dirName is 0: CELL_SAVEDATA_ERROR_PARAM
@@ -42,8 +43,10 @@ ok empty list
 ok cancel
 savedata: the list load: funcStat 00000000 and funcFile 00500020 are both needed: CELL_SAVEDATA_ERROR_PARAM
 ok no stat callback
-savedata: the auto load: funcStat answered 2, none of 0 (OK_NEXT), 1 (OK_LAST) and the errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM
-ok funcStat's OK_LAST_NOCONFIRM: refused, said
+ok funcStat's OK_LAST_NOCONFIRM ends it
+savedata: the auto load: funcStat answered 3, none of 0 to 2 (OK_NEXT, OK_LAST, OK_LAST_NOCONFIRM) and the errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM
+ok funcStat's 3: refused, said
+ok funcList's OK_LAST_NOCONFIRM ends it
 savedata: the auto save: funcStat gave setParam 0 for a new save, which is made from it: CELL_SAVEDATA_ERROR_PARAM
 ok a new save with no setParam: refused, said
 savedata: the auto save: dirName "bad/name" is not a save directory's name (1 to 31 of A-Z, 0-9, - and _): CELL_SAVEDATA_ERROR_PARAM
@@ -60,6 +63,7 @@ savedata: the auto save: fileSet's fileBufSize 8 is below its fileSize 16: CELL_
 ok a buffer below the size: refused, said with both
 savedata: the auto save: fileSet's fileOperation 7 is none of 0 to 3: CELL_SAVEDATA_ERROR_PARAM
 ok fileOperation 7: refused, said
+ok funcFile's OK_LAST_NOCONFIRM ends it
 savedata: the auto save: funcFile answered 7, none of 0 to 2 (OK_NEXT, OK_LAST, OK_LAST_NOCONFIRM) and the errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM
 ok funcFile's 7: refused, said
 savedata: the list load: listSet's focusPosition 9 is none of 0 to 5: CELL_SAVEDATA_ERROR_PARAM

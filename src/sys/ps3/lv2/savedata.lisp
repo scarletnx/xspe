@@ -331,11 +331,8 @@
           (3 (lib:say-on 0 "funcFile"))
           (5 (lib:say-on 0 "funcFixed"))
           (t (lib:say-on 0 "funcDone")))
-        (if (or (= *sd-stage* sd-stage-stat) (= *sd-stage* sd-stage-fixed))
-            (lib:say 0 " answered " (dec code) ", none of 0 (OK_NEXT), 1 (OK_LAST) and the errors -1 to -5: "
-                     "CELL_SAVEDATA_ERROR_PARAM")
-            (lib:say 0 " answered " (dec code) ", none of 0 to 2 (OK_NEXT, OK_LAST, OK_LAST_NOCONFIRM) and the "
-                     "errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM"))
+        (lib:say 0 " answered " (dec code) ", none of 0 to 2 (OK_NEXT, OK_LAST, OK_LAST_NOCONFIRM) and the "
+                 "errors -1 to -5: CELL_SAVEDATA_ERROR_PARAM")
         cell_savedata_error_param)))
 
 (defun sd-result ()
@@ -585,7 +582,8 @@
   (declare (type ppu cpu))
   (let ((r (sd-result)) (ss (sd sd-stat-set)))
     (cond
-      ((= r cell_savedata_cbresult_ok_last) (sd-finish cpu cell_ok))
+      ((or (= r cell_savedata_cbresult_ok_last) (= r cell_savedata_cbresult_ok_last_noconfirm))
+       (sd-finish cpu cell_ok))
       ((/= r cell_savedata_cbresult_ok_next) (sd-finish cpu (sd-cb-error r)))
       (t
        (let* ((param (guest-ref sd-stat-set set-param ss)) (given (guest-ref sd-stat-set re-create-mode ss))
@@ -767,8 +765,8 @@
                                 (guest-ref sd-set-buf buf-size *sd-set-buf*) 0))
                   (sd-stat cpu))))))))))
 
-;; funcFixed names the save in fixedSet: OK_LAST ends the operation with CELL_OK (OK_LAST_NOCONFIRM is no
-;; answer of it), a name that is none is refused, option NONE would ask the user to confirm and is taken as
+;; funcFixed names the save in fixedSet: OK_LAST or OK_LAST_NOCONFIRM ends the operation with CELL_OK,
+;; a name that is none is refused, option NONE would ask the user to confirm and is taken as
 ;; a yes (no dialog), NOCONFIRM goes on; a delete then deletes and calls funcDone, the others go to funcStat
 ;; ([RPCS3] cellSaveData.cpp, savedata_op's funcFixed; facts only).
 (defun sd-after-fixed (cpu)
@@ -776,7 +774,8 @@
   (let* ((r (sd-result)) (fs (sd sd-fixed-set)) (d (guest-ref sd-fixed-set dir-name fs))
          (opt (guest-ref sd-fixed-set option fs)))
     (cond
-      ((= r cell_savedata_cbresult_ok_last) (sd-finish cpu cell_ok))
+      ((or (= r cell_savedata_cbresult_ok_last) (= r cell_savedata_cbresult_ok_last_noconfirm))
+       (sd-finish cpu cell_ok))
       ((/= r cell_savedata_cbresult_ok_next) (sd-finish cpu (sd-cb-error r)))
       ((or (= d 0) (not (sd-dir-name-ok d))) (sd-finish cpu (sd-dir-refused *sd-op* 0 d)))
       ((> opt cell_savedata_option_noconfirm)

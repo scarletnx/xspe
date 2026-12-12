@@ -209,10 +209,13 @@
   (start9 cpu "cellSaveDataListAutoLoad" 0 0 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
   (cb-return cpu 1)
   (check "funcFixed's OK_LAST ends it" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
-  ;; refusals, each said with its value
   (start cpu "cellSaveDataFixedSave" 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
   (cb-return cpu 2)
-  (check "funcFixed's OK_LAST_NOCONFIRM is refused" (r3 cpu) cell_savedata_error_param)
+  (check "funcFixed's OK_LAST_NOCONFIRM ends it" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
+  ;; refusals, each said with its value
+  (start cpu "cellSaveDataFixedSave" 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
+  (cb-return cpu 3)
+  (check "funcFixed's 3 is refused" (r3 cpu) cell_savedata_error_param)
   (start cpu "cellSaveDataFixedSave" 0 *set-list* *set-buf* *f-fixed* *f-stat* *f-file* 0)
   (fixed-set cpu *dirname* 2)
   (cb-return cpu 0)
@@ -275,8 +278,14 @@
     (mem-write 32 (+ fs 44) buf)))
 (let ((cpu (make-cpu)))
   (start cpu "cellSaveDataAutoLoad2" 0 *dir3* 0 *set-buf* *f-stat* *f-file* 0 0)
-  (cb-return cpu 2)                        ; OK_LAST_NOCONFIRM, which funcStat may not answer
-  (check "funcStat's OK_LAST_NOCONFIRM: refused, said" (r3 cpu) cell_savedata_error_param)
+  (cb-return cpu 2)                        ; OK_LAST_NOCONFIRM
+  (check "funcStat's OK_LAST_NOCONFIRM ends it" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
+  (start cpu "cellSaveDataAutoLoad2" 0 *dir3* 0 *set-buf* *f-stat* *f-file* 0 0)
+  (cb-return cpu 3)
+  (check "funcStat's 3: refused, said" (r3 cpu) cell_savedata_error_param)
+  (start cpu "cellSaveDataListLoad2" 0 *set-list* *set-buf* *f-list* *f-stat* *f-file* 0 0)
+  (cb-return cpu 2)
+  (check "funcList's OK_LAST_NOCONFIRM ends it" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
   (start cpu "cellSaveDataAutoSave2" 0 *dir3* 0 *set-buf* *f-stat* *f-file* 0 0)
   (cb-return cpu 0)                        ; OK_NEXT with no setParam for a new save
   (check "a new save with no setParam: refused, said" (r3 cpu) cell_savedata_error_param)
@@ -309,6 +318,9 @@
     (file-set cpu 7 1 *fname* 4 4 *data*)
     (cb-return cpu 0)
     (check "fileOperation 7: refused, said" (r3 cpu) cell_savedata_error_param)
+    (to-file)
+    (cb-return cpu 2)
+    (check "funcFile's OK_LAST_NOCONFIRM ends it" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
     (to-file)
     (cb-return cpu 7)
     (check "funcFile's 7: refused, said" (r3 cpu) cell_savedata_error_param)))
