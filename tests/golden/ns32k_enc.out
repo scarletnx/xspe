@@ -1,0 +1,24 @@
+ns32032  all-encodings-roundtrip                    00000135
+ns32532  all-encodings-roundtrip                    0000013E
+ns32032  absent-cinv                                00000000
+ns32532  present-cinv                               00000001
+ns32032  absent-dotf                                00000000
+ns32532  present-dotf                               00000001
+ns32032  absent-dotl                                00000000
+ns32532  present-dotl                               00000001
+ns32032  absent-logbf                               00000000
+ns32532  present-logbf                              00000001
+ns32032  absent-logbl                               00000000
+ns32532  present-logbl                              00000001
+ns32032  absent-polyf                               00000000
+ns32532  present-polyf                              00000001
+ns32032  absent-polyl                               00000000
+ns32532  present-polyl                              00000001
+ns32032  absent-scalbf                              00000000
+ns32532  present-scalbf                             00000001
+ns32032  absent-scalbl                              00000000
+ns32532  present-scalbl                             00000001
+ns32032  illegal-0xff                               00000000
+ns32532  illegal-0xff                               00000000
+22 checks, 0 wrong
+[exit 0]

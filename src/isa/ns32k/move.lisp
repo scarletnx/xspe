@@ -1,0 +1,241 @@
+;;;; move.lisp - NS32000 moves, extensions, block moves, strings, save/restore and stack frames.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.ns32k)
+
+;;; ---- mov, movq, addr ----
+
+(def-ns32k-bwd mov (sz)
+  (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
+  (let ((v (ns32k-op-read32 cpu 0 sz 0)))
+    (ns32k-op-write32 cpu 1 sz v 0)))
+
+(def-ns32k-bwd movq (sz)
+  (ns32k-prep1 cpu g1 sz 0)
+  (let ((v (logand (ns32k-sext32 q 4) (ns32k-size-mask sz))))
+    (ns32k-op-write32 cpu 0 sz v 0)))
+
+(defns32k addr ()
+  (ns32k-prep2 cpu g1 4 0 g2 4 0)
+  (let ((ea (ns32k-op-ea cpu 0)))
+    (ns32k-op-write32 cpu 1 4 ea 0)))
+
+;;; ---- Sign-extending and zero-extending moves ----
+
+(defns32k movxbw ()
+  (ns32k-prep2 cpu g1 1 0 g2 2 0)
+  (let ((v (logand (ns32k-sext32 (ns32k-op-read32 cpu 0 1 0) 8) #xFFFF)))
+    (ns32k-op-write32 cpu 1 2 v 0)))
+
+(defns32k movxbd ()
+  (ns32k-prep2 cpu g1 1 0 g2 4 0)
+  (let ((v (ns32k-sext32 (ns32k-op-read32 cpu 0 1 0) 8)))
+    (ns32k-op-write32 cpu 1 4 v 0)))
+
+(defns32k movxwd ()
+  (ns32k-prep2 cpu g1 2 0 g2 4 0)
+  (let ((v (ns32k-sext32 (ns32k-op-read32 cpu 0 2 0) 16)))
+    (ns32k-op-write32 cpu 1 4 v 0)))
+
+(defns32k movzbw ()
+  (ns32k-prep2 cpu g1 1 0 g2 2 0)
+  (ns32k-op-write32 cpu 1 2 (logand (ns32k-op-read32 cpu 0 1 0) #xFF) 0))
+
+(defns32k movzbd ()
+  (ns32k-prep2 cpu g1 1 0 g2 4 0)
+  (ns32k-op-write32 cpu 1 4 (logand (ns32k-op-read32 cpu 0 1 0) #xFF) 0))
+
+(defns32k movzwd ()
+  (ns32k-prep2 cpu g1 2 0 g2 4 0)
+  (ns32k-op-write32 cpu 1 4 (logand (ns32k-op-read32 cpu 0 2 0) #xFFFF) 0))
+
+;;; ---- Supervisor/user space moves (flat memory model, privileged check) ----
+
+(def-ns32k-bwd movsu (sz)
+  (if (ns32k-flag-p cpu +psr-u+)
+      (ns32k-raise cpu +exc-priv+)
+      (progn
+        (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
+        (let ((v (ns32k-rmem cpu (ns32k-op-ea cpu 0) sz)))
+          (ns32k-wmem cpu (ns32k-op-ea cpu 1) sz v)))))
+
+(def-ns32k-bwd movus (sz)
+  (if (ns32k-flag-p cpu +psr-u+)
+      (ns32k-raise cpu +exc-priv+)
+      (progn
+        (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
+        (let ((v (ns32k-rmem cpu (ns32k-op-ea cpu 0) sz)))
+          (ns32k-wmem cpu (ns32k-op-ea cpu 1) sz v)))))
+
+;;; ---- Block moves & block compares (movm{b,w,d}, cmpm{b,w,d}) ----
+
+(def-ns32k-bwd movm (sz)
+  (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
+  (let* ((disp (ns32k-stream-disp cpu))
+         (cnt (+ (truncate disp sz) 1))
+         (src (ns32k-op-ea cpu 0))
+         (dst (ns32k-op-ea cpu 1))
+         (i 0))
+    (declare (type (unsigned-byte 32) cnt src dst i))
+    (loop while (< i cnt)
+          do (ns32k-wmem cpu dst sz (ns32k-rmem cpu src sz))
+             (setq src (n32 (+ src sz))
+                   dst (n32 (+ dst sz))
+                   i (+ i 1)))))
+
+(def-ns32k-bwd cmpm (sz)
+  (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
+  (let* ((disp (ns32k-stream-disp cpu))
+         (cnt (+ (truncate disp sz) 1))
+         (s1 (ns32k-op-ea cpu 0))
+         (s2 (ns32k-op-ea cpu 1))
+         (i 0)
+         (done 0))
+    (declare (type (unsigned-byte 32) cnt s1 s2 i) (type (unsigned-byte 8) done))
+    (ns32k-set-cmp cpu 0 0 sz)
+    (loop while (and (< i cnt) (= done 0))
+          do (let ((v1 (the (unsigned-byte 32) (logand (ns32k-rmem cpu s1 sz) #xFFFFFFFF)))
+                   (v2 (the (unsigned-byte 32) (logand (ns32k-rmem cpu s2 sz) #xFFFFFFFF))))
+               (ns32k-set-cmp cpu v1 v2 sz)
+               (if (/= v1 v2)
+                   (setq done 1)
+                   (setq s1 (n32 (+ s1 sz))
+                         s2 (n32 (+ s2 sz))
+                         i (+ i 1)))))))
+
+;;; ---- String instructions (movs/cmps/skps, normal and translated) ----
+;;; R0 = count, R1 = src1 addr, R2 = dst/src2 addr, R3 = translation table, R4 = match value.
+;;; opt bits: bit 0 = B (backward), bits 2..1 = UW (01=while, 11=until).
+
+(defun ns32k-str-match-stop (v r4 uw sz)
+  (declare (type (unsigned-byte 32) v r4) (type (unsigned-byte 8) uw sz))
+  (let* ((mask (ns32k-size-mask sz))
+         (eqp (= (logand v mask) (logand r4 mask))))
+    (cond ((= uw 1) (not eqp))   ; W (while equal): stop when != R4
+          ((= uw 3) eqp)         ; U (until equal): stop when == R4
+          (t        nil))))
+
+(defun ns32k-do-movs (cpu opt sz translated)
+  (declare (type ns32k-cpu cpu) (type (unsigned-byte 8) opt sz translated))
+  (let* ((back (not (zerop (logand opt 1))))
+         (uw (logand (ash opt -1) 3))
+         (step (if back (n32 (- 0 sz)) (the (unsigned-byte 32) sz)))
+         (r (ns32k-r cpu))
+         (r4 (aref r 4))
+         (r3 (aref r 3))
+         (stopped 0))
+    (declare (type (unsigned-byte 8) stopped))
+    (ns32k-set-flag cpu +psr-f+ 0)
+    (loop while (and (/= (aref r 0) 0) (= stopped 0))
+          do (let* ((raw (the (unsigned-byte 32) (logand (ns32k-rmem cpu (aref r 1) sz) #xFFFFFFFF)))
+                    (val (if (not (zerop translated))
+                             (the (unsigned-byte 32) (ns32k-r8 cpu (n32 (+ r3 (logand raw #xFF)))))
+                             raw)))
+               (if (ns32k-str-match-stop val r4 uw sz)
+                   (progn (ns32k-set-flag cpu +psr-f+ 1)
+                          (setq stopped 1))
+                   (progn (ns32k-wmem cpu (aref r 2) sz (the (unsigned-byte 64) val))
+                          (setf (aref r 1) (n32 (+ (aref r 1) step))
+                                (aref r 2) (n32 (+ (aref r 2) step))
+                                (aref r 0) (n32 (- (aref r 0) 1))))))))
+  0)
+
+(defun ns32k-do-cmps (cpu opt sz translated)
+  (declare (type ns32k-cpu cpu) (type (unsigned-byte 8) opt sz translated))
+  (let* ((back (not (zerop (logand opt 1))))
+         (uw (logand (ash opt -1) 3))
+         (step (if back (n32 (- 0 sz)) (the (unsigned-byte 32) sz)))
+         (r (ns32k-r cpu))
+         (r4 (aref r 4))
+         (r3 (aref r 3))
+         (stopped 0))
+    (declare (type (unsigned-byte 8) stopped))
+    (ns32k-set-flag cpu +psr-f+ 0)
+    (ns32k-set-cmp cpu 0 0 sz)
+    (loop while (and (/= (aref r 0) 0) (= stopped 0))
+          do (let* ((raw1 (the (unsigned-byte 32) (logand (ns32k-rmem cpu (aref r 1) sz) #xFFFFFFFF)))
+                    (v1 (if (not (zerop translated))
+                            (the (unsigned-byte 32) (ns32k-r8 cpu (n32 (+ r3 (logand raw1 #xFF)))))
+                            raw1))
+                    (v2 (the (unsigned-byte 32) (logand (ns32k-rmem cpu (aref r 2) sz) #xFFFFFFFF))))
+               (cond ((ns32k-str-match-stop v1 r4 uw sz)
+                      (ns32k-set-flag cpu +psr-f+ 1)
+                      (setq stopped 1))
+                     ((/= v1 v2)
+                      (ns32k-set-cmp cpu v1 v2 sz)
+                      (setq stopped 1))
+                     (t
+                      (setf (aref r 1) (n32 (+ (aref r 1) step))
+                            (aref r 2) (n32 (+ (aref r 2) step))
+                            (aref r 0) (n32 (- (aref r 0) 1))))))))
+  0)
+
+(defun ns32k-do-skps (cpu opt sz translated)
+  (declare (type ns32k-cpu cpu) (type (unsigned-byte 8) opt sz translated))
+  (let* ((back (not (zerop (logand opt 1))))
+         (uw (logand (ash opt -1) 3))
+         (step (if back (n32 (- 0 sz)) (the (unsigned-byte 32) sz)))
+         (r (ns32k-r cpu))
+         (r4 (aref r 4))
+         (r3 (aref r 3))
+         (stopped 0))
+    (declare (type (unsigned-byte 8) stopped))
+    (ns32k-set-flag cpu +psr-f+ 0)
+    (loop while (and (/= (aref r 0) 0) (= stopped 0))
+          do (let* ((raw (the (unsigned-byte 32) (logand (ns32k-rmem cpu (aref r 1) sz) #xFFFFFFFF)))
+                    (val (if (not (zerop translated))
+                             (the (unsigned-byte 32) (ns32k-r8 cpu (n32 (+ r3 (logand raw #xFF)))))
+                             raw)))
+               (if (ns32k-str-match-stop val r4 uw sz)
+                   (progn (ns32k-set-flag cpu +psr-f+ 1)
+                          (setq stopped 1))
+                   (setf (aref r 1) (n32 (+ (aref r 1) step))
+                         (aref r 0) (n32 (- (aref r 0) 1)))))))
+  0)
+
+(def-ns32k-bwd movs (sz) (ns32k-do-movs cpu opt sz 0))
+(def-ns32k-bwd cmps (sz) (ns32k-do-cmps cpu opt sz 0))
+(def-ns32k-bwd skps (sz) (ns32k-do-skps cpu opt sz 0))
+(defns32k movst () (ns32k-do-movs cpu opt 1 1))
+(defns32k cmpst () (ns32k-do-cmps cpu opt 1 1))
+(defns32k skpst () (ns32k-do-skps cpu opt 1 1))
+
+;;; ---- Stack frame & register save/restore ----
+
+(defns32k save ()
+  (let ((mask (ns32k-stream-u8 cpu)))
+    (dotimes (i 8)
+      (when (not (zerop (logand mask (ash 1 i))))
+        (ns32k-push32 cpu (aref (ns32k-r cpu) i))))))
+
+(defns32k restore ()
+  (let ((mask (ns32k-stream-u8 cpu)))
+    ;; opt_u: bit 0 = r7, bit 7 = r0
+    (dotimes (i 8)
+      (when (not (zerop (logand mask (ash 1 i))))
+        (setf (aref (ns32k-r cpu) (- 7 i)) (ns32k-pop32 cpu))))))
+
+(defns32k enter ()
+  (let* ((mask (ns32k-stream-u8 cpu))
+         (disp (ns32k-stream-disp cpu)))
+    (ns32k-push32 cpu (ns32k-fp cpu))
+    (setf (ns32k-fp cpu) (ns32k-sp cpu))
+    (ns32k-set-sp cpu (n32 (- (ns32k-sp cpu) disp)))
+    (dotimes (i 8)
+      (when (not (zerop (logand mask (ash 1 i))))
+        (ns32k-push32 cpu (aref (ns32k-r cpu) i))))))
+
+(defns32k exit ()
+  (let ((mask (ns32k-stream-u8 cpu)))
+    (dotimes (i 8)
+      (when (not (zerop (logand mask (ash 1 i))))
+        (setf (aref (ns32k-r cpu) (- 7 i)) (ns32k-pop32 cpu))))
+    (ns32k-set-sp cpu (ns32k-fp cpu))
+    (setf (ns32k-fp cpu) (ns32k-pop32 cpu))))
+
+(def-ns32k-bwd adjsp (sz)
+  (ns32k-prep1 cpu g1 sz 0)
+  (let* ((v (ns32k-op-read32 cpu 0 sz 0))
+         (sv (ns32k-sext32 v (ns32k-size-bits sz))))
+    ;; ADJSP subtracts signed operand from SP
+    (ns32k-set-sp cpu (n32 (- (ns32k-sp cpu) sv)))))

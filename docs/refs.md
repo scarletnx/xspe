@@ -35,6 +35,7 @@
   * [Hitachi/Renesas SuperH (src/isa/sh: the SH-1, SH-2, SH-3, SH-4)](#hitachirenesas-superh-srcisash-the-sh-1-sh-2-sh-3-sh-4)
   * [The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)](#the-nintendo-dss-display-srcisandsgx-srcisands2d-srcsysndsgpulisp)
   * [Hitachi/Renesas H8/300 family (src/isa/h8300: H8/300, H8/300H, H8S, H8SX)](#hitachirenesas-h8300-family-srcisah8300-h8300-h8300h-h8s-h8sx)
+  * [National Semiconductor NS32000 family (src/isa/ns32k: NS32032, NS32532)](#national-semiconductor-ns32000-family-srcisans32k-ns32032-ns32532)
   * [DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)](#dec-pdp-11-srcisapdp11-the-lsi-11-1134-1145-1170-j-11)
   * [IBM System/360 to z/Architecture (src/isa/s390)](#ibm-system360-to-zarchitecture-srcisas390)
   * [DEC Alpha AXP (src/isa/alpha: the 21064 to the 21264)](#dec-alpha-axp-srcisaalpha-the-21064-to-the-21264)
@@ -2889,6 +2890,19 @@ they belong to.
   *H8/300H Series Programming Manual*, *H8S/2600, H8S/2000 Series Software
   Manual*, and *H8SX Family Software Manual*. Instruction semantics, CCR/EXR
   flags, stack frames, MAC accumulator and addressing modes. *(unverified.)*
+
+### National Semiconductor NS32000 family (src/isa/ns32k: NS32032, NS32532)
+
+- **[BINUTILS]** (above) also gives `include/opcode/ns32k.h` and
+  `opcodes/ns32k-dis.c`, the NS32000 opcode table and operand decoder
+  (GPL-3.0-or-later): every encoding in src/isa/ns32k/gen/opcodes.lisp
+  (tools/isagen/ns32k.lisp), the NS32032 (`list_P032`) and NS32532
+  (`list_P532`) processor register maps, and the variable-length displacement
+  and addressing mode formats.
+- **[NS32KPRM]** National Semiconductor. *Series 32000 Instruction Set
+  Reference Manual* and *NS32532 / NS32381 Programmer's Reference Manuals*.
+  Instruction semantics, PSR/FSR flags, stack frames, module calls and
+  IEEE 754 floating-point extensions. *(unverified.)*
 
 ### DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)
 

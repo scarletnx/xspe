@@ -162,6 +162,9 @@ xspe_isagen(sh SOURCE sh.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/sh/gen/opcodes.l
 xspe_isagen(h8300 SOURCE h8300.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/h8300/gen/opcodes.lisp
     SETTINGS in=${XSPE_BINUTILS_DIR}/include/opcode/h8300.h version=${xspe_binutils_version}
         targets=h8300:h8/h8300h:h8,h8h/h8s:h8,h8h,h8s/h8sx:h8,h8h,h8s,h8sx)
+xspe_isagen(ns32k SOURCE ns32k.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/ns32k/gen/opcodes.lisp
+    SETTINGS in=${XSPE_BINUTILS_DIR}/include/opcode/ns32k.h version=${xspe_binutils_version}
+        targets=ns32032:base/ns32532:base,ns32532)
 xspe_isagen(alpha SOURCE alpha.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/alpha/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version}
         targets=ev4:base/ev45:base/ev5:base/ev56:base,bwx/pca56:base,bwx,mvi/ev6:base,bwx,fix,mvi/ev67:base,bwx,fix,cix,mvi/ev68:base,bwx,fix,cix,mvi)

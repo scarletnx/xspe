@@ -300,6 +300,8 @@ src/isa/sh        Hitachi SuperH: the SH-1, SH-2 (the Saturn's), SH-3 and SH-4 (
                   one description (gen/ from binutils, tools/isagen/sh.lisp); the CPU only, no machine yet
 src/isa/h8300     Hitachi/Renesas H8/300 family: H8/300, H8/300H, H8S and H8SX as models of one description
                   (gen/ from binutils, tools/isagen/h8300.lisp); a guest ISA, the CPU only, no machine yet
+src/isa/ns32k     National Semiconductor NS32000 family: NS32032 and NS32532 as models of one description
+                  (gen/ from binutils, tools/isagen/ns32k.lisp), all 32 addressing modes, IEEE FPU; no machine yet
 src/isa/pdp11     DEC PDP-11: the LSI-11, 11/34, 11/45, 11/70 and J-11 as models of one description
                   (gen/ from binutils, tools/isagen/pdp11.lisp); a guest ISA, the CPU and MMU only, no machine yet
 src/isa/alpha     DEC Alpha AXP: the EV4 to the EV68 as models of one description (gen/ from binutils,
