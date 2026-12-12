@@ -524,7 +524,7 @@
           (t (list* (first plan) (second plan) (third plan) (fourth plan)
                     (mapcar (lambda (p) (splice-placeholders p known)) (cddddr plan))))))
 
-  (defun synth-plan (x width &key fields widths pins tests prove test-of
+  (defun synth-plan (x width &key fields widths pins tests prove test-of enumerate-only
                                    (cover-fn (lambda (y) (cover y :i64 nil (make-hash-table :test 'equal)))))
     "-> cost and plan of the low WIDTH bits of X: COVER-FN's (by default the
      tree cover); a static choice split, each branch under its test; else
@@ -599,4 +599,6 @@
                           (if c
                               (values c (splice-placeholders plan known))
                               (enumerate y w tests)))))))))
-        (solve x width tests)))))
+        ;; The combined search already ran both covers. Enumerate a rival
+        ;; even when a cover exists, instead of returning that cover again.
+        (if enumerate-only (enumerate x width tests) (solve x width tests))))))

@@ -6,6 +6,7 @@
 * [Prior work](#prior-work)
 * [Status](#status)
   * [PowerPC → x86-64 (`ppcx86.lisp`)](#powerpc--x86-64-ppcx86lisp)
+  * [Choosing a recompiler plan](#choosing-a-recompiler-plan)
   * [The search cache](#the-search-cache)
   * [The generic front (`front.lisp`)](#the-generic-front-frontlisp)
   * [Lane maps on x86-64 (`x86vec.lisp`)](#lane-maps-on-x86-64-x86veclisp)
@@ -294,9 +295,9 @@ one front-end per pair:
   in the host's terms, the guards), and a strategy plans each write: the
   tree cover (`cover-strategy`, `normal-cover-strategy` for a front already
   in normal form), the e-graph (`egraph-strategy`) or CEGIS
-  (`synth-strategy`). `ppu-x86-search` takes the strategy (`ppu-eg-search`
-  and `ppu-synth-variants` are its e-graph and CEGIS calls); the MIPS and
-  RV64 pairs search through it too. A block's liveness is one of the
+  (`synth-strategy`). The PPU and SPU searches for x86-64 use `:best`
+  (below). Their single strategies remain available for comparisons.
+  The MIPS and RV64 pairs use the search driver too. A block's liveness is one of the
   search's inputs (xspe#329): a pair names the writes a block may find dead
   and the contract under which each is (`*write-contract*`: AArch32's
   flags, `a32-write-contract`). A case with such writes is first a variant
@@ -534,6 +535,33 @@ the instructions to the workers too, each instruction's lines kept in its
 place; an instruction's samples come from a seed of its name
 (`guest-sample-seed`), so they are the same whatever was checked before it
 and with any count.
+
+### Choosing a recompiler plan
+
+For a PPU or SPU case, `:best` compares the tree cover with the e-graph
+and CEGIS. The search binds all three to the same emitter tiles. The
+standalone synthesis report can use additional tiles, including implicit
+registers that the emitter cannot allocate. The recompiler never takes
+those tiles from the report.
+
+The search memoises each write under its assumptions for one instruction
+and tile set. It retains a cover for writes a challenger cannot plan.
+`case-variant` prices the whole variant including shared subplans. A
+replacement must have the same guards, assumptions and write targets,
+and a strictly lower price. The original wins a tie. Every new or cheaper
+candidate needs a proof against the guest instruction under the case
+guards. A refutation or an unsupported proof leaves the next candidate
+eligible. The search cache holds only the selected table.
+
+Saturation uses the usual e-graph round and node limits on scalar and
+store writes (`:i64` and `:effect`, matching `eg-tile`). The combined
+search considers expressions of up to 64 nodes and stops counting there.
+CEGIS enumerates scalar integer expressions within its 14-node limit,
+with at most eight starting values and two counterexample rounds. It
+starts enumeration even for a covered write. It uses a local random seed
+and does not run the separate stochastic or immediate-hole engines a
+second time. These bounds limit build work. The generated code does no
+search.
 
 ### The search cache
 

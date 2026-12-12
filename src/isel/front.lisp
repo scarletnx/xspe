@@ -981,7 +981,7 @@
   (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat
                                     seeds narrow-scalar (combine 1))
     "for each instruction of ISA (of NAMES, or all), (name variant ...);
-     STRATEGY: :cover, :egraph or :synth (SEARCH-VARIANTS). The
+     STRATEGY: :best, :cover, :egraph or :synth (SEARCH-VARIANTS). The
      instructions are searched in WORKER-COUNT workers at once (WORKER-MAP).
      NARROW-SCALAR: an instruction that touches none of the pair's state
      wider than 64 bits is covered with the tiles the pair would have without
@@ -1054,11 +1054,18 @@
                                        ;; a cover's memos hold what one tile set found
                                        (let ((*tile-source* source) (*port-cover-memo* port)
                                              (*synth-cache* (make-hash-table :test 'equal)))
-                                         (search-variants insn (lambda (i) (declare (ignore i)) items)
-                                                          (ecase strategy
-                                                            (:cover (cover-strategy (guest-memo isa insn memo-table) sl))
-                                                            (:egraph (egraph-strategy))
-                                                            (:synth (synth-strategy :slots sl :isa isa)))))))
+                                         (if (eq strategy :best)
+                                             (best-search-variants
+                                              insn items (cover-strategy (guest-memo isa insn memo-table) sl) sl isa
+                                              (lambda (v)
+                                                (prove-guest-variant isa host (insn-name insn) v
+                                                                     :slots sl :files fl :extra-readers extra-readers
+                                                                     :fpr-compat fpr-compat)))
+                                             (search-variants insn (lambda (i) (declare (ignore i)) items)
+                                                              (ecase strategy
+                                                                (:cover (cover-strategy (guest-memo isa insn memo-table) sl))
+                                                                (:egraph (egraph-strategy))
+                                                                (:synth (synth-strategy :slots sl :isa isa))))))))
                                 (cons (insn-name insn)
                                       ;; each set with memos of its own: one holds what that set's cover found
                                       (cond ((and trap-source
