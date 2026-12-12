@@ -1,52 +1,53 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/ios: Apple iOS (a skeleton)
+# src/sys/ios: Apple iOS (AArch64 EL0 HLE)
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=ios` stops at configure time (`machine.cmake`) and names what is missing.
+**Active HLE bring-up.** Builds with `-DXSPE_MACHINE=ios` (`kit.ios.el0.hle`).
+Runs 64-bit ARM64 Mach-O executables and raw AArch64 binaries at EL0 (`src/isa/a64`, model `el0`,
+24 MHz generic timer counter) in a 39-bit wide virtual address space with Darwin TLS,
+Darwin/XNU `svc #0x80` BSD/Mach syscall dispatch, and minimal `libSystem` HLE symbol stubs.
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Implemented
 
-CPU status: the CPU is in xspe.
+- **CPU & Address Space (`sched.lisp`, `loop.lisp`):**
+  - `src/isa/a64` (`el0` model, `XSPE_A64_CNTFRQ=24000000`, `aapcs64` ABI).
+  - 39-bit wide little-endian guest space (`+default-image-base+ = 0x100000000`, stub page at
+    `0x200000000`, Darwin TLS/TSD page at `0x300000000`, 320x240 XRGB8888 display framebuffer at
+    `0x400000000`, heap at `0x1000000000`, anonymous `mmap` arena at `0x2000000000`, stack top at
+    `0x7F00000000`).
+  - Deterministic virtual 24 MHz counter (`a64-counter` override feeding `CNTPCT_EL0`/`CNTVCT_EL0`
+    and `mach_absolute_time`).
+- **Darwin TLS & Platform ABI (`darwin.lisp`):**
+  - `TPIDRRO_EL0` initialised to `+tls-base+` with standard Darwin `libpthread` TSD slot layout
+    (`pthread_self`, `errno`, `mig_reply_port`, `mach_thread_self`, stack top, stack guard) (`[XNU-ARM64]`).
+  - `x18` Darwin platform register initialised and preserved across all syscalls and `libSystem` HLE stubs.
+- **Mach-O 64-bit Loader (`loader.lisp`):**
+  - Parses `MH_MAGIC_64` (`0xFEEDFACF`) ARM64 (`CPU_TYPE_ARM64 = 0x0100000C`) executables (`[MACHO-SPEC]`).
+  - Supports `LC_SEGMENT_64` (skipping `__PAGEZERO`, copying `filesize` and zeroing BSS tail),
+    `LC_MAIN`, `LC_UNIXTHREAD` (`ARM_THREAD_STATE64`), `LC_SYMTAB`, and `LC_DYLD_CHAINED_FIXUPS`
+    (`DYLD_CHAINED_PTR_64`, `DYLD_CHAINED_PTR_64_OFFSET`, `DYLD_CHAINED_PTR_ARM64E*` rebase and
+    bind onto `libSystem` HLE stubs).
+  - Cleanly refuses Fat/Universal Mach-O, 32-bit ARMv7 Mach-O, big-endian Mach-O, non-ARM64
+    cputypes, and FairPlay-encrypted Mach-O (`LC_ENCRYPTION_INFO*` with `cryptid != 0`) by name.
+- **Darwin/XNU `svc #0x80` & `libSystem` HLE (`darwin.lisp`):**
+  - Positive `X16` BSD syscalls with Darwin `PSTATE.C` carry-flag error convention: `exit` (1),
+    `read` (3), `write` (4), `getpid` (20), `munmap` (73), `gettimeofday` (116), `mmap` (197),
+    `bsdthread_register` (366), `thread_selfid` (372) (`[XNU-SYSCALLS]`).
+  - Negative `X16` Mach traps: `mach_absolute_time` (-3), `mach_continuous_time` (-4),
+    `mach_reply_port` (-26), `mach_thread_self` (-27), `mach_task_self` (-28),
+    `mach_host_self` (-29), `mach_timebase_info` (-89) (`[XNU-ARM64]`).
+  - Bound `libSystem` HLE stubs (`SVC #0x1000+id; RET`): `_puts`, `_write`, `_malloc`, `_calloc`,
+    `_free`, `_memcpy`, `_memset`, `_exit`/`__exit`, `_mach_absolute_time`, `_getpid`, `_pthread_self`.
+- **Display & Presenter (`present.lisp`, `show.lisp`, `main.lisp`):**
+  - 320x240 XRGB8888 display scan-out and frame hashing through the shared presenter (`--frame-hash`).
 
-## The hardware
+## Still to describe
 
-- CPU: Apple A-series ARMv8-A / ARMv9-A AArch64 cores (and earlier 32-bit ARMv7 A-series)
-- GPU: Apple AGX (G13+ unified shaders) and earlier PowerVR SGX/Rogue GPUs
-- OS: Darwin / XNU kernel, Mach-O binaries and `dyld` shared cache, Objective-C / Swift runtime,
-  `UIKit` / `CoreFoundation` / `Metal` / `OpenGL ES`
-
-## What xspe has for it
-
-- `src/isa/a64` (AArch64 at EL0) and `src/isa/a32` (32-bit ARM)
-- `src/isa/agx` (Apple AGX shader ISA) and `src/isa/mtl` / `src/isa/air` (Metal / AIR)
-
-## What is missing, in order
-
-1. HLE (the priority): Mach-O 64-bit loader (`LC_SEGMENT_64`, `LC_DYLD_CHAINED_FIXUPS`, rebase/bind),
-   Darwin / `libSystem` syscalls and TLS (`TPIDRRO_EL0`), and minimal Objective-C runtime hooks
-2. Metal (and legacy OpenGL ES) as guest APIs mapped onto the host GPU backend
-3. Core frameworks (`Foundation`, `CoreGraphics`, `UIKit`, `AudioToolbox`, `GameController`)
-4. LLE: AArch64 EL1–EL3, Apple AIC interrupt controller, DART IOMMU, NVMe/ANS, and AGX command streams
-
-## Quirks to keep in mind
-
-- Darwin ARM64 uses `TPIDRRO_EL0` for thread-local storage slots and `x18` reserved by the platform ABI
-- Chained fixups and PAC (Pointer Authentication) strips/signs in modern ARM64e Mach-O binaries
+- Fat/Universal Mach-O slice selection and `dyld` shared cache resolution
+- Objective-C / Swift runtime (`objc_msgSend`, class realisation) and Core frameworks (`Foundation`, `UIKit`)
+- Metal / AGX guest command stream bridge (`src/isa/agx`, `src/isa/mtl`)
+- LLE (AArch64 EL1–EL3, AIC interrupt controller, DART IOMMU, NVMe/ANS)
 
 ## Inputs
 
-- Local decrypted `.ipa` / Mach-O executables and firmware images (local only)
-- No app, ROM, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (`machine.cmake`, `package.lisp`, `main.lisp`, `README.md`)
-- `src/sys/mac`: shares Darwin, Mach-O, Objective-C, and Metal/AGX work with macOS
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+- Local decrypted ARM64 Mach-O executables or raw AArch64 binaries (local only; never committed).
+- Tests generate synthetic ARM64 Mach-O executables at test time (`tests/sys/ios/`).

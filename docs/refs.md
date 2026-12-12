@@ -88,6 +88,7 @@
   * [Andes NDS32 (src/isa/nds32, tools/isagen/nds32.lisp)](#andes-nds32-srcisands32-toolsisagennds32lisp)
   * [NEC V810 / VUE (src/isa/v810, tools/isagen/v810.lisp)](#nec-v810--vue-srcisav810-toolsisagenv810lisp)
   * [NEC PC-FX (src/sys/pcfx)](#nec-pc-fx-srcsyspcfx)
+  * [Apple iOS (src/sys/ios)](#apple-ios-srcsysios)
   * [Sunplus S+core (src/isa/score, tools/isagen/score.lisp)](#sunplus-score-srcisascore-toolsisagenscorelisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
@@ -5409,6 +5410,32 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   GPL-2.0): HuC6261 YUV844-to-RGB888 conversion matrix, 15-cycle Timer prescaler
   (21.47727 MHz / 15 = 1.4318 MHz), and KING 512 KiB KRAM auto-increment addressing
   (`src/sys/pcfx/vdc.lisp`, `src/sys/pcfx/mem.lisp`).
+
+### Apple iOS (src/sys/ios)
+
+- **[MACHO-SPEC]** Apple Inc. *OS X ABI Mach-O File Format Reference* and
+  `xnu` (`EXTERNAL_HEADERS/mach-o/loader.h`, `EXTERNAL_HEADERS/mach-o/fixup-chains.h`,
+  tag `xnu-10002.1.13`, APSL-2.0): `mach_header_64` (`MH_MAGIC_64 = 0xFEEDFACF`,
+  `CPU_TYPE_ARM64 = 0x0100000C`), `LC_SEGMENT_64` (`0x19`), `LC_SYMTAB` (`0x02`),
+  `LC_UNIXTHREAD` (`0x05`, `ARM_THREAD_STATE64 = 6`), `LC_MAIN` (`0x80000028`),
+  `LC_ENCRYPTION_INFO` (`0x21`) / `LC_ENCRYPTION_INFO_64` (`0x2C`), and
+  `LC_DYLD_CHAINED_FIXUPS` (`0x80000034`: `dyld_chained_fixups_header`,
+  `dyld_chained_starts_in_image`, `dyld_chained_starts_in_segment`,
+  `DYLD_CHAINED_PTR_64` / `DYLD_CHAINED_PTR_64_OFFSET` / `DYLD_CHAINED_PTR_ARM64E*`
+  rebase and bind chains) (`src/sys/ios/loader.lisp`).
+- **[XNU-ARM64]** Apple Inc. `xnu` (`osfmk/arm64/sleh.c`, `osfmk/kern/syscall_sw.c`,
+  tag `xnu-10002.1.13`, APSL-2.0) and `libpthread` (`private/tsd_private.h`, APSL-2.0):
+  ARM64 `svc #0x80` trap dispatch (`int32_t x16` positive BSD / negative Mach),
+  `PSTATE.C` carry-flag errno convention, ARM64 fast time traps
+  `MACH_ARM_TRAP_ABSTIME` (`-3`) / `MACH_ARM_TRAP_CONTTIME` (`-4`), Mach traps
+  `mach_reply_port` (`-26`), `thread_self_trap` (`-27`), `task_self_trap` (`-28`),
+  `host_self_trap` (`-29`), `mach_timebase_info_trap` (`-89`, 24 MHz = 125/3 ns),
+  Darwin TLS via `TPIDRRO_EL0` TSD slots, and `x18` platform register reservation
+  (`src/sys/ios/darwin.lisp`, `src/sys/ios/sched.lisp`, `src/sys/ios/loop.lisp`).
+- **[XNU-SYSCALLS]** Apple Inc. `xnu` (`bsd/kern/syscalls.master`, tag `xnu-10002.1.13`,
+  APSL-2.0): Darwin BSD syscall numbers `exit` (1), `read` (3), `write` (4),
+  `getpid` (20), `munmap` (73), `gettimeofday` (116), `mmap` (197),
+  `bsdthread_register` (366), and `thread_selfid` (372) (`src/sys/ios/darwin.lisp`).
 
 ### Sunplus S+core (src/isa/score, tools/isagen/score.lisp)
 

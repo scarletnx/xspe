@@ -1,0 +1,5 @@
+ios console: Hello iOS
+ios: stop 2 exit 0 bsd 6 mach 4 insns 56
+tls 105A6401 ports 0103 0203 0303 tick 19
+pid 1000 mmap CAFEBABE x18 600D600D
+[exit 0]

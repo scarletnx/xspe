@@ -620,6 +620,7 @@ foreach(area
         sys/pcfx
         sys/towns
         sys/ngage
+        sys/ios
         sys/zeebo
         sys/nx
         sys/ps4
