@@ -73,21 +73,21 @@
 ;; step at (mips-pc cpu) (pc, npc and nnpc made exact by the block); true
 ;; when the block must be left: an exception, the instruction went
 ;; elsewhere than the next one, it wrote translated code, or it started an
-;; FPU compare's hazard (header). INSN, the word, is decoded again by the
-;; step.
+;; FPU compare's hazard (header).
+(defmacro rec-step-body (form)
+  `(let ((pc (isa.mips::mips-pc cpu)))
+     (declare (type u32 pc))
+     ,form
+     (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
+         ;; a store into translated code (the next instruction may be new)
+         (/= sys.psp::*code-ndirty* 0) (/= sys.psp::*code-overflow* 0)
+         (/= (isa.mips::mips-fcch cpu) 0))))
+
 (define-entry rec-step "rec_step" (cpu insn)
   (declare (type isa.mips::mips cpu) (type u32 insn) (ignore insn))
-  (let ((pc (isa.mips::mips-pc cpu)))
-    (declare (type u32 pc))
-    (isa.mips::allegrex-step cpu)
-    (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
-        ;; a store into translated code (the next instruction may be new)
-        (/= sys.psp::*code-ndirty* 0) (/= sys.psp::*code-overflow* 0)
-        (/= (isa.mips::mips-fcch cpu) 0))))
+  (rec-step-body (isa.mips::allegrex-step cpu)))
 
-(defun rec-step-address (insn)
-  (declare (type u32 insn) (ignore insn))
-  (entry-address rec-step))
+(define-mips-rec-steps :allegrex rec-step rec-step-body :pos nil)
 
 ;; a block of Allegrex code: uint32_t (*)(mips *cpu, uint8_t *mem, chain *c) ->
 ;; the instructions run, the block's and those of the blocks its normal end

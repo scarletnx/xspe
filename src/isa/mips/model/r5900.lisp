@@ -3,6 +3,7 @@
 ;;;;
 ;;;; MIPS III (64-bit registers) with parts of MIPS IV and the EE's own
 ;;;; instructions, little-endian [EEUM] [EECORE]. Its features:
+;;;;   :bd-taken    the slot flag records the taken condition
 ;;;;   :mmi         128-bit GPRs and the multimedia instructions (gprhi)
 ;;;;   :pipe1       the second multiply/divide pipeline, hi1/lo1 (mult1 ...)
 ;;;;   :fpu-single  coprocessor 1 is a single-precision FPU, not IEEE 754
@@ -17,5 +18,5 @@
   :level 3
   :xlen 64
   :endian :little
-  :features (:mmi :pipe1 :fpu-single :vu0))
+  :features (:bd-taken :mmi :pipe1 :fpu-single :vu0))
 (defisa r5900 :width 32 :endian :little :state mips :doc "MIPS, the model r5900")

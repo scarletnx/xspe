@@ -328,6 +328,10 @@
     (host-newline)))
 
 (define-entry main "main" ()
+  ;; The decoded NOP must have an entry of its own, even on a model with slot state.
+  (when (= (rec-step-address 0) (entry-address rec-step))
+    (host-write-string "decoded instruction uses the full step")
+    (return-from main 1))
   (dotimes (k +nprogs+)
     (host-write-string "prog ") (host-write-dec k)
     (compare (if (= (mod k 3) 2) (+ #xA0000000 +org+) (+ #x80000000 +org+)) (* k +rlen+) +rlen+ k))
