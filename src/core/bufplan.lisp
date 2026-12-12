@@ -20,9 +20,12 @@
 ;;;;                                     ; a byte (a call, for :call keys), (:fit MODEL COMMAND GROUP) for the :bytes
 ;;;;                                     ; term of a measured Vulkan fit (src/core/cost.lisp), or nil: not measured
 ;;;;   :classes  (FACT ...)              ; booleans the run learns at open (at most 8): one plan for each combination
+;;;;   :engines  ((ENGINE :max-bytes N :available nil) ...)   ; what moves bytes: :cpu-copy, :gpu-copy (a copy
+;;;;                                     ; engine), :gpu-compute, :inline-write (data in the command stream); the
+;;;;                                     ; most one call takes; nil: the host has it but it is not usable here
 ;;;;   :in-flight N)                     ; submissions the GPU may have in flight
 ;;;;
-;;;; (define-buffer HOST NAME :memory MEM :writer :gpu|:cpu :ring DEPTH
+;;;; (define-buffer HOST NAME :memory MEM|(:if FACT MEM MEM) :writer :gpu|:cpu :ring DEPTH
 ;;;;   :layouts ((LAYOUT TERM ...) ...)) ; the layouts the writer can produce, each with the price of producing it
 ;;;;
 ;;;; (define-buffer-flow HOST FLOW :from BUFFER :bytes N
@@ -39,6 +42,13 @@
 ;;;;   :today ((PASS :when FACT TERM ...) ...)   ; the passes the code makes now, priced the same way
 ;;;;   :intermediates (BUFFER ...))              ; buffers today's passes copy through
 ;;;;
+;;;; (define-buffer-copy HOST COPY :from BUFFER :to BUFFER :bytes (MIN MAX)  ; a copy whose size the run knows
+;;;;   :when FACT                                   ; read only in the classes where FACT holds (omit: always)
+;;;;   :options ((OPTION :engine ENGINE :terms (TERM ...) :when FACT :available nil) ...)
+;;;;   :today OPTION)                               ; the option the code takes now
+;;;;   In a copy's TERM, :src and :dst in a key stand for the source's and destination's memory: ((:cpu :write
+;;;;   :dst) :bytes 1) is a rate a byte of the CPU's stores into that memory.
+;;;;
 ;;;; A LAYOUT is (FOURCC MODIFIER), keywords: (:xr24 :linear), (:xb24 :ubwc), (:rgba8 :optimal). A TERM is
 ;;;; (KEY UNIT FACTOR): UNIT :bytes (the flow's bytes), :words (bytes / 4) or :n (a count), times FACTOR.
 ;;;;
@@ -52,6 +62,18 @@
 ;;;; a symbol. Two prices compare by their numbers when every rate is known, else by dominance (one is no more
 ;;;; than the other in every unknown term and in the known sum); a choice that needs a rate nobody measured is not
 ;;;; made: today's way stays, and the plan says which rate is missing. A cost in speed, never a wrong result.
+;;;;
+;;;; A flow no consumer reads in a class is elided there, today's passes with it.
+;;;;
+;;;; A copy's plan is an engine by size. An option is legal when its mechanism is available, its :when holds, the
+;;;; host has its engine, and the engine reaches both memories: the CPU's (:cpu-copy) cannot read :wc or :none
+;;;; memory nor write :none; a GPU's (:gpu-copy, :gpu-compute) cannot reach a memory the GPU cannot (:gpu :none);
+;;;; :inline-write reads the source on the CPU and is legal up to its :max-bytes. Each option's price is a line in
+;;;; the bytes (its :n terms the launch). With every rate measured, the cheapest line at each size: the sizes
+;;;; where two lines cross are the thresholds, derived, not tuned. With one unmeasured, one option for every size
+;;;; that is no more than each other at both ends of their common sizes (a span copy against today's word by
+;;;; word: one call against a call a word, the same bytes), else today's, and the plan names the rates. A copy
+;;;; whose :when does not hold is elided. Buffers no flow or copy names are unread: their allocation is elided.
 ;;;;
 ;;;; Strategies, per consumer: native (the consumer takes the producer's layout, in place or by import: no copy),
 ;;;; copy (a copy into the consumer in the same layout), convert (a copy that changes the layout), fused (a read
@@ -72,7 +94,18 @@
 ;;;;   expands to the clause of the option the plan chose; :fused is taken when the consumer's read is fused into
 ;;;;   another's pass; :today when the plan keeps today's passes. When the choice differs between classes, it
 ;;;;   expands to a switch on the class the run set; else to the one clause, with no test.
+;;;; (bufplan-copy-case (HOST COPY BYTES) (OPTION form ...) ... (:elide form ...))
+;;;;   expands to the clause of the option the plan chose at BYTES: a test of BYTES against each threshold, none
+;;;;   when one option takes every size; switched on the class where the classes differ.
 ;;;; (bufplan-set-class HOST FACT VALUE)   at open: the run's fact (VALUE 0 or 1)
+;;;;
+;;;; ---- Counters -------------------------------------------------------------------------------------------------
+;;;;
+;;;; (bufplan-count (HOST NAME . PATH) BYTES)       a move's bytes and one call; PATH is a copy's option, or a
+;;;;                                                ; flow's consumer and option, or :today and a pass
+;;;; (bufplan-sample (HOST NAME . PATH) BYTES NS)   the same, timed by the backend's clock: the sums of a line
+;;;; (bufplan-counter-report [HOST])                bytes and calls by way; a timed copy's line (launch + rate a
+;;;;                                                ; byte) and the unmeasured rates of its terms it gives
 ;;;;
 ;;;; docs/zerocopy.md is not written yet: the design is in the PR that adds this file.
 
@@ -92,6 +125,10 @@
     (let ((old (cdr (assoc host *bufplan-hosts*))))
       (when (> (length (getf props :classes)) 8)
         (error "define-buffer-host ~S: at most 8 classes" host))
+      (dolist (e (getf props :engines))
+        (unless (member (car e) '(:cpu-copy :gpu-copy :gpu-compute :inline-write))
+          (error "define-buffer-host ~S: engine ~S is not :cpu-copy, :gpu-copy, :gpu-compute or :inline-write"
+                 host (car e))))
       (dolist (m (getf props :memories))
         (unless (member (getf (cdr m) :where) '(:host :device))
           (error "define-buffer-host ~S: memory ~S is not :where :host or :device" host (car m)))
@@ -99,7 +136,7 @@
           (error "define-buffer-host ~S: memory ~S's :cpu is not :cached, :wc or :none" host (car m))))
       (setq *bufplan-hosts*
             (cons (cons host (list* :index (if old (getf old :index) (length *bufplan-hosts*))
-                                    :buffers nil :flows nil props))
+                                    :buffers nil :flows nil :copies nil props))
                   (remove host *bufplan-hosts* :key #'car)))
       (when (> (length *bufplan-hosts*) 16)
         (error "bufplan: at most 16 hosts"))
@@ -117,6 +154,13 @@
   (defun bufplan-buffer (host name)
     (or (cdr (assoc name (getf (bufplan-host host) :buffers)))
         (error "bufplan ~S: no buffer ~S" host name)))
+
+  (defun bufplan-buffer-memory (host buffer facts)
+    "the name of BUFFER's memory under FACTS: its :memory, or of (:if FACT A B) A when FACT holds, else B"
+    (let ((m (getf buffer :memory)))
+      (if (and (consp m) (eq (car m) :if))
+          (if (member (second m) facts) (third m) (fourth m))
+          m)))
 
   (defun bufplan-flow (host name)
     (or (cdr (assoc name (getf (bufplan-host host) :flows)))
@@ -187,7 +231,7 @@
     (declare (ignore consumer))
     (let* ((p (cdr option)) (bytes (getf flow :bytes))
            (src (bufplan-buffer host (getf flow :from)))
-           (mem (bufplan-memory host (getf src :memory))))
+           (mem (bufplan-memory host (bufplan-buffer-memory host src facts))))
       (cond ((null (getf p :available t))
              (list nil "its mechanism is not written yet"))
             ((not (bufplan-holds (getf p :when) facts))
@@ -260,6 +304,9 @@
      every other and than today's; today's when an unmeasured rate decides"
     (let ((facts (bufplan-class-facts host class)) (today nil))
       (setq today (bufplan-today host flowname facts))
+      (unless (some (lambda (c) (bufplan-holds (getf (cdr c) :when) facts)) (getf (bufplan-flow host flowname) :consumers))
+        ;; no reader in this class: the flow is elided, today's passes with it
+        (return-from bufplan-solve (list :elided t :counts nil :today-counts today)))
       (multiple-value-bind (cands why) (bufplan-candidates host flowname facts)
         (let ((best nil) (note nil))
           (dolist (c cands)
@@ -365,7 +412,11 @@
       (dotimes (class nclass)
         (let* ((facts (bufplan-class-facts host class)) (plan (bufplan-solve host flowname class)))
           (format t "  class~{ ~(~A~)~}~A:~%" facts (if facts "" " (none)"))
-          (if (getf plan :choices)
+          (cond
+            ((getf plan :elided)
+             (format t "    elided: no consumer reads it (today ~A)~%"
+                     (bufplan-counts-string host (getf plan :today-counts))))
+            ((getf plan :choices)
               (progn
                 (format t "    producer writes ~(~A~)/~(~A~)~%" (first (getf plan :layout)) (second (getf plan :layout)))
                 (dolist (ch (getf plan :choices))
@@ -389,12 +440,203 @@
                   (format t "    obligations:~{ ~(~A~)~}~A; check ~A~%" ob (if ob "" " none")
                           (if (eq (car r) :ok)
                               (format nil "ok (~D states)" (second r))
-                              (format nil "fails: ~A, frame ~D" (second r) (third r))))))
+                              (format nil "fails: ~A, frame ~D" (second r) (third r)))))))
+            (t
               (format t "    today's passes stay: ~A (today ~A)~%" (getf plan :note)
-                      (bufplan-counts-string host (getf plan :today-counts))))
+                      (bufplan-counts-string host (getf plan :today-counts)))))
           (when (getf plan :choices)
             (dolist (d (getf plan :dearer)) (format t "    not taken: ~(~A~) ~(~A~): dearer~%" (car d) (cdr d))))
           (dolist (w (getf plan :rejected)) (format t "    not taken: ~A~%" w))))))
+
+  ;; ---- copies: the engine by size --------------------------------------------------------------------------
+
+  (defun bufplan-copy (host name)
+    (or (cdr (assoc name (getf (bufplan-host host) :copies)))
+        (error "bufplan ~S: no copy ~S" host name)))
+
+  (defun bufplan-copy-ends (host copy facts)
+    "-> the names of COPY's source and destination memories under FACTS"
+    (list (bufplan-buffer-memory host (bufplan-buffer host (getf copy :from)) facts)
+          (bufplan-buffer-memory host (bufplan-buffer host (getf copy :to)) facts)))
+
+  (defun bufplan-copy-terms (host copy option facts)
+    "OPTION's terms, :src and :dst in a key replaced by the names of the source's and destination's memories"
+    (let ((ends (bufplan-copy-ends host copy facts)))
+      (mapcar (lambda (tm)
+                (cons (mapcar (lambda (k) (cond ((eq k :src) (first ends)) ((eq k :dst) (second ends)) (t k)))
+                              (first tm))
+                      (cdr tm)))
+              (getf (cdr option) :terms))))
+
+  (defun bufplan-copy-counts (host copy option facts bytes)
+    (bufplan-terms (bufplan-copy-terms host copy option facts) bytes))
+
+  (defun bufplan-copy-range (host copy option facts)
+    "-> (lo hi): the sizes OPTION of COPY may take under FACTS, or (nil why)"
+    (let* ((p (cdr option)) (engine (getf p :engine))
+           (e (assoc engine (getf (bufplan-host host) :engines)))
+           (ends (bufplan-copy-ends host copy facts))
+           (src (bufplan-memory host (first ends))) (dst (bufplan-memory host (second ends)))
+           (lo (first (getf copy :bytes))) (hi (second (getf copy :bytes)))
+           (cap (and e (getf (cdr e) :max-bytes)))
+           (cpu-read (cond ((eq (getf src :cpu) :none) "the CPU cannot reach the source")
+                           ((eq (getf src :cpu) :wc) "a CPU read of write-combined memory")))
+           (gpu-reach (cond ((eq (getf src :gpu) :none) "the GPU cannot reach the source")
+                            ((eq (getf dst :gpu) :none) "the GPU cannot reach the destination")))
+           (why (cond ((null (getf p :available t)) "its mechanism is not written yet")
+                      ((not (bufplan-holds (getf p :when) facts)) (format nil "needs ~(~A~)" (getf p :when)))
+                      ((null e) (format nil "the host has no ~(~A~) engine" engine))
+                      ((null (getf (cdr e) :available t)) (format nil "the host's ~(~A~) is not usable" engine))
+                      ((eq engine :cpu-copy)
+                       (or cpu-read (and (eq (getf dst :cpu) :none) "the CPU cannot reach the destination")))
+                      ((eq engine :inline-write)
+                       (or cpu-read (and (eq (getf dst :gpu) :none) "the GPU cannot reach the destination")))
+                      (t gpu-reach))))
+      (cond (why (list nil why))
+            ((and cap (< cap lo)) (list nil (format nil "~D bytes at least, the engine takes ~D at most" lo cap)))
+            (t (list lo (if cap (min cap hi) hi))))))
+
+  (defun bufplan-copy-solve (host name class)
+    "COPY's plan in CLASS: (:elided t) when nothing reads it, else (:segments ((lo hi option) ...) :note why
+     :rejected (why ...) :today-bad why). With every rate measured, the cheapest option at each size: the
+     thresholds are where the lines cross (derived, not tuned). With a rate unmeasured, one option for every
+     size that is no more than each other at both ends of their common sizes, or today's"
+    (let* ((facts (bufplan-class-facts host class)) (copy (bufplan-copy host name))
+           (lo (first (getf copy :bytes))) (hi (second (getf copy :bytes))) (today (getf copy :today))
+           (legal nil) (why nil) (today-bad nil))
+      (unless (bufplan-holds (getf copy :when) facts)
+        (return-from bufplan-copy-solve (list :elided t)))
+      (dolist (o (getf copy :options))
+        (let ((r (bufplan-copy-range host copy o facts)))
+          (if (first r)
+              (push (list (car o) (first r) (second r)) legal)
+              (progn (when (eq (car o) today) (setq today-bad (second r)))
+                     (push (format nil "~(~A~): ~A" (car o) (second r)) why)))))
+      ;; today's first: it wins a tie
+      (setq legal (reverse legal) why (reverse why))
+      (setq legal (append (remove-if-not (lambda (l) (eq (car l) today)) legal)
+                          (remove-if (lambda (l) (eq (car l) today)) legal)))
+      (flet ((counts (opt b) (bufplan-copy-counts host copy (assoc opt (getf copy :options)) facts b)))
+        (cond
+          ((null legal)
+           (list :segments nil :note "no legal option" :rejected why :today-bad today-bad))
+          ((every (lambda (l) (and (null (nth-value 1 (bufplan-split host (counts (car l) 0))))
+                                   (null (nth-value 1 (bufplan-split host (counts (car l) 4))))))
+                  legal)
+           ;; each line: (option lo hi fixed slope-per-4-bytes); 4 x price(b) = 4 fixed + slope b, in integers
+           (let ((lines (mapcar (lambda (l)
+                                  (let ((f (bufplan-split host (counts (car l) 0))))
+                                    (list (car l) (second l) (third l) f (- (bufplan-split host (counts (car l) 4)) f))))
+                                legal))
+                 (starts (list lo)) (segs nil))
+             (dolist (a lines)
+               (when (< (third a) hi) (push (+ (third a) 1) starts))
+               (dolist (b lines)
+                 ;; a's line rises above b's past their crossing: the first size there starts a segment
+                 (let ((den (- (fifth a) (fifth b))))
+                   (when (> den 0)
+                     (let ((x (+ (floor (* 4 (- (fourth b) (fourth a))) den) 1)))
+                       (when (and (> x lo) (<= x hi)) (push x starts)))))))
+             (setq starts (sort (remove-duplicates starts) #'<))
+             (do ((r starts (cdr r))) ((null r))
+               (let ((s (car r)) (e (if (cdr r) (- (cadr r) 1) hi)) (best nil) (bp 0))
+                 (dolist (l lines)
+                   (when (and (<= (second l) s) (<= s (third l)))
+                     (let ((p (+ (* 4 (fourth l)) (* (fifth l) s))))
+                       (when (or (null best) (< p bp)) (setq best (car l) bp p)))))
+                 (if (and segs (eq (third (car segs)) best))
+                     (setf (second (car segs)) e)
+                     (push (list s e best) segs))))
+             (list :segments (reverse segs) :rejected why :today-bad today-bad)))
+          (t
+           (let ((pick nil) (unknown nil))
+             (dolist (c legal)
+               (when (and (null pick) (= (second c) lo) (= (third c) hi)
+                          (every (lambda (o)
+                                   (or (eq o c)
+                                       (and (eq (bufplan-le host (counts (car c) (second o)) (counts (car o) (second o))) :yes)
+                                            (eq (bufplan-le host (counts (car c) (third o)) (counts (car o) (third o))) :yes))))
+                                 legal))
+                 (setq pick (car c))))
+             (if pick
+                 (list :segments (list (list lo hi pick)) :rejected why :today-bad today-bad)
+                 (progn
+                   (dolist (c legal)
+                     (dolist (k (nth-value 1 (bufplan-split host (counts (car c) hi))))
+                       (pushnew (car k) unknown :test #'equal)))
+                   (list :segments (and (not today-bad) (list (list lo hi today)))
+                         :note (format nil "an unmeasured rate decides:~{ ~A~}"
+                                       (mapcar (lambda (k) (format nil "~(~{~A~^-~}~)" k)) (reverse unknown)))
+                         :rejected why :today-bad today-bad)))))))))
+
+  (defun bufplan-copy-table (host name)
+    "print COPY's plan in every class of HOST: the option at each size, its price at the ends, today's"
+    (let* ((h (bufplan-host host)) (copy (bufplan-copy host name)) (today (getf copy :today))
+           (nclass (ash 1 (length (getf h :classes)))))
+      (format t "~(~A~) ~(~A~): ~D..~D bytes from ~(~A~) to ~(~A~), today ~(~A~)~%" host name
+              (first (getf copy :bytes)) (second (getf copy :bytes)) (getf copy :from) (getf copy :to) today)
+      (dotimes (class nclass)
+        (let* ((facts (bufplan-class-facts host class)) (plan (bufplan-copy-solve host name class)))
+          (format t "  class~{ ~(~A~)~}~A:~%" facts (if facts "" " (none)"))
+          (flet ((price (opt b)
+                   (bufplan-counts-string host (bufplan-copy-counts host copy (assoc opt (getf copy :options)) facts b))))
+            (cond
+              ((getf plan :elided) (format t "    elided: nothing reads it~%"))
+              (t
+               (when (getf plan :today-bad)
+                 (format t "    today's ~(~A~) breaks a fact: ~A~%" today (getf plan :today-bad)))
+               (if (getf plan :note)
+                   (format t "    ~A: ~A~%" (if (getf plan :segments) "today's stays" "no plan") (getf plan :note))
+                   (dolist (s (getf plan :segments))
+                     (format t "    ~D..~D bytes: ~(~A~) (~(~A~)), ~A at ~D, ~A at ~D~%" (first s) (second s) (third s)
+                             (getf (cdr (assoc (third s) (getf copy :options))) :engine)
+                             (price (third s) (first s)) (first s) (price (third s) (second s)) (second s))))
+               (when (and (null (getf plan :note)) (not (getf plan :today-bad))
+                          (notevery (lambda (s) (eq (third s) today)) (getf plan :segments)))
+                 (let ((lo (first (getf copy :bytes))) (hi (second (getf copy :bytes))))
+                   (format t "    today ~(~A~): ~A at ~D, ~A at ~D~%" today (price today lo) lo (price today hi) hi)))
+               (dolist (w (getf plan :rejected)) (format t "    not taken: ~A~%" w)))))))))
+
+  (defun bufplan-unread-buffers (host)
+    "HOST's buffers no flow and no copy names: nothing reads them, their allocation is elided"
+    (let* ((h (bufplan-host host))
+           (named (append (mapcar (lambda (f) (getf (cdr f) :from)) (getf h :flows))
+                          (mapcan (lambda (f) (copy-list (getf (cdr f) :intermediates))) (getf h :flows))
+                          (mapcan (lambda (c) (list (getf (cdr c) :from) (getf (cdr c) :to))) (getf h :copies)))))
+      (remove-if (lambda (b) (member b named)) (mapcar #'car (getf h :buffers)))))
+
+  ;; ---- counters: the bytes each way moves ------------------------------------------------------------------
+
+  (defvar *bufplan-counter-keys* nil "((host name . path) ...): the counters, the newest first; index = position from the end")
+
+  (defun bufplan-counter-register (host name path)
+    (let ((key (list* host name path)))
+      (unless (member key *bufplan-counter-keys* :test #'equal)
+        (when (>= (length *bufplan-counter-keys*) 128)
+          (error "bufplan: at most 128 counters (~S)" key))
+        (push key *bufplan-counter-keys*))
+      key))
+
+  (defun bufplan-counter-index (host name path)
+    (let ((p (position (list* host name path) *bufplan-counter-keys* :test #'equal)))
+      (unless p
+        (error "bufplan-count ~S ~S: no counter ~S (a copy's option, or a flow's (consumer option) or (:today pass))"
+               host name path))
+      (- (length *bufplan-counter-keys*) 1 p)))
+
+  (defun bufplan-flow-counters (host name)
+    "a counter for each way of flow NAME: each (consumer option), each (:today pass)"
+    (let ((flow (bufplan-flow host name)))
+      (dolist (c (getf flow :consumers))
+        (dolist (o (getf (cdr c) :options))
+          (bufplan-counter-register host name (list (car c) (car o)))))
+      (dolist (p (getf flow :today))
+        (bufplan-counter-register host name (list :today (car p))))))
+
+  (defun bufplan-copy-counters (host name)
+    "a counter for each option of copy NAME"
+    (dolist (o (getf (bufplan-copy host name) :options))
+      (bufplan-counter-register host name (list (car o)))))
 
   ;; ---- what the backend's code reads -----------------------------------------------------------------------
 
@@ -424,7 +666,8 @@
   (defun bufplan-choice-key (host flow consumer class)
     "the clause BUFPLAN-CASE takes for CONSUMER in CLASS: its option, :fused, or :today"
     (let* ((plan (bufplan-solve host flow class)) (ch (assoc consumer (getf plan :choices))))
-      (cond ((null (getf plan :choices)) :today)
+      (cond ((getf plan :elided) :inactive)
+            ((null (getf plan :choices)) :today)
             ((null ch) :inactive)
             ((eq (third ch) :fused) :fused)
             (t (second ch))))))
@@ -437,14 +680,17 @@
 (defmacro define-buffer (host name &rest props)
   "buffer NAME of HOST: :memory, :writer, :ring, :layouts (the file's header)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (bufplan-memory ',host ',(getf props :memory))
+     ,@(let ((m (getf props :memory)))
+         (mapcar (lambda (x) `(bufplan-memory ',host ',x))
+                 (if (and (consp m) (eq (car m) :if)) (cddr m) (list m))))
      (bufplan-put ',host :buffers ',name ',props)))
 
 (defmacro define-buffer-flow (host name &rest props)
   "flow NAME of HOST: :from, :bytes, :consumers, :today, :intermediates (the file's header)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (bufplan-buffer ',host ',(getf props :from))
-     (bufplan-put ',host :flows ',name ',props)))
+     (bufplan-put ',host :flows ',name ',props)
+     (bufplan-flow-counters ',host ',name)))
 
 (defmacro bufplan-case ((host flow consumer) &body clauses)
   "the clause of the option the plan chose for CONSUMER of FLOW (the file's header)"
@@ -456,6 +702,133 @@
                  (error "bufplan-case ~S ~S ~S: the plan chose ~S, which has no clause" host flow consumer k))
                `(progn ,@(cdr cl)))))
       (bufplan-class-switch h keys #'body))))
+
+(defmacro define-buffer-copy (host name &rest props)
+  "copy NAME of HOST: :from, :to, :bytes (MIN MAX), :when, :options, :today (the file's header)"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (bufplan-buffer ',host ',(getf props :from))
+     (bufplan-buffer ',host ',(getf props :to))
+     (unless (assoc ',(getf props :today) ',(getf props :options))
+       (error "define-buffer-copy ~S ~S: today's ~S is not one of its options" ',host ',name ',(getf props :today)))
+     (bufplan-put ',host :copies ',name ',props)
+     (bufplan-copy-counters ',host ',name)))
+
+(defmacro bufplan-copy-case ((host name bytes) &body clauses)
+  "the clause of the option the plan chose for copy NAME at BYTES (the file's header)"
+  (let* ((h (bufplan-host host)) (n (ash 1 (length (getf h :classes))))
+         (today (getf (bufplan-copy host name) :today)) (b (gensym "BYTES")))
+    (labels ((clause (k)
+               (let ((cl (assoc k clauses)))
+                 (unless cl
+                   (error "bufplan-copy-case ~S ~S: the plan chose ~S, which has no clause" host name k))
+                 `(progn ,@(cdr cl))))
+             (body (plan)
+               (let ((segs (getf plan :segments)))
+                 (cond ((getf plan :elided) (clause :elide))
+                       ((null segs) (clause today))
+                       ((null (cdr segs)) (clause (or (third (car segs)) today)))
+                       (t `(cond ,@(mapcar (lambda (s) `((<= ,b ,(second s)) ,(clause (or (third s) today))))
+                                           (butlast segs))
+                                 (t ,(clause (or (third (car (last segs))) today)))))))))
+      ;; each class's expansion is its key: classes that expand alike share one body
+      `(let ((,b ,bytes))
+         (declare (ignorable ,b))
+         ,(bufplan-class-switch h (loop for c below n collect (body (bufplan-copy-solve host name c)))
+                                (lambda (form) form))))))
+
+;;; ---- counters ------------------------------------------------------------------------------------------------
+;;; A counter for each way bytes can move: each option of a copy, each (consumer option) and (:today pass) of a
+;;; flow. BUFPLAN-COUNT adds a move's bytes and one call; BUFPLAN-SAMPLE adds one timed by the backend's own clock
+;;; (the core has none), and keeps the sums a straight line is fitted from: launch + bytes x rate. A rate a
+;;; plan names as unmeasured is measured by running today's way with samples on, and read off
+;;; BUFPLAN-COUNTER-REPORT; the backend writes it into its :rates.
+
+(declaim (type (simple-array u64 (256)) *bufplan-counts*))
+(defvar *bufplan-counts* (make-array 256 :element-type 'u64 :initial-element 0)
+  "each counter's bytes and calls (two entries a counter)")
+(declaim (type (simple-array double-float (640)) *bufplan-sums*))
+(defvar *bufplan-sums* (make-array 640 :element-type 'double-float :initial-element 0d0)
+  "each counter's timed samples (five entries a counter): their number, sum of bytes, of ns, of bytes^2, of bytes x ns")
+
+(defmacro bufplan-count ((host name &rest path) bytes)
+  "BYTES moved by PATH of NAME (a copy's option; a flow's consumer and option, or :today and a pass): one call"
+  (let ((i (bufplan-counter-index host name path)))
+    `(progn (setf (aref *bufplan-counts* ,(* 2 i)) (+ (aref *bufplan-counts* ,(* 2 i)) ,bytes))
+            (setf (aref *bufplan-counts* ,(+ 1 (* 2 i))) (+ (aref *bufplan-counts* ,(+ 1 (* 2 i))) 1))
+            nil)))
+
+(defun bufplan-sample-at (i bytes ns)
+  (declare (type u32 i) (type u64 bytes ns))
+  (let ((b (float bytes 1d0)) (tt (float ns 1d0)) (s *bufplan-sums*) (k (* 5 i)))
+    (setf (aref *bufplan-counts* (* 2 i)) (+ (aref *bufplan-counts* (* 2 i)) bytes))
+    (setf (aref *bufplan-counts* (+ 1 (* 2 i))) (+ (aref *bufplan-counts* (+ 1 (* 2 i))) 1))
+    (setf (aref s k) (+ (aref s k) 1d0)
+          (aref s (+ k 1)) (+ (aref s (+ k 1)) b)
+          (aref s (+ k 2)) (+ (aref s (+ k 2)) tt)
+          (aref s (+ k 3)) (+ (aref s (+ k 3)) (* b b))
+          (aref s (+ k 4)) (+ (aref s (+ k 4)) (* b tt)))
+    nil))
+
+(defmacro bufplan-sample ((host name &rest path) bytes ns)
+  "as BUFPLAN-COUNT, the move timed: NS nanoseconds by the backend's clock"
+  `(bufplan-sample-at ,(bufplan-counter-index host name path) ,bytes ,ns))
+
+(defun bufplan-counters-reset ()
+  (fill *bufplan-counts* 0)
+  (fill *bufplan-sums* 0d0)
+  nil)
+
+(defun bufplan-measured (i)
+  "counter I's fitted line -> launch and rate a byte in femtoseconds, and the samples; nil under two sizes"
+  (let* ((s *bufplan-sums*) (k (* 5 i)) (n (aref s k)) (sb (aref s (+ k 1))) (st (aref s (+ k 2)))
+         (d (- (* n (aref s (+ k 3))) (* sb sb))))
+    (when (and (>= n 2d0) (> d 0d0))
+      (let* ((rate (/ (- (* n (aref s (+ k 4))) (* sb st)) d)) (launch (/ (- st (* rate sb)) n)))
+        (values (round (* launch 1000000d0)) (round (* rate 1000000d0)) (round n))))))
+
+(defun bufplan-counter-solve-rates (host name option launch rate)
+  "the unmeasured rates of copy NAME's OPTION its fitted line gives: one per-byte key, one per-call key; or the
+   keys the line holds together -> ((key . fs) ...) and the entangled keys"
+  (let* ((h (bufplan-host host)) (copy (bufplan-copy host name))
+         (facts (bufplan-class-facts host (aref *bufplan-classes* (getf h :index))))
+         (terms (bufplan-copy-terms host copy (assoc option (getf copy :options)) facts))
+         (ub nil) (un nil) (kb 0) (kn 0))
+    ;; per-byte terms (a word is 4 bytes) and per-call terms, the known parts subtracted
+    (dolist (tm terms)
+      (destructuring-bind (key unit factor) tm
+        (let ((r (bufplan-rate host key)) (per (if (eq unit :words) 4 1)))
+          (cond ((eq unit :n) (if r (setq kn (+ kn (* r factor))) (push (list key factor 1) un)))
+                (r (setq kb (+ kb (floor (* r factor) per))))
+                (t (push (list key factor per) ub))))))
+    (let ((out nil) (tied nil))
+      (cond ((= (length ub) 1)
+             (push (cons (first (car ub)) (floor (* (- rate kb) (third (car ub))) (second (car ub)))) out))
+            (ub (setq tied (append tied (mapcar #'first ub)))))
+      (cond ((= (length un) 1)
+             (push (cons (first (car un)) (floor (- launch kn) (second (car un)))) out))
+            (un (setq tied (append tied (mapcar #'first un)))))
+      (values (reverse out) tied))))
+
+(defun bufplan-counter-report (&optional host)
+  "every counter that moved bytes (of HOST, or of all): its bytes and calls; a timed one its line, and the
+   unmeasured rates the line gives"
+  (let ((i 0))
+    (dolist (key (reverse *bufplan-counter-keys*))
+      (when (and (or (null host) (eq (first key) host)) (> (aref *bufplan-counts* (+ 1 (* 2 i))) 0))
+        (format t "~(~A~) ~(~A~)~{ ~(~A~)~}: ~D bytes in ~D calls~%" (first key) (second key) (cddr key)
+                (aref *bufplan-counts* (* 2 i)) (aref *bufplan-counts* (+ 1 (* 2 i))))
+        (multiple-value-bind (launch rate n) (bufplan-measured i)
+          (when launch
+            (format t "  ~D samples: launch ~D fs + ~D fs a byte~%" n launch rate)
+            ;; a copy's option: the rates its terms leave unmeasured
+            (when (and (null (cdddr key)) (assoc (second key) (getf (bufplan-host (first key)) :copies)))
+              (multiple-value-bind (got tied)
+                  (bufplan-counter-solve-rates (first key) (second key) (third key) launch rate)
+                (dolist (g got) (format t "  measures ~(~{~A~^-~}~): ~D fs~%" (car g) (cdr g)))
+                (when tied
+                  (format t "  measures together:~{ ~A~}~%"
+                          (mapcar (lambda (k) (format nil "~(~{~A~^-~}~)" k)) tied))))))))
+      (setq i (+ i 1)))))
 
 (defmacro bufplan-set-class (host fact value)
   "the run's FACT of HOST (VALUE 0 or 1), at open"

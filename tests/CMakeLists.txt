@@ -360,7 +360,8 @@ xspe_eval_test(core_gpuslot ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cp
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpuslot.lisp)
 # zero copy as a solver strategy (src/core/bufplan.lisp): the GS picture's flow on amdgpu, Vulkan (its GPU copy priced
-# by navi22's measured fit), sw and Adreno; the bounded check of a ring; BUFPLAN-CASE
+# by navi22's measured fit), sw and Adreno; the bounded check of a ring; BUFPLAN-CASE; the GS's page copies' engines
+# by size (span or word, amdgpu, Vulkan, i915), thresholds where measured lines cross, the counters, elision
 xspe_eval_test(core_bufplan ${XSPE_CORE} ${XSPE_SPIRV} ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp
     ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp ${xspe_tests}/core/bufplan.lisp)
 # the contention models and the scheduler of jobs that share resources (src/core/contend.lisp)

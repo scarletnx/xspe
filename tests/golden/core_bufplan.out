@@ -123,4 +123,81 @@ hash: (IF (LOGBITP 1 (AREF *BUFPLAN-CLASSES* 0)) (PROGN "fused") (PROGN "off"))
   copies: fused 1, in place 0, off 1
 three ways over four classes: (CASE (AREF *BUFPLAN-CLASSES* 0) ((0) (:BODY :A)) ((1 2) (:BODY :B)) (T (:BODY :C)))
   copies: a 1, b 1, c 1
+amdgpu-pages gs-pages-up: 8192..4194304 bytes from gsm-mem to upload, today word
+  class (none):
+    8192..4194304 bytes: word (cpu-copy), 8192 cpu-read-system + 8192 cpu-write-host-cached + 2048 call-ffi at 8192, 4194304 cpu-read-system + 4194304 cpu-write-host-cached + 1048576 call-ffi at 4194304
+    not taken: span: its mechanism is not written yet
+    not taken: in-place: the GPU cannot reach the source
+amdgpu-pages gs-rows-up: 4096..4194304 bytes from upload to mem, today rect
+  class (none):
+    4096..4194304 bytes: rect (gpu-compute), 4096 gpu-read-host-cached + 1 gpu-dispatch at 4096, 4194304 gpu-read-host-cached + 1 gpu-dispatch at 4194304
+    not taken: dma: the host's gpu-copy is not usable
+    not taken: inline: 4096 bytes at least, the engine takes 1024 at most
+amdgpu-pages gs-pages-back: 8192..4194304 bytes from readback to gsm-mem, today word
+  class (none):
+    8192..4194304 bytes: word (cpu-copy), 8192 cpu-read-host-cached + 8192 cpu-write-system + 2048 call-ffi at 8192, 4194304 cpu-read-host-cached + 4194304 cpu-write-system + 1048576 call-ffi at 4194304
+    not taken: span: its mechanism is not written yet
+amdgpu-pages unread: fill-target fill-out
+amdgpu-span gs-pages-up: 8192..4194304 bytes from gsm-mem to upload, today word
+  class (none):
+    8192..4194304 bytes: span (cpu-copy), 8192 cpu-read-system + 8192 cpu-write-host-cached + 1 call-ffi at 8192, 4194304 cpu-read-system + 4194304 cpu-write-host-cached + 1 call-ffi at 4194304
+    today word: 8192 cpu-read-system + 8192 cpu-write-host-cached + 2048 call-ffi at 8192, 4194304 cpu-read-system + 4194304 cpu-write-host-cached + 1048576 call-ffi at 4194304
+    not taken: in-place: the GPU cannot reach the source
+amdgpu-span gs-pages-back: 8192..4194304 bytes from readback to gsm-mem, today word
+  class (none):
+    8192..4194304 bytes: span (cpu-copy), 8192 cpu-read-host-cached + 8192 cpu-write-system + 1 call-ffi at 8192, 4194304 cpu-read-host-cached + 4194304 cpu-write-system + 1 call-ffi at 4194304
+    today word: 8192 cpu-read-host-cached + 8192 cpu-write-system + 2048 call-ffi at 8192, 4194304 cpu-read-host-cached + 4194304 cpu-write-system + 1048576 call-ffi at 4194304
+vk-pages gs-pages-up: 8192..4194304 bytes from gsm-mem to upload, today put32
+  class (none):
+    8192..4194304 bytes: put-span (cpu-copy), 8192 cpu-read-system + 8192 cpu-write-host-wc + 1 call-ffi at 8192, 4194304 cpu-read-system + 4194304 cpu-write-host-wc + 1 call-ffi at 4194304
+    today put32: 8192 cpu-read-system + 8192 cpu-write-host-wc + 2048 call-ffi at 8192, 4194304 cpu-read-system + 4194304 cpu-write-host-wc + 1048576 call-ffi at 4194304
+  class upload-cached:
+    8192..4194304 bytes: put-span (cpu-copy), 8192 cpu-read-system + 8192 cpu-write-host-cached + 1 call-ffi at 8192, 4194304 cpu-read-system + 4194304 cpu-write-host-cached + 1 call-ffi at 4194304
+    today put32: 8192 cpu-read-system + 8192 cpu-write-host-cached + 2048 call-ffi at 8192, 4194304 cpu-read-system + 4194304 cpu-write-host-cached + 1048576 call-ffi at 4194304
+vk-pages gs-pages-back: 8192..4194304 bytes from wb to gsm-mem, today get
+  class (none):
+    8192..4194304 bytes: get (cpu-copy), 8192 cpu-read-host-cached + 8192 cpu-write-system + 2048 call-ffi at 8192, 4194304 cpu-read-host-cached + 4194304 cpu-write-system + 1048576 call-ffi at 4194304
+    not taken: get-span: its mechanism is not written yet
+  class upload-cached:
+    8192..4194304 bytes: get (cpu-copy), 8192 cpu-read-host-cached + 8192 cpu-write-system + 2048 call-ffi at 8192, 4194304 cpu-read-host-cached + 4194304 cpu-write-system + 1048576 call-ffi at 4194304
+    not taken: get-span: its mechanism is not written yet
+i915 gs-pages-back: 8192..4194304 bytes from data to rb, today word
+  class (none):
+    today's word breaks a fact: a CPU read of write-combined memory
+    no plan: no legal option
+    not taken: word: a CPU read of write-combined memory
+stage stage: 4..4194304 bytes from staging to target, today compute
+  class (none):
+    today's stays: an unmeasured rate decides: gpu-read-host-cached gpu-dispatch
+    not taken: cpu: the CPU cannot reach the destination
+amdgpu gs-picture screen shm: 1146880 bytes in 1 calls
+amdgpu gs-picture today hash: 1146880 bytes in 1 calls
+stage stage inline: 768 bytes in 2 calls
+stage stage compute: 3100000 bytes in 3 calls
+  3 samples: launch 5000000000 fs + 50000 fs a byte
+  measures gpu-read-host-cached: 50000 fs
+  measures gpu-dispatch: 5000000000 fs
+stage stage: 4..4194304 bytes from staging to target, today compute
+  class (none):
+    4..1024 bytes: inline (inline-write), 200008000 fs at 4, 202048000 fs at 1024
+    1025..300000 bytes: copy-engine (gpu-copy), 2061500000 fs at 1025, 20000000000 fs at 300000
+    300001..4194304 bytes: compute (gpu-compute), 20000050000 fs at 300001, 214715200000 fs at 4194304
+    today compute: 5000200000 fs at 4, 214715200000 fs at 4194304
+    not taken: cpu: the CPU cannot reach the destination
+stage 4 bytes: inline
+stage 1024 bytes: inline
+stage 1025 bytes: copy engine
+stage 300000 bytes: copy engine
+stage 300001 bytes: compute
+stage 4194304 bytes: compute
+pages up: (PROGN 2)
+headless gs-picture: 1146880 bytes from out
+  class (none):
+    elided: no consumer reads it (today 0 fs)
+  class frame-hashes:
+    producer writes xb24/linear
+    hash: native (in-place)
+    price 1146880 cpu-read-cached + 1146880 cpu-hash, today 1146880 cpu-read-cached + 1146880 cpu-hash
+    obligations: fence-before-read release-before-reuse; check ok (41 states)
+vk pages up: (PROGN "span"), span 1
 [exit 0]

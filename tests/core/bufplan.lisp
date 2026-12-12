@@ -1,4 +1,5 @@
-;;;; bufplan.lisp - the zero-copy solver (src/core/bufplan.lisp) on the PS2 GS picture's flow of four hosts.
+;;;; bufplan.lisp - the zero-copy solver (src/core/bufplan.lisp) on the PS2 GS picture's flow of four hosts, and
+;;;; the GS's page copies (the engine by size, the counters) after it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The picture (640 x 448 x 4 bytes = 1146880) from the producer's buffer to the screen and, with frame hashes,
@@ -200,3 +201,166 @@
 (let ((e (bufplan-class-switch (bufplan-host :amdgpu) '(:a :b :b :c) (lambda (k) (list :body k)))))
   (format t "three ways over four classes: ~S~%  copies: a ~D, b ~D, c ~D~%" e (copies '(:body :a) e)
           (copies '(:body :b) e) (copies '(:body :c) e)))
+
+;;;; ---- copies: the engine by size (PR 2) ------------------------------------------------------------------------
+;;;; The GS's pages between the machine's copy (gsm-mem, a Lisp array: the GPU cannot reach it) and the GPU's: up
+;;;; (a CPU copy into the upload ring, 8 KiB a page to the whole 4 MiB) and back (a CPU copy out of the readback
+;;;; buffer). Today both go word by word, a call a word (2048 a page); a span copy is one call a run of pages,
+;;;; the same bytes. No rate is measured, and none is needed: the span is no more in every term.
+
+(defmacro declare-pages (host span)
+  "amdgpu's page copies on HOST, SPAN: whether the map's span copy is written"
+  `(progn
+     (define-buffer-host ,host
+       :memories ((:host-cached :where :host :cpu :cached :gpu :remote)
+                  (:device :where :device :cpu :none :gpu :local)
+                  (:system :where :host :cpu :cached :gpu :none))
+       :rates (((:cpu :read :system) nil) ((:cpu :read :host-cached) nil) ((:cpu :write :system) nil)
+               ((:cpu :write :host-cached) nil) ((:call :ffi) nil) ((:gpu :read :host-cached) nil) ((:gpu :dispatch) nil))
+       ;; the compute ring cannot use the CP's DMA (it stalls there): the copy engine is the host's, not usable
+       :engines ((:cpu-copy) (:gpu-compute) (:gpu-copy :available nil) (:inline-write :max-bytes 1024))
+       :in-flight 3)
+     (define-buffer ,host gsm-mem :memory :system :writer :cpu :ring 1)
+     (define-buffer ,host upload :memory :host-cached :writer :cpu :ring 3)
+     (define-buffer ,host readback :memory :host-cached :writer :gpu :ring 1)
+     (define-buffer ,host mem :memory :device :writer :gpu :ring 1)
+     ;; amframe's fill path: allocated at open, read by no flow
+     (define-buffer ,host fill-target :memory :device :writer :gpu :ring 1)
+     (define-buffer ,host fill-out :memory :host-cached :writer :gpu :ring 1)
+     (define-buffer-copy ,host gs-pages-up :from gsm-mem :to upload :bytes (8192 4194304)
+       :options ((:word :engine :cpu-copy
+                        :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :words 1)))
+                 (:span :engine :cpu-copy :available ,span
+                        :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :n 1)))
+                 ;; the rect copy reading gsm-mem in place: once it is imported (PR 4)
+                 (:in-place :engine :gpu-compute :terms (((:gpu :read :src) :bytes 1))))
+       :today :word)
+     ;; the rect copy of the dirty rows from the upload ring into device memory: a compute copy today; the CP's
+     ;; DMA is not usable on the compute ring, and a run of rows is more than the command stream takes
+     (define-buffer-copy ,host gs-rows-up :from upload :to mem :bytes (4096 4194304)
+       :options ((:rect :engine :gpu-compute :terms (((:gpu :read :src) :bytes 1) ((:gpu :dispatch) :n 1)))
+                 (:dma :engine :gpu-copy :terms (((:gpu :copy :src) :bytes 1)))
+                 (:inline :engine :inline-write :terms (((:inline :write) :bytes 1))))
+       :today :rect)
+     (define-buffer-copy ,host gs-pages-back :from readback :to gsm-mem :bytes (8192 4194304)
+       :options ((:word :engine :cpu-copy
+                        :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :words 1)))
+                 (:span :engine :cpu-copy :available ,span
+                        :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :n 1))))
+       :today :word)))
+;; today: the span is not written, word by word stays
+(declare-pages :amdgpu-pages nil)
+(bufplan-copy-table :amdgpu-pages 'gs-pages-up)
+(bufplan-copy-table :amdgpu-pages 'gs-rows-up)
+(bufplan-copy-table :amdgpu-pages 'gs-pages-back)
+(format t "amdgpu-pages unread:~{ ~(~A~)~}~%" (bufplan-unread-buffers :amdgpu-pages))
+;; once the map's span copy is written: the span, chosen without a rate
+(declare-pages :amdgpu-span t)
+(bufplan-copy-table :amdgpu-span 'gs-pages-up)
+(bufplan-copy-table :amdgpu-span 'gs-pages-back)
+
+;; ---- Vulkan: the upload's memory is the run's (cached on an iGPU or lavapipe, write-combined on a dGPU) ----------
+;; its put32 a word today; its span put is written (host-vkp-put-span); its span get is not
+(define-buffer-host :vk-pages
+  :memories ((:host-wc :where :host :cpu :wc :gpu :remote) (:host-cached :where :host :cpu :cached :gpu :remote)
+             (:system :where :host :cpu :cached :gpu :none))
+  :rates (((:cpu :read :system) nil) ((:cpu :read :host-cached) nil) ((:cpu :write :host-wc) nil)
+          ((:cpu :write :host-cached) nil) ((:cpu :write :system) nil) ((:call :ffi) nil))
+  :classes (:upload-cached)
+  :engines ((:cpu-copy) (:gpu-copy) (:gpu-compute))
+  :in-flight 2)
+(define-buffer :vk-pages gsm-mem :memory :system :writer :cpu :ring 1)
+(define-buffer :vk-pages upload :memory (:if :upload-cached :host-cached :host-wc) :writer :cpu :ring 2)
+(define-buffer :vk-pages wb :memory :host-cached :writer :gpu :ring 1)
+(define-buffer-copy :vk-pages gs-pages-up :from gsm-mem :to upload :bytes (8192 4194304)
+  :options ((:put32 :engine :cpu-copy
+                    :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :words 1)))
+            (:put-span :engine :cpu-copy
+                       :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :n 1))))
+  :today :put32)
+(define-buffer-copy :vk-pages gs-pages-back :from wb :to gsm-mem :bytes (8192 4194304)
+  :options ((:get :engine :cpu-copy
+                  :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :words 1)))
+            (:get-span :engine :cpu-copy :available nil
+                       :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :n 1))))
+  :today :get)
+;; the span in both classes (the store's rate differs, the choice does not); the get stays a word at a time
+(bufplan-copy-table :vk-pages 'gs-pages-up)
+(bufplan-copy-table :vk-pages 'gs-pages-back)
+
+;; ---- i915: one write-combined buffer; its readback is a CPU read of it ---------------------------------------
+(define-buffer-host :i915
+  :memories ((:host-wc :where :host :cpu :wc :gpu :local) (:system :where :host :cpu :cached :gpu :none))
+  :rates (((:cpu :read :host-wc) nil) ((:cpu :write :system) nil) ((:call :ffi) nil))
+  :engines ((:cpu-copy) (:gpu-compute))
+  :in-flight 1)
+(define-buffer :i915 data :memory :host-wc :writer :gpu :ring 1)
+(define-buffer :i915 rb :memory :system :writer :cpu :ring 1)
+(define-buffer-copy :i915 gs-pages-back :from data :to rb :bytes (8192 4194304)
+  :options ((:word :engine :cpu-copy
+                   :terms (((:cpu :read :src) :bytes 1) ((:cpu :write :dst) :bytes 1) ((:call :ffi) :words 1))))
+  :today :word)
+;; today's way is named for the fact it breaks; with no other memory declared, there is no plan
+(bufplan-copy-table :i915 'gs-pages-back)
+
+;; ---- an engine by size, measured: the numbers here are the test's -------------------------------------------
+;; a stage from cached host memory into device memory: in the command stream (up to 1 KiB), by the copy engine,
+;; or by a compute copy (today). The compute copy's rates are not measured: today's stays, and the plan names them
+(defmacro declare-stage (read dispatch)
+  `(progn
+     (define-buffer-host :stage
+       :memories ((:host-cached :where :host :cpu :cached :gpu :remote) (:device :where :device :cpu :none :gpu :local))
+       :rates (((:inline :write) 2000) ((:submit :packet) 200000000)
+               ((:gpu :copy :host-cached) 60000) ((:gpu :copy-launch) 2000000000)
+               ((:gpu :read :host-cached) ,read) ((:gpu :dispatch) ,dispatch))
+       :engines ((:cpu-copy) (:gpu-copy) (:gpu-compute) (:inline-write :max-bytes 1024))
+       :in-flight 2)
+     (define-buffer :stage staging :memory :host-cached :writer :cpu :ring 2)
+     (define-buffer :stage target :memory :device :writer :gpu :ring 1)
+     (define-buffer-copy :stage stage :from staging :to target :bytes (4 4194304)
+       :options ((:inline :engine :inline-write :terms (((:inline :write) :bytes 1) ((:submit :packet) :n 1)))
+                 (:copy-engine :engine :gpu-copy :terms (((:gpu :copy :src) :bytes 1) ((:gpu :copy-launch) :n 1)))
+                 (:compute :engine :gpu-compute :terms (((:gpu :read :src) :bytes 1) ((:gpu :dispatch) :n 1)))
+                 (:cpu :engine :cpu-copy :terms (((:cpu :write :dst) :bytes 1))))
+       :today :compute)))
+(declare-stage nil nil)
+(bufplan-copy-table :stage 'stage)
+;; today's compute copy, timed by the backend's clock: 5 us + 0.05 ns a byte; the others counted
+(bufplan-counters-reset)
+(bufplan-sample (:stage stage :compute) 100000 10000)
+(bufplan-sample (:stage stage :compute) 1000000 55000)
+(bufplan-sample (:stage stage :compute) 2000000 105000)
+(bufplan-count (:stage stage :inline) 512)
+(bufplan-count (:stage stage :inline) 256)
+(bufplan-count (:amdgpu gs-picture :screen :shm) 1146880)
+(bufplan-count (:amdgpu gs-picture :today :hash) 1146880)
+(bufplan-counter-report)
+;; the measured rates written into the host: the thresholds fall out where the lines cross
+(declare-stage 50000 5000000000)
+(bufplan-copy-table :stage 'stage)
+(defun stage-way (n)
+  (bufplan-copy-case (:stage stage n) (:inline "inline") (:copy-engine "copy engine") (:compute "compute")
+                     (:cpu "cpu")))
+(dolist (n '(4 1024 1025 300000 300001 4194304))
+  (format t "stage ~D bytes: ~A~%" n (stage-way n)))
+;; a copy one option takes at every size: no test
+(format t "pages up: ~S~%"
+        (car (last (macroexpand-1 '(bufplan-copy-case (:amdgpu-span gs-pages-up n) (:word 1) (:span 2) (:in-place 3))))))
+
+;; ---- a flow nothing reads in a class is elided ----------------------------------------------------------------
+(define-buffer-host :headless
+  :memories ((:host-cached :where :host :cpu :cached :gpu :remote))
+  :rates (((:cpu :read :cached) nil) ((:cpu :hash) nil))
+  :classes (:frame-hashes)
+  :in-flight 1)
+(define-buffer :headless out :memory :host-cached :writer :gpu :ring 2 :layouts (((:xb24 :linear))))
+(define-buffer-flow :headless gs-picture :from out :bytes 1146880
+  :consumers ((:hash :when :frame-hashes
+               :options ((:in-place :via :in-place :layouts ((:xb24 :linear))
+                                    :terms (((:cpu :read :cached) :bytes 1) ((:cpu :hash) :bytes 1))
+                                    :reads-source t))))
+  :today ((:hash :when :frame-hashes ((:cpu :read :cached) :bytes 1) ((:cpu :hash) :bytes 1))))
+(bufplan-table :headless 'gs-picture)
+;; a copy whose plan is the same in both classes (Vulkan's pages up: the span, the store's rate differs): one body
+(let ((e (macroexpand-1 '(bufplan-copy-case (:vk-pages gs-pages-up n) (:put32 "put32") (:put-span "span")))))
+  (format t "vk pages up: ~S, span ~D~%" (car (last e)) (copies "span" e)))
