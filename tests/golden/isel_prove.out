@@ -449,7 +449,7 @@ vmulosb: proved
 vmulosh: proved
 vmladduhm: proved
 vmsumubm: proved
-vmsummbm: unknown
+vmsummbm: proved
 vmsumuhm: proved
 vmsumshm: proved
 mfvscr: proved
@@ -481,7 +481,7 @@ lvrx: proved
 lvrx/2: proved
 lvrxl: proved
 lvrxl/2: proved
-ppu -> x86-64: 375 coverings, 374 proved, 0 refuted, 1 unknown, 0 unsupported
+ppu -> x86-64: 375 coverings, 375 proved, 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted
