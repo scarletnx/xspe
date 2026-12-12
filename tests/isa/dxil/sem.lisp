@@ -79,6 +79,16 @@
   (check "fcmp-olt" (= (dxil-eval (fcmp.olt bool :ops (f32 f32)) one two) 1))
   (check "fcmp-ord-ok" (= (dxil-eval (fcmp.ord bool :ops (f32 f32)) one two) 1))
   (check "fcmp-ord-nan" (= (dxil-eval (fcmp.ord bool :ops (f32 f32)) one qnan) 0))
+  (check "fcmp-false" (= (dxil-eval (fcmp.false bool :ops (f32 f32)) one one) 0))
+  (check "fcmp-true" (= (dxil-eval (fcmp.true bool :ops (f32 f32)) qnan qnan) 1))
+  ;; Quad derivatives: uniform quad -> 0.0f; explicit 2x2 quad -> finite differences
+  (let ((*dxil-quad-vals* nil))
+    (check "derivx-uniform" (= (dxil-eval (derivx f32) two) 0))
+    (check "derivy-uniform" (= (dxil-eval (derivy f32) two) 0)))
+  (let ((*dxil-quad-lane* 0)
+        (*dxil-quad-vals* (vector one three two four)))
+    (check "derivx-quad" (= (dxil-eval (derivx f32) one) two))
+    (check "derivy-quad" (= (dxil-eval (derivy f32) one) one)))
   (check "round-ni" (= (dxil-eval (round_ni f32) #xBFC00000) #xC0000000))
   (check "round-pi" (= (dxil-eval (round_pi f32) #x3FC00000) two))
   (check "sitofp" (= (dxil-eval (sitofp f32 :ops (i32)) #xFFFFFFFF) m-one))
@@ -94,7 +104,86 @@
 (check "atomic-cas-res" (= (dxil-eval (bufferload i32 :ops (i32)) 0) #x12345678))
 (check "barrier" (= (dxil-eval (barrier void :ops (i32)) 1) 0))
 
-;; 5. Cost model (class mapping + fallback units without *cost-gpu*)
+;; 5. Stage I/O, handles, cbuffer, textures, discard, and system values
+(clrhash *dxil-inputs*)
+(clrhash *dxil-outputs*)
+(setf (gethash (list 2 0 1) *dxil-inputs*) #x3F800000)
+(check "loadinput" (= (dxil-eval (loadinput f32 :ops (i32 i32 i8 i32)) 2 0 1 0) #x3F800000))
+(dxil-eval (storeoutput void :ops (i32 i32 i8 f32)) 1 0 2 #x40400000)
+(check "storeoutput" (= (gethash (list 1 0 2) *dxil-outputs*) #x40400000))
+
+(let ((cbh (dxil-eval (createhandle i32 :ops (i8 i32 i32 bool)) +dxil-res-cbv+ 0 2 0))
+      (srvh (dxil-eval (createhandle i32 :ops (i8 i32 i32 bool)) +dxil-res-srv+ 0 1 0))
+      (smph (dxil-eval (createhandle i32 :ops (i8 i32 i32 bool)) +dxil-res-smp+ 0 0 0)))
+  (check "createhandle-cbv" (= cbh (logior (ash +dxil-res-cbv+ 30) 2)))
+  (dxil-space-write :cbv 32 (+ (* 2 #x10000) 16) #x3F800000)
+  (dxil-space-write :cbv 32 (+ (* 2 #x10000) 20) #x40000000)
+  (dxil-space-write :cbv 32 (+ (* 2 #x10000) 24) #x40400000)
+  (dxil-space-write :cbv 32 (+ (* 2 #x10000) 28) #x40800000)
+  (check "cbufferloadlegacy"
+         (= (dxil-eval (cbufferloadlegacy v4f32 :ops (i32 i32)) cbh 1)
+            (dxil-pack-v4 #x3F800000 #x40000000 #x40400000 #x40800000)))
+
+  (clrhash *dxil-tex-dims*)
+  (clrhash *dxil-texels*)
+  (dxil-tex-set-dims srvh 4 4 1 3)
+  (dxil-tex-set-texel srvh 0 0 0 0 #x3E800000 #x3F000000 #x3F400000 #x3F800000) ; (0.25, 0.5, 0.75, 1.0)
+  (dxil-tex-set-texel srvh 0 1 0 0 #x3F000000 #x3F000000 #x3F000000 #x3F800000) ; (0.5, ...)
+  (dxil-tex-set-texel srvh 0 0 1 0 #x3F400000 #x3F000000 #x3F000000 #x3F800000) ; (0.75, ...)
+  (dxil-tex-set-texel srvh 0 1 1 0 #x3F800000 #x3F000000 #x3F000000 #x3F800000) ; (1.0, ...)
+  (dxil-tex-set-texel srvh 1 0 0 0 #x40000000 0 0 #x3F800000)                    ; mip 1: (2.0, 0, 0, 1.0)
+  (check "getdimensions-m0"
+         (= (dxil-eval (getdimensions v4i32 :ops (i32 i32)) srvh 0)
+            (dxil-pack-v4 4 4 1 3)))
+  (check "getdimensions-m1"
+         (= (dxil-eval (getdimensions v4i32 :ops (i32 i32)) srvh 1)
+            (dxil-pack-v4 2 2 1 3)))
+  (check "textureload"
+         (= (dxil-eval (textureload v4f32 :ops (i32 i32 i32 i32 i32)) srvh 0 0 0 0)
+            (dxil-pack-v4 #x3E800000 #x3F000000 #x3F400000 #x3F800000)))
+  (check "sample"
+         (= (dxil-eval (sample v4f32 :ops (i32 i32 f32 f32 f32 f32)) srvh smph 0 0 0 0)
+            (dxil-pack-v4 #x3E800000 #x3F000000 #x3F400000 #x3F800000)))
+  (check "samplebias"
+         (= (dxil-eval (samplebias v4f32 :ops (i32 i32 f32 f32 f32 f32 f32)) srvh smph 0 0 0 0 #x3F800000)
+            (dxil-pack-v4 #x40000000 0 0 #x3F800000)))
+  (check "samplelevel"
+         (= (dxil-eval (samplelevel v4f32 :ops (i32 i32 f32 f32 f32 f32 f32)) srvh smph 0 0 0 0 #x3F800000)
+            (dxil-pack-v4 #x40000000 0 0 #x3F800000)))
+  (check "samplegrad"
+         (= (dxil-eval (samplegrad v4f32 :ops (i32 i32 f32 f32 f32 f32 f32 f32 f32 f32 f32 f32))
+                       srvh smph 0 0 0 0 #x3F000000 0 0 0 0 0) ; dx=0.5 -> rho=2 -> mip 1
+            (dxil-pack-v4 #x40000000 0 0 #x3F800000)))
+  (check "samplecmp-pass"
+         (= (dxil-eval (samplecmp f32 :ops (i32 i32 f32 f32 f32 f32 f32)) srvh smph 0 0 0 0 #x3E800000)
+            #x3F800000))
+  (check "samplecmplz-fail"
+         (= (dxil-eval (samplecmplz f32 :ops (i32 i32 f32 f32 f32 f32 f32)) srvh smph 0 0 0 0 #x3F800000)
+            0))
+  (check "texturegather"
+         (= (dxil-eval (texturegather v4f32 :ops (i32 i32 f32 f32 f32 f32 i32)) srvh smph 0 0 0 0 0)
+            (dxil-pack-v4 #x3F400000 #x3F800000 #x3F000000 #x3E800000)))
+  (check "texturegathercmp"
+         (= (dxil-eval (texturegathercmp v4f32 :ops (i32 i32 f32 f32 f32 f32 i32 f32)) srvh smph 0 0 0 0 0 #x3F200000)
+            (dxil-pack-v4 #x3F800000 #x3F800000 0 0))))
+
+(setq *dxil-discarded* 0)
+(dxil-eval (discard void :ops (bool)) 0)
+(check "discard-false" (= *dxil-discarded* 0))
+(dxil-eval (discard void :ops (bool)) 1)
+(check "discard-true" (= *dxil-discarded* 1))
+
+(setf (aref *dxil-thread-id* 0) 11 (aref *dxil-thread-id* 1) 22
+      (aref *dxil-group-id* 2) 3
+      (aref *dxil-group-thread-id* 1) 7
+      *dxil-flat-thread-id* 45)
+(check "threadid-x" (= (dxil-eval (threadid i32 :ops (i32)) 0) 11))
+(check "threadid-y" (= (dxil-eval (threadid i32 :ops (i32)) 1) 22))
+(check "groupid-z" (= (dxil-eval (groupid i32 :ops (i32)) 2) 3))
+(check "threadidingroup-y" (= (dxil-eval (threadidingroup i32 :ops (i32)) 1) 7))
+(check "flatthreadid" (= (dxil-eval (flatthreadid i32)) 45))
+
+;; 6. Cost model (class mapping + fallback units without *cost-gpu*)
 (check "cost-bitcast" (eq (nth-value 1 (dxil-op-cost 'bitcast 'i32)) :free))
 (check "cost-add" (and (> (dxil-op-cost-units 'add 'i32) 0)
                        (eq (nth-value 1 (dxil-op-cost 'add 'i32)) :iadd)))

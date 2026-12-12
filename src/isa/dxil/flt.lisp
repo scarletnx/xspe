@@ -134,6 +134,7 @@
 
 ;;; ---- LLVM 3.7 float comparisons ([LLVM37BC]): result is i1 (u1)
 
+(defdxil fcmp.false (a b) (:float (w) (fop w (a b) 0 :result :bool)))
 (defdxil fcmp.oeq (a b) (:float (w) (fop w (a b) (feq (ffmt w) a b) :result :bool)))
 (defdxil fcmp.one (a b)
   (:float (w) (fop w (a b) (- 1 (logior (funord (ffmt w) a b) (feq (ffmt w) a b))) :result :bool)))
@@ -156,6 +157,40 @@
 
 (defdxil fcmp.ord (a b) (:float (w) (fop w (a b) (- 1 (funord (ffmt w) a b)) :result :bool)))
 (defdxil fcmp.uno (a b) (:float (w) (fop w (a b) (funord (ffmt w) a b) :result :bool)))
+(defdxil fcmp.true (a b) (:float (w) (fop w (a b) 1 :result :bool)))
+
+;;; ---- Screen-space quad derivatives (dx.op.unary, opcodes 83/84)
+
+(defvar *dxil-quad-lane* 0
+  "Active pixel lane in a 2x2 quad: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right.")
+(defvar *dxil-quad-vals* nil
+  "Optional 4-element vector of W-bit float values for the 2x2 pixel quad (NIL = uniform quad).")
+
+(defun dxil-quad-deriv (axis w a)
+  "Coarse 2x2 quad derivative along AXIS (:x or :y) for W-bit float A."
+  (let* ((have (and *dxil-quad-vals* (= (length *dxil-quad-vals*) 4)))
+         (x1 (if have
+                 (if (eq axis :x)
+                     (aref *dxil-quad-vals* (+ (* 2 (ash (logand *dxil-quad-lane* 3) -1)) 1))
+                     (aref *dxil-quad-vals* (+ (logand *dxil-quad-lane* 1) 2)))
+                 a))
+         (x0 (if have
+                 (if (eq axis :x)
+                     (aref *dxil-quad-vals* (* 2 (ash (logand *dxil-quad-lane* 3) -1)))
+                     (aref *dxil-quad-vals* (logand *dxil-quad-lane* 1)))
+                 a)))
+    (ecase w
+      (16 (fsub :f16 :rne x1 x0))
+      (32 (fsub :f32 :rne x1 x0))
+      (64 (fsub :f64 :rne x1 x0)))))
+
+(defdxil derivx (a)
+  "Coarse screen-space X derivative across 2x2 pixel quad (dx.op.unary, opcode 83)."
+  (:float (w) (fop w (a) (dxil-quad-deriv :x w a) :inexact t)))
+
+(defdxil derivy (a)
+  "Coarse screen-space Y derivative across 2x2 pixel quad (dx.op.unary, opcode 84)."
+  (:float (w) (fop w (a) (dxil-quad-deriv :y w a) :inexact t)))
 
 ;;; ---- float <-> integer and float <-> float conversions ([LLVM37BC])
 

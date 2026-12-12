@@ -12,8 +12,8 @@ following `src/isa/spirv/` and `src/isa/cuda/`.
 | `gen/ops.lisp` | LLVM 3.7 bitcode constants and DXIL `dx.op.*` opcode tables (`[DXILSPEC]`, `[LLVM37BC]`) |
 | `sem.lisp` | `defdxil`, value model, float environment (`*dxil-fenv*`), `dxil-sem-lambda`, `dxil-eval` |
 | `int.lisp` | Integer arithmetic, bitwise, LLVM shifts, `ubfe`/`ibfe`/`bfi`, `bfrev`/`countbits`/`firstbit*`, `icmp.*`, `select`, casts |
-| `flt.lisp` | IEEE 754 float arithmetic, `fmad`/`fma`, math (`sqrt`/`rsqrt`/`exp`/`log`/`sin`/`cos`), roundings, `fcmp.*`, conversions |
-| `mem.lisp` | Buffer loads/stores (`bufferload`, `bufferstore`), atomics (`atomic.*`), barriers (`barrier`) |
+| `flt.lisp` | IEEE 754 float arithmetic, `fmad`/`fma`, math (`sqrt`/`rsqrt`/`exp`/`log`/`sin`/`cos`), roundings, `fcmp.*` (including `false`/`true`), quad derivatives (`derivx`/`derivy`), conversions |
+| `mem.lisp` | Buffer loads/stores (`bufferload`, `bufferstore`), constant buffers (`cbufferloadlegacy`), stage I/O (`loadinput`, `storeoutput`), resource handles (`createhandle`), textures (`sample*`, `textureload`, `texturegather*`, `getdimensions`), `discard`, system values (`threadid`, `groupid`, `threadidingroup`, `flatthreadid`), atomics (`atomic.*`), barriers (`barrier`) |
 | `cost.lisp` | `dxil-op-class`, `dxil-op-cost`, `dxil-op-cost-units` on `*cost-gpu*` |
 | `emit.lisp` | Static-Lisp LLVM 3.7 bitcode + DXBC container emitter (`dxil-module`, `dxil-emit-*`, `dxil-finish`) |
 

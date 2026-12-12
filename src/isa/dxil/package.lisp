@@ -43,4 +43,9 @@
     #:dxil-emit-thread-id #:dxil-emit-group-id #:dxil-emit-thread-id-in-group
     #:dxil-emit-inst
     #:dxil-emit-binop #:dxil-emit-cmp2 #:dxil-emit-select #:dxil-emit-cast
-    #:dxil-space-read #:dxil-space-write #:dxil-barrier))
+    #:dxil-space-read #:dxil-space-write #:dxil-barrier
+    #:*dxil-quad-lane* #:*dxil-quad-vals* #:dxil-quad-deriv
+    #:*dxil-inputs* #:*dxil-outputs* #:*dxil-discarded*
+    #:*dxil-thread-id* #:*dxil-group-id* #:*dxil-group-thread-id* #:*dxil-flat-thread-id*
+    #:*dxil-tex-dims* #:*dxil-texels*
+    #:dxil-pack-v4 #:dxil-lane32 #:dxil-tex-set-dims #:dxil-tex-set-texel))
