@@ -144,6 +144,7 @@ xspe_isagen(ez80 SOURCE ez80.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/ez80/gen/opc
 xspe_isagen(bfin SOURCE bfin.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/bfin/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(m32r SOURCE m32r.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/m32r/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(frv SOURCE frv.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/frv/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(vax SOURCE vax.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/vax/gen/opcodes.lisp
