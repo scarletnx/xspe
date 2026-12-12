@@ -66,12 +66,13 @@ One a line, in alphabetical order (a new ISA adds its own line):
 - `mips.lisp`
 - `mn10300.lisp`
 - `msp430.lisp`
-- `ns32k.lisp`
 - `nds32.lisp`
+- `ns32k.lisp`
 - `or1k.lisp`
 - `pdp11.lisp`
 - `ppc.lisp`
 - `s390.lisp`
+- `score.lisp`
 - `sh.lisp`
 - `sparc.lisp`
 - `tile.lisp`

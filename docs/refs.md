@@ -84,6 +84,7 @@
   * [LatticeMico32 (src/isa/lm32, tools/isagen/lm32.lisp)](#latticemico32-srcisalm32-toolsisagenlm32lisp)
   * [Andes NDS32 (src/isa/nds32, tools/isagen/nds32.lisp)](#andes-nds32-srcisands32-toolsisagennds32lisp)
   * [NEC V810 / VUE (src/isa/v810, tools/isagen/v810.lisp)](#nec-v810--vue-srcisav810-toolsisagenv810lisp)
+  * [Sunplus S+core (src/isa/score, tools/isagen/score.lisp)](#sunplus-score-srcisascore-toolsisagenscorelisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5301,6 +5302,23 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `src/devices/cpu/v810/v810dasm.cpp` and `src/devices/cpu/v810/v810.cpp`.
   `tools/isagen/v810.lisp` generates `src/isa/v810/gen/opcodes.lisp` (91
   encodings: 87 standard V810 + 4 VUE) directly from these files.
+
+### Sunplus S+core (src/isa/score, tools/isagen/score.lisp)
+
+- **[SCOREARCH]** Sunplus Technology Co., Ltd. *S+core7 Architecture Manual*
+  and *S+core3 Architecture Manual*. Architected state (32 GPRs `r0..r31` with
+  `r0` SP, `r2` BP, `r3` LR; 32 control registers `cr0..cr31` including `PSR`,
+  `COND` (`C`/`V`/`Z`/`N`/`T`), `EPC`, `DEPC`, TLB registers; 32 special
+  registers `sr0..sr31` including `CNT`, `LCR`, `SCR`; 64-bit Custom Engine
+  accumulator `ceh`:`cel`; 3 coprocessor banks), P-bit variable-length framing
+  (16/32-bit and 16+16 PCE parallel pairs on Score7; 16/32/48-bit on Score3),
+  integer/saturating/bit-reverse/MAC DSP arithmetic, unaligned streaming
+  (`lcb`/`lcw`/`lce`, `scb`/`scw`/`sce`), LL/SC (`alw`/`asw`) and TLB ops
+  (`src/isa/score`).
+- **[BINUTILS]** (above) gives `opcodes/score7-dis.c` and `opcodes/score-dis.c`
+  (GPL-3.0-or-later): `tools/isagen/score.lisp` generates
+  `src/isa/score/gen/opcodes.lisp` (512 canonical encodings: 424 on `score7`,
+  387 on `score3`).
 
 ### Host: window systems (docs/window.md)
 

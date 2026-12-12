@@ -402,6 +402,9 @@ src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TI
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,
                   atomics and FP assist ([TILEISA], [BINUTILS])
+src/isa/score     Sunplus S+core 32-bit RISC+DSP (score7 16/32-bit + PCE parallel, score3
+                  16/32/48-bit): encodings generated from GNU binutils (tools/isagen/score.lisp),
+                  P-bit stream framing, Custom Engine 64-bit MAC, LL/SC and TLB ([SCOREARCH], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])
