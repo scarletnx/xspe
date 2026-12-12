@@ -20,18 +20,19 @@
       x))
 
   (defun cdc48-assemble (model program origin)
-    "the 48-bit words of PROGRAM for MODEL (a keyword) at word ORIGIN, and its labels"
-    (let ((isa (cdc48-model-isa model)))
+    "the words of PROGRAM for MODEL (a keyword) at word ORIGIN, and its labels (48-bit packed, or 24-bit for :word24)"
+    (let ((isa (cdc48-model-isa model))
+          (w24 (member :word24 (cdc48-model-prop model :features nil))))
       (labels ((pass (labels)
                  (let ((words nil) (cur 0) (half 0) (addr origin) (out nil))
                    (flet ((flush ()
-                            (when (= half 1)
+                            (when (and (not w24) (= half 1))
                               (push (logior cur (ash #o50 18)) words) (setq cur 0 half 0) (incf addr))))
                      (dolist (x program)
                        (cond ((and x (symbolp x)) (flush) (push (cons x addr) out))
                              ((equal x '(:upper)) (flush))
                              ((and (consp x) (eq (first x) :word))
-                              (flush) (push (if labels (cdc48-asm-value (second x) labels 48) 0) words) (incf addr))
+                              (flush) (push (if labels (cdc48-asm-value (second x) labels (if w24 24 48)) 0) words) (incf addr))
                              (t
                               (let* ((i (or (find (symbol-name (first x)) (isa-insn-list isa)
                                                   :key (lambda (i) (symbol-name (insn-name i))) :test #'string-equal)
@@ -41,9 +42,15 @@
                                                         :b (cdc48-asm-value (second x) labels 3)
                                                         :m (cdc48-asm-value (third x) labels 15))
                                             0)))
-                                (if (= half 0)
-                                    (setq cur (ash w 24) half 1)
-                                    (progn (push (logior cur w) words) (setq cur 0 half 0) (incf addr)))))))
+                                (cond (w24
+                                       (push w words)
+                                       (incf addr))
+                                      ((= half 0)
+                                       (setq cur (ash w 24) half 1))
+                                      (t
+                                       (push (logior cur w) words)
+                                       (setq cur 0 half 0)
+                                       (incf addr)))))))
                      (flush))
                    (values (nreverse words) out))))
         (multiple-value-bind (w labels) (pass nil)

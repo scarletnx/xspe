@@ -647,6 +647,7 @@ foreach(area
         sys/cy865
         sys/cdc1604
         sys/cdc3600
+        sys/cdc3300
         sys/adsp
         sys/cdsp
         sys/cyber

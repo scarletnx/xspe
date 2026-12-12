@@ -1,0 +1,7 @@
+oc24 negzero FFFFFF negsum FFFFFD lch 21 sch 6158D5
+core 2526E4 49B92D FF6B64
+pif read 29CBB8 fault 1 clr 1 stop 1 preserved 29CBB8
+card ready 1 eof 0 frame9 51 51 48 48
+chan2 act 1 1 0 done 1/0 len 16
+tty HELLO, CDC 3300!
+[exit 0]

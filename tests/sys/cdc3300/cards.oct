@@ -1,0 +1,11 @@
+* CDC 3300 card reader echo program:
+* Reads ASCII bytes from --cards via EXF 7 (#o0234) / INP and echoes them to TTY ASCII until EOF.
+@000000
+74000034  * 00000: EXF 0, 00034 (select Card Reader)
+74700234  * 00001: EXF 7, 00234 (card ready? skip next)
+76000002  * 00002: SLS 0, 00002 (EOF -> halt)
+53100001  * 00003: ENI 1, 00001 (B1 = 1)
+62100012  * 00004: INP 1, 00012 (read 1 word into 00012)
+74000011  * 00005: EXF 0, 00011 (select TTY ASCII)
+63100012  * 00006: OUT 1, 00012 (echo 1 word)
+01000000  * 00007: UJP 0, 00000 (loop)

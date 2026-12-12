@@ -1,44 +1,103 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/cdc3300: CDC 3300 (and the 3100, 3200, 3500 of the 3000 lower series) (a skeleton)
+# src/sys/cdc3300: CDC 3300
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=cdc3300` stops at configure time (`machine.cmake`) and names what is missing.
+`XSPE_MACHINE=cdc3300`: the Control Data 3300 24-bit central processor (`src/isa/cdc48`, model
+`cdc3300`, one's-complement 24-bit words, one 24-bit instruction per word, distinct lower-3000-series
+opcode table), up to 262,144 words (128 pages of 2,048 words, 18-bit physical addressing) of core
+storage, 16-entry Page Index File (`PIF`) relocation and write-protection (3311 Multiprogramming
+Module), unpaged `OB`/`IB` bank registers and bounds protection, six concurrent 18-bit buffered data
+channels (`XSPE_CDC48_IO OFF`), console typewriter (6-bit CDC BCD, 4 characters per word, and 7-bit
+ASCII), paper tape reader/punch, and card reader. Runs in the interpreter; `lle` is the only mode;
+no display.
 
-The facts below are from general knowledge and the manuals' titles, and are not checked
-against a source yet; each becomes a cited entry in `docs/refs.md` when the area that uses it
-is written (`CLAUDE.md`). "To check" marks the ones most in doubt.
+    kit [options] IMAGE
 
-CPU status: the ISA is not in xspe.
+`IMAGE` is a text core image of 8-digit octal 24-bit words (`00000000`–`77777777`) separated by
+whitespace, with optional `@OOOOOO` 18-bit octal origin directives for multi-page/multi-bank
+placement and `*` to the end of the line as a comment.
 
-## The hardware
+## Layout
 
-- CPU: 24-bit words, one instruction a word, character and field instructions, optional floating point; the 3300 adds paging (MASTER) *(to check)*
-- Memory: up to 262144 words
-- I/O: the 3000 series data channels and peripherals
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `cdc48` (`cdc3300`), `XSPE_CDC48_IO OFF`, `lle` mode, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.cdc3300` package and exports |
+| `io.lisp` | 262K 24-bit core helpers, PIF relocation & OB/IB bank control, six 18-bit buffered data channels, typewriter, paper tape and card reader |
+| `loader.lisp` | Multi-page octal 24-bit core image parser (`@OOOOOO` 18-bit origins) |
+| `loop.lisp` | Power-on reset, instruction step with concurrent data channel ticks, and `lib:run-until-frame-end` run loop |
+| `main.lisp` | CLI options, octal PIF/bank/register/memory dump, and executable kit entry |
 
-## What xspe has for it
+## What is described
 
-- `src/isa/cdc48`: its one's complement adders, the f/b/m word and the assembler are written to take a 24-bit model
+- **24-bit lower-3000-series CPU (`src/isa/cdc48/model/cdc3300.lisp`, `sem24.lisp`):** 24-bit
+  one's-complement `A` and `Q` accumulators, 15-bit index registers `B1`–`B3` (`B0` = 0), 15-bit
+  word-addressed `P`, one 24-bit `f/b/m` instruction per word (bit 17 indirect, bits 16–15 index),
+  distinct lower-3000 opcode table (jumps, return jump, conditional jumps, index skip/jump, 24/48-bit
+  shifts, immediate enter/increase, 24-bit add/sub/replace/multiply/divide, logical, storage test and
+  search, 6-bit character load/store `LCH`/`SCH`, `INP`/`OUT`/`EXF`/`SLS`).
+- **262K 24-bit core & Page Index File (`io.lisp`, `state.lisp`):** 262,144 x 24-bit words
+  (128 x 2,048-word physical frames, 18-bit physical address space stored big-endian in 32-bit slots).
+  In paged mode (`EXF 0, #o0140`), the 4-bit logical page number selects one of 16 Page Index File
+  entries (`EXF 0, #o0120`–`#o0137` loaded from `A`: bits 6..0 physical 2K frame, bit 7 write-protect,
+  bit 8 valid/present). Invalid or write-protected accesses set `+fault-bounds+` and halt cleanly
+  without corrupting core. Unpaged mode (`EXF 0, #o0141`) routes through `OB`/`IB` bank registers
+  (`#o0050`–`#o0067`) and optional bounds checking (`#o0100`/`#o0101`).
+- **Six concurrent 18-bit buffered data channels (1–6):** `EXF 1..6, m` reads the two-word buffer
+  control block at logical `m` (18-bit `FWA`) and `m + 1` (18-bit `LWA`) and transfers one 24-bit
+  word per CPU step across the full 262K core while the CPU runs concurrently; `EXF 7, #o00c0`/`#o00c1`
+  senses active/inactive state and `EXF 7, #o020c` senses and clears completion.
+- **Direct transfers (`INP`/`OUT`) & equipment select (`EXF 0`):**
+  - `#o0010`: Console Typewriter in 6-bit CDC BCD mode (4 characters per 24-bit word).
+  - `#o0011`: Console Typewriter in 7-bit ASCII mode (1 character per word).
+  - `#o0020`: Paper Tape Reader (`--input` bytes; `EXF 7, #o0220` senses data ready).
+  - `#o0030`: Paper Tape Punch.
+  - `#o0034`: Card Reader (`--cards` bytes; `EXF 7, #o0234` senses data ready).
 
-## What is missing, in order
+## Options
 
-1. Read [C3200RM] (60043800 H) and [C3300RM] (60157000 K): a 24-bit model of src/isa/cdc48 (`:width 24`, its m and its codes)
-2. The data channels, then MASTER or SCOPE from a tape
+The options of every machine are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
 
-## Quirks to keep in mind
+<!-- modes -->
+Modes: `lle` (the only one: programs run directly on the modelled CDC 3300 24-bit processor, Page
+Index File and data channels).
 
-- The lower 3000 series is not a 1604 cut down: its codes differ; share the adders and the word, not the table
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--org ADDR` | 0 | 18-bit word address of IMAGE's first word in decimal |
+| `--start ADDR` | low 15 bits of `--org` | 15-bit logical word address where execution starts |
+| `--bank N` | 0 | initial Instruction/Operand bank 0–7 |
+| `--keys N` | 1 | console switches: bits 0–2 jump keys 1–3, bits 3–5 stop keys 1–3 |
+| `--input FILE` | none | paper tape reader input bytes |
+| `--cards FILE` | none | card reader input deck bytes |
+| `--dump ADDR` | none | at the end: print 8 24-bit words from 18-bit ADDR in octal |
+
+## Gaps
+
+- Optional 3300 Business Data Processing (BDP) variable-length decimal/edit instructions and 48-bit
+  floating-point hardware unit are not described yet.
+- 3200/3300 magnetic tape controllers, disk packs, and MASTER / SCOPE deadstart boot are not
+  described yet.
 
 ## Inputs
 
-- MASTER and SCOPE tapes (local only)
-- No OS image, deadstart tape, manual or key goes into git; tests take them through
-  `xspe_test_input` (`tests/input.cmake`) or are left out (`docs/tests.md`).
+- Multi-page octal 24-bit core images and optional paper tape / card deck files (MASTER or SCOPE
+  tapes are local only). No OS image, deadstart tape, manual, or key goes into git
+  ([docs/tests.md](../../../docs/tests.md)).
 
-## Where to start
+## Tests
 
-- `src/sys/cyber`, `src/sys/cdc6600`: the CDC machines that run (deadstart, PPs, console)
-- `src/isa/cdc12`, `src/isa/cdc48`, `src/isa/cdc60`: the CDC ISAs, each a guest and a host
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/machines.md`: every machine and its state
+In a `cdc3300` build (`tests/sys/cdc3300/tests.cmake`):
+
+- `cdc3300_dev`: 24-bit one's-complement arithmetic and 6-bit character `LCH`/`SCH`, 262K 18-bit
+  core across physical pages, 16x2K Page Index File relocation and write-protect fault enforcement,
+  card reader `INP` + ready sense, and 18-bit buffered Channel 2 transfer.
+- `cdc3300_low` / `lower_cdc3300_low`: executes a paged 24-bit CDC 3300 program that configures the
+  PIF to map logical page 1 to physical frame 5 and logical page 2 to physical frame 9, performs
+  24-bit one's-complement arithmetic across relocated pages, streams `"HELLO, CDC 3300!\n"` via
+  18-bit Channel 2 to the console typewriter, polls completion, and halts on `SLS 0`.
+- `cdc3300_kit`, `cdc3300_cards`, `cdc3300_dump`: run 24-bit octal core images through the `cdc3300`
+  binary and verify console output, `--cards` card reader echo, register/PIF summary, and `--dump`.

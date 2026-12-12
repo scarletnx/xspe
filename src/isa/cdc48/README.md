@@ -10,7 +10,9 @@ src/isel/c48.lisp, prices from the manual's average times).
 
 | Model     | Machine        | Notes |
 |-----------|----------------|-------|
-| `cdc1604` | CDC 1604, 1604-A, 1604-C | 32768 words |
+| `cdc1604` | CDC 1604, 1604-A, 1604-C | 32768 48-bit words |
+| `cdc3600` | CDC 3600 | 262144 48-bit words (8 x 32K banks, OB/IB, storage protect) |
+| `cdc3300` | CDC 3300 (3000 lower series) | 262144 24-bit words, one instruction/word, distinct opcode table, 16x2K Page Index File |
 
 The 3600 (its 48-bit successor) and the 3200/3300 (24-bit) are models to
 come: [C3600RM] has no text layer, [C3300RM] and [C3200RM] are not read
