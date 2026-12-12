@@ -96,6 +96,7 @@
 * [Projects read as facts references](#projects-read-as-facts-references)
 * [Measurements](#measurements)
 * [Android (docs/android.md)](#android-docsandroidmd)
+  * [Android arm64 HLE (src/sys/android)](#android-arm64-hle-srcsysandroid)
 * [The archives of the dumb GUI (tools/dist)](#the-archives-of-the-dumb-gui-toolsdist)
 * [The cross-bar GUI (tools/gui/xmb.c)](#the-cross-bar-gui-toolsguixmbc)
 
@@ -7828,6 +7829,27 @@ code is never translated or copied. Cite the file and the commit.
 - [QCKGSL-IMPORT] [QCKGSL] msm_kgsl.h as Mesa 26.3.1 keeps it (src/freedreno/vulkan/msm_kgsl.h):
   IOCTL_KGSL_GPUOBJ_IMPORT (09h, 48h), IOCTL_KGSL_GPUOBJ_INFO (09h, 47h), IOCTL_KGSL_TIMESTAMP_EVENT (09h, 33h,
   _IOWR), KGSL_USER_MEM_TYPE_DMABUF 3, KGSL_TIMESTAMP_EVENT_FENCE 2; turnip's tu_knl_kgsl.cc takes the same steps.
+
+### Android arm64 HLE (src/sys/android)
+
+- **[BIONIC-TLS]** Android Open Source Project, `platform/bionic`
+  (`libc/platform/bionic/tls_defines.h`, Apache-2.0, https://android.googlesource.com/platform/bionic):
+  AArch64 `TPIDR_EL0` TLS slot layout (`TLS_SLOT_SELF` 0, `TLS_SLOT_THREAD_ID` 1,
+  `TLS_SLOT_ERRNO` 2, `TLS_SLOT_BIONIC_TLS` 3, `TLS_SLOT_DTV` 4, `TLS_SLOT_STACK_GUARD` 5,
+  `TLS_SLOT_DLERROR` 6, `TLS_SLOT_OPENGL_API` 7, `TLS_SLOT_OPENGL` 8, `TLS_SLOT_SANITIZER` 9,
+  `TLS_SLOT_ART_THREAD_SELF` 10) (`src/sys/android/mem.lisp`).
+- **[LINUX-A64-ABI]** Linux kernel `include/uapi/asm-generic/unistd.h` (GPL-2.0 WITH
+  Linux-syscall-note, as in `[NDK-R30]` sysroot Linux 6.19.0): AArch64 `SVC #0` calling
+  convention (`X8` syscall number, `X0`–`X5` arguments, `X0` return) and generic syscall
+  numbers (`openat` 56, `close` 57, `read` 63, `write` 64, `writev` 66, `exit` 93,
+  `exit_group` 94, `set_tid_address` 96, `futex` 98, `nanosleep` 101, `clock_gettime` 113,
+  `sched_yield` 124, `uname` 160, `getpid` 172, `getppid` 173, `getuid`–`getegid` 174–177,
+  `gettid` 178, `brk` 214, `munmap` 215, `mmap` 222, `mprotect` 226, `getrandom` 278)
+  (`src/sys/android/svc.lisp`).
+- **[AAELF64]** (above) and **[AAPCS64]** (above): AArch64 ELF64 `ET_EXEC` / `ET_DYN` dynamic
+  relocation types (`R_AARCH64_ABS64` 257, `R_AARCH64_GLOB_DAT` 1025, `R_AARCH64_JUMP_SLOT`
+  1026, `R_AARCH64_RELATIVE` 1027) and LP64 procedure call standard (`src/sys/android/loader.lisp`,
+  `src/sys/android/svc.lisp`).
 
 ## The archives of the dumb GUI (tools/dist)
 

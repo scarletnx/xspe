@@ -621,6 +621,7 @@ foreach(area
         sys/towns
         sys/ngage
         sys/ios
+        sys/android
         sys/zeebo
         sys/nx
         sys/ps4
