@@ -734,7 +734,7 @@ foreach(area
         sys/jaguar
         sys/c64
         sys/amiga
-        sys/mac
+        sys/mac/quadra800
         sys/gb
         sys/gbc
         sys/nes
@@ -757,7 +757,7 @@ foreach(area
         sys/towns
         sys/ngage
         sys/ios
-        sys/android
+        sys/android/arm64
         sys/zeebo
         sys/nx
         sys/ps4
