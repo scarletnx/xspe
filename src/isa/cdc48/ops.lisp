@@ -14,7 +14,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *cdc48-ops* nil "((name encoding models time) ...)")
-  (defparameter *cdc48-all* '(:cdc1604))
+  (defparameter *cdc48-all* '(:cdc1604 :cdc3600))
   (defun cdc48-encodings (&optional m)
     (remove-if-not (lambda (e) (or (null m) (member m (third e)))) (reverse *cdc48-ops*)))
   (defun cdc48-entry (name m)

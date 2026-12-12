@@ -33,6 +33,11 @@
    :type (simple-array (unsigned-byte 32) (8)))
   (pc 0 :type (unsigned-byte 32))
   (npc 0 :type (unsigned-byte 32))
+  (ob 0 :type (unsigned-byte 8))
+  (ib 0 :type (unsigned-byte 8))
+  (protect 0 :type (unsigned-byte 8))
+  (bounds-lo 0 :type (unsigned-byte 32))
+  (bounds-hi 0 :type (unsigned-byte 32))
   (fault 0 :type (unsigned-byte 8))
   (keys 0 :type (unsigned-byte 8))
   (stop 0 :type (unsigned-byte 8))
@@ -48,6 +53,7 @@
 (defconstant +fault-divide+ 2)
 (defconstant +fault-shift+ 4)
 (defconstant +fault-exponent+ 8)
+(defconstant +fault-bounds+ 16)
 
 (defconstant +exc-refused+ 1)
 (defconstant +refused-float+ 1)           ; FAD FSB FMU FDV: not described yet
@@ -97,8 +103,33 @@
 ;;; ---- storage ---------------------------------------------------------------------
 
 (defmacro mwords () `(model-value :mwords))
-(defmacro word (a) `(wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,a) (mwords))) :be)))
-(defmacro set-word (a v) `(mem-write 64 (* 8 (mod (wrap 15 ,a) (mwords))) (wrap 48 ,v) :be))
+(defmacro pword (a)
+  `(feature-case
+     (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,a))) :be)))
+     (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,a) (mwords))) :be)))))
+(defmacro set-pword (a v)
+  `(feature-case
+     (:banked (mem-write 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,a))) (wrap 48 ,v) :be))
+     (t       (mem-write 64 (* 8 (mod (wrap 15 ,a) (mwords))) (wrap 48 ,v) :be))))
+(defmacro word (a)
+  `(feature-case
+     (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,a))) :be)))
+     (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,a) (mwords))) :be)))))
+(defmacro set-word (a v)
+  (let ((pa (gensym "PA")) (val (gensym "V")))
+    `(feature-case
+       (:banked
+        (let ((,pa (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,a)))
+              (,val (wrap 48 ,v)))
+          (declare (type (unsigned-byte 32) ,pa) (type (unsigned-byte 64) ,val))
+          (if (and (/= (cdc48-protect cpu) 0)
+                   (or (< ,pa (cdc48-bounds-lo cpu)) (>= ,pa (cdc48-bounds-hi cpu))))
+              (progn
+                (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+)
+                      (cdc48-stop cpu) +stop-fault+)
+                nil)
+              (mem-write 64 (* 8 ,pa) ,val :be))))
+       (t (mem-write 64 (* 8 (mod (wrap 15 ,a) (mwords))) (wrap 48 ,v) :be)))))
 
 ;;; ---- P and the exits -------------------------------------------------------------
 
@@ -112,7 +143,7 @@
 (defmacro return-jump (m)
   (let ((x (gensym "M")))
     `(let ((,x (wrap 15 ,m)))
-       (set-word ,x (logior (logand (word ,x) (lognot (ash #o77777 24))) (ash (wrap 15 (+ (p-step) 1)) 24)))
+       (set-pword ,x (logior (logand (pword ,x) (lognot (ash #o77777 24))) (ash (wrap 15 (+ (p-step) 1)) 24)))
        (jump (+ ,x 1)))))
 
 ;;; ---- address modification ([C1604RM] 2-2, 2-3) ------------------------------------
@@ -125,12 +156,12 @@
 
 (defun cdc48-indirect (cpu m)
   "the final b and m of an indirect chain from word M: b * 2^15 + m"
-  (declare (type cdc48 cpu) (type (unsigned-byte 32) m) (ignore cpu))
-  (let ((bv 7) (mv m) (n 0))
-    (declare (type (unsigned-byte 32) bv mv n))
+  (declare (type cdc48 cpu) (type (unsigned-byte 32) m))
+  (let ((bv 7) (mv m) (n 0) (bank (ash (logand (cdc48-ob cpu) 7) 15)))
+    (declare (type (unsigned-byte 32) bv mv n bank))
     (loop
       (when (or (/= bv 7) (> n 32767)) (return))
-      (let ((w (wrap 48 (mem-read 64 (* 8 mv) :be))))
+      (let ((w (wrap 48 (mem-read 64 (* 8 (logior bank mv)) :be))))
         (setq bv (ldb (byte 3 15) w) mv (ldb (byte 15 0) w) n (+ n 1))))
     (the (unsigned-byte 32) (logior (ash bv 15) mv))))
 

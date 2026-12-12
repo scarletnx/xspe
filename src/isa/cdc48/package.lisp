@@ -4,11 +4,12 @@
 (defpackage :isa.cdc48
   (:use :cl :core)
   (:export
-    #:cdc48-models #:cdc48-model-isa #:with-cdc48-model #:cdc48-model-prop #:cdc48-sym #:cdc1604
+    #:cdc48-models #:cdc48-model-isa #:with-cdc48-model #:cdc48-model-prop #:cdc48-sym #:cdc1604 #:cdc3600
     #:cdc48 #:make-cdc48 #:copy-cdc48 #:cdc48-a #:cdc48-q #:cdc48-b #:cdc48-pc #:cdc48-npc
+    #:cdc48-ob #:cdc48-ib #:cdc48-protect #:cdc48-bounds-lo #:cdc48-bounds-hi
     #:cdc48-fault #:cdc48-keys #:cdc48-stop #:cdc48-exc #:cdc48-refused #:cdc48-clock
     #:+stop-run+ #:+stop-fault+ #:+stop-sls+ #:+fault-overflow+ #:+fault-divide+ #:+fault-shift+
-    #:+fault-exponent+ #:+refused-float+ #:+refused-io+
+    #:+fault-exponent+ #:+fault-bounds+ #:+refused-float+ #:+refused-io+
     #:cdc48-encodings #:cdc48-encoding #:cdc48-cycles
     #:cdc48-exf-select #:cdc48-exf-sense #:cdc48-transfer
     #:cdc48-assemble #:cdc48-encoder-name #:cdc48-emit #:+enc-refused+ #:cdc48-insn-cost-units))
