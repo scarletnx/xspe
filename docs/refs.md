@@ -65,6 +65,7 @@
   * [Qualcomm Hexagon (src/isa/hexagon, tools/isagen/hexagon.lisp)](#qualcomm-hexagon-srcisahexagon-toolsisagenhexagonlisp)
   * [Cadence Tensilica Xtensa (src/isa/xtensa)](#cadence-tensilica-xtensa-srcisaxtensa)
   * [Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)](#atmelmicrochip-avr-srcisaavr-toolsisagenavrlisp)
+  * [Altera/Intel Nios II (src/isa/nios2, tools/isagen/nios2.lisp)](#alteraintel-nios-ii-srcisanios2-toolsisagennios2lisp)
   * [OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)](#openrisc-1000-srcisaor1k-toolsisagenor1klisp)
   * [Matsushita/Panasonic MN10300 / AM33 (src/isa/mn10300, tools/isagen/mn10300.lisp)](#matsushitapanasonic-mn10300--am33-srcisamn10300-toolsisagenmn10300lisp)
   * [Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)](#xilinxamd-microblaze-srcisamicroblaze-toolsisagenmicroblazelisp)
@@ -5030,6 +5031,24 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   P, S1-S8, PC-1, PC-2 tables, key-rotation schedule and reference test
   vector used by AVR XMEGA's `DES` instruction (`src/isa/avr/des.lisp`,
   `tests/isa/avr/sem.lisp`).
+
+### Altera/Intel Nios II (src/isa/nios2, tools/isagen/nios2.lisp)
+
+- **[NIOS2PRG]** Altera / Intel Corporation. *Nios II Processor Reference
+  Guide*, NII5V1, 2016. Architected state (32 x 32-bit GPRs with `r0`
+  hardwired to 0, 32 control registers `status`/`estatus`/`bstatus`/`ienable`/
+  `ipending`/`cpuid`/`exception`, PC-relative and 26-bit jumps, `mulx*`/`div`),
+  Revision 1 32-bit fixed-width ISA, and Revision 2 extensions (reordered
+  32-bit formats, `andci`/`andchi`, bit-manipulation `extract`/`insert`/
+  `merge`, LL/SC `ldex`/`stex`, `ldwm`/`stwm`, `eni`/`wrpie`, and 16-bit
+  Code Density Extension CDX `*.n` and `push.n`/`pop.n`) (`src/isa/nios2`).
+- **[BINUTILS-NIOS2]** GNU binutils 2.43.1 (`binutils-2_43_1` on
+  `sourceware.org/git/binutils-gdb.git`, GPL-3.0-or-later, pinned by SHA-512
+  in `cpmfile.json` — the final release carrying Nios II before removal in
+  2.44): `opcodes/nios2-opc.c`, `include/opcode/nios2.h`,
+  `include/opcode/nios2r1.h` and `include/opcode/nios2r2.h`.
+  `tools/isagen/nios2.lisp` generates `src/isa/nios2/gen/opcodes.lisp`
+  (87 R1 + 139 R2 encodings, zero overlaps) directly from these files.
 
 ### OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)
 

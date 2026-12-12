@@ -1,0 +1,2 @@
+nios2_enc: 87 R1 + 100 R2-32 + 39 R2-16 encodings OK
+[exit 0]

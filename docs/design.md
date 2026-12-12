@@ -318,6 +318,9 @@ src/isa/ia64      Intel Itanium (IA-64): the Itanium to the 9500 as models, appl
 src/isa/s390      IBM System/360, System/370, S/370-XA, ESA/390 and z/Architecture as models of one description
                   (gen/ from binutils, tools/isagen/s390.lisp), 2/4/6-byte big-endian encodings, 24/31/64-bit addressing,
                   IEEE BFP; a guest ISA, no machine yet
+src/isa/nios2     Altera/Intel Nios II (R1 classic 32-bit and R2 with 16-bit CDX, BMU and LL/SC):
+                  encodings generated from GNU binutils 2.43.1 (tools/isagen/nios2.lisp), declarative
+                  semantics across both models ([NIOS2PRG], [BINUTILS-NIOS2])
 src/isa/hexagon   Qualcomm Hexagon: V5 to V85 as models of one description (gen/ from QEMU's tables,
                   tools/isagen/hexagon.lisp), packets, duplexes, .new, hardware loops, HVX (2446/2446); used by src/sys/adsp and cdsp
 src/isa/hppa      Hewlett-Packard PA-RISC (HPPA): PA-RISC 1.1 (hppa32) and PA-RISC 2.0 (hppa64) as models of one

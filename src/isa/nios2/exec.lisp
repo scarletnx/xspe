@@ -1,0 +1,83 @@
+;;;; exec.lisp - Altera/Intel Nios II guest role: per-model decoders, executors, step and run.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.nios2)
+
+(defmacro define-nios2-cpu (m)
+  (let* ((rev (nios2-model-prop m :rev))
+         (cdx (nios2-model-prop m :cdx))
+         (cpuid (nios2-model-prop m :cpuid))
+         (i32 (nios2-model-isa m 32))
+         (i16 (and cdx (nios2-model-isa m 16)))
+         (dec32 (nios2-sym m 'decode32)) (exe32 (nios2-sym m 'execute32)) (ill32 (nios2-sym m 'illegal32))
+         (dec16 (and cdx (nios2-sym m 'decode16)))
+         (exe16 (and cdx (nios2-sym m 'execute16)))
+         (ill16 (and cdx (nios2-sym m 'illegal16)))
+         (step (nios2-sym m 'step)) (run (nios2-sym m 'run)) (start (nios2-sym m 'start))
+         (pairs (if cdx (list (list 16 i16) (list 32 i32)) (list (list 32 i32))))
+         (missing
+           (loop for (bits isa) in pairs
+                 for have = (mapcar #'insn-name (isa-insn-list isa))
+                 append (loop for e in (nios2-encodings rev bits)
+                              unless (member (second e) have)
+                                collect (list isa (second e) (third e))))))
+    `(progn
+       ,@(mapcar (lambda (x)
+                   `(definsn ,(first x) ,(second x) ,(third x) (:doc "not described yet: refused")
+                      (block n2-sem (refuse +refused-undescribed+) 0)))
+                 missing)
+       ,@(when cdx
+           `((defun ,ill16 (cpu insn)
+               (declare (type nios2 cpu) (type (unsigned-byte 16) insn) (ignorable insn))
+               (with-isa (,i16) (block n2-sem (raise :illegal) 0)))
+             (define-decoder ,dec16 ,i16)
+             (define-executor ,exe16 ,i16 :illegal ,ill16)))
+       (defun ,ill32 (cpu insn)
+         (declare (type nios2 cpu) (type (unsigned-byte 32) insn) (ignorable insn))
+         (with-isa (,i32) (block n2-sem (raise :illegal) 0)))
+       (define-decoder ,dec32 ,i32)
+       (define-executor ,exe32 ,i32 :illegal ,ill32)
+       (defun ,step (cpu)
+         (declare (type nios2 cpu))
+         (with-isa (,i32)
+           (when (and (= (nios2-stop cpu) 0) (= (nios2-exc cpu) 0))
+             ,(if cdx
+                  ;; Nios II R2: 16-bit CDX opcodes have (op & 7) in {1, 3, 5}.
+                  `(let* ((pc (nios2-pc cpu))
+                          (hw0 (mem 16 pc)))
+                     (if (and (= (logand hw0 1) 1) (/= (logand hw0 7) 7))
+                         (progn
+                           (step-begin 2)
+                           (,exe16 cpu hw0))
+                         (let ((hw1 (mem 16 (wrap 32 (+ pc 2)))))
+                           (step-begin 4)
+                           (,exe32 cpu (logior hw0 (ash hw1 16))))))
+                  `(let* ((pc (nios2-pc cpu))
+                          (word (mem 32 pc)))
+                     (step-begin 4)
+                     (,exe32 cpu word)))
+             (let ((code (nios2-exc cpu)))
+               (cond ((= code 0) (step-end))
+                     ((= code +exc-refused+) (setf (nios2-stop cpu) 3))
+                     (t nil)))))
+         0)
+       (defun ,run (cpu n)
+         "Run up to N steps until an exception is pending or CPU stops -> steps executed."
+         (declare (type nios2 cpu) (type (unsigned-byte 32) n))
+         (let ((k 0))
+           (declare (type (unsigned-byte 32) k))
+           (loop while (and (< k n) (= (nios2-stop cpu) 0) (= (nios2-exc cpu) 0))
+                 do (,step cpu) (setq k (+ k 1)))
+           k))
+       (defun ,start (cpu pc)
+         "Reset exception/stop/reservation state, set model CPUID and start CPU at PC."
+         (declare (type nios2 cpu) (type (unsigned-byte 32) pc))
+         (setf (nios2-exc cpu) 0 (nios2-imm cpu) 0 (nios2-stop cpu) 0 (nios2-refused cpu) 0
+               (nios2-ll-valid cpu) 0 (nios2-ll-addr cpu) 0
+               (nios2-pc cpu) pc (nios2-npc cpu) pc
+               (aref (nios2-ctl cpu) +ctl-cpuid+) ,cpuid)
+         0))))
+
+(defmacro define-nios2-cpus ()
+  `(progn ,@(mapcar (lambda (m) `(define-nios2-cpu ,m)) (nios2-models))))
+(define-nios2-cpus)

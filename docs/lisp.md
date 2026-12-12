@@ -167,6 +167,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.MTL`
 - `ISA.NDS2D`
 - `ISA.NDSGX`
+- `ISA.NIOS2`
 - `ISA.NV2A`
 - `ISA.OR1K`
 - `ISA.PDP11`

@@ -69,6 +69,7 @@ One a line, in alphabetical order (a new ISA adds its own line):
 - `mn10300.lisp`
 - `msp430.lisp`
 - `nds32.lisp`
+- `nios2.lisp`
 - `ns32k.lisp`
 - `or1k.lisp`
 - `pdp11.lisp`

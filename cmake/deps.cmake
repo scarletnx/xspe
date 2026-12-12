@@ -384,6 +384,26 @@ if(XSPE_REGEN)
     # the NDS32 encodings (src/isa/nds32/gen, tools/isagen/nds32.lisp): the same binutils, opcodes/nds32-*.[ch]
     set(XSPE_IA64_OPC "${binutils_SOURCE_DIR}/opcodes/ia64-opc-a.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-i.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-m.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-b.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-f.c;${binutils_SOURCE_DIR}/opcodes/ia64-opc-x.c"
         CACHE INTERNAL "binutils' IA-64 instruction tables")
+    # the Nios II encodings (src/isa/nios2/gen, tools/isagen/nios2.lisp): GNU binutils 2.43.1 (GPL-3.0-or-later,
+    # the final release carrying opcodes/nios2-opc.c and include/opcode/nios2*.h before removal in 2.44)
+    foreach(pair "opc:nios2-opc.c" "h:nios2.h" "r1:nios2r1.h" "r2:nios2r2.h")
+        string(REGEX REPLACE ":.*$" "" xspe_n2_key "${pair}")
+        string(REGEX REPLACE "^[^:]*:" "" xspe_n2_name "${pair}")
+        string(JSON xspe_n2_url GET "${xspe_cpm_json}" binutils-nios2-${xspe_n2_key} url)
+        string(JSON xspe_n2_version GET "${xspe_cpm_json}" binutils-nios2-${xspe_n2_key} version)
+        string(JSON xspe_n2_hash GET "${xspe_cpm_json}" binutils-nios2-${xspe_n2_key} hash)
+        set(xspe_n2_file "${xspe_sdm_cache}/nios2binutils/${xspe_n2_version}/${xspe_n2_name}")
+        if(NOT EXISTS "${xspe_n2_file}")
+            cpm_download("${xspe_n2_url}" "${xspe_n2_file}" "${xspe_n2_hash}")
+        endif()
+        file(SHA512 "${xspe_n2_file}" xspe_n2_got)
+        if(NOT xspe_n2_got STREQUAL xspe_n2_hash)
+            message(FATAL_ERROR "${xspe_n2_file} is not the ${xspe_n2_name} cpmfile.json pins (SHA-512 ${xspe_n2_got})")
+        endif()
+    endforeach()
+    set(XSPE_NIOS2_DIR "${xspe_sdm_cache}/nios2binutils/${xspe_n2_version}" CACHE INTERNAL "binutils 2.43.1 Nios II tables")
+    set(XSPE_NIOS2_VERSION "${xspe_n2_version}" CACHE INTERNAL "binutils Nios II version")
+    message(STATUS "Nios II opcode tables: ${XSPE_NIOS2_DIR}")
     # the Adreno GPUs' register database and ir3 (src/isa/adreno/gen, tools/isagen/adreno.lisp): Mesa's release
     # tarball, MIT for src/freedreno; its reference decodes (src/freedreno/tests/reference) judge the tables.
     # The same tarball gives the Intel GPUs' genxml and EU encodings (src/isa/i915/gen, tools/isagen/i915.lisp), MIT

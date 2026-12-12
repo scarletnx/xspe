@@ -209,6 +209,8 @@ xspe_isagen(arc SOURCE arc.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/arc/gen/opcode
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(nds32 SOURCE nds32.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/nds32/gen/opcodes.lisp
     SETTINGS in=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
+xspe_isagen(nios2 SOURCE nios2.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/nios2/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_NIOS2_DIR} version=${XSPE_NIOS2_VERSION})
 xspe_isagen(m68k SOURCE m68k.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/m68k/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version}
         targets=m68000:m68000/m68008:m68000/m68010:m68010/m68ec020:m68020/m68020:m68020,m68881,m68851/m68ec030:m68030:-mmu/m68030:m68030,m68881/m68ec040:m68040:-fpu:-mmu/m68lc040:m68040:-fpu/m68040:m68040/m68ec060:m68060:-fpu:-mmu/m68lc060:m68060:-fpu/m68060:m68060/cpu32:cpu32/scc68070:m68000)

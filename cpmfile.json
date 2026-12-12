@@ -281,6 +281,29 @@
         "package": "BinutilsA29kOpc",
         "url": "https://sourceware.org/git/?p=binutils-gdb.git;a=blob_plain;f=include/opcode/a29k.h;hb=binutils-2_15",
         "version": "2.15"
+    "binutils-nios2-opc": {
+        "hash": "c5cda0bc603fe7b157bd47c5ad4c65d92d5747c0a10a92a9296031087af147ac97419106f10654da983ff67ca211c78d5d11b551bac7dcc85ad09d4e10984fc9",
+        "package": "BinutilsNios2Opc",
+        "url": "https://sourceware.org/git/?p=binutils-gdb.git;a=blob_plain;f=opcodes/nios2-opc.c;hb=refs/tags/binutils-2_43_1",
+        "version": "2.43.1"
+    },
+    "binutils-nios2-h": {
+        "hash": "84f675ee6414c60a0c258bf1d2e7fbb756d631d05933bb3d727346e6f07c77a6bb4a35c959554114add8ce037be141a88eccfb3aed8221fada29ec31fe8ba7f4",
+        "package": "BinutilsNios2H",
+        "url": "https://sourceware.org/git/?p=binutils-gdb.git;a=blob_plain;f=include/opcode/nios2.h;hb=refs/tags/binutils-2_43_1",
+        "version": "2.43.1"
+    },
+    "binutils-nios2-r1": {
+        "hash": "0fa42c2e2e1e9b581cde62ba0fa51da28528539827609cd51d533c7eb3c1fb8c1189ca90b767b62c224581520af7e76780e35a3fea7c56b71fee6612a4494341",
+        "package": "BinutilsNios2R1",
+        "url": "https://sourceware.org/git/?p=binutils-gdb.git;a=blob_plain;f=include/opcode/nios2r1.h;hb=refs/tags/binutils-2_43_1",
+        "version": "2.43.1"
+    },
+    "binutils-nios2-r2": {
+        "hash": "d2b3b5bb7fdbbbb08bebd4ad1ac12c47405af17ef5913122e8dc75b5f0dd95e1c0c046991e9da07867eb4ed8a08b0b80ff9d0532b9aed0f228566ce681fab012",
+        "package": "BinutilsNios2R2",
+        "url": "https://sourceware.org/git/?p=binutils-gdb.git;a=blob_plain;f=include/opcode/nios2r2.h;hb=refs/tags/binutils-2_43_1",
+        "version": "2.43.1"
     },
     "ppsspp-vfpu-utils": {
         "hash": "7db5c7337149129bd0df18d33a574b7c8b4d4d182a5eedae98423b01ef02d7a89e2442331cc2401bd634a82a935314b2fbbff8d125cd6264de6d31efa9a2d803",
