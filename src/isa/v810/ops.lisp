@@ -392,28 +392,28 @@ Stores offset in r29; PSW.Z = 1 if not found, 0 if found."
   (let ((ea (logand (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) #xFFFFFFFC)))
     (v810-store 32 ea (reg gpr r2))))
 
-;; V810 IN.* zero-extends (unlike LD.* which sign-extends!)
+;; V810 IN.* zero-extends (unlike LD.* which sign-extends!) and asserts M/IO# low (I/O space)
 (defv810 inb (:asm "inb" (simm disp16) r1 r2) (:doc "Input Byte Unsigned (I/O space)")
-  (set-reg gpr r2 (v810-load 8 (wrap 32 (+ (reg gpr r1) (sext 16 disp16))))))
+  (set-reg gpr r2 (v810-io-load 8 (wrap 32 (+ (reg gpr r1) (sext 16 disp16))))))
 
 (defv810 inh (:asm "inh" (simm disp16) r1 r2) (:doc "Input Halfword Unsigned (I/O space)")
   (let ((ea (logand (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) #xFFFFFFFE)))
-    (set-reg gpr r2 (v810-load 16 ea))))
+    (set-reg gpr r2 (v810-io-load 16 ea))))
 
 (defv810 inw (:asm "inw" (simm disp16) r1 r2) (:doc "Input Word (I/O space)")
   (let ((ea (logand (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) #xFFFFFFFC)))
-    (set-reg gpr r2 (v810-load 32 ea))))
+    (set-reg gpr r2 (v810-io-load 32 ea))))
 
 (defv810 outb (:asm "outb" r2 (simm disp16) r1) (:doc "Output Byte (I/O space)")
-  (v810-store 8 (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) (wrap 8 (reg gpr r2))))
+  (v810-io-store 8 (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) (wrap 8 (reg gpr r2))))
 
 (defv810 outh (:asm "outh" r2 (simm disp16) r1) (:doc "Output Halfword (I/O space)")
   (let ((ea (logand (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) #xFFFFFFFE)))
-    (v810-store 16 ea (wrap 16 (reg gpr r2)))))
+    (v810-io-store 16 ea (wrap 16 (reg gpr r2)))))
 
 (defv810 outw (:asm "outw" r2 (simm disp16) r1) (:doc "Output Word (I/O space)")
   (let ((ea (logand (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) #xFFFFFFFC)))
-    (v810-store 32 ea (reg gpr r2))))
+    (v810-io-store 32 ea (reg gpr r2))))
 
 (defv810 caxi (:asm "caxi" (simm disp16) r1 r2) (:doc "Compare and Exchange Interlocked (compare r30 vs mem[ea])")
   (let* ((ea (logand (wrap 32 (+ (reg gpr r1) (sext 16 disp16))) #xFFFFFFFC))

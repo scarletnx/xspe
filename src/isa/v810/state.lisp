@@ -45,8 +45,9 @@
 (defconstant +psw-fro+ #x00000200)
 (defconstant +psw-id+  #x00001000)
 (defconstant +psw-ae+  #x00002000)
-(defconstant +psw-ep+  #x00004000)
-(defconstant +psw-np+  #x00008000)
+(defconstant +psw-ep+    #x00004000)
+(defconstant +psw-np+    #x00008000)
+(defconstant +psw-imask+ #x000F0000)
 
 (defconstant +exc-none+ 0)
 (defconstant +exc-illegal+ 1)
@@ -69,8 +70,19 @@
 
 (defmem v810 :order :le :addr-width 32)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *v810-io-bus* nil))
+
 (defmacro v810-load (n a) `(with-isa (v810) (mem ,n ,a)))
 (defmacro v810-store (n a v) `(with-isa (v810) (set-mem ,n ,a ,v)))
+(defmacro v810-io-load (n a)
+  (if *v810-io-bus*
+      `(,(ecase n (8 'v810-io-read8) (16 'v810-io-read16) (32 'v810-io-read32)) ,a)
+      `(v810-load ,n ,a)))
+(defmacro v810-io-store (n a v)
+  (if *v810-io-bus*
+      `(,(ecase n (8 'v810-io-write8) (16 'v810-io-write16) (32 'v810-io-write32)) ,a ,v)
+      `(v810-store ,n ,a ,v)))
 
 ;;; ---- System register & PSW helpers -----------------------------------------
 
