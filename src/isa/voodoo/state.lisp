@@ -60,6 +60,19 @@
    :type (simple-array (unsigned-byte 8) (,(* +vd-tmus+ +vd-tex-bytes+))))
   (fogtab (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0)
    :type (simple-array (unsigned-byte 16) (64)))
+  ;; video gamma lookup table (clutData: 33 entries of 24-bit RGB, [SST1] 5.47, [V2SPEC] 5.67)
+  (clut (make-array 33 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (33)))
+  ;; Voodoo2 triangle setup staging + 3-vertex ring (4 slots x 16 f32 bit-words:
+  ;; 0 Vx, 1 Vy, 2 R, 3 G, 4 B, 5 A, 6 Vz, 7 Wb, 8 Wtmu0, 9 S0, 10 T0, 11 Wtmu1, 12 S1, 13 T1)
+  (setup (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (setup-cnt 0 :type u8)
+  (setup-parity 0 :type u8)
+  ;; Voodoo2 2D BitBLT CPU-to-Screen streaming cursor
+  (blt-active 0 :type u8)
+  (blt-cur-x 0 :type u32)
+  (blt-cur-y 0 :type u32)
   (gfx (make-gfx) :type gfx)
   (front 0 :type u8)
   (pixels-in 0 :type u32) (chroma-fail 0 :type u32) (zfunc-fail 0 :type u32) (afunc-fail 0 :type u32)
@@ -95,9 +108,12 @@
   (dotimes (i 512) (setf (aref (vd-treg vd) i) 0))
   (dotimes (i 36) (setf (aref (vd-param vd) i) 0))
   (dotimes (i 6) (setf (aref (vd-vtx vd) i) 0))
+  (dotimes (i 33) (setf (aref (vd-clut vd) i) 0))
+  (dotimes (i 64) (setf (aref (vd-setup vd) i) 0))
   (dotimes (i +vd-refuse-kinds+) (setf (aref (vd-refused vd) i) 0))
   (setf (vd-front vd) 0 (vd-pixels-in vd) 0 (vd-chroma-fail vd) 0 (vd-zfunc-fail vd) 0
-        (vd-afunc-fail vd) 0 (vd-pixels-out vd) 0 (vd-triangles vd) 0 (vd-swaps vd) 0)
+        (vd-afunc-fail vd) 0 (vd-pixels-out vd) 0 (vd-triangles vd) 0 (vd-swaps vd) 0
+        (vd-setup-cnt vd) 0 (vd-setup-parity vd) 0 (vd-blt-active vd) 0 (vd-blt-cur-x vd) 0 (vd-blt-cur-y vd) 0)
   vd)
 
 ;;; ---- the frame buffer's layout ([SST1] 5.43, 5.44; [V2SPEC] 5.53, 5.54, 5.58) -------------

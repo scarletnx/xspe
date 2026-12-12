@@ -114,6 +114,13 @@
   (cond ((= *vd-card* 1) (host-vd-read32 offset))
         ((= offset (vd-reg-at "status"))
          (logior #x3F (ash 1 6) (ash (vd-front *vd-ref*) 10) (ash #xFFFF 12)))
+        ((= offset (vd-reg-at "fbiPixelsIn")) (logand (vd-pixels-in *vd-ref*) #xFFFFFF))
+        ((= offset (vd-reg-at "fbiChromaFail")) (logand (vd-chroma-fail *vd-ref*) #xFFFFFF))
+        ((= offset (vd-reg-at "fbiZfuncFail")) (logand (vd-zfunc-fail *vd-ref*) #xFFFFFF))
+        ((= offset (vd-reg-at "fbiAfuncFail")) (logand (vd-afunc-fail *vd-ref*) #xFFFFFF))
+        ((= offset (vd-reg-at "fbiPixelsOut")) (logand (vd-pixels-out *vd-ref*) #xFFFFFF))
+        ((and (vd-has-register "fbiTrianglesOut") (= offset (with-model (voodoo) (feature-case (:setup (vd-reg-at "fbiTrianglesOut")) (t #xFFFFFFFF)))))
+         (logand (vd-triangles *vd-ref*) #xFFFFFF))
         (t (aref (vd-reg *vd-ref*) (ldb (byte 8 2) offset)))))
 
 (defun vd-lfb-in (offset)

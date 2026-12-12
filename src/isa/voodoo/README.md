@@ -194,8 +194,10 @@ factor, palette and YIQ textures (formats 1, 5, 9, 14), fbzColorPath's
 local override (bit 7), alpha-blend dither subtraction, anti-aliasing,
 LFB writes through the pixel pipeline, LFB formats other than 0-2 and 15,
 the aliased register map (fbiInit3 bit 0). The Voodoo2's triangle setup
-registers (sSetupMode ... sDrawTriCMD), its CMDFIFO and its blitter are in
-the register table but have no DEFVD yet.
+registers (`sSetupMode` ... `sDrawTriCMD`), 2D BitBLT engine
+(`bltSrcBaseAddr` ... `bltData`), `chromaRange`, CLUT (`clutData`),
+interrupts (`intrCtrl`, `userIntrCMD`), CMDFIFO, and TMU NCC/multi-base
+registers are implemented in `sem.lisp`.
 
 Where [SST1] and [MAME] differ, the specification wins: fog's difference
 is signed and the sum clamped once (MAME clamps the product to 0..255).

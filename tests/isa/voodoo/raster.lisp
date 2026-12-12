@@ -182,6 +182,91 @@
 (wr "color1" #xFF0000) (wr "fastfillCMD" 0)
 (check "swap: back = buffer 0" (px 5 5 0) (rgb565 255 0 0))
 
+;;; 9. Voodoo2 triangle setup unit (sSetupMode, sVx, sVy, sARGB, sBeginTriCMD, sDrawTriCMD),
+;;;    2D BitBLT engine (rect fill + clip, screen-to-screen + chroma + XOR ROP, CPU-to-screen bltData),
+;;;    chromaRange, clutData, intrCtrl/userIntrCMD, cmdFifoBump, and TMU multi-base / NCC tables
+(with-model (voodoo)
+  (feature-case
+   (:setup
+    ;; 9a. sBeginTriCMD / sDrawTriCMD: 4-vertex strip covering (0,0)-(8,8) with RGB setup
+    (setup)
+    (wr "fbzMode" (vd-set-field fbzMode rgb-write 0 1))
+    (wr "sSetupMode" (vd-set-field sSetupMode setup-rgb 0 1))
+    (wr "sVx" (f32-bits 0.0)) (wr "sVy" (f32-bits 0.0)) (wr "sARGB" #xFF00FF00) (wr "sBeginTriCMD" 0)
+    (wr "sVx" (f32-bits 0.0)) (wr "sVy" (f32-bits 8.0)) (wr "sARGB" #xFF00FF00) (wr "sDrawTriCMD" 0)
+    (wr "sVx" (f32-bits 8.0)) (wr "sVy" (f32-bits 0.0)) (wr "sARGB" #xFF00FF00) (wr "sDrawTriCMD" 0)
+    (wr "sVx" (f32-bits 8.0)) (wr "sVy" (f32-bits 8.0)) (wr "sARGB" #xFF00FF00) (wr "sDrawTriCMD" 0)
+    (check "sSetup strip tri 0 (2,2)" (px 2 2) (rgb565 0 255 0))
+    (check "sSetup strip tri 1 (6,6)" (px 6 6) (rgb565 0 255 0))
+    ;; backface culling: positive area culled when cull=1, cull-negative=0
+    (setup)
+    (wr "fbzMode" (vd-set-field fbzMode rgb-write 0 1))
+    (wr "sSetupMode" (logior (vd-set-field sSetupMode setup-rgb 0 1) (vd-set-field sSetupMode cull 0 1)))
+    (wr "sVx" (f32-bits 0.0)) (wr "sVy" (f32-bits 0.0)) (wr "sARGB" #xFFFF0000) (wr "sBeginTriCMD" 0)
+    (wr "sVx" (f32-bits 8.0)) (wr "sVy" (f32-bits 0.0)) (wr "sARGB" #xFFFF0000) (wr "sDrawTriCMD" 0)
+    (wr "sVx" (f32-bits 0.0)) (wr "sVy" (f32-bits 8.0)) (wr "sARGB" #xFFFF0000) (wr "sDrawTriCMD" 0)
+    (check "sSetup cull skips positive area" (px 2 2) 0)
+
+    ;; 9b. 2D BitBLT: rectangle fill with clip, screen-to-screen copy + src chroma key, CPU-to-screen
+    (setup)
+    (let ((stride (* 2 (vd-row-pixels *vt*))))
+      (wr "bltSrcBaseAddr" 0)
+      (wr "bltDstBaseAddr" 0)
+      (wr "bltXYStrides" (logior stride (ash stride 16)))
+      (wr "bltClipX" (logior (ash 2 16) 6))
+      (wr "bltClipY" (logior (ash 2 16) 6))
+      (wr "bltRop" #x000C) ; ROP0 = copy src
+      (wr "bltColor" (rgb565 255 0 0))
+      (wr "bltDstXY" (logior 0 (ash 0 16)))
+      (wr "bltSize" (logior 7 (ash 7 16))) ; 8x8
+      ;; op=2 (rect fill), clip enable (bit 16), launch (bit 31)
+      (wr "bltCommand" (logior 2 (ash 1 16) (ash 1 31)))
+      (check "blt fill inside clip (3,3)" (px 3 3) (rgb565 255 0 0))
+      (check "blt fill outside clip (1,1)" (px 1 1) 0)
+      ;; screen-to-screen copy from (2,2) to (10,2), size 4x4, with src chroma skipping black (#x0000)
+      (wr "bltSrcChromaRange" 0) ; min=0, max=0
+      (wr "bltRop" (logior #xC (ash #xA 8))) ; ROP0=copy, ROP2(src hit)=keep dst
+      (wr "bltSrcXY" (logior 1 (ash 1 16)))
+      (wr "bltDstXY" (logior 10 (ash 1 16)))
+      (wr "bltSize" (logior 3 (ash 3 16)))
+      (wr "bltCommand" (logior 0 (ash 1 10) (ash 1 31)))
+      (check "blt s2s copied (11,2)" (px 11 2) (rgb565 255 0 0))
+      (check "blt s2s chroma kept (10,1)" (px 10 1) 0)
+      ;; CPU-to-screen BLT: 2x1 pixels at (20,0) via bltData
+      (wr "bltRop" #x000C)
+      (wr "bltDstXY" (logior 20 (ash 0 16)))
+      (wr "bltSize" (logior 1 (ash 0 16)))
+      (wr "bltCommand" (logior 1 (ash 1 31)))
+      (wr "bltData" (logior (rgb565 0 0 255) (ash (rgb565 0 255 0) 16)))
+      (check "blt cpu2s px 0 (20,0)" (px 20 0) (rgb565 0 0 255))
+      (check "blt cpu2s px 1 (21,0)" (px 21 0) (rgb565 0 255 0)))
+
+    ;; 9c. chromaRange: red in [100, 200] inclusive rejected, red 240 drawn
+    (setup)
+    (wr "fbzMode" (logior (vd-set-field fbzMode rgb-write 0 1) (vd-set-field fbzMode chroma 0 1)))
+    (wr "chromaKey" (ash 100 16))
+    (wr "chromaRange" (logior (ash 1 28) (ash 200 16) #x00FFFF))
+    (wr "startR" (ash 150 12)) (tri 0 0 0 4 4 4)
+    (check "chromaRange rejects R=150" (px 1 2) 0)
+    (wr "startR" (ash 240 12)) (tri 0 0 0 4 4 4)
+    (check "chromaRange passes R=240" (px 1 2) (rgb565 240 0 0))
+
+    ;; 9d. clutData, intrCtrl/userIntrCMD, cmdFifoBump, and TMU nccTable0
+    (wr "clutData" (logior (ash 5 24) #x123456))
+    (check "clutData[5]" (aref (vd-clut *vt*) 5) #x123456)
+    (wr "intrCtrl" (ash 1 5)) ; enable user interrupt
+    (wr "userIntrCMD" (logior 1 (ash #x42 2)))
+    (let ((ic (aref (vd-reg *vt*) (ash (vd-reg-address "intrCtrl") -2))))
+      (check "userIntrCMD gen bit" (ldb (byte 1 11) ic) 1)
+      (check "userIntrCMD tag" (ldb (byte 8 12) ic) #x42)
+      (check "userIntrCMD active-low pin" (ldb (byte 1 31) ic) 0))
+    (wr "cmdFifoDepth" 10)
+    (wr "cmdFifoBump" 7)
+    (check "cmdFifoBump adds to depth" (aref (vd-reg *vt*) (ash (vd-reg-address "cmdFifoDepth") -2)) 17)
+    (vd-write *vt* (+ (ash 2 10) (vd-reg-address "nccTable0") 4) #xCAFEBABE)
+    (check "nccTable0 word 1 on TMU0" (aref (vd-treg *vt*) (+ (ash (vd-reg-address "nccTable0") -2) 1)) #xCAFEBABE))
+   (t nil)))
+
 ;;; the abstract state's view of the last writes
 (let ((gfx (vd-gfx *vt*)))
   (format t "gfx: draws ~D, clears ~D, flips ~D, stages ~D, fog source ~D, dither rule ~D~%"

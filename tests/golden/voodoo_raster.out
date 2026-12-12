@@ -35,7 +35,24 @@ ok   dither (1,0), d 8: 25388
 ok   dither (0,1), d 12: 25388
 ok   swap: front: 1
 ok   swap: back = buffer 0: 63488
-gfx: draws 19, clears 4, flips 1, stages 3, fog source 1, dither rule 1
+ok   sSetup strip tri 0 (2,2): 2016
+ok   sSetup strip tri 1 (6,6): 2016
+ok   sSetup cull skips positive area: 0
+ok   blt fill inside clip (3,3): 63488
+ok   blt fill outside clip (1,1): 0
+ok   blt s2s copied (11,2): 63488
+ok   blt s2s chroma kept (10,1): 0
+ok   blt cpu2s px 0 (20,0): 31
+ok   blt cpu2s px 1 (21,0): 2016
+ok   chromaRange rejects R=150: 0
+ok   chromaRange passes R=240: 61440
+ok   clutData[5]: 1193046
+ok   userIntrCMD gen bit: 1
+ok   userIntrCMD tag: 66
+ok   userIntrCMD active-low pin: 0
+ok   cmdFifoBump adds to depth: 17
+ok   nccTable0 word 1 on TMU0: 3405691582
+gfx: draws 23, clears 4, flips 1, stages 3, fog source 1, dither rule 1
 refused: NIL
 failures: 0
 [exit 0]
