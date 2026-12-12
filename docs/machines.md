@@ -72,16 +72,13 @@ checks that it does). Replace both when the machine's first area is written.
 | CDC 1604 (48-bit central processor, 32K core, six buffered I/O channels, console typewriter and paper tape) | `cdc1604` | `src/sys/cdc1604` |
 | CDC 3600 (48-bit central processor, 262K 8-bank core, OB/IB bank registers, storage-protect bounds, six 18-bit data channels, typewriter, paper tape and card reader) | `cdc3600` | `src/sys/cdc3600` |
 | CDC 3300 (24-bit central processor, 262K 24-bit core, 16x2K Page Index File relocation and write-protect, six 18-bit data channels, typewriter, paper tape and card reader) | `cdc3300` | `src/sys/cdc3300` |
+| CDC Cyber 200 model 205 (64-bit STAR-100 lineage scalar and memory-to-memory vector processor, 256 registers, bit-addressed 64-bit word memory with 4 KiB page tables, control-vector masking, gather/scatter/compress, station processor channel MMIO and monitor `EXJ`) | `cy205` | `src/sys/cy205` |
 | Generic Q35 machine (x86-64, SeaBIOS and OVMF boot to the UEFI shell) | `q35` | `src/sys/q35` |
 | C bitcode (`src/isa/cbc` runner for `tools/xcc` programs) | `cbc` | `src/sys/cbc` |
 
 ## Skeletons
 
-| Machine | `XSPE_MACHINE` | CPU family | CPU status |
-|---|---|---|---|
-| Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
-| Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
-| CDC Cyber 200 model 205 | `cy205` | CDC Cyber 200 (64-bit, vector) | the ISA is not in xspe |
+None — every machine under `src/sys` is active.
 
 ## The names
 

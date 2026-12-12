@@ -3415,8 +3415,15 @@ were read as images.
   remain *(unverified)* until the scan is transcribed.
 - **[C205HR]** Control Data Corporation. *CYBER 200 Model 205 Computer
   System Hardware Reference Manual*, publication 60256020, revision C,
-  1983-11. Not read yet: named by the src/sys/cy205 skeleton, whose facts
-  are *(unverified)*.
+  1983-11. Architectural model (`src/isa/cy200`, `src/sys/cy205`): 256 ×
+  64-bit register file (`R0` hardwired zero), 48-bit bit-addressed 64-bit
+  word memory with 4 KiB page tables, 32-bit scalar and 64-bit
+  descriptor-driven memory-to-memory vector instructions with
+  control-vector bit-masking, gather/scatter/compress in strict
+  sequential element store order, and station processor channel I/O;
+  exact opcode assignments, 512 KiB large-page associative registers, and
+  VSOS deadstart protocol remain *(unverified)* until the scan is
+  transcribed.
 - **[C7600RM]** Control Data Corporation. *7600 Computer System Reference
   Manual*, publication 60258200, revision C, 1971-02
   (`pdf/cdc/cyber/cyber_70/7600/`). Not read yet: the 7600 model's
