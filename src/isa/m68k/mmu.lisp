@@ -227,9 +227,7 @@
 ;;; descriptor and does not PFLUSH sees the new one at once). PFLUSH is
 ;;; then nothing to do. A bus error during a table search is not
 ;;; described (the memory has no errors). An access that crosses a page
-;;; is translated by its first address (the 68040 splits it: a gap). The
-;;; 68030's and 68851's
-;;; translation is not described yet: refused when TC's E is set.
+;;; is translated by its first address (the 68040 splits it: a gap).
 
 ;; does the transparent translation register TT match top byte A of FC?
 (defmacro tt-match-p (tt a fc)
@@ -699,56 +697,80 @@
     (t nil))
   0)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun pmmu-kind (name encoding)
-    "the kind of a 68851/68030 PMMU encoding (coprocessor ID 0: 1111000...)"
-    (let* ((s (string-downcase (symbol-name name))) (w (remove #\Space encoding)))
-      (cond ((or (< (length w) 10) (string/= (subseq w 0 7) "1111000")) nil)
-            ((string= (subseq w 0 10) "1111000100") :save)
-            ((string= (subseq w 0 10) "1111000101") :restore)
-            ((string= (subseq w 0 9) "111100001") :branch)
-            ((string= (subseq w 0 10) "1111000001")
-             (cond ((and (>= (length s) 3) (string= (subseq s 0 3) "pdb")) :dbcc)
-                   ((and (>= (length s) 5) (string= (subseq s 0 5) "ptrap")) :trapcc)
-                   (t :scc)))
-            ((string= (subseq w 0 10) "1111000000")
-             (cond ((or (string= s "pflusha-2")
-                        (and (>= (length s) 6) (string= (subseq s 0 6) "pflush")
-                             (not (search ".ea" s)) (not (string= s "pflushr.ea"))))
-                    :flush-nop)
-                   ((string= s "pflushr.ea") :flushr)
-                   ((and (>= (length s) 6) (string= (subseq s 0 6) "pflush")) :flush-ea)
-                   ((and (>= (length s) 5) (string= (subseq s 0 5) "pload")) :load)
-                   ((and (>= (length s) 5) (string= (subseq s 0 5) "pmove")) :move)
-                   ((and (>= (length s) 5) (string= (subseq s 0 5) "ptest")) :test)
-                   ((and (>= (length s) 6) (string= (subseq s 0 6) "pvalid")) :valid)
-                   (t nil)))
-            (t nil))))
-  (defun pmmu-trap-size (name)
-    (let ((s (string-downcase (symbol-name name))))
-      (cond ((search "w.i" s) 1) ((search "l.i" s) 2) (t 0)))))
+;; 68851 and 68030 PMMU encodings (163 forms across 68020/68851 and 68030)
+(defm68k* (pflusha-2 pflush.i.i pflush.d.i pflush.fc.i
+           pflushs.i.i pflushs.d.i pflushs.fc.i)
+  (:doc "PFLUSH / PFLUSHA / PFLUSHS (68851, 68030): the ATC is not modelled")
+  (supervisor-only (pmmu-touch)))
 
-(defmacro define-pmmu ()
-  (let ((done nil) (forms nil))
-    (dolist (e (m68k-encodings))
-      (let* ((name (first e)) (kind (pmmu-kind name (second e))))
-        (when (and kind (not (member name done)))
-          (push name done)
-          (push `(defm68k ,name (:doc ,(format nil "~(~A~): the 68851/68030 PMMU (mmu.lisp)" name))
-                   ,(ecase kind
-                      (:flush-nop '(supervisor-only (pmmu-touch)))
-                      (:flush-ea '(supervisor-only (mcall pmmu-flush-ea)))
-                      (:flushr '(supervisor-only (mcall pmmu-flushr)))
-                      (:load '(supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-load c))))
-                      (:move '(supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-move c))))
-                      (:test '(supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-test c))))
-                      (:valid '(let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-valid c)))
-                      (:branch '(supervisor-only (mcall pmmu-bcc)))
-                      (:dbcc '(supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-dbcc c))))
-                      (:scc '(supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-scc c))))
-                      (:trapcc `(supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-trapcc c ,(pmmu-trap-size name)))))
-                      (:save '(supervisor-only (mcall pmmu-save)))
-                      (:restore '(supervisor-only (mcall pmmu-restore)))))
-                forms))))
-    `(progn ,@(nreverse forms))))
-(define-pmmu)
+(defm68k* (pflush.i.i.ea pflush.d.i.ea pflush.fc.i.ea
+           pflushs.i.i.ea pflushs.d.i.ea pflushs.fc.i.ea)
+  (:doc "PFLUSH / PFLUSHS <fc>,#<mask>,<ea> (68851, 68030)")
+  (supervisor-only (mcall pmmu-flush-ea)))
+
+(defm68k pflushr.ea (:doc "PFLUSHR <ea> (68851)")
+  (supervisor-only (mcall pmmu-flushr)))
+
+(defm68k* (ploadr.i.ea ploadr.d.ea ploadr.fc.ea
+           ploadw.i.ea ploadw.d.ea ploadw.fc.ea)
+  (:doc "PLOADR / PLOADW <fc>,<ea> (68851, 68030)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-load c))))
+
+(defm68k* (pmove.ea.preg pmove.ea.preg-2 pmove.ea.preg-3
+           pmove.preg.ea pmove.preg.ea-2 pmove.preg.ea-3
+           pmove.ea.preg-4 pmove.preg.ea-4 pmove.preg.ea-5
+           pmove.ea.preg-5 pmove.preg.ea-6 pmove.ea.preg-6
+           pmove.preg.ea-7 pmovefd.ea.preg pmovefd.ea.preg-2)
+  (:doc "PMOVE / PMOVEFD (68851, 68030)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-move c))))
+
+(defm68k* (ptestr.i.ea.i ptestr.i.ea.i.a ptestr.d.ea.i ptestr.d.ea.i.a
+           ptestr.fc.ea.i ptestr.fc.ea.i.a
+           ptestw.i.ea.i ptestw.i.ea.i.a ptestw.d.ea.i ptestw.d.ea.i.a
+           ptestw.fc.ea.i ptestw.fc.ea.i.a)
+  (:doc "PTESTR / PTESTW <fc>,<ea>,#<level>[,An] (68851, 68030)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-test c))))
+
+(defm68k* (pvalid.preg.ea pvalid.a.ea)
+  (:doc "PVALID VAL|An,<ea> (68851)")
+  (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-valid c)))
+
+(defm68k* (pbac.rel pbacw.rel pbas.rel pbasw.rel pbbc.rel pbbcw.rel pbbs.rel pbbsw.rel
+           pbcc.rel pbccw.rel pbcs.rel pbcsw.rel pbgc.rel pbgcw.rel pbgs.rel pbgsw.rel
+           pbic.rel pbicw.rel pbis.rel pbisw.rel pblc.rel pblcw.rel pbls.rel pblsw.rel
+           pbsc.rel pbscw.rel pbss.rel pbssw.rel pbwc.rel pbwcw.rel pbws.rel pbwsw.rel)
+  (:doc "PBcc <label> (68851)")
+  (supervisor-only (mcall pmmu-bcc)))
+
+(defm68k* (pdbac.d.rel pdbas.d.rel pdbbc.d.rel pdbbs.d.rel
+           pdbcc.d.rel pdbcs.d.rel pdbgc.d.rel pdbgs.d.rel
+           pdbic.d.rel pdbis.d.rel pdblc.d.rel pdbls.d.rel
+           pdbsc.d.rel pdbss.d.rel pdbwc.d.rel pdbws.d.rel)
+  (:doc "PDBcc Dn,<label> (68851)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-dbcc c))))
+
+(defm68k* (psac.ea psas.ea psbc.ea psbs.ea pscc.ea pscs.ea psgc.ea psgs.ea
+           psic.ea psis.ea pslc.ea psls.ea pssc.ea psss.ea pswc.ea psws.ea)
+  (:doc "PScc <ea> (68851)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-scc c))))
+
+(defm68k* (ptrapac ptrapas ptrapbc ptrapbs ptrapcc ptrapcs ptrapgc ptrapgs
+           ptrapic ptrapis ptraplc ptrapls ptrapsc ptrapss ptrapwc ptrapws)
+  (:doc "PTRAPcc (68851)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-trapcc c 0))))
+
+(defm68k* (ptrapacw.i ptrapasw.i ptrapbcw.i ptrapbsw.i ptrapccw.i ptrapcsw.i ptrapgcw.i ptrapgsw.i
+           ptrapicw.i ptrapisw.i ptraplcw.i ptraplsw.i ptrapscw.i ptrapssw.i ptrapwcw.i ptrapwsw.i)
+  (:doc "PTRAPcc.W #<data> (68851)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-trapcc c 1))))
+
+(defm68k* (ptrapacl.i ptrapasl.i ptrapbcl.i ptrapbsl.i ptrapccl.i ptrapcsl.i ptrapgcl.i ptrapgsl.i
+           ptrapicl.i ptrapisl.i ptraplcl.i ptraplsl.i ptrapscl.i ptrapssl.i ptrapwcl.i ptrapwsl.i)
+  (:doc "PTRAPcc.L #<data> (68851)")
+  (supervisor-only (let ((c (pmmu-cmd))) (exit-if-raised) (mcall pmmu-trapcc c 2))))
+
+(defm68k psave.ea (:doc "PSAVE <ea> (68851)")
+  (supervisor-only (mcall pmmu-save)))
+
+(defm68k prestore.ea (:doc "PRESTORE <ea> (68851)")
+  (supervisor-only (mcall pmmu-restore)))

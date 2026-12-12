@@ -120,7 +120,14 @@
     "the size in bits the mnemonic of NAME gives by its last letter: b 8, w 16, l 32"
     (let* ((s (symbol-name name)) (mn (subseq s 0 (or (position #\. s) (length s)))))
       (ecase (char-downcase (char mn (1- (length mn))))
-        (#\b 8) (#\w 16) (#\l 32)))))
+        (#\b 8) (#\w 16) (#\l 32))))
+
+  (defun m68k-tree-has-p (sym tree)
+    "true when SYM occurs anywhere inside TREE"
+    (cond ((eq tree sym) t)
+          ((consp tree) (or (m68k-tree-has-p sym (car tree))
+                            (m68k-tree-has-p sym (cdr tree))))
+          (t nil))))
 
 (defmacro defm68kenc (name encoding &key in args words)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -155,5 +162,10 @@
        ',name)))
 
 (defmacro defm68k* (names &rest options-and-body)
-  "DEFM68K of each of NAMES, the symbol SZ in the body its size (header)"
-  `(progn ,@(mapcar (lambda (n) `(defm68k ,n ,@(subst (m68k-size-of n) 'sz options-and-body))) names)))
+  "DEFM68K of each of NAMES; when SZ appears in the body, substitute each mnemonic's size (header)"
+  (let ((has-sz (m68k-tree-has-p 'sz options-and-body)))
+    `(progn ,@(mapcar (lambda (n)
+                        `(defm68k ,n ,@(if has-sz
+                                           (subst (m68k-size-of n) 'sz options-and-body)
+                                           options-and-body)))
+                      names))))

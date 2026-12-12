@@ -1355,6 +1355,10 @@ cpu32    tblsn.l ok V=0                       00000000
 cpu32    tblun.l ovf V                        00000002
 cpu32    tblun.l max ok                       FFFFFF00
 cpu32    tblun.l ok V=0                       00000000
+cpu32    tbls.l 10000..20000 @40              00014000
+cpu32    tblu.b (a0) idx 1                    55660196
+cpu32    tblun.w 8000..8002 @80               00800100
+cpu32    tblun.w ccr 0                        00000000
 m68ec020 callm t0: pc                         00002502
 m68ec020 callm t0: a5                         00004400
 m68ec020 callm t0: sp                         00007FEC
@@ -1385,5 +1389,5 @@ m68020   rtm t1: cal restored                 00000060
 m68020   rtm t1: caller sp+4                  00008004
 m68020   rtm t1: a5 restored                  AABBCCDD
 m68000   undescribed encodings (all 15 models) 00000000
-1387 checks, 0 wrong
+1391 checks, 0 wrong
 [exit 0]

@@ -59,7 +59,9 @@ m68020   limit: vector 2                      00002008
 m68020   ptestr wp: mmusr                     00000902
 m68020   ptestr wp: a1                        0001A010
 m68020   ptestw sup: mmusr                    00002002
+m68020   ploadr: page U only                  00000009
 m68020   ploadw: page U M                     00000019
+m68020   pflush ea: pc                        00001004
 m68020   pmove ->tc                           80C0AA00
 m68020   pmove bad tc: vec 56                 000020E0
 m68020   pmove bad crp: vec 56                000020E0
@@ -80,7 +82,9 @@ m68030   limit: vector 2                      00002008
 m68030   ptestr wp: mmusr                     00000802
 m68030   ptestr wp: a1                        0001A010
 m68030   ptestw sup: mmusr                    00002002
+m68030   ploadr: page U only                  00000009
 m68030   ploadw: page U M                     00000019
+m68030   pflush ea: pc                        00001004
 m68030   pmove ->tc                           80C0AA00
 m68030   pmove bad tc: vec 56                 000020E0
 m68030   pmove bad crp: vec 56                000020E0
@@ -94,11 +98,15 @@ m68030   pmovefd ->tc                         80C0AA00
 m68020   pmove d0,bad3                        0000CAFE
 m68020   pmove bad3,d1                        0000CAFE
 m68020   pbis.w taken                         00001022
+m68020   pbis.w not taken                     00001004
 m68020   pbis.l taken                         00001102
 m68020   pdbws d0                             00000002
 m68020   pdbws branch                         00001000
 m68020   psgs true                            000000FF
+m68020   psgs false                           12345600
+m68020   ptrapcs: vec 7                       0000201C
 m68020   ptrapcs.w: vec 7                     0000201C
+m68020   ptrapcs.l false: pc                  00001008
 m68020   psave null: sp                       00007FFC
 m68020   psave null: head                     00000000
 m68020   psave idle: sp                       00007FE0
@@ -113,5 +121,5 @@ m68020   pvalid val fault: vec 58             000020E8
 m68020   pvalid a1 fault: vec 58              000020E8
 m68020   pflushr: pc                          00001004
 m68020   pflushs: pc                          00001004
-115 checks, 0 wrong
+123 checks, 0 wrong
 [exit 0]

@@ -325,6 +325,18 @@
     :check (lambda (c)
              (want :cpu32 "tblun.l max ok" (dreg c 0) #xFFFFFF00)
              (want :cpu32 "tblun.l ok V=0" (logand (ccr c) 2) 0)))
+;; TBLS.L D1:D2,D0: 32-bit signed rounded (#x00010000 -> #x00020000 @#x40 -> #x00014000)
+(t1 :cpu32 '(#xF801 #x0882) "tbls.l" :d '((0 . #x40) (1 . #x00010000) (2 . #x00020000))
+    :check (lambda (c) (want :cpu32 "tbls.l 10000..20000 @40" (dreg c 0) #x00014000)))
+;; TBLU.B (A0),D0: unsigned byte table in memory, index 1, frac #x80 (100 -> 200 -> 150, upper bits kept)
+(t1 :cpu32 '(#xF810 #x0100) "tblu.b mem" :a '((0 . #x3000)) :d '((0 . #x55660180))
+    :mem '((#x3001 8 100) (#x3002 8 200))
+    :check (lambda (c) (want :cpu32 "tblu.b (a0) idx 1" (dreg c 0) #x55660196)))
+;; TBLUN.W D1:D2,D0: 16-bit unsigned unrounded (#x8000 -> #x8002 @#x80 -> #x00800100, V=0)
+(t1 :cpu32 '(#xF801 #x0442) "tblun.w" :d '((0 . #xFFFF0080) (1 . #x8000) (2 . #x8002))
+    :check (lambda (c)
+             (want :cpu32 "tblun.w 8000..8002 @80" (dreg c 0) #x00800100)
+             (want :cpu32 "tblun.w ccr 0" (ccr c) 0)))
 
 ;;; ---- 68020 CALLM and RTM ----------------------------------------------------------
 
