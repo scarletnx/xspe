@@ -411,6 +411,9 @@ src/isa/loongarch Loongson LoongArch32 and LoongArch64 (la64, la32): all 1,723 e
                   generated from QEMU target/loongarch (tools/isagen/loongarch.lisp),
                   full scalar integer, bit-field, CRC32, LAM/LAMCAS/LLACQ atomics,
                   CSR/IOCSR and IEEE 754 single/double FPU semantics ([LAREF], [QEMU])
+src/isa/msp430    Texas Instruments 16-bit MSP430 / 20-bit MSP430X (msp430x, msp430): encodings
+                  generated from GNU binutils (tools/isagen/msp430.lisp), constant generators,
+                  BCD DADD, extension words, MOVA/CALLA/PUSHM/POPM/RR*M ([MSP430UG], [BINUTILS])
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,

@@ -76,6 +76,7 @@
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
   * [Loongson LoongArch (src/isa/loongarch, tools/isagen/loongarch.lisp)](#loongson-loongarch-srcisaloongarch-toolsisagenloongarchlisp)
   * [Tilera TILE-Gx / TILEPro (src/isa/tile, tools/isagen/tile.lisp)](#tilera-tile-gx--tilepro-srcisatile-toolsisagentilelisp)
+  * [TI MSP430 / MSP430X (src/isa/msp430, tools/isagen/msp430.lisp)](#ti-msp430--msp430x-srcisamsp430-toolsisagenmsp430lisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5162,6 +5163,20 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `opcodes/tilegx-opc.c`, `include/opcode/tilepro.h`, and
   `opcodes/tilepro-opc.c` (GPL-3.0-or-later): `tools/isagen/tile.lisp`
   generates `src/isa/tile/gen/tilegx.lisp` and `src/isa/tile/gen/tilepro.lisp`.
+
+### TI MSP430 / MSP430X (src/isa/msp430, tools/isagen/msp430.lisp)
+
+- **[MSP430UG]** Texas Instruments. *MSP430x5xx and MSP430x6xx Family User's
+  Guide* (SLAU208Q, 2018) and *MSP430x2xx Family User's Guide* (SLAU144J,
+  2013). Architected state (16 16-bit/20-bit registers `R0=PC`, `R1=SP`,
+  `R2=SR/CG1`, `R3=CG2`, `R4..R15`), all 7 source and 2 destination addressing
+  modes with constant generators, Format I/II/III instructions including packed
+  BCD `DADD`, MSP430X extension-word repeats and `.A` 20-bit width, `MOVA`,
+  `ADDA`, `SUBA`, `CMPA`, `CALLA`, `PUSHM`, `POPM`, `RRCM`/`RRAM`/`RLAM`/`RRUM`,
+  and 20-bit `RETI` (`src/isa/msp430`).
+- **[BINUTILS]** (above) gives `include/opcode/msp430-decode.h` and
+  `opcodes/msp430-decode.opc` (GPL-3.0-or-later): `tools/isagen/msp430.lisp`
+  generates `src/isa/msp430/gen/opcodes.lisp` from them.
 
 ### Host: window systems (docs/window.md)
 

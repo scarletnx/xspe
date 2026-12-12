@@ -178,6 +178,7 @@ xspe_isagen(c6x SOURCE c6x.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/c6x/gen/opcode
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version}
         targets=c62x:C62X/c64x:C62X,C64X/c64xp:C62X,C64X,C64XP/c67x:C62X,C67X/c674x:C62X,C64X,C64XP,C67X,C67XP,C674X)
 xspe_isagen(sparc SOURCE sparc.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/sparc/gen/opcodes.lisp
+xspe_isagen(msp430 SOURCE msp430.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/msp430/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(m68k SOURCE m68k.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/m68k/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version}
