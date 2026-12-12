@@ -70,7 +70,7 @@ hardware it is the top of video memory: *unverified*).
 | `kelvin.lisp` | the Kelvin (NV097) methods as effects on the abstract graphics state |
 | `dispatch.lisp` | `kelvin-method`: a case generated from the table |
 | `vp.lisp` | the vertex program: the MAC and ILU slots as ISAs on the shading machine, the interpreter, an assembler |
-| `combine.lisp` | the register combiners: the arithmetic of the RC-STAGE and RC-FINAL words |
+| `combine.lisp` | the register combiners (RC-STAGE/RC-FINAL) and texture shader stage helpers (bump env, color key, clip planes, dot reflect, shadow compare, polygon stipple) |
 | `ffvp.lisp` | the fixed vertex path: skinning, texgen, texture matrices, lighting, fog, composite transform, point parameters |
 | `pfifo.lisp` | the DMA pusher and puller, RAMHT, SET_OBJECT; `nv2a-assemble` for the tests |
 

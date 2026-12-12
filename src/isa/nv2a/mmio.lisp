@@ -326,6 +326,7 @@
      (nv2a-fill8 (nv2a-said-class nv2a) 256)
      (setf (nv2a-inline-count nv2a) 0 (nv2a-elements nv2a) 0 (nv2a-element-mode nv2a) 0
            (nv2a-array-first nv2a) 0 (nv2a-array-count nv2a) 0 (nv2a-zpass-count nv2a) 0
+           (nv2a-smooth-flags nv2a) 0 (nv2a-edge-flag nv2a) 1 (nv2a-state-dma nv2a) 0
            (nv2a-wait-flip nv2a) 0 (nv2a-wait-nop nv2a) 0 (nv2a-wait-switch nv2a) 0
            (nv2a-core-clock nv2a) 233333324
            (nv2a-words nv2a) 0 (nv2a-methods nv2a) 0 (nv2a-draws nv2a) 0 (nv2a-clears nv2a) 0

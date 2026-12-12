@@ -41,11 +41,30 @@
 ;;; ---- the object, the channel, flips, semaphores ----------------------------------------------------
 
 (define-kel-registers
-  (NV097_SET_OBJECT #x0000)
   (NV097_SET_CONTEXT_DMA_NOTIFIES #x0180) (NV097_SET_CONTEXT_DMA_A #x0184) (NV097_SET_CONTEXT_DMA_B #x0188)
-  (NV097_SET_CONTEXT_DMA_STATE #x0190) (NV097_SET_CONTEXT_DMA_VERTEX_A #x019C)
+  (NV097_SET_CONTEXT_DMA_VERTEX_A #x019C)
   (NV097_SET_CONTEXT_DMA_VERTEX_B #x01A0) (NV097_SET_CONTEXT_DMA_SEMAPHORE #x01A4)
   (NV097_SET_CONTEXT_DMA_REPORT #x01A8) (NV097_SET_SEMAPHORE_OFFSET #x1D6C))
+
+(defmethod-kel NV097_SET_OBJECT #x0000 (value)
+  "bind the Kelvin object instance to PGRAPH's current context slot"
+  (setf (nreg pgraph-ctx-switch5) value))
+
+(defmethod-kel NV097_SET_CONTEXT_DMA_STATE #x0190 (value)
+  "bind the DMA object instance for Kelvin state save/restore"
+  (setf (nv2a-state-dma nv2a) value))
+
+(defun nv2a-notify-write (nv2a info32 info16 status)
+  "write a 16-byte NV notifier {timestamp_lo, timestamp_hi, info32, (status << 16) | info16} to
+   SET_CONTEXT_DMA_NOTIFIES ([XEMU] pgraph.c)"
+  (declare (type nv2a nv2a) (type u32 info32) (type u16 info16 status))
+  (let* ((a (logand (nv2a-dma-address nv2a (kreg NV097_SET_CONTEXT_DMA_NOTIFIES)) #x07FFFFFF))
+         (ts (ptimer-now nv2a)))
+    (nv2a-ram-write32 a (logand ts #xFFFFFFFF))
+    (nv2a-ram-write32 (logand (+ a 4) #x07FFFFFF) (logand (ash ts -32) #xFFFFFFFF))
+    (nv2a-ram-write32 (logand (+ a 8) #x07FFFFFF) info32)
+    (nv2a-ram-write32 (logand (+ a 12) #x07FFFFFF) (logior (ash status 16) info16)))
+  nil)
 
 (defmethod-kel NV097_NO_OPERATION #x0100 (value)
   "a NOP with a nonzero parameter traps: PGRAPH's ERROR interrupt, and the pusher waits until the CPU
@@ -59,7 +78,10 @@
           (nv2a-wait-nop nv2a) 1)
     (nv2a-update-irq nv2a)))
 
-(define-kel-registers (NV097_WAIT_FOR_IDLE #x0110))
+(defmethod-kel NV097_WAIT_FOR_IDLE #x0110 (value)
+  "pipeline synchronization barrier: in synchronous execution all prior PGRAPH methods have completed"
+  (declare (ignore value))
+  nil)
 
 ;; the flip counters live in PGRAPH_SURFACE: WRITE_3D bits 20-22, READ_3D 24-26, MODULO_3D 28-30
 (defmethod-kel NV097_SET_FLIP_READ #x0120 (value)
@@ -227,8 +249,7 @@
   ;; the fixed vertex path's state: read by its semantics (ffvp.lisp)
   (NV097_SET_LIGHT_CONTROL #x0294) (NV097_SET_COLOR_MATERIAL #x0298) (NV097_SET_FOG_GEN_MODE #x02A0)
   (NV097_SET_LIGHTING_ENABLE #x0314) (NV097_SET_POINT_PARAMS_ENABLE #x0318)
-  (NV097_SET_POINT_SMOOTH_ENABLE #x031C) (NV097_SET_LINE_SMOOTH_ENABLE #x0320)
-  (NV097_SET_POLY_SMOOTH_ENABLE #x0324) (NV097_SET_SKIN_MODE #x0328)
+  (NV097_SET_SKIN_MODE #x0328)
   (NV097_SET_NORMALIZATION_ENABLE #x03A4) (NV097_SET_MATERIAL_EMISSION (#x03A8 3 4))
   (NV097_SET_MATERIAL_ALPHA #x03B4) (NV097_SET_SPECULAR_ENABLE #x03B8) (NV097_SET_LIGHT_ENABLE_MASK #x03BC)
   (NV097_SET_TEXGEN_S (#x03C0 4 16)) (NV097_SET_TEXGEN_T (#x03C4 4 16)) (NV097_SET_TEXGEN_R (#x03C8 4 16))
@@ -238,7 +259,6 @@
   (NV097_SET_POINT_PARAMS (#x0A30 8 4)) (NV097_SET_COLOR_KEY_COLOR (#x0AE0 4 4))
   (NV097_SET_BACK_LIGHT (#x0C00 128 4)) (NV097_SET_LIGHT (#x1000 256 4))
   (NV097_SET_POLYGON_STIPPLE_ENABLE #x147C) (NV097_SET_POLYGON_STIPPLE_PATTERN (#x1480 32 4))
-  (NV097_SET_EDGE_FLAG #x16BC)
   (NV097_SET_BACK_SCENE_AMBIENT_COLOR (#x17A0 3 4)) (NV097_SET_BACK_MATERIAL_ALPHA #x17AC)
   (NV097_SET_BACK_MATERIAL_EMISSION (#x17B0 3 4)) (NV097_SET_LIGHT_TWO_SIDE_ENABLE #x17C4)
   (NV097_SET_ZPASS_PIXEL_COUNT_ENABLE #x17CC)
@@ -252,6 +272,19 @@
   (NV097_SET_CLEAR_RECT_HORIZONTAL #x1D98) (NV097_SET_CLEAR_RECT_VERTICAL #x1D9C)
   ;; the vertex arrays, read when a draw ends
   (NV097_SET_VERTEX_DATA_ARRAY_OFFSET (#x1720 16 4)) (NV097_SET_VERTEX_DATA_ARRAY_FORMAT (#x1760 16 4)))
+
+(defmethod-kel NV097_SET_POINT_SMOOTH_ENABLE #x031C (value)
+  "point antialiasing enable (bit 0 of nv2a-smooth-flags)"
+  (setf (nv2a-smooth-flags nv2a) (dpb (b2i (/= value 0)) (byte 1 0) (nv2a-smooth-flags nv2a))))
+(defmethod-kel NV097_SET_LINE_SMOOTH_ENABLE #x0320 (value)
+  "line antialiasing enable (bit 1 of nv2a-smooth-flags)"
+  (setf (nv2a-smooth-flags nv2a) (dpb (b2i (/= value 0)) (byte 1 1) (nv2a-smooth-flags nv2a))))
+(defmethod-kel NV097_SET_POLY_SMOOTH_ENABLE #x0324 (value)
+  "polygon antialiasing enable (bit 2 of nv2a-smooth-flags)"
+  (setf (nv2a-smooth-flags nv2a) (dpb (b2i (/= value 0)) (byte 1 2) (nv2a-smooth-flags nv2a))))
+(defmethod-kel NV097_SET_EDGE_FLAG #x16BC (value)
+  "current vertex boundary edge flag for wireframe polygon mode"
+  (setf (nv2a-edge-flag nv2a) (b2i (/= value 0))))
 
 (defmethod-kel NV097_SET_WINDOW_CLIP_TYPE #x02B4 (value)
   (nv2a-derive-window-clip nv2a))
@@ -324,6 +357,23 @@
           (let ((b (* 4 r)) (v (shade-const sh r)))
             (setf (aref c b) (vec4-ref v 0) (aref c (+ b 1)) (vec4-ref v 1)
                   (aref c (+ b 2)) (vec4-ref v 2) (aref c (+ b 3)) (vec4-ref v 3)))))))
+
+(defun nv2a-run-vertex-program (nv2a sh)
+  "run the bound draw vertex program from TRANSFORM_PROGRAM_START on SH; writes modified transform
+   constants back to NV2A only when TRANSFORM_PROGRAM_CXT_WRITE_EN is nonzero ([XEMU] pgraph.c)"
+  (declare (type nv2a nv2a) (type shade sh))
+  (let ((c (nv2a-constants nv2a))
+        (start (min 135 (kreg NV097_SET_TRANSFORM_PROGRAM_START))))
+    (dotimes (r 192)
+      (let ((b (* 4 r)))
+        (shade-set-const sh r (vec4-bits (aref c b) (aref c (+ b 1)) (aref c (+ b 2)) (aref c (+ b 3))))))
+    (nvp-run sh (nv2a-program nv2a) start)
+    (when (/= (kreg NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN) 0)
+      (dotimes (r 192)
+        (let ((b (* 4 r)) (v (shade-const sh r)))
+          (setf (aref c b) (vec4-ref v 0) (aref c (+ b 1)) (vec4-ref v 1)
+                (aref c (+ b 2)) (vec4-ref v 2) (aref c (+ b 3)) (vec4-ref v 3))))))
+  nil)
 
 (defmethod-kel NV097_SET_FOG_MODE #x029C (value)
   (setf (gs fog source) (gfx-code fog-source vertex)))

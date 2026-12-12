@@ -180,3 +180,88 @@
                                                                       (fmul :f32 :rne b a)))
                                 a b c d)
                           g 8)))))))
+
+;;; ---- texture shader stages and fragment masks ([XEMU] psh.c) -------------------------------------
+
+(defun nv2a-polygon-stipple-pass (nv2a x y)
+  "1 when pixel (X, Y) passes polygon stipple (always 1 when POLYGON_STIPPLE_ENABLE is 0)"
+  (declare (type nv2a nv2a) (type u32 x y))
+  (if (= (kreg NV097_SET_POLYGON_STIPPLE_ENABLE) 0)
+      1
+      (ldb (byte 1 (logand x 31)) (kreg NV097_SET_POLYGON_STIPPLE_PATTERN (logand y 31)))))
+
+(defun nv2a-bump-env-uv (nv2a u ds dt)
+  "bump-environment perturbation for texture stage U: (m0*ds + m1*dt, m2*ds + m3*dt, 0, 0)"
+  (declare (type nv2a nv2a) (type u8 u) (type u32 ds dt))
+  (let ((m0 (kreg NV097_SET_TEXTURE_SET_BUMP_ENV_MAT0 u))
+        (m1 (kreg NV097_SET_TEXTURE_SET_BUMP_ENV_MAT1 u))
+        (m2 (kreg NV097_SET_TEXTURE_SET_BUMP_ENV_MAT2 u))
+        (m3 (kreg NV097_SET_TEXTURE_SET_BUMP_ENV_MAT3 u)))
+    (declare (type u32 m0 m1 m2 m3))
+    (vec4-bits (fadd :f32 :rne (fmul :f32 :rne m0 ds) (fmul :f32 :rne m1 dt))
+               (fadd :f32 :rne (fmul :f32 :rne m2 ds) (fmul :f32 :rne m3 dt))
+               0 0)))
+
+(defun nv2a-bump-env-lum (nv2a u lum)
+  "bump-environment luminance factor for stage U: clamp(lum * scale + offset, 0, 1)"
+  (declare (type nv2a nv2a) (type u8 u) (type u32 lum))
+  (fsat (fadd :f32 :rne (fmul :f32 :rne lum (kreg NV097_SET_TEXTURE_SET_BUMP_ENV_SCALE u))
+              (kreg NV097_SET_TEXTURE_SET_BUMP_ENV_OFFSET u))))
+
+(defun nv2a-color-key-match-p (nv2a u texel mask)
+  "1 when RGBA f32 TEXEL rounded to ARGB8888 matches SET_COLOR_KEY_COLOR[U] under MASK ([XEMU] psh.c)"
+  (declare (type nv2a nv2a) (type u8 u) (type vec4 texel) (type u32 mask))
+  (let* ((r (wrap 32 (fcvt-to-int :f32 :rtz (fadd :f32 :rne (fmul :f32 :rne (fsat (vec4-ref texel 0)) (fconst :f32 255.0)) (fconst :f32 0.5)) 0 255)))
+         (g (wrap 32 (fcvt-to-int :f32 :rtz (fadd :f32 :rne (fmul :f32 :rne (fsat (vec4-ref texel 1)) (fconst :f32 255.0)) (fconst :f32 0.5)) 0 255)))
+         (b (wrap 32 (fcvt-to-int :f32 :rtz (fadd :f32 :rne (fmul :f32 :rne (fsat (vec4-ref texel 2)) (fconst :f32 255.0)) (fconst :f32 0.5)) 0 255)))
+         (a (wrap 32 (fcvt-to-int :f32 :rtz (fadd :f32 :rne (fmul :f32 :rne (fsat (vec4-ref texel 3)) (fconst :f32 255.0)) (fconst :f32 0.5)) 0 255)))
+         (argb (logior (ash a 24) (ash r 16) (ash g 8) b)))
+    (declare (type u32 r g b a argb))
+    (b2i (= (logand argb mask) (logand (kreg NV097_SET_COLOR_KEY_COLOR u) mask)))))
+
+(defun nv2a-clip-plane-kill-p (nv2a u coord)
+  "1 when PS_TEXTUREMODES_CLIPPLANE on stage U discards COORD per SHADER_CLIP_PLANE_MODE ([XEMU] psh.c)"
+  (declare (type nv2a nv2a) (type u8 u) (type vec4 coord))
+  (let ((mode (kreg NV097_SET_SHADER_CLIP_PLANE_MODE))
+        (kill 0))
+    (declare (type u32 mode) (type u8 kill))
+    (dotimes (j 4 kill)
+      (let ((c (vec4-ref coord j))
+            (ge (ldb (byte 1 (+ (* 4 u) j)) mode)))
+        (declare (type u32 c) (type u8 ge))
+        (when (= (if (= ge 1) (fle :f32 0 c) (flt :f32 c 0)) 1)
+          (setq kill 1))))))
+
+(defun nv2a-dot-reflect (nv2a normal)
+  "reflection vector 2 * (N.E / N.N) * N - E using SET_EYE_VECTOR ([XEMU] psh.c DOT_RFLCT_SPEC_CONST)"
+  (declare (type nv2a nv2a) (type vec4 normal))
+  (let* ((eye (vec4-bits (kreg NV097_SET_EYE_VECTOR 0) (kreg NV097_SET_EYE_VECTOR 1)
+                         (kreg NV097_SET_EYE_VECTOR 2) 0))
+         (ndn (vec4-dot 3 normal normal))
+         (nde (vec4-dot 3 normal eye))
+         (scale (if (= (logand ndn #x7FFFFFFF) 0) 0
+                    (fmul :f32 :rne (fconst :f32 2.0) (fdiv :f32 :rne nde ndn)))))
+    (declare (type vec4 eye) (type u32 ndn nde scale))
+    (vec4-bits (fsub :f32 :rne (fmul :f32 :rne scale (vec4-ref normal 0)) (vec4-ref eye 0))
+               (fsub :f32 :rne (fmul :f32 :rne scale (vec4-ref normal 1)) (vec4-ref eye 1))
+               (fsub :f32 :rne (fmul :f32 :rne scale (vec4-ref normal 2)) (vec4-ref eye 2))
+               0)))
+
+(defun nv2a-shadow-compare (nv2a ref depth slope)
+  "shadow map compare of REF against DEPTH under SET_SHADOW_DEPTH_FUNC, failing if SLOPE exceeds
+   SET_SHADOW_ZSLOPE_THRESHOLD (0..7 = NEVER, <, =, <=, >, /=, >=, ALWAYS)"
+  (declare (type nv2a nv2a) (type u32 ref depth slope))
+  (let ((thresh (kreg NV097_SET_SHADOW_ZSLOPE_THRESHOLD))
+        (fn (logand (kreg NV097_SET_SHADOW_DEPTH_FUNC) 7)))
+    (declare (type u32 thresh fn))
+    (if (= (flt :f32 thresh slope) 1)
+        0
+        (case fn
+          (0 0)
+          (1 (flt :f32 ref depth))
+          (2 (feq :f32 ref depth))
+          (3 (fle :f32 ref depth))
+          (4 (flt :f32 depth ref))
+          (5 (if (= (feq :f32 ref depth) 1) 0 1))
+          (6 (fle :f32 depth ref))
+          (otherwise 1)))))

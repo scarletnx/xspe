@@ -170,6 +170,11 @@
   ;; for vertex state programs (LAUNCH_TRANSFORM_PROGRAM)
   (zpass-count 0 :type u32)
   (vsh (make-shade) :type shade)
+  ;; smooth rasterization bitmask (bit 0 point, bit 1 line, bit 2 polygon), current vertex edge flag,
+  ;; and bound state context DMA instance (SET_CONTEXT_DMA_STATE)
+  (smooth-flags 0 :type u8)
+  (edge-flag 1 :type u8)
+  (state-dma 0 :type u32)
   ;; the pusher's stalls ([XEMU] pfifo.c): a flip, a NO_OPERATION trap, a context switch
   (wait-flip 0 :type u8) (wait-nop 0 :type u8) (wait-switch 0 :type u8)
   (core-clock 233333324 :type u32)     ; Hz: [XEMU] nv2a.c's NVPLL at reset
