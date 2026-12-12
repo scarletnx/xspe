@@ -233,6 +233,13 @@ they belong to.
   + - * / and square root computed at 53 bits and rounded again to 24 give
   the single's result; the evidence that a single-precision operation on the
   x87 at 53-bit precision needs no fix-up (as ~/optn64's docs/cpu.md says).
+- **[WASM3]** W3C, *WebAssembly Core Specification 3.0*, SpecTec
+  sections 4.2–4.3, 5.1–5.3 and 6.3, W3C Software and Document Licence.
+  https://github.com/WebAssembly/spec/tree/c92c47aa986f7e88a1bf355a17aaeeaa401f23ca/specification/wasm-3.0
+- **[WASMTH]** WebAssembly Community Group, *Threads proposal*, binary
+  instruction table and atomic operations. The repository licence
+  lists no separate terms for proposals. Only encoding facts are used.
+  https://github.com/WebAssembly/threads/blob/cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0/proposals/threads/Overview.md
 - **[SPIRV]** The Khronos Group. *SPIR-V* machine-readable grammars, from
   KhronosGroup/SPIRV-Headers commit `496543121ce6419f23d6fa5d7194ba66c36212d2`
   (core grammar, and `extinst.glsl.std.450.grammar.json` version 100

@@ -185,6 +185,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.USSE`
 - `ISA.VAX`
 - `ISA.VK`
+- `ISA.WASM`
 - `ISA.X86`
 - `ISA.XTENSA`
 

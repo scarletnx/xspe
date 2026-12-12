@@ -221,6 +221,13 @@ if(XSPE_REGEN)
         CACHE INTERNAL "DirectX-Headers include directory")
     message(STATUS "DirectX-Headers: ${XSPE_DX12_HEADERS_DIR}")
 
+    # The WebAssembly binary and text grammars and the threads proposal [WASM3] [WASMTH].
+    foreach(input wasm-spec wasm-threads)
+        AddJsonPackage(NAME ${input} DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
+    endforeach()
+    set(XSPE_WASM_SPEC "${wasm-spec_SOURCE_DIR}/specification/wasm-3.0")
+    set(XSPE_WASM_THREADS "${wasm-threads_SOURCE_DIR}/proposals/threads/Overview.md")
+
     # the RISC-V encodings (src/isa/rv64/gen, tools/isagen/rv64.lisp)
     AddJsonPackage(NAME riscv-opcodes DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
     set(XSPE_RISCV_OPCODES_DIR "${riscv-opcodes_SOURCE_DIR}" CACHE INTERNAL "riscv-opcodes")

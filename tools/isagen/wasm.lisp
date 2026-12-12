@@ -1,0 +1,111 @@
+;;;; wasm.lisp - WebAssembly Core SpecTec grammar and threads table to gen/opcodes.lisp.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; [WASM3] and [WASMTH]. Join the grammar productions on their abstract
+;;;; constructors. Drop bound variables, retain signedness and lane shapes.
+;;;; A prefix consumes an unsigned LEB128 number, not a second opcode byte.
+
+(in-package :isagen)
+
+(defun wasm-key (rhs)
+  (loop for s in (split rhs " ()`")
+        unless (or (lower-case-p (char s 0)) (char= (char s 0) #\$))
+        collect s))
+
+(defun wasm-text (path)
+  (let ((names (make-hash-table :test 'equal)))
+    (dolist (line (file-lines path) names)
+      (let ((arrow (search " => " line)))
+        (when (and arrow (prefixp "  | \"" line))
+          (let ((name (subseq line 5 (position #\" line :start 5)))
+                (key (wasm-key (subseq line (+ arrow 4)))))
+            (setf (gethash key names) name)))))))
+
+(defun wasm-imm (token)
+  (let ((p (search ":B" token)))
+    (when p
+      (let ((ty (subseq token (+ p 2))))
+        (cond ((equal ty "instr)*") nil)
+              ((equal ty "list(Blabelidx)") "labels")
+              ((equal ty "list(Bvaltype)") "types")
+              ((equal ty "list(Bcatch)") "catches")
+              ((equal ty "byte)^16") "bytes")
+              ((equal ty "laneidx)^16") "lanes")
+              ((or (member ty '("i32" "i64" "f32" "f64" "u32" "castop" "memarg" "heaptype" "blocktype")
+                           :test #'equal)
+                   (search "idx" ty)) ty)
+              (t (die "wasm: unknown immediate ~A" token)))))))
+
+(defun wasm-name (key args names)
+  (let ((op (first key)))
+    (cond ((equal op "VCONST") "v128.const")
+          ((and (equal op "SELECT") args) "select_t")
+          ((member op '("REF.TEST" "REF.CAST") :test #'equal)
+           (concatenate 'string (string-downcase op) (if (member "NULL" key :test #'equal) "_null" "")))
+          ((member op '("BLOCK" "LOOP" "IF" "TRY_TABLE" "SELECT" "BR_ON_CAST" "BR_ON_CAST_FAIL") :test #'equal)
+           (string-downcase op))
+          (t (or (gethash key names) (die "wasm: no text for ~S" key))))))
+
+(defun wasm-binary (path names)
+  (let ((rows nil) (active nil) (lines (file-lines path)))
+    (loop while lines for line = (pop lines) do
+      (when (prefixp "grammar " line) (setq active (prefixp "grammar Binstr/" line)))
+      (when (and active (prefixp "  | 0x" line))
+        (unless (search " => " line) (setq line (concatenate 'string line (pop lines))))
+        (let* ((arrow (or (search " => " line) (die "wasm: incomplete rule ~A" line)))
+               (lhs (split (subseq line 4 arrow) " "))
+               (byte (c-integer (pop lhs)))
+               (sub (when (and lhs (digit-char-p (char (car lhs) 0)) (search ":Bu32" (car lhs)))
+                      (parse-integer (pop lhs) :junk-allowed t)))
+               (args (remove nil (mapcar #'wasm-imm lhs)))
+               (key (wasm-key (subseq line (+ arrow 4))))
+               (name (wasm-name key args names)))
+          ;; Block delimiters occur inside the structured productions.
+          (loop for tail on lhs for token = (car tail)
+                when (prefixp "0x" token) do
+                  (let ((delimiter (if (cdr tail) "ELSE" "END")))
+                    (pushnew (list (c-integer token) nil (string-downcase delimiter) nil (list delimiter))
+                             rows :test #'equal)))
+          (when (equal (car key) "VCONST") (setq key (subseq key 0 2)))
+          (pushnew (list byte sub name args key) rows :test #'equal))))
+    rows))
+
+(defun wasm-threads (path)
+  (loop for line in (file-lines path)
+        when (prefixp "| 0xFE " (trim line)) collect
+        (destructuring-bind (bar prefix code arg arrow name &rest rest) (split line " ")
+          (declare (ignore bar rest))
+          (unless (equal arrow "=>") (die "wasm: threads row ~A" line))
+          (list (c-integer prefix) (c-integer code) name
+                (list (cond ((equal arg "m:memarg") "memarg") ((equal arg "0x00") "reserved")
+                            (t (die "wasm: threads immediate ~A" arg))))
+                (cons "atomic" (split name "."))))))
+
+(defun wasm-emit-list (parts)
+  (emit "(")
+  (loop for part in parts for i from 0 do
+    (unless (zerop i) (emit " "))
+    (emit ":~A" (string-downcase part)))
+  (emit ")"))
+
+(let* ((dir (need-setting "spec"))
+       (names (wasm-text (concatenate 'string dir "/6.3-text.instructions.spectec")))
+       (core (wasm-binary (concatenate 'string dir "/5.3-binary.instructions.spectec") names))
+       (threads (wasm-threads (need-setting "threads")))
+       (last -1))
+  (unless (and (= (length core) 499) (= (length threads) 67))
+    (die "wasm: ~D core, ~D threads productions" (length core) (length threads)))
+  (emit-line ";;;; opcodes.lisp - WebAssembly binary productions [WASM3] [WASMTH].")
+  (emit-line ";;;; SPDX-License-Identifier: GPL-3.0-or-later")
+  (emit-line ";;;; Generated by tools/isagen/wasm.lisp. Regenerate with the wasm-regen target.")
+  (emit-line "(in-package :isa.wasm)")
+  (dolist (row (sort (append core threads) #'< :key (lambda (r) (+ (* 65536 (car r)) (or (second r) 0)))))
+    (destructuring-bind (byte sub name args key) row
+      (let ((code (+ (* 65536 byte) (or sub 0))))
+        (when (= last code) (die "wasm: duplicate opcode for ~A" name))
+        (setq last code))
+      (emit "(defwasm ~S #x~2,'0X ~A " name byte (or sub "nil"))
+      (wasm-emit-list args)
+      (emit " ")
+      (wasm-emit-list key)
+      (emit-line ")"))))

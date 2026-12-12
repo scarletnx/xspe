@@ -22,6 +22,10 @@ if(NOT XSPE_REGEN)
     return()
 endif()
 
+# WebAssembly Core 3.0 and the threads proposal.
+xspe_isagen(wasm SOURCE wasm.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/wasm/gen/opcodes.lisp
+    SETTINGS spec=${XSPE_WASM_SPEC} threads=${XSPE_WASM_THREADS})
+
 # RISC-V: riscv-opcodes (cmake/deps.cmake). The extensions read, in order: RV64G (I, M, A, F, D, Zicsr,
 # Zifencei); add one here and regenerate to describe more of RISC-V.
 file(READ ${PROJECT_SOURCE_DIR}/cpmfile.json xspe_cpm_json)

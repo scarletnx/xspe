@@ -194,6 +194,18 @@
         "repo": "qemu/qemu",
         "version": "08c9bbb825148dec9669f5184ecf18823bb6d631"
     },
+    "wasm-spec": {
+        "hash": "c9bf38fd6ae4b01b12de52bf4a8e455598e8f495a53eecb8276fb180cbc5501fac44dab9e81f0949747f89bc294845cc82a15fc79dfce797a6241a9bf8709fde",
+        "package": "wasm-spec",
+        "repo": "WebAssembly/spec",
+        "version": "c92c47aa986f7e88a1bf355a17aaeeaa401f23ca"
+    },
+    "wasm-threads": {
+        "hash": "0be440bbb446f88f9374a1f09bae7ac9b4e4dc6097d3f650a3a90a84dfd05273b99b2f1d9b94d12c87fe6038cc58f31574e0c54a6d36ddd1b0529be796a5c6c6",
+        "package": "wasm-threads",
+        "repo": "WebAssembly/threads",
+        "version": "cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0"
+    },
     "riscv-opcodes": {
         "hash": "1db6a76198fc26d8192afaaa8998c74dfb9179d7dea41372d2f51d537fd4212f2f49debe557221ba4cab044f7ff3303c7788cd9f5ee4a054ebc341986e7041dc",
         "package": "riscv-opcodes",
