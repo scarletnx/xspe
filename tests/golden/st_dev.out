@@ -1,0 +1,11 @@
+pal white FFFFFF red FF0000 grn 00FF00 blu 0000FF mid 924924
+low p0 FFFFFF p1 FFFF00 p2 00FF00 p3 0000FF
+med p0 FF0000 p1 FFFF00 p2 00FF00 p3 0000FF
+hi norm 000000 FFFFFF gpip 00
+ym r7 38 r8 0F
+mfp tb before 0 ipl 6 vec 48 after 0
+mfp ta ipl 6 vec 4D
+berr count 1 pc 002000 faddr 200000
+st: GEMDOS PRG loaded at $010100 (text 4, data 4, bss 4)
+prg rc 0 entry 010100 reloc 010102 bp_tbase 010100
+[exit 0]

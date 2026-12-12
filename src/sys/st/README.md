@@ -1,48 +1,82 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/st: Atari ST (a skeleton)
+# src/sys/st: Atari ST
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=st` stops at configure time (`machine.cmake`) and names what is missing.
+Motorola 68000 at 8.021 MHz (`src/isa/m68k`, model `m68000` with `XSPE_M68K_BUS`), 512 KiB–4 MiB
+ST RAM, optional TOS ROM (`$FC0000` / `$E00000` with `$000000-$000007` reset-vector overlay),
+unmapped-address 68000 Bus Errors, ST Shifter planar video (low/medium/high resolutions),
+MC68901 MFP timers and vectored IRQs, YM2149 PSG and MC6850 ACIA stubs, and a GEMDOS `.PRG`/`.TOS`
+executable loader with relocation fixups.
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Layout
 
-CPU status: the CPU is in xspe.
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `m68k` (`m68000`), `XSPE_M68K_BUS`, `vk`/`sw` presenter, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.st` package and exports |
+| `sched.lisp` | PAL 8.021 MHz timing (512 cycles/line, 313 lines/frame) and guest memory layout |
+| `shifter.lisp` | ST Shifter (`$FF8200-$FF8263`): video base, 16-entry 9-bit palette, 320x200x16 / 640x200x4 / 640x400 mono renderer |
+| `mfp.lisp` | MC68901 MFP (`$FFFA01-$FFFA2F`): Timers A–D (delay and Timer B HBlank event-count), vectored IPL 6 IRQs |
+| `ym2149.lisp` | YM2149 PSG (`$FF8800-$FF88FF`) and MC6850 keyboard/MIDI ACIA (`$FFFC00-$FFFC07`) stubs |
+| `mem.lisp` | 24-bit ST memory map, Bus Error generation on unmapped/ROM writes, cycle clock, and `m68k-bus` hooks |
+| `prg.lisp` | GEMDOS `.PRG`/`.TOS` loader (basepage + relocation table) and optional `--tos` ROM loader |
+| `present.lisp`, `show.lisp` | 640x400 picture hashing and presenter hook |
+| `loop.lisp`, `main.lisp` | Power-on reset, frame loop, and CLI options |
 
-## The hardware
+## What is described
 
-- CPU: Motorola 68000 at 8 MHz
-- Memory: 512 KiB to 4 MiB
-- Video: the Shifter (320x200 in 16 colours, 640x200 in 4, 640x400 mono); the GLUE and MMU chips
-- Also: YM2149 sound, MFP 68901 (timers, interrupts), ACIA 6850 for the keyboard (an HD6301 controller), WD1772 floppy
+- **24-bit bus and Bus Errors:** ST RAM (`$000000` up to `--ram`), MMU memory config (`$FF8001`),
+  optional TOS ROM at `$FC0000` (192 KiB) or `$E00000` (256 KiB) with `$000000-$000007` reset-vector
+  read overlay, and 68000 Bus Error exceptions (vector 2) on unmapped gaps or ROM writes.
+- **ST Shifter:** Video base (`$FF8201/$FF8203`), video address counter (`$FF8205/$FF8207/$FF8209`),
+  16-colour 9-bit `0RRR0GGG0BBB` palette (`$FF8240-$FF825F`), and scanline rendering of interleaved
+  bitplanes for low (320x200, 4-plane), medium (640x200, 2-plane), and high (640x400, 1-plane mono)
+  resolutions into a 640x400 output picture.
+- **MC68901 MFP and interrupts:** Timers A–D with 2.4576 MHz delay prescalers, Timer B event-count
+  mode clocked by active scanlines (for raster splits), IPR/ISR/IMR/IER/VR priority and software/auto
+  EOI handling at IPL 6 via `m68k-bus-iack`, plus VBlank (IPL 4) and HBlank (IPL 2) autovectors.
+- **GEMDOS `.PRG`/`.TOS` loader:** Parses the 28-byte `$601A` header, populates the 256-byte basepage
+  at `$010000`, loads TEXT+DATA at `$010100`, zeroes BSS, and applies relocation fixups.
 
-## What xspe has for it
+## Options
 
-- `src/isa/m68k`: every 68k variant, model `m68000`
+The options of every machine are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
 
-## What is missing, in order
+<!-- modes -->
+Modes: `hle` (the default; `-DXSPE_MODE`). Programs run directly from a loaded GEMDOS `.PRG`/`.TOS`
+executable (or from an optional local TOS ROM via `--tos`).
 
-1. The memory map (ROM at 0xFC0000 or 0xE00000), the bus errors of unmapped addresses
-2. The Shifter, the MFP's timers, the YM2149, the ACIA and the keyboard controller, the floppy controller
-3. TOS's boot (LLE, from its ROM); an HLE of TOS's GEMDOS/BIOS/XBIOS traps is possible for programs
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hash N` | 0: never | print a hash of the screen every N frames |
+| `--entry ADDR` | 0: from GEMDOS header | override start address in decimal |
+| `--ram KIB` | 1024 | ST RAM size in KiB: 512, 1024, 2048 or 4096 |
+| `--tos FILE` | none | optional 192 KiB or 256 KiB TOS ROM image |
 
-## Quirks to keep in mind
+## Gaps
 
-- The 68000's cycle counts matter: demos time their code to the Shifter's scanlines
+- YM2149 audio synthesis, IKBD HD6301 keyboard/mouse protocol, WD1772 floppy controller, ACSI DMA,
+  and GEMDOS/BIOS/XBIOS trap HLE are not described yet.
+- 68000 timing uses bus-cycle granularity rather than per-instruction cycle tables.
 
 ## Inputs
 
-- TOS ROM (local only), disk images (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
+- GEMDOS executables (`.prg`, `.tos`, local only) and optional TOS ROM images (local only). No ROM,
+  BIOS, firmware, or disk image goes into git ([docs/tests.md](../../../docs/tests.md)).
 
-## Where to start
+## Tests
 
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+In an `st` build (`tests/sys/st/tests.cmake`):
+
+- `st_dev`: 24-bit memory map, unmapped-address Bus Error delivery (vector 2), ST Shifter low/med/high
+  planar decoding and palette conversion, MC68901 MFP delay timers and Timer B HBlank event-count IRQ,
+  YM2149 register R/W, and GEMDOS `.PRG` relocation fixups.
+- `st_low` / `lower_st_low`: boots a real 68000 GEMDOS `.PRG` (with relocation fixup) that sets up a
+  320x200 4-plane framebuffer, installs an MFP Timer B raster-split handler at vector `$48` (`$0120`)
+  and a VBlank handler at vector 28 (`$0070`) to split the palette mid-screen, and checks deterministic
+  pixels, sentinel/counters, and frame hash.
+- `st_kit`: runs a generated `.prg` file through the `st` kit binary and checks `--peek` and
+  `--frame-hash 1`.

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Atari ST machine (src/sys/st), in a build of it (XSPE_MACHINE=st):
+# - st_dev: 24-bit bus map & Bus Error exception, Shifter low/med/high planar video & palette,
+#   MC68901 MFP timers & vectored IRQs, YM2149 PSG stubs, and GEMDOS .PRG relocation;
+# - st_low / lower_st_low: boots a real 68000 GEMDOS .PRG with relocation fixups, draws
+#   4-plane pixels, runs MFP Timer B raster-split + VBlank IRQ handlers for 2 frames;
+# - st_kit: runs a generated .prg file through the st binary and checks --peek and --frame-hash.
+if(XSPE_MACHINE STREQUAL "st")
+    set(st_t ${CMAKE_CURRENT_LIST_DIR})
+    set(st_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_ST})
+    xspe_eval_test(st_dev ${st_lisp} ${st_t}/dev.lisp)
+    xspe_eval_test(st_low ${st_lisp} ${st_t}/low.lisp ${st_t}/run.lisp)
+    xspe_lower_test(st_low ${st_lisp} ${st_t}/low.lisp)
+endif()
+if(XSPE_MACHINE STREQUAL "st" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        set(st_out ${CMAKE_CURRENT_BINARY_DIR}/st)
+        add_test(NAME st_mkprg
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/mkprg.py ${st_out}/test.prg)
+        set_tests_properties(st_mkprg PROPERTIES FIXTURES_SETUP st_mkprg)
+        add_test(NAME st_kit
+            COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
+                --frame-hash 1 --peek 0x0800 ${st_out}/test.prg)
+        set_tests_properties(st_kit PROPERTIES FIXTURES_REQUIRED st_mkprg
+            PASS_REGULAR_EXPRESSION "frame 2 hash 4996B25DA0B76D65 size 640x400.*peek 00000800 53540042.*peek 00000804 00020001")
+    endif()
+endif()
