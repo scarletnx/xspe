@@ -40,6 +40,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo Entertainment System (NTSC) | `nes` | `src/sys/nes` |
 | Nintendo 3DS | `ctr` | `src/sys/ctr` |
 | Nokia N-Gage (ARMv4T, 176x208 LCD, keypad/audio MMIO, Symbian OS 6.1 SWI HLE and E32/ELF32 loader) | `ngage` | `src/sys/ngage` |
+| Apple iOS (AArch64 EL0 HLE: 24 MHz counter, 39-bit wide space, Darwin TLS `TPIDRRO_EL0`/`x18`, Mach-O 64-bit & `LC_DYLD_CHAINED_FIXUPS` loader, Darwin/XNU `svc #0x80` BSD/Mach traps and `libSystem` stubs) | `ios` | `src/sys/ios` |
 | Atari 2600 | `a2600` | `src/sys/a2600` |
 | Atari ST (MC68000 with 24-bit bus errors, ST Shifter low/med/high planar video, MC68901 MFP timers/IRQs, YM2149 stubs, GEMDOS `.PRG` loader) | `st` | `src/sys/st` |
 | Commodore 64 (MOS 6510 with PLA banking, VIC-II text/bitmap/sprites and raster IRQ, CIA1/CIA2, PRG loader) | `c64` | `src/sys/c64` |
@@ -76,7 +77,6 @@ checks that it does). Replace both when the machine's first area is written.
 |---|---|---|---|
 | Nokia N-Gage | `ngage` | ARM | the ISA is in xspe, this CPU's model is not |
 | Android phone (generic ARMv8 HLE and SoC LLE targets, including Snapdragon 865 / Galaxy S20+ 5G) | `android` | ARM | the CPU is in xspe |
-| Apple iOS | `ios` | ARM | the CPU is in xspe |
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
 | CDC 3300 (and the 3100, 3200, 3500 of the 3000 lower series) | `cdc3300` | CDC 24-bit | the ISA is not in xspe |

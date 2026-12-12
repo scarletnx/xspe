@@ -1,0 +1,6 @@
+ios: fat/universal Mach-O container (magic 0xBEBAFECA) is not described yet
+ios: 32-bit ARMv7 Mach-O (magic 0xFEEDFACE) is not described yet
+ios: Mach-O cputype 0x01000007 is not ARM64 (0x0100000C)
+ios: encrypted Mach-O (FairPlay cryptid 1) is not described
+ios_dev: 0 failures
+[exit 0]
