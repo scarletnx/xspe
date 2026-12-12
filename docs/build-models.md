@@ -55,7 +55,7 @@ none of them: its forms read the same data.
 |---|---|---|
 | `XSPE_BUILD_MODEL` | `native`, `dynamic`, a preset | the default of every family |
 | `XSPE_CPU_MODEL` | `native`, `x86-64-v1`..`x86-64-v4`, `armv8.0-a`, `armv8.2-a`, `armv9.0-a`, `apple-m1`, `dynamic` | `XSPE_NATIVE_CFLAGS`, `XSPE_X86_FEATURES`, `XSPE_COST_CPU` |
-| `XSPE_GPU_MODEL` | `native`, `vk-1.3-desktop`, `vk-1.3-mobile`, `apple-m1`, `dynamic` | `XSPE_VK_LIMITS`, `XSPE_VK_PROFILE`, `XSPE_COST_GPU`, `XSPE_MTL_LIMITS`, `XSPE_COST_AIR` |
+| `XSPE_GPU_MODEL` | `native`, `vk-1.3-desktop`, `vk-1.3-mobile`, `apple-m1`, `dynamic` | `XSPE_VK_LIMITS`, `XSPE_VK_PROFILE`, `XSPE_COST_GPU`, `XSPE_MTL_LIMITS`, `XSPE_COST_AIR`, `XSPE_RDNA_MODEL` (under `XSPE_GPU=amdgpu`) |
 | `XSPE_WINDOW_MODEL` | `native`, `dynamic` | the window system's facts (the X11 probe, docs/window.md; an old cache's `XSPE_X11_PROBE=ON/OFF` is read once as `native`/`dynamic`) |
 
 A finer key follows its family (`xspe_model_key`): the cache remembers the value the family gave

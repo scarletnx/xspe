@@ -310,6 +310,7 @@ it loads.
 | `gfx1013` (default) | the PS5's GPU as [ANYPS5] decodes it: RDNA 1 (gfx10.1) opcodes plus RDNA 2's BVH instructions (as LLVM's gfx1013) | `:rdna1`, add `:bvh` | `:bvh :mac-legacy :madmk` |
 | `gfx1030` | RDNA 2 (gfx10.3), [RDNA2ISA] | `:rdna2` | `:bvh :dot :image-msaa-load :global-addtid :atomic-csub :fma-legacy` |
 | `xbsx` | the Xbox Series X and S: RDNA 2 [XBSXHC] *(unverified)*, taken as gfx1030 (the maintainer chose) | `:rdna2` | as gfx1030 |
+| `gfx1031` | Navi 21/22/23/24 discrete (e.g. Radeon RX 6700 XT): RDNA 2, `:amdgpu-family` 143 (`AMDGPU_FAMILY_NV`) | `:rdna2` | as gfx1030 |
 | `gfx1033` | Van Gogh / Sephiroth (the Steam Deck): RDNA 2, `:amdgpu-family` 144 | `:rdna2` | as gfx1030 |
 | `gfx1036` | Raphael and Granite Ridge's integrated GPU (Radeon 610M): RDNA 2, `:amdgpu-family` 149 | `:rdna2` | as gfx1030 |
 | `gfx1100` | RDNA 3 (gfx11), [AMDMRISA]'s table | `:rdna3` | `:bvh :dot :wmma :vopd` |
@@ -353,8 +354,14 @@ kernel of 64 lanes checked bit by bit on the device).
 
 A GPU host of its own, beside i915's: the kit drives an AMD GPU through
 the steps above, with no Mesa, libdrm, ROCm or Vulkan in the binary
-(`cmake -S . -B build-amd -G Ninja -DXSPE_GPU=amdgpu`, Linux only). The
-model is gfx1036 by default (`XSPE_RDNA_MODEL`); the kit is built with
+(`cmake -S . -B build-amd -G Ninja -DXSPE_GPU=amdgpu`, Linux only). Under
+`XSPE_GPU_MODEL=native` (the default), CMake probes `/sys/bus/pci/devices`
+through `src/isa/vk/gpus.lisp` (`cmake/costauto.cmake`) to pick the matching
+`XSPE_RDNA_MODEL` — preferring an integrated RDNA GPU such as `gfx1036` when
+both an integrated and a discrete AMD GPU are present, otherwise selecting the
+discrete GPU (`gfx1031` for Navi 2x, `gfx1201` for RDNA 4) and falling back to
+`gfx1036` when no supported AMD GPU is found or under non-native build models
+(explicit `-DXSPE_RDNA_MODEL=<model>` always overrides); the kit is built with
 the resolutes `unix,amdgpu,screen`, and the presenter is
 `src/present/amframe.lisp` (src/present/README.md, "On an AMD GPU"). A
 machine whose guest is RDNA (the PS5) is refused with it, as with the

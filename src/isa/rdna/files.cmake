@@ -18,16 +18,31 @@ list(TRANSFORM xspe_rdna_models REPLACE "\\.lisp$" "")
 # As the ROCm host's ISA (XSPE_GPU=vk-rocm, rocm) of a machine that has no RDNA guest, the model is the host
 # GPU's: gfx1030 (RDNA 2). One model a build: a machine whose guest is RDNA (the PS5) cannot take the ROCm
 # host yet (src/files.cmake refuses it, naming both).
-# The raw AMD host (XSPE_GPU=amdgpu): gfx1036, Raphael and Granite Ridge's integrated GPU, which on a desktop
-# usually drives no screen (model/gfx1036.lisp; the render node is chosen by the model's family, kmd.lisp)
+# The raw AMD host (XSPE_GPU=amdgpu): when XSPE_GPU_MODEL=native, probe sysfs (cmake/costauto.cmake) for a
+# supported AMD RDNA GPU (preferring an integrated GPU such as gfx1036 when both an iGPU and a dGPU are present, so
+# the desktop's compositor GPU is left alone; otherwise picking the discrete RDNA GPU, e.g. gfx1031 for Navi 2x or
+# gfx1201 for RDNA 4, falling back to gfx1036). Under non-native build models, keep the static default gfx1036.
 if(XSPE_GPU STREQUAL "amdgpu")
-    set(xspe_rdna_default gfx1036)
+    if(XSPE_GPU_MODEL STREQUAL "native")
+        include(${PROJECT_SOURCE_DIR}/cmake/costauto.cmake)
+        xspe_rdna_model_native(xspe_rdna_default xspe_rdna_why ${PROJECT_SOURCE_DIR} /sys/bus/pci/devices)
+        if(NOT xspe_rdna_model_logged)
+            set(xspe_rdna_model_logged TRUE)
+            message(STATUS "RDNA model: ${xspe_rdna_default} (${xspe_rdna_why})")
+        endif()
+    else()
+        set(xspe_rdna_default gfx1036)
+    endif()
 elseif("rdna" IN_LIST XSPE_GPU_ISAS AND NOT "rdna" IN_LIST XSPE_GUESTS)
     set(xspe_rdna_default gfx1030)
 else()
     set(xspe_rdna_default gfx1013)
 endif()
-set(XSPE_RDNA_MODEL ${xspe_rdna_default} CACHE STRING "RDNA model: src/isa/rdna/model/<model>.lisp")
+if(COMMAND xspe_model_key)
+    xspe_model_key(XSPE_RDNA_MODEL ${xspe_rdna_default} "RDNA model: src/isa/rdna/model/<model>.lisp")
+else()
+    set(XSPE_RDNA_MODEL ${xspe_rdna_default} CACHE STRING "RDNA model: src/isa/rdna/model/<model>.lisp")
+endif()
 set_property(CACHE XSPE_RDNA_MODEL PROPERTY STRINGS ${xspe_rdna_models})
 if(NOT XSPE_RDNA_MODEL IN_LIST xspe_rdna_models)
     message(FATAL_ERROR "XSPE_RDNA_MODEL=${XSPE_RDNA_MODEL}: no such model (${xspe_rdna_models})")

@@ -401,6 +401,7 @@
 (defgpudevice #x1002 #x7423 "NAVI24" nil "Navi 24 [Radeon PRO W6300/W6300M]")
 (defgpudevice #x1002 #x7424 "NAVI24" nil "Navi 24 [Radeon RX 6300]")
 (defgpudevice #x1002 #x743f "NAVI24" nil "Navi 24 [Radeon RX 6400/6500 XT/6500M]")
+(defgpudevice #x1002 #x7550 "GFX1201" nil "Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]")
 (defgpudevice #x1002 #x7590 "GFX1200" navi44 "Navi 44 [Radeon RX 9050 / 9060 XT]")
 (defgpudevice #x10de #x15c2 "GP100" nil "GP100 [CMP 100-100]")
 (defgpudevice #x10de #x15f0 "GP100" nil "GP100GL [Quadro GP100]")

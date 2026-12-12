@@ -143,6 +143,10 @@ set_tests_properties(rdna_elf_llvm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 # the Linux amdgpu DRM kernel interface (kmd.lisp, pm4.lisp; resolute amdgpu): reference-kernel trace,
 # struct/ioctl layout verification against <drm/amdgpu_drm.h>, and C target for real hardware runs (deckrun.lisp)
 xspe_eval_test(rdna_kmd ${XSPE_CORE} ${XSPE_RDNA_GFX1033} ${rdna_t}/kmd.lisp)
+# XSPE_RDNA_MODEL native auto-detection (cmake/costauto.cmake, src/isa/rdna/files.cmake)
+add_test(NAME rdna_model_auto
+    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_model_auto
+        -P ${rdna_t}/modelauto.cmake)
 # Samsung's Xclipse (src/isa/rdna/sgpu.lisp, model/xclipse*.lisp): sgpu against amdgpu on a model that is not an
 # Xclipse; each Xclipse model with its table, on the reference kernel's :sgpu answers; the steps lowered with the
 # amdgpu resolute on a host with no Xclipse (not where an amdgpu GPU is: /dev/kfd)
