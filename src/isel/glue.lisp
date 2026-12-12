@@ -9,7 +9,7 @@
 ;;;; computes in the core vocabulary, over the free operands a goal names. GLUE-COVER covers a goal on a host
 ;;;; table's own tiles (tile.lisp, COVER), as a guest instruction is covered, and GLUE-PROVE proves the plan
 ;;;; equal to the goal (prove.lisp, PROVE-SAME, PROVE-STORE-SAME). The result is a table per host: the plan of
-;;;; each goal, or why there is none. No emitter reads the table yet: it is the first step of the host layer
+;;;; each goal, or why there is none. The A64 emitter takes proved scalar forms
 ;;;; from its description (docs/rec.md, "The host layer").
 ;;;;
 ;;;; A goal is (NAME KIND EXPR FIELDS DOC):
@@ -32,7 +32,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(*glue-goals* glue-cover glue-prove glue-table))
+  (export '(*glue-goals* glue-cover glue-prove glue-table proved-glue-plan))
 
   (defparameter *glue-goals*
     (list
@@ -126,6 +126,35 @@
       (if (eq (second goal) :effect)
           (prove-store-same e b :fields fields :reg-width w :isa nil)
           (prove-same e b :fields fields :reg-width w :isa nil))))
+
+  (defun proved-glue-plan (name host w &key (width w) fields operands kinds body bindings)
+    "cover NAME for WIDTH-bit values in W-bit registers. With OPERANDS already placed, match one form
+     with those operand kinds and BODY. In both cases prove the plan against the goal before use."
+    (let* ((base (or (assoc name *glue-goals*) (error "unknown glue goal ~S" name)))
+           (expr (sublis bindings (funcall (third base) width)))
+           (args (or fields (funcall (fourth base) width))))
+      ;; Word comparisons on a wider host ignore the high bits of both operands.
+      (when (and (< width w) (member name '(:eq :ltu)))
+        (dolist (r '((:reg a) (:reg b)))
+          (setq expr (subst `(wrap ,width ,r) r expr :test #'equal))))
+      (let* ((goal (list name (second base) (lambda (bits) (declare (ignore bits)) expr)
+                         (lambda (bits) (declare (ignore bits)) args)))
+             (plan
+               (if operands
+                   (let ((tile (find-if
+                                (lambda (tl)
+                                  (and (eq (getf tl :rkind) (second goal))
+                                       (equal kinds (getf tl :okinds))
+                                       (equal body (sublis (mapcar #'cons (getf tl :params) operands) (getf tl :body)))))
+                                (funcall (host-entry host :tiles)))))
+                     (unless tile (error "no glue form for ~S with ~S" body kinds))
+                     `(:op ,(getf tile :op) ,(second goal) ,kinds ,@(mapcar (lambda (x) (list :leaf x)) operands)))
+                   (multiple-value-bind (cost p why) (glue-cover goal w host)
+                     (declare (ignore cost))
+                     (or p (error "glue ~S: ~A" name why))))))
+        (let ((proof (glue-prove goal w host plan)))
+          (unless (eq (first proof) :proved) (error "glue ~S: ~S for ~S" name proof plan)))
+        plan)))
 
   (defun glue-table (title host w)
     "print HOST's glue table (a table, its words W bits): each goal's plan and proof, or why it has none"

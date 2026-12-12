@@ -619,3 +619,244 @@
   (declare (type u32 slow) (type u64 insn))
   (rec-seed-join slow insn))
 
+
+;;; Hosts with scalar registers and two free scratch registers can use the same state and block protocol.
+;;; Expand it only in the host layer that requests it. ACCESS takes byte count, load flag, register and
+;;; byte offset. It must preserve a store's source even if the offset needs a register.
+
+(defun rec-slot-bytes (width)
+  (declare (type u8 width))
+  (cond ((> width 32) 8) ((> width 16) 4) ((> width 8) 2) (t 1)))
+
+(defmacro define-rec-state (access narrow insert scratch other)
+  `(progn
+    (defun rec-load-gpr (r g)
+      (declare (type u8 r) (type u16 g))
+      (,access *rec-gpr-bytes* 1 r (rec-gpr-off g)))
+
+    (defun rec-store-gpr (g r)
+      (declare (type u8 r) (type u16 g))
+      (,access *rec-gpr-bytes* 0 r (rec-gpr-off g)))
+
+    (defun rec-state-in (off width)
+      "a temporary loaded with the WIDTH-bit state slot at OFF, zero-extended (rec-state-in's sizes: a byte, a
+       halfword, a word or a doubleword by WIDTH)"
+      (declare (type u32 off) (type u8 width))
+      (let ((r (rec-temp)))
+        (,access (rec-slot-bytes width) 1 r off)
+        r))
+
+    (defun rec-state-out (off width r)
+      "store the low WIDTH bits with zeros above them in the slot"
+      (declare (type u32 off) (type u8 width r))
+      (let ((store (rec-slot-bytes width)) (v r))
+        (declare (type u8 store v))
+        (when (< width (* 8 store))
+          (,narrow ,scratch r width)
+          (setq v ,scratch))
+        (,access store 0 v off))
+      (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))
+      nil)
+
+    (defun rec-state-field-out (off pos width r bit)
+      "insert the low WIDTH bits, unless the field is dead"
+      (declare (type u32 off) (type u8 pos width r bit) (ignore bit))
+      (let ((mask (wrap 32 (ash (- (ash 1 width) 1) pos))))
+        (declare (type u64 mask))
+        (if (rec-field-dead-p off (wrap 32 mask))
+            (setq *rec-field-dead* (+ *rec-field-dead* 1))
+            (progn
+              (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
+              (,access 4 1 ,other off)
+              (,insert ,other r pos width)
+              (,access 4 0 ,other off))))
+      nil)
+
+    (defun rec-store-u64 (off v)
+      "[context + OFF] = V, through the scratch register"
+      (declare (type u32 off) (type u64 v))
+      (rec-mov-imm ,scratch v)
+      (,access 8 0 ,scratch off))
+
+    (defun rec-store-pc (off v)
+      "the guest's pc or npc at [context + OFF] = V, at its width"
+      (declare (type u32 off) (type u64 v))
+      (if (= *rec-pc-bytes* 8)
+          (rec-store-u64 off v)
+          (progn (rec-mov-imm ,other (wrap 32 v)) (,access 4 0 ,other off))))
+
+    (defun rec-copy-npc-to-pc ()
+      "pc = npc in the state (after a native branch, or a call that left the block)"
+      (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
+      (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
+
+(defmacro define-rec-block-exit (result skip)
+  `(progn
+    (defun rec-emit-end (pc n done &optional (cost n))
+      "the block's normal end: store what was written, pc = npc = PC, N run; after a native branch (it set npc),
+       pc = npc; DONE true: the guest's glue wrote the pc. A linked block takes COST from its run's budget
+       (rec-emit-link)"
+      (declare (type u64 pc) (type u32 n cost))
+      (rec-flush-dirty)
+      (cond (done nil)
+            ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))
+            (t (rec-store-pc (rec-pc-off) pc)
+               (rec-store-pc (rec-npc-off) pc)
+               (rec-npc-sync pc)))
+      (if (= *rec-chain* 1)
+          (rec-emit-link n cost)
+          (progn (rec-mov-imm ,result n)
+                 (rec-emit-epilogue)))
+      nil)
+
+    (defun rec-seed-join (slow insn)
+      "after a seeded variant's native code: a branch past the interpreter's way, that way (SLOW lands there),
+       and the two joined"
+      (declare (type u32 slow) (type u64 insn))
+      (rec-flush-dirty)
+      (,skip)
+      (let ((done *rec-pos*))
+        (declare (type u32 done))
+        (rec-patch-rel32 slow)
+        (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+        (rec-patch-rel32 done))
+      nil)))
+
+(defmacro define-rec-scalar-calls (arg0 arg1 arg2 result save restore continue-if-false continue-if-clear)
+  `(progn
+    (defun rec-insn-arg (insn)
+      "the guest instruction word in the second argument register"
+      (declare (type u64 insn))
+      (rec-mov-imm ,arg1 (if (= *rec-insn-bytes* 8) insn (ldb (byte 32 0) insn))))
+
+    (defun rec-exit-with (n)
+      "return the number of instructions run"
+      (declare (type u32 n))
+      (rec-mov-imm ,result n)
+      (rec-emit-jmp *rec-exit*))
+
+    (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
+      "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,
+       the guest's step entry for INSN (at STEP) called with the state and the word (and with *rec-step-pos*
+       the instructions run before it); a nonzero C bool leaves the block with I + 1 run. Context and membase are
+       callee-saved: they survive the call"
+      (declare (type u64 pc step insn) (type u32 i))
+      (rec-flush-dirty)
+      (rec-store-pc (rec-pc-off) pc)
+      (if (= *rec-no-sync* 1)
+          (setq *rec-no-sync* 0)
+          (rec-npc-sync pc))
+      (rec-mov ,arg0 (rec-reg :context))
+      (rec-insn-arg insn)
+      (when (= *rec-step-pos* 1) (rec-mov-imm ,arg2 i))
+      (rec-emit-entry-call step 0)
+      (let ((cont (,continue-if-false)))
+        (declare (type u32 cont))
+        (rec-exit-with (+ i 1))
+        (rec-patch-rel32 cont))
+      ;; the instruction may have written any guest register
+      (rec-load-hot)
+      nil)
+
+    (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
+      "save arguments across the hook, call the entry and reload the aliases"
+      (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
+      (rec-flush-dirty)
+      (,save nargs a0 a1 a2 a3 a4)
+      (rec-store-pc (rec-pc-off) *rec-insn-pc*)
+      (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*)))
+      (when (/= *rec-call-hook-on* 0)
+        (rec-mov ,arg0 (rec-reg :context))
+        (rec-insn-arg *rec-insn-word*)
+        (rec-emit-entry-call *rec-call-hook* 1))
+      (,restore nargs)
+      (rec-mov ,arg0 (rec-reg :context))
+      (rec-emit-entry-call addr 1)
+      (dotimes (k nargs)
+        (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
+      (when (= has-ret 1)
+        (let ((res (rec-temp)))
+          (declare (type u8 res))
+          (rec-mov res ,result)
+          (setq *rec-call-result* res)))
+      (when (/= exit-mask 0)
+        (let ((cont (,continue-if-clear exit-off exit-mask)))
+          (declare (type u32 cont))
+          (rec-copy-npc-to-pc)
+          (rec-exit-with (+ *rec-insn-index* 1))
+          (rec-patch-rel32 cont)))
+      (rec-load-hot)
+      nil)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-field-key (f)
+    (intern (symbol-name f) :keyword))
+
+  (defun rec-form-word (encoder insn tile dest rd vals)
+    "the encoder form (as code) of a form tile with its result register RD and its operands VALS (code), in the
+     order of the tile's params"
+    (let* ((fields (getf tile :fields))
+           (by-field (loop for f in fields for v in vals collect (cons f v)))
+           (args nil))
+      ;; the tied first operand is the result register
+      (loop for (f . v) in by-field
+            unless (string= (symbol-name f) (symbol-name dest))
+              do (unless (find (symbol-name f) (getf tile :exprs) :key (lambda (e) (symbol-name (car e))) :test #'string=)
+                   ;; a field the tile names that the encoding has (a pseudo immediate, ROL's k, has none)
+                   (when (find (symbol-name f) (insn-fields insn)
+                               :key (lambda (x) (symbol-name (first x))) :test #'string=)
+                     (setq args (list* v (rec-field-key f) args)))))
+      ;; the fields that repeat the first of :same
+      (let ((same (getf tile :same)))
+        (dolist (f (rest same))
+          (setq args (list* (cdr (assoc (first same) by-field)) (rec-field-key f) args))))
+      ;; the fields computed from the immediates
+      (dolist (e (getf tile :exprs))
+        (setq args (list* (sublis by-field (cdr e)) (rec-field-key (car e)) args)))
+      ;; the fixed fields
+      (loop for (f . v) in (getf tile :fixed)
+            do (setq args (list* v (rec-field-key f) args)))
+      (let ((word `(,encoder ,(getf tile :insn) ,dest ,rd ,@(reverse args))))
+        (if (getf tile :bits)
+            `(logior (logand ,word ,(logandc2 #xFFFFFFFF (loop for (b . v) in (getf tile :bits) sum (ash 1 b))))
+                     ,(loop for (b . v) in (getf tile :bits) sum (ash v b)))
+            word))))
+
+  (defun rec-scalar-leaf (x kind)
+    "the form and its type for a scalar plan leaf"
+    (when (eq kind :v128) (error "no vector register for ~S" x))
+    (values
+     (case (and (consp x) (car x))
+       (:reg `(rec-gpr-in ,(second x)))
+       (:word `(rec-word-in ,(second x)))
+       (:fpr `(rec-state-in (rec-fpr-off ,(second x)) 64))
+       (:slot `(rec-state-in (rec-state-off ,(second x)) (rec-state-width ,(second x))))
+       (:rf (unless (cddr x) (error "missing register index in ~S" x))
+            `(rec-state-in (rec-file-off ,(second x) ,(third x)) (rec-file-width ,(second x))))
+       (:call-result '(rec-call-result-in))
+       (t (when (and (consp x) (keywordp (car x))) (error "no scalar emitter for ~S" x))
+          (unless (eq kind :i64) (return-from rec-scalar-leaf (values `(wrap 64 ,x) 'u64)))
+          `(rec-const-in (wrap 64 ,x))))
+     'u8)))
+
+(defmacro define-rec-scalar-host ()
+  '(progn
+    (eval-when (:compile-toplevel :load-toplevel :execute)
+      (defconstant +rec-nvscratch+ 0 "the vector scratch registers (none)")
+      (defconstant +rec-nvalias-extra+ 0 "the extra vector aliases (none)")
+      (defconstant +rec-pool-insn+ 0 "the 128-bit constants one instruction's plans may read (none)")
+      (defconstant +rec-pool-insn-loads+ 0 "their reads (none)")
+      (defconstant +rec-pool-max+ 512 "the pool's room: a block never fills an empty pool"))
+
+    (declaim (type u32 *rec-npool* *rec-nfix* *rec-insn-index*))
+    (defparameter *rec-npool* 0 "the block's 128-bit constants (none)")
+    (defparameter *rec-nfix* 0 "their reads (none)")
+    (defparameter *rec-insn-index* 0 "which instruction of its block is being translated (the translator sets it)")
+
+    (defun rec-vbegin-block () nil)
+    (defun rec-need-vtemps (n) (declare (type u8 n) (ignore n)) nil)
+    (defun rec-vcount (g) (declare (type u16 g) (ignore g)) nil)
+    (defun rec-choose-vhot () nil)
+    (defun rec-vload-hot () nil)
+    (defun rec-vflush-dirty () nil)
+    (defun rec-pool-flush () nil)))

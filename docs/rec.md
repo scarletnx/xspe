@@ -1413,6 +1413,17 @@ SPUs run in their interpreter (no SPU pair onto A64 yet).
 | every word from `isa/a64`'s encodings (`a64w`), a branch's immediate patched once its target is known | `emita64.lisp` |
 | links as on x86-64: the chain record at [sp, #96], each normal exit through its cell (the record's sums, the cell's entry, length and pc tested, then the next block's entry by BR), the run loop filling the cell it returned from | `emita64.lisp`, `rec-emit-link`; `ppca64.lisp`, `rec-run-one` |
 
+The A64 host uses the scalar state, call and block exit definitions in `emit.lisp`. During the build,
+`proved-glue-plan` in `src/isel/glue.lisp` checks the selected forms against the glue goals. A register
+copy and a constant are leaves in the ordinary cover. For a copy to another register the emitter supplies
+the zero register. For a constant it supplies the halfwords that differ from the initial fill. A chain
+counter uses an immediate for a magnitude below 4096 and a register for larger values. A branch uses
+the comparison tile's flags directly. A value uses the same flags with the tile's consumer.
+
+The memory tiles describe 32-bit guest addresses. Context accesses use the same load and store families
+with a scaled displacement or a full register offset. A store that holds its value in X16 uses X17 for
+the offset.
+
 Covered: 104 of the PPU's 376 instructions have plans (x86-64: 268), the integer core: add, addi, subf, mulld,
 the logical forms, extsw, rlwinm, rlwimi, the loads and stores of bytes and words, the branches. Not yet: the
 comparisons into CR, the shifts by a register, XER's carries, the halfword stores, the FPU and VMX (no 128-bit
