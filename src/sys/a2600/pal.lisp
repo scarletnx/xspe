@@ -92,7 +92,7 @@
     "hue H's angle in 16.16 radians: NTSC 180 degrees less 360/14 a hue after the first, so hue
      15 lands on hue 1; PAL's twelve hues at 30 degrees, the even ones on V's positive half and
      each odd one the mirror of the even hue before it"
-    (declare (type u8 h pal-p))
+    (declare (type u8 h) (type boolean pal-p))
     (if pal-p
         (if (oddp h)
             (pal-rad16 (- (- 165 (* 30 (/ (- h 3) 2)))))
@@ -101,14 +101,14 @@
 
   (defun pal-sat16 (h pal-p)
     "hue H's saturation in 16.16: the burst's amplitude, or 0 for the greys"
-    (declare (type u8 h pal-p))
+    (declare (type u8 h) (type boolean pal-p))
     (if (or (= h 0) (and pal-p (or (= h 1) (= h 14) (= h 15))))
         0
         (floor (* 3432 65536) 10000)))
 
   (defun pal-clip16 (n)
     "a 16.16 level clipped to 0 to 1"
-    (declare (type u64 n))
+    (declare (type s64 n))
     (max 0 (min +pal-one+ n)))
 
   (defun pal-byte16 (n)
@@ -148,7 +148,7 @@
   (defun pal-byte-value (h l pal-p)
     "the pixel of the hue H and the luminance L, as #xRRGGBBAA: the colour decoded to the
      display's three levels, clipped, and each put through the display's gamma"
-    (declare (type u8 h l pal-p))
+    (declare (type u8 h l) (type boolean pal-p))
     (let* ((y (floor (* +pal-one+ l) 7))
            (sat (pal-sat16 h pal-p))
            (sc (pal-sincos16 (pal-angle16 h pal-p)))
@@ -157,7 +157,7 @@
            (r (pal-clip16 (+ y (floor (* 1140 v) 1000))))
            (g (pal-clip16 (- y (floor (* 3947 u) 10000) (floor (* 5808 v) 10000))))
            (b (pal-clip16 (+ y (floor (* 2033 u) 1000)))))
-      (declare (type u64 y sat u v r g b))
+      (declare (type u64 y sat r g b) (type s64 u v))
       (logior (ash (pal-byte16 (pal-gamma16 r)) 24)
               (ash (pal-byte16 (pal-gamma16 g)) 16)
               (ash (pal-byte16 (pal-gamma16 b)) 8) #xFF)))
