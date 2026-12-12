@@ -79,6 +79,7 @@
   * [Loongson LoongArch (src/isa/loongarch, tools/isagen/loongarch.lisp)](#loongson-loongarch-srcisaloongarch-toolsisagenloongarchlisp)
   * [Tilera TILE-Gx / TILEPro (src/isa/tile, tools/isagen/tile.lisp)](#tilera-tile-gx--tilepro-srcisatile-toolsisagentilelisp)
   * [TI MSP430 / MSP430X (src/isa/msp430, tools/isagen/msp430.lisp)](#ti-msp430--msp430x-srcisamsp430-toolsisagenmsp430lisp)
+  * [Synopsys ARC (src/isa/arc, tools/isagen/arc.lisp)](#synopsys-arc-srcisaarc-toolsisagenarclisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5207,6 +5208,22 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[BINUTILS]** (above) gives `include/opcode/msp430-decode.h` and
   `opcodes/msp430-decode.opc` (GPL-3.0-or-later): `tools/isagen/msp430.lisp`
   generates `src/isa/msp430/gen/opcodes.lisp` from them.
+
+### Synopsys ARC (src/isa/arc, tools/isagen/arc.lisp)
+
+- **[ARCISA]** Synopsys, Inc. *ARCv2 ISA Programmer's Reference Manual*
+  (5115-013, 2015) and *ARCompact Instruction Set Architecture Programmer's
+  Reference*. Mixed 16-bit and 32-bit middle-endian instruction stream with
+  32-bit `LIMM` extensions, 64 register indices (`r0..r31`, `ACCL`/`ACCH`
+  `r58`/`r59`, `LP_COUNT` `r60`, `LIMM` `r62`, `PCL` `r63`), `STATUS32`
+  flags (`Z`/`N`/`C`/`V`, `DE`, `L`, `DZ`, `IE`, `H`), conditional execution,
+  delay slots, zero-overhead `LP` hardware loops, `AUX` registers (`LR`/`SR`),
+  address writeback/scaling modes (`.a`/`.ab`/`.as`), `LLOCK`/`SCOND`/`EX`
+  atomics, and saturating/MAC/divide arithmetic (`src/isa/arc`).
+- **[BINUTILS]** (above) gives `opcodes/arc-tbl.h`, `opcodes/arc-opc.c`,
+  `opcodes/arc-fxi.h` and `opcodes/arc-dis.c` (GPL-3.0-or-later):
+  `tools/isagen/arc.lisp` generates `src/isa/arc/gen/opcodes.lisp` (1,678
+  canonical scalar encodings across `arc700`, `arcem` and `archs`) from them.
 
 ### Host: window systems (docs/window.md)
 

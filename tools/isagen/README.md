@@ -47,6 +47,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 One a line, in alphabetical order (a new ISA adds its own line):
 
 - `alpha.lisp`
+- `arc.lisp`
 - `avr.lisp`
 - `bfin.lisp`
 - `c6x.lisp`

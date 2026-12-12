@@ -1,0 +1,38 @@
+;;;; enc.lisp - ARC encoding coverage and decoder verification (archs model).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.arc)
+
+(let ((ok t))
+  (flet ((check (label got want)
+           (unless (eql got want)
+             (setq ok nil)
+             (format t "FAIL ~A: got ~S want ~S~%" label got want))))
+    (let* ((l32 (isa-insn-list 'arc32))
+           (l16 (isa-insn-list 'arc16))
+           (total (+ (length l32) (length l16))))
+      (check "archs-total" total 1472)
+      (check "meta-total" (length (arc-encodings)) 1472)
+      ;; Verify every active encoding decodes cleanly to a valid instruction
+      ;; (note: more-specific encodings with LIMM/ZA match first when fields happen to be 62)
+      (let ((ok32 0) (ok16 0))
+        (dolist (i l32)
+          (let* ((w (insn-match i))
+                 (idx (arc32-decode w)))
+            (if (>= idx 0) (incf ok32) (check (format nil "dec32/~A" (insn-name i)) idx '>=0))))
+        (dolist (i l16)
+          (let* ((w (insn-match i))
+                 (idx (arc16-decode w)))
+            (if (>= idx 0) (incf ok16) (check (format nil "dec16/~A" (insn-name i)) idx '>=0))))
+        (check "dec32-all" ok32 (length l32))
+        (check "dec16-all" ok16 (length l16)))
+      ;; Hand-checked middle-endian arc-asm round-trip
+      (let* ((hws (arc-asm 'add-rrr '(0 1 2) :ff 1))
+             (w (logior (ash (first hws) 16) (second hws)))
+             (idx (arc32-decode w)))
+        (check "asm/add-rrr" idx (insn-index (find-insn 'arc32 'add-rrr))))
+      (let* ((hws (arc-asm 'add_s-rrr '(0 1 2)))
+             (idx (arc16-decode (first hws))))
+        (check "asm/add_s-rrr" idx (insn-index (find-insn 'arc16 'add_s-rrr))))))
+  (format t "~A (1472/1472 ARCv2 HS encodings verified)~%" (if ok "PASS" "FAIL"))
+  (unless ok (error "arc_enc failed")))

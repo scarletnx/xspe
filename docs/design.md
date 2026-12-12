@@ -420,6 +420,10 @@ src/isa/loongarch Loongson LoongArch32 and LoongArch64 (la64, la32): all 1,723 e
 src/isa/msp430    Texas Instruments 16-bit MSP430 / 20-bit MSP430X (msp430x, msp430): encodings
                   generated from GNU binutils (tools/isagen/msp430.lisp), constant generators,
                   BCD DADD, extension words, MOVA/CALLA/PUSHM/POPM/RR*M ([MSP430UG], [BINUTILS])
+src/isa/arc       Synopsys ARC 32-bit ARCompact / ARCv2 (archs, arcem, arc700): 1,678 mixed
+                  16/32-bit encodings generated from GNU binutils (tools/isagen/arc.lisp),
+                  middle-endian fetch, LIMM, delay slots, LP hardware loops, AUX registers,
+                  LLOCK/SCOND atomics and saturating/MAC ALU semantics ([ARCISA], [BINUTILS])
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,
