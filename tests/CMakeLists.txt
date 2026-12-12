@@ -607,6 +607,7 @@ foreach(area
         sys/st
         sys/c64
         sys/amiga
+        sys/mac
         sys/gb
         sys/gbc
         sys/nes
