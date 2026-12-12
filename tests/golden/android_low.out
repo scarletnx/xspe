@@ -1,0 +1,6 @@
+android: stop 2 exit 0 frames 1 svc 5 bionic 3
+size 64x48 hash 2194A18B41AE9473
+tls 01000000 canary D4E5F600 pid 1000
+brk 10000000 mmap 40000000 malloc 20000000 sentinel 600DA640
+stdout 4 log 1 pixels FF0000 00FF00 0000FF FFFFFF
+[exit 0]
