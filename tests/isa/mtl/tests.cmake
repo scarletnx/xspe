@@ -78,6 +78,7 @@ endif()
 xspe_mtl_pinned(XSPE_MTL_PINNED spec)
 
 xspe_eval_test(mtl_sem ${XSPE_CORE} ${XSPE_MTL_PINNED} ${mtl_dir}/sem.lisp)
+xspe_eval_test(mtl_sem_all ${XSPE_CORE} ${XSPE_MTL_PINNED} ${mtl_dir}/sem_all.lisp)
 xspe_eval_test(mtl_cost ${XSPE_CORE} ${XSPE_RSX} ${XSPE_MTL_PINNED} ${mtl_dir}/cost.lisp)
 xspe_eval_test(mtl_emit_sem ${XSPE_CORE} ${XSPE_MTL_PINNED} ${mtl_dir}/state.lisp ${mtl_dir}/emitsem.lisp)
 

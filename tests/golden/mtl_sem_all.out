@@ -1,0 +1,7 @@
+coverage 457/457 missing 0
+dev buf B000000000 fence FE00000000 event E700000000 cpipe C900000000 inline0 DD freq 1000000000 ts 1/1
+sparse tile 2,3 4x2 back 32,48 64x32 fam 1 msaa4 1
+mtl4 alloc 4096->0 fence 1 ev 42 disp 16x8 fill 7A mip 1 mesh 1 tile 1 ts3 2 comm 1 pres 1
+residency has 1->0 active 1->0
+mtl3 pass 0 vb0 B000000000+16 stride 32 desc1 7E02/5A02 patch-pts 4 draws 1 done 1
+[exit 0]

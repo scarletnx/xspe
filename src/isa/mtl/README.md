@@ -24,6 +24,11 @@ baseline (`Apple7` and later, `[MTLFST]` Footnote 1).
   and draw/dispatch commands.
 - `pipe.lisp`: split state baking for `MTLRenderPipelineState` and
   `MTLDepthStencilState` so depth/stencil changes avoid pipeline switches.
+- `sem-mtl4.lisp`, `sem-render.lisp`, `sem-compute-blit.lisp`, `sem-device.lisp`:
+  complete declarative `defmtl` semantics across all 457 Metal 3 and Metal 4
+  commands (command allocators, command buffers, encoders, compute/blit/mesh/tile
+  work, stage bindings, residency sets, synchronisation, sparse tiles, and
+  `MTLDevice` creation and capability queries).
 - `cost.lisp`: `:role :gpu` cost classes, `mtl-state-change-plan`,
   `mtl-op-plan`, and `mtl-op-case`.
 - `format.lisp`: maps `src/core/texfmt.lisp` formats to `MTLPixelFormat`

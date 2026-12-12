@@ -151,3 +151,7 @@
 (mtl-desc-struct "MtlLibraryDataDesc"
   ("data" "void" :ptr 1)
   ("size" "uint64_t"))
+
+(mtl-desc-struct "NSRange"
+  ("location" "NSUInteger")
+  ("length" "NSUInteger"))

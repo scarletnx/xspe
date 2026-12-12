@@ -32,6 +32,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/defmtl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pipe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sem-mtl4.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sem-render.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sem-compute-blit.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sem-device.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/wait.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost/apple-m5.lisp
