@@ -326,6 +326,11 @@ xspe_eval_test(isel_r3kc60 ${XSPE_CORE} ${isel_r3k} ${isel_c60_6600} ${XSPE_ISEL
     ${CMAKE_CURRENT_LIST_DIR}/r3khost.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kc60.lisp)
 xspe_eval_test(isel_r3krv64 ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${CMAKE_CURRENT_LIST_DIR}/r3khost.lisp ${CMAKE_CURRENT_LIST_DIR}/r3krv64.lisp)
+# generic wide-value split (src/isel/split.lisp): limb geometry, SAT proofs for 64->2x32, 128->4x32 and 32->2x16,
+# and host-neutral cross-ISA covering (VR4300 -> CDC 6600 and VR4300 -> R3000A) with no pair file
+xspe_mips_files(isel_vr_r3k "vr4300;r3000a" OFF)
+xspe_eval_test(isel_split ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_vr_r3k} ${isel_c60_6600}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS} ${XSPE_ISEL_C60} ${CMAKE_CURRENT_LIST_DIR}/split.lisp)
 # R5900 -> x86-64, a PS2 build's: the VR4300's terms (a GPR's low 64 bits); every plan proved, each load's
 # address error against the block's alignment test
 xspe_mips_files(isel_eebus r5900 ON)

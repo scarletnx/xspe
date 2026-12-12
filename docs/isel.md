@@ -313,6 +313,15 @@ one front-end per pair:
   pair is that plus its report; MIPS's adds its front (a 32-bit guest's
   registers as images, the load in flight); the SPU's and the RSX's give
   their lane maps;
+* `split.lisp`: host-neutral split of a guest value wider than a host
+  register into N host-width limbs (`wide-limb-spec`, `wide-split`,
+  `wide-normal`, `wide-sext-p`, `wide-reassemble`, `wide-reg-view`,
+  `wide-gpr-writes`, `wide-split-writes`, `wide-pair-tilings`,
+  `prove-wide-pair`): derives carries, borrows, shifts across limb
+  boundaries, comparisons, narrow products, bit fields, byte swaps and
+  multi-limb loads from the core-vocabulary semantics, and proves each
+  split by SAT (`isel_split`). `ppci386.lisp` and `mipsi386.lisp` use it
+  for their 64-bit registers on 32-bit IA-32;
 * `recplans.lisp`: the plans the recompiler takes, got right after the
   pairs and before the machine's own areas ("The search cache", below).
 
