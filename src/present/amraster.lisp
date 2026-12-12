@@ -8,7 +8,8 @@
 ;;;; Bindings (matching sxgrv.lisp and grvrdna.lisp):
 ;;;;   0  local memory (VRAM BO, WIDTH x HEIGHT x 4 bytes, linear row stride *SX-MEM-W*)
 ;;;;   1  parameter block (GTT upload ring BO, offset passed in kernarg param 0; words 0..6 in params 1..7)
-;;;;   2  picture output (GTT BO, slot slice at GT-SLOT-PIC-OFF, linear RGBA8 words, row stride :W)
+;;;;   2  picture output (GTT BO, slot slice at GT-SLOT-PIC-OFF, linear 32-bit pixels in the screen's byte order
+;;;;      (*AMR-OUT-BGRX*: B G R X for a window that takes XR24, else R G B X), row stride :W)
 ;;;;   3  bulk upload data (GTT upload ring BO at block-offset + 1024)
 ;;;;
 ;;;; Buffer layout (allocated on PRESENT-RASTER-MEMORY alongside amframe's BOs 0..4, within +AMDGPU-MAX-BOS+ = 16):
@@ -17,7 +18,7 @@
 ;;;;   kernargs   GTT coherent mapped  N disjoint slices (<= *AMR-KERNARG-BYTES*, 2 MiB)  128-byte kernargs per dispatch
 ;;;;   mem        VRAM                 WIDTH * HEIGHT * 4                rasterizer local memory (binding 0)
 ;;;;   upload     GTT coherent mapped  N disjoint slices (<= *AMR-UPLOAD-BYTES*, 32 MiB)  params, bulk data, uploads
-;;;;   out        GTT coherent mapped  N disjoint slices (<= *AMR-OUT-BYTES*, 24 MiB)     linear RGBA8 picture output
+;;;;   out        GTT coherent mapped  N disjoint slices (<= *AMR-OUT-BYTES*, 24 MiB)     linear picture, the screen's order
 ;;;;   readback   GTT coherent mapped  min(*AMR-READBACK-BYTES*, packed) GTT staging target for PRESENT-RASTER-READ
 ;;;;
 ;;;; Synchronization & N-in-flight pipelining (gputrack.lisp, N = 1..3):
@@ -30,6 +31,13 @@
 ;;;;     strict FIFO frame order.
 ;;;;   - Explicit CPU readbacks (PRESENT-RASTER-READ, PRESENT-RASTER-HASH-RGB, PRESENT-RASTER-FLUSH,
 ;;;;     PRESENT-RASTER-HASHES-SETTLE) append +GCR-GL2-WB-INV+ and sync via GPUTRACK-SYNC-RANGE / GPUTRACK-WAIT-ALL.
+;;;;
+;;;; The picture's way to the screen is not written by hand: the out slice's facts (where it is, who writes it, the
+;;;; layouts the shader and the screen take, the run's classes) are declared below, and core's zero-copy solver
+;;;; (src/core/bufplan.lisp) derives it. Its plan, in every class: the shader writes the screen's own byte order,
+;;;; the screen takes the slice by one copy into the window's picture memory with no swap (:shm), the frame hash
+;;;; is made by that copy's read (:fused) when the run asks for hashes, and the picture array (*AM-PIC*) is not
+;;;; used. BUFPLAN-CASE keeps only that branch of the code below.
 
 (in-package :present)
 
@@ -57,6 +65,50 @@
   "per-submit dispatch cap (0 = unlimited; keeps 2-CU iGPU CS well below Linux drm_sched's 10s lockup watchdog)")
 (defparameter *amr-max-submit-work*       524288
   "per-submit wave32 work-unit budget (0 = unlimited; waves * (1 + bulk_bytes >> 12))")
+
+;;; ---- the picture's flow to the screen, as facts (src/core/bufplan.lisp) ---------------------------
+;;; The out slice is in cached host memory (GTT), written by the GPU, a ring of up to 3 slots. The picture shader
+;;; writes either byte order at the same price (*SX-OUT-BGRX*). The screen takes the slice by import of a dma-buf
+;;; (not written yet: refused) or by a copy into the window's SHM picture memory, which takes XR24 (B G R X) as it
+;;; is and XB24 through a swap. With frame hashes (the run asks for them) the CPU hashes the picture, in place or
+;;; folded into the copy's read. Today's passes, before this file used the plan: the slice into the picture array
+;;; a word at a time, that into the window a pixel at a time with a swap, and a second read for the hash. No rate is
+;;; measured: the plan is chosen by dominance (tests/core/bufplan.lisp prints it, class by class).
+
+(define-buffer-host :amdgpu
+  :memories ((:host-cached :where :host :cpu :cached :gpu :remote)
+             (:host-wc :where :host :cpu :wc :gpu :remote)
+             (:device :where :device :cpu :none :gpu :local)
+             (:system :where :host :cpu :cached :gpu :none))
+  :rates (((:cpu :read :cached) nil) ((:cpu :write :cached) nil) ((:cpu :swap) nil) ((:cpu :hash) nil)
+          ((:call :ffi) nil) ((:window :import) nil))
+  :classes (:window-dmabuf :frame-hashes)
+  :in-flight 3)
+(define-buffer :amdgpu out :memory :host-cached :writer :gpu :ring 3
+  :layouts (((:xr24 :linear)) ((:xb24 :linear))))
+(define-buffer :amdgpu am-pic :memory :system :writer :cpu :ring 1 :layouts (((:xb24 :linear))))
+(define-buffer-flow :amdgpu gs-picture :from out :bytes 1146880
+  :consumers ((:screen
+               :options ((:dmabuf :via :import :layouts ((:xr24 :linear) (:xb24 :linear))
+                                  :terms (((:window :import) :n 1)) :hold 1 :when :window-dmabuf :available nil)
+                         (:shm :via :copy :layouts ((:xr24 :linear))
+                               :convert (((:xb24 :linear) ((:cpu :swap) :bytes 1)))
+                               :terms (((:cpu :read :cached) :bytes 1) ((:cpu :write :cached) :bytes 1)
+                                       ((:call :ffi) :n 1))
+                               :reads-source t)))
+              (:hash :when :frame-hashes
+               :options ((:in-place :via :in-place :layouts ((:xr24 :linear) (:xb24 :linear))
+                                    :terms (((:cpu :read :cached) :bytes 1) ((:cpu :hash) :bytes 1) ((:call :ffi) :n 1))
+                                    :reads-source t))))
+  :today ((:out-to-am-pic ((:cpu :read :cached) :bytes 1) ((:call :ffi) :words 1) ((:cpu :write :cached) :bytes 1))
+          (:am-pic-to-screen ((:cpu :read :cached) :bytes 1) ((:call :ffi) :words 1) ((:cpu :write :cached) :bytes 1)
+                             ((:cpu :swap) :bytes 1))
+          (:hash :when :frame-hashes ((:cpu :read :cached) :bytes 1) ((:call :ffi) :words 1) ((:cpu :hash) :bytes 1)))
+  :intermediates (am-pic))
+
+(defmacro amr-not-written (what)
+  "a way the plan may choose whose mechanism is not written: the build that expands it stops, with WHAT named"
+  (error "amraster: ~A is not written (declare it :available nil until it is)" what))
 
 ;;; ---- build-time built-in 2D wave32 rectangle copy kernels (upload & readback) --------------------
 ;;; Kernarg ABI (48 bytes):
@@ -143,9 +195,9 @@
                *amr-ib-slot-bytes* *amr-ka-slot-bytes* *amr-up-slot-bytes* *amr-pic-slot-bytes*
                *amr-up-total* *amr-out-total* *amr-slot* *amr-last-out-off* *amr-track-hi*
                *amr-sh-next* *amr-ka-pos* *amr-up-pos* *amr-pending* *amr-npipes*
-               *amr-out-w* *amr-out-h* *amr-last-block-at* *amr-last-block-bytes*)
+               *amr-out-w* *amr-out-h* *amr-last-block-at* *amr-last-block-bytes* *amr-out-bgrx*)
          (type u64 *amr-dispatches* *amr-submits* *amr-early* *amr-uploads* *amr-reads* *amr-outputs*
-               *amr-gpu-write-fence* *amr-slot-work*)
+               *amr-gpu-write-fence* *amr-slot-work* *amr-fused*)
          (type (simple-array u64 (64)) *amr-pipe-va*)
          (type (simple-array u32 (64)) *amr-pipe-ndw* *amr-pipe-vgprs* *amr-pipe-sgprs*)
          (type rdna-ib *amr-ib*)
@@ -192,12 +244,14 @@
 (defparameter *amr-out-h* 0)
 (defparameter *amr-last-block-at* #xFFFFFFFF)
 (defparameter *amr-last-block-bytes* 0)
+(defparameter *amr-out-bgrx* 0 "the out slice's byte order, the screen's at open: 1 B G R X (XR24), 0 R G B X (XB24)")
 (defparameter *amr-dispatches* 0)
 (defparameter *amr-submits* 0)
 (defparameter *amr-early* 0)
 (defparameter *amr-uploads* 0)
 (defparameter *amr-reads* 0)
 (defparameter *amr-outputs* 0)
+(defparameter *amr-fused* 0 "frame hashes made by the show's copy, with no read of their own")
 (defparameter *amr-gpu-write-fence* 0)
 (defparameter *amr-slot-work* 0)
 (defvar *amr-pipe-va*    (make-array 64 :element-type 'u64 :initial-element 0))
@@ -210,22 +264,20 @@
 ;;; ---- gputrack backend hooks (amdgpu WAIT_CS & deferred FNV-1a RGB hashing) -----------------------
 
 (defun amr-hash-rgb-at (pic-off w h)
-  "compute 64-bit FNV-1a RGB hash of W x H RGBA8 pixels in *AMR-BO-OUT* at PIC-OFF (matching ps2-picture)"
+  "64-bit FNV-1a RGB hash of W x H pixels in *AMR-BO-OUT* at PIC-OFF (matching ps2-picture: each pixel's R G B as the
+   word R << 16 | G << 8 | B, whatever byte order the shader wrote, *AMR-OUT-BGRX*), read in place in one call"
   (declare (type u32 pic-off w h))
   (when (or (= *amr-open* 0) (< *amr-bo-out* 0) (= w 0) (= h 0)
             (> (+ pic-off (* w h 4)) *amr-out-total*))
     (return-from amr-hash-rgb-at 0))
-  (let ((m (aref (amdgpu-bo-map *am*) *amr-bo-out*))
-        (hash #xCBF29CE484222325))
-    (declare (type u32 m) (type u64 hash))
-    (dotimes (i (* w h))
-      (let* ((px (host-amdgpu-map-read32 m (+ pic-off (* i 4))))
-             (rgb (logior (ash (ldb (byte 8 0) px) 16)
-                          (ash (ldb (byte 8 8) px) 8)
-                          (ldb (byte 8 16) px))))
-        (declare (type u32 px rgb))
-        (setq hash (wrap 64 (* (logxor hash rgb) #x100000001B3)))))
-    hash))
+  (host-amdgpu-map-to-host (aref (amdgpu-bo-map *am*) *amr-bo-out*) pic-off 0 (* w h) *amr-out-bgrx* *amr-out-bgrx* 1))
+
+(defun amr-rgba (px)
+  "pixel PX of the out slice as the presenters' pixel: R in the low byte (the slice's B G R X swapped back)"
+  (declare (type u32 px))
+  (if (= *amr-out-bgrx* 0)
+      px
+      (logior (logand px #xFF00FF00) (ash (logand px #xFF) 16) (logand (ash px -16) #xFF))))
 
 (defun gputrack:gputrack-wait-fence (fence)
   "gputrack backend hook: block via amdgpu WAIT_CS for the submission owning FENCE -> 1 ok, 0 fail/timeout"
@@ -253,41 +305,93 @@
         ok))))
 
 (defun gputrack:gputrack-slot-hash-rgb (slot pic-off width height)
-  "gputrack backend hook: compute deferred FNV-1a RGB picture hash for retired SLOT at PIC-OFF"
-  (declare (type u32 slot pic-off width height) (ignore slot))
-  (amr-hash-rgb-at pic-off width height))
+  "gputrack backend hook: the deferred FNV-1a RGB hash of retired SLOT's picture at PIC-OFF. Where the plan fuses
+   the hash into the screen's copy and the slot shows this picture, the copy makes it (the older slots' pictures
+   shown first, in FIFO order); else it is read in place"
+  (declare (type u32 slot pic-off width height))
+  (bufplan-case (:amdgpu gs-picture :hash)
+    (:fused
+     (if (and (= (aref *amr-slot-show-pending* slot) 1)
+              (= (aref *amr-slot-show-w* slot) width) (= (aref *amr-slot-show-h* slot) height))
+         (progn
+           (amr-drain-shows (- (aref *amr-slot-show-fence* slot) 1))
+           (amr-show-slot-picture slot 1))
+         (amr-hash-rgb-at pic-off width height)))
+    (:in-place (amr-hash-rgb-at pic-off width height))
+    (:inactive (amr-hash-rgb-at pic-off width height))
+    (:today (amr-hash-rgb-at pic-off width height))))
 
-;;; ---- retired show presentation & slot acquisition ------------------------------------------------
+;;; ---- the picture to the screen, retired shows & slot acquisition ----------------------------------
 
-(defun amr-show-slot-picture (s)
-  "present retired slot S's finished picture (or black) to the screen and clear its pending flag"
-  (declare (type u32 s))
+(defun amr-show-picture (pic-off w h want)
+  "the W x H picture of the out slice at PIC-OFF to the screen (black when it cannot be shown), the way the plan of
+   gs-picture's :screen chose -> with WANT 1 its FNV-1a RGB hash, made by the copy's own read where the plan fuses
+   the :hash (else read in place), and 0 with WANT 0"
+  (declare (type u32 pic-off w h want))
+  (let ((hash 0) (shown 0))
+    (declare (type u64 hash) (type u32 shown))
+    (when (and (= *amr-open* 1) (>= *amr-bo-out* 0) (> w 0) (> h 0) (<= (+ pic-off (* w h 4)) *amr-out-total*)
+               (= (present-picture w h) 1))
+      (let ((m (aref (amdgpu-bo-map *am*) *amr-bo-out*))
+            (n (* w h))
+            (fuse (bufplan-case (:amdgpu gs-picture :hash)
+                    (:fused want)       ; the copy's read makes the hash
+                    (:in-place 0)       ; a read of its own (below)
+                    (:inactive 0)       ; the run asks for no hashes
+                    (:today 0))))
+        (declare (type u32 m n fuse))
+        (bufplan-case (:amdgpu gs-picture :screen)
+          (:dmabuf (amr-not-written "the window's import of the out slice as a dma-buf"))
+          (:shm
+           ;; one pass, one call: the slice (in the screen's order already, *AMR-OUT-BGRX*) into the window's
+           ;; picture memory; a screen split between windows takes it a pixel at a time through its own stores
+           (host-scr-begin w h)
+           (let ((dst (host-scr-pix n)))
+             (declare (type u64 dst))
+             (when (= dst 0)
+               (dotimes (i n)
+                 (host-scr-put i (amr-rgba (host-amdgpu-map-read32 m (+ pic-off (* i 4)))))))
+             (when (or (/= dst 0) (/= fuse 0))
+               (setq hash (host-amdgpu-map-to-host m pic-off dst n *amr-out-bgrx* (host-scr-bgrx) fuse))))
+           (am-screen-show w h))
+          (:today
+           ;; the slice into the picture array a word at a time, that into the screen a pixel at a time
+           (dotimes (i n)
+             (present-picture-put i (amr-rgba (host-amdgpu-map-read32 m (+ pic-off (* i 4))))))
+           (present-show)))
+        (setq *amr-outputs* (+ *amr-outputs* 1) shown 1)
+        (when (/= fuse 0)
+          (setq *amr-fused* (+ *amr-fused* 1)))
+        (when (and (/= want 0) (= fuse 0))
+          (setq hash (amr-hash-rgb-at pic-off w h)))))
+    (when (= shown 0)
+      (present-show-black)
+      (when (/= want 0)
+        (setq hash (amr-hash-rgb-at pic-off w h))))
+    hash))
+
+(defun amr-show-slot-picture (s want)
+  "present retired slot S's finished picture (or black) to the screen and clear its pending flag -> with WANT 1
+   the picture's FNV-1a RGB hash (AMR-SHOW-PICTURE), else 0"
+  (declare (type u32 s want))
   (let ((kind (aref *amr-slot-show-pending* s))
         (w (aref *amr-slot-show-w* s))
-        (h (aref *amr-slot-show-h* s)))
-    (declare (type u8 kind) (type u32 w h))
+        (h (aref *amr-slot-show-h* s))
+        (hash 0))
+    (declare (type u8 kind) (type u32 w h) (type u64 hash))
     (setf (aref *amr-slot-show-pending* s) 0
           (aref *amr-slot-show-fence* s) 0)
     (cond
       ((= kind 1)
-       (if (and (= *amr-open* 1) (>= *amr-bo-out* 0) (> w 0) (> h 0)
-                (= (present-picture w h) 1))
-           (let ((m (aref (amdgpu-bo-map *am*) *amr-bo-out*))
-                 (pic-off (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s))
-                 (n (* w h)))
-             (declare (type u32 m pic-off n))
-             (dotimes (i n)
-               (present-picture-put i (host-amdgpu-map-read32 m (+ pic-off (* i 4)))))
-             (present-show)
-             (setq *amr-outputs* (+ *amr-outputs* 1)))
-           (present-show-black)))
+       (setq hash (amr-show-picture (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s) w h want)))
       ((= kind 2)
-       (present-show-black))))
-  nil)
+       (present-show-black)))
+    hash))
 
-(defun amr-drain-retired-shows ()
-  "present all completed slot pictures (show-fence <= completed-fence) in strict FIFO fence order"
-  (let ((done (gputrack:gt-completed-fence gputrack:*gputrack*)))
+(defun amr-drain-shows (limit)
+  "present the pending slot pictures whose show-fence is LIMIT or older and completed, in strict FIFO fence order"
+  (declare (type u64 limit))
+  (let ((done (min limit (gputrack:gt-completed-fence gputrack:*gputrack*))))
     (declare (type u64 done))
     (dotimes (iter gputrack:+gputrack-max-slots+)
       (declare (ignore iter))
@@ -300,8 +404,12 @@
             (setq best s best-f (aref *amr-slot-show-fence* s))))
         (if (= best #xFFFFFFFF)
             (return)
-            (amr-show-slot-picture best)))))
+            (amr-show-slot-picture best 0)))))
   nil)
+
+(defun amr-drain-retired-shows ()
+  "present all completed slot pictures (show-fence <= completed-fence) in strict FIFO fence order"
+  (amr-drain-shows (gputrack:gt-completed-fence gputrack:*gputrack*)))
 
 (defun amr-ensure-slot ()
   "acquire the active gputrack ring slot (waiting ONLY on the oldest slot when full) and reset its cursors -> 1 or 0"
@@ -459,8 +567,16 @@
             *amr-gpu-wrote-vram* 0 *amr-gpu-write-fence* 0
             *amr-slot-work* 0 *amr-last-block-at* #xFFFFFFFF *amr-last-block-bytes* 0
             *amr-dispatches* 0 *amr-submits* 0 *amr-early* 0
-            *amr-uploads* 0 *amr-reads* 0 *amr-outputs* 0
+            *amr-uploads* 0 *amr-reads* 0 *amr-outputs* 0 *amr-fused* 0
             *amr-open* 1)
+      ;; the shaders built from here write the byte order the screen takes (XR24 for a B G R X window, XB24
+      ;; else): the screen takes the out slice with no swap (the plan of gs-picture, above)
+      (setq *amr-out-bgrx* (if (= (host-scr-bgrx) 0) 0 1)
+            *sx-out-bgrx* *amr-out-bgrx*)
+      ;; the run's classes: the window's import of the slice as a dma-buf is not written; no frame hash is asked yet
+      ;; (PRESENT-RASTER-HASH-LATER says so at the first)
+      (bufplan-set-class :amdgpu :window-dmabuf 0)
+      (bufplan-set-class :amdgpu :frame-hashes 0)
       (when (= (amr-ensure-slot) 0)
         (amr-bo-free-all)
         (return-from present-raster-memory -2))
@@ -1007,6 +1123,8 @@
     (when (/= (aref *amr-slot-hash-set* s) 0)
       (return-from present-raster-hash-later -1))
     (setf (aref *amr-slot-hash-set* s) 1)
+    ;; the run asks for frame hashes: the class where the plan fuses them into the screen's copy
+    (bufplan-set-class :amdgpu :frame-hashes 1)
     (gputrack:gputrack-slot-defer-hash gputrack:*gputrack* s w h)
     0))
 
@@ -1049,16 +1167,8 @@
                     (aref *amr-slot-show-w* s) *amr-out-w*
                     (aref *amr-slot-show-h* s) *amr-out-h*))))
       ;; Nothing pending in the active slot (e.g. synchronous present-raster-hash-rgb already settled it)
-      (if (and (/= image 0) (> *amr-out-w* 0) (> *amr-out-h* 0)
-               (= (present-picture *amr-out-w* *amr-out-h*) 1))
-          (let ((m (aref (amdgpu-bo-map *am*) *amr-bo-out*))
-                (pic-off *amr-last-out-off*)
-                (n (* *amr-out-w* *amr-out-h*)))
-            (declare (type u32 m pic-off n))
-            (dotimes (i n)
-              (present-picture-put i (host-amdgpu-map-read32 m (+ pic-off (* i 4)))))
-            (present-show)
-            (setq *amr-outputs* (+ *amr-outputs* 1)))
+      (if (and (/= image 0) (> *amr-out-w* 0) (> *amr-out-h* 0))
+          (progn (amr-show-picture *amr-last-out-off* *amr-out-w* *amr-out-h* 0) nil)
           (present-show-black)))
   nil)
 

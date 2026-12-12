@@ -78,8 +78,10 @@ set(XSPE_PRESENT_I9
 # on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills and compute rasterizer on the compute ring through
 # Linux's amdgpu driver (amframe.lisp, amraster.lisp, am3d.lisp), shared 4 KiB page/range tracker and
 # N-in-flight ring (gputrack.lisp), software vertex/setup front-end (bc.lisp, swshade.lisp, swraster.lisp),
-# pictures to the platform's screen (vdhosts.lisp's)
+# pictures to the platform's screen (vdhosts.lisp's); the picture's flow to the screen derived by core's zero-copy
+# solver (../core/bufplan.lisp, the facts in amraster.lisp)
 set(XSPE_PRESENT_AM
+    ${CMAKE_CURRENT_LIST_DIR}/../core/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp

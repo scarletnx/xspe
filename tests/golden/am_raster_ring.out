@@ -96,5 +96,27 @@ ok theta 0-trip + partial wave apart (0)
 ok theta divergent nested + partial wave apart (0)
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 0 (in place 0)
 present: amdgpu raster: pipelines 1, dispatches 2, submissions 2 (early 0), uploads 0, reads 2, outputs 0, ring 2 slots, waits 2, hash-skips 0
+--- Test 6: B G R X window, hash fused into the show ---
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+ok bgrx open (0)
+ok bgrx out slice order of the reference screen (0)
+ok bgrx class at open (no hashes asked) (0)
+ok bgrx hash-later (0)
+ok bgrx hash-later (0)
+ok bgrx hash-later (0)
+ok bgrx hash-later (0)
+ok bgrx hash-later (0)
+ok bgrx hash-later (0)
+ok bgrx all 6 deferred taken (6)
+ok bgrx all 6 hashes exact (0)
+ok bgrx class frame-hashes (2)
+ok bgrx hashes fused into the show (6)
+ok bgrx slice pixel B G R X (1)
+ok bgrx pixel as the presenters' (R low) (1)
+ok bgrx sync hash exact (1)
+ok bgrx outputs shown (7)
+ok bgrx picture array not written (512)
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 7 (in place 0)
+present: amdgpu raster: pipelines 1, dispatches 7, submissions 7 (early 0), uploads 0, reads 0, outputs 7, ring 2 slots, waits 6, hash-skips 0
 ok total failures (0)
 [exit 0]

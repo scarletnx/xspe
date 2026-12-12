@@ -23,6 +23,14 @@
 (storeless-hosts host-scr-put)
 ;; the picture of WIDTH x HEIGHT (rows packed) shown -> 0, or -1
 (defhost host-scr-show ((width u32) (height u32)) s32 0)
+;; the address of the memory of the picture begun (HOST-SCR-BEGIN) when it takes N pixels in one span, rows packed
+;; (the window's own, or the screen's): a presenter whose pixels are in memory of its own copies them there in one
+;; pass (HOST-AMDGPU-MAP-TO-HOST) -> the address, or 0 when it does not (split between windows, smaller, or none).
+;; The reference has no memory
+(defhost host-scr-pix ((n u32)) u64 0)
+;; the byte order that memory takes: 1 B G R X (a window whose pixels are so, CTIL_WIN_PIC), 0 R G B X; before a
+;; picture is begun, the order the window takes (offscreen R G B X). The reference's is R G B X
+(defhost host-scr-bgrx () u32 0)
 ;; display buffer BUF (0..7) of the machine's display memory (HOST-FMEM-DISPLAY), WIDTH x HEIGHT at EA, rows of
 ;; PITCH bytes, its pixels the DRM format FOURCC, shown in place: the window samples guest memory's own pages (a
 ;; dma-buf of them), no copy -> 1, or 0 when it is not (the build has no such way, the window refused it, or holds
