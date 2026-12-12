@@ -61,7 +61,34 @@
   ;; the fault codes
   (fault0 #o00 0) (fault77 #o77 0))
 
-;; (defc48 NAME options... body): NAME's semantics for every model whose table has it
+;;; CDC 3300 (3000 lower series, 24-bit words, one 24-bit instruction per word):
+;;; distinct lower-3000 opcode table (not a 1604 cut-down; [C3200RM]/[C3300RM],
+;;; exact sub-codes not transcribed from the scan are marked unverified in docs/refs.md).
+(c48ops (:cdc3300)
+  ;; control, jumps and stops
+  (hlt   #o00 0)  (ujp #o01 18) (rtj #o02 25) (azj #o03 18) (qzj #o04 18)
+  (ise   #o05 22) (ijp #o06 20) (slj #o07 18)
+  ;; shifting (24-bit A/Q, 48-bit AQ)
+  (ars   #o10 15) (qrs #o11 15) (lrs #o12 18) (als #o13 15)
+  ;; immediate / enter / increase
+  (ena   #o14 14) (enq #o15 14) (qls #o16 15) (lls #o17 18)
+  ;; data transmission (24-bit)
+  (lda   #o20 25) (ldq #o21 25) (lac #o22 25) (lqc #o23 25)
+  (ina   #o24 14) (inq #o25 14) (ldi #o26 25) (sti #o27 25)
+  ;; fixed-point 24-bit one's-complement arithmetic & replace
+  (add   #o30 25) (sub #o31 25) (adm #o32 40) (sbm #o33 40)
+  (ao    #o34 38) (so  #o35 38) (mui #o36 90) (dvi #o37 180)
+  ;; store, scale and logical (24-bit)
+  (sta   #o40 25) (stq #o41 25) (sa  #o42 35) (sca #o43 20)
+  (ldl   #o44 26) (stl #o45 26) (sst #o46 25) (scl #o47 25)
+  (scm   #o50 25) (ssu #o51 28) (adl #o52 26)
+  ;; index immediate, storage test, search & 6-bit character
+  (eni   #o53 14) (ini #o54 14) (ssk #o55 30) (ssh #o56 38) (eqs #o57 30)
+  (lch   #o60 28) (sch #o61 36)
+  ;; I/O transfers, external/executive functions & stops
+  (inp   #o62 30) (out #o63 30) (exf #o74 25) (sls #o76 18) (hlt77 #o77 0))
+
+;; (defc48 NAME options... body): NAME's semantics for every 48-bit model whose table has it
 (defmacro defc48 (name &rest options-and-body)
   (let ((opts nil) (body options-and-body))
     (loop while (and (consp (car body)) (keywordp (caar body)))
@@ -71,7 +98,25 @@
       (error "DEFC48 ~S: no such code in ops.lisp" name))
     `(progn
        ,@(loop for m in (cdc48-models)
-               for e = (cdc48-entry name m)
+               for e = (and (not (member :word24 (cdc48-model-prop m :features nil)))
+                            (cdc48-entry name m))
+               when e
+                 collect `(definsn ,(cdc48-model-isa m) ,name ,(second e) ,@opts
+                            (block c48-sem ,@body 0)))
+       ',name)))
+
+;; (defc48-24 NAME options... body): NAME's semantics for every 24-bit (:word24) model whose table has it
+(defmacro defc48-24 (name &rest options-and-body)
+  (let ((opts nil) (body options-and-body))
+    (loop while (and (consp (car body)) (keywordp (caar body)))
+          do (push (pop body) opts))
+    (setq opts (nreverse opts))
+    (unless (find name *cdc48-ops* :key #'first)
+      (error "DEFC48-24 ~S: no such code in ops.lisp" name))
+    `(progn
+       ,@(loop for m in (cdc48-models)
+               for e = (and (member :word24 (cdc48-model-prop m :features nil))
+                            (cdc48-entry name m))
                when e
                  collect `(definsn ,(cdc48-model-isa m) ,name ,(second e) ,@opts
                             (block c48-sem ,@body 0)))

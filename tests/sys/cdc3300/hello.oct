@@ -1,0 +1,37 @@
+* CDC 3300 multi-page 24-bit octal core image:
+* Maps logical page 1 -> physical frame 5 (#o024000) and page 2 -> frame 9 (#o044000),
+* enables PIF relocation, adds relocated words (0123 + 0234 = 0357), streams
+* "HELLO, CDC 3300!\n" via 18-bit Channel 2, and halts on SLS 0.
+@000000
+14000405  * 00000: ENA 0, 00405 (PIF[1]: valid + frame 5)
+74000121  * 00001: EXF 0, 00121 (load PIF[1])
+14000411  * 00002: ENA 0, 00411 (PIF[2]: valid + frame 9)
+74000122  * 00003: EXF 0, 00122 (load PIF[2])
+74000140  * 00004: EXF 0, 00140 (enable PIF relocation)
+20004010  * 00005: LDA 0, 04010 (frame 5: 0123)
+30010010  * 00006: ADD 0, 10010 (frame 9: 0234 -> A=0357)
+40004011  * 00007: STA 0, 04011 (frame 5: store 0357)
+74000010  * 00010: EXF 0, 00010 (TTY BCD)
+74200020  * 00011: EXF 2, 00020 (start Channel 2)
+74700021  * 00012: EXF 7, 00021 (Ch 2 inactive? skip next)
+01000012  * 00013: UJP 0, 00012 (poll Ch 2)
+74000011  * 00014: EXF 0, 00011 (TTY ASCII)
+53100001  * 00015: ENI 1, 00001 (B1 = 1)
+63100022  * 00016: OUT 1, 00022 (emit '\n')
+76000017  * 00017: SLS 0, 00017 (halt)
+00024020  * 00020: BCW FWA = 024020 (frame 5 + 020)
+00024024  * 00021: BCW LWA = 024024 (4 words)
+00000012  * 00022: ASCII '\n'
+
+@024010
+00000123  * frame 5 data 1
+00000000  * frame 5 sum slot
+
+@024020
+30254343  * "HELL"
+46736023  * "O, C"
+24236003  * "DC 3"
+03000052  * "300!"
+
+@044010
+00000234  * frame 9 data 2

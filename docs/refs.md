@@ -3387,14 +3387,22 @@ were read as images.
   data channels; CDC 3600-only extended byte/field opcodes outside the 1604
   instruction table remain *(unverified)* until the scan is transcribed.
 - **[C3300RM]** Control Data Corporation. *3300 Computer System Reference
-  Manual*, publication 60157000, revision K, 1970-03. Not read yet: the
-  24-bit 3200/3300 models are to come.
+  Manual*, publication 60157000, revision K, 1970-03. Architectural model
+  (`src/isa/cdc48/model/cdc3300.lisp`, `src/isa/cdc48/sem24.lisp`,
+  `src/sys/cdc3300`): 24-bit one's-complement lower-3000-series central
+  processor (one 24-bit `f/b/m` instruction per word, `A`/`Q`, `B1`–`B3`,
+  6-bit character `LCH`/`SCH`), up to 262,144 words (128 x 2,048-word physical
+  frames, 18-bit addressing), 16-entry Page Index File (`PIF`) relocation and
+  write-protection (3311 Multiprogramming Module), and 18-bit buffered data
+  channels; exact lower-3000 opcode sub-codes and BDP/floating-point units
+  remain *(unverified)* until the full manual scan is transcribed.
 - **[C3200RM]** Control Data Corporation. *3200 Computer System Reference
   Manual*, publication 60043800, revision H, 1966-12. Appendix B
   ("Rounding", table B-2, pages B-11 and B-12) read for the 1604's
-  floating point rounding in src/isa/cdc48/sem.lisp: the 3200's 36-bit
-  coefficient rounds on the bit below it; the 1604's manual does not say,
-  so the rule is *unverified* there.
+  floating point rounding in `src/isa/cdc48/sem.lisp` (the 3200's 36-bit
+  coefficient rounds on the bit below it; the 1604's manual does not say, so
+  the rule is *unverified* there); shared lower-3000 24-bit `f/b/m` word
+  format and one's-complement arithmetic referenced by `cdc3300`.
 - **[C180VS]** Control Data Corporation. *CYBER 170/180 Virtual State
   Hardware Reference*, volume 2, publication 60458890, revision G,
   1988-08. Not read yet: named by the src/sys/cy180 skeleton, whose facts
