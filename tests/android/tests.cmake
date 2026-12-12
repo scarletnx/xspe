@@ -25,7 +25,9 @@ if(XSPE_TEST_ANDROID_NDKS)
         "aaudio_rooted|-DXSPE_ANDROID_API=30 -DXSPE_ANDROID_ROOTED=ON -DXSPE_AUDIO_HOST=aaudio|an app"
         "tinyalsa_app|-DXSPE_ANDROID_API=30 -DXSPE_ANDROID_ROOTED=OFF -DXSPE_AUDIO_HOST=tinyalsa|a rooted device"
         "app_api16|-DXSPE_ANDROID_API=16 -DXSPE_ANDROID_ROOTED=OFF|below Android 5.0"
-        "arm64_api19|-DXSPE_ANDROID_API=19 -DXSPE_ANDROID_ABI=arm64-v8a|arm64-v8a")
+        "arm64_api19|-DXSPE_ANDROID_API=19 -DXSPE_ANDROID_ABI=arm64-v8a|arm64-v8a"
+        "bad_cpu|-DXSPE_ANDROID_API=30 -DXSPE_ANDROID_CPU=not_a_real_cpu|XSPE_ANDROID_CPU=not_a_real_cpu"
+        "bad_cpu_flag|-DXSPE_ANDROID_API=30 -DXSPE_ANDROID_CPU=-mcpu=cortex-a76|no leading")
     foreach(r IN LISTS refusals)
         string(REPLACE "|" ";" r "${r}")
         list(GET r 0 name)

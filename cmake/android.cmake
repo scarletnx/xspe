@@ -13,8 +13,9 @@
 #                        shared library with ANativeActivity_onCreate in an APK (API 21 and later)
 #   XSPE_ANDROID_NDK     the NDK's folder; its band's revision is r10e, r14b, r23c or r30 (any NDK whose levels hold
 #                        XSPE_ANDROID_API is taken)
-#   XSPE_ANDROID_CPU     the device's CPU for -mcpu (cortex-a76, ...); empty: the ABI's baseline. A build is made
-#                        for one device, as a unix build is for the system that builds it
+#   XSPE_ANDROID_CPU     the device's CPU: -mcpu on ARM ABIs (cortex-a76, oryon-1, ...), -march on x86/x86_64
+#                        (skylake, silvermont, ...); empty: the ABI's baseline. Checked against the NDK's clang at
+#                        configure time. A build is made for one device, as a unix build is for the system that builds it
 set(XSPE_ANDROID_API 30 CACHE STRING "the Android API level the kit is built for: 1 to 37")
 set(XSPE_ANDROID_ABI arm64-v8a CACHE STRING "the Android ABI: arm64-v8a, x86_64 or x86 (armeabi-v7a, armeabi: the back ends' tests only)")
 set_property(CACHE XSPE_ANDROID_ABI PROPERTY STRINGS arm64-v8a x86_64 x86 armeabi-v7a armeabi)
@@ -26,7 +27,8 @@ endif()
 set(XSPE_ANDROID_ROOTED ${xspe_android_rooted_default} CACHE BOOL
     "ON: an executable run as root by adb shell (the window, audio and input on the kernel's devices); OFF: an app (API 21 and later)")
 set(XSPE_ANDROID_NDK "" CACHE PATH "the Android NDK's folder (docs/android.md, \"Toolchains\")")
-set(XSPE_ANDROID_CPU "" CACHE STRING "the device's CPU for -mcpu (empty: the ABI's baseline)")
+set(XSPE_ANDROID_CPU "" CACHE STRING
+    "the device's CPU (-mcpu on ARM ABIs, -march on x86/x86_64; empty: the ABI's baseline)")
 # r10e's and r14b's clangs (Linux programs, run by FreeBSD's Linux emulation) link libncurses.so.5; a folder that
 # holds it (or a link of that name to libncurses.so.6) for their LD_LIBRARY_PATH
 set(XSPE_ANDROID_LD_LIBRARY_PATH "" CACHE PATH "LD_LIBRARY_PATH for an old NDK's clang (r10e, r14b: libncurses.so.5)")
@@ -63,7 +65,28 @@ if(xspe_android_cc_err)
     message(FATAL_ERROR "${xspe_android_cc_err}")
 endif()
 if(XSPE_ANDROID_CPU)
-    list(APPEND xspe_android_flags -mcpu=${XSPE_ANDROID_CPU})
+    xspe_android_cpu_flags("${XSPE_ANDROID_ABI}" "${XSPE_ANDROID_CPU}" "${xspe_android_flags}"
+        xspe_android_flags xspe_android_cpu_err)
+    if(xspe_android_cpu_err)
+        message(FATAL_ERROR "${xspe_android_cpu_err}")
+    endif()
+    set(xspe_android_probe_env "")
+    if(XSPE_ANDROID_LD_LIBRARY_PATH)
+        set(xspe_android_probe_env ${CMAKE_COMMAND} -E env "LD_LIBRARY_PATH=${XSPE_ANDROID_LD_LIBRARY_PATH}")
+    endif()
+    set(xspe_android_cpu_obj ${CMAKE_BINARY_DIR}/CMakeFiles/android-cpu-probe.o)
+    execute_process(
+        COMMAND ${xspe_android_probe_env} ${XSPE_ANDROID_CC} ${xspe_android_flags} -x c -c /dev/null
+            -o ${xspe_android_cpu_obj}
+        RESULT_VARIABLE xspe_android_cpu_rc
+        OUTPUT_VARIABLE xspe_android_cpu_out
+        ERROR_VARIABLE xspe_android_cpu_out)
+    file(REMOVE ${xspe_android_cpu_obj})
+    if(NOT xspe_android_cpu_rc EQUAL 0)
+        string(STRIP "${xspe_android_cpu_out}" xspe_android_cpu_out)
+        message(FATAL_ERROR "XSPE_ANDROID_CPU=${XSPE_ANDROID_CPU}: the NDK's clang (${XSPE_ANDROID_CC}) refused it "
+            "for ${XSPE_ANDROID_ABI} at API ${XSPE_ANDROID_API}:\n${xspe_android_cpu_out}")
+    endif()
 endif()
 xspe_android_link(${XSPE_ANDROID_API} ${XSPE_ANDROID_ROOTED} XSPE_ANDROID_LINK)
 get_property(xspe_android_said GLOBAL PROPERTY XSPE_ANDROID_SAID)
@@ -74,8 +97,13 @@ if(NOT xspe_android_said)
     else()
         set(xspe_android_kind "an app")
     endif()
-    message(STATUS "Android: API ${XSPE_ANDROID_API}, ${XSPE_ANDROID_ABI}, ${xspe_android_kind}, linked ${XSPE_ANDROID_LINK}; "
-        "NDK ${xspe_android_rev} (${XSPE_ANDROID_NDK})")
+    if(XSPE_ANDROID_CPU)
+        set(xspe_android_cpu_said ", CPU ${XSPE_ANDROID_CPU}")
+    else()
+        set(xspe_android_cpu_said "")
+    endif()
+    message(STATUS "Android: API ${XSPE_ANDROID_API}, ${XSPE_ANDROID_ABI}${xspe_android_cpu_said}, ${xspe_android_kind}, "
+        "linked ${XSPE_ANDROID_LINK}; NDK ${xspe_android_rev} (${XSPE_ANDROID_NDK})")
 endif()
 
 # The launchers: the build's C compiler (the first argument CMake gives) left out, the NDK's clang with the ABI's flags

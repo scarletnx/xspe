@@ -40,11 +40,16 @@ cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android \
 | `XSPE_ANDROID_API` | 30 | the device's lowest API level, 1 to 37 |
 | `XSPE_ANDROID_ABI` | arm64-v8a | arm64-v8a, armeabi-v7a, armeabi (ARMv5TE), x86, x86_64 |
 | `XSPE_ANDROID_ROOTED` | ON below API 21, else OFF | ON: an executable that `adb shell` runs as root; OFF: an app |
-| `XSPE_ANDROID_CPU` | empty | `-mcpu` for the kit (the device's core, for example cortex-a76) |
+| `XSPE_ANDROID_CPU` | empty | the device's core (`-mcpu` on ARM ABIs, `-march` on x86/x86_64; for example `cortex-a76`, `oryon-1` or `skylake`) |
 | `XSPE_ANDROID_LD_LIBRARY_PATH` | empty | for the old NDKs' clang (r10e, r14b): a folder with libncurses.so.5 |
 
 `XSPE_HOST` follows the ABI (arm64-v8a a64, x86_64 x86, x86 i386). armeabi and armeabi-v7a have no host ISA in
 xspe yet, so only the back ends build for them, not a kit.
+
+When `XSPE_ANDROID_CPU` is set, `cmake/androidapi.cmake` (`xspe_android_cpu_flags`) adds `-mcpu=<cpu>` on the ARM ABIs
+(dropping any baseline `-march`/`-mtune`) or `-march=<cpu>` on x86 and x86_64, and `cmake/android.cmake` checks it
+against the NDK's clang at configure time so an unknown core fails before the build starts. Examples: `cortex-a73`
+(Snapdragon 662), `cortex-a76`, `oryon-1` (Snapdragon 8 Elite), `skylake` (`x86_64`), `silvermont` (`x86`).
 
 SDL 3 and FFmpeg are off on Android (they are refused if given ON).
 
@@ -306,9 +311,9 @@ and the zygote can preload the graphics driver) *(unverified)*. So only the root
 
 | Test | Needs | What |
 |---|---|---|
-| `android_hostrow` | nothing | the row tokens, the bands, the link kinds, the aliases by API and ROOTED, the refusals and their words (script mode) |
+| `android_hostrow` | nothing | the row tokens, the bands, the link kinds, `XSPE_ANDROID_CPU` flags, the aliases by API and ROOTED, the refusals and their words (script mode) |
 | `android_levels` | `XSPE_TEST_ANDROID_NDKS` | every back end compiled at API 3, 9, 16, 19, 21, 26 and 30 by its band's NDK where its row allows it; a probe linked from the rooted back ends at each rooted level; the static x86 probes run under FreeBSD's linuxulator |
-| `android_refuse_*` | `XSPE_TEST_ANDROID_NDKS` | configure refusals: aaudio at API 25, aaudio rooted, tinyalsa in an app, an app at API 16, arm64-v8a at API 19 |
+| `android_refuse_*` | `XSPE_TEST_ANDROID_NDKS` | configure refusals: aaudio at API 25, aaudio rooted, tinyalsa in an app, an app at API 16, arm64-v8a at API 19, an unknown or malformed `XSPE_ANDROID_CPU` |
 | `kit_no_vulkan_loader` | a kit with a raw GPU | see above |
 | `adreno_kmd_*` | ctil | the KGSL import and sync-file steps against the Lisp reference kernel |
 

@@ -67,7 +67,6 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
 1. **Runs on a device.** `tools/android/apk.sh` (`cde4eba8e`) now packs a non-rooted kit library into an APK.
    Remaining: device runs of full kits (rooted headless via `adb push`/`adb shell`, and APK runs with the raw
    Adreno presenter: [#574](https://github.com/scarletnx/xspe/issues/574), [#1022](https://github.com/scarletnx/xspe/issues/1022)).
-2. **XSPE_ANDROID_CPU.** Set `-mcpu` when the target phone is known.
 
 ## a32 host
 

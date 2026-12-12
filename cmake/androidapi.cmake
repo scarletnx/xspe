@@ -197,3 +197,26 @@ function(xspe_android_cc ndk api abi ccv flagsv errv)
     set(${flagsv} "${flags}" PARENT_SCOPE)
     set(${errv} "${err}" PARENT_SCOPE)
 endfunction()
+
+# xspe_android_cpu_flags(<abi> <cpu> <in flags> <out flags var> <err var>): apply XSPE_ANDROID_CPU to an ABI's
+# compiler flags. ARM ABIs take -mcpu=<cpu> (replacing any baseline -march=armv* / -mtune=xscale so the chosen core
+# drives both architecture and tuning); x86 and x86_64 take -march=<cpu> (clang refuses -mcpu= on x86 targets).
+function(xspe_android_cpu_flags abi cpu in_flags outv errv)
+    set(flags "${in_flags}")
+    set(err "")
+    if(NOT cpu STREQUAL "")
+        if(NOT cpu MATCHES "^[A-Za-z0-9][A-Za-z0-9_.+-]*$")
+            string(CONCAT err "XSPE_ANDROID_CPU=${cpu}: name a CPU (for example cortex-a76 or skylake), "
+                "with no leading '-' or whitespace")
+        elseif(abi MATCHES "^(arm64-v8a|armeabi-v7a|armeabi)$")
+            list(REMOVE_ITEM flags -march=armv7-a -march=armv5te -mtune=xscale)
+            list(APPEND flags -mcpu=${cpu})
+        elseif(abi MATCHES "^(x86_64|x86)$")
+            list(APPEND flags -march=${cpu})
+        else()
+            string(CONCAT err "XSPE_ANDROID_ABI=${abi}: arm64-v8a, armeabi-v7a, armeabi, x86 or x86_64")
+        endif()
+    endif()
+    set(${outv} "${flags}" PARENT_SCOPE)
+    set(${errv} "${err}" PARENT_SCOPE)
+endfunction()
