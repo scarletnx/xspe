@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SNK Neo Geo (MVS / AES): a skeleton (README.md), future planning work. Nothing of the machine
-# is written yet, so a build of it stops here and names what is missing first. Replace
-# this file with the machine's own when its first area exists (src/sys/ps5/machine.cmake
-# is a small one to follow). tests/sys/skeleton.cmake checks that it stops.
-# its programs follow no calling convention (hand-written assembly): src/core/abi.lisp's none, no facts
+# Neo Geo (MVS / AES) (src/sys/neogeo/README.md): Motorola 68000 at 12 MHz (src/isa/m68k, model
+# m68000, accesses routed through the machine's memory map via XSPE_M68K_BUS) and Zilog Z80 at
+# 4 MHz (src/isa/z80) for sound, with LSPC2 video (320x224 fix and sprite layers, 68 KiB VRAM,
+# dual-bank palette RAM), backup RAM, watchdog, controller/DIP registers, and P-ROM / .neo loader.
+# Both CPUs run in their interpreters.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "SNK Neo Geo")
 set(XSPE_MACHINE_MAKER "SNK")
 set(XSPE_MACHINE_KIND arcade)
+set(XSPE_GUESTS m68k z80)
+xspe_machine_models(m68k m68000 REQUIRE m68000)
+set(XSPE_M68K_BUS ON)
+set(XSPE_MACHINE_MODES hle)
+set(XSPE_MACHINE_CPU m68000)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# its programs follow no calling convention (hand-written assembly): src/core/abi.lisp's none, no facts
 set(XSPE_MACHINE_ABI none)
-message(FATAL_ERROR "XSPE_MACHINE=neogeo (SNK Neo Geo (MVS / AES)) is a skeleton, not buildable yet "
-    "(the CPU's ISA is not in xspe). First missing: The Z80 (a new ISA area; the Game Boy's GBSM83 is a cousin, `src/sys/gb`). "
-    "See src/sys/neogeo/README.md.")

@@ -39,6 +39,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo 3DS | `ctr` | `src/sys/ctr` |
 | Atari 2600 | `a2600` | `src/sys/a2600` |
 | Sega Mega Drive / Genesis | `md` | `src/sys/md` |
+| SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |
 | Microsoft Xbox (the machine, the XBE loader and the kernel's exports, mle; the guest stops at IA-32 forms not described yet; NV2A not connected) | `xbox` | `src/sys/xbox` |
 | Java (JVM) | `jvm` | `src/sys/jvm` |
 | Adobe Flash Player (AVM1 and AVM2) | `flash` | `src/sys/flash` |
@@ -68,7 +69,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Commodore Amiga (500, OCS) | `amiga` | 68k | the CPU is in xspe |
 | Apple Macintosh Quadra 800 | `quadra800` | 68k | the CPU is in xspe |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
-| SNK Neo Geo (MVS / AES) | `neogeo` | 68k | the CPU and Z80 are in xspe |
 | Sega Saturn | `saturn` | SH | the CPU is in xspe |
 | Sega Dreamcast | `dc` | SH | the CPU is in xspe |
 | Commodore 64 | `c64` | 8-bit | the CPU is in xspe |

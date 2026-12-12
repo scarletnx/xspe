@@ -1,47 +1,52 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/neogeo: SNK Neo Geo (MVS / AES) (a skeleton)
+# src/sys/neogeo: Neo Geo (MVS / AES)
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=neogeo` stops at configure time (`machine.cmake`) and names what is missing.
+Motorola 68000 at 12 MHz (`src/isa/m68k`, model `m68000`, `XSPE_M68K_BUS`), Zilog Z80 at 4 MHz
+(`src/isa/z80`), LSPC2 video (320x224 fix and sprite layers, 68 KiB VRAM, dual-bank palette RAM),
+and a raw P-ROM / single-file `.neo` container loader.
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Layout
 
-CPU status: the CPU's ISA is not in xspe.
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `m68k` (`m68000`), `z80`, `XSPE_M68K_BUS`, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.neogeo` package and exports |
+| `sched.lisp` | 24 MHz master clock, memory layout constants, CPUs, and LSPC event slots |
+| `cart.lisp` | Raw P-ROM and `.neo` (`NEO\x01`) container loader plus optional BIOS/S/M/C ROM loaders |
+| `lspc.lisp` | LSPC2 VRAM (SCB1-4 + 40x32 fix map), dual-bank palette RAM, IRQs, and 320x224 scanline renderer |
+| `z80bus.lisp` | 4 MHz Z80 bus (banked M1 ROM, 2 KiB RAM, 68000 sound latch/NMI, YM2610 register stubs) |
+| `mem.lisp` | 68000 24-bit memory map, system control latches, backup RAM, watchdog, controller/DIP registers |
+| `present.lisp`, `show.lisp` | 320x224 picture hashing and presenter hook |
+| `loop.lisp`, `main.lisp` | Power-on reset, deterministic frame loop, and CLI options |
 
-## The hardware
+## What is described
 
-- CPUs: Motorola 68000 at 12 MHz; Zilog Z80 at 4 MHz for sound
-- Video: the LSPC (sprites only: 380 sprites, a fixed layer); 64 KiB VRAM (to check)
-- Sound: YM2610
+- **68000 memory map:** P-ROM (`000000h-0FFFFFh`, with BIOS/cart vector swap at `000000h-00007Fh`),
+  64 KiB Work RAM (`100000h`), bankswitched P-ROM (`200000h`, bank register `2FFFF0h`), controller/DIP
+  and watchdog registers (`300000h-38FFFFh`), system latches (`3A0000h`: shadow mode, vector swap,
+  backup RAM lock/unlock, palette bank select), LSPC2 registers (`3C0000h`), dual-bank 8 KiB palette RAM
+  (`400000h`), 2 KiB memory card (`800000h`), 128 KiB BIOS (`C00000h`), and 64 KiB MVS Backup RAM (`D00000h`).
+- **LSPC2 video:** 320x224 scanline renderer supporting backdrop colour (palette entry `FFFh`),
+  up to 380 sprites (SCB1/SCB3/SCB4, sticky chaining, H/V flip, 4bpp 16x16 C-ROM tiles), and the 40x28
+  Fix layer (4bpp 8x8 S-ROM tiles), plus VBlank (level 1) and raster timer (level 2) autovectored IRQs.
+- **Z80 sound CPU:** 4 MHz Z80 with banked M1 ROM, 2 KiB RAM, 68000 command/reply latch (`320000h` <->
+  Z80 ports `00h`/`0Ch`) with NMI delivery.
 
-## What xspe has for it
+## Gaps
 
-- `src/isa/m68k`, model `m68000`
+- YM2610 FM/SSG/ADPCM audio synthesis (ports `04h-07h` are stubbed ready), sprite horizontal/vertical
+  shrinking tables (SCB2), calendar RTC (`uPD4990A`), and 68000 recompiler glue are not described yet.
 
-## What is missing, in order
+## Tests
 
-1. The Z80 (a new ISA area; the Game Boy's GBSM83 is a cousin, `src/sys/gb`)
-2. The memory map, the cartridge's banks, the LSPC, the YM2610
-3. The BIOS's boot (LLE)
+In a `neogeo` build (`tests/sys/neogeo/tests.cmake`):
 
-## Quirks to keep in mind
-
-- Cartridges are several ROMs (P, S, M, V, C); C ROMs' sprite data is interleaved
-
-## Inputs
-
-- The BIOS (local only), game ROMs (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+- `neogeo_dev`: memory map, system latches (palette bank switching, backup RAM lock/unlock, shadow mode),
+  watchdog kicks, LSPC2 VRAM auto-increment and raster/VBlank IRQ ack, and 68000 <-> Z80 sound latch.
+- `neogeo_low` / `lower_neogeo_low`: runs real 68000 machine code (assembled with `m68k-assemble`) and a
+  real Z80 NMI handler together: configures palette RAM, draws Fix and Sprite tiles via LSPC2 VRAM,
+  exchanges a command/reply with the Z80, handles VBlank level-1 IRQs, kicks the watchdog, and verifies
+  deterministic framebuffer pixels and hash.
+- `neogeo_kit`: runs a generated `.neo` container image through the `neogeo` binary with `--peek` and
+  `--frame-hash 1`.

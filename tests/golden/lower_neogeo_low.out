@@ -1,0 +1,6 @@
+frame 1 hash C33B0A2B6851DCA5 size 320x224
+frame 2 hash C33B0A2B6851DCA5 size 320x224
+frame 3 hash C33B0A2B6851DCA5 size 320x224
+frames 3, vbl-cnt 2, z80-reply 35, sram CAFE, sentinel 600D, kicks 1
+pixels fix1 FF0000 fix2 00FF00 spr1 0000FF bg 004485
+unmapped 0

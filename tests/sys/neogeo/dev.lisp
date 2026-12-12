@@ -1,0 +1,94 @@
+;;;; dev.lisp - Neo Geo hardware unit tests: memory map, backup RAM lock, palette banks, shadow mode, LSPC2 VRAM/IRQs, Z80 latch.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.neogeo)
+
+(defparameter *fails* 0)
+(defun check (label got want)
+  (unless (= got want)
+    (setq *fails* (+ *fails* 1))
+    (format t "FAIL ~A: got ~X, want ~X~%" label got want)))
+
+(defun load-minimal-prom ()
+  (setq *prom-size* #x400 *bios-size* 0 *srom-size* 0 *crom-size* 0 *mrom-size* 0)
+  (dotimes (i #x400) (mem-write 8 (+ +prom+ i) 0))
+  (mem-write 32 (+ +prom+ 0) #x0010F000 :be)  ; SSP
+  (mem-write 32 (+ +prom+ 4) #x00000100 :be)) ; PC
+
+(load-minimal-prom)
+(neogeo-power-on)
+
+;; 1. Work RAM and mirrors (100000h..1FFFFFh)
+(ng-write16 #x100010 #xA55A)
+(check "wram read" (ng-read16 #x100010) #xA55A)
+(check "wram mirror" (ng-read16 #x110010) #xA55A)
+
+;; 2. Backup RAM (D00000h) lock/unlock via 3A000Dh / 3A001Dh
+(ng-write16 #xD00000 #x1111)                 ; locked: ignored
+(check "sram locked ignores write" (ng-read16 #xD00000) 0)
+(ng-write8 #x3A001D 0)                       ; REG_SRAMUNLOCK
+(ng-write16 #xD00000 #xCAFE)
+(check "sram unlocked writes" (ng-read16 #xD00000) #xCAFE)
+(ng-write8 #x3A000D 0)                       ; REG_SRAMLOCK
+(ng-write16 #xD00000 #xDEAD)                 ; locked again
+(check "sram relocked preserves" (ng-read16 #xD00000) #xCAFE)
+
+;; 3. Palette RAM dual banks (3A000Fh / 3A001Fh) and shadow mode (3A0011h / 3A0001h)
+(ng-write16 #x400002 #x4F00)                 ; bank 0 colour 1 = full red (R=31, dark=0 -> FF0000h)
+(check "pal bank 0 red" (neo-colour-rgb (ng-read16 #x400002)) #xFF0000)
+(ng-write8 #x3A000F 0)                       ; REG_PALBANK1
+(check "pal bank 1 starts zero" (ng-read16 #x400002) 0)
+(ng-write16 #x400002 #x20F0)                 ; bank 1 colour 1 = full green (00FF00h)
+(check "pal bank 1 green" (neo-colour-rgb (ng-read16 #x400002)) #x00FF00)
+(ng-write8 #x3A0011 0)                       ; REG_SHADOW
+(check "shadow dims green" (neo-colour-rgb (ng-read16 #x400002)) #x007D00)
+(ng-write8 #x3A0001 0)                       ; REG_NOSHADOW
+(ng-write8 #x3A001F 0)                       ; REG_PALBANK0
+(check "pal bank 0 preserved" (ng-read16 #x400002) #x4F00)
+
+;; 4. Watchdog kick and controller / DIP / MVS vs AES status
+(ng-write8 #x300001 0)
+(check "watchdog kick counted" *watchdog-kicks* 1)
+(check "dipsw default FF" (ng-read8 #x300001) #xFF)
+(check "status_b MVS bit 7 set" (logand (ng-read8 #x380000) #x80) #x80)
+(setq *aes-mode* 1)
+(check "status_b AES bit 7 clear" (logand (ng-read8 #x380000) #x80) 0)
+(setq *aes-mode* 0)
+(pad-set 0 #x0111)                           ; Up (bit 0), A (bit 4), Start (bit 8)
+(check "p1cnt active-low" (ng-read8 #x300000) #xEE)
+(check "p1 start active-low" (logand (ng-read8 #x380000) 1) 0)
+
+;; 5. LSPC2 VRAM auto-increment and VBlank IRQ generation + ack
+(ng-write16 #x3C0004 2)                      ; REG_VRAMMOD = +2
+(ng-write16 #x3C0000 #x7002)                 ; REG_VRAMADDR = 7002h
+(ng-write16 #x3C0002 #x1234)
+(ng-write16 #x3C0002 #x5678)
+(ng-write16 #x3C0000 #x7002)
+(check "vram word 7002" (ng-read16 #x3C0002) #x1234)
+(ng-write16 #x3C0000 #x7004)
+(check "vram word 7004" (ng-read16 #x3C0002) #x5678)
+
+;; Advance 224 scanlines to reach VBlank (level 1 IRQ)
+(ng-cycles (* 224 +line-clocks+))
+(check "vblank line 224" *vline* 224)
+(check "vblank irq level 1" (m68k-irq *cpu*) 1)
+(ng-write16 #x3C000C 4)                      ; REG_IRQACK bit 2 (VBlank)
+(check "vblank irq cleared" (m68k-irq *cpu*) 0)
+
+;; 6. Z80 sound command/NMI round-trip
+;; Z80 ROM: 0000: F3 (DI), 31 F0 FF (LD SP, FFF0), 76 (HALT), 18 FD (JR -3)
+;;          0066: DB 00 (IN A,(0)), C6 10 (ADD A,10h), D3 0C (OUT (0Ch),A), ED 45 (RETN)
+(setq *mrom-size* #x100)
+(dotimes (i #x100) (mem-write 8 (+ +mrom+ i) 0))
+(let ((main '(#xF3 #x31 #xF0 #xFF #x76 #x18 #xFD))
+      (nmi  '(#xDB #x00 #xC6 #x10 #xD3 #x0C #xED #x45)))
+  (dotimes (i (length main)) (mem-write 8 (+ +mrom+ i) (nth i main)))
+  (dotimes (i (length nmi)) (mem-write 8 (+ +mrom+ #x66 i) (nth i nmi))))
+(z80-power-on)
+(setq *now* 0)
+(ng-cycles 300)
+(ng-write8 #x320000 #x25)                    ; send sound command 25h -> Z80 NMI
+(ng-cycles 600)
+(check "z80 sound reply" (ng-read8 #x320000) #x35)
+
+(format t "neogeo_dev: ~D failures~%" *fails*)
