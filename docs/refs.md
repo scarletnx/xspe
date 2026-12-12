@@ -121,6 +121,14 @@ they belong to.
   the FPSCR (4.2.2), single precision (4.3.5.1), rounding (4.3.6), the
   exceptions (4.4), the instructions (4.6), the estimates and fsel (5.2.1.1,
   5.2.2), the conversion models (appendix A).
+- **[RFC9669]** IETF, *BPF Instruction Set Architecture (ISA), v1.0*,
+  RFC 9669, October 2024, sections 3–5. IETF Trust terms.
+  https://www.rfc-editor.org/rfc/rfc9669.html
+- **[PCAP105]** The Tcpdump Group, *libpcap* 1.10.5,
+  commit `bbcbc9174df3298a854daee2b3e666a4b6e5383a`, BSD-3-Clause.
+  [pcap/bpf.h](https://github.com/the-tcpdump-group/libpcap/blob/bbcbc9174df3298a854daee2b3e666a4b6e5383a/pcap/bpf.h)
+  and [bpf_filter.c](https://github.com/the-tcpdump-group/libpcap/blob/bbcbc9174df3298a854daee2b3e666a4b6e5383a/bpf_filter.c).
+  Classic BPF field values, instruction combinations and packet semantics.
 - **[BINUTILS]** (MIPS, below) also gives `opcodes/ppc-opc.c`, the PowerPC
   opcode table (GPL-3.0-or-later): the Gekko's paired singles,
   src/isa/ppc/gen/ps.lisp (tools/isagen/ppc.lisp, which compiles the table as it is
@@ -1142,6 +1150,8 @@ they belong to.
   cpmfile.json (`binutils`). Every encoding in src/isa/mips/gen/opcodes.lisp
   (tools/isagen/mips.lisp), with each instruction's membership of MIPS I, MIPS III,
   the R5900 (`INSN_5900`) and the Allegrex (`INSN_ALLEGREX`).
+  The extended BPF generator reads `include/opcode/bpf.h` and
+  `opcodes/bpf-opc.c` from the same release for the V1 to V4 encodings.
 - **[PSPBINUTILS]** pspdev. *binutils-gdb*, branch `allegrex-v2.44`, https://github.com/pspdev/binutils-gdb
   at commit `a8b53fe2b5825fa86337623c743d21a19aeb0daf`, GPL-3.0-or-later: `opcodes/mips-opc.c`, binutils
   2.44's table with the Allegrex's VFPU entries, and `include/opcode/vfpu.h`, the VFPU fields' widths and

@@ -146,6 +146,8 @@ xspe_isagen(psp_sce SOURCE psp.lisp OUT ${PROJECT_SOURCE_DIR}/src/sys/psp/gen/sc
 string(JSON xspe_binutils_version GET "${xspe_cpm_json}" binutils version)
 xspe_isagen(avr SOURCE avr.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/avr/gen/opcodes.lisp
     SETTINGS in=${XSPE_BINUTILS_DIR}/include/opcode/avr.h version=${xspe_binutils_version})
+xspe_isagen(bpf SOURCE bpf.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/bpf/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version} pcap=${XSPE_PCAP_DIR})
 xspe_isagen(or1k SOURCE or1k.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/or1k/gen/opcodes.lisp
     SETTINGS dir=${XSPE_BINUTILS_DIR} version=${xspe_binutils_version})
 xspe_isagen(cris SOURCE cris.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/cris/gen/opcodes.lisp

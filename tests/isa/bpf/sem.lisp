@@ -1,0 +1,81 @@
+;;;; sem.lisp - BPF checks [RFC9669] [PCAP105].
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.bpf)
+(host-wmem-reserve 39)
+
+(defun slots (isa forms)
+  (loop for form in forms append
+    (if (integerp form) (list form) (apply #'bpf-assemble isa form))))
+
+(defun extended (exit result &rest forms)
+  (let ((cpu (make-ebpf)) (words (slots 'ebpf forms)))
+    (setf (ebpf-size cpu) (length words) (aref (ebpf-r cpu) 10) #x10000
+          (ebpf-cap cpu) 2 (aref (ebpf-packet cpu) 0) #xab (aref (ebpf-packet cpu) 1) #xcd)
+    (loop for word in words for i from 0 do (setf (aref (ebpf-code cpu) i) word))
+    (ebpf-run cpu 100)
+    (unless (and (= (ebpf-exc cpu) exit) (= (ebpf-result cpu) (wrap 64 result)))
+      (error "extended ~S pc ~D exit ~D result ~X" forms (ebpf-pc cpu) (ebpf-exc cpu) (ebpf-result cpu)))
+    cpu))
+
+(defun classic (exit result &rest forms)
+  (let ((cpu (make-cbpf)) (words (slots 'cbpf forms)))
+    (setf (cbpf-size cpu) (length words) (cbpf-cap cpu) 6 (cbpf-wire cpu) 4096
+          (aref (cbpf-packet cpu) 0) #x41 (aref (cbpf-packet cpu) 4) #x12
+          (aref (cbpf-packet cpu) 5) #x34)
+    (loop for word in words for i from 0 do (setf (aref (cbpf-code cpu) i) word))
+    (cbpf-run cpu 100)
+    (unless (and (= (cbpf-exc cpu) exit) (= (cbpf-result cpu) result))
+      (error "classic ~S pc ~D exit ~D result ~X" forms (cbpf-pc cpu) (cbpf-exc cpu) (cbpf-result cpu)))))
+
+;; Integer edge cases in RFC 9669 sections 4.1 and 4.2.
+(extended 2 0 '(movi :imm 123) '(divi) '(exit))
+(extended 2 #xffffffff '(movi :imm -1) '(mod32i) '(exit))
+(extended 2 -3 '(movi :imm -11) '(sdivi :imm 3) '(exit))
+(extended 2 -2 '(movi :imm -11) '(smodi :imm 3) '(exit))
+(extended 2 #x8000000000000000 '(lddw :imm #x8000000000000000) '(sdivi :imm -1) '(exit))
+(extended 2 #xffffff80 '(movi :imm #x80) '(movs328r) '(exit))
+(extended 2 -128 '(movi :imm #x80) '(movs8r) '(exit))
+(extended 2 #x3412 '(movi :imm #x1234) '(endbe16) '(exit))
+(extended 2 #x8877665544332211 '(lddw :imm #x1122334455667788) '(bswap64) '(exit))
+(extended 2 4 '(movi :imm 2) '(lshi :imm 65) '(exit))
+(extended 2 #xffffffff '(movi :imm -2) '(arsh32i :imm 1) '(exit))
+(extended 2 7 '(movi :imm -1) '(jslt32i :off 1) '(exit) '(movi :imm 7) '(exit))
+(extended 2 7 '(jal :imm 1) '(exit) '(movi :imm 7) '(exit))
+(extended 2 #xabcd '(ldabsh) '(exit))
+(extended 4 0 '(ldabsw) '(exit))
+
+;; Byte addresses in data memory and slot addresses in code.
+(extended 2 -2 '(stxhi :dst 10 :off -2 :imm -2) '(ldxsh :src 10 :off -2) '(exit))
+(extended 2 9 '(stxdwi :dst 10 :off -8 :imm 4) '(movi :dst 1 :imm 5)
+          '(afadd :dst 10 :src 1 :off -8) '(ldxdw :src 10 :off -8) '(exit))
+(extended 2 4 '(stxwi :dst 10 :off -4 :imm 4) '(movi :dst 1 :imm 5)
+          '(afadd32 :dst 10 :src 1 :off -4) '(movr :src 1) '(exit))
+(extended 2 7 '(stxwi :dst 10 :off -4 :imm 3) '(movi :imm 3) '(movi :dst 1 :imm 7)
+          '(acmp32 :dst 10 :src 1 :off -4) '(ldxw :src 10 :off -4) '(exit))
+(extended 2 3 '(stxwi :dst 10 :off -4 :imm 3) '(movi :imm 8) '(movi :dst 1 :imm 7)
+          '(acmp32 :dst 10 :src 1 :off -4) '(exit))
+(extended 9 0 '(aadd :off 1))
+(extended 3 0 '(ldxdw :off -1))
+(extended 1 0 '(movi :dst 11))
+(extended 1 0 #xff)
+(extended 10 0 #x18)
+(extended 1 0 #x18 1)
+(extended 7 0 '(lddw :src 2 :imm 8 :high 12))
+(extended 2 7 '(movi :dst 6 :imm 7) '(call :src 1 :imm 2) '(movr :src 6)
+          '(exit) '(movi :dst 6 :imm 10) '(exit))
+(extended 2 42 '(movi :dst 1 :imm 3) '(callr :dst 1) '(exit) '(movi :imm 42) '(exit))
+(extended 5 0 '(call :imm 42))
+(extended 6 0 '(call :src 2 :imm 17))
+
+(classic 2 4096 '(ld-w-len) '(ret-a))
+(classic 2 #x1234 '(ldx-msh-b) '(ld-h-ind) '(ret-a))
+(classic 2 9 '(ld-imm :k 3) '(misc-tax) '(stx :k 15) '(ld-mem :k 15) '(alu-mul-x) '(ret-a))
+(classic 2 42 '(ld-b-abs) '(jmp-jeq-k :k 65 :jt 1) '(ret-k) '(ret-k :k 42))
+(classic 2 7 '(ld-b-abs) '(jmp-jgt-k :k 65 :jf 1) '(ret-k) '(ret-k :k 7))
+(classic 2 0 '(ld-imm :k 1) '(ldx-imm :k 32) '(alu-lsh-x) '(ret-a))
+(classic 2 #xffffffff '(ld-imm :k 1) '(alu-neg) '(ret-a))
+(classic 4 0 '(ld-w-abs :k 4))
+(classic 4 0 '(alu-div-x))
+(classic 3 0 '(st :k 16))
+(classic 1 0 #xffff)

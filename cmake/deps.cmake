@@ -230,6 +230,9 @@ if(XSPE_REGEN)
     # Android DEX instruction formats [DEXLIB2].
     AddJsonPackage(NAME smali DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
     set(XSPE_DEX_TABLE "${smali_SOURCE_DIR}/dexlib2/src/main/java/org/jf/dexlib2/Opcode.java")
+    # Classic BPF opcode constants and legal combinations [PCAP105].
+    AddJsonPackage(NAME libpcap DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
+    set(XSPE_PCAP_DIR "${libpcap_SOURCE_DIR}")
 
     # the RISC-V encodings (src/isa/rv64/gen, tools/isagen/rv64.lisp)
     AddJsonPackage(NAME riscv-opcodes DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)

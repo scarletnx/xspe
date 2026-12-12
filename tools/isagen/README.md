@@ -53,6 +53,7 @@ One a line, in alphabetical order (a new ISA adds its own line):
 - `arc.lisp`
 - `avr.lisp`
 - `bfin.lisp`
+- `bpf.lisp` (also reads libpcap for classic BPF)
 - `c6x.lisp`
 - `cris.lisp`
 - `csky.lisp`

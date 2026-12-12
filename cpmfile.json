@@ -210,6 +210,11 @@
         "package": "smali",
         "repo": "JesusFreke/smali",
         "version": "cbd41d36ccde221ccc4ec2aa0c15ca2fa4491a62"
+    "libpcap": {
+        "hash": "f4288fa7213872c4dcdf813e5bdc3234e9c6035fd88e324fcbd80a3e5078423828a0da30469284b23cf8aed5d6e2ff8288b3d5634e7afbc7fbaa21f32717ee07",
+        "package": "libpcap",
+        "repo": "the-tcpdump-group/libpcap",
+        "version": "bbcbc9174df3298a854daee2b3e666a4b6e5383a"
     },
     "riscv-opcodes": {
         "hash": "1db6a76198fc26d8192afaaa8998c74dfb9179d7dea41372d2f51d537fd4212f2f49debe557221ba4cab044f7ff3303c7788cd9f5ee4a054ebc341986e7041dc",
