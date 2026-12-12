@@ -126,8 +126,7 @@ machine unless it is one:
 |---|---|
 | `CORE` | `src/core`: the whole vocabulary, including `cpu` and `insn`, the variables of every `definsn` body |
 | `LIB` | `src/lib`: file formats and codecs, guest structs |
-| `ISA.PPC`, `ISA.SPU`, `ISA.RSX`, `ISA.X86`, `ISA.SPIRV`, `ISA.VK`, `ISA.MTL`, `ISA.DX12`, `ISA.DXBC`, `ISA.DXIL`, `ISA.RV64`, `ISA.CBC`, `ISA.MIPS`, `ISA.M68K`, `ISA.M6502`, `ISA.SH`, `ISA.PDP11`, `ISA.ALPHA`, `ISA.IA64`, `ISA.S390`, `ISA.HEXAGON`, `ISA.XTENSA`, `ISA.VAX`, `ISA.AVR`, `ISA.OR1K`, `ISA.MICROBLAZE`, `ISA.TRICORE`, `ISA.CRIS`, `ISA.EZ80`, `ISA.BFIN`, `ISA.M32R`, `ISA.FRV`, `ISA.SUBLEQ`, `ISA.JVM`, `ISA.AVM1`, `ISA.AVM2`, `ISA.RDNA`, `ISA.ADRENO`, `ISA.USSE`, `ISA.NDSGX`, `ISA.NDS2D`, `ISA.PICA`, `ISA.SM53`, `ISA.SM86`, `ISA.SM89`, `ISA.CUDA` | `src/isa/<isa>`: one per ISA, whatever its role in a build |
-| `ISA.PPC`, `ISA.SPU`, `ISA.RSX`, `ISA.X86`, `ISA.SPIRV`, `ISA.VK`, `ISA.RV64`, `ISA.CBC`, `ISA.MIPS`, `ISA.M68K`, `ISA.M6502`, `ISA.SH`, `ISA.PDP11`, `ISA.ALPHA`, `ISA.IA64`, `ISA.HEXAGON`, `ISA.VAX`, `ISA.SUBLEQ`, `ISA.JVM`, `ISA.RDNA`, `ISA.USSE`, `ISA.NDSGX`, `ISA.NDS2D`, `ISA.PICA`, `ISA.NV2A` | `src/isa/<isa>`: one per ISA, whatever its role in a build |
+| `ISA.<NAME>` | `src/isa/<isa>`: one per ISA, whatever its role in a build (the list below the table) |
 | `SYS.FLASH` | `src/sys/flash`: SWF loader, AVM1/AVM2 runtime, and its HLE |
 | `SYS.PS3.LV2`, `SYS.PS3.LOADER` | `src/sys/ps3/lv2`, `src/sys/ps3/loader`: the PS3's firmware and loader |
 | `SCHED` | `src/sched`: the thread machinery that LV2 and Horizon's kernel use (src/sched/README.md) |
@@ -136,6 +135,56 @@ machine unless it is one:
 | `SYS.HORIZON.SERVICE` | `src/sys/horizon/service`: Horizon's services (sm, set), their IPC commands, each declared with its body (`defipc-command`) |
 | `SYS.ORBIS`, `SYS.PS4` | `src/sys/orbis`: the PS4's and PS5's shared loader and kernel HLE; `src/sys/ps4`: the PS4 |
 | `PRESENT`, `ISEL`, `REC` | the presenter, instruction selection, the recompiler |
+
+The ISA packages, one a line in alphabetical order (a new ISA adds its own line):
+
+- `ISA.ADRENO`
+- `ISA.ALPHA`
+- `ISA.AVM1`
+- `ISA.AVM2`
+- `ISA.AVR`
+- `ISA.BFIN`
+- `ISA.CBC`
+- `ISA.CRIS`
+- `ISA.CUDA`
+- `ISA.DX12`
+- `ISA.DXBC`
+- `ISA.DXIL`
+- `ISA.EZ80`
+- `ISA.FRV`
+- `ISA.HEXAGON`
+- `ISA.IA64`
+- `ISA.JVM`
+- `ISA.M32R`
+- `ISA.M6502`
+- `ISA.M68K`
+- `ISA.MICROBLAZE`
+- `ISA.MIPS`
+- `ISA.MTL`
+- `ISA.NDS2D`
+- `ISA.NDSGX`
+- `ISA.NV2A`
+- `ISA.OR1K`
+- `ISA.PDP11`
+- `ISA.PICA`
+- `ISA.PPC`
+- `ISA.RDNA`
+- `ISA.RSX`
+- `ISA.RV64`
+- `ISA.S390`
+- `ISA.SH`
+- `ISA.SM53`
+- `ISA.SM86`
+- `ISA.SM89`
+- `ISA.SPIRV`
+- `ISA.SPU`
+- `ISA.SUBLEQ`
+- `ISA.TRICORE`
+- `ISA.USSE`
+- `ISA.VAX`
+- `ISA.VK`
+- `ISA.X86`
+- `ISA.XTENSA`
 
 Every package uses `CL` and `CORE`. An area that needs another uses it:
 `SYS.PS3.LV2` uses `ISA.PPC` for the PPU state contract and imports SHA-1
