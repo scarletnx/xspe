@@ -287,12 +287,31 @@ block(PROPAGATE rec_x86)
 endblock()
 set(rec_lisp_pinned ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${isel_ppu_plans} ${rec_x86})
 xspe_eval_test(rec_enc ${rec_lisp_pinned} ${rec_t}/enc.lisp)
-# the A64 emitter's composite forms word by word (the halfword store with REV16, the 7-bit shifts), on any host
+# the A64 emitter's composite forms word by word (the halfword store with REV16, the 7-bit shifts, NEON/FP glue & pool), on any host
 xspe_eval_test(rec_a64emit ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${PROJECT_SOURCE_DIR}/src/isel/glue.lisp
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_core}/ppca64m.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
-    ${rec_core}/emita64.lisp ${rec_core}/gena64.lisp ${rec_t}/a64emit.lisp)
+    ${rec_core}/emita64.lisp ${rec_core}/veca64.lisp ${rec_core}/spacea64.lisp
+    ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_t}/a64emit.lisp)
+set_tests_properties(rec_a64emit PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS rec_a64emit OPTS --workers ${XSPE_CTIL_WORKERS})
+# PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
+# verifying emitter coverage/decode and bit-exact differential execution through isa.a64
+block(PROPAGATE rec_a64)
+    set(XSPE_LISP)
+    set(XSPE_HOST a64)
+    set(XSPE_MACHINE ps3)
+    set(XSPE_MACHINE_INTERP OFF)
+    xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${rec_core} a64 cell ppc spu)
+    include(${rec_core}/files.cmake)
+    set(rec_a64 ${XSPE_LISP})
+endblock()
+set(rec_a64_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${XSPE_ISEL_SPUA64} ${rec_a64})
+xspe_lower_run(rec_spua64 rec_spua64 NO_ECL ${rec_a64_lisp} ${rec_t}/spua64.lisp)
+set_tests_properties(rec_spua64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS rec_spua64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # each SPU instruction's price on the CPU host and on the GPU, and programs
 # priced whole at a job chain's parallelism (place.lisp), in the
 # pinned selection: the prices are the same on any building CPU

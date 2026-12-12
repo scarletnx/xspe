@@ -49,8 +49,8 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `ppcx86m.lisp` | the PowerPC guest's table (the first half of the pair's glue: before `emit.lisp`) |
 | `hosts.lisp` | the code cache as host interfaces (`host-code-reset`, `host-code-commit`) |
 | `emit.lisp` | placing guest registers in host registers; trampolines; interpreter calls |
-| `vec.lisp` | 128-bit operands: XMM temporaries, the block's constant pool |
-| `space.lisp` | a guest's declared memory space: its accesses, its write hook after a store |
+| `vec.lisp`, `veca64.lisp` | 128-bit and scalar-FP operands: XMM / NEON V temporaries, hot vector aliases, and the block's constant pool |
+| `space.lisp`, `spacea64.lisp` | a guest's declared memory space: its accesses, its write hook after a store |
 | `gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
 | `block.lisp` | the block table, keyed by address and mode; the translator of a guest that gives block.lisp's hooks |
 | `lcode.lisp` | `define-local-code`: the block table of a guest whose code lives in a writable memory of its own (the SPU's local store), blocks found by their words |
@@ -1400,34 +1400,47 @@ IA-32 yet: a local table's cells (their epochs and page stamps,
 
 ## The PPU on A64 (the PS3 on Android)
 
-Status: not complete. An Android build (`XSPE_PLATFORM=android`, `XSPE_HOST=a64`) recompiles the PPU onto A64; the
-SPUs run in their interpreter (no SPU pair onto A64 yet).
+Status: active bring-up. An Android build (`XSPE_PLATFORM=android`, `XSPE_HOST=a64`) recompiles both the PPU
+(`ppca64m.lisp`, `ppca64.lisp`) and the SPU (`spua64m.lisp`, `spua64.lisp`) onto A64 (`xspe_rec_pairs` selects
+`ppca64 spua64` for PS3 on `a64`).
 
 | Part | Where |
 |---|---|
 | the host layer split from the neutral emitter: each host writes its own forms, the rest is shared | `emit.lisp` + `emitx86.lisp` / `emita64.lisp`, `gen.lisp` + `genx86.lisp` / `gena64.lisp` (`files.cmake`) |
-| the tiles: each an encoding of `src/isa/a64` with fields fixed or taken as immediates, its body what the encoding's semantics writes to Rd (`guest-writes`), folded and put in the guests' shapes by exact identities (UBFM's rotate and mask as a shift, SBFM's sign fill as `sext`, AddWithCarry as a subtraction, EXTR as a rotate) | `src/isel/a64.lisp` |
-| comparisons: CMP or TST, then CSET or CSEL, one tile per canonical comparison (`x86-cc-candidates`) | `a64-cc-tiles` |
-| memory: `[membase, Waddr, UXTW]` loads and stores; guest memory flat (the PS3 makes no software alias, `CTIL_SOFT_ALIAS`) | `a64-memory-tiles`, `rec-a64-mem` |
-| the block: AAPCS64, the ten callee-saved registers saved, the state in X19, guest memory in X20, hot GPRs in X21-X28, temporaries X9-X15 and X1-X8; X16 and X17 the emitter's, X18 the platform's | `ppca64m.lisp`, `emita64.lisp` |
-| every word from `isa/a64`'s encodings (`a64w`), a branch's immediate patched once its target is known | `emita64.lisp` |
-| links as on x86-64: the chain record at [sp, #96], each normal exit through its cell (the record's sums, the cell's entry, length and pc tested, then the next block's entry by BR), the run loop filling the cell it returned from | `emita64.lisp`, `rec-emit-link`; `ppca64.lisp`, `rec-run-one` |
+| 128-bit NEON and scalar-FP runtime layer: 16 caller-saved scratch V registers (`V0-V7`, `V16-V23`), 8 extra caller-saved V aliases (`V24-V31`, zero prologue/epilogue SIMD saves), proved glue moves (`orr-advsimd-reg/q1`, `:gpr-to-v128`), and PC-relative 128-bit literal pool (`LDR Qt, #imm19`, flushed 16-byte aligned by `rec-pool-flush`) | `veca64.lisp`, `gena64.lisp` |
+| declared secondary-space accesses and write-filter hook (`rec-a64-space`, `rec-space-store-check`) for the SPU's 256 KiB local store | `spacea64.lisp` |
+| the tiles: scalar integer, scalar FP and 128-bit NEON encodings derived directly from `src/isa/a64` (`guest-writes`) with no hand-authored mnemonic tables | `src/isel/a64.lisp`, `src/isel/a64vec.lisp` |
+| comparisons: scalar integer CMP/TST + CSET/CSEL (`cc-candidates`) and scalar FP FCMP + CSET/FCSEL (`a64-fcmp-tiles`) | `a64-cc-tiles`, `a64-fcmp-tiles` |
+| memory: `[membase, Waddr, UXTW]` flat 8-to-128-bit loads/stores and `[context + slot + addr]` secondary-space loads/stores | `a64-memory-tiles`, `a64-smem-tiles`, `rec-a64-mem`, `rec-a64-vmem`, `rec-a64-space` |
+| the block: AAPCS64, the ten callee-saved GPRs saved, the state in X19, guest memory in X20, hot PPU GPRs in X21-X28, temporaries X9-X15 and X1-X8; X16 and X17 the emitter's, X18 the platform's | `ppca64m.lisp`, `spua64m.lisp`, `emita64.lisp` |
+| every word from `isa/a64`'s encodings (`a64w`, `a64-form-word`), branches and literal loads patched once their targets are known | `emita64.lisp`, `veca64.lisp` |
+| links as on x86-64: the chain record at `[sp, #96]`, both single-cell address blocks (PPU) and per-instance epoch-checked local-code cells (SPU, `*rec-cell-per-inst*`) | `emita64.lisp`, `rec-emit-link`; `ppca64.lisp`, `spua64.lisp` |
 
-The A64 host uses the scalar state, call and block exit definitions in `emit.lisp`. During the build,
-`proved-glue-plan` in `src/isel/glue.lisp` checks the selected forms against the glue goals. A register
-copy and a constant are leaves in the ordinary cover. For a copy to another register the emitter supplies
-the zero register. For a constant it supplies the halfwords that differ from the initial fill. A chain
-counter uses an immediate for a magnitude below 4096 and a register for larger values. A branch uses
-the comparison tile's flags directly. A value uses the same flags with the tile's consumer.
+The A64 host uses the scalar state, call and block exit definitions in `emit.lisp` (with `rec-pool-flush` emitting
+the 16-byte-aligned 128-bit literal pool after `rec-emit-end`). During the build, `proved-glue-plan` in
+`src/isel/glue.lisp` checks the selected forms against the glue goals (`:move`, `:add-imm`, `:const`, `:eq`,
+`:ltu`, `:lt`, `:gpr-to-v128`, `:v128-load`). Shared subplans (`variant-share`) are computed once and pinned in
+their GPR or V register until their last reader.
 
-The memory tiles describe 32-bit guest addresses. Context accesses use the same load and store families
-with a scaled displacement or a full register offset. A store that holds its value in X16 uses X17 for
-the offset.
+The memory tiles describe 32-bit guest addresses (`[membase, Waddr, UXTW]`) and declared secondary spaces
+(`[context + slot + addr]`). Context accesses use scaled unsigned-offset loads/stores (`LDR`/`STR` and
+`LDR Qt`/`STR Qt`) or register-offset forms through `X16` (`X17` when storing from `X16`).
 
-Covered: 104 of the PPU's 376 instructions have plans (x86-64: 268), the integer core: add, addi, subf, mulld,
-the logical forms, extsw, rlwinm, rlwimi, the loads and stores of bytes and words, the branches. Not yet: the
-comparisons into CR, the shifts by a register, XER's carries, the halfword stores, the FPU and VMX (no 128-bit
-register layer on A64 yet). Amberlith on a Poco M3 (Adreno 610) runs with the PPU recompiled.
+Covered on A64:
+
+- **PPU**: **190 of 376** instructions via `ppu-a64-vec-tilings` (the 123 scalar integer core instructions from
+  `ppu-a64-search` plus 67 VMX/FP instructions including `vaddubm`, `vadduwm`, `vsubuwm`, `vand`, `vor`, `vxor`,
+  `vslw`, `vsrw`, `vsraw`, `vcmpequw`, `vcmpgtuw`, `lvx`, `stvx`, `fmr`, `fabs`, `fneg`).
+- **SPU**: **146 of 194** instructions via `spu-a64-tilings` (`src/rec/spua64.lisp`), covering integer/vector ALU,
+  carries/borrows, bitwise/select/gather, multiplies/MAC, shifts/rotates, quadword `TBL`/`EXT`/`FSMBI`, compares,
+  128-bit Local Store loads/stores with write-filter tracking, branches/halts, and native channel/event calls.
+  Uncovered instructions (primarily float/double ops with FPSCR flags kept and dynamic quadword variable shifts)
+  fall back cleanly to their decoded interpreter entries.
+- **Verification**: `rec_a64emit` checks exact scalar, NEON, scalar-FP and literal-pool A64 words against
+  `llvm-mc` encodings; `rec_spua64` lowers the full PS3 A64 recompiler (`ppca64` + `spua64`) to C, verifies all
+  146 SPU emitters decode cleanly, and executes multi-instruction SPU and PPU VMX/FP/scalar blocks through
+  `isa.a64`'s interpreter with bit-exact state parity against `isa.spu` and `isa.ppc`. Amberlith on a Poco M3
+  (Adreno 610) runs with the PPU recompiled.
 
 ## A64 (the Switch and the Switch 2)
 

@@ -707,6 +707,7 @@
           (rec-emit-link n cost)
           (progn (rec-mov-imm ,result n)
                  (rec-emit-epilogue)))
+      (rec-pool-flush)
       nil)
 
     (defun rec-seed-join (slow insn)

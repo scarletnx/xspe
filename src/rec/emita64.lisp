@@ -27,8 +27,6 @@
 
 (in-package :rec)
 
-(define-rec-scalar-host)
-
 ;;; ---- the encoder ------------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -84,6 +82,18 @@
              ,@(if (eq (sixth (getf tile :op)) :cset)
                    `(:rn 31 :rm 31 :cond ,(logxor code 1))
                    `(:rn ,(third args) :rm ,(fourth args) :cond ,code)))))
+
+  (defun a64-fcc-word (tile a b)
+    "the scalar FP flag producer (FCMP Sn/Dn, Sm/Dm)"
+    `(a64w ,(getf tile :insn) :ftype ,(getf tile :ftype) :rn ,a :rm ,b))
+
+  (defun a64-fconsumer-word (tile r args)
+    "the consumer of a scalar FP comparison: CSET (CSINC Xd, XZR, XZR, inv) or FCSEL Sd/Dd"
+    (let ((code (getf tile :cond)))
+      (if (eq (fourth (getf tile :op)) :cset)
+          `(a64w ,(getf tile :consumer) :rd ,r :rn 31 :rm 31 :cond ,(logxor code 1))
+          `(a64w ,(getf tile :consumer) :ftype ,(getf tile :ftype) :rd ,r
+                 :rn ,(third args) :rm ,(fourth args) :cond ,code))))
 
   (defun a64-compare-tile (name width)
     (let ((p (isel:proved-glue-plan name (isel::isel-host :a64) 64 :width width)))
@@ -290,7 +300,8 @@
 
 (defun rec-emit-prologue ()
   "-> the entry offset. The exit sequence comes first, so that early exits branch back to a known place"
-  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0)
+  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0
+        *rec-npool* 0 *rec-nfix* 0)
   (rec-choose-saved)
   (rec-emit-epilogue)
   (let ((entry *rec-pos*))
@@ -363,15 +374,27 @@
   (rec-a64-record-add 16 *rec-native-before* 0)                               ; its native ones
   (rec-a64-imm64-fixed 9 (host-code-link-at *rec-cell-now*))                  ; x9: the cell
   (setq *rec-cell-imm* *rec-pos*)
-  (let ((guard 0) (none 0) (short 0) (other 0))
-    (declare (type u32 guard none short other))
+  (let ((guard 0) (none 0) (stale0 0) (stale1 0) (short 0) (other 0))
+    (declare (type u32 guard none stale0 stale1 short other))
     (when (>= *rec-chain-guard* 0)                                            ; the guard byte set: back
       (rec-a64-ctx 1 1 10 *rec-chain-guard*)
       (rec-a64 (a64w cbnz-32 :rt 10 :imm19 0))
       (setq guard *rec-pos*))
+    (when (= *rec-cell-per-inst* 1)
+      (rec-a64 (a64w ldr-32-uimm :rt 10 :rn 15 :imm12 10))                    ; w10: the instance (record+40)
+      (rec-a64 (a64w add-addsub-shift-64 :rd 9 :rn 9 :rm 10 :shift 0 :imm6 5))) ; x9: its cell (32 bytes each)
     (rec-a64 (a64w ldr-64-uimm :rt 10 :rn 9 :imm12 0))                        ; x10: its entry
     (rec-a64 (a64w cbz-64 :rt 10 :imm19 0))
     (setq none *rec-pos*)
+    (when (= *rec-cell-per-inst* 1)
+      (rec-a64 (a64w ldr-64-uimm :rt 11 :rn 9 :imm12 3))                      ; x11: filled epoch (cell+24)
+      (rec-a64 (a64w ldr-64-uimm :rt 12 :rn 15 :imm12 6))                     ; x12: page stamps (record+48)
+      (rec-a64 (a64w ldrb-uimm :rt 13 :rn 9 :imm12 20))                       ; w13: target block's first page
+      (rec-a64 (a64w ldr-64-reg :rt 13 :rn 12 :rm 13 :option 3 :s 1))         ; x13: stamps[p0]
+      (setq stale0 (a64-branch-if :ltu 64 11 13))
+      (rec-a64 (a64w ldrb-uimm :rt 13 :rn 9 :imm12 21))                       ; w13: target block's last page
+      (rec-a64 (a64w ldr-64-reg :rt 13 :rn 12 :rm 13 :option 3 :s 1))         ; x13: stamps[p1]
+      (setq stale1 (a64-branch-if :ltu 64 11 13)))
     (rec-a64 (a64w ldr-32-uimm :rt 11 :rn 9 :imm12 4))                        ; w11: its length
     (rec-a64 (a64w ldr-32-uimm :rt 12 :rn 15 :imm12 1))                       ; w12: left
     (setq short (a64-branch-if :ltu 32 12 11))
@@ -388,6 +411,8 @@
     (rec-a64 (a64w br :rn 10))
     (rec-patch-rel32 none)
     (unless (= guard 0) (rec-patch-rel32 guard))
+    (unless (= stale0 0) (rec-patch-rel32 stale0))
+    (unless (= stale1 0) (rec-patch-rel32 stale1))
     (rec-patch-rel32 short)
     (rec-patch-rel32 other)
     (rec-a64 (a64w str-64-uimm :rt 9 :rn 15 :imm12 1))                        ; the cell, for the run loop
