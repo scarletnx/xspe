@@ -35,7 +35,7 @@
 ;;;; [AETHER64]).
 ;;;;
 ;;;; The pads: port N's buttons and stick are taken from the platform
-;;;; (host-pad-state, host-pad-axes) at each vertical blank (pad-update):
+;;;; (HOST-HID-SAMPLE, N64-PAD) at each vertical blank (pad-update):
 ;;;; A cross, B square, Z L2 or R2, START start, the D-pad, L L1, R R1, the
 ;;;; C buttons the right stick (and C-up triangle, C-down circle), the
 ;;;; stick the left stick (+-80). Port 0 has a Controller Pak in it
@@ -341,31 +341,35 @@
     (declare (type (signed-byte 32) c))
     (max -80 (min 80 (truncate (* c 80) 127)))))
 
+;; the N64 controller's controls (bits 15..0: A B Z Start Up Down Left Right _ _ L R C-up C-down C-left C-right;
+;; control stick sx/sy 0..255) solved onto *HID-CONTROLS* (src/lib/hid.lisp)
+(defhid-pad n64-pad
+  (a       :button :place (30 10)   :bit 15)
+  (b       :button :place (20 0)    :bit 14)
+  (z       :button :place (-30 -40) :bit 13)
+  (start   :button :place (0 -5)    :bit 12 :role :start)
+  (up      :button :place (-30 -10) :bit 11)
+  (down    :button :place (-30 10)  :bit 10)
+  (left    :button :place (-40 0)   :bit 9)
+  (right   :button :place (-20 0)   :bit 8)
+  (l       :button :place (-30 -30) :bit 5)
+  (r       :button :place (30 -30)  :bit 4)
+  (c-up    :button :place (15 10)   :bit 3)
+  (c-down  :button :place (15 30)   :bit 2)
+  (c-left  :button :place (5 20)    :bit 1)
+  (c-right :button :place (25 20)   :bit 0)
+  (sx      :axis   :axis :x :place (-15 20) :form :u8)
+  (sy      :axis   :axis :y :place (-15 20) :form :u8))
+
 (defun pad-update ()
-  "the four ports' buttons and sticks from the platform, at a vertical blank"
+  "the four ports' buttons and sticks from the abstract HID state, at a vertical blank"
   (dotimes (port 4)
-    (let ((s (host-pad-state port)))
+    (let ((s (host-hid-sample port)))
+      (declare (type u64 s))
       (if (not (logbitp 32 s))
           (setf (aref *pad-on* port) 0 (aref *pad-buttons* port) 0 (aref *pad-x* port) 0 (aref *pad-y* port) 0)
-          (let* ((ax (host-pad-axes port)) (rx (- (logand (ash ax -24) #xFF) 128)) (ry (- (logand (ash ax -16) #xFF) 128))
-                 (b 0))
-            (declare (type (signed-byte 32) rx ry) (type u32 b))
-            ;; the platform's bits: [PSXSPX]'s switch order (src/lib/hosts.lisp)
-            (when (logbitp 14 s) (setq b (logior b #x8000)))                  ; cross: A
-            (when (logbitp 15 s) (setq b (logior b #x4000)))                  ; square: B
-            (when (or (logbitp 8 s) (logbitp 9 s)) (setq b (logior b #x2000))) ; L2, R2: Z
-            (when (logbitp 3 s) (setq b (logior b #x1000)))                   ; start
-            (when (logbitp 4 s) (setq b (logior b #x0800)))                   ; up
-            (when (logbitp 6 s) (setq b (logior b #x0400)))                   ; down
-            (when (logbitp 7 s) (setq b (logior b #x0200)))                   ; left
-            (when (logbitp 5 s) (setq b (logior b #x0100)))                   ; right
-            (when (logbitp 10 s) (setq b (logior b #x0020)))                  ; L1: L
-            (when (logbitp 11 s) (setq b (logior b #x0010)))                  ; R1: R
-            (when (or (< ry -64) (logbitp 12 s)) (setq b (logior b #x0008)))  ; C-up: right stick, triangle
-            (when (or (> ry 64) (logbitp 13 s)) (setq b (logior b #x0004)))   ; C-down: right stick, circle
-            (when (< rx -64) (setq b (logior b #x0002)))                      ; C-left
-            (when (> rx 64) (setq b (logior b #x0001)))                       ; C-right
-            (setf (aref *pad-on* port) 1 (aref *pad-buttons* port) b
-                  (aref *pad-x* port) (stick (ash ax -8))
-                  (aref *pad-y* port) (- (stick ax)))))))
+          (setf (aref *pad-on* port) 1
+                (aref *pad-buttons* port) (hid-pad-buttons n64-pad s port)
+                (aref *pad-x* port) (stick (hid-pad-axis n64-pad sx port s))
+                (aref *pad-y* port) (- (stick (hid-pad-axis n64-pad sy port s)))))))
   nil)

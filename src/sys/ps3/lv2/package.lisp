@@ -9,8 +9,9 @@
                 #:arena #:make-arena #:arena-base #:arena-count #:arena-used-bytes #:arena-max-granules #:arena-size
                 #:arena-reset #:arena-alloc #:arena-free #:arena-owns #:arena-holds
                 #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof
-                ;; the platform's pads and audio sink
-                #:host-pad-state #:host-pad-axes #:host-audio-block #:host-audio-period
+                ;; the abstract HID state and audio sink
+                #:host-hid-sample #:host-hid-axis #:defhid-pad #:hid-pad-buttons #:hid-pad-axis
+                #:host-audio-block #:host-audio-period
                 #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*)
   (:export
     #:defhle #:defhle-todo #:deflv2 #:deflv2-todo #:call-hle #:call-lv2 #:hle-call #:hle-call-index

@@ -36,6 +36,8 @@ xspe_lower_test(ps2_deci2 ${ps2_files} ${ps2_t}/deci2.lisp)
 add_test(NAME ps2_defs_once COMMAND ${CMAKE_COMMAND} -DDIR=${PROJECT_SOURCE_DIR}/src/sys/ps2 -P ${ps2_t}/defsonce.cmake)
 # the IOP's RPC servers called directly, the GIF and the DMAC through their registers (no EE program)
 xspe_eval_test(ps2_iop ${ps2_files} ${ps2_t}/iop.lisp)
+# the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+xspe_eval_test(ps2_hidpad ${ps2_files} ${XSPE_HID_PROVE} ${ps2_t}/hidpad.lisp)
 xspe_eval_test(ps2_gif ${ps2_files} ${ps2_t}/gif.lisp)
 # a host to local transfer the device declines marks its pages newer here (show.lisp's GS-TRANSFER-BEGUN,
 # gsdecline.lisp), evaluated with no device: in a build whose binary loads show.lisp (a Vulkan presenter)

@@ -45,8 +45,8 @@
   (format t "process exit ~D~%" status)
   nil)
 
-;; pads: host-pad-state and host-pad-axes are the platform's, declared once
-;; for every machine (src/lib/hosts.lisp)
+;; pads: HOST-HID-SAMPLE and HOST-HID-AXIS are the abstract HID state's
+;; (src/lib/hid.lisp)
 
 ;;; ---- files -------------------------------------------------------------------
 ;;;; The guest path passed to the host has been checked by sys_fs (fs.lisp):

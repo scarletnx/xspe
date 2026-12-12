@@ -30,7 +30,7 @@
                  (hex (gb-peek8 (gbsm83-pc cpu)) 2) ")")
             (setq *gb-stop* 2)
             (return)))
-      (pad-set (logand (host-pad-state 0) #xFFFF))
+      (pad-set (host-hid-sample 0))
       (when (and (= *stopped* 1) (/= (joyp-nibble) #x0F))
         (setq *stopped* 0)
         (setf (gbsm83-halt cpu) 0))

@@ -4,7 +4,7 @@
 ;;;;
 ;;;; One pad is connected, by Bluetooth, handle +pad-handle+; no special, remote or VR controller is
 ;;;; open, no DualShock 4, Move or Blaster is connected, no headset is plugged into the pad. Pads come
-;;;; from the host (lib/hosts.lisp: host-pad-state, host-pad-axes). Arguments, results, layouts and
+;;;; from the abstract HID state (src/lib/hid.lisp: HOST-HID-SAMPLE, ORBIS-PAD). Arguments, results, layouts and
 ;;;; error codes as shadPS4's src/core/libraries/pad [SHADPS4], [ANYPS5] core/libs/prx/libScePad
 ;;;; (Export.cpp, include/Pad.hpp) and [KYTYPS5] src/libs/libPad.cpp, controller.cpp, padVr.cpp. A
 ;;;; name AnyPS5 exports with the suffix _nid_postfix has the NID of the name without it (AnyPS5's
@@ -21,19 +21,42 @@
 (defconstant +pad-handle+ 1)
 (defconstant +pad-data-size+ 120)
 
-(defun pad-buttons (s)
-  (declare (type u64 s))
-  (logior (logand s #xFFFE) (if (logbitp 0 s) #x100000 0)))
+;; the DualSense's controls (OrbisPadData buttons: L3..Square bits 1..15, touch pad click bit 20;
+;; sticks and triggers 0..255) solved onto *HID-CONTROLS* (src/lib/hid.lisp)
+(defhid-pad orbis-pad
+  (touchpad :button  :place (-10 -5)  :bit 20 :role :select)
+  (l3       :button  :place (-15 20)  :bit 1 :role :press)
+  (r3       :button  :place (15 20)   :bit 2 :role :press)
+  (options  :button  :place (10 -5)   :bit 3 :role :start)
+  (up       :button  :place (-30 -10) :bit 4)
+  (right    :button  :place (-20 0)   :bit 5)
+  (down     :button  :place (-30 10)  :bit 6)
+  (left     :button  :place (-40 0)   :bit 7)
+  (l2       :trigger :place (-30 -40) :bit 8 :form :u8)
+  (r2       :trigger :place (30 -40)  :bit 9 :form :u8)
+  (l1       :button  :place (-30 -30) :bit 10)
+  (r1       :button  :place (30 -30)  :bit 11)
+  (triangle :button  :place (30 -10)  :bit 12)
+  (circle   :button  :place (40 0)    :bit 13)
+  (cross    :button  :place (30 10)   :bit 14)
+  (square   :button  :place (20 0)    :bit 15)
+  (lx       :axis    :axis :x :place (-15 20) :form :u8)
+  (ly       :axis    :axis :y :place (-15 20) :form :u8)
+  (rx       :axis    :axis :x :place (15 20)  :form :u8)
+  (ry       :axis    :axis :y :place (15 20)  :form :u8))
 
 (defun pad-fill (out)
   (declare (type u64 out))
-  (let ((s (host-pad-state 0)) (axes (host-pad-axes 0)))
+  (let ((s (host-hid-sample 0)))
+    (declare (type u64 s))
     (dotimes (i 15) (mem-write 64 (+ out (* 8 i)) 0 :le))
-    (mem-write 32 out (pad-buttons s) :le)
-    ;; axes: right x, right y, left x, left y from the top byte
-    (mem-write 8 (+ out 4) (ldb (byte 8 8) axes)) (mem-write 8 (+ out 5) (ldb (byte 8 0) axes))
-    (mem-write 8 (+ out 6) (ldb (byte 8 24) axes)) (mem-write 8 (+ out 7) (ldb (byte 8 16) axes))
-    (mem-write 8 (+ out 8) (if (logbitp 8 s) 255 0)) (mem-write 8 (+ out 9) (if (logbitp 9 s) 255 0))
+    (mem-write 32 out (hid-pad-buttons orbis-pad s 0) :le)
+    (mem-write 8 (+ out 4) (hid-pad-axis orbis-pad lx 0 s))
+    (mem-write 8 (+ out 5) (hid-pad-axis orbis-pad ly 0 s))
+    (mem-write 8 (+ out 6) (hid-pad-axis orbis-pad rx 0 s))
+    (mem-write 8 (+ out 7) (hid-pad-axis orbis-pad ry 0 s))
+    (mem-write 8 (+ out 8) (hid-pad-axis orbis-pad l2 0 s))
+    (mem-write 8 (+ out 9) (hid-pad-axis orbis-pad r2 0 s))
     (mem-write 32 (+ out 24) #x3F800000 :le)
     (mem-write 8 (+ out 76) (if (logbitp 32 s) 1 0))
     (mem-write 64 (+ out 80) (guest-usec) :le)

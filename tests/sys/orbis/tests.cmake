@@ -25,6 +25,8 @@ if(XSPE_MACHINE STREQUAL "ps4" OR XSPE_MACHINE STREQUAL "ps5")
             "-DINPUT=${orbis_hookdecl_in};${CMAKE_CURRENT_LIST_DIR}/hookdecl.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/hookdecl.cmake)
     set_tests_properties(orbis_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+    xspe_eval_test(orbis_hidpad ${orbis_hookdecl_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
 endif()
 # - orbis_dmemalias, lower_orbis_dmemalias: one direct memory mapped at two addresses (MAP_FIXED and non-fixed),
 #   evaluated on reference memory and lowered onto Unix host_fmem_alias, one golden

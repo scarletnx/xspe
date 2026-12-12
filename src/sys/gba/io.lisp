@@ -195,15 +195,25 @@
 
 ;;; ---- the keys --------------------------------------------------------------------------------------
 
+;; the GBA's ten buttons (KEYINPUT 4000130h, active low: A B Select Start Right Left Up Down R L)
+;; solved onto *HID-CONTROLS* (src/lib/hid.lisp)
+(defhid-pad gba-pad
+  (a      :button :place (40 0)    :bit 0 :low t)
+  (b      :button :place (30 10)   :bit 1 :low t)
+  (select :button :place (-10 -5)  :bit 2 :low t :role :select)
+  (start  :button :place (10 -5)   :bit 3 :low t :role :start)
+  (right  :button :place (-20 0)   :bit 4 :low t)
+  (left   :button :place (-40 0)   :bit 5 :low t)
+  (up     :button :place (-30 -10) :bit 6 :low t)
+  (down   :button :place (-30 10)  :bit 7 :low t)
+  (r      :button :place (30 -30)  :bit 8 :low t)
+  (l      :button :place (-30 -30) :bit 9 :low t))
+
 (defun board-keys-update ()
-  "the keys from the host, once a frame: pad 0 in the DualShock's order (src/lib/hosts.lisp): circle A,
-   cross B, L1 L, R1 R, Start, Select, the D-pad"
-  (let* ((s (host-pad-state 0))
-         (k (logior (if (logbitp 13 s) 1 0) (if (logbitp 14 s) 2 0) (if (logbitp 0 s) 4 0) (if (logbitp 3 s) 8 0)
-                    (if (logbitp 5 s) #x10 0) (if (logbitp 7 s) #x20 0) (if (logbitp 4 s) #x40 0)
-                    (if (logbitp 6 s) #x80 0) (if (logbitp 11 s) #x100 0) (if (logbitp 10 s) #x200 0))))
-    (declare (type u64 s) (type u32 k))
-    (setq *keyinput* (logxor k #x3FF)))
+  "the keys from the abstract HID state (slot 0), once a frame"
+  (let ((s (host-hid-sample 0)))
+    (declare (type u64 s))
+    (setq *keyinput* (hid-pad-buttons gba-pad s 0)))
   (keypad-irq-check)
   nil)
 

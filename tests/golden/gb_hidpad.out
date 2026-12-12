@@ -1,0 +1,13 @@
+gb-pad: 8 controls
+  a        button   -> east cost 0
+  b        button   -> south cost 0
+  select   button   -> select cost 0
+  start    button   -> start cost 0
+  right    button   -> right cost 0
+  left     button   -> left cost 0
+  up       button   -> up cost 0
+  down     button   -> down cost 0
+  transform: (logior (ash (logand b 24576) -13) (ash (logand b 128) -2) (ash (logand b 32) -1) (logand b 8) (ash (logand b 64) 1) (ash (logand b 17) 2))
+  rule: proved
+  before: proved
+[exit 0]

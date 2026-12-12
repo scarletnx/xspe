@@ -33,7 +33,8 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
    Proposal: wait until one delivers raw reports as a :stream row.
 3. **The NES keys from the keyboard** (L=A, K=B, Backspace=Select, Enter=Start, arrows) come from the
    keyboard-as-pad solver. Proposal: keep it; change keys in hidkeys if wanted.
-4. **Guests still on the shim:** listed in docs/hid.md; port each as it is touched.
+4. **Guests still on the shim:** all guest pads are ported onto `DEFHID-PAD` and `HOST-HID-SAMPLE` (docs/hid.md);
+   only the Cyber console's keyboard (`host-key-event`, no `:direct` path) and touch/mouse `host-pointer` remain.
 
 ## Media
 

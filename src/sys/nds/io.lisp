@@ -58,21 +58,32 @@
         (board-irq-raise +irq-keypad+))))
   nil)
 
+;; the DS's twelve buttons (KEYINPUT 4000130h bits 0-9, EXTKEYIN 4000136h bits 0-1 as bits 10-11,
+;; active low) solved onto *HID-CONTROLS* (src/lib/hid.lisp)
+(defhid-pad nds-pad
+  (a      :button :place (40 0)    :bit 0 :low t)
+  (b      :button :place (30 10)   :bit 1 :low t)
+  (select :button :place (-10 -5)  :bit 2 :low t :role :select)
+  (start  :button :place (10 -5)   :bit 3 :low t :role :start)
+  (right  :button :place (-20 0)   :bit 4 :low t)
+  (left   :button :place (-40 0)   :bit 5 :low t)
+  (up     :button :place (-30 -10) :bit 6 :low t)
+  (down   :button :place (-30 10)  :bit 7 :low t)
+  (r      :button :place (30 -30)  :bit 8 :low t)
+  (l      :button :place (-30 -30) :bit 9 :low t)
+  (x      :button :place (30 -10)  :bit 10 :low t)
+  (y      :button :place (20 0)    :bit 11 :low t))
+
 (defun board-keys-update ()
-  "the keys and the pen from the host, once a frame: pad 0 in the DualShock's order (src/lib/hosts.lisp):
-   circle A, cross B, triangle X, square Y, L1 L, R1 R, Start, Select, the D-pad; the pointer on the
-   window's lower half the pen"
-  (let* ((s (host-pad-state 0)) (p (host-pointer 0))
-         (k (logior (if (logbitp 13 s) 1 0) (if (logbitp 14 s) 2 0) (if (logbitp 0 s) 4 0) (if (logbitp 3 s) 8 0)
-                    (if (logbitp 5 s) #x10 0) (if (logbitp 7 s) #x20 0) (if (logbitp 4 s) #x40 0)
-                    (if (logbitp 6 s) #x80 0) (if (logbitp 11 s) #x100 0) (if (logbitp 10 s) #x200 0)))
+  "the keys from the abstract HID state (slot 0) and the pen from HOST-POINTER, once a frame"
+  (let* ((s (host-hid-sample 0)) (p (host-pointer 0)) (k (hid-pad-buttons nds-pad s 0))
          (py (ldb (byte 16 0) p)) (px (ldb (byte 16 16) p)))
     (declare (type u64 s p) (type u32 k py px))
-    (setq *keyinput* (logxor k #x3FF))
+    (setq *keyinput* (logand k #x3FF))
     (if (and (logbitp 32 p) (>= py #x8000))
         (setq *touching* 1 *touch-x* (min 255 (ash (* px 256) -16)) *touch-y* (min 191 (ash (* (- py #x8000) 384) -16)))
         (setq *touching* 0))
-    (setq *extkeyin* (logior (if (logbitp 12 s) 0 1) (if (logbitp 15 s) 0 2) #x3C (if (= *touching* 1) 0 #x40))))
+    (setq *extkeyin* (logior (ash (logand k #xC00) -10) #x3C (if (= *touching* 1) 0 #x40))))
   (keypad-irq-check)
   nil)
 

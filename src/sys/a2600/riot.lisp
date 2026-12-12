@@ -44,22 +44,24 @@
 
 (in-package :sys.a2600)
 
-;;; ---- the pads: the console's wires, read from the platform once a frame -------------------------
-;;; The host pad's digital buttons are lib/hosts.lisp's (the PS1's switch order,
-;;; [PSXSPX]) and its sticks host-pad-axes's, a byte each 0..255 centred at
-;;; #x80. The pad script (docs/run.md, "Scripted input") and the control mode
-;;; speak these names, so a run with a script is the same every time. The
-;;; machine's own globals are the wires the chips read; a test sets them
-;;; directly.
+;;; ---- the pads: the console's wires, read from the abstract HID state once a frame --------------
+;;; The joystick, paddle triggers, paddle pots and console switches are solved onto *HID-CONTROLS*
+;;; (src/lib/hid.lisp: A2600-PAD). The machine's own globals are the wires the chips read; a test
+;;; sets them directly.
 
-(defconstant +pad-select+ #x01)
-(defconstant +pad-start+ #x08)
-(defconstant +pad-up+ #x10)
-(defconstant +pad-right+ #x20)
-(defconstant +pad-down+ #x40)
-(defconstant +pad-left+ #x80)
-(defconstant +pad-cross+ #x4000)
-(defconstant +pad-circle+ #x2000)
+;; the Atari 2600's per-port controls: joystick directions (bits 0-3), fire / paddle triggers (4-5),
+;; console select / reset (6-7), and the two paddle pots (left stick X and Y, 0..255)
+(defhid-pad a2600-pad
+  (up      :button :place (-30 -10) :bit 0)
+  (down    :button :place (-30 10)  :bit 1)
+  (left    :button :place (-40 0)   :bit 2)
+  (right   :button :place (-20 0)   :bit 3)
+  (fire    :button :place (30 10)   :bit 4)
+  (fire2   :button :place (40 0)    :bit 5)
+  (select  :button :place (-10 -5)  :bit 6 :role :select)
+  (reset   :button :place (10 -5)   :bit 7 :role :start)
+  (paddle0 :axis   :axis :x :place (-15 20) :form :u8)
+  (paddle1 :axis   :axis :y :place (-15 20) :form :u8))
 
 ;; the controllers: 0 a joystick, 1 paddles (an option, main.lisp)
 (defconstant +ctrl-joy+ 0)
@@ -86,41 +88,25 @@
 (defparameter *fire-pin* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 1)
   "per port: 1 the fire button released, 0 pressed (INPT4 the left port's, INPT5 the right's)")
 
-(defun joy-bits (state)
-  "a joystick's closed switches as +JOY-UP+ .. +JOY-RIGHT+, from a host pad's buttons"
-  (declare (type u64 state))
-  (logior (if (logtest state +pad-up+) +joy-up+ 0)
-          (if (logtest state +pad-down+) +joy-down+ 0)
-          (if (logtest state +pad-left+) +joy-left+ 0)
-          (if (logtest state +pad-right+) +joy-right+ 0)))
-
-(defun paddle-axis (axes low)
-  "a stick byte of host-pad-axes (LOW set for its low byte) as the pot's place: 255 at one end,
-   0 at the other, 128 at the centre"
-  (declare (type u32 axes) (type u8 low))
-  (let ((b (if (= low 1) (logand axes #xFF) (logand (ash axes -8) #xFF))))
-    (declare (type u32 b))
-    (- 255 b)))
-
 (defun read-pads ()
-  "the platform's pads into the console's wires: at each frame's start, as the joystick ports
+  "the abstract HID state's pads into the console's wires: at each frame's start, as the joystick ports
    are read once a frame in practice (the latch, tia.lisp, still works on the byte)"
-  (let ((s0 (host-pad-state 0)) (s1 (host-pad-state 1))
-        (a0 (host-pad-axes 0)) (a1 (host-pad-axes 1)))
-    (declare (type u64 s0 s1) (type u32 a0 a1))
+  (let* ((s0 (host-hid-sample 0)) (s1 (host-hid-sample 1))
+         (b0 (hid-pad-buttons a2600-pad s0 0)) (b1 (hid-pad-buttons a2600-pad s1 1)))
+    (declare (type u64 s0 s1) (type u32 b0 b1))
     ;; joysticks: the pad's directions and its fire button (INPT4 the left port's, INPT5 the right's)
-    (setf (aref *joy-port* 0) (joy-bits s0)
-          (aref *joy-port* 1) (joy-bits s1)
-          (aref *paddle-trig* 0) (if (logtest s0 +pad-cross+) 1 0)
-          (aref *paddle-trig* 1) (if (logtest s0 +pad-circle+) 1 0)
-          (aref *paddle-trig* 2) (if (logtest s1 +pad-cross+) 1 0)
-          (aref *paddle-trig* 3) (if (logtest s1 +pad-circle+) 1 0)
-          (aref *paddle-pos* 0) (paddle-axis a0 0)
-          (aref *paddle-pos* 1) (paddle-axis a0 1)
-          (aref *paddle-pos* 2) (paddle-axis a1 0)
-          (aref *paddle-pos* 3) (paddle-axis a1 1)
-          (aref *fire-pin* 0) (if (logtest s0 +pad-cross+) 0 1)
-          (aref *fire-pin* 1) (if (logtest s1 +pad-cross+) 0 1))
+    (setf (aref *joy-port* 0) (logand b0 #xF)
+          (aref *joy-port* 1) (logand b1 #xF)
+          (aref *paddle-trig* 0) (if (logbitp 4 b0) 1 0)
+          (aref *paddle-trig* 1) (if (logbitp 5 b0) 1 0)
+          (aref *paddle-trig* 2) (if (logbitp 4 b1) 1 0)
+          (aref *paddle-trig* 3) (if (logbitp 5 b1) 1 0)
+          (aref *paddle-pos* 0) (- 255 (hid-pad-axis a2600-pad paddle0 0 s0))
+          (aref *paddle-pos* 1) (- 255 (hid-pad-axis a2600-pad paddle1 0 s0))
+          (aref *paddle-pos* 2) (- 255 (hid-pad-axis a2600-pad paddle0 1 s1))
+          (aref *paddle-pos* 3) (- 255 (hid-pad-axis a2600-pad paddle1 1 s1))
+          (aref *fire-pin* 0) (if (logbitp 4 b0) 0 1)
+          (aref *fire-pin* 1) (if (logbitp 4 b1) 0 1))
     (switch-pad s0)
     (tia-pins-update)
     nil))
@@ -145,10 +131,12 @@
 ;; the console switches the host pad drives while the run goes on: SELECT and RESET are
 ;; momentary (SPG PIA 4.1: "0 = switch pressed")
 (defun switch-pad (state)
-  "a host pad's SELECT and START bits into the console's momentary switches"
+  "a host sample's SELECT and START bits into the console's momentary switches"
   (declare (type u64 state))
-  (setq *sw-select* (if (logtest state +pad-select+) 0 1)
-        *sw-reset* (if (logtest state +pad-start+) 0 1))
+  (let ((b (hid-pad-buttons a2600-pad state 0)))
+    (declare (type u32 b))
+    (setq *sw-select* (if (logbitp 6 b) 0 1)
+          *sw-reset* (if (logbitp 7 b) 0 1)))
   nil)
 
 ;;; ---- port A's pins ------------------------------------------------------------------------------

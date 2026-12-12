@@ -1,0 +1,25 @@
+ps2-pad: 20 controls
+  select   button   -> select cost 0
+  l3       button   -> l3 cost 0
+  r3       button   -> r3 cost 0
+  start    button   -> start cost 0
+  up       button   -> up cost 0
+  right    button   -> right cost 0
+  down     button   -> down cost 0
+  left     button   -> left cost 0
+  l2       button   -> l2 cost 50
+  r2       button   -> r2 cost 50
+  l1       button   -> l1 cost 0
+  r1       button   -> r1 cost 0
+  triangle button   -> north cost 0
+  circle   button   -> east cost 0
+  cross    button   -> south cost 0
+  square   button   -> west cost 0
+  rx       axis     -> rx cost 0
+  ry       axis     -> ry cost 0
+  lx       axis     -> lx cost 0
+  ly       axis     -> ly cost 0
+  transform: (logand b 65535)
+  rule: proved
+  before: proved
+[exit 0]

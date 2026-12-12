@@ -1,0 +1,17 @@
+md-pad: 12 controls
+  up       button   -> up cost 0
+  down     button   -> down cost 0
+  left     button   -> left cost 0
+  right    button   -> right cost 0
+  b        button   -> south cost 0
+  c        button   -> east cost 0
+  a        button   -> west cost 0
+  start    button   -> start cost 0
+  z        button   -> r1 cost 0
+  y        button   -> north cost 0
+  x        button   -> l1 cost 0
+  mode     button   -> select cost 0
+  transform: (logior (ash (logand b 16384) -10) (ash (logand b 32768) -9) (ash (logand b 8192) -8) (ash (logand b 192) -5) (ash (logand b 16) -4) (ash (logand b 6144) -3) (ash (logand b 32) -2) (logand b 1024) (ash (logand b 8) 4) (ash (logand b 1) 11))
+  rule: proved
+  before: proved
+[exit 0]

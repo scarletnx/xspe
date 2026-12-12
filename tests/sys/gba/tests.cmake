@@ -41,6 +41,9 @@
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
 if(XSPE_MACHINE STREQUAL "gba")
     xspe_test_input(XSPE_GBA_TESTS_DIR PATH "a jsmolka/gba-tests checkout ([GBATESTS], docs/refs.md)" gba_jsmolka_*)
+    # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+    xspe_eval_test(gba_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D}
+        ${XSPE_PSG} ${XSPE_GBADS} ${XSPE_GBA} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
 endif()
 if(NOT XSPE_MACHINE STREQUAL "gba" OR NOT TARGET ${XSPE_PREFIX})
     return()

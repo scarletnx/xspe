@@ -8,3 +8,8 @@ if(XSPE_REGEN AND XSPE_P3FNGEN)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/p3fngen/funcs.lisp -DREF=${XSPE_PS3_FUNCS_LISP}
             -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
 endif()
+if(XSPE_MACHINE STREQUAL "ps3")
+    # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+    xspe_eval_test(ps3_hidpad ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+        ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
+endif()

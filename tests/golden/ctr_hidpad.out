@@ -1,0 +1,21 @@
+ctr-pad: 16 controls
+  a        button   -> east cost 0
+  b        button   -> south cost 0
+  select   button   -> select cost 0
+  start    button   -> start cost 0
+  right    button   -> right cost 0
+  left     button   -> left cost 0
+  up       button   -> up cost 0
+  down     button   -> down cost 0
+  r        button   -> r1 cost 0
+  l        button   -> l1 cost 0
+  x        button   -> north cost 0
+  y        button   -> west cost 0
+  zl       button   -> l2 cost 50
+  zr       button   -> r2 cost 50
+  cx       axis     -> lx cost 0
+  cy       axis     -> ly cost 0
+  transform: (logior (ash (logand b 24576) -13) (ash (logand b 32768) -4) (ash (logand b 2048) -3) (ash (logand b 4224) -2) (ash (logand b 1056) -1) (logand b 8) (ash (logand b 64) 1) (ash (logand b 17) 2) (ash (logand b 768) 6))
+  rule: proved
+  before: proved
+[exit 0]

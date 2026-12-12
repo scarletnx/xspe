@@ -347,9 +347,10 @@
 (defun pad-switches (port)
   "pad PORT's switch halfword (active low), #xFFFF when absent -> + #x10000 when connected"
   (declare (type u32 port))
-  (let ((s (host-pad-state port)))
+  (let ((s (host-hid-sample port)))
+    (declare (type u64 s))
     (if (logbitp 32 s)
-        (logior #x10000 (logand (lognot s) #xFFFF))
+        (logior #x10000 (hid-pad-buttons ps1-pad s port))
         #xFFFF)))
 
 (defun pad-poll-buf (port buf)

@@ -152,8 +152,9 @@ events) as a `:stream` row.
 4. Add a test that proves the transform against the old mapping (`hid-check-pad`) and proves each
    composed table by SAT. Use the NES's tests/sys/nes/hidpad.lisp as the example.
 
-Still on the shims: PS2 (IOP SIO2 / DS2), PS3 (lv2 cellPad), N64 (PIF), GBA, GB, Mega Drive, Atari 2600,
-DS, 3DS (hid), Vita (input), PS4 (pad), the Cyber console's keyboard, the PS1 BIOS kernel's pad.
+Still on the shims: the Cyber console's keyboard (`host-key-event`, no `:direct` path yet); touch
+panels and mice still use `host-pointer` (src/lib/hosts.lisp). All guest pads are ported onto
+`DEFHID-PAD` and `HOST-HID-SAMPLE`.
 
 ## The state (the :struct path)
 
@@ -222,12 +223,19 @@ reads expand into straight-line code:
   rule and to the machine's hand-written mapping before the port, by SAT
   (src/isel/prove.lisp, tests/lib/hidprove.lisp `hid-check-pad`).
 
-The machines ported: the PS1's SIO pad (`ps1-pad`, src/sys/ps1/sio.lisp:
-identity, active low), the GameCube's SI controller (`gc-pad`,
-src/sys/gc/si.lisp), the Switch's hid service (`nx-pad`,
-src/sys/horizon/service/hid.lisp), the NES's controller (`nes-pad`, src/sys/nes/pad.lisp). Their tests: `ps1_hidpad`, `gc_hidpad`,
-`horizon_hidpad`, and the earlier `ps1_dev`, `gc_dev`, `gc_low`,
-`horizon_hid`, `horizon_amhid_run`, `horizon_hid_layout`, unchanged; `nes_hidpad`.
+The machines ported: the PS1's SIO and HLE BIOS pad (`ps1-pad`, src/sys/ps1/sio.lisp and
+src/sys/ps1/bios/kernel.lisp: identity, active low), the PS2's DualShock 2 (`ps2-pad`,
+src/sys/ps2/iop.lisp and ds2.lisp), the PS3's cellPad (`ps3-pad`, src/sys/ps3/lv2/pad.lisp), the
+Orbis pad (`orbis-pad`, src/sys/orbis/hle/pad.lisp), the Vita's SceCtrl (`vita-pad`,
+src/sys/vita/hle/sys.lisp), the GameCube's SI controller (`gc-pad`, src/sys/gc/si.lisp), the
+Switch's hid service (`nx-pad`, src/sys/horizon/service/hid.lisp), the NES's controller (`nes-pad`,
+src/sys/nes/pad.lisp), the Game Boy (`gb-pad`, src/sys/gb/joypad.lisp), the GBA (`gba-pad`,
+src/sys/gba/io.lisp), the Mega Drive (`md-pad`, src/sys/md/io.lisp), the DS (`nds-pad`,
+src/sys/nds/io.lisp), the 3DS (`ctr-pad`, src/sys/ctr/service/hid.lisp), the N64 (`n64-pad`,
+src/sys/n64/pif.lisp), and the Atari 2600 (`a2600-pad`, src/sys/a2600/riot.lisp). Their SAT-proved
+tests: `ps1_hidpad`, `ps2_hidpad`, `ps3_hidpad`, `orbis_hidpad`, `vita_hidpad`, `gc_hidpad`,
+`horizon_hidpad`, `nes_hidpad`, `gb_hidpad`, `gba_hidpad`, `md_hidpad`, `nds_hidpad`, `ctr_hidpad`,
+`n64_hidpad`, `a2600_hidpad`.
 
 To port another, see "Porting a shim guest" above.
 

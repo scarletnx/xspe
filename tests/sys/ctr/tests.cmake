@@ -13,6 +13,8 @@ if(XSPE_MACHINE STREQUAL "ctr")
                 "-DINPUT=${ctr_ipc_in};${CMAKE_CURRENT_LIST_DIR}/ipclist.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}
                 -P ${PROJECT_SOURCE_DIR}/tests/sys/horizon/ipclist.cmake)
         set_tests_properties(ctr_ipclist PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+        # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+        xspe_eval_test(ctr_hidpad ${ctr_ipc_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
     endif()
 endif()
 # The LCDs' glue (src/sys/ctr/gpulcd.lisp, with lcdfix.lisp standing in for the presenter's picture, so no

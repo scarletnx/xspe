@@ -3,10 +3,9 @@
 ;;;;
 ;;;; SceDisplay: the frame buffer (display.lisp shows it at the next vblank),
 ;;;; waits for vblanks (the thread blocks until the display's next one).
-;;;; SceCtrl: pad 0 from the host (lib/hosts.lisp's host-pad-state, the
-;;;; DualShock order, which SceCtrl's buttons share but for the shoulders:
-;;;; the Vita's L and R are bits 8 and 9, the PS3's L1 and R1 here; L2 and R2
-;;;; become the PS TV's L1 and R1, bits 10 and 11) [VITAHEADERS psp2/ctrl.h].
+;;;; SceCtrl: pad 0 from the abstract HID state (src/lib/hid.lisp: HOST-HID-SAMPLE,
+;;;; VITA-PAD); the Vita's L and R are bits 8 and 9, L2 and R2 bits 10 and 11
+;;;; [VITAHEADERS psp2/ctrl.h].
 ;;;; SceAppUtil and SceAppMgr: the system's parameters a game reads (English,
 ;;;; cross to enter), the application's (a full game). ScePower: the clock
 ;;;; stays at 444 MHz whatever is asked (params.lisp), a full battery on
@@ -63,25 +62,46 @@
 (declaim (type u32 *ctrl-mode*))
 (defparameter *ctrl-mode* 0)        ; SCE_CTRL_MODE_DIGITAL
 
-(defun ctrl-buttons ()
-  "pad 0's buttons as SceCtrl's"
-  (let ((s (host-pad-state 0)))
-    (logior (logand s #xF0FF) (if (logbitp 10 s) #x100 0) (if (logbitp 11 s) #x200 0)
-            (if (logbitp 8 s) #x400 0) (if (logbitp 9 s) #x800 0))))
+;; the Vita's controls (SceCtrlData: select..left 0..7, L/R 8..9, L2/R2 10..11, triangle..square 12..15;
+;; sticks 00h left/up, 80h centred) solved onto *HID-CONTROLS* (src/lib/hid.lisp)
+(defhid-pad vita-pad
+  (select   :button :place (-10 -5)  :bit 0 :role :select)
+  (l3       :button :place (-15 20)  :bit 1 :role :press)
+  (r3       :button :place (15 20)   :bit 2 :role :press)
+  (start    :button :place (10 -5)   :bit 3 :role :start)
+  (up       :button :place (-30 -10) :bit 4)
+  (right    :button :place (-20 0)   :bit 5)
+  (down     :button :place (-30 10)  :bit 6)
+  (left     :button :place (-40 0)   :bit 7)
+  (l1       :button :place (-30 -30) :bit 8)
+  (r1       :button :place (30 -30)  :bit 9)
+  (l2       :button :place (-30 -40) :bit 10)
+  (r2       :button :place (30 -40)  :bit 11)
+  (triangle :button :place (30 -10)  :bit 12)
+  (circle   :button :place (40 0)    :bit 13)
+  (cross    :button :place (30 10)   :bit 14)
+  (square   :button :place (20 0)    :bit 15)
+  (lx       :axis   :axis :x :place (-15 20) :form :u8)
+  (ly       :axis   :axis :y :place (-15 20) :form :u8)
+  (rx       :axis   :axis :x :place (15 20)  :form :u8)
+  (ry       :axis   :axis :y :place (15 20)  :form :u8))
 
 ;; SceCtrlData (32 bytes): the time stamp, the buttons, lx ly rx ry, then each button's pressure
 (defun ctrl-peek (data count)
   (declare (type u32 data count))
-  (let ((b (ctrl-buttons)) (axes (host-pad-axes 0)))
+  (let* ((s (host-hid-sample 0)) (b (hid-pad-buttons vita-pad s 0))
+         (lx (if (= *ctrl-mode* 0) 128 (hid-pad-axis vita-pad lx 0 s)))
+         (ly (if (= *ctrl-mode* 0) 128 (hid-pad-axis vita-pad ly 0 s)))
+         (rx (if (= *ctrl-mode* 0) 128 (hid-pad-axis vita-pad rx 0 s)))
+         (ry (if (= *ctrl-mode* 0) 128 (hid-pad-axis vita-pad ry 0 s))))
+    (declare (type u64 s) (type u32 b lx ly rx ry))
     (dotimes (i count)
       (let ((d (+ data (* 32 i))))
         (guest-zero d 32)
         (mem-write 64 d (process-usec) :le)
         (mem-write 32 (+ d 8) b :le)
-        (mem-write 8 (+ d 12) (if (= *ctrl-mode* 0) 128 (ldb (byte 8 8) axes)))
-        (mem-write 8 (+ d 13) (if (= *ctrl-mode* 0) 128 (ldb (byte 8 0) axes)))
-        (mem-write 8 (+ d 14) (if (= *ctrl-mode* 0) 128 (ldb (byte 8 24) axes)))
-        (mem-write 8 (+ d 15) (if (= *ctrl-mode* 0) 128 (ldb (byte 8 16) axes)))))
+        (mem-write 8 (+ d 12) lx) (mem-write 8 (+ d 13) ly)
+        (mem-write 8 (+ d 14) rx) (mem-write 8 (+ d 15) ry)))
     count))
 
 (defvhle "sceCtrlPeekBufferPositive" :ret :u32 :args ((port :u32) (data :addr) (count :u32))

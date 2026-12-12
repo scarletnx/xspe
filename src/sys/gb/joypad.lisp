@@ -43,8 +43,19 @@
   (setq *joyp-sel* (logand v #x30))
   (joyp-update))
 
-(defun pad-set (digital)
-  "the host pad's digital bits (src/lib/hosts.lisp's layout) onto the eight buttons"
-  (declare (type u32 digital))
-  (setq *pad* (pad-map digital (circle 0) (cross 1) (select 2) (start 3) (right 4) (left 5) (up 6) (down 7)))
+;; the Game Boy's eight buttons (A B Select Start Right Left Up Down) solved onto *HID-CONTROLS*
+(defhid-pad gb-pad
+  (a      :button :place (40 0)    :bit 0)
+  (b      :button :place (30 10)   :bit 1)
+  (select :button :place (-10 -5)  :bit 2 :role :select)
+  (start  :button :place (10 -5)   :bit 3 :role :start)
+  (right  :button :place (-20 0)   :bit 4)
+  (left   :button :place (-40 0)   :bit 5)
+  (up     :button :place (-30 -10) :bit 6)
+  (down   :button :place (-30 10)  :bit 7))
+
+(defun pad-set (s)
+  "slot 0's sample S (abstract button bits) onto the eight buttons"
+  (declare (type u64 s))
+  (setq *pad* (logand (hid-pad-buttons gb-pad s 0) #xFF))
   (joyp-update))

@@ -1,10 +1,9 @@
 ;;;; pad.lisp - cellPad (exported by the sys_io library).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Pads come from the host (hosts.lisp): host-pad-state gives the
-;;;; connection and the digital buttons, host-pad-axes the two sticks (the
-;;;; unix resolute has no input devices; with SDL 3 the keyboard and the
-;;;; first gamepad are pad 0, docs/run.md). The pressure of a pressed
+;;;; Pads come from the abstract HID state (src/lib/hid.lisp): HOST-HID-SAMPLE
+;;;; samples a slot at the guest's poll and PS3-PAD's solved transform gives
+;;;; the digital buttons and sticks. The pressure of a pressed
 ;;;; button is full (255) in press mode; the motion sensors are at rest. A pad
 ;;;; is a standard one as RPCS3's handlers make it: press and sensor modes, the
 ;;;; high-precision sticks and the actuators (RPCS3's Input/*_handler.cpp and
@@ -62,9 +61,32 @@
                  (12 2 #x10) (13 2 #x20) (14 2 #x40) (15 2 #x80)      ; triangle circle cross square
                  (16 2 #x04) (17 2 #x08) (18 2 #x01) (19 2 #x02)))))  ; L1 R1 L2 R2
 
+;; the DualShock 3's controls (CellPadData digital1/digital2 bits 0-15; sticks 00h left/up, 80h centred)
+(defhid-pad ps3-pad
+  (select   :button :place (-10 -5)  :bit 0 :role :select)
+  (l3       :button :place (-15 20)  :bit 1 :role :press)
+  (r3       :button :place (15 20)   :bit 2 :role :press)
+  (start    :button :place (10 -5)   :bit 3 :role :start)
+  (up       :button :place (-30 -10) :bit 4)
+  (right    :button :place (-20 0)   :bit 5)
+  (down     :button :place (-30 10)  :bit 6)
+  (left     :button :place (-40 0)   :bit 7)
+  (l2       :button :place (-30 -40) :bit 8)
+  (r2       :button :place (30 -40)  :bit 9)
+  (l1       :button :place (-30 -30) :bit 10)
+  (r1       :button :place (30 -30)  :bit 11)
+  (triangle :button :place (30 -10)  :bit 12)
+  (circle   :button :place (40 0)    :bit 13)
+  (cross    :button :place (30 10)   :bit 14)
+  (square   :button :place (20 0)    :bit 15)
+  (rx       :axis   :axis :x :place (15 20)  :form :u8)
+  (ry       :axis   :axis :y :place (15 20)  :form :u8)
+  (lx       :axis   :axis :x :place (-15 20) :form :u8)
+  (ly       :axis   :axis :y :place (-15 20) :form :u8))
+
 (defun pad-connected (port)
   (declare (type (unsigned-byte 32) port))
-  (logtest (host-pad-state port) (ash 1 32)))
+  (logtest (host-hid-sample port) (ash 1 32)))
 
 (defhle "sys_io" "cellPadInit" ((max-connect u32))
   (cond ((/= *pad-max-connect* 0) cell_pad_error_already_initialized)
@@ -81,25 +103,32 @@
 (defhle "sys_io" "cellPadGetData" ((port-no u32) (data u32))
   (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
         ((or (>= port-no cell_max_pads) (= data 0)) cell_pad_error_invalid_parameter)
-        ((or (>= port-no *pad-max-connect*) (not (pad-connected port-no))) cell_pad_error_no_device)
+        ((>= port-no *pad-max-connect*) cell_pad_error_no_device)
         (t
-         (let ((s (host-pad-state port-no)))
-           (guest-fill data (guest-sizeof cell-pad-data) 0)
-           ;; TODO: report len 0 when nothing changed since the last read
-           (guest-set cell-pad-data len data 24)
-           (guest-set cell-pad-data button data 2 (ldb (byte 8 0) s))
-           (guest-set cell-pad-data button data 3 (ldb (byte 8 8) s))
-           ;; right stick x y, left stick x y: 0..255, centred at #x80
-           (let ((axes (host-pad-axes port-no)))
-             (dotimes (i 4) (guest-set cell-pad-data button data (+ 4 i) (ldb (byte 8 (- 24 (* 8 i))) axes))))
-           ;; pressure: right, left, up, down, triangle, circle, cross, square, L1, R1, L2, R2
-           (when (logtest (aref *pad-setting* port-no) cell_pad_setting_press_on)
-             (let ((d1 (ldb (byte 8 0) s)) (d2 (ldb (byte 8 8) s)))
-               (pad-put-pressure data d1 d2)))
-           ;; sensors centred at 512, gravity 399 (TODO: motion from the host)
-           (dotimes (i 3) (guest-set cell-pad-data button data (+ 20 i) 512))
-           (guest-set cell-pad-data button data 23 399)
-           cell_ok))))
+         (let ((s (host-hid-sample port-no)))
+           (declare (type (unsigned-byte 64) s))
+           (if (not (logbitp 32 s))
+               cell_pad_error_no_device
+               (let ((b (hid-pad-buttons ps3-pad s port-no)))
+                 (declare (type (unsigned-byte 32) b))
+                 (guest-fill data (guest-sizeof cell-pad-data) 0)
+                 ;; TODO: report len 0 when nothing changed since the last read
+                 (guest-set cell-pad-data len data 24)
+                 (guest-set cell-pad-data button data 2 (ldb (byte 8 0) b))
+                 (guest-set cell-pad-data button data 3 (ldb (byte 8 8) b))
+                 ;; right stick x y, left stick x y: 0..255, centred at #x80
+                 (guest-set cell-pad-data button data 4 (hid-pad-axis ps3-pad rx port-no s))
+                 (guest-set cell-pad-data button data 5 (hid-pad-axis ps3-pad ry port-no s))
+                 (guest-set cell-pad-data button data 6 (hid-pad-axis ps3-pad lx port-no s))
+                 (guest-set cell-pad-data button data 7 (hid-pad-axis ps3-pad ly port-no s))
+                 ;; pressure: right, left, up, down, triangle, circle, cross, square, L1, R1, L2, R2
+                 (when (logtest (aref *pad-setting* port-no) cell_pad_setting_press_on)
+                   (let ((d1 (ldb (byte 8 0) b)) (d2 (ldb (byte 8 8) b)))
+                     (pad-put-pressure data d1 d2)))
+                 ;; sensors centred at 512, gravity 399 (TODO: motion from the host)
+                 (dotimes (i 3) (guest-set cell-pad-data button data (+ 20 i) 512))
+                 (guest-set cell-pad-data button data 23 399)
+                 cell_ok))))))
 
 (defhle "sys_io" "cellPadGetInfo2" ((info u32))
   (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)

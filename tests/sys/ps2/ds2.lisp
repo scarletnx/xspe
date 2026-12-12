@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Each transfer is one queue entry by PIO, as padman's are: its bytes by
 ;;;; DATA_OUT, its answer by DATA_IN after the start. The host's pad is the
-;;;; test's own (host-pad-state and host-pad-axes defined again): port 0 a
+;;;; abstract HID reference state (REF-HID-SET): port 0 a
 ;;;; pad, port 1 none. The answers are [PS2TEK]'s "SIO2 Controller
 ;;;; Commands": the header (FFh, the mode, 5Ah), the data in each mode, config
 ;;;; mode and its commands, the rumble's bytes, and nothing from an empty port
@@ -16,10 +16,10 @@
       (format t "ok ~A~%" label)
       (error "FAIL ~A: got ~S, want ~S" label got want)))
 
-(defparameter *buttons* 0)
-(defparameter *axes* #x80808080)
-(defun host-pad-state (port) (if (= port 0) (logior (ash 1 32) *buttons*) 0))
-(defun host-pad-axes (port) (declare (ignore port)) *axes*)
+(defun set-pad (buttons &optional (axes #x80808080))
+  "set slot 0's buttons and packed stick bytes (RX RY LX LY) in the reference HID state"
+  (flet ((s16 (sh) (- (* (ldb (byte 8 sh) axes) 256) 32768)))
+    (ref-hid-set 0 buttons (s16 8) (s16 0) (s16 24) (s16 16))))
 
 (defun xfer (port bytes rx)
   "one transfer to PORT of BYTES, RX bytes kept -> the answer's bytes and RECV1"
@@ -33,6 +33,7 @@
 (defun pad (bytes &optional (rx (length bytes))) (first (xfer 0 bytes rx)))
 
 (defun ds2-main ()
+  (ref-hid-reset)
   (stage-reset)
   (setq *kern-log* 0)
   (iop-cpu-reset)
@@ -40,7 +41,7 @@
   ;; ---- digital, at power on
   (check "42h, nothing pressed: FF 41 5A, the buttons FF FF; RECV1 #x1100"
          (xfer 0 '(1 #x42 0 0 0) 5) '((#xFF #x41 #x5A #xFF #xFF) #x1100))
-  (setq *buttons* (logior (ash 1 4) (ash 1 14)))       ; up, cross
+  (set-pad (logior (ash 1 4) (ash 1 14)))       ; up, cross
   (check "up and cross pressed: EF BF (active low)" (pad '(1 #x42 0 0 0)) '(#xFF #x41 #x5A #xEF #xBF))
   (check "digital, 9 kept: FF past its data" (pad '(1 #x42 0 0 0 0 0 0 0)) '(#xFF #x41 #x5A #xEF #xBF #xFF #xFF #xFF #xFF))
   ;; ---- config mode and its commands
@@ -61,7 +62,7 @@
   (check "41h: its mask, 0 0 5A" (nthcdr 3 (pad '(1 #x41 0 #x5A #x5A #x5A #x5A #x5A #x5A))) '(#xFF #xFF 3 0 0 #x5A))
   (check "43h 0 in config: zeros, then out" (pad '(1 #x43 0 0 0 0 0 0 0)) '(#xFF #xF3 #x5A 0 0 0 0 0 0))
   ;; ---- the data with the sticks and the pressures (79h)
-  (setq *axes* #x10203040)
+  (set-pad (logior (ash 1 4) (ash 1 14)) #x10203040)
   (check "42h in 79h: buttons, sticks RX RY LX LY, pressures (up and cross FF)"
          (pad (list* 1 #x42 0 (loop repeat 18 collect 0)))
          '(#xFF #x79 #x5A #xEF #xBF #x10 #x20 #x30 #x40 0 0 #xFF 0 0 0 #xFF 0 0 0 0 0))

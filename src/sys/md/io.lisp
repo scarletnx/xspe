@@ -123,15 +123,26 @@
       (t (setf (aref *serial* r) v))))
   nil)
 
-(defun pad-set (p digital)
-  "the host pad's digital bits (src/lib/hosts.lisp) onto port P's 6-button pad"
-  (declare (type u8 p) (type u32 digital))
+;; the Mega Drive's 6-button pad (Up Down Left Right B C A Start Z Y X Mode) solved onto *HID-CONTROLS*
+(defhid-pad md-pad
+  (up    :button :place (-30 -10) :bit 0)
+  (down  :button :place (-30 10)  :bit 1)
+  (left  :button :place (-40 0)   :bit 2)
+  (right :button :place (-20 0)   :bit 3)
+  (b     :button :place (30 10)   :bit 4)
+  (c     :button :place (40 0)    :bit 5)
+  (a     :button :place (20 0)    :bit 6)
+  (start :button :place (10 -5)   :bit 7 :role :start)
+  (z     :button :place (30 -30)  :bit 8)
+  (y     :button :place (30 -10)  :bit 9)
+  (x     :button :place (-30 -30) :bit 10)
+  (mode  :button :place (-10 -5)  :bit 11 :role :select))
+
+(defun pad-set (p s)
+  "slot P's sample S (abstract button bits) onto port P's 6-button pad"
+  (declare (type u8 p) (type u64 s))
   (when (< p 2)
-    (setf (aref *pad* p)
-          (pad-map digital
-                   (up 0) (down 1) (left 2) (right 3)
-                   (cross 4) (circle 5) (square 6) (start 7)
-                   (r1 8) (triangle 9) (l1 10) (select 11))))
+    (setf (aref *pad* p) (hid-pad-buttons md-pad s p)))
   nil)
 
 (defun io-power-on ()

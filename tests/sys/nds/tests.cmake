@@ -33,6 +33,9 @@ if(XSPE_MACHINE STREQUAL "nds")
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/arm7.lisp)
     xspe_eval_test(nds_arm7 ${nds_arm7} ${nds_t}/runarm7.lisp)
     xspe_lower_test(nds_arm7 ${nds_arm7})
+    # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+    xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+        ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_HID_PROVE} ${nds_t}/hidpad.lisp)
 endif()
 # Both CPUs on a card of our own (card.s, card9.s, card7.s; mkcard.cmake: llvm-mc and llvm-objcopy), which has no
 # SDK's module parameters, so its ARM7 program runs: the ARM9 sends a word over the IPC FIFO and the ARM7 answers it

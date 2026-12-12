@@ -1,0 +1,21 @@
+n64-pad: 16 controls
+  a        button   -> south cost 0
+  b        button   -> west cost 0
+  z        button   -> l2 cost 50
+  start    button   -> start cost 100
+  up       button   -> up cost 0
+  down     button   -> down cost 0
+  left     button   -> left cost 0
+  right    button   -> right cost 0
+  l        button   -> l1 cost 0
+  r        button   -> r1 cost 0
+  c-up     button   -> ry- cost 150
+  c-down   button   -> ry+ cost 150
+  c-left   button   -> rx- cost 150
+  c-right  button   -> rx+ cost 150
+  sx       axis     -> lx cost 0
+  sy       axis     -> ly cost 0
+  transform: (logior (ash (logand b 2048) -7) (ash (logand b 1024) -5) (ash (logand b 32768) -1) (ash (logand b 16384) 1) (ash (logand b 128) 2) (ash (logand b 32) 3) (ash (logand b 64) 4) (ash (logand b 256) 5) (ash (logand b 16) 7) (ash (logand b 8) 9) (if (< (host-hid-axis 0 3) -16384) 8 0) (if (> (host-hid-axis 0 3) 16384) 4 0) (if (< (host-hid-axis 0 2) -16384) 2 0) (if (> (host-hid-axis 0 2) 16384) 1 0))
+  rule: proved
+  before: proved
+[exit 0]

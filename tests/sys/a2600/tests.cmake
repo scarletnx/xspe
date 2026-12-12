@@ -11,6 +11,11 @@ if(XSPE_MACHINE STREQUAL "a2600")
     set(a2600_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502}
         ${XSPE_A2600})
     xspe_eval_test(a2600_dev ${a2600_lisp} ${a2600_t}/dev.lisp)
+    # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+    xspe_eval_test(a2600_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502}
+        ${PROJECT_SOURCE_DIR}/src/sys/a2600/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/a2600/sched.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/a2600/cart.lisp ${PROJECT_SOURCE_DIR}/src/sys/a2600/riot.lisp
+        ${XSPE_HID_PROVE} ${a2600_t}/hidpad.lisp)
 endif()
 
 # a cartridge the user has (never in git): the binary boots it and runs FRAMES

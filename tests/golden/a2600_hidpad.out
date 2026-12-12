@@ -1,0 +1,15 @@
+a2600-pad: 10 controls
+  up       button   -> up cost 0
+  down     button   -> down cost 0
+  left     button   -> left cost 0
+  right    button   -> right cost 0
+  fire     button   -> south cost 0
+  fire2    button   -> east cost 0
+  select   button   -> select cost 0
+  reset    button   -> start cost 0
+  paddle0  axis     -> lx cost 0
+  paddle1  axis     -> ly cost 0
+  transform: (logior (ash (logand b 16384) -10) (ash (logand b 8192) -8) (ash (logand b 192) -5) (ash (logand b 16) -4) (ash (logand b 32) -2) (ash (logand b 8) 4) (ash (logand b 1) 6))
+  rule: proved
+  before: proved
+[exit 0]
