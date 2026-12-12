@@ -316,6 +316,10 @@
               (aref (gw-slot w) (- (gw-n w) 1)) slot))))
   1)
 
+(defmacro amd-mimg-op (isa lo)
+  "the MIMG opcode of LO: GCN's [24:18], RDNA's [24:18] with OP_HI [0] in bit 7"
+  `(amd-isa-case ,isa (ldb (byte 7 18) ,lo) (logior (ldb (byte 7 18) ,lo) (ash (ldb (byte 1 0) ,lo) 7))))
+
 (defun gcn-walk-program (w address)
   "walk the program at ADDRESS with the user SGPRs already in W's registers and table -> 1, or 0 (gw-why)"
   (declare (type gcn-walk w) (type u32 address))
@@ -441,7 +445,7 @@
              (declare (type u32 r v0 v1 v2 v3 fmt o store))
              (gw-push w pc (gw-buffer w v0 v1 v2 v3 fmt store))
              (setq pc next)))
-          ((and (= f (gfmt mimg)) (= (ldb (byte 7 18) lo) 14))
+          ((and (= f (gfmt mimg)) (= (amd-mimg-op isa lo) 14))
            ;; image_get_resinfo: the T#'s sizes into the table (width, height, depth or slices, levels),
            ;; the translator shifts them by the lane's level
            (let* ((r (* 4 (ldb (byte 5 16) hi))) (ty (ldb (byte 4 28) (aref (gw-sgpr w) (+ r 3)))) (slot (gw-tn w)))
@@ -454,9 +458,9 @@
              (gw-mix w (ash ty 8))
              (gw-push w pc slot)
              (setq pc next)))
-          ((and (= f (gfmt mimg)) (< (ldb (byte 7 18) lo) 16))
+          ((and (= f (gfmt mimg)) (< (amd-mimg-op isa lo) 16))
            ;; image_load*, image_store*: a storage image (no sampler)
-           (let ((o (ldb (byte 7 18) lo)))
+           (let ((o (amd-mimg-op isa lo)))
              (declare (type u32 o))
              (gw-push w pc (gw-storage w (* 4 (ldb (byte 5 16) hi)) (if (and (>= o 8) (<= o 13)) 1 0)))
              (setq pc next)))
@@ -1285,22 +1289,37 @@
 ;;; _mip forms not taken: level 0); the LDS a Workgroup array of LDS_SIZE x 128 dwords (an address
 ;;; beyond it clamped to its last dword); s_barrier a workgroup control barrier.
 
-(defun gx-storage-op (x w slot)
-  "image_load, image_load_mip, image_store, image_store_mip of storage image SLOT -> 1, or 0 when not
-   translated (another form, no format, an image that is not 1D or 2D)"
-  (declare (type gcn-xl x) (type gcn-walk w) (type u32 slot))
-  (let* ((lo (gx-lo x)) (hi (gx-hi x)) (m (gx-m x)) (sh (gx-sh x)) (op (ldb (byte 7 18) lo))
+(defun gx-storage-op (x w at slot)
+  "image_load, image_load_mip, image_store, image_store_mip of storage image SLOT at AT -> 1, or 0
+   when not translated (another form, RDNA D16, no format, an image that is not 1D or 2D)"
+  (declare (type gcn-xl x) (type gcn-walk w) (type u32 at slot))
+  (let* ((lo (gx-lo x)) (hi (gx-hi x)) (m (gx-m x)) (sh (gx-sh x)) (isa (gx-isa x))
+         (op (amd-mimg-op isa lo))
          (dmask (ldb (byte 4 8) lo)) (vaddr (ldb (byte 8 0) hi)) (vdata (ldb (byte 8 8) hi))
+         (d16 (amd-isa-case isa 0 (ldb (byte 1 31) hi)))
+         (a16 (amd-isa-case isa 0 (ldb (byte 1 30) hi)))
+         (nsa (amd-isa-case isa 0 (ldb (byte 2 1) lo)))
          (format (if (< slot 4) (aref (gx-sto-format x) slot) 0))
          (ty (if (< slot 4) (ldb (byte 4 28) (aref (gw-sto w) (+ (* 8 slot) 3))) 0))
          (i32 (isa.spirv::sps-t-i32 sh)))
-    (declare (type u32 lo hi op dmask vaddr vdata format ty i32))
-    (when (or (= format 0) (not (or (= ty 8) (= ty 9))) (not (or (= op 0) (= op 1) (= op 8) (= op 9))))
+    (declare (type u32 lo hi op dmask vaddr vdata d16 a16 nsa format ty i32) (type u8 isa))
+    (when (or (= format 0) (/= d16 0) (and (/= a16 0) (/= nsa 0))
+              (not (or (= ty 8) (= ty 9))) (not (or (= op 0) (= op 1) (= op 8) (= op 9))))
       (return-from gx-storage-op 0))
-    (let ((cx (isa.spirv:spv-op m OpBitcast i32 :new (gx-vgpr-get x vaddr)))
-          (cy (if (= ty 9) (isa.spirv:spv-op m OpBitcast i32 :new (gx-vgpr-get x (+ vaddr 1))) (isa.spirv::sps-i32 sh 0)))
-          (k 0))
-      (declare (type u32 cx cy k))
+    (let* ((raw (gx-vgpr-get x vaddr))
+           (cx (isa.spirv:spv-op m OpBitcast i32 :new
+                                 (if (/= a16 0)
+                                     (isa.spirv:spv-op m OpBitwiseAnd (gx-tu x) :new raw (gx-c x #xFFFF))
+                                     raw)))
+           (cy (cond ((/= ty 9) (isa.spirv::sps-i32 sh 0))
+                     ((/= a16 0)
+                      (isa.spirv:spv-op m OpBitcast i32 :new
+                                        (isa.spirv:spv-op m OpShiftRightLogical (gx-tu x) :new raw (gx-c x 16))))
+                     (t (let ((yreg (if (> nsa 0) (ldb (byte 8 0) (mem-read 32 (+ at 8) :le)) (+ vaddr 1))))
+                          (declare (type u32 yreg))
+                          (isa.spirv:spv-op m OpBitcast i32 :new (gx-vgpr-get x yreg))))))
+           (k 0))
+      (declare (type u32 raw cx cy k))
       (if (<= op 1)
           (let ((v (isa.spirv::sps-image-read sh slot format cx cy)))
             (dotimes (i 4)
@@ -1506,10 +1525,10 @@
         ((= f (gfmt vintrp)) (gx-interp x))
         ((or (= f (gfmt mubuf)) (= f (gfmt mtbuf)))
          (when (= (gx-buffer-load x w k slot) 0) (setf (gx-failed x) (+ op 1))))
-        ((and (= f (gfmt mimg)) (= (ldb (byte 7 18) lo) 14))
+        ((and (= f (gfmt mimg)) (= (amd-mimg-op isa lo) 14))
          (gx-resinfo x slot))
-        ((and (= f (gfmt mimg)) (< (ldb (byte 7 18) lo) 16))
-         (when (= (gx-storage-op x w slot) 0) (setf (gx-failed x) (+ op 1))))
+        ((and (= f (gfmt mimg)) (< (amd-mimg-op isa lo) 16))
+         (when (= (gx-storage-op x w at slot) 0) (setf (gx-failed x) (+ op 1))))
         ((= f (gfmt ds))
          (when (= (gx-lds x) 0) (setf (gx-failed x) (+ op 1))))
         ((= f (gfmt mimg))

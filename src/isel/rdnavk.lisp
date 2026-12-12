@@ -95,6 +95,8 @@
 
 (declaim (type (simple-array u64 (32)) *cs-key* *cs-pipe*) (type u32 *cs-count* *cs-next*)
          (type u32 *ps5-dispatches* *ps5-dispatch-skips* *ps5-dispatch-why* *ps5-dispatch-w32*)
+         (type (simple-array u32 (192)) *cs-img*)
+         (type (simple-array u32 (4)) *sto-image* *sto-target*) (type (simple-array u64 (4)) *sto-view*)
          (type (simple-array u32 (32)) *cs-buf-off*))
 (defparameter *cs-key* (make-array 32 :element-type 'u64 :initial-element 0))
 (defparameter *cs-pipe* (make-array 32 :element-type 'u64 :initial-element 0))
@@ -103,26 +105,37 @@
 (defparameter *ps5-dispatches* 0)       ; dispatches run
 (defparameter *ps5-dispatch-skips* 0)
 (defparameter *ps5-dispatch-why* 0)     ; the last skip's reason: 1 walk, 2 translate, 3 data, 5 pipeline,
-                                        ; 6 LDS too large, 7 a storage image
+                                        ; 6 LDS too large, 7 a storage image that cannot be made
 (defparameter *ps5-dispatch-w32* 0)     ; dispatches in wave32 (CS_W32_EN)
 (defparameter *cs-walk* (isel:make-gcn-walk :stage 2 :isa isel:+amd-gfx10+))
+(defparameter *cs-img* (make-array 192 :element-type 'u32 :initial-element 0))
+(defparameter *sto-image* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *sto-target* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *sto-view* (make-array 4 :element-type 'u64 :initial-element 0))
 (defparameter *cs-buf-off* (make-array 32 :element-type 'u32 :initial-element 0))
 
 ;;; ---- textures --------------------------------------------------------------------------------------
 
-(defmacro ps5-textures () 32)
+(defmacro ps5-textures () 64)
+(defmacro ps5-views () 128)
 
-(declaim (type (simple-array u64 (32)) *tex-key* *tex-hash*) (type (simple-array u32 (32)) *tex-image* *tex-vk*)
-         (type (simple-array u64 (32)) *tex-view*) (type (simple-array u64 (20)) *unit-view* *unit-sampler*)
-         (type (simple-array u32 (20)) *unit-layout*) (type u32 *tex-count* *tex-next* *dummy*)
+(declaim (type (simple-array u64 (64)) *tex-key* *tex-hash*) (type (simple-array u32 (64)) *tex-image* *tex-vk*)
+         (type (simple-array u32 (128)) *view-image*) (type (simple-array u64 (128)) *view-key* *view-handle*)
+         (type (simple-array u64 (20)) *unit-view* *unit-sampler*)
+         (type (simple-array u32 (20)) *unit-layout*)
+         (type u32 *tex-count* *tex-next* *view-count* *view-next* *dummy*)
          (type (simple-array u64 (16)) *smp-key* *smp-handle*) (type u32 *smp-count*))
-(defparameter *tex-key* (make-array 32 :element-type 'u64 :initial-element 0))
-(defparameter *tex-hash* (make-array 32 :element-type 'u64 :initial-element 0))
-(defparameter *tex-image* (make-array 32 :element-type 'u32 :initial-element 0))
-(defparameter *tex-vk* (make-array 32 :element-type 'u32 :initial-element 0))
-(defparameter *tex-view* (make-array 32 :element-type 'u64 :initial-element 0))
+(defparameter *tex-key* (make-array 64 :element-type 'u64 :initial-element 0))
+(defparameter *tex-hash* (make-array 64 :element-type 'u64 :initial-element 0))
+(defparameter *tex-image* (make-array 64 :element-type 'u32 :initial-element 0))
+(defparameter *tex-vk* (make-array 64 :element-type 'u32 :initial-element 0))
+(defparameter *view-image* (make-array 128 :element-type 'u32 :initial-element 0))
+(defparameter *view-key* (make-array 128 :element-type 'u64 :initial-element 0))
+(defparameter *view-handle* (make-array 128 :element-type 'u64 :initial-element 0))
 (defparameter *tex-count* 0)
 (defparameter *tex-next* 0)
+(defparameter *view-count* 0)
+(defparameter *view-next* 0)
 (defparameter *dummy* 0)
 (defparameter *dummy-view* 0)
 (defparameter *smp-key* (make-array 16 :element-type 'u64 :initial-element 0))
@@ -135,12 +148,46 @@
 
 (defun ps5-textures-close (p)
   (declare (type present p))
-  (dotimes (i *tex-count*)
-    (unless (= (aref *tex-view* i) 0) (vk-destroy-image-view (pr-device p) (aref *tex-view* i))))
+  (dotimes (i *view-count*)
+    (unless (= (aref *view-handle* i) 0) (vk-destroy-image-view (pr-device p) (aref *view-handle* i))))
   (unless (= *dummy-view* 0) (vk-destroy-image-view (pr-device p) *dummy-view*))
   (dotimes (i *smp-count*) (vk-destroy-sampler (pr-device p) (aref *smp-handle* i)))
-  (setq *tex-count* 0 *tex-next* 0 *dummy* 0 *dummy-view* 0 *smp-count* 0)
+  (setq *tex-count* 0 *tex-next* 0 *view-count* 0 *view-next* 0 *dummy* 0 *dummy-view* 0 *smp-count* 0)
   nil)
+
+(defun ps5-target-at (p address)
+  "the colour target image at guest ADDRESS -> its slot + 1, 0 for none"
+  (declare (type present p) (type u64 address))
+  (dotimes (i (pr-target-count p) 0)
+    (when (= (aref (pr-target-address p) i) address) (return (+ i 1)))))
+
+(defun ps5-forget-views (p image)
+  (declare (type present p) (type u32 image))
+  (dotimes (i *view-count*)
+    (when (= (aref *view-image* i) image)
+      (unless (= (aref *view-handle* i) 0) (vk-destroy-image-view (pr-device p) (aref *view-handle* i)))
+      (setf (aref *view-image* i) 0 (aref *view-key* i) 0 (aref *view-handle* i) 0)))
+  nil)
+
+(defun ps5-view (p image format view-type swizzle aspect)
+  "a view of IMAGE (level 0, layer 0), from the cache or made -> its handle, 0 on failure"
+  (declare (type present p) (type u32 image format view-type swizzle aspect))
+  (let ((key (present-mix (logior format (ash view-type 32) (ash aspect 40)) swizzle)))
+    (declare (type u64 key))
+    (dotimes (i *view-count*)
+      (when (and (= (aref *view-image* i) image) (= (aref *view-key* i) key))
+        (return-from ps5-view (aref *view-handle* i))))
+    (let ((v (vk-emit-image-view *present-arena* (pr-device p) (host-vkp-image-handle image) format view-type
+                                 swizzle aspect 1 1)))
+      (vka-reset *present-arena*)
+      (unless (= v 0)
+        (let ((slot (if (< *view-count* (ps5-views))
+                        (prog1 *view-count* (setq *view-count* (+ *view-count* 1)))
+                        (prog1 *view-next* (setq *view-next* (mod (+ *view-next* 1) (ps5-views)))))))
+          (unless (= (aref *view-handle* slot) 0)
+            (vk-destroy-image-view (pr-device p) (aref *view-handle* slot)))
+          (setf (aref *view-image* slot) image (aref *view-key* slot) key (aref *view-handle* slot) v)))
+      v)))
 
 (defun ps5-derive-image (g u img base)
   "texture unit U and sampler U of G from the walk's T# at IMG[BASE..BASE+7] and the S# after it -> the
@@ -159,7 +206,7 @@
           (gfx-ref g texture u layout) (gfx-code texture-layout linear)
           (gfx-ref g texture u tile-mode) sw
           (gfx-ref g texture u width) (+ 1 (logior (ldb (byte 2 30) t1) (ash (ldb (byte 12 0) t2) 2)))
-          (gfx-ref g texture u height) (+ 1 (ldb (byte 14 14) t2))
+          (gfx-ref g texture u height) (if (= ty 8) 1 (+ 1 (ldb (byte 14 14) t2)))
           (gfx-ref g texture u depth) 1
           (gfx-ref g texture u pitch) (+ 1 (logior (ldb (byte 2 30) t1) (ash (ldb (byte 12 0) t2) 2)))
           (gfx-ref g texture u levels) 1
@@ -185,7 +232,7 @@
       (setf (gfx-ref g sampler u border-r) (if (= b 2) 1.0 0.0) (gfx-ref g sampler u border-g) (if (= b 2) 1.0 0.0)
             (gfx-ref g sampler u border-b) (if (= b 2) 1.0 0.0)
             (gfx-ref g sampler u border-a) (if (or (= b 1) (= b 2)) 1.0 0.0)))
-    (if (and (/= code 0) (= ty 9)
+    (if (and (/= code 0) (or (= ty 8) (= ty 9))
              (or (= sw 0) (= sw isa.rdna:+tile-mode-render-target+) (= sw isa.rdna:+tile-mode-std-256b+)
                  (= sw isa.rdna:+tile-mode-std-4kb+) (= sw isa.rdna:+tile-mode-std-64kb+))
              (= (gcn-format-block-side code) 1)
@@ -218,19 +265,33 @@
             ((= mode isa.rdna:+tile-mode-render-target+) (wrap 32 (+ base (isa.rdna:rt-tile-offset b x y w))))
             (t (wrap 32 (+ base (isa.rdna:std-tile-offset mode b x y w))))))))
 
-(defun ps5-texture-view (p g u)
-  "unit U's view: its image from the cache, uploaded when new or changed -> the view, 0 when it cannot be made"
+(defun ps5-swizzle-word (code g u rtt)
+  "the view's component mapping of unit U: its swizzle over the format's channels, through the plan's
+   mapping (a render target's channels as they are)"
+  (declare (type u32 code) (type gfx g) (type u8 u) (type u1 rtt))
+  (let ((sw 0))
+    (declare (type u32 sw))
+    (dotimes (o 4)
+      (let ((s (case o (0 (gfx-ref g texture u swizzle-r)) (1 (gfx-ref g texture u swizzle-g))
+                 (2 (gfx-ref g texture u swizzle-b)) (otherwise (gfx-ref g texture u swizzle-a)))))
+        (setq sw (logior sw (ash (if (or (< s (gfx-code component-swizzle r)) (= rtt 1)) s
+                                     (vk-texture-channel code (- s (gfx-code component-swizzle r))))
+                                 (* 8 o))))))
+    sw))
+
+(defun ps5-texture-image (p g u)
+  "unit U's image from the cache, uploaded when new or changed -> its cache entry + 1, 0 when it cannot
+   be made. Non-sRGB images are created without MUTABLE_FORMAT so compute may bind them as storage"
   (declare (type present p) (type gfx g) (type u8 u))
   (let* ((code (gfx-ref g texture u format)) (vk (vk-format-of code :texture))
+         (srgb-flag (if (and (= (gfx-ref g texture u srgb) 7) (/= (vk-srgb-format vk) 0)) 1 0))
          (w (gfx-ref g texture u width)) (h (gfx-ref g texture u height)) (gbytes (gcn-format-bytes code))
          (hbytes (vk-format-host-bytes code :texture))
          (key (present-mix (present-mix (gfx-ref g texture u address) (logior code (ash w 16) (ash h 32)))
-                           (logior (gfx-ref g texture u tile-mode) (ash (gfx-ref g texture u srgb) 8)
-                                   (ash (gfx-ref g texture u swizzle-r) 16) (ash (gfx-ref g texture u swizzle-g) 24)
-                                   (ash (gfx-ref g texture u swizzle-b) 32) (ash (gfx-ref g texture u swizzle-a) 40))))
+                           (logior (gfx-ref g texture u tile-mode) (ash srgb-flag 8))))
          (hash #xCBF29CE484222325) (slot #xFFFFFFFF))
-    (declare (type u32 code vk w h gbytes hbytes slot) (type u64 key hash))
-    (when (or (= vk 0) (> (* w h) (* 4096 4096))) (return-from ps5-texture-view 0))
+    (declare (type u32 code vk srgb-flag w h gbytes hbytes slot) (type u64 key hash))
+    (when (or (= vk 0) (> (* w h) (* 4096 4096))) (return-from ps5-texture-image 0))
     ;; the content: 256 bytes of every 4 KiB of the rows' span
     (let ((span (* w h gbytes)) (base (wrap 32 (gfx-ref g texture u address))))
       (declare (type u32 span base))
@@ -239,19 +300,20 @@
     (dotimes (i *tex-count*)
       (when (= (aref *tex-key* i) key) (setq slot i) (return)))
     (when (and (/= slot #xFFFFFFFF) (= (aref *tex-hash* slot) hash))
-      (return-from ps5-texture-view (aref *tex-view* slot)))
+      (return-from ps5-texture-image (+ slot 1)))
     (when (= slot #xFFFFFFFF)
       (if (< *tex-count* (ps5-textures))
           (setq slot *tex-count* *tex-count* (+ *tex-count* 1))
           (setq slot *tex-next* *tex-next* (mod (+ *tex-next* 1) (ps5-textures))))
-      (unless (= (aref *tex-view* slot) 0) (vk-destroy-image-view (pr-device p) (aref *tex-view* slot)))
-      (unless (= (aref *tex-image* slot) 0) (host-vkp-image-free (aref *tex-image* slot)))
-      (setf (aref *tex-view* slot) 0 (aref *tex-key* slot) key (aref *tex-vk* slot) vk
-            (aref *tex-image* slot) (host-vkp-texture w h 1 1 1 vk (if (= (vk-srgb-format vk) 0) 0 4)))
-      (when (= (aref *tex-image* slot) 0) (setf (aref *tex-key* slot) 0) (return-from ps5-texture-view 0)))
+      (unless (= (aref *tex-image* slot) 0)
+        (ps5-forget-views p (aref *tex-image* slot))
+        (host-vkp-image-free (aref *tex-image* slot)))
+      (setf (aref *tex-key* slot) key (aref *tex-vk* slot) vk
+            (aref *tex-image* slot) (host-vkp-texture w h 1 1 1 vk (if (= srgb-flag 1) 4 0)))
+      (when (= (aref *tex-image* slot) 0) (setf (aref *tex-key* slot) 0) (return-from ps5-texture-image 0)))
     (let ((image (aref *tex-image* slot)) (at (present-align p)))
       (declare (type u32 image at))
-      (when (> (+ at (* w h hbytes)) (pr-upload-size p)) (return-from ps5-texture-view 0))
+      (when (> (+ at (* w h hbytes)) (pr-upload-size p)) (return-from ps5-texture-image 0))
       (dotimes (y h)
         (dotimes (x w)
           (ps5-convert code (ps5-texture-at g u x y) (+ at (* hbytes (+ x (* y w)))) gbytes)))
@@ -260,22 +322,31 @@
       (host-vkp-texture-copy image 0 0 w h 1 at)
       (host-vkp-image-use image 1)
       (setf (aref *tex-hash* slot) hash)
-      (when (= (aref *tex-view* slot) 0)
-        (let* ((srgb (and (= (gfx-ref g texture u srgb) 7) (/= (vk-srgb-format vk) 0)))
-               (sw 0))
-          (declare (type u32 sw))
-          (dotimes (o 4)
-            (let ((s (case o (0 (gfx-ref g texture u swizzle-r)) (1 (gfx-ref g texture u swizzle-g))
-                       (2 (gfx-ref g texture u swizzle-b)) (otherwise (gfx-ref g texture u swizzle-a)))))
-              (setq sw (logior sw (ash (if (< s (gfx-code component-swizzle r)) s
-                                           (vk-texture-channel code (- s (gfx-code component-swizzle r))))
-                                       (* 8 o))))))
-          (setf (aref *tex-view* slot)
-                (vk-emit-image-view *present-arena* (pr-device p) (host-vkp-image-handle image)
-                                    (if srgb (vk-srgb-format vk) vk) (vk-value VK_IMAGE_VIEW_TYPE_2D) sw
-                                    (vk-value VK_IMAGE_ASPECT_COLOR_BIT) 1 1))
-          (vka-reset *present-arena*)))
-      (aref *tex-view* slot))))
+      (+ slot 1))))
+
+(defun ps5-texture-view (p g u)
+  "unit U's sampled view: its colour target or cached texture -> the view, 0 when it cannot be made"
+  (declare (type present p) (type gfx g) (type u8 u))
+  (let ((target (ps5-target-at p (gfx-ref g texture u address))))
+    (declare (type u32 target))
+    (if (/= target 0)
+        (let* ((image (aref (pr-target-image p) (- target 1)))
+               (vk (present-surface-vk-format (aref (pr-target-format p) (- target 1)))))
+          (declare (type u32 image vk))
+          (when (= (aref (pr-sampled p) image) 0)
+            (present-end-pass p)
+            (host-vkp-image-use image 1)
+            (setf (aref (pr-sampled p) image) 1))
+          (ps5-view p image vk (vk-value VK_IMAGE_VIEW_TYPE_2D) (ps5-swizzle-word 0 g u 1)
+                    (vk-value VK_IMAGE_ASPECT_COLOR_BIT)))
+        (let ((entry (ps5-texture-image p g u)))
+          (declare (type u32 entry))
+          (when (= entry 0) (return-from ps5-texture-view 0))
+          (let* ((code (gfx-ref g texture u format)) (vk (aref *tex-vk* (- entry 1)))
+                 (srgb (and (= (gfx-ref g texture u srgb) 7) (/= (vk-srgb-format vk) 0))))
+            (ps5-view p (aref *tex-image* (- entry 1)) (if srgb (vk-srgb-format vk) vk)
+                      (vk-value VK_IMAGE_VIEW_TYPE_2D) (ps5-swizzle-word code g u 0)
+                      (vk-value VK_IMAGE_ASPECT_COLOR_BIT)))))))
 
 (defun ps5-dummy (p)
   "a 1 x 1 image of (0, 0, 0, 0) for a unit not uploaded -> its view"
@@ -349,8 +420,8 @@
 (defun present-gpu-open (p)
   "the PS5's modules and textures start empty"
   (declare (type present p) (ignorable p))
-  (setq *mod-count* 0 *mod-next* 0 *tex-count* 0 *tex-next* 0 *dummy* 0 *dummy-view* 0 *smp-count* 0
-        *cs-count* 0 *cs-next* 0)
+  (setq *mod-count* 0 *mod-next* 0 *tex-count* 0 *tex-next* 0 *view-count* 0 *view-next* 0
+        *dummy* 0 *dummy-view* 0 *smp-count* 0 *cs-count* 0 *cs-next* 0)
   nil)
 
 (defun present-gpu-close (p)
@@ -604,9 +675,10 @@ as derive.lisp"
 ;;;              wave64. Counted (*ps5-dispatch-w32*); what crosses lanes is not modelled in either
 ;;;   initial    v0, v1, v2 the local invocation ids: gfx10.3 does not pack them, only gfx11 (Mesa's
 ;;;   VGPRs      ac_gpu_info.c local_invocation_ids_packed, radv_shader_args.c [MESARADV]): gfx7's layout
-;;;   images     sampled images (image_sample*) as units 0.. of the fragment stage's textures above; a
-;;;              storage image (image_store*, image_load* of a T# the program writes) is refused (why 7,
-;;;              TODO)
+;;;   images     sampled images (image_sample*) as units 0.. of the fragment stage's textures above;
+;;;              image_load*/image_store* of a T#: a storage image (set 0, binding 20 + k) of the colour
+;;;              target at its address or of the texture cache's image, in GENERAL for the dispatch and
+;;;              moved back after (attachment, sampled), as pm4vkwg.lisp's
 ;;;
 ;;; The data and the stores: the tables and buffers into the upload buffer, as a draw's; the buffers the
 ;;; program stored to are copied back to guest memory once the frame is submitted and waited for. So a
@@ -653,6 +725,76 @@ as derive.lisp"
     (setf (pr-upload p) (+ at next))
     (+ at 1)))
 
+(defun ps5-storage-format (vk)
+  "the SPIR-V ImageFormat of storage images of VkFormat VK: the formats every Vulkan device stores
+   without shaderStorageImageExtendedFormats, floats (Rgba32f 1, Rgba16f 2, R32f 3, Rgba8 4,
+   Rgba8Snorm 5); 0 for another"
+  (declare (type u32 vk))
+  (cond ((= vk (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)) 1)
+        ((= vk (vk-value VK_FORMAT_R16G16B16A16_SFLOAT)) 2)
+        ((= vk (vk-value VK_FORMAT_R32_SFLOAT)) 3)
+        ((= vk (vk-value VK_FORMAT_R8G8B8A8_UNORM)) 4)
+        ((= vk (vk-value VK_FORMAT_R8G8B8A8_SNORM)) 5)
+        (t 0)))
+
+(defun ps5-storage-images (p g)
+  "the walk's storage images as images, views and formats (*STO-IMAGE* ..., the translator's
+   gx-sto-format) -> 1, or 0 when one cannot be a storage image"
+  (declare (type present p) (type gfx g))
+  (let ((w *cs-walk*) (img *cs-img*))
+    (dotimes (k (isel:gw-nsto w))
+      (let ((u (+ 16 k)) (image 0) (vk 0) (target 0))
+        (declare (type u8 u) (type u32 image vk target))
+        (dotimes (i 12) (setf (aref img (+ (* 12 k) i)) (if (< i 8) (aref (isel:gw-sto w) (+ (* 8 k) i)) 0)))
+        (when (= (ps5-derive-image g u img (* 12 k)) 0) (return-from ps5-storage-images 0))
+        (setq target (ps5-target-at p (gfx-ref g texture u address)))
+        (if (/= target 0)
+            (setq image (aref (pr-target-image p) (- target 1))
+                  vk (present-surface-vk-format (aref (pr-target-format p) (- target 1))))
+            (progn
+              ;; an sRGB image is created MUTABLE_FORMAT and cannot be a storage image (present.c)
+              (when (= (gfx-ref g texture u srgb) 7) (return-from ps5-storage-images 0))
+              (let ((entry (ps5-texture-image p g u)))
+                (when (= entry 0) (return-from ps5-storage-images 0))
+                (setq image (aref *tex-image* (- entry 1)) vk (aref *tex-vk* (- entry 1))))))
+        (let ((fmt (ps5-storage-format vk)))
+          (when (or (= fmt 0) (= image 0) (not (logbitp 5 (host-vkp-format-features vk))))
+            (return-from ps5-storage-images 0))
+          (let ((view (ps5-view p image vk (vk-value VK_IMAGE_VIEW_TYPE_2D) #x06050403
+                                (vk-value VK_IMAGE_ASPECT_COLOR_BIT))))
+            (when (= view 0) (return-from ps5-storage-images 0))
+            (setf (aref *sto-image* k) image (aref *sto-target* k) (if (= target 0) 0 1) (aref *sto-view* k) view
+                  (aref (isel::gx-sto-format *xl*) k) fmt))))))
+  1)
+
+(defun ps5-compute-writes (mask)
+  "set 0 of the dispatch: the prepared texture units of MASK, then the storage images -> the
+   VkWriteDescriptorSet array (in the arena), 0 when there is none or the arena is full"
+  (declare (type u32 mask))
+  (let* ((a *present-arena*) (ns (isel:gw-nsto *cs-walk*)) (n (+ (logcount mask) ns))
+         (writes (vk-alloc a VkWriteDescriptorSet (max n 1))) (infos (vk-alloc a VkDescriptorImageInfo (max n 1)))
+         (k 0))
+    (declare (type u32 ns n k))
+    (when (or (= n 0) (= (vka-overflow a) 1)) (return-from ps5-compute-writes 0))
+    (dotimes (b 16)
+      (when (logbitp b mask)
+        (let ((info (vk-elt VkDescriptorImageInfo infos k)))
+          (vk-set a VkDescriptorImageInfo info :sampler (aref *unit-sampler* b) :image-view (aref *unit-view* b)
+                  :image-layout (aref *unit-layout* b))
+          (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
+                  :dst-binding b :descriptor-count 1
+                  :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) :p-image-info info)
+          (setq k (+ k 1)))))
+    (dotimes (s ns)
+      (let ((info (vk-elt VkDescriptorImageInfo infos k)))
+        (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref *sto-view* s)
+                :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
+        (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
+                :dst-binding (+ 20 s) :descriptor-count 1
+                :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
+        (setq k (+ k 1))))
+    writes))
+
 (defun present-ps5-dispatch (lvp)
   "the dispatch LVP's registers say, through the presenter; its buffer stores in guest memory on return"
   (declare (type lvp lvp))
@@ -675,29 +817,39 @@ as derive.lisp"
         (return-from present-ps5-dispatch (ps5-cs-skip 1)))
       (when (> (* 4 lds) (or (vk-limit isa.vk::max-compute-shared-memory-size) 16384))
         (return-from present-ps5-dispatch (ps5-cs-skip 6)))
-      (unless (= (isel:gw-nsto w) 0) (return-from present-ps5-dispatch (ps5-cs-skip 7)))
       ;; outside a rendering: images are uploaded, the layouts move
       (present-end-pass p)
       (dotimes (k 4) (setf (aref (isel::gx-sto-format x) k) 0))
+      (when (= (ps5-storage-images p g) 0) (return-from present-ps5-dispatch (ps5-cs-skip 7)))
       (setq textures (ps5-prepare-textures p g w))
       (setf (isel::gx-cs-rsrc2 x) rsrc2 (isel::gx-cs-x x) tx (isel::gx-cs-y x) ty (isel::gx-cs-z x) tz
             (isel::gx-lds-dwords x) lds)
-      (setq extra (present-mix (present-mix extra rsrc2) (logior tx (ash ty 16) (ash tz 32))))
+      (setq extra (present-mix (present-mix (present-mix extra rsrc2) (logior tx (ash ty 16) (ash tz 32)))
+                               (logior (aref (isel::gx-sto-format x) 0) (ash (aref (isel::gx-sto-format x) 1) 8)
+                                       (ash (aref (isel::gx-sto-format x) 2) 16) (ash (aref (isel::gx-sto-format x) 3) 24))))
       (let* ((module (ps5-module p w 0 extra)) (key (wrap 64 (logxor (isel:gw-hash w) extra))))
         (when (= module 0) (return-from present-ps5-dispatch (ps5-cs-skip 2)))
         (let ((pipe (ps5-cs-pipeline key module)) (data (ps5-cs-data p)))
           (when (= pipe 0) (return-from present-ps5-dispatch (ps5-cs-skip 5)))
           (when (= data 0) (return-from present-ps5-dispatch (ps5-cs-skip 3)))
-          (let ((m textures))
-            (declare (type u32 m))
+          (let ((m textures) (ns (isel:gw-nsto w)))
+            (declare (type u32 m ns))
             (dotimes (u 16)
               (when (or (= (aref *unit-view* u) 0) (= (aref *unit-sampler* u) 0))
                 (setq m (logand m (lognot (ash 1 u))))))
-            (host-vkp-compute-dispatch pipe (- data 1) (logcount m)
-                                       (if (= m 0) 0
-                                           (vk-texture-writes *present-arena* m *unit-view* *unit-sampler* *unit-layout* 0))
-                                       gx gy gz))
-          (vka-reset *present-arena*)
+            (let* ((nw (+ (logcount m) ns)) (writes (if (= nw 0) 0 (ps5-compute-writes m))))
+              (declare (type u32 nw) (type u64 writes))
+              (when (and (/= nw 0) (= writes 0))
+                (vka-reset *present-arena*)
+                (return-from present-ps5-dispatch (ps5-cs-skip 3)))
+              (dotimes (k ns)
+                (host-vkp-image-use (aref *sto-image* k) 4)
+                (when (= (aref *sto-target* k) 1) (setf (aref (pr-sampled p) (aref *sto-image* k)) 0)))
+              (host-vkp-compute-dispatch pipe (- data 1) nw writes gx gy gz)
+              (vka-reset *present-arena*)
+              ;; the images back to what they are used as: attachments, sampled textures
+              (dotimes (k ns)
+                (host-vkp-image-use (aref *sto-image* k) (if (= (aref *sto-target* k) 1) 0 1)))))
           (setq *ps5-dispatches* (+ *ps5-dispatches* 1) *ps5-dispatch-w32* (+ *ps5-dispatch-w32* w32))
           ;; what it stored to buffers, into guest memory
           (let ((stored 0))
@@ -713,7 +865,7 @@ as derive.lisp"
                                             (aref (isel:gw-buf-bytes w) b))))))
           (lib:say 3 "rdnavk: dispatch " (udec *ps5-dispatches*) " " (udec gx) "x" (udec gy) "x" (udec gz) " of "
                    (udec tx) "x" (udec ty) "x" (udec tz) " wave32 " (udec w32) " buffers "
-                   (udec (isel:gw-nbuf w)) " images " (udec (isel:gw-nimg w)))))))
+                   (udec (isel:gw-nbuf w)) " images " (udec (isel:gw-nimg w)) " storage " (udec (isel:gw-nsto w)))))))
   nil)
 
 (defun present-ps5-target-image (address)
@@ -721,7 +873,6 @@ as derive.lisp"
   (declare (type u64 address))
   (let ((p *present*))
     (when (= (pr-open p) 0) (return-from present-ps5-target-image 0))
-    (dotimes (i (pr-target-count p))
-      (when (= (aref (pr-target-address p) i) address)
-        (return-from present-ps5-target-image (aref (pr-target-image p) i))))
-    0))
+    (let ((slot (ps5-target-at p address)))
+      (declare (type u32 slot))
+      (if (= slot 0) 0 (aref (pr-target-image p) (- slot 1))))))
