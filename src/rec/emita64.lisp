@@ -1,14 +1,14 @@
 ;;;; emita64.lisp - writing a block's A64 code: the host layer of the recompiler on AArch64.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; What emit.lisp's x86-64 and IA-32 code does, for an A64 host (the PS3's PPU on Android): every word is an
+;;;; The A64 host supplies the forms for the scalar protocol in emit.lisp. Each word is an
 ;;;; encoding of src/isa/a64 with its fields filled (A64W: the encoding's fixed bits and each field put at its
 ;;;; place, worked out when the emitter is compiled), so no form is written twice.
 ;;;;
 ;;;; A block is a function uint32_t block(state *cpu, uint8_t *mem), AAPCS64:
 ;;;;
-;;;;   exit:   ldp x27, x28, [sp, #80] ... ldp x29, x30, [sp], #96; ret    <- early exits branch here
-;;;;   entry:  stp x29, x30, [sp, #-96]!; stp x19, x20 ... x27, x28        (the callee-saved registers, all
+;;;;   exit:   ldp x27, x28, [sp, #80] ... ldp x29, x30, [sp], #112; ret    <- early exits branch here
+;;;;   entry:  stp x29, x30, [sp, #-112]!; stp x19, x20 ... x27, x28        (the callee-saved registers, all
 ;;;;           mov context, x0; mov membase, x1                             of them: one frame for every block)
 ;;;;           ldr alias, [context, gpr]  (each hot guest GPR)
 ;;;;           ... one guest instruction after the other ...
@@ -27,29 +27,7 @@
 
 (in-package :rec)
 
-;;; ---- what the x86 family's vector layer (vec.lisp) gives the neutral code ------------------------------
-;;; No 128-bit guest value lives in an A64 register yet: no vector scratch, no aliases, no constant pool. The
-;;; neutral emitter and the translator still read these, so they are here with nothing to do.
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defconstant +rec-nvscratch+ 0 "the vector scratch registers (none on A64 yet)")
-  (defconstant +rec-nvalias-extra+ 0 "the extra vector aliases (none)")
-  (defconstant +rec-pool-insn+ 0 "the 128-bit constants one instruction's plans may read (none)")
-  (defconstant +rec-pool-insn-loads+ 0 "their reads (none)")
-  (defconstant +rec-pool-max+ 512 "the pool's room: a block never fills an empty pool"))
-
-(declaim (type u32 *rec-npool* *rec-nfix* *rec-insn-index*))
-(defparameter *rec-npool* 0 "the block's 128-bit constants (none on A64)")
-(defparameter *rec-nfix* 0 "their reads (none)")
-(defparameter *rec-insn-index* 0 "which instruction of its block is being translated (the translator sets it)")
-
-(defun rec-vbegin-block () nil)
-(defun rec-need-vtemps (n) (declare (type u8 n) (ignore n)) nil)
-(defun rec-vcount (g) (declare (type u16 g) (ignore g)) nil)
-(defun rec-choose-vhot () nil)
-(defun rec-vload-hot () nil)
-(defun rec-vflush-dirty () nil)
-(defun rec-pool-flush () nil)
+(define-rec-scalar-host)
 
 ;;; ---- the encoder ------------------------------------------------------------------------------------
 
@@ -79,13 +57,93 @@
 (defconstant +a64-ip0+ 16 "X16: the emitter's own register")
 (defconstant +a64-ip1+ 17 "X17: the emitter's second")
 
-;;; ---- moves and constants --------------------------------------------------------------------------
+;;; ---- scalar glue plans   --------------------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun a64-form-word (tile rd vals)
+    (rec-form-word 'a64w (a64-enc-insn (getf tile :insn)) tile :rd rd vals))
+
+  (defparameter *a64-glue-forms* (make-hash-table :test 'equal))
+
+  (defun a64-glue-form (name operands kinds body &rest options)
+    "a single proved form for operands that the emitter has already placed"
+    (let ((key (list name operands kinds body options)))
+      (or (gethash key *a64-glue-forms*)
+          (let ((p (apply #'isel:proved-glue-plan name (isel::isel-host :a64) 64
+                          :operands operands :kinds kinds :body body options)))
+            (setf (gethash key *a64-glue-forms*) (isel::a64-tile-of (second p)))))))
+
+  (defun a64-cc-word (tile a b)
+    "the flag producer for either a branch or a value"
+    `(a64w ,(getf tile :insn) :rd 31 :rn ,a
+           ,@(if (fifth (getf tile :op)) `(:sh 0 :imm12 ,b) `(:rm ,b :shift 0 :imm6 0))))
+
+  (defun a64-consumer-word (tile r args)
+    (let ((code (getf tile :cond)))
+      `(a64w ,(getf tile :consumer) :rd ,r
+             ,@(if (eq (sixth (getf tile :op)) :cset)
+                   `(:rn 31 :rm 31 :cond ,(logxor code 1))
+                   `(:rn ,(third args) :rm ,(fourth args) :cond ,code)))))
+
+  (defun a64-compare-tile (name width)
+    (let ((p (isel:proved-glue-plan name (isel::isel-host :a64) 64 :width width)))
+      (unless (and (eq (car p) :op) (consp (second p)) (eq (first (second p)) :cc)
+                   (eq (sixth (second p)) :cset)
+                   (equal (cddddr p) '((:leaf (:reg isel::a)) (:leaf (:reg isel::b)))))
+        (error "A64 branch needs a register comparison: ~S" p))
+      (isel::a64-tile-of (second p))))
+
+  (defparameter *a64-comparisons*
+    (loop for w in '(32 64) append
+      (loop for name in '(:eq :ltu :lt) collect (list name w (a64-compare-tile name w)))))
+
+  (defun a64-comparison (name width)
+    (or (third (find-if (lambda (c) (and (eq name (first c)) (= width (second c)))) *a64-comparisons*))
+        (error "no A64 comparison ~S at ~D bits" name width))))
+
+(defmacro a64-branch-if (name width a b &optional invert)
+  "B.cond consumes the flags directly in place of the plan's CSET"
+  (let ((tile (a64-comparison name width)))
+    `(progn (rec-a64 ,(a64-cc-word tile a b))
+            (rec-a64-bcond ,(logxor (getf tile :cond) (if invert 1 0))))))
+
+(defmacro a64-copy-word (dst src)
+  ;; A register leaf already has a value. Constrain the copy to read zero from XZR.
+  (let ((tile (a64-glue-form :move '(0 (:reg isel::a)) '(:i64 :i64) '(logior 0 (:reg isel::a)))))
+    (a64-form-word tile dst (list '+a64-zr+ src))))
+
+(defmacro a64-add-word (width dst src value &optional subtract register)
+  "a signed increment split by sign and by whether its magnitude fits the immediate field"
+  (let* ((x '(:reg isel::a)) (y 'isel::imm)
+         (body `(wrap ,width (,(if subtract '- '+) ,x ,y)))
+         (tile (a64-glue-form :add-imm (list x y) (if register '(:i64 :i64) '(:i64 (:imm 12 :zext)))
+                              body :width width :fields (list (cons y (if register 32 12)))
+                              :bindings (and subtract `((,y . (- ,y)))))))
+    (a64-form-word tile dst (list src value))))
+
+(defmacro a64-wide-word (mode r k h)
+  "prove each halfword slot, then use the common encoding with the run-time slot number"
+  (let ((v 'isel::imm) (old '(:reg isel::a)) (insn nil))
+    (dotimes (slot 4)
+      (let* ((pos (* 16 slot))
+             (piece (if (zerop pos) v `(ash ,v ,pos)))
+             (body (ecase mode
+                     (:zero (if (zerop pos) v `(wrap 64 ,piece)))
+                     (:ones `(wrap 64 (lognot ,piece)))
+                     (:keep `(wrap 64 (dpb ,v (byte 16 ,pos) ,old)))))
+             (tile (a64-glue-form :const (if (eq mode :keep) (list old v) (list v))
+                                  (if (eq mode :keep) '(:i64 (:imm 16 :zext)) '((:imm 16 :zext)))
+                                  body :fields '((isel::imm . 16)) :bindings `((,v . ,body)))))
+        (when (and insn (not (eq insn (getf tile :insn))))
+          (error "no common encoding for the halfwords of ~S" mode))
+        (setq insn (getf tile :insn))))
+    `(a64w ,insn :rd ,r :hw ,k :imm16 ,h)))
 
 (defun rec-mov (dst src)
   "host register DST = SRC (ORR Xd, XZR, Xm)"
   (declare (type u8 dst src))
   (unless (= dst src)
-    (rec-a64 (a64w orr-log-shift-64 :rd dst :rn +a64-zr+ :rm src :shift 0 :imm6 0)))
+    (rec-a64 (a64-copy-word dst src)))
   nil)
 
 (defun rec-mov-imm (r v)
@@ -98,119 +156,54 @@
       (let ((h (ldb (byte 16 (* 16 k)) v)))
         (when (= h 0) (setq zeros (+ zeros 1)))
         (when (= h #xFFFF) (setq ones (+ ones 1)))))
-    (if (> ones zeros)
-        ;; MOVN: the halfwords start all ones, each that is not is put with MOVK
-        (dotimes (k 4)
-          (let ((h (ldb (byte 16 (* 16 k)) v)))
-            (cond ((= first 1)
-                   (if (or (/= h #xFFFF) (= k 3))
-                       (progn (rec-a64 (a64w movn-64 :rd r :hw k :imm16 (logxor h #xFFFF))) (setq first 0))
-                       nil))
-                  ((/= h #xFFFF) (rec-a64 (a64w movk-64 :rd r :hw k :imm16 h))))))
-        (dotimes (k 4)
-          (let ((h (ldb (byte 16 (* 16 k)) v)))
-            (cond ((= first 1)
-                   (when (or (/= h 0) (= k 3))
-                     (rec-a64 (a64w movz-64 :rd r :hw k :imm16 h))
-                     (setq first 0)))
-                  ((/= h 0) (rec-a64 (a64w movk-64 :rd r :hw k :imm16 h))))))))
+    (let ((fill (if (> ones zeros) #xFFFF 0)))
+      (declare (type u16 fill))
+      (dotimes (k 4)
+        (let ((h (ldb (byte 16 (* 16 k)) v)))
+          (when (or (/= h fill) (and (= first 1) (= k 3)))
+            (cond ((= first 0) (rec-a64 (a64-wide-word :keep r k h)))
+                  ((= fill 0) (rec-a64 (a64-wide-word :zero r k h)))
+                  (t (rec-a64 (a64-wide-word :ones r k (logxor h #xFFFF)))))
+            (setq first 0))))))
   nil)
 
-;;; ---- the state: [context + offset] ----------------------------------------------------------------
+;;; Guest offsets are W registers (UXTW). Context offsets use the full X register or a scaled imm12.
+;;; Both spaces use the same load and store family, but only the guest uses the table's memory model.
+
+(defmacro a64-access (size load r base offset mode)
+  (labels ((word (insn)
+             (if (eq mode :scaled)
+                 (let ((name (symbol-name insn)))
+                   (unless (string= "-REG" (subseq name (- (length name) 4)))
+                     (error "no scaled form for ~S" insn))
+                   `(a64w ,(intern (concatenate 'string (subseq name 0 (- (length name) 4)) "-UIMM") :isa.a64)
+                          :rt ,r :rn ,base :imm12 ,offset))
+                 `(a64w ,insn :rt ,r :rn ,base :rm ,offset :option ,(ecase mode (:guest 2) (:context 3)) :s 0))))
+    `(rec-a64
+      (case ,size
+        ,@(loop for (w read write) in isel::*a64-memory-forms*
+                collect `(,(if (= w 64) t (if (eq mode :guest) w (/ w 8)))
+                          (if (= ,load 1) ,(word read) ,(word write))))))))
 
 (defun rec-a64-ctx (size load r off)
-  "a load (LOAD 1) or store of SIZE bytes (1, 2, 4, 8) of register R at [context + OFF]: the unsigned scaled
-   offset form where OFF fits it, else OFF in X16 and the register offset form"
   (declare (type u8 size load r) (type u32 off))
   (let ((c (rec-reg :context)) (scale (case size (1 0) (2 1) (4 2) (t 3))))
     (declare (type u8 c scale))
     (if (and (= (logand off (- size 1)) 0) (< (ash off (- scale)) 4096))
-        (let ((imm (ash off (- scale))))
-          (rec-a64 (case size
-                     (1 (if (= load 1) (a64w ldrb-uimm :rt r :rn c :imm12 imm) (a64w strb-uimm :rt r :rn c :imm12 imm)))
-                     (2 (if (= load 1) (a64w ldrh-uimm :rt r :rn c :imm12 imm) (a64w strh-uimm :rt r :rn c :imm12 imm)))
-                     (4 (if (= load 1) (a64w ldr-32-uimm :rt r :rn c :imm12 imm) (a64w str-32-uimm :rt r :rn c :imm12 imm)))
-                     (t (if (= load 1) (a64w ldr-64-uimm :rt r :rn c :imm12 imm) (a64w str-64-uimm :rt r :rn c :imm12 imm))))))
-        (progn
-          (rec-mov-imm +a64-ip0+ off)
-          ;; option 3 (LSL/UXTX, a 64-bit offset register), S 0: [context + X16]
-          (rec-a64 (case size
-                     (1 (if (= load 1) (a64w ldrb-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0)
-                            (a64w strb-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0)))
-                     (2 (if (= load 1) (a64w ldrh-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0)
-                            (a64w strh-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0)))
-                     (4 (if (= load 1) (a64w ldr-32-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0)
-                            (a64w str-32-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0)))
-                     (t (if (= load 1) (a64w ldr-64-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0)
-                            (a64w str-64-reg :rt r :rn c :rm +a64-ip0+ :option 3 :s 0))))))))
+        (a64-access size load r c (ash off (- scale)) :scaled)
+        (let ((addr (if (and (= load 0) (= r +a64-ip0+)) +a64-ip1+ +a64-ip0+)))
+          (declare (type u8 addr))
+          (rec-mov-imm addr off)
+          (a64-access size load r c addr :context))))
   nil)
 
-(defun rec-load-gpr (r g)
-  (declare (type u8 r) (type u16 g))
-  (rec-a64-ctx *rec-gpr-bytes* 1 r (rec-gpr-off g)))
+(defmacro a64-narrow (dst src width)
+  `(rec-a64 (a64w ubfm-64 :rd ,dst :rn ,src :n 1 :immr 0 :imms (- ,width 1))))
 
-(defun rec-store-gpr (g r)
-  (declare (type u8 r) (type u16 g))
-  (rec-a64-ctx *rec-gpr-bytes* 0 r (rec-gpr-off g)))
+(defmacro a64-insert (dst src pos width)
+  `(rec-a64 (a64w bfm-32 :rd ,dst :rn ,src :immr (logand (- 32 ,pos) 31) :imms (- ,width 1))))
 
-(defun rec-state-in (off width)
-  "a temporary loaded with the WIDTH-bit state slot at OFF, zero-extended (rec-state-in's sizes: a byte, a
-   halfword, a word or a doubleword by WIDTH)"
-  (declare (type u32 off) (type u8 width))
-  (let ((r (rec-temp)))
-    (rec-a64-ctx (cond ((> width 32) 8) ((> width 16) 4) ((> width 8) 2) (t 1)) 1 r off)
-    r))
-
-(defun rec-state-out (off width r)
-  "the WIDTH-bit state slot at OFF = register R's low WIDTH bits, 0 above them in its storage (emit.lisp's
-   rec-state-out): a narrower value goes through X16 (UBFM X16, R, #0, #WIDTH-1), so R is left as it is"
-  (declare (type u32 off) (type u8 width r))
-  (let ((store (cond ((> width 32) 8) ((> width 16) 4) ((> width 8) 2) (t 1))) (v r))
-    (declare (type u8 store v))
-    (when (< width (* 8 store))
-      (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn r :n 1 :immr 0 :imms (- width 1)))
-      (setq v +a64-ip0+))
-    (rec-a64-ctx store 0 v off))
-  (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))
-  nil)
-
-(defun rec-state-field-out (off pos width r bit)
-  "the WIDTH-bit field at POS of the 32-bit state slot at OFF = register R's low bits (BIT is x86's: R 0 or 1;
-   BFI takes the low WIDTH bits either way), the other bits kept: LDR W17, BFI W17, R, then STR. A dead field
-   (*REC-DEAD-FIELDS*) is left out, as emit.lisp's"
-  (declare (type u32 off) (type u8 pos width r bit) (ignore bit))
-  (let ((mask (wrap 32 (ash (- (ash 1 width) 1) pos))))
-    (declare (type u64 mask))
-    (if (rec-field-dead-p off (wrap 32 mask))
-        (setq *rec-field-dead* (+ *rec-field-dead* 1))
-        (progn
-          (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
-          (rec-a64-ctx 4 1 +a64-ip1+ off)
-          ;; BFI W17, Wr, #pos, #width = BFM W17, Wr, #(-pos mod 32), #(width - 1)
-          (rec-a64 (a64w bfm-32 :rd +a64-ip1+ :rn r :immr (logand (- 32 pos) 31) :imms (- width 1)))
-          (rec-a64-ctx 4 0 +a64-ip1+ off))))
-  nil)
-
-(defun rec-store-u64 (off v)
-  "[context + OFF] = V, through X16"
-  (declare (type u32 off) (type u64 v))
-  (rec-mov-imm +a64-ip0+ v)
-  ;; X16 may be the offset register of a far store: the value goes through X17 there
-  (if (< (ash off -3) 4096)
-      (rec-a64-ctx 8 0 +a64-ip0+ off)
-      (progn (rec-mov +a64-ip1+ +a64-ip0+) (rec-a64-ctx 8 0 +a64-ip1+ off))))
-
-(defun rec-store-pc (off v)
-  "the guest's pc or npc at [context + OFF] = V, at its width"
-  (declare (type u32 off) (type u64 v))
-  (if (= *rec-pc-bytes* 8)
-      (rec-store-u64 off v)
-      (progn (rec-mov-imm +a64-ip1+ (wrap 32 v)) (rec-a64-ctx 4 0 +a64-ip1+ off))))
-
-(defun rec-copy-npc-to-pc ()
-  "pc = npc in the state (after a native branch, or a call that left the block)"
-  (rec-a64-ctx *rec-pc-bytes* 1 +a64-ip1+ (rec-npc-off))
-  (rec-a64-ctx *rec-pc-bytes* 0 +a64-ip1+ (rec-pc-off)))
+(define-rec-state rec-a64-ctx a64-narrow a64-insert +a64-ip0+ +a64-ip1+)
 
 ;;; ---- guest memory: [membase + the 32-bit address] ------------------------------------------------
 
@@ -220,7 +213,7 @@
   (declare (type u8 left rd rn rm))
   (rec-a64 (if (= left 1) (a64w lslv-64 :rd 17 :rn rn :rm rm) (a64w lsrv-64 :rd 17 :rn rn :rm rm)))
   (rec-a64 (a64w ubfm-64 :rd 16 :rn rm :n 1 :immr 6 :imms 6))
-  (rec-a64 (a64w sub-addsub-imm-64 :rd 16 :rn 16 :sh 0 :imm12 1))
+  (rec-a64 (a64-add-word 64 16 16 1 t))
   (rec-a64 (a64w and-log-shift-64 :rd rd :rn 17 :rm 16 :shift 0 :imm6 0)))
 
 (defun rec-a64-rev16 (dst src)
@@ -232,18 +225,7 @@
   "a load (LOAD 1, zero-extended) or store of WIDTH bits of register R at guest address register ADDR (its low
    32 bits): [membase, Waddr, UXTW]"
   (declare (type u8 load width r addr))
-  (let ((m (rec-reg :membase)))
-    (declare (type u8 m))
-    ;; option 2: UXTW of a 32-bit offset register, S 0: no scaling
-    (rec-a64 (case width
-               (8 (if (= load 1) (a64w ldrb-reg :rt r :rn m :rm addr :option 2 :s 0)
-                      (a64w strb-reg :rt r :rn m :rm addr :option 2 :s 0)))
-               (16 (if (= load 1) (a64w ldrh-reg :rt r :rn m :rm addr :option 2 :s 0)
-                       (a64w strh-reg :rt r :rn m :rm addr :option 2 :s 0)))
-               (32 (if (= load 1) (a64w ldr-32-reg :rt r :rn m :rm addr :option 2 :s 0)
-                       (a64w str-32-reg :rt r :rn m :rm addr :option 2 :s 0)))
-               (t (if (= load 1) (a64w ldr-64-reg :rt r :rn m :rm addr :option 2 :s 0)
-                      (a64w str-64-reg :rt r :rn m :rm addr :option 2 :s 0))))))
+  (a64-access width load r (rec-reg :membase) addr :guest)
   nil)
 
 ;;; ---- branches inside the block -------------------------------------------------------------------
@@ -325,22 +307,8 @@
     (rec-load-hot)
     entry))
 
-(defun rec-emit-end (pc n done &optional (cost n))
-  "the block's normal end: store what was written, pc = npc = PC, N run; after a native branch (it set npc),
-   pc = npc; DONE true: the guest's glue wrote the pc. A linked block takes COST from its run's budget
-   (rec-emit-link)"
-  (declare (type u64 pc) (type u32 n cost))
-  (rec-flush-dirty)
-  (cond (done nil)
-        ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))
-        (t (rec-store-pc (rec-pc-off) pc)
-           (rec-store-pc (rec-npc-off) pc)
-           (rec-npc-sync pc)))
-  (if (= *rec-chain* 1)
-      (rec-emit-link n cost)
-      (progn (rec-mov-imm 0 n)
-             (rec-emit-epilogue)))
-  nil)
+(defmacro a64-skip () '(rec-a64 (a64w b-uncond :imm26 0)))
+(define-rec-block-exit 0 a64-skip)
 
 ;;; ---- links between blocks (hosts.lisp): a linked block's normal exit goes straight on to the next ----------
 ;;; X15 holds the chain record and X9 the cell, both scratch at a block's end (every alias stored); the record's
@@ -353,8 +321,8 @@
 (defun rec-a64-imm64-fixed (r v)
   "MOVZ and three MOVKs: R = V in four words whatever V is, so that rec-cell-repatch can rewrite them"
   (declare (type u8 r) (type u64 v))
-  (rec-a64 (a64w movz-64 :rd r :hw 0 :imm16 (ldb (byte 16 0) v)))
-  (dotimes (k 3) (rec-a64 (a64w movk-64 :rd r :hw (+ k 1) :imm16 (ldb (byte 16 (* 16 (+ k 1))) v)))))
+  (rec-a64 (a64-wide-word :zero r 0 (ldb (byte 16 0) v)))
+  (dotimes (k 3) (rec-a64 (a64-wide-word :keep r (+ k 1) (ldb (byte 16 (* 16 (+ k 1))) v)))))
 
 (defun rec-cell-repatch (cell)
   "the block being written names cell CELL in place of the one it was written with (block.lisp): the imm16 of
@@ -376,11 +344,11 @@
   (declare (type u32 off v) (type u8 sub))
   (rec-a64 (a64w ldr-32-uimm :rt +a64-ip1+ :rn 15 :imm12 (ash off -2)))
   (if (< v 4096)
-      (rec-a64 (if (= sub 1) (a64w sub-addsub-imm-32 :rd +a64-ip1+ :rn +a64-ip1+ :sh 0 :imm12 v)
-                   (a64w add-addsub-imm-32 :rd +a64-ip1+ :rn +a64-ip1+ :sh 0 :imm12 v)))
+      (rec-a64 (if (= sub 1) (a64-add-word 32 +a64-ip1+ +a64-ip1+ v t)
+                   (a64-add-word 32 +a64-ip1+ +a64-ip1+ v)))
       (progn (rec-mov-imm 10 v)
-             (rec-a64 (if (= sub 1) (a64w sub-addsub-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm 10 :shift 0 :imm6 0)
-                          (a64w add-addsub-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm 10 :shift 0 :imm6 0)))))
+             (rec-a64 (if (= sub 1) (a64-add-word 32 +a64-ip1+ +a64-ip1+ 10 t t)
+                          (a64-add-word 32 +a64-ip1+ +a64-ip1+ 10 nil t)))))
   (rec-a64 (a64w str-32-uimm :rt +a64-ip1+ :rn 15 :imm12 (ash off -2))))
 
 (defun rec-emit-link (n cost)
@@ -406,14 +374,12 @@
     (setq none *rec-pos*)
     (rec-a64 (a64w ldr-32-uimm :rt 11 :rn 9 :imm12 4))                        ; w11: its length
     (rec-a64 (a64w ldr-32-uimm :rt 12 :rn 15 :imm12 1))                       ; w12: left
-    (rec-a64 (a64w subs-addsub-shift-32 :rd +a64-zr+ :rn 12 :rm 11 :shift 0 :imm6 0))
-    (setq short (rec-a64-bcond 3))                                            ; left < length (LO)
+    (setq short (a64-branch-if :ltu 32 12 11))
     (rec-a64 (a64w ldr-64-uimm :rt 11 :rn 9 :imm12 1))                        ; x11: its guest pc
     (if (= *rec-pc-bytes* 8)
         (rec-a64-ctx 8 1 12 (rec-pc-off))
         (rec-a64-ctx 4 1 12 (rec-pc-off)))
-    (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn 11 :rm 12 :shift 0 :imm6 0))
-    (setq other (rec-a64-bcond 1))                                            ; not the guest's pc (NE)
+    (setq other (a64-branch-if :eq 64 11 12 t))
     ;; the next block's entry takes the state, memory and the chain record where a call would pass them
     (rec-mov 0 (rec-reg :context))
     (rec-mov 1 (rec-reg :membase))
@@ -439,10 +405,9 @@
   (rec-a64-ctx 4 1 +a64-ip1+ off)
   (rec-mov-imm +a64-ip0+ mask)
   (if (= set 1)
-      ;; all ones: (w & mask) == mask; EOR first so a zero means the seed
+      ;; all ones: (w & mask) == mask
       (progn (rec-a64 (a64w and-log-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
-             (rec-a64 (a64w subs-addsub-shift-32 :rd +a64-zr+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
-             (rec-a64-bcond 1))                           ; b.ne: not the seed
+             (a64-branch-if :eq 32 +a64-ip1+ +a64-ip0+ t))
       (progn (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
              (rec-a64-bcond 1))))                         ; b.ne: some bit set
 
@@ -453,26 +418,7 @@
   (rec-a64 (a64w cbnz-32 :rt r :imm19 0))
   *rec-pos*)
 
-(defun rec-seed-join (slow insn)
-  "after a seeded variant's native code: a branch past the interpreter's way, that way (SLOW lands there),
-   and the two joined"
-  (declare (type u32 slow) (type u64 insn))
-  (rec-flush-dirty)
-  (rec-a64 (a64w b-uncond :imm26 0))
-  (let ((done *rec-pos*))
-    (declare (type u32 done))
-    (rec-patch-rel32 slow)
-    (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
-    (rec-patch-rel32 done))
-  nil)
-
 ;;; ---- calls ---------------------------------------------------------------------------------------------
-
-(defun rec-insn-arg (insn)
-  "the instruction word INSN into X1, a C call's second argument (its 32 bits, or the 64 of a guest whose
-   words have 8 bytes)"
-  (declare (type u64 insn))
-  (rec-mov-imm 1 (if (= *rec-insn-bytes* 8) insn (ldb (byte 32 0) insn))))
 
 (defun rec-emit-entry-call (addr kind)
   "call the runtime entry at ADDR: its address in X16, BLR X16 (no ahead-of-time output on this host)"
@@ -481,74 +427,31 @@
   (rec-a64 (a64w blr :rn +a64-ip0+))
   nil)
 
-(defun rec-a64-exit-with (n)
-  "leave the block with N instructions run: w0 = N, a branch to the exit sequence"
-  (declare (type u32 n))
-  (rec-mov-imm 0 n)
-  (rec-emit-jmp *rec-exit*))
-
-(defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
-  "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,
-   the guest's step entry for INSN (at STEP) called with the state and the word (and with *rec-step-pos*
-   the instructions run before it); a nonzero C bool leaves the block with I + 1 run. Context and membase are
-   callee-saved: they survive the call"
-  (declare (type u64 pc step insn) (type u32 i))
-  (rec-flush-dirty)
-  (rec-store-pc (rec-pc-off) pc)
-  (if (= *rec-no-sync* 1)
-      (setq *rec-no-sync* 0)
-      (rec-npc-sync pc))
-  (rec-mov 0 (rec-reg :context))                          ; x0: the state
-  (rec-insn-arg insn)                                     ; x1: the word
-  (when (= *rec-step-pos* 1) (rec-mov-imm 2 i))           ; x2: the run's instructions before it
-  (rec-emit-entry-call step 0)
-  ;; the result is a C bool in w0's low byte: TST W0, #0xFF (ANDS WZR, W0, #0xFF: N 0, immr 0, imms 7)
-  (rec-a64 (a64w ands-log-imm-32 :rd +a64-zr+ :rn 0 :n 0 :immr 0 :imms 7))
-  (let ((cont (rec-a64-bcond 0)))                         ; b.eq: go on
-    (declare (type u32 cont))
-    (rec-a64-exit-with (+ i 1))
-    (rec-patch-rel32 cont))
-  ;; the instruction may have written any guest register
-  (rec-load-hot)
-  nil)
-
-(defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
-  "a native call to defcall entry ADDR with NARGS scalar arguments in A0..A4: the aliases stored, pc and npc
-   set, the state in X0 and the arguments in X1..X5 (put through the stack, as they may sit in those
-   registers), the result kept when HAS-RET is 1, the block left when ([context + EXIT-OFF] & EXIT-MASK) /= 0,
-   the hot aliases loaded again"
-  (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
-  (rec-flush-dirty)
+(defun rec-a64-save-args (nargs a0 a1 a2 a3 a4)
+  (declare (type u8 nargs a0 a1 a2 a3 a4))
   ;; sub sp, sp, #48; the arguments at [sp, 8k]
-  (rec-a64 (a64w sub-addsub-imm-64 :rd +a64-zr+ :rn +a64-zr+ :sh 0 :imm12 48))
+  (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ 48 t))
   (dotimes (k nargs)
     (rec-a64 (a64w str-64-uimm :rt (rec-call-arg-reg k a0 a1 a2 a3 a4) :rn +a64-zr+ :imm12 k)))
-  (rec-store-pc (rec-pc-off) *rec-insn-pc*)
-  (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*)))
-  (when (/= *rec-call-hook-on* 0)
-    (rec-mov 0 (rec-reg :context))
-    (rec-insn-arg *rec-insn-word*)
-    (rec-emit-entry-call *rec-call-hook* 1))
+  nil)
+
+(defun rec-a64-restore-args (nargs)
+  (declare (type u8 nargs))
   (dotimes (k nargs)
     (rec-a64 (a64w ldr-64-uimm :rt (+ k 1) :rn +a64-zr+ :imm12 k)))
-  (rec-a64 (a64w add-addsub-imm-64 :rd +a64-zr+ :rn +a64-zr+ :sh 0 :imm12 48))
-  (rec-mov 0 (rec-reg :context))
-  (rec-emit-entry-call addr 1)
-  (dotimes (k nargs)
-    (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
-  (when (= has-ret 1)
-    (let ((res (rec-temp)))
-      (declare (type u8 res))
-      (rec-mov res 0)
-      (setq *rec-call-result* res)))
-  (when (/= exit-mask 0)
-    (rec-a64-ctx 4 1 +a64-ip1+ exit-off)
-    (rec-mov-imm +a64-ip0+ exit-mask)
-    (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
-    (let ((cont (rec-a64-bcond 0)))                       ; b.eq: nothing to leave for
-      (declare (type u32 cont))
-      (rec-copy-npc-to-pc)
-      (rec-a64-exit-with (+ *rec-insn-index* 1))
-      (rec-patch-rel32 cont)))
-  (rec-load-hot)
+  (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ 48))
   nil)
+
+(defun rec-a64-step-continues ()
+  ;; the result is a C bool in w0's low byte: TST W0, #0xFF (ANDS WZR, W0, #0xFF: N 0, immr 0, imms 7)
+  (rec-a64 (a64w ands-log-imm-32 :rd +a64-zr+ :rn 0 :n 0 :immr 0 :imms 7))
+  (rec-a64-bcond 0))
+
+(defun rec-a64-mask-clear (exit-off exit-mask)
+  (declare (type u32 exit-off exit-mask))
+  (rec-a64-ctx 4 1 +a64-ip1+ exit-off)
+  (rec-mov-imm +a64-ip0+ exit-mask)
+  (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
+  (rec-a64-bcond 0))
+
+(define-rec-scalar-calls 0 1 2 0 rec-a64-save-args rec-a64-restore-args rec-a64-step-continues rec-a64-mask-clear)
