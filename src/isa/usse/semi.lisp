@@ -3,9 +3,9 @@
 ;;;;
 ;;;; VBW, SOP2, SOP2M, I16MAD, I32MAD and I32MAD2 from ScarletNX's
 ;;;; usse_int.sail (Vita3K's alu.cpp and ialu.cpp); SOP3 from Vita3K's
-;;;; alu.cpp sop3 [SCARLETNX] [VITA3K]. I8MAD and I8MAD2: Vita3K has their
-;;;; patterns and no semantics, and neither has ScarletNX: they decode and
-;;;; are refused (:unsupported).
+;;;; alu.cpp sop3 [SCARLETNX] [VITA3K]; I8MAD (SGX IMA8, hw 13) and I8MAD2
+;;;; (SGX FPMA, hw 19) encodings and selectors from powervr_sgx's ISA.md /
+;;;; sgx.xml (clean-room SGX545 oracle/corpus).
 ;;;;
 ;;;; The colour operations read bytes as unsigned normalised floats (x / 255),
 ;;;; compute in f32 and write them back rounded (USSE-TO-INT1). Their MIN and
@@ -240,9 +240,88 @@
   (ops-i32mad2 (usse-ops cpu) insn)
   (usse-int-write (vmap 32 (lambda (c) c) (usse-src 3))))
 
-;; Vita3K's pattern (usse_translator_entry.cpp); no source gives what it computes
+;; I8MAD (hw 13, SGX IMA8) and I8MAD2 (hw 19, SGX FPMA) share one 64-bit encoding (powervr_sgx
+;; docs/ISA.md, mesa/src/sgx/isa/sgx.xml): four U8 operands (dst, src0 in r/pa with src0-neg, src1,
+;; src2), repeat-count 0..7; RGB computes c0 * c1 + c2 and alpha computes a0 * s1a + s2a with
+;; per-operand selectors and complements. I8MAD computes 8-bit integer MAD (wrapping, or clamping to
+;; 0..255 with saturated *(unverified)*); I8MAD2 computes 8-bit normalised fixed-point MAD (like
+;; SOP2/SOP3, used for lowp mad/sin *(unverified rounding/sat)*).
+(defun ops-u8-4 (o insn)
+  (declare (type usse-ops o) (type (unsigned-byte 64) insn))
+  (ops-u8-3 o insn)
+  (usse-src0 o 1 (fld 14 7) (bit1 34) 0 0 7)
+  (set-type o 1 +t-u8+)
+  (setf (uo-count o) (fld 44 3))
+  nil)
+
+(defun i8mad-int-compl (x enable)
+  (declare (type (signed-byte 32) x) (type (unsigned-byte 1) enable))
+  (if (= enable 1) (- 255 x) x))
+
+(defun i8mad-int-pick (sel s0 s1 s0a s1a)
+  (declare (type (unsigned-byte 2) sel) (type (signed-byte 32) s0 s1 s0a s1a))
+  (case sel (0 s0) (1 s1) (2 s0a) (otherwise s1a)))
+
+(defun i8mad-int-clamp (v sat)
+  (declare (type (signed-byte 32) v) (type (unsigned-byte 1) sat))
+  (if (= sat 1)
+      (cond ((< v 0) 0) ((> v 255) 255) (t v))
+      (logand v #xFF)))
+
 (defusse i8mad "10011 pred:2 cmod1:1 skipinv:1 nosched:1 csel0:2 dest-ext:1 end:1 src1-ext:1 src2-ext:1 cmod2:1 repeat-count:3 saturated:1 cmod0:1 asel0:1 amod2:1 amod1:1 amod0:1 csel1:1 csel2:1 src0-neg:1 src0-bank:1 dest-bank:2 src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
-  (:doc "an 8-bit multiply-add: decoded, not described (no source), refused")
-  (usse-unsupported cpu +why-encoding+))
-(defusse i8mad2 "11001..........................................................." (:doc "not described: refused")
-  (usse-unsupported cpu +why-encoding+))
+  (:doc "8-bit integer multiply-add per channel (c0 * c1 + c2) and alpha (a0 * s1a + s2a), SGX IMA8")
+  (let ((o (usse-ops cpu)))
+    (ops-u8-4 o insn)
+    (dotimes (%r (+ 1 repeat-count))
+      (when (= (usse-exc cpu) 0)
+        (let* ((s0 (usse-load cpu 1 15 (rep-of 1)))
+               (s1 (usse-load cpu 2 15 (rep-of 2)))
+               (s2 (usse-load cpu 3 15 (rep-of 3)))
+               (a0raw (let ((v (lane 32 s0 3))) (if (= src0-neg 1) (- v) v)))
+               (a1raw (lane 32 s1 3))
+               (a2raw (lane 32 s2 3))
+               (color (vlanes 32 (c)
+                        (let* ((x0 (let ((v (lane 32 s0 c))) (if (= src0-neg 1) (- v) v)))
+                               (x1 (lane 32 s1 c))
+                               (x2 (lane 32 s2 c))
+                               (c0 (i8mad-int-compl (i8mad-int-pick csel0 x0 x1 a0raw a1raw) cmod0))
+                               (c1 (i8mad-int-compl (if (= csel1 0) x1 a1raw) cmod1))
+                               (c2 (i8mad-int-compl (if (= csel2 0) x2 a2raw) cmod2)))
+                          (i8mad-int-clamp (+ (* c0 c1) c2) saturated))))
+               (a0 (i8mad-int-compl (if (= asel0 0) a0raw a1raw) amod0))
+               (a1 (i8mad-int-compl a1raw amod1))
+               (a2 (i8mad-int-compl a2raw amod2))
+               (alpha (i8mad-int-clamp (+ (* a0 a1) a2) saturated)))
+          (usse-store cpu 0 color 7 (rep-of 0) 0)
+          (usse-store cpu 0 (vec4-splat alpha) 8 (rep-of 0) 0))))))
+
+(defun i8mad2-flt-pick (sel s0 s1 s0a s1a)
+  (declare (type (unsigned-byte 2) sel) (type (unsigned-byte 32) s0 s1 s0a s1a))
+  (case sel (0 s0) (1 s1) (2 s0a) (otherwise s1a)))
+
+(defusse i8mad2 "11001 pred:2 cmod1:1 skipinv:1 nosched:1 csel0:2 dest-ext:1 end:1 src1-ext:1 src2-ext:1 cmod2:1 repeat-count:3 saturated:1 cmod0:1 asel0:1 amod2:1 amod1:1 amod0:1 csel1:1 csel2:1 src0-neg:1 src0-bank:1 dest-bank:2 src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
+  (:doc "8-bit normalised fixed-point multiply-add per channel (c0 * c1 + c2) and alpha (a0 * s1a + s2a), SGX FPMA")
+  (let ((o (usse-ops cpu)))
+    (ops-u8-4 o insn)
+    (dotimes (%r (+ 1 repeat-count))
+      (when (= (usse-exc cpu) 0)
+        (let* ((s0 (usse-load cpu 1 15 (rep-of 1)))
+               (s1 (usse-load cpu 2 15 (rep-of 2)))
+               (s2 (usse-load cpu 3 15 (rep-of 3)))
+               (a0raw (let ((v (usse-u8f (lane 32 s0 3)))) (if (= src0-neg 1) (fneg :f32 v) v)))
+               (a1raw (usse-u8f (lane 32 s1 3)))
+               (a2raw (usse-u8f (lane 32 s2 3)))
+               (color (vlanes 32 (c)
+                        (let* ((x0 (let ((v (usse-u8f (lane 32 s0 c)))) (if (= src0-neg 1) (fneg :f32 v) v)))
+                               (x1 (usse-u8f (lane 32 s1 c)))
+                               (x2 (usse-u8f (lane 32 s2 c)))
+                               (c0 (usse-compl (i8mad2-flt-pick csel0 x0 x1 a0raw a1raw) cmod0))
+                               (c1 (usse-compl (if (= csel1 0) x1 a1raw) cmod1))
+                               (c2 (usse-compl (if (= csel2 0) x2 a2raw) cmod2)))
+                          (usse-fu8 (fadd :f32 :rne (fmul :f32 :rne c0 c1) c2)))))
+               (a0 (usse-compl (if (= asel0 0) a0raw a1raw) amod0))
+               (a1 (usse-compl a1raw amod1))
+               (a2 (usse-compl a2raw amod2))
+               (alpha (usse-fu8 (fadd :f32 :rne (fmul :f32 :rne a0 a1) a2))))
+          (usse-store cpu 0 color 7 (rep-of 0) 0)
+          (usse-store cpu 0 (vec4-splat alpha) 8 (rep-of 0) 0))))))

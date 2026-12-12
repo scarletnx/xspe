@@ -298,9 +298,40 @@
 (run-prog (list (smp :dim 1)) :reset nil)
 (check "smp of no dependent sampler" (usse-exc *cpu*) +exc-unsupported+)
 
-;;; ---- what no source describes --------------------------------------------------------------------
+;;; ---- I8MAD (SGX IMA8) and I8MAD2 (SGX FPMA) ------------------------------------------------------
 
-(check "i8mad" (run-prog (list (usse-assemble 'i8mad))) +exc-unsupported+)
+;; I8MAD: 8-bit integer c0 * c1 + c2 per RGB lane and a0 * s1a + s2a for alpha
+(usse-reset *cpu* 1)
+(setf (aref (usse-temp *cpu*) 1) #x281E140A   ; src0 = (10, 20, 30, 40)
+      (aref (usse-temp *cpu*) 2) #x05040302   ; src1 = (2, 3, 4, 5)
+      (aref (usse-temp *cpu*) 3) #x04030201)  ; src2 = (1, 2, 3, 4)
+(run-prog (list (usse-assemble 'i8mad :dest-n 0 :src0-n 1 :src1-n 2 :src2-n 3)) :reset nil)
+(check "i8mad basic" (aref (usse-temp *cpu*) 0) #xCC7B3E15)  ; (21, 62, 123, 204)
+
+;; I8MAD: src0-neg gives (-src0) * src1 + src2 (swapped-negated sub when src1 = 1), saturated clamps
+(usse-reset *cpu* 1)
+(setf (aref (usse-temp *cpu*) 1) #x0A050A05   ; src0 = (5, 10, 5, 10)
+      (aref (usse-temp *cpu*) 2) #x01020101   ; src1 = (1, 1, 2, 1)
+      (aref (usse-temp *cpu*) 3) #x05050C0C)  ; src2 = (12, 12, 5, 5)
+(run-prog (list (usse-assemble 'i8mad :dest-n 0 :src0-n 1 :src1-n 2 :src2-n 3 :src0-neg 1 :saturated 1)) :reset nil)
+(check "i8mad neg+sat" (aref (usse-temp *cpu*) 0) #x00000207)  ; (7, 2, 0, 0)
+
+;; I8MAD2: 8-bit normalised fixed-point c0 * c1 + c2 (lowp mad)
+(usse-reset *cpu* 1)
+(setf (aref (usse-temp *cpu*) 1) #xFF00FF80   ; src0 = (128, 255, 0, 255)
+      (aref (usse-temp *cpu*) 2) #x80FF8080   ; src1 = (128, 128, 255, 128)
+      (aref (usse-temp *cpu*) 3) #x40400040)  ; src2 = (64, 0, 64, 64)
+(run-prog (list (usse-assemble 'i8mad2 :dest-n 0 :src0-n 1 :src1-n 2 :src2-n 3)) :reset nil)
+(check "i8mad2 basic" (aref (usse-temp *cpu*) 0) #xC0408080)  ; (128, 128, 64, 192)
+
+;; I8MAD2: complement on c0 (cmod0=1 -> (1 - s0) * s1 + s2) and amod0=1 -> (1 - s0a) * s1a + s2a
+(usse-reset *cpu* 1)
+(setf (aref (usse-temp *cpu*) 1) #xFF00FF00   ; src0 = (0, 255, 0, 255)
+      (aref (usse-temp *cpu*) 2) #x80808080   ; src1 = (128, 128, 128, 128)
+      (aref (usse-temp *cpu*) 3) #x40404040)  ; src2 = (64, 64, 64, 64)
+(run-prog (list (usse-assemble 'i8mad2 :dest-n 0 :src0-n 1 :src1-n 2 :src2-n 3 :cmod0 1 :amod0 1)) :reset nil)
+(check "i8mad2 compl" (aref (usse-temp *cpu*) 0) #x40C040C0)  ; (192, 64, 192, 64)
+
 (check "an unused opcode" (run-prog (list (ash #b10110 59))) +exc-illegal+)
 
 (format t "~D checks~%PASS~%" *checks*)

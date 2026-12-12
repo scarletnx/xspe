@@ -21,7 +21,7 @@ of the SGX from Imagination is used. What no source gives is marked
 | `defusse.lisp` | `defusse`, the forms of a body (`usse-src`, `usse-srcc`, `usse-vec-write`, `usse-int-write`), the texture and derivative hooks |
 | `semf.lisp` | VMAD, VMAD2, V32NMAD and V16NMAD (an encoding for each ALU operation), VDP, VCOMP (one for each operation), VDUAL |
 | `semd.lisp` | VMOV (the plain move) and VMOVC (the conditional ones), VPCK, LIMM, SMLSI, SMBO, PHAS, NOP, SPEC |
-| `semi.lisp` | VBW (one encoding for each operation), SOP2, SOP2M, SOP3, I16MAD, I32MAD, I32MAD2 and I32MAD2-SN; I8MAD and I8MAD2 decode and are refused |
+| `semi.lisp` | VBW (one encoding for each operation), SOP2, SOP2M, SOP3, I8MAD, I8MAD2, I16MAD, I32MAD, I32MAD2 and I32MAD2-SN |
 | `semt.lisp` | VTST, VTSTMSK |
 | `semm.lisp` | VLDST (loads and stores of guest memory), SMP (reads, gathers, queries, cubes), KILL, DEPTHF, BR (and its call form) |
 | `exec.lisp` | the decoder, the executor, the guard predicate, `usse-step`, `usse-run` |
@@ -73,8 +73,6 @@ Choices *(unverified)*, which the maintainer can change:
 
 ## Not done
 
-- I8MAD, I8MAD2: no source gives what they compute. A program with them is
-  refused with the name.
 - The index registers and the indexed banks as operands, the global
   registers: refused (`:unsupported`, `usse-why`).
 - The return from a call.
@@ -127,7 +125,7 @@ The others are written in `src/isel/ussespvt.lisp`, each for a reason:
 | KILL, DEPTHF, BR, SMLSI, SMBO, PHAS, NOP, SPEC | control and state: no value |
 
 Refused with a reason by the translator (the interpreter has them): SOP2M,
-SOP3, VLDST, the SMP gathers and queries. Refused by both: I8MAD, I8MAD2.
+SOP3, I8MAD, I8MAD2, VLDST, the SMP gathers and queries.
 
 ## As a host (XSPE_GPU=sgx)
 
