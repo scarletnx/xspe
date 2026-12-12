@@ -70,10 +70,11 @@
     ((#x80 #x88) (logand n 3))
     ((#x90 #x98) (mod n 3))
     (#xA0 (if (= n 0) 0 (+ 1 (logand (- n 1) 1))))
+    ((#xA8 #xB0) (logand n 1))
     (t 0)))
 
 (defun assemble (g prim n)
-  "the triangles vertex N (just transformed) completes"
+  "the primitives vertex N (just transformed) completes"
   (declare (type flipper g) (type u8 prim) (type u32 n))
   (case prim
     ((#x80 #x88) (when (= (logand n 3) 3) (gx-host-triangle g 0 1 2) (gx-host-triangle g 0 2 3)))
@@ -83,6 +84,9 @@
               (declare (type (unsigned-byte 2) a b c))
               (if (= (logand n 1) 1) (gx-host-triangle g b a c) (gx-host-triangle g a b c)))))
     (#xA0 (when (>= n 2) (gx-host-triangle g 0 (+ 1 (logand (- n 2) 1)) (+ 1 (logand (- n 1) 1)))))
+    (#xA8 (when (= (logand n 1) 1) (gx-line g 0 1)))
+    (#xB0 (when (>= n 1) (gx-line g (logand (- n 1) 1) (logand n 1))))
+    (#xB8 (gx-point g 0))
     (t nil))
   nil)
 
@@ -129,7 +133,6 @@
            (let ((count (buf-u16 g 0)) (size (vertex-bytes g (logand op 7))))
              (declare (type u32 count size))
              (setf (fl-draws g) (wrap 64 (+ (fl-draws g) 1)) (fl-vtx-n g) 0)
-             (when (>= op #xA8) (gx-gap g +gap-primitive+))
              (cond ((= count 0) nil)
                    ((> size +vertex-bytes+) (gx-gap g +gap-format+))
                    ((= size 0) (setf (fl-vtx-left g) count) (dotimes (i count) (draw-vertex g)))

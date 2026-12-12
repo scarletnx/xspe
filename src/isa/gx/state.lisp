@@ -50,7 +50,7 @@
 ;;; ---- gaps: what the description does not do, counted and said one time ------------------------
 ;;;   +gap-opcode+     a command byte that is no command: skipped (Dolphin stops on one)
 ;;;   +gap-lighting+   a channel with lighting on: its material colour stands for the lit one
-;;;   +gap-primitive+  lines and points: not drawn
+;;;   +gap-primitive+  reserved (lines, line strips and points are drawn)
 ;;;   +gap-clip+       a triangle with a vertex behind the eye (w <= 0): not drawn (no clipping)
 ;;;   +gap-indirect+   indirect texturing (BP 10h-1Fh, a TEV stage's indirect index): not applied
 ;;;   +gap-fog+        fog (BP EEh-F2h): not applied
@@ -120,6 +120,9 @@
   (vc0 (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
   (vc1 (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
   (vt (make-array 96 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (96)))
+  ;; scratch texture coordinates for expanding lines and points into quads (raster.lisp)
+  (vt-a (make-array 24 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (24)))
+  (vt-b (make-array 24 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (24)))
   ;; the embedded frame buffer and the texture memory's TLUT half
   (color (make-array +efb-pixels+ :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (337920)))
@@ -150,7 +153,7 @@
   (case gap
     (0 (host-write-string "a command byte that is no command is skipped: no document says what GX does with it"))
     (1 (host-write-string "a channel with lighting on gives its material colour: lighting is not described yet"))
-    (2 (host-write-string "lines and points are not drawn yet"))
+    (2 (host-write-string "primitive not supported"))
     (3 (host-write-string "a triangle with a vertex behind the eye is not drawn: clipping is not described yet"))
     (4 (host-write-string "indirect texturing is not applied yet"))
     (5 (host-write-string "fog is not applied yet"))

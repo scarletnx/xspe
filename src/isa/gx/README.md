@@ -24,11 +24,11 @@ names what it takes and what it leaves out.
 | `package.lisp` | the package and its exports |
 | `state.lisp` | the machine (`flipper`): the CP, XF and BP registers, the stream's parse, four vertex slots, the EFB (colour and depth, 640 x 528), texture memory's TLUT half; the gaps; memory reads and writes |
 | `tex.lisp` | the eleven texture formats' tiles and texels, the TLUTs, sampling (nearest, linear), the wrap modes |
-| `raster.lisp` | the reference rasterizer: coverage in 12.4, the scissor, culling, the attributes, the TEV's stages, the alpha and depth tests, blending and logic operations, the EFB's formats; the GPU host's hooks (`gx-host-triangle`, `-sync`, `-sync-depth`, `-clear`, `-poked`, `-flush`, `-clock`) |
+| `raster.lisp` | the reference rasterizer: coverage in 12.4, lines and points (`BP 22h` width, size and texture offsets), the scissor, culling, the attributes, the TEV's stages, the alpha and depth tests, blending and logic operations, the EFB's formats; the GPU host's hooks (`gx-host-triangle`, `-sync`, `-sync-depth`, `-clear`, `-poked`, `-flush`, `-clock`) |
 | `derive.lisp` | the registers said in the abstract graphics state (`tev-stage`, `tev-swap`, `tev-alpha`, depth, blend, logic op, culling, the scissor) and a draw's data words (the TEV registers' first values, the constants, the alpha references), for a GPU host |
 | `vtx.lisp` | a vertex's size from the descriptor and format, its attributes (direct or indexed), the transform to the screen, the colour channels, the texture coordinate generators |
 | `copy.lisp` | the EFB's copies (the vertical filter, the box filter, the XFB's Y'CbCr, the texture copy formats), its clear, the CPU's reads and writes of it |
-| `cmd.lisp` | the opcodes, the CP, XF and BP writes, display lists, draws and their primitives (quads, triangles, strips, fans) |
+| `cmd.lisp` | the opcodes, the CP, XF and BP writes, display lists, draws and their primitives (quads, triangles, strips, fans, lines, line strips, points) |
 
 ## The interface for the machine
 
@@ -50,7 +50,7 @@ and a draw-done or a token is raised at once.
 
 Counted and said once each (`gx-gap-count`): a command byte that is no
 command (skipped); lighting (a lit channel gives its material colour);
-lines and points (not drawn); clipping (a triangle with a vertex behind the
+clipping (a primitive with a vertex behind the
 eye is not drawn); indirect texturing; fog; pixel formats other than
 RGB8_Z24 and RGBA6_Z24, copy formats not described (RG8, GB8, the depth
 formats but Z24X8), a gamma other than 1.0; a display copy that scales its
@@ -82,6 +82,8 @@ here would). Next: the TEV states compiled ahead from a run's record.
 `tests/isa/gx`: `gx_cmd`, the stream on hand-made cases whose values are
 worked out by hand in each label (a rectangle's coverage, the finish and the
 token, the TEV's add, lerp and sixteen stages, an I8 and a CMPR texture, an RGBA8 copy, a
-display copy). The whole of it runs Amberlith's GameCube suites on the gc
+display copy); `gx_linept`, lines, line strips and points (width, point size,
+half vertical aspect, colour interpolation, texture coordinate offsets, depth,
+scissor, blending and immunity to backface culling). The whole of it runs Amberlith's GameCube suites on the gc
 kit: its gcgx suite's 41 cases (drawing, the TEV, every texture format, the
 copies) all pass.

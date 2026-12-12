@@ -38,7 +38,14 @@
 ;;;;     as 256ths, the sum >> 8), or a logic operation, or the source; the
 ;;;;     colour and alpha updates; the constant alpha (BP 42h);
 ;;;;   - the EFB's formats (BP 43h bits 0-2): RGB8_Z24 (no alpha: it reads
-;;;;     255), RGBA6_Z24 (each channel's 6 high bits); the others are a gap.
+;;;;     255), RGBA6_Z24 (each channel's 6 high bits); the others are a gap;
+;;;;   - lines, line strips and points: expanded to screen-space quads of two
+;;;;     triangles without backface culling, sized by BP 22h (bits 0-7 line
+;;;;     width and 8-15 point size in sixths of a pixel, bit 22 half vertical
+;;;;     aspect ratio for lines, bits 16-18 and 19-21 texture coordinate
+;;;;     offsets applied where BP 30h + 2n bit 18 or 19 enables them: [LIBOGC]
+;;;;     GX_SetLineWidth, GX_SetPointSize, GX_EnableTexOffsets,
+;;;;     GX_SetFieldMode).
 
 (in-package :isa.gx)
 
@@ -418,6 +425,125 @@
         (gx-cover g ax ay cx cy bx by ia ic ib (- area))
         (gx-cover g ax ay bx by cx cy ia ib ic area))
     nil))
+
+;;; ---- lines and points ------------------------------------------------------------------------
+
+(defun tex-offset (code)
+  "line or point texture coordinate offset for BP 22h code CODE ([LIBOGC] GX_TO_*)"
+  (declare (type (unsigned-byte 3) code))
+  (case code (1 0.0625) (2 0.125) (3 0.25) (4 0.5) (5 1.0) (t 0.0)))
+
+(defun set-slot (g slot x y z w c0 c1)
+  (declare (type flipper g) (type (unsigned-byte 2) slot) (type single-float x y z w) (type u32 c0 c1))
+  (setf (aref (fl-vx g) slot) x (aref (fl-vy g) slot) y (aref (fl-vz g) slot) z (aref (fl-vw g) slot) w
+        (aref (fl-vc0 g) slot) c0 (aref (fl-vc1 g) slot) c1)
+  nil)
+
+(defun set-slot-vt (g slot coord s tt q)
+  (declare (type flipper g) (type (unsigned-byte 2) slot) (type (unsigned-byte 3) coord) (type single-float s tt q))
+  (let ((o (+ (* 24 slot) (* 3 coord))))
+    (declare (type u32 o))
+    (setf (aref (fl-vt g) o) s (aref (fl-vt g) (+ o 1)) tt (aref (fl-vt g) (+ o 2)) q))
+  nil)
+
+(defun emit-unculled-quad (g)
+  "the quad in vertex slots 0-3 drawn without backface culling (lines and points are never culled)"
+  (declare (type flipper g))
+  (let* ((gm (bp g #x00)) (cull (ldb (byte 2 14) gm)))
+    (declare (type u32 gm) (type (unsigned-byte 2) cull))
+    (when (/= cull 0)
+      (gx-host-flush g)
+      (setf (aref (fl-bp g) #x00) (logand gm #xFF3FFF)))
+    (gx-host-triangle g 0 1 2)
+    (gx-host-triangle g 0 2 3)
+    (when (/= cull 0)
+      (gx-host-flush g)
+      (setf (aref (fl-bp g) #x00) gm)))
+  nil)
+
+(defun gx-line (g ia ib)
+  "the line segment from slot IA to slot IB, expanded by BP 22h into a screen-space quad; slot IB is preserved for line strips"
+  (declare (type flipper g) (type (unsigned-byte 2) ia ib))
+  (let* ((ax (aref (fl-vx g) ia)) (ay (aref (fl-vy g) ia)) (az (aref (fl-vz g) ia)) (aw (aref (fl-vw g) ia))
+         (ac0 (aref (fl-vc0 g) ia)) (ac1 (aref (fl-vc1 g) ia))
+         (bx (aref (fl-vx g) ib)) (by (aref (fl-vy g) ib)) (bz (aref (fl-vz g) ib)) (bw (aref (fl-vw g) ib))
+         (bc0 (aref (fl-vc0 g) ib)) (bc1 (aref (fl-vc1 g) ib))
+         (lsize (bpf g #x22 0 8)))
+    (declare (type single-float ax ay az aw bx by bz bw) (type u32 ac0 ac1 bc0 bc1) (type u8 lsize))
+    (when (or (<= aw 0.0) (<= bw 0.0))
+      (gx-gap g +gap-clip+)
+      (return-from gx-line nil))
+    (when (= lsize 0) (return-from gx-line nil))
+    (let* ((dx (- bx ax)) (dy (- by ay))
+           (adx (if (< dx 0.0) (- dx) dx)) (ady (if (< dy 0.0) (- dy) dy)))
+      (declare (type single-float dx dy adx ady))
+      (when (and (= adx 0.0) (= ady 0.0)) (return-from gx-line nil))
+      (let* ((hw (/ (float lsize 1.0) 12.0))
+             (half (= (bpf g #x22 22 1) 1))
+             (xmaj (>= adx (if half (* ady 2.0) ady)))
+             (ox (if xmaj 0.0 hw))
+             (oy (if xmaj (if half (* hw 0.5) hw) 0.0))
+             (loff (tex-offset (bpf g #x22 16 3)))
+             (vt (fl-vt g)) (va (fl-vt-a g)) (vb (fl-vt-b g))
+             (oa (* 24 ia)) (ob (* 24 ib)))
+        (declare (type single-float hw ox oy loff) (type u32 oa ob))
+        (dotimes (i 24)
+          (setf (aref va i) (aref vt (+ oa i))
+                (aref vb i) (aref vt (+ ob i))))
+        (set-slot g 0 (- ax ox) (- ay oy) az aw ac0 ac1)
+        (set-slot g 1 (- bx ox) (- by oy) bz bw bc0 bc1)
+        (set-slot g 2 (+ bx ox) (+ by oy) bz bw bc0 bc1)
+        (set-slot g 3 (+ ax ox) (+ ay oy) az aw ac0 ac1)
+        (dotimes (n 8)
+          (let* ((k (* 3 n))
+                 (as (aref va k)) (at (aref va (+ k 1))) (aq (aref va (+ k 2)))
+                 (bs (aref vb k)) (bt (aref vb (+ k 1))) (bq (aref vb (+ k 2)))
+                 (en (logbitp 18 (bp g (+ #x30 (* 2 n)))))
+                 (da (if en (if (= aq 0.0) loff (* loff aq)) 0.0))
+                 (db (if en (if (= bq 0.0) loff (* loff bq)) 0.0)))
+            (declare (type u32 k) (type single-float as at aq bs bt bq da db))
+            (set-slot-vt g 0 n as at aq)
+            (set-slot-vt g 1 n bs bt bq)
+            (set-slot-vt g 2 n (+ bs db) bt bq)
+            (set-slot-vt g 3 n (+ as da) at aq)))
+        (emit-unculled-quad g)
+        ;; restore slot IB so LINE_STRIP keeps the previous endpoint intact
+        (set-slot g ib bx by bz bw bc0 bc1)
+        (dotimes (i 24) (setf (aref vt (+ ob i)) (aref vb i))))))
+  nil)
+
+(defun gx-point (g ia)
+  "the point in slot IA, expanded by BP 22h into a square screen-space quad"
+  (declare (type flipper g) (type (unsigned-byte 2) ia))
+  (let* ((px (aref (fl-vx g) ia)) (py (aref (fl-vy g) ia)) (pz (aref (fl-vz g) ia)) (pw (aref (fl-vw g) ia))
+         (c0 (aref (fl-vc0 g) ia)) (c1 (aref (fl-vc1 g) ia))
+         (psize (bpf g #x22 8 8)))
+    (declare (type single-float px py pz pw) (type u32 c0 c1) (type u8 psize))
+    (when (<= pw 0.0)
+      (gx-gap g +gap-clip+)
+      (return-from gx-point nil))
+    (when (= psize 0) (return-from gx-point nil))
+    (let* ((r (/ (float psize 1.0) 12.0))
+           (poff (tex-offset (bpf g #x22 19 3)))
+           (vt (fl-vt g)) (va (fl-vt-a g)) (oa (* 24 ia)))
+      (declare (type single-float r poff) (type u32 oa))
+      (dotimes (i 24) (setf (aref va i) (aref vt (+ oa i))))
+      (set-slot g 0 (- px r) (- py r) pz pw c0 c1)
+      (set-slot g 1 (+ px r) (- py r) pz pw c0 c1)
+      (set-slot g 2 (+ px r) (+ py r) pz pw c0 c1)
+      (set-slot g 3 (- px r) (+ py r) pz pw c0 c1)
+      (dotimes (n 8)
+        (let* ((k (* 3 n))
+               (s (aref va k)) (tt (aref va (+ k 1))) (q (aref va (+ k 2)))
+               (en (logbitp 19 (bp g (+ #x30 (* 2 n)))))
+               (d (if en (if (= q 0.0) poff (* poff q)) 0.0)))
+          (declare (type u32 k) (type single-float s tt q d))
+          (set-slot-vt g 0 n s tt q)
+          (set-slot-vt g 1 n (+ s d) tt q)
+          (set-slot-vt g 2 n (+ s d) (+ tt d) q)
+          (set-slot-vt g 3 n s (+ tt d) q)))
+      (emit-unculled-quad g)))
+  nil)
 
 ;;; ---- the GPU host's hooks ------------------------------------------------------------------------
 ;;; A machine that draws GX on a GPU host defines these again (src/sys/gc/gpuvk.lisp): the
