@@ -1,0 +1,414 @@
+;;;; passplan.lisp - tests for the declarative GPU render-pass & barrier DAG planner (src/core/passplan.lisp).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Covers:
+;;;;   1. Exact hazard DAG preservation (RAW, WAR, WAW) and disjoint byte-range non-aliasing
+;;;;   2. Non-adjacent compatible RenderPass fusion (multi-pass compositing workload)
+;;;;   3. Prerequisite hoisting (avoiding mid-pass splits around independent dispatches/copies)
+;;;;   4. Dead-code elimination (dead clear, dead fill, dead write-back, opaque overwrite -> :load-dont-care,
+;;;;      and masked clear preservation)
+;;;;   5. Minimal surgical barrier set cover vs naive blanket sync (across :vk, :rdna, :adreno)
+;;;;   6. Same core:gfx graph (including gfx-state->pass-op) planned on :vk, :vk-tbdr, :rdna (IMR), :adreno (TBDR)
+;;;;      and a split-only host: :tile-read vs :pixel-interlock vs pass-split, engine selection, async overlap
+;;;;   7. Formal verifier PASSPLAN-VERIFY passing on every generated plan and catching 7 classes of broken plans
+
+(in-package :core)
+
+(defun pp-assert (cond msg &rest args)
+  (unless cond
+    (error "passplan test failed: ~?" msg args)))
+
+(defun pp-check-ok (label ops plan &key (live-outs nil live-outs-p) transient)
+  (let ((r (if live-outs-p
+               (passplan-verify ops plan :live-outs live-outs :transient transient)
+               (passplan-verify ops plan :transient transient))))
+    (pp-assert (eq (car r) :ok) "~A: verify failed: ~S" label r)
+    r))
+
+(defun pp-step-att (step res)
+  (find res (getf step :attachments) :key (lambda (a) (getf a :res)) :test #'equal))
+
+(defun pp-find-pass-with-op (plan op-id)
+  (find-if (lambda (s)
+             (and (eq (getf s :kind) :render-pass)
+                  (member op-id (getf s :op-ids))))
+           (getf plan :steps)))
+
+(defun pp-find-step-with-op (plan op-id)
+  (find-if (lambda (s) (member op-id (getf s :op-ids))) (getf plan :steps)))
+
+;; ================================================================================================
+;; 1. Hazard DAG preservation (RAW, WAR, WAW) and disjoint byte-range non-aliasing
+;; ================================================================================================
+(format t "=== 1. Hazard DAG & byte-range aliasing ===~%")
+(let* ((ops (list
+              (gfx->pass-op 'copy :id 1 :src '(:host-buf :offset 0 :size 256)
+                            :dst '(:vbo :offset 0 :size 256) :label "upload-vbo-lo")
+              ;; disjoint byte range on :vbo [256, 512): must NOT conflict with op 1
+              (gfx->pass-op 'copy :id 2 :src '(:host-buf :offset 256 :size 256)
+                            :dst '(:vbo :offset 256 :size 256) :label "upload-vbo-hi")
+              ;; RAW on :vbo [0, 256) (copy -> vertex) and writes :rt0
+              (gfx->pass-op 'draw :id 3 :targets '(:rt0)
+                            :vertex-buffers '((:vbo :offset 0 :size 256))
+                            :full-overwrite t :label "draw-lo")
+              ;; WAR on :vbo [0, 256) (vertex -> copy)
+              (gfx->pass-op 'copy :id 4 :src '(:host-buf :offset 512 :size 256)
+                            :dst '(:vbo :offset 0 :size 256) :label "overwrite-vbo-lo")
+              ;; WAW on :rt0 (draw-lo -> draw-over)
+              (gfx->pass-op 'draw :id 5 :targets '(:rt0)
+                            :vertex-buffers '((:vbo :offset 256 :size 256))
+                            :label "draw-hi")
+              (gfx->pass-op 'flip :id 6 :src :rt0 :label "present")))
+       (edges (passplan-dag ops)))
+  ;; No edge between disjoint ranges op 1 and op 2
+  (pp-assert (not (find-if (lambda (e) (and (= (pe-from e) 1) (= (pe-to e) 2))) edges))
+             "disjoint byte ranges [0,256) and [256,512) must not create a hazard edge")
+  ;; RAW 1 -> 3, WAR 3 -> 4, RAW 2 -> 5, WAW 3 -> 5, RAW 5 -> 6
+  (pp-assert (find-if (lambda (e) (and (= (pe-from e) 1) (= (pe-to e) 3) (eq (pe-kind e) :raw))) edges)
+             "expected RAW edge 1 -> 3")
+  (pp-assert (find-if (lambda (e) (and (= (pe-from e) 3) (= (pe-to e) 4) (eq (pe-kind e) :war))) edges)
+             "expected WAR edge 3 -> 4")
+  (pp-assert (find-if (lambda (e) (and (= (pe-from e) 2) (= (pe-to e) 5) (eq (pe-kind e) :raw))) edges)
+             "expected RAW edge 2 -> 5")
+  (pp-assert (find-if (lambda (e) (and (= (pe-from e) 3) (= (pe-to e) 5) (eq (pe-kind e) :raw))) edges)
+             "expected RAW edge 3 -> 5 on :rt0")
+  (dolist (host '(:vk :rdna :adreno))
+    (let ((plan (passplan-solve host ops)))
+      (pp-check-ok (format nil "test1 ~A" host) ops plan)
+      (format t "  ~(~A~): passes ~D -> ~D, cost ~D (naive ~D)~%"
+              host (getf plan :naive-render-pass-count) (getf plan :render-pass-count)
+              (getf (getf plan :cost) :total) (getf (getf plan :naive-cost) :total)))))
+
+;; ================================================================================================
+;; 2. Non-adjacent compatible RenderPass fusion (multi-pass compositing workload)
+;; ================================================================================================
+(format t "=== 2. Non-adjacent RenderPass fusion (compositing workload) ===~%")
+(let ((ops (list
+             ;; Pass A part 1 (RT_A + DEPTH_A)
+             (gfx->pass-op 'clear :id 1 :targets '(:rt-a) :label "clear-a")
+             (gfx->pass-op 'clear :id 2 :depth :depth-a :label "clear-depth-a")
+             (gfx->pass-op 'draw  :id 3 :targets '(:rt-a) :depth :depth-a :label "draw-a1")
+             ;; Interleaved Pass B part 1 (RT_B, independent of A)
+             (gfx->pass-op 'clear :id 4 :targets '(:rt-b) :label "clear-b")
+             (gfx->pass-op 'draw  :id 5 :targets '(:rt-b) :label "draw-b1")
+             ;; Non-adjacent Pass A part 2 (shares RT_A + DEPTH_A with op 3!)
+             (gfx->pass-op 'draw  :id 6 :targets '(:rt-a) :depth :depth-a :label "draw-a2")
+             ;; Independent LUT upload needed by final composite
+             (gfx->pass-op 'copy  :id 7 :src :lut-staging :dst :lut-tex :label "upload-lut")
+             ;; Non-adjacent Pass B part 2 (shares RT_B with op 5!)
+             (gfx->pass-op 'draw  :id 8 :targets '(:rt-b) :label "draw-b2")
+             ;; Final composite reading RT_A, RT_B and LUT_TEX
+             (gfx->pass-op 'clear :id 9 :targets '(:rt-final) :label "clear-final")
+             (gfx->pass-op 'draw  :id 10 :targets '(:rt-final)
+                           :textures '(:rt-a :rt-b :lut-tex) :label "composite")
+             (gfx->pass-op 'flip  :id 11 :src :rt-final :label "present"))))
+  (dolist (host '(:adreno :rdna :vk))
+    (let ((plan (passplan-solve host ops)))
+      (pp-check-ok (format nil "compositing ~A" host) ops plan)
+      ;; Naive had >= 5 render passes; fused plan must have exactly 3!
+      (pp-assert (> (getf plan :naive-render-pass-count) 3)
+                 "expected naive pass count > 3, got ~D" (getf plan :naive-render-pass-count))
+      (pp-assert (= (getf plan :render-pass-count) 3)
+                 "~A: expected 3 fused render passes, got ~D" host (getf plan :render-pass-count))
+      ;; Op 3 and Op 6 must be fused into the same render pass with :load-clear and DEPTH_A :store-dont-care
+      (let* ((pa (pp-find-pass-with-op plan 3))
+             (pa2 (pp-find-pass-with-op plan 6))
+             (att-a (pp-step-att pa :rt-a))
+             (att-d (pp-step-att pa :depth-a)))
+        (pp-assert (eq pa pa2) "~A: non-adjacent draws 3 and 6 must fuse into one pass" host)
+        (pp-assert (eq (getf att-a :load-op) :load-clear) "~A: :rt-a should use :load-clear" host)
+        (pp-assert (eq (getf att-a :store-op) :store-ram) "~A: :rt-a is read later, must use :store-ram" host)
+        (pp-assert (eq (getf att-d :load-op) :load-clear) "~A: :depth-a should use :load-clear" host)
+        (pp-assert (eq (getf att-d :store-op) :store-dont-care)
+                   "~A: unread :depth-a must elide store (:store-dont-care)" host))
+      ;; Op 5 and Op 8 must be fused into one pass, with :rt-b :load-clear / :store-ram
+      (let* ((pb (pp-find-pass-with-op plan 5))
+             (pb2 (pp-find-pass-with-op plan 8))
+             (att-b (pp-step-att pb :rt-b)))
+        (pp-assert (eq pb pb2) "~A: non-adjacent draws 5 and 8 must fuse into one pass" host)
+        (pp-assert (eq (getf att-b :load-op) :load-clear) "~A: :rt-b should use :load-clear" host)
+        (pp-assert (eq (getf att-b :store-op) :store-ram) "~A: :rt-b is read by composite, must use :store-ram" host))
+      ;; Engine check for op 7 (:copy)
+      (let ((s7 (pp-find-step-with-op plan 7)))
+        (ecase host
+          (:adreno (pp-assert (eq (getf s7 :engine) :2d) "adreno: copy should run on :2d"))
+          (:rdna   (pp-assert (eq (getf s7 :engine) :copy) "rdna: copy should run on :copy")
+                   (pp-assert (getf plan :async-groups) "rdna: copy should overlap asynchronously"))
+          (:vk     (pp-assert (eq (getf s7 :engine) :copy) "vk: copy should run on :copy")
+                   (pp-assert (getf plan :async-groups) "vk: copy should overlap asynchronously"))))
+      ;; Total cost strictly lower than naive baseline
+      (pp-assert (< (getf (getf plan :cost) :total) (getf (getf plan :naive-cost) :total))
+                 "~A: optimized cost must beat naive cost" host)
+      (passplan-report plan ops))))
+
+;; ================================================================================================
+;; 3. Prerequisite hoisting (avoiding mid-pass split)
+;; ================================================================================================
+(format t "=== 3. Prerequisite hoisting ===~%")
+(let ((ops (list
+             (gfx->pass-op 'clear    :id 1 :targets '(:rt-main) :label "clear-main")
+             (gfx->pass-op 'draw     :id 2 :targets '(:rt-main) :label "draw-base")
+             ;; Independent compute dispatch whose output is read by draw-overlay
+             (gfx->pass-op 'dispatch :id 3 :src :particles-in :dst :particles-out :full-overwrite t :label "sim")
+             (gfx->pass-op 'draw     :id 4 :targets '(:rt-main) :buffers '(:particles-out) :label "draw-overlay")
+             (gfx->pass-op 'flip     :id 5 :src :rt-main :label "present"))))
+  (dolist (host '(:adreno :rdna :vk))
+    (let ((plan (passplan-solve host ops)))
+      (pp-check-ok (format nil "hoist ~A" host) ops plan)
+      ;; Dispatch 3 is hoisted ahead of Pass(RT_MAIN) so 1, 2, 4 fuse into 1 render pass!
+      (pp-assert (= (getf plan :render-pass-count) 1)
+                 "~A: hoisting dispatch 3 should yield 1 fused render pass, got ~D"
+                 host (getf plan :render-pass-count))
+      (let ((s3 (pp-find-step-with-op plan 3))
+            (sp (pp-find-pass-with-op plan 2)))
+        (pp-assert (< (getf s3 :id) (getf sp :id))
+                   "~A: dispatch 3 must be hoisted before render pass" host))
+      (format t "  ~(~A~): passes ~D -> ~D, cost ~D (naive ~D)~%"
+              host (getf plan :naive-render-pass-count) (getf plan :render-pass-count)
+              (getf (getf plan :cost) :total) (getf (getf plan :naive-cost) :total)))))
+
+;; ================================================================================================
+;; 4. Dead-code elimination (dead clear, dead fill, dead write-back, opaque overwrite)
+;; ================================================================================================
+(format t "=== 4. Dead-code elimination & masked clear preservation ===~%")
+(let ((ops (list
+             ;; Op 1: dead clear post-dominated by op 2
+             (gfx->pass-op 'clear :id 1 :targets '(:rt0) :label "dead-clear-rt0")
+             ;; Op 2: live clear read by masked clear (op 3) and partial draw (op 4)
+             (gfx->pass-op 'clear :id 2 :targets '(:rt0) :label "live-clear-rt0")
+             ;; Op 3: masked clear (NOT full-overwrite -> must NOT eliminate op 2)
+             (gfx->pass-op 'clear-masked :id 3 :targets '(:rt0) :label "masked-clear")
+             ;; Op 4: draw on :rt0
+             (gfx->pass-op 'draw :id 4 :targets '(:rt0) :label "draw-rt0")
+             ;; Op 5: dead clear on :rt1 post-dominated by full-overwrite opaque draw (op 6)
+             (gfx->pass-op 'clear :id 5 :targets '(:rt1) :label "dead-clear-rt1")
+             (gfx->pass-op 'draw :id 6 :targets '(:rt1) :full-overwrite t :label "opaque-fullscreen-rt1")
+             ;; Op 7: dead fill post-dominated by op 8
+             (gfx->pass-op 'fill :id 7 :dst :scratch :label "dead-fill")
+             (gfx->pass-op 'fill :id 8 :dst :scratch :label "live-fill")
+             ;; Op 9: compute reads :scratch and :rt1, writes :out
+             (gfx->pass-op 'dispatch :id 9 :textures '(:rt1) :src :scratch :dst :out :full-overwrite t :label "post")
+             ;; Op 10: dead write-back post-dominated by op 11 full-overwrite on :host-out
+             (gfx->pass-op 'write-back :id 10 :src :out :dst :host-out :label "dead-wb")
+             (gfx->pass-op 'write-back :id 11 :src :rt0 :dst :host-out :label "live-wb")
+             ;; Op 12: flip :rt0
+             (gfx->pass-op 'flip :id 12 :src :rt0 :label "present"))))
+  (let* ((plan (passplan-solve :adreno ops))
+         (elim-ids (mapcar (lambda (e) (getf e :id)) (getf plan :eliminated-ops))))
+    (pp-check-ok "dce" ops plan)
+    ;; Dead ops 1, 5, 7, 10 MUST be eliminated; live ops 2, 3, 8, 11 MUST survive!
+    (dolist (id '(1 5 7 10))
+      (pp-assert (member id elim-ids) "expected op ~D to be eliminated by DCE (got ~S)" id elim-ids))
+    (dolist (id '(2 3 4 6 8 9 11 12))
+      (pp-assert (not (member id elim-ids)) "live op ~D must NOT be eliminated" id))
+    ;; Op 6 (:rt1 opaque full-overwrite) must get :load-dont-care!
+    (let* ((p6 (pp-find-pass-with-op plan 6))
+           (att1 (pp-step-att p6 :rt1)))
+      (pp-assert (eq (getf att1 :load-op) :load-dont-care)
+                 "opaque full-overwrite draw 6 should get :load-dont-care, got ~S" (getf att1 :load-op)))
+    ;; Op 2 (:rt0 live clear) must fold into :load-clear!
+    (let* ((p2 (pp-find-pass-with-op plan 2))
+           (att0 (pp-step-att p2 :rt0)))
+      (pp-assert (eq (getf att0 :load-op) :load-clear)
+                 "live clear 2 should fold into :load-clear, got ~S" (getf att0 :load-op)))
+    (passplan-report plan ops)))
+
+;; ================================================================================================
+;; 5. Minimal surgical barrier cover DP vs naive blanket sync
+;; ================================================================================================
+(format t "=== 5. Exact minimum-cost surgical barrier cover ===~%")
+(let ((m-ct (core::passplan-domains-mask '(:color :texture)))
+      (m-multi (core::passplan-domains-mask '(:color :depth :shader :texture))))
+  (let ((vk-ct (passplan-barrier-cover :vk m-ct))
+        (rdna-ct (passplan-barrier-cover :rdna m-ct))
+        (rdna-m (passplan-barrier-cover :rdna m-multi))
+        (adr-ct (passplan-barrier-cover :adreno m-ct)))
+    ;; Vulkan picks combined :vk-barrier-color-tex (24 < 16+14=30 < 120)
+    (pp-assert (equal (getf vk-ct :primitives) '(:vk-barrier-color-tex))
+               "vk color+tex expected (:vk-barrier-color-tex), got ~S" vk-ct)
+    (pp-assert (= (getf vk-ct :cost) 24) "vk color+tex expected cost 24")
+    ;; RDNA picks surgical pair for color+tex (16+10=26 < 32 < 140), and GL2 for 4 domains (32 < 54 < 140)
+    (pp-assert (= (getf rdna-ct :cost) 26) "rdna color+tex expected cost 26, got ~S" rdna-ct)
+    (pp-assert (not (member :rdna-wait-for-idle (getf rdna-ct :primitives))) "rdna must not emit wait-for-idle")
+    (pp-assert (equal (getf rdna-m :primitives) '(:rdna-acquire-gl2))
+               "rdna 4-domain expected (:rdna-acquire-gl2), got ~S" rdna-m)
+    (pp-assert (= (getf rdna-m :cost) 32) "rdna 4-domain expected cost 32")
+    ;; Adreno picks surgical CCU color flush + UCHE tex inv (22+12=34 << 180 wait-for-idle)
+    (pp-assert (= (getf adr-ct :cost) 34) "adreno color+tex expected cost 34, got ~S" adr-ct)
+    (pp-assert (not (member :adreno-wait-for-idle (getf adr-ct :primitives))) "adreno must not emit wait-for-idle")
+    (format t "  vk     color+tex: ~S (cost ~D vs blanket 120)~%" (getf vk-ct :primitives) (getf vk-ct :cost))
+    (format t "  rdna   color+tex: ~S (cost ~D vs blanket 140)~%" (getf rdna-ct :primitives) (getf rdna-ct :cost))
+    (format t "  rdna   4-domains: ~S (cost ~D vs blanket 140)~%" (getf rdna-m :primitives) (getf rdna-m :cost))
+    (format t "  adreno color+tex: ~S (cost ~D vs blanket 180)~%" (getf adr-ct :primitives) (getf adr-ct :cost))))
+
+;; ================================================================================================
+;; 6. Same core:gfx graph (using live core:gfx state) across :adreno, :vk-tbdr, :rdna, :vk, :split-only
+;; ================================================================================================
+(format t "=== 6. Cross-architecture planning (TBDR vs IMR vs split-only) ===~%")
+;; Declare a split-only host with neither :tile-read nor :pixel-interlock
+(define-pass-host :split-only
+  :architecture :imr
+  :engines ((:graphics :ops (:draw :draw-indirect :clear :clear-masked :resolve :flip) :base-cost 4 :switch-cost 10)
+            (:compute  :ops (:dispatch :dispatch-indirect :copy :fill :write-back) :base-cost 4 :switch-cost 10)
+            (:copy     :ops (:copy :fill :write-back) :base-cost 3 :switch-cost 8))
+  :pass-cost (:begin 25 :end 25 :load-ram 30 :store-ram 30 :load-clear 5
+              :tile-read nil :pixel-interlock nil)
+  :barriers ((:b-color  :cost 15 :domains (:color))
+             (:b-depth  :cost 15 :domains (:depth))
+             (:b-tex    :cost 12 :domains (:texture))
+             (:b-shader :cost 14 :domains (:shader))
+             (:b-vtx    :cost 10 :domains (:vertex))
+             (:b-copy   :cost 12 :domains (:copy))
+             (:b-host   :cost 24 :domains (:host))
+             (:b-all    :cost 100 :domains (:all))))
+
+(let* ((st (make-gfx))
+       (rt-addr #x100000)
+       (depth-addr #x200000)
+       (vbo-addr #x300000))
+  ;; Configure live core:gfx state for base draw -> programmable-blend feedback draw -> flip
+  (setf (gfx-color-target-count st) 1
+        (aref (gfx-attachment-address st) 0) rt-addr
+        (gfx-depth-attachment-address st) depth-addr
+        (gfx-depth-test st) 1
+        (gfx-depth-write st) 1
+        (aref (gfx-vertex-buffer-address st) 0) vbo-addr
+        (aref (gfx-vertex-buffer-size st) 0) 4096)
+  (let ((op-clear (gfx-state->pass-op st 'clear :id 1 :label "gfx-clear"))
+        (op-draw1 (gfx-state->pass-op st 'draw  :id 2 :label "gfx-base-draw")))
+    ;; Enable on-target programmable blend / attachment read in core:gfx state!
+    (setf (aref (gfx-attachment-read st) 0) 1)
+    (let ((op-pblend (gfx-state->pass-op st 'draw :id 3 :label "gfx-pblend-draw")))
+      (setf (gfx-flip-address st) rt-addr)
+      (let* ((op-copy  (gfx->pass-op 'copy :id 4 :src :tex-src :dst :tex-dst :label "async-upload"))
+             (op-comp  (gfx->pass-op 'dispatch :id 5 :src :sim-in :dst :sim-out :full-overwrite t :label "async-sim"))
+             (op-flip  (gfx-state->pass-op st 'flip :id 6 :label "gfx-flip"))
+             (ops (list op-clear op-draw1 op-pblend op-copy op-comp op-flip)))
+        (pp-assert (po-programmable-blend op-pblend)
+                   "gfx-state->pass-op must detect programmable-blend from (gs attachment 0 read)")
+        (dolist (host '(:adreno :vk-tbdr :rdna :vk :split-only))
+          (let* ((plan (passplan-solve host ops :live-outs (list rt-addr :tex-dst :sim-out)))
+                 (p2 (pp-find-pass-with-op plan 2))
+                 (p3 (pp-find-pass-with-op plan 3))
+                 (syncs (getf p3 :in-pass-syncs))
+                 (mech (and syncs (getf (car syncs) :mechanism)))
+                 (s4 (pp-find-step-with-op plan 4)))
+            (pp-check-ok (format nil "xarch ~A" host) ops plan :live-outs (list rt-addr :tex-dst :sim-out))
+            (ecase host
+              (:adreno
+               (pp-assert (eq p2 p3) "adreno: programmable blend must stay in 1 GMEM pass")
+               (pp-assert (eq mech :tile-read) "adreno: expected :tile-read, got ~S" mech)
+               (pp-assert (eq (getf s4 :engine) :2d) "adreno: copy must use :2d engine")
+               (pp-assert (null (getf plan :async-groups)) "adreno: sequential ring has no async overlap"))
+              (:vk-tbdr
+               (pp-assert (eq p2 p3) "vk-tbdr: programmable blend must stay in 1 pass")
+               (pp-assert (eq mech :tile-read) "vk-tbdr: expected :tile-read, got ~S" mech)
+               (pp-assert (eq (getf s4 :engine) :copy) "vk-tbdr: copy must use :copy engine")
+               (pp-assert (getf plan :async-groups) "vk-tbdr: copy overlaps asynchronously"))
+              (:rdna
+               (pp-assert (eq p2 p3) "rdna: programmable blend must stay in 1 pass")
+               (pp-assert (eq mech :pixel-interlock) "rdna: expected :pixel-interlock, got ~S" mech)
+               (pp-assert (eq (getf s4 :engine) :copy) "rdna: copy must use :copy (SDMA) engine")
+               (pp-assert (getf plan :async-groups) "rdna: graphics+compute+copy must overlap asynchronously"))
+              (:vk
+               (pp-assert (eq p2 p3) "vk: programmable blend must stay in 1 pass")
+               (pp-assert (eq mech :pixel-interlock) "vk: expected :pixel-interlock, got ~S" mech)
+               (pp-assert (eq (getf s4 :engine) :copy) "vk: copy must use :copy engine")
+               (pp-assert (getf plan :async-groups) "vk: copy must overlap asynchronously"))
+              (:split-only
+               (pp-assert (not (eq p2 p3)) "split-only: must split programmable blend into 2 passes")
+               (pp-assert (= (getf plan :render-pass-count) 2) "split-only: expected 2 passes")))
+            (format t "  ~(~A~) (~(~A~)): passes ~D, pblend ~(~A~), copy-eng ~(~A~), async-groups ~D, cost ~D (naive ~D)~%"
+                    host (getf plan :architecture) (getf plan :render-pass-count)
+                    (or mech :pass-split) (getf s4 :engine) (length (getf plan :async-groups))
+                    (getf (getf plan :cost) :total) (getf (getf plan :naive-cost) :total))))))))
+
+;; ================================================================================================
+;; 7. Formal verifier negative tests (must catch every class of broken plan!)
+;; ================================================================================================
+(format t "=== 7. Formal verifier negative tests ===~%")
+(let* ((ops (list
+              (gfx->pass-op 'clear :id 1 :targets '(:rt-a) :label "clear-a")
+              (gfx->pass-op 'draw  :id 2 :targets '(:rt-a) :label "draw-a")
+              (gfx->pass-op 'draw  :id 3 :targets '(:rt-a) :programmable-blend t :label "pblend-a")
+              (gfx->pass-op 'clear :id 4 :targets '(:rt-b) :label "clear-b")
+              (gfx->pass-op 'draw  :id 5 :targets '(:rt-b) :textures '(:rt-a) :label "sample-a")
+              (gfx->pass-op 'flip  :id 6 :src :rt-b :label "present")))
+       (good (passplan-solve :rdna ops)))
+  (pp-check-ok "neg-baseline" ops good)
+
+  ;; A. Missing barrier: strip :barriers from GOOD
+  (let* ((bad (copy-list good)))
+    (setf (getf bad :barriers) nil)
+    (let ((v (passplan-verify ops bad)))
+      (pp-assert (and (eq (car v) :violation) (eq (getf (cdr v) :kind) :missing-barrier))
+                 "expected :missing-barrier, got ~S" v)
+      (format t "  caught missing barrier: ~(~A~) - ~A~%" (getf (cdr v) :kind) (getf (cdr v) :detail))))
+
+  ;; B. Reordered RAW hazard: swap pass 1 and pass 2 in :steps
+  (let* ((bad (copy-list good))
+         (st (copy-list (getf good :steps))))
+    (setf (getf bad :steps) (list (second st) (first st) (third st)))
+    (let ((v (passplan-verify ops bad)))
+      (pp-assert (and (eq (car v) :violation) (eq (getf (cdr v) :kind) :hazard-reordered))
+                 "expected :hazard-reordered (RAW), got ~S" v)
+      (format t "  caught RAW reorder: ~(~A~) - ~A~%" (getf (cdr v) :kind) (getf (cdr v) :detail))))
+
+  ;; C. Reordered WAW hazard on two writes to same resource
+  (let* ((waw-ops (list
+                    (gfx->pass-op 'fill :id 1 :dst :buf :full-overwrite t :label "w1")
+                    (gfx->pass-op 'draw :id 2 :targets '(:buf) :full-overwrite t :label "w2")
+                    (gfx->pass-op 'flip :id 3 :src :buf :label "present")))
+         (s1 (list :kind :op :id 1 :engine :graphics :op (second waw-ops) :op-ids '(2)))
+         (s2 (list :kind :op :id 2 :engine :copy :op (first waw-ops) :op-ids '(1)))
+         (s3 (list :kind :op :id 3 :engine :graphics :op (third waw-ops) :op-ids '(3)))
+         (bad (list :host :rdna :steps (list s1 s2 s3) :barriers nil)))
+    (let ((v (passplan-verify waw-ops bad)))
+      (pp-assert (and (eq (car v) :violation) (eq (getf (cdr v) :kind) :hazard-reordered))
+                 "expected :hazard-reordered (WAW), got ~S" v)
+      (format t "  caught WAW reorder: ~(~A~) - ~A~%" (getf (cdr v) :kind) (getf (cdr v) :detail))))
+
+  ;; D. Wrongly eliminated live write: drop op 2 from pass 1
+  (let* ((bad (copy-list good))
+         (s0 (copy-list (first (getf good :steps)))))
+    (setf (getf s0 :ops) (remove 2 (getf s0 :ops) :key #'po-id)
+          (getf s0 :op-ids) (remove 2 (getf s0 :op-ids))
+          (getf bad :steps) (cons s0 (cdr (getf good :steps))))
+    (let ((v (passplan-verify ops bad)))
+      (pp-assert (and (eq (car v) :violation) (eq (getf (cdr v) :kind) :live-write-eliminated))
+                 "expected :live-write-eliminated, got ~S" v)
+      (format t "  caught live write drop: ~(~A~) - ~A~%" (getf (cdr v) :kind) (getf (cdr v) :detail))))
+
+  ;; E. Missing in-pass programmable-blend sync: strip :in-pass-syncs from pass 1
+  (let* ((bad (copy-list good))
+         (s0 (copy-list (first (getf good :steps)))))
+    (setf (getf s0 :in-pass-syncs) nil
+          (getf bad :steps) (cons s0 (cdr (getf good :steps))))
+    (let ((v (passplan-verify ops bad)))
+      (pp-assert (and (eq (car v) :violation) (eq (getf (cdr v) :kind) :missing-in-pass-sync))
+                 "expected :missing-in-pass-sync, got ~S" v)
+      (format t "  caught missing pblend sync: ~(~A~) - ~A~%" (getf (cdr v) :kind) (getf (cdr v) :detail))))
+
+  ;; F. Unsafe :store-dont-care on live :rt-a in pass 1
+  (let* ((bad (copy-list good))
+         (s0 (copy-list (first (getf good :steps))))
+         (att0 (copy-list (first (getf s0 :attachments)))))
+    (setf (getf att0 :store-op) :store-dont-care
+          (getf s0 :attachments) (cons att0 (cdr (getf s0 :attachments)))
+          (getf bad :steps) (cons s0 (cdr (getf good :steps))))
+    (let ((v (passplan-verify ops bad)))
+      (pp-assert (and (eq (car v) :violation) (eq (getf (cdr v) :kind) :unsafe-store-dont-care))
+                 "expected :unsafe-store-dont-care, got ~S" v)
+      (format t "  caught unsafe store-dont-care: ~(~A~) - ~A~%" (getf (cdr v) :kind) (getf (cdr v) :detail))))
+
+  ;; G. Unsafe async overlap claiming dependent pass 1 and pass 2 overlap
+  (let* ((bad (copy-list good)))
+    (setf (getf bad :async-groups)
+          (list (list (list :step 1 :engine :graphics :op-ids '(1 2 3))
+                      (list :step 2 :engine :compute  :op-ids '(4 5)))))
+    (let ((v (passplan-verify ops bad)))
+      (pp-assert (and (eq (car v) :violation) (eq (getf (cdr v) :kind) :unsafe-async-overlap))
+                 "expected :unsafe-async-overlap, got ~S" v)
+      (format t "  caught unsafe async overlap: ~(~A~) - ~A~%" (getf (cdr v) :kind) (getf (cdr v) :detail)))))
+
+(format t "ALL PASSPLAN CHECKS PASSED~%")
