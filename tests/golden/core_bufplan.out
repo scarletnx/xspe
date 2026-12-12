@@ -119,4 +119,8 @@ amdgpu class 0: screen shm, hash off
 amdgpu class 1: screen shm, hash off
 amdgpu class 2: screen shm, hash fused
 amdgpu class 3: screen shm, hash fused
+hash: (IF (LOGBITP 1 (AREF *BUFPLAN-CLASSES* 0)) (PROGN "fused") (PROGN "off"))
+  copies: fused 1, in place 0, off 1
+three ways over four classes: (CASE (AREF *BUFPLAN-CLASSES* 0) ((0) (:BODY :A)) ((1 2) (:BODY :B)) (T (:BODY :C)))
+  copies: a 1, b 1, c 1
 [exit 0]

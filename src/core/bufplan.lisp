@@ -398,6 +398,29 @@
 
   ;; ---- what the backend's code reads -----------------------------------------------------------------------
 
+  (defun bufplan-class-switch (h keys body)
+    "the form that takes, in each class C, (funcall BODY (nth C KEYS)): each clause's body once. One clause: no
+     test. Two that one fact's bit tells apart: a test of that bit. Else a CASE on the class, the classes of a
+     clause grouped, the last group the fallthrough"
+    (let ((groups nil) (bit nil) (cls `(aref *bufplan-classes* ,(getf h :index))))
+      ;; ((key class ...) ...), in the order of their first class
+      (let ((c 0))
+        (dolist (k keys)
+          (let ((g (assoc k groups :test #'equal)))
+            (if g (setf (cdr g) (append (cdr g) (list c))) (setq groups (append groups (list (list k c))))))
+          (setq c (+ c 1))))
+      (when (= (length groups) 2)
+        (dotimes (b (integer-length (- (length keys) 1)))
+          (when (and (null bit)
+                     (every (lambda (c) (logbitp b c)) (cdr (second groups)))
+                     (every (lambda (c) (not (logbitp b c))) (cdr (first groups))))
+            (setq bit b))))
+      (cond ((null (cdr groups)) (funcall body (car (first groups))))
+            (bit `(if (logbitp ,bit ,cls) ,(funcall body (car (second groups))) ,(funcall body (car (first groups)))))
+            (t `(case ,cls
+                  ,@(mapcar (lambda (g) `(,(cdr g) ,(funcall body (car g)))) (butlast groups))
+                  (t ,(funcall body (car (car (last groups))))))))))
+
   (defun bufplan-choice-key (host flow consumer class)
     "the clause BUFPLAN-CASE takes for CONSUMER in CLASS: its option, :fused, or :today"
     (let* ((plan (bufplan-solve host flow class)) (ch (assoc consumer (getf plan :choices))))
@@ -432,11 +455,7 @@
                (unless cl
                  (error "bufplan-case ~S ~S ~S: the plan chose ~S, which has no clause" host flow consumer k))
                `(progn ,@(cdr cl)))))
-      (if (every (lambda (k) (eq k (first keys))) keys)
-          (body (first keys))
-          `(case (aref *bufplan-classes* ,(getf h :index))
-             ,@(loop for k in keys for c from 0 collect `(,c ,(body k)))
-             (t ,(body (first keys))))))))
+      (bufplan-class-switch h keys #'body))))
 
 (defmacro bufplan-set-class (host fact value)
   "the run's FACT of HOST (VALUE 0 or 1), at open"
