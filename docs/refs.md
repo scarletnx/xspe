@@ -69,6 +69,7 @@
   * [Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)](#axis-cris-srcisacris-toolsisagencrislisp)
   * [Zilog eZ80 (src/isa/ez80, tools/isagen/ez80.lisp)](#zilog-ez80-srcisaez80-toolsisagenez80lisp)
   * [Analog Devices Blackfin (src/isa/bfin, tools/isagen/bfin.lisp)](#analog-devices-blackfin-srcisabfin-toolsisagenbfinlisp)
+  * [Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)](#mitsubishirenesas-m32r-srcisam32r-toolsisagenm32rlisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5046,6 +5047,20 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
 - **[BINUTILS]** (above) gives `include/opcode/bfin.h` and
   `opcodes/bfin-dis.c` (GPL-3.0-or-later): `tools/isagen/bfin.lisp`
   generates `src/isa/bfin/gen/opcodes.lisp` from those tables.
+
+### Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)
+
+- **[M32R2MAN]** Renesas Technology Corp. *M32R Family Software Manual*
+  (REJ09B0060-0100Z, Rev. 1.00, 2003; M32R / M32RX / M32R2). Architected
+  state (16 GPRs with SPI/SPU stack banking on r15 via PSW.SM, control
+  registers PSW/CBR/SPI/SPU/EVB/BPC/BBPSW/BBPC, 56-bit signed accumulators
+  a0/a1, lock flag), 16-bit and 32-bit big-endian instruction encodings,
+  parallel 16+16 packet execution, 56-bit DSP MAC/rounding, saturating ALU,
+  MSB-0 byte bit operations and trap/RTE state transitions (`src/isa/m32r`).
+- **[BINUTILS]** (above) gives `opcodes/m32r-opc.h`, `opcodes/m32r-opc.c`,
+  `opcodes/m32r-desc.c` and `cpu/m32r.cpu` (GPL-3.0-or-later):
+  `tools/isagen/m32r.lisp` generates `src/isa/m32r/gen/opcodes.lisp` from
+  `opcodes/m32r-{opc.h,opc.c,desc.c}`.
 
 ### Host: window systems (docs/window.md)
 

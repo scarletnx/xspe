@@ -1,0 +1,6 @@
+generated 148 active 133 defined 133
+overlap-check 133 insns OK
+16bit-space valid 26741 undef 6027
+enc-check 116/116 OK
+encoders 133/133 OK
+[exit 0]

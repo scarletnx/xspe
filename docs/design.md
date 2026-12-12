@@ -374,6 +374,9 @@ src/isa/bfin      Analog Devices Blackfin DSP/MCU (bf533, bf561, bf609): 16/32-b
                   formats generated from GNU binutils (tools/isagen/bfin.lisp),
                   64-bit parallel multi-issue packets, dual MACs, circular/BREV DAGs
                   and zero-overhead hardware loops ([BFINPRM], [BINUTILS])
+src/isa/m32r      Mitsubishi/Renesas 32-bit M32R/M32RX/M32R2 RISC + DSP (m32r2, m32rx,
+                  m32r): 16/32-bit encodings generated from GNU binutils (tools/isagen/m32r.lisp),
+                  parallel 16+16 packet execution and 56-bit MAC/accumulator semantics ([M32R2MAN], [BINUTILS])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])
