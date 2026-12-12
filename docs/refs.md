@@ -83,6 +83,7 @@
   * [Synopsys ARC (src/isa/arc, tools/isagen/arc.lisp)](#synopsys-arc-srcisaarc-toolsisagenarclisp)
   * [LatticeMico32 (src/isa/lm32, tools/isagen/lm32.lisp)](#latticemico32-srcisalm32-toolsisagenlm32lisp)
   * [Andes NDS32 (src/isa/nds32, tools/isagen/nds32.lisp)](#andes-nds32-srcisands32-toolsisagennds32lisp)
+  * [NEC V810 / VUE (src/isa/v810, tools/isagen/v810.lisp)](#nec-v810--vue-srcisav810-toolsisagenv810lisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5284,6 +5285,22 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `opcodes/nds32-asm.c`, `opcodes/nds32-opc.h` and `opcodes/nds32-dis.c`
   (GPL-3.0-or-later): `tools/isagen/nds32.lisp` generates
   `src/isa/nds32/gen/opcodes.lisp` (676 canonical encodings) from them.
+
+### NEC V810 / VUE (src/isa/v810, tools/isagen/v810.lisp)
+
+- **[V810UM]** NEC Corporation. *V810 32-Bit Microprocessor Architecture User's
+  Manual*, Document No. U10082EJ (1995). Architected state (32 32-bit GPRs with
+  `r0` hardwired zero, `r3=sp`, `r30=mul/div hi/rem`, `r31=lp`; 32 system
+  registers `EIPC`, `EIPSW`, `FEPC`, `FEPSW`, `ECR`, `PSW`, `PIR`, `TKCW`,
+  `CHCW`, `ADTRE`), mixed 16/32-bit little-endian instruction formats I–VII,
+  12 bit-string operations (`SCH0BSU`..`NOTBSU`), `LD.*`/`ST.*`/`IN.*`/`OUT.*`,
+  atomic `CAXI`, IEEE 754 single-precision FPU (`ADDF.S`, `SUBF.S`, `MULF.S`,
+  `DIVF.S`, `CMPF.S`, `CVT.WS`, `CVT.SW`, `TRNC.SW`), and VUE extensions
+  (`XB`, `XH`, `REV`, `MPYHW`) (`src/isa/v810`).
+- **[MAME-V810]** MAME (`mame0274`, `cpmfile.json`, BSD-3-Clause):
+  `src/devices/cpu/v810/v810dasm.cpp` and `src/devices/cpu/v810/v810.cpp`.
+  `tools/isagen/v810.lisp` generates `src/isa/v810/gen/opcodes.lisp` (91
+  encodings: 87 standard V810 + 4 VUE) directly from these files.
 
 ### Host: window systems (docs/window.md)
 

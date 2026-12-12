@@ -372,5 +372,17 @@
         "package": "AndroidPlatform",
         "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
         "version": "36_r02"
+    },
+    "mame-v810-dasm": {
+        "hash": "02a866a879200590dee89f07b5d51891571ee110eaf9a25d31e78c826254deaf9af970f434f8336be9aa06f7f4a01e72a8d311165f4a4a4fa9ab2d9e945c7768",
+        "package": "mamev810",
+        "url": "https://raw.githubusercontent.com/mamedev/mame/mame0274/src/devices/cpu/v810/v810dasm.cpp",
+        "version": "mame0274"
+    },
+    "mame-v810-cpu": {
+        "hash": "0005c0c638d08f6397760562e17d2fd9b9b52b4c3d2d49d1b29ce319cbf6248b043c8eda488760c82ab7631dd37bdc3f87ef26dbced8c73445961e35e3a1b61f",
+        "package": "mamev810",
+        "url": "https://raw.githubusercontent.com/mamedev/mame/mame0274/src/devices/cpu/v810/v810.cpp",
+        "version": "mame0274"
     }
 }

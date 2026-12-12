@@ -437,6 +437,9 @@ src/isa/nds32     Andes NDS32 / AndeStar V3 (v3f, v3m): all 676 16/32-bit encodi
                   generated from GNU binutils (tools/isagen/nds32.lisp), full scalar,
                   16-bit compressed, Perf/Perf2, String, Saturating, LLW/SCW, LMW/SMW,
                   PUSH25/POP25, bi-endian data and IEEE 754 SP/DP FPU ([ANDESTARV3], [BINUTILS])
+src/isa/v810      NEC V810 / VUE 32-bit little-endian RISC (v810vue, v810): all 91 16/32-bit
+                  encodings generated from MAME (tools/isagen/v810.lisp), bit-string ops,
+                  CAXI atomic, IEEE 754 single FPU and VUE extensions ([V810UM], [MAME-V810])
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,

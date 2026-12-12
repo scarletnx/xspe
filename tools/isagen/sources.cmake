@@ -59,6 +59,10 @@ endif()
 xspe_isagen(gbsm83 SOURCE gbsm83.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/gbsm83/gen/opcodes.lisp
     SETTINGS json=${XSPE_GB_OPCODES} sha256=${XSPE_GB_OPCODES_SHA256} "version=${XSPE_GB_OPCODES_VERSION}")
 
+# NEC V810 / VUE: MAME's BSD-3-Clause v810dasm.cpp and v810.cpp (cmake/deps.cmake)
+xspe_isagen(v810 SOURCE v810.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/v810/gen/opcodes.lisp
+    SETTINGS dasm=${XSPE_MAME_V810_DASM} cpu=${XSPE_MAME_V810_CPU} version=${XSPE_MAME_V810_VERSION})
+
 # the GameCube's DSP: Duddie's manual, its LaTeX source (cmake/deps.cmake)
 xspe_isagen(gcdsp SOURCE gcdsp.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/gcdsp/gen/opcodes.lisp
     SETTINGS tex=${XSPE_GCDSP_TEX} sha256=${XSPE_GCDSP_SHA256} "version=${XSPE_GCDSP_VERSION}")

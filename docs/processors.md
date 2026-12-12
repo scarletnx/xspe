@@ -139,7 +139,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `neogeo` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `neogeo` | Z80 | sound CPU | yes: `z80` | |
 | `pce` | HuC6280 (a 65C02 with block moves, an MMU, ST0-ST2) | CPU | model: `m6502` has no HuC6280 model | MAME's `h6280` (BSD-3-Clause, facts); hand (a model) |
-| `pcfx` | V810 | CPU | **no** | NEC's *V810 Family 32-bit Microprocessor User's Manual* (U10082EJ1V0UM00, 1995), at virtual-boy.com *(unverified)*; MAME's `v810` (BSD-3-Clause, facts); hand |
+| `pcfx` | V810 | CPU | yes: `v810`, model `v810` | |
 | `jaguar` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `jaguar` | Tom's GPU and Jerry's DSP (JRISC) | RISC coprocessors | **no** | Atari's *Tom & Jerry Software Reference Manual*, Revision 8 (2001) *(unverified)*; MAME's `jaguar` (BSD-3-Clause, facts); hand (64 opcodes, one description for both) |
 | `jaguar` | Tom's object processor | display list | no | the same manual; hand |
