@@ -1,0 +1,5 @@
+amiga: stop 1 frames 3 blits 1 copper 24
+size 320x256 hash 8FF4F6CF69A15B25
+denise 00FF vbl 2 sentinel 600D600D
+pixels FFFFFF 0000FF FF0000 00FF00
+unmapped 0

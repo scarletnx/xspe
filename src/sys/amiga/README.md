@@ -1,47 +1,43 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/amiga: Commodore Amiga (500, OCS) (a skeleton)
+# src/sys/amiga: Amiga 500 (OCS)
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=amiga` stops at configure time (`machine.cmake`) and names what is missing.
+The Amiga 500 (OCS) machine built on `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## What is described
 
-CPU status: the CPU is in xspe.
+- **CPU & timing (`sched.lisp`, `loop.lisp`):** Motorola 68000 at 7.09379 MHz (PAL, 312 scanlines
+  per 50 Hz frame).
+- **Memory map (`bus.lisp`):** 1 MiB Chip RAM (`000000h..0FFFFFh`, with Kickstart ROM overlay on
+  `000000h..03FFFFh` when CIA-A `OVL` is set and a ROM is loaded), 512 KiB Slow/Trapdoor RAM
+  (`C00000h..C7FFFFh`), 256/512 KiB Kickstart ROM (`F80000h..FFFFFFh`), CIA-B (`BFD000h`),
+  CIA-A (`BFE001h`), and OCS custom chip registers (`DFF000h..DFF1FEh`).
+- **OCS custom chips (`custom.lisp`, `present.lisp`, `show.lisp`):**
+  - **Paula:** `DMACON`, `INTENA`/`INTREQ` (SET/CLR semantics, Level 1–6 interrupt priority
+    routing including `VERTB`, `BLIT`, `COPER`, `PORTS`, and `EXTER`).
+  - **Agnus Copper:** `COP1LC`/`COP2LC`, `COPJMP1/2`, per-scanline `MOVE`, `WAIT`, and `SKIP`
+    execution for raster colour splits and register automation.
+  - **Agnus Blitter:** 4-channel (`A`/`B`/`C`/`D`) synchronous minterm blitter (`BLTCON0/1`,
+    `BLTAFWM`/`BLTALWM`, barrel shifts, ascending/descending modes, signed modulos, `BLTSIZE`
+    trigger, and `BLIT` IRQ).
+  - **Denise:** 32 x 12-bit RGB444 palette (`COLOR00..31`), up to 6 planar bitplanes
+    (`BPL1PT..6PT`, `BPLCON0`, `BPL1MOD`/`BPL2MOD`), rendered per scanline into a 320x256 PAL
+    framebuffer with FNV-1a hashing.
+- **Dual 8520 CIAs (`cia.lisp`):** CIA-A and CIA-B timers A/B, TOD counters (VSync / HSync),
+  `OVL` overlay latch, and ICR interrupt generation to Paula `PORTS`/`EXTER`.
+- **Loader (`loader.lisp`, `main.lisp`):** AmigaDOS Hunk executables (`HUNK_HEADER`, `HUNK_CODE`,
+  `HUNK_DATA`, `HUNK_BSS`, `HUNK_RELOC32`, `HUNK_SYMBOL`, `HUNK_DEBUG`, `HUNK_END`), raw 68000
+  binaries, and optional Kickstart ROM (`--kickstart`).
 
-## The hardware
+## What is not described yet
 
-- CPU: Motorola 68000 at 7.09 MHz (PAL) or 7.16 MHz (NTSC)
-- Memory: 512 KiB chip RAM
-- Custom chips: Agnus (DMA, copper, blitter), Denise (bitplanes, sprites), Paula (4-channel DMA audio, floppy, interrupts); two 8520 CIAs
+- Hardware sprites (`SPR0..7`), dual-playfield / HAM / HiRes display modes, and Blitter line mode
+- Paula 4-channel DMA audio and floppy disk controller (`DSKPT`/`DSKLEN`, ADF images)
+- Exact cycle-level Agnus DMA slot contention
 
-## What xspe has for it
+## Building and testing
 
-- `src/isa/m68k`, model `m68000`
-
-## What is missing, in order
-
-1. The memory map and the custom chip registers at 0xDFF000
-2. The DMA slots of each scanline, the copper, the blitter, the bitplanes and sprites, Paula's audio and floppy
-3. Kickstart's boot (LLE, from its ROM); AROS's ROM is a free replacement
-
-## Quirks to keep in mind
-
-- The chips share the bus with the CPU by DMA slots: the timing is the machine
-
-## Inputs
-
-- Kickstart ROM (local only), ADF disk images (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+```sh
+cmake -B build-amiga -G Ninja -DXSPE_MACHINE=amiga -DXSPE_ENABLE_TESTING=ON
+cmake --build build-amiga --target kit.amiga.m68000.hle
+ctest --test-dir build-amiga -R '^(amiga_.*|lower_amiga_.*)$' --output-on-failure
+```
