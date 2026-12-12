@@ -1,0 +1,13 @@
+# CDC Cyber 180 Virtual State synthetic program:
+# Computes sum(1..10) = 55 (0x37), stores to Seg 1:0x0010, prints
+# "HELLO, CYBER 180!\n" from Seg 2:0x0000 via SYSC 2, reloads into X1, and halts.
+@0:0000
+061A 0620 0631
+0821 0913 A610 FFFC
+8211 0001 9521 0010
+8211 0002 0610 4902
+8221 0001 9412 0010
+0100
+
+@2:0000
+48 45 4C 4C 4F 2C 20 43 59 42 45 52 20 31 38 30 21 0A 00

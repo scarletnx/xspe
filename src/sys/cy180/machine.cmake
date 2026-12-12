@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# CDC Cyber 180 (the 800 series in virtual state): a skeleton (README.md), future planning work. Nothing of the machine
-# is written yet, so a build of it stops here and names what is missing first. Replace
-# this file with the machine's own when its first area exists (src/sys/cdc6600/machine.cmake
-# is the CDC one to follow). tests/sys/skeleton.cmake checks that it stops.
+# CDC Cyber 180 Virtual State (src/sys/cy180/README.md): the 64-bit Cyber 180
+# virtual-state central processor (src/isa/cy180, model cy180, XSPE_CY180_BUS ON),
+# segmented 48-bit Process Virtual Address (PVA: 4-bit ring, 12-bit segment, 32-bit
+# byte offset) MMU with ring brackets and 4 KiB page tables, console/maintenance
+# channel MMIO (segment 15) and monitor syscall interface, and hex image loader.
+# No GPU, no display: runs in the interpreter; lle is the only mode.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "CDC Cyber 180")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)
-message(FATAL_ERROR "XSPE_MACHINE=cy180 (CDC Cyber 180 (the 800 series in virtual state)) is a skeleton, not buildable yet "
-    "(the ISA is not in xspe). First missing: The virtual state ISA from [C180VS] (60458890 G, volume 2): its own family `src/isa/cy180`, guest and host. "
-    "See src/sys/cy180/README.md.")
+set(XSPE_GUESTS cy180)
+set(XSPE_CY180_MODEL cy180)
+set(XSPE_CY180_BUS ON)
+set(XSPE_MACHINE_MODES lle)
+set(XSPE_MACHINE_CPU cy180)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+set(XSPE_MACHINE_ABI none)
