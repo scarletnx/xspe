@@ -66,6 +66,7 @@
   * [OpenRISC 1000 (src/isa/or1k, tools/isagen/or1k.lisp)](#openrisc-1000-srcisaor1k-toolsisagenor1klisp)
   * [Xilinx/AMD MicroBlaze (src/isa/microblaze, tools/isagen/microblaze.lisp)](#xilinxamd-microblaze-srcisamicroblaze-toolsisagenmicroblazelisp)
   * [Infineon TriCore (src/isa/tricore, tools/isagen/tricore.lisp)](#infineon-tricore-srcisatricore-toolsisagentricorelisp)
+  * [Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)](#axis-cris-srcisacris-toolsisagencrislisp)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -5002,6 +5003,21 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `target/tricore/csfr.h.inc`. `tools/isagen/tricore.lisp` generates
   `src/isa/tricore/gen/opcodes.lisp` (827 encodings: 113 16-bit + 714 32-bit)
   and `src/isa/tricore/gen/csfr.lisp` (114 CSFRs) directly from these headers.
+
+### Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)
+
+- **[CRISV32PRM]** Axis Communications AB. *CRISv32 Programmer's Reference*
+  (Rev. 1.0, 2005; ETRAX FS) and *CRISv10 Programmer's Reference* (ETRAX 100 LX).
+  Architected state (16 GPRs with PC in r15 on v10 and ACR in r15 on v32, 16
+  special registers p0..p15, 16 support registers s0..s15, CCS/CCR flags
+  X/N/Z/V/C/I/U/P/R/S/M/Q and 3-level CCS stack), 16-bit base opcodes with
+  inline 16/32-bit immediates, 1-instruction delay slots, v10 BDAP/BIAP/DIP
+  prefixes, ascending/descending MOVEM, MULS/MULU/MCP/MSTEP/DSTEP and SWAP*
+  (`src/isa/cris`).
+- **[BINUTILS]** (above) gives `include/opcode/cris.h`, `opcodes/cris-opc.c`
+  and `cpu/cris.cpu` (GPL-3.0-or-later): `tools/isagen/cris.lisp` generates
+  `src/isa/cris/gen/opcodes.lisp` from `include/opcode/cris.h` and
+  `opcodes/cris-opc.c`.
 
 ### Host: window systems (docs/window.md)
 
