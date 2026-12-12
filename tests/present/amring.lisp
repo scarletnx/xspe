@@ -341,24 +341,24 @@
     (ring-check "4k cold hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
     (ring-check "4k cold readback apart" (verify-4rows #x1000 #x2000 #x3000 #x4000) 0)
 
-    ;; 2. Rows 0 & 2 unchanged, rows 1 & 3 changed -> 2 hash-skips, 2 disjoint GPU uploads!
+    ;; 2. Row-hash dropped by bufplan (:row-hash :drop): all 4 dirty rows coalesced into 1 upload, 0 hash-skips
     (upload-4rows #x1000 #x2222 #x3000 #x4444)
-    (ring-check "4k split uploads==3" *amr-uploads* 3)
-    (ring-check "4k split hash-skips==2" (gputrack:gt-hash-skips gputrack:*gputrack*) 2)
-    (ring-check "4k split readback apart" (verify-4rows #x1000 #x2222 #x3000 #x4444) 0)
+    (ring-check "4k update uploads==2" *amr-uploads* 2)
+    (ring-check "4k update hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
+    (ring-check "4k update readback apart" (verify-4rows #x1000 #x2222 #x3000 #x4444) 0)
 
-    ;; 3. Rows 0 & 3 unchanged, contiguous rows 1 & 2 changed -> 2 more hash-skips, 1 coalesced upload!
+    ;; 3. Contiguous rows 1 & 2 changed -> still 1 coalesced upload, 0 hash-skips
     (upload-4rows #x1000 #x5555 #x6666 #x4444)
-    (ring-check "4k coal uploads==4" *amr-uploads* 4)
-    (ring-check "4k coal hash-skips==4" (gputrack:gt-hash-skips gputrack:*gputrack*) 4)
+    (ring-check "4k coal uploads==3" *amr-uploads* 3)
+    (ring-check "4k coal hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
     (ring-check "4k coal readback apart" (verify-4rows #x1000 #x5555 #x6666 #x4444) 0)
 
-    ;; 4. All 4 rows unchanged -> 4 more hash-skips, ZERO GPU uploads!
+    ;; 4. All 4 rows re-uploaded unchanged -> 1 coalesced upload, 0 hash-skips
     (upload-4rows #x1000 #x5555 #x6666 #x4444)
-    (ring-check "4k noop uploads==4" *amr-uploads* 4)
-    (ring-check "4k noop hash-skips==8" (gputrack:gt-hash-skips gputrack:*gputrack*) 8)
+    (ring-check "4k reup uploads==4" *amr-uploads* 4)
+    (ring-check "4k reup hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
 
-    ;; 5. GPU compute dispatch mutates row 0, then CPU re-uploads OLD row 0 data -> MUST NOT falsely skip!
+    ;; 5. GPU compute dispatch mutates row 0, then CPU re-uploads OLD row 0 data -> restored cleanly
     (let ((blk (present-raster-block)))
       (present-raster-put32 (+ blk (* 5 4)) #x5A5A5A5A)
       (present-raster-dispatch xor-pipe blk 4 1))
@@ -630,6 +630,45 @@
     (ring-check "pr2 counter gs-rows-up :rect calls" (aref core::*bufplan-counts* (+ 1 (* 2 i-rows))) 1)
     (ring-check "pr2 counter gs-pages-back :span bytes" (aref core::*bufplan-counts* (* 2 i-back)) 1024)
     (ring-check "pr2 counter gs-pages-back :span calls" (aref core::*bufplan-counts* (+ 1 (* 2 i-back))) 1)))
+(present-close)
+
+;;; ---- Test 8: PR 3 backend wiring (param-words shadow, row-hash drop, upload placement) -----------
+
+(format t "--- Test 8: PR 3 backend (param-words shadow, row-hash drop, placement) ---~%")
+(ring-check "pr3 amdgpu upload memory is host-cached"
+            (bufplan-memory-case (:amdgpu upload) (:host-cached 1) (:host-wc 0)) 1)
+(ring-check "pr3 amdgpu param-words plan is in-place"
+            (bufplan-read-case (:amdgpu upload :param-words) (:in-place 1) (:shadow 0) (:inline 0)) 1)
+(ring-check "pr3 amdgpu row-hash plan is drop"
+            (bufplan-read-case (:amdgpu upload :row-hash) (:in-place 0) (:drop 1)) 1)
+(setq *amr-ring-slots* 2
+      *amr-upload-bytes* 65536
+      *amr-readback-bytes* 32768)
+(present-open 32 16 2)
+(ring-check "pr3 open 64x64x32" (present-raster-memory 64 64 32) 0)
+(build-row-fill-shader)
+(let* ((pipe (present-raster-module-pipeline))
+       (blk (present-raster-block))
+       (pw (make-array 256 :element-type 'u32 :initial-element 0))
+       (up-m (aref (amdgpu-bo-map *am*) *amr-bo-up*))
+       (wc-bo (am-wc-bo 4096))
+       (bad 0))
+  (ring-check "pr3 am-wc-bo alloc ok" (if (>= wc-bo 0) 1 0) 1)
+  (when (>= wc-bo 0) (amdgpu-bo-free *am* wc-bo))
+  (present-raster-put32 (+ blk 0) #x11111111)
+  (present-raster-put32 (+ blk 4) #x22222222)
+  (present-raster-put32 (+ blk 8) #x33333333)
+  (setf (aref pw 5) #xCAFE0000 (aref pw 6) 3)
+  (present-raster-put-words (+ blk 20) pw 5 2)
+  (present-raster-dispatch pipe blk 12 2)
+  (dotimes (k 7)
+    (unless (= (aref *amr-param-shadow* k) (host-amdgpu-map-read32 up-m (+ blk (* k 4))))
+      (incf bad)))
+  (ring-check "pr3 shadow matches upload 7 words" bad 0)
+  (ring-check "pr3 shadow w==12" (aref *amr-param-shadow* 3) 12)
+  (ring-check "pr3 shadow h==2" (aref *amr-param-shadow* 4) 2)
+  (ring-check "pr3 shadow p5" (aref *amr-param-shadow* 5) #xCAFE0000)
+  (ring-check "pr3 shadow p6" (aref *amr-param-shadow* 6) 3))
 (present-close)
 
 (ring-check "total failures" *ring-fail* 0)

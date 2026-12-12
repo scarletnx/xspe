@@ -194,6 +194,6 @@
     #:call-side-effects-summary
     ;; zero copy as a solver strategy: a backend's buffer facts, the plan's branch, the run's class (bufplan.lisp)
     #:define-buffer-host #:define-buffer #:define-buffer-flow #:define-buffer-copy
-    #:bufplan-case #:bufplan-copy-case #:bufplan-set-class
+    #:bufplan-case #:bufplan-copy-case #:bufplan-read-case #:bufplan-memory-case #:bufplan-set-class
     #:bufplan-count #:bufplan-sample #:bufplan-counter-report #:bufplan-counters-reset
-    #:bufplan-unread-buffers #:bufplan-table #:bufplan-copy-table))
+    #:bufplan-unread-buffers #:bufplan-table #:bufplan-copy-table #:bufplan-reads-table))

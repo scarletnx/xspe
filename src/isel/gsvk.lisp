@@ -147,6 +147,8 @@
   (buf (make-array 524288 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (524288)))
   (words 0 :type u32) (hs 0 :type u32)
+  ;; scalar shadow of the last transfer word written (written alongside BUF, never read back from BUF)
+  (tail-word 0 :type u64)
   ;; the transfer queue (XQ-ADD, XQ-DISPATCH): its chunks' records (XNR of them) and rows (XNROW), their words
   ;; BUF's first XW; for each page the number of the last transfer queued on it (XOWN; XSER the transfer's
   ;; now, XS0 the first one still queued); the pages of the transfer now (XPL, XPN of them) and of a CLUT load
@@ -328,7 +330,7 @@
     ;; the words the one before left held (a pixel it did not complete) are dropped
     (setf (gv-on v) 0 (gv-bb v) bb (gv-pos v) pos (gv-reg v) reg (gv-total v) n
           (gv-bits v) (gs-psm-bits (gsf bb 56 6)) (gv-p0 v) 0 (gv-got v) 0 (gv-sbit v) 0 (gv-words v) 0
-          (gv-hs v) (gv-xw v))
+          (gv-hs v) (gv-xw v) (gv-tail-word v) 0)
     (cond ((= n 0) 0)
           ((xfer-alone-p bb pos reg)
            (let ((dx (gsf pos 32 11)) (dy (gsf pos 48 11)))
@@ -349,6 +351,7 @@
       (gsvk-xfer-flush)
       (xq-dispatch v +xwhy-full+))
     (setf (aref (gv-buf v) (+ (gv-hs v) (gv-words v))) value
+          (gv-tail-word v) value
           (gv-words v) (+ (gv-words v) 1) (gv-got v) (+ (gv-got v) 64))
     0))
 
@@ -458,9 +461,10 @@
           (setf (gv-dispatches v) (+ (gv-dispatches v) 1) (gv-xdispatches v) (+ (gv-xdispatches v) 1)))))
     (setf (gv-xnr v) 0 (gv-xnrow v) 0 (gv-xtn v) 0 (gv-xtreg v) 0
           (gv-xs0 v) (if (= (gv-on v) 1) (gv-xser v) (+ (gv-xser v) 1))))
-  (let ((hs (gv-hs v)) (buf (gv-buf v)))
+  (let ((hs (gv-hs v)) (buf (gv-buf v)) (nw (gv-words v)))
     (when (> hs 0)
-      (dotimes (i (gv-words v)) (setf (aref buf i) (aref buf (+ hs i))))
+      (cond ((= nw 1) (setf (aref buf 0) (gv-tail-word v)))
+            ((> nw 1) (dotimes (i nw) (setf (aref buf i) (aref buf (+ hs i))))))
       (setf (gv-hs v) 0)))
   (setf (gv-xw v) 0)
   nil)

@@ -256,24 +256,24 @@
     (ring-check "4k cold hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
     (ring-check "4k cold readback apart" (verify-4rows #x1000 #x2000 #x3000 #x4000) 0)
 
-    ;; 2. Rows 0 & 2 unchanged, rows 1 & 3 changed -> 2 hash-skips, 2 disjoint uploads
+    ;; 2. Row-hash dropped by bufplan (:row-hash :drop, forced by :host-wc): 1 coalesced upload, 0 hash-skips
     (upload-4rows #x1000 #x2222 #x3000 #x4444)
-    (ring-check "4k split uploads==3" *i9r-uploads* 3)
-    (ring-check "4k split hash-skips==2" (gputrack:gt-hash-skips gputrack:*gputrack*) 2)
-    (ring-check "4k split readback apart" (verify-4rows #x1000 #x2222 #x3000 #x4444) 0)
+    (ring-check "4k update uploads==2" *i9r-uploads* 2)
+    (ring-check "4k update hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
+    (ring-check "4k update readback apart" (verify-4rows #x1000 #x2222 #x3000 #x4444) 0)
 
-    ;; 3. Rows 0 & 3 unchanged, contiguous rows 1 & 2 changed -> 2 more hash-skips, 1 coalesced upload
+    ;; 3. Contiguous rows 1 & 2 changed -> still 1 coalesced upload, 0 hash-skips
     (upload-4rows #x1000 #x5555 #x6666 #x4444)
-    (ring-check "4k coal uploads==4" *i9r-uploads* 4)
-    (ring-check "4k coal hash-skips==4" (gputrack:gt-hash-skips gputrack:*gputrack*) 4)
+    (ring-check "4k coal uploads==3" *i9r-uploads* 3)
+    (ring-check "4k coal hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
     (ring-check "4k coal readback apart" (verify-4rows #x1000 #x5555 #x6666 #x4444) 0)
 
-    ;; 4. All 4 rows unchanged -> 4 more hash-skips, ZERO uploads
+    ;; 4. All 4 rows re-uploaded unchanged -> 1 coalesced upload, 0 hash-skips
     (upload-4rows #x1000 #x5555 #x6666 #x4444)
-    (ring-check "4k noop uploads==4" *i9r-uploads* 4)
-    (ring-check "4k noop hash-skips==8" (gputrack:gt-hash-skips gputrack:*gputrack*) 8)
+    (ring-check "4k reup uploads==4" *i9r-uploads* 4)
+    (ring-check "4k reup hash-skips==0" (gputrack:gt-hash-skips gputrack:*gputrack*) 0)
 
-    ;; 5. GPU compute dispatch mutates row 0, then CPU re-uploads OLD row 0 data -> MUST NOT falsely skip
+    ;; 5. GPU compute dispatch mutates row 0, then CPU re-uploads OLD row 0 data -> restored cleanly
     (let ((blk (present-raster-block)))
       (present-raster-put32 (+ blk (* 5 4)) #x5A5A5A5A)
       (present-raster-dispatch xor-pipe blk 4 1))
@@ -306,6 +306,41 @@
     (dotimes (x 16)
       (unless (= (present-raster-get (* x 4) 4) 28) (incf bad)))
     (ring-check "cap all 7 dispatches exact" bad 0)))
+(present-close)
+
+;;; ---- Test 5: PR 3 backend wiring (i915 :host-wc forces :shadow param-words & :drop row-hash) ----
+
+(format t "--- Test 5: PR 3 backend (param-words shadow & row-hash drop on :host-wc) ---~%")
+(ring-check "pr3 i915 param-words plan is shadow"
+            (bufplan-read-case (:i915 data :param-words) (:in-place 0) (:shadow 1)) 1)
+(ring-check "pr3 i915 row-hash plan is drop"
+            (bufplan-read-case (:i915 data :row-hash) (:in-place 0) (:drop 1)) 1)
+(setq *i9r-ring-slots* 2
+      *i9r-max-submit-dispatches* 256)
+(present-open 32 16 2)
+(ring-check "pr3 open" (present-raster-memory 64 16 32) 0)
+(build-vram-add-shader)
+(let* ((add-pipe (present-raster-module-pipeline))
+       (blk (present-raster-block))
+       (pw (make-array 256 :element-type 'u32 :initial-element 0))
+       (dm (aref (drm-map *i9*) *i9r-bo-data*))
+       (bad 0))
+  (present-raster-put32 (+ blk 0) #x11111111)
+  (present-raster-put32 (+ blk 4) #x22222222)
+  (present-raster-put32 (+ blk 8) #x33333333)
+  (setf (aref pw 5) 42 (aref pw 6) 99)
+  (present-raster-put-words (+ blk 20) pw 5 2)
+  ;; Overwrite word 5 in the WC data BO directly: :shadow fills CURBE from *i9r-param-shadow*, not dm
+  (host-dev-map-write32 dm (+ *i9r-up-off* blk 20) #xDEADBEEF)
+  (present-raster-dispatch add-pipe blk 16 1)
+  (ring-check "pr3 shadow w==16" (aref *i9r-param-shadow* 3) 16)
+  (ring-check "pr3 shadow h==1" (aref *i9r-param-shadow* 4) 1)
+  (ring-check "pr3 shadow p5==42" (aref *i9r-param-shadow* 5) 42)
+  (ring-check "pr3 shadow p6==99" (aref *i9r-param-shadow* 6) 99)
+  (present-raster-read 0 0 16 1)
+  (dotimes (x 16)
+    (unless (= (present-raster-get (* x 4) 4) 42) (incf bad)))
+  (ring-check "pr3 curbe came from shadow (apart==0)" bad 0))
 (present-close)
 
 (ring-check "total failures" *ring-fail* 0)

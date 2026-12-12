@@ -45,18 +45,18 @@ ok 4k open 1024x16x32 (0)
 ok 4k cold uploads==1 (1)
 ok 4k cold hash-skips==0 (0)
 ok 4k cold readback apart (0)
-ok 4k split uploads==3 (3)
-ok 4k split hash-skips==2 (2)
-ok 4k split readback apart (0)
-ok 4k coal uploads==4 (4)
-ok 4k coal hash-skips==4 (4)
+ok 4k update uploads==2 (2)
+ok 4k update hash-skips==0 (0)
+ok 4k update readback apart (0)
+ok 4k coal uploads==3 (3)
+ok 4k coal hash-skips==0 (0)
 ok 4k coal readback apart (0)
-ok 4k noop uploads==4 (4)
-ok 4k noop hash-skips==8 (8)
+ok 4k reup uploads==4 (4)
+ok 4k reup hash-skips==0 (0)
 ok 4k post-gpu-write re-uploaded (uploads==5) (5)
 ok 4k post-gpu-write readback restored (0)
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 0 (in place 0)
-present: amdgpu raster: pipelines 1, dispatches 1, submissions 5 (early 1), uploads 5, reads 4, outputs 0, ring 2 slots, waits 4, hash-skips 8
+present: amdgpu raster: pipelines 1, dispatches 1, submissions 5 (early 1), uploads 5, reads 4, outputs 0, ring 2 slots, waits 4, hash-skips 0
 --- Test 4: Per-submit dispatch & work caps ---
 present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
 ok cap open 64x64x32 (0)
@@ -134,5 +134,19 @@ ok pr2 counter gs-pages-back :span bytes (1024)
 ok pr2 counter gs-pages-back :span calls (1)
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 0 (in place 0)
 present: amdgpu raster: pipelines 0, dispatches 0, submissions 1 (early 0), uploads 1, reads 1, outputs 0, ring 2 slots, waits 1, hash-skips 0
+--- Test 8: PR 3 backend (param-words shadow, row-hash drop, placement) ---
+ok pr3 amdgpu upload memory is host-cached (1)
+ok pr3 amdgpu param-words plan is in-place (1)
+ok pr3 amdgpu row-hash plan is drop (1)
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+ok pr3 open 64x64x32 (0)
+ok pr3 am-wc-bo alloc ok (1)
+ok pr3 shadow matches upload 7 words (0)
+ok pr3 shadow w==12 (12)
+ok pr3 shadow h==2 (2)
+ok pr3 shadow p5 (3405643776)
+ok pr3 shadow p6 (3)
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 0 (in place 0)
+present: amdgpu raster: pipelines 1, dispatches 1, submissions 1 (early 0), uploads 0, reads 0, outputs 0, ring 2 slots, waits 1, hash-skips 0
 ok total failures (0)
 [exit 0]

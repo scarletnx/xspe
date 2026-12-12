@@ -200,6 +200,14 @@
                    (logior (amdgpu-const "AMDGPU_VM_PAGE_READABLE") (amdgpu-const "AMDGPU_VM_PAGE_WRITEABLE")
                            (amdgpu-const "AMDGPU_VM_PAGE_EXECUTABLE"))))
 
+(defun am-wc-bo (size)
+  "a write-combined buffer in GTT (AMDGPU_GEM_CREATE_CPU_GTT_USWC), mapped and bound in the GPU's VM -> its number, or -1"
+  (declare (type u64 size))
+  (amdgpu-bo-alloc *am* size (amdgpu-const "AMDGPU_GEM_DOMAIN_GTT")
+                   (logior (amdgpu-const "AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED")
+                           (amdgpu-const "AMDGPU_GEM_CREATE_CPU_GTT_USWC"))
+                   (logior (amdgpu-const "AMDGPU_VM_PAGE_READABLE") (amdgpu-const "AMDGPU_VM_PAGE_WRITEABLE"))))
+
 (defun am-vram-bo (size)
   "a render target in VRAM, the GPU's alone (AMDGPU_GEM_CREATE_NO_CPU_ACCESS: no CPU mmap), bound in the GPU's VM -> its number, or -1"
   (declare (type u64 size))

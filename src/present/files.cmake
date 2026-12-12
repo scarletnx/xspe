@@ -72,6 +72,7 @@ set(XSPE_PRESENT_DX12
 # shared 4 KiB page/range tracker and N-in-flight ring (gputrack.lisp), pictures to the platform's screen
 # (vdhosts.lisp's); SX's forms built as grv graphs (sxgrv.lisp: the build's choice of sink, SPIR-V's sx.lisp on Vulkan)
 set(XSPE_PRESENT_I9
+    ${CMAKE_CURRENT_LIST_DIR}/../core/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
