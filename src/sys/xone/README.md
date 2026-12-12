@@ -1,49 +1,47 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/xone: Microsoft Xbox One (a skeleton)
+# src/sys/xone: Microsoft Xbox One
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=xone` stops at configure time (`machine.cmake`) and names what is missing.
+An Xbox One (Gen8) title is a native x86-64 PE32+ executable that imports the console's DLLs
+(`xgameruntime.dll`, `xmem.dll`, ...). xspe runs its code on the x86-64 interpreter through the
+shared `src/sys/x64` area and the Xbox family runtime and HLE (`src/sys/xsx`, `src/sys/xsx/hle`),
+specialised with the Gen8 Xbox One profile (`profile.lisp`).
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+Build: `-DXSPE_MACHINE=xone` (mode `hle`).
+Run: `build-xone/kit.xone.x86.hle --no-gpu IMAGE.exe`.
 
-CPU status: the CPU is in xspe.
+<!-- modes -->
+- `hle`: loads PE32+ executables and answers the console DLLs through `src/sys/xsx/hle`.
 
-## The hardware
+<!-- options -->
+No machine-specific options beyond the shared runner options (`docs/run.md`).
 
-- CPU: AMD Jaguar, 8 cores at 1.75 GHz (x86-64)
-- Memory: 8 GiB DDR3 and 32 MiB ESRAM
-- GPU: AMD GCN (12 CUs)
-- OS: a hypervisor with Windows-based partitions; games run in the game OS
+## What is there
 
-## What xspe has for it
+| File | What |
+|---|---|
+| `machine.cmake` | the guest `x86`; the bases `src/sys/x64` and `src/sys/xsx`; `XSPE_XBOX_PROFILE` pointing at `profile.lisp`; the HLE area `src/sys/xsx/hle`; `XSPE_MACHINE_MAIN` pointing at `../xsx/main.lisp` |
+| `profile.lisp` | the Gen8 Xbox One profile: device type `2` (`XboxOne`, [BLACKWALL] `types.h`), analytics form `"Xbox One"`, title working-set limits (3 GiB GPU-optimal + 2 GiB standard = 5 GiB title DRAM out of 8 GiB DDR3), 32 MiB ESRAM constant, log tag `"xone"` |
 
-- `src/isa/x86` as a guest (the PS4's Jaguar is the same core: `src/sys/ps4`)
-- `src/isa/gcn`: GCN's shader ISA (the PS4's)
+Shared areas used unchanged:
+- `src/sys/x64`: the x86-64 guest CPU loop and PE32+ loader ([PECOFF], rebase, imports by name and ordinal, delay-load imports, API-set resolution, TLS)
+- `src/sys/xsx`: the flat 4 GiB memory map, main-thread TEB/TLS start-up, thunks and runner hooks
+- `src/sys/xsx/hle`: `xgameruntime.dll`, `xmem.dll` and the console DLL export table (`gen/exports.lisp`, [BLACKWALL])
 
-## What is missing, in order
+## Hardware notes (not yet modelled in full)
 
-1. The executable format and loader of the game OS (to research)
-2. The game OS's libraries as HLE (Direct3D 11.x / 12 for Xbox and the system APIs)
-3. The GPU's command streams; GCN shaders are already described
+- CPU: AMD Jaguar, 8 cores at 1.75 GHz (x86-64, `src/isa/x86`)
+- Memory: 8 GiB DDR3 (5 GiB title working set) and 32 MiB ESRAM
+- GPU: AMD GCN (12 CUs, `src/isa/gcn` shaders already described; command streams and D3D11.x / D3D12.x HLE not connected yet)
+- OS: hypervisor with Windows-based partitions; Era / XDK-specific WinRT and D3D11.x DLLs remain to be added alongside the shared GDK HLE
 
-## Quirks to keep in mind
+## Tests
 
-- Close to the PS4 in hardware; the OS and its APIs are the work
-
-## Inputs
-
-- Game files and any keys (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+`tests/sys/xone`:
+- `xone_hookdecl` (no kit): reads and expands every file of the `xone` build with `ctil` and checks
+  that every HLE declaration collected by `tools/ipclist` is in `ctil`'s hook table.
+- `xone_load`: `mkxone.c` writes a self-contained PE32+ executable (`xone.exe`, no console, game or
+  third-party file) and runs it under the native `xone` kit, checking `XGameRuntimeInitialize`,
+  `XSystemGetDeviceType` / `XSystemGetConsoleType` (`2` = `XboxOne`), `XSystemGetAnalyticsInfo`
+  (`"Xbox"` / `"Xbox One"`), `XMemGetWorkingSetStatistics` (5 GiB title limit, 3 GiB GPU-optimal),
+  `XMemTransferMemory` bounds, `XMemAlloc`/`XMemFree`, `XMemVirtualAlloc`/`Query`/`Free`, unknown
+  and ordinal-stub imports, and DIR64 base relocation.

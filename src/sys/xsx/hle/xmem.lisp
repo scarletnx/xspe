@@ -92,8 +92,8 @@
 (defconstant +granule+ #x10000)
 (defconstant +virt-granules+ (ash (- +virt-end+ +virt-base+) -16))
 (defconstant +phys-pages+ (ash (- +phys-end+ +phys-base+) -16))
-(defconstant +xmem-gpu-optimal+ #x280000000)      ; 10 GiB
-(defconstant +xmem-standard+ #xE0000000)          ; 3.5 GiB
+(defconstant +xmem-gpu-optimal+ +xbox-gpu-optimal+)
+(defconstant +xmem-standard+ +xbox-standard+)
 
 ;; a virtual granule's state
 (defconstant +vg-free+ 0)

@@ -32,7 +32,7 @@
 
 (in-package :sys.xsx)
 
-(defconstant +device-type+ 7)                 ; the Xbox Series X (XboxScarlettAnaconda)
+(defconstant +device-type+ +xbox-device-type+) ; profile.lisp: 7 Series X, 2 Xbox One
 (defconstant +user-handle+ (+ +hobj-base+ #x3000))
 (defconstant +user-xuid+ #x0009000000000001)
 (defconstant +title-id+ #x58535045)
@@ -66,12 +66,15 @@
 
 (defxhle "xgameruntime.dll" "XSystemGetConsoleType" +device-type+)
 
+(defmacro put-xbox-form (dst)
+  `(put-literal ,dst ,*xbox-form-name*))
+
 (defxhle "xgameruntime.dll" "XSystemGetAnalyticsInfo"
   (guest-zero (wrap 32 ret-buf) 144)
   (put-version ret-buf)
   (put-version (+ ret-buf 8))
   (put-literal (+ ret-buf 16) "Xbox")
-  (put-literal (+ ret-buf 80) "Xbox Series X")
+  (put-xbox-form (+ ret-buf 80))
   ret-buf)
 
 (defxhle "xgameruntime.dll" "XSystemGetRuntimeInfo"

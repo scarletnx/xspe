@@ -23,6 +23,7 @@ checks that it does). Replace both when the machine's first area is written.
 | PlayStation 4 | `ps4` | `src/sys/ps4` |
 | PlayStation 5 (CPU-drawn programs; no GPU) | `ps5` | `src/sys/ps5` |
 | Microsoft Xbox Series X\|S (PE32+ titles load and run on the CPU; XMem and XGameRuntime's start; no GPU) | `xsx` | `src/sys/xsx` |
+| Microsoft Xbox One (Gen8 profile on `src/sys/xsx` and `src/sys/x64`: PE32+ titles, XMem and XGameRuntime HLE; no GPU) | `xone` | `src/sys/xone`, `src/sys/xsx` |
 | Windows x64 (WIP: PE32+ programs load with the virtual DLLs and DLL overrides; transpiles, not yet run or tested) | `win32` | `src/sys/win32` |
 | PlayStation Vita | `vita` | `src/sys/vita` |
 | PlayStation Portable (programs load and run their threads; files, the GE, the display and audio not described yet) | `psp` | `src/sys/psp` |
@@ -75,7 +76,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Android phone (generic ARMv8 HLE and SoC LLE targets, including Snapdragon 865 / Galaxy S20+ 5G) | `android` | ARM | the CPU is in xspe |
 | Apple iOS | `ios` | ARM | the CPU is in xspe |
 | Microsoft Xbox 360 | `x360` | PowerPC | the ISA is in xspe, this CPU's model is not |
-| Microsoft Xbox One | `xone` | x86 | the CPU is in xspe |
+| Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
 | Apple Macintosh (68k Quadra 800 through PowerPC, Intel x86-64 and Apple Silicon M1–M5) | `mac` | 68k, PowerPC, x86, ARM | the CPU is in xspe |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
 | NEC PC-FX | `pcfx` | V810 | the CPU's ISA is not in xspe |

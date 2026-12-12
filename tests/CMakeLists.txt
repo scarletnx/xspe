@@ -624,6 +624,7 @@ foreach(area
         sys/ctr
         sys/psp
         sys/xbox
+        sys/xone
         sys/xsx
         sys/win32
         sys/q35

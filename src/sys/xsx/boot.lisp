@@ -24,17 +24,20 @@
 (defconstant +tls-slots+ #x1000)            ; the slot array's offset in the TEB's page pair (8 bytes an index)
 (defconstant +main-stack-size+ #x800000)
 
+(defmacro xbox-say (level &rest parts)
+  `(say ,level ,(concatenate 'string *xbox-tag* ": ") ,@parts))
+
 
 ;; the machine's thunks (src/sys/x64/cpu.lisp's hook): the exit thunk, an HLE function, an unknown import
 (defun thunk-call (pc)
   (declare (type u64 pc))
   (let ((k (floor (- pc +thunk-base+) 16)))
     (cond ((= pc +exit-thunk+)
-           (say 1 "xsx: the program exited (" (udec (wrap 32 (gpr 0))) ")")
+           (xbox-say 1 "the program exited (" (udec (wrap 32 (gpr 0))) ")")
            (setq *cpu-stopped* 1 *exit-code* (wrap 32 (gpr 0))))
           ((< k +hle-max+) (hle-call (wrap 32 k)))
           ((< (- k +hle-max+) *unk-count*) (unknown-call (wrap 32 (- k +hle-max+))))
-          (t (say 0 "xsx: a call of the unbound thunk " (hex pc 8))
+          (t (xbox-say 0 "a call of the unbound thunk " (hex pc 8))
              (setq *cpu-stopped* 1)))
     nil))
 
@@ -50,10 +53,10 @@
         (progn
           (load-deps 0 path dir-len)
           (dotimes (m *mod-count*) (pe-link m))
-          (say 1 "xsx: " (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
-               (udec *link-hle*) " HLE, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
-          (say 1 "xsx: API sets: " (udec *link-api-sets*) " import tables resolved, " (udec *link-api-sets-lacking*)
-               " with no host DLL")
+          (xbox-say 1 (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
+                    (udec *link-hle*) " HLE, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
+          (xbox-say 1 "API sets: " (udec *link-api-sets*) " import tables resolved, " (udec *link-api-sets-lacking*)
+                    " with no host DLL")
           fmt-ok))))
 
 (defun thread-env (teb stack-top stack-size)
@@ -81,4 +84,4 @@
   (setf (gpr 4) (wrap 64 (- (logand (gpr 4) (lognot 15)) +x64-home+)))
   (cpu-push +exit-thunk+)
   (setf (isa.x86:x86-rip *cpu*) (aref *mod-entry* 0))
-  (say 1 "xsx: entry " (hex (aref *mod-entry* 0) 8)))
+  (xbox-say 1 "entry " (hex (aref *mod-entry* 0) 8)))

@@ -13,7 +13,7 @@
 
 (in-package :sys.xsx.main)
 
-(define-machine-options "IMAGE: an Xbox Series X|S title's executable (a PE32+ image)")
+(define-machine-options "IMAGE: an Xbox title's executable (a PE32+ image)")
 
 ;; the machine's state, for save states
 (define-state :packages (:sys.x64 :sys.xsx))
@@ -33,8 +33,8 @@
         fmt-e-io
         (let ((r (xsx-load-title p (wrap 32 n))))
           (when (= r fmt-ok)
-            (say 0 "xsx: entry " (hex (aref *mod-entry* 0) 8) " of " (udec *mod-count*) " modules; imports: "
-                 (udec *link-module*) " from modules, " (udec *link-hle*) " HLE, " (udec *link-unknown*) " unknown")
+            (xbox-say 0 "entry " (hex (aref *mod-entry* 0) 8) " of " (udec *mod-count*) " modules; imports: "
+                      (udec *link-module*) " from modules, " (udec *link-hle*) " HLE, " (udec *link-unknown*) " unknown")
             (xsx-start))
           r))))
 

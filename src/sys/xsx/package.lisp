@@ -10,8 +10,10 @@
 (defpackage :sys.xsx
   (:use :cl :core :lib :isa.x86 :sys.x64)
   (:export
+    ;; the build-time profile (profile.lisp; overridden by XSPE_XBOX_PROFILE for Xbox One)
+    #:*xbox-form-name* #:*xbox-tag* #:+xbox-device-type+ #:+xbox-gpu-optimal+ #:+xbox-standard+ #:+xbox-esram-size+
     ;; the memory map (layout.lisp)
     #:+stack-base+ #:+stack-end+ #:+teb-base+ #:+kdata-end+ #:+hobj-base+ #:+hobj-end+
     #:+heap-base+ #:+heap-end+ #:+virt-base+ #:+virt-end+ #:+phys-base+ #:+phys-end+
     ;; the start (boot.lisp); the loader is the shared x86-64 area's (src/sys/x64/pe.lisp)
-    #:xsx-load-title #:xsx-start))
+    #:xbox-say #:xsx-load-title #:xsx-start))

@@ -1,12 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Microsoft Xbox One: a skeleton (README.md), future planning work. Nothing of the machine
-# is written yet, so a build of it stops here and names what is missing first. Replace
-# this file with the machine's own when its first area exists (src/sys/ps5/machine.cmake
-# is a small one to follow). tests/sys/skeleton.cmake checks that it stops.
+# Microsoft Xbox One (src/sys/xone/README.md): x86-64 (AMD Jaguar) PE32+
+# titles running on the shared x86-64 CPU/loader area (src/sys/x64) and the
+# Xbox family runtime and console DLL HLE (src/sys/xsx, src/sys/xsx/hle) with
+# the Gen8 Xbox One profile (profile.lisp: device type XboxOne, 5 GiB title
+# DRAM working set, 32 MiB ESRAM). No GPU yet (GCN command streams to come).
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Xbox One")
 set(XSPE_MACHINE_MAKER "Microsoft")
 set(XSPE_MACHINE_KIND home)
-message(FATAL_ERROR "XSPE_MACHINE=xone (Microsoft Xbox One) is a skeleton, not buildable yet "
-    "(the CPU is in xspe). First missing: The executable format and loader of the game OS (to research). "
-    "See src/sys/xone/README.md.")
+set(XSPE_GUESTS x86)
+set(XSPE_MACHINE_BASE sys/x64 sys/xsx)
+set(XSPE_X64_PARAMS ${CMAKE_CURRENT_LIST_DIR}/../xsx/params.lisp)
+set(XSPE_XBOX_PROFILE ${CMAKE_CURRENT_LIST_DIR}/profile.lisp)
+set(XSPE_MACHINE_MODES hle)
+set(XSPE_MACHINE_AREAS sys/xsx/hle)
+set(XSPE_MACHINE_HLE_AREAS sys/xsx/hle)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../xsx/main.lisp)
+# the calling convention its programs are compiled to (src/core/abi.lisp): Microsoft x64
+set(XSPE_MACHINE_ABI win64)
