@@ -751,6 +751,75 @@
 (defmalisem "ICMP.v4u8" (:i8 :i8) (:cmpf :result-type) "byte comparison"
   (mali-cmp-result (mali-mod :result-type) 8 (mali-icmp (mali-mod :cmpf) 8 nil (mali-s 0) (mali-s 1))))
 
+;; [MESABI] bi_emit_alu maps frexp_exp and frexp_sig to the ordinary
+;; FREXPE and FREXPM modes. Normalise the fraction before extracting
+;; the exponent so that subnormals have the same decomposition.
+(defmacro mali-frexp (fmt part x)
+  (let* ((single (eq fmt :f32)) (w (if single 32 16))
+         (bits (if single 23 10)) (bias (if single 127 15)))
+    `(let ((v ,x))
+       (if (or (fzero-p ,fmt v) (finf-p ,fmt v) (fnan-p ,fmt v))
+           ,(if (eq part :exp) 0 'v)
+           (let* ((fraction (ldb (byte ,bits 0) v))
+                  (field (ldb (byte ,(- w bits 1) ,bits) v))
+                  (shift (if (= field 0) (- ,(1+ bits) (integer-length fraction)) 0)))
+             ,(ecase part
+                (:exp `(wrap ,w (- (max field 1) ,(1- bias) shift)))
+                (:sig `(fcopysign ,fmt
+                           (logior ,(ash (1- bias) bits) (wrap ,bits (ash fraction shift))) v))))))))
+
+;; [MESABI] fmul is FMA with a negative zero addend. A product of
+;; two finite f32 numbers fits exactly in f64 before narrowing.
+(defmacro mali-product (fmt rm dest clamp ftz a b)
+  (let ((x `(mali-fin ,fmt ,ftz ,a)) (y `(mali-fin ,fmt ,ftz ,b)))
+    (if (eq dest :none)
+        `(mali-fres ,fmt ,clamp ,ftz (fmul ,fmt (mali-rm ,rm) ,x ,y))
+        `(mali-fres :f16 ,clamp ,ftz
+           (fcvt :f16 :f64 (mali-rm ,rm)
+             (fmul :f64 :rne (fcvt :f64 :f32 :rne ,x) (fcvt :f64 :f32 :rne ,y)))))))
+
+(defmalisem "FMUL.f32" (:f32 :f32) (:round :clamp :dest) "fmul"
+  (mali-product :f32 (mali-mod :round) (mali-mod :dest) (mali-mod :clamp) (mali-ftz) (mali-s 0) (mali-s 1)))
+(defmalisem "FMUL.v2f16" (:f16 :f16) (:round :clamp) "fmul"
+  (mali-product :f16 (mali-mod :round) :none (mali-mod :clamp) (mali-ftz) (mali-s 0) (mali-s 1)))
+
+(defmalisem "FREXPE.f32" (:f32) () "frexp_exp, ordinary mode"
+  (mali-frexp :f32 :exp (mali-fin :f32 (mali-ftz) (mali-s 0))))
+(defmalisem "FREXPM.f32" (:f32) () "frexp_sig, ordinary mode"
+  (mali-frexp :f32 :sig (mali-fin :f32 (mali-ftz) (mali-s 0))))
+(defmalisem "QUIET.f32" (:f32) () "[MESABI] quiet NaNs"
+  (if (fnan-p :f32 (mali-s 0)) (fquiet :f32 (mali-s 0)) (mali-s 0)))
+(defmalisem "FREXPE.v2f16" (:f16) () "frexp_exp, ordinary mode"
+  (mali-frexp :f16 :exp (mali-fin :f16 (mali-ftz) (mali-s 0))))
+(defmalisem "FREXPM.v2f16" (:f16) () "frexp_sig, ordinary mode"
+  (mali-frexp :f16 :sig (mali-fin :f16 (mali-ftz) (mali-s 0))))
+(defmalisem "QUIET.v2f16" (:f16) () "[MESABI] quiet NaNs"
+  (if (fnan-p :f16 (mali-s 0)) (fquiet :f16 (mali-s 0)) (mali-s 0)))
+
+;; [MESABI] ldexp: one rounding after scaling. The negative zero
+;; addend preserves the sign of a zero input in every rounding mode.
+(defmalisem "LDEXP.f32" (:f32 :s32) (:round) "ldexp"
+  (mali-fres :f32 :none (mali-ftz)
+    (ffma-scale :f32 (mali-rm (mali-mod :round)) (mali-fin :f32 (mali-ftz) (mali-s 0))
+                #x3f800000 #x80000000 (max -512 (min 512 (sext 32 (mali-s 1)))))))
+(defmalisem "FLUSH.v2f16" (:f16) (:ftz) "flush subnormal halves"
+  (if (= (mali-mod :ftz) 1) (fdaz :f16 (mali-s 0)) (mali-s 0)))
+
+;; [MESAPAN] full-width register pairs. These forms describe the
+;; unsaturated operation on already widened sources.
+(defmalisem "IADD.s64" (:i64 :i64) () "[MESAPAN] IADD modulo 2^64"
+  (wrap 64 (+ (mali-s 0) (mali-s 1))))
+(defmalisem "IADD.u64" (:i64 :i64) () "[MESAPAN] IADD modulo 2^64"
+  (wrap 64 (+ (mali-s 0) (mali-s 1))))
+(defmalisem "ISUB.s64" (:i64 :i64) () "[MESAPAN] ISUB modulo 2^64"
+  (wrap 64 (- (mali-s 0) (mali-s 1))))
+(defmalisem "ISUB.u64" (:i64 :i64) () "[MESAPAN] ISUB modulo 2^64"
+  (wrap 64 (- (mali-s 0) (mali-s 1))))
+(defmalisem "IMUL.s64" (:i64 :i64) () "[MESAPAN] IMUL modulo 2^64"
+  (wrap 64 (* (mali-s 0) (mali-s 1))))
+(defmalisem "IMUL.u64" (:i64 :i64) () "[MESAPAN] IMUL modulo 2^64"
+  (wrap 64 (* (mali-s 0) (mali-s 1))))
+
 ;;; ---- each semantics' words on the two ISAs ---------------------------------------------------------------
 ;;; The semantics is written once; this table says which instruction it is on each ISA: Valhall's in Arm's
 ;;; XML (Mesa's Valhall ISA.xml names some apart: IMUL.i32 is Arm's IMUL.u32, the arithmetic RSHIFT_OR Arm's
@@ -821,6 +890,22 @@
     ("ICMP.v4i8" nil ("+ICMP.v4i8"))
     ("ICMP.v4s8" "ICMP.v4s8" ("+ICMP.v4s8"))
     ("ICMP.v4u8" "ICMP.v4u8" ("+ICMP.v4u8"))
+    ("FMUL.f32" "FMUL.f32" nil)
+    ("FMUL.v2f16" "FMUL.v2f16" nil)
+    ("FREXPE.f32" "FREXPE.f32" ("*FREXPE.f32" "+FREXPE.f32"))
+    ("FREXPM.f32" "FREXPM.f32" ("*FREXPM.f32" "+FREXPM.f32"))
+    ("QUIET.f32" nil ("*QUIET.f32" "+QUIET.f32"))
+    ("FREXPE.v2f16" "FREXPE.v2f16" ("*FREXPE.v2f16" "+FREXPE.v2f16"))
+    ("FREXPM.v2f16" "FREXPM.v2f16" ("*FREXPM.v2f16" "+FREXPM.v2f16"))
+    ("QUIET.v2f16" nil ("*QUIET.v2f16" "+QUIET.v2f16"))
+    ("LDEXP.f32" "LDEXP.f32" ("+LDEXP.f32"))
+    ("FLUSH.v2f16" "FLUSH.v2f16" nil)
+    ("IADD.s64" "IADD.s64" nil)
+    ("IADD.u64" "IADD.u64" nil)
+    ("ISUB.s64" "ISUB.s64" nil)
+    ("ISUB.u64" "ISUB.u64" nil)
+    ("IMUL.s64" "IMUL.s64" nil)
+    ("IMUL.u64" "IMUL.u64" nil)
     ("CLZ.u32" "CLZ.u32" ("*CLZ.u32"))
     ("CLZ.v2u16" "CLZ.v2u16" ("*CLZ.v2u16"))
     ("CLZ.v4u8" "CLZ.v4u8" ("*CLZ.v4u8"))

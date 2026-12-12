@@ -122,7 +122,7 @@ ISA: Valhall's instruction in Arm's XML (Mesa's IMUL.i32 is Arm's IMUL.u32, the 
 ARSHIFT_OR, FADD.f32 to a half from v11 Arm's alias F32_TO_F16), Bifrost's FMA (`*`) and ADD (`+`)
 instructions, and the modifiers Bifrost's word lacks (FMIN.v2f16 and FMAX.v2f16 have no clamp there).
 `mali-alu-check` holds the table against the model's generated tables: every name on its ISA, every
-modifier a semantics reads a field of the word. The three ALU tests list the 219 definitions and their
+modifier a semantics reads a field of the word. The three ALU tests list the 235 definitions and their
 encodings on each model. A definition can cover several words. Some definitions
 cover only a subset of the modifiers, for example CLZ with the mask clear.
 
@@ -307,8 +307,8 @@ Only `ctest -R mali`.
 - `mali_alu_{g615,g57,g52}`: every ALU semantics with the model's words for it, `mali-alu-check` (no
   problem), and 61 values arithmetic fixes in each mode the model runs (modifiers, clamps, result types,
   shift amounts, the flush, `(undefined 32)`), every way Mesa writes an operation giving the same.
-  Another 47 fixed cases check packed arithmetic, shifts, rotations, logic,
-  conversions, swizzles, immediate operands and dot products.
+  Another 61 fixed cases check packed arithmetic, shifts, rotations, logic,
+  conversions, swizzles, immediate operands, dot products, float decomposition and register pairs.
 - `mali_alujudge_{g615,g57}_{preserve,dx11,always}`, `mali_alujudge_g52_preserve` (REGEN with
   `XSPE_MESA_NIR_BUILD`): the semantics against NIR's constant folding.
 - `mali_refuse_isa_{g52,g57}`: the other shader ISA refused (Valhall's on the G52, Bifrost's on the G57).

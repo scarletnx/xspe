@@ -218,7 +218,23 @@ model g615, v11 (Valhall)
   ICMP.v4i8 (i8 i8; cmpf result-type) as none: integer equality
   ICMP.v4s8 (i8 i8; cmpf result-type) as none: byte comparison
   ICMP.v4u8 (i8 i8; cmpf result-type) as none: byte comparison
-219 semantics; none on this model: FCMP.f32 FCMP.v2f16 FROUND.v2f16 IADD.v4s8 IADD.v4u8 ISUB.v4s8 ISUB.v4u8 IABS.v4s8 HADD.s32 HADD.u32 HADD.v2s16 HADD.v2u16 HADD.v4s8 HADD.v4u8 MKVEC.v4i8 SWZ.v4i8 MOV_IMM.v4i8 IADD_IMM.v4i8 ICMP.s32 ICMP.u32 ICMP.v2s16 ICMP.v2u16 F16_TO_S32 F16_TO_U32 S8_TO_F32 S16_TO_F32 V2S8_TO_V2F16 U8_TO_F32 U16_TO_F32 V2U8_TO_V2F16 V2F32_TO_V2F16 V2F16_TO_V2S16 V2F16_TO_V2U16 V2S16_TO_V2F16 V2U16_TO_V2F16 ICMP.i32 CSEL.i32 ICMP.v2i16 CSEL.v2i16 ICMP.v4i8 ICMP.v4s8 ICMP.v4u8
+  FMUL.f32 (f32 f32; round clamp dest) as FMUL.f32: fmul
+  FMUL.v2f16 (f16 f16; round clamp) as FMUL.v2f16: fmul
+  FREXPE.f32 (f32) as FREXPE.f32: frexp_exp, ordinary mode
+  FREXPM.f32 (f32) as FREXPM.f32: frexp_sig, ordinary mode
+  QUIET.f32 (f32) as none: [MESABI] quiet NaNs
+  FREXPE.v2f16 (f16) as none: frexp_exp, ordinary mode
+  FREXPM.v2f16 (f16) as none: frexp_sig, ordinary mode
+  QUIET.v2f16 (f16) as none: [MESABI] quiet NaNs
+  LDEXP.f32 (f32 s32; round) as LDEXP.f32: ldexp
+  FLUSH.v2f16 (f16; ftz) as FLUSH.v2f16: flush subnormal halves
+  IADD.s64 (i64 i64) as IADD.s64: [MESAPAN] IADD modulo 2^64
+  IADD.u64 (i64 i64) as IADD.u64: [MESAPAN] IADD modulo 2^64
+  ISUB.s64 (i64 i64) as ISUB.s64: [MESAPAN] ISUB modulo 2^64
+  ISUB.u64 (i64 i64) as ISUB.u64: [MESAPAN] ISUB modulo 2^64
+  IMUL.s64 (i64 i64) as IMUL.s64: [MESAPAN] IMUL modulo 2^64
+  IMUL.u64 (i64 i64) as IMUL.u64: [MESAPAN] IMUL modulo 2^64
+235 semantics; none on this model: FCMP.f32 FCMP.v2f16 FROUND.v2f16 IADD.v4s8 IADD.v4u8 ISUB.v4s8 ISUB.v4u8 IABS.v4s8 HADD.s32 HADD.u32 HADD.v2s16 HADD.v2u16 HADD.v4s8 HADD.v4u8 MKVEC.v4i8 SWZ.v4i8 MOV_IMM.v4i8 IADD_IMM.v4i8 ICMP.s32 ICMP.u32 ICMP.v2s16 ICMP.v2u16 F16_TO_S32 F16_TO_U32 S8_TO_F32 S16_TO_F32 V2S8_TO_V2F16 U8_TO_F32 U16_TO_F32 V2U8_TO_V2F16 V2F32_TO_V2F16 V2F16_TO_V2S16 V2F16_TO_V2U16 V2S16_TO_V2F16 V2U16_TO_V2F16 ICMP.i32 CSEL.i32 ICMP.v2i16 CSEL.v2i16 ICMP.v4i8 ICMP.v4s8 ICMP.v4u8 QUIET.f32 FREXPE.v2f16 FREXPM.v2f16 QUIET.v2f16
 0 problems of the table against the model's ISA
 flush-to-zero mode 0
   fadd at 32 bits of 3F800000 C0000000 (as bi_emit_alu writes it, mode 0): BF800000
