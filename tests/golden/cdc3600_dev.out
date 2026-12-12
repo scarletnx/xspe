@@ -1,0 +1,7 @@
+banks 249249249249 492492492492 FFFFFFFFFFF8
+bankreg OB 3 IB 5
+protect fault 1 clr 1 stop 1 preserved 29CBB829CBB8
+card ready 1 eof 0 bank2 51 54 48 48
+chan2 act 1 1 0 done 1/0 len 16
+tty HELLO, CDC 3600!
+[exit 0]

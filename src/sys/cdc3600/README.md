@@ -1,45 +1,101 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/cdc3600: CDC 3600 (a skeleton)
+# src/sys/cdc3600: CDC 3600
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=cdc3600` stops at configure time (`machine.cmake`) and names what is missing.
+`XSPE_MACHINE=cdc3600`: the Control Data 3600 48-bit central processor (`src/isa/cdc48`, model
+`cdc3600`, one's-complement 48-bit words, two 24-bit instructions per word), up to 262,144 words
+(8 modules of 32,768 words, 18-bit addressing) of bank-switched core storage, Operand and
+Instruction Bank Registers (`OB`, `IB`), hardware storage-protection bounds, six concurrent 18-bit
+buffered data channels (`XSPE_CDC48_IO OFF`), console typewriter (6-bit CDC BCD and 7-bit ASCII),
+paper tape reader/punch, and card reader. Runs in the interpreter; `lle` is the only mode; no
+display.
 
-The facts below are from general knowledge and the manuals' titles, and are not checked
-against a source yet; each becomes a cited entry in `docs/refs.md` when the area that uses it
-is written (`CLAUDE.md`). "To check" marks the ones most in doubt.
+    kit [options] IMAGE
 
-CPU status: the ISA is in xspe, this CPU's model is not.
+`IMAGE` is a text core image of 16-digit octal 48-bit words (`0000000000000000`–`7777777777777777`)
+separated by whitespace, with optional `@OOOOOO` 18-bit octal origin directives for multi-bank
+placement and `*` to the end of the line as a comment.
 
-## The hardware
+## Layout
 
-- CPU: the 3600, a 48-bit successor of the 1604 with more instructions (byte, field and storage-protect forms) *(to check: [C3600RM] has no text layer)*
-- Memory: up to 262144 words in modules of 32768, bank registers
-- I/O: the 3600 data channels and the 3000 series peripherals
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `cdc48` (`cdc3600`), `XSPE_CDC48_IO OFF`, `lle` mode, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.cdc3600` package and exports |
+| `io.lisp` | 262K banked core helpers, OB/IB & bounds control, six 18-bit buffered data channels, typewriter, paper tape and card reader |
+| `loader.lisp` | Multi-bank octal 48-bit core image parser (`@OOOOOO` 18-bit origins) |
+| `loop.lisp` | Power-on reset, instruction step with concurrent data channel ticks, and `lib:run-until-frame-end` run loop |
+| `main.lisp` | CLI options, octal bank/register/memory dump, and executable kit entry |
 
-## What xspe has for it
+## What is described
 
-- `src/isa/cdc48` (the 1604 model; the 3600 is a model to come on it)
+- **Banked core storage (`src/isa/cdc48/model/cdc3600.lisp`, `io.lisp`):** 262,144 x 48-bit words
+  in 8 banks of 32,768 words (18-bit physical address space, stored big-endian as 64-bit slots).
+  Instruction fetches read through the 3-bit Instruction Bank Register (`IB`); data operands and
+  indirect chains read/write through the 3-bit Operand Bank Register (`OB`).
+- **Bank switching & storage protection (`EXF 0` / `EXF 7`):**
+  - `#o0050`–`#o0057`: load Operand Bank Register `OB` (banks 0–7).
+  - `#o0060`–`#o0067`: load Instruction Bank Register `IB` (banks 0–7).
+  - `#o0100`: load 18-bit lower/upper storage-protect bounds from `A` (bits 35..18 = lower bound,
+    bits 17..0 = upper bound) and enable write protection (out-of-bounds stores set `+fault-bounds+`
+    and stop the processor without corrupting core).
+  - `#o0101`: disable storage protection and clear `+fault-bounds+` (`EXF 7, #o0150`/`#o0151`
+    senses bounds fault state).
+- **Six concurrent 18-bit buffered data channels (1–6):** `EXF 1..6, m` reads the buffer control
+  word at `(OB, m)` (18-bit FWA in bits 41..24, 18-bit LWA in bits 17..0) and transfers one word
+  per CPU step across any of the 8 banks while the CPU runs concurrently; `EXF 7, 000c0`/`000c1`
+  senses active/inactive channel state and `EXF 7, 0020c` senses and clears completion.
+- **Direct transfers (`INT`/`OUT`) & equipment select (`EXF 0`):**
+  - `#o0010`: Console Typewriter in 6-bit CDC BCD mode (8 characters per 48-bit word).
+  - `#o0011`: Console Typewriter in 7-bit ASCII mode (1 character per word).
+  - `#o0020`: Paper Tape Reader (`--input` bytes; `EXF 7, #o0220` senses data ready).
+  - `#o0030`: Paper Tape Punch.
+  - `#o0034`: Card Reader (`--cards` bytes; `EXF 7, #o0234` senses data ready).
 
-## What is missing, in order
+## Options
 
-1. A text of [C3600RM] (60021300 K): read the instruction list, then a `cdc3600` model in src/isa/cdc48
-2. The bank registers and the storage protect
-3. The data channels and the SCOPE monitor's load
+The options of every machine are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
 
-## Quirks to keep in mind
+<!-- modes -->
+Modes: `lle` (the only one: programs run directly on the modelled CDC 3600 banked processor and
+data channels).
 
-- The 3600 runs most 1604 programs; its own instructions take codes the 1604 left as faults *(to check)*
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--org ADDR` | 0 | 18-bit word address of IMAGE's first word in decimal |
+| `--start ADDR` | low 15 bits of `--org` | 15-bit word offset within `--bank` where execution starts |
+| `--bank N` | 0 | initial Instruction/Operand bank 0–7 |
+| `--keys N` | 1 | console switches: bits 0–2 jump keys 1–3, bits 3–5 stop keys 1–3 |
+| `--input FILE` | none | paper tape reader input bytes |
+| `--cards FILE` | none | card reader input deck bytes |
+| `--dump ADDR` | none | at the end: print 8 48-bit words from 18-bit ADDR in octal |
+
+## Gaps
+
+- CDC 3600 extended byte/character/field instructions and 48-bit double-precision floating-point
+  forms outside the 1604-compatible opcode set are not described yet.
+- 3606/3607 magnetic tape controllers, 3637 drum, and SCOPE / DRUM SCOPE deadstart boot are not
+  described yet.
 
 ## Inputs
 
-- SCOPE or DRUM SCOPE tapes (local only)
-- No OS image, deadstart tape, manual or key goes into git; tests take them through
-  `xspe_test_input` (`tests/input.cmake`) or are left out (`docs/tests.md`).
+- Multi-bank octal core images and optional paper tape / card deck files (SCOPE or DRUM SCOPE
+  tapes are local only). No OS image, deadstart tape, manual, or key goes into git
+  ([docs/tests.md](../../../docs/tests.md)).
 
-## Where to start
+## Tests
 
-- `src/sys/cyber`, `src/sys/cdc6600`: the CDC machines that run (deadstart, PPs, console)
-- `src/isa/cdc12`, `src/isa/cdc48`, `src/isa/cdc60`: the CDC ISAs, each a guest and a host
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/machines.md`: every machine and its state
+In a `cdc3600` build (`tests/sys/cdc3600/tests.cmake`):
+
+- `cdc3600_dev`: 262K banked core storage across banks 0–7, `OB`/`IB` bank switching, hardware
+  storage-protect bounds enforcement, paper tape and card reader `INT` + ready sense, and
+  cross-bank 18-bit Channel 2 buffered transfer.
+- `cdc3600_low` / `lower_cdc3600_low`: executes a multi-bank CDC 3600 program from Bank 0 that
+  switches `OB` to Banks 1 and 2 for arithmetic, streams `"HELLO, CDC 3600!\n"` from Bank 1 via
+  18-bit Channel 2 to the console typewriter, polls completion, and halts on `SLS 0`.
+- `cdc3600_kit`, `cdc3600_cards`, `cdc3600_dump`: run multi-bank octal core images through the
+  `cdc3600` binary and verify console output, `--cards` card reader echo, bank/register dump, and
+  cross-bank `--dump`.

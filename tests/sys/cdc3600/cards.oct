@@ -1,0 +1,13 @@
+* CDC 3600 card reader to ASCII console typewriter echo (6 octal 48-bit words)
+* 00000: ENI 1, 00001 ; SLJ 00001
+5010000175000001
+* 00001: EXF 7, 00234 (card reader ready -> full exit to 00002) ; SLS 0, 00001
+7470023476000001
+* 00002: EXF 0, 00034 (select Card Reader) ; INT 1, 00005
+7400003462100005
+* 00003: EXF 0, 00011 (select TTY ASCII) ; OUT 1, 00005
+7400001163100005
+* 00004: SLJ 00001 ; SLS 0, 00004
+7500000176000004
+* 00005: character buffer
+0000000000000000

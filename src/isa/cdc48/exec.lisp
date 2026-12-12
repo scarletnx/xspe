@@ -29,7 +29,7 @@
           (declare (type cdc48 cpu))
           (with-isa (,isa)
             (when (= (cdc48-stop cpu) +stop-run+)
-              (let* ((w (word (p-step)))
+              (let* ((w (pword (p-step)))
                      (insn (if (lower-p) (ldb (byte 24 0) w) (ldb (byte 24 24) w))))
                 (setf (cdc48-npc cpu) (wrap 16 (+ (insn-pc) 1)))
                 (,(cdc48-sym isa "EXECUTE") cpu insn)

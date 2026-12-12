@@ -3355,8 +3355,14 @@ were read as images.
   where its text layer is legible. Revision D is read for LRG and SRG
   only. The 65K mode, the paging and the micro memory are not described.
 - **[C3600RM]** Control Data Corporation. *3600 Computer System Reference
-  Manual*, publication 60021300, revision K, 1966-10. No text layer; not
-  read: the 3600 is a skeleton (src/sys/cdc3600), *(unverified)*.
+  Manual*, publication 60021300, revision K, 1966-10 (bitsavers scan,
+  no text layer). Architectural model (`src/isa/cdc48/model/cdc3600.lisp`,
+  `src/sys/cdc3600`): 48-bit one's-complement 1604-compatible central processor
+  expanded to up to 262,144 words in eight 32,768-word core modules (18-bit
+  physical addressing), Operand Bank (`OB`) and Instruction Bank (`IB`)
+  registers, hardware storage-protection bounds checking, and 18-bit buffered
+  data channels; CDC 3600-only extended byte/field opcodes outside the 1604
+  instruction table remain *(unverified)* until the scan is transcribed.
 - **[C3300RM]** Control Data Corporation. *3300 Computer System Reference
   Manual*, publication 60157000, revision K, 1970-03. Not read yet: the
   24-bit 3200/3300 models are to come.

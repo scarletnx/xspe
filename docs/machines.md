@@ -65,6 +65,7 @@ checks that it does). Replace both when the machine's first area is written.
 | CDC Cyber 170-865 and 875 (170 state: twenty PPs, `cyber865` CP with 21-bit RA/FL, 865 SCR model/memory bits and maintenance channel 17) | `cy865` | `src/sys/cy865`, `src/sys/cyber` |
 | CDC Cyber 18 (the 1700 line; a core image, the 1711/1713 teletypewriter; no MSOS: no disks yet) | `cy18` | `src/sys/cy18` |
 | CDC 1604 (48-bit central processor, 32K core, six buffered I/O channels, console typewriter and paper tape) | `cdc1604` | `src/sys/cdc1604` |
+| CDC 3600 (48-bit central processor, 262K 8-bank core, OB/IB bank registers, storage-protect bounds, six 18-bit data channels, typewriter, paper tape and card reader) | `cdc3600` | `src/sys/cdc3600` |
 | Generic Q35 machine (x86-64, SeaBIOS and OVMF boot to the UEFI shell) | `q35` | `src/sys/q35` |
 | C bitcode (`src/isa/cbc` runner for `tools/xcc` programs) | `cbc` | `src/sys/cbc` |
 
@@ -78,7 +79,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Microsoft Xbox 360 | `x360` | PowerPC | the ISA is in xspe, this CPU's model is not |
 | Fujitsu FM Towns Marty | `towns` | x86 | the ISA is in xspe, this CPU's model is not |
 | Atari Jaguar | `jaguar` | 68k | the CPU is in xspe (JRISC coprocessors are not) |
-| CDC 3600 | `cdc3600` | CDC 48-bit | the ISA is in xspe, this CPU's model is not |
 | CDC 3300 (and the 3100, 3200, 3500 of the 3000 lower series) | `cdc3300` | CDC 24-bit | the ISA is not in xspe |
 | CDC Cyber 180 (the 800 series in virtual state) | `cy180` | CDC Cyber 180 (64-bit) | the ISA is not in xspe |
 | CDC Cyber 200 model 205 | `cy205` | CDC Cyber 200 (64-bit, vector) | the ISA is not in xspe |
