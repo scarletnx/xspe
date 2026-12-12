@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# src/isa/s390: System/360, System/370, S/370-XA, ESA/390 and z/Architecture
+
+One description for the IBM System/360 through z/Architecture lineage (package `ISA.S390`), instantiated for each CPU model in `XSPE_S390_MODELS` (all five by default: `s360`, `s370`, `s370xa`, `esa390`, `zarch`).
+
+## Layout
+
+| File | Contents |
+| --- | --- |
+| `package.lisp` | Package `ISA.S390` exports |
+| `model.lisp`, `model/*.lisp` | CPU models (`s360`, `s370`, `s370xa`, `esa390`, `zarch`), each defining three big-endian ISAs (`<model>-16`, `<model>-32`, `<model>-48`) for 2-, 4- and 6-byte instructions |
+| `state.lisp` | `s390` state struct (16×64-bit GPRs, 16×64-bit FPRs, 32×128-bit VRs, 16×32-bit ARs, 16×64-bit CRs, PSW/CC/PM/FPC, AMODE 24/31/64), addressing helpers, condition-code helpers, `defregs`, `defcontrol`, `defmem`, `defexceptions` |
+| `defs390.lisp` | `defs390enc` and `defs390` per-model instruction definer |
+| `gen/opcodes.lisp` | Generated canonical encodings from GNU binutils `opcodes/s390-opc.txt` and `opcodes/s390-opc.c` (`tools/isagen/s390.lisp`, target `s390-regen`) |
+| `alu.lisp` | 32-bit and 64-bit signed/logical arithmetic, immediate slice ops, multiply/divide, bitwise logical, shifts, rotates, RISBG/FLOGR/POPCNT, comparisons and test-under-mask |
+| `mem.lisp` | Scalar loads/stores (short and 20-bit signed long displacements), ICM/STCM, LA/LAY/LARL, LM/STM/LMG/STMG, SS character ops (MVC/CLC/NC/OC/XC/MVCL/CLCL/TR/TRT), byte-reverse ops, CS/CDS/CSG/CDSG |
+| `branch.lisp` | Conditional/relative branches, BAL/BAS/BRAS/BSM/BASSM (24/31/64-bit link & addressing-mode switching), BCT/BXH/BXLE/BRCT, compare-and-branch (CRJ/CIJ/CRB/CIB), load/store on condition |
+| `float.lisp` | FPR loads/stores, FPC access, IEEE 754 binary floating-point (BFP) arithmetic, comparisons and integer/float conversions |
+| `sys.lisp` | SVC, SPM/IPM, SAM24/SAM31/SAM64/TAM, access/control register transfers, LPSW/LPSWE, packed BCD CVB/CVD |
+| `exec.lisp` | Per-model decoders (`<model>-decode16/32/48`), executors, `<model>-step`, `<model>-run`, `<model>-start` |
+| `asm.lisp`, `enc.lisp` | Compile-time test assembler (`s390-encode`, `s390-assemble`) and run-time encoders (`s390-enc/<name>`) |
+
+## Regenerating `gen/opcodes.lisp`
+
+Configure with `-DXSPE_REGEN=ON` and run `ninja s390-regen` (tested by `s390_regen`). The generator (`tools/isagen/s390.lisp`) reads GNU binutils' `opcodes/s390-opc.c` and `opcodes/s390-opc.txt` ([BINUTILS]).

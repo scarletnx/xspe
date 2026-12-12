@@ -1,0 +1,4 @@
+zarch round-trip: 68 (2B) + 565 (4B) + 611 (6B) = 1244 ok
+esa390 round-trip: 402 ok
+PASS s390_enc
+[exit 0]

@@ -35,6 +35,7 @@
   * [Hitachi/Renesas SuperH (src/isa/sh: the SH-1, SH-2, SH-3, SH-4)](#hitachirenesas-superh-srcisash-the-sh-1-sh-2-sh-3-sh-4)
   * [The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)](#the-nintendo-dss-display-srcisandsgx-srcisands2d-srcsysndsgpulisp)
   * [DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)](#dec-pdp-11-srcisapdp11-the-lsi-11-1134-1145-1170-j-11)
+  * [IBM System/360 to z/Architecture (src/isa/s390)](#ibm-system360-to-zarchitecture-srcisas390)
   * [DEC Alpha AXP (src/isa/alpha: the 21064 to the 21264)](#dec-alpha-axp-srcisaalpha-the-21064-to-the-21264)
   * [Intel Itanium, IA-64 (src/isa/ia64: Itanium to the 9500)](#intel-itanium-ia-64-srcisaia64-itanium-to-the-9500)
   * [DEC VAX (src/isa/vax: the VAX-11/780, MicroVAX II, VAX 8600, NVAX)](#dec-vax-srcisavax-the-vax-11780-microvax-ii-vax-8600-nvax)
@@ -2913,6 +2914,18 @@ they belong to.
   loop's order) and `pdp11_fp.c` (FPS bits, FEC codes). Read for facts and
   their tables; the Lisp is written again from them. The ROM headers of
   the clone were deleted and nothing of it is in the repository.
+
+### IBM System/360 to z/Architecture (src/isa/s390)
+
+- **[BINUTILS]** (above) gives `opcodes/s390-opc.txt`, `opcodes/s390-opc.c`
+  and `include/opcode/s390.h` (GNU binutils 2.44, GPL-3.0-or-later): every
+  canonical 2-, 4- and 6-byte instruction encoding, operand field bit
+  position, minimum CPU level and ESA/zArch mode in
+  `src/isa/s390/gen/opcodes.lisp` (`tools/isagen/s390.lisp`).
+- **[ZPOP]** IBM. *z/Architecture Principles of Operation*, SA22-7832.
+  Instruction formats (RR, RX, RS, SI, SS, RRE, RRF, RI, RIL, RXY, RSY,
+  SIY, SIL, RIE, RRS, RIS, RXE), condition codes, 24/31/64-bit addressing
+  modes, IEEE 754 binary floating-point and packed BCD conversions.
 
 ### DEC Alpha AXP (src/isa/alpha: the 21064 to the 21264)
 

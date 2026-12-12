@@ -303,6 +303,9 @@ src/isa/alpha     DEC Alpha AXP: the EV4 to the EV68 as models of one descriptio
                   tools/isagen/alpha.lisp), IEEE and VAX floating point, CALL_PAL into a machine's PAL hook; no machine yet
 src/isa/ia64      Intel Itanium (IA-64): the Itanium to the 9500 as models, application level (gen/ from
                   binutils, tools/isagen/ia64.lisp), the register stack and RSE, rotation, the ALAT, the 82-bit FP; no machine yet
+src/isa/s390      IBM System/360, System/370, S/370-XA, ESA/390 and z/Architecture as models of one description
+                  (gen/ from binutils, tools/isagen/s390.lisp), 2/4/6-byte big-endian encodings, 24/31/64-bit addressing,
+                  IEEE BFP; a guest ISA, no machine yet
 src/isa/hexagon   Qualcomm Hexagon: V5 to V85 as models of one description (gen/ from QEMU's tables,
                   tools/isagen/hexagon.lisp), packets, duplexes, .new, hardware loops, HVX (2446/2446); used by src/sys/adsp and cdsp
 src/isa/hppa      Hewlett-Packard PA-RISC (HPPA): PA-RISC 1.1 (hppa32) and PA-RISC 2.0 (hppa64) as models of one

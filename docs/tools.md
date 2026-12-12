@@ -55,6 +55,7 @@ licence allows it, and writes Lisp forms the ISA's own macros read
 | `tools/isagen/vax.lisp` | GNU binutils' `include/opcode/vax.h` | `src/isa/vax/gen` | [src/isa/vax/README.md](../src/isa/vax/README.md) |
 | `tools/isagen/alpha.lisp` | GNU binutils' `opcodes/alpha-opc.c` | `src/isa/alpha/gen` | [src/isa/alpha/README.md](../src/isa/alpha/README.md) |
 | `tools/isagen/ia64.lisp` | GNU binutils' `opcodes/ia64-opc-*.c` and `bfd/cpu-ia64-opc.c` | `src/isa/ia64/gen` | [src/isa/ia64/README.md](../src/isa/ia64/README.md) |
+| `tools/isagen/s390.lisp` | GNU binutils' `opcodes/s390-opc.txt` and `opcodes/s390-opc.c` | `src/isa/s390/gen` | [src/isa/s390/README.md](../src/isa/s390/README.md) |
 | `tools/isagen/hexagon.lisp` | QEMU's `target/hexagon` (`imported/*.def`, `*.idef`, `tag_rev_info.c.inc`, `attribs_def.h.inc`) | `src/isa/hexagon/gen` | [src/isa/hexagon/README.md](../src/isa/hexagon/README.md) |
 | `tools/isagen/hppa.lisp` | QEMU's `target/hppa/insns.decode` | `src/isa/hppa/gen/opcodes.lisp` | [src/isa/hppa/README.md](../src/isa/hppa/README.md) |
 | `tools/isagen/gbsm83.lisp` | gbdev's gb-opcodes (`Opcodes.json`) | `src/isa/gbsm83/gen` | [src/isa/gbsm83/README.md](../src/isa/gbsm83/README.md) |
