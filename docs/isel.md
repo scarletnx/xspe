@@ -727,7 +727,9 @@ maps; PSHUFD, PSRLDQ and PMOVSXWD (a lane reading another) are not.
 **The cover** (`x86-vec-lane-cover`, the `:x86` table's `:lane-cover`,
 tile.lisp's hook for a `vmap`): each operand of the vmap is covered whole, the
 lane body with the tiles' lane bodies of its width and the core identities of
-`x86-lane-alternatives`, and the lane plan is the `:v128` plan doing it on
+`lane-alternatives` (tile.lisp: host-neutral; `x86-lane-alternatives` adds x86's
+comparison masks, and the float lanes' NaN rules are read from the exact lane tiles,
+fexact.lisp's `fp-lane-*`), and the lane plan is the `:v128` plan doing it on
 whole registers: the same forms, a lane known at translation a splatted
 constant, an immediate itself. The identities, true on any host: a lane holds
 its value modulo 2^W; a shift past the lane is 0 (a logical one) or the sign

@@ -91,7 +91,7 @@
 
 ;; the clamp is put on a count once: the alternatives of a clamped shift clamp it no further (an if of
 ;; known values is known, so a clamp of the clamp would nest without end; ahi's search never ended)
-(let ((*print-pretty* nil) (*x86-lane-leaves* '(x)) (*field-widths* '((n . 4))))
+(let ((*print-pretty* nil) (*lane-leaves* '(x)) (*field-widths* '((n . 4))))
   (format t "alternatives of a clamped arithmetic shift that clamp again: ~D~%"
           (count-if (lambda (e) (search "(IF (> (IF" (format nil "~S" e)))
                     (x86-lane-alternatives '(wrap 16 (ash (sext 16 x) (- (if (> n 15) 16 n)))) :lane16))))
