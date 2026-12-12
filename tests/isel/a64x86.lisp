@@ -132,7 +132,7 @@
 ;;    lane; MAX, MIN, ABS, SABD and UABD the branches of a comparison, each the lane as it is and cut to the
 ;;    lane, the two ways the x86 forms' lane bodies write theirs. Halving the sum of two lanes after the sum is
 ;;    cut to the lane is not the halved sum.
-(let ((*x86-lane-leaves* '(x y)) (xy '((x . 8) (y . 8))) (*print-pretty* nil))
+(let ((*lane-leaves* '(x y)) (xy '((x . 8) (y . 8))) (*print-pretty* nil))
   (dolist (c '(("SHADD" (wrap 8 (ash (+ (sext 8 x) (sext 8 y)) -1)))
                ("UHADD" (wrap 8 (ash (+ x y) -1)))
                ("SRHADD" (wrap 8 (ash (+ (sext 8 x) (sext 8 y) 1) -1)))

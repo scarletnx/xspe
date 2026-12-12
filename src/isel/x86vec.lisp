@@ -23,8 +23,10 @@
 ;;;; memory (priced as MOVDQA xmm, m128).
 ;;;;
 ;;;; X86-LANE-ALTERNATIVES are the other spellings of a lane body the cover
-;;;; tries, identities of the core vocabulary true on any host, proved in
-;;;; tests/isel/spux86l.lisp and checked with ucas over their domains.
+;;;; tries: the core vocabulary's lane identities, true on any host (tile.lisp,
+;;;; LANE-ALTERNATIVES, proved in tests/isel/spux86l.lisp and checked with ucas
+;;;; over their domains; the float lanes' NaN rules on the exact lane tiles,
+;;;; fexact.lisp), and x86's own comparison masks.
 
 (in-package :isel)
 
@@ -736,44 +738,11 @@
 
   ;; ---- the cover's hooks --------------------------------------------------------------
 
-  (defvar *x86-constant-lanes* nil
-    "((param . constant vector) ...): the lane variables of the map being
-     covered whose operand is a constant (an index vector)")
-
-  (defun x86-constant-lane-p (expr)
-    "is EXPR, a lane's value, a function of constant lanes and values known at
-     translation only (so a constant vector, X86-LANE-CONSTANT)?"
-    (and *x86-constant-lanes* (mentions-p expr (mapcar #'car *x86-constant-lanes*))
-         (static-p (sublis (mapcar (lambda (c) (cons (car c) 0)) *x86-constant-lanes*) expr))))
-
-  (defun x86-lane-constant (expr w)
-    "the 128-bit vector whose every w-bit lane is EXPR of the constant lanes'
-     lanes (a value known at translation as an expression of the fields)"
-    (let* ((cs *x86-constant-lanes*)
-           (lanes (loop for k below (floor 128 w)
-                        collect (sublis (mapcar (lambda (c) (cons (car c) (ldb (byte w (* w k)) (cdr c)))) cs) expr))))
-      (if (every (lambda (l) (not (free-symbols-p l))) lanes)
-          (let ((v 0))
-            (loop for l in lanes for k from 0 do (setq v (logior v (ash (ldb (byte w 0) (eval l)) (* w k)))))
-            v)
-          (cons 'logior (loop for l in lanes for k from 0 collect `(ash (wrap ,w ,l) ,(* w k)))))))
-
-  (defun x86-lane-range (expr w)
-    "the least and greatest value of EXPR, a lane's: over its lanes where it is a constant vector
-     (X86-CONSTANT-LANE-P: an index the index vectors give), else CONST-RANGE's"
-    (if (x86-constant-lane-p expr)
-        (let ((v (x86-lane-constant expr w)))
-          (if (integerp v)
-              (let ((ls (loop for k below (floor 128 w) collect (ldb (byte w (* w k)) v))))
-                (values (reduce #'min ls) (reduce #'max ls)))
-              (const-range expr)))
-        (const-range expr)))
-
   (defun x86-vec-leaf-p (expr kind leaves)
     "a free operand of KIND: a lane variable or a value known at
      translation for a lane, a known value that fits for an immediate"
     (cond ((x86-lane-kind-width kind)
-           (or (and (member expr leaves) t) (static-p expr) (x86-constant-lane-p expr)))
+           (or (and (member expr leaves) t) (static-p expr) (lane-constant-p expr)))
           ;; a whole register a lane reads by index (X86-LANE-REGISTERS)
           ((eq kind :v128) (and (member expr *x86-whole-leaves*) t))
           ((and (consp kind) (eq (car kind) :imm))
@@ -791,8 +760,6 @@
 
   ;; ---- other spellings of a lane body ----------------------------------------------------
 
-  (defvar *x86-lane-leaves* nil "the lane variables of the body being covered (each a w-bit value)")
-
   (defun x86-finite-bind (outer)
     "a bind target that refuses a float tile's (:finite) operand of 64 bits
      not known finite (X86-FINITE-P), and one of 32 (no facts of a single
@@ -803,493 +770,13 @@
             (outer (funcall outer tile var kind sub))
             (t sub))))
 
-  (defun x86-lane-uwidth (x)
-    "UWIDTH of a lane value, a choice the wider of its outcomes (simp moves a
-     narrowing into the branches of a choice)"
-    (if (and (consp x) (eq (car x) 'if) (= (length x) 4))
-        (let ((a (x86-lane-uwidth (third x))) (b (x86-lane-uwidth (fourth x)))) (and a b (max a b)))
-        (uwidth x)))
-
-  (defun x86-lane-flush-alternatives (expr w)
-    "a binary32 or binary64 lane's flush of a denormal (fdaz, fftz: VMX's NJ, the SPU's double operands)
-     as a test of its exponent's bits: the zero of its sign where the exponent is 0, else the value"
-    (when (and (member (car expr) '(fdaz fftz fquiet)) (= (length expr) 3)
-               (eq (second expr) (case w (32 :f32) (64 :f64) (t nil))))
-      (let ((v (third expr))
-            (exponent (if (= w 32) #x7F800000 #x7FF0000000000000))
-            (sign (ash 1 (1- w))))
-        (if (eq (car expr) 'fquiet)
-            ;; a NaN's quiet bit set (FQUIET of any value: the bit, as the prover spells it)
-            (list `(logior ,v ,(if (= w 32) #x00400000 (ash 1 51))))
-            (list `(if (= (logand ,v ,exponent) 0) (logand ,v ,sign) ,v))))))
-
-  (defun x86-lane-fma-rule-alternatives (expr w)
-    "a guest's binary32 lane A*C + B (VMX's vmaddfp: (ffma A C B), the first NaN of A, B, C quieted, the
-     primitive's invalid NaN #x7FC00000, the result flushed or not) as x86's fused A*C + B, whose NaN rule
-     takes A, C, B (X86-EXACT-FMA-BODY): its value where A is a NaN or B is none, B quieted where B and C are
-     NaNs and A is none, and #x7FC00000 where x86's is the indefinite NaN and no operand is"
-    (when (and (= w 32) (eq (car expr) 'if) (= (length expr) 4))
-      (destructuring-bind (test nan rest) (cdr expr)
-        (let* ((tail (if (and (consp rest) (eq (car rest) 'wrap) (eql (second rest) 32)) (third rest) rest))
-               (flush (and (consp tail) (eq (car tail) 'fftz)))
-               (op-form (if flush (third tail) tail)))
-          (when (and (consp op-form) (eq (car op-form) 'ffma) (= (length op-form) 6)
-                     (eq (second op-form) :f32) (keywordp (third op-form)))
-            (destructuring-bind (fmt mode a c b) (cdr op-form)
-              (declare (ignore fmt))
-              (when (and (equal test `(or (fnan-p :f32 ,a) (fnan-p :f32 ,b) (fnan-p :f32 ,c)))
-                         (equal nan `(fquiet :f32 (if (fnan-p :f32 ,a) ,a (if (fnan-p :f32 ,b) ,b ,c)))))
-                (let* ((x (simp (isa.x86:x86-fp-fma-exact-form mode a c b :f32))) (ind isa.x86:+x86-indefinite-f32+)
-                       (nanp (lambda (v) `(> (logand ,v #x7FFFFFFF) #x7F800000)))
-                       (out (if flush `(if (= (logand ,x #x7F800000) 0) (logand ,x #x80000000) ,x) x))
-                       (x1 `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,c ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000))) ,out)))
-                  (list `(if ,(funcall nanp a) ,x1
-                             (if ,(funcall nanp b) (if ,(funcall nanp c) (logior ,b #x00400000) ,x1) ,x1)))))))))))
-
-  (defun x86-lane-nan-rule-alternatives (expr w)
-    "a guest's binary32 lane OP of A and B with VMX's NaN rule (the first NaN quieted, else the primitive,
-     whose invalid NaN is #x7FC00000), its result flushed or not, as x86's exact value X (X86-EXACT-FP-BODY)
-     flushed, and #x7FC00000 where X is x86's indefinite NaN and neither operand is: the only place they
-     differ"
-    (when (and (= w 32) (eq (car expr) 'if) (= (length expr) 4))
-      (destructuring-bind (test nan rest) (cdr expr)
-        (let* ((tail (if (and (consp rest) (eq (car rest) 'wrap) (eql (second rest) 32)) (third rest) rest))
-               (flush (and (consp tail) (eq (car tail) 'fftz)))
-               (op-form (if flush (third tail) tail)))
-          (when (and (consp op-form) (member (car op-form) '(fadd fsub fmul fdiv)) (= (length op-form) 5)
-                     (eq (second op-form) :f32) (keywordp (third op-form))
-                     (consp test) (eq (car test) 'or) (= (length test) 3)
-                     (equal (second test) `(fnan-p :f32 ,(fourth op-form)))
-                     (equal (third test) `(fnan-p :f32 ,(fifth op-form)))
-                     (consp nan) (eq (car nan) 'fquiet) (eq (second nan) :f32))
-            (destructuring-bind (op fmt mode a b) op-form
-              (declare (ignore fmt))
-              ;; the NaN arm: the first NaN of A, B quieted, however its tests are written
-              (let ((first-nan (simp (third nan))))
-                (when (equal (simp (static-fold (simp `(if (fnan-p :f32 ,a) ,a ,b))))
-                             (simp (static-fold (simp (cond-as-if first-nan)))))
-                  (let* ((x (simp (isa.x86:x86-fp-exact-form op mode a b :f32))) (ind isa.x86:+x86-indefinite-f32+)
-                         (out (if flush `(if (= (logand ,x #x7F800000) 0) (logand ,x #x80000000) ,x) x)))
-                    (list `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000)) ,out)))))))))))
-
-  (defun x86-lane-default-nan-alternatives (expr w)
-    "a guest's binary64 lane (OP :f64 MODE A B) of fadd fsub fmul fdiv, or (ffma :f64 MODE A B C), whose
-     NaN results are the primitive's own, the kit's default NaN (the SPU's doubles), as x86's exact value
-     X (X86-EXACT-FP-BODY, X86-EXACT-FMA-BODY) where the result is no NaN, and that NaN where an operand is
-     one or the operation is invalid: the two differ only in which NaN a NaN result is. The test reads the
-     operands, as X's own tests do, so the prover never reads a host result where it is a NaN"
-    (when (and (= w 64) (consp expr) (eq (second expr) :f64) (keywordp (third expr)))
-      (let* ((ops (cdddr expr))
-             (x (case (car expr)
-                  ((fadd fsub fmul fdiv)
-                   (and (= (length ops) 2) (simp (isa.x86:x86-fp-exact-form (car expr) (third expr) (first ops) (second ops) :f64))))
-                  (ffma (and (= (length ops) 3)
-                             (simp (isa.x86:x86-fp-fma-exact-form (third expr) (first ops) (second ops) (third ops) :f64))))))
-             ;; the invalid cases (X86-FP-INVALID's, X86-EXACT-FMA-BODY's), signs compared by their bits
-             (sign-differs (lambda (&rest vs) `(/= (logand (logxor ,@vs) ,(ash 1 63)) 0)))
-             (invalid (and x (destructuring-bind (a b &optional c) ops
-                               (case (car expr)
-                                 (fadd `(and (finf-p :f64 ,a) (finf-p :f64 ,b) ,(funcall sign-differs a b)))
-                                 (fsub `(and (finf-p :f64 ,a) (finf-p :f64 ,b) (not ,(funcall sign-differs a b))))
-                                 (fmul `(or (and (finf-p :f64 ,a) (fzero-p :f64 ,b)) (and (fzero-p :f64 ,a) (finf-p :f64 ,b))))
-                                 (fdiv `(or (and (finf-p :f64 ,a) (finf-p :f64 ,b)) (and (fzero-p :f64 ,a) (fzero-p :f64 ,b))))
-                                 (t `(or (and (finf-p :f64 ,a) (fzero-p :f64 ,b)) (and (fzero-p :f64 ,a) (finf-p :f64 ,b))
-                                         (and (or (finf-p :f64 ,a) (finf-p :f64 ,b)) (finf-p :f64 ,c)
-                                              ,(funcall sign-differs a b c)))))))))
-        (when x
-          (list `(if (or ,@(mapcar (lambda (v) `(fnan-p :f64 ,v)) ops) ,invalid) #x7FF8000000000000 ,x))))))
-
   (defun x86-lane-alternatives (expr kind)
-    "other spellings of EXPR as a lane of KIND (of width w): identities of the
-     core vocabulary, true on any host, over w-bit lane values (proved in
-     tests/isel/spux86.lisp, and on A64's lanes in tests/isel/a64x86.lisp):
-       a count n >= 0 known at translation: (wrap w (ash x n)) is 0 past
-       the lane, (ash x (- n)) of a w-bit x too, and (ash (sext w x) (- n))
-       is the sign past it;
-       (> x y) of w-bit x, y is the signed comparison of x and y with their
-       sign bits flipped, (< x y) likewise;
-       (sext k x) of a lane is x shifted left by w - k, then arithmetically
-       right by as much;
-       (rotl w x n) is (logior (ash x n) (ash x (- n w))) cut to the lane;
-       a rounded average is the sum and 1 halved, or the or less half the exclusive or;
-       a halved sum of two lanes, x + y halved, is (logand x y) plus half of (logxor x y), and
-       a halved difference half of (logxor x y) less (logand (lognot x) y), each half signed
-       where the lanes are read so; a signed rounded one is (logior x y) less that half;
-       (max x y) and (min x y) are the operand their comparison takes;
-       (abs (sext w x)) is the greater of x and (- 0 x) compared as signed
-       lanes, (abs (- (sext w x) (sext w y))) the signed maximum of x and y
-       less their signed minimum, (abs (- x y)) of w-bit x, y the unsigned
-       ones', each branch spelled as the lane and as the lane cut to w (the
-       forms the SDM writes lane by lane read the one, those it writes as a
-       map the other), and (- (sext w x)) is (- 0 x): the lane holds the same
-       bits as its sign extension"
-    (when (and (x86-lane-kind-width kind) (consp expr))
-      (let* ((w (x86-lane-kind-width kind)) (top (ash 1 (1- w)))
-             ;; the float exact cases (fexact.lisp)
-             (out (append (and (= w 64) (reverse (fexact-alternatives expr)))
-                          (x86-lane-flush-alternatives expr w)
-                          (x86-lane-default-nan-alternatives expr w)
-                          (x86-lane-nan-rule-alternatives expr w)
-                          (x86-lane-fma-rule-alternatives expr w)
-                          (x86-lane-cmp-alternatives expr w)
-                          ;; fields of one value moved and summed (tile.lisp)
-                          (field-sum-alternatives expr)
-                          (field-move-alternatives expr)
-                          (choice-common-alternatives expr))))
-        ;; a reader of single precision off the quotient to nearest even
-        ;; (fexact.lisp): its value is no binary64, so a lane of any width,
-        ;; and in a choice's test as well
-        (let ((read (fexact-single-read expr)))
-          (when read (push read out)))
-        ;; a clamp to a range of k bits (SATS, SATU) is core/bits.lisp's SATURATE of that range's bounds, as the
-        ;; x86 saturating forms write it
-        (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
-                   (member (car (third expr)) '(sats satu)) (= (length (third expr)) 3) (integerp (second (third expr))))
-          (destructuring-bind (op k x) (third expr)
-            (push (if (eq op 'satu)
-                      `(wrap ,w (saturate 0 ,(1- (ash 1 k)) ,x))
-                      `(wrap ,w (saturate ,(- (ash 1 (1- k))) ,(1- (ash 1 (1- k))) ,x)))
-                  out)))
-        (when (and (eq (car expr) 'if) (= (length expr) 4))
-          (let ((test (fexact-single-read-test (second expr))))
-            (when test (push `(if ,test ,(third expr) ,(fourth expr)) out))))
-        (labels ((fits (x)
-                   ;; a value of at most w bits
-                   (cond ((member x *x86-lane-leaves*) t)
-                         ((integerp x) (<= 0 x (1- (ash 1 w))))
-                         ((and (consp x) (eq (car x) 'if) (= (length x) 4)) (and (fits (third x)) (fits (fourth x))))
-                         (t (let ((u (uwidth x))) (and u (<= u w))))))
-                 (count-p (n) (or (fits n) (multiple-value-bind (lo) (const-range n) (and lo (>= lo 0)))))
-                 (neg-count (y) (cond ((and (integerp y) (< y 0)) (- y))
-                                      ((and (consp y) (eq (car y) '-) (= (length y) 2) (count-p (second y)))
-                                       (second y)))))
-          ;; left shift
-          (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
-                     (eq (car (third expr)) 'ash) (count-p (third (third expr))))
-            (let ((x (second (third expr))) (n (third (third expr))))
-              (push `(if (> ,n ,(1- w)) 0 (wrap ,w (ash ,x ,n))) out)
-              (push `(if (< ,n ,w) (wrap ,w (ash ,x ,n)) 0) out)))
-          ;; logical right shift of a lane
-          (when (and (eq (car expr) 'ash) (neg-count (third expr)) (fits (second expr)))
-            (let ((n (neg-count (third expr))))
-              (push `(if (> ,n ,(1- w)) 0 (wrap ,w (ash ,(second expr) (- ,n)))) out)
-              (push `(if (< ,n ,w) (wrap ,w (ash ,(second expr) (- ,n))) 0) out)
-              (push `(wrap ,w (ash ,(second expr) (- ,n))) out)))
-          ;; arithmetic right shift of a lane: the count clamped to w, once (a
-          ;; count already clamped is not again: an if of known values is
-          ;; itself known, and the clamp of a clamp would nest without end)
-          (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
-                     (eq (car (third expr)) 'ash) (neg-count (third (third expr)))
-                     (consp (second (third expr))) (eq (car (second (third expr))) 'sext)
-                     (eql (second (second (third expr))) w))
-            (let ((x (second (third expr))) (n (neg-count (third (third expr)))))
-              (unless (and (consp n) (eq (car n) 'if) (= (length n) 4) (equal (second n) `(> ,(fourth n) ,(1- w)))
-                           (eql (third n) w))
-                (push `(wrap ,w (ash ,x (- (if (> ,n ,(1- w)) ,w ,n)))) out)
-                (unless (integerp n)
-                  (push `(if (< ,n ,w) (wrap ,w (ash ,x (- ,n)))
-                             (if (/= (bit-field ,(third x) ,(1- w) 1) 0) ,(1- (ash 1 w)) 0))
-                        out)))))
-          ;; unsigned comparisons of w-bit values as signed ones of the
-          ;; values with their sign bits flipped
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (member (car (second expr)) '(> <)) (= (length (second expr)) 3))
-            (destructuring-bind (op a b) (second expr)
-              (flet ((lane-p (v) (or (member v *x86-lane-leaves*)
-                                     (and (consp v) (eq (car v) 'wrap) (integerp (second v)) (<= (second v) w))))
-                     (flip (v) `(sext ,w (logxor ,v ,top))))
-                (when (and (lane-p a) (lane-p b))
-                  (push `(if (,op ,(flip a) ,(flip b)) ,(third expr) ,(fourth expr)) out)))))
-          ;; a rounded average of two lanes (the core's avgr): their sum and 1 halved, and at any width
-          ;; their or less half their exclusive or, which never carries out of the lane; a signed one is
-          ;; the unsigned average of the operands with their sign bits flipped, flipped back
-          (let ((av (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp av) (eq (car av) 'avgr) (eql (second av) w) (member (length av) '(4 5))
-                       (fits (third av)) (fits (fourth av)))
-              (let ((x (third av)) (y (fourth av)))
-                (if (eq (fifth av) :signed)
-                    (push `(logxor (wrap ,w (avgr ,w (logxor ,x ,top) (logxor ,y ,top))) ,top) out)
-                    (progn (push `(wrap ,w (ash (+ ,x ,y 1) -1)) out)
-                           (push `(wrap ,w (- (logior ,x ,y) (ash (logxor ,x ,y) -1))) out))))))
-          ;; a halved sum or difference of two lanes, which carries a bit out of the lane before it is
-          ;; halved: the sum is twice the and plus the exclusive or, the difference the exclusive or less
-          ;; twice the and of the first's complement and the second, so the half is the half of the
-          ;; exclusive or (as signed where the lanes are read so), plus the and or less that other and; a
-          ;; sum with 1 added is the or less that half
-          (let ((hv (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp hv) (eq (car hv) 'ash) (eql (third hv) -1) (consp (second hv))
-                       (member (car (second hv)) '(+ -)))
-              (let* ((sum (second hv)) (op (car sum)) (terms (cdr sum))
-                     (round (and (eq op '+) (= (length terms) 3) (eql (third terms) 1)))
-                     (ops (if round (butlast terms) terms)))
-                (when (= (length ops) 2)
-                  (flet ((lane (o) (cond ((and (consp o) (eq (car o) 'sext) (eql (second o) w) (fits (third o)))
-                                          (third o))
-                                         ((fits o) o))))
-                    (let* ((signed (and (consp (first ops)) (eq (car (first ops)) 'sext)))
-                           (a (lane (first ops))) (b (lane (second ops))))
-                      ;; (the unsigned sum with 1 added is the rounded average, which has its own spellings above)
-                      (when (and a b (eq signed (and (consp (second ops)) (eq (car (second ops)) 'sext)))
-                                 (or signed (not round)))
-                        (let ((half (if signed
-                                        `(ash (sext ,w (logxor ,a ,b)) -1)
-                                        `(ash (wrap ,w (logxor ,a ,b)) -1))))
-                          (push (cond (round `(wrap ,w (- (logior ,a ,b) ,half)))
-                                      ((eq op '+) `(wrap ,w (+ (logand ,a ,b) ,half)))
-                                      (t `(wrap ,w (- ,half (logand (wrap ,w (lognot ,a)) ,b)))))
-                                out)))))))))
-          ;; a negation: a difference from 0
-          (when (and (eq (car expr) '-) (= (length expr) 2))
-            (push `(- 0 ,(second expr)) out))
-          ;; of a lane's bits, a value sign-extended from the lane's width is the lane: its negation
-          (let ((ng (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp ng) (eq (car ng) '-) (= (length ng) 2) (consp (second ng))
-                       (eq (car (second ng)) 'sext) (eql (second (second ng)) w) (fits (third (second ng))))
-              (push `(wrap ,w (- 0 ,(third (second ng)))) out)))
-          ;; a maximum or a minimum of two values: the one its comparison takes, its bits the lane's,
-          ;; spelled both ways the x86 forms' lane bodies are: each branch the lane as it is (a form the
-          ;; SDM writes lane by lane, VPMAXUB) and cut to the lane (a form it writes as a map, VPMAXSD)
-          (let ((mm (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp mm) (member (car mm) '(max min)) (= (length mm) 3))
-              (destructuring-bind (a b) (cdr mm)
-                (let ((op (if (eq (car mm) 'max) '> '<))
-                      (la (if (and (consp a) (eq (car a) 'sext) (eql (second a) w)) (third a) a))
-                      (lb (if (and (consp b) (eq (car b) 'sext) (eql (second b) w)) (third b) b)))
-                  (push `(if (,op ,a ,b) ,la ,lb) out)
-                  (push `(if (,op ,a ,b) (wrap ,w ,la) (wrap ,w ,lb)) out)))))
-          ;; an associative operation of more than two operands: nested pairs
-          (when (and (member (car expr) '(logand logior logxor + * -)) (> (length expr) 3))
-            (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
-          ;; a commutative operation's two operands the other way round
-          (when (and (member (car expr) '(logand logior logxor + *)) (= (length expr) 3))
-            (push (list (car expr) (third expr) (second expr)) out))
-          (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
-                     (member (car (third expr)) '(+ *)) (= (length (third expr)) 3))
-            (push `(wrap ,w (,(car (third expr)) ,(third (third expr)) ,(second (third expr)))) out))
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (eq (car (second expr)) '=) (= (length (second expr)) 3))
-            (push `(if (= ,(third (second expr)) ,(second (second expr))) ,(third expr) ,(fourth expr)) out))
-          ;; a complement is an exclusive or with all ones
-          (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
-                     (eq (car (third expr)) 'lognot))
-            (push `(logxor ,(second (third expr)) ,(1- (ash 1 w))) out))
-          ;; a bit field of a lane: a right shift, then a mask
-          (when (and (eq (car expr) 'bit-field) (integerp (third expr)) (integerp (fourth expr))
-                     (<= (+ (third expr) (fourth expr)) w))
-            (let ((x (second expr)) (k (third expr)) (m (fourth expr)))
-              (cond ((= (+ k m) w) (push `(wrap ,w (ash ,x (- ,k))) out))
-                    ((= k 0) (push `(logand ,x ,(1- (ash 1 m))) out))
-                    (t (push `(logand (wrap ,w (ash ,x (- ,k))) ,(1- (ash 1 m))) out)))))
-          (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< (second expr) w))
-            (push `(logand ,(third expr) ,(1- (ash 1 (second expr)))) out))
-          ;; a signed comparison read the other way round
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (eq (car (second expr)) '<) (= (length (second expr)) 3))
-            (push `(if (> ,(third (second expr)) ,(second (second expr))) ,(third expr) ,(fourth expr)) out))
-          ;; the sign extension of a lane's top k bits: an arithmetic right shift
-          (let ((se (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp se) (eq (car se) 'sext) (integerp (second se)) (< (second se) w)
-                       (consp (third se)) (eq (car (third se)) 'bit-field)
-                       (eql (third (third se)) (- w (second se))) (eql (fourth (third se)) (second se)))
-              (push `(wrap ,w (ash (sext ,w ,(second (third se))) (- ,(- w (second se))))) out)))
-          ;; a narrow sign extension
-          (let ((se (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp se) (eq (car se) 'sext) (integerp (second se)) (< (second se) w))
-              (let ((k (second se)) (x (third se)))
-                (push `(wrap ,w (ash (sext ,w (wrap ,w (ash ,x ,(- w k)))) (- ,(- w k)))) out)
-                (when (= w 64)
-                  (push `(wrap ,w (- (logxor (logand ,x ,(1- (ash 1 k))) ,(ash 1 (1- k))) ,(ash 1 (1- k)))) out)))))
-          ;; the absolute value of a lane read as signed: the greater of the lane and its negation,
-          ;; compared as lanes (at the least value both are it); the absolute difference of two lanes
-          ;; read as signed: their maximum less their minimum
-          (let ((ab (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp ab) (eq (car ab) 'abs) (= (length ab) 2) (consp (second ab)))
-              (let ((x (second ab)))
-                (when (and (eq (car x) 'sext) (eql (second x) w) (fits (third x)))
-                  ;; (the negation as a lane, the operand of both the test and its branch)
-                  (let* ((v (third x)) (neg `(wrap ,w (- 0 ,v))))
-                    (push `(if (> (sext ,w ,v) (sext ,w ,neg)) ,v ,neg) out)
-                    (push `(if (> (sext ,w ,v) (sext ,w ,neg)) (wrap ,w ,v) ,neg) out)))
-                (when (and (eq (car x) '-) (= (length x) 3)
-                           (every (lambda (o) (and (consp o) (eq (car o) 'sext) (eql (second o) w) (fits (third o))))
-                                  (cdr x)))
-                  (let ((a (third (second x))) (b (third (third x))))
-                    (push `(wrap ,w (- (if (> (sext ,w ,a) (sext ,w ,b)) ,a ,b)
-                                       (if (< (sext ,w ,a) (sext ,w ,b)) ,a ,b)))
-                          out)
-                    (push `(wrap ,w (- (if (> (sext ,w ,a) (sext ,w ,b)) (wrap ,w ,a) (wrap ,w ,b))
-                                       (if (< (sext ,w ,a) (sext ,w ,b)) (wrap ,w ,a) (wrap ,w ,b))))
-                          out))))))
-          ;; absolute difference of two unsigned lanes: max - min (pmaxub/pminub + psubb); one already cut
-          ;; to the lane (A64's a64-vmap) the same, its branches also cut as the forms written as maps have them
-          (let ((ud (if (and (eq (car expr) 'wrap) (eql (second expr) w)) (third expr) expr)))
-            (when (and (consp ud) (eq (car ud) 'abs) (= (length ud) 2) (consp (second ud))
-                       (eq (car (second ud)) '-) (= (length (second ud)) 3)
-                       (fits (second (second ud))) (fits (third (second ud))))
-              (let ((a (second (second ud))) (b (third (second ud))))
-                (push `(wrap ,w (- (if (> ,a ,b) ,a ,b) (if (< ,a ,b) ,a ,b))) out)
-                (unless (eq ud expr)
-                  (push `(wrap ,w (- (if (> ,a ,b) (wrap ,w ,a) (wrap ,w ,b))
-                                     (if (< ,a ,b) (wrap ,w ,a) (wrap ,w ,b))))
-                        out)))))
-          ;; arithmetic right shift of a signed product that fits in signed w bits (e.g. mpys)
-          (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
-                     (eq (car (third expr)) 'ash) (neg-count (third (third expr)))
-                     (consp (second (third expr))) (eq (car (second (third expr))) '*)
-                     (= (length (second (third expr))) 3))
-            (destructuring-bind (a b) (cdr (second (third expr)))
-              (when (and (consp a) (eq (car a) 'sext) (integerp (second a))
-                         (consp b) (eq (car b) 'sext) (integerp (second b))
-                         (<= (+ (second a) (second b)) w))
-                (push `(wrap ,w (ash (sext ,w (wrap ,w (* ,a ,b))) (- ,(neg-count (third (third expr)))))) out))))
-          ;; carry-out of x + y + ci (ci in {0, 1}): (x > wrap(x+y)) or (wrap(x+y) > wrap(x+y+ci))
-          (when (and (eq (car expr) 'carry-out) (= (length expr) 5) (eql (second expr) w)
-                     (fits (third expr)) (fits (fourth expr)))
-            (let* ((x (third expr)) (y (fourth expr)) (ci (fifth expr))
-                   (s `(wrap ,w (+ ,x ,y))))
-              (push `(b2i (or (> ,x ,s) (> ,s (wrap ,w (+ ,s ,ci))))) out)))
-          ;; borrow-generate y >= x + (1 - ci) (ci in {0, 1}): ci=1 -> not(x > y), ci=0 -> y > x
-          (when (and (eq (car expr) 'b2i) (= (length expr) 2) (consp (second expr))
-                     (eq (car (second expr)) '>=) (= (length (second expr)) 3)
-                     (fits (second (second expr)))
-                     (consp (third (second expr))) (eq (car (third (second expr))) '+)
-                     (= (length (third (second expr))) 3) (fits (second (third (second expr))))
-                     (consp (third (third (second expr)))) (eq (car (third (third (second expr)))) '-)
-                     (eql (second (third (third (second expr)))) 1))
-            (let ((y (second (second expr)))
-                  (x (second (third (second expr))))
-                  (ci (third (third (third (second expr))))))
-              (push `(if (= ,ci 0) (if (> ,y ,x) 1 0) (if (> ,x ,y) 0 1)) out)))
-          ;; a lane holds its value modulo 2^w, as every lane operand is read
-          (cond ((and (eq (car expr) 'wrap) (eql (second expr) w)) (push (third expr) out))
-                ((not (member (car expr) '(if bit-field))) (push `(wrap ,w ,expr) out)))
-          ;; a 0/1 lane: the all-ones lane of the test shifted down
-          (when (eq (car expr) 'b2i)
-            (push `(wrap ,w (ash (if ,(second expr) ,(1- (ash 1 w)) 0) (- ,(1- w)))) out))
-          ;; >= and <= are the other comparison with the outcomes swapped,
-          ;; and a choice of 0 or all ones the other way round an exclusive or
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (member (car (second expr)) '(>= <=)) (= (length (second expr)) 3))
-            (destructuring-bind (op a b) (second expr)
-              (push `(if (,(if (eq op '>=) '< '>) ,a ,b) ,(fourth expr) ,(third expr)) out)))
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (eql (third expr) 0) (eql (fourth expr) (1- (ash 1 w))))
-            (push `(logxor (if ,(second expr) ,(1- (ash 1 w)) 0) ,(1- (ash 1 w))) out))
-          ;; a lane of a whole register at an index below the lane count: the
-          ;; index with its top bit clear, a gather's spelling (PSHUFB's lane)
-          (when (and (eq (car expr) 'lane-le) (eql (second expr) w) (= w 8)
-                     (not (and (consp (fourth expr)) (eq (car (fourth expr)) 'logand) (eql (third (fourth expr)) 15))))
-            (multiple-value-bind (lo hi) (x86-lane-range (fourth expr) w)
-              (when (and lo (>= lo 0) (<= hi 15))
-                (push `(if (= (logand ,(fourth expr) 128) 128) 0 (lane-le 8 ,(third expr) (logand ,(fourth expr) 15))) out))))
-          ;; a two-table byte gather selected by bit 4 of an index (e.g. big-endian
-          ;; lane-be via idx = 15 - (x & 15) -> k = x ^ 15 preserves bit 4 and flips 0..3)
-          (when (and (= w 8) (eq (car expr) 'if) (= (length expr) 4)
-                     (consp (second expr)) (eq (car (second expr)) 'logbitp) (eql (second (second expr)) 4)
-                     (consp (third expr)) (eq (car (third expr)) 'lane-le) (eql (second (third expr)) 8)
-                     (consp (fourth expr)) (eq (car (fourth expr)) 'lane-le) (eql (second (fourth expr)) 8)
-                     (equal (fourth (third expr)) (fourth (fourth expr))))
-            (let* ((x (third (second expr)))
-                   (hi-tbl (third (third expr)))
-                   (lo-tbl (third (fourth expr)))
-                   (idx (fourth (third expr)))
-                   (u (if (and (consp idx) (eq (car idx) 'wrap) (eql (second idx) 8)) (third idx) idx)))
-              (cond ((or (equal u `(bit-field ,x 0 4)) (equal u `(logand ,x 15)))
-                     (push `(if (= (logand ,x 16) 16) (lane-le 8 ,hi-tbl (logand ,x 15)) (lane-le 8 ,lo-tbl (logand ,x 15))) out)
-                     (push `(if (/= (bit-field ,x 4 1) 0) (lane-le 8 ,hi-tbl (bit-field ,x 0 4)) (lane-le 8 ,lo-tbl (bit-field ,x 0 4))) out))
-                    ((and (consp u) (eq (car u) '-) (eql (second u) 15)
-                          (or (equal (third u) `(bit-field ,x 0 4)) (equal (third u) `(logand ,x 15))))
-                     (let ((k `(logxor ,x 15)))
-                       (push `(if (= (logand ,k 16) 16) (lane-le 8 ,hi-tbl (logand ,k 15)) (lane-le 8 ,lo-tbl (logand ,k 15))) out)
-                       (push `(if (/= (bit-field ,k 4 1) 0) (lane-le 8 ,hi-tbl (bit-field ,k 0 4)) (lane-le 8 ,lo-tbl (bit-field ,k 0 4))) out))))))
-          ;; a bit field compared with a constant: the masked lane compared
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (eq (car (second expr)) '=) (consp (second (second expr)))
-                     (eq (car (second (second expr))) 'bit-field) (integerp (third (second expr)))
-                     (integerp (third (second (second expr)))) (integerp (fourth (second (second expr)))))
-            (destructuring-bind (x k m) (cdr (second (second expr)))
-              (push `(if (= (logand ,x ,(ash (1- (ash 1 m)) k)) ,(ash (third (second expr)) k)) ,(third expr) ,(fourth expr)) out)))
-          ;; a bit tested: the masked lane against 0; a bit index the index vectors give, a constant
-          ;; vector of masks (fsm)
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (eq (car (second expr)) 'logbitp)
-                     (or (integerp (second (second expr))) (x86-constant-lane-p (second (second expr)))))
-            (let ((k (second (second expr))))
-              (push `(if (= (logand ,(third (second expr)) ,(if (integerp k) (ash 1 k) `(ash 1 ,k))) 0)
-                         ,(fourth expr) ,(third expr))
-                    out)))
-          ;; a bit of a lane: shifted down and masked
-          (when (and (eq (car expr) 'bit-at) (integerp (third expr)) (< (third expr) w))
-            (push `(logand (wrap ,w (ash ,(second expr) (- ,(third expr)))) 1) out))
-          ;; a choice on a negation or an inequality: the outcomes swapped
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)))
-            (cond ((and (eq (car (second expr)) 'not) (= (length (second expr)) 2))
-                   (push `(if ,(second (second expr)) ,(fourth expr) ,(third expr)) out))
-                  ((and (eq (car (second expr)) '/=) (= (length (second expr)) 3))
-                   (push `(if (= ,@(cdr (second expr))) ,(fourth expr) ,(third expr)) out))))
-          ;; a choice on a float zero test or comparison: on its bits (fexact.lisp)
-          (when (and (eq (car expr) 'if) (= (length expr) 4))
-            (let ((spelled (fexact-spell-test (second expr))))
-              (when spelled (push `(if ,spelled ,(third expr) ,(fourth expr)) out))))
-          ;; a choice on a disjunction or a conjunction: two choices
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (member (car (second expr)) '(or and)) (>= (length (second expr)) 3))
-            ;; the first operand, then the rest as one (of two, itself)
-            (destructuring-bind (op p &rest qs) (second expr)
-              (let ((q (if (cdr qs) (cons op qs) (car qs))))
-                (push (if (eq op 'or)
-                          `(if ,p ,(third expr) (if ,q ,(third expr) ,(fourth expr)))
-                          `(if ,p (if ,q ,(third expr) ,(fourth expr)) ,(fourth expr)))
-                      out))))
-          ;; an unsigned comparison of values below 2^(w-1): the signed one
-          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (member (car (second expr)) '(< >)) (= (length (second expr)) 3))
-            (destructuring-bind (op a b) (second expr)
-              (flet ((small (v) (let ((u (x86-lane-uwidth v))) (and u (< u w)))))
-                (when (and (small a) (small b) (not (and (consp a) (eq (car a) 'sext))))
-                  (push `(if (,op (sext ,w ,a) (sext ,w ,b)) ,(third expr) ,(fourth expr)) out)))))
-          ;; a choice between two lanes: each masked by the test's all-ones lane
-          (when (and (eq (car expr) 'if) (= (length expr) 4)
-                     (not (and (member (third expr) (list 0 (1- (ash 1 w))))
-                               (member (fourth expr) (list 0 (1- (ash 1 w)))))))
-            (let ((m `(if ,(second expr) ,(1- (ash 1 w)) 0)))
-              (push (cond ((eql (fourth expr) 0) `(logand ,m ,(third expr)))
-                          ((eql (third expr) 0) `(logand (wrap ,w (lognot ,m)) ,(fourth expr)))
-                          (t `(logior (logand ,m ,(third expr)) (logand (wrap ,w (lognot ,m)) ,(fourth expr)))))
-                    out)))
-          ;; two lanes A and B shifted together by N below w, A the high half (left) or the low one (right): the
-          ;; pair as one 2w-bit value shifted and cut to a lane, as VPSHLD and VPSHRD spell it
-          (when (and (eq (car expr) 'logior) (= (length expr) 3))
-            (destructuring-bind (p q) (cdr expr)
-              (flet ((shl-of (e) (and (consp e) (eq (car e) 'wrap) (eql (second e) w) (consp (third e))
-                                      (eq (car (third e)) 'ash) (fits (second (third e)))
-                                      (list (second (third e)) (third (third e)))))
-                     (shr-of (e) (and (consp e) (eq (car e) 'ash) (fits (second e)) (neg-count (third e))
-                                      (list (second e) (neg-count (third e))))))
-                (dolist (pair (list (list p q) (list q p)))
-                  (let ((l (shl-of (first pair))) (r (shr-of (second pair))))
-                    (when (and l r)
-                      (destructuring-bind (a n) l
-                        (destructuring-bind (b m) r
-                          (multiple-value-bind (lo hi) (const-range n)
-                            (when (and lo (>= lo 0) (< hi w))
-                              ;; left: N and M = w - N
-                              (when (equal (simp m) (simp `(- ,w ,n)))
-                                (push `(bit-field (ash (logior (ash ,a ,w) ,b) (logand ,n ,(1- w))) ,w ,w) out))))
-                          (multiple-value-bind (lo hi) (const-range m)
-                            (when (and lo (>= lo 0) (< hi w))
-                              ;; right: B shifted down by M, A's low bits above it, N = w - M
-                              (when (equal (simp n) (simp `(- ,w ,m)))
-                                (push `(wrap ,w (ash (logior (ash ,a ,w) ,b) (- (logand ,m ,(1- w))))) out))))))))))))
-          ;; a rotate
-          (when (and (eq (car expr) 'rotl) (eql (second expr) w))
-            (let ((x (third expr)) (n (fourth expr)))
-              (when (and (consp n) (eq (car n) 'bit-field) (eql (third n) 0) (integerp (fourth n)))
-                (push `(rotl ,w ,x (logand ,(second n) ,(1- (ash 1 (fourth n))))) out))
-              (push `(logior (wrap ,w (ash ,x ,n)) (ash ,x (- (- ,w ,n)))) out)
-              (let ((u (uwidth n)))
-                (when (and u (<= (ash 1 u) w))
-                  (push `(logior (wrap ,w (ash ,x ,n)) (ash ,x (- (wrap ,w (- ,w ,n))))) out))))))
-        (nreverse out))))
+    "the other spellings of EXPR as a lane of KIND: the core vocabulary's lane identities (tile.lisp,
+     LANE-ALTERNATIVES; the float lanes' NaN rules read from the exact lane tiles, fexact.lisp), with x86's
+     comparison masks (X86-LANE-CMP-ALTERNATIVES) where the float rules are"
+    (let ((w (x86-lane-kind-width kind)))
+      (when (and w (consp expr))
+        (lane-alternatives expr w (x86-lane-cmp-alternatives expr w)))))
 
   ;; ---- a lane map covered lane by lane (the :x86 table's :lane-cover) ------------------
 
@@ -1315,7 +802,7 @@
              (cond ((and (eq kind :v128) (assoc x args)) (cdr (assoc x args)))
                    ((not (x86-lane-kind-width kind)) plan)
                    ((assoc x args) (cdr (assoc x args)))
-                   ((x86-constant-lane-p x) (list :leaf (x86-lane-constant x w)))
+                   ((lane-constant-p x) (list :leaf (lane-constant x w)))
                    (t (list :leaf `(vsplat ,w ,x))))))
           ((eq (car plan) :static)
            (list :static (second plan) (x86-lane-plan-v128 (third plan) kind w args)
@@ -1920,7 +1407,7 @@
            (lane (let ((*tile-source* (lambda () tiles))
                        (*leaf-p* #'x86-vec-leaf-p) (*leaf-cost* #'x86-vec-leaf-cost)
                        (*alternatives* #'x86-lane-alternatives) (*lane-cover* nil) (*static-p* nil)
-                       (*x86-lane-leaves* params) (*x86-constant-lanes* nil)
+                       (*lane-leaves* params) (*constant-lanes* nil)
                        (*bind-target* (x86-finite-bind *bind-target*))
                        (*uwidth-leaf* lane-uwidth) (*range-leaf* lane-uwidth))
                    (multiple-value-list (cover body :lane64 params (make-hash-table :test 'equal)))))
@@ -2253,8 +1740,8 @@
                                (*lane-cover* nil)
                                ;; a choice inside a lane is a tile's (PSLLD's count past the lane)
                                (*static-p* nil)
-                               (*x86-lane-leaves* params)
-                               (*x86-constant-lanes* (loop for p in params for a in args
+                               (*lane-leaves* params)
+                               (*constant-lanes* (loop for p in params for a in args
                                                            when (integerp a) collect (cons p a)))
                                (*bind-target* (x86-finite-bind *bind-target*))
                                (*uwidth-leaf* lane-uwidth) (*range-leaf* lane-uwidth))
@@ -2262,7 +1749,7 @@
                            (multiple-value-list (cover body (x86-lane-kind w) params (make-hash-table :test 'equal)))))))
                   (cond ((first lane-cost)
                          (values (+ total (first lane-cost))
-                                 (let ((*x86-constant-lanes* (loop for p in params for a in args
+                                 (let ((*constant-lanes* (loop for p in params for a in args
                                                                    when (integerp a) collect (cons p a))))
                                    (x86-lane-plan-v128 (second lane-cost) (x86-lane-kind w) w arg-plans))))
                         ;; 32-bit lanes computed through 64-bit values (a single through binary64)
