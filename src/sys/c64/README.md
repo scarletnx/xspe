@@ -1,48 +1,53 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/c64: Commodore 64 (a skeleton)
+# src/sys/c64: Commodore 64
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=c64` stops at configure time (`machine.cmake`) and names what is missing.
+MOS 6510 (`src/isa/m6502`, model `mos6510`, cycle-by-cycle `XSPE_M6502_BUS` and built-in `$0000`/`$0001`
+I/O port for PLA banking), 64 KiB Main RAM, 1 KiB Color RAM, PAL VIC-II (`6569`), dual MOS 6526 CIAs
+(CIA1 IRQ + CIA2 NMI & VIC bank select), SID register stubs, and a `.prg` loader.
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+## Layout
 
-CPU status: the CPU is in xspe.
+| File | Role |
+|---|---|
+| `machine.cmake` | Selects `m6502` (`mos6510`), `XSPE_M6502_BUS`, `vk`/`sw` presenter, and binary entry |
+| `files.cmake` | Load order for the machine's description |
+| `package.lisp` | `:sys.c64` package and exports |
+| `sched.lisp` | PAL 985,248 Hz timing (63 cycles/line, 312 lines/frame) and guest memory layout |
+| `font.lisp` | Original 8x8 fallback screen-code font when no external character ROM is loaded |
+| `cia.lisp` | MOS 6526 CIA1 (`$DC00`, CPU IRQ, joystick ports) and CIA2 (`$DD00`, CPU NMI, VIC bank) |
+| `vic.lisp` | VIC-II 6569: 16-colour palette, text/multicolour/bitmap/sprite scanline renderer, raster IRQ |
+| `mem.lisp` | 6510 `$0000`/`$0001` PLA banking, SID stubs, Color RAM, and `m6502-bus` callbacks |
+| `prg.lisp` | `.prg` loader (with BASIC `SYS` stub auto-detection) and optional `--basic`/`--kernal`/`--chargen` loaders |
+| `present.lisp`, `show.lisp` | 384x272 picture hashing and presenter hook |
+| `loop.lisp`, `main.lisp` | Power-on reset, frame loop, and CLI options |
 
-## The hardware
+## What is described
 
-- CPU: MOS 6510 at 0.985 MHz (PAL) or 1.023 MHz (NTSC), with its I/O port at 0x00/0x01 for banking
-- Memory: 64 KiB RAM; ROMs: BASIC, KERNAL, the character set
-- Chips: VIC-II (video, it steals cycles: bad lines), SID (sound), two CIA 6526
-- The 1541 drive has a 6502 of its own
+- **MOS 6510 & PLA banking:** 64 KiB RAM with `$0000`/`$0001` (`LORAM`, `HIRAM`, `CHAREN`) banking
+  of BASIC (`$A000-$BFFF`), I/O vs Character ROM (`$D000-$DFFF`), and KERNAL (`$E000-$FFFF`), with writes
+  to ROM windows passing through to underlying RAM.
+- **VIC-II (PAL 6569):** 384x272 frame (320x200 active area + `$D020` border), Standard Text,
+  Multicolour Text, Standard Bitmap, Multicolour Bitmap, 8 hardware sprites (24x21, hires/multicolour,
+  X/Y expand), and 9-bit raster compare IRQ (`$D011`/`$D012`/`$D019`/`$D01A`).
+- **CIA1 & CIA2 (6526):** Timers A & B (continuous, one-shot, and Timer B cascading Timer A underflows),
+  ICR flag/mask logic driving CPU IRQ (CIA1) and falling-edge NMI (CIA2), joystick ports, and CIA2 PRA
+  bits 1..0 VIC-II 16 KiB bank selection.
+- **PRG loader:** Loads 2-byte little-endian load-address `.prg` executables directly into RAM and
+  auto-detects BASIC `SYS nnnn` stubs at `$0801`.
 
-## What xspe has for it
+## Gaps
 
-- `src/isa/m6502`, models `mos6510` (and `mos8500`, `mos8502` for later machines)
+- VIC-II bad-line cycle stealing (`RDY` stalls), SID audio synthesis, keyboard matrix scanning, and
+  1541 disk drive (`IEC` serial bus) are not described yet.
 
-## What is missing, in order
+## Tests
 
-1. The memory map and its banking (the 6510's port, the PLA)
-2. VIC-II (cycle-exact, with the bad lines and the sprites' DMA), SID, the CIAs
-3. The 1541 (its 6502, its VIA chips, the GCR disk) for disk images
+In a `c64` build (`tests/sys/c64/tests.cmake`):
 
-## Quirks to keep in mind
-
-- VIC-II takes the bus on bad lines: the CPU stalls; demos rely on it
-
-## Inputs
-
-- The ROMs (local only), program and disk images (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
-
-## Where to start
-
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+- `c64_dev`: 6510 `$0000`/`$0001` PLA banking (BASIC/KERNAL/CHAR/I/O/all-RAM and write-through),
+  CIA1/CIA2 timers and IRQ/NMI generation, VIC-II bank switching via CIA2 PRA, and text/bitmap rendering.
+- `c64_low` / `lower_c64_low`: boots a real 6502 `.prg` (with a `$0801` BASIC `SYS 2064` stub!) that
+  configures border/background colours, writes text to `$0400` + Color RAM `$D800`, installs a VIC-II
+  raster IRQ handler at `$FFFE/$FFFF` that changes `$D020` mid-frame for a raster split and counts IRQs,
+  and verifies deterministic screen pixels and frame hash.
+- `c64_kit`: runs a generated `.prg` file through the `c64` binary and checks `--peek` and `--frame-hash 1`.

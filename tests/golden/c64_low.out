@@ -1,0 +1,7 @@
+c64: PRG loaded at $0801 (168 bytes), entry $0810
+prg rc 0, entry 0810
+frame 1 hash D4347C6B0229222A size 384x272
+frame 2 hash A69CF4C4378E972A size 384x272
+frames 2, sentinel 42, irqs 3, pla 5
+pixels top 2E2C9B bot 813338 glyphA FFFFFF block 56AC4D bg 000000
+[exit 0]
