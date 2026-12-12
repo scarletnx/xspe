@@ -1811,12 +1811,19 @@
          (pure-definition-p (car x))))
 
   (defun abstract-pure-calls (a b)
-    "-> A and B with each distinct call of a pure function (PURE-CALL-TERM-P) a fresh variable of 64 bits, the
-     variables ((name . 64) ...), and the test that two calls of one function on equal arguments are equal
-     (Ackermann's): the same function applied the same way gives the same value on both sides, whatever it
-     computes; inner calls first"
+    "-> A and B with each distinct call of a pure function (PURE-CALL-TERM-P) — or (nth-value k ...) of one —
+     a fresh variable of 64 bits, the variables ((name . 64) ...), and the test that two calls of one function
+     (at the same value index) on equal arguments are equal (Ackermann's): the same function applied the same
+     way gives the same value on both sides, whatever it computes; inner calls first"
     (let ((terms nil) (n 0))
-      (labels ((walk (x)
+      (labels ((intern-term (key)
+                 (let ((hit (assoc key terms :test #'equal)))
+                   (if hit
+                       (cdr hit)
+                       (let ((v (intern (format nil "%CALL~D" (incf n)) :isel)))
+                         (push (cons key v) terms)
+                         v))))
+               (walk (x)
                  (cond ((atom x) x)
                        ((eq (car x) 'quote) x)
                        ;; a plan's LET (its tiles' operands bound, PLAN-EXPR) put in, so that a call's arguments
@@ -1828,20 +1835,20 @@
                               (push (cons v (sublis (if (eq (car x) 'let*) env nil) e)) env)))
                           (walk (sublis env (third x)))))
                        ((eq (car x) '%plan-node) (walk (third x)))
+                       ((and (eq (car x) 'nth-value) (= (length x) 3) (integerp (second x)) (>= (second x) 0)
+                             (consp (third x)) (pure-call-term-p (third x)))
+                        (let* ((k (second x))
+                               (call (third x))
+                               (args (mapcar #'walk (cdr call)))
+                               (fn-key (if (= k 0) (car call) (cons (car call) k))))
+                          (intern-term (cons fn-key args))))
                        (t (let ((y (cons (car x) (mapcar #'walk (cdr x)))))
-                            (if (pure-call-term-p y)
-                                (let ((hit (assoc y terms :test #'equal)))
-                                  (if hit
-                                      (cdr hit)
-                                      (let ((v (intern (format nil "%CALL~D" (incf n)) :isel)))
-                                        (push (cons y v) terms)
-                                        v)))
-                                y))))))
+                            (if (pure-call-term-p y) (intern-term y) y))))))
         (let* ((a2 (walk a)) (b2 (walk b))
                (vars (mapcar (lambda (tv) (cons (cdr tv) 64)) terms))
                (same (loop for (t1 . v1) in terms
                            append (loop for (t2 . v2) in terms
-                                        when (and (string< (symbol-name v1) (symbol-name v2)) (eq (car t1) (car t2))
+                                        when (and (string< (symbol-name v1) (symbol-name v2)) (equal (car t1) (car t2))
                                                   (= (length t1) (length t2)))
                                           collect `(or (not (and ,@(mapcar (lambda (x y) `(= ,x ,y)) (cdr t1) (cdr t2))))
                                                        (= ,v1 ,v2))))))

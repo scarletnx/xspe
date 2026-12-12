@@ -147,6 +147,49 @@
                        (reverse path))
              ,guard)))
 
+  (defun sx-values-form-p (x)
+    "does X return a multi-value tuple directly (a VALUES form, or an IF with one)?"
+    (and (consp x)
+         (or (eq (car x) 'values)
+             (and (eq (car x) 'if) (= (length x) 4)
+                  (or (sx-values-form-p (third x)) (sx-values-form-p (fourth x)))))))
+
+  (defun sx-single-value-p (x)
+    "is X a symbolic expression that produces at most one value (not a VALUES
+     form, a conditional, or a function call that may return multiple values)?"
+    (or (atom x)
+        (member (car x) '(quote :reg :rf :flag :slot))))
+
+  (defun sx-primary (x)
+    "X in a single-value position: unwraps a (values ...) or an IF whose
+     branches return (values ...), leaving ordinary expressions untouched"
+    (cond ((and (consp x) (eq (car x) 'values))
+           (second x))
+          ((and (consp x) (eq (car x) 'if) (= (length x) 4)
+                (or (sx-values-form-p (third x)) (sx-values-form-p (fourth x))))
+           (sx-choose (second x) (sx-primary (third x)) (sx-primary (fourth x))))
+          (t x)))
+
+  (defun sx-nth-value (k x)
+    "the K-th (0-based) return value of symbolic expression X:
+     - (values e0 e1 ...) -> eK (or NIL past the end);
+     - (if test a b) -> (sx-choose test (sx-nth-value k a) (sx-nth-value k b));
+     - a single-value atom/place -> X for k = 0, NIL for k > 0;
+     - an opaque call (fn ...) -> a fresh outer cons for k = 0 (so DAG sharing
+       never hoists a multi-value call into a single-value LET), and
+       (nth-value k (fn ...)) for k > 0"
+    (cond ((eq x :unknown) :unknown)
+          ((and (consp x) (eq (car x) 'values))
+           (nth k (cdr x)))
+          ((and (consp x) (eq (car x) 'if) (= (length x) 4))
+           (sx-choose (second x) (sx-nth-value k (third x)) (sx-nth-value k (fourth x))))
+          ((sx-single-value-p x)
+           (if (= k 0) x nil))
+          ((= k 0)
+           (cons (car x) (cdr x)))
+          (t
+           (list 'nth-value k (cons (car x) (cdr x))))))
+
   (defun sx (form env w)
     "-> value expression and writes, symbolically executing FORM in ENV
      (alist var -> (expr)); the cells of ENV are updated"
@@ -172,19 +215,48 @@
            (let ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil)))
              (multiple-value-bind (v w2) (sx init (if (eq (car form) 'let*) new env) w)
                (setq w w2)
-               (push (list var v) new))))
+               (push (list var (sx-primary v)) new))))
          (sx-body (remove-if #'declare-form-p (cddr form)) new w)))
+      ((and (eq (car form) 'multiple-value-bind) (consp (cdr form)) (listp (second form)) (consp (cddr form)))
+       (multiple-value-bind (v w1) (sx (third form) env w)
+         (let ((new env))
+           (loop for var in (second form) for k from 0
+                 do (push (list var (sx-nth-value k v)) new))
+           (sx-body (remove-if #'declare-form-p (cdddr form)) new w1))))
+      ((and (eq (car form) 'multiple-value-setq) (consp (cdr form)) (listp (second form)) (consp (cddr form)))
+       (multiple-value-bind (v w1) (sx (third form) env w)
+         (let ((w2 w1))
+           (loop for var in (second form) for k from 0
+                 for val = (sx-nth-value k v)
+                 do (let ((c (cell env var)))
+                      (if c (setf (car c) val) (push (cons var val) w2))))
+           (values (sx-primary v) w2))))
+      ((and (eq (car form) 'nth-value) (= (length form) 3))
+       (multiple-value-bind (idx w1) (sx (second form) env w)
+         (multiple-value-bind (v w2) (sx (third form) env w1)
+           (let ((n (let ((x (sublis *assume* (sx-primary idx)))) (and (integerp x) (>= x 0) x))))
+             (if n
+                 (values (sx-nth-value n v) w2)
+                 (throw 'unsupported :unsupported))))))
+      ((eq (car form) 'values)
+       (let ((vals nil))
+         (dolist (a (cdr form))
+           (multiple-value-bind (v w2) (sx a env w)
+             (setq w w2)
+             (push (sx-primary v) vals)))
+         (values (cons 'values (nreverse vals)) w)))
       ((eq (car form) 'setq)
        (let ((v nil))
          (loop for (var e) on (cdr form) by #'cddr
                do (multiple-value-setq (v w) (sx e env w))
+                  (setq v (sx-primary v))
                   (let ((c (cell env var)))
                     (if c (setf (car c) v) (push (cons var v) w))))
          (values v w)))
       ((eq (car form) 'psetq)
        (let ((vals nil))
          (loop for (var e) on (cdr form) by #'cddr
-               do (multiple-value-bind (v w2) (sx e env w) (setq w w2) (push (cons var v) vals)))
+               do (multiple-value-bind (v w2) (sx e env w) (setq w w2) (push (cons var (sx-primary v)) vals)))
          (dolist (p (nreverse vals))
            (let ((c (cell env (car p))))
              (if c (setf (car c) (cdr p)) (push p w))))
@@ -193,8 +265,9 @@
        (let ((v nil))
          (loop for (place e) on (cdr form) by #'cddr
                do (multiple-value-setq (v w) (sx e env w))
+                  (setq v (sx-primary v))
                   (let ((where (cond ((and (consp place) (eq (car place) :reg))
-                                      (list :reg (sx (second place) env w)))
+                                      (list :reg (sx-primary (sx (second place) env w))))
                                      ;; a scalar field of the state: its slot
                                      ((sx-state-field place) (list :place (list :slot (sx-state-field place))))
                                      ;; the next pc (DEFCONTROL): the slot NPC
@@ -205,12 +278,15 @@
                                      ((consp place)
                                       (list :place (cons (car place)
                                                          (loop for a in (cdr place) for k from 0
-                                                               collect (if (state-name-arg-p place k) a (sx a env w))))))
-                                     (t (list :place (sx place env w))))))
+                                                               collect (if (state-name-arg-p place k)
+                                                                           a
+                                                                           (sx-primary (sx a env w)))))))
+                                     (t (list :place (sx-primary (sx place env w)))))))
                     (push (cons where v) w)))
          (values v w)))
       ((eq (car form) 'if)
        (multiple-value-bind (tv w1) (sx (second form) env w)
+         (setq tv (sx-primary tv))
          (case (fold-test tv)
            (:true (sx (third form) env w1))
            (:false (sx (fourth form) env w1))
@@ -325,7 +401,7 @@
          (dolist (a (cdr form))
            (if (state-name-arg-p form k)
                (push a args)
-               (multiple-value-bind (v w2) (sx a env w) (setq w w2) (push v args)))
+               (multiple-value-bind (v w2) (sx a env w) (setq w w2) (push (sx-primary v) args)))
            (setq k (+ k 1)))
          (let ((call (sx-simp-call (cons (car form) (nreverse args)))))
            ;; a read of a place written before reads what was written
@@ -528,6 +604,15 @@
              (and (every (lambda (b) (or (atom b) (pure-form-p (second b) (if (eq (car x) 'let*) (append vars locals) locals))))
                          (second x))
                   (pure-forms-p (cddr x) (append vars locals)))))
+          ((and (eq (car x) 'multiple-value-bind) (consp (cdr x)) (listp (second x)) (consp (cddr x)))
+           (and (pure-form-p (third x) locals)
+                (pure-forms-p (cdddr x) (append (second x) locals))))
+          ((and (eq (car x) 'multiple-value-setq) (consp (cdr x)) (listp (second x)) (consp (cddr x)))
+           (and (every (lambda (v) (member v locals)) (second x))
+                (pure-form-p (third x) locals)))
+          ((and (eq (car x) 'nth-value) (= (length x) 3))
+           (and (pure-form-p (second x) locals)
+                (pure-form-p (third x) locals)))
           ((eq (car x) 'setq)
            (loop for (v e) on (cdr x) by #'cddr always (and (member v locals) (pure-form-p e locals))))
           ((eq (car x) 'tagbody) (every (lambda (y) (or (atom y) (pure-form-p y locals))) (cdr x)))

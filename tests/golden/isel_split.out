@@ -10,19 +10,27 @@ spec 64 on 16 -> 4x16
 sext-p sext32: T, add64: NIL, sext32-128: T
 128->4x32: 19/19 proved, 0 failed
 32->2x16: 4/4 proved, 0 failed
-vr4300 -> cdc6600: 39 one-result instructions, 3 covered
+vr4300 -> cdc6600: 39 one-result instructions, 4 covered
   and cost 6 (2 limbs)
   or cost 6 (2 limbs)
   xor cost 6 (2 limbs)
-vr4300 -> cdc6600: 3 of 3 plans proved
-vr4300 -> r3000a: 39 one-result instructions, 8 covered
+  nor cost 24 (2 limbs)
+vr4300 -> cdc6600: 4 of 4 plans proved
+vr4300 -> r3000a: 39 one-result instructions, 15 covered
+  add cost 2 (2 limbs)
+  addu cost 2 (2 limbs)
+  sub cost 2 (2 limbs)
+  subu cost 2 (2 limbs)
   and cost 2 (2 limbs)
   or cost 2 (2 limbs)
   xor cost 2 (2 limbs)
   nor cost 2 (2 limbs)
+  srlv cost 2 (2 limbs)
+  slt cost 7 (2 limbs)
+  sltu cost 7 (2 limbs)
   dadd cost 5 (2 limbs)
   daddu cost 5 (2 limbs)
   dsub cost 4 (2 limbs)
   dsubu cost 4 (2 limbs)
-vr4300 -> r3000a: 8 of 8 plans proved
+vr4300 -> r3000a: 15 of 15 plans proved
 [exit 0]

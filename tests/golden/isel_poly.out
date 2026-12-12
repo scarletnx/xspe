@@ -1,4 +1,4 @@
-poly diff (C vs Lisp): 60 cases, 0 diffs
+poly: 60 cases, 30 identical, 8 falling-factorial
 64-bit (a+b)^2 expanded (budget 1): proved
 64-bit (a+b)(a-b) = a^2-b^2 (budget 1): proved
 64-bit 2^63*(a^2+a) = 0 falling-factorial (budget 1): proved
