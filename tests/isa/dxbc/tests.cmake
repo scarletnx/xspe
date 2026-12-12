@@ -2,6 +2,7 @@
 # DXBC SM 5.0/5.1 shader ISA: opcodes, semantics, cost model, SHDR/SHEX decoder & DXBC emitter.
 set(dxbc_dir ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(dxbc_sem ${XSPE_CORE} ${XSPE_DXBC} ${dxbc_dir}/sem.lisp)
+xspe_eval_test(dxbc_ctrl ${XSPE_CORE} ${XSPE_DXBC} ${dxbc_dir}/ctrl.lisp)
 xspe_eval_test(dxbc_emit ${XSPE_CORE} ${XSPE_DXBC} ${dxbc_dir}/emit.lisp)
 
 find_program(XSPE_FXC fxc HINTS "C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64")

@@ -20,4 +20,7 @@
     #:dxbc-emit-uav-load #:dxbc-emit-uav-store #:dxbc-emit-inst
     #:dxbc-emit-op1 #:dxbc-emit-op2 #:dxbc-emit-op3 #:dxbc-emit-op4
     #:dxbc-emit-dual1 #:dxbc-emit-dual2 #:dxbc-emit-ret
-    #:dxbc-space-read #:dxbc-space-write #:dxbc-barrier))
+    #:dxbc-space-read #:dxbc-space-write #:dxbc-barrier
+    #:dxbc-cf-reset #:dxbc-cf-active-p #:dxbc-cf-if #:dxbc-cf-else #:dxbc-cf-endif
+    #:dxbc-cf-loop #:dxbc-cf-endloop #:dxbc-cf-break #:dxbc-cf-continue #:dxbc-cf-ret
+    #:dxbc-decls-reset #:dxbc-decl-record #:dxbc-decl-get))

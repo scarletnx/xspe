@@ -49,6 +49,9 @@
           ((is "store_structured" "store_raw") (values :store 1))
           ((dxbc-starts "imm_atomic_" name) (values :atomic-global 1))
           ((is "sync") (values :barrier 1))
+          ((dxbc-starts "dcl_" name) (values :free 0))
+          ((is "if" "else" "endif" "loop" "endloop" "break" "breakc" "continue" "continuec" "ret" "retc")
+           (values (listed :branch :iadd) 1))
           (t nil)))))
 
   (defun dxbc-op-cost (op type &optional (model *cost-gpu*))
