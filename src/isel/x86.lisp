@@ -421,6 +421,288 @@
                               :body (second r))
                         out)))))))))
 
+  ;; ---- operand constraints: what a form asks of the registers around it -------------
+  ;; A form's operand list names the registers its encoding holds; its body names the rest. Read
+  ;; together they say what an emitter must do around the form, whatever the form is:
+  ;;
+  ;;  - fixed registers: a :fixed operand (SHL's CL) and each register the body reads without an
+  ;;    operand naming it (MUL's RAX, DIV's RDX:RAX) must hold their value before the form; each the
+  ;;    body writes that way (MUL's RDX and RAX) is lost after it;
+  ;;  - the destination: the register operand the body writes, tied when the body reads it too (a
+  ;;    two-address form: ADD, CMOVcc, ADC), an 8-bit one (SETcc) only its low byte;
+  ;;  - the flags the body reads and writes.
+  ;;
+  ;; X86-TILE-STEPS reads a tile's operation as the forms it runs, each with where its operands come
+  ;; from; the recompiler's one allocator (src/rec/gen.lisp, GEN-STEPS) places them by these facts.
+
+  (defparameter *x86-status-flags* (quote ("CF" "PF" "AF" "ZF" "SF" "OF")) "the status flags a form reads or writes")
+
+  (defun x86-form-mode (f)
+    "the x86 description form F is of (x86-64's or IA-32's)"
+    (or (find-if (lambda (m) (eq (find-package (isa.x86::x86-mode-package m)) (symbol-package (isa.x86:x86f-name f))))
+                 (mapcar #'cdr isa.x86::*x86-modes*))
+        ;; a form named in another package (the x87's): the description whose list holds it
+        (find-if (lambda (m) (member f (isa.x86::x86-mode-list m))) (mapcar #'cdr isa.x86::*x86-modes*))
+        (error "~S: no x86 description has it" (isa.x86:x86f-name f))))
+
+  (defun x86-gpr-number (f x)
+    "the number of the general register symbol X names in form F's description, nil for another symbol"
+    (and (symbolp x) (position (symbol-name x) (isa.x86::x86-mode-gprs (x86-form-mode f))
+                               :key #'symbol-name :test #'string=)))
+
+  (defvar *x86-constraints* (make-hash-table :test 'eq) "form -> X86-CONSTRAINTS of it")
+
+  (defun x86-constraints (f)
+    "-> form F's operand constraints (above), a plist:
+       :ins       ((reg . source) ...): the registers F reads that its encoding does not name, by number;
+                  SOURCE the :fixed operand's name, else the register's symbol
+       :outs      (reg ...): those it writes
+       :dest      the name of the register operand F writes, nil when none (the first of :dests,
+                  every one it writes)
+       :tied      t when F reads that operand too
+       :byte      t when it is an 8-bit general register
+       :flags-in  the flags F reads, :flags-out those it writes (their names)"
+    (or (gethash f *x86-constraints*)
+        (setf (gethash f *x86-constraints*)
+              (let* ((ops (isa.x86:x86f-operands f))
+                     (env0 (mapcar (lambda (o) (cons (first o) (first o))) ops)))
+                (multiple-value-bind (w env) (symexec (split-traps (isa.x86:x86f-body f)) env0)
+                  (let* ((dest (find-if (lambda (o)
+                                          (and (member (fifth o) '(:w :rw)) (member (second o) '(:reg :rm :opreg))
+                                               (eq (third o) 'isa.x86::gpr)
+                                               (not (eq (second (assoc (first o) env)) (first o)))))
+                                        ops))
+                         (dv (and dest (second (assoc (first dest) env))))
+                         (written (remove-if-not (lambda (x) (symbolp (car x))) w))
+                         (values (append (and dest (list dv)) (mapcar #'cdr written)))
+                         (reads (remove-duplicates (flatten-symbols values)))
+                         (ins nil) (outs nil) (fin nil) (fout nil))
+                    (when (or (assoc :unsupported w) (eq dv :unknown))
+                      (error "~S: symexec does not read its body" (isa.x86:x86f-name f)))
+                    (dolist (o ops)
+                      (when (and (eq (second o) :fixed) (eq (third o) 'isa.x86::gpr))
+                        (push (cons (getf (nthcdr 5 o) :fixed) (first o)) ins)))
+                    (dolist (x reads)
+                      (let ((n (and (not (find x ops :key #'first)) (x86-gpr-number f x))))
+                        (when n (pushnew (cons n x) ins :key #'car)))
+                      (when (member (symbol-name x) *x86-status-flags* :test #'string=)
+                        (pushnew (symbol-name x) fin :test #'string=)))
+                    (dolist (x written)
+                      (let ((n (x86-gpr-number f (car x))))
+                        (when n (pushnew n outs)))
+                      (when (member (symbol-name (car x)) *x86-status-flags* :test #'string=)
+                        (pushnew (symbol-name (car x)) fout :test #'string=)))
+                    (list :ins (sort ins #'< :key #'car) :outs (sort outs #'<)
+                          :dest (and dest (first dest))
+                          :dests (loop for o in ops
+                                       when (and (member (fifth o) '(:w :rw)) (member (second o) '(:reg :rm :opreg))
+                                                 (eq (third o) 'isa.x86::gpr)
+                                                 (not (eq (second (assoc (first o) env)) (first o))))
+                                         collect (first o))
+                          :tied (and dest (mentions-p dv (list (first dest))) t)
+                          :byte (and dest (eql (fourth dest) 8))
+                          :flags-in (sort fin #'string<) :flags-out (sort fout #'string<))))))))
+
+  (defun x86-symexec-p (f)
+    "does symexec read form F's body (X86-CONSTRAINTS may be asked of it)?"
+    (and (isa.x86:x86f-body f)
+         (not (assoc :unsupported (symexec (split-traps (isa.x86:x86f-body f))
+                                           (mapcar (lambda (o) (cons (first o) (first o))) (isa.x86:x86f-operands f)))))))
+
+  (defun x86-same-on-samples-p (a b vars)
+    "do expressions A and B over the symbols VARS (one or two: operands, registers, each its 64 bits)
+     give the same value on each of *X86-DIV-CHECK-VALUES* (each pair of them)? Nil when either
+     mentions another operand, register or flag"
+    (let ((leaves (lambda (e) (remove-if-not (lambda (x) (or (x86-flag-p x) (x86-implicit-gpr-p x)
+                                                             (member (symbol-name x) '("SRC" "DEST" "SRC1" "SRC2" "SRC3")
+                                                                     :test #'string=)))
+                                             (flatten-symbols e)))))
+      (and (subsetp (funcall leaves a) vars) (subsetp (funcall leaves b) vars)
+           (let ((fa (eval `(function (lambda ,vars (declare (ignorable ,@vars)) ,a))))
+                 (fb (eval `(function (lambda ,vars (declare (ignorable ,@vars)) ,b))))
+                 (xs (mapcar (lambda (x) (ldb (byte 64 0) x)) *x86-div-check-values*)))
+             (every (lambda (x)
+                      (if (= (length vars) 1)
+                          (= (funcall fa x) (funcall fb x))
+                          (every (lambda (y) (= (funcall fa x y) (funcall fb x y))) xs)))
+                    xs)))))
+
+  (defun x86-fixed-p (f)
+    "does form F read or write a register its encoding does not name?"
+    (let ((c (x86-constraints f))) (or (getf c :ins) (getf c :outs))))
+
+  (defun x86-form-value (f reg)
+    "the value form F leaves in register number REG (its destination's when REG is :dest), over its
+     operands and the registers it reads"
+    (let ((ops (isa.x86:x86f-operands f)))
+      (multiple-value-bind (w env) (symexec (split-traps (isa.x86:x86f-body f))
+                                            (mapcar (lambda (o) (cons (first o) (first o))) ops))
+        (if (eq reg :dest)
+            (second (assoc (getf (x86-constraints f) :dest) env))
+            (cdr (find-if (lambda (x) (eql (x86-gpr-number f (car x)) reg)) w))))))
+
+  (defun x86-flag-form (flag &optional (forms (isa.x86:x86-form-list)))
+    "the form of FORMS (the build CPU's) that writes 1 into an 8-bit register when FLAG (its name) is
+     set, else 0 (SETB for CF, SETO for OF): what gives a flag as a value"
+    (or (find-if (lambda (f)
+                   (let ((c (x86-cc-condition f)) (ops (isa.x86:x86f-operands f)))
+                     (and c (= (length ops) 1) (eql (fourth (first ops)) 8)
+                          (equal (getf (x86-constraints f) :flags-in) (list flag))
+                          (consp c) (eq (car c) '=) (eql (third c) 1) (symbolp (second c)))))
+                 (sort (copy-list forms) #'string< :key (lambda (f) (symbol-name (isa.x86:x86f-name f)))))
+        (error "no form gives the flag ~A as a value" flag)))
+
+  (defun x86-widen-form (f)
+    "the form of F's description that zero-extends an 8-bit register into a 32-bit one (MOVZX r32,
+     r/m8): what makes an 8-bit result (SETcc's) the tile's value"
+    (let ((mode (x86-form-mode f)))
+      (or (find-if (lambda (g)
+                     (let ((ops (isa.x86:x86f-operands g)))
+                       (and (= (length ops) 2) (null (isa.x86:x86f-unread g))
+                            (equal (mapcar (lambda (o) (list (second o) (third o) (fourth o))) ops)
+                                   '((:reg isa.x86::gpr 32) (:rm isa.x86::gpr 8)))
+                            (null (getf (x86-constraints g) :flags-out))
+                            (let ((v (x86-form-value g :dest)))
+                              ;; the operand read as the 8 bits it is
+                              (and v (let ((x (first (second ops))))
+                                       (equal (simp (subst `(wrap 8 ,x) x v)) (simp `(wrap 8 ,x)))))))))
+                   (sort (copy-list (isa.x86::x86-mode-list mode)) #'string<
+                         :key (lambda (g) (symbol-name (isa.x86:x86f-name g)))))
+          (error "no form of ~S's description zero-extends an 8-bit register" (isa.x86:x86f-name f)))))
+
+  (defun x86-div-signedness (f)
+    "division form F (DIV, IDIV) reads its dividend RDX:RAX signed (:signed) or not (:unsigned): the
+     body's quotient over the dividend read as RAX sign-extended mentions no RDX for a signed one"
+    (if (x86-div-tile-results f :signed t) :signed :unsigned))
+
+  (defun x86-tile-steps (op tile find)
+    "tile operation OP (its tile TILE) as the forms it runs, in order, each a plist (:form f :bind ((operand . source)
+     ...) :ins ((reg . source) ...) :to target :from reg :setup ((reg . form) ...) :swap ...,
+     X86-STEP-SWAPS): FIND gives a form
+     of a name. A SOURCE is (:param p), a tile parameter's value, or :mid, the step before's result; a
+     register :setup sets is computed by its form from the registers the form reads. TARGET is :out
+     (the tile's result), :mid, or nil (the step writes only flags); :from the register the result
+     is in when the form's encoding does not name it. Nil for a plain form (no flag pair, no
+     register the encoding does not name): the plain emitter's"
+    (flet ((params-bind (f params)
+             (loop for o in (isa.x86:x86f-operands f)
+                   when (member (second o) '(:reg :rm :vvvv :imm :opreg))
+                     collect (cons (first o) (if (member (first o) params) (list :param (first o)) :mid))))
+           (ins (f params)
+             (loop for (n . src) in (getf (x86-constraints f) :ins)
+                   collect (cons n (if (member src params)
+                                       (list :param src)
+                                       (or (let ((p (find (symbol-name src) params :key #'symbol-name :test #'string=)))
+                                             (and p (list :param p)))
+                                           (error "~S: the register ~S it reads is no operand of the tile" op src)))))))
+      (let* ((name (if (consp op) (second op) op))
+             (kind (and (consp op) (keywordp (car op)) (car op))))
+        (mapcar #'x86-step-swaps
+        (case kind
+          ((nil)
+           (let ((f (funcall find name)) (params (getf tile :params)))
+             ;; a vector form's fixed registers are no tile's yet (PCMPESTRI's): the plain emitter's
+             (and (notany (lambda (o) (eq (third o) 'isa.x86::vec)) (isa.x86:x86f-operands f))
+                  (x86-fixed-p f)
+                  (list (list :form f :bind (params-bind f params) :ins (ins f params) :to :out)))))
+          (:cc
+           (let* ((p (funcall find (second op))) (c (funcall find (third op)))
+                  (pops (isa.x86:x86f-operands p)) (cops (isa.x86:x86f-operands c)))
+             (list (list :form p :bind (list (cons (first (first pops)) '(:param pa)) (cons (first (second pops)) '(:param pb))))
+                   (list :form c :to :out
+                         :bind (if (= (length cops) 1)
+                                   (list (cons (first (first cops)) :out))
+                                   (list (cons (first (first cops)) '(:param dest))
+                                         (cons (first (second cops)) '(:param src))))))))
+          ((:cf :cfout :ofout)
+           (let* ((p (funcall find (second op))) (c (funcall find (third op)))
+                  (pops (isa.x86:x86f-operands p)) (params (cddr (getf tile :params))))
+             (list* (list :form p :bind (list (cons (first (first pops)) '(:param pa)) (cons (first (second pops)) '(:param pb))))
+                    (list :form c :bind (params-bind c params) :to (if (eq kind :cf) :out :mid))
+                    (and (not (eq kind :cf))
+                         (let ((s (x86-flag-form (if (eq kind :cfout) "CF" "OF") (isa.x86::x86-mode-list (x86-form-mode c)))))
+                           (list (list :form s :to :out
+                                       :bind (list (cons (first (first (isa.x86:x86f-operands s))) :out)))))))))
+          ((:cfout1 :ofout1)
+           (let* ((f (funcall find name)) (params (getf tile :params))
+                  (s (x86-flag-form (if (eq kind :cfout1) "CF" "OF") (isa.x86::x86-mode-list (x86-form-mode f)))))
+             (list (list :form f :bind (params-bind f params) :to (and (getf (x86-constraints f) :dest) :mid))
+                   (list :form s :to :out :bind (list (cons (first (first (isa.x86:x86f-operands s))) :out))))))
+          (:out
+           (let ((f (funcall find name)) (params (getf tile :params)))
+             (list (list :form f :bind (params-bind f params) :ins (ins f params) :to :out
+                         :from (x86-gpr-number f (third op))))))
+          (:div
+           ;; the dividend's high half: RAX's sign (a signed division), else 0, each by the form of the
+           ;; description that gives it from RAX alone (CQO), or from nothing (a register less itself)
+           (let* ((f (funcall find name)) (params (getf tile :params))
+                  (fixed (getf (x86-constraints f) :ins))
+                  (ins (loop for (n . sym) in fixed
+                             for p = (find (symbol-name sym) params :key #'symbol-name :test #'string=)
+                             when p collect (cons n (list :param p))))
+                  (hi (find-if-not (lambda (i) (assoc (car i) ins)) fixed)))
+             (unless (and (= (length ins) 1) hi (= (length fixed) 2))
+               (error "~S: not a division of a dividend in two registers, its low half an operand" op))
+             (list (list :form f :bind (params-bind f params) :ins ins :to :out
+                         :from (x86-gpr-number f (third op))
+                         :setup (list (cons (car hi) (x86-high-form f (x86-div-signedness f) (car (first ins)) (car hi))))))))
+          ;; another kind (a memory form's, the scalar floats'): no constraint this reads
+          (t nil))))))
+
+  (defun x86-step-swaps (step)
+    "STEP with :swap ((reg . operand) ...): each fixed register whose value and the operand's may be
+     traded, the step's result the same either way (MUL's RAX and r/m): an emitter that finds the
+     register's value in the operand's register already names it as the operand instead"
+    (let* ((f (getf step :form)) (from (getf step :from))
+           (v (and (getf step :ins) (x86-form-value f (or from :dest))))
+           (swaps (loop for (n . src) in (getf step :ins)
+                        for sym = (cdr (assoc n (getf (x86-constraints f) :ins)))
+                        for o = (and v (find-if (lambda (b)
+                                                  (and (consp (cdr b)) (eq (car (cdr b)) :param)
+                                                       (not (eq (car b) (getf (x86-constraints f) :dest)))
+                                                       (not (eq (car b) sym))
+                                                       (x86-same-on-samples-p
+                                                        v (sublis (list (cons sym (car b)) (cons (car b) sym)) v)
+                                                        (list sym (car b)))))
+                                                (getf step :bind)))
+                        when o collect (cons n (car o)))))
+      (if swaps (append step (list :swap swaps)) step)))
+
+  (defun x86-high-form (f signedness lo hi)
+    "the form of division F's description that sets register HI to the high half of the dividend whose
+     low half is register LO: LO's sign (SIGNEDNESS :signed: a form of no operand that writes only HI,
+     from LO: CQO), else 0 (a two-register form that gives 0 when both are one register: XOR); the
+     cheapest of those, the first by name of equals"
+    (let* ((mode (x86-form-mode f))
+           (rlo (nth lo (isa.x86::x86-mode-gprs mode)))
+           (cands
+             (remove-if-not
+              (lambda (g)
+                (let ((ops (isa.x86:x86f-operands g)))
+                  (and (null (isa.x86:x86f-unread g)) (isa.x86:x86f-body g) (not (isa.x86:x86f-float g))
+                       (if (eq signedness :signed)
+                           (null ops)
+                           (equal (mapcar (lambda (o) (list (second o) (third o) (fourth o))) ops)
+                                  '((:reg isa.x86::gpr 32) (:rm isa.x86::gpr 32))))
+                       (or (not (eq mode (isa.x86::x86-mode :x86))) (isa.x86:x86-form-host-p g))
+                       (isa.x86::x86-form-cost-units (isa.x86:x86f-name g))
+                       (x86-symexec-p g)
+                       (let ((c (x86-constraints g)))
+                         (if (eq signedness :signed)
+                             (and (equal (getf c :outs) (list hi))
+                                  (let ((v (x86-form-value g hi)))
+                                    ;; the high half of LO sign-extended to the dividend's width
+                                    (and v (x86-same-on-samples-p v `(bit-field (wrap 128 (sext 64 ,rlo)) 64 64)
+                                                                  (list rlo)))))
+                             (and (null (getf c :outs))
+                                  (let ((v (x86-form-value g :dest)))
+                                    (and v (x86-same-on-samples-p (subst (first (first ops)) (first (second ops)) v) 0
+                                                                  (list (first (first ops))))))))))))
+              (isa.x86::x86-mode-list mode))))
+      (or (first (stable-sort (sort (copy-list cands) #'string< :key (lambda (g) (symbol-name (isa.x86:x86f-name g))))
+                       #'< :key (lambda (g) (isa.x86::x86-form-cost-units (isa.x86:x86f-name g)))))
+          (error "~S: no form sets the dividend's high half" (isa.x86:x86f-name f)))))
+
   ;; ---- divisions: tiles that trap ---------------------------------------------------
   ;; DIV and IDIV raise #DE for a zero divisor or a quotient past the result's width. Their tiles,
   ;; (:div form result), are the quotient (RAX) or the remainder (RDX) of the dividend in RAX by the
@@ -430,20 +712,39 @@
   ;; X86-DIV-TILES checks against the form's own conditions on samples. They are no tiles of X86-TILES: a
   ;; pair offers them only to a guest instruction with trap conditions of its own (front.lisp,
   ;; *TRAP-GUESTS*, the host's :trap-tiles), whose (:trap) plan holds theirs (X86-TRAP-EXTEND, the
-  ;; prover). IDIV r/m32 is left out: -2^31 by -1 raises there, where a guest's 32-bit division wraps
-  ;; (the C bitcode's), and IDIV r/m64 of the operands sign-extended never overflows.
+  ;; prover). The divisions are the description's: each form of one 32- or 64-bit register operand that
+  ;; reads and writes RDX:RAX and raises (X86-DIV-FORMS-OF), signed or not as its body reads the dividend
+  ;; (X86-DIV-SIGNEDNESS), whose conditions are those written here: IDIV r/m32 is not, -2^31 by -1
+  ;; raises there, where a guest's 32-bit division wraps (the C bitcode's), and IDIV r/m64 of the
+  ;; operands sign-extended never overflows.
 
-  (defparameter *x86-div-forms*
-    '((isa.x86::div.r/m64 :unsigned) (isa.x86::div.r/m32 :unsigned) (isa.x86::idiv.r/m64 :signed))
-    "the divisions X86-DIV-TILES makes tiles of, with their signedness (above)")
+  (defun x86-div-forms-of ()
+    "((form signedness) ...): the divisions of the forms the build CPU runs and the cost model prices
+     (above), by name"
+    (loop for f in (sort (copy-list (isa.x86:x86-form-list)) #'string< :key (lambda (f) (symbol-name (isa.x86:x86f-name f))))
+          for ops = (isa.x86:x86f-operands f)
+          when (and (null (isa.x86:x86f-unread f)) (isa.x86:x86f-body f) (not (isa.x86:x86f-float f))
+                    (= (length ops) 1) (eq (second (first ops)) :rm) (eq (third (first ops)) 'isa.x86::gpr)
+                    (member (fourth (first ops)) '(32 64))
+                    (isa.x86:x86-form-host-p f) (isa.x86::x86-form-cost-units (isa.x86:x86f-name f))
+                    (nth-value 1 (symexec-traps (isa.x86:x86f-body f)))
+                    (x86-symexec-p f)
+                    (let ((c (x86-constraints f)))
+                      (and (equal (mapcar #'car (getf c :ins)) '(0 2)) (equal (getf c :outs) '(0 2)))))
+            append (let ((signedness (x86-div-signedness f)))
+                     (multiple-value-bind (q r traps) (x86-div-tile-results f signedness t)
+                       (and q r (not (member :unknown traps))
+                            (x86-div-traps-check f traps (x86-div-traps f signedness) t)
+                            (list (list (isa.x86:x86f-name f) signedness)))))))
 
   (defvar *x86-div-tiles* nil "((form list . host features) . the tiles): X86-DIV-TILES' answer")
 
-  (defun x86-div-tile-results (f signedness)
+  (defun x86-div-tile-results (f signedness &optional quiet)
     "-> the quotient's and the remainder's expressions of division form F (above) over RAX and its
      operand, and its trap conditions: the dividend RDX:RAX (EDX:EAX) read as RAX alone, zero-extended (an
      unsigned division, RDX 0) or sign-extended (a signed one, RDX its sign), and an unsigned division's
-     FLOOR and MOD of those values that are never negative as TRUNCATE and REM, the guests' spelling"
+     FLOOR and MOD of those values that are never negative as TRUNCATE and REM, the guests' spelling;
+     QUIET: nil where RDX is read otherwise (the dividend read with the other signedness)"
     (let* ((op (first (isa.x86:x86f-operands f)))
            (w (fourth op))
            (rax (find-symbol "RAX" :isa.x86)) (rdx (find-symbol "RDX" :isa.x86))
@@ -457,17 +758,16 @@
                           collect (if (eq (cdr x) :unknown) :unknown (second (cdr x))))))
       (flet ((read-rax (e)
                (let ((e (subst dividend (if (eq signedness :signed) `(sext 128 ,wide) wide) e :test #'equal)))
-                 (when (mentions-p e (list rdx))
-                   (error "the division ~S: RDX read other than as the dividend's high half: ~S" (isa.x86:x86f-name f) e))
-                 (if (eq signedness :signed)
-                     e
-                     (sublis '((floor . truncate) (mod . rem)) e)))))
+                 (cond ((not (mentions-p e (list rdx))) (if (eq signedness :signed) e (sublis '((floor . truncate) (mod . rem)) e)))
+                       (quiet (return-from x86-div-tile-results nil))
+                       (t (error "the division ~S: RDX read other than as the dividend's high half: ~S"
+                                 (isa.x86:x86f-name f) e))))))
         (values (read-rax q) (read-rax r) (mapcar #'read-rax traps)))))
 
   (defun x86-div-high-form (op)
-    "the form that sets RDX (EDX) before division OP, (:div form result): CQO for a signed one, else XOR
-     of the register with itself"
-    (if (eq (second (assoc (second op) *x86-div-forms*)) :signed) 'isa.x86::cqo 'isa.x86::xor.r32.r/m32))
+    "the name of the form that sets RDX (EDX) before division OP, (:div form result): its step's setup
+     (X86-TILE-STEPS: CQO for a signed one, else a register less itself)"
+    (isa.x86:x86f-name (cdr (first (getf (first (x86-tile-steps op (x86-tile-of op) #'isa.x86:find-x86-form)) :setup)))))
 
   (defparameter *x86-div-check-values*
     '(0 1 2 3 7 -1 -2 -3 -7 #x7FFFFFFF #x80000000 #xFFFFFFFF #x100000000 #x7FFFFFFFFFFFFFFF #x8000000000000000
@@ -486,9 +786,10 @@
             (and (eq signedness :signed)
                  (list `(logand (b2i (= (wrap 64 ,rax) ,(ash 1 63))) (b2i (= (wrap 64 ,d) ,(1- (ash 1 64))))))))))
 
-  (defun x86-div-traps-check (f traps written)
+  (defun x86-div-traps-check (f traps written &optional quiet)
     "an error unless the form's TRAPS (symexec's, X86-DIV-TILE-RESULTS) and the conditions WRITTEN
-     (X86-DIV-TRAPS) agree on every pair of *X86-DIV-CHECK-VALUES* as RAX and the operand"
+     (X86-DIV-TRAPS) agree on every pair of *X86-DIV-CHECK-VALUES* as RAX and the operand -> t; QUIET:
+     nil where they do not"
     (let* ((rax (find-symbol "RAX" :isa.x86)) (d (first (first (isa.x86:x86f-operands f))))
            (form (lambda (conds)
                    (eval `(function (lambda (,rax ,d) (declare (ignorable ,rax ,d))
@@ -498,8 +799,10 @@
         (dolist (y *x86-div-check-values*)
           (let ((x (ldb (byte 64 0) x)) (y (ldb (byte 64 0) y)))
             (unless (= (funcall a x y) (funcall b x y))
+              (when quiet (return-from x86-div-traps-check nil))
               (error "the division ~S: its trap conditions ~S give ~D for RAX ~X and operand ~X, the conditions written ~S give ~D"
-                     (isa.x86:x86f-name f) traps (funcall a x y) x y written (funcall b x y))))))))
+                     (isa.x86:x86f-name f) traps (funcall a x y) x y written (funcall b x y))))))
+      t))
 
   (defun x86-div-tiles ()
     "the division tiles (above) of the forms the build CPU runs and the cost model prices"
@@ -507,10 +810,9 @@
       (unless (equal (car *x86-div-tiles*) key)
         (setq *x86-div-tiles*
               (cons key
-                    (loop for (name signedness) in *x86-div-forms*
+                    (loop for (name signedness) in (x86-div-forms-of)
                           for f = (isa.x86:find-x86-form name)
-                          when (and f (isa.x86:x86-form-host-p f) (isa.x86::x86-form-cost-units name))
-                            append (multiple-value-bind (q r traps) (x86-div-tile-results f signedness)
+                          append (multiple-value-bind (q r traps) (x86-div-tile-results f signedness)
                                      (when (or (null q) (null r) (member :unknown (list* q r traps))
                                                (mentions-p (list q r traps) '(:unknown)))
                                        (error "the division ~S: no quotient, remainder or trap condition symexec reads (~S ~S ~S)"

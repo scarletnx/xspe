@@ -249,19 +249,39 @@ on general registers: 244 tiles, 244 in the scalar tiles
 vaddsd {rz-sae} on a guest register: :reject; on 1.0: 4607182418800017408; vaddss {rz-sae} on 1.0f: :reject
 int-to-f of the same 64 bits: :proved; of 64 bits and their low 32: :refuted; signed and unsigned: :refuted
 truncated and saturated as x86's, fixed: :proved; without the NaN's 0: :refuted; to bounds one apart: :refuted
-(:div isa.x86::div.r/m64 :rax): (wrap 64 (truncate isa.x86::rax isa.x86::dest))
-  traps ((b2i (= isa.x86::dest 0)))
-(:div isa.x86::div.r/m64 :rdx): (wrap 64 (rem isa.x86::rax isa.x86::dest))
-  traps ((b2i (= isa.x86::dest 0)))
 (:div isa.x86::div.r/m32 :rax): (wrap 32 (truncate (wrap 32 isa.x86::rax) (wrap 32 isa.x86::dest)))
   traps ((b2i (= (wrap 32 isa.x86::dest) 0)))
 (:div isa.x86::div.r/m32 :rdx): (wrap 32 (rem (wrap 32 isa.x86::rax) (wrap 32 isa.x86::dest)))
   traps ((b2i (= (wrap 32 isa.x86::dest) 0)))
+(:div isa.x86::div.r/m64 :rax): (wrap 64 (truncate isa.x86::rax isa.x86::dest))
+  traps ((b2i (= isa.x86::dest 0)))
+(:div isa.x86::div.r/m64 :rdx): (wrap 64 (rem isa.x86::rax isa.x86::dest))
+  traps ((b2i (= isa.x86::dest 0)))
 (:div isa.x86::idiv.r/m64 :rax): (wrap 64 (truncate (sext 64 isa.x86::rax) (sext 64 isa.x86::src)))
   traps ((b2i (= isa.x86::src 0)) (logand (b2i (= (wrap 64 isa.x86::rax) 9223372036854775808)) (b2i (= (wrap 64 isa.x86::src) 18446744073709551615))))
 (:div isa.x86::idiv.r/m64 :rdx): (wrap 64 (rem (sext 64 isa.x86::rax) (sext 64 isa.x86::src)))
   traps ((b2i (= isa.x86::src 0)) (logand (b2i (= (wrap 64 isa.x86::rax) 9223372036854775808)) (b2i (= (wrap 64 isa.x86::src) 18446744073709551615))))
 IDIV r/m64 traps where only a zero divisor is left to the interpreter: :refuted; with -2^63 by -1 too: :proved
+constraints mul.r/m64: (:ins ((0 . isa.x86::rax)) :outs (0 2) :dest nil :dests nil :tied nil :byte nil :flags-in nil :flags-out ("af" "pf" "sf" "zf"))
+constraints div.r/m64: (:ins ((0 . isa.x86::rax) (2 . isa.x86::rdx)) :outs (0 2) :dest nil :dests nil :tied nil :byte nil :flags-in nil :flags-out ("af" "cf" "of" "pf" "sf" "zf"))
+constraints idiv.r/m64: (:ins ((0 . isa.x86::rax) (2 . isa.x86::rdx)) :outs (0 2) :dest nil :dests nil :tied nil :byte nil :flags-in nil :flags-out ("af" "cf" "of" "pf" "sf" "zf"))
+constraints setb.r/m8: (:ins nil :outs nil :dest isa.x86::dest :dests (isa.x86::dest) :tied nil :byte t :flags-in ("cf") :flags-out nil)
+constraints cmovb.r64.r/m64: (:ins nil :outs nil :dest isa.x86::dest :dests (isa.x86::dest) :tied t :byte nil :flags-in ("cf") :flags-out nil)
+constraints adc.r64.r/m64: (:ins nil :outs nil :dest isa.x86::dest :dests (isa.x86::dest) :tied t :byte nil :flags-in ("cf") :flags-out ("af" "cf" "of" "pf" "sf" "zf"))
+constraints shl.r/m64.cl: (:ins ((1 . isa.x86::src)) :outs nil :dest isa.x86::dest :dests (isa.x86::dest) :tied t :byte nil :flags-in nil :flags-out ("af" "cf" "of" "pf" "sf" "zf"))
+constraints cqo: (:ins ((0 . isa.x86::rax)) :outs (2) :dest nil :dests nil :tied nil :byte nil :flags-in nil :flags-out nil)
+steps (:out isa.x86::mul.r/m64 isa.x86::rdx):
+  (:form isa.x86::mul.r/m64 :bind ((isa.x86::src :param isa.x86::src)) :ins ((0 :param isa.x86::rax)) :to :out :from 2 :swap ((0 . isa.x86::src)))
+steps (:div isa.x86::div.r/m64 :rdx):
+  (:form isa.x86::div.r/m64 :bind ((isa.x86::dest :param isa.x86::dest)) :ins ((0 :param isa.x86::rax)) :to :out :from 2 :setup ((2 . isa.x86::sub.r32.r/m32)))
+steps (:div isa.x86::idiv.r/m64 :rax):
+  (:form isa.x86::idiv.r/m64 :bind ((isa.x86::src :param isa.x86::src)) :ins ((0 :param isa.x86::rax)) :to :out :from 0 :setup ((2 . isa.x86::cqo)))
+steps (:cc isa.x86::cmp.r/m64.r64 isa.x86::setb.r/m8):
+  (:form isa.x86::cmp.r/m64.r64 :bind ((isa.x86::dest :param pa) (isa.x86::src :param pb)))
+  (:form isa.x86::setb.r/m8 :to :out :bind ((isa.x86::dest . :out)))
+steps (:cc isa.x86::cmp.r/m64.r64 isa.x86::cmovb.r64.r/m64):
+  (:form isa.x86::cmp.r/m64.r64 :bind ((isa.x86::dest :param pa) (isa.x86::src :param pb)))
+  (:form isa.x86::cmovb.r64.r/m64 :to :out :bind ((isa.x86::dest :param dest) (isa.x86::src :param src)))
 without AVX-512F (Zen 3's features): 64 scalar float tiles, 0 of them EVEX
 the forms of the EVEX tiles the build CPU runs: 0
 the other tiles, the same: yes

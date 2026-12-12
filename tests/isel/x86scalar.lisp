@@ -84,6 +84,23 @@
           (car (prove-same traps 0 :assume `(= ,zero 0)))
           (car (prove-same traps 0 :assume `(= ,extended 0)))))
 
+;; the operand constraints of a form, from its operands and its body (x86.lisp, X86-CONSTRAINTS), and a tile as
+;; the forms it runs with them (X86-TILE-STEPS): what the recompiler's one allocator places (src/rec/gen.lisp)
+(flet ((name (x) (if (isa.x86::x86-form-p x) (isa.x86:x86f-name x) x)))
+  (let ((*print-pretty* nil))
+    (dolist (n '(isa.x86::mul.r/m64 isa.x86::div.r/m64 isa.x86::idiv.r/m64 isa.x86::setb.r/m8
+                 isa.x86::cmovb.r64.r/m64 isa.x86::adc.r64.r/m64 isa.x86::shl.r/m64.cl isa.x86::cqo))
+      (format t "constraints ~(~A~): ~(~S~)~%" n (x86-constraints (isa.x86:find-x86-form n))))
+    (dolist (op '((:out isa.x86::mul.r/m64 isa.x86::rdx) (:div isa.x86::div.r/m64 :rdx) (:div isa.x86::idiv.r/m64 :rax)
+                  (:cc isa.x86::cmp.r/m64.r64 isa.x86::setb.r/m8) (:cc isa.x86::cmp.r/m64.r64 isa.x86::cmovb.r64.r/m64)))
+      (format t "steps ~(~S~):~%" op)
+      (dolist (s (x86-tile-steps op (x86-tile-of op) #'isa.x86:find-x86-form))
+        (format t "  ~(~S~)~%"
+                (loop for (k v) on s by #'cddr
+                      append (list k (cond ((eq k :form) (name v))
+                                           ((eq k :setup) (mapcar (lambda (u) (cons (car u) (name (cdr u)))) v))
+                                           (t v)))))))))
+
 (defmodel host :family x86 :isa x86 :role :host :vendor "AuthenticAMD" :cpu-family 25 :cpu-model 33 :march "znver3"
   :source "tests/isel/x86scalar.lisp"
   :features (:sse :sse2 :sse3 :ssse3 :sse4-1 :sse4-2 :popcnt :pclmulqdq :aes :avx :avx2 :fma :f16c :bmi1 :bmi2 :lzcnt
