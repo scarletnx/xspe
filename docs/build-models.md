@@ -8,6 +8,7 @@
 * [CPU](#cpu)
 * [GPU](#gpu)
 * [Window](#window)
+* [State](#state)
 * [The other facts of a build](#the-other-facts-of-a-build)
 * [Cost when baked, cost when dynamic](#cost-when-baked-cost-when-dynamic)
 * [Open questions](#open-questions)
@@ -199,6 +200,14 @@ configure says so); `dynamic` asks at run time (`KIT_MODEL_WINDOW_DYNAMIC` in C)
 (cmake/wlprobe.cmake, docs/window.md "Build-time Wayland facts") keys on it too: `native` probes the compositor and
 the kernel and gives the facts to the solver, which compiles only the ways of wayland_raw that it chooses;
 `dynamic` compiles every way, and the run chooses at its connect. `XSPE_X11_PROBE` is read once as the family's value and leaves the cache.
+
+## State
+
+`XSPE_FILE_SPEC_COMPLIANT` is not a model. It is a compile-time constant, off by default, that chooses where
+persistent state goes. `ON` writes under the platform's folders and never beside the executable (macOS:
+Application Support, Caches, Logs and `$TMPDIR`, #1800). The portable build, `OFF`, keeps the source, the builds
+and the kits beside the executable. The Linux and BSD row is #1799, the Windows row #1801, and the Android row
+#1802. The resolver is `tools/state/state.c`, and its test is `tests/state` (`ctest -R state`).
 
 ## The other facts of a build
 

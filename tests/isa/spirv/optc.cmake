@@ -28,8 +28,8 @@ endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror
         -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function
         -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common ${plat_inc} ${OUT}/optc.c ${plat_src}
-        ${plat_libs} -o ${out_bin}
+        -I${RT}/common -I${RT}/../../state ${plat_inc} ${OUT}/optc.c ${plat_src}
+        ${RT}/../../state/state.c ${plat_libs} -o ${out_bin}
     OUTPUT_VARIABLE cc_out ERROR_VARIABLE cc_err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling optc.c failed (${rc}): ${cc_err}${cc_out}")

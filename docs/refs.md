@@ -112,6 +112,7 @@
   * [Android arm64 HLE (src/os/android, src/sys/android/arm64)](#android-arm64-hle-srcosandroid-srcsysandroidarm64)
 * [The archives of the dumb GUI (tools/dist)](#the-archives-of-the-dumb-gui-toolsdist)
 * [The cross-bar GUI (tools/gui/xmb.c)](#the-cross-bar-gui-toolsguixmbc)
+* [Host: where state goes (tools/state)](#host-where-state-goes-toolsstate)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -8293,3 +8294,15 @@ code is never translated or copied. Cite the file and the commit.
   and `pipeline_xmb_ribbon_simple.glsl.frag.h`, the height of the strip (`iqhash`, `noise`) and its colour
   0.05. No asset of RetroArch or of libretro/retroarch-assets is used:
   the icons are drawn in code, and the font is the system's.
+
+## Host: where state goes (tools/state)
+
+- [APPLEFS] Apple Inc. *File System Programming Guide*, "File System Basics",
+  2018-04-09,
+  https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html.
+  The Library table: Application Support holds app-created data and
+  configuration ("All content in this directory should be placed in a custom
+  subdirectory whose name is that of your app's bundle identifier or your
+  company."), Caches holds what the app can make again, Logs holds the log,
+  and Preferences is the `NSUserDefaults` store. `tools/state/state.c`, the
+  macOS row of the state table.

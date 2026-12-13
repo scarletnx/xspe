@@ -18,6 +18,7 @@
 #include "cmk.h"
 #include "mach.h"
 #include "proc.h"
+#include "xspe_state.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -134,10 +135,10 @@ static void mkdirs(const char *path)
 	for (char *s = p + 1; *s; s++)
 		if (*s == '/') {
 			*s = 0;
-			mkdir(p, 0777);
+			mkdir(p, 0700);
 			*s = '/';
 		}
-	mkdir(p, 0777);
+	mkdir(p, 0700);
 	free(p);
 }
 
@@ -1103,10 +1104,10 @@ static void gpu_tested(const char *src, Strs *vals)
 
 int kit_options(const BuildOpts *o, const char *format)
 {
-	mkdirs(o->out);
+	state_mkdir(o->out);
 	char gdir[PATH_MAX];
 	snprintf(gdir, sizeof gdir, "%s/CMakeFiles", o->out);
-	mkdirs(gdir);
+	state_mkdir(gdir);
 	fflush(stdout);
 	int keep = dup(1);
 	dup2(2, 1);
@@ -1218,13 +1219,13 @@ int kit_options(const BuildOpts *o, const char *format)
 
 int kit_build(const BuildOpts *o)
 {
-	mkdirs(o->out);
+	state_mkdir(o->out);
 	char gdir[PATH_MAX];
 	snprintf(gdir, sizeof gdir, "%s/gui", o->out);
-	mkdirs(gdir);
+	state_mkdir(gdir);
 	/* CMake's own folder, where cmake/hostcpu.cmake builds its probe */
 	snprintf(gdir, sizeof gdir, "%s/CMakeFiles", o->out);
-	mkdirs(gdir);
+	state_mkdir(gdir);
 	char *cc = NULL;
 	Cmk *m = configure(o, &cc);
 	if (!m)

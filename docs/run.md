@@ -16,6 +16,7 @@
 * [Time](#time)
   * [The files a mode needs](#the-files-a-mode-needs)
 * [Settings: options and environment variables](#settings-options-and-environment-variables)
+* [Where state goes](#where-state-goes)
 * [The Switch's shared fonts](#the-switchs-shared-fonts)
 * [The firmware's flash](#the-firmwares-flash)
 * [Keys](#keys)
@@ -667,6 +668,31 @@ A setting is declared where its option would be: `(:setting "--option"
 "NAME" ...)`, or `(:env "NAME" ...)` for one with no option, in
 `src/run/machine.lisp` or the machine's `main.lisp`. One the resolutes read
 (`CTIL_ENV("NAME")`) and no declaration names fails the test `docs_check`.
+
+## Where state goes
+
+The kit writes only the files a run asks for. The GUI keeps its source clone,
+its build trees, its config and its log. In a portable build they stay beside
+the executable. A build with `XSPE_FILE_SPEC_COMPLIANT=1` writes nothing
+beside the executable. On macOS:
+
+| kind | path |
+| --- | --- |
+| source clone | `~/Library/Application Support/dev.xspe.gui/src` |
+| config | `~/Library/Application Support/dev.xspe.gui/<prog>.cfg` |
+| build trees and kits | `~/Library/Caches/dev.xspe.gui/build/<machine>.<mode>` |
+| log | `~/Library/Logs/dev.xspe.gui/log.txt` |
+| temporary options file | `$TMPDIR/xspe-<prog>-<pid>-options` |
+
+`<prog>` is `xmb` for the cross-bar GUI, `dumb` for the CLI, and `gui` for the
+X11 GUI. The old `~/Library/Application Support/xspe/src` is used in place,
+and the old `~/.config/xspe/<prog>.cfg` is copied once. Neither is deleted.
+The portable build keeps the config at `$XDG_CONFIG_HOME/xspe/<prog>.cfg`,
+else `~/.config/xspe/<prog>.cfg`.
+
+ScarletNX's `scarletnx` folder stays on the platform's data base:
+`~/Library/Application Support/scarletnx` on macOS,
+`$XDG_DATA_HOME/scarletnx` else `~/.local/share/scarletnx` elsewhere.
 
 ## The Switch's shared fonts
 

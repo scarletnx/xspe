@@ -381,6 +381,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     else()
         add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_os_rt} ${xspe_gpu_rt})
     endif()
+    # the state resolver (tools/state/state.c): the unix resolute reads ScarletNX's data folder through it
+    target_link_libraries(${XSPE_PREFIX} PRIVATE xspe_state)
     if(XSPE_PLATFORM STREQUAL "android")
         xspe_android_kit(${XSPE_PREFIX})
     endif()

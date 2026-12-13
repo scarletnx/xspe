@@ -14,6 +14,7 @@
 #include "sexp.h"
 #include "lgraph.h"
 #include "isa.h"
+#include "xspe_state.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -1817,8 +1818,14 @@ static void opts_request(App *a)
 	opts_free(a);
 	a->oerr[0] = 0;
 	a->otop = 0;
-	char out[PATH_MAX];
-	snprintf(out, sizeof out, "%s/xspe-gui-%ld-options", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (long)getpid());
+	char out[PATH_MAX], rt[PATH_MAX];
+	if (state_base(ST_RUNTIME, rt, sizeof rt) != 0) {
+		snprintf(a->oerr, sizeof a->oerr, "no temporary directory: TMPDIR is not set");
+		a->ofd = -1;
+		a->opid = 0;
+		return;
+	}
+	snprintf(out, sizeof out, "%s/xspe-gui-%ld-options", rt, (long)getpid());
 	char *argv[] = {a->self, "--options", a->machs[a->cur].name, (char *)mode_name[a->mode], "--format", "panel",
 			"--src", a->src.buf, "--out", out, NULL};
 	char err[256];
@@ -2941,11 +2948,20 @@ static void build_start(App *a)
 	MachInfo *mi = &a->machs[a->cur];
 	char jobs[16], logp[PATH_MAX + 16];
 	snprintf(jobs, sizeof jobs, "%d", a->jobs);
-	mkdir(a->out.buf, 0777);
+	state_mkdir(a->out.buf);
+#if XSPE_FILE_SPEC_COMPLIANT
+	{
+		char ldir[PATH_MAX];
+		state_mkapp(ST_LOG);
+		state_app(ST_LOG, ldir, sizeof ldir);
+		snprintf(logp, sizeof logp, "%s/log.txt", ldir);
+	}
+#else
 	char gdir[PATH_MAX + 8];
 	snprintf(gdir, sizeof gdir, "%s/gui", a->out.buf);
-	mkdir(gdir, 0777);
+	state_mkdir(gdir);
 	snprintf(logp, sizeof logp, "%s/gui/log.txt", a->out.buf);
+#endif
 	a->logf = fopen(logp, "w");
 	/* the options changed in Config, as -D NAME=VALUE: the build's configure takes them as cmake -D would */
 	int na = 0;
@@ -3091,7 +3107,12 @@ static void explore_start(App *a)
 		return;
 	}
 	free(help);
-	snprintf(a->xfile, sizeof a->xfile, "/tmp/xspe-explore.XXXXXX");
+	char rt[PATH_MAX];
+	if (state_base(ST_RUNTIME, rt, sizeof rt) != 0
+	    || snprintf(a->xfile, sizeof a->xfile, "%s/xspe-explore.XXXXXX", rt) >= (int)sizeof a->xfile) {
+		snprintf(a->status, sizeof a->status, "no temporary directory for the explore file");
+		return;
+	}
 	int fd = mkstemp(a->xfile);
 	if (fd < 0) {
 		snprintf(a->status, sizeof a->status, "%s: %s", a->xfile, strerror(errno));

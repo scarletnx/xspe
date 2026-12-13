@@ -162,6 +162,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"")
         target_include_directories(xcc_aot_resolute PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix ${XSPE_GEN_DIR})
+        target_link_libraries(xcc_aot_resolute PUBLIC xspe_state)
         add_test(NAME xcc_aotlib
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DLIB=$<TARGET_FILE:cbcaot_lib> -DRESOLUTE=$<TARGET_FILE:xcc_aot_resolute> -DCC=${CMAKE_C_COMPILER}

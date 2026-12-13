@@ -76,8 +76,8 @@ if(DEFINED VKINC AND NOT VKINC STREQUAL "" AND DEFINED VKLIB AND NOT VKLIB STREQ
     list(REMOVE_ITEM cc_live "-I${GEN}")
     execute_process(COMMAND ${cc_live} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror
             -Wno-unused-parameter -Wno-unused-function -DBANS_RUNTIME_LIVE ${cc_prefix}
-            -I${OUT}/live -I${RT}/common ${plat_inc} -I${RT}/vulkan -I${VKINC}
-            ${T}/bans_runtime.c ${plat_src} ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${plat_libs}
+            -I${OUT}/live -I${RT}/common ${plat_inc} -I${RT}/vulkan -I${VKINC} -I${RT}/../../state
+            ${T}/bans_runtime.c ${plat_src} ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${RT}/../../state/state.c ${plat_libs}
             -o ${live_bin}
         OUTPUT_VARIABLE cout ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)

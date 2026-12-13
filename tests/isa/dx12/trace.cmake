@@ -49,8 +49,8 @@ set(trace_exe ${OUT}/emit${CMAKE_EXECUTABLE_SUFFIX})
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror
         -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
         -Wno-unused-function -Wno-unused-but-set-variable
-        ${cc_prefix} ${rt_inc}
-        ${OUT}/emit.c ${OUT}/trace.c ${rt_srcs} ${rt_libs} -o ${trace_exe}
+        ${cc_prefix} ${rt_inc} -I${RT}/../../state
+        ${OUT}/emit.c ${OUT}/trace.c ${rt_srcs} ${RT}/../../state/state.c ${rt_libs} -o ${trace_exe}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "C compiler failed (${rc}): ${err}")

@@ -82,9 +82,16 @@ foreach(src ${OUT}/${NAME}.c ${extra_c})
         list(APPEND sources ${src})
     endif()
 endforeach()
+# the unix resolute reads ScarletNX's data folder through the state resolver (tools/state, #1800)
+set(state_src)
+set(state_inc)
+if(SRC)
+    set(state_src ${SRC}/tools/state/state.c)
+    set(state_inc -I${SRC}/tools/state)
+endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        ${host_inc} ${extra_h_dirs} ${sources} ${host_src} ${MEDIA} ${host_libs}
+        ${host_inc} ${extra_h_dirs} ${state_inc} ${sources} ${host_src} ${state_src} ${MEDIA} ${host_libs}
         -o ${OUT}/${NAME}${host_exe}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)

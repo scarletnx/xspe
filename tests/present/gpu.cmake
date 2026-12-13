@@ -162,8 +162,8 @@ if(NOT rc EQUAL 0)
 endif()
 set(flags -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
     -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix})
-execute_process(COMMAND ${CC} ${flags} -I${RT}/common ${plat_inc} -I${RT}/vulkan -I${VKINC}
-        ${OUT}/present.c ${plat_src} ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${plat_libs}
+execute_process(COMMAND ${CC} ${flags} -I${RT}/common ${plat_inc} -I${RT}/vulkan -I${VKINC} -I${RT}/../../state
+        ${OUT}/present.c ${plat_src} ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${RT}/../../state/state.c ${plat_libs}
         -o ${out_bin}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)

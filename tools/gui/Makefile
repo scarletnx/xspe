@@ -10,13 +10,18 @@
 #   make win        w64/gui.exe for Windows with MinGW-w64 (WINCC): the Win32 window (wwin.c), CreateProcess
 #   make win-dumb   w64/dumb.exe for Windows: WINPKG names a pkg-config that finds SDL 3 and FreeType for MinGW
 CC = cc
-CFLAGS = -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter
+# state under the platform's folders, never beside the executable (tools/state, docs/design.md, #1800). The macOS
+# row is implemented; the other platforms keep their portable paths until their own issue.
+FILE_SPEC_COMPLIANT ?= 0
+STATEINC = -I../state
+STATEDEF = -DXSPE_FILE_SPEC_COMPLIANT=$(FILE_SPEC_COMPLIANT)
+CFLAGS = -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter $(STATEINC) $(STATEDEF)
 X11INC = -I/usr/local/include -I/usr/X11R6/include -I/opt/X11/include
 X11LIB = -L/usr/local/lib -L/usr/X11R6/lib -L/opt/X11/lib -lX11
-CORE = front.o build.o cmk.o mach.o rx.o sexp.o mopts.o proc.o sync.o
+CORE = front.o build.o cmk.o mach.o rx.o sexp.o mopts.o proc.o sync.o state.o
 OBJS = gui.o $(CORE) draw.o voyager.o asmhl.o board.o lgraph.o isa.o xwin.o
 SRCS = gui.c front.c build.c cmk.c proc.c sync.c draw.c mach.c rx.c voyager.c asmhl.c board.c sexp.c mopts.c lgraph.c isa.c
-DOSSRCS = $(SRCS) vga.c spawn.c
+DOSSRCS = $(SRCS) vga.c spawn.c ../state/state.c
 DJGPP = i586-pc-msdosdjgpp-gcc
 FONTDIR = /usr/local/share/fonts/misc
 PKG_CONFIG = pkg-config
@@ -57,6 +62,8 @@ sexp.o: sexp.c port.h sexp.h cmk.h
 	$(CC) $(CFLAGS) -c sexp.c
 mopts.o: mopts.c port.h mopts.h sexp.h cmk.h
 	$(CC) $(CFLAGS) -c mopts.c
+state.o: ../state/state.c ../state/xspe_state.h
+	$(CC) $(CFLAGS) -c ../state/state.c -o state.o
 proc.o: proc.c port.h proc.h
 	$(CC) $(CFLAGS) -c proc.c
 isa.o: isa.c port.h isa.h sexp.h cmk.h
@@ -108,8 +115,8 @@ dos: gui.exe
 WINCC = x86_64-w64-mingw32-gcc
 WINPKG = x86_64-w64-mingw32-pkg-config
 WINSRCS = gui.c front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c draw.c voyager.c asmhl.c board.c \
-	lgraph.c isa.c wwin.c win/winport.c
-WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c win/winport.c
+	lgraph.c isa.c wwin.c win/winport.c ../state/state.c
+WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c win/winport.c ../state/state.c
 WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\"
 
 win: w64/gui.exe

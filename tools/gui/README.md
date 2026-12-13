@@ -27,9 +27,19 @@ The program finds the source tree in this order:
    `CMakeLists.txt` and `src/sys`.
 3. `./src` or `<program>/src` when it already has `CMakeLists.txt` and `src/sys`.
 4. The tree the program was built in.
-5. Otherwise `<program>/src` (or `./src`), where the GUI can automatically
-   clone `https://github.com/scarletnx/xspe.git` via `libgit2` when built
-   with `libgit2` support (`--sync ensure|clone|update|status`).
+5. Otherwise `<program>/src` (or `./src`) when that folder is writable and is
+   not inside an `xspe.app`, where the GUI can automatically clone
+   `https://github.com/scarletnx/xspe.git` via `libgit2` when built with
+   `libgit2` support (`--sync ensure|clone|update|status`). When the folder is
+   not writable, or it is a bundle, the clone goes to
+   `~/Library/Application Support/dev.xspe.gui/src` on macOS. An old
+   `~/Library/Application Support/xspe/src` is used in place, and the program
+   prints its path once.
+
+The build with `XSPE_FILE_SPEC_COMPLIANT=1` writes nothing beside the
+executable. It takes `--src`, then the tree the program was built in, then
+`~/Library/Application Support/dev.xspe.gui/src` on macOS. It does not use the
+working folder, `./src` or `<program>/src`.
 
 xspe does not compile itself yet, so the builder needs the sources: it reads
 the tree when it runs, and it builds from that tree.
@@ -500,13 +510,16 @@ build's `cmake -P` and `cmake -E`, as `gui` is.
 - **Making**: "Getting ready" while the CMake files run, then "step N of
   M" with a bar, from the build's `[n/total]` lines. **Stop** stops the
   build's process group. **More** shows the log. The log is also written to
-  `<build>/gui/log.txt`, as `gui` writes it.
+  `<build>/gui/log.txt`, as `gui` writes it. The spec build writes it to
+  `~/Library/Logs/dev.xspe.gui/log.txt` on macOS.
 - **Games**: the files of the games folder, and of its folders two levels
   down, whose extension is a game's. A `.bin` with a `.cue` beside it is
   not shown: the `.cue` is the game. **Choose folder** opens SDL's folder
   dialog. The folder is kept in `$XDG_CONFIG_HOME/xspe/dumb.cfg` (else
   `~/.config/xspe/dumb.cfg`, or `--conf FILE`), with the choices of More,
-  as `NAME=VALUE` lines.
+  as `NAME=VALUE` lines. The spec build keeps it in
+  `~/Library/Application Support/dev.xspe.gui/dumb.cfg` on macOS, and copies
+  the portable file once. The old file stays.
 - **Play**: a dialog with the consoles whose kit is made. The consoles that
   the extension names come first, as "Suggested". The game runs as
   `KIT FILE`, and its output goes to Messages.

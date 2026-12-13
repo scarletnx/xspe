@@ -7,6 +7,7 @@
 * [Build switches](#build-switches)
 * [Guest addresses on a 32-bit host](#guest-addresses-on-a-32-bit-host)
   * [The PS3 on a 32-bit host](#the-ps3-on-a-32-bit-host)
+* [Where state goes](#where-state-goes)
 * [Layout](#layout)
 
 xspe is a kit for emulators ([why.md](why.md) says what it is for,
@@ -279,6 +280,39 @@ a 3dfx Voodoo2 (`docs/run.md`). On the Voodoo
 (`src/sys/ps3/presentvd.lisp`) a flip shows its display buffer as a
 picture: the frames the CPU writes show, the RSX's draws are counted and
 not yet drawn. Other DOS presets (an i486, SSE) build and are not tested.
+
+## Where state goes
+
+The portable build stays self-contained: the source, the builds and the kits
+sit beside the executable, and deleting that folder removes all of it. The
+config is the one per-user exception, at `$XDG_CONFIG_HOME/xspe` else
+`~/.config/xspe`. When the executable's folder is not writable, or it is
+inside an `xspe.app`, the state goes to the platform root.
+
+`XSPE_FILE_SPEC_COMPLIANT=1` writes nothing beside the executable. The macOS
+row is implemented (#1800). The Linux and BSD row is #1799, the Windows row
+#1801, and the Android row #1802. On macOS the folder is the GUI's bundle
+identifier, `dev.xspe.gui`, because Apple's File System Programming Guide says
+[APPLEFS]: "All content in this directory should be placed in a custom
+subdirectory whose name is that of your app's bundle identifier or your
+company."
+
+| kind | portable | macOS spec |
+| --- | --- | --- |
+| data (the source clone) | `<exe>/src`, else `~/Library/Application Support/dev.xspe.gui` | `~/Library/Application Support/dev.xspe.gui` |
+| config | `$XDG_CONFIG_HOME/xspe`, else `~/.config/xspe` | `~/Library/Application Support/dev.xspe.gui` |
+| cache (build trees and kits) | `<src>/build-kit` | `~/Library/Caches/dev.xspe.gui` |
+| log | `<build>/gui/log.txt` | `~/Library/Logs/dev.xspe.gui/log.txt` |
+| runtime | `$TMPDIR` | `$TMPDIR` |
+
+The resolver is `tools/state/state.c`. `state_base` is the only reader of the
+environment. An empty or relative variable counts as unset, `HOME` unset is
+refused by name, and a path cut short is refused. `state_mkdir` creates the
+app's directories `0700` and never changes the mode of an existing one.
+`state_in_bundle` refuses a path with `Contents/` or whose parent holds
+`Info.plist`. An old `~/Library/Application Support/xspe/src` is used in
+place, and the old `~/.config/xspe/<prog>.cfg` is copied once to the spec
+folder. Neither old path is deleted.
 
 ## Layout
 

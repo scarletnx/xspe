@@ -7,6 +7,7 @@
 #include "build.h"
 #include "cmk.h"
 #include "mach.h"
+#include "xspe_state.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -243,9 +244,11 @@ int resolve_src_path(const char *path, char *out, size_t size)
 	return 0;
 }
 
-/* the source tree when none is given: CWD or above, ./src, <exe>/src, GUI_SRC, else <exe>/src for auto-clone */
+/* the source tree when none is given: CWD or above, ./src, <exe>/src, GUI_SRC, else the
+   platform root (spec mode: GUI_SRC, then the platform root, and never beside the executable) */
 void default_src_for(const char *self, char *out, size_t size)
 {
+#if !XSPE_FILE_SPEC_COMPLIANT
 	char d[PATH_MAX], cand[PATH_MAX];
 	if (getcwd(d, sizeof d)) {
 		char walk[PATH_MAX];
@@ -266,10 +269,10 @@ void default_src_for(const char *self, char *out, size_t size)
 			return;
 		}
 	}
-	char exesrc[PATH_MAX] = "";
 	if (self && self[0]) {
 		const char *sl = strrchr(self, '/');
 		if (sl && sl > self) {
+			char exesrc[PATH_MAX];
 			snprintf(exesrc, sizeof exesrc, "%.*s/src", (int)(sl - self), self);
 			if (is_tree(exesrc)) {
 				snprintf(out, size, "%s", exesrc);
@@ -277,25 +280,37 @@ void default_src_for(const char *self, char *out, size_t size)
 			}
 		}
 	}
+#endif
 	if (GUI_SRC[0] && is_tree(GUI_SRC)) {
 		snprintf(out, size, "%s", GUI_SRC);
 		return;
 	}
-	if (exesrc[0]) {
-		snprintf(out, size, "%s", exesrc);
+	if (state_src(self, out, size) == 0)
+		return;
+#if !XSPE_FILE_SPEC_COMPLIANT
+	/* a platform with no HOME (MS-DOS): the folder of the executable, else the working folder */
+	if (self && self[0]) {
+		const char *sl = strrchr(self, '/');
+		if (sl && sl > self) {
+			snprintf(out, size, "%.*s/src", (int)(sl - self), self);
+			return;
+		}
+	}
+	char cwd[PATH_MAX];
+	if (getcwd(cwd, sizeof cwd)) {
+		snprintf(out, size, "%s/src", cwd);
 		return;
 	}
-	if (getcwd(d, sizeof d))
-		snprintf(out, size, "%s/src", d);
-	else
-		snprintf(out, size, "src");
+#endif
+	out[0] = 0;
 }
 
 void default_src(char *out, size_t size) { default_src_for(NULL, out, size); }
 
 void default_out(const char *src, const char *machine, const char *mode, char *out, size_t size)
 {
-	snprintf(out, size, "%s/build-kit/%s.%s", src, machine, mode);
+	if (state_out(src, machine, mode, out, size) != 0)
+		out[0] = 0;
 }
 
 int ncpu(void)
@@ -904,7 +919,8 @@ void fe_find_games(Fe *a)
 		qsort(a->gv, (size_t)a->ng, sizeof *a->gv, fe_cmp_game);
 }
 
-/* the games folder is kept in $XDG_CONFIG_HOME/xspe/dumb.cfg (else ~/.config/xspe/dumb.cfg) as "games=PATH" */
+/* the games folder is kept in <prog>.cfg: portable, $XDG_CONFIG_HOME/xspe (else
+   ~/.config/xspe). Spec, the platform's config folder (macOS: Application Support/dev.xspe.gui). */
 
 static int fe_conf_path(const Fe *a, char *out, size_t size, int dirs)
 {
@@ -912,22 +928,7 @@ static int fe_conf_path(const Fe *a, char *out, size_t size, int dirs)
 		snprintf(out, size, "%s", a->conf_file);
 		return 1;
 	}
-	const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-	char d[PATH_MAX];
-	if (x && x[0])
-		snprintf(d, sizeof d, "%s", x);
-	else if (h && h[0])
-		snprintf(d, sizeof d, "%s/.config", h);
-	else
-		return 0;
-	if (dirs)
-		mkdir(d, 0777);
-	size_t n = strlen(d);
-	snprintf(d + n, sizeof d - n, "/xspe");
-	if (dirs)
-		mkdir(d, 0777);
-	snprintf(out, size, "%s/%s.cfg", d, a->prog);
-	return 1;
+	return state_conf(a->prog, dirs, out, size) == 0;
 }
 
 const char *fe_conf_get(const Fe *a, const char *key)
@@ -1004,15 +1005,27 @@ void fe_build_start(Fe *a)
 	MachInfo *m = &a->machs[a->cur];
 	snprintf(a->bmode, sizeof a->bmode, "%s", fe_cur_mode(a));
 	default_out(a->src, m->name, a->bmode, a->bout, sizeof a->bout);
-	char jobs[16], gdir[PATH_MAX + 8], logp[PATH_MAX + 16];
+	char jobs[16], logp[PATH_MAX + 16];
 	snprintf(jobs, sizeof jobs, "%d", a->jobs);
+#if !XSPE_FILE_SPEC_COMPLIANT
 	char bk[PATH_MAX + 16];
 	snprintf(bk, sizeof bk, "%s/build-kit", a->src);
-	mkdir(bk, 0777);
-	mkdir(a->bout, 0777);
+	state_mkdir(bk);
+#endif
+	state_mkdir(a->bout);
+#if XSPE_FILE_SPEC_COMPLIANT
+	{
+		char ldir[PATH_MAX];
+		state_mkapp(ST_LOG);
+		state_app(ST_LOG, ldir, sizeof ldir);
+		snprintf(logp, sizeof logp, "%s/log.txt", ldir);
+	}
+#else
+	char gdir[PATH_MAX + 8];
 	snprintf(gdir, sizeof gdir, "%s/gui", a->bout);
-	mkdir(gdir, 0777);
+	state_mkdir(gdir);
 	snprintf(logp, sizeof logp, "%s/gui/log.txt", a->bout);
+#endif
 	if (a->logf)
 		fclose(a->logf);
 	a->logf = fopen(logp, "w");
@@ -1220,9 +1233,15 @@ void fe_opts_request(Fe *a)
 	a->ngpu = 0, a->gpudef[0] = 0, a->oerr[0] = 0;
 	mopts_features_free(a->ofeat);
 	a->ofeat = NULL;
-	char out[PATH_MAX];
-	snprintf(out, sizeof out, "%s/xspe-%s-%ld-options", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", a->prog,
-		 (long)getpid());
+	char out[PATH_MAX], rt[PATH_MAX];
+	if (state_base(ST_RUNTIME, rt, sizeof rt) != 0) {
+		snprintf(a->oerr, sizeof a->oerr, "no temporary directory: TMPDIR is not set");
+		a->o.fd = -1;
+		a->o.pid = 0;
+		a->ostate = 3;
+		return;
+	}
+	snprintf(out, sizeof out, "%s/xspe-%s-%ld-options", rt, a->prog, (long)getpid());
 	/* the GPU chosen: the switches (@features) are those of the build that Make it starts */
 	char *argv[] = {a->self, "--options", a->machs[a->cur].name, (char *)fe_cur_mode(a), "--format", "panel",
 			"--src", a->src, "--out", out, g ? "-D" : NULL, gd, NULL};

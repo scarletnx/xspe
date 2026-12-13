@@ -835,6 +835,8 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/xcc/tests.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/window/tests.cmake)
 # the media state's and the media formats' (tests/media), on its own line too
 include(${CMAKE_CURRENT_SOURCE_DIR}/media/tests.cmake)
+# where persistent state goes (tests/state, tools/state): macOS only
+include(${CMAKE_CURRENT_SOURCE_DIR}/state/tests.cmake)
 # tools/emummc's
 include(${CMAKE_CURRENT_SOURCE_DIR}/emummc/tests.cmake)
 # Windows WDDM / D3DKMT hostisa's

@@ -44,7 +44,7 @@ w=$out/presentwin-$model
 # lowered program takes the kit's own warnings (cmake/kit.cmake: its unused blocks, parameters and helpers are the
 # lowering's), the resolutes all of -Wall -Wextra
 defs="-std=gnu23 -O2 -fPIC -DCTIL_PREFIX=kit -DCTIL_ENV_PREFIX=\"KIT_\" -DCTIL_WINDOW_ANDROID -DCTIL_WINDOW_ANDROID_SC -DCTIL_WINDOW_NO_VULKAN"
-inc="-I$rt/common -I$rt/unix -I$rt/adreno -I$rt/window -I$rt/android"
+inc="-I$rt/common -I$rt/unix -I$rt/adreno -I$rt/window -I$rt/android -I$rt/../../state"
 # shellcheck disable=SC2086
 "$cc" $defs '-DCTIL_WINDOW_HOST="android_sc"' $inc -Wall -Wextra -Wno-unused-variable -Wno-unused-label \
 	-Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable -c "$c" -o "$w/program.o"
@@ -52,7 +52,9 @@ for f in unix/unix.c unix/media.c adreno/adreno.c window/winand.c android/app.c;
 	# shellcheck disable=SC2086
 	"$cc" $defs '-DCTIL_WINDOW_HOST="android_sc"' $inc -Wall -Wextra -c "$rt/$f" -o "$w/$(basename "$f" .c).o"
 done
-"$cc" -shared "$w/program.o" "$w/unix.o" "$w/media.o" "$w/adreno.o" "$w/winand.o" "$w/app.o" \
+# shellcheck disable=SC2086
+"$cc" $defs '-DCTIL_WINDOW_HOST="android_sc"' $inc -Wall -Wextra -c "$rt/../../state/state.c" -o "$w/state.o"
+"$cc" -shared "$w/program.o" "$w/unix.o" "$w/media.o" "$w/adreno.o" "$w/winand.o" "$w/app.o" "$w/state.o" \
 	-landroid -lnativewindow -llog -lm -o "$w/lib/arm64-v8a/libpresentwin.so"
 
 "$src/tools/android/apk.sh" "$w/lib/arm64-v8a/libpresentwin.so" presentwin "$out"

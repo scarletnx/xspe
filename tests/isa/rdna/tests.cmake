@@ -200,7 +200,7 @@ target_include_directories(rdna_filldev PRIVATE ${rdna_rt}/common ${rdna_rt}/uni
 # screen.c reads the clock (clock_gettime): POSIX.1-2008 asked for, as -std=c99 gives none
 target_compile_definitions(rdna_filldev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
 target_compile_options(rdna_filldev PRIVATE -w)
-target_link_libraries(rdna_filldev PRIVATE m pthread)
+target_link_libraries(rdna_filldev PRIVATE m pthread xspe_state)
 # grv on RDNA 2 (src/isel/grvrdna.lisp): SAT-proved plans and fusions on gfx1036's forms (cmake/grvrdna.lisp)
 set(rdna_grvplans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
 set(rdna_grvplans_in ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${XSPE_ISEL_CORE}
@@ -257,7 +257,7 @@ if(EXISTS ${rdna_grvplans})
     target_include_directories(am_raster_dev PRIVATE ${rdna_rt}/common ${rdna_rt}/unix ${rdna_rt}/amdgpu ${rdna_rt}/screen)
     target_compile_definitions(am_raster_dev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
     target_compile_options(am_raster_dev PRIVATE -w)
-    target_link_libraries(am_raster_dev PRIVATE m pthread)
+    target_link_libraries(am_raster_dev PRIVATE m pthread xspe_state)
     # Step 8: RDNA 4 (gfx1201, family 152) compute PM4, KMD, built-in fill/copy/rect-copy kernels, grvrdna, and llvm-mc -mcpu=gfx1201
     set(rdna_gfx12_base ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
