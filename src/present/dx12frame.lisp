@@ -76,6 +76,8 @@
    :type (simple-array (unsigned-byte 64) (1024)))
   (shader-len (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (1024)))
+  (shader-owned (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (1024)))
   (shader-count 0 :type u32)
   (shader-next 0 :type u32)
   (upload-off 0 :type u32)
@@ -133,6 +135,11 @@
   (declare (type present p) (type u64 mod))
   (when (= mod 0)
     (return-from present-retire-shader nil))
+  (dotimes (i (pr-shader-count p))
+    (when (= (aref (pr-shader-ptr p) i) mod)
+      (setf (aref (pr-shader-ptr p) i) 0
+            (aref (pr-shader-len p) i) 0
+            (aref (pr-shader-owned p) i) 0)))
   (dotimes (s (pr-pipe-count p))
     (when (and (/= (aref (pr-pipe-handle p) s) 0)
                (or (= (aref (pr-pipe-vs p) s) mod)
@@ -157,20 +164,37 @@
           (pr-mod-retire-count p) (+ mc 1)))
   nil)
 
-(defun present-register-shader (ptr len)
+(defun present-register-shader (ptr len &optional (owned t))
+  "Register shader handle PTR of byte length LEN; retire evicted owned handles on ring wrap."
   (declare (type u64 ptr) (type u32 len))
-  (let ((p *present*))
+  (when (= ptr 0)
+    (return-from present-register-shader nil))
+  (let ((p *present*)
+        (own (if owned 1 0)))
+    (declare (type u8 own))
     (dotimes (i (pr-shader-count p))
       (when (= (aref (pr-shader-ptr p) i) ptr)
-        (setf (aref (pr-shader-len p) i) len)
+        (setf (aref (pr-shader-len p) i) len
+              (aref (pr-shader-owned p) i) own)
         (return-from present-register-shader nil)))
-    (gfx-ring-alloc-slot slot (pr-shader-count p) (pr-shader-next p) (+dx12p-max-shaders+) nil
+    (gfx-ring-alloc-slot slot (pr-shader-count p) (pr-shader-next p) (+dx12p-max-shaders+)
+        (let ((old (aref (pr-shader-ptr p) slot))
+              (old-own (aref (pr-shader-owned p) slot)))
+          (declare (type u64 old) (type u8 old-own))
+          (setf (aref (pr-shader-ptr p) slot) 0
+                (aref (pr-shader-len p) slot) 0
+                (aref (pr-shader-owned p) slot) 0)
+          (when (and (/= old 0) (/= old-own 0))
+            (present-retire-shader p old)))
       (setf (aref (pr-shader-ptr p) slot) ptr
-            (aref (pr-shader-len p) slot) len)))
+            (aref (pr-shader-len p) slot) len
+            (aref (pr-shader-owned p) slot) own)))
   nil)
 
 (defun present-shader-size (p ptr)
   (declare (type present p) (type u64 ptr))
+  (when (= ptr 0)
+    (return-from present-shader-size 0))
   (cond ((= ptr (pr-vs-ptr p)) (pr-vs-len p))
         ((= ptr (pr-ps-ptr p)) (pr-ps-len p))
         ((= ptr (pr-clear-vs-ptr p)) (pr-clear-vs-len p))
@@ -256,6 +280,10 @@
               (aref (pr-tex-ps-len p) i) 0))
       (dotimes (i 5)
         (setf (aref (pr-skip-why p) i) 0))
+      (dotimes (i (+dx12p-max-shaders+))
+        (setf (aref (pr-shader-ptr p) i) 0
+              (aref (pr-shader-len p) i) 0
+              (aref (pr-shader-owned p) i) 0))
       (present-dx12-ensure-shaders p)
       (present-reset-upload p)
       (present-gpu-open p)
@@ -285,6 +313,16 @@
           (host-dx12p-shader-free (aref (pr-tex-ps-ptr p) i)))
         (setf (aref (pr-tex-ps-ptr p) i) 0
               (aref (pr-tex-ps-len p) i) 0))
+      (dotimes (i (pr-shader-count p))
+        (let ((ptr (aref (pr-shader-ptr p) i))
+              (own (aref (pr-shader-owned p) i)))
+          (declare (type u64 ptr) (type u8 own))
+          (when (and (/= ptr 0) (/= own 0))
+            (host-dx12p-shader-free ptr)))
+        (setf (aref (pr-shader-ptr p) i) 0
+              (aref (pr-shader-len p) i) 0
+              (aref (pr-shader-owned p) i) 0))
+      (setf (pr-shader-count p) 0 (pr-shader-next p) 0)
       (setf (pr-pso p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0)
       (when (/= (pr-picture-img p) 0)
         (host-dx12p-image-free (pr-picture-img p))
