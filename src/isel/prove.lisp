@@ -449,7 +449,21 @@
             (incf *prove-mul-hits*)
             (return-from bv-mul (if exact (bv-sext hit n) hit)))
           (let* ((w (if exact full n))
-                 (v (bv-make w (lambda (i) (declare (ignore i)) (aig-input))))
+                 (raw (bv-make w (lambda (i) (declare (ignore i)) (aig-input))))
+                 ;; Exact product of wa-bit and wb-bit signed operands is +2^(w-2) iff both are min-neg,
+                 ;; else strictly within [-2^(w-2)+2^(min-1), +2^(w-2)-2^(min-1)].
+                 (v (if (and exact (>= (length ta) 2) (>= (length tb) 2))
+                        (let* ((wa (length ta)) (wb (length tb))
+                               (top (ash 1 (- w 2)))
+                               (m (ash 1 (1- (min wa wb))))
+                               (vlo (bv-const (+ (- top) m)))
+                               (vhi (bv-const (- top m)))
+                               (both-min (aig-and (bv-eq ta (bv-const (- (ash 1 (1- wa)))))
+                                                  (bv-eq tb (bv-const (- (ash 1 (1- wb)))))) )
+                               (clamped (bv-mux (bv-lt raw vlo) vlo
+                                                (bv-mux (bv-lt vhi raw) vhi raw w) w)))
+                          (bv-mux both-min (bv-const top) clamped w))
+                        raw))
                  (tag (if exact :exact n))
                  (la (coerce fa 'list))
                  (lb (coerce fb 'list)))
@@ -465,11 +479,15 @@
               (setq acc (bv-add acc pp 0 n))))))))
 
   (defun bv-product (args need)
-    "Order factors by the bits that affect the product, so equal low products share gates."
+    "Order factors by the bits that affect the product, so equal low products share gates.
+     In multiplier-abstraction mode, multiply non-constant factors first so (* c a b) shares (bv-mul a b)."
     (flet ((factor (v)
              (let ((n (bv-width (length v) need)))
                (bv-trim (if (< n (length v)) (bv-sext v n) v)))))
-      (let ((vs (sort (mapcar #'factor args) #'bv-before)))
+      (let* ((vs (sort (mapcar #'factor args) #'bv-before))
+             (vs (if *prove-mul-memo*
+                     (append (remove-if #'bv-const-p vs) (remove-if-not #'bv-const-p vs))
+                     vs)))
         (if vs
             (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-mul r v need))))
             (bv-const 1)))))
@@ -2696,6 +2714,10 @@
                 (and (division-form-p a) (division-form-p b)
                      (let ((dr (attempt a b fields assume :divs)))
                        (and (eq (car dr) :proved) dr)))
+                (and (mentions-p a '(*)) (mentions-p b '(*))
+                     (let* ((*prove-budget* (min *prove-budget* 2000))
+                            (mr (attempt a b fields assume :muls)))
+                       (and (eq (car mr) :proved) mr)))
                 (attempt a b fields assume nil))))
         ;; unsupported, and a pure function the prover does not know is called: again, one variable per
         ;; distinct call (ABSTRACT-PURE-CALLS); a proof the calls themselves allow stays as it was
