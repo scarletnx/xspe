@@ -36,7 +36,16 @@
     #:present-env-key #:present-env-module #:present-gx-key #:present-gx-module #:present-gx-copy-key
     #:present-gx-copy-module #:present-texture-shader-module
     #:present-cov-open #:present-cov-close #:present-cov-sampler #:present-cov-bit-fs #:present-cov-resolve-fs
+    #:present-cov-set-sample-pos #:present-cov-set-mod-coeff #:present-cov-clear-ms-depth #:present-cov-draw
     #:present-spv-adapt-interface
+    ;; generic Vulkan view/sampler/crop & texture-unit continuation caches (vkcache.lisp)
+    #:*present-vkcache* #:vkc-views #:vkc-samplers #:vkc-layouts
+    #:present-vkcache-views-drop #:present-vkcache-view
+    #:present-vkcache-sampler-find #:present-vkcache-sampler-store
+    #:present-vkcache-target-crop #:present-vkcache-set-unit
+    #:present-vkcache-stage-alive-p #:present-vkcache-bind #:present-vkcache-close
+    #:*present-texpart* #:ptp-stage-entry #:ptp-stage-key #:ptp-stage-mask
+    #:present-texpart-invalidate #:present-texpart-env-ok-p #:present-texpart-miss-why #:present-texpart-commit
     ;; program cache (progs.lisp)
     #:+progs-entries+ #:*progs* #:*progs-evicted*
     #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
