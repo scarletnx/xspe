@@ -39,8 +39,6 @@ ROOT = Path(__file__).resolve().parents[2]
 LEGACY_BACKEND_FILES = frozenset({
     'src/sys/n64/showvd.lisp',
     'src/sys/nx/gpuvk.lisp',
-    'src/sys/ps3/presenta8.lisp',
-    'src/sys/ps3/presenta8mem.lisp',
     'src/sys/ps3/presenti9.lisp',
 })
 
