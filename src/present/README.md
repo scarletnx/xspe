@@ -29,7 +29,7 @@ areas, before `src/isel` (whose pairs use it).
 |---|---|
 | `package.lisp` | the Vulkan package and its exports |
 | `hosts.lisp` | the Vulkan device layer as `defhost`s (`host-vkp-*`): open, images, upload buffer, frames, pixels, dump |
-| `shader.lisp` | the placeholder SPIR-V vertex and fragment shaders, built at run time (kept as a fallback and for tests) |
+| `shader.lisp` | the placeholder SPIR-V vertex and fragment shaders, built at run time (kept as a fallback and for tests), plus shared Vulkan shader-module (`present-vk-module`), storage-image format (`present-vk-storage-format`), and compute descriptor-write (`present-vk-compute-writes`) helpers |
 | `state.lisp` | the `define-present-state` macro defining the 54 shared `present` slots across GPU hosts |
 | `vkstate.lisp` | the Vulkan `present` state struct and scratch objects |
 | `common.lisp` | backend-neutral presenter core shared across GPU hosts (`present-mix`, `define-present-key-fn`, `present-copy-gfx`, `present-surface-name`, upload chunk tracking, target/pipeline cache lookup and eviction, `present-fit-rect`, `present-align`, `present-skip`, `present-note-no-format`) |
@@ -51,13 +51,13 @@ areas, before `src/isel` (whose pairs use it).
 | `i9raster.lisp` | Intel gen 9 compute rasterizer backend (`XSPE_GPU=i915`, `cfl`): `gputrack` N-in-flight submission ring (disjoint per-slot batch BOs, CURBE/upload/output slices), 4 KiB dirty-chunk upload hash-skip and coalescing, SIMD16 `grvi915` pipelines (`*GRV-GROUP-LOG2* = 4`), batched 2D `GPGPU_WALKER` dispatches with per-submit cap (`*i9r-max-submit-dispatches*`), stateless A32 bindings, and pipelined deferred FNV-1a RGB hashes |
 | `noraster.lisp` | fallback `present-raster-*` surface (`present-raster-open` -> `-1`) for hosts without a compute rasterizer (`mtl`, `d3dkmt_nv`, `dx12`, non-`cfl` `i915`) |
 
-| The RSX's pair (`src/isel`) | Role |
+| The RSX's presenter (`src/sys/ps3`) | Role |
 |---|---|
-| `rsxvk.lisp` | the package `RSXVK`; draws (`present-draw`: arrays, indices, quads, the pipeline state, dynamic state) and flips (`present-flip`) |
-| `rsxvkpg.lisp` | the RSX's vertex and fragment programs as shader modules: translated (`src/isel/rsxspvt.lisp`), cached by code and key, their constants uploaded and bound per draw ([docs/shade.md](../../docs/shade.md)) |
-| `rsxvktx.lisp` | the texture cache: images, views, samplers, pushed bindings, render to texture ([docs/texfmt.md](../../docs/texfmt.md)) |
-| `rsxvkvx.lisp` | every RSX vertex array as vertex input, converted by its format's plan |
-| `rsxvksf.lisp` | write-back of display buffers, CPU-drawn display buffers |
+| `rsxdraw.lisp` | the package `RSXVK`; draws (`present-draw`: arrays, indices, quads, the pipeline state, dynamic state) and flips (`present-flip`) |
+| `rsxprog.lisp` | the RSX's vertex and fragment programs as shader modules: translated via `rsxgrv -> core:grv -> grvspv`, cached by code and key, their constants uploaded and bound per draw ([docs/shade.md](../../docs/shade.md)) |
+| `rsxtex.lisp` | the texture cache: images, views, samplers, pushed bindings, render to texture ([docs/texfmt.md](../../docs/texfmt.md)) |
+| `rsxvtx.lisp` | every RSX vertex array as vertex input, converted by its format's plan |
+| `rsxsurf.lisp` | write-back of display buffers, CPU-drawn display buffers |
 
 | The GS's pair (`src/isel`) | Role |
 |---|---|

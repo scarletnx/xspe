@@ -31,7 +31,7 @@ time and writes the translator that runs.
 | `src/isel/grvspv.lisp` | `core:grv` RVSDG graphs lowered to SPIR-V (Compute, Vertex, and Fragment stages) |
 | `src/isa/nv2a/vp.lisp`, `combine.lisp` | the Xbox NV2A's vertex program (MAC and ILU slots) and register combiners |
 | `src/isel/guest-nv2a.lisp` | the NV2A's vertex program lane maps and lowering to `grv` RVSDG nodes (`grvspv` compiles to SPIR-V; no run-time translator yet) |
-| `src/isel/rsxvkpg.lisp` | modules per program and key, cached; constants uploaded per draw |
+| `src/sys/ps3/rsxprog.lisp` | modules per program and key, cached; constants uploaded per draw |
 
 ## The abstract programmable pipeline (`CORE`)
 
@@ -203,7 +203,7 @@ themselves (a temporary, an input, a constant) stay the translator's.
 | fragment inputs | WPOS FragCoord (y from the window height for a bottom-left origin); COL0 1, COL1 2 (the back colours 3 and 4 with two-sided lighting, by FrontFacing), clamped to [0, 1]; FOGC 5; TEX0..7 7..14; TEX8 15; TEX9 6; SSA ±1 from FrontFacing |
 | fragment outputs | colour targets from R0 R2 R3 R4 (H0 H4 H6 H8 for 16-bit exports); FragDepth from R1.z with depth export; the alpha test as a discard |
 | uniforms | set 1 binding 0: vertex constants c[0..511], parameters c[512] (point size, transform branch bits); set 1 binding 1: fragment parameters u[0] (alpha reference, window height), the program's constants from u[4]; dynamic offsets into the upload buffer, aligned to `minUniformBufferOffsetAlignment` |
-| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (pushed, or a set of the frame's pool without push descriptors: `src/isel/rsxvktx.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
+| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (pushed, or a set of the frame's pool without push descriptors: `src/sys/ps3/rsxtex.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
 
 ### Keys and caches
 
@@ -211,7 +211,7 @@ A module depends on the program and on an `RSX-SHADE-KEY`: the output mask,
 clip planes, vertex texture kinds (vertex); shader control, texture
 coordinate control, texture kinds and format work, two-sided lighting, flat
 shading, the number of colour targets, the alpha test's function, the window
-origin (fragment). `src/isel/rsxvkpg.lisp` keeps 64 modules per stage by
+origin (fragment). `src/sys/ps3/rsxprog.lisp` keeps 64 modules per stage by
 the hash of the program's code (fragment constants left out) and the key's.
 Per draw it uploads the vertex constants and parameters and the fragment
 program's constants (read from guest memory at their slots), and binds them.

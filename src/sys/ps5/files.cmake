@@ -3,6 +3,9 @@
 # the shared Orbis loader, CPU, display and kernel (src/os/orbis, before it;
 # its parameters are params.lisp, XSPE_ORBIS_PARAMS): the package, the
 # display's tiling and formats. The entry (main.lisp) is XSPE_MACHINE_MAIN.
+if(XSPE_GPU_HAS_VK)
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/gpudraw.lisp)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp

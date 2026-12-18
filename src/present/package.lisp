@@ -35,6 +35,7 @@
     ;; the texture-environment stages as shaders (envshade.lisp) and coverage resolve shaders (covshade.lisp)
     #:present-env-key #:present-env-module #:present-gx-key #:present-gx-module #:present-gx-copy-key
     #:present-gx-copy-module #:present-texture-shader-module
+    #:present-vk-module #:present-vk-storage-format #:present-vk-compute-writes
     #:present-cov-open #:present-cov-close #:present-cov-sampler #:present-cov-bit-fs #:present-cov-resolve-fs
     #:present-spv-adapt-interface
     ;; program cache (progs.lisp)

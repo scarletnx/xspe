@@ -23,7 +23,13 @@ elseif(XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "adreno")
 elseif(XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "d3dkmt_nv")
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentgen.lisp)
 else()
-    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/present.lisp)
+    list(APPEND XSPE_LISP
+        ${CMAKE_CURRENT_LIST_DIR}/rsxdraw.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/rsxprog.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/rsxsurf.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/rsxtex.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/rsxvtx.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/present.lisp)
 endif()
 # the entry's uses of the recompiler (recglue.lisp), or norec.lisp in their place when the guests run in their
 # interpreters only (XSPE_MACHINE_INTERP, decided by now: cmake/switch.cmake)

@@ -472,28 +472,25 @@
             (lib:say 2 "rdnavk:   a DS instruction: why " (udec isel::*gx-lds-why*) " (1 GDS, 2 no LDS, 3 its opcode), LDS "
                      (udec (isel::gx-lds-dwords x)) " dwords")))
         (return-from ps5-module 0))
-      (let* ((a *present-arena*) (code (vk-alloc a "uint32_t" n)) (words isel:*gs-words*))
-        (when (= (vka-overflow a) 1) (vka-reset a) (setq *ps5-failed-op* #x20001) (return-from ps5-module 0))
-        (dotimes (i n) (vk-set a "uint32_t" (vk-elt "uint32_t" code i) (aref words i)))
-        ;; --log 3: the module's words, 8 a line, for spirv-dis and spirv-val
-        (when (>= lib:*fmt-verbose* 3)
+      ;; --log 3: the module's words, 8 a line, for spirv-dis and spirv-val
+      (when (>= lib:*fmt-verbose* 3)
+        (let ((words isel:*gs-words*))
           (lib:say 3 "rdnavk: spv stage " (udec (isel:gw-stage w)) " key " (hex key 16) " words " (udec n))
           (loop for i of-type u32 from 0 below n by 8
                 do (lib:say-on 3 "rdnavk: spv")
                    (dotimes (j (min 8 (- n i))) (lib:say-on 3 " " (hex (aref words (+ i j)) 8)))
-                   (lib:say 3 "")))
-        (let ((h (vk-emit-shader-module a (pr-device p) code (* 4 n))))
-          (vka-reset a)
-          (when (= h 0) (setq *ps5-failed-op* #x20002))
-          (unless (= h 0)
-            (let ((slot (if (< *mod-count* (ps5-modules))
-                            (prog1 *mod-count* (setq *mod-count* (+ *mod-count* 1)))
-                            (prog1 *mod-next*
-                              (host-vk-destroy-shader-module (pr-device p) (aref *mod-handle* *mod-next*) 0)
-                              (setq *mod-next* (mod (+ *mod-next* 1) (ps5-modules)))))))
-              (setf (aref *mod-key* slot) key (aref *mod-handle* slot) h)
-              (setq *ps5-made* (+ *ps5-made* 1))))
-          h)))))
+                   (lib:say 3 ""))))
+      (let ((h (present-vk-module (pr-device p) isel:*gs-words* n)))
+        (when (= h 0) (setq *ps5-failed-op* #x20002))
+        (unless (= h 0)
+          (let ((slot (if (< *mod-count* (ps5-modules))
+                          (prog1 *mod-count* (setq *mod-count* (+ *mod-count* 1)))
+                          (prog1 *mod-next*
+                            (host-vk-destroy-shader-module (pr-device p) (aref *mod-handle* *mod-next*) 0)
+                            (setq *mod-next* (mod (+ *mod-next* 1) (ps5-modules)))))))
+            (setf (aref *mod-key* slot) key (aref *mod-handle* slot) h)
+            (setq *ps5-made* (+ *ps5-made* 1))))
+        h))))
 
 (defun ps5-user-sgprs (lvp rsrc2)
   "the user SGPRs a graphics stage's SPI_SHADER_PGM_RSRC2 register RSRC2 says: USER_SGPR [5:1] and USER_SGPR_MSB [27]"
@@ -742,18 +739,6 @@ as derive.lisp"
     (setf (pr-upload p) (+ at next))
     (+ at 1)))
 
-(defun ps5-storage-format (vk)
-  "the SPIR-V ImageFormat of storage images of VkFormat VK: the formats every Vulkan device stores
-   without shaderStorageImageExtendedFormats, floats (Rgba32f 1, Rgba16f 2, R32f 3, Rgba8 4,
-   Rgba8Snorm 5); 0 for another"
-  (declare (type u32 vk))
-  (cond ((= vk (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)) 1)
-        ((= vk (vk-value VK_FORMAT_R16G16B16A16_SFLOAT)) 2)
-        ((= vk (vk-value VK_FORMAT_R32_SFLOAT)) 3)
-        ((= vk (vk-value VK_FORMAT_R8G8B8A8_UNORM)) 4)
-        ((= vk (vk-value VK_FORMAT_R8G8B8A8_SNORM)) 5)
-        (t 0)))
-
 (defun ps5-storage-images (p g)
   "the walk's storage images as images, views and formats (*STO-IMAGE* ..., the translator's
    gx-sto-format) -> 1, or 0 when one cannot be a storage image"
@@ -774,7 +759,7 @@ as derive.lisp"
               (let ((entry (ps5-texture-image p g u)))
                 (when (= entry 0) (return-from ps5-storage-images 0))
                 (setq image (aref *tex-image* (- entry 1)) vk (aref *tex-vk* (- entry 1))))))
-        (let ((fmt (ps5-storage-format vk)))
+        (let ((fmt (present-vk-storage-format vk)))
           (when (or (= fmt 0) (= image 0) (not (logbitp 5 (host-vkp-format-features vk))))
             (return-from ps5-storage-images 0))
           (let ((view (ps5-view p image vk (vk-value VK_IMAGE_VIEW_TYPE_2D) #x06050403
@@ -788,29 +773,8 @@ as derive.lisp"
   "set 0 of the dispatch: the prepared texture units of MASK, then the storage images -> the
    VkWriteDescriptorSet array (in the arena), 0 when there is none or the arena is full"
   (declare (type u32 mask))
-  (let* ((a *present-arena*) (ns (isel:gw-nsto *cs-walk*)) (n (+ (logcount mask) ns))
-         (writes (vk-alloc a VkWriteDescriptorSet (max n 1))) (infos (vk-alloc a VkDescriptorImageInfo (max n 1)))
-         (k 0))
-    (declare (type u32 ns n k))
-    (when (or (= n 0) (= (vka-overflow a) 1)) (return-from ps5-compute-writes 0))
-    (dotimes (b 16)
-      (when (logbitp b mask)
-        (let ((info (vk-elt VkDescriptorImageInfo infos k)))
-          (vk-set a VkDescriptorImageInfo info :sampler (aref *unit-sampler* b) :image-view (aref *unit-view* b)
-                  :image-layout (aref *unit-layout* b))
-          (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                  :dst-binding b :descriptor-count 1
-                  :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) :p-image-info info)
-          (setq k (+ k 1)))))
-    (dotimes (s ns)
-      (let ((info (vk-elt VkDescriptorImageInfo infos k)))
-        (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref *sto-view* s)
-                :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
-        (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                :dst-binding (+ 20 s) :descriptor-count 1
-                :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
-        (setq k (+ k 1))))
-    writes))
+  (present-vk-compute-writes mask 16 *unit-sampler* *unit-view* *unit-layout*
+                             (isel:gw-nsto *cs-walk*) *sto-view*))
 
 (defun present-ps5-dispatch (lvp)
   "the dispatch LVP's registers say, through the presenter; its buffer stores in guest memory on return"

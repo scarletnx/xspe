@@ -283,19 +283,19 @@ foreach(host ${XSPE_GPU_ISAS} ${XSPE_HOST})
     string(TOUPPER ${h} name)
     list(APPEND XSPE_LISP ${XSPE_ISEL_${name}})
 endforeach()
-# on Vulkan (XSPE_GPU=vk) when RSX is a guest, RSX shaders route through core:grv (rsxgrv.lisp -> grvspv.lisp,
+# on Vulkan (XSPE_GPU_HAS_VK) when RSX is a guest, RSX shaders route through core:grv (rsxgrv.lisp -> grvspv.lisp,
 # after XSPE_ISEL_SPV; cmake/kit.cmake inserts grvspvpl.lisp right after grvspv.lisp)
-if(XSPE_GPU STREQUAL "vk" AND "rsx" IN_LIST XSPE_GUESTS)
+if(XSPE_GPU_HAS_VK AND "rsx" IN_LIST XSPE_GUESTS)
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvspv.lisp
         ${CMAKE_CURRENT_LIST_DIR}/rsxgrv.lisp)
 endif()
-# on Vulkan (XSPE_GPU=vk) when USSE is a guest (PS Vita), USSE shaders route through core:grv (ussegrv.lisp -> grvspv.lisp)
-if(XSPE_GPU STREQUAL "vk" AND "usse" IN_LIST XSPE_GUESTS)
+# on Vulkan (XSPE_GPU_HAS_VK) when USSE is a guest (PS Vita), USSE shaders route through core:grv (ussegrv.lisp -> grvspv.lisp)
+if(XSPE_GPU_HAS_VK AND "usse" IN_LIST XSPE_GUESTS)
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvop.lisp
         ${CMAKE_CURRENT_LIST_DIR}/grvspv.lisp ${XSPE_ISEL_USSEGRV})
 endif()
-# on Vulkan (XSPE_GPU=vk) when GCN or RDNA is a guest (PS4 / PS5), AMD shaders route through core:grv (amdgrv.lisp -> grvspv.lisp)
-if(XSPE_GPU STREQUAL "vk" AND ("gcn" IN_LIST XSPE_GUESTS OR "rdna" IN_LIST XSPE_GUESTS))
+# on Vulkan (XSPE_GPU_HAS_VK) when GCN or RDNA is a guest (PS4 / PS5), AMD shaders route through core:grv (amdgrv.lisp -> grvspv.lisp)
+if(XSPE_GPU_HAS_VK AND ("gcn" IN_LIST XSPE_GUESTS OR "rdna" IN_LIST XSPE_GUESTS))
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvspv.lisp)
     if("gcn" IN_LIST XSPE_GUESTS)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/guest-gcn.lisp)
@@ -312,11 +312,7 @@ if(XSPE_GPU_HAS_RASTER AND NOT XSPE_GPU_HAS_VK AND NOT XSPE_GPU STREQUAL "adreno
    AND "gs" IN_LIST XSPE_GUESTS AND XSPE_ISEL_GSVK)
     list(APPEND XSPE_LISP ${XSPE_ISEL_GSVK})
 endif()
-# a pair that needs another guest of the build too: XSPE_ISEL_NEEDS_<PAIR>, those guests (pm4vk is
-# Liverpool's command processor with its GCN programs: the PS5's PM4, with RDNA, goes without it; rdnavk
-# is the PS5's draws, RDNA's programs with gfx10's PM4)
-set(XSPE_ISEL_NEEDS_PM4VK gcn)
-set(XSPE_ISEL_NEEDS_RDNAVK pm4)
+# a pair that needs another guest of the build too: XSPE_ISEL_NEEDS_<PAIR>, those guests
 # vux86: VU's arithmetic is the EE's (src/isa/vu/files.cmake), ISA.MIPS's files before VU's
 set(XSPE_ISEL_NEEDS_VUX86 mips)
 # the Switch 2's SASS pair on Direct3D 12 is the Switch's (mxdx12.lisp defines the DXIL translator of the build's model)

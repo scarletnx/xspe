@@ -7,7 +7,7 @@
 * [The match](#the-match)
 * [Layouts](#layouts)
 * [The remap and the texture state](#the-remap-and-the-texture-state)
-* [The texture cache (`src/isel/rsxvktx.lisp`)](#the-texture-cache-srciselrsxvktxlisp)
+* [The texture cache (`src/sys/ps3/rsxtex.lisp`)](#the-texture-cache-srcsysps3rsxtexlisp)
 * [Surfaces](#surfaces)
 * [Conversions between formats](#conversions-between-formats)
 * [Tests](#tests)
@@ -34,7 +34,7 @@ registry, and a matcher picks the cheapest way from one to the other.
 | `src/isa/vk/format.lisp` | Vulkan formats as core formats (including BC, ASTC LDR and E5B9G9R9); every guest format lowered per use, plus decoded fallbacks (`vk-decode-format-of`) |
 | `src/isa/vk/sampler.lisp` | VkSampler, VkImageView, pushed texture descriptors from the abstract state |
 | `src/present/texdec.lisp` | GPU compute decode shaders (BC1 to BC5) written through SX (`sx.lisp`) for hosts without native BC support |
-| `src/isel/rsxvktx.lisp`, `rsxvkvx.lisp`, `rsxvksf.lisp` (the RSX's pair with Vulkan) | the texture cache, vertex input, surfaces and write-back |
+| `src/sys/ps3/rsxtex.lisp`, `rsxvtx.lisp`, `rsxsurf.lisp` (the RSX's Vulkan presenter) | the texture cache, vertex input, surfaces and write-back |
 
 ## The vocabulary
 
@@ -177,7 +177,7 @@ mirror-once modes mirror clamp to edge), min/mag filters (convolution is
 linear), the mip mode (none: LOD clamped to 0.25), LOD range and bias,
 anisotropy, compare, border colour (custom where the device has it).
 
-## The texture cache (`src/isel/rsxvktx.lisp`)
+## The texture cache (`src/sys/ps3/rsxtex.lisp`)
 
 * **Images**: per guest address and shape (format, size, levels, kind,
   layout, pitch, border); 1024 entries (a BLES02219 frame samples

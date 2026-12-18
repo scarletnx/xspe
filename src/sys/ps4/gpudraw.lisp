@@ -97,21 +97,17 @@
         ;; the opcode index + 1, #x10000 + a construct's why, #x20000 the module's words did not fit
         (setq *ps4-failed-op* (if (= (isel:gx-failed x) 0) #x20000 (isel:gx-failed x)))
         (return-from ps4-module 0))
-      (let* ((a *present-arena*) (code (vk-alloc a "uint32_t" n)) (words isel:*gs-words*))
-        (when (= (vka-overflow a) 1) (vka-reset a) (setq *ps4-failed-op* #x20001) (return-from ps4-module 0))
-        (dotimes (i n) (vk-set a "uint32_t" (vk-elt "uint32_t" code i) (aref words i)))
-        (let ((h (vk-emit-shader-module a (pr-device p) code (* 4 n))))
-          (vka-reset a)
-          (when (= h 0) (setq *ps4-failed-op* #x20002))
-          (unless (= h 0)
-            (let ((slot (if (< *mod-count* (ps4-modules))
-                            (prog1 *mod-count* (setq *mod-count* (+ *mod-count* 1)))
-                            (prog1 *mod-next*
-                              (host-vk-destroy-shader-module (pr-device p) (aref *mod-handle* *mod-next*) 0)
-                              (setq *mod-next* (mod (+ *mod-next* 1) (ps4-modules)))))))
-              (setf (aref *mod-key* slot) key (aref *mod-handle* slot) h)
-              (setq *ps4-made* (+ *ps4-made* 1))))
-          h)))))
+      (let ((h (present-vk-module (pr-device p) isel:*gs-words* n)))
+        (when (= h 0) (setq *ps4-failed-op* #x20002))
+        (unless (= h 0)
+          (let ((slot (if (< *mod-count* (ps4-modules))
+                          (prog1 *mod-count* (setq *mod-count* (+ *mod-count* 1)))
+                          (prog1 *mod-next*
+                            (host-vk-destroy-shader-module (pr-device p) (aref *mod-handle* *mod-next*) 0)
+                            (setq *mod-next* (mod (+ *mod-next* 1) (ps4-modules)))))))
+            (setf (aref *mod-key* slot) key (aref *mod-handle* slot) h)
+            (setq *ps4-made* (+ *ps4-made* 1))))
+        h))))
 
 (defun ps4-walk (lvp w pgm user &optional (nuser 16))
   "walk the program whose address register is PGM with the user data from register USER (NUSER

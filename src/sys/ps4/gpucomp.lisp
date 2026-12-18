@@ -53,18 +53,6 @@
   (setq *cs-count* 0 *cs-next* 0)
   nil)
 
-(defun ps4-storage-format (vk)
-  "the SPIR-V ImageFormat of storage images of VkFormat VK: the formats every Vulkan device stores
-   without shaderStorageImageExtendedFormats, floats (Rgba32f 1, Rgba16f 2, R32f 3, Rgba8 4,
-   Rgba8Snorm 5); 0 for another"
-  (declare (type u32 vk))
-  (cond ((= vk (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)) 1)
-        ((= vk (vk-value VK_FORMAT_R16G16B16A16_SFLOAT)) 2)
-        ((= vk (vk-value VK_FORMAT_R32_SFLOAT)) 3)
-        ((= vk (vk-value VK_FORMAT_R8G8B8A8_UNORM)) 4)
-        ((= vk (vk-value VK_FORMAT_R8G8B8A8_SNORM)) 5)
-        (t 0)))
-
 (defun ps4-cs-skip (why)
   (declare (type u32 why))
   (setq *ps4-dispatch-skips* (+ *ps4-dispatch-skips* 1) *ps4-dispatch-why* why)
@@ -122,7 +110,7 @@
               (setq image (aref (ptc-image *ps4-tc*) (- entry 1)) vk (aref (ptc-vkformat *ps4-tc*) (- entry 1)))
               ;; an image whose views may be sRGB is not made with storage (present.c host_vkp_texture)
               (unless (= (vk-srgb-format vk) 0) (return-from ps4-storage-images 0))))
-        (let ((fmt (ps4-storage-format vk)))
+        (let ((fmt (present-vk-storage-format vk)))
           (when (or (= fmt 0) (= image 0) (not (logbitp 5 (host-vkp-format-features vk))))
             (return-from ps4-storage-images 0))
           (let ((view (ps4-view p image vk (vk-value VK_IMAGE_VIEW_TYPE_2D) #x06050403 (vk-value VK_IMAGE_ASPECT_COLOR_BIT))))
@@ -135,29 +123,9 @@
   "set 0 of the dispatch: the prepared texture units of MASK, then the storage images -> the
    VkWriteDescriptorSet array (in the arena), 0 when there is none or the arena is full"
   (declare (type u32 mask))
-  (let* ((a *present-arena*) (c *ps4-tc*) (ns (isel:gw-nsto *cs-walk*)) (n (+ (logcount mask) ns))
-         (writes (vk-alloc a VkWriteDescriptorSet (max n 1))) (infos (vk-alloc a VkDescriptorImageInfo (max n 1)))
-         (k 0))
-    (declare (type u32 ns n k))
-    (when (or (= n 0) (= (vka-overflow a) 1)) (return-from ps4-compute-writes 0))
-    (dotimes (b 20)
-      (when (logbitp b mask)
-        (let ((info (vk-elt VkDescriptorImageInfo infos k)))
-          (vk-set a VkDescriptorImageInfo info :sampler (aref (ptc-samplers c) b) :image-view (aref (ptc-views c) b)
-                  :image-layout (aref (ptc-layouts c) b))
-          (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                  :dst-binding b :descriptor-count 1
-                  :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) :p-image-info info)
-          (setq k (+ k 1)))))
-    (dotimes (s ns)
-      (let ((info (vk-elt VkDescriptorImageInfo infos k)))
-        (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref *sto-view* s)
-                :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
-        (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                :dst-binding (+ 20 s) :descriptor-count 1
-                :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
-        (setq k (+ k 1))))
-    writes))
+  (let ((c *ps4-tc*))
+    (present-vk-compute-writes mask 20 (ptc-samplers c) (ptc-views c) (ptc-layouts c)
+                               (isel:gw-nsto *cs-walk*) *sto-view*)))
 
 (defun present-ps4-dispatch (lvp)
   "the dispatch LVP's registers say, through the presenter"

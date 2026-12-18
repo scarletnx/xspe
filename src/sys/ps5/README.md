@@ -35,7 +35,7 @@ PS5's, as an ELF and in SELFs with the PS4's and the PS5's magic (test
 | `package.lisp` | `SYS.PS5` |
 | `cpu.lisp` | CPUID and XGETBV as the guest's x86 reads them: AVX2, FMA, BMI1/2 set, F16C and AES clear; the vendor and signature *unverified* (test `ps5_kstate`) |
 | `display.lisp` | `display-show`, the shared display's hook: the PS5's pixel formats by their 64-bit codes (8-bit sRGB RGBA and BGRA, 10-10-10-2, 16-bit float), the buffer detiled, to the presenter |
-| `gpu.lisp` | the GPU in the machine: a submission run by the command processor (src/isa/pm4, gfx10's packets), the flip the driver tags in SQ_THREAD_TRACE_USERDATA_2 queued at its end of pipe, the interrupts; the registers start from the clear state (src/isel/rdnavk.lisp applies viewport 0 always, PA_CL_VTE_CNTL ignored, as KytyPS5) |
+| `gpu.lisp` | the GPU in the machine: a submission run by the command processor (src/isa/pm4, gfx10's packets), the flip the driver tags in SQ_THREAD_TRACE_USERDATA_2 queued at its end of pipe, the interrupts; the registers start from the clear state (`gpudraw.lisp` applies viewport 0 always, PA_CL_VTE_CNTL ignored, as KytyPS5) |
 | `hle/videoout.lisp` | `sceVideoOutSetBufferAttribute2`, `sceVideoOutRegisterBuffers2` ([KYTYPS5]'s layouts and checks) |
 | `hle/ampr.lisp` | the file reads by command buffer: libSceAmpr's `sceAmprCommandBuffer*`, `sceAmprAprCommandBufferReadFile`, the measures and the commands CRI's middleware adds (writes to an address, kernel events, waits, NOPs, markers), the kernel's `sceKernelApr*` (file ids, submissions run at once) and `sceKernelAddAmprEvent`; the commands kept host-side as [KYTYPS5] keeps them (in `OS.ORBIS`; test `ps5_ampr`) |
 | `hle/agc.lisp` | libSceAgc in the order a game calls it: init, the register defaults, command-buffer packets, shaders (test `ps5_agc`); `sceAgcInit` a TODO, `ORBIS_KERNEL_ERROR_ENOSYS` |
@@ -106,7 +106,7 @@ kit:
 | Part | State |
 |---|---|
 | the CPU | `src/isa/x86` as a guest, interpreted (`XSPE_MACHINE_INTERP`) |
-| the GPU | `src/isa/rdna`: RDNA 1's semantics, the render-target and standard tilings; draws through `src/isel/rdnavk.lisp` (colour target 0, 2D textures; depth, targets 1..7, mip levels and BC textures not yet) |
+| the GPU | `src/isa/rdna`: RDNA 1's semantics, the render-target and standard tilings; draws through `src/sys/ps5/gpudraw.lisp` (colour target 0, 2D textures; depth, targets 1..7, mip levels and BC textures not yet) |
 | the loader | the shared one (`src/os/orbis`), both module formats |
 | the kernel, the libraries | the shared Orbis HLE, the PS5's VideoOut calls; the PS5's other libraries by name where the PS4 has them |
 | the picture | VideoOut buffers the CPU writes; pads and audio as the PS4's |
