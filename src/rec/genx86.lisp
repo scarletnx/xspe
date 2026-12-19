@@ -78,7 +78,8 @@
       (if hit
           v
           (setf (gethash op *op-steps*)
-                (and (not (and (consp op) (member (car op) '(:mem :smem :xmm :fpflags))))
+                (and (not (eq op :when))
+                     (not (and (consp op) (member (car op) '(:mem :smem :xmm :fpflags))))
                      (isel::x86-tile-steps op (tile-of op) #'rec-find-form))))))
   (defun fixed-temps (op)
     "the scratch registers a tile with fixed registers takes beyond its operands' (GEN-STEPS): its
