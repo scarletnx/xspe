@@ -189,6 +189,55 @@
   "write every dirty render target back to guest memory. Here nothing: src/sys/nx/gpudraw.lisp defines it again"
   nil)
 
+;;; ---- deferred cache invalidation for bulk writers ----------------------------------------------------
+;;; mx-wrote re-scans the presenter's texture cache and every cached render target (once per call). A bulk
+;;; writer -- a 2D blit, an inline-to-memory upload -- writes many bytes whose addresses are only known as a
+;;; whole, so invalidating per byte re-scans those caches once per byte. While a batch is open, mx-write8 and
+;;; mx-write32 record the range they cover instead of calling mx-wrote; mx-with-write-batch then issues one
+;;; mx-wrote for the whole range. Invalidating a superset of the written bytes is safe (a cache entry at worst
+;;; drops back to "upload again"), so a block or tiled destination's min..max hull is enough.
+(defparameter *mx-wrote-defer* nil
+  "Non-nil while a bulk writer is deferring mx-wrote; mx-write8/mx-write32 accumulate instead of invalidating.")
+(defparameter *mx-wrote-lo* 0)
+(defparameter *mx-wrote-hi* 0)
+(defparameter *mx-wrote-n* 0)
+(declaim (type (unsigned-byte 64) *mx-wrote-lo* *mx-wrote-hi*)
+         (type (unsigned-byte 32) *mx-wrote-n*))
+
+(defun mx-note-write (gva bytes)
+  "Record one deferred write's [GVA, GVA + BYTES) into the open batch. See mx-with-write-batch."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (let ((lo gva) (hi (wrap 64 (+ gva bytes))))
+    (declare (type (unsigned-byte 64) lo hi))
+    (when (or (zerop *mx-wrote-n*) (< lo *mx-wrote-lo*))
+      (setq *mx-wrote-lo* lo))
+    (when (> hi *mx-wrote-hi*)
+      (setq *mx-wrote-hi* hi))
+    (setq *mx-wrote-n* (+ *mx-wrote-n* 1)))
+  nil)
+
+(defmacro mx-with-write-batch (&body body)
+  "Run BODY with the mx-wrote cache invalidation of its writes deferred, then issue a single mx-wrote covering
+   the whole written range. Use for a bulk writer that would otherwise invalidate once per byte. ctil refuses to
+   let-bind these specials at run time, so the batch state is saved into fresh lexical locals and restored with
+   setq; reading a special's value into a lexical binding is fine, only binding it is not."
+  (let ((old-defer (gensym "mx-batch-old-defer"))
+        (old-lo (gensym "mx-batch-old-lo"))
+        (old-hi (gensym "mx-batch-old-hi"))
+        (old-n (gensym "mx-batch-old-n"))
+        (lo (gensym "mx-batch-lo"))
+        (hi (gensym "mx-batch-hi"))
+        (n (gensym "mx-batch-n")))
+    `(let ((,old-defer *mx-wrote-defer*) (,old-lo *mx-wrote-lo*)
+           (,old-hi *mx-wrote-hi*) (,old-n *mx-wrote-n*))
+       (setq *mx-wrote-defer* t *mx-wrote-lo* 0 *mx-wrote-hi* 0 *mx-wrote-n* 0)
+       ,@body
+       (let ((,lo *mx-wrote-lo*) (,hi *mx-wrote-hi*) (,n *mx-wrote-n*))
+         (setq *mx-wrote-defer* ,old-defer *mx-wrote-lo* ,old-lo
+               *mx-wrote-hi* ,old-hi *mx-wrote-n* ,old-n)
+         (when (plusp ,n)
+           (mx-wrote ,lo (- ,hi ,lo)))))))
+
 (defun mx-write32 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
   (let ((sid (mx-syncpt-shim-find gva)))
@@ -198,7 +247,8 @@
         (let ((refused *mx-unmapped*))
           (declare (type (unsigned-byte 64) refused))
           (pt-write gmmu 32 gva v)
-          (when (= refused *mx-unmapped*) (mx-wrote gva 4)))))
+          (when (= refused *mx-unmapped*)
+            (if *mx-wrote-defer* (mx-note-write gva 4) (mx-wrote gva 4))))))
   nil)
 
 (defun mx-read8 (gva)
@@ -210,7 +260,8 @@
   (let ((refused *mx-unmapped*))
     (declare (type (unsigned-byte 64) refused))
     (pt-write gmmu 8 gva v)
-    (when (= refused *mx-unmapped*) (mx-wrote gva 1)))
+    (when (= refused *mx-unmapped*)
+      (if *mx-wrote-defer* (mx-note-write gva 1) (mx-wrote gva 1))))
   nil)
 
 ;;; ---- engine / dispatch hooks (defined later by the engine layer, or stubbed here for standalone nvgpu) ------
