@@ -28,7 +28,12 @@
    siblings)"
   (declare (type (unsigned-byte 32) n))
   (when (= n 0) (return-from inl-scan 0))
-  (setq *sc-nodes* (+ *sc-nodes* 1))
+  ;; a cast, a label or an empty statement is no work of its own (ctil's C wraps nearly every operand in a
+  ;; cast and ends each block on a label): it does not count against INL_SMALL/INL_STATIC
+  (let ((k (ca kind n)))
+    (declare (type (unsigned-byte 32) k))
+    (unless (or (= k +ca-cast+) (= k +ca-label+) (= k +ca-empty+))
+      (setq *sc-nodes* (+ *sc-nodes* 1))))
   (let ((k (ca kind n)) (m 0) (k0 0) (k1 0) (k2 0) (nk 0))
     (declare (type (unsigned-byte 32) k m k0 k1 k2 nk))
     (cond
