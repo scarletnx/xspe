@@ -1609,6 +1609,20 @@
       (rec-x86 (rec-glue :pop) 0 (aref *rec-push* (- *rec-npush* 1 i)) 0 0)))
   nil)
 
+(defun rec-aot-emit-native-call (target ret-pc)
+  "push the guest return PC around a native call to the target's external entry"
+  (declare (type u64 target ret-pc) (ignorable target ret-pc))
+  (x86-64-only
+    (if (< ret-pc #x80000000)
+        (rec-x86 (rec-form push.imm32) 0 0 0 ret-pc)
+        (progn
+          (rec-mov-imm 1 ret-pc)
+          (rec-x86 (rec-glue :push) 0 1 0 0)))
+    (rec-x86 (rec-form call.rel32) 0 0 0 0)
+    (rec-aot-note target 3)
+    (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8))
+  nil)
+
 (defun rec-aot-emit-call-direct (target ret-pc)
   "emit checked native x86-64 CALL to TARGET's AOT entry (kind 3) with rsp_lim guard, returning to RET-PC (kind 3)"
   (declare (type u64 target ret-pc) (ignorable target ret-pc))
@@ -1617,14 +1631,7 @@
     (rec-x86 (rec-form jb.rel32) 0 0 0 0)
     (let ((tail *rec-pos*))
       (declare (type u32 tail))
-      (if (< ret-pc #x80000000)
-          (rec-x86 (rec-form push.imm32) 0 0 0 ret-pc)
-          (progn
-            (rec-mov-imm 1 ret-pc)
-            (rec-x86 (rec-glue :push) 0 1 0 0)))
-      (rec-x86 (rec-form call.rel32) 0 0 0 0)
-      (rec-aot-note target 3)
-      (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
+      (rec-aot-emit-native-call target ret-pc)
       (rec-aot-emit-jump ret-pc 3)
       (rec-patch-rel32 tail)
       ;; Unwind to outer_rsp so [rsp+8]==0 (guarantees pure-leaf ret-fast always catches tail returns!)
