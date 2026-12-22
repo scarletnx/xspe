@@ -3,20 +3,25 @@
 ;;;;
 ;;;; [DOLPHIN] docs/WiaAndRvz.md. The first 128 bytes come from the disc
 ;;;; descriptor. Groups start at the raw region's sector boundary, including
-;;;; the bytes hidden by that header. Keep just one decoded group across DMAs.
+;;;; the bytes hidden by that header. Keep just one decoded group across DMAs,
+;;;; in staging that the disc's own chunk size gives (a host may have to find
+;;;; RAM for all of it: docs/ps3-host.md).
 
 (in-package :sys.gc)
 
 (defconstant +rvz-magic+ #x52565A01)
 (defconstant +wia-magic+ #x57494101)
 (defconstant +rvz-chunk-max+ #x1000000) ; 16 MiB
-(defconstant +rvz-buffer+ #x1200000)   ; room for packing and compression overhead
+(defconstant +rvz-room-min+ #x200000)   ; a compressed or packed group, and the indexes compressed: at least this
 (defconstant +rvz-table+ #x200000)     ; descriptor, 4096 raw entries, 131072 groups
 
-;; Drive resources, like the file handle, outlive a save-state load. Reserve
-;; staging once on first use. Only the tables and the current chunk are touched.
-(declaim (type u32 *rvz-work* *rvz-stride* *rvz-cache*))
+;; *rvz-work*, *rvz-data*, *rvz-chunk*, and *rvz-room* are in the save state and *rvz-data* grows
+;; on larger chunks, while *rvz-stride* and *rvz-keys* are run variables (read again after a load).
+(declaim (type u32 *rvz-work* *rvz-data* *rvz-chunk* *rvz-room* *rvz-stride* *rvz-cache*))
 (defparameter *rvz-work* 0)
+(defparameter *rvz-data* 0)             ; the decoded group, then two buffers of *RVZ-ROOM* bytes
+(defparameter *rvz-chunk* 0)            ; the largest group there is room for
+(defparameter *rvz-room* 0)             ; ... with packing and compression overhead
 (defparameter *rvz-stride* 0)           ; 0 raw file, 8 WIA, 12 RVZ
 (defparameter *rvz-cache* #xFFFFFFFF)   ; group index
 (declaim (type (simple-array u8 (512)) *rvz-keys*))
@@ -26,14 +31,27 @@
 (defmacro rvz-part (i) `(+ *rvz-work* #x1900 (* ,i 48)))
 (defmacro rvz-raw (i) `(+ *rvz-work* #x2000 (* ,i 24)))
 (defmacro rvz-group (i) `(+ *rvz-work* #x20000 (* ,i *rvz-stride*)))
-(defmacro rvz-data () `(+ *rvz-work* +rvz-table+))
-(defmacro rvz-packed () `(+ (rvz-data) +rvz-chunk-max+))
-(defmacro rvz-input () `(+ (rvz-packed) +rvz-buffer+))
+(defmacro rvz-data () '*rvz-data*)
+(defmacro rvz-packed () `(+ (rvz-data) *rvz-chunk*))
+(defmacro rvz-input () `(+ (rvz-packed) *rvz-room*))
 (defmacro rvz-word (i) `(+ *rvz-work* #x1000 (* ,i 4)))
 
 (defun rvz-magic-p (word)
   (declare (type u32 word))
   (or (= word +rvz-magic+) (= word +wia-magic+)))
+
+(defun rvz-reserve (chunk)
+  "room for groups of CHUNK bytes, kept for every later disc of no larger ones -> nil when staging has none"
+  (declare (type u32 chunk))
+  (when (or (= chunk 0) (> chunk +rvz-chunk-max+)) (return-from rvz-reserve nil))
+  (or (<= chunk *rvz-chunk*)
+      (let* ((room (max +rvz-room-min+ (+ chunk (ash chunk -3)))) (at (stage-alloc (+ chunk (* 2 room)))))
+        (declare (type u32 room at))
+        (cond ((= at 0)
+               (say 0 "disc: no staging left for groups of " (udec chunk) " bytes; there is room for "
+                    (udec *rvz-chunk*))
+               nil)
+              (t (setq *rvz-data* at *rvz-chunk* chunk *rvz-room* room) t)))))
 
 (defun rvz-hash-p (src n expected)
   (declare (type u32 src n expected))
@@ -50,7 +68,7 @@
   (declare (type u32 h size dst n method) (type u64 off))
   (let ((limit (mem-read 64 (+ *rvz-work* #x2C))))
     (declare (type u64 limit))
-    (and (<= off limit) (<= size (- limit off)) (<= size +rvz-buffer+)
+    (and (<= off limit) (<= size (- limit off)) (<= size *rvz-room*)
          (if (= method 0)
              (and (= size n) (= (host-file-read h off dst size) size))
              (and (= (host-file-read h off (rvz-input) size) size)
@@ -61,7 +79,7 @@
   (declare (type u32 h size dst max method) (type u64 off))
   (let ((limit (mem-read 64 (+ *rvz-work* #x2C))))
     (declare (type u64 limit))
-    (unless (and (<= off limit) (<= size (- limit off)) (<= size +rvz-buffer+))
+    (unless (and (<= off limit) (<= size (- limit off)) (<= size *rvz-room*))
       (return-from rvz-block-var -1))
     (if (= method 0)
         (if (and (<= size max) (= (host-file-read h off dst size) size))
@@ -85,7 +103,7 @@
   "Validate headers and indexes before exposing the logical disc. Return its size or zero."
   (declare (type u32 h) (type u64 size))
   (when (= *rvz-work* 0)
-    (setq *rvz-work* (stage-alloc (+ +rvz-table+ +rvz-chunk-max+ (* 2 +rvz-buffer+)))))
+    (setq *rvz-work* (stage-alloc +rvz-table+)))
   (let ((f *rvz-work*) (d (rvz-disc)))
     (declare (type u32 f d))
     (unless (and (/= f 0) (>= size #x48) (= (host-file-read h 0 f #x48) #x48)
@@ -127,6 +145,7 @@
                      (or (= (logand chunk #x1FFFFF) 0) (and rvz (= (logand chunk (- chunk 1)) 0)))
                      (if (= d-type 1) (<= 1 nr 4096) (<= nr 4096))
                      (<= 1 ng 131072)
+                     (rvz-reserve chunk)
                      (or (= nr 0)
                          (rvz-block h (mem-read 64 (+ d #xB8)) (mem-read 32 (+ d #xC0)) (rvz-raw 0) (* nr 24) method))
                      (rvz-block h (mem-read 64 (+ d #xC8)) (mem-read 32 (+ d #xD0)) (rvz-group 0) (* ng stride) method))
@@ -222,7 +241,7 @@
     (cond ((= size 0) (guest-zero (rvz-data) n))
           ((= packed 0)
            (unless (rvz-block h off size (rvz-data) n method) (return-from rvz-fetch nil)))
-          ((or (> packed +rvz-buffer+)
+          ((or (> packed *rvz-room*)
                (not (rvz-block h off size (rvz-packed) packed method))
                (not (rvz-unpack (rvz-packed) packed (rvz-data) n #x8000)))
            (return-from rvz-fetch nil)))
@@ -247,7 +266,7 @@
     (if (= size 0)
         (guest-zero (rvz-input) plain-len)
         (progn
-          (setq got (rvz-block-var h off size (rvz-packed) +rvz-buffer+ method))
+          (setq got (rvz-block-var h off size (rvz-packed) *rvz-room* method))
           (when (< got 0) (return-from rvz-fetch-part nil))
           (let ((at 0))
             (declare (type u32 at))
