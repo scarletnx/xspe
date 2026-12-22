@@ -834,9 +834,11 @@
           (setq v (opt-pack-imm32 +o-call+ 0 0) op +o-call+))
         ;; Remap registers
         (setq v (opt-inl-remap-word v))
-        ;; Shift r255 offsets into caller's allocated frame slice
+        ;; Shift r255 offsets into caller's allocated frame slice; inlined temp saves now live in fval-at space
         (when (> cframe 8)
-          (setq v (opt-inl-shift-sp v slot-delta)))
+          (setq v (opt-inl-shift-sp v slot-delta))
+          (when (/= (logand fl +of-save+) 0)
+            (setq fl (logior fl +of-keep+))))
         ;; Re-materialise tagged addresses for the current pass
         (when (/= (logand fl +of-addr+) 0)
           (let ((rd (ldb (byte 16 32) v))
