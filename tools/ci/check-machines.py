@@ -47,6 +47,7 @@ DEFAULT_CASES = (
     ('ctr', 'vk', ()),
     ('gc', 'vk', ()),
     ('android/arm64', 'sw', ()),
+    ('adsp', 'vk', ()),
 )
 
 RESOLVE_CMAKE = r"""cmake_minimum_required(VERSION 3.28)
