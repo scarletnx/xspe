@@ -33,12 +33,15 @@
   (:number "--raster-check" *opt-raster-check* "N" "every N-th EFB copy or CPU read of the EFB after a draw, the GPU's EFB against the reference rasterizer's (default 0: never)")
   (:path "--keys" *opt-keys* "FILE" "the Wii's common key, from your own console, for an encrypted disc: a line wii_common_key = 32 hex digits, or the key's 16 bytes alone (default: none, and such a disc is refused)"))
 
-;; the machine's state, for save states: the Gekko, the devices, MEM1 and ARAM in guest memory
-(define-state :packages (:sys.gc) :except (*di-fh* *di-size* *di-buf* *di-hdr-buf*
-                                         *di-sec-buf* *di-sec-cache* *wii-common-key* *wii-key-read*
-                                         *wbfs-active* *wbfs-sec-shift* *wbfs-n-blocks*
-                                         *wbfs-file-size* *wbfs-wlba*
-                                         *rvz-work* *rvz-stride* *rvz-cache*))
+;; the machine's state, for save states: the Gekko, the devices, MEM1, ARAM and locked cache in guest memory.
+;; Version 1 puts ARAM at 02000000h and the locked cache at 03000000h; states before it (version 0) had them elsewhere.
+(define-state :packages (:sys.gc) :variables (*state-version*)
+  :except (*di-fh* *di-size* *di-buf* *di-hdr-buf*
+           *di-sec-buf* *di-sec-cache* *wii-common-key* *wii-key-read*
+           *wbfs-active* *wbfs-sec-shift* *wbfs-n-blocks*
+           *wbfs-file-size* *wbfs-wlba*
+           *rvz-work* *rvz-stride* *rvz-cache*))
+(defconstant gc-state-version 1)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
@@ -69,8 +72,11 @@
   (declare (type u32 address))
   (gc-read32 (logand address (if (= +gc-wii+ 1) #x3FFFFFFC #x01FFFFFC))))
 ;; GX's copies kept on the GPU: into memory before a state is saved, forgotten before one loads over it
-(defun machine-before-save () (gc-gpu-write-back-all))
-(defun machine-before-load () (gc-gpu-forget-all))
+(defun machine-before-save () (gc-gpu-write-back-all) (setq *state-version* gc-state-version) nil)
+(defun machine-before-load () (gc-gpu-forget-all) (setq *state-version* 0) nil)
+(defun machine-state-check (r)
+  (declare (type (signed-byte 32) r))
+  (state-version-check r gc-state-version))
 
 (defun machine-boot ()
   (apply-options)
