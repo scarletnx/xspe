@@ -1,0 +1,8 @@
+outer->var 7 7
+var->outer 19 19
+arr-outer->var 42 42
+arr-var->outer 99 99
+rev-order 16 16
+include-base 33 33
+vec-elem 55 55
+dup-root 77 77

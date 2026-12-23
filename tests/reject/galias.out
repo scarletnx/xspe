@@ -1,0 +1,2 @@
+ctil: global *GA-PAIR* (g_core__Sga_pairS.f_core__b) shares a struct with *GA-PAIR* (g_core__Sga_pairS.f_core__a); C embeds aggregates by value: CORE::*GA-PAIR*
+[exit 1]

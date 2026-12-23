@@ -952,6 +952,8 @@ typedef struct gvar {
 	L sym;
 	char *cname;
 	char *expr;
+	char *alias;
+	struct gvar *alias_root;
 	lt *t;
 	int is_tls;
 	int is_host_var;
@@ -10712,6 +10714,8 @@ static gvar *get_gvar(L sym, L form)
 		ctil_error(form, "global %s has no value", SYM_NAME(sym));
 	g = ctil_alloc(sizeof *g);
 	g->sym = sym;
+	g->alias = NULL;
+	g->alias_root = NULL;
 	if (host_var_spec(sym, &hcname, &htls, &hvol) && hcname) {
 		g->is_host_var = 1;
 		g->host_cname = hcname;
@@ -11431,6 +11435,9 @@ static void emit_state(FILE *out)
 		if (in_state(g->sym, parts) && !in_state(g->sym, except)) {
 			if (g->is_tls)
 				ctil_error(g->sym, "thread-local global %s cannot be in define-state", SYM_NAME(g->sym));
+			if (g->alias && g->alias_root && in_state(g->alias_root->sym, parts) &&
+			    !in_state(g->alias_root->sym, except))
+				continue;
 			fprintf(out, "\t{\"%s\", &%s, sizeof %s},\n", g->cname, g->cname, g->cname);
 		}
 	fprintf(out, "\t{0, 0, 0}\n};\n\n");
@@ -11996,6 +12003,235 @@ static void emit_host_header(const char *path)
 		ctil_error(ABSENT, "cannot write %s", path);
 }
 
+/* ---- global aggregate aliasing (#4255) ----------------------------------------------
+ * In Lisp (ctil --eval), a defvar whose value is a struct or array sitting inside another
+ * defvar is the same object; emitting two independent C globals would make it a silent copy.
+ * Resolve every such defvar to a C #define alias to its owning global's subobject, and refuse
+ * unaliasable cases (two embedded slots sharing one aggregate, or incompatible storage/types). */
+
+typedef struct {
+	L obj; /* ABSENT = empty */
+	gvar *owner;
+	char *path;
+	lt *t;
+	int is_sub;
+} ga_ent;
+
+typedef struct {
+	ga_ent *e;
+	size_t cap;
+	size_t n;
+} ga_map;
+
+static size_t ga_hash(L v) { return (size_t)(((uint64_t)v >> 3) * UINT64_C(0x9E3779B97F4A7C15)); }
+
+static void ga_grow(ga_map *m)
+{
+	size_t ncap = m->cap ? m->cap * 2 : 64, i;
+	ga_ent *ne = malloc(ncap * sizeof *ne);
+	if (!ne)
+		ctil_error(ABSENT, "out of memory");
+	for (i = 0; i < ncap; i++)
+		ne[i].obj = ABSENT;
+	for (i = 0; i < m->cap; i++) {
+		if (m->e[i].obj != ABSENT) {
+			size_t s = ga_hash(m->e[i].obj) & (ncap - 1);
+			while (ne[s].obj != ABSENT)
+				s = (s + 1) & (ncap - 1);
+			ne[s] = m->e[i];
+		}
+	}
+	free(m->e);
+	m->e = ne;
+	m->cap = ncap;
+}
+
+static ga_ent *ga_find(const ga_map *m, L obj)
+{
+	size_t s;
+	if (!m->cap)
+		return NULL;
+	s = ga_hash(obj) & (m->cap - 1);
+	while (m->e[s].obj != ABSENT) {
+		if (m->e[s].obj == obj)
+			return &m->e[s];
+		s = (s + 1) & (m->cap - 1);
+	}
+	return NULL;
+}
+
+static void ga_put(ga_map *m, L obj, gvar *owner, char *path, lt *t, int is_sub)
+{
+	size_t s;
+	if (m->n * 2 >= m->cap)
+		ga_grow(m);
+	s = ga_hash(obj) & (m->cap - 1);
+	while (m->e[s].obj != ABSENT && m->e[s].obj != obj)
+		s = (s + 1) & (m->cap - 1);
+	if (m->e[s].obj == ABSENT)
+		m->n++;
+	m->e[s].obj = obj;
+	m->e[s].owner = owner;
+	m->e[s].path = path;
+	m->e[s].t = t;
+	m->e[s].is_sub = is_sub;
+}
+
+static int ga_trackable(L v, const lt *t)
+{
+	if (t->k == LT_STRUCT)
+		return KIND(v) == K_STRUCT;
+	if (t->k == LT_ARRAY)
+		return arrp(v) && KIND(v) != K_STR && t->n > 0 && (long)arr_n(v) == t->n;
+	return 0;
+}
+
+static void ga_mark_children(ga_map *contained, L v, const lt *t, L sname)
+{
+	if (t->k == LT_STRUCT) {
+		slayout *ly;
+		int i;
+		if (KIND(v) != K_STRUCT)
+			return;
+		if (sname == ABSENT)
+			sname = t->sname;
+		ly = get_slayout(sname);
+		if (ly->parent != NIL)
+			ga_mark_children(contained, v, t, ly->parent);
+		for (i = ly->np; i < ly->nslots; i++) {
+			lt *st = ly->slots[i].t;
+			L sv = STRUCT_SLOTS(v)[i];
+			if (ga_trackable(sv, st) && !ga_find(contained, sv)) {
+				ga_put(contained, sv, NULL, NULL, st, 1);
+				ga_mark_children(contained, sv, st, ABSENT);
+			}
+		}
+	} else if (t->k == LT_ARRAY && (t->elem->k == LT_STRUCT || t->elem->k == LT_ARRAY)) {
+		long i;
+		if (!arrp(v) || KIND(v) == K_STR || (long)arr_n(v) != t->n)
+			return;
+		for (i = 0; i < t->n; i++) {
+			L ev = arr_ref(v, (size_t)i);
+			if (ga_trackable(ev, t->elem) && !ga_find(contained, ev)) {
+				ga_put(contained, ev, NULL, NULL, t->elem, 1);
+				ga_mark_children(contained, ev, t->elem, ABSENT);
+			}
+		}
+	}
+}
+
+static void ga_register_children(ga_map *owners, gvar *owner, const char *path, L v, const lt *t, L sname)
+{
+	if (t->k == LT_STRUCT) {
+		slayout *ly;
+		int i;
+		if (KIND(v) != K_STRUCT)
+			return;
+		if (sname == ABSENT)
+			sname = t->sname;
+		ly = get_slayout(sname);
+		if (ly->parent != NIL)
+			ga_register_children(owners, owner, fmt("%s.base", path), v, t, ly->parent);
+		for (i = ly->np; i < ly->nslots; i++) {
+			lt *st = ly->slots[i].t;
+			L sv = STRUCT_SLOTS(v)[i];
+			if (ga_trackable(sv, st)) {
+				char *spath = fmt("%s.%s", path, ly->slots[i].fname);
+				ga_ent *prev = ga_find(owners, sv);
+				if (prev)
+					ctil_error(owner->sym,
+						   "global %s (%s) shares a %s with %s (%s); C embeds aggregates by value",
+						   SYM_NAME(owner->sym), spath, st->k == LT_STRUCT ? "struct" : "array",
+						   SYM_NAME(prev->owner->sym), prev->path);
+				ga_put(owners, sv, owner, spath, st, 1);
+				ga_register_children(owners, owner, spath, sv, st, ABSENT);
+			}
+		}
+	} else if (t->k == LT_ARRAY && (t->elem->k == LT_STRUCT || t->elem->k == LT_ARRAY)) {
+		long i;
+		if (!arrp(v) || KIND(v) == K_STR || (long)arr_n(v) != t->n)
+			return;
+		for (i = 0; i < t->n; i++) {
+			L ev = arr_ref(v, (size_t)i);
+			if (ga_trackable(ev, t->elem)) {
+				char *epath = fmt("%s[%ld]", path, i);
+				ga_ent *prev = ga_find(owners, ev);
+				if (prev)
+					ctil_error(owner->sym,
+						   "global %s (%s) shares a %s with %s (%s); C embeds aggregates by value",
+						   SYM_NAME(owner->sym), epath,
+						   t->elem->k == LT_STRUCT ? "struct" : "array",
+						   SYM_NAME(prev->owner->sym), prev->path);
+				ga_put(owners, ev, owner, epath, t->elem, 1);
+				ga_register_children(owners, owner, epath, ev, t->elem, ABSENT);
+			}
+		}
+	}
+}
+
+static void resolve_gvar_aliases(void)
+{
+	ga_map contained = {NULL, 0, 0}, owners = {NULL, 0, 0};
+	gvar *g;
+	int pass;
+
+	/* Pass 1: find every struct/array that sits strictly inside another global. */
+	for (g = gvars; g; g = g->next) {
+		L v = SYM_VALUE(g->sym);
+		if (ga_trackable(v, g->t))
+			ga_mark_children(&contained, v, g->t, ABSENT);
+	}
+	/* Pass 2: register root owners (preferring host vars and aligned globals) and their subobjects. */
+	for (pass = 0; pass < 3; pass++) {
+		for (g = gvars; g; g = g->next) {
+			L v = SYM_VALUE(g->sym);
+			uint32_t galign = 0;
+			int is_aligned;
+			if (!ga_trackable(v, g->t) || ga_find(&contained, v))
+				continue;
+			is_aligned = core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) && galign >= 8u;
+			if ((pass == 0 && !g->is_host_var) || (pass == 1 && (g->is_host_var || !is_aligned)) ||
+			    (pass == 2 && (g->is_host_var || is_aligned)))
+				continue;
+			if (ga_find(&owners, v))
+				continue;
+			ga_put(&owners, v, g, g->expr, g->t, 0);
+			ga_register_children(&owners, g, g->expr, v, g->t, ABSENT);
+		}
+	}
+	/* Pass 3: bind any remaining global whose aggregate value lives inside an owner. */
+	for (g = gvars; g; g = g->next) {
+		L v = SYM_VALUE(g->sym);
+		ga_ent *e;
+		uint32_t galign = 0;
+		if (!ga_trackable(v, g->t))
+			continue;
+		e = ga_find(&owners, v);
+		if (!e) {
+			/* Cyclic containment cannot be represented by value in C. */
+			ctil_error(g->sym, "global %s has a cyclic aggregate reference", SYM_NAME(g->sym));
+		}
+		if (e->owner == g && !e->is_sub)
+			continue;
+		if (g->is_host_var)
+			ctil_error(g->sym, "host variable %s cannot alias global %s (%s)", SYM_NAME(g->sym),
+				   SYM_NAME(e->owner->sym), e->path);
+		if (g->is_tls || e->owner->is_tls)
+			ctil_error(g->sym, "thread-local global %s cannot alias %s (%s); use a macro instead",
+				   SYM_NAME(g->sym), SYM_NAME(e->owner->sym), e->path);
+		if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) && galign >= 8u)
+			ctil_error(g->sym, "aligned global %s cannot alias %s (%s)", SYM_NAME(g->sym),
+				   SYM_NAME(e->owner->sym), e->path);
+		if (!lt_same(g->t, e->t))
+			ctil_error(g->sym, "global %s (%s) aliases %s (%s) of a different type (%s)", SYM_NAME(g->sym),
+				   lt_str(g->t), SYM_NAME(e->owner->sym), e->path, lt_str(e->t));
+		g->alias = fmt("(%s)", e->path);
+		g->alias_root = e->owner;
+	}
+	free(contained.e);
+	free(owners.e);
+}
+
 static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage, int emit_tls_typedef)
 {
 	gvar *g;
@@ -12004,6 +12240,8 @@ static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage, int em
 		uint32_t galign = 0;
 		char abuf[32], gstbuf[64];
 		const char *apfx = "", *gst = storage;
+		if (g->alias)
+			continue;
 		if (g->is_tls && !g->is_host_var)
 			continue;
 		if (g->is_host_var) {
@@ -12062,6 +12300,11 @@ static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage, int em
 			emit_tls_struct_def(out);
 		}
 		emit_tls_var_def(out, storage);
+	}
+	if (emit_tls_typedef) {
+		for (g = gvars; g; g = g->next)
+			if (g->alias)
+				fprintf(out, "#define %s %s\n", g->cname, g->alias);
 	}
 }
 
@@ -12140,6 +12383,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			}
 		}
 	}
+	resolve_gvar_aliases();
 	if (!out) {
 		addr_entries = NIL;
 		return;
@@ -12202,6 +12446,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			uint32_t galign = 0;
 			char abuf[32];
 			const char *apfx = "";
+			if (g->alias)
+				continue;
 			if (g->is_host_var) {
 				emit_host_var_decl(tmp, g);
 				continue;
@@ -12228,6 +12474,9 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			emit_tls_struct_def(tmp);
 			fprintf(tmp, "extern CTIL_TLS CTIL_PART_VIS ctil_tls_state_t ctil_tls;\n");
 		}
+		for (g = gvars; g; g = g->next)
+			if (g->alias)
+				fprintf(tmp, "#define %s %s\n", g->cname, g->alias);
 		shf = fopen(sh_path, "wb");
 		if (!shf) {
 			fclose(tmp);
