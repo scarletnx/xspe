@@ -126,6 +126,7 @@
   * [Fairchild F8 (src/isa/f8)](#fairchild-f8-srcisaf8)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
+  * [Texas Instruments TMS9918A (src/isa/tms9918a, src/dev/video/tms9918)](#texas-instruments-tms9918a-srcisatms9918a-srcdevvideotms9918)
 * [Papers (methods)](#papers-methods)
 * [Projects read as facts references](#projects-read-as-facts-references)
 * [Measurements](#measurements)
@@ -7531,6 +7532,24 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
 - **[VENUS]** The Linux kernel, drivers/media/platform/qcom/venus: Qualcomm's
   video firmware interface (HFI) as Linux drives it. *(Version unverified;
   not read yet.)*
+
+### Texas Instruments TMS9918A (src/isa/tms9918a, src/dev/video/tms9918)
+
+- **[TMS9918A-DM]** Texas Instruments. *TMS9918A/TMS9928A/TMS9929A Video Display
+  Processors Data Manual*, November 1982. Sections 2.3.2 (sprite coincidence
+  and four-sprites-per-line limit), 2.3.3 (fifth sprite flag and number gated on
+  frame flag F = 0), and 2.4 (transparent colour 0 in sprite planes lets lower
+  planes show through). Mode bit names: M1 = R1 bit 4, M2 = R1 bit 3, M3 = R0
+  bit 1.
+- **[TMS9918A-SY]** Sean Young. *Texas Instruments TMS9918A VDP*, version 0.4.2,
+  2002 (from hardware tests on the chip). Sections 3.5 (Bitmap Text, M1+M3:
+  text with pattern tables per screen third via R4 as in Graphics II, no
+  sprites), 3.6 (Bitmap Multicolour, M2+M3: multicolour with pattern tables per
+  screen third via R4 as in Graphics II, sprites active), 3.7 (M1+M2 with or
+  without M3: 40 columns of 4 text-colour dots and 2 backdrop dots, no sprites),
+  and 4.1/4.3 (colour-0 sprites are transparent yet count toward the four-sprite
+  limit and collision). Note: Sean Young labels R0 bit 1 as M2 and R1 bit 3 as
+  M3; xspe uses [TMS9918A-DM]'s numbering.
 
 ## Papers (methods)
 

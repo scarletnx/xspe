@@ -14,7 +14,9 @@
 ;;;; sprite's the sprite. From the same bodies come the processor's code (VDP-STEP) and a graphics chip's graph
 ;;;; (DEFINE-PIXEL-NODES).
 ;;;;
-;;;; As the text that this one replaces, and not looked up again: a sprite of colour 0 hides the ones below it.
+;;;; Sprite transparency follows [TMS9918A-DM] 2.4 and [TMS9918A-SY] 4.1 (colour 0 lets lower sprites through while still
+;;;; counting for collision and the four-sprite limit in src/dev/video/tms9918). Combined mode bits follow [TMS9918A-SY]
+;;;; 3.5 to 3.7 (using [TMS9918A-DM] mode bit names: M1 = R1 bit 4, M2 = R1 bit 3, M3 = R0 bit 1).
 
 (in-package :isa.tms9918a)
 
@@ -24,7 +26,8 @@
   (defconstant +graphics-2+ 1)
   (defconstant +multicolour+ 2)
   (defconstant +text+ 3)
-  (defconstant +blank+ 4))
+  (defconstant +blank+ 4)
+  (defconstant +text-bars+ 5))
 
 (defstruct (vdp (:conc-name vdp-))
   (memory (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (16384)))
@@ -66,23 +69,29 @@
   (let* ((name (logior (reg third) (vram (+ (reg names) (ash (reg x) -3)))))
          (dots (vram (+ (reg patterns) (* 8 (logand name (reg pattern-mask)))))) (pair (vram (+ (reg colours) (* 8 (logand name (reg colour-mask)))))))
     (background (shown (if (lit dots (logand (reg x) 7)) (ash pair -4) (logand pair 15))))))
-(definsn vdp multicolour "0000 0010" (:doc "a pattern's byte is the colours of two blocks, each 4 dots wide")
-  (let ((pair (vram (+ (reg patterns) (* 8 (vram (+ (reg names) (ash (reg x) -3))))))))
+(definsn vdp multicolour "0000 0010" (:doc "a pattern's byte is the colours of two blocks, each 4 dots wide; with M3, patterns by screen third ([TMS9918A-SY] 3.6)")
+  (let* ((name (logior (reg third) (vram (+ (reg names) (ash (reg x) -3)))))
+         (pair (vram (+ (reg patterns) (* 8 (logand name (reg pattern-mask)))))))
     (background (shown (if (= (logand (reg x) 4) 0) (ash pair -4) (logand pair 15))))))
-(definsn vdp text "0000 0011" (:doc "40 names a row of 6 dots each, 8 dots of backdrop at each side; one colour")
+(definsn vdp text "0000 0011" (:doc "40 names a row of 6 dots each, 8 dots of backdrop at each side; one colour; with M3, patterns by screen third ([TMS9918A-SY] 3.5)")
   (let* ((inside (and (>= (reg x) 8) (< (reg x) 248))) (dot (if inside (- (reg x) 8) 0))
-         (dots (vram (+ (reg patterns) (* 8 (vram (+ (reg names) (floor dot 6))))))))
+         (name (logior (reg third) (vram (+ (reg names) (floor dot 6)))))
+         (dots (vram (+ (reg patterns) (* 8 (logand name (reg pattern-mask)))))))
     (background (if (and inside (lit dots (mod dot 6))) (reg ink) (reg ground)))))
 (definsn vdp blank "0000 0100" (:doc "the display is off") (background (reg ground)))
+(definsn vdp text-bars "0000 0101" (:doc "M1 and M2 together: 40 columns of 4 dots in the text's colour and 2 of backdrop, 8 dots of backdrop at each side ([TMS9918A-SY] 3.7)")
+  (let* ((inside (and (>= (reg x) 8) (< (reg x) 248))) (dot (if inside (- (reg x) 8) 0)))
+    (background (if (and inside (< (mod dot 6) 4)) (reg ink) (reg ground)))))
 
 (defmacro define-sprites (&rest names)
   "one instruction a sprite of the line"
   `(progn ,@(loop for name in names for k from 0
                   collect `(definsn vdp ,name ,(format nil "0001 00~2,'0B" k)
-                             (:doc "a sprite's dot, unless one above it has the pixel; of colour 0 it takes it all the same")
+                             (:doc "a sprite's dot, unless one above it has the pixel; colour 0 is transparent ([TMS9918A-DM] 2.4)")
                              (let* ((d (- (+ (reg x) 32) (reg place ,k)))
-                                    (here (and (= (reg taken) 0) (>= d 0) (< d 32) (= (logand (ash (reg bits ,k) (- (- 31 (logand d 31)))) 1) 1))))
-                               (set-reg index (if (and here (/= (reg paint ,k) 0)) (reg paint ,k) (reg index)))
+                                    (here (and (= (reg taken) 0) (/= (reg paint ,k) 0) (>= d 0) (< d 32)
+                                               (= (logand (ash (reg bits ,k) (- (- 31 (logand d 31)))) 1) 1))))
+                               (set-reg index (if here (reg paint ,k) (reg index)))
                                (set-reg taken (if here 1 (reg taken))))))))
 (define-sprites sprite-0 sprite-1 sprite-2 sprite-3)
 
