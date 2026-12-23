@@ -176,6 +176,25 @@ xspe_lower_run(rec_n64_ppc rec_n64_ppc NO_ECL
     ${rec_n64_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64ppc.lisp)
 set_tests_properties(rec_n64_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_n64_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
+# PS2 R5900 on PPC64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=ppc, XSPE_MACHINE=ps2,
+# zero-file mipsppc auto-pair + auto-regmap), verifying PPC64 decode and bit-exact execution through isa.ppc
+xspe_mips_files(rec_r59_ppc_mips "r5900" ON)
+block(PROPAGATE rec_r59_ppc_rec)
+    set(XSPE_LISP)
+    set(XSPE_HOST ppc)
+    set(XSPE_MACHINE ps2)
+    set(XSPE_MACHINE_INTERP OFF)
+    xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec ppc r5900 mips)
+    include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
+    set(rec_r59_ppc_rec ${XSPE_LISP})
+endblock()
+set(rec_r59_ppc_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${rec_r59_ppc_mips}
+    ${CMAKE_CURRENT_LIST_DIR}/r5900ps2stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+    ${XSPE_ISEL_MIPSPPC} ${rec_r59_ppc_rec})
+xspe_lower_run(rec_r5900_ppc rec_r5900_ppc NO_ECL
+    ${rec_r59_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/r5900ppc.lisp)
+set_tests_properties(rec_r5900_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS rec_r5900_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # The PS2's VU1 recompiled onto x86-64 (src/rec/vu.lisp, derived regmap) against its interpreter
 # (vudiff.lisp): random micro programs, the state, data memory and the cycles after each, in lockstep too; its
