@@ -6,7 +6,7 @@
 (defcxx "expected" (:clause "[expected]" :uses ("utility" "type_traits" "concepts" "memory" "exception"
                                                 "initializer_list" "functional"))
   (:namespace "std"
-    (:class "unexpected" (:clause "[expected.un.object]" :template ((:type E)))
+    (:class "unexpected" (:clause "[expected.un.general]" :template ((:type E)))
       (:private (:field "unex_" E))
       (:public
        (:ctor ((other (:ref (:const "unexpected")))) (:constexpr t :defaulted t))
@@ -277,7 +277,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :const t :ref :lvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref (:const E))))) (make "in_place_t") (field (@ "s_") "val")))
@@ -293,7 +293,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :ref :lvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref E)))) (make "in_place_t") (field (@ "s_") "val")))
@@ -309,7 +309,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :const t :ref :rvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref (:const E))))) (make "in_place_t") ("move" (field (@ "s_") "val"))))
@@ -325,7 +325,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :ref :rvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref E)))) (make "in_place_t") ("move" (field (@ "s_") "val"))))
@@ -458,7 +458,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :const t :ref :lvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref (:const E)))))))
@@ -474,7 +474,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :ref :lvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref E))))))
@@ -490,7 +490,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :const t :ref :rvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref (:const E)))))))
@@ -506,7 +506,7 @@
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :refused "a void result, and a value made in place from the call, have no word"))
+          :refused "the value is initialised from the call's result with no move, which has no word"))
        (:method "transform_error" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :ref :rvalue)
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref E))))))

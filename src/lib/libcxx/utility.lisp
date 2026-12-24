@@ -221,8 +221,15 @@
         (:init ("first" (tcall "forward" (U1) (field p "first")))
                ("second" (tcall "forward" (U2) (field p "second")))))
       (:ctor ((tag "piecewise_construct_t") (a ("tuple" (:pack A1))) (b ("tuple" (:pack A2))))
-        (:template ((:pack A1) (:pack A2)) :constexpr t
-         :refused "needs tuple and index_sequence"))
+        (:template ((:pack A1) (:pack A2)) :constexpr t)
+        (:init ("(delegate)" a b (make ("index_sequence_for" (:pack A1))) (make ("index_sequence_for" (:pack A2))))))
+      ;; the public constructor's way to name the indices of both tuples
+      (:private
+       (:ctor ((a (:ref ("tuple" (:pack A1)))) (b (:ref ("tuple" (:pack A2))))
+               (s1 ("index_sequence" (expand I))) (s2 ("index_sequence" (expand J))))
+         (:template ((:pack A1) (:pack A2) (:value-pack I :size) (:value-pack J :size)) :constexpr t)
+         (:init ("first" (expand (tcall "forward" (A1) (tcall "__get_element" (I) a))))
+                ("second" (expand (tcall "forward" (A2) (tcall "__get_element" (J) b)))))))
 
       (:method "operator=" ((p (:ref (:const "pair")))) (:ref "pair")
         (:constexpr t
@@ -259,18 +266,21 @@
       (ret (make ("pair" ("unwrap_ref_decay_t" T1) ("unwrap_ref_decay_t" T2))
                  (tcall "forward" (T1) x) (tcall "forward" (T2) y))))
 
-    ;; the order of two values that have only < ([expos.only.func]): synth-three-way
+    ;; the order of two values that have only < ([expos.only.entity]): synth-three-way
+    (:needs :variable "strong_ordering::less" (:header "compare" :clause "[cmp.strongord]"))
+    (:needs :variable "strong_ordering::equal" (:header "compare" :clause "[cmp.strongord]"))
+    (:needs :variable "strong_ordering::greater" (:header "compare" :clause "[cmp.strongord]"))
     (:needs :variable "weak_ordering::less" (:header "compare" :clause "[cmp.weakord]"))
     (:needs :variable "weak_ordering::greater" (:header "compare" :clause "[cmp.weakord]"))
     (:needs :variable "weak_ordering::equivalent" (:header "compare" :clause "[cmp.weakord]"))
     (:function "__synth_three_way" ((a (:ref (:const T))) (b (:ref (:const U)))) :auto
-      (:clause "[expos.only.func]" :template ((:type T) (:type U)) :constexpr t)
+      (:clause "[expos.only.entity]" :template ((:type T) (:type U)) :constexpr t)
       (if-constexpr ("three_way_comparable_with" T U)
         (ret (op "<=>" a b))
         (progn (when (op "<" a b) (ret "weak_ordering::less"))
                (when (op "<" b a) (ret "weak_ordering::greater"))
                (ret "weak_ordering::equivalent"))))
-    (:alias "__synth_three_way_result" (:clause "[expos.only.func]" :template ((:type T) (:type U :default T)))
+    (:alias "__synth_three_way_result" (:clause "[expos.only.entity]" :template ((:type T) (:type U :default T)))
       (:decltype ("__synth_three_way" (tcall "declval" ((:ref T))) (tcall "declval" ((:ref U))))))
     (:function "operator<=>" ((x (:ref (:const ("pair" T1 T2)))) (y (:ref (:const ("pair" U1 U2)))))
         ("common_comparison_category_t" ("__synth_three_way_result" T1 U1) ("__synth_three_way_result" T2 U2))

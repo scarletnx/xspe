@@ -65,7 +65,7 @@
     (:variable "__uses_v" :bool (:clause "[allocator.uses.trait]" :template ((:type T) (:type Alloc)) :constexpr t)
       (requires () (:expr (cast (:dep T "allocator_type") (tcall "declval" (Alloc))))))
     (:function "make_obj_using_allocator" ((alloc (:ref (:const Alloc))) (args (:pack (:rref Args)))) T
-      (:clause "[allocator.uses.construction]" :template ((:type T) (:type Alloc) (:pack Args)) :constexpr t)
+      (:clause "[allocator.uses.construction]" :template ((:type T) (:type Alloc :default :void) (:pack Args)) :constexpr t)
       (ret (tcall "make_from_tuple" (T)
                   (tcall "uses_allocator_construction_args" (T) alloc (expand (tcall "forward" (Args) args))))))
     (:function "uninitialized_construct_using_allocator"
@@ -110,6 +110,9 @@
         (if-constexpr (> (alignof T) (alignof "max_align_t"))
           (ret (cast (:ptr T) ("operator new" (* n (sizeof T)) (cast "align_val_t" (alignof T)))))
           (ret (cast (:ptr T) ("operator new" (* n (sizeof T)))))))
+      (:method "allocate_at_least" ((n :size)) ("allocation_result" (:ptr T))
+        (:clause "[allocator.members]" :constexpr t :nodiscard t :throws ("std::bad_array_new_length"))
+        (ret (make ("allocation_result" (:ptr T)) (mcall this "allocate" n) n)))
       (:method "deallocate" ((p (:ptr T)) (n :size)) :void (:constexpr t)
         ("operator delete" p)))
     (:function "operator==" ((a (:ref (:const ("allocator" T)))) (b (:ref (:const ("allocator" U))))) :bool
@@ -183,6 +186,11 @@
         (if-constexpr (requires () (:expr (mcall a "allocate" n hint)))
           (ret (mcall a "allocate" n hint))
           (ret (mcall a "allocate" n))))
+      (:method "allocate_at_least" ((a (:ref Alloc)) (n "size_type")) ("allocation_result" "pointer" "size_type")
+        (:clause "[allocator.traits.members]" :static t :constexpr t :nodiscard t)
+        (if-constexpr (requires () (:expr (mcall a "allocate_at_least" n)))
+          (ret (mcall a "allocate_at_least" n))
+          (ret (make ("allocation_result" "pointer" "size_type") (mcall a "allocate" n) n))))
       (:method "select_on_container_copy_construction" ((a (:ref (:const Alloc)))) Alloc (:static t :constexpr t)
         (if-constexpr (requires () (:expr (mcall a "select_on_container_copy_construction")))
           (ret (mcall a "select_on_container_copy_construction"))
@@ -207,16 +215,11 @@
           (ret (mcall a "max_size"))
           (ret (truncate (max-of :size) (sizeof "value_type"))))))
 
-    ;; [allocator.members]: at least as much as asked
-    (:class "allocation_result" (:clause "[allocator.syn]" :template ((:type Pointer) (:type SizeType :default :size))
+    ;; [memory.syn]: what allocate_at_least answers
+    (:class "allocation_result" (:clause "[memory.syn]" :template ((:type Pointer) (:type SizeType :default :size))
                                  :key :struct)
       (:field "ptr" Pointer)
       (:field "count" SizeType))
-    (:function "allocate_at_least" ((a (:ref Allocator)) (n :size))
-        ("allocation_result" (:dep ("allocator_traits" Allocator) "pointer"))
-      (:clause "[allocator.syn]" :template ((:type Allocator)) :constexpr t :nodiscard t)
-      (ret (make ("allocation_result" (:dep ("allocator_traits" Allocator) "pointer")) (mcall a "allocate" n) n)))
-
     ;; [specialized.algorithms]: on a throw, what was made is destroyed
     (:function "destroy_n" ((first It) (n Size)) It
       (:clause "[specialized.destroy]" :template ((:type It) (:type Size)) :constexpr t)

@@ -39,6 +39,7 @@
           (adl "swap" (:using "std::swap") (field a "head") (field b "head"))
           ("__chain_swap" (field a "tail") (field b "tail")))))
 
+    (:class "__from_tuple_t" (:clause "[tuple.cnstr]" :key :struct))
     (:class "tuple" (:clause "[tuple.tuple]" :template ((:pack Types)))
       (:private
        (:field "store_" ("__chain" (:pack Types))))
@@ -60,7 +61,17 @@
        (:ctor ((tu (:rref "tuple"))) (:defaulted t))
        (:ctor ((other (:rref ("tuple" (:pack UTypes)))))
          (:template ((:pack UTypes)) :constexpr t
-          :refused "the elements of a tuple of other types need a pack of indices in a mem-initializer"))
+          :requires (and (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types)))
+                         (fold "&&" ("is_constructible_v" (:pack Types) (:pack UTypes)))))
+         (:init ("(delegate)" (make "__from_tuple_t") ("move" other) (make ("index_sequence_for" (:pack Types))))))
+       (:ctor ((other (:ref (:const ("tuple" (:pack UTypes))))))
+         (:template ((:pack UTypes)) :constexpr t
+          :requires (and (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types)))
+                         (fold "&&" ("is_constructible_v" (:pack Types) (:ref (:const (:pack UTypes)))))))
+         (:init ("(delegate)" (make "__from_tuple_t") other (make ("index_sequence_for" (:pack Types))))))
+       (:ctor ((tag "__from_tuple_t") (other (:rref Tu)) (seq ("index_sequence" (expand I))))
+         (:template ((:type Tu) (:value-pack I :size)) :constexpr t)
+         (:init ("store_" (expand (tcall "__get_element" (I) (tcall "forward" (Tu) other))))))
        (:ctor ((p (:rref ("pair" U1 U2))))
          (:template ((:type U1) (:type U2)) :constexpr t
           :explicit (or (not ("is_convertible_v" U1 (:dep ("tuple_element" 0 "tuple") "type")))
@@ -69,7 +80,8 @@
          (:init ("store_" (tcall "forward" (U1) (field p "first")) (tcall "forward" (U2) (field p "second")))))
        (:ctor ((tag "allocator_arg_t") (a (:ref (:const Alloc))) (args (:pack (:rref UTypes))))
          (:template ((:type Alloc) (:pack UTypes)) :constexpr t
-          :refused "uses-allocator construction of each element needs a pack of indices in a mem-initializer"))
+         :requires (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types))))
+         (:init ("store_" (expand (tcall "make_obj_using_allocator" (Types) a (tcall "forward" (UTypes) args))))))
 
        (:method "operator=" ((tu (:ref (:const "tuple")))) (:ref "tuple")
          (:constexpr t :requires (fold "&&" ("is_copy_assignable_v" (:pack Types))))
@@ -210,7 +222,6 @@
             (when (op "!=" c 0) (ret c)))
           (ret (tcall "__chain_order" (R) (field a "tail") (field b "tail"))))
         (ret "strong_ordering::equal")))
-    (:needs :variable "strong_ordering::equal" (:header "compare" :clause "[cmp.strongord]"))
     (:function "operator<=>" ((x (:ref (:const ("tuple" (:pack TTypes))))) (y (:ref (:const ("tuple" (:pack UTypes))))))
         ("common_comparison_category_t" (:pack ("__synth_three_way_result" TTypes UTypes)))
       (:clause "[tuple.rel]" :template ((:pack TTypes) (:pack UTypes)) :constexpr t

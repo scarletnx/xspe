@@ -7,7 +7,7 @@ set(form package choices form check)
 set(g1 typetrt concepts except new initlist cstddef cstdint climits cfloat limits version stdfloat compare corout
        typeinfo srcloc ratio)
 # tuple before utility: the checker takes the arity of get<I> from the first one declared
-set(g2 tuple utility memory optional bit variant any expected function)
+set(g2 tuple utility memory optional bit variant any expected function memres scopedal typeidx syserr charconv)
 set(g3 iterator ranges algorith)
 set(g4 vector cstring)
 set(g5)

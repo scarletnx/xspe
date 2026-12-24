@@ -35,15 +35,7 @@
        (:method "operator()" ((args (:pack (:rref ArgTypes)))) ("invoke_result_t" (:ref T) (:pack ArgTypes))
          (:template ((:pack ArgTypes)) :const t :constexpr t
           :noexcept ("is_nothrow_invocable_v" (:ref T) (:pack ArgTypes)))
-         (ret (op "invoke" (mcall this "get") (expand (tcall "forward" (ArgTypes) args))))))
-      (:friend
-       (:function "operator==" ((x "reference_wrapper") (y "reference_wrapper")) :bool
-         (:clause "[refwrap.comparisons]" :constexpr t) (ret (op "==" (mcall x "get") (mcall y "get")))))
-      (:friend
-       (:function "operator<=>" ((x "reference_wrapper") (y "reference_wrapper"))
-           ("__synth_three_way_result" T)
-         (:clause "[refwrap.comparisons]" :constexpr t)
-         (ret ("__synth_three_way" (mcall x "get") (mcall y "get"))))))
+         (ret (op "invoke" (mcall this "get") (expand (tcall "forward" (ArgTypes) args)))))))
     (:function "__bind_ref" ((x (:ref T))) (:ref T)
       (:clause "[refwrap.const]" :template ((:type T)) :constexpr t :noexcept t)
       (ret x))
