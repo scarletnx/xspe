@@ -57,16 +57,17 @@
 
 ;; A line's registers are kept as it begins, and the bytes that it reads of the 16 KiB from 4000h (LIB:DEFINE-PICTURE-ROWS):
 ;; its 32 of the bitmap and the 32 of its row of cells. ZX-WRITE8 marks the pages that are written.
-(declaim (type (simple-array u8 (64)) *vram-marks*) (type u32 *ula-py*))
+(declaim (type (simple-array u8 (64)) *vram-marks*) (type u32 *ula-py* *ula-y*))
 (defvar *vram-marks* (make-array 64 :element-type 'u8 :initial-element 0))    ; a page of 256 bytes was written
+(defparameter *ula-y* 0 "the line that begins: a register of its row, for who makes the lines later")
 (defparameter *ula-py* 0 "the line's place in the paper: 192 or more is border")
-(define-run-variables *vram-marks* *ula-py*)
+(define-run-variables *vram-marks* *ula-py* *ula-y*)
 
 (define-picture-rows zx-rows
   :isa isa.zxula:screen :step isa.zxula:screen-step :state (isa.zxula:make-screen)
   :size (320 240) :x isa.zxula::x :y isa.zxula::y :colour isa.zxula::rgb
   :program (4 k (isa.zxula:screen-insn k))
-  :values ((isa.zxula::border *ula-border*) (isa.zxula::flash (isa.zxula:zx-flash *frames*)))
+  :values ((isa.zxula::y *ula-y*) (isa.zxula::border *ula-border*) (isa.zxula::flash (isa.zxula:zx-flash *frames*)))
   :memories ((isa.zxula::memory 16384 i (if (< i isa.zxula:+screen-bytes+) (mem-read 8 (+ +ram+ #x4000 i)) 0)
                                  :page 256 :marks *vram-marks*
                                  :seen (p (and (< *ula-py* 192)
@@ -80,6 +81,7 @@
              (< scanline (+ +first-vis-line+ +screen-h+)))
     (let ((y (- scanline +first-vis-line+)))
       (declare (type u32 y))
-      (setq *ula-py* (wrap 32 (- y +border-y+)))
+      (setq *ula-y* y
+            *ula-py* (wrap 32 (- y +border-y+)))
       (zx-rows-line y)))
   nil)

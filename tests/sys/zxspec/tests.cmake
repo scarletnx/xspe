@@ -7,6 +7,7 @@
 if(XSPE_MACHINE STREQUAL "zxspec")
     set(zx_t ${CMAKE_CURRENT_LIST_DIR})
     set(zx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_ZXULA} ${XSPE_ZXSPEC})
+    xspe_picture_tests(zxspec ${zx_lisp})
     xspe_eval_test(zxspec_dev ${zx_lisp} ${zx_t}/dev.lisp)
     xspe_eval_test(zxspec_low ${zx_lisp} ${zx_t}/low.lisp ${zx_t}/run.lisp)
     xspe_lower_test(zxspec_low ${zx_lisp} ${zx_t}/low.lisp)
