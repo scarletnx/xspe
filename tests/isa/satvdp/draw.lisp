@@ -112,7 +112,8 @@
     n))
 
 (defun say-state ()
-  (say "differs: " (case *kind* (0 "the erase") (1 "a polygon") (t "a sprite")) ", command")
+  (case *kind* (0 (say "differs: the erase")) (1 (say "differs: a polygon")) (t (say "differs: a sprite")))
+  (say ", command")
   (dotimes (i 8) (host-write-string " ") (host-write-hex (mem-read 32 (+ *command* (* 4 i))) 8))
   (say ", local and clip")
   (host-write-string " ") (host-write-hex (vdp1-local-x *p*) 8) (host-write-string " ") (host-write-hex (vdp1-local-y *p*) 8)
@@ -153,7 +154,7 @@
     (by-hand)
     (let ((n (by-rules)))
       (declare (type u32 n))
-      (when (> n 0) (setq *apart* (+ *apart* n)) (when (<= *apart* 100000) (say-state)))))
+      (when (> n 0) (setq *apart* (+ *apart* n)) (when (<= *apart* 4) (say-state)))))
   (say +states+ " drawings, " *drawn* " times 8 bytes of the frame buffer changed; differ " *apart*)
   (host-newline)
   (let ((missed (leave-out)))
