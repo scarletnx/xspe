@@ -164,6 +164,7 @@
 
 ;;; ---- SRAM-Capable Hollywood DMA Hooks (NAND / AES / SHA) --------------------------------
 
+;;; BY HAND (#1259): the SRAM and its mirror once more, as the engines' DMA sees them. Wanted: a master on STARLET-PHYS.
 (defun starlet-sram-addr-p (pa)
   "true if PA points to Starlet internal SRAM (0D400000h-0D417FFFh or its mirror)."
   (declare (type u32 pa))

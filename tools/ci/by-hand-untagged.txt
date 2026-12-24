@@ -5,7 +5,6 @@ bus src/sys/md/mem.lisp
 bus src/sys/neogeo/z80bus.lisp
 bus src/sys/ps3/hw/mem.lisp
 bus src/sys/q35/isa.lisp
-bus src/sys/wii/lle/starlet.lisp
 bus src/sys/xbox/ports.lisp
 commands src/dev/audio/msm6295/msm6295.lisp
 commands src/dev/audio/sb16/dsp.lisp
@@ -126,7 +125,6 @@ device src/sys/q35/chipset.lisp
 device src/sys/q35/legacy.lisp
 device src/sys/threedo/clio.lisp
 device src/sys/vb/vip.lisp
-device src/sys/wii/hollywood.lisp
 device src/sys/williams/video.lisp
 device src/sys/xpsh266/pmc.lisp
 device src/sys/xpsh266/sio.lisp
