@@ -18,9 +18,9 @@
 ;;;; HIDDEN. RDRAM is the machine's flat memory, which a register file cannot name yet: here it is an array that only
 ;;;; the test makes, of the size and widths of the real one.
 ;;;;
-;;;; Described so far: 1-cycle and 2-cycle mode, every texel format (of YUV the one of 16 bits, without a palette),
+;;;; Described so far: 1-cycle and 2-cycle mode, every texel format (YUV of every size, through a palette too),
 ;;;; point sampling, the filter, the colour convert unit, the key, every colour image, the four Z modes, antialiasing,
-;;;; blending; copy mode into images of 8 and 16 bits, and fill mode. The encodings say so: the word of any other state is
+;;;; blending; copy mode, and fill mode. The encodings say so: the word of any other state is
 ;;;; no instruction, and is counted and said (RDP-PIXEL-UNASSIGNED). Not here: which pixels a primitive covers and what is interpolated for
 ;;;; them (raster.lisp). The machine's kit draws with it in lines (line.lisp); pixel.lisp draws the rest, and the test
 ;;;; rdp_pixel holds the two against each other.
@@ -65,7 +65,7 @@
   (mem (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (3)))
   (mcvg 0 :type u32) (over 0 :type u32) (mix 0 :type u32) (less-a 0 :type u32) (less-b 0 :type u32)
   (oz 0 :type u32) (odz 0 :type u32) (oe 0 :type u32) (there 0 :type u32)
-  (keep 0 :type u32) (final 0 :type u32)
+  (keep 0 :type u32) (final 0 :type u32) (flood 0 :type u32)
   ;; its program
   (words (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (64)))
   (steps 0 :type u32) (refused 0 :type u32))
@@ -139,17 +139,19 @@
   (oz :width 18 :storage 32 :doc "the depth that is there") (odz :width 4 :storage 32 :doc "the log2 of its range")
   (oe :width 3 :storage 32 :doc "its exponent") (there :width 1 :storage 32 :doc "0: it lies past RDRAM")
   (keep :width 1 :storage 32 :doc "1: no test has failed")
-  (final :width 3 :storage 32 :doc "the coverage that is stored"))
+  (final :width 3 :storage 32 :doc "the coverage that is stored")
+  (flood :width 1 :storage 32 :doc "1: copy mode's YUV texel has V below 0, which sets every bit of red in 5 5 5 1"))
 
 ;;; ---- the forms of a stage ----------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rdp-pixel-stages*
-    '(index attributes prim-depth divide shift origin wrap single stored0 texel0 stored1 texel1 stored2 texel2 stored3 texel3
-      number0 entry0 number1 entry1 number2 entry2 number3 entry3 filter filter-yuv first-texel second-filter second-filter-yuv
+    '(index attributes prim-depth divide shift origin wrap single stored0 stored1 stored2 stored3 swap-luma texel0 texel1
+      texel2 texel3 number0 number1 number2 number3 entry0 entry1 entry2 entry3 yuv-entry0 yuv-entry1 yuv-entry2 yuv-entry3
+      filter filter-yuv filter-yuv-tlut first-texel second-filter second-filter-yuv second-filter-yuv-tlut
       noise combine combine-first between combine-second clamp keyed keyed-second dither first-alpha alpha
       target unread overflow stored-depth depth-test alpha-test covered first-blend pass round coverage put-colour put-depth
-      run run-bytes copy-test copy fill)
+      run run-bytes copy-signed copy-test copy fill)
     "a pixel's stages, in their order; a stage's place is its number")
   (defun rdp-pixel-stage (name)
     (or (position name *rdp-pixel-stages*)
@@ -328,6 +330,35 @@
   (reg tmem (+ 2048 (logand (logxor (+ (ash base 3) u) (* 4 odd)) #x7FF)))
   (tmem-half (logand (logxor (ash far -1) (* 2 odd)) #x3FF)))
 
+;; the other sizes of YUV (all [PARALLELRDP] or the hand-written text's own, not measured: what they draw is what it drew)
+(defmacro yuv-column (k) "a YUV tile's column of the tap K: to the right a step further out" `(if (= (logand ,k 1) 1) (- (* 2 u) (reg tu 0)) u))
+(defmacro yuv-byte (k) `(reg tmem (logand (logxor (+ (ash base 3) (yuv-column ,k)) (* 4 odd)) #x7FF)))
+(define-rdp-taps stored stored-yuv4 (set-tile (format "001") (size "00"))
+  "YUV of 4 bits, as our text has it (unverified): the high half of the byte at the column, not the nibble, is Y, U and V"
+  ((b (yuv-byte k)) (y (logior (logand b #xF0) (ash b -4))))
+  y (* y 257))
+(define-rdp-taps stored stored-yuv8 (set-tile (format "001") (size "01"))
+  "YUV of 8 bits, as our text has it (unverified): one byte is Y, U and V" ((y (yuv-byte k)))
+  y (* y 257))
+(define-rdp-taps stored stored-yuv32 (set-tile (format "001") (size "11"))
+  "YUV of 32 bits, as our text has it (unverified): U and V of the pair from TMEM's lower half; an odd texel's Y from the
+   upper, an even one's B and A from a word there"
+  ((uv (tmem-half (logand (logxor (ash (+ (ash base 3) (yuv-column k)) -1) (* 2 odd)) #x3FF)))
+   (odd-y (reg tmem (+ 2048 (logand (logxor (+ (ash base 3) u) (* 4 odd)) #x7FF))))
+   (w (tmem-half (+ 1024 (logand (logxor (ash (+ (ash base 3) u) -1) (* 2 odd)) #x3FF))))
+   (even (if (logbitp 0 u) 0 1)))
+  (ash uv -8) (logand uv 255)
+  (if (= even 1) (ash w -8) odd-y)
+  (if (= even 1) (logior (logand (ash w -8) 15) (logand w #xF0)) odd-y))
+
+(defrdpixel swap-luma swap-luma (set-other-modes (tlut "0-") (quad "1"))
+    "a YUV tile of 4 or 8 bits: where the luma's triangle is not the chroma's, Y of each texel is the opposite one's (as our
+     text has it, unverified)"
+  (let* ((s (reg frac 0)) (v (reg frac 1)) (cs (logior (ash s -1) (* 16 (logand (reg tu 0) 1))))
+         (swap (if (= (if (>= (+ s v) 32) 1 0) (if (>= (+ cs v) 32) 1 0)) 0 1)))
+    (set-regs ((raw 0) (if (= swap 1) (reg raw 3) (reg raw 0))) ((raw 1) (if (= swap 1) (reg raw 2) (reg raw 1)))
+              ((raw 2) (if (= swap 1) (reg raw 1) (reg raw 2))) ((raw 3) (if (= swap 1) (reg raw 0) (reg raw 3))))))
+
 (defmacro expanded5 (h lsb) "five bits of H as eight" `(let ((f (ldb (byte 5 ,lsb) ,h))) (logior (ash f 3) (ash f -2))))
 (defmacro byte-of (x n) `(ldb (byte 8 ,(* 8 n)) ,x))
 (defmacro nibble-of (x n) "a digit of X as eight bits" `(* 17 (ldb (byte 4 ,(* 4 n)) ,x)))
@@ -355,7 +386,7 @@
   ((h (reg raw k)) (n (if (= size 0) (nibble-of h 0) (byte-of h 0))) (top (if (< size 2) n (byte-of h 1))))
   top n top n)
 
-(define-rdp-taps texel yuv (set-tile (format "001") (size "10"))
+(define-rdp-taps texel yuv (set-tile (format "001") (size "!11"))
   "YUV: U and V are 80h too high until the filter's end, which their differences do not see" ((h (reg raw k)) (g (reg high k)))
   (byte-of g 1) (byte-of g 0) (byte-of h 0) (byte-of h 0))
 
@@ -369,6 +400,13 @@
   "of 16 bits and more, the high byte" ()
   (ash (tmem-half (half-place #x3FF)) -8))
 
+(define-rdp-taps number number-yuv4 (set-tile (format "001") (size "00"))
+  "a YUV tile's entry, as our text has it (unverified): of 4 bits the high half of the byte at the column, under the palette" ()
+  (logior (ash palette 4) (ash (yuv-byte k) -4)))
+(define-rdp-taps number number-yuv8 (set-tile (format "001") (size "!00"))
+  "of 8 bits and more the byte at the column (unverified)" ()
+  (yuv-byte k))
+
 (defmacro entry-word (k)
   "the entry RAW K: each has four copies in TMEM's upper half, one for each texel, in the other order in the filter's
    upper triangle"
@@ -379,6 +417,27 @@
 (define-rdp-taps entry entry-ia (set-other-modes (tlut "11"))
   "the palette's colour, 8 8" ((h (entry-word k)))
   (byte-of h 1) (byte-of h 1) (byte-of h 1) (byte-of h 0))
+
+(defmacro yuv-entry-at (j)
+  "the copy J of the entry RAW J, in the other order in the chroma's upper triangle"
+  `(tmem-half (+ 1024 (* 4 (logand (reg raw ,j) 255))
+                 (if (>= (+ (logior (ash (reg frac 0) -1) (* 16 (logand (reg tu 0) 1))) (reg frac 1)) 32) ,(- 3 j) ,j))))
+(defmacro define-rdp-yuv-entries (name (command &rest fixed) &rest values)
+  "NAME0 to NAME3 at the stages YUV-ENTRY0 to YUV-ENTRY3: a YUV tile through the palette. H is the texel's own entry and
+   W, for B and A, the opposite one's where the luma's triangle is not the chroma's (as our text has it, unverified)"
+  `(progn
+     ,@(loop for k below 4
+             collect `(defrdpixel ,(intern (format nil "~A-~D" name k) :isa.rdp) ,(intern (format nil "YUV-ENTRY~D" k) :isa.rdp)
+                          (,command ,@fixed)
+                          "the palette's colour of a YUV tile"
+                        (let* ((s (reg frac 0)) (v (reg frac 1)) (cs (logior (ash s -1) (* 16 (logand (reg tu 0) 1))))
+                               (swap (if (= (if (>= (+ s v) 32) 1 0) (if (>= (+ cs v) 32) 1 0)) 0 1))
+                               (h (yuv-entry-at ,k)) (w (if (= swap 1) (yuv-entry-at ,(- 3 k)) h)))
+                          (set-regs ,@(loop for value in values for i from (* 4 k) collect `((taps ,i) ,value))))))))
+(define-rdp-yuv-entries yuv-entry-rgba (set-other-modes (tlut "10"))
+  (expanded5 h 11) (expanded5 h 6) (expanded5 w 1) (if (logbitp 0 w) 255 0))
+(define-rdp-yuv-entries yuv-entry-ia (set-other-modes (tlut "11"))
+  (byte-of h 1) (byte-of h 1) (byte-of w 1) (byte-of w 0))
 
 (defmacro tap (k i) "channel I of the texel K" `(reg taps ,(+ (* 4 k) i)))
 (defmacro with-triangle ((yuv) &body body)
@@ -396,7 +455,7 @@
   (defun of-channel (yuv i form)
     "FORM for channel I: in a YUV tile S, UPPER and MIDDLE are U's and V's own"
     (if (and yuv (< i 2)) (sublis '((s . cs) (upper . cupper) (middle . cmiddle)) form) form))
-  (defun too-high (yuv i) "what channel I is too high" (if (and yuv (< i 2)) 128 0)))
+  (defun too-high (yuv i) "what channel I is too high" (if (and (eq yuv t) (< i 2)) 128 0)))
 
 (defmacro three-taps (yuv i)
   "channel I of three of the four texels by their distance: the point's corner of the square and its two neighbours; at
@@ -472,6 +531,29 @@
        (set-converted (sext 9 (reg tex0 0)) (sext 9 (reg tex0 1)) (sext 9 (reg tex0 2))))))
 (define-rdp-again second-filter (again-three again-blue again-convert) nil)
 (define-rdp-again second-filter-yuv (yuv-again-three yuv-again-blue yuv-again-convert) t)
+
+(defmacro define-rdp-tlut-filters (stage names filters converts &optional again)
+  "a YUV tile through the palette: the triangles of a YUV tile, and U and V are the palette's, not 80h too high. Point
+   sampling is the filter's work here (four texels of one entry)"
+  (destructuring-bind (three convert-three) names
+    `(progn
+       (defrdpixel ,three ,stage (set-other-modes (tlut "1-") ,@filters)
+           "the texels around the point"
+         (with-triangle (:tlut) (set-regs ((tex i 4) (wrap 9 (three-taps :tlut i))))))
+       (defrdpixel ,convert-three ,stage (set-other-modes (tlut "1-") ,@converts)
+           "through the colour convert unit, U and V in their own triangle"
+         (with-triangle (:tlut)
+           (set-converted (nearest-tap :tlut 0) (nearest-tap :tlut 1) (nearest-tap :tlut 2))))
+       ,@(when again
+           `((defrdpixel ,(first again) ,stage (set-other-modes (tlut "1-") (bilerp1 "1") (convert1 "1"))
+                 "convert one: the filter's weights are the first cycle's texel"
+               (with-triangle (:tlut) (set-regs ((tex i 4) (wrap 9 (weighed-taps :tlut i))))))
+             (defrdpixel ,(second again) ,stage (set-other-modes (tlut "1-") (bilerp1 "0") (convert1 "1"))
+                 "convert one: the first cycle's texel through the colour convert unit"
+               (set-converted (sext 9 (reg tex0 0)) (sext 9 (reg tex0 1)) (sext 9 (reg tex0 2)))))))))
+(define-rdp-tlut-filters filter-yuv-tlut (yuv-tlut-three-0 yuv-tlut-convert-0) ((bilerp0 "1")) ((bilerp0 "0")))
+(define-rdp-tlut-filters second-filter-yuv-tlut (yuv-tlut-three-1 yuv-tlut-convert-1)
+  ((bilerp1 "1") (convert1 "0")) ((bilerp1 "0") (convert1 "0")) (yuv-tlut-again-three yuv-tlut-again-convert))
 
 (defrdpixel first-texel first-texel (set-other-modes (cycle "01"))
     "2-cycle mode: the first tile's texel is kept, and the texel's rules run once more for the next tile"
@@ -825,18 +907,22 @@
   "the texel in COLUMN of the tile's row, repeated or mirrored but never held; COLUMN of S, the first texel of the step.
    There is no way between two texels"
   `(let* ((s (sext 12 (reg cell 0))) (v (sext 12 (reg cell 1))) (u ,column))
-     (set-regs ((tu 0) (wrap 13 (repeated u ms masks))) ((tv 0) (logand (repeated v mt maskt) 255)) ((frac i 2) 0))))
+     (set-regs ((tu 0) (wrap 13 (repeated u ms masks))) ((tv 0) (logand (repeated v mt maskt) 255)) ((frac i 2) 0) (flood 0))))
 (defmacro repeated (c mirror mask)
   "the texel C of a row that repeats every 2^MASK texels, every other time backwards where MIRROR is"
   `(let* ((c ,c) (n (min ,mask 10)) (odd (if (= ,mirror 1) (logand (ash c (- n)) 1) 0)))
      (if (= ,mask 0) c (logand (if (= odd 1) (lognot c) c) (- (ash 1 n) 1)))))
-(defrdpixel run run (set-tile (format "!001"))
+(defrdpixel run run (set-tile)
     "copy mode moves on by four pixels: a pixel's texel is the first one's plus its place among them"
   (set-run (+ s (reg step))))
-(defrdpixel run-bytes run-bytes (set-tile (format "!001") (size "01"))
+(defrdpixel run-bytes run-bytes (set-tile (size "01"))
     "of 8 bits without a palette: that and the third one's, then the even texels of two words"
   (set-run (case (reg step) (0 s) (1 (+ s 2)) (2 (* 2 (ash (+ s 2) -1))) (t (* 2 (ash (+ s 3) -1))))))
 
+(defrdpixel copy-signed copy-signed (set-tile (format "001"))
+    "copy mode of a YUV tile without a palette, as our text has it (unverified): U and V go out as signed numbers"
+  (set-regs ((taps 0) (logxor (reg taps 0) 128)) ((taps 1) (logxor (reg taps 1) 128))
+            (flood (if (< (reg taps 1) 128) 1 0))))
 (defrdpixel copy-test copy-test (set-other-modes (cycle "10") (acmp "1"))
     "with alpha compare a texel of alpha 0 is not written"
   (set-regs (keep (if (= (reg taps 3) 0) 0 (reg keep)))))
@@ -845,7 +931,8 @@
     "the texel, 5 5 5 1, and its last bit as both hidden bits"
   (with-image (p there) addr
     (let* ((bit (ash (reg taps 3) -7)) (k (* 3 bit))
-           (h (logior (ash (ash (reg taps 0) -3) 11) (ash (ash (reg taps 1) -3) 6) (ash (ash (reg taps 2) -3) 1) bit)))
+           (h (logior (ash (ash (reg taps 0) -3) 11) (ash (ash (reg taps 1) -3) 6) (ash (ash (reg taps 2) -3) 1) bit
+                      (if (= (reg flood) 1) #xF800 0))))
       (when (and (= (reg keep) 1) (= there 1))
         (set-reg colour p h) (set-reg colour-bits p k)))))
 (defrdpixel copy-8 copy (set-color-image (size "01"))
@@ -931,9 +1018,15 @@
           (declare (type u8 k) (type u64 tile-word))
           (stage shift tile-word) (stage origin (rdp-corners-word p k))
           (if (and (= (aref (rdp-t-size p) k) +siz-8+) (not (mode 47))) (stage run-bytes tile-word) (stage run tile-word))
-          (cond ((mode 47) (stage number0 tile-word) (stage entry0 modes)) (t (stages tile-word stored0 texel0)))
+          (let ((yuv (= (aref (rdp-t-format p) k) +fmt-yuv+)))
+            (cond ((mode 47) (stage number0 tile-word) (stage entry0 modes))
+                  (t (stage stored0 tile-word)
+                     ;; a YUV texel of 32 bits is R G B A as it is stored
+                     (unless (and yuv (= (aref (rdp-t-size p) k) +siz-32+)) (stage texel0 tile-word))
+                     (when yuv (stage copy-signed tile-word)))))
           (when (mode 0) (stage copy-test modes))
-          (stage copy image))
+          ;; copy mode writes nothing into an image of 4 or of 32 bits
+          (when (or (= (rdp-ci-size p) +siz-8+) (= (rdp-ci-size p) +siz-16+)) (stage copy image)))
         (setf (rdpx-steps p) n)
         (return-from rdp-pixel-program n))
       (stage attributes modes)
@@ -945,16 +1038,24 @@
                (tile-word (rdp-tile-word p k)) (corners (rdp-corners-word p k)))
           (declare (type u8 k) (type u64 tile-word corners))
           (stage shift tile-word) (stage origin corners) (stage wrap tile-word)
-          (cond ((mode 47)
-                 (unless (mode 45) (stage single modes))
-                 (stage number0 tile-word) (stage entry0 modes) (stage number1 tile-word) (stage entry1 modes)
-                 (stage number2 tile-word) (stage entry2 modes) (stage number3 tile-word) (stage entry3 modes))
-                (t
-                 (stages tile-word stored0 texel0)
-                 (when (mode 45) (stages tile-word stored1 texel1 stored2 texel2 stored3 texel3))))
-          (if (= (aref (rdp-t-format p) k) +fmt-yuv+)
-              (if (= again 0) (stage filter-yuv modes) (stage second-filter-yuv modes))
-              (if (= again 0) (stage filter modes) (stage second-filter modes)))
+          (let* ((yuv (= (aref (rdp-t-format p) k) +fmt-yuv+)) (size (aref (rdp-t-size p) k)) (quad (mode 45)))
+            (cond ((mode 47)
+                   (unless quad (stage single modes))
+                   (stages tile-word number0 number1 number2 number3)
+                   (if yuv
+                       (stages modes yuv-entry0 yuv-entry1 yuv-entry2 yuv-entry3)
+                       (stages modes entry0 entry1 entry2 entry3)))
+                  (t
+                   (stage stored0 tile-word)
+                   (when quad (stages tile-word stored1 stored2 stored3))
+                   (when (and yuv quad (<= size +siz-8+)) (stage swap-luma modes))
+                   (unless (and yuv (= size +siz-32+))
+                     (stage texel0 tile-word)
+                     (when quad (stages tile-word texel1 texel2 texel3)))))
+            (cond ((and yuv (mode 47))
+                   (if (= again 0) (stage filter-yuv-tlut modes) (stage second-filter-yuv-tlut modes)))
+                  (yuv (if (= again 0) (stage filter-yuv modes) (stage second-filter-yuv modes)))
+                  (t (if (= again 0) (stage filter modes) (stage second-filter modes)))))
           (when (and two (= again 0)) (stage first-texel modes))))
       ;; the noise, where something takes it
       (when (or (= (ldb (byte 4 37) mux) 7) (and two (= (ldb (byte 4 52) mux) 7)) (= (ldb (byte 2 38) om) 2)

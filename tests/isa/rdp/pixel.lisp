@@ -13,8 +13,7 @@
 ;;;; hidden bits: word 0 is the colour image's halfword with its hidden bits, word 1 the Z image's, word 2 the one after
 ;;;; the first, the other half of a 32-bit pixel. Each pixel puts there what it finds. The compiled test has many more
 ;;;; states (pixelall.lisp), and then leaves out each instruction in turn: some pixel must differ, so the states reach
-;;;; every one. At the end no pixel had a word without a rule, and then each state that rules.lisp does not describe yet
-;;;; is given: every one has to have a word that is refused.
+;;;; every one. At the end no pixel had a word without a rule.
 ;;;;
 ;;;; Needs no GPU. The judge is tests/grv/judge.lisp's.
 
@@ -52,9 +51,9 @@
 
 (defun random-tile (k)
   (declare (type u8 k))
-  (let ((r (judge-random)) (yuv (and (chance 4) (= (other-bit *p* 47) 0))) (corner (if (chance 2) 0 (judge-below 4096))) (other (judge-below 4096)))
+  (let ((r (judge-random)) (yuv (chance 4)) (corner (if (chance 2) 0 (judge-below 4096))) (other (judge-below 4096)))
     (declare (type u64 r) (type u32 corner other))
-    (send set-tile (format (if yuv 1 (let ((f (judge-below 7))) (if (< f 1) 0 (+ f 1))))) (size (if yuv 2 (ash r -25))) (line (judge-below (if (chance 2) 32 512))) (tmem (judge-below 512))
+    (send set-tile (format (if yuv 1 (let ((f (judge-below 7))) (if (< f 1) 0 (+ f 1))))) (size (ash r -25)) (line (judge-below (if (chance 2) 32 512))) (tmem (judge-below 512))
           (tile k) (palette (ash r -1)) (ct (ash r -5)) (mt (ash r -6)) (maskt (if (chance 3) 0 (ash r -7)))
           (shiftt (if (chance 2) 0 (ash r -11))) (cs (ash r -15)) (ms (ash r -16)) (masks (if (chance 3) 0 (ash r -17)))
           (shifts (if (chance 2) 0 (ash r -21))))
@@ -277,8 +276,7 @@
   (let ((fill (chance 3)))
     (setf (rdp-other-modes *p*) (dpb (if fill 3 2) (byte 2 52) (rdp-other-modes *p*)))
     (unless fill
-      (setf (rdp-ci-size *p*) (if (chance 2) +siz-16+ +siz-8+))
-      (when (= (aref (rdp-t-format *p*) *tile*) +fmt-yuv+) (setf (aref (rdp-t-format *p*) *tile*) +fmt-ci+))))
+      (setf (rdp-ci-size *p*) (case (judge-below 6) (0 +siz-4+) (1 +siz-32+) ((2 3) +siz-8+) (t +siz-16+)))))
   (send set-fill-color (color (any-word)))
   (px-init *p* *tile* (judge-below 1000000))
   (setq *steps* (rdp-pixel-program *p* *tile*))
@@ -293,31 +291,3 @@
   :made ((x y) (made x))
   :say ((say-state))
   :without (if (boundp 'isel::*rdp-pixel-states*) (length (isa-insn-list 'rdp-pixel)) nil))
-
-;;; ---- what is not described yet -----------------------------------------------------------------------
-
-(defun undescribed ()
-  "each state that has no rules yet: how many of them ran without a word refused"
-  (let ((taken 0))
-    (declare (type u32 taken))
-    (dotimes (k 6)
-      (random-state)
-      (let ((om (logand (rdp-other-modes *p*) (lognot (ash 3 52)))))
-        (declare (type u64 om))
-        (case k
-          (0 (setf (rdp-other-modes *p*) (logior om (ash 2 52)) (rdp-ci-size *p*) +siz-32+))    ; copy mode, 32 bits
-          (1 (setf (rdp-other-modes *p*) (logior om (ash 2 52)) (rdp-ci-size *p*) +siz-16+)     ; copy mode of YUV
-             (setf (aref (rdp-t-format *p*) *tile*) +fmt-yuv+))
-          (t (setf (aref (rdp-t-format *p*) *tile*) +fmt-yuv+ (aref (rdp-t-size *p*) *tile*) +siz-16+)))
-        (case k
-          (2 (setf (rdp-other-modes *p*) (logior om (ash 1 47))))                 ; YUV through a palette
-          (3 (setf (aref (rdp-t-size *p*) *tile*) +siz-4+))                       ; YUV of another size
-          (4 (setf (aref (rdp-t-size *p*) *tile*) +siz-8+))
-          (5 (setf (aref (rdp-t-size *p*) *tile*) +siz-32+))
-          (t nil)))
-      (setf (rdpx-refused *p*) 0)
-      (dotimes (n (rdp-pixel-program *p* *tile*)) (rdp-pixel-step *p* (aref (rdpx-words *p*) n)))
-      (when (= (rdpx-refused *p*) 0)
-        (setq taken (+ taken 1))
-        (host-write-string "taken without a rule: state ") (host-write-udec k) (host-newline)))
-    taken))

@@ -2,6 +2,7 @@ rdp: the chip's noise is not described: a hash of the command and the pixel stan
 rdp: a read or write past RDRAM is not described: reads give 0, writes are dropped
 rdp: a colour image of 4-bit pixels is not described: drawn as 16-bit pixels
 rdp: LOD is not described: the primitive's tile, LOD fraction 0
-rdp-loops-judge: 100000 states, 6400000 pixels, 4199281 of them drawn; differ: the instructions 0; no graph was compared
+rdp: copy mode into a 32-bit image is not described: nothing is written
+rdp-loops-judge: 100000 states, 6400000 pixels, 4198761 of them drawn; differ: the instructions 0; no graph was compared
 programs that may not run as loops: 0
-lines whose pixels have a halfword in common, a pixel at a time: 6264
+lines whose pixels have a halfword in common, a pixel at a time: 6081
