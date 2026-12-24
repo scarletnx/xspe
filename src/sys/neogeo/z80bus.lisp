@@ -1,20 +1,5 @@
 ;;;; z80bus.lisp - Neo Geo Z80 sound CPU (4 MHz): M1 ROM banking, 2 KiB RAM, 68000 sound latch, YM2610 stubs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
-;;;; Z80 memory map:
-;;;;   0000h-7FFFh  M1 ROM fixed 32 KiB
-;;;;   8000h-BFFFh  16 KiB switchable bank 0 (port 0Bh)
-;;;;   C000h-DFFFh  8 KiB switchable bank 1 (port 0Ah)
-;;;;   E000h-EFFFh  4 KiB switchable bank 2 (port 09h)
-;;;;   F000h-F7FFh  2 KiB switchable bank 3 (port 08h)
-;;;;   F800h-FFFFh  2 KiB Z80 RAM
-;;;;
-;;;; Z80 I/O ports:
-;;;;   R 00h        read 68000 sound command (*SOUND-CMD*), clear NMI
-;;;;   W 0Ch        write sound reply to 68000 (*SOUND-REPLY*)
-;;;;   R/W 04h-07h  YM2610 status/address/data (stubbed; status reads 0 = ready)
-;;;;   W 08h / 18h  enable / disable Z80 NMI
-;;;;   R 08h-0Bh    select ROM banks from high byte of port address (B register)
 
 (in-package :sys.neogeo)
 
@@ -72,46 +57,22 @@
                   *z80-master* (+ *z80-master* (* (- (z80-cycles cpu) before) +z80-clocks+)))))))
   nil)
 
-(defun z80-mrom-read (off)
-  (declare (type u32 off))
-  (if (and (> *mrom-size* 0) (< off *mrom-size*))
-      (mem-read 8 (+ +mrom+ off))
-      (if (> *mrom-size* 0) (mem-read 8 (+ +mrom+ (mod off *mrom-size*))) #x76))) ; HALT when empty
+;;; ---- the Z80's memory (src/isa/z80/bus.lisp): the sound ROM in five windows, four of them banked ----
 
-;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
+;; without a sound ROM every fetch is HALT
+(defbusmap ng-z80 (:bits 16 :sizes (8) :open #xFF :for ((isa.z80::z80-bus)))
+  (ram   #xF800 #x0800 :ram +zram+)
+  (none  #x0000 #xF800 :read #x76 :when (= *mrom-size* 0))
+  (rom   #x0000 #x8000 :rom +mrom+ :wraps *mrom-size*)
+  (bank0 #x8000 #x4000 :rom +mrom+ :from (* *z80-bank0* #x4000) :wraps *mrom-size*)
+  (bank1 #xC000 #x2000 :rom +mrom+ :from (* *z80-bank1* #x2000) :wraps *mrom-size*)
+  (bank2 #xE000 #x1000 :rom +mrom+ :from (* *z80-bank2* #x1000) :wraps *mrom-size*)
+  (bank3 #xF000 #x0800 :rom +mrom+ :from (* *z80-bank3* #x0800) :wraps *mrom-size*))
 
-(defun z80-bus-read8 (a)
-  (declare (type u32 a))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u32 z))
-    (cond ((< z #x8000) (z80-mrom-read z))
-          ((< z #xC000) (z80-mrom-read (+ (* *z80-bank0* #x4000) (logand z #x3FFF))))
-          ((< z #xE000) (z80-mrom-read (+ (* *z80-bank1* #x2000) (logand z #x1FFF))))
-          ((< z #xF000) (z80-mrom-read (+ (* *z80-bank2* #x1000) (logand z #x0FFF))))
-          ((< z #xF800) (z80-mrom-read (+ (* *z80-bank3* #x0800) (logand z #x07FF))))
-          (t (mem-read 8 (+ +zram+ (logand z #x7FF)))))))
-
-(defun z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u32 z))
-    (when (>= z #xF800)
-      (mem-write 8 (+ +zram+ (logand z #x7FF)) v)))
-  nil)
-
-(defun z80-io-read8 (port)
-  "a read of ports 08h-0Bh selects a ROM bank by the port address's high byte; the others are Z80-PORTS'"
-  (declare (type u32 port))
-  (let ((hi (logand (ash port -8) #xFF)))
-    (declare (type u8 hi))
-    (case (logand port #xFF)
-      (#x08 (setq *z80-bank3* (logand hi #xFF)) 0)
-      (#x09 (setq *z80-bank2* (logand hi #x7F)) 0)
-      (#x0A (setq *z80-bank1* (logand hi #x3F)) 0)
-      (#x0B (setq *z80-bank0* (logand hi #x1F)) 0)
-      (t (z80-port-read port)))))
-
-(defun z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (z80-port-write port v)
-  nil)
+;; the ports: a read of 08h to 0Bh takes a ROM bank from the port address's high byte
+(defbusmap isa.z80::z80-io (:bits 16 :sizes (8) :open #xFF)
+  (select3 (:decode #xFF #x08) :read 0 :after-read (setq *z80-bank3* (ldb (byte 8 8) a)))
+  (select2 (:decode #xFF #x09) :read 0 :after-read (setq *z80-bank2* (ldb (byte 7 8) a)))
+  (select1 (:decode #xFF #x0A) :read 0 :after-read (setq *z80-bank1* (ldb (byte 6 8) a)))
+  (select0 (:decode #xFF #x0B) :read 0 :after-read (setq *z80-bank0* (ldb (byte 5 8) a)))
+  (ports   #x0000 #x10000 :mirror #x100 :read (z80-port-read off) :write (z80-port-write off v)))
