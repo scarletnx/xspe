@@ -149,10 +149,9 @@
   (declare (type (unsigned-byte 32) a cur))
   (the (unsigned-byte 32) (wrap 16 (if (= (bit-at cur 17) 1) (- (+ a #x10000) 1) (+ a 1)))))
 
-(defun u1219-io-word (cpu k kind w)
+(defu1219sem u1219-io-word ((k (unsigned-byte 32)) (kind (unsigned-byte 8)) (w (unsigned-byte 32)))
   "one I/O sequence of channel K's buffer of KIND: an output or external function word out (-> the word, bit 19
    set when it was the last), or W in (-> 0, or bit 19). The caller checked that the buffer is active"
-  (declare (type u1219 cpu) (type (unsigned-byte 32) k w) (type (unsigned-byte 8) kind))
   (let* ((cw (u1219-bcw k kind)) (tac (u1219-word cpu cw)) (cur (u1219-word cpu (+ cw 1)))
          (a (wrap 16 cur)) (last (= a (wrap 16 tac))) (r 0))
     (declare (type (unsigned-byte 32) cw tac cur a r))

@@ -42,3 +42,7 @@
      (defmodel ,name :family u1219 ,@props)
      (defisa ,name :width 18 :endian :big :state u1219
        :doc ,(format nil "UNIVAC 1219, the model ~(~A~)" name))))
+
+(defmacro defu1219sem (name (&rest params) &body body)
+  "DEFSEMANTICS for the models' one state, in the first model's ISA"
+  `(defsemantics ,(u1219-model-isa (first (u1219-models))) ,name ,params ,@body))
