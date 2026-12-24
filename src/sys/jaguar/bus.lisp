@@ -31,7 +31,7 @@
 
 ;; the DRAM is +DRAM-SIZE+ long, cartridge and boot ROM lie where their memory does; TOM's and JERRY's words give
 ;; a byte its half by the address
-(defbusmap jag-map (:bits 24 :sizes (8 16) :order :be :aligned t :peek ((16 jag-map-peek16))
+(defbusmap jag-map (:bits 24 :sizes (8 16) :order :be :aligned :even :peek ((16 jag-map-peek16))
                     :default (:read (jag-unmapped) :write (jag-unmapped) :peek (jag-read16 a)))
   (overlay #x000000 #x020000 :rom +boot-base+ :when (and (= (logand *memcon1* 1) 0) (= *boot-loaded* 1)))
   (dram    #x000000 #x200000 :ram +dram-base+)
@@ -56,15 +56,13 @@
   (declare (type u32 addr) (type u8 v))
   (jag-map-write8 addr v))
 
-;;; BY HAND (#1259): a word drops A0. Wanted: a DEFBUSMAP word for a bus that drops the low address bits of a wide
-;;; access.
 (defun jag-read16 (addr)
   (declare (type u32 addr))
-  (jag-map-read16 (logand addr #xFFFFFE)))
+  (jag-map-read16 addr))
 
 (defun jag-write16 (addr v)
   (declare (type u32 addr) (type u16 v))
-  (jag-map-write16 (logand addr #xFFFFFE) v))
+  (jag-map-write16 addr v))
 
 (defun jag-read32 (addr)
   (declare (type u32 addr))
@@ -78,7 +76,7 @@
 
 (defun jag-peek16 (addr)
   (declare (type u32 addr))
-  (jag-map-peek16 (logand addr #xFFFFFE)))
+  (jag-map-peek16 addr))
 
 (defun jag-peek32 (addr)
   (declare (type u32 addr))
