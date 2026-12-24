@@ -117,7 +117,7 @@
 
 ;; a pixel's arithmetic is src/isa/pica/y2rpx.lisp's: the engine's state is given to it, an instruction runs on it
 (defparameter *y2r-px* (isa.pica:make-y2px))
-(defmacro y2r-run (stage field) `(isa.pica:y2rpx-step *y2r-px* (logior (ash ,stage 4) ,field)))
+(defmacro y2r-run (stage field) `(isa.pica:y2rpx-step *y2r-px* (logior (ash ,stage 32) ,field)))
 
 (defun y2r-pixel (yy u v)
   "ConvertYUVToRGB of one sample -> R G B in bits 24-31, 16-23, 8-15; after Y2R-BEGIN"

@@ -4,7 +4,7 @@
 ;;;;
 ;;;; The arithmetic is Azahar's core/hw/y2r.cpp (GPL-2.0-or-later) through ScarletNX's src/3ds/gpu/y2r.c ([SCARLETNX]). The
 ;;;; engine's registers, its strips and its streams are the machine's (src/sys/ctr/y2r.lisp). An instruction's word is its
-;;;; stage (8 bits) above a field (4 bits).
+;;;; stage (8 bits), and its field in the low 4 bits of the word.
 
 (in-package :isa.pica)
 
@@ -24,7 +24,7 @@
 (defisa y2rpx :width 40 :state y2px :doc "a pixel of the Y2R conversion")
 
 (defmacro defy2r (name stage field &body body)
-  `(definsn y2rpx ,name ,(format nil "~8,'0B ~4,'0B" stage field) ,@body))
+  `(definsn y2rpx ,name ,(format nil "~8,'0B ---------------------------- ~4,'0B" stage field) ,@body))
 
 (defmacro y2-clamp (x) `(let ((c (sext 32 ,x))) (if (< c 0) 0 (if (> c 255) 255 c))))
 (defmacro y2-channel (sum offset) "the sum of 8 fraction bits, with its offset, as a channel"
