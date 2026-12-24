@@ -632,11 +632,7 @@
         *hw-usb-frc-rst* 0 *hw-gpiob-ext-in* 0
         *hw-seeprom-state* 0 *hw-seeprom-bits* 0 *hw-seeprom-clk* 0
         *hw-seeprom-miso* 0 *hw-seeprom-ewen* 0
-        *hw-seeprom-cmd* 0 *hw-seeprom-addr* 0 *hw-seeprom-data* 0
-        *hw-spare0* 0 *hw-di-flags* 0 *hw-spare1* 0
-        *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
-        *hw-pll-ai-ext* 0 *hw-pll-ai* 0
-        *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-at* 32
+        *hw-seeprom-cmd* 0 *hw-seeprom-addr* 0 *hw-seeprom-data* 0 *hw-otp-at* 32
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
@@ -681,6 +677,7 @@
   (hw-sha-registers-reset)
   (hw-ehci-registers-reset)
   (hw-gpio-registers-reset)
+  (hw-ctl-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1419,6 +1416,36 @@
 (defdevreg hw-gpio gpio-owner    #x0FC :place (aref *hw-gpio* 15) :reset 0)
 (define-device-access hw-gpio)
 
+(defun hw-resets-write (v)
+  "HW_RESETS written: Broadway starts when its reset is let go"
+  (declare (type u32 v))
+  (let ((held (hw-ppc-in-reset-p)))
+    (setq *hw-resets* v)
+    (when (and held (not (hw-ppc-in-reset-p))) (hw-ppc-start)))
+  nil)
+
+;; the system's control registers, 180h to 214h
+(hw-device hw-ctl)
+(defdevreg hw-ctl spare0   #x180 :place *hw-spare0* :reset 0)     ; spare / VISOLID (UNVERIFIED live)
+(defdevreg hw-ctl diflags  #x184 :place *hw-di-flags* :reset 0)   ; (UNVERIFIED live)
+(defdevreg hw-ctl spare1   #x188 :place *hw-spare1* :reset 0)     ; (UNVERIFIED live)
+;; bit 12 (boot0 disabled) stays once set. Bits 0 to 3 say 9 once the bus stands still for a flush, asked for with bit 25
+;; of 188h *(inferred: [MINI] memory.c _ahb_flush_to asks for it so and waits for a 9; what the number means is not known)*
+(defdevreg hw-ctl boot0    #x18C :place *hw-boot0* :reset 0 :keep #xFFFFEFFF :fields ((boot0-off 12 1 :w1s))
+  :read (if (logbitp 25 *hw-spare1*) (logior (logandc2 *hw-boot0* 15) 9) *hw-boot0*))
+(defdevreg hw-ctl clocks   #x190 :place *hw-clocks* :reset 0)     ; (UNVERIFIED)
+(defdevreg hw-ctl resets   #x194 :place *hw-resets* :reset #xFFFFFFFF :access :ro :write ((hw-resets-write v)))
+(defdevreg hw-ctl compat   #x198 :place *hw-compat* :reset 0)     ; (UNVERIFIED)
+(defdevreg hw-ctl pllaiext #x1CC :place *hw-pll-ai-ext* :reset 0) ; (UNVERIFIED live)
+(defdevreg hw-ctl pllai    #x1D0 :place *hw-pll-ai* :reset 0)     ; (UNVERIFIED live)
+;; bit 31 latches the word of the OTP that bits 0 to 4 name (UNVERIFIED live)
+(defdevreg hw-ctl otpcmd   #x1EC :place *hw-otp-cmd* :reset 0
+  :write ((when (/= (logand v #x80000000) 0)
+            (setq *hw-otp-at* (logand v #x1F)))))
+(defdevreg hw-ctl otpdata  #x1F0 :access :ro :read (if (< *hw-otp-at* 32) (aref *hw-otp* *hw-otp-at*) 0))
+(defdevreg hw-ctl version  #x214 :access :ro :read #x00000021)    ; Hollywood revision 2.1
+(define-device-access hw-ctl)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1439,20 +1466,8 @@
         ((= off #x070) *hw-aipprot*)
         ((= off #x088) *hw-usb-frc-rst*)
         ((and (>= off #x0C0) (< off #x100)) (hw-gpio-read off))
-        ((= off #x180) *hw-spare0*)      ; HW_SPARE0 (UNVERIFIED live)
-        ((= off #x184) *hw-di-flags*)    ; HW_DIFLAGS (UNVERIFIED live)
-        ((= off #x188) *hw-spare1*)      ; HW_SPARE1 (UNVERIFIED live)
-        ;; bits 0 to 3 say 9 once the bus stands still for a flush, asked for with bit 25 of 188h *(inferred: [MINI]
-        ;; memory.c _ahb_flush_to asks for it so and waits for a 9; what the number means is not known)*
-        ((= off #x18C) (if (logbitp 25 *hw-spare1*) (logior (logandc2 *hw-boot0* 15) 9) *hw-boot0*))
-        ((= off #x190) *hw-clocks*)
-        ((= off #x194) *hw-resets*)
-        ((= off #x198) *hw-compat*)
-        ((= off #x1CC) *hw-pll-ai-ext*)  ; HW_PLLAIEXT (UNVERIFIED live)
-        ((= off #x1D0) *hw-pll-ai*)      ; HW_PLLAI (UNVERIFIED live)
-        ((= off #x1EC) *hw-otp-cmd*)
-        ((= off #x1F0) (if (< *hw-otp-at* 32) (aref *hw-otp* *hw-otp-at*) 0))
-        ((= off #x214) #x00000021)      ; Hollywood revision 2.1
+        ((or (and (>= off #x180) (< off #x19C)) (= off #x1CC) (= off #x1D0) (= off #x1EC) (= off #x1F0) (= off #x214))
+         (hw-ctl-read off))
         ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
         ((and (>= off #x6000) (< off #x6040)) (di-read32 (- off #x6000)))
         ;; Hollywood SI MMIO window (0D806400h-0D8064FFh / 0D006400h-0D0064FFh)
@@ -1568,25 +1583,8 @@
         ((= off #x070) (setq *hw-aipprot* v))
         ((= off #x088) (setq *hw-usb-frc-rst* v))
         ((and (>= off #x0C0) (< off #x100)) (hw-gpio-write off v))
-        ((= off #x180) (setq *hw-spare0* v)) ; HW_SPARE0 (UNVERIFIED live)
-        ((= off #x184) (setq *hw-di-flags* v)) ; HW_DIFLAGS (UNVERIFIED live)
-        ((= off #x188) (setq *hw-spare1* v))   ; HW_SPARE1 (UNVERIFIED live)
-        ((= off #x18C)                  ; HW_BOOT0: bit 12 (boot0 disable) is sticky-1
-         (setq *hw-boot0* (logior v (logand *hw-boot0* #x1000))))
-        ((= off #x190) (setq *hw-clocks* v))
-        ((= off #x194)
-         (let ((held (hw-ppc-in-reset-p)))
-           (setq *hw-resets* v)
-           (when (and held (not (hw-ppc-in-reset-p))) (hw-ppc-start))))
-        ((= off #x198) (setq *hw-compat* v))
-        ((= off #x1CC) (setq *hw-pll-ai-ext* v)) ; HW_PLLAIEXT (UNVERIFIED live)
-        ((= off #x1D0) (setq *hw-pll-ai* v))     ; HW_PLLAI (UNVERIFIED live)
-        ((= off #x1EC)                  ; HW_OTP_CMD: bit 31 latches *hw-otp*[v & 31] (UNVERIFIED live)
-         (setq *hw-otp-cmd* v)
-         (when (/= (logand v #x80000000) 0)
-           (setq *hw-otp-at* (logand v #x1F))))
-        ((= off #x1F0) nil)             ; HW_OTP_DATA is read-only
-        ((= off #x214) nil)             ; HW_VERSION is read-only
+        ((or (and (>= off #x180) (< off #x19C)) (= off #x1CC) (= off #x1D0) (= off #x1EC) (= off #x1F0) (= off #x214))
+         (hw-ctl-write off v))
         ((and (>= off #x10000) (< off #x10018)) (hw-nand-write off v))
         ((and (>= off #x20000) (< off #x20020)) (hw-aes-write off v))
         ((and (>= off #x30000) (< off #x30020)) (hw-sha-write off v))
