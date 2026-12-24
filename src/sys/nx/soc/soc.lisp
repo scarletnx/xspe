@@ -1,7 +1,5 @@
 ;;;; soc.lisp - the Switch's Tegra X1 (T210) as a bus: its physical memory map, its devices, the board around them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): the bus picks a block by its address range, a 32-bit word with a lane mask at a time, and the UART,
-;;; I2C, SPI, SDMMC and XUSB windows pick an instance so. Wanted: DEFBUSMAP (src/core/busmap.lisp) whose writes carry lanes.
 ;;;;
 ;;;; The machine's hardware in a build with the devices switch (the lle
 ;;;; mode): physical addresses ([HEKATE] bdk/soc/t210.h; the T210 TRM
@@ -1262,29 +1260,6 @@
 (defdevreg t210-pwm csr (0 :count 4 :stride #x10) :place (aref *pwm-csr* i))
 (define-device-access t210-pwm :read pwm-read :write pwm-write)
 
-(defun soc-uart-read (o)
-  "UART-A (+0, 64 bytes), B (+40h, 64 bytes), C, D and E (+200h, +300h, +400h, 256 bytes each) ([T210TRM] 2.1)"
-  (declare (type u32 o))
-  (let ((r (cond ((< o #x40) (tuart-read *uarta* o))
-                 ((< o #x80) (tuart-read *uartb* (- o #x40)))
-                 ((< o #x200) (soc-unmapped (+ #x70006000 o)) 0)
-                 ((< o #x300) (tuart-read *uartc* (- o #x200)))
-                 ((< o #x400) (tuart-read *uartd* (- o #x300)))
-                 (t (tuart-read *uarte* (- o #x400))))))
-    (soc-serial)
-    r))
-
-(defun soc-uart-write (o v mask)
-  (declare (type u32 o v mask))
-  (cond ((< o #x40) (tuart-write *uarta* o v mask))
-        ((< o #x80) (tuart-write *uartb* (- o #x40) v mask))
-        ((< o #x200) (soc-unmapped (+ #x70006000 o)))
-        ((< o #x300) (tuart-write *uartc* (- o #x200) v mask))
-        ((< o #x400) (tuart-write *uartd* (- o #x300) v mask))
-        (t (tuart-write *uarte* (- o #x400) v mask)))
-  (soc-serial)
-  nil)
-
 (defun sb-vector-write (off v mask)
   (declare (type u32 off v mask))
   (unless (and (/= *soc-ns* 0) (logbitp 1 (dev-reg *sb* #x200)))
@@ -1817,22 +1792,6 @@
 ;; The XUSB complex's windows ([T210TRM] 2.1, Table 1: XUSB_HOST 7009_0000h-7009_9FFFh, XUSB_PADCTL
 ;; 7009_F000h, XUSB_DEV 700D_0000h-700D_9FFFh; the host's and the device's IPFS at their 9000h and PCI config at
 ;; their 8000h, 22.16.8, 22.16.9, 22.16.13, 22.16.14): the blocks of dev/soc/tegra/xusb.lisp
-(defun soc-xusb-block-p (w)
-  (declare (type u64 w))
-  (or (and (>= w #x70090000) (< w #x7009A000)) (and (>= w #x7009F000) (< w #x700A0000))
-      (and (>= w #x700D0000) (< w #x700DA000))))
-
-(defun soc-xusb-block (w)
-  (declare (type u64 w))
-  (cond ((>= w #x700D9000) 4) ((>= w #x700D8000) 5) ((>= w #x700D0000) 6)
-        ((>= w #x7009F000) 0) ((>= w #x70099000) 1) ((>= w #x70098000) 2) (t 3)))
-
-(defun soc-xusb-offset (w)
-  "the byte offset in its block: the xHCI's and the device controller's windows are 32 KiB (their registers in
-   the first 16), the others 4 KiB"
-  (declare (type u64 w))
-  (if (or (< w #x70098000) (and (>= w #x700D0000) (< w #x700D8000))) (logand w #x3FFF) (logand w #xFFF)))
-
 ;; Minimal T210 Falcon media engine MMIO model (UNVERIFIED live boot):
 ;; 0=VIC 5434_0000h, 1=NVJPG 5438_0000h, 2=NVDEC 5448_0000h, 3=NVENC 544C_0000h.
 (defdevice t210-falcon :size #x10000 :width 32 :lanes t :aligned t :with ((eng u32)))
@@ -1867,216 +1826,381 @@
     (soc-note pa v 0)
     v))
 
+;;; ---- what a line of the bus asks and does beside the device ----------------------------------
+
+(defun soc-irom-at (off)
+  "the boot ROM's word at OFF of its window: 0 while it is not loaded or is disabled"
+  (declare (type u32 off))
+  (if (or (= *soc-irom-loaded* 0) (soc-irom-disabled-p))
+      0
+      (soc-irom-read32 off)))
+
+(defun soc-irom-vector (off)
+  "its first words as the vectors at address 0"
+  (declare (type u32 off))
+  (if (soc-irom-disabled-p)
+      0
+      (soc-irom-read32 off)))
+
+(defun soc-tzram-denied-p ()
+  "does the SE's TZRAM lock refuse the non-secure world now?"
+  (and (= *soc-ns* 1) (logbitp 0 (dev-reg *se* #x004))))
+
+(defun soc-tzram-deny ()
+  (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1)))
+  0)
+
+(defun soc-dram-refused-p (a)
+  "an access to DRAM that the MC's carveouts refuse, counted"
+  (declare (type u64 a))
+  (when (and (/= *soc-ns* 0) (tmc-dram-denied-p *mc* a *soc-ns*))
+    (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1)))
+    t))
+
+(defun soc-dram-read (a)
+  (declare (type u64 a))
+  (if (soc-dram-refused-p a) 0 (dev-dma-read32 a)))
+
+(defun soc-dram-write (a v mask)
+  (declare (type u64 a) (type u32 v mask))
+  (unless (soc-dram-refused-p a)
+    (dev-dma-write32 a (dev-merge (dev-dma-read32 a) v mask)))
+  nil)
+
+(defun soc-dc-incr (d off v mask)
+  "DC_CMD_GENERAL_INCR_SYNCPT: its sync point now, or at a frame (dc.lisp, [T210TRM] 24.5.6)"
+  (declare (type tegra-dc d) (type u32 off v mask))
+  (when (and (= off 0) (logbitp 0 mask))
+    (let ((i (tdc-general-syncpt d v)))
+      (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i))))
+  nil)
+
+(defun soc-tsec-write (off v mask)
+  (declare (type u32 off v mask))
+  (let ((n (ttsec-answered *tsec*)))
+    (ttsec-write *tsec* off v mask)
+    (unless (= n (ttsec-answered *tsec*)) (soc-tsec-keys)))
+  nil)
+
+(defun soc-uart-none (a)
+  "no UART between B and C: reads 0, a write is dropped"
+  (declare (type u64 a))
+  (soc-unmapped a)
+  0)
+
+(defun soc-se-write (off v mask)
+  "SE_CRYPTO_SECURITY (008h) is locked by PMC_SEC_DISABLE (F4h) bit 0"
+  (declare (type u32 off v mask))
+  (unless (and (= off #x008) (logbitp 0 (dev-reg *pmc* #x0F4)))
+    (tse-write-ns *se* off v mask *soc-ns*))
+  nil)
+
+(defun soc-emc-write (off v mask)
+  (declare (type u32 off v mask))
+  (temc-write *emc0* off v mask)
+  (temc-write *emc1* off v mask)
+  nil)
+
+(defun soc-unclaimed-read (pa a)
+  (declare (type u64 pa a))
+  (soc-unmapped pa)
+  (if (soc-mmio-plain-p a) (dev-dma-read32 a) 0))
+
+(defun soc-unclaimed-write (pa a v mask)
+  (declare (type u64 pa a) (type u32 v mask))
+  (soc-unmapped pa)
+  (when (soc-mmio-plain-p a) (dev-dma-write32 a (dev-merge (dev-dma-read32 a) v mask)))
+  nil)
+
+;;; ---- the bus ---------------------------------------------------------------------------------
+
+;; one aligned 32-bit word with the lanes a write selects; the UART, I2C, SPI, SDMMC and XUSB groups one line an instance
+(defbusmap soc-bus (:bits 60 :sizes (32) :order :le :lanes t :aligned :own
+                    :default (:read (soc-unclaimed-read given a) :write (soc-unclaimed-write given a v mask)))
+  (irom #x100000 #x18000
+     :read (soc-irom-at off)
+     :write :ignored)
+  (irom-vectors #x0 #x40
+     :when (= *soc-irom-loaded* 1)
+     :read (soc-irom-vector off)
+     :write :ignored)
+  (iram #x40000000 #x40000
+     :ram #x40000000
+     :wide t)
+  (tzram-refused #x7C010000 #x10000
+     :when (soc-tzram-denied-p)
+     :read (soc-tzram-deny)
+     :write (soc-tzram-deny))
+  (tzram #x7C010000 #x10000
+     :ram #x7C010000
+     :wide t)
+  (dram #x80000000 #x200000000
+     :window (#x80000000 *dram-size*)
+     :read (soc-dram-read a)
+     :write (soc-dram-write a v mask))
+  (host1x #x50000000 #x4000
+     :read (th1x-read *host1x* off)
+     :write (th1x-write *host1x* off v mask))
+  (bpcache #x50040000 #x1000
+     :read bpcache-read
+     :write bpcache-write)
+  (gic-dist #x50041000 #x1000
+     :read (gic-dist-read *gic* *soc-cpu* *soc-ns* off)
+     :write (gic-dist-write *gic* *soc-cpu* *soc-ns* off v mask))
+  (gic-cpu #x50042000 #x2000
+     :read (gic-cpu-read *gic* *soc-cpu* *soc-ns* off)
+     :write (gic-cpu-write *gic* *soc-cpu* *soc-ns* off v mask))
+  (mselect #x50060000 #x1000
+     :read mselect-read
+     :write mselect-write)
+  (dc #x54200000 #x40000
+     :read (tdc-read *dc* off)
+     :write (tdc-write *dc* off v mask)
+     :after-write (soc-dc-incr *dc* off v mask))
+  (dcb #x54240000 #x40000
+     :read (tdc-read *dcb* off)
+     :write (tdc-write *dcb* off v mask)
+     :after-write (soc-dc-incr *dcb* off v mask))
+  (dsi #x54300000 #x40000
+     :read (tdsi-read *dsi* off)
+     :write (tdsi-write *dsi* off v mask))
+  (vic #x54340000 #x10000
+     :read (soc-media-read 0 off)
+     :write (soc-media-write 0 off v mask))
+  (nvjpg #x54380000 #x10000
+     :read (soc-media-read 1 off)
+     :write (soc-media-write 1 off v mask))
+  (nvdec #x54480000 #x10000
+     :read (soc-media-read 2 off)
+     :write (soc-media-write 2 off v mask))
+  (nvenc #x544C0000 #x10000
+     :read (soc-media-read 3 off)
+     :write (soc-media-write 3 off v mask))
+  (tsec #x54500000 #x40000
+     :read (ttsec-read *tsec* off)
+     :write (soc-tsec-write off v mask))
+  (sor1 #x54580000 #x40000
+     :read sor1-read
+     :write sor1-write)
+  (dpaux1 #x545C0000 #x40000
+     :read dpaux1-read
+     :write dpaux1-write)
+  (gm20b #x57000000 #x1000000
+     :read tgm20b-read
+     :write tgm20b-write)
+  (gm20b-bar1 #x58000000 #x1000000
+     :read (tgm20b-bar1-read *mc* off)
+     :write (tgm20b-bar1-write *mc* off v mask))
+  (res-sema #x60001000 #x1000
+     :read res-sema-read
+     :write res-sema-write)
+  (arb-sema #x60002000 #x1000
+     :read arb-sema-read
+     :write arb-sema-write)
+  (lic #x60004000 #x600
+     :read lic-read
+     :write lic-write)
+  (tmr #x60005000 #x1000
+     :read tmr-read
+     :write tmr-write)
+  (car #x60006000 #x1000
+     :read car-read
+     :write car-write)
+  (flow #x60007000 #x1000
+     :read flow-read
+     :write flow-write)
+  (sb #x6000C000 #x800
+     :read sb-regs-read
+     :write sb-write)
+  (actmon #x6000C800 #x400
+     :read actmon-read
+     :write actmon-write)
+  (gpio #x6000D000 #x1000
+     :read (tgpio-read *gpio* off)
+     :write (tgpio-write *gpio* off v mask)
+     :after-write (soc-bt-reset-line))
+  (evp #x6000F000 #x400
+     :read evp-read
+     :write evp-write)
+  (ipatch #x6001DC00 #x400
+     :read ipatch-read
+     :write ipatch-write)
+  (apbdma #x60020000 #x1400
+     :read (tapb-read *apbdma* off)
+     :write (tapb-write *apbdma* off v mask)
+     :after-write (soc-apbdma-run))
+  (misc #x70000000 #x1000
+     :read misc-read
+     :write misc-write)
+  (pinmux #x70003000 #x1000
+     :read (dev-read *pinmux* off)
+     :write pinmux-write)
+  (uart-a #x70006000 #x40
+     :read (tuart-read *uarta* off)
+     :write (tuart-write *uarta* off v mask)
+     :after (soc-serial))
+  (uart-b #x70006040 #x40
+     :read (tuart-read *uartb* off)
+     :write (tuart-write *uartb* off v mask)
+     :after (soc-serial))
+  (uart-none #x70006080 #x180
+     :read (soc-uart-none a)
+     :write (soc-uart-none a)
+     :after (soc-serial))
+  (uart-c #x70006200 #x100
+     :read (tuart-read *uartc* off)
+     :write (tuart-write *uartc* off v mask)
+     :after (soc-serial))
+  (uart-d #x70006300 #x100
+     :read (tuart-read *uartd* off)
+     :write (tuart-write *uartd* off v mask)
+     :after (soc-serial))
+  (uart-e #x70006400 #x100
+     :read (tuart-read *uarte* off)
+     :write (tuart-write *uarte* off v mask)
+     :after (soc-serial))
+  (pwm #x7000A000 #x100
+     :read pwm-read
+     :write pwm-write)
+  (i2c1 #x7000C000 #x400
+     :read (ti2c-read *i2c1* off)
+     :write (ti2c-write *i2c1* off v mask)
+     :mirror #x100
+     :after (soc-pd-alert))
+  (i2c2 #x7000C400 #x100
+     :read (ti2c-read *i2c2* off)
+     :write (ti2c-write *i2c2* off v mask)
+     :mirror #x100)
+  (i2c3 #x7000C500 #x200
+     :read (ti2c-read *i2c3* off)
+     :write (ti2c-write *i2c3* off v mask)
+     :mirror #x100)
+  (i2c4 #x7000C700 #x900
+     :read (ti2c-read *i2c4* off)
+     :write (ti2c-write *i2c4* off v mask)
+     :mirror #x100)
+  (i2c5 #x7000D000 #x100
+     :read (ti2c-read *i2c5* off)
+     :write (ti2c-write *i2c5* off v mask)
+     :mirror #x100)
+  (i2c6 #x7000D100 #x100
+     :read (ti2c-read *i2c6* off)
+     :write (ti2c-write *i2c6* off v mask)
+     :mirror #x100)
+  (spi1 #x7000D400 #x200
+     :read (tspi-read *spi1* off)
+     :write (tspi-write *spi1* off v mask))
+  (spi2 #x7000D600 #x200
+     :read (tspi-read *spi2* off)
+     :write (tspi-write *spi2* off v mask))
+  (spi3 #x7000D800 #x200
+     :read (tspi-read *spi3* off)
+     :write (tspi-write *spi3* off v mask))
+  (spi4 #x7000DA00 #x200
+     :read (tspi-read *spi4* off)
+     :write (tspi-write *spi4* off v mask))
+  (rtc #x7000E000 #x400
+     :read rtc-read
+     :write rtc-write)
+  (pmc #x7000E400 #xC00
+     :read pmc-read
+     :write pmc-write)
+  (fuse #x7000F800 #x400
+     :read fuse-read
+     :write fuse-write)
+  (kfuse #x7000FC00 #x400
+     :read kfuse-read
+     :write kfuse-write)
+  (se #x70012000 #x2000
+     :read (tse-read-ns *se* off *soc-ns*)
+     :write (soc-se-write off v mask))
+  (mc #x70019000 #x1000
+     :read (tmc-read *mc* off)
+     :write (tmc-write-ns *mc* off v mask *soc-ns*))
+  (emc #x7001B000 #x1000
+     :read (temc-read *emc0* off)
+     :write (soc-emc-write off v mask))
+  (mc01 #x7001C000 #x2000
+     :read (tmc-read *mc* off)
+     :write (tmc-write-ns *mc* off v mask *soc-ns*)
+     :mirror #x1000)
+  (emc0 #x7001E000 #x1000
+     :read (temc-read *emc0* off)
+     :write (temc-write *emc0* off v mask))
+  (emc1 #x7001F000 #x1000
+     :read (temc-read *emc1* off)
+     :write (temc-write *emc1* off v mask))
+  (sdmmc1 #x700B0000 #x200
+     :read (tsdmmc-read *sdmmc1* off)
+     :write (soc-sdmmc-write 1 *sdmmc1* off v mask))
+  (sdmmc2 #x700B0200 #x200
+     :read (tsdmmc-read *sdmmc2* off)
+     :write (soc-sdmmc-write 2 *sdmmc2* off v mask))
+  (sdmmc3 #x700B0400 #x200
+     :read (tsdmmc-read *sdmmc3* off)
+     :write (soc-sdmmc-write 3 *sdmmc3* off v mask))
+  (sdmmc4 #x700B0600 #x200
+     :read (tsdmmc-read *sdmmc4* off)
+     :write (soc-sdmmc-write 4 *sdmmc4* off v mask))
+  (xusb-fpci #x70090000 #x8000
+     :read (txusb-read *xusb* 3 off)
+     :write (txusb-write *xusb* 3 off v mask)
+     :mirror #x4000)
+  (xusb-ipfs #x70098000 #x1000
+     :read (txusb-read *xusb* 2 off)
+     :write (txusb-write *xusb* 2 off v mask))
+  (xusb-padctl #x70099000 #x1000
+     :read (txusb-read *xusb* 1 off)
+     :write (txusb-write *xusb* 1 off v mask))
+  (xusb-b0 #x7009F000 #x1000
+     :read (txusb-read *xusb* 0 off)
+     :write (txusb-write *xusb* 0 off v mask))
+  (xusb-dctl #x700D0000 #x8000
+     :read (txusb-read *xusb* 6 off)
+     :write (txusb-write *xusb* 6 off v mask)
+     :mirror #x4000)
+  (xusb-b5 #x700D8000 #x1000
+     :read (txusb-read *xusb* 5 off)
+     :write (txusb-write *xusb* 5 off v mask))
+  (xusb-b4 #x700D9000 #x1000
+     :read (txusb-read *xusb* 4 off)
+     :write (txusb-write *xusb* 4 off v mask))
+  (soctherm #x700E2000 #x1000
+     :read soctherm-read
+     :write soctherm-write)
+  (mipi-cal #x700E3000 #x1000
+     :read mipi-cal-read
+     :write mipi-cal-write)
+  (sysctr #x700F0000 #x1000
+     :read sysctr-read
+     :write sysctr-write)
+  (sysctr1 #x70100000 #x1000
+     :read sysctr1-read
+     :write :ignored)
+  (dfll #x70110000 #x400
+     :read (tdfll-read *dfll* off *soc-us*)
+     :write (tdfll-write *dfll* off v mask *soc-us*))
+  (ape #x702C0000 #x40000
+     :read (ape-read32-lines a)
+     :write (ape-write32 a v mask))
+  (qspi #x70410000 #x1000
+     :read qspi-read
+     :write qspi-write)
+  (usb1 #x7D000000 #x4000
+     :read usb1-read
+     :write usb1-write))
+
 (defun soc-read32-at (pa)
   (declare (type u64 pa))
   (unless (or (< pa #x50000000) (>= pa #x80000000)) (setq *soc-last-read* pa))
-  (let ((w (logand pa (lognot 3))))
-    (cond ((and (>= w +irom+) (< w (+ +irom+ +irom-size+)))
-           (if (or (= *soc-irom-loaded* 0) (soc-irom-disabled-p))
-               0
-               (soc-irom-read32 (- w +irom+))))
-          ((and (< w +irom-vec-size+) (= *soc-irom-loaded* 1))
-           (if (soc-irom-disabled-p)
-               0
-               (soc-irom-read32 w)))
-          ((and (>= w +iram+) (< w (+ +iram+ +iram-size+))) (dev-dma-read32 w))
-          ((and (>= w +tzram+) (< w (+ +tzram+ +tzram-size+)))
-           (if (and (= *soc-ns* 1) (logbitp 0 (dev-reg *se* #x004)))
-               (progn (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1))) 0)
-               (dev-dma-read32 w)))
-          ((and (>= w +dram+) (< w (+ +dram+ *dram-size*)))
-           (if (and (/= *soc-ns* 0) (tmc-dram-denied-p *mc* w *soc-ns*))
-               (progn (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1))) 0)
-               (dev-dma-read32 w)))
-          ((and (>= w #x50000000) (< w #x50004000)) (th1x-read *host1x* (logand w #x3FFF)))
-          ((and (>= w #x50040000) (< w #x50041000)) (bpcache-read (logand w #xFFF)))
-          ((and (>= w #x50041000) (< w #x50042000)) (gic-dist-read *gic* *soc-cpu* *soc-ns* (logand w #xFFF)))
-          ((and (>= w #x50042000) (< w #x50044000)) (gic-cpu-read *gic* *soc-cpu* *soc-ns* (logand w #x1FFF)))
-          ((and (>= w #x50060000) (< w #x50061000)) (mselect-read (logand w #xFFF)))
-          ((and (>= w #x54200000) (< w #x54240000)) (tdc-read *dc* (logand w #x3FFFF)))
-          ((and (>= w #x54240000) (< w #x54280000)) (tdc-read *dcb* (logand w #x3FFFF)))
-          ((and (>= w #x54300000) (< w #x54340000)) (tdsi-read *dsi* (logand w #x3FFFF)))
-          ((and (>= w #x54340000) (< w #x54350000)) (soc-media-read 0 (logand w #xFFFF)))
-          ((and (>= w #x54380000) (< w #x54390000)) (soc-media-read 1 (logand w #xFFFF)))
-          ((and (>= w #x54480000) (< w #x54490000)) (soc-media-read 2 (logand w #xFFFF)))
-          ((and (>= w #x544C0000) (< w #x544D0000)) (soc-media-read 3 (logand w #xFFFF)))
-          ((and (>= w #x54500000) (< w #x54540000)) (ttsec-read *tsec* (logand w #x3FFFF)))
-          ((and (>= w #x54580000) (< w #x545C0000)) (sor1-read (logand w #x3FFFF)))
-          ((and (>= w #x545C0000) (< w #x54600000)) (dpaux1-read (logand w #x3FFFF)))
-          ((and (>= w #x60001000) (< w #x60002000)) (res-sema-read (logand w #xFFF)))
-          ((and (>= w #x60002000) (< w #x60003000)) (arb-sema-read (logand w #xFFF)))
-          ((and (>= w #x60004000) (< w #x60004600)) (lic-read (logand w #xFFF)))
-          ((and (>= w #x60005000) (< w #x60006000)) (tmr-read (logand w #xFFF)))
-          ((and (>= w #x60006000) (< w #x60007000)) (car-read (logand w #xFFF)))
-          ((and (>= w #x60007000) (< w #x60008000)) (flow-read (logand w #xFFF)))
-          ((and (>= w #x6000C000) (< w #x6000C800)) (sb-regs-read (logand w #x7FF)))
-          ((and (>= w #x6000C800) (< w #x6000CC00)) (actmon-read (logand w #x3FF)))
-          ((and (>= w #x6000D000) (< w #x6000E000)) (tgpio-read *gpio* (logand w #xFFF)))
-          ((and (>= w #x6000F000) (< w #x6000F400)) (evp-read (logand w #x3FF)))
-          ((and (>= w #x6001DC00) (< w #x6001E000)) (ipatch-read (logand w #x3FF)))
-          ((and (>= w #x60020000) (< w #x60021400)) (tapb-read *apbdma* (- w #x60020000)))
-          ((and (>= w #x70000000) (< w #x70001000)) (misc-read (logand w #xFFF)))
-          ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-read (logand w #xFFF)))
-          ((and (>= w #x7000A000) (< w #x7000A100)) (pwm-read (logand w #xFF)))
-          ((and (>= w #x70003000) (< w #x70004000)) (dev-read *pinmux* (logand w #xFFF)))
-          ((and (>= w #x7000C000) (< w #x7000D200)) (soc-i2c-read w))
-          ((and (>= w #x7000D400) (< w #x7000DC00)) (soc-spi-read w))
-          ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-read (logand w #x3FF)))
-          ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-read (- w #x7000E400)))
-          ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-read (logand w #xFFF)))
-          ((and (>= w #x700E3000) (< w #x700E4000)) (mipi-cal-read (logand w #xFFF)))
-          ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-read (logand w #xFFF)))
-          ((and (>= w #x70100000) (< w #x70101000)) (sysctr1-read (logand w #xFFF)))
-          ((and (>= w #x70410000) (< w #x70411000)) (qspi-read (logand w #xFFF)))
-          ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-read (logand w #x3FF)))
-          ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-read (logand w #x3FF)))
-          ((and (>= w #x70012000) (< w #x70014000)) (tse-read-ns *se* (logand w #x1FFF) *soc-ns*))
-          ((or (and (>= w #x70019000) (< w #x7001A000)) (and (>= w #x7001C000) (< w #x7001E000)))
-           (tmc-read *mc* (logand w #xFFF)))
-          ((and (>= w #x7001B000) (< w #x7001C000)) (temc-read *emc0* (logand w #xFFF)))
-          ((and (>= w #x7001E000) (< w #x7001F000)) (temc-read *emc0* (logand w #xFFF)))
-          ((and (>= w #x7001F000) (< w #x70020000)) (temc-read *emc1* (logand w #xFFF)))
-          ((and (>= w #x700B0000) (< w #x700B0800)) (soc-sdmmc-read w))
-          ((soc-xusb-block-p w) (txusb-read *xusb* (soc-xusb-block w) (soc-xusb-offset w)))
-          ((and (>= w #x702C0000) (< w #x70300000)) (ape-read32-lines w))
-          ((and (>= w #x70110000) (< w #x70110400)) (tdfll-read *dfll* (logand w #x3FF) *soc-us*))
-          ((and (>= w #x7D000000) (< w #x7D004000)) (usb1-read (logand w #x3FFF)))
-          ;; the GM20B's BAR0 (dev/soc/tegra/gm20b.lisp)
-          ((and (>= w #x57000000) (< w #x58000000)) (tgm20b-read (logand w #xFFFFFF)))
-          ((and (>= w #x58000000) (< w #x59000000)) (tgm20b-bar1-read *mc* (logand w #xFFFFFF)))
-          (t (soc-unmapped pa) (if (soc-mmio-plain-p w) (dev-dma-read32 w) 0)))))
+  (soc-bus-read32 pa))
 
 (defun soc-write32 (pa v mask)
   "the byte lanes MASK selects of V to the aligned word at physical PA"
   (declare (type u64 pa) (type u32 v mask))
   (soc-note pa v 1)
-  (let ((w (logand pa (lognot 3))))
-    (cond ((and (>= w +irom+) (< w (+ +irom+ +irom-size+))) nil)
-          ((and (< w +irom-vec-size+) (= *soc-irom-loaded* 1)) nil)
-          ((and (>= w +iram+) (< w (+ +iram+ +iram-size+)))
-           (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask)))
-          ((and (>= w +dram+) (< w (+ +dram+ *dram-size*)))
-           (if (and (/= *soc-ns* 0) (tmc-dram-denied-p *mc* w *soc-ns*))
-               (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1)))
-               (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask))))
-          ((and (>= w +tzram+) (< w (+ +tzram+ +tzram-size+)))
-           (if (and (= *soc-ns* 1) (logbitp 0 (dev-reg *se* #x004)))
-               (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1)))
-               (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask))))
-          ((and (>= w #x50000000) (< w #x50004000)) (th1x-write *host1x* (logand w #x3FFF) v mask))
-          ((and (>= w #x50040000) (< w #x50041000)) (bpcache-write (logand w #xFFF) v mask))
-          ((and (>= w #x50041000) (< w #x50042000)) (gic-dist-write *gic* *soc-cpu* *soc-ns* (logand w #xFFF) v mask))
-          ((and (>= w #x50042000) (< w #x50044000)) (gic-cpu-write *gic* *soc-cpu* *soc-ns* (logand w #x1FFF) v mask))
-          ((and (>= w #x50060000) (< w #x50061000)) (mselect-write (logand w #xFFF) v mask))
-          ((and (>= w #x54200000) (< w #x54240000))
-           (tdc-write *dc* (logand w #x3FFFF) v mask)
-           ;; DC_CMD_GENERAL_INCR_SYNCPT: its sync point now, or at a frame (dc.lisp, [T210TRM] 24.5.6)
-           (when (and (= (logand w #x3FFFF) 0) (logbitp 0 mask))
-             (let ((i (tdc-general-syncpt *dc* v)))
-               (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i)))))
-          ((and (>= w #x54240000) (< w #x54280000))
-           (tdc-write *dcb* (logand w #x3FFFF) v mask)
-           (when (and (= (logand w #x3FFFF) 0) (logbitp 0 mask))
-             (let ((i (tdc-general-syncpt *dcb* v)))
-               (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i)))))
-          ((and (>= w #x54300000) (< w #x54340000)) (tdsi-write *dsi* (logand w #x3FFFF) v mask))
-          ((and (>= w #x54340000) (< w #x54350000)) (soc-media-write 0 (logand w #xFFFF) v mask))
-          ((and (>= w #x54380000) (< w #x54390000)) (soc-media-write 1 (logand w #xFFFF) v mask))
-          ((and (>= w #x54480000) (< w #x54490000)) (soc-media-write 2 (logand w #xFFFF) v mask))
-          ((and (>= w #x544C0000) (< w #x544D0000)) (soc-media-write 3 (logand w #xFFFF) v mask))
-          ((and (>= w #x54500000) (< w #x54540000))
-           (let ((n (ttsec-answered *tsec*)))
-             (ttsec-write *tsec* (logand w #x3FFFF) v mask)
-             (unless (= n (ttsec-answered *tsec*)) (soc-tsec-keys))))
-          ((and (>= w #x54580000) (< w #x545C0000)) (sor1-write (logand w #x3FFFF) v mask))
-          ((and (>= w #x545C0000) (< w #x54600000)) (dpaux1-write (logand w #x3FFFF) v mask))
-          ((and (>= w #x60001000) (< w #x60002000)) (res-sema-write (logand w #xFFF) v mask))
-          ((and (>= w #x60002000) (< w #x60003000)) (arb-sema-write (logand w #xFFF) v mask))
-          ((and (>= w #x60004000) (< w #x60004600)) (lic-write (logand w #xFFF) v mask))
-          ((and (>= w #x60005000) (< w #x60006000)) (tmr-write (logand w #xFFF) v mask))
-          ((and (>= w #x60006000) (< w #x60007000)) (car-write (logand w #xFFF) v mask))
-          ((and (>= w #x60007000) (< w #x60008000)) (flow-write (logand w #xFFF) v mask))
-          ((and (>= w #x6000C000) (< w #x6000C800)) (sb-write (logand w #x7FF) v mask))
-          ((and (>= w #x6000C800) (< w #x6000CC00)) (actmon-write (logand w #x3FF) v mask))
-          ((and (>= w #x6000D000) (< w #x6000E000))
-           (tgpio-write *gpio* (logand w #xFFF) v mask)
-           (soc-bt-reset-line))
-          ((and (>= w #x6000F000) (< w #x6000F400)) (evp-write (logand w #x3FF) v mask))
-          ((and (>= w #x6001DC00) (< w #x6001E000)) (ipatch-write (logand w #x3FF) v mask))
-          ((and (>= w #x60020000) (< w #x60021400))
-           (tapb-write *apbdma* (- w #x60020000) v mask)
-           (soc-apbdma-run))
-          ((and (>= w #x70000000) (< w #x70001000)) (misc-write (logand w #xFFF) v mask))
-          ((and (>= w #x70003000) (< w #x70004000)) (pinmux-write (logand w #xFFF) v mask))
-          ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-write (logand w #xFFF) v mask))
-          ((and (>= w #x7000A000) (< w #x7000A100)) (pwm-write (logand w #xFF) v mask))
-          ((and (>= w #x7000C000) (< w #x7000D200)) (soc-i2c-write w v mask))
-          ((and (>= w #x7000D400) (< w #x7000DC00)) (soc-spi-write w v mask))
-          ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-write (logand w #x3FF) v mask))
-          ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-write (- w #x7000E400) v mask))
-          ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-write (logand w #xFFF) v mask))
-          ((and (>= w #x700E3000) (< w #x700E4000)) (mipi-cal-write (logand w #xFFF) v mask))
-          ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-write (logand w #xFFF) v mask))
-          ((and (>= w #x70100000) (< w #x70101000)) nil)
-          ((and (>= w #x70410000) (< w #x70411000)) (qspi-write (logand w #xFFF) v mask))
-          ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-write (logand w #x3FF) v mask))
-          ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-write (logand w #x3FF) v mask))
-          ((and (>= w #x70012000) (< w #x70014000))
-           (let ((se-off (logand w #x1FFF)))
-             (declare (type u32 se-off))
-             (unless (and (= se-off #x008) (logbitp 0 (dev-reg *pmc* #x0F4)))
-               (tse-write-ns *se* se-off v mask *soc-ns*))))
-          ((or (and (>= w #x70019000) (< w #x7001A000)) (and (>= w #x7001C000) (< w #x7001E000)))
-           (tmc-write-ns *mc* (logand w #xFFF) v mask *soc-ns*))
-          ;; EMC's broadcast window writes both channels
-          ((and (>= w #x7001B000) (< w #x7001C000))
-           (temc-write *emc0* (logand w #xFFF) v mask) (temc-write *emc1* (logand w #xFFF) v mask))
-          ((and (>= w #x7001E000) (< w #x7001F000)) (temc-write *emc0* (logand w #xFFF) v mask))
-          ((and (>= w #x7001F000) (< w #x70020000)) (temc-write *emc1* (logand w #xFFF) v mask))
-          ((and (>= w #x700B0000) (< w #x700B0800)) (soc-sdmmc-write w v mask))
-          ((soc-xusb-block-p w) (txusb-write *xusb* (soc-xusb-block w) (soc-xusb-offset w) v mask))
-          ((and (>= w #x702C0000) (< w #x70300000)) (ape-write32 w v mask))
-          ((and (>= w #x70110000) (< w #x70110400)) (tdfll-write *dfll* (logand w #x3FF) v mask *soc-us*))
-          ((and (>= w #x7D000000) (< w #x7D004000)) (usb1-write (logand w #x3FFF) v mask))
-          ((and (>= w #x57000000) (< w #x58000000)) (tgm20b-write (logand w #xFFFFFF) v mask))
-          ((and (>= w #x58000000) (< w #x59000000)) (tgm20b-bar1-write *mc* (logand w #xFFFFFF) v mask))
-          (t (soc-unmapped pa)
-             (when (soc-mmio-plain-p w) (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask))))))
+  (soc-bus-write32 pa v mask)
   nil)
-
-(defun soc-i2c-read (w)
-  (declare (type u64 w))
-  (let* ((o (- w #x7000C000))
-         (v (cond ((< o #x400) (ti2c-read *i2c1* (logand o #xFF)))
-                  ((< o #x500) (ti2c-read *i2c2* (logand o #xFF)))
-                  ((< o #x700) (ti2c-read *i2c3* (logand o #xFF)))
-                  ((< o #x1000) (ti2c-read *i2c4* (logand o #xFF)))
-                  ((< o #x1100) (ti2c-read *i2c5* (logand o #xFF)))
-                  (t (ti2c-read *i2c6* (logand o #xFF))))))
-    (when (< o #x400) (soc-pd-alert))
-    v))
-
-(defun soc-i2c-write (w v mask)
-  (declare (type u64 w) (type u32 v mask))
-  (let ((o (- w #x7000C000)))
-    (cond ((< o #x400) (ti2c-write *i2c1* (logand o #xFF) v mask) (soc-pd-alert))
-          ((< o #x500) (ti2c-write *i2c2* (logand o #xFF) v mask))
-          ((< o #x700) (ti2c-write *i2c3* (logand o #xFF) v mask))
-          ((< o #x1000) (ti2c-write *i2c4* (logand o #xFF) v mask))
-          ((< o #x1100) (ti2c-write *i2c5* (logand o #xFF) v mask))
-          (t (ti2c-write *i2c6* (logand o #xFF) v mask)))))
-
-(defun soc-spi-read (w)
-  (declare (type u64 w))
-  (let ((o (logand w #x1FF)) (n (ldb (byte 2 9) (- w #x7000D400))))
-    (cond ((= n 0) (tspi-read *spi1* o)) ((= n 1) (tspi-read *spi2* o))
-          ((= n 2) (tspi-read *spi3* o)) (t (tspi-read *spi4* o)))))
-
-(defun soc-spi-write (w v mask)
-  (declare (type u64 w) (type u32 v mask))
-  (let ((o (logand w #x1FF)) (n (ldb (byte 2 9) (- w #x7000D400))))
-    (cond ((= n 0) (tspi-write *spi1* o v mask)) ((= n 1) (tspi-write *spi2* o v mask))
-          ((= n 2) (tspi-write *spi3* o v mask)) (t (tspi-write *spi4* o v mask)))))
 
 (defun sdhci-iova (h a)
   "an SDMMC controller's bus address through the MC's SMMU, by its ASID register (SDHCI-CLIENT)"
@@ -2090,23 +2214,15 @@
   (declare (type tegra-se s) (type u64 a) (ignore s))
   (if (< a #x80000000) a (tmc-translate *mc* #xABC a)))
 
-(defun soc-sdmmc-read (w)
-  (declare (type u64 w))
-  (let ((o (logand w #x1FF)) (n (ldb (byte 2 9) w)))
-    (cond ((= n 0) (tsdmmc-read *sdmmc1* o)) ((= n 1) (tsdmmc-read *sdmmc2* o))
-          ((= n 2) (tsdmmc-read *sdmmc3* o)) (t (tsdmmc-read *sdmmc4* o)))))
-
-(defun soc-sdmmc-write (w v mask)
-  (declare (type u64 w) (type u32 v mask))
-  (let ((o (logand w #x1FF)) (n (ldb (byte 2 9) w)))
-    (cond ((= n 0) (tsdmmc-write *sdmmc1* o v mask)) ((= n 1) (tsdmmc-write *sdmmc2* o v mask))
-          ((= n 2) (tsdmmc-write *sdmmc3* o v mask)) (t (tsdmmc-write *sdmmc4* o v mask)))
-    ;; with --log 2: each command, and the interrupt status it leaves
-    (when (and (= o #x0C) (logbitp 31 mask))
-      (let ((h (cond ((= n 0) *sdmmc1*) ((= n 1) *sdmmc2*) ((= n 2) *sdmmc3*) (t *sdmmc4*))))
-        (say 2 "nx sdmmc" (udec (+ n 1)) ": CMD" (udec (ldb (byte 6 24) v)) " arg " (hex (dev-read h 8) 8)
-             " status " (hex (dev-read h #x30) 8) " blocks " (hex (dev-read h 4) 8) " adma " (hex (dev-read h #x5C) 8)
-             (hex (dev-read h #x58) 8) " sdma " (hex (dev-read h 0) 8))))))
+(defun soc-sdmmc-write (n h o v mask)
+  "a write to SDMMC controller N; with --log 2: each command, and the interrupt status it leaves"
+  (declare (type u32 n o v mask) (type sdhci h))
+  (tsdmmc-write h o v mask)
+  (when (and (= o #x0C) (logbitp 31 mask))
+    (say 2 "nx sdmmc" (udec n) ": CMD" (udec (ldb (byte 6 24) v)) " arg " (hex (dev-read h 8) 8)
+         " status " (hex (dev-read h #x30) 8) " blocks " (hex (dev-read h 4) 8) " adma " (hex (dev-read h #x5C) 8)
+         (hex (dev-read h #x58) 8) " sdma " (hex (dev-read h 0) 8)))
+  nil)
 
 ;;; ---- accesses of 8, 16 and 32 bits, as a CPU makes them ------------------------------------
 
