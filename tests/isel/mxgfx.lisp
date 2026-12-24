@@ -430,7 +430,7 @@
 
 ;; Mip block-height/depth shrinking & target span
 (chk "mip-bh" (and (= (mxgfx-mip-bh 4 256 0) 4) (= (mxgfx-mip-bh 4 32 1) 2) (= (mxgfx-mip-bh 4 4 2) 0)))
-(chk "mip-bd" (and (= (mxgfx-mip-bd 3 8 0) 3) (= (mxgfx-mip-bd 3 2 1) 1)))
+(chk "mip-bd" (and (= (mxgfx-mip-bd 3 8 0) 3) (= (mxgfx-mip-bd 3 2 1) 1) (= (mxgfx-mip-bd 3 2 0) 1) (= (gfx-bl-level-bd 2 3 0) 1) (= (mxgfx-mip-bh 4 1 0) 0)))
 (chk "span-lin" (= (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout linear) 0 4) (* 5120 720)))
 (chk "span-bl" (> (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout block-linear) 4 4) 0))
 
@@ -1085,22 +1085,28 @@
                           (lbd (if is-3d (mxgfx-mip-bd bd ld l) 0)))
                      (setq sum (+ sum (dev.gpu.nvgpu:mx-bl-size lwb lrows ld lbh lbd)))))
                  (if (and (not is-3d) (> levels 1))
-                     (let ((blk (ash 512 bh)))
+                     (let ((blk (ash 512 (mxgfx-mip-bh bh (dev.gpu.nvgpu::mx-tex-block-rows comps h) 0))))
                        (logand (+ sum (- blk 1)) (lognot (- blk 1))))
                      sum)))))
     (dolist (spec '((#x08 16 16 1 t 1 0 64 nil 5 3072)
                     (#x08 16 16 1 t 1 0 64 nil 1 1024)
                     (#x08 8 8 1 t 0 0 32 nil 4 2048)
-                    (#x08 8 8 1 t 2 0 32 nil 1 2048)
-                    (#x08 32 16 1 t 2 0 128 nil 2 6144)
+                    (#x08 8 8 1 t 2 0 32 nil 1 512)
+                    (#x08 32 16 1 t 2 0 128 nil 2 3072)
+                    (#x08 1 1 1 t 4 0 64 nil 1 512)
+                    (#x08 100 60 1 t 5 0 400 nil 3 nil)
+                    (#x24 30 10 1 t 4 0 64 nil 3 nil)      ; BC1, 3 rows of blocks
+                    (#x44 40 24 1 t 3 0 80 nil 2 nil)      ; ASTC 8x8, 3 rows of blocks
+                    (#x08 16 16 1 t 1 3 64 nil 5 3072)     ; a block depth that no texture without depth has
                     (#x08 16 16 8 t 2 3 64 t 4 nil)
                     (#x08 16 16 8 t 1 2 64 t 1 nil)
+                    (#x08 16 16 1 t 1 3 64 t 1 1024)       ; one slice: no block is deeper
                     (#x08 16 16 4 nil 0 0 64 t 1 4096)
                     (#x08 16 16 1 nil 0 0 64 nil 1 1024)))
       (let* ((comps (nth 0 spec)) (w (nth 1 spec)) (h (nth 2 spec)) (d (nth 3 spec))
              (bl (nth 4 spec)) (bh (nth 5 spec)) (bd (nth 6 spec)) (pitch (nth 7 spec))
              (is-3d (nth 8 spec)) (levels (nth 9 spec)) (fixed (nth 10 spec))
-             (got (mxgfx-tex-layer-bytes comps w h d levels bl pitch bh bd is-3d nil))
+             (got (mxgfx-tex-layer-bytes comps w h d levels bl pitch bh bd is-3d))
              (want (ref-layer-stride comps w h d bl bh bd pitch is-3d levels)))
         (unless (and (= got want) (or (null fixed) (= got fixed)))
           (error "gap3 layer-bytes mismatch for ~S: got=~D want=~D fixed=~S"
@@ -1110,17 +1116,15 @@
       (let ((ld (max 1 (ash 8 (- l)))))
         (unless (= (mxgfx-mip-bd 3 ld l) (gfx-bl-level-bd 8 3 l))
           (error "gap3 mip-bd mismatch at level ~D" l))))
-    ;; Check default shrink-l0=t keeps 3D multi-level unpadded (no tail align)
+    ;; 3D with levels has no padding at its end
     (let ((unaligned-3d (mxgfx-tex-layer-bytes #x08 16 16 8 4 t 64 2 3)))
       (unless (= unaligned-3d (let ((sum 0))
                                 (dotimes (l 4 sum)
                                   (setq sum (+ sum (mxgfx-tex-level-bytes #x08 16 16 8 t 64 2 3 l))))))
         (error "gap3 default 3D tex-layer-bytes unexpectedly tail-aligned: ~D" unaligned-3d)))
-    ;; Check mxgfx-tex-level-bytes preserves level-0 block height (matching mxgfx-mip-bh, not gfx-bl-level-bh)
-    (let ((l0 (mxgfx-tex-level-bytes #x08 16 16 1 t 0 4 0 0))
-          (want0 (dev.gpu.nvgpu:mx-bl-size 64 16 1 (mxgfx-mip-bh 4 16 0) 0)))
-      (unless (and (= l0 want0) (= l0 8192))
-        (error "gap3 level-0 tex-level-bytes shrank bh: got=~D want=~D" l0 want0))))
+    ;; the block of level 0 shrinks to what its height needs, as a card has it (nvrm_place3d_hw)
+    (let ((l0 (mxgfx-tex-level-bytes #x08 16 16 1 t 0 4 0 0)))
+      (unless (= l0 1024) (error "gap3 level-0 tex-level-bytes: got=~D want=1024" l0))))
 ;; Silent assertions for X-padding numeric-kind classification across MX-VX/TX/CT/ZT formats
 (let ((vg (make-gfx))
       (x8b8g8r8-v (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::component-bit-widths dev.gpu.nvgpu::x8b8g8r8))

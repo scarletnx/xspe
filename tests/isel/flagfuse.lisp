@@ -3,7 +3,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Covers four guest x host ISA pairs plus cost-model sanity checks:
-;;;;   1. DEFREGS-derived host flag capability models (PPU, A64, RV64, CDC 6600, x86-64);
+;;;;   1. Host flag models derived from the descriptions (PPU, A64, RV64, CDC 6600, x86-64);
 ;;;;   2. Full SAT-proved lazy-flag formula matrix across x86-64, MOS 6502, and A64;
 ;;;;   3. x86-64 -> PowerPC/Cell PPU (CMP+Jcc, TEST+JZ/JNZ, SUB+Jcc, SETcc, CMOVcc,
 ;;;;      64-bit ADDC/ADDE & SUBFC/SUBFE chains, 32-bit SW carry, ADD;INC;ADC;JNZ,
@@ -11,7 +11,8 @@
 ;;;;   4. x86-64 -> A64 (CBZ, SUBS+B.LO, ADDS+ADCS 32/64, CSET, CSEL, unified NZCV);
 ;;;;   5. x86-64 -> RV64 (zero-flags BLT/BLTU/BEQ/SLTU, SW carry chain, multi-branch lazy);
 ;;;;   6. 6502 -> CDC 6600 (CMP+BEQ/BCC/BCS, LDA+BNE, CLC+ADC, CLC+ADC+BNE, ADC+ADC);
-;;;;   7. A64 -> RV64 (ANDS+B.EQ) and x86-64 -> x86-64 (native eager selection).
+;;;;   7. A64 -> RV64 (ANDS+B.EQ) and x86-64 -> x86-64 (native eager selection);
+;;;;   8. fusions that SAT refutes; 9. steps with no proved formula or no cover, which stay eager.
 
 (in-package :isel)
 
@@ -29,6 +30,8 @@
     (labels ((assert-ff (cond msg &rest args)
                (unless cond
                  (error "isel_flagfuse FAILED: ~?" msg args)))
+             (ops= (r &rest names)
+               (equal (mapcar #'symbol-name (getf (first (getf r :fused-pairs)) :host-ops)) names))
              (record-opt (title isa steps host &key (exit-live nil) static-flags (lazy-exit-p t))
                (let ((res (optimize-block-flags isa steps host
                                                 :exit-live exit-live
@@ -56,11 +59,11 @@
                  (incf total-sat-proved proved)
                  (format t "  ~A: ~D/~D lazy formulas SAT-proved~%" title proved total))))
 
-      (let ((ppu (standard-host-flag-model :ppu))
-            (a64 (standard-host-flag-model :a64))
-            (rv64 (standard-host-flag-model :rv64))
-            (c60 (standard-host-flag-model :cdc6600))
-            (x86 (standard-host-flag-model :x86-64))
+      (let ((ppu (host-flag-model :ppc))
+            (a64 (host-flag-model :a64))
+            (rv64 (host-flag-model :rv64))
+            (c60 (host-flag-model :cdc6600))
+            (x86 (host-flag-model :x86))
             (d0 '(((:flag p d) . 0))))
 
         ;;; ====================================================================
@@ -68,10 +71,28 @@
         ;;; ====================================================================
         (format t "=== 1. Declarative Host Flag Models (DEFREGS-derived) ===~%")
         (dolist (h (list ppu a64 rv64 c60 x86))
-          (format t "  ~(~A~): gpr=~Db flags=~(~A~) cmp-br=~(~A~) cbz=~(~A~) rec-alu=~(~A~) hw-carry=~S~%"
-                  (getf h :name) (getf h :gpr-width) (getf h :has-flags-p)
-                  (getf h :has-cmp-branch-p) (getf h :has-cbz-p)
-                  (getf h :has-record-alu-p) (getf h :hw-carry-widths)))
+          (format t "  ~(~A~): gpr=~Db flags=~(~A~) codes=~(~A~) cmp-br=~(~A~) cbz=~(~A~) hw-carry=~S~%"
+                  (getf h :name) (getf h :gpr-width) (getf h :has-flags-p) (getf h :unified-cc-p)
+                  (getf h :has-cmp-branch-p) (getf h :has-cbz-p) (getf h :hw-carry-widths)))
+        ;; derived from the descriptions: what a branch compares, condition codes, carry chains
+        (flet ((facts (h) (mapcar (lambda (k) (getf h k))
+                                  '(:unified-cc-p :has-cmp-branch-p :has-cbz-p :hw-carry-widths))))
+          (assert-ff (equal (facts ppu) '(nil nil nil (64))) "PPU facts ~S" (facts ppu))
+          (assert-ff (equal (facts a64) '(t nil t (32 64))) "A64 facts ~S" (facts a64))
+          (assert-ff (equal (facts rv64) '(nil t t nil)) "RV64 facts ~S" (facts rv64))
+          (assert-ff (equal (facts c60) '(nil t t nil)) "CDC 6600 facts ~S" (facts c60))
+          (assert-ff (equal (facts x86) '(t nil nil (8 16 32 64))) "x86-64 facts ~S" (facts x86)))
+        ;; a step's operation is the one whose formulas SAT proves, not its mnemonic's
+        (flet ((kind (isa step) (getf (extract-step-semantics isa step :static-flags d0) :op-kind)))
+          (let ((got (list (kind 'isa.x86::x86 '(:form isa.x86::sub.r/m64.r64))
+                           (kind 'isa.x86::x86 '(:form isa.x86::sbb.r/m64.r64))
+                           (kind 'isa.m6502::mos6502 'isa.m6502::sbc-imm)
+                           (kind 'isa.m6502::mos6502 'isa.m6502::eor-imm)
+                           (kind 'isa.m6502::mos6502 'isa.m6502::bit-zp)
+                           ;; CCMP compares only where its condition holds, whatever its mnemonic says
+                           (kind 'isa.a64::a64 'isa.a64::ccmp-reg-64))))
+            (format t "  kinds: ~(~S~)~%" got)
+            (assert-ff (equal got '(:sub :sbb :sbc :xor :other :other)) "operation kinds ~S" got)))
         (assert-ff (and (= (getf ppu :gpr-width) 64) (getf ppu :has-flags-p)) "PPU model mismatch")
         (assert-ff (and (= (getf a64 :gpr-width) 64) (getf a64 :has-flags-p)) "A64 model mismatch")
         (assert-ff (and (= (getf rv64 :gpr-width) 64) (not (getf rv64 :has-flags-p))) "RV64 model mismatch")
@@ -112,8 +133,8 @@
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::jl.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :slt)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(cmpd bc)))
-                     "CMP64;JL on PPU expected (cmpd bc), cost 2"))
+                          (ops= r "CMP" "BC"))
+                     "CMP64;JL on PPU expected (cmp bc), cost 2"))
         (let ((r (record-opt "x86 CMP64; JGE" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::jge.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
@@ -123,8 +144,8 @@
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::jb.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :ult)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(cmpld bc)))
-                     "CMP64;JB on PPU expected (cmpld bc)"))
+                          (ops= r "CMPL" "BC"))
+                     "CMP64;JB on PPU expected (cmpl bc)"))
         (let ((r (record-opt "x86 CMP64; JAE" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::jae.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
@@ -143,20 +164,20 @@
         (let ((r (record-opt "x86 CMP32; JL" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m32.r32) (:form isa.x86::jl.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(cmpw bc)))
-                     "CMP32;JL on PPU expected (cmpw bc)"))
+                          (ops= r "CMP" "BC"))
+                     "CMP32;JL on PPU expected (cmp bc)"))
         (let ((r (record-opt "x86 TEST64 r,r; JZ" 'isa.x86::x86
                              '((:form isa.x86::test.r/m64.r64 :same-reg t) (:form isa.x86::jz.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :self-eq0)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(cmpdi bc)))
-                     "TEST r,r;JZ on PPU expected (cmpdi bc)"))
+                          (ops= r "CMPI" "BC"))
+                     "TEST r,r;JZ on PPU expected (cmpi bc)"))
         (let ((r (record-opt "x86 TEST64 a,b; JNZ" 'isa.x86::x86
                              '((:form isa.x86::test.r/m64.r64) (:form isa.x86::jnz.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :and-ne0)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(and. bc)))
-                     "TEST a,b;JNZ on PPU expected (and. bc)"))
+                          (ops= r "AND" "BC"))
+                     "TEST a,b;JNZ on PPU expected (and bc)"))
         (let ((r (record-opt "x86 SUB64; JB" 'isa.x86::x86
                              '((:form isa.x86::sub.r/m64.r64) (:form isa.x86::jb.rel8)) ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 3)
@@ -174,10 +195,10 @@
                      "CMP64;SETL on PPU failed"))
         (let ((r (record-opt "x86 CMP64; CMOVL" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::cmovl.r64.r/m64)) ppu)))
-          (assert-ff (and (= (getf r :optimized-insns) 2)
-                          (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-cmov)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(isel)))
-                     "CMP64;CMOVL on PPU expected isel fusion"))
+          ;; the PPU's description has no select the cover uses: the compare's mask
+          (assert-ff (and (< 2 (getf r :optimized-insns) 8)
+                          (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-cmov))
+                     "CMP64;CMOVL on PPU failed"))
         ;; 64-bit hardware carry chain: ADDC + ADDE (2 insns total!)
         (let ((r (record-opt "x86 ADD64; ADC64 (HW carry)" 'isa.x86::x86
                              '((:form isa.x86::add.r/m64.r64 :regs (("DEST" . 0) ("SRC" . 1)))
@@ -185,7 +206,7 @@
                              ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-hw-carry-chain)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(addc adde)))
+                          (ops= r "ADDC" "ADDE"))
                      "ADD64;ADC64 on PPU expected (addc adde)"))
         ;; 64-bit hardware borrow chain: SUBFC + SUBFE (inverted borrow SAT-proved!)
         (let ((r (record-opt "x86 SUB64; SBB64 (HW borrow)" 'isa.x86::x86
@@ -194,7 +215,7 @@
                              ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-hw-carry-chain)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(subfc subfe)))
+                          (ops= r "SUBFC" "SUBFE"))
                      "SUB64;SBB64 on PPU expected (subfc subfe)"))
         ;; 32-bit carry on 64-bit PPU: PPU XER[CA] is 64-bit, so solver selects SW carry (srdi 32 + add)!
         (let ((r (record-opt "x86 ADD32; ADC32 (SW carry)" 'isa.x86::x86
@@ -248,7 +269,7 @@
         (let ((r (record-opt "x86 TEST64 r,r; JZ" 'isa.x86::x86
                              '((:form isa.x86::test.r/m64.r64 :same-reg t) (:form isa.x86::jz.rel8)) a64)))
           (assert-ff (and (= (getf r :optimized-insns) 1)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(cbz-x)))
+                          (ops= r "CBZ-64"))
                      "TEST r,r;JZ on A64 expected 1 insn (cbz)"))
         (let ((r (record-opt "x86 SUB64; JB" 'isa.x86::x86
                              '((:form isa.x86::sub.r/m64.r64) (:form isa.x86::jb.rel8)) a64)))
@@ -265,7 +286,7 @@
                                (:form isa.x86::adc.r/m64.r64 :regs (("DEST" . 2) ("SRC" . 3))))
                              a64)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(adds adcs)))
+                          (ops= r "ADDS-ADDSUB-SHIFT-64" "ADCS-64"))
                      "ADD64;ADC64 on A64 expected (adds adcs)"))
         (let ((r (record-opt "x86 ADD32; ADC32" 'isa.x86::x86
                              '((:form isa.x86::add.r/m32.r32 :regs (("DEST" . 0) ("SRC" . 1)))
@@ -289,17 +310,17 @@
         (let ((r (record-opt "x86 CMP64; JL" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::jl.rel8)) rv64)))
           (assert-ff (and (= (getf r :optimized-insns) 1)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(blt)))
+                          (ops= r "BLT"))
                      "CMP64;JL on RV64 expected 1 insn (blt)"))
         (let ((r (record-opt "x86 CMP64; JB" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::jb.rel8)) rv64)))
           (assert-ff (and (= (getf r :optimized-insns) 1)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(bltu)))
+                          (ops= r "BLTU"))
                      "CMP64;JB on RV64 expected 1 insn (bltu)"))
         (let ((r (record-opt "x86 TEST64 r,r; JZ" 'isa.x86::x86
                              '((:form isa.x86::test.r/m64.r64 :same-reg t) (:form isa.x86::jz.rel8)) rv64)))
           (assert-ff (and (= (getf r :optimized-insns) 1)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(beq-x0)))
+                          (ops= r "BEQ"))
                      "TEST r,r;JZ on RV64 expected 1 insn (beq x0)"))
         (let ((r (record-opt "x86 CMP64; SETL" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::setl.r/m8)) rv64)))
@@ -331,12 +352,14 @@
                      "6502 CMP;BEQ on CDC 6600 failed"))
         (let ((r (record-opt "6502 CMP; BCC" 'isa.m6502::mos6502
                              '(isa.m6502::cmp-imm isa.m6502::bcc-rel) c60 :static-flags d0)))
-          (assert-ff (and (= (getf r :optimized-insns) 2)
+          ;; an unsigned order of 6600 registers: no branch compares them, so the borrow is computed
+          (assert-ff (and (< (getf r :optimized-insns) (getf r :liveness-only-insns))
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :ult))
                      "6502 CMP;BCC on CDC 6600 expected :ult"))
         (let ((r (record-opt "6502 CMP; BCS" 'isa.m6502::mos6502
                              '(isa.m6502::cmp-imm isa.m6502::bcs-rel) c60 :static-flags d0)))
-          (assert-ff (and (= (getf r :optimized-insns) 2)
+          ;; an unsigned order of 6600 registers: no branch compares them, so the borrow is computed
+          (assert-ff (and (< (getf r :optimized-insns) (getf r :liveness-only-insns))
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :uge))
                      "6502 CMP;BCS on CDC 6600 expected :uge"))
         (let ((r (record-opt "6502 LDA; BNE" 'isa.m6502::mos6502
@@ -407,6 +430,48 @@
           (assert-ff (eq (car r-sign) :refuted) "signed vs unsigned should be refuted")
           (assert-ff (eq (car r-width) :refuted) "32-bit vs 64-bit carry should be refuted")
           (assert-ff (eq (car r-borrow) :refuted) "borrow vs carry should be refuted"))
+
+        ;;; ====================================================================
+        ;;; 9. What has no proved formula, or no cover on the host, stays eager
+        ;;; ====================================================================
+        (format t "=== 9. No Formula, No Fusion: Eager ===~%")
+        (flet ((plan (title host count strategies exit &rest ops)
+                 (let* ((r (optimize-block-flags 'isa.x86::x86 (mapcar (lambda (o) (list :form o)) ops) host
+                                                 :exit-live exit))
+                        (got (mapcar (lambda (d) (getf d :strategy)) (getf r :decisions))))
+                   (flagfuse-report title r)
+                   (assert-ff (and (eql (getf r :optimized-insns) count) (equal got strategies))
+                              "~A: ~D ~S, expected ~D ~S" title (getf r :optimized-insns) got count strategies)
+                   r)))
+          ;; a shift by zero keeps the flags: no kind has its formulas, so none is deferred
+          (plan "x86 SHL64 (exit-live=:all)" ppu 27 '(:eager) :all 'isa.x86::shl.r/m64.imm8)
+          ;; a logical operation's AF is undefined, so it is deferred with the others
+          (plan "x86 AND64 (exit-live=:all)" ppu 5 '(:lazy-op) :all 'isa.x86::and.r/m64.r64)
+          ;; no predicate is a parity: PF is computed, not left out
+          (plan "x86 CMP64; JP" rv64 26 '(:eager :passthrough) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jp.rel8)
+          ;; a compare of the PPU leaves no overflow, and RV64 has no cover of one
+          (plan "x86 CMP64; JO" ppu 8 '(:eager :passthrough) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
+          (plan "x86 CMP64; JO" rv64 7 '(:eager :passthrough) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
+          (plan "x86 CMP64; JO" a64 2 '(:fuse :fused-consumer) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
+          ;; the result's test is not the operands' order: two compares on the PPU
+          (plan "x86 SUB64; JS; JB" ppu 5 '(:lazy-op :fused-consumer :fused-consumer) nil
+                'isa.x86::sub.r/m64.r64 'isa.x86::js.rel8 'isa.x86::jb.rel8)
+          ;; the SBB reads a deferred borrow, and its own zero flag is still there for the JZ
+          (plan "x86 CMP64; JB; SBB64; JZ" rv64 6 '(:lazy-op :fused-consumer :fuse :fused-consumer) nil
+                'isa.x86::cmp.r/m64.r64 'isa.x86::jb.rel8 'isa.x86::sbb.r/m64.r64 'isa.x86::jz.rel8)
+          ;; a truth known here, a sum's carry as an order, a select from a mask, 8-bit operands on A64
+          (plan "x86 AND64; JB" rv64 1 '(:fuse :fused-consumer) nil 'isa.x86::and.r/m64.r64 'isa.x86::jb.rel8)
+          (plan "x86 ADD64; JB" rv64 2 '(:fuse :fused-consumer) nil 'isa.x86::add.r/m64.r64 'isa.x86::jb.rel8)
+          (plan "x86 CMP64; CMOVL" rv64 5 '(:fuse :fused-consumer) nil
+                'isa.x86::cmp.r/m64.r64 'isa.x86::cmovl.r64.r/m64)
+          (plan "x86 SUB8; JB" a64 2 '(:fuse :fused-consumer) nil 'isa.x86::sub.r/m8.r8 'isa.x86::jb.rel8)
+          (plan "x86 CMP8; JL" ppu 4 '(:fuse :fused-consumer) nil 'isa.x86::cmp.r/m8.r8 'isa.x86::jl.rel8)
+          ;; a budget too small to tell the operation: said, and eager
+          (let ((r (let ((*prove-budget* 1))
+                     (plan "x86 CMP64 (exit-live=:all, one conflict)" ppu 26 '(:eager) :all
+                           'isa.x86::cmp.r/m64.r64))))
+            (assert-ff (equal (getf r :undecided) '((isa.x86::cmp.r/m64.r64 :cmp)))
+                       "a kind left unknown: ~S" (getf r :undecided))))
 
         ;;; ====================================================================
         ;;; Summary

@@ -149,4 +149,8 @@
                    :tiles (lambda () (c60-cross-tiles isa memory))
                    :cost (c60-tile-cost isa)
                    :memory memory
-                   :alternatives (word-host-alternatives 60)))))
+                   :alternatives (word-host-alternatives 60))))
+
+  ;; the 6600 by name: what carrysh.lisp and flagfuse.lisp read of a host
+  (register-host-bytes :cdc6600 'isa.cdc60::cdc6600)
+  (define-isel-host-entry :cdc6600 :table (lambda () (c60-host 'isa.cdc60::cdc6600))))
