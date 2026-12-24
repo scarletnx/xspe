@@ -28,3 +28,5 @@
 (progn (defcommands bare :width 8 :answers u32) (definsn bare two "00000001 x:8" x) (define-commands bare :run bare-run))
 (progn (defcommands bare :width 8 :word *cs-word* :step *cs-step*) (definsn bare one "00000001") (define-commands bare :take bare-take))
 (progn (defcommands bare :width 8 :word *cs-word* :step *cs-step* :answers u32 :done ((setq *cs-addr* 0))) (definsn bare one "00000001" 1) (define-commands bare :take bare-take))
+(define-commands cq-code :take cq-other :release cq-gone)
+(progn (definsn cr-chip odd "10101010" (:then (:end (setq *cs-addr* 1))) 0) (define-commands cr-chip :take cr-other))
