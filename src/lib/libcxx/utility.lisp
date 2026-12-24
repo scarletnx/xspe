@@ -353,7 +353,17 @@
        :requires (and ("is_swappable_v" (:const T1)) ("is_swappable_v" (:const T2)))
        :noexcept (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    ;; [utility.syn] also specializes basic_common_reference, whose template template parameters the form lacks
+    ;; [utility.syn]
+    (:needs :class "basic_common_reference" (:header "type_traits" :arity 4 :clause "[meta.trans.other]"))
+    (:needs :alias "common_reference_t" (:header "type_traits" :clause "[meta.trans.other]"))
+    (:class "basic_common_reference" (:clause "[utility.syn]"
+             :template ((:type T1) (:type T2) (:type U1) (:type U2) (:template-template TQual ((:type X))) (:template-template UQual ((:type X))))
+             :specializes (("pair" T1 T2) ("pair" U1 U2) TQual UQual) :key :struct
+             :requires (requires () (:type ("pair" ("common_reference_t" (TQual T1) (UQual U1))
+                  ("common_reference_t" (TQual T2) (UQual U2))))))
+      (:alias "type" ()
+        ("pair" ("common_reference_t" (TQual T1) (UQual U1))
+                  ("common_reference_t" (TQual T2) (UQual U2)))))
     (:needs :class "common_type" (:header "type_traits" :clause "[meta.trans.other]"))
     (:needs :alias "common_type_t" (:header "type_traits" :clause "[meta.trans.other]"))
     (:class "common_type" (:clause "[utility.syn]" :template ((:type T1) (:type T2) (:type U1) (:type U2))

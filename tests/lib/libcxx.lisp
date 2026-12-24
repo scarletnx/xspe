@@ -53,6 +53,9 @@
           (:method "erase" ((pos :size :default 0) (n :size :default 0)) :void () (ret))
           (:method "erase" ((p "iterator")) :void () (ret)))
         (:enum "valued" (:clause "[any]") ("one" 1) ("two" (+ 1 1)) ("bad" 65535) ("shape"))
+        (:function "template_arity" ((x (TT :int :int))) :void
+          (:clause "[any]" :template ((:template-template TT ((:type Y))))) (ret))
+        (:function "template_applied" ((x (Y :int))) :void (:clause "[any]" :template ((:type Y))) (ret))
         (:function "adl_qualified" ((x :int)) :void (:clause "[any]") (adl "std::swap" () x x))
         (:function "adl_shape" ((x :int)) :void (:clause "[any]") (adl "swap" x))
         (:function "adl_no_argument" () :void (:clause "[any]") (adl "swap" ()))

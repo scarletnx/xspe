@@ -7,8 +7,8 @@
 ;;;; are <iterator>'s.
 ;;;; Not written (:refused at the place): the iterators of zip_transform_view and adjacent_transform_view, the
 ;;;; iterator and end of cartesian_product_view, iter_swap of zip and adjacent, iter_move and iter_swap of
-;;;; join_with_view, its converting iterator constructor, chunk_by's find-prev, the template template forms of
-;;;; ranges::to and its closure forms.
+;;;; join_with_view, its converting iterator constructor, chunk_by's find-prev,
+;;;; the closure forms of ranges::to.
 ;;;; Not said, because the form cannot: std::views as a name for ranges::views; std::get named by a
 ;;;; using-declaration; a member alias that is present only for some arguments (iterator_category is always
 ;;;; declared); a member present only for some arguments (always a member).
@@ -597,6 +597,18 @@
       (:class "__to_element" (:clause "[range.utility.conv.to]" :template ((:type C)) :key :struct)
         (:method "operator()" ((elem (:rref E))) :auto (:template ((:type E)) :const t :constexpr t)
           (ret (tcall "ranges::to" (C E) (tcall "std::forward" (E) elem)))))
+      ;; the iterator that DEDUCE_EXPR asks about
+      (:class "__input_iterator" (:clause "[range.utility.conv.to]" :template ((:type R)) :key :struct)
+        (:alias "iterator_category" () "std::input_iterator_tag")
+        (:alias "value_type" () ("range_value_t" R))
+        (:alias "difference_type" () :ptrdiff)
+        (:alias "pointer" () (:ptr ("std::remove_reference_t" ("range_reference_t" R))))
+        (:alias "reference" () ("range_reference_t" R))
+        (:method "operator*" () "reference" (:const t :unevaluated t))
+        (:method "operator->" () "pointer" (:const t :unevaluated t))
+        (:method "operator++" () (:ref "__input_iterator") (:unevaluated t))
+        (:method "operator++" ((post :int)) "__input_iterator" (:unevaluated t))
+        (:method "operator==" ((other (:ref (:const "__input_iterator")))) :bool (:const t :unevaluated t)))
       ;; Mandates: C is a cv-unqualified class type; where no way applies the program is ill-formed
       (:function "to" ((r (:rref R)) (args (:pack (:rref Args)))) C
         (:clause "[range.utility.conv.to]" :template ((:type C) (:type R :is "input_range") (:pack Args))
@@ -628,16 +640,25 @@
             (declare (type :auto v))
             (ret (tcall "ranges::to" (C (:decltype v)) ("std::move" v)
                         (expand (tcall "std::forward" (Args) args)))))))
-      (:function "to" ((r (:rref R)) (args (:pack (:rref Args)))) :auto
-        (:clause "[range.utility.conv.to]" :template ((:type R :is "input_range") (:pack Args)) :constexpr t
-                 :refused "the form has no template template parameter"))
+(:function "to" ((r (:rref R)) (args (:pack (:rref Args)))) :auto
+        (:clause "[range.utility.conv.to]"
+                 :template ((:template-template C ((:pack Xs))) (:type R :is "input_range") (:pack Args)) :constexpr t)
+        (if-constexpr (requires () (:expr (make C (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args))))))
+          (ret (tcall "ranges::to" ((:decltype (make C (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args)))))) (tcall "std::forward" (R) r)
+                        (expand (tcall "std::forward" (Args) args))))
+          (if-constexpr (requires () (:expr (make C "std::from_range" (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args))))))
+            (ret (tcall "ranges::to" ((:decltype (make C "std::from_range" (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args)))))) (tcall "std::forward" (R) r)
+                        (expand (tcall "std::forward" (Args) args))))
+            (ret (tcall "ranges::to" ((:decltype (make C (tcall "std::declval" (("__input_iterator" R))) (tcall "std::declval" (("__input_iterator" R)))
+                          (expand (tcall "std::declval" (Args)))))) (tcall "std::forward" (R) r)
+                        (expand (tcall "std::forward" (Args) args)))))))
       (:function "to" ((args (:pack (:rref Args)))) :auto
         (:clause "[range.utility.conv.adaptors]" :template ((:type C) (:pack Args))
                  :requires (not ("view" C)) :constexpr t
                  :refused "needs a perfect forwarding call wrapper over to<C>, which the form cannot name as a value"))
       (:function "to" ((args (:pack (:rref Args)))) :auto
-        (:clause "[range.utility.conv.adaptors]" :template ((:pack Args)) :constexpr t
-                 :refused "the form has no template template parameter"))
+        (:clause "[range.utility.conv.adaptors]" :template ((:template-template C ((:pack Xs))) (:pack Args)) :constexpr t
+                 :refused "needs a perfect forwarding call wrapper over to<C>, which the form cannot name as a value"))
 
       ;; ---- [range.adaptor.object], [range.move.wrap], [range.nonprop.cache], [range.adaptor.helpers] ---------------
       ;; a type that derives from range_adaptor_closure<itself> and is no range is a closure object: r | c is c(r),

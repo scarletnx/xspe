@@ -75,12 +75,13 @@ the form or the drafting cannot say yet, and name the reason. A concept, alias o
 no definition. Two specialisations differ by their arguments, parameters or `:requires`.
 
 Template parameters: `(:type T [:is concept] [:default type])`, `(:pack Ts)`, `(:value N type [:default e])`,
-`(:value-pack Is type)`. `:is "c"` or `:is ("c" type...)` is a type constraint.
+`(:value-pack Is type)`, `(:template-template TT parameters)`. `:is "c"` or `:is ("c" type...)` is a type constraint.
 
 Types: a keyword (`:void :bool :char :int :size :ptrdiff :auto :decltype-auto` and the rest of
 `*cxx-fundamental*`), a parameter, `"name"`, `("template" argument...)`, `(:const x)`, `(:volatile x)`,
 `(:ptr x)`, `(:member-ptr class x)`, `(:ref x)`, `(:rref x)`, `(:array x [n])`, `(:fn result argument...)`, `(:pack x)`,
-`(:dep x "name" [argument...])` for `typename X::name` of a dependent `X`, `(:decltype e)`.
+`(:dep x "name" [argument...])` for `typename X::name` of a dependent `X`, `(:decltype e)`,
+`(TT argument...)` of a template template parameter.
 
 ## Bodies and constraints
 

@@ -1,5 +1,5 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-14383 declarations, 1944 refused
+14451 declarations, 1941 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
@@ -27,6 +27,8 @@ any: std::type_as_value: traits::same is a type, not a value
 any: std::positions::erase: an iterator that is a pointer makes a 0 ambiguous with a size
 any: std::valued: the number 65535: a limit comes from the ABI, a policy from a choice
 any: std::valued: an enumerator is "name" or ("name" value): ("shape")
+any: std::template_arity: TT takes 1 to 1 template arguments, given 2
+any: std::template_applied: not a type: (Y :INT)
 any: std::adl_qualified: an adl call names std::swap unqualified
 any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
 any: std::adl_no_argument: an adl call of swap needs an argument

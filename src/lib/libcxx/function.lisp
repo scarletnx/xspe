@@ -17,6 +17,28 @@
         (op "invoke" (tcall "forward" (F) f) (expand (tcall "forward" (Args) args)))
         (ret (op "invoke" (tcall "forward" (F) f) (expand (tcall "forward" (Args) args))))))
 
+    (:needs :class "basic_common_reference" (:header "type_traits" :arity 4 :clause "[meta.trans.other]"))
+    (:needs :alias "common_reference_t" (:header "type_traits" :clause "[meta.trans.other]"))
+    (:variable "__is_ref_wrapper" :bool (:clause "[refwrap.common.ref]" :template ((:type T)) :constexpr t) nil)
+    (:variable "__is_ref_wrapper" :bool
+      (:clause "[refwrap.common.ref]" :template ((:type T)) :specializes (("reference_wrapper" T)) :constexpr t) t)
+    (:concept "__ref_wrap_common_reference_exists_with"
+      (:clause "[refwrap.common.ref]" :template ((:type R) (:type T) (:type RQ) (:type TQ)))
+      (and ("__is_ref_wrapper" R)
+           (requires () (:type ("common_reference_t" (:ref (:dep R "type")) TQ)))
+           ("convertible_to" RQ ("common_reference_t" (:ref (:dep R "type")) TQ))))
+    (:class "basic_common_reference" (:clause "[refwrap.common.ref]"
+             :template ((:type R) (:type T) (:template-template RQual ((:type X))) (:template-template TQual ((:type X))))
+             :specializes (R T RQual TQual) :key :struct
+             :requires (and ("__ref_wrap_common_reference_exists_with" R T (RQual R) (TQual T))
+                            (not ("__ref_wrap_common_reference_exists_with" T R (TQual T) (RQual R)))))
+      (:alias "type" () ("common_reference_t" (:ref (:dep R "type")) (TQual T))))
+    (:class "basic_common_reference" (:clause "[refwrap.common.ref]"
+             :template ((:type T) (:type R) (:template-template TQual ((:type X))) (:template-template RQual ((:type X))))
+             :specializes (T R TQual RQual) :key :struct
+             :requires (and ("__ref_wrap_common_reference_exists_with" R T (RQual R) (TQual T))
+                            (not ("__ref_wrap_common_reference_exists_with" T R (TQual T) (RQual R)))))
+      (:alias "type" () ("common_reference_t" (:ref (:dep R "type")) (TQual T))))
     (:class "reference_wrapper" (:clause "[refwrap]" :template ((:type T)))
       (:alias "type" () T)
       (:private (:field "ptr_" (:ptr T)))

@@ -565,6 +565,42 @@
                   (make ("make_index_sequence" ("tuple_size_v" ("remove_reference_t" Tuple)))))))
 
     ;; [tuple.traits]
+    ;; [tuple.common.ref] and the common_type of two tuple-likes, one of them a tuple: element by element
+    (:needs :class "common_type" (:header "type_traits" :clause "[meta.trans.other]"))
+    (:needs :class "basic_common_reference" (:header "type_traits" :arity 4 :clause "[meta.trans.other]"))
+    (:needs :alias "common_type_t" (:header "type_traits" :clause "[meta.trans.other]"))
+    (:needs :alias "common_reference_t" (:header "type_traits" :clause "[meta.trans.other]"))
+    (:variable "__is_tuple" :bool (:clause "[tuple.like]" :template ((:type T)) :constexpr t) nil)
+    (:variable "__is_tuple" :bool
+      (:clause "[tuple.like]" :template ((:pack Types)) :specializes (("tuple" (:pack Types))) :constexpr t) t)
+    (:class "__tuple_common_type" (:clause "[tuple.common.ref]" :template ((:type T) (:type U) (:type Seq))))
+    (:class "__tuple_common_type" (:clause "[tuple.common.ref]" :template ((:type T) (:type U) (:value-pack I :size))
+             :specializes (T U ("index_sequence" (expand I)))
+             :requires (requires () (:type ("tuple" (:pack ("common_type_t" ("tuple_element_t" I T) ("tuple_element_t" I U)))))))
+      (:alias "type" () ("tuple" (:pack ("common_type_t" ("tuple_element_t" I T) ("tuple_element_t" I U))))))
+    (:class "__tuple_common_reference" (:clause "[tuple.common.ref]"
+             :template ((:type T) (:type U) (:template-template TQual ((:type X))) (:template-template UQual ((:type X))) (:type Seq))))
+    (:class "__tuple_common_reference" (:clause "[tuple.common.ref]"
+             :template ((:type T) (:type U) (:template-template TQual ((:type X))) (:template-template UQual ((:type X))) (:value-pack I :size))
+             :specializes (T U TQual UQual ("index_sequence" (expand I)))
+             :requires (requires () (:type ("tuple" (:pack ("common_reference_t" (TQual ("tuple_element_t" I T)) (UQual ("tuple_element_t" I U))))))))
+      (:alias "type" () ("tuple" (:pack ("common_reference_t" (TQual ("tuple_element_t" I T)) (UQual ("tuple_element_t" I U)))))))
+    (:class "common_type" (:clause "[tuple.common.ref]"
+             :template ((:type T :is "__tuple_like") (:type U :is "__tuple_like")) :specializes (T U) :key :struct
+             :requires (and (or ("__is_tuple" T) ("__is_tuple" U))
+                 ("is_same_v" T ("decay_t" T)) ("is_same_v" U ("decay_t" U))
+                 (= ("tuple_size_v" T) ("tuple_size_v" U)))
+             :bases ((:public ("__tuple_common_type" T U ("make_index_sequence" ("tuple_size_v" T)))))))
+    (:class "basic_common_reference" (:clause "[tuple.common.ref]"
+             :template ((:type T :is "__tuple_like") (:type U :is "__tuple_like")
+                        (:template-template TQual ((:type X))) (:template-template UQual ((:type X))))
+             :specializes (T U TQual UQual) :key :struct
+             :requires (and (or ("__is_tuple" T) ("__is_tuple" U))
+                 ("is_same_v" T ("decay_t" T)) ("is_same_v" U ("decay_t" U))
+                 (= ("tuple_size_v" T) ("tuple_size_v" U)))
+             :bases ((:public ("__tuple_common_reference" T U TQual UQual
+                                ("make_index_sequence" ("tuple_size_v" T)))))))
+
     (:class "uses_allocator" (:clause "[tuple.traits]" :template ((:pack Types) (:type Alloc))
                               :specializes (("tuple" (:pack Types)) Alloc) :key :struct
                               :bases ((:public "true_type"))))

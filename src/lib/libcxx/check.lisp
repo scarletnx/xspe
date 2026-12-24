@@ -44,9 +44,10 @@
     (:needs (values (third d) (fourth d) '()))
     (t (values nil nil nil))))
 
-;; what follows a template parameter's name: (:value N type options...) has its type before them
+;; what follows a template parameter's name: (:value N type options...) has its type before them, and
+;; (:template-template TT parameters options...) its own parameters
 (defun cxx-parameter-options (p)
-  (if (member (first p) '(:value :value-pack)) (cdddr p) (cddr p)))
+  (if (member (first p) '(:value :value-pack :template-template)) (cdddr p) (cddr p)))
 
 (defun cxx-arity (template)
   (let ((min 0) (max 0) (pack nil))
@@ -170,10 +171,15 @@
 
 ;;; ---- types ------------------------------------------------------------------------------------------------------
 
-;; VARS is ((symbol . sort) ...): :type, :value, :type-pack, :value-pack, or :var for an object of a body. The
-;; reader folds case, so a parameter args of a type Args is one symbol: types and values are looked up apart
+;; VARS is ((symbol . sort) ...): :type, :value, :type-pack, :value-pack, :var for an object of a body, or
+;; (min . max), the number of arguments of a template template parameter. The reader folds case, so a parameter
+;; args of a type Args is one symbol: types and values are looked up apart
 (defun cxx-type-var-p (x vars)
-  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:type :type-pack)))) vars))
+  (some (lambda (v) (and (eq (car v) x) (or (consp (cdr v)) (member (cdr v) '(:type :type-pack))))) vars))
+
+;; (min . max) where X is a template template parameter
+(defun cxx-template-var (x vars)
+  (some (lambda (v) (and (eq (car v) x) (consp (cdr v)) (cdr v))) vars))
 
 (defun cxx-value-var-p (x vars)
   (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:var :value :value-pack)))) vars))
@@ -183,9 +189,9 @@
   (cond ((integerp a) t)
         ((and a (symbolp a) (not (keywordp a))) (not (cxx-type-var-p a vars)))
         ((stringp a) (cxx-constant-p a))
-        ((consp a) (if (stringp (first a))
-                       (cxx-constant-p (first a))
-                       (not (keywordp (first a)))))
+        ((consp a) (cond ((stringp (first a)) (cxx-constant-p (first a)))
+                         ((cxx-template-var (first a) vars) nil)
+                         (t (not (keywordp (first a))))))
         (t nil)))
 
 (defun cxx-constant-p (name)
@@ -200,7 +206,8 @@
       (if (eq kind :needs)
           (when (and (second sig) (/= n (second sig)) (not pack))
             (cxx-refuse "~A takes ~A template arguments, given ~A" name (second sig) n))
-          (unless (or pack (and (>= n min) (or (null max) (<= n max))))
+          ;; a function's arguments can be deduced, so only too many of them are a fault
+          (unless (or pack (and (or (eq kind :function) (>= n min)) (or (null max) (<= n max))))
             (cxx-refuse "~A takes ~A to ~A template arguments, given ~A" name min (or max "any number of") n))))
     ;; a template argument is a type or a value
     (dolist (a args)
@@ -223,6 +230,14 @@
              (if (member (first e) '(:class :alias :needs))
                  (cxx-template-args (first x) e (rest x) vars)
                  (cxx-refuse "~A is not a class or alias template" (first x))))))
+        ((cxx-template-var (first x) vars)
+         (let ((arity (cxx-template-var (first x) vars))
+               (n (length (rest x))))
+           (unless (or (some (lambda (a) (and (consp a) (eq (first a) :pack))) (rest x))
+                       (and (>= n (car arity)) (or (null (cdr arity)) (<= n (cdr arity)))))
+             (cxx-refuse "~A takes ~A to ~A template arguments, given ~A" (first x) (car arity)
+                         (or (cdr arity) "any number of") n))
+           (dolist (a (rest x)) (cxx-type a vars))))
         (t (case (first x)
              ((:const :volatile :ptr :ref :rref :pack) (cxx-type (second x) vars))
              (:member-ptr (cxx-type (second x) vars) (cxx-type (third x) vars))
@@ -481,7 +496,13 @@
 
 (defun cxx-template (template vars)
   (dolist (p template vars)
-    (let ((sort (case (first p) (:type :type) (:pack :type-pack) (:value :value) (:value-pack :value-pack))))
+    (let ((sort (case (first p)
+                  (:type :type)
+                  (:pack :type-pack)
+                  (:value :value)
+                  (:value-pack :value-pack)
+                  (:template-template (cxx-template (third p) vars)
+                                      (multiple-value-bind (min max) (cxx-arity (third p)) (cons min max))))))
       (cond ((not (and sort (symbolp (second p)))) (cxx-refuse "not a template parameter: ~S" p))
             (t (when (member sort '(:value :value-pack)) (cxx-type (third p) vars))
                (setq vars (cons (cons (second p) sort) vars))
