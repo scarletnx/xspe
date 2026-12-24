@@ -40,3 +40,4 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (ram 0 #x100 :ram 0 :flat off))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (rows 0 #x100 :read 0 :flat off))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (rows 0 #x100 :read 0 :flat (if (= a 0) 1 2)))
+(progn (define-code-watch :base #x4000 :bytes #x400 :views (#x10000)) (defbusmap t1 (:bits 24 :sizes (8) :open 0) (rom #x4000 #x400 :rom 0) (low 0 #x4000 :ram 0) (ram #x14000 #x100 :ram 0 :after-read (foo a))))

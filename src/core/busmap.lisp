@@ -60,7 +60,10 @@
 ;;;;   :sizes (8 ...)   the line answers these accesses alone, the others go on to the next line
 ;;;;   :before-read F, :before-write F, :before F (both)  what comes first: a copy elsewhere that is written back
 ;;;;   :after-read F, :after-write F, :after F (both)   what follows the access: an interrupt line, a code watch. V is
-;;;;                    the value, read or written. No peek does any of these
+;;;;                    the value, read or written. No peek does any of these. A :ram line over memory that a
+;;;;                    recompiler reads code from (DEFINE-CODE-WATCH, mem.lisp, before the map) must have one for the
+;;;;                    writes, or say :after-write nil: somebody else tells the recompiler. Where the package has a
+;;;;                    MEM-WRITE of its own, that one does
 ;;;;   :quiet t         reading the device changes nothing, so a peek may; :peek FORM another answer for the peek
 ;;;;   :flat FORM       a device through which memory is read (a DRAM controller with its rows): where in the guest memory
 ;;;;                    the byte at A lies, for the map's :flat
@@ -356,6 +359,20 @@ the space is one too: the access goes on at 0"
     "MEM-READ or MEM-WRITE as the map's own package sees it"
     (or (find-symbol name *package*) (find-symbol name (find-package :core))))
 
+  (defun bus-watch-check (prefix line)
+    "an error when LINE writes memory that a recompiler reads code from and nobody hears of it"
+    (let ((watch (cdr (assoc (package-name *package*) *code-watches* :test #'string=)))
+          (props (bl-props line)))
+      (when (and watch (getf props :ram) (bl-answers-p line :write)
+                 (eq (bus-memory-name (if (getf props :wide) "WMEM-WRITE" "MEM-WRITE")) (if (getf props :wide) 'wmem-write 'mem-write))
+                 (null (getf props :after)) (eq (getf props :after-write 'unsaid) 'unsaid)
+                 (some (lambda (view)
+                         (let ((base (+ view (getf watch :base))))
+                           (and (< (bl-lo line) (+ base (getf watch :bytes))) (< base (bl-hi line)))))
+                       (cons 0 (getf watch :views))))
+        (error "DEFBUSMAP ~S: ~S writes memory that a recompiler reads code from (DEFINE-CODE-WATCH): :after-write (code-line-check ...), or :after-write nil where another tells it"
+               prefix (bl-name line)))))
+
   (defun bus-store-form (place value)
     "VALUE stored into PLACE; into some bits of a wider one when it is (ldb (byte WIDTH LOW) WIDER)"
     (if (and (consp place) (symbolp (first place)) (string= (symbol-name (first place)) "LDB"))
@@ -564,6 +581,7 @@ the space is one too: the access goes on at 0"
       (unless (or open default) (error "DEFBUSMAP ~S: say what an address gives that no line has: :open or :default" prefix))
       (when (and open default) (error "DEFBUSMAP ~S: :open and :default both" prefix))
       (when open (unless (<= 0 open 255) (error "DEFBUSMAP ~S: :open ~S is no byte" prefix open)))
+      (dolist (l all) (bus-watch-check prefix l))
       (let ((l (and (not flat) (find-if (lambda (l) (bl l :flat)) all))))
         (when l (error "DEFBUSMAP ~S: ~S has a :flat, and the map makes no function of it" prefix (bl-name l))))
       (bus-shadowed prefix all space)

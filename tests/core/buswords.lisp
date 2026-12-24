@@ -135,6 +135,13 @@
   (chip    #x3000 #x10 :read (bz-read 0 bytes))
   (ram     #x0000 #x100 :ram +bw-ram+))
 
+;; memory that a recompiler reads code from: a line tells it of the writes, one says that another does
+(define-code-watch :base #x700000 :bytes #x1000 :views (0 #x800000))
+(defbusmap cw (:bits 24 :sizes (8 16) :order :be :open 0 :aligned t)
+  (code  #x700000 #x1000 :ram +bw-ram+ :after-write (code-line-check a))
+  (alias #xF00000 #x1000 :ram +bw-ram+ :after-write nil)
+  (other #x000000 #x1000 :ram +bw-top+))
+
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -327,4 +334,10 @@
   (setq *ci-open* #x24)
   (bz-line 84 (logior (ash (ci-flat #x1412) 32) (ci-flat #x1812)))
   (bz-line 85 (logior (ash (ci-flat #x3004) 32) (ci-flat #x0034)))
+  (code-mark #x700280)
+  (cw-write8 #x700180 1)
+  (cw-write8 #xF00280 2)
+  (bz-line 88 (logior (ash (cw-read16 #x700280) 8) *code-ndirty*))
+  (cw-write16 #x7002FE 3)
+  (bz-line 89 (logior (ash (aref *code-dirty* 0) 8) *code-ndirty*))
   0)
