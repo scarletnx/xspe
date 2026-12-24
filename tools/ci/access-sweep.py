@@ -58,6 +58,9 @@ import tempfile
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sweep_hash
+
 ROOT = Path(__file__).resolve().parents[2]
 # what the sweep of a machine takes as given, as its options (see --stored and --only above)
 GIVEN = {
@@ -354,12 +357,11 @@ def setting_value(rnd: random.Random, bits: int, k: int):
             rnd.randrange(min(ones, 15) + 1)][kind]
 
 
-LISP = r"""
+LISP = sweep_hash.LISP + r"""
 (defparameter *sweep-sum* 0)
 (defparameter *sweep-order* 0)
 (defparameter *sweep-events* nil)
 (defparameter *sweep-show* nil)
-(defun sweep-mix (h x) (logand (logxor (* (+ h 1) 2654435769) x) #xFFFFFFFF))
 (defun sweep-num (x) (cond ((integerp x) (logand x #xFFFFFFFFFFFFFFFF)) ((null x) 1) ((eq x t) 2) (t 3)))
 (defun sweep-event (x)
   (setq *sweep-sum* (logand (+ *sweep-sum* x) #xFFFFFFFF) *sweep-order* (sweep-mix *sweep-order* x)))

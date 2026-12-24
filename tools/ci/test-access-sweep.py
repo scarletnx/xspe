@@ -166,6 +166,9 @@ CASES = [
                                                            + '(defun toy-write8')],
      [('(defun toy-write8', TO_LOAD.replace('#xFFFF)', '(aref *pair* 0))') + '(defun toy-write8')], ['--fn', 'toy-load'], 0,
      'of that size; the old side does not run else'),
+    ("the top bit of two calls", [('(when (= v 2) (chip-kick *chip*))', '(progn (chip-read *chip* v) (chip-read *chip* (+ v 1)))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(progn (chip-read *chip* (logxor v #x80000000)) (chip-read *chip* (logxor (+ v 1) #x80000000)))')], [], 1, 'in toy-write8'),
+    ("the high half of a call's 64 bits", [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 40))')], [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 41))')], [], 1, 'in toy-write8'),
     ('a function called in one place alone', [], [('(t *latch*)', '(t 0)')], ['--only', 'toy-read8=toy::toy-low-p'], 0, 'no difference'),
 ]
 

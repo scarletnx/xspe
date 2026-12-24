@@ -16,7 +16,7 @@ CORE = 'package types bits rules float dioph dtree fmode undef refusal host nati
 
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
-(defstruct (chip (:conc-name chip-)) (mode 0 :type u8) (left 0 :type u32) (at 0 :type u32) (word 0 :type u32) (sum 0 :type u32))
+(defstruct (chip (:conc-name chip-)) (mode 0 :type u8) (left 0 :type u32) (at 0 :type u32) (word 0 :type u32) (sum 0 :type u32) (wide 0 :type u64))
 (defparameter *chip* (make-chip))
 (defun chip-kick (x) (setf (chip-sum *chip*) x) 0)
 """
@@ -44,9 +44,9 @@ OLD = HEAD + """
   (if (= (chip-left c) 0)
       (progn (setf (chip-word c) w (chip-at c) 0)
              (case (logand (ash w -8) 15)
-               (1 (setf (chip-sum c) (logand w #xFF)))
+               (1 (setf (chip-sum c) (logand w #xFF) (chip-wide c) (ash (logand w #xFF) 32)))
                (2 (setf (chip-left c) (logand w 3)))))
-      (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (+ w 1) w)) (chip-at c) (+ (chip-at c) 1) (chip-left c) (- (chip-left c) 1)))
+      (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (wrap 32 (+ w 1)) w)) (chip-at c) (+ (chip-at c) 1) (chip-left c) (- (chip-left c) 1)))
   nil)
 """
 NEW = HEAD + """
@@ -59,14 +59,14 @@ NEW = HEAD + """
   (cond ((= step 0) (setq *cmd* b) (if (= *mode* 3) #x80 0))
         (t (toy-item *cmd* (- step 1) b))))
 (defcommands toy-words :width 32 :state (chip c) :item w :word (chip-word c) :left (chip-left c) :at (chip-at c))
-(definsn toy-words set "-------------------- 0001 value:8" (setf (chip-sum c) value))
+(definsn toy-words set "-------------------- 0001 value:8" (setf (chip-sum c) value (chip-wide c) (ash value 32)))
 (definsn toy-words mix "-------------------- 0010 ------ n:2"
-  (:then (:times n (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (+ w 1) w))))))
+  (:then (:times n (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (wrap 32 (+ w 1)) w))))))
 (define-commands toy-words :take toy-take)
 """
 CARD = ['--set', 'toy-card', '--feed', '(toy-byte k item)', '--cut', '--right', '(logxor *addr* #xC3)']
 WORDS = ['--set', 'toy-words', '--feed', '(toy-take *chip* item)', '--start', '(setf (chip-left *chip*) (logand (chip-left *chip*) 3))',
-         '--start', '(setf (chip-word *chip*) (logior #x200 (chip-left *chip*)) (chip-at *chip*) 0)']
+         '--start', '(setf (chip-word *chip*) (logior #x200 (chip-left *chip*)) (chip-at *chip*) 0)', '--open', '(> (chip-left *chip*) 0)']
 TWICE = [('             (t #xFF)))))\n(defun toy-take', '             (t (if (> step 5000) 1 #xFF))))))\n(defun toy-take')]
 RARE = [('(= b (logxor *addr* #xC3))', '(= (* 3 b) (+ *addr* 100))')]
 
@@ -85,6 +85,11 @@ CASES = [
     ('a mode of the unit', WORDS, [], [('(= (chip-mode c) 2)', '(= (chip-mode c) 1)')], 1, 'sequences differ'),
     ('a field of too many bits', WORDS, [], [('value:8"', 'value:8" (:doc "x")'), ('------ n:2', '----- n:3')], 1,
      'sequences differ'),
+    ('the end of a long command', [*WORDS, '--repeat', '40'], [('(logand w 3)', '(logand w 255)')],
+     [('------ n:2', 'n:8'), ('(= (chip-mode c) 2)', '(= (chip-mode c) (if (> i 100) 3 2))')], 1, 'sequences differ'),
+    ('a long command as before', WORDS, [('(logand w 3)', '(logand w 255)')], [('------ n:2', 'n:8')], 0, 'still open after'),
+    ('counts that vary, and no word of it', WORDS[:-2], [], [], 2, ''),
+    ('the high half of 64 bits', WORDS, [], [('(ash value 32)', '(ash value 33)')], 1, 'sequences differ'),
     ('a sum that chance does not find', [*CARD[:-2], '--repeat', '1'], RARE, RARE, 1, 'NO PASS: not seen: toy-byte'),
     ('the same, given its right byte', [*CARD[:-1], '(floor (+ *addr* 100) 3)'], RARE, RARE, 0, 'one item in eight: --right'),
     ('a number that nothing reaches', CARD, TWICE, [], 1, '5000 -> 5001 in (t (if (> step 5000) 1 #xFF))'),
