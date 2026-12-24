@@ -2,6 +2,7 @@
 14451 declarations, 1941 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
+any: std::shared::twice: duplicate METHOD std::shared::twice (also in any)
 any: std::optional: std::optional is needed with 2 template arguments
 any: std::s: duplicate name std::s<(X) ((:TYPE X)) ("is_same_v" X :CHAR)> (also in any)
 any: std::unknown_type: unknown name no_such_type
@@ -31,6 +32,8 @@ any: std::template_arity: TT takes 1 to 1 template arguments, given 2
 any: std::template_applied: not a type: (Y :INT)
 any: std::noreturn_result: a noreturn function has no result
 any: std::noreturn_returns: noreturn, and returns
+any: std::shared::static_volatile: a static member cannot be volatile
+any: std::shared::other_volatile: :volatile is t or :both
 any: std::adl_qualified: an adl call names std::swap unqualified
 any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
 any: std::adl_no_argument: an adl call of swap needs an argument

@@ -47,7 +47,7 @@
     (list :function (append common function '(:noreturn))
           :ctor (append common function)
           :dtor (append common function '(:virtual :override :pure))
-          :method (append common function '(:noreturn :static :const :ref :virtual :override :pure))
+          :method (append common function '(:noreturn :volatile :static :const :ref :virtual :override :pure))
           :class (append common '(:specializes :bases :key :final :refused))
           :concept (append common '(:refused))
           ;; a macro of the headers: no namespace, parameters with no types

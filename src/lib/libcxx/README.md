@@ -27,8 +27,7 @@ together. It is not a type checker. A declaration that passes it can still be wr
 Every header of [headers] has a file, and each is partial. A declaration that the draft makes can still be missing,
 and many functions have `:refused` and its reason in place of a body: the system, the atomics, the ABI or the form
 cannot say them yet. `lib_libcxx` counts the declarations and the refusals. A file's header comment says what was
-checked against the text of [N4950] and what was not; a file that says nothing was not checked. Known gaps of the
-form: a member function cannot be `volatile`.
+checked against the text of [N4950] and what was not; a file that says nothing was not checked.
 
 Test: `lib_libcxx` (`tests/lib/libcxx.lisp`) checks the headers and the planted faults. It has not run under ECL.
 
@@ -67,7 +66,8 @@ the groups `(:public member...)`, `(:private ...)`, `(:protected ...)`. An opera
 
 Attributes: `:clause` (each entity of a namespace has one; a member can take its class's), `:template`,
 `:requires`, `:constexpr`, `:consteval`, `:noexcept` (`t` or a constant expression), `:explicit` (the same),
-`:throws` (the types that the body throws itself), `:nodiscard`, `:noreturn`, `:static`, `:const`, `:ref` (`:lvalue`,
+`:throws` (the types that the body throws itself), `:nodiscard`, `:noreturn`, `:static`, `:const`, `:volatile` (`t`, or `:both` for a member declared
+without and with it), `:ref` (`:lvalue`,
 `:rvalue`), `:virtual`, `:override`, `:inline`, `:specializes` (the arguments of a partial or full
 specialisation), `:adaptor` (usable with `|`). A function has a body or exactly one of `:defaulted`, `:deleted`,
 `:pure`, `:unevaluated` (never defined: `declval`), `:intrinsic name`, `:refused "reason"`. Use `:refused` for what

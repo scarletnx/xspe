@@ -97,7 +97,15 @@
             ((:function :method) (cxx-param-types (third d)))
             (:ctor (cxx-param-types (second d)))
             (:guide (cxx-param-types (third d))))
-          (cxx-attr attrs :template) (cxx-attr attrs :requires) (cxx-attr attrs :const) (cxx-attr attrs :ref))))
+          (cxx-attr attrs :template) (cxx-attr attrs :requires) (cxx-attr attrs :const) (cxx-attr attrs :ref)
+          (cxx-attr attrs :volatile))))
+
+;; :volatile :both declares the member twice, without and with volatile
+(defun cxx-add-member (name kind min max d attrs)
+  (if (eq (cxx-attr attrs :volatile) :both)
+      (dolist (v '(nil t))
+        (cxx-add name kind min max (append (butlast (cxx-signature d)) (list v))))
+      (cxx-add name kind min max (cxx-signature d))))
 
 (defun cxx-flat (members)
   "the members of a class, the (:public ...), (:private ...) and (:protected ...) groups opened"
@@ -133,7 +141,7 @@
                        (dolist (e rest)
                          (cxx-add (format nil "~A::~A" q (if (consp e) (first e) e)) :variable 0 0 nil)))
                 (:alias (cxx-add q :alias min max (first rest)))
-                (t (cxx-add q (first d) min max (cxx-signature d))))))))))
+                (t (cxx-add-member q (first d) min max d attrs)))))))))
 
 ;; the entity that NAME means here: the innermost scope first. The first value is the entities, the second the name
 (defun cxx-scoped (name)
@@ -555,6 +563,9 @@
                (not (or (member kind '(:ctor :dtor)) (member name '("operator=" "operator==" "operator<=>")
                                                              :test #'equal))))
       (cxx-refuse "only a special member or a comparison can be defaulted"))
+    (let ((volatile (cxx-attr attrs :volatile)))
+      (unless (member volatile '(nil t :both)) (cxx-refuse ":volatile is t or :both"))
+      (when (and volatile (cxx-attr attrs :static)) (cxx-refuse "a static member cannot be volatile")))
     (cond ((and body (> status 0)) (cxx-refuse "a body and a status"))
           ((and (null body) (= status 0)) (cxx-refuse "no body and no reason (:defaulted, :deleted, :refused ...)")))
     (when (cxx-attr attrs :noreturn)
