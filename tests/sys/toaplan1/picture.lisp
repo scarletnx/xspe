@@ -3,6 +3,46 @@
 ;; given: (< x +screen-w+): a pixel outside the picture is not asked for (TP1-SIZE)
 ;; given: (< y +screen-h+): nor is one below it, and TP1-VIDEO-RENDER makes no line there
 ;; equal: 0 as 1 in (:backdrop 0): the first map shows at every dot, its (:SHOWS T)
+;; equal: 0 as 1 in (defmacro deftileboard: the default of :SPRITE-BASE, which this board gives itself
+;; equal: 320 as 321 in (:size 320: a dot past the width is not asked for
+;; equal: 8 as 9 in (:memory tmap: a byte is all that the machine gives
+;; equal: 16 as 17 in (:chip r: a register more, that no dot reads
+;; equal: 1 as 2 in (:chip obj: more or wider sprite RAM than any sprite reads
+;; equal: 8 as 9 in (:chip obj: more or wider sprite RAM than any sprite reads
+;; equal: 16 as 17 in (:cells sprite: a sprite is 16 dots wide and high, no dot reads the 17th
+;; equal: >= as > in (:skip: a sprite that starts at the edge past the picture has no dot on it
+;; equal: 320 as 321 in (:skip: a sprite that starts at the edge past the picture has no dot on it
+;; equal: 240 as 241 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 16384 as 16385 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 16 as 17 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 1 as 2 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 3 as 2 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 3 as 4 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 4 as 5 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 5 as 6 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: #x3FF as 1022 in :lines 240 :colours 16384: another board's number, no pixel of this one is made of it
+;; equal: 256 as 257 in :entries 256 :stride 16: another board's number, no pixel of this one is made of it
+;; equal: 16 as 17 in :entries 256 :stride 16: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :entries 256 :stride 16: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :entries 256 :stride 16: another board's number, no pixel of this one is made of it
+;; equal: 224 as 225 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 4096 as 4097 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 8 as 9 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 1 as 2 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 3 as 2 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 3 as 4 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: #xFF as 254 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 256 as 257 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 8 as 9 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 240 as 241 in :lines 240 :colours 1024: the picture has no such line, so none is asked for
+;; equal: 1024 as 1025 in :lines 240 :colours 1024: no colour number reaches it
+;; equal: 16 as 17 in :lines 240 :colours 1024: a register more, that no dot reads
 
 (in-package :sys.toaplan1)
 
@@ -34,6 +74,7 @@
               (tp1-write16 (+ #x100002 (* 4 i)) (if (= few 0) (picture-word) (random-below 16))))
             (dotimes (i #x400) (tp1-write16 (+ #xC0000 (* 2 i)) (picture-word)))
             (dotimes (i 8) (tp1-write16 (+ #x180000 (* 2 i)) (random-of (picture-word) (random-near 512) (random-below 512) 0)))
-            (dotimes (s 128) (picture-entry s about))))
+            (dotimes (s 128) (picture-entry s about))
+            (picture-entry 128 about)))   ; past the list: no picture reads it
   :line ((y) (tp1-line y))
   :pixel ((x y) (tp1-pixel x y)))

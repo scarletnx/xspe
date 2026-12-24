@@ -3,6 +3,52 @@
 ;; given: (< x +screen-w+): a pixel outside the picture is not asked for (CAVE-SIZE)
 ;; given: (< y +screen-h+): nor is one below it, and CAVE-VIDEO-RENDER makes no line there
 ;; equal: 0 as 1 in (:backdrop 0): the first map shows at every dot, its (:SHOWS T)
+;; equal: 320 as 321 in (:size 320: a dot past the width is not asked for
+;; equal: 8 as 9 in (:memory tmap: a byte is all that the machine gives
+;; equal: 16 as 17 in (:chip r: a register more, that no dot reads
+;; equal: 1 as 2 in (:chip obj: more or wider sprite RAM than any sprite reads
+;; equal: 8 as 9 in (:chip obj: more or wider sprite RAM than any sprite reads
+;; equal: 16 as 17 in (:cells sprite: a sprite is 16 dots wide and high, no dot reads the 17th
+;; equal: >= as > in (:skip: a sprite that starts at the edge past the picture has no dot on it
+;; equal: 320 as 321 in (:skip: a sprite that starts at the edge past the picture has no dot on it
+;; equal: 240 as 241 in :lines 240 :colours 16384: the picture has no such line, so none is asked for
+;; equal: 16384 as 16385 in :lines 240 :colours 16384: no colour number reaches it
+;; equal: 16 as 17 in :lines 240 :colours 16384: a register more, that no dot reads
+;; equal: 256 as 257 in :entries 256 :stride 16: the sprite RAM ends after 256 entries (mem.lisp), no program writes another
+;; equal: 224 as 225 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 4096 as 4097 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 8 as 9 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 1 as 2 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 3 as 2 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 3 as 4 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: #xFF as 254 in :lines 224: another board's number, no pixel of this one is made of it
+;; equal: 256 as 257 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 8 as 9 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :entries 256 :stride 8: another board's number, no pixel of this one is made of it
+;; equal: 240 as 241 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 1024 as 1025 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 16 as 17 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 1 as 2 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 3 as 2 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 3 as 4 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 4 as 5 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 5 as 6 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 6 as 7 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 7 as 6 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 7 as 8 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: #x1F as 30 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: #x1F as 32 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: #x20 as 0 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: #x20 as 33 in :lines 240 :colours 1024: another board's number, no pixel of this one is made of it
+;; equal: 128 as 129 in :entries 128: another board's number, no pixel of this one is made of it
+;; equal: 8 as 9 in :entries 128: another board's number, no pixel of this one is made of it
+;; equal: 0 as 1 in :entries 128: another board's number, no pixel of this one is made of it
+;; equal: 2 as 3 in :entries 128: another board's number, no pixel of this one is made of it
 
 (in-package :sys.cave)
 
