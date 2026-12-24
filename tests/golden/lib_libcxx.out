@@ -26,6 +26,9 @@ deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and de
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
@@ -34,16 +37,24 @@ set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and decl
 set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 unordered_map: std::hash: needs of std::hash differ
 unordered_set: std::hash: needs of std::hash differ
+flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 bitset: std::hash: needs of std::hash differ
 span: std::ranges::sized_range: needs of std::ranges::sized_range differ
+mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
+mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 string_view: std::hash: needs of std::hash differ
 string: std::hash: needs of std::hash differ
 string: std::string: std::string is needed as CLASS and declared as ALIAS
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-63 headers, 44 refusals, 10 names promised and not yet declared
-6730 declarations, 961 refused
+68 headers, 55 refusals, 11 names promised and not yet declared
+7413 declarations, 1018 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -72,6 +83,9 @@ deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and de
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
@@ -80,8 +94,16 @@ set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and decl
 set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 unordered_map: std::hash: needs of std::hash differ
 unordered_set: std::hash: needs of std::hash differ
+flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 bitset: std::hash: needs of std::hash differ
 span: std::ranges::sized_range: needs of std::ranges::sized_range differ
+mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
+mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 string_view: std::hash: needs of std::hash differ
 string: std::hash: needs of std::hash differ
 string: std::string: std::string is needed as CLASS and declared as ALIAS
