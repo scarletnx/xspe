@@ -130,7 +130,8 @@
     (ppu-bus a)
     (cond ((< a #x2000) (chr-write a v))
           ((< a #x3F00) (mem-write 8 (+ +ciram+ (nametable-offset a)) v))
-          (t (mem-write 8 (+ +pal-ram+ (palette-index a)) (logand v #x3F)))))
+          (t (mem-write 8 (+ +pal-ram+ (palette-index a)) (logand v #x3F))
+             (nes-picture-changed))))
   nil)
 
 (defun v-step ()
@@ -224,7 +225,9 @@
   "the PPU's next dot: VBlank's set and clear, the picture's work, then the dot after (an odd frame's skip)"
   (let ((line *ppu-line*) (dot *ppu-dot*))
     (declare (type u16 line dot))
-    (when (and (> *mask-in* 0) (= (setq *mask-in* (- *mask-in* 1)) 0)) (setq *ppu-mask* *mask-next*))
+    (when (and (> *mask-in* 0) (= (setq *mask-in* (- *mask-in* 1)) 0))
+      (setq *ppu-mask* *mask-next*)
+      (nes-picture-changed))
     (when (/= *flags-next* 0)
       (when (logbitp 6 *flags-next*) (setq *s0hit* 1))
       (when (logbitp 5 *flags-next*) (setq *ovf* 1))

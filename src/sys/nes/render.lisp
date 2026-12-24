@@ -248,32 +248,32 @@
     r))
 
 ;;; ---- the pixel ---------------------------------------------------------------------------------------
+;;; What a dot shows of these bits is src/isa/ppu2c02/pixel.lisp.
+
+(define-layer-rows nes-picture isa.ppu2c02:picture
+  (:now 256 240)
+  (pal i (mem-read 8 (+ +pal-ram+ (palette-index i))))
+  (r i (if (= i 0) *ppu-mask* (emphasis)))
+  (colours i (aref *rgb* i))
+  (hit n (setq *flags-next* (logior *flags-next* (if (= n 0) #x40 0)))))
 
 (defun put-pixel (line x)
   "the pixel at X of LINE from the background's shifters and the units"
   (declare (type u16 line x))
   (let* ((fx (- 15 *fine-x*))
-         (bg (if (and (logbitp 3 *ppu-mask*) (or (>= x 8) (logbitp 1 *ppu-mask*)))
-                 (logior (if (logbitp fx *bg-lo*) 1 0) (if (logbitp fx *bg-hi*) 2 0))
-                 0))
+         (bg (logior (if (logbitp fx *bg-lo*) 1 0) (if (logbitp fx *bg-hi*) 2 0)))
          (bgpal (logior (if (logbitp fx *at-lo*) 1 0) (if (logbitp fx *at-hi*) 2 0)))
          (sp 0) (sppal 0) (front 0) (s0 0))
     (declare (type u8 fx bg bgpal sp sppal front s0))
-    (when (and (logbitp 4 *ppu-mask*) (or (>= x 8) (logbitp 2 *ppu-mask*)))
-      (dotimes (i 8)
-        (when (and (= sp 0) (or (= (aref *unit-on* i) 1) (= (aref *unit-x* i) 0)))
-          (let ((p (logior (if (logbitp 7 (aref *unit-lo* i)) 1 0) (if (logbitp 7 (aref *unit-hi* i)) 2 0))))
-            (declare (type u8 p))
-            (when (/= p 0)
-              (setq sp p sppal (logand (aref *unit-attr* i) 3) front (if (logbitp 5 (aref *unit-attr* i)) 0 1))
-              (when (and (= i 0) (= *line-sprite0* 1)) (setq s0 1)))))))
-    (when (and (= s0 1) (/= bg 0) (/= x 255)) (setq *flags-next* (logior *flags-next* #x40)))
-    (let* ((entry (cond ((and (/= sp 0) (or (= bg 0) (= front 1))) (+ #x10 (* sppal 4) sp))
-                        ((/= bg 0) (+ (* bgpal 4) bg))
-                        (t 0)))
-           (c (logand (mem-read 8 (+ +pal-ram+ (palette-index entry))) (if (logbitp 0 *ppu-mask*) #x30 #x3F))))
-      (declare (type u8 entry c))
-      (mem-write 16 (+ +screen+ (* 2 (+ x (* 256 line)))) (logior c (ash (emphasis) 6)) :le)))
+    (dotimes (i 8)
+      (when (and (= sp 0) (or (= (aref *unit-on* i) 1) (= (aref *unit-x* i) 0)))
+        (let ((p (logior (if (logbitp 7 (aref *unit-lo* i)) 1 0) (if (logbitp 7 (aref *unit-hi* i)) 2 0))))
+          (declare (type u8 p))
+          (when (/= p 0)
+            (setq sp p sppal (logand (aref *unit-attr* i) 3) front (if (logbitp 5 (aref *unit-attr* i)) 0 1))
+            (when (and (= i 0) (= *line-sprite0* 1)) (setq s0 1))))))
+    (when (= s0 1) (nes-picture-pairs x line bg bgpal sp sppal front s0 0))
+    (nes-picture-dot x line bg bgpal sp sppal front s0 0))
   nil)
 
 (defun units-step (shift)
@@ -296,10 +296,9 @@
 (defun backdrop-pixel (line x)
   "the pixel with the picture hidden: the backdrop, or the palette entry v points at"
   (declare (type u16 line x))
-  (let* ((a (logand *v* #x3FFF)) (entry (if (>= a #x3F00) (logand a #x1F) 0))
-         (c (logand (mem-read 8 (+ +pal-ram+ (palette-index entry))) (if (logbitp 0 *ppu-mask*) #x30 #x3F))))
-    (declare (type u16 a) (type u8 entry c))
-    (mem-write 16 (+ +screen+ (* 2 (+ x (* 256 line)))) (logior c (ash (emphasis) 6)) :le))
+  (let* ((a (logand *v* #x3FFF)) (entry (if (>= a #x3F00) (logand a #x1F) 0)))
+    (declare (type u16 a) (type u8 entry))
+    (nes-picture-dot x line 0 0 0 0 0 0 entry))
   nil)
 
 ;;; ---- a dot ---------------------------------------------------------------------------------------------
@@ -308,6 +307,7 @@
   "the picture's work at LINE's DOT (a visible line or the pre-render one)"
   (declare (type u16 line dot))
   (let ((visible (< line 240)))
+    (when (and visible (= dot 257)) (nes-picture-line line))
     (if (not (rendering-p))
         (when (and visible (>= dot 1) (<= dot 256))
           (backdrop-pixel line (- dot 1))

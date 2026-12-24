@@ -216,17 +216,18 @@
 (wr #x2001 #x1E)                        ; background and sprites, no left clip
 (to-dot 0 1)
 (to-dot 0 20)
-(check "a tile: pixel (0,0) is background colour 3, $30" (logand (mem-read 16 +screen+ :le) #x3F) #x30)
-(check "pixel (8,0) is the backdrop, $0F" (logand (mem-read 16 (+ +screen+ 16) :le) #x3F) #x0F)
 ;; the flags a dot makes show from the next dot [ACCURACYCOIN $2002 flag timing, 2]
 (to-dot 1 240)
+;; line 0 is over, so its pixels are there
+(check "a tile: pixel (0,0) is background colour 3, $30" (screen-pixel 0 0) (aref *rgb* #x30))
+(check "pixel (8,0) is the backdrop, $0F" (screen-pixel 8 0) (aref *rgb* #x0F))
 (loop until (= *ppu-dot* 256) do (ppu-dot))
 (check "pixel (254,1) made at dot 255: its sprite 0 hit not in PPUSTATUS yet" *s0hit* 0)
 (ppu-dot)
 (check "sprite 0 hit from dot 256 on, the dot after its pixel's" *s0hit* 1)
 (to-dot 1 260)
 (check "sprite 0 at X 254 on line 1: pixel (254,1) is the sprite's, $16"
-       (logand (mem-read 16 (+ +screen+ (* 2 (+ 254 256))) :le) #x3F) #x16)
+       (screen-pixel 254 1) (aref *rgb* #x16))
 (check "sprite 0 hit at X 254 [ACCURACYCOIN Sprite 0 Hit behavior, 6]" *s0hit* 1)
 
 ;; nine sprites on line 0: the ninth's range check is dot 130's (each copied sprite takes 8 dots from 65), and the
