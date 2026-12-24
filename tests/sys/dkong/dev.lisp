@@ -26,7 +26,7 @@
   (isa.z80::z80-bus-write8 #x7001 1)
   (isa.z80::z80-bus-write8 #x7002 2)
   (isa.z80::z80-bus-write8 #x7003 32)
-  (dk-video-render)
+  (dotimes (y +screen-h+) (dk-vid-line y))
   (chk "tile-px" (if (/= (dk-pixel 0 0) 0) 1 0) 1)
   (chk "spr-px"  (if (/= (dk-pixel 36 20) 0) 1 0) 1)
   (chk "bg-px"   (dk-pixel 200 200) 0)

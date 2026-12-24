@@ -3,4 +3,5 @@
 
 (in-package :sys.dkong)
 
-(define-picture-show dk-show (dk-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/dkongvid/screen.lisp, run by the graphics chip on what each line saw (video.lisp)
+(define-picture-show dk-show (dk-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::dkongvid-screen-nodes :rows dk-vid-rows)

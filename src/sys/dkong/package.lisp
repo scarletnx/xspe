@@ -12,4 +12,4 @@
     #:+tile-chr+ #:+spr-chr+ #:+pal-prom+
     #:dk-clock-usec #:dk-size #:dk-pixel #:dk-frame-hash #:dk-show #:dk-frame
     #:dk-peek8 #:dk-set-inputs #:dk-power-on #:dk-step #:dk-run
-    #:dk-video-render #:rom-load #:rom-load-bytes))
+    #:dk-vid-line #:rom-load #:rom-load-bytes))

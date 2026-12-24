@@ -18,6 +18,6 @@
 (defun dk-show () nil)
 
 (defun dk-frame ()
-  (dk-video-render)
+  (dotimes (y +screen-h+) (dk-vid-line y))
   (picture-frame-end *frames* 1 dk-show *hash-every* dk-frame-hash (dk-size))
   nil)
