@@ -665,8 +665,6 @@
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-pll-ai-ext* 0 *hw-pll-ai* 0
         *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-at* 32
-        *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
-        *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
@@ -688,8 +686,7 @@
           (aref *hw-ohci-fminterval* i) 0
           (aref *hw-ohci-rhstatus* i) 0))
   (dotimes (i 4)
-    (setf (aref *hw-ehci-portsc* i) 0
-          (aref *hw-ohci-rhport* i) 0))
+    (setf (aref *hw-ohci-rhport* i) 0))
   ;; Deterministic stub OTP contents (word 9 = NG ID #x04030201; UNVERIFIED live)
   (dotimes (i 32)
     (setf (aref *hw-sdhc* i) 0
@@ -711,6 +708,7 @@
     (setf (aref *hw-seeprom* i) 0))
   (hw-aes-registers-reset)
   (hw-sha-registers-reset)
+  (hw-ehci-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1387,6 +1385,36 @@
 (defdevreg hw-sha none #x3001C :access :ro :read 0)
 (define-device-access hw-sha)
 
+(defun hw-ehci-cmd-write (v)
+  "USBCMD written: HCRESET (bit 1) self-clears and resets the operational state"
+  (declare (type u32 v))
+  (cond ((/= (logand v 2) 0)
+         (setq *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
+               *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0)
+         (dotimes (p 4)
+           (setf (aref *hw-ehci-portsc* p) 0))
+         (hw-ehci-update-irq))
+        (t (setq *hw-ehci-cmd* v)))
+  nil)
+
+;; the high-speed USB controller's EHCI registers (0D040000h-0D040060h; UNVERIFIED live)
+(hw-device hw-ehci)
+(defdevreg hw-ehci caplength #x40000 :access :ro :read #x01000010) ; CAPLENGTH (0x10) / HCIVERSION (0x0100)
+(defdevreg hw-ehci hcsparams #x40004 :access :ro :read #x00001114) ; 4 ports
+(defdevreg hw-ehci hccparams #x40008 :access :ro :read #x00000006)
+(defdevreg hw-ehci usbcmd    #x40010 :place *hw-ehci-cmd* :reset 0 :access :ro :write ((hw-ehci-cmd-write v)))
+;; HCHalted (bit 12) while USBCMD's run bit is 0; bits 0 to 5 are cleared by a 1
+(defdevreg hw-ehci usbsts    #x40014 :place *hw-ehci-sts* :reset 0 :fields ((causes 0 6 :w1c))
+  :read (logior (logand *hw-ehci-sts* #x3F) (if (= (logand *hw-ehci-cmd* 1) 0) #x1000 0))
+  :write ((hw-ehci-update-irq)))
+(defdevreg hw-ehci usbintr   #x40018 :place *hw-ehci-intr* :reset 0 :write ((hw-ehci-update-irq)))
+(defdevreg hw-ehci frindex   #x4001C :place *hw-ehci-frindex* :reset 0 :keep #x3FFF)
+(defdevreg hw-ehci periodic  #x40024 :place *hw-ehci-pbase* :reset 0)
+(defdevreg hw-ehci async     #x40028 :place *hw-ehci-abase* :reset 0)
+(defdevreg hw-ehci cfgflag   #x40050 :place *hw-ehci-cfgflag* :reset 0)
+(defdevreg hw-ehci portsc    (#x40054 :count 4) :place (aref *hw-ehci-portsc* i) :reset 0)
+(define-device-access hw-ehci)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1444,21 +1472,7 @@
         ((and (>= off #x10000) (< off #x10018)) (hw-nand-read off))
         ((and (>= off #x20000) (< off #x20020)) (hw-aes-read off))
         ((and (>= off #x30000) (< off #x30020)) (hw-sha-read off))
-        ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
-        ((= off #x40000) #x01000010)    ; CAPLENGTH (0x10) / HCIVERSION (0x0100)
-        ((= off #x40004) #x00001114)    ; HCSPARAMS (4 ports)
-        ((= off #x40008) #x00000006)    ; HCCPARAMS
-        ((= off #x40010) *hw-ehci-cmd*)
-        ((= off #x40014)
-         (logior (logand *hw-ehci-sts* #x3F)
-                 (if (= (logand *hw-ehci-cmd* 1) 0) #x1000 0))) ; HCHalted when RS=0
-        ((= off #x40018) *hw-ehci-intr*)
-        ((= off #x4001C) *hw-ehci-frindex*)
-        ((= off #x40024) *hw-ehci-pbase*)
-        ((= off #x40028) *hw-ehci-abase*)
-        ((= off #x40050) *hw-ehci-cfgflag*)
-        ((and (>= off #x40054) (<= off #x40060) (= (logand off 3) 0))
-         (aref *hw-ehci-portsc* (ash (- off #x40054) -2)))
+        ((and (>= off #x40000) (< off #x40064)) (hw-ehci-read off))
         ;; the two full-speed USB controllers, 0D050000h and 0D060000h
         ((and (>= off #x50000) (< off #x70000)) (hw-ohci-read off))
         ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
@@ -1598,28 +1612,7 @@
         ((and (>= off #x10000) (< off #x10018)) (hw-nand-write off v))
         ((and (>= off #x20000) (< off #x20020)) (hw-aes-write off v))
         ((and (>= off #x30000) (< off #x30020)) (hw-sha-write off v))
-        ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
-        ((or (= off #x40000) (= off #x40004) (= off #x40008)) nil) ; RO capability registers
-        ((= off #x40010)
-         (cond ((/= (logand v 2) 0)     ; HCRESET self-clears and resets operational state
-                (setq *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
-                      *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0)
-                (dotimes (p 4)
-                  (setf (aref *hw-ehci-portsc* p) 0))
-                (hw-ehci-update-irq))
-               (t (setq *hw-ehci-cmd* v))))
-        ((= off #x40014)                ; USBSTS bits 0..5 are W1C
-         (setq *hw-ehci-sts* (logandc2 *hw-ehci-sts* (logand v #x3F)))
-         (hw-ehci-update-irq))
-        ((= off #x40018)
-         (setq *hw-ehci-intr* v)
-         (hw-ehci-update-irq))
-        ((= off #x4001C) (setq *hw-ehci-frindex* (logand v #x3FFF)))
-        ((= off #x40024) (setq *hw-ehci-pbase* v))
-        ((= off #x40028) (setq *hw-ehci-abase* v))
-        ((= off #x40050) (setq *hw-ehci-cfgflag* v))
-        ((and (>= off #x40054) (<= off #x40060) (= (logand off 3) 0))
-         (setf (aref *hw-ehci-portsc* (ash (- off #x40054) -2)) v))
+        ((and (>= off #x40000) (< off #x40064)) (hw-ehci-write off v))
         ;; the two full-speed USB controllers, 0D050000h and 0D060000h
         ((and (>= off #x50000) (< off #x70000)) (hw-ohci-write off v))
         ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
