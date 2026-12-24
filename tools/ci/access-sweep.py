@@ -10,15 +10,18 @@ ctil's evaluator, one run a side, seconds.
     tools/ci/access-sweep.py odyssey2 --ctil PATH
     tools/ci/access-sweep.py st --ctil PATH --file src/sys/st/mem.lisp --bits 24
 
-What is compared is the decode, not what stands behind it. Guest memory is a pattern without a period, another one for
-the wide memory, and a write to it is an event (address, byte), a wide one a byte at a time. A function that the old file calls and another
-file defines (a device, a cycle counter) is an event with its arguments, and answers with a number made of them and of the
-settings. One that only reads (the state of a chip's interrupt line, a port's latch), that only reaches the memory, or that is
-a formula of its arguments runs as it is, and what it reads is varied with the rest. For each access: the result, the events,
-their order, and what became of the variables and the *cpu*'s fields that the old file names. So the same decode with the
-devices called in the same way passes, whatever they do. A function that takes a structure (declared with its type) gets
-one made by its constructor: its slots are varied and its arrays filled, those of the structures in it where the texts name
-them. What only one side has (a slot that is two now) cannot be compared: no pass, until --fixed names it.
+What is compared is the decode, not what stands behind it. Guest memory is a pattern without a period, another one for the
+wide memory, and a write to it is an event (address, byte), a wide one a byte at a time. A function that the old file calls
+and another file defines (a device, a cycle counter) is an event with its arguments, and answers with a number made of them
+and of the settings, as wide as its body or the size that it is asked for says, and often what a variable is or a number of a
+condition. So is one that only the new file calls: an event that the old side has not. One that only reads (the state of a
+chip's interrupt line, a port's latch), that only reaches the memory, or that is a formula of its arguments runs as it is,
+and what it reads is varied with the rest; what a macro of another file names in the code that it leaves too. For each
+access: the result, the events, their order, and what became of the variables and the *cpu*'s fields that the old file names.
+So the same decode with the devices called in the same way passes, whatever they do. A function that takes a structure
+(declared with its type) gets one made by its constructor: its slots are varied and its arrays filled, those of the
+structures in it where the texts name them. What only one side has (a slot that is two now) cannot be compared: no pass,
+until --fixed names it.
 
 A machine is swept as a build that interprets its CPU has it. Where a file of it asks for that ((build-case (:interp nil) ...)),
 all of it is done once more as a build with the recompiler has it. The lines of code that such a build watches
@@ -318,25 +321,40 @@ def read_form(text: str, at: int):
     return token, at
 
 
+def typed_slots(form):
+    """each (name first :type T) somewhere in FORM"""
+    if isinstance(form, list):
+        if len(form) > 3 and isinstance(form[0], str) and ':type' in [x.lower() for x in form[2:] if isinstance(x, str)]:
+            yield form
+        else:
+            for x in form:
+                yield from typed_slots(x)
+
+
 class Readers:
     """which functions of the machine's files only read: they run as they are, and what they read is varied"""
 
     def __init__(self, texts):
-        self.functions, self.slots, self.structs = {}, {}, {}
+        self.functions, self.slots, self.structs, self.params, self.events = {}, {}, {}, {}, set()
         for text in texts:
             package = re.search(r'\(in-package\s+[:#]*([^\s()]+)\)', text)
             package = package.group(1).lower() if package else 'cl-user'
             for m in DEFUN.finditer(text):
                 form, _ = read_form(text, text.index('(defun', m.start()))
                 self.functions[bare(m.group(1))] = (package, form[3:])
+                self.params[bare(m.group(1))] = m.group(2)
             for m in re.finditer(r'\(defstruct\b', text):
                 form, _ = read_form(text, m.start())
                 name, options = (form[1][0], form[1][1:]) if isinstance(form[1], list) else (form[1], [])
                 options = {str(o[0] if isinstance(o, list) else o).lower(): o[1:] if isinstance(o, list) else [] for o in options}
                 prefix = options.get(':conc-name', [f'{name}-'])
                 prefix = '' if not prefix or str(prefix[0]).lower() == 'nil' else prefix[0]
-                own = []
-                for slot in form[2:]:
+                own, slots = [], form[2:]
+                macro = re.match(r'\(defmacro\s+([^\s()]+)', text[text.rfind('\n(', 0, m.start()) + 1:m.start()])
+                if macro:  # a structure that a macro leaves, a CPU's state: the slots in its lists, and those that its uses give
+                    slots = [*typed_slots(slots), *(slot for t in texts for u in re.finditer(r'^\(' + re.escape(macro.group(1)) + r'(?=[\s)])', t, re.M)
+                                                    for slot in read_form(t, u.start())[0][1:])]
+                for slot in slots:
                     if isinstance(slot, list):
                         kind = [str(x).lower() for x in slot[2:]]
                         t = slot[2:][kind.index(':type') + 1] if ':type' in kind else ''
@@ -368,6 +386,40 @@ class Readers:
         elif bare(kind) in self.structs and deep:
             for more, out in zip(self.places(bare(kind), place, wanted, deep - 1), (scalars, arrays)):
                 out.update((p, b) for p, b in more.items() if bare(p[1:].split()[0]) in wanted)
+
+    def answers(self, name, types, elements, seen=()):
+        """the bits of the number that the function NAME answers, as the place or the form that its last form is says it; 0 where nothing does"""
+        name = bare(name)
+        if name in seen or name not in self.functions:
+            return 0
+
+        def of(form):
+            if isinstance(form, str):
+                return max([n.bit_length() for n in numbers(f' {form} ')] + [int(types.get(form.lower()) or 0)])
+            if not form or not isinstance(form[0], str):
+                return 0
+            head, rest = bare(form[0]), form[1:]
+            if head in ('if', 'or', 'and', 'logior', 'logxor', 'max'):
+                return max([of(x) for x in rest[head == 'if':]] or [0])
+            if head in ('cond', 'case', 'ecase'):
+                return max([of(c[-1]) for c in rest[head != 'cond':] if isinstance(c, list) and c] or [0])
+            if head == 'logand':
+                return min([b for b in map(of, rest) if b] or [0])
+            if head == 'the' and rest:
+                return int(type_bits(as_text(rest[0])) or 0)
+            if head in ('wrap', 'bswap', 'mem-read', 'wmem-read') and rest and str(rest[0]).isdigit():
+                return int(rest[0])
+            if head == 'ldb' and rest and isinstance(rest[0], list) and len(rest[0]) == 3 and str(rest[0][1]).isdigit():
+                return int(rest[0][1])
+            if head == 'aref' and rest and isinstance(rest[0], str):
+                return int(elements.get(rest[0].lower()) or 0)
+            if head in ('let', 'let*', 'progn', 'when', 'unless', 'return-from', 'locally'):
+                return of(rest[-1]) if rest else 0
+            if head in self.slots:
+                return int(self.slots[head][1] or 0)
+            return self.answers(head, types, elements, (*seen, name))
+        body = self.functions[name][1]
+        return min(64, of(body[-1])) if body else 0
 
     def above(self, name):
         """the structure NAME and those that it includes"""
@@ -411,6 +463,8 @@ class Readers:
                 return True
             if bare(head) in self.slots:
                 slots.add(bare(head))
+                return True
+            if bare(head) in self.events:
                 return True
             inner = self.reads(head, (*seen, name))
             if inner is None:
@@ -490,6 +544,14 @@ def array_length(name: str, texts):
             if m:
                 return int(m.group(1).replace('#x', '0x').replace('#X', '0x'), 0)
     return None
+
+
+def macro_templates(text: str):
+    """the macros of TEXT, [(name, (package, the code that it leaves))]: what stands behind the first backquote or quote"""
+    packages = [(m.start(), m.group(1).lower()) for m in re.finditer(r'\(in-package\s+[:#]*([^\s()]+)\)', text)]
+    return [(bare(m.group(1)), (([name for at, name in packages if at < m.start()] or ['cl-user'])[-1],
+                                re.split(r"[`']", re.sub(r'"(?:[^"\\]|\\.)*"', '""', text[m.end():].split('\n(', 1)[0]) + '`', maxsplit=1)[1]))
+            for m in re.finditer(r'^[ \t]*\(defmacro\s+([^\s()]+)', text, re.M)]
 
 
 def constant_table(name: str, texts):
@@ -609,13 +671,21 @@ LISP = sweep_hash.LISP + r"""
       (sweep-event (sweep-mix (sweep-mix memory at) b))))
   nil)
 (defparameter *sweep-turn* 0) ; the setting: a device answers something else in each, all ones in one of four
+(defun sweep-sized (n in-bits other)
+  (case (if (integerp n) (if in-bits n (* 8 n)) 0) (8 #xFF) (16 #xFFFF) (32 #xFFFFFFFF) (64 #xFFFFFFFFFFFFFFFF) (t other)))
 (defun sweep-call (index name args answer)
+  ;; the event, and an answer made of the arguments and the setting. In the two settings of a condition's number that number, half of the time
+  ;; and always; in the last settings half of the time what a variable is now, or a number of a condition: (>= (chip-place) *border*)
   (let ((h index) (g *sweep-turn*))
     (dolist (a args) (setq h (sweep-mix h (sweep-num a))))
     (when *sweep-show* (push (cons name (mapcar #'sweep-said args)) *sweep-events*))
     (sweep-event h)
     (unless (= g 0) (setq h (sweep-mix h g)))
     (cond ((eq answer :truth) (logbitp 7 h))
+          ((and (logbitp 60 h) (>= *sweep-setting* *sweep-walks*)) (sweep-walk-number (sweep-mix h 3) (integer-length answer)))
+          ((and (< (1- *sweep-ordinary*) *sweep-setting* *sweep-walks*) (or (logbitp 60 h) (oddp (- *sweep-setting* *sweep-ordinary*)))
+                (<= (aref *sweep-asked* (floor (- *sweep-setting* *sweep-ordinary*) 2)) answer))
+           (aref *sweep-asked* (floor (- *sweep-setting* *sweep-ordinary*) 2)))
           ((= (mod g 4) 1) answer)
           (t (logand (ash h -5) answer)))))
 (let ((one (find-symbol "MEM-WIDE-P" :core))) ; the flat memory, and the wide one: a build may have both as one
@@ -632,13 +702,15 @@ LISP = sweep_hash.LISP + r"""
 (defparameter *sweep-against* #()) ; the numbers that the function compares with
 (defun sweep-walk-number (h bits)
   ;; what a variable, an element or a written value is next: of 8 times 2 a number of the function's conditions or one beside it, 1 one of
-  ;; the texts, 1 what another variable is now, then a small one, a single bit, 0 or all ones, any
-  (let ((x (ash h -8)) (n (length *sweep-set*)) (asked (length *sweep-against*)))
+  ;; the texts, 1 what another variable is now, mostly one that the function asks for, then a small one, a single bit, 0 or all ones, any
+  (let ((x (ash h -8)) (n (length *sweep-set*)) (asked (length *sweep-against*)) (near (length *sweep-near*)))
     (ldb (byte bits 0)
          (case (logand h 7)
            ((0 1) (if (> asked 0) (+ (aref *sweep-against* (mod x asked)) (case (logand (ash h -48) 7) (0 1) (1 -1) (t 0))) x))
            (2 (aref *sweep-numbers* (mod x (length *sweep-numbers*))))
-           (3 (let ((v (when (> n 0) (aref *sweep-set* (mod x n))))) (if (integerp v) v (logand x 7))))
+           (3 (let* ((k (if (and (> near 0) (/= 0 (logand (ash h -56) 3))) (aref *sweep-near* (mod x near)) n))
+                     (v (when (> n 0) (aref *sweep-set* (if (< k n) k (mod x n))))))
+                (if (integerp v) v (logand x 7))))
            (4 (logand x 7))
            (5 (ash 1 (mod x bits)))
            (6 (- (logand x 1)))
@@ -1188,25 +1260,27 @@ def main() -> int:
         for m in DEFUN.finditer(old):
             f = Function(m.group(1), m.group(2), old[m.end():].split('\n(', 1)[0], readers.structs)
             if args.fn:
-                if f.name in args.fn and f.params:
+                if f.name in args.fn:
                     functions.append(f)
             elif ACCESS.search(f.name) and f.params:
                 (left if f.guessed and not f.instances else functions).append(f)
         functions = functions or left  # a guess at what the address is, where there is nothing else
         if not functions:
             print(f'access-sweep: no access function in {" ".join(decoded)}, --fn NAME takes any: '
-                  + ' '.join(m.group(1) for m in DEFUN.finditer(old) if m.group(2).strip()), file=sys.stderr)
+                  + ' '.join(m.group(1) for m in DEFUN.finditer(old)), file=sys.stderr)
             return 2
 
         # what the old text calls and another file of the machine defines answers from the call itself
         own, own_new = ({bare(m.group(1)): ' '.join(t[m.end():read_form(t, t.index('(defun', m.start()))[1]].split()) for m in DEFUN.finditer(t)}
                         for t in (old, new))
-        elsewhere, macros = {}, {}
+        elsewhere, macros, templates = {}, {}, {}
         for f, t in [*((f, without_comments(t)) for f, t in old_text.items() if not f.startswith('src/core/')), *machine_texts.items()]:
             if f not in decoded:
                 elsewhere.update((bare(m.group(1)), t[m.end():].split('\n(', 1)[0]) for m in DEFUN.finditer(t))
                 macros.update((bare(m.group(1)), t[m.end():].split('\n(', 1)[0])
                               for m in re.finditer(r'^[ \t]*\(defmacro\s+([^\s()]+)', t, re.M))
+                for name, part in macro_templates(t):
+                    templates.setdefault(name, []).append(part)
         both_texts = old + '\n' + new
         for f in functions:
             f.eights = f.has_eights([both_texts, *machine_texts.values()])
@@ -1232,21 +1306,53 @@ def main() -> int:
             same = [p for p in places if bare(p[1:].split()[0]) == bare(acc) and p[:-1].split()[1].lower() == g]
             for p in same or [f'({acc} {g})']:
                 places[p] = slot_bits
-        heads, within_macros = dict.fromkeys(re.findall(r'\(([^\s()\'`,#"]+)', old)), []
-        for h in heads:
-            within_macros += [bare(h)] if bare(h) in macros and bare(h) not in own else []
-        for h in within_macros:  # what a macro of another file calls is called here; ,(f x) in it is called while it is expanded
-            more = [bare(x) for x in re.findall(r'(?<![,@])\(([^\s()\'`,#"]+)', macros[h])]
-            within_macros += [x for x in dict.fromkeys(more) if x in macros and x not in within_macros]
-            heads.update((x, None) for x in more if x in elsewhere and x not in map(bare, list(heads)))
+
+        def called(text):
+            """what TEXT calls, and the macros of other files that it uses"""
+            heads, within = dict.fromkeys(re.findall(r'\(([^\s()\'`,#"]+)', text)), []
+            for h in heads:
+                within += [bare(h)] if bare(h) in macros and bare(h) not in own else []
+            for h in within:  # what a macro of another file calls is called here; ,(f x) in it is called while it is expanded
+                more = [bare(x) for x in re.findall(r'(?<![,@])\(([^\s()\'`,#"]+)', macros[h])]
+                within += [x for x in dict.fromkeys(more) if x in macros and x not in within]
+                heads.update((x, None) for x in more if x in elsewhere and x not in map(bare, list(heads)))
+            return heads, within
+        (heads, within_macros), (heads_new, within_new) = called(old), called(new)
+        # what a macro of another file names in the code that it leaves is the text's own: (d-chcr 3) is an element of *IO*
+        in_macros = set()
+        for package_of, template in (part for h in dict.fromkeys(within_macros + within_new) for part in templates.get(h, ())):
+            for v in re.findall(r"(?<![\w:,@'])\*[^\s()'`,\"]+\*", template):
+                in_macros.add(bare(v))
+                named.setdefault(bare(v), f'{package_of}::{bare(v)}')
+            for acc, g in re.findall(r"(?<![,@'])\(([^\s()',]+)\s+(\*[^\s()]+\*)\)", template):
+                slot_bits = (readers.slots.get(bare(acc)) or (0, 0))[1]
+                if slot_bits and not any(bare(p[1:].split()[0]) == bare(acc) and bare(p[:-1].split()[1]) == bare(g) for p in places):
+                    places[f'({readers.slots[bare(acc)][0]}::{bare(acc)} {package_of}::{bare(g)})'] = slot_bits
         # the functions of the baseline device (DEV-STORE and its like) touch their device alone, which is compared: they run as they are
         makers = {bare(v): bare(s) for t in [both_texts, *machine_texts.values()]
                   for v, s in re.findall(r'\(def(?:parameter|var|global)\s+(\*[^\s()]+\*)\s+\((?:[^\s()]*:)?make-([^\s()]+)', t)}
+        for acc, g in re.findall(r'\(([^\s()]+)\s+(\*[^\s()]+\*)\)', both_texts):  # a slot that no text has: it keeps its first value
+            of = readers.structs.get(makers.get(bare(g), ''))
+            if of and of[1] and bare(acc).startswith(of[1].lower()) and not any(bare(acc) in d for d in (readers.slots, elsewhere, own, macros)):
+                fixed.add(bare(acc))
         devices = [v for k, v in named.items() if 'dev' in readers.above(makers.get(bare(k), ''))]
         baseline = {bare(m.group(1)) for f, t in machine_texts.items() if f == BASELINE for m in DEFUN.finditer(t)
                     if (devices or any('dev' in readers.above(s) for f in functions for s in f.instances.values()))
                     and re.search(r'\(type\s+dev\s', t[m.end():].split('\n(', 1)[0])} - {bare(m.group(1)) for m in DEFUN.finditer(old)}
         stubs, live, seen = [], [], set()
+
+        def answer_of(b):
+            """what the device function B answers: all the bits that it may have"""
+            named_bits = re.search(r'(16|32|64)$', b)
+            whole = Function(b, readers.params.get(b, ''), elsewhere[b], readers.structs)
+            sized = next((k for k, (p, _) in enumerate(whole.params) if p in SIZE_NAMES and p != 'len'), None)
+            if b.endswith('-p'):  # a predicate gives 1 and 0 or T and NIL: its body says which
+                return '1' if re.search(r'\b1\s+0\)', elsewhere[b]) else ':truth'
+            answer = f'#x{(1 << (int(named_bits.group(1)) if named_bits else max(8, readers.answers(b, types, elements)))) - 1:X}'
+            if sized is None or named_bits:
+                return answer  # a reader of several widths answers as many bits as it is asked for
+            return f"(sweep-sized (nth {sized} args) {'t' if whole.params[sized][0] in whole.in_bits else 'nil'} {answer})"
+
         for h in heads:
             b = bare(h)
             if b not in elsewhere or b in own or b in seen or b in WATCHING:
@@ -1273,19 +1379,40 @@ def main() -> int:
                         if not any(bare(p[1:].split()[0]) == slot and p[:-1].split()[1] == g for p in places):
                             places[f'({package_of}::{slot} {g})'] = slot_bits
                 continue
-            m = re.search(r'(16|32|64)$', b)
-            if b.endswith('-p'):  # a predicate gives 1 and 0 or T and NIL: its body says which
-                answer = '1' if re.search(r'\b1\s+0\)', elsewhere[b]) else ':truth'
+            stubs.append((h, answer_of(b)))
+        # what only the new text calls. One that only reads runs as it is, and what it reads is varied; so does one that the change has written,
+        # as a part of the new text. Any other is an event that the old side has not, a name without a parenthesis in a table's line too
+        written = ({bare(m.group(1)) for f in changed for m in DEFUN.finditer(machine_texts.get(f, ''))}
+                   - {bare(m.group(1)) for x in old_text.values() for m in DEFUN.finditer(x)})
+        readers.events = {bare(h) for h, _ in stubs}
+        todo = [*((h, True) for h in heads_new), *((h, False) for h in dict.fromkeys(re.findall(r'[^\s()\'`,#"]+', new)))]
+        for h, head in todo:
+            b = bare(h)
+            if b not in elsewhere or b in own or b in own_new or b in seen or b in WATCHING or b in baseline:
+                continue
+            reads = readers.reads(b)
+            if reads is None and b not in written:
+                stubs.append((h, answer_of(b)))
+            elif head:
+                live.append(b)
             else:
-                answer = hex((1 << int(m.group(1))) - 1).replace('0x', '#x') if m else '#xFF'
-            stubs.append((h, answer))
+                continue
+            seen.add(b)
+            if reads is None and b in written:
+                todo += [(x, True) for x in called(elsewhere[b])[0]]
+                named.update((bare(v), f'{readers.functions[b][0]}::{bare(v)}')
+                             for v in re.findall(r'(?<![\w:])\*[^\s()\'`,"]+\*', elsewhere[b]) if bare(v) not in named)
+            if reads is None:
+                continue
+            named.update((bare(v), f'{package_of}::{bare(v)}') for package_of, v in reads[0] if bare(v) not in named)
+            fixed |= {slot for slot in reads[1] if not any(bare(p[1:].split()[0]) == slot for p in places)}
         watched = watches([*olds, *machine_texts.values()])
         for k in [k for k in named if any(bare(k) in names[:4] for _, names in watched)]:
             del named[k]
         variables = [v for k, v in named.items() if types.get(k)]
         # a structure is varied slot by slot (PLACES)
         structures = {v for v, s in makers.items() if s != 'array'}
-        fixed |= (asked_old | asked_new) - {bare(k) for k in types} - structures - {'*cpu*'} - {n for _, names in watched for n in names[:4]}
+        fixed |= (asked_old | asked_new | in_macros) - {bare(k) for k in types} - structures - {'*cpu*'} - {n for _, names in watched for n in names[:4]}
         # an array; a table that the text writes out and nobody stores into is what it is
         arrays = [(v, elements.get(k)) for k, v in named.items() if k in types and types[k] is None
                   and not constant_table(v, [both_texts, *machine_texts.values()])]
@@ -1533,7 +1660,7 @@ def main() -> int:
             for a, b in arrays:
                 all_bits[quantity(a)] = b
             for token, answer in stubs:
-                all_bits[f'{bare(token)}()'] = 1 if answer == ':truth' else int(answer.replace('#x', '0x'), 0).bit_length()
+                all_bits[f'{bare(token)}()'] = 1 if answer == ':truth' else 64 if answer[0] == '(' else int(answer[2:], 16).bit_length()
             for j, (p, b) in enumerate(f.params):
                 if j not in f.instances and j != f.at and p not in SIZE_NAMES:
                     all_bits[f'{bare(f.name)}.{p}'] = b or 32
