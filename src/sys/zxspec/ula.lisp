@@ -71,7 +71,8 @@
                                  :page 256 :marks *vram-marks*
                                  :seen (p (and (< *ula-py* 192)
                                                (or (= p (logior (ash (logand *ula-py* #xC0) -3) (logand *ula-py* 7)))
-                                                   (= p (+ 24 (ash *ula-py* -6)))))))))
+                                                   (= p (+ 24 (ash *ula-py* -6))))))
+                                 :copies 480)))        ; two pages a line: every line may find what it reads written
 
 (defun ula-render-line (scanline)
   "PAL scanline SCANLINE (0..311) begins: a line of the 320x240 picture when visible (40..279), the first of them first"
