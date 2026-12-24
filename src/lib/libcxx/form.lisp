@@ -71,7 +71,13 @@
     :has-unique-object-representations :reference-constructs-from-temporary :reference-converts-from-temporary
     :is-layout-compatible :is-pointer-interconvertible-base-of
     ;; make_signed and make_unsigned ([meta.trans.sign]): which type has the same size is the ABI's
-    :signed-counterpart :unsigned-counterpart))
+    :signed-counterpart :unsigned-counterpart
+    ;; what the language has no word for and more than one thread shares: counts and handlers
+    :atomic-add :atomic-exchange :atomic-load
+    ;; the unwinder's: the exception in flight, its handles ([propagation]); ending the program ([terminate])
+    :current-exception :exception-ref :exception-unref :rethrow-exception :uncaught-exceptions :abort
+    ;; [hardware.interference]: the target's cache facts
+    :destructive-interference-size :constructive-interference-size))
 
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*
