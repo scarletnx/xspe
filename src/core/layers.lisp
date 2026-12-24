@@ -26,13 +26,30 @@
 ;;;;     (:sprites objects (n 64)           ; a table of 64, N the number in it; the first is in front, with (n 64 :last) the last
 ;;;;       (:when TEST) (:let ...)
 ;;;;       (:end TEST) (:skip TEST)         ; the table ends before N; N is no sprite
+;;;;       (:next FORM STEPS)               ; the table is a list: after N comes FORM, and 0, or a number past the table, ends it. STEPS,
+;;;;                                        ; which the line may change, are how many it looks at; left out, as many as the table has
 ;;;;       (:size WIDE TALL)
 ;;;;       (:row FORM)                      ; which row of it the line shows: the name ROW. It is on the line for 0 to TALL - 1
 ;;;;       (:most 8 overflow)               ; so many on a line, and what the machine calls it when there is one more
+;;;;       (:order FORM)                    ; of those on the line the one with the least is in front, of two equal the first (or :LAST)
+;;;;       (:meet collision TEST)           ; what the machine calls it when two on the line have a dot of the screen where TEST
+;;;;                                        ; holds. Left out: where both show
+;;;;       (:carry NAME MOST FORM)          ; a number from 0 to MOST that goes from sprite to sprite of a line: 0 for the first, and
+;;;;                                        ; what FORM makes of it for the next one. Dots that are left, a sprite that hides the rest
+;;;;       (:tell late TEST)                ; what the machine calls it when TEST holds for a sprite on the line
 ;;;;       (:left FORM)                     ; the dot where it begins: the name ACROSS, the dot's place in it
 ;;;;       (:around 512)                    ; the dots are counted round: what leaves on one side comes in on the other
 ;;;;       (:cell tile FORM :flip-x TEST :flip-y TEST)  ; COLUMN and ROW are its place in the sprite, turned; or (:dot FORM)
-;;;;       (:shows TEST) (:colour FORM) (:rank FORM)))
+;;;;       (:shows TEST) (:colour FORM) (:rank FORM)
+;;;;       (:drawn TEST))                   ; it has the dot, but its colour is only seen where TEST holds
+;;;;     (:mix FORM)                        ; last: the colour number that is seen, of NUMBER and RANK, those of what is in front, and
+;;;;                                        ; of what the parts say with (:value NAME MOST FORM), a number from 0 to MOST: a layer's
+;;;;                                        ; counts where it does not show too, a sprite's is that of the sprite that has the dot
+;;;;     (:beam 32 (NAME MOST) ...)         ; the program may write a :CHIP's words while a line is drawn: 32 times at most that
+;;;;                                        ; change what a dot sees. The NAMEs are what the chip's clocked part gives at each dot, a
+;;;;                                        ; number from 0 to MOST each. Said after the :SIZE; a part's :WHEN is then asked at each dot
+;;;;     (:pairs collision TEST (A B) ...)) ; what the machine calls it when A and B, two of those names or of the :LET's tests, are
+;;;;                                        ; there at one dot where TEST holds, with the pair's place in this list. NIL is no pair
 ;;;;
 ;;;; Among the sprites the first that shows has the dot, whatever its rank; its rank is then set against the layers'. That is
 ;;;; what these chips do: a sprite behind a map still hides the sprite behind it.
@@ -62,6 +79,8 @@
   (defvar *layers-names* nil "((name . own) ...): what a name of the text is here, a name of the picture's own or a number")
   (defvar *layers-env* nil "((own rate range) ...)")
   (defvar *layers-lets* nil "((own form) ...) of one layer or table of sprites, the last first")
+  (defvar *layers-dots* nil "((own form) ...): the picture's :LETs that a dot changes, each part's instruction has those that it needs")
+  (defvar *layers-given* nil "the names of what a :BEAM gives at each dot")
   (defvar *layers-line* nil "the line's registers: ((form register range) ...), the last first")
   (defvar *layers-own* nil "a sprite's bits: ((form name place width range) ...), PLACE the first one's in its words; the last first")
 
@@ -132,6 +151,16 @@
             ((= (logcount (third file)) 1) `(logand ,place ,(1- (third file))))
             (t (error "deflayers: a place from ~D to ~D in ~A, which has ~D words" lo hi (first file) (third file))))))
 
+  (defun layers-fold (x)
+    "X, an operator of what LAYERS-FORM made: worked out where that is only numbers, so that nothing that changes with nothing is a form"
+    (destructuring-bind (op . of) x
+      (flet ((known (y) (or (integerp y) (member y '(t nil)))))
+        (cond ((and (eq op 'if) (known (first of))) (if (first of) (second of) (third of)))
+              ((or (eq op 'if) (notevery #'known of)) x)
+              ((eq op 'and) (every #'identity of))
+              ((eq op 'or) (if (some #'identity of) t nil))
+              (t (apply op of))))))
+
   (defun layers-form (x)
     "X of the text in few words: numbers, own names, reads of the memories at places inside them, and LAYERS-RANGE's operators"
     (flet ((f (y) (layers-form y)))
@@ -140,26 +169,25 @@
                         (if known (cdr known) (error "deflayers: ~A has no meaning here" x))))
             ((layers-file x) (list (first (layers-file x)) (layers-place (f (second x)) (layers-file x))))
             (t (case (car x)
-                 ((+ - * ash min max logand logior logxor if = /= < <= > >= and or not) (cons (car x) (mapcar #'layers-form (cdr x))))
+                 ((+ - * ash min max logand logior logxor if = /= < <= > >= and or not) (layers-fold (cons (car x) (mapcar #'layers-form (cdr x)))))
                  (1+ (f `(+ ,(second x) 1)))
                  (1- (f `(- ,(second x) 1)))
                  (mod (let ((a (f (second x))) (n (f (third x))))
                         (if (and (integerp n) (= (logcount n) 1))
-                            `(logand ,a ,(1- n))
+                            (layers-fold `(logand ,a ,(1- n)))
                             ;; what can be below 0 goes round from as many times N
-                            (let ((lo (first (layers-range a)))) `(mod ,(if (and (< lo 0) (integerp n)) `(+ ,a ,(* n (ceiling (- lo) n))) a) ,n)))))
-                 (floor (let ((a (f (second x))) (n (f (third x)))) (if (and (integerp n) (= (logcount n) 1)) `(ash ,a ,(- (1- (integer-length n)))) `(floor ,a ,n))))
-                 (logbitp (let ((k (f (second x)))) `(= (logand (ash ,(f (third x)) ,(if (integerp k) (- k) `(- ,k))) 1) 1)))
-                 (bit-field `(logand (ash ,(f (second x)) ,(- (third x))) ,(1- (ash 1 (fourth x)))))
-                 (sext (let ((top (ash 1 (1- (second x))))) `(- (logxor (logand ,(f (third x)) ,(1- (* 2 top))) ,top) ,top)))
+                            (let ((lo (first (layers-range a)))) (layers-fold `(mod ,(if (and (< lo 0) (integerp n)) (layers-fold `(+ ,a ,(* n (ceiling (- lo) n)))) a) ,n))))))
+                 (floor (let ((a (f (second x))) (n (f (third x)))) (if (integerp a) (values (floor a n)) (if (and (integerp n) (= (logcount n) 1)) `(ash ,a ,(- (1- (integer-length n)))) `(floor ,a ,n)))))
+                 (logbitp (f `(= (logand (ash ,(third x) (- ,(second x))) 1) 1)))
+                 (bit-field (f `(logand (ash ,(second x) ,(- (third x))) ,(1- (ash 1 (fourth x))))))
+                 (sext (let ((top (ash 1 (1- (second x))))) (f `(- (logxor (logand ,(third x) ,(1- (* 2 top))) ,top) ,top))))
                  (cond (destructuring-bind (test form) (or (second x) (error "deflayers: a COND without a last T"))
-                         (if (eq test t) (f form) `(if ,(f test) ,(f form) ,(f `(cond ,@(cddr x)))))))
+                         (if (eq test t) (f form) (f `(if ,test ,form (cond ,@(cddr x)))))))
                  (case (destructuring-bind (keys form) (or (third x) (error "deflayers: a CASE without a last T"))
-                         (let ((v (f (second x))))
-                           (if (eq keys t)
-                               (f form)
-                               (let ((tests (mapcar (lambda (k) `(= ,v ,k)) (if (consp keys) keys (list keys)))))
-                                 `(if ,(if (cdr tests) `(or ,@tests) (first tests)) ,(f form) ,(f `(case ,(second x) ,@(cdddr x)))))))))
+                         (if (eq keys t)
+                             (f form)
+                             (let ((tests (mapcar (lambda (k) `(= ,(second x) ,k)) (if (consp keys) keys (list keys)))))
+                               (f `(if ,(if (cdr tests) `(or ,@tests) (first tests)) ,form (case ,(second x) ,@(cdddr x))))))))
                  (t (if (and (symbolp (car x)) (macro-function (car x)))
                         (f (macroexpand-1 x))
                         (error "deflayers: ~S is no word of a picture's forms" (car x)))))))))
@@ -176,12 +204,12 @@
       (push (list own form) *layers-lets*)
       own))
 
+  (defun layers-in (name x) "NAME is in X" (if (consp x) (or (layers-in name (car x)) (layers-in name (cdr x))) (eq name x)))
   (defun layers-needed (lets forms)
     "those of LETS, in their order, that FORMS need"
     (let ((kept nil))
-      (labels ((in (name x) (if (consp x) (or (in name (car x)) (in name (cdr x))) (eq name x))))
-        (dolist (l (reverse lets) kept)
-          (when (or (in (first l) forms) (some (lambda (k) (in (first l) (second k))) kept)) (push l kept))))))
+      (dolist (l (reverse lets) kept)
+        (when (or (layers-in (first l) forms) (some (lambda (k) (layers-in (first l) (second k))) kept)) (push l kept)))))
 
   ;; ---- what no dot changes is worked out before
 
@@ -234,7 +262,17 @@
                                (mapcar #'layers-dot (remove-if-not (lambda (y) (= (layers-rate y) +rate-dot+)) (cdr x)))
                                (when numbers (list (reduce #'+ numbers))))))
              (if (cdr all) `(+ ,@all) (first all))))
+          ;; a shift down by what no dot changes: that is kept as the number above 0
+          ((and (eq (car x) 'ash) (layers-before-p (third x)) (<= (second (layers-range (third x))) 0))
+           (let ((by (third x)))
+             `(ash ,(layers-dot (second x)) (- ,(layers-before (if (and (consp by) (eq (car by) '-) (null (cddr by))) (second by) `(- ,by)))))))
           (t (cons (car x) (mapcar #'layers-dot (cdr x))))))
+
+  (defun layers-dots (lets forms)
+    "the bindings of an instruction that needs FORMS: those of LETS that a dot changes"
+    (loop for (own form) in (layers-needed lets forms) when (= (layers-rate own) +rate-dot+) collect (list own (layers-dot form))))
+  (defun layers-givens (x) "the bindings of what a :BEAM gives, as far as X needs them"
+    (loop for g in *layers-given* when (layers-in g x) collect `(,g (reg ,g))))
 
   ;; ---- cells: where the bits of a dot lie
 
@@ -308,12 +346,13 @@
     `(let* ((front (and ,shows (< ,rank (reg rank)))) (new-number (if front ,colour (reg number))) (new-rank (if front ,rank (reg rank))))
        (set-reg number new-number) (set-reg rank new-rank)))
 
-  (defun layers-part (kind clauses all-cells group)
+  (defun layers-part (kind clauses all-cells group at-dots)
     "the :LAYER or :SPRITES (KIND) of CLAUSES -> a plist: its instruction's :BODY and what the machine works out for it. GROUP is a
-     table of sprites' number among them"
+     table of sprites' number among them, AT-DOTS true where its :WHEN is asked at each dot"
     (let* ((*layers-names* *layers-names*) (*layers-lets* nil) (*layers-own* nil) (on t) (dot nil) (shows nil) (colour nil) (rank nil)
            (across nil) (down nil) (wide nil) (tall nil)
-           (count nil) (last nil) (n nil) (end nil) (skip nil) (raw nil) (row nil) (left nil) (around nil) (most nil) (event nil) (late 0))
+           (count nil) (last nil) (n nil) (end nil) (skip nil) (raw nil) (row nil) (left nil) (around nil) (most nil) (event nil) (late 0)
+           (next nil) (steps nil) (key nil) (meet nil) (solid nil) (carried nil) (told nil) (values nil) (drawn t))
       (when (eq kind :sprites)
         (destructuring-bind (name entries &optional order) (pop clauses)
           (unless (member order '(nil :last)) (error "deflayers: the sprites' order is ~S: left out, the first in front, or :LAST" order))
@@ -329,6 +368,10 @@
             (:shows (setq shows (layers-form (second c))))
             (:colour (setq colour (layers-form (second c))))
             (:rank (setq rank (layers-form (second c))))
+            (:value (destructuring-bind (name most form) (cdr c)
+                      (let* ((f (layers-form form)) (r (layers-range f)))
+                        (unless (and (consp r) (<= 0 (first r)) (<= (second r) most)) (error "deflayers: the :VALUE ~A is ~S, and ~D is the most" name r most))
+                        (push (list name most f) values))))
             (:dot (setq dot (layers-bind (layers-sym "DOT") (layers-form (second c)))))
             (:cell (unless (and across down) (error "deflayers: a :CELL comes after the place in it: a layer's :AT, a sprite's :ROW and :LEFT"))
              (destructuring-bind (name number &key flip-x flip-y) (cdr c)
@@ -340,29 +383,44 @@
                    (setq dot (layers-bind (layers-sym "DOT") (layers-bits cells cell (layers-inside column (first size)) (layers-inside line (second size)))))))))
             (:at (unless (eq kind :layer) (error "deflayers: a sprite has a :ROW and a :LEFT, no :AT"))
              (setq across (layers-bind (layers-sym "PX") (layers-form (second c))) down (layers-bind (layers-sym "PY") (layers-form (third c)))))
-            ((:end :skip :size :row :left :around :most)
+            ((:end :skip :next :order :meet :carry :tell :drawn :size :row :left :around :most)
              (unless (eq kind :sprites) (error "deflayers: ~S is a sprite's, no layer's" (car c)))
              (ecase (car c)
                (:end (setq end (form c "the :END" +rate-sprite+)))
                (:skip (setq skip (form c "the :SKIP" +rate-sprite+)))
+               (:next (setq next (form c "the :NEXT" +rate-sprite+) steps (if (cddr c) (form (cdr c) "the steps of a :NEXT" +rate-line+) count))
+                (let ((r (layers-range steps)))
+                  (unless (and (consp r) (<= 0 (first r)) (<= (second r) count))
+                    (error "deflayers: the steps ~S of a :NEXT are ~S, and the table has ~D" (third c) r count))))
+               (:order (setq key (form c "the :ORDER" +rate-sprite+))
+                (unless (and (consp (layers-range key)) (<= 0 (first (layers-range key)))) (error "deflayers: the :ORDER ~S can be below 0" (second c))))
+               (:carry (destructuring-bind (name most f) (cdr c)
+                         (let* ((own (layers-name name +rate-sprite+ (list 0 most))) (f (form (list :carry f) "a :CARRY" +rate-sprite+)) (r (layers-range f)))
+                           (unless (and (consp r) (<= 0 (first r)) (<= (second r) most)) (error "deflayers: the :CARRY ~A becomes ~S, and ~D is the most" name r most))
+                           (push (list own f) carried))))
+               (:tell (push (list (second c) (form (cdr c) "the test of a :TELL" +rate-sprite+)) told))
+               (:drawn (setq drawn (layers-form (second c))))
+               (:meet (setq meet (second c) solid (and (cddr c) (layers-form (third c)))))
                (:size (setq wide (form c "a sprite's width" +rate-sprite+) tall (layers-form (third c))))
                (:most (setq most (second c) event (third c)))
                (:around (setq around (second c)))
                (:row (unless tall (error "deflayers: a sprite's :ROW comes after its :SIZE"))
-                (setq raw (form c "a sprite's :ROW" +rate-sprite+) late (length *layers-lets*)
+                (setq raw (form c "a sprite's :ROW" +rate-sprite+) late (+ (length *layers-dots*) (length *layers-lets*))
                       row (layers-name (layers-sym "ROW") +rate-sprite+ (list 0 (1- (second (layers-range tall))))) down row))
                (:left (unless wide (error "deflayers: a sprite's :LEFT comes after its :SIZE"))
                 (setq left (form c "a sprite's :LEFT" +rate-sprite+)
                       across (layers-name (layers-sym "ACROSS") +rate-dot+ (list 0 (layers-ones (1- (second (layers-range wide))))))))))))
         (unless (and colour rank) (error "deflayers: neither :COLOUR nor :RANK may be left out"))
-        (let* ((lets (reverse *layers-lets*)) (shows (or shows (if dot `(/= ,dot 0) t)))
-               (dots (loop for (own form) in (layers-needed lets (list shows colour rank)) when (= (layers-rate own) +rate-dot+) collect (list own (layers-dot form))))
-               (shown (layers-dot shows)) (painted (layers-dot colour)) (ranked (layers-dot rank))
-               (part (list :when on :colour (layers-range colour) :rank (layers-range rank)
+        (let* ((lets (append *layers-dots* (reverse *layers-lets*))) (shows (let ((s (or shows (if dot `(/= ,dot 0) t)))) (if (or (not at-dots) (eq on t)) s `(and ,on ,s))))
+               (dots (layers-dots lets (list shows colour rank drawn values)))
+               (shown (layers-dot shows)) (painted (layers-dot colour)) (ranked (if (eq drawn t) (layers-dot rank) `(if ,(layers-dot drawn) ,(layers-dot rank) *layers-behind*)))
+               (values (loop for (name most form) in (reverse values) collect (list name most (layers-dot form))))
+               (given (layers-givens (list dots shown painted ranked values)))
+               (part (list :values (mapcar #'butlast values) :when (or at-dots on) :colour (layers-range colour) :rank (layers-range rank)
                            :lets (loop for l in lets when (<= (layers-rate (first l)) +rate-line+) collect l)))
                (x (cdr (assoc 'x *layers-names* :test #'same-name-p))))
           (if (eq kind :layer)
-              (list* :body `(let* ((,x (reg x)) ,@dots) ,(layers-in-front shown painted ranked)) part)
+              (list* :body `(let* ((,x (reg x)) ,@given ,@dots) ,@(loop for (name nil form) in values collect `(set-reg ,name ,form)) ,(layers-in-front shown painted ranked)) part)
               (let* ((slot (layers-sym "SLOT")) (first-one (layers-sym "FIRST-~D" group)) (how-many (layers-sym "COUNT-~D" group))
                      (from `(- ,x ,(progn (unless left (error "deflayers: sprites without a :LEFT")) (layers-dot left)))) (broad (layers-dot wide))
                      (own (reverse *layers-own*)) (words (if own (ceiling (+ (third (first *layers-own*)) (fourth (first *layers-own*))) 32) 1))
@@ -378,37 +436,99 @@
                                                  (list name (cond ((= width 32) word) ((= low 0) `(logand ,word ,(1- (ash 1 width)))) (t `(logand (ash ,word ,(- low)) ,(1- (ash 1 width))))))))
                                (from ,(if around `(logand ,from ,(1- around)) from)) (,across (logand from ,(second (layers-range across)))) ,@dots
                                (here (and live (= (reg taken) 0) (>= from 0) (< from ,broad) ,shown))
-                               (new-number (if here ,painted (reg sprite-number))) (new-rank (if here ,ranked (reg sprite-rank))) (new-taken (if here 1 (reg taken))))
+                               (new-number (if here ,painted (reg sprite-number))) (new-rank (if here ,ranked (reg sprite-rank))) (new-taken (if here 1 (reg taken)))
+                               ,@(loop for (name nil form) in values collect `(,(layers-sym "NEW-~A" name) (if here ,form (reg ,name)))))
+                          ,@(loop for (name) in values collect `(set-reg ,name ,(layers-sym "NEW-~A" name)))
                           (set-reg sprite-number new-number) (set-reg sprite-rank new-rank) (set-reg taken new-taken))
-                       :n n :count count :end end :skip skip :raw (or raw (error "deflayers: sprites without a :ROW")) :row row :tall tall :most most :event event
+                       :n n :count count :end end :skip skip :next next :steps steps :key key :last last :carried (reverse carried) :told (reverse told) :raw (or raw (error "deflayers: sprites without a :ROW")) :row row :tall tall :most most :event event
                        :first first-one :how-many how-many :words words
                        :before (funcall sprite-lets (subseq lets 0 late)) :after (funcall sprite-lets (nthcdr late lets))
+                       :meet meet :solid (or solid shows) :wide wide :left left :around around :across across
+                       :dots (and meet (remove-if-not (lambda (l) (= (layers-rate (first l)) +rate-dot+)) lets))
                        :own (loop for (form nil at nil range) in own collect (list at (layers-kept form range)))
                        part)))))))
 
-  ;; ---- the whole
+  ;; ---- what is seen, last
+
+  (defun layers-mixed (picture form known colours)
+    "the :MIX's instruction: FORM of KNOWN, ((register most) ...)"
+    (let* ((own (loop for (name most) in known collect (list (layers-name name +rate-dot+ (list 0 most) (list 0 (layers-ones most))) name)))
+           (f (layers-form form)) (r (layers-range f)) (x (cdr (assoc 'x *layers-names* :test #'same-name-p))) (dots (layers-dots *layers-dots* f)))
+      (unless (and (consp r) (<= 0 (first r)) (< (second r) colours)) (error "deflayers ~A: the :MIX is ~S, and there are ~D colours" picture r colours))
+      `(let* ((,x (reg x)) ,@(loop for (o name) in own collect `(,o (reg ,name))) ,@(layers-givens (list f dots)) ,@dots) (set-reg number ,(layers-dot f)))))
 
   (defun layers-type (own) (let ((r (second (layers-known own)))) (cond ((eq r :bool) t) ((< (first r) 0) 's32) (t 'u32))))
   (defun layers-typed (lets) (loop for (own form) in lets collect (list own form (layers-type own))))
   (defun layers-storage (width) (cond ((<= width 8) 8) ((<= width 16) 16) (t 32)))
 
+  ;; ---- the registers change while the line is drawn
+
+  (defun layers-packed (items width-of)
+    "ITEMS one after the other in words of 32 bits, WIDTH-OF bits each, none over a word's end -> ((item word bit width) ...), and the words"
+    (let ((at 0))
+      (values (loop for i in items
+                    collect (let ((w (funcall width-of i)))
+                              (when (/= (floor at 32) (floor (+ at w -1) 32)) (setq at (* 32 (ceiling at 32))))
+                              (multiple-value-bind (word bit) (floor at 32) (incf at w) (list i word bit w))))
+              (max 1 (ceiling at 32)))))
+
+  (defun layers-beam (picture beam line wide high)
+    "what a :BEAM needs, a plist: a word a dot, what was given there and the number of the line's span; and each span's values, LINE, in :WORDS words"
+    (destructuring-bind (most given) beam
+      (multiple-value-bind (packed words) (layers-packed line (lambda (l) (layers-width (third l))))
+        (let* ((outs (layers-packed given (lambda (g) (max 1 (integer-length (second g)))))) (bits (loop for (nil nil nil w) in outs sum w))
+               (width (+ bits (integer-length (1- most)))))
+          (when (> width 32) (error "deflayers ~A: a dot of the :BEAM has ~D bits" picture width))
+          (list :most most :bits bits :width width :wide wide :dots (* wide high)
+                :outs (loop for ((own) nil bit w) in outs collect (list own bit w))
+                :words words :room (ash 1 (integer-length (1- (* high most words)))) :first (layers-sym "FIRST-SPAN")
+                :line (loop for ((form reg range) word bit w) in packed collect (list reg word bit w (layers-kept form range))))))))
+
+  (defun layers-beam-body (beam x y)
+    "the :BEAM's instruction: the registers of the dot's span"
+    (destructuring-bind (&key bits width wide dots outs words room first line &allow-other-keys) beam
+      (flet ((field (word bit w) (let ((v (if (= bit 0) word `(ash ,word ,(- bit))))) (if (= (+ bit w) 32) v `(logand ,v ,(1- (ash 1 w)))))))
+        `(let* ((given (reg beam (min (+ (* (reg ,y) ,wide) (reg ,x)) ,(1- dots)))) (at (+ (reg ,first) (* ,words ,(field 'given bits (- width bits)))))
+                ,@(loop for w below words collect `(,(layers-sym "SPAN-~D" w) (reg spans (logand ,(if (= w 0) 'at `(+ at ,w)) ,(1- room))))))
+           ,@(loop for (own bit w) in outs collect `(set-reg ,own ,(field 'given bit w)))
+           ,@(loop for (reg word bit w) in line collect `(set-reg ,reg ,(field (layers-sym "SPAN-~D" word) bit w)))))))
+
+  (defun layers-pairs (picture clause)
+    "a :PAIRS -> a plist: what the machine tells each clock of the chip"
+    (destructuring-bind (event test &rest pairs) clause
+      (let* ((names (remove-duplicates (apply #'append pairs) :test #'same-name-p :from-end t))
+             (tests (loop for n in names collect (let ((f (layers-form n))) (if (eq (layers-range f) :bool) f `(/= ,f 0))))))
+        (when (> (length names) 32) (error "deflayers ~A: ~D names in :PAIRS, and 32 are taken" picture (length names)))
+        (list :event event :test (layers-form test) :tests tests
+              :pairs (loop for p in pairs for i from 0
+                           when p collect (list i (logior (ash 1 (position (first p) names :test #'same-name-p)) (ash 1 (position (second p) names :test #'same-name-p)))))))))
+
+  ;; ---- the whole
+
   (defun layers-picture (name doc clauses)
     "DEFLAYERS' expansion"
-    (let ((*layers-files* nil) (*layers-names* nil) (*layers-env* nil) (*layers-lets* nil) (*layers-line* nil) (wide nil) (high nil) (colours nil) (cells nil)
-          (backdrop nil) (parts nil) (groups 0) (stage 1) (x (layers-sym "X")) (y (layers-sym "Y")))
+    (let ((*layers-files* nil) (*layers-names* nil) (*layers-env* nil) (*layers-lets* nil) (*layers-dots* nil) (*layers-given* nil) (*layers-line* nil) (beam nil) (pairs nil) (wide nil) (high nil) (colours nil) (cells nil)
+          (backdrop nil) (parts nil) (mix nil) (groups 0) (stage 1) (x (layers-sym "X")) (y (layers-sym "Y")))
       (dolist (c clauses)
         (ecase (car c)
           (:size (setq wide (second c) high (third c)) (layers-name x +rate-dot+ (list 0 (1- wide)) (list 0 (layers-ones (1- wide)))) (layers-name y +rate-line+ (list 0 (1- high))))
           ((:memory :chip) (push (list (second c) (car c) (third c) (fourth c)) *layers-files*))
           (:colours (setq colours (second c)))
+          (:beam (unless wide (error "deflayers ~A: the :BEAM comes after the :SIZE" name))
+           (setq beam (list (second c)
+                            (loop for (given most) in (cddr c) collect (list (layers-name given +rate-dot+ (list 0 most) (list 0 (layers-ones most))) most)))
+                 *layers-given* (mapcar #'first (second beam))))
           (:let (dolist (l (cdr c))
                   (when (= (layers-rate (layers-bind (first l) (layers-form (second l)))) +rate-dot+)
-                    (error "deflayers: a dot changes ~A: that is said in its layer" (first l)))))
+                    (setq *layers-dots* (append *layers-dots* (list (pop *layers-lets*)))))))
+          (:pairs (unless beam (error "deflayers ~A: :PAIRS are of what a :BEAM gives" name)) (setq pairs (layers-pairs name (cdr c))))
           (:cells (push (cdr c) cells))
           (:backdrop (setq backdrop (layers-form (second c)))
            (when (= (layers-rate backdrop) +rate-dot+) (error "deflayers: a dot changes the :BACKDROP ~S: that is a layer" (second c))))
-          (:layer (push (list* :layer (second c) (incf stage) (layers-part :layer (cddr c) cells 0)) parts))
-          (:sprites (push (list* :sprites (second c) (incf stage) (layers-part :sprites (cddr c) cells groups)) parts) (incf stage) (incf groups))))
+          (:layer (push (list* :layer (second c) (incf stage) (layers-part :layer (cddr c) cells 0 (and beam t))) parts))
+          (:sprites (when beam (error "deflayers ~A: :SPRITES with a :BEAM are not written yet" name))
+           (push (list* :sprites (second c) (incf stage) (layers-part :sprites (cddr c) cells groups nil)) parts) (incf stage) (incf groups))
+          (:mix (when mix (error "deflayers ~A: one :MIX is taken" name)) (setq mix (second c)))))
       (unless (and wide colours backdrop) (error "deflayers ~A: :SIZE, :COLOURS and :BACKDROP are needed" name))
       (setq parts (reverse parts))
       (loop for (what range) in (cons (list "the backdrop" (layers-range backdrop)) (loop for (nil part nil . p) in parts collect (list part (getf p :colour))))
@@ -417,12 +537,21 @@
       (loop for (nil part nil . p) in parts
             unless (and (consp (getf p :rank)) (<= 0 (first (getf p :rank)))) do (error "deflayers ~A: ~A has ranks of ~S" name part (getf p :rank)))
       (let* ((behind (1+ (reduce #'max (loop for (nil nil nil . p) in parts collect (second (getf p :rank))) :initial-value 0)))
-             (ground (layers-dot backdrop)) (line (reverse *layers-line*)) (memories (remove :chip (reverse *layers-files*) :key #'second))
+             (values-of (loop for (nil nil nil . p) in parts append (getf p :values)))
+             (mixed (when mix
+                      (layers-mixed name mix (list* (list 'number (1- colours)) (list 'rank behind) values-of) colours)))
+             (mix-stage (when mix (incf stage)))
+             (ground (layers-dot backdrop)) (line (reverse *layers-line*)) (beam (when beam (layers-beam name beam line wide high))) (beam-stage (when beam (incf stage))) (memories (remove :chip (reverse *layers-files*) :key #'second))
              ;; a power of two, more than the lines can fill: a place in the list is inside it by a mask
              (room (let ((most (loop for (kind nil nil . p) in parts when (eq kind :sprites) sum (* high (getf p :most) (getf p :words))))) (if (= most 0) 0 (ash 1 (integer-length most)))))
              (number-width (integer-length (1- colours))) (rank-width (integer-length behind))
              (files `(,@(loop for (m nil words bits) in memories collect (list m :count words :width bits))
                       ,@(when (> room 0) `((list :count ,room :width 32 :doc "the lines' sprites, each line's together")))
+                      ,@(when beam
+                          `((beam :count ,(getf beam :dots) :width ,(getf beam :width) :doc "what the chip gave at each dot, and the number of the line's span there")
+                            (spans :count ,(getf beam :room) :width 32 :doc "the registers' values, each line's spans together")
+                            (,(getf beam :first) :width ,(integer-length (1- (getf beam :room))) :doc "where the line's spans begin")
+                            ,@(loop for (own nil w) in (getf beam :outs) collect (list own :width w))))
                       (colours :count ,colours :width 24 :doc "the colours by their numbers, #xRRGGBB")
                       (x :width ,(layers-width (list 0 (1- wide)))) (y :width ,(layers-width (list 0 (1- high))))
                       ,@(loop for (form reg range) in line collect (list reg :width (layers-width range) :doc (format nil "the line's ~(~S~)" form)))
@@ -432,20 +561,24 @@
                                          (,(getf p :how-many) :width ,(integer-length (getf p :most)) :doc "how many they are")))
                       (number :width ,number-width :doc "the colour number in front") (rank :width ,rank-width :doc "its rank")
                       ,@(when (> groups 0) `((sprite-number :width ,number-width :doc "the sprites' colour number") (sprite-rank :width ,rank-width) (taken :width 1 :doc "1: a sprite has the dot")))
+                      ,@(loop for (v most) in values-of collect (list v :width (max 1 (integer-length most)) :doc "what a part says to the :MIX"))
                       (rgb :width 24)))
-             (steps (+ 2 (loop for (kind nil nil . p) in parts sum (if (eq kind :sprites) (1+ (getf p :most)) 1)))))
+             (steps (+ (if mix 3 2) (if beam 1 0) (loop for (kind nil nil . p) in parts sum (if (eq kind :sprites) (1+ (getf p :most)) 1)))))
         (flet ((insn (n stage field doc body) `(definsn ,name ,(layers-sym "~A" n) ,(format nil "~8,'0B ~A" stage field) (:doc ,doc) ,body)))
           `(progn
              (eval-when (:compile-toplevel :load-toplevel :execute)
                (setq *layers*
-                     (cons '(,name :size (,wide ,high) :x ,x :y ,y :colours ,colours :files ,(reverse *layers-files*) :room ,room :steps ,steps :stage ,(1+ stage)
+                     (cons '(,name :size (,wide ,high) :x ,x :y ,y :colours ,colours :files ,(reverse *layers-files*) :room ,room :steps ,steps :stage ,(1+ stage) :mix ,mix-stage :beam-stage ,beam-stage :beam ,beam
+                             :pairs ,(when pairs (list* :lets (layers-typed (layers-needed (append (reverse *layers-lets*) *layers-dots*) (list (getf pairs :test) (getf pairs :tests)))) pairs))
                              :lets ,(layers-typed (append (reverse *layers-lets*) (loop for (nil nil nil . p) in parts append (getf p :lets))))
                              :line ,(loop for (form reg range) in line collect (list reg (layers-kept form range)))
                              :parts ,(loop for (kind part stage . p) in parts
                                            collect (list* kind part stage :when (getf p :when)
                                                           (when (eq kind :sprites)
-                                                            (append (loop for key in '(:n :count :end :skip :raw :row :tall :most :event :first :how-many :words :own) append (list key (getf p key)))
-                                                                    (list :before (layers-typed (getf p :before)) :after (layers-typed (getf p :after)))))))
+                                                            (append (loop for key in '(:n :count :end :skip :next :steps :key :last :carried :told :raw :row :tall :most :event :first :how-many :words :own
+                                                                                       :meet :solid :wide :left :around :across)
+                                                                          append (list key (getf p key)))
+                                                                    (list :before (layers-typed (getf p :before)) :after (layers-typed (getf p :after)) :dots (layers-typed (getf p :dots)))))))
                              :clauses ,clauses)
                            (remove ',name *layers* :key #'first))))
              (defstruct (,name (:conc-name ,(layers-sym "~A-" name)))
@@ -459,13 +592,16 @@
              (defisa ,name :width 16 :word 16 :endian :big :state ,name :doc ,doc)
              ,(insn "IDLE" 0 "--------" "nothing: the line's program is over" '(set-reg number (reg number)))
              ,(insn "BACKDROP" 1 "--------" "what lies behind all"
-                    `(progn (set-reg number ,ground) (set-reg rank ,behind) ,@(when (> groups 0) '((set-reg sprite-number 0) (set-reg sprite-rank 0) (set-reg taken 0)))))
+                    `(progn (set-reg number ,ground) (set-reg rank ,behind) ,@(when (> groups 0) '((set-reg sprite-number 0) (set-reg sprite-rank 0) (set-reg taken 0)))
+                              ,@(loop for (v) in values-of collect `(set-reg ,v 0))))
              ,@(loop for (kind part stage . p) in parts
                      append (if (eq kind :layer)
                                 (list (insn part stage "--------" (format nil "the layer ~(~A~)" part) (getf p :body)))
-                                (list (insn part stage "slot:8" (format nil "one of the line's ~(~A~): the first that shows has the dot" part) (subst (1- room) '*layers-room* (getf p :body)))
+                                (list (insn part stage "slot:8" (format nil "one of the line's ~(~A~): the first that shows has the dot" part) (subst behind '*layers-behind* (subst (1- room) '*layers-room* (getf p :body))))
                                       (insn (layers-sym "~A-OVER" part) (1+ stage) "--------" (format nil "the dot of ~(~A~) among the layers" part)
                                             (append (layers-in-front '(= (reg taken) 1) '(reg sprite-number) '(reg sprite-rank)) '((set-reg taken 0)))))))
+             ,@(when beam (list (insn "BEAM" beam-stage "--------" "what the chip gave at the dot, and the registers as they were there" (layers-beam-body beam x y))))
+             ,@(when mix (list (insn "MIX" mix-stage "--------" "what is seen of what is in front and what the parts say" mixed)))
              ,(insn "COLOUR" (1+ stage) "--------" "the colour of the number" '(set-reg rgb (reg colours (reg number))))
              (defun ,(layers-sym "~A-ILLEGAL" name) (cpu insn)
                (declare (type ,name cpu) (type (unsigned-byte 16) insn) (ignore cpu))
