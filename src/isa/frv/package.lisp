@@ -13,7 +13,7 @@
            #:frv-encodings #:frv-encoding #:frv-feature
            #:frv-gr-read #:frv-gr-write
            #:frv-icc-read #:frv-icc-write #:frv-fcc-read #:frv-fcc-write
-           #:frv-cr-read #:frv-cr-write #:frv-spr-read #:frv-spr-write
+           #:frv-cr-read #:frv-cr-write
            #:frv-execute #:frv-decode #:frv-fetch #:frv-step #:frv-run
            #:frv-emit32 #:frv-assemble #:frv-load-program
            #:frv-insn-cost #:frv-insn-cost-units))
