@@ -18,7 +18,7 @@
     (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
     (:needs :class "piecewise_construct_t" (:header "utility" :clause "[pair.piecewise]"))
     (:needs :function "forward_as_tuple" (:header "tuple" :clause "[tuple.creation]"))
-    (:needs :function "ceil" (:header "cmath" :clause "[c.math.syn]"))
+    (:needs :function "ceil" (:header "cmath" :clause "[cmath.syn]"))
     (:needs :class "__node_handle" (:header "map" :clause "[container.node]"))
     (:needs :class "__insert_return" (:header "map" :clause "[container.insert.return]"))
     (:function "__key_of_value" ((v (:ref (:const V)))) (:ref (:const V))
