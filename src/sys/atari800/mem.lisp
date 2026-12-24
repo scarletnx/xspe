@@ -58,7 +58,7 @@
 
 (defbusmap a8 (:bits 16 :sizes (8) :open #xFF :peek ((8 a8-peek8) (8 isa.m6502::m6502-bus-peek8))
                :for ((isa.m6502::m6502-bus :before (a8-tick-cycle))))
-  ;; a cartridge ends at C000h, whatever its size: the RAM stops where it begins
+  ;; a cartridge ends at C000h, whatever its size (the loader takes 16 KiB at most): the RAM stops where it begins
   (under-cart #x8000 #x4000 :ram (+ +ram+ #x8000) :limit (- #x4000 *cart-size*) :when (> *cart-size* 0))
   (cart       #x8000 #x4000 :rom (- (+ +cart-rom+ *cart-size*) #x4000) :when (> *cart-size* 0))
   (cart-wr    #x8000 #x4000 :write :ignored :when (> *cart-size* 0))

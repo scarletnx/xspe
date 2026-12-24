@@ -181,7 +181,7 @@
   (king      #x0600 #x100 :read (king-read32 off) :write (king-write32 off v))
   (rainbow   #x0700 #x100 :read (rainbow-read16 off) :write (rainbow-write16 off (logand v #xFFFF)))
   (soundbox  #x0800 #x100 :read (soundbox-read8 off) :write (soundbox-write8 off (logand v #xFF)))
-  (bram-ctrl #x0C80 #x4 :value *bram-ctrl* :store-mask #x3)
+  (bram-ctrl (:decode #x0FFC #x0C80) :value *bram-ctrl* :store-mask #x3)
   (icu-mask  #x0E00 #x40 :value *icu-mask* :store-mask #x7F :after-write (pcfx-update-irq))
   (icu-prio0 #x0E40 #x40 :value *icu-prio0* :store-mask #x0FFF :after-write (pcfx-update-irq))
   (icu-prio1 #x0E80 #x40 :value *icu-prio1* :store-mask #x01FF :after-write (pcfx-update-irq))

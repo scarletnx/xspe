@@ -25,7 +25,7 @@
 
 ;; the data port (+io-data+, 101h) reads the first pad, every other port the second; the ports take no write
 (defbusmap isa.s2650::s2650-io (:bits 32 :sizes (8) :open #xFF)
-  (data #x101 1 :value *pad1* :access :ro)
+  (data #.+io-data+ 1 :value *pad1* :access :ro)
   (rest 0 #x100000000 :value *pad2* :access :ro))
 
 (defun isa.s2650::s2650-sense-read ()
