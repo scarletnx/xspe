@@ -141,6 +141,8 @@
                   (setq ok 0))))))
         ok)))
 
+;;; BY HAND (#1259): CART-OFFSET, CART-RAM-READ and CART-WRITE say by the board which place of the image or of the
+;;; cartridge's RAM an address is. Wanted: DEFBUSMAP lines for the boards' windows, which give a place and not a byte.
 (defun cart-offset (a)
   "the byte at bus address A (13 bits) in the board's image: A11 does not reach a 2 KiB board,
    and a CV board's image is wired at the window's upper half, so A11 is its own chip select"
