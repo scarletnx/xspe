@@ -6,6 +6,10 @@
 ;; given: (min g 255): likewise
 ;; given: (min b 255): two bits times 85 are at most 255
 ;; equal: 0 as 1 in (:backdrop 0): a cell has a colour at every dot, so what lies behind all never shows
+;; equal: 16 as 17 in (:cells sprite: the sprite's own (:size 16 16) bounds and turns the dots that are asked
+;; equal: 8 as 9 in (:sprites object: a ninth sprite's bytes lie past the 16 of attr and pos, read 0, and it is off
+;; equal: 0 as 1 in (:skip: with a raw x of 0 or 1 the sprite stands at 240 or 239, past the 224 dots
+;; equal: 8 as 9 in (:most 8): there are 8 sprites
 
 (in-package :sys.pacman)
 

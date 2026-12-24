@@ -1,0 +1,3 @@
+pacman-judge: 2 pictures, passed over: 0
+pacman-judge: 16 states, 10752 pixels; differ: the graph 0, the optimized graph 0; no instructions were run
+[exit 0]
