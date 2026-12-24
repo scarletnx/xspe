@@ -392,6 +392,7 @@ src/isa/subleq    SUBLEQ, the one-instruction computer: 8- to 64-bit cells, the 
 src/isa/uxn       Uxn, the 8-bit stack machine of Varvara: the 256 opcodes from 31 stack effects and their
                   modes, a Uxntal assembler; a guest (its machine: src/sys/varvara), and a host for C
                   (src/isel/aot.lisp + src/isel/uxn.lisp)
+src/isa/uxnscreen what Varvara's Screen draws by a control byte: rectangles and sprites as instructions
 src/isa/bf        brainfuck: the cell width, the tape length and the end of input as models of one
                   description (Müller's compiler and interpreter, and three others); a guest, the CPU only
 src/isa/malbolge  Malbolge: the 10-trit machine of 1998 and Malbolge Unshackled (3-adic values to a bound of
