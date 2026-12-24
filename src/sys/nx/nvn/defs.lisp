@@ -90,6 +90,8 @@
 (defconstant +nvn-stage-tess-ctrl+ 3)
 (defconstant +nvn-stage-tess-eval+ 4)
 (defconstant +nvn-stage-compute+ 5)
+(defconstant +nvn-stage-task+ 6)
+(defconstant +nvn-stage-mesh+ 7)
 
 (defconstant +nvn-stage-vertex-bit+ #x01)
 (defconstant +nvn-stage-fragment-bit+ #x02)
@@ -354,9 +356,9 @@
 (defconstant +nvn-pool-cpu-uncached+ #x02)                       ; NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED_BIT
 (defconstant +nvn-pool-cpu-cached+ #x04)                         ; NVN_MEMORY_POOL_FLAGS_CPU_CACHED_BIT
 (defconstant +nvn-pool-virtual+ #x200)                           ; NVN_POOL_VIRTUAL (ScarletNX nvn_object.c)
-(defconstant +nvn-scratch-cpu+ #x7FD0000000) ; 1 MiB internal scratch (init pushbuffers, syncs, QMDs)
+(defconstant +nvn-scratch-cpu+ #x7FD0000000) ; 2 MiB internal scratch (init pushbuffers, syncs, QMDs, banks)
 (defconstant +nvn-scratch-gpu+ #x01000000)   ; mapped at 16 MiB in GMMU
-(defconstant +nvn-scratch-size+ #x100000)
+(defconstant +nvn-scratch-size+ #x200000)
 (defconstant +nvn-scratch-ring+ #xF8000)     ; the ring's end: the driver's constant banks are past it (cmdbind.lisp)
 
 (declaim (type (unsigned-byte 64) *nvn-gva-next* *nvn-scratch-next* *nvn-refused* *nvn-words-written* *nvn-submits*
@@ -422,6 +424,25 @@
 (defparameter *nvn-xfb-comp* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *nvn-xfb-sel* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-xfb-next* 0)
+
+(defconstant +nvn-mesh-progs+ 64)
+(declaim (type (simple-array (unsigned-byte 64) (64)) *nvn-mesh-prog*)
+         (type (simple-array (unsigned-byte 16) (64)) *nvn-mesh-task-threads* *nvn-mesh-task-payload*
+               *nvn-mesh-threads* *nvn-mesh-payload* *nvn-mesh-max-v* *nvn-mesh-max-p*)
+         (type (simple-array (unsigned-byte 8) (64)) *nvn-mesh-flags* *nvn-mesh-prim-vtx*)
+         (type (simple-array (unsigned-byte 32) (64)) *nvn-mesh-prim-sph*)
+         (type (unsigned-byte 32) *nvn-mesh-next*))
+(defparameter *nvn-mesh-prog* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-mesh-task-threads* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-task-payload* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-threads* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-payload* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-max-v* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-max-p* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-flags* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nvn-mesh-prim-vtx* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nvn-mesh-prim-sph* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-mesh-next* 0)
 
 (defconstant +nvn-q-stats+ 16)
 (declaim (type (simple-array (unsigned-byte 64) (16)) *nvn-q-stat-q* *nvn-q-cmd-used* *nvn-q-ctl-used* *nvn-q-comp-used*)
@@ -673,7 +694,18 @@
     (setf (aref *nvn-comp-c0-rec* i) 0))
   (dotimes (i +nvn-sub-progs+)
     (setf (aref *nvn-sub-prog* i) 0
-          (aref *nvn-c0-prog* i) 0))
+          (aref *nvn-c0-prog* i) 0
+          (aref *nvn-xfb-prog* i) 0
+          (aref *nvn-mesh-prog* i) 0
+          (aref *nvn-mesh-task-threads* i) 0
+          (aref *nvn-mesh-task-payload* i) 0
+          (aref *nvn-mesh-threads* i) 0
+          (aref *nvn-mesh-payload* i) 0
+          (aref *nvn-mesh-max-v* i) 0
+          (aref *nvn-mesh-max-p* i) 0
+          (aref *nvn-mesh-flags* i) 0
+          (aref *nvn-mesh-prim-vtx* i) 0
+          (aref *nvn-mesh-prim-sph* i) 0))
   (dotimes (i (* +nvn-sub-progs+ 6))
     (setf (aref *nvn-sub-map* i) 0))
   (dotimes (i (* +nvn-sub-progs+ +nvn-c0-rec-bytes+))
@@ -685,6 +717,7 @@
           (aref *nvn-q-comp-used* i) 0))
   (dotimes (i 256)
     (setf (aref *nvn-weak-words* i) 0))
+  (when (fboundp 'nvn-direct-reset) (nvn-direct-reset))
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------

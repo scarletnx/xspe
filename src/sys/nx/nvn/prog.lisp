@@ -213,6 +213,80 @@
         (setf (aref *nvn-xfb-sel* (+ sbase w)) 0)))
     slot))
 
+(defun nvn-mesh-clear (prog)
+  "drop any stored task/mesh section metadata for NVNprogram PROG"
+  (declare (type (unsigned-byte 64) prog))
+  (when (/= prog 0)
+    (dotimes (i +nvn-mesh-progs+)
+      (when (= (aref *nvn-mesh-prog* i) prog)
+        (setf (aref *nvn-mesh-prog* i) 0
+              (aref *nvn-mesh-task-threads* i) 0
+              (aref *nvn-mesh-task-payload* i) 0
+              (aref *nvn-mesh-threads* i) 0
+              (aref *nvn-mesh-payload* i) 0
+              (aref *nvn-mesh-max-v* i) 0
+              (aref *nvn-mesh-max-p* i) 0
+              (aref *nvn-mesh-flags* i) 0
+              (aref *nvn-mesh-prim-vtx* i) 0
+              (aref *nvn-mesh-prim-sph* i) 0))))
+  nil)
+
+(defun nvn-mesh-slot (prog alloc)
+  "slot index 0..63 for NVNprogram PROG's task/mesh section metadata, or +NVN-MESH-PROGS+ if absent"
+  (declare (type (unsigned-byte 64) prog) (type (unsigned-byte 32) alloc))
+  (when (= prog 0) (return-from nvn-mesh-slot +nvn-mesh-progs+))
+  (dotimes (i +nvn-mesh-progs+)
+    (when (= (aref *nvn-mesh-prog* i) prog)
+      (return-from nvn-mesh-slot i)))
+  (when (= alloc 0) (return-from nvn-mesh-slot +nvn-mesh-progs+))
+  (let ((slot +nvn-mesh-progs+))
+    (declare (type (unsigned-byte 32) slot))
+    (dotimes (i +nvn-mesh-progs+)
+      (when (= (aref *nvn-mesh-prog* i) 0)
+        (setq slot i)
+        (return)))
+    (when (= slot +nvn-mesh-progs+)
+      (setq slot (logand *nvn-mesh-next* 63)
+            *nvn-mesh-next* (logand (+ *nvn-mesh-next* 1) 63)))
+    (setf (aref *nvn-mesh-prog* slot) prog
+          (aref *nvn-mesh-task-threads* slot) 0
+          (aref *nvn-mesh-task-payload* slot) 0
+          (aref *nvn-mesh-threads* slot) 0
+          (aref *nvn-mesh-payload* slot) 0
+          (aref *nvn-mesh-max-v* slot) 0
+          (aref *nvn-mesh-max-p* slot) 0
+          (aref *nvn-mesh-flags* slot) 0
+          (aref *nvn-mesh-prim-vtx* slot) 0
+          (aref *nvn-mesh-prim-sph* slot) 0)
+    slot))
+
+(defun nvn-mesh-parse-task (prog ctrl)
+  "store task section fields at CTRL on PROG's mesh metadata slot"
+  (declare (type (unsigned-byte 64) prog ctrl))
+  (let ((slot (nvn-mesh-slot prog 1)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot +nvn-mesh-progs+)
+      (setf (aref *nvn-mesh-task-threads* slot) (nr16 (+ ctrl +nvn-ctrl-ounce-mesh-threads+))
+            (aref *nvn-mesh-task-payload* slot) (nr16 (+ ctrl +nvn-ctrl-ounce-mesh-payload+)))))
+  nil)
+
+(defun nvn-mesh-parse-mesh (prog ctrl)
+  "store mesh section fields at CTRL on PROG's mesh metadata slot"
+  (declare (type (unsigned-byte 64) prog ctrl))
+  (let ((slot (nvn-mesh-slot prog 1))
+        (gs-header (nr32 (+ ctrl +nvn-ctrl-ounce-mesh-gs-header+)))
+        (gs-bytes (nr32 (+ ctrl +nvn-ctrl-ounce-mesh-gs-bytes+))))
+    (declare (type (unsigned-byte 32) slot gs-header gs-bytes))
+    (when (< slot +nvn-mesh-progs+)
+      (setf (aref *nvn-mesh-threads* slot) (nr16 (+ ctrl +nvn-ctrl-ounce-mesh-threads+))
+            (aref *nvn-mesh-payload* slot) (nr16 (+ ctrl +nvn-ctrl-ounce-mesh-payload+))
+            (aref *nvn-mesh-max-v* slot) (nr16 (+ ctrl +nvn-ctrl-ounce-mesh-max-v+))
+            (aref *nvn-mesh-max-p* slot) (nr16 (+ ctrl +nvn-ctrl-ounce-mesh-max-p+))
+            (aref *nvn-mesh-flags* slot) (if (/= (nr8 (+ ctrl +nvn-ctrl-ounce-mesh-has-task+)) 0) 1 0)
+            (aref *nvn-mesh-prim-vtx* slot) (nr8 (+ ctrl +nvn-ctrl-ounce-mesh-prim-vtx+))
+            (aref *nvn-mesh-prim-sph* slot) (if (>= gs-bytes 80) gs-header 0))))
+  nil)
+
 (defun nvn-xfb-word-of (loc)
   "Maxwell output attribute word index for NVN transform feedback location LOC (0xFF when skipped)"
   (declare (type (signed-byte 32) loc))
@@ -299,6 +373,7 @@
   (nvn-sub-clear prog)
   (nvn-c0-clear prog)
   (nvn-xfb-clear prog)
+  (nvn-mesh-clear prog)
   (nvn-zero prog +prg-bytes+)
   (nw32 (+ prog +prg-magic+) +nvn-magic-prg+)
   (nw64 (+ prog +prg-device+) dev)
@@ -311,6 +386,7 @@
   (nvn-sub-clear prog)
   (nvn-c0-clear prog)
   (nvn-xfb-clear prog)
+  (nvn-mesh-clear prog)
   (nw32 (+ prog +prg-magic+) 0)
   nil)
 
@@ -329,6 +405,14 @@
 (defconstant +nvn-ctrl-ounce-bz+ #x60)       ; u32 compute workgroup z
 (defconstant +nvn-ctrl-ounce-shared+ #x64)   ; u32 compute shared memory bytes
 (defconstant +nvn-ctrl-ounce-c0+ #xA8)       ; 20-byte compute packed c[0] record (+0xA8..+0xBB, UNVERIFIED)
+(defconstant +nvn-ctrl-ounce-mesh-threads+ #x58)     ; u16 task/mesh workgroup invocations
+(defconstant +nvn-ctrl-ounce-mesh-payload+ #x5A)     ; u16 task payload lines (128 B)
+(defconstant +nvn-ctrl-ounce-mesh-has-task+ #x5E)    ; u8 1 when task launches mesh
+(defconstant +nvn-ctrl-ounce-mesh-prim-vtx+ #x5F)    ; u8 vertices per primitive
+(defconstant +nvn-ctrl-ounce-mesh-max-v+ #x60)       ; u16 most mesh vertices
+(defconstant +nvn-ctrl-ounce-mesh-max-p+ #x62)       ; u16 most mesh primitives
+(defconstant +nvn-ctrl-ounce-mesh-gs-header+ #x64)   ; u32 per-primitive SPH offset
+(defconstant +nvn-ctrl-ounce-mesh-gs-bytes+ #x68)    ; u32 per-primitive SPH bytes
 (defconstant +nvn-ctrl-fmt-min+ 5)
 (defconstant +nvn-ctrl-fmt-max+ 16)
 (defconstant +nvn-ctrl-xfb-loc+ #xDC)
@@ -399,6 +483,7 @@
   (nvn-sub-clear prog)
   (nvn-c0-clear prog)
   (nvn-xfb-clear prog)
+  (nvn-mesh-clear prog)
   (let ((ok 1)
         (sub-mask 0)
         (cb-on (nr8 (+ prog +prg-cb-on+))))
@@ -427,8 +512,12 @@
                             (when (nvn-refuse 11)
                               (say 0 "nvn: ProgramSetShaders refused Ounce stage " (udec ostage)))
                             (setq ok 0))
-                           ((= ostage 6) (nw64 (+ prog +prg-task+) data))
-                           ((= ostage 7) (nw64 (+ prog +prg-mesh+) data))
+                           ((= ostage 6)
+                            (nvn-mesh-parse-task prog ctrl)
+                            (nw64 (+ prog +prg-task+) data))
+                           ((= ostage 7)
+                            (nvn-mesh-parse-mesh prog ctrl)
+                            (nw64 (+ prog +prg-mesh+) data))
                            (t
                             (nw64 (+ prog +prg-stage-base+ (* 8 ostage)) data)
                             (let ((ocb (logand (nr32 (+ ctrl +nvn-ctrl-ounce-cb+)) (lognot #xFF)))
@@ -550,6 +639,33 @@
 (defun nvn-cmd-bind-program (cb prog stages)
   "bind stages in bitmask STAGES from NVNprogram PROG (or unbind if PROG = 0)"
   (declare (type (unsigned-byte 64) cb prog) (type (unsigned-byte 32) stages))
+  (when (nvn-direct-p)
+    (dotimes (st 5)
+      (when (logbitp st stages)
+        (let ((addr (if (= prog 0) 0 (nr64 (+ prog +prg-stage-base+ (* 8 st)))))
+              (prefix (if (and (= st 0) (/= prog 0)) (nr64 (+ prog +prg-vertex-a+)) 0)))
+          (declare (type (unsigned-byte 64) addr prefix))
+          (nvn-direct-record cb +nvn-dop-bind-program+ st addr prefix))))
+    (when (/= prog 0)
+      (let ((slot (nvn-mesh-slot prog 0)))
+        (declare (type (unsigned-byte 32) slot))
+        (when (logbitp 6 stages)
+          (if (< slot +nvn-mesh-progs+)
+              (nvn-direct-record cb +nvn-dop-bind-program+ 6 (nr64 (+ prog +prg-task+)) 0
+                                 (logior (aref *nvn-mesh-task-threads* slot)
+                                         (ash (aref *nvn-mesh-task-payload* slot) 16)))
+              (nvn-direct-record cb +nvn-dop-bind-program+ 6 (nr64 (+ prog +prg-task+)) 0)))
+        (when (logbitp 7 stages)
+          (if (< slot +nvn-mesh-progs+)
+              (nvn-direct-record cb +nvn-dop-bind-program+ 7 (nr64 (+ prog +prg-mesh+)) 0
+                                 (logior (aref *nvn-mesh-threads* slot)
+                                         (ash (aref *nvn-mesh-payload* slot) 16))
+                                 (logior (aref *nvn-mesh-flags* slot)
+                                         (ash (aref *nvn-mesh-prim-vtx* slot) 1)
+                                         (ash (aref *nvn-mesh-max-v* slot) 9)
+                                         (ash (aref *nvn-mesh-max-p* slot) 25))
+                                 (aref *nvn-mesh-prim-sph* slot))
+              (nvn-direct-record cb +nvn-dop-bind-program+ 7 (nr64 (+ prog +prg-mesh+)) 0))))))
   (let ((cb-on (if (= prog 0) 0 (nr8 (+ prog +prg-cb-on+)))))
     (declare (type (unsigned-byte 32) cb-on))
     ;; graphics stages 0..4

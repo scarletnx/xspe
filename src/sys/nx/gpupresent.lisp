@@ -66,11 +66,12 @@
          (type (simple-array (unsigned-byte 32) (2)) *mx-dx12-entry*)
          (type (simple-array (unsigned-byte 32) (20)) *mx-dx12-sph-a* *mx-dx12-sph-b* *mx-dx12-sph*)
          (type (simple-array (unsigned-byte 32) (32)) *mx-dx12-sph4-a* *mx-dx12-sph4-b*)
-         (type (unsigned-byte 32) *mx-dx12-last-image*) (type gfx *mx-dx12-gfx*))
+         (type (unsigned-byte 32) *mx-dx12-last-image*))
 
 (defparameter *mx-dx12-root-sig* 0) (defparameter *mx-dx12-last-image* 0)
 (defparameter *mx-dx12-unshaded* 0) (defparameter *mx-dx12-drawn* 0)
 (defparameter *mx-dx12-tex-refused* 0) (defparameter *mx-dx12-tex-made* 0)
+(defparameter *mx-dx12-direct-mode* nil)
 (defparameter *mx-dx12-why* (make-array 10 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-dx12-mask* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-dx12-entry* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -80,7 +81,6 @@
 (defvar *mx-dx12-sph* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *mx-dx12-sph4-a* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *mx-dx12-sph4-b* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *mx-dx12-gfx* (present:dgx-gfx present:*dx12gfx*))
 
 (defun mx-dx12-unshaded (why)
   (declare (type (unsigned-byte 8) why))
@@ -586,10 +586,9 @@
     (mxgfx-put-stencil-slice present:present-put8 at (mxt-level-gva x) z count (mxt-lw x) (mxt-lh x) (mxt-gbytes x)
                              (mxt-lwb x) (mxt-lrows x) (mxt-lpitch x) (/= (mxt-bl x) 0) (mxt-lbh x) (mxt-lbd x) (mxt-st-off x))) nil)
 
-(defun mx-dx12-texture-at (p ch u handle)
-  (declare (type present:present p) (type (unsigned-byte 32) ch u handle))
-  (let ((gfx *mx-gfx*))
-    (when (= (mx-derive-texture ch u handle) 0) (return-from mx-dx12-texture-at 0))
+(defun mx-dx12-texture-gfx (p gfx u)
+  "Resolve or upload texture unit U from already-derived GFX state -> DX12 image id, or 0."
+  (declare (type present:present p) (type gfx gfx) (type (unsigned-byte 32) u))
     (multiple-value-bind (d3 is-cube) (mxgfx-tex-shape (gs texture u kind))
       (let* ((code (gs texture u format)) (raw-d (if d3 (gs texture u depth) (gs texture u layers))) (d (if d3 raw-d 1))
              (layers (mxgfx-tex-layers d3 is-cube raw-d)) (comps (mxgfx-tex-comps code))
@@ -626,10 +625,10 @@
                    (and (/= xfm 0) (or (= gbytes 0) (= copy-bpp 0))))
                (when (and (mx-dx12-valid-va-p gva) (= host-dxf 0) (/= code 0))
                  (present:present-dx12gfx-texture-no-format present:*dx12gfx* code 0))
-               (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 0)))
-              ((and is-cube (or (/= w h) (= raw-d 0) (/= (rem raw-d 6) 0))) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 1)))
+               (return-from mx-dx12-texture-gfx (mx-dx12-tex-refuse gfx u 0)))
+              ((and is-cube (or (/= w h) (= raw-d 0) (/= (rem raw-d 6) 0))) (return-from mx-dx12-texture-gfx (mx-dx12-tex-refuse gfx u 1)))
               ((not (present:present-tex-slice-fits-p host-wb host-rows w h has-st))
-               (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 2))))
+               (return-from mx-dx12-texture-gfx (mx-dx12-tex-refuse gfx u 2))))
         (let ((rt (present:rtcache-at gva)))
           (declare (type (unsigned-byte 32) rt))
           (when (and (/= rt 0) (not d3) (not is-cube) (= d 1) (= layers 1) (= levels 1))
@@ -638,12 +637,12 @@
               (when (and (= rw w) (= rh h))
                 (cond ((not (present:rtcache-attached-p gfx rt nil))
                        (present:host-dx12p-image-use rt 1)
-                       (return-from mx-dx12-texture-at rt))
+                       (return-from mx-dx12-texture-gfx rt))
                       ((= (present:rtcache-host-fmt rt) host-dxf)
                        (let ((snap (present:present-dx12gfx-rt-snapshot rt w h host-dxf)))
                          (declare (type (unsigned-byte 32) snap))
                          (unless (= snap 0)
-                           (return-from mx-dx12-texture-at snap)))))))))
+                           (return-from mx-dx12-texture-gfx snap)))))))))
         (dev.gpu.nvgpu:mx-before-read gva size)
         (setq dev.gpu.nvgpu::*mx-tex-apart* (if (= (mx-rt-bloom-hit-p gva size) 0) 1 0))
         (present:present-frame p)
@@ -668,7 +667,12 @@
                 (present:present-dx12gfx-texture-decoded present:*dx12gfx* code))
               (mx-dx12-tex-bloom-sync)
               (mx-tex-bloom-add gva size))
-            img))))))
+            img)))))
+
+(defun mx-dx12-texture-at (p ch u handle)
+  (declare (type present:present p) (type (unsigned-byte 32) ch u handle))
+  (when (= (mx-derive-texture ch u handle) 0) (return-from mx-dx12-texture-at 0))
+  (mx-dx12-texture-gfx p *mx-gfx* u))
 
 (defun mx-dx12-stage-tex-key (ch stage entry)
   (declare (type (unsigned-byte 32) ch entry) (type (unsigned-byte 8) stage))
@@ -755,6 +759,48 @@
                           (aref (present::pu-unit-smps pu) u))))
                     rc)))))))))
 
+(defun mx-dx12-bind-unit-image (p gfx u word image)
+  "Bind texture unit U (shader word WORD) for uploaded image IMAGE on GFX -> 0 or refusal reason 7."
+  (declare (type present:present p) (type gfx gfx) (type (unsigned-byte 32) u word image))
+  (when (= image 0) (return-from mx-dx12-bind-unit-image 7))
+  (let* ((flags (ldb (byte 8 16) word)) (dim (ldb (byte 8 24) word))
+         (shadow (logtest flags +shade-sample-shadow+)) (is-array (logtest flags +shade-sample-array+)))
+    (declare (type (unsigned-byte 32) flags dim) (ignorable is-array))
+    (multiple-value-bind (d3 is-cube) (mxgfx-tex-shape (gs texture u kind))
+      (let* ((code (gs texture u format)) (comps (mxgfx-tex-comps code))
+             (host-dxf (mx-dx12-tex-dxf code comps (if (/= (gs texture u srgb) 0) 1 0))))
+        (declare (type (unsigned-byte 32) code comps host-dxf))
+        (multiple-value-bind (base-dxf depth st-dxf) (present:present-dx12gfx-tex-format-info image host-dxf)
+          (let* ((reads-st (and depth (/= st-dxf 0) (mxgfx-reads-stencil-p gfx u comps)))
+                 (int-p (if (or reads-st (/= (mxgfx-texfmt-num-kind code) 0)) 1 0))
+                 (mapping (if depth
+                              (mxgfx-map-swizzle gfx u s present:present-dx12gfx-swizzle-mapping
+                                (mxgfx-depth-swizzle-component s (mxgfx-stencil-component comps) reads-st))
+                              (present:present-dx12-tex-swizzle code gfx u)))
+                 (levels (if (/= (present:rtcache-host-fmt image) 0) 1
+                             (gpu-tex-levels (gs texture u width) (gs texture u height) (gs texture u depth) is-cube (gs texture u levels))))
+                 (fc (if shadow 1 0)))
+            (declare (type (unsigned-byte 8) int-p fc) (type (unsigned-byte 32) base-dxf st-dxf mapping levels))
+            (if (or (and shadow (or (not depth) (/= int-p 0))) (not (mxgfx-unit-dim-ok-p d3 is-cube is-array dim)))
+                7
+                (mxgfx-with-clamped-sampler gfx u fc int-p
+                  (present:present-dx12gfx-bind-sampled-unit
+                   p gfx u image (if reads-st st-dxf base-dxf) (mxgfx-tex-view-type d3 is-cube is-array)
+                   mapping levels fc int-p (mxgfx-tsc-sampler-key fc int-p *mx-tsc*))))))))))
+
+(defun mx-dx12-unit-gfx (p gfx u word)
+  "Resolve and bind texture unit U of already-derived GFX state -> 0 or refusal reason 7."
+  (declare (type present:present p) (type gfx gfx) (type (unsigned-byte 32) u word))
+  (let* ((flags (ldb (byte 8 16) word)) (dim (ldb (byte 8 24) word))
+         (is-array (logtest flags +shade-sample-array+))
+         (image (if (and is-array
+                         (/= dim (gfx-code shade-dim dim-2d))
+                         (/= dim (gfx-code shade-dim dim-cube)))
+                    0
+                    (mx-dx12-texture-gfx p gfx u))))
+    (declare (type (unsigned-byte 32) flags dim image))
+    (mx-dx12-bind-unit-image p gfx u word image)))
+
 (defun present::present-guest-put (at address bytes)
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) address))
   (if (mx-dx12-valid-va-p address)
@@ -806,11 +852,13 @@
 (defparameter *mx-dx12-ch* 0)
 
 (defun present::present-draw-units (p g)
-  (declare (type present:present p) (type gfx g) (ignore g))
-  (let ((ch *mx-dx12-ch*))
-    (declare (type (unsigned-byte 32) ch))
-    (flet ((resolve-unit (stage entry u word) (mx-dx12-unit p ch stage entry u word)))
-      (present:present-dx12gfx-bind-units 20 (aref *mx-dx12-entry* 0) (aref *mx-dx12-entry* 1) resolve-unit))))
+  (declare (type present:present p) (type gfx g))
+  (if *mx-dx12-direct-mode*
+      (mx-dx12-direct-units p g)
+      (let ((ch *mx-dx12-ch*))
+        (declare (type (unsigned-byte 32) ch))
+        (flet ((resolve-unit (stage entry u word) (mx-dx12-unit p ch stage entry u word)))
+          (present:present-dx12gfx-bind-units 20 (aref *mx-dx12-entry* 0) (aref *mx-dx12-entry* 1) resolve-unit)))))
 
 (defun mx-dx12-draw (p ch)
   (declare (type present:present p) (type (unsigned-byte 32) ch))
@@ -832,7 +880,7 @@
       (when (= vs 0) (return-from mx-dx12-draw nil))
       (setq ps (resolve-stage (gfx-code shade-stage fragment) (mxgfx-bound-rt-types gfx) 1 0 origin-bottom 0))
       (when (= ps 0) (return-from mx-dx12-draw nil))
-      (let ((pg *mx-dx12-gfx*))
+      (let ((pg (present:dgx-gfx present:*dx12gfx*)))
         (core:gfx-copy-draw-state pg gfx)
         (dotimes (c (min 8 (gs color-target count)))
           (unless (or (= (gfx-ref gfx attachment c address) 0) (= (gs color-target c format) 0)

@@ -170,6 +170,7 @@
 (defconstant +nvn-pool-cpu-gva+ 0)
 (defconstant +nvn-gva-base-default+ #x10000000)
 (defconstant +nvn-push-constants+ 0)
+(defconstant +nvn-device-info-nvn2+ 0)
 (defconstant +nvn-api-major+ 55)
 (defconstant +nvn-api-minor+ 17)
 (defconstant +nvn-glslc-max-major+ 1)

@@ -215,6 +215,7 @@
 
 (defun nvn-cmd-bind-blend-state (cb blend)
   (declare (type (unsigned-byte 64) cb blend))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-bind-blend+ (nr64 blend)))
   (let* ((w (nr64 blend))
          (tgt (ldb (byte 3 0) w))
          (sr (nvn-mx-blend-func (ldb (byte 7 3) w)))
@@ -266,6 +267,7 @@
 
 (defun nvn-cmd-bind-color-state (cb color)
   (declare (type (unsigned-byte 64) cb color))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-bind-color+ (nr32 color)))
   (let* ((w (nr32 color))
          (en (ldb (byte 8 0) w))
          (lop (ldb (byte 4 8) w))
@@ -296,6 +298,7 @@
 
 (defun nvn-cmd-bind-channel-mask-state (cb mask)
   (declare (type (unsigned-byte 64) cb mask))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-bind-channel-mask+ (nr32 mask)))
   (let ((w (nr32 mask)))
     (declare (type (unsigned-byte 32) w))
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-single-ct-write-control) 0)
@@ -375,6 +378,7 @@
 
 (defun nvn-cmd-bind-depth-stencil-state (cb ds)
   (declare (type (unsigned-byte 64) cb ds))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-bind-depth-stencil+ (nr64 ds)))
   (let ((w (nr64 ds)))
     (declare (type (unsigned-byte 64) w))
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-depth-test) (ldb (byte 1 0) w))
@@ -422,6 +426,7 @@
 
 (defun nvn-cmd-bind-polygon-state (cb poly)
   (declare (type (unsigned-byte 64) cb poly))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-bind-polygon+ (nr32 poly)))
   (let* ((w (nr32 poly))
          (cull (ldb (byte 2 0) w))
          (front (ldb (byte 1 2) w))
@@ -518,6 +523,9 @@
 
 (defun nvn-cmd-bind-multisample-state (cb ms)
   (declare (type (unsigned-byte 64) cb ms))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-bind-multisample+ (nr32 ms) (nr32 (+ ms 4)) (nr32 (+ ms 8))
+                       (nr32 (+ ms 12)) (nr32 (+ ms 16)) (nr32 (+ ms 20))))
   (let ((en (nr8 ms))
         (samples (nr8 (+ ms 1)))
         (a2c (nr8 (+ ms 2))))
@@ -554,6 +562,8 @@
   (let ((n (if (and (/= attribs 0) (< num-attribs #x80000000)) (min 32 num-attribs) 0)))
     (declare (type (unsigned-byte 32) n))
     (when (> n 0)
+      (when (nvn-direct-p)
+        (dotimes (i n) (nvn-direct-record cb +nvn-dop-bind-vattr+ i (nr32 (+ attribs (* 4 i))))))
       (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-vertex-attribute-a 0) n)
       (dotimes (i n)
         (let* ((w (nr32 (+ attribs (* 4 i))))
@@ -587,6 +597,10 @@
   (declare (type (unsigned-byte 64) cb streams) (type (unsigned-byte 32) num-streams))
   (let ((n (if (and (/= streams 0) (< num-streams #x80000000)) (min 16 num-streams) 0)))
     (declare (type (unsigned-byte 32) n))
+    (when (nvn-direct-p)
+      (dotimes (i n)
+        (nvn-direct-record cb +nvn-dop-bind-vstream+ i
+                           (nr32 (+ streams (* 8 i))) (nr32 (+ streams (* 8 i) 4)))))
     (dotimes (i n)
       (let ((stride (nr32 (+ streams (* 8 i))))
             (divisor (nr32 (+ streams (* 8 i) 4))))
@@ -602,6 +616,8 @@
 
 (defun nvn-cmd-bind-vertex-buffer (cb index buffer size)
   (declare (type (unsigned-byte 64) cb buffer size) (type (unsigned-byte 32) index))
+  (when (and (nvn-direct-p) (< index 16))
+    (nvn-direct-record cb +nvn-dop-bind-vbuf+ index buffer size))
   (when (< index 16)
     (nvn-emit-addr cb +nvn-sub-3d+ (mxr :3d set-vertex-stream-a-location-a index) buffer)
     (mx-model-case
@@ -614,6 +630,8 @@
 (defun nvn-cmd-bind-uniform-buffer (cb stage index buffer size)
   "bind NVN uniform buffer slot INDEX of STAGE to Maxwell constant buffer slot (3 + INDEX)"
   (declare (type (unsigned-byte 64) cb buffer size) (type (unsigned-byte 32) stage index))
+  (when (and (nvn-direct-p) (/= stage +nvn-stage-compute+))
+    (nvn-direct-record cb +nvn-dop-bind-ubo+ stage index buffer size))
   (if (= stage +nvn-stage-compute+)
       (when (< index +nvn-comp-ubo-slots+)
         (strongly (machine)
@@ -663,6 +681,9 @@
 (defun nvn-cmd-set-viewport (cb x y w h)
   "set viewport 0 from integer pixel bounds X Y W H"
   (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) x y w h))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-viewport+ (logand x #xFFFFFFFF) (logand y #xFFFFFFFF)
+                       (logand w #xFFFFFFFF) (logand h #xFFFFFFFF)))
   (let* ((sx (* 0.5 (float w 1.0)))
          (half-h (* 0.5 (float h 1.0)))
          (sy (if (nvn-cb-origin-upper-left-p cb) (- half-h) half-h))
@@ -686,6 +707,8 @@
 (defun nvn-cmd-set-depth-range (cb near-bits far-bits)
   "set viewport 0 depth range from IEEE single-float bit patterns NEAR-BITS and FAR-BITS"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) near-bits far-bits))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-depth-range+ near-bits far-bits))
   (let* ((from0 (nvn-cb-depth-zero-p cb))
          (n (bits-f32 near-bits))
          (f (bits-f32 far-bits))
@@ -701,6 +724,9 @@
 
 (defun nvn-cmd-set-scissor (cb x y w h)
   (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) x y w h))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-scissor+ (logand x #xFFFFFFFF) (logand y #xFFFFFFFF)
+                       (logand w #xFFFFFFFF) (logand h #xFFFFFFFF)))
   (let* ((xe (+ (the (signed-byte 64) x) w))
          (ye (+ (the (signed-byte 64) y) h))
          (x0 (min #xFFFF (max 0 x))) (y0 (min #xFFFF (max 0 y)))
@@ -713,12 +739,16 @@
 
 (defun nvn-cmd-set-blend-color (cb color-addr)
   (declare (type (unsigned-byte 64) cb color-addr))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-bind-blend-color+ (nr32 color-addr) (nr32 (+ color-addr 4))
+                       (nr32 (+ color-addr 8)) (nr32 (+ color-addr 12))))
   (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-blend-const-red) 4)
   (dotimes (i 4) (nvn-emit-word cb (nr32 (+ color-addr (* 4 i)))))
   nil)
 
 (defun nvn-cmd-set-stencil-value-mask (cb face mask)
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) face mask))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-stencil-value-mask+ face mask))
   (when (/= (logand face +nvn-face-front+) 0)
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stencil-func-mask) (logand mask #xFF)))
   (when (/= (logand face +nvn-face-back+) 0)
@@ -727,6 +757,7 @@
 
 (defun nvn-cmd-set-stencil-mask (cb face mask)
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) face mask))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-stencil-mask+ face mask))
   (when (/= (logand face +nvn-face-front+) 0)
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stencil-mask) (logand mask #xFF)))
   (when (/= (logand face +nvn-face-back+) 0)
@@ -735,6 +766,7 @@
 
 (defun nvn-cmd-set-stencil-ref (cb face ref)
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) face ref))
+  (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-stencil-ref+ face ref))
   (when (/= (logand face +nvn-face-front+) 0)
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stencil-func-ref) (logand ref #xFF)))
   (when (/= (logand face +nvn-face-back+) 0)
@@ -854,6 +886,8 @@
   "bind colour targets COLORS[0..num-colors-1] and optional DEPTH-STENCIL, writing Maxwell 3D target & clip methods"
   (declare (type (unsigned-byte 64) cb colors color-views depth-stencil ds-view)
            (type (unsigned-byte 32) num-colors))
+  (when (nvn-direct-p)
+    (nvn-direct-record-targets cb num-colors colors color-views depth-stencil ds-view))
   (let ((n (if (and (/= colors 0) (< num-colors #x80000000)) (min 8 num-colors) 0))
         (ct-sel 0)
         (clip-w 0)

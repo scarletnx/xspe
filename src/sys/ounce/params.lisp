@@ -162,6 +162,7 @@
 (defconstant +nvn-gva-base-default+ #x8000000000)
 ;; Ounce emits GA10F root-table push constants (methods #x141/#x142; [SCARLETNX] nvn_cmd.c; UNVERIFIED).
 (defconstant +nvn-push-constants+ 1)
+(defconstant +nvn-device-info-nvn2+ 1)
 ;; Ounce reports NVN2 231.16 and GLSLC 201.5..201.11 ([SCARLETNX] docs/platforms/nx/ounce.md; UNVERIFIED).
 (defconstant +nvn-api-major+ 231)
 (defconstant +nvn-api-minor+ 16)
