@@ -189,18 +189,16 @@
 ;;; Accumulator accessors & flag updates (teakra SetAccFlag / SaturateAcc)
 ;;; ---------------------------------------------------------------------------
 
-(defun ceva-get-ab (cpu idx)
+(defsemantics ceva ceva-get-ab ((idx (unsigned-byte 2)))
   "Read 40-bit accumulator by Ab index: 0=b0, 1=b1, 2=a0, 3=a1."
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
   (case (logand idx 3)
     (0 (ceva-b0 cpu))
     (1 (ceva-b1 cpu))
     (2 (ceva-a0 cpu))
     (t (ceva-a1 cpu))))
 
-(defun ceva-set-ab (cpu idx val)
+(defsemantics ceva ceva-set-ab ((idx (unsigned-byte 2)) (val (unsigned-byte 64)))
   "Write 40-bit accumulator by Ab index: 0=b0, 1=b1, 2=a0, 3=a1."
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 64) val))
   (let ((v (logand val #xFFFFFFFFFF)))
     (case (logand idx 3)
       (0 (setf (ceva-b0 cpu) v))
@@ -209,20 +207,17 @@
       (t (setf (ceva-a1 cpu) v)))
     v))
 
-(defun ceva-get-ax (cpu idx)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
+(defsemantics ceva ceva-get-ax ((idx (unsigned-byte 1)))
   (if (= (logand idx 1) 0) (ceva-a0 cpu) (ceva-a1 cpu)))
 
-(defun ceva-set-ax (cpu idx val)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 64) val))
+(defsemantics ceva ceva-set-ax ((idx (unsigned-byte 1)) (val (unsigned-byte 64)))
   (let ((v (logand val #xFFFFFFFFFF)))
     (if (= (logand idx 1) 0)
         (setf (ceva-a0 cpu) v)
         (setf (ceva-a1 cpu) v))
     v))
 
-(defun ceva-set-st0-bit (cpu bit val)
-  (declare (type ceva cpu) (type (unsigned-byte 8) bit) (type (unsigned-byte 8) val))
+(defsemantics ceva ceva-set-st0-bit ((bit (unsigned-byte 4)) (val (unsigned-byte 1)))
   (let ((mask (ash 1 bit)))
     (setf (ceva-st0 cpu)
           (if (/= val 0)
@@ -230,9 +225,8 @@
               (logand (ceva-st0 cpu) (logand (lognot mask) #xFFFF))))
     0))
 
-(defun ceva-set-acc-flags (cpu val)
+(defsemantics ceva ceva-set-acc-flags ((val (unsigned-byte 64)))
   "Update fz, fm, fe, fn in st0 (and mirror into stt0) from 40-bit VAL."
-  (declare (type ceva cpu) (type (unsigned-byte 64) val))
   (let* ((v (logand val #xFFFFFFFFFF))
          (fz (if (= v 0) 1 0))
          (fm (if (/= (logand v #x8000000000) 0) 1 0))
@@ -255,9 +249,8 @@
                   (ash fz 7)))
     0))
 
-(defun ceva-sat40 (cpu val)
+(defsemantics ceva ceva-sat40 ((val (unsigned-byte 64)))
   "Saturate 40-bit VAL to signed 32-bit range if extension bits differ, latching flm."
-  (declare (type ceva cpu) (type (unsigned-byte 64) val))
   (let ((v (logand val #xFFFFFFFFFF)))
     (if (/= v (ceva-sext32-40 v))
         (progn
@@ -268,9 +261,8 @@
               #x007FFFFFFF))
         v)))
 
-(defun ceva-sat-and-set-ab (cpu idx val)
+(defsemantics ceva ceva-sat-and-set-ab ((idx (unsigned-byte 2)) (val (unsigned-byte 64)))
   "Set flags from 40-bit VAL, saturate when mod0.sata=0, and store into Ab[idx]."
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 64) val))
   (let ((v (logand val #xFFFFFFFFFF)))
     (ceva-set-acc-flags cpu v)
     (let ((out (if (= (logand (ash (ceva-mod0 cpu) -1) 1) 0)
@@ -278,20 +270,17 @@
                    v)))
       (ceva-set-ab cpu idx out))))
 
-(defun ceva-sat-and-set-ax (cpu idx val)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 64) val))
+(defsemantics ceva ceva-sat-and-set-ax ((idx (unsigned-byte 1)) (val (unsigned-byte 64)))
   (ceva-sat-and-set-ab cpu (+ 2 (logand idx 1)) val))
 
-(defun ceva-get-sat-ab (cpu idx)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
+(defsemantics ceva ceva-get-sat-ab ((idx (unsigned-byte 2)))
   (let ((v (ceva-get-ab cpu idx)))
     (if (= (logand (ceva-mod0 cpu) 1) 0)
         (ceva-sat40 cpu v)
         v)))
 
-(defun ceva-addsub40 (cpu a b sub)
+(defsemantics ceva ceva-addsub40 ((a (unsigned-byte 64)) (b (unsigned-byte 64)) (sub (unsigned-byte 1)))
   "40-bit unsigned add/sub updating fc0, fv, fvl in st0/stt0 (teakra AddSub)."
-  (declare (type ceva cpu) (type (unsigned-byte 64) a b) (type (unsigned-byte 8) sub))
   (let* ((ua (logand a #xFFFFFFFFFF))
          (ub (logand b #xFFFFFFFFFF))
          (res (if (/= sub 0)
@@ -309,9 +298,8 @@
                   (if (/= fv 0) 2 0)))
     (logand res #xFFFFFFFFFF)))
 
-(defun ceva-do-mul (cpu unit x-sign y-sign)
+(defsemantics ceva ceva-do-mul ((unit (unsigned-byte 1)) (x-sign (unsigned-byte 1)) (y-sign (unsigned-byte 1)))
   "33-bit multiply unit 0 (x0*y0 -> p0:pe0) or 1 (x1*y1 -> p1:pe1) (teakra DoMultiplication)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) unit x-sign y-sign))
   (let* ((hwm (logand (ash (ceva-mod0 cpu) -5) 3))
          (raw-x (if (= unit 0) (ceva-x0 cpu) (ceva-x1 cpu)))
          (raw-y (if (= unit 0) (ceva-y0 cpu) (ceva-y1 cpu)))
@@ -334,9 +322,8 @@
         (setf (ceva-p1 cpu) p32 (ceva-pe1 cpu) pe))
     0))
 
-(defun ceva-product-bus40 (cpu unit)
+(defsemantics ceva ceva-product-bus40 ((unit (unsigned-byte 1)))
   "Read 33-bit product P[unit] shifted by ps[unit] and sign-extended to 40 bits."
-  (declare (type ceva cpu) (type (unsigned-byte 8) unit))
   (let* ((p32 (if (= unit 0) (ceva-p0 cpu) (ceva-p1 cpu)))
          (pe  (if (= unit 0) (ceva-pe0 cpu) (ceva-pe1 cpu)))
          (ps  (if (= unit 0)
@@ -351,9 +338,8 @@
       (t (let ((u (logand (ash v33 2) #x7FFFFFFFF)))
            (if (/= (logand u #x400000000) 0) (logior u #xF800000000) u))))))
 
-(defun ceva-shift40 (cpu val sv-u16)
+(defsemantics ceva ceva-shift40 ((val (unsigned-byte 64)) (sv-u16 (unsigned-byte 16)))
   "40-bit arithmetic/logical shift by signed 16-bit SV-U16, updating fc0/fv."
-  (declare (type ceva cpu) (type (unsigned-byte 64) val) (type (unsigned-byte 16) sv-u16))
   (let* ((v (logand val #xFFFFFFFFFF))
          (arith (= (logand (ash (ceva-mod0 cpu) -7) 1) 0))
          (neg-sv (/= (logand sv-u16 #x8000) 0)))
@@ -381,9 +367,8 @@
                 (ceva-set-st0-bit cpu 7 fc0)
                 (logior shifted fill)))))))
 
-(defun ceva-cond-p (cpu cond)
+(defsemantics ceva ceva-cond-p ((cond (unsigned-byte 4)))
   "Evaluate 4-bit XpertTeak condition code COND (0..15)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) cond))
   (let* ((st (ceva-st0 cpu))
          (fz  (logand (ash st -11) 1))
          (fm  (logand (ash st -10) 1))
@@ -415,17 +400,14 @@
 ;;; Data Memory, Rn stepping, Stack, and 16-bit Register Bus
 ;;; ---------------------------------------------------------------------------
 
-(defun ceva-dmem-read (cpu addr)
-  (declare (type ceva cpu) (type (unsigned-byte 32) addr))
+(defsemantics ceva ceva-dmem-read ((addr (unsigned-byte 32)))
   (aref (ceva-dmem cpu) (logand addr #xFFFF)))
 
-(defun ceva-dmem-write (cpu addr val)
-  (declare (type ceva cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-dmem-write ((addr (unsigned-byte 32)) (val (unsigned-byte 32)))
   (setf (aref (ceva-dmem cpu) (logand addr #xFFFF)) (logand val #xFFFF)))
 
-(defun ceva-rn-step (cpu rn step)
+(defsemantics ceva ceva-rn-step ((rn (unsigned-byte 3)) (step (unsigned-byte 2)))
   "Return current R[rn] and apply StepZIDS (0:+0, 1:+1, 2:-1, 3:+stepi/j)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) rn step))
   (let* ((idx (logand rn 7))
          (addr (aref (ceva-r cpu) idx))
          (s (logand step 3))
@@ -443,29 +425,25 @@
         (ceva-set-st0-bit cpu 4 (if (= next 0) 1 0))))
     addr))
 
-(defun ceva-push16 (cpu val)
-  (declare (type ceva cpu) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-push16 ((val (unsigned-byte 32)))
   (let ((nsp (logand (- (ceva-sp cpu) 1) #xFFFF)))
     (setf (ceva-sp cpu) nsp)
     (ceva-dmem-write cpu nsp val)))
 
-(defun ceva-pop16 (cpu)
-  (declare (type ceva cpu))
+(defsemantics ceva ceva-pop16 ()
   (let* ((sp (ceva-sp cpu))
          (v (ceva-dmem-read cpu sp)))
     (setf (ceva-sp cpu) (logand (+ sp 1) #xFFFF))
     v))
 
-(defun ceva-push-pc (cpu addr)
-  (declare (type ceva cpu) (type (unsigned-byte 32) addr))
+(defsemantics ceva ceva-push-pc ((addr (unsigned-byte 32)))
   (let ((lo (logand addr #xFFFF))
         (hi (logand (ash addr -16) #x3)))
     (if (/= (logand (ash (ceva-mod3 cpu) -14) 1) 0)
         (progn (ceva-push16 cpu hi) (ceva-push16 cpu lo))
         (progn (ceva-push16 cpu lo) (ceva-push16 cpu hi)))))
 
-(defun ceva-pop-pc (cpu)
-  (declare (type ceva cpu))
+(defsemantics ceva ceva-pop-pc ()
   (if (/= (logand (ash (ceva-mod3 cpu) -14) 1) 0)
       (let* ((lo (ceva-pop16 cpu))
              (hi (ceva-pop16 cpu)))
@@ -474,17 +452,15 @@
              (lo (ceva-pop16 cpu)))
         (logand (logior lo (ash hi 16)) #x3FFFF))))
 
-(defun ceva-next-word (cpu)
+(defsemantics ceva ceva-next-word ()
   "Fetch 16-bit LE extension word at npc and advance npc by 1 word."
-  (declare (type ceva cpu))
   (let ((addr (ceva-npc cpu)))
     (setf (ceva-npc cpu) (logand (+ addr 1) #x3FFFF))
     (with-isa (ceva)
       (mem 16 (ash addr 1)))))
 
-(defun ceva-read-reg5 (cpu r5)
+(defsemantics ceva ceva-read-reg5 ((r5 (unsigned-byte 5)))
   "Read 16-bit value from 5-bit Register operand (teakra operand.h Register)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) r5))
   (case (logand r5 #x1F)
     (0  (aref (ceva-r cpu) 0))
     (1  (aref (ceva-r cpu) 1))
@@ -523,9 +499,8 @@
     (30 (aref (ceva-bkrep-cnt cpu) (if (/= (ceva-lp cpu) 0) (logand (- (ceva-bcn cpu) 1) 3) 0)))
     (t  (ceva-sv cpu))))
 
-(defun ceva-write-reg5 (cpu r5 val)
+(defsemantics ceva ceva-write-reg5 ((r5 (unsigned-byte 5)) (val (unsigned-byte 32)))
   "Write 16-bit VAL to 5-bit Register operand (teakra RegFromBus16)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) r5) (type (unsigned-byte 32) val))
   (let ((v (logand val #xFFFF)))
     (case (logand r5 #x1F)
       (0  (setf (aref (ceva-r cpu) 0) v))
@@ -565,16 +540,14 @@
       (t  (setf (ceva-sv cpu) v)))
     0))
 
-(defun ceva-read-ablh (cpu idx)
+(defsemantics ceva ceva-read-ablh ((idx (unsigned-byte 8)))
   "Read 16-bit half of accumulator by Ablh (0=b0l 1=b0h 2=b1l 3=b1h 4=a0l 5=a0h 6=a1l 7=a1h)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
   (let ((acc (ceva-get-sat-ab cpu (ash (logand idx 7) -1))))
     (if (= (logand idx 1) 0)
         (logand acc #xFFFF)
         (logand (ash acc -16) #xFFFF))))
 
-(defun ceva-write-ablh (cpu idx val)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-write-ablh ((idx (unsigned-byte 8)) (val (unsigned-byte 32)))
   (let ((v (logand val #xFFFF))
         (ab (ash (logand idx 7) -1)))
     (if (= (logand idx 1) 0)
@@ -585,8 +558,7 @@
 ;;; Pseudo-registers, DMEM addressing modes, AR/ARP indirect helpers
 ;;; ---------------------------------------------------------------------------
 
-(defun ceva-get-stt0 (cpu)
-  (declare (type ceva cpu))
+(defsemantics ceva ceva-get-stt0 ()
   (let* ((st (ceva-st0 cpu))
          (flm (logand (ash st -5) 1))
          (fe  (logand (ash st -6) 1))
@@ -600,8 +572,7 @@
     (logior flm (ash fvl 1) (ash fe 2) (ash fc0 3) (ash fv 4)
             (ash fn 5) (ash fm 6) (ash fz 7) (ash fc1 11))))
 
-(defun ceva-set-stt0 (cpu val)
-  (declare (type ceva cpu) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-set-stt0 ((val (unsigned-byte 32)))
   (let ((v (logand val #xFFFF)))
     (setf (ceva-stt0 cpu) v)
     (setf (ceva-st0 cpu)
@@ -615,34 +586,29 @@
                   (ash (logand (ash v -7) 1) 11)))
     0))
 
-(defun ceva-get-stt1 (cpu)
-  (declare (type ceva cpu))
+(defsemantics ceva ceva-get-stt1 ()
   (let ((fr (logand (ash (ceva-st0 cpu) -4) 1)))
     (logior (ash fr 4)
             (ash (ceva-pe0 cpu) 14)
             (ash (ceva-pe1 cpu) 15))))
 
-(defun ceva-set-stt1 (cpu val)
-  (declare (type ceva cpu) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-set-stt1 ((val (unsigned-byte 32)))
   (let ((v (logand val #xFFFF)))
     (ceva-set-st0-bit cpu 4 (logand (ash v -4) 1))
     (setf (ceva-pe0 cpu) (logand (ash v -14) 1)
           (ceva-pe1 cpu) (logand (ash v -15) 1))
     0))
 
-(defun ceva-get-stt2 (cpu)
-  (declare (type ceva cpu))
+(defsemantics ceva ceva-get-stt2 ()
   (logior (ash (ceva-pcmhi cpu) 6)
           (ash (ceva-bcn cpu) 12)
           (ash (ceva-lp cpu) 15)))
 
-(defun ceva-set-stt2 (cpu val)
-  (declare (type ceva cpu) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-set-stt2 ((val (unsigned-byte 32)))
   (setf (ceva-pcmhi cpu) (logand (ash val -6) 3))
   0)
 
-(defun ceva-read-sttmod (cpu idx)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
+(defsemantics ceva ceva-read-sttmod ((idx (unsigned-byte 3)))
   (case (logand idx 7)
     (0 (ceva-get-stt0 cpu))
     (1 (ceva-get-stt1 cpu))
@@ -653,8 +619,7 @@
     (7 (logior (ceva-mod3 cpu) (if (/= (logand (ceva-st0 cpu) 2) 0) #x0080 0)))
     (t 0)))
 
-(defun ceva-write-sttmod (cpu idx val)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-write-sttmod ((idx (unsigned-byte 3)) (val (unsigned-byte 32)))
   (let ((v (logand val #xFFFF)))
     (case (logand idx 7)
       (0 (ceva-set-stt0 cpu v))
@@ -669,28 +634,24 @@
          (ceva-set-st0-bit cpu 1 (logand (ash v -7) 1)))))
   0)
 
-(defun ceva-read-ararp (cpu idx)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
+(defsemantics ceva ceva-read-ararp ((idx (unsigned-byte 8)))
   (let ((i (logand idx 7)))
     (cond ((< i 2) (aref (ceva-ar cpu) i))
           ((< i 6) (aref (ceva-arp cpu) (- i 2)))
           (t 0))))
 
-(defun ceva-write-ararp (cpu idx val)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-write-ararp ((idx (unsigned-byte 8)) (val (unsigned-byte 32)))
   (let ((i (logand idx 7))
         (v (logand val #xFFFF)))
     (cond ((< i 2) (setf (aref (ceva-ar cpu) i) v))
           ((< i 6) (setf (aref (ceva-arp cpu) (- i 2)) v))))
   0)
 
-(defun ceva-read-ararpsttmod (cpu idx)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
+(defsemantics ceva ceva-read-ararpsttmod ((idx (unsigned-byte 8)))
   (let ((i (logand idx #xF)))
     (if (< i 8) (ceva-read-ararp cpu i) (ceva-read-sttmod cpu (- i 8)))))
 
-(defun ceva-write-ararpsttmod (cpu idx val)
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) val))
+(defsemantics ceva ceva-write-ararpsttmod ((idx (unsigned-byte 8)) (val (unsigned-byte 32)))
   (let ((i (logand idx #xF)))
     (if (< i 8)
         (ceva-write-ararp cpu i val)
@@ -701,9 +662,8 @@
   (declare (type (unsigned-byte 8) code))
   (logand code 7))
 
-(defun ceva-rn-step-ex (cpu rn code)
+(defsemantics ceva ceva-rn-step-ex ((rn (unsigned-byte 3)) (code (unsigned-byte 3)))
   "Apply extended 3-bit step CODE (0:+0, 1:+1, 2:-1, 3:+s, 4:+2, 5:-2, 6:+2*, 7:-2*)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) rn code))
   (let ((c (logand code 7)))
     (if (< c 4)
         (ceva-rn-step cpu rn c)
@@ -715,30 +675,26 @@
           (ceva-set-st0-bit cpu 4 (if (= next 0) 1 0))
           addr))))
 
-(defun ceva-arrn-unit (cpu idx)
+(defsemantics ceva ceva-arrn-unit ((idx (unsigned-byte 8)))
   "Read Rn index (0..7) for ArRn IDX (0..3) from ar0/ar1."
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
   (let* ((k (logand idx 3))
          (word (aref (ceva-ar cpu) (ash k -1)))
          (shift (if (= (logand k 1) 0) 13 10)))
     (logand (ash word (- shift)) 7)))
 
-(defun ceva-arstep-val (cpu idx)
+(defsemantics ceva ceva-arstep-val ((idx (unsigned-byte 8)))
   "Read 3-bit ArStep code (0..7) for IDX (0..3) from ar0/ar1."
-  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
   (let* ((k (logand idx 3))
          (word (aref (ceva-ar cpu) (ash k -1)))
          (shift (if (= (logand k 1) 0) 5 0)))
     (logand (ash word (- shift)) 7)))
 
-(defun ceva-arrn-addr (cpu arrn arstep)
+(defsemantics ceva ceva-arrn-addr ((arrn (unsigned-byte 8)) (arstep (unsigned-byte 8)))
   "Resolve ArRn IDX (0..3) with ArStep S-IDX (0..3) returning DMEM address."
-  (declare (type ceva cpu) (type (unsigned-byte 8) arrn arstep))
   (ceva-rn-step-ex cpu (ceva-arrn-unit cpu arrn) (ceva-arstep-val cpu arstep)))
 
-(defun ceva-arp-addr-pair (cpu arprn arpsi arpsj)
+(defsemantics ceva ceva-arp-addr-pair ((arprn (unsigned-byte 8)) (arpsi (unsigned-byte 8)) (arpsj (unsigned-byte 8)))
   "Resolve ArpRn IDX (0..3) with ArpStepi/j returning (values addr-i addr-j)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) arprn arpsi arpsj))
   (let* ((k (logand arprn 3))
          (word-rn (aref (ceva-arp cpu) k))
          (rni (logand (ash word-rn -10) 3))
@@ -750,22 +706,19 @@
     (values (ceva-rn-step-ex cpu rni si)
             (ceva-rn-step-ex cpu rnj sj))))
 
-(defun ceva-read-memimm8 (cpu imm8)
+(defsemantics ceva ceva-read-memimm8 ((imm8 (unsigned-byte 8)))
   (ceva-dmem-read cpu (logior (ash (ceva-page cpu) 8) (logand imm8 #xFF))))
 
-(defun ceva-write-memimm8 (cpu imm8 val)
+(defsemantics ceva ceva-write-memimm8 ((imm8 (unsigned-byte 8)) (val (unsigned-byte 16)))
   (ceva-dmem-write cpu (logior (ash (ceva-page cpu) 8) (logand imm8 #xFF)) val))
 
-(defun ceva-read-memr7imm7s (cpu imm7)
+(defsemantics ceva ceva-read-memr7imm7s ((imm7 (unsigned-byte 7)))
   (ceva-dmem-read cpu (logand (+ (aref (ceva-r cpu) 7) (ceva-sext7-16 imm7)) #xFFFF)))
 
-(defun ceva-write-memr7imm7s (cpu imm7 val)
-  (ceva-dmem-write cpu (logand (+ (aref (ceva-r cpu) 7) (ceva-sext7-16 imm7)) #xFFFF) val))
-
-(defun ceva-read-memr7imm16 (cpu imm16)
+(defsemantics ceva ceva-read-memr7imm16 ((imm16 (unsigned-byte 16)))
   (ceva-dmem-read cpu (logand (+ (aref (ceva-r cpu) 7) imm16) #xFFFF)))
 
-(defun ceva-write-memr7imm16 (cpu imm16 val)
+(defsemantics ceva ceva-write-memr7imm16 ((imm16 (unsigned-byte 16)) (val (unsigned-byte 16)))
   (ceva-dmem-write cpu (logand (+ (aref (ceva-r cpu) 7) imm16) #xFFFF) val))
 
 (defun ceva-bitrev16 (v)
