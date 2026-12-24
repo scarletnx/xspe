@@ -4,7 +4,8 @@
 
 (in-package :core)
 
-(declaim (type u16 *dn-count* *dn-reload*) (type u8 *dn-lost* *dn-at* *dn-rang*))
+(declaim (type u32 *dn-rest*) (type u16 *dn-count* *dn-reload*) (type u8 *dn-lost* *dn-at* *dn-rang*))
+(defparameter *dn-rest* 0)
 (defparameter *dn-count* #x1234)
 (defparameter *dn-reload* 0)
 (defparameter *dn-lost* 0)
@@ -31,7 +32,8 @@
 
 ;; 16 bits, the slots of a structure that has others too, written in parts, the high byte first
 (defstruct (dn-chip (:conc-name dn-chip-)) (mode 0 :type u16) (other 9 :type u32) (data (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array u16 (4))))
-(defdevice dn-wide :size #x10 :width 16 :lanes t :order :be :state (dn-chip c :declared t))
+(defdevice dn-wide :size #x10 :width 16 :lanes t :order :be :state (dn-chip c :declared t)
+  :rest-write ((setq *dn-rest* (logior (ash mask 16) v))))     ; an offset with no register: its bits and the word
 (defdevreg dn-wide mode 0 :fields ((speed 0 4) (busy 4 1 :ro) (done 15 1 :w1c)) :reset #x8010)
 (defdevreg dn-wide data (8 :count 4))
 (define-device-access dn-wide :parts (dn-wide-get dn-wide-put))
@@ -85,7 +87,9 @@
     (dn-line 16 (dn-wide-read c 0))
     (dn-wide-put c #xA 1 #xAA) (dn-wide-put c #xB 1 #xBB) (dn-wide-put c #xE 2 #x1234)
     (dn-line 17 (logior (ash (dn-wide-read c #xA) 16) (dn-wide-read c #xE)))
-    (dn-line 18 (dn-chip-other c)))
+    (dn-line 18 (dn-chip-other c))
+    (dn-wide-put c 3 1 #xEE)            ; no register at 2: the low byte's bits
+    (dn-line 23 *dn-rest*))
   (dn-low-put 0 4 #x44332211) (dn-low-put 1 1 #xEE) (dn-low-put 6 2 #x9999) (dn-low-put 4 2 #x7788)
   (dn-line 19 (dn-low-read 0))
   (dn-line 20 (logior (ash (dn-low-get 1 1) 24) (dn-low-get 2 2)))
