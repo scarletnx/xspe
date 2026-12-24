@@ -26,9 +26,10 @@
   (:layer map
     (:at x y)
     (:let (tx (ash px -3)) (ty (ash py -3))
-          (at (cond ((< ty 2) (+ #x3C2 (- 27 tx) (* ty 32)))
-                    ((< ty 34) (+ #x40 (* (- 27 tx) 32) (- ty 2)))
-                    (t (+ 2 (- 27 tx) (* (- ty 34) 32))))))
+          (at (logand (cond ((< ty 2) (+ #x3C2 (- 27 tx) (* ty 32)))
+                            ((< ty 34) (+ #x40 (* (- 27 tx) 32) (- ty 2)))
+                            (t (+ 2 (- 27 tx) (* (- ty 34) 32))))
+                      #x3FF)))
     (:cell tile (vram at))
     (:shows t)
     (:colour (logior (* 4 (logand (cram at) 63)) dot))
