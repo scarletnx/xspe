@@ -1,7 +1,8 @@
 ;;;; sample.lisp - sample memory controller: one aperture and the address it last refused.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shows :fields, a :ro register that only the device writes, and a translation that reads registers.
+;;;; Shows :fields with a :w1c bit that takes the interrupt back, a :ro register that only the device writes, and a
+;;;; translation that reads registers.
 
 (in-package :dev.mem.sample)
 
@@ -20,7 +21,8 @@
 
 (defdevreg sample-mem base       #x00)
 (defdevreg sample-mem limit      #x04)                                    ; bytes
-(defdevreg sample-mem ctrl       #x08 :fields ((enable 0) (fault 1)))
+(defdevreg sample-mem ctrl       #x08 :fields ((enable 0) (fault 1 1 :w1c))
+  :write ((when (= (devfield sample-mem ctrl fault) 0) (setf (dev-irq m) 0))))
 (defdevreg sample-mem fault-addr #x0C :access :ro)
 
 (define-device-access sample-mem)

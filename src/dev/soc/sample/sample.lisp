@@ -1,7 +1,8 @@
 ;;;; sample.lisp - sample SoC: two blocks behind windows of one device.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shows rows of registers (:count) kept in the sub-blocks, and their lines ORed into the SoC's.
+;;;; Shows rows of registers (:count) that belong to the sub-blocks: they go through the block's own read and write, never
+;;;; into its storage, so that a write there does what the block does. The blocks' lines are ORed into the SoC's.
 
 (in-package :dev.soc.sample)
 
@@ -18,10 +19,10 @@
   :rest (dev-read s off)
   :rest-write ((dev-store s off v mask) (gather-irq s)))
 
-(defdevreg sample-soc sys-block (#x0000 :count 1024) :place (dev-reg (sample-soc-sys s) (* 4 i))
-  :write ((gather-irq s)))
-(defdevreg sample-soc dma-block (#x1000 :count 1024) :place (dev-reg (sample-soc-dma s) (* 4 i))
-  :write ((gather-irq s)))
+(defdevreg sample-soc sys-block (#x0000 :count 1024) :keep 0 :read (dev-read (sample-soc-sys s) (* 4 i))
+  :write ((dev-store (sample-soc-sys s) (* 4 i) written mask) (gather-irq s)))
+(defdevreg sample-soc dma-block (#x1000 :count 1024) :keep 0 :read (dev-read (sample-soc-dma s) (* 4 i))
+  :write ((dev-store (sample-soc-dma s) (* 4 i) written mask) (gather-irq s)))
 
 (define-device-access sample-soc)
 
