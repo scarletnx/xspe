@@ -3,4 +3,4 @@
 
 (in-package :sys.arcadia)
 
-(define-picture-show arc-show (arc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show arc-show (arc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::uvi-nodes :rows arc-uvi-rows)

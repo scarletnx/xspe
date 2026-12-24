@@ -1,11 +1,10 @@
-;;;; uvi.lisp - Signetics 2637 UVI 128x208 8-colour tile, UDG and 4-sprite renderer.
+;;;; uvi.lisp - Signetics 2637 UVI: its font and colours and what a sprite meets; the picture is src/isa/uvi's.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.arcadia)
 
 (declaim (type (simple-array u32 (8)) *uvi-pal*)
-         (type (simple-array u8 (256)) *uvi-font*)
-         (type (simple-array u32 (26624)) *uvi-fb*)) ; 128 * 208
+         (type (simple-array u8 (256)) *uvi-font*))
 
 ;; Signetics 2637 8-colour RGB palette (inverted 3-bit BGR: 0=White .. 7=Black)
 (defparameter *uvi-pal*
@@ -77,12 +76,6 @@
                 #x00 #x18 #x18 #x18 #x7E #x3C #x18 #x00
                 #xFF #xC3 #xA5 #x99 #x99 #xA5 #xC3 #xFF)))
 
-(defparameter *uvi-fb* (make-array 26624 :element-type 'u32 :initial-element 0))
-
-(defun arc-uvi-reset ()
-  (dotimes (i 26624) (setf (aref *uvi-fb* i) 0))
-  nil)
-
 (defun uvi-tile-row (code row)
   "fetch 8-pixel bitmap row (0..7) for tile CODE: bit 6 set -> UDG 0..7 at 1980h-19BFh"
   (declare (type u8 code) (type u32 row))
@@ -90,71 +83,72 @@
       (mem-read 8 (+ +uvi-ram+ #x180 (ash (logand code 7) 3) (logand row 7)))
       (aref *uvi-font* (+ (ash (logand code #x1F) 3) (logand row 7)))))
 
-(defun arc-uvi-render ()
-  "render 128x208 Arcadia 2001 frame (16x13/26 tile grid + 4 UDG sprites)"
+;; the picture of src/isa/uvi/uvi.lisp on this machine's memory, font and colours
+(define-layer-rows arc-uvi isa.uvi:uvi
+  (font i (aref *uvi-font* i))
+  (v i (if (< i 768) (mem-read 8 (+ +uvi-ram+ i)) 0))
+  (colours i (aref *uvi-pal* i)))
+
+(defun uvi-cell-colour (x y)
+  "the colour number of the map at the dot X, Y"
+  (declare (type u32 x y))
+  (let* ((r-bg (mem-read 8 (+ +uvi-ram+ #xF8)))
+         (hi-res (/= (logand r-bg #x80) 0))
+         (line (if hi-res (ash y -3) (ash y -4)))
+         (py (if hi-res (logand y 7) (logand (ash y -1) 7)))
+         (base (if (< line 13) (* line 16) (+ #x200 (* (- line 13) 16))))
+         (code (mem-read 8 (+ +uvi-ram+ base (ash x -3)))))
+    (declare (type u8 r-bg code) (type u32 line py base))
+    (if (/= (logand (uvi-tile-row code py) (ash #x80 (- (logand x 7)))) 0)
+        (if (/= (logand code #x80) 0) (logand (ash code -4) 7) (logand (mem-read 8 (+ +uvi-ram+ #xF9)) 7))
+        (logand r-bg 7))))
+
+(defun uvi-sprite-dot (s x y)
+  "1: sprite S has a dot at X, Y"
+  (declare (type u32 s x y))
+  (let ((sy (mem-read 8 (+ +uvi-ram+ #xF0 (ash s 1))))
+        (sx (mem-read 8 (+ +uvi-ram+ #xF1 (ash s 1))))
+        (tall (/= (logand (mem-read 8 (+ +uvi-ram+ #xFD)) 2) 0)))
+    (declare (type u32 sy sx))
+    (if (and (< sy +screen-h+) (< sx +screen-w+) (>= y sy) (< y (+ sy (if tall 16 8))) (>= x sx) (< x (+ sx 8)))
+        (let ((bits (mem-read 8 (+ +uvi-ram+ #x180 (ash s 3) (if tall (ash (- y sy) -1) (- y sy))))))
+          (declare (type u8 bits))
+          (if (/= (logand bits (ash #x80 (- (- x sx)))) 0) 1 0))
+        0)))
+
+;;; BY HAND: what a sprite meets is no word of DEFLAYERS: a bit a sprite, set where one of its dots lies on a colour that is
+;;; not the backdrop's, of the map or of a sprite before it.
+(defun arc-uvi-latch ()
+  "the four bits of what the sprites met, and the blanking's, into 18FFh"
   (let* ((r-bg (mem-read 8 (+ +uvi-ram+ #xF8)))
          (r-fg (mem-read 8 (+ +uvi-ram+ #xF9)))
-         (r-ctl (mem-read 8 (+ +uvi-ram+ #xFD)))
-         (hi-res (/= (logand r-bg #x80) 0))
-         (bg-rgb (aref *uvi-pal* (logand r-bg 7)))
-         (fg-rgb (aref *uvi-pal* (logand r-fg 7)))
-         (spr01-rgb (aref *uvi-pal* (logand (ash r-bg -3) 7)))
-         (spr23-rgb (aref *uvi-pal* (logand (ash r-fg -3) 7)))
-         (dbl-spr (/= (logand r-ctl 2) 0))
+         (bg (logand r-bg 7))
          (coll 0))
-    (declare (type u8 r-bg r-fg r-ctl coll) (type u32 bg-rgb fg-rgb spr01-rgb spr23-rgb))
-    ;; 1. Render 16x26 (or doubled 16x13) tilemap
-    (dotimes (y +screen-h+)
-      (let* ((trow (if hi-res (ash y -3) (ash y -4)))
-             (py (if hi-res (logand y 7) (logand (ash y -1) 7)))
-             (base-off (if (< trow 13)
-                           (* trow 16)
-                           (+ #x200 (* (- trow 13) 16))))
-             (yoff (* y +screen-w+)))
-        (declare (type u32 trow py base-off yoff))
-        (dotimes (col 16)
-          (let* ((code (mem-read 8 (+ +uvi-ram+ base-off col)))
-                 (bits (uvi-tile-row code py))
-                 ;; Tile bit 7 overrides colour to palette index (code >> 4) & 7 if set
-                 (c-fg (if (/= (logand code #x80) 0)
-                           (aref *uvi-pal* (logand (ash code -4) 7))
-                           fg-rgb))
-                 (x0 (ash col 3)))
-            (declare (type u8 code bits) (type u32 c-fg x0))
-            (dotimes (px 8)
-              (let ((on (/= (logand bits (ash #x80 (- (the s32 px)))) 0)))
-                (setf (aref *uvi-fb* (+ yoff x0 px)) (if on c-fg bg-rgb))))))))
-    ;; 2. Overlay 4 hardware 8x8 sprites (UDG 0..3 at 1980h..199Fh; Y/X at 18F0h..18F7h)
+    (declare (type u8 r-bg r-fg coll) (type u32 bg))
     (dotimes (s 4)
-      (let* ((sy (mem-read 8 (+ +uvi-ram+ #xF0 (ash s 1))))
-             (sx (mem-read 8 (+ +uvi-ram+ #xF1 (ash s 1))))
-             (sh (if dbl-spr 16 8))
-             (srgb (if (< s 2) spr01-rgb spr23-rgb)))
-        (declare (type u32 sy sx sh srgb))
-        (when (and (< sy +screen-h+) (< sx +screen-w+) (/= sy #xFF))
-          (dotimes (dy sh)
-            (let ((yy (+ sy dy)))
-              (declare (type u32 yy))
-              (when (< yy +screen-h+)
-                (let* ((gy (if dbl-spr (ash dy -1) dy))
-                       (bits (mem-read 8 (+ +uvi-ram+ #x180 (ash s 3) gy)))
-                       (yoff (* yy +screen-w+)))
-                  (declare (type u32 gy yoff) (type u8 bits))
-                  (dotimes (dx 8)
-                    (let ((xx (+ sx dx)))
-                      (declare (type u32 xx))
-                      (when (and (< xx +screen-w+)
-                                 (/= (logand bits (ash #x80 (- (the s32 dx)))) 0))
-                        (when (/= (aref *uvi-fb* (+ yoff xx)) bg-rgb)
-                          (setq coll (logior coll (ash 1 s))))
-                        (setf (aref *uvi-fb* (+ yoff xx)) srgb)))))))))))
-    ;; Latch collision bits into 18FFh low nibble
+      (let ((sy (mem-read 8 (+ +uvi-ram+ #xF0 (ash s 1))))
+            (sx (mem-read 8 (+ +uvi-ram+ #xF1 (ash s 1)))))
+        (declare (type u32 sy sx))
+        (dotimes (dy 16)
+          (dotimes (dx 8)
+            (let ((x (+ sx dx))
+                  (y (+ sy dy)))
+              (declare (type u32 x y))
+              (when (and (< x +screen-w+) (< y +screen-h+) (= (uvi-sprite-dot s x y) 1))
+                (let ((under (uvi-cell-colour x y)))
+                  (declare (type u32 under))
+                  (dotimes (k s)
+                    (when (= (uvi-sprite-dot k x y) 1)
+                      (setq under (logand (ash (if (< k 2) r-bg r-fg) -3) 7))))
+                  (when (/= under bg)
+                    (setq coll (logior coll (ash 1 s)))))))))))
     (mem-write 8 (+ +uvi-ram+ #xFF)
                (logior (if (/= *vblank-flag* 0) #x80 0) (logand coll #x0F))))
   nil)
 
-(defun arc-uvi-pixel (x y)
-  (declare (type u32 x y))
-  (if (and (< x +screen-w+) (< y +screen-h+))
-      (aref *uvi-fb* (+ (* y +screen-w+) x))
-      0))
+(defun arc-uvi-render ()
+  "the 128x208 frame, a line after another, and what the sprites met"
+  (dotimes (y +screen-h+)
+    (arc-uvi-line y))
+  (arc-uvi-latch)
+  nil)

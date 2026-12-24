@@ -10,7 +10,6 @@
         *pad1* 0 *pad2* 0)
   (when (= clear-ram 1)
     (dotimes (i #x300) (mem-write 8 (+ +uvi-ram+ i) 0)))
-  (arc-uvi-reset)
   (arc-audio-power-on)
   (s2650-reset *cpu*)
   nil)
