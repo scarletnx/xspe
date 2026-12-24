@@ -20,6 +20,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/save.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gbaslot.lisp
     ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/spu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lcd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ipc.lisp
