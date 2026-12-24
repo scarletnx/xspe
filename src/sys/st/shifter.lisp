@@ -13,14 +13,35 @@
 
 (in-package :sys.st)
 
-(declaim (type u32 *vid-base*)
+(declaim (type u32 *vid-base* *st-first* *st-words*)
          (type u8 *vid-mode* *vid-sync*)
-         (type (simple-array u16 (16)) *vid-palette*))
+         (type (simple-array u16 (16)) *vid-palette*)
+         (type (simple-array u8 (64)) *vram-marks*)
+         (type (simple-array u8 (1)) *palette-marks*))
 
 (defparameter *vid-base* #x000F8000)
 (defparameter *vid-mode* 0)
 (defparameter *vid-sync* #x02)
 (defparameter *vid-palette* (make-array 16 :element-type 'u16 :initial-element 0))
+(defvar *vram-marks* (make-array 64 :element-type 'u8 :initial-element 0) "a page of the frame was written")
+(defvar *palette-marks* (make-array 1 :element-type 'u8 :initial-element 0) "a colour was written")
+(defparameter *st-first* 0 "the first word of the frame that the line that begins reads")
+(defparameter *st-words* 0 "and how many")
+(define-run-variables *vram-marks* *palette-marks* *st-first* *st-words*)
+
+(defun st-marks-frame ()
+  "the video base moved: every page of the frame holds other words"
+  (dotimes (p 64) (setf (aref *vram-marks* p) 1))
+  nil)
+
+(defun st-written (addr)
+  "the byte at ADDR of RAM was written: its page, when the frame holds it"
+  (declare (type u32 addr))
+  (let ((at (logand (wrap 32 (- addr *vid-base*)) #x3FFFFE)))
+    (declare (type u32 at))
+    (when (< at (* 2 isa.stshift:+window-words+))
+      (mark-picture-page *vram-marks* 256 (ash at -1))))
+  nil)
 
 (defun st-expand3 (c)
   "expand a 3-bit ST colour component (0..7) to 8 bits (0..255)"
@@ -38,6 +59,7 @@
     (declare (type u8 r g b))
     (logior (ash r 16) (ash g 8) b)))
 
+(declaim (type (simple-array u32 (256000)) *st-rows-picture*))
 (defun shifter-power-on ()
   "reset ST Shifter to power-on state"
   (setq *vid-base* (if (>= *ram-size* #x00080000) (- *ram-size* #x8000) #x00018000)
@@ -47,7 +69,7 @@
   ;; Default white on index 0, black on index 15 (matches ST mono/TOS defaults)
   (setf (aref *vid-palette* 0) #x0777)
   (dotimes (i (* +screen-w+ +screen-h+))
-    (mem-write 32 (+ +screen+ (* 4 i)) 0 :le))
+    (setf (aref *st-rows-picture* i) 0))
   nil)
 
 (defun shifter-counter ()
@@ -83,9 +105,11 @@
   (declare (type u8 off v))
   (cond
     ((= off #x01)
-     (setq *vid-base* (logior (logand *vid-base* #x00FF00) (ash (logand v #x3F) 16))))
+     (setq *vid-base* (logior (logand *vid-base* #x00FF00) (ash (logand v #x3F) 16)))
+     (st-marks-frame))
     ((= off #x03)
-     (setq *vid-base* (logior (logand *vid-base* #xFF0000) (ash v 8))))
+     (setq *vid-base* (logior (logand *vid-base* #xFF0000) (ash v 8)))
+     (st-marks-frame))
     ((= off #x0A)
      (setq *vid-sync* (logand v #x03)))
     ((and (>= off #x40) (< off #x60))
@@ -95,7 +119,8 @@
        (setf (aref *vid-palette* idx)
              (if (= (logand off 1) 0)
                  (logior (logand w #x0077) (ash (logand v #x07) 8))
-                 (logior (logand w #x0700) (logand v #x77))))))
+                 (logior (logand w #x0700) (logand v #x77))))
+       (mark-picture-page *palette-marks* 16 idx)))
     ((= off #x60)
      (setq *vid-mode* (logand v #x03))))
   nil)
@@ -109,7 +134,8 @@
 (defun shifter-write16 (off v)
   (declare (type u8 off) (type u16 v))
   (if (and (>= off #x40) (< off #x60))
-      (setf (aref *vid-palette* (ash (- off #x40) -1)) (logand v #x0777))
+      (progn (setf (aref *vid-palette* (ash (- off #x40) -1)) (logand v #x0777))
+             (mark-picture-page *palette-marks* 16 (ash (- off #x40) -1)))
       (progn
         (shifter-write8 off (logand (ash v -8) #xFF))
         (shifter-write8 (wrap 8 (+ off 1)) (logand v #xFF))))
@@ -125,85 +151,34 @@
                 (mem-read 8 (+ +ram+ a 1)))
         0)))
 
-(defun shifter-put-pixel (x y rgb)
-  (declare (type u32 x y rgb))
-  (mem-write 32 (+ +screen+ (* 4 (+ x (* +screen-w+ y)))) rgb :le)
-  nil)
+;; The picture is 640 x 400, a scanline gives two of its lines. What a line reads of the frame is the words that SEEN
+;; names; ST-WRITTEN marks the pages that the program writes (LIB:DEFINE-PICTURE-ROWS).
+(define-picture-rows st-rows
+  :isa isa.stshift:screen :step isa.stshift:screen-step :state (isa.stshift:make-screen)
+  :size (640 400) :x isa.stshift::x :y isa.stshift::y :colour isa.stshift::rgb
+  :program (5 k (isa.stshift:screen-insn k *vid-mode*))
+  :values ((isa.stshift::inverse (logand (aref *vid-palette* 0) 1)))
+  :memories ((isa.stshift::memory 16384 i (shifter-ram16 (wrap 32 (+ *vid-base* (* 2 i))))
+                                  :page 256 :marks *vram-marks* :copies 512
+                                  :seen (p (and (< (* p 256) (+ *st-first* *st-words*)) (> (* (+ p 1) 256) *st-first*))))
+             (isa.stshift::palette 16 i (aref *vid-palette* i) :page 16 :marks *palette-marks*
+                                   :copies 400)))        ; a program may change colours on every line
 
-(defun shifter-render-mono-row (row src-addr inv)
-  "render one 640-pixel monochrome row at Y=ROW from SRC-ADDR (80 bytes)"
-  (declare (type u32 row src-addr) (type u8 inv))
-  (let ((fg (if (= inv 0) #x000000 #xFFFFFF))
-        (bg (if (= inv 0) #xFFFFFF #x000000)))
-    (declare (type u32 fg bg))
-    (dotimes (grp 40)
-      (let ((w (shifter-ram16 (+ src-addr (* grp 2))))
-            (x0 (* grp 16)))
-        (declare (type u16 w) (type u32 x0))
-        (dotimes (k 16)
-          (let ((bit (logand (ash w (- k 15)) 1)))
-            (declare (type u8 bit))
-            (shifter-put-pixel (+ x0 k) row (if (= bit 1) fg bg)))))))
+(defun st-picture-line (row)
+  "line ROW of the picture begins: line 0 first, then in their order"
+  (declare (type u32 row))
+  (setq *st-first* (isa.stshift:screen-first row *vid-mode*)
+        *st-words* (isa.stshift:screen-words *vid-mode*))
+  (st-rows-line row)
   nil)
 
 (defun shifter-render-line (line)
-  "render active scanline LINE (63..262) into the 640x400 output buffer"
+  "active scanline LINE (63..262) begins: two lines of the 640x400 picture"
   (declare (type u16 line))
   (when (and (>= line +first-active-line+)
              (< line (+ +first-active-line+ +active-lines+)))
-    (let* ((y (- line +first-active-line+))
-           (row0 (* y 2))
-           (row1 (+ row0 1)))
-      (declare (type u32 y row0 row1))
-      (cond
-        ;; Mode 0: 320x200, 4 interleaved bitplanes (16 colours), doubled 2x2 to 640x400
-        ((= *vid-mode* 0)
-         (let ((base (+ *vid-base* (* y 160))))
-           (declare (type u32 base))
-           (dotimes (grp 20)
-             (let* ((off (+ base (* grp 8)))
-                    (p0 (shifter-ram16 off))
-                    (p1 (shifter-ram16 (+ off 2)))
-                    (p2 (shifter-ram16 (+ off 4)))
-                    (p3 (shifter-ram16 (+ off 6)))
-                    (x0 (* grp 32)))
-               (declare (type u32 off x0) (type u16 p0 p1 p2 p3))
-               (dotimes (k 16)
-                 (let* ((sh (- k 15))
-                        (idx (logior (logand (ash p0 sh) 1)
-                                     (ash (logand (ash p1 sh) 1) 1)
-                                     (ash (logand (ash p2 sh) 1) 2)
-                                     (ash (logand (ash p3 sh) 1) 3)))
-                        (rgb (shifter-rgb (aref *vid-palette* idx)))
-                        (px (+ x0 (* k 2))))
-                   (declare (type s32 sh) (type u8 idx) (type u32 rgb px))
-                   (shifter-put-pixel px row0 rgb)
-                   (shifter-put-pixel (+ px 1) row0 rgb)
-                   (shifter-put-pixel px row1 rgb)
-                   (shifter-put-pixel (+ px 1) row1 rgb)))))))
-        ;; Mode 1: 640x200, 2 interleaved bitplanes (4 colours), doubled 1x2 to 640x400
-        ((= *vid-mode* 1)
-         (let ((base (+ *vid-base* (* y 160))))
-           (declare (type u32 base))
-           (dotimes (grp 40)
-             (let* ((off (+ base (* grp 4)))
-                    (p0 (shifter-ram16 off))
-                    (p1 (shifter-ram16 (+ off 2)))
-                    (x0 (* grp 16)))
-               (declare (type u32 off x0) (type u16 p0 p1))
-               (dotimes (k 16)
-                 (let* ((sh (- k 15))
-                        (idx (logior (logand (ash p0 sh) 1)
-                                     (ash (logand (ash p1 sh) 1) 1)))
-                        (rgb (shifter-rgb (aref *vid-palette* idx)))
-                        (px (+ x0 k)))
-                   (declare (type s32 sh) (type u8 idx) (type u32 rgb px))
-                   (shifter-put-pixel px row0 rgb)
-                   (shifter-put-pixel px row1 rgb)))))))
-        ;; Mode 2: 640x400, 1 bitplane monochrome (2 rows per active scanline)
-        (t
-         (let ((inv (logand (aref *vid-palette* 0) 1)))
-           (declare (type u8 inv))
-           (shifter-render-mono-row row0 (+ *vid-base* (* row0 80)) inv)
-           (shifter-render-mono-row row1 (+ *vid-base* (* row1 80)) inv))))))
+    (let ((row (* 2 (- line +first-active-line+))))
+      (declare (type u32 row))
+      (st-picture-line row)
+      (st-picture-line (+ row 1))))
   nil)

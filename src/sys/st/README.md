@@ -15,7 +15,7 @@ executable loader with relocation fixups.
 | `files.cmake` | Load order for the machine's description |
 | `package.lisp` | `:sys.st` package and exports |
 | `sched.lisp` | PAL 8.021 MHz timing (512 cycles/line, 313 lines/frame) and guest memory layout |
-| `shifter.lisp` | ST Shifter (`$FF8200-$FF8263`): video base, 16-entry 9-bit palette, 320x200x16 / 640x200x4 / 640x400 mono renderer |
+| `shifter.lisp` | ST Shifter (`$FF8200-$FF8263`): video base, 16-entry 9-bit palette, and the picture's lines over `src/isa/stshift`'s pixel |
 | `mfp.lisp` | MC68901 MFP (`$FFFA01-$FFFA2F`): Timers A–D (delay and Timer B HBlank event-count), vectored IPL 6 IRQs |
 | `ym2149.lisp` | YM2149 PSG (`$FF8800-$FF88FF`) and MC6850 keyboard/MIDI ACIA (`$FFFC00-$FFFC07`) stubs |
 | `mem.lisp` | 24-bit ST memory map, Bus Error generation on unmapped/ROM writes, cycle clock, and `m68k-bus` hooks |

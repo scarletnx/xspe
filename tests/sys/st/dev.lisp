@@ -53,6 +53,21 @@
   (say 0 "hi norm " (hex (screen-pixel 0 0) 6) " " (hex (screen-pixel 1 0) 6)
        " gpip " (hex (st-read8 #xFFFA01) 2))
 
+  ;; a line shows memory, colours and video base as they were when it was drawn
+  (st-write8 #xFF8260 1)
+  (st-write16 #x020000 0) (st-write16 #x020002 0) (st-write16 #x0200A0 0) (st-write16 #x0200A2 0)
+  (st-write16 #x020140 0) (st-write16 #x020142 0) (st-write16 #x028140 #x8000) (st-write16 #x028142 0)
+  (st-write16 #xFF8240 #x0007) (st-write16 #xFF8242 #x0770)
+  (shifter-render-line +first-active-line+)
+  (st-write8 #x020000 #x80)                             ; line 0 is drawn
+  (st-write8 #x0200A0 #x80)
+  (shifter-render-line (+ +first-active-line+ 1))
+  (st-write16 #xFF8240 #x0700)
+  (st-write8 #xFF8203 #x80)                             ; the video base: #x028000
+  (shifter-render-line (+ +first-active-line+ 2))
+  (say 0 "frame line0 " (hex (screen-pixel 0 0) 6) " line2 " (hex (screen-pixel 0 2) 6)
+       " line3 " (hex (screen-pixel 1 3) 6) " line4 " (hex (screen-pixel 0 4) 6) " " (hex (screen-pixel 1 5) 6))
+
   ;; 3. YM2149 PSG register select and R/W
   (st-write8 #xFF8800 7)                ; mixer register
   (st-write8 #xFF8802 #x38)

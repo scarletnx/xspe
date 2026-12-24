@@ -10,7 +10,7 @@
     #:*mmu-memconf* #:*bus-errors* #:*unmapped*
     #:st-clock-usec #:st-power-on #:st-step #:st-run #:st-cycles
     ;; memory regions (sched.lisp)
-    #:+ram+ #:+ram-max+ #:+rom+ #:+rom-max+ #:+screen+ #:+prg-load-base+
+    #:+ram+ #:+ram-max+ #:+rom+ #:+rom-max+ #:+prg-load-base+
     ;; Shifter, MFP, YM2149 and bus (shifter.lisp, mfp.lisp, ym2149.lisp, mem.lisp)
     #:*vid-base* #:*vid-mode* #:*vid-sync* #:*vid-palette*
     #:shifter-read8 #:shifter-write8 #:shifter-read16 #:shifter-write16 #:shifter-rgb

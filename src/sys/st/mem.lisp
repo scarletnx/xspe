@@ -154,7 +154,8 @@
     (declare (type u32 addr))
     (cond
       ((< addr *ram-size*)
-       (mem-write 8 (+ +ram+ addr) v))
+       (mem-write 8 (+ +ram+ addr) v)
+       (st-written addr))
       ((/= (st-rom-hit addr) #xFFFFFFFF)
        ;; Writes to ROM raise Bus Error on ST
        (st-bus-error addr 1))
@@ -180,7 +181,9 @@
     (cond
       ((< (+ addr 1) *ram-size*)
        (mem-write 8 (+ +ram+ addr) (logand (ash v -8) #xFF))
-       (mem-write 8 (+ +ram+ addr 1) (logand v #xFF)))
+       (mem-write 8 (+ +ram+ addr 1) (logand v #xFF))
+       (st-written addr)
+       (st-written (+ addr 1)))
       ((and (>= addr #xFF8200) (<= addr #xFF8262))
        (shifter-write16 (- addr #xFF8200) v))
       (t

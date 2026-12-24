@@ -2,6 +2,7 @@ pal white FFFFFF red FF0000 grn 00FF00 blu 0000FF mid 924924
 low p0 FFFFFF p1 FFFF00 p2 00FF00 p3 0000FF
 med p0 FF0000 p1 FFFF00 p2 00FF00 p3 0000FF
 hi norm 000000 FFFFFF gpip 00
+frame line0 0000FF line2 FFFF00 line3 0000FF line4 FFFF00 FF0000
 ym r7 38 r8 0F
 mfp tb before 0 ipl 6 vec 48 after 0
 mfp ta ipl 6 vec 4D

@@ -24,7 +24,6 @@
 (defconstant +ram-max+       #x00400000)
 (defconstant +rom+           #x00400000)  ; up to 256 KiB TOS ROM ($FC0000 or $E00000)
 (defconstant +rom-max+       #x00040000)
-(defconstant +screen+        #x00500000)  ; 640 x 400 x 4 bytes (#x00RRGGBB)
 (defconstant +prg-load-base+ #x00010000)  ; default GEMDOS basepage address
 
 (declaim (type m68k *cpu*))

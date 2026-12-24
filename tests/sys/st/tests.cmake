@@ -7,8 +7,9 @@
 # - st_kit: runs a generated .prg file through the st binary and checks --peek and --frame-hash.
 if(XSPE_MACHINE STREQUAL "st")
     set(st_t ${CMAKE_CURRENT_LIST_DIR})
-    set(st_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_ST})
+    set(st_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_STSHIFT} ${XSPE_ST})
     xspe_eval_test(st_dev ${st_lisp} ${st_t}/dev.lisp)
+    xspe_picture_tests(st ${st_lisp})
     xspe_eval_test(st_low ${st_lisp} ${st_t}/low.lisp ${st_t}/run.lisp)
     xspe_lower_test(st_low ${st_lisp} ${st_t}/low.lisp)
 endif()
