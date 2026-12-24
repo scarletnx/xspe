@@ -166,10 +166,6 @@
            (mem-read 16 (vip-chr-addr a) :le))
           (t 0))))
 
-(defun vip-read32 (pa)
-  (declare (type u32 pa))
-  (logior (vip-read16 pa) (ash (vip-read16 (+ pa 2)) 16)))
-
 (defun vip-write8 (pa v)
   (declare (type u32 pa) (type u8 v))
   (let* ((a (logand pa #x7FFFF))
@@ -197,12 +193,6 @@
           ((and (< bank 6) (>= a #x5E000)) (vip-reg-write16 a v))
           ((and (= bank 7) (>= (logand a #xFFFF) #x8000))
            (mem-write 16 (vip-chr-addr a) v :le))))
-  nil)
-
-(defun vip-write32 (pa v)
-  (declare (type u32 pa v))
-  (vip-write16 pa (logand v #xFFFF))
-  (vip-write16 (+ pa 2) (logand (ash v -16) #xFFFF))
   nil)
 
 ;;; ---- World / BG / Affine / OBJ Rendering -----------------------------------------------------
