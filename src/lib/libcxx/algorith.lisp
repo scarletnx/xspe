@@ -11,7 +11,6 @@
     (:clause "[algorithms]"
      :uses ("concepts" "type_traits" "iterator" "ranges" "utility" "optional" "initializer_list" "random"))
   (:namespace "std"
-    (:needs :function "ref" (:header "functional" :clause "[refwrap.helpers]"))
     (:needs :class "strong_ordering" (:header "compare" :clause "[cmp.strongord]"))
     (:needs :class "compare_three_way" (:header "compare" :clause "[comparisons.three.way]"))
     (:needs :class "uniform_int_distribution" (:header "random" :arity 1 :clause "[rand.dist.uni.int]"))

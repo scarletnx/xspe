@@ -1,7 +1,6 @@
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
-iterator: std::make_unsigned_t: needs of std::make_unsigned_t differ
 iterator: std::add_pointer_t: needs of std::add_pointer_t differ
 iterator: std::is_pointer_v: needs of std::is_pointer_v differ
 ranges: std::totally_ordered: needs of std::totally_ordered differ
@@ -17,12 +16,11 @@ random: std::unsigned_integral: needs of std::unsigned_integral differ
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-45 headers, 19 refusals, 5 names promised and not yet declared
-4765 declarations, 729 refused
+45 headers, 18 refusals, 5 names promised and not yet declared
+4755 declarations, 729 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
-iterator: std::make_unsigned_t: needs of std::make_unsigned_t differ
 iterator: std::add_pointer_t: needs of std::add_pointer_t differ
 iterator: std::is_pointer_v: needs of std::is_pointer_v differ
 ranges: std::totally_ordered: needs of std::totally_ordered differ
@@ -49,7 +47,7 @@ any: std::no_overload: no operator @@
 any: std::no_variable: undeclared variable Y
 any: std::no_libc: libc declares no LC-SPRINTF
 any: std::no_choice: no choice NOTHING
-any: std::not_used: std::vector is in header random, which any does not use
+any: std::not_used: std::vector is in header vector, which any does not use
 any: std::arity: optional takes 1 to 1 template arguments, given 2
 any: std::no_parameter: unknown type parameter T
 any: std::no_definition: no body and no reason (:defaulted, :deleted, :refused ...)

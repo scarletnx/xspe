@@ -8,8 +8,6 @@
     (:needs :enum "byte" (:header "cstddef" :clause "[cstddef.syn]"))
     (:needs :variable "is_reference_v" (:header "type_traits" :arity 1 :clause "[meta.unary.comp]"))
     (:needs :class "coroutine_handle" (:header "coroutine" :clause "[coroutine.handle]"))
-    (:needs :class "suspend_always" (:header "coroutine" :clause "[coroutine.trivial.awaitables]"))
-    (:needs :class "exception_ptr" (:header "exception" :clause "[propagation]"))
     (:needs :class "allocator" (:header "memory" :arity 1 :clause "[default.allocator]"))
     (:namespace "ranges"
       (:class "elements_of" (:clause "[ranges.elementsof]" :template

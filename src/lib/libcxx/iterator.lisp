@@ -11,8 +11,6 @@
   (:namespace "std"
     ;; group 1: <concepts>, <type_traits>, <compare>
     (:needs :concept "integral" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
-    (:needs :concept "signed_integral" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
-    (:needs :concept "floating_point" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
     (:needs :concept "copyable" (:header "concepts" :arity 1 :clause "[concepts.object]"))
     (:needs :concept "semiregular" (:header "concepts" :arity 1 :clause "[concepts.object]"))
     (:needs :concept "regular" (:header "concepts" :arity 1 :clause "[concepts.object]"))
@@ -22,18 +20,15 @@
     (:needs :concept "predicate" (:header "concepts" :clause "[concept.predicate]"))
     (:needs :concept "equivalence_relation" (:header "concepts" :clause "[concept.equiv]"))
     (:needs :concept "strict_weak_order" (:header "concepts" :clause "[concept.strictweakorder]"))
-    (:needs :concept "uniform_random_bit_generator" (:header "random" :arity 1 :clause "[rand.req.urng]"))
     (:needs :alias "common_reference_t" (:header "type_traits" :clause "[meta.trans.other]"))
     (:needs :alias "common_type_t" (:header "type_traits" :clause "[meta.trans.other]"))
     (:needs :alias "decay_t" (:header "type_traits" :arity 1 :clause "[meta.trans.other]"))
     (:needs :alias "make_signed_t" (:header "type_traits" :arity 1 :clause "[meta.trans.sign]"))
-    (:needs :alias "make_unsigned_t" (:header "type_traits" :arity 1 :clause "[meta.trans.sign]"))
     (:needs :alias "add_pointer_t" (:header "type_traits" :arity 1 :clause "[meta.trans.ptr]"))
     (:needs :variable "is_pointer_v" (:header "type_traits" :arity 1 :clause "[meta.unary.cat]"))
     (:needs :concept "three_way_comparable_with" (:header "compare" :clause "[cmp.concept]"))
     (:needs :alias "compare_three_way_result_t" (:header "compare" :clause "[cmp.result]"))
     ;; group 2 and group 5
-    (:needs :class "reference_wrapper" (:header "functional" :arity 1 :clause "[refwrap]"))
     (:needs :class "identity" (:header "functional" :clause "[func.identity]"))
     (:needs :class "char_traits" (:header "string" :arity 1 :clause "[char.traits]"))
     (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))
