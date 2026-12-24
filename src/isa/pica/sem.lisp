@@ -165,9 +165,8 @@
 ;;; A target is a word of the program. The scopes (IF, CALL, LOOP) close
 ;;; after the step (exec.lisp, PICA-CLOSE-SCOPES).
 
-(defun pica-call (cpu dest num)
+(defsemantics pica pica-call ((dest u32) (num u32))
   "the subroutine DEST .. DEST + NUM - 1 called: it returns to the word after the call"
-  (declare (type pica cpu) (type u32 dest num))
   (when (= (pica-calls cpu) 4)          ; full: the oldest entry dropped
     (dotimes (k 3)
       (setf (aref (pica-call-end cpu) k) (aref (pica-call-end cpu) (+ k 1))
@@ -179,9 +178,8 @@
         (pica-npc cpu) dest)
   nil)
 
-(defun pica-if (cpu taken dest num)
+(defsemantics pica pica-if ((taken (unsigned-byte 1)) (dest u32) (num u32))
   "IF: TAKEN runs on to the else part at DEST, which then skips to DEST + NUM; not taken goes to DEST"
-  (declare (type pica cpu) (type (unsigned-byte 1) taken) (type u32 dest num))
   (if (= taken 1)
       (progn
         (when (= (pica-ifs cpu) 8)
