@@ -17,7 +17,11 @@ if(XSPE_PLATFORM STREQUAL "android")
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_default_cpu_host ppc) # the PS3's PPU
 endif()
-set(XSPE_HOST ${xspe_default_cpu_host} CACHE STRING "the CPU host ISA: src/isa/<host>")
+if(xspe_default_cpu_host STREQUAL "" AND NOT DEFINED XSPE_HOST)
+    message(FATAL_ERROR "no CPU host for CMAKE_SYSTEM_PROCESSOR='${CMAKE_SYSTEM_PROCESSOR}': no "
+        "src/isa/*/cpuhost.cmake names it; pass -DXSPE_HOST=<host>")
+endif()
+set(XSPE_HOST "${xspe_default_cpu_host}" CACHE STRING "the CPU host ISA: src/isa/<host>")
 # the CPU hosts: the ISAs with a cpuhost.cmake, their facts (cmake/hostdefault.cmake)
 xspe_cpu_hosts(xspe_cpu_hosts)
 set_property(CACHE XSPE_HOST PROPERTY STRINGS ${xspe_cpu_hosts})
@@ -392,6 +396,13 @@ xspe_guests_sub_isas(XSPE_ISEL_GUESTS ${XSPE_GUESTS})
 set(XSPE_LISP)
 include(${CMAKE_CURRENT_LIST_DIR}/lib/opus/files.cmake)
 set(XSPE_OPUS ${XSPE_LISP})
+# XSPE_OGG: the Ogg page and packet demultiplexer (src/lib/ogg.lisp), which uses LIB.
+set(XSPE_OGG ${CMAKE_CURRENT_LIST_DIR}/lib/ogg.lisp)
+# XSPE_VORBIS: the Vorbis I decoder (src/lib/vorbis), which uses LIB and XSPE_OGG: the machines and tests that
+# decode Vorbis load it after XSPE_LIB and XSPE_OGG.
+set(XSPE_LISP)
+include(${CMAKE_CURRENT_LIST_DIR}/lib/vorbis/files.cmake)
+set(XSPE_VORBIS ${XSPE_LISP})
 # XSPE_MII: the Mii (src/lib/mii), which uses LIB: the machines with Miis and their tests load it after XSPE_LIB.
 set(XSPE_LISP)
 include(${CMAKE_CURRENT_LIST_DIR}/lib/mii/files.cmake)
@@ -540,6 +551,10 @@ set(XSPE_PRESENT ${XSPE_PRESENT_VK})
 # parts that need what is missing (the emulator binary) are left out, with
 # this list as the reason.
 set(XSPE_HOST_MISSING)
+# the build's C compiler makes the kit for a CPU host alone, also when its guests run in their interpreters
+if(NOT XSPE_HOST IN_LIST xspe_cpu_hosts)
+    list(APPEND XSPE_HOST_MISSING "a CPU host declaration (src/isa/${xspe_host_isa}/cpuhost.cmake, docs/isa.md)")
+endif()
 # prices for its forms: models of its own (cost/<model>.lisp, or ia32/cost/<model>.lisp for IA-32),
 # or its forms priced by core's generic CPU model (cost.lisp, as RV64 and a64/cost.lisp do)
 file(GLOB xspe_host_costs ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/cost/*.lisp

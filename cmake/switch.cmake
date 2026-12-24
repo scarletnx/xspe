@@ -428,12 +428,7 @@ if(DEFINED XSPE_WINDOW_MODEL AND NOT XSPE_WINDOW_MODEL STREQUAL "native")
     set(xspe_win_native OFF)
 endif()
 # SDL 3 probe shared by audio, window and input hosts
-find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
-find_library(XSPE_SDL3_LIBRARY SDL3)
-set(xspe_have_sdl3 OFF)
-if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY AND (NOT DEFINED XSPE_WITH_SDL3 OR XSPE_WITH_SDL3))
-    set(xspe_have_sdl3 ON)
-endif()
+include(${CMAKE_CURRENT_LIST_DIR}/sdl3.cmake)
 if(DEFINED CACHE{XSPE_NET_HOST} AND "$CACHE{XSPE_NET_HOST}" MATCHES "^(ON|OFF|TRUE|FALSE|YES|NO|1|0)$")
     if($CACHE{XSPE_NET_HOST})
         set(xspe_net_was auto)
@@ -914,8 +909,8 @@ xspe_switch(n64-gfx-check VAR XSPE_N64_GFX_CHECK
     DOC "each graphics task the HLE does also runs on the RSP first; their RDP commands are compared (src/sys/n64/gfx)")
 # Horizon's choices that differ by mode (the maintainer's answers of 2026-12-05): mle keeps what a
 # traditional emulator guarantees, hle does what is enough for a commercial game
-# macOS on arm64 has 16 KiB pages: a 4 KiB alias goes into a software table that recompiled code does not read
-if(XSPE_ON_WINDOWS OR (CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND XSPE_HOST STREQUAL "a64"))
+# macOS and iOS on arm64 have 16 KiB pages: a 4 KiB alias goes into a software table that recompiled code does not read
+if(XSPE_ON_WINDOWS OR (CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS)$" AND XSPE_HOST STREQUAL "a64"))
     set(xspe_shm_alias_hle OFF)
 else()
     set(xspe_shm_alias_hle ON)
@@ -2168,4 +2163,7 @@ if(NOT xspe_switches_reported)
         message(STATUS "Page tables: ${xspe_pt_default} (pt-sparse, from ${XSPE_SWITCH_FROM_pt-sparse})")
     endif()
     message(STATUS "isel superopt engines: ${XSPE_ISEL_SUPEROPT} (XSPE_ISEL_SUPEROPT, from ${XSPE_SWITCH_FROM_isel-superopt})")
+    if(WIN32 AND XSPE_AUDIO_HOST STREQUAL "auto" AND XSPE_AUDIO_HOST_IS MATCHES "^(asio|none)$")
+        message(STATUS "Audio (Windows): XSPE_AUDIO_HOST=auto resolved to ${XSPE_AUDIO_HOST_IS} because SDL 3 was not found; the kit has no sound without an ASIO driver (install SDL 3 or keep the archive's sdl3 folder beside xspe.exe)")
+    endif()
 endif()

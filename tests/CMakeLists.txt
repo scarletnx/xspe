@@ -927,9 +927,19 @@ add_test(NAME cmake_nvrm_sm COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
 # default XSPE_*_HOST=auto across platforms, native vs CI/dynamic (cmake/switch.cmake)
 add_test(NAME cmake_host_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostauto -P ${xspe_tests}/core/hostauto.cmake)
+# SDL 3 probe priority, same-prefix rule and Windows SDL3.dll staging (cmake/sdl3.cmake)
+add_test(NAME cmake_sdl3 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sdl3probe -P ${xspe_tests}/core/sdl3.cmake)
 # default XSPE_HOST from CMAKE_SYSTEM_PROCESSOR (cmake/hostdefault.cmake)
 add_test(NAME cmake_host_default COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostdefault.cmake)
+# the host OS facts (cmake/hostos.cmake): every system that the net host's auto takes sockets on has an arm
+add_test(NAME cmake_host_os COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostos -P ${xspe_tests}/core/hostos.cmake)
+# an ISA with no cpuhost.cmake has no kit, also in an interpreter-only build (src/files.cmake, XSPE_HOST_MISSING)
+add_test(NAME cmake_cpu_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpuhost -DGENERATOR=${CMAKE_GENERATOR} -DCC=${CMAKE_C_COMPILER}
+    -P ${xspe_tests}/cmake/cpu_host.cmake)
 # XSPE_VK_LIMITS=auto fallback to spec without vulkaninfo; explicit device stays strict (cmake/vklimits.cmake)
 add_test(NAME cmake_vklimits_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklimits_auto -P ${xspe_tests}/core/vklimits_auto.cmake)
