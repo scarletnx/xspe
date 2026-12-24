@@ -236,12 +236,14 @@
 
 (defun cxx-exprs (xs vars) (dolist (x xs) (cxx-expr x vars)))
 
+;; whether CLASS or one of its bases, all of them, declares NAME
+(defun cxx-inherits-p (class name)
+  (or (gethash (format nil "~A::~A" class name) *cxx-table*)
+      (gethash (format nil "~A::~A" class name) *cxx-fields*)
+      (some (lambda (base) (cxx-inherits-p base name)) (gethash class *cxx-bases*))))
+
 (defun cxx-member-p (name)
-  (and *cxx-class*
-       (loop for class = *cxx-class* then (first (gethash class *cxx-bases*))
-             while class
-             thereis (or (gethash (format nil "~A::~A" class name) *cxx-table*)
-                         (gethash (format nil "~A::~A" class name) *cxx-fields*)))))
+  (and *cxx-class* (cxx-inherits-p *cxx-class* name)))
 
 (defun cxx-entity-call (x vars)
   (let ((e (cxx-resolve (first x))))
@@ -424,8 +426,7 @@
       (or (not (and e (eq (first e) :class) (eql (third e) 0) (eql (fourth e) 0)))
           (gethash (format nil "~A::~A" q name) *cxx-table*)
           (gethash (format nil "~A::~A" q name) *cxx-fields*)
-          (let ((base (first (gethash q *cxx-bases*))))
-            (and base (cxx-static-member-p base name)))))))
+          (some (lambda (base) (cxx-static-member-p base name)) (gethash q *cxx-bases*))))))
 
 ;; (try body (:catch (name type) form...)... (:catch :all form...))
 (defun cxx-try (x vars)
@@ -647,7 +648,7 @@
                     (let ((*cxx-scopes* (list scope "std::" "")))
                       (multiple-value-bind (es bq) (cxx-lookup name)
                         (when (and es (not (equal bq q)))
-                          (setf (gethash q *cxx-bases*) (list bq))))))))
+                          (setf (gethash q *cxx-bases*) (append (gethash q *cxx-bases*) (list bq)))))))))
               (dolist (m (cxx-flat (cdddr d)))
                 (when (consp m)
                   (cond ((eq (first m) :field)
