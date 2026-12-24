@@ -77,7 +77,17 @@
     ;; the unwinder's: the exception in flight, its handles ([propagation]); ending the program ([terminate])
     :current-exception :exception-ref :exception-unref :rethrow-exception :uncaught-exceptions :abort
     ;; [hardware.interference]: the target's cache facts
-    :destructive-interference-size :constructive-interference-size))
+    :destructive-interference-size :constructive-interference-size
+    ;; <cstdint>: which integer type has a width, the greatest width or a pointer's is the ABI's
+    :signed-of-width :signed-least :signed-fast :signed-widest :signed-of-pointer
+    ;; <limits>: what the ABI and the target say of an arithmetic type beyond its least and greatest value
+    :integer-traps :float-limit
+    ;; <compare>: IEEE 754 totalOrder, and the weak order that agrees with it ([cmp.alg])
+    :total-order :weak-order
+    ;; a coroutine's frame ([coroutine.handle]) and the one that does nothing
+    :coroutine-resume :coroutine-destroy :coroutine-done :coroutine-promise :coroutine-from-promise :noop-coroutine
+    ;; what only the compiler records: the run-time type's object and the place of a call
+    :type-info-equal :type-info-before :type-info-hash :type-info-name :source-location))
 
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*
