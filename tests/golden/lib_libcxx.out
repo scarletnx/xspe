@@ -31,6 +31,7 @@ atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 iosfwd: std::char_traits: needs of std::char_traits differ
+fstream: std::string: needs of std::string differ
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
@@ -40,8 +41,15 @@ chrono: std::chrono::hours: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::days: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::weeks: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::months: std::ratio takes 2 to 2 template arguments, given 1
-96 headers, 42 refusals, 25 names promised and not yet declared
-9309 declarations, 1770 refused
+fstream: std::basic_filebuf::open: unknown name filesystem::path
+fstream: std::basic_ifstream::(constructor): unknown name filesystem::path
+fstream: std::basic_ifstream::open: unknown name filesystem::path
+fstream: std::basic_ofstream::(constructor): unknown name filesystem::path
+fstream: std::basic_ofstream::open: unknown name filesystem::path
+fstream: std::basic_fstream::(constructor): unknown name filesystem::path
+fstream: std::basic_fstream::open: unknown name filesystem::path
+101 headers, 50 refusals, 11 names promised and not yet declared
+9690 declarations, 1860 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -75,6 +83,7 @@ atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 iosfwd: std::char_traits: needs of std::char_traits differ
+fstream: std::string: needs of std::string differ
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
@@ -87,6 +96,13 @@ chrono: std::chrono::hours: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::days: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::weeks: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::months: std::ratio takes 2 to 2 template arguments, given 1
+fstream: std::basic_filebuf::open: unknown name filesystem::path
+fstream: std::basic_ifstream::(constructor): unknown name filesystem::path
+fstream: std::basic_ifstream::open: unknown name filesystem::path
+fstream: std::basic_ofstream::(constructor): unknown name filesystem::path
+fstream: std::basic_ofstream::open: unknown name filesystem::path
+fstream: std::basic_fstream::(constructor): unknown name filesystem::path
+fstream: std::basic_fstream::open: unknown name filesystem::path
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
 any: std::no_entity: unknown name no_such_function
