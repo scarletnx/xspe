@@ -23,7 +23,6 @@ commands src/dev/usb/xhci/xhci.lisp
 commands src/isa/pica/cmd.lisp
 commands src/sys/cyber/console.lisp
 commands src/sys/cyber/mt679.lisp
-commands src/sys/dreamcast/gdrom.lisp
 commands src/sys/dreamcast/maple.lisp
 commands src/sys/dreamcast/pvr.lisp
 commands src/sys/gba/save.lisp
