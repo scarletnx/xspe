@@ -68,36 +68,42 @@
         (dotimes (i n) (setf (aref (ttsec-dmem ts) (logand (+ dst i) #x3FFF)) (dev-dma-read8 (+ src i))))))
   nil)
 
-(defun ttsec-read (ts off)
-  (declare (type tegra-tsec ts) (type u32 off))
-  (cond ((= off #x1008) (ttsec-irqstat ts))
-        ((= off #x1018) (ttsec-irqmask ts))
-        ((= off #x104C) 0)                                  ; FALCON_IDLESTATE: idle (alula/tegra_slopemu tsec.c, UNVERIFIED)
-        ((= off #x1118) (logior (ttsec-r ts off) 2))
-        (t (dev-read ts off))))
+;;; ---- the registers -----------------------------------------------------------------------
 
-(defun ttsec-write (ts off v mask)
-  (declare (type tegra-tsec ts) (type u32 off v mask))
-  (let ((w (logand v mask)))
-    (declare (type u32 w))
-    (cond ((= off #x1000) (setf (ttsec-irqstat ts) (logior (ttsec-irqstat ts) w)) (ttsec-update-irq ts))
-          ((= off #x1004) (setf (ttsec-irqstat ts) (logand (ttsec-irqstat ts) (wrap 32 (lognot w)))) (ttsec-update-irq ts))
-          ((or (= off #x1008) (= off #x1018)) nil)
-          ((= off #x1010) (setf (ttsec-irqmask ts) (logior (ttsec-irqmask ts) w)) (ttsec-update-irq ts))
-          ((= off #x1014) (setf (ttsec-irqmask ts) (logand (ttsec-irqmask ts) (wrap 32 (lognot w)))) (ttsec-update-irq ts))
+(defun ttsec-cpuctl (ts)
+  "CPUCTL written: STARTCPU (bit 1) has no Falcon to start"
+  (declare (type tegra-tsec ts))
+  (when (logbitp 1 (ttsec-r ts #x1100))
+    (cond ((= (ttsec-answer ts) 1)
+           (dev-refuse ts 1 "tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX0 0h, MAILBOX1 B0B0B0B0h), "
+                       "the firmware not run (an open issue)")
+           (setf (ttsec-r ts #x1040) 0 (ttsec-r ts #x1044) #xB0B0B0B0 (ttsec-r ts #x1100) #x10
+                 (ttsec-answered ts) (+ (ttsec-answered ts) 1)))
           (t
-           (dev-store ts off v mask)
-           (cond ((= off #x1118) (ttsec-dma ts))
-                 ((and (= off #x1100) (logbitp 1 (ttsec-r ts off)) (= (ttsec-answer ts) 1))
-                  (dev-refuse ts 1 "tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX0 0h, MAILBOX1 B0B0B0B0h), "
-                              "the firmware not run (an open issue)")
-                  (setf (ttsec-r ts #x1040) 0 (ttsec-r ts #x1044) #xB0B0B0B0 (ttsec-r ts off) #x10
-                        (ttsec-answered ts) (+ (ttsec-answered ts) 1)
-                        (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
-                  (ttsec-update-irq ts))
-                 ((and (= off #x1100) (logbitp 1 (ttsec-r ts off)))
-                  (dev-refuse ts 0 "tegra tsec: the Falcon is not described (no ISA, signed firmware): it halts at once")
-                  (setf (ttsec-r ts off) #x10
-                        (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
-                  (ttsec-update-irq ts))))))
+           (dev-refuse ts 0 "tegra tsec: the Falcon is not described (no ISA, signed firmware): it halts at once")
+           (setf (ttsec-r ts #x1100) #x10)))
+    (setf (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
+    (ttsec-update-irq ts))
   nil)
+
+;; the other offsets are kept and no more (DEV-REG)
+(defdevice ttsec :size #x40000 :width 32 :lanes t :state (tegra-tsec ts :declared t)
+  :rest (dev-read ts off)
+  :rest-write ((dev-store ts off v mask)))
+
+(defdevreg ttsec irqsset   #x1000 :keep 0 :read (dev-reg ts #x1000)
+  :write ((setf (ttsec-irqstat ts) (logior (ttsec-irqstat ts) written)) (ttsec-update-irq ts)))
+(defdevreg ttsec irqsclr   #x1004 :keep 0 :read (dev-reg ts #x1004)
+  :write ((setf (ttsec-irqstat ts) (logand (ttsec-irqstat ts) (wrap 32 (lognot written)))) (ttsec-update-irq ts)))
+(defdevreg ttsec irqstat-r #x1008 :access :ro :read (ttsec-irqstat ts))
+(defdevreg ttsec irqmset   #x1010 :keep 0 :read (dev-reg ts #x1010)
+  :write ((setf (ttsec-irqmask ts) (logior (ttsec-irqmask ts) written)) (ttsec-update-irq ts)))
+(defdevreg ttsec irqmclr   #x1014 :keep 0 :read (dev-reg ts #x1014)
+  :write ((setf (ttsec-irqmask ts) (logand (ttsec-irqmask ts) (wrap 32 (lognot written)))) (ttsec-update-irq ts)))
+(defdevreg ttsec irqmask-r #x1018 :access :ro :read (ttsec-irqmask ts))
+;; FALCON_IDLESTATE: idle (alula/tegra_slopemu tsec.c, UNVERIFIED)
+(defdevreg ttsec idlestate #x104C :place (dev-reg ts #x104C) :read 0)
+(defdevreg ttsec cpuctl    #x1100 :place (dev-reg ts #x1100) :write ((ttsec-cpuctl ts)))
+(defdevreg ttsec dmatrfcmd #x1118 :place (dev-reg ts #x1118) :read (logior (dev-reg ts #x1118) 2) :write ((ttsec-dma ts)))
+
+(define-device-access ttsec :read ttsec-read :write ttsec-write)
