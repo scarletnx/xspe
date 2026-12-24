@@ -70,8 +70,8 @@ if(XSPE_MACHINE STREQUAL "gba")
     # the machine's own E2D-COMPOSE over frames whose memories change between their lines (compose.lisp): the golden
     # is what the composition written by hand draws from the same writes
     set(gba_compose ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_ISEL_CORE}
-        ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS} ${PROJECT_SOURCE_DIR}/src/isa/nds2d/loops.lisp
-        ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp ${XSPE_PSG} ${XSPE_GBADS} ${XSPE_GBA}
+        ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS} ${PROJECT_SOURCE_DIR}/src/isa/nds2d/loops.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objloops.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objlines.lisp ${XSPE_PSG} ${XSPE_GBADS} ${XSPE_GBA}
         ${PROJECT_SOURCE_DIR}/src/sys/gba/compose.lisp ${CMAKE_CURRENT_LIST_DIR}/compose.lisp)
     xspe_eval_test(gba_compose ${gba_compose} ${CMAKE_CURRENT_LIST_DIR}/runcompose.lisp)
     xspe_lower_test(gba_compose ${gba_compose})

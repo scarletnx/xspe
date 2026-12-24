@@ -56,7 +56,7 @@ if(XSPE_MACHINE STREQUAL "nds")
     # bank that moves (compose.lisp): the golden is what the composition written by hand draws from the same writes
     set(nds_compose ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
-        ${PROJECT_SOURCE_DIR}/src/isa/nds2d/loops.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp ${XSPE_GBADS}
+        ${PROJECT_SOURCE_DIR}/src/isa/nds2d/loops.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objloops.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objlines.lisp ${XSPE_GBADS}
         ${XSPE_NDS} ${PROJECT_SOURCE_DIR}/src/sys/nds/compose.lisp ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/compose.lisp)
     xspe_eval_test(nds_compose ${nds_compose} ${nds_t}/runboot.lisp)
     xspe_lower_test(nds_compose ${nds_compose})

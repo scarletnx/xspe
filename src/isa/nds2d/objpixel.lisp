@@ -142,14 +142,28 @@
   nil)
 (define-executor p2o-step p2o :illegal p2o-illegal)
 
-(defun p2o-bind (p e)
-  "engine E's object memories as the board maps them"
-  (declare (type p2o p) (type e2d e))
-  (dotimes (i 131072) (setf (aref (p2o-ovram p) i) (e2d-vram e 16 +sp-obj+ (* 2 i))))
-  (dotimes (i 256) (setf (aref (p2o-opal p) i) (e2d-pal e 16 (+ (* (e2d-id e) #x400) #x200 (* 2 i)))))
-  (when (= (e2d-agb e) 0)
+(defconstant +p2o-unit-pal+ 16)
+(defconstant +p2o-unit-ext+ 17)
+
+(defun p2o-sync (p e changed)
+  "the objects' memories as the board maps them for engine E, those that CHANGED names: a bit for each 16 KiB of their
+   VRAM from 0, then +P2O-UNIT-PAL+ and +P2O-UNIT-EXT+"
+  (declare (type p2o p) (type e2d e) (type u64 changed))
+  (dotimes (u 16)
+    (when (logbitp u changed)
+      (let ((from (* u 8192)))
+        (declare (type u32 from))
+        (dotimes (i 8192) (setf (aref (p2o-ovram p) (+ from i)) (e2d-vram e 16 +sp-obj+ (* 2 (+ from i))))))))
+  (when (logbitp +p2o-unit-pal+ changed)
+    (dotimes (i 256) (setf (aref (p2o-opal p) i) (e2d-pal e 16 (+ (* (e2d-id e) #x400) #x200 (* 2 i))))))
+  (when (and (= (e2d-agb e) 0) (logbitp +p2o-unit-ext+ changed))
     (dotimes (i 4096) (setf (aref (p2o-oext p) i) (e2d-vram e 16 +sp-objext+ (* 2 i)))))
   nil)
+
+(defun p2o-bind (p e)
+  "all of engine E's object memories"
+  (declare (type p2o p) (type e2d e))
+  (p2o-sync p e (- (ash 1 18) 1)))
 
 (defmacro p2o-emit (stage)
   `(setf (aref (p2o-program p) (p2o-steps p)) ,(p2o-stage stage) (p2o-steps p) (+ (p2o-steps p) 1)))

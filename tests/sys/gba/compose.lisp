@@ -1,5 +1,5 @@
-;;;; compose.lisp - the machine's E2D-COMPOSE (src/sys/gba/compose.lisp) on frames whose memories change between their
-;;;; lines, drawn through GPU-LINE. The golden is what the composition as written by hand
+;;;; compose.lisp - the machine's E2D-COMPOSE and E2D-DRAW-OBJECTS (src/sys/gba/compose.lisp) on frames whose memories change between their
+;;;; lines, drawn through GPU-LINE. The golden is what the composition and the objects as written by hand
 ;;;; (tests/isa/nds2d/before.lisp) draws from the same writes (the same program with that file in the place of
 ;;;; lines.lisp and compose.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -27,6 +27,9 @@
   (when (= line 79) (t-fill #x06000800 32))                      ; the map
   (when (= line 99) (bus-write 16 #x05000002 #x1234))
   (when (= line 119) (t-fill #x06010000 64))                     ; above the backgrounds' 64 KiB
+  (when (= line 129) (t-fill #x07000000 8))                      ; OAM
+  (when (= line 139) (bus-write 16 #x05000202 #x2345))           ; the objects' palette
+  (when (= line 149) (t-fill #x06014000 64))                     ; tiles of the objects, those a bitmap mode shows
   nil)
 
 (defun t-frame (f)
@@ -47,14 +50,16 @@
   (gba-gpu-reset)
   (io-reset)
   (t-fill #x06000000 24576)
+  (t-fill #x07000000 256)
+  (bus-write 16 #x0400004C #x2300)
   (dotimes (i 512) (bus-write 16 (+ #x05000000 (* 2 i)) (logand (t-random) #x7FFF)))
   ;; mode 0: BG0 a text background of 16 colours, BG1 one of 256 whose tiles are at 48 KiB, so that its last tiles lie
   ;; above the backgrounds' 64 KiB
   (bus-write 16 #x04000008 #x0100)
   (bus-write 16 #x0400000A #x028C)
-  (bus-write 16 #x04000000 #x0300)
+  (bus-write 16 #x04000000 #x1340)
   (t-frame 0)
-  (bus-write 16 #x04000000 #x0404)                              ; mode 4: a bitmap of 256 colours
+  (bus-write 16 #x04000000 #x1444)                              ; mode 4: a bitmap of 256 colours
   (t-frame 1)
-  (bus-write 16 #x04000000 #x0414)                              ; its second frame
+  (bus-write 16 #x04000000 #x1454)                              ; its second frame
   (t-frame 2))

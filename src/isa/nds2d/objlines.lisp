@@ -1,5 +1,5 @@
 ;;;; objlines.lisp - the objects' line by the rules of an object's pixel (objpixel.lisp) as loops over it (loops.lisp):
-;;;; what E2D-OBJECTS (obj.lisp) does, into the same lines. No machine draws by it yet.
+;;;; what E2D-OBJECTS did (tests/isa/nds2d/before.lisp, the judge's old side), into the same lines.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.nds2d)

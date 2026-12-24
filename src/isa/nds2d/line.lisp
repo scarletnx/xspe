@@ -97,7 +97,7 @@
       (dotimes (k 2)
         (setf (aref (e2d-mref-x e) k) (aref (e2d-ref-x e) k) (aref (e2d-mref-y e) k) (aref (e2d-ref-y e) k))))
     (when (and (= (e2d-on e) 1) (or (= display 1) (= capturing 1)))
-      (e2d-objects e line)
+      (e2d-draw-objects e line)
       (e2d-compose e line))
     (dotimes (x (e2d-width))
       (setq c (cond ((= (e2d-on e) 0) (if (= (e2d-id e) 0) 0 #x3F3F3F))

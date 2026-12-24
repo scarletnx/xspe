@@ -6,6 +6,7 @@
 
 (declaim (type u32 *cap-seed*))
 (defvar *cap-seed* #x6C8E9CF5)
+(defvar *cap-program* (make-p2c))
 
 (defun cap-random ()
   (setq *cap-seed* (logxor *cap-seed* (wrap 32 (ash *cap-seed* 13)))
@@ -33,7 +34,7 @@
 (defmacro p2c-stage-of (name) (p2c-stage name))
 
 (define-entry main "main" ()
-  (let ((p (make-p2c)) (bad 0) (n 0))
+  (let ((p *cap-program*) (bad 0) (n 0))
     (declare (type u32 bad n))
     (dotimes (s 20000)
       (let* ((r (cap-random)) (three (logand r 1)) (source (logand (ash r -1) 3))

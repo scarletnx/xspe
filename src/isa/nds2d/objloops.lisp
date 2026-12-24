@@ -1,5 +1,5 @@
 ;;;; objloops.lisp - the rules of an object's pixel (objpixel.lisp) as loops over a line of pixels
-;;;; (src/core/pixelloops.lisp). No machine draws by them yet, so the tests alone load them.
+;;;; (src/core/pixelloops.lisp). The boards draw their objects by them (E2D-DRAW-OBJECTS, src/sys/{nds,gba}/compose.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.nds2d)

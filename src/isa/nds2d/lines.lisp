@@ -14,7 +14,7 @@
          (from 0))
     (declare (type u32 agb cnt wide three from))
     (p2-assemble p e y)
-    (when (= three 1) (bg-3d-line e y))
+    (when (= three 1) (kind-case e nil (bg-3d-line e y)))       ; a GBA build has no 3D
     (when (= (p2-loops-load p (p2-program p) (p2-steps p)) 0)
       (host-write-string "nds2d: the line's program cannot run as loops; the line is not drawn") (host-newline)
       (return-from p2-compose nil))
