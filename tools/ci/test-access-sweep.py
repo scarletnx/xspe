@@ -211,6 +211,9 @@ TO_DEV = """(defstruct (toy-dev (:include dev::dev)) (kicks 0 :type u8))
   (dev::dev-store d off v)
   nil)
 """
+# a function that has taken the name of an inherited slot's accessor
+TO_NAME = TO_DEV + """(defun toy-dev-regs (d off) (declare (type toy-dev d) (type u16 off)) (aref (dev::dev-regs d) (logand (ash off -2) 63)))
+"""
 TO_SCU = """(defparameter *toy-scu* (dev::make-dev))
 (defun toy-scu-write (off v)
   (declare (type u16 off) (type u32 v))
@@ -357,6 +360,8 @@ CASES = [
      [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#xFFFFFFFF')) + '(defun toy-write8')],
      ['--fn', 'toy-dev-write'], 0,
      'no difference'),
+    ("a function by the name of an inherited slot's accessor", [('(defun toy-write8', TO_NAME + '(defun toy-write8')],
+     [('(defun toy-write8', TO_NAME.replace('(ash off -2) 63', '(ash off -2) 31') + '(defun toy-write8')], [], 1, 'in toy-dev-regs'),
     ("a bit that the baseline device's store has and its register lacks", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
      [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#x7FFFFFFF')) + '(defun toy-write8')],
      ['--fn', 'toy-dev-write'], 1,

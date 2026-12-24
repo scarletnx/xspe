@@ -346,22 +346,25 @@ class Readers:
     def places(self, name, instance, wanted, deep=1):
         """the slots of the structure NAME at INSTANCE, its included structure's too: ({place: bits}, {array: its elements' bits}).
         Of a structure in it, those whose accessors are in WANTED"""
-        package, prefix, _, include, own = self.structs[name]
+        package, prefix = self.structs[name][:2]
         scalars, arrays = {}, {}
-        above = include
-        while above in self.structs:
-            own, above = [*self.structs[above][4], *own], self.structs[above][3]
-        for slot, kind in own:
-            place = f'({package}::{prefix}{slot} {instance})'
-            if type_bits(kind):
-                scalars[place] = type_bits(kind)
-            elif element_bits(kind):
-                arrays[place] = element_bits(kind)
-            elif bare(kind) in self.structs and deep:
-                more = self.places(bare(kind), place, wanted, deep - 1)
-                scalars.update((p, b) for p, b in more[0].items() if bare(p[1:].split()[0]) in wanted)
-                arrays.update((p, b) for p, b in more[1].items() if bare(p[1:].split()[0]) in wanted)
+        for of in reversed(self.above(name)):
+            for slot, kind in self.structs[of][4]:
+                # by the accessor of NAME, or where a function has taken that name by the one of the structure that has the slot itself
+                taken = of != name and bare(prefix + slot) in self.functions
+                reader = f'{self.structs[of][0]}::{self.structs[of][1]}{slot}' if taken else f'{package}::{prefix}{slot}'
+                self.place(f'({reader} {instance})', kind, wanted, deep, scalars, arrays)
         return scalars, arrays
+
+    def place(self, place, kind, wanted, deep, scalars, arrays):
+        """the slot PLACE of the type KIND into SCALARS or ARRAYS, or the slots of the structure that it holds"""
+        if type_bits(kind):
+            scalars[place] = type_bits(kind)
+        elif element_bits(kind):
+            arrays[place] = element_bits(kind)
+        elif bare(kind) in self.structs and deep:
+            for more, out in zip(self.places(bare(kind), place, wanted, deep - 1), (scalars, arrays)):
+                out.update((p, b) for p, b in more.items() if bare(p[1:].split()[0]) in wanted)
 
     def above(self, name):
         """the structure NAME and those that it includes"""
