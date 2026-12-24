@@ -1,6 +1,7 @@
 ;;;; soc.lisp - the Switch's Tegra X1 (T210) as a bus: its physical memory map, its devices, the board around them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
+;;; BY HAND (#4131): the bus picks a block by its address range, a 32-bit word with a lane mask at a time, and the UART,
+;;; I2C, SPI, SDMMC and XUSB windows pick an instance so. Wanted: DEFBUSMAP (src/core/busmap.lisp) whose writes carry lanes.
 ;;;;
 ;;;; The machine's hardware in a build with the devices switch (the lle
 ;;;; mode): physical addresses ([HEKATE] bdk/soc/t210.h; the T210 TRM
@@ -565,46 +566,48 @@
         (setq any 1)))
     any))
 
-(defun lic-read (off)
-  "read a T210 LIC/ICTLR register at byte offset OFF within 6000_4000h-6000_45FFh (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (let ((idx (ash off -8))
-        (reg (logand off #xFF)))
-    (declare (type u32 idx reg))
-    (if (>= idx 6)
-        0
-        (let ((pending (logior (aref *lic-isr* idx) (aref *lic-fir* idx))))
-          (declare (type u32 pending))
-          (cond ((= reg #x00) (logand pending (aref *lic-cpu-ier* idx) (wrap 32 (lognot (aref *lic-iep-class* idx)))))
-                ((= reg #x04) (logand pending (aref *lic-cop-ier* idx) (wrap 32 (lognot (aref *lic-cop-iep-class* idx)))))
-                ((= reg #x08) (logand pending (aref *lic-cpu-ier* idx) (aref *lic-iep-class* idx)))
-                ((= reg #x0C) (logand pending (aref *lic-cop-ier* idx) (aref *lic-cop-iep-class* idx)))
-                ((= reg #x10) pending)
-                ((= reg #x14) (aref *lic-fir* idx))
-                ((= reg #x20) (aref *lic-cpu-ier* idx))
-                ((= reg #x2C) (aref *lic-iep-class* idx))
-                ((= reg #x30) (aref *lic-cop-ier* idx))
-                ((= reg #x3C) (aref *lic-cop-iep-class* idx))
-                (t 0))))))
-
-(defun lic-write (off v mask)
-  "write a T210 LIC/ICTLR register at byte offset OFF within 6000_4000h-6000_45FFh (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (let ((idx (ash off -8))
-        (reg (logand off #xFF))
-        (bits (logand v mask)))
-    (declare (type u32 idx reg bits))
-    (when (< idx 6)
-      (cond ((= reg #x18) (setf (aref *lic-fir* idx) (logior (aref *lic-fir* idx) bits)))
-            ((= reg #x1C) (setf (aref *lic-fir* idx) (logand (aref *lic-fir* idx) (wrap 32 (lognot bits)))))
-            ((= reg #x24) (setf (aref *lic-cpu-ier* idx) (logior (aref *lic-cpu-ier* idx) bits)))
-            ((= reg #x28) (setf (aref *lic-cpu-ier* idx) (logand (aref *lic-cpu-ier* idx) (wrap 32 (lognot bits)))))
-            ((= reg #x2C) (setf (aref *lic-iep-class* idx) (dev-merge (aref *lic-iep-class* idx) v mask)))
-            ((= reg #x34) (setf (aref *lic-cop-ier* idx) (logior (aref *lic-cop-ier* idx) bits)))
-            ((= reg #x38) (setf (aref *lic-cop-ier* idx) (logand (aref *lic-cop-ier* idx) (wrap 32 (lognot bits)))))
-            ((= reg #x3C) (setf (aref *lic-cop-iep-class* idx) (dev-merge (aref *lic-cop-iep-class* idx) v mask))))
-      (lic-sync-idx idx)))
-  nil)
+;; the six controllers, 256 bytes each; a write anywhere in one of them makes its VIRQ_CPU and VFIQ_CPU again
+(defdevice t210-lic :size #x1000 :width 32 :lanes t :aligned t
+  :rest 0
+  :rest-write ((when (< (ash off -8) 6) (lic-sync-idx (ash off -8)))))
+(defdevreg t210-lic virq-cpu (#x0 :count 6 :stride #x100) :access :ro
+  :read (logand (logior (aref *lic-isr* i) (aref *lic-fir* i))
+                (aref *lic-cpu-ier* i) (wrap 32 (lognot (aref *lic-iep-class* i))))
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic virq-cop (#x4 :count 6 :stride #x100) :access :ro
+  :read (logand (logior (aref *lic-isr* i) (aref *lic-fir* i))
+                (aref *lic-cop-ier* i) (wrap 32 (lognot (aref *lic-cop-iep-class* i))))
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic vfiq-cpu (#x8 :count 6 :stride #x100) :access :ro
+  :read (logand (logior (aref *lic-isr* i) (aref *lic-fir* i)) (aref *lic-cpu-ier* i) (aref *lic-iep-class* i))
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic vfiq-cop (#xC :count 6 :stride #x100) :access :ro
+  :read (logand (logior (aref *lic-isr* i) (aref *lic-fir* i)) (aref *lic-cop-ier* i) (aref *lic-cop-iep-class* i))
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic isr (#x10 :count 6 :stride #x100) :access :ro :read (logior (aref *lic-isr* i) (aref *lic-fir* i))
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic fir (#x14 :count 6 :stride #x100) :access :ro :read (aref *lic-fir* i) :write ((lic-sync-idx i)))
+(defdevreg t210-lic fir-set (#x18 :count 6 :stride #x100) :access :ro :read 0
+  :write ((setf (aref *lic-fir* i) (logior (aref *lic-fir* i) v)) (lic-sync-idx i)))
+(defdevreg t210-lic fir-clr (#x1C :count 6 :stride #x100) :access :ro :read 0
+  :write ((setf (aref *lic-fir* i) (logand (aref *lic-fir* i) (wrap 32 (lognot v)))) (lic-sync-idx i)))
+(defdevreg t210-lic cpu-ier (#x20 :count 6 :stride #x100) :access :ro :read (aref *lic-cpu-ier* i)
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic cpu-ier-set (#x24 :count 6 :stride #x100) :access :ro :read 0
+  :write ((setf (aref *lic-cpu-ier* i) (logior (aref *lic-cpu-ier* i) v)) (lic-sync-idx i)))
+(defdevreg t210-lic cpu-ier-clr (#x28 :count 6 :stride #x100) :access :ro :read 0
+  :write ((setf (aref *lic-cpu-ier* i) (logand (aref *lic-cpu-ier* i) (wrap 32 (lognot v)))) (lic-sync-idx i)))
+(defdevreg t210-lic cpu-iep-class (#x2C :count 6 :stride #x100) :place (aref *lic-iep-class* i)
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic cop-ier (#x30 :count 6 :stride #x100) :access :ro :read (aref *lic-cop-ier* i)
+  :write ((lic-sync-idx i)))
+(defdevreg t210-lic cop-ier-set (#x34 :count 6 :stride #x100) :access :ro :read 0
+  :write ((setf (aref *lic-cop-ier* i) (logior (aref *lic-cop-ier* i) v)) (lic-sync-idx i)))
+(defdevreg t210-lic cop-ier-clr (#x38 :count 6 :stride #x100) :access :ro :read 0
+  :write ((setf (aref *lic-cop-ier* i) (logand (aref *lic-cop-ier* i) (wrap 32 (lognot v)))) (lic-sync-idx i)))
+(defdevreg t210-lic cop-iep-class (#x3C :count 6 :stride #x100) :place (aref *lic-cop-iep-class* i)
+  :write ((lic-sync-idx i)))
+(define-device-access t210-lic :read lic-read :write lic-write)
 
 (defun tmr-irq-num (i)
   "T210 TMR index 0..9 (TMR1..TMR9, TMR0) -> LIC IRQ / GIC SPI number (UNVERIFIED live boot)"
@@ -731,60 +734,81 @@
 
 ;;; ---- the small blocks ------------------------------------------------------------------------
 
-(defun car-read (off)
-  "a PLL's BASE with its LOCK while it is enabled; a SET or CLR register reads as the register it acts on"
+(defun car-pll-base (off)
   (declare (type u32 off))
-  (if (or (= off #x340) (= off #x344) (= off #x450) (= off #x454))
-      *cpug-rst*
-      (let* ((sc (car-set-clr off))
-             (v (dev-read *car* (if (= sc #xFFFF) off (ldb (byte 16 0) sc)))))
-        (cond ((and (or (= off #x80) (= off #x90) (= off #xA0) (= off #xB0) (= off #xC0) (= off #xD0) (= off #xE0) (= off #xE8)
-                        (= off #x4B8) (= off #x4E8) (= off #x4FC) (= off #x590) (= off #x5A4) (= off #x5E8) (= off #x67C))
-                    (logbitp 30 v))
-               (logior v (ash 1 27)))
-              ;; PLLE_MISC (ECh) bit 11 is PLLE_LOCK when PLLE_BASE (E8h) is enabled ([T210TRM] 5.2.35)
-              ((and (= off #xEC) (logtest (dev-read *car* #xE8) #xC0000000))
-               (logior v (ash 1 11)))
-              (t v)))))
+  (let ((v (dev-reg *car* off)))
+    (if (logbitp 30 v) (logior v (ash 1 27)) v)))
 
-(defun car-set-clr (off)
-  "the register a SET or CLR register at OFF acts on, and 1 for SET, 0 for CLR; #xFFFF when OFF is neither"
-  (declare (type u32 off))
-  (cond ((= off #x300) #x10004) ((= off #x304) #x0004) ((= off #x308) #x10008) ((= off #x30C) #x0008)
-        ((= off #x310) #x1000C) ((= off #x314) #x000C) ((= off #x320) #x10010) ((= off #x324) #x0010)
-        ((= off #x328) #x10014) ((= off #x32C) #x0014) ((= off #x330) #x10018) ((= off #x334) #x0018)
-        ((= off #x430) #x10358) ((= off #x434) #x0358) ((= off #x438) #x1035C) ((= off #x43C) #x035C)
-        ((= off #x440) #x10360) ((= off #x444) #x0360) ((= off #x448) #x10364) ((= off #x44C) #x0364)
-        ((= off #x470) #x1004C) ((= off #x474) #x004C)
-        ((= off #x284) #x10280) ((= off #x288) #x0280) ((= off #x290) #x1028C) ((= off #x294) #x028C)
-        ((= off #x29C) #x10298) ((= off #x2A0) #x0298) ((= off #x2A8) #x102A4) ((= off #x2AC) #x02A4)
-        (t #xFFFF)))
+(defun car-plle-misc ()
+  (let ((v (dev-reg *car* #xEC)))
+    (if (logtest (dev-reg *car* #xE8) #xC0000000) (logior v (ash 1 11)) v)))
 
-(defun car-write (off v mask)
-  (declare (type u32 off v mask))
-  (let ((sc (car-set-clr off)))
-    (cond ((= off #x058)
-           (let ((w (dev-merge (dev-reg *car* #x058) v mask)))
-             (if (logbitp 31 w)
-                 (let ((win (logand w #xF)))
-                   (setf (dev-reg *car* #x05C) (logand (ash (* 38400000 (+ win 1)) -15) #xFFFF)
-                         (dev-reg *car* #x058) (logand w #x7FFFFFFF)))
-                 (setf (dev-reg *car* #x058) w))))
-          ((= off #x05C) nil)
-          ((or (= off #x340) (= off #x450))
-           (setq *cpug-rst* (logior *cpug-rst* (logand v mask))))
-          ((or (= off #x344) (= off #x454))
-           (let ((was (logior (soc-cpu-running 0) (ash (soc-cpu-running 1) 1) (ash (soc-cpu-running 2) 2)
-                              (ash (soc-cpu-running 3) 3))))
-             (setq *cpug-rst* (logand *cpug-rst* (wrap 32 (lognot (logand v mask)))))
-             (dotimes (n 4)
-               (when (and (= (soc-cpu-running n) 1) (not (logbitp n was)))
-                 (say 1 "nx soc: CCPLEX core " (udec n) " out of reset at " (hex (soc-cpu-reset-vector) 10))))))
-          ((= sc #xFFFF)
-           (dev-store *car* off v mask))
-          ((logbitp 16 sc) (dev-set-bits *car* (ldb (byte 16 0) sc) (logand v mask)))
-          (t (dev-clear-bits *car* (ldb (byte 16 0) sc) (logand v mask)))))
+(defun car-osc-freq-det (v mask)
+  "OSC_FREQ_DET (058h): a trigger (31) counts the oscillator's cycles into OSC_FREQ_DET_STATUS (05Ch) at once"
+  (declare (type u32 v mask))
+  (let ((w (dev-merge (dev-reg *car* #x058) v mask)))
+    (if (logbitp 31 w)
+        (let ((win (logand w #xF)))
+          (setf (dev-reg *car* #x05C) (logand (ash (* 38400000 (+ win 1)) -15) #xFFFF)
+                (dev-reg *car* #x058) (logand w #x7FFFFFFF)))
+        (setf (dev-reg *car* #x058) w)))
   nil)
+
+(defun car-release-cpus (bits)
+  (declare (type u32 bits))
+  (let ((was (logior (soc-cpu-running 0) (ash (soc-cpu-running 1) 1) (ash (soc-cpu-running 2) 2)
+                     (ash (soc-cpu-running 3) 3))))
+    (setq *cpug-rst* (logand *cpug-rst* (wrap 32 (lognot bits))))
+    (dotimes (n 4)
+      (when (and (= (soc-cpu-running n) 1) (not (logbitp n was)))
+        (say 1 "nx soc: CCPLEX core " (udec n) " out of reset at " (hex (soc-cpu-reset-vector) 10)))))
+  nil)
+
+(defdevice t210-car :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *car* off)
+  :rest-write ((dev-store *car* off v mask)))
+;; RST_DEVICES_x and CLK_OUT_ENB_x by their SET and CLR registers, which read as the register that they act on
+(defdevreg t210-car set-004 (#x300 :count 3 :stride #x8) :access :ro :read (dev-reg *car* (+ #x004 (* #x4 i)))
+  :write ((dev-set-bits *car* (+ #x004 (* #x4 i)) v)))
+(defdevreg t210-car clr-004 (#x304 :count 3 :stride #x8) :access :ro :read (dev-reg *car* (+ #x004 (* #x4 i)))
+  :write ((dev-clear-bits *car* (+ #x004 (* #x4 i)) v)))
+(defdevreg t210-car set-010 (#x320 :count 3 :stride #x8) :access :ro :read (dev-reg *car* (+ #x010 (* #x4 i)))
+  :write ((dev-set-bits *car* (+ #x010 (* #x4 i)) v)))
+(defdevreg t210-car clr-010 (#x324 :count 3 :stride #x8) :access :ro :read (dev-reg *car* (+ #x010 (* #x4 i)))
+  :write ((dev-clear-bits *car* (+ #x010 (* #x4 i)) v)))
+(defdevreg t210-car set-358 (#x430 :count 4 :stride #x8) :access :ro :read (dev-reg *car* (+ #x358 (* #x4 i)))
+  :write ((dev-set-bits *car* (+ #x358 (* #x4 i)) v)))
+(defdevreg t210-car clr-358 (#x434 :count 4 :stride #x8) :access :ro :read (dev-reg *car* (+ #x358 (* #x4 i)))
+  :write ((dev-clear-bits *car* (+ #x358 (* #x4 i)) v)))
+(defdevreg t210-car set-04c #x470 :access :ro :read (dev-reg *car* #x04C)
+  :write ((dev-set-bits *car* #x04C v)))
+(defdevreg t210-car clr-04c #x474 :access :ro :read (dev-reg *car* #x04C)
+  :write ((dev-clear-bits *car* #x04C v)))
+(defdevreg t210-car set-280 (#x284 :count 4 :stride #xC) :access :ro :read (dev-reg *car* (+ #x280 (* #xC i)))
+  :write ((dev-set-bits *car* (+ #x280 (* #xC i)) v)))
+(defdevreg t210-car clr-280 (#x288 :count 4 :stride #xC) :access :ro :read (dev-reg *car* (+ #x280 (* #xC i)))
+  :write ((dev-clear-bits *car* (+ #x280 (* #xC i)) v)))
+;; PLL BASE: LOCK (27) while ENABLE (30) is set
+(defdevreg t210-car pll-base (#x80 :count 7 :stride #x10) :access :ro :read (car-pll-base off)
+  :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-e8 #xE8 :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-4b8 #x4B8 :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-4e8 #x4E8 :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-4fc #x4FC :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-590 #x590 :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-5a4 #x5A4 :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-5e8 #x5E8 :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car pll-base-67c #x67C :access :ro :read (car-pll-base off) :write ((dev-store *car* off v mask)))
+;; PLLE_MISC: PLLE_LOCK (11) while PLLE_BASE (E8h) is enabled ([T210TRM] 5.2.35)
+(defdevreg t210-car plle-misc #xEC :access :ro :read (car-plle-misc) :write ((dev-store *car* off v mask)))
+(defdevreg t210-car osc-freq-det #x058 :access :ro :read (dev-reg *car* #x058) :write ((car-osc-freq-det v mask)))
+(defdevreg t210-car osc-freq-det-status #x05C :access :ro :read (dev-reg *car* #x05C))
+;; RST_CPUG_CMPLX_SET (340h, 450h) and _CLR (344h, 454h)
+(defdevreg t210-car rst-cpug-cmplx-set (#x340 :count 2 :stride #x110) :access :ro :read *cpug-rst*
+  :write ((setq *cpug-rst* (logior *cpug-rst* v))))
+(defdevreg t210-car rst-cpug-cmplx-clr (#x344 :count 2 :stride #x110) :access :ro :read *cpug-rst*
+  :write ((car-release-cpus v)))
+(define-device-access t210-car :read car-read :write car-write)
 
 ;;; ---- the CCPLEX's blocks ------------------------------------------------------------------------
 
@@ -809,11 +833,6 @@
       #x004
       (case (ash (- idx 8) -4) (0 #x2C4) (1 #x2D8) (2 #x5B0) (3 #x5B4) (4 #x5B8) (5 #x5BC) (t #x5C0))))
 
-(defun pmc-sec-disable-p (off)
-  "true if OFF is one of SEC_DISABLE, SEC_DISABLE2 to 8 (a bit set stays set until the reset)"
-  (declare (type u32 off))
-  (or (= off #x004) (= off #x2C4) (= off #x2D8) (and (>= off #x5B0) (<= off #x5C0))))
-
 (defun pmc-scratch-lock-bit (off read)
   "1 if the secure scratch register at OFF is locked against writes (READ 0) or reads (READ 1)"
   (declare (type u32 off read))
@@ -826,12 +845,6 @@
 
 (defun pmc-scratch-locked-p (off) (declare (type u32 off)) (= (pmc-scratch-lock-bit off 0) 1))
 (defun pmc-scratch-read-locked-p (off) (declare (type u32 off)) (= (pmc-scratch-lock-bit off 1) 1))
-
-(defun pmc-read (off)
-  (declare (type u32 off))
-  (cond ((or (= off #x30) (= off #x34)) (logand (dev-read *pmc* off) (lognot #x100)))
-        ((pmc-scratch-read-locked-p off) 0)
-        (t (dev-read *pmc* off))))
 
 (defun pmc-reboot-preserve-p (off)
   "true if the register at PMC offset OFF is a scratch register, which a reset of the machine keeps: SCRATCH0-23, 24-42,
@@ -866,12 +879,13 @@
           *soc-pmc-reset-src* 0)
     nil))
 
-(defun misc-write (off v mask)
-  "APB_MISC write: GP_HIDREV (804h) and PP_STRAPPING_OPT_A (008h) are read-only."
-  (declare (type u32 off v mask))
-  (unless (or (= off #x804) (= off #x008))
-    (dev-store *misc* off v mask))
-  nil)
+(defdevice t210-misc :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *misc* off)
+  :rest-write ((dev-store *misc* off v mask)))
+;; PP_STRAPPING_OPT_A and GP_HIDREV: read only
+(defdevreg t210-misc pp-strapping-opt-a #x008 :access :ro :read (dev-reg *misc* #x008))
+(defdevreg t210-misc gp-hidrev #x804 :access :ro :read (dev-reg *misc* #x804))
+(define-device-access t210-misc :read misc-read :write misc-write)
 
 (defun pinmux-write (off v mask)
   "PINMUX_AUX write: LOCK (bit 7) is sticky-1; writes are ignored once locked until reset."
@@ -880,51 +894,55 @@
     (dev-store *pinmux* off v mask))
   nil)
 
-(defun pmc-write (off v mask)
-  (declare (type u32 off v mask))
-  (cond
-    ;; PMC_CLAMP_STATUS (2Ch), PMC_PWRGATE_STATUS (38h), and IO_DPD{,2}_STATUS (1BCh, 1C4h) are RO.
-    ((or (= off #x2C) (= off #x38) (= off #x1BC) (= off #x1C4)) nil)
-    ;; PMC_SEC_DISABLE (04h) and SEC_DISABLE2..8: sticky-1 bits (cannot clear until reset).
-    ((pmc-sec-disable-p off)
-     (setf (dev-reg *pmc* off) (logior (dev-reg *pmc* off) (logand v mask))))
-    ;; Locked scratch registers ignore writes while their SEC_DISABLE write-lock bit is set.
-    ((pmc-scratch-locked-p off) nil)
-    (t
-     (dev-store *pmc* off v mask)
-     (when (and (= off #x00) (logbitp 4 (dev-reg *pmc* off)))
-       (setq *soc-pmc-reset-req* 1
-             *soc-pmc-reset-src* 3))
-     (when (and (= off #x30) (logbitp 8 (dev-reg *pmc* off)))
-       (let* ((partid (ldb (byte 5 0) (dev-reg *pmc* off)))
-              (b (ash 1 partid))
-              (next (logxor (dev-reg *pmc* #x38) b)))
-         (declare (type u32 partid b next))
-         (setf (dev-reg *pmc* #x38) next)
-         (when (= (logand next b) 0)
-           (dev-set-bits *pmc* #x2C b))
-         (dev-clear-bits *pmc* off #x100)))
-     (when (= off #x34)
-       (dev-clear-bits *pmc* #x2C (dev-reg *pmc* off))
-       (setf (dev-reg *pmc* off) 0))
-     (when (or (= off #x1B8) (= off #x1C0))
-       (let* ((req (dev-reg *pmc* off))
-              (code (ash req -30))
-              (pads (logand req #x3FFFFFFF))
-              (st (if (= off #x1B8) #x1BC #x1C4)))
-         (declare (type u32 req code pads st))
-         (cond ((= code 1) (dev-clear-bits *pmc* st pads))
-               ((= code 2) (dev-set-bits *pmc* st pads)))
-         (setf (dev-reg *pmc* off) pads)))))
+(defun pmc-pwrgate-toggle ()
+  "PWRGATE_TOGGLE with START (8): the partition PARTID (4:0) turns on or off in PWRGATE_STATUS at once"
+  (let* ((partid (ldb (byte 5 0) (dev-reg *pmc* #x30)))
+         (b (ash 1 partid))
+         (next (logxor (dev-reg *pmc* #x38) b)))
+    (declare (type u32 partid b next))
+    (setf (dev-reg *pmc* #x38) next)
+    (when (= (logand next b) 0)
+      (dev-set-bits *pmc* #x2C b))
+    (dev-clear-bits *pmc* #x30 #x100))
   nil)
 
-(defun tmr-index (off)
-  "timer index 0..9 for T210 TMR PTV/PCR offset OFF, or 10 if none (UNVERIFIED)"
+(defun pmc-dpd-req (off)
   (declare (type u32 off))
-  (let ((w (logand off #xFFFC)))
-    (cond ((< w #x10) (ash w -3))
-          ((and (>= w #x50) (< w #x90)) (+ 2 (ash (- w #x50) -3)))
-          (t 10))))
+  (let* ((req (dev-reg *pmc* off))
+         (code (ash req -30))
+         (pads (logand req #x3FFFFFFF))
+         (st (if (= off #x1B8) #x1BC #x1C4)))
+    (declare (type u32 req code pads st))
+    (cond ((= code 1) (dev-clear-bits *pmc* st pads))
+          ((= code 2) (dev-set-bits *pmc* st pads)))
+    (setf (dev-reg *pmc* off) pads))
+  nil)
+
+;; the offsets that are not listed: the scratch registers among them answer to their locks
+(defdevice t210-pmc :size #x1000 :width 32 :lanes t :aligned t
+  :rest (if (pmc-scratch-read-locked-p off) 0 (dev-read *pmc* off))
+  :rest-write ((unless (pmc-scratch-locked-p off) (dev-store *pmc* off v mask))))
+(defdevreg t210-pmc cntrl #x00 :place (dev-reg *pmc* #x00)
+  :write ((when (logbitp 4 (dev-reg *pmc* #x00))
+            (setq *soc-pmc-reset-req* 1
+                  *soc-pmc-reset-src* 3))))
+;; SEC_DISABLE, SEC_DISABLE2 to 8: a bit set stays set until the reset
+(defdevreg t210-pmc sec-disable #x004 :place (dev-reg *pmc* #x004) :fields ((locks 0 32 :w1s)))
+(defdevreg t210-pmc sec-disable2 #x2C4 :place (dev-reg *pmc* #x2C4) :fields ((locks 0 32 :w1s)))
+(defdevreg t210-pmc sec-disable3 #x2D8 :place (dev-reg *pmc* #x2D8) :fields ((locks 0 32 :w1s)))
+(defdevreg t210-pmc sec-disable4-8 (#x5B0 :count 5) :place (dev-reg *pmc* (+ #x5B0 (* 4 i))) :fields ((locks 0 32 :w1s)))
+(defdevreg t210-pmc clamp-status #x2C :access :ro :read (dev-reg *pmc* #x2C))
+(defdevreg t210-pmc pwrgate-toggle #x30 :place (dev-reg *pmc* #x30) :read (logand (dev-reg *pmc* #x30) (lognot #x100))
+  :write ((when (logbitp 8 (dev-reg *pmc* #x30)) (pmc-pwrgate-toggle))))
+(defdevreg t210-pmc remove-clamping #x34 :place (dev-reg *pmc* #x34) :read (logand (dev-reg *pmc* #x34) (lognot #x100))
+  :write ((dev-clear-bits *pmc* #x2C (dev-reg *pmc* #x34))
+          (setf (dev-reg *pmc* #x34) 0)))
+(defdevreg t210-pmc pwrgate-status #x38 :access :ro :read (dev-reg *pmc* #x38))
+;; IO_DPD_REQ, IO_DPD2_REQ and their STATUS registers
+(defdevreg t210-pmc io-dpd-req (#x1B8 :count 2 :stride 8) :place (dev-reg *pmc* (+ #x1B8 (* 8 i)))
+  :write ((pmc-dpd-req (+ #x1B8 (* 8 i)))))
+(defdevreg t210-pmc io-dpd-status (#x1BC :count 2 :stride 8) :access :ro :read (dev-reg *pmc* (+ #x1BC (* 8 i))))
+(define-device-access t210-pmc :read pmc-read :write pmc-write)
 
 (defun wdt-tmr-src-index (src)
   "map T210 WDT_CFG.TMR_SRC (0..15) to *tmr-ptv* index (0..9), or 10 if none (UNVERIFIED live boot)"
@@ -1004,79 +1022,55 @@
   (soc-sync-tmr-irqs)
   nil)
 
-(defun wdt-read (off)
-  "read T210 WDT0..WDT4 register at TMR offset OFF (#x100..#x19F, stride #x20; UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (let ((idx (ash (- off #x100) -5))
-        (reg (logand off #x1F)))
-    (declare (type u32 idx reg))
-    (cond ((= reg #x00) (aref *wdt-cfg* idx))
-          ((= reg #x04) (aref *wdt-status* idx))
-          ((or (= reg #x08) (= reg #x0C)) 0)
-          (t (dev-read *tmr* off)))))
+(defun tmr-pcr-read (i)
+  (declare (type u32 i))
+  (logior (if (logbitp i *tmr-irq*) (ash 1 30) 0) (aref *tmr-cnt* i)))
 
-(defun wdt-write (off v mask)
-  "write T210 WDT0..WDT4 register at TMR offset OFF (#x100..#x19F, stride #x20; UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (let ((idx (ash (- off #x100) -5))
-        (reg (logand off #x1F))
-        (bits (logand v mask)))
-    (declare (type u32 idx reg bits))
-    (cond ((= reg #x00)
-           (setf (aref *wdt-cfg* idx) (dev-merge (aref *wdt-cfg* idx) v mask)))
-          ((= reg #x04) nil)
-          ((= reg #x08)
-           (when (logbitp 0 bits)
-             (let* ((raw-per (ldb (byte 8 4) (aref *wdt-cfg* idx)))
-                    (per (if (= raw-per 0) 1 raw-per)))
-               (declare (type u32 raw-per per))
-               (setf (aref *wdt-status* idx) (logior 1 (ash per 4)))))
-           (when (and (logbitp 1 bits) (/= (aref *wdt-unlocked* idx) 0))
-             (setf (aref *wdt-status* idx) 0
-                   (aref *wdt-unlocked* idx) 0)))
-          ((= reg #x0C)
-           (setf (aref *wdt-unlocked* idx) (if (= bits #xC45A) 1 0)))
-          (t (dev-store *tmr* off v mask))))
+(defun tmr-pcr-write (i bits)
+  "INTR_CLR (30) clears the timer's interrupt"
+  (declare (type u32 i bits))
+  (when (logbitp 30 bits)
+    (setq *tmr-irq* (logand *tmr-irq* (wrap 32 (lognot (ash 1 i)))))
+    (soc-sync-tmr-irqs))
   nil)
 
-(defun tmr-read (off)
-  (declare (type u32 off))
-  (cond ((= off #x10) (wrap 32 *soc-us*))
-        ((and (>= off #x100) (< off #x1A0)) (wdt-read off))
-        ((= off #x1A0) *tmr-irq*)
-        (t (let ((i (tmr-index off)))
-             (declare (type u32 i))
-             (cond ((>= i 10) (dev-read *tmr* off))
-                   ((= (logand off 4) 0) (aref *tmr-ptv* i))
-                   (t (logior (if (logbitp i *tmr-irq*) (ash 1 30) 0)
-                              (aref *tmr-cnt* i))))))))
-
-(defun tmr-write (off v mask)
-  (declare (type u32 off v mask))
-  (cond ((or (= off #x10) (= off #x1A0)) nil)
-        ((and (>= off #x100) (< off #x1A0)) (wdt-write off v mask))
-        (t (let ((i (tmr-index off)))
-             (declare (type u32 i))
-             (cond ((>= i 10) (dev-store *tmr* off v mask))
-                   ((= (logand off 4) 0)
-                    (let ((n (dev-merge (aref *tmr-ptv* i) v mask)))
-                      (setf (aref *tmr-ptv* i) n
-                            (aref *tmr-cnt* i) (ldb (byte 29 0) n))))
-                   (t
-                    (when (logbitp 30 (logand v mask))
-                      (setq *tmr-irq* (logand *tmr-irq* (wrap 32 (lognot (ash 1 i)))))
-                      (soc-sync-tmr-irqs)))))))
+(defun wdt-command (idx bits)
+  "START_COUNTER (0), DISABLE_COUNTER (1, after the unlock pattern)"
+  (declare (type u32 idx bits))
+  (when (logbitp 0 bits)
+    (let* ((raw-per (ldb (byte 8 4) (aref *wdt-cfg* idx)))
+           (per (if (= raw-per 0) 1 raw-per)))
+      (declare (type u32 raw-per per))
+      (setf (aref *wdt-status* idx) (logior 1 (ash per 4)))))
+  (when (and (logbitp 1 bits) (/= (aref *wdt-unlocked* idx) 0))
+    (setf (aref *wdt-status* idx) 0
+          (aref *wdt-unlocked* idx) 0))
   nil)
 
-(defun evp-read (off)
-  (declare (type u32 off))
-  (aref *evp-regs* (logand (ash off -2) #xFF)))
+(defdevice t210-tmr :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *tmr* off)
+  :rest-write ((dev-store *tmr* off v mask)))
+;; TMR1, TMR2 (0h) and TMR3 to TMR0 (50h): PTV and PCR
+(defdevreg t210-tmr tmr-a-ptv (#x0 :count 2 :stride 8) :place (aref *tmr-ptv* i)
+  :write ((setf (aref *tmr-cnt* i) (ldb (byte 29 0) (aref *tmr-ptv* i)))))
+(defdevreg t210-tmr tmr-a-pcr (#x4 :count 2 :stride 8) :access :ro :read (tmr-pcr-read i) :write ((tmr-pcr-write i v)))
+(defdevreg t210-tmr tmr-b-ptv (#x50 :count 8 :stride 8) :place (aref *tmr-ptv* (+ 2 i))
+  :write ((setf (aref *tmr-cnt* (+ 2 i)) (ldb (byte 29 0) (aref *tmr-ptv* (+ 2 i))))))
+(defdevreg t210-tmr tmr-b-pcr (#x54 :count 8 :stride 8) :access :ro :read (tmr-pcr-read (+ 2 i))
+  :write ((tmr-pcr-write (+ 2 i) v)))
+(defdevreg t210-tmr timerus-cntr-1us #x10 :access :ro :read (wrap 32 *soc-us*))
+(defdevreg t210-tmr shared-intr-status #x1A0 :access :ro :read *tmr-irq*)
+;; WDT0 to WDT4 (100h, stride 20h): CONFIG, STATUS, COMMAND, UNLOCK_PATTERN (UNVERIFIED live boot)
+(defdevreg t210-tmr wdt-config (#x100 :count 5 :stride #x20) :place (aref *wdt-cfg* i))
+(defdevreg t210-tmr wdt-status (#x104 :count 5 :stride #x20) :access :ro :read (aref *wdt-status* i))
+(defdevreg t210-tmr wdt-command (#x108 :count 5 :stride #x20) :access :ro :read 0 :write ((wdt-command i v)))
+(defdevreg t210-tmr wdt-unlock-pattern (#x10C :count 5 :stride #x20) :access :ro :read 0
+  :write ((setf (aref *wdt-unlocked* i) (if (= v #xC45A) 1 0))))
+(define-device-access t210-tmr :read tmr-read :write tmr-write)
 
-(defun evp-write (off v mask)
-  (declare (type u32 off v mask))
-  (let ((idx (logand (ash off -2) #xFF)))
-    (setf (aref *evp-regs* idx) (dev-merge (aref *evp-regs* idx) v mask)))
-  nil)
+(defdevice t210-evp :size #x400 :width 32 :lanes t :aligned t)
+(defdevreg t210-evp vector (0 :count 256) :place (aref *evp-regs* i))
+(define-device-access t210-evp :read evp-read :write evp-write)
 
 (defun evp-cop-vector (kind)
   "read T210 EVP_COP_*_VECTOR (kind 0..7 -> 6000_F200h + kind*4, UNVERIFIED live boot)"
@@ -1107,40 +1101,36 @@
   (declare (type u32 n))
   (ldb (byte 1 n) *flow-cpu-halted*))
 
-(defun flow-read (off)
-  "read a T210 FLOW_CTLR register at byte offset OFF within 6000_7000h-6000_7FFFh"
-  (declare (type u32 off))
-  (dev-read *flow* off))
-
-(defun flow-write (off v mask)
-  (declare (type u32 off v mask))
-  (let ((csr-n (case off (#x08 0) (#x18 1) (#x20 2) (#x28 3) (t 4))))
-    (declare (type u32 csr-n))
-    (if (< csr-n 4)
-        ;; CPU<n>_CSR: bits 14 (EVENT_FLAG) and 15 (INTR_FLAG) are W1C; retain other R/W bits.
-        (let* ((cur (dev-reg *flow* off))
-               (w1c (logand #xC000 v mask))
-               (rw-mask (logand mask (lognot #xC000)))
-               (nv (logior (logand cur (lognot rw-mask) (lognot w1c))
-                           (logand v rw-mask))))
-          (setf (dev-reg *flow* off) nv))
-        (progn
-          (dev-store *flow* off v mask)
-          (when (and (= off #x40) (logbitp 0 (dev-reg *flow* off)))
-            (dev-set-bits *flow* off 2))
-          (when (= off #x04)
-            (let ((nv (dev-reg *flow* off)))
-              (setq *flow-cop-halt-reg* nv
-                    *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0))))
-          (let ((halt-n (case off (#x00 0) (#x14 1) (#x1C 2) (#x24 3) (t 4))))
-            (declare (type u32 halt-n))
-            (when (< halt-n 4)
-              (let ((mode (ash (dev-reg *flow* off) -29))
-                    (bit (ash 1 halt-n)))
-                (if (= mode 0)
-                    (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
-                    (setq *flow-cpu-halted* (logior *flow-cpu-halted* bit)))))))))
+(defun flow-halt-events (n off)
+  "HALT_CPU<n>_EVENTS at OFF holds core N halted while its mode (31:29) is not 0"
+  (declare (type u32 n off))
+  (let ((mode (ash (dev-reg *flow* off) -29))
+        (bit (ash 1 n)))
+    (if (= mode 0)
+        (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
+        (setq *flow-cpu-halted* (logior *flow-cpu-halted* bit))))
   nil)
+
+;; read a T210 FLOW_CTLR register at byte offset OFF within 6000_7000h-6000_7FFFh
+(defdevice t210-flow :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *flow* off)
+  :rest-write ((dev-store *flow* off v mask)))
+;; CPU<n>_CSR: EVENT_FLAG (14) and INTR_FLAG (15) are W1C
+(defdevreg t210-flow cpu0-csr #x08 :place (dev-reg *flow* #x08)
+  :fields ((low 0 14) (event-flag 14 1 :w1c) (intr-flag 15 1 :w1c) (high 16 16)))
+(defdevreg t210-flow cpu-csr (#x18 :count 3 :stride 8) :place (dev-reg *flow* (+ #x18 (* 8 i)))
+  :fields ((low 0 14) (event-flag 14 1 :w1c) (intr-flag 15 1 :w1c) (high 16 16)))
+(defdevreg t210-flow halt-cpu0-events #x00 :place (dev-reg *flow* #x00) :write ((flow-halt-events 0 #x00)))
+(defdevreg t210-flow halt-cpu-events (#x14 :count 3 :stride 8) :place (dev-reg *flow* (+ #x14 (* 8 i)))
+  :write ((flow-halt-events (+ 1 i) (+ #x14 (* 8 i)))))
+(defdevreg t210-flow halt-cop-events #x04 :place (dev-reg *flow* #x04)
+  :write ((let ((nv (dev-reg *flow* #x04)))
+            (setq *flow-cop-halt-reg* nv
+                  *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0)))))
+;; RAM_REPAIR: REQ (0) is done at once, STS (1) set
+(defdevreg t210-flow ram-repair #x40 :place (dev-reg *flow* #x40)
+  :write ((when (logbitp 0 (dev-reg *flow* #x40)) (dev-set-bits *flow* #x40 2))))
+(define-device-access t210-flow :read flow-read :write flow-write)
 
 (defun flow-cpu-sync (n irq fiq event wait-state)
   "sync FLOW_CTLR halt/powergate state for core N (0-3) with pending IRQ/FIQ/EVENT/WAIT-STATE;
@@ -1267,20 +1257,10 @@
   (tuart-pump *uartd*)
   (soc-serial))
 
-(defun pwm-read (o)
-  "read T210 PWM controller register at offset O (7000_A000h-7000_A0FFh): PWM_CSR_0..3 at 00h/10h/20h/30h"
-  (declare (type u32 o))
-  (if (and (< o #x40) (= (logand o #xF) 0))
-      (aref *pwm-csr* (ash o -4))
-      0))
-
-(defun pwm-write (o v mask)
-  "write T210 PWM controller register at offset O (7000_A000h-7000_A0FFh): PWM_CSR_0..3 at 00h/10h/20h/30h"
-  (declare (type u32 o v mask))
-  (when (and (< o #x40) (= (logand o #xF) 0))
-    (let ((ch (ash o -4)))
-      (setf (aref *pwm-csr* ch) (dev-merge (aref *pwm-csr* ch) v mask))))
-  nil)
+;; PWM (7000_A000h): PWM_CSR_0..3 at stride 10h
+(defdevice t210-pwm :size #x100 :width 32 :lanes t :aligned t)
+(defdevreg t210-pwm csr (0 :count 4 :stride #x10) :place (aref *pwm-csr* i))
+(define-device-access t210-pwm :read pwm-read :write pwm-write)
 
 (defun soc-uart-read (o)
   "UART-A (+0, 64 bytes), B (+40h, 64 bytes), C, D and E (+200h, +300h, +400h, 256 bytes each) ([T210TRM] 2.1)"
@@ -1305,23 +1285,25 @@
   (soc-serial)
   nil)
 
-(defun sb-write (off v mask)
-  "write a T210 SB register at OFF (0..FFFh, SB base at +200h; UNVERIFIED live boot)"
+(defun sb-vector-write (off v mask)
   (declare (type u32 off v mask))
-  (cond ((= off #x200)
-         ;; SB_CSR (6000_C200h): bit 4 PIROM_DISABLE and bit 1 NS_RST_VEC_WR_DIS are sticky-1
-         (let* ((old (dev-reg *sb* #x200))
-                (new (dev-merge old v mask))
-                (sticky (logand old #x12)))
-           (declare (type u32 old new sticky))
-           (setf (dev-reg *sb* #x200) (logior new sticky))))
-        ((or (= off #x230) (= off #x234) (= off #x300))
-         ;; SB_AA64_RESET_LOW/HIGH (230h/234h) and SB_CPU_RESET_VECTOR (300h):
-         ;; block non-secure writes when SB_CSR.NS_RST_VEC_WR_DIS (bit 1) is set.
-         (unless (and (/= *soc-ns* 0) (logbitp 1 (dev-reg *sb* #x200)))
-           (dev-store *sb* off v mask)))
-        (t (dev-store *sb* off v mask)))
+  (unless (and (/= *soc-ns* 0) (logbitp 1 (dev-reg *sb* #x200)))
+    (dev-store *sb* off v mask))
   nil)
+
+(defdevice t210-sb :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *sb* off)
+  :rest-write ((dev-store *sb* off v mask)))
+;; SB_CSR: PIROM_DISABLE (4) and NS_RST_VEC_WR_DIS (1) are sticky-1
+(defdevreg t210-sb csr #x200 :access :ro :read (dev-reg *sb* #x200)
+  :write ((setf (dev-reg *sb* #x200)
+            (logior (dev-merge (dev-reg *sb* #x200) v mask) (logand (dev-reg *sb* #x200) #x12)))))
+;; SB_AA64_RESET_LOW and HIGH (230h, 234h), SB_CPU_RESET_VECTOR (300h): a non-secure write is dropped under
+;; SB_CSR.NS_RST_VEC_WR_DIS
+(defdevreg t210-sb aa64-reset (#x230 :count 2) :access :ro :read (dev-reg *sb* off)
+  :write ((sb-vector-write off v mask)))
+(defdevreg t210-sb cpu-reset-vector #x300 :access :ro :read (dev-reg *sb* #x300) :write ((sb-vector-write off v mask)))
+(define-device-access t210-sb :read sb-regs-read :write sb-write)
 
 (defun soc-cpu-reset-vector ()
   "the CPUs' AArch64 reset vector as SB_AA64_RESET_LOW and _HIGH hold it"
@@ -1349,28 +1331,41 @@
       (wrap 64 (+ *ctr-base* (- (ctr-ticks *soc-us*) (ctr-ticks *ctr-us*))))
       *ctr-base*))
 
-(defun sysctr-read (off)
-  (declare (type u32 off))
-  (cond ((= off #x08) (ldb (byte 32 0) (soc-counter)))
-        ((= off #x0C) (ldb (byte 32 32) (soc-counter)))
-        (t (dev-read *sysctr* off))))
 
-(defun sysctr1-read (off)
-  "T210 SYSCTR1 (7010_0000h..7010_0FFFh): read-only view of the system counter (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((= off #x00) (ldb (byte 32 0) (soc-counter)))
-        ((= off #x04) (ldb (byte 32 32) (soc-counter)))
-        (t 0)))
 
-(defun sysctr-write (off v mask)
+;; SYSCTR1 (7010_0000h): a read-only view of the system counter (UNVERIFIED live boot)
+(defdevice t210-sysctr1 :size #x1000 :width 32 :lanes t :aligned t)
+(defdevreg t210-sysctr1 cntcv0 #x00 :access :ro :read (ldb (byte 32 0) (soc-counter)))
+(defdevreg t210-sysctr1 cntcv1 #x04 :access :ro :read (ldb (byte 32 32) (soc-counter)))
+(define-device-access t210-sysctr1 :read sysctr1-read :write sysctr1-write)
+
+(defun sysctr-set-count (off v mask)
+  "a write of CNTCV0 (08h) or CNTCV1 (0Ch): that half of the count, from now on"
   (declare (type u32 off v mask))
-  (unless (= off #x04)
-    (let ((now (soc-counter)))
-      (cond ((= off #x08) (setq *ctr-base* (logior (logand now (ash #xFFFFFFFF 32)) (dev-merge (ldb (byte 32 0) now) v mask))))
-            ((= off #x0C) (setq *ctr-base* (logior (ash (dev-merge (ldb (byte 32 32) now) v mask) 32) (ldb (byte 32 0) now))))
-            (t (setq *ctr-base* now) (dev-store *sysctr* off v mask)))
-      (setq *ctr-us* *soc-us*)))
+  (let ((now (soc-counter)))
+    (if (= off #x08)
+        (setq *ctr-base* (logior (logand now (ash #xFFFFFFFF 32)) (dev-merge (ldb (byte 32 0) now) v mask)))
+        (setq *ctr-base* (logior (ash (dev-merge (ldb (byte 32 32) now) v mask) 32) (ldb (byte 32 0) now))))
+    (setq *ctr-us* *soc-us*))
   nil)
+
+(defun sysctr-control (off v mask)
+  "a write of any other register: the count stands where it is, then the register is stored"
+  (declare (type u32 off v mask))
+  (setq *ctr-base* (soc-counter))
+  (dev-store *sysctr* off v mask)
+  (setq *ctr-us* *soc-us*)
+  nil)
+
+(defdevice t210-sysctr :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *sysctr* off)
+  :rest-write ((sysctr-control off v mask)))
+(defdevreg t210-sysctr reg04 #x04 :access :ro :read (dev-reg *sysctr* #x04))
+(defdevreg t210-sysctr cntcv0 #x08 :access :ro :read (ldb (byte 32 0) (soc-counter))
+  :write ((sysctr-set-count off v mask)))
+(defdevreg t210-sysctr cntcv1 #x0C :access :ro :read (ldb (byte 32 32) (soc-counter))
+  :write ((sysctr-set-count off v mask)))
+(define-device-access t210-sysctr :read sysctr-read :write sysctr-write)
 
 (defun rtc-seconds ()
   "current T210 RTC seconds from *soc-us* + *rtc-sec-off* (UNVERIFIED live boot)"
@@ -1407,58 +1402,36 @@
   (rtc-sync-irq)
   nil)
 
-(defun rtc-read (off)
-  (declare (type u32 off))
-  (let ((ms (floor *soc-us* 1000)))
-    (cond ((= off #x00) (dev-read *rtc* #x00)) ; APBDEV_RTC_CONTROL_0
-          ((= off #x04) 0) ; APBDEV_RTC_BUSY_0: always ready (0), RO
-          ((= off #x08) (rtc-seconds)) ; APBDEV_RTC_SECONDS_0
-          ((= off #x0C) *rtc-shadow-sec*) ; APBDEV_RTC_SHADOW_SECONDS_0
-          ((= off #x10) (setq *rtc-shadow-sec* (rtc-seconds)) (mod ms 1000)) ; APBDEV_RTC_MILLI_SECONDS_0
-          ((= off #x14) *rtc-sec-alarm0*)
-          ((= off #x18) *rtc-alarm1*)
-          ((= off #x1C) *rtc-ms-alarm0*)
-          ((= off #x28) *rtc-intr-mask*)
-          ((= off #x2C) *rtc-intr-status*)
-          (t (dev-read *rtc* off)))))
-
-(defun rtc-write (off v mask)
-  (declare (type u32 off v mask))
-  (cond ((= off #x00) (dev-store *rtc* #x00 v mask)) ; APBDEV_RTC_CONTROL_0
-        ((= off #x04) nil) ; APBDEV_RTC_BUSY_0 is RO
-        ((= off #x08)
-         (let ((cur (wrap 32 (floor *soc-us* 1000000)))
-               (want (dev-merge (rtc-seconds) v mask)))
-           (setq *rtc-sec-off* (wrap 32 (- want cur))))
-         (rtc-check-alarm))
-        ((= off #x0C) nil) ; APBDEV_RTC_SHADOW_SECONDS_0 is RO
-        ((= off #x10) nil) ; APBDEV_RTC_MILLI_SECONDS_0 is RO
-        ((= off #x14)
-         (setq *rtc-sec-alarm0* (dev-merge *rtc-sec-alarm0* v mask))
-         (setq *rtc-armed* (if (/= *rtc-sec-alarm0* 0)
-                               (logior *rtc-armed* 1)
-                               (logand *rtc-armed* (lognot 1))))
-         (rtc-check-alarm))
-        ((= off #x18)
-         (setq *rtc-alarm1* (dev-merge *rtc-alarm1* v mask))
-         (setq *rtc-armed* (if (/= *rtc-alarm1* 0)
-                               (logior *rtc-armed* 2)
-                               (logand *rtc-armed* (lognot 2))))
-         (rtc-check-alarm))
-        ((= off #x1C)
-         (setq *rtc-ms-alarm0* (dev-merge *rtc-ms-alarm0* v mask))
-         (setq *rtc-armed* (if (/= *rtc-ms-alarm0* 0)
-                               (logior *rtc-armed* 4)
-                               (logand *rtc-armed* (lognot 4))))
-         (rtc-check-alarm))
-        ((= off #x28)
-         (setq *rtc-intr-mask* (dev-merge *rtc-intr-mask* v mask))
-         (rtc-check-alarm))
-        ((= off #x2C)
-         (setq *rtc-intr-status* (logand *rtc-intr-status* (wrap 32 (lognot (logand v mask)))))
-         (rtc-sync-irq))
-        (t (dev-store *rtc* off v mask)))
+(defun rtc-set-seconds (v mask)
+  (declare (type u32 v mask))
+  (let ((cur (wrap 32 (floor *soc-us* 1000000)))
+        (want (dev-merge (rtc-seconds) v mask)))
+    (setq *rtc-sec-off* (wrap 32 (- want cur))))
+  (rtc-check-alarm)
   nil)
+
+(defun rtc-arm (bit on)
+  "an alarm register was written: the alarm is armed while it is not 0"
+  (declare (type u32 bit))
+  (setq *rtc-armed* (if on (logior *rtc-armed* bit) (logand *rtc-armed* (lognot bit))))
+  (rtc-check-alarm)
+  nil)
+
+(defdevice t210-rtc :size #x400 :width 32 :lanes t :aligned t
+  :rest (dev-read *rtc* off)
+  :rest-write ((dev-store *rtc* off v mask)))
+(defdevreg t210-rtc busy #x04 :access :ro :read 0)
+(defdevreg t210-rtc seconds #x08 :access :ro :read (rtc-seconds) :write ((rtc-set-seconds v mask)))
+(defdevreg t210-rtc shadow-seconds #x0C :access :ro :read *rtc-shadow-sec*)
+;; MILLI_SECONDS latches SECONDS into SHADOW_SECONDS
+(defdevreg t210-rtc milli-seconds #x10 :access :ro :read-acts t
+  :read (progn (setq *rtc-shadow-sec* (rtc-seconds)) (mod (floor *soc-us* 1000) 1000)))
+(defdevreg t210-rtc seconds-alarm0 #x14 :place *rtc-sec-alarm0* :write ((rtc-arm 1 (/= *rtc-sec-alarm0* 0))))
+(defdevreg t210-rtc seconds-alarm1 #x18 :place *rtc-alarm1* :write ((rtc-arm 2 (/= *rtc-alarm1* 0))))
+(defdevreg t210-rtc milli-seconds-alarm0 #x1C :place *rtc-ms-alarm0* :write ((rtc-arm 4 (/= *rtc-ms-alarm0* 0))))
+(defdevreg t210-rtc intr-mask #x28 :place *rtc-intr-mask* :write ((rtc-check-alarm)))
+(defdevreg t210-rtc intr-status #x2C :place *rtc-intr-status* :fields ((pending 0 32 :w1c)) :write ((rtc-sync-irq)))
+(define-device-access t210-rtc :read rtc-read :write rtc-write)
 
 ;;; ---- FUSE (7000_F800h) and KFUSE (7000_FC00h) ------------------------------------------------
 
@@ -1466,19 +1439,6 @@
   "true when FUSE_DISABLEREGPROGRAM (02Ch bit 0) or FUSE_WRITE_ACCESS_SW (030h bit 0) locks writes"
   (or (logbitp 0 (dev-reg *fuse* #x02C))
       (logbitp 0 (dev-reg *fuse* #x030))))
-
-(defun fuse-read (off)
-  "read a T210 FUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((and (>= off #x1A4) (<= off #x1B4) (logbitp 0 (dev-reg *fuse* #x028)))
-         #xFFFFFFFF)
-        ((= off #x000) #x00040000)
-        ((= off #x030)
-         (let ((v (dev-reg *fuse* #x030)))
-           (if (or (logbitp 0 v) (logbitp 0 (dev-reg *fuse* #x02C)))
-               (logior v (ash 1 16))
-               v)))
-        (t (dev-read *fuse* off))))
 
 (defun fuse-ctrl-exec (cmd)
   "execute a T210 FUSE_FUSECTRL command (1=READ, 2=WRITE) synchronously (UNVERIFIED live boot)"
@@ -1495,68 +1455,56 @@
   (setf (dev-reg *fuse* #x000) #x00040000)
   nil)
 
-(defun fuse-write (off v mask)
-  "write a T210 FUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
+(defun fuse-word-write (off v mask)
+  "a cached fuse word (100h..3FFh): written in bypass mode and unlocked; another register holds what is written"
   (declare (type u32 off v mask))
-  (cond ((= off #x000)
-         (fuse-ctrl-exec (logand (dev-merge 0 v mask) #x3)))
-        ((= off #x004)
-         (dev-store *fuse* #x004 v mask))
-        ((= off #x008)
-         nil)
-        ((= off #x00C)
-         (unless (fuse-locked-p)
-           (dev-store *fuse* #x00C v mask)))
-        ((= off #x024)
-         (unless (logbitp 0 (dev-reg *fuse* #x02C))
-           (dev-store *fuse* #x024 v mask)))
-        ((= off #x028)
-         ;; FUSE_PRIVATEKEYDISABLE: sticky-1 (write-1-to-set)
-         (setf (dev-reg *fuse* #x028) (logior (dev-reg *fuse* #x028) (logand v mask))))
-        ((= off #x02C)
-         ;; FUSE_DISABLEREGPROGRAM: sticky-1
-         (setf (dev-reg *fuse* #x02C) (logior (dev-reg *fuse* #x02C) (logand v mask))))
-        ((= off #x030)
-         ;; FUSE_WRITE_ACCESS_SW: sticky-1 bit 0, locked once DISABLEREGPROGRAM is set
-         (unless (logbitp 0 (dev-reg *fuse* #x02C))
-           (setf (dev-reg *fuse* #x030)
-                 (logior (dev-reg *fuse* #x030) (logand (logand v mask) 1)))))
-        ((and (>= off #x100) (< off #x400))
-         ;; Cached fuse words require bypass mode and unlocked write access
-         (when (and (logbitp 0 (dev-reg *fuse* #x024))
-                    (not (fuse-locked-p)))
-           (dev-store *fuse* off v mask)))
-        (t (dev-store *fuse* off v mask)))
+  (when (or (< off #x100) (>= off #x400)
+            (and (logbitp 0 (dev-reg *fuse* #x024)) (not (fuse-locked-p))))
+    (dev-store *fuse* off v mask))
   nil)
 
-(defun kfuse-read (off)
-  "read a T210 KFUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((= off #x080)
-         ;; KFUSE_STATE: DONE (16) | CRCPASS (17) | CURADDR (5:0)
-         (logior #x30000 (logand *kfuse-curaddr* #x3F)))
-        ((= off #x084)
-         ;; KFUSE_ERRCOUNT: RO, 0 errors
-         0)
-        ((= off #x088)
-         *kfuse-keyaddr*)
-        ((= off #x08C)
-         (let* ((addr (logand *kfuse-keyaddr* #xFF))
-                (val (if (< addr 144) (aref *kfuse-keys* addr) 0)))
-           (declare (type u32 addr val))
-           (when (logbitp 16 *kfuse-keyaddr*)
-             (let ((next (if (< addr 143) (+ addr 1) 0)))
-               (declare (type u32 next))
-               (setq *kfuse-keyaddr* (logior (logand *kfuse-keyaddr* #x10000) next))))
-           val))
-        (t 0)))
+(defdevice t210-fuse :size #x400 :width 32 :lanes t :aligned t
+  :rest (dev-read *fuse* off)
+  :rest-write ((fuse-word-write off v mask)))
+(defdevreg t210-fuse fusectrl #x000 :access :ro :read #x00040000 :write ((fuse-ctrl-exec (logand v #x3))))
+(defdevreg t210-fuse fuserdata #x008 :access :ro :read (dev-reg *fuse* #x008))
+(defdevreg t210-fuse fusewdata #x00C :access :ro :read (dev-reg *fuse* #x00C)
+  :write ((unless (fuse-locked-p) (dev-store *fuse* #x00C v mask))))
+(defdevreg t210-fuse fusebypass #x024 :access :ro :read (dev-reg *fuse* #x024)
+  :write ((unless (logbitp 0 (dev-reg *fuse* #x02C)) (dev-store *fuse* #x024 v mask))))
+(defdevreg t210-fuse privatekeydisable #x028 :place (dev-reg *fuse* #x028) :fields ((disable 0 32 :w1s)))
+(defdevreg t210-fuse disableregprogram #x02C :place (dev-reg *fuse* #x02C) :fields ((disable 0 32 :w1s)))
+;; WRITE_ACCESS_SW: bit 0 sticky-1, locked once DISABLEREGPROGRAM is set; it reads STATUS (16) while writes are locked
+(defdevreg t210-fuse write-access-sw #x030 :access :ro
+  :read (let ((w (dev-reg *fuse* #x030)))
+          (if (fuse-locked-p) (logior w (ash 1 16)) w))
+  :write ((unless (logbitp 0 (dev-reg *fuse* #x02C))
+            (setf (dev-reg *fuse* #x030) (logior (dev-reg *fuse* #x030) (logand v 1))))))
+;; PRIVATE_KEY0..4 read all ones once PRIVATEKEYDISABLE is set
+(defdevreg t210-fuse private-key (#x1A4 :count 5) :access :ro
+  :read (if (logbitp 0 (dev-reg *fuse* #x028)) #xFFFFFFFF (dev-reg *fuse* (+ #x1A4 (* 4 i))))
+  :write ((fuse-word-write off v mask)))
+(define-device-access t210-fuse :read fuse-read :write fuse-write)
 
-(defun kfuse-write (off v mask)
-  "write a T210 KFUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (when (= off #x088)
-    (setq *kfuse-keyaddr* (logand (dev-merge *kfuse-keyaddr* v mask) #x100FF)))
-  nil)
+(defun kfuse-key ()
+  "KFUSE_KEYS: the word KEYADDR names; with AUTOINC (16) the address moves on"
+  (let* ((addr (logand *kfuse-keyaddr* #xFF))
+         (val (if (< addr 144) (aref *kfuse-keys* addr) 0)))
+    (declare (type u32 addr val))
+    (when (logbitp 16 *kfuse-keyaddr*)
+      (let ((next (if (< addr 143) (+ addr 1) 0)))
+        (declare (type u32 next))
+        (setq *kfuse-keyaddr* (logior (logand *kfuse-keyaddr* #x10000) next))))
+    val))
+
+(defdevice t210-kfuse :size #x400 :width 32 :lanes t :aligned t
+  :rest 0)
+;; KFUSE_STATE: DONE (16) | CRCPASS (17) | CURADDR (5:0)
+(defdevreg t210-kfuse state #x080 :access :ro :read (logior #x30000 (logand *kfuse-curaddr* #x3F)))
+(defdevreg t210-kfuse errcount #x084 :access :ro :read 0)
+(defdevreg t210-kfuse keyaddr #x088 :place *kfuse-keyaddr* :keep #x100FF)
+(defdevreg t210-kfuse keys #x08C :access :ro :read (kfuse-key) :read-acts t)
+(define-device-access t210-kfuse :read kfuse-read :write kfuse-write)
 
 ;;; ---- the bus ---------------------------------------------------------------------------------
 
@@ -1582,241 +1530,169 @@
   (declare (type u64 pa))
   (and (>= pa #x50000000) (< pa #x80000000)))
 
-(defun bpcache-write (off v mask)
-  "the BPMP cache: a maintenance request (MAINT_REQ, 28h) is done at once: INT_RAW_EVENT (48h) MAINT_DONE
-   (0); INT_CLEAR (44h) clears raw events ([HEKATE] bdk/soc/bpmp.c). No cache is modelled"
-  (declare (type u32 off v mask))
-  (cond ((= off #x28) (dev-store *bpcache* off v mask) (dev-set-bits *bpcache* #x48 1))
-        ((= off #x44) (dev-clear-bits *bpcache* #x48 (logand v mask)))
-        (t (dev-store *bpcache* off v mask)))
+;; the BPMP cache: a maintenance request (MAINT_REQ, 28h) is done at once: INT_RAW_EVENT (48h) MAINT_DONE (0);
+;; INT_CLEAR (44h) clears raw events ([HEKATE] bdk/soc/bpmp.c). No cache is modelled
+(defdevice t210-bpcache :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *bpcache* off)
+  :rest-write ((dev-store *bpcache* off v mask)))
+(defdevreg t210-bpcache maint-req #x28 :place (dev-reg *bpcache* #x28) :write ((dev-set-bits *bpcache* #x48 1)))
+(defdevreg t210-bpcache int-clear #x44 :access :ro :read (dev-reg *bpcache* #x44)
+  :write ((dev-clear-bits *bpcache* #x48 v)))
+(define-device-access t210-bpcache :read bpcache-read :write bpcache-write)
+
+;; MSELECT (5006_0000h): MSELECT_CONFIG_0 (00h) holds what is written; MSELECT_ERROR_STATUS_0 is W1C (UNVERIFIED live boot)
+(defdevice t210-mselect :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *mselect* off)
+  :rest-write ((dev-store *mselect* off v mask)))
+(defdevreg t210-mselect error-status #x5C :place (dev-reg *mselect* #x5C) :fields ((error 0 32 :w1c)))
+(define-device-access t210-mselect :read mselect-read :write mselect-write)
+
+;; SOR1 (5458_0000h): SOR_PWR and SOR_LANE_SEQ_CTL clear SETTING_NEW (31) themselves (UNVERIFIED live boot)
+(defdevice t210-sor1 :size #x40000 :width 32 :lanes t :aligned t
+  :rest (dev-read *sor1* off)
+  :rest-write ((dev-store *sor1* off v mask)))
+(defdevreg t210-sor1 pwr #x550 :place (dev-reg *sor1* #x550) :keep #x7FFFFFFF)
+(defdevreg t210-sor1 lane-seq-ctl #x554 :place (dev-reg *sor1* #x554) :keep #x7FFFFFFF)
+(define-device-access t210-sor1 :read sor1-read :write sor1-write)
+
+;; DPAUX1 (545C_0000h): DP_AUXCTL clears TRANSACTREQ (8) itself, DP_AUXSTAT reads idle, INTR_AUX is W1C (UNVERIFIED live boot)
+(defdevice t210-dpaux1 :size #x40000 :width 32 :lanes t :aligned t
+  :rest (dev-read *dpaux1* off)
+  :rest-write ((dev-store *dpaux1* off v mask)))
+(defdevreg t210-dpaux1 dp-auxctl #x038 :place (dev-reg *dpaux1* #x038) :keep #xFFFFFEFF)
+(defdevreg t210-dpaux1 dp-auxstat #x03C :access :ro :read 0)
+(defdevreg t210-dpaux1 intr-aux #x058 :place (dev-reg *dpaux1* #x058) :fields ((pending 0 32 :w1c)))
+(define-device-access t210-dpaux1 :read dpaux1-read :write dpaux1-write)
+
+(defun soctherm-status (off)
+  "TSENSOR_STATUS0/1: VALID (31) while the sensor's CONFIG0.STOP (0) is 0"
+  (declare (type u32 off))
+  (let ((v (dev-read *soctherm* off)))
+    (if (logbitp 0 (dev-read *soctherm* (logand off #x60)))
+        (logand v #x7FFFFFFF)
+        (logior v #x80000000))))
+
+;; SOCTHERM (700E_2000h) (UNVERIFIED live boot)
+(defdevice t210-soctherm :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *soctherm* off)
+  :rest-write ((dev-store *soctherm* off v mask)))
+(defdevreg t210-soctherm tsensor-status0 (#xC :count 4 :stride #x20) :access :ro :read (soctherm-status off))
+(defdevreg t210-soctherm tsensor-status1 (#x10 :count 4 :stride #x20) :access :ro :read (soctherm-status off))
+(defdevreg t210-soctherm sensor-temp1 #x088 :access :ro :read (dev-reg *soctherm* #x088))
+(defdevreg t210-soctherm sensor-temp2 #x08C :access :ro :read (dev-reg *soctherm* #x08C))
+(defdevreg t210-soctherm thermctl-intr-status #x0E0 :place (dev-reg *soctherm* #x0E0) :fields ((pending 0 32 :w1c)))
+(define-device-access t210-soctherm :read soctherm-read :write soctherm-write)
+
+;; MIPI_CAL (700E_3000h): STARTCAL (0) clears itself and sets CAL_DONE in the read-only STATUS (UNVERIFIED live boot)
+(defdevice t210-mipi-cal :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *mipi-cal* off)
+  :rest-write ((dev-store *mipi-cal* off v mask)))
+(defdevreg t210-mipi-cal ctrl #x00 :place (dev-reg *mipi-cal* #x00)
+  :write ((when (logbitp 0 written)
+            (dev-clear-bits *mipi-cal* #x00 1)
+            (dev-set-bits *mipi-cal* #x08 1))))
+(defdevreg t210-mipi-cal status #x08 :access :ro :read (dev-reg *mipi-cal* #x08))
+(define-device-access t210-mipi-cal :read mipi-cal-read :write mipi-cal-write)
+
+;; RES_SEMA (6000_1000h): SHRD_SMP_STA, SET, CLR (UNVERIFIED live boot)
+(defdevice t210-res-sema :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *res-sema* off)
+  :rest-write ((dev-store *res-sema* off v mask)))
+(defdevreg t210-res-sema sta #x00 :access :ro :read (dev-reg *res-sema* #x00))
+(defdevreg t210-res-sema set #x04 :access :ro :read (dev-reg *res-sema* #x00) :write ((dev-set-bits *res-sema* #x00 v)))
+(defdevreg t210-res-sema clr #x08 :access :ro :read (dev-reg *res-sema* #x00)
+  :write ((dev-clear-bits *res-sema* #x00 v)))
+(define-device-access t210-res-sema :read res-sema-read :write res-sema-write)
+
+;; ARB_SEMA (6000_2000h): SMP_GNT_ST, GET, PUT, REQ_ST (UNVERIFIED live boot)
+(defdevice t210-arb-sema :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *arb-sema* off)
+  :rest-write ((dev-store *arb-sema* off v mask)))
+(defdevreg t210-arb-sema sta #x00 :access :ro :read (dev-reg *arb-sema* #x00))
+(defdevreg t210-arb-sema set #x04 :access :ro :read (dev-reg *arb-sema* #x00) :write ((dev-set-bits *arb-sema* #x00 v)))
+(defdevreg t210-arb-sema clr #x08 :access :ro :read (dev-reg *arb-sema* #x00)
+  :write ((dev-clear-bits *arb-sema* #x00 v)))
+(defdevreg t210-arb-sema req-st #x0C :access :ro :read 0)
+(define-device-access t210-arb-sema :read arb-sema-read :write arb-sema-write)
+
+;; IPATCH (6001_DC00h): IPATCH_SELECT enables slots 0..11; IPATCH_REGS (04h..30h) hold what is written (UNVERIFIED live boot)
+(defdevice t210-ipatch :size #x400 :width 32 :lanes t :aligned t
+  :rest (dev-read *ipatch* off)
+  :rest-write ((dev-store *ipatch* off v mask)))
+(defdevreg t210-ipatch select #x00 :place (dev-reg *ipatch* #x00) :keep #xFFF)
+(define-device-access t210-ipatch :read ipatch-read :write ipatch-write)
+
+(defun usb1-run (nv)
+  "USBCMD.RUN during the boot ROM's coldboot: RCM mode entered"
+  (declare (type u32 nv))
+  (when (and (= *soc-irom-loaded* 1) (logbitp 0 nv) (= *usb1-rcm-entered* 0))
+    (setq *usb1-rcm-entered* 1)
+    (say 1 "nx usb1: RCM mode entered (USBCMD.RUN=1 during iROM coldboot, strap=" (hex *soc-strap-opt-a* 8) ")"))
   nil)
 
-(defun mselect-read (off)
-  "T210 MSELECT (5006_0000h..5006_0FFFh): MSELECT_CONFIG_0 (+00h) and MSELECT_ERROR_STATUS_0 (+5Ch) (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (dev-read *mselect* off))
+;; USB1/USBD (7D00_0000h) (UNVERIFIED live boot)
+(defdevice t210-usb1 :size #x4000 :width 32 :lanes t :aligned t
+  :rest (dev-read *usb1* off)
+  :rest-write ((dev-store *usb1* off v mask)))
+(defdevreg t210-usb1 usbcmd #x140 :place (dev-reg *usb1* #x140) :keep #xFFFFFFFD
+  :write ((usb1-run (dev-reg *usb1* #x140))))
+(defdevreg t210-usb1 usbsts #x144 :place (dev-reg *usb1* #x144) :fields ((status 0 32 :w1c)))
+(defdevreg t210-usb1 portsc1 #x174 :access :ro :read (dev-reg *usb1* #x174)
+  :write ((setf (dev-reg *usb1* #x174) (logior (logand (dev-merge (dev-reg *usb1* #x174) v mask) #xFFFFFED5)
+                                               (logand (dev-reg *usb1* #x174) #x2A (wrap 32 (lognot v)))))))
+(defdevreg t210-usb1 endptsetupstat #x1AC :place (dev-reg *usb1* #x1AC) :fields ((status 0 32 :w1c)))
+;; a write of ENDPTPRIME or ENDPTFLUSH is done at once
+(defdevreg t210-usb1 endptprime #x1B0 :access :ro :read (dev-reg *usb1* #x1B0) :write ((setf (dev-reg *usb1* #x1B0) 0)))
+(defdevreg t210-usb1 endptflush #x1B4 :access :ro :read (dev-reg *usb1* #x1B4) :write ((setf (dev-reg *usb1* #x1B4) 0)))
+(defdevreg t210-usb1 endptstat #x1B8 :access :ro :read 0)
+(defdevreg t210-usb1 endptcomplete #x1BC :place (dev-reg *usb1* #x1BC) :fields ((complete 0 32 :w1c)))
+;; USB_SUSP_CTRL: bit 7 reads as the inverse of bit 11
+(defdevreg t210-usb1 susp-ctrl #x400 :place (dev-reg *usb1* #x400) :keep #xFFFFFF7F
+  :read (let ((w (dev-reg *usb1* #x400)))
+          (if (logbitp 11 w) (logand w #xFFFFFF7F) (logior w #x80))))
+(define-device-access t210-usb1 :read usb1-read :write usb1-write)
 
-(defun mselect-write (off v mask)
-  "T210 MSELECT write: MSELECT_ERROR_STATUS_0 (+5Ch) is W1C; MSELECT_CONFIG_0 (+00h) and other offsets are R/W (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x5C) (dev-clear-bits *mselect* #x5C (logand v mask)))
-        (t (dev-store *mselect* off v mask)))
+(defun actmon-avg-count (base)
+  "DEV_AVG_COUNT of the device whose registers begin at BASE: INIT_AVG while the device is enabled (31)"
+  (declare (type u32 base))
+  (if (logbitp 31 (dev-reg *actmon* base))
+      (dev-reg *actmon* (+ base #x0C))
+      (dev-reg *actmon* (+ base #x20))))
+
+;; ACTMON (6000_C800h): GLB_STATUS and seven devices of 40h from 80h (UNVERIFIED live boot)
+(defdevice t210-actmon :size #x400 :width 32 :lanes t :aligned t
+  :rest (dev-read *actmon* off)
+  :rest-write ((dev-store *actmon* off v mask)))
+(defdevreg t210-actmon glb-status #x000 :access :ro :read (dev-reg *actmon* #x000))
+(defdevreg t210-actmon dev-count (#x9C :count 7 :stride #x40) :access :ro :read (dev-reg *actmon* (+ #x9C (* #x40 i))))
+(defdevreg t210-actmon dev-avg-count (#xA0 :count 7 :stride #x40)
+  :access :ro :read (actmon-avg-count (+ #x80 (* #x40 i))))
+(defdevreg t210-actmon dev-intr-status (#xA4 :count 7 :stride #x40) :place (dev-reg *actmon* (+ #xA4 (* #x40 i)))
+  :fields ((pending 0 32 :w1c)))
+(define-device-access t210-actmon :read actmon-read :write actmon-write)
+
+(defun qspi-go (nv)
+  "GO (31) of COMMAND1 or DMA_CTL: the transfer is done at once, TRANS_STATUS.RDY (30)"
+  (declare (type u32 nv))
+  (when (logbitp 31 nv)
+    (dev-set-bits *qspi* #x010 #x40000000))
   nil)
 
-(defun sor1-read (off)
-  "T210 SOR1 (5458_0000h..545B_FFFFh): display serial output resource 1 (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (dev-read *sor1* off))
-
-(defun sor1-write (off v mask)
-  "T210 SOR1 write: SOR_PWR (550h) and SOR_LANE_SEQ_CTL (554h) self-clear SETTING_NEW (bit 31); HDCP BKSV (7A0h/7A4h/870h/874h) and DP_SPARE0 (590h) R/W (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((or (= off #x550) (= off #x554))
-         (setf (dev-reg *sor1* off) (logand (dev-merge (dev-reg *sor1* off) v mask) #x7FFFFFFF)))
-        (t (dev-store *sor1* off v mask)))
-  nil)
-
-(defun dpaux1-read (off)
-  "T210 DPAUX1 (545C_0000h..545F_FFFFh): DP_AUXSTAT (03Ch) reports idle 0 (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (if (= off #x03C) 0 (dev-read *dpaux1* off)))
-
-(defun dpaux1-write (off v mask)
-  "T210 DPAUX1 write: DP_AUXCTL (038h) self-clears TRANSACTREQ (bit 8); DP_AUXSTAT (03Ch) RO; INTR_AUX (058h) W1C (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x038)
-         (setf (dev-reg *dpaux1* #x038) (logand (dev-merge (dev-reg *dpaux1* #x038) v mask) #xFFFFFEFF)))
-        ((= off #x03C) nil)
-        ((= off #x058) (dev-w1c *dpaux1* #x058 v mask))
-        (t (dev-store *dpaux1* off v mask)))
-  nil)
-
-(defun soctherm-status-p (off)
-  "true if OFF is one of TSENSOR_STATUS0/1 (00Ch/010h, 02Ch/030h, 04Ch/050h, 06Ch/070h)"
-  (declare (type u32 off))
-  (or (= off #x00C) (= off #x010)
-      (= off #x02C) (= off #x030)
-      (= off #x04C) (= off #x050)
-      (= off #x06C) (= off #x070)))
-
-(defun soctherm-read (off)
-  "T210 SOCTHERM (700E_2000h..700E_2FFFh): TSENSOR_STATUS0/1 VALID (bit 31) when CONFIG0.STOP (bit 0) is 0 (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (if (soctherm-status-p off)
-      (let ((v (dev-read *soctherm* off))
-            (cfg (dev-read *soctherm* (logand off #x60))))
-        (if (logbitp 0 cfg)
-            (logand v #x7FFFFFFF)
-            (logior v #x80000000)))
-      (dev-read *soctherm* off)))
-
-(defun soctherm-write (off v mask)
-  "T210 SOCTHERM write: SENSOR_TEMP1/2 (088h/08Ch) and TSENSOR_STATUS0/1 RO; THERMCTL_INTR_STATUS (0E0h) W1C; THERMCTL_INTR_ENABLE (0E4h) R/W (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((or (= off #x088) (= off #x08C) (soctherm-status-p off)) nil)
-        ((= off #x0E0) (dev-w1c *soctherm* #x0E0 v mask))
-        (t (dev-store *soctherm* off v mask)))
-  nil)
-
-(defun mipi-cal-read (off)
-  "T210 MIPI_CAL (700E_3000h..700E_3FFFh): MIPI_CAL_CTRL (+00h), MIPI_CAL_STATUS (+08h, RO, CAL_ACTIVE=0) (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (dev-read *mipi-cal* off))
-
-(defun mipi-cal-write (off v mask)
-  "T210 MIPI_CAL write: +00h STARTCAL (bit 0) self-clears and sets CAL_DONE (bit 0) in RO +08h (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x00)
-         (dev-store *mipi-cal* #x00 v mask)
-         (when (logbitp 0 (logand v mask))
-           (dev-clear-bits *mipi-cal* #x00 1)
-           (dev-set-bits *mipi-cal* #x08 1)))
-        ((= off #x08) nil)
-        (t (dev-store *mipi-cal* off v mask)))
-  nil)
-
-(defun res-sema-read (off)
-  "T210 RES_SEMA (6000_1000h..6000_1FFFh): SHRD_SMP_STA/SET/CLR (+00h/+04h/+08h), INBOX/OUTBOX (+10h/+20h) (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((or (= off #x04) (= off #x08)) (dev-read *res-sema* #x00))
-        (t (dev-read *res-sema* off))))
-
-(defun res-sema-write (off v mask)
-  "T210 RES_SEMA write: +00h RO, +04h W1S into +00h, +08h W1C into +00h, +10h/+20h and others R/W (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x00) nil)
-        ((= off #x04) (dev-set-bits *res-sema* #x00 (logand v mask)))
-        ((= off #x08) (dev-clear-bits *res-sema* #x00 (logand v mask)))
-        (t (dev-store *res-sema* off v mask)))
-  nil)
-
-(defun arb-sema-read (off)
-  "T210 ARB_SEMA (6000_2000h..6000_2FFFh): SMP_GNT_ST/GET/PUT/REQ_ST (+00h..+0Ch) (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((or (= off #x04) (= off #x08)) (dev-read *arb-sema* #x00))
-        ((= off #x0C) 0)
-        (t (dev-read *arb-sema* off))))
-
-(defun arb-sema-write (off v mask)
-  "T210 ARB_SEMA write: +00h/+0Ch RO, +04h W1S into +00h, +08h W1C into +00h (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((or (= off #x00) (= off #x0C)) nil)
-        ((= off #x04) (dev-set-bits *arb-sema* #x00 (logand v mask)))
-        ((= off #x08) (dev-clear-bits *arb-sema* #x00 (logand v mask)))
-        (t (dev-store *arb-sema* off v mask)))
-  nil)
-
-(defun ipatch-read (off)
-  "T210 IPATCH (6001_DC00h..6001_DFFFh): IPATCH_SELECT (+00h), IPATCH_REGS[0..11] (+04h..+30h) (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (dev-read *ipatch* off))
-
-(defun ipatch-write (off v mask)
-  "T210 IPATCH write: +00h IPATCH_SELECT (bits 11:0 enable slots 0..11), +04h..+30h IPATCH_REGS[0..11] (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x00)
-         (setf (dev-reg *ipatch* #x00) (logand (dev-merge (dev-reg *ipatch* #x00) v mask) #xFFF)))
-        (t (dev-store *ipatch* off v mask)))
-  nil)
-
-(defun usb1-read (off)
-  "T210 USB1/USBD (7D00_0000h..7D00_3FFFh): +1B8h ENDPTSTAT RO=0, +400h USB_SUSP_CTRL bit 7 = ~bit 11 (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((= off #x1B8) 0)
-        ((= off #x400)
-         (let ((v (dev-read *usb1* #x400)))
-           (declare (type u32 v))
-           (if (logbitp 11 v)
-               (logand v #xFFFFFF7F)
-               (logior v #x00000080))))
-        (t (dev-read *usb1* off))))
-
-(defun usb1-write (off v mask)
-  "T210 USB1/USBD write: USBCMD/USBSTS/PORTSC1/ENDPT*/USB_SUSP_CTRL semantics (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x140)
-         (let ((nv (logand (dev-merge (dev-reg *usb1* #x140) v mask) #xFFFFFFFD)))
-           (declare (type u32 nv))
-           (setf (dev-reg *usb1* #x140) nv)
-           (when (and (= *soc-irom-loaded* 1) (logbitp 0 nv) (= *usb1-rcm-entered* 0))
-             (setq *usb1-rcm-entered* 1)
-             (say 1 "nx usb1: RCM mode entered (USBCMD.RUN=1 during iROM coldboot, strap="
-                  (hex *soc-strap-opt-a* 8) ")"))))
-        ((= off #x144) (dev-w1c *usb1* #x144 v mask))
-        ((= off #x174)
-         (let* ((old (dev-reg *usb1* #x174))
-                (rw-new (logand (dev-merge old v mask) #xFFFFFED5))
-                (w1c-new (logand (logand old #x2A) (wrap 32 (lognot (logand v mask))))))
-           (declare (type u32 old rw-new w1c-new))
-           (setf (dev-reg *usb1* #x174) (logior rw-new w1c-new))))
-        ((= off #x1AC) (dev-w1c *usb1* #x1AC v mask))
-        ((or (= off #x1B0) (= off #x1B4)) (setf (dev-reg *usb1* off) 0))
-        ((= off #x1B8) nil)
-        ((= off #x1BC) (dev-w1c *usb1* #x1BC v mask))
-        ((= off #x400)
-         (setf (dev-reg *usb1* #x400) (logand (dev-merge (dev-reg *usb1* #x400) v mask) #xFFFFFF7F)))
-        (t (dev-store *usb1* off v mask)))
-  nil)
-
-(defun actmon-read (off)
-  "T210 ACTMON (6000_C800h..6000_CBFFh): GLB_STATUS (+000h RO), per-device +080h..+23Fh DEV_AVG_COUNT (+20h) (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (if (and (>= off #x080) (< off #x240) (= (logand off #x3F) #x20))
-      (let ((base (logand off #xFFFFFFC0)))
-        (declare (type u32 base))
-        (if (logbitp 31 (dev-reg *actmon* base))
-            (dev-reg *actmon* (+ base #x0C))
-            (dev-read *actmon* off)))
-      (dev-read *actmon* off)))
-
-(defun actmon-write (off v mask)
-  "T210 ACTMON write: +000h RO, +004h R/W, per-device +080h..+23Fh: +1Ch/+20h RO, +24h W1C, others R/W (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x000) nil)
-        ((and (>= off #x080) (< off #x240))
-         (let ((loc (logand off #x3F)))
-           (declare (type u32 loc))
-           (cond ((or (= loc #x1C) (= loc #x20)) nil)
-                 ((= loc #x24) (dev-w1c *actmon* off v mask))
-                 (t (dev-store *actmon* off v mask)))))
-        (t (dev-store *actmon* off v mask)))
-  nil)
-
-(defun qspi-read (off)
-  "T210 QSPI (7041_0000h..7041_0FFFh): FIFO_STATUS preserves #x00400005, TX/RX_FIFO read 0 (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((= off #x014) (logior (dev-read *qspi* #x014) #x00400005))
-        ((or (= off #x108) (= off #x188)) 0)
-        (t (dev-read *qspi* off))))
-
-(defun qspi-write (off v mask)
-  "T210 QSPI write: COMMAND1/DMA_CTL GO self-clears & sets RDY, TRANS_STATUS bit 30 W1C, FIFO_STATUS flush/W1C (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((= off #x000)
-         (let ((nv (dev-merge (dev-reg *qspi* #x000) v mask)))
-           (declare (type u32 nv))
-           (when (logbitp 31 nv)
-             (dev-set-bits *qspi* #x010 #x40000000))
-           (setf (dev-reg *qspi* #x000) (logand nv #x7FFFFFFF))))
-        ((= off #x010)
-         (when (logbitp 30 (logand v mask))
-           (dev-clear-bits *qspi* #x010 #x40000000)))
-        ((= off #x014)
-         (let* ((old (dev-reg *qspi* #x014))
-                (clr (logand (logand v mask) #xC00001F0)))
-           (declare (type u32 old clr))
-           (setf (dev-reg *qspi* #x014)
-                 (logior (logand old (wrap 32 (lognot (logior clr #x0000C000))))
-                         #x00400005))))
-        ((= off #x020)
-         (let ((nv (dev-merge (dev-reg *qspi* #x020) v mask)))
-           (declare (type u32 nv))
-           (when (logbitp 31 nv)
-             (dev-set-bits *qspi* #x010 #x40000000))
-           (setf (dev-reg *qspi* #x020) (logand nv #x7FFFFFFF))))
-        ((or (= off #x108) (= off #x188)) nil)
-        (t (dev-store *qspi* off v mask)))
-  nil)
+;; QSPI (7041_0000h) (UNVERIFIED live boot)
+(defdevice t210-qspi :size #x1000 :width 32 :lanes t :aligned t
+  :rest (dev-read *qspi* off)
+  :rest-write ((dev-store *qspi* off v mask)))
+(defdevreg t210-qspi command1 #x000 :place (dev-reg *qspi* #x000) :keep #x7FFFFFFF :write ((qspi-go v)))
+(defdevreg t210-qspi trans-status #x010 :place (dev-reg *qspi* #x010) :fields ((rdy 30 1 :w1c)))
+(defdevreg t210-qspi fifo-status #x014 :access :ro :read (logior (dev-reg *qspi* #x014) #x00400005)
+  :write ((setf (dev-reg *qspi* #x014)
+                (logior (logand (dev-reg *qspi* #x014) (wrap 32 (lognot (logior (logand v #xC00001F0) #x0000C000))))
+                        #x00400005))))
+(defdevreg t210-qspi dma-ctl #x020 :place (dev-reg *qspi* #x020) :keep #x7FFFFFFF :write ((qspi-go v)))
+;; TX_FIFO, RX_FIFO
+(defdevreg t210-qspi tx-fifo #x108 :access :ro :read 0)
+(defdevreg t210-qspi rx-fifo #x188 :access :ro :read 0)
+(define-device-access t210-qspi :read qspi-read :write qspi-write)
 
 ;; the last 64 device accesses (a repeat of the last one not counted): physical address, value, 1 a write;
 ;; for the reports of a payload gone wrong (SOC-SAY-ACCESSES)
@@ -1959,40 +1835,30 @@
 
 ;; Minimal T210 Falcon media engine MMIO model (UNVERIFIED live boot):
 ;; 0=VIC 5434_0000h, 1=NVJPG 5438_0000h, 2=NVDEC 5448_0000h, 3=NVENC 544C_0000h.
-(defun soc-media-read (eng off)
-  (declare (type u32 eng off))
-  (cond ((= off #x1008) (aref *media-irqstat* eng))
-        ((= off #x1018) (aref *media-irqmask* eng))
-        ((= off #x1040) (aref *media-mailbox0* eng))
-        ((= off #x1044) (aref *media-mailbox1* eng))
-        ((= off #x1048) (aref *media-scratch* eng))
-        ((= off #x104C) 0)                                  ; FALCON_IDLESTATE: idle
-        ((= off #x1100) (aref *media-cpuctl* eng))
-        ((= off #x1104) (aref *media-bootvec* eng))
-        ((= off #x1108) #x00000404)                         ; FALCON_HWCFG: minimal IMEM/DMEM config
-        ((= off #x110C) (aref *media-dmactl* eng))
-        (t 0)))
-
-(defun soc-media-write (eng off v mask)
-  (declare (type u32 eng off v mask))
-  (let ((w (logand v mask)))
-    (declare (type u32 w))
-    (cond ((= off #x1000) (setf (aref *media-irqstat* eng) (logior (aref *media-irqstat* eng) w)))
-          ((= off #x1004) (setf (aref *media-irqstat* eng) (logand (aref *media-irqstat* eng) (wrap 32 (lognot w)))))
-          ((= off #x1010) (setf (aref *media-irqmask* eng) (logior (aref *media-irqmask* eng) w)))
-          ((= off #x1014) (setf (aref *media-irqmask* eng) (logand (aref *media-irqmask* eng) (wrap 32 (lognot w)))))
-          ((= off #x1040) (setf (aref *media-mailbox0* eng) (dev-merge (aref *media-mailbox0* eng) v mask)))
-          ((= off #x1044) (setf (aref *media-mailbox1* eng) (dev-merge (aref *media-mailbox1* eng) v mask)))
-          ((= off #x1048) (setf (aref *media-scratch* eng) (dev-merge (aref *media-scratch* eng) v mask)))
-          ((= off #x1100)
-           (let ((nv (dev-merge (aref *media-cpuctl* eng) v mask)))
-             ;; Writing STARTCPU (bit 1) sets HALTED (bit 4) at once so boot-wait loops do not hang.
-             (setf (aref *media-cpuctl* eng)
-                   (if (logbitp 1 nv) (logior (logand nv (lognot 2)) #x10) nv))))
-          ((= off #x1104) (setf (aref *media-bootvec* eng) (dev-merge (aref *media-bootvec* eng) v mask)))
-          ((= off #x110C) (setf (aref *media-dmactl* eng) (dev-merge (aref *media-dmactl* eng) v mask)))
-          (t nil)))
-  nil)
+(defdevice t210-falcon :size #x10000 :width 32 :lanes t :aligned t :with ((eng u32)))
+(defdevreg t210-falcon irqsset #x1000 :access :ro :read 0
+  :write ((setf (aref *media-irqstat* eng) (logior (aref *media-irqstat* eng) v))))
+(defdevreg t210-falcon irqsclr #x1004 :access :ro :read 0
+  :write ((setf (aref *media-irqstat* eng) (logand (aref *media-irqstat* eng) (wrap 32 (lognot v))))))
+(defdevreg t210-falcon irqstat #x1008 :access :ro :read (aref *media-irqstat* eng))
+(defdevreg t210-falcon irqmset #x1010 :access :ro :read 0
+  :write ((setf (aref *media-irqmask* eng) (logior (aref *media-irqmask* eng) v))))
+(defdevreg t210-falcon irqmclr #x1014 :access :ro :read 0
+  :write ((setf (aref *media-irqmask* eng) (logand (aref *media-irqmask* eng) (wrap 32 (lognot v))))))
+(defdevreg t210-falcon irqmask #x1018 :access :ro :read (aref *media-irqmask* eng))
+(defdevreg t210-falcon mailbox0 #x1040 :place (aref *media-mailbox0* eng))
+(defdevreg t210-falcon mailbox1 #x1044 :place (aref *media-mailbox1* eng))
+(defdevreg t210-falcon scratch #x1048 :place (aref *media-scratch* eng))
+;; FALCON_IDLESTATE: idle. FALCON_HWCFG: minimal IMEM and DMEM
+(defdevreg t210-falcon idlestate #x104C :access :ro :read 0)
+;; FALCON_CPUCTL: STARTCPU (1) sets HALTED (4) at once, so that boot-wait loops do not hang
+(defdevreg t210-falcon cpuctl #x1100 :place (aref *media-cpuctl* eng)
+  :write ((when (logbitp 1 (aref *media-cpuctl* eng))
+            (setf (aref *media-cpuctl* eng) (logior (logand (aref *media-cpuctl* eng) (lognot 2)) #x10)))))
+(defdevreg t210-falcon bootvec #x1104 :place (aref *media-bootvec* eng))
+(defdevreg t210-falcon hwcfg #x1108 :access :ro :read #x00000404)
+(defdevreg t210-falcon dmactl #x110C :place (aref *media-dmactl* eng))
+(define-device-access t210-falcon :read soc-media-read :write soc-media-write)
 
 (defun soc-read32 (pa)
   "the aligned word at physical PA"
@@ -2023,7 +1889,7 @@
                (progn (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1))) 0)
                (dev-dma-read32 w)))
           ((and (>= w #x50000000) (< w #x50004000)) (th1x-read *host1x* (logand w #x3FFF)))
-          ((and (>= w #x50040000) (< w #x50041000)) (dev-read *bpcache* (logand w #xFFF)))
+          ((and (>= w #x50040000) (< w #x50041000)) (bpcache-read (logand w #xFFF)))
           ((and (>= w #x50041000) (< w #x50042000)) (gic-dist-read *gic* *soc-cpu* *soc-ns* (logand w #xFFF)))
           ((and (>= w #x50042000) (< w #x50044000)) (gic-cpu-read *gic* *soc-cpu* *soc-ns* (logand w #x1FFF)))
           ((and (>= w #x50060000) (< w #x50061000)) (mselect-read (logand w #xFFF)))
@@ -2043,13 +1909,13 @@
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-read (logand w #xFFF)))
           ((and (>= w #x60006000) (< w #x60007000)) (car-read (logand w #xFFF)))
           ((and (>= w #x60007000) (< w #x60008000)) (flow-read (logand w #xFFF)))
-          ((and (>= w #x6000C000) (< w #x6000C800)) (dev-read *sb* (logand w #x7FF)))
+          ((and (>= w #x6000C000) (< w #x6000C800)) (sb-regs-read (logand w #x7FF)))
           ((and (>= w #x6000C800) (< w #x6000CC00)) (actmon-read (logand w #x3FF)))
           ((and (>= w #x6000D000) (< w #x6000E000)) (tgpio-read *gpio* (logand w #xFFF)))
           ((and (>= w #x6000F000) (< w #x6000F400)) (evp-read (logand w #x3FF)))
           ((and (>= w #x6001DC00) (< w #x6001E000)) (ipatch-read (logand w #x3FF)))
           ((and (>= w #x60020000) (< w #x60021400)) (tapb-read *apbdma* (- w #x60020000)))
-          ((and (>= w #x70000000) (< w #x70001000)) (dev-read *misc* (logand w #xFFF)))
+          ((and (>= w #x70000000) (< w #x70001000)) (misc-read (logand w #xFFF)))
           ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-read (logand w #xFFF)))
           ((and (>= w #x7000A000) (< w #x7000A100)) (pwm-read (logand w #xFF)))
           ((and (>= w #x70003000) (< w #x70004000)) (dev-read *pinmux* (logand w #xFFF)))
