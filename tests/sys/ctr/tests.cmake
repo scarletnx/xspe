@@ -23,7 +23,8 @@ endif()
 set(ctr_t ${CMAKE_CURRENT_LIST_DIR})
 set(ctr_src ${PROJECT_SOURCE_DIR}/src/sys/ctr)
 xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${ctr_t}/lcdfix.lisp
-    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_DEVREG} ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
+    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP}
+    ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
     ${ctr_t}/lcdfb.lisp)
 # The Y2R engine (src/sys/ctr/y2r.lisp) on pictures of our own: the input formats, the layouts, the rotations,
 # an output with gaps, a stream it refuses.
@@ -50,9 +51,9 @@ if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
         ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/package.lisp ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/rtc.lisp
         ${ctr_t}/lcdfix.lisp
-        ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp
+        ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_BUSMAP}
         ${ctr_src}/cpu.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp ${ctr_src}/y2r.lisp
-        ${ctr_src}/lle/package.lisp ${ctr_src}/lle/state.lisp ${XSPE_CORE_BUSMAP} ${ctr_src}/lle/cfg.lisp
+        ${ctr_src}/lle/package.lisp ${ctr_src}/lle/state.lisp ${ctr_src}/lle/cfg.lisp
         ${ctr_src}/lle/irq.lisp ${ctr_src}/lle/pxi.lisp ${ctr_src}/lle/crypto.lisp
         ${ctr_src}/lle/dsp.lisp ${ctr_src}/lle/tmio.lisp ${ctr_src}/lle/io.lisp ${ctr_src}/lle/bus.lisp
         ${ctr_src}/lle/boot.lisp ${ctr_src}/lle/loop.lisp)
