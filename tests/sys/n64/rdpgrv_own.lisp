@@ -10,7 +10,25 @@
 (defvar *rg-sf-dirty* (make-array 16 :element-type 'u8 :initial-element 0))
 (defvar *rg-sf-loaded* (make-array 16 :element-type 'u8 :initial-element 0))
 
-;;; ---- the old text, word for word but for its names ------------------------------------------------------------
+;; 1: the old text tells the other copies of a write back, as the tree's does since that fix; 0: as it was
+(declaim (type u8 *old-tells*))
+(defvar *old-tells* 1)
+
+(defun old-rg-surf-behind (i)
+  (declare (type u8 i))
+  (let* ((sa (aref *rg-sf-addr* i))
+         (se (+ sa (* 2 (aref *rg-sf-w* i) (aref *rg-sf-h* i)))))
+    (declare (type u32 sa se))
+    (dotimes (j +rg-surf-max+)
+      (when (and (/= j i) (= (aref *rg-sf-used* j) 1) (= (aref *rg-sf-depth* j) 0) (= (aref *rg-sf-dirty* j) 0))
+        (let* ((ja (aref *rg-sf-addr* j))
+               (je (+ ja (* 2 (aref *rg-sf-w* j) (aref *rg-sf-h* j)))))
+          (declare (type u32 ja je))
+          (when (and (< sa je) (< ja se))
+            (setf (aref *rg-sf-loaded* j) 0))))))
+  nil)
+
+;;; ---- the old text, word for word but for its names and that switch --------------------------------------------
 
 (defun old-rg-surface-height (r addr w need-h)
   "stable height for colour/depth image at ADDR of width W needing NEED-H rows"
@@ -70,7 +88,9 @@
                     (declare (type u32 p rv gv bv) (type u16 v))
                     (isa.rdp::store16 r pa v 3)))))))
         (setq *rg-own* 0
-              *rg-writebacks* (wrap 32 (+ *rg-writebacks* 1))))
+              *rg-writebacks* (wrap 32 (+ *rg-writebacks* 1)))
+        (when (= *old-tells* 1)
+          (old-rg-surf-behind i)))
       (setf (aref *rg-sf-dx0* i) 0 (aref *rg-sf-dy0* i) 0 (aref *rg-sf-dx1* i) 0 (aref *rg-sf-dy1* i) 0
             (aref *rg-sf-loaded* i) 0)))
   nil)
@@ -311,6 +331,35 @@
          (if (= new 1) (rg-flush-all r) (old-rg-flush-all r))))))
   nil)
 
+(defun own-behind (r new)
+  "two surfaces on shared bytes: B is loaded, A is drawn whole and written back, then B draws two pixels, at two corners,
+   so that its write back covers all of B -> the pixel of A's in the shared bytes, after it: A's colour where B's copy was
+   told, else the stale one"
+  (declare (type rdp r) (type u8 new))
+  (present::sw-surfaces-forget)
+  (dotimes (i +rg-surf-max+)
+    (setf (aref *rg-sf-used* i) 0 (aref *rg-sf-dirty* i) 0 (aref *rg-sf-loaded* i) 0)
+    (rg-surf-drop i))
+  (dotimes (i (ash +own-bytes+ -1))
+    (mem-write 16 (+ +own-lo+ (* 2 i)) 1))
+  (setq *rg-own* 0 *rg-writebacks* 0 *old-tells* 0)
+  (macrolet ((ensure (addr) `(if (= new 1) (rg-ensure-surface r ,addr 16 12 0 0) (old-rg-ensure-surface r ,addr 16 12 0 0)))
+             (mark (s x0 y0 x1 y1) `(if (= new 1) (rg-mark-dirty ,s ,x0 ,y0 ,x1 ,y1) (old-rg-mark-dirty ,s ,x0 ,y0 ,x1 ,y1)))
+             (back () `(if (= new 1) (rg-flush-all r) (old-rg-flush-all r))))
+    (let ((b (ensure (own-addr 1))) (a (ensure (own-addr 0))))
+      (declare (type u8 a b))
+      (own-fill a 0 0 16 12 #x7FFF)
+      (mark a 0 0 16 12)
+      (back)
+      (setq b (ensure (own-addr 1)))
+      (own-fill b 0 0 1 1 0)
+      (mark b 0 0 1 1)
+      (own-fill b 15 11 16 12 0)
+      (mark b 15 11 16 12)
+      (back)))
+  (setq *old-tells* 1)
+  (mem-read 16 (+ (own-addr 1) 2)))
+
 (defun own-run (r new fault)
   "-> with NEW 0 the old text's states are kept and 0 comes back; else the first step whose state differs, or 0"
   (declare (type rdp r) (type u8 new fault))
@@ -348,7 +397,12 @@
       (host-write-udec (+ f 1))
       (host-write-string ": found at step ")
       (host-write-udec (own-run r 1 (+ f 1)))
-      (host-newline)))
+      (host-newline))
+    (host-write-string "write back told to the other copy: old ")
+    (host-write-hex (own-behind r 0) 4)
+    (host-write-string ", new ")
+    (host-write-hex (own-behind r 1) 4)
+    (host-newline))
   0)
 
 (own-main)

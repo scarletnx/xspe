@@ -859,6 +859,18 @@
     (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-addr* i) addr) (= (aref *rg-sf-depth* i) depth))
       (return-from rg-find-surface i))))
 
+(defun rg-surf-behind (i)
+  "slot I was written back: the card's copies of other surfaces on its bytes are behind RDRAM and are loaded again before
+   the next draw, as the chip reads its colour image from RDRAM (src/isa/rdp, after [AETHER64]).  One that the card has
+   newer keeps its copy: a load would drop what it drew."
+  (declare (type u8 i))
+  (let ((mask (gpuown-over *rg-current* (aref *rg-sf-addr* i) (* 2 (aref *rg-sf-w* i) (aref *rg-sf-h* i)))))
+    (declare (type u64 mask))
+    (dotimes (j +rg-surf-max+)
+      (when (and (/= j i) (logbitp j mask) (= (gpuown-holds-p *rg-newer* j) 0))
+        (gpuown-release *rg-current* j))))
+  nil)
+
 (defun rg-writeback-slot (r i)
   "write dirty box of tracked colour surface I back into RDRAM (16-bit RGBA5551)"
   (declare (type rdp r) (type u8 i))
@@ -900,7 +912,8 @@
                     (declare (type u32 p rv gv bv) (type u16 v))
                     (isa.rdp::store16 r pa v 3)))))))
         (setq *rg-own* 0
-              *rg-writebacks* (wrap 32 (+ *rg-writebacks* 1))))
+              *rg-writebacks* (wrap 32 (+ *rg-writebacks* 1)))
+        (rg-surf-behind i))
       (setf (aref *rg-sf-dx0* i) 0 (aref *rg-sf-dy0* i) 0 (aref *rg-sf-dx1* i) 0 (aref *rg-sf-dy1* i) 0)
       (gpuown-release *rg-current* i)))
   nil)

@@ -2,4 +2,5 @@ rdpgrv own: 250 steps, write backs 62, the first wrong step 0
 fault 1: found at step 12
 fault 2: found at step 12
 fault 3: found at step 12
+write back told to the other copy: old 0001, new FFFF
 [exit 0]
