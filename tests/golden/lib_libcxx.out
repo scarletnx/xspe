@@ -1,5 +1,5 @@
 32 headers, 0 refusals, 7 names promised and not yet declared
-2429 declarations, 216 refused
+2468 declarations, 216 refused
 any: header: the header is declared twice
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
