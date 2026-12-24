@@ -53,7 +53,8 @@
   (if (and (= (sb-version b) +sb-16+) (= (isa-card-present (sb-card b)) 1) (>= port base) (<= port (+ base 1))) 1 0))
 
 ;;; The ports from the base. The window is all of an offset, so a port outside the card's 16 does not wrap into it.
-(defdevice card :size #x100000000 :width 8 :state (sb b :declared t) :rest #xFF)
+;; a write of the DSP's data port may start a DMA at the time of the write: the accesses take both
+(defdevice card :size #x100000000 :width 8 :state (sb b :declared t) :with ((dma isadma) (now u64)) :rest #xFF)
 (defdevreg card fm (0 :count 4 :stride 1) :keep 0
   :read (if (or (>= (sb-version b) +sb-pro2+) (< i 2)) (opl-read (sb-opl b) i) #xFF)
   :write ((if (or (>= (sb-version b) +sb-pro2+) (< i 2))
@@ -68,6 +69,7 @@
             (setf (sb-reset-latch b) bit))))
 (defdevreg card opl2 (#x8 :count 2 :stride 1) :keep 0 :read (opl-read (sb-opl b) i) :write ((opl-write (sb-opl b) i v)))
 (defdevreg card dsp-data #xA :access :ro :read (rq-get b) :read-acts t)
+(defdevreg card dsp-command #xC :access :wo :keep 0 :write ((dsp-write b dma now v)))
 (defdevreg card dsp-write-status #xC :access :ro :read (if (= (sb-version b) +sb-16+) #x7F #x2A))
 (defdevreg card dsp-read-status #xE :access :ro :read-acts t
   :read (let ((new (if (= (sb-version b) +sb-16+) 1 0)))
@@ -83,18 +85,13 @@
   "a byte read at PORT"
   (declare (type sb b) (type isadma dma) (type u32 port) (type u64 now))
   (sb-catch-up b dma now)
-  (card-read b (wrap 32 (- port (isa-card-iobase (sb-card b))))))
+  (card-read b dma now (wrap 32 (- port (isa-card-iobase (sb-card b))))))
 
 (defun sb-write (b dma port v now)
   "a byte V written at PORT"
   (declare (type sb b) (type isadma dma) (type u32 port v) (type u64 now))
   (sb-catch-up b dma now)
-  (let ((r (wrap 32 (- port (isa-card-iobase (sb-card b))))))
-    (declare (type u32 r))
-    ;;; BY HAND (#4131): a write of the DSP's data port takes the DMA and the time, which a register is not given.
-    (if (= r #xC)
-        (dsp-write b dma now v)
-        (card-write b r (logand v #xFF))))
+  (card-write b dma now (wrap 32 (- port (isa-card-iobase (sb-card b)))) (logand v #xFF))
   nil)
 
 (defun sb-line (b)
