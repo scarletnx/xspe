@@ -211,17 +211,20 @@
 
   (defun body-division-facts (x)
     "the ranges of X's divisions, the innermost first, as *BODY-FACTS*: the caller's ranges may have no rule for them. A
-     quotient's ends are among those of the ends"
+     quotient's ends are among those of the ends; a remainder is below its divisor, and not above what is divided where that is not
+     negative"
     (let ((seen nil))
       (labels ((walk (y)
                  (when (consp y)
                    (mapc #'walk (cdr y))
-                   (when (and (member (car y) '(floor truncate)) (not (assoc y seen :test #'equal)))
+                   (when (and (member (car y) '(floor truncate mod)) (not (assoc y seen :test #'equal)))
                      (let ((*body-facts* (append seen *body-facts*)))
                        (multiple-value-bind (lo hi) (body-range (second y))
                          (multiple-value-bind (dl dh) (if (integerp (third y)) (values (third y) (third y)) (body-range (third y)))
                            (when (and lo dl (> dl 0))
-                             (let ((ends (loop for a in (list lo hi) append (loop for d in (list dl dh) collect (values (funcall (car y) a d))))))
+                             (let ((ends (if (eq (car y) 'mod)
+                                             (list 0 (if (>= lo 0) (min hi (1- dh)) (1- dh)))
+                                             (loop for a in (list lo hi) append (loop for d in (list dl dh) collect (values (funcall (car y) a d)))))))
                                (push (list* y (reduce #'min ends) (reduce #'max ends)) seen))))))))))
         (walk x))
       seen))

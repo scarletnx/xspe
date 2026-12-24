@@ -122,6 +122,8 @@
 (gbt-body "a quotient by a number" '(floor p q) '((p 0 1000) (q 1 63)))
 (gbt-body "one of a number below zero, held" '(max -100 (min 100 (truncate p q))) '((p -512 511) (q 1 31)))
 (gbt-body "what is left" '(mod p q) '((p 0 255) (q 1 15)))
+;; what is left is below its divisor, so the next digit of a long division stays in 32 bits
+(gbt-body "a second digit" '(floor (* 64 (mod (* p 4) q)) q) '((p 0 63) (q 1 15)))
 
 ;;; ---- past 32 bits, and names: what a body is before the pass writes it out
 (gbt-body "shifted right by 32" '(ash p -32) '((p 0 #xFFFFFFFF)))

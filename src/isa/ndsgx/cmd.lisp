@@ -525,8 +525,8 @@
   "line 214, where the rendering engine starts on the next frame ([GBATEK] \"RDLINES_COUNT\"): when it is on, the
    picture is drawn again if its polygons or registers changed, or, TEXTURES 1, its textures or their palettes may
    have (the console draws every frame, line by line while it shows it: here at once)"
-  (declare (type gx gx) (type u8 textures))
-  (when (= textures 1) (setf (gx-render-changed gx) 1))
+  (declare (type prim gx) (type u8 textures))
+  (when (= textures 1) (setf (gx-render-changed gx) 1 (prim-bound gx) 0))
   (when (and (= (bit-at (gx-powcnt gx) 2) 1) (= (gx-render-changed gx) 1))
     (setf (gx-render-changed gx) 0)
     (gx-render gx))

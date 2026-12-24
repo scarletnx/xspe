@@ -426,6 +426,10 @@ src/isa/segavdp   the pictures of Sega's video display processors as layers and 
 src/isa/tia       the TIA's picture as layers over a beam: its registers are written while a line is drawn
 src/isa/tilevid   arcade boards of tile maps and one list of sprites as layers and sprites (DEFLAYERS): CAVE, Taito F2, Toaplan 1
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions
+src/isa/apple2video  the Apple II's video: a pixel of its picture as instructions
+src/isa/bbcvula     the BBC Micro's Video ULA: a pixel of its picture as instructions
+src/isa/cpcga       the Amstrad CPC's Gate Array: a pixel of its picture as instructions
+src/isa/zxula     the ZX Spectrum's ULA: a pixel of its picture as instructions
 src/isa/s16vid    the picture of Sega's System 16B as layers and sprites (DEFLAYERS): two planes and sprites of free size
 src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS
 src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, a reference rasterizer

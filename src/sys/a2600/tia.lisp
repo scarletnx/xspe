@@ -433,21 +433,39 @@
   "the window's row that the beam is on; past the last one outside the window"
   (wrap 32 (- *frame-lines* (win-first))))
 
+(defun tia-row-over (row x)
+  "ROW ends at dot X: it is dark from there on"
+  (declare (type u32 row x))
+  (when (< row (win-height))
+    (loop while (< x +win-w+) do
+      (tia-picture-dot x row 0 0 0 0 0 1)
+      (setq x (+ x 1)))
+    (tia-picture-line row))
+  nil)
+
 (defun tia-line-over (x)
-  "the row ends at dot X: it is dark from there on"
+  "the beam's row ends at dot X"
   (declare (type u32 x))
-  (let ((row (tia-row)))
-    (declare (type u32 row))
-    (when (< row (win-height))
-      (loop while (< x +win-w+) do
-        (tia-picture-dot x row 0 0 0 0 0 1)
-        (setq x (+ x 1)))
-      (tia-picture-line row)))
+  (tia-row-over (tia-row) x)
   nil)
 
 (defun tia-line-stop ()
   "the row ends where the beam stands"
   (tia-line-over (if (>= *hclk* +blank-end+) (- *hclk* +blank-end+) 0)))
+
+(defun tia-frame-stop ()
+  "the frame ends where the beam stands: the row that it has begun, if any, ends there, and the rows that it never came to are
+   dark. A frame that had no row at all leaves the picture as it is"
+  (when (>= *frame-lines* (win-first))
+    (let ((row (tia-row)))
+      (declare (type u32 row))
+      (when (> *hclk* +blank-end+)
+        (tia-line-stop)
+        (setq row (+ row 1)))
+      (loop while (< row (win-height)) do
+        (tia-row-over row 0)
+        (setq row (+ row 1)))))
+  nil)
 
 ;;; ---- the motion clocks ---------------------------------------------------------------------------
 ;;; HMOVE latches SEC, which arms the five more-motion latches and loads a 4-bit
@@ -721,8 +739,7 @@
   (let ((new (if (logtest v #x02) 1 0)))
     (declare (type u8 new))
     (when (and (= *vsync* 1) (= new 0))
-      ;; the row that the beam has begun, if any, is the picture's last
-      (when (> *hclk* +blank-end+) (tia-line-stop))
+      (tia-frame-stop)
       (frame-end))
     (setq *vsync* new))
   nil)
