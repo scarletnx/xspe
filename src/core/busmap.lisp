@@ -94,9 +94,6 @@
 ;;;;                    or the :default does with a write has MASK. A :ram line and a :value keep the bits beside it.
 ;;;;                    A name in a line's :read or :write is called as (FN off) and (FN off v mask). It takes one size
 ;;;;                    of access, the bus's word, so that no mask is ever cut
-;;;;   :let ((NAME FORM) ...)   a value of the machine's state that several lines ask for (a slot register), taken once
-;;;;                    an access, and only where a line asks; the lines' forms call it NAME. FORM reads the state,
-;;;;                    never the address
 ;;;;   :open BYTE       what the bus gives where no line answers, in every byte; a write there is lost
 ;;;;   :default (:read FORM :write FORM :peek FORM)   or this instead (a bus error), with A, BYTES, GIVEN and V; what the read
 ;;;;                    gives has BYTES bytes and no more
@@ -690,7 +687,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                                    t 'v default mask))
                               nil))))))
 
-  (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p flat fetch let masked)
+  (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p flat fetch masked)
     "the bus functions of a whole table"
     (let* ((space (ash 1 bits)) (*bus-top* (1- space)) (*bus-masked* masked) (mask (or mask (1- space)))
            (all (mapcar (lambda (l) (parse-bus-line prefix bits l)) (bus-rows prefix lines)))
@@ -700,11 +697,6 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
       (when (and (eq (symbol-package prefix) (find-package :core)) (not (eq *package* (find-package :core))))
         (error "DEFBUSMAP ~S: the name is CORE's, so its functions would be: call it ~A-MAP" prefix prefix))
       (unless (member aligned '(nil t :even :own)) (error "DEFBUSMAP ~S: :aligned ~S is not t, :even or :own" prefix aligned))
-      (dolist (b let)
-        (unless (and (consp b) (= (length b) 2) (symbolp (first b)) (not (bus-named-in (first b) '("A" "OFF" "V" "BYTES" "GIVEN" "LINES" "POS" "R" "S" "WIN" "LEN" "SHIFT" "OLD" "WORD"))))
-          (error "DEFBUSMAP ~S: :let ~S is not (NAME FORM), NAME none of the access's own" prefix b))
-        (let ((sym (bus-named-in (second b) '("A" "OFF" "V" "BYTES" "GIVEN" "LINES"))))
-          (when sym (error "DEFBUSMAP ~S: :let ~S reads the access's ~A: an address is decoded by lines" prefix (first b) sym))))
       (unless (member order '(:be :le)) (error "DEFBUSMAP ~S: :order ~S is not :be or :le" prefix order))
       (unless (or open default) (error "DEFBUSMAP ~S: say what an address gives that no line has: :open or :default" prefix))
       (when (and open default) (error "DEFBUSMAP ~S: :open and :default both" prefix))
@@ -736,9 +728,6 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                        (t (bus-put (if (eq dir :peek) (getf default :peek 0) (getf default dir))
                                    `(("A" . a) ("V" . v) ("BYTES" . ,(floor n 8)) ("GIVEN" . given) ("LINES" . lines)
                                      ,@(when *bus-masked* '(("MASK" . mask))))))))
-               (with-let (body)
-                 (let ((used (remove-if-not (lambda (b) (bus-named-in body (list (symbol-name (first b))))) let)))
-                   (if used `(let ,used ,body) body)))
                (make-access (name dir n half)
                  (let* ((segments (bus-segments (bus-lines-of all n) space (if (eq dir :write) :write :read)))
                         (split (when (> n 8) (if half (bus-split-form half n order dir mask stop lanes) '(no-half))))
@@ -751,7 +740,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                    (let ((body (bus-tree cuts (lambda (s)
                                                 (if (eq (third s) :split)
                                                     split
-                                                    (with-let (bus-chain-form (third s) dir n order width aligned split (miss dir n))))))))
+                                                    (bus-chain-form (third s) dir n order width aligned split (miss dir n)))))))
                      (when (bus-named-in body '("NO-HALF"))
                        (error "DEFBUSMAP ~S: an access of ~D bits is made in halves somewhere (an edge, a narrower device), and there is none of ~D" prefix n (/ n 2)))
                      (push (bus-access-defun name dir n body mask order :drop drop :lanes (and (eq dir :write) (member n lanes))) forms))))
@@ -762,8 +751,8 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                               (bus-lines-of all n)))
                         (names `(("A" . a) ("V" . r) ("BYTES" . ,(floor n 8)) ("GIVEN" . given)))
                         (body (bus-tree (bus-segments lines space :read)
-                                        (lambda (s) (with-let (bus-chain-form (third s) :read n order width t '(no-half)
-                                                                              (if default (bus-put default names) (miss :read n))))))))
+                                        (lambda (s) (bus-chain-form (third s) :read n order width t '(no-half)
+                                                                    (if default (bus-put default names) (miss :read n)))))))
                    (when (bus-named-in body '("NO-HALF")) (error "DEFBUSMAP ~S: a fetch of ~D bits from a narrower device" prefix n))
                    (when after
                      (setq body `(let ((r ,body)) (declare (type ,(bus-size-type n) r)) ,(bus-put after names) r)))
@@ -818,7 +807,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
             (push (bus-access-defun
                    rom-p :read 8
                    (bus-tree (bus-segments (bus-lines-of all 8) space :read)
-                             (lambda (s) (with-let (bus-chain-form (third s) :rom-p 8 order nil t nil nil))))
+                             (lambda (s) (bus-chain-form (third s) :rom-p 8 order nil t nil nil)))
                    mask order)
                   forms))
           (when flat
@@ -826,13 +815,13 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
             (push (bus-access-defun
                    (first flat) :read 8
                    (bus-tree (bus-segments (bus-lines-of all 8) space :read)
-                             (lambda (s) (with-let (bus-chain-form (third s) :flat 8 order nil t nil (second flat)))))
+                             (lambda (s) (bus-chain-form (third s) :flat 8 order nil t nil (second flat))))
                    mask order)
                   forms))))
       (reverse forms))))
 
 (defmacro defbusmap (prefix (&rest options &key state for bits mask order (sizes '(8 16 32 64)) width aligned open
-                                            default stop access peek rom-p flat fetch let lanes)
+                                            default stop access peek rom-p flat fetch lanes)
                      &body lines)
   "the bus functions of PREFIX from the machine's table (this file's head)"
   `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (busmap-declare ',prefix ',options ',lines))
@@ -842,4 +831,4 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                             :order (bus-order prefix order (append sizes (mapcar (lambda (p) (if (consp p) (first p) p)) peek)))
                                             :sizes sizes :width width
                                             :aligned aligned :open open :default default :stop stop :access access
-                                            :peek peek :rom-p rom-p :flat flat :fetch fetch :let let :masked lanes))))
+                                            :peek peek :rom-p rom-p :flat flat :fetch fetch :masked lanes))))
