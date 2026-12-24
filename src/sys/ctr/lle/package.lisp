@@ -18,7 +18,7 @@
    #:lle-irq9 #:lle-irq11 #:lle-timer9-tick #:lle-priv-timer-tick #:lle-wake-arm11-1 #:*irq9-ie* #:*irq9-if*
    #:pxi-read #:pxi-write #:*pxi-sync9* #:*pxi-sync11*
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
-   #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
+   #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
    #:dsp-raise-sem #:dsp-post-reply #:csnd-step-channels
    #:*hid-pad* #:hid-set-buttons #:hid-clear-buttons #:ndma-trigger #:ndma-pump
    #:lle-poll-gpu-irq #:*gpu-irq-latch*
