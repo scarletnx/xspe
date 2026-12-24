@@ -61,3 +61,4 @@
 (progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (sub 0 #x100 :map t2)))
 (progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :read 5)))
 (progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :mirror 16)))
+(progn (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x200 :ram 0)))

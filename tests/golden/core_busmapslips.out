@@ -120,3 +120,5 @@
   DEFBUSMAP T1: SUB is one of :ram, :rom, :map, and a :value with :read and :write, not (:MAP :DEVICE)
 (progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :mirror 16)))
   DEFBUSMAP T1: SUB gives the access as it is to another map, and has a :MIRROR
+(progn (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x200 :ram 0)))
+  DEFBUSMAP T1: declared already, with 1 lines and not alike: the later one would take its functions' names

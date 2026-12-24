@@ -143,6 +143,13 @@
   (defun find-busmap (prefix)
     (or (find prefix *busmaps* :key #'first) (error "no bus map ~S (DEFBUSMAP)" prefix)))
 
+  (defun busmap-declare (prefix options lines)
+    (let ((old (assoc prefix *busmaps*)))
+      (when (and old (not (equal (rest old) (list options lines))))
+        (error "DEFBUSMAP ~S: declared already, with ~D lines and not alike: the later one would take its functions' names" prefix (length (third old))))
+      (unless old (push (list prefix options lines) *busmaps*))
+      prefix))
+
   ;; a line: LO and HI bound it, TEST is (MASK . VALUE) for the bits that the bounds leave open or nil
   (defstruct (bus-line (:conc-name bl-)) name lo hi test props)
 
@@ -794,7 +801,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                             default stop access peek rom-p flat fetch let lanes)
                      &body lines)
   "the bus functions of PREFIX from the machine's table (this file's head)"
-  `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (push '(,prefix ,options ,lines) *busmaps*))
+  `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (busmap-declare ',prefix ',options ',lines))
           ,@(if state
                 (list (bus-window-map prefix state (bus-order prefix order sizes) sizes (or mask (and bits (1- (ash 1 bits)))) default lines))
                 (bus-table-map prefix lines :for for :bits (or bits 32) :mask mask
