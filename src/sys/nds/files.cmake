@@ -10,6 +10,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vram.lisp
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/gpu.lisp
@@ -19,7 +20,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/card.lisp
     ${CMAKE_CURRENT_LIST_DIR}/save.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gbaslot.lisp
-    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/spu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lcd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ipc.lisp
