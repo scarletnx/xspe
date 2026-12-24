@@ -12,7 +12,9 @@
 (defun check (name ok)
   (unless ok
     (setq *fails* (+ *fails* 1))
-    (say 0 "FAIL " name))
+    (host-write-string "FAIL ")
+    (host-write-string name)
+    (host-newline))
   nil)
 
 (defun run-tests ()
