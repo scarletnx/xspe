@@ -65,7 +65,8 @@
 ;;;;   :bits N          how wide the address is, at most 60 (:mask M where the bits that count are not the lowest ones).
 ;;;;                    Over 32 A is a u64 in every function and form, OFF too
 ;;;;   :sizes (8 ...)   the accesses there are; :order :be or :le; :width W the whole bus's
-;;;;   :aligned t       no access crosses its own size (the CPU sees to it). Else an access that crosses the end of a
+;;;;   :aligned t       no access crosses its own size (the CPU sees to it; one that it lets through is a :part line's word
+;;;;                    or half at the address below). Else an access that crosses the end of a
 ;;;;                    line, or of its mirror, is two of half the size. :aligned :even: the bus has no address bit 0,
 ;;;;                    so an access of more than a byte drops it. :aligned :own: each access drops the address bits
 ;;;;                    below its own size (below :width's when it is wider)
@@ -345,11 +346,12 @@ the space is one too: the access goes on at 0"
     "MEM-READ or MEM-WRITE as the map's own package sees it"
     (or (find-symbol name *package*) (find-symbol name (find-package :core))))
 
-  (defun bus-line-form (line dir n order)
+  (defun bus-line-form (line dir n order aligned)
     "LINE's own access; memory's position is POS, bound by BUS-CHAIN-FORM"
     (let* ((word (bus-part line dir n)) (names (bus-access-names line n 'v word)) (peek (eq dir :peek)) (write (eq dir :write))
            (shift (when word
-                    (let ((at `(logand ,(bl-off line) ,(1- (floor word 8)))))
+                    ;; on an aligned bus the access is the one at a multiple of its size, whatever the address says
+                    (let ((at `(logand ,(bl-off line) ,(if aligned (floor (- word n) 8) (1- (floor word 8))))))
                       `(* 8 ,(if (eq order :be) `(- ,(floor (- word n) 8) ,at) at)))))
            (place (when (bl line :value) (bus-put (bl line :value) names))))
       (labels ((around (once each value)
@@ -398,7 +400,7 @@ the space is one too: the access goes on at 0"
                            ((and (eq dir :peek) (not (bus-peeks-p l))) miss)
                            ((eq dir :rom-p) (and (bl l :rom) t))
                            ((eq dir :flat) (if memory `(+ ,memory pos) miss))
-                           (t (bus-line-form l dir n order))))
+                           (t (bus-line-form l dir n order aligned))))
                (tests (remove nil (list (bl l :when)
                                         (and (bl-test l) (not bytewise) `(= (logand a ,(car (bl-test l))) ,(cdr (bl-test l))))))))
           (when (and mirror (> bytes 1) (not aligned) (not (eq body split)))

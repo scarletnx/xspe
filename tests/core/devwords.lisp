@@ -146,4 +146,12 @@
   (dw-eights-write 0 4 1)
   (dw-long 33 (dw-eights-read 0 8))
   (dw-long 34 (dw-eights-read 0 4))
+  ;; a part that passes the word's end is taken at the last place where it fits; one that fits stays where it is
+  (dw-long-put 8 8 #x1122334455667788)
+  (dw-long 35 (dw-long-get 15 2))
+  (dw-long 36 (dw-long-get 13 4))
+  (dw-long 37 (dw-long-get 9 2))
+  (dw-long-put 15 2 #xAABB)
+  (dw-long 38 (dw-long-get 8 8))
+  (dw-long 39 (dw-halves-get 3 2))
   0)
