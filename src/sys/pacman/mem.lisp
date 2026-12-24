@@ -33,6 +33,13 @@
 
 ;;; ---- Z80 bus (redefining src/isa/z80/bus.lisp) -------------------------------------------------
 
+(defun pac-irq-latch (v)
+  "the interrupt enable latch takes V: cleared, it drops a waiting request"
+  (declare (type u8 v))
+  (setq *irq-en* v)
+  (when (= v 0) (setf (z80-irq *cpu*) 0))
+  nil)
+
 ;; A15 is not decoded on Namco Z80 board
 (defbusmap pac (:bits 15 :sizes (8) :open #xFF :for ((isa.z80::z80-bus)) :rom-p isa.z80::z80-rec-code-p)
   (rom    #x0000 #x4000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
@@ -42,9 +49,7 @@
   (in0    #x5000 #x40 :value *in0* :access :ro)
   (in1    #x5040 #x40 :value *in1* :access :ro)
   (dip    #x5080 #x40 :value *dip* :access :ro)
-  ;; the interrupt request stands only while it is enabled
-  (irq-en #x5000 1 :value *irq-en* :store-mask 1 :access :wo
-          :after-write (setf (z80-irq *cpu*) (* (z80-irq *cpu*) *irq-en*)))
+  (irq-en #x5000 1 :write (pac-irq-latch (logand v 1)))
   (sound  #x5001 1 :write (wsg-set-enable (logand v 1)))
   (flip   #x5003 1 :value *flip-screen* :store-mask 1 :access :wo)
   (wsg    #x5040 #x20 :write (wsg-write off v))
