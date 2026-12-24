@@ -15,6 +15,15 @@
 ;; given: *opri* FE: FF6C keeps one bit (color.lisp)
 ;; given: *obj-pal*: PAL-COLOUR reads it through its argument; the states write it by FF6B
 ;; given: *bg-pal*: PAL-COLOUR reads it through its argument; the states write it by FF69
+;; equal: 0 as 1 in (win (and (logbitp 5: LCDC bit 0 is read only in the compatibility mode, and clear it gives colour 0, window or not
+;; equal: 3 as 4 in (win (and (logbitp 5: the window's line (R 4) is at most 143, so the window is on when WX is past 166, where no dot shows it
+;; equal: 166 as 167 in (win (and (logbitp 5: a WX past 166 puts the window right of dot 159
+;; equal: 0 as 1 in (:backdrop (if on: with the LCD on the map covers every dot, and the backdrop is not seen
+;; equal: 64 as 65 in (:backdrop (if on: colour-rgb gives white for every number from 64
+;; equal: 0 as 1 in (attr (if (= (r 7): in the compatibility mode ATTR 1 reads as 0: no rule of that mode reads bit 0
+;; equal: 10 as 11 in (:most 10): OAM-SCAN picks 10 at most (the given *nobj*)
+;; equal: 0 as 1 in (:order (if (and: by OAM order every object gets the one key, and ties go by number
+;; equal: 4 as 5 in (+ (if (logbitp 4 attr) 4 0): a bit of ATTR picks OBP0 or OBP1's colours in the compatibility mode, whose two palettes hold the same
 
 (in-package :sys.gb)
 
