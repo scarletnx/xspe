@@ -56,6 +56,11 @@
 ;;;;     :take NAME               ; (NAME v): the next item of the stream, whatever it is
 ;;;;     :release NAME)           ; (NAME): the line ends the command, if there is one, and the next item is a command (:step)
 ;;;;
+;;;; Who writes a stream says it with the same encoding, and so does a tool that reads one:
+;;;;
+;;;;   (command-word NAME COMMAND (FIELD FORM) ...)   ; the first item, made at run time, each FORM cut to its field
+;;;;   (command-of 'NAME item)                        ; -> the command's name or NIL, and its fields as a plist (build time)
+;;;;
 ;;;; A count (:takes, :times) is asked for when the command comes, before its body, in a set with :LEFT; with each item in the
 ;;;; others. ISA-LISTING, ISA-ENCODE and the rest of isa.lisp know the first item of a set's commands as of any ISA.
 ;;;;
@@ -79,7 +84,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defcommands define-commands item command-set))
+  (export '(defcommands define-commands item command-set command-word command-of))
 
   (defvar *command-sets* (make-hash-table :test 'eq) "NAME -> DEFCOMMANDS's options, a plist")
 
@@ -299,6 +304,23 @@
     (if (getf (command-set set) :answers)
         (command-macros set (or forms '(0)))
         (command-macros set (append forms '(nil))))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun command-of (set item)
+    "the command of SET that ITEM is and its fields as a plist; NIL where no command has it"
+    (let ((i (find-if (lambda (i) (insn-word-p i item))
+                      (sort (copy-list (isa-insn-list set)) #'> :key (lambda (i) (logcount (insn-mask i)))))))
+      (when i (values (insn-name i) (isa-fields-of set (insn-name i) item))))))
+
+(defmacro command-word (set name &rest fields)
+  "the first item of the command NAME of SET, made at run time: a field that is not named is 0, and a value is cut to its field"
+  (let ((i (find-insn set (command-symbol set (symbol-name name)))))   ; the caller's package may be another
+    (dolist (f fields)
+      (unless (find (first f) (insn-fields i) :key #'first :test #'string=) (error "COMMAND-WORD ~S ~S: no field ~S" set name (first f))))
+    `(logior ,(insn-match i)
+             ,@(loop for (f pos bits) in (insn-fields i)
+                     for given = (find f fields :key #'first :test #'string=)
+                     when given collect `(ash (ldb (byte ,bits 0) ,(second given)) ,pos)))))
 
 (defmacro defcommands (name &rest options &key (width 32) state with (order :be) items item word left at step begin done unknown answers more doc)
   "the header"

@@ -146,4 +146,13 @@
   (put-line "halves: " (hex (ch-run) 8))
   (setf (aref *ch* 0) #x0207)
   (put-line "halves: " (hex (ch-run) 8))
+  (let ((n (+ #x100 (aref *cp* 5))))        ; a word made here, N cut to its 8 bits, and two read when this is built
+    (declare (type u32 n))
+    (put-line "words: " (hex (command-word cq-code few (n n)) 8) " " (hex (command-word cq-code nop) 8)))
+  (macrolet ((read-line-of (&rest words)
+               `(put-line ,(format nil "read:~{ ~A~}"
+                                   (mapcar (lambda (w) (multiple-value-bind (name fields) (command-of 'cq-code w)
+                                                         (format nil "~(~A~)~{ ~(~A~) ~D~}" name fields)))
+                                           words)))))
+    (read-line-of #x83000007 #x8F000000))
   0)
