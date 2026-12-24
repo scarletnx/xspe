@@ -34,15 +34,12 @@
 ;; three banks of four halves: the data, then three words about them
 (defdevice gpio-regs :size #x40 :width 16 :order :le :aligned t)
 (defdevreg gpio-regs reg (0 :count (4 3) :stride (2 #x10)) :place (aref *gpio-regs* (+ (* i1 4) i0)))
-(define-device-access gpio-regs :read gpio-regs-read :write gpio-regs-write)
-
-(defun gpio-read (off)
-  (declare (type u32 off))
-  (gpio-regs-read (logand off #x3F)))
+(define-device-access gpio-regs :read gpio-read :write gpio-regs-write)
 
 (defun gpio-write (off val)
+  "a write of any size stores its low half"
   (declare (type u32 off val))
-  (gpio-regs-write (logand off #x3F) (logand val #xFFFF))
+  (gpio-regs-write off (logand val #xFFFF))
   nil)
 
 (defun gpio-set-input (bank bit level)
@@ -133,16 +130,7 @@
 (defdevice mic-regs :size #x10 :width 32 :order :le :aligned t)
 (defdevreg mic-regs cnt 0 :place *mic-cnt* :keep #x87FF :read (mic-cnt-read) :write ((mic-cnt-written written)))
 (defdevreg mic-regs data 4 :read (mic-fifo-pop) :read-acts t :access :ro)
-(define-device-access mic-regs :read mic-regs-read :write mic-regs-write)
-
-(defun mic-read (off)
-  (declare (type u32 off))
-  (mic-regs-read (logand off #xF)))
-
-(defun mic-write (off val)
-  (declare (type u32 off val))
-  (mic-regs-write (logand off #xF) val)
-  nil)
+(define-device-access mic-regs :read mic-read :write mic-write)
 
 ;;; ---- Gamecard NTRCARD (#x10004000..#x1000401F) & CTRCARD (#x10164000..#x1016403F) ------
 
@@ -280,73 +268,72 @@
              (ndma-trigger 5)))
   nil)
 
-(defun ntrcard-read (off)
-  (declare (type u32 off))
-  (case (logand off #x1F)
-    (#x00 *ntr-auxspicnt*)
-    (#x02 0)
-    (#x04 *ntr-romctrl*)
-    (#x08 *ntr-cmd-lo*)
-    (#x0C *ntr-cmd-hi*)
-    (#x10 (if (and (= *card-inserted* 1) (> *ntr-xfer-rem* 0))
-              (let ((w (if (= *ntr-xfer-mode* 1)
-                           *card-chip-id*
-                           (card-rom-word *ntr-xfer-off*))))
-                (declare (type u32 w))
-                (when (= *ntr-xfer-mode* 2)
-                  (setq *ntr-xfer-off* (wrap 32 (+ *ntr-xfer-off* 4))))
-                (setq *ntr-xfer-rem* (- *ntr-xfer-rem* 1))
-                (when (= *ntr-xfer-rem* 0)
-                  (setq *ntr-xfer-mode* 0
-                        *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000))
-                  (when (logbitp 14 *ntr-auxspicnt*)
-                    (lle-irq9 23)))
-                w)
-              #xFFFFFFFF))
-    (t 0)))
+;; ---- NTRCARD: AUXSPICNT, ROMCTRL, the command's two words and the data FIFO
 
-(defun ntrcard-write (off val)
-  (declare (type u32 off val))
-  (case (logand off #x1F)
-    (#x00 (setq *ntr-auxspicnt* (logand val #xFFFF)))
-    (#x02 nil)
-    (#x04 (if (logbitp 31 val)
-              (let ((cmd0 (logand *ntr-cmd-lo* #xFF))
-                    (base (logandc2 val #x80800000)))
-                (declare (type u32 cmd0 base))
-                (if (= *card-inserted* 0)
-                    (setq *ntr-romctrl*
-                          (if (or (= cmd0 #x90) (= cmd0 #xB8))
-                              (logior base #x00800000)
-                              base))
-                    (cond
-                      ((or (= cmd0 #x90) (= cmd0 #xB8))
-                       (setq *ntr-xfer-mode* 1 *ntr-xfer-off* 0 *ntr-xfer-rem* 1
-                             *ntr-romctrl* (logior base #x00800000))
-                       (ntrcard-pump-ndma))
-                      ((or (= cmd0 #x00) (= cmd0 #xB7))
-                       (let* ((words (ntr-block-words val))
-                              (addr (if (= cmd0 #x00)
-                                        0
-                                        (logior (ash (ldb (byte 8 8) *ntr-cmd-lo*) 24)
-                                                (ash (ldb (byte 8 16) *ntr-cmd-lo*) 16)
-                                                (ash (ldb (byte 8 24) *ntr-cmd-lo*) 8)
-                                                (ldb (byte 8 0) *ntr-cmd-hi*)))))
-                         (declare (type u32 words addr))
-                         (if (> words 0)
-                             (progn
-                               (setq *ntr-xfer-mode* 2 *ntr-xfer-off* addr *ntr-xfer-rem* words
-                                     *ntr-romctrl* (logior base #x00800000))
-                               (ntrcard-pump-ndma))
-                             (setq *ntr-xfer-mode* 0 *ntr-xfer-rem* 0
-                                   *ntr-romctrl* base))))
-                      (t
-                       (setq *ntr-xfer-mode* 0 *ntr-xfer-rem* 0
-                             *ntr-romctrl* base)))))
-              (setq *ntr-romctrl* val)))
-    (#x08 (setq *ntr-cmd-lo* val))
-    (#x0C (setq *ntr-cmd-hi* val)))
+(defun ntr-data-read ()
+  (if (and (= *card-inserted* 1) (> *ntr-xfer-rem* 0))
+      (let ((w (if (= *ntr-xfer-mode* 1)
+                   *card-chip-id*
+                   (card-rom-word *ntr-xfer-off*))))
+        (declare (type u32 w))
+        (when (= *ntr-xfer-mode* 2)
+          (setq *ntr-xfer-off* (wrap 32 (+ *ntr-xfer-off* 4))))
+        (setq *ntr-xfer-rem* (- *ntr-xfer-rem* 1))
+        (when (= *ntr-xfer-rem* 0)
+          (setq *ntr-xfer-mode* 0
+                *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000))
+          (when (logbitp 14 *ntr-auxspicnt*)
+            (lle-irq9 23)))
+        w)
+      #xFFFFFFFF))
+
+(defun ntr-romctrl-written (val)
+  "bit 31 starts the command in CMD-LO/HI; without it the word is stored as it is"
+  (declare (type u32 val))
+  (when (logbitp 31 val)
+    (let ((cmd0 (logand *ntr-cmd-lo* #xFF))
+          (base (logandc2 val #x80800000)))
+      (declare (type u32 cmd0 base))
+      (if (= *card-inserted* 0)
+          (setq *ntr-romctrl*
+                (if (or (= cmd0 #x90) (= cmd0 #xB8))
+                    (logior base #x00800000)
+                    base))
+          (cond
+            ((or (= cmd0 #x90) (= cmd0 #xB8))
+             (setq *ntr-xfer-mode* 1 *ntr-xfer-off* 0 *ntr-xfer-rem* 1
+                   *ntr-romctrl* (logior base #x00800000))
+             (ntrcard-pump-ndma))
+            ((or (= cmd0 #x00) (= cmd0 #xB7))
+             (let* ((words (ntr-block-words val))
+                    (addr (if (= cmd0 #x00)
+                              0
+                              (logior (ash (ldb (byte 8 8) *ntr-cmd-lo*) 24)
+                                      (ash (ldb (byte 8 16) *ntr-cmd-lo*) 16)
+                                      (ash (ldb (byte 8 24) *ntr-cmd-lo*) 8)
+                                      (ldb (byte 8 0) *ntr-cmd-hi*)))))
+               (declare (type u32 words addr))
+               (if (> words 0)
+                   (progn
+                     (setq *ntr-xfer-mode* 2 *ntr-xfer-off* addr *ntr-xfer-rem* words
+                           *ntr-romctrl* (logior base #x00800000))
+                     (ntrcard-pump-ndma))
+                   (setq *ntr-xfer-mode* 0 *ntr-xfer-rem* 0
+                         *ntr-romctrl* base))))
+            (t
+             (setq *ntr-xfer-mode* 0 *ntr-xfer-rem* 0
+                   *ntr-romctrl* base))))))
   nil)
+
+(defdevice ntrcard-regs :size #x20 :width 32 :order :le :aligned t)
+(defdevreg ntrcard-regs auxspicnt 0 :place *ntr-auxspicnt* :keep #xFFFF)
+(defdevreg ntrcard-regs romctrl #x04 :place *ntr-romctrl* :write ((ntr-romctrl-written v)))
+(defdevreg ntrcard-regs cmd-lo #x08 :place *ntr-cmd-lo*)
+(defdevreg ntrcard-regs cmd-hi #x0C :place *ntr-cmd-hi*)
+(defdevreg ntrcard-regs data #x10 :read (ntr-data-read) :read-acts t :access :ro)
+(define-device-access ntrcard-regs :read ntrcard-read :write ntrcard-write)
+
+;;; ---- CTRCARD: CARDCNT, the security words, the command and the data FIFO
 
 (defun ctrcard-read-fifo ()
   (if (and (= *card-inserted* 1) (> *ctr-xfer-rem* 0))
@@ -364,74 +351,67 @@
         w)
       #xFFFFFFFF))
 
-(defun ctrcard-read (off)
-  (declare (type u32 off))
-  (case (logand off #x3F)
-    (#x00 *ctr-cardcnt*)
-    (#x04 *ctr-cardsecctrl*)
-    (#x08 *ctr-cardsecseed*)
-    (#x10 *ctr-cmd-lo*)
-    (#x14 *ctr-cmd-hi*)
-    (#x18 (ctrcard-read-fifo))
-    (#x20 (aref *ctr-cmd* 0))
-    (#x24 (aref *ctr-cmd* 1))
-    (#x28 (aref *ctr-cmd* 2))
-    (#x2C (aref *ctr-cmd* 3))
-    (#x30 (ctrcard-read-fifo))
-    (t 0)))
-
-(defun ctrcard-write (off val)
-  (declare (type u32 off val))
-  (case (logand off #x3F)
-    (#x00 (if (logbitp 31 val)
-              (let ((base (logandc2 val #x88000000)))
-                (declare (type u32 base))
-                (if (= *card-inserted* 0)
-                    (setq *ctr-cardcnt* base)
-                    (let* ((w0 (aref *ctr-cmd* 0))
-                           (w1 (aref *ctr-cmd* 1))
-                           (op-hi (ldb (byte 8 24) w0))
-                           (op-lo (ldb (byte 8 0) w0)))
-                      (declare (type u32 w0 w1) (type u8 op-hi op-lo))
-                      (cond
-                        ((or (= op-hi #x82) (= op-hi #x90)
-                             (and (= op-hi 0) (or (= op-lo #x82) (= op-lo #x90))))
-                         (setq *ctr-xfer-mode* 1 *ctr-xfer-off* 0 *ctr-xfer-rem* 1
-                               *ctr-cardcnt* (logior base #x08000000))
-                         (when (logbitp 30 val)
-                           (lle-irq11 #x4E 1)
-                           (lle-irq9 23))
-                         (ctrcard-pump-ndma))
-                        ((or (= op-hi #xBF) (and (= op-hi 0) (= op-lo #xBF)))
-                         (let ((addr (if (= op-hi #xBF)
-                                         (logior (ash (ldb (byte 8 16) w0) 24)
-                                                 (ash (ldb (byte 8 8) w0) 16)
-                                                 (ash (ldb (byte 8 0) w0) 8)
-                                                 (ldb (byte 8 24) w1))
-                                         (logior (ash (ldb (byte 8 8) w0) 24)
-                                                 (ash (ldb (byte 8 16) w0) 16)
-                                                 (ash (ldb (byte 8 24) w0) 8)
-                                                 (ldb (byte 8 0) w1)))))
-                           (declare (type u32 addr))
-                           (setq *ctr-xfer-mode* 2 *ctr-xfer-off* addr *ctr-xfer-rem* 128
-                                 *ctr-cardcnt* (logior base #x08000000))
-                           (when (logbitp 30 val)
-                             (lle-irq11 #x4E 1)
-                             (lle-irq9 23))
-                           (ctrcard-pump-ndma)))
-                        (t
-                         (setq *ctr-xfer-mode* 0 *ctr-xfer-rem* 0
-                               *ctr-cardcnt* base))))))
-              (setq *ctr-cardcnt* val)))
-    (#x04 (setq *ctr-cardsecctrl* val))
-    (#x08 (setq *ctr-cardsecseed* val))
-    (#x10 (setq *ctr-cmd-lo* val) (setf (aref *ctr-cmd* 0) val))
-    (#x14 (setq *ctr-cmd-hi* val) (setf (aref *ctr-cmd* 1) val))
-    (#x20 (setf (aref *ctr-cmd* 0) val) (setq *ctr-cmd-lo* val))
-    (#x24 (setf (aref *ctr-cmd* 1) val) (setq *ctr-cmd-hi* val))
-    (#x28 (setf (aref *ctr-cmd* 2) val))
-    (#x2C (setf (aref *ctr-cmd* 3) val)))
+;; CARDCNT's bit 31 starts the command in CMD0/1; without it the word is stored as it is
+(defun ctr-cardcnt-written (val)
+  (declare (type u32 val))
+  (when (logbitp 31 val)
+    (let ((base (logandc2 val #x88000000)))
+      (declare (type u32 base))
+      (if (= *card-inserted* 0)
+          (setq *ctr-cardcnt* base)
+          (let* ((w0 (aref *ctr-cmd* 0))
+                 (w1 (aref *ctr-cmd* 1))
+                 (op-hi (ldb (byte 8 24) w0))
+                 (op-lo (ldb (byte 8 0) w0)))
+            (declare (type u32 w0 w1) (type u8 op-hi op-lo))
+            (cond
+              ((or (= op-hi #x82) (= op-hi #x90)
+                   (and (= op-hi 0) (or (= op-lo #x82) (= op-lo #x90))))
+               (setq *ctr-xfer-mode* 1 *ctr-xfer-off* 0 *ctr-xfer-rem* 1
+                     *ctr-cardcnt* (logior base #x08000000))
+               (when (logbitp 30 val)
+                 (lle-irq11 #x4E 1)
+                 (lle-irq9 23))
+               (ctrcard-pump-ndma))
+              ((or (= op-hi #xBF) (and (= op-hi 0) (= op-lo #xBF)))
+               (let ((addr (if (= op-hi #xBF)
+                               (logior (ash (ldb (byte 8 16) w0) 24)
+                                       (ash (ldb (byte 8 8) w0) 16)
+                                       (ash (ldb (byte 8 0) w0) 8)
+                                       (ldb (byte 8 24) w1))
+                               (logior (ash (ldb (byte 8 8) w0) 24)
+                                       (ash (ldb (byte 8 16) w0) 16)
+                                       (ash (ldb (byte 8 24) w0) 8)
+                                       (ldb (byte 8 0) w1)))))
+                 (declare (type u32 addr))
+                 (setq *ctr-xfer-mode* 2 *ctr-xfer-off* addr *ctr-xfer-rem* 128
+                       *ctr-cardcnt* (logior base #x08000000))
+                 (when (logbitp 30 val)
+                   (lle-irq11 #x4E 1)
+                   (lle-irq9 23))
+                 (ctrcard-pump-ndma)))
+              (t
+               (setq *ctr-xfer-mode* 0 *ctr-xfer-rem* 0
+                     *ctr-cardcnt* base)))))))
   nil)
+
+;; the command words written through #x20 and #x24 are CMD0/1 again
+(defun ctr-cmd-word-written (i val)
+  (declare (type u32 i val))
+  (cond ((= i 0) (setq *ctr-cmd-lo* val))
+        ((= i 1) (setq *ctr-cmd-hi* val)))
+  nil)
+
+(defdevice ctrcard-regs :size #x40 :width 32 :order :le :aligned t)
+(defdevreg ctrcard-regs cnt 0 :place *ctr-cardcnt* :write ((ctr-cardcnt-written v)))
+(defdevreg ctrcard-regs secctrl #x04 :place *ctr-cardsecctrl*)
+(defdevreg ctrcard-regs secseed #x08 :place *ctr-cardsecseed*)
+(defdevreg ctrcard-regs cmd-lo #x10 :place *ctr-cmd-lo* :write ((setf (aref *ctr-cmd* 0) v)))
+(defdevreg ctrcard-regs cmd-hi #x14 :place *ctr-cmd-hi* :write ((setf (aref *ctr-cmd* 1) v)))
+(defdevreg ctrcard-regs data #x18 :read (ctrcard-read-fifo) :read-acts t :access :ro)
+(defdevreg ctrcard-regs cmd (#x20 :count 4 :stride 4) :place (aref *ctr-cmd* i) :write ((ctr-cmd-word-written i v)))
+(defdevreg ctrcard-regs data-mirror #x30 :read (ctrcard-read-fifo) :read-acts t :access :ro)
+(define-device-access ctrcard-regs :read ctrcard-read :write ctrcard-write)
 
 ;;; ---- I2C (#x10161000 bus 0, #x10144000 bus 1, #x10148000 bus 2) ------------------------
 
