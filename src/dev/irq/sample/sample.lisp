@@ -1,7 +1,8 @@
 ;;;; sample.lisp - sample interrupt controller: pending, enable, claim and end of interrupt.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shows a :ro register, a read that acts (:read-acts), and a :wo command register.
+;;;; Shows a :ro register, a read that acts (:read-acts), and a :wo command register, which acts where the write has its
+;;;; low byte (MASK).
 
 (in-package :dev.irq.sample)
 
@@ -44,7 +45,7 @@
 (defdevreg sample-irq pending #x00 :access :ro)
 (defdevreg sample-irq enable  #x04 :write ((update-irq-line ic)))
 (defdevreg sample-irq claim   #x08 :access :ro :read (claim ic) :read-acts t)
-(defdevreg sample-irq eoi     #x0C :access :wo :keep 0 :write ((complete ic (logand written 31))))
+(defdevreg sample-irq eoi     #x0C :access :wo :keep 0 :write ((when (logtest mask #xFF) (complete ic (logand written 31)))))
 
 (define-device-access sample-irq)
 

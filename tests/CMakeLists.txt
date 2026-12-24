@@ -1308,6 +1308,7 @@ foreach(area
         dev/net/bt
         dev/net/c3705
         dev/net/wlan
+        dev/samples
         dev/soc/tegra
         dev/storage/ahci
         dev/storage/ata

@@ -17,8 +17,8 @@
   (when (logbitp 0 (sample-usb-cmd u))
     (let ((td-hdr (dev-dma-read32 (sample-usb-td-pa u))))
       (declare (ignore td-hdr))
+      (set-devfield sample-usb status done 1)
       (setf (sample-usb-xfers u) (+ (sample-usb-xfers u) 1)
-            (sample-usb-status u) 1
             (dev-irq u) 1)))
   nil)
 

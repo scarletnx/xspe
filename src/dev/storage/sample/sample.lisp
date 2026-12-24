@@ -26,9 +26,9 @@
            (dotimes (i 512) (setf (aref (sample-storage-buf s) i) (dev-dma-read8 (+ pa i)))))
           ((/= cmd 0)
            (dev-refuse s +rf-bad-cmd+ "sample-storage: unknown cmd " (hex cmd 8))))
-    (when (< (wrap 32 (- cmd 1)) 2)
+    (when (<= 1 cmd 2)
+      (set-devfield sample-storage status done 1)
       (setf (sample-storage-io-count s) (+ (sample-storage-io-count s) 1)
-            (sample-storage-status s) 1
             (dev-irq s) 1)))
   nil)
 

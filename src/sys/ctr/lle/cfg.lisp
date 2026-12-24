@@ -162,19 +162,11 @@
   (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* v) #xFF))
   nil)
 
-(defun cfg-sysprot-set (v)
-  (declare (type u32 v))
-  (cfg-sysprot9-set v)
-  (cfg-sysprot11-set (ldb (byte 8 8) v)))
-
 ;; Each CPU's registers by physical address. A word, or less, at a register's own address reaches it (the PRNG's at
 ;; any address of its words). Some are reached by the access's size or byte by byte: they stand first.
 (defbusmap cfg9-window (:bits 32 :sizes (8 16 32) :order :le :aligned :own :open 0)
-  ;; SYSPROT: a byte reaches the ARM9's half alone, a write only sets bits
-  (sysprot   #x10000000 1 :sizes (8) :read (logand *cfg9-sysprot9* #xFF) :write (cfg-sysprot9-set v))
-  (sysprot-2 #x10000000 1 :sizes (16 32)
-             :read (logior (logand *cfg9-sysprot9* #xFF) (ash (logand *cfg9-sysprot11* #xFF) 8))
-             :write (cfg-sysprot-set v))
+  ;; SYSPROT: a byte each for the ARM9's half and the ARM11's, a write only sets bits
+  (sysprot   #x10000000 1 :read (logand *cfg9-sysprot9* #xFF) :write (cfg-sysprot9-set v))
   (sysprot11 #x10000001 1 :read (logand *cfg9-sysprot11* #xFF) :write (cfg-sysprot11-set v))
   (prng      #x10011000 #x10 :read (cfg9-register-read a) :write (cfg9-register-write a v))
   (registers (:decode #x3 0) :read (cfg9-register-read a) :write (cfg9-register-write a v)))
