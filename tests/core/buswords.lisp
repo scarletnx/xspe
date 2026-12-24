@@ -96,6 +96,11 @@
 (defbusmap ca (:bits 16 :sizes (8 16 32 64) :order :le :open 0 :aligned :own :width 32)
   (words  #x1000 #x10 :read bz-read :write bz-write :width 32 :part t)
   (ram    #x4000 #x104 :ram +bw-ram+))
+;; and on buses whose processor sees to the alignment, but for a word that it lets through at an odd address
+(defbusmap cb (:bits 16 :sizes (8 16 32) :order :be :open 0 :aligned t)
+  (words  #x1000 #x10 :read bz-read :write bz-write :width 32 :part t))
+(defbusmap cl (:bits 16 :sizes (8 16 32) :order :le :open 0 :aligned t)
+  (words  #x1000 #x10 :read bz-read :write bz-write :width 32 :part t))
 
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
@@ -250,4 +255,12 @@
   ;; the package's own
   (buswords-own::own-write16 #x20 #x4321)
   (bz-line 68 (buswords-own::own-read16 #x20))
+  ;; a word at an odd address is the one that holds it
+  (setf (aref *bz-words* 0) #x11223344)
+  (bz-line 69 (logior (ash (cb-read16 #x1003) 16) (cb-read16 #x1001)))
+  (bz-line 70 (logior (ash (cl-read16 #x1003) 16) (cl-read16 #x1001)))
+  (bz-line 71 (logior (ash (cb-read8 #x1003) 8) (cl-read8 #x1003)))
+  (cb-write16 #x1003 #xAABB)
+  (cl-write16 #x1003 #xCCDD)
+  (bz-line 72 (aref *bz-words* 0))
   0)

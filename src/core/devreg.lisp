@@ -51,7 +51,8 @@
 ;;;;   (define-device-access DEVICE      ; after the last register: storage, NAME-REGISTERS-RESET, NAME-READ, NAME-WRITE
 ;;;;     :read NAME :write NAME :reset NAME       ; other names for them
 ;;;;     :parts (READ WRITE))                     ; and (READ off bytes), (WRITE off bytes v): an access of a part of a
-;;;;                                              ; word, or of a whole one. This is what a line of DEFBUSMAP calls
+;;;;                                              ; word, or of a whole one. This is what a line of DEFBUSMAP calls.
+;;;;                                              ; One that would pass the word's end is at the last place where it fits
 ;;;;
 ;;;; A device whose registers are reached through an index register and a data register is two: the inner one is declared as
 ;;;; any other, its offsets the indices, and the data register's :read and :write call it.
@@ -594,7 +595,9 @@
              (let* ((bytes (floor width 8)) (most (max bytes 4))
                     ;; the bits of BYTES bytes; 1 shifted by 64 is no number of 64 bits
                     (part (if (= width 64) `(ash #xFFFFFFFFFFFFFFFF (- (* 8 bytes) 64)) `(- (ash 1 (* 8 bytes)) 1)))
-                    (shift (if (eq order :be) `(* 8 (- ,bytes bytes (logand off ,(- bytes 1)))) `(* 8 (logand off ,(- bytes 1))))))
+                    ;; one that would pass the word's end is at the last place where it fits
+                    (at `(min (logand off ,(- bytes 1)) (- ,bytes bytes)))
+                    (shift (if (eq order :be) `(* 8 (- ,bytes bytes ,at)) `(* 8 ,at))))
                `((defun ,(first parts) (,@args off bytes)
                    ,(format nil "the BYTES bytes that ~(~A~) gives at OFF, within a word" name)
                    ,(typed `((type (integer 1 ,most) bytes)))
