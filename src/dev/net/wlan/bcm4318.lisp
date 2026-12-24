@@ -153,6 +153,9 @@
 
 ;;; ---- the registers -------------------------------------------------------------------------------
 
+(defmacro wl-halves (word) "WORD with its halves the other way round"
+  `(logior (ash ,word -16) (wrap 32 (ash ,word 16))))
+
 ;; the four cores' words as the backplane lays them, 4 KiB a core from +WL-ENUM+; a word with nothing said of it keeps
 ;; what is written
 (defdevice wl-core :size #x4000 :width 32 :lanes t :state (wlan w :declared t))
@@ -170,12 +173,16 @@
 (defdevreg wl-core phy-version #x13E0 :access :ro :place (aref (wl-regs w) 1272)
   :write ((setf (aref (wl-regs w) 1272) (logior (logandc2 old #xFFFF0000) (logand v #xFFFF0000)))))
 (defdevreg wl-core mac-3e4 (#x13E4 :count 5 :stride 4) :place (aref (wl-regs w) (+ 1273 i)))
-;; 3F8h and 3FCh: WL-WRITE has their writes
-(defdevreg wl-core radio-data #x13F8 :access :ro
-  :read (let ((r (aref (wl-phy w) (wl-radio-at w))))
-          (logior (ash r -16) (wrap 32 (ash r 16)))))
-(defdevreg wl-core phy-port #x13FC :access :ro
-  :read (logior (logand (wl-reg w 1 #x3FC) #xFFFF) (wrap 32 (ash (aref (wl-phy w) (wl-phy-at w)) 16))))
+;; 3F8h: the chosen radio register, its halves the other way round; register 1 says which radio and stays
+(defdevreg wl-core radio-data #x13F8 :keep 0
+  :read (wl-halves (aref (wl-phy w) (wl-radio-at w)))
+  :write ((unless (= (wl-radio-at w) 4097)
+            (setf (aref (wl-phy w) (wl-radio-at w))
+                  (logior (logandc2 (aref (wl-phy w) (wl-radio-at w)) (wl-halves mask)) (wl-halves written))))))
+;; 3FCh: the low half chooses the PHY's register, the high half, where written, is it
+(defdevreg wl-core phy-port #x13FC :place (aref (wl-regs w) 1279) :keep #xFFFF
+  :read (logior (logand (wl-reg w 1 #x3FC) #xFFFF) (wrap 32 (ash (aref (wl-phy w) (wl-phy-at w)) 16)))
+  :write ((when (/= (logand mask #xFFFF0000) 0) (setf (aref (wl-phy w) (wl-phy-at w)) (ash written -16)))))
 (defdevreg wl-core mac-high (#x1400 :count 129 :stride 4) :place (aref (wl-regs w) (+ 1280 i)))
 (defdevreg wl-core chipaccess #x1604 :place (aref (wl-regs w) 1123))   ; 604h: the halves of 18Ch
 (defdevreg wl-core mac-top (#x1608 :count 638 :stride 4) :place (aref (wl-regs w) (+ 1410 i)))
@@ -204,22 +211,6 @@
     (declare (type u32 at))
     (if (< at (* 4096 +wl-cores+)) (wl-core-read w (logand at #x3FFC)) 0)))
 
-;;; BY HAND (#4131): the two ports whose write needs the lanes' mask itself. Wanted: the mask in a DEFDEVREG body.
-(defun wl-radio-write (w v mask)
-  "3F8h written: the chosen radio register, its halves the other way round; register 1 says which radio and stays"
-  (declare (type wlan w) (type u32 v mask))
-  (let* ((at (wl-radio-at w)) (m (logior (ash mask -16) (wrap 32 (ash mask 16)))) (x (logior (ash v -16) (wrap 32 (ash v 16)))))
-    (declare (type u32 at m x))
-    (unless (= at 4097) (setf (aref (wl-phy w) at) (logior (logandc2 (aref (wl-phy w) at) m) (logand x m)))))
-  nil)
-
-(defun wl-phy-port-write (w v mask)
-  "3FCh written: the low half chooses the PHY's register, the high half, where written, is it"
-  (declare (type wlan w) (type u32 v mask))
-  (setf (wl-reg w 1 #x3FC) (logior (logandc2 (wl-reg w 1 #x3FC) (logand mask #xFFFF)) (logand v mask #xFFFF)))
-  (when (/= (logand mask #xFFFF0000) 0) (setf (aref (wl-phy w) (wl-phy-at w)) (ash v -16)))
-  nil)
-
 (defun wl-write (w addr v mask)
   (declare (type wlan w) (type u32 addr v mask))
   (let ((at (wrap 32 (- addr +wl-enum+))))
@@ -227,10 +218,8 @@
     (let ((off (logand at #x3FFC)))
       (declare (type u32 off))
       ;; a core's last two words say who it is: nobody writes them
-      (cond ((or (>= at (* 4096 +wl-cores+)) (>= (logand addr #xFFC) #xFF8)) nil)
-            ((= off #x13F8) (wl-radio-write w v mask))
-            ((= off #x13FC) (wl-phy-port-write w v mask))
-            (t (wl-core-write w off v mask)))))
+      (unless (or (>= at (* 4096 +wl-cores+)) (>= (logand addr #xFFC) #xFF8))
+        (wl-core-write w off v mask))))
   nil)
 
 (defun wlan-io (w fn addr ea n rising write)

@@ -62,7 +62,7 @@
 
 ;;; ---- Z80/8080 bus (redefining src/isa/z80/bus.lisp) ------------------------------------------
 
-(defbusmap mw (:bits 16 :sizes (8) :open #xFF :peek (8) :for ((isa.z80::z80-bus))
+(defbusmap mw (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8)) :for ((isa.z80::z80-bus))
                :rom-p isa.z80::z80-rec-code-p)
   (rom #x0000 #x2000 :rom +rom+)
   (ram #x2000 #x4000 :ram +ram+ :mirror #x2000))
@@ -77,8 +77,3 @@
   (shift-data 4 1 :write (setq *shift-reg* (logior (ash v 8) (ash *shift-reg* -8))))
   (sound2 5 1 :value *sound2* :access :wo)
   (watchdog 6 1 :write (setq *watchdog-kicks* (wrap 64 (+ *watchdog-kicks* 1)))))
-
-;;; BY HAND (#1259): the recompiler's fetch, the ROM alone under 13 address bits. Wanted: a declared fetch.
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (mem-read 8 (+ +rom+ (logand addr #x1FFF))))

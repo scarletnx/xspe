@@ -73,9 +73,13 @@
                    :peek ((8 st-peek8)))
   (overlay  #x000000 #x000008 :rom +rom+ :when (> *rom-size* 0))
   (ram      #x000000 #x1000000 :ram +ram+ :limit *ram-size*)
+  ;; a word is read from a ROM by its first byte, the second may lie one past the image
+  (tos1-w   #xFC0000 #x030000 :rom +rom+ :sizes (16) :limit (+ *rom-size* 1) :when (= *rom-base* #x00FC0000))
+  (tos2-w   #xE00000 #x040000 :rom +rom+ :sizes (16) :limit (+ *rom-size* 1) :when (= *rom-base* #x00E00000))
   (tos1     #xFC0000 #x030000 :rom +rom+ :limit *rom-size* :when (= *rom-base* #x00FC0000))
   (tos2     #xE00000 #x040000 :rom +rom+ :limit *rom-size* :when (= *rom-base* #x00E00000))
   (memconf  #xFF8001 1 :value *mmu-memconf* :store-mask #x0F :width 8)
+  (shift-w  #xFF8200 #x64 :sizes (16) :read st-shifter-read :quiet t)
   (shifter  #xFF8200 #x63 :read st-shifter-read :write st-shifter-write :quiet t)
   (shift-63 #xFF8263 1 :read (shifter-read8 #x63) :write (shifter-write8 #x63 v) :width 8 :quiet t)
   (psg      #xFF8800 #x100 :read (ym-read8 (logand off 3)) :write (ym-write8 (logand off 3) v) :width 8 :quiet t)
@@ -102,40 +106,10 @@
   (declare (type u32 a) (type u16 v))
   (st-map-write16 a v))
 
-;;; BY HAND (#1259): the word read. A ROM answers it by its first byte, its second may lie one past the image.
-;;; Wanted: a DEFBUSMAP :limit that looks at the first byte alone.
-(defun st-rom-hit (a)
-  "return byte offset into loaded TOS ROM if A hits it, else #xFFFFFFFF"
-  (declare (type u32 a))
-  (if (and (> *rom-size* 0) (>= a *rom-base*) (< a (+ *rom-base* *rom-size*)))
-      (- a *rom-base*)
-      #xFFFFFFFF))
-
 (defun st-read16 (a)
   "16-bit big-endian bus read at 24-bit address A"
   (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((and (< addr 8) (> *rom-size* 0))
-       (logior (ash (mem-read 8 (+ +rom+ addr)) 8)
-               (mem-read 8 (+ +rom+ addr 1))))
-      ((< (+ addr 1) *ram-size*)
-       (logior (ash (mem-read 8 (+ +ram+ addr)) 8)
-               (mem-read 8 (+ +ram+ addr 1))))
-      ((/= (st-rom-hit addr) #xFFFFFFFF)
-       (let ((off (st-rom-hit addr)))
-         (declare (type u32 off))
-         (logior (ash (mem-read 8 (+ +rom+ off)) 8)
-                 (mem-read 8 (+ +rom+ off 1)))))
-      ((and (>= addr #xFF8200) (<= addr #xFF8262))
-       (shifter-read16 (- addr #xFF8200)))
-      (t
-       (let ((hi (st-read8 addr)))
-         (declare (type u8 hi))
-         (if (/= (m68k-exc *cpu*) 0)
-             0
-             (logior (ash hi 8) (st-read8 (logand (+ addr 1) #xFFFFFF)))))))))
+  (st-map-read16 a))
 
 (defun st-peek16 (a)
   (declare (type u32 a))

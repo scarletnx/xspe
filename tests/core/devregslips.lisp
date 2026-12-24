@@ -50,3 +50,4 @@
 (defdevreg box other (#x34 :count (3 2) :stride (4 8)))
 (defdevreg box other (#x34 :count (2 2) :stride (4)))
 (defdevreg box other (#x34 :count (2 2) :stride (4 #x1000)))
+(defdevice box :size #x40)

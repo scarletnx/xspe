@@ -185,8 +185,7 @@ if(XSPE_REC_SPU)
     if(xspe_rec_spu_why)
         message(FATAL_ERROR "XSPE_REC_SPU=ON (${XSPE_SWITCH_FROM_rec-spu}) writes code for the Cell's SPUs, and ${xspe_rec_spu_why}")
     endif()
-    # what runs it there, and the memory for it (machine.cmake)
-    set(XSPE_MACHINE_LV2_LISP ${XSPE_MACHINE_REC_SPU_LV2_LISP})
+    # and the memory for it (machine.cmake)
     if(XSPE_MACHINE_REC_SPU_MEM_PARTS)
         set(XSPE_MACHINE_MEM_PARTS ${XSPE_MACHINE_REC_SPU_MEM_PARTS})
     endif()
@@ -429,12 +428,7 @@ if(DEFINED XSPE_WINDOW_MODEL AND NOT XSPE_WINDOW_MODEL STREQUAL "native")
     set(xspe_win_native OFF)
 endif()
 # SDL 3 probe shared by audio, window and input hosts
-find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
-find_library(XSPE_SDL3_LIBRARY SDL3)
-set(xspe_have_sdl3 OFF)
-if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY AND (NOT DEFINED XSPE_WITH_SDL3 OR XSPE_WITH_SDL3))
-    set(xspe_have_sdl3 ON)
-endif()
+include(${CMAKE_CURRENT_LIST_DIR}/sdl3.cmake)
 if(DEFINED CACHE{XSPE_NET_HOST} AND "$CACHE{XSPE_NET_HOST}" MATCHES "^(ON|OFF|TRUE|FALSE|YES|NO|1|0)$")
     if($CACHE{XSPE_NET_HOST})
         set(xspe_net_was auto)
@@ -915,8 +909,8 @@ xspe_switch(n64-gfx-check VAR XSPE_N64_GFX_CHECK
     DOC "each graphics task the HLE does also runs on the RSP first; their RDP commands are compared (src/sys/n64/gfx)")
 # Horizon's choices that differ by mode (the maintainer's answers of 2026-12-05): mle keeps what a
 # traditional emulator guarantees, hle does what is enough for a commercial game
-# macOS on arm64 has 16 KiB pages: a 4 KiB alias goes into a software table that recompiled code does not read
-if(XSPE_ON_WINDOWS OR (CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND XSPE_HOST STREQUAL "a64"))
+# macOS and iOS on arm64 have 16 KiB pages: a 4 KiB alias goes into a software table that recompiled code does not read
+if(XSPE_ON_WINDOWS OR (CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS)$" AND XSPE_HOST STREQUAL "a64"))
     set(xspe_shm_alias_hle OFF)
 else()
     set(xspe_shm_alias_hle ON)
@@ -1104,7 +1098,7 @@ set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_xlib ${xspe_have_xlib})
 if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
     foreach(xspe_wh sdl3 x11_xcb x11_xlib)
         set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${xspe_wh} OFF)
-        set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "a system window library (not available with xcc; use x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring, wayland_lease, or none)")
+        set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "a system window library (not available with xcc; use x11_raw, x11_raw_iouring or none)")
     endforeach()
 endif()
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw ${xspe_have_xraw})
@@ -1139,6 +1133,12 @@ if(xspe_have_xraw AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_lease ON)
 else()
     set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_lease OFF)
+endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    foreach(xspe_wh wayland_raw wayland_raw_iouring wayland_lease)
+        set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${xspe_wh} OFF)
+        set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "<drm/drm.h>, which xcc does not have (use x11_raw, x11_raw_iouring or none)")
+    endforeach()
 endif()
 # auto (the default): raw/lightweight first on native builds, widest coverage (SDL 3) on CI/non-native builds,
 # respecting the GPU host's window compatibility (Metal requires sdl3; wayland_raw requires a raw/sw GPU; dx12 requires win_raw).
@@ -1641,36 +1641,49 @@ xspe_switch(sync-nt-raw VAR XSPE_SYNC_NT_RAW
 # the host map: how a guest address becomes an offset in the flat 4 GiB (src/core/mem.lisp, HOST-EA):
 # flat (the low 32 bits), r4o28 (the {4:28} map of a 64-bit guest), or xor:<hex> (guest XOR k). A
 # 32-bit CPU host (XSPE_HOST=i386) defaults to r4o28, every other to flat.
-# A machine may give an i386 host's defaults in its machine.cmake: XSPE_MACHINE_I386_MAP, XSPE_MACHINE_I386_MEM and
-# XSPE_MACHINE_I386_REGIONS (the PS3: flat, regions, its regions' mask).
-if(XSPE_HOST STREQUAL "i386" AND XSPE_MACHINE_I386_MAP)
-    set(xspe_host_map_default ${XSPE_MACHINE_I386_MAP})
-elseif(XSPE_HOST STREQUAL "i386")
+# A machine that declares its address space (XSPE_MACHINE_SPACE, src/core/addrspace.lisp) needs none of these: the way to
+# the host's addresses is searched, below the offsets, which are the guest's addresses (flat). There the option only
+# forces what the search would find, for a test: same, or add:<hex>
+if(XSPE_HOST STREQUAL "i386" AND NOT XSPE_MACHINE_SPACE)
     set(xspe_host_map_default r4o28)
 else()
     set(xspe_host_map_default flat)
 endif()
-set(XSPE_HOST_MAP ${xspe_host_map_default} CACHE STRING "the host map: flat, r4o28 or xor:<hex> (src/core/mem.lisp)")
+set(XSPE_HOST_MAP ${xspe_host_map_default} CACHE STRING "the host map: flat, r4o28 or xor:<hex> (src/core/mem.lisp); with XSPE_HOST_MEM=lines same or add:<hex> force the searched one")
 # a 32-bit host's guest memory (cmake/i386host.cmake): the build model's :mem-size is the bytes of
 # offsets there are, which the descriptions' own areas must fit in (src/lib/util.lisp's staging area)
 set(xspe_host_mem_default window)
 set(xspe_host_mem_regions_default 0x7FFE)
-if(XSPE_HOST STREQUAL "i386" AND XSPE_MACHINE_I386_MEM)
-    set(xspe_host_mem_default ${XSPE_MACHINE_I386_MEM})
+# lines: the ones that the machine declares, where the build's plan puts them. The host's row (src/hostisa/space.lisp) is
+# the platform's; 32-bit Windows has one and no kit takes it yet (#4415). A machine's mode may give a mask in its place
+# (XSPE_MACHINE_I386_REGIONS: the PS3's lle)
+if(XSPE_PLATFORM STREQUAL "dos")
+    set(xspe_host_space xspe-com)
+elseif(XSPE_PLATFORM STREQUAL "unix" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(xspe_host_space linux-i386)
+else()
+    set(xspe_host_space)
 endif()
 if(XSPE_HOST STREQUAL "i386" AND XSPE_MACHINE_I386_REGIONS)
+    set(xspe_host_mem_default regions)
     set(xspe_host_mem_regions_default ${XSPE_MACHINE_I386_REGIONS})
+elseif(XSPE_HOST STREQUAL "i386" AND XSPE_MACHINE_SPACE AND xspe_host_space)
+    set(xspe_host_mem_default lines)
+elseif(XSPE_HOST STREQUAL "i386" AND XSPE_MACHINE_SPACE AND NOT XSPE_PLATFORM STREQUAL "win32" AND NOT DEFINED XSPE_HOST_MEM)
+    message(FATAL_ERROR "XSPE_HOST=i386: the machine ${XSPE_MACHINE} declares its address space, and "
+        "src/hostisa/space.lisp has no row for this system (${XSPE_PLATFORM}, ${CMAKE_SYSTEM_NAME}): Linux and DOS so far (#4415)")
 endif()
 # on 32-bit Windows a machine may give its own regions and their places (XSPE_MACHINE_I386_WIN32_REGIONS,
 # XSPE_MACHINE_I386_WIN32_PLACE): a process there has only 00400000h-7FFFFFFFh as its own, and the shared
 # arena 80000000h-BFFFFFFFh on Windows 9x (docs/design.md, "The PS3 on a 32-bit host")
 set(xspe_host_mem_place_default "")
 if(XSPE_HOST STREQUAL "i386" AND XSPE_PLATFORM STREQUAL "win32" AND XSPE_MACHINE_I386_WIN32_REGIONS)
+    set(xspe_host_mem_default regions)
     set(xspe_host_mem_regions_default ${XSPE_MACHINE_I386_WIN32_REGIONS})
     set(xspe_host_mem_place_default "${XSPE_MACHINE_I386_WIN32_PLACE}")
 endif()
-set(XSPE_HOST_MEM ${xspe_host_mem_default} CACHE STRING "an i386 host's guest memory: window or regions (cmake/i386host.cmake); a PS3 host's is a window")
-set_property(CACHE XSPE_HOST_MEM PROPERTY STRINGS window regions)
+set(XSPE_HOST_MEM ${xspe_host_mem_default} CACHE STRING "an i386 host's guest memory: window, lines or regions (cmake/i386host.cmake); a PS3 host's is a window")
+set_property(CACHE XSPE_HOST_MEM PROPERTY STRINGS window lines regions)
 # 1 GiB, or on LV2 what the machine asks for: the PS3 as a host has little room for addresses (docs/ps3-host.md)
 set(xspe_host_mem_window_default 1073741824)
 if(XSPE_PLATFORM STREQUAL "lv2" AND XSPE_MACHINE_MEM_WINDOW)
@@ -1678,8 +1691,13 @@ if(XSPE_PLATFORM STREQUAL "lv2" AND XSPE_MACHINE_MEM_WINDOW)
 endif()
 set(XSPE_HOST_MEM_WINDOW ${xspe_host_mem_window_default} CACHE STRING "XSPE_HOST_MEM=window: its bytes (a power of two)")
 set(XSPE_HOST_MEM_REGIONS ${xspe_host_mem_regions_default} CACHE STRING "XSPE_HOST_MEM=regions: the mask of 256 MiB regions")
-if(NOT XSPE_HOST_MEM MATCHES "^(window|regions)$")
-    message(FATAL_ERROR "XSPE_HOST_MEM=${XSPE_HOST_MEM}: window or regions")
+if(NOT XSPE_HOST_MEM MATCHES "^(window|lines|regions)$")
+    message(FATAL_ERROR "XSPE_HOST_MEM=${XSPE_HOST_MEM}: window, lines or regions")
+endif()
+if(XSPE_HOST_MEM STREQUAL "lines" AND NOT (XSPE_HOST STREQUAL "i386" AND XSPE_MACHINE_SPACE AND xspe_host_space))
+    message(FATAL_ERROR "XSPE_HOST_MEM=lines: for a machine that declares its address space (XSPE_MACHINE_SPACE in its "
+        "machine.cmake) on an i386 host with a row in src/hostisa/space.lisp, Linux or DOS so far; this build is "
+        "${XSPE_MACHINE} on ${XSPE_HOST}, ${XSPE_PLATFORM} (${CMAKE_SYSTEM_NAME})")
 endif()
 # XSPE_HOST_MEM_PLACE: where the regions layout puts the regions that are not at their own address, a list of
 # G:H (guest region G, hex, at host region H, all 256 MiB of it) or G:H/BITS (at host region H's first
@@ -1765,7 +1783,7 @@ endif()
 if((XSPE_HOST STREQUAL "i386" OR XSPE_PLATFORM STREQUAL "lv2") AND XSPE_HOST_MEM STREQUAL "window")
     set(xspe_mem_size ${XSPE_HOST_MEM_WINDOW})
     math(EXPR xspe_mem_regions "(1 << ((${XSPE_HOST_MEM_WINDOW} + 268435455) / 268435456)) - 1" OUTPUT_FORMAT HEXADECIMAL)
-elseif(XSPE_HOST STREQUAL "i386")
+elseif(XSPE_HOST STREQUAL "i386" AND XSPE_HOST_MEM STREQUAL "regions")
     set(xspe_mem_size 4294967296)
     math(EXPR xspe_mem_regions "${XSPE_HOST_MEM_REGIONS} & 0xFFFF" OUTPUT_FORMAT HEXADECIMAL)
 else()
@@ -1872,7 +1890,27 @@ if(xspe_stack_ram_lisp)
 else()
     set(xspe_stack_ram_lisp "nil")
 endif()
-if(XSPE_HOST_MAP MATCHES "^(flat|r4o28)$")
+# :host-space, the row of an i386 host for a machine that declares its space, nil where its places are given by hand
+# (src/core/addrspace.lisp, BUILD-PLAN); :space-map, the map forced. No other build has the keys: a wider host needs none
+set(xspe_host_space_lisp)
+if(XSPE_HOST STREQUAL "i386" AND XSPE_MACHINE_SPACE)
+    if(XSPE_HOST_MEM STREQUAL "lines")
+        set(xspe_host_space_lisp " :host-space :${xspe_host_space}")
+    else()
+        set(xspe_host_space_lisp " :host-space nil")
+    endif()
+endif()
+if(XSPE_HOST_MEM STREQUAL "lines" AND NOT XSPE_HOST_MAP STREQUAL "flat")
+    if(XSPE_HOST_MAP STREQUAL "same")
+        string(APPEND xspe_host_space_lisp " :space-map (:same)")
+    elseif(XSPE_HOST_MAP MATCHES "^add:([0-9A-Fa-f]+)$")
+        string(APPEND xspe_host_space_lisp " :space-map (:add #x${CMAKE_MATCH_1})")
+    else()
+        message(FATAL_ERROR "XSPE_HOST_MAP=${XSPE_HOST_MAP}: with XSPE_HOST_MEM=lines flat (the searched map), same or "
+            "add:<hex>")
+    endif()
+    set(xspe_host_map_lisp ":flat")
+elseif(XSPE_HOST_MAP MATCHES "^(flat|r4o28)$")
     set(xspe_host_map_lisp ":${XSPE_HOST_MAP}")
 elseif(XSPE_HOST_MAP MATCHES "^xor:([0-9A-Fa-f]+)$")
     set(xspe_host_map_lisp "(:xor #x${CMAKE_MATCH_1})")
@@ -2081,7 +2119,7 @@ string(CONCAT xspe_build_text
     "\n(in-package :core)\n\n"
     "(defmodel build :family build :role :build :machine :${xspe_machine_id}${xspe_cpu_lisp} :mode :${XSPE_MODE} :modes (${xspe_modes_lisp})\n"
     "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}${xspe_rec_also_lisp}\n"
-    "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}${xspe_code_size_lisp}\n"
+    "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}${xspe_host_space_lisp}${xspe_code_size_lisp}\n"
     "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
     "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS}\n"
     "  :abi ${xspe_abi_lisp} :stack-ram ${xspe_stack_ram_lisp}\n"
@@ -2125,4 +2163,7 @@ if(NOT xspe_switches_reported)
         message(STATUS "Page tables: ${xspe_pt_default} (pt-sparse, from ${XSPE_SWITCH_FROM_pt-sparse})")
     endif()
     message(STATUS "isel superopt engines: ${XSPE_ISEL_SUPEROPT} (XSPE_ISEL_SUPEROPT, from ${XSPE_SWITCH_FROM_isel-superopt})")
+    if(WIN32 AND XSPE_AUDIO_HOST STREQUAL "auto" AND XSPE_AUDIO_HOST_IS MATCHES "^(asio|none)$")
+        message(STATUS "Audio (Windows): XSPE_AUDIO_HOST=auto resolved to ${XSPE_AUDIO_HOST_IS} because SDL 3 was not found; the kit has no sound without an ASIO driver (install SDL 3 or keep the archive's sdl3 folder beside xspe.exe)")
+    endif()
 endif()

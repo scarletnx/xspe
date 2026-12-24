@@ -50,11 +50,10 @@ endif()
 # (README.md, "Memory"), a cartridge of up to 64 MiB, the PIF's, staging's start (src/lib/util.lisp)
 set(XSPE_MACHINE_MEM_WINDOW 1073741824)
 set(XSPE_MACHINE_MEM_PARTS 0x00000000+8 0x04000000+1 0x05000000+5 0x10000000+64 0x1FC00000+1 0x20000000+2)
-# the RSP's code for one of the Cell's SPUs, beside the CPU host's: its glue there (the switch rec-spu, src/rec/files.cmake)
-set(XSPE_MACHINE_REC_SPU rspspu)
-# with it: on LV2, behind the host functions in Lisp (cmake/lv2plat.cmake), the RSP on an SPU by these programs; and the
-# room for them behind the RSP's memories, 172 KiB each (cmake/switch.cmake takes both over)
-set(XSPE_MACHINE_REC_SPU_LV2_LISP ${CMAKE_CURRENT_LIST_DIR}/rspspu.lisp)
+# the RSP's code for one of the Cell's SPUs, beside the CPU host's: the unit (DEFUNIT, sp.lisp; the switch rec-spu, src/rec/files.cmake)
+set(XSPE_MACHINE_REC_SPU rsp)
+# with it, room behind the RSP's memories for the way to the SPU and back: the unit's :PAGES (cmake/switch.cmake takes it over)
+# BY HAND (#4373): the 8 MiB. Wanted: from :PAGES.
 list(TRANSFORM XSPE_MACHINE_MEM_PARTS REPLACE "^0x04000000\\+1$" "0x04000000+8" OUTPUT_VARIABLE XSPE_MACHINE_REC_SPU_MEM_PARTS)
 # the GPU hosts it is described for: Vulkan, and the Voodoo (its pictures and draws through
 # the presenter's planner, src/present/vd*.lisp); and the CPU, as its picture is one that the
@@ -66,6 +65,6 @@ set(XSPE_MACHINE_GPUS vk mtl voodoo sw)
 set(XSPE_MACHINE_LOOPS rdp:rdp-loops:src/isa/rdp/loops.lisp)
 # the binary only: the picture shown through the presenter, the entry
 # (on MS-DOS without XSPE_GPU=voodoo, src/present/vddisp.lisp routes DEFINE-PICTURE-SHOW to the Voodoo2 LFB)
-set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../run/unit.lisp ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI mips-o32)

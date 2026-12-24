@@ -41,7 +41,8 @@
   nil)
 
 ;; A15 is not decoded on Namco Z80 board
-(defbusmap pac (:bits 15 :sizes (8) :open #xFF :for ((isa.z80::z80-bus)) :rom-p isa.z80::z80-rec-code-p)
+(defbusmap pac (:bits 15 :sizes (8) :open #xFF :for ((isa.z80::z80-bus))
+                :peek ((8 isa.z80::z80-rec-peek8)) :rom-p isa.z80::z80-rec-code-p)
   (rom    #x0000 #x4000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
   (vram   #x4000 #x400 :ram +vram+)
   (cram   #x4400 #x400 :ram +cram+)
@@ -58,12 +59,3 @@
 ;; OUT (00h), A latches the Z80 IM 2 VBlank interrupt vector byte
 (defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
   (vector 0 1 :value *irq-vec* :access :wo :after-write (setf (z80-ivec *cpu*) v)))
-
-;;; BY HAND (#1259): the recompiler's fetch, the ROM alone under 14 address bits. Wanted: a declared fetch.
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #x3FFF)))
-    (declare (type u16 a))
-    (if (> *prom-size* 0)
-        (mem-read 8 (+ +prom+ (mod a *prom-size*)))
-        #xFF)))

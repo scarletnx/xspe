@@ -437,6 +437,15 @@ xspe_eval_test(core_call ${XSPE_CORE} ${xspe_tests}/core/call.lisp)
 add_test(NAME cmake_cpmfile_path
     COMMAND ${CMAKE_COMMAND} -DPROJECT_SOURCE_DIR=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpmfile_path
         -P ${xspe_tests}/cmake/cpmfile_path.cmake)
+# ctil --emit that cannot write its whole output is an error, not a file cut short (the file size limit stands for a
+# full disk or a quota; tools/ctil/tests/emitfull.lisp)
+if(NOT WIN32)
+    list(TRANSFORM XSPE_CORE REPLACE "(.+)" "'\\1'" OUTPUT_VARIABLE xspe_core_quoted)
+    list(JOIN xspe_core_quoted " " xspe_core_args)
+    add_test(NAME ctil_emit_full COMMAND sh -c
+        "trap '' XFSZ; ulimit -f 4; TMPDIR='${CMAKE_CURRENT_BINARY_DIR}' exec '$<TARGET_FILE:ctil>' --emit '${CMAKE_CURRENT_BINARY_DIR}/emit_full.c' ${xspe_core_args} '${PROJECT_SOURCE_DIR}/tools/ctil/tests/emitfull.lisp'")
+    set_tests_properties(ctil_emit_full PROPERTIES PASS_REGULAR_EXPRESSION "ctil: [^\n]*cannot write")
+endif()
 xspe_eval_test(core_sigmatch ${XSPE_CORE} ${xspe_tests}/core/sigmatch.lisp)
 # what a guest's barriers order and the host barriers that cover it (src/core/order.lisp), the PowerPC's own barriers
 # stepped in a build whose guest threads run at once (orderbuild.lisp)
@@ -588,7 +597,7 @@ xspe_eval_test(core_planwalk ${XSPE_CORE} ${xspe_tests}/core/planwalk.lisp)
 # a device's registers, each declared once (src/core/devreg.lisp): each kind of field, a derived device, each slip's reason
 xspe_eval_test(core_devreg ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devregbox.lisp ${xspe_tests}/core/devreg.lisp)
 list(JOIN XSPE_CORE "|" core_devreg_files)
-add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${core_devreg_files}|${XSPE_CORE_DEVREG}|${xspe_tests}/core/devregbox.lisp" -DSLIPS=${xspe_tests}/core/devregslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_devregslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/devregslips
     -P ${xspe_tests}/core/devregslips.cmake)
@@ -598,9 +607,30 @@ xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/cor
 xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
 # a unit's commands, each declared once (src/core/commands.lisp): a stream of words, an exchange of bytes, a packet; each slip
 xspe_eval_test(core_commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/commands.lisp ${xspe_tests}/core/run.lisp)
-add_test(NAME core_commandslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME core_commandslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${core_devreg_files}|${XSPE_CORE_COMMANDS}|${xspe_tests}/core/commands.lisp" -DSLIPS=${xspe_tests}/core/commandslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_commandslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/commandslips
+    -P ${xspe_tests}/core/devregslips.cmake)
+# what lies where in an address space and the searched map to a host's (src/core/addrspace.lisp): the PS3's on each host,
+# refusals, slips and wrong plans; and each map found put to the SAT solver
+set(core_addrspace_files ${XSPE_CORE} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
+xspe_eval_test(core_addrspace ${core_addrspace_files} ${xspe_tests}/core/addrspace.lisp)
+xspe_eval_test(core_addrproof ${core_addrspace_files} ${XSPE_ISEL_CORE} ${xspe_tests}/core/addrproof.lisp)
+# what a kit's build takes from the plan (src/hostisa/hostmap.lisp, cmake/hostmap.cmake), and with the map forced
+foreach(t hostmap:build hostmap_forced:forced)
+    string(REPLACE ":" ";" t "${t}")
+    list(GET t 0 n)
+    list(GET t 1 f)
+    xspe_eval_test(core_${n} ${XSPE_CORE} ${xspe_tests}/core/hostmap-${f}.lisp ${XSPE_CORE_ADDRSPACE}
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/hostmap.lisp)
+endforeach()
+# a unit that another processor may run, declared once (src/core/unit.lisp): what is derived of it, who runs it, each slip's reason
+set(core_unit ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${xspe_tests}/core/devregbox.lisp ${xspe_tests}/core/unittoy.lisp)
+xspe_eval_test(core_unit ${core_unit} ${xspe_tests}/core/unit.lisp)
+list(JOIN core_unit "|" core_unit_files)
+add_test(NAME core_unitslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    "-DFILES=${core_unit_files}" -DSLIPS=${xspe_tests}/core/unitslips.lisp
+    -DGOLDEN=${xspe_tests}/golden/core_unitslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/unitslips
     -P ${xspe_tests}/core/devregslips.cmake)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
@@ -903,9 +933,19 @@ add_test(NAME cmake_nvrm_sm COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
 # default XSPE_*_HOST=auto across platforms, native vs CI/dynamic (cmake/switch.cmake)
 add_test(NAME cmake_host_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostauto -P ${xspe_tests}/core/hostauto.cmake)
+# SDL 3 probe priority, same-prefix rule and Windows SDL3.dll staging (cmake/sdl3.cmake)
+add_test(NAME cmake_sdl3 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sdl3probe -P ${xspe_tests}/core/sdl3.cmake)
 # default XSPE_HOST from CMAKE_SYSTEM_PROCESSOR (cmake/hostdefault.cmake)
 add_test(NAME cmake_host_default COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostdefault.cmake)
+# the host OS facts (cmake/hostos.cmake): every system that the net host's auto takes sockets on has an arm
+add_test(NAME cmake_host_os COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostos -P ${xspe_tests}/core/hostos.cmake)
+# an ISA with no cpuhost.cmake has no kit, also in an interpreter-only build (src/files.cmake, XSPE_HOST_MISSING)
+add_test(NAME cmake_cpu_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpuhost -DGENERATOR=${CMAKE_GENERATOR} -DCC=${CMAKE_C_COMPILER}
+    -P ${xspe_tests}/cmake/cpu_host.cmake)
 # XSPE_VK_LIMITS=auto fallback to spec without vulkaninfo; explicit device stays strict (cmake/vklimits.cmake)
 add_test(NAME cmake_vklimits_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklimits_auto -P ${xspe_tests}/core/vklimits_auto.cmake)
@@ -1005,6 +1045,7 @@ function(xspe_search_fixture fixture)
     if(NOT DEFINED fx_WORKERS OR fx_WORKERS STREQUAL "")
         set(fx_WORKERS ${XSPE_CTIL_WORKERS})
     endif()
+    list(REMOVE_DUPLICATES fx_INPUT) # as in xspe_eval_test: a test that names its files itself does the same to its list
     list(LENGTH fx_INPUT n)
     foreach(t ${fx_TESTS})
         get_property(in GLOBAL PROPERTY xspe_input_${t})
@@ -1539,6 +1580,7 @@ xspe_lower_test(gpustate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gpustate
 xspe_lower_test(regplace ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/regplace.lisp)
 # keywords as run-time values: compared, stored, specialised on (lower_keyword)
 xspe_lower_test(keyword ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/keyword.lisp)
+xspe_lower_test(paramconst ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paramconst.lisp)
 # FLET and LABELS lifted to functions of their own (lower_flet)
 xspe_lower_test(flet ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/flet.lisp)
 # multiple values: VALUES, MULTIPLE-VALUE-BIND, NTH-VALUE, FLOOR's two (lower_mvalues)
@@ -1909,6 +1951,37 @@ if(XSPE_HAVE_M32)
     endforeach()
     # the window's top: the program stops with the offset
     set_tests_properties(lower_hostmem_past PROPERTIES PASS_REGULAR_EXPRESSION "aborted.: kit: guest memory offset")
+    # the lines that a machine declares, where the plan puts them: the same program on the PS3's mapper areas; with a page
+    # of the host's in the way, which the start names (hostmem-taken.c); and accesses in no line (hostmem-stray.lisp).
+    # The host's row is Linux's (src/hostisa/space.lisp, linux-i386), so they run there alone
+    set(hostmem_map ${CMAKE_CURRENT_BINARY_DIR}/hostmap)
+    set(hostmem_space ${xspe_tests}/core/hostmap-build.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
+    file(MAKE_DIRECTORY ${hostmem_map})
+    add_test(NAME lower_hostmem_map COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        "-DINPUT=${XSPE_CORE};${hostmem_space};${PROJECT_SOURCE_DIR}/src/hostisa/hostmap.lisp"
+        -DRUN_CACHE=OFF -DOUT=${hostmem_map}/hostmap.h -DLINK=${hostmem_map}/hostmap.rsp -P ${PROJECT_SOURCE_DIR}/cmake/hostmap.cmake)
+    set_tests_properties(lower_hostmem_map PROPERTIES FIXTURES_SETUP hostmem_map)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(cc ${CMAKE_C_COMPILER} -m32 -msse2 -mfpmath=sse -DCTIL_MEM_LINED -I${hostmem_map} -fno-pie -no-pie @${hostmem_map}/hostmap.rsp)
+        string(REPLACE ";" "\\;" cc "-DCC=${cc}")
+        foreach(c lines stray taken)
+            set(program ${xspe_tests}/core/hostmem-lines.lisp ${xspe_tests}/core/hostmem.lisp)
+            if(c STREQUAL "stray")
+                set(program ${xspe_tests}/core/hostmem-stray.lisp)
+            elseif(c STREQUAL "taken")
+                list(APPEND program ${xspe_tests}/core/hostmem-taken.c)
+            endif()
+            add_test(NAME lower_hostmem_${c}
+                COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_hostmem_${c}.rsp -DPREFIX=${XSPE_PREFIX} ${cc}
+                    -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+                    "-DINPUT=${XSPE_CORE};${hostmem_space};${program}"
+                    -DNAME=hostmem_${c} -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_hostmem_${c}.out ${xspe_golden_args}
+                    ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+            set_tests_properties(lower_hostmem_${c} PROPERTIES FIXTURES_REQUIRED hostmem_map)
+        endforeach()
+        set_tests_properties(lower_hostmem_taken PROPERTIES
+            PASS_REGULAR_EXPRESSION "guest memory's areas,[ \n]+50000000..6fffffff, has no room at the host's 90010000..b000ffff")
+    endif()
 endif()
 
 # Everything at once (the packages keep the areas apart).
@@ -2332,10 +2405,10 @@ if(Python3_Interpreter_FOUND)
     # the CI's choice of machines and heavy tests for a change (tools/ci/suite-set.py), on fixed trees
     # ctil's static containers against the largest program that Windows starts, on every host
     if(TARGET ctil)
-        add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/bigtable.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bigtable
             -P ${xspe_tests}/ctil/bigtable.cmake)
-        add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/madename
             -P ${xspe_tests}/ctil/madename.cmake)
         add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})
