@@ -78,20 +78,20 @@
 
 ;; the Admin commands, by their opcode ([NVME14] figure 139)
 (defcommands nvme-admin
-  :width 8 :state (nvme o) :with ((opc u32)) :answers u32
+  :width 8 :state (nvme o) :answers u32
   :unknown ((setf (nvme-unknown o) (+ (nvme-unknown o) 1))
-            (dev-refuse o +rf-admin-op+ "nvme: admin command " (hex opc 2) " is not described: Invalid Command Opcode")
+            (dev-refuse o +rf-admin-op+ "nvme: admin command " (hex insn 2) " is not described: Invalid Command Opcode")
             +sc-opcode+))
 (definsn nvme-admin delete-io-sq "00000000" (delete-sq o))
 (definsn nvme-admin create-io-sq "00000001" (create-sq o))
-(definsn nvme-admin log-page "00000010" (get-log-page o))
+(definsn nvme-admin get-log-page "00000010" (get-log-page o))
 (definsn nvme-admin delete-io-cq "00000100" (delete-cq o))
 (definsn nvme-admin create-io-cq "00000101" (create-cq o))
-(definsn nvme-admin identification "00000110" (identify o))
+(definsn nvme-admin identify "00000110" (identify o))
 (definsn nvme-admin abort "00001000" (abort-command o))
-(definsn nvme-admin features-set "00001001" (set-features o))
-(definsn nvme-admin features-get "00001010" (get-features o))
-(definsn nvme-admin asynchronous-event "00001100" (async-event-request o))
+(definsn nvme-admin set-features "00001001" (set-features o))
+(definsn nvme-admin get-features "00001010" (get-features o))
+(definsn nvme-admin async-event-request "00001100" (async-event-request o))
 (define-commands nvme-admin :run admin-run)
 
 (defun admin-command (o)
@@ -99,7 +99,7 @@
   (declare (type nvme o))
   (let ((opc (ldb (byte 8 0) (aref (nvme-cdw o) 0))))
     (declare (type u32 opc))
-    (admin-run o opc opc)))
+    (admin-run o opc)))
 
 ;;; ---- queues ([NVME14] 5.3-5.6) ----------------------------------------------------------------------------
 
@@ -377,7 +377,8 @@
   (put-ascii o 8 "1.0" 8)
   nil)
 
-;; the log page built in the buffer, by its identifier (of a size over 0)
+;; the log page built in the buffer, by its identifier: only 1, 2 and 3 come here, LOG-SIZE gives the others 0 and
+;; none of them is built
 (defcommands nvme-log
   :width 8 :state (nvme o))
 (definsn nvme-log error-information "00000001" (build-error-log o))
@@ -500,9 +501,9 @@
 
 ;; Identify, by its CNS ([NVME14] 5.15.1): the status the namespace ID and the namespace give it, and the page
 (defcommands nvme-identify
-  :width 8 :state (nvme o) :with ((ns u32) (cns u32)) :answers u32
+  :width 8 :state (nvme o) :with ((ns u32)) :answers u32
   :unknown ((setf (nvme-unknown o) (+ (nvme-unknown o) 1))
-            (dev-refuse o +rf-cns+ "nvme: Identify's CNS " (hex cns 2) " is not supported: Invalid Field in Command")
+            (dev-refuse o +rf-cns+ "nvme: Identify's CNS " (hex insn 2) " is not supported: Invalid Field in Command")
             +sc-field+))
 (definsn nvme-identify namespace-page "00000000" (if (/= ns 1) +sc-namespace+ +sc-ok+))
 (definsn nvme-identify controller "00000001" +sc-ok+)
@@ -528,7 +529,7 @@
 
 (defun identify (o)
   (declare (type nvme o))
-  (let* ((c (nvme-cdw o)) (cns (ldb (byte 8 0) (aref c 10))) (ns (aref c 1)) (st (identify-status o ns cns cns)))
+  (let* ((c (nvme-cdw o)) (cns (ldb (byte 8 0) (aref c 10))) (ns (aref c 1)) (st (identify-status o ns cns)))
     (declare (type u32 cns ns st))
     (when (= st +sc-ok+)
       (setq st (prp-map o 4096))
