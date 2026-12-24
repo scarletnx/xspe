@@ -658,10 +658,10 @@
   "the graph as the program *GRX-PROG*, its values in the components from FIRST-REG to REGS -> its slots, or 0"
   (declare (type u32 first-reg regs))
   (setq *grx-n* 0 *grx-nlits* 0 *grx-nown* 0 *grx-npatches* 0 *grx-registers* 0 *grx-last* 0 *grx-why* 0 *grx-why-kind* 0 *grx-cc* +grv-none+ *grx-lanes* 0)
+  (grv-p-int-as-float 24)
   (grx-by (grv-expand-graph *grvrsx-vp-expanded* +grvrsx-vp-expand-slot+) (grv-expand-graph *grvrsx-fp-expanded* +grvrsx-fp-expand-slot+))
   (when (/= *grv-full* 0) (grx-refuse 5 0) (return-from grx-compile 0))
-  (grv-uniform)
-  (grv-dead)
+  (grv-uniform) (grv-dead)
   (grx-by (grv-p-fuse grvrsx-vp-fuse-match grvrsx-vp-fuse-inner) (grv-p-fuse grvrsx-fp-fuse-match grvrsx-fp-fuse-inner))
   (grx-mark-direct 1)
   (let ((preds *grv-ra-npred*) (why 0))
