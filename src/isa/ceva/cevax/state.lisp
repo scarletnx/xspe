@@ -92,23 +92,19 @@
   (declare (type (unsigned-byte 64) v))
   (sext 32 (logand v #xFFFFFFFF)))
 
-(defun cevax-sat-on-p (cpu)
+(defsemantics ceva cevax-sat-on-p ()
   "Return T when accumulator store saturation is enabled (modg /= #x1B)."
-  (declare (type cevax cpu))
   (/= (cevax-modg cpu) #x1B))
 
-(defun cevax-a-get (cpu idx)
-  (declare (type cevax cpu) (type (unsigned-byte 32) idx))
+(defsemantics ceva cevax-a-get ((idx (unsigned-byte 4)))
   (aref (cevax-a cpu) (logand idx #xF)))
 
-(defun cevax-a-set (cpu idx val)
-  (declare (type cevax cpu) (type (unsigned-byte 32) idx) (type (unsigned-byte 64) val))
+(defsemantics ceva cevax-a-set ((idx (unsigned-byte 4)) (val (unsigned-byte 64)))
   (setf (aref (cevax-a cpu) (logand idx #xF))
         (logand val #xFFFFFFFFFF)))
 
-(defun cevax-a-store32 (cpu idx)
+(defsemantics ceva cevax-a-store32 ((idx (unsigned-byte 32)))
   "Read 32-bit value from accumulator IDX, saturating 40->32 bits when modg saturation is active."
-  (declare (type cevax cpu) (type (unsigned-byte 32) idx))
   (let ((raw (cevax-a-get cpu idx)))
     (if (cevax-sat-on-p cpu)
         (let ((sv (sext 40 raw)))
@@ -117,8 +113,7 @@
                 (t (logand sv #xFFFFFFFF))))
         (logand raw #xFFFFFFFF))))
 
-(defun cevax-dmem-read32 (cpu addr)
-  (declare (type cevax cpu) (type (unsigned-byte 32) addr))
+(defsemantics ceva cevax-dmem-read32 ((addr (unsigned-byte 32)))
   (let ((base (logand addr #x7FFFF))
         (dmem (cevax-dmem cpu)))
     (logior (aref dmem base)
@@ -126,8 +121,7 @@
             (ash (aref dmem (logand (+ base 2) #x7FFFF)) 16)
             (ash (aref dmem (logand (+ base 3) #x7FFFF)) 24))))
 
-(defun cevax-dmem-write32 (cpu addr val)
-  (declare (type cevax cpu) (type (unsigned-byte 32) addr val))
+(defsemantics ceva cevax-dmem-write32 ((addr (unsigned-byte 32)) (val (unsigned-byte 32)))
   (let ((base (logand addr #x7FFFF))
         (dmem (cevax-dmem cpu)))
     (setf (aref dmem base) (logand val #xFF)
@@ -136,16 +130,14 @@
           (aref dmem (logand (+ base 3) #x7FFFF)) (logand (ash val -24) #xFF))
     0))
 
-(defun cevax-vget (cpu vreg lane)
-  (declare (type cevax cpu) (type (unsigned-byte 32) vreg lane))
+(defsemantics ceva cevax-vget ((vreg (unsigned-byte 4)) (lane (unsigned-byte 4)))
   (let ((l (logand lane #xF))
         (vr (logand vreg #xF)))
     (if (< vr 12)
         (aref (cevax-vi cpu) (+ (* vr 16) l))
         (aref (cevax-vo cpu) (+ (* (- vr 12) 16) l)))))
 
-(defun cevax-vset (cpu vreg lane val)
-  (declare (type cevax cpu) (type (unsigned-byte 32) vreg lane val))
+(defsemantics ceva cevax-vset ((vreg (unsigned-byte 4)) (lane (unsigned-byte 4)) (val (unsigned-byte 32)))
   (let ((l (logand lane #xF))
         (vr (logand vreg #xF))
         (w (logand val #xFFFFFFFF)))
@@ -154,9 +146,8 @@
         (setf (aref (cevax-vo cpu) (+ (* (- vr 12) 16) l)) w))
     0))
 
-(defun cevax-pred-get (cpu pcode)
+(defsemantics ceva cevax-pred-get ((pcode (unsigned-byte 32)))
   "Read branch/general predicate PCODE (#x1F always, 0..3 pr, #x10..#x13 prs, #x14..#x16 prg)."
-  (declare (type cevax cpu) (type (unsigned-byte 32) pcode))
   (cond ((= pcode #x1F) 1)
         ((< pcode 4) (if (logbitp pcode (cevax-pr cpu)) 1 0))
         ((and (>= pcode #x10) (<= pcode #x13))
@@ -165,9 +156,8 @@
          (if (logbitp (- pcode #x14) (cevax-prg cpu)) 1 0))
         (t 0)))
 
-(defun cevax-pred-set (cpu pcode bit)
+(defsemantics ceva cevax-pred-set ((pcode (unsigned-byte 5)) (bit (unsigned-byte 1)))
   "Write predicate PCODE (#x0..#x3 pr, #x10..#x13 prs, #x14..#x16 prg)."
-  (declare (type cevax cpu) (type (unsigned-byte 32) pcode bit))
   (let ((b (if (/= bit 0) 1 0)))
     (cond ((< pcode 4)
            (let ((m (ash 1 pcode)))
@@ -180,10 +170,3 @@
              (setf (cevax-prg cpu) (logior (logand (cevax-prg cpu) (lognot m)) (if (= b 1) m 0))))))
     0))
 
-(defun cevax-store-pred-p (cpu spred)
-  "Return 1 if store/cmpzs predicate code SPRED (0..3 prs0..3, 4..6 prg0..2, 7 always) holds."
-  (declare (type cevax cpu) (type (unsigned-byte 32) spred))
-  (cond ((= spred 7) 1)
-        ((< spred 4) (cevax-pred-get cpu (+ #x10 spred)))
-        ((< spred 7) (cevax-pred-get cpu (+ #x14 (- spred 4))))
-        (t 0)))
