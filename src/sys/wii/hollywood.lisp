@@ -655,12 +655,6 @@
           (aref *hw-otp* i) (if (= i 9) #x04030201 (wrap 32 (+ #x57494900 i)))))
   (dotimes (i 16384)
     (setf (aref *hw-sdhc-data* i) 0))
-  ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live):
-  ;; clear all 256 words and mark DDR init/calibration ready at 0D8B4220h & 0D8B4288h.
-  (dotimes (i 256)
-    (setf (aref *hw-mem-ddr* i) 0))
-  (setf (aref *hw-mem-ddr* #x88) 1       ; 0D8B4220h MEM_DDR_INIT ready
-        (aref *hw-mem-ddr* #xA2) 1)      ; 0D8B4288h DDR PHY status ready
   (dotimes (i +ios-max-fds+)
     (setf (aref *ios-fd-kind* i) +ios-dev-none+
           (aref *ios-fd-mode* i) 0
@@ -677,6 +671,7 @@
   (hw-irq-registers-reset)
   (hw-timer-registers-reset)
   (hw-ipc-registers-reset)
+  (hw-ddr-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1547,6 +1542,24 @@
   :write ((if (= *starlet-ipc-lle* 0) (setq *ipc-armctrl* v) (hw-ipc-arm-write v))))
 (define-device-access hw-ipc)
 
+;; the MEM2/DDR controller's 256 words (0D8B4000h-0D8B43FFh; UNVERIFIED live): kept as written, but that the DDR's init
+;; (0D8B4220h) and its PHY (0D8B4288h) stay ready. 0D8B4228h: the upper half asks for a flush, the lower one says which are
+;; done: at once here, no write waits ([MINI] memory.c ahb_flush_from, hollywood.h MEM_FLUSHREQ, MEM_FLUSHACK)
+(hw-device hw-ddr)
+(defdevreg hw-ddr low      (#xB4000 :count #x88) :place (aref *hw-mem-ddr* i) :reset 0)
+(defdevreg hw-ddr init     #xB4220 :place (aref *hw-mem-ddr* #x88) :reset 1
+  :write ((setf (aref *hw-mem-ddr* #x88) (logior v 1))))
+(defdevreg hw-ddr below    #xB4224 :place (aref *hw-mem-ddr* #x89) :reset 0)
+(defdevreg hw-ddr flushreq #xB4228 :place (aref *hw-mem-ddr* #x8A) :reset 0
+  :read (let ((asked (ash (aref *hw-mem-ddr* #x8A) -16)))
+          (declare (type u32 asked))
+          (logior (ash asked 16) asked)))
+(defdevreg hw-ddr middle   (#xB422C :count #x17) :place (aref *hw-mem-ddr* (+ #x8B i)) :reset 0)
+(defdevreg hw-ddr phy      #xB4288 :place (aref *hw-mem-ddr* #xA2) :reset 1
+  :write ((setf (aref *hw-mem-ddr* #xA2) (logior v 1))))
+(defdevreg hw-ddr high     (#xB428C :count #x5D) :place (aref *hw-mem-ddr* (+ #xA3 i)) :reset 0)
+(define-device-access hw-ddr)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1575,15 +1588,7 @@
         ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
         ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-read32 0 (logand off #xFFC)))
         ((and (>= off #x80000) (< off #x81000)) (hw-wlan-read32 (logand off #xFFC)))
-        ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live)
-        ;; 0D8B4228h: the upper half asks for a flush, the lower one says which are done: at once here, no write waits
-        ;; ([MINI] memory.c ahb_flush_from, hollywood.h MEM_FLUSHREQ, MEM_FLUSHACK)
-        ((= off #xB4228)
-         (let ((asked (ash (aref *hw-mem-ddr* #x8A) -16)))
-           (declare (type u32 asked))
-           (logior (ash asked 16) asked)))
-        ((and (>= off #xB4000) (< off #xB4400))
-         (aref *hw-mem-ddr* (ash (- off #xB4000) -2)))
+        ((and (>= off #xB4000) (< off #xB4400)) (hw-ddr-read off))
         (t (io-unknown +dev-hw+ off 32 0 0) 0)))
 
 (defun hw-write32 (off v)
@@ -1614,15 +1619,7 @@
         ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
         ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-write32 0 (logand off #xFFC) v))
         ((and (>= off #x80000) (< off #x81000)) (hw-wlan-write32 (logand off #xFFC) v))
-        ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live)
-        ;; 0D8B4220h (MEM_DDR_INIT) & 0D8B4288h (DDR PHY status) retain bit 0 ready.
-        ((and (>= off #xB4000) (< off #xB4400))
-         (let ((idx (ash (- off #xB4000) -2)))
-           (declare (type u32 idx))
-           (setf (aref *hw-mem-ddr* idx)
-                 (if (or (= idx #x88) (= idx #xA2))
-                     (logior v 1)
-                     v))))
+        ((and (>= off #xB4000) (< off #xB4400)) (hw-ddr-write off v))
         (t (io-unknown +dev-hw+ off 32 1 v)))
   nil)
 
