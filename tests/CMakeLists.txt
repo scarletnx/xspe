@@ -999,6 +999,7 @@ function(xspe_search_fixture fixture)
     if(NOT DEFINED fx_WORKERS OR fx_WORKERS STREQUAL "")
         set(fx_WORKERS ${XSPE_CTIL_WORKERS})
     endif()
+    list(REMOVE_DUPLICATES fx_INPUT) # as in xspe_eval_test: a test that names its files itself does the same to its list
     list(LENGTH fx_INPUT n)
     foreach(t ${fx_TESTS})
         get_property(in GLOBAL PROPERTY xspe_input_${t})
