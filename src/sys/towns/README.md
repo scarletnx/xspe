@@ -20,6 +20,7 @@ the unified IA-32 system-level CPU in `src/isa/x86/ia32` (`XSPE_I386_BUS`, `XSPE
   `src/host/present`, supporting two priority-ordered VRAM layers in 15-bit `GRB555`, 8-bit
   256-colour, and 4-bit 16-colour modes with the 256-entry RGB palette (`FD90h..FD96h`), plus
   16x16 hardware sprites (both 16-colour indexed and direct `GRB555` patterns with H/V flip).
+  The picture is `ISA.TOWNSVID:SCREEN` (`src/isa/townsvid`).
 - **I/O ports (`hw.lisp`):** Master/Slave 8259 PIC (`0000h..0012h`), System/Power control
   (`0020h`, `0022h`), 1 µs free-running timer (`0026h`/`0027h`), Machine ID (`0030h`/`0031h` =
   `0004h`), 8253/8254 PIT (`0040h..0046h`), CRTC (`0440h..0443h`), Video Out (`0448h`/`044Ah`),

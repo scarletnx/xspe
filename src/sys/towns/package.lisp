@@ -15,12 +15,12 @@
    #:*towns-stop* #:*frame-done* #:*exit-code* #:*frame-limit* #:*insn-limit* #:*hash-every*
    #:*unmapped-reads* #:*unmapped-writes* #:*port-unmapped*
    #:*console-buf* #:*console-len*
-   #:*ram* #:*vram* #:*sram* #:*fb*
+   #:*ram* #:*vram* #:*sram*
    #:towns-clock-usec
    ;; video & presentation
    #:*fb-w* #:*fb-h* #:*crtc* #:*vout* #:*spr-reg* #:*video-mode*
    #:*pal-r* #:*pal-g* #:*pal-b*
-   #:grb555-to-xrgb8888 #:video-reset #:video-render #:video-fb-hash #:video-fb-pixel
+   #:video-reset #:towns-draw #:towns-pixel
    #:towns-size #:towns-screen-rgb #:towns-frame-hash #:towns-show #:towns-present-frame
    ;; hardware & I/O ports
    #:*pad1* #:*pad2* #:*power-off*

@@ -9,7 +9,7 @@
 
 (defun towns-screen-rgb (x y)
   (declare (type u32 x y))
-  (logand (video-fb-pixel x y) #xFFFFFF))
+  (towns-pixel x y))
 
 (define-picture-hash towns-frame-hash (towns-size) (x y) (towns-screen-rgb x y))
 
@@ -17,7 +17,7 @@
 (defun towns-show () nil)
 
 (defun towns-present-frame ()
-  "Composite VRAM layers + sprites into *FB*, push through TOWNS-SHOW, and optionally log hash."
-  (video-render)
+  "Draw the picture, push through TOWNS-SHOW, and optionally log hash."
+  (towns-draw)
   (picture-frame-end *frames* 1 towns-show *hash-every* towns-frame-hash (towns-size))
   nil)

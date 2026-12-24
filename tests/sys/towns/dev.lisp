@@ -12,7 +12,7 @@
 (defun check (name ok)
   (unless ok
     (setq *fails* (+ *fails* 1))
-    (say 0 "FAIL " name))
+    (format t "FAIL ~A~%" name))
   nil)
 
 (defun run-tests ()
@@ -44,7 +44,7 @@
   (phys-write +vram-base+ 2 #x03E0)
   (phys-write (+ +vram-base+ 2) 2 #x7C00)
   (phys-write (+ +vram-base+ 4) 2 #x001F)
-  (video-render)
+  (towns-draw)
   (check "grb555-red" (= (towns-screen-rgb 0 0) #xFF0000))
   (check "grb555-green" (= (towns-screen-rgb 1 0) #x00FF00))
   (check "grb555-blue" (= (towns-screen-rgb 2 0) #x0000FF))
@@ -56,7 +56,7 @@
   (hw-port-out #xFD92 8 #x33)
   (hw-port-out #xFDA0 8 #x02)                ; Layer 0 = 8bpp 256-colour
   (phys-write +vram-base+ 1 7)
-  (video-render)
+  (towns-draw)
   (check "pal-8bpp" (= (towns-screen-rgb 0 0) #x112233))
 
   ;; 4. Sprite 16-colour indexed rendering with H-flip
@@ -71,7 +71,7 @@
   (phys-write (+ +sram-base+ 32 6) 2 #x7FE0)
   ;; Pattern 2 pixel (0,0) = low nibble 3
   (phys-write (+ +sram-base+ 256) 1 #x03)
-  (video-render)
+  (towns-draw)
   (check "sprite-4bpp" (= (towns-screen-rgb 10 10) #xFFFF00))
 
   ;; 5. Phar Lap MP loader test

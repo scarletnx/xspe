@@ -51,7 +51,7 @@ KNOWN_GUEST_TOKENS = frozenset({
     'p11', 'pacvid', 'pdp11', 'pic', 'pica', 'pm4', 'ppc', 'prop1', 'ps2', 'psxgpu', 'pvr2', 'r700', 'rdna',
     'rdp', 'risc86', 'rogue', 'rsx', 'rv64', 'rx', 's2650', 's390', 'saturn', 'scanout', 'score', 'segavdp', 'sh',
     'sm86', 'sm89', 'sparc', 'spc700', 'spirv', 'spu', 'spv', 'sq', 'stm8', 'subleq',
-    'tia', 'tile', 'tms9900', 'tms9918a', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
+    'tia', 'tile', 'tms9900', 'tms9918a', 'townsvid', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
     'usse', 'uxn', 'v810', 'vax', 'vbvip', 'vd', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
     'xstormy16', 'xtensa', 'z80', 'zxula',
 })

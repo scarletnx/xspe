@@ -427,6 +427,7 @@ src/isa/segavdp   the pictures of Sega's video display processors as layers and 
 src/isa/dkongvid  the picture of the TKG4 board as layers and sprites (DEFLAYERS)
 src/isa/pacvid    the picture of the 224 x 288 Z80 board as layers and sprites (DEFLAYERS)
 src/isa/galaxvid  the picture of the board with a star field as layers and sprites (DEFLAYERS)
+src/isa/townsvid  the picture of the board with two bitmaps and 1024 sprites as layers and sprites (DEFLAYERS)
 src/isa/tia       the TIA's picture as layers over a beam: its registers are written while a line is drawn
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions
 src/isa/apple2video  the Apple II's video: a pixel of its picture as instructions
