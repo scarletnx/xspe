@@ -317,6 +317,7 @@ def reached(text, names):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('machine')
+    ap.add_argument('--mode', default='', help="one of the machine's XSPE_MACHINE_MODES (default: its first)")
     ap.add_argument('--set', required=True, help='the command set of the new text')
     ap.add_argument('--feed', required=True, metavar='FORM')
     ap.add_argument('--ctil', required=True, type=Path)
@@ -361,7 +362,7 @@ def evaluate(args, root, files, path):
 
 
 def sweep(args, root, work) -> int:
-    files = args.lisp or acc.machine_files(root, args.machine, work)
+    files = args.lisp or acc.machine_files(root, args.machine, args.mode, work)
     base = (acc.git('merge-base', args.base, 'HEAD', cwd=root) or args.base).strip()
     changed = (acc.git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split()
     inside = {str(Path(f).resolve().relative_to(root)): f for f in files if Path(f).resolve().is_relative_to(root)}
