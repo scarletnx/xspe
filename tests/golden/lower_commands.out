@@ -74,3 +74,5 @@ packet: 070F7D9A
 packet: 00000000
 halves: 1234567F
 halves: 0000DEAD
+words: 03000002 00000000
+read: few n 7 nil
