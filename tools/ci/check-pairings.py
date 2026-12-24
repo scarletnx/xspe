@@ -52,7 +52,7 @@ KNOWN_GUEST_TOKENS = frozenset({
     'rdp', 'risc86', 'rogue', 'rsx', 'rv64', 'rx', 's2650', 's390', 'saturn', 'scanout', 'score', 'segavdp', 'sh',
     'sm86', 'sm89', 'sparc', 'spc700', 'spirv', 'spu', 'spv', 'sq', 'stm8', 'stshift', 'subleq',
     'tia', 'tile', 'tms9900', 'tms9918a', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
-    'usse', 'uxn', 'v810', 'vax', 'vd', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
+    'usse', 'uxn', 'v810', 'vax', 'vd', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'wmsvideo', 'x86',
     'xstormy16', 'xtensa', 'z80', 'zxula',
 })
 
@@ -60,7 +60,7 @@ KNOWN_HOST_TOKENS = frozenset({
     'a32', 'a64', 'adreno', 'agx', 'air', 'alpha', 'c12', 'c16', 'c48', 'c60',
     'cuda', 'dx12', 'dxbc', 'dxil', 'f8', 'hps', 'i386', 'i915', 'jvm', 'm65',
     'm68k', 'mali', 'mips', 'mtl', 'p11', 'ppc', 'rdna', 'rv64', 'sh', 'sm89',
-    'spu', 'spv', 'sq', 'uxn', 'vd', 'vk', 'x86',
+    'spu', 'spv', 'sq', 'uxn', 'vd', 'vk', 'wmsvideo', 'x86',
 })
 
 SINGLE_ISA_SUFFIXES = (

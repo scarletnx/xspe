@@ -2,8 +2,9 @@
 # Williams 6809 arcade board (src/sys/williams), in a build of it (XSPE_MACHINE=williams).
 if(XSPE_MACHINE STREQUAL "williams")
     set(wms_t ${CMAKE_CURRENT_LIST_DIR})
-    set(wms_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6809} ${XSPE_M6821} ${XSPE_WILLIAMS})
+    set(wms_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6809} ${XSPE_M6821} ${XSPE_WMSVIDEO} ${XSPE_WILLIAMS})
     xspe_eval_test(williams_dev ${wms_lisp} ${wms_t}/dev.lisp)
+    xspe_picture_tests(williams ${wms_lisp})
     xspe_eval_test(williams_low ${wms_lisp} ${wms_t}/low.lisp ${wms_t}/run.lisp)
     xspe_lower_test(williams_low ${wms_lisp} ${wms_t}/low.lisp)
 endif()

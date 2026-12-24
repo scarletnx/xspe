@@ -17,7 +17,7 @@ RAM (`CC00h`–`CFFFh`), PIA0 Port B sound trigger DAC, and banked ROM loader.
 | `package.lisp` | `:sys.williams` package and exports |
 | `sched.lisp` | 1.00 MHz timing (64 cycles/line, 262 lines/frame) and flat memory layout |
 | `audio.lisp` | PIA0 Port B 6-bit sound command tone/DAC output (48 kHz stereo f32) |
-| `video.lisp` | 16-entry `BBGGGRRR` palette, 304x256 4-bpp column-major scanout, and SC2 DMA blitter |
+| `video.lisp` | palette RAM, the picture of each frame (the dot itself: src/isa/wmsvideo), and SC2 DMA blitter |
 | `mem.lisp` | 64 KiB memory map, ROM banking (`C900h`), dual MC6821 PIAs, watchdog, and `m6809` bus hooks |
 | `loader.lisp` | 12 KiB program ROM (`D000h`–`FFFFh`) / 48 KiB banked ROM bundle loader |
 | `present.lisp`, `show.lisp` | 304x256 picture hashing and presenter hook |

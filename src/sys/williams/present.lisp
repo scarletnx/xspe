@@ -10,7 +10,7 @@
 
 (defun screen-pixel (x y)
   (declare (type u32 x y))
-  (wms-pixel x y))
+  (wms-rows-pixel x y))
 
 (define-picture-hash wms-frame-hash (wms-size) (x y) (screen-pixel x y))
 
@@ -18,5 +18,6 @@
 (defun wms-show () nil)
 
 (defun wms-frame ()
+  (wms-latch)
   (picture-frame-end *frames* 1 wms-show *hash-every* wms-frame-hash (wms-size))
   nil)

@@ -3,4 +3,4 @@
 
 (in-package :sys.williams)
 
-(define-picture-show wms-show (wms-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show wms-show (wms-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::wmsvideo-screen-nodes :rows wms-rows)

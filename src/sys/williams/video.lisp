@@ -10,41 +10,25 @@
 (in-package :sys.williams)
 
 (declaim (type (simple-array u8 (16)) *pal-raw*)
-         (type (simple-array u32 (16)) *pal-rgb*)
          (type (simple-array u8 (8)) *blit-reg*))
 
 (defparameter *pal-raw* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *pal-rgb* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *blit-reg* (make-array 8 :element-type 'u8 :initial-element 0))
-
-(defun wms-expand-3 (v)
-  (declare (type u8 v))
-  (logior (ash v 5) (ash v 2) (ash v -1)))
-
-(defun wms-expand-2 (v)
-  (declare (type u8 v))
-  (logior (ash v 6) (ash v 4) (ash v 2) v))
 
 (defun wms-pal-write (idx val)
   "write Williams BBGGGRRR palette entry IDX (0..15)"
   (declare (type u8 idx val))
-  (let* ((i (logand idx #x0F))
-         (r (wms-expand-3 (logand val 7)))
-         (g (wms-expand-3 (logand (ash val -3) 7)))
-         (b (wms-expand-2 (logand (ash val -6) 3)))
-         (rgb (logior (ash r 16) (ash g 8) b)))
-    (declare (type u8 i r g b) (type u32 rgb))
-    (setf (aref *pal-raw* i) val
-          (aref *pal-rgb* i) rgb))
+  (setf (aref *pal-raw* (logand idx #x0F)) val)
   nil)
 
 (defun wms-pal-rgb (idx)
+  "the colour of palette entry IDX"
   (declare (type u8 idx))
-  (aref *pal-rgb* (logand idx #x0F)))
+  (isa.wmsvideo:rgb332 (aref *pal-raw* (logand idx #x0F))))
 
 (defun wms-video-reset ()
   (dotimes (i 16)
-    (setf (aref *pal-raw* i) 0 (aref *pal-rgb* i) 0))
+    (setf (aref *pal-raw* i) 0))
   (dotimes (i 8)
     (setf (aref *blit-reg* i) 0))
   nil)
@@ -113,14 +97,16 @@
             (wms-blit-write-byte da v ctrl solid))))))
   nil)
 
-(defun wms-pixel (x y)
-  "24-bit RGB pixel at (X, Y) in 304x256 Williams framebuffer"
-  (declare (type u32 x y))
-  (if (and (< x +screen-w+) (< y +screen-h+))
-      (let* ((xb (ash x -1))
-             (addr (logior (ash xb 8) (logand y #xFF)))
-             (b (mem-read 8 (+ +ram+ addr)))
-             (idx (if (= (logand x 1) 0) (ash b -4) (logand b #x0F))))
-        (declare (type u32 xb addr) (type u8 b idx))
-        (aref *pal-rgb* idx))
-      0))
+;; The picture is made when a frame ends, from video RAM and the palette as they are then (LIB:DEFINE-PICTURE-ROWS).
+
+(define-picture-rows wms-rows
+  :isa isa.wmsvideo:screen :step isa.wmsvideo:screen-step :state (isa.wmsvideo:make-screen)
+  :size (304 256) :x isa.wmsvideo::x :y isa.wmsvideo::y :colour isa.wmsvideo::rgb
+  :program (3 k (isa.wmsvideo:screen-insn k))
+  :memories ((isa.wmsvideo::memory 65536 i (mem-read 8 (+ +ram+ i)) :words (* 152 256))
+             (isa.wmsvideo::palette 16 i (aref *pal-raw* i))))
+
+(defun wms-latch ()
+  "a new picture, by video RAM and the palette as they are now"
+  (dotimes (y +screen-h+) (wms-rows-line y))
+  nil)
