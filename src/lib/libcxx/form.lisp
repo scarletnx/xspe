@@ -91,7 +91,15 @@
     ;; a coroutine's frame ([coroutine.handle]) and the one that does nothing
     :coroutine-resume :coroutine-destroy :coroutine-done :coroutine-promise :coroutine-from-promise :noop-coroutine
     ;; what only the compiler records: the run-time type's object and the place of a call
-    :type-info-equal :type-info-before :type-info-hash :type-info-name :source-location))
+    :type-info-equal :type-info-before :type-info-hash :type-info-name :source-location
+    ;; [defns.order.ptr]: (:pointer-precedes a b) is whether a comes before b in the implementation's strict total
+    ;; order over pointers, which agrees with < where < says an order. (:builtin-pointer-comparison (op ...)) is
+    ;; whether the operator of its unevaluated operand is a built-in one that compares pointers ([comparisons])
+    :pointer-precedes :builtin-pointer-comparison))
+
+;; the intrinsics whose number of operands the checker knows
+(defparameter *cxx-intrinsic-arity*
+  '((:pointer-precedes . 2) (:builtin-pointer-comparison . 1)))
 
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*

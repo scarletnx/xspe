@@ -195,7 +195,13 @@
       (:method "operator()" ((a (:rref T)) (b (:rref U))) :auto
         (:template ((:type T) (:type U)) :constexpr t :const t
          :requires ("three_way_comparable_with" T U))
-        (ret (op "<=>" (cast (:rref T) a) (cast (:rref U) b))))
+        (if-constexpr (intrinsic :builtin-pointer-comparison (op "<=>" (cast (:rref T) a) (cast (:rref U) b)))
+          (ret (if (intrinsic :pointer-precedes (cast (:rref T) a) (cast (:rref U) b))
+                   "strong_ordering::less"
+                   (if (intrinsic :pointer-precedes (cast (:rref U) b) (cast (:rref T) a))
+                       "strong_ordering::greater"
+                       "strong_ordering::equal")))
+          (ret (op "<=>" (cast (:rref T) a) (cast (:rref U) b)))))
       (:alias "is_transparent" () :void))
     (:object "strong_order" (:clause "[cmp.alg]")
       (:call ((a (:rref E)) (b (:rref F))) :auto
