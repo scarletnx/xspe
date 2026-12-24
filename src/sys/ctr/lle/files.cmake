@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-list(APPEND XSPE_LISP ${XSPE_CORE_DEVREG})
-foreach(_f package.lisp state.lisp cfg.lisp irq.lisp pxi.lisp crypto.lisp dsp.lisp tmio.lisp io.lisp)
-  list(APPEND XSPE_LISP "${CMAKE_CURRENT_LIST_DIR}/${_f}")
-endforeach()
-list(APPEND XSPE_LISP ${XSPE_CORE_BUSMAP})
-foreach(_f bus.lisp boot.lisp loop.lisp)
+list(APPEND XSPE_LISP ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP})
+foreach(_f package.lisp state.lisp cfg.lisp irq.lisp pxi.lisp crypto.lisp dsp.lisp tmio.lisp io.lisp bus.lisp boot.lisp loop.lisp)
   list(APPEND XSPE_LISP "${CMAKE_CURRENT_LIST_DIR}/${_f}")
 endforeach()
