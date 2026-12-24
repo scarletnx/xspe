@@ -3,16 +3,7 @@
 
 (in-package :isa.ceva)
 
-(defun ceva-set-px (cpu unit val33)
-  (declare (type ceva cpu) (type (unsigned-byte 8) unit) (type (unsigned-byte 64) val33))
-  (let ((lo (logand val33 #xFFFFFFFF))
-        (pe (logand (ash val33 -32) 1)))
-    (if (= unit 0)
-        (setf (ceva-p0 cpu) lo (ceva-pe0 cpu) pe)
-        (setf (ceva-p1 cpu) lo (ceva-pe1 cpu) pe))))
-
-(defun ceva-do-mul-op (cpu op ax)
-  (declare (type ceva cpu) (type (unsigned-byte 8) op ax))
+(defsemantics ceva ceva-do-mul-op ((op (unsigned-byte 8)) (ax (unsigned-byte 8)))
   (unless (or (= op 0) (= op 1))
     (let* ((acc (ceva-get-ax cpu ax))
            (prod (ceva-product-bus40 cpu 0))
@@ -25,14 +16,12 @@
     (3       (ceva-do-mul cpu 0 0 1))
     (t       (ceva-do-mul cpu 0 0 0))))
 
-(defun ceva-do-mul-y0 (cpu op val16 ax)
-  (declare (type ceva cpu) (type (unsigned-byte 8) op ax) (type (unsigned-byte 16) val16))
+(defsemantics ceva ceva-do-mul-y0 ((op (unsigned-byte 8)) (val16 (unsigned-byte 16)) (ax (unsigned-byte 8)))
   (setf (ceva-x0 cpu) val16)
   (ceva-do-mul-op cpu op ax))
 
-(defun ceva-product-sum (cpu base ab sub0 al0 sub1 al1)
+(defsemantics ceva ceva-product-sum ((base (unsigned-byte 2)) (ab (unsigned-byte 2)) (sub0 (unsigned-byte 1)) (al0 (unsigned-byte 1)) (sub1 (unsigned-byte 1)) (al1 (unsigned-byte 1)))
   "Sum p0 and p1 into accumulator AB with optional >>16 alignment and negation (teakra ProductSum)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) base ab sub0 al0 sub1 al1))
   (let* ((pa0 (ceva-product-bus40 cpu 0))
          (pa (if (/= al0 0) (ceva-sext32-40 (logand (ash pa0 -16) #xFFFFFF)) pa0))
          (pb0 (ceva-product-bus40 cpu 1))
@@ -46,13 +35,13 @@
          (r2 (ceva-addsub40 cpu r1 pb sub1)))
     (ceva-sat-and-set-ab cpu ab r2)))
 
-(defun ceva-do-mma-noswap (cpu ab x0s y0s x1s y1s base sub0 al0 sub1 al1)
+(defsemantics ceva ceva-do-mma-noswap ((ab (unsigned-byte 2)) (x0s (unsigned-byte 1)) (y0s (unsigned-byte 1)) (x1s (unsigned-byte 1)) (y1s (unsigned-byte 1)) (base (unsigned-byte 2)) (sub0 (unsigned-byte 1)) (al0 (unsigned-byte 1)) (sub1 (unsigned-byte 1)) (al1 (unsigned-byte 1)))
   (ceva-product-sum cpu base ab sub0 al0 sub1 al1)
   (rotatef (ceva-x0 cpu) (ceva-x1 cpu))
   (ceva-do-mul cpu 0 x0s y0s)
   (ceva-do-mul cpu 1 x1s y1s))
 
-(defun ceva-do-mma-arp (cpu ap si sj ab x0s y0s x1s y1s base sub0 al0 sub1 al1)
+(defsemantics ceva ceva-do-mma-arp ((ap (unsigned-byte 2)) (si (unsigned-byte 2)) (sj (unsigned-byte 2)) (ab (unsigned-byte 2)) (x0s (unsigned-byte 1)) (y0s (unsigned-byte 1)) (x1s (unsigned-byte 1)) (y1s (unsigned-byte 1)) (base (unsigned-byte 2)) (sub0 (unsigned-byte 1)) (al0 (unsigned-byte 1)) (sub1 (unsigned-byte 1)) (al1 (unsigned-byte 1)))
   (multiple-value-bind (ai aj) (ceva-arp-addr-pair cpu ap si sj)
     (let ((vx0 (ceva-dmem-read cpu ai))
           (vy0 (ceva-dmem-read cpu aj))
