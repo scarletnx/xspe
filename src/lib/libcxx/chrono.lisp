@@ -226,13 +226,12 @@
       (:alias "milliseconds" (:clause "[time.syn]") ("duration" :llong "std::milli"))
       (:alias "seconds" (:clause "[time.syn]") ("duration" :llong))
       (:alias "minutes" (:clause "[time.syn]") ("duration" :llong ("std::ratio" 60)))
-      (:alias "hours" (:clause "[time.syn]") ("duration" :llong ("std::ratio" (* 60 60))))
+      (:alias "hours" (:clause "[time.syn]") ("duration" :llong ("std::ratio" (draft 3600))))
       (:alias "days" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" 24)
                (:dep "hours" "period"))))
       (:alias "weeks" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" 7) (:dep "days"
                "period"))))
-      (:alias "years" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" (+
-               (* 4 100 5 73) 97) (* 4 100)) (:dep "days" "period"))))
+      (:alias "years" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" (draft 146097) (draft 400)) (:dep "days" "period"))))
       (:alias "months" (:clause "[time.syn]") ("duration" :llong ("std::ratio_divide" (:dep "years" "period")
                ("std::ratio" 12))))
 
@@ -496,7 +495,7 @@
          (:ctor ((v :int)) (:explicit t :constexpr t :noexcept t) (:init ("y_" (cast :short v))) (progn))
          (:method "operator int" () :int (:explicit t :constexpr t :const t :noexcept t) (ret (@ "y_")))
          (:method "ok" () :bool (:constexpr t :const t :noexcept t)
-          (ret (and (>= (@ "y_") (- 0 (* 7 31 151))) (<= (@ "y_") (* 7 31 151)))))
+          (ret (and (>= (@ "y_") (draft -32767)) (<= (@ "y_") (draft 32767)))))
          (:method "operator++" () (:ref "year") (:constexpr t :noexcept t) (op "++" (@ "y_")) (ret (deref this)))
          (:method "operator++" ((postfix :int)) "year" (:constexpr t :noexcept t)
           (let ((old (deref this)))
@@ -518,9 +517,9 @@
          (:method "operator+" () "year" (:constexpr t :const t :noexcept t) (ret (deref this)))
          (:method "operator-" () "year" (:constexpr t :const t :noexcept t) (ret (make "year" (- 0 (@ "y_")))))
          (:method "is_leap" () :bool (:constexpr t :const t :noexcept t)
-          (ret (and (= (rem (@ "y_") 4) 0) (or (/= (rem (@ "y_") 100) 0) (= (rem (@ "y_") (* 4 100)) 0)))))
-         (:method "min" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (- 0 (* 7 31 151)))))
-         (:method "max" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (* 7 31 151)))))
+          (ret (and (= (rem (@ "y_") 4) 0) (or (/= (rem (@ "y_") 100) 0) (= (rem (@ "y_") (draft 400)) 0)))))
+         (:method "min" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (draft -32767))))
+         (:method "max" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (draft 32767)))))
         (:private
          (:field "y_" :short)))
       (:function "operator==" ((x (:ref (:const "year"))) (y (:ref (:const "year")))) :bool
