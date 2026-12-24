@@ -14,6 +14,12 @@
     (:concept "__container_compatible_range" (:clause "[container.intro.reqmts]" :template ((:type R) (:type T)))
       (and ("ranges::input_range" R) ("convertible_to" ("ranges::range_reference_t" R) T)))
 
+    ;; elem == value, for the erase of the node containers: VALUE is not copied
+    (:class "__equals" (:clause "[container.intro.reqmts]" :template ((:type U)) :key :struct)
+      (:field "value" (:ref (:const U)))
+      (:method "operator()" ((x (:ref (:const T)))) :bool (:template ((:type T)) :const t)
+        (ret (op "==" x (@ "value")))))
+
     (:class "array" (:clause "[array.overview]" :template ((:type T) (:value N :size)) :key :struct)
       (:alias "value_type" () T)
       (:alias "pointer" () (:ptr T))
