@@ -19,13 +19,13 @@
   (:layer across
     (:when (logbitp 3 (r #xA0)))
     (:let (col (- (ash (+ x 8) -4) 1)) (row (- (floor (+ y 10) 22) 1)) (dy (mod (+ y 10) 22)))
-    (:shows (and (>= col 0) (< col 9) (>= row 0) (< row 8) (< dy 2) (logbitp row (r (+ #xC0 col)))))
+    (:shows (and (>= col 0) (< col 9) (>= row 0) (< row 8) (< dy 2) (logbitp (logand row 7) (r (+ #xC0 col)))))
     (:colour (logior (logand (ash (r #xA3) -3) 7) (if (logbitp 6 (r #xA3)) 8 0)))
     (:rank 2))
   (:layer down
     (:when (logbitp 3 (r #xA0)))
     (:let (col (- (ash (+ x 8) -4) 1)) (row (- (floor (+ y 10) 22) 1)) (wide (if (logbitp 7 (r #xA0)) 16 2)))
-    (:shows (and (>= col 0) (< col 10) (>= row 0) (< row 8) (< (logand (+ x 8) 15) wide) (logbitp row (r (+ #xE0 col)))))
+    (:shows (and (>= col 0) (< col 10) (>= row 0) (< row 8) (< (logand (+ x 8) 15) wide) (logbitp (logand row 7) (r (+ #xE0 col)))))
     (:colour (logior (logand (ash (r #xA3) -3) 7) (if (logbitp 6 (r #xA3)) 8 0)))
     (:rank 2))
   (:sprites object (n 4 :last)
