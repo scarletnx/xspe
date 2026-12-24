@@ -30,6 +30,14 @@
 ;;;;   :wraps FORM      the chip is so many bytes long and begins again past them
 ;;;;   :limit FORM      the memory ends there: past it the next line answers
 ;;;;
+;;;;   :window (BASE BYTES)   the line lies where a register says (a TCM, a base address register): BYTES from BASE now,
+;;;;                    both forms of the state. OFF counts from there. The line's own BASE and SIZE are all the places
+;;;;                    where it can fall; outside the window the next line answers
+;;;;
+;;;; A row of like lines is one, with the number of each as I in its forms:
+;;;;
+;;;;   :count N [:stride S]   N lines, S bytes from one to the next (SIZE when not said)
+;;;;
 ;;;; When and how it answers:
 ;;;;
 ;;;;   :when FORM       the line is there only while FORM holds (an overlay, a cartridge). FORM reads the machine's
@@ -96,7 +104,8 @@
 
   (defparameter *bus-line-words*
     '(:ram :rom :value :store-mask :read :write :access :mirror :from :wraps :limit :when :also :width :after-read
-      :after-write :after :quiet :peek :share :lane :sizes))
+      :after-write :after :quiet :peek :share :lane :sizes
+      :window :count :stride))
 
   ;; the words of a decision: a line says it, a form must not
   (defparameter *bus-deciding* '(if cond case ecase when unless and or typecase lambda loop dolist dotimes let let* progn))
@@ -155,12 +164,33 @@
           (when (or decode (/= 0 (mod lo (second lane))) (/= 0 (mod hi (second lane))) (getf props :ram) (getf props :rom) (getf props :width))
             (error "DEFBUSMAP ~S: ~S has a :lane: a device from a multiple of ~D to another, with no :width" prefix name (second lane)))
           (setq test (cons (1- (second lane)) (first lane))))
+        (let ((window (getf props :window)))
+          (when window
+            (unless (and (consp window) (= (length window) 2)) (error "DEFBUSMAP ~S: ~S's :window ~S is not (BASE BYTES)" prefix name window))
+            (when (or decode lane (getf props :also))
+              (error "DEFBUSMAP ~S: ~S lies where a :window says: no :decode, :lane or :also" prefix name))
+            (let ((sym (bus-named-in window '("A" "OFF" "V" "BYTES"))))
+              (when sym (error "DEFBUSMAP ~S: ~S's :window reads the access's ~A" prefix name sym)))))
         (unless (and (listp sizes) (null (set-difference sizes '(8 16 32 64 128))))
           (error "DEFBUSMAP ~S: ~S's :sizes ~S are no sizes of an access" prefix name sizes)))
       (dolist (key '(:read :write :peek)) (bus-form-check prefix name key (getf props key)))
       (let ((sym (bus-named-in (getf props :when) '("A" "OFF" "V" "BYTES"))))
         (when sym (error "DEFBUSMAP ~S: ~S's :when reads the access's ~A: an address is decoded by lines" prefix name sym)))
       (make-bus-line :name name :lo lo :hi hi :test test :props props)))
+
+  (defun bus-rows (prefix lines)
+    "LINES with each one of a :count written out, I its number"
+    (loop for line in lines
+          for n = (and (integerp (second line)) (getf (cdddr line) :count))
+          if (null n) collect line
+          else append (destructuring-bind (name base size &rest props) line
+                        (let ((stride (getf props :stride size)))
+                          (unless (and (integerp n) (< 1 n) (integerp stride) (>= stride size))
+                            (error "DEFBUSMAP ~S: ~S :count ~S :stride ~S: two or more, each past the one before" prefix name n stride))
+                          (loop for i below n
+                                collect (list* name (+ base (* i stride)) size
+                                               (loop for (k v) on props by #'cddr
+                                                     unless (member k '(:count :stride)) append (list k (bus-put v `(("I" . ,i)))))))))))
 
   (defun bl-memory (line) (or (bl line :ram) (bl line :rom)))
 
@@ -174,7 +204,7 @@
 
   (defun bl-always-p (line dir)
     "does LINE end the search in its range: no condition, and no write that goes on?"
-    (not (or (bl line :when) (bl line :sizes) (bl line :limit) (bl-test line) (and (eq dir :write) (bl line :also)))))
+    (not (or (bl line :when) (bl line :window) (bl line :sizes) (bl line :limit) (bl-test line) (and (eq dir :write) (bl line :also)))))
 
   (defun bus-lines-of (lines n)
     "the lines that answer an access of N bits"
@@ -249,7 +279,8 @@ the space is one too: the access goes on at 0"
 
   (defun bl-off (line)
     "the access's offset in LINE, under a mask of the line's size: ctil then knows that it is no negative number"
-    (let ((off (cond ((bl line :lane)
+    (let ((off (cond ((bl line :window) 'win)
+                     ((bl line :lane)
                       `(ash (logand (- a ,(bl-lo line)) ,(1- (ash 1 (integer-length (1- (- (bl-hi line) (bl-lo line)))))))
                             ,(- (integer-length (1- (second (bl line :lane)))))))
                      ((bl-test line) `(logand a ,(logandc2 (1- (- (bl-hi line) (bl-lo line))) (car (bl-test line)))))
@@ -260,7 +291,7 @@ the space is one too: the access goes on at 0"
       (cond ((not n) off)
             ((bl line :lane) `(logand ,off ,(1- n)))
             ;; the base is a multiple of the mirror: the address's own low bits
-            ((and (not (bl-test line)) (= 0 (logand (bl-lo line) (1- n)))) `(logand a ,(1- n)))
+            ((and (not (bl-test line)) (not (bl line :window)) (= 0 (logand (bl-lo line) (1- n)))) `(logand a ,(1- n)))
             (t `(logand ,off ,(1- n))))))
 
   (defun bus-device-form (line key form n value)
@@ -315,7 +346,18 @@ the space is one too: the access goes on at 0"
           (when memory
             (let ((pos (if from `(+ ,from ,(bl-off l)) (bl-off l))))
               (setq body `(let ((pos ,(if wraps `(mod ,pos ,wraps) pos))) (declare (type u32 pos)) ,body))))
-          (cond ((and (eq dir :write) (bl l :also))
+          (cond ((bl l :window)
+                 ;; WIN is the place in the window, far above LEN for an address before it
+                 (destructuring-bind (base len) (bl l :window)
+                   (let ((cross (and (> bytes 1) (not aligned))))
+                     `(let ((win (logand (- a ,base) #xFFFFFFFF)) (len ,len))
+                        (declare (type u32 win len))
+                        (if (and ,@tests ,(if cross
+                                              `(or (< win len) (and (>= win ,(- #x100000001 bytes)) (/= len 0)))
+                                              '(< win len)))
+                            ,(if cross `(if (<= (+ win ,bytes) len) ,body ,split) body)
+                            ,next)))))
+                ((and (eq dir :write) (bl l :also))
                  `(progn ,(if tests `(when (and ,@tests) ,body) body) ,next nil))
                 (tests `(if ,(if (rest tests) `(and ,@tests) (first tests)) ,body ,next))
                 (t body)))))
@@ -349,7 +391,7 @@ the space is one too: the access goes on at 0"
     "each address where one of PREFIX's lines begins or ends, for a sweep"
     (destructuring-bind (name options lines) (find-busmap prefix)
       (let ((bits (getf options :bits 32)))
-        (sort (remove-duplicates (loop for l in (mapcar (lambda (l) (parse-bus-line name bits l)) lines)
+        (sort (remove-duplicates (loop for l in (mapcar (lambda (l) (parse-bus-line name bits l)) (bus-rows name lines))
                                        collect (bl-lo l) collect (bl-hi l)))
               #'<))))
 
@@ -411,14 +453,14 @@ the space is one too: the access goes on at 0"
   (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p flat let)
     "the bus functions of a whole table"
     (let* ((space (ash 1 bits)) (mask (or mask (1- space))) (even (eq aligned :even))
-           (all (mapcar (lambda (l) (parse-bus-line prefix bits l)) lines))
+           (all (mapcar (lambda (l) (parse-bus-line prefix bits l)) (bus-rows prefix lines)))
            (forms nil))
       (unless lines (error "DEFBUSMAP ~S: no line" prefix))
       (when (and (eq (symbol-package prefix) (find-package :core)) (not (eq *package* (find-package :core))))
         (error "DEFBUSMAP ~S: the name is CORE's, so its functions would be: call it ~A-MAP" prefix prefix))
       (unless (member aligned '(nil t :even)) (error "DEFBUSMAP ~S: :aligned ~S is not t or :even" prefix aligned))
       (dolist (b let)
-        (unless (and (consp b) (= (length b) 2) (symbolp (first b)) (not (bus-named-in (first b) '("A" "OFF" "V" "BYTES" "POS" "R" "S"))))
+        (unless (and (consp b) (= (length b) 2) (symbolp (first b)) (not (bus-named-in (first b) '("A" "OFF" "V" "BYTES" "POS" "R" "S" "WIN" "LEN"))))
           (error "DEFBUSMAP ~S: :let ~S is not (NAME FORM), NAME none of the access's own" prefix b))
         (let ((sym (bus-named-in (second b) '("A" "OFF" "V" "BYTES"))))
           (when sym (error "DEFBUSMAP ~S: :let ~S reads the access's ~A: an address is decoded by lines" prefix (first b) sym))))

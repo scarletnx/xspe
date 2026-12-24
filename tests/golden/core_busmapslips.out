@@ -3,7 +3,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram #xFF00 #x200 :ram 0))
   DEFBUSMAP T1: RAM lies at 65280, 512 bytes, in 16 address bits
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :bank 3))
-  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES)
+  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :read (foo off)))
   DEFBUSMAP T1: RAM is one of :ram, :rom, and a :value with :read and :write, not (:RAM :DEVICE)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :mirror 100))
@@ -40,3 +40,11 @@
   DEFBUSMAP T1: :flat T1-FLAT is not (FN MISS)
 (let ((*package* (find-package :cl-user))) (bus-table-map 'u16 '((ram 0 #x100 :ram 0)) :bits 16 :sizes '(8) :order :be :open 0))
   DEFBUSMAP CORE:U16: the name is CORE's, so its functions would be: call it U16-MAP
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (foo)))
+  DEFBUSMAP T1: RAM's :window (FOO) is not (BASE BYTES)
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (a #x10)))
+  DEFBUSMAP T1: RAM's :window reads the access's A
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window ((foo) #x10) :also t))
+  DEFBUSMAP T1: RAM lies where a :window says: no :decode, :lane or :also
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :count 3 :stride #x80))
+  DEFBUSMAP T1: RAM :count 3 :stride 128: two or more, each past the one before
