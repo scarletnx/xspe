@@ -625,11 +625,7 @@
   "power-on state of Hollywood registers, IPC reply queue and IOS modules"
   (setq *starlet-ipc-lle* 0
         *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
-        *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
-        *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
-        *hw-arm-fiq-mask* 0 *hw-iop-int-sts* 0
-        *hw-srnprot* #xFFFFFFFF *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0
-        *hw-usb-frc-rst* 0 *hw-gpiob-ext-in* 0
+        *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-gpiob-ext-in* 0
         *hw-seeprom-state* 0 *hw-seeprom-bits* 0 *hw-seeprom-clk* 0
         *hw-seeprom-miso* 0 *hw-seeprom-ewen* 0
         *hw-seeprom-cmd* 0 *hw-seeprom-addr* 0 *hw-seeprom-data* 0 *hw-otp-at* 32
@@ -678,6 +674,8 @@
   (hw-ehci-registers-reset)
   (hw-gpio-registers-reset)
   (hw-ctl-registers-reset)
+  (hw-prot-registers-reset)
+  (hw-irq-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1446,6 +1444,29 @@
 (defdevreg hw-ctl version  #x214 :access :ro :read #x00000021)    ; Hollywood revision 2.1
 (define-device-access hw-ctl)
 
+;; the protections and resets that are kept as written (UNVERIFIED live but the two protections)
+(hw-device hw-prot)
+(defdevreg hw-prot srnprot   #x060 :place *hw-srnprot* :reset #xFFFFFFFF)
+(defdevreg hw-prot ahbprot   #x064 :place *hw-ahbprot* :reset #xFFFFFFFF)
+(defdevreg hw-prot aipprot   #x070 :place *hw-aipprot* :reset 0)
+(defdevreg hw-prot usbfrcrst #x088 :place *hw-usb-frc-rst* :reset 0)
+(define-device-access hw-prot)
+
+;; the interrupt controllers of the two processors. A read of a flag register looks at the alarm first; a 1 written clears
+;; its flag, which comes back at once while its line is up
+(hw-device hw-irq)
+(defdevreg hw-irq ppcirqflag #x030 :place *hw-ppc-irq-flag* :reset 0 :fields ((causes 0 32 :w1c)) :read-acts t :moves t
+  :read (progn (hw-check-alarm) *hw-ppc-irq-flag*)
+  :write ((hw-ipc-lines) (hw-lines-again) (hw-update-irqs)))
+(defdevreg hw-irq ppcirqmask #x034 :place *hw-ppc-irq-mask* :reset 0 :write ((hw-update-irqs)))
+(defdevreg hw-irq armirqflag #x038 :place *hw-arm-irq-flag* :reset 0 :fields ((causes 0 32 :w1c)) :read-acts t :moves t
+  :read (progn (hw-check-alarm) *hw-arm-irq-flag*)
+  :write ((hw-ipc-lines) (hw-lines-again)))
+(defdevreg hw-irq armirqmask #x03C :place *hw-arm-irq-mask* :reset 0)
+(defdevreg hw-irq armfiqmask #x040 :place *hw-arm-fiq-mask* :reset 0) ; (UNVERIFIED live)
+(defdevreg hw-irq iopintsts  #x044 :place *hw-iop-int-sts* :reset 0)  ; (UNVERIFIED live)
+(define-device-access hw-irq)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1455,16 +1476,8 @@
         ((= off #x00C) (if (= *starlet-ipc-lle* 0) *ipc-armctrl* (logior *ipc-armctrl* (hw-ipc-swap (logand *ipc-ppcctrl* #x0F)))))
         ((= off #x010) (hw-check-alarm) (hw-timer-now))
         ((= off #x014) *hw-alarm*)
-        ((= off #x030) (hw-check-alarm) *hw-ppc-irq-flag*)
-        ((= off #x034) *hw-ppc-irq-mask*)
-        ((= off #x038) (hw-check-alarm) *hw-arm-irq-flag*)
-        ((= off #x03C) *hw-arm-irq-mask*)
-        ((= off #x040) *hw-arm-fiq-mask*)
-        ((= off #x044) *hw-iop-int-sts*)
-        ((= off #x060) *hw-srnprot*)
-        ((= off #x064) *hw-ahbprot*)
-        ((= off #x070) *hw-aipprot*)
-        ((= off #x088) *hw-usb-frc-rst*)
+        ((and (>= off #x030) (< off #x048)) (hw-irq-read off))
+        ((or (= off #x060) (= off #x064) (= off #x070) (= off #x088)) (hw-prot-read off))
         ((and (>= off #x0C0) (< off #x100)) (hw-gpio-read off))
         ((or (and (>= off #x180) (< off #x19C)) (= off #x1CC) (= off #x1D0) (= off #x1EC) (= off #x1F0) (= off #x214))
          (hw-ctl-read off))
@@ -1566,22 +1579,8 @@
          (setq *hw-alarm* v
                *hw-alarm-armed* (if (/= v 0) 1 0))
          (hw-check-alarm))
-        ((= off #x030)
-         (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* v))
-         (hw-ipc-lines)
-         (hw-lines-again)
-         (hw-update-irqs))
-        ((= off #x034)
-         (setq *hw-ppc-irq-mask* v)
-         (hw-update-irqs))
-        ((= off #x038) (setq *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* v)) (hw-ipc-lines) (hw-lines-again))
-        ((= off #x03C) (setq *hw-arm-irq-mask* v))
-        ((= off #x040) (setq *hw-arm-fiq-mask* v))
-        ((= off #x044) (setq *hw-iop-int-sts* v))
-        ((= off #x060) (setq *hw-srnprot* v))
-        ((= off #x064) (setq *hw-ahbprot* v))
-        ((= off #x070) (setq *hw-aipprot* v))
-        ((= off #x088) (setq *hw-usb-frc-rst* v))
+        ((and (>= off #x030) (< off #x048)) (hw-irq-write off v))
+        ((or (= off #x060) (= off #x064) (= off #x070) (= off #x088)) (hw-prot-write off v))
         ((and (>= off #x0C0) (< off #x100)) (hw-gpio-write off v))
         ((or (and (>= off #x180) (< off #x19C)) (= off #x1CC) (= off #x1D0) (= off #x1EC) (= off #x1F0) (= off #x214))
          (hw-ctl-write off v))
