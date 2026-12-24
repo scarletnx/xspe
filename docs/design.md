@@ -423,6 +423,7 @@ src/isa/psxgpu    the PS1's GPU: GP0/GP1 commands on the abstract graphics state
 src/isa/pvr2      the PowerVR2's triangles, the Dreamcast's: set-up, rows and pixels as instructions, a word the register that rules it
 src/isa/mc6847    Motorola's MC6847: a pixel of its picture as instructions, the CoCo's and the MC-10's; no letters yet
 src/isa/tms9918a  Texas Instruments' TMS9918A: a pixel of its picture as instructions, for MSX1, ColecoVision, SG-1000, TI-99
+src/isa/satvdp    the Saturn's VDP1 (erase, polygon, sprite at three rates) and the VDP2's picture (DEFLAYERS)
 src/isa/segavdp   the pictures of Sega's video display processors as layers and sprites (DEFLAYERS); so far mode 4 of the 315-5124
 src/isa/tia       the TIA's picture as layers over a beam: its registers are written while a line is drawn
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions

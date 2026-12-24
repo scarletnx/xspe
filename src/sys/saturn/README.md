@@ -22,7 +22,7 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
 - **VDP1 & VDP2 (`vdp.lisp`, `present.lisp`, `show.lisp`):** VDP1 command table processor
   (local coordinates, clipping, solid polygons, normal RGB555/paletted sprites, `EDSR` status
   and VDP1 draw-end IRQ) composited over VDP2 back-screen colour and NBG0 bitmap layer (256-col
-  CRAM and 15-bit BGR555) with FNV-1a frame hashing.
+  CRAM and 15-bit BGR555) with FNV-1a frame hashing. What both draw is `src/isa/satvdp`, as instructions.
 - **Loader (`loader.lisp`):** Raw big-endian SH-2 binaries (default `06004000h`) and big-endian
   32-bit SuperH `ELF32` (`EM_SH`).
 
@@ -30,7 +30,7 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
 
 - M68EC000 sound CPU + SCSP FM/PCM audio synthesis
 - SCU DSP coprocessor and indirect DMA mode
-- VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps
+- VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps (`src/isa/satvdp/README.md` has the whole list)
 - CD block SH-1 / disc image mounting
 
 ## Building and testing
