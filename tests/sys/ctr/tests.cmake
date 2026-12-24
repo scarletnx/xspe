@@ -47,7 +47,8 @@ if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/sdcard.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/sdio.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdhci/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/sdhci/sdhci.lisp
-        ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/rtc.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/package.lisp ${XSPE_CORE_DEVREG}
+        ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/rtc.lisp
         ${ctr_t}/lcdfix.lisp
         ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp
         ${ctr_src}/cpu.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp ${ctr_src}/y2r.lisp
