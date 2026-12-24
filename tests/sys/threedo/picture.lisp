@@ -37,6 +37,12 @@
     (dotimes (i 12) (picture-fill (logand (+ fb (* 640 (random-below (+ lines 2)))) #xFFFFFFFC) 340)))
   nil)
 
+;; given: (< (+ a 1) +dram-size+): a is even and the memory's size is, so a + 1 is never the size
+;; given: (< (+ a 1) #x00300000): a is even, so a + 1 is never the end
+;; given: (>= a #x00200000): in vdl-mem-read16 a is even, never one below VRAM's start
+;; given: (< (+ a 3) +dram-size+): a is a multiple of 4, so a + 3 is never the size
+;; given: (< (+ a 3) #x00300000): a is a multiple of 4, so a + 3 is never the end
+
 (define-picture-states threedo-picture-state
   :size (320 240) :states 16
   :state ((k)
@@ -52,20 +58,47 @@
                 (declare (type u32 at))
                 (picture-node at (cond ((< (+ i 1) n) (if (< (+ i 1) 24) (+ at 256) head))
                                        (t (random-of 0 0 head))))))
+;; a list may begin one line above the screen's end
+            (when (= (logand k 7) 3) (picture-word head (logior 239 (ash 1 17))) (picture-word (+ head 4) (picture-buffer)))
             (setq *clio-vdlptr* (if (= (random-below 2) 0) head 0)
-                  *vdl-head* (if (= *clio-vdlptr* 0) head (random-below #x100000)))
+                  *vdl-head* (if (= *clio-vdlptr* 0) head (random-bits)))
             (let ((way (logand k 7)))
               (declare (type u32 way))
+              ;; the display on by CLIO's bit, by MADAM's alone, or by neither
               (setq *clio-dispctl* (cond ((= way 5) (logand (random-bits) #xFFFFFFFE))
                                          ((= way 6) 1)
-                                         (t (logior (logand (random-bits) #xFFFFFFFD) 3)))
-                    *madam-mctl* (if (= way 6) (logand (random-bits) #xFFFFFFDF) (random-bits)))
-              ;; no list: the frame buffer at HEAD, or VRAM's start
+                                         ((= way 4) (logior (logand (random-bits) #xFFFFFFFD) 1))
+                                         (t (logior (random-bits) 1)))
+                    *madam-mctl* (cond ((= way 6) (logand (random-bits) #xFFFFFFDF))
+                                       ((and (= way 4) (= k 12)) (logand (random-bits) #xFFFFFFDF))
+                                       (t (logior (random-bits) #x20))))
+              ;; no list: the frame buffer at HEAD, or VRAM's start; a buffer that lies anywhere at all
               (when (= way 6)
-                (let ((fb (random-of 0 (picture-buffer))))
+                (let ((fb (if (= k 6) (random-of (picture-buffer) (random-bits)) 0)))
                   (declare (type u32 fb))
                   (setq *clio-vdlptr* fb *vdl-head* 0)
-                  (picture-fill (logand (if (= fb 0) #x200000 fb) #xFFFFFFFC) 3000)))))
+                  (picture-fill (logand (if (= fb 0) #x200000 fb) #xFFFFFFFC) 3000)))
+              ;; a list whose entry lies across DRAM's end and VRAM's start; one entry of one line that is its own next
+              (when (= k 8)
+                (setq *clio-vdlptr* #x1FFFFC *vdl-head* 0)
+                (picture-word #x1FFFFC (logior 5 (ash 1 17)))
+                (picture-word #x200000 (picture-buffer))
+                (picture-word #x200008 0))
+              (when (= k 9)
+                (picture-word head 1)
+                (picture-word (+ head 12) head))
+              ;; addresses far above the memory, as the registers can hold them
+              (when (= k 7) (setq *clio-vdlptr* 0 *vdl-head* #xFFC1FE93))
+              (when (= k 14) (setq *clio-vdlptr* #xFFC1FE93))
+              ;; no list and no buffer's address; a list with no address at all
+              (when (= k 15) (setq *clio-vdlptr* 0 *vdl-head* 0))
+              ;; rows that end at, and begin at, a memory's end
+              (when (= way 2)
+                (let ((fb (random-of #x1FF600 #x1FFB00 #x200000 #x2FF600)))
+                  (declare (type u32 fb))
+                  (picture-word head (logior 8 (ash 1 17) (ash 1 23)))
+                  (picture-word (+ head 4) fb)
+                  (picture-fill fb 2600)))))
           nil)
   :line ((y)
          (when (= y 239) (vdl-render-frame)))
