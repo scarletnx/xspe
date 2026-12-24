@@ -14,7 +14,7 @@
     (:needs :function "bit_width" (:header "bit" :clause "[bit.pow.two]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
     (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:namespace "ranges"
       (:needs :object "distance" (:header "ranges" :clause "[range.iter.op.distance]")))
     (:class "vector" (:clause "[vector.overview]" :template ((:type T) (:type Allocator :default ("allocator" T))))

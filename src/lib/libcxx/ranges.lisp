@@ -174,7 +174,7 @@
           (ret (make ("std::const_sentinel" (:decltype ("ranges::rend" ("__possibly_const_range" t))))
                      ("ranges::rend" ("__possibly_const_range" t))))))
 
-      ;; ---- [range.prim]: size, ssize, empty, data, cdata ----------------------------------------------------------
+      ;; ---- [range.prim.size] and after: size, ssize, empty, data, cdata ----------------------------------------------------------
       ;; [iterator.concept.winc]: integer-like is taken as the integral types without bool; this library has no
       ;; integer-class type
       (:concept "__integer_like" (:clause "[iterator.concept.winc]" :template ((:type I)))

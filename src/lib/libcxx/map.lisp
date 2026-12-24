@@ -9,7 +9,7 @@
   (:namespace "std"
     (:needs :class "less" (:header "functional" :clause "[comparisons.less]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:needs :class "piecewise_construct_t" (:header "utility" :clause "[pair.piecewise]"))
     (:needs :function "forward_as_tuple" (:header "tuple" :clause "[tuple.creation]"))
     (:needs :concept "__qualifies_as_allocator" (:header "array" :clause "[container.adaptors.general]"))

@@ -13,6 +13,7 @@ together. It is not a type checker. A declaration that passes it can still be wr
 | File | Contents |
 |---|---|
 | `form.lisp` | `defcxx`, the fundamental types, attributes, operators, intrinsics and standard headers |
+| `clauses.lisp` | the stable clause names of [N4950] |
 | `check.lisp` | `(cxx-check)`: the refusals as strings, and the number of names still promised; `(cxx-count)` |
 | `choices.lisp` | the choices of xcc's library (`libc-choose`, names `:cxx-...`) |
 | `files.cmake` | `XSPE_LIBCXX`, the files in load order, one line for each group |
@@ -129,7 +130,7 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
 
 The checker refuses: an unknown kind, attribute, type, name, operator, variable, member of `this` or of `@`, libc
 function, choice or intrinsic; a name that the header does not use; a wrong number of template arguments; a missing
-or ill-formed clause; a duplicate (an overload set differs by parameters, template, constraint or qualifiers); no
+or ill-formed clause, or one whose name is not in `clauses.lisp`; a duplicate (an overload set differs by parameters, template, constraint or qualifiers); no
 definition and no reason, or both; `noexcept` with a `throw` of its own; a `throw` that `:throws` does not list; a
 number over 255 outside `draft`; a promise that its definition does not keep. It cannot check `(field object ...)`, `(mcall
 object ...)` on another object, `(:dep ...)` or an overload's choice.

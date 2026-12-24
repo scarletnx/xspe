@@ -8,7 +8,7 @@
                                                         "memory_resource"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:needs :class "less" (:header "functional" :clause "[comparisons.less]"))
     (:needs :class "equal_to" (:header "functional" :clause "[comparisons.equal.to]"))
 
@@ -401,7 +401,7 @@
       (:clause "[forward.list.overview]" :template ((:type T) (:type Allocator)) :noexcept
        (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    (:needs :class "__equals" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :class "__equals" (:header "array" :clause "[container.requirements.general]"))
     (:function "erase" ((c (:ref ("forward_list" T Allocator))) (value (:ref (:const U))))
         (:dep ("forward_list" T Allocator) "size_type")
       (:clause "[forward.list.erasure]" :template ((:type T) (:type Allocator) (:type U :default T)))

@@ -8,7 +8,7 @@
                                     "compare" "functional" "stdexcept" "iosfwd" "ostream" "istream"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :class "basic_ostream" (:header "ostream" :clause "[ostream]"))
     (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))

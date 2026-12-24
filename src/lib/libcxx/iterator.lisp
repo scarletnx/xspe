@@ -789,7 +789,7 @@
        (:method "operator[]" ((n "difference_type")) "reference" (:constexpr t :const t)
          (ret (op "[]" (@ "current") (op "-" (op "-" n) 1))))
        (:friend (:function "iter_move" ((i (:ref (:const "reverse_iterator")))) ("iter_rvalue_reference_t" It)
-                  (:clause "[reverse.iter.cust]" :constexpr t
+                  (:clause "[reverse.iter.nonmember]" :constexpr t
                    :noexcept (and ("is_nothrow_copy_constructible_v" It)
                                   (noexcept-p ("ranges::iter_move" (op "--" (tcall "declval" ((:ref It))))))))
                   (let ((tmp (mcall i "base")))
@@ -797,7 +797,7 @@
                     (ret ("ranges::iter_move" (op "--" tmp))))))
        (:friend (:function "iter_swap" ((x (:ref (:const "reverse_iterator")))
                                         (y (:ref (:const ("reverse_iterator" It2))))) :void
-                  (:clause "[reverse.iter.cust]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
+                  (:clause "[reverse.iter.nonmember]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
                    :noexcept (and ("is_nothrow_copy_constructible_v" It) ("is_nothrow_copy_constructible_v" It2)
                                   (noexcept-p ("ranges::iter_swap" (op "--" (tcall "declval" ((:ref It))))
                                                                    (op "--" (tcall "declval" ((:ref It2))))))))
@@ -1230,12 +1230,12 @@
                   (:clause "[move.iter.nonmember]" :template ((:type S :is ("sized_sentinel_for" It))) :constexpr t)
                   (ret (op "-" (mcall x "base") (mcall y "base")))))
        (:friend (:function "iter_move" ((i (:ref (:const "move_iterator")))) ("iter_rvalue_reference_t" It)
-                  (:clause "[move.iter.cust]" :constexpr t
+                  (:clause "[move.iter.nonmember]" :constexpr t
                    :noexcept (noexcept-p ("ranges::iter_move" (field i "current"))))
                   (ret ("ranges::iter_move" (field i "current")))))
        (:friend (:function "iter_swap" ((x (:ref (:const "move_iterator")))
                                         (y (:ref (:const ("move_iterator" It2))))) :void
-                  (:clause "[move.iter.cust]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
+                  (:clause "[move.iter.nonmember]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
                    :noexcept (noexcept-p ("ranges::iter_swap" (field x "current") (field y "current"))))
                   ("ranges::iter_swap" (field x "current") (field y "current"))))))
     (:function "operator==" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2))))) :bool

@@ -13,7 +13,7 @@
     (:needs :function "remove" (:header "algorithm" :clause "[alg.remove]"))
     (:needs :function "remove_if" (:header "algorithm" :clause "[alg.remove]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
 
     (:class "deque" (:clause "[deque.overview]" :template ((:type T) (:type Allocator :default ("allocator" T))))
       (:alias "value_type" () T)

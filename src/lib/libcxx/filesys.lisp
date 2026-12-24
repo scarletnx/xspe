@@ -137,7 +137,7 @@
         (op "=" x (op "^" x y))
         (ret x))
       (:alias "file_time_type" (:clause "[fs.filesystem.syn]") ("chrono::time_point" "chrono::file_clock"))
-      (:class "space_info" (:clause "[fs.class.space.info]" :key :struct)
+      (:class "space_info" (:clause "[fs.filesystem.syn]" :key :struct)
         (:field "capacity" "uintmax_t")
         (:field "free" "uintmax_t")
         (:field "available" "uintmax_t")
@@ -763,9 +763,9 @@
         (:private
          (:field "entry_" "directory_entry")))
       (:function "begin" ((iter "directory_iterator")) "directory_iterator"
-               (:clause "[fs.class.directory.iterator.nonmembers]" :noexcept t) (ret iter))
+               (:clause "[fs.dir.itr.nonmembers]" :noexcept t) (ret iter))
       (:function "end" ((iter "directory_iterator")) "directory_iterator"
-               (:clause "[fs.class.directory.iterator.nonmembers]" :noexcept t)
+               (:clause "[fs.dir.itr.nonmembers]" :noexcept t)
         (ret (make "directory_iterator")))
       (:class "recursive_directory_iterator" (:clause "[fs.class.rec.dir.itr]")
         (:public
@@ -804,9 +804,9 @@
         (:private
          (:field "entry_" "directory_entry")))
       (:function "begin" ((iter "recursive_directory_iterator")) "recursive_directory_iterator"
-               (:clause "[fs.class.rec.dir.itr.nonmembers]" :noexcept t) (ret iter))
+               (:clause "[fs.rec.dir.itr.nonmembers]" :noexcept t) (ret iter))
       (:function "end" ((iter "recursive_directory_iterator")) "recursive_directory_iterator"
-               (:clause "[fs.class.rec.dir.itr.nonmembers]" :noexcept t)
+               (:clause "[fs.rec.dir.itr.nonmembers]" :noexcept t)
         (ret (make "recursive_directory_iterator")))
 )
     (:namespace "ranges"

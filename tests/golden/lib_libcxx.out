@@ -7,6 +7,7 @@ any: std::optional: std::optional is needed with 2 template arguments
 any: std::s: duplicate name std::s<(X) ((:TYPE X)) ("is_same_v" X :CHAR)> (also in any)
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
+any: std::unknown_clause: the draft has no clause [no.such.clause]
 any: std::no_entity: unknown name no_such_function
 any: std::no_operator: undeclared operator FROBNICATE
 any: std::no_overload: no operator @@

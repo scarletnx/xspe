@@ -900,11 +900,11 @@
         (:private
          (:field "month_" "chrono::month")))
       (:function "operator==" ((x (:ref (:const "month_day_last"))) (y (:ref (:const "month_day_last")))) :bool
-        (:clause "[time.cal.mdlast.nonmembers]" :constexpr t :noexcept t)
+        (:clause "[time.cal.mdlast]" :constexpr t :noexcept t)
         (ret (op "==" (mcall x "month") (mcall y "month"))))
       (:function "operator<=>" ((x (:ref (:const "month_day_last"))) (y (:ref (:const "month_day_last"))))
             "std::strong_ordering"
-        (:clause "[time.cal.mdlast.nonmembers]" :constexpr t :noexcept t)
+        (:clause "[time.cal.mdlast]" :constexpr t :noexcept t)
         (ret (op "<=>" (mcall x "month") (mcall y "month"))))
       (:class "month_weekday" (:clause "[time.cal.mwd]")
         (:public

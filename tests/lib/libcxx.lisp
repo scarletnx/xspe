@@ -17,6 +17,7 @@
      ((:namespace "std"
         (:function "unknown_type" ((x "no_such_type")) :void (:clause "[any]") (ret x))
         (:function "no_clause" () :void () (ret))
+        (:function "unknown_clause" () :void (:clause "[no.such.clause]") (ret))
         (:function "twice" ((x :int)) :void (:clause "[any]") (ret))
         (:function "twice" ((x :int)) :void (:clause "[any]") (ret))
         (:function "twice" ((x :size)) :void (:clause "[any]") (ret))

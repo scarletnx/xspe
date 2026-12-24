@@ -7,10 +7,10 @@
                                         "ranges" "algorithm" "compare" "functional" "memory_resource"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:needs :class "less" (:header "functional" :clause "[comparisons.less]"))
     (:needs :class "equal_to" (:header "functional" :clause "[comparisons.equal.to]"))
-    (:needs :class "__equals" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :class "__equals" (:header "array" :clause "[container.requirements.general]"))
 
     (:class "__list_links" (:clause "[list.overview]" :key :struct)
       (:field "prev" (:ptr "__list_links"))

@@ -7,7 +7,7 @@
 ;;;;
 ;;;; A trait that the language can say is an expression or a specialisation; one that only the compiler can answer
 ;;;; is an intrinsic. An intrinsic that stands for a type answers a value of it, which decltype takes.
-;;;; Not declared: the deprecated names of [depr.meta.types] and [depr.type.traits].
+;;;; Not declared: the deprecated names of [depr.meta.types].
 
 (in-package :libcxx)
 

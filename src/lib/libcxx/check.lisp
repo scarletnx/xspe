@@ -28,6 +28,16 @@
 (defun cxx-clause-p (c)
   (and (stringp c) (> (length c) 2) (char= (char c 0) #\[) (char= (char c (- (length c) 1)) #\])))
 
+(defparameter *cxx-clause-table*
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (name *cxx-clause-names* table)
+      (setf (gethash (format nil "[~A]" name) table) t))))
+
+(defun cxx-clause (c)
+  (cond ((null c) (cxx-refuse "no clause"))
+        ((not (cxx-clause-p c)) (cxx-refuse "a clause is a stable name, \"[...]\": ~S" c))
+        ((not (gethash c *cxx-clause-table*)) (cxx-refuse "the draft has no clause ~A" c))))
+
 ;;; ---- the declarations' shape ------------------------------------------------------------------------------------
 
 ;; the name, attributes and rest of a declaration
@@ -616,8 +626,7 @@
             ((null name) (cxx-refuse "not a declaration: ~S" kind))
             (t
              ;; a member takes its class's clause; each entity of a namespace has its own
-             (cond ((null own) (cxx-refuse "no clause"))
-                   ((and own (not (cxx-clause-p own))) (cxx-refuse "a clause is a stable name, \"[...]\": ~S" own)))
+             (cxx-clause own)
              (case kind
                (:function (cxx-routine kind name (third d) (fourth d) attrs rest vars))
                (:method (cxx-routine kind name (third d) (fourth d) attrs rest vars))
@@ -812,7 +821,7 @@
             (*cxx-where* "header"))
         (when (member (first h) done :test #'string=) (cxx-refuse "the header is declared twice"))
         (setq done (cons (first h) done))
-        (unless (cxx-clause-p (getf (second h) :clause)) (cxx-refuse "no clause"))
+        (cxx-clause (getf (second h) :clause))
         (dolist (u (getf (second h) :uses))
           (unless (member u *cxx-standard-headers* :test #'string=) (cxx-refuse "uses the unknown header ~A" u)))
         (dolist (d (third h)) (cxx-collect d ""))))

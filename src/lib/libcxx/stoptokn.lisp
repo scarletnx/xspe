@@ -7,7 +7,7 @@
 
 (defcxx "stop_token" (:clause "[thread.stoptoken]" :uses ("stop_token" "utility" "type_traits" "concepts"))
   (:namespace "std"
-    (:class "stop_state" (:clause "[stoptoken.intro]" :refused "atomics: the shared stop state and its callbacks"))
+    (:class "stop_state" (:clause "[thread.stoptoken.intro]" :refused "atomics: the shared stop state and its callbacks"))
     (:class "nostopstate_t" (:clause "[thread.stoptoken.syn]" :key :struct)
       (:ctor () (:explicit t :defaulted t)))
     (:variable "nostopstate" "nostopstate_t" (:clause "[thread.stoptoken.syn]" :inline t :constexpr t)
