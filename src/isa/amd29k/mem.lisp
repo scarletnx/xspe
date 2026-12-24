@@ -6,8 +6,7 @@
 ;;; ---- Load / Store helpers ----
 ;;; ctl[1:0] (OPT): 0=word(32b), 1=byte(8b), 2=halfword(16b); ctl[3]=sign-extend on byte/hw.
 
-(defun a29k-do-load (cpu ctl ra addr)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) ctl ra) (type (unsigned-byte 32) addr))
+(defa29ksem a29k-do-load ((ctl (unsigned-byte 8)) (ra (unsigned-byte 8)) (addr (unsigned-byte 32)))
   (let* ((opt (logand ctl 3))
          (sext (not (zerop (logand ctl 8))))
          (val (cond ((= opt 1)
@@ -26,8 +25,7 @@
     (a29k-write-reg cpu ra val +sr-ipa+))
   0)
 
-(defun a29k-do-store (cpu ctl ra addr)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) ctl ra) (type (unsigned-byte 32) addr))
+(defa29ksem a29k-do-store ((ctl (unsigned-byte 8)) (ra (unsigned-byte 8)) (addr (unsigned-byte 32)))
   (let ((opt (logand ctl 3))
         (val (a29k-read-reg cpu ra +sr-ipa+)))
     (a29k-write-sr cpu +sr-bp+ (logand addr 3))
@@ -62,8 +60,7 @@
     (setf (aref (a29k-sr cpu) +sr-cr+) 0))
   0)
 
-(defun a29k-do-loadset (cpu ra addr)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) ra) (type (unsigned-byte 32) addr))
+(defa29ksem a29k-do-loadset ((ra (unsigned-byte 8)) (addr (unsigned-byte 32)))
   (let ((old (a29k-r32 cpu addr)))
     (a29k-w32 cpu addr #xFFFFFFFF)
     (a29k-write-reg cpu ra old +sr-ipa+))

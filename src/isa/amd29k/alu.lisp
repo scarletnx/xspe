@@ -5,9 +5,8 @@
 
 ;;; ---- Arithmetic helpers ----
 
-(defun a29k-do-add (cpu rc a b cin trap-signed trap-unsigned)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) rc cin trap-signed trap-unsigned)
-           (type (unsigned-byte 32) a b))
+(defa29ksem a29k-do-add ((rc (unsigned-byte 8)) (a (unsigned-byte 32)) (b (unsigned-byte 32))
+                         (cin (unsigned-byte 8)) (trap-signed (unsigned-byte 8)) (trap-unsigned (unsigned-byte 8)))
   (let* ((sum (+ (the (unsigned-byte 64) a) (the (unsigned-byte 64) b) cin))
          (res (the (unsigned-byte 32) (logand sum #xFFFFFFFF)))
          (carry (if (> sum #xFFFFFFFF) 1 0))
@@ -20,10 +19,10 @@
           (t (a29k-write-reg cpu rc res +sr-ipc+))))
   0)
 
-(defun a29k-do-sub (cpu rc a b borrow-in trap-signed trap-unsigned)
+(defa29ksem a29k-do-sub ((rc (unsigned-byte 8)) (a (unsigned-byte 32)) (b (unsigned-byte 32))
+                         (borrow-in (unsigned-byte 8)) (trap-signed (unsigned-byte 8))
+                         (trap-unsigned (unsigned-byte 8)))
   "compute A - B - (1 - C_in) in Am29000 carry convention: C=1 means NO borrow (A >= B)"
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) rc borrow-in trap-signed trap-unsigned)
-           (type (unsigned-byte 32) a b))
   ;; Am29000 SUB computes A + ~B + 1; SUBC computes A + ~B + C
   (let* ((nb (m32 (lognot b)))
          (sum (+ (the (unsigned-byte 64) a) (the (unsigned-byte 64) nb) borrow-in))
@@ -198,11 +197,10 @@
 
 ;;; ---- Multiply & divide (step instructions + Am29050/hardware full multiply/divide) ----
 
-(defun a29k-mul-step (cpu rc a b is-signed is-last)
+(defa29ksem a29k-mul-step ((rc (unsigned-byte 8)) (a (unsigned-byte 32)) (b (unsigned-byte 32))
+                           (is-signed (unsigned-byte 8)) (is-last (unsigned-byte 8)))
   "Am29000 single-bit multiply step (MUL / MULU / MULL) updating Q and RC"
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) rc is-signed is-last)
-           (type (unsigned-byte 32) a b))
-  (let* ((q (aref (a29k-sr cpu) +sr-q+))
+  (let* ((q (reg sr +sr-q+))
          (q0 (logand q 1))
          (prev-c (a29k-alu-c cpu))
          (sum (if (= q0 1)
@@ -217,7 +215,7 @@
                   (if (or (/= cout 0) (/= prev-c 0)) #x80000000 0)))
          (new-q (logior (ash q -1) (ash (logand sum32 1) 31)))
          (res (logior (ash sum32 -1) msb)))
-    (setf (aref (a29k-sr cpu) +sr-q+) new-q)
+    (set-reg sr +sr-q+ new-q)
     (a29k-set-alu-flags cpu res cout 0)
     (a29k-write-reg cpu rc res +sr-ipc+))
   0)
@@ -274,29 +272,25 @@
 
 ;;; Non-restoring divide step instructions (DIV0, DIV, DIVL, DIVREM)
 
-(defun a29k-do-div0 (cpu rc b)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) rc) (type (unsigned-byte 32) b))
-  (let* ((q (aref (a29k-sr cpu) +sr-q+))
+(defa29ksem a29k-do-div0 ((rc (unsigned-byte 8)) (b (unsigned-byte 32)))
+  (let* ((q (reg sr +sr-q+))
          (q31 (logand (ash q -31) 1))
          (res (if (= q31 1) #xFFFFFFFF 0)))
-    (setf (aref (a29k-sr cpu) +sr-alu+)
-          (logior (logand (aref (a29k-sr cpu) +sr-alu+) (m32 (lognot +alu-df+)))
-                  (if (/= q31 (logand (ash b -31) 1)) +alu-df+ 0)))
+    (set-reg sr +sr-alu+ (logior (logand (reg sr +sr-alu+) (m32 (lognot +alu-df+)))
+                                 (if (/= q31 (logand (ash b -31) 1)) +alu-df+ 0)))
     (a29k-write-reg cpu rc res +sr-ipc+))
   0)
 
-(defun a29k-do-div-step (cpu rc a b)
-  (declare (type a29k-cpu cpu) (type (unsigned-byte 8) rc) (type (unsigned-byte 32) a b))
-  (let* ((q (aref (a29k-sr cpu) +sr-q+))
-         (df (not (zerop (logand (aref (a29k-sr cpu) +sr-alu+) +alu-df+))))
+(defa29ksem a29k-do-div-step ((rc (unsigned-byte 8)) (a (unsigned-byte 32)) (b (unsigned-byte 32)))
+  (let* ((q (reg sr +sr-q+))
+         (df (not (zerop (logand (reg sr +sr-alu+) +alu-df+))))
          (shifted (logior (m32 (ash a 1)) (logand (ash q -31) 1)))
          (res (if df (m32 (+ shifted b)) (m32 (- shifted b))))
          (new-df (/= (logand (ash res -31) 1) (logand (ash b -31) 1)))
          (qbit (if new-df 0 1)))
-    (setf (aref (a29k-sr cpu) +sr-q+) (logior (m32 (ash q 1)) qbit))
-    (setf (aref (a29k-sr cpu) +sr-alu+)
-          (logior (logand (aref (a29k-sr cpu) +sr-alu+) (m32 (lognot +alu-df+)))
-                  (if new-df +alu-df+ 0)))
+    (set-reg sr +sr-q+ (logior (m32 (ash q 1)) qbit))
+    (set-reg sr +sr-alu+ (logior (logand (reg sr +sr-alu+) (m32 (lognot +alu-df+)))
+                                 (if new-df +alu-df+ 0)))
     (a29k-write-reg cpu rc res +sr-ipc+))
   0)
 

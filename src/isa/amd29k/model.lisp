@@ -17,3 +17,7 @@
 
   (defun a29k-sym (m suffix)
     (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.amd29k)))
+
+;; a DEFSEMANTICS of the family: the models share the state and the register names, so any active one stands for all
+(defmacro defa29ksem (name (&rest params) &body body)
+  `(defsemantics ,(amd29k-model-isa (first (amd29k-models))) ,name ,params ,@body))
