@@ -8,7 +8,7 @@
            #:mb-lr-valid #:mb-lr-addr #:mb-fsl #:mb-spr
            #:mb-pc #:mb-npc #:mb-nnpc #:mb-jmp #:mb-exc
            #:+exc-none+ #:+exc-illegal+ #:+exc-divzero+ #:+exc-fpu+ #:+exc-brk+
-           #:mb-load #:mb-store #:mb-spr-read #:mb-spr-write
+           #:mb-load #:mb-store
            #:mb-encodings #:mb-encoding #:mb-feature
            #:mb-execute #:mb-decode #:mb-fetch #:mb-reset-pc #:mb-step #:mb-run
            #:mb-emit32 #:mb-assemble #:mb-load-program

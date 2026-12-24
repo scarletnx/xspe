@@ -117,11 +117,32 @@
 
 (defmb mfs (:asm "mfs" rd e rs) (:doc "Move From Special-Purpose Register")
   (declare (ignore e))
-  (set-reg gpr rd (mb-spr-read cpu rs)))
+  (set-reg gpr rd (let ((idx rs))
+                    (case idx
+                      (#x0000 (mb-pc cpu))
+                      (#x0001 (reg msr))
+                      (#x0003 (reg ear))
+                      (#x0005 (reg esr))
+                      (#x0007 (reg fsr))
+                      (#x000B (reg btr))
+                      (#x000D (reg edr))
+                      (t (aref (mb-spr cpu) (logand idx #x3F)))))))
 
 (defmb mts (:asm "mts" e ra rs) (:doc "Move To Special-Purpose Register")
   (declare (ignore e))
-  (mb-spr-write cpu rs (reg gpr ra)))
+  (let ((idx rs)
+        (val (reg gpr ra)))
+    (let ((v (wrap 32 val)))
+      (case idx
+        (#x0001
+         (let ((cbit (bit-at v 2)))
+           (set-reg msr (dpb cbit (byte 1 31) v))))
+        (#x0003 (set-reg ear v))
+        (#x0005 (set-reg esr v))
+        (#x0007 (set-reg fsr (logand v #x1F)))
+        (#x000B (set-reg btr v))
+        (#x000D (set-reg edr v))
+        (t (setf (aref (mb-spr cpu) (logand idx #x3F)) v))))))
 
 (defmb msrclr (:asm "msrclr" rd imm) (:doc "Read Old MSR to rD and Clear Bit Mask")
   (let* ((old (reg msr))

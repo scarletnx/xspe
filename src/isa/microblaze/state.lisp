@@ -146,35 +146,6 @@
   `(let ((cv (logand ,cval 1)))
      (set-reg-fields msr c cv cc cv)))
 
-(defun mb-spr-read (cpu idx)
-  "Read MicroBlaze special-purpose register IDX ([MBREF] MFS)."
-  (declare (type microblaze cpu) (type (unsigned-byte 16) idx))
-  (case idx
-    (#x0000 (mb-pc cpu))
-    (#x0001 (mb-msr cpu))
-    (#x0003 (mb-ear cpu))
-    (#x0005 (mb-esr cpu))
-    (#x0007 (mb-fsr cpu))
-    (#x000B (mb-btr cpu))
-    (#x000D (mb-edr cpu))
-    (t (aref (mb-spr cpu) (logand idx #x3F)))))
-
-(defun mb-spr-write (cpu idx val)
-  "Write MicroBlaze special-purpose register IDX ([MBREF] MTS)."
-  (declare (type microblaze cpu) (type (unsigned-byte 16) idx) (type (unsigned-byte 32) val))
-  (let ((v (wrap 32 val)))
-    (case idx
-      (#x0001
-       (let ((cbit (bit-at v 2)))
-         (setf (mb-msr cpu) (dpb cbit (byte 1 31) v))))
-      (#x0003 (setf (mb-ear cpu) v))
-      (#x0005 (setf (mb-esr cpu) v))
-      (#x0007 (setf (mb-fsr cpu) (logand v #x1F)))
-      (#x000B (setf (mb-btr cpu) v))
-      (#x000D (setf (mb-edr cpu) v))
-      (t (setf (aref (mb-spr cpu) (logand idx #x3F)) v))))
-  nil)
-
 (defun mb-fp-accrue (cpu cflags)
   "Accrue core float flags (NV=1 DZ=2 OF=4 UF=8) into FSR ([MBREF] FSR)."
   (declare (type microblaze cpu) (type (unsigned-byte 8) cflags))
