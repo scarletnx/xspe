@@ -51,8 +51,11 @@
             (s16-write16 #x40FF80 (picture-word))
             (s16-write16 #x40FF82 (picture-word))
             (dolist (a '(#x40FF90 #x40FF92 #x40FF98 #x40FF9A))
-              (s16-write16 a (logior (random-of (picture-word) (random-near 512) (random-near 256) (random-below 512) 0)
-                                   (if (= (logand k 3) 2) #x101 0))))   ; (an odd row and a column past 256)
+              (let ((v (random-of (picture-word) (random-near 512) (random-near 256) (random-below 512) 0)))
+                (declare (type u32 v))
+                (when (= (logand k 3) 2)   ; an odd row, and a column past 256 whose two bytes differ in their low bit
+                  (setq v (if (< a #x40FF98) (logior v 1) (logior (logand v #xFFFE) #x100))))
+                (s16-write16 a v)))
             (dotimes (i #x800) (s16-write16 (+ #x840000 (* 2 i)) (picture-word)))
             (dotimes (s 128) (picture-sprite s about end))
             (picture-sprite 128 about 999)   ; past the list: no picture reads it
