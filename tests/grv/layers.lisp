@@ -1,13 +1,15 @@
-;;;; layers.lisp - the words of DEFLAYERS (src/core/layers.lisp) on four pictures that no machine has, against a text that says plainly what they mean.
+;;;; layers.lisp - the words of DEFLAYERS (src/core/layers.lisp) on five pictures that no machine has, against a text that says plainly what they mean.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; All have 24 sprites of 4 bytes: top, left, number and paint, the next one's number. Each is 8 dots wide and 8 or 4 high,
-;;;; and its dots are one byte's bits. LISTED goes from sprite to sprite, sets them in the order of their left edges, counts
+;;;; Three have 24 sprites of 4 bytes: top, left, number and paint, the next one's number. Each is 8 dots wide and 8 or 4 high,
+;;;; and its dots are one byte's bits. LISTED goes from sprite to sprite, 24 or 7 of them, sets them in the order of their left edges, counts
 ;;;; its dots round at 64 and tells of two that meet even when they have no paint. TABLED takes them as they lie, the last one
 ;;;; in front, skips some, and sets them in the order of their numbers. MIXED has the first one in front, 20 dots of sprites a
 ;;;; line, the last sprite cut there; one whose left edge is under 8, after one where it is not 0, hides itself and the rest;
 ;;;; paint 15 is not seen but turns a bit of the colour behind it, and the map's second plane sets one everywhere.
 ;;;; CELLED has no sprites: 16 cells whose dots have two bits in one half of the cell and two in the other, turned by bits.
+;;;; BEAMED has a map, a tone that is given at each dot, and registers that change up to five times while a line is drawn. The
+;;;; last thing that is tried is a line with more changes: it has to be said.
 
 (defpackage :test.layers (:use :cl :core :lib))
 (in-package :test.layers)
@@ -24,7 +26,7 @@
      (:sprites objects ,(first sprites) (:when (logbitp 1 (r 0))) ,@(rest sprites))))
 
 (layers-and-sprites listed "sprites in a list" (n 24)
-  (:next (logand (ram (+ (* 4 n) 3)) 31)) (:end (= (ram (* 4 n)) 255))
+  (:next (logand (ram (+ (* 4 n) 3)) 31) (if (logbitp 2 (r 0)) 7 24)) (:end (= (ram (* 4 n)) 255))
   (:size 8 tall) (:row (- y (ram (* 4 n)))) (:most 4 fifth)
   (:left (ram (+ (* 4 n) 1))) (:around 64) (:order (ram (+ (* 4 n) 1)))
   (:let (paint (logand (ram (+ (* 4 n) 2)) 15)) (bits (ram (+ 128 (* 8 (ash (ram (+ (* 4 n) 2)) -4)) row))))
@@ -76,15 +78,24 @@
     (:cell tile (logand (+ (ash px -3) (r 2)) 15) :flip-x (logbitp 0 (r 3)) :flip-y (logbitp 4 x))
     (:shows (/= dot 0)) (:colour dot) (:rank 1)))
 
+(deflayers beamed "registers that change while the line is drawn"
+  (:size 40 16) (:beam 6 (tone 5) (there 1)) (:memory ram 512 8) (:chip r 4 8) (:colours 16)
+  (:let (near (< x 20)) (place (logand (+ x (r 1)) 63)) (dotted (logbitp (logand place 7) (ram (+ 256 (* 8 (ash y -2)) (ash place -3))))))
+  (:backdrop (logand (r 2) 7))
+  (:layer map (:when (logbitp 0 (r 0))) (:shows dotted) (:colour 2) (:rank 1))
+  (:layer tones (:shows (= there 1)) (:colour (+ tone 8)) (:rank (if near 0 2)) (:value low 5 tone))
+  (:pairs met (logbitp 1 (r 0)) (there dotted) nil (near tone))
+  (:mix (if (and (logbitp 7 (r 3)) (> low 3) dotted) (logxor number (logand (r 3) 7)) number)))
+
 (declaim (type (simple-array u8 (512)) *ram*) (type (simple-array u8 (4)) *chip*) (type (simple-array u32 (640)) *want*) (type (simple-array u32 (4)) *four*)
-         (type u32 *fifth* *met* *want-fifth* *want-met* *bad* *seen-fifth* *seen-met* *seen-tie* *late* *want-late* *seen-late*))
+         (type u32 *fifth* *met* *want-fifth* *want-met* *bad* *seen-fifth* *seen-met* *seen-tie* *late* *want-late* *seen-late* *seen-pairs*))
 (defvar *ram* (make-array 512 :element-type 'u8 :initial-element 0))
 (defvar *chip* (make-array 4 :element-type 'u8 :initial-element 0))
 (defvar *want* (make-array 640 :element-type 'u32 :initial-element 0))
 (defvar *four* (make-array 4 :element-type 'u32 :initial-element 0))
 (defparameter *fifth* 0) (defparameter *met* 0) (defparameter *want-fifth* 0) (defparameter *want-met* 0)
 (defparameter *bad* 0) (defparameter *seen-fifth* 0) (defparameter *seen-met* 0) (defparameter *seen-tie* 0)
-(defparameter *late* 0) (defparameter *want-late* 0) (defparameter *seen-late* 0)
+(defparameter *late* 0) (defparameter *want-late* 0) (defparameter *seen-late* 0) (defparameter *seen-pairs* 0)
 
 (defmacro rows-of (name &rest more)
   `(define-layer-rows ,name ,name
@@ -93,6 +104,7 @@
 (rows-of listed)
 (rows-of tabled)
 (define-layer-rows celled celled (ram i (aref *ram* i) :page 64) (r i (aref *chip* i)) (colours i (* i #x010101)))
+(define-layer-rows beamed beamed (ram i (aref *ram* i) :page 64) (r i (aref *chip* i)) (colours i (* i #x010101)) (met n (setq *met* (+ *met* 1 n))))
 (rows-of mixed (late n (setq *late* (+ *late* 1 n))))
 
 (defun byte-of (n k) (declare (type u32 n k)) (the u32 (aref *ram* (+ (* 4 n) k))))
@@ -105,7 +117,7 @@
     ;; which sprites
     (when (logbitp 1 (aref *chip* 0))
       (loop
-        (when (or (= steps 24) (>= n 24) (and (= kind 0) (> steps 0) (= n 0)) (and (= kind 0) (= (byte-of n 0) 255))) (return))
+        (when (or (= steps (if (and (= kind 0) (logbitp 2 (aref *chip* 0))) 7 24)) (>= n 24) (and (= kind 0) (> steps 0) (= n 0)) (and (= kind 0) (= (byte-of n 0) 255))) (return))
         (let ((row (- (the s32 y) (the s32 (byte-of n 0)))))
           (declare (type s32 row))
           (when (and (>= row 0) (< row tall) (or (/= kind 1) (not (logbitp 7 (byte-of n 3)))))
@@ -160,6 +172,40 @@
       (when (logbitp (- 7 column) (aref *ram* (+ (* 32 cell) (* 2 row) (logand plane 1) (* 16 (ash plane -1))))) (setq dot (logior dot (ash 1 plane)))))
     (* #x010101 (if (= dot 0) 1 dot))))
 
+(defun beam-dot (x y tone there)
+  "BEAMED's dot, given and as its text says it -> *WANT*, *WANT-MET*"
+  (declare (type u32 x y tone there))
+  (let* ((place (logand (+ x (aref *chip* 1)) 63)) (dotted (logbitp (logand place 7) (aref *ram* (+ 256 (* 8 (ash y -2)) (ash place -3))))) (map (and dotted (logbitp 0 (aref *chip* 0))))
+         (v (cond ((and (= there 1) (< x 20)) (+ tone 8)) (map 2) ((= there 1) (+ tone 8)) (t (logand (aref *chip* 2) 7)))))
+    (declare (type u32 place v))
+    (when (and dotted (> tone 3) (logbitp 7 (aref *chip* 3))) (setq v (logxor v (logand (aref *chip* 3) 7))))
+    (setf (aref *want* (+ (* 40 y) x)) (* #x010101 v))
+    (when (logbitp 1 (aref *chip* 0))
+      (when (and (= there 1) dotted) (setq *want-met* (+ *want-met* 1)))
+      (when (and (< x 20) (> tone 0)) (setq *want-met* (+ *want-met* 3)))))
+  (beamed-pairs x y tone there)
+  (beamed-dot x y tone there)
+  nil)
+
+(defun beam-picture (most)
+  "a random picture of BEAMED, MOST changes a line; a write of the same byte is none"
+  (declare (type u32 most))
+  (setq *met* 0 *want-met* 0)
+  (dotimes (y 16)
+    (let ((writes 0))
+      (declare (type u32 writes))
+      (dotimes (x 40)
+        (case (random-below 6)
+          (0 (when (and (< writes most) (> x 0))
+               (setf (aref *chip* (random-below 4)) (logand (random-bits) 255))
+               (setq writes (+ writes 1))
+               (beamed-changed)))
+          (1 (beamed-changed))
+          (t nil))
+        (beam-dot x y (random-below 6) (random-below 2))))
+    (beamed-line y))
+  nil)
+
 (defmacro compare (kind line pixel)
   `(progn
      (setq *fifth* 0 *met* 0 *late* 0 *want-fifth* 0 *want-met* 0 *want-late* 0)
@@ -180,20 +226,25 @@
           (aref *ram* (+ (* 4 n) 3)) (random-of (+ n 1) (+ n 1) (+ n 1) (random-below 32) 0 (+ 128 n 1))
           (aref *ram* (+ (* 4 n) 2)) (logand (random-of (random-bits) (random-bits) (logior (random-bits) 15)) 255)))
   (when (= (random-below 4) 0) (setf (aref *ram* (* 4 (random-below 24))) 255))
-  (setf (aref *chip* 0) (logior (random-below 2) (if (= (random-below 8) 0) 0 2)) (aref *chip* 1) (logand (random-bits) 255)
+  (setf (aref *chip* 0) (logior (random-below 2) (* 4 (random-below 2)) (if (= (random-below 8) 0) 0 2)) (aref *chip* 1) (logand (random-bits) 255)
         (aref *chip* 2) (logand (random-bits) 255) (aref *chip* 3) (logand (random-bits) 255))
   nil)
 
 (define-entry main "main" ()
-  (setq *bad* 0 *seen-fifth* 0 *seen-met* 0 *seen-tie* 0 *seen-late* 0)
+  (setq *bad* 0 *seen-fifth* 0 *seen-met* 0 *seen-tie* 0 *seen-late* 0 *seen-pairs* 0)
   (dotimes (k 40)
     (random-picture k)
     (compare 0 listed-line listed-pixel)
     (compare 1 tabled-line tabled-pixel)
     (compare 2 mixed-line mixed-pixel)
     (dotimes (y 16) (celled-line y))
-    (dotimes (y 16) (dotimes (x 40) (unless (= (celled-pixel x y) (plain-cell x y)) (setq *bad* (+ *bad* 1))))))
-  (host-write-string "layers: 160 pictures, differ ") (host-write-udec *bad*) (host-write-string "; a fifth sprite told ") (host-write-udec *seen-fifth*)
+    (dotimes (y 16) (dotimes (x 40) (unless (= (celled-pixel x y) (plain-cell x y)) (setq *bad* (+ *bad* 1)))))
+    (beam-picture 5)
+    (dotimes (y 16) (dotimes (x 40) (unless (= (beamed-pixel x y) (aref *want* (+ (* 40 y) x))) (setq *bad* (+ *bad* 1)))))
+    (setq *seen-pairs* (+ *seen-pairs* *met*))
+    (when (/= *met* *want-met*) (setq *bad* (+ *bad* 1))))
+  (beam-picture 40)
+  (host-write-string "layers: 200 pictures, differ ") (host-write-udec *bad*) (host-write-string "; a fifth sprite told ") (host-write-udec *seen-fifth*)
   (host-write-string ", lines with two that meet ") (host-write-udec *seen-met*) (host-write-string ", dots of equal order ") (host-write-udec *seen-tie*)
-  (host-write-string ", dots over the line's 20 told ") (host-write-udec *seen-late*) (host-newline)
-  (if (and (= *bad* 0) (> *seen-fifth* 0) (> *seen-met* 0) (> *seen-tie* 0) (> *seen-late* 0)) 0 1))
+  (host-write-string ", dots over the line's 20 told ") (host-write-udec *seen-late*) (host-write-string ", pairs ") (host-write-udec *seen-pairs*) (host-newline)
+  (if (and (= *bad* 0) (> *seen-pairs* 0) (> *seen-fifth* 0) (> *seen-met* 0) (> *seen-tie* 0) (> *seen-late* 0)) 0 1))

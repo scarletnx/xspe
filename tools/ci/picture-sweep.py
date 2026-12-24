@@ -9,8 +9,8 @@ No kit, no C, no configured build: ctil's evaluator, seconds.
     tools/ci/picture-sweep.py sms --ctil PATH --was vdp-line=vdp-render-line
     tools/ci/picture-sweep.py sms --ctil PATH --was vdp-line=vdp-render-line --plant
 
-The random states are the machine's own file, tests/sys/MACHINE/picture.lisp (tests/grv/picstates.lisp says how it is
-written); both sides run it. --was gives a name that it calls and the old text does not have: the old one's name, or a form
+The random states are the machine's own file, tests/sys/MACHINE/picture.lisp, or --file's (tests/grv/picstates.lisp says how
+it is written); both sides run it. --was gives a name that it calls and the old text does not have: the old one's name, or a form
 with the arguments as $1, $2.
 
 A comparison is worth what its states reach, so the old text says what it met. Of the functions that the new text no longer
@@ -166,7 +166,7 @@ class Watch:
                     self.walk(k)
             return
         elif head == 'aref' and rest[0].kids is None and rest[0].text.startswith('*') and len(rest) == 2:
-            self.edits.append((n.start, rest[1].start, f'(lib::seen-element {self.variable(rest[0].text, False)} {rest[0].text} '))
+            self.edits.append((n.start, rest[0].end, f'(lib::seen-element {self.variable(rest[0].text, False)} {rest[0].text}'))  # a comma may stand before the index
             self.walk(rest[1])
             return
         elif head == 'mem-read' and len(rest) >= 2:
@@ -244,6 +244,7 @@ def main() -> int:
     ap.add_argument('--base', default='origin/main', help='the revision whose text draws the old picture')
     ap.add_argument('--was', action='append', default=[], metavar='NEW=OLD', help='a function that the states call, and what the old text has for it')
     ap.add_argument('--fn', action='append', default=[], help='ask what this old function met too')
+    ap.add_argument('--file', type=Path, help="the state file, of a chip that several machines have (default: tests/sys/MACHINE/picture.lisp)")
     ap.add_argument('--states', type=int, default=0, help="how many random pictures (default: the state file's own number)")
     ap.add_argument('--plant', action='store_true', help='change each number of the description, one at a time')
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) // 2))
@@ -252,7 +253,7 @@ def main() -> int:
     args = ap.parse_args()
     args.root, args.ctil = args.root.resolve(), args.ctil.resolve()
     root = args.root
-    states = root / f'tests/sys/{args.machine}/picture.lisp'
+    states = root / (args.file or f'tests/sys/{args.machine}/picture.lisp')
     for f in (args.ctil, states):
         if not f.is_file():
             print(f'picture-sweep: no {f}', file=sys.stderr)
@@ -287,7 +288,7 @@ def sweep(args, root: Path, states: Path, work: Path) -> int:
     watch, watched = Watch(), []
     now = {}
     for f in new_files:
-        now.update(dict.fromkeys(defuns(Path(f).read_text(encoding='utf-8'))) if f'/{args.machine}/' in f or '/dev/' in f else {})
+        now.update(dict.fromkeys(defuns(Path(f).read_text(encoding='utf-8'))) if re.search(r'src/(sys|dev)/', f) else {})
     for i, f in enumerate(old_files):
         there = root / Path(f).relative_to(old) if Path(f).is_relative_to(old) else None
         t = Path(f).read_text(encoding='utf-8')
@@ -306,7 +307,7 @@ def sweep(args, root: Path, states: Path, work: Path) -> int:
             out += [t[at:node.start], watch.function(t, node, str(Path(f).relative_to(old)))]
             at = node.end
             watched.append(n)
-        w = work / 'watched' / Path(f).name
+        w = work / 'watched' / f'{i}-{Path(f).name}'     # two folders may have a file of one name
         w.parent.mkdir(exist_ok=True)
         w.write_text(''.join([*out, t[at:]]), encoding='utf-8')
         old_files[i] = str(w)
