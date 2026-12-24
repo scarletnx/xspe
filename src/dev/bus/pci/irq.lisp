@@ -1,6 +1,5 @@
 ;;;; irq.lisp - a PCI function's interrupts: MSI, MSI-X with its table and PBA, INTx when both are off, the messages.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Every PCI device of src/dev signals through one of these (a slot of its
 ;;;; struct, PCI-IRQ). The registers are [NVME14] 2.3's (MSI) and 2.4's
@@ -291,6 +290,8 @@
 
 ;;; ---- the capabilities' registers --------------------------------------------------------------------
 
+;;; BY HAND (#4131): the two capabilities' words, whose next pointer is an argument of the read and whose MC is stored
+;;; in another layout. Wanted: DEFDEVREG (src/core/devreg.lisp).
 (defun pci-irq-msi-read (q rel next)
   "the MSI capability's word at byte REL of it (its next pointer NEXT): MC with MID, MA, MUA, MD, MMASK, MPEND"
   (declare (type pci-irq q) (type u32 rel next))
@@ -354,32 +355,16 @@
       (retry q)))
   nil)
 
-(defun pci-irq-table-read (q off)
-  "the MSI-X table's word at byte OFF from its start"
-  (declare (type pci-irq q) (type u32 off))
-  (let ((v (ash off -4)))
-    (declare (type u32 v))
-    (if (>= v (pq-x-size q))
-        0
-        (case (logand off 12)
-          (0 (aref (pq-x-lo q) v))
-          (4 (aref (pq-x-hi q) v))
-          (8 (aref (pq-x-data q) v))
-          (t (aref (pq-x-ctl q) v))))))
-
-(defun pci-irq-table-write (q off v mask)
-  "the MSI-X table's word at byte OFF written V in the byte lanes MASK: the address dword aligned, of Vector Control the
-   Mask bit alone; an entry unmasked sends what waited"
-  (declare (type pci-irq q) (type u32 off v mask))
-  (let ((e (ash off -4)) (m (dev-merge (pci-irq-table-read q off) v mask)))
-    (declare (type u32 e m))
-    (when (< e (pq-x-size q))
-      (case (logand off 12)
-        (0 (setf (aref (pq-x-lo q) e) (logand m #xFFFFFFFC)))
-        (4 (setf (aref (pq-x-hi q) e) m))
-        (8 (setf (aref (pq-x-data q) e) m))
-        (t (setf (aref (pq-x-ctl q) e) (logand m 1)) (retry q)))))
-  nil)
+;;; The MSI-X table, an entry of four words at each 16 bytes: (PCI-IRQ-TABLE-READ q off), (PCI-IRQ-TABLE-WRITE q off v
+;;; mask). An entry past the table's size reads 0 and takes nothing; the window is all of an offset, so none wraps.
+(defdevice msix-table :size #x100000000 :order :le :lanes t :state (pci-irq q :declared t))
+(defdevreg msix-table addr-low  (#x0 :count 32 :stride 16) :place (aref (pq-x-lo q) i) :when (< i (pq-x-size q))
+  :keep #xFFFFFFFC)
+(defdevreg msix-table addr-high (#x4 :count 32 :stride 16) :place (aref (pq-x-hi q) i) :when (< i (pq-x-size q)))
+(defdevreg msix-table data      (#x8 :count 32 :stride 16) :place (aref (pq-x-data q) i) :when (< i (pq-x-size q)))
+(defdevreg msix-table control   (#xC :count 32 :stride 16) :place (aref (pq-x-ctl q) i) :when (< i (pq-x-size q))
+  :keep 1 :write ((retry q)))                                   ; the Mask bit: an entry unmasked sends what waited
+(define-device-access msix-table :read pci-irq-table-read :write pci-irq-table-write)
 
 (defun pci-irq-pba-read (q off)
   "the PBA's word at byte OFF from its start: the pending bits of vectors 0 to 31 in its first word"
