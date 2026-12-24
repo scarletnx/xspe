@@ -1,6 +1,5 @@
 ;;;; bus.lisp - Zeebo 32-bit little-endian memory map and A32 bus hooks (XSPE_A32_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.zeebo)
 
@@ -18,31 +17,18 @@
   (declare (type u32 a))
   (and (>= a +mmio-base+) (< a (+ +mmio-base+ +mmio-size+))))
 
-(defun zb-read8 (a)
-  (declare (type u32 a))
-  (cond ((ram-addr-p a) (mem-read 8 a))
-        ((mmio-addr-p a)
-         (let ((w (hw-mmio-read32 (logand (- a +mmio-base+) #xFFFC)))
-               (sh (* 8 (logand a 3))))
-           (declare (type u32 w) (type u8 sh))
-           (ldb (byte 8 sh) w)))
-        (t (setq *unmapped-reads* (+ *unmapped-reads* 1)) 0)))
+;;; ---- the reads, from the table: the CPU's (XSPE_A32_BUS) and ZB-READ8/16/32 -----------------------------
+;; a narrow read of a register is its lane of the 32 bits
+(defbusmap zb (:bits 32 :sizes (8 16 32) :order :le :aligned t :access :ro
+                 :default (:read (progn (setq *unmapped-reads* (+ *unmapped-reads* 1)) 0))
+                 :for ((isa.a32::arm-bus :width 32 :sizes (8 16 32 64))))
+  (ram   #x00000000 #x2000000 :ram 0)
+  (vram  #x10000000 #x0200000 :ram +vram-base+)
+  (mmio #xA0000000 #x10000
+        :read (ldb (byte (* 8 bytes) (* 8 (logand a (- 4 bytes)))) (hw-mmio-read32 (logand off #xFFFC)))))
 
-(defun zb-read16 (a)
-  (declare (type u32 a))
-  (cond ((ram-addr-p a) (mem-read 16 a :le))
-        ((mmio-addr-p a)
-         (let ((w (hw-mmio-read32 (logand (- a +mmio-base+) #xFFFC))))
-           (declare (type u32 w))
-           (if (= (logand a 2) 0) (ldb (byte 16 0) w) (ldb (byte 16 16) w))))
-        (t (setq *unmapped-reads* (+ *unmapped-reads* 1)) 0)))
-
-(defun zb-read32 (a)
-  (declare (type u32 a))
-  (cond ((ram-addr-p a) (mem-read 32 a :le))
-        ((mmio-addr-p a) (hw-mmio-read32 (logand (- a +mmio-base+) #xFFFC)))
-        (t (setq *unmapped-reads* (+ *unmapped-reads* 1)) 0)))
-
+;;; BY HAND (#1259): the writes. Wanted: DEFBUSMAP with a narrow write of a 32-bit register (read, merge,
+;;; write; a 32-bit write does not read), which no word of a line says.
 (defun zb-write8 (a v)
   (declare (type u32 a) (type u8 v))
   (cond ((ram-addr-p a) (mem-write 8 a v))
@@ -79,16 +65,9 @@
 
 (defun zb-peek32 (a)
   (declare (type u32 a))
-  (if (ram-addr-p a) (mem-read 32 a :le) (zb-read32 a)))
+  (zb-read32 a))
 
-;;; ---- XSPE_A32_BUS hooks (redefine ISA.A32:ARM-BUS-*) -----------------------------------
-
-(defun arm-bus-read8 (a)  (declare (type u32 a)) (zb-read8 a))
-(defun arm-bus-read16 (a) (declare (type u32 a)) (zb-read16 a))
-(defun arm-bus-read32 (a) (declare (type u32 a)) (zb-read32 a))
-(defun arm-bus-read64 (a)
-  (declare (type u32 a))
-  (logior (zb-read32 a) (ash (zb-read32 (wrap 32 (+ a 4))) 32)))
+;;; ---- XSPE_A32_BUS write hooks (redefine ISA.A32:ARM-BUS-*) -----------------------------------
 
 (defun arm-bus-write8 (a v)  (declare (type u32 a) (type u8 v))  (zb-write8 a v))
 (defun arm-bus-write16 (a v) (declare (type u32 a) (type u16 v)) (zb-write16 a v))
