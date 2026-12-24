@@ -359,6 +359,7 @@ set_tests_properties(isel_ppu_plans_build PROPERTIES
     FIXTURES_SETUP isel_ppu_plans_fix
     PROCESSORS ${XSPE_CTIL_WORKERS})
 function(xspe_eval_test name)
+    list(REMOVE_DUPLICATES ARGN) # two areas may each name the file of a form that both use (xspe_area_added)
     ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
     if(XSPE_ECL_ORACLE)
         add_test(NAME ${name}_ecl
@@ -927,6 +928,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
     cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY;PARTS;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
+    list(REMOVE_DUPLICATES run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
