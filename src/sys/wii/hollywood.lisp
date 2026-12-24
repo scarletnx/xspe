@@ -1567,8 +1567,9 @@
   0)
 
 ;; Hollywood's window (0D000000h, mirrored at 0D800000h): HW-READ32 and HW-WRITE32, in place of BUS.LISP's. OFF is a
-;; multiple of 4; each device takes the offset in the whole window
-(defbusmap hw (:bits 32 :sizes (32) :order :be :aligned t :peek ()
+;; multiple of 4; each device takes the offset in the whole window. A map with 32 bits has 16 and 8 too: HW-READ16 and
+;; the other narrow functions that it makes have no caller
+(defbusmap hw (:bits 32 :sizes (8 16 32) :order :be :aligned t :peek ()
                :default (:read (hw-unknown-read a) :write (io-unknown +dev-hw+ a 32 1 v)))
   (ipc       #x00000 #x10   :read (hw-ipc-read a)   :write (hw-ipc-write a v))
   (timer     #x00010 #x08   :read (hw-timer-read a) :write (hw-timer-write a v))
