@@ -566,8 +566,8 @@
         0)))
 
 (defmacro rec-word-bytes ()
-  "the bytes of a host register (8 on x86-64, 4 on IA-32)"
-  (if (rec-i386-p) 4 8))
+  "the bytes of a host register, derived from *rec-host-layers* :word-bits (8 on 64-bit hosts, 4 on 32-bit)"
+  (floor (host-layer (rec-host-key) :word-bits) 8))
 
 (defmacro rec-gpr-bits ()
   "the width of a guest GPR in its state (a constant)"
