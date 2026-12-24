@@ -9,7 +9,6 @@ list(APPEND XSPE_LISP
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
-    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dmac.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ipu.lisp
@@ -19,7 +18,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sys.lisp
     ${CMAKE_CURRENT_LIST_DIR}/load.lisp
     ${CMAKE_CURRENT_LIST_DIR}/iop.lisp
-    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/iopcpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/iopcnt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spu2io.lisp

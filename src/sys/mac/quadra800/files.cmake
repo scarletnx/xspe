@@ -10,7 +10,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/dafb.lisp
-    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/via.lisp
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
