@@ -107,10 +107,9 @@
                (setf (aref r 11) +c0+))))
   nil)
 
-(defun u1-product (cpu n insn round)
+(defsemantics univac1 u1-product ((n (unsigned-byte 8)) (insn (unsigned-byte 64)) (round (unsigned-byte 8)))
   "rL x rX to rA and rX ([U1-M54] PDF p62, [U1-M59] printed p30): the 22 digits, rA the high 11; with
    ROUND, 5 added to rX's first digit, the carry into rA. 3 x |rL| to rF."
-  (declare (type univac cpu) (type (unsigned-byte 8) n) (type (unsigned-byte 64) insn) (type (unsigned-byte 8) round))
   (let* ((ra (univac-ra cpu)) (rx (univac-rx cpu)) (rl (univac-rl cpu))
          (l (u1-mag rl)) (x (u1-mag rx))
          (neg (not (eq (= (aref rl 0) +cminus+) (= (aref rx 0) +cminus+))))
