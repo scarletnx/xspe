@@ -206,24 +206,24 @@
 (defun read-toc (c d msf fmt track alloc)
   "READ TOC/PMA/ATIP ([MMC5] 6.26): formats 0 and 1, fabricated for a single-session DVD-ROM (tables 482, 487)"
   (declare (type ata c) (type atad d) (type u32 msf fmt track alloc))
-    (cond ((and (= fmt 0) (or (<= track 1) (= track #xAA)))
-           (let ((at 4))
-             (declare (type u32 at))
-             (buf-clear d 20)
-             (buf-put d 2 1) (buf-put d 3 1)
-             (when (<= track 1)                                           ; track 1's descriptor
-               (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
-               (setq at 12))
-             (buf-put d (+ at 1) #x14) (buf-put d (+ at 2) #xAA)         ; the lead-out's
-             (toc-address d (+ at 4) (ad-blocks d) msf)
-             (buf-put d 1 (+ at 6))                                       ; TOC Data Length: the bytes after it
-             (packet-in c d (min alloc (+ at 8)) 0)))
-          ((= fmt 1)
-           (buf-clear d 12)
-           (buf-put d 1 #x0A) (buf-put d 2 1) (buf-put d 3 1)
-           (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
-           (packet-in c d (min alloc 12) 0))
-          (t (packet-check c d +sk-illegal+ #x24 0)))                    ; INVALID FIELD IN CDB
+  (cond ((and (= fmt 0) (or (<= track 1) (= track #xAA)))
+         (let ((at 4))
+           (declare (type u32 at))
+           (buf-clear d 20)
+           (buf-put d 2 1) (buf-put d 3 1)
+           (when (<= track 1)                                           ; track 1's descriptor
+             (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
+             (setq at 12))
+           (buf-put d (+ at 1) #x14) (buf-put d (+ at 2) #xAA)         ; the lead-out's
+           (toc-address d (+ at 4) (ad-blocks d) msf)
+           (buf-put d 1 (+ at 6))                                       ; TOC Data Length: the bytes after it
+           (packet-in c d (min alloc (+ at 8)) 0)))
+        ((= fmt 1)
+         (buf-clear d 12)
+         (buf-put d 1 #x0A) (buf-put d 2 1) (buf-put d 3 1)
+         (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
+         (packet-in c d (min alloc 12) 0))
+        (t (packet-check c d +sk-illegal+ #x24 0)))                    ; INVALID FIELD IN CDB
   nil)
 
 (defun read-disc-info (c d type alloc)
