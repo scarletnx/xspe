@@ -16,10 +16,8 @@
 
 (in-package :isa.cy200)
 
-(defun cy200-vec-ctrl-allow (cpu g ctrl-base idx)
+(defsemantics cy200 cy200-vec-ctrl-allow ((g (unsigned-byte 8)) (ctrl-base (unsigned-byte 64)) (idx (unsigned-byte 32)))
   "Return 1 if element IDX should be stored under modifier byte G and control-vector base CTRL-BASE."
-  (declare (type cy200 cpu) (type (unsigned-byte 8) g)
-           (type (unsigned-byte 64) ctrl-base) (type (unsigned-byte 32) idx))
   (if (= (logand g +vg-mask+) 0)
       1
       (let* ((bit (cy200-read-bit cpu (wrap 48 (+ ctrl-base idx))))
@@ -72,6 +70,7 @@
         (8 (logxor va vb))
         (t va))))
 
+;;; BY HAND (#4508): a loop on a descriptor's length
 (defun cy200-vec-binop (cpu op g x a y b z c)
   "Execute memory-to-memory vector binary op OP in strict sequential element order 0..len-1."
   (declare (type cy200 cpu) (type (unsigned-byte 8) op g x a y b z c))

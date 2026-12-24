@@ -147,9 +147,8 @@
     (declare (type (unsigned-byte 64) ba) (type (unsigned-byte 8) bi b))
     (if (= (cy200-exc cpu) 0) (bit-at b bi) 0)))
 
-(defun cy200-write-bit (cpu bit-addr bitval)
+(defsemantics cy200 cy200-write-bit ((bit-addr (unsigned-byte 64)) (bitval (unsigned-byte 8)))
   "Write single bit (BITVAL & 1) at big-endian bit address BIT-ADDR (bit 0 = MSB of byte 0)."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (type (unsigned-byte 8) bitval))
   (let* ((ba (ash (wrap 48 bit-addr) -3))
          (bi (- 7 (logand bit-addr 7)))
          (b (cy200-load-b8 ba)))
