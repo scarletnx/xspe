@@ -65,6 +65,8 @@
           (:method "other_volatile" () :void (:volatile 1) (ret)))
         (:function "mandated" () :void (:clause "[any]" :mandates ("is_same_v" :int no_value)) (ret))
         (:variable "mandated_v" :int (:clause "[any]" :mandates t) 0)
+        (:function "compound" ((x (:ref :int))) :void (:clause "[any]")
+          (op "%=" x 2) (op "&=" x 2) (op "|=" x 2) (op "^=" x 2) (op "<<=" x 2) (op ">>=" x 2))
         (:function "adl_qualified" ((x :int)) :void (:clause "[any]") (adl "std::swap" () x x))
         (:function "adl_shape" ((x :int)) :void (:clause "[any]") (adl "swap" x))
         (:function "adl_no_argument" () :void (:clause "[any]") (adl "swap" ()))

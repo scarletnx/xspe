@@ -106,7 +106,7 @@
 
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*
-  '("=" "+=" "-=" "*=" "/=" "==" "!=" "<" "<=" ">" ">=" "<=>" "+" "-" "*" "/" "%" "++" "--" "!" "&&" "||" "[]"
+  '("=" "+=" "-=" "*=" "/=" "%=" "&=" "|=" "^=" "<<=" ">>=" "==" "!=" "<" "<=" ">" ">=" "<=>" "+" "-" "*" "/" "%" "++" "--" "!" "&&" "||" "[]"
     "&" "|" "^" "~" "<<" ">>" "invoke"))
 
 ;; an operator of a body or a constraint, and the shape of its operands:
