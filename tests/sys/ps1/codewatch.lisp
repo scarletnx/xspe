@@ -3,8 +3,9 @@
 ;;;;
 ;;;; The line at 1200h of RAM is marked, a store of each size is made through the CPU's bus, and each line printed says
 ;;;; how many lines it queued: 1 where the store fell on the marked line. With the cache isolated (SR.Isc) a store reaches
-;;;; the instruction cache alone, so it queues none. The last lines are a DMA's writes. Loaded without the build's own
-;;;; switches: a build that has only the interpreter keeps no watch.
+;;;; the instruction cache alone, so it queues none. Then a DMA's writes. Loaded without the build's own switches: a build
+;;;; that has only the interpreter keeps no watch. The last line is what SB and SH leave of the 32 data lines that they
+;;;; give the bus (src/isa/mips/bus.lisp): each its own lanes.
 
 (in-package :sys.ps1)
 
@@ -43,3 +44,6 @@
 (watch-place "not isolated" #x00001200)
 (watch-dma #x00001208)
 (watch-dma #x00001300)
+(dotimes (i 4) (mips-bus-write8 (+ #x1400 i) #x44332211))
+(dotimes (i 2) (mips-bus-write16 (+ #x1404 (* i 2)) #x88776655))
+(format t "lanes ~8,'0X ~8,'0X~%" (mips-bus-read32 #x1400) (mips-bus-read32 #x1404))

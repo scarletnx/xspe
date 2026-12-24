@@ -433,6 +433,7 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     set(rec_ee_search_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU}
         ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2}
         ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/eeplans.lisp)
+    list(REMOVE_DUPLICATES rec_ee_search_lisp) # two areas may each name the file of a form that both use (xspe_area_added)
     set(rec_ee_lisp ${rec_ee_search_lisp})
     foreach(f package regmap)
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
@@ -789,14 +790,15 @@ xspe_eval_test(rec_spumem ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 # the RSP's blocks written for the SPU by the kit's own recompiler (spukit.lisp): the bytes, and each block run against
 # the RSP's own step and against genspu.lisp's program of the same words; then the writer lowered to C, whose bytes are
 # the evaluator's
-set(rec_spukit ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
+set(rec_spukit ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp}
+    ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${CMAKE_CURRENT_LIST_DIR}/rspunit.lisp)
 foreach(f package emitspu spujobs spuguest genspu regmap)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 foreach(f rspspum hosts emit spurun vec space gen spurungen)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/rspspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
+list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/spuunit.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
 set(rec_spukit_judge ${CMAKE_CURRENT_LIST_DIR}/rspstate.lisp ${CMAKE_CURRENT_LIST_DIR}/rspspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitjudge.lisp)
 xspe_eval_test(rec_spukit ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spukitrun.lisp)
 xspe_lower_run(rec_spukitc rec_spukitc NO_ECL ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp)

@@ -268,46 +268,20 @@
 (define-device-access l2c :read l2c-register-read :write l2c-register-write)
 
 ;;; ---- MMIO Dispatch ----------------------------------------------------------------------
-;; (an address with its low bits set is no register)
-
-;;; BY HAND (#4131): the ARM9 timers are two 16-bit registers that an access takes by its width; an unaligned offset
-;;; is no register, which a device's declaration cannot say. Wanted: DEFDEVICE.
-(defun irq9-read (addr width)
-  (declare (type u32 addr) (type u8 width) (ignorable width))
-  (cond
-    ((and (>= addr #x10003000) (< addr #x10003010))
-     (let* ((off (- addr #x10003000))
-            (i (ash off -2)))
-       (declare (type u32 off i))
-       (if (= (logand off 2) 0)
-           (logior (aref *tm9-val* i) (ash (aref *tm9-cnt* i) 16))
-           (aref *tm9-cnt* i))))
-    ((= (logand addr 3) 0) (irq9-register-read addr))
-    (t 0)))
-
-(defun irq9-write (addr val width)
-  (declare (type u32 addr val) (type u8 width) (ignorable width))
-  (cond
-    ((and (>= addr #x10003000) (< addr #x10003010))
-     (let* ((off (- addr #x10003000))
-            (i (ash off -2)))
-       (declare (type u32 off i))
-       (if (= (logand off 2) 0)
-           (progn
-             (setf (aref *tm9-reload* i) (logand val #xFFFF))
-             (when (and (= width 4) (/= (logand off 2) 2))
-               (let ((nc (logand (ash val -16) #xFFFF)))
-                 (declare (type u16 nc))
-                 (when (and (logbitp 7 nc) (not (logbitp 7 (aref *tm9-cnt* i))))
-                   (setf (aref *tm9-val* i) (aref *tm9-reload* i) (aref *tm9-sub* i) 0))
-                 (setf (aref *tm9-cnt* i) nc))))
-           (let ((nc (logand val #xFFFF)))
-             (declare (type u16 nc))
-             (when (and (logbitp 7 nc) (not (logbitp 7 (aref *tm9-cnt* i))))
-               (setf (aref *tm9-val* i) (aref *tm9-reload* i) (aref *tm9-sub* i) 0))
-             (setf (aref *tm9-cnt* i) nc)))))
-    ((= (logand addr 3) 0) (irq9-register-write addr val)))
+(defun tm9-write-cnt (i nc)
+  "timer I's control takes NC; a start loads the count from the reload value"
+  (declare (type u32 i) (type u16 nc))
+  (when (and (logbitp 7 nc) (not (logbitp 7 (aref *tm9-cnt* i))))
+    (setf (aref *tm9-val* i) (aref *tm9-reload* i) (aref *tm9-sub* i) 0))
+  (setf (aref *tm9-cnt* i) nc)
   nil)
+
+;; The ARM9's interrupt registers and its four timers. A timer is two halves, the count and above it the control, and a
+;; word is both. An address with its low bits set is no register of the interrupts'.
+(defbusmap irq9-window (:bits 32 :sizes (8 16 32) :order :le :aligned :own :open 0)
+  (tm-count #x10003000 2 :count 4 :stride 4 :read (aref *tm9-val* i) :write (setf (aref *tm9-reload* i) (logand v #xFFFF)))
+  (tm-cnt   #x10003002 2 :count 4 :stride 4 :read (aref *tm9-cnt* i) :write (tm9-write-cnt i (logand v #xFFFF)))
+  (registers (:decode #x3 0) :read (irq9-register-read a) :write (irq9-register-write a v)))
 
 (defun mpcore-read (addr width)
   (declare (type u32 addr) (type u8 width) (ignorable width))

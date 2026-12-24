@@ -1370,10 +1370,10 @@ def main() -> int:
         kept = [set(map(str.lower, re.findall(r'\(def(?:parameter|var|global)\s+(\*[^\s()]+\*)', x))) for x in (old, new)]
         if '(defdevice' in new or instances or kept[0] != kept[1] or (tree and set(changed) & set(inside) - set(decoded)):
             names = [*variables, *places, *(v for v, _ in arrays)]
-            asks = [f"(in-package {package})", *made(instances)] + [
+            questions = [f"(in-package {package})", *made(instances)] + [
                 f"(format t \"has {k} ~A~%\" ({'fboundp' if v[0] == '(' else 'boundp'} '{v[1:].split()[0] if v[0] == '(' else v}))"
                 for k, v in enumerate(names)]
-            has = both((old_files, new_files), '\n'.join(asks) + '\n', 'has')
+            has = both((old_files, new_files), '\n'.join(questions) + '\n', 'has')
             if any(h[2] for h in has):
                 print(f'access-sweep: the {"old" if has[0][2] else "new"} files do not load:\n{(has[0] if has[0][2] else has[1])[1][-2000:]}',
                       file=sys.stderr)
@@ -1393,11 +1393,11 @@ def main() -> int:
         # the variables that may hold a structure or an array: one is known by them
         holders = sorted({v for v in named.values() if ':' not in v or v in old and v in new} | set(instances))
         # what each function asks for itself, by the names of QUANTITY, and the numbers that it compares with: a walk changes these most
-        asks = {}
+        asked_for = {}
         for f in functions:
             found = [asked_by(t, [f.name], readers.slots) for t in (old, new)]
-            asks[f.name] = ({bare(acc) for slots, _, _ in found for acc, _ in slots}.union(*(v for _, v, _ in found)),
-                            sorted(set().union(*(n for _, _, n in found))))
+            asked_for[f.name] = ({bare(acc) for slots, _, _ in found for acc, _ in slots}.union(*(v for _, v, _ in found)),
+                                 sorted(set().union(*(n for _, _, n in found))))
 
         def make(limits, one=None, row=None, until=None, alone=False):
             """(settings, program) with LIMITS (aligned, {quantity: what is known}); ONE function alone, up to the setting UNTIL, which is ROW,
@@ -1421,7 +1421,7 @@ def main() -> int:
             if row is not None:
                 settings[until] = row
             return settings, program(package, [one] if one else functions, lists, settings, variables, places, arrays, stubs, watched, given, only,
-                                     constants, against, asks, aligned, instances, together,
+                                     constants, against, asked_for, aligned, instances, together,
                                      dict(zip([*variables, *places], [*(types[bare(v)] for v in variables), *(b or 1 for b in place_bits)])),
                                      holders, until, alone)
 
@@ -1707,9 +1707,9 @@ def main() -> int:
             print(f'  taken as given: {said(v, m)}')
         swept, others = other_modes(root, args.machine, args.mode)
         if others and not args.lisp:
-            asks = set(re.findall(r'\(build-(?:case|has|when|if)\s+\(?\s*(:[\w-]+)', both_texts, re.I)) - {':interp'}
+            builds = set(re.findall(r'\(build-(?:case|has|when|if)\s+\(?\s*(:[\w-]+)', both_texts, re.I)) - {':interp'}
             print(f'  swept as the {swept} build; not as {" or ".join(others)} (--mode)'
-                  + (f', and the text asks for {" ".join(sorted(asks))}' if asks else ''))
+                  + (f', and the text asks for {" ".join(sorted(builds))}' if builds else ''))
         for f, p in only.items():
             print(f'  taken as given: {f} is called only where {p} holds')
         with_rec = functions and recompiled((old_files, new_files), work)

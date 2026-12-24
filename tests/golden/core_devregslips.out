@@ -60,10 +60,8 @@
   defdevreg BOX OTHER: the field A is changed by the bits from 31 of a word of 32
 (defdevreg box other #x34 :read-acts t)
   defdevreg BOX OTHER: :read-acts, and no :read says what a read does
-(defdevreg box other #x34 :moves t)
-  defdevreg BOX OTHER: :moves, and nothing computes what a read gives
 (defdevreg box other #x34 :access :wo :moves t)
-  defdevreg BOX OTHER: :moves, and nothing computes what a read gives
+  defdevreg BOX OTHER: :moves, and a :wo register reads the device's :rest (:rest-moves)
 (defdevice third :size #x10 :width 12)
   defdevice THIRD: :width 12, and 8, 16, 32 and 64 are built
 (defdevice third :size #x10 :order :middle)
@@ -98,3 +96,5 @@
   defdevreg BOX OTHER: :count (2 2) :stride (4) are no rows, each a multiple of the one before and no shorter
 (defdevreg box other (#x34 :count (2 2) :stride (4 #x1000)))
   defdevreg BOX OTHER: its rows from 52 leave a window of 40 bytes
+(defdevice box :size #x40)
+  defdevice BOX: the package CORE has a device of this name already, of 64 bytes and with 12 registers of its own: the later one would take its place

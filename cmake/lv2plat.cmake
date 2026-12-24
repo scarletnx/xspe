@@ -28,9 +28,9 @@ message(STATUS "LV2: ${xspe_lv2_mib} MiB of guest memory in a window of ${XSPE_H
 include(${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake)
 
 # the host functions that src/os/lv2/host.lisp has are its, in the place of the same ones in C
-# on when the machine has something of its own over LV2's calls, which stands on them
+# on when an SPU runs a unit of the machine's: its thread stands on them
 set(xspe_lv2_lisp_default OFF)
-if(XSPE_MACHINE_LV2_LISP)
+if(XSPE_REC_SPU)
     set(xspe_lv2_lisp_default ON)
 endif()
 option(XSPE_LV2_LISP_HOST "LV2: the host functions written in Lisp (src/os/lv2/host.lisp) in the place of the C ones" ${xspe_lv2_lisp_default})
@@ -39,8 +39,6 @@ if(XSPE_LV2_LISP_HOST)
     if(XSPE_REC_SPU)
         xspe_lv2_spu_link(xspe_host_layers ${PROJECT_SOURCE_DIR})
     endif()
-    # what the machine has over LV2's calls itself
-    list(APPEND xspe_host_layers ${XSPE_MACHINE_LV2_LISP})
 endif()
 
 function(lv2_kit_target kit_c kit_host_h)
@@ -136,7 +134,7 @@ function(lv2_program_target t prefix name kit_c lisp_host)
         target_compile_definitions(${t} PRIVATE CTIL_MEDIA_LISP)
     endif()
     xspe_window_target(${t} ${rt} ${rt} OFF)
-    target_include_directories(${t} PRIVATE ${ARGN} ${rt}/lv2 ${rt}/common ${rt}/unix ${rt}/screen ${XSPE_GEN_DIR})
+    target_include_directories(${t} PRIVATE ${ARGN} ${rt}/lv2 ${rt}/console ${rt}/common ${rt}/unix ${rt}/screen ${XSPE_GEN_DIR})
     # the C library's headers for a program with none (string.h, math.h)
     target_include_directories(${t} SYSTEM PRIVATE ${rt}/common/inc)
     # clang passes the link on: ld.lld's own flags behind -Wl

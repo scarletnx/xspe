@@ -1646,9 +1646,10 @@
       (setq *sw-draws* (wrap 32 (+ *sw-draws* 1)) *sw-card-draws* (wrap 32 (+ *sw-card-draws* 1))
             *sw-tris* (wrap 32 (+ *sw-tris* *sw-ntri*)))
       (return-from present-sw-draw 1))
+    (present-sw-pixels-begin gfx)
     (dotimes (u 20)
       (when (= (aref *sw-tx-on* u) 1)
-        (present-sw-write-back (aref *sw-tx-address* u))))
+        (present-sw-texture-back u)))
     (setq *sw-tiles-x* (ceiling (- *sw-rx1* *sw-rx0*) +sw-tile+))
     ;; Prepare CPU fragment lanes lazily on the main thread before parallel tile workers run
     (present-sw-quads-p)
@@ -1695,6 +1696,23 @@
        (case code ,@(reverse arms) (otherwise 0)))))
 (define-sw-store)
 
+;; a depth word of guest memory: MEM-READ and MEM-WRITE have no 24 bits, so such a word is three bytes in its format's order
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun sw-depth-byte-shift (f k)
+    "the bit of a 24-bit word of format F that its byte K holds"
+    (if (eq (getf (tf-props f) :endian) :big) (- 16 (* 8 k)) (* 8 k)))
+  (defun sw-depth-read-form (f bits off)
+    (if (= bits 24)
+        `(logior ,@(loop for k below 3 collect `(ash (mem-read 8 (wrap 32 (+ ea ,(+ off k)))) ,(sw-depth-byte-shift f k))))
+        `(mem-read ,bits (wrap 32 (+ ea ,off)))))
+  (defun sw-depth-write-form (f bits off v)
+    (if (= bits 24)
+        `(let ((word ,v))
+           (declare (type u32 word))
+           ,@(loop for k below 3
+                   collect `(mem-write 8 (wrap 32 (+ ea ,(+ off k))) (logand (ash word ,(- (sw-depth-byte-shift f k))) #xFF))))
+        `(mem-write ,bits (wrap 32 (+ ea ,off)) ,v))))
+
 ;; a pixel of the depth+stencil surface memory stored as its format's fields, over the guest's depth formats
 (defmacro define-sw-store-depth ()
   (let ((seen nil) (arms nil))
@@ -1720,7 +1738,7 @@
                                ((string= nm "S") `(logand (aref *sw-stencil* at) ,mask))
                                (t 0))))
                   (push (if (eql form 0) 0 `(ash ,form ,hi)) parts)))
-              (push `(mem-write ,wb (wrap 32 (+ ea ,off)) (logior 0 ,@(remove 0 parts))) words)
+              (push (sw-depth-write-form f wb off `(logior 0 ,@(remove 0 parts))) words)
               (setq off (+ off (/ wb 8)))))
           (push (tf-code f) seen)
           (push `(,(tf-code f) ,@(nreverse words) 1) arms))))
@@ -1756,7 +1774,7 @@
                      (setq has-s t)
                      (push `(setf (aref *sw-stencil* at) (logand ,field #xFF)) sets)))))
               (when sets
-                (push `(let ((raw (mem-read ,wb (wrap 32 (+ ea ,off)))))
+                (push `(let ((raw ,(sw-depth-read-form f wb off)))
                          (declare (type u32 raw))
                          ,@(nreverse sets))
                       forms))
@@ -1852,6 +1870,14 @@
         (return-from sw-write-back-slot 1))))
   0)
 
+(declaim (notinline present-sw-texture-back))
+(defun present-sw-texture-back (u)
+  "before the pixels of a draw that samples unit U: a target drawn where its texture lies goes back into the memory. A
+   machine whose addresses are not the guest's 32 bits defines it again"
+  (declare (type u32 u))
+  (present-sw-write-back (aref *sw-tx-address* u))
+  nil)
+
 (defun present-sw-write-back (address)
   "the colour or depth surface that holds guest ADDRESS, when drawn since it was last written back,
    stored into guest memory at its pitch -> 1, or 0 (no such surface, or nothing new)"
@@ -1869,6 +1895,45 @@
                                     (aref *sw-sf-pitch* i))))))
       (return-from present-sw-write-back (sw-write-back-slot i))))
   0)
+
+(defun present-sw-write-back-rect (address stride row-bytes rows partial-only)
+  "write back dirty surfaces overlapping 2D rect (ADDRESS, STRIDE, ROW-BYTES, ROWS):
+   PARTIAL-ONLY 1 skips surfaces wholly overwritten by the rect -> count written"
+  (declare (type u64 address) (type u32 stride row-bytes rows) (type u8 partial-only))
+  (when (or (= address 0) (= row-bytes 0) (= rows 0))
+    (return-from present-sw-write-back-rect 0))
+  (let ((written 0))
+    (declare (type u32 written))
+    (dotimes (i +sw-surfaces+ written)
+      (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-dirty* i) 1))
+        (let* ((lo (aref *sw-sf-address* i))
+               (s-row (* (aref *sw-sf-width* i) (texfmt-texel-bytes (aref *sw-sf-format* i))))
+               (s-stride (aref *sw-sf-pitch* i))
+               (ov (present-rows-overlap lo s-stride s-row (aref *sw-sf-height* i)
+                                         address stride row-bytes rows)))
+          (declare (type u64 lo) (type u32 s-row s-stride) (type u8 ov))
+          (when (if (= partial-only 1) (= ov 1) (> ov 0))
+            (when (= (sw-write-back-slot i) 1)
+              (setq written (+ written 1)))))))))
+
+(defun present-sw-invalidate-rect (address stride row-bytes rows)
+  "drop every cached surface whose rows overlap 2D rect (ADDRESS, STRIDE, ROW-BYTES, ROWS) -> count dropped"
+  (declare (type u64 address) (type u32 stride row-bytes rows))
+  (when (or (= address 0) (= row-bytes 0) (= rows 0))
+    (return-from present-sw-invalidate-rect 0))
+  (let ((dropped 0))
+    (declare (type u32 dropped))
+    (dotimes (i +sw-surfaces+ dropped)
+      (when (= (aref *sw-sf-used* i) 1)
+        (let* ((lo (aref *sw-sf-address* i))
+               (s-row (* (aref *sw-sf-width* i) (texfmt-texel-bytes (aref *sw-sf-format* i))))
+               (s-stride (aref *sw-sf-pitch* i)))
+          (declare (type u64 lo) (type u32 s-row s-stride))
+          (when (> (present-rows-overlap lo s-stride s-row (aref *sw-sf-height* i)
+                                         address stride row-bytes rows) 0)
+            (present-sw-gpu-forget-slot i)
+            (setf (aref *sw-sf-used* i) 0 (aref *sw-sf-dirty* i) 0)
+            (setq dropped (+ dropped 1))))))))
 
 (defmacro maybe-touch-visible-sw ()
   (let ((sym (and (find-package :lib) (find-symbol "KIT-TOUCH-VISIBLE-P" :lib))))

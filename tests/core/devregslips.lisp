@@ -31,7 +31,6 @@
 (defdevreg box other #x34 :fields ((a 0 1 :ro nil :keep)))
 (defdevreg box other #x34 :fields ((a 0 2 :clear-by 31)))
 (defdevreg box other #x34 :read-acts t)
-(defdevreg box other #x34 :moves t)
 (defdevreg box other #x34 :access :wo :moves t)
 (defdevice third :size #x10 :width 12)
 (defdevice third :size #x10 :order :middle)
@@ -50,3 +49,4 @@
 (defdevreg box other (#x34 :count (3 2) :stride (4 8)))
 (defdevreg box other (#x34 :count (2 2) :stride (4)))
 (defdevreg box other (#x34 :count (2 2) :stride (4 #x1000)))
+(defdevice box :size #x40)

@@ -203,24 +203,10 @@
 (defdevreg csnd capture-size    (#x408 :count 2 :stride 16) :place (aref *csnd-regs* (+ 258 (* i 4))))
 (define-device-access csnd :read csnd-register-read :write csnd-register-write)
 
-;;; BY HAND (#4131): two windows, and in the first an unaligned offset is no register, which a device's declaration
-;;; cannot say. Wanted: DEFDEVICE.
-(defun dsp-read (addr width)
-  (declare (type u32 addr) (type u8 width) (ignorable width))
-  (let ((moff (logand addr #xFFF)))
-    (declare (type u32 moff))
-    (if (and (>= moff #x400) (< moff #xC00))
-        (csnd-register-read (- moff #x400))
-        (if (= (logand addr 3) 0) (dsp-register-read addr) 0))))
-
-(defun dsp-write (addr val width)
-  (declare (type u32 addr val) (type u8 width) (ignorable width))
-  (let ((moff (logand addr #xFFF)))
-    (declare (type u32 moff))
-    (if (and (>= moff #x400) (< moff #xC00))
-        (csnd-register-write (- moff #x400) val)
-        (when (= (logand addr 3) 0) (dsp-register-write addr val))))
-  nil)
+;; The host's window of 4 KiB: CSND's at 400h to BFFh, else a register of DSP's where an aligned address reaches one
+(defbusmap dsp-window (:bits 12 :sizes (8 16 32) :order :le :aligned :own :open 0)
+  (csnd #x400 #x800 :read (csnd-register-read off) :write (csnd-register-write off v))
+  (host (:decode #x3 0) :read (dsp-register-read a) :write (dsp-register-write a v)))
 
 (defun dsp-step-tick (steps)
   (declare (type u32 steps))

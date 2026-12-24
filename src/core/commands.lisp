@@ -157,7 +157,8 @@
         (multiple-value-bind (mask match fields) (parse-encoding encoding bits)
           (declare (ignore match))
           (unless (= (ldb (byte (- bits width) 0) mask) 0)
-            (error "~S ~S: the encoding ~S has fixed bits after its first item, which decodes alone; say them with :when" set name encoding))
+            (error "~S ~S: the encoding ~S has fixed bits after its first item, which decodes alone; say them with :when"
+                   set name encoding))
           (let ((operands (remove-if (lambda (f) (>= (second f) (- bits width))) fields)))
             (when (and (> bits width) (getf props :then))
               (error "~S ~S: its items are operands (~S) and :then rows at once" set name encoding))
@@ -182,15 +183,21 @@
     "INSN's rows as ((COUNT FORM ...) ...), COUNT 1, a form or t; the :end forms second"
     (let ((rows nil) (end nil) (answers (getf (command-set (insn-isa insn)) :answers)))
       (loop for (row . more) on (getf (insn-props insn) :then)
-            do (cond ((atom row) (unless answers (error "~S ~S: the row ~S is an answer, and the set answers nothing" (insn-isa insn) (insn-name insn) row))
+            do (cond ((atom row)
+                      (unless answers
+                        (error "~S ~S: the row ~S is an answer, and the set answers nothing" (insn-isa insn) (insn-name insn) row))
                       (push (list 1 row) rows))
-                     ((eq (first row) :end) (when more (error "~S ~S: a row after :end" (insn-isa insn) (insn-name insn))) (setq end (rest row)))
+                     ((eq (first row) :end)
+                      (when more (error "~S ~S: a row after :end" (insn-isa insn) (insn-name insn)))
+                      (setq end (rest row)))
                      ((eq (first row) :times)
                       (when (and (eq (second row) t) more
-                                 (not (and (consp (first more)) (eq (car (first more)) :end) (getf (command-set (insn-isa insn)) :step))))
+                                 (not (and (consp (first more)) (eq (car (first more)) :end)
+                                           (getf (command-set (insn-isa insn)) :step))))
                         (error "~S ~S: a row after the one that takes all that come" (insn-isa insn) (insn-name insn)))
                       (push (rest row) rows))
-                     ((keywordp (first row)) (error "~S ~S: the row ~S; there are :times and :end" (insn-isa insn) (insn-name insn) row))
+                     ((keywordp (first row))
+                      (error "~S ~S: the row ~S; there are :times and :end" (insn-isa insn) (insn-name insn) row))
                      (t (push (cons 1 row) rows))))
       (values (nreverse rows) end)))
 
@@ -254,7 +261,8 @@
 
   (defun command-fields (insn form)
     "FORM with INSN's fields bound"
-    (let ((fields (append (mapcar (lambda (f) (list (first f) `(ldb (byte ,(third f) ,(second f)) insn) (third f))) (insn-fields insn))
+    (let ((fields (append (mapcar (lambda (f) (list (first f) `(ldb (byte ,(third f) ,(second f)) insn) (third f)))
+                                  (insn-fields insn))
                           (mapcar (lambda (o) (list (first o) (second o) nil)) (getf (insn-props insn) :operands)))))
       (setq fields (remove-if-not (lambda (f) (names-p form (first f))) fields))
       (if fields
@@ -275,12 +283,14 @@
       (dolist (g groups)
         (loop for (i . more) on g
               do (when (and more (null (getf (insn-props i) :when)))
-                   (error "~S: ~A and ~A have one encoding, and only a :when tells such commands apart" set (insn-name i) (insn-name (first more))))))
+                   (error "~S: ~A and ~A have one encoding, and only a :when tells such commands apart"
+                          set (insn-name i) (insn-name (first more))))))
       ;; GROUPS becomes ((its first command . its form) ...)
       (setq groups (mapcar (lambda (g)
                              (cons (first g)
                                    (let ((clauses (loop for i in g
-                                                        collect (list (if (getf (insn-props i) :when) (command-fields i (getf (insn-props i) :when)) t)
+                                                        for given = (getf (insn-props i) :when)
+                                                        collect (list (if given (command-fields i given) t)
                                                                       (command-fields i (funcall leaf i))))))
                                      (cond ((eq (first (first clauses)) t) (second (first clauses)))
                                            ((every (lambda (c) (equal (second c) unknown)) clauses) unknown)
@@ -290,7 +300,9 @@
       (setq groups (remove-if (lambda (g)
                                 (and (equal (cdr g) unknown)
                                      (notany (lambda (o) (let ((both (logand (insn-mask (car o)) (insn-mask (car g)))))
-                                                           (and (not (eq o g)) (= (logand both (insn-match (car o))) (logand both (insn-match (car g)))))))
+                                                           (and (not (eq o g))
+                                                                (= (logand both (insn-match (car o)))
+                                                                   (logand both (insn-match (car g)))))))
                                              groups)))
                               groups))
       (decode-tree (mapcar #'car groups) 0 (lambda (i) (cdr (assoc i groups))) unknown)))
@@ -318,7 +330,8 @@
   "the first item of the command NAME of SET, made at run time: a field that is not named is 0, and a value is cut to its field"
   (let ((i (find-insn set (command-symbol set (symbol-name name)))))   ; the caller's package may be another
     (dolist (f fields)
-      (unless (find (first f) (insn-fields i) :key #'first :test #'string=) (error "COMMAND-WORD ~S ~S: no field ~S" set name (first f))))
+      (unless (find (first f) (insn-fields i) :key #'first :test #'string=)
+        (error "COMMAND-WORD ~S ~S: no field ~S" set name (first f))))
     `(logior ,(insn-match i)
              ,@(loop for (f pos bits) in (insn-fields i)
                      for given = (find f fields :key #'first :test #'string=)
@@ -341,7 +354,8 @@
        (declare (type (unsigned-byte ,(getf (command-set set) :width)) insn) (ignorable insn))
        ,(command-tree set (lambda (i) (let ((c (assoc i names))) (if c (cdr c) other))) other))))
 
-(defmacro defcommands (name &rest options &key (width 32) state with (order :be) items item word left at step begin done unknown answers more doc)
+(defmacro defcommands (name &rest options
+                       &key (width 32) state with (order :be) items item word left at step begin done unknown answers more doc)
   "the header"
   (declare (ignore begin done unknown with item))
   (unless (member order '(:be :le)) (error "DEFCOMMANDS ~S: :order ~S is not :be or :le" name order))
@@ -350,7 +364,8 @@
   (when (and more (null answers)) (error "DEFCOMMANDS ~S: :more ~S is added to an answer, and there is no :answers" name more))
   (when (and step (or left at)) (error "DEFCOMMANDS ~S: :step beside :left and :at" name))
   (when (not (eq (null left) (null at))) (error "DEFCOMMANDS ~S: :left and :at go together" name))
-  (when (and (or left step) (null word)) (error "DEFCOMMANDS ~S: a stream's items come one by one, so :word says where the command is kept" name))
+  (when (and (or left step) (null word))
+    (error "DEFCOMMANDS ~S: a stream's items come one by one, so :word says where the command is kept" name))
   (let ((definer (intern (format nil "DEFINE-~A-COMMAND" name))) (type (if (consp state) (first state) state)))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -372,7 +387,8 @@
          (unknown (command-value set (getf info :unknown)))
          (first-item (and (getf info :items) (null word) (command-item set 0))))
     (when (and release (not step)) (error "DEFINE-COMMANDS ~S: :release ends a command that has a :step, and there is none" set))
-    (when (and (getf info :done) (not left)) (error "DEFINE-COMMANDS ~S: :done is after the last item, and without :left nobody counts them" set))
+    (when (and (getf info :done) (not left))
+      (error "DEFINE-COMMANDS ~S: :done is after the last item, and without :left nobody counts them" set))
     (labels ((collected (i) (getf (insn-props i) :takes))
              (body (i) (command-value set (insn-body i)))
              (end (i) (nth-value 1 (command-rows i)))
@@ -381,7 +397,8 @@
                (command-tree set
                              (lambda (i)
                                (when (and (end i) (not counted) (not released))
-                                 (error "DEFINE-COMMANDS ~S: ~A has an :end, and without :left or a :release nobody knows it" set (insn-name i)))
+                                 (error "DEFINE-COMMANDS ~S: ~A has an :end, and without :left or a :release nobody knows it"
+                                        set (insn-name i)))
                                (let ((keep `(setf ,(if (collected i) (command-item set '(+ at 1)) 0) ,v)))
                                  (cond ((and (collected i) counted) `(progn ,keep nil))
                                        ((collected i)
@@ -440,7 +457,9 @@
                           ,@(getf info :begin)
                           ;; the step counts from here only where items follow: else the next one is a command again
                           ,(let ((stays `(setf ,word insn ,step 1)))
-                             (command-tree set (lambda (i) (if (or (collected i) (command-rows i) (end i)) `(progn ,stays ,(body i)) (body i)))
+                             (command-tree set
+                                           (lambda (i)
+                                             (if (or (collected i) (command-rows i) (end i)) `(progn ,stays ,(body i)) (body i)))
                                            `(progn ,stays ,unknown))))
                         (let ((insn ,word) (at (- ,step 1)))
                           (declare (type ,unit insn) (type u32 at) (ignorable insn at))

@@ -32,6 +32,7 @@ The long-term goal is **zero hand-written glue and zero external SDK/compiler lo
   * [Audio](#audio)
   * [Input](#input)
   * [Files and threads](#files-and-threads)
+  * [What the consoles share](#what-the-consoles-share)
   * [The program's folder](#the-programs-folder)
   * [What the core asks of LV2](#what-the-core-asks-of-lv2)
 * [Verification and bring-up gate](#verification-and-bring-up-gate)
@@ -179,11 +180,12 @@ full every block is dropped and made again, at about 80 microseconds each: a sce
 end how often the region was full.
 
 The N64 recompiles by default; the GBA interprets, as that was the faster way in its heavy frames (its `machine.cmake` says
-so), and recompiles with `-DXSPE_MACHINE_INTERP=OFF`. A kit that recompiles, of a machine that names a guest for them
-(`XSPE_MACHINE_REC_SPU`, today the N64's RSP), also writes that guest's code for the SPUs: the switch `rec-spu`, on for it.
+so), and recompiles with `-DXSPE_MACHINE_INTERP=OFF`. A kit that recompiles, of a machine that names a unit for them
+(`XSPE_MACHINE_REC_SPU`, today the N64's RSP), also writes that unit's code for the SPUs: the switch `rec-spu`, on for it.
 `cbcaot_ppc64` ahead-of-time compilation needs none of this.
 
-In such a kit the N64's RSP runs on an SPU (`src/sys/n64/rspspu.lisp`): one SPU thread takes jobs, each a run of the RSP up to
+In such a kit the N64's RSP, which the machine declares as a unit (`defunit`, `src/sys/n64/sp.lisp`), runs on an SPU
+(`src/rec/spulink.lisp`): one SPU thread takes jobs, each a run of the RSP up to
 an instruction that is the PPU's, such as the start of a DMA. `--no-rsp-spu` leaves the RSP to the PPU. Where LV2 gives no SPU
 the log has the call and its error, and the PPU runs the RSP. `--rsp-spu-check N` lets the PPU run each job again up to field
 N and says what differs.
@@ -247,6 +249,16 @@ are not documented.
 `XSPE_FILE_HOST=lv2_fs` reads images and saves from `/dev_hdd0/` and `/dev_usb000/` via direct `sys_fs_*` syscalls.
 Threading uses `sys_ppu_thread_*` and LV2 mutex/cond syscalls (single-threaded deterministic scheduler first in
 Phase 1).
+
+### What the consoles share
+
+A console with no C library needs the same host layer whatever its system: the log and the options file, the guest
+memory calls, the files and saves, the screen, and the recompiler's blocks and links. That is in
+`tools/ctil/resolute/console/`, included by the system's own file, which gives it the primitives:
+[conhost.h](../tools/ctil/resolute/console/conhost.h) stands on `gfs_*` (files), `con_tty`, `con_usec`, `con_dir`
+and `con_fatal`, whose errors are the `CON_FS_E*` codes of `concodes.h`;
+[concode.h](../tools/ctil/resolute/console/concode.h) on `con_code_base` and `con_code_put`. `lv2.c`, `scrlv2.c`,
+`mathlv2.c` and `codelv2.c` have what is LV2's: its calls, its threads and locks, its start and end.
 
 ### The program's folder
 

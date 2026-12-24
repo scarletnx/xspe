@@ -40,7 +40,8 @@
             cmd-context make-cmd-context copy-cmd-context
             cmd-ctx-known cmd-ctx-dirty cmd-ctx-stale cmd-ctx-in-flight cmd-ctx-scopes
             cmd-ctx-mark-mem-written cmd-ctx-clobber
-            cmdplan-initial-state cmdplan-cache-cover cmdplan-solve cmdplan-solve-stages cmdplan-verify)
+            cmdplan-initial-state cmdplan-cache-cover cmdplan-solve cmdplan-solve-stages cmdplan-verify
+            *cmdplan-refuse-tag* cmdplan-refuse)
           :core))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -75,6 +76,7 @@
     initial-items      ; explicit list of items to synthesize (overrides initial; for arrayed commands)
     barrier-args       ; argument list when synthesizing this command as a cache barrier/invalidator
     (barrier-p nil)    ; t when this command may be synthesized automatically as a cache flush/invalidation
+    (no-effect nil)    ; t when this command is an explicitly declared no-op
     (post-op nil)      ; t when this :forbids command is a post-scope fence/release (ordered after scope close)
     (role-rank 50))    ; tie-break rank ONLY between DAG-independent commands
 
@@ -139,7 +141,7 @@
                                                  drains opens closes inside forbids clobbers (cost 1)
                                                  (initial nil initial-p) (initial-items nil initial-items-p)
                                                  (barrier-args nil barrier-args-p) (barrier-p nil barrier-p-set)
-                                                 (post-op nil) (role-rank 50))
+                                                 (no-effect nil) (post-op nil) (role-rank 50))
     (let* ((isa (cmd-isa isa-name))
            (key (cmd-key-name cmd-name))
            (forb (if (listp forbids) forbids (list forbids)))
@@ -157,6 +159,7 @@
                   :initial initial :initial-items initial-items
                   :barrier-args (if barrier-args-p barrier-args '(0))
                   :barrier-p bp
+                  :no-effect no-effect
                   :post-op post-op
                   :role-rank role-rank)))
       (setf (gethash key (cis-effect-map isa)) spec
@@ -240,17 +243,34 @@
         (setf (getf out k) v))
       out))
 
-  (defun cmd-resolve-item (isa item)
-    "Resolve ITEM in ISA to its effective plist, applying ISA's :resolve-op and any CMD-TAGGED overrides."
+  (defvar *cmdplan-refuse-tag* nil
+    "When non-nil, CMDPLAN-REFUSE throws (:refused msg) to this CATCH tag instead of signaling ERROR.")
+
+  (defun cmdplan-refuse (fmt &rest args)
+    "Refuse an invalid or unmodelled command-list case by name (ERROR by default, or THROW when *CMDPLAN-REFUSE-TAG* is bound)."
+    (let ((msg (apply #'format nil fmt args)))
+      (if *cmdplan-refuse-tag*
+          (throw *cmdplan-refuse-tag* (list :refused msg))
+          (error "~A" msg))))
+
+  (defun cmd-resolve-item (isa item &key (errorp t))
+    "Resolve ITEM in ISA to its effective plist, applying ISA's :resolve-op and any CMD-TAGGED overrides.
+     Refuses unregistered commands by name when ERRORP is true (unless explicitly tagged with CMD-TAGGED)."
     (let* ((head (cmd-item-head item))
-           (spec (and head (not (keywordp head)) (gethash (cmd-key-name head) (cis-effect-map isa))))
-           (eff (cmd-effect-to-plist spec)))
-      (when (cis-resolve-op isa)
-        (let ((refined (funcall (cis-resolve-op isa) isa (cmd-strip-item item) eff)))
-          (when refined (setq eff refined))))
-      (let ((ov (cmd-item-overrides item)))
-        (when ov (setq eff (cmd-merge-plist eff ov))))
-      eff))
+           (spec (and head (not (keywordp head)) (gethash (cmd-key-name head) (cis-effect-map isa)))))
+      (when (and head (not (keywordp head)) (null spec) (not (cmd-tagged-p item)))
+        (if errorp
+            (cmdplan-refuse "cmdplan ~S: command ~S has no declared effects; register it or tag with cmd-tagged"
+                            (cis-name isa) head)
+            (return-from cmd-resolve-item
+              (append (cmd-effect-to-plist nil) (list :unknown-command head)))))
+      (let ((eff (cmd-effect-to-plist spec)))
+        (when (cis-resolve-op isa)
+          (let ((refined (funcall (cis-resolve-op isa) isa (cmd-strip-item item) eff)))
+            (when refined (setq eff refined))))
+        (let ((ov (cmd-item-overrides item)))
+          (when ov (setq eff (cmd-merge-plist eff ov))))
+        eff)))
 
   ;;; ---- Context helpers ------------------------------------------------------------------------------
 
@@ -279,22 +299,71 @@
           ((ces-has-initial spec) (list (cons (ces-name spec) (ces-initial spec))))
           (t nil)))
 
+  (defun cmd-sink-writer-p (eff)
+    "T when EFF performs a memory read/write (a real GPU/DMA op such as a draw, never a scrambled state setter)."
+    (or (getf eff :mem-writes) (getf eff :mem-reads)))
+
+  (defun cmd-sink-effect-p (eff)
+    "T when EFF performs a memory read/write or runs inside a scope (an effectful GPU/DMA op, not a pure state setter)."
+    (or (getf eff :mem-writes) (getf eff :mem-reads) (getf eff :inside)))
+
   (defun cmdplan-initial-state (isa-name wanted-items &key context)
     "Derive the missing initial-state commands required before WANTED-ITEMS on CONTEXT (default: empty).
      Computes the transitive closure of every state resource read by WANTED-ITEMS and by any synthesized
      initializers, choosing the cheapest initializer for each unknown state.
+     A state written ONLY between two readers (R1 < W < R2) is NOT considered provided for R1, so its
+     neutral initializer is synthesized before R1 rather than hoisting W before R1.
      -> (values synthesized-items missing-states)"
     (let* ((isa (cmd-isa isa-name))
            (known (if context (copy-list (cmd-ctx-known context)) nil))
            (provided (copy-list known))
+           (effs (mapcar (lambda (it) (cmd-resolve-item isa it)) wanted-items))
+           (first-read (make-hash-table :test #'equal))
+           (last-read (make-hash-table :test #'equal))
+           (first-write (make-hash-table :test #'equal))
+           (has-sink-writer (make-hash-table :test #'equal))
            (synth nil)
            (missing nil)
            (work nil))
-      (flet ((note-item (it)
+      (loop for eff in effs for idx from 0 do
+        (dolist (r (getf eff :reads))
+          (unless (gethash r first-read) (setf (gethash r first-read) idx))
+          (setf (gethash r last-read) idx))
+        (let ((sink-w (cmd-sink-writer-p eff)))
+          (dolist (w (getf eff :writes))
+            (when sink-w (setf (gethash w has-sink-writer) t))
+            (unless (or (gethash w first-write)
+                        (member w (getf eff :reads) :test #'equal))
+              (setf (gethash w first-write) idx)))))
+      ;; A state is provided by WANTED-ITEMS only if its first writer precedes (or is on) its first reader,
+      ;; OR (scrambled setup) no writer of it is a sink/draw op, no reader appears after its first writer,
+      ;; AND the state either has no neutral default or its first reader is a setup/RMW op rather than a
+      ;; draw/sink op.
+      ;; Otherwise synthesize the neutral initializer before the first reader (or report missing) so a
+      ;; trailing state write or draw-written counter (e.g. GET_REPORT, draw or GET_REPORT, CLEAR_REPORT_VALUE,
+      ;; draw) is never hoisted ahead and is judged consistently with the DAG.
+      (let ((evec (coerce effs 'vector)))
+        (maphash (lambda (w fw)
+                   (let* ((fr (gethash w first-read))
+                          (lr (gethash w last-read))
+                          (fr-eff (and fr (aref evec fr)))
+                          (fr-sink (and fr-eff
+                                        (not (member w (getf fr-eff :writes) :test #'equal))
+                                        (cmd-sink-effect-p fr-eff)))
+                          (any-w-sink (gethash w has-sink-writer))
+                          (has-def (some #'ces-has-initial (cmd-writers-of isa-name w))))
+                     (unless (and fr (< fr fw)
+                                  (or any-w-sink
+                                      (and lr (< fw lr))
+                                      (and has-def fr-sink)))
+                       (pushnew w provided :test #'equal))))
+                 first-write))
+      (dolist (eff effs)
+        (dolist (r (getf eff :reads)) (pushnew r work :test #'equal)))
+      (flet ((note-synth (it)
                (let ((eff (cmd-resolve-item isa it)))
                  (dolist (w (getf eff :writes)) (pushnew w provided :test #'equal))
                  (dolist (r (getf eff :reads)) (pushnew r work :test #'equal)))))
-        (dolist (it wanted-items) (note-item it))
         (loop while work do
           (let ((req (pop work)))
             (unless (or (member req provided :test #'equal) (member req missing :test #'equal))
@@ -305,16 +374,22 @@
                            (items (cmd-spec-initial-items best)))
                       (dolist (it items)
                         (push it synth)
-                        (note-item it)))))))))
+                        (note-synth it)))))))))
       (values (nreverse synth) (nreverse missing))))
 
-  ;;; ---- 2. Minimum-cost cache flush/invalidation/drain cover solver ----------------------------------
+  ;;; ---- 2. Minimum-cost cache flush/invalidation/drain cover solver (shared WEIGHTED-SET-COVER) ------
+
+  (defun cmd-barrier-emit-rank (spec)
+    "Flushes and drains precede pure read-cache invalidations so write-back buffers hit memory before L2 invalidation."
+    (if (or (ces-cache-flushes spec) (ces-drains spec)) 0 1))
 
   (defun cmdplan-cache-cover (isa-name &key need-flushes need-invalidates need-drains forbidden-scopes allow-filter)
     "Find the minimum-cost set of barrier commands in ISA-NAME that covers:
        - NEED-FLUSHES      (:write caches that must be flushed)
        - NEED-INVALIDATES  (:read caches that must be invalidated)
        - NEED-DRAINS       (queues whose in-flight reads must drain)
+     Delegates to core's shared exact bitmask-DP WEIGHTED-SET-COVER (src/core/passplan.lisp), which is
+     exact for any number of candidate barriers when the combined requirement count <= 16.
      Excludes barriers whose :forbids intersects FORBIDDEN-SCOPES (pass nil when hoisting out of scopes).
      ALLOW-FILTER, when non-nil, is (lambda (cmd-effect-spec) -> bool).
      -> (values items total-cost) or (values nil nil) if uncovered."
@@ -324,59 +399,33 @@
            (nd (remove-duplicates need-drains :test #'equal)))
       (when (and (null nf) (null ni) (null nd))
         (return-from cmdplan-cache-cover (values nil 0)))
-      (let* ((cands (loop for e in (cis-effects isa)
-                          when (and (ces-barrier-p e)
-                                    (or (intersection nf (ces-cache-flushes e) :test #'equal)
-                                        (intersection ni (ces-cache-invalidates e) :test #'equal)
-                                        (intersection nd (ces-drains e) :test #'equal))
-                                    (null (intersection forbidden-scopes (ces-forbids e) :test #'equal))
-                                    (or (null allow-filter) (funcall allow-filter e)))
-                            collect e))
-             (m (length cands))
-             (best-set nil)
-             (best-cost nil))
-        (when (> m 16)
-          ;; Greedy fallback only if an ISA declares > 16 relevant barriers at once
-          (let ((rem-f (copy-list nf)) (rem-i (copy-list ni)) (rem-d (copy-list nd))
-                (picked nil) (tot 0))
-            (loop while (or rem-f rem-i rem-d) do
-              (let ((pick nil) (best-score nil))
-                (dolist (e cands)
-                  (let ((cov (+ (length (intersection rem-f (ces-cache-flushes e) :test #'equal))
-                                (length (intersection rem-i (ces-cache-invalidates e) :test #'equal))
-                                (length (intersection rem-d (ces-drains e) :test #'equal)))))
-                    (when (> cov 0)
-                      (let ((score (/ (float (max 1 (ces-cost e))) cov)))
-                        (when (or (null best-score) (< score best-score))
-                          (setq pick e best-score score))))))
-                (unless pick (return-from cmdplan-cache-cover (values nil nil)))
-                (push pick picked)
-                (incf tot (ces-cost pick))
-                (setq rem-f (set-difference rem-f (ces-cache-flushes pick) :test #'equal)
-                      rem-i (set-difference rem-i (ces-cache-invalidates pick) :test #'equal)
-                      rem-d (set-difference rem-d (ces-drains pick) :test #'equal))))
-            (return-from cmdplan-cache-cover
-              (values (mapcar (lambda (e) (cons (ces-name e) (ces-barrier-args e))) (nreverse picked)) tot))))
-        ;; Exact subset search (like core:order-cover)
-        (dotimes (mask (ash 1 m))
-          (let ((got-f nil) (got-i nil) (got-d nil) (cost 0) (chosen nil))
-            (loop for e in cands for bit from 0
-                  when (logbitp bit mask) do
-                    (incf cost (ces-cost e))
-                    (push e chosen)
-                    (dolist (x (ces-cache-flushes e)) (pushnew x got-f :test #'equal))
-                    (dolist (x (ces-cache-invalidates e)) (pushnew x got-i :test #'equal))
-                    (dolist (x (ces-drains e)) (pushnew x got-d :test #'equal)))
-            (when (and (subsetp nf got-f :test #'equal)
-                       (subsetp ni got-i :test #'equal)
-                       (subsetp nd got-d :test #'equal)
-                       (or (null best-cost)
-                           (< cost best-cost)
-                           (and (= cost best-cost) (< (length chosen) (length best-set)))))
-              (setq best-cost cost best-set (nreverse chosen)))))
-        (if best-set
-            (values (mapcar (lambda (e) (cons (ces-name e) (ces-barrier-args e))) best-set) best-cost)
-            (values nil nil)))))
+      (let* ((reqs (append (mapcar (lambda (x) (cons :flush x)) nf)
+                           (mapcar (lambda (x) (cons :inv x)) ni)
+                           (mapcar (lambda (x) (cons :drain x)) nd)))
+             (k (length reqs))
+             (full-mask (1- (ash 1 k)))
+             (cands nil))
+        (dolist (e (cis-effects isa))
+          (when (and (ces-barrier-p e)
+                     (null (intersection forbidden-scopes (ces-forbids e) :test #'equal))
+                     (or (null allow-filter) (funcall allow-filter e)))
+            (let ((mask 0))
+              (loop for req in reqs for bit from 0 do
+                (let ((ok (ecase (car req)
+                            (:flush (member (cdr req) (ces-cache-flushes e) :test #'equal))
+                            (:inv   (member (cdr req) (ces-cache-invalidates e) :test #'equal))
+                            (:drain (member (cdr req) (ces-drains e) :test #'equal)))))
+                  (when ok (setq mask (logior mask (ash 1 bit))))))
+              (when (/= mask 0)
+                (push (list e mask (ces-cost e)) cands)))))
+        (multiple-value-bind (chosen total-cost cov)
+            (weighted-set-cover full-mask (nreverse cands))
+          (declare (ignore cov))
+          (if chosen
+              (let ((ordered (stable-sort (copy-list chosen) #'< :key #'cmd-barrier-emit-rank)))
+                (values (mapcar (lambda (e) (cons (ces-name e) (ces-barrier-args e))) ordered)
+                        total-cost))
+              (values nil nil))))))
 
   ;;; ---- 3. Effect-driven DAG construction & topological schedule -------------------------------------
 
@@ -416,9 +465,10 @@
     "Check what cache flushes, cache invalidations, and queue drains EFF needs on CTX.
      -> (values need-flushes need-invalidates need-drains)"
     (let ((nf nil) (ni nil) (nd nil) (q (getf eff :queue)))
-      ;; 1. Reading a stale :read cache requires invalidation
+      ;; 1. Reading a stale :read cache (or alias-flagged :force-stale) requires invalidation
       (dolist (cr (getf eff :cache-reads))
-        (when (member cr (cmd-ctx-stale ctx) :test #'equal)
+        (when (or (member cr (cmd-ctx-stale ctx) :test #'equal)
+                  (member cr (getf eff :force-stale) :test #'equal))
           (pushnew cr ni :test #'equal)))
       ;; 2. Reading memory backed by a dirty :write cache requires flushing that write cache
       (dolist (mr (getf eff :mem-reads))
@@ -444,8 +494,10 @@
               (pushnew rc ni :test #'equal)))))
       (values (nreverse nf) (nreverse ni) (nreverse nd))))
 
-  (defun cmd-build-dag (items effs &optional ctx)
-    "Build adjacency list ADJ (vector of index lists) and INDEG (vector of ints) over ITEMS/EFFS."
+  (defun cmd-build-dag (items effs &optional ctx (synth-count 0) isa)
+    "Build adjacency list ADJ (vector of index lists) and INDEG (vector of ints) over ITEMS/EFFS.
+     Indices < SYNTH-COUNT are synthesized initial-state commands whose internal order is pure RAW
+     and which precede all user commands (>= SYNTH-COUNT)."
     (let* ((n (length items))
            (adj (make-array n :initial-element nil))
            (indeg (make-array n :initial-element 0))
@@ -473,50 +525,88 @@
                          (w (push i pure-w) (push i all-w))
                          (r (push i pure-r)))))
                (setq pure-w (nreverse pure-w) rw (nreverse rw) pure-r (nreverse pure-r) all-w (nreverse all-w))
-               ;; Pure writers precede read-modify-writers (e.g. LOAD before PROGRAM chunks)
-               (dolist (w pure-w)
-                 (dolist (m rw) (add-edge w m)))
-               ;; Preserve relative order among read-modify-writers (e.g. sequential program upload chunks)
-               (loop for (a b) on rw while b do (add-edge a b))
+               ;; Pure writers vs read-modify-writers (e.g. LOAD 0, PROGRAM A, LOAD 16, PROGRAM B):
+               ;; Synthesized pure writers (< synth-count) precede all RMWs. User pure writers are
+               ;; hoisted before RMWs ONLY for scrambled initial setup (no prior writer and ST unknown
+               ;; in CTX); otherwise preserve exact sequential interleaving across all user writers.
+               (when rw
+                 (let* ((synth-pw (remove-if-not (lambda (w) (< w synth-count)) pure-w))
+                        (user-pw (remove-if (lambda (w) (< w synth-count)) pure-w))
+                        (known-in-ctx (and ctx (member st (cmd-ctx-known ctx) :test #'equal)))
+                        (first-rw (first rw))
+                        (any-before-rw (or synth-pw (some (lambda (w) (< w first-rw)) user-pw))))
+                   (dolist (w synth-pw)
+                     (dolist (m rw) (add-edge w m)))
+                   (if (and user-pw (not any-before-rw) (not known-in-ctx))
+                       (progn
+                         (loop for (a b) on user-pw while b do (add-edge a b))
+                         (dolist (w user-pw) (dolist (m rw) (add-edge w m)))
+                         (loop for (a b) on rw while b do (add-edge a b)))
+                       (let ((user-all-w (remove-if (lambda (w) (< w synth-count)) all-w)))
+                         (loop for (a b) on user-all-w while b do (add-edge a b))))))
                ;; Writers vs pure readers
                (cond
                  ((null all-w) nil)
                  ((= (length all-w) 1)
-                  ;; Single writer of ST: if ST is already known in CTX and readers appear BOTH before and
-                  ;; after W (e.g. draw1 -> SET_CULL_FACE -> draw2), keep W strictly between them; otherwise
-                  ;; W is the stage's setup for ST and precedes every reader (reordering scrambled setup).
+                  ;; Single writer of ST: synthesized initializers (< synth-count) always precede every reader.
+                  ;; For a user writer (>= synth-count), if user readers appear BOTH before and after W
+                  ;; (mid-stage state change such as draw1 -> SET_CULL_FACE -> draw2), NEVER hoist W before R1.
+                  ;; If all user readers precede W and W is a sink/effectful op (e.g. GET_REPORT, draw), OR
+                  ;; ST was already known in CTX, OR ST has a neutral default and every reader is a sink op,
+                  ;; preserve R -> W; only reorder W before R for scrambled pure-setter setup of unknown state.
                   (let* ((w (first all-w))
-                         (has-before (some (lambda (r) (< r w)) pure-r))
-                         (has-after (some (lambda (r) (> r w)) pure-r)))
-                    (if (and ctx has-before has-after (member st (cmd-ctx-known ctx) :test #'equal))
-                        (dolist (r pure-r)
-                          (if (< r w) (add-edge r w) (add-edge w r)))
-                        (dolist (r pure-r) (add-edge w r)))))
+                         (user-r (remove-if (lambda (r) (< r synth-count)) pure-r))
+                         (has-before (and (>= w synth-count) (some (lambda (r) (< r w)) user-r)))
+                         (has-after (and (>= w synth-count) (some (lambda (r) (> r w)) user-r)))
+                         (w-sink (and (>= w synth-count) (cmd-sink-writer-p (aref effs w))))
+                         (all-r-sink (and user-r
+                                          (every (lambda (r) (cmd-sink-effect-p (aref effs r))) user-r)))
+                         (has-def (and isa (some #'ces-has-initial (cmd-writers-of (cis-name isa) st)))))
+                    (cond
+                      ((< w synth-count)
+                       (dolist (r pure-r) (add-edge w r)))
+                      ((and has-before has-after)
+                       (dolist (r pure-r)
+                         (if (< r w) (add-edge r w) (add-edge w r))))
+                      ((and has-before (not has-after)
+                            (or w-sink
+                                (and ctx (member st (cmd-ctx-known ctx) :test #'equal))
+                                (and has-def all-r-sink)))
+                       (dolist (r pure-r) (add-edge r w)))
+                      (t
+                       (dolist (r pure-r) (add-edge w r))))))
                  ((and (null rw) (> (length pure-w) 1) (null pure-r))
                   ;; Multiple pure writers, no readers: preserve WAW order
                   (loop for (a b) on pure-w while b do (add-edge a b)))
                  (t
-                  ;; Multiple writers AND readers: distinguish interleaved writers/readers (e.g. vertex attrs)
-                  ;; from a setup group (all pure writers precede rw writers, and all writers precede readers)
-                  (let ((interleaved (and (null rw) pure-r
-                                          (some (lambda (r) (some (lambda (w) (> w r)) pure-w)) pure-r)
-                                          (some (lambda (w) (some (lambda (r) (> r w)) pure-r)) pure-w))))
-                    (if (not interleaved)
-                        (progn
-                          (loop for (a b) on pure-w while b do (add-edge a b))
-                          (dolist (w all-w)
-                            (dolist (r pure-r) (add-edge w r))))
-                        ;; Interleaved streaming writes/reads (e.g. attr3 -> attr0 -> attr3 -> attr0):
-                        ;; each reader depends on its nearest preceding writer (or first writer), and
-                        ;; subsequent writers get WAR edges from that reader.
-                        (progn
-                          (loop for (a b) on pure-w while b do (add-edge a b))
-                          (dolist (r pure-r)
-                            (let ((prev (car (last (remove-if (lambda (w) (> w r)) pure-w))))
-                                  (next (find-if (lambda (w) (> w r)) pure-w)))
-                              (when (null prev) (setq prev (first pure-w)))
-                              (when prev (add-edge prev r))
-                              (when next (add-edge r next)))))))))))
+                  ;; Multiple writers AND readers: distinguish interleaved or mid-stage writes from a
+                  ;; scrambled initial setup group (all user writers are pure setters after all user readers
+                  ;; when ST is unknown). Never hoist sink writers (e.g. draws) ahead of earlier readers.
+                  (let* ((user-r (remove-if (lambda (r) (< r synth-count)) pure-r))
+                         (has-r-before-w (and user-r
+                                              (some (lambda (r) (some (lambda (w) (and (>= w synth-count) (> w r))) all-w)) user-r)))
+                         (has-w-before-r (and user-r
+                                              (some (lambda (w) (some (lambda (r) (> r w)) user-r)) all-w)))
+                         (any-w-sink (some (lambda (w) (and (>= w synth-count) (cmd-sink-writer-p (aref effs w)))) all-w))
+                         (known-in-ctx (and ctx (member st (cmd-ctx-known ctx) :test #'equal))))
+                    (when (null rw)
+                      (loop for (a b) on pure-w while b do (add-edge a b)))
+                    (if (or (not has-r-before-w)
+                            (and (not has-w-before-r) (not known-in-ctx) (not any-w-sink)))
+                        (dolist (w all-w)
+                          (dolist (r pure-r) (add-edge w r)))
+                        ;; Interleaved writes/reads (e.g. attr3 -> attr0 -> attr3 -> attr0, synth-init +
+                        ;; draw1 -> w -> draw2, or draw1 -> GET_REPORT -> draw2): synthesized readers (< synth-count)
+                        ;; depend on the synthesized writer (or first writer) regardless of BFS order in SYNTH;
+                        ;; user readers depend on their nearest preceding writer and precede subsequent writers.
+                        (dolist (r pure-r)
+                          (if (< r synth-count)
+                              (let ((sw (find-if (lambda (w) (< w synth-count)) all-w)))
+                                (add-edge (or sw (first all-w)) r))
+                              (let ((prev (car (last (remove-if (lambda (w) (> w r)) all-w))))
+                                    (next (find-if (lambda (w) (> w r)) all-w)))
+                                (when prev (add-edge prev r))
+                                (when next (add-edge r next)))))))))))
            states))
 
         ;; 2. Memory dependencies within a single unordered stage
@@ -543,6 +633,42 @@
                      ;; e.g. copy surface then clear it in one stage never flips clear before copy).
                      (if (< w r) (add-edge w r) (add-edge r w)))))))
            mems))
+
+        ;; 2b. Caller-supplied pure cache invalidators / flushes / drains (no state writes) preserve
+        ;;     causal position between preceding writers/dirties, consecutive caller barriers (e.g.
+        ;;     WAIT_FOR_IDLE -> INVALIDATE_L2), and subsequent readers (e.g. draw1 -> INVALIDATE_L2 -> draw2).
+        (let ((prev-b nil))
+          (loop for b from synth-count below n do
+            (let* ((eb (aref effs b))
+                   (invs (getf eb :cache-invalidates))
+                   (fls (getf eb :cache-flushes))
+                   (drs (getf eb :drains)))
+              (when (and (null (getf eb :writes)) (or invs fls drs))
+                (when prev-b (add-edge prev-b b))
+                (setq prev-b b)
+                ;; Preceding writers/dirties/in-flight reads stay before B
+                (loop for u from synth-count below b do
+                  (let ((eu (aref effs u)))
+                    (unless (getf eu :post-op)
+                      (when (or (and fls (intersection fls (getf eu :cache-dirties) :test #'equal))
+                                (and invs (or (getf eu :cache-dirties)
+                                              (and isa
+                                                   (some (lambda (mw)
+                                                           (intersection invs (cmd-caches-for-mem isa mw :read) :test #'equal))
+                                                         (getf eu :mem-writes)))))
+                                (and drs (getf eu :mem-reads) (member (getf eu :queue) drs :test #'equal)))
+                        (add-edge u b)))))
+                ;; Subsequent cache/memory readers (and cross-queue writers) stay after B
+                (loop for v from (+ b 1) below n do
+                  (let ((ev (aref effs v)))
+                    (when (or (and invs (intersection invs (getf ev :cache-reads) :test #'equal))
+                              (and fls isa
+                                   (some (lambda (mr)
+                                           (intersection fls (cmd-caches-for-mem isa mr :write) :test #'equal))
+                                         (getf ev :mem-reads)))
+                              (and drs (getf ev :mem-writes)
+                                   (not (member (getf ev :queue) drs :test #'equal))))
+                      (add-edge b v))))))))
 
         ;; 3. Scope constraints (:opens, :closes, :inside, :forbids)
         (let ((scopes (make-hash-table :test #'equal)))
@@ -605,9 +731,9 @@
                            ;; OP or an :inside op or CL feeds F -> must follow CL
                            ((reaches-p op (list f))
                             (add-edge cl f))
-                           ;; Pure cache invalidator (no drain/flush) -> before OP
+                           ;; Pure cache invalidator (no drain/flush): preserve position relative to scope pair
                            ((and (getf (aref effs f) :cache-invalidates) (not (getf (aref effs f) :drains)))
-                            (add-edge f op))
+                            (if (> f cl) (add-edge cl f) (add-edge f op)))
                            ;; Drain, flush, or declared :post-op fence/release -> after CL
                            ((or (getf (aref effs f) :drains)
                                 (getf (aref effs f) :cache-flushes)
@@ -645,9 +771,113 @@
     "Return LST with NEW-ITEMS spliced at index POS."
     (append (subseq lst 0 pos) new-items (subseq lst pos)))
 
+  (defun cmd-collect-precoverable-hazards (isa ctx cur-eff order-tail evec)
+    "Scan ORDER-TAIL (scheduled indices after CUR-EFF) to find future hazards that are ALREADY live in CTX
+     right now and not re-dirtied, re-staled, or already cleared by CUR-EFF or any intervening command.
+     Returns a list of distinct (nf ni nd) hazard triples coverable right now."
+    (let ((live-dirty (copy-list (cmd-ctx-dirty ctx)))
+          (live-stale (copy-list (cmd-ctx-stale ctx)))
+          (live-in-flight (mapcar (lambda (p) (cons (car p) (cdr p))) (cmd-ctx-in-flight ctx)))
+          (bundles nil))
+      (flet ((kill-by (eff)
+               (let ((q (getf eff :queue)))
+                 (dolist (fc (getf eff :cache-flushes))
+                   (setq live-dirty (remove fc live-dirty :test #'equal)))
+                 (dolist (ic (getf eff :cache-invalidates))
+                   (setq live-stale (remove ic live-stale :test #'equal)))
+                 (dolist (dq (getf eff :drains))
+                   (setq live-in-flight (remove dq live-in-flight :key #'cdr :test #'equal)))
+                 (dolist (dc (getf eff :cache-dirties))
+                   (setq live-dirty (remove dc live-dirty :test #'equal)))
+                 (dolist (mw (getf eff :mem-writes))
+                   (dolist (rc (cmd-caches-for-mem isa mw :read))
+                     (setq live-stale (remove rc live-stale :test #'equal))))
+                 (dolist (mr (getf eff :mem-reads))
+                   (setq live-in-flight (remove (cons mr q) live-in-flight :test #'equal))))))
+        (kill-by cur-eff)
+        (dolist (idx order-tail (nreverse bundles))
+          (let* ((eff (aref evec idx))
+                 (q (getf eff :queue))
+                 (nf nil) (ni nil) (nd nil))
+            (dolist (cr (getf eff :cache-reads))
+              (when (member cr live-stale :test #'equal) (pushnew cr ni :test #'equal)))
+            (dolist (mr (getf eff :mem-reads))
+              (dolist (wc (cmd-caches-for-mem isa mr :write))
+                (when (member wc live-dirty :test #'equal) (pushnew wc nf :test #'equal))))
+            (dolist (mw (getf eff :mem-writes))
+              (dolist (pair live-in-flight)
+                (when (and (equal (car pair) mw) (not (equal (cdr pair) q)))
+                  (pushnew (cdr pair) nd :test #'equal)))
+              (dolist (wc (cmd-caches-for-mem isa mw :write))
+                (when (and (member wc live-dirty :test #'equal)
+                           (not (member wc (getf eff :cache-dirties) :test #'equal)))
+                  (pushnew wc nf :test #'equal))))
+            (when (or nf ni nd)
+              (let ((b (list (nreverse nf) (nreverse ni) (nreverse nd))))
+                (unless (member b bundles :test #'equal)
+                  (push b bundles))))
+            (kill-by eff))))))
+
+  (defun cmd-pick-joint-cover (isa-name nf0 ni0 nd0 future-bundles allow-barrier)
+    "Compare covering (NF0 NI0 ND0) alone vs jointly with subsets of FUTURE-BUNDLES already live in CTX.
+     Merges a future bundle S whenever cost(cover(H0 U S)) < cost(cover(H0)) + sum_{b in S} cost(cover(b)),
+     or equal total cost with strictly fewer barriers (e.g. 50 + 50 vs 80 picks 80).
+     -> (values bitems bcost merged-nf merged-ni merged-nd)"
+    (multiple-value-bind (b0 c0)
+        (cmdplan-cache-cover isa-name :need-flushes nf0 :need-invalidates ni0 :need-drains nd0
+                             :allow-filter allow-barrier)
+      (unless b0 (return-from cmd-pick-joint-cover (values nil nil nf0 ni0 nd0)))
+      (let* ((extras (loop for fb in future-bundles
+                           for (ff fi fd) = fb
+                           for df = (set-difference ff nf0 :test #'equal)
+                           for di = (set-difference fi ni0 :test #'equal)
+                           for dd = (set-difference fd nd0 :test #'equal)
+                           when (or df di dd)
+                             collect (list df di dd)))
+             (m (length extras)))
+        (when (= m 0)
+          (return-from cmd-pick-joint-cover (values b0 c0 nf0 ni0 nd0)))
+        (let ((indiv-cost (make-array m :initial-element 0))
+              (indiv-cnt (make-array m :initial-element 0)))
+          (loop for fb in extras for i from 0 do
+            (multiple-value-bind (bi ci)
+                (cmdplan-cache-cover isa-name :need-flushes (first fb) :need-invalidates (second fb)
+                                     :need-drains (third fb) :allow-filter allow-barrier)
+              (when bi
+                (setf (aref indiv-cost i) ci (aref indiv-cnt i) (length bi)))))
+          (let ((best-items b0) (best-cost c0) (best-saving 0) (best-cnt-saved 0)
+                (best-nf nf0) (best-ni ni0) (best-nd nd0)
+                (limit (min m 10)))
+            (loop for mask from 1 below (ash 1 limit) do
+              (let ((unf (copy-list nf0)) (uni (copy-list ni0)) (und (copy-list nd0))
+                    (sep-cost c0) (sep-cnt (length b0)) (valid t))
+                (loop for i below limit when (logbitp i mask) do
+                  (if (= (aref indiv-cnt i) 0)
+                      (setq valid nil)
+                      (let ((fb (nth i extras)))
+                        (incf sep-cost (aref indiv-cost i))
+                        (incf sep-cnt (aref indiv-cnt i))
+                        (dolist (x (first fb)) (pushnew x unf :test #'equal))
+                        (dolist (x (second fb)) (pushnew x uni :test #'equal))
+                        (dolist (x (third fb)) (pushnew x und :test #'equal)))))
+                (when valid
+                  (multiple-value-bind (bj cj)
+                      (cmdplan-cache-cover isa-name :need-flushes unf :need-invalidates uni :need-drains und
+                                           :allow-filter allow-barrier)
+                    (when bj
+                      (let ((saving (- sep-cost cj))
+                            (cnt-saved (- sep-cnt (length bj))))
+                        (when (or (> saving best-saving)
+                                  (and (= saving best-saving) (> saving 0) (> cnt-saved best-cnt-saved))
+                                  (and (= saving 0) (= best-saving 0) (> cnt-saved best-cnt-saved)))
+                          (setq best-items bj best-cost cj best-saving saving best-cnt-saved cnt-saved
+                                best-nf unf best-ni uni best-nd und))))))))
+            (values best-items best-cost best-nf best-ni best-nd))))))
+
   (defun cmdplan-solve (isa-name items &key context (complete-context nil) (insert-barriers t) allow-barrier)
     "Solve a valid command order, missing initial context state (when COMPLETE-CONTEXT is true), and
-     minimum-cost cache flushes/invalidations (when INSERT-BARRIERS is true) for ITEMS in ISA-NAME.
+     minimum-cost cache flushes/invalidations (when INSERT-BARRIERS is true, with multi-hazard joint
+     barrier coalescing across scheduled commands) for ITEMS in ISA-NAME.
      -> (values ordered-plain-items final-context report)"
     (let* ((isa (cmd-isa isa-name))
            (ctx (if context (copy-cmd-context context) (make-cmd-context)))
@@ -661,48 +891,63 @@
              (ivec (coerce all-items 'vector))
              (evec (make-array n)))
         (dotimes (i n) (setf (aref evec i) (cmd-resolve-item isa (aref ivec i))))
-        (multiple-value-bind (adj indeg) (cmd-build-dag all-items evec ctx)
+        (multiple-value-bind (adj indeg) (cmd-build-dag all-items evec ctx (length synth) isa)
           (let* ((order (cmd-topo-sort n adj indeg evec))
-                 (out nil)             ; emitted plain items in reverse? Keep forward list via vector/list
-                 (open-pos nil)        ; alist ((scope . index-in-out) ...)
+                 (out nil)
+                 (open-pos nil)        ; alist ((scope pos dirty stale in-flight) ...)
                  (barriers-log nil)
                  (barrier-cost 0))
-            (dolist (idx order)
-              (let* ((it (aref ivec idx))
+            (loop for tail on order do
+              (let* ((idx (car tail))
+                     (rest-order (cdr tail))
+                     (it (aref ivec idx))
                      (eff (aref evec idx)))
                 ;; Check cache / cross-queue hazards before executing IT
                 (when insert-barriers
                   (multiple-value-bind (nf ni nd) (cmd-hazards-for isa ctx eff)
                     (when (or nf ni nd)
-                      (multiple-value-bind (bitems bcost)
-                          (cmdplan-cache-cover isa-name :need-flushes nf :need-invalidates ni :need-drains nd
-                                               :allow-filter allow-barrier)
-                        (unless bitems
-                          (error "cmdplan: no barrier covers flushes=~S invalidates=~S drains=~S before ~S"
-                                 nf ni nd (cmd-strip-item it)))
-                        (incf barrier-cost bcost)
-                        ;; Determine insertion position: if any barrier forbids an open scope, hoist right before that opener
-                        (let ((splice-at (length out)))
-                          (dolist (bi bitems)
-                            (let ((beff (cmd-resolve-item isa bi)))
-                              (dolist (sc (cmd-ctx-scopes ctx))
-                                (when (member sc (getf beff :forbids) :test #'equal)
-                                  (let ((pos (cdr (assoc sc open-pos :test #'equal))))
-                                    (when (and pos (< pos splice-at)) (setq splice-at pos)))))))
-                          (setq out (cmd-insert-at out splice-at bitems))
-                          ;; Adjust recorded open-pos entries shifted right by splice
-                          (let ((delta (length bitems)))
-                            (dolist (p open-pos)
-                              (when (>= (cdr p) splice-at) (incf (cdr p) delta))))
-                          ;; Apply barrier effects to CTX
-                          (dolist (bi bitems)
-                            (cmd-apply-effect isa ctx (cmd-resolve-item isa bi))
-                            (push (list :item bi :before (cmd-strip-item it)
-                                        :flushes nf :invalidates ni :drains nd :cost bcost)
-                                  barriers-log)))))))
-                ;; Record opener position before appending IT
+                      ;; Collect future hazards already live right now (using scope-entry snapshot if inside a scope)
+                      (let* ((look-ctx (if (cmd-ctx-scopes ctx)
+                                           (let ((top (car (last open-pos))))
+                                             (make-cmd-context :dirty (copy-list (third top))
+                                                               :stale (copy-list (fourth top))
+                                                               :in-flight (mapcar (lambda (p) (cons (car p) (cdr p)))
+                                                                                  (fifth top))))
+                                           ctx))
+                             (future (cmd-collect-precoverable-hazards isa look-ctx eff rest-order evec)))
+                        (multiple-value-bind (bitems bcost mnf mni mnd)
+                            (cmd-pick-joint-cover isa-name nf ni nd future allow-barrier)
+                          (unless bitems
+                            (cmdplan-refuse "cmdplan: no barrier covers flushes=~S invalidates=~S drains=~S before ~S"
+                                            nf ni nd (cmd-strip-item it)))
+                          (incf barrier-cost bcost)
+                          ;; Determine insertion position: if any barrier forbids an open scope, hoist right before that opener
+                          (let ((splice-at (length out)))
+                            (dolist (bi bitems)
+                              (let ((beff (cmd-resolve-item isa bi)))
+                                (dolist (sc (cmd-ctx-scopes ctx))
+                                  (when (member sc (getf beff :forbids) :test #'equal)
+                                    (let ((entry (assoc sc open-pos :test #'equal)))
+                                      (when (and entry (< (second entry) splice-at))
+                                        (setq splice-at (second entry))))))))
+                            (setq out (cmd-insert-at out splice-at bitems))
+                            ;; Adjust recorded open-pos entries shifted right by splice
+                            (let ((delta (length bitems)))
+                              (dolist (p open-pos)
+                                (when (>= (second p) splice-at) (incf (second p) delta))))
+                            ;; Apply barrier effects to CTX
+                            (dolist (bi bitems)
+                              (cmd-apply-effect isa ctx (cmd-resolve-item isa bi))
+                              (push (list :item bi :before (cmd-strip-item it)
+                                          :flushes mnf :invalidates mni :drains mnd :cost bcost)
+                                    barriers-log))))))))
+                ;; Record opener position + context snapshot before appending IT
                 (when (getf eff :opens)
-                  (push (cons (getf eff :opens) (length out)) open-pos))
+                  (push (list (getf eff :opens) (length out)
+                              (copy-list (cmd-ctx-dirty ctx))
+                              (copy-list (cmd-ctx-stale ctx))
+                              (mapcar (lambda (p) (cons (car p) (cdr p))) (cmd-ctx-in-flight ctx)))
+                        open-pos))
                 (when (getf eff :closes)
                   (setq open-pos (remove (getf eff :closes) open-pos :key #'car :count 1 :test #'equal)))
                 (setq out (append out (list (cmd-strip-item it))))
@@ -735,9 +980,9 @@
 
   ;;; ---- 4. Independent verifier ----------------------------------------------------------------------
 
-  (defun cmdplan-verify (isa-name items &key context (check-known t))
+  (defun cmdplan-verify (isa-name items &key context (check-known t) (ignore-unknown nil))
     "Independently simulate ITEMS in ISA-NAME starting from CONTEXT and verify every effect rule:
-       - no unknown state read (when CHECK-KNOWN is true);
+       - no unknown state read (when CHECK-KNOWN is true, except states listed in IGNORE-UNKNOWN);
        - scope rules (:opens not already open, :closes matches open scope, :inside requires open scope,
          :forbids rejects open scope, no unclosed scopes at end);
        - no read of a stale :read cache;
@@ -751,8 +996,12 @@
       (dolist (it items)
         (if (and (consp it) (eq (car it) :external-write))
             (apply #'cmd-ctx-mark-mem-written isa-name ctx (cdr it))
-            (let ((eff (cmd-resolve-item isa it))
+            (let ((eff (cmd-resolve-item isa it :errorp nil))
                   (plain (cmd-strip-item it)))
+              (when (getf eff :unknown-command)
+                (push (list idx plain :unknown-command (getf eff :unknown-command)) violations))
+              (when (getf eff :verify-error)
+                (push (list idx plain (first (getf eff :verify-error)) (rest (getf eff :verify-error))) violations))
               ;; 1. Scope checks
               (let ((op (getf eff :opens)) (cl (getf eff :closes)) (in (getf eff :inside)))
                 (when (and op (member op (cmd-ctx-scopes ctx) :test #'equal))
@@ -767,7 +1016,8 @@
               ;; 2. Known-state checks
               (when check-known
                 (dolist (r (getf eff :reads))
-                  (unless (member r (cmd-ctx-known ctx) :test #'equal)
+                  (unless (or (member r (cmd-ctx-known ctx) :test #'equal)
+                              (member r ignore-unknown :test #'equal))
                     (push (list idx plain :unknown-state r) violations))))
               ;; 3. Cache & cross-queue memory hazard checks
               (multiple-value-bind (nf ni nd) (cmd-hazards-for isa ctx eff)

@@ -116,7 +116,7 @@
   nil)
 
 ;; The registers that a word, or less, at their own address reaches. Each CPU sees its own set (an offset is the
-;; address). CFG-READ and CFG-WRITE keep by hand those that an access reaches by its width or byte by byte.
+;; address). The maps below have those that an access reaches by its size or byte by byte.
 (defdevice cfg9 :size #x100000000)
 (defdevreg cfg9 cardpower #x10000010 :place *cfg9-cardpower* :keep #xFFFF)
 (defdevreg cfg9 extmemcnt9 #x10000200 :place *cfg9-extmemcnt9* :keep #xFF)
@@ -152,93 +152,31 @@
 (defdevreg cfg11 mp-cnt #x10141304 :place *cfg11-mp-cnt*)
 (define-device-access cfg11 :read cfg11-register-read :write cfg11-register-write)
 
-;; an address with its low bits set is no register, but one of the PRNG's
-(defmacro cfg-register-p (addr)
-  `(or (= (logand ,addr 3) 0) (= (logand ,addr #xFFFFFFF0) #x10011000)))
-
-;;; BY HAND (#4131): registers reached by the access's width or byte by byte, at any address (SYSPROT, the shared
-;;; WRAM's banks, the MP boot counts). Wanted: DEFDEVICE.
-(defun cfg-read (arm9-p addr width)
-  "Read a CFG register. Returns u32."
-  (declare (type u8 arm9-p)
-           (type u32 addr)
-           (type u8 width))
-  (let ((val 0))
-    (declare (type u32 val))
-    (cond
-      ((and (= arm9-p 1) (= addr #x10000000))
-       (setf val (logior (logand *cfg9-sysprot9* #xFF)
-                         (if (>= width 2)
-                             (ash (logand *cfg9-sysprot11* #xFF) 8)
-                             0))))
-      ((and (= arm9-p 1) (= addr #x10000001))
-       (setf val (logand *cfg9-sysprot11* #xFF)))
-      ;; Shared WRAM 32K bank cfg: #x10140000 .. #x10140007 (code), #x10140008 .. #x1014000F (data)
-      ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140010))
-       (let ((base (- addr #x10140000))
-             (n (if (= width 4) 4 (if (= width 2) 2 1)))
-             (acc 0))
-         (declare (type u32 base n acc))
-         (dotimes (i n)
-           (setf acc (logior acc (ash (cfg11-wram-byte-read (+ base i)) (* i 8)))))
-         (setf val acc)))
-      ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
-      ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
-       (if (logbitp 2 *cfg11-socinfo*)
-           (let ((base (- addr #x10141310))
-                 (n (if (= width 4) 4 (if (= width 2) 2 1)))
-                 (acc 0))
-             (declare (type u32 base n acc))
-             (dotimes (i n)
-               (when (< (+ base i) 4)
-                 (setf acc (logior acc (ash (aref *cfg11-mp-bootcnt* (+ base i)) (* i 8))))))
-             (setf val acc))
-           (setf val 0)))
-      ((cfg-register-p addr)
-       (setf val (if (= arm9-p 1) (cfg9-register-read addr) (cfg11-register-read addr))))
-      (t
-       (setf val 0)))
-    ;; Mask to requested width
-    (case width
-      (1 (logand val #xFF))
-      (2 (logand val #xFFFF))
-      (4 val)
-      (otherwise val))))
-
-(defun cfg-write (arm9-p addr val width)
-  "Write a CFG register. Returns nil."
-  (declare (type u8 arm9-p width)
-           (type u32 addr val)
-           (ignorable width))
-  (cond
-    ;; ARM9 writes
-    ((and (= arm9-p 1) (= addr #x10000000))
-     (setf *cfg9-sysprot9* (logand (logior *cfg9-sysprot9* val) #xFF))
-     (when (>= width 2)
-       (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* (ldb (byte 8 8) val)) #xFF))))
-    ((and (= arm9-p 1) (= addr #x10000001))
-     (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* val) #xFF)))
-    ;; Shared WRAM 32K bank cfg: #x10140000 .. #x10140007 (code), #x10140008 .. #x1014000F (data)
-    ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140010))
-     (let ((base (- addr #x10140000))
-           (n (if (= width 4) 4 (if (= width 2) 2 1))))
-       (declare (type u32 base n))
-       (dotimes (i n)
-         (cfg11-wram-byte-write (+ base i)
-                                (logand (ash val (- (* i 8))) #xFF)))))
-    ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
-    ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
-     (when (logbitp 2 *cfg11-socinfo*)
-       (let ((base (- addr #x10141310))
-             (n (if (= width 4) 4 (if (= width 2) 2 1))))
-         (declare (type u32 base n))
-         (dotimes (i n)
-           (let ((idx (+ base i))
-                 (b (logand (ash val (- (* i 8))) #xFF)))
-             (declare (type u32 idx) (type u8 b))
-             (when (and (>= idx 2) (< idx 4))
-               (setf (aref *cfg11-mp-bootcnt* idx)
-                     (logior (logand b #x0F) (if (logbitp 0 b) #x30 0)))))))))
-    ((cfg-register-p addr)
-     (if (= arm9-p 1) (cfg9-register-write addr val) (cfg11-register-write addr val))))
+(defun cfg-sysprot9-set (v)
+  (declare (type u32 v))
+  (setf *cfg9-sysprot9* (logand (logior *cfg9-sysprot9* v) #xFF))
   nil)
+
+(defun cfg-sysprot11-set (v)
+  (declare (type u32 v))
+  (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* v) #xFF))
+  nil)
+
+;; Each CPU's registers by physical address. A word, or less, at a register's own address reaches it (the PRNG's at
+;; any address of its words). Some are reached by the access's size or byte by byte: they stand first.
+(defbusmap cfg9-window (:bits 32 :sizes (8 16 32) :order :le :aligned :own :open 0)
+  ;; SYSPROT: a byte each for the ARM9's half and the ARM11's, a write only sets bits
+  (sysprot   #x10000000 1 :read (logand *cfg9-sysprot9* #xFF) :write (cfg-sysprot9-set v))
+  (sysprot11 #x10000001 1 :read (logand *cfg9-sysprot11* #xFF) :write (cfg-sysprot11-set v))
+  (prng      #x10011000 #x10 :read (cfg9-register-read a) :write (cfg9-register-write a v))
+  (registers (:decode #x3 0) :read (cfg9-register-read a) :write (cfg9-register-write a v)))
+
+(defbusmap cfg11-window (:bits 32 :sizes (8 16 32) :order :le :aligned :own :open 0)
+  ;; the shared WRAM's 16 banks, a byte each
+  (wram-banks #x10140000 16 :width 8 :read (cfg11-wram-byte-read off) :write (cfg11-wram-byte-write off (logand v #xFF)))
+  ;; PDN_LGR_CPU_CNT<0-3>, on the New 3DS: cores 2 and 3 take writes
+  (bootcnt-01 #x10141310 2 :width 8 :when (logbitp 2 *cfg11-socinfo*) :read (aref *cfg11-mp-bootcnt* off) :write :ignored)
+  (bootcnt-23 #x10141312 2 :width 8 :when (logbitp 2 *cfg11-socinfo*)
+              :read (aref *cfg11-mp-bootcnt* (+ 2 off))
+              :write (setf (aref *cfg11-mp-bootcnt* (+ 2 off)) (logior (logand v #x0F) (* #x30 (logand v 1)))))
+  (registers (:decode #x3 0) :read (cfg11-register-read a) :write (cfg11-register-write a v)))

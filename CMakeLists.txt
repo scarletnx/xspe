@@ -35,6 +35,8 @@ xspe_testing_setup()
 include(cmake/deps.cmake)
 # the Opus decoder's conformance inputs, with XSPE_OPUS_VECTORS (RFC 6716's text, RFC 8251's vectors)
 include(cmake/opus.cmake)
+# the Vorbis decoder's sample streams, with XSPE_VORBIS_VECTORS (FFmpeg's FATE suite)
+include(cmake/vorbis.cmake)
 
 # what the build knows of its host: native (probed here), a baseline or dynamic, per family
 # (XSPE_BUILD_MODEL, XSPE_CPU_MODEL, XSPE_GPU_MODEL, XSPE_WINDOW_MODEL; docs/build-models.md)
@@ -50,6 +52,11 @@ if(NOT XSPE_NATIVE_CFLAGS_OK)
     message(FATAL_ERROR "${CMAKE_C_COMPILER} does not take XSPE_NATIVE_CFLAGS (${xspe_native})")
 endif()
 add_compile_options(${XSPE_NATIVE_CFLAGS})
+# GCC keeps a stack of Windows x86-64 at 16 bytes and still moves 32-byte vectors to it as aligned (GCC bug 54412): with
+# AVX, ctil ended there by an access violation. The assembler (binutils 2.38) writes such a move as the unaligned one
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    add_compile_options(-Wa,-muse-unaligned-vector-move)
+endif()
 # IEEE float operations stay one rounding each: never contracted into fused multiply-adds, which
 # the native ISA has (docs/float.md); the tests' own compiles of generated C say it too
 add_compile_options(-ffp-contract=off)

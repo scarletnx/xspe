@@ -78,37 +78,11 @@
 (defdevreg st-shf resolution #x60 :place *vid-mode* :keep #x03)
 (define-device-access st-shf)
 
-;;; BY HAND (#4131): the palette's words and the byte registers, chosen by the offset in code in SHIFTER-READ8 to
-;;; SHIFTER-WRITE16. Wanted: one device with registers of two widths.
-(defun shifter-read8 (off)
-  "read a byte from Shifter offset OFF (0..#x63)"
-  (declare (type u8 off))
-  (if (and (>= off #x40) (< off #x60))
-      (st-pal-read-part (- off #x40) 1)
-      (st-shf-read off)))
-
-(defun shifter-write8 (off v)
-  "write a byte to Shifter offset OFF (0..#x63)"
-  (declare (type u8 off v))
-  (if (and (>= off #x40) (< off #x60))
-      (st-pal-write-part (- off #x40) 1 v)
-      (st-shf-write off v))
-  nil)
-
-(defun shifter-read16 (off)
-  (declare (type u8 off))
-  (if (and (>= off #x40) (< off #x60))
-      (st-pal-read (- off #x40))
-      (logior (ash (shifter-read8 off) 8) (shifter-read8 (wrap 8 (+ off 1))))))
-
-(defun shifter-write16 (off v)
-  (declare (type u8 off) (type u16 v))
-  (if (and (>= off #x40) (< off #x60))
-      (st-pal-write (- off #x40) v #xFFFF)
-      (progn
-        (shifter-write8 off (logand (ash v -8) #xFF))
-        (shifter-write8 (wrap 8 (+ off 1)) (logand v #xFF))))
-  nil)
+;; SHIFTER-READ8 to SHIFTER-WRITE16, by the offset from $FF8200: the palette is words and takes a byte's lanes, the
+;; rest is bytes and a word is two of them.
+(defbusmap shifter (:bits 8 :sizes (8 16) :order :be :aligned t :open 0)
+  (palette   #x40 #x20  :read (st-pal-read-part off bytes) :write (st-pal-write-part off bytes v))
+  (registers #x00 #x100 :width 8 :read (st-shf-read off) :write (st-shf-write off v)))
 
 (defun shifter-ram16 (addr)
   "read a big-endian 16-bit word from ST RAM for Shifter DMA (0 if out of RAM)"

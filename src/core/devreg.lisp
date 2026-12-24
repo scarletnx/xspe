@@ -4,7 +4,7 @@
 ;;;; For registers that a processor reaches at an address. A register that arrives as a word of a command stream
 ;;;; (GX, the RSX) is an instruction and stays one.
 ;;;;
-;;;;   (defdevice NAME
+;;;;   (defdevice NAME            ; one of a name in a package: a second is refused. Another package may have its own
 ;;;;     :size BYTES              ; the window, a power of two: an address is taken modulo it
 ;;;;     :width 32                ; or 8, 16 or 64: what the bus gives in one access, and each register's width (a "word" below)
 ;;;;     :order :be               ; or :le: which byte of a word is at its lowest address, for :PARTS (below)
@@ -45,7 +45,8 @@
 ;;;;     :read FORM               ; the value read, in place of the stored one
 ;;;;     :read-acts t             ; a read changes something (a semaphore, a FIFO). Without it a read is taken to change nothing
 ;;;;     :moves t                 ; what is read moves with time alone, with no access and no event between (a clock, the bytes
-;;;;                              ; left of a sound). Without it the value stands still until one of the two
+;;;;                              ; left of a sound), computed by :read or stored by the device's own step (a count
+;;;;                              ; that goes down). Without it the value stands still until one of the two
 ;;;;     :write (FORM ...)        ; what a write does, after the value is stored
 ;;;;     :replaces t)             ; the register of this name that the included device has
 ;;;;
@@ -103,9 +104,16 @@
 
   (defvar *devices* nil "((NAME . plist) ...): DEFDEVICE's options, :REGS the registers in offset order")
 
+  (defun device-package (entry) (getf (cdr entry) :package))
+
   (defun device-entry (name)
-    (or (assoc name *devices* :test #'same-name-p)
-        (error "no device ~A is declared (DEFDEVICE); there are ~{~A~^, ~}" name (mapcar #'car *devices*))))
+    "the device NAME; where several packages have one, the one that was declared by this very symbol (*PACKAGE* says nothing:
+a function's macros may be expanded when it is first called)"
+    (let* ((all (remove-if-not (lambda (d) (same-name-p (car d) name)) *devices*))
+           (own (if (rest all) (remove-if-not (lambda (d) (eq (car d) name)) all) all)))
+      (cond ((null all) (error "no device ~A is declared (DEFDEVICE); there are ~{~A~^, ~}" name (mapcar #'car *devices*)))
+            ((and own (null (rest own))) (first own))
+            (t (error "the device ~A is declared in the packages ~{~A~^, ~}, and the name does not say which one" name (mapcar #'device-package all))))))
 
   (defun device-registers (name)
     "the registers of the device NAME in the order of their offsets, a plist each"
@@ -163,12 +171,19 @@
             (error "defdevice ~A: :with, :lanes and :ports are not ~A's" name include))
           (unless (= width (getf base :width))
             (error "defdevice ~A: its words have ~D bits, and ~A's ~D" name width include (getf base :width)))))
+      (let* ((old (find-if (lambda (d) (and (same-name-p (car d) name) (string= (device-package d) (package-name *package*)))) *devices*))
+             (own (count-if (lambda (r) (same-name-p (getf r :owner) name)) (getf (cdr old) :regs))))
+        ;; the same form evaluated once more has no register yet
+        (when (and old (or (plusp own) (not (equal (getf (cdr old) :given) options))))
+          (error "defdevice ~A: the package ~A has a device of this name already, of ~D bytes and with ~D registers of its own: the later one would take its place"
+                 name (package-name *package*) (getf (cdr old) :size) own))
+        (setq *devices* (remove old *devices*)))
       (setq *devices*
-            (cons (list name :package (package-name *package*) :size size :width width :order order :lanes lanes :state state
+            (cons (list name :package (package-name *package*) :given options :size size :width width :order order :lanes lanes :state state
                         :ports ports :aligned aligned :with with :unit (if ports 1 (floor width 8))
                         :include include :rest rest :rest-write rest-write :rest-moves rest-moves
                         :regs (when include (copy-list (device-registers include))))
-                  (remove name *devices* :key #'car :test #'same-name-p)))
+                  *devices*))
       name))
 
   ;; ---- a field: (NAME LOW WIDTH KIND ARGUMENT BOTH) -----------------------------------------------------------------
@@ -280,8 +295,7 @@
           (when (and keep fields) (error "~A: :keep and :fields both say what a write stores" where))
           (when (and keep (eq access :ro)) (error "~A: :keep ~X, and a write to a :ro register stores nothing" where keep))
           (when (and read-acts (not read-p)) (error "~A: :read-acts, and no :read says what a read does" where))
-          (when (and moves (or (eq access :wo) (not (or read-p (find :is fields :key #'fourth)))))
-            (error "~A: :moves, and nothing computes what a read gives" where))
+          (when (and moves (eq access :wo)) (error "~A: :moves, and a :wo register reads the device's :rest (:rest-moves)" where))
           (when (and read-p (eq access :wo)) (error "~A: a :wo register reads the device's :rest, and here is :read" where))
           (let* ((fs (mapcar (lambda (f) (parse-field where f width)) fields))
                  (r (list :name name :owner (first d) :width width :offset base :count count :indexed (consp offset) :stride stride :dims (or dims (list (list count stride))) :unit unit
