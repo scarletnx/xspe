@@ -525,6 +525,8 @@ xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp
 xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${xspe_tests}/core/bcn.lisp)
 # a 2D memory with a copy on the processor and one on the card: which rectangles each access copies first (gpuown.lisp)
 xspe_eval_test(core_gpurects ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gpurects.lisp ${xspe_tests}/core/run.lisp)
+# a set of addresses as ranges (src/core/gfx/gfx.lisp) against the table that it replaced, with faults planted
+xspe_eval_test(core_gfxranges ${XSPE_CORE} ${xspe_tests}/core/gfxranges.lisp ${xspe_tests}/core/run.lisp)
 # ASTC LDR blocks decoded across all 14 2D footprints (src/lib/texfmt/astc.lisp), cross-checked against ScarletNX astc.c
 xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/astc.lisp)
 # ASTC and BC1..BC7 full-block decoders (src/lib/texfmt/{astc,bc}.lisp) parity against per-texel decoders, evaluated and lowered
@@ -1751,6 +1753,7 @@ xspe_lower_test(bus_inline ${XSPE_CORE} ${xspe_tests}/core/bus_inline_low.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(gpurects ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gpurects.lisp)
+xspe_lower_test(gfxranges ${XSPE_CORE} ${xspe_tests}/core/gfxranges.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)
 xspe_lower_test(logten ${XSPE_CORE} ${xspe_tests}/core/logten.lisp)
 xspe_lower_test(fltwide ${XSPE_CORE} ${xspe_tests}/core/fltwide.lisp)
