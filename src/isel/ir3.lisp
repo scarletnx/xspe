@@ -22,7 +22,7 @@
              ;; computed only near: its kind's meaning as a host that flushes computes it, as gen 9's MATH is its
              ;; kind's (eusem.lisp); alu.lisp's FAPPROX states the bound
              (body (if approx
-                       (ir3-flush-form (sublis (mapcar #'cons (grv-kind-prop approx :params) params)
+                       (grv-flush-form (sublis (mapcar #'cons (grv-kind-prop approx :params) params)
                                                (grv-kind-prop approx :body)))
                        (multiple-value-bind (fields srcs) (isa.adreno:ir3-form-fields name :cond cond :mods mods)
                          (sublis (mapcar (lambda (f p) (cons (list :reg f) p)) srcs params)
@@ -46,36 +46,8 @@
     (declare (ignore kind))
     (or (getf (nthcdr 5 (assoc op *ir3-tile-specs* :test #'string=)) :cost) 1))
 
-  ;; A float kind's meaning on a host that flushes f32 denormals (Liz's (a), 09/12): each float primitive's
-  ;; operands read as alu.lisp's IR3-FIN reads them (FDAZ) and its result written as IR3-FOUT writes it (FFTZ),
-  ;; so a kind's plan is proved against what the hardware computes. Comparisons and conversions to integers take
-  ;; the operands' flush alone.
-  ;; each float primitive: whether its result is a float (flushed), and which of its arguments after the format
-  ;; are float values (flushed); a rounding mode, an integer or a bound is as it is
-  (defparameter *ir3-float-prims*
-    '((fadd t 1 2) (fsub t 1 2) (fmul t 1 2) (fdiv t 1 2) (ffma t 1 2 3) (fsqrt t 1) (fminnum t 0 1) (fmaxnum t 0 1)
-      (fround-int t 1) (fexp2 t 0) (flog2 t 0) (fsin t 0) (fcos t 0) (fpow t 0 1) (int-to-f t)
-      (flt nil 0 1) (fle nil 0 1) (feq nil 0 1) (funord nil 0 1) (fcvt-to-int nil 1)))
-
-  (defun ir3-flush-form (x)
-    (let ((p (and (consp x) (assoc (car x) *ir3-float-prims*))))
-      (cond ((atom x) x)
-            (p (let* ((fmt (second x))
-                      ;; an operand that is a flushed result is read as it is: FDAZ of FFTZ is FFTZ (no subnormal left
-                      ;; to flush), so mad.f32's product, flushed once, is fmad's
-                      (args (loop for a in (cddr x) for i from 0
-                                  collect (let ((f (ir3-flush-form a)))
-                                            (if (and (member i (cddr p)) (not (and (consp f) (eq (car f) 'fftz))))
-                                                `(fdaz ,fmt ,f)
-                                                f))))
-                      (call `(,(car x) ,fmt ,@args)))
-                 (if (second p) `(fftz ,fmt ,call) call)))
-            (t (cons (ir3-flush-form (car x)) (mapcar #'ir3-flush-form (cdr x)))))))
-
-  (defun ir3-flush-meaning (lam)
-    "the meaning LAM ((lambda params body)) of a float kind as a host that flushes f32 denormals computes it"
-    (list (first lam) (second lam) (ir3-flush-form (third lam))))
-
+  ;; A float kind's meaning on a host that flushes f32 denormals is core's GRV-FLUSH-MEANING (src/core/grvpass.lisp):
+  ;; it reads the operands as alu.lisp's IR3-FIN does and writes the result as IR3-FOUT does
   (defun ir3-leaf-p (expr kind leaves)
     (or (and (eq kind :u32) (or (member expr leaves) (integerp expr)))
         (and (eq kind :bool) (or (member expr leaves) (eql expr 0) (eql expr 1)))))
@@ -85,7 +57,7 @@
 
   (define-isel-host :ir3-scalar
     :tiles ir3-tiles :leaf-p ir3-leaf-p :cost ir3-tile-cost :operand ir3-operand-value :fenv (:denorm :flush :nan :preserve) :partial t :expand t
-    :floats t :flush-meaning ir3-flush-meaning
+    :floats t :flush-meaning grv-flush-meaning
     ;; binary16 through a half register by cat1's cov (AD-HALF); fdiv via rcp*a (AD-FDIV); fpow via log2/mul/exp2
     ;; (AD-FPOW); fsub via add.f with (neg) on src2; f2i/f2u/i2f/u2f via native cat1 cov; clz via clz.b + min.u
     :own ("f2h" "h2f" "fquant16" "fdiv" "fsub" "fpow" "f2i" "f2u" "i2f" "u2f" "clz" "funpack-unorm8")))

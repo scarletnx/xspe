@@ -37,7 +37,7 @@
             gw-nimg gw-img gw-img-shadow gw-stage gw-why gw-bad-src gcn-walk-program gw-buf-wr gw-nsto gw-sto gw-sto-wr
             gw-sgpr amd-say-bad-src
             gcn-xl make-gcn-xl gx-failed gx-bad-src gx-rect gx-isa gx-stage gw-isa
-            amdgrv-translate amdgrv-copy-iface amdgrv-lane *amdgrv-iface*
+            amdgrv-translate amdgrv-lane *amdgrv-iface*
             +amd-gfx7+ +amd-gfx10+ amd-user-sgprs
             +gcn-table-dwords+ +gcn-data-buffers+ +gcn-rect-indices+)))
 
@@ -1879,19 +1879,6 @@
                   (setq sum (if (= k 0) term (grv "fadd" sum term)))))
               (setf (aref out ci) sum)))
           (ag-emit-output slot kind index (aref out 0) (aref out 1) (aref out 2) (aref out 3))))))
-  nil)
-
-(defun amdgrv-copy-iface (dst)
-  "copy *AMDGRV-IFACE* into caller-supplied shade-iface DST"
-  (declare (type shade-iface dst))
-  (let ((src *amdgrv-iface*))
-    (shade-iface-reset dst (sif-stage src))
-    (dotimes (i 32)
-      (setf (aref (sif-in-kind dst) i) (aref (sif-in-kind src) i)
-            (aref (sif-in-index dst) i) (aref (sif-in-index src) i)
-            (aref (sif-in-interp dst) i) (aref (sif-in-interp src) i)
-            (aref (sif-out-kind dst) i) (aref (sif-out-kind src) i)
-            (aref (sif-out-index dst) i) (aref (sif-out-index src) i))))
   nil)
 
 (defun amdgrv-translate (x w ps-ena)
