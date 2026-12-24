@@ -1,4 +1,4 @@
-;;;; layers.lisp - the words of DEFLAYERS (src/core/layers.lisp) on three pictures that no machine has, against a text that says plainly what they mean.
+;;;; layers.lisp - the words of DEFLAYERS (src/core/layers.lisp) on four pictures that no machine has, against a text that says plainly what they mean.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; All have 24 sprites of 4 bytes: top, left, number and paint, the next one's number. Each is 8 dots wide and 8 or 4 high,
@@ -7,6 +7,7 @@
 ;;;; in front, skips some, and sets them in the order of their numbers. MIXED has the first one in front, 20 dots of sprites a
 ;;;; line, the last sprite cut there; one whose left edge is under 8, after one where it is not 0, hides itself and the rest;
 ;;;; paint 15 is not seen but turns a bit of the colour behind it, and the map's second plane sets one everywhere.
+;;;; CELLED has no sprites: 16 cells whose dots have two bits in one half of the cell and two in the other, turned by bits.
 
 (defpackage :test.layers (:use :cl :core :lib))
 (in-package :test.layers)
@@ -66,6 +67,15 @@
     (:value turns 1 (if (= paint 15) 1 0)))
   (:mix (logxor (if (= high 1) (logior number 8) number) (if (and (= turns 1) (> rank 0)) 4 0))))
 
+(deflayers celled "cells in two halves"
+  (:size 40 16) (:memory ram 512 8) (:chip r 4 8) (:colours 16)
+  (:cells tile ram (8 8) 4 (+ (* 256 cell) (* 128 (floor plane 2)) (* 16 row) (* 8 (mod plane 2)) (- 7 column)))
+  (:backdrop 1)
+  (:layer map
+    (:at (logand (+ x (r 1)) 63) y)
+    (:cell tile (logand (+ (ash px -3) (r 2)) 15) :flip-x (logbitp 0 (r 3)) :flip-y (logbitp 4 x))
+    (:shows (/= dot 0)) (:colour dot) (:rank 1)))
+
 (declaim (type (simple-array u8 (512)) *ram*) (type (simple-array u8 (4)) *chip*) (type (simple-array u32 (640)) *want*) (type (simple-array u32 (4)) *four*)
          (type u32 *fifth* *met* *want-fifth* *want-met* *bad* *seen-fifth* *seen-met* *seen-tie* *late* *want-late* *seen-late*))
 (defvar *ram* (make-array 512 :element-type 'u8 :initial-element 0))
@@ -82,6 +92,7 @@
      (fifth n (setq *fifth* (+ *fifth* 1 n))) (met n (setq *met* (+ *met* 1))) ,@more))
 (rows-of listed)
 (rows-of tabled)
+(define-layer-rows celled celled (ram i (aref *ram* i) :page 64) (r i (aref *chip* i)) (colours i (* i #x010101)))
 (rows-of mixed (late n (setq *late* (+ *late* 1 n))))
 
 (defun byte-of (n k) (declare (type u32 n k)) (the u32 (aref *ram* (+ (* 4 n) k))))
@@ -139,6 +150,16 @@
       (setq *want-met* (+ *want-met* met))))
   nil)
 
+(defun plain-cell (x y)
+  "the pixel of CELLED"
+  (declare (type u32 x y))
+  (let* ((px (logand (+ x (aref *chip* 1)) 63)) (cell (logand (+ (ash px -3) (aref *chip* 2)) 15))
+         (column (if (logbitp 0 (aref *chip* 3)) (- 7 (logand px 7)) (logand px 7))) (row (if (logbitp 4 x) (- 7 (logand y 7)) (logand y 7))) (dot 0))
+    (declare (type u32 px cell column row dot))
+    (dotimes (plane 4)
+      (when (logbitp (- 7 column) (aref *ram* (+ (* 32 cell) (* 2 row) (logand plane 1) (* 16 (ash plane -1))))) (setq dot (logior dot (ash 1 plane)))))
+    (* #x010101 (if (= dot 0) 1 dot))))
+
 (defmacro compare (kind line pixel)
   `(progn
      (setq *fifth* 0 *met* 0 *late* 0 *want-fifth* 0 *want-met* 0 *want-late* 0)
@@ -159,7 +180,8 @@
           (aref *ram* (+ (* 4 n) 3)) (random-of (+ n 1) (+ n 1) (+ n 1) (random-below 32) 0 (+ 128 n 1))
           (aref *ram* (+ (* 4 n) 2)) (logand (random-of (random-bits) (random-bits) (logior (random-bits) 15)) 255)))
   (when (= (random-below 4) 0) (setf (aref *ram* (* 4 (random-below 24))) 255))
-  (setf (aref *chip* 0) (logior (random-below 2) (if (= (random-below 8) 0) 0 2)) (aref *chip* 1) (logand (random-bits) 255))
+  (setf (aref *chip* 0) (logior (random-below 2) (if (= (random-below 8) 0) 0 2)) (aref *chip* 1) (logand (random-bits) 255)
+        (aref *chip* 2) (logand (random-bits) 255) (aref *chip* 3) (logand (random-bits) 255))
   nil)
 
 (define-entry main "main" ()
@@ -168,8 +190,10 @@
     (random-picture k)
     (compare 0 listed-line listed-pixel)
     (compare 1 tabled-line tabled-pixel)
-    (compare 2 mixed-line mixed-pixel))
-  (host-write-string "layers: 120 pictures, differ ") (host-write-udec *bad*) (host-write-string "; a fifth sprite told ") (host-write-udec *seen-fifth*)
+    (compare 2 mixed-line mixed-pixel)
+    (dotimes (y 16) (celled-line y))
+    (dotimes (y 16) (dotimes (x 40) (unless (= (celled-pixel x y) (plain-cell x y)) (setq *bad* (+ *bad* 1))))))
+  (host-write-string "layers: 160 pictures, differ ") (host-write-udec *bad*) (host-write-string "; a fifth sprite told ") (host-write-udec *seen-fifth*)
   (host-write-string ", lines with two that meet ") (host-write-udec *seen-met*) (host-write-string ", dots of equal order ") (host-write-udec *seen-tie*)
   (host-write-string ", dots over the line's 20 told ") (host-write-udec *seen-late*) (host-newline)
   (if (and (= *bad* 0) (> *seen-fifth* 0) (> *seen-met* 0) (> *seen-tie* 0) (> *seen-late* 0)) 0 1))
