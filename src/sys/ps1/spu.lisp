@@ -255,6 +255,18 @@
       (aout-frame ol or)))
   nil)
 
+;; the voice (dev/audio/spu) on this chip's registers: its sides are the dry mix and the reverb's (EON)
+(define-spu-voice spu1-voice (b v)
+  :pitch (devreg spu pitch v) :modulated (if (and (> v 0) (logbitp v pmon)) 1 0) :noise (bit-at non v)
+  :adsr1 (devreg spu adsr1 v) :adsr2 (devreg spu adsr2 v)
+  :amps ((if (= (aref (spuv-phase b) v) 0) 0 (spu-volume-level (devreg spu voll v)))
+         (if (= (aref (spuv-phase b) v) 0) 0 (spu-volume-level (devreg spu volr v)))
+         (if (or (= (aref (spuv-phase b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu voll v)))
+         (if (or (= (aref (spuv-phase b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu volr v))))
+  :block-step 16 :mask #x7FFFF :fetch (v-decode v))
+
+;;; BY HAND (#4131): the sends, the CD input, the capture buffers, the reverb's half rate and the output by the main
+;;; volume. Wanted: a mix that DEFINE-MACHINE-SOUND can say (sends, a stream input, taps into sound RAM, an effect).
 (defun spu-sample ()
   "one 44.1 kHz sample of every voice, mixed"
   (let ((attr (devreg spu attr)) (suml 0) (sumr 0) (pmon (logior (devreg spu pmon 0) (ash (devreg spu pmon 1) 16)))
@@ -262,20 +274,8 @@
         (revl 0) (revr 0))
     (declare (type s32 suml sumr revl revr))
     (spuv-noise-step *spu-voices* (bit-field attr 10 4) (+ 4 (bit-field attr 8 2)))
-    (dotimes (v 24)
-      (let* ((step (spuv-step *spu-voices* v (devreg spu pitch v) (if (and (> v 0) (logbitp v pmon)) 1 0)))
-             (out (spuv-sample *spu-voices* v (bit-at non v))))
-        (declare (type s32 out))
-        (unless (= (aref (spuv-phase *spu-voices*) v) 0)
-          (let ((vl (ash (* out (spu-volume-level (devreg spu voll v))) -15))
-                (vr (ash (* out (spu-volume-level (devreg spu volr v))) -15)))
-            (setq suml (+ suml vl) sumr (+ sumr vr))
-            (when (logbitp v eon) (setq revl (+ revl vl) revr (+ revr vr)))))
-        (spuv-envelope *spu-voices* v (devreg spu adsr1 v) (devreg spu adsr2 v))
-        ;; the pitch counter: past sample 28 the next block
-        (when (= (spuv-advance *spu-voices* v step) 1)
-          (spuv-next-address *spu-voices* v 16 #x7FFFF)
-          (v-decode v))))
+    (let ((b *spu-voices*))
+      (voices-sound (spu1-voice) suml sumr revl revr))
     ;; the CD input (ATTR.0) at AVOLL/AVOLR
     (let ((cl 0) (cr 0))
       (declare (type s32 cl cr))

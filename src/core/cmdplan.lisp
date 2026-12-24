@@ -470,10 +470,12 @@
         (when (or (member cr (cmd-ctx-stale ctx) :test #'equal)
                   (member cr (getf eff :force-stale) :test #'equal))
           (pushnew cr ni :test #'equal)))
-      ;; 2. Reading memory backed by a dirty :write cache requires flushing that write cache
+      ;; 2. Reading memory backed by a dirty write-back cache requires flushing that cache,
+      ;;    unless the op accesses that memory coherently through the same write-back cache (:cache-uses).
       (dolist (mr (getf eff :mem-reads))
         (dolist (wc (cmd-caches-for-mem isa mr :write))
-          (when (member wc (cmd-ctx-dirty ctx) :test #'equal)
+          (when (and (member wc (cmd-ctx-dirty ctx) :test #'equal)
+                     (not (member wc (getf eff :cache-uses) :test #'equal)))
             (pushnew wc nf :test #'equal))))
       ;; 3. Writing memory that has an active in-flight read on ANOTHER queue requires draining that queue
       (dolist (mw (getf eff :mem-writes))
@@ -803,7 +805,9 @@
               (when (member cr live-stale :test #'equal) (pushnew cr ni :test #'equal)))
             (dolist (mr (getf eff :mem-reads))
               (dolist (wc (cmd-caches-for-mem isa mr :write))
-                (when (member wc live-dirty :test #'equal) (pushnew wc nf :test #'equal))))
+                (when (and (member wc live-dirty :test #'equal)
+                           (not (member wc (getf eff :cache-uses) :test #'equal)))
+                  (pushnew wc nf :test #'equal))))
             (dolist (mw (getf eff :mem-writes))
               (dolist (pair live-in-flight)
                 (when (and (equal (car pair) mw) (not (equal (cdr pair) q)))
@@ -921,21 +925,31 @@
                             (cmdplan-refuse "cmdplan: no barrier covers flushes=~S invalidates=~S drains=~S before ~S"
                                             nf ni nd (cmd-strip-item it)))
                           (incf barrier-cost bcost)
-                          ;; Determine insertion position: if any barrier forbids an open scope, hoist right before that opener
-                          (let ((splice-at (length out)))
-                            (dolist (bi bitems)
+                          ;; If a synthesized barrier reads state clobbered earlier (e.g. :object-3d after a flip),
+                          ;; synthesize its missing neutral initializers right before the barrier.
+                          (let* ((binit (when complete-context
+                                          (multiple-value-bind (bs bm)
+                                              (cmdplan-initial-state isa-name bitems :context ctx)
+                                            (declare (ignore bm))
+                                            bs)))
+                                 (emit (append binit bitems))
+                                 (splice-at (length out)))
+                            (when binit (setq synth (append synth binit)))
+                            (dolist (bi emit)
                               (let ((beff (cmd-resolve-item isa bi)))
                                 (dolist (sc (cmd-ctx-scopes ctx))
                                   (when (member sc (getf beff :forbids) :test #'equal)
                                     (let ((entry (assoc sc open-pos :test #'equal)))
                                       (when (and entry (< (second entry) splice-at))
                                         (setq splice-at (second entry))))))))
-                            (setq out (cmd-insert-at out splice-at bitems))
+                            (setq out (cmd-insert-at out splice-at emit))
                             ;; Adjust recorded open-pos entries shifted right by splice
-                            (let ((delta (length bitems)))
+                            (let ((delta (length emit)))
                               (dolist (p open-pos)
                                 (when (>= (second p) splice-at) (incf (second p) delta))))
-                            ;; Apply barrier effects to CTX
+                            ;; Apply initializer and barrier effects to CTX
+                            (dolist (bi binit)
+                              (cmd-apply-effect isa ctx (cmd-resolve-item isa bi)))
                             (dolist (bi bitems)
                               (cmd-apply-effect isa ctx (cmd-resolve-item isa bi))
                               (push (list :item bi :before (cmd-strip-item it)

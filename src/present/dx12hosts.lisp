@@ -350,6 +350,14 @@
   (declare (ignore x y))
   0)
 
+(defhost host-dx12p-cs-bind-textures ((mask u32)
+                                   (srv-ids (simple-array (unsigned-byte 32) (20)))
+                                   (smp-ids (simple-array (unsigned-byte 32) (20))))
+    nil
+  (declare (ignore srv-ids smp-ids))
+  (dx12p-trace "cs-bind-textures" mask)
+  nil)
+
 (defhost host-dx12p-dump ((path string)) s32
   (dx12p-trace "dump" path)
   0)

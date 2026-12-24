@@ -6,7 +6,7 @@
   (:export
     ;; status codes, the log, staging, guest bytes (util.lisp)
     #:fmt-ok #:fmt-e-io #:fmt-e-format #:fmt-e-nokey #:fmt-e-decrypt #:fmt-e-inflate #:fmt-e-space
-    #:fmt-e-unsupported #:fmt-e-notfound #:fmt-error-known-p #:say-fmt-error #:*fmt-verbose* #:say #:say-on
+    #:fmt-e-unsupported #:fmt-e-notfound #:fmt-error-known-p #:say-fmt-error #:*fmt-verbose* #:say #:say-on #:write-oct
     #:stage-base #:stage-size #:*stage-top* #:stage-reset #:stage-alloc #:stage-alloc-page
     #:path-name-start #:path-ends-ci #:path-has-suffix #:cstr-len #:guest-zero #:guest-move #:le16
     #:le32 #:bytes= #:put-literal #:upcase8 #:define-slot-cards #:bytes-ci=
@@ -99,6 +99,8 @@
     #:hid-script-layer-p #:hid-ops-price #:hid-ops-add #:hid-path-choose #:hid-path-report #:*hid-path-decisions*
     #:hid-path-forced #:hid-build-prop #:*hid-set1* #:hid-set1-inverse #:*hid-set1-replies* #:hid-set1-step #:hid-pad-kbd-table
     #:hid-pad-kbd-refusal #:hid-keypad-bits #:hid-pad-kbd-byte #:hid-pad-guest-bit
+    ;; a machine's sound output, declared (sound.lisp)
+    #:define-machine-sound #:define-sound-out #:sound-frame #:sound-frames-restart #:*sound-periods*
     ;; the audio state's output: the host's ring, AUDIO-PUT's stream (audout.lisp)
     #:host-audio-info #:host-audio-open #:host-audio-commit #:host-audio-played #:host-audio-wait #:aout-start #:aout-pos #:aout-synth-chip #:aout-synth-notes #:syn-release #:*ref-synth-chip* #:*ref-synth-log* #:host-synth-open #:host-synth-write #:host-synth-pending #:aout-dropped #:aout-rate #:aout-interp #:aout-rule #:aout-frame
     #:*ref-aout-rate* #:*ref-aout-interp* #:*ref-aout-native* #:*ref-aout-frames* #:*ref-aout-commits*

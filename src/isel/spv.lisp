@@ -654,6 +654,9 @@
                                  (second (car (last store)))))
                   :body '(le-store 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value))))))
 
+  (defun spv-memory-tiles ()
+    (append (spv-window-tiles) (list (list :op '(:window "OpControlBarrier") :rkind :effect :params '() :okinds '() :lanes 1 :body '(smem-write 32 0 0 1)))))
+
   ;; ---- the float policy of a pair (step 9's Q4) -------------------------------------
   ;; :exact (mle): a plan gives the guest's value bit for bit: its canonical
   ;; NaN, and no function a declared bound (core's FAPPROX) does not cover.
@@ -814,7 +817,7 @@
      float POLICY (:exact or :any-nan, above)"
     (check-type policy (member :exact :any-nan))
     (list :tiles (if fenv
-                     (lambda () (append (spv-scalar-int-tiles) (spv-window-tiles) (spv-scalar-float-tiles fenv)
+                     (lambda () (append (spv-scalar-int-tiles) (spv-memory-tiles) (spv-scalar-float-tiles fenv)
                                         (spv-image-tiles)))
                      #'spv-scalar-mem-tiles)
           :leaf-p #'spv-scalar-leaf-p :cost #'spv-scalar-tile-cost :operand #'gpu-operand-value
@@ -837,7 +840,7 @@
   (defun spv-scalar-mem-tiles ()
     "the scalar integer tiles, the window's, and the texture tiles"
     (or *spv-scalar-mem-tiles*
-        (setq *spv-scalar-mem-tiles* (append (spv-scalar-int-tiles) (spv-window-tiles) (spv-image-tiles)))))
+        (setq *spv-scalar-mem-tiles* (append (spv-scalar-int-tiles) (spv-memory-tiles) (spv-image-tiles)))))
 
   (define-isel-host :spv-scalar
     :tiles spv-scalar-mem-tiles :leaf-p gpu-scalar-leaf-p :cost spv-scalar-tile-cost

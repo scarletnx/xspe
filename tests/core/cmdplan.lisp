@@ -344,4 +344,50 @@
                       (second ver-bad)))))
 (format t "issue #4515 core regressions (multi-writer fresh counter, per-resource ignore-unknown): ok~%")
 
+;; 10. Issue #4547 core regression: :cache-uses marks a reader coherent with a dirty write-back cache
+(let* ((setup '((DEV_BIND_OBJ 1) (DEV_BIND_DMA #x100) (DEV_SET_TARGET #x8000) (DEV_SET_BLEND 0)
+                (DEV_PROG_LOAD 0) (DEV_PROG_WORD #x1111)))
+       (items-ok (append setup
+                         (list
+                          '(DEV_BEGIN 1)
+                          (cmd-tagged '(DEV_DRAW 1) :mem-reads '(:c-mem) :mem-writes '(:c-mem)
+                                      :cache-dirties '(:wb-color) :cache-uses '(:wb-color))
+                          (cmd-tagged '(DEV_DRAW 2) :mem-reads '(:c-mem) :mem-writes '(:c-mem)
+                                      :cache-dirties '(:wb-color) :cache-uses '(:wb-color))
+                          '(DEV_END 0))))
+       (items-bad (append setup
+                          (list
+                           '(DEV_BEGIN 1)
+                           (cmd-tagged '(DEV_DRAW 1) :mem-reads '(:c-mem) :mem-writes '(:c-mem)
+                                       :cache-dirties '(:wb-color))
+                           (cmd-tagged '(DEV_DRAW 2) :mem-reads '(:c-mem) :mem-writes '(:c-mem)
+                                       :cache-dirties '(:wb-color))
+                           '(DEV_END 0)))))
+  (multiple-value-bind (ord ctx rep)
+      (cmdplan-solve :test-dev items-ok :complete-context t)
+    (declare (ignore ctx))
+    (check "two :cache-uses (:wb-color) draws inside one scope need zero flushes and stay in order"
+           (and (null (getf rep :inserted-barriers))
+                (= (count 'DEV_DRAW ord :key #'cmd-item-head :test #'same-name-p) 2))))
+  (check "cmdplan-verify accepts coherent :cache-uses (:wb-color) read inside scope"
+         (eq (car (cmdplan-verify :test-dev items-ok)) :ok))
+  (let ((ver-bad (cmdplan-verify :test-dev items-bad)))
+    (check "cmdplan-verify rejects dirty :wb-color read inside scope without :cache-uses"
+           (and (eq (car ver-bad) :error)
+                (some (lambda (v) (eq (third v) :dirty-cache-read)) (second ver-bad))))))
+(format t "issue #4547 core regressions (:cache-uses coherent write-back cache reads): ok~%")
+
+;; 11. Issue #4563 core regression: synthesized barrier after a clobbering op gets its missing neutral init
+(let ((ctx (make-cmd-context :dirty '(:wb-color))))
+  (multiple-value-bind (ord next-ctx rep)
+      (cmdplan-solve :test-dev '((DEV_COPY_OUT 1)) :context ctx :complete-context t)
+    (declare (ignore next-ctx rep))
+    (let ((p-obj (pos-of 'DEV_BIND_OBJ ord))
+          (p-fl (pos-of 'DEV_FLUSH_WB ord))
+          (p-cpy (pos-of 'DEV_COPY_OUT ord)))
+      (check "synthesized DEV_FLUSH_WB on a context lacking :obj prepends DEV_BIND_OBJ before barrier"
+             (and p-obj p-fl p-cpy (< p-obj p-fl p-cpy)
+                  (eq (car (cmdplan-verify :test-dev ord :context ctx)) :ok))))))
+(format t "issue #4563 core regressions (synthesized barrier initial state): ok~%")
+
 (format t "core_cmdplan: ok~%")
