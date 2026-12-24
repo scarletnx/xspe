@@ -6,8 +6,8 @@
 # the DFLL on the baseline device (src/dev/dev); the XUSB complex's windows, their reset values generated from
 # the TRM (gen/xusb.lisp, tools/isagen/t210gen.lisp).
 list(APPEND XSPE_LISP
-    ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_DEVREG}
+    ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i2c.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/uart.lisp
