@@ -44,7 +44,7 @@ set_property(SOURCE ${btil_src}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "C
 # pool.c: the pool of the resolutes' common ctilpool.h, on POSIX threads, and on Windows' own threads
 target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common
     ${CMAKE_CURRENT_SOURCE_DIR}/resolute/vulkan)
-if(NOT XSPE_TOOLS_CC STREQUAL "xcc")
+if(NOT XSPE_TOOLS_CC STREQUAL "xcc" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
     # ctil runs on the building system and takes its headers. In a build for Android XSPE_VULKAN_INCLUDE is the kit's,
     # the NDK's sysroot (cmake/android.cmake), in the cache from the second configure on: its libc headers refuse the
     # building system's compiler
