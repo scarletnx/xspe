@@ -1,6 +1,5 @@
 ;;;; board.lisp - the XPS H266's decode: the physical map, the I/O ports, PCI configuration, the timers, the reset.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The host bus to the 82441FX ([440FX] 4.1, 4.3): a memory access goes to
 ;;;; the DRAM (mem.lisp's map) or to PCI; on PCI the card's BARs and ROM
@@ -23,12 +22,16 @@
 
 (in-package :sys.xpsh266)
 
-(declaim (type u32 *cf8* *unassigned* *mem-unassigned*)
+(declaim (type u32 *unassigned* *mem-unassigned*)
          (type (simple-array u8 (8192)) *port-seen*))
-(defparameter *cf8* 0)
 (defparameter *unassigned* 0)           ; port accesses nothing answered
 (defparameter *mem-unassigned* 0)       ; memory accesses nothing answered
 (defparameter *port-seen* (make-array 8192 :element-type 'u8 :initial-element 0))   ; a bit a port: said once
+
+;; CONFADD (CF8h, 32 bits only): PORT-READ and PORT-WRITE send its accesses here, the offset 0
+(defdevice confadd :size 4)
+(defdevreg confadd confadd 0 :var *cf8* :keep #x80FFFFFC)
+(define-device-access confadd :read confadd-read :write confadd-write)
 
 (defun port-unassigned (port write v)
   "a port nothing answers: counted, said the first time (--log 2)"
@@ -188,7 +191,7 @@
 (defun port-read (port size)
   "SIZE bytes (1, 2, 4) at I/O port PORT"
   (declare (type u32 port size))
-  (cond ((and (= port #xCF8) (= size 4)) *cf8*)
+  (cond ((and (= port #xCF8) (= size 4)) (confadd-read 0))
         ((and (>= port #xCFC) (<= port #xCFF))
          (let ((tg (cf8-target)))
            (declare (type u32 tg))
@@ -211,7 +214,7 @@
 
 (defun port-write (port size v)
   (declare (type u32 port size v))
-  (cond ((and (= port #xCF8) (= size 4)) (setq *cf8* (logand v #x80FFFFFC)))
+  (cond ((and (= port #xCF8) (= size 4)) (confadd-write 0 v))
         ((and (>= port #xCFC) (<= port #xCFF))
          (let ((tg (cf8-target)))
            (declare (type u32 tg))
@@ -264,7 +267,8 @@
   (ide-reset)
   (vgacard-reset)
   (lapic-reset *lapic* 0)
-  (setq *cf8* 0 *reset-req* 0)
+  (confadd-registers-reset)
+  (setq *reset-req* 0)
   (i386-reset *cpu*)
   (setf (i386-apicbase *cpu*) #xFEE00900)
   nil)
