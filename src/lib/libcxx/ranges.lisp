@@ -6,15 +6,31 @@
 (defcxx "ranges" (:clause "[ranges]" :uses ("type_traits" "concepts" "utility" "iterator" "optional" "memory"))
   (:namespace "std"
     (:namespace "ranges"
-      ;; the draft's order of trials has more steps: arrays, and begin found by argument-dependent lookup
+      ;; the draft also asks that the result be an iterator or a sentinel, and tries arrays first: not said yet
       (:object "begin" (:clause "[range.access.begin]")
         (:call ((r (:rref R))) :auto
           (:template ((:type R)) :constexpr t :requires (requires ((x (:ref R))) (:expr (mcall x "begin"))))
-          (ret (mcall r "begin"))))
+          (ret (mcall r "begin")))
+        ;; else the one of the value's namespaces, and no other
+        (:call ((r (:rref R))) :auto
+          (:template ((:type R)) :constexpr t
+           :requires (and (not (requires ((x (:ref R))) (:expr (mcall x "begin"))))
+                          (or (intrinsic :is-class ("remove_cvref_t" R)) (intrinsic :is-union ("remove_cvref_t" R))
+                              (intrinsic :is-enum ("remove_cvref_t" R)))
+                          (requires ((x (:ref R))) (:expr (adl "begin" () x)))))
+          (ret (adl "begin" () r))))
       (:object "end" (:clause "[range.access.end]")
         (:call ((r (:rref R))) :auto
           (:template ((:type R)) :constexpr t :requires (requires ((x (:ref R))) (:expr (mcall x "end"))))
-          (ret (mcall r "end"))))
+          (ret (mcall r "end")))
+        ;; else the one of the value's namespaces, and no other
+        (:call ((r (:rref R))) :auto
+          (:template ((:type R)) :constexpr t
+           :requires (and (not (requires ((x (:ref R))) (:expr (mcall x "end"))))
+                          (or (intrinsic :is-class ("remove_cvref_t" R)) (intrinsic :is-union ("remove_cvref_t" R))
+                              (intrinsic :is-enum ("remove_cvref_t" R)))
+                          (requires ((x (:ref R))) (:expr (adl "end" () x)))))
+          (ret (adl "end" () r))))
       (:object "size" (:clause "[range.prim.size]")
         (:call ((r (:rref R))) :auto
           (:template ((:type R)) :constexpr t :requires (requires ((x (:ref R))) (:expr (mcall x "size"))))

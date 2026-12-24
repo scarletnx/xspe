@@ -19,7 +19,7 @@ together. It is not a type checker. A declaration that passes it can still be wr
 | one file a header | `typetrt concepts except new initlist utility memory optional iterator ranges algorith vector cstring` |
 
 Each header file is a worked example and is partial: it declares what the examples need. Test: `lib_libcxx`
-(`tests/lib/libcxx.lisp`) checks the headers and 20 planted faults. It has not run under ECL.
+(`tests/lib/libcxx.lisp`) checks the headers and 29 planted faults. It has not run under ECL.
 
 ## The form
 
@@ -78,6 +78,18 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
   not progn`, `+ - * truncate rem < <= > >= = /=` on built-in types.
 * `(op "==" a b)` for an operator that overload resolution finds, assignment to anything but a local included
   (`(op "=" (@ "size_") n)`); `(op "invoke" f a)`; `(fold "&&" e)`.
+* `(adl "name" (option...) argument...)` is an unqualified call that argument-dependent lookup resolves; the name
+  need not be declared. Every other call is qualified, as [contents] asks. The options say what else is a
+  candidate. Use the form that the clause names:
+
+  | The draft says | Write |
+  |---|---|
+  | found "by argument-dependent lookup only" (`ranges::begin`, `iter_move`, `strong_order`, `make_error_code`) | `(adl "begin" () r)` |
+  | swappable values: `using std::swap; swap(a, b)` ([swappable.requirements]) | `(adl "swap" (:using "std::swap") a b)` |
+  | "a context that includes the declaration `... = delete`" (`ranges::swap`, `ranges::iter_swap`) | `(adl "swap" (:template ((:type X)) :deleted ((:ref X) (:ref X))) a b)` |
+
+  A customisation point tries its steps in the draft's order: each `:call` says in `:requires` that the earlier
+  ones do not apply (`ranges::swap` in `concepts.lisp`). A function that only ADL finds is a `(:friend ...)`.
 * `("name" argument...)` calls a function or an object, or applies a concept or variable template to types.
   `(tcall "name" (targument...) argument...)` gives template arguments.
 * `this`, `(deref p)`, `(addr x)`, `(@ "member")` of `*this`, `(field object "name")`, `(mcall object "name"

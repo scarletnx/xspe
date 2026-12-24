@@ -98,10 +98,10 @@
         (ret (deref this)))
       (:method "swap" ((p (:ref "pair"))) :void
         (:constexpr t
-         :noexcept (and (noexcept-p ("std::swap" (@ "first") (field p "first")))
-                        (noexcept-p ("std::swap" (@ "second") (field p "second")))))
-        ("std::swap" (@ "first") (field p "first"))
-        ("std::swap" (@ "second") (field p "second"))))
+         :noexcept (and (noexcept-p (adl "swap" (:using "std::swap") (@ "first") (field p "first")))
+                        (noexcept-p (adl "swap" (:using "std::swap") (@ "second") (field p "second")))))
+        (adl "swap" (:using "std::swap") (@ "first") (field p "first"))
+        (adl "swap" (:using "std::swap") (@ "second") (field p "second"))))
     (:guide "pair" ((x T1) (y T2)) ("pair" T1 T2) (:clause "[pairs.pair]" :template ((:type T1) (:type T2))))
 
     (:function "operator==" ((x (:ref (:const ("pair" T1 T2)))) (y (:ref (:const ("pair" U1 U2))))) :bool

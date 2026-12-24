@@ -19,5 +19,16 @@ any: std::quiet: noexcept, and throws bad_optional_access
 any: std::unlisted: throws bad_optional_access, which :throws does not list
 any: std::number: the number 65535: a limit comes from the ABI, a policy from a choice
 any: std::c::f: the class has no member b
+any: std::adl_qualified: an adl call names std::swap unqualified
+any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
+any: std::adl_no_argument: an adl call of swap needs an argument
+any: std::adl_option: an adl call has no option :FROM
+any: std::adl_using_unknown: unknown name std::no_swap
+any: std::adl_using_unknown: :using std::no_swap does not name swap
+any: std::adl_using_other: :using std::make_optional does not name swap
+any: std::adl_pill_template: :template with no :deleted declaration
+any: std::adl_pill_type: unknown type parameter X
+any: std::adl_pill_type: unknown type parameter X
+any: std::adl_pill_arity: the deleted swap takes 1 arguments, the call gives 2
 any: std::v: a variable has no attribute :COLOUR
 [exit 0]

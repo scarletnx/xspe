@@ -309,6 +309,39 @@
 (defun cxx-type-or-expr (a vars)
   (if (cxx-value-arg-p a vars) (cxx-expr a vars) (cxx-type a vars)))
 
+;; (adl "name" (option...) argument...): an unqualified call, found in the arguments' namespaces. The options say what
+;; else is in the candidate set: :using a function of the library, :deleted the parameters of a deleted declaration
+;; (the draft's poison pill), with its :template
+(defun cxx-adl (x vars)
+  (if (not (and (stringp (second x)) (consp (cdr (cdr x))) (listp (third x))))
+      (cxx-refuse "an adl call is (adl \"name\" (option...) argument...)")
+      (let ((name (second x))
+            (options (third x))
+            (args (cdddr x)))
+        (when (search "::" name) (cxx-refuse "an adl call names ~A unqualified" name))
+        (when (null args) (cxx-refuse "an adl call of ~A needs an argument" name))
+        (loop for (key) on options by #'cddr do
+          (unless (member key '(:using :template :deleted)) (cxx-refuse "an adl call has no option ~S" key)))
+        (let ((using (getf options :using)))
+          (when using
+            (let ((e (cxx-resolve using))
+                  (at (- (length using) (length name) 2)))
+              (when (and e (not (member (first e) '(:function :needs))))
+                (cxx-refuse ":using ~A is not a function" using))
+              (unless (or (equal using name)
+                          (and (>= at 0) (string= (subseq using at) (format nil "::~A" name))))
+                (cxx-refuse ":using ~A does not name ~A" using name)))))
+        (let ((deleted (getf options :deleted)))
+          (if (null deleted)
+              (when (getf options :template) (cxx-refuse ":template with no :deleted declaration"))
+              (let ((inner (cxx-template (getf options :template) vars)))
+                (dolist (ty deleted) (cxx-type ty inner))
+                (unless (or (= (length deleted) (length args))
+                            (some (lambda (a) (and (consp a) (eq (first a) 'expand))) args))
+                  (cxx-refuse "the deleted ~A takes ~A arguments, the call gives ~A" name (length deleted)
+                              (length args))))))
+        (cxx-exprs args vars))))
+
 (defun cxx-special (x vars)
   (case (first x)
     ((let let*) (cxx-let x vars))
@@ -322,6 +355,7 @@
     ((op fold) (if (member (second x) *cxx-op-names* :test #'equal)
                    (cxx-exprs (cddr x) vars)
                    (cxx-refuse "no operator ~A" (second x))))
+    (adl (cxx-adl x vars))
     ;; a member of an object whose type is not known here
     (field (cxx-expr (second x) vars))
     (@ (unless (cxx-member-p (second x)) (cxx-refuse "the class has no member ~A" (second x))))

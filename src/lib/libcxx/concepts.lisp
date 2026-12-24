@@ -35,10 +35,34 @@
     (:concept "regular_invocable" (:clause "[concept.regularinvocable]" :template ((:type F) (:pack Args)))
       ("invocable" F (:pack Args)))
     (:namespace "ranges"
+      ;; the draft's order of trials: each later call says in :requires that the earlier ones do not apply
       (:object "swap" (:clause "[concept.swappable]")
+        ;; a swap of the arguments' namespaces, with a deleted std::swap-shaped declaration to hide any other
         (:call ((a (:rref T)) (b (:rref U))) :void
           (:template ((:type T) (:type U)) :constexpr t
-           :refused "argument-dependent lookup of swap has no word yet"))))
+           :requires (and (or (intrinsic :is-class ("remove_cvref_t" T)) (intrinsic :is-union ("remove_cvref_t" T))
+                              (intrinsic :is-enum ("remove_cvref_t" T)) (intrinsic :is-class ("remove_cvref_t" U))
+                              (intrinsic :is-union ("remove_cvref_t" U)) (intrinsic :is-enum ("remove_cvref_t" U)))
+                          (requires ((a (:rref T)) (b (:rref U)))
+                            (:expr (adl "swap" (:template ((:type X)) :deleted ((:ref X) (:ref X)))
+                                        (cast (:rref T) a) (cast (:rref U) b)))))
+           :noexcept (noexcept-p (adl "swap" (:template ((:type X)) :deleted ((:ref X) (:ref X)))
+                                      (cast (:rref T) a) (cast (:rref U) b))))
+          (adl "swap" (:template ((:type X)) :deleted ((:ref X) (:ref X))) (cast (:rref T) a) (cast (:rref U) b)))
+        (:call ((a (:ref (:array T N))) (b (:ref (:array U N)))) :void
+          (:template ((:type T) (:type U) (:value N :size)) :constexpr t
+           :refused "needs ranges::swap_ranges"))
+        (:call ((a (:ref T)) (b (:ref T))) :void
+          (:template ((:type T)) :constexpr t
+           :requires (and ("move_constructible" T) ("assignable_from" (:ref T) T)
+                          (not (requires ((x (:ref T)) (y (:ref T)))
+                                 (:expr (adl "swap" (:template ((:type X)) :deleted ((:ref X) (:ref X))) x y)))))
+           :noexcept (and (noexcept-p (make T (cast (:rref T) a)))
+                          (noexcept-p (op "=" a (cast (:rref T) b)))))
+          (let ((tmp (cast (:rref T) a)))
+            (declare (type T tmp))
+            (op "=" a (cast (:rref T) b))
+            (op "=" b (cast (:rref T) tmp))))))
     (:concept "swappable" (:clause "[concept.swappable]" :template ((:type T)))
       (requires ((a (:ref T)) (b (:ref T))) (:expr ("ranges::swap" a b))))
     (:concept "movable" (:clause "[concepts.object]" :template ((:type T)))

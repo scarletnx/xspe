@@ -75,9 +75,10 @@
        (:method "swap" ((rhs (:ref "optional"))) :void
          (:constexpr t
           :noexcept (and ("is_nothrow_move_constructible_v" T)
-                         (noexcept-p ("std::swap" (tcall "declval" ((:ref T))) (tcall "declval" ((:ref T)))))))
+                         (noexcept-p (adl "swap" (:using "std::swap")
+                                          (tcall "declval" ((:ref T))) (tcall "declval" ((:ref T)))))))
          (cond ((and (@ "engaged_") (mcall rhs "has_value"))
-                ("std::swap" (field (@ "val_") "value_") (deref rhs)))
+                (adl "swap" (:using "std::swap") (field (@ "val_") "value_") (deref rhs)))
                ((@ "engaged_")
                 (mcall rhs "construct" ("move" (field (@ "val_") "value_")))
                 (mcall this "reset"))
