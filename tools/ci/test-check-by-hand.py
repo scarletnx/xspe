@@ -83,7 +83,7 @@ try:
                 'picture src/a.lisp\n')
     rc, out = run(root, '--update')
     text = (root / 'tools/ci/check-by-hand.py').read_text(encoding='utf-8')
-    want = "LEFT = {\n    '#905': 1,\n    '#1259': 2,\n    'docs/plan.md': 1,\n    'picture': 1,\n}\n"
+    want = "LEFT = {\n    '#905': 1,\n    '#1259': 2,\n    '#4507': 1,\n    'docs/plan.md': 1,\n}\n"
     if rc or want not in text or '#1259: 5 -> 2' not in out or '#3: 1 -> 0' not in out:
         bad.append(f'--update: exit {rc}, output:\n{out}')
     if run(root)[0]:

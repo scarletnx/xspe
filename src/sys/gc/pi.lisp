@@ -39,8 +39,8 @@
 ;; the FIFO's addresses: 32-byte aligned, and as far as the console's memory goes
 (defmacro pi-fifo-mask () `(if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))
 
-;; (no offset wraps: an offset with no register is counted)
-(defdevice pi :size #x100000000
+;; (no offset wraps: an offset with no register, and one inside a word, is counted)
+(defdevice pi :size #x100000000 :aligned t
   :rest (progn (io-unknown +dev-pi+ off 32 0 0) 0)
   :rest-write ((io-unknown +dev-pi+ off 32 1 v)))
 ;; after a write the devices whose causes it named raise them again if they still hold them
@@ -68,7 +68,7 @@
 (defdevreg pi unknown     #x28 :var *pi-unknown* :reset #x1FF)
 (defdevreg pi revision    #x2C :access :ro :read #x246500B1)
 (defdevreg pi bus-strength #x30 :var *pi-bus-strength* :reset #x02492492)
-(define-device-access pi :read pi-register-read :write pi-register-write)
+(define-device-access pi :read pi-read32 :write pi-write32)
 
 (defun pi-reset ()
   (pi-registers-reset)
@@ -83,18 +83,3 @@
   nil)
 
 (defmacro pi-pending-p () `(/= (logand *pi-cause* *pi-mask* #xFFFF) 0))
-
-;;; BY HAND (#4131): an unaligned offset is no register, which a device's declaration cannot say (it drops the
-;;; offset's bits 1..0). Wanted: DEFDEVICE.
-(defun pi-read32 (off)
-  (declare (type u32 off))
-  (if (= (logand off 3) 0)
-      (pi-register-read off)
-      (progn (io-unknown +dev-pi+ off 32 0 0) 0)))
-
-(defun pi-write32 (off v)
-  (declare (type u32 off v))
-  (if (= (logand off 3) 0)
-      (pi-register-write off v)
-      (io-unknown +dev-pi+ off 32 1 v))
-  nil)

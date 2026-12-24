@@ -27,10 +27,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-# issue (or the document, or the kind, that stands for one) -> places left
+# issue (or the document that stands for one) -> places left
 LEFT = {
     '#905': 2,
-    '#1259': 44,
+    '#1259': 46,
     '#1283': 3,
     '#1294': 4,
     '#1299': 1,
@@ -40,7 +40,7 @@ LEFT = {
     '#3674': 3,
     '#3954': 5,
     '#3988': 11,
-    '#4131': 186,
+    '#4131': 158,
     '#4142': 2,
     '#4247': 6,
     '#4292': 2,
@@ -50,19 +50,19 @@ LEFT = {
     '#4380': 10,
     '#4389': 3,
     '#4506': 51,
-    'coprocessor': 3,
+    '#4507': 53,
+    '#4508': 3,
     'docs/plan.md': 31,
-    'picture': 53,
 }
 
-# kind of an untagged place -> its issue; the kind itself while it has none
+# kind of an untagged place -> its issue
 KINDS = {
     'bus': '#1259',
     'device': '#4131',
     'sound': '#4131',
     'commands': '#4506',
-    'coprocessor': 'coprocessor',
-    'picture': 'picture',
+    'coprocessor': '#4508',
+    'picture': '#4507',
 }
 # kind -> the form that it is to become, where the form is one
 FORMS = {

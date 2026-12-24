@@ -31,7 +31,7 @@
 
 ;; the DRAM is +DRAM-SIZE+ long, cartridge and boot ROM lie where their memory does; TOM's and JERRY's words give
 ;; a byte its half by the address
-(defbusmap jag-map (:bits 24 :sizes (8 16) :order :be :aligned t :peek ((8 jag-map-peek8) (16 jag-map-peek16))
+(defbusmap jag-map (:bits 24 :sizes (8 16) :order :be :aligned t :peek ((16 jag-map-peek16))
                     :default (:read (jag-unmapped) :write (jag-unmapped) :peek (jag-read16 a)))
   (overlay #x000000 #x020000 :rom +boot-base+ :when (and (= (logand *memcon1* 1) 0) (= *boot-loaded* 1)))
   (dram    #x000000 #x200000 :ram +dram-base+)
