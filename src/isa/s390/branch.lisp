@@ -5,14 +5,13 @@
 
 ;;; ---- Link-register save helper (24-bit, 31-bit, 64-bit) --------------------
 
-(defun s390-save-link-bal (cpu r1)
+(defs390sem s390-save-link-bal ((r1 (unsigned-byte 4)))
   "Save link information for BAL/BALR according to addressing mode."
-  (declare (type s390 cpu) (type (unsigned-byte 4) r1))
   (let ((am (s390-amode cpu)) (ret (s390-npc cpu)))
     (cond ((= am 24)
            ;; 24-bit mode: bits 0..1 ILC, 2..3 CC, 4..7 PM, 8..31 next IA
            (let ((word (logior (ash (logand (s390-ilc cpu) 3) 30)
-                               (ash (logand (s390-cc cpu) 3) 28)
+                               (ash (logand (reg cc) 3) 28)
                                (ash (logand (s390-pm cpu) 15) 24)
                                (logand ret #x00FFFFFF))))
              (with-isa (s390) (set-g32 r1 word))))

@@ -287,11 +287,10 @@
 
 ;;; ---- IEEE BFP rounding-mode helper ----------------------------------------
 
-(defun s390-bfp-rm (cpu m3)
+(defs390sem s390-bfp-rm ((m3 (unsigned-byte 4)))
   "Map S/390 BFP rounding modifier M3 (0=FPC, 1=RNA, 4=RNE, 5=RTZ, 6=RUP, 7=RDN) to core's code."
-  (declare (type s390 cpu) (type (unsigned-byte 4) m3))
   (let ((eff (if (= m3 0)
-                 (case (logand (s390-fpc cpu) 7)
+                 (case (logand (reg fpc) 7)
                    (0 4) (1 5) (2 6) (3 7) (t 4))
                  m3)))
     (case eff

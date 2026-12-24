@@ -96,9 +96,8 @@
                ((= n 32) (mem-read 32 aa :be))
                (t (mem-read 64 aa :be))))))
 
-(defun s370-real-write (cpu ra n v)
+(defs390sem s370-real-write ((ra (unsigned-byte 32)) (n (unsigned-byte 8)) (v (unsigned-byte 64)))
   "store the N-bit value V big-endian at real address RA (interruptions): no key check, R and C set"
-  (declare (type s390 cpu) (type (unsigned-byte 32) ra) (type (unsigned-byte 8) n) (type (unsigned-byte 64) v))
   (let ((aa (s370-absolute cpu ra)))
     (declare (type (unsigned-byte 32) aa))
     (setf (aref (s390-keys cpu) (logand (ash aa -11) 8191))
@@ -123,60 +122,60 @@
 (defconstant +walk-addressing+ 5)
 (defconstant +walk-pt-length+ 6)
 
-(defun s370-walk (cpu va)
+(defs390sem s370-walk ((va (unsigned-byte 32)))
   "walk the tables for virtual address VA (24 bits) -> (logior (ash code 32) address); see the codes
    above. The tables are in real storage; the segment table is CR1's"
-  (declare (type s390 cpu) (type (unsigned-byte 32) va))
-  (let* ((cr0 (logand (aref (s390-cr cpu) 0) #xFFFFFFFF))
-         (cr1 (logand (aref (s390-cr cpu) 1) #xFFFFFFFF))
-         (tf (bit-field cr0 19 5))                        ; CR0 bits 8-12
-         (va24 (logand va #xFFFFFF)))
-    (declare (type (unsigned-byte 32) cr0 cr1 va24) (type (unsigned-byte 5) tf))
-    ;; 10000: 4K pages, 64K segments; 10010: 4K, 1M; 01000: 2K, 64K; 01010: 2K, 1M (3-23)
-    (unless (or (= tf #b10000) (= tf #b10010) (= tf #b01000) (= tf #b01010))
-      (return-from s370-walk (ash +walk-spec+ 32)))
-    (let* ((p4k (= (bit-at tf 4) 1))
-           (s1m (= (bit-at tf 1) 1))
-           (sx (if s1m (ash va24 -20) (ash va24 -16)))     ; segment index
-           (pstl (bit-field cr1 24 8))
-           (psto (logand cr1 #x00FFFFC0))
-           (ste-a (wrap 32 (+ psto (* sx 4)))))
-      (declare (type (unsigned-byte 32) sx pstl psto ste-a))
-      ;; the segment table holds (PSTL + 1) x 16 entries
-      (when (> (ash sx -4) pstl)
-        (return-from s370-walk (logior (ash +walk-length+ 32) ste-a)))
-      (unless (s370-in-storage-p cpu (s370-absolute cpu ste-a))
-        (return-from s370-walk (logior (ash +walk-addressing+ 32) ste-a)))
-      (let ((ste (wrap 32 (s370-real-read cpu ste-a 32))))
-        (declare (type (unsigned-byte 32) ste))
-        (when (= (bit-at ste 0) 1)
-          (return-from s370-walk (logior (ash +walk-seg-invalid+ 32) ste-a)))
-        ;; bits 4-7 and 29-30 must be zero (no segment protection, no common segments)
-        (unless (and (= (bit-field ste 24 4) 0) (= (bit-field ste 1 2) 0))
-          (return-from s370-walk (ash +walk-spec+ 32)))
-        (let* ((ptl (bit-field ste 28 4))
-               (pto (logand ste #x00FFFFF8))
-               (bits (if s1m (if p4k 8 9) (if p4k 4 5)))   ; the page index's width
-               (px (bit-field va24 (if p4k 12 11) bits))
-               (pte-a (wrap 32 (+ pto (* px 2)))))
-          (declare (type (unsigned-byte 32) ptl pto px pte-a) (type (unsigned-byte 8) bits))
-          ;; the page table holds (PTL + 1) sixteenths of its largest size: the page index's leftmost
-          ;; four bits against PTL
-          (when (> (ash px (- 4 bits)) ptl)
-            (return-from s370-walk (logior (ash +walk-pt-length+ 32) pte-a)))
-          (unless (s370-in-storage-p cpu (s370-absolute cpu pte-a))
-            (return-from s370-walk (logior (ash +walk-addressing+ 32) pte-a)))
-          (let ((pte (wrap 16 (s370-real-read cpu pte-a 16))))
-            (declare (type (unsigned-byte 16) pte))
-            (if p4k
-                ;; PFRA bits 0-11, I bit 12, bits 13-14 zero, bit 15 not checked
-                (cond ((= (bit-at pte 3) 1) (logior (ash +walk-page-invalid+ 32) pte-a))
-                      ((/= (bit-field pte 1 2) 0) (ash +walk-spec+ 32))
-                      (t (logior (ash (logand pte #xFFF0) 8) (logand va24 #xFFF))))
-                ;; PFRA bits 0-12, I bit 13, bit 14 zero
-                (cond ((= (bit-at pte 2) 1) (logior (ash +walk-page-invalid+ 32) pte-a))
-                      ((/= (bit-at pte 1) 0) (ash +walk-spec+ 32))
-                      (t (logior (ash (ash pte -3) 11) (logand va24 #x7FF)))))))))))
+  (block s370-walk
+    (let* ((cr0 (logand (reg cr 0) #xFFFFFFFF))
+           (cr1 (logand (reg cr 1) #xFFFFFFFF))
+           (tf (bit-field cr0 19 5))                        ; CR0 bits 8-12
+           (va24 (logand va #xFFFFFF)))
+      (declare (type (unsigned-byte 32) cr0 cr1 va24) (type (unsigned-byte 5) tf))
+      ;; 10000: 4K pages, 64K segments; 10010: 4K, 1M; 01000: 2K, 64K; 01010: 2K, 1M (3-23)
+      (unless (or (= tf #b10000) (= tf #b10010) (= tf #b01000) (= tf #b01010))
+        (return-from s370-walk (ash +walk-spec+ 32)))
+      (let* ((p4k (= (bit-at tf 4) 1))
+             (s1m (= (bit-at tf 1) 1))
+             (sx (if s1m (ash va24 -20) (ash va24 -16)))     ; segment index
+             (pstl (bit-field cr1 24 8))
+             (psto (logand cr1 #x00FFFFC0))
+             (ste-a (wrap 32 (+ psto (* sx 4)))))
+        (declare (type (unsigned-byte 32) sx pstl psto ste-a))
+        ;; the segment table holds (PSTL + 1) x 16 entries
+        (when (> (ash sx -4) pstl)
+          (return-from s370-walk (logior (ash +walk-length+ 32) ste-a)))
+        (unless (s370-in-storage-p cpu (s370-absolute cpu ste-a))
+          (return-from s370-walk (logior (ash +walk-addressing+ 32) ste-a)))
+        (let ((ste (wrap 32 (s370-real-read cpu ste-a 32))))
+          (declare (type (unsigned-byte 32) ste))
+          (when (= (bit-at ste 0) 1)
+            (return-from s370-walk (logior (ash +walk-seg-invalid+ 32) ste-a)))
+          ;; bits 4-7 and 29-30 must be zero (no segment protection, no common segments)
+          (unless (and (= (bit-field ste 24 4) 0) (= (bit-field ste 1 2) 0))
+            (return-from s370-walk (ash +walk-spec+ 32)))
+          (let* ((ptl (bit-field ste 28 4))
+                 (pto (logand ste #x00FFFFF8))
+                 (bits (if s1m (if p4k 8 9) (if p4k 4 5)))   ; the page index's width
+                 (px (bit-field va24 (if p4k 12 11) bits))
+                 (pte-a (wrap 32 (+ pto (* px 2)))))
+            (declare (type (unsigned-byte 32) ptl pto px pte-a) (type (unsigned-byte 8) bits))
+            ;; the page table holds (PTL + 1) sixteenths of its largest size: the page index's leftmost
+            ;; four bits against PTL
+            (when (> (ash px (- 4 bits)) ptl)
+              (return-from s370-walk (logior (ash +walk-pt-length+ 32) pte-a)))
+            (unless (s370-in-storage-p cpu (s370-absolute cpu pte-a))
+              (return-from s370-walk (logior (ash +walk-addressing+ 32) pte-a)))
+            (let ((pte (wrap 16 (s370-real-read cpu pte-a 16))))
+              (declare (type (unsigned-byte 16) pte))
+              (if p4k
+                  ;; PFRA bits 0-11, I bit 12, bits 13-14 zero, bit 15 not checked
+                  (cond ((= (bit-at pte 3) 1) (logior (ash +walk-page-invalid+ 32) pte-a))
+                        ((/= (bit-field pte 1 2) 0) (ash +walk-spec+ 32))
+                        (t (logior (ash (logand pte #xFFF0) 8) (logand va24 #xFFF))))
+                  ;; PFRA bits 0-12, I bit 13, bit 14 zero
+                  (cond ((= (bit-at pte 2) 1) (logior (ash +walk-page-invalid+ 32) pte-a))
+                        ((/= (bit-at pte 1) 0) (ash +walk-spec+ 32))
+                        (t (logior (ash (ash pte -3) 11) (logand va24 #x7FF))))))))))))
 
 (defun s370-translate (cpu va)
   "virtual VA -> its real address, or +NO-ADDR+ with the exception set (16, 17, 18 or 5) and TEA"
@@ -209,32 +208,32 @@
              (if (= (ash w -32) +walk-ok+) (logand w #xFFFFFFFF) #xFFFFFFFF))
            va)))
 
-(defun s370-access (cpu a acc)
+(defs390sem s370-access ((a (unsigned-byte 64)) (acc (unsigned-byte 8)))
   "the absolute address of the CPU's access ACC (+acc-fetch+, +acc-store+, +acc-ifetch+) at logical
    address A, its block's R (and C) bits set; or +NO-ADDR+ with the exception set. One 2K block: an
    access that crosses one is the caller's to split"
-  (declare (type s390 cpu) (type (unsigned-byte 64) a) (type (unsigned-byte 8) acc))
-  (let* ((la (logand a #xFFFFFF))
-         (ra (if (s370-dat-p cpu) (s370-translate cpu la) la)))
-    (declare (type (unsigned-byte 32) la ra))
-    (when (= ra +no-addr+) (return-from s370-access +no-addr+))
-    (let ((aa (s370-absolute cpu ra)))
-      (declare (type (unsigned-byte 32) aa))
-      (unless (s370-in-storage-p cpu aa)
-        (setf (s390-exc cpu) +exc-addressing+)
-        (return-from s370-access +no-addr+))
-      (let* ((bi (logand (ash aa -11) 8191))
-             (k (aref (s390-keys cpu) bi))
-             (pk (s370-psw-key cpu))
-             (store (= acc +acc-store+)))
-        (declare (type (unsigned-byte 8) k) (type (unsigned-byte 4) pk))
-        ;; low-address protection (CR0 bit 3) and key-controlled protection ([S370POP] 3-7, 3-10)
-        (when (or (and store (< la 512) (= (cr32-bit 0 3) 1))
-                  (and (/= pk 0) (/= pk (ash k -4)) (or store (/= (logand k +key-f+) 0))))
-          (setf (s390-exc cpu) +exc-protection+)
+  (block s370-access
+    (let* ((la (logand a #xFFFFFF))
+           (ra (if (s370-dat-p cpu) (s370-translate cpu la) la)))
+      (declare (type (unsigned-byte 32) la ra))
+      (when (= ra +no-addr+) (return-from s370-access +no-addr+))
+      (let ((aa (s370-absolute cpu ra)))
+        (declare (type (unsigned-byte 32) aa))
+        (unless (s370-in-storage-p cpu aa)
+          (setf (s390-exc cpu) +exc-addressing+)
           (return-from s370-access +no-addr+))
-        (setf (aref (s390-keys cpu) bi) (logior k +key-r+ (if store +key-c+ 0)))
-        aa))))
+        (let* ((bi (logand (ash aa -11) 8191))
+               (k (aref (s390-keys cpu) bi))
+               (pk (s370-psw-key cpu))
+               (store (= acc +acc-store+)))
+          (declare (type (unsigned-byte 8) k) (type (unsigned-byte 4) pk))
+          ;; low-address protection (CR0 bit 3) and key-controlled protection ([S370POP] 3-7, 3-10)
+          (when (or (and store (< la 512) (= (cr32-bit 0 3) 1))
+                    (and (/= pk 0) (/= pk (ash k -4)) (or store (/= (logand k +key-f+) 0))))
+            (setf (s390-exc cpu) +exc-protection+)
+            (return-from s370-access +no-addr+))
+          (setf (aref (s390-keys cpu) bi) (logior k +key-r+ (if store +key-c+ 0)))
+          aa)))))
 
 (defun s370-vread (cpu a n acc)
   "the N-bit (8, 16, 32, 64) big-endian value at logical address A for the CPU, or 0 with the

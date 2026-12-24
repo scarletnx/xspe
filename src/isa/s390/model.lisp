@@ -60,3 +60,7 @@
        (defmodel ,name :family s390 :isa (,i16 ,i32 ,i48)
          :doc ,doc :features ,features :arch ,arch :addr-bits ,addr-bits :gpr-bits ,gpr-bits :mode ,mode :max-cpu ,max-cpu)
        ',name)))
+
+(defmacro defs390sem (name (&rest params) &body body)
+  "DEFSEMANTICS for the S/390 models' one state, in the first model's ISA"
+  `(defsemantics ,(s390-model-isa (first (s390-models)) 4) ,name ,params ,@body))
