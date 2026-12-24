@@ -29,6 +29,10 @@
 ;;;;                    the MIPS's SB and SH: the map's functions for it, its own bus's or under :for, take them and V is
 ;;;;                    the access's part), else V in the access's lanes and 0 beside it
 ;;;;
+;;;;   :map PREFIX      another map, declared before this one, that has the address too: an access goes to its function of the
+;;;;                    same size and direction, and what no line of it has is its own open bus. For lines that two
+;;;;                    processors share, and for a bus behind a bus
+;;;;
 ;;;; A line with a :read and no :write has the read's direction alone, and a write goes on to the next line: so does a
 ;;;; ROM. :access :ro or :wo takes a direction from a line that has both.
 ;;;;
@@ -145,7 +149,7 @@
   (defun bl (line key &optional default) (getf (bl-props line) key default))
 
   (defparameter *bus-line-words*
-    '(:ram :rom :value :store-mask :read :write :access :mirror :from :wraps :limit :when :also :width :part
+    '(:ram :rom :map :value :store-mask :read :write :access :mirror :from :wraps :limit :when :also :width :part
       :before-read :before-write :before :after-read :after-write :after :quiet :peek :share :lane :sizes
       :window :count :stride :wide :flat :fetch))
 
@@ -190,10 +194,15 @@
             do (unless (member key *bus-line-words*)
                  (error "DEFBUSMAP ~S: ~S has no word ~S (~{~S~^ ~})" prefix name key *bus-line-words*)))
       (let ((kinds (append (and (getf props :ram) '(:ram)) (and (getf props :rom) '(:rom))
+                           (and (getf props :map) '(:map))
                            (and (or (getf props :value) (getf props :read) (getf props :write)) '(:device))))
             (mirror (getf props :mirror)))
         (unless (= (length kinds) 1)
-          (error "DEFBUSMAP ~S: ~S is one of :ram, :rom, and a :value with :read and :write, not ~S" prefix name kinds))
+          (error "DEFBUSMAP ~S: ~S is one of :ram, :rom, :map, and a :value with :read and :write, not ~S" prefix name kinds))
+        (when (eq (first kinds) :map)
+          (setf (first kinds) :device)
+          (dolist (key '(:mirror :lane :part :peek :count :quiet))
+            (when (getf props key) (error "DEFBUSMAP ~S: ~S gives the access as it is to another map, and has a ~S" prefix name key))))
         (when (eq (first kinds) :device)
           (dolist (key '(:from :wraps :limit))
             (when (getf props key) (error "DEFBUSMAP ~S: ~S is a device and has a memory's ~S" prefix name key))))
@@ -253,11 +262,31 @@
 
   (defun bl-memory (line) (or (bl line :ram) (bl line :rom)))
 
+  (defun bus-map-fn (line dir n)
+    "the function of LINE's :map for an access of N bits; nil for a peek when that map makes none"
+    (destructuring-bind (map options lines) (find-busmap (bl line :map))
+      (declare (ignore lines))
+      (let* ((peeks (getf options :peek)) (peek (find n peeks :key (lambda (p) (if (consp p) (first p) p)))))
+        (cond ((and (eq dir :peek) (or peek (null peeks))) (if (consp peek) (second peek) (and peek (bus-fn map "PEEK" n))))
+              ((or (eq dir :peek) (not (member n (getf options :sizes '(8 16 32 64)))))
+               (error "DEFBUSMAP: ~S goes on to the map ~S, and that has no ~(~A~) of ~D bits" (bl-name line) map dir n))
+              (t (bus-fn map (symbol-name dir) n))))))
+
+  (defun bus-map-check (prefix line order masked)
+    "LINE's :map gives an access the same bytes and the same mask as PREFIX does"
+    (destructuring-bind (map options lines) (find-busmap (bl line :map))
+      (declare (ignore lines))
+      (cond ((getf options :state) (error "DEFBUSMAP ~S: ~S: ~S is a CPU's window (:state), no map that has a function a size" prefix (bl-name line) map))
+            ((bus-data-lanes map) (error "DEFBUSMAP ~S: ~S: ~S is a CPU's own bus, and its writes take the data lines" prefix (bl-name line) map))
+            ((not (eq (not masked) (not (getf options :lanes)))) (error "DEFBUSMAP ~S: ~S: one of ~S and ~S has :lanes t, and a mask of the bits written" prefix (bl-name line) prefix map))
+            ((not (eq order (getf options :order order))) (error "DEFBUSMAP ~S: ~S: ~S is ~S and ~S is ~S" prefix (bl-name line) prefix order map (getf options :order))))))
+
   (defun bl-answers-p (line dir)
     "has LINE the direction DIR, :read or :write?"
     (and (not (eq (bl line :access) (if (eq dir :read) :wo :ro)))
          (cond ((bl line :ram) t)
                ((bl line :rom) (eq dir :read))
+               ((bl line :map) (or (eq dir :read) (not (eq (getf (second (find-busmap (bl line :map))) :access) :ro))))
                (t (or (bl line :value) (bl line dir))))
          t))
 
@@ -419,10 +448,12 @@ the space is one too: the access goes on at 0"
                    (loop for form in (list (bl line once) (bl line each))
                          when form collect (bus-device-form (bus-access-names line n value) nil form))))
                (device (bits)
-                 (let ((form (or (and peek (bl line :peek)) (bl line :read))))
+                 (let ((form (cond ((bl line :map) (list (bus-map-fn line (if peek :peek :read) bits) 'a))
+                                   (t (or (and peek (bl line :peek)) (bl line :read))))))
                    `(ldb (byte ,bits 0) ,(if form (bus-device-form names :read form) place))))
                (store ()
-                 (cond ((bl line :write) (bus-device-form names :write (bl line :write)))
+                 (cond ((bl line :map) `(,(bus-map-fn line :write n) a v ,@(when *bus-masked* '(mask))))
+                       ((bl line :write) (bus-device-form names :write (bl line :write)))
                        (t (let ((m (bl line :store-mask)) (new (merged place))) (bus-store-form place (if m `(logand ,new ,m) new))))))
                (merged (old)
                  (if *bus-masked* `(logior (logand ,old (logxor mask ,(1- (ash 1 n)))) (logand v mask)) 'v)))
@@ -452,8 +483,8 @@ the space is one too: the access goes on at 0"
                 (setq read `(let ((r ,read)) (declare (type ,(bus-size-type n) r)) ,@after r)))
               (if before `(progn ,@before ,read) read))))))
 
-  (defun bus-peeks-p (line)
-    (or (bl-memory line) (bl line :quiet) (bl line :peek) (and (bl line :value) (not (bl line :read)))))
+  (defun bus-peeks-p (line n)
+    (or (bl-memory line) (and (bl line :map) (bus-map-fn line :peek n)) (bl line :quiet) (bl line :peek) (and (bl line :value) (not (bl line :read)))))
 
   (defun bus-chain-form (chain dir n order width aligned split miss)
     "the access of N bits by the lines of CHAIN, then MISS; SPLIT is the access in two halves"
@@ -464,7 +495,7 @@ the space is one too: the access goes on at 0"
                (next (if (bl-always-p l dir) nil (bus-chain-form (rest chain) dir n order width aligned split miss)))
                (bytewise (and (bl l :lane) (> n 8)))
                (body (cond ((< (min (if (bl l :lane) 8 (or (bl l :width) n)) (or width n)) n) split)
-                           ((and (eq dir :peek) (not (bus-peeks-p l))) miss)
+                           ((and (eq dir :peek) (not (bus-peeks-p l n))) miss)
                            ((eq dir :rom-p) (and (bl l :rom) t))
                            ((eq dir :flat) (cond (memory `(+ ,memory pos))
                                                  ((bl l :flat) (bus-put (bl l :flat) (bus-access-names l n 'v nil)))
@@ -555,7 +586,8 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
     (destructuring-bind (name options lines) (find-busmap prefix)
       (let ((bits (getf options :bits 32)))
         (sort (remove-duplicates (loop for l in (mapcar (lambda (l) (parse-bus-line name bits l)) (bus-rows name lines))
-                                       collect (bl-lo l) collect (bl-hi l)))
+                                       collect (bl-lo l) collect (bl-hi l)
+                                       when (bl l :map) append (remove-if-not (lambda (a) (< (bl-lo l) a (bl-hi l))) (busmap-edges (bl l :map)))))
               #'<))))
 
   (defun bus-order (prefix order sizes)
@@ -654,7 +686,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
         (when (or for lanes) (error "DEFBUSMAP ~S: :lanes t, and a CPU's bus (~S) gives no mask" prefix (if for (first (first for)) prefix)))
         (let ((l (find-if (lambda (l) (or (bl l :part) (bl l :lane))) all)))
           (when l (error "DEFBUSMAP ~S: ~S: :lanes t gives a line the whole word and its mask, :part and :lane a part of it" prefix (bl-name l)))))
-      (dolist (l all) (bus-watch-check prefix l))
+      (dolist (l all) (bus-watch-check prefix l) (when (bl l :map) (bus-map-check prefix l order masked)))
       (let ((l (and (not fetch) (find-if (lambda (l) (bl l :fetch)) all))))
         (when l (error "DEFBUSMAP ~S: ~S has a :fetch, and the map makes no function of it" prefix (bl-name l))))
       (let ((l (and (not flat) (find-if (lambda (l) (bl l :flat)) all))))

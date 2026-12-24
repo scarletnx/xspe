@@ -157,6 +157,15 @@
   (dev   #x200000000 #x100 :read cl-dev :write cl-dev-write)
   (both  #x000002000 #x100 :read 7 :write (cl-note (logxor v mask)) :after-write (cl-note (+ off mask))))
 
+;; a line that is another map: what it has not is its own open bus, an access over the edge is two, a peek goes where it makes one
+(defbusmap cm (:bits 16 :sizes (8 16 32) :order :be :open #xEE :peek (8 (16 cm-look16)))
+  (reg   #x4000 4    :value *cl-reg* :width 32 :part t)
+  (two   #x4010 #x10 :read (+ off #x40) :write (bz-note (+ off bytes)) :width 16))
+(defbusmap cn (:bits 16 :sizes (8 16 32) :order :be :open 0 :peek (8 16))
+  (ram   #x0000 #x4000 :ram +bw-ram+ :mirror 16)
+  (sub   #x4000 #x1000 :map cm :after-write (bz-note 7))
+  (sub-r #x5000 #x1000 :map cm :access :ro))
+
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -406,4 +415,12 @@
   (cl-write32 #x3000 1 #x12345678)
   (bz-line 104 *cl-log*)
   (bz-line 105 (logior (ash (cl-read32 #x200000022) 32) (cl-read32 #x3002)))
+  ;; through a line that is another map
+  (setq *cl-reg* #x11223344 *bz-log* 0)
+  (dotimes (i 16) (mem-write 8 (+ +bw-ram+ i) (+ #xA0 i)))
+  (cn-write8 #x4001 #x55)
+  (cn-write32 #x4010 #xAABBCCDD)
+  (bz-line 106 (logior (ash (cn-read32 #x4000) 32) (ash (cn-read16 #x3FFF) 16) (cn-read16 #x4012)))
+  (cn-write16 #x5000 #x1234)
+  (bz-line 107 (logior (ash (cn-read32 #x5000) 32) (ash (cn-peek16 #x4001) 16) (ash (cn-peek8 #x4003) 8) (cn-peek8 #x4012)))
   0)

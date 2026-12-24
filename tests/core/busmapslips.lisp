@@ -56,3 +56,8 @@
 (defbusmap t1 (:bits 16 :sizes (8 32) :order :be :open 0 :lanes t) (ram 0 #x100 :ram 0))
 (defbusmap t1 (:bits 16 :sizes (32) :order :be :open 0 :aligned t :lanes t :for ((t2-bus))) (ram 0 #x100 :ram 0))
 (defbusmap t1 (:bits 16 :sizes (32) :order :be :open 0 :aligned t :lanes t) (dev 0 #x100 :read 0 :width 64 :part t))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t9))
+(progn (defbusmap t2 (:bits 16 :sizes (8 16) :order :be :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8 16) :order :le :open 0) (sub 0 #x100 :map t2)))
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (sub 0 #x100 :map t2)))
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :read 5)))
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :mirror 16)))
