@@ -290,9 +290,9 @@
                   :write (r3k-icache-invalidate *itag* (logand a #x1FFFFFFF)))
   (isolated-kseg1 #xA0000000 #x20000000 :access :wo :when (isolated-p) :write :ignored)
   (ram            (:decode #x1F800000 #x00000000) :ram 0 :mirror #x200000
-                  :before-read (load-wait-dma 6) :before-write (code-write off))
+                  :before-read (load-wait-dma 6) :after-write (code-write off))
   (no-scratchpad  #xBF800000 #x400 :read (bus-error) :write (bus-error))
-  (scratchpad     (:decode #x1FFFFC00 #x1F800000) :ram #x1F800000 :mirror #x400)
+  (scratchpad     (:decode #x1FFFFC00 #x1F800000) :ram #x1F800000 :mirror #x400 :after-write nil) ; no code there: FETCH
   (cdrom          (:decode #x1FFFFFF0 #x1F801800) :read (port-read bytes a) :write (port-write bytes a v)
                   :before-read (load-wait-dma (dev-load-cycles +dev-cdrom+ bytes)) :after-read (io-log-load a bytes v))
   (spu            (:decode #x1FFFFC00 #x1F801C00) :read (port-read bytes a) :write (port-write bytes a v)
