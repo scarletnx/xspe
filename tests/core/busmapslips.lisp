@@ -21,3 +21,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :aligned :odd) (ram 0 #x100 :ram 0))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat t1-flat) (ram 0 #x100 :ram 0))
 (let ((*package* (find-package :cl-user))) (bus-table-map 'u16 '((ram 0 #x100 :ram 0)) :bits 16 :sizes '(8) :order :be :open 0))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (foo)))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (a #x10)))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window ((foo) #x10) :also t))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :count 3 :stride #x80))

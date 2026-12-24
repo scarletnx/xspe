@@ -11,6 +11,13 @@
 (defparameter *bw-regs* 0)
 (defparameter *bw-lost* 0)
 
+(declaim (type u32 *by-tcm* *by-size* *by-bar*) (type u8 *by-on* *by-seg*))
+(defparameter *by-tcm* #x100)
+(defparameter *by-size* #x80)
+(defparameter *by-bar* #xFEE00001)
+(defparameter *by-on* 1)
+(defparameter *by-seg* 5)
+
 (defconstant +bw-ram+ #x10000)
 (defconstant +bw-rom+ #x20000)
 (defconstant +bw-top+ #x30000)
@@ -52,6 +59,13 @@
 (defbusmap bx (:bits 32 :sizes (8 16 32) :order :le :open #xFF)
   (ram #x00000000 #x00010000 :ram +bw-ram+)
   (top #xFFFF0000 #x00010000 :ram +bw-top+))
+
+;; a memory and a device where registers say, over the RAM; a row of segments, each with its own bit
+(defbusmap by (:bits 32 :sizes (8 16 32) :order :le :open #xEE :flat (by-flat 0))
+  (tcm  #x00000000 #x100000000 :ram +bw-top+ :window (*by-tcm* *by-size*) :mirror #x40 :when (= *by-on* 1))
+  (regs #x00000000 #x100000000 :read (wrap 8 (+ #x90 off)) :write bw-word-write :width 8 :window ((logand *by-bar* #xFFFFF000) #x10))
+  (seg  #x000C0000 #x100 :count 4 :stride #x200 :rom +bw-rom+ :from (* i #x100) :when (logbitp i *by-seg*))
+  (ram  #x00000000 #x00010000 :ram +bw-ram+))
 
 (defun bw-line (tag x)
   (declare (type u32 tag x))
@@ -117,4 +131,36 @@
   (bw-line 29 (bx-read16 #xFFFFFFFF))
   (bw-line 30 (mem-read 8 (+ +bw-top+ #xFFFE)))
   (bw-line 31 (bx-read32 #x0000FFFE))
+  ;; a window: its first and last byte, an access that begins before it, one that leaves it, its mirror
+  (dotimes (i #x200)
+    (mem-write 8 (+ +bw-ram+ i) (logand i #x7F))
+    (mem-write 8 (+ +bw-top+ i) (logior #x80 (logand i #x7F))))
+  (bw-line 32 (logior (ash (by-read8 #x0FF) 24) (ash (by-read8 #x100) 16) (ash (by-read8 #x17F) 8) (by-read8 #x180)))
+  (bw-line 33 (by-read32 #x0FE))
+  (bw-line 34 (by-read32 #x17E))
+  (bw-line 35 (by-read16 #x13F))
+  (by-write32 #x0FF #x04030201)
+  (bw-line 36 (logior (ash (mem-read 8 (+ +bw-ram+ #xFF)) 24) (ash (mem-read 8 +bw-top+) 16) (ash (mem-read 8 (+ +bw-top+ 1)) 8)
+                      (mem-read 8 (+ +bw-ram+ #x100))))
+  (bw-line 37 (by-flat #x13F))
+  ;; it moves, it is empty, it is off
+  (setq *by-tcm* #x120)
+  (bw-line 38 (logior (ash (by-read8 #x11F) 8) (by-read8 #x120)))
+  (setq *by-size* 0)
+  (bw-line 39 (by-read32 #x11E))
+  (setq *by-size* #x80 *by-on* 0)
+  (bw-line 40 (by-read16 #x120))
+  ;; a window at the end of the space, whose access goes on at its beginning
+  (setq *by-on* 1 *by-tcm* #xFFFFFFC0)
+  (bw-line 41 (by-read32 #xFFFFFFFE))
+  (bw-line 42 (by-read8 #x0000003F))
+  ;; a device in one, 8 bits wide
+  (bw-line 43 (by-read32 #xFEE00004))
+  (bw-line 44 (by-read8 #xFEE00010))
+  (by-write16 #xFEE00008 #x0201)
+  (bw-line 45 (by-flat #xFEE00004))
+  ;; segments 0 and 2 are there, 1 and 3 are not, and nothing lies between them
+  (bw-line 46 (logior (ash (by-read8 #xC0005) 24) (ash (by-read8 #xC0205) 16) (ash (by-read8 #xC0405) 8) (by-read8 #xC0605)))
+  (bw-line 47 (by-read16 #xC00FF))
+  (bw-line 48 (by-flat #xC0405))
   0)
