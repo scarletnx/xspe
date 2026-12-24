@@ -90,6 +90,18 @@
 (ng-write8 #x320000 #x25)                    ; send sound command 25h -> Z80 NMI
 (ng-cycles 600)
 (check "z80 sound reply" (ng-read8 #x320000) #x35)
+;; a read of ports 08h to 0Bh takes the window's bank from the port address's high byte; past its end the ROM begins again
+(let ((size *mrom-size*) (a0 (+ +mrom+ #x5000)) (a1 (+ +mrom+ #x6000)))
+  (setq *mrom-size* #x8000)
+  (mem-write 8 a0 #x51)
+  (mem-write 8 a1 #x62)
+  (isa.z80::z80-io-read8 #x0509)
+  (check "z80 bank of E000h" (isa.z80::z80-bus-read8 #xE000) #x51)
+  (isa.z80::z80-io-read8 #x070A)
+  (check "z80 bank past the ROM's end" (isa.z80::z80-bus-read8 #xC000) #x62)
+  (setq *mrom-size* 0)
+  (check "z80 without a ROM halts" (isa.z80::z80-bus-read8 #xC000) #x76)
+  (setq *mrom-size* size))
 
 ;; 7. A peek shows what a read gives where the read changes nothing: the memory card, the inputs, the sound's last answer
 (ng-write16 #x800006 #x0077)
