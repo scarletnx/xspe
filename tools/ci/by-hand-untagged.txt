@@ -17,7 +17,6 @@ commands src/sys/cyber/mt679.lisp
 commands src/sys/dreamcast/maple.lisp
 commands src/sys/dreamcast/pvr.lisp
 commands src/sys/gc/di.lisp
-commands src/sys/nds/rtc.lisp
 commands src/sys/nds/spi.lisp
 commands src/sys/ps2/ipu.lisp
 commands src/sys/ps3/hw/lv1.lisp
