@@ -31,7 +31,8 @@
 ;;;;
 ;;;;   :map PREFIX      another map, declared before this one, that has the address too: an access goes to its function of the
 ;;;;                    same size and direction, and what no line of it has is its own open bus. For lines that two
-;;;;                    processors share, and for a bus behind a bus
+;;;;                    processors share, and for a bus behind a bus. A :peek, :flat, :rom-p or :fetch asks the same of
+;;;;                    that map: with memory in it, it must have the word too
 ;;;;
 ;;;; A line with a :read and no :write has the read's direction alone, and a write goes on to the next line: so does a
 ;;;; ROM. :access :ro or :wo takes a direction from a line that has both.
@@ -269,11 +270,39 @@
 
   (defun bl-memory (line) (or (bl line :ram) (bl line :rom)))
 
+  (defun busmap-has-p (map words)
+    "has a line of MAP, or of a map that it goes on to, one of WORDS?"
+    (some (lambda (l) (or (intersection words l) (let ((on (second (member :map l)))) (and on (busmap-has-p on words)))))
+          (third (find-busmap map))))
+
+  (defun bus-map-answer (line key words)
+    "what LINE's :map says to the map's question KEY (:flat, :rom-p, :fetch, :peek); nil where it has nothing with WORDS in it"
+    (or (getf (second (find-busmap (bl line :map))) key)
+        (when (busmap-has-p (bl line :map) words)
+          (error "DEFBUSMAP: ~S goes on to the map ~S, which has a line with ~{~S~^ or ~} and no ~S of its own to ask" (bl-name line) (bl line :map) words key))))
+
+  (defun bus-map-flat (line miss)
+    "where in the guest memory LINE's :map has the byte at A"
+    (let ((flat (bus-map-answer line :flat '(:ram :rom :flat))))
+      (cond ((null flat) miss)
+            ((equal (second flat) miss) `(,(first flat) a))
+            (t (error "DEFBUSMAP: ~S goes on to the map ~S, whose :flat says ~S where there is no memory, and here it is ~S"
+                      (bl-name line) (bl line :map) (second flat) miss)))))
+
+  (defparameter *bus-fetch* nil "the bits of the instruction, while a map's :fetch is made")
+
+  (defun bus-map-fetch (line)
+    "the function of LINE's :map that fetches an instruction, nil where it has none to give"
+    (let ((fetch (bus-map-answer line :fetch '(:ram :rom :fetch))))
+      (when (and fetch (not (eql (second fetch) *bus-fetch*)))
+        (error "DEFBUSMAP: ~S goes on to the map ~S, whose :fetch has ~S bits, and here it has ~S" (bl-name line) (bl line :map) (second fetch) *bus-fetch*))
+      (first fetch)))
+
   (defun bus-map-fn (line dir n)
     "the function of LINE's :map for an access of N bits; nil for a peek when that map makes none"
     (destructuring-bind (map options lines) (find-busmap (bl line :map))
       (declare (ignore lines))
-      (let* ((peeks (getf options :peek)) (peek (find n peeks :key (lambda (p) (if (consp p) (first p) p)))))
+      (let* ((peeks (if (eq dir :peek) (bus-map-answer line :peek '(:ram :rom :peek :quiet)) (getf options :peek))) (peek (find n peeks :key (lambda (p) (if (consp p) (first p) p)))))
         (cond ((and (eq dir :peek) (or peek (null peeks))) (if (consp peek) (second peek) (and peek (bus-fn map "PEEK" n))))
               ((or (eq dir :peek) (not (member n (getf options :sizes '(8 16 32 64)))))
                (error "DEFBUSMAP: ~S goes on to the map ~S, and that has no ~(~A~) of ~D bits" (bl-name line) map dir n))
@@ -455,7 +484,7 @@ the space is one too: the access goes on at 0"
                    (loop for form in (list (bl line once) (bl line each))
                          when form collect (bus-device-form (bus-access-names line n value) nil form))))
                (device (bits)
-                 (let ((form (cond ((bl line :map) (list (bus-map-fn line (if peek :peek :read) bits) 'a))
+                 (let ((form (cond ((bl line :map) (list (if *bus-fetch* (bus-map-fetch line) (bus-map-fn line (if peek :peek :read) bits)) 'a))
                                    (t (or (and peek (bl line :peek)) (bl line :read))))))
                    `(ldb (byte ,bits 0) ,(if form (bus-device-form names :read form) place))))
                (store ()
@@ -503,8 +532,11 @@ the space is one too: the access goes on at 0"
                (bytewise (and (bl l :lane) (> n 8)))
                (body (cond ((< (min (if (bl l :lane) 8 (or (bl l :width) n)) (or width n)) n) split)
                            ((and (eq dir :peek) (not (bus-peeks-p l n))) miss)
-                           ((eq dir :rom-p) (and (bl l :rom) t))
+                           ((eq dir :rom-p) (if (bl l :map)
+                                                     (let ((fn (bus-map-answer l :rom-p '(:rom)))) (and fn `(,fn a)))
+                                                     (and (bl l :rom) t)))
                            ((eq dir :flat) (cond (memory `(+ ,memory pos))
+                                                 ((bl l :map) (bus-map-flat l miss))
                                                  ((bl l :flat) (bus-put (bl l :flat) (bus-access-names l n 'v nil)))
                                                  (t miss)))
                            (t (bus-line-form l dir n order aligned))))
@@ -725,7 +757,9 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                      (push (bus-access-defun name dir n body mask order :drop drop :lanes (and (eq dir :write) (member n lanes))) forms))))
                (fetch-access (name n &key default before after)
                  ;; memory, and the devices that say so; an instruction begins at a multiple of its size
-                 (let* ((lines (remove-if-not (lambda (l) (if (bl-memory l) (bl l :fetch t) (bl l :fetch))) (bus-lines-of all n)))
+                 (let* ((*bus-fetch* n)
+                        (lines (remove-if-not (lambda (l) (cond ((bl-memory l) (bl l :fetch t)) ((bl l :map) (bus-map-fetch l)) (t (bl l :fetch))))
+                                              (bus-lines-of all n)))
                         (names `(("A" . a) ("V" . r) ("BYTES" . ,(floor n 8)) ("GIVEN" . given)))
                         (body (bus-tree (bus-segments lines space :read)
                                         (lambda (s) (with-let (bus-chain-form (third s) :read n order width t '(no-half)
