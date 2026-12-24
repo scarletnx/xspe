@@ -595,6 +595,12 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
 xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
 # registers that go by the access: ports of several sizes, rows of rows, a register in two halves
 xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
+# a unit's commands, each declared once (src/core/commands.lisp): a stream of words, an exchange of bytes, a packet; each slip
+xspe_eval_test(core_commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/commands.lisp ${xspe_tests}/core/run.lisp)
+add_test(NAME core_commandslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+    "-DFILES=${core_devreg_files}|${XSPE_CORE_COMMANDS}|${xspe_tests}/core/commands.lisp" -DSLIPS=${xspe_tests}/core/commandslips.lisp
+    -DGOLDEN=${xspe_tests}/golden/core_commandslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/commandslips
+    -P ${xspe_tests}/core/devregslips.cmake)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
@@ -1755,6 +1761,7 @@ xspe_lower_test(buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus
 xspe_lower_test(buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp)
 xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
 xspe_lower_test(devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp)
+xspe_lower_test(commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/commands.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)
@@ -2425,6 +2432,9 @@ if(Python3_Interpreter_FOUND)
         # the sweep that compares a machine's decode with the one it replaces, on a toy machine with planted faults
         add_test(NAME ci_access_sweep COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-access-sweep.py $<TARGET_FILE:ctil>)
+        # the same for a unit's commands
+        add_test(NAME ci_command_sweep COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-command-sweep.py $<TARGET_FILE:ctil>)
         add_test(NAME ci_check_reads_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-reads.py $<TARGET_FILE:ctil>)
         add_test(NAME ci_check_recompilers_selftest COMMAND ${Python3_EXECUTABLE}

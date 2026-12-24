@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""tools/ci/command-sweep.py CTIL on a toy card and a toy stream (test ci_command_sweep): a hand-written decode and its command
+set pass, each fault in the set is found, and what the sweep does not reach in the old text is no pass. Prints OK, or each case
+that differs."""
+import concurrent.futures
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # the source tree stays as it is
+HERE = Path(__file__).resolve().parent
+SOURCE = HERE.parents[1]
+CORE = 'package types bits rules float dioph dtree fmode undef refusal host native console mem isa commands'.split()
+
+CHIP = """(defpackage :toy (:use :cl :core))
+(in-package :toy)
+(defstruct (chip (:conc-name chip-)) (mode 0 :type u8) (left 0 :type u32) (at 0 :type u32) (word 0 :type u32) (sum 0 :type u32))
+(defparameter *chip* (make-chip))
+(defun chip-kick (x) (setf (chip-sum *chip*) x) 0)
+"""
+HEAD = """(in-package :toy)
+(declaim (type u8 *cmd* *addr*) (type u32 *mode*) (type (simple-array u8 (16)) *kept*))
+(defparameter *cmd* 0)
+(defparameter *addr* 0)
+(defparameter *mode* 0)
+(defparameter *name* "toy")
+(defparameter *kept* (make-array 16 :element-type 'u8 :initial-element 0))
+"""
+OLD = HEAD + """
+(defun toy-byte (step b)
+  (declare (type u32 step) (type u8 b))
+  (cond ((= step 0) (setq *cmd* b) (if (= *mode* 3) #x80 0))
+        (t (case *cmd*
+             (#x10 (case step
+                     (1 (setq *addr* b) #x5A)
+                     (2 (if (= b (logxor *addr* #xC3)) #x47 #x4E))
+                     (t #xFF)))
+             (#x20 (if (< step 4) (progn (setf (aref *kept* step) b) 2) (chip-kick step)))
+             (t #xFF)))))
+(defun toy-take (c w)
+  (declare (type chip c) (type u32 w))
+  (if (= (chip-left c) 0)
+      (progn (setf (chip-word c) w (chip-at c) 0)
+             (case (logand (ash w -8) 15)
+               (1 (setf (chip-sum c) (logand w #xFF)))
+               (2 (setf (chip-left c) (logand w 3)))))
+      (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (+ w 1) w)) (chip-at c) (+ (chip-at c) 1) (chip-left c) (- (chip-left c) 1)))
+  nil)
+"""
+NEW = HEAD + """
+(defcommands toy-card :width 8 :item b :answers u32 :unknown (#xFF))
+(definsn toy-card check "00010000" (:then ((setq *addr* b) #x5A) ((if (= b (logxor *addr* #xC3)) #x47 #x4E))))
+(definsn toy-card keep  "00100000" (:then (:times 3 (setf (aref *kept* (+ i 1)) b) 2) (:times t (chip-kick (+ i 4)))))
+(define-commands toy-card :item toy-item)
+(defun toy-byte (step b)
+  (declare (type u32 step) (type u8 b))
+  (cond ((= step 0) (setq *cmd* b) (if (= *mode* 3) #x80 0))
+        (t (toy-item *cmd* (- step 1) b))))
+(defcommands toy-words :width 32 :state (chip c) :item w :word (chip-word c) :left (chip-left c) :at (chip-at c))
+(definsn toy-words set "-------------------- 0001 value:8" (setf (chip-sum c) value))
+(definsn toy-words mix "-------------------- 0010 ------ n:2"
+  (:then (:times n (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (+ w 1) w))))))
+(define-commands toy-words :take toy-take)
+"""
+CARD = ['--set', 'toy-card', '--feed', '(toy-byte k item)', '--cut', '--right', '(logxor *addr* #xC3)']
+WORDS = ['--set', 'toy-words', '--feed', '(toy-take *chip* item)', '--start', '(setf (chip-left *chip*) (logand (chip-left *chip*) 3))',
+         '--start', '(setf (chip-word *chip*) (logior #x200 (chip-left *chip*)) (chip-at *chip*) 0)']
+TWICE = [('             (t #xFF)))))\n(defun toy-take', '             (t (if (> step 5000) 1 #xFF))))))\n(defun toy-take')]
+RARE = [('(= b (logxor *addr* #xC3))', '(= (* 3 b) (+ *addr* 100))')]
+
+# name, options, changes of the old text, of the new, exit code, a piece of the output
+CASES = [
+    ('a card as before', CARD, [], [], 0, 'no difference'),
+    ('its faults planted', CARD, [], [], 0, 'faults planted in toy-byte'),
+    ('a stream as before', WORDS, [], [], 0, 'faults planted in toy-take'),
+    ('another code', CARD, [], [('"00010000"', '"00010001"')], 1, 'sequences differ'),
+    ('a code of too few bits', CARD, [], [('"00100000"', '"001-0000"')], 1, 'sequences differ'),
+    ('a byte more', CARD, [], [(':times 3', ':times 4')], 1, 'sequences differ'),
+    ('another answer to a right sum alone', CARD, [], [('#x47 #x4E', '#x46 #x4E')], 1, 'sequences differ'),
+    ('another place', CARD, [], [('(+ i 1)) b)', '(+ i 2)) b)')], 1, 'sequences differ'),
+    ('an answer in one mode alone', CARD, [], [('(= *mode* 3) #x80 0', '(= *mode* 3) #x81 0')], 1, 'sequences differ'),
+    ("a function's argument", CARD, [], [('(chip-kick (+ i 4))', '(chip-kick (+ i 5))')], 1, 'events (CHIP-KICK'),
+    ('a mode of the unit', WORDS, [], [('(= (chip-mode c) 2)', '(= (chip-mode c) 1)')], 1, 'sequences differ'),
+    ('a field of too many bits', WORDS, [], [('value:8"', 'value:8" (:doc "x")'), ('------ n:2', '----- n:3')], 1,
+     'sequences differ'),
+    ('a sum that chance does not find', [*CARD[:-2], '--repeat', '1'], RARE, RARE, 1, 'NO PASS: not seen: toy-byte'),
+    ('the same, given its right byte', [*CARD[:-1], '(floor (+ *addr* 100) 3)'], RARE, RARE, 0, 'one item in eight: --right'),
+    ('a number that nothing reaches', CARD, TWICE, [], 1, '5000 -> 5001 in (t (if (> step 5000) 1 #xFF))'),
+    ('the same, taken as given', [*CARD, '--unseen', '(> step 5000)'], TWICE, [], 0, 'taken as given: --unseen (> step 5000)'),
+    ('a variable that is no number', CARD, [('(if (= *mode* 3)', '(if (and *name* (= *mode* 3))')], [], 1, 'asked for and not varied'),
+    ('faults not planted', [*CARD, '--no-plant'], [], [], 1, 'no faults planted'),
+    ('a set that is not there', ['--set', 'toy-none', *CARD[2:]], [], [], 2, ''),
+]
+
+
+def changed(text, changes, name):
+    for a, b in changes:
+        assert text.count(a) == 1, (name, a)
+        text = text.replace(a, b)
+    return text
+
+
+def sweep(ctil, case):
+    """the case on a toy of its own: what is wrong with its result, or None"""
+    name, options, before, after, code, piece = case
+    with tempfile.TemporaryDirectory(prefix='test-command-sweep-') as tmp:
+        root = Path(tmp).resolve()
+        for f, text in {'src/toy/chip.lisp': CHIP, 'src/toy/unit.lisp': changed(NEW, after, name), 'was.lisp': changed(OLD, before, name),
+                        'tools/ctil/lisp/prelude.lisp': (SOURCE / 'tools/ctil/lisp/prelude.lisp').read_text(encoding='utf-8')}.items():
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_text(text, encoding='utf-8')
+        r = subprocess.run([sys.executable, str(HERE / 'command-sweep.py'), 'toy', '--ctil', ctil, '--root', str(root), '--jobs', '2',
+                            '--file', 'src/toy/unit.lisp', '--was', str(root / 'was.lisp'), *options, '--lisp',
+                            *(str(SOURCE / f'src/core/{f}.lisp') for f in CORE), str(root / 'src/toy/chip.lisp'), str(root / 'src/toy/unit.lisp')],
+                           capture_output=True, text=True)
+    if r.returncode != code or piece not in r.stdout:
+        return f'{name}: exit {r.returncode}, wanted {code} and "{piece}":\n{r.stdout[:1500]}{r.stderr[-1500:]}'
+    return None
+
+
+def main():
+    """CTIL [WORDS]: every case, or those that have WORDS in their name"""
+    words = ' '.join(sys.argv[2:])
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        wrong = [w for w in pool.map(lambda case: sweep(sys.argv[1], case), [c for c in CASES if words in c[0]]) if w]
+    print('\n'.join(wrong) or 'OK')
+    return 1 if wrong else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

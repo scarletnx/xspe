@@ -243,6 +243,8 @@ set(XSPE_CORE ${XSPE_LISP})
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
 # a machine's memory map, declared once (core/busmap.lisp): a machine that has one names it, and no plan search reads it
 set(XSPE_CORE_BUSMAP ${CMAKE_CURRENT_LIST_DIR}/core/busmap.lisp)
+# a unit's commands, each declared once (core/commands.lisp): a file that declares some names it, and no plan search reads it
+set(XSPE_CORE_COMMANDS ${CMAKE_CURRENT_LIST_DIR}/core/commands.lisp)
 # a program that only waits: its turns counted, for a machine that knows who else writes what a turn reads (core/waitturn.lisp)
 set(XSPE_CORE_WAITTURN ${CMAKE_CURRENT_LIST_DIR}/core/waitturn.lisp)
 # declarative command-effect solver: ordering, cache invalidation, initial context state and verification (core/cmdplan.lisp)
@@ -504,7 +506,7 @@ foreach(area ${xspe_areas})
     elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
-        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP})
+        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS})
         list(REMOVE_DUPLICATES XSPE_LISP)
         # an area with an ISA's name (dev/audio/spu, the sound chips' voices, beside isa/spu, the Cell's SPU)
         # takes its folder's name in front, XSPE_DEV_AUDIO_SPU: XSPE_SPU stays the ISA's files

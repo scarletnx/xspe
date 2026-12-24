@@ -49,7 +49,7 @@ LEFT = {
     '#4379': 7,
     '#4380': 10,
     '#4389': 3,
-    'commands': 51,
+    '#4506': 51,
     'coprocessor': 3,
     'docs/plan.md': 31,
     'picture': 53,
@@ -60,7 +60,7 @@ KINDS = {
     'bus': '#1259',
     'device': '#4131',
     'sound': '#4131',
-    'commands': 'commands',
+    'commands': '#4506',
     'coprocessor': 'coprocessor',
     'picture': 'picture',
 }
