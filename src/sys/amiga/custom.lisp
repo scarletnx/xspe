@@ -13,7 +13,11 @@
                *blits-run* *cop-insns*)
          (type u8 *cop-halted*)
          (type (simple-array (unsigned-byte 32) (6)) *bplpt*)
-         (type (simple-array (unsigned-byte 16) (32)) *color*))
+         (type (simple-array (unsigned-byte 16) (32)) *color*)
+         (type (simple-array u8 (65536)) *fetched*)
+         (type (simple-array u8 (256)) *fetched-marks*)
+         (type (simple-array u8 (1)) *color-marks*)
+         (type u32 *fetched-line*))
 
 (defparameter *dmacon* 0)
 (defparameter *intena* 0)
@@ -57,6 +61,12 @@
 
 (defparameter *bplpt* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *color* (make-array 32 :element-type '(unsigned-byte 16) :initial-element 0))
+;; what the bitplanes' DMA fetched for each line of the picture, as src/isa/denise reads it, and what was written since
+(defvar *fetched* (make-array 65536 :element-type 'u8 :initial-element 0))
+(defvar *fetched-marks* (make-array 256 :element-type 'u8 :initial-element 0))
+(defvar *color-marks* (make-array 1 :element-type 'u8 :initial-element 0))
+(defparameter *fetched-line* 0 "the line that begins: the page of *FETCHED* that it reads")
+(define-run-variables *fetched* *fetched-marks* *color-marks* *fetched-line*)
 
 (defun custom-reset ()
   (setq *dmacon* 0 *intena* 0 *intreq* 0 *adkcon* 0 *copcon* 0
@@ -199,7 +209,8 @@
     (declare (type u32 a))
     (cond
       ((and (>= a #x180) (<= a #x1BE))
-       (setf (aref *color* (ash (- a #x180) -1)) (logand v #x0FFF)))
+       (setf (aref *color* (ash (- a #x180) -1)) (logand v #x0FFF))
+       (mark-picture-page *color-marks* 32 (ash (- a #x180) -1)))
       ((and (>= a #x0E0) (<= a #x0F6))
        (let ((p (ash (- a #x0E0) -2)))
          (declare (type u8 p))
@@ -298,52 +309,35 @@
         (setq steps (+ steps 1)))))
   nil)
 
-(defun rgb444-to-rgb888 (c)
-  (declare (type u16 c))
-  (let* ((r4 (ldb (byte 4 8) c))
-         (g4 (ldb (byte 4 4) c))
-         (b4 (ldb (byte 4 0) c))
-         (r (logior (ash r4 4) r4))
-         (g (logior (ash g4 4) g4))
-         (b (logior (ash b4 4) b4)))
-    (declare (type u8 r4 g4 b4 r g b))
-    (logior (ash r 16) (ash g 8) b)))
+;; The picture is 320 x 256. A line's bytes are fetched as it begins; a plane that is off is zero.
+;; (LIB:DEFINE-PICTURE-ROWS: each line reads its own page of them and the colours as they are then.)
+(define-picture-rows amiga-rows
+  :isa isa.denise:screen :step isa.denise:screen-step :state (isa.denise:make-screen)
+  :size (320 256) :x isa.denise::x :y isa.denise::y :colour isa.denise::rgb
+  :program (6 k (isa.denise:screen-insn k))
+  :memories ((isa.denise::memory 65536 i (aref *fetched* i)
+                                 :page 256 :marks *fetched-marks* :seen (p (= p *fetched-line*)) :copies 512)
+             (isa.denise::palette 32 i (aref *color* i) :page 32 :marks *color-marks*
+                                  :copies 256)))        ; a program may change colours on every line
 
 (defun denise-render-line (vpos)
-  "Render one visible PAL scanline (vpos 44..299 -> y 0..255) into +screen+."
+  "PAL scanline VPOS begins: a line of the 320x256 picture when visible (44..299), the first of them first"
   (declare (type u32 vpos))
   (when (and (>= vpos +vdisp-start+) (< vpos (+ +vdisp-start+ +screen-h+)))
     (let* ((y (- vpos +vdisp-start+))
-           (srow (+ +screen+ (* y +screen-w+ 4)))
            (bpl-on (= (logand *dmacon* #x0300) #x0300))
-           (bpu (if bpl-on (min 6 (ldb (byte 3 12) *bplcon0*)) 0))
-           (bg (rgb444-to-rgb888 (aref *color* 0))))
-      (declare (type u32 y srow bg) (type u8 bpu))
-      (if (= bpu 0)
-          (dotimes (x +screen-w+)
-            (mem-write 32 (+ srow (* x 4)) bg :le))
-          (progn
-            (dotimes (bx 40)
-              (let ((b0 (if (> bpu 0) (mem-read 8 (logand (+ (aref *bplpt* 0) bx) #xFFFFF)) 0))
-                    (b1 (if (> bpu 1) (mem-read 8 (logand (+ (aref *bplpt* 1) bx) #xFFFFF)) 0))
-                    (b2 (if (> bpu 2) (mem-read 8 (logand (+ (aref *bplpt* 2) bx) #xFFFFF)) 0))
-                    (b3 (if (> bpu 3) (mem-read 8 (logand (+ (aref *bplpt* 3) bx) #xFFFFF)) 0))
-                    (b4 (if (> bpu 4) (mem-read 8 (logand (+ (aref *bplpt* 4) bx) #xFFFFF)) 0)))
-                (declare (type u8 b0 b1 b2 b3 b4))
-                (dotimes (bit 8)
-                  (let* ((sh (- 7 bit))
-                         (idx (logior (ldb (byte 1 sh) b0)
-                                      (ash (ldb (byte 1 sh) b1) 1)
-                                      (ash (ldb (byte 1 sh) b2) 2)
-                                      (ash (ldb (byte 1 sh) b3) 3)
-                                      (ash (ldb (byte 1 sh) b4) 4)))
-                         (rgb (rgb444-to-rgb888 (aref *color* idx)))
-                         (x (+ (* bx 8) bit)))
-                    (declare (type u8 sh idx) (type u32 rgb x))
-                    (mem-write 32 (+ srow (* x 4)) rgb :le)))))
-            ;; Advance bitplane pointers by 40 bytes + odd/even modulo
-            (dotimes (p bpu)
-              (let ((m (if (= (logand p 1) 0) *bpl1mod* *bpl2mod*)))
-                (declare (type (signed-byte 16) m))
-                (setf (aref *bplpt* p) (logand (+ (aref *bplpt* p) 40 m) #xFFFFE))))))))
+           (bpu (if bpl-on (min 6 (ldb (byte 3 12) *bplcon0*)) 0)))
+      (declare (type u32 y) (type u8 bpu))
+      (dotimes (p isa.denise:+planes+)
+        (dotimes (bx isa.denise:+plane-bytes+)
+          (setf (aref *fetched* (+ (* y isa.denise:+line-bytes+) (* p isa.denise:+plane-bytes+) bx))
+                (if (< p bpu) (mem-read 8 (logand (+ (aref *bplpt* p) bx) #xFFFFF)) 0))))
+      (setq *fetched-line* y)
+      (mark-picture-page *fetched-marks* 256 (* y isa.denise:+line-bytes+))
+      (amiga-rows-line y)
+      ;; Advance bitplane pointers by 40 bytes + odd/even modulo
+      (dotimes (p bpu)
+        (let ((m (if (= (logand p 1) 0) *bpl1mod* *bpl2mod*)))
+          (declare (type (signed-byte 16) m))
+          (setf (aref *bplpt* p) (logand (+ (aref *bplpt* p) 40 m) #xFFFFE))))))
   nil)

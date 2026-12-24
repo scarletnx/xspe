@@ -3,4 +3,4 @@
 
 (in-package :sys.amiga)
 
-(define-picture-show amiga-show (amiga-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show amiga-show (amiga-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::denise-screen-nodes :rows amiga-rows)

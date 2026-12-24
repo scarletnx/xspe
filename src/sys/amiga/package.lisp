@@ -9,7 +9,7 @@
     #:+cpu-hz+ #:+screen-w+ #:+screen-h+
     #:amiga-clock-usec #:amiga-reset #:amiga-run
     ;; memory regions (sched.lisp, bus.lisp)
-    #:+chip-ram+ #:+chip-size+ #:+slow-ram+ #:+slow-size+ #:+kick-rom+ #:+kick-size+ #:+screen+
+    #:+chip-ram+ #:+chip-size+ #:+slow-ram+ #:+slow-size+ #:+kick-rom+ #:+kick-size+
     #:ami-read8 #:ami-read16 #:ami-read32 #:ami-write8 #:ami-write16 #:ami-write32
     #:ami-peek16 #:ami-peek32 #:*ami-unmapped*
     ;; CIA-A / CIA-B (cia.lisp)

@@ -18,7 +18,6 @@
 (defconstant +slow-size+  #x00080000)
 (defconstant +kick-rom+   #x00F80000)   ; 512 KiB Kickstart ROM (F80000h..FFFFFFh)
 (defconstant +kick-size+  #x00080000)
-(defconstant +screen+     #x02000000)   ; 320x256 XRGB8888 output framebuffer
 (defconstant +stage-base+ #x03000000)   ; Hunk/ROM loader staging buffer
 
 (declaim (type m68k *cpu*)

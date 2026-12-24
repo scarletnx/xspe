@@ -12,6 +12,7 @@ The Amiga 500 (OCS) machine built on `src/isa/m68k` (model `m68000`, routed thro
   (`C00000h..C7FFFFh`), 256/512 KiB Kickstart ROM (`F80000h..FFFFFFh`), CIA-B (`BFD000h`),
   CIA-A (`BFE001h`), and OCS custom chip registers (`DFF000h..DFF1FEh`).
 - **OCS custom chips (`custom.lisp`, `present.lisp`, `show.lisp`):**
+  - **Denise:** low resolution, up to 5 bitplanes of 32 colours; the picture's lines over `src/isa/denise`'s pixel.
   - **Paula:** `DMACON`, `INTENA`/`INTREQ` (SET/CLR semantics, Level 1–6 interrupt priority
     routing including `VERTB`, `BLIT`, `COPER`, `PORTS`, and `EXTER`).
   - **Agnus Copper:** `COP1LC`/`COP2LC`, `COPJMP1/2`, per-scanline `MOVE`, `WAIT`, and `SKIP`

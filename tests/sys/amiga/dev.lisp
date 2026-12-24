@@ -79,7 +79,17 @@
   (copper-step-line 44) (denise-render-line 44)
   (chk "denise-px0" (screen-pixel 0 0) #xFFFFFF)
   (chk "denise-bg-top" (screen-pixel 1 0) #x0000FF)
-  (copper-step-line 100) (denise-render-line 100)
+  ;; a line shows its bytes and the colours as they were when it was drawn
+  (ami-write8 #x020428 #x80)            ; line 1's, after line 0
+  (ami-write8 #x020400 0)               ; line 0 is drawn
+  (copper-step-line 45) (denise-render-line 45)
+  (ami-write16 #xDFF182 #x00F0)         ; COLOR01 = green
+  (ami-write8 #x020450 #x80)
+  (copper-step-line 46) (denise-render-line 46)
+  (chk "denise-line-0-stays" (screen-pixel 0 0) #xFFFFFF)
+  (chk "denise-line-1-written" (screen-pixel 0 1) #xFFFFFF)
+  (chk "denise-line-2-colour" (screen-pixel 0 2) #x00FF00)
+  (do ((v 47 (+ v 1))) ((= v 101)) (copper-step-line v) (denise-render-line v))
   (chk "denise-bg-split" (screen-pixel 1 (- 100 44)) #xFF0000)
   (chk "denise-id" (ami-read16 #xDFF07C) #x00FF)
   (chk "unmapped-zero" (wrap 32 *ami-unmapped*) 0)
