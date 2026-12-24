@@ -15,6 +15,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/rspthr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rdram.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
     ${CMAKE_CURRENT_LIST_DIR}/interfaces.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sp.lisp
