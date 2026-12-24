@@ -100,7 +100,8 @@ map, with what comes with each of their accesses (the cycles, a chip that sees t
 fetch, with its own bus error, and `:flat` the question of an HLE: where in the guest memory does this address lie. A CPU
 that drives its whole register on the data lines at a narrow store (the MIPS's `SB` and `SH`) gives a device those 32 lines
 (`LINES`, `:part :lines`), and memory the lanes of the access. A bus whose writes come as a word and a mask of the bits
-written has `:lanes t`, as its devices do. A `:read` or `:write` that decides with IF
+written has `:lanes t`, as its devices do. Lines that two processors share stand in one map, and each processor's has a
+line `:map` for it. A `:read` or `:write` that decides with IF
 or COND is refused: a decision about the address is a line, one about the state a `:when`, one about the device is the
 device's own.
 

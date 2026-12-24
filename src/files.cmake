@@ -241,6 +241,12 @@ set(XSPE_CORE ${XSPE_LISP})
 # the registers of devices, each declared once (core/devreg.lisp): the machines and devices that use it name it, and no
 # plan search reads it
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
+# what lies where in an address space, and the searched way from a guest's to its host's: the form (core/addrspace.lisp)
+# and the hosts' rows; a guest's is its machine's (XSPE_MACHINE_SPACE, src/sys/<machine>/space.lisp). src/lib/files.cmake
+# loads them all, before the staging area's place (src/lib/util.lisp)
+set(XSPE_CORE_ADDRSPACE ${CMAKE_CURRENT_LIST_DIR}/core/addrspace.lisp ${CMAKE_CURRENT_LIST_DIR}/hostisa/space.lisp)
+# a unit of a machine that another processor may run, declared once (core/unit.lisp), over the devices whose registers it reaches
+set(XSPE_CORE_UNIT ${CMAKE_CURRENT_LIST_DIR}/core/unit.lisp)
 # a machine's memory map, declared once (core/busmap.lisp): a machine that has one names it, and no plan search reads it
 set(XSPE_CORE_BUSMAP ${CMAKE_CURRENT_LIST_DIR}/core/busmap.lisp)
 # a program that only waits: its turns counted, for a machine that knows who else writes what a turn reads (core/waitturn.lisp)
