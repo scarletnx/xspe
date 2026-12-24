@@ -41,14 +41,6 @@
 
 (defun dc-pa (a) (declare (type u32 a)) (logand a #x1FFFFFFF))
 
-(defun aica-write (pa bytes v)
-  (declare (type u32 pa bytes v))
-  (case bytes
-    (1 (aica-write8 pa (wrap 8 v)))
-    (2 (aica-write16 pa (wrap 16 v)))
-    (t (aica-write32 pa v)))
-  nil)
-
 ;; the video memory's 32-bit view: the same chips with the address lines crossed (VRAM-OFF-32)
 (defun vram-32-read (off bytes)
   (declare (type u32 off bytes))
@@ -95,8 +87,10 @@
   (sb-high  (:decode #x1FFFF000 #x005F7000) :quiet t :width 32 :part :read :read (sb-read32 (dc-pa a)))
   (sb-low-w  (:decode #x1FFFF800 #x005F6800) :sizes (16 32) :write (sb-write32 (dc-pa a) v))
   (sb-high-w (:decode #x1FFFF000 #x005F7000) :sizes (16 32) :write (sb-write32 (dc-pa a) v))
-  (aica     (:decode #x1FFE0000 #x00700000)
-            :quiet t :width 32 :part :read :read (aica-read32 (dc-pa a)) :write (aica-write (dc-pa a) bytes v))
+  (aica     (:decode #x1FFF0000 #x00700000)
+            :quiet t :width 32 :part :read :read (aica-read off) :write (aica-part-write off bytes v))
+  (rtc      (:decode #x1FFF0000 #x00710000)
+            :quiet t :width 32 :part :read :read (aica-rtc-read off) :write (aica-rtc-part-write off bytes v))
   (aica-ram (:decode #x1FE00000 #x00800000) :mirror #x200000 :ram +aica-ram+ :after-write nil)
   (bios     (:decode #x1FE00000 #x00000000) :mirror #x200000 :rom +bios+)
   (flash    (:decode #x1FFE0000 #x00200000) :mirror #x20000 :rom +flash+)
@@ -107,5 +101,7 @@
 
 (defbusmap arm7 (:order :le :width 32 :sizes (8 16 32 64) :aligned :own :open 0 :for ((isa.a32::arm-bus)))
   (ram  #x00000000 #x00200000 :ram +aica-ram+)
-  (aica #x00800000 #x00020000
-        :width 32 :part :read :read (aica-read32 (+ #x00700000 off)) :write (aica-write (+ #x00700000 off) bytes v)))
+  (aica #x00800000 #x00010000
+        :width 32 :part :read :read (aica-read off) :write (aica-part-write off bytes v))
+  (rtc  #x00810000 #x00010000
+        :width 32 :part :read :read (aica-rtc-read off) :write (aica-rtc-part-write off bytes v)))
