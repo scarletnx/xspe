@@ -4,6 +4,7 @@
 
 import argparse
 import importlib.util
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,95 @@ def check_names(ctil: Path, core, td: Path) -> str:
     except ValueError:
         return ''
     return 'a line of the list with no reason is taken'
+
+
+# three machines of small files, two by names that DEFAULT_CASES has:
+# - psp is in three modes, two named by a list(APPEND), and its lle has a card of its own; the lle has a type that no run
+#   time holds, which only a case of that mode can see. DEFAULT_CASES has psp interpreted with vk and recompiled with sw,
+#   and neither is its hle as a build is, so that is a case;
+# - gc is in one mode, which DEFAULT_CASES has as a build is: no case;
+# - bb/cc takes a card by itself that is not its first, and its entry calls what only the recompiler's file defines.
+MODES_TREE = {
+    'src/files.cmake': '''include("${SRC}/src/core/list.cmake")
+include("${SRC}/src/sys/${XSPE_MACHINE}/machine.cmake")
+if(NOT DEFINED XSPE_MACHINE_INTERP AND NOT XSPE_MACHINE_REC_PAIRS)
+    set(XSPE_MACHINE_INTERP ON)
+endif()
+if(NOT XSPE_MODE)
+    list(GET XSPE_MACHINE_MODES 0 XSPE_MODE)
+endif()
+set(XSPE_LISP ${CORE_LISP})
+if(NOT XSPE_MACHINE_INTERP)
+    list(APPEND XSPE_LISP ${SRC}/src/isel/recplans.lisp)
+endif()
+set(XSPE_MAIN ${SRC}/src/sys/${XSPE_MACHINE}/${XSPE_MODE}.lisp)
+''',
+    'src/sys/psp/machine.cmake': '''set(XSPE_MACHINE_MODES hle)
+list(APPEND XSPE_MACHINE_MODES mle lle)
+set(XSPE_MACHINE_GPUS vk sw)
+if(XSPE_MODE STREQUAL "lle")
+    set(XSPE_MACHINE_GPUS sw)
+endif()
+''',
+    'src/sys/gc/machine.cmake': 'set(XSPE_MACHINE_MODES hle)\n',
+    'src/sys/bb/cc/machine.cmake': '''set(XSPE_MACHINE_MODES mle)
+set(XSPE_MACHINE_GPUS vk sw)
+set(XSPE_MACHINE_AUTO_GPUS sw)
+set(XSPE_MACHINE_REC_PAIRS aabb)
+''',
+    'src/sys/psp/hle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 1))\n',
+    'src/sys/psp/mle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 3))\n',
+    'src/sys/psp/lle.lisp': '(in-package :core)\n(define-entry main "main" () (let ((x 0)) (declare (type i64 x)) (wrap 32 x)))\n',
+    'src/sys/bb/cc/mle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 (only-recompiled)))\n',
+    'src/isel/recplans.lisp': '(in-package :core)\n(defun only-recompiled () 2)\n',
+    'src/hostisa/body.lisp': '(in-package :core)\n',
+    'src/hostisa/platform/unixbody.lisp': '(in-package :core)\n',
+    'src/hostisa/gpu/vkbody.lisp': '(in-package :core)\n',
+    'tools/ci/sample-plans.lisp': '(defpackage :isel (:use :cl))\n',
+    'tools/ci/undefined-names-ok.txt': '',
+}
+# with the two files whose functions CORE_FILES call: such a case walks every function
+MODES_CORE = (*CORE_FILES, 'src/core/refusal.lisp', 'src/core/worker.lisp')
+MODES_SHARED = ('cmake/gpudefault.cmake', 'cmake/costauto.cmake', 'tools/ci/undefined-names.lisp', *MODES_CORE)
+
+
+def check_modes(ctil: Path, td: Path) -> str:
+    """'' when --which modes checks each mode that a machine.cmake sets, with the card it takes there, else what it did"""
+    root = td / 'modes'
+    for f, text in MODES_TREE.items():
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text(text, encoding='utf-8')
+    for f in MODES_SHARED:
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / f, root / f)
+    (root / 'src/core/list.cmake').write_text(f'set(CORE_LISP {" ".join("${SRC}/" + f for f in MODES_CORE)})\n', encoding='utf-8')
+
+    def run(*args):
+        cmd = [sys.executable, str(ROOT / 'tools/ci/check-machines.py'), '--ctil', str(ctil), '--root', str(root), '--which', 'modes']
+        r = subprocess.run([*cmd, *args], cwd=str(td), capture_output=True, text=True, timeout=120)
+        cases = [' '.join(line.split()[:3]) for line in r.stdout.splitlines() if line.startswith(('PASS', 'FAIL'))]
+        return r.returncode, sorted(cases), r.stdout + r.stderr
+
+    rc, cases, said = run('--root', str(td / 'nothing'))
+    if rc != 1 or 'no machine.cmake under' not in said:
+        return f'a tree without a machine (rc={rc}): {said}'
+    red = 'FAIL psp gpu=sw+lle+default'
+    green = ['PASS bb/cc gpu=sw+mle+default', 'PASS psp gpu=vk+hle+default', 'PASS psp gpu=vk+mle+default']
+    rc, cases, said = run()
+    if rc != 1 or cases != [red, *green] or 'no fixed-width runtime representation' not in said:
+        return f'every mode (rc={rc}): {said}'
+    parts = [run('--part', p) for p in ('1/2', '2/2')]
+    if sorted(parts[0][1] + parts[1][1]) != [red, *green] or not parts[0][1] or not parts[1][1]:
+        return f'two parts: {parts}'
+    (root / 'src/sys/psp/lle.lisp').write_text(MODES_TREE['src/sys/psp/hle.lisp'], encoding='utf-8')
+    rc, cases, said = run()
+    if rc != 0 or cases != sorted([red.replace('FAIL', 'PASS'), *green]):
+        return f'the mode mended (rc={rc}): {said}'
+    (root / 'src/sys/bb/cc/machine.cmake').write_text('message(FATAL_ERROR "bb/cc names no mode")\n', encoding='utf-8')
+    rc, cases, said = run()
+    if rc != 1 or 'FAIL check-machines: bb/cc: ' not in said or 'bb/cc names no mode' not in said:
+        return f'a machine whose description does not load (rc={rc}): {said}'
+    return ''
 
 
 def main() -> int:
@@ -158,6 +248,12 @@ def main() -> int:
         err = check_names(ctil, core, td_path)
         if err:
             print(f'FAIL: --names: {err}', file=sys.stderr)
+            return 1
+
+        # 4c. The modes and cards that the machines' own files name are cases, one a mode, whole and in parts.
+        err = check_modes(ctil, td_path)
+        if err:
+            print(f'FAIL: --which modes: {err}', file=sys.stderr)
             return 1
 
         # 5. Parallel check-machines jobs isolate CMAKE_BINARY_DIR and never dirty CWD with gen/.
