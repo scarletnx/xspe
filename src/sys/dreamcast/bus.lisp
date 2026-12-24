@@ -41,15 +41,6 @@
 
 (defun dc-pa (a) (declare (type u32 a)) (logand a #x1FFFFFFF))
 
-;; the registers answer in words. A narrower read takes its bytes of the word it lies in, and a 16-bit one at an odd
-;; address, which the HLE build's CPU lets through, those of the even address below: :part would shift by the odd bit
-(defun dc-word (a bytes)
-  (declare (type u32 a bytes))
-  (logand a (if (= bytes 4) #x1FFFFFFF #x1FFFFFFC)))
-(defun dc-lanes (w a bytes)
-  (declare (type u32 w a bytes))
-  (ash w (- (* 8 (logand a 3 (- bytes))))))
-
 (defun aica-write (pa bytes v)
   (declare (type u32 pa bytes v))
   (case bytes
@@ -79,7 +70,8 @@
   nil)
 
 ;; 29 address bits come out of the CPU, whatever the area (P0..P3); P4 above FF000000 is the CPU's own. An access is
-;; decided by where it starts. A peek of a register reads it as the CPU does, effects and all
+;; decided by where it starts. The registers answer in words (:part), and a peek of one reads it as the CPU does,
+;; effects and all
 (defbusmap dc (:order :le :sizes (8 16 32) :aligned t :peek (8 16 32) :for ((isa.sh::sh-bus))
                :default (:read (progn (dc-note-unmapped (if (= bytes 4) a (logand a #xFFFFFFFC)) 0) 0)
                          :write (dc-note-unmapped a 1)))
@@ -93,17 +85,17 @@
   (ta-yuv   (:decode #x1F800000 #x10800000) :sizes (32) :write (ta-yuv-write32 (dc-pa a) v))
   (ta-vram  (:decode #x1F000000 #x11000000) :sizes (32) :write (mem-write 32 (+ +vram+ (vram-off-ta (dc-pa a))) v :le))
   (ta-zero  (:decode #x1F000000 #x10000000) :read 0)
-  (pvr      (:decode #x1FFFE000 #x005F8000) :quiet t :read (dc-lanes (pvr-read32 (dc-word a bytes)) a bytes))
+  (pvr      (:decode #x1FFFE000 #x005F8000) :quiet t :width 32 :part :read :read (pvr-read32 (dc-pa a)))
   (pvr-w    (:decode #x1FFFE000 #x005F8000) :sizes (16 32) :write (pvr-write32 (dc-pa a) v))
   (gdrom-b  (:decode #x1FFFFF00 #x005F7000) :sizes (8)
             :quiet t :width 32 :part :read :read (gdrom-read32 (dc-pa a)))
   (gdrom    (:decode #x1FFFFF00 #x005F7000) :quiet t :read (gdrom-read32 (dc-pa a)) :write (gdrom-write32 (dc-pa a) v))
-  (sb-low   (:decode #x1FFFF800 #x005F6800) :quiet t :read (dc-lanes (sb-read32 (dc-word a bytes)) a bytes))
-  (sb-high  (:decode #x1FFFF000 #x005F7000) :quiet t :read (dc-lanes (sb-read32 (dc-word a bytes)) a bytes))
+  (sb-low   (:decode #x1FFFF800 #x005F6800) :quiet t :width 32 :part :read :read (sb-read32 (dc-pa a)))
+  (sb-high  (:decode #x1FFFF000 #x005F7000) :quiet t :width 32 :part :read :read (sb-read32 (dc-pa a)))
   (sb-low-w  (:decode #x1FFFF800 #x005F6800) :sizes (16 32) :write (sb-write32 (dc-pa a) v))
   (sb-high-w (:decode #x1FFFF000 #x005F7000) :sizes (16 32) :write (sb-write32 (dc-pa a) v))
   (aica     (:decode #x1FFE0000 #x00700000)
-            :quiet t :read (dc-lanes (aica-read32 (dc-word a bytes)) a bytes) :write (aica-write (dc-pa a) bytes v))
+            :quiet t :width 32 :part :read :read (aica-read32 (dc-pa a)) :write (aica-write (dc-pa a) bytes v))
   (aica-ram (:decode #x1FE00000 #x00800000) :mirror #x200000 :ram +aica-ram+)
   (bios     (:decode #x1FE00000 #x00000000) :mirror #x200000 :rom +bios+)
   (flash    (:decode #x1FFE0000 #x00200000) :mirror #x20000 :rom +flash+)
