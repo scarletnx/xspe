@@ -76,7 +76,8 @@
                :default (:read (progn (dc-note-unmapped (if (= bytes 4) a (logand a #xFFFFFFFC)) 0) 0)
                          :write (dc-note-unmapped a 1)))
   (ram      (:decode #x1C000000 #x0C000000) :mirror #x1000000 :ram +ram+ :after-write (dc-note-ram-write off))
-  (vram     (:decode #x1F800000 #x04000000) :mirror #x800000 :ram +vram+)
+  ;; the recompiler reads code in main memory alone (REC-CODE-P), so a write to the two others needs no word to it
+  (vram     (:decode #x1F800000 #x04000000) :mirror #x800000 :ram +vram+ :after-write nil)
   (vram-32  (:decode #x1F800000 #x05000000)
             :read vram-32-read :write vram-32-write :peek (mem-read 32 (+ +vram+ (logand off #x7FFFFF)) :le))
   (p4       #xFF000000 #x01000000 :read (p4-periph-read a) :write (p4-periph-write a v))
@@ -96,7 +97,7 @@
   (sb-high-w (:decode #x1FFFF000 #x005F7000) :sizes (16 32) :write (sb-write32 (dc-pa a) v))
   (aica     (:decode #x1FFE0000 #x00700000)
             :quiet t :width 32 :part :read :read (aica-read32 (dc-pa a)) :write (aica-write (dc-pa a) bytes v))
-  (aica-ram (:decode #x1FE00000 #x00800000) :mirror #x200000 :ram +aica-ram+)
+  (aica-ram (:decode #x1FE00000 #x00800000) :mirror #x200000 :ram +aica-ram+ :after-write nil)
   (bios     (:decode #x1FE00000 #x00000000) :mirror #x200000 :rom +bios+)
   (flash    (:decode #x1FFE0000 #x00200000) :mirror #x20000 :rom +flash+)
   (bios-w   (:decode #x1FE00000 #x00000000) :write :ignored)
