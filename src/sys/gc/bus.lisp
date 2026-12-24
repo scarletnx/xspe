@@ -221,6 +221,12 @@
   ;; 64 bits elsewhere are two words, each decoded again
   (wide #x00000000 #x100000000 :sizes (64) :width 32 :read 0 :write :ignored))
 
+;; a physical read that says its result's type at the call. The Wii's drivers (src/sys/wii) use these: a write to its
+;; IPC runs a driver inside the bus, whose reads are lowered before the bus's own type is known
+(defmacro pa-read8 (pa) `(the u8 (gc-read8 ,pa)))
+(defmacro pa-read16 (pa) `(the u16 (gc-read16 ,pa)))
+(defmacro pa-read32 (pa) `(the u32 (gc-read32 ,pa)))
+
 ;;; the CPU's accesses: translated first
 
 (defun bat-miss (ea fetch)

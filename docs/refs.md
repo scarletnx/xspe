@@ -2580,7 +2580,16 @@ they belong to.
   (2026-12-10): the Switch's newest firmware first, the Switch 2's first for
   a Switch 2-only command (`:layout` names the dump; `:note` gives where the
   two firmwares differ). Not tracked either.
-- **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki, the pages
+- **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki. For the Switch as
+  a host (docs/nx-host.md, tools/ctil/resolute/horizon), read 2026-12-24:
+  "Homebrew ABI" (the entry registers, the config's keys, the mandatory flag
+  and its result, ProcessHandle as key 10), "SVC" (SetHeapSize's 2 MiB units,
+  what SetProcessMemoryPermission refuses), libnx's jit.c (the order of the
+  calls of both JIT ways) and result.h (InvalidCmifOutHeader), and nx-hbloader's
+  main.c (the entries that it gives: OverrideHeap alone is mandatory; the bss is
+  a part of its heap that it does not zero). Facts only, no code. That applet mode's memory is small is from memory
+  *(unverified)*.
+  The pages
   "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02, "IPC Marshalling"
   and "Error codes" as of 2026-12-03, "Rtld" as of 2026-12-06, and "NRR"
   (the header and the certification's layout) and "RO services" (the
@@ -8408,7 +8417,10 @@ code is never translated or copied. Cite the file and the commit.
   include/mesosphere/kern_k_address_arbiter.hpp (WaitForAddress's value has
   64 bits, in a 32-bit program R2 and R5; WaitIfEqual64 compares them all,
   the other types the low 32, signed): src/os/horizon/kernel/sync.lisp and
-  tools/isagen/svcgen.lisp.
+  tools/isagen/svcgen.lisp. Also source/arch/arm64/svc/kern_svc_handlers_asm.s
+  (SvcHandler64: X8 to X17 are zero after every SVC of a 64-bit program, and
+  V0 to V7 and V16 to V31 when the thread was switched during it; X18 and V8 to
+  V15 are kept): tools/horizon/hzgen.lisp.
 
 - **[HEKATE]** CTCaer and contributors. hekate, the Nintendo Switch
   bootloader, and its BDK, https://github.com/CTCaer/hekate, GPL-2.0-only,

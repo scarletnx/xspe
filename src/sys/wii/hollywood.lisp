@@ -690,17 +690,17 @@
     `(let ((,a ,pa))
        (declare (type u32 ,a))
        (and ,@(loop for i from 0 below (length s)
-                    collect `(= (gc-read8 (+ ,a ,i)) ,(char-code (char s i))))
-            (= (gc-read8 (+ ,a ,(length s))) 0)))))
+                    collect `(= (pa-read8 (+ ,a ,i)) ,(char-code (char s i))))
+            (= (pa-read8 (+ ,a ,(length s))) 0)))))
 
 (defun ios-path-dev-p (pa)
   "1 if NUL-terminated path at PA begins with \"/dev/\", else 0"
   (declare (type u32 pa))
-  (if (and (= (gc-read8 pa) 47)
-           (= (gc-read8 (+ pa 1)) 100)
-           (= (gc-read8 (+ pa 2)) 101)
-           (= (gc-read8 (+ pa 3)) 118)
-           (= (gc-read8 (+ pa 4)) 47))
+  (if (and (= (pa-read8 pa) 47)
+           (= (pa-read8 (+ pa 1)) 100)
+           (= (pa-read8 (+ pa 2)) 101)
+           (= (pa-read8 (+ pa 3)) 118)
+           (= (pa-read8 (+ pa 4)) 47))
       1
       0))
 
@@ -762,7 +762,7 @@
               (when (= kind +ios-dev-usbv5+)
                 (ios-usbv5-on-open slot))
               (ios-alloc-fd kind slot (logand mode #xFF)))))
-      (if (= (gc-read8 path-pa) 47)
+      (if (= (pa-read8 path-pa) 47)
           (let ((slot (ios-fs-open-file path-pa)))
             (declare (type u32 slot))
             (if (= slot #xFFFFFFFF)
@@ -805,8 +805,8 @@
             (setq *di-error* +di-err-out-of-range+) 2)))
     (#x71                               ; DVDLowRead (decrypted from open Wii partition)
      (if (and (/= in-pa 0) (>= in-len 12) (/= out-pa 0))
-         (let* ((n (gc-read32 (+ in-pa 4)))
-                (log-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
+         (let* ((n (pa-read32 (+ in-pa 4)))
+                (log-off (ash (the u64 (pa-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 log-off))
            (if (and (<= n out-len) (= (wii-part-dma-read log-off out-pa n) 0))
                (progn (setq *di-error* +di-err-none+) 1)
@@ -851,8 +851,8 @@
      1)
     (#x8D                               ; DVDLowUnencryptedRead (raw disc read)
      (if (and (/= in-pa 0) (>= in-len 12) (/= out-pa 0))
-         (let* ((n (gc-read32 (+ in-pa 4)))
-                (disc-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
+         (let* ((n (pa-read32 (+ in-pa 4)))
+                (disc-off (ash (the u64 (pa-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 disc-off))
            (if (and (<= n out-len) (= (di-dma-read disc-off out-pa n) 0))
                (progn (setq *di-error* +di-err-none+) 1)
@@ -876,7 +876,7 @@
      1)
     (#xAB                               ; DVDLowSeek
      (if (and (di-disc-present-p) (/= in-pa 0) (>= in-len 8)
-              (<= (ash (the u64 (gc-read32 (+ in-pa 4))) 2) *di-size*))
+              (<= (ash (the u64 (pa-read32 (+ in-pa 4))) 2) *di-size*))
          (progn (setq *di-error* +di-err-none+) 1)
          (progn (setq *di-error* +di-err-out-of-range+) 2)))
     (#xDA                               ; DVDLowReadDiskBca
@@ -916,7 +916,7 @@
          (if (or (= in-pa 0) (< in-len 4))
              +ipc-einval+
              (progn
-               (setq *stm-led-mode* (gc-read32 in-pa))
+               (setq *stm-led-mode* (pa-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x3001                         ; IOCTL_STM_GET_IDLEMODE
@@ -932,7 +932,7 @@
          (if (or (= in-pa 0) (< in-len 4))
              +ipc-einval+
              (progn
-               (setq *stm-vi-dim* (gc-read32 in-pa))
+               (setq *stm-vi-dim* (pa-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x5002                         ; IOCTL_STM_GET_VIDIMMING
@@ -943,7 +943,7 @@
          (if (or (= in-pa 0) (< in-len 4))
              +ipc-einval+
              (progn
-               (setq *stm-led-flash* (gc-read32 in-pa))
+               (setq *stm-led-flash* (pa-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x7001                         ; IOCTL_STM_READVER
@@ -973,7 +973,7 @@
             (if (/= *stm-eh-pending* 0)
                 +ipc-einval+
                 (progn
-                  (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (gc-read32 req-pa))
+                  (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (pa-read32 req-pa))
                   +ipc-pending+)))
            (t
             (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
@@ -1008,14 +1008,14 @@
           (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
       #x80                              ; DI::BadArgument (128)
       (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
-          (let* ((in0-pa (gc-read32 vec-pa))
-                 (in0-len (gc-read32 (+ vec-pa 4)))
+          (let* ((in0-pa (pa-read32 vec-pa))
+                 (in0-len (pa-read32 (+ vec-pa 4)))
                  (out0-off (* 8 in-cnt))
-                 (out0-pa (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off)) 0))
-                 (out0-len (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off 4)) 0)))
+                 (out0-pa (if (> out-cnt 0) (pa-read32 (+ vec-pa out0-off)) 0))
+                 (out0-len (if (> out-cnt 0) (pa-read32 (+ vec-pa out0-off 4)) 0)))
             (declare (type u32 in0-pa in0-len out0-off out0-pa out0-len))
             (if (and (/= in0-pa 0) (>= in0-len 8))
-                (let ((part-off (ash (the u64 (gc-read32 (+ in0-pa 4))) 2)))
+                (let ((part-off (ash (the u64 (pa-read32 (+ in0-pa 4))) 2)))
                   (declare (type u64 part-off))
                   (if (= (wii-open-partition part-off) 0)
                       (progn
@@ -1026,8 +1026,8 @@
                             (di-dma-read *wii-part-tmd-off* out0-pa n)))
                         (when (> out-cnt 1)
                           (let* ((out1-off (* 8 (+ in-cnt 1)))
-                                 (out1-pa (gc-read32 (+ vec-pa out1-off)))
-                                 (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+                                 (out1-pa (pa-read32 (+ vec-pa out1-off)))
+                                 (out1-len (pa-read32 (+ vec-pa out1-off 4))))
                             (declare (type u32 out1-off out1-pa out1-len))
                             (when (and (/= out1-pa 0) (>= out1-len 4))
                               (gc-write32 out1-pa 0))))
@@ -1079,7 +1079,7 @@
   :extra-params ((req-pa u32) (fd u32) (kind u8))
   :arg-type u32
   :return-value t
-  :reg-form (lambda (idx) `(gc-read32 (+ req-pa ,(+ 12 (* 4 idx))))))
+  :reg-form (lambda (idx) `(pa-read32 (+ req-pa ,(+ 12 (* 4 idx))))))
 
 (defwii-ios 1 "IOS_Open" :ret :i32 :args ((path-pa :addr) (mode :u32))
   (ios-open path-pa mode))
@@ -1143,8 +1143,8 @@
   "process the 32-byte IOS IPC command block at physical REQ-PA and return its result (or +IPC-PENDING+)"
   (declare (type u32 req-pa))
   (setq *ipc-requests* (+ *ipc-requests* 1))
-  (let* ((cmd (gc-read32 req-pa))
-         (fd (gc-read32 (+ req-pa 8)))
+  (let* ((cmd (pa-read32 req-pa))
+         (fd (pa-read32 (+ req-pa 8)))
          (kind (if (< fd +ios-max-fds+) (aref *ios-fd-kind* fd) +ios-dev-none+)))
     (declare (type u32 cmd fd) (type u8 kind))
     (wii-ios-dispatch cmd req-pa fd kind)))
@@ -1193,7 +1193,7 @@
     (loop while (= (ios-bt-has-ready-acl) 1)
           do (let ((bt-req (ios-bt-complete-acl-req)))
                (declare (type u32 bt-req))
-               (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4))))
+               (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4))))
              (setq any 1))
     (when (= any 1)
       (hw-update-irqs)))
@@ -1206,7 +1206,7 @@
     (loop while (= (ios-bt-has-ready-intr) 1)
           do (let ((bt-req (ios-bt-complete-intr-req)))
                (declare (type u32 bt-req))
-               (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4))))
+               (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4))))
              (setq any 1))
     (when (= any 1)
       (hw-update-irqs)))
@@ -1218,8 +1218,8 @@
     (let ((req *kbd-wait*))
       (declare (type u32 req))
       (setq *kbd-wait* 0)
-      (ios-kbd-read (gc-read32 (+ req 24)) (gc-read32 (+ req 28)))
-      (ipc-push-reply req (gc-read32 req) 0)
+      (ios-kbd-read (pa-read32 (+ req 24)) (pa-read32 (+ req 28)))
+      (ipc-push-reply req (pa-read32 req) 0)
       (hw-update-irqs)))
   nil)
 
@@ -1481,7 +1481,7 @@
         ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
         (when (= (logand v 1) 1)
           (let* ((req-pa *ipc-ppcmsg*)
-                 (cmd (gc-read32 req-pa))
+                 (cmd (pa-read32 req-pa))
                  (res (ios-dispatch req-pa)))
             (declare (type u32 req-pa cmd res))
             ;; Always acknowledge request (Y2)
@@ -1495,8 +1495,8 @@
             (when (= *stm-eh-pending* 2)
               (let* ((eh-req *stm-eh-req*)
                      (eh-cmd *stm-eh-cmd*)
-                     (eh-out (gc-read32 (+ eh-req 24)))
-                     (eh-olen (gc-read32 (+ eh-req 28))))
+                     (eh-out (pa-read32 (+ eh-req 24)))
+                     (eh-olen (pa-read32 (+ eh-req 28))))
                 (declare (type u32 eh-req eh-cmd eh-out eh-olen))
                 (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
                 (when (and (/= eh-out 0) (>= eh-olen 4))
@@ -1506,12 +1506,12 @@
             (loop while (= (ios-bt-has-ready-intr) 1)
                   do (let ((bt-req (ios-bt-complete-intr-req)))
                        (declare (type u32 bt-req))
-                       (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4)))))
+                       (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4)))))
             ;; Deliver deferred Bluetooth BLKMSG IN requests if ACL packets are now queued
             (loop while (= (ios-bt-has-ready-acl) 1)
                   do (let ((bt-req (ios-bt-complete-acl-req)))
                        (declare (type u32 bt-req))
-                       (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4)))))))
+                       (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4)))))))
         ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
         (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
           (ipc-pop-next-reply))

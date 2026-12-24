@@ -1,4 +1,4 @@
-;;;; mem.lisp - C64 PLA memory banking ($0000/$0001 port), SID stubs, Color RAM and 6502 bus hooks.
+;;;; mem.lisp - C64 PLA memory banking ($0000/$0001 port), Color RAM and 6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Effective 6510 port bits 2..0 (CHAREN:HIRAM:LORAM) select ROM/I/O vs RAM:
@@ -9,9 +9,6 @@
 ;;;; Writes to ROM regions always write through to underlying 64 KiB RAM.
 
 (in-package :sys.c64)
-
-(declaim (type (simple-array u8 (32)) *sid-regs*))
-(defparameter *sid-regs* (make-array 32 :element-type 'u8 :initial-element 0))
 
 (defun c64-update-irq ()
   "drive CPU IRQ from VIC-II and CIA1"
@@ -28,24 +25,11 @@
     (declare (type u8 ddr eff))
     (logand eff 7)))
 
-(defun sid-read (reg)
-  (declare (type u8 reg))
-  (let ((r (logand reg #x1F)))
-    (declare (type u8 r))
-    (cond ((or (= r #x19) (= r #x1A)) #xFF) ; POTX / POTY
-          ((= r #x1B) (logand *cycles* #xFF)) ; OSC3 stub
-          ((= r #x1C) 0)                      ; ENV3 stub
-          (t 0))))
-
-(defun sid-write (reg v)
-  (declare (type u8 reg v))
-  (setf (aref *sid-regs* (logand reg #x1F)) v)
-  nil)
-
 (defun c64-tick-cycle ()
   (setq *cycles* (+ *cycles* 1))
   (cia-tick)
   (vic-tick)
+  (c64-audio-tick)
   nil)
 
 ;;; ---- the 6502 bus -----------------------------------------------------------------------------

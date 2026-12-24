@@ -1,10 +1,12 @@
-;;;; ym2149.lisp - YM2149 Programmable Sound Generator and MC6850 ACIA stubs.
+;;;; ym2149.lisp - the YM2149's two places on the bus and MC6850 ACIA stubs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; YM2149 PSG ($FF8800-$FF88FF, decoded by address bits 1..0):
+;;;; YM2149 PSG ($FF8800-$FF88FF, decoded by address bits 1..0; the chip is src/dev/audio/ay8910):
 ;;;;   offset 0 write: select register (0..15)
 ;;;;   offset 0 read:  read selected register
 ;;;;   offset 2 write: write selected register
+;;;;   odd offsets are not the chip's, which is on the upper half of the bus [MAME src/mame/atari/atarist.cpp:816-817]: a
+;;;;   word or a long write gives it the upper byte of each word
 ;;;;
 ;;;; MC6850 ACIA ($FFFC00-$FFFC07):
 ;;;;   $FFFC00 keyboard ACIA control/status (bit 1 = TDRE ready)
@@ -14,26 +16,25 @@
 
 (in-package :sys.st)
 
-(declaim (type u8 *ym-sel* *acia-kbd-ctrl* *acia-midi-ctrl*)
-         (type (simple-array u8 (16)) *ym-regs*))
+(declaim (type u8 *acia-kbd-ctrl* *acia-midi-ctrl*))
 
-(defparameter *ym-sel* 0)
-(defparameter *ym-regs* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *acia-kbd-ctrl* 0)
 (defparameter *acia-midi-ctrl* 0)
 
 (defun ym-power-on ()
-  (setq *ym-sel* 0 *acia-kbd-ctrl* 0 *acia-midi-ctrl* 0)
-  (dotimes (i 16) (setf (aref *ym-regs* i) 0))
-  ;; Port A defaults: floppy drive select lines deselected (bits 2..0 = 111)
-  (setf (aref *ym-regs* 14) #x07)
+  (setq *acia-kbd-ctrl* 0 *acia-midi-ctrl* 0)
+  (st-audio-power-on)
+  ;; Port A's latch: floppy drive select lines deselected (bits 2..0 = 111)
+  (ay-write-addr 14)
+  (ay-write-data #x07)
+  (ay-write-addr 0)
   nil)
 
-;; the PSG's two places by address bit 1: the selected register's number (which reads that register back), then its data
+;; the PSG's two places by address bits 1..0: the selected register's number (which reads that register back), then its
+;; data. The odd ones are not the chip's
 (defdevice st-ym :size 4 :width 8 :rest #xFF)
-(defdevreg st-ym select        (0 :count 2) :access :wo :place *ym-sel* :keep #x0F)
-(defdevreg st-ym selected-read (0 :count 2) :access :ro :place (aref *ym-regs* *ym-sel*))
-(defdevreg st-ym data          (2 :count 2) :access :wo :place (aref *ym-regs* *ym-sel*))
+(defdevreg st-ym select 0 :read (ay-read-data) :write ((ay-write-addr v)))
+(defdevreg st-ym data   2 :access :wo :write ((ay-write-data v)))
 (define-device-access st-ym :read ym-read8 :write ym-write8)
 
 ;; the two ACIAs: a status that says that the transmit register is empty (bit 1), and the control written over it
