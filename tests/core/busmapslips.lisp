@@ -14,7 +14,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read *tb-latch*))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 0 #x100 :lane (2 2) :read (foo off)))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 1 #x100 :lane (1 2) :read (foo off)))
-(defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 0 #x100 :lane (1 2) :ram 0))
+(defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (chip 0 #x100 :lane (1 2) :ram 0 :width 8))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :sizes (8 12) :read (foo off)))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((slot (foo a)))) (ram 0 #x100 :ram 0 :when (= slot 1)))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((off (foo)))) (ram 0 #x100 :ram 0 :when (= off 1)))

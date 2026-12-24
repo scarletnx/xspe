@@ -25,9 +25,9 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 0 #x100 :lane (2 2) :read (foo off)))
   DEFBUSMAP T1: CHIP's :lane (2 2) is not (K N), byte K of each N, a power of two
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 1 #x100 :lane (1 2) :read (foo off)))
-  DEFBUSMAP T1: CHIP has a :lane: a device from a multiple of 2 to another, with no :width
-(defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 0 #x100 :lane (1 2) :ram 0))
-  DEFBUSMAP T1: CHIP has a :lane: a device from a multiple of 2 to another, with no :width
+  DEFBUSMAP T1: CHIP has a :lane: from a multiple of 2 to another, with no :width
+(defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (chip 0 #x100 :lane (1 2) :ram 0 :width 8))
+  DEFBUSMAP T1: CHIP has a :lane: from a multiple of 2 to another, with no :width
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :sizes (8 12) :read (foo off)))
   DEFBUSMAP T1: DEV's :sizes (8 12) are no sizes of an access
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((slot (foo a)))) (ram 0 #x100 :ram 0 :when (= slot 1)))
@@ -45,7 +45,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (a #x10)))
   DEFBUSMAP T1: RAM's :window reads the access's A
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window ((foo) #x10) :also t))
-  DEFBUSMAP T1: RAM lies where a :window says: no :decode, :lane or :also
+  DEFBUSMAP T1: RAM lies where a :window says: no :decode or :also
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :count 3 :stride #x80))
   DEFBUSMAP T1: RAM :count 3 :stride 128: two or more, each past the one before
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :part t))
