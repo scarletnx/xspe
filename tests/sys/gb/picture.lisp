@@ -63,6 +63,8 @@
 ;; equal: 512 as 513 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
 ;; equal: 1 as 2 in (:colour (+ 32: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
 ;; equal: 4 as 5 in (+ (if (logbitp 4 attr) 4 0): the 4 added picks the palette, which a Game Boy's colour (the number mod 4) does not read
+;; equal: vram as vram^256 in (attr (if (= (r 7): the map's attributes are read only when (r 7) is 1, which a Game Boy's is not
+;; equal: vram as vram^8192 in (attr (if (= (r 7): the same
 
 (in-package :sys.gb)
 
