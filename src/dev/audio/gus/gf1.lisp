@@ -390,15 +390,6 @@
   (aud-src-set (gus-src g) 44100 out interp)
   nil)
 
-(defun gus-port-p (g port)
-  "1 when PORT is the card's: 2x0h-2xFh, 3x0h-3x7h"
-  (declare (type gus g) (type u32 port))
-  (let ((b (isa-card-iobase (gus-card g))))
-    (declare (type u32 b))
-    (if (and (= (isa-card-present (gus-card g)) 1)
-             (or (and (>= port b) (< port (+ b 16))) (and (>= port (+ b #x100)) (< port (+ b #x108)))))
-        1 0)))
-
 (defun irq-status (g)
   "2x6h; the DMA's terminal count is seen when 41h bit 5 asks"
   (declare (type gus g))
