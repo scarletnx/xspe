@@ -10,6 +10,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cia.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vic.lisp
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
