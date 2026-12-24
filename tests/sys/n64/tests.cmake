@@ -55,8 +55,14 @@ if(XSPE_MACHINE STREQUAL "n64")
     endif()
     # host-neutral RDP -> core:grv 3D presenter: grv graphs, TMEM tile decode, swraster parity
     xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
-        ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
+        ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW}
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
         ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
+    # who has a surface's picture: the spans of core:gpuown against the two flags that they replaced, with faults planted
+    xspe_eval_test(n64_rdpgrv_own ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
+        ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW}
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
+        ${n64_t}/rdpgrv_own.lisp)
     # an idle loop's turns counted at once against each one run (src/sys/n64/waits.lisp, *IDLE-SKIP*): the same end
     xspe_eval_test(n64_idle ${n64_lisp} ${n64_t}/idle.lisp)
     # a loop that only waits for a device (core/waitturn.lisp): one turn proved and the others counted, against each one run;

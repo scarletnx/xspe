@@ -1,0 +1,5 @@
+rdpgrv own: 250 steps, write backs 62, the first wrong step 0
+fault 1: found at step 12
+fault 2: found at step 12
+fault 3: found at step 12
+[exit 0]

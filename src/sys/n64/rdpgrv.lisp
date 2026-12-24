@@ -93,7 +93,8 @@
          (type (simple-array single-float (49152)) *rg-vbuf*)
          (type (simple-array u32 (32)) *rg-consts* *rg-batch-consts*)
          ;; tracked surfaces (16 slots)
-         (type (simple-array u8 (16)) *rg-sf-used* *rg-sf-depth* *rg-sf-dirty* *rg-sf-loaded* *rg-sf-sw*)
+         (type (simple-array u8 (16)) *rg-sf-used* *rg-sf-depth* *rg-sf-sw*)
+         (type gpuown *rg-newer* *rg-current*)
          (type (simple-array u32 (16)) *rg-sf-addr* *rg-sf-w* *rg-sf-h*)
          (type (simple-array s32 (16)) *rg-sf-dx0* *rg-sf-dy0* *rg-sf-dx1* *rg-sf-dy1*)
          ;; decoded TMEM tile cache (128 slots: L1 gen + 9-word descriptor, L2 64-bit TMEM content hash)
@@ -170,8 +171,8 @@
 
 (defvar *rg-sf-used* (make-array 16 :element-type 'u8 :initial-element 0))
 (defvar *rg-sf-depth* (make-array 16 :element-type 'u8 :initial-element 0))
-(defvar *rg-sf-dirty* (make-array 16 :element-type 'u8 :initial-element 0))
-(defvar *rg-sf-loaded* (make-array 16 :element-type 'u8 :initial-element 0))
+(defvar *rg-newer* (make-gpuown))
+(defvar *rg-current* (make-gpuown))
 (defvar *rg-sf-sw* (make-array 16 :element-type 'u8 :initial-element 16))
 (defvar *rg-sf-addr* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *rg-sf-w* (make-array 16 :element-type 'u32 :initial-element 0))
@@ -820,8 +821,25 @@
             (present:sw-fs-out w 0 3) oa))
     1))
 
-;;; BY HAND (#4247): who has a picture, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 ;;; ---- surface tracking & RDRAM RGBA5551 sync ------------------------------------------------------
+;;; Who has a colour surface's picture is its span of RDRAM held in one of two spaces of core:gpuown, by slot: *RG-NEWER*,
+;;; the card has drawn pixels that RDRAM lacks; *RG-CURRENT*, the card's copy is RDRAM's. A slot holds in both, one or none.
+;;; Surfaces share bytes (a depth image is cleared as a colour surface), so a slot's span stands beside another's
+;;; (gpuown-hold): gpuown-begin would trim it. A depth surface holds nothing: it is never written back.
+
+(defun rg-surf-holds (o i)
+  "colour slot I's bytes of RDRAM are held in O, *RG-NEWER* or *RG-CURRENT*"
+  (declare (type gpuown o) (type u8 i))
+  (when (and (= (aref *rg-sf-depth* i) 0) (= (gpuown-holds-p o i) 0))
+    (gpuown-hold o (aref *rg-sf-addr* i) (* 2 (aref *rg-sf-w* i) (aref *rg-sf-h* i)) i))
+  nil)
+
+(defun rg-surf-drop (i)
+  "slot I holds nothing"
+  (declare (type u8 i))
+  (gpuown-release *rg-newer* i)
+  (gpuown-release *rg-current* i)
+  nil)
 
 (defun rg-surface-height (r addr w need-h)
   "stable height for colour/depth image at ADDR of width W needing NEED-H rows"
@@ -844,14 +862,15 @@
 (defun rg-writeback-slot (r i)
   "write dirty box of tracked colour surface I back into RDRAM (16-bit RGBA5551)"
   (declare (type rdp r) (type u8 i))
-  (when (or (>= i +rg-surf-max+) (= (aref *rg-sf-used* i) 0) (= (aref *rg-sf-depth* i) 1) (= (aref *rg-sf-dirty* i) 0))
+  (when (or (>= i +rg-surf-max+) (= (aref *rg-sf-used* i) 0) (= (aref *rg-sf-depth* i) 1)
+            (= (gpuown-holds-p *rg-newer* i) 0))
     (return-from rg-writeback-slot nil))
   (let* ((addr (aref *rg-sf-addr* i))
          (w (aref *rg-sf-w* i))
          (h (aref *rg-sf-h* i))
          (sw (present::sw-surface (+ +rg-surf-addr-bias+ addr) w h (texfmt-code rdp-abgr8) 0)))
     (declare (type u32 addr w h) (type u8 sw))
-    (setf (aref *rg-sf-dirty* i) 0)
+    (gpuown-release *rg-newer* i)
     (when (>= sw 16) (return-from rg-writeback-slot nil))
     (present::present-sw-gpu-sync-slot sw 0)
     (let ((x0 (max 0 (aref *rg-sf-dx0* i)))
@@ -882,8 +901,8 @@
                     (isa.rdp::store16 r pa v 3)))))))
         (setq *rg-own* 0
               *rg-writebacks* (wrap 32 (+ *rg-writebacks* 1))))
-      (setf (aref *rg-sf-dx0* i) 0 (aref *rg-sf-dy0* i) 0 (aref *rg-sf-dx1* i) 0 (aref *rg-sf-dy1* i) 0
-            (aref *rg-sf-loaded* i) 0)))
+      (setf (aref *rg-sf-dx0* i) 0 (aref *rg-sf-dy0* i) 0 (aref *rg-sf-dx1* i) 0 (aref *rg-sf-dy1* i) 0)
+      (gpuown-release *rg-current* i)))
   nil)
 
 (defun rg-load-ci-from-rdram (r i)
@@ -913,7 +932,8 @@
                     (aref present::*sw-color* (+ p 1)) (/ (float (logior (ash g5 3) (ash g5 -2)) 1.0) 255.0)
                     (aref present::*sw-color* (+ p 2)) (/ (float (logior (ash b5 3) (ash b5 -2)) 1.0) 255.0)
                     (aref present::*sw-color* (+ p 3)) (if (logbitp 0 v) 1.0 0.0)))))))
-    (setf (aref *rg-sf-loaded* i) 1 (aref *rg-sf-sw* i) sw))
+    (setf (aref *rg-sf-sw* i) sw)
+    (rg-surf-holds *rg-current* i))
   nil)
 
 (defun rg-ensure-surface (r addr w need-h depth skip-load)
@@ -923,14 +943,15 @@
     (declare (type u8 i))
     (when (< i +rg-surf-max+)
       (when (and (= (aref *rg-sf-w* i) w) (>= (aref *rg-sf-h* i) need-h))
-        (when (and (= depth 0) (= (aref *rg-sf-loaded* i) 0) (= skip-load 0))
+        (when (and (= depth 0) (= (gpuown-holds-p *rg-current* i) 0) (= skip-load 0))
           (rg-load-ci-from-rdram r i))
         (when (= skip-load 1)
-          (setf (aref *rg-sf-loaded* i) 1))
+          (rg-surf-holds *rg-current* i))
         (return-from rg-ensure-surface i))
       ;; size changed: flush existing colour pixels back before resizing
       (when (= depth 0) (rg-writeback-slot r i))
-      (setf (aref *rg-sf-used* i) 0))
+      (setf (aref *rg-sf-used* i) 0)
+      (rg-surf-drop i))
     (let ((slot +rg-surf-max+)
           (h (rg-surface-height r addr w need-h)))
       (declare (type u8 slot) (type u32 h))
@@ -941,15 +962,16 @@
         ;; evict slot 0 cleanly
         (setq slot 0)
         (when (= (aref *rg-sf-depth* 0) 0) (rg-writeback-slot r 0)))
+      (rg-surf-drop slot)
       (setf (aref *rg-sf-used* slot) 1
             (aref *rg-sf-depth* slot) depth
             (aref *rg-sf-addr* slot) addr
             (aref *rg-sf-w* slot) w
             (aref *rg-sf-h* slot) h
-            (aref *rg-sf-dirty* slot) 0
-            (aref *rg-sf-loaded* slot) (if (= skip-load 1) 1 0)
             (aref *rg-sf-dx0* slot) 0 (aref *rg-sf-dy0* slot) 0
             (aref *rg-sf-dx1* slot) 0 (aref *rg-sf-dy1* slot) 0)
+      (when (= skip-load 1)
+        (rg-surf-holds *rg-current* slot))
       (when (and (= depth 0) (= skip-load 0))
         (rg-load-ci-from-rdram r slot))
       slot)))
@@ -957,39 +979,37 @@
 (defun rg-mark-dirty (slot x0 y0 x1 y1)
   (declare (type u8 slot) (type s32 x0 y0 x1 y1))
   (when (and (< slot +rg-surf-max+) (< x0 x1) (< y0 y1))
-    (if (= (aref *rg-sf-dirty* slot) 0)
-        (setf (aref *rg-sf-dirty* slot) 1
-              (aref *rg-sf-dx0* slot) x0 (aref *rg-sf-dy0* slot) y0
+    (if (= (gpuown-holds-p *rg-newer* slot) 0)
+        (setf (aref *rg-sf-dx0* slot) x0 (aref *rg-sf-dy0* slot) y0
               (aref *rg-sf-dx1* slot) x1 (aref *rg-sf-dy1* slot) y1)
         (setf (aref *rg-sf-dx0* slot) (min (aref *rg-sf-dx0* slot) x0)
               (aref *rg-sf-dy0* slot) (min (aref *rg-sf-dy0* slot) y0)
               (aref *rg-sf-dx1* slot) (max (aref *rg-sf-dx1* slot) x1)
-              (aref *rg-sf-dy1* slot) (max (aref *rg-sf-dy1* slot) y1))))
+              (aref *rg-sf-dy1* slot) (max (aref *rg-sf-dy1* slot) y1)))
+    (rg-surf-holds *rg-newer* slot))
   nil)
 
 (defun rg-flush-rdram-overlap (r a0 a1)
-  "flush any dirty colour surface whose RDRAM byte span overlaps [A0, A1)"
+  "write back the colour surfaces that the card has newer and whose bytes meet [A0, A1), in the slots' order"
   (declare (type rdp r) (type u64 a0 a1))
-  (dotimes (i +rg-surf-max+)
-    (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0) (= (aref *rg-sf-dirty* i) 1))
-      (let* ((sa (aref *rg-sf-addr* i))
-             (se (+ sa (* 2 (aref *rg-sf-w* i) (aref *rg-sf-h* i)))))
-        (declare (type u64 sa se))
-        (when (and (< a0 se) (< sa a1))
+  (when (< a0 a1)
+    (let ((mask (gpuown-over *rg-newer* a0 (- a1 a0))))
+      (declare (type u64 mask))
+      (dotimes (i +rg-surf-max+)
+        (when (logbitp i mask)
           (rg-flush-batch)
           (rg-writeback-slot r i)))))
   nil)
 
 (defun rg-invalidate-addr (a)
-  "mark any tracked colour surface containing RDRAM byte A as needing reload from RDRAM"
+  "RDRAM byte A was written by another than a write back: the card's copies that hold it are not RDRAM's any more"
   (declare (type u32 a))
-  (dotimes (i +rg-surf-max+)
-    (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0) (= (aref *rg-sf-loaded* i) 1))
-      (let* ((sa (aref *rg-sf-addr* i))
-             (se (+ sa (* 2 (aref *rg-sf-w* i) (aref *rg-sf-h* i)))))
-        (declare (type u32 sa se))
-        (when (and (>= a sa) (< a se))
-          (setf (aref *rg-sf-loaded* i) 0)))))
+  (let ((mask (gpuown-over *rg-current* a 1)))
+    (declare (type u64 mask))
+    (when (/= mask 0)
+      (dotimes (i +rg-surf-max+)
+        (when (logbitp i mask)
+          (gpuown-release *rg-current* i)))))
   nil)
 
 ;;; ---- TMEM tile decoding & RGBA8 arena cache ------------------------------------------------------
@@ -1360,7 +1380,7 @@
   (declare (type rdp r))
   (rg-flush-batch)
   (dotimes (i +rg-surf-max+)
-    (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0) (= (aref *rg-sf-dirty* i) 1))
+    (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0) (= (gpuown-holds-p *rg-newer* i) 1))
       (rg-writeback-slot r i)))
   nil)
 
@@ -1376,7 +1396,7 @@
   ;; invalidate colour surface so next GPU draw reloads software pixels
   (let ((slot (rg-find-surface (isa.rdp::rdp-ci-addr r) 0)))
     (declare (type u8 slot))
-    (when (< slot +rg-surf-max+) (setf (aref *rg-sf-loaded* slot) 0)))
+    (when (< slot +rg-surf-max+) (gpuown-release *rg-current* slot)))
   nil)
 
 ;;; ---- fill rectangle (colour / depth clears) ------------------------------------------------------
@@ -1790,7 +1810,8 @@
   (setf (aref *rg-tex-last* 0) +rg-tex-max+ (aref *rg-tex-last* 1) +rg-tex-max+
         (aref *rg-tu-hash* 0) 0 (aref *rg-tu-hash* 1) 0)
   (dotimes (i +rg-surf-max+)
-    (setf (aref *rg-sf-used* i) 0 (aref *rg-sf-dirty* i) 0 (aref *rg-sf-loaded* i) 0))
+    (setf (aref *rg-sf-used* i) 0)
+    (rg-surf-drop i))
   nil)
 
 (defun rg-enable-direct-present ()
@@ -1805,7 +1826,8 @@
   (setq *rg-tmem-gen* (wrap 32 (+ *rg-tmem-gen* 1)) *rg-batch-open* 0 *rg-nverts* 0 *rg-own* 0)
   (setf (aref *rg-tu-hash* 0) 0 (aref *rg-tu-hash* 1) 0 (isa.rdp::rdp-pair r) 1)
   (dotimes (i +rg-surf-max+)
-    (setf (aref *rg-sf-used* i) 0 (aref *rg-sf-dirty* i) 0 (aref *rg-sf-loaded* i) 0))
+    (setf (aref *rg-sf-used* i) 0)
+    (rg-surf-drop i))
   nil)
 
 (defun rg-install (r)

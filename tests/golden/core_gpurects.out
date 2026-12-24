@@ -1,3 +1,8 @@
 gpurects: 3000 accesses, wrong pixels 0, pixels moved 476416
 gpurects: refused 3 of 3
+gpuspans: 1000 steps, the first wrong one 0
+gpuspans: fault 1 found at step 17
+gpuspans: fault 2 found at step 8
+gpuspans: fault 3 found at step 8
+gpuspans: fault 4 found at step 6
 [exit 0]

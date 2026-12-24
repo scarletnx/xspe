@@ -1,5 +1,6 @@
 ;;;; gpurects.lisp - the rectangles of a memory with two copies (src/core/gfx/gpuown.lisp): random accesses by either side or
-;;;; both, against one memory that takes every write at once.
+;;;; both, against one memory that takes every write at once.  And the spans of holders that overlap (GPUOWN-HOLD, -HOLDS-P,
+;;;; -OVER) against a plain model of who holds which bytes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :core)
@@ -68,6 +69,61 @@
                        (setf (aref *ref* at) new))))))))
     bad))
 
+(declaim (type gpuown *spans*) (type (simple-array u32 (8)) *from* *to*))
+(defparameter *spans* (make-gpuown))
+;; the model: resource R holds the bytes from (aref *from* r) to before (aref *to* r); none where they are equal
+(defparameter *from* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *to* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun spans-over (addr size)
+  "the model's holders of bytes of [ADDR, ADDR+SIZE), byte by byte"
+  (declare (type u32 addr size))
+  (let ((mask 0))
+    (declare (type u64 mask))
+    (dotimes (b size)
+      (dotimes (r 8)
+        (when (and (>= (+ addr b) (aref *from* r)) (< (+ addr b) (aref *to* r)))
+          (setq mask (logior mask (ash 1 r))))))
+    mask))
+
+(defun spans-run (steps fault)
+  "-> the first step after which an answer differs from the model's, or 0. FAULT: 1 a hold that trims as GPUOWN-BEGIN does,
+   2 an answer with one holder left out, 3 a span a byte short at its end, 4 a span 256 bytes off"
+  (declare (type u32 steps fault))
+  (setq *dice* 7)
+  (gpuown-reset *spans*)
+  (dotimes (r 8)
+    (setf (aref *from* r) 0 (aref *to* r) 0))
+  (dotimes (n steps)
+    (let* ((what (rects-dice 8))
+           (r (rects-dice 8))
+           (base (rects-dice 3840))
+           (size (if (= (rects-dice 12) 0) 0 (+ 1 (rects-dice 256)))))
+      (declare (type u32 what r base size))
+      (cond ((< what 5)
+             (let ((b (if (= fault 4) (+ base 256) base))
+                   (s (if (and (= fault 3) (> size 0)) (- size 1) size)))
+               (declare (type u32 b s))
+               (if (= fault 1)
+                   (progn (gpuown-release *spans* r) (gpuown-begin *spans* b s r 0 0))
+                   (gpuown-hold *spans* b s r)))
+             (setf (aref *from* r) base (aref *to* r) (+ base size)))
+            ((= what 5)
+             (gpuown-release *spans* r)
+             (setf (aref *to* r) (aref *from* r))))
+      ;; eight questions after each step
+      (dotimes (q 8)
+        (let* ((addr (rects-dice 4096))
+               (len (if (= q 0) 1 (+ 1 (rects-dice 32))))
+               (mask (gpuown-over *spans* addr len)))
+          (declare (type u32 addr len) (type u64 mask))
+          (when (= fault 2) (setq mask (logand mask (- mask 1))))
+          (unless (= mask (spans-over addr len))
+            (return-from spans-run (+ n 1)))
+          (unless (= (gpuown-holds-p *spans* q) (if (> (aref *to* q) (aref *from* q)) 1 0))
+            (return-from spans-run (+ n 1)))))))
+  0)
+
 (defun main ()
   (let ((bad (rects-run 3000)))
     (declare (type u32 bad))
@@ -80,4 +136,13 @@
                       (- 1 (gpuown-rect-configure *g* 128 0 3 2))))
   (host-write-string " of 3")
   (host-newline)
+  (host-write-string "gpuspans: 1000 steps, the first wrong one ")
+  (host-write-udec (spans-run 1000 0))
+  (host-newline)
+  (dotimes (f 4)
+    (host-write-string "gpuspans: fault ")
+    (host-write-udec (+ f 1))
+    (host-write-string " found at step ")
+    (host-write-udec (spans-run 1000 (+ f 1)))
+    (host-newline))
   0)

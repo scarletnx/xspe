@@ -36,6 +36,7 @@
             gpuown-configure gpuown-reset gpuown-advance-present gpuown-granule-cooldown-p
             gpuown-watch gpuown-begin gpuown-lookup gpuown-trapped-p
             gpuown-touch gpuown-release gpuown-invalidate
+            gpuown-hold gpuown-holds-p gpuown-over
             gpuown-rects make-gpuown-rects gpuown-rect-configure gpuown-rect
             gr-owner gr-owned gr-move-x gr-move-y gr-move-w gr-move-h gr-move-to
             +gpuown-cpu+ +gpuown-card+ +gpuown-both+ +gpuown-read+ +gpuown-write+ +gpuown-whole+
@@ -575,6 +576,40 @@
               (setq any-clear 1))))))
     (setf (go-lower-trap o) any-clear)
     removed))
+
+(defun gpuown-hold (o base size resource)
+  "RESOURCE (below 64) holds [BASE, BASE+SIZE), in place of what it held.  -> 1, or 0 when SIZE is 0 or the table is full.
+   Take it instead of GPUOWN-BEGIN where surfaces that overlap all stay valid: what others hold of the same bytes stays
+   theirs, which GPUOWN-BEGIN trims."
+  (declare (type gpuown o) (type u64 base size) (type u32 resource))
+  (gpuown-release o resource)
+  (if (and (> size 0) (< (gpuown-insert o base size +gpuown-kind-owner+ resource 0 0 0) +gpuown-max+)) 1 0))
+
+(defun gpuown-holds-p (o resource)
+  "1 when RESOURCE holds a span, else 0.  For holders made by GPUOWN-HOLD, whose spans no other trims: with
+   GPUOWN-BEGIN's an owner is asked for by address (GPUOWN-LOOKUP)."
+  (declare (type gpuown o) (type u32 resource))
+  (dotimes (i (go-active-count o) 0)
+    (let ((s (aref (go-active o) i)))
+      (declare (type u32 s))
+      (when (and (= (aref (go-kind o) s) +gpuown-kind-owner+) (= (aref (go-resource o) s) resource))
+        (return-from gpuown-holds-p 1)))))
+
+(defun gpuown-over (o addr size)
+  "the resources (below 64) that hold bytes of [ADDR, ADDR+SIZE), as a mask: every holder, where overlapping surfaces all
+   stay valid (GPUOWN-LOOKUP gives one, which is enough after GPUOWN-BEGIN).  It changes nothing: no page is rounded to and
+   no cooldown kept, as GPUOWN-TOUCH does."
+  (declare (type gpuown o) (type u64 addr size))
+  (let ((mask 0))
+    (declare (type u64 mask))
+    (when (> size 0)
+      (dotimes (i (go-active-count o))
+        (let ((s (aref (go-active o) i)))
+          (declare (type u32 s))
+          (when (and (= (aref (go-kind o) s) +gpuown-kind-owner+)
+                     (gpuown-overlap-p (aref (go-base o) s) (aref (go-size o) s) addr size))
+            (setq mask (logior mask (ash 1 (aref (go-resource o) s))))))))
+    mask))
 
 (defun gpuown-invalidate (o base size)
   "Drop all active entries overlapping [BASE, BASE+SIZE) (e.g. guest memory unmap).
