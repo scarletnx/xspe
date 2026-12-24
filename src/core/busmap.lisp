@@ -438,7 +438,7 @@ the space is one too: the access goes on at 0"
                  (destructuring-bind (base len) (bl l :window)
                    (let ((cross (and (> bytes 1) (not aligned))))
                      `(let ((win (logand (- a ,base) ,(max *bus-top* #xFFFFFFFF))) (len ,len))
-                        (declare (type ,(bus-address-type) win len))
+                        (declare (type ,(bus-address-type) win) (type u64 len))
                         (if (and ,@tests ,(if cross
                                               `(or (< win len) (and (>= win ,(- (+ (max *bus-top* #xFFFFFFFF) 2) bytes)) (/= len 0)))
                                               '(< win len)))

@@ -12,7 +12,7 @@
 (defparameter *bw-regs* 0)
 (defparameter *bw-lost* 0)
 
-(declaim (type u32 *by-tcm* *by-size* *by-bar*) (type u8 *by-on* *by-seg*))
+(declaim (type u32 *by-tcm* *by-bar*) (type u64 *by-size*) (type u8 *by-on* *by-seg*))
 (defparameter *by-tcm* #x100)
 (defparameter *by-size* #x80)
 (defparameter *by-bar* #xFEE00001)
@@ -238,6 +238,11 @@
   (setq *by-on* 1 *by-tcm* #xFFFFFFC0)
   (bw-line 41 (by-read32 #xFFFFFFFE))
   (bw-line 42 (by-read8 #x0000003F))
+  ;; one that is the whole space, a length that 32 bits do not hold
+  (setq *by-size* #x100000000 *by-tcm* #x1010)
+  (bw-line 86 (by-read32 #x100E))
+  (bw-line 87 (by-read32 #x0123))
+  (setq *by-size* #x80 *by-tcm* #xFFFFFFC0)
   ;; a device in one, 8 bits wide
   (bw-line 43 (by-read32 #xFEE00004))
   (bw-line 44 (by-read8 #xFEE00010))
