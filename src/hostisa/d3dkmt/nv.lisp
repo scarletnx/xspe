@@ -987,6 +987,45 @@
 
 (hostisa.nvrm:define-nvrm-sm89-builders d3dkmt-nv-sm89 host-d3dkmt-arg-get32 host-d3dkmt-arg-set32)
 
+;;; ---- One grid of one CTA, for the card's SM: QMD 03_00 (Ada, 0xC9C0) or 05_00 (Blackwell, 0xCEC0) -----------
+
+(defun d3dkmt-nv-grid-qmd (sm prog-gpu-va bx gpr-count cb-gpu-va cb-bytes barriers sem-gpu-va payload)
+  "The launch descriptor at byte 0 of d3dkmt_arg for SM: one CTA of BX threads of the program at PROG-GPU-VA,
+constant buffer 0 of CB-BYTES at CB-GPU-VA, BARRIERS, and PAYLOAD released at SEM-GPU-VA after it -> its bytes."
+  (declare (type u32 sm bx gpr-count cb-bytes barriers payload) (type u64 prog-gpu-va cb-gpu-va sem-gpu-va))
+  (cond
+    ((>= sm 100)
+     (hostisa.nvrm:nvrm-qmd5-init-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 prog-gpu-va 1 1 1 bx 1 1
+                                       (hostisa.nvrm:nvrm-qmd3-round-gpr-count gpr-count))
+     (hostisa.nvrm:nvrm-qmd5-set-cbuf-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 0 cb-gpu-va cb-bytes)
+     (hostisa.nvrm:nvrm-qmd5-set-shared-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 0 barriers)
+     (hostisa.nvrm:nvrm-qmd5-set-release-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 sem-gpu-va payload)
+     384)
+    (t
+     (d3dkmt-nv-qmd3-init 0 prog-gpu-va 1 1 1 bx 1 1 gpr-count)
+     (d3dkmt-nv-qmd3-set-cbuf 0 0 cb-gpu-va cb-bytes)
+     (d3dkmt-nv-qmd3-set-shared 0 0 barriers)
+     (d3dkmt-nv-qmd3-set-release0 0 sem-gpu-va payload)
+     256)))
+
+(defun d3dkmt-nv-grid-pb (sm qmd-gpu-va fence-gpu-va fence)
+  "The push buffer at byte 0 of d3dkmt_arg for SM: the compute state, the launch of the descriptor at QMD-GPU-VA
+and the queue's release of FENCE at FENCE-GPU-VA -> its bytes."
+  (declare (type u32 sm) (type u64 qmd-gpu-va fence-gpu-va fence))
+  (cond
+    ((>= sm 100)
+     (let ((n (hostisa.nvrm:nvrm-pb-emit-compute-init-class-body host-d3dkmt-arg-set32 0 #xCEC0)))
+       (declare (type u32 n))
+       (incf n (hostisa.nvrm:nvrm-pb-emit-qmd-launch-class-body host-d3dkmt-arg-set32 n qmd-gpu-va #xCEC0))
+       (incf n (hostisa.nvrm:nvrm-pb-emit-sem-release-class-body host-d3dkmt-arg-set32 n fence-gpu-va (wrap 32 fence)
+                                                                 #xCEC0))
+       n))
+    (t
+     (d3dkmt-nv-pb-emit-compute-init 0)
+     (d3dkmt-nv-pb-emit-qmd-launch 24 qmd-gpu-va)
+     (d3dkmt-nv-pb-emit-sem-release 48 fence-gpu-va fence)
+     68)))
+
 (defun d3dkmt-nv-free-mapped-alloc (a halloc cpu-va gpu-va size-bytes)
   "Unmap GPU VA, unlock and destroy an NVDX allocation created via CreateAllocation2 + Lock2."
   (declare (type d3dkmt-adapter a) (type u32 halloc size-bytes) (type u64 cpu-va gpu-va))

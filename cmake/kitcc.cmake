@@ -72,15 +72,20 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
     endif()
 endfunction()
 
-# xspe_kit_cc_hosts_check(KIT_CC COMPILER_ID GPU AUDIO WINDOW INPUT MEDIA):
+# xspe_kit_cc_hosts_check(KIT_CC COMPILER_ID GPU AUDIO WINDOW INPUT MEDIA WIN32):
 # K1 (tools/xcc/README.md): refuse host back ends that require the system's dynamic C library (Vulkan loader,
 # ROCm/HSA, SDL 3, FFmpeg, PipeWire, PulseAudio, alsa-lib, Xlib/XCB) when building/linking freestanding with
 # CMAKE_C_COMPILER_ID=XCC (no system libc / dynamic linker), naming each refused host and its raw/self-contained
 # alternatives. Hybrid XSPE_KIT_CC=xcc builds compile kit.c with xcc+cbcaot into kit.aot.o and link against the
 # host toolchain's system libraries (as kit_xcc does), so they may use any host back end.
-function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media)
+function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media win32)
     if(NOT compiler_id STREQUAL "XCC")
         return()
+    endif()
+    if(win32)
+        message(FATAL_ERROR "xcc makes programs on Windows, but no kit yet (issue #4410): a kit's C for Windows includes "
+            "windows.h and winsock2.h, which xcc does not have. Put the folder of a C compiler that has them on the PATH "
+            "(clang.exe of llvm-mingw, or gcc.exe of MinGW-w64), or give -D CMAKE_C_COMPILER=<its path>")
     endif()
     set(why)
     if(gpu MATCHES "^(vk|vk-rocm|rocm)$")
@@ -90,7 +95,7 @@ function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media
         list(APPEND why "XSPE_AUDIO_HOST=${audio} needs a system audio library (use -DXSPE_AUDIO_HOST=tinyalsa, oss, or none)")
     endif()
     if(window MATCHES "^(sdl3|x11_xcb|x11_xlib)$")
-        list(APPEND why "XSPE_WINDOW_HOST=${window} needs a system window library (use -DXSPE_WINDOW_HOST=x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring, wayland_lease, or none)")
+        list(APPEND why "XSPE_WINDOW_HOST=${window} needs a system window library (use -DXSPE_WINDOW_HOST=x11_raw, x11_raw_iouring or none)")
     endif()
     if(input MATCHES "^(sdl3|x11_xinput|x11_core)$")
         list(APPEND why "XSPE_INPUT_HOST=${input} needs a system input library (use -DXSPE_INPUT_HOST=evdev, x11_raw, or none)")
@@ -125,7 +130,7 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     endif()
     if(DEFINED CHECK_HOSTS)
         xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST}"
-            "${XSPE_WINDOW_HOST}" "${XSPE_INPUT_HOST}" "${XSPE_MEDIA_HOST}")
+            "${XSPE_WINDOW_HOST}" "${XSPE_INPUT_HOST}" "${XSPE_MEDIA_HOST}" "${_script_win32}")
         message(STATUS "hosts check: taken")
         return()
     endif()
@@ -144,7 +149,7 @@ set_property(CACHE XSPE_KIT_CC PROPERTY STRINGS cc xcc)
 xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
     "${WIN32}" "${CMAKE_C_COMPILER}")
 xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${CMAKE_C_COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST_IS}"
-    "${XSPE_WINDOW_HOST_IS}" "${XSPE_INPUT_HOST_IS}" "${XSPE_MEDIA_HOST_IS}")
+    "${XSPE_WINDOW_HOST_IS}" "${XSPE_INPUT_HOST_IS}" "${XSPE_MEDIA_HOST_IS}" "${XSPE_ON_WINDOWS}")
 set(XSPE_TOOLS_CC cc CACHE STRING
     "the compiler of xcc and ctil: cc (the build's C compiler) or xcc (tools/xcc and tools/cbcaot), slower yet")
 set_property(CACHE XSPE_TOOLS_CC PROPERTY STRINGS cc xcc)

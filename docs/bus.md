@@ -95,7 +95,11 @@ PS1's `src/sys/ps1/bus.lisp` is one with mirrors, bus errors, byte lanes and a c
 It makes `PREFIX-READn`, `PREFIX-WRITEn` and, where asked, `PREFIX-PEEKn`, a test for ROM and the place of a byte in memory.
 A line is memory, a register kept in a place, or a device. Its other words say when it is there (`:when`, `:window` for one
 that a register moves), how wide it is (`:width`, `:part`, `:lane`), and what comes before and after an access. An access
-over the end of a line is split as the hardware does it, or not, by `:aligned`. A `:read` or `:write` that decides with IF
+over the end of a line is split as the hardware does it, or not, by `:aligned`. `:for` names the CPU buses that reach the
+map, with what comes with each of their accesses (the cycles, a chip that sees them all). `:fetch` makes the instruction's
+fetch, with its own bus error, and `:flat` the question of an HLE: where in the guest memory does this address lie. A CPU
+that drives its whole register on the data lines at a narrow store (the MIPS's `SB` and `SH`) gives a device those 32 lines
+(`LINES`, `:part :lines`), and memory the lanes of the access. A `:read` or `:write` that decides with IF
 or COND is refused: a decision about the address is a line, one about the state a `:when`, one about the device is the
 device's own.
 
