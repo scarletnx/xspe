@@ -16,7 +16,6 @@
 (defconstant +ram-base+   #x001F0000)   ; 8 KiB Work RAM
 (defconstant +vram-base+  #x00200000)   ; 64 KiB VDC VRAM (32768 x 16-bit LE words)
 (defconstant +satb-base+  #x00220000)   ; 512 B VDC Sprite Attribute Table Buffer (256 words)
-(defconstant +screen+     #x00240000)   ; 256x240 32-bit XRGB8888 output framebuffer
 (defconstant +stage-base+ #x00400000)   ; HuCard loader staging buffer
 
 (declaim (type m6502 *cpu*)

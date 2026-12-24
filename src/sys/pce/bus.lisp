@@ -71,7 +71,7 @@
     (when (< *scanline* +screen-h+)
       (when (= (+ *scanline* 64) (logand (aref *vdc-regs* #x06) #x3FF))
         (vdc-raise #x04 #x04))          ; RCR scanline compare IRQ
-      (vdc-render-line *scanline*))
+      (vdc-scanline *scanline*))
     (setq *scanline* (+ *scanline* 1))
     (cond ((= *scanline* +screen-h+)
            (when (/= (logand (aref *vdc-regs* #x0F) #x10) 0)

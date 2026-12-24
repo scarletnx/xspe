@@ -44,7 +44,7 @@ KNOWN_GUEST_TOKENS = frozenset({
     'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
     'cy180', 'cy200', 'dex', 'dx12', 'dxbc', 'dxil', 'epiphany', 'ez80', 'f8',
     'frv', 'gbsm83', 'gcdsp', 'gcn', 'gs', 'gx', 'gxm', 'h8300', 'hexagon', 'hppa',
-    'hps', 'i386', 'i432', 'i915', 'ia64', 'ip2k', 'iq2000', 'jvm', 'lm32',
+    'hps', 'huc6270', 'i386', 'i432', 'i915', 'ia64', 'ip2k', 'iq2000', 'jvm', 'lm32',
     'loongarch', 'm32r', 'm65', 'm6502', 'm6800', 'm6809', 'm68k', 'malbolge',
     'mali', 'mc6847', 'mcs48', 'microblaze', 'mips', 'mn10300', 'msp430', 'mtl',
     'mw8080', 'mx', 'n64', 'nds2d', 'nds32', 'ndsgx', 'nios2', 'ns32k', 'nv2a', 'nvmme', 'nvsass', 'or1k',

@@ -61,7 +61,7 @@
 
   ;; Render line 0 with BG disabled (backdrop = VCE[256])
   (setf (aref *vce-pal* #x100) #x1C0)   ; pure green
-  (vdc-render-line 0)
+  (vdc-scanline 0)
   (chk "vdc-overscan" (screen-pixel 0 0) #x00FF00)
   (chk "unmapped-zero" (wrap 32 *pce-unmapped*) 0)
 
