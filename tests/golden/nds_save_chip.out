@@ -75,3 +75,4 @@ save: the card's save memory is taken as 262144 bytes of flash, as --save-size s
 save: the card's save memory is taken as 262144 bytes of flash, as --save-size says
 262144 after D8: 00
 no card: 00
+[exit 0]
