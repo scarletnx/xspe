@@ -13,7 +13,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/uart.lisp
     ${CMAKE_CURRENT_LIST_DIR}/apbdma.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpio.lisp
-    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/sdmmc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dc.lisp
