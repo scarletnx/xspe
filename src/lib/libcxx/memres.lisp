@@ -111,6 +111,9 @@
           (:function "operator==" ((a (:ref (:const "polymorphic_allocator"))) (b (:ref (:const "polymorphic_allocator")))) :bool
             (:clause "[mem.poly.allocator.class]" :noexcept t)
             (ret (op "==" (deref (mcall a "resource")) (deref (mcall b "resource"))))))))
+      (:class "std::__rebind" (:clause "[allocator.traits.types]" :template ((:type U) (:type T))
+                               :specializes (("polymorphic_allocator" U) T))
+        (:alias "type" () ("polymorphic_allocator" T)))
       (:function "operator==" ((a (:ref (:const ("polymorphic_allocator" T1))))
                                (b (:ref (:const ("polymorphic_allocator" T2))))) :bool
         (:clause "[mem.poly.allocator.eq]" :template ((:type T1) (:type T2)) :noexcept t)
