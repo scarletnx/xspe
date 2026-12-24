@@ -65,7 +65,8 @@ the groups `(:public member...)`, `(:private ...)`, `(:protected ...)`. An opera
 `args` and `Args` are one symbol; types and values are looked up apart.
 
 Attributes: `:clause` (each entity of a namespace has one; a member can take its class's), `:template`,
-`:requires`, `:constexpr`, `:consteval`, `:noexcept` (`t` or a constant expression), `:explicit` (the same),
+`:requires`, `:mandates` (a constant expression that the
+program is ill-formed without, a static assertion: it takes no part in overload resolution), `:constexpr`, `:consteval`, `:noexcept` (`t` or a constant expression), `:explicit` (the same),
 `:throws` (the types that the body throws itself), `:nodiscard`, `:noreturn`, `:static`, `:const`, `:volatile` (`t`, or `:both` for a member declared
 without and with it), `:ref` (`:lvalue`,
 `:rvalue`), `:virtual`, `:override`, `:inline`, `:specializes` (the arguments of a partial or full

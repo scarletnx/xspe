@@ -42,20 +42,20 @@
 ;; the attributes that each kind of declaration can have
 (defparameter *cxx-attributes*
   (let ((common '(:clause :template :requires))
-        (function '(:constexpr :consteval :noexcept :throws :explicit :nodiscard :inline
+        (function '(:mandates :constexpr :consteval :noexcept :throws :explicit :nodiscard :inline
                     :defaulted :deleted :intrinsic :unevaluated :refused)))
     (list :function (append common function '(:noreturn))
           :ctor (append common function)
           :dtor (append common function '(:virtual :override :pure))
           :method (append common function '(:noreturn :volatile :static :const :ref :virtual :override :pure))
-          :class (append common '(:specializes :bases :key :final :refused))
+          :class (append common '(:mandates :specializes :bases :key :final :refused))
           :concept (append common '(:refused))
           ;; a macro of the headers: no namespace, parameters with no types
           :macro '(:clause :refused)
           :variable (append common '(:constexpr :inline :static :specializes :intrinsic :refused))
           :alias (append common '(:refused))
           :enum (append common '(:scoped :base))
-          :guide (append common '(:explicit :refused))
+          :guide (append common '(:explicit :mandates :refused))
           :object (append common '(:adaptor))
           :using-c '(:clause)
           :needs '(:clause :header :arity))))

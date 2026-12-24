@@ -34,6 +34,8 @@ any: std::noreturn_result: a noreturn function has no result
 any: std::noreturn_returns: noreturn, and returns
 any: std::shared::static_volatile: a static member cannot be volatile
 any: std::shared::other_volatile: :volatile is t or :both
+any: std::mandated: undeclared variable NO_VALUE
+any: std::mandated_v: a variable has no attribute :MANDATES
 any: std::adl_qualified: an adl call names std::swap unqualified
 any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
 any: std::adl_no_argument: an adl call of swap needs an argument

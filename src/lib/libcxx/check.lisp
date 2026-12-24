@@ -553,7 +553,7 @@
          (inner (cxx-params params vars))
          (status (loop for k in '(:defaulted :deleted :intrinsic :unevaluated :refused :pure) count (cxx-attr attrs k))))
     (when result (cxx-type result inner))
-    (dolist (k '(:requires :noexcept :explicit))
+    (dolist (k '(:requires :mandates :noexcept :explicit))
       (when (cxx-attr attrs k) (cxx-expr (cxx-attr attrs k) inner)))
     (dolist (e (cxx-attr attrs :throws)) (cxx-type e vars))
     (when (cxx-attr attrs :intrinsic)
@@ -613,6 +613,7 @@
                 (cxx-attributes kind attrs)
                 (let ((vars (cxx-template (cxx-attr attrs :template) vars)))
                   (when (cxx-attr attrs :requires) (cxx-expr (cxx-attr attrs :requires) vars))
+                  (when (cxx-attr attrs :mandates) (cxx-expr (cxx-attr attrs :mandates) vars))
                   (case kind
                     (:concept (cxx-one kind attrs rest "a concept is one constraint")
                               (when rest (cxx-expr (first rest) vars)))
@@ -716,6 +717,7 @@
          (*cxx-scopes* (cons (format nil "~A::" q) *cxx-scopes*))
          (*cxx-class* q))
     (when (cxx-attr attrs :requires) (cxx-expr (cxx-attr attrs :requires) vars))
+    (when (cxx-attr attrs :mandates) (cxx-expr (cxx-attr attrs :mandates) vars))
     (when (cxx-attr attrs :specializes)
       (let ((primary (let ((*cxx-scopes* (rest *cxx-scopes*))) (cxx-resolve name))))
         (when primary

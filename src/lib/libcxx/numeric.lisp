@@ -2,8 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Checked against [N4950]: [numeric.ops.overview] and each subclause of [numeric.ops] (signatures, constraints,
-;;;; effects). Not checked: [algorithms.parallel] beyond the overload rule, the complexity clauses. Each Mandates that
-;;;; is said here is a :requires, because the form has no static assertion. Not said: the other Mandates and the
+;;;; effects). Not checked: [algorithms.parallel] beyond the overload rule, the complexity clauses. Not said: the Mandates beyond gcd's and lcm's, and the
 ;;;; preconditions; that gcd and lcm refuse character types.
 
 (in-package :libcxx)
@@ -333,7 +332,7 @@
         (op "++" first)
         (op "++" value)))
     (:function "gcd" ((m M) (n N)) ("common_type_t" M N)
-      (:clause "[numeric.ops.gcd]" :template ((:type M) (:type N)) :constexpr t :requires
+      (:clause "[numeric.ops.gcd]" :template ((:type M) (:type N)) :constexpr t :mandates
         (and ("integral" M) ("integral" N) (not ("same_as" ("remove_cv_t" M) :bool))
              (not ("same_as" ("remove_cv_t" N) :bool))))
       ;; the magnitudes, which the draft asks to be representable. The argument's sign decides: the common type of a
@@ -349,7 +348,7 @@
             (setq b remainder)))
         (ret a)))
     (:function "lcm" ((m M) (n N)) ("common_type_t" M N)
-      (:clause "[numeric.ops.lcm]" :template ((:type M) (:type N)) :constexpr t :requires
+      (:clause "[numeric.ops.lcm]" :template ((:type M) (:type N)) :constexpr t :mandates
         (and ("integral" M) ("integral" N) (not ("same_as" ("remove_cv_t" M) :bool))
              (not ("same_as" ("remove_cv_t" N) :bool))))
       (when (or (= m 0) (= n 0)) (ret 0))

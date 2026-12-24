@@ -525,7 +525,7 @@
     (:function "operator==" ((x (:ref (:const ("tuple" (:pack TTypes))))) (y (:ref (:const ("tuple" (:pack UTypes))))))
         :bool
       (:clause "[tuple.rel]" :template ((:pack TTypes) (:pack UTypes)) :constexpr t
-       :requires (= (sizeof-pack TTypes) (sizeof-pack UTypes)))
+       :mandates (= (sizeof-pack TTypes) (sizeof-pack UTypes)))
       (ret (tcall "__tuple_equal" (0) x y)))
     (:function "__tuple_order" ((a (:ref (:const A))) (b (:ref (:const B)))) :auto
       (:clause "[tuple.rel]" :template ((:value I :size) (:type A :default :void) (:type B :default :void))

@@ -133,9 +133,9 @@
       (:method "fill" ((u (:ref (:const T)))) :void (:constexpr t) (progn))
       (:method "swap" ((y (:ref "array"))) :void (:constexpr t :noexcept t) (progn)))
 
-    ;; [array.cons]; that each U is T is a Mandates, which the form cannot say
+    ;; [array.cons]
     (:guide "array" ((first T) (rest (:pack U))) ("array" T (+ 1 (sizeof-pack U)))
-      (:clause "[array.cons]" :template ((:type T) (:pack U))))
+      (:clause "[array.cons]" :template ((:type T) (:pack U)) :mandates (fold "&&" ("is_same_v" T (:pack U)))))
 
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
@@ -173,18 +173,18 @@
       (:alias "type" () T))
 
     (:function "get" ((a (:ref ("array" T N)))) (:ref T)
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret (deref (p+ (field a "elems_") I))))
     (:function "get" ((a (:rref ("array" T N)))) (:rref T)
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret ("move" (deref (p+ (field a "elems_") I)))))
     (:function "get" ((a (:ref (:const ("array" T N))))) (:ref (:const T))
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret (deref (p+ (field a "elems_") I))))
     (:function "get" ((a (:rref (:const ("array" T N))))) (:rref (:const T))
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret ("move" (deref (p+ (field a "elems_") I)))))))

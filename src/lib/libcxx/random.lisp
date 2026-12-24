@@ -8,7 +8,7 @@
 ;;;; NOT checked: the seed sequence table [rand.req.seedseq] and the distribution table [rand.req.dist] beyond what
 ;;;; the synopses repeat; the densities and probability formulae of [rand.dist]; the textual forms of << and >>
 ;;;; (refused); [c.math.rand] (rand and srand are not here); the stated 10000th values (nothing runs these bodies).
-;;;; Not said here: the relations that the template arguments must satisfy (the form has no mandate on a class).
+;;;; Not said here: the relations that the template arguments must satisfy.
 ;;;; The draft is at odds with itself on the adaptors' ==: [rand.req.adapt] names the base engines only, but
 ;;;; [rand.req.eng] equal future sequences. The bodies compare the whole state.
 

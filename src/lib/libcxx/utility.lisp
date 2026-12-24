@@ -58,10 +58,9 @@
     (:function "forward" ((x (:ref ("remove_reference_t" T)))) (:rref T)
       (:clause "[forward]" :template ((:type T)) :constexpr t :noexcept t)
       (ret (cast (:rref T) x)))
-    ;; the draft's "Mandates" has no word in the form: a constraint stands in for it
     (:function "forward" ((x (:rref ("remove_reference_t" T)))) (:rref T)
       (:clause "[forward]" :template ((:type T)) :constexpr t :noexcept t
-       :requires (not ("is_lvalue_reference_v" T)))
+       :mandates (not ("is_lvalue_reference_v" T)))
       (ret (cast (:rref T) x)))
     (:function "move" ((x (:rref T))) (:rref ("remove_reference_t" T))
       (:clause "[forward]" :template ((:type T)) :constexpr t :noexcept t)
