@@ -192,6 +192,12 @@
 (defparameter *zv9* (zv-bytes
      "28b52ffd20811c0000297a00340200828710e10000000000000000000000000000000000000000000000000000000000"
      "000000000000000000000000000000000000000124499224499224499224499224499201002d00004340001c00"))
+;; zstd -19: a match, then at once one that is one byte nearer (the repeated offset less 1)
+(defparameter *zv-rep-less* (zv-bytes "28b52ffd0068ed0700240ededdb073f95df455842487fa2a32d65cefda7a48b114b8abba6a2b9dc7ef9484aaef6b4d9f8dc6dda345b8fe07322896709fa62e38c2af2ea1b70afc78fa392a0de4221c51f72e7b318c096a775961a99c1297343cb7e75f005967f347db68dd1db0d48c5ff6098c9d4d184b8b8356f3944bf55ad1216b68d090a4895e7724289861907af532f7229b1759d2e4a900611b5390ea9d8a2453a1e0e490606d6efa397e4a7af8b56162f6dae928989842bdfb4d7f406a0551f1fb4e7ded49247a061fa89ff5713e4b0ac822d364037a888f463eef79c8093e7d44d827b8fd494b7e9b980a08107ec807361337a36f204a5f903c7d0280f58526a9b014"))
+;; by hand: 5 literals, then a match of 3 from the output's start
+(defparameter *zv-off-start* (zv-bytes "28b52ffd2008650000284142434445015405030008"))
+;; by hand: the same one byte before the start
+(defparameter *zv-off-before* (zv-bytes "28b52ffd2008650000284142434445015405030009"))
 (defparameter *zv-skip* (zv-bytes "502a4d1804000000deadbeef"))
 (defparameter *zv-badcheck* (zv-bytes "28b52ffd2403190000616263990977ac"))
 (defparameter *zv-dict* (zv-bytes "28b52ffd2101190000616263990977ad"))
@@ -326,6 +332,8 @@
     (zv-check "raw literals, 182 sequences (zstd -1)" *zv7* 1056 2824 "A6A01DE555AE26471A1A433989F654E09557EB2C3E4B4E8B877803789215AD84")
     (zv-check "by hand: RLE tables, then the same tables repeated" *zv8* 31 14 "AFDC35C0C91F89D9B137AB216769B7D7FC1CA0A274E23C182D8FAAB25024B2D2")
     (zv-check "by hand: RLE literals, a tree of direct weights, then the tree again" *zv9* 93 129 "B24F02727BA7E758464617050B4A2B65B99A623F9F7D05737E023C4EC1C14DF0")
+    (zv-check "the repeated offset less 1 (zstd -19)" *zv-rep-less* 262 365 "42F008116ABBEC440A7DF0C2C7A25B24767B3CC4CA0677F104DC0AC894A4B9C0")
+    (zv-check "by hand: a match from the output's start" *zv-off-start* 21 8 "00F1A2E44FC1479A2A1C82D65C86FB5118B1C05E064DBD04248CF849398A08F6")
   (let* ((src (zv-stage *zv-skip*)) (r (zstd-frame src 12 (stage-alloc 64) 64)))
     (declare (type u32 src) (type (signed-byte 32) r))
     (host-write-string "a skippable frame: ") (host-write-dec r) (host-write-string " bytes, ")
@@ -333,6 +341,7 @@
     (zv-ok (and (= r 0) (= *zstd-used* 12))))
   (zv-check-fn zbic-frame "ZBIC Huffman literals in 1 stream, FSE tables, checksum" *zv-zbic1* 1007 5373 "80C22A070CE73BB07499BAAC09CEA1C4839D47356D6E2E9469EDE7DA0BA65706")
   (zv-check-fn zbic-frame "ZBIC FSE sequence tables with -1 counts" *zv-zbic2* 32 8 "3D425D6AD0489BBDD31171AAC99096520BC5AF415A493EF6C8274953F3144BD1")
+  (zv-refused "by hand: a match one byte before the output's start" *zv-off-before* zstd-e-format)
   (zv-refused "a checksum that is not the content's" *zv-badcheck* zstd-e-check)
   (zv-refused "a dictionary" *zv-dict* zstd-e-dict)
   (zv-refused "a frame cut short" *zv-cut* zstd-e-format)
