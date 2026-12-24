@@ -76,4 +76,5 @@ halves: 1234567F
 halves: 0000DEAD
 words: 03000002 00000000
 read: few n 7 nil
+which: 107 105 1000 2000 2000
 [exit 0]

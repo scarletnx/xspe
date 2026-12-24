@@ -31,3 +31,7 @@
 (define-commands cq-code :take cq-other :release cq-gone)
 (progn (definsn cr-chip odd "10101010" (:then (:end (setq *cs-addr* 1))) 0) (define-commands cr-chip :take cr-other))
 (command-word cq-code few (m 1))
+(command-case cq-code 0 ((lots) 1) (t 2))
+(command-case cq-code 0 ((few nop) 1) (nop 2))
+(command-case cq-code 0 (t 2) (nop 1))
+(command-case cs-chip 0 ((wren) 1) (t 2))

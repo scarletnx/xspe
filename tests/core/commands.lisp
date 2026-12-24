@@ -44,6 +44,10 @@
   (setf (cq-sum q) 0)
   (dotimes (j (+ n 1)) (setf (cq-sum q) (wrap 32 (+ (* 16 (cq-sum q)) (logand (item (+ j 1)) 15))))))
 (define-commands cq-code :take cq-take :takes cq-takes :run cq-run)
+(defun cq-which (w)
+  "another file's question: a command by its name, with its fields"
+  (declare (type u32 w))
+  (the u32 (command-case cq-code w ((few add) (+ 100 n)) (nop 1000) (t 2000))))
 
 ;; bytes under a chip select: an answer to each, 100h where another follows; two chips of which one has a longer address
 (declaim (type u8 *cs-word*) (type u32 *cs-step* *cs-addr* *cs-wide*) (type (simple-array u8 (4)) *cs-args*))
@@ -155,4 +159,6 @@
                                                          (format nil "~(~A~)~{ ~(~A~) ~D~}" name fields)))
                                            words)))))
     (read-line-of #x83000007 #x8F000000))
+  (put-line "which: " (udec (cq-which #x83000007)) " " (udec (cq-which #x02000005)) " " (udec (cq-which #x80000000)) " "
+       (udec (cq-which #x01000003)) " " (udec (cq-which #x0F000000)))
   0)
