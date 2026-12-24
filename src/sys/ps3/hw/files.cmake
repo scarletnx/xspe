@@ -24,6 +24,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/flash.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/lv1.lisp
     ${CMAKE_CURRENT_LIST_DIR}/usb.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
