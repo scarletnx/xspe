@@ -19,7 +19,6 @@ commands src/dev/storage/ata/atapi.lisp
 commands src/dev/storage/ckd/ccw.lisp
 commands src/dev/storage/nvme/admin.lisp
 commands src/dev/storage/nvme/nvm.lisp
-commands src/dev/storage/pflash/pflash.lisp
 commands src/dev/storage/sdcard/sdcard.lisp
 commands src/dev/storage/sdcard/sdio.lisp
 commands src/dev/usb/core/usbdev.lisp
