@@ -166,7 +166,7 @@ class Watch:
                     self.walk(k)
             return
         elif head == 'aref' and rest[0].kids is None and rest[0].text.startswith('*') and len(rest) == 2:
-            self.edits.append((n.start, rest[1].start, f'(lib::seen-element {self.variable(rest[0].text, False)} {rest[0].text} '))
+            self.edits.append((n.start, rest[0].end, f'(lib::seen-element {self.variable(rest[0].text, False)} {rest[0].text}'))  # a comma may stand before the index
             self.walk(rest[1])
             return
         elif head == 'mem-read' and len(rest) >= 2:
@@ -288,7 +288,7 @@ def sweep(args, root: Path, states: Path, work: Path) -> int:
     watch, watched = Watch(), []
     now = {}
     for f in new_files:
-        now.update(dict.fromkeys(defuns(Path(f).read_text(encoding='utf-8'))) if f'/{args.machine}/' in f or '/dev/' in f else {})
+        now.update(dict.fromkeys(defuns(Path(f).read_text(encoding='utf-8'))) if re.search(r'src/(sys|dev)/', f) else {})
     for i, f in enumerate(old_files):
         there = root / Path(f).relative_to(old) if Path(f).is_relative_to(old) else None
         t = Path(f).read_text(encoding='utf-8')
@@ -307,7 +307,7 @@ def sweep(args, root: Path, states: Path, work: Path) -> int:
             out += [t[at:node.start], watch.function(t, node, str(Path(f).relative_to(old)))]
             at = node.end
             watched.append(n)
-        w = work / 'watched' / Path(f).name
+        w = work / 'watched' / f'{i}-{Path(f).name}'     # two folders may have a file of one name
         w.parent.mkdir(exist_ok=True)
         w.write_text(''.join([*out, t[at:]]), encoding='utf-8')
         old_files[i] = str(w)
