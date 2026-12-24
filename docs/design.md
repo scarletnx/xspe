@@ -425,6 +425,7 @@ src/isa/tms9918a  Texas Instruments' TMS9918A: a pixel of its picture as instruc
 src/isa/segavdp   the pictures of Sega's video display processors as layers and sprites (DEFLAYERS); so far mode 4 of the 315-5124
 src/isa/tilevid   arcade boards of tile maps and one list of sprites as layers and sprites (DEFLAYERS): CAVE, Taito F2, Toaplan 1
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions
+src/isa/s16vid    the picture of Sega's System 16B as layers and sprites (DEFLAYERS): two planes and sprites of free size
 src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS
 src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, a reference rasterizer
 src/isa/rdp       the N64's RDP: its commands as an ISA, TMEM, the rasteriser and pixel pipeline drawing into RDRAM

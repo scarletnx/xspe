@@ -3,7 +3,8 @@
 if(XSPE_MACHINE STREQUAL "segas16")
     set(segas16_t ${CMAKE_CURRENT_LIST_DIR})
     set(segas16_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80}
-                     ${XSPE_YM2151} ${XSPE_SEGAS16})
+                     ${XSPE_YM2151} ${XSPE_S16VID} ${XSPE_SEGAS16})
+    xspe_picture_tests(segas16 ${segas16_lisp})
     xspe_eval_test(segas16_dev ${segas16_lisp} ${segas16_t}/dev.lisp)
     xspe_eval_test(segas16_low ${segas16_lisp} ${segas16_t}/low.lisp ${segas16_t}/run.lisp)
     xspe_lower_test(segas16_low ${segas16_lisp} ${segas16_t}/low.lisp)

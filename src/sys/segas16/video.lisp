@@ -1,24 +1,7 @@
-;;;; video.lisp - Sega System 16B 320x224 dual-plane tilemap, hardware sprites & 15-bit palette.
+;;;; video.lisp - Sega System 16B 320x224 picture: the palette's words and the memories behind the description.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.segas16)
-
-(declaim (type (simple-array u32 (71680)) *s16-fb*)) ; 320 x 224 RGB24
-(defparameter *s16-fb* (make-array 71680 :element-type 'u32 :initial-element 0))
-
-(defun s16-tileram-rd16 (off)
-  (declare (type u32 off))
-  (let ((a (logand off #xFFFE)))
-    (declare (type u32 a))
-    (logior (ash (mem-read 8 (+ +tileram+ a)) 8)
-            (mem-read 8 (+ +tileram+ a 1)))))
-
-(defun s16-sprram-rd16 (off)
-  (declare (type u32 off))
-  (let ((a (logand off #x0FFE)))
-    (declare (type u32 a))
-    (logior (ash (mem-read 8 (+ +sprram+ a)) 8)
-            (mem-read 8 (+ +sprram+ a 1)))))
 
 (defun s16-palram-rd16 (off)
   (declare (type u32 off))
@@ -58,96 +41,17 @@
     (declare (type u16 w) (type u8 r5 g5 b5 r g b))
     (logior (ash (the u32 r) 16) (ash (the u32 g) 8) b)))
 
-(defun s16-tile-px (tile px py)
-  "fetch 4-bit pixel (0..15) from 8x8 packed 4-bpp tile TILE at (PX, PY)"
-  (declare (type u16 tile) (type u8 px py))
-  (let ((off (+ (* (the u32 tile) 32) (* py 4) (ash px -1))))
-    (declare (type u32 off))
-    (if (or (= *tile-size* 0) (>= off *tile-size*))
-        0
-        (let ((b (mem-read 8 (+ +tilerom+ off))))
-          (declare (type u8 b))
-          (if (logbitp 0 px) (logand b #x0F) (ash b -4))))))
-
-(defun s16-draw-plane (page-idx hscroll vscroll opaque)
-  "render a 64x32 tilemap plane from Tile RAM PAGE-IDX (0..3) with HSCROLL, VSCROLL"
-  (declare (type u8 page-idx opaque) (type u16 hscroll vscroll))
-  (let ((pbase (* (logand page-idx 3) #x1000)))
-    (declare (type u32 pbase))
-    (dotimes (y +screen-h+)
-      (let* ((sy (logand (+ y vscroll) #xFF))
-             (ty (ash sy -3))
-             (py (logand sy 7))
-             (row-off (* y +screen-w+)))
-        (declare (type u16 sy ty) (type u8 py) (type u32 row-off))
-        (dotimes (x +screen-w+)
-          (let* ((sx (logand (+ x hscroll) #x1FF))
-                 (tx (ash sx -3))
-                 (px (logand sx 7))
-                 (entry (s16-tileram-rd16 (+ pbase (* ty 128) (* tx 2))))
-                 (tile (logand entry #x1FFF))
-                 (pal-grp (logand (ash entry -5) #x7F))
-                 (ci (s16-tile-px tile px py)))
-            (declare (type u16 sx tx entry tile pal-grp) (type u8 px ci))
-            (when (or (= opaque 1) (/= ci 0))
-              (setf (aref *s16-fb* (+ row-off x))
-                    (s16-pal-rgb (logior (ash pal-grp 3) ci)))))))))
-  nil)
-
-(defun s16-draw-sprites ()
-  "render System 16B hardware sprite list from 4 KiB Sprite RAM (440000h)"
-  (dotimes (i 128)
-    (let* ((base (* i 16))
-           (w0 (s16-sprram-rd16 base))
-           (top (logand w0 #xFF))
-           (bot (ash w0 -8)))
-      (declare (type u32 base) (type u16 w0) (type u8 top bot))
-      (when (= w0 #xFFFF) (return))
-      (when (> bot top)
-        (let* ((xraw (logand (s16-sprram-rd16 (+ base 2)) #x1FF))
-               (sx0 (- (the s32 xraw) 189))
-               (pitch (max 1 (logand (s16-sprram-rd16 (+ base 4)) #x3F)))
-               (src-addr (* (the u32 (s16-sprram-rd16 (+ base 6))) 2))
-               (w4 (s16-sprram-rd16 (+ base 8)))
-               (col-bank (logand (ash w4 -8) #x3F))
-               (h (- bot top))
-               (w (* pitch 2)))
-          (declare (type u16 xraw pitch w4 col-bank h w) (type s32 sx0) (type u32 src-addr))
-          (dotimes (py h)
-            (let ((dy (+ top py)))
-              (declare (type u16 dy))
-              (when (< dy +screen-h+)
-                (dotimes (px w)
-                  (let ((dx (+ sx0 px)))
-                    (declare (type s32 dx))
-                    (when (and (>= dx 0) (< dx +screen-w+))
-                      (let ((off (+ src-addr (* py pitch) (ash px -1))))
-                        (declare (type u32 off))
-                        (when (< off *spr-size*)
-                          (let* ((b (mem-read 8 (+ +sprrom+ off)))
-                                 (ci (if (logbitp 0 px) (logand b #x0F) (ash b -4))))
-                            (declare (type u8 b ci))
-                            (when (and (/= ci 0) (/= ci 15))
-                              (setf (aref *s16-fb* (+ (* dy +screen-w+) (the u32 dx)))
-                                    (s16-pal-rgb (logior #x400 (ash col-bank 4) ci)))))))))))))))))
-  nil)
+;; the picture is ISA.S16VID:S16B (src/isa/s16vid). The frame is made at line 224 and shown when it ends, and the guest
+;; changes its memory in between: the RAM has pages, so that each line keeps what it saw
+(define-layer-rows s16 isa.s16vid:s16b
+  (tram i (mem-read 8 (+ +tileram+ i)) :page 4096)
+  (tchr i (mem-read 8 (+ +tilerom+ i)))
+  (schr i (mem-read 8 (+ +sprrom+ i)))
+  (sizes i (if (= i 0) *tile-size* *spr-size*))
+  (obj i (mem-read 8 (+ +sprram+ i)))
+  (colours i (s16-pal-rgb i) :page 256))
 
 (defun s16-render-frame ()
-  "composite BG tilemap, FG tilemap, and hardware sprites into 320x224 *s16-fb*"
-  (let* ((bg-page (logand (s16-tileram-rd16 #xFF80) 3))
-         (fg-page (logand (s16-tileram-rd16 #xFF82) 3))
-         (fg-y    (logand (s16-tileram-rd16 #xFF90) #x1FF))
-         (bg-y    (logand (s16-tileram-rd16 #xFF92) #x1FF))
-         (fg-x    (logand (s16-tileram-rd16 #xFF98) #x1FF))
-         (bg-x    (logand (s16-tileram-rd16 #xFF9A) #x1FF)))
-    (declare (type u8 bg-page fg-page) (type u16 fg-y bg-y fg-x bg-x))
-    (s16-draw-plane bg-page bg-x bg-y 1)
-    (s16-draw-plane fg-page fg-x fg-y 0)
-    (s16-draw-sprites))
+  "the frame as the memories have it: all its lines"
+  (dotimes (y +screen-h+) (s16-line y))
   nil)
-
-(defun s16-pixel (x y)
-  (declare (type u32 x y))
-  (if (or (>= x +screen-w+) (>= y +screen-h+))
-      0
-      (aref *s16-fb* (+ (* y +screen-w+) x))))

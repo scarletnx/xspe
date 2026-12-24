@@ -1,0 +1,50 @@
+;;;; picture.lisp - random states of the Sega System 16B picture (tests/grv/picstates.lisp), written through the bus.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;; given: (>= x +screen-w+): a pixel outside the picture is not asked for (S16-SIZE)
+;; given: (>= y +screen-h+): nor is one below it, and S16-RENDER-FRAME makes no line there
+;; equal: 0 as 1 in (:backdrop 0): the back plane shows at every dot, its (:SHOWS T)
+
+(in-package :sys.segas16)
+
+(defun picture-word () (wrap 16 (random-bits)))
+
+(defun picture-byte () "a byte of a cell: often a dot of 0 or 15" (case (random-below 4) (0 0) (1 (logand (random-bits) #x0F)) (2 (logior (logand (random-bits) #xF0) #x0F)) (t (logand (random-bits) #xFF))))
+
+(defun picture-size (k)
+  "the bytes of a ROM in state K: none, about the first cells, anything, all or past all"
+  (declare (type u32 k))
+  (case (logand k 3) (0 (random-below 600)) (1 0) (2 (random-below 262145)) (t (if (< k 4) 262144 #xFFFFFF))))
+
+(defun picture-sprite (s about end)
+  "sprite S, most of them near the line ABOUT and the left or right edge; END: the list ends here"
+  (declare (type u32 s about end))
+  (let* ((at (+ #x440000 (* 16 s)))
+         (top (logand (random-of (random-near 224) (random-below 24) (+ about (random-below 8)) (random-below 256)) 255))
+         (bottom (logand (random-of (+ top (random-below 40)) (+ top (random-below 40)) (random-near top) (random-below 256)) 255)))
+    (declare (type u32 at top bottom))
+    (s16-write16 at (if (= s end) #xFFFF (logior top (ash bottom 8))))
+    (s16-write16 (+ at 2) (logior (logand (picture-word) #xFE00) (random-of (random-near 189) (+ 180 (random-below 60)) (+ 500 (random-below 12)) (random-near 509) (random-below 512))))
+    (s16-write16 (+ at 4) (logior (logand (picture-word) #xFFC0) (random-of 0 1 (random-below 16) (random-below 64))))
+    (s16-write16 (+ at 6) (random-of (random-below 256) (random-below 16384) (random-below 32768) (picture-word)))
+    (s16-write16 (+ at 8) (picture-word)))
+  nil)
+
+(define-picture-states s16-picture
+  :size (320 224) :states 8
+  :state ((k)
+          (s16-power-on)
+          (dotimes (i #x10000) (mem-write 8 (+ +tilerom+ i) (picture-byte)) (mem-write 8 (+ +sprrom+ i) (picture-byte)))
+          (setq *tile-size* (picture-size (+ k 1)) *spr-size* (picture-size k))
+          (let ((few (random-below 2)) (about (random-below 216))
+                (end (random-of 128 128 (random-below 128))))
+            (declare (type u32 few about end))
+            (dotimes (i #x2000)
+              (s16-write16 (+ #x400000 (* 2 i)) (if (= few 0) (picture-word) (logior (logand (picture-word) #xE000) (random-below 16)))))
+            (s16-write16 #x40FF80 (picture-word))
+            (s16-write16 #x40FF82 (picture-word))
+            (dolist (a '(#x40FF90 #x40FF92 #x40FF98 #x40FF9A))
+              (s16-write16 a (random-of (picture-word) (random-near 512) (random-near 256) (random-below 512) 0)))
+            (dotimes (i #x800) (s16-write16 (+ #x840000 (* 2 i)) (picture-word)))
+            (dotimes (s 128) (picture-sprite s about end))))
+  :line ((y) (s16-line y))
+  :pixel ((x y) (s16-pixel x y)))
