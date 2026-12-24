@@ -244,6 +244,13 @@
     (setq *seen-pairs* (+ *seen-pairs* *met*))
     (when (/= *met* *want-met*) (setq *bad* (+ *bad* 1))))
   (beam-picture 40)
+  ;; lines that the pictures do not take, over and over, as after states of the middle of a picture: they keep no room
+  (random-picture 5)
+  (setf (aref *chip* 0) 3)
+  (let ((listed *listed-used*) (beamed *beamed-spans-used*))
+    (declare (type u32 listed beamed))
+    (dotimes (i 3) (dotimes (y 12) (listed-line (+ y 3)) (beamed-dot 0 (+ y 3) 1 1) (beamed-line (+ y 3))))
+    (unless (and (= listed *listed-used*) (= beamed *beamed-spans-used*)) (setq *bad* (+ *bad* 1))))
   (host-write-string "layers: 200 pictures, differ ") (host-write-udec *bad*) (host-write-string "; a fifth sprite told ") (host-write-udec *seen-fifth*)
   (host-write-string ", lines with two that meet ") (host-write-udec *seen-met*) (host-write-string ", dots of equal order ") (host-write-udec *seen-tie*)
   (host-write-string ", dots over the line's 20 told ") (host-write-udec *seen-late*) (host-write-string ", pairs ") (host-write-udec *seen-pairs*) (host-newline)
