@@ -56,6 +56,8 @@
         (:function "template_arity" ((x (TT :int :int))) :void
           (:clause "[any]" :template ((:template-template TT ((:type Y))))) (ret))
         (:function "template_applied" ((x (Y :int))) :void (:clause "[any]" :template ((:type Y))) (ret))
+        (:function "noreturn_result" () :int (:clause "[any]" :noreturn t :throws ("bad_optional_access")) (throw (make "bad_optional_access")))
+        (:function "noreturn_returns" () :void (:clause "[any]" :noreturn t) (ret))
         (:function "adl_qualified" ((x :int)) :void (:clause "[any]") (adl "std::swap" () x x))
         (:function "adl_shape" ((x :int)) :void (:clause "[any]") (adl "swap" x))
         (:function "adl_no_argument" () :void (:clause "[any]") (adl "swap" ()))

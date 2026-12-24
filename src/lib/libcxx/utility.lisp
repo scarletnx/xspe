@@ -151,7 +151,7 @@
       (:clause "[utility.underlying]" :template ((:type T)) :constexpr t :noexcept t)
       (ret (cast ("underlying_type_t" T) value)))
     (:function "unreachable" () :void
-      (:clause "[utility.unreachable]")
+      (:clause "[utility.unreachable]" :noreturn t)
       (unreachable))
 
     ;; [intseq]

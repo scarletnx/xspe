@@ -44,10 +44,10 @@
   (let ((common '(:clause :template :requires))
         (function '(:constexpr :consteval :noexcept :throws :explicit :nodiscard :inline
                     :defaulted :deleted :intrinsic :unevaluated :refused)))
-    (list :function (append common function)
+    (list :function (append common function '(:noreturn))
           :ctor (append common function)
           :dtor (append common function '(:virtual :override :pure))
-          :method (append common function '(:static :const :ref :virtual :override :pure))
+          :method (append common function '(:noreturn :static :const :ref :virtual :override :pure))
           :class (append common '(:specializes :bases :key :final :refused))
           :concept (append common '(:refused))
           ;; a macro of the headers: no namespace, parameters with no types

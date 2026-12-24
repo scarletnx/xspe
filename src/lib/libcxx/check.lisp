@@ -524,6 +524,10 @@
     (unless (member key (getf *cxx-attributes* kind))
       (cxx-refuse "a ~(~A~) has no attribute ~S" kind key))))
 
+(defun cxx-returns-p (x)
+  (and (consp x)
+       (or (eq (first x) 'ret) (some #'cxx-returns-p x))))
+
 (defun cxx-params (params vars)
   (let ((inner vars))
     (loop for (p . more) on params do
@@ -553,6 +557,9 @@
       (cxx-refuse "only a special member or a comparison can be defaulted"))
     (cond ((and body (> status 0)) (cxx-refuse "a body and a status"))
           ((and (null body) (= status 0)) (cxx-refuse "no body and no reason (:defaulted, :deleted, :refused ...)")))
+    (when (cxx-attr attrs :noreturn)
+      (unless (eq result :void) (cxx-refuse "a noreturn function has no result"))
+      (when (some #'cxx-returns-p body) (cxx-refuse "noreturn, and returns")))
     (let ((thrown (cxx-thrown body)))
       (when (and thrown (eq (cxx-attr attrs :noexcept) t)) (cxx-refuse "noexcept, and throws ~A" (first thrown)))
       (dolist (ty thrown)
