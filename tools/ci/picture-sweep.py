@@ -306,7 +306,7 @@ def sweep(args, root: Path, states: Path, work: Path) -> int:
             out += [t[at:node.start], watch.function(t, node, str(Path(f).relative_to(old)))]
             at = node.end
             watched.append(n)
-        w = work / 'watched' / Path(f).name
+        w = work / 'watched' / f'{i}-{Path(f).name}'   # two devices' package.lisp are two files
         w.parent.mkdir(exist_ok=True)
         w.write_text(''.join([*out, t[at:]]), encoding='utf-8')
         old_files[i] = str(w)
