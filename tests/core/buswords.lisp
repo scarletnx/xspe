@@ -1,5 +1,6 @@
 ;;;; buswords.lisp - DEFBUSMAP: a chip on one byte lane, a line for some sizes, a value once an access, no address bit 0,
-;;;; the memory behind an address, and an access past the end of the space. Evaluated and lowered.
+;;;; the memory behind an address, an access past the end of the space, a line that a register moves, a device of whole
+;;;; words, what comes before and after an access, and a package's own MEM-WRITE. Evaluated and lowered.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :core)
@@ -66,6 +67,51 @@
   (regs #x00000000 #x100000000 :read (wrap 8 (+ #x90 off)) :write bw-word-write :width 8 :window ((logand *by-bar* #xFFFFF000) #x10))
   (seg  #x000C0000 #x100 :count 4 :stride #x200 :rom +bw-rom+ :from (* i #x100) :when (logbitp i *by-seg*))
   (ram  #x00000000 #x00010000 :ram +bw-ram+))
+
+;; devices of whole words, in both byte orders: how often they are read and written, and with which offset
+(declaim (type (simple-array u32 (4)) *bz-words*) (type u32 *bz-word* *bz-log*))
+(defparameter *bz-words* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *bz-word* 0)
+(defparameter *bz-log* 0)
+(defun bz-note (digit)
+  (declare (type u32 digit))
+  (setq *bz-log* (logior (ash *bz-log* 4) digit))
+  nil)
+(defun bz-read (off bytes)
+  (declare (type u32 off bytes))
+  (bz-note (+ off bytes))
+  (aref *bz-words* (ash off -2)))
+(defun bz-write (off bytes v)
+  (declare (type u32 off bytes v))
+  (bz-note (+ off bytes 3))
+  (setf (aref *bz-words* (ash off -2)) v)
+  nil)
+(defbusmap bz (:bits 16 :sizes (8 16 32 64) :order :be :open 0 :peek (8 16))
+  (words  #x1000 #x10 :read bz-read :write bz-write :width 32 :part t :quiet t)
+  (half   #x2000 #x10 :read bz-read :write bz-write :width 32 :part :read)
+  (place  #x3000 #x10 :value *bz-word* :width 32 :part t :mirror 4)
+  (ram    #x4000 #x100 :ram +bw-ram+ :before (bz-note bytes) :before-write (bz-note (logand v 7)) :after-read (bz-note (logand v 7)) :after (bz-note 9))
+  (moved  #x0000 #x10000 :read (bz-read off bytes) :write bz-write :width 32 :part t :window (#x5002 #x10)))
+;; the same words, little-endian, on a bus that drops the address bits below an access's size
+(defbusmap ca (:bits 16 :sizes (8 16 32 64) :order :le :open 0 :aligned :own :width 32)
+  (words  #x1000 #x10 :read bz-read :write bz-write :width 32 :part t)
+  (ram    #x4000 #x104 :ram +bw-ram+))
+
+(defun bz-line (tag x)
+  (declare (type u32 tag) (type u64 x))
+  (host-write-udec tag)
+  (host-write-string " ") (host-write-hex (ldb (byte 32 32) x) 8) (host-write-hex (ldb (byte 32 0) x) 8)
+  (host-write-string " log ") (host-write-hex *bz-log* 8)
+  (host-newline)
+  (setq *bz-log* 0)
+  nil)
+
+;; a package with a MEM-WRITE of its own: a :ram line calls that one
+(defpackage :buswords-own (:use :cl :core) (:shadow #:mem-write))
+(in-package :buswords-own)
+(defmacro mem-write (n ea v &optional (order :be)) `(progn (core::bz-note 5) (core:mem-write ,n ,ea ,v ,order)))
+(defbusmap own (:bits 16 :sizes (8 16) :order :le :open 0) (ram 0 #x100 :ram core::+bw-ram+))
+(in-package :core)
 
 (defun bw-line (tag x)
   (declare (type u32 tag x))
@@ -163,4 +209,45 @@
   (bw-line 46 (logior (ash (by-read8 #xC0005) 24) (ash (by-read8 #xC0205) 16) (ash (by-read8 #xC0405) 8) (by-read8 #xC0605)))
   (bw-line 47 (by-read16 #xC00FF))
   (bw-line 48 (by-flat #xC0405))
+  ;; whole words: a part read, a part written into the rest of it, one over the edge of two, two words, a peek
+  (setf (aref *bz-words* 0) #x00112233 (aref *bz-words* 1) #x44556677 (aref *bz-words* 2) #x8899AABB (aref *bz-words* 3) #xCCDDEEFF)
+  (bz-line 49 (logior (ash (bz-read8 #x1000) 24) (ash (bz-read8 #x1005) 16) (bz-read16 #x100A)))
+  (bz-line 50 (bz-read16 #x1003))
+  (bz-line 51 (bz-read64 #x1004))
+  (bz-write8 #x1006 #xEE)
+  (bz-line 52 (aref *bz-words* 1))
+  (bz-write16 #x1007 #x1234)
+  (bz-line 53 (logior (ash (aref *bz-words* 1) 32) (aref *bz-words* 2)))
+  (bz-line 54 (bz-peek16 #x100E))
+  ;; its reads alone: a byte written goes as it is
+  (bz-line 55 (bz-read8 #x200D))
+  (bz-write8 #x200D #x77)
+  (bz-line 56 (aref *bz-words* 3))
+  ;; a place, and its mirror
+  (setq *bz-word* #x01020304)
+  (bz-write16 #x300A #xBEEF)
+  (bz-write8 #x3004 #x99)
+  (bz-line 57 (logior (ash *bz-word* 32) (bz-read16 #x3005)))
+  ;; before and after, in their order; a read and a write
+  (mem-write 16 +bw-ram+ #x0203)
+  (bz-line 58 (bz-read16 #x4000))
+  (bz-write8 #x4001 #x46)
+  (bz-line 59 (mem-read 16 +bw-ram+))
+  ;; words from an address that is no multiple of their size
+  (setf (aref *bz-words* 0) #x00112233)
+  (bz-line 60 (bz-read16 #x5003))
+  (bz-line 61 (bz-read16 #x5004))
+  ;; the address bits below the size are dropped: of a word also for two of them
+  (setf (aref *bz-words* 1) #x44556677)
+  (bz-line 62 (logior (ash (ca-read8 #x1005) 16) (ca-read16 #x1003)))
+  (bz-line 63 (ca-read32 #x1007))
+  (bz-line 64 (ca-read64 #x1007))
+  (ca-write16 #x1003 #x5A5A)
+  (bz-line 65 (aref *bz-words* 0))
+  (dotimes (i 8) (mem-write 8 (+ +bw-ram+ #xFC i) (+ i 1)))
+  (bz-line 66 (ca-read64 #x40FF))
+  (bz-line 67 (ca-read64 #x4103))
+  ;; the package's own
+  (buswords-own::own-write16 #x20 #x4321)
+  (bz-line 68 (buswords-own::own-read16 #x20))
   0)

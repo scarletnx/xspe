@@ -25,3 +25,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (a #x10)))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window ((foo) #x10) :also t))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :count 3 :stride #x80))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :part t))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :write (foo off v) :width 32 :part t))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 2 #x100 :read (foo off) :width 32 :part :read))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :before (foo v)))
