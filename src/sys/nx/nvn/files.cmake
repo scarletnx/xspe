@@ -5,6 +5,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/types.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/direct.lisp
     ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bank.lisp
     ${CMAKE_CURRENT_LIST_DIR}/device.lisp

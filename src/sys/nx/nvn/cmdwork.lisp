@@ -513,18 +513,28 @@
 
 (defhook nvn-command-buffer-draw-arrays-indirect "nvnCommandBufferDrawArraysIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnbufferaddress)
+  (when (and (nvn-direct-p) (/= cb 0) (/= ind 0))
+    (nvn-direct-record cb +nvn-dop-draw-ind-arrays+ (wrap 32 prim) ind))
   (nvn-ctl-write-ind cb +nvn-ind-arrays+ (wrap 32 prim) 0 ind 0 0 1 0))
 (defhook nvn-command-buffer-draw-elements-indirect "nvnCommandBufferDrawElementsIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnindextype nvn-nvnbufferaddress nvn-nvnbufferaddress)
+  (when (and (nvn-direct-p) (/= cb 0) (/= ind 0) (/= ib 0))
+    (nvn-direct-record cb +nvn-dop-draw-ind-elements+ (wrap 32 prim) (wrap 32 ty) ib ind))
   (nvn-ctl-write-ind cb +nvn-ind-elements+ (wrap 32 prim) (wrap 32 ty) ind ib 0 1 0))
 (defhook nvn-command-buffer-multi-draw-arrays-indirect-count "nvnCommandBufferMultiDrawArraysIndirectCount"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64) (count :u64) (mx :i32) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-int nvn-ptrdiff_t)
   (when (> mx 0)
+    (when (and (nvn-direct-p) (/= cb 0) (/= ind 0) (/= count 0))
+      (nvn-direct-record cb +nvn-dop-draw-multi-arrays+ (wrap 32 prim) ind count
+                         (wrap 32 mx) (wrap 32 (max 0 stride))))
     (nvn-ctl-write-ind cb +nvn-ind-multi-arrays+ (wrap 32 prim) 0 ind 0 count (wrap 32 mx)
                        (wrap 32 (max 0 stride)))))
 (defhook nvn-command-buffer-multi-draw-elements-indirect-count "nvnCommandBufferMultiDrawElementsIndirectCount"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64) (count :u64) (mx :i32) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnindextype nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-int nvn-ptrdiff_t)
   (when (> mx 0)
+    (when (and (nvn-direct-p) (/= cb 0) (/= ind 0) (/= ib 0) (/= count 0))
+      (nvn-direct-record cb +nvn-dop-draw-multi-elements+ (wrap 32 prim) (wrap 32 ty) ib ind count
+                         (wrap 32 mx) (wrap 32 (max 0 stride))))
     (nvn-ctl-write-ind cb +nvn-ind-multi-elements+ (wrap 32 prim) (wrap 32 ty) ind ib count (wrap 32 mx)
                        (wrap 32 (max 0 stride)))))
 (defhook nvn-command-buffer-dispatch-compute-indirect "nvnCommandBufferDispatchComputeIndirect"

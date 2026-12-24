@@ -17,7 +17,7 @@ if(XSPE_GPU_HAS_VK)
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/../nx/gpuwb.lisp ${CMAKE_CURRENT_LIST_DIR}/../nx/gpudraw.lisp
         ${CMAKE_CURRENT_LIST_DIR}/../nx/gpuvk-prog.lisp)
 elseif(XSPE_GPU_HAS_DX12)
-    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/../nx/gpuwb.lisp ${CMAKE_CURRENT_LIST_DIR}/../nx/gpupresent.lisp)
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/../nx/gpuwb.lisp ${CMAKE_CURRENT_LIST_DIR}/../nx/gpupresent.lisp ${CMAKE_CURRENT_LIST_DIR}/../nx/gpudirect.lisp)
 else()
     # where the software rasterizer takes the clears and draws, a flip shows its surface
     if(XSPE_PRESENT_SWRASTER)

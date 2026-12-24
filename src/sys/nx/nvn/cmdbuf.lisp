@@ -7,6 +7,7 @@
 
 (defun nvn-cmd-initialize (cb dev)
   (declare (type (unsigned-byte 64) cb dev))
+  (when (nvn-direct-p) (nvn-direct-cb-begin cb))
   (nvn-zero cb #xA0)
   (nvn-comp-ubo-clear cb)
   (nw32 (+ cb +cb-magic+) +nvn-magic-cmd+)
@@ -17,6 +18,7 @@
 
 (defun nvn-cmd-finalize (cb)
   (declare (type (unsigned-byte 64) cb))
+  (when (nvn-direct-p) (nvn-direct-cb-finalize cb))
   (nvn-comp-ubo-clear cb)
   (nw32 (+ cb +cb-magic+) 0)
   (nw32 (+ cb +cb-recording+) 0)
@@ -90,6 +92,7 @@
 
 (defun nvn-cmd-begin-recording (cb)
   (declare (type (unsigned-byte 64) cb))
+  (when (nvn-direct-p) (nvn-direct-cb-begin cb))
   (nw32 (+ cb +cb-recording+) 1)
   (nw64 (+ cb +cb-seg-gpu+) (nr64 (+ cb +cb-cmd-gpu-cur+)))
   (nw32 (+ cb +cb-seg-words+) 0)
@@ -108,6 +111,9 @@
         (declare (type (unsigned-byte 32) slot))
         (setq *nvn-words-written* (+ *nvn-words-written* (aref *nvn-weak-words* slot)))
         (setf (aref *nvn-weak-words* slot) 0)))
+    (when (nvn-direct-p)
+      (nvn-direct-cb-end cb)
+      (nvn-direct-cb-set-handle cb handle))
     handle))
 
 (defun nvn-cmd-call-commands (cb num-commands handles)
@@ -119,6 +125,8 @@
       (dotimes (i num-commands)
         (let ((h (nr64 (+ handles (* 8 i)))))
           (declare (type (unsigned-byte 64) h))
+          (when (and (/= h 0) (nvn-direct-p))
+            (nvn-direct-record cb +nvn-dop-call+ h))
           (when (/= h 0)
             (nvn-ctl-write cb +nvn-ctl-call+ 0 h))))))
   nil)
@@ -127,6 +135,8 @@
   "translate NVNbarrierBits into Maxwell 3D barrier and cache invalidation methods"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) barrier))
   (when (/= cb 0)
+    (when (nvn-direct-p)
+      (nvn-direct-record cb +nvn-dop-barrier+ barrier))
     (when (/= (logand barrier (logior +nvn-barrier-order-primitives+ +nvn-barrier-order-fragments+
                                       +nvn-barrier-order-indirect+))
               0)
@@ -156,6 +166,7 @@
                (cnt (nr32 (+ tp +dpool-count+)))
                (lim (if (> cnt 0) (- cnt 1) 0)))
           (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) cnt lim))
+          (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-set-tex-pool+ gva lim))
           (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-tex-header-pool-a) 3)
           (nvn-emit-word cb (ldb (byte 8 32) gva))
           (nvn-emit-word cb (ldb (byte 32 0) gva))
@@ -177,6 +188,7 @@
                (cnt (nr32 (+ sp +dpool-count+)))
                (lim (if (> cnt 0) (- cnt 1) 0)))
           (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) cnt lim))
+          (when (nvn-direct-p) (nvn-direct-record cb +nvn-dop-set-smp-pool+ gva lim))
           (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-tex-sampler-pool-a) 3)
           (nvn-emit-word cb (ldb (byte 8 32) gva))
           (nvn-emit-word cb (ldb (byte 32 0) gva))

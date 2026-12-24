@@ -46,6 +46,9 @@
 
 (defun nvn-cmd-draw-arrays (cb mode first count)
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) mode first count))
+  (when (nvn-direct-p)
+    (when (and (> count 0) (< count #x80000000))
+      (nvn-direct-record cb +nvn-dop-draw+ +nvn-ddraw-arrays+ mode first count 1 0 0)))
   (when (and (> count 0) (< count #x80000000))
     (let ((op (nvn-mx-topology mode)))
       (declare (type (unsigned-byte 32) op))
@@ -57,6 +60,10 @@
 
 (defun nvn-cmd-draw-arrays-instanced (cb mode first count base-instance instance-count)
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) mode first count base-instance instance-count))
+  (when (nvn-direct-p)
+    (when (and (> count 0) (< count #x80000000) (> instance-count 0) (< instance-count #x80000000))
+      (nvn-direct-record cb +nvn-dop-draw+ +nvn-ddraw-arrays-instanced+ mode first count
+                         instance-count base-instance 0)))
   (when (and (> count 0) (< count #x80000000) (> instance-count 0) (< instance-count #x80000000))
     (let ((op (nvn-mx-topology mode)))
       (declare (type (unsigned-byte 32) op))
@@ -84,6 +91,9 @@
 
 (defun nvn-cmd-draw-elements (cb mode type count index-buffer)
   (declare (type (unsigned-byte 64) cb index-buffer) (type (unsigned-byte 32) mode type count))
+  (when (nvn-direct-p)
+    (when (and (> count 0) (< count #x80000000))
+      (nvn-direct-record cb +nvn-dop-draw+ +nvn-ddraw-elements+ mode type count 1 index-buffer 0)))
   (when (and (> count 0) (< count #x80000000))
     (let ((op (nvn-mx-topology mode)))
       (declare (type (unsigned-byte 32) op))
@@ -95,6 +105,10 @@
 
 (defun nvn-cmd-draw-elements-base-vertex (cb mode type count index-buffer base-vertex)
   (declare (type (unsigned-byte 64) cb index-buffer) (type (unsigned-byte 32) mode type count base-vertex))
+  (when (nvn-direct-p)
+    (when (and (> count 0) (< count #x80000000))
+      (nvn-direct-record cb +nvn-dop-draw+ +nvn-ddraw-elements-base-vertex+ mode type count 1
+                         index-buffer base-vertex)))
   (when (and (> count 0) (< count #x80000000))
     (let ((op (nvn-mx-topology mode)))
       (declare (type (unsigned-byte 32) op))
@@ -107,6 +121,10 @@
 (defun nvn-cmd-draw-elements-instanced (cb mode type count index-buffer base-vertex base-instance instance-count)
   (declare (type (unsigned-byte 64) cb index-buffer)
            (type (unsigned-byte 32) mode type count base-vertex base-instance instance-count))
+  (when (nvn-direct-p)
+    (when (and (> count 0) (< count #x80000000) (> instance-count 0) (< instance-count #x80000000))
+      (nvn-direct-record cb +nvn-dop-draw+ +nvn-ddraw-elements-instanced+ mode type count
+                         instance-count index-buffer base-vertex base-instance)))
   (when (and (> count 0) (< count #x80000000) (> instance-count 0) (< instance-count #x80000000))
     (let ((op (nvn-mx-topology mode))
           (first-word (logior (logand (nvn-mx-topology mode) #xFFFF) (ash (mxv :3d begin instance-id first) 26)))
@@ -128,6 +146,10 @@
 (defun nvn-cmd-clear-color (cb index color-addr mask)
   "clear colour target INDEX to 4 words at COLOR-ADDR with channel bitmask MASK (R=1 G=2 B=4 A=8)"
   (declare (type (unsigned-byte 64) cb color-addr) (type (unsigned-byte 32) index mask))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-clear-color+ index
+                       (nr32 color-addr) (nr32 (+ color-addr 4))
+                       (nr32 (+ color-addr 8)) (nr32 (+ color-addr 12)) mask))
   (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-color-clear-value 0) 4)
   (dotimes (i 4) (nvn-emit-word cb (nr32 (+ color-addr (* 4 i)))))
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-clear-surface-control)
@@ -144,6 +166,8 @@
 (defun nvn-cmd-clear-depth-stencil (cb depth-bits depth-mask stencil-value stencil-mask)
   "clear depth (IEEE f32 bits DEPTH-BITS when DEPTH-MASK /= 0) and stencil (when STENCIL-MASK /= 0)"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) depth-bits depth-mask stencil-value stencil-mask))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-clear-depth+ depth-bits depth-mask stencil-value stencil-mask))
   (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-z-clear-value) depth-bits)
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stencil-clear-value) (logand stencil-value #xFF))
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-clear-surface-control)
@@ -267,6 +291,9 @@
 (defun nvn-cmd-dispatch-compute (cb gx gy gz)
   "build a Maxwell/Ampere compute QMD in scratch memory, update bank 0 grid/UBOs, and emit SEND_PCAS_A + SCHEDULE"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) gx gy gz))
+  (when (nvn-direct-p)
+    (when (and (> gx 0) (< gx #x80000000) (> gy 0) (< gy #x80000000) (> gz 0) (< gz #x80000000))
+      (nvn-direct-record cb +nvn-dop-dispatch+ gx gy gz)))
   (when (and (> gx 0) (< gx #x80000000) (> gy 0) (< gy #x80000000) (> gz 0) (< gz #x80000000))
     (let ((code (nr64 (+ cb +cb-comp-code+))))
       (declare (type (unsigned-byte 64) code))
@@ -304,6 +331,8 @@
 (defun nvn-cmd-dispatch-compute-indirect (cb ind)
   "capture CB's compute program/UBOs in a scratch QMD and queue a +NVN-CTL-IND+ compute record reading IND"
   (declare (type (unsigned-byte 64) cb ind))
+  (when (nvn-direct-p)
+    (nvn-direct-record cb +nvn-dop-dispatch+ 0 0 0))
   (let ((code (nr64 (+ cb +cb-comp-code+))))
     (declare (type (unsigned-byte 64) code))
     (if (= code 0)

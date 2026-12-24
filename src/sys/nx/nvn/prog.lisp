@@ -550,6 +550,18 @@
 (defun nvn-cmd-bind-program (cb prog stages)
   "bind stages in bitmask STAGES from NVNprogram PROG (or unbind if PROG = 0)"
   (declare (type (unsigned-byte 64) cb prog) (type (unsigned-byte 32) stages))
+  (when (nvn-direct-p)
+    (dotimes (st 5)
+      (when (logbitp st stages)
+        (let ((addr (if (= prog 0) 0 (nr64 (+ prog +prg-stage-base+ (* 8 st)))))
+              (prefix (if (and (= st 0) (/= prog 0)) (nr64 (+ prog +prg-vertex-a+)) 0)))
+          (declare (type (unsigned-byte 64) addr prefix))
+          (nvn-direct-record cb +nvn-dop-bind-program+ st addr prefix))))
+    (when (/= prog 0)
+      (when (logbitp 6 stages)
+        (nvn-direct-record cb +nvn-dop-bind-program+ 6 (nr64 (+ prog +prg-task+)) 0))
+      (when (logbitp 7 stages)
+        (nvn-direct-record cb +nvn-dop-bind-program+ 7 (nr64 (+ prog +prg-mesh+)) 0))))
   (let ((cb-on (if (= prog 0) 0 (nr8 (+ prog +prg-cb-on+)))))
     (declare (type (unsigned-byte 32) cb-on))
     ;; graphics stages 0..4

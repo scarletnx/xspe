@@ -685,6 +685,7 @@
           (aref *nvn-q-comp-used* i) 0))
   (dotimes (i 256)
     (setf (aref *nvn-weak-words* i) 0))
+  (when (fboundp 'nvn-direct-reset) (nvn-direct-reset))
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------

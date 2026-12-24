@@ -12,8 +12,11 @@ puller and channels (`maxwell-submit-begin`, `maxwell-submit-entry`,
 `maxwell-run`). `src/isa/sm53`'s engines derive the abstract graphics state
 and perform all draws, clears, copies, blits and sync.
 
+`src/sys/nx/gpudirect.lisp` loads after `src/sys/nx/gpupresent.lisp` in Direct3D 12 builds and replays the recorded direct ops through the DX12 presenter. The direct path currently covers render targets, viewports/scissors/depth ranges, state objects, vertex/index/uniform/storage buffers, texture/sampler pools and draws, clears and barriers. Compute dispatches and task/mesh draws are recorded but not replayed yet.
+
 | File | What |
 |---|---|
+| `direct.lisp` | The opt-in `--nvn-direct` recorder: records NVN command-buffer targets, dynamic state, program/texture/sampler binds, pools, buffers, clears, draws and calls as compact ops for Direct3D 12 replay; Maxwell word emission remains alongside it |
 | `package.lisp` | `SYS.NX.NVN` |
 | `defs.lisp` | NVN enums, guest object layouts (fitting ScarletNX's measured SDK footprints), NVN-to-Maxwell format tables, shared state and scratch allocator |
 | `bank.lisp` | The driver's constant banks 0 and 2 of each shader stage (storage buffer descriptors, the point size, the bound handles): their GPU addresses, their first contents, and the binds that a queue writes as it starts |
