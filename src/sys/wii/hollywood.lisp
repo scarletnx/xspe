@@ -665,7 +665,6 @@
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-pll-ai-ext* 0 *hw-pll-ai* 0
         *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-at* 32
-        *hw-sha-ctrl* 0 *hw-sha-src* 0
         *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
         *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0
         *ipc-requests* 0 *ios-said* 0
@@ -680,8 +679,6 @@
           (aref *hw-aes-key* i) 0
           (aref *hw-aes-iv* i) 0
           (aref *hw-aes-cur-iv* i) 0))
-  (dotimes (i 5)
-    (setf (aref *hw-sha-h* i) 0))
   (dotimes (i 2)
     (setf (aref *hw-ohci-ctrl* i) 0
           (aref *hw-ohci-cmdsts* i) 0
@@ -713,6 +710,7 @@
   (dotimes (i +hw-seeprom-words+)
     (setf (aref *hw-seeprom* i) 0))
   (hw-aes-registers-reset)
+  (hw-sha-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1350,6 +1348,45 @@
 (defdevreg hw-aes none (#x20014 :count 3) :access :ro :read 0)
 (define-device-access hw-aes)
 
+(defun hw-sha-ctrl-write (v)
+  "HW_SHA_CTRL written: bit 31 compresses (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC* into *HW-SHA-H* and advances
+   *HW-SHA-SRC*; bit 30 asks for the interrupt"
+  (declare (type u32 v))
+  (setq *hw-sha-ctrl* (logandc2 v #x80000000))
+  (when (/= (logand v #x80000000) 0)
+    (let ((blocks (+ 1 (logand v #x3FF)))
+          (s0 (aref *ios-sha-h* 0))
+          (s1 (aref *ios-sha-h* 1))
+          (s2 (aref *ios-sha-h* 2))
+          (s3 (aref *ios-sha-h* 3))
+          (s4 (aref *ios-sha-h* 4)))
+      (declare (type u32 blocks s0 s1 s2 s3 s4))
+      (let ((nbytes (ash blocks 6)))
+        (declare (type u32 nbytes))
+        (dotimes (i 5)
+          (setf (aref *ios-sha-h* i) (aref *hw-sha-h* i)))
+        (ios-sha-compress-guest *hw-sha-src* nbytes)
+        (dotimes (i 5)
+          (setf (aref *hw-sha-h* i) (aref *ios-sha-h* i)))
+        (setf (aref *ios-sha-h* 0) s0
+              (aref *ios-sha-h* 1) s1
+              (aref *ios-sha-h* 2) s2
+              (aref *ios-sha-h* 3) s3
+              (aref *ios-sha-h* 4) s4)
+        (setq *hw-sha-src* (wrap 32 (+ *hw-sha-src* nbytes)))))
+    (when (/= (logand v #x40000000) 0)
+      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+)
+            *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-sha+))
+      (hw-update-irqs))))
+
+;; the SHA-1 engine (0D030000h-0D03001Ch; UNVERIFIED live)
+(hw-device hw-sha)
+(defdevreg hw-sha ctrl #x30000 :place *hw-sha-ctrl* :reset 0 :access :ro :write ((hw-sha-ctrl-write v)))
+(defdevreg hw-sha src  #x30004 :place *hw-sha-src* :reset 0)
+(defdevreg hw-sha h    (#x30008 :count 5) :place (aref *hw-sha-h* i) :reset 0)
+(defdevreg hw-sha none #x3001C :access :ro :read 0)
+(define-device-access hw-sha)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1406,12 +1443,7 @@
         ((and (>= off #x6C00) (< off #x6C10)) (ai-read32 (- off #x6C00)))
         ((and (>= off #x10000) (< off #x10018)) (hw-nand-read off))
         ((and (>= off #x20000) (< off #x20020)) (hw-aes-read off))
-        ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
-        ((= off #x30000) *hw-sha-ctrl*)
-        ((= off #x30004) *hw-sha-src*)
-        ((and (>= off #x30008) (<= off #x30018))
-         (aref *hw-sha-h* (ash (- off #x30008) -2)))
-        ((= off #x3001C) 0)
+        ((and (>= off #x30000) (< off #x30020)) (hw-sha-read off))
         ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
         ((= off #x40000) #x01000010)    ; CAPLENGTH (0x10) / HCIVERSION (0x0100)
         ((= off #x40004) #x00001114)    ; HCSPARAMS (4 ports)
@@ -1565,40 +1597,7 @@
         ((= off #x214) nil)             ; HW_VERSION is read-only
         ((and (>= off #x10000) (< off #x10018)) (hw-nand-write off v))
         ((and (>= off #x20000) (< off #x20020)) (hw-aes-write off v))
-        ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
-        ;; EXEC (bit 31) compresses (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC*
-        ;; into *HW-SHA-H* and advances *HW-SHA-SRC*.
-        ((= off #x30000)
-         (setq *hw-sha-ctrl* (logandc2 v #x80000000))
-         (when (/= (logand v #x80000000) 0)
-           (let ((blocks (+ 1 (logand v #x3FF)))
-                 (s0 (aref *ios-sha-h* 0))
-                 (s1 (aref *ios-sha-h* 1))
-                 (s2 (aref *ios-sha-h* 2))
-                 (s3 (aref *ios-sha-h* 3))
-                 (s4 (aref *ios-sha-h* 4)))
-             (declare (type u32 blocks s0 s1 s2 s3 s4))
-             (let ((nbytes (ash blocks 6)))
-               (declare (type u32 nbytes))
-               (dotimes (i 5)
-                 (setf (aref *ios-sha-h* i) (aref *hw-sha-h* i)))
-               (ios-sha-compress-guest *hw-sha-src* nbytes)
-               (dotimes (i 5)
-                 (setf (aref *hw-sha-h* i) (aref *ios-sha-h* i)))
-               (setf (aref *ios-sha-h* 0) s0
-                     (aref *ios-sha-h* 1) s1
-                     (aref *ios-sha-h* 2) s2
-                     (aref *ios-sha-h* 3) s3
-                     (aref *ios-sha-h* 4) s4)
-               (setq *hw-sha-src* (wrap 32 (+ *hw-sha-src* nbytes)))))
-           (when (/= (logand v #x40000000) 0)
-             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+)
-                   *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-sha+))
-             (hw-update-irqs))))
-        ((= off #x30004) (setq *hw-sha-src* v))
-        ((and (>= off #x30008) (<= off #x30018))
-         (setf (aref *hw-sha-h* (ash (- off #x30008) -2)) v))
-        ((= off #x3001C) nil)
+        ((and (>= off #x30000) (< off #x30020)) (hw-sha-write off v))
         ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
         ((or (= off #x40000) (= off #x40004) (= off #x40008)) nil) ; RO capability registers
         ((= off #x40010)
