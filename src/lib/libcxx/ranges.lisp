@@ -35,10 +35,6 @@
         (:call ((r (:rref R))) :auto
           (:template ((:type R)) :constexpr t :requires (requires ((x (:ref R))) (:expr (mcall x "size"))))
           (ret (mcall r "size"))))
-      (:object "distance" (:clause "[range.iter.op.distance]")
-        (:call ((first I) (last I)) ("iter_difference_t" I)
-          (:template ((:type I :is "forward_iterator")) :constexpr t
-           :refused "needs sized_sentinel_for and the counting loop")))
 
       (:alias "iterator_t" (:clause "[ranges.syn]" :template ((:type R)))
         (:decltype ("begin" (tcall "declval" ((:ref R))))))
