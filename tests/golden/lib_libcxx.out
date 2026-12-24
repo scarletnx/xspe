@@ -30,6 +30,7 @@ atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
+iosfwd: std::char_traits: needs of std::char_traits differ
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
@@ -41,8 +42,8 @@ chrono: std::chrono::weeks: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::months: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::system_clock::to_time_t: unknown name std::time_t
 chrono: std::chrono::system_clock::from_time_t: unknown name std::time_t
-79 headers, 43 refusals, 11 names promised and not yet declared
-8424 declarations, 1284 refused
+86 headers, 44 refusals, 28 names promised and not yet declared
+8935 declarations, 1398 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -75,6 +76,7 @@ atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
 atomic: std::floating_point: needs of std::floating_point differ
+iosfwd: std::char_traits: needs of std::char_traits differ
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
