@@ -9,7 +9,6 @@ bus src/sys/xbox/ports.lisp
 commands src/dev/audio/msm6295/msm6295.lisp
 commands src/dev/audio/sb16/dsp.lisp
 commands src/dev/audio/tms5220/tms5220.lisp
-commands src/dev/bus/css/css.lisp
 commands src/dev/net/bt/bcm.lisp
 commands src/dev/soc/tegra/dsi.lisp
 commands src/dev/soc/tegra/host1x.lisp
