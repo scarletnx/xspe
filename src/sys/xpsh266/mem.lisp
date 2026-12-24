@@ -1,6 +1,5 @@
 ;;;; mem.lisp - the XPS H266's physical memory: the SIMM rows the 82441FX decodes, PAM, SMRAM, the holes, A20, the flash.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The DRAM ([440FX] 3.2.19, 4.3.3; the board [XPSHJMP] "DRAM CONFIGURATION").
 ;;;; The board has two banks of two 72-pin EDO SIMMs (x32, no parity), 64 bits
@@ -220,16 +219,6 @@
               (wmem-write 8 w (ldb (byte 8 (* 8 k)) v)))))))
   nil)
 
-(defun dram-page (pa)
-  "the wide-space page of DRAM address PA for the decode cache, or +NO-CELL+ (not DRAM, or no DRAM there)"
-  (declare (type u32 pa))
-  (if (and (< pa *dram-top*) (not (dram-hole-p pa))
-           (or (< pa #xA0000) (>= pa #x100000)))
-      (let ((w (dram-cell pa (dram-row pa))))
-        (declare (type u64 w))
-        (if (= w +no-cell+) +no-cell+ (ash w -12)))
-      +no-cell+))
-
 ;;; ---- SMRAM and PAM ------------------------------------------------------------------------------------
 
 (defun smram-dram-p (fetch)
@@ -273,16 +262,6 @@
       (logior (aref *pam* (* 2 (- i 1))) (ash (aref *pam* (+ (* 2 (- i 1)) 1)) 4))))
 
 ;;; ---- the flash on ISA ---------------------------------------------------------------------------------
-
-(defun flash-at-p (pa)
-  "PA is the flash's on ISA ([PIIX3] 3.1.3): F0000h-FFFFFh and FFFF0000h up always, E0000h-EFFFFh and FFFE0000h-
-   FFFEFFFFh with XBCS bit 6, FFF80000h-FFFDFFFFh with bit 7"
-  (declare (type u32 pa))
-  (cond ((and (>= pa #xF0000) (< pa #x100000)) t)
-        ((>= pa #xFFFF0000) t)
-        ((or (and (>= pa #xE0000) (< pa #xF0000)) (and (>= pa #xFFFE0000) (< pa #xFFFF0000))) (logbitp 6 *xbcs*))
-        ((and (>= pa #xFFF80000) (< pa #xFFFE0000)) (logbitp 7 *xbcs*))
-        (t nil)))
 
 (defun flash-read (pa size)
   (declare (type u32 pa size))

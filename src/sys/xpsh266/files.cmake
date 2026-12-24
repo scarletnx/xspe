@@ -14,5 +14,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ide.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vgacard.lisp
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/board.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp)
