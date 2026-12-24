@@ -359,6 +359,7 @@ set_tests_properties(isel_ppu_plans_build PROPERTIES
     FIXTURES_SETUP isel_ppu_plans_fix
     PROCESSORS ${XSPE_CTIL_WORKERS})
 function(xspe_eval_test name)
+    list(REMOVE_DUPLICATES ARGN) # two areas may each name the file of a form that both use (xspe_area_added)
     ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
     if(XSPE_ECL_ORACLE)
         add_test(NAME ${name}_ecl
@@ -522,6 +523,7 @@ xspe_eval_test(core_bus_inline_low ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests
 # a machine's whole table of memory and devices (src/core/busmap.lisp): each word of it, and what it refuses
 xspe_eval_test(core_busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp ${xspe_tests}/core/run.lisp)
 list(JOIN XSPE_CORE "|" core_busmap_files)
 add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
     "-DFILES=${core_busmap_files}|${XSPE_CORE_BUSMAP}" -DSLIPS=${xspe_tests}/core/busmapslips.lisp
@@ -591,6 +593,8 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
     -P ${xspe_tests}/core/devregslips.cmake)
 # devices of 8 and 16 bits, two registers at one offset, accesses of a part of a word
 xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
+# registers that go by the access: ports of several sizes, rows of rows, a register in two halves
+xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
@@ -924,6 +928,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
     cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY;PARTS;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
+    list(REMOVE_DUPLICATES run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
@@ -1747,7 +1752,9 @@ xspe_lower_test(pt_sparse_mt ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_mt.lisp $
 xspe_lower_test(bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus_inline_low.lisp)
 xspe_lower_test(busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp)
 xspe_lower_test(buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp)
+xspe_lower_test(buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp)
 xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
+xspe_lower_test(devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)

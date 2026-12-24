@@ -34,6 +34,8 @@
   defdevice THIRD :include BOX: both need :state, as one struct holds both devices' registers
 (defdevice third :size #x30)
   defdevice THIRD: :size 30 is no power of two
+(defdevice third :size #x10 :rest-write ((setq nothing mask)))
+  defdevice THIRD: :rest-write ((SETQ NOTHING MASK)) names MASK, and a device without :lanes writes whole words
 (devreg box length)
   BOX's register LENGTH keeps nothing: it is no place
 (devreg box nothing)
@@ -63,7 +65,7 @@
 (defdevreg box other #x34 :access :wo :moves t)
   defdevreg BOX OTHER: :moves, and nothing computes what a read gives
 (defdevice third :size #x10 :width 12)
-  defdevice THIRD: :width 12, and 8, 16 and 32 are built
+  defdevice THIRD: :width 12, and 8, 16, 32 and 64 are built
 (defdevice third :size #x10 :order :middle)
   defdevice THIRD: :order :MIDDLE is not :be or :le
 (defdevice third :size #x10 :state (box b :made t))
@@ -80,3 +82,19 @@
   defdevreg BOX OTHER: the register PAIRS shares only some of its offsets (38)
 (define-device-access port :parts (get))
   define-device-access PORT: :parts (GET) is not (READ WRITE)
+(defdevice third :size #x10 :lanes :all)
+  defdevice THIRD: :lanes :ALL is not t or :both
+(defdevice third :size #x10 :ports t :lanes t)
+  defdevice THIRD: :ports has no words, so no :lanes
+(defdevice third :size #x10 :with ((off u32)))
+  defdevice THIRD: :with OFF, and that is a name of the access's own
+(defdevice third :size #x10 :state (crate p) :include port :with ((now u64)))
+  defdevice THIRD: :with, :lanes and :ports are not PORT's
+(defdevreg box other #x34 :sizes (4))
+  defdevreg BOX OTHER: :sizes (4) are some of 1, 2, 4 and 8 bytes, no more than its word, for a device with :ports
+(defdevreg box other (#x34 :count (3 2) :stride (4 8)))
+  defdevreg BOX OTHER: :count (3 2) :stride (4 8) are no rows, each a multiple of the one before and no shorter
+(defdevreg box other (#x34 :count (2 2) :stride (4)))
+  defdevreg BOX OTHER: :count (2 2) :stride (4) are no rows, each a multiple of the one before and no shorter
+(defdevreg box other (#x34 :count (2 2) :stride (4 #x1000)))
+  defdevreg BOX OTHER: its rows from 52 leave a window of 40 bytes

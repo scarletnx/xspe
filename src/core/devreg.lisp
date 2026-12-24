@@ -6,23 +6,35 @@
 ;;;;
 ;;;;   (defdevice NAME
 ;;;;     :size BYTES              ; the window, a power of two: an address is taken modulo it
-;;;;     :width 32                ; or 16 or 8: what the bus gives in one access, and each register's width (a "word" below)
+;;;;     :width 32                ; or 8, 16 or 64: what the bus gives in one access, and each register's width (a "word" below)
 ;;;;     :order :be               ; or :le: which byte of a word is at its lowest address, for :PARTS (below)
-;;;;     :lanes t                 ; a write has a mask of the bits written (nil: it is always the whole word)
+;;;;     :lanes t                 ; a write has a mask of the bits written (nil: it is always the whole word); :both: a read
+;;;;                              ; too, of the bits asked for, and the reader is (NAME-READ off mask)
+;;;;     :ports t                 ; an offset is a port: registers may lie at any byte, and an access of SIZE bytes goes whole
+;;;;                              ; to the one at its first byte. The reader is (NAME-READ off size), cut to SIZE bytes, the
+;;;;                              ; writer (NAME-WRITE off size word); no :lanes and no :parts. The bodies see SIZE
+;;;;     :aligned t               ; an offset inside a word has no register (without it: that word's)
+;;;;     :with ((NAME TYPE) ...)  ; what the reader and the writer take besides, after the instance (a DMA controller, the
+;;;;                              ; time): the bodies call it NAME
 ;;;;     :state (STRUCT VAR)      ; the registers are slots of STRUCT, VAR the instance in the bodies; without it: globals
 ;;;;                              ; (STRUCT VAR :declared t): a DEFSTRUCT elsewhere has these slots, among others
 ;;;;     :include DEVICE          ; a derived device (it needs :state): DEVICE's registers and its own
 ;;;;     :rest FORM               ; what an offset with no register, and a :wo register, read (0); OFF is the offset
-;;;;     :rest-write (FORM ...)   ; what a write of V at an offset with no register does (nothing)
+;;;;     :rest-write (FORM ...)   ; what a write of V at an offset with no register does (nothing); on a device with
+;;;;                              ; :lanes, MASK is the bits that the write names (without :lanes it is refused)
 ;;;;     :rest-moves t)           ; and that moves with time (:moves, below)
 ;;;;
 ;;;;   (defdevreg DEVICE NAME OFFSET     ; or (OFFSET :count N :stride BYTES): NAME takes an index, I in the bodies
+;;;;                              ; or (OFFSET :count (N M ...) :stride (S T ...)): the row of N, M times T bytes apart, and so
+;;;;                              ; on (the channels of the operators of a sound chip's halves). I counts through all of
+;;;;                              ; them, I0 is the number in the row, I1 the row's, I2 ...
 ;;;;     :reset V
 ;;;;     :var NAME                ; the global that keeps it, made here as *DEVICE-NAME* is without this
 ;;;;     :place FORM              ; it is kept in a place that is declared elsewhere: half of a wider counter, an element of
 ;;;;                              ; an array. Nothing is made for it, and a reset sets it only where :reset is written
 ;;;;     :when FORM               ; it is at its offset only while FORM holds (a bit of another register that selects two
 ;;;;                              ; sets); then the next one declared there answers
+;;;;     :sizes (BYTES ...)       ; it answers accesses of these sizes alone (:ports); else the next one there, or :rest
 ;;;;     :keep MASK               ; the bits that a write stores, the others read 0; without it: all, or what :fields says
 ;;;;     :access :rw              ; or :ro (a write stores nothing, the device does), :wo; a :ro and a :wo register may
 ;;;;                              ; have the same offset
@@ -39,7 +51,8 @@
 ;;;;   (define-device-access DEVICE      ; after the last register: storage, NAME-REGISTERS-RESET, NAME-READ, NAME-WRITE
 ;;;;     :read NAME :write NAME :reset NAME       ; other names for them
 ;;;;     :parts (READ WRITE))                     ; and (READ off bytes), (WRITE off bytes v): an access of a part of a
-;;;;                                              ; word, or of a whole one. This is what a line of DEFBUSMAP calls
+;;;;                                              ; word, or of a whole one. This is what a line of DEFBUSMAP calls.
+;;;;                                              ; One that would pass the word's end is at the last place where it fits
 ;;;;
 ;;;; A device whose registers are reached through an index register and a data register is two: the inner one is declared as
 ;;;; any other, its offsets the indices, and the data register's :read and :write call it.
@@ -58,7 +71,8 @@
 ;;;;   :is FORM          FORM's number, computed at each read; nothing is stored
 ;;;;   :act (FORM ...)   a 1 written runs the forms; nothing is stored, and the bit reads as another field's or 0
 ;;;;
-;;;; In a body, V is the word written, the bits outside the mask from the register before; OLD is the register before;
+;;;; In a body, OFF is the offset as the access gave it, and with :lanes MASK the bits written: a register that a narrow
+;;;; processor writes in two halves acts on the one that comes last. V is the word written, the bits outside the mask from the register before; OLD is the register before;
 ;;;; WRITTEN is the word with the bits outside the mask 0. What a 1 does (:w1c, :w1s, :w1t, :clear-by, :clear-set, :act) goes by WRITTEN: a
 ;;;; byte written beside a bit that is 1 does not write it. The order is fixed: the store, the :act fields from bit 0 up,
 ;;;; then :write.
@@ -102,9 +116,13 @@
 
   (defun word-mask (width) (- (ash 1 width) 1))
 
-  (defun word-type (width) (ecase width (8 'u8) (16 'u16) (32 'u32)))
+  (defun word-type (width) (ecase width (8 'u8) (16 'u16) (32 'u32) (64 'u64)))
 
   (defun device-width (name) (getf (cdr (device-entry name)) :width))
+
+  (defun device-unit (name)
+    "the bytes from one offset to the next"
+    (getf (cdr (device-entry name)) :unit))
 
   (defun with-names (form names)
     "FORM with each symbol that is called as one of NAMES, ((\"NAME\" . form) ...), whatever its package, replaced"
@@ -112,13 +130,26 @@
           ((and form (symbolp form)) (let ((n (assoc (symbol-name form) names :test #'string=))) (if n (cdr n) form)))
           (t form)))
 
+  (defun device-names-p (form name)
+    "is a symbol called NAME in FORM, whatever its package?"
+    (cond ((consp form) (or (device-names-p (car form) name) (device-names-p (cdr form) name)))
+          (t (and form (symbolp form) (string= (symbol-name form) name)))))
+
   (defun device-declare (name options)
-    (destructuring-bind (&key size (width 32) (order :be) lanes state include (rest 0) rest-write rest-moves) options
+    (destructuring-bind (&key size (width 32) (order :be) lanes ports aligned with state include (rest 0) rest-write rest-moves) options
       (unless (and (integerp size) (= (logcount size) 1)) (error "defdevice ~A: :size ~X is no power of two" name size))
-      (unless (member width '(8 16 32)) (error "defdevice ~A: :width ~S, and 8, 16 and 32 are built" name width))
+      (unless (member width '(8 16 32 64)) (error "defdevice ~A: :width ~S, and 8, 16, 32 and 64 are built" name width))
       (unless (member order '(:be :le)) (error "defdevice ~A: :order ~S is not :be or :le" name order))
       (unless (or (null state) (and (= (length state) 2) (every #'symbolp state)) (equal (cddr state) '(:declared t)))
         (error "defdevice ~A: :state ~S is not (STRUCT VAR) or (STRUCT VAR :declared t)" name state))
+      (unless (member lanes '(nil t :both)) (error "defdevice ~A: :lanes ~S is not t or :both" name lanes))
+      (when (and ports (or lanes aligned)) (error "defdevice ~A: :ports has no words, so no ~:[:aligned~;:lanes~]" name lanes))
+      (dolist (w with)
+        (unless (and (consp w) (= (length w) 2) (symbolp (first w))) (error "defdevice ~A: :with ~S is not (NAME TYPE)" name w))
+        (when (member (symbol-name (first w)) '("OFF" "V" "OLD" "WRITTEN" "MASK" "SIZE" "I" "WORD" "AT" "BYTES" "SHIFT") :test #'string=)
+          (error "defdevice ~A: :with ~A, and that is a name of the access's own" name (first w))))
+      (unless (or lanes (not (device-names-p rest-write "MASK")))
+        (error "defdevice ~A: :rest-write ~S names MASK, and a device without :lanes writes whole words" name rest-write))
       (when include
         (let ((base (cdr (device-entry include))))
           (unless (and state (getf base :state))
@@ -126,10 +157,13 @@
           (unless (same-name-p (second state) (second (getf base :state)))
             (error "defdevice ~A: its bodies call the instance ~A, and ~A's call it ~A" name (second state) include
                    (second (getf base :state))))
+          (unless (and (equal with (getf base :with)) (eq lanes (getf base :lanes)) (eq (null ports) (null (getf base :ports))))
+            (error "defdevice ~A: :with, :lanes and :ports are not ~A's" name include))
           (unless (= width (getf base :width))
             (error "defdevice ~A: its words have ~D bits, and ~A's ~D" name width include (getf base :width)))))
       (setq *devices*
             (cons (list name :package (package-name *package*) :size size :width width :order order :lanes lanes :state state
+                        :ports ports :aligned aligned :with with :unit (if ports 1 (floor width 8))
                         :include include :rest rest :rest-write rest-write :rest-moves rest-moves
                         :regs (when include (copy-list (device-registers include))))
                   (remove name *devices* :key #'car :test #'same-name-p)))
@@ -180,7 +214,13 @@
 
   ;; ---- a register ---------------------------------------------------------------------------------------------------
 
-  (defun reg-offsets (r) (loop for i below (getf r :count) collect (+ (getf r :offset) (* i (getf r :stride)))))
+  (defun reg-offsets (r)
+    "where it is, in the order of its index: DIMS are ((COUNT STRIDE) ...), the row first"
+    (loop for i below (getf r :count)
+          collect (let ((at (getf r :offset)) (left i))
+                    (loop for (n step) in (getf r :dims)
+                          do (incf at (* step (mod left n))) (setq left (floor left n)))
+                    at)))
 
   (defun reg-stored (r)
     "the bits that a write stores as they are written"
@@ -203,17 +243,32 @@
         (equal (sort (list (getf x :access) (getf r :access)) #'string<) '(:ro :wo))))
 
   (defun device-add-register (device name offset options)
-    (destructuring-bind (&key (reset 0 reset-p) var (place nil place-p) when ones keep (access :rw) slot fields (read nil read-p) read-acts moves
+    (destructuring-bind (&key (reset 0 reset-p) var (place nil place-p) when sizes ones keep (access :rw) slot fields (read nil read-p) read-acts moves
                            write replaces)
         options
       (let* ((d (device-entry device)) (where (format nil "defdevreg ~A ~A" device name))
-             (regs (getf (cdr d) :regs)) (width (getf (cdr d) :width)) (unit (floor width 8))
+             (regs (getf (cdr d) :regs)) (width (getf (cdr d) :width)) (unit (getf (cdr d) :unit)) (dims nil)
              (at (append (if (consp offset) offset (list offset)) (list :stride unit))))  ; the first :stride counts
         (destructuring-bind (base &key (count 1) stride) at
+          (when (consp count)             ; rows of rows: the last count is of the whole
+            (unless (and (consp stride) (= (length stride) (length count)) (every #'integerp count) (every #'integerp stride)
+                         (every #'plusp count) (every #'plusp stride) (= 0 (mod (first stride) unit))
+                         (loop for (n) on count for (s next) on stride
+                               always (or (null next) (and (<= (* n s) next) (= 0 (mod next s))))))
+              (error "~A: :count ~S :stride ~S are no rows, each a multiple of the one before and no shorter" where count stride))
+            (setq dims (mapcar #'list count stride) count (reduce #'* count) stride (first stride)))
+          (when (and dims (not (and (integerp base) (<= 0 base)
+                                    (< (+ base (loop for (n s) in dims sum (* s (- n 1)))) (getf (cdr d) :size)))))
+            (error "~A: its rows from ~S leave a window of ~X bytes" where base (getf (cdr d) :size)))
           (unless (and (integerp base) (<= 0 base) (= 0 (mod base unit)) (integerp count) (< 0 count) (integerp stride)
-                       (< 0 stride) (= 0 (mod stride unit)) (< (+ base (* stride (- count 1))) (getf (cdr d) :size)))
+                       (< 0 stride) (= 0 (mod stride unit)) (or dims (< (+ base (* stride (- count 1))) (getf (cdr d) :size))))
             (error "~A: ~:[~S~;~X~] is no multiple of ~D in a window of ~X bytes" where (integerp offset) offset unit (getf (cdr d) :size)))
           (unless (member access '(:rw :ro :wo)) (error "~A: :access ~S is not :rw, :ro or :wo" where access))
+          (when sizes
+            (unless (and (getf (cdr d) :ports) (consp sizes) (null (set-difference sizes '(1 2 4 8))) (<= (reduce #'max sizes) (floor width 8)))
+              (error "~A: :sizes ~S are some of 1, 2, 4 and 8 bytes, no more than its word, for a device with :ports" where sizes))
+            (let* ((size (device-symbol device "SIZE")) (is (mapcar (lambda (n) `(= ,size ,n)) sizes)) (is (if (rest is) `(or ,@is) (first is))))
+              (setq when (if when `(and ,is ,when) is))))
           (when (and var (or place-p (getf (cdr d) :state) (not (symbolp var))))
             (error "~A: :var ~S names the global made for it, so it goes with no :place and no :state" where var))
           (when (and place-p (null place)) (error "~A: :place is empty" where))
@@ -227,7 +282,7 @@
             (error "~A: :moves, and nothing computes what a read gives" where))
           (when (and read-p (eq access :wo)) (error "~A: a :wo register reads the device's :rest, and here is :read" where))
           (let* ((fs (mapcar (lambda (f) (parse-field where f width)) fields))
-                 (r (list :name name :owner (first d) :width width :offset base :count count :indexed (consp offset) :stride stride
+                 (r (list :name name :owner (first d) :width width :offset base :count count :indexed (consp offset) :stride stride :dims (or dims (list (list count stride))) :unit unit
                           :var var :place place :when when :ones ones :resets (or reset-p (not place-p)) :reset reset :keep keep :access access :fields fs :read (when read-p (list read)) :read-acts read-acts :moves moves :write write
                           :slot slot
                           :given (list offset options)))
@@ -272,7 +327,15 @@
       (unless (reg-slot-p r) (error "~A's register ~A keeps nothing: it is no place" device name))
       (when (and index (not (getf r :indexed))) (error "~A's register ~A is one, and an index is given: ~S" device name index))
       (when (and (getf r :indexed) (null index)) (error "~A's register ~A is one of ~D: which?" device name (getf r :count)))
-      (when (getf r :place) (return-from devreg-place (with-names (getf r :place) `(("I" . ,index)))))
+      (when (getf r :place)
+        (return-from devreg-place
+          (with-names (getf r :place)
+                      `(("I" . ,index)
+                        ;; the decode has these bound itself
+                        ,@(unless (or (null (rest (getf r :dims))) (eq index (device-symbol device "I")))
+                            (loop with below = 1 for (n) in (getf r :dims) for k from 0
+                                  collect (cons (format nil "I~D" k) `(mod (floor ,index ,below) ,n))
+                                  do (setq below (* below n))))))))
       (let ((slot (if state
                       (let ((owner (device-entry (or (getf r :slot-of) (getf r :owner)))))
                         (list (device-symbol (first owner) "~A-~A" (first (getf (cdr owner) :state)) (getf r :name))
@@ -286,12 +349,17 @@
       (when (member (fourth f) '(:is :act)) (error "~A's ~A ~A is not stored" device name field))
       f))
 
-  (defun device-rest-form (device) (with-names (getf (cdr (device-entry device)) :rest) '(("OFF" . off))))
+  (defun device-names (device direction)
+    "what the names of an access stand for in DEVICE's bodies"
+    (let ((lanes (getf (cdr (device-entry device)) :lanes)))
+      `(("OFF" . off) ,@(when (or (eq lanes :both) (and lanes (eq direction :write))) '(("MASK" . mask))))))
+
+  (defun device-rest-form (device) (with-names (getf (cdr (device-entry device)) :rest) (device-names device :read)))
 
   (defun reg-read-form (device r index)
     (let ((slot (when (reg-slot-p r) (devreg-place device (getf r :name) index))) (ones (getf r :ones)))
       (cond ((eq (getf r :access) :wo) (device-rest-form device))
-            ((getf r :read) (first (getf r :read)))
+            ((getf r :read) (with-names (first (getf r :read)) (device-names device :read)))
             (t (let ((made (loop for (nil low width kind form) in (getf r :fields)
                                  when (eq kind :is)
                                    collect `(ash (logand ,form ,(- (ash 1 width) 1)) ,low))))
@@ -344,7 +412,7 @@
                        when (eq kind :act) collect `(when (logbitp ,low written) ,@forms)))
            (new (when (and slot (not (eq (getf r :access) :ro))) (reg-store-form r)))
            (width (getf r :width))
-           (body (append (when new `(,(store-into slot `(wrap ,width ,new)))) acts (getf r :write))))
+           (body (append (when new `(,(store-into slot `(wrap ,width ,new)))) acts (with-names (getf r :write) (device-names device :write)))))
       (when body
         (let ((v (device-symbol device "V")) (old (device-symbol device "OLD")) (written (device-symbol device "WRITTEN")))
           `((let* ((,old ,(or slot 0))
@@ -371,18 +439,34 @@
 
   (defun reg-clause (device r body)
     "((LOW COUNT) . CLAUSE) for the offsets of R, BODY what is done there: LOW nil where the CASE takes them one by one"
-    (let* ((unit (floor (getf r :width) 8)) (keys (mapcar (lambda (o) (floor o unit)) (reg-offsets r))) (i (device-symbol device "I"))
+    (let* ((unit (getf r :unit)) (dims (getf r :dims)) (keys (mapcar (lambda (o) (floor o unit)) (reg-offsets r))) (i (device-symbol device "I"))
            (step (floor (getf r :stride) unit)) (count (getf r :count))
-           (forms (if (getf r :indexed)
-                      `((let ((,i (floor (- at ,(first keys)) ,step)))
-                          (declare (type u32 ,i) (ignorable ,i))
-                          ,@body))
-                      body)))
-      (if (and (= step 1) (> count 32)) (cons (list (first keys) count) forms) (list* (list nil 0) keys forms))))
+           (forms (cond ((rest dims)
+                         (let ((names (loop for k below (length dims) collect (device-symbol device "I~D" k))))
+                           `((let* (,@(loop for (nil s) in dims for (nil next) in (append (rest dims) '((nil nil))) for name in names
+                                            collect `(,name (floor ,(if next `(mod (- at ,(first keys)) ,(floor next unit)) `(- at ,(first keys)))
+                                                                   ,(floor s unit))))
+                                    (,i ,(let ((sum (car (last names))))
+                                           (loop for (n) in (rest (reverse dims)) for name in (rest (reverse names))
+                                                 do (setq sum `(+ ,name (* ,n ,sum))))
+                                           sum)))
+                               (declare (type u32 ,@names ,i) (ignorable ,@names ,i))
+                               ,@body))))
+                        ((getf r :indexed)
+                         `((let ((,i (floor (- at ,(first keys)) ,step)))
+                             (declare (type u32 ,i) (ignorable ,i))
+                             ,@body)))
+                        (t body))))
+      (if (and (= step 1) (null (rest dims)) (> count 32)) (cons (list (first keys) count) forms) (list* (list nil 0) keys forms))))
+
+  (defun device-ranges-form (ranges case-form)
+    `(cond ,@(loop for ((low count) . forms) in ranges
+                   collect `((< (wrap 32 (- at ,low)) ,count) ,@(or forms '(nil))))
+           (t ,case-form)))
 
   (defun device-dispatch (device direction rest)
     "the decode of OFF for a read or a write (DIRECTION); REST, a list of forms, where no register is"
-    (let* ((width (device-width device)) (unit (floor width 8)) (words (- (floor (getf (cdr (device-entry device)) :size) unit) 1))
+    (let* ((unit (device-unit device)) (words (- (floor (getf (cdr (device-entry device)) :size) unit) 1))
            (i (device-symbol device "I")) (read (eq direction :read))
            (clauses (loop for group in (device-groups device)
                           for there = (or (remove (if read :wo :ro) group :key (lambda (r) (getf r :access))) group)
@@ -394,13 +478,15 @@
                           when (or body rest) collect (reg-clause device (first group) body)))
            (ranges (remove nil clauses :key #'caar))
            (case-form `(case at ,@(mapcar #'cdr (remove-if #'caar clauses)) (t ,@(or rest '(nil))))))
+      (when (and (getf (cdr (device-entry device)) :aligned) (> unit 1))
+        (let ((inside `(/= 0 (logand off ,(- unit 1)))))
+          (setq case-form (if ranges
+                              `(cond (,inside ,@(or rest '(nil))) ,@(rest (device-ranges-form ranges case-form)))
+                              `(if ,inside (progn ,@(or rest '(nil))) ,case-form))
+                ranges nil)))
       `(let ((at (logand ,(if (= unit 1) 'off `(ash off ,(- (integer-length (- unit 1))))) ,words)))
          (declare (type u32 at))
-         ,(if ranges
-              `(cond ,@(loop for ((low count) . forms) in ranges
-                             collect `((< (wrap 32 (- at ,low)) ,count) ,@(or forms '(nil))))
-                     (t ,case-form))
-              case-form))))
+         ,(if ranges (device-ranges-form ranges case-form) case-form))))
 
   (defun device-storage-forms (device)
     (let* ((d (device-entry device)) (state (getf (cdr d) :state)) (include (getf (cdr d) :include))
@@ -448,7 +534,7 @@
       (when (and r (null (rest there)) (null (getf r :when)) (reg-slot-p r) (null (getf r :write))
                  (every (lambda (f) (member (fourth f) '(nil :is))) (getf r :fields)))
         (list (devreg-place device (getf r :name)
-                            (when (getf r :indexed) (floor (- offset (getf r :offset)) (getf r :stride))))
+                            (when (getf r :indexed) (position offset (reg-offsets r))))
               (reg-stored r))))))
 
 (defmacro defdevice (name &rest options)
@@ -475,48 +561,59 @@
 (defmacro define-device-access (device &key read write reset parts)
   (let* ((d (device-entry device)) (name (first d)) (state (getf (cdr d) :state)) (lanes (getf (cdr d) :lanes)) (width (getf (cdr d) :width))
          (word (word-type width)) (rest-write (getf (cdr d) :rest-write)) (order (getf (cdr d) :order))
-         (args (when state (list (second state)))) (instance (when state `((type ,(first state) ,(second state)))))
+         (with (getf (cdr d) :with)) (size (when (getf (cdr d) :ports) (device-symbol device "SIZE")))
+         (own (when state (list (second state)))) (args (append own (mapcar #'first with)))
+         (instance (append (when state `((type ,(first state) ,(second state))))
+                           (loop for (name type) in with collect `(type ,type ,name) collect `(ignorable ,name))))
+         (sized (when size `((type (integer 1 ,(max 4 (floor width 8))) ,size) (ignorable ,size))))
          (reader (or read (device-symbol device "~A-READ" name))) (writer (or write (device-symbol device "~A-WRITE" name)))
          (written `(,word word ,@(when lanes '(mask)))))
     (when (and parts (not (and (= (length parts) 2) (every #'symbolp parts)))) (error "define-device-access ~A: :parts ~S is not (READ WRITE)" name parts))
+    (when (and parts size) (error "define-device-access ~A: :parts, and with :ports the reader and the writer take the size themselves" name))
     (when (and parts (/= width 8) (not lanes))
       (error "define-device-access ~A: :parts writes a part of a word, and the device has no :lanes to say which" name))
     (flet ((typed (more) `(declare ,@instance (type u32 off) ,@more)))
       `(progn
          ,@(device-storage-forms device)
-         (defun ,(or reset (device-symbol device "~A-REGISTERS-RESET" name)) ,args
+         (defun ,(or reset (device-symbol device "~A-REGISTERS-RESET" name)) ,own
            ,(format nil "the registers of ~(~A~) as a reset leaves them" name)
-           ,@(when state `((declare ,@instance)))
+           ,@(when state `((declare (type ,(first state) ,(second state)))))
            ,@(device-reset-forms device)
            nil)
-         (defun ,reader (,@args off)
-           ,(format nil "the word that ~(~A~) gives at OFF" name)
-           ,(typed nil)
-           ,(device-dispatch device :read (list (device-rest-form device))))
-         (defun ,writer (,@args off word ,@(when lanes '(mask)))
+         (defun ,reader (,@args off ,@(when size (list size)) ,@(when (eq lanes :both) '(mask)))
+           ,(format nil "the word that ~(~A~) gives at OFF~:[~;, whose bits MASK are asked for~]" name (eq lanes :both))
+           ,(typed (append sized (when (eq lanes :both) `((type ,word mask) (ignorable mask)))))
+           ,(let ((read (device-dispatch device :read (list (device-rest-form device)))))
+              (if size `(ldb (byte (* 8 ,size) 0) ,read) read)))
+         (defun ,writer (,@args off ,@(when size (list size)) word ,@(when lanes '(mask)))
            ,(format nil "WORD~:[~;, its bits MASK,~] written to ~(~A~) at OFF" lanes name)
-           ,(typed `((type ,@written)))
-           ,(device-dispatch device :write (with-names rest-write '(("OFF" . off) ("V" . word))))
+           ,(typed `(,@sized (type ,@written)))
+           ,(device-dispatch device :write (with-names rest-write `(("V" . word) ,@(device-names device :write))))
            nil)
          ,@(when parts
              ;; the part's lowest bit in its word: OFF counts the bytes from the word's first, which holds the high bits when :be
-             (let* ((bytes (floor width 8)) (shift (if (eq order :be) `(* 8 (- ,bytes bytes (logand off ,(- bytes 1)))) `(* 8 (logand off ,(- bytes 1))))))
+             (let* ((bytes (floor width 8)) (most (max bytes 4))
+                    ;; the bits of BYTES bytes; 1 shifted by 64 is no number of 64 bits
+                    (part (if (= width 64) `(ash #xFFFFFFFFFFFFFFFF (- (* 8 bytes) 64)) `(- (ash 1 (* 8 bytes)) 1)))
+                    ;; one that would pass the word's end is at the last place where it fits
+                    (at `(min (logand off ,(- bytes 1)) (- ,bytes bytes)))
+                    (shift (if (eq order :be) `(* 8 (- ,bytes bytes ,at)) `(* 8 ,at))))
                `((defun ,(first parts) (,@args off bytes)
                    ,(format nil "the BYTES bytes that ~(~A~) gives at OFF, within a word" name)
-                   ,(typed '((type (integer 1 4) bytes)))
+                   ,(typed `((type (integer 1 ,most) bytes)))
                    ,(if (= width 8)
-                        `(progn bytes (,reader ,@args off))
+                        `(progn bytes (,reader ,@args off ,@(when (eq lanes :both) '(255))))
                         `(let ((shift ,shift))
-                           (declare (type (integer 0 24) shift))
-                           (logand (ash (,reader ,@args off) (- shift)) (- (ash 1 (* 8 bytes)) 1)))))
+                           (declare (type (integer 0 ,(max 24 (- width 8))) shift))
+                           (logand (ash (,reader ,@args off ,@(when (eq lanes :both) `((wrap ,width (ash ,part shift))))) (- shift)) ,part))))
                  (defun ,(second parts) (,@args off bytes v)
                    ,(format nil "the BYTES bytes V written to ~(~A~) at OFF, within a word" name)
-                   ,(typed '((type (integer 1 4) bytes) (type u32 v)))
+                   ,(typed `((type (integer 1 ,most) bytes) (type ,(if (= width 64) 'u64 'u32) v)))
                    ,(if (= width 8)
                         `(progn bytes (,writer ,@args off (logand v 255) ,@(when lanes '(255))))
                         `(let ((shift ,shift))
-                           (declare (type (integer 0 24) shift))
-                           (,writer ,@args off (wrap ,width (ash v shift)) (wrap ,width (ash (- (ash 1 (* 8 bytes)) 1) shift)))))
+                           (declare (type (integer 0 ,(max 24 (- width 8))) shift))
+                           (,writer ,@args off (wrap ,width (ash v shift)) (wrap ,width (ash ,part shift)))))
                    nil))))))))
 
 (defmacro define-quiet-reads (name &rest windows)
@@ -524,7 +621,7 @@
      "1 where a read of a declared device changes nothing and its value moves only by an access or an event"
      (declare (type u32 address))
      (cond ,@(loop for (device base bytes) in windows
-                   for size = (getf (cdr (device-entry device)) :size) for unit = (floor (device-width device) 8)
+                   for size = (getf (cdr (device-entry device)) :size) for unit = (device-unit device)
                    do (when (> (floor size unit) 64)
                         (error "define-quiet-reads: ~A's window is ~X bytes, and at most ~X are built" device size (* 64 unit)))
                    collect `((< (wrap 32 (- address ,base)) ,bytes)
