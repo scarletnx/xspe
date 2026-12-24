@@ -250,7 +250,8 @@
                      (narrow place) (narrow-bits (rf-width (regs-file key memory)))
                      (push (list v 0 (1- (regs-limit key (body-storage key memory)))) (lp-ranges lp))
                      (put :reads (list v `(reg ,memory ,place)))))
-            (:write (held (second s) (third s) (ash 1 (pixel-width key (car (second s))))) (narrow (third s)) (push s writes))
+            ;; what is read later has the range that its register says: a write has to keep to it
+            (:write (held (second s) (third s) (regs-limit key (car (second s)))) (narrow (third s)) (push s writes))
             (:store (destructuring-bind (memory place v when) (cdr s)
                       (declare (ignore when))
                       (inside memory place) (held memory v (ash 1 (pixel-width key memory))) (narrow place) (narrow v))
@@ -288,7 +289,7 @@
              (lp nil) (groups nil) (past nil))
         (dolist (lane '(16 32))
           (setq lp (make-loops :key key :line line :lane lane
-                               :ranges (append (loop for ((file) . v) in operands collect (list v 0 (1- (ash 1 (pixel-width key file)))))
+                               :ranges (append (loop for ((file) . v) in operands collect (list v 0 (1- (regs-limit key file))))
                                                (loop for (f nil w) in fields collect (list f 0 (1- (ash 1 w)))))
                                :lines (loop for (r . v) in operands when (funcall line r) collect (cons v (car (funcall line r))))
                                :alike (append (loop for (r . v) in operands unless (funcall line r) collect v) (mapcar #'first fields)))
