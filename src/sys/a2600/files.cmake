@@ -14,6 +14,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/pal.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tia.lisp
-    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)

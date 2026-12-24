@@ -56,6 +56,23 @@
 ;;;;
 ;;;; A count (:takes, :times) is asked for when the command comes, before its body, in a set with :LEFT; with each item in the
 ;;;; others. ISA-LISTING, ISA-ENCODE and the rest of isa.lisp know the first item of a set's commands as of any ISA.
+;;;;
+;;;; Both kinds, whole. A card that is selected, told what to do by a byte, and answers each byte after it with one; the caller
+;;;; keeps the first byte and counts:
+;;;;
+;;;;   (defcommands card :width 8 :item b :answers u32 :unknown (#xFF))
+;;;;   (definsn card read "01010010" (:doc "a page: its number comes, then its 128 bytes go")
+;;;;     (:then ((setq *page* b) #x5D)
+;;;;            (:times 128 (aref *data* (+ (* 128 (logand *page* 7)) i)))
+;;;;            (:times t #x47)))
+;;;;   (define-commands card :item card-item)              ; (card-item #x52 0 page) -> #x5D, (card-item #x52 1 0) -> a byte
+;;;;
+;;;; And a unit that is sent words, a command's fields in the first and its data in as many as the command says:
+;;;;
+;;;;   (defcommands blit :width 32 :state (blit u) :word (blit-word u) :left (blit-left u) :at (blit-at u))
+;;;;   (definsn blit colour "0001 ---- value:24" (setf (blit-colour u) value))
+;;;;   (definsn blit load   "0010 ---- count:8 to:16" (:then (:times count (setf (aref (blit-ram u) (logand (+ to i) 255)) v))))
+;;;;   (define-commands blit :take blit-take)              ; (blit-take u word) for each word that comes
 
 (in-package :core)
 

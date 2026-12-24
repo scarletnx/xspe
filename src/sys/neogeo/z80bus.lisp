@@ -36,7 +36,12 @@
 (defdevreg z80-ports ym-data0 #x05 :access :ro :read 0)
 (defdevreg z80-ports ym-addr1 #x06 :var *ym-addr1* :read 0)
 (defdevreg z80-ports ym-data1 #x07 :access :ro :read 0)
-(defdevreg z80-ports nmi-on  #x08 :access :wo :place *z80-nmi-en* :write ((setq *z80-nmi-en* 1)))
+;; a read of 08h-0Bh chooses a ROM bank by the port address's high byte; a write of 08h lets the NMI through
+(defdevreg z80-ports bank3   #x08 :access :ro :read (progn (setq *z80-bank3* (logand (ash off -8) #xFF)) 0) :read-acts t
+  :write ((setq *z80-nmi-en* 1)))
+(defdevreg z80-ports bank2   #x09 :access :ro :read (progn (setq *z80-bank2* (logand (ash off -8) #x7F)) 0) :read-acts t)
+(defdevreg z80-ports bank1   #x0A :access :ro :read (progn (setq *z80-bank1* (logand (ash off -8) #x3F)) 0) :read-acts t)
+(defdevreg z80-ports bank0   #x0B :access :ro :read (progn (setq *z80-bank0* (logand (ash off -8) #x1F)) 0) :read-acts t)
 (defdevreg z80-ports reply   #x0C :access :wo :var *sound-reply*)
 (defdevreg z80-ports nmi-off #x18 :access :wo :place *z80-nmi-en* :write ((setq *z80-nmi-en* 0)))
 (define-device-access z80-ports :read z80-port-read :write z80-port-write)
@@ -100,16 +105,8 @@
   nil)
 
 (defun z80-io-read8 (port)
-  "a read of ports 08h-0Bh selects a ROM bank by the port address's high byte; the others are Z80-PORTS'"
   (declare (type u32 port))
-  (let ((hi (logand (ash port -8) #xFF)))
-    (declare (type u8 hi))
-    (case (logand port #xFF)
-      (#x08 (setq *z80-bank3* (logand hi #xFF)) 0)
-      (#x09 (setq *z80-bank2* (logand hi #x7F)) 0)
-      (#x0A (setq *z80-bank1* (logand hi #x3F)) 0)
-      (#x0B (setq *z80-bank0* (logand hi #x1F)) 0)
-      (t (z80-port-read port)))))
+  (z80-port-read port))
 
 (defun z80-io-write8 (port v)
   (declare (type u32 port) (type u8 v))

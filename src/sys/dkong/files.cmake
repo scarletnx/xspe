@@ -11,7 +11,6 @@ list(APPEND XSPE_LISP
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/sound.lisp
     ${CMAKE_CURRENT_LIST_DIR}/video.lisp
-    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp

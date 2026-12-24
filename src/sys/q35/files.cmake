@@ -12,6 +12,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/attach.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/chipset.lisp
     ${CMAKE_CURRENT_LIST_DIR}/legacy.lisp
     ${CMAKE_CURRENT_LIST_DIR}/apic.lisp
