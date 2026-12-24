@@ -21,7 +21,8 @@
 
 (defun sample-gpu-done (g)
   (declare (type sample-gpu g))
-  (setf (sample-gpu-status g) 1 (dev-irq g) 1)
+  (set-devfield sample-gpu status done 1)
+  (setf (dev-irq g) 1)
   nil)
 
 (defun sample-gpu-command (g cmd)

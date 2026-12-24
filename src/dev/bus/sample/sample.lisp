@@ -1,8 +1,8 @@
 ;;;; sample.lisp - sample bridge: its own two registers and two windows that software places.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shows DEFBUSMAP: a line a thing, :value for a register kept in a place, :window for a range that a register
-;;;; moves, and :default for what no line has. A machine that has a map loads XSPE_CORE_BUSMAP before it.
+;;;; Shows DEFBUSMAP: a line a thing, :value for a register kept in a place, :write :ignored for one that only the bridge
+;;;; writes, :window for a range that a register moves, and :default for what no line has. A machine that has a map loads XSPE_CORE_BUSMAP before it.
 
 (in-package :dev.bus.sample)
 
@@ -47,7 +47,7 @@
 (defbusmap sample-bus (:bits 32 :sizes (32) :order :le :lanes t :aligned :own
                        :default (:read (bridge-miss a) :write (bridge-miss a)))
   (ctrl      #x0 4 :value (sample-bridge-ctrl *bridge*))
-  (last-miss #x4 4 :value (sample-bridge-last-miss *bridge*) :access :ro)
+  (last-miss #x4 4 :value (sample-bridge-last-miss *bridge*) :write :ignored)
   (slot0     0 #x100000000
              :window ((aref (sample-bridge-base *bridge*) 0) (aref (sample-bridge-bytes *bridge*) 0))
              :read (dev-read (sample-bridge-slot0 *bridge*) off)

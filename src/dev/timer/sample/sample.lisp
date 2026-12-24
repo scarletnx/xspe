@@ -1,7 +1,8 @@
 ;;;; sample.lisp - sample timer: a countdown in guest cycles, one-shot or periodic.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shows named control bits, devfield and set-devfield, and time that comes from the machine, never the host.
+;;;; Shows named control bits, devfield and set-devfield, a register that moves with time alone (:moves), and time that
+;;;; comes from the machine, never the host.
 
 (in-package :dev.timer.sample)
 
@@ -18,7 +19,7 @@
 
 (defdevreg sample-timer ctrl   #x00 :fields ((enable 0) (periodic 1) (irq-enable 2)))
 (defdevreg sample-timer reload #x04)
-(defdevreg sample-timer count  #x08)
+(defdevreg sample-timer count  #x08 :moves t)
 (defdevreg sample-timer status #x0C :fields ((expired 0 1 :w1c))
   :write ((when (= (sample-timer-status tm) 0) (setf (dev-irq tm) 0))))
 

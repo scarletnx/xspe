@@ -20,8 +20,8 @@
   (cond ((= cmd 1)
          (aes-set-key (sample-crypto-key-ea c) 128)
          (aes-ecb-encrypt (sample-crypto-src-ea c) 16)
+         (set-devfield sample-crypto status done 1)
          (setf (sample-crypto-ops c) (+ (sample-crypto-ops c) 1)
-               (sample-crypto-status c) 1
                (dev-irq c) 1))
         ((/= cmd 0)
          (dev-refuse c +rf-bad-cmd+ "sample-crypto: unsupported command " (hex cmd 8))))

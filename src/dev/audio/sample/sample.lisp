@@ -1,7 +1,8 @@
 ;;;; sample.lisp - sample audio device: a few registers over a bank of voices.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shows :fields with a :w1c bit, a :wo data register, :keep, a reset value, and :rest for the offsets with no register.
+;;;; Shows :fields with a :w1c bit, a :wo data register that is kept (so that its two bytes may come one after the other),
+;;;; :keep, a reset value, and :rest for the offsets with no register.
 
 (in-package :dev.audio.sample)
 
@@ -14,6 +15,7 @@
   (ctrl 0 :type u32)
   (status 0 :type u32)
   (gain 32767 :type u32)
+  (sample 0 :type u32)
   (last-out 0 :type s32))
 
 (defdevice sample-audio :size #x1000 :lanes t :state (sample-audio a :declared t)
@@ -26,8 +28,8 @@
 (defdevreg sample-audio status #x04 :fields ((done 0 1 :w1c))
   :write ((when (= (sample-audio-status a) 0) (setf (dev-irq a) 0))))
 (defdevreg sample-audio gain   #x08 :keep #x7FFF :reset 32767)          ; Q15
-(defdevreg sample-audio sample #x0C :access :wo :keep 0                  ; signed 16 bits
-  :write ((setf (aref (saud-out (sample-audio-voices a)) 0) (sext 16 (logand v #xFFFF)))))
+(defdevreg sample-audio sample #x0C :access :wo :keep #xFFFF             ; signed 16 bits
+  :write ((setf (aref (saud-out (sample-audio-voices a)) 0) (sext 16 (sample-audio-sample a)))))
 
 (define-device-access sample-audio)
 
