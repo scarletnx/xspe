@@ -8,7 +8,6 @@ bus src/sys/q35/isa.lisp
 bus src/sys/wii/lle/starlet.lisp
 bus src/sys/xbox/ports.lisp
 commands src/dev/audio/msm6295/msm6295.lisp
-commands src/dev/audio/sb16/dsp.lisp
 commands src/dev/audio/tms5220/tms5220.lisp
 commands src/dev/bus/css/css.lisp
 commands src/dev/bus/virtio/ccw.lisp
