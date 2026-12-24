@@ -84,7 +84,7 @@
   ;; the cartridge drives all eight lines
   (cart (:decode #x1000 #x1000) :read (setq *residue* (cart-byte a)) :write (cart-write a v) :peek (cart-peek a))
   ;; the TIA only some of them (tia.lisp)
-  (tia  (:decode #x1080 #x0000) :read (tia-read a) :write (tia-write a v) :peek (tia-peek a))
+  (tia  (:decode #x1080 #x0000) :read (tia-read a) :write (tia-write (logand a #x3F) v) :peek (tia-peek a))
   (ram  (:decode #x1280 #x0080) :read (setq *residue* (riot-ram-byte a)) :write (riot-ram-write a v)
                                 :peek (riot-ram-byte a))
   (io   (:decode #x1280 #x0280) :read (setq *residue* (riot-io-read a)) :write (riot-io-write a v)
