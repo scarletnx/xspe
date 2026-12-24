@@ -60,7 +60,7 @@
   (picture-reg #xFF42 (random-bits))
   (picture-reg #xFF43 (random-bits))
   (picture-reg #xFF4A (random-of (random-below 144) (random-below 8) (random-near 143) (random-bits)))
-  (picture-reg #xFF4B (random-of (random-below 8) (random-near 7) (random-near 166) (random-bits)))
+  (picture-reg #xFF4B (random-of (random-below 8) (random-near 7) (random-near 166) 166 (random-bits)))
   nil)
 
 (defvar *picture-changes* 0)
