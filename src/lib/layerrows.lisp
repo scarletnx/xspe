@@ -9,11 +9,22 @@
 ;;;;     (colours i (vdp-cram-rgb i) :page 32 :marks *vdp-cram-marks*)    ; colour number I as #xRRGGBB
 ;;;;     (overflow n (setq *vdp-status* (logior *vdp-status* #x40))))     ; an event of the search, N the sprite's number
 ;;;;
+;;;; (:now WIDE HIGH) among them says how large the picture is, read as its line 0 is given, where that may be less than its :SIZE.
+;;;;
 ;;;;   (vdp-line y)      line Y begins: its values, its sprites, its program. The lines of a picture come in their order
 ;;;;   (vdp-pixel x y)   the processor's picture, #xRRGGBB
 ;;;;   (vdp-finish)      the processor's picture, all lines so far
 ;;;;
 ;;;; VDP-ROWS is the DEFINE-PICTURE-ROWS of it, for PRESENT:DEFINE-PICTURE-SHOW (:rows vdp-rows).
+;;;;
+;;;; A picture with a :BEAM is drawn a dot at a time, and its line is told when it is over:
+;;;;
+;;;;   (tia-dot x y p0 p1 ...)    what the chip gave at the dot X of line Y, in the :BEAM's order. The dots of a line come one after the other
+;;;;   (tia-changed)              a word of a :CHIP that the picture reads was written: the next dot looks at them again
+;;;;   (tia-pairs x y p0 p1 ...)  the :PAIRS of a clock: each one that is there is told. Where no dot is drawn X and Y are any numbers inside the picture
+;;;;   (tia-line y)               line Y is over
+;;;;
+;;;; A span is as many dots of a line as see the same words of the :CHIPs. A write that changes none of the values makes no span.
 ;;;;
 ;;;; The search goes through the table in its order until the :END or one sprite more than :MOST. It reads what the :CHIP and
 ;;;; the memories have as the line begins. The events of :MOST and :MEET are told once a line, a :TELL for each sprite; for a :MEET the search goes over the sprites' dots. A line's program is the backdrop, the layers that are on, the sprites and the
@@ -43,9 +54,10 @@
               lets :from-end t :initial-value body))))
 
 (defmacro define-layer-rows (name picture &rest given)
-  (let* ((of (core:layers-of picture)) (files (getf of :files)) (line (getf of :line)) (parts (getf of :parts)) (y (getf of :y)) (steps (getf of :steps)) (room (getf of :room))
+  (let* ((now (cdr (assoc :now given))) (given (remove :now given :key #'first)) (of (core:layers-of picture)) (files (getf of :files)) (line (getf of :line)) (parts (getf of :parts)) (y (getf of :y)) (steps (getf of :steps)) (room (getf of :room))
          (sprites (remove :layer parts :key #'first)) (package (symbol-package y))
-         (values-of (append (mapcar #'first line) (loop for (nil nil nil . p) in sprites append (list (getf p :first) (getf p :how-many)))))
+         (beam (getf of :beam)) (pairs (getf of :pairs)) (outs (mapcar #'first (getf beam :outs)))
+         (values-of (append (if beam (list (getf beam :first)) (mapcar #'first line)) (loop for (nil nil nil . p) in sprites append (list (getf p :first) (getf p :how-many)))))
          (said nil) (reads nil))
     (labels ((sym (fmt &rest args) (intern (string-upcase (apply #'format nil fmt args)) *package*))
              (its (what) (intern (string-upcase (format nil "~A" what)) package))
@@ -62,7 +74,9 @@
       (let ((begin (sym "~A-begin" name)) (rows (sym "~A-rows" name)) (*list* (sym "*~A-list*" name)) (*used* (sym "*~A-used*" name))
             (*values* (sym "*~A-values*" name)) (*words* (sym "*~A-program*" name)) (*order* (sym "*~A-order*" name)) (*solid* (sym "*~A-solid*" name)) (wide (first (getf of :size)))
             (ordered (loop for (nil nil nil . p) in sprites when (getf p :key) maximize (getf p :most))) (meets (some (lambda (s) (getf (cdddr s) :meet)) sprites))
-            (draws-of (loop for nil in sprites for k from 0 collect (sym "*~A-draws-~D*" name k))))
+            (draws-of (loop for nil in sprites for k from 0 collect (sym "*~A-draws-~D*" name k)))
+            (*beam* (sym "*~A-beam*" name)) (*spans* (sym "*~A-spans*" name)) (*filled* (sym "*~A-spans-used*" name)) (*of-line* (sym "*~A-line-spans*" name)) (*changed* (sym "*~A-changed*" name))
+            (*more* (sym "*~A-more-spans*" name)) (wide-as (lambda (w) `(unsigned-byte ,(core::layers-storage w)))))
         (labels ((put-value (reg form) `(setf (aref ,*values* ,(position reg values-of)) ,form))
                (read-as (x) (layer-rows-reads x reads))
                (add (word) `(setf (aref ,*words* at) ,word at (+ at 1)))
@@ -106,13 +120,15 @@
                    (if (getf p :next)
                        `(let ((link 0))
                           (declare (type u32 link))
-                          (dotimes (seen ,(getf p :count))
+                          (dotimes (seen ,(read-as (getf p :steps)))
                             (when (or (>= link ,(getf p :count)) (and (> seen 0) (= link 0))) (return))
                             (let ((,n link)) (declare (type u32 ,n)) ,body)))
                        `(dotimes (,n ,(getf p :count)) ,body)))))
           (let ((body
                   `(progn
-                     ,@(loop for (reg form) in line collect (put-value reg (read-as form)))
+                     ,@(if beam
+                           (list (put-value (getf beam :first) `(- ,*filled* (* ,*of-line* ,(getf beam :words)))) (add (word (getf of :beam-stage))))
+                           (loop for (reg form) in line collect (put-value reg (read-as form))))
                      ,(add (word 1))
                      ,@(loop for (kind nil stage . p) in parts
                              collect
@@ -158,7 +174,62 @@
                      ,@(when (getf of :mix) (list (add (word (getf of :mix)))))
                      ,(add (word (getf of :stage)))
                      (loop while (< at ,steps) do ,(add 0)))))
-            (let* ((colours (say (its "COLOURS"))) (unknown (set-difference given said)))
+            (let* ((colours (say (its "COLOURS")))
+                   (given-types `(declare (type u32 ,(getf of :x) ,@(when beam outs)) (ignorable ,(getf of :x) ,@(when beam outs))))
+                   (drawn
+                     (when beam
+                       (let ((most (getf beam :most)) (words (getf beam :words)))
+                         `((declaim (type (simple-array ,(funcall wide-as (getf beam :width)) (,(getf beam :dots))) ,*beam*) (type (simple-array u32 (,(getf beam :room))) ,*spans*)
+                                    (type u32 ,*filled* ,*of-line* ,*changed* ,*more*))
+                           (defvar ,*beam* (make-array ,(getf beam :dots) :element-type ',(funcall wide-as (getf beam :width)) :initial-element 0) "each dot of the picture's lines: what the chip gave, and its span")
+                           (defvar ,*spans* (make-array ,(getf beam :room) :element-type 'u32 :initial-element 0) "the spans of the picture's lines")
+                           (defparameter ,*filled* 0 "how many words of it the lines so far have")
+                           (defparameter ,*of-line* 0 "how many spans the line that is drawn has")
+                           (defparameter ,*changed* 0 "1: a word that the picture reads may be another one than the last span has")
+                           (defparameter ,*more* 0 "1: a line wanted more spans than there is room for, and it was said")
+                           (define-run-variables ,*beam* ,*spans* ,*filled* ,*of-line* ,*changed* ,*more*)
+                           (defun ,(sym "~A-changed" name) () (setq ,*changed* 1) nil)
+                           (defun ,(sym "~A-span" name) (,y)
+                             "the registers as they are now: another span of line Y, when it is the first or a value is another one"
+                             (declare (type u32 ,y) (ignorable ,y))
+                             (when (and (= ,y 0) (= ,*of-line* 0)) (setq ,*filled* 0))
+                             ,(layer-rows-let
+                               (getf of :lets) (list line) reads
+                               `(let ((at ,*filled*)
+                                      ,@(loop for w below words
+                                              collect (list (sym "WORD-~D" w) `(logior 0 ,@(loop for (nil word bit nil form) in (getf beam :line) when (= word w) collect `(wrap 32 (ash ,(read-as form) ,bit)))))))
+                                  (declare (type u32 at ,@(loop for w below words collect (sym "WORD-~D" w))))
+                                  (unless (and (> ,*of-line* 0) ,@(loop for w below words collect `(= (aref ,*spans* (+ (- at ,words) ,w)) ,(sym "WORD-~D" w))))
+                                    (if (= ,*of-line* ,most)
+                                        (progn (when (= ,*more* 0) (setq ,*more* 1) (rows-more ,(format nil "~(~A~)'s line, in spans of the same registers," name) ,most (+ ,most 1)))
+                                               (setq at (- at ,words)))
+                                        (setq ,*of-line* (+ ,*of-line* 1) ,*filled* (+ ,*filled* ,words)))
+                                    ,@(loop for w below words collect `(setf (aref ,*spans* (+ at ,w)) ,(sym "WORD-~D" w))))))
+                             (setq ,*changed* 0)
+                             nil)
+                           (defun ,(sym "~A-dot" name) (,(getf of :x) ,y ,@outs)
+                             ,(format nil "what the chip gave at a dot of line Y of ~(~A~)'s picture" name)
+                             ,given-types (declare (type u32 ,y))
+                             (when (or (= ,*of-line* 0) (/= ,*changed* 0)) (,(sym "~A-span" name) ,y))
+                             (setf (aref ,*beam* (+ (* ,y ,(getf beam :wide)) ,(getf of :x)))
+                                   (logior ,@(loop for (own bit) in (getf beam :outs) collect `(ash ,own ,bit)) (ash (- ,*of-line* 1) ,(getf beam :bits))))
+                             nil)
+                           ,@(when pairs
+                               (let ((what (say (getf pairs :event))))
+                                 `((defun ,(sym "~A-pairs" name) (,(getf of :x) ,y ,@outs)
+                                     ,(format nil "the pairs of ~(~A~)'s things that are at one dot now" name)
+                                     ,given-types (declare (type u32 ,y) (ignorable ,y))
+                                     ,(layer-rows-let
+                                       (getf pairs :lets) (list (getf pairs :test) (getf pairs :tests)) reads
+                                       `(when ,(read-as (getf pairs :test))
+                                          (let ((all (logior ,@(loop for test in (getf pairs :tests) for i from 0 collect `(if ,(read-as test) ,(ash 1 i) 0)))))
+                                            (declare (type u32 all))
+                                            ;; two at least
+                                            (when (/= (logand all (- all 1)) 0)
+                                              ,@(loop for (n both) in (getf pairs :pairs)
+                                                      collect `(when (= (logand all ,both) ,both) (let ((,(second what) ,n)) (declare (type u32 ,(second what))) ,(third what))))))))
+                                     nil))))))))
+                   (unknown (set-difference given said)))
               (when unknown (error "define-layer-rows ~A: ~A has no ~{~A~^, ~}" name picture (mapcar #'first unknown)))
               `(progn
                  (declaim (type (simple-array u32 (,(length values-of))) ,*values*) (type (simple-array u32 (,steps)) ,*words*)
@@ -171,6 +242,7 @@
                                    (defparameter ,*used* 0 "how many words of it the lines so far have")
                                    ,@(loop for d in draws-of collect `(defparameter ,d 0 "how many of them the program of the last line draws"))))
                  ,@(when ordered `((defvar ,*order* (make-array ,ordered :element-type 'u32 :initial-element 0) "the line's sprites' :ORDER")))
+                 ,@drawn
                  ,@(when meets `((defvar ,*solid* (make-array ,wide :element-type 'u8 :initial-element 0) "1: a sprite of the line has the dot")))
                  (define-run-variables ,*values* ,*words* ,@(when sprites (list* *list* *used* draws-of)) ,@(when ordered (list *order*)) ,@(when meets (list *solid*)))
                  (defun ,begin (,y)
@@ -183,19 +255,23 @@
                    nil)
                  (define-picture-rows ,rows
                    :isa ,picture :step ,(its (format nil "~A-step" picture)) :state (,(its (format nil "make-~A" picture)))
-                   :size ,(getf of :size) :x ,(getf of :x) :y ,y :colour ,(its "RGB") :idle 0
+                   :size ,(getf of :size) ,@(when now (list :now now)) :x ,(getf of :x) :y ,y :colour ,(its "RGB") :idle 0
                    :program (,steps k (aref ,*words* k))
                    :values ,(loop for r in values-of for i from 0 collect `(,r (aref ,*values* ,i)))
                    :memories (,@(loop for (m kind words) in files
                                       unless (eq kind :chip) collect (destructuring-bind (var form &rest keys) (cdr (say m)) `(,m ,words ,var ,form ,@keys)))
                               ,@(when sprites `((,(its "LIST") ,room i (aref ,*list* i) :words ,*used*)))
+                              ,@(when beam
+                                  `((,(its "BEAM") ,(getf beam :dots) i (aref ,*beam* i))
+                                    (,(its "SPANS") ,(getf beam :room) i (aref ,*spans* i) :words ,*filled*)))
                               (,(its "COLOURS") ,(getf of :colours) ,@(cdr colours))))
                  (defun ,(sym "~A-line" name) (y)
-                   ,(format nil "line Y of ~(~A~)'s picture begins" name)
+                   ,(format nil "line Y of ~(~A~)'s picture ~A" name (if beam "is over" "begins"))
                    (declare (type u32 y))
                    (when (< y ,(second (getf of :size)))
                      (,begin y)
-                     (,(sym "~A-line" rows) y))
+                     (,(sym "~A-line" rows) y)
+                     ,@(when beam `((setq ,*of-line* 0))))
                    nil)
                  (defun ,(sym "~A-finish" name) () (,(sym "~A-finish" rows)))
                  (defun ,(sym "~A-pixel" name) (x y)

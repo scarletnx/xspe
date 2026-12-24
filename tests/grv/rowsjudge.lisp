@@ -19,6 +19,11 @@
 (defparameter *rows-y* 0 "the line that is judged")
 (defparameter *rows-draw* 0)
 
+(defmacro judge-gives (nodes *nodes* register node)
+  "NODE into the REGISTER of the program NODES, when an instruction of it reads one: what depends on the line's number may all be in the row"
+  (let ((at (position register (third (assoc nodes core::*pixel-programs*)) :test (lambda (r it) (and (core::same-name-p r (car it)) (null (cdr it)))))))
+    (when at `(setf (aref ,*nodes* ,at) ,node))))
+
 (defmacro define-rows-judge (name &key rows states (pictures *rows-pictures*))
   (let* ((r (cdr (or (assoc rows lib::*picture-rows*) (error "define-rows-judge ~S: no DEFINE-PICTURE-ROWS ~S is loaded" name rows)))) (isa (getf r :isa)) (memories (getf r :memories))
          (paged (remove-if-not (lambda (m) (getf m :page)) memories)) (np (length paged)) (stride (getf r :stride)) (text (string-downcase (symbol-name name))))
@@ -28,13 +33,13 @@
       (let ((nodes (sym "~A-nodes")) (*nodes* (sym "*~A-nodes*")) (read (sym "~A-read")) (graph (sym "~A-graph"))
             (next (sym "*~A-next*")) (over (sym "*~A-over*")) (take (sym "~A-take")))
         `(progn
-           ;; address: a memory's number and 1 above bit 27, 0 for the row; then the word's place, four bytes each
+           ;; address: a memory's number and 1 above bit 27, 0 for the row, which has the line's number last; then the word's place, four bytes each
            (defun judge-memory (addr)
              (declare (type u32 addr))
              (let ((at (ash (logand addr #x0FFFFFFF) -2)))
                (declare (type u32 at))
                (case (ash addr -28)
-                 (0 ,(row 'at))
+                 (0 (if (= at ,stride) *rows-y* ,(row 'at)))
                  ,@(loop for m in memories for k from 1
                          collect
                          (list k
@@ -59,6 +64,7 @@
              (pixel-begin)
              (dotimes (k (length ,*nodes*)) (setf (aref ,*nodes* k) (pixel-const 0)))
              (setf (aref ,*nodes* (pixel-register ,nodes ,(getf r :x))) (judge-x))
+             (judge-gives ,nodes ,*nodes* ,(getf r :y) (judge-load (grv "const" :imm ,(* 4 stride))))
              ,@(loop for v in (getf r :values) for i from np
                      collect `(setf (aref ,*nodes* (pixel-register ,nodes ,@(if (consp v) v (list v)))) (judge-load (grv "const" :imm ,(* 4 i)))))
              (dotimes (k ,(getf r :words)) (,nodes (aref ,(getf r :program) (+ (* *rows-draw* ,(getf r :words)) k)) ,*nodes*))
