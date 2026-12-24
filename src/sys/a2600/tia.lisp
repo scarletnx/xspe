@@ -768,6 +768,8 @@
 (defdevreg tia-rd fire  (#xC :count 2) :access :ro :read (ash (inpt-fire (+ 4 i)) 7))
 (define-device-access tia-rd)
 
+;;; BY HAND (#4131): the lines that a read drives, and how many clocks after a write its register takes the byte, both
+;;; by the register's number in code (TIA-READ, TIA-WRITE). Wanted: a DEFDEVREG word for each.
 (defun tia-read (a)
   "a TIA read: the register the low four address lines name (A4 to A6 are not decoded for a
    read), driving only its lines; the data bus keeps the last byte on the rest [VCSFACTS

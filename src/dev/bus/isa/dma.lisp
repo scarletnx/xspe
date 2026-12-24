@@ -166,6 +166,8 @@
 (defdevreg isadma-ctl masks (#x0F :count 2 :stride 16) :place (aref (isadma-mask d) i) :keep #x0F :ones #xF0)
 (define-device-access isadma-ctl :read isadma-ctl-read :write isadma-ctl-write)
 
+;;; BY HAND (#4131): which controller or page register a PC port names, by ranges in code (C0h-DFh count by two).
+;;; Wanted: a device whose parts lie in windows of its own.
 (defun isadma-port-read (d port)
   "the byte at PC port PORT: 00h-0Fh controller 1, C0h-DFh controller 2 (even ports), 81h-8Fh the page registers"
   (declare (type isadma d) (type u32 port))

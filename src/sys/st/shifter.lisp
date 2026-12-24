@@ -78,6 +78,8 @@
 (defdevreg st-shf resolution #x60 :place *vid-mode* :keep #x03)
 (define-device-access st-shf)
 
+;;; BY HAND (#4131): the palette's words and the byte registers, chosen by the offset in code in SHIFTER-READ8 to
+;;; SHIFTER-WRITE16. Wanted: one device with registers of two widths.
 (defun shifter-read8 (off)
   "read a byte from Shifter offset OFF (0..#x63)"
   (declare (type u8 off))
