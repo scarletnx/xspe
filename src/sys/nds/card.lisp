@@ -423,36 +423,36 @@
 (defcommands card-plain
   :width 8 :items ((k) (aref *card-cmd* k))
   :doc "the card's commands at its start, plain ([MELONDS] src/NDSCart/CartCommon.cpp's ROMCommandStart)")
-(definsn card-plain card-plain-dummy "10011111"
+(definsn card-plain dummy "10011111"
   (setq *card-kind* 0))
-(definsn card-plain card-plain-header "00000000 -------------------- addr:12"
+(definsn card-plain header "00000000 -------------------- addr:12"
   (setq *card-kind* 1 *card-addr* addr))
-(definsn card-plain card-plain-chip-id "10010000"
+(definsn card-plain chip-id "10010000"
   (setq *card-kind* 2))
-(definsn card-plain card-plain-key1-on "00111100"
+(definsn card-plain key1-on "00111100"
   (key1-init (+ +bios7-store+ +key1-table-at+) *gamecode* 2) (setq *card-mode* 1))
 (define-commands card-plain :run card-plain-command)
 
 (defcommands card-key1
   :width 32
   :doc "KEY1's commands, the high word after decryption")
-(definsn card-key1 card-key1-chip-id "0001 ----------------------------"
+(definsn card-key1 chip-id "0001 ----------------------------"
   (setq *card-kind* 2))
 ;; a 4 KiB block of the secure area
-(definsn card-key1 card-key1-secure-area "0010 ------------ block:4 ------------"
+(definsn card-key1 secure-area "0010 ------------ block:4 ------------"
   (setq *card-kind* 1 *card-addr* (ash block 12)))
-(definsn card-key1 card-key1-game-mode "1010 ----------------------------"
+(definsn card-key1 game-mode "1010 ----------------------------"
   (setq *card-mode* 2))
 (define-commands card-key1 :run card-key1-command)    ; 4: KEY2 on, which the console's hardware does and undoes
 
 (defcommands card-game
   :width 8 :items ((k) (aref *card-cmd* k))
   :doc "a started game's commands")
-(definsn card-game card-game-read "10110111 addr:32" (:doc "below 8000h the card gives the 512 bytes at 8000h again")
+(definsn card-game read "10110111 addr:32" (:doc "below 8000h the card gives the 512 bytes at 8000h again")
   (setq *card-kind* 1 *card-addr* (if (< addr #x8000) (+ #x8000 (logand addr #x1FF)) addr)))
-(definsn card-game card-game-chip-id "10111000"
+(definsn card-game chip-id "10111000"
   (setq *card-kind* 2))
-(definsn card-game card-game-chip-id-again "10010000"
+(definsn card-game chip-id-again "10010000"
   (setq *card-kind* 2))
 (define-commands card-game :run card-game-command)
 

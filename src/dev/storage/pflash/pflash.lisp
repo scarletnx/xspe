@@ -102,11 +102,11 @@
   :width 8 :state (pflash f) :with ((c u32) (b u32))
   :unknown ((dev-refuse f +rf-sequence+ "pflash: " (hex b 2) " after " (hex c 2)) (read-array f))
   :doc "the second write of an erase or a lock")
-(definsn pflash-confirm pflash-confirm-d0 "11010000"
+(definsn pflash-confirm confirm-d0 "11010000"
   (setf (pflash-wcycle f) 0 (pflash-status f) (logior (pflash-status f) #x80)))
-(definsn pflash-confirm pflash-confirm-01 "00000001" (:when (= c #x60))
+(definsn pflash-confirm confirm-01 "00000001" (:when (= c #x60))
   (setf (pflash-wcycle f) 0 (pflash-status f) (logior (pflash-status f) #x80)))
-(definsn pflash-confirm pflash-confirm-read-array "11111111"
+(definsn pflash-confirm confirm-read-array "11111111"
   (read-array f))
 (define-commands pflash-confirm :run pflash-confirm)
 
@@ -121,30 +121,30 @@
             0)
   :doc "the Intel command set")
 
-(definsn pflash-command pflash-read-array "11111111" (read-array f) 0)
-(definsn pflash-command pflash-read-array-00 "00000000" (read-array f) 0)
-(definsn pflash-command pflash-read-array-f0 "11110000" (read-array f) 0)
-(definsn pflash-command pflash-clear-status "01010000" (setf (pflash-status f) 0) (read-array f) 0)
-(definsn pflash-command pflash-read-status "01110000" (setf (pflash-cmd f) #x70) 0)
-(definsn pflash-command pflash-device-id "10010000" (setf (pflash-cmd f) #x90) 0)
-(definsn pflash-command pflash-program "00010000"
+(definsn pflash-command read-array "11111111" (read-array f) 0)
+(definsn pflash-command read-array-00 "00000000" (read-array f) 0)
+(definsn pflash-command read-array-f0 "11110000" (read-array f) 0)
+(definsn pflash-command clear-status "01010000" (setf (pflash-status f) 0) (read-array f) 0)
+(definsn pflash-command read-status "01110000" (setf (pflash-cmd f) #x70) 0)
+(definsn pflash-command device-id "10010000" (setf (pflash-cmd f) #x90) 0)
+(definsn pflash-command program "00010000"
   (:then ((program f off size v) (setf (pflash-wcycle f) 0) 0))
   0)
-(definsn pflash-command pflash-program-40 "01000000"
+(definsn pflash-command program-40 "01000000"
   (:then ((program f off size v) (setf (pflash-wcycle f) 0) 0))
   0)
-(definsn pflash-command pflash-block-erase "0010-000" (:doc "20h, 28h: the block is all ones at once")
+(definsn pflash-command block-erase "0010-000" (:doc "20h, 28h: the block is all ones at once")
   (:then ((pflash-confirm f (pflash-cmd f) b b) 0))
   (erase f off)
   0)
-(definsn pflash-command pflash-lock "01100000" (:doc "block lock or unlock")
+(definsn pflash-command lock "01100000" (:doc "block lock or unlock")
   (:then ((pflash-confirm f (pflash-cmd f) b b) 0))
   0)
-(definsn pflash-command pflash-cfi-query "10011000"
+(definsn pflash-command cfi-query "10011000"
   ;; FFh reads the array, anything else stays in the query
   (:then ((if (= b #xFF) (read-array f) (setf (pflash-wcycle f) 1)) 0))
   0)
-(definsn pflash-command pflash-write-to-buffer "11101000"
+(definsn pflash-command write-to-buffer "11101000"
   (dev-refuse f +rf-buffer+ "pflash: write to buffer (E8h) is not described")
   (read-array f)
   0)
