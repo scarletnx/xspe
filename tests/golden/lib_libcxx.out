@@ -34,11 +34,14 @@ set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and decl
 set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 unordered_map: std::hash: needs of std::hash differ
 unordered_set: std::hash: needs of std::hash differ
+string_view: std::hash: needs of std::hash differ
+string: std::hash: needs of std::hash differ
+string: std::string: std::string is needed as CLASS and declared as ALIAS
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-52 headers, 39 refusals, 7 names promised and not yet declared
-5869 declarations, 763 refused
+56 headers, 42 refusals, 7 names promised and not yet declared
+6427 declarations, 809 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -75,6 +78,9 @@ set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and decl
 set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 unordered_map: std::hash: needs of std::hash differ
 unordered_set: std::hash: needs of std::hash differ
+string_view: std::hash: needs of std::hash differ
+string: std::hash: needs of std::hash differ
+string: std::string: std::string is needed as CLASS and declared as ALIAS
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
