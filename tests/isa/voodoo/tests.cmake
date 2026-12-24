@@ -6,6 +6,11 @@
 set(voodoo_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(voodoo_regs ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/regs.lisp)
 xspe_eval_test(voodoo_raster ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/raster.lisp)
+# the triangles and fills by their instructions (pixel.lisp, prim.lisp) against the same by hand (before.lisp) on random
+# registers, memories and vertices, with planted faults
+set(voodoo_draws ${voodoo_t}/before.lisp ${voodoo_t}/pixel.lisp)
+xspe_eval_test(voodoo_draw ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_draws} ${voodoo_t}/run.lisp)
+xspe_lower_test(voodoo_draw ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_draws})
 xspe_eval_test(voodoo_splan ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/splan.lisp)
 xspe_eval_test(voodoo_plan ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/plan.lisp)
 xspe_eval_test(voodoo_display ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/display.lisp)

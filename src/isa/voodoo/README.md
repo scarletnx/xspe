@@ -15,7 +15,9 @@ that rasterizes into memory.
 | `state.lisp` | the machine: registers, iterated parameters, frame and texture memory, counters, `vd-refuse` |
 | `format.lisp` | textureMode's formats as core formats, codes #x14000 + n |
 | `combine.lisp` | the combine units: one declared expression, `*vd-combine-expr*` |
-| `raster.lisp` | the reference Voodoo: coverage, parameters, TMUs, the pixel pipeline, fastfill, LFB and texture writes |
+| `raster.lisp` | the reference Voodoo's shared parts: dither, W-float, texture levels and formats, fog, blend, LFB and texture writes |
+| `pixel.lisp` | a pixel's rules as instructions (`VDPX`): clip, stipple, depth, TMUs, chroma, mask, combine, alpha test, fog, blend, stores |
+| `prim.lisp` | a primitive's set-up, rows and iterated values as instructions; `vd-triangle` and `vd-fastfill` run the programs |
 | `sem.lisp` | `defvd`: each register write's meaning; `vd-write`, the decoder |
 | `cost.lisp` | the cost model (`:role :gpu`, graphics clocks) |
 | `plan.lisp` | `vd-op-plan`: the presenter's operations onto instructions, or refused with a reason |
