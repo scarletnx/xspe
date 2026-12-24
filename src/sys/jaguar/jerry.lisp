@@ -14,7 +14,7 @@
 (defparameter *jrisc-refusals* 0)
 (defparameter *dsp-sram* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
 
-;;; The registers, 16 bits each. $B000-$CFFF is the DSP's SRAM and no register (jerry-read16).
+;;; The registers, 16 bits each. $B000-$CFFF is the DSP's SRAM and no register (the bus map below).
 (defdevice jerry :size #x10000 :width 16)
 (defdevreg jerry jpit1         #x0000 :var *jpit1* :access :wo)
 (defdevreg jerry jpit2         #x0002 :var *jpit2* :access :wo :write ((setq *jpit-cnt* v)))
@@ -59,38 +59,26 @@
             (tom-raise-irq #x0010)))))  ; bit 4 in Tom INT1: Jerry IRQ
   nil)
 
-(defun jerry-sram-r8 (off)
-  (declare (type u32 off))
-  (aref *dsp-sram* (logand off #x1FFF)))
-
 (defun jerry-sram-w8 (off v)
   (declare (type u32 off) (type u8 v))
   (setf (aref *dsp-sram* (logand off #x1FFF)) v)
   nil)
 
-(defun jerry-read16 (off)
-  "Read 16-bit register/SRAM from Jerry ($F10000 + OFF)."
+(defun jerry-sram-r16 (off)
   (declare (type u32 off))
-  (let ((o (logand off #xFFFE)))
-    (declare (type u32 o))
-    (if (and (>= o #xB000) (< o #xD000))
-        (let ((s (- o #xB000)))
-          (declare (type u32 s))
-          (logior (ash (jerry-sram-r8 s) 8) (jerry-sram-r8 (+ s 1))))
-        (jerry-reg-read o))))
+  (logior (ash (aref *dsp-sram* off) 8) (aref *dsp-sram* (+ off 1))))
 
-(defun jerry-write16 (off v)
-  "Write 16-bit register/SRAM to Jerry ($F10000 + OFF)."
+(defun jerry-sram-w16 (off v)
   (declare (type u32 off) (type u16 v))
-  (let ((o (logand off #xFFFE)))
-    (declare (type u32 o))
-    (if (and (>= o #xB000) (< o #xD000))
-        (let ((s (- o #xB000)))
-          (declare (type u32 s))
-          (jerry-sram-w8 s (ldb (byte 8 8) v))
-          (jerry-sram-w8 (+ s 1) (ldb (byte 8 0) v)))
-        (jerry-reg-write o v)))
+  (setf (aref *dsp-sram* off) (ldb (byte 8 8) v)
+        (aref *dsp-sram* (+ off 1)) (ldb (byte 8 0) v))
   nil)
+
+;; The DSP's SRAM lies in the middle of the registers: its line stands first. JERRY-READ16 and JERRY-WRITE16 take
+;; the offset from $F10000. The bytes are the board's (bus.lisp): a map needs the size, its lines answer 16 bits alone.
+(defbusmap jerry (:bits 16 :sizes (8 16) :order :be :aligned :even :open 0)
+  (dsp-sram  #xB000 #x2000  :read (jerry-sram-r16 off) :write (jerry-sram-w16 off v) :sizes (16))
+  (registers #x0000 #x10000 :read (jerry-reg-read off) :write (jerry-reg-write off v) :sizes (16)))
 
 (defun jerry-read32 (off)
   (declare (type u32 off))
