@@ -99,7 +99,7 @@
   nil)
 
 ;; Hollywood/Latte system registers; both address windows are the same registers
-(defdevice hollywood :size #x10000)
+(defdevice hollywood :size #x10000 :aligned t)
 (defdevreg hollywood timer (#x010) :access :ro :read (wrap 32 (ash (ppu-timebase) -5)))
 (defdevreg hollywood intsr (#x030 :count 3 :stride 8) :place (aref *lt-intsr* i) :fields ((causes 0 32 :w1c)))
 (defdevreg hollywood intmr (#x034 :count 3 :stride 8) :place (aref *lt-intmr* i))
@@ -114,10 +114,10 @@
 (defdevreg hollywood ipc-arm-msg  (#x408 :count 3 :stride #x10) :place (aref *ipc-arm-msg* i))
 (defdevreg hollywood ipc-arm-ctrl (#x40C :count 3 :stride #x10) :place (aref *ipc-arm-ctrl* i))
 (defdevreg hollywood chip-rev-id #x5A0 :access :ro :read #xCAFE0021)
-(define-device-access hollywood :read hollywood-register-read :write hollywood-register-write)
+(define-device-access hollywood :read hollywood-read32 :write hollywood-write32)
 
 ;; Latte GPU: the two display controllers, the CP's ring and the blank counter
-(defdevice latte :size #x10000)
+(defdevice latte :size #x10000 :aligned t)
 (defdevreg latte d1grph-enable #x6100 :place *tv-enabled* :access :ro
   :write ((setq *tv-enabled* (if (/= (logand v 1) 0) 1 0))))
 (defdevreg latte d1grph-control #x6104 :place *tv-fb-fmt* :access :ro :write ((setq *tv-fb-fmt* (logand v 3))))
@@ -143,30 +143,4 @@
 ;; the ring is drained as it is written
 (defdevreg latte cp-rb-wptr #x8014 :place *cp-rb-wptr* :access :ro :write ((setq *cp-rb-wptr* v *cp-rb-rptr* v)))
 (defdevreg latte vbl-count  #x8040 :place *vbl-count* :access :ro)
-(define-device-access latte :read latte-register-read :write latte-register-write)
-
-;;; BY HAND (#4131): an unaligned offset is no register, which a device's declaration cannot say (it drops the
-;;; offset's bits 1..0). Wanted: DEFDEVICE.
-(defun hollywood-read32 (off)
-  "Read 32-bit Hollywood/Latte system register at offset OFF from 0D800000h/0D000000h."
-  (declare (type u32 off))
-  (if (= (logand off 3) 0) (hollywood-register-read off) 0))
-
-(defun hollywood-write32 (off v)
-  "Write 32-bit Hollywood/Latte system register at offset OFF from 0D800000h/0D000000h."
-  (declare (type u32 off v))
-  (when (= (logand off 3) 0) (hollywood-register-write off v))
-  nil)
-
-;;; BY HAND (#4131): an unaligned offset is no register, which a device's declaration cannot say (it drops the
-;;; offset's bits 1..0). Wanted: DEFDEVICE.
-(defun latte-read32 (off)
-  "Read 32-bit Latte GPU / display controller register at offset OFF from 0C200000h."
-  (declare (type u32 off))
-  (if (= (logand off 3) 0) (latte-register-read off) 0))
-
-(defun latte-write32 (off v)
-  "Write 32-bit Latte GPU / display controller register at offset OFF from 0C200000h."
-  (declare (type u32 off v))
-  (when (= (logand off 3) 0) (latte-register-write off v))
-  nil)
+(define-device-access latte :read latte-read32 :write latte-write32)
