@@ -1,8 +1,7 @@
-;;;; android-widget.lisp - Java classes of android-widget, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-widget.lisp - Java classes of android-widget, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -3275,8 +3274,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~ImageView;")
   (:enums "MATRIX" "FIT_XY" "FIT_START" "FIT_CENTER" "FIT_END" "CENTER" "CENTER_CROP" "CENTER_INSIDE")
   (:field "$VALUES" "[~ImageView$ScaleType;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "MATRIX" :self (java-new :self "(~String;I)V" (dex-const-string "MATRIX") 0))
@@ -9123,8 +9121,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~TextView;")
   (:enums "NORMAL" "SPANNABLE" "EDITABLE")
   (:field "$VALUES" "[~TextView$BufferType;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "NORMAL" :self (java-new :self "(~String;I)V" (dex-const-string "NORMAL") 0))

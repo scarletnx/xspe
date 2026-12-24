@@ -1,8 +1,7 @@
-;;;; android-os.lisp - Java classes of android-os, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-os.lisp - Java classes of android-os, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -134,8 +133,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~AsyncTask;")
   (:enums "PENDING" "RUNNING" "FINISHED")
   (:field "$VALUES" "[~AsyncTask$Status;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "PENDING" :self (java-new :self "(~String;I)V" (dex-const-string "PENDING") 0))

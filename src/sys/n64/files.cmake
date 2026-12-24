@@ -4,7 +4,7 @@
 # PIF, the memory map, the boot, the picture, the run loop
 # (src/sys/n64/README.md). Each file is loaded after those it calls. The
 # thread machinery (src/core/sched) comes first: the RSP runs as one of its
-# units on a host thread (rspthr.lisp).
+# units on a host thread (rspunit.lisp).
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
@@ -12,9 +12,10 @@ list(APPEND XSPE_LISP
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_BUSMAP}
     ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS}
     ${XSPE_CORE_WAITTURN}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/rspthr.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rspunit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rdram.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp

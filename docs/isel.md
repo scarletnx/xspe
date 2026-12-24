@@ -812,12 +812,22 @@ and says how many of each. An instruction that the set says has no plan has
 none here: it runs in the interpreter, which is right whoever says so. The solver's own answers are in no set: a false "no
 counterexample" would make each proof empty.
 
+What a change makes dearer or loses, only a search of the kits shows:
+`tools/ci/plan-compare.py NEW OLD` compares the plan files of two runs of
+xspe-ci's `plans.yml`, by instruction and by the conditions of its variants.
+It exits 1 when something is dearer or lost, and 3 when it cannot judge a
+difference, which it names: another body at the same price, say, or a file that
+is no list of plans.
+
 A set's plan holds, but it may not be the cheapest: only a search finds what
 a new tile or a new price makes cheaper. So `auto` looks at the tree's own
 work, which is what differs from the nearest commit of a remote's main:
 
 * in a file that decides a plan's price (`xspe_plan_set_judges`: each file that
-  a search reads, except the guests' instructions), the tree takes no set;
+  a search reads, except the guests' instructions), the tree takes no set, but
+  for one that was searched with that work: a set of a commit of the tree's own,
+  with nothing of the kind changed after it. So a plan group is built from its
+  own sets before it is on main;
 * in a guest's instructions, the tree takes the set's plans and not its
   refusals. The old plan of an instruction that changed does not hold, and
   the build searches it. What the set has no plan for, the build searches

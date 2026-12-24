@@ -1,8 +1,7 @@
-;;;; android-icu.lisp - Java classes of android-icu, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-icu.lisp - Java classes of android-icu, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -304,7 +303,7 @@
                              case-8
                              (return-from switch-1 (dex-aget-wide operands 5))
                              case-9
-                             (return-from switch-1 0)
+                             (return-from switch-1 (dex-int-to-double 0))
                              case-10
                              (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(~String;)V"
                                           (java-string "snx: plural rule operand " ("~String;" left) " in "

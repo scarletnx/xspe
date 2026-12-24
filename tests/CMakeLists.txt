@@ -631,6 +631,13 @@ add_test(NAME core_unitslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
     "-DFILES=${core_unit_files}" -DSLIPS=${xspe_tests}/core/unitslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_unitslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/unitslips
     -P ${xspe_tests}/core/devregslips.cmake)
+# two units in windows of time (src/core/sched/unit.lisp), a thread of each played by the test: what each leaves, and when it is done
+set(core_unitwin_sched)
+foreach(f package hosts table hooks conc wait run host)
+    list(APPEND core_unitwin_sched ${PROJECT_SOURCE_DIR}/src/core/sched/${f}.lisp)
+endforeach()
+xspe_eval_test(core_unitwin ${XSPE_CORE} ${xspe_tests}/core/unitwinbuild.lisp ${XSPE_LIB} ${core_unitwin_sched} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS} ${xspe_tests}/core/devregbox.lisp ${xspe_tests}/core/unittoy.lisp ${xspe_tests}/core/unitwin.lisp)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
@@ -1255,6 +1262,11 @@ xspe_eval_test(core_branch ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0}
     ${PROJECT_SOURCE_DIR}/src/isa/spu/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/cost.lisp
     ${xspe_tests}/core/branch.lisp)
+# lavapipe's ICD manifest, for the tests that draw on a CPU device and never on a card: /usr/local has the one of a Mesa
+# built by hand, /usr a distribution's, whose name may leave the processor out (Debian, Ubuntu)
+find_file(XSPE_LVP_ICD NAMES lvp_icd.${CMAKE_HOST_SYSTEM_PROCESSOR}.json lvp_icd.x86_64.json lvp_icd.json
+    PATHS /usr/local/share/vulkan/icd.d /usr/share/vulkan/icd.d NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH
+    DOC "lavapipe's Vulkan ICD manifest, for the tests")
 # can the compiler build and run a 32-bit i486 program (the lower_*_i486 tests below, rec_vr4300_i486)?
 include(CheckCSourceRuns)
 set(CMAKE_REQUIRED_FLAGS "-m32 -march=i486")
@@ -2021,6 +2033,7 @@ xspe_lower_test(spucmp ${XSPE_CORE} ${XSPE_SPU_PXC8I} ${CMAKE_CURRENT_SOURCE_DIR
 xspe_lower_test(spuops ${XSPE_CORE} ${XSPE_SPU_PXC8I} ${CMAKE_CURRENT_SOURCE_DIR}/lower/spuops.lisp)
 xspe_lower_test(ppu ${XSPE_CORE} ${XSPE_PPC} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ppu.lisp)
 xspe_lower_test(rsx ${XSPE_CORE} ${XSPE_RSX} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsx.lisp)
+xspe_lower_test(rsx_hostdraw ${XSPE_CORE} ${XSPE_RSX} ${XSPE_RSX_HOST} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsxhost.lisp)
 # untouched src/isa/rsx/nv406e.lisp witness: rsx-display-check unswitches (logbitp 0 w) out of the y loop
 add_test(NAME lower_rsx_loopopts_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_rsx_loopopts_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=rsx_loopopts_c
@@ -2441,6 +2454,8 @@ if(Python3_Interpreter_FOUND)
     # trees; then the build's own binary, each option and setting its --help lists
     add_test(NAME docs_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-docs.py)
     add_test(NAME ci_check_docs COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-docs.py)
+    # what a change's plan searches found against those before it (tools/ci/plan-compare.py), on small plan sets
+    add_test(NAME ci_plan_compare COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-plan-compare.py)
     # the sys/ boundary guard (tools/ci/check-sys.py): keeps GPU/CPU host backend specifics out of src/sys/
     add_test(NAME sys_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-sys.py)
     add_test(NAME ci_check_sys COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-sys.py)

@@ -1,8 +1,7 @@
-;;;; android-webkit.lisp - Java classes of android-webkit, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-webkit.lisp - Java classes of android-webkit, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -54,8 +53,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~ConsoleMessage;")
   (:enums "TIP" "LOG" "WARNING" "ERROR" "DEBUG")
   (:field "$VALUES" "[~ConsoleMessage$MessageLevel;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "TIP" :self (java-new :self "(~String;I)V" (dex-const-string "TIP") 0))
@@ -775,8 +773,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~WebSettings;")
   (:enums "NORMAL" "SINGLE_COLUMN" "NARROW_COLUMNS" "TEXT_AUTOSIZING")
   (:field "$VALUES" "[~WebSettings$LayoutAlgorithm;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "NORMAL" :self (java-new :self "(~String;I)V" (dex-const-string "NORMAL") 0))
@@ -796,8 +793,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~WebSettings;")
   (:enums "ON" "ON_DEMAND" "OFF")
   (:field "$VALUES" "[~WebSettings$PluginState;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "ON" :self (java-new :self "(~String;I)V" (dex-const-string "ON") 0))
@@ -812,8 +808,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~WebSettings;")
   (:enums "NORMAL" "HIGH" "LOW")
   (:field "$VALUES" "[~WebSettings$RenderPriority;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "NORMAL" :self (java-new :self "(~String;I)V" (dex-const-string "NORMAL") 0))
@@ -828,8 +823,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~WebSettings;")
   (:enums "FAR" "MEDIUM" "CLOSE")
   (:field "$VALUES" "[~WebSettings$ZoomDensity;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "FAR" :self (java-new :self "(~String;I)V" (dex-const-string "FAR") 0))
