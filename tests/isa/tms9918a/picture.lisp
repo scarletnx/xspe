@@ -12,7 +12,7 @@
   "MODE 0 to 7: M1, M2 and M3 as its bits 0 to 2; 8: the display off. The sprites' size with it"
   (declare (type u32 mode))
   (picture-reg 0 (logior (logand (random-bits) #xFD) (if (logbitp 2 mode) 2 0)))
-  (picture-reg 1 (logior (logand (random-bits) #xA3) (if (= mode 8) 0 #x40) (if (logbitp 0 mode) #x10 0) (if (logbitp 1 mode) 8 0)))
+  (picture-reg 1 (logior (logand (random-bits) #xA7) (if (= mode 8) 0 #x40) (if (logbitp 0 mode) #x10 0) (if (logbitp 1 mode) 8 0)))
   nil)
 
 (defun picture-sprites (near)
