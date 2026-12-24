@@ -20,7 +20,7 @@
 (defparameter *vu-window-unknown* 0 "accesses of a register this file does not know")
 
 ;;; The control registers of 48-63 by CFC2's numbers, lane x: register N at offset 4 (N - 16)
-(defdevice vu-control :size #x400 :width 32 :state (vu u :declared t)
+(defdevice vu-control :size #x40 :width 32 :state (vu u :declared t)
   :rest (progn (setq *vu-window-unknown* (wrap 64 (+ *vu-window-unknown* 1))) 0)
   :rest-write ((setq *vu-window-unknown* (wrap 64 (+ *vu-window-unknown* 1)))))
 (defdevreg vu-control status #x00 :place (vu-status u) :keep #x00000FFF)

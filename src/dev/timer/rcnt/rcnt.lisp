@@ -145,9 +145,11 @@
     (setf (rcnt-fired b) 0)
     f))
 
-;;; a counter's registers, 16 bytes apart as the PS1 lays them; a write does its own store, a :ro register's
+;;; The counters' registers, 16 bytes apart as the PS1 lays them. How wide COUNT and TARGET are and which bits MODE keeps
+;;; is the bank's (RCNT-TOP, RCNT-WMASK), so a write's own form stores them
 (defdevice counter :size #x80 :width 32 :state (rcnt b :declared t))
 (defdevreg counter count (#x0 :count 6 :stride 16) :access :ro :place (aref (rcnt-count b) i)
+  :read (aref (rcnt-count b) i) :moves t
   :write ((setf (aref (rcnt-count b) i) (logand v (aref (rcnt-top b) i)))))
 (defdevreg counter mode (#x4 :count 6 :stride 16) :access :ro :place (aref (rcnt-mode b) i) :read-acts t
   :read (let ((m (aref (rcnt-mode b) i)))
