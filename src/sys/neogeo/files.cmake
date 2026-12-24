@@ -8,6 +8,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/lspc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/z80bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
