@@ -24,10 +24,12 @@ CHIP = """(defpackage :toy (:use :cl :core))
 (declaim (notinline chip-wrote))
 (defmacro def-chip-hook (name) `(defun ,name (x) (declare (ignore x)) nil))
 (def-chip-hook chip-wrote)
+(defmacro def-chip (name) `(progn (defdevice ,name :size 4) (defdevreg ,name ,'id 0)))
 """
 HEAD = """(in-package :toy)
 (declaim (type u8 *cmd* *addr*) (type u32 *mode*) (type (simple-array u8 (16)) *kept*)
-         (type (simple-array (signed-byte 16) (8)) *tone*) (type s32 *bias*))
+         (type (simple-array (signed-byte 16) (8)) *tone*) (type s32 *bias*)
+         (type (simple-array u8 (16384)) *disc* *card*) (type (simple-array u8 (512)) *page*))
 (defparameter *cmd* 0)
 (defparameter *addr* 0)
 (defparameter *mode* 0)
@@ -35,6 +37,9 @@ HEAD = """(in-package :toy)
 (defparameter *kept* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *tone* (make-array 8 :element-type '(signed-byte 16) :initial-element 0))
 (defparameter *bias* 0)
+(defparameter *disc* (make-array 16384 :element-type 'u8 :initial-element 0))
+(defparameter *card* (make-array 16384 :element-type 'u8 :initial-element 0))
+(defparameter *page* (make-array 512 :element-type 'u8 :initial-element 0))
 """
 OLD = HEAD + """
 (defun toy-byte (step b)
@@ -54,7 +59,10 @@ OLD = HEAD + """
       (progn (setf (chip-word c) w (chip-at c) 0)
              (case (logand (ash w -8) 15)
                (1 (setf (chip-sum c) (logand w #xFF) (chip-wide c) (ash (logand w #xFF) 32)))
-               (2 (setf (chip-left c) (logand w 3)))))
+               (2 (setf (chip-left c) (logand w 3)))
+               (4 (setf (chip-sum c) (aref *disc* (logand (ash w -12) #x3FFF))))
+               (5 (setf (chip-sum c) (aref *page* (logand (ash w -12) 511))))
+               (6 (setf (chip-sum c) (core::host-mem-read8 (logand w #xFFFFF000))))))
       (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (wrap 32 (+ w 1)) w)) (chip-at c) (+ (chip-at c) 1) (chip-left c) (- (chip-left c) 1)))
   nil)
 """
@@ -73,6 +81,9 @@ NEW = HEAD + """
 (definsn toy-words set "-------------------- 0001 value:8" (setf (chip-sum c) value (chip-wide c) (ash value 32)))
 (definsn toy-words mix "-------------------- 0010 ------ n:2"
   (:then (:times n (setf (chip-sum c) (logxor (chip-sum c) (if (= (chip-mode c) 2) (wrap 32 (+ w 1)) w))))))
+(definsn toy-words disc "------ at:14 0100 --------" (setf (chip-sum c) (aref *disc* at)))
+(definsn toy-words page "----------- at:9 0101 --------" (setf (chip-sum c) (aref *page* at)))
+(definsn toy-words load "page:20 0110 --------" (setf (chip-sum c) (core::host-mem-read8 (ash page 12))))
 (define-commands toy-words :take toy-take)
 """
 CARD = ['--set', 'toy-card', '--feed', '(toy-byte k item)', '--cut', '--right', '(logxor *addr* #xC3)']
@@ -91,10 +102,19 @@ CASES = [
     ('a byte more', CARD, [], [(':times 3', ':times 4')], 1, 'sequences differ'),
     ('another answer to a right sum alone', CARD, [], [('#x47 #x4E', '#x46 #x4E')], 1, 'sequences differ'),
     ('another place', CARD, [], [('(+ i 1)) b)', '(+ i 2)) b)')], 1, 'sequences differ'),
-    ('an answer in one mode alone', CARD, [], [('(= *mode* 3) #x80 0', '(= *mode* 3) #x81 0')], 1, 'sequences differ'),
+    ('an answer in one mode alone', [*CARD, '--among', '*mode*=0,1,2,3'], [], [('(= *mode* 3) #x80 0', '(= *mode* 3) #x81 0')], 1, 'sequences differ'),
     ('a place in a signed table', CARD, [], [('(logand (+ i 1) 7)', '(logand (+ i 2) 7)')], 1, 'sequences differ'),
     ('a signed value that is kept', CARD, [], [('(setf (aref *tone* 2) (sext 8 b))', '(setf (aref *tone* 2) b)')], 1, 'sequences differ'),
     ('a sign', CARD, [], [('(< *bias* 0)', '(< *bias* 1)')], 1, 'sequences differ'),
+    ('a sector 256 bytes on', WORDS, [], [('(aref *disc* at)', '(aref *disc* (logand (+ at 256) #x3FFF))')], 1, 'sequences differ'),
+    ('a sector one block on', WORDS, [], [('(aref *disc* at)', '(aref *disc* (logxor at 2048))')], 1, 'sequences differ'),
+    ('a sector half the disc on', WORDS, [], [('(aref *disc* at)', '(aref *disc* (logxor at 8192))')], 1, 'sequences differ'),
+    ('the right sector of the wrong medium', WORDS, [], [('(aref *disc* at)', '(aref *card* at)')], 1, 'sequences differ'),
+    ('a byte of a page 256 on', WORDS, [], [('(aref *page* at)', '(aref *page* (logxor at 256))')], 1, 'sequences differ'),
+    ('the right byte of another memory', WORDS, [], [('(aref *page* at)', '(aref *disc* at)')], 1, 'sequences differ'),
+    ('guest memory one page on', WORDS, [], [('(ash page 12)', '(ash (logxor page 1) 12)')], 1, 'sequences differ'),
+    ('guest memory 2 MiB on', WORDS, [], [('(ash page 12)', '(ash (logxor page 512) 12)')], 1, 'sequences differ'),
+    ('guest memory 2 GiB on', WORDS, [], [('(ash page 12)', '(ash (logxor page #x80000) 12)')], 1, 'sequences differ'),
     ("a register's variable", CARD, [], [('*level* (logand', '(logand *level* 127) (logand')], 1, 'sequences differ'),
     ("a function's argument", CARD, [], [('(chip-kick (+ i 4))', '(chip-kick (+ i 5))')], 1, 'events (CHIP-KICK'),
     ('the argument of a hook that does nothing', CARD, [], [('(chip-wrote 1)', '(chip-wrote 2)')], 1, 'events (CHIP-WROTE'),

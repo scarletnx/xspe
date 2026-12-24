@@ -60,6 +60,8 @@
 ;;;;
 ;;;;   (command-word NAME COMMAND (FIELD FORM) ...)   ; the first item, made at run time, each FORM cut to its field
 ;;;;   (command-of 'NAME item)                        ; -> the command's name or NIL, and its fields as a plist (build time)
+;;;;   (command-case NAME item ((COMMAND ...) FORM ...) ... (t FORM ...))   ; which one a first item is, at run time: a CASE
+;;;;                                                  ; whose forms have the fields of their command; no other file asks its bits
 ;;;;
 ;;;; A count (:takes, :times) is asked for when the command comes, before its body, in a set with :LEFT; with each item in the
 ;;;; others. ISA-LISTING, ISA-ENCODE and the rest of isa.lisp know the first item of a set's commands as of any ISA.
@@ -84,7 +86,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defcommands define-commands item command-set command-word command-of))
+  (export '(defcommands define-commands item command-set command-word command-of command-case))
 
   (defvar *command-sets* (make-hash-table :test 'eq) "NAME -> DEFCOMMANDS's options, a plist")
 
@@ -321,6 +323,23 @@
              ,@(loop for (f pos bits) in (insn-fields i)
                      for given = (find f fields :key #'first :test #'string=)
                      when given collect `(ash (ldb (byte ,bits 0) ,(second given)) ,pos)))))
+
+(defmacro command-case (set word &rest clauses)
+  "the header"
+  (let ((names nil) (other '(progn nil)))
+    (loop for ((key . forms) . more) on clauses
+          do (cond ((not (eq key t))
+                    (dolist (n (if (listp key) key (list key)))
+                      (let ((i (find-insn set (command-symbol set (symbol-name n)))))
+                        (when (getf (insn-props i) :when)
+                          (error "COMMAND-CASE ~S: ~A has a :when, which only the unit can ask" set (insn-name i)))
+                        (when (assoc i names) (error "COMMAND-CASE ~S: ~A stands there twice" set (insn-name i)))
+                        (push (cons i `(progn ,@forms)) names))))
+                   (more (error "COMMAND-CASE ~S: a clause after the one of all others" set))
+                   (t (setq other `(progn ,@forms)))))
+    `(let ((insn ,word))
+       (declare (type (unsigned-byte ,(getf (command-set set) :width)) insn) (ignorable insn))
+       ,(command-tree set (lambda (i) (let ((c (assoc i names))) (if c (cdr c) other))) other))))
 
 (defmacro defcommands (name &rest options &key (width 32) state with (order :be) items item word left at step begin done unknown answers more doc)
   "the header"

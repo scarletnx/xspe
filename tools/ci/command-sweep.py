@@ -23,12 +23,13 @@ items, '(> (vif-left *v*) 0)'; one that no sequence brings to its end is no pass
 for a count above that. --right FORM: one item in eight is what FORM
 gives at that moment, where a right transfer needs one that chance does not find: a checksum, a key.
 
-The state: every variable that the old or new file names, and every slot of the structures among them and of --let's
-(--let '*v*=(make-vif)' makes one). Before each sequence the scalars and the arrays of up to 2048 elements get values, of one of
-64 settings; larger arrays hold a pattern from the start and are compared at the end. Guest memory is a pattern and a write to
-it an event. A function of another file of the machine is an event with its arguments and answers with a number made of them,
-unless it only reads; so is a hook (declaimed notinline, in whatever file of the machine), which a build defines again: what
-stands there may do nothing, and a call of it that is lost is a fault all the same.
+The state: every variable that the old or new file names, and every slot of the structures among them and of --let's (--let
+'*v*=(make-vif)' makes one). Before each sequence the scalars and the arrays of up to 2048 elements get values, of one of 64
+settings; larger arrays hold a pattern from the start and are compared at the end. Guest memory is a pattern and a write to it an
+event. What stands at a place is a mix of its whole address and of which memory or array it is: a sector read from the wrong place,
+or out of the wrong medium, is another one. A function of another file of the machine is an event with its arguments and answers
+with a number made of them, unless it only reads; so is a hook (declaimed notinline, in whatever file of the machine), which a build
+defines again: what stands there may do nothing, and a call of it that is lost is a fault all the same.
 
 Then the old text's own numbers are changed, one after the other, each in two ways, and the sweep has to see each of these
 planted faults (--no-plant: not now). One that it does not see is printed with its line: a number that the sweep never uses is
@@ -71,15 +72,27 @@ SMALL = 2048  # an array of so many elements is set and compared with each seque
 LISP = r"""
 (defparameter *cs-first* nil)
 (defparameter *cs-open* nil) ; the sequences whose command was still open after all the items
-(defun cs-value (i turn bits)
-  (let ((h (* (+ i 1 (* turn 977)) 11400714819323198485)))
+(defun cs-value (i memory bits)
+  "what stands at I of MEMORY: a mix of all the bits of I and of which memory it is, so that what is read from another block, or
+from the right block of another medium, is another number"
+  (let ((h (sweep-at memory i)))
     (ldb (byte bits 0) (case (ldb (byte 3 50) h)
                          (0 (ldb (byte 3 40) h))
                          (1 (if (logbitp 41 h) -1 (ash 1 (mod (ldb (byte 8 42) h) bits))))
                          (2 (aref *sweep-numbers* (mod (ldb (byte 16 32) h) (length *sweep-numbers*))))
-                         (t (ash h -7))))))
-(defun cs-fill (x turn bits &optional lo hi)  ; LO and HI: the bounds of a type that has a sign
-  (dotimes (i (length x)) (setf (aref x i) (let ((v (cs-value i turn bits))) (if lo (sweep-fit v lo hi) v)))))
+                         (t (if (> bits 32) (sweep-mix h 1) h))))))
+(defparameter *cs-patterns* nil) ; (an array's NAME . what it holds under each setting), each made once
+(defun cs-pattern (name) (or (cdr (assoc name *cs-patterns*)) (cdar (push (cons name (make-array 65 :initial-element nil)) *cs-patterns*))))
+(defun cs-fill (x name setting bits &optional lo hi)  ; LO and HI: the bounds of a type that has a sign
+  (let ((was (cs-pattern name)) (memory (sweep-memory (sweep-mix name setting))))
+    (cond ((aref was setting) (replace x (aref was setting)))
+          (t (dotimes (i (length x)) (setf (aref x i) (let ((v (cs-value i memory bits))) (if lo (sweep-fit v lo hi) v))))
+             (setf (aref was setting) (copy-seq x))))))
+(defun cs-load (bits a)
+  "for a --feed that puts something of its own at some addresses: what stands at A of the guest's memory, BITS wide"
+  (sweep-load bits a 32 (sweep-memory 77) nil))
+(defun cs-store (bits a v) (sweep-store bits a v 32 (sweep-memory 77) nil))
+(defun cs-hash-large (x name) (if (equalp x (aref (cs-pattern name) 64)) 9 (cs-hash x))) ; 9: nothing was stored in it
 (defun cs-hash (x) (let ((h 5)) (dotimes (i (length x)) (setq h (sweep-mix h (sweep-num (aref x i))))) h))
 (defun cs-sequence (seq items)
   ;; -> the hash of all that the sequence gave
@@ -91,9 +104,10 @@ LISP = r"""
         (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil)
         (if (= item -2) (setq item (cs-right)))
         (when (= item -3)                               ; to the command's end; the state is compared there
-          (dotimes (j *cs-fill*)
-            (unless (cs-open) (return))
-            (setq h (sweep-mix h (sweep-num (cs-feed (cs-value j seq *cs-width*) k seq))) k (+ k 1)))
+          (let ((more (sweep-memory seq)))
+            (dotimes (j *cs-fill*)
+              (unless (cs-open) (return))
+              (setq h (sweep-mix h (sweep-num (cs-feed (cs-value j more *cs-width*) k seq))) k (+ k 1))))
           (when (cs-open) (push seq *cs-open*))
           (setq h (sweep-mix (sweep-mix (sweep-mix h *sweep-sum*) *sweep-order*) (cs-state)))
           (when *sweep-show*
@@ -143,6 +157,8 @@ def made_by_forms(texts, types, elements):
     """the variables that a DEFDEVREG (its :VAR, or *DEVICE-NAME*) and DEFINE-EVENT-SLOTS (the clock) declare, into TYPES and ELEMENTS"""
     devices = {}
     forms = [acc.read_form(t, m.start())[0] for t in texts for m in re.finditer(r'\((?:defdevice|defdevreg|define-event-slots)\s', t)]
+    # one that a macro writes, (defdevice ,name ...), has no name yet
+    forms = [f for f in forms if isinstance(f[1], str) or f[0].lower() == 'define-event-slots']
     for form in forms:
         if form[0].lower() == 'defdevice':
             devices[bare(form[1])] = dict(zip([str(x).lower() for x in form[2::2]], form[3::2]))
@@ -160,6 +176,10 @@ def made_by_forms(texts, types, elements):
             elements.setdefault(name, width)
         else:
             types.setdefault(name, width)
+
+
+def crc(name):
+    return zlib.crc32(name.encode())
 
 
 def bounds(bits):
@@ -181,7 +201,7 @@ def program(package, numbers, stubs, lets, scalars, small, large, settings, star
         lines.append(f'(defun cs-put-{lo} (s) ' + ' '.join(
             f'(setf {n} {acc.fitted(f"(aref s {lo + j})", scalars[n])})' for j, n in enumerate(names[lo:lo + 12])) + ' nil)')
     lines.append('(defun cs-put (setting) (let ((s (aref *cs-settings* setting))) ' + ' '.join(f'(cs-put-{lo} s)' for lo in parts)
-                 + ' ' + ' '.join(f'(cs-fill {a} (+ setting {100 * i}) {bounds(b)})' for i, (a, b) in enumerate(small))
+                 + ' ' + ' '.join(f'(cs-fill {a} {crc(a)} setting {bounds(b)})' for a, b in small)
                  + ' ' + ' '.join(start) + ' s))')
     digest = '7'
     for n in scalars:
@@ -189,8 +209,8 @@ def program(package, numbers, stubs, lets, scalars, small, large, settings, star
     lines.append('(defun cs-state (&optional show) (if show (list ' + ' '.join(f'"{n}" (sweep-num {n})' for n in scalars)
                  + f') {digest}))')
     lines.append('(defun cs-small () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash {a})))' for a, _ in small) + ' h))')
-    lines.append('(defun cs-large () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash {a})))' for a, _ in large) + ' h))')
-    lines.append('(defun cs-fill-large () ' + ' '.join(f'(cs-fill {a} {900 + i} {bounds(b)})' for i, (a, b) in enumerate(large)) + ' nil)')
+    lines.append('(defun cs-large () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash-large {a} {crc(a)})))' for a, _ in large) + ' h))')
+    lines.append('(defun cs-fill-large () ' + ' '.join(f'(cs-fill {a} {crc(a)} {SETTINGS} {bounds(b)})' for a, b in large) + ' nil)')
     lines.append(f'(defun cs-feed (item k seq) (declare (ignorable item k seq)) {feed})')
     lines.append(f'(defun cs-cut () {cut or "nil"} nil)')
     lines.append(f'(defun cs-right () {right})')
