@@ -6,15 +6,11 @@ bus src/sys/neogeo/z80bus.lisp
 bus src/sys/ps3/hw/mem.lisp
 bus src/sys/q35/isa.lisp
 bus src/sys/xbox/ports.lisp
-commands src/dev/audio/msm6295/msm6295.lisp
 commands src/dev/audio/sb16/dsp.lisp
-commands src/dev/audio/tms5220/tms5220.lisp
 commands src/dev/bus/css/css.lisp
 commands src/dev/bus/virtio/ccw.lisp
 commands src/dev/net/bt/bcm.lisp
 commands src/dev/net/c3705/ca.lisp
-commands src/dev/soc/tegra/dsi.lisp
-commands src/dev/soc/tegra/host1x.lisp
 commands src/dev/storage/ata/atapi.lisp
 commands src/dev/storage/ckd/ccw.lisp
 commands src/dev/storage/nvme/admin.lisp
@@ -24,11 +20,7 @@ commands src/dev/storage/sdcard/sdcard.lisp
 commands src/dev/storage/sdcard/sdio.lisp
 commands src/dev/usb/core/usbdev.lisp
 commands src/dev/usb/xhci/xhci.lisp
-commands src/isa/nv2a/pfifo.lisp
 commands src/isa/pica/cmd.lisp
-commands src/isa/rsx/fifo.lisp
-commands src/isa/spu/mfc.lisp
-commands src/sys/amiga/custom.lisp
 commands src/sys/cyber/console.lisp
 commands src/sys/cyber/mt679.lisp
 commands src/sys/dreamcast/gdrom.lisp
@@ -45,8 +37,6 @@ commands src/sys/nds/card.lisp
 commands src/sys/nds/rtc.lisp
 commands src/sys/nds/save.lisp
 commands src/sys/nds/spi.lisp
-commands src/sys/ps1/cdrom.lisp
-commands src/sys/ps1/mdec.lisp
 commands src/sys/ps2/ipu.lisp
 commands src/sys/ps3/hw/flash.lisp
 commands src/sys/ps3/hw/lv1.lisp

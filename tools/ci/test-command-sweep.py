@@ -132,6 +132,10 @@ CASES = [
     ('the same, taken as given', [*CARD, '--unseen', '(> step 5000)'], TWICE, [], 0, 'taken as given: --unseen (> step 5000)'),
     ('a variable that is no number', CARD, [('(if (= *mode* 3)', '(if (and *name* (= *mode* 3))')], [], 1, 'asked for and not varied'),
     ('faults not planted', [*CARD, '--no-plant'], [], [], 1, 'no faults planted'),
+    ('an answer inside a list', ['--set', 'toy-card', '--feed', '(list k (toy-byte k item))', *CARD[4:]], [], [('#x47 #x4E', '#x46 #x4E')], 1,
+     'sequences differ'),
+    ('an answer that is a structure', ['--set', 'toy-card', '--feed', '(progn (toy-byte k item) *chip*)', *CARD[4:]], [], [], 1,
+     'NO PASS: --feed answers a structure'),
     ('a set that is not there', ['--set', 'toy-none', *CARD[2:]], [], [], 2, ''),
 ]
 

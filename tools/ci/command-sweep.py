@@ -11,8 +11,9 @@ build: ctil's evaluator, one run a side. access-sweep.py does the same for regis
         --feed '(card-answer (logand seq 1) (+ k 1) item)' --cut
 
 FORM feeds one item: ITEM is the word or byte, K its number since the unit was last selected (from 0), SEQ the number of the
-sequence. It has the same text on both sides. --cut: the sequences are cut and begun again, as a chip select does it (K is 0
-again; a FORM after --cut is run there); without it a sequence is one stream.
+sequence. Its answer, a number, a list of numbers or an array, is compared. It has the same text on both sides. --cut: the
+sequences are cut and begun again, as a chip select does it (K is 0 again; a FORM after --cut is run there); without it a
+sequence is one stream.
 
 The sequences: a first item of every value of the bits that the new set decodes (all bytes, where they are bytes), each
 --repeat times with other operands, then --length items (default: four more than the longest command of a fixed length
@@ -94,6 +95,12 @@ from the right block of another medium, is another number"
 (defun cs-store (bits a v) (sweep-store bits a v 32 (sweep-memory 77) nil))
 (defun cs-hash-large (x name) (if (equalp x (aref (cs-pattern name) 64)) 9 (cs-hash x))) ; 9: nothing was stored in it
 (defun cs-hash (x) (let ((h 5)) (dotimes (i (length x)) (setq h (sweep-mix h (sweep-num (aref x i))))) h))
+(defparameter *cs-odd* nil) ; the feed answered something that is not compared
+(defun cs-answer (x)
+  (setq *sweep-odd* nil)
+  (let ((n (if (and (arrayp x) (not (stringp x))) (cs-hash x) (sweep-num x))))
+    (when *sweep-odd* (setq *cs-odd* t))
+    n))
 (defun cs-sequence (seq items)
   ;; -> the hash of all that the sequence gave
   (setq *sweep-turn* (mod seq 64))
@@ -107,14 +114,14 @@ from the right block of another medium, is another number"
           (let ((more (sweep-memory seq)))
             (dotimes (j *cs-fill*)
               (unless (cs-open) (return))
-              (setq h (sweep-mix h (sweep-num (cs-feed (cs-value j more *cs-width*) k seq))) k (+ k 1))))
+              (setq h (sweep-mix h (cs-answer (cs-feed (cs-value j more *cs-width*) k seq))) k (+ k 1))))
           (when (cs-open) (push seq *cs-open*))
           (setq h (sweep-mix (sweep-mix (sweep-mix h *sweep-sum*) *sweep-order*) (cs-state)))
           (when *sweep-show*
             (format t "at ~D: to the command's end, number ~D events~{ ~A~} state~{ ~A~}~%" n k (reverse *sweep-events*) (cs-state t))))
         (if (< item 0)
             (unless (= item -3) (cs-cut) (setq k 0))
-            (let* ((r (sweep-num (cs-feed item k seq))) (s (cs-state)))
+            (let* ((r (cs-answer (cs-feed item k seq))) (s (cs-state)))
               (when *sweep-show*
                 (format t "at ~D: item ~X, number ~D = ~X events~{ ~A~} state~{ ~A~}~%" n item k r (reverse *sweep-events*) (cs-state t)))
               (setq h (sweep-mix (sweep-mix (sweep-mix (sweep-mix h r) *sweep-sum*) *sweep-order*) s) k (+ k 1))))))
@@ -228,6 +235,7 @@ ALL = """(cs-fill-large)
 (dotimes (i (length *cs-seqs*)) (format t "h ~D ~X~%" i (cs-sequence i (aref *cs-seqs* i))))
 (format t "large ~X~%" (cs-large))
 (dolist (i *cs-open*) (format t "open ~D~%" i))
+(when *cs-odd* (format t "odd~%"))
 """
 
 # a planted fault: found at the first sequence that gives something else than HASHES, or by the large arrays at the end
@@ -607,6 +615,9 @@ def sweep(args, root, work) -> int:
         code = 1
     if lost:
         print(f'  NO PASS: asked for and not varied (--fixed NAME takes one as given): {" ".join(lost)}')
+        code = 1
+    if any(line == 'odd' for r in results for line in r.stdout.splitlines()):
+        print('  NO PASS: --feed answers a structure or a function, which is not compared: end it with what is to be compared, or with nil')
         code = 1
     if huge:
         print(f'  NO PASS: arrays that are not compared (--fixed NAME takes one as given): {" ".join(huge)}')
