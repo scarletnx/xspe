@@ -245,13 +245,21 @@
 
 ;;; ---- the registers ------------------------------------------------------------------------------
 
+;; The external registers, 1024 words from #x1EF00000: each keeps what is written; two fills' controls and the
+;; transfer's trigger then act (GPU-EXT-ACT).
+(defdevice gpu-ext :size #x1000 :rest (aref *gpu-ext* (ash off -2)) :rest-write ((setf (aref *gpu-ext* (ash off -2)) v)))
+(defdevreg gpu-ext fill-control (#x01C :count 2 :stride 16) :place (aref *gpu-ext* (+ 7 (* i 4)))
+  :write ((gpu-ext-act (+ 7 (* i 4)))))
+(defdevreg gpu-ext transfer-trigger #xC18 :place (aref *gpu-ext* #x306) :write ((gpu-ext-act #x306)))
+(define-device-access gpu-ext :read gpu-ext-read :write gpu-ext-write)
+
 (defun ctr-gpu-io-read (addr)
   "the GPU register at physical ADDR"
   (declare (type u32 addr))
   (cond ((and (>= addr +gpu-pica-io+) (< addr (+ +gpu-pica-io+ (* 4 #x300))))
          (aref (isa.pica:pg-regs (gpu)) (ash (- addr +gpu-pica-io+) -2)))
         ((and (>= addr +gpu-io+) (< addr +gpu-pica-io+))
-         (aref *gpu-ext* (ash (- addr +gpu-io+) -2)))
+         (gpu-ext-read (- addr +gpu-io+)))
         (t 0)))
 
 (defun gpu-ext-act (i)
@@ -302,9 +310,7 @@
                              (gpu-run-list (* 8 (ldb (byte 28 0) (aref (isa.pica:pg-regs g) (+ #x23A ch))))
                                            (* 8 (ldb (byte 20 0) (aref (isa.pica:pg-regs g) (+ #x238 ch)))))))))))
         ((and (>= addr +gpu-io+) (< addr +gpu-pica-io+))
-         (let ((i (ash (- addr +gpu-io+) -2)))
-           (setf (aref *gpu-ext* i) value)
-           (gpu-ext-act i))))
+         (gpu-ext-write (- addr +gpu-io+) value)))
   nil)
 
 (defun ctr-gpu-reset ()
