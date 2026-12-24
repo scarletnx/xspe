@@ -665,7 +665,6 @@
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-pll-ai-ext* 0 *hw-pll-ai* 0
         *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-at* 32
-        *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
         *hw-sha-ctrl* 0 *hw-sha-src* 0
         *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
         *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0
@@ -713,6 +712,7 @@
           (aref *ios-fd-pos* i) 0))
   (dotimes (i +hw-seeprom-words+)
     (setf (aref *hw-seeprom* i) 0))
+  (hw-aes-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1307,6 +1307,49 @@
 (defdevreg hw-nand eccbuf  #x10014 :place *hw-nand-eccbuf*)
 (define-device-access hw-nand)
 
+(defun hw-aes-ctrl-write (v)
+  "HW_AES_CTRL written: bit 31 runs the engine over (v & FFFh) + 1 blocks, bit 30 asks for the interrupt"
+  (declare (type u32 v))
+  (setq *hw-aes-ctrl* (logandc2 v #x80000000))
+  (when (/= (logand v #x80000000) 0)
+    (let ((nbytes (ash (+ 1 (logand v #xFFF)) 4)))
+      (declare (type u32 nbytes))
+      (if (/= (logand v #x10000000) 0)
+          (progn
+            (let ((iv-src (if (= (logand v #x04000000) 0) *hw-aes-iv* *hw-aes-cur-iv*)))
+              (dotimes (i 16)
+                (setf (aref *hw-aes-save-key* i) (aref *ios-aes-key* i)
+                      (aref *hw-aes-save-iv* i) (aref *ios-aes-iv* i)
+                      (aref *ios-aes-key* i) (aref *hw-aes-key* i)
+                      (aref *ios-aes-iv* i) (aref iv-src i))))
+            (ios-aes-run (if (= (logand v #x08000000) 0) 1 0)
+                         *hw-aes-src*
+                         *hw-aes-dst*
+                         nbytes)
+            (dotimes (i 16)
+              (setf (aref *hw-aes-cur-iv* i) (aref *ios-aes-iv* i)
+                    (aref *ios-aes-key* i) (aref *hw-aes-save-key* i)
+                    (aref *ios-aes-iv* i) (aref *hw-aes-save-iv* i))))
+          (dotimes (i nbytes)
+            (hw-dma-write8 (wrap 32 (+ *hw-aes-dst* i))
+                           (hw-dma-read8 (wrap 32 (+ *hw-aes-src* i))))))
+      (setq *hw-aes-src* (wrap 32 (+ *hw-aes-src* nbytes))
+            *hw-aes-dst* (wrap 32 (+ *hw-aes-dst* nbytes))))
+    (when (/= (logand v #x40000000) 0)
+      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+)
+            *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-aes+))
+      (hw-update-irqs))))
+
+;; the AES engine (0D020000h-0D02001Ch; UNVERIFIED live): the key and the IV are FIFOs written a word at a time
+(hw-device hw-aes)
+(defdevreg hw-aes ctrl #x20000 :place *hw-aes-ctrl* :reset 0 :access :ro :write ((hw-aes-ctrl-write v)))
+(defdevreg hw-aes src  #x20004 :place *hw-aes-src* :reset 0)
+(defdevreg hw-aes dst  #x20008 :place *hw-aes-dst* :reset 0)
+(defdevreg hw-aes key  #x2000C :access :ro :read 0 :write ((hw-aes-fifo-push *hw-aes-key* v)))
+(defdevreg hw-aes iv   #x20010 :access :ro :read 0 :write ((hw-aes-fifo-push *hw-aes-iv* v)))
+(defdevreg hw-aes none (#x20014 :count 3) :access :ro :read 0)
+(define-device-access hw-aes)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1362,11 +1405,7 @@
         ;; Hollywood AI MMIO window (0D806C00h-0D806C0Fh / 0D006C00h-0D006C0Fh)
         ((and (>= off #x6C00) (< off #x6C10)) (ai-read32 (- off #x6C00)))
         ((and (>= off #x10000) (< off #x10018)) (hw-nand-read off))
-        ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
-        ((= off #x20000) *hw-aes-ctrl*)
-        ((= off #x20004) *hw-aes-src*)
-        ((= off #x20008) *hw-aes-dst*)
-        ((and (>= off #x2000C) (<= off #x2001C)) 0)
+        ((and (>= off #x20000) (< off #x20020)) (hw-aes-read off))
         ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
         ((= off #x30000) *hw-sha-ctrl*)
         ((= off #x30004) *hw-sha-src*)
@@ -1525,42 +1564,7 @@
         ((= off #x1F0) nil)             ; HW_OTP_DATA is read-only
         ((= off #x214) nil)             ; HW_VERSION is read-only
         ((and (>= off #x10000) (< off #x10018)) (hw-nand-write off v))
-        ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
-        ((= off #x20000)
-         (setq *hw-aes-ctrl* (logandc2 v #x80000000))
-         (when (/= (logand v #x80000000) 0)
-           (let ((nbytes (ash (+ 1 (logand v #xFFF)) 4)))
-             (declare (type u32 nbytes))
-             (if (/= (logand v #x10000000) 0)
-                 (progn
-                   (let ((iv-src (if (= (logand v #x04000000) 0) *hw-aes-iv* *hw-aes-cur-iv*)))
-                     (dotimes (i 16)
-                       (setf (aref *hw-aes-save-key* i) (aref *ios-aes-key* i)
-                             (aref *hw-aes-save-iv* i) (aref *ios-aes-iv* i)
-                             (aref *ios-aes-key* i) (aref *hw-aes-key* i)
-                             (aref *ios-aes-iv* i) (aref iv-src i))))
-                   (ios-aes-run (if (= (logand v #x08000000) 0) 1 0)
-                                *hw-aes-src*
-                                *hw-aes-dst*
-                                nbytes)
-                   (dotimes (i 16)
-                     (setf (aref *hw-aes-cur-iv* i) (aref *ios-aes-iv* i)
-                           (aref *ios-aes-key* i) (aref *hw-aes-save-key* i)
-                           (aref *ios-aes-iv* i) (aref *hw-aes-save-iv* i))))
-                 (dotimes (i nbytes)
-                   (hw-dma-write8 (wrap 32 (+ *hw-aes-dst* i))
-                                  (hw-dma-read8 (wrap 32 (+ *hw-aes-src* i))))))
-             (setq *hw-aes-src* (wrap 32 (+ *hw-aes-src* nbytes))
-                   *hw-aes-dst* (wrap 32 (+ *hw-aes-dst* nbytes))))
-           (when (/= (logand v #x40000000) 0)
-             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+)
-                   *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-aes+))
-             (hw-update-irqs))))
-        ((= off #x20004) (setq *hw-aes-src* v))
-        ((= off #x20008) (setq *hw-aes-dst* v))
-        ((= off #x2000C) (hw-aes-fifo-push *hw-aes-key* v))
-        ((= off #x20010) (hw-aes-fifo-push *hw-aes-iv* v))
-        ((and (>= off #x20014) (<= off #x2001C)) nil)
+        ((and (>= off #x20000) (< off #x20020)) (hw-aes-write off v))
         ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
         ;; EXEC (bit 31) compresses (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC*
         ;; into *HW-SHA-H* and advances *HW-SHA-SRC*.
