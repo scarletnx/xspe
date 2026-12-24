@@ -46,6 +46,8 @@
           (ret (intrinsic :pointer-precedes p)))
         (:function "pointer_builtin" ((p (:ptr :int))) :bool (:clause "[any]")
           (ret (intrinsic :builtin-pointer-comparison p)))
+        (:class "traits" (:clause "[any]" :template ((:type X))) (:alias "same" () "true_type"))
+        (:function "type_as_value" () :bool (:clause "[any]") (ret (static ("traits" :int) "same")))
         (:function "adl_qualified" ((x :int)) :void (:clause "[any]") (adl "std::swap" () x x))
         (:function "adl_shape" ((x :int)) :void (:clause "[any]") (adl "swap" x))
         (:function "adl_no_argument" () :void (:clause "[any]") (adl "swap" ()))

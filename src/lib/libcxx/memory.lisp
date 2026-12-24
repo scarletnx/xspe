@@ -294,8 +294,7 @@
         (if-constexpr (requires () (:expr (mcall a "select_on_container_copy_construction")))
           (ret (mcall a "select_on_container_copy_construction"))
           (ret a)))
-      ;; the draft's is a type; the containers read a value, so it stays one until they say ::value
-      (:variable "is_always_equal" :bool (:static t :constexpr t) (static (:dep ("__always_equal" Alloc) "type") "value"))
+      (:alias "is_always_equal" () (:dep ("__always_equal" Alloc) "type"))
       (:method "allocate" ((a (:ref Alloc)) (n "size_type")) "pointer" (:static t :constexpr t :nodiscard t)
         (ret (mcall a "allocate" n)))
       (:method "deallocate" ((a (:ref Alloc)) (p "pointer") (n "size_type")) :void (:static t :constexpr t)

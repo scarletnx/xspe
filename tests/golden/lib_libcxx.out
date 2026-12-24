@@ -23,6 +23,7 @@ any: std::c::f: the class has no member b
 any: std::both::f: the class has no member none
 any: std::pointer_order: :POINTER-PRECEDES takes 2 operands
 any: std::pointer_builtin: :builtin-pointer-comparison asks about an (op ...)
+any: std::type_as_value: traits::same is a type, not a value
 any: std::adl_qualified: an adl call names std::swap unqualified
 any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
 any: std::adl_no_argument: an adl call of swap needs an argument

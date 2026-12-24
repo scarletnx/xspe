@@ -201,7 +201,7 @@
          (ret (mcall this "assign" str)))
        (:method "operator=" ((str (:rref "basic_string"))) (:ref "basic_string")
          (:constexpr t :noexcept (or (static "alloc_traits::propagate_on_container_move_assignment" "value")
-                                     "alloc_traits::is_always_equal"))
+                                     (static "alloc_traits::is_always_equal" "value")))
          (ret (mcall this "assign" ("move" str))))
        (:method "operator=" ((t_ (:ref (:const S)))) (:ref "basic_string")
          (:constexpr t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer"))
@@ -422,7 +422,7 @@
            (ret (deref this))))
        (:method "assign" ((str (:rref "basic_string"))) (:ref "basic_string")
          (:constexpr t :noexcept (or (static "alloc_traits::propagate_on_container_move_assignment" "value")
-                                  "alloc_traits::is_always_equal"))
+                                  (static "alloc_traits::is_always_equal" "value")))
          (when (p= ("addressof" str) this) (ret (deref this)))
          (if-constexpr (static "alloc_traits::propagate_on_container_move_assignment" "value")
            (progn
@@ -544,7 +544,7 @@
          (ret (mcall (make "view" (mcall this "data") (@ "size_")) "copy" s n pos)))
        (:method "swap" ((str (:ref "basic_string"))) :void
          (:constexpr t :noexcept (or (static "alloc_traits::propagate_on_container_swap" "value")
-                                     "alloc_traits::is_always_equal"))
+                                     (static "alloc_traits::is_always_equal" "value")))
          (if-constexpr (static "alloc_traits::propagate_on_container_swap" "value")
            (adl "swap" (:using "std::swap") (@ "alloc_") (field str "alloc_")))
          ("std::swap" (@ "data_") (field str "data_"))
