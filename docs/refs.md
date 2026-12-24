@@ -1422,6 +1422,16 @@ they belong to.
   GPL-2.0 WITH Linux-syscall-note, read for facts only: `_IOC_NRBITS` 8,
   `_IOC_TYPEBITS` 8, `_IOC_SIZEBITS` 14, `_IOC_DIRBITS` 2, `_IOC_WRITE` 1,
   `_IOC_READ` 2 (src/core/kmd.lisp's KMD-IOC, :linux).
+- **[LNX-ASPACE]** Linux 6.18.60, GPL-2.0-only, read for facts only: where a
+  32-bit x86 process ends, `IA32_PAGE_OFFSET`, is C0000000h under the
+  personality ADDR_LIMIT_3GB and FFFFE000h else on a 64-bit kernel
+  (`arch/x86/include/asm/page_64_types.h`, SHA-256
+  `fc9b57203f78df9f4b5e5e94a915965a2fc733cfa09555b881435ea9f2cdeaaf`) and
+  `CONFIG_PAGE_OFFSET` on a 32-bit one (`page_32_types.h`,
+  `2f2d21b047d6ec5fd1708389579369e725f07726ef7bd734e95909cbb6ca9ea3`),
+  C0000000h by default (`arch/x86/Kconfig`). `vm.mmap_min_addr` is 4096 by
+  default upstream (`mm/Kconfig`, DEFAULT_MMAP_MIN_ADDR), and 65536 in the
+  distributions' kernels, here too (src/hostisa/space.lisp, LINUX-I386).
 - **[FBSDIOC]** FreeBSD 15.1-RELEASE-p6, `/usr/include/sys/ioccom.h` (SHA-256
   `bbbbcdbc6ba54e69598e9a330f879dd2258aef5161d9ca88c95a520c336d6de5`),
   BSD-3-Clause: `IOCPARM_SHIFT` 13, `IOC_VOID` 0x20000000, `IOC_OUT`
@@ -7296,6 +7306,16 @@ read 2026-12-12; no licence stated.
   used in part; C to F refused (error 487, ERROR_INVALID_ADDRESS). A
   reservation at 90000000h stays after the process that made it has ended,
   and another process's VirtualFree releases it.
+- **[W32-9XSPACE]** Microsoft Knowledge Base, Q125691, "Overview of the
+  Windows 95 Virtual Address Space Layout", reviewed 1995-09-25 (read
+  2026-12-23 as techshelps.github.io/MSDN/KB/Source/win32sdk/q125691.htm;
+  also ftp.microsoft.com's MISC/KB/en-us/125/691.HTM in the mirror
+  ftp.zx.net.nz/pub/Patches): 0 to 4 MB "exists for compatibility with
+  applications based on Windows version 3.1x and MS-DOS"; 4 MB to 2 GB "the
+  private address space for each Win32 process"; 2 to 3 GB "a shared address
+  space that contains memory mapped files and the 16-bit components"; 3 to
+  4 GB "reserved for the system's use" (src/hostisa/space.lisp, WIN98; what
+  is free in the shared arena is [W32-9X]'s measurement).
 - **[W32-KEYMSG]** Microsoft Learn, "Keyboard Input Overview" (Win32,
   updated 2026-07-08, retrieved 2026-12-14), "Keystroke Message Flags":
   lParam's low word the repeat count; the high word's low byte the scan
@@ -7498,6 +7518,44 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
 - **[JFIF]** Eric Hamilton, C-Cube Microsystems. *JPEG File Interchange
   Format*, version 1.02, 1 September 1992 (later ITU-T T.871): the APP0
   segment's fields. *(unverified: from memory)*
+- **[BMPFILE]** Microsoft. *BITMAPFILEHEADER structure (wingdi.h)*, Win32
+  apps, learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-bitmapfileheader
+  (page of 2024-02-22, read 2026-12-23): a bitmap file's first 14 bytes:
+  src/lib/mediafmt/bmp.lisp.
+- **[BMPINFO]** Microsoft. *BITMAPINFOHEADER structure (wingdi.h)*, Win32
+  apps, .../api/wingdi/ns-wingdi-bitmapinfoheader (page of 2024-02-22, read
+  2026-12-23): the 40-byte header, "Color Tables" (the RGBQUADs or the three
+  masks after it), "Calculating Surface Stride" (rows of whole DWORDs).
+- **[BMPV5]** Microsoft. *BITMAPV5HEADER structure (wingdi.h)*, Win32 apps,
+  .../api/wingdi/ns-wingdi-bitmapv5header (page of 2024-02-22, read
+  2026-12-23): bV5BitCount's table (the depths, their masks with BI_RGB, the
+  high byte of 32 bits not used, masks contiguous and apart), the V4 and V5
+  fields, top-down pictures never compressed. It does not say which colour a
+  pixel takes that run-length data skips.
+- **[BMPRLE]** Microsoft. *Bitmap Compression*, Win32 apps,
+  learn.microsoft.com/en-us/windows/win32/gdi/bitmap-compression (page of
+  2025-03-11, read 2026-12-23): BI_RLE8 and BI_RLE4, encoded and absolute
+  mode, the escapes, and one example of each with its expansion, which
+  tests/lib/imgref.py uses.
+- **[MSWMF]** Microsoft. *[MS-WMF]: Windows Metafile Format*, 2.1.1.7,
+  "Compression Enumeration" (page of 2024-04-23, read 2026-12-23): the
+  numbers of BI_RGB, BI_RLE8, BI_RLE4, BI_BITFIELDS, BI_JPEG and BI_PNG, 0 to
+  5. *(The section's number from memory.)*
+- **[PBM]**, **[PGM]**, **[PPM]** The Netpbm project. *PBM Format
+  Specification*, *PGM Format Specification*, *PPM Format Specification*,
+  netpbm.sourceforge.net/doc/pbm.html, pgm.html and ppm.html (read
+  2026-12-23): the plain and the raw formats, white space, the comments
+  (before the raster only, their end since June 2024), the maxval, 1 or 2
+  bytes a sample: src/lib/mediafmt/pnm.lisp.
+- **[XPM]** Arnaud Le Hors, Groupe Bull. *XPM Manual: The X PixMap Format*,
+  version 3.4i, 10 September 1996 (xfree86.org/current/xpm.pdf, read
+  2026-12-23), chapter 2: the array's sections, the keys m, s, g4, g and c, #,
+  % ("not implemented") and None: src/lib/mediafmt/xpm.lisp. It gives no
+  meaning to a colour without the key of a visual.
+- **[XPARSECOLOR]** X Consortium. *Xlib - C Language X Interface*, "RGB Device
+  String Specification", from the manual page XQueryColor(3) of libX11 1.8.14
+  (read 2026-12-23): the digits after a # are the most significant bits, so
+  #3a7 is #3000a0007000.
 - **[MPA1]** ISO/IEC 11172-3:1993, *Coding of moving pictures and associated
   audio for digital storage media at up to about 1,5 Mbit/s - Part 3:
   Audio*: 2.4.1.3 (header), 2.4.1.4 (error check), 2.4.1.7 (layer III side
