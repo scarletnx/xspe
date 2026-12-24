@@ -11,7 +11,8 @@
 ;;;; and the returns of [alg.unique]: the bodies against the text. Other bodies: read for what they return and
 ;;;; change, against the text only where that was in doubt; they were not compared clause by clause.
 ;;;; Not checked: complexity bounds (some forms may skip the shortcut that a bound asks), stability, preconditions,
-;;;; Mandates and [algorithms.parallel] beyond the constraint on ExecutionPolicy. The form has no [[no_unique_address]] for the result types.
+;;;; Mandates and [algorithms.parallel] beyond the constraint on ExecutionPolicy. The form has
+;;;; no [[no_unique_address]] for the result types.
 
 (in-package :libcxx)
 

@@ -1,5 +1,5 @@
 ;;;; ranges.lisp - <ranges> ([ranges]): access, concepts, views, adaptors and ranges::to
-;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950] ranges.tex (all of [ranges]): names, template parameters, constraints, signatures,
 ;;;; noexcept, constexpr, explicit, nodiscard and clause names of the synopses, and the bodies against Effects and
 ;;;; Returns, from one reading; the bodies were not compared again once written, and none was compiled or run.
