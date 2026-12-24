@@ -95,11 +95,14 @@
     ;; [defns.order.ptr]: (:pointer-precedes a b) is whether a comes before b in the implementation's strict total
     ;; order over pointers, which agrees with < where < says an order. (:builtin-pointer-comparison (op ...)) is
     ;; whether the operator of its unevaluated operand is a built-in one that compares pointers ([comparisons])
-    :pointer-precedes :builtin-pointer-comparison))
+        :pointer-precedes :builtin-pointer-comparison
+    ;; [bit.endian]: the value of endian::little, ::big or ::native, named by the text: the ABI's byte order says
+    ;; which of them are equal
+    :endian))
 
 ;; the intrinsics whose number of operands the checker knows
 (defparameter *cxx-intrinsic-arity*
-  '((:pointer-precedes . 2) (:builtin-pointer-comparison . 1)))
+  '((:pointer-precedes . 2) (:builtin-pointer-comparison . 1) (:endian . 1)))
 
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*

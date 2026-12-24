@@ -37,10 +37,10 @@
       (:enum "file_type" (:clause "[fs.enum.file.type]" :scoped t)
         "none" "not_found" "regular" "directory" "symlink" "block" "character" "fifo" "socket" "unknown")
       (:enum "perms" (:clause "[fs.enum.perms]" :scoped t)
-        "none" "owner_read" "owner_write" "owner_exec" "owner_all" "group_read" "group_write" "group_exec"
-                 "group_all"
-        "others_read" "others_write" "others_exec" "others_all" "all" "set_uid" "set_gid" "sticky_bit" "mask"
-                 "unknown")
+       ("none" 0) ("owner_read" (draft 256)) ("owner_write" 128) ("owner_exec" 64) ("owner_all" (draft 448))
+       ("group_read" 32) ("group_write" 16) ("group_exec" 8) ("group_all" 56) ("others_read" 4)
+       ("others_write" 2) ("others_exec" 1) ("others_all" 7) ("all" (draft 511)) ("set_uid" (draft 2048))
+       ("set_gid" (draft 1024)) ("sticky_bit" (draft 512)) ("mask" (draft 4095)) ("unknown" (draft 65535)))
       (:enum "perm_options" (:clause "[fs.enum.perm.opts]" :scoped t) "replace" "add" "remove" "nofollow")
       (:enum "copy_options" (:clause "[fs.enum.copy.opts]" :scoped t)
         "none" "skip_existing" "overwrite_existing" "update_existing" "recursive" "copy_symlinks" "skip_symlinks"

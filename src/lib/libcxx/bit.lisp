@@ -7,8 +7,11 @@
 
 (defcxx "bit" (:clause "[bit]" :uses ("utility" "type_traits" "concepts"))
   (:namespace "std"
-    ;; the standard leaves the values to the implementation, and native's is the ABI's: names only
-    (:enum "endian" (:clause "[bit.endian]" :scoped t) "little" "big" "native")
+    ;; which of the three are equal depends on the ABI's byte order, so each value is its
+    (:enum "endian" (:clause "[bit.endian]" :scoped t)
+      ("little" (intrinsic :endian (text "little")))
+      ("big" (intrinsic :endian (text "big")))
+      ("native" (intrinsic :endian (text "native"))))
 
     (:function "bit_cast" ((from (:ref (:const From)))) To
       (:clause "[bit.cast]" :template ((:type To) (:type From)) :constexpr t :noexcept t

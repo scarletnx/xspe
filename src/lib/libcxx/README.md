@@ -50,7 +50,7 @@ header can name, itself included, through the headers it uses.
 | concept | `(:concept name attributes constraint)` |
 | variable | `(:variable name type attributes value)` |
 | alias | `(:alias name attributes type)` |
-| enumeration | `(:enum name attributes enumerator...)` |
+| enumeration | `(:enum name attributes enumerator...)`; an enumerator is `"name"` or `("name" value)` |
 | deduction guide | `(:guide class params result attributes)` |
 | macro | `(:macro name params attributes body...)`, outside every namespace; `params` is `:constant` or names |
 | function object (customisation point, algorithm object, adaptor) | `(:object name attributes (:call params result attributes body...)...)` |
