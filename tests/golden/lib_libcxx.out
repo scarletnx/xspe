@@ -4,8 +4,11 @@ iterator: std::decay_t: needs of std::decay_t differ
 iterator: std::make_unsigned_t: needs of std::make_unsigned_t differ
 iterator: std::add_pointer_t: needs of std::add_pointer_t differ
 iterator: std::is_pointer_v: needs of std::is_pointer_v differ
-37 headers, 6 refusals, 9 names promised and not yet declared
-3123 declarations, 244 refused
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+37 headers, 9 refusals, 12 names promised and not yet declared
+3560 declarations, 351 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -15,6 +18,9 @@ iterator: std::is_pointer_v: needs of std::is_pointer_v differ
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
 any: std::no_entity: unknown name no_such_function
