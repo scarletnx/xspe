@@ -14,7 +14,7 @@
            #:nds-r8 #:nds-r16 #:nds-r32 #:nds-r64
            #:nds-w8 #:nds-w16 #:nds-w32 #:nds-w64
            #:nds-fs-read #:nds-fs-write #:nds-fd-read #:nds-fd-write
-           #:nds-sr-read #:nds-sr-write #:nds-usr-read #:nds-usr-write
+           #:nds-sr-read #:nds-sr-write #:nds-usr-read
            #:nds32-decode #:nds16-decode #:nds32-exec #:nds16-exec
            #:nds-step #:nds-run #:nds-asm #:nds-load-program
            #:nds-encodings #:nds-model-encodings #:nds-scalar-encodings

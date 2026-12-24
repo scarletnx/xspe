@@ -16,7 +16,16 @@
   (set-reg gpr rt (nds-usr-read cpu usr)))
 
 (defnds mtusr (:doc "Move To User Special Register")
-  (nds-usr-write cpu usr (reg gpr rt)))
+  (let ((idx usr)
+        (val (reg gpr rt)))
+    (let ((v (wrap 32 val)))
+      (case idx
+        (0 (setf (nds32-d0lo cpu) v))
+        (1 (setf (nds32-d0hi cpu) v))
+        (2 (setf (nds32-d1lo cpu) v))
+        (3 (setf (nds32-d1hi cpu) v))
+        (31 nil)
+        (t (setf (aref (nds32-usr cpu) (logand idx 1023)) v))))))
 
 (defnds setend.l (:doc "Set Little-Endian Data Mode (PSW.BE = 0)")
   (setf (aref (nds32-sr cpu) +sr-psw+)

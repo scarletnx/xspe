@@ -108,8 +108,7 @@
           (logior (ash b0 24) (ash b1 16) (ash b2 8) b3)
           (logior b0 (ash b1 8) (ash b2 16) (ash b3 24))))))
 
-(defun nds-w32 (cpu addr val)
-  (declare (type nds32 cpu) (type (unsigned-byte 32) addr val))
+(defsemantics nds32 nds-w32 ((addr (unsigned-byte 32)) (val (unsigned-byte 32)))
   (with-isa (nds32)
     (let ((b0 (ldb (byte 8 0) val))
           (b1 (ldb (byte 8 8) val))
@@ -177,19 +176,6 @@
     (3 (nds32-d1hi cpu))
     (31 (nds32-pc cpu))
     (t (aref (nds32-usr cpu) (logand idx 1023)))))
-
-(defun nds-usr-write (cpu idx val)
-  "Write USR register: 0=d0.lo, 1=d0.hi, 2=d1.lo, 3=d1.hi, others in usr[]."
-  (declare (type nds32 cpu) (type (unsigned-byte 16) idx) (type (unsigned-byte 32) val))
-  (let ((v (wrap 32 val)))
-    (case idx
-      (0 (setf (nds32-d0lo cpu) v))
-      (1 (setf (nds32-d0hi cpu) v))
-      (2 (setf (nds32-d1lo cpu) v))
-      (3 (setf (nds32-d1hi cpu) v))
-      (31 nil)
-      (t (setf (aref (nds32-usr cpu) (logand idx 1023)) v))))
-  nil)
 
 (defun nds-d-read (cpu dt)
   (declare (type nds32 cpu) (type (unsigned-byte 8) dt))
