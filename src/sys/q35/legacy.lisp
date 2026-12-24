@@ -72,20 +72,22 @@
 
 (define-q35-ports elcr (#x4D0 #x4D1))
 
+;; 4D0h and 4D1h: which lines of each 8259 are level triggered (IRQ0-2, 8 and 13 are always edge)
+(defdevice elcr :size 2 :width 8)
+(defdevreg elcr master 0 :place (i8259-level-mask *pic-m*) :keep #xF8)
+(defdevreg elcr slave  1 :place (i8259-level-mask *pic-s*) :keep #xDE)
+(define-device-access elcr :read elcr-read :write elcr-write)
+
 (defun elcr-port-read (port size)
   (declare (type u32 port size))
-  (let ((v (logior (i8259-level-mask *pic-m*) (ash (i8259-level-mask *pic-s*) 8))))
-    (declare (type u32 v))
-    (ldb (byte (* 8 size) (* 8 (- port #x4D0))) v)))
+  (ldb (byte (* 8 size) (* 8 (- port #x4D0))) (logior (elcr-read 0) (ash (elcr-read 1) 8))))
 
 (defun elcr-port-write (port size v)
   (declare (type u32 port size v))
   (dotimes (k size)
     (let ((b (ldb (byte 8 (* 8 k)) v)) (p (+ port k)))
       (declare (type u32 b p))
-      (cond ((= p #x4D0) (setf (i8259-level-mask *pic-m*) (logand b #xF8)))
-            ((= p #x4D1) (setf (i8259-level-mask *pic-s*) (logand b #xDE)))
-            (t nil))))
+      (when (or (= p #x4D0) (= p #x4D1)) (elcr-write (- p #x4D0) b))))
   nil)
 
 ;;; ---- the 8254 and port 61h ----------------------------------------------------------------------------
@@ -119,24 +121,27 @@
 
 (define-q35-ports rtc (#x70 #x73))
 
+;; 70h and 72h the index of each bank, 71h and 73h its data
+(defdevice rtc-ports :size 4 :width 8 :rest #xFF)
+(defdevreg rtc-ports index 0 :access :wo :place *rtc-index* :keep #x7F)
+(defdevreg rtc-ports data 1 :keep 0 :read-acts t :read (rtc-read *rtc* *rtc-index*)
+  :write ((rtc-write *rtc* *rtc-index* v)))
+(defdevreg rtc-ports index-2 2 :access :wo :place *rtc-index2* :keep #x7F)
+(defdevreg rtc-ports data-2 3 :keep 0 :read-acts t :read (rtc-read *rtc* (logior #x80 *rtc-index2*))
+  :write ((rtc-write *rtc* (logior #x80 *rtc-index2*) v)))
+(define-device-access rtc-ports :read rtc-ports-read :write rtc-ports-write)
+
 (defun rtc-port-read (port size)
   (declare (type u32 port size) (ignorable size))
   (rtc-advance *rtc* (rtc-now))
-  (let ((v (case port
-             (#x71 (rtc-read *rtc* *rtc-index*))
-             (#x73 (rtc-read *rtc* (logior #x80 *rtc-index2*)))
-             (otherwise #xFF))))
+  (let ((v (rtc-ports-read port)))
     (declare (type u32 v))
     (isa-line 8 (rtc-line *rtc*))
     v))
 
 (defun rtc-port-write (port size v)
   (declare (type u32 port size v) (ignorable size))
-  (case port
-    (#x70 (setq *rtc-index* (logand v #x7F)))
-    (#x71 (rtc-write *rtc* *rtc-index* (logand v #xFF)))
-    (#x72 (setq *rtc-index2* (logand v #x7F)))
-    (otherwise (rtc-write *rtc* (logior #x80 *rtc-index2*) (logand v #xFF))))
+  (rtc-ports-write port (logand v #xFF))
   (isa-line 8 (rtc-line *rtc*))
   nil)
 
@@ -181,19 +186,24 @@
   (when (logbitp 0 v) (setq *reset-req* 1))
   nil)
 
+;; B2h: APM_CNT, an SMI when SMI_EN has GBL_SMI_EN (bit 0) and APMC_EN (bit 5), APM_STS (bit 5 of SMI_STS) set
+;; ([ICH9] 13.8.3.11 *unverified*); B3h: APM_STS, kept
+(defun apm-command ()
+  (when (= (logand (acpipm-smien *pm*) #x21) #x21)
+    (setf (acpipm-smists *pm*) (logior (acpipm-smists *pm*) #x20))
+    (setq *smi-pending* 1))
+  nil)
+
+(defdevice apm-ports :size 2 :width 8)
+(defdevreg apm-ports apm-cnt 0 :place *apm-c* :write ((apm-command)))
+(defdevreg apm-ports apm-sts 1 :place *apm-s*)
+(define-device-access apm-ports :read apm-ports-read :write apm-ports-write)
+
 (define-q35-ports apm (#xB2 #xB3))
-(defun apm-port-read (port size) (declare (type u32 port size) (ignorable size)) (if (= port #xB2) *apm-c* *apm-s*))
+(defun apm-port-read (port size) (declare (type u32 port size) (ignorable size)) (apm-ports-read port))
 (defun apm-port-write (port size v)
-  "B2h: APM_CNT, an SMI when SMI_EN has GBL_SMI_EN (bit 0) and APMC_EN (bit 5), APM_STS (bit 5 of SMI_STS) set
-   ([ICH9] 13.8.3.11 *unverified*); B3h: APM_STS, kept"
   (declare (type u32 port size v) (ignorable size))
-  (if (= port #xB2)
-      (progn
-        (setq *apm-c* (logand v #xFF))
-        (when (= (logand (acpipm-smien *pm*) #x21) #x21)
-          (setf (acpipm-smists *pm*) (logior (acpipm-smists *pm*) #x20))
-          (setq *smi-pending* 1)))
-      (setq *apm-s* (logand v #xFF)))
+  (apm-ports-write port (logand v #xFF))
   nil)
 
 (define-q35-ports fpuerr (#xF0 #xF0))
