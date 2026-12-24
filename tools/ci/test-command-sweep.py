@@ -24,6 +24,7 @@ CHIP = """(defpackage :toy (:use :cl :core))
 (declaim (notinline chip-wrote))
 (defmacro def-chip-hook (name) `(defun ,name (x) (declare (ignore x)) nil))
 (def-chip-hook chip-wrote)
+(defmacro def-chip (name) `(progn (defdevice ,name :size 4) (defdevreg ,name ,'id 0)))
 """
 HEAD = """(in-package :toy)
 (declaim (type u8 *cmd* *addr*) (type u32 *mode*) (type (simple-array u8 (16)) *kept*)

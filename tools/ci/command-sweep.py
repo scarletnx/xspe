@@ -143,6 +143,8 @@ def made_by_forms(texts, types, elements):
     """the variables that a DEFDEVREG (its :VAR, or *DEVICE-NAME*) and DEFINE-EVENT-SLOTS (the clock) declare, into TYPES and ELEMENTS"""
     devices = {}
     forms = [acc.read_form(t, m.start())[0] for t in texts for m in re.finditer(r'\((?:defdevice|defdevreg|define-event-slots)\s', t)]
+    # one that a macro writes, (defdevice ,name ...), has no name yet
+    forms = [f for f in forms if isinstance(f[1], str) or f[0].lower() == 'define-event-slots']
     for form in forms:
         if form[0].lower() == 'defdevice':
             devices[bare(form[1])] = dict(zip([str(x).lower() for x in form[2::2]], form[3::2]))
