@@ -44,68 +44,29 @@
         (setq *jamma-p1p2* (logior (logand *jamma-p1p2* #x00FF) (ash b 8)))))
   nil)
 
-;;; BY HAND (#1259): the CPS-A/B and input window as 16-bit registers by their offset. Wanted: the declared
-;;; registers (DEFDEVICE) with their byte strobes.
-(defun cps-io-read16 (off)
-  (declare (type u16 off))
-  (cond
-    ((= off #x000) *jamma-p1p2*)
-    ((= off #x018) *jamma-sys*)
-    ((= off #x01A) *dip-a*)
-    ((= off #x01C) *dip-b*)
-    ((= off #x01E) *dip-c*)
-    ((and (>= off #x100) (< off #x140))
-     (aref *cps-a* (ash (- off #x100) -1)))
-    ((and (>= off #x140) (< off #x180))
-     (let ((r (ash (- off #x140) -1)))
-       (declare (type u8 r))
-       (cond
-         ((= r #x17) ; 80016Eh: hardware 16x16 multiplier product high word
-          (let ((p (* (aref *cps-b* #x15) (aref *cps-b* #x16))))
-            (declare (type u32 p))
-            (logand (ash p -16) #xFFFF)))
-         ((= r #x18) ; 800170h: hardware 16x16 multiplier product low word
-          (let ((p (* (aref *cps-b* #x15) (aref *cps-b* #x16))))
-            (declare (type u32 p))
-            (logand p #xFFFF)))
-         (t (aref *cps-b* r)))))
-    (t #xFFFF)))
-
-(defun cps-io-write16 (off v)
-  (declare (type u16 off v))
-  (cond
-    ((and (>= off #x100) (< off #x140))
-     (setf (aref *cps-a* (ash (- off #x100) -1)) v))
-    ((and (>= off #x140) (< off #x180))
-     (setf (aref *cps-b* (ash (- off #x140) -1)) v))
-    ((= off #x180)
-     (z80-catch-up)
-     (setq *sound-cmd* (logand v #xFF)))
-    ((= off #x188)
-     (z80-catch-up)
-     (setq *sound-fade* (logand v #xFF)))
-    (t nil))
-  nil)
-
-;; a register of the window through the 68000's byte strobes: the even address is the high byte
-(defun cps-io-load (off bytes)
-  (declare (type u32 off bytes))
-  (ash (cps-io-read16 (logand off #x1FE)) (- (* 8 (- 2 bytes (logand off 1))))))
-
-(defun cps-io-store (off bytes v)
-  (declare (type u32 off bytes) (type u16 v))
-  (let* ((reg (logand off #x1FE))
-         (shift (* 8 (- 2 bytes (logand off 1))))
-         (mask (ash (- (ash 1 (* 8 bytes)) 1) shift)))
-    (declare (type u32 reg shift mask))
-    (cps-io-write16 reg (logior (logand (cps-io-read16 reg) (logxor mask #xFFFF)) (ash v shift))))
-  nil)
+;;; The window at 800000h, registers of 16 bits: the inputs and the DIP switches, the CPS-A's and the CPS-B's registers, the
+;;; sound latches. The CPS-B multiplies its registers 15h and 16h; 17h and 18h read the product.
+(defmacro cps-product () '(* (aref *cps-b* #x15) (aref *cps-b* #x16)))
+(defdevice cps-io :size #x200 :width 16 :order :be :lanes t :rest #xFFFF)
+(defdevreg cps-io players    #x000 :access :ro :read *jamma-p1p2*)
+(defdevreg cps-io system     #x018 :access :ro :read *jamma-sys*)
+(defdevreg cps-io dip-a      #x01A :access :ro :read *dip-a*)
+(defdevreg cps-io dip-b      #x01C :access :ro :read *dip-b*)
+(defdevreg cps-io dip-c      #x01E :access :ro :read *dip-c*)
+(defdevreg cps-io cps-a      (#x100 :count 32) :place (aref *cps-a* i))
+(defdevreg cps-io cps-b      (#x140 :count 23) :place (aref *cps-b* i))
+(defdevreg cps-io product-hi #x16E :access :ro :read (ldb (byte 16 16) (cps-product)))
+(defdevreg cps-io product-lo #x170 :access :ro :read (ldb (byte 16 0) (cps-product)))
+(defdevreg cps-io cps-b-19   (#x172 :count 7) :place (aref *cps-b* (+ i #x19)))
+(defdevreg cps-io sound-cmd  #x180 :access :wo :keep 0 :write ((z80-catch-up) (setq *sound-cmd* (logand v #xFF))))
+(defdevreg cps-io sound-fade #x188 :access :wo :keep 0 :write ((z80-catch-up) (setq *sound-fade* (logand v #xFF))))
+(define-device-access cps-io :parts (cps-io-load cps-io-store))
 
 ;; the sound latches take what is written, at either byte; the rest of the window keeps the byte not written
 (defbusmap cps-map (:bits 24 :sizes (8 16) :order :be :aligned :even :open #xFF)
   (prom       #x000000 #x400000 :rom +prom+ :wraps *prom-size* :width 8 :when (> *prom-size* 0))
-  (sound-cmd  #x800180 2 :write (cps-io-write16 #x180 v))
-  (sound-fade #x800188 2 :write (cps-io-write16 #x188 v))
+  (sound-cmd  #x800180 2 :write (cps-io-write #x180 v #xFFFF))
+  (sound-fade #x800188 2 :write (cps-io-write #x188 v #xFFFF))
   (io         #x800000 #x200 :read cps-io-load :write cps-io-store)
   (gfxram     #x900000 #x30000 :ram +gfxram+)
   (ram        #xFF0000 #x10000 :ram +ram+ :after-write (code-line-check a)))
