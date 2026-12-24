@@ -6,3 +6,5 @@
 (in-package :isa.nds2d)
 
 (define-pixel-loops p2-loops p2 :pixel (x o-col o-prio o-kind o-alpha o-win bg) :words ((unsigned-byte 64) 32))
+(define-pixel-loops p2o-loops p2o :pixel (px k dx tx ty colour cur-col cur-prio cur-kind cur-alpha cur-win)
+  :words ((unsigned-byte 64) 8))

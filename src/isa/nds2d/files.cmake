@@ -9,4 +9,4 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/line.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cap.lisp)
 # the rules of a pixel (pixel.lisp): no machine draws by them yet, so the tests alone load them
-set(XSPE_NDS2D_PIXEL ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp)
+set(XSPE_NDS2D_PIXEL ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp ${CMAKE_CURRENT_LIST_DIR}/objpixel.lisp)
