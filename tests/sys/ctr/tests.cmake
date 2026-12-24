@@ -22,9 +22,21 @@ endif()
 # shown at a vblank in the picture's layout.
 set(ctr_t ${CMAKE_CURRENT_LIST_DIR})
 set(ctr_src ${PROJECT_SOURCE_DIR}/src/sys/ctr)
-xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${ctr_t}/lcdfix.lisp
+xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CTRXFER} ${ctr_t}/lcdfix.lisp
     ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
     ${ctr_t}/lcdfb.lisp)
+# The fill, transfer and copy engines by their rules (src/isa/ctrxfer) against the text before them (gpu_before.lisp) on
+# random commands: a pixel at a time (ctr_gpu), and in lines by the loops that a kit has (ctr_gpu_lines: loops.lisp,
+# gpuline.lisp); then the graph of a transfer's pixel (ctr_xfer_graph).
+set(ctr_gpu ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CTRXFER}
+    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${ctr_src}/gpu.lisp)
+xspe_eval_test(ctr_gpu ${ctr_gpu} ${ctr_t}/gpu_before.lisp ${ctr_t}/gpu_few.lisp ${ctr_t}/gpu_random.lisp ${ctr_t}/gpu_run.lisp)
+xspe_lower_test(ctr_gpu_lines ${ctr_gpu} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
+    ${PROJECT_SOURCE_DIR}/src/isa/ctrxfer/loops.lisp ${ctr_src}/gpuline.lisp ${ctr_t}/gpu_before.lisp ${ctr_t}/gpu_many.lisp
+    ${ctr_t}/gpu_random.lisp)
+xspe_eval_test(ctr_xfer_graph ${XSPE_CORE} ${XSPE_PICA} ${XSPE_CTRXFER} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/tests/grv/judge.lisp ${XSPE_PIXEL_SEARCH}
+    ${ctr_t}/xfer_graph.lisp ${PROJECT_SOURCE_DIR}/tests/grv/run.lisp)
 # The Y2R engine (src/sys/ctr/y2r.lisp) on pictures of our own: the input formats, the layouts, the rotations,
 # an output with gaps, a stream it refuses.
 xspe_eval_test(ctr_y2r ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA}
@@ -39,7 +51,7 @@ xspe_eval_test(ctr_alias ${ctr_alias} ${ctr_t}/aliasr.lisp)
 xspe_lower_run(lower_ctr_alias ctr_alias ${ctr_alias})
 # 3DS LLE tests (src/sys/ctr/lle): hardware units, dual ARM11/ARM9 + CEVA DSP FIRM lowering, and kit boot
 if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
-    set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CEVA}
+    set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CTRXFER} ${XSPE_CEVA}
         ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/gic.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/i2c.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/parts.lisp
