@@ -131,7 +131,31 @@ def machine_files(root: Path, machine: str, mode: str, work: Path, tree=None):
     if why:
         sys.exit(f'access-sweep: {why}')
     # a list may name a file from the machine's folder (../../isa/vu/window.lisp)
-    return [os.path.normpath(f) for f in files if Path(f).name not in ('main.lisp', 'show.lisp')]
+    files = [os.path.normpath(f) for f in files]
+    return [g for f in files for g in ([f] if Path(f).name not in ('main.lisp', 'show.lisp') else own_numbers(f, work))]
+
+
+def own_numbers(main: str, work: Path):
+    """main.lisp runs the machine and is not loaded. Where it is in a package of another file, which may name its variables: a file with those
+    that begin as a number, and their types"""
+    text = without_comments(Path(main).read_text(encoding='utf-8'))
+    package = re.search(r'^\(in-package\s+[^\s()]+\)', text, re.M | re.I)
+    numbers = re.findall(r'^\((?:defvar|defparameter)\s+(\*[^\s()]+\*)\s+(\d+|#x[0-9a-f]+)\)', text, re.M | re.I)
+    if not package or re.search(r'^\(defpackage\b', text, re.M | re.I) or not numbers:
+        return []
+    typed = {v: t for t, names in re.findall(r'\(type\s+([^\s()]+|\([^()]+\))\s+([^()]+)\)', text, re.I) for v in names.split()}
+    out = work / f'numbers-of-{Path(main).name}'
+    out.write_text('\n'.join([package[0]] + [(f'(declaim (type {typed[v]} {v}))\n' if v in typed else '') + f'(defparameter {v} {n})'
+                                             for v, n in numbers]) + '\n', encoding='utf-8')
+    return [str(out)]
+
+
+def loading_mode(root: Path, machine: str, mode: str, file: str, work: Path):
+    """the other mode of the machine that loads FILE, or None"""
+    for m in other_modes(root, machine, mode)[1]:
+        if str(root / file) in machine_files(root, machine, m, work / 'other-mode' / m):
+            return m
+    return None
 
 
 def tree_of(root: Path, revision: str, out: Path):
@@ -987,9 +1011,14 @@ def main() -> int:
                     old_text[f] = text
         decoded = args.file or [f for f, t in old_text.items() if 'BY HAND (' in t and not f.startswith('src/core/')]
         for f in decoded:
+            if not (root / f).is_file():
+                print(f'access-sweep: there is no file {f}', file=sys.stderr)
+                return 2
             if f not in old_text:
+                m = None if f in inside or args.lisp else loading_mode(root, args.machine, args.mode, f, work)
                 print(f'access-sweep: {f} ' + (f'is new since {base[:9]}' if f in inside else f'is no file that {args.machine} loads as '
-                                               f'{args.mode or "its first mode"}, interpreted: --lisp names the files'), file=sys.stderr)
+                                               f'{args.mode or "its first mode"}, interpreted: '
+                                               + (f'--mode {m} loads it' if m else '--lisp names the files')), file=sys.stderr)
                 return 2
         if not decoded:
             print(f'access-sweep: no changed file of {args.machine} with a BY HAND tag at {base[:9]} (changed: {" ".join(old_text) or "none"}): '

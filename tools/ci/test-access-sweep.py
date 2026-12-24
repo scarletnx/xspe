@@ -5,6 +5,7 @@ each planted fault is found, also behind a state that only a chip's or the CPU's
 vary is no pass. Prints each case that differs."""
 import argparse
 import concurrent.futures
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -398,6 +399,29 @@ def sweep(ctil, case):
     return None
 
 
+def on_the_tree(ctil):
+    """what the sweep makes of the machines' own lists of files: what is wrong, a line each"""
+    out = []
+    # the sound processor beside the switch's CPUs runs in the mode where the firmware does
+    r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'nx', f'--ctil={ctil}', '--file', 'src/sys/nx/adsp/adsp.lisp'], capture_output=True, text=True)
+    if r.returncode != 2 or '--mode lle loads it' not in r.stderr:
+        out.append(f'a file of another mode: exit {r.returncode}, wanted 2 and the mode:\n{r.stdout[-500:]}{r.stderr[-500:]}')
+    spec = importlib.util.spec_from_file_location('access_sweep', HERE / 'access-sweep.py')
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
+        main = Path(tmp) / 'main.lisp'
+        main.write_text('(in-package :toy)\n(declaim (type u64 *time* *n*) (type cpu *cpu*))\n(defvar *cpu* (make-cpu))\n(defparameter *time* 0) ; ns\n'
+                        '(defparameter *free* #x10)\n(defun run () *time*)\n', encoding='utf-8')
+        made = [Path(f).read_text(encoding='utf-8') for f in tool.own_numbers(str(main), Path(tmp))]
+        if made != ['(in-package :toy)\n(declaim (type u64 *time*))\n(defparameter *time* 0)\n(defparameter *free* #x10)\n']:
+            out.append(f'the numbers of a main.lisp: {made}')
+        main.write_text('(defpackage :toy (:use :cl))\n(in-package :toy)\n(defparameter *time* 0)\n', encoding='utf-8')
+        if tool.own_numbers(str(main), Path(tmp)):
+            out.append('the numbers of a main.lisp with a package of its own, which no device names')
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description='every case, or those that have WORDS in their name')
     ap.add_argument('ctil')
@@ -409,7 +433,9 @@ def main():
         return 2
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         wrong = [w for w in pool.map(lambda case: sweep(args.ctil, case), cases) if w]
-    print('\n'.join([*wrong, f'{len(cases) - len(wrong)} of {len(cases)} cases are right']))
+    if not args.words:
+        wrong += on_the_tree(args.ctil)
+    print('\n'.join([*wrong, f'{len(cases)} cases, {len(wrong)} wrong']))
     return 1 if wrong else 0
 
 
