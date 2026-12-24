@@ -156,20 +156,20 @@
       (:clause "[array.creation]" :template ((:type T) (:value N :size) (:value-pack I :size)) :constexpr t)
       (ret (make ("array" ("remove_cv_t" T) N) (expand (op "[]" a I)))))
     (:function "to_array" ((a (:ref (:array T N)))) ("array" ("remove_cv_t" T) N)
-      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t)
+      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t :mandates (and (not ("is_array_v" T)) ("is_constructible_v" T (:ref T))))
       (ret ("__to_array" a (make ("make_index_sequence" N)))))
     (:function "__to_array" ((a (:rref (:array T N))) (seq ("index_sequence" (expand I)))) ("array" ("remove_cv_t" T) N)
       (:clause "[array.creation]" :template ((:type T) (:value N :size) (:value-pack I :size)) :constexpr t)
       (ret (make ("array" ("remove_cv_t" T) N) (expand ("move" (op "[]" a I))))))
     (:function "to_array" ((a (:rref (:array T N)))) ("array" ("remove_cv_t" T) N)
-      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t)
+      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t :mandates (and (not ("is_array_v" T)) ("is_move_constructible_v" T)))
       (ret ("__to_array" a (make ("make_index_sequence" N)))))
 
     (:class "tuple_size" (:clause "[array.tuple]" :template ((:type T) (:value N :size))
                           :specializes (("array" T N)) :key :struct
                           :bases ((:public ("integral_constant" :size N)))))
     (:class "tuple_element" (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size))
-                             :specializes (I ("array" T N)) :key :struct)
+                             :specializes (I ("array" T N)) :key :struct :mandates (< I N))
       (:alias "type" () T))
 
     (:function "get" ((a (:ref ("array" T N)))) (:ref T)

@@ -56,7 +56,7 @@
        (:method "get" () (:ref T) (:const t :constexpr t :noexcept t) (ret (deref (@ "ptr_"))))
        (:method "operator()" ((args (:pack (:rref ArgTypes)))) ("invoke_result_t" (:ref T) (:pack ArgTypes))
          (:template ((:pack ArgTypes)) :const t :constexpr t
-          :noexcept ("is_nothrow_invocable_v" (:ref T) (:pack ArgTypes)))
+          :noexcept ("is_nothrow_invocable_v" (:ref T) (:pack ArgTypes)) :mandates (or ("is_function_v" T) (> (sizeof T) 0)))
          (ret (op "invoke" (mcall this "get") (expand (tcall "forward" (ArgTypes) args)))))))
     (:function "__bind_ref" ((x (:ref T))) (:ref T)
       (:clause "[refwrap.const]" :template ((:type T)) :constexpr t :noexcept t)
@@ -250,7 +250,7 @@
          :requires (requires () (:expr (op "!" (op "invoke" (tcall "declval" ((:rref (:const FD)))) (expand (tcall "declval" (Args))))))))
         (ret (op "!" (op "invoke" ("move" (@ "fd")) (expand (tcall "forward" (Args) args)))))))
     (:function "not_fn" ((f (:rref F))) ("__not_fn" ("decay_t" F))
-      (:clause "[func.not.fn]" :template ((:type F)) :constexpr t)
+      (:clause "[func.not.fn]" :template ((:type F)) :constexpr t :mandates (and ("is_constructible_v" ("decay_t" F) F) ("is_move_constructible_v" ("decay_t" F))))
       (ret (make ("__not_fn" ("decay_t" F)) (tcall "forward" (F) f))))
     (:class "__bind_front" (:clause "[func.bind.partial]" :template ((:type FD) (:pack BoundArgs)) :key :struct)
       (:field "fd" FD)
@@ -286,7 +286,7 @@
                (expand (tcall "get" (I) (tcall "forward" (Tu) bound)))
                (expand (tcall "forward" (Args) args)))))
     (:function "bind_front" ((f (:rref F)) (args (:pack (:rref Args)))) ("__bind_front" ("decay_t" F) (:pack ("decay_t" Args)))
-      (:clause "[func.bind.partial]" :template ((:type F) (:pack Args)) :constexpr t)
+      (:clause "[func.bind.partial]" :template ((:type F) (:pack Args)) :constexpr t :mandates (and ("is_constructible_v" ("decay_t" F) F) ("is_move_constructible_v" ("decay_t" F)) (fold "&&" ("is_constructible_v" ("decay_t" (:pack Args)) (:pack Args))) (fold "&&" ("is_move_constructible_v" ("decay_t" (:pack Args))))))
       (ret (make ("__bind_front" ("decay_t" F) (:pack ("decay_t" Args))) (tcall "forward" (F) f)
                  (make ("tuple" (:pack ("decay_t" Args))) (expand (tcall "forward" (Args) args))))))
     (:class "__bind_back" (:clause "[func.bind.partial]" :template ((:type FD) (:pack BoundArgs)) :key :struct)
@@ -322,7 +322,7 @@
       (ret (op "invoke" (tcall "forward" (F) f) (expand (tcall "forward" (Args) args))
                (expand (tcall "get" (I) (tcall "forward" (Tu) bound))))))
     (:function "bind_back" ((f (:rref F)) (args (:pack (:rref Args)))) ("__bind_back" ("decay_t" F) (:pack ("decay_t" Args)))
-      (:clause "[func.bind.partial]" :template ((:type F) (:pack Args)) :constexpr t)
+      (:clause "[func.bind.partial]" :template ((:type F) (:pack Args)) :constexpr t :mandates (and ("is_constructible_v" ("decay_t" F) F) ("is_move_constructible_v" ("decay_t" F)) (fold "&&" ("is_constructible_v" ("decay_t" (:pack Args)) (:pack Args))) (fold "&&" ("is_move_constructible_v" ("decay_t" (:pack Args))))))
       (ret (make ("__bind_back" ("decay_t" F) (:pack ("decay_t" Args))) (tcall "forward" (F) f)
                  (make ("tuple" (:pack ("decay_t" Args))) (expand (tcall "forward" (Args) args))))))
 
@@ -337,10 +337,10 @@
       (static ("is_placeholder" T) "value"))
     (:function "bind" ((f (:rref F)) (bound_args (:pack (:rref BoundArgs)))) :auto
       (:clause "[func.bind.bind]" :template ((:type F) (:pack BoundArgs)) :constexpr t
-       :refused "each bound argument is rewritten by its kind, a pack of per-element choices"))
+       :refused "each bound argument is rewritten by its kind, a pack of per-element choices" :mandates (and ("is_constructible_v" ("decay_t" F) F) (fold "&&" ("is_constructible_v" ("decay_t" (:pack BoundArgs)) (:pack BoundArgs))))))
     (:function "bind" ((f (:rref F)) (bound_args (:pack (:rref BoundArgs)))) :auto
       (:clause "[func.bind.bind]" :template ((:type R) (:type F) (:pack BoundArgs)) :constexpr t
-       :refused "each bound argument is rewritten by its kind, a pack of per-element choices"))
+       :refused "each bound argument is rewritten by its kind, a pack of per-element choices" :mandates (and ("is_constructible_v" ("decay_t" F) F) (fold "&&" ("is_constructible_v" ("decay_t" (:pack BoundArgs)) (:pack BoundArgs))))))
     (:namespace "placeholders"
       (:class "__ph" (:clause "[func.bind.place]" :template ((:value J :int)) :key :struct))
       (:variable "_1" ("__ph" 1) (:clause "[func.bind.place]" :inline t :constexpr t) (make ("__ph" 1)))
@@ -420,7 +420,7 @@
        (:ctor ((f (:rref F)))
          (:template ((:type F))
           :requires (and (not ("is_same_v" ("remove_cvref_t" F) "function"))
-                         ("is_invocable_r_v" R (:ref ("decay_t" F)) (:pack ArgTypes))))
+                         ("is_invocable_r_v" R (:ref ("decay_t" F)) (:pack ArgTypes))) :mandates (and ("is_copy_constructible_v" ("decay_t" F)) ("is_constructible_v" ("decay_t" F) F)))
          (if-constexpr (or ("is_pointer_v" ("remove_cvref_t" F)) ("is_member_pointer_v" ("remove_cvref_t" F)))
            (when (op "==" f (null-ptr)) (ret)))
          (if-constexpr ("__is_function_wrapper_v" ("remove_cvref_t" F))
@@ -514,7 +514,7 @@
           :requires (and (not ("is_same_v" ("remove_cvref_t" F) "move_only_function"))
                          (not ("__is_in_place_type_v" ("remove_cvref_t" F)))
                          ("is_invocable_r_v" R ("decay_t" F) (:pack ArgTypes))
-                         ("is_invocable_r_v" R (:ref ("decay_t" F)) (:pack ArgTypes))))
+                         ("is_invocable_r_v" R (:ref ("decay_t" F)) (:pack ArgTypes))) :mandates ("is_constructible_v" ("decay_t" F) F))
          (if-constexpr (or ("is_pointer_v" ("remove_cvref_t" F)) ("is_member_pointer_v" ("remove_cvref_t" F)))
            (when (op "==" f (null-ptr)) (ret)))
          (if-constexpr ("__is_move_only_function_v" ("remove_cvref_t" F))
@@ -525,14 +525,14 @@
          (:template ((:type T) (:pack A)) :explicit t
           :requires (and ("is_constructible_v" ("decay_t" T) (:pack A))
                          ("is_invocable_r_v" R ("decay_t" T) (:pack ArgTypes))
-                         ("is_invocable_r_v" R (:ref ("decay_t" T)) (:pack ArgTypes))))
+                         ("is_invocable_r_v" R (:ref ("decay_t" T)) (:pack ArgTypes))) :mandates ("is_same_v" ("decay_t" T) T))
          (op "=" (@ "target_") (tcall "__new_movable" (("__movable_of" ("decay_t" T) R (:pack ArgTypes)))
                                      (expand (tcall "forward" (A) args)))))
        (:ctor ((tag ("in_place_type_t" T)) (il ("initializer_list" U)) (args (:pack (:rref A))))
          (:template ((:type T) (:type U) (:pack A)) :explicit t
           :requires (and ("is_constructible_v" ("decay_t" T) (:ref ("initializer_list" U)) (:pack A))
                          ("is_invocable_r_v" R ("decay_t" T) (:pack ArgTypes))
-                         ("is_invocable_r_v" R (:ref ("decay_t" T)) (:pack ArgTypes))))
+                         ("is_invocable_r_v" R (:ref ("decay_t" T)) (:pack ArgTypes))) :mandates ("is_same_v" ("decay_t" T) T))
          (op "=" (@ "target_") (tcall "__new_movable" (("__movable_of" ("decay_t" T) R (:pack ArgTypes))) il
                                      (expand (tcall "forward" (A) args)))))
        (:dtor () (mcall this "__clear"))

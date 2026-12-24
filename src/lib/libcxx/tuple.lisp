@@ -108,7 +108,7 @@
                          ("__tuple_disambiguates" ("tuple" (:pack Types)) (:pack UTypes))
                          (fold "&&" ("is_constructible_v" (:pack Types) (:pack UTypes)))))
          (:init ("store_" (expand (tcall "forward" (UTypes) args)))))
-       (:ctor ((tu (:ref (:const "tuple")))) (:defaulted t))
+       (:ctor ((tu (:ref (:const "tuple")))) (:defaulted t :mandates (fold "&&" ("is_copy_constructible_v" (:pack Types)))))
        (:ctor ((tu (:rref "tuple"))) (:defaulted t))
        (:ctor ((other (:ref ("tuple" (:pack UTypes)))))
          (:template ((:pack UTypes)) :constexpr t
@@ -399,10 +399,10 @@
          (tcall "__tuple_assign" (0) (deref this) (tcall "forward" (UTuple) u))
          (ret (deref this)))
        (:method "swap" ((tu (:ref "tuple"))) :void
-         (:constexpr t :noexcept (fold "&&" ("is_nothrow_swappable_v" (:pack Types))))
+         (:constexpr t :noexcept (fold "&&" ("is_nothrow_swappable_v" (:pack Types))) :mandates (fold "&&" ("is_swappable_v" (:pack Types))))
          ("__chain_swap" (@ "store_") (field tu "store_")))
        (:method "swap" ((tu (:ref (:const "tuple")))) :void
-         (:constexpr t :const t :noexcept (fold "&&" ("is_nothrow_swappable_v" (:const (:pack Types)))))
+         (:constexpr t :const t :noexcept (fold "&&" ("is_nothrow_swappable_v" (:const (:pack Types)))) :mandates (fold "&&" ("is_swappable_v" (:const (:pack Types)))))
          ("__chain_swap" (@ "store_") (field tu "store_")))
        (:method "__store" () (:ref ("__chain" (:pack Types))) (:constexpr t :noexcept t) (ret (@ "store_")))
        (:method "__store" () (:ref (:const ("__chain" (:pack Types)))) (:constexpr t :const t :noexcept t)
@@ -411,7 +411,7 @@
        (:friend
         (:function "operator==" ((x (:ref (:const "tuple"))) (y (:ref (:const UTuple)))) :bool
           (:clause "[tuple.rel]" :template ((:type UTuple :is "__tuple_like")) :constexpr t
-           :requires (not ("is_same_v" UTuple "tuple")))
+           :requires (not ("is_same_v" UTuple "tuple")) :mandates (= (sizeof-pack Types) ("tuple_size_v" UTuple)))
           (ret (tcall "__tuple_equal" (0) x y))))
        ;; the draft's return type is the common category over the elements of UTuple, a pack the form cannot say
        (:friend
@@ -462,7 +462,7 @@
       (static ("tuple_size" T) "value"))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type T)) :key :struct))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type H) (:pack Rest))
-                             :specializes (I ("tuple" H (:pack Rest))) :key :struct)
+                             :specializes (I ("tuple" H (:pack Rest))) :key :struct :mandates (< I (+ 1 (sizeof-pack Rest))))
       (:alias "type" () (:dep ("tuple_element" (- I 1) ("tuple" (:pack Rest))) "type")))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:type H) (:pack Rest))
                              :specializes (0 ("tuple" H (:pack Rest))) :key :struct)
@@ -475,19 +475,19 @@
 
     ;; [tuple.elem] by index
     (:function "get" ((tu (:ref ("tuple" (:pack Types))))) (:ref ("tuple_element_t" I ("tuple" (:pack Types))))
-      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t :mandates (< I (sizeof-pack Types)))
       (ret (tcall "__chain_get" (I) (mcall tu "__store"))))
     (:function "get" ((tu (:ref (:const ("tuple" (:pack Types))))))
         (:ref (:const ("tuple_element_t" I ("tuple" (:pack Types)))))
-      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t :mandates (< I (sizeof-pack Types)))
       (ret (tcall "__chain_get" (I) (mcall tu "__store"))))
     (:function "get" ((tu (:rref ("tuple" (:pack Types))))) (:rref ("tuple_element_t" I ("tuple" (:pack Types))))
-      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t :mandates (< I (sizeof-pack Types)))
       (ret (tcall "forward" (("tuple_element_t" I ("tuple" (:pack Types))))
                   (tcall "__chain_get" (I) (mcall tu "__store")))))
     (:function "get" ((tu (:rref (:const ("tuple" (:pack Types))))))
         (:rref (:const ("tuple_element_t" I ("tuple" (:pack Types)))))
-      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:value I :size) (:pack Types)) :constexpr t :noexcept t :mandates (< I (sizeof-pack Types)))
       (ret (tcall "forward" ((:const ("tuple_element_t" I ("tuple" (:pack Types)))))
                   (tcall "__chain_get" (I) (mcall tu "__store")))))
     (:function "__get_element" ((tu (:ref ("tuple" (:pack Types))))) :decltype-auto
@@ -500,18 +500,18 @@
         (ret 0)
         (ret (+ 1 (tcall "__index_of" (T (:pack Rest)))))))
     (:function "get" ((tu (:ref ("tuple" (:pack Types))))) (:ref T)
-      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t :mandates (= (fold "+" (cast :size ("is_same_v" T (:pack Types)))) 1))
       (ret (tcall "__chain_get" ((tcall "__index_of" (T (:pack Types)))) (mcall tu "__store"))))
     (:function "get" ((tu (:ref (:const ("tuple" (:pack Types)))))) (:ref (:const T))
-      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t :mandates (= (fold "+" (cast :size ("is_same_v" T (:pack Types)))) 1))
       (ret (tcall "__chain_get" ((tcall "__index_of" (T (:pack Types)))) (mcall tu "__store"))))
     (:function "get" ((tu (:rref ("tuple" (:pack Types))))) (:rref T)
-      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t :mandates (= (fold "+" (cast :size ("is_same_v" T (:pack Types)))) 1))
       (ret (tcall "forward" (T)
                   (tcall "__chain_get" ((tcall "__index_of" (T (:pack Types)))) (mcall tu "__store")))))
 
     (:function "get" ((tu (:rref (:const ("tuple" (:pack Types)))))) (:rref (:const T))
-      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t)
+      (:clause "[tuple.elem]" :template ((:type T) (:pack Types)) :constexpr t :noexcept t :mandates (= (fold "+" (cast :size ("is_same_v" T (:pack Types)))) 1))
       (ret (tcall "forward" ((:const T))
                   (tcall "__chain_get" ((tcall "__index_of" (T (:pack Types)))) (mcall tu "__store")))))
 
@@ -560,7 +560,7 @@
        :requires ("is_constructible_v" T (:pack (:decltype (tcall "get" (I) (tcall "declval" (Tuple)))))))
       (ret (make T (expand (tcall "get" (I) (tcall "forward" (Tuple) tu))))))
     (:function "make_from_tuple" ((tu (:rref Tuple))) T
-      (:clause "[tuple.apply]" :template ((:type T) (:type Tuple :default :void :is "__tuple_like")) :constexpr t)
+      (:clause "[tuple.apply]" :template ((:type T) (:type Tuple :default :void :is "__tuple_like")) :constexpr t :mandates (if (= ("tuple_size_v" ("remove_reference_t" Tuple)) 1) (not ("reference_constructs_from_temporary_v" T (:decltype (tcall "std::get" (0) (tcall "std::declval" (Tuple)))))) t))
       (ret (tcall "__make_from" (T) (tcall "forward" (Tuple) tu)
                   (make ("make_index_sequence" ("tuple_size_v" ("remove_reference_t" Tuple)))))))
 

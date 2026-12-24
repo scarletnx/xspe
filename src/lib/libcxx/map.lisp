@@ -751,10 +751,10 @@
         (:template ((:pack Args)))
         (ret (field (mcall this "try_emplace" ("move" k) (expand (tcall "forward" (Args) args))) "first")))
       (:method "insert_or_assign" ((hint "const_iterator") (k (:ref (:const Key))) (obj (:rref M))) "iterator"
-        (:template ((:type M)))
+        (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (ret (field (mcall this "insert_or_assign" k (tcall "forward" (M) obj)) "first")))
       (:method "insert_or_assign" ((hint "const_iterator") (k (:rref Key)) (obj (:rref M))) "iterator"
-        (:template ((:type M)))
+        (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (ret (field (mcall this "insert_or_assign" ("move" k) (tcall "forward" (M) obj)) "first")))
       (:method "operator[]" ((k (:ref (:const Key)))) (:ref T) ()
         (ret (field (deref (field (mcall this "try_emplace" k) "first")) "second")))
@@ -768,7 +768,7 @@
           (ret (mcall this "emplace_unique" (make "piecewise_construct_t") ("forward_as_tuple" k)
                       ("forward_as_tuple" (expand (tcall "forward" (Args) args)))))))
       (:method "insert_or_assign" ((k (:ref (:const Key))) (obj (:rref M))) ("pair" "iterator" :bool)
-       (:template ((:type M)))
+       (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (let ((i (mcall this "lower_bound" k)))
           (declare (type "iterator" i))
           (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k
@@ -787,7 +787,7 @@
                                                             (ret (make ("pair" "iterator" :bool) i nil)))
           (ret (mcall this "emplace_unique" (make "piecewise_construct_t") ("forward_as_tuple" ("move" k))
                       ("forward_as_tuple" (expand (tcall "forward" (Args) args)))))))
-      (:method "insert_or_assign" ((k (:rref Key)) (obj (:rref M))) ("pair" "iterator" :bool) (:template ((:type M)))
+      (:method "insert_or_assign" ((k (:rref Key)) (obj (:rref M))) ("pair" "iterator" :bool) (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (let ((i (mcall this "lower_bound" k)))
           (declare (type "iterator" i))
           (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k

@@ -180,7 +180,7 @@
            (mcall this "insert_after" (mcall this "before_begin") n v)))
        (:method "assign" ((il ("initializer_list" T))) :void ()
          (mcall this "assign" (mcall il "begin") (mcall il "end")))
-       (:method "assign_range" ((rg (:rref R))) :void (:template ((:type R :is ("__container_compatible_range" T))))
+       (:method "assign_range" ((rg (:rref R))) :void (:template ((:type R :is ("__container_compatible_range" T))) :mandates ("assignable_from" (:ref "value_type") ("ranges::range_reference_t" R)))
          (mcall this "clear")
          (mcall this "insert_range_after" (mcall this "before_begin") (tcall "forward" (R) rg)))
        (:method "get_allocator" () Allocator (:const t :noexcept t) (ret (make Allocator (@ "alloc_"))))

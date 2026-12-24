@@ -174,7 +174,7 @@
        (:method "assign" ((il ("initializer_list" T))) :void (:constexpr t)
          (mcall this "assign" (mcall il "begin") (mcall il "end")))
        (:method "assign_range" ((rg (:rref R))) :void
-         (:constexpr t :template ((:type R :is ("__container_compatible_range" T))))
+         (:constexpr t :template ((:type R :is ("__container_compatible_range" T))) :mandates ("assignable_from" (:ref "value_type") ("ranges::range_reference_t" R)))
          (mcall this "clear")
          (mcall this "append_range" (tcall "forward" (R) rg)))
        (:method "append_range" ((rg (:rref R))) :void

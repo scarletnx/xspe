@@ -424,7 +424,7 @@
     (:variable "alignment_of_v" :size (:clause "[meta.unary.prop.query]" :template ((:type T)) :constexpr t :inline t)
       (alignof T))
     (:class "alignment_of" (:clause "[meta.unary.prop.query]" :template ((:type T))
-      :bases ((:public ("integral_constant" :size ("alignment_of_v" T))))))
+      :bases ((:public ("integral_constant" :size ("alignment_of_v" T)))) :mandates (requires () (:expr (alignof T)))))
     (:variable "rank_v" :size (:clause "[meta.unary.prop.query]" :template ((:type T)) :constexpr t :inline t)
       0)
     (:class "rank" (:clause "[meta.unary.prop.query]" :template ((:type T))
@@ -589,22 +589,22 @@
       (:dep ("add_rvalue_reference" T) "type"))
 
     ;; [meta.trans.sign]: the other type of the pair, with the same cv-qualifiers
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () (:decltype (intrinsic :signed-counterpart T))))
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_const_t" ("make_signed_t" T))))
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_volatile_t" ("make_signed_t" T))))
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_cv_t" ("make_signed_t" T))))
     (:alias "make_signed_t" (:clause "[meta.type.synop]" :template ((:type T))) (:dep ("make_signed" T) "type"))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () (:decltype (intrinsic :unsigned-counterpart T))))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_const_t" ("make_unsigned_t" T))))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_volatile_t" ("make_unsigned_t" T))))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_cv_t" ("make_unsigned_t" T))))
     (:alias "make_unsigned_t" (:clause "[meta.type.synop]" :template ((:type T))) (:dep ("make_unsigned" T) "type"))
 
@@ -789,9 +789,9 @@
              :bases ((:public ("common_reference" (:dep ("common_reference" T1 T2) "type") T3 (:pack R))))))
     (:alias "common_reference_t" (:clause "[meta.type.synop]" :template ((:pack T)))
       (:dep ("common_reference" (:pack T)) "type"))
-    (:class "underlying_type" (:clause "[meta.trans.other]" :template ((:type T))))
+    (:class "underlying_type" (:clause "[meta.trans.other]" :template ((:type T)) :mandates (or (not ("is_enum_v" T)) (> (sizeof T) 0))))
     (:class "underlying_type"
-      (:clause "[meta.trans.other]" :template ((:type T)) :specializes (T) :requires ("is_enum_v" T))
+      (:clause "[meta.trans.other]" :template ((:type T)) :specializes (T) :requires ("is_enum_v" T) :mandates (or (not ("is_enum_v" T)) (> (sizeof T) 0)))
       (:alias "type" () (:decltype (intrinsic :underlying-type T))))
     (:alias "underlying_type_t" (:clause "[meta.type.synop]" :template ((:type T)))
       (:dep ("underlying_type" T) "type"))
@@ -842,10 +842,10 @@
     ;; [meta.member]
     (:function "is_pointer_interconvertible_with_class" ((mp (:member-ptr S M))) :bool
       (:clause "[meta.member]" :template ((:type S) (:type M)) :constexpr t :noexcept t
-       :refused "no intrinsic answers it"))
+       :refused "no intrinsic answers it" :mandates (> (sizeof S) 0)))
     (:function "is_corresponding_member" ((mp1 (:member-ptr S1 M1)) (mp2 (:member-ptr S2 M2))) :bool
       (:clause "[meta.member]" :template ((:type S1) (:type S2) (:type M1) (:type M2)) :constexpr t :noexcept t
-       :refused "no intrinsic answers it"))
+       :refused "no intrinsic answers it" :mandates (and (> (sizeof S1) 0) (> (sizeof S2) 0))))
     ;; [meta.const.eval]
     (:function "is_constant_evaluated" () :bool (:clause "[meta.const.eval]" :constexpr t :noexcept t)
       (ret (constant-evaluated-p)))))

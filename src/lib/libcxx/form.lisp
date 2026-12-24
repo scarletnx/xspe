@@ -125,7 +125,7 @@
     (deallocate :args) (deref :args) (addr :args) (destroy! :args) (rethrow :args) (throw :args) (expand :args)
     (noexcept-p :args) (on-unwind :args) (terminate-on-throw :args) (typeid :special) (unreachable :args)
     (try :special) (static :special) (scall :special) (draft :special) (decimal :special) (character :special) (call :args) (constant-evaluated-p :args)
-    (make :type) (cast :type) (bit-cast :type) (dynamic-cast :type) (const-cast :type) (new-at :special)
+    (make :type) (cast :type) (bit-cast :type) (dynamic-cast :type) (const-cast :type) (reinterpret-cast :type) (new-at :special)
     (sizeof :type) (alignof :type) (max-of :type) (min-of :type) (sizeof-pack :args)
     (let :special) (let* :special) (setq :special) (loop :special) (cond :special)
     (op :special) (adl :special) (fold :special) (field :special) (@ :special) (mcall :special) (mtcall :special) (tcall :special) (pack-element :special) (requires :special)

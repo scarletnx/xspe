@@ -216,4 +216,4 @@
       (:method "operator=" ((f (:ref (:const "once_flag")))) (:ref "once_flag") (:deleted t)))
     (:function "call_once" ((flag (:ref "once_flag")) (func (:rref Callable)) (args (:pack (:rref Args)))) :void
       (:clause "[thread.once.callonce]" :template ((:type Callable) (:pack Args)) :throws ("system_error")
-       :refused "system: run once among threads, the others waiting"))))
+       :refused "system: run once among threads, the others waiting" :mandates ("is_invocable_v" Callable (:pack Args))))))

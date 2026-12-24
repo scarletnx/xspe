@@ -119,7 +119,7 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
   function, of a dependent type too. Do not construct an object to reach a static member.
 * `(draft n)` is a number over 255 that the clause states itself. A limit of the target still comes from the ABI.
   `(decimal "3.25" type)` is a floating literal and `(character "a" type)` a character literal.
-* `(dynamic-cast type x)`, `(const-cast type x)`, `(typeid x)`, `(unreachable)`, `(sizeof-pack Ts)` of a pack, `(pack-element i Pack)` for element I
+* `(dynamic-cast type x)`, `(const-cast type x)`, `(reinterpret-cast type x)`, `(typeid x)`, `(unreachable)`, `(sizeof-pack Ts)` of a pack, `(pack-element i Pack)` for element I
   of a value pack.
 * `(if-constexpr c a b)`, `(constant-evaluated-p)`, `(noexcept-p e)`, `(requires params (:expr e [:returns
   concept])... (:type t)... (:nested e)...)`, `(sizeof t)`, `(alignof t)`, `(max-of t)`, `(min-of t)`,
@@ -133,6 +133,14 @@ or ill-formed clause; a duplicate (an overload set differs by parameters, templa
 definition and no reason, or both; `noexcept` with a `throw` of its own; a `throw` that `:throws` does not list; a
 number over 255 outside `draft`; a promise that its definition does not keep. It cannot check `(field object ...)`, `(mcall
 object ...)` on another object, `(:dep ...)` or an overload's choice.
+
+`:mandates` states the draft's Mandates. Left out, because no expression here says them: properties that only
+a compiler knows (an implicit-lifetime type), a choice over every element of a pack by index (`visit`,
+`operator==` of tuple with a tuple-like), an unnamed type pack (`tuple_cat`), "not odr-used" (`declval`),
+"a unique best expression" (`clock_cast`), the size of a multidimensional index space (the mdspan layouts),
+what an alias or a type trait with no class here would carry (`make_integer_sequence`, `aligned_storage`), and
+`piecewise_linear_distribution`'s iterator constructor, whose clause names a parameter it does not have.
+"Convertible to an integral type" is read as unary `+` giving one.
 
 ## Drafting in parallel
 

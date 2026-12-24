@@ -103,7 +103,7 @@
 
     ;; the bytes of the value in the other order, said on the value, so no byte order is named
     (:function "byteswap" ((value T)) T
-      (:clause "[bit.byteswap]" :template ((:type T :is "integral")) :constexpr t :noexcept t)
+      (:clause "[bit.byteswap]" :template ((:type T :is "integral")) :constexpr t :noexcept t :mandates ("has_unique_object_representations_v" T))
       (if-constexpr (= (sizeof T) 1)
         (ret value)
         (let ((v (cast ("make_unsigned_t" T) value))

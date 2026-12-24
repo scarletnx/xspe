@@ -2,7 +2,7 @@
 ;;;; the draft says in terms of those accesses is a body.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950]: the synopsis, member declarations, noexcept, explicit, constexpr, clauses and bodies.
-;;;; Not checked: the order and consistency rules, the Mandates and the preconditions.
+;;;; Not checked: the order and consistency rules and the preconditions.
 ;;;; A member of atomic and atomic_flag is declared without and with volatile (:volatile :both); the volatile ones
 ;;;; take part even where the access is not always lock-free ([depr.atomics.volatile]). <memory> owes the
 ;;;; specialisations for shared_ptr and weak_ptr ([util.smartptr.atomic]); <stdatomic.h> is no header here.
@@ -92,7 +92,7 @@
          (ret desired))
       (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:volatile :both :deleted t))
       (:ctor () (:constexpr t :noexcept ("is_nothrow_default_constructible_v" T)
-         :refused "atomics: an object of atomic accesses"))
+         :refused "atomics: an object of atomic accesses" :mandates ("is_default_constructible_v" T)))
       (:ctor ((desired T)) (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((x (:ref (:const "atomic")))) (:deleted t)))
     (:class "atomic" (:clause "[atomics.types.int]" :template ((:type T :is "integral"))
@@ -246,9 +246,9 @@
       (:ctor ((desired (:ptr T))) (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((x (:ref (:const "atomic")))) (:deleted t))
       (:method "fetch_add" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:volatile :both :noexcept t :refused "atomics: read, modify and write"))
+               (:volatile :both :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
       (:method "fetch_sub" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:volatile :both :noexcept t :refused "atomics: read, modify and write"))
+               (:volatile :both :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
       (:method "operator+=" ((operand :ptrdiff)) (:ptr T) (:volatile :both :noexcept t)
          (ret (op "+" (mcall this "fetch_add" operand) operand)))
       (:method "operator-=" ((operand :ptrdiff)) (:ptr T) (:volatile :both :noexcept t)
@@ -441,9 +441,9 @@
          (mcall this "store" desired)
          (ret desired))
       (:method "fetch_add" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:const t :noexcept t :refused "atomics: read, modify and write"))
+               (:const t :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
       (:method "fetch_sub" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:const t :noexcept t :refused "atomics: read, modify and write"))
+               (:const t :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
       (:method "operator+=" ((operand :ptrdiff)) (:ptr T) (:const t :noexcept t)
          (ret (op "+" (mcall this "fetch_add" operand) operand)))
       (:method "operator-=" ((operand :ptrdiff)) (:ptr T) (:const t :noexcept t)

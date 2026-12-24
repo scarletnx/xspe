@@ -691,13 +691,13 @@
         (:template ((:pack Args)))
         (ret (field (mcall this "try_emplace" k (expand (tcall "forward" (Args) args))) "first")))
       (:method "insert_or_assign" ((hint "const_iterator") (k (:ref (:const Key))) (obj (:rref M))) "iterator"
-       (:template ((:type M)))
+       (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (ret (field (mcall this "insert_or_assign" k (tcall "forward" (M) obj)) "first")))
       (:method "try_emplace" ((hint "const_iterator") (k (:rref Key)) (args (:pack (:rref Args)))) "iterator"
         (:template ((:pack Args)))
         (ret (field (mcall this "try_emplace" ("move" k) (expand (tcall "forward" (Args) args))) "first")))
       (:method "insert_or_assign" ((hint "const_iterator") (k (:rref Key)) (obj (:rref M))) "iterator"
-       (:template ((:type M)))
+       (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (ret (field (mcall this "insert_or_assign" ("move" k) (tcall "forward" (M) obj)) "first")))
       (:method "merge" ((source (:ref ("std::__hash_table" Key "value_type" H2 P2 Allocator)))) :void
        (:template ((:type H2) (:type P2)))
@@ -722,7 +722,7 @@
           (ret (mcall this "emplace_unique" (make "piecewise_construct_t") ("forward_as_tuple" k)
                       ("forward_as_tuple" (expand (tcall "forward" (Args) args)))))))
       (:method "insert_or_assign" ((k (:ref (:const Key))) (obj (:rref M))) ("pair" "iterator" :bool)
-       (:template ((:type M)))
+       (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (let ((i (mcall this "find" k)))
           (declare (type "iterator" i))
           (when (op "!=" i (mcall this "end"))
@@ -738,7 +738,7 @@
           (when (op "!=" i (mcall this "end")) (ret (make ("pair" "iterator" :bool) i nil)))
           (ret (mcall this "emplace_unique" (make "piecewise_construct_t") ("forward_as_tuple" ("move" k))
                       ("forward_as_tuple" (expand (tcall "forward" (Args) args)))))))
-      (:method "insert_or_assign" ((k (:rref Key)) (obj (:rref M))) ("pair" "iterator" :bool) (:template ((:type M)))
+      (:method "insert_or_assign" ((k (:rref Key)) (obj (:rref M))) ("pair" "iterator" :bool) (:template ((:type M)) :mandates ("is_assignable_v" (:ref "mapped_type") (:rref M)))
         (let ((i (mcall this "find" k)))
           (declare (type "iterator" i))
           (when (op "!=" i (mcall this "end"))

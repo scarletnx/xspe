@@ -218,7 +218,7 @@
        (:method "assign" ((il ("initializer_list" T))) :void ()
          (mcall this "assign" (mcall il "begin") (mcall il "end")))
        (:method "assign_range" ((rg (:rref R))) :void
-         (:template ((:type R :is ("__container_compatible_range" T))))
+         (:template ((:type R :is ("__container_compatible_range" T))) :mandates ("assignable_from" (:ref "value_type") ("ranges::range_reference_t" R)))
          (mcall this "clear")
          (mcall this "append_range" (tcall "forward" (R) rg)))
        (:method "get_allocator" () Allocator (:const t :noexcept t) (ret (@ "alloc_")))

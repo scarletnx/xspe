@@ -1,7 +1,7 @@
 ;;;; stoptokn.lisp - <stop_token>: a shared stop state with callbacks; the state is atomic.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
-;;;; Not checked: the Mandates and the synchronisation wording; no body of the shared state exists.
+;;;; Not checked: the synchronisation wording; no body of the shared state exists.
 
 (in-package :libcxx)
 
@@ -73,7 +73,7 @@
       (:private
        (:field "state_" (:ptr "stop_state") :default (null-ptr))))
 
-    (:class "stop_callback" (:clause "[stopcallback]" :template ((:type Callback)))
+    (:class "stop_callback" (:clause "[stopcallback]" :template ((:type Callback)) :mandates (and ("invocable" Callback) ("destructible" Callback)))
       (:public
        (:alias "callback_type" () Callback)
        (:ctor ((st (:ref (:const "stop_token"))) (cb (:rref C)))

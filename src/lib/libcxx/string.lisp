@@ -247,7 +247,7 @@
          (mcall this "terminate" n))
        (:method "resize" ((n "size_type")) :void (:constexpr t) (mcall this "resize" n (make CharT)))
        (:method "resize_and_overwrite" ((n "size_type") (f Operation)) :void
-        (:constexpr t :template ((:type Operation)))
+        (:constexpr t :template ((:type Operation)) :mandates (requires ((p (:ptr "value_type"))) (:expr (op "invoke" ("std::move" f) p n) :returns "ranges::__integer_like")))
          (mcall this "reserve" n)
          (let ((r (call ("move" f) (mcall this "data") n)))
            (declare (type :auto r))

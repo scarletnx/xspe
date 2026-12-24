@@ -97,7 +97,7 @@
        (:method "subspan" () ("span" ElementType
                               (if (/= Count "dynamic_extent") Count
                                   (if (/= Extent "dynamic_extent") (- Extent Offset) "dynamic_extent")))
-         (:constexpr t :const t :template ((:value Offset :size) (:value Count :size :default "dynamic_extent")))
+         (:constexpr t :const t :template ((:value Offset :size) (:value Count :size :default "dynamic_extent")) :mandates (and (<= Offset Extent) (or (= Count "dynamic_extent") (<= Count (- Extent Offset)))))
          (let ((n Count))
            (declare (type :size n))
            (when (= n "dynamic_extent") (setq n (- (@ "size_") Offset)))
