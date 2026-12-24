@@ -3,4 +3,5 @@
 
 (in-package :sys.pacman)
 
-(define-picture-show pac-show (pac-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/pacvid/screen.lisp, run by the graphics chip on what each line saw (video.lisp)
+(define-picture-show pac-show (pac-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::pacvid-screen-nodes :rows pac-vid-rows)

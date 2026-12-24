@@ -10,7 +10,7 @@
     #:*scanline* #:*pac-stop* #:*frame-done* #:*prom-size*
     #:*hash-every* #:*audio-on* #:*audio-samples* #:*audio-nonzero*
     #:*irq-en* #:*irq-vec* #:*flip-screen* #:*spr-pos* #:*col-prom* #:*pal-prom*
-    #:pac-vram-offset #:pac-render-frame #:pac-pixel #:pac-init-default-gfx
+    #:pac-vid-line #:pac-pixel #:pac-init-default-gfx
     #:pac-read8 #:pac-write8 #:pac-pad-set #:pac-clock-usec
     #:pac-load #:pac-power-on #:pac-step #:pac-run
     #:pac-size #:pac-frame-hash #:pac-show #:pac-frame))

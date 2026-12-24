@@ -424,6 +424,7 @@ src/isa/mc6847    Motorola's MC6847: a pixel of its picture as instructions, the
 src/isa/tms9918a  Texas Instruments' TMS9918A: a pixel of its picture as instructions, for MSX1, ColecoVision, SG-1000, TI-99
 src/isa/segavdp   the pictures of Sega's video display processors as layers and sprites (DEFLAYERS); so far mode 4 of the 315-5124
 src/isa/dkongvid  the picture of the TKG4 board as layers and sprites (DEFLAYERS)
+src/isa/pacvid    the picture of the 224 x 288 Z80 board as layers and sprites (DEFLAYERS)
 src/isa/tia       the TIA's picture as layers over a beam: its registers are written while a line is drawn
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions
 src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS

@@ -21,7 +21,7 @@
 (defun pac-advance-line ()
   (setq *scanline* (+ *scanline* 1))
   (when (= *scanline* 224)
-    (pac-render-frame)
+    (dotimes (y +screen-h+) (pac-vid-line y))
     (when (= *irq-en* 1)
       (setf (z80-ivec *cpu*) *irq-vec*
             (z80-irq *cpu*) 1)))
