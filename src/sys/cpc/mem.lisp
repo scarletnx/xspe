@@ -76,7 +76,10 @@
 
 (defun cpc-write8 (addr v)
   (declare (type u16 addr) (type u8 v))
-  (mem-write 8 (+ +ram+ (cpc-ram-phys addr)) v)
+  (let ((at (cpc-ram-phys addr)))
+    (declare (type u32 at))
+    (mem-write 8 (+ +ram+ at) v)
+    (when (< at #x10000) (mark-picture-page *vram-marks* 256 at)))   ; the picture reads the base 64 KiB
   nil)
 
 (defun cpc-psg-bus-update ()
