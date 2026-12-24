@@ -85,6 +85,10 @@
 ;;;;                    line, or of its mirror, is two of half the size. :aligned :even: the bus has no address bit 0,
 ;;;;                    so an access of more than a byte drops it. :aligned :own: each access drops the address bits
 ;;;;                    below its own size (below :width's when it is wider)
+;;;;   :lanes t         a write has a mask of the bits written, as DEFDEVICE's: (PREFIX-WRITEn a v mask), and what a line
+;;;;                    or the :default does with a write has MASK. A :ram line and a :value keep the bits beside it.
+;;;;                    A name in a line's :read or :write is called as (FN off) and (FN off v mask). It takes one size
+;;;;                    of access, the bus's word, so that no mask is ever cut
 ;;;;   :let ((NAME FORM) ...)   a value of the machine's state that several lines ask for (a slot register), taken once
 ;;;;                    an access, and only where a line asks; the lines' forms call it NAME. FORM reads the state,
 ;;;;                    never the address
@@ -126,6 +130,7 @@
   (export '(defbusmap find-busmap busmap-edges))
 
   (defparameter *bus-top* #xFFFFFFFF "the last address of the map that is being made")
+  (defparameter *bus-masked* nil "does a write of the map that is being made have a mask (:lanes t)?")
 
   (defun bus-address-type (&optional (top *bus-top*)) (if (> top #xFFFFFFFF) 'u64 'u32))
 
@@ -361,14 +366,17 @@ the space is one too: the access goes on at 0"
         ("A" . ,(cond ((not word) 'a)
                       ((bl line :window) `(- a (logand ,off ,low)))
                       (t `(logand a ,(logxor low (max *bus-top* #xFFFFFFFF))))))
-        ("BYTES" . ,(floor (or word n) 8)) ("V" . ,value) ("GIVEN" . given) ("LINES" . lines))))
+        ("BYTES" . ,(floor (or word n) 8)) ("V" . ,value) ("GIVEN" . given) ("LINES" . lines)
+        ,@(when *bus-masked* '(("MASK" . mask))))))
 
   (defun bus-device-form (names key form)
     "FORM, a line's :read or another, with NAMES (BUS-ACCESS-NAMES) put in"
     (flet ((is (name) (cdr (assoc name names :test #'string=))))
       (cond ((eq form :ignored) nil)
             ((and form (symbolp form) (not (assoc (symbol-name form) names :test #'string=)))
-             `(,form ,(is "OFF") ,(is "BYTES") ,@(when (eq key :write) (list (is "V")))))
+             (if *bus-masked*
+                 `(,form ,(is "OFF") ,@(when (eq key :write) (list (is "V") 'mask)))
+                 `(,form ,(is "OFF") ,(is "BYTES") ,@(when (eq key :write) (list (is "V"))))))
             (t (bus-put form names)))))
 
   (defun bus-memory-name (name)
@@ -415,10 +423,14 @@ the space is one too: the access goes on at 0"
                    `(ldb (byte ,bits 0) ,(if form (bus-device-form names :read form) place))))
                (store ()
                  (cond ((bl line :write) (bus-device-form names :write (bl line :write)))
-                       (t (let ((m (bl line :store-mask))) (bus-store-form place (if m `(logand v ,m) 'v)))))))
+                       (t (let ((m (bl line :store-mask)) (new (merged place))) (bus-store-form place (if m `(logand ,new ,m) new))))))
+               (merged (old)
+                 (if *bus-masked* `(logior (logand ,old (logxor mask ,(1- (ash 1 n)))) (logand v mask)) 'v)))
         (if write
             `(progn ,@(around :before-write :before 'v)
-                    ,(cond ((bl line :ram) `(,(bus-memory-name (if (bl line :wide) "WMEM-WRITE" "MEM-WRITE")) ,n (+ ,(bl line :ram) pos) v ,order))
+                    ,(cond ((bl line :ram)
+                            (flet ((mem (name &rest value) `(,(bus-memory-name (format nil "~A~A" (if (bl line :wide) "WMEM-" "MEM-") name)) ,n (+ ,(bl line :ram) pos) ,@value ,order)))
+                              (mem "WRITE" (merged (mem "READ")))))
                            ((eq (bl line :write) :ignored) nil)
                            ;; the device latches the whole word that is on the data lines
                            ((and word (eq (bl line :part) :lines)) `(let ((v lines)) (declare (type u32 v)) ,(store)))
@@ -521,12 +533,13 @@ functions that take the data lines: both halves are on the same ones"
 
   (defun bus-access-defun (name dir n body mask order &key (drop 0) lanes)
     "NAME: BODY with the address under MASK, without its bits DROP (GIVEN has them). With LANES its second argument is
-the 32 data lines, LINES, and V the access's part of them; without, LINES is V in its lanes and 0 beside it"
-    (let ((write (eq dir :write)) (given (bus-named-in body '("GIVEN"))) (lines (and (not lanes) (bus-named-in body '("LINES")))))
+the 32 data lines, LINES, and V the access's part of them; without, LINES is V in its lanes and 0 beside it. In a map with
+:lanes t a write has a third, the MASK of the bits written"
+    (let ((write (eq dir :write)) (masked (and *bus-masked* (eq dir :write))) (given (bus-named-in body '("GIVEN"))) (lines (and (not lanes) (bus-named-in body '("LINES")))))
       (when (and lines (not write)) (error "DEFBUSMAP: ~S: a form has LINES, and only a write has them" name))
       (flet ((masked (m) (if (= m #xFFFFFFFF) 'a `(logand a ,m))) (type () (bus-address-type (logandc2 mask drop))))
-        `(defun ,name (a ,@(when write (if lanes '(lines) '(v))))
-           (declare (type ,(type) a) ,@(when write (if lanes '((type u32 lines)) `((type ,(bus-size-type n) v)))))
+        `(defun ,name (a ,@(when write (if lanes '(lines) '(v))) ,@(when masked '(mask)))
+           (declare (type ,(type) a) ,@(when write (if lanes '((type u32 lines)) `((type ,(bus-size-type n) v ,@(when masked '(mask)))))))
            (let (,@(when given `((given ,(masked mask))))
                  ,@(when lanes `((v (ldb (byte ,n ,(bus-lane-shift n order)) lines))))
                  ,@(when lines `((lines ,(if (< n 32) `(wrap 32 (ash v ,(bus-lane-shift n order))) 'v))))
@@ -606,9 +619,9 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                                    t 'v default mask))
                               nil))))))
 
-  (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p flat fetch let)
+  (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p flat fetch let masked)
     "the bus functions of a whole table"
-    (let* ((space (ash 1 bits)) (*bus-top* (1- space)) (mask (or mask (1- space)))
+    (let* ((space (ash 1 bits)) (*bus-top* (1- space)) (*bus-masked* masked) (mask (or mask (1- space)))
            (all (mapcar (lambda (l) (parse-bus-line prefix bits l)) (bus-rows prefix lines)))
            (lanes (bus-data-lanes prefix)) (forms nil))
       (unless (<= 1 bits 60) (error "DEFBUSMAP ~S: ~S address bits, and 1 to 60 are built" prefix bits))
@@ -636,6 +649,11 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
             (error "DEFBUSMAP ~S: :for ~S's :none ~S is not ((BITS ..) FORM)" prefix (first f) none))
           (when (intersection (first none) own)
             (error "DEFBUSMAP ~S: :for ~S has accesses of ~D bits and has none (:none)" prefix (first f) (first (intersection (first none) own))))))
+      (when masked
+        (unless (= (length sizes) 1) (error "DEFBUSMAP ~S: :lanes t with :sizes ~S: a mask goes with one size, the bus's word" prefix sizes))
+        (when (or for lanes) (error "DEFBUSMAP ~S: :lanes t, and a CPU's bus (~S) gives no mask" prefix (if for (first (first for)) prefix)))
+        (let ((l (find-if (lambda (l) (or (bl l :part) (bl l :lane))) all)))
+          (when l (error "DEFBUSMAP ~S: ~S: :lanes t gives a line the whole word and its mask, :part and :lane a part of it" prefix (bl-name l)))))
       (dolist (l all) (bus-watch-check prefix l))
       (let ((l (and (not fetch) (find-if (lambda (l) (bl l :fetch)) all))))
         (when l (error "DEFBUSMAP ~S: ~S has a :fetch, and the map makes no function of it" prefix (bl-name l))))
@@ -645,7 +663,8 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
       (labels ((miss (dir n)
                  (cond (open (if (eq dir :write) nil (bus-open-form n open)))
                        (t (bus-put (if (eq dir :peek) (getf default :peek 0) (getf default dir))
-                                   `(("A" . a) ("V" . v) ("BYTES" . ,(floor n 8)) ("GIVEN" . given) ("LINES" . lines))))))
+                                   `(("A" . a) ("V" . v) ("BYTES" . ,(floor n 8)) ("GIVEN" . given) ("LINES" . lines)
+                                     ,@(when *bus-masked* '(("MASK" . mask))))))))
                (with-let (body)
                  (let ((used (remove-if-not (lambda (b) (bus-named-in body (list (symbol-name (first b))))) let)))
                    (if used `(let ,used ,body) body)))
@@ -740,7 +759,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
       (reverse forms))))
 
 (defmacro defbusmap (prefix (&rest options &key state for bits mask order (sizes '(8 16 32 64)) width aligned open
-                                            default stop access peek rom-p flat fetch let)
+                                            default stop access peek rom-p flat fetch let lanes)
                      &body lines)
   "the bus functions of PREFIX from the machine's table (this file's head)"
   `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (push '(,prefix ,options ,lines) *busmaps*))
@@ -750,4 +769,4 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                             :order (bus-order prefix order (append sizes (mapcar (lambda (p) (if (consp p) (first p) p)) peek)))
                                             :sizes sizes :width width
                                             :aligned aligned :open open :default default :stop stop :access access
-                                            :peek peek :rom-p rom-p :flat flat :fetch fetch :let let))))
+                                            :peek peek :rom-p rom-p :flat flat :fetch fetch :let let :masked lanes))))
