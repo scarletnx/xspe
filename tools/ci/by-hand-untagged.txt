@@ -1,7 +1,6 @@
 # Places written by hand that have no BY HAND line in the source yet (tools/ci/check-by-hand.py): KIND PATH a line.
 # Who describes one takes its line out. New code by hand does not go in here.
 bus src/dev/bus/sample/sample.lisp
-bus src/sys/md/mem.lisp
 bus src/sys/neogeo/z80bus.lisp
 bus src/sys/xbox/ports.lisp
 commands src/dev/audio/msm6295/msm6295.lisp
@@ -76,7 +75,6 @@ device src/dev/video/sample/sample.lisp
 device src/sys/ctr/gpu.lisp
 device src/sys/dkong/sound.lisp
 device src/sys/jaguar/tom.lisp
-device src/sys/nes/mapper.lisp
 device src/sys/williams/video.lisp
 picture src/dev/gpu/nvgpu/blit.lisp
 picture src/dev/video/tms9918/tms9918.lisp
