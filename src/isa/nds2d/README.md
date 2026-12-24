@@ -29,6 +29,7 @@ Package `ISA.NDS2D` (uses `CL` and `CORE`). Pair name: `nds2d`.
 | `state.lisp` | the engine (`e2d`): its registers, BG2's and BG3's reference points, the main memory display's frame; the hooks; `e2d-io-read`, `e2d-io-write`, `e2d-frame-start` |
 | `obj.lisp` | the objects of a line: normal, affine and double-size, 16 and 256 colours (extended palettes), bitmap objects, the object window, mosaic |
 | `cap.lisp` | engine A's display capture: its graphics or the 3D picture, VRAM or the main memory display, or the two blended, into an LCDC bank |
+| `cappixel.lisp` | `defisa p2c`: a captured pixel's rules; `cap.lisp` runs its program a pixel |
 | `line.lisp` | `e2d-line`: the objects' line, the board's `e2d-compose`, the display modes, the master brightness, the capture |
 | `pixel.lisp` | `defisa p2`: the rules of a pixel as instructions, every kind of background among them, and the program a line's registers give, for the DS and the GBA |
 | `lines.lisp`, `loops.lisp` | `p2-compose`: a line by those rules as loops over 64 pixels, from the board's copy of the memories (`p2-sync`); the boards' `e2d-compose` calls it (src/sys/nds/compose.lisp, src/sys/gba/compose.lisp) |

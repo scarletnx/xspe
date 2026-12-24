@@ -7,6 +7,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/obj.lisp
     ${CMAKE_CURRENT_LIST_DIR}/line.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/cappixel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cap.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp)
 # a board composes a line by the rules of a pixel (pixel.lisp) through its own E2D-COMPOSE: its machine.cmake

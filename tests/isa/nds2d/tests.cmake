@@ -26,3 +26,7 @@ xspe_lower_test(nds2d_lines ${nds2d_judge} ${XSPE_PIXEL_LOOPS} ${PROJECT_SOURCE_
     ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objloops.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objlines.lisp ${nds2d_t}/few.lisp ${nds2d_t}/pixel.lisp ${nds2d_t}/lines.lisp)
+# a captured pixel's instructions (cappixel.lisp) against the arithmetic written by hand, on random sources
+set(nds2d_capture ${XSPE_CORE} ${XSPE_NDS2D} ${nds2d_before} ${nds2d_t}/capture.lisp)
+xspe_eval_test(nds2d_capture ${nds2d_capture} ${nds2d_t}/run.lisp)
+xspe_lower_test(nds2d_capture ${nds2d_capture})
