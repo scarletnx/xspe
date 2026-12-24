@@ -146,12 +146,41 @@ list(APPEND cbcaot_rv64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/li
     ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-rv64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+# cbcaot_ppc64: the PPC64 host's layer (src/rec/files.cmake's order for XSPE_HOST=ppc), zero pair file
+set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe_ppc64)
+configure_file(exepath.lisp.in ${cbcaot_gen}/exepath-ppc64.lisp @ONLY)
+xspe_ppc_files(cbcaot_ppc64_isa cell OFF)
+set(cbcaot_ppc64_lisp ${cbcaot_tool_base} ${cbcaot_ppc64_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${XSPE_ISEL_PPC}
+    ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
+foreach(f package regmap)
+    list(APPEND cbcaot_ppc64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+xspe_rec_auto_regmap(cbcaot_ppc64_lisp "${cbcaot_gen}" cbc ppc)
+foreach(f hosts emit emitcore emitppc vec space gen genppc block lcode guest)
+    list(APPEND cbcaot_ppc64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+xspe_rec_auto_guest(cbcaot_ppc64_lisp "${cbcaot_gen}" cbc ppc)
+foreach(f elfout elfexe coffout peexe machout)
+    list(APPEND cbcaot_ppc64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+list(APPEND cbcaot_ppc64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
+    ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-ppc64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 set(cbcaot_lib_lisp ${cbcaot_base} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.lisp)
 set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.lisp)
 # the runtime's prefix (aot.lisp names its step aot_rec_step)
 set(cbcaot_prefix_cbcaot ${XSPE_PREFIX})
 set(cbcaot_prefix_cbcaot_a64 ${XSPE_PREFIX})
 set(cbcaot_prefix_cbcaot_rv64 ${XSPE_PREFIX})
+set(cbcaot_prefix_cbcaot_ppc64 ${XSPE_PREFIX})
 set(cbcaot_prefix_cbcaot_rt aot)
 set(cbcaot_prefix_cbcaot_lib aot)
 # with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2, the same program by the build's C compiler,
@@ -161,7 +190,7 @@ if(XSPE_TOOLS_CC STREQUAL "xcc")
 else()
     set(cbcaot_ctil ctil)
 endif()
-foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib)
+foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_ppc64 cbcaot_rt cbcaot_lib)
     add_custom_command(OUTPUT ${cbcaot_gen}/${t}.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> @${xspe_ctilw_rsp} --emit ${cbcaot_gen}/${t}.c ${xspe_ctil_cache_args}
             --prefix ${cbcaot_prefix_${t}} ${${t}_lisp}
@@ -184,6 +213,7 @@ endif()
 add_executable(cbcaot ${cbcaot_gen}/cbcaot.c ${cbcaot_res_srcs})
 add_executable(cbcaot_a64 ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_res_srcs})
 add_executable(cbcaot_rv64 ${cbcaot_gen}/cbcaot_rv64.c ${cbcaot_res_srcs})
+add_executable(cbcaot_ppc64 ${cbcaot_gen}/cbcaot_ppc64.c ${cbcaot_res_srcs})
 add_library(cbcaot_rt STATIC ${cbcaot_gen}/cbcaot_rt.c runtime.c ${cbcaot_res_srcs})
 add_library(cbcaot_lib STATIC ${cbcaot_gen}/cbcaot_lib.c runtime.c ${cbcaot_res_srcs})
 # The runtime of an executable that cbcaot writes (L1, X1, N4, N5): with the CBCLINK1 link table that cbcaot --exec
@@ -240,7 +270,7 @@ else()
     target_compile_options(cbcaot_exe PRIVATE ${XSPE_HOST_C_FLAGS})
     target_link_libraries(cbcaot_exe PRIVATE ${cbcaot_res_libs})
 endif()
-foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib)
+foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_ppc64 cbcaot_rt cbcaot_lib)
     string(TOUPPER ${cbcaot_prefix_${t}} env)
     target_compile_definitions(${t} PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\"")
     target_include_directories(${t} PRIVATE ${cbcaot_res_inc})
@@ -264,7 +294,7 @@ if(NOT MSVC)
     target_compile_options(cbcaot_lib PRIVATE -fexceptions)
 endif()
 # the generated C: what it does not use is normal; the runtime's host functions declared for it
-set_source_files_properties(${cbcaot_gen}/cbcaot.c ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_rv64.c PROPERTIES COMPILE_OPTIONS
+set_source_files_properties(${cbcaot_gen}/cbcaot.c ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_rv64.c ${cbcaot_gen}/cbcaot_ppc64.c PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable")
 set_source_files_properties(${cbcaot_gen}/cbcaot_rt.c ${cbcaot_gen}/cbcaot_lib.c PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable;-include;${CMAKE_CURRENT_SOURCE_DIR}/runtime.h")
