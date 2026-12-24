@@ -57,10 +57,11 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# what a machine's list has that no picture needs: the search, the presenters, the host's own instructions
+# what a machine's list has that no picture needs: the search, the presenters, the host's own instructions, a drawing's loops
+# and what a kit draws with them
 LEFT_OUT = re.compile(
     r'src/(isa/x86|isa/arm64|present|isel|run|hostisa|rec)/|/cmake/|src/core/(body|pixelcuts|pixelloops|grv|satfraig|matchcore|coverbatch|laneplan|fmodelexact)'
-    r'|src/core/gfx/(gxtev|gputrack)|_sw/gen/(?!build\.lisp)|/(main|show)\.lisp$')
+    r'|src/core/gfx/(gxtev|gputrack)|_sw/gen/(?!build\.lisp)|/(main|show|loops)\.lisp$|/\.\./isa/\w+/line\.lisp$')
 ORDERS = {'<': (1, 2), '>=': (1, 2), '>': (2, 3), '<=': (2, 3)}  # which of a - b = -1, 0, 1 it has to see
 TESTS = {'=', '/=', 'eql', 'logbitp', 'zerop', 'evenp', 'oddp', 'plusp', 'minusp', 'logtest'}
 PLACES = {'setf', 'setq', 'incf', 'decf', 'push', 'pop'}
@@ -261,6 +262,7 @@ def main() -> int:
     ap.add_argument('--base', default='origin/main', help='the revision whose text draws the old picture')
     ap.add_argument('--was', action='append', default=[], metavar='NEW=OLD', help='a function that the states call, and what the old text has for it')
     ap.add_argument('--fn', action='append', default=[], help='ask what this old function met too')
+    ap.add_argument('--not', action='append', default=[], dest='without', metavar='FN', help='do not ask this old function: another test compares what it drew')
     ap.add_argument('--file', type=Path, help="the state file, of a chip that several machines have (default: tests/sys/MACHINE/picture.lisp)")
     ap.add_argument('--states', type=int, default=0, help="how many random pictures (default: the state file's own number)")
     ap.add_argument('--plant', nargs='?', const='all', choices=('all', 'places'),
@@ -316,10 +318,10 @@ def sweep(args, root: Path, states: Path, work: Path) -> int:
         if not re.search(r'src/(sys|dev)/', f):
             continue
         all_fns = defuns(t)
-        fns = {n: node for n, node in all_fns.items() if n not in now or n in args.fn}
+        fns = {n: node for n, node in all_fns.items() if n not in args.without and (n not in now or n in args.fn)}
         more = True
         while more:  # and what they call of the same file
-            more = {n for n in all_fns if n not in fns and any(re.search(r'\(' + re.escape(n) + r'[\s)]', t[k.start:k.end]) for k in fns.values())}
+            more = {n for n in all_fns if n not in fns and n not in args.without and any(re.search(r'\(' + re.escape(n) + r'[\s)]', t[k.start:k.end]) for k in fns.values())}
             fns.update((n, all_fns[n]) for n in more)
         out, at = [], 0
         for n, node in sorted(fns.items(), key=lambda x: x[1].start):
