@@ -3,4 +3,4 @@
 
 (in-package :sys.mac)
 
-(define-picture-show q8-show (q8-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show q8-show (q8-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::dafb-screen-nodes :rows dafb-rows)

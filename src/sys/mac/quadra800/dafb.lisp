@@ -26,6 +26,7 @@
 (defparameter *clut-chan* 0)
 (defparameter *dafb-clut* (make-array 256 :element-type 'u32 :initial-element 0))
 
+(declaim (type (simple-array u32 (307200)) *dafb-rows-picture*))
 (defun dafb-power-on ()
   (setq *dafb-base* 0
         *dafb-stride* 0
@@ -40,20 +41,8 @@
       (declare (type u8 g))
       (setf (aref *dafb-clut* i) (logior (ash g 16) (ash g 8) g))))
   (dotimes (i (* +screen-w+ +screen-h+))
-    (mem-write 32 (+ +screen+ (* 4 i)) 0 :le))
+    (setf (aref *dafb-rows-picture* i) 0))
   nil)
-
-(defun dafb-rgb555 (p)
-  "convert 16-bit big-endian RGB555 (0RRRRRGGGGGBBBBB) to #x00RRGGBB"
-  (declare (type u16 p))
-  (let* ((r5 (logand (ash p -10) 31))
-         (g5 (logand (ash p -5) 31))
-         (b5 (logand p 31))
-         (r (logior (ash r5 3) (ash r5 -2)))
-         (g (logior (ash g5 3) (ash g5 -2)))
-         (b (logior (ash b5 3) (ash b5 -2))))
-    (declare (type u8 r5 g5 b5 r g b))
-    (logior (ash r 16) (ash g 8) b)))
 
 (defun dafb-read32 (off)
   (declare (type u32 off))
@@ -97,65 +86,29 @@
                 *clut-idx* (wrap 8 (+ idx 1))))))))
   nil)
 
-(defun dafb-vram8 (off)
-  (declare (type u32 off))
-  (if (< off +vram-size+) (mem-read 8 (+ +vram+ off)) 0))
+;; The picture is 640 x 480, made when a frame ends: VRAM from the display's start on as it is then (LIB:DEFINE-PICTURE-ROWS).
 
-(defun dafb-vram16 (off)
-  (declare (type u32 off))
-  (if (< (+ off 1) +vram-size+)
-      (logior (ash (mem-read 8 (+ +vram+ off)) 8)
-              (mem-read 8 (+ +vram+ off 1)))
-      0))
+(defun dafb-depth-shown ()
+  "the depth that the picture has, ISA.DAFB:+OFF+ while the display is disabled"
+  (if (= (logand *dafb-ctrl* 1) 0) isa.dafb:+off+ *dafb-depth*))
 
-(defun dafb-vram32 (off)
-  (declare (type u32 off))
-  (if (< (+ off 3) +vram-size+)
-      (logior (ash (mem-read 8 (+ +vram+ off)) 24)
-              (ash (mem-read 8 (+ +vram+ off 1)) 16)
-              (ash (mem-read 8 (+ +vram+ off 2)) 8)
-              (mem-read 8 (+ +vram+ off 3)))
-      0))
+(defun dafb-pitch ()
+  "bytes from a line to the next"
+  (if (/= *dafb-stride* 0) *dafb-stride* (isa.dafb:screen-bytes *dafb-depth* +screen-w+)))
 
-(defun dafb-put-pixel (x y rgb)
-  (declare (type u32 x y rgb))
-  (mem-write 32 (+ +screen+ (* 4 (+ x (* +screen-w+ y)))) rgb :le)
-  nil)
+(define-picture-rows dafb-rows
+  :isa isa.dafb:screen :step isa.dafb:screen-step :state (isa.dafb:make-screen)
+  :size (640 480) :x isa.dafb::x :y isa.dafb::y :colour isa.dafb::rgb
+  :program (3 k (isa.dafb:screen-insn k (dafb-depth-shown)))
+  :values ((isa.dafb::stride (dafb-pitch)) (isa.dafb::limit (- +vram-size+ *dafb-base*)))
+  :memories ((isa.dafb::memory 262144 i (if (< (+ *dafb-base* (* 4 i)) +vram-size+)
+                                            (mem-read 32 (+ +vram+ *dafb-base* (* 4 i)) :be)
+                                            0)
+                               :words (min isa.dafb:+memory-words+
+                                           (ash (+ (* (dafb-pitch) (- +screen-h+ 1)) (isa.dafb:screen-bytes *dafb-depth* +screen-w+) 7) -2)))
+             (isa.dafb::palette 256 i (aref *dafb-clut* i))))
 
 (defun dafb-render-frame ()
-  "scan out 640x480 from DAFB VRAM according to *DAFB-DEPTH* and *DAFB-CLUT*"
-  (if (= (logand *dafb-ctrl* 1) 0)
-      (dotimes (i (* +screen-w+ +screen-h+))
-        (mem-write 32 (+ +screen+ (* 4 i)) 0 :le))
-      (let* ((d *dafb-depth*)
-             (stride (if (/= *dafb-stride* 0)
-                         *dafb-stride*
-                         (case d (0 80) (1 640) (2 1280) (t 2560)))))
-        (declare (type u32 d stride))
-        (dotimes (y +screen-h+)
-          (let ((row (+ *dafb-base* (* y stride))))
-            (declare (type u32 row))
-            (cond
-              ;; 1bpp monochrome (MSB first, 0 = white, 1 = black)
-              ((= d 0)
-               (dotimes (bx 80)
-                 (let ((b (dafb-vram8 (+ row bx)))
-                       (x0 (* bx 8)))
-                   (declare (type u8 b) (type u32 x0))
-                   (dotimes (k 8)
-                     (let ((bit (logand (ash b (- k 7)) 1)))
-                       (declare (type u8 bit))
-                       (dafb-put-pixel (+ x0 k) y (if (= bit 1) #x000000 #xFFFFFF)))))))
-              ;; 8bpp CLUT
-              ((= d 1)
-               (dotimes (x +screen-w+)
-                 (dafb-put-pixel x y (aref *dafb-clut* (dafb-vram8 (+ row x))))))
-              ;; 16bpp big-endian RGB555
-              ((= d 2)
-               (dotimes (x +screen-w+)
-                 (dafb-put-pixel x y (dafb-rgb555 (dafb-vram16 (+ row (* x 2)))))))
-              ;; 32bpp big-endian 00RRGGBB
-              (t
-               (dotimes (x +screen-w+)
-                 (dafb-put-pixel x y (logand (dafb-vram32 (+ row (* x 4))) #xFFFFFF)))))))))
+  "a new 640x480 picture, by the DAFB's registers as they are now"
+  (dotimes (y +screen-h+) (dafb-rows-line y))
   nil)

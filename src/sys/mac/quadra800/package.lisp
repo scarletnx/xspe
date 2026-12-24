@@ -9,10 +9,10 @@
     #:*scanline* #:*ram-size* #:*rom-size* #:*rom-overlay* #:*entry*
     #:q8-clock-usec #:q8-power-on #:q8-step #:q8-run #:q8-cycles
     ;; memory regions (sched.lisp)
-    #:+ram+ #:+ram-max+ #:+rom+ #:+rom-max+ #:+vram+ #:+vram-size+ #:+screen+ #:+load-base+
+    #:+ram+ #:+ram-max+ #:+rom+ #:+rom-max+ #:+vram+ #:+vram-size+ #:+load-base+
     ;; DAFB, VIA1/VIA2 and bus (dafb.lisp, via.lisp, mem.lisp)
     #:*dafb-base* #:*dafb-stride* #:*dafb-depth* #:*dafb-ctrl* #:*dafb-irq*
-    #:dafb-read32 #:dafb-write32 #:dafb-render-frame #:dafb-rgb555
+    #:dafb-read32 #:dafb-write32 #:dafb-render-frame
     #:via-read8 #:via-write8 #:via-tick #:via-raise-ifr
     #:q8-read8 #:q8-read16 #:q8-read32 #:q8-write8 #:q8-write16 #:q8-write32
     #:q8-peek8 #:q8-peek16 #:q8-peek32

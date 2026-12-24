@@ -17,7 +17,7 @@ loader. See [src/sys/mac/README.md](../README.md) for the Macintosh hardware fam
 | `files.cmake` | Load order for the machine's description |
 | `package.lisp` | `:sys.mac` package and exports |
 | `sched.lisp` | 33 MHz 60 Hz timing (1048 cycles/line, 525 lines/frame) and guest memory layout |
-| `dafb.lisp` | DAFB video (`$F9800000`), 256-entry sequential RAMDAC CLUT, 640x480 1/8/16/32bpp renderer |
+| `dafb.lisp` | DAFB video (`$F9800000`), 256-entry sequential RAMDAC CLUT, 640x480 1/8/16/32bpp picture (the dot itself: src/isa/dafb) |
 | `via.lisp` | Dual 6522 VIA1 (`$50F00000`, IPL 1, PA4 ROM overlay) and VIA2 (`$50F02000`, IPL 2, slot IRQ) |
 | `mem.lisp` | 32-bit Quadra 800 memory map, cycle clock, and `m68k-bus` hooks |
 | `loader.lisp` | 512 KiB/1 MiB ROM and flat 68040 binary loader |

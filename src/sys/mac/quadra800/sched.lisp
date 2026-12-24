@@ -22,7 +22,6 @@
 (defconstant +rom-max+   #x00100000)
 (defconstant +vram+      #x01200000)     ; 1 MiB DAFB VRAM ($F9000000-$F90FFFFF)
 (defconstant +vram-size+ #x00100000)
-(defconstant +screen+    #x01400000)     ; 640 x 480 x 4 bytes (#x00RRGGBB)
 (defconstant +load-base+ #x00010000)     ; default flat binary load address
 
 (declaim (type m68k *cpu*))
