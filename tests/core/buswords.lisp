@@ -124,6 +124,17 @@
   (lo    (:decode #xFFF9 #x101) :value (ldb (byte 8 0) (aref *ch-regs* (ash off -1))))
   (some  #x200 1 :value (ldb (byte 4 6) *bz-word*) :store-mask 7))
 
+;; where the byte lies that a read gives: a memory that is read through its controller, banks that a register opens for
+;; reads and for writes apart
+(declaim (type u32 *ci-open*))
+(defparameter *ci-open* 0)
+(defbusmap ci (:bits 16 :sizes (8) :open 0 :flat (ci-flat #xFFFFFFFF))
+  (bank    #x1000 #x100 :count 4 :stride #x400 :read (bz-read 0 bytes) :flat (+ #x50000 (* i #x1000) off) :when (logbitp i *ci-open*))
+  (bank-w  #x1000 #x100 :count 4 :stride #x400 :write (bz-note v) :when (logbitp (+ i 4) *ci-open*))
+  (rows    #x1000 #x1000 :read (bz-read 0 bytes) :write (bz-note v) :flat (logxor a #xF0))
+  (chip    #x3000 #x10 :read (bz-read 0 bytes))
+  (ram     #x0000 #x100 :ram +bw-ram+))
+
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -308,4 +319,7 @@
   (setq *bz-word* #xFFFFFFFF)
   (ch-write8 #x200 #xFA)
   (bz-line 83 (logior (ash *bz-word* 32) (ch-read8 #x200)))
+  (setq *ci-open* #x24)
+  (bz-line 84 (logior (ash (ci-flat #x1412) 32) (ci-flat #x1812)))
+  (bz-line 85 (logior (ash (ci-flat #x3004) 32) (ci-flat #x0034)))
   0)

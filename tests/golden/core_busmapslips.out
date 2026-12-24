@@ -3,7 +3,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram #xFF00 #x200 :ram 0))
   DEFBUSMAP T1: RAM lies at 65280, 512 bytes, in 16 address bits
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :bank 3))
-  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :PART :BEFORE-READ :BEFORE-WRITE :BEFORE :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE :WIDE)
+  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :PART :BEFORE-READ :BEFORE-WRITE :BEFORE :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE :WIDE :FLAT)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :read (foo off)))
   DEFBUSMAP T1: RAM is one of :ram, :rom, and a :value with :read and :write, not (:RAM :DEVICE)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :mirror 100))
@@ -72,3 +72,9 @@
   DEFBUSMAP T1: RAM's :when reads the access's GIVEN: an address is decoded by lines
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (part 0 1 :value (ldb (byte 8 *low*) *word*)))
   DEFBUSMAP: the :value (LDB (BYTE 8 *LOW*) *WORD*) is at bits that are no numbers
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (ram 0 #x100 :ram 0 :flat off))
+  DEFBUSMAP T1: RAM is memory, and the map knows where its bytes lie: no :flat
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (rows 0 #x100 :read 0 :flat off))
+  DEFBUSMAP T1: ROWS has a :flat, and the map makes no function of it
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (rows 0 #x100 :read 0 :flat (if (= a 0) 1 2)))
+  DEFBUSMAP T1: ROWS's :FLAT decides with IF: write a line, a :when, or the device's own function
