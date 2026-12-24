@@ -9541,6 +9541,10 @@ code is never translated or copied. Cite the file and the commit.
   the `SA_` flags, `SIGPROF` (27) and `_SC_NPROCESSORS_ONLN` (84) in tools/xcc/src/ppdata.lisp are x86-64 glibc's,
   measured with the system cc on 2026-12-14 (glibc of CachyOS, Linux 7.3.5). Linux's `prctl`
   (`PR_SET_PDEATHSIG`, 1) is not POSIX: from memory *(unverified)*.
+- **[N4950]** ISO/IEC JTC1/SC22/WG21 N4950, *Working Draft, Standard for Programming Language C++*, 2023-05-10,
+  the draft that C++23 was balloted from, https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2023/n4950.pdf
+  (SHA-256 `2a2fdee7eb4271263451468ff689d6fd3bbb377d7c6e45375796badfb60d50a2`). Facts only: names, signatures,
+  effects, by its stable clause names (`[pairs.pair]`); no text copied. src/lib/libcxx.
 - **[C23]** ISO/IEC 9899:2024, *Programming languages - C*, as its last public
   working draft N3220 (2024-02-22), https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf.
   6.3.1.3 (conversions of integers), 6.5.5 to 6.5.12 (the operators): what each

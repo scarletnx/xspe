@@ -1,0 +1,45 @@
+;;;; concepts.lisp - <concepts>: the part that the other headers here ask for.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :libcxx)
+
+(defcxx "concepts" (:clause "[concepts]" :uses ("type_traits"))
+  (:namespace "std"
+    (:concept "same_as" (:clause "[concept.same]" :template ((:type T) (:type U)))
+      (and ("is_same_v" T U) ("is_same_v" U T)))
+    (:concept "derived_from" (:clause "[concept.derived]" :template ((:type D) (:type B)))
+      (and (intrinsic :is-base-of B D)
+           ("is_convertible_v" (:ptr (:const (:volatile D))) (:ptr (:const (:volatile B))))))
+    (:concept "convertible_to" (:clause "[concept.convertible]" :template ((:type From) (:type To)))
+      (and ("is_convertible_v" From To)
+           (requires ((f (:fn (:rref From)))) (:expr (cast To (call f))))))
+    (:concept "assignable_from" (:clause "[concept.assignable]" :template ((:type L) (:type R)))
+      (and ("is_lvalue_reference_v" L)
+           (requires ((lhs L) (rhs (:rref R)))
+             (:expr (op "=" lhs (cast (:rref R) rhs)) :returns ("same_as" L)))))
+    (:concept "constructible_from" (:clause "[concept.constructible]" :template ((:type T) (:pack Args)))
+      ("is_constructible_v" T (:pack Args)))
+    (:concept "default_initializable" (:clause "[concept.default.init]" :template ((:type T)))
+      (and ("constructible_from" T) (requires () (:expr (make T)))))
+    (:concept "move_constructible" (:clause "[concept.moveconstructible]" :template ((:type T)))
+      (and ("constructible_from" T T) ("convertible_to" T T)))
+    (:concept "copy_constructible" (:clause "[concept.copyconstructible]" :template ((:type T)))
+      (and ("move_constructible" T) ("constructible_from" T (:ref T)) ("convertible_to" (:ref T) T)))
+    (:concept "equality_comparable" (:clause "[concept.equalitycomparable]" :template ((:type T)))
+      (requires ((a (:ref (:const T))) (b (:ref (:const T))))
+        (:expr (op "==" a b))
+        (:expr (op "!=" a b))))
+    (:concept "invocable" (:clause "[concept.invocable]" :template ((:type F) (:pack Args)))
+      (requires ((f (:rref F)) (args (:pack (:rref Args))))
+        (:expr (op "invoke" f (expand args)))))
+    (:concept "regular_invocable" (:clause "[concept.regularinvocable]" :template ((:type F) (:pack Args)))
+      ("invocable" F (:pack Args)))
+    (:namespace "ranges"
+      (:object "swap" (:clause "[concept.swappable]")
+        (:call ((a (:rref T)) (b (:rref U))) :void
+          (:template ((:type T) (:type U)) :constexpr t
+           :refused "argument-dependent lookup of swap has no word yet"))))
+    (:concept "swappable" (:clause "[concept.swappable]" :template ((:type T)))
+      (requires ((a (:ref T)) (b (:ref T))) (:expr ("ranges::swap" a b))))
+    (:concept "movable" (:clause "[concepts.object]" :template ((:type T)))
+      (and ("is_object_v" T) ("move_constructible" T) ("assignable_from" (:ref T) T) ("swappable" T)))))
