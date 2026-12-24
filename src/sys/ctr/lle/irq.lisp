@@ -276,20 +276,10 @@
   (setf (aref *tm9-cnt* i) nc)
   nil)
 
-(defun tm9-write-both (i v)
-  (declare (type u32 i v))
-  (setf (aref *tm9-reload* i) (logand v #xFFFF))
-  (tm9-write-cnt i (ash v -16))
-  nil)
-
-;; The ARM9's interrupt registers and its four timers. A timer is a word: the count and, above it, the control, and
-;; from its byte 2 the control alone. An address with its low bits set is no register of the interrupts'.
+;; The ARM9's interrupt registers and its four timers. A timer is two halves, the count and above it the control, and a
+;; word is both. An address with its low bits set is no register of the interrupts'.
 (defbusmap irq9-window (:bits 32 :sizes (8 16 32) :order :le :aligned :own :open 0)
-  (tm-word  #x10003000 2 :count 4 :stride 4 :sizes (32)
-            :read (logior (aref *tm9-val* i) (ash (aref *tm9-cnt* i) 16)) :write (tm9-write-both i v))
-  (tm-count #x10003000 2 :count 4 :stride 4 :sizes (8 16)
-            :read (logior (aref *tm9-val* i) (ash (aref *tm9-cnt* i) 16))
-            :write (setf (aref *tm9-reload* i) (logand v #xFFFF)))
+  (tm-count #x10003000 2 :count 4 :stride 4 :read (aref *tm9-val* i) :write (setf (aref *tm9-reload* i) (logand v #xFFFF)))
   (tm-cnt   #x10003002 2 :count 4 :stride 4 :read (aref *tm9-cnt* i) :write (tm9-write-cnt i (logand v #xFFFF)))
   (registers (:decode #x3 0) :read (irq9-register-read a) :write (irq9-register-write a v)))
 
