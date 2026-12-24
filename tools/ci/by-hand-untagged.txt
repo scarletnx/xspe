@@ -21,7 +21,6 @@ commands src/dev/storage/sdcard/sdio.lisp
 commands src/dev/usb/core/usbdev.lisp
 commands src/dev/usb/xhci/xhci.lisp
 commands src/isa/pica/cmd.lisp
-commands src/isa/spu/mfc.lisp
 commands src/sys/cyber/console.lisp
 commands src/sys/cyber/mt679.lisp
 commands src/sys/dreamcast/gdrom.lisp
