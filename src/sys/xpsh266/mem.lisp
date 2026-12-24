@@ -155,14 +155,6 @@
           (declare (type u32 base ra ca cell))
           (+ (* row +row-span+) (* cell 8) (logand pa 7))))))
 
-(defun dram-hole-p (pa)
-  "PA is in the hole FDHC enables ([440FX] 3.2.20): 512-640 KiB (bits 7:6 01b) or 15-16 MiB (10b)"
-  (declare (type u32 pa))
-  (case (ldb (byte 2 6) *fdhc*)
-    (1 (and (>= pa #x80000) (< pa #xA0000)))
-    (2 (and (>= pa #xF00000) (< pa #x1000000)))
-    (otherwise nil)))
-
 (defun code-version (w)
   "the version of the DRAM page at wide-space address W, the page marked as holding code"
   (declare (type u64 w))
@@ -239,11 +231,6 @@
                       (t (logand v #x7F))))
   (map-changed)
   nil)
-
-(defun pam-segment (pa)
-  "the PAM segment of PA in C0000h-FFFFFh: 0-11 the 16 KiB ones from C0000h, 12 F0000h"
-  (declare (type u32 pa))
-  (if (>= pa #xF0000) 12 (ash (- pa #xC0000) -14)))
 
 (defun pam-set (i v)
   "PAM register I (0-6, 59h-5Fh) written V ([440FX] Table 3: PAM0's high nibble is F0000h, its low one reserved)"
