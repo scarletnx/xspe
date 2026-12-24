@@ -3,9 +3,8 @@
 
 (in-package :isa.ceva)
 
-(defun cevax-vu-reg-get (cpu reg)
+(defsemantics ceva cevax-vu-reg-get ((reg (unsigned-byte 32)))
   "Read 32-bit VU scalar/control register REG (0..31)."
-  (declare (type cevax cpu) (type (unsigned-byte 32) reg))
   (let ((r (logand reg #x1F)))
     (cond ((< r 8) (aref (cevax-r cpu) r))
           ((< r 16) (aref (cevax-g cpu) (- r 8)))
@@ -19,9 +18,8 @@
           ((= r 31) (cevax-sp cpu))
           (t 0))))
 
-(defun cevax-vu-reg-set (cpu reg val)
+(defsemantics ceva cevax-vu-reg-set ((reg (unsigned-byte 32)) (val (unsigned-byte 32)))
   "Write 32-bit VU scalar/control register REG (0..31)."
-  (declare (type cevax cpu) (type (unsigned-byte 32) reg val))
   (let ((r (logand reg #x1F))
         (w (logand val #xFFFFFFFF)))
     (cond ((< r 8) (setf (aref (cevax-r cpu) r) w))
@@ -36,13 +34,6 @@
           ((= r 31) (setf (cevax-sp cpu) w)))
     0))
 
-(defun cevax-store-pred-set (cpu spred bit)
-  "Write store/compare predicate SPRED (0..3 prs0..3, 4..6 prg0..2)."
-  (declare (type cevax cpu) (type (unsigned-byte 32) spred bit))
-  (cond ((< spred 4) (cevax-pred-set cpu (+ #x10 spred) bit))
-        ((< spred 7) (cevax-pred-set cpu (+ #x14 (- spred 4)) bit)))
-  0)
-
 ;;; ---- 1-cell scalar / accumulator ALU & move ----
 
 (defcevax sc_adds_1 "0000 0 imm:3 0 d:3 0 a:3"
@@ -50,11 +41,15 @@
   (setf (aref (cevax-r cpu) d)
         (wrap 32 (+ (aref (cevax-r cpu) a) imm))))
 
+;; Write store/compare predicate SPRED (0..3 prs0..3, 4..6 prg0..2).
 (defcevax sc_cmpzs_1 "0000 1001 neq:1 p:3 0 a:3"
   (:doc "SC.cmpzs{eq|neq} rA,pred")
   (let* ((val (aref (cevax-r cpu) a))
          (hit (if (= neq 1) (/= val 0) (= val 0))))
-    (cevax-store-pred-set cpu p (if hit 1 0))))
+    (let ((spred p) (bit (if hit 1 0)))
+      (cond ((< spred 4) (cevax-pred-set cpu (+ #x10 spred) bit))
+            ((< spred 7) (cevax-pred-set cpu (+ #x14 (- spred 4)) bit)))
+      0)))
 
 (defcevax sc_mov_rg "0000 1110 gd:1 d:3 gs:1 a:3"
   (:doc "SC.mov rA/gA,rD/gD")
