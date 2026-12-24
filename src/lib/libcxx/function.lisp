@@ -196,11 +196,13 @@
         (ret (op "^" (tcall "forward" (T) t_) (tcall "forward" (U) u)))))
     (:class "bit_not" (:clause "[bitwise.operations.not]" :template ((:type T :default :void)) :key :struct)
       (:method "operator()" ((x (:ref (:const T)))) T
-        (:const t :constexpr t :refused "no operator ~ in the form")))
+        (:const t :constexpr t)
+        (ret (op "~" x))))
     (:class "bit_not" (:clause "[bitwise.operations.not]" :specializes (:void) :key :struct)
       (:alias "is_transparent" () :void)
       (:method "operator()" ((x (:rref T))) :auto
-        (:template ((:type T)) :const t :constexpr t :refused "no operator ~ in the form")))
+        (:template ((:type T)) :const t :constexpr t)
+        (ret (op "~" (tcall "forward" (T) x)))))
     (:class "identity" (:clause "[func.identity]" :key :struct)
       (:alias "is_transparent" () :void)
       (:method "operator()" ((x (:rref T))) (:rref T) (:template ((:type T)) :const t :constexpr t :noexcept t)

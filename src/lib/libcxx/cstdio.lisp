@@ -85,27 +85,27 @@
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no ferror"))
     (:function "perror" ((s (:ptr (:const :char)))) :void
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no perror"))
-    (:function "fprintf" ((stream (:ptr "FILE")) (format (:ptr (:const :char)))) :int
+    (:function "fprintf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "fscanf" ((stream (:ptr "FILE")) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "fscanf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "printf" ((format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "printf" ((format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "scanf" ((format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "scanf" ((format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "snprintf" ((s (:ptr :char)) (n :size) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "snprintf" ((s (:ptr :char)) (n :size) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "sprintf" ((s (:ptr :char)) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "sprintf" ((s (:ptr :char)) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "sscanf" ((s (:ptr (:const :char))) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "sscanf" ((s (:ptr (:const :char))) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
+               :refused "libc: libc declares none of the formatted functions"))
     (:function "vfprintf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) (arg "va_list")) :int
       (:clause "[cstdio.syn]" :refused "libc: libc declares no vfprintf"))
     (:function "vfscanf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) (arg "va_list")) :int

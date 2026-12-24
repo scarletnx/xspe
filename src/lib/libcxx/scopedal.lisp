@@ -99,7 +99,7 @@
                              (b (:ref (:const ("scoped_allocator_adaptor" OuterA2 (:pack InnerAllocs)))))) :bool
       (:clause "[scoped.adaptor.operators]" :template ((:type OuterA1) (:type OuterA2) (:pack InnerAllocs))
        :noexcept t)
-      (if-constexpr (= ("__count_v" (:pack InnerAllocs)) 0)
+      (if-constexpr (= (sizeof-pack InnerAllocs) 0)
         (ret (op "==" (mcall a "outer_allocator") (mcall b "outer_allocator")))
         (ret (and (op "==" (mcall a "outer_allocator") (mcall b "outer_allocator"))
                   (op "==" (mcall a "inner_allocator") (mcall b "inner_allocator"))))))))
