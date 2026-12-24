@@ -1,5 +1,6 @@
 ;;;; compare.lisp - <compare>: the comparison categories, their concepts and the comparison algorithms.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 
 (in-package :libcxx)
 

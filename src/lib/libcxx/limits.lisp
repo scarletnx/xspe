@@ -1,5 +1,6 @@
 ;;;; limits.lisp - <limits>: numeric_limits.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; The integers' values follow from the type's least and greatest; a floating type's are the ABI's and the
 ;;;; target's. has_denorm and has_denorm_loss, deprecated ([depr.numeric.limits.has.denorm]), are not declared.

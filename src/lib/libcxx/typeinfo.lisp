@@ -1,5 +1,6 @@
 ;;;; typeinfo.lisp - <typeinfo>: type_info, bad_cast and bad_typeid.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 
 (in-package :libcxx)
 

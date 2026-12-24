@@ -1,5 +1,6 @@
 ;;;; except.lisp - <exception> and <stdexcept>: the exception classes, exception_ptr, terminate.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; What belongs to the unwinder (the exception in flight, its count, a rethrow) is an intrinsic. The form has no
 ;;;; word for [[noreturn]].

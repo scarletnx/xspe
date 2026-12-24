@@ -1,5 +1,6 @@
 ;;;; ratio.lisp - <ratio>: compile-time rational arithmetic.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; An overflow or a zero denominator makes the constant evaluation, and so the program, ill-formed. The prefixes
 ;;;; that intmax_t may not hold (quecto to zepto, zetta to quetta) are not declared.

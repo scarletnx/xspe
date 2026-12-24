@@ -1,5 +1,6 @@
 ;;;; cfloat.lisp - <cfloat>: the characteristics of the floating types.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; The header defines macros only, which the form cannot declare: each is named and refused.
 

@@ -1,5 +1,6 @@
 ;;;; new.lisp - <new>: the allocation functions over the C library's allocator, the new handler, launder.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; The form cannot say that a program may replace an allocation function ([new.delete]). A request of 0 bytes
 ;;;; asks libc for 1, since the result is not to be null.

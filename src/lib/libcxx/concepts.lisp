@@ -1,6 +1,7 @@
 ;;;; concepts.lisp - <concepts>: the library's concepts, and ranges::swap.
 ;;;; A name that begins __ is one the draft gives for exposition only.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 
 (in-package :libcxx)
 

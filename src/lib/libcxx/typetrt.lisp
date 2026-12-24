@@ -1,5 +1,6 @@
 ;;;; typetrt.lisp - <type_traits>: the categories, properties, relations and transformations of types.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; A trait that the language can say is an expression or a specialisation; one that only the compiler can answer
 ;;;; is an intrinsic. An intrinsic that stands for a type answers a value of it, which decltype takes.

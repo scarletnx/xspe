@@ -1,5 +1,6 @@
 ;;;; cstdint.lisp - <cstdint>: the integer types by width.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; Which type has a width is the ABI's choice, so each is an intrinsic that answers a value of it.
 

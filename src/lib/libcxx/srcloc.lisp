@@ -1,5 +1,6 @@
 ;;;; srcloc.lisp - <source_location>: source_location.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 
 (in-package :libcxx)
 

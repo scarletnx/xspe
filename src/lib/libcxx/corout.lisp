@@ -1,5 +1,6 @@
 ;;;; corout.lisp - <coroutine>: coroutine_traits, coroutine_handle and the trivial awaitables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
 ;;;; The frame and the transfer of control are the compiler's: each operation on a frame is an intrinsic.
 
