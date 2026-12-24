@@ -1,6 +1,21 @@
 ;;;; picture.lisp - random states of the Game Boy Color's picture (tests/grv/picstates.lisp), written through the bus.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
+;; given: (= +gb-color+ 1): the model's constant, 1 on the Color
+;; given: (= +gb-color+ 0): the model's constant, 1 here; the Game Boy's own branch is the gb sweep's
+;; given: (/= oc 0): inside the Game Boy's branch, which the gb sweep runs
+;; given: (logbitp 7 oa): the same branch
+;; given: (= bgc 0): the same branch
+;; given: (logbitp 4 oa): the same branch
+;; given: *lcdc* 80: a line is drawn with the LCD on (PPU-DOT, PPU-TICK)
+;; given: *cgb* FE: 0 or 1 (main.lisp's load sets it so)
+;; given: *win-y-hit* FE: PPU-DOT sets it to 1 and clears it
+;; given: *nobj* F0: OAM-SCAN stops at 10
+;; given: *objs* C0: OAM-SCAN puts numbers below 40
+;; given: *opri* FE: FF6C keeps one bit (color.lisp)
+;; given: *obj-pal*: PAL-COLOUR reads it through its argument; the states write it by FF6B
+;; given: *bg-pal*: PAL-COLOUR reads it through its argument; the states write it by FF69
+
 (in-package :sys.gb)
 
 (defun picture-reg (a v) (declare (type u32 a v)) (io-write a (logand v 255)) nil)
@@ -49,11 +64,13 @@
   nil)
 
 (defvar *picture-changes* 0)
+(defvar *picture-off* 0 "1: the LCD is turned off in the middle of this picture")
 
 (define-picture-states gbc-picture
   :size (160 144) :states 24
   :state ((k)
-          (setq *cgb* (if (and (= +gb-color+ 1) (/= (logand k 3) 3)) 1 0) *dma-active* 0 *ppu-mode* 0 *lcdc* 0 *win-line* 0 *win-y-hit* 0
+          (setq *cgb* (if (and (= +gb-color+ 1) (/= (logand k 3) 3) (/= (logand k 7) 2)) 1 0) *dma-active* 0 *ppu-mode* 0 *lcdc* 0 *win-line* 0 *win-y-hit* 0
+                *picture-off* (if (= (logand k 7) 5) 1 0)
                 *picture-changes* (logand k 1))
           (when (= +gb-color+ 1)
             (color-power-on)
@@ -67,6 +84,7 @@
           (picture-reg #xFF40 (logior #x80 (random-bits))))
   :line ((y)
          (setq *ly* y)
+         (when (and (= *picture-off* 1) (= y 100) (lcd-on-p)) (picture-reg #xFF40 (logand *lcdc* #x7F)))
          (when (= *wy* y) (setq *win-y-hit* 1))
          (when (and (= *picture-changes* 0) (lcd-on-p))
            (case (random-below 24)

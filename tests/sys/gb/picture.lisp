@@ -22,6 +22,48 @@
 ;; given: (logbitp 7 oa): the same
 ;; given: (logbitp 4 oa): the same
 
+;; equal: = as /= in (win (and (logbitp 5: on a Game Boy with LCDC bit 0 clear the whole map is colour 0, window or not
+;; equal: 7 as 6 in (win (and (logbitp 5: on a Game Boy with LCDC bit 0 clear the whole map is colour 0, window or not
+;; equal: 7 as 8 in (win (and (logbitp 5: on a Game Boy with LCDC bit 0 clear the whole map is colour 0, window or not
+;; equal: 1 as 2 in (win (and (logbitp 5: on a Game Boy with LCDC bit 0 clear the whole map is colour 0, window or not
+;; equal: 0 as 1 in (win (and (logbitp 5: on a Game Boy with LCDC bit 0 clear the whole map is colour 0, window or not
+;; equal: 3 as 4 in (win (and (logbitp 5: a WX past 166 puts the window right of dot 159, so the bound changes no pixel
+;; equal: 166 as 167 in (win (and (logbitp 5: a WX past 166 puts the window right of dot 159, so the bound changes no pixel
+;; equal: 0 as 1 in (:backdrop (if on: with the LCD on the map covers every dot, and the backdrop is not seen
+;; equal: 64 as 65 in (:backdrop (if on: colour-rgb gives white for every number from 64
+;; equal: = as /= in (attr (if (= (r 7): a Game Boy does not write VRAM's bank 1, and only the Color's mode reads ATTR's bit 0
+;; equal: 7 as 6 in (attr (if (= (r 7): a Game Boy does not write VRAM's bank 1, and only the Color's mode reads ATTR's bit 0
+;; equal: 7 as 8 in (attr (if (= (r 7): a Game Boy does not write VRAM's bank 1, and only the Color's mode reads ATTR's bit 0
+;; equal: 1 as 2 in (attr (if (= (r 7): a Game Boy does not write VRAM's bank 1, and only the Color's mode reads ATTR's bit 0
+;; equal: #x2000 as 0 in (attr (if (= (r 7): a Game Boy does not write VRAM's bank 1, and only the Color's mode reads ATTR's bit 0
+;; equal: #x2000 as 8193 in (attr (if (= (r 7): a Game Boy does not write VRAM's bank 1, and only the Color's mode reads ATTR's bit 0
+;; equal: 0 as 1 in (attr (if (= (r 7): a Game Boy does not write VRAM's bank 1, and only the Color's mode reads ATTR's bit 0
+;; equal: 3 as 2 in (:cell tile (+ (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 3 as 4 in (:cell tile (+ (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 512 as 513 in (:cell tile (+ (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 5 as 6 in :flip-x (logbitp 5: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 6 as 7 in :flip-x (logbitp 5: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 1 as 2 in (:colour (if (= (r 7): (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 4 as 5 in (+ (* 4 (logand attr 7)) dot): (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 7 as 6 in (+ (* 4 (logand attr 7)) dot): (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 7 as 8 in (+ (* 4 (logand attr 7)) dot): (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 7 as 6 in (:rank (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 7 as 8 in (:rank (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 1 as 2 or 3 or 4 or 5 in (:rank (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
+;; equal: 10 as 11 in (:most 10): OAM-SCAN picks 10 at most (the given *nobj*)
+;; equal: and as or in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
+;; equal: = as /= in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
+;; equal: 9 as 10 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
+;; equal: 1 as 2 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
+;; equal: 8 as 9 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
+;; equal: 0 as 1 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
+;; equal: 1 as 2 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 3 as 2 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 3 as 4 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 512 as 513 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 1 as 2 in (:colour (+ 32: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
+;; equal: 4 as 5 in (+ (if (logbitp 4 attr) 4 0): the 4 added picks the palette, which a Game Boy's colour (the number mod 4) does not read
+
 (in-package :sys.gb)
 
 (defun picture-reg (a v) (declare (type u32 a v)) (io-write a (logand v 255)) nil)
@@ -70,11 +112,13 @@
   nil)
 
 (defvar *picture-changes* 0)
+(defvar *picture-off* 0 "1: the LCD is turned off in the middle of this picture")
 
 (define-picture-states gb-picture
   :size (160 144) :states 24
   :state ((k)
           (setq *cgb* (if (and (= +gb-color+ 1) (/= (logand k 3) 3)) 1 0) *dma-active* 0 *ppu-mode* 0 *lcdc* 0 *win-line* 0 *win-y-hit* 0
+                *picture-off* (if (= (logand k 7) 5) 1 0)
                 *picture-changes* (logand k 1))
           (when (= +gb-color+ 1)
             (color-power-on)
@@ -88,6 +132,7 @@
           (picture-reg #xFF40 (logior #x80 (random-bits))))
   :line ((y)
          (setq *ly* y)
+         (when (and (= *picture-off* 1) (= y 100) (lcd-on-p)) (picture-reg #xFF40 (logand *lcdc* #x7F)))
          (when (= *wy* y) (setq *win-y-hit* 1))
          (when (and (= *picture-changes* 0) (lcd-on-p))
            (case (random-below 24)
