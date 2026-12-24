@@ -192,7 +192,7 @@
     (:function "operator>>" ((is (:rref Istream)) (x (:rref T))) (:rref Istream)
       (:clause "[istream.rvalue]" :template ((:type Istream) (:type T))
        :requires (requires ((i (:ref Istream)) (v (:ref T))) (:expr (op ">>" i v))))
-      (op ">>" is ("forward" x))
+      (op ">>" is (tcall "forward" (T) x))
       (ret ("move" is)))
     (:class "basic_iostream" (:clause "[iostreamclass]" :template ((:type charT) (:type traits
              :default ("char_traits" charT)))
