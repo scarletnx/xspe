@@ -64,5 +64,9 @@ To put another kernel in this form:
    `<build>/gen/stepspl.lisp`, or `core_steps`, which prints it for x86 and A64 both, with planted faults.
 4. Add the kernel to `core_steps` and to `lower_lib_steps`, with published vectors and random lengths and addresses.
 
+What it does not do yet ([#4662](https://github.com/scarletnx/xspe/issues/4662)): a step has at most 128 bits, so a CPU
+with wider vectors gains nothing from them; a kit built with `tools/xcc` runs the text; a kit for a level has one floor,
+not a tier for each CPU above it; a plan is held to samples, not proved.
+
 Tests: `lib_cipher` and `lower_lib_cipher` (`tests/lib/cipher.lisp`),
 `hle_nid` (SHA-1), and `dev_tegra_se` (Tegra SE AES/SHA-256).
