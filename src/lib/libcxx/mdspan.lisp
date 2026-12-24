@@ -1,5 +1,5 @@
-;;;; mdspan.lisp - <mdspan>: the accessor and the view's own members; the extents and layouts need the
-;;;; elements of a value pack by index, which the form does not have.
+;;;; mdspan.lisp - <mdspan>: the accessor and the view's own members; the stored extents and the layouts are
+;;;; not drafted.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :libcxx)
@@ -14,7 +14,8 @@
       (:method "rank_dynamic" () "rank_type" (:static t :constexpr t :noexcept t)
         (ret (fold "+" (cast "rank_type" (= (expand Extents) "dynamic_extent")))))
       (:method "static_extent" ((r "rank_type")) :size
-        (:static t :constexpr t :noexcept t :refused "needs the elements of a value pack by index"))
+        (:static t :constexpr t :noexcept t)
+        (ret (pack-element r Extents)))
       (:method "extent" ((r "rank_type")) "index_type"
         (:constexpr t :const t :noexcept t :refused "needs an array of rank_dynamic() stored extents"))
       (:ctor () (:constexpr t :noexcept t :refused "needs the stored dynamic extents")))
@@ -25,13 +26,13 @@
                           :refused "needs a pack of Rank copies of dynamic_extent"))
     (:class "layout_left" (:clause "[mdspan.layout.left.overview]" :key :struct)
       (:class "mapping" (:clause "[mdspan.layout.left.overview]" :template ((:type Extents))
-                         :refused "the offsets need the extents by index")))
+                         :refused "not drafted: the offsets over the extents")))
     (:class "layout_right" (:clause "[mdspan.layout.right.overview]" :key :struct)
       (:class "mapping" (:clause "[mdspan.layout.right.overview]" :template ((:type Extents))
-                         :refused "the offsets need the extents by index")))
+                         :refused "not drafted: the offsets over the extents")))
     (:class "layout_stride" (:clause "[mdspan.layout.stride.overview]" :key :struct)
       (:class "mapping" (:clause "[mdspan.layout.stride.overview]" :template ((:type Extents))
-                         :refused "the offsets need the extents by index")))
+                         :refused "not drafted: the offsets over the extents")))
     (:class "default_accessor" (:clause "[mdspan.accessor.default]" :template ((:type ElementType)) :key :struct)
       (:alias "offset_policy" () "default_accessor")
       (:alias "element_type" () ElementType)

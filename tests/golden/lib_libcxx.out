@@ -1,5 +1,5 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-14451 declarations, 1941 refused
+14451 declarations, 1939 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::shared::twice: duplicate METHOD std::shared::twice (also in any)
@@ -36,6 +36,9 @@ any: std::shared::static_volatile: a static member cannot be volatile
 any: std::shared::other_volatile: :volatile is t or :both
 any: std::mandated: undeclared variable NO_VALUE
 any: std::mandated_v: a variable has no attribute :MANDATES
+any: std::element: (pack-element i pack) takes a value pack: (PACK-ELEMENT 0 I)
+any: std::member_template::f: the class has no member g
+any: std::member_template::f: (mtcall object "name" (template-argument...) argument...): (MTCALL THIS "f" 0)
 any: std::adl_qualified: an adl call names std::swap unqualified
 any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
 any: std::adl_no_argument: an adl call of swap needs an argument

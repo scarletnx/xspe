@@ -190,7 +190,10 @@
   (some (lambda (v) (and (eq (car v) x) (consp (cdr v)) (cdr v))) vars))
 
 (defun cxx-value-var-p (x vars)
-  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:var :value :value-pack)))) vars))
+  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:var :var-pack :value :value-pack)))) vars))
+
+(defun cxx-pack-var-p (x vars)
+  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:var-pack :value-pack)))) vars))
 
 ;; whether a template argument is a value rather than a type
 (defun cxx-value-arg-p (a vars)
@@ -402,6 +405,18 @@
            (when (and (eq (second x) 'this) (not (cxx-member-p (third x))))
              (cxx-refuse "the class has no member ~A" (third x)))
            (cxx-exprs (cdddr x) vars))
+    ;; (mtcall object "name" (targument...) argument...): a member template with template arguments
+    (mtcall (cxx-expr (second x) vars)
+            (when (and (eq (second x) 'this) (not (cxx-member-p (third x))))
+              (cxx-refuse "the class has no member ~A" (third x)))
+            (if (listp (fourth x))
+                (dolist (a (fourth x)) (cxx-type-or-expr a vars))
+                (cxx-refuse "(mtcall object \"name\" (template-argument...) argument...): ~S" x))
+            (cxx-exprs (cddddr x) vars))
+    ;; (pack-element i Pack): element I of a value pack or of a function parameter pack
+    (pack-element (cxx-expr (second x) vars)
+                  (unless (and (null (cdddr x)) (cxx-pack-var-p (third x) vars))
+                    (cxx-refuse "(pack-element i pack) takes a value pack: ~S" x)))
     (tcall (let ((e (cxx-resolve (second x))))
              (when e (cxx-template-args (second x) e (third x) vars))
              (cxx-exprs (cdddr x) vars)))
@@ -543,7 +558,8 @@
              (when more (cxx-refuse ":ellipsis ends a parameter list")))
             (t (cxx-type (second p) vars)
                (when (getf (cddr p) :default) (cxx-expr (getf (cddr p) :default) vars))
-               (setq inner (cons (cons (first p) :var) inner)))))
+               (let ((pack (and (consp (second p)) (eq (first (second p)) :pack))))
+                 (setq inner (cons (cons (first p) (if pack :var-pack :var)) inner))))))
     inner))
 
 ;; a function, method, constructor or destructor: its types, then its definition

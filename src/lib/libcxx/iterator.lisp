@@ -19,8 +19,7 @@
 ;;;;
 ;;;; Not said, because the form has no word for it: whether iterator_traits<I> is the primary template
 ;;;; (__iter_traits, __iter_concept, and iter_value_t and iter_difference_t of a specialised iterator_traits);
-;;;; integer-class types (this library has none); a member template call with template arguments
-;;;; (common_iterator::operator= where the alternative changes).
+;;;; integer-class types (this library has none).
 
 (in-package :libcxx)
 
@@ -1343,8 +1342,15 @@
          (:template ((:type I2) (:type S2)) :constexpr t
           :requires (and ("convertible_to" (:ref (:const I2)) I) ("convertible_to" (:ref (:const S2)) S)
                          ("assignable_from" (:ref I) (:ref (:const I2)))
-                         ("assignable_from" (:ref S) (:ref (:const S2))))
-          :refused "another alternative takes v_.emplace<i>, and mcall gives no template argument"))
+                         ("assignable_from" (:ref S) (:ref (:const S2)))))
+         (if (= (mcall (field x "v_") "index") 0)
+             (if (= (mcall (@ "v_") "index") 0)
+                 (op "=" (tcall "std::get" (0) (@ "v_")) (tcall "std::get" (0) (field x "v_")))
+                 (mtcall (@ "v_") "emplace" (0) (tcall "std::get" (0) (field x "v_"))))
+             (if (= (mcall (@ "v_") "index") 1)
+                 (op "=" (tcall "std::get" (1) (@ "v_")) (tcall "std::get" (1) (field x "v_")))
+                 (mtcall (@ "v_") "emplace" (1) (tcall "std::get" (1) (field x "v_")))))
+         (ret (deref this)))
        (:method "operator*" () :decltype-auto (:constexpr t) (ret (deref (tcall "std::get" (I) (@ "v_")))))
        (:method "operator*" () :decltype-auto
          (:constexpr t :const t :requires ("__dereferenceable" (:const I)))

@@ -108,7 +108,7 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
 * `("name" argument...)` calls a function or an object, or applies a concept or variable template to types.
   `(tcall "name" (targument...) argument...)` gives template arguments.
 * `this`, `(deref p)`, `(addr x)`, `(@ "member")` of `*this`, `(field object "name")`, `(mcall object "name"
-  argument...)`, `(call f argument...)`.
+  argument...)`, `(mtcall object "name" (targument...) argument...)` of a member template, `(call f argument...)`.
 * `(make type argument...)`, `(cast type x)`, `(bit-cast type x)`, `(new-at p type argument...)`, `(destroy! p)`,
   `(allocate-aligned n a)`, `(deallocate p)`, `(expand pattern)`.
 * `(throw x)`, `(rethrow)`, `(on-unwind body cleanup...)`: the cleanup runs when the body leaves by an exception,
@@ -119,7 +119,8 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
   function, of a dependent type too. Do not construct an object to reach a static member.
 * `(draft n)` is a number over 255 that the clause states itself. A limit of the target still comes from the ABI.
   `(decimal "3.25" type)` is a floating literal and `(character "a" type)` a character literal.
-* `(dynamic-cast type x)`, `(const-cast type x)`, `(typeid x)`, `(unreachable)`, `(sizeof-pack Ts)` of a pack.
+* `(dynamic-cast type x)`, `(const-cast type x)`, `(typeid x)`, `(unreachable)`, `(sizeof-pack Ts)` of a pack, `(pack-element i Pack)` for element I
+  of a value pack.
 * `(if-constexpr c a b)`, `(constant-evaluated-p)`, `(noexcept-p e)`, `(requires params (:expr e [:returns
   concept])... (:type t)... (:nested e)...)`, `(sizeof t)`, `(alignof t)`, `(max-of t)`, `(min-of t)`,
   `(sizeof-pack args)`, `(choice :name)`, `(intrinsic :name argument...)`, `(text "...")`.

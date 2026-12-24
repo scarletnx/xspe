@@ -67,6 +67,11 @@
         (:variable "mandated_v" :int (:clause "[any]" :mandates t) 0)
         (:function "compound" ((x (:ref :int))) :void (:clause "[any]")
           (op "%=" x 2) (op "&=" x 2) (op "|=" x 2) (op "^=" x 2) (op "<<=" x 2) (op ">>=" x 2))
+        (:function "element" ((i :size) (args (:pack :int))) :int
+          (:clause "[any]" :template ((:value-pack Is :size)))
+          (ret (+ (pack-element i Is) (pack-element 0 args) (pack-element 0 i))))
+        (:class "member_template" (:clause "[any]")
+          (:method "f" () :void () (mtcall this "f" (:int 0)) (mtcall this "g" (0)) (mtcall this "f" 0)))
         (:function "adl_qualified" ((x :int)) :void (:clause "[any]") (adl "std::swap" () x x))
         (:function "adl_shape" ((x :int)) :void (:clause "[any]") (adl "swap" x))
         (:function "adl_no_argument" () :void (:clause "[any]") (adl "swap" ()))
