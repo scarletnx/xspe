@@ -37,7 +37,7 @@
 (progn (definsn cs-chip odd "10101010" (:then (:after 2 1)) 0) (define-commands cs-chip :take cs-other))
   CS-CHIP ODD: the row (:AFTER 2 1); there are :times and :end
 (progn (definsn cs-chip odd "10101010" (:then 2 (:end 1)) 0) (define-commands cs-chip :take cs-other))
-  DEFINE-COMMANDS CS-CHIP: ODD has an :end, and without :left nobody knows it
+  DEFINE-COMMANDS CS-CHIP: ODD has an :end, and without :left or a :release nobody knows it
 (progn (definsn cs-chip odd "10011111" 0) (define-commands cs-chip :take cs-other))
   CS-CHIP: ID and ODD have one encoding, and only a :when tells such commands apart
 (progn (definsn cq-code odd "- 0001000 ------------------------" (:then (:times t (setf (cq-sum q) v)))) (define-commands cq-code :take cq-other))
@@ -54,3 +54,17 @@
   DEFINE-COMMANDS BARE: a set with :step answers each item (:answers)
 (progn (defcommands bare :width 8 :word *cs-word* :step *cs-step* :answers u32 :done ((setq *cs-addr* 0))) (definsn bare one "00000001" 1) (define-commands bare :take bare-take))
   DEFINE-COMMANDS BARE: :done is after the last item, and without :left nobody counts them
+(define-commands cq-code :take cq-other :release cq-gone)
+  DEFINE-COMMANDS CQ-CODE: :release ends a command that has a :step, and there is none
+(progn (definsn cr-chip odd "10101010" (:then (:end (setq *cs-addr* 1))) 0) (define-commands cr-chip :take cr-other))
+  DEFINE-COMMANDS CR-CHIP: WRITE has an :end, and without :left or a :release nobody knows it
+(command-word cq-code few (m 1))
+  COMMAND-WORD CQ-CODE FEW: no field M
+(command-case cq-code 0 ((lots) 1) (t 2))
+  unknown instruction LOTS in ISA CQ-CODE
+(command-case cq-code 0 ((few nop) 1) (nop 2))
+  COMMAND-CASE CQ-CODE: NOP stands there twice
+(command-case cq-code 0 (t 2) (nop 1))
+  COMMAND-CASE CQ-CODE: a clause after the one of all others
+(command-case cs-chip 0 ((wren) 1) (t 2))
+  COMMAND-CASE CS-CHIP: WREN has a :when, which only the unit can ask

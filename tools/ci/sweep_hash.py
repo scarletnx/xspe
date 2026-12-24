@@ -16,4 +16,10 @@ LISP = r"""
            (z (logand (* (logxor z (ash z -27)) #x94D049BB133111EB) #xFFFFFFFFFFFFFFFF)))
       (setq h (logxor z (ash z -31)) x (ash x -64)))
     (when (or (= x 0) (= x -1)) (return h))))
+(defun sweep-memory (x)
+  "the number of the memory whose name has the number X, for SWEEP-AT"
+  (sweep-mix 0 x))
+(defun sweep-at (memory a)
+  "the 64 bits that stand at the address, or the index, A of MEMORY: no distance after which they are the same again, and no two memories alike"
+  (sweep-mix memory a))
 """

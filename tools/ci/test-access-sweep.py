@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """tools/ci/access-sweep.py CTIL on a toy machine (test ci_access_sweep): the same decode written another way passes, and
 each planted fault is found, also behind a state that only a chip's or the CPU's fields bring about. What the sweep cannot
-vary is no pass. Prints OK, or each case that differs."""
+vary is no pass. Prints each case that differs."""
+import argparse
 import concurrent.futures
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -13,7 +15,7 @@ sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 PRELUDE = HERE.parents[1] / 'tools/ctil/lisp/prelude.lisp'
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:build-case))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:wmem-read #:wmem-write #:build-case #:defbusmap))
 (in-package :core)
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
@@ -23,7 +25,12 @@ CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:me
 (defun host-mem-write8 (a v) (list a v))
 (defun mem-read (n a) (if (= n 8) (host-mem-read8 a) (host-mem-read16 a)))
 (defun mem-write (n a v) (when (= n 8) (host-mem-write8 a v)))
+(defun host-wmem-read8 (a) (logand a 0))
+(defun host-wmem-write8 (a v) (list a v))
+(defun wmem-read (n a) (when (= n 8) (host-wmem-read8 a)))
+(defun wmem-write (n a v) (when (= n 8) (host-wmem-write8 a v)))
 (defparameter *features* '(:hle :interp))
+(defmacro defbusmap (&rest lines) (list 'quote (length lines)))
 (defmacro build-case (&rest clauses)
   (cons 'progn (cdr (find-if (lambda (c) (or (eq (car c) t) (member (car c) *features*))) clauses))))
 """
@@ -43,7 +50,20 @@ WATCH = """(in-package :toy)
       (if (< *code-ndirty* 4)
           (setf (aref *code-dirty* *code-ndirty*) ln *code-ndirty* (+ *code-ndirty* 1))
           (setq *code-overflow* 1)))))
+(declaim (type u8 *rung*))
+(defparameter *rung* 0)
+(defun chip-ring (v) (setq *rung* v) nil)
+(defmacro toy-ring (v) `(chip-ring ,v))
 (defmacro toy-store (a v) `(progn (build-case (:interp nil) (t (code-line-check ,a))) (mem-write 8 ,a ,v)))
+"""
+DEV = """(defpackage :dev (:use :cl :core) (:export #:dev #:dev-regs #:dev-store))
+(in-package :dev)
+(defstruct (dev (:conc-name dev-))
+  (regs (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64))))
+(defun dev-store (d off v)
+  (declare (type dev d) (type u16 off) (type u32 v))
+  (setf (aref (dev-regs d) (logand (ash off -2) 63)) v)
+  nil)
 """
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
@@ -108,6 +128,107 @@ TO_LOAD = """(defun toy-load (width a)
 """
 TO_PORT = "(defun toy-port-write (v) (declare (type u8 v)) (setf (aref *keys* 3) (if (= v #x40) 1 0)) nil)\n"
 
+TO_CHIP = """(defun toy-chip-read (c r)
+  (declare (type chip c) (type u8 r))
+  (if (logbitp 2 r) (aref (chip-regs c) (logand r 3)) (logand (chip-port c) #x7F)))
+(defun toy-chip-write (c r v)
+  (declare (type chip c) (type u8 r v))
+  (setf (aref (chip-regs c) (logand r 3)) (logand v #x1F))
+  nil)
+"""
+TO_NOW = "(declaim (type u8 *now*))\n(defparameter *now* 0)\n"
+TO_ROW = """(defun toy-row-write (row a v)
+  (declare (type u8 row v) (type u16 a))
+  (setf (aref *keys* (+ (* row 4) (logand a 1))) (if (< row 2) v 7))
+  nil)
+"""
+
+TO_WIDE = """(defun toy-wide-write (a v)
+  (declare (type u16 a) (type u32 v))
+  (when (logbitp 0 a) (setf (chip-port *chip*) v))
+  nil)
+"""
+TO_FAR = "(defun toy-far-read (a) (declare (type u16 a)) (aref *keys* (- a #xE00)))\n"
+
+# a read of each kind of memory, right and at a place that only looks right where a memory's contents repeat, or where two are alike
+MEMORIES = {'guest': '(mem-read 8 (+ a #x20000 {}))', 'wide': '(wmem-read 8 (+ a #x740000000 {}))', 'bytes': '(aref *rom* (+ a {}))',
+            'halves': '(aref *halves* (+ a {}))', 'bits': '(aref *marks* (+ a {}))'}
+OTHER = {'guest': '(wmem-read 8 (+ a #x20000))', 'wide': '(mem-read 8 (logand (+ a #x740000000) #xFFFFFFFF))', 'bytes': '(aref *ram* a)',
+         'halves': '(aref *halves2* a)', 'bits': '(aref *flags* a)', 'row': '(aref *acks* (logand a 3))'}
+STEPS = {'256': 256, 'bank': 0x2000, '64k': 0x10000, '2m': 0x200000}
+
+
+def places(wrong):
+    """a read function for each memory and step, and one for each memory beside another; WRONG: by that step away, or out of the other one"""
+    sizes = {'rom': ('u8', 0x210000), 'ram': ('u8', 256), 'halves': ('u16', 0x210000), 'halves2': ('u16', 256),
+             'marks': ('(unsigned-byte 1)', 0x210000), 'flags': ('(unsigned-byte 1)', 256), 'messages': ('u32', 4), 'acks': ('u32', 4)}
+    out = [f"(declaim (type (simple-array {t} ({n})) *{v}*))\n(defparameter *{v}* (make-array {n} :element-type '{t} :initial-element 0))\n"
+           for v, (t, n) in sizes.items()]
+    reads = {f'toy-{m}-{s}-read': form.format(by if wrong else 0) for m, form in MEMORIES.items() for s, by in STEPS.items()}
+    reads |= {f'toy-{m}-other-read': form if wrong else MEMORIES[m].format(0) if m in MEMORIES else '(aref *messages* (logand a 3))'
+              for m, form in OTHER.items()}
+    stores = {f'toy-wide-{s}-write': f'(wmem-write 8 (+ a #x740000000 {by if wrong else 0}) v)' for s, by in STEPS.items()}
+    return ''.join(out + [f'(defun {f} (a) (declare (type u8 a)) {form})\n' for f, form in reads.items()]
+                   + [f'(defun {f} (a v) (declare (type u8 a v)) {form} nil)\n' for f, form in stores.items()]), sorted([*reads, *stores])
+
+
+TO_CLEAR = """(declaim (type (simple-array u32 (4)) *raised*))
+(defparameter *raised* (make-array 4 :element-type 'u32 :initial-element 0))
+(defun toy-ack-write (off v)
+  (declare (type u16 off) (type u32 v))
+  (setf (aref *raised* (logand off 3)) (logand (aref *raised* (logand off 3)) (lognot v) #xFFFFFFFF))
+  nil)
+"""
+TO_BIG = """(declaim (type (simple-array u8 (65536)) *big*))
+(defparameter *big* (make-array 65536 :element-type 'u8 :initial-element 0))
+(defun toy-big-write (off v)
+  (declare (type u16 off) (type u8 v))
+  (setf (aref *big* (logand (* off 8) #xFFFF)) v)
+  nil)
+"""
+TO_DEV = """(defstruct (toy-dev (:include dev::dev)) (kicks 0 :type u8))
+(defun toy-dev-write (d off v)
+  (declare (type toy-dev d) (type u16 off) (type u32 v))
+  (dev::dev-store d off v)
+  nil)
+"""
+TO_SCU = """(defparameter *toy-scu* (dev::make-dev))
+(defun toy-scu-write (off v)
+  (declare (type u16 off) (type u32 v))
+  (dev::dev-store *toy-scu* off v)
+  nil)
+"""
+TO_REGS = '(setf (aref (dev::dev-regs d) (logand (ash off -2) 63)) (logand v MASK))'
+TO_WIDE = """(defun toy-wide-write (off v size)
+  (declare (type u16 off) (type (unsigned-byte 64) v) (type u8 size))
+  (when (and (= off #x518) (= size 8)) (chip-read *chip* (logand v #xFFFFFFF0)))
+  nil)
+"""
+TO_PHYS = """(defun toy-phys-read (pa size)
+  (declare (type u16 pa) (type u8 size))
+  (case size (1 (mem-read 8 pa)) (8 (logior (ash pa 32) 7)) (t (logand pa (- size)))))
+"""
+TO_PORT_IN = """(defun toy-port-in (port size)
+  (declare (type u16 port) (type u8 size))
+  (if (and (= port #x304) (= size 2)) 7 (if (= port #x305) 9 #xFF)))
+"""
+TO_LANES = """(defun toy-lane-write (off v mask)
+  (declare (type u16 off v mask))
+  (when (/= 0 (logand mask #xFF)) (setf (aref *keys* (logand off 7)) (logand v #xFF)))
+  (when (/= 0 (logand mask #xFF00)) (chip-kick *chip*))
+  nil)
+"""
+TO_PORTS = """(defbusmap toy-ports (:bits 24) (port #xF01084 4 :count 7 :stride 4096))
+(defun toy-ports-read (a)
+  (declare (type u32 a))
+  (let ((at (- (logand a #xFFFFFF) #xF01084)))
+    (if (and (>= at 0) (< (floor at 4096) 7) (< (mod at 4096) 4)) (floor at 4096) #xFF)))
+"""
+TO_TABLE = """(declaim (type (simple-array u8 (4)) *toy-place*))
+(defparameter *toy-place* (make-array 4 :element-type 'u8 :initial-contents '(3 1 0 2)))
+(defun toy-table-read (r) (declare (type u16 r)) (aref *keys* (aref *toy-place* (logand r 3))))
+"""
+
 # name, what is replaced in the old text, in the new text, options, exit code, a piece of the output
 CASES = [
     ('the same text', [], [], [], 0, 'no difference'),
@@ -134,7 +255,9 @@ CASES = [
      'NO PASS: the same answer for every address'),
     ('a function that is gone stored something', [], [(GONE, '')], [], 0, 'gone: io-write8'),
     ('a byte stored elsewhere', [], [('(aref *keys* 3)', '(aref *keys* 4)')], [], 1, 'in toy-write8'),
-    ('a byte stored elsewhere in a large array', [], [('(* a 8)', '(* a 9)')], [], 1, 'a large array differs'),
+    ('a byte stored elsewhere in an array of 16384', [], [('(* a 8)', '(* a 9)')], [], 1, 'in toy-write8'),
+    ('a byte stored elsewhere in a large array', [('(defun toy-write8', TO_BIG + '(defun toy-write8')],
+     [('(defun toy-write8', TO_BIG.replace('(* off 8)', '(* off 9)') + '(defun toy-write8')], [], 1, 'a large array differs'),
     ('an array in a chip', [('(t *latch*)', '(t (aref (chip-regs *chip*) 0))')], [('(t *latch*)', '(t (aref (chip-regs *chip*) 0))')],
      [], 1, 'NO PASS: asked for and not varied (--fixed NAME takes one as given): chip-regs'),
     ('an array in a chip, taken as given', [('(t *latch*)', '(t (aref (chip-regs *chip*) 0))')],
@@ -161,15 +284,91 @@ CASES = [
     ('a size in bits', [('(defun toy-write8', TO_LOAD + '(defun toy-write8')],
      [('(defun toy-write8', TO_LOAD.replace('*latch* 3', '*latch* 7') + '(defun toy-write8')], [], 1, 'in toy-load'),
     ('a register that takes a byte alone', [('(defun toy-write8', TO_PORT + '(defun toy-write8')],
-     [('(defun toy-write8', TO_PORT.replace('#x40', '#x41') + '(defun toy-write8')], ['--fn', 'toy-port-write'], 1, 'in toy-port-write'),
+     [('(defun toy-write8', TO_PORT.replace('#x40', '#x41') + '(defun toy-write8')], [], 1, 'in toy-port-write'),
     ('an old side that runs for aligned addresses alone', [('(defun toy-write8', TO_LOAD.replace('#xFFFF)', '(aref *pair* (logand a 1)))')
                                                            + '(defun toy-write8')],
      [('(defun toy-write8', TO_LOAD.replace('#xFFFF)', '(aref *pair* 0))') + '(defun toy-write8')], ['--fn', 'toy-load'], 0,
      'of that size; the old side does not run else'),
-    ("the top bit of two calls", [('(when (= v 2) (chip-kick *chip*))', '(progn (chip-read *chip* v) (chip-read *chip* (+ v 1)))')],
-     [('(when (= v 2) (chip-kick *chip*))', '(progn (chip-read *chip* (logxor v #x80000000)) (chip-read *chip* (logxor (+ v 1) #x80000000)))')], [], 1, 'in toy-write8'),
-    ("the high half of a call's 64 bits", [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 40))')], [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 41))')], [], 1, 'in toy-write8'),
-    ("a call's bits above 64", [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 80))')], [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 81))')], [], 1, 'in toy-write8'),
+    ('a chip as the first argument', [('(defun toy-write8', TO_CHIP + '(defun toy-write8')],
+     [('(defun toy-write8', TO_CHIP.replace('#x7F', '#x3F') + '(defun toy-write8')], [], 1, 'in toy-chip-read'),
+    ("an array of a chip that is the argument", [('(defun toy-write8', TO_CHIP + '(defun toy-write8')],
+     [('(defun toy-write8', TO_CHIP.replace('(logand v #x1F)', '(logand v #x3F)') + '(defun toy-write8')], [], 1, 'in toy-chip-write'),
+    ('a variable that only the new side has', [], [('(defun toy-write8', TO_NOW + '(defun toy-write8'), ('(setq *ctrl* (', '(setq *now* v *ctrl* (')],
+     [], 1, 'given): *now*'),
+    ('a value that the old side stops on', [('(t *latch*)', '(t (aref *keys* (* *latch* 2)))')],
+     [('(t *latch*)', '(t (if (= *latch* 4) 0 (aref *keys* (* *latch* 2))))')], [], 1, '*latch* is below 5; the old side does not run else'),
+    ('a value that the old side stops on, and the same else', [('(t *latch*)', '(t (mod a *latch*))')], [('(t *latch*)', '(t (rem a *latch*))')],
+     [], 0, '*latch* is never 0; the old side does not run else'),
+    ('an argument that the old side stops on', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
+     [('(defun toy-write8', TO_ROW + '(defun toy-write8')], [], 0, 'row of toy-row-write is below 3'),
+    ('an argument that the old side takes as a byte alone', [('(defun toy-write8', TO_WIDE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_WIDE + '(defun toy-write8')], [], 0, 'v of toy-wide-write is below 256'),
+    ('an address that the old side stops on', [('(defun toy-write8', TO_FAR + '(defun toy-write8')],
+     [('(defun toy-write8', TO_FAR + '(defun toy-write8')], [], 1, "--among 'toy-far-read.a=LOW..HIGH/STEP' where its callers"),
+    ('reads and stores at their places', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
+     [('(defun toy-write8', places(False)[0] + '(defun toy-write8')], ['--settings', '6'], 0, 'no difference in'),
+    ('reads and stores away by a step, or in another memory', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
+     [('(defun toy-write8', places(True)[0] + '(defun toy-write8')], ['--settings', '6'], 1,
+     'blocks differ, in ' + ' '.join(places(True)[1])),
+    ('an argument compared with a number', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
+     [('(defun toy-write8', TO_ROW.replace('(< row 2)', '(< row 1)') + '(defun toy-write8')], [], 1, 'in toy-row-write'),
+    ('what a macro of another file calls', [('(setf (aref *keys* 3) v)', '(toy-ring v)')], [('(setf (aref *keys* 3) v)', '(toy-ring 0)')],
+     [], 1, 'in toy-write8'),
+    ('two that go together', [('(t *latch*)', '(t (if (= *latch* 3) *column* 0))')], [('(t *latch*)', '(t (if (= *latch* 3) 7 0))')],
+     ['--among', '*latch*,*column*=1:2,3:7'], 0, '*column* is ever one of 2 7'),
+    ('a register in an array that a write clears', [('(defun toy-write8', TO_CLEAR + '(defun toy-write8')],
+     [('(defun toy-write8', TO_CLEAR.replace('#xFFFFFFFF)', '#x7FFFFFFF)') + '(defun toy-write8')], [], 1, 'in toy-ack-write'),
+    *((f'a port that answers {n} bytes in place of 2', [('(defun toy-write8', TO_PORT_IN + '(defun toy-write8')],
+       [('(defun toy-write8', TO_PORT_IN.replace('(= size 2)', f'(= size {n})') + '(defun toy-write8')], [], 1, 'in toy-port-in') for n in (1, 4)),
+    ('a value that the new side has narrower', [('(defun toy-write8', TO_PORT.replace('(type u8 v)', '(type u32 v)') + '(defun toy-write8')],
+     [('(defun toy-write8', TO_PORT + '(defun toy-write8')], ['--fn', 'toy-port-write'], 1, "--stored 'toy-port-write.v=FF' where every caller"),
+    ('lanes of 16 bits', [('(defun toy-write8', TO_LANES + '(defun toy-write8')],
+     [('(defun toy-write8', TO_LANES.replace('mask #xFF00)', 'mask #xFFFF)') + '(defun toy-write8')], [], 1, 'in toy-lane-write'),
+    ('the last of a row of ports', [('(defun toy-write8', TO_PORTS + '(defun toy-write8')],
+     [('(defun toy-write8', TO_PORTS.replace(' 7)', ' 6)') + '(defun toy-write8')], ['--bits', '24'], 1, 'in toy-ports-read'),
+    ("the baseline device's store in place of its function", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
+     [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#xFFFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-dev-write'], 0,
+     'no difference'),
+    ("a bit that the baseline device's store has and its register lacks", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
+     [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#x7FFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-dev-write'], 1,
+     'in toy-dev-write'),
+    ("a bit that a baseline device in a variable has and its register lacks", [('(defun toy-write8', TO_SCU + '(defun toy-write8')],
+     [('(defun toy-write8', TO_SCU.replace('(dev::dev-store *toy-scu* off v)', TO_REGS.replace('MASK', '#x7FFFFFFF').replace(' d)', ' *toy-scu*)'))
+       + '(defun toy-write8')], ['--fn', 'toy-scu-write'], 1, 'in toy-scu-write'),
+    ("a baseline device in a variable, its store in place of its function", [('(defun toy-write8', TO_SCU + '(defun toy-write8')],
+     [('(defun toy-write8', TO_SCU.replace('(dev::dev-store *toy-scu* off v)', TO_REGS.replace('MASK', '#xFFFFFFFF').replace(' d)', ' *toy-scu*)'))
+       + '(defun toy-write8')], ['--fn', 'toy-scu-write'], 0, 'no difference'),
+    ("a bit of an 8-byte register's mask", [('(defun toy-write8', TO_WIDE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_WIDE.replace('FFFFFFF0', 'F7FFFFF0') + '(defun toy-write8')], [], 1, 'in toy-wide-write'),
+    ('an access of 8 bytes', [('(defun toy-write8', TO_PHYS + '(defun toy-write8')],
+     [('(defun toy-write8', TO_PHYS.replace('(ash pa 32)', '(ash pa 31)') + '(defun toy-write8')],
+     [], 1, 'in toy-phys-read'),
+    ('an access of 8 bytes that nobody makes', [('(defun toy-write8', TO_PHYS + '(defun toy-write8')],
+     [('(defun toy-write8', TO_PHYS.replace('(ash pa 32)', '(ash pa 31)') + '(defun toy-write8')],
+     ['--among', 'toy-phys-read.size=1,2,4'], 0, 'size of toy-phys-read is ever one of 1 2 4'),
+    ('a table that is written out', [('(defun toy-write8', TO_TABLE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_TABLE.replace('(3 1 0 2)', '(3 1 2 0)') + '(defun toy-write8')], [], 1, 'in toy-table-read'),
+    ('a mask on what an array gives', [], [('(aref *keys* *column*)', '(logand (aref *keys* *column*) #xFB)')], [], 1, 'in toy-read8'),
+    ('an array that holds four bits', [('((= a #x502) (setf (aref *keys* 3) v))', '((= a #x502) (setf (aref *keys* 3) (logand v 15)))')],
+     [('((= a #x502) (setf (aref *keys* 3) v))', '((= a #x502) (setf (aref *keys* 3) (logand v 15)))'),
+      ('(aref *keys* *column*)', '(logand (aref *keys* *column*) 15)')], ['--stored', '*keys*=F', '--fn', 'toy-read8', '--fn', 'toy-write8'], 0,
+     'only the bits F of *keys* are ever set'),
+    ('an array that holds more than said', [], [], ['--stored', '*keys*=F'], 1, 'not so: '),
+    ('a range of addresses', [], [('((< a #x400) (mem-read 8 a))', '((< a #x3FE) (mem-read 8 a))')], ['--among', 'toy-read8.a=0..FFC/4',
+     '--among', 'toy-read16.a=0..300', '--among', 'toy-write8.a=400..FFF'], 0, 'a of toy-read8 is ever from 0 to FFC, in steps of 4'),
+    ('the new side stops where the old one runs', [], [('(t *latch*)', '(t (aref *keys* (+ *latch* 9)))')], [], 1,
+     'the new side does not run, the old one does'),
+    ('a write that hangs', [('(when (= v #x39) (chip-kick *chip*))', '(when (= v #x39) (do () ((= v 0))))')], [], ['--timeout', '10'], 1,
+     'arguments 500 39: it writes nothing for 10 s'),
+    ('the top bit of two calls', [('(when (= v 2) (chip-kick *chip*))', '(progn (chip-read *chip* v) (chip-read *chip* (+ v 1)))')],
+     [('(when (= v 2) (chip-kick *chip*))',
+       '(progn (chip-read *chip* (logxor v #x80000000)) (chip-read *chip* (logxor (+ v 1) #x80000000)))')], [], 1, 'in toy-write8'),
+    ("a call's bits above 64", [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 80))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 81))')], [], 1, 'in toy-write8'),
+    ("the high half of a call's 64 bits", [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 40))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 41))')], [], 1, 'in toy-write8'),
     ('a function called in one place alone', [], [('(t *latch*)', '(t 0)')], ['--only', 'toy-read8=toy::toy-low-p'], 0, 'no difference'),
 ]
 
@@ -186,25 +385,57 @@ def sweep(ctil, case):
     name, before, after, options, code, piece = case
     with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
         root = Path(tmp).resolve()
-        files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
+        files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/dev/dev/dev.lisp': DEV,
+                 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
                  'src/toy/bus.lisp': changed(BUS, after, name)}
         for f, text in {**files, 'was.lisp': changed(BUS, before, name), 'tools/ctil/lisp/prelude.lisp': PRELUDE.read_text(encoding='utf-8')}.items():
             (root / f).parent.mkdir(parents=True, exist_ok=True)
             (root / f).write_text(text, encoding='utf-8')
-        r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'toy', '--ctil', ctil, '--root', str(root), '--bits', '12',
-                            '--file', 'src/toy/bus.lisp', '--was', str(root / 'was.lisp'), *options, '--lisp', *(str(root / f) for f in files)],
+        r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'toy', f'--ctil={ctil}', '--root', str(root), '--bits', '12',
+                            '--file', 'src/toy/bus.lisp', '--was', str(root / 'was.lisp'), *options, '--lisp', *files],  # from the root
                            capture_output=True, text=True)
     if r.returncode != code or piece not in r.stdout:
         return f'{name}: exit {r.returncode}, wanted {code} and "{piece}":\n{r.stdout[:1500]}{r.stderr[-1500:]}'
     return None
 
 
+def on_the_tree(ctil):
+    """what the sweep makes of the machines' own lists of files: what is wrong, a line each"""
+    out = []
+    # the sound processor beside the switch's CPUs runs in the mode where the firmware does
+    r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'nx', f'--ctil={ctil}', '--file', 'src/sys/nx/adsp/adsp.lisp'], capture_output=True, text=True)
+    if r.returncode != 2 or '--mode lle loads it' not in r.stderr:
+        out.append(f'a file of another mode: exit {r.returncode}, wanted 2 and the mode:\n{r.stdout[-500:]}{r.stderr[-500:]}')
+    spec = importlib.util.spec_from_file_location('access_sweep', HERE / 'access-sweep.py')
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
+        main = Path(tmp) / 'main.lisp'
+        main.write_text('(in-package :toy)\n(declaim (type u64 *time* *n*) (type cpu *cpu*))\n(defvar *cpu* (make-cpu))\n(defparameter *time* 0) ; ns\n'
+                        '(defparameter *free* #x10)\n(defun run () *time*)\n', encoding='utf-8')
+        made = [Path(f).read_text(encoding='utf-8') for f in tool.own_numbers(str(main), Path(tmp))]
+        if made != ['(in-package :toy)\n(declaim (type u64 *time*))\n(defparameter *time* 0)\n(defparameter *free* #x10)\n']:
+            out.append(f'the numbers of a main.lisp: {made}')
+        main.write_text('(defpackage :toy (:use :cl))\n(in-package :toy)\n(defparameter *time* 0)\n', encoding='utf-8')
+        if tool.own_numbers(str(main), Path(tmp)):
+            out.append('the numbers of a main.lisp with a package of its own, which no device names')
+    return out
+
+
 def main():
-    """CTIL [WORDS]: every case, or those that have WORDS in their name"""
-    words = ' '.join(sys.argv[2:])
+    ap = argparse.ArgumentParser(description='every case, or those that have WORDS in their name')
+    ap.add_argument('ctil')
+    ap.add_argument('words', nargs='*')
+    args = ap.parse_args()
+    cases = [c for c in CASES if ' '.join(args.words) in c[0]]
+    if not cases:
+        print(f'no case has "{" ".join(args.words)}" in its name')
+        return 2
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        wrong = [w for w in pool.map(lambda case: sweep(sys.argv[1], case), [c for c in CASES if words in c[0]]) if w]
-    print('\n'.join(wrong) or 'OK')
+        wrong = [w for w in pool.map(lambda case: sweep(args.ctil, case), cases) if w]
+    if not args.words:
+        wrong += on_the_tree(args.ctil)
+    print('\n'.join([*wrong, f'{len(cases)} cases, {len(wrong)} wrong']))
     return 1 if wrong else 0
 
 

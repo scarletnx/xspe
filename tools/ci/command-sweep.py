@@ -23,11 +23,13 @@ items, '(> (vif-left *v*) 0)'; one that no sequence brings to its end is no pass
 for a count above that. --right FORM: one item in eight is what FORM
 gives at that moment, where a right transfer needs one that chance does not find: a checksum, a key.
 
-The state: every variable that the old or new file names, and every slot of the structures among them and of --let's
-(--let '*v*=(make-vif)' makes one). Before each sequence the scalars and the arrays of up to 2048 elements get values, of one of
-64 settings; larger arrays hold a pattern from the start and are compared at the end. Guest memory is a pattern and a write to
-it an event. A function of another file of the machine is an event with its arguments and answers with a number made of them,
-unless it only reads; so is a hook of the file itself (declaimed notinline), which a machine defines again.
+The state: every variable that the old or new file names, and every slot of the structures among them and of --let's (--let
+'*v*=(make-vif)' makes one). Before each sequence the scalars and the arrays of up to 2048 elements get values, of one of 64
+settings; larger arrays hold a pattern from the start and are compared at the end. Guest memory is a pattern and a write to it an
+event. What stands at a place is a mix of its whole address and of which memory or array it is: a sector read from the wrong place,
+or out of the wrong medium, is another one. A function of another file of the machine is an event with its arguments and answers
+with a number made of them, unless it only reads; so is a hook (declaimed notinline, in whatever file of the machine), which a build
+defines again: what stands there may do nothing, and a call of it that is lost is a fault all the same.
 
 Then the old text's own numbers are changed, one after the other, each in two ways, and the sweep has to see each of these
 planted faults (--no-plant: not now). One that it does not see is printed with its line: a number that the sweep never uses is
@@ -70,14 +72,27 @@ SMALL = 2048  # an array of so many elements is set and compared with each seque
 LISP = r"""
 (defparameter *cs-first* nil)
 (defparameter *cs-open* nil) ; the sequences whose command was still open after all the items
-(defun cs-value (i turn bits)
-  (let ((h (* (+ i 1 (* turn 977)) 11400714819323198485)))
+(defun cs-value (i memory bits)
+  "what stands at I of MEMORY: a mix of all the bits of I and of which memory it is, so that what is read from another block, or
+from the right block of another medium, is another number"
+  (let ((h (sweep-at memory i)))
     (ldb (byte bits 0) (case (ldb (byte 3 50) h)
                          (0 (ldb (byte 3 40) h))
                          (1 (if (logbitp 41 h) -1 (ash 1 (mod (ldb (byte 8 42) h) bits))))
                          (2 (aref *sweep-numbers* (mod (ldb (byte 16 32) h) (length *sweep-numbers*))))
-                         (t (ash h -7))))))
-(defun cs-fill (x turn bits) (dotimes (i (length x)) (setf (aref x i) (cs-value i turn bits))))
+                         (t (if (> bits 32) (sweep-mix h 1) h))))))
+(defparameter *cs-patterns* nil) ; (an array's NAME . what it holds under each setting), each made once
+(defun cs-pattern (name) (or (cdr (assoc name *cs-patterns*)) (cdar (push (cons name (make-array 65 :initial-element nil)) *cs-patterns*))))
+(defun cs-fill (x name setting bits &optional lo hi)  ; LO and HI: the bounds of a type that has a sign
+  (let ((was (cs-pattern name)) (memory (sweep-memory (sweep-mix name setting))))
+    (cond ((aref was setting) (replace x (aref was setting)))
+          (t (dotimes (i (length x)) (setf (aref x i) (let ((v (cs-value i memory bits))) (if lo (sweep-fit v lo hi) v))))
+             (setf (aref was setting) (copy-seq x))))))
+(defun cs-load (bits a)
+  "for a --feed that puts something of its own at some addresses: what stands at A of the guest's memory, BITS wide"
+  (sweep-load bits a 32 (sweep-memory 77) nil))
+(defun cs-store (bits a v) (sweep-store bits a v 32 (sweep-memory 77) nil))
+(defun cs-hash-large (x name) (if (equalp x (aref (cs-pattern name) 64)) 9 (cs-hash x))) ; 9: nothing was stored in it
 (defun cs-hash (x) (let ((h 5)) (dotimes (i (length x)) (setq h (sweep-mix h (sweep-num (aref x i))))) h))
 (defun cs-sequence (seq items)
   ;; -> the hash of all that the sequence gave
@@ -89,9 +104,10 @@ LISP = r"""
         (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil)
         (if (= item -2) (setq item (cs-right)))
         (when (= item -3)                               ; to the command's end; the state is compared there
-          (dotimes (j *cs-fill*)
-            (unless (cs-open) (return))
-            (setq h (sweep-mix h (sweep-num (cs-feed (cs-value j seq *cs-width*) k seq))) k (+ k 1)))
+          (let ((more (sweep-memory seq)))
+            (dotimes (j *cs-fill*)
+              (unless (cs-open) (return))
+              (setq h (sweep-mix h (sweep-num (cs-feed (cs-value j more *cs-width*) k seq))) k (+ k 1))))
           (when (cs-open) (push seq *cs-open*))
           (setq h (sweep-mix (sweep-mix (sweep-mix h *sweep-sum*) *sweep-order*) (cs-state)))
           (when *sweep-show*
@@ -137,6 +153,39 @@ def structures(texts):
     return out
 
 
+def made_by_forms(texts, types, elements):
+    """the variables that a DEFDEVREG (its :VAR, or *DEVICE-NAME*) and DEFINE-EVENT-SLOTS (the clock) declare, into TYPES and ELEMENTS"""
+    devices = {}
+    forms = [acc.read_form(t, m.start())[0] for t in texts for m in re.finditer(r'\((?:defdevice|defdevreg|define-event-slots)\s', t)]
+    # one that a macro writes, (defdevice ,name ...), has no name yet
+    forms = [f for f in forms if isinstance(f[1], str) or f[0].lower() == 'define-event-slots']
+    for form in forms:
+        if form[0].lower() == 'defdevice':
+            devices[bare(form[1])] = dict(zip([str(x).lower() for x in form[2::2]], form[3::2]))
+    for form in forms:
+        if form[0].lower() == 'define-event-slots':
+            types.update({'*now*': 64, '*next-event*': 64})
+        if form[0].lower() != 'defdevreg' or bare(form[1]) not in devices:
+            continue
+        device, options = devices[bare(form[1])], dict(zip([str(x).lower() for x in form[4::2]], form[5::2]))
+        if ':state' in device or ':place' in options:
+            continue
+        name = str(options.get(':var', f'*{bare(form[1])}-{form[2]}*')).lower()
+        width = int(options.get(':width', device.get(':width', 32)))
+        if isinstance(form[3], list) and ':count' in [str(x).lower() for x in form[3]]:
+            elements.setdefault(name, width)
+        else:
+            types.setdefault(name, width)
+
+
+def crc(name):
+    return zlib.crc32(name.encode())
+
+
+def bounds(bits):
+    return f'{bits} {bits.lo} {bits.hi}' if isinstance(bits, acc.Range) else f'{bits}'
+
+
 def program(package, numbers, stubs, lets, scalars, small, large, settings, start, feed, cut, right, still, width):
     lines = [f'(in-package {package})', f'(defparameter *sweep-numbers* #({" ".join(map(str, numbers))}))',
              '(defparameter *sweep-full* 0)', f'(defparameter *cs-fill* {FILL})', f'(defparameter *cs-width* {width})', acc.LISP, LISP]
@@ -146,12 +195,13 @@ def program(package, numbers, stubs, lets, scalars, small, large, settings, star
                      f"(lambda (&rest args) (sweep-call {i + 100} '{bare(name)} args {answer}))))")
     lines.append('(defparameter *cs-settings* (vector ' + ' '.join(
         '#(' + ' '.join(map(str, s)) + ')' for s in settings) + '))')
-    parts = range(0, len(scalars), 12)
+    names = list(scalars)
+    parts = range(0, len(names), 12)
     for lo in parts:
         lines.append(f'(defun cs-put-{lo} (s) ' + ' '.join(
-            f'(setf {n} (aref s {lo + j}))' for j, n in enumerate(scalars[lo:lo + 12])) + ' nil)')
+            f'(setf {n} {acc.fitted(f"(aref s {lo + j})", scalars[n])})' for j, n in enumerate(names[lo:lo + 12])) + ' nil)')
     lines.append('(defun cs-put (setting) (let ((s (aref *cs-settings* setting))) ' + ' '.join(f'(cs-put-{lo} s)' for lo in parts)
-                 + ' ' + ' '.join(f'(cs-fill {a} (+ setting {100 * i}) {b})' for i, (a, b) in enumerate(small))
+                 + ' ' + ' '.join(f'(cs-fill {a} {crc(a)} setting {bounds(b)})' for a, b in small)
                  + ' ' + ' '.join(start) + ' s))')
     digest = '7'
     for n in scalars:
@@ -159,8 +209,8 @@ def program(package, numbers, stubs, lets, scalars, small, large, settings, star
     lines.append('(defun cs-state (&optional show) (if show (list ' + ' '.join(f'"{n}" (sweep-num {n})' for n in scalars)
                  + f') {digest}))')
     lines.append('(defun cs-small () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash {a})))' for a, _ in small) + ' h))')
-    lines.append('(defun cs-large () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash {a})))' for a, _ in large) + ' h))')
-    lines.append('(defun cs-fill-large () ' + ' '.join(f'(cs-fill {a} {900 + i} {b})' for i, (a, b) in enumerate(large)) + ' nil)')
+    lines.append('(defun cs-large () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash-large {a} {crc(a)})))' for a, _ in large) + ' h))')
+    lines.append('(defun cs-fill-large () ' + ' '.join(f'(cs-fill {a} {crc(a)} {SETTINGS} {bounds(b)})' for a, b in large) + ' nil)')
     lines.append(f'(defun cs-feed (item k seq) (declare (ignorable item k seq)) {feed})')
     lines.append(f'(defun cs-cut () {cut or "nil"} nil)')
     lines.append(f'(defun cs-right () {right})')
@@ -317,6 +367,7 @@ def reached(text, names):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('machine')
+    ap.add_argument('--mode', default='', help="one of the machine's XSPE_MACHINE_MODES (default: its first)")
     ap.add_argument('--set', required=True, help='the command set of the new text')
     ap.add_argument('--feed', required=True, metavar='FORM')
     ap.add_argument('--ctil', required=True, type=Path)
@@ -361,7 +412,7 @@ def evaluate(args, root, files, path):
 
 
 def sweep(args, root, work) -> int:
-    files = args.lisp or acc.machine_files(root, args.machine, work)
+    files = args.lisp or acc.machine_files(root, args.machine, args.mode, work)
     base = (acc.git('merge-base', args.base, 'HEAD', cwd=root) or args.base).strip()
     changed = (acc.git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split()
     inside = {str(Path(f).resolve().relative_to(root)): f for f in files if Path(f).resolve().is_relative_to(root)}
@@ -387,10 +438,11 @@ def sweep(args, root, work) -> int:
     heads = [h for h in re.findall(r'\(([^\s()]+)', args.feed)]
     in_old = reached(old_raw, heads)
 
-    # the functions of the other files, and this one's hooks: events, but for those that only read
+    # the functions of the other files: events, but for those that only read. A hook is one whatever it does, and whoever makes it
     own = {bare(n) for n in functions(old_raw)} | {bare(n) for n in functions(new_raw)}
     hooks = [h for names in re.findall(r'\(notinline([^()]*)\)', old) for h in names.split() if bare(h) in own and h not in heads]
-    forced = {bare(e) for e in [*args.event, *hooks]}
+    told = {bare(h) for t in texts.values() for names in re.findall(r'\(notinline([^()]*)\)', t) for h in names.split()}
+    forced = {bare(e) for e in [*args.event, *hooks]} | told - own - {bare(h) for h in heads}
     elsewhere = {bare(m.group(1)) for f, t in texts.items() if f not in decoded for m in acc.DEFUN.finditer(t)}
     readers = acc.Readers(texts.values())
     named = {v.lower(): v for v in sorted(set(re.findall(r'(?<![\w:])\*[^\s()\'`,"]+\*', both)))}
@@ -412,6 +464,7 @@ def sweep(args, root, work) -> int:
     # the state: the scalars, the arrays, the slots of the structures
     elements = {}
     types = acc.declared_types([*texts.values(), old, new], elements)
+    made_by_forms([*texts.values(), old, new], types, elements)
     shapes = structures(texts.values())
     fixed = {bare(f) for f in args.fixed}
     scalars, arrays, structs = {}, [], []
@@ -506,7 +559,7 @@ def sweep(args, root, work) -> int:
                  rnd.choice(numbers) if kind in (3, 4) else rnd.getrandbits(bits)) & (1 << bits) - 1
             return acc.within(x, given.get(names_of[name]))
         settings.append([value(n, b) for n, b in scalars.items()])
-    text = program(package, numbers, stubs, lets, list(scalars), small, large, settings, args.start, args.feed,
+    text = program(package, numbers, stubs, lets, scalars, small, large, settings, args.start, args.feed,
                    None if args.cut in (None, 'nil') else args.cut, f'(ldb (byte {width} 0) {args.right or 0})', args.open, width) + sequences_text(seqs)
 
     old_files = []
