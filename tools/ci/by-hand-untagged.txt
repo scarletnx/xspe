@@ -22,7 +22,6 @@ commands src/isa/pica/cmd.lisp
 commands src/isa/rsx/fifo.lisp
 commands src/isa/spu/mfc.lisp
 commands src/sys/amiga/custom.lisp
-commands src/sys/cyber/mt679.lisp
 commands src/sys/dreamcast/gdrom.lisp
 commands src/sys/dreamcast/maple.lisp
 commands src/sys/dreamcast/pvr.lisp
