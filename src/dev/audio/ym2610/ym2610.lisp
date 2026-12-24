@@ -28,8 +28,6 @@
          (type (simple-array u16 (16)) *opnb-eg*)
          (type (simple-array u8 (16)) *opnb-eg-state*)
          (type (simple-array s16 (4)) *opnb-fb0* *opnb-fb1*)
-         (type (simple-array u16 (49)) *opnb-adpcma-step*)
-         (type (simple-array s8 (16)) *opnb-adpcma-idx*)
          (type (simple-array u8 (6)) *opnb-aa-on* *opnb-aa-step* *opnb-aa-nib* *opnb-aa-pan* *opnb-aa-vol*)
          (type (simple-array u32 (6)) *opnb-aa-pos* *opnb-aa-end*)
          (type (simple-array s32 (6)) *opnb-aa-acc*)
@@ -42,18 +40,18 @@
          (type s32 *opnb-ab-acc* *opnb-out-l* *opnb-out-r*)
          (type u64 *opnb-writes*))
 
-;; YM2610 ADPCM-A 49-entry step size table (standard Yamaha/Dialogic 12-bit scale)
-(defparameter *opnb-adpcma-step*
-  (make-array 49 :element-type 'u16
-              :initial-contents
-              '(  16   17   19   21   23   25   28   31   34   37   41   45   50   55   60   66
-                  73   80   88   97  107  118  130  143  157  173  190  209  230  253  279  307
-                 337  371  408  449  494  544  598  658  724  796  876  963 1060 1166 1282 1411
-                1552)))
-
-(defparameter *opnb-adpcma-idx*
-  (make-array 16 :element-type 's8
-              :initial-contents '(-1 -1 -1 -1 2 5 7 9 -1 -1 -1 -1 2 5 7 9)))
+;; ADPCM-A: OKI's 49 steps with moves of its own, in 12 bits that wrap ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:204-207).
+;; ADPCM-B (Delta-T): the step itself goes by 0.9, 1.2, 1.6, 2.0 or 2.4
+(defadpcm opnb-a
+  (:steps (16 11 10 49))
+  (:moves -1 -1 -1 -1 2 5 7 9)
+  (:delta :whole)
+  (:wraps 12))
+(defadpcm opnb-b
+  (:step 127 24576)
+  (:times 6 57 57 57 57 77 102 128 153)
+  (:delta :whole)
+  (:sample -32768 32767))
 
 (defparameter *opnb-regs-a* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *opnb-regs-b* (make-array 256 :element-type 'u8 :initial-element 0))
@@ -197,66 +195,13 @@
              (logand (opnb-op-reg ch slot #x70) #x1F) (ash (opnb-op-reg ch slot #x80) -4)
              (logand (opnb-op-reg ch slot #x80) #x0F) (opnb-ksr ch slot) *opnb-eg-cnt*))
 
-;;; ---- ADPCM-A (6 channels) & ADPCM-B (Delta-T 1 channel) ----------------------------------------
-
-(defun opnb-adpcma-decode (ch nib)
-  "a nibble of ADPCM-A channel CH into its 12-bit accumulator and step"
-  (declare (type u8 ch nib))
-  (let* ((si (aref *opnb-aa-step* ch))
-         (step (aref *opnb-adpcma-step* si))
-         (diff (ash (* (the u32 step) (+ (* (logand nib 7) 2) 1)) -3))
-         (acc (aref *opnb-aa-acc* ch)))
-    (declare (type u8 si) (type u16 step) (type u32 diff) (type s32 acc))
-    (setq acc (if (/= (logand nib 8) 0) (- acc (the s32 diff)) (+ acc (the s32 diff))))
-    ;; 12 bits that wrap ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:204-207)
-    (setf (aref *opnb-aa-acc* ch) (sext 12 (logand acc #xFFF)))
-    (let ((nsi (+ (the s32 si) (the s32 (aref *opnb-adpcma-idx* nib)))))
-      (declare (type s32 nsi))
-      (when (< nsi 0) (setq nsi 0))
-      (when (> nsi 48) (setq nsi 48))
-      (setf (aref *opnb-aa-step* ch) nsi)))
-  nil)
+;;; ---- the end of a sample ------------------------------------------------------------------------
 
 (defun opnb-end-flag (bit)
   "status 1's end flag BIT, unless register 1Ch masks it"
   (declare (type u8 bit))
   (when (= (logand *opnb-flag-mask* bit) 0)
     (setq *opnb-status1* (logior *opnb-status1* bit)))
-  nil)
-
-(defun opnb-adpcmb-decode ()
-  "Delta-T: what the 16.16 position goes through in one step, a nibble for each whole one"
-  (setq *opnb-ab-frac* (+ *opnb-ab-frac* *opnb-ab-deltan*))
-  (loop while (>= *opnb-ab-frac* #x10000) do
-    (setq *opnb-ab-frac* (- *opnb-ab-frac* #x10000))
-    (let* ((b (ym2610-adpcmb-read *opnb-ab-pos*))
-           (nib (if (= *opnb-ab-nib* 0) (ash b -4) (logand b #x0F)))
-           (delta (ash (* *opnb-ab-step* (+ (* (logand nib 7) 2) 1)) -3))
-           (acc *opnb-ab-acc*))
-      (declare (type u8 b nib) (type u32 delta) (type s32 acc))
-      (setq acc (if (/= (logand nib 8) 0) (- acc (the s32 delta)) (+ acc (the s32 delta))))
-      (when (> acc 32767) (setq acc 32767))
-      (when (< acc -32768) (setq acc -32768))
-      (setq *opnb-ab-acc* acc)
-      ;; Delta-T step scale factor by magnitude nibble (0..3: 0.9, 4: 1.2, 5: 1.6, 6: 2.0, 7: 2.4)
-      (let* ((m (logand nib 7))
-             (mul (case m (0 57) (1 57) (2 57) (3 57) (4 77) (5 102) (6 128) (t 153)))
-             (ns (ash (* *opnb-ab-step* mul) -6)))
-        (declare (type u8 m mul) (type u32 ns))
-        (when (< ns 127) (setq ns 127))
-        (when (> ns 24576) (setq ns 24576))
-        (setq *opnb-ab-step* ns))
-      (if (= *opnb-ab-nib* 0)
-          (setq *opnb-ab-nib* 1)
-          (progn
-            (setq *opnb-ab-nib* 0
-                  *opnb-ab-pos* (+ *opnb-ab-pos* 1))
-            (when (> *opnb-ab-pos* *opnb-ab-end*)
-              (if (= *opnb-ab-rep* 1)
-                  (setq *opnb-ab-pos* *opnb-ab-start* *opnb-ab-step* 127 *opnb-ab-acc* 0)
-                  (progn
-                    (setq *opnb-ab-on* 0)
-                    (opnb-end-flag #x80)))))))) ; ADPCM-B's flag is bit 7
   nil)
 
 ;;; ---- Host Register Interface (Ports 0..3) -------------------------------------------------------
@@ -395,7 +340,9 @@
 (defvoice opnb-adpcma (ch 6)            ; two samples a byte, the high half first
   (:while (and (logbitp 0 opnb-aa) (= (aref *opnb-aa-on* ch) 1)) :silent)
   (:let (b u8 (ym2610-adpcma-read (aref *opnb-aa-pos* ch))))
-  (:sample (aref *opnb-aa-acc* ch) (opnb-adpcma-decode ch (if (= (aref *opnb-aa-nib* ch) 0) (ash b -4) (logand b #x0F))))
+  (:sample (aref *opnb-aa-acc* ch)
+           (adpcm-decode opnb-a (if (= (aref *opnb-aa-nib* ch) 0) (ash b -4) b)
+                         (aref *opnb-aa-acc* ch) (aref *opnb-aa-step* ch)))
   (:branch (:toggle (aref *opnb-aa-nib* ch) :falling)
            (:set (aref *opnb-aa-pos* ch) (+ (aref *opnb-aa-pos* ch) 1))
            (:while (> (aref *opnb-aa-pos* ch) (aref *opnb-aa-end* ch)))
@@ -406,9 +353,21 @@
          (if (and (= (aref *opnb-aa-on* ch) 1) (logbitp 0 (aref *opnb-aa-pan* ch))) (+ (aref *opnb-aa-vol* ch) 1) 0)
          :shift -4))
 
-(defvoice opnb-adpcmb ()
+(defvoice opnb-adpcmb ()                ; its pitch in 65536ths of a sample; two samples a byte, the high half first
   (:while (= *opnb-ab-on* 1) :silent)
-  (:sample *opnb-ab-acc* (opnb-adpcmb-decode))
+  (:every #x10000 :by *opnb-ab-deltan* *opnb-ab-frac*)
+  (:let (b u8 (ym2610-adpcmb-read *opnb-ab-pos*)))
+  (:sample *opnb-ab-acc* (adpcm-decode opnb-b (if (= *opnb-ab-nib* 0) (ash b -4) b) *opnb-ab-acc* *opnb-ab-step*))
+  (:branch (:toggle *opnb-ab-nib* :falling)
+           (:set *opnb-ab-pos* (+ *opnb-ab-pos* 1))
+           (:while (> *opnb-ab-pos* *opnb-ab-end*))
+           (:branch (:while (= *opnb-ab-rep* 1))
+                    (:set *opnb-ab-pos* *opnb-ab-start*)
+                    (:set *opnb-ab-step* 127)
+                    (:set *opnb-ab-acc* 0))
+           (:while (/= *opnb-ab-rep* 1))
+           (:set *opnb-ab-on* 0)
+           (:do (opnb-end-flag #x80)))  ; its flag is bit 7
   (:wave *opnb-ab-acc* (if (logbitp 1 *opnb-ab-pan*) *opnb-ab-vol* 0) (if (logbitp 0 *opnb-ab-pan*) *opnb-ab-vol* 0)
          :shift -10))
 
