@@ -21,7 +21,7 @@
   (queued 0 :type u32))
 
 (defregs rdpf
-  (r :width 8 :storage 32 :doc "copy mode's texel") (g :width 8 :storage 32) (b :width 8 :storage 32) (a :width 8 :storage 32)
+  (r :width 32 :doc "copy mode's texel; of a YUV tile U and V are signed") (g :width 32) (b :width 32) (a :width 32)
   (alpha-cmp :width 1 :storage 32)
   (fill :width 32 :doc "the fill register") (value :width 16 :storage 32 :doc "what a pixel or a byte is written as")
   (bit :width 1 :storage 32 :doc "the hidden bits' value of a byte's lane") (which :width 2 :storage 32 :doc "and which of the two bits")
@@ -38,15 +38,17 @@
 (defisa rdp-fill :width 32 :state rdpf :doc "what fill and copy mode write")
 
 (definsn rdp-fill copy-16 "00000000 ------------------------"
-  (:doc "a texel into a 16-bit image, 5 5 5 1, its last bit as both hidden bits; with alpha compare one of alpha 0 is not
+  (:doc "a texel into a 16-bit image, 5 5 5 1, its last bit as both hidden bits. A YUV
+         tile's V below 0 sets every bit of red, as our text has it (unverified); with alpha compare one of alpha 0 is not
          written")
-  (let ((v (wrap 16 (logior (ash (ash (reg r) -3) 11) (ash (ash (reg g) -3) 6) (ash (ash (reg b) -3) 1) (if (>= (reg a) 128) 1 0)))))
+  (let ((v (wrap 16 (logior (ash (ash (sext 32 (reg r)) -3) 11) (ash (ash (sext 32 (reg g)) -3) 6) (ash (ash (sext 32 (reg b)) -3) 1)
+                             (if (>= (reg a) 128) 1 0)))))
     (set-reg value v)
     (set-reg which (if (logbitp 0 v) 3 0))
     (set-reg keep (if (and (= (reg alpha-cmp) 1) (= (reg a) 0)) 0 1))))
 
 (definsn rdp-fill copy-8 "00000001 ------------------------" (:doc "into an 8-bit image: the texel's R")
-  (set-reg value (reg r))
+  (set-reg value (logand (reg r) #xFF))
   (set-reg keep (if (and (= (reg alpha-cmp) 1) (= (reg a) 0)) 0 1)))
 
 (definsn rdp-fill byte "00000010 --------------------- odd:1 b:2"

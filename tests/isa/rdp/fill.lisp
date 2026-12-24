@@ -180,6 +180,8 @@
          (let ((wd (below 40)) (m (below 256)) (row (+ +at+ (below 512))))
            (if old (old-fill-word rdp row wd m) (fill-word rdp row wd m)))))
       (t
+       ;; a texture of its own each time, so that every format is met with and without the palette
+       (random-texture rdp)
        (setf (px-tile px) (below 8) (px-alpha-cmp px) (below 2))
        (dotimes (n 60)
          (let ((x (below 64)) (y (below 16)) (s (below 2048)) (tt (below 2048)) (k (below 4)))
