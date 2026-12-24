@@ -365,6 +365,7 @@ src/isa/amd29k    AMD Am29000 / Am29050 RISC family: Am29000 and Am29050 as mode
                   (gen/ from GNU binutils 2.15, tools/isagen/amd29k.lisp), register stack cache, IEEE FPU; no machine yet
 src/isa/pdp11     DEC PDP-11: the LSI-11, 11/34, 11/45, 11/70 and J-11 as models of one description
                   (gen/ from binutils, tools/isagen/pdp11.lisp); a guest ISA, the CPU and MMU only, no machine yet
+src/isa/antic     the Atari 800's ANTIC and GTIA: a dot of a line of each kind and GTIA's colours, as instructions
 src/isa/alpha     DEC Alpha AXP: the EV4 to the EV68 as models of one description (gen/ from binutils,
                   tools/isagen/alpha.lisp), IEEE and VAX floating point, CALL_PAL into a machine's PAL hook; no machine yet
 src/isa/ia64      Intel Itanium (IA-64): the Itanium to the 9500 as models, application level (gen/ from

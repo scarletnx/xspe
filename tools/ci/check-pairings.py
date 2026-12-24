@@ -39,7 +39,7 @@ LEGACY_HOST_EMITTING_FILES = frozenset()
 
 # Built-in guest/host/pair tokens so checks also catch pairings in small synthetic test trees.
 KNOWN_GUEST_TOKENS = frozenset({
-    'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'apple2video', 'arc', 'arm',
+    'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'antic', 'apple2video', 'arc', 'arm',
     'avm1', 'avm2', 'avr', 'bbcvula', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
     'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cpcga', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
     'cy180', 'cy200', 'dafb', 'denise', 'dex', 'dx12', 'dxbc', 'dxil', 'epiphany', 'ez80', 'f8',
@@ -60,7 +60,7 @@ KNOWN_HOST_TOKENS = frozenset({
     'a32', 'a64', 'adreno', 'agx', 'air', 'alpha', 'c12', 'c16', 'c48', 'c60',
     'cuda', 'dx12', 'dxbc', 'dxil', 'f8', 'hps', 'i386', 'i915', 'jvm', 'm65',
     'm68k', 'mali', 'mips', 'mtl', 'p11', 'ppc', 'rdna', 'rv64', 'sh', 'sm89',
-    'spu', 'spv', 'sq', 'uxn', 'vd', 'vk', 'wmsvideo', 'x86',
+    'spu', 'spv', 'sq', 'uxn', 'vd', 'vk', 'x86',
 })
 
 SINGLE_ISA_SUFFIXES = (

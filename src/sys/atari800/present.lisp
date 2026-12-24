@@ -10,7 +10,7 @@
 
 (defun screen-pixel (x y)
   (declare (type u32 x y))
-  (a8-pixel x y))
+  (a8-rows-pixel x y))
 
 (define-picture-hash a8-frame-hash (a8-size) (x y) (screen-pixel x y))
 

@@ -17,7 +17,6 @@
 (defconstant +ram+      #x00000)
 (defconstant +os-rom+   #x10000)
 (defconstant +cart-rom+ #x14000)
-(defconstant +fb+       #x20000)
 
 (declaim (type m6502 *cpu*)
          (type pia *pia*)

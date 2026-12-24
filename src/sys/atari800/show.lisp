@@ -3,4 +3,4 @@
 
 (in-package :sys.atari800)
 
-(define-picture-show a8-show (a8-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show a8-show (a8-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::antic-screen-nodes :rows a8-rows)

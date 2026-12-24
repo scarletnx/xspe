@@ -18,7 +18,7 @@ ROM loader.
 | `package.lisp` | `:sys.atari800` package and exports |
 | `sched.lisp` | NTSC 1.79 MHz timing (114 cycles/line, 262 lines/frame) and flat memory layout |
 | `audio.lisp` | POKEY 4-channel audio resampled to 48 kHz stereo f32 blocks |
-| `antic.lisp` | ANTIC Display List interpreter (Modes 2/D/E/F) and GTIA 128-colour 320x192 renderer |
+| `antic.lisp` | ANTIC's display list, walked: what each of the 192 lines is (the dot itself: src/isa/antic) |
 | `mem.lisp` | 64 KiB memory map, GTIA/POKEY/PIA/ANTIC decode, and 6502 bus hooks |
 | `loader.lisp` | Atari DOS `.XEX` segmented binary, 8/16 KiB cartridge ROM, and optional `--os` loader |
 | `present.lisp`, `show.lisp` | 320x192 picture hashing and presenter hook |
