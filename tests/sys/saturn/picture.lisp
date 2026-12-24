@@ -1,5 +1,7 @@
 ;;;; picture.lisp - random states of the Saturn's picture (tests/grv/picstates.lisp), written where the bus writes them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;; given: *screen-w* FC1F: a line has 320, 352, 640 or 704 dots
+;; given: *screen-h* EF: a picture has 224 or 240 lines
 
 (in-package :sys.saturn)
 
