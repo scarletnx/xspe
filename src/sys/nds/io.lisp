@@ -320,10 +320,6 @@
 
 (define-device-access nds-io :read read16 :write write16 :parts (nds-io-part-read nds-io-part-write))
 
-;; the ARM7's side (io7.lisp) asks which of its offsets are these
-(defun card-reg-p (off) (declare (type u32 off)) (and (>= off #x1A0) (< off #x1B0)))
-(defun key2-seed-p (off) (declare (type u32 off)) (and (>= off #x1B0) (< off #x1BC)))
-
 ;; the operands, 64 bits each: OFF is the address's low six bits
 (defdevice nds-operands :size #x40 :width 64 :order :le :lanes t)
 (defdevreg nds-operands div-numer  #x10 :place *div-numer* :write ((divide)))

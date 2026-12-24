@@ -102,21 +102,25 @@
 
 ;;; ---- the registers -------------------------------------------------------------------------------
 
-;; halfwords, 04000000h + OFF; io7-read and io7-write find the chips that are not here and split the widths.
-;; The registers whose write needs the lanes' mask by itself are in WRITE7-16, their reads here
-(defdevice io7 :size #x1000000 :width 16 :lanes t
+;; halfwords, 04000000h + OFF; IO7-MAP finds the chips that are not here
+(defdevice io7 :size #x2000 :width 16 :order :le :lanes t
   :rest (progn (io7-unknown 0 (+ #x04000000 off)) 0)
   :rest-write ((io7-unknown 1 (+ #x04000000 off))))
-(defdevreg io7 dispstat #x004 :access :ro :read (dispstat7-read))
+(defdevreg io7 dispstat #x004 :access :ro :read (dispstat7-read) :write ((dispstat7-write written mask)))
 (defdevreg io7 vcount #x006 :access :ro :read *vcount*)
-(defdevreg io7 dma (#x0B0 :count 24) :access :ro :read (dma7-read (wrap 32 (* 2 i))))
-(defdevreg io7 timers (#x100 :count 8) :access :ro :read (timer-read (wrap 32 (+ #x100 (* 2 i)))))
+(defdevreg io7 dma (#x0B0 :count 24) :access :ro :read (dma7-read (wrap 32 (* 2 i)))
+  :write ((dma7-write (wrap 32 (* 2 i)) written mask)))
+;; the count is read, the reload written
+(defdevreg io7 timers (#x100 :count 8) :access :ro :place (timer-written (wrap 32 (+ #x100 (* 2 i))))
+  :read (timer-read (wrap 32 (+ #x100 (* 2 i)))) :moves t :write ((timer-write (wrap 32 (+ #x100 (* 2 i))) v)))
 (defdevreg io7 sio (#x120 :count 6) :place (aref *sio7* i))     ; 120h-12Bh, the serial port's
 (defdevreg io7 keyinput #x130 :access :ro :read *keyinput*)
 (defdevreg io7 keycnt #x132 :place *keycnt7*)
 (defdevreg io7 rcnt #x134 :place *rcnt7*)
 (defdevreg io7 extkeyin #x136 :access :ro :read *extkeyin*)
-(defdevreg io7 rtc #x138 :access :ro :read (rtc-read))
+;; a byte written to 139h alone does nothing, as [MELONDS]'s ARM7IOWrite8 has it
+(defdevreg io7 rtc #x138 :access :ro :read (rtc-read)
+  :write ((unless (= mask #xFF00) (rtc-write written (if (= mask #xFFFF) 0 1)))))
 (defdevreg io7 ipcsync #x180 :access :ro :place (aref *ipc2-sync* 1) :read (ipc2-sync-read 1)
   :write ((ipc2-sync-write 1 v)))
 ;; the error bit (4000h) kept is no 1 written: a write to the other byte leaves it
@@ -124,11 +128,13 @@
   :write ((ipc2-cnt-write 1 (logior (logand v #xBFFF) (logand written #x4000)))))
 (defdevreg io7 unused186 #x186 :access :ro :read 0)
 (defdevreg io7 card (#x1A0 :count 8) :access :ro              ; the card slot, the ARM7's while EXMEMCNT bit 11
-  :read (if (logbitp 11 *exmemcnt*) (read16 (wrap 32 (+ #x1A0 (* 2 i)))) 0))
+  :read (if (logbitp 11 *exmemcnt*) (read16 (wrap 32 (+ #x1A0 (* 2 i)))) 0)
+  :write ((when (logbitp 11 *exmemcnt*) (write16 (wrap 32 (+ #x1A0 (* 2 i))) written mask))))
 (defdevreg io7 key2-seed (#x1B0 :count 6) :access :ro :read 0)    ; 1B0h-1BBh, written only, and nothing sees them
 (defdevreg io7 spicnt #x1C0 :access :ro :place *spicnt* :read (spicnt-read)
   :write ((spicnt-write (wrap 16 (logior (logand v #xCF03) written)))))
-(defdevreg io7 spidata #x1C2 :access :ro :read (spidata-read))
+(defdevreg io7 spidata #x1C2 :access :ro :read (spidata-read)
+  :write ((when (/= (logand mask #xFF) 0) (spidata-write (logand written #xFF)))))
 ;; bits 0-6 the ARM7's own, the others the ARM9's to write
 (defdevreg io7 exmemstat #x204 :place *exmemcnt7* :keep #x7F
   :read (wrap 16 (logior (logand *exmemcnt* #xFF80) *exmemcnt7*)))
@@ -143,34 +149,16 @@
 ;; and WRAMSTAT in the high byte; a write is as to a register not described
 (defdevreg io7 vramstat #x240 :access :ro :read (wrap 16 (logior (ash *wramcnt* 8) (vramstat)))
   :write ((io7-unknown 1 #x04000240)))
-(defdevreg io7 postflg #x300 :access :ro :read *postflg7*)
+;; and HALTCNT, the high byte
+(defdevreg io7 postflg #x300 :access :ro :read *postflg7*
+  :write ((when (/= (logand mask #xFF) 0) (setq *postflg7* (logior *postflg7* (logand written 1))))
+          (when (/= (logand mask #xFF00) 0) (haltcnt-write (ldb (byte 2 14) written)))))
 (defdevreg io7 unused306 #x306 :access :ro :read 0)
 (defdevreg io7 powcnt2 #x304 :access :ro :place *powcnt2* :write ((powcnt2-write v)))
 ;; written once
 (defdevreg io7 biosprot #x308 :access :ro :place *biosprot* :write ((when (= old 0) (setq *biosprot* v))))
 (defdevreg io7 unused30a #x30A :access :ro :read 0)
-(define-device-access io7 :read read7-16 :write io7-reg-write)
-
-;; OLD with the bits MASK of V written (V and MASK the caller's)
-(defmacro merged (old) `(logior (logand ,old (lognot mask)) (logand v mask)))
-
-;;; BY HAND (#4131): what a write does where it needs the lanes' mask itself. Wanted: the mask in a DEFDEVREG body.
-(defun write7-16 (off v mask)
-  "the ARM7's halfword register at OFF (even): the bits MASK of V"
-  (declare (type u32 off) (type u16 v mask))
-  (cond ((= off #x004) (dispstat7-write v mask))
-        ((and (>= off #xB0) (< off #xE0)) (dma7-write (- off #xB0) v mask))
-        ((and (>= off #x100) (< off #x110)) (timer-write off (merged (timer-written off))))
-        ;; a byte written to 139h alone does nothing, as [MELONDS]'s ARM7IOWrite8 has it
-        ((= off #x138) (unless (= mask #xFF00) (rtc-write v (if (= mask #xFFFF) 0 1))))
-        ((= off #x1C2) (when (/= (logand mask #xFF) 0) (spidata-write (logand v #xFF))))
-        ((card-reg-p off) (when (logbitp 11 *exmemcnt*) (write16 off v mask)))
-        ((= off #x300)
-         (when (/= (logand mask #xFF) 0) (setq *postflg7* (logior *postflg7* (logand v 1))))
-         ;; HALTCNT, the high byte
-         (when (/= (logand mask #xFF00) 0) (haltcnt-write (ldb (byte 2 14) v))))
-        (t (io7-reg-write off v mask)))
-  nil)
+(define-device-access io7 :read read7-16 :write write7-16 :parts (io7-part-read io7-part-write))
 
 (defun keypad7-irq-check (before)
   "the ARM7's keypad interrupt, as [MELONDS]'s CheckKeyIRQ: raised as KEYCNT's condition comes to hold, KEYINPUT
@@ -184,34 +172,26 @@
         (board-irq-raise-cpu 1 +irq-keypad+))))
   nil)
 
-;;; BY HAND (#1259): the ARM7's bus: the chips by their ranges, the widths split into halfwords. Wanted: DEFBUSMAP.
+(defbusmap io7-map (:bits 24 :order :le :sizes (8 16 32) :aligned t
+                    :default (:read (progn (io7-unknown 0 (+ #x04000000 a)) 0) :write (io7-unknown 1 (+ #x04000000 a))))
+  ;; the ports that take a whole word; the card slot's while it is the ARM7's
+  (ipc-send   #x000188 4 :sizes (32) :write (ipc2-send 1 v))
+  (romctrl    #x0001A4 4 :sizes (32) :when (logbitp 11 *exmemcnt*) :write (card-romctrl-write v))
+  (sound      #x000400 #x120 :read (spu-read (* 8 bytes) (+ #x04000000 a)) :write (spu-write (* 8 bytes) (+ #x04000000 a) v))
+  (registers  #x000000 #x2000 :width 16 :read io7-part-read :write io7-part-write)
+  (ipc-recv   #x100000 1 :read (ipc2-recv 1))
+  (card-data  #x100010 1 :when (logbitp 11 *exmemcnt*) :read (card-data-read))
+  (card-shut  #x100010 1 :read 0)
+  (wifi       #x800000 #x10000 :read (wifi-read (* 8 bytes) (+ #x04000000 a)) :write (wifi-write (* 8 bytes) (+ #x04000000 a) v))
+  (debug-port #xFFFA1C 1 :write (debug-char 1 (logand v #xFF))))
+
 (defun io7-read (width a)
   "WIDTH bits of the ARM7's register at A (04xxxxxxh)"
   (declare (type u8 width) (type u32 a))
-  (let ((off (logand a #xFFFFFF)))
-    (cond ((= off #x100000) (ipc2-recv 1))
-          ((= off #x100010) (if (logbitp 11 *exmemcnt*) (card-data-read) 0))
-          ((and (>= off #x800000) (< off #x810000)) (wifi-read width a))
-          ((and (>= off #x400) (< off #x520)) (spu-read width a))
-          ((>= off #x2000) (io7-unknown 0 a) 0)
-          ((= width 32) (logior (read7-16 (logand off #xFFFFFC)) (ash (read7-16 (+ (logand off #xFFFFFC) 2)) 16)))
-          ((= width 16) (read7-16 (logand off #xFFFFFE)))
-          (t (logand (ash (read7-16 (logand off #xFFFFFE)) (- (* 8 (logand off 1)))) #xFF)))))
+  (case width (8 (io7-map-read8 a)) (16 (io7-map-read16 a)) (t (io7-map-read32 a))))
 
 (defun io7-write (width a v)
   "WIDTH bits of V to the ARM7's register at A"
   (declare (type u8 width) (type u32 a v))
-  (let ((off (logand a #xFFFFFF)))
-    (cond ((= off #xFFFA1C) (debug-char 1 (logand v #xFF)))
-          ((and (>= off #x800000) (< off #x810000)) (wifi-write width a v))
-          ((and (>= off #x400) (< off #x520)) (spu-write width a v))
-          ((>= off #x2000) (io7-unknown 1 a))
-          ((= width 32)
-           (cond ((= off #x188) (ipc2-send 1 v))
-                 ((= off #x1A4) (when (logbitp 11 *exmemcnt*) (card-romctrl-write v)))
-                 (t (write7-16 off (ldb (byte 16 0) v) #xFFFF)
-                    (write7-16 (+ off 2) (ldb (byte 16 16) v) #xFFFF))))
-          ((= width 16) (write7-16 off (ldb (byte 16 0) v) #xFFFF))
-          (t (let ((sh (* 8 (logand off 1))))
-               (write7-16 (logand off #xFFFFFE) (ash (logand v #xFF) sh) (ash #xFF sh))))))
+  (case width (8 (io7-map-write8 a (logand v #xFF))) (16 (io7-map-write16 a (logand v #xFFFF))) (t (io7-map-write32 a v)))
   nil)
