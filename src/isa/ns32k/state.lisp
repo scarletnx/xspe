@@ -87,6 +87,10 @@
 
 (defcontrol ns32k-cpu :pc (ns32k-pc cpu) :npc (ns32k-npc cpu) :addr-width 32 :insn-bytes :variable :rel-base :pc)
 
+(defmacro def-ns32k-semantics (name params &body body)
+  "DEFSEMANTICS of the family: the models share their state, so the first one of the build names it"
+  `(defsemantics ,(ns32k-model-isa (first (ns32k-models))) ,name ,params ,@body))
+
 ;;; ---- Active stack pointer (SP0 when PSR.S=0, SP1 when PSR.S=1) ----
 
 (defun ns32k-sp (cpu)
@@ -228,9 +232,8 @@
         (n32 (logior x (logand #xFFFFFFFF (lognot mask))))
         x)))
 
-(defun ns32k-stream-disp (cpu)
+(def-ns32k-semantics ns32k-stream-disp ()
   "read a Series 32000 variable-length signed displacement as a 32-bit two's complement value"
-  (declare (type ns32k-cpu cpu))
   (let* ((b0 (ns32k-stream-u8 cpu))
          (top (logand b0 #xC0)))
     (cond ((< top #x80)

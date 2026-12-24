@@ -57,18 +57,17 @@
 
 ;;; ---- External procedure calls via MOD table (cxp, cxpd, rxp) ----
 
-(defun ns32k-do-cxp-desc (cpu desc)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) desc))
+(def-ns32k-semantics ns32k-do-cxp-desc ((desc (unsigned-byte 32)))
   (let* ((new-mod (logand desc #xFFFF))
          (off (logand (ash desc -16) #xFFFF))
          (new-sb (ns32k-r32 cpu (the (unsigned-byte 32) new-mod)))
          (pb (ns32k-r32 cpu (n32 (+ new-mod 8)))))
     (ns32k-push32 cpu (ns32k-npc cpu))
     (ns32k-push16 cpu 0)
-    (ns32k-push16 cpu (ns32k-mod cpu))
-    (setf (ns32k-mod cpu) new-mod
-          (ns32k-sb cpu) new-sb
-          (ns32k-npc cpu) (n32 (+ pb off))))
+    (ns32k-push16 cpu (reg mod))
+    (set-reg mod new-mod)
+    (set-reg sb new-sb)
+    (setf (ns32k-npc cpu) (n32 (+ pb off))))
   0)
 
 (defns32k cxp ()
@@ -95,47 +94,45 @@
 
 ;;; ---- Processor & PSR control (model-aware NS32032 vs NS32532 LPR/SPR map) ----
 
-(defun ns32k-read-preg (cpu preg is-532)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 8) preg is-532))
-  (cond ((= preg #x0) (the (unsigned-byte 32) (logand (ns32k-psr cpu) #xFF))) ; UPSR / US
+(def-ns32k-semantics ns32k-read-preg ((preg (unsigned-byte 8)) (is-532 (unsigned-byte 8)))
+  (cond ((= preg #x0) (the (unsigned-byte 32) (logand (reg psr) #xFF))) ; UPSR / US
         ((and (= is-532 1) (>= preg #x1) (<= preg #x4))
          (aref (ns32k-dbg cpu) preg))
-        ((= preg #x8) (ns32k-fp cpu))
+        ((= preg #x8) (reg fp))
         ((= preg #x9) (ns32k-sp cpu))
-        ((= preg #xA) (ns32k-sb cpu))
-        ((and (= is-532 0) (= preg #xB)) (the (unsigned-byte 32) (ns32k-psr cpu)))
-        ((and (= is-532 1) (= preg #xB)) (ns32k-sp1 cpu))                      ; USP
-        ((and (= is-532 1) (= preg #xC)) (ns32k-cfg cpu))                      ; CFG
-        ((and (= is-532 1) (= preg #xD)) (the (unsigned-byte 32) (ns32k-psr cpu)))
-        ((= preg #xE) (ns32k-intbase cpu))
-        ((= preg #xF) (the (unsigned-byte 32) (ns32k-mod cpu)))
+        ((= preg #xA) (reg sb))
+        ((and (= is-532 0) (= preg #xB)) (the (unsigned-byte 32) (reg psr)))
+        ((and (= is-532 1) (= preg #xB)) (reg sp1))                      ; USP
+        ((and (= is-532 1) (= preg #xC)) (reg cfg))                      ; CFG
+        ((and (= is-532 1) (= preg #xD)) (the (unsigned-byte 32) (reg psr)))
+        ((= preg #xE) (reg intbase))
+        ((= preg #xF) (the (unsigned-byte 32) (reg mod)))
         (t (ns32k-raise cpu +exc-illegal+) 0)))
 
-(defun ns32k-write-preg (cpu preg v bytes is-532)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 8) preg bytes is-532)
-           (type (unsigned-byte 32) v))
+(def-ns32k-semantics ns32k-write-preg ((preg (unsigned-byte 8)) (v (unsigned-byte 32)) (bytes (unsigned-byte 8))
+                                       (is-532 (unsigned-byte 8)))
   (let* ((mask (ns32k-size-mask bytes))
          (val (logand v mask))
          (priv-reg (not (or (= preg #x0) (= preg #x8) (= preg #x9) (= preg #xA) (= preg #xF)))))
     (if (and priv-reg (ns32k-flag-p cpu +psr-u+))
         (ns32k-raise cpu +exc-priv+)
         (cond ((= preg #x0)
-               (setf (ns32k-psr cpu) (logior (logand (ns32k-psr cpu) #xFF00) (logand val #xFF))))
+               (set-reg psr (logior (logand (reg psr) #xFF00) (logand val #xFF))))
               ((and (= is-532 1) (>= preg #x1) (<= preg #x4))
                (setf (aref (ns32k-dbg cpu) preg) val))
-              ((= preg #x8) (setf (ns32k-fp cpu) val))
+              ((= preg #x8) (set-reg fp val))
               ((= preg #x9) (ns32k-set-sp cpu val))
-              ((= preg #xA) (setf (ns32k-sb cpu) val))
+              ((= preg #xA) (set-reg sb val))
               ((and (= is-532 0) (= preg #xB))
-               (setf (ns32k-psr cpu) (logand val #xFFFF)))
+               (set-reg psr (logand val #xFFFF)))
               ((and (= is-532 1) (= preg #xB))
-               (setf (ns32k-sp1 cpu) val))
+               (set-reg sp1 val))
               ((and (= is-532 1) (= preg #xC))
-               (setf (ns32k-cfg cpu) val))
+               (set-reg cfg val))
               ((and (= is-532 1) (= preg #xD))
-               (setf (ns32k-psr cpu) (logand val #xFFFF)))
-              ((= preg #xE) (setf (ns32k-intbase cpu) val))
-              ((= preg #xF) (setf (ns32k-mod cpu) (logand val #xFFFF)))
+               (set-reg psr (logand val #xFFFF)))
+              ((= preg #xE) (set-reg intbase val))
+              ((= preg #xF) (set-reg mod (logand val #xFFFF)))
               (t (ns32k-raise cpu +exc-illegal+)))))
   0)
 
