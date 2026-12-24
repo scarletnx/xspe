@@ -1,4 +1,3 @@
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; src/sys/ctr/lle/cfg.lisp
 
 (in-package :sys.ctr.lle)
@@ -116,6 +115,49 @@
     ((< idx 16) (setf (aref *cfg11-wram-data* (- idx 8)) b)))
   nil)
 
+;; The registers that a word, or less, at their own address reaches. Each CPU sees its own set (an offset is the
+;; address). CFG-READ and CFG-WRITE keep by hand those that an access reaches by its width or byte by byte.
+(defdevice cfg9 :size #x100000000)
+(defdevreg cfg9 cardpower #x10000010 :place *cfg9-cardpower* :keep #xFFFF)
+(defdevreg cfg9 extmemcnt9 #x10000200 :place *cfg9-extmemcnt9* :keep #xFF)
+(defdevreg cfg9 bootenv #x10010000 :place *cfg9-bootenv*)
+(defdevreg cfg9 unitinfo #x10010010 :place *cfg9-unitinfo*)
+(defdevreg cfg9 twlunitinfo #x10010014 :place *cfg9-twlunitinfo* :keep #xFF)
+;; each read draws the next number
+(defdevreg cfg9 prng (#x10011000 :count 4 :stride 4) :access :ro :read (prng-next) :read-acts t)
+(defdevreg cfg9 dsp-cnt #x10141230 :place *pdn-dsp-cnt* :keep #xFF)
+(define-device-access cfg9 :read cfg9-register-read :write cfg9-register-write)
+
+(defdevice cfg11 :size #x100000000)
+(defdevreg cfg11 socinfo #x10000FFC :place *cfg11-socinfo* :keep #xFF)
+(defdevreg cfg11 wificnt #x10140180 :place *cfg11-wificnt* :keep #xFF)
+(defdevreg cfg11 spi-cnt #x101401C0 :place *cfg11-spi-cnt* :access :ro :read (logand *cfg11-spi-cnt* #x07)
+  :write ((setq *cfg11-spi-cnt* (logand v #x07))))
+(defdevreg cfg11 cdma-periph #x10140200 :place *cfg11-cdma-periph*)
+(defdevreg cfg11 br-ovl-cnt #x10140420 :place *cfg11-br-ovl-cnt* :keep #xFF)
+(defdevreg cfg11 br-ovl-val #x10140424 :place *cfg11-br-ovl-val*)
+(defdevreg cfg11 socinfo-mirror #x10140FFC :place *cfg11-socinfo* :keep #xFF)
+(defdevreg cfg11 sleep-cnt #x10141000 :place *pdn-sleep-cnt* :keep #xFFFF)
+(defdevreg cfg11 wake-enable #x10141008 :place *pdn-wake-enable*)
+(defdevreg cfg11 wake-reason #x1014100C :place *pdn-wake-reason*)
+(defdevreg cfg11 gpu-cnt #x10141200 :place *cfg11-gpu-cnt*)
+(defdevreg cfg11 vram-cnt #x10141204 :place *pdn-vram-cnt* :keep #xFF)
+(defdevreg cfg11 lcd-cnt #x10141208 :place *pdn-lcd-cnt* :keep #xFF)
+(defdevreg cfg11 fcram-cnt #x10141210 :place *pdn-fcram-cnt* :access :ro
+  :write ((setq *pdn-fcram-cnt* (if (logbitp 0 v) 3 0))))
+(defdevreg cfg11 i2s-cnt #x10141220 :place *pdn-i2s-cnt* :keep #xFF)
+(defdevreg cfg11 camera-cnt #x10141224 :place *pdn-camera-cnt* :keep #xFF)
+(defdevreg cfg11 dsp-cnt #x10141230 :place *pdn-dsp-cnt* :keep #xFF)
+(defdevreg cfg11 mp-clkcnt #x10141300 :place *cfg11-mp-clkcnt*)
+(defdevreg cfg11 mp-cnt #x10141304 :place *cfg11-mp-cnt*)
+(define-device-access cfg11 :read cfg11-register-read :write cfg11-register-write)
+
+;; an address with its low bits set is no register, but one of the PRNG's
+(defmacro cfg-register-p (addr)
+  `(or (= (logand ,addr 3) 0) (= (logand ,addr #xFFFFFFF0) #x10011000)))
+
+;;; BY HAND (#4131): registers reached by the access's width or byte by byte, at any address (SYSPROT, the shared
+;;; WRAM's banks, the MP boot counts). Wanted: DEFDEVICE.
 (defun cfg-read (arm9-p addr width)
   "Read a CFG register. Returns u32."
   (declare (type u8 arm9-p)
@@ -124,7 +166,6 @@
   (let ((val 0))
     (declare (type u32 val))
     (cond
-      ;; ARM9 CFG/IO registers
       ((and (= arm9-p 1) (= addr #x10000000))
        (setf val (logior (logand *cfg9-sysprot9* #xFF)
                          (if (>= width 2)
@@ -132,22 +173,6 @@
                              0))))
       ((and (= arm9-p 1) (= addr #x10000001))
        (setf val (logand *cfg9-sysprot11* #xFF)))
-      ((and (= arm9-p 1) (= addr #x10000010))
-       (setf val (logand *cfg9-cardpower* #xFFFF)))
-      ((and (= arm9-p 1) (= addr #x10000200))
-       (setf val *cfg9-extmemcnt9*))
-      ;; ARM11 CFG/IO registers
-      ((and (= arm9-p 0) (= addr #x10000FFC))
-       (setf val (logand *cfg11-socinfo* #xFF)))
-      ((and (= arm9-p 1) (= addr #x10010000))
-       (setf val *cfg9-bootenv*))
-      ((and (= arm9-p 1) (= addr #x10010010))
-       (setf val *cfg9-unitinfo*))
-      ((and (= arm9-p 1) (= addr #x10010014))
-       (setf val (logand *cfg9-twlunitinfo* #xFF)))
-      ;; PRNG: #x10011000 .. #x1001100C
-      ((and (= arm9-p 1) (= (logand addr #xFFFFFFF0) #x10011000))
-       (setf val (prng-next)))
       ;; Shared WRAM 32K bank cfg: #x10140000 .. #x10140007 (code), #x10140008 .. #x1014000F (data)
       ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140010))
        (let ((base (- addr #x10140000))
@@ -157,50 +182,6 @@
          (dotimes (i n)
            (setf acc (logior acc (ash (cfg11-wram-byte-read (+ base i)) (* i 8)))))
          (setf val acc)))
-      ;; CFG11 WIFI / SPI / CDMA peripherals
-      ((and (= arm9-p 0) (= addr #x10140180))
-       (setf val (logand *cfg11-wificnt* #xFF)))
-      ;; SPI CNT: #x101401C0
-      ((and (= arm9-p 0) (= addr #x101401C0))
-       (setf val (logand *cfg11-spi-cnt* #x07)))
-      ((and (= arm9-p 0) (= addr #x10140200))
-       (setf val *cfg11-cdma-periph*))
-      ;; BRK overlay: #x10140420 / #x10140424
-      ((and (= arm9-p 0) (= addr #x10140420))
-       (setf val *cfg11-br-ovl-cnt*))
-      ((and (= arm9-p 0) (= addr #x10140424))
-       (setf val *cfg11-br-ovl-val*))
-      ;; SOCINFO mirror: #x10140FFC
-      ((and (= arm9-p 0) (= addr #x10140FFC))
-       (setf val (logand *cfg11-socinfo* #xFF)))
-      ;; PDN: #x10141000 .. #x10141230
-      ((and (= arm9-p 0) (= addr #x10141000))
-       (setf val (logand *pdn-sleep-cnt* #xFFFF)))
-      ((and (= arm9-p 0) (= addr #x10141008))
-       (setf val *pdn-wake-enable*))
-      ((and (= arm9-p 0) (= addr #x1014100C))
-       (setf val *pdn-wake-reason*))
-      ;; GPU CNT: #x10141200
-      ((and (= arm9-p 0) (= addr #x10141200))
-       (setf val *cfg11-gpu-cnt*))
-      ((and (= arm9-p 0) (= addr #x10141204))
-       (setf val (logand *pdn-vram-cnt* #xFF)))
-      ((and (= arm9-p 0) (= addr #x10141208))
-       (setf val (logand *pdn-lcd-cnt* #xFF)))
-      ((and (= arm9-p 0) (= addr #x10141210))
-       (setf val (logand *pdn-fcram-cnt* #xFFFF)))
-      ((and (= arm9-p 0) (= addr #x10141220))
-       (setf val (logand *pdn-i2s-cnt* #xFF)))
-      ((and (= arm9-p 0) (= addr #x10141224))
-       (setf val (logand *pdn-camera-cnt* #xFF)))
-      ((= addr #x10141230)
-       (setf val (logand *pdn-dsp-cnt* #xFF)))
-      ;; MP CLKCNT: #x10141300
-      ((and (= arm9-p 0) (= addr #x10141300))
-       (setf val *cfg11-mp-clkcnt*))
-      ;; MP CNT: #x10141304
-      ((and (= arm9-p 0) (= addr #x10141304))
-       (setf val *cfg11-mp-cnt*))
       ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
       ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
        (if (logbitp 2 *cfg11-socinfo*)
@@ -213,6 +194,8 @@
                  (setf acc (logior acc (ash (aref *cfg11-mp-bootcnt* (+ base i)) (* i 8))))))
              (setf val acc))
            (setf val 0)))
+      ((cfg-register-p addr)
+       (setf val (if (= arm9-p 1) (cfg9-register-read addr) (cfg11-register-read addr))))
       (t
        (setf val 0)))
     ;; Mask to requested width
@@ -235,19 +218,6 @@
        (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* (ldb (byte 8 8) val)) #xFF))))
     ((and (= arm9-p 1) (= addr #x10000001))
      (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* val) #xFF)))
-    ((and (= arm9-p 1) (= addr #x10000010))
-     (setf *cfg9-cardpower* (logand val #xFFFF)))
-    ((and (= arm9-p 1) (= addr #x10000200))
-     (setf *cfg9-extmemcnt9* (logand val #xFF)))
-    ;; ARM11 writes
-    ((and (= arm9-p 0) (= addr #x10000FFC))
-     (setf *cfg11-socinfo* (logand val #xFF)))
-    ((and (= arm9-p 1) (= addr #x10010000))
-     (setf *cfg9-bootenv* val))
-    ((and (= arm9-p 1) (= addr #x10010010))
-     (setf *cfg9-unitinfo* val))
-    ((and (= arm9-p 1) (= addr #x10010014))
-     (setf *cfg9-twlunitinfo* (logand val #xFF)))
     ;; Shared WRAM 32K bank cfg: #x10140000 .. #x10140007 (code), #x10140008 .. #x1014000F (data)
     ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140010))
      (let ((base (- addr #x10140000))
@@ -256,50 +226,6 @@
        (dotimes (i n)
          (cfg11-wram-byte-write (+ base i)
                                 (logand (ash val (- (* i 8))) #xFF)))))
-    ;; CFG11 WIFI / SPI / CDMA peripherals
-    ((and (= arm9-p 0) (= addr #x10140180))
-     (setf *cfg11-wificnt* (logand val #xFF)))
-    ;; SPI CNT
-    ((and (= arm9-p 0) (= addr #x101401C0))
-     (setf *cfg11-spi-cnt* (logand val #x07)))
-    ((and (= arm9-p 0) (= addr #x10140200))
-     (setf *cfg11-cdma-periph* val))
-    ;; BRK overlay
-    ((and (= arm9-p 0) (= addr #x10140420))
-     (setf *cfg11-br-ovl-cnt* (logand val #xFF)))
-    ((and (= arm9-p 0) (= addr #x10140424))
-     (setf *cfg11-br-ovl-val* val))
-    ;; SOCINFO mirror
-    ((and (= arm9-p 0) (= addr #x10140FFC))
-     (setf *cfg11-socinfo* (logand val #xFF)))
-    ;; PDN: #x10141000 .. #x10141230
-    ((and (= arm9-p 0) (= addr #x10141000))
-     (setf *pdn-sleep-cnt* (logand val #xFFFF)))
-    ((and (= arm9-p 0) (= addr #x10141008))
-     (setf *pdn-wake-enable* val))
-    ((and (= arm9-p 0) (= addr #x1014100C))
-     (setf *pdn-wake-reason* val))
-    ;; GPU CNT
-    ((and (= arm9-p 0) (= addr #x10141200))
-     (setf *cfg11-gpu-cnt* val))
-    ((and (= arm9-p 0) (= addr #x10141204))
-     (setf *pdn-vram-cnt* (logand val #xFF)))
-    ((and (= arm9-p 0) (= addr #x10141208))
-     (setf *pdn-lcd-cnt* (logand val #xFF)))
-    ((and (= arm9-p 0) (= addr #x10141210))
-     (setf *pdn-fcram-cnt* (if (logbitp 0 val) 3 0)))
-    ((and (= arm9-p 0) (= addr #x10141220))
-     (setf *pdn-i2s-cnt* (logand val #xFF)))
-    ((and (= arm9-p 0) (= addr #x10141224))
-     (setf *pdn-camera-cnt* (logand val #xFF)))
-    ((= addr #x10141230)
-     (setf *pdn-dsp-cnt* (logand val #xFF)))
-    ;; MP CLKCNT
-    ((and (= arm9-p 0) (= addr #x10141300))
-     (setf *cfg11-mp-clkcnt* val))
-    ;; MP CNT
-    ((and (= arm9-p 0) (= addr #x10141304))
-     (setf *cfg11-mp-cnt* val))
     ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
     ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
      (when (logbitp 2 *cfg11-socinfo*)
@@ -312,5 +238,7 @@
              (declare (type u32 idx) (type u8 b))
              (when (and (>= idx 2) (< idx 4))
                (setf (aref *cfg11-mp-bootcnt* idx)
-                     (logior (logand b #x0F) (if (logbitp 0 b) #x30 0))))))))))
+                     (logior (logand b #x0F) (if (logbitp 0 b) #x30 0)))))))))
+    ((cfg-register-p addr)
+     (if (= arm9-p 1) (cfg9-register-write addr val) (cfg11-register-write addr val))))
   nil)
