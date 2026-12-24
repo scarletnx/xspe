@@ -264,7 +264,7 @@ TOKEN = re.compile(r'\s*(#\\\S+|#\'|#\(|,@|[\'`,()]|""|[^\s()\'`,"]+)')
 PURE = set('''and or not null if when unless = /= < > <= >= + - * 1+ 1- min max abs logand logior logxor lognot logandc1 logandc2
     logbitp logtest ash ldb byte dpb mod rem floor truncate wrap sext aref svref zerop plusp minusp eq eql values progn block
     return-from return'''.split())
-MEMORY = {'mem-read', 'mem-write'}
+MEMORY = {'mem-read', 'mem-write', 'wmem-read', 'wmem-write'}
 
 
 def as_text(form) -> str:
@@ -527,13 +527,20 @@ LISP = sweep_hash.LISP + r"""
 (defun sweep-num (x) (cond ((integerp x) (if (< x 0) (logand x #xFFFFFFFFFFFFFFFF) x)) ((null x) 1) ((eq x t) 2) (t 3)))
 (defun sweep-event (x)
   (setq *sweep-sum* (logand (+ *sweep-sum* x) #xFFFFFFFFFFFFFFFF) *sweep-order* (sweep-mix *sweep-order* x)))
-(defun sweep-byte (a) (logand (ash (* (+ (logand a #xFFFFFFFF) 1) 2654435769) -13) #xFF))
-(defun sweep-load (n a) (let ((v 0)) (dotimes (i (floor n 8)) (setq v (logior (ash v 8) (sweep-byte (+ a i))))) v))
-(defun sweep-store (n a v)
-  (dotimes (i (floor n 8))
-    (let ((b (logand (ash v (- (* 8 (- (floor n 8) 1 i)))) #xFF)) (at (logand (+ a i) #xFFFFFFFF)))
-      (when *sweep-show* (push (list "mem" at b) *sweep-events*))
-      (sweep-event (sweep-mix (sweep-mix 77 at) b))))
+(defun sweep-load (n a space memory little)
+  ;; bytes of the guest's memory: 8 of them are what stands at one word's address. SPACE is the address's bits
+  (let ((v 0) (at nil) (word 0))
+    (dotimes (i (ash n -3))
+      (let* ((b (ldb (byte space 0) (+ a i))) (w (ash b -3)))
+        (unless (eql w at) (setq at w word (sweep-at memory w)))
+        (let ((x (logand (ash word (* -8 (logand b 7))) #xFF)))
+          (setq v (if little (logior v (ash x (* 8 i))) (logior (ash v 8) x))))))
+    v))
+(defun sweep-store (n a v space memory little)
+  (dotimes (i (ash n -3))
+    (let ((b (logand (ash v (* -8 (if little i (- (ash n -3) 1 i)))) #xFF)) (at (ldb (byte space 0) (+ a i))))
+      (when *sweep-show* (push (list (if (= space 32) "mem" "wmem") at b) *sweep-events*))
+      (sweep-event (sweep-mix (sweep-mix memory at) b))))
   nil)
 (defparameter *sweep-turn* 0) ; the setting: a device answers something else in each, all ones in one of four
 (defun sweep-call (index name args answer)
@@ -545,11 +552,13 @@ LISP = sweep_hash.LISP + r"""
     (cond ((eq answer :truth) (logbitp 7 h))
           ((= (mod g 4) 1) answer)
           (t (logand (ash h -5) answer)))))
-(dolist (n '(8 16 32 64 128))
-  (let ((n n) (rd (find-symbol (format nil "HOST-MEM-READ~D" n) :core))
-        (wr (find-symbol (format nil "HOST-MEM-WRITE~D" n) :core)))
-    (when (and rd (fboundp rd)) (setf (symbol-function rd) (lambda (a) (sweep-load n a))))
-    (when (and wr (fboundp wr)) (setf (symbol-function wr) (lambda (a v) (sweep-store n a v))))))
+(let ((one (find-symbol "MEM-WIDE-P" :core))) ; the flat memory, and the wide one: a build may have both as one
+  (dolist (m (list '("HOST-MEM" 32 77 nil) (list "HOST-WMEM" 64 (if (and one (fboundp one) (funcall one)) 77 79) t)))
+    (dolist (n '(8 16 32 64 128))
+      (let ((n n) (space (second m)) (memory (sweep-memory (third m))) (little (fourth m))
+            (rd (find-symbol (format nil "~A-READ~D" (first m) n) :core)) (wr (find-symbol (format nil "~A-WRITE~D" (first m) n) :core)))
+        (when (and rd (fboundp rd)) (setf (symbol-function rd) (lambda (a) (sweep-load n a space memory little))))
+        (when (and wr (fboundp wr)) (setf (symbol-function wr) (lambda (a v) (sweep-store n a v space memory little))))))))
 (defun sweep-value (i setting bits)
   ;; one setting in four writes small numbers and one single bits, each address another one of them each time; else a number
   ;; of the texts one time in four, or a random one. After the ordinary settings two for each number of a condition, whose second
@@ -567,9 +576,11 @@ LISP = sweep_hash.LISP + r"""
                                 (aref *sweep-numbers* (mod (ldb (byte 16 42) h) (length *sweep-numbers*)))
                                 h))))))
 (defun sweep-fit (v lo hi) (if (<= lo v hi) v (+ lo (mod (- v lo) (+ 1 (- hi lo))))))
+(defparameter *sweep-patterns* (make-array 8 :initial-element nil))
 (defun sweep-array (x which)
   ;; up to 64 elements (a chip's registers) are looked at after each access, up to 32768 after each block, all after the function
-  (let ((h 5) (n (length x)))
+  (let ((h 5) (n (length x)) (was (when (eq which t) (assoc x (aref *sweep-patterns* 0) :test #'eq))))
+    (when (and was (equalp x (cdr was))) (return-from sweep-array 9)) ; nothing was stored in it
     (when (eq which (cond ((<= n 64) :small) ((<= n 32768) nil) (t t)))
       (do ((i 0 (+ i 4))) ((>= i n)) ; four elements at once where they are small
         (flet ((at (k) (if (< (+ i k) n) (sweep-num (aref x (+ i k))) 0)))
@@ -578,15 +589,25 @@ LISP = sweep_hash.LISP + r"""
                         (sweep-mix h (logior a (ash b 16) (ash c 32) (ash d 48)))
                         (sweep-mix (sweep-mix (sweep-mix (sweep-mix h a) b) c) d)))))))
     h))
-(defparameter *sweep-patterns* (make-array 8 :initial-element nil))
-(defun sweep-pattern (k x value)
-  (when (and (arrayp x) (<= (length x) (if (= k 0) 1048576 32768)))
-    (dotimes (i (length x)) (setf (aref x i) (funcall value (if (= (mod k 4) 1) -1 (* (+ i 3 (* k 7919)) 11400714819323198485)))))
-    (push (cons x (copy-seq x)) (aref *sweep-patterns* k))))
+(defun sweep-pattern (k x name value)
+  ;; what the array X, whose name has the number NAME, holds before the setting K, as the guest's memory does. A long one has its first
+  ;; 4096 elements again in each block of 4096, each time turned by another number of places
+  (when (and (arrayp x) (or (= k 0) (<= (length x) 32768)))
+    (let ((n (length x)) (memory (sweep-memory (sweep-mix name k))))
+      (if (= (mod k 4) 1)
+          (fill x (funcall value -1))
+          (progn
+            (dotimes (i (min n 4096)) (setf (aref x i) (funcall value (sweep-at memory i))))
+            (do ((at 4096 (+ at 4096))) ((>= at n))
+              (let* ((turn (logand (sweep-at memory at) 4095)) (mid (- (+ at 4096) turn)))
+                (replace x x :start1 at :end1 (min n mid) :start2 turn)
+                (when (< mid n) (replace x x :start1 mid :end1 (min n (+ at 4096))))))))
+      (push (cons x (copy-seq x)) (aref *sweep-patterns* k)))))
 (defun sweep-fill (k)
-  ;; what an array holds before the setting K: one of 8 patterns, all ones in two of them (a mask on what is read); a large one
-  ;; (over 32768 elements) has the same before each function
-  (dolist (a (aref *sweep-patterns* (mod k 8))) (when (or (= k 0) (<= (length (car a)) 32768)) (replace (car a) (cdr a)))))
+  ;; each array gets one of 8 patterns, all ones in two of them (a mask on what is read); a large one (over 32768 elements) has the
+  ;; same before each function
+  (dolist (a (aref *sweep-patterns* (mod k 8)))
+    (when (and (or (= k 0) (<= (length (car a)) 32768)) (not (equalp (car a) (cdr a)))) (replace (car a) (cdr a)))))
 (defparameter *sweep-watches* nil) ; (number of the watch, its marks, queue, length, overflow, marks of an entry)
 (defparameter *sweep-queued* nil)
 (defun sweep-watch (i package names marks)
@@ -820,7 +841,7 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         lines.append(f"(sweep-watch {i} :{where} '({' '.join(chr(34) + n + chr(34) for n in names[:4])}) {names[4]})")
     # each function begins with the same arrays, whatever the one before it stored: one side may lack that one
     lines.append('(dotimes (k 8) ' + ' '.join(
-        f'(sweep-pattern k {a} (lambda (v) {limited(fitted(f"(ldb (byte {int(b)} 0) v)", b), given.get(quantity(a)))}))'
+        f'(sweep-pattern k {a} {zlib.crc32(a.encode())} (lambda (v) {limited(fitted(f"(ldb (byte {int(b)} 0) v)", b), given.get(quantity(a)))}))'
         for a, b in arrays if b and given.get(quantity(a)) != FIRST) + ' nil)')
     # what is no number at the start (a structure, T or NIL) keeps its first value
     names = variables + places

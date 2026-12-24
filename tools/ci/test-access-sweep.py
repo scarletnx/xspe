@@ -14,7 +14,7 @@ sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 PRELUDE = HERE.parents[1] / 'tools/ctil/lisp/prelude.lisp'
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:build-case #:defbusmap))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:wmem-read #:wmem-write #:build-case #:defbusmap))
 (in-package :core)
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
@@ -24,6 +24,10 @@ CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:me
 (defun host-mem-write8 (a v) (list a v))
 (defun mem-read (n a) (if (= n 8) (host-mem-read8 a) (host-mem-read16 a)))
 (defun mem-write (n a v) (when (= n 8) (host-mem-write8 a v)))
+(defun host-wmem-read8 (a) (logand a 0))
+(defun host-wmem-write8 (a v) (list a v))
+(defun wmem-read (n a) (when (= n 8) (host-wmem-read8 a)))
+(defun wmem-write (n a v) (when (= n 8) (host-wmem-write8 a v)))
 (defparameter *features* '(:hle :interp))
 (defmacro defbusmap (&rest lines) (list 'quote (length lines)))
 (defmacro build-case (&rest clauses)
@@ -144,6 +148,28 @@ TO_WIDE = """(defun toy-wide-write (a v)
   nil)
 """
 TO_FAR = "(defun toy-far-read (a) (declare (type u16 a)) (aref *keys* (- a #xE00)))\n"
+
+# a read of each kind of memory, right and at a place that only looks right where a memory's contents repeat, or where two are alike
+MEMORIES = {'guest': '(mem-read 8 (+ a #x20000 {}))', 'wide': '(wmem-read 8 (+ a #x740000000 {}))', 'bytes': '(aref *rom* (+ a {}))',
+            'halves': '(aref *halves* (+ a {}))', 'bits': '(aref *marks* (+ a {}))'}
+OTHER = {'guest': '(wmem-read 8 (+ a #x20000))', 'wide': '(mem-read 8 (logand (+ a #x740000000) #xFFFFFFFF))', 'bytes': '(aref *ram* a)',
+         'halves': '(aref *halves2* a)', 'bits': '(aref *flags* a)', 'row': '(aref *acks* (logand a 3))'}
+STEPS = {'256': 256, 'bank': 0x2000, '64k': 0x10000, '2m': 0x200000}
+
+
+def places(wrong):
+    """a read function for each memory and step, and one for each memory beside another; WRONG: by that step away, or out of the other one"""
+    sizes = {'rom': ('u8', 0x210000), 'ram': ('u8', 256), 'halves': ('u16', 0x210000), 'halves2': ('u16', 256),
+             'marks': ('(unsigned-byte 1)', 0x210000), 'flags': ('(unsigned-byte 1)', 256), 'messages': ('u32', 4), 'acks': ('u32', 4)}
+    out = [f"(declaim (type (simple-array {t} ({n})) *{v}*))\n(defparameter *{v}* (make-array {n} :element-type '{t} :initial-element 0))\n"
+           for v, (t, n) in sizes.items()]
+    reads = {f'toy-{m}-{s}-read': form.format(by if wrong else 0) for m, form in MEMORIES.items() for s, by in STEPS.items()}
+    reads |= {f'toy-{m}-other-read': form if wrong else MEMORIES[m].format(0) if m in MEMORIES else '(aref *messages* (logand a 3))'
+              for m, form in OTHER.items()}
+    stores = {f'toy-wide-{s}-write': f'(wmem-write 8 (+ a #x740000000 {by if wrong else 0}) v)' for s, by in STEPS.items()}
+    return ''.join(out + [f'(defun {f} (a) (declare (type u8 a)) {form})\n' for f, form in reads.items()]
+                   + [f'(defun {f} (a v) (declare (type u8 a v)) {form} nil)\n' for f, form in stores.items()]), sorted([*reads, *stores])
+
 
 TO_CLEAR = """(declaim (type (simple-array u32 (4)) *raised*))
 (defparameter *raised* (make-array 4 :element-type 'u32 :initial-element 0))
@@ -278,6 +304,11 @@ CASES = [
      [('(defun toy-write8', TO_WIDE + '(defun toy-write8')], [], 0, 'v of toy-wide-write is below 256'),
     ('an address that the old side stops on', [('(defun toy-write8', TO_FAR + '(defun toy-write8')],
      [('(defun toy-write8', TO_FAR + '(defun toy-write8')], [], 1, "--among 'toy-far-read.a=LOW..HIGH/STEP' where its callers"),
+    ('reads and stores at their places', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
+     [('(defun toy-write8', places(False)[0] + '(defun toy-write8')], ['--settings', '6'], 0, 'no difference in'),
+    ('reads and stores away by a step, or in another memory', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
+     [('(defun toy-write8', places(True)[0] + '(defun toy-write8')], ['--settings', '6'], 1,
+     'blocks differ, in ' + ' '.join(places(True)[1])),
     ('an argument compared with a number', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
      [('(defun toy-write8', TO_ROW.replace('(< row 2)', '(< row 1)') + '(defun toy-write8')], [], 1, 'in toy-row-write'),
     ('what a macro of another file calls', [('(setf (aref *keys* 3) v)', '(toy-ring v)')], [('(setf (aref *keys* 3) v)', '(toy-ring 0)')],
