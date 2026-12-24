@@ -269,7 +269,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
             LOAD ${XSPE_ADRENO} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
-                 ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV}
+                 ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp at)
         if(at LESS 0)

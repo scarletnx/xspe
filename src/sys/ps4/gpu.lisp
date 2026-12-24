@@ -112,7 +112,7 @@
        :sb-readonly (if cs 0 1) :lds-dwords (if cs (isel::gx-lds-dwords *xl*) 0)
        :local-x (if cs (isel::gx-cs-x *xl*) 0) :local-y (if cs (isel::gx-cs-y *xl*) 0) :local-z (if cs (isel::gx-cs-z *xl*) 0)
        :translate (isel:amdgrv-translate *xl* w ps-ena)
-       :copy-iface (isel:amdgrv-copy-iface isel:*gs-iface*)
+       :copy-iface (shade-iface-copy isel:*gs-iface* isel:*amdgrv-iface*)
        :failed-code (isel:gx-failed *xl*)
        :on-fail (when (>= *fmt-verbose* 2) (isel:amd-say-bad-src (isel:gx-bad-src *xl*) 1))))))
 

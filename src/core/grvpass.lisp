@@ -493,6 +493,63 @@
                                                   (t +grv-none+)))))
                (t +grv-none+))))))
 
+(defmacro define-grv-region (region node &optional why)
+  "REGION: region R's live nodes in order, each written by NODE, stopped when WHY (if any) is not 0"
+  `(defun ,region (r)
+     "region R's live nodes in order (an inner node a fusion absorbed not written)"
+     (declare (type u32 r))
+     (let ((x (aref *grv-rg-first* r)) (end (if (= r 0) *grv-n* (aref *grv-rg-end* r))))
+       (declare (type u32 x end))
+       (loop
+         (when ,(if why `(or (>= x end) (/= ,why 0)) '(>= x end)) (return))
+         (when (and (= (aref *grv-region* x) r) (grv-live-p x) (= (aref *grv-p-absorbed* x) 0))
+           (,node x))
+         (setq x (+ x 1))))
+     nil))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *grv-stage-kinds*
+    '("gamma" "theta" "out" "arg" "param" "group-id" "local-id" "barrier" "atomic-add" "atomic-and" "atomic-or"
+      "image-load" "image-store" "input" "output" "cbank" "kill" "sample" "ddx" "ddy")
+    "the kinds of a region, a dispatch or a graphics stage: a back end of plain blocks refuses them")
+
+  (defun grv-kind-makes-nan-p (name)
+    "does kind NAME's meaning make an f32 NaN of its own (its outer IEEE primitive's)?"
+    (let ((body (grv-kind-prop name :body)))
+      (and (consp body) (eq (second body) :f32)
+           (member (car body) '(fadd fsub fmul ffma fdiv fsqrt fminnum fmaxnum fexp2 flog2 fsin fcos fround-int fpow))))))
+
+(defmacro grv-stage-kind-p (k) `(or ,@(mapcar (lambda (n) `(= ,k ,(grv-kind-number n))) *grv-stage-kinds*)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; each float primitive: whether its result is a float (flushed), and which of its arguments after the format
+  ;; are float values (flushed); a rounding mode, an integer or a bound is as it is
+  (defparameter *grv-flush-prims*
+    '((fadd t 1 2) (fsub t 1 2) (fmul t 1 2) (fdiv t 1 2) (ffma t 1 2 3) (fsqrt t 1) (fminnum t 0 1) (fmaxnum t 0 1)
+      (fround-int t 1) (fexp2 t 0) (flog2 t 0) (fsin t 0) (fcos t 0) (fpow t 0 1) (int-to-f t)
+      (flt nil 0 1) (fle nil 0 1) (feq nil 0 1) (funord nil 0 1) (fcvt-to-int nil 1)))
+
+  (defun grv-flush-form (x)
+    (let ((p (and (consp x) (assoc (car x) *grv-flush-prims*))))
+      (cond ((atom x) x)
+            (p (let* ((fmt (second x))
+                      ;; an operand that is a flushed result is read as it is: FDAZ of FFTZ is FFTZ (no subnormal left
+                      ;; to flush), so a multiply-add's product, flushed once, is fmad's
+                      (args (loop for a in (cddr x) for i from 0
+                                  collect (let ((f (grv-flush-form a)))
+                                            (if (and (member i (cddr p)) (not (and (consp f) (eq (car f) 'fftz))))
+                                                `(fdaz ,fmt ,f)
+                                                f))))
+                      (call `(,(car x) ,fmt ,@args)))
+                 (if (second p) `(fftz ,fmt ,call) call)))
+            (t (cons (grv-flush-form (car x)) (mapcar #'grv-flush-form (cdr x)))))))
+
+  (defun grv-flush-meaning (lam)
+    "the meaning LAM ((lambda params body)) of a float kind as a host that flushes f32 subnormals computes it:
+     each float primitive's operands flushed (FDAZ) and its result flushed (FFTZ); a comparison and a conversion
+     to an integer take the operands' flush alone"
+    (list (first lam) (second lam) (grv-flush-form (third lam)))))
+
 (defmacro define-grv-expand-table (prefix backend)
   "Declare +<PREFIX>-EXPAND-SLOT+ and *<PREFIX>-EXPANDED* for BACKEND."
   (let* ((pkg (symbol-package prefix))
@@ -6073,7 +6130,9 @@
                 grv-p-atomic-lds-p grv-p-atomic-cas-p grv-p-atomic-op
                 grv-p-out-type grv-p-out grv-p-read-out grv-p-own-out-p grv-p-theta-out
                 grv-p-alias grv-p-compress-aliases grv-p-outs grv-p-count-uses grv-p-fuse-pattern-tests
-                define-grv-fuse-switches define-grv-expand-table define-grv-plans grv-p-fuse grv-p-uses-of grv-p-shl2-base grv-p-absorb-word-addr grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
+                define-grv-fuse-switches define-grv-expand-table define-grv-plans define-grv-region
+                *grv-stage-kinds* grv-stage-kind-p grv-kind-makes-nan-p
+                grv-flush-form grv-flush-meaning grv-p-fuse grv-p-uses-of grv-p-shl2-base grv-p-absorb-word-addr grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
                 grv-p-theta-extend grv-p-gamma-states-same-p grv-p-gamma-sel-p grv-p-theta-carry-p
                 grv-p-theta-move-kind grv-p-theta-pred-clobbered-p grv-p-theta-max-carry grv-p-ctz32 grv-p-ctz64
                 grv-p-lo-mask grv-p-lo-mask64 grv-p-bset-narrower grv-p-bset grv-p-sset grv-p-bset64 grv-p-bcopy64 grv-p-bjoin64

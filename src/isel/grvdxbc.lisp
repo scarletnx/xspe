@@ -89,26 +89,13 @@
           ((eq (car plan) :const) `(isa.dxbc::dxbc-const-u32 *gx-m* ,(ldb (byte 32 0) (second plan))))
           (t (grvdxbc-call (first plan) (mapcar #'grvdxbc-gen (rest plan))))))
 
-  (defun grvdxbc-nan-p (name)
-    "does kind NAME's meaning make an f32 NaN of its own (its outer IEEE primitive's)?"
-    (let ((body (grv-kind-prop name :body)))
-      (and (consp body) (eq (second body) :f32)
-           (member (car body) '(fadd fsub fmul ffma fdiv fsqrt fminnum fmaxnum fexp2 flog2 fsin fcos fround-int fpow)))))
-
   (defmacro gx-code (name) "DXBC's opcode of NAME" (gx-code-of name))
 
   (defun grvdxbc-kind-form (name plan)
     `(setf (aref *gx-id* x)
-           ,(if (and (not (eq *grv-float-model* :unsafe)) (grvdxbc-nan-p name))
+           ,(if (and (not (eq *grv-float-model* :unsafe)) (grv-kind-makes-nan-p name))
                 `(gx-canon-nan ,(grvdxbc-gen plan))
-                (grvdxbc-gen plan))))
-
-  (defparameter *grvdxbc-not-lowered*
-    '("gamma" "theta" "out" "arg" "param" "group-id" "local-id" "barrier" "atomic-add" "atomic-and" "atomic-or"
-      "image-load" "image-store" "input" "output" "cbank" "kill" "sample" "ddx" "ddy")
-    "the kinds of a region, a dispatch or a graphics stage: refused (2)"))
-
-(defmacro gx-not-lowered-p (k) `(or ,@(mapcar (lambda (n) `(= ,k ,(grv-kind-number n))) *grvdxbc-not-lowered*)))
+                (grvdxbc-gen plan)))))
 
 (define-grv-expand-table grvdxbc :dxbc)
 
@@ -163,7 +150,7 @@
                                                  (grv-imm-of x)))))
           ((= k (grv-kind "load")) (setf (aref *gx-id* x) (isa.dxbc::dxbc-emit-uav-load m (gx-word x))))
           ((= k (grv-kind "store")) (isa.dxbc::dxbc-emit-uav-store m (gx-word x) (gx-val (grv-arg-of x 2))))
-          ((gx-not-lowered-p k) (gx-refuse 2 k))
+          ((grv-stage-kind-p k) (gx-refuse 2 k))
           ((= (grvdxbc-emit-kind x) 0) (gx-refuse 1 k))))
   nil)
 
