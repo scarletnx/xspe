@@ -80,18 +80,18 @@
 
 ;;; ---- memory --------------------------------------------------------------------------------------
 
-(defun nobody-read (a)
-  "a memory read that nothing on ISA answers: the bus floats"
-  (declare (type u32 a))
+(defun nobody-read (a size)
+  "a memory read of SIZE bytes that nothing on ISA answers: the bus floats"
+  (declare (type u32 a size))
   (mem-unassigned a 0)
-  #xFFFFFFFF)
+  (all-ones size))
 
 ;; what the CPU's local APIC does not take, the 82441FX sends to the DRAM (below DRB7's top, not in the hole FDHC enables,
 ;; [440FX] 3.2.20: 512-640 KiB or 15-16 MiB; in A0000h-FFFFFh by SMRAM and PAM) or to PCI: the VGA card's windows, else the
 ;; PIIX3 passes it to ISA (the flash). An access goes whole to where its first byte lies, across an edge too. DRAM-PLACE is
 ;; the cell that a read at A ends in, for the decode cache
 (defbusmap phys (:bits 32 :sizes (8 16 32) :order :le :aligned t :flat (dram-place +no-cell+)
-                 :default (:read (nobody-read a) :write (mem-unassigned a 1)))
+                 :default (:read (nobody-read a bytes) :write (mem-unassigned a 1)))
   (lapic     0 #x100000000 :window ((logand (i386-apicbase *cpu*) #xFFFFF000) #x1000) :when (logbitp 11 (i386-apicbase *cpu*))
              :read (lapicw-read a bytes) :write (lapicw-write a bytes v))
   (pam-c     #xC0000 #x4000 :count 12 :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :when (logbitp 0 (aref *pam* i)))
