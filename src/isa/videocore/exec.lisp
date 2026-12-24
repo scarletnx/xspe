@@ -9,39 +9,6 @@
         (vc4-cpu-stop cpu) (if (= code +exc-bkpt+) 1 2))
   0)
 
-(defun vc4-exec-ldm-stm (cpu link-p is-st bb m)
-  "Execute 16-bit LDM/STM multiple-register stack transfer."
-  (declare (type vc4-cpu cpu) (type u8 bb m))
-  (let* ((rb (case bb (0 0) (1 6) (2 16) (t 24)))
-         (sp (vc4-reg cpu 25)))
-    (declare (type u8 rb) (type u32 sp))
-    (if is-st
-        (progn
-          (when link-p
-            (setq sp (wrap 32 (- sp 4)))
-            (vc4-wr32 sp (vc4-reg cpu 26)))
-          (when (/= m 31)
-            (let ((k m))
-              (declare (type (signed-byte 16) k))
-              (loop while (>= k 0) do
-                (setq sp (wrap 32 (- sp 4)))
-                (vc4-wr32 sp (vc4-reg cpu (logand (+ rb k) 31)))
-                (setq k (1- k)))))
-          (vc4-set-reg cpu 25 sp))
-        (progn
-          (when (/= m 31)
-            (let ((k 0))
-              (declare (type u16 k))
-              (loop while (<= k m) do
-                (vc4-set-reg cpu (logand (+ rb k) 31) (vc4-rd32 sp))
-                (setq sp (wrap 32 (+ sp 4)))
-                (setq k (1+ k)))))
-          (when link-p
-            (vc4-set-reg cpu 31 (vc4-rd32 sp))
-            (setq sp (wrap 32 (+ sp 4))))
-          (vc4-set-reg cpu 25 sp))))
-  0)
-
 (defun vc4-cbadd (cpu delta)
   "Advance circular-buffer counter bits [5:4] of SR by DELTA mod 4."
   (declare (type vc4-cpu cpu) (type u8 delta))
@@ -175,10 +142,42 @@
         (vc4-cpu-stop cpu) 3)
   0)
 
+;;; BY HAND (#4508): a loop on the register list's length
 (definsn videocore ldm-stm "0000 001 link:1 st:1 bb:2 m:5"
   (:asm "ldm-stm" link st bb m)
   (setf (vc4-cpu-npc cpu) (wrap 32 (+ (vc4-cpu-pc cpu) 2)))
-  (vc4-exec-ldm-stm cpu (/= link 0) (/= st 0) bb m))
+  (let ((link-p (/= link 0))
+        (is-st (/= st 0)))
+    (progn
+      (let* ((rb (case bb (0 0) (1 6) (2 16) (t 24)))
+             (sp (vc4-reg cpu 25)))
+        (declare (type u8 rb) (type u32 sp))
+        (if is-st
+            (progn
+              (when link-p
+                (setq sp (wrap 32 (- sp 4)))
+                (vc4-wr32 sp (vc4-reg cpu 26)))
+              (when (/= m 31)
+                (let ((k m))
+                  (declare (type (signed-byte 16) k))
+                  (loop while (>= k 0) do
+                    (setq sp (wrap 32 (- sp 4)))
+                    (vc4-wr32 sp (vc4-reg cpu (logand (+ rb k) 31)))
+                    (setq k (1- k)))))
+              (vc4-set-reg cpu 25 sp))
+            (progn
+              (when (/= m 31)
+                (let ((k 0))
+                  (declare (type u16 k))
+                  (loop while (<= k m) do
+                    (vc4-set-reg cpu (logand (+ rb k) 31) (vc4-rd32 sp))
+                    (setq sp (wrap 32 (+ sp 4)))
+                    (setq k (1+ k)))))
+              (when link-p
+                (vc4-set-reg cpu 31 (vc4-rd32 sp))
+                (setq sp (wrap 32 (+ sp 4))))
+              (vc4-set-reg cpu 25 sp))))
+      0)))
 
 (definsn videocore ld-sp16 "0000 010 o:5 d:4"
   (:asm "ldsp" d o)
@@ -425,7 +424,30 @@
     (when (vc4-cond-p (vc4-sr cpu) cc)
       (let ((rhs (if is-imm (vc4-float6 (logand h1 63)) (vc4-reg cpu (logand h1 31)))))
         (declare (type u32 rhs))
-        (vc4-fpu-exec cpu fop d (vc4-reg cpu a) rhs))))
+        (let ((rd d)
+              (a (vc4-reg cpu a))
+              (b rhs))
+          (case (logand fop 15)
+            (0  (vc4-set-reg cpu rd (fadd :f32 :rne a b)))
+            (1  (vc4-set-reg cpu rd (fsub :f32 :rne a b)))
+            (2  (vc4-set-reg cpu rd (fmul :f32 :rne a b)))
+            (3  (vc4-set-reg cpu rd (fdiv :f32 :rne a b)))
+            (4  (let* ((u (funord :f32 a b))
+                       (eq (if (/= u 0) 0 (feq :f32 a b)))
+                       (lt (if (/= u 0) 0 (flt :f32 a b))))
+                  (vc4-set-zncv cpu eq lt lt u)
+                  (vc4-set-reg cpu rd (fsub :f32 :rne a b))))
+            (5  (vc4-set-reg cpu rd (fabs :f32 a)))
+            (6  (vc4-set-reg cpu rd (fsub :f32 :rne b a)))
+            (7  (vc4-set-reg cpu rd (fmax2 a b)))
+            (8  (vc4-set-reg cpu rd (fdiv :f32 :rne #x3F800000 a)))
+            (9  (vc4-set-reg cpu rd (fdiv :f32 :rne #x3F800000 (fsqrt :f32 :rne a))))
+            (10 (vc4-set-reg cpu rd (fneg :f32 (fmul :f32 :rne a b))))
+            (11 (vc4-set-reg cpu rd (fmin2 a b)))
+            (12 (vc4-set-reg cpu rd (fround-int :f32 :rup a)))
+            (13 (vc4-set-reg cpu rd (fround-int :f32 :rdn a)))
+            (14 (vc4-set-reg cpu rd (flog2 :f32 a)))
+            (t  (vc4-set-reg cpu rd (fexp2 :f32 a))))))))
   0)
 
 (definsn videocore cond32-fcvt "1100 1010 0 sub:2 d:5"
@@ -440,7 +462,17 @@
     (when (vc4-cond-p (vc4-sr cpu) cc)
       (let ((sh (if is-imm (sext 6 (logand h1 63)) (sext 32 (vc4-reg cpu (logand h1 31))))))
         (declare (type (signed-byte 32) sh))
-        (vc4-fcvt-exec cpu sub d (vc4-reg cpu a) sh))))
+        (let ((rd d)
+              (a (vc4-reg cpu a)))
+          (case (logand sub 3)
+            (0 (let ((scaled (fmul :f32 :rne a (vc4-pow2-scale sh))))
+                 (vc4-set-reg cpu rd (wrap 32 (fcvt-to-int :f32 :rtz scaled -2147483648 2147483647)))))
+            (1 (let ((scaled (fmul :f32 :rne a (vc4-pow2-scale sh))))
+                 (vc4-set-reg cpu rd (wrap 32 (fcvt-to-int :f32 :rdn scaled -2147483648 2147483647)))))
+            (2 (let ((f (int-to-f :f32 :rne (sext 32 a))))
+                 (vc4-set-reg cpu rd (fmul :f32 :rne f (vc4-pow2-scale (- sh))))))
+            (t (let ((f (int-to-f :f32 :rne a)))
+                 (vc4-set-reg cpu rd (fmul :f32 :rne f (vc4-pow2-scale (- sh)))))))))))
   0)
 
 (definsn videocore mov-pr "1100 1100 000 d:5"
