@@ -31,7 +31,7 @@ GPU_ISA_FAMILY = {
     'mtl': 'metal', 'air': 'metal',
     'adreno': 'adreno', 'agx': 'agx', 'cuda': 'cuda', 'gcn': 'gcn', 'gs': 'gs', 'gx': 'gx', 'gxm': 'gxm',
     'i915': 'i915', 'mali': 'mali', 'apple2video': 'apple2video', 'bbcvula': 'bbcvula', 'cpcga': 'cpcga', 'dafb': 'dafb', 'denise': 'denise', 'mc6847': 'mc6847', 'stshift': 'stshift', 'mw8080': 'mw8080', 'zxula': 'zxula', 'antic': 'antic', 'wmsvideo': 'wmsvideo', 'nds2d': 'nds2d', 'ndsgx': 'ndsgx', 'nv2a': 'nv2a', 'nvmme': 'nvmme',
-    'nvsass': 'nvsass', 'pica': 'pica', 'pm4': 'pm4', 'psxgpu': 'psxgpu', 'r700': 'r700', 'rdna': 'rdna',
+    'nvsass': 'nvsass', 'pica': 'pica', 'pm4': 'pm4', 'psxgpu': 'psxgpu', 'pvr2': 'pvr2', 'r700': 'r700', 'rdna': 'rdna',
     'rdp': 'rdp', 'tms9918a': 'tms9918a', 'rogue': 'rogue', 'rsx': 'rsx', 'scanout': 'scanout', 'segavdp': 'segavdp', 'tia': 'tia', 'usse': 'usse', 'videocore': 'videocore', 'vivante': 'vivante',
     'voodoo': 'voodoo',
 }

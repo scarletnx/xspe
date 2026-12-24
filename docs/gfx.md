@@ -107,8 +107,8 @@ with their `w` for perspective-correct interpolation, topology `polygon`,
 texture 0 in one of its seven formats, the texture functions `toon` and
 `toon-highlight`, the alpha test, blend 0, depth less or equal, fog with
 source `depth-table`, rules `nds-spans`. Its polygon IDs (translucency,
-edges, shadows) and tables stay its own; its reference rasterizer reads
-both.
+edges, shadows) and tables stay its own; its rules (prim.lisp, pixel.lisp,
+pass.lisp) read both.
 
 The GameCube's GX (src/isa/gx, derive.lisp) writes its TEV as `tev-stage`
 (up to 16 stages in GX's own codes: d + ((1 - c) a + c b) + bias times the
@@ -360,7 +360,8 @@ flight, so its line comes a picture or two later, in order), with no wait of its
 check` and the summary's last picture hash read theirs back at once. A triangle's colour and
 depth, and a triangle's and a sprite's U and V, are whole numbers on both sides, the exact
 quotients of its planes rounded down (the
-maintainer's choice of 2026-12-22): the reference divides (`gs-plane`, src/isa/gs/draw.lisp), and
+maintainer's choice of 2026-12-22): the reference divides (`gs-row` and
+`gs-value`, src/isa/gs/prim.lisp and pixel.lisp), and
 the shader guesses the quotient in floats and puts it right by the remainder, so every device
 gives the same ones. Floats had missed the colour by one step in about one value of 100000, and
 doubles the depth in one of 20 million; a sprite drawn texel for pixel by U and V had 3.8 % of

@@ -1,6 +1,12 @@
 ;;;; picture.lisp - random states of the TMS9918A's picture (tests/grv/picstates.lisp), written through its ports.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; given: (>= y +tms-h+): no machine begins a line below the picture
+;; equal: 0 as 1 in (across (if inside (- x 8) 0)): what is read beside the 240 dots of text is not shown
+;; equal: 2 as 1 in (logbitp (- 7 (mod across 6)) dots))) (:colour ink) (:rank 2)): no mode with M1 has sprites to be behind of
+;; equal: 2 as 1 in (< (mod (- (max x 8) 8) 6) 4))) (:colour ink) (:rank 2)): no mode with M1 has sprites to be behind of
+;; equal: 8 as 9 in (< (mod (- (max x 8) 8) 6) 4): the first two dots of a bar have one colour
+;; equal: #xE0 as 192 in (if (>= top #xE0): a sprite of 192 to 223 begins below the picture, or ends above it
+;; equal: 0 as 1 in (if large (vram (+ at 16)) 0): a small sprite has no sixteenth dot
 
 (in-package :dev.video.tms9918)
 
@@ -12,7 +18,7 @@
   "MODE 0 to 7: M1, M2 and M3 as its bits 0 to 2; 8: the display off. The sprites' size with it"
   (declare (type u32 mode))
   (picture-reg 0 (logior (logand (random-bits) #xFD) (if (logbitp 2 mode) 2 0)))
-  (picture-reg 1 (logior (logand (random-bits) #xA3) (if (= mode 8) 0 #x40) (if (logbitp 0 mode) #x10 0) (if (logbitp 1 mode) 8 0)))
+  (picture-reg 1 (logior (logand (random-bits) #xA7) (if (= mode 8) 0 #x40) (if (logbitp 0 mode) #x10 0) (if (logbitp 1 mode) 8 0)))
   nil)
 
 (defun picture-sprites (near)

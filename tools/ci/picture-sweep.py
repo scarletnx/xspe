@@ -32,6 +32,15 @@ the state file says with the reason. A :RANK is only an order: another place in 
 
     ;; equal: 9 as 10 in (bit-field entry 0 9): the cell's bit 9 is past the memory's end
 
+And at each read of a memory it plants three faults of the place: 256 off, half the memory off (a bank), and the same place
+in another memory of the description. They ask the states too: where what stands at an address repeats with such a step, or
+is the same in two memories, a read from a wrong place looks right. --plant places does only these.
+
+    ;; equal: tiles as tiles^2048 in (tiles (+ (* 8 name) row)): the board has 2 KiB, twice
+
+--part 2/8 plants the second eighth of them, every eighth one: a machine whose pictures take long goes in pieces, each on
+a computer of its own. All parts together plant what a run without it does.
+
 Exit code 0: the same, all met. 1: a difference, the first ones with the line's pixels; something not met; a planted fault
 not found. 2: could not run.
 """
@@ -236,6 +245,14 @@ def command(args, files):
     return [str(args.ctil), '--eval', '-P', str(args.root / 'tools/ctil/lisp/prelude.lisp'), *map(str, files)]
 
 
+def part(said: str):
+    """'2/8' -> (1, 8): every eighth one from the second on"""
+    m = re.fullmatch(r'(\d+)/(\d+)', said)
+    if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
+        raise argparse.ArgumentTypeError(f'{said!r} is no part I/N, with I from 1 to N')
+    return int(m.group(1)) - 1, int(m.group(2))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('machine')
@@ -246,7 +263,9 @@ def main() -> int:
     ap.add_argument('--fn', action='append', default=[], help='ask what this old function met too')
     ap.add_argument('--file', type=Path, help="the state file, of a chip that several machines have (default: tests/sys/MACHINE/picture.lisp)")
     ap.add_argument('--states', type=int, default=0, help="how many random pictures (default: the state file's own number)")
-    ap.add_argument('--plant', action='store_true', help='change each number of the description, one at a time')
+    ap.add_argument('--plant', nargs='?', const='all', choices=('all', 'places'),
+                    help='change each number of the description, one at a time, and each place that it reads; places: only these')
+    ap.add_argument('--part', type=part, default=(0, 1), metavar='I/N', help='of the faults that --plant has, every Nth one from the Ith on')
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) // 2))
     ap.add_argument('--timeout', type=int, default=900)
     ap.add_argument('--keep', type=Path, help='a folder for what is run')
@@ -485,19 +504,69 @@ def faults(text: str, macros=frozenset()):
     return sorted(out)
 
 
+def place_faults(text: str):
+    """(start, end, [new], name) of the faults planted at each read of a memory of TEXT: (NAME A B) of a DEFLAYERS' (:memory NAME
+    WORDS BITS), (reg NAME A) of a DEFREGS' file of 512 or more. The place stays in the memory, so what shows is the pixels"""
+    forms = read_forms(text)
+    layers, files = {}, {}
+    for form in forms:
+        for k in form.kids[1:] if form.kids else []:
+            if form.head() == 'deflayers' and k.head() == ':memory':
+                layers[k.kids[1].text.lower()] = (int(k.kids[2].text), int(k.kids[3].text))
+            if form.head() == 'defregs' and k.kids:
+                said = [x.text.lower() for x in k.kids]
+                if ':count' in said and ':width' in said and ':alias' not in said and int(said[said.index(':count') + 1]) >= 512:
+                    files[said[0]] = (int(said[said.index(':count') + 1]), int(said[said.index(':width') + 1]))
+    out = []
+
+    def walk(n):
+        if n.kids is None:
+            return
+        name, args, of = n.head(), n.kids[1:], layers
+        if name == 'reg' and len(args) == 2 and args[0].kids is None:
+            name, args, of = args[0].text.lower(), args[1:], files
+        if name in of and args:
+            words, bits = of[name]
+            place = '(+ ' + ' '.join(text[a.start:a.end] for a in args) + ')' if len(args) > 1 else text[args[0].start:args[0].end]
+            read = '({} {{}})'.format(name) if of is layers else '(reg {} {{}})'.format(name)
+            held = (lambda x, w: f'(logand {x} {w - 1})' if w & (w - 1) == 0 else f'(mod {x} {w})')
+            for off in sorted({256, 1 << ((words - 1).bit_length() - 1)}):
+                if off < words:
+                    # added in a DEFLAYERS: it takes no bits of a place that could be below 0
+                    away = f'(mod (+ {off} {place}) {words})' if of is layers else held(f'(logxor {off} {place})', words)
+                    out.append((n.start, n.end, [read.format(away)], (name, f'{name}^{off}')))
+            other = next((x for x in of if x != name), None)
+            if other:
+                words2 = of[other][0]
+                new = held(read.replace(name, other).format(held(place, words2)), 1 << bits)
+                out.append((n.start, n.end, [new], (name, other)))
+        for k in n.kids:
+            walk(k)
+
+    for form in forms:
+        if form.head() in ('deflayers', 'definsn', 'defmacro'):
+            for k in form.kids[2:]:
+                walk(k)
+    return out
+
+
 def plant(args, root: Path, files, states: str, lines, work: Path, program, count) -> int:
     changed = subprocess.run(['git', 'diff', '--name-only', args.base, '--', 'src/isa'], cwd=root, capture_output=True, text=True).stdout.split()
     changed += subprocess.run(['git', 'ls-files', '--others', '--exclude-standard', 'src/isa'], cwd=root, capture_output=True, text=True).stdout.split()
     texts = {f: Path(f).read_text(encoding='utf-8') for f in files if any(f.endswith('/' + c) for c in changed)}
     macros = {form.kids[1].text.lower() for t in texts.values() for form in read_forms(t) if form.head() == 'defmacro'}
-    jobs = [(f, t, x) for f, t in texts.items() for x in faults(t, macros)]
+    jobs = [(f, t, x) for f, t in texts.items() for x in (faults(t, macros) if args.plant == 'all' else []) + place_faults(t)]
     if not jobs:
         print('picture-sweep: no description to plant a fault in (src/isa, changed since --base)', file=sys.stderr)
         return 1
+    every, (first, step) = len(jobs), args.part
+    jobs = jobs[first::step]
 
     def one(k, job):
-        f, t, (start, end, news) = job
-        return any(shows(f'{k}-{i}', f, t[:start] + new + t[end:]) for i, new in enumerate(news))
+        f, t, (start, end, news, *names) = job
+        found = [shows(f'{k}-{i}', f, t[:start] + new + t[end:]) for i, new in enumerate(news)]
+        # a place that the machine refuses says nothing of the states: only its pixels do
+        return 'found' if any(x == 'shown' or x and not names for x in found) else 'refused' if any(found) else 'not found'
 
     def shows(tag, f, planted):
         p = work / f'planted-{tag}.lisp'
@@ -507,9 +576,9 @@ def plant(args, root: Path, files, states: str, lines, work: Path, program, coun
         try:
             for x in proc.stdout:
                 if x.rstrip('\n') != (lines[same] if same < len(lines) else ''):
-                    return True
+                    return 'shown'
                 same += 1
-            return proc.wait() != 0 or same != len(lines)
+            return 'refused' if proc.wait() != 0 and same == 0 else 'shown' if same != len(lines) else ''
         finally:
             proc.kill()
             proc.wait()
@@ -518,17 +587,18 @@ def plant(args, root: Path, files, states: str, lines, work: Path, program, coun
     program('plant', count)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         found = list(pool.map(lambda x: one(*x), enumerate(jobs)))
-    print(f'  {len(jobs)} faults planted, {sum(found)} found')
-    equal = re.findall(r'^;; equal: (\S+) as (\S+) in (.+?): (.+)$', states, re.M)
+    print(f'  {len(jobs)} faults planted, {found.count("found")} found' + (f' (part {first + 1} of {step}, of {every} faults)' if step > 1 else ''))
+    equal = re.findall(r'^;; equal: (\S+) as (.+?) in (.+?): (.+)$', states, re.M)
     bad = 0
-    for ok, (f, t, (start, end, news)) in zip(found, jobs):
-        if ok:
+    for ok, (f, t, (start, end, news, *names)) in zip(found, jobs):
+        if ok == 'found':
             continue
         row = t.count('\n', 0, start) + 1
-        said, new = t.splitlines()[row - 1].strip(), ' or '.join(news) or 'nothing'
-        why = next((e[3] for e in equal if e[0] == t[start:end] and e[1] == new and e[2] in said), '')
+        said = t.splitlines()[row - 1].strip()
+        old, new = names[0] if names else (t[start:end], ' or '.join(news) or 'nothing')
+        why = next((e[3] for e in equal if e[0] == old and e[1] == new and e[2] in said), '')
         bad |= not why
-        print(f'    {"equal" if why else "not found"}: {Path(f).relative_to(root)}:{row}: {t[start:end]} as {new}: {why or said[:110]}')
+        print(f'    {"equal" if why else ok}: {Path(f).relative_to(root)}:{row}: {old} as {new}: {why or said[:110]}')
     return int(bad)
 
 
