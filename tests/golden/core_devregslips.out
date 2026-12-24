@@ -34,6 +34,8 @@
   defdevice THIRD :include BOX: both need :state, as one struct holds both devices' registers
 (defdevice third :size #x30)
   defdevice THIRD: :size 30 is no power of two
+(defdevice third :size #x10 :rest-write ((setq nothing mask)))
+  defdevice THIRD: :rest-write ((SETQ NOTHING MASK)) names MASK, and a device without :lanes writes whole words
 (devreg box length)
   BOX's register LENGTH keeps nothing: it is no place
 (devreg box nothing)

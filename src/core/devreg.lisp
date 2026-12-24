@@ -13,7 +13,8 @@
 ;;;;                              ; (STRUCT VAR :declared t): a DEFSTRUCT elsewhere has these slots, among others
 ;;;;     :include DEVICE          ; a derived device (it needs :state): DEVICE's registers and its own
 ;;;;     :rest FORM               ; what an offset with no register, and a :wo register, read (0); OFF is the offset
-;;;;     :rest-write (FORM ...)   ; what a write of V at an offset with no register does (nothing)
+;;;;     :rest-write (FORM ...)   ; what a write of V at an offset with no register does (nothing); on a device with
+;;;;                              ; :lanes, MASK is the bits that the write names (without :lanes it is refused)
 ;;;;     :rest-moves t)           ; and that moves with time (:moves, below)
 ;;;;
 ;;;;   (defdevreg DEVICE NAME OFFSET     ; or (OFFSET :count N :stride BYTES): NAME takes an index, I in the bodies
@@ -112,6 +113,11 @@
           ((and form (symbolp form)) (let ((n (assoc (symbol-name form) names :test #'string=))) (if n (cdr n) form)))
           (t form)))
 
+  (defun device-names-p (form name)
+    "is a symbol called NAME in FORM, whatever its package?"
+    (cond ((consp form) (or (device-names-p (car form) name) (device-names-p (cdr form) name)))
+          (t (and form (symbolp form) (string= (symbol-name form) name)))))
+
   (defun device-declare (name options)
     (destructuring-bind (&key size (width 32) (order :be) lanes state include (rest 0) rest-write rest-moves) options
       (unless (and (integerp size) (= (logcount size) 1)) (error "defdevice ~A: :size ~X is no power of two" name size))
@@ -119,6 +125,8 @@
       (unless (member order '(:be :le)) (error "defdevice ~A: :order ~S is not :be or :le" name order))
       (unless (or (null state) (and (= (length state) 2) (every #'symbolp state)) (equal (cddr state) '(:declared t)))
         (error "defdevice ~A: :state ~S is not (STRUCT VAR) or (STRUCT VAR :declared t)" name state))
+      (unless (or lanes (not (device-names-p rest-write "MASK")))
+        (error "defdevice ~A: :rest-write ~S names MASK, and a device without :lanes writes whole words" name rest-write))
       (when include
         (let ((base (cdr (device-entry include))))
           (unless (and state (getf base :state))
@@ -496,7 +504,7 @@
          (defun ,writer (,@args off word ,@(when lanes '(mask)))
            ,(format nil "WORD~:[~;, its bits MASK,~] written to ~(~A~) at OFF" lanes name)
            ,(typed `((type ,@written)))
-           ,(device-dispatch device :write (with-names rest-write '(("OFF" . off) ("V" . word))))
+           ,(device-dispatch device :write (with-names rest-write `(("OFF" . off) ("V" . word) ,@(when lanes '(("MASK" . mask))))))
            nil)
          ,@(when parts
              ;; the part's lowest bit in its word: OFF counts the bytes from the word's first, which holds the high bits when :be
