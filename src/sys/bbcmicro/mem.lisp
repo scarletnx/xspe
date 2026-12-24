@@ -92,7 +92,9 @@
 (defun bbc-write8 (a v)
   (declare (type u16 a) (type u8 v))
   (cond
-    ((< a #x8000) (mem-write 8 (+ +ram+ a) v))
+    ((< a #x8000)
+     (mem-write 8 (+ +ram+ a) v)
+     (mark-picture-page *vram-marks* 256 a))                      ; the picture reads this half
     ((and (>= a #xFE00) (< a #xFF00)) (sheila-write (logand a #xFF) v))
     ((and (= *os-size* 0) (or (< a #xFC00) (>= a #xFF00))) (mem-write 8 (+ +ram+ a) v))
     (t nil))
