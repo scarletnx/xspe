@@ -116,6 +116,14 @@
   (chip   #x0200 #x10 :read (ce-chip given bytes) :write (ce-put given v))
   (words  #x0300 #x10 :read (wrap 32 (+ (* #x1000000 (logand a 255)) (logand given 255))) :width 32 :part :read))
 
+;; registers of 16 bits as two bytes of a bus, each a line, and some bits of one
+(declaim (type (simple-array u16 (4)) *ch-regs*))
+(defparameter *ch-regs* (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0))
+(defbusmap ch (:bits 16 :sizes (8 16) :order :be :open 0 :width 8)
+  (hi    (:decode #xFFF9 #x100) :value (ldb (byte 8 8) (aref *ch-regs* (ash off -1))))
+  (lo    (:decode #xFFF9 #x101) :value (ldb (byte 8 0) (aref *ch-regs* (ash off -1))))
+  (some  #x200 1 :value (ldb (byte 4 6) *bz-word*) :store-mask 7))
+
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -290,4 +298,14 @@
   (cf-write16 #x0207 9)
   (bz-line 79 0)
   (bz-line 80 (cg-read32 #x0206))
+  ;; some bits of a wider place: the others stay
+  (dotimes (i 4) (setf (aref *ch-regs* i) (+ #x1111 (* i #x1111))))
+  (ch-write8 #x102 #xAB)
+  (ch-write8 #x105 #xCD)
+  (ch-write16 #x106 #x9876)
+  (bz-line 81 (logior (ash (aref *ch-regs* 0) 48) (ash (aref *ch-regs* 1) 32) (ash (aref *ch-regs* 2) 16) (aref *ch-regs* 3)))
+  (bz-line 82 (ch-read16 #x102))
+  (setq *bz-word* #xFFFFFFFF)
+  (ch-write8 #x200 #xFA)
+  (bz-line 83 (logior (ash *bz-word* 32) (ch-read8 #x200)))
   0)

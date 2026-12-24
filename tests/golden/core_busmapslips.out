@@ -70,3 +70,5 @@
   DEFBUSMAP T1: say :order :be or :le: it has accesses of more than a byte
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :when (logbitp 0 given)))
   DEFBUSMAP T1: RAM's :when reads the access's GIVEN: an address is decoded by lines
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (part 0 1 :value (ldb (byte 8 *low*) *word*)))
+  DEFBUSMAP: the :value (LDB (BYTE 8 *LOW*) *WORD*) is at bits that are no numbers

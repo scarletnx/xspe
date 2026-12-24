@@ -36,3 +36,4 @@
 (defbusmap t1 (:bits 16 :sizes (8) :peek (8 16) :open 0) (ram 0 #x100 :ram 0))
 (defbusmap t1 (:state t1 :sizes (8 16)) (dev 0 #x100 :read foo :write foo))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :when (logbitp 0 given)))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (part 0 1 :value (ldb (byte 8 *low*) *word*)))

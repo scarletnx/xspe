@@ -3,7 +3,8 @@
 ;;;;
 ;;;;   (defbusmap PREFIX (OPTION...)
 ;;;;     (NAME BASE SIZE PROPERTY...)           ; SIZE bytes from BASE
-;;;;     (NAME (:decode MASK VALUE) PROPERTY...) ; every address whose bits under MASK are VALUE (an I/O port)
+;;;;     (NAME (:decode MASK VALUE) PROPERTY...) ; every address whose bits under MASK are VALUE (an I/O port). An access of
+;;;;                                             ; more bytes is the port's at its first one, whole: :width 8 for a byte's
 ;;;;     ...)
 ;;;;
 ;;;; gives PREFIX-READn (a), PREFIX-WRITEn (a v) and PREFIX-PEEKn (a). PREFIX is a CPU's bus (DEFBUS: isa.z80::z80-bus,
@@ -17,7 +18,8 @@
 ;;;;                    its own (one that tells a recompiler of stores into code) has its own called here too
 ;;;;   :wide t          (with :ram or :rom) PLACE is one of the wide space (WMEM-READ, mem.lisp), not of the flat 4 GiB
 ;;;;   :value PLACE     a place (a variable, an array's element): the read gives it, the write stores V there,
-;;;;                    under :store-mask M when only those bits are kept
+;;;;                    under :store-mask M when only those bits are kept. (ldb (byte W LOW) PLACE) is a part of a
+;;;;                    wider place, W and LOW numbers
 ;;;;   :read FORM       the device's answer, with OFF (from the line's first byte), A (the address) and BYTES; a
 ;;;;                    symbol FN is (FN off bytes). GIVEN is the address as the access gave it, where A has lost bits
 ;;;;                    to :aligned :own or :even, or to :part (a chip of 8 bits that a word reads at its odd address);
@@ -350,6 +352,15 @@ the space is one too: the access goes on at 0"
     "MEM-READ or MEM-WRITE as the map's own package sees it"
     (or (find-symbol name *package*) (find-symbol name (find-package :core))))
 
+  (defun bus-store-form (place value)
+    "VALUE stored into PLACE; into some bits of a wider one when it is (ldb (byte WIDTH LOW) WIDER)"
+    (if (and (consp place) (symbolp (first place)) (string= (symbol-name (first place)) "LDB"))
+        (destructuring-bind (width low) (rest (second place))
+          (unless (and (integerp width) (integerp low)) (error "DEFBUSMAP: the :value ~S is at bits that are no numbers" place))
+          (let ((wider (third place)) (ones (1- (ash 1 width))))
+            `(setf ,wider (logior (logand ,wider (lognot ,(ash ones low))) (ash (logand ,value ,ones) ,low)))))
+        `(setf ,place ,value)))
+
   (defun bus-line-form (line dir n order aligned)
     "LINE's own access; memory's position is POS, bound by BUS-CHAIN-FORM"
     (let* ((word (bus-part line dir n)) (names (bus-access-names line n 'v word)) (peek (eq dir :peek)) (write (eq dir :write))
@@ -367,7 +378,7 @@ the space is one too: the access goes on at 0"
                    `(ldb (byte ,bits 0) ,(if form (bus-device-form names :read form) place))))
                (store ()
                  (cond ((bl line :write) (bus-device-form names :write (bl line :write)))
-                       (t (let ((m (bl line :store-mask))) `(setf ,place ,(if m `(logand v ,m) 'v)))))))
+                       (t (let ((m (bl line :store-mask))) (bus-store-form place (if m `(logand v ,m) 'v)))))))
         (if write
             `(progn ,@(around :before-write :before 'v)
                     ,(cond ((bl line :ram) `(,(bus-memory-name (if (bl line :wide) "WMEM-WRITE" "MEM-WRITE")) ,n (+ ,(bl line :ram) pos) v ,order))
