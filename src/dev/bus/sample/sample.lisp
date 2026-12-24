@@ -7,6 +7,7 @@
 (in-package :dev.bus.sample)
 
 (defconstant +rf-unmapped+ 0)
+(defconstant +rf-bad-slot+ 1)
 
 (defstruct (sample-bridge (:include dev))
   (ctrl 0 :type u32)
@@ -31,8 +32,10 @@
 (defun sample-bus-attach (slot base bytes)
   "Place the window of SLOT, 0 or 1: BYTES from BASE."
   (declare (type u32 slot base bytes))
-  (setf (aref (sample-bridge-base *bridge*) slot) base
-        (aref (sample-bridge-bytes *bridge*) slot) bytes)
+  (if (< slot 2)
+      (setf (aref (sample-bridge-base *bridge*) slot) base
+            (aref (sample-bridge-bytes *bridge*) slot) bytes)
+      (dev-refuse *bridge* +rf-bad-slot+ "sample-bus: slot " (udec slot) " is neither 0 nor 1; no window is placed"))
   nil)
 
 (defun bridge-miss (a)

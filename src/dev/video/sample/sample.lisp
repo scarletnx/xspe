@@ -5,8 +5,9 @@
 
 (in-package :dev.video.sample)
 
-;; a draw state is made once and kept: one for the device's life
+;; the draw state, and one as it is at power-on, from which a reset fills it: a state is made once, never in a call
 (defparameter *video-gfx* (make-gfx))
+(defparameter *video-gfx-fresh* (make-gfx))
 
 (defstruct (sample-video (:include dev))
   (ctrl 0 :type u32)
@@ -35,6 +36,7 @@
   (declare (type sample-video s))
   (dev-reset s)
   (sample-video-registers-reset s)
+  (gfx-copy-state *video-gfx* *video-gfx-fresh*)
   (setf (sample-video-frames s) 0)
   nil)
 

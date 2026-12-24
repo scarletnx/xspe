@@ -7,8 +7,9 @@
 
 (defconstant +rf-bad-cmd+ 0)
 
-;; a draw state is made once and kept: one for the device's life
+;; the draw state, and one as it is at power-on, from which a reset fills it: a state is made once, never in a call
 (defparameter *gpu-gfx* (make-gfx))
+(defparameter *gpu-gfx-fresh* (make-gfx))
 
 (defstruct (sample-gpu (:include dev))
   (cmd 0 :type u32)
@@ -57,5 +58,6 @@
   (declare (type sample-gpu g))
   (dev-reset g)
   (sample-gpu-registers-reset g)
+  (gfx-copy-state *gpu-gfx* *gpu-gfx-fresh*)
   (setf (sample-gpu-draws g) 0)
   nil)
