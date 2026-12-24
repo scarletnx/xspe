@@ -424,7 +424,8 @@ foreach(one 0 1)
     add_test(NAME hid_players_${one} COMMAND hid_players_${one})
 endforeach()
 # the sdl3 input back end's latency (hidlat.c, docs/hid.md "Latency"): a virtual gamepad of SDL's own, its button
-# changed 2000 times, each seen by the guest's first read after it; the times printed (label bench)
+# changed 2000 times, each seen by the guest's first read after it, and a slot with no device read without a pump
+# each time (the exit status says both); the times printed (label bench)
 if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
     set(hid_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
     add_executable(hid_latency_sdl3 ${CMAKE_CURRENT_LIST_DIR}/hidlat.c ${hid_rt}/sdl3/hidsdl.c ${hid_rt}/sdl3/sdl3.c)
@@ -437,8 +438,7 @@ if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
         target_link_libraries(hid_latency_sdl3 PRIVATE ${XSPE_LIBM})
     endif()
     add_test(NAME hid_latency_sdl3 COMMAND hid_latency_sdl3 2000)
-    set_tests_properties(hid_latency_sdl3 PROPERTIES LABELS bench ENVIRONMENT "SDL_VIDEODRIVER=dummy"
-        PASS_REGULAR_EXPRESSION "queued: 0 changes")
+    set_tests_properties(hid_latency_sdl3 PROPERTIES LABELS bench ENVIRONMENT "SDL_VIDEODRIVER=dummy")
     if(WIN32)
         add_executable(hid_win32_sdl3_winraw ${CMAKE_CURRENT_LIST_DIR}/hidlat.c
             ${hid_rt}/sdl3/hidsdl.c ${hid_rt}/win32/hidraw.c)
@@ -504,7 +504,7 @@ endif()
 list(JOIN XSPE_CORE "|" hid_core)
 list(JOIN XSPE_LIB "|" hid_lib)
 add_test(NAME lib_hidset1 COMMAND ${CMAKE_COMMAND}
-    "-DCMD=${CMAKE_COMMAND};-DCTIL=$<TARGET_FILE:ctil>;-DCTIL_OPTS=@${xspe_ctil_optdir}/lib_hidset1.rsp;-DINPUT=${hid_core}|${hid_lib}|${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/ps2.lisp|${PROJECT_SOURCE_DIR}/tools/isagen/set1.lisp;-DOUT=@OUT@;-P;${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake"
+    "-DCMD=${CMAKE_COMMAND};-DCTIL=$<TARGET_FILE:ctil>;-DCTIL_OPTS=@${xspe_ctil_optdir}/lib_hidset1.rsp;-DINPUT=${hid_core}|${hid_lib}|${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp|${XSPE_CORE_DEVREG}|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/ps2.lisp|${PROJECT_SOURCE_DIR}/tools/isagen/set1.lisp;-DOUT=@OUT@;-P;${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake"
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hidset1/hidset1.h -DREF=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dos/hidset1.h
     -P ${xspe_tests}/regenfile.cmake)
 # the keyboard-as-pad table the back ends read (tools/ctil/resolute/hid/hidkeypad.h, committed) solved again
@@ -529,6 +529,9 @@ endforeach()
 # run-until-frame-end (src/lib/sched.lisp): frame completion, insn/frame limits, and preserving fault/exit stop codes;
 # define-event-slots: what a handler that runs late finds in *NOW*, the cycle it was due or the one reached
 xspe_eval_test(lib_sched ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/sched.lisp)
+# a machine's sound with no room for its block in the staging area (src/lib/sound.lisp): said, and nothing is written
+xspe_eval_test(lib_sound_full ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/soundcatch.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/soundfull.lisp)
 # arch-neutral periodic runtime profiling counters (src/lib/prof.lisp)
 xspe_eval_test(lib_prof ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/prof.lisp)
 # Optimized texfmt, surface (standard-tile + 64B x 8 GOB), and picture paths: bit-exact parity, evaluated and lowered
@@ -541,3 +544,5 @@ xspe_eval_test(lib_chdcodec ${lib_chdcodec} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_chdcodec lib_chdcodec ${lib_chdcodec})
 # MAME CHD v3/v4/v5 reader (src/lib/chd.lisp) and ISO 9660 over CHD (src/lib/iso.lisp)
 xspe_eval_test(lib_chd ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/chd.lisp)
+# the Vorbis decoder and the Ogg demultiplexer (src/lib/vorbis, src/lib/ogg.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/vorbis/tests.cmake)

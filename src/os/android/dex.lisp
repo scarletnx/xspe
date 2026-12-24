@@ -33,6 +33,12 @@
            (start (if (and (>= n 2) (char= (char s 0) #\L) (char= (char s (- n 1)) #\;)) 1 0))
            (end (if (= start 1) (- n 1) n)))
       (dex-fnv32-string s start end)))
+  (defparameter *dex-class-hashed* (cons nil 0) "The descriptor hashed last, and its hash.")
+  (defun dex-class-hash-once (desc)
+    "DEX-CLASS-FNV32-STRING of DESC, hashed one time for a run of one class's members in java/."
+    (unless (eq desc (car *dex-class-hashed*))
+      (setq *dex-class-hashed* (cons desc (dex-class-fnv32-string desc))))
+    (cdr *dex-class-hashed*))
   (defun dex-access-mask (kw-list)
     (let ((m 0))
       (dolist (k kw-list m)
@@ -58,19 +64,13 @@
 (defparameter *dex-str-len* 0)
 (defparameter *dex-proto-wide* 0)
 
-(defmacro define-dex-tables (size bits &rest names)
-  `(progn
-     (declaim (type (simple-array (unsigned-byte ,bits) (,size)) ,@names))
-     ,@(mapcar (lambda (n) `(defparameter ,n (make-array ,size :element-type '(unsigned-byte ,bits) :initial-element 0)))
-               names)))
-
 ;; a class by its index, a method by its jmethodID less one; -name-ea and -name-len: its name in the DEX file, 0 for
 ;; one of src/os/android/java
-(define-dex-tables 65536 32
+(define-tables (65536 32)
   *dex-cls-hash* *dex-cls-super* *dex-cls-flags* *dex-cls-name-ea* *dex-cls-name-len*
   *dex-mth-cls* *dex-mth-name-hash* *dex-mth-sig-hash* *dex-mth-name-ea* *dex-mth-name-len*
   *dex-mth-flags* *dex-mth-code-ea* *dex-mth-code-units*)
-(define-dex-tables 65536 16 *dex-mth-regs* *dex-mth-ins*)
+(define-tables (65536 16) *dex-mth-regs* *dex-mth-ins*)
 (defparameter *dex-vreg* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defmacro define-dex-class-index ()
@@ -248,8 +248,8 @@ class."
 (defmacro defjava-class (desc &key super access &allow-other-keys)
   "Register a Java class descriptor from src/os/android/java/*.lisp."
   `(progn
-     (dex-register-class-hash ,(dex-class-fnv32-string desc)
-                              ,(if super (dex-class-fnv32-string super) 0)
+     (dex-register-class-hash ,(dex-class-hash-once desc)
+                              ,(if super (dex-class-hash-once super) 0)
                               ,(dex-access-mask access))
      nil))
 
@@ -267,7 +267,7 @@ class."
     (loop while (and (consp tail) (keywordp (car tail))) do
       (when (eq (car tail) :access) (setq access (cadr tail)))
       (setq tail (cddr tail)))
-    `(let ((cidx (dex-register-class-hash ,(dex-class-fnv32-string class-desc) 0 0)))
+    `(let ((cidx (dex-register-class-hash ,(dex-class-hash-once class-desc) 0 0)))
        (declare (type u32 cidx))
        (dex-register-method-hash cidx ,(dex-fnv32-string name) ,(dex-fnv32-string sig)
                                  ,(dex-access-mask access) 0 0 0 0)
@@ -280,7 +280,7 @@ class."
     (loop while (and (consp tail) (keywordp (car tail))) do
       (when (eq (car tail) :access) (setq access (cadr tail)))
       (setq tail (cddr tail)))
-    `(let ((cidx (dex-register-class-hash ,(dex-class-fnv32-string class-desc) 0 0)))
+    `(let ((cidx (dex-register-class-hash ,(dex-class-hash-once class-desc) 0 0)))
        (declare (type u32 cidx))
        (setq *dex-todo-count* (+ *dex-todo-count* 1))
        (dex-register-method-hash cidx ,(dex-fnv32-string name) ,(dex-fnv32-string sig)

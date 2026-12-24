@@ -621,6 +621,27 @@
     (mx-derive-blend ch gfx)
     (mx-derive-input ch gfx topology)
     (mx-derive-constants ch gfx))
+  (setf (aref *mx-3d-dirty* ch) 0
+        *mx-3d-last-ch* ch)
+  nil)
+
+(defun mx-3d-derive-dirty (ch topology)
+  "Derive *MX-GFX* from channel CH's 3D registers, skipping unchanged state groups (input is always derived)."
+  (declare (type (unsigned-byte 32) ch topology))
+  (let* ((gfx *mx-gfx*)
+         (dirty (if (= ch *mx-3d-last-ch*) (aref *mx-3d-dirty* ch) #xFF)))
+    (declare (type (unsigned-byte 8) dirty))
+    (when (/= (logand dirty #x3F) 0)
+      (mx-derive-targets ch gfx)
+      (mx-derive-viewports ch gfx)
+      (mx-derive-raster ch gfx)
+      (mx-derive-tests ch gfx)
+      (mx-derive-blend ch gfx))
+    (mx-derive-input ch gfx topology)
+    (when (/= (logand dirty #x40) 0)
+      (mx-derive-constants ch gfx))
+    (setf (aref *mx-3d-dirty* ch) 0
+          *mx-3d-last-ch* ch))
   nil)
 
 ;;; ---- the render enable ------------------------------------------------------------------------------------------
@@ -682,7 +703,7 @@
   (if (not (mx-render-on-p ch))
       (setq *mx-render-off* (+ *mx-render-off* 1))
       (let ((gfx *mx-gfx*))
-        (mx-3d-derive ch (mx-draw-topology ch op))
+        (mx-3d-derive-dirty ch (mx-draw-topology ch op))
         (gfx-draw gfx (if (= indexed 1) (gfx-code draw-kind indexed) (gfx-code draw-kind direct)) count 1 first
                   (sext 32 vertex-offset)
                   (wrap 32 (+ (reg-3d ch set-global-base-instance-index) (aref *mx-instance* ch))))
@@ -791,15 +812,19 @@
   (if (not (mx-render-on-p ch))
       (setq *mx-render-off* (+ *mx-render-off* 1))
       (progn
-        (setq *mx-draws* (+ *mx-draws* 1))
+        (setq *mx-3d-last-ch* #xFFFFFFFF
+              *mx-draws* (+ *mx-draws* 1))
         (mx-stream-note-draw 4 0 (mx-gfx-rt-write-mask *mx-gfx*))
         (mx-i2m-flush-all)
         (mx-event ch +mx-event-draw-texture+))))
 
 (defun mx-draw-reset ()
   "the draws' state as at power on (maxwell-reset)"
-  (dotimes (c 128) (setf (aref *mx-instance* c) 0))
-  (setq *mx-draws* 0 *mx-clears* 0 *mx-render-off* 0 *mx-odd-values* 0 *mx-undrawn* 0)
+  (dotimes (c 128)
+    (setf (aref *mx-instance* c) 0
+          (aref *mx-3d-dirty* c) #xFF))
+  (setq *mx-3d-last-ch* #xFFFFFFFF
+        *mx-draws* 0 *mx-clears* 0 *mx-render-off* 0 *mx-odd-values* 0 *mx-undrawn* 0)
   nil)
 
 (defun mx-fixed-point-size-p (ch gfx)

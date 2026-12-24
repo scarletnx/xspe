@@ -39,16 +39,13 @@
 ;;;; summed, scaled by the master volume and clamped to 16 bits. The mix runs
 ;;;; up to the board's time before each register write (what played until
 ;;;; then is mixed as it was) and at each frame's end. It goes to the host as
-;;;; the other machines' sound does (host-audio-block, host-audio-period,
-;;;; src/lib/hosts.lisp, as src/sys/n64/interfaces.lisp sends it): 48 kHz stereo f32
-;;;; frames, 256 a block, each mix sample repeated as the rates' ratio says
-;;;; (the nearest one; no filter).
+;;;; the other machines' sound does (DEFINE-SOUND-OUT,
+;;;; src/lib/sound.lisp): 48 kHz stereo f32 frames, 256 a block, each mix sample
+;;;; repeated as the rates' ratio says (the nearest one; no filter).
 
 (in-package :sys.nds)
 
 (defconstant +spu-sample-cycles+ 1024)
-;; 48000 Hz over 32728.5 Hz in 16.16: the output frames of one mixed sample
-(defconstant +spu-step+ (floor (* 48000 65536 +spu-sample-cycles+) +bus-hz+))
 
 (defmacro def16 (name init) `(defparameter ,name (make-array 16 :element-type 'u32 :initial-element ,init)))
 
@@ -57,8 +54,8 @@
          (type (simple-array s32 (16)) *ch-pos* *ch-cur* *ch-adv* *ch-adi* *ch-adlv* *ch-adli*)
          (type (simple-array u8 (2)) *cap-cnt*) (type (simple-array u32 (2)) *cap-to* *cap-len* *cap-timer* *cap-pos* *cap-out* *cap-word* *cap-n*)
          (type (simple-array u32 (16)) *cap-wait*)
-         (type u16 *soundcnt* *soundbias*) (type u64 *spu-mixed-to* *spu-samples* *spu-periods*)
-         (type u32 *spu-out-buf* *spu-out-n* *spu-acc*) (type u8 *audio-on*))
+         (type u16 *soundcnt* *soundbias*) (type u64 *spu-mixed-to* *spu-samples*)
+         (type u8 *audio-on*))
 (def16 *ch-cnt* 0)
 (def16 *ch-src* 0)
 (def16 *ch-loop* 0)                      ; the loop's start, bytes
@@ -91,10 +88,6 @@
 (defparameter *soundbias* #x200)
 (defparameter *spu-mixed-to* 0)          ; the bus cycle the mix reached
 (defparameter *spu-samples* 0)
-(defparameter *spu-periods* 0)
-(defparameter *spu-out-buf* 0)           ; staging: a block of 256 frames, f32 stereo
-(defparameter *spu-out-n* 0)
-(defparameter *spu-acc* 0)
 (defparameter *audio-on* 1)
 
 (defun adpcm-step (i)
@@ -123,97 +116,115 @@
 
 (defun spu-stop (i) (declare (type u32 i)) (setf (aref *ch-cur* i) 0 (aref *ch-cnt* i) (logand (aref *ch-cnt* i) #x7FFFFFFF)) nil)
 
-(defun spu-next (i fmt)
-  "channel I's next sample in format FMT"
+;;; ---- a channel's voices: PCM, IMA-ADPCM, square and noise; its format says which one runs -----------------
+
+(defun spu-pcm-at (i fmt)
+  "channel I's sample at its position, PCM8 or PCM16 (FMT 1)"
   (declare (type u32 i fmt))
-  (let ((rep (ldb (byte 2 27) (aref *ch-cnt* i))) (end (+ (aref *ch-loop* i) (aref *ch-len* i))) (src (aref *ch-src* i)))
-    (declare (type u32 rep end src))
-    (setf (aref *ch-pos* i) (+ (aref *ch-pos* i) 1))
-    (cond
-      ((= fmt 3)
-       (cond ((>= i 14)
-              (setf (aref *ch-pos* i) (- (aref *ch-pos* i) 1))
-              (if (logbitp 0 (aref *ch-noise* i))
-                  (setf (aref *ch-noise* i) (logxor (ash (aref *ch-noise* i) -1) #x6000) (aref *ch-cur* i) -32767)
-                  (setf (aref *ch-noise* i) (ash (aref *ch-noise* i) -1) (aref *ch-cur* i) 32767)))
-             ((>= i 8)
-              (let* ((duty (ldb (byte 3 24) (aref *ch-cnt* i))) (high (if (= duty 7) 8 (- 7 duty))))
-                (setf (aref *ch-cur* i) (if (>= (logand (aref *ch-pos* i) 7) high) 32767 -32767))))
-             (t (setf (aref *ch-cur* i) 0))))
-      ((< fmt 2)
-       (unless (< (aref *ch-pos* i) 0)
-         (let ((stopped 0))
-           (declare (type u8 stopped))
-           (when (>= (if (= fmt 1) (ash (aref *ch-pos* i) 1) (aref *ch-pos* i)) end)
-             (cond ((logbitp 0 rep)
-                    (setf (aref *ch-pos* i) (if (= fmt 1) (ash (aref *ch-loop* i) -1) (aref *ch-loop* i))))
-                   ((logbitp 1 rep) (spu-stop i) (setq stopped 1))))
-           (when (= stopped 0)
-             (if (= fmt 1)
-                 (let ((a (+ src (ash (aref *ch-pos* i) 1))))
-                   (setf (aref *ch-cur* i) (sext 16 (logior (snd8 a) (ash (snd8 (+ a 1)) 8)))))
-                 (setf (aref *ch-cur* i) (* 256 (sext 8 (snd8 (+ src (aref *ch-pos* i)))))))))))
-      ((< (aref *ch-pos* i) 8)
-       (when (= (aref *ch-pos* i) 0)
-         (setf (aref *ch-adv* i) (sext 16 (logior (snd8 src) (ash (snd8 (+ src 1)) 8)))
-               (aref *ch-adi* i) (min 88 (logand (snd8 (+ src 2)) #x7F)))
-         (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i))))
-      ((>= (ash (aref *ch-pos* i) -1) end)
-       (cond ((logbitp 0 rep)
-              (setf (aref *ch-pos* i) (ash (aref *ch-loop* i) 1)
-                    (aref *ch-adv* i) (aref *ch-adlv* i) (aref *ch-adi* i) (aref *ch-adli* i)
-                    (aref *ch-byte* i) (snd8 (+ src (aref *ch-loop* i))))
-              (setf (aref *ch-cur* i) (aref *ch-adv* i)))
-             ((logbitp 1 rep) (spu-stop i))
-             (t (setf (aref *ch-cur* i) (aref *ch-adv* i)))))
-      (t
-       (if (logbitp 0 (aref *ch-pos* i))
-           (setf (aref *ch-byte* i) (ash (aref *ch-byte* i) -4))
-           (setf (aref *ch-byte* i) (snd8 (+ src (ash (aref *ch-pos* i) -1)))))
-       (let* ((b (aref *ch-byte* i)) (step (adpcm-step (aref *ch-adi* i))) (diff (ash step -3)))
-         (declare (type u32 b step) (type s32 diff))
-         (when (logbitp 0 b) (setq diff (+ diff (ash step -2))))
-         (when (logbitp 1 b) (setq diff (+ diff (ash step -1))))
-         (when (logbitp 2 b) (setq diff (+ diff step)))
-         (setf (aref *ch-adv* i) (if (logbitp 3 b)
-                                     (max -32767 (- (aref *ch-adv* i) diff))
-                                     (min 32767 (+ (aref *ch-adv* i) diff))))
-         (setf (aref *ch-adi* i) (min 88 (max 0 (+ (aref *ch-adi* i) (case (logand b 7) (4 2) (5 4) (6 6) (7 8) (t -1))))))
-         (when (= (aref *ch-pos* i) (ash (aref *ch-loop* i) 1))
-           (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i))))
-       (setf (aref *ch-cur* i) (aref *ch-adv* i)))))
+  (if (= fmt 1)
+      (let ((a (+ (aref *ch-src* i) (ash (aref *ch-pos* i) 1))))
+        (sext 16 (logior (snd8 a) (ash (snd8 (+ a 1)) 8))))
+      (* 256 (sext 8 (snd8 (+ (aref *ch-src* i) (aref *ch-pos* i)))))))
+
+(defun spu-adpcm-header (i)
+  "the first word of channel I's ADPCM: the value and the step's index"
+  (declare (type u32 i))
+  (let ((src (aref *ch-src* i)))
+    (declare (type u32 src))
+    (setf (aref *ch-adv* i) (sext 16 (logior (snd8 src) (ash (snd8 (+ src 1)) 8)))
+          (aref *ch-adi* i) (min 88 (logand (snd8 (+ src 2)) #x7F)))
+    (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i)))
   nil)
+
+(defun spu-adpcm-nibble (i)
+  "channel I's ADPCM nibble at its position, decoded; what it was at the loop's start is kept"
+  (declare (type u32 i))
+  (if (logbitp 0 (aref *ch-pos* i))
+      (setf (aref *ch-byte* i) (ash (aref *ch-byte* i) -4))
+      (setf (aref *ch-byte* i) (snd8 (+ (aref *ch-src* i) (ash (aref *ch-pos* i) -1)))))
+  (let* ((b (aref *ch-byte* i)) (step (adpcm-step (aref *ch-adi* i))) (diff (ash step -3)))
+    (declare (type u32 b step) (type s32 diff))
+    (when (logbitp 0 b) (setq diff (+ diff (ash step -2))))
+    (when (logbitp 1 b) (setq diff (+ diff (ash step -1))))
+    (when (logbitp 2 b) (setq diff (+ diff step)))
+    (setf (aref *ch-adv* i) (if (logbitp 3 b)
+                                (max -32767 (- (aref *ch-adv* i) diff))
+                                (min 32767 (+ (aref *ch-adv* i) diff))))
+    (setf (aref *ch-adi* i) (min 88 (max 0 (+ (aref *ch-adi* i) (case (logand b 7) (4 2) (5 4) (6 6) (7 8) (t -1))))))
+    (when (= (aref *ch-pos* i) (ash (aref *ch-loop* i) 1))
+      (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i))))
+  (aref *ch-adv* i))
+
+(defvoice spu-pcm (i 16)                ; PCM8 and PCM16
+  (:while (and (logbitp 31 (aref *ch-cnt* i)) (< (ldb (byte 2 29) (aref *ch-cnt* i)) 2)
+               (>= (+ (aref *ch-len* i) (aref *ch-loop* i)) 16))
+          :silent)
+  (:let (fmt u32 (ldb (byte 2 29) (aref *ch-cnt* i))))
+  (:branch (:while (= (aref *ch-keyon* i) 1)) (:do (spu-start i)) (:set (aref *ch-keyon* i) 0))
+  (:every #x10000 :by 512 (aref *ch-timer* i) (aref *ch-reload* i) :while (logbitp 31 (aref *ch-cnt* i)))
+  (:let (rep u32 (ldb (byte 2 27) (aref *ch-cnt* i))) (end u32 (+ (aref *ch-loop* i) (aref *ch-len* i))))
+  (:set (aref *ch-pos* i) (+ (aref *ch-pos* i) 1))
+  (:while (>= (aref *ch-pos* i) 0))                             ; the three periods before the first sample
+  (:branch (:while (>= (if (= fmt 1) (ash (aref *ch-pos* i) 1) (aref *ch-pos* i)) end))
+           (:branch (:while (logbitp 0 rep))                    ; loops
+                    (:set (aref *ch-pos* i) (if (= fmt 1) (ash (aref *ch-loop* i) -1) (aref *ch-loop* i))))
+           (:branch (:while (not (logbitp 0 rep))) (:while (logbitp 1 rep)) (:do (spu-stop i))))
+  (:while (logbitp 31 (aref *ch-cnt* i)))
+  (:sample (aref *ch-cur* i) (setf (aref *ch-cur* i) (spu-pcm-at i fmt)))
+  (:wave (aref *ch-cur* i) (* (ash 1 (aref *ch-shift* i)) (aref *ch-vol* i))))
+
+(defvoice spu-adpcm (i 16)                  ; IMA-ADPCM: a word of header, then two samples a byte
+  (:while (and (logbitp 31 (aref *ch-cnt* i)) (= (ldb (byte 2 29) (aref *ch-cnt* i)) 2)
+               (>= (+ (aref *ch-len* i) (aref *ch-loop* i)) 16))
+          :silent)
+  (:branch (:while (= (aref *ch-keyon* i) 1)) (:do (spu-start i)) (:set (aref *ch-keyon* i) 0))
+  (:every #x10000 :by 512 (aref *ch-timer* i) (aref *ch-reload* i) :while (logbitp 31 (aref *ch-cnt* i)))
+  (:let (rep u32 (ldb (byte 2 27) (aref *ch-cnt* i))) (end u32 (+ (aref *ch-loop* i) (aref *ch-len* i))))
+  (:set (aref *ch-pos* i) (+ (aref *ch-pos* i) 1))
+  (:branch (:while (= (aref *ch-pos* i) 0)) (:do (spu-adpcm-header i)))
+  (:while (>= (aref *ch-pos* i) 8))
+  (:let (over u8 (if (>= (ash (aref *ch-pos* i) -1) end) 1 0)))
+  (:branch (:while (= over 1))
+           (:branch (:while (logbitp 0 rep))                    ; loops: the decoder as it was there
+                    (:set (aref *ch-pos* i) (ash (aref *ch-loop* i) 1))
+                    (:set (aref *ch-adv* i) (aref *ch-adlv* i))
+                    (:set (aref *ch-adi* i) (aref *ch-adli* i))
+                    (:set (aref *ch-byte* i) (snd8 (+ (aref *ch-src* i) (aref *ch-loop* i))))
+                    (:set (aref *ch-cur* i) (aref *ch-adv* i)))
+           (:branch (:while (not (logbitp 0 rep)))
+                    (:branch (:while (logbitp 1 rep)) (:do (spu-stop i)))
+                    (:branch (:while (not (logbitp 1 rep))) (:set (aref *ch-cur* i) (aref *ch-adv* i)))))
+  (:while (= over 0))
+  (:sample (aref *ch-cur* i) (setf (aref *ch-cur* i) (spu-adpcm-nibble i)))
+  (:wave (aref *ch-cur* i) (* (ash 1 (aref *ch-shift* i)) (aref *ch-vol* i))))
+
+(defvoice spu-psg (i 16)                    ; channels 8 to 13 give squares of eight steps, 14 and 15 noise, 0 to 7 nothing
+  (:while (and (logbitp 31 (aref *ch-cnt* i)) (= (ldb (byte 2 29) (aref *ch-cnt* i)) 3)) :silent)
+  (:branch (:while (= (aref *ch-keyon* i) 1)) (:do (spu-start i)) (:set (aref *ch-keyon* i) 0))
+  (:every #x10000 :by 512 (aref *ch-timer* i) (aref *ch-reload* i) :while (logbitp 31 (aref *ch-cnt* i)))
+  (:branch (:while (< i 14)) (:set (aref *ch-pos* i) (+ (aref *ch-pos* i) 1)))
+  (:let (duty u32 (ldb (byte 3 24) (aref *ch-cnt* i))))
+  (:choose (aref *ch-cur* i)
+           ((>= i 14) :noise (if (logbitp 0 (aref *ch-noise* i)) -32767 32767))
+           ((>= i 8) :duty (if (>= (logand (aref *ch-pos* i) 7) (if (= duty 7) 8 (- 7 duty))) 32767 -32767) 3)
+           (t :bits 0))
+  (:branch (:while (>= i 14))           ; 15 bits, taps 6000h
+           (:set (aref *ch-noise* i)
+                 (if (logbitp 0 (aref *ch-noise* i))
+                     (logxor (ash (aref *ch-noise* i) -1) #x6000)
+                     (ash (aref *ch-noise* i) -1))))
+  (:wave (aref *ch-cur* i) (* (ash 1 (aref *ch-shift* i)) (aref *ch-vol* i))))
 
 (defun spu-channel (i)
   "channel I's output for one mixed sample: 512 of its timer's cycles"
   (declare (type u32 i))
-  (let ((fmt (ldb (byte 2 29) (aref *ch-cnt* i))))
-    (declare (type u32 fmt))
-    (if (or (not (logbitp 31 (aref *ch-cnt* i))) (and (< fmt 3) (< (+ (aref *ch-len* i) (aref *ch-loop* i)) 16)))
-        0
-        (progn
-          (when (= (aref *ch-keyon* i) 1) (spu-start i) (setf (aref *ch-keyon* i) 0))
-          (setf (aref *ch-timer* i) (+ (aref *ch-timer* i) 512))
-          (loop while (and (/= (ash (aref *ch-timer* i) -16) 0) (logbitp 31 (aref *ch-cnt* i)))
-                do (setf (aref *ch-timer* i) (+ (aref *ch-reload* i) (- (aref *ch-timer* i) #x10000)))
-                   (spu-next i fmt))
-          (* (aref *ch-cur* i) (ash 1 (aref *ch-shift* i)) (aref *ch-vol* i))))))
+  (let ((v 0))
+    (declare (type s32 v))
+    (voices-sound ((spu-pcm i) (spu-adpcm i) (spu-psg i)) v)
+    v))
 
-(defun spu-out (l r)
-  "a mixed sample (16 bits each side) to the host's 48 kHz blocks"
-  (declare (type s32 l r))
-  (setq *spu-acc* (+ *spu-acc* +spu-step+))
-  (loop while (>= *spu-acc* #x10000)
-        do (setq *spu-acc* (- *spu-acc* #x10000))
-           (let ((ea (+ *spu-out-buf* (* 8 *spu-out-n*))))
-             (mem-write 32 ea (f32-bits (/ (float l 1.0) 32768.0)))
-             (mem-write 32 (+ ea 4) (f32-bits (/ (float r 1.0) 32768.0))))
-           (setq *spu-out-n* (+ *spu-out-n* 1))
-           (when (>= *spu-out-n* 256)
-             (host-audio-block 0 *spu-out-buf* 2 #x3F800000)
-             (host-audio-period *spu-periods*)
-             (setq *spu-periods* (+ *spu-periods* 1) *spu-out-n* 0)))
-  nil)
+;; a mixed sample (16 bits each side) every 1024 bus cycles to the host's 48 kHz blocks
+(define-sound-out spu-out (:rate +bus-hz+ +spu-sample-cycles+) (:full 32768))
 
 ;;; ---- the capture units ------------------------------------------------------------------------------------
 
@@ -225,8 +236,7 @@
   (let ((n (aref *cap-n* k)) (at (* 8 k)))
     (declare (type u32 n at))
     (dotimes (i count)
-      (let ((g (mem7-addr (wrap 32 (+ (aref *cap-to* k) (aref *cap-out* k))))))
-        (plain-write 32 g (aref *cap-wait* (+ at i))))
+      (arm7-memory-write32 (wrap 32 (+ (aref *cap-to* k) (aref *cap-out* k))) (aref *cap-wait* (+ at i)))
       (setf (aref *cap-out* k) (+ (aref *cap-out* k) 4))
       (when (>= (aref *cap-out* k) (cap-bytes k)) (setf (aref *cap-out* k) 0)))
     (loop for i from count below n do (setf (aref *cap-wait* (- (+ at i) count)) (aref *cap-wait* (+ at i))))
@@ -273,6 +283,8 @@
   (setf (aref *cap-cnt* k) (logand v (if (logbitp 7 v) #x8F #x8E)))
   nil)
 
+;;; BY HAND (#4131): channels 1 and 3 past the mixer or into it, each side's source, and the capture of each side's sum.
+;;; Wanted: a form of a mix with routes and taps.
 (defun spu-side (source mix one three)
   "one side of the output by SOURCE (SOUNDCNT's two bits for it): the MIX, or channels 1 and 3's shares of that side"
   (declare (type u32 source) (type s64 mix one three))
@@ -317,52 +329,50 @@
     (when (and (logbitp 31 v) (not (logbitp 31 old))) (setf (aref *ch-keyon* i) 1)))
   nil)
 
+;;; ---- the registers ----------------------------------------------------------------------------------------
+
+;; the two capture units' controls, a byte each
+(defdevice nds-capture :size 4 :width 8)
+(defdevreg nds-capture control (0 :count 2) :access :ro :place (aref *cap-cnt* i) :write ((cap-cnt-set i v)))
+(define-device-access nds-capture :parts (capture-read capture-write))
+
+;; the channels' and the mixer's, and where the capture units write. A source, a timer and a length cannot be read
+(defdevice nds-sound :size #x1000 :width 32 :order :le :lanes t)
+(defdevreg nds-sound ch-control (#x400 :count 16 :stride 16) :access :ro :place (aref *ch-cnt* i)
+  :write ((ch-cnt-set i v)))
+(defdevreg nds-sound ch-source (#x404 :count 16 :stride 16) :access :wo :place (aref *ch-src* i) :keep #x07FFFFFC)
+(defdevreg nds-sound ch-timer (#x408 :count 16 :stride 16) :access :ro    ; bits 16-31: the loop's start, words
+  :place (logior (ash (ash (aref *ch-loop* i) -2) 16) (aref *ch-reload* i)) :read 0
+  :write ((setf (aref *ch-reload* i) (ldb (byte 16 0) v) (aref *ch-loop* i) (ash (ash v -16) 2))))
+(defdevreg nds-sound ch-length (#x40C :count 16 :stride 16) :access :ro :place (ash (aref *ch-len* i) -2) :read 0
+  :write ((setf (aref *ch-len* i) (ash (logand v #x003FFFFF) 2))))
+(defdevreg nds-sound control #x500 :place *soundcnt* :keep #xBF7F)
+(defdevreg nds-sound bias    #x504 :place *soundbias* :keep #x3FF)
+(defdevreg nds-sound capture-to (#x510 :count 2 :stride 8) :place (aref *cap-to* i) :keep #x07FFFFFC)
+;; WRITTEN, not V: the bytes that a write leaves out are 0
+(defdevreg nds-sound capture-length (#x514 :count 2 :stride 8) :access :wo :keep 0
+  :write ((setf (aref *cap-len* i) (logand written #xFFFF))))
+(define-device-access nds-sound :parts (sound-part-read sound-part-write))
+
+(defbusmap nds-snd (:bits 12 :order :le :sizes (8 16 32) :aligned t :open 0)
+  (capture #x508 4      :width 8 :read capture-read :write capture-write)
+  (sound   #x000 #x1000 :read sound-part-read :write sound-part-write))
+
 (defun spu-read (width a)
   "WIDTH bits of the sound register at A"
   (declare (type u8 width) (type u32 a))
   ;; a program waits for a capture unit's end here: the mix up to now
   (when (= (logand a #xFFC) #x508) (spu-run))
-  (let* ((off (logand a #xFFF)) (w (logand off #xFFC))
-         (v (cond ((and (>= off #x400) (< off #x500)) (if (= (logand off #xC) 0) (aref *ch-cnt* (ldb (byte 4 4) off)) 0))
-                  ((= w #x500) *soundcnt*)
-                  ((= w #x504) *soundbias*)
-                  ((= w #x508) (logior (aref *cap-cnt* 0) (ash (aref *cap-cnt* 1) 8)))
-                  ((or (= w #x510) (= w #x518)) (aref *cap-to* (ldb (byte 1 3) off)))
-                  (t 0)))
-         (s (ash v (- (* 8 (logand off 3))))))
-    (declare (type u32 v s))
-    (case width (8 (logand s #xFF)) (16 (logand s #xFFFF)) (t s))))
+  (case width (8 (nds-snd-read8 a)) (16 (nds-snd-read16 a)) (t (nds-snd-read32 a))))
 
 (defun spu-write (width a value)
   "WIDTH bits of VALUE to the sound register at A"
   (declare (type u8 width) (type u32 a value))
-  (let* ((off (logand a #xFFF)) (sh (* 8 (logand off 3)))
-         (mask (wrap 32 (ash (case width (8 #xFF) (16 #xFFFF) (t #xFFFFFFFF)) sh)))
-         (v (logand (wrap 32 (ash value sh)) mask)) (w (logand off #xFFC)))
-    (declare (type u32 sh mask v w))
-    (spu-run)
-    (cond ((and (>= off #x400) (< off #x500))
-           (let ((i (ldb (byte 4 4) off)))
-             (case (logand off #xC)
-               (0 (ch-cnt-set i (logior (logand (aref *ch-cnt* i) (lognot mask)) v)))
-               (4 (setf (aref *ch-src* i) (logand (logior (logand (aref *ch-src* i) (lognot mask)) v) #x07FFFFFC)))
-               (8 (let ((both (logior (logand (logior (ash (ash (aref *ch-loop* i) -2) 16) (aref *ch-reload* i))
-                                              (lognot mask))
-                                      v)))
-                    (declare (type u32 both))
-                    (setf (aref *ch-reload* i) (ldb (byte 16 0) both) (aref *ch-loop* i) (ash (ash both -16) 2))))
-               (t (setf (aref *ch-len* i)
-                        (ash (logand (logior (logand (ash (aref *ch-len* i) -2) (lognot mask)) v) #x003FFFFF) 2))))))
-          ((= w #x500) (setq *soundcnt* (logand (logior (logand *soundcnt* (lognot mask)) v) #xBF7F)))
-          ((= w #x504) (setq *soundbias* (logand (logior (logand *soundbias* (lognot mask)) v) #x3FF)))
-          ((= w #x508)
-           (when (/= (logand mask #xFF) 0) (cap-cnt-set 0 (logand v #xFF)))
-           (when (/= (logand mask #xFF00) 0) (cap-cnt-set 1 (logand (ash v -8) #xFF))))
-          ((or (= w #x510) (= w #x518))
-           (let ((k (ldb (byte 1 3) off)))
-             (setf (aref *cap-to* k) (logand (logior (logand (aref *cap-to* k) (lognot mask)) v) #x07FFFFFC))))
-          ((or (= w #x514) (= w #x51C)) (setf (aref *cap-len* (ldb (byte 1 3) off)) (logand v #xFFFF)))
-          (t nil)))
+  (spu-run)
+  (case width
+    (8 (nds-snd-write8 a (wrap 8 value)))
+    (16 (nds-snd-write16 a (wrap 16 value)))
+    (t (nds-snd-write32 a value)))
   nil)
 
 (defun spu-playing-p (i)
@@ -379,6 +389,6 @@
   (dotimes (k 2) (setf (aref *cap-cnt* k) 0 (aref *cap-to* k) 0 (aref *cap-len* k) 0 (aref *cap-timer* k) 0
                         (aref *cap-pos* k) 0 (aref *cap-out* k) 0 (aref *cap-word* k) 0 (aref *cap-n* k) 0))
   (dotimes (i 16) (setf (aref *cap-wait* i) 0))
-  (setq *soundcnt* 0 *soundbias* #x200 *spu-mixed-to* *cycles* *spu-samples* 0 *spu-out-n* 0 *spu-acc* 0)
-  (when (= *spu-out-buf* 0) (setq *spu-out-buf* (stage-alloc 2048)))
+  (setq *soundcnt* 0 *soundbias* #x200 *spu-mixed-to* *cycles* *spu-samples* 0)
+  (spu-out-reset)
   nil)

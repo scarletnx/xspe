@@ -73,13 +73,9 @@
 (defparameter *ff-word* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *ff-latch* (make-array 2 :element-type 's32 :initial-element 0))
 
-;; the mixer's output: a block of 256 stereo frames in staging, the 16.16 frames each mixed sample is worth
-(declaim (type u32 *snd-out-buf* *snd-out-n* *snd-acc*) (type u64 *snd-samples* *snd-periods*))
-(defparameter *snd-out-buf* 0)
-(defparameter *snd-out-n* 0)
-(defparameter *snd-acc* 0)
+;; the mixer's samples since the reset
+(declaim (type u64 *snd-samples*))
 (defparameter *snd-samples* 0)
-(defparameter *snd-periods* 0)
 
 (defmacro snd-interval () `(ash 512 (- *bias-res*)))
 
@@ -142,21 +138,8 @@
   (board-schedule +ev-sound-seq+ (+ at +seq-cycles+))
   nil)
 
-(defun sound-out (l r)
-  "a mixed sample (-200h to 1FFh each side) to the host's 48 kHz blocks"
-  (declare (type s32 l r))
-  (setq *snd-acc* (+ *snd-acc* (floor (* 48000 65536 (snd-interval)) +cpu-hz+)))
-  (loop while (>= *snd-acc* #x10000)
-        do (setq *snd-acc* (- *snd-acc* #x10000))
-           (let ((ea (+ *snd-out-buf* (* 8 *snd-out-n*))))
-             (mem-write 32 ea (f32-bits (/ (float l 1.0) 512.0)))
-             (mem-write 32 (+ ea 4) (f32-bits (/ (float r 1.0) 512.0))))
-           (setq *snd-out-n* (+ *snd-out-n* 1))
-           (when (>= *snd-out-n* 256)
-             (host-audio-block 0 *snd-out-buf* 2 #x3F800000)
-             (host-audio-period *snd-periods*)
-             (setq *snd-periods* (+ *snd-periods* 1) *snd-out-n* 0)))
-  nil)
+;; a mixed sample, -200h to 1FFh a side, every SND-INTERVAL cycles, to the host's 48 kHz blocks
+(define-sound-out sound-out (:rate +cpu-hz+ (snd-interval)) (:full 512))
 
 (defun mix-side (side)
   "the sample of SIDE (0 right, 1 left): -200h to 1FFh"
@@ -182,30 +165,49 @@
 
 ;;; ---- the registers ------------------------------------------------------------------------------------
 
-(defun nr-of-byte (byte)
-  "the NR number (NR10 0 ... NR52 #x16) of the sound register byte at BYTE (060h-084h), or #xFF for none: the
-   Game Boy's registers in the GBA's halfwords [GBATEK \"GBA Sound Controller\"]"
-  (declare (type u32 byte))
-  (case byte
-    (#x60 #x00) (#x62 #x01) (#x63 #x02) (#x64 #x03) (#x65 #x04)
-    (#x68 #x06) (#x69 #x07) (#x6C #x08) (#x6D #x09)
-    (#x70 #x0A) (#x72 #x0B) (#x73 #x0C) (#x74 #x0D) (#x75 #x0E)
-    (#x78 #x10) (#x79 #x11) (#x7C #x12) (#x7D #x13)
-    (#x80 #x14) (#x81 #x15) (#x84 #x16)
-    (t #xFF)))
-
-(defun apu-read8 (byte)
-  "the sound's register byte at BYTE (060h-0A7h)"
-  (declare (type u32 byte))
-  (let ((n (nr-of-byte byte)))
-    (cond ((= byte #x84) (logior (psg-read-nr #x16) (ash *snd-master* 7)))
-          ((/= n #xFF) (psg-read-nr n))
-          ((= byte #x82) (logior *psg-vol* (ash *dma-vols* 2)))
-          ((= byte #x83) *dma-ctl*)
-          ((= byte #x88) (logand *bias-level* #xFF))
-          ((= byte #x89) (logior (logand (ash *bias-level* -8) 3) (ash *bias-res* 6)))
-          ((and (>= byte #x90) (< byte #xA0)) (aref *wv-ram* (+ (* 16 (logxor *wv-bank* 1)) (- byte #x90))))
-          (t 0))))
+;; a byte a register: the Game Boy's NR10 to NR52 (psg-read-nr counts them from NR10) in the GBA's halfwords
+;; [GBATEK "GBA Sound Controller"], the GBA's own, and the wave RAM's bank that is not playing
+(defdevice gba-sound :size #x1000000 :width 8)
+(defmacro def-nr (name byte nr)
+  `(defdevreg gba-sound ,name ,byte :access :ro :read (psg-read-nr ,nr) :write ((psg-write-nr ,nr v *cycles*))))
+(def-nr nr10 #x60 #x00)
+(def-nr nr11 #x62 #x01)
+(def-nr nr12 #x63 #x02)
+(def-nr nr13 #x64 #x03)
+(def-nr nr14 #x65 #x04)
+(def-nr nr21 #x68 #x06)
+(def-nr nr22 #x69 #x07)
+(def-nr nr23 #x6C #x08)
+(def-nr nr24 #x6D #x09)
+(def-nr nr30 #x70 #x0A)
+(def-nr nr31 #x72 #x0B)
+(def-nr nr32 #x73 #x0C)
+(def-nr nr33 #x74 #x0D)
+(def-nr nr34 #x75 #x0E)
+(def-nr nr41 #x78 #x10)
+(def-nr nr42 #x79 #x11)
+(def-nr nr43 #x7C #x12)
+(def-nr nr44 #x7D #x13)
+(def-nr nr50 #x80 #x14)
+(def-nr nr51 #x81 #x15)
+(defdevreg gba-sound soundcnt-h-low #x82 :access :ro :read (logior *psg-vol* (ash *dma-vols* 2))
+  :write ((setq *psg-vol* (logand v 3) *dma-vols* (bit-field v 2 2))))
+(defdevreg gba-sound soundcnt-h-high #x83 :place *dma-ctl* :keep #x77
+  :write ((when (= (bit-at v 3) 1) (ff-reset 0))
+          (when (= (bit-at v 7) 1) (ff-reset 1))))
+(defdevreg gba-sound nr52 #x84 :access :ro :read (logior (psg-read-nr #x16) (ash *snd-master* 7))
+  :write ((let ((was *snd-master*))
+            (setq *snd-master* (bit-at v 7))
+            (when (and (= was 0) (= *snd-master* 1)) (psg-power-on))
+            (when (and (= was 1) (= *snd-master* 0))
+              (psg-power-off)
+              (ff-reset 0) (ff-reset 1)))))
+(defdevreg gba-sound soundbias-low #x88 :place (ldb (byte 8 0) *bias-level*) :keep #xFE)
+(defdevreg gba-sound soundbias-high #x89 :access :ro
+  :read (logior (logand (ash *bias-level* -8) 3) (ash *bias-res* 6))
+  :write ((setq *bias-level* (logior (logand *bias-level* #xFF) (ash (logand v 3) 8)) *bias-res* (ash v -6))))
+(defdevreg gba-sound wave-ram (#x90 :count 16 :stride 1) :place (aref *wv-ram* (+ (* 16 (logxor *wv-bank* 1)) i)))
+(define-device-access gba-sound :read apu-read8 :write sound-write8)
 
 (defun apu-read (byte)
   "the sound's register halfword at BYTE"
@@ -217,23 +219,8 @@
    SOUNDBIAS and wave RAM"
   (declare (type u32 byte) (type u8 v))
   (psg-catch-up *cycles*)
-  (cond ((and (>= byte #x90) (< byte #xA0)) (setf (aref *wv-ram* (+ (* 16 (logxor *wv-bank* 1)) (- byte #x90))) v))
-        ((= byte #x84)
-         (let ((was *snd-master*))
-           (setq *snd-master* (bit-at v 7))
-           (when (and (= was 0) (= *snd-master* 1)) (psg-power-on))
-           (when (and (= was 1) (= *snd-master* 0))
-             (psg-power-off)
-             (ff-reset 0) (ff-reset 1))))
-        ((= byte #x88) (setq *bias-level* (logior (logand *bias-level* #x300) (logand v #xFE))))
-        ((= byte #x89) (setq *bias-level* (logior (logand *bias-level* #xFF) (ash (logand v 3) 8)) *bias-res* (ash v -6)))
-        ((= *snd-master* 0) nil)
-        ((/= (nr-of-byte byte) #xFF) (psg-write-nr (nr-of-byte byte) v *cycles*))
-        ((= byte #x82) (setq *psg-vol* (logand v 3) *dma-vols* (bit-field v 2 2)))
-        ((= byte #x83) (setq *dma-ctl* (logand v #x77))
-                       (when (= (bit-at v 3) 1) (ff-reset 0))
-                       (when (= (bit-at v 7) 1) (ff-reset 1)))
-        (t nil))
+  (when (or (= *snd-master* 1) (= byte #x84) (and (>= byte #x88) (< byte #xA0)))
+    (sound-write8 byte v))
   nil)
 
 (defun apu-write (byte v mask)
@@ -256,8 +243,8 @@
   (ff-reset 0) (ff-reset 1)
   (dotimes (f 2) (setf (aref *ff-left* f) 0 (aref *ff-word* f) 0 (aref *ff-latch* f) 0))
   (setq *snd-master* 0 *psg-vol* 0 *dma-ctl* 0 *dma-vols* 0
-        *bias-level* #x200 *bias-res* 0 *snd-out-n* 0 *snd-acc* 0 *snd-samples* 0)
-  (when (= *snd-out-buf* 0) (setq *snd-out-buf* (stage-alloc 2048)))
+        *bias-level* #x200 *bias-res* 0 *snd-samples* 0)
+  (sound-out-reset)
   (board-schedule +ev-sound-mix+ (+ *cycles* (snd-interval)))
   (board-schedule +ev-sound-seq+ (+ *cycles* +seq-cycles+))
   nil)

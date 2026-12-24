@@ -675,7 +675,9 @@ static int make_upload_ring(void)
 			    arch1.UMA) {
 				memset(&hp, 0, sizeof hp);
 				hp.Type = D3D12_HEAP_TYPE_CUSTOM;
-				hp.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
+				hp.CPUPageProperty = arch1.CacheCoherentUMA
+					? D3D12_CPU_PAGE_PROPERTY_WRITE_BACK
+					: D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
 				hp.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
 				hp.CreationNodeMask = 1;
 				hp.VisibleNodeMask = 1;
@@ -2598,7 +2600,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 	CTIL_N(dx12_cmd_unlock)();
 }
 
-void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids)
+static void dx12p_bind_textures(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids, int compute)
 {
 	uint32_t eff_srv[DX12P_TEX_UNITS], eff_smp[DX12P_TEX_UNITS], u, s, tbl_idx;
 	uint64_t eff_srv_key[DX12P_TEX_UNITS];
@@ -2718,6 +2720,14 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 	smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * DX12P_TEX_UNITS;
 	smp_gpu = heap_gpu_at(P.sampler_heap, P.sampler_inc, smp_base);
 
+	if (compute) {
+		ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(P.cl, 8, srv_gpu);
+		ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(P.cl, 9, smp_gpu);
+		ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(
+			P.cl, 10, heap_gpu_at(P.srv_heap, P.srv_inc, DX12P_MAX_IMAGES + DX12P_MAX_EXTRA_SRV));
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.srv_root_slot, srv_gpu);
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.smp_root_slot, smp_gpu);
 	if (P.smp_root_slot > 1u) {
@@ -2726,6 +2736,16 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 			heap_gpu_at(P.srv_heap, P.srv_inc, DX12P_MAX_IMAGES + DX12P_MAX_EXTRA_SRV));
 	}
 	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids)
+{
+	dx12p_bind_textures(mask, srv_ids, smp_ids, 0);
+}
+
+void CTIL_N(host_dx12p_cs_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids)
+{
+	dx12p_bind_textures(mask, srv_ids, smp_ids, 1);
 }
 
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len)

@@ -241,7 +241,10 @@
             (let ((sym (bus-named-in window '("A" "OFF" "V" "BYTES" "GIVEN"))))
               (when sym (error "DEFBUSMAP ~S: ~S's :window reads the access's ~A" prefix name sym)))))
         (unless (and (listp sizes) (null (set-difference sizes '(8 16 32 64 128))))
-          (error "DEFBUSMAP ~S: ~S's :sizes ~S are no sizes of an access" prefix name sizes)))
+          (error "DEFBUSMAP ~S: ~S's :sizes ~S are no sizes of an access" prefix name sizes))
+        ;; an access that is wider than its line crosses the end and is taken in halves, before any line is asked its size
+        (when (and sizes (every (lambda (n) (> n (* 8 (- hi lo)))) sizes))
+          (error "DEFBUSMAP ~S: ~S has ~D bytes and answers :sizes ~S alone, which cross its end: no access reaches it" prefix name (- hi lo) sizes)))
       (dolist (key '(:read :write :peek :flat)) (bus-form-check prefix name key (getf props key)))
       (dolist (key '(:read :peek :flat :before-read :after-read))
         (when (bus-named-in (getf props key) '("LINES")) (error "DEFBUSMAP ~S: ~S's ~S has LINES, and only a write has them" prefix name key)))

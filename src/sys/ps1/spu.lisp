@@ -85,15 +85,77 @@
 (declaim (type u32 *spu-capture*))
 (defparameter *spu-capture* 0)          ; the capture position, 0-1FFh
 
+;;; The registers, 16 bits each, by the names of [PSXSPX] "SPU Memory Layout" and the parts it points to. Each is kept in
+;;; *SPU-REG*; what the chip itself gives (ENVX, LSAX, ENDX, STATX, the current volumes) is read from the voices.
 (defmacro sreg (off) `(aref *spu-reg* (ash ,off -1)))   ; OFF: from 1F801C00h
 (defmacro vreg (v r) `(aref *spu-reg* (+ (* 8 ,v) (ash ,r -1))))
+
+(defdevice spu :size #x400 :width 16 :order :le
+  ;; 1A0h, 1BCh, 1BEh and from 260h on ("SPU Unknown Registers"): they keep what is written
+  :rest (sreg (logand off #x3FE)) :rest-write ((setf (sreg (logand off #x3FE)) v)))
+;; a voice
+(defdevreg spu voll  (#x000 :count 24 :stride 16) :place (vreg i 0))
+(defdevreg spu volr  (#x002 :count 24 :stride 16) :place (vreg i 2))
+(defdevreg spu pitch (#x004 :count 24 :stride 16) :place (vreg i 4))
+(defdevreg spu ssa   (#x006 :count 24 :stride 16) :place (vreg i 6))       ; the start address
+(defdevreg spu adsr1 (#x008 :count 24 :stride 16) :place (vreg i 8))
+(defdevreg spu adsr2 (#x00A :count 24 :stride 16) :place (vreg i #xA))
+(defdevreg spu envx  (#x00C :count 24 :stride 16) :place (vreg i #xC)
+  :read (logand (aref (spuv-env *spu-voices*) i) #xFFFF)
+  :write ((setf (aref (spuv-env *spu-voices*) i) (sext 16 v))))
+(defdevreg spu lsax  (#x00E :count 24 :stride 16) :place (vreg i #xE)      ; the repeat address
+  :read (ash (aref (spuv-repeat *spu-voices*) i) -3)
+  :write ((setf (aref (spuv-repeat *spu-voices*) i) (logand (* 8 v) #x7FFF8))))
+;; the whole chip. A pair is a bit a voice: 0-15, then 16-23
+(defdevreg spu mvoll #x180 :place (sreg #x180))                            ; the main volume
+(defdevreg spu mvolr #x182 :place (sreg #x182))
+(defdevreg spu evoll #x184 :place (sreg #x184))                            ; the reverb's output volume
+(defdevreg spu evolr #x186 :place (sreg #x186))
+(defdevreg spu kon   (#x188 :count 2) :place (sreg (+ #x188 (* 2 i))) :write ((spu-key-on (ash v (if (= i 0) 0 16)))))
+(defdevreg spu koff  (#x18C :count 2) :place (sreg (+ #x18C (* 2 i))) :write ((spu-key-off (ash v (if (= i 0) 0 16)))))
+(defdevreg spu pmon  (#x190 :count 2) :place (sreg (+ #x190 (* 2 i))))     ; pitch modulation
+(defdevreg spu non   (#x194 :count 2) :place (sreg (+ #x194 (* 2 i))))     ; noise
+(defdevreg spu eon   (#x198 :count 2) :place (sreg (+ #x198 (* 2 i))))     ; reverb
+(defdevreg spu endx  (#x19C :count 2) :access :ro :read (logand (ash (spuv-endx *spu-voices*) (if (= i 0) 0 -16)) #xFFFF))
+(defdevreg spu esa   #x1A2 :place (sreg #x1A2) :write ((setq *rv-cur* (logand (* 8 v) #x7FFFE))))   ; the reverb's work area
+(defdevreg spu irqa  #x1A4 :place (sreg #x1A4))
+(defdevreg spu tsa   #x1A6 :place (sreg #x1A6) :write ((setq *spu-tsa* (logand (* 8 v) #x7FFF8))))
+(defdevreg spu data  #x1A8 :place (sreg #x1A8) :write ((spu-ram-write v)))
+(defdevreg spu attr  #x1AA :place (sreg #x1AA)
+  :fields ((cd 0) (external 1) (cd-reverb 2) (external-reverb 3) (transfer 4 2) (irq 6) (reverb 7) (noise-step 8 2)
+           (noise-shift 10 4) (unmute 14) (on 15))
+  :write ((unless (logbitp 6 v) (setq *spu-stat-irq* 0))))
+(defdevreg spu ram-ctrl #x1AC :place (sreg #x1AC))
+(defdevreg spu statx #x1AE :access :ro
+  :fields ((mode 0 6 :is (devreg spu attr))
+           (irq 6 1 :is *spu-stat-irq*)
+           (dma 7 1 :is (if (>= (devfield spu attr transfer) 2) 1 0))
+           (dma-write 8 1 :is (if (= (devfield spu attr transfer) 2) 1 0))
+           (dma-read 9 1 :is (if (= (devfield spu attr transfer) 3) 1 0))
+           (capture-half 11 1 :is (if (>= *spu-capture* #x100) 1 0))))
+(defdevreg spu avoll #x1B0 :place (sreg #x1B0))                            ; the CD input's volume
+(defdevreg spu avolr #x1B2 :place (sreg #x1B2))
+(defdevreg spu bvoll #x1B4 :place (sreg #x1B4))                            ; the external input's: nothing is there
+(defdevreg spu bvolr #x1B6 :place (sreg #x1B6))
+(defdevreg spu mvolxl #x1B8 :place (sreg #x1B8))                           ; the current main volume: not computed
+(defdevreg spu mvolxr #x1BA :place (sreg #x1BA))
+(defdevreg spu reverb (#x1C0 :count 32) :place (sreg (+ #x1C0 (* 2 i))))   ; by name in RV-PARAM
+(defdevreg spu volxl (#x200 :count 24 :stride 4) :access :ro :read (logand (spu-volume-level (devreg spu voll i)) #xFFFF))
+(defdevreg spu volxr (#x202 :count 24 :stride 4) :access :ro :read (logand (spu-volume-level (devreg spu volr i)) #xFFFF))
+(define-device-access spu :read spu-read16 :write spu-registers-write)
+
+(defun spu-write16 (o h)
+  "H to the register at O, once the samples due before it are made"
+  (declare (type u32 o) (type u16 h))
+  (spu-event)
+  (spu-registers-write o h))
 
 (defun spu-irq-check (addr)
   "SPU RAM byte ADDR is accessed: IRQ9 when it is the IRQ address's 16-byte block"
   (declare (type u32 addr))
-  (let ((attr (sreg #x1AA)))
+  (let ((attr (devreg spu attr)))
     (when (and (logbitp 15 attr) (logbitp 6 attr) (= *spu-stat-irq* 0)
-               (= (logand addr #x7FFF0) (logand (* 8 (sreg #x1A4)) #x7FFF0)))
+               (= (logand addr #x7FFF0) (logand (* 8 (devreg spu irqa)) #x7FFF0)))
       (setq *spu-stat-irq* 1)
       (irq-raise +irq-spu+)))
   nil)
@@ -132,14 +194,14 @@
   (declare (type u32 base) (type s32 v))
   (let ((a (+ base (* 2 *spu-capture*))))
     (setf (aref *spu-ram* a) (logand v #xFF) (aref *spu-ram* (+ a 1)) (logand (ash v -8) #xFF))
-    (unless (= (logand (sreg #x1AC) #xC) 0)
+    (unless (= (logand (devreg spu ram-ctrl) #xC) 0)
       (spu-irq-check a)))
   nil)
 
 (defun rv-addr (off)
   "the work area's byte address OFF bytes from the current one, wrapped within ESA..7FFFEh"
   (declare (type s32 off))
-  (let* ((base (logand (* 8 (sreg #x1A2)) #x7FFFE)) (size (- #x80000 base)))
+  (let* ((base (logand (* 8 (devreg spu esa)) #x7FFFE)) (size (- #x80000 base)))
     (if (= size 0)
         base
         (+ base (mod (+ (- *rv-cur* base) off) size)))))
@@ -151,7 +213,7 @@
 
 (defun rv-write (off v)
   (declare (type s32 off v))
-  (when (logbitp 7 (sreg #x1AA))
+  (when (logbitp 7 (devreg spu attr))
     (let ((a (rv-addr off)) (x (clamp16 v)))
       (setf (aref *spu-ram* a) (logand x #xFF) (aref *spu-ram* (+ a 1)) (logand (ash x -8) #xFF))))
   nil)
@@ -162,18 +224,18 @@
                   mlcomb2 mrcomb2 dlsame drsame mldiff mrdiff mlcomb3 mrcomb3 mlcomb4 mrcomb4 dldiff drdiff mlapf1
                   mrapf1 mlapf2 mrapf2 vlin vrin))
          (k (position name names)))
-    (cond ((eq name 'vlout) '(sext 16 (sreg #x184)))
-          ((eq name 'vrout) '(sext 16 (sreg #x186)))
+    (cond ((eq name 'vlout) '(sext 16 (devreg spu evoll)))
+          ((eq name 'vrout) '(sext 16 (devreg spu evolr)))
           ((null k) (error "rv-param: ~S is no reverb register" name))
-          ((char= (char (symbol-name name) 0) #\V) `(sext 16 (sreg ,(+ #x1C0 (* 2 k)))))
-          (t `(* 8 (sreg ,(+ #x1C0 (* 2 k))))))))
+          ((char= (char (symbol-name name) 0) #\V) `(sext 16 (devreg spu reverb ,k)))
+          (t `(* 8 (devreg spu reverb ,k))))))
 
 (defun spu-reverb (lin rin)
   "a 22050 Hz step of the reverb with input LIN RIN: *RV-OUTL* *RV-OUTR*"
   (declare (type s32 lin rin))
   (spu-reverb-net (lin rin) rv-param rv-read rv-write *rv-outl* *rv-outr*)
   ;; "BufferAddress = MAX(ESA, (BufferAddress+2) AND 7FFFEh)"
-  (setq *rv-cur* (max (logand (* 8 (sreg #x1A2)) #x7FFFE) (logand (+ *rv-cur* 2) #x7FFFE)))
+  (setq *rv-cur* (max (logand (* 8 (devreg spu esa)) #x7FFFE) (logand (+ *rv-cur* 2) #x7FFFE)))
   nil)
 
 ;; the output: the mix at 44.1 kHz, the state's clock, to the ring's rate by the rule the host asks for (HOLD, as
@@ -193,26 +255,27 @@
       (aout-frame ol or)))
   nil)
 
+;; the voice (dev/audio/spu) on this chip's registers: its sides are the dry mix and the reverb's (EON)
+(define-spu-voice spu1-voice (b v)
+  :pitch (devreg spu pitch v) :modulated (if (and (> v 0) (logbitp v pmon)) 1 0) :noise (bit-at non v)
+  :adsr1 (devreg spu adsr1 v) :adsr2 (devreg spu adsr2 v)
+  :amps ((if (= (aref (spuv-phase b) v) 0) 0 (spu-volume-level (devreg spu voll v)))
+         (if (= (aref (spuv-phase b) v) 0) 0 (spu-volume-level (devreg spu volr v)))
+         (if (or (= (aref (spuv-phase b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu voll v)))
+         (if (or (= (aref (spuv-phase b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu volr v))))
+  :block-step 16 :mask #x7FFFF :fetch (v-decode v))
+
+;;; BY HAND (#4131): the sends, the CD input, the capture buffers, the reverb's half rate and the output by the main
+;;; volume. Wanted: a mix that DEFINE-MACHINE-SOUND can say (sends, a stream input, taps into sound RAM, an effect).
 (defun spu-sample ()
   "one 44.1 kHz sample of every voice, mixed"
-  (let ((attr (sreg #x1AA)) (suml 0) (sumr 0) (pmon (logior (sreg #x190) (ash (sreg #x192) 16)))
-        (non (logior (sreg #x194) (ash (sreg #x196) 16))) (eon (logior (sreg #x198) (ash (sreg #x19A) 16)))
+  (let ((attr (devreg spu attr)) (suml 0) (sumr 0) (pmon (logior (devreg spu pmon 0) (ash (devreg spu pmon 1) 16)))
+        (non (logior (devreg spu non 0) (ash (devreg spu non 1) 16))) (eon (logior (devreg spu eon 0) (ash (devreg spu eon 1) 16)))
         (revl 0) (revr 0))
     (declare (type s32 suml sumr revl revr))
     (spuv-noise-step *spu-voices* (bit-field attr 10 4) (+ 4 (bit-field attr 8 2)))
-    (dotimes (v 24)
-      (let* ((step (spuv-step *spu-voices* v (vreg v 4) (if (and (> v 0) (logbitp v pmon)) 1 0)))
-             (out (spuv-sample *spu-voices* v (bit-at non v))))
-        (declare (type s32 out))
-        (unless (= (aref (spuv-phase *spu-voices*) v) 0)
-          (let ((vl (ash (* out (spu-volume-level (vreg v 0))) -15)) (vr (ash (* out (spu-volume-level (vreg v 2))) -15)))
-            (setq suml (+ suml vl) sumr (+ sumr vr))
-            (when (logbitp v eon) (setq revl (+ revl vl) revr (+ revr vr)))))
-        (spuv-envelope *spu-voices* v (vreg v 8) (vreg v #xA))
-        ;; the pitch counter: past sample 28 the next block
-        (when (= (spuv-advance *spu-voices* v step) 1)
-          (spuv-next-address *spu-voices* v 16 #x7FFFF)
-          (v-decode v))))
+    (let ((b *spu-voices*))
+      (voices-sound (spu1-voice) suml sumr revl revr))
     ;; the CD input (ATTR.0) at AVOLL/AVOLR
     (let ((cl 0) (cr 0))
       (declare (type s32 cl cr))
@@ -224,7 +287,7 @@
       (spu-capture-write #xC00 (aref (spuv-out *spu-voices*) 3))
       (setq *spu-capture* (logand (+ *spu-capture* 1) #x1FF))
       (when (logbitp 0 attr)
-        (let ((ql (ash (* cl (sext 16 (sreg #x1B0))) -15)) (qr (ash (* cr (sext 16 (sreg #x1B2))) -15)))
+        (let ((ql (ash (* cl (sext 16 (devreg spu avoll))) -15)) (qr (ash (* cr (sext 16 (devreg spu avolr))) -15)))
           (setq suml (+ suml ql) sumr (+ sumr qr))
           (when (logbitp 2 attr) (setq revl (+ revl ql) revr (+ revr qr))))))
     ;; the reverb at 22050 Hz: two samples' input averaged, its output held for two
@@ -236,8 +299,8 @@
       (setq *rv-inl* 0 *rv-inr* 0))
     (setq *rv-phase* (logxor *rv-phase* 1))
     (setq suml (+ suml *rv-outl*) sumr (+ sumr *rv-outr*))
-    (let ((l (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 suml) (spu-volume-level (sreg #x180))) -15)) 0))
-          (r (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 sumr) (spu-volume-level (sreg #x182))) -15)) 0)))
+    (let ((l (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 suml) (spu-volume-level (devreg spu mvoll))) -15)) 0))
+          (r (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 sumr) (spu-volume-level (devreg spu mvolr))) -15)) 0)))
       (spu-out-frame l r)))
   nil)
 
@@ -248,13 +311,13 @@
     (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))
   (sched-at ev-spu *spu-next*))
 
-;;; ---- the registers -------------------------------------------------------------------------
+;;; ---- what the registers do ------------------------------------------------------------------
 
 (defun spu-key-on (bits)
   (declare (type u32 bits))
   (dotimes (v 24)
     (when (logbitp v bits)
-      (spuv-key-on *spu-voices* v (logand (* 8 (vreg v 6)) #x7FFF8))
+      (spuv-key-on *spu-voices* v (logand (* 8 (devreg spu ssa v)) #x7FFF8))
       (v-decode v)))
   nil)
 
@@ -286,44 +349,6 @@
 
 (defun spu-dma-read ()
   (logior (spu-ram-read) (ash (spu-ram-read) 16)))
-
-(defun spu-read16 (o)
-  "the SPU register at offset O (C00h-FFFh from 1F801000h)"
-  (declare (type u32 o))
-  (let ((r (- o #xC00)))
-    (cond ((and (< r #x180) (= (logand r 15) #xC)) (logand (aref (spuv-env *spu-voices*) (ash r -4)) #xFFFF))   ; ENVX
-          ((and (< r #x180) (= (logand r 15) #xE)) (ash (aref (spuv-repeat *spu-voices*) (ash r -4)) -3))        ; LSAX
-          ((= r #x19C) (logand (spuv-endx *spu-voices*) #xFFFF))
-          ((= r #x19E) (ash (spuv-endx *spu-voices*) -16))
-          ((= r #x1AE)                                  ; STATX
-           (let* ((attr (sreg #x1AA)) (mode (bit-field attr 4 2)))
-             (logior (logand attr #x3F) (ash *spu-stat-irq* 6) (if (>= *spu-capture* #x100) #x800 0)
-                     (if (>= mode 2) #x80 0) (if (= mode 2) #x100 0) (if (= mode 3) #x200 0))))
-          ((= r #x1A6) (sreg #x1A6))
-          ((and (>= r #x200) (< r #x260))               ; current voice volumes
-           (let ((v (ash (- r #x200) -2)))
-             (logand (spu-volume-level (vreg v (if (logbitp 1 r) 2 0))) #xFFFF)))
-          (t (aref *spu-reg* (ash (logand r #x3FF) -1))))))
-
-(defun spu-write16 (o h)
-  (declare (type u32 o) (type u16 h))
-  (spu-event)
-  (let ((r (- o #xC00)))
-    (setf (aref *spu-reg* (ash (logand r #x3FF) -1)) h)
-    (cond ((and (< r #x180) (= (logand r 15) #xE))
-           (setf (aref (spuv-repeat *spu-voices*) (ash r -4)) (logand (* 8 h) #x7FFF8)))
-          ((and (< r #x180) (= (logand r 15) #xC))
-           (setf (aref (spuv-env *spu-voices*) (ash r -4)) (sext 16 h)))
-          ((= r #x188) (spu-key-on h))
-          ((= r #x18A) (spu-key-on (ash h 16)))
-          ((= r #x18C) (spu-key-off h))
-          ((= r #x18E) (spu-key-off (ash h 16)))
-          ((= r #x1A6) (setq *spu-tsa* (logand (* 8 h) #x7FFF8)))
-          ((= r #x1A8) (spu-ram-write h))
-          ((= r #x1A2) (setq *rv-cur* (logand (* 8 h) #x7FFFE)))
-          ((= r #x1AA) (unless (logbitp 6 h) (setq *spu-stat-irq* 0)))
-          (t nil)))
-  nil)
 
 ;;; ---- CD audio ------------------------------------------------------------------------------
 

@@ -165,6 +165,11 @@ add_test(NAME ctil_pkg_alias COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
     -DCTIL_OPTS=@${xspe_ctil_optdir}/ctil_pkg_alias.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
     -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pkg_alias -P ${xspe_tests}/eval/pkg_alias.cmake)
+# multi-part lowering (--emit-parts): trivial <=256B functions and defstruct accessors emitted as static inline in _shared.h
+add_test(NAME lower_emit_parts_inline COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_emit_parts_inline.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+    -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/emit_parts_inline -P ${xspe_tests}/lower/emit_parts_inline.cmake)
 file(GLOB eval_rejects RELATIVE ${xspe_tests}/eval ${xspe_tests}/eval/err_*.lisp)
 foreach(f ${eval_rejects})
     get_filename_component(t ${f} NAME_WE)
@@ -927,9 +932,19 @@ add_test(NAME cmake_nvrm_sm COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
 # default XSPE_*_HOST=auto across platforms, native vs CI/dynamic (cmake/switch.cmake)
 add_test(NAME cmake_host_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostauto -P ${xspe_tests}/core/hostauto.cmake)
+# SDL 3 probe priority, same-prefix rule and Windows SDL3.dll staging (cmake/sdl3.cmake)
+add_test(NAME cmake_sdl3 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sdl3probe -P ${xspe_tests}/core/sdl3.cmake)
 # default XSPE_HOST from CMAKE_SYSTEM_PROCESSOR (cmake/hostdefault.cmake)
 add_test(NAME cmake_host_default COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostdefault.cmake)
+# the host OS facts (cmake/hostos.cmake): every system that the net host's auto takes sockets on has an arm
+add_test(NAME cmake_host_os COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostos -P ${xspe_tests}/core/hostos.cmake)
+# an ISA with no cpuhost.cmake has no kit, also in an interpreter-only build (src/files.cmake, XSPE_HOST_MISSING)
+add_test(NAME cmake_cpu_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpuhost -DGENERATOR=${CMAKE_GENERATOR} -DCC=${CMAKE_C_COMPILER}
+    -P ${xspe_tests}/cmake/cpu_host.cmake)
 # XSPE_VK_LIMITS=auto fallback to spec without vulkaninfo; explicit device stays strict (cmake/vklimits.cmake)
 add_test(NAME cmake_vklimits_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklimits_auto -P ${xspe_tests}/core/vklimits_auto.cmake)
@@ -1270,6 +1285,7 @@ foreach(area
         dev/audio/sb16
         dev/audio/sid
         dev/audio/sn76489
+        dev/audio/soundchip
         dev/audio/spu
         dev/audio/spu2
         dev/audio/tiasound
@@ -1292,6 +1308,7 @@ foreach(area
         dev/net/bt
         dev/net/c3705
         dev/net/wlan
+        dev/samples
         dev/soc/tegra
         dev/storage/ahci
         dev/storage/ata
@@ -1390,6 +1407,7 @@ foreach(area
         sys/cdc1604
         sys/cdc3600
         sys/cdc3300
+        sys/cdc48
         sys/cy205
         sys/adsp
         sys/cdsp
@@ -2487,6 +2505,11 @@ if(Python3_Interpreter_FOUND)
             --jobs ${XSPE_CTIL_WORKERS} ${_cm_cache_args})
         add_test(NAME ci_check_machines_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-machines.py $<TARGET_FILE:ctil>)
+        # the hash by which these sweeps compare keeps every difference, and the evaluator that they keep loaded
+        add_test(NAME ci_sweep_hash COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-sweep-hash.py $<TARGET_FILE:ctil>)
+        add_test(NAME ci_sweep_side COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-sweep-side.py $<TARGET_FILE:ctil>)
         # the sweep that compares a machine's decode with the one it replaces, on a toy machine with planted faults
         add_test(NAME ci_access_sweep COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-access-sweep.py $<TARGET_FILE:ctil>)

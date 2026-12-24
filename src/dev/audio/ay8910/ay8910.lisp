@@ -13,7 +13,7 @@
 
 (in-package :dev.audio.ay8910)
 
-(declaim (type (simple-array u8 (16)) *ay-regs* *ay-reg-mask*)
+(declaim (type (simple-array u8 (16)) *ay-regs*)
          (type (simple-array u16 (3)) *ay-cnt*)
          (type (simple-array u8 (3)) *ay-out*)
          (type (simple-array s16 (16)) *ay-vol-tab*)
@@ -25,10 +25,6 @@
          (type u64 *ay-writes*))
 
 (defparameter *ay-regs* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *ay-reg-mask*
-  (make-array 16 :element-type 'u8
-              :initial-contents '(#xFF #x0F #xFF #x0F #xFF #x0F #x1F #xFF
-                                  #x1F #x1F #x1F #xFF #xFF #x0F #xFF #xFF)))
 (defparameter *ay-cnt* (make-array 3 :element-type 'u16 :initial-element 0))
 (defparameter *ay-out* (make-array 3 :element-type 'u8 :initial-element 0))
 ;; Logarithmic 4-bit AY-3-8910 DAC curve (max 2730 per channel, sum <= 8190)
@@ -80,27 +76,32 @@
         *ay-env-step* (if (= *ay-env-attack* 1) 0 15))
   nil)
 
+(defdevice ay-reg :size 16 :width 8)
+(defdevreg ay-reg tone-fine   (0 :count 3 :stride 2) :place (aref *ay-regs* (* i 2)))
+(defdevreg ay-reg tone-coarse (1 :count 3 :stride 2) :place (aref *ay-regs* (+ (* i 2) 1)) :keep #x0F)
+(defdevreg ay-reg noise 6 :place (aref *ay-regs* 6) :keep #x1F)
+(defdevreg ay-reg mixer 7 :place (aref *ay-regs* 7))
+(defdevreg ay-reg level (8 :count 3) :place (aref *ay-regs* (+ i 8)) :keep #x1F)
+(defdevreg ay-reg env-fine   11 :place (aref *ay-regs* 11))
+(defdevreg ay-reg env-coarse 12 :place (aref *ay-regs* 12))
+(defdevreg ay-reg env-shape  13 :place (aref *ay-regs* 13) :keep #x0F :write ((ay-start-envelope v)))
+;; a port reads its pins while the mixer does not drive it
+(defdevreg ay-reg port-a 14 :place (aref *ay-regs* 14)
+  :read (if (logbitp 6 (aref *ay-regs* 7)) (aref *ay-regs* 14) *ay-port-a-in*))
+(defdevreg ay-reg port-b 15 :place (aref *ay-regs* 15)
+  :read (if (logbitp 7 (aref *ay-regs* 7)) (aref *ay-regs* 15) *ay-port-b-in*))
+(define-device-access ay-reg)
+
 (defun ay-write-data (v)
   "write masked byte V into currently selected AY-3-8910 register"
   (declare (type u8 v))
-  (let* ((r *ay-addr*)
-         (mv (logand v (aref *ay-reg-mask* r))))
-    (declare (type u8 r mv))
-    (setf (aref *ay-regs* r) mv)
-    (setq *ay-writes* (+ *ay-writes* 1))
-    (when (= r 13)
-      (ay-start-envelope mv)))
+  (setq *ay-writes* (+ *ay-writes* 1))
+  (ay-reg-write *ay-addr* v)
   nil)
 
 (defun ay-read-data ()
   "read currently selected AY-3-8910 register (ports A/B return external pins when configured as input)"
-  (let ((r *ay-addr*) (r7 (aref *ay-regs* 7)))
-    (declare (type u8 r r7))
-    (cond ((= r 14)
-           (if (logbitp 6 r7) (aref *ay-regs* 14) *ay-port-a-in*))
-          ((= r 15)
-           (if (logbitp 7 r7) (aref *ay-regs* 15) *ay-port-b-in*))
-          (t (aref *ay-regs* r)))))
+  (ay-reg-read *ay-addr*))
 
 (defun ay-set-port-a (v)
   "set external input pins on Port A"
@@ -117,79 +118,33 @@
 (defun ay-port-a-out () (aref *ay-regs* 14))
 (defun ay-port-b-out () (aref *ay-regs* 15))
 
-(defun ay-step ()
-  "advance AY-3-8910 tone, noise and envelope generators by one PSG clock (clock / 8)"
-  ;; Three 12-bit tone counters
-  (dotimes (ch 3)
-    (let* ((rlo (* ch 2))
-           (per (logior (aref *ay-regs* rlo) (ash (logand (aref *ay-regs* (+ rlo 1)) #x0F) 8)))
-           (lim (if (= per 0) 1 per))
-           (c (+ (aref *ay-cnt* ch) 1)))
-      (declare (type u8 rlo) (type u16 per lim c))
-      (if (>= c lim)
-          (setf (aref *ay-cnt* ch) 0
-                (aref *ay-out* ch) (logxor (aref *ay-out* ch) 1))
-          (setf (aref *ay-cnt* ch) c))))
-  ;; 5-bit noise counter + 17-bit LFSR (taps at bits 0 and 3)
-  (let* ((nper (logand (aref *ay-regs* 6) #x1F))
-         (nlim (if (= nper 0) 2 (* nper 2)))
-         (nc (+ *ay-noise-cnt* 1)))
-    (declare (type u8 nper nlim nc))
-    (if (>= nc nlim)
-        (let* ((lfsr *ay-noise-lfsr*)
-               (fb (logand (logxor lfsr (ash lfsr -3)) 1))
-               (next (logior (ash lfsr -1) (ash fb 16))))
-          (declare (type u32 lfsr fb next))
-          (setq *ay-noise-cnt* 0
-                *ay-noise-lfsr* (if (= next 0) 1 next)
-                *ay-noise-out* (logand *ay-noise-lfsr* 1)))
-        (setq *ay-noise-cnt* nc)))
-  ;; 16-bit envelope counter
-  (when (= *ay-env-holding* 0)
-    (let* ((eper (logior (aref *ay-regs* 11) (ash (aref *ay-regs* 12) 8)))
-           (elim (if (= eper 0) 1 eper))
-           (ec (+ *ay-env-cnt* 1)))
-      (declare (type u16 eper elim ec))
-      (if (>= ec elim)
-          (progn
-            (setq *ay-env-cnt* 0)
-            (if (= *ay-env-attack* 1)
-                (if (< *ay-env-step* 15)
-                    (setq *ay-env-step* (+ *ay-env-step* 1))
-                    (if (= *ay-env-cont* 0)
-                        (setq *ay-env-step* 0 *ay-env-holding* 1)
-                        (if (= *ay-env-hold* 1)
-                            (progn (when (= *ay-env-alt* 1) (setq *ay-env-step* 0))
-                                   (setq *ay-env-holding* 1))
-                            (if (= *ay-env-alt* 1)
-                                (setq *ay-env-attack* 0 *ay-env-step* 15)
-                                (setq *ay-env-step* 0)))))
-                (if (> *ay-env-step* 0)
-                    (setq *ay-env-step* (- *ay-env-step* 1))
-                    (if (= *ay-env-cont* 0)
-                        (setq *ay-env-step* 0 *ay-env-holding* 1)
-                        (if (= *ay-env-hold* 1)
-                            (progn (when (= *ay-env-alt* 1) (setq *ay-env-step* 15))
-                                   (setq *ay-env-holding* 1))
-                            (if (= *ay-env-alt* 1)
-                                (setq *ay-env-attack* 1 *ay-env-step* 0)
-                                (setq *ay-env-step* 15)))))))
-          (setq *ay-env-cnt* ec))))
-  nil)
+(defmacro ay-period (low mask)
+  "the 16-bit period in registers LOW and LOW + 1, whose high byte has the bits MASK; 0 counts as 1"
+  `(max 1 (logior (aref *ay-regs* ,low) (ash (logand (aref *ay-regs* (+ ,low 1)) ,mask) 8))))
 
-(defun ay-sample ()
-  "return current mixed signed mono sample across channels A, B, C (range -8190..+8190)"
-  (let ((r7 (aref *ay-regs* 7))
-        (sum 0))
-    (declare (type u8 r7) (type s32 sum))
-    (dotimes (ch 3)
-      (let* ((tone-on (or (logbitp ch r7) (= (aref *ay-out* ch) 1)))
-             (noise-on (or (logbitp (+ ch 3) r7) (= *ay-noise-out* 1)))
-             (volreg (aref *ay-regs* (+ 8 ch)))
-             (lvl (if (logbitp 4 volreg) *ay-env-step* (logand volreg #x0F)))
-             (amp (aref *ay-vol-tab* lvl)))
-        (declare (type u8 volreg lvl) (type s16 amp))
-        (if (and tone-on noise-on)
-            (setq sum (+ sum amp))
-            (setq sum (- sum amp)))))
-    sum))
+(defvoice ay-tone (ch 3)
+  (:every (ay-period (* ch 2) #x0F) :up (aref *ay-cnt* ch))
+  (:toggle (aref *ay-out* ch))
+  ;; register 7: a bit that is 1 takes the tone (0-2) or the noise (3-5) out of the channel; without both it stays up
+  (:square (and (or (logbitp ch (aref *ay-regs* 7)) (= (aref *ay-out* ch) 1))
+                (or (logbitp (+ ch 3) (aref *ay-regs* 7)) (= *ay-noise-out* 1)))
+           (let ((volume (aref *ay-regs* (+ 8 ch))))
+             (declare (type u8 volume))
+             (aref *ay-vol-tab* (if (logbitp 4 volume) *ay-env-step* (logand volume #x0F))))))
+
+(defvoice ay-noise ()                   ; 17 bits, taps at bits 0 and 3, at half the tones' clock
+  (:every (* 2 (max 1 (logand (aref *ay-regs* 6) #x1F))) :up *ay-noise-cnt*)
+  (:shift *ay-noise-lfsr* :right 17 (logand (logxor *ay-noise-lfsr* (ash *ay-noise-lfsr* -3)) 1))
+  (:set *ay-noise-out* (logand *ay-noise-lfsr* 1)))
+
+(defvoice ay-envelope ()                ; the ten shapes, by register 13's bits: continue, attack, alternate, hold
+  (:while (= *ay-env-holding* 0))
+  (:every (ay-period 11 #xFF) :up *ay-env-cnt*)
+  (:ramp *ay-env-step* 0 15 :up *ay-env-attack* :stopped *ay-env-holding*
+         ((= *ay-env-cont* 0) 0)
+         ((and (= *ay-env-hold* 1) (= *ay-env-alt* 1)) :start)
+         ((= *ay-env-hold* 1) :stay)
+         ((= *ay-env-alt* 1) :turn)
+         (t :again)))
+
+(defsoundchip ay8910 :divider 8 :reset (ay-reset) :step (ay-step) :out ((ay-sample)) :voices (ay-tone ay-noise ay-envelope))

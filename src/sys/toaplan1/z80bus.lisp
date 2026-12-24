@@ -38,30 +38,14 @@
       (mem-read 8 (+ +srom+ (mod off *srom-size*)))
       #x76))
 
-;;; ---- Z80 Bus Callbacks (redefining src/isa/z80/bus.lisp) ---------------------------------------
+;;; ---- Z80 bus (redefining src/isa/z80/bus.lisp) -------------------------------------------------
 
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (cond
-      ((< z #x8000) (z80-srom-read z))
-      ((and (>= z #x8000) (< z #x8800)) (mem-read 8 (+ +shram+ (- z #x8000))))
-      ((= z #xC001) (ym2151-read-status))
-      (t #xFF))))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (cond
-      ((and (>= z #x8000) (< z #x8800)) (mem-write 8 (+ +shram+ (- z #x8000)) v))
-      ((= z #xC000) (ym2151-write-addr v))
-      ((= z #xC001)
-       (ym2151-write-data v)
-       (setf (z80-irq *z80*) (ym2151-irq-p)))
-      (t nil)))
-  nil)
+(defbusmap isa.z80::z80-bus (:bits 16 :sizes (8) :open #xFF)
+  (rom     #x0000 #x8000 :read (z80-srom-read off))
+  (shared  #x8000 #x0800 :ram +shram+)
+  (opm-adr #xC000 1 :write (ym2151-write-addr v))
+  (opm-dat #xC001 1 :read (ym2151-read-status) :write (ym2151-write-data v)
+                    :after-write (setf (z80-irq *z80*) (ym2151-irq-p))))
 
 (defun isa.z80::z80-io-read8 (port)
   (declare (type u32 port) (ignore port))

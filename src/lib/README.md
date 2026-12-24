@@ -16,6 +16,7 @@ uses it and adds what is its own.
 | `gstruct.lisp` | `define-guest-struct`, `guest-ref`, `guest-set`, `guest-offset`, `guest-sizeof`: layouts in guest memory, by name, expanded to plain accesses |
 | `hosts.lisp` | the `defhost`s of host files read into guest memory, the command line, text output; in-memory references (`ref-host-file-put`); `arg-file-load`, a file a command-line argument names, its size held to limits and read whole |
 | `audout.lisp` | the audio state's output ([docs/audio.md](../../docs/audio.md)): the host's ring written in place in the host's sample format (s16le, s16be, s8, u8), its periods committed and given back (`host-audio-info`, `-open`, `-commit`, `-played`), a host that is a card waited for (`-wait`); `audio-put`, one 48 kHz f32 stream over it |
+| `sound.lisp` | a machine's sound output, declared (`define-machine-sound`): which chips the machine has, their clocks, the mix, the frames for the host; it makes the machine's power-on and advance. What is true of a chip on every board stands in the chip's file (`defsoundchip`, [soundchip.lisp](../core/soundchip.lisp)) |
 | `media.lisp` | the media layer's `defhost`s: encoded audio packets to 16-bit PCM, pictures to ARGB, RGBA, RGB or grey pixels with their colour components and model (FFmpeg in the unix resolute's `media.c`); a stand-in decoder for the tests |
 | `inflate.lisp` | zlib (RFC 1950) and DEFLATE (RFC 1951), guest to guest, Adler-32 checked |
 | `deflate.lisp` | DEFLATE and zlib compression, guest to guest: one block of the fixed Huffman codes over an LZ77 hash chain in the 32 KiB window |
@@ -33,6 +34,7 @@ uses it and adds what is its own.
 | `cfi.lisp` | DWARF call frame information of a loaded module: `.eh_frame_hdr`'s table, `.eh_frame`'s CIEs and FDEs, each function's CFA rows and saved registers, its LSDA's call sites and landing pads (`XSPE_CFI`, not in every build) |
 | `jclass.lisp` | Java class files ([JVMS21] chapter 4): the version, the constant pool, fields, methods and their `Code` attributes, indexed in guest memory; the `StackMapTable` located, not read or trusted (no verifier) |
 | `iso.lisp` | ISO 9660: the volume, directories, multi-extent files, lookup by path, the Joliet tree for a machine that asks for it; `iso-read`, which a machine with encrypted discs defines again |
+| `ogg.lisp` | Ogg pages to the packets of one logical stream ([RFC3533]): CRCs checked, lost and cut pages reported, other streams passed over, chaining followed. `XSPE_OGG`, not in every build |
 | `psf.lisp` | PARAM.SFO (PSF): little-endian key/value metadata reader (`psf-check`, `psf-find`, `psf-entry`, `psf-copy-string`, `psf-int`) and writer (`psf-build`) shared by the PS3 (its loader, cellGame, cellSaveData) and the window title of the PS3, PS4, PS5 and PSP (`src/run/machine.lisp`) |
 | `ebcdic.lisp` | EBCDIC code pages 037 and 1047 to Latin-1 and back (`ebcdic-latin1`, `latin1-ebcdic`, `ebcdic1047-latin1`, `latin1-ebcdic1047`) for the IBM machines' consoles, printers and cards |
 | `net.lisp` | the network state: the sockets of a machine on a backend that knows no machine (`loop`: loopnet; `off`: no socket), a constant count for each machine (`XSPE_MACHINE_NET_SOCKETS`, 32 when the machine names none), the call's address (IPv4 and IPv6, with a sub-port under the port: the Vita's P2P virtual port, 0 elsewhere), the options and their kinds, the poll set, Linux's numbers; each machine's socket layer lays its own descriptors, sockaddrs and errors over it |
@@ -44,7 +46,8 @@ The cryptographic algorithms in package `LIB` (`sha1.lisp`, `aes-modes.lisp`, `m
 after `media.lisp`. The Opus decoder is an area of its own, `src/lib/opus` (package `LIB.OPUS`, its [README](opus/README.md)), loaded
 only by the machines that decode Opus; so is the Mii, `src/lib/mii` (package `LIB.MII`, its [README](mii/README.md)),
 loaded by the machines with Miis. ACPI tables and AML are one too, `src/lib/acpi` (package `LIB.ACPI`, its
-[README](acpi/README.md)), loaded by the machines with ACPI and by tools/acpi.
+[README](acpi/README.md)), loaded by the machines with ACPI and by tools/acpi. The Vorbis decoder is `src/lib/vorbis` (package
+`LIB.VORBIS`, its [README](vorbis/README.md)), which no machine loads yet.
 
 The flattened devicetree is another, `src/lib/fdt` (package `LIB.FDT`, its [README](fdt/README.md)): blobs and
 sources read and written as dtc 1.7.1 does, and a machine's tree built from Lisp; loaded by the machines that boot

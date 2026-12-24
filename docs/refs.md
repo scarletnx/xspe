@@ -129,6 +129,7 @@
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
 * [Projects read as facts references](#projects-read-as-facts-references)
+  * [3DO Portfolio (src/os/portfolio, src/sys/threedo)](#3do-portfolio-srcosportfolio-srcsysthreedo)
 * [Measurements](#measurements)
 * [Android (docs/android.md)](#android-docsandroidmd)
   * [Android arm64 HLE (src/os/android, src/sys/android/arm64)](#android-arm64-hle-srcosandroid-srcsysandroidarm64)
@@ -455,6 +456,12 @@ they belong to.
   by a callee, RSP 16-aligned at a call): src/core/abi.lisp's
   `sysv-x86-64`, which the PS4/PS5 HLE and the x86-64 host's register map
   read. *From memory, as the numbers above.*
+- **[ANDROIDABI]** Google. *Android ABIs*, the NDK guide,
+  https://developer.android.com/ndk/guides/abis (read 2026-12-24), sections
+  "x86" and "x86_64": both have MMX, SSE to SSE3, SSSE3, SSE4.1, SSE4.2 and
+  POPCNT (x86_64 also CMPXCHG16B and LAHF-SAHF). Content licence CC BY 2.5
+  *(unverified)*. The CPU features of an x86 Android kit with none named
+  (cmake/hostcpu.cmake).
 - **[I386PSABI]** H.J. Lu, M. Matz, J. Hubicka, A. Jaeger, M. Mitchell (eds.).
   *System V Application Binary Interface, Intel386 Architecture Processor
   Supplement*, version 1.1, https://gitlab.com/x86-psABIs/i386-ABI, chapter
@@ -2000,7 +2007,8 @@ they belong to.
   `sm86.decode` (its encodings are [NAK]'s); `src/nx/hle/svc/hos.svc`, which
   tools/isagen/svcgen.lisp reads (cmake/horizon.cmake: src/os/horizon/gen/svc.lisp as
   committed is what it writes from commit
-  `9ef32632dafe236dc06939e93b9ac1e3a4e366fd`, as is src/sys/vita/gen/nid.lisp
+  `9ef32632dafe236dc06939e93b9ac1e3a4e366fd`, with the lines that its
+  *SVC-AMENDED* reads in place of that file's own, as is src/sys/vita/gen/nid.lisp
   from that commit's `src/vita/hle/*.hook`, by tools/isagen/vnidgen.lisp), and `tools/svcgen/svcgen.c`, which
   xspe's tools/isagen/svcgen.lisp ports: both carry Eden's `tools/svc_generator.py`
   (its declarations and register allocation, GPL-3.0-or-later and
@@ -4623,6 +4631,24 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
 - **[RFC7845]** T. Terriberry, R. Lee, R. Giles. *Ogg Encapsulation for the
   Opus Audio Codec*. RFC 7845, April 2016. Section 5.1.1, the channel mapping
   of a multistream decoder.
+- **[VORBIS1]** Xiph.Org Foundation. *Vorbis I specification*, the edition
+  of July 4, 2020, https://xiph.org/vorbis/doc/Vorbis_I_spec.html. The
+  decoder (src/lib/vorbis).
+- **[RFC3533]** S. Pfeiffer. *The Ogg Encapsulation Format Version 0*. RFC
+  3533, May 2003. Pages, lacing, the CRC, multiplexing and chaining
+  (src/lib/ogg.lisp).
+- **[LIBVORBIS]** libvorbis 1.3.7, BSD-3-Clause, Copyright (c) 2002-2020
+  Xiph.org Foundation,
+  https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.gz. Ported
+  into src/lib/vorbis: the codeword assignment (`_make_words`,
+  lib/sharedbook.c), the inverse dB table (lib/floor1.c), and the order of
+  operations of the floor 0 curve (lib/lsp.c, lib/floor0.c) and of the
+  position trimming (lib/block.c). The reference that the tests compare with
+  is the host's libvorbis.
+- **[FATE-VORBIS]** FFmpeg's FATE samples, https://fate-suite.ffmpeg.org/vorbis/
+  (cpmfile.json `fate-vorbis-*`, their SHA-512; fetched 2026-12-24), and the
+  tolerance of tests/fate/vorbis.mak (FFmpeg n7.1). Public test data, kept in
+  the package cache, never in git (cmake/vorbis.cmake).
 - **[OPUSVEC]** The Opus test vectors of [RFC8251] section 11,
   https://www.ietf.org/proceedings/98/slides/materials-98-codec-opus-newvectors-00.tar.gz
   (cpmfile.json `opus-testvectors`, its SHA-512). Public test data, kept in
@@ -7963,6 +7989,30 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
 
 ## Projects read as facts references
 
+### 3DO Portfolio (src/os/portfolio, src/sys/threedo)
+
+No leaked Portfolio source is a source, and no 3DO header that is marked confidential.
+
+- **[3DOKIT]** 3dokit, https://github.com/vs-sr-dev/3dokit, commit `41b15a53f875659305374df66a9dc7a388b17b04`,
+  MIT (Copyright (c) 2026 Samuele Voltan). Interface facts, names and numbers; its README says that they were
+  generated from the SDK's headers; none of its text is taken. Read for: software interrupt numbers, folio vector
+  slots and names, structure offsets, error values, the kernel's behaviour, the big-endian ARM60, the 3DO AIF image
+  (`aif.py`) and the Opera filesystem (`disc.py`). Four list functions of `src/os/portfolio/mem.lisp` are derived
+  from its `runtime/pf_kernel.cpp` and carry its copyright and license. Provenance: its README says that
+  `sdk_tables.py` holds numbers and names "as the 3DO SDK declares them" (from the 1.2, 1.3 and 2.5 SDKs' headers and
+  libraries), and that the system's behaviour is read from disassembly of its images. It does not say under what terms
+  its author had the SDK. What rests on that behaviour alone: `src/os/portfolio/README.md`, "Sources".
+- **[3DOSWI]** 3DO Development Repo, "Software interrupts" of Portfolio,
+  https://3dodev.com/documentation/software/opera/portfolio_os/software_interrupts, CC BY-SA 4.0, last changed
+  2022-11-07, read 2026-12-24: software interrupt numbers and prototypes. The page names an SDK header for most
+  rows, and patent US 5502462 for many Graphics rows.
+- **[3DOAIF]** 3DO Development Repo, "3DO AIF header",
+  https://3dodev.com/documentation/file_formats/sdk/3do_aif_header, CC BY-SA 4.0, read 2026-12-24: the binary
+  header at +`$80`. The SDK archive that the page links to is not a source.
+- **[ARMAIF]** ARM Limited, *ARM Software Development Toolkit Version 2.50 Reference Guide*, DUI 0041C (1997, 1998),
+  chapter 13 "ARM Image Format", https://3dodev.com/_media/documentation/hardware/arm_image_format.pdf, ARM's
+  copyright, facts only: the header's words and how an image relocates and zeroes itself.
+
 - **[RUFFLE]** Ruffle (`ruffle-rs/ruffle`), https://github.com/ruffle-rs/ruffle,
   https://ruffle.rs, MIT or Apache-2.0 (`LICENSE.md`), commit
   `1fa47f6ea63ffefccdcb27787c9c343deb6d37b0` (2026-12-14, the release
@@ -8342,7 +8392,13 @@ code is never translated or copied. Cite the file and the commit.
   the slots that it goes on using): src/dev/soc/tegra/se.lisp and
   src/sys/nx/soc. Also tegra_mc.hpp (the memory controller's
   carve-outs and their REG_CTRLs, SECURITY_BOM_HI):
-  src/dev/soc/tegra/mc.lisp.
+  src/dev/soc/tegra/mc.lisp. Read 2026-12-24 at the same commit, for facts
+  only: libraries/libmesosphere, source/svc/kern_svc_address_arbiter.cpp,
+  source/arch/arm64/svc/kern_svc_address_arbiter_asm.s and
+  include/mesosphere/kern_k_address_arbiter.hpp (WaitForAddress's value has
+  64 bits, in a 32-bit program R2 and R5; WaitIfEqual64 compares them all,
+  the other types the low 32, signed): src/os/horizon/kernel/sync.lisp and
+  tools/isagen/svcgen.lisp.
 
 - **[HEKATE]** CTCaer and contributors. hekate, the Nintendo Switch
   bootloader, and its BDK, https://github.com/CTCaer/hekate, GPL-2.0-only,
