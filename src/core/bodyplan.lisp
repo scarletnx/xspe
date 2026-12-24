@@ -78,7 +78,10 @@
            (fields (loop for x in operands for c in classes
                          collect (cons x (if (eq c :count) (1- (integer-length *body-lane*)) *body-lane*)) when (eq c :any) collect (cons (body-above x) 8)))
            (assume (loop for x in operands for c in classes when (eq c :divisor) return `(and (< 0 ,x) (< ,x ,(ash 1 (1- *body-lane*))))))
-           (r (funcall *body-prover* (if (member (car form) '(= /= < <= > >=)) `(b2i ,whole) `(wrap ,*body-lane* ,whole)) step fields assume (+ *body-lane* 8))))
+           (low (lambda (x) `(wrap ,*body-lane* ,x)))
+           ;; a float's word is its lane already: both sides so, that the two are read as one form
+           (r (funcall *body-prover* (if (member (car form) '(= /= < <= > >=)) `(b2i ,whole) (funcall low whole))
+                       (if (member (car form) *body-floats*) (funcall low step) step) fields assume (+ *body-lane* 8))))
       (if (eq (car r) :proved) t (list whole r))))
 
   (defun body-prove-word (word form)
