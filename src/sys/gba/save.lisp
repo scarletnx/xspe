@@ -57,7 +57,7 @@
     (4 #x200) (5 #x2000) (t (save-chip-bytes *save-kind*))))
 
 ;; SAVE-READ and SAVE-WRITE: the byte at A (0E000000h-0FFFFFFFh)
-(define-save-chip :at save-at :read save-read :erase flash-erase :write save-write :store +save-base+
+(define-save-chip :at save-at :read save-read :erase flash-erase :write save-write :commands flash-command :store +save-base+
                   :kind *save-kind* :size (save-size) :phase *flash-phase* :cmd *flash-cmd* :id *flash-id*
                   :bank *flash-bank* :dirty *save-dirty*)
 
