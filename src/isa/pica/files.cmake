@@ -12,6 +12,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/y2rpx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cmd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/draw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/derive.lisp
