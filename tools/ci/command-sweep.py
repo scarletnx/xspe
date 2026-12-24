@@ -138,6 +138,29 @@ def structures(texts):
     return out
 
 
+def made_by_forms(texts, types, elements):
+    """the variables that a DEFDEVREG (its :VAR, or *DEVICE-NAME*) and DEFINE-EVENT-SLOTS (the clock) declare, into TYPES and ELEMENTS"""
+    devices = {}
+    forms = [acc.read_form(t, m.start())[0] for t in texts for m in re.finditer(r'\((?:defdevice|defdevreg|define-event-slots)\s', t)]
+    for form in forms:
+        if form[0].lower() == 'defdevice':
+            devices[bare(form[1])] = dict(zip([str(x).lower() for x in form[2::2]], form[3::2]))
+    for form in forms:
+        if form[0].lower() == 'define-event-slots':
+            types.update({'*now*': 64, '*next-event*': 64})
+        if form[0].lower() != 'defdevreg' or bare(form[1]) not in devices:
+            continue
+        device, options = devices[bare(form[1])], dict(zip([str(x).lower() for x in form[4::2]], form[5::2]))
+        if ':state' in device or ':place' in options:
+            continue
+        name = str(options.get(':var', f'*{bare(form[1])}-{form[2]}*')).lower()
+        width = int(options.get(':width', device.get(':width', 32)))
+        if isinstance(form[3], list) and ':count' in [str(x).lower() for x in form[3]]:
+            elements.setdefault(name, width)
+        else:
+            types.setdefault(name, width)
+
+
 def bounds(bits):
     return f'{bits} {bits.lo} {bits.hi}' if isinstance(bits, acc.Range) else f'{bits}'
 
@@ -419,6 +442,7 @@ def sweep(args, root, work) -> int:
     # the state: the scalars, the arrays, the slots of the structures
     elements = {}
     types = acc.declared_types([*texts.values(), old, new], elements)
+    made_by_forms([*texts.values(), old, new], types, elements)
     shapes = structures(texts.values())
     fixed = {bare(f) for f in args.fixed}
     scalars, arrays, structs = {}, [], []

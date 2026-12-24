@@ -12,12 +12,14 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[1]
-CORE = 'package types bits rules float dioph dtree fmode undef refusal host native console mem isa commands'.split()
+CORE = 'package types bits rules float dioph dtree fmode undef refusal host native console mem isa regs devreg commands'.split()
 
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
 (defstruct (chip (:conc-name chip-)) (mode 0 :type u8) (left 0 :type u32) (at 0 :type u32) (word 0 :type u32) (sum 0 :type u32) (wide 0 :type u64))
 (defparameter *chip* (make-chip))
+(defdevice port :size 8 :width 8)
+(defdevreg port level 0 :var *level*)
 (defun chip-kick (x) (setf (chip-sum *chip*) x) 0)
 """
 HEAD = """(in-package :toy)
@@ -41,7 +43,7 @@ OLD = HEAD + """
                      (2 (if (= b (logxor *addr* #xC3)) #x47 #x4E))
                      (t #xFF)))
              (#x20 (if (< step 4) (progn (setf (aref *kept* step) b) 2) (chip-kick step)))
-             (#x40 (setf (aref *tone* 2) (sext 8 b)) (if (< *bias* 0) 1 (logand (aref *tone* (logand step 7)) #xFF)))
+             (#x40 (setf (aref *tone* 2) (sext 8 b)) (if (< *bias* 0) *level* (logand (aref *tone* (logand step 7)) #xFF)))
              (t #xFF)))))
 (defun toy-take (c w)
   (declare (type chip c) (type u32 w))
@@ -58,7 +60,7 @@ NEW = HEAD + """
 (definsn toy-card check "00010000" (:then ((setq *addr* b) #x5A) ((if (= b (logxor *addr* #xC3)) #x47 #x4E))))
 (definsn toy-card keep  "00100000" (:then (:times 3 (setf (aref *kept* (+ i 1)) b) 2) (:times t (chip-kick (+ i 4)))))
 (definsn toy-card tone  "01000000"
-  (:then (:times t (setf (aref *tone* 2) (sext 8 b)) (if (< *bias* 0) 1 (logand (aref *tone* (logand (+ i 1) 7)) #xFF)))))
+  (:then (:times t (setf (aref *tone* 2) (sext 8 b)) (if (< *bias* 0) *level* (logand (aref *tone* (logand (+ i 1) 7)) #xFF)))))
 (define-commands toy-card :item toy-item)
 (defun toy-byte (step b)
   (declare (type u32 step) (type u8 b))
@@ -89,7 +91,8 @@ CASES = [
     ('an answer in one mode alone', CARD, [], [('(= *mode* 3) #x80 0', '(= *mode* 3) #x81 0')], 1, 'sequences differ'),
     ('a place in a signed table', CARD, [], [('(logand (+ i 1) 7)', '(logand (+ i 2) 7)')], 1, 'sequences differ'),
     ('a signed value that is kept', CARD, [], [('(setf (aref *tone* 2) (sext 8 b))', '(setf (aref *tone* 2) b)')], 1, 'sequences differ'),
-    ('a sign', CARD, [], [('(< *bias* 0) 1', '(< *bias* 1) 1')], 1, 'sequences differ'),
+    ('a sign', CARD, [], [('(< *bias* 0)', '(< *bias* 1)')], 1, 'sequences differ'),
+    ("a register's variable", CARD, [], [('*level* (logand', '(logand *level* 127) (logand')], 1, 'sequences differ'),
     ("a function's argument", CARD, [], [('(chip-kick (+ i 4))', '(chip-kick (+ i 5))')], 1, 'events (CHIP-KICK'),
     ('a mode of the unit', WORDS, [], [('(= (chip-mode c) 2)', '(= (chip-mode c) 1)')], 1, 'sequences differ'),
     ('a field of too many bits', WORDS, [], [('value:8"', 'value:8" (:doc "x")'), ('------ n:2', '----- n:3')], 1,
