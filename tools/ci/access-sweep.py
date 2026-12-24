@@ -104,6 +104,8 @@ HANGS = 'it writes nothing for'
 LOADS = []  # the seconds that a side took to load, of each run
 FULL = 3  # so many settings see every address: the first values and two random ones
 TRIES = 40  # so many limits are looked for
+# the evaluator's errors that name the number and what it had to be
+REFUSED = re.compile(r'(\d+),? (?:is )?not of (?:declared )?type (?:U|\(UNSIGNED-BYTE )(\d+)|index (\d+) out of range for vector of length (\d+)')
 BASELINE = 'src/dev/dev/dev.lisp'
 ACCESS = re.compile(r'read|write|peek|poke|fetch|code-p|rom-p|load|store|-(?:in|out)(?:8|16|32)?$', re.I)
 DEFUN = re.compile(r'^\s*\(defun\s+([^\s()]+)\s+\(([^()]*(?:\([^()]*\)[^()]*)*)\)', re.M)
@@ -1271,20 +1273,24 @@ def main() -> int:
                 if not code or not where:
                     return limits
                 f = next(f for f in functions if f.name == where[-1][0])
-                found = culprit(files, tag, limits, f, int(where[-1][1]))
+                found = culprit(files, tag, limits, f, int(where[-1][1]), out, why)
                 if found:
                     because[found[0]] = re.sub(r'\S*/', '', why.strip().splitlines()[-1])[-170:] if why.strip() else f'exit code {code}'
                     limits = (limits[0], {**limits[1], found[0]: found[1]})
                 else:
-                    dropped[f.name] = f'{stop_at(files, tag, limits, out)}: {why.splitlines()[0][-300:] if why else ""}'
+                    at = f'{bare(f.name)}.{f.params[f.at][0]}' if f.at is not None else None
+                    dropped[f.name] = (f'{stop_at(files, tag, limits, out)}: {why.splitlines()[0][-300:] if why else ""}'
+                                       + (f"\n    --among '{at}=LOW..HIGH/STEP' where its callers pass only these: see them"
+                                          if at and at not in stored else ''))
                     functions.remove(f)
                     if not functions:
                         return limits
                 out, why, code = run(args.ctil, root, files, make(limits)[1], work / f'{tag}-old.lisp', args.timeout, [])
             return limits
 
-        def culprit(files, tag, limits, f, k):
-            """(quantity, what the old side needs to know of it) for the function F, which stops in the setting K; None: nothing helps"""
+        def culprit(files, tag, limits, f, k, out, why):
+            """(quantity, what the old side needs to know of it) for the function F, which stops in the setting K with the output OUT and
+            the error WHY; None: nothing helps"""
             given = {**stored, **limits[1]}
             row = make(limits)[0][k]
             names = [*variables, *places]
@@ -1328,6 +1334,14 @@ def main() -> int:
                     low = max([low, *(n for n in tried if n < high)])
                 return high
 
+            m = REFUSED.search(why)
+            if m:  # the error names the limit where an argument or a variable is itself the number that it refuses
+                refused, top = int(m[1] or m[3]), 1 << int(m[2]) if m[2] else int(m[4])
+                tried = stop_at(files, tag, limits, out).partition(' arguments ')[2].split()
+                same = [('all', f'{bare(f.name)}.{p}') for j, ((p, _), x) in enumerate(zip(f.params, tried)) if j != f.at and x == f'{refused:X}']
+                for reason in same + [('row', j) for j, x in enumerate(row or ()) if x == refused]:
+                    if top > 1 and runs((), reason, ('below', top)):
+                        return quantity(names[reason[1]]) if reason[0] == 'row' else reason[1], ('below', top)
             if f.eights:  # is it the accesses of 8 bytes?
                 size = next(p for p, _ in f.params if p in SIZE_NAMES)
                 less = f'{bare(f.name)}.{size}', ('among', tuple(n * (8 if size in f.in_bits else 1) for n in (1, 2, 4)))
