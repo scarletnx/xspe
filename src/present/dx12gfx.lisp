@@ -807,6 +807,10 @@
   (declare (type u64 address) (ignore address))
   1)
 
+(defun present-replay-invalidate-rect (address stride row-bytes rows)
+  (declare (type u64 address) (type u32 stride row-bytes rows) (ignore address stride row-bytes rows))
+  0)
+
 (defun present-replay-overwritten () 0)
 
 (defun present-replay-record-readback (p slot bpp write-back)

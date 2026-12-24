@@ -359,6 +359,7 @@ set_tests_properties(isel_ppu_plans_build PROPERTIES
     FIXTURES_SETUP isel_ppu_plans_fix
     PROCESSORS ${XSPE_CTIL_WORKERS})
 function(xspe_eval_test name)
+    list(REMOVE_DUPLICATES ARGN) # two areas may each name the file of a form that both use (xspe_area_added)
     ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
     if(XSPE_ECL_ORACLE)
         add_test(NAME ${name}_ecl
@@ -522,8 +523,10 @@ xspe_eval_test(core_bus_inline_low ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests
 # a machine's whole table of memory and devices (src/core/busmap.lisp): each word of it, and what it refuses
 xspe_eval_test(core_busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_buslanes ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buslanes.lisp ${xspe_tests}/core/run.lisp)
 list(JOIN XSPE_CORE "|" core_busmap_files)
-add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${core_busmap_files}|${XSPE_CORE_BUSMAP}" -DSLIPS=${xspe_tests}/core/busmapslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_busmapslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/busmapslips
     -P ${xspe_tests}/core/devregslips.cmake)
@@ -585,12 +588,14 @@ xspe_eval_test(core_planwalk ${XSPE_CORE} ${xspe_tests}/core/planwalk.lisp)
 # a device's registers, each declared once (src/core/devreg.lisp): each kind of field, a derived device, each slip's reason
 xspe_eval_test(core_devreg ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devregbox.lisp ${xspe_tests}/core/devreg.lisp)
 list(JOIN XSPE_CORE "|" core_devreg_files)
-add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${core_devreg_files}|${XSPE_CORE_DEVREG}|${xspe_tests}/core/devregbox.lisp" -DSLIPS=${xspe_tests}/core/devregslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_devregslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/devregslips
     -P ${xspe_tests}/core/devregslips.cmake)
 # devices of 8 and 16 bits, two registers at one offset, accesses of a part of a word
 xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
+# registers that go by the access: ports of several sizes, rows of rows, a register in two halves
+xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
@@ -924,6 +929,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
     cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY;PARTS;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
+    list(REMOVE_DUPLICATES run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
@@ -993,6 +999,7 @@ function(xspe_search_fixture fixture)
     if(NOT DEFINED fx_WORKERS OR fx_WORKERS STREQUAL "")
         set(fx_WORKERS ${XSPE_CTIL_WORKERS})
     endif()
+    list(REMOVE_DUPLICATES fx_INPUT) # as in xspe_eval_test: a test that names its files itself does the same to its list
     list(LENGTH fx_INPUT n)
     foreach(t ${fx_TESTS})
         get_property(in GLOBAL PROPERTY xspe_input_${t})
@@ -1527,6 +1534,7 @@ xspe_lower_test(gpustate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gpustate
 xspe_lower_test(regplace ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/regplace.lisp)
 # keywords as run-time values: compared, stored, specialised on (lower_keyword)
 xspe_lower_test(keyword ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/keyword.lisp)
+xspe_lower_test(paramconst ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paramconst.lisp)
 # FLET and LABELS lifted to functions of their own (lower_flet)
 xspe_lower_test(flet ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/flet.lisp)
 # multiple values: VALUES, MULTIPLE-VALUE-BIND, NTH-VALUE, FLOOR's two (lower_mvalues)
@@ -1747,7 +1755,10 @@ xspe_lower_test(pt_sparse_mt ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_mt.lisp $
 xspe_lower_test(bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus_inline_low.lisp)
 xspe_lower_test(busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp)
 xspe_lower_test(buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp)
+xspe_lower_test(buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp)
+xspe_lower_test(buslanes ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buslanes.lisp)
 xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
+xspe_lower_test(devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)
@@ -2316,10 +2327,10 @@ if(Python3_Interpreter_FOUND)
     # the CI's choice of machines and heavy tests for a change (tools/ci/suite-set.py), on fixed trees
     # ctil's static containers against the largest program that Windows starts, on every host
     if(TARGET ctil)
-        add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/bigtable.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bigtable
             -P ${xspe_tests}/ctil/bigtable.cmake)
-        add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/madename
             -P ${xspe_tests}/ctil/madename.cmake)
         add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})
@@ -2377,6 +2388,10 @@ if(Python3_Interpreter_FOUND)
     # "No getenv"): the tree against the reads still to remove (tools/ci/getenv-left.txt), and the check on small trees
     add_test(NAME getenv_ban COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-getenv.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_getenv COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-getenv.py)
+    # what is still written by hand only gets less (tools/ci/check-by-hand.py, docs/landing.md "Written by hand"): the
+    # BY HAND lines and the places without one against a number for each issue, and the check on small trees
+    add_test(NAME by_hand_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-by-hand.py ${PROJECT_SOURCE_DIR})
+    add_test(NAME ci_check_by_hand COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-by-hand.py)
     # the one-sided plan golden files (tools/ci/goldplan.py, tests/goldcmp.cmake): fake golden pairs, cheaper and
     # gained passing, dearer and lost failing, through goldplan.py and through goldcmp.cmake in cmake -P
     add_test(NAME ci_goldplan COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-goldplan.py
