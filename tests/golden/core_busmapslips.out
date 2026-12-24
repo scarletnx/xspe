@@ -3,7 +3,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram #xFF00 #x200 :ram 0))
   DEFBUSMAP T1: RAM lies at 65280, 512 bytes, in 16 address bits
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :bank 3))
-  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE)
+  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :read (foo off)))
   DEFBUSMAP T1: RAM is one of :ram, :rom, and a :value with :read and :write, not (:RAM :DEVICE)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :mirror 100))
@@ -22,3 +22,21 @@
   DEFBUSMAP T1: 32 bits without 16
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read *tb-latch*))
   DEFBUSMAP T1: DEV's :READ is the variable *TB-LATCH*: that is :value
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 0 #x100 :lane (2 2) :read (foo off)))
+  DEFBUSMAP T1: CHIP's :lane (2 2) is not (K N), byte K of each N, a power of two
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 1 #x100 :lane (1 2) :read (foo off)))
+  DEFBUSMAP T1: CHIP has a :lane: a device from a multiple of 2 to another, with no :width
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 0 #x100 :lane (1 2) :ram 0))
+  DEFBUSMAP T1: CHIP has a :lane: a device from a multiple of 2 to another, with no :width
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :sizes (8 12) :read (foo off)))
+  DEFBUSMAP T1: DEV's :sizes (8 12) are no sizes of an access
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((slot (foo a)))) (ram 0 #x100 :ram 0 :when (= slot 1)))
+  DEFBUSMAP T1: :let SLOT reads the access's A: an address is decoded by lines
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((off (foo)))) (ram 0 #x100 :ram 0 :when (= off 1)))
+  DEFBUSMAP T1: RAM's :when reads the access's OFF: an address is decoded by lines
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :aligned :odd) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :aligned :ODD is not t or :even
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat t1-flat) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :flat T1-FLAT is not (FN MISS)
+(let ((*package* (find-package :cl-user))) (bus-table-map 'u16 '((ram 0 #x100 :ram 0)) :bits 16 :sizes '(8) :order :be :open 0))
+  DEFBUSMAP CORE:U16: the name is CORE's, so its functions would be: call it U16-MAP
