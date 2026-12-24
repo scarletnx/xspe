@@ -75,23 +75,14 @@
   (when (and (>= block #x40) (= *save-kind* +save-eeprom+)) (setq *save-kind* +save-eeprom8k+))
   nil)
 
-;; a request's second bit, after its start bit
-(defcommands eeprom-request
-  :width 1
-  :doc "the EEPROM's requests")
-(definsn eeprom-request eeprom-request-read "1" (setq *ee-state* +ee-read-block+))
-(definsn eeprom-request eeprom-request-write "0" (setq *ee-state* +ee-write+))
-(define-commands eeprom-request :run eeprom-request)
-
-;;; BY HAND (#4506): a request's block number, data and closing bit, told apart by how many halfwords the transfer has
-;;; left. Wanted: the items that follow a command, counted by what the caller says.
+;;; BY HAND (#4506): a request's block number, data and closing bit, told apart by how many halfwords the transfer has left. Wanted: the items that follow a command, counted by what the caller says.
 (defun eeprom-write (v left)
   "a bit of a request (V's bit 0), LEFT the halfwords of its transfer left counting this one"
   (declare (type u32 v left))
   (let ((bit (logand v 1)))
     (declare (type u32 bit))
     (case *ee-state*
-      (1 (setq *ee-block* 0) (eeprom-request bit))
+      (1 (setq *ee-state* (if (= bit 1) +ee-read-block+ +ee-write+) *ee-block* 0))
       (2 (cond ((> left 65) (setq *ee-block* (logand (logior (ash *ee-block* 1) bit) #x3FF)))
                ((> left 1)
                 (let* ((at (- 65 left)) (g (+ +save-base+ (* *ee-block* 8) (ash at -3)))
