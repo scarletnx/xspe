@@ -543,7 +543,24 @@
 
 (defc180-32 bcond #xA7
   (:asm "bcond" j (rel16 d)) (:doc "Branch Relative on PM Condition Code j")
-  (when (/= (cy180-eval-cond cpu j) 0)
+  (when (/= (let ((cc j))
+              (let* ((pm (cy180-pm cpu))
+                     (z (bit-at pm 0))
+                     (n (bit-at pm 1))
+                     (c (bit-at pm 2))
+                     (v (bit-at pm 3))
+                     (lt (logxor n v)))
+                (case (logand cc 15)
+                  (0 1)                         ; always
+                  (1 z)                         ; EQ / Z
+                  (2 (logxor 1 z))              ; NE / NZ
+                  (3 lt)                        ; LT (signed)
+                  (4 (logxor 1 lt))             ; GE (signed)
+                  (5 (logior z lt))             ; LE (signed)
+                  (6 (logand (logxor 1 z) (logxor 1 lt))) ; GT (signed)
+                  (7 c)                         ; ULT / C
+                  (8 (logxor 1 c))              ; UGE / NC
+                  (t 0)))) 0)
     (branch-to (cy180-pva-add (insn-pc) (sext 16 d)))))
 
 (defc180-32 call #xA8

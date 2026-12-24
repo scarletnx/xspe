@@ -135,10 +135,8 @@
                   (ash (bit-at r 63) 1))))
   nil)
 
-(defun cy180-set-zncv (cpu res cy ov)
+(defsemantics cy180 cy180-set-zncv ((res (unsigned-byte 64)) (cy (unsigned-byte 8)) (ov (unsigned-byte 8)))
   "Update PM Z, N, C, V from 64-bit RES, carry CY, and signed overflow OV."
-  (declare (type cy180 cpu) (type (unsigned-byte 64) res)
-           (type (unsigned-byte 8) cy ov))
   (let ((r (wrap 64 res))
         (keep (logand (cy180-pm cpu) #xF0)))
     (setf (cy180-pm cpu)
@@ -148,27 +146,6 @@
                   (ash (logand cy 1) 2)
                   (ash (logand ov 1) 3))))
   nil)
-
-(defun cy180-eval-cond (cpu cc)
-  "Evaluate 4-bit PM condition code CC (0=always, 1=Z, 2=NZ, 3=LT, 4=GE, 5=LE, 6=GT, 7=ULT, 8=UGE) -> 0 or 1."
-  (declare (type cy180 cpu) (type (unsigned-byte 8) cc))
-  (let* ((pm (cy180-pm cpu))
-         (z (bit-at pm 0))
-         (n (bit-at pm 1))
-         (c (bit-at pm 2))
-         (v (bit-at pm 3))
-         (lt (logxor n v)))
-    (case (logand cc 15)
-      (0 1)                         ; always
-      (1 z)                         ; EQ / Z
-      (2 (logxor 1 z))              ; NE / NZ
-      (3 lt)                        ; LT (signed)
-      (4 (logxor 1 lt))             ; GE (signed)
-      (5 (logior z lt))             ; LE (signed)
-      (6 (logand (logxor 1 z) (logxor 1 lt))) ; GT (signed)
-      (7 c)                         ; ULT / C
-      (8 (logxor 1 c))              ; UGE / NC
-      (t 0))))
 
 (defun cy180-fp-accrue (cpu flags)
   "Accrue IEEE float exception flags into PM.FP and TCOND."
