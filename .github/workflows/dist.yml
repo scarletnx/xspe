@@ -89,7 +89,7 @@ jobs:
           - {target: android-arm, runner: ubuntu-24.04, cache_group: android}
           - {target: android-x86, runner: ubuntu-24.04, cache_group: android}
           # iOS
-          - {target: ios-arm64, runner: macos-15, cache_group: apple}
+          - {target: ios-arm64, runner: macos-15-intel, cache_group: apple}
     steps:
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -226,6 +226,69 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # Each package makes a kit as on a user's machine: on Linux with no C compiler on the PATH, by the package's xcc.
+  try:
+    name: ${{ matrix.target }} makes a kit
+    needs: dist
+    if: always()
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: linux-x86_64, runner: ubuntu-24.04, exe: ''}
+          - {target: linux-arm64, runner: ubuntu-24.04-arm, exe: ''}
+          - {target: windows-x86_64, runner: windows-2025, exe: .exe}
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: src
+          persist-credentials: false
+
+      # actions/download-artifact v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: xspe-${{ matrix.target }}
+          path: package
+
+      # Linux: no compiler but the xcc of the package; Windows: the gcc of MinGW-w64
+      - name: A kit by the menu of the package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          tar -xf (Get-ChildItem package/xspe-*).FullName -C package
+          Get-ChildItem package | Format-Table Length, Name
+          # PowerShell waits for a program of Windows's GUI subsystem, as xspe.exe is, only when its output goes on
+          $env:PATH = $IsWindows ? "$env:SystemRoot\System32;$env:SystemRoot" : ''
+          if ($IsWindows) {
+            # xcc has no windows.h (issue #4410): alone it is refused, by a message that says what to install
+            $said = & ./package/xspe.exe --build a2600 --src src --out kit | Out-String
+            $said
+            if ($LASTEXITCODE -eq 0 -or $said -notmatch 'issue #4410') { throw 'the refusal of a kit by xcc is not there' }
+            $env:PATH = "C:\mingw64\bin;$env:PATH"
+          }
+          & ./package/xspe${{ matrix.exe }} --build a2600 --src src --out kit | Out-Host
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $kit = (Get-ChildItem kit/kit.a2600.*${{ matrix.exe }} | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          if (-not $kit) { throw 'no kit.a2600 in the folder kit' }
+          # It runs with nothing of the compiler's folder at hand, on a cartridge made here: each line has its own colour
+          if ($IsWindows) { $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot" }
+          $cart = [byte[]]::new(4096)
+          [Convert]::FromHexString('78D8A2FF9A' + 'A9028500850285028502' + 'A90085008501A200' +
+            '86098502E8D0F9' + '8502850285024C05F0').CopyTo($cart, 0)
+          $cart[0xFFD] = $cart[0xFFF] = 0xF0
+          [IO.File]::WriteAllBytes("$PWD/stripes.a26", $cart)
+          & $kit --headless --frames 60 --shot stripes.a26 | Out-Host
+          if ($LASTEXITCODE) { throw 'the kit ends with status 0x{0:X8}' -f $LASTEXITCODE }
+          $shot = [IO.File]::ReadAllBytes("$PWD/kit-shot.ppm")
+          $line = 160 * 3
+          $colours = for ($at = $shot.Length - $line; $at -gt 0; $at -= $line) { [Convert]::ToHexString($shot, $at, 3) }
+          $count = ($colours | Sort-Object -Unique).Count
+          "the picture has $count colours in $($colours.Count) lines"
+          if ($count -lt 100) { throw 'the picture is not the one of the cartridge' }
+
   publish:
     name: Publish release
     needs: [dist, dist-loongarch64]
@@ -280,8 +343,8 @@ jobs:
   # A night without a complete nightly is a comment on the pinned issue of what is red on main.
   report:
     name: Report the night
-    needs: [dist, dist-loongarch64, publish]
-    if: always() && github.event_name == 'schedule' && (needs.dist.result != 'success' || needs.publish.result != 'success')
+    needs: [dist, dist-loongarch64, try, publish]
+    if: always() && github.event_name == 'schedule' && (needs.dist.result != 'success' || needs.try.result != 'success' || needs.publish.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -299,4 +362,4 @@ jobs:
           red=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.name) (\(.conclusion))"' |
             sort | paste -sd, | sed 's/,/, /g')
-          gh issue comment 4338 --body "dist: the nightly of $(date -u +%F) is not complete (publish: $PUBLISH). Without an archive: $red. $RUN_URL"
+          gh issue comment 4338 --body "dist: the nightly of $(date -u +%F) is not complete (publish: $PUBLISH). Not done: $red. $RUN_URL"

@@ -18,6 +18,11 @@ if(CMAKE_CROSSCOMPILING)
     return()
 endif()
 set(btil_src ${PROJECT_SOURCE_DIR}/tools/btil/src)
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    # xcc links ctil with cbcaot's runtime at 0x70000000 (tools/cbcaot/CMakeLists.txt), which the default count of
+    # conses (tools/btil/src/config.h) reaches: half of it, as xcc_ctil_aot has (tests/xcc/tests.cmake)
+    add_compile_definitions(CTIL_MAX_CONS=25165824)
+endif()
 # Every source but the one that says where the tree's Lisp files are (paths.c), compiled once: ctil is
 # these and its paths, and ctil_moved the same ctil with the Lisp files somewhere else, as another tree's
 # ctil is (eval_digest, eval_runcache: a cache serves both)
@@ -45,10 +50,10 @@ set_property(SOURCE ${btil_src}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "C
 # pool.c: the pool of the resolutes' common ctilpool.h, on POSIX threads, and on Windows' own threads
 target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common
     ${CMAKE_CURRENT_SOURCE_DIR}/resolute/vulkan)
-if(NOT XSPE_TOOLS_CC STREQUAL "xcc")
-    # ctil runs on the building system and takes its headers. In a build for Android XSPE_VULKAN_INCLUDE is the kit's,
-    # the NDK's sysroot (cmake/android.cmake), in the cache from the second configure on: its libc headers refuse the
-    # building system's compiler
+if(NOT XSPE_TOOLS_CC STREQUAL "xcc" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    # ctil runs on the building system and takes its headers; not by xcc, whose C library opens no shared library. In
+    # a build for Android XSPE_VULKAN_INCLUDE is the kit's, the NDK's sysroot (cmake/android.cmake), in the cache from
+    # the second configure on: its libc headers refuse the building system's compiler
     set(ctil_vk XSPE_VULKAN_INCLUDE)
     if(XSPE_PLATFORM STREQUAL "android")
         set(ctil_vk XSPE_CTIL_VULKAN_INCLUDE)
@@ -158,6 +163,9 @@ set(ctil_engine_lisp_mcacore
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/mcacore.lisp)
+# a block has a few dozen instructions and a search prices thousands of blocks: a loop of mcacore is over before the
+# pool's threads are awake, so none goes there, also where the BUILD CPU has no pool costs and the plan is the fixed rule
+set(ctil_engine_opts_mcacore --independent serial)
 set(ctil_engine_lisp_matchcore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/types.lisp
@@ -744,6 +752,13 @@ if(XSPE_ENABLE_TESTING)
                 "-DOPTS=${opts}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stages/engine-${engine}-next.c
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/stages.cmake)
     endforeach()
+    # the price of a block (mcacore) wakes no thread: its C, with the options the build gives it, calls no pool
+    add_test(NAME ctil_mcacore_nopool
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stages
+            -DNAME=mcacore_nopool
+            "-DINPUT=--engine;mcacore;--prefix;mcac;--recognise;${stages_opts};${ctil_engine_opts_mcacore};${ctil_engine_lisp_mcacore}"
+            "-DMATCH=mcak_live" "-DNOMATCH=CTIL_PAR_FOR\\(f_;CTIL_GPU_FOR[A-Z_]*\\(f_"
+            -P ${PROJECT_SOURCE_DIR}/tests/cmatch.cmake)
 
     # the value word's encoding (tools/btil/src/value.h, config.h): each range's ends and a stride both ways
     add_executable(ctil_value_test tests/value_test.c)

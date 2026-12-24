@@ -48,7 +48,7 @@ set(kitcc_raw "-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=tinyalsa|-DXSPE_W
 add_test(NAME kit_cc_hosts_raw_ok
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|${kitcc_raw}" ${kitcc_check})
 add_test(NAME kit_cc_hosts_xcc_id_raw_ok
-    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=amdgpu|-DXSPE_AUDIO_HOST=oss|-DXSPE_WINDOW_HOST=wayland_raw|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=i915" ${kitcc_check})
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=amdgpu|-DXSPE_AUDIO_HOST=oss|-DXSPE_WINDOW_HOST=x11_raw|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=i915" ${kitcc_check})
 add_test(NAME kit_cc_hosts_cc_syslib_ok
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=Clang|-DCHECK_HOSTS=1|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=pipewire|-DXSPE_WINDOW_HOST=x11_xcb|-DXSPE_INPUT_HOST=x11_xinput|-DXSPE_MEDIA_HOST=ffmpeg" ${kitcc_check})
 add_test(NAME kit_cc_hosts_xcc_hybrid_syslib_ok
@@ -68,6 +68,9 @@ add_test(NAME kit_cc_hosts_refuse_sdl3_input
 add_test(NAME kit_cc_hosts_refuse_ffmpeg
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=ffmpeg"
         "-DEXPECT=XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries|none" ${kitcc_check})
+add_test(NAME kit_cc_hosts_refuse_xcc_windows
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DWIN32=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
+        "-DEXPECT=no kit yet (issue #4410)|llvm-mingw|MinGW-w64|CMAKE_C_COMPILER=" ${kitcc_check})
 add_test(NAME kit_cc_hosts_refuse_xcc_compiler_id
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=vk-rocm|-DXSPE_AUDIO_HOST=pulse|-DXSPE_WINDOW_HOST=x11_xlib|-DXSPE_INPUT_HOST=x11_core|-DXSPE_MEDIA_HOST=ffmpeg"
         "-DEXPECT=CMAKE_C_COMPILER_ID=XCC cannot link|XSPE_GPU=vk-rocm|XSPE_AUDIO_HOST=pulse|XSPE_WINDOW_HOST=x11_xlib|XSPE_INPUT_HOST=x11_core|XSPE_MEDIA_HOST=ffmpeg" ${kitcc_check})
@@ -78,6 +81,7 @@ if(CMAKE_NM)
         "-DTOOLS=${toolscc_tools}" -P ${CMAKE_CURRENT_LIST_DIR}/toolscc_built.cmake)
 endif()
 # regression: Win32-only headers (<io.h>, <process.h>, <windows.h>) in tools/btil/src must be guarded with !defined(__xspe_cc__)
+# and gpudisp.c must guard Vulkan/DRM/proc-lock blocks with !defined(__xspe_cc__)
 if(TARGET xcc)
     add_test(NAME tools_cc_win32_pool_xcc
         COMMAND $<TARGET_FILE:xcc> --bitcode -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_win32_pool.img
@@ -90,4 +94,10 @@ if(TARGET xcc)
             -DCTIL_NO_POOL -DCTIL_NO_GPU -D_WIN32=1
             -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             ${PROJECT_SOURCE_DIR}/tools/btil/src/builtin.c)
+    add_test(NAME tools_cc_gpudisp_xcc
+        COMMAND $<TARGET_FILE:xcc> -c -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_gpudisp.o
+            -DCTIL_HAVE_VULKAN_H=1 -D__linux__=1 -D__unix__=1
+            -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+            -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan
+            ${PROJECT_SOURCE_DIR}/tools/btil/src/gpudisp.c)
 endif()
