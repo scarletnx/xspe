@@ -40,7 +40,8 @@
   :size (320 224) :states 8
   :state ((k)
           (s16-power-on)
-          (dotimes (i #x10000) (mem-write 8 (+ +tilerom+ i) (picture-byte)) (mem-write 8 (+ +sprrom+ i) (picture-byte)))
+          (when (= k 0)                    ; both ROMs whole, once: the states after it read the same
+            (dotimes (i #x40000) (mem-write 8 (+ +tilerom+ i) (picture-byte)) (mem-write 8 (+ +sprrom+ i) (picture-byte))))
           (setq *tile-size* (picture-size (+ k 1)) *spr-size* (picture-size k))
           (let ((few (random-below 2)) (about (random-below 216))
                 (end (random-of 128 128 (random-below 128))))
