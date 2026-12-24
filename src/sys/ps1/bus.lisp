@@ -30,7 +30,7 @@
 ;;;;
 ;;;; I/O ports are 32, 16 or 8 bits wide ([PSXSPX] "Unpredictable Things", I/O Write Datasize). A narrower load takes
 ;;;; its part of the port's word. A narrower store is one of four: the whole word, V in its byte lanes and 0 in the
-;;;; others (IN-LANE), as the document's (w32) ports take it; just the bytes stored (a DMA channel's LEN); the whole
+;;;; others (:part :lines), as the document's (w32) ports take it; just the bytes stored (a DMA channel's LEN); the whole
 ;;;; word from its first byte alone (the GPU's and the MDEC's); or the port's own (the CD-ROM's 8 bits, the SPU's 16,
 ;;;; SIO's). The hardware puts the rest of the CPU's register on the bus too, which is not modelled: the bus passes
 ;;;; the bytes stored.
@@ -208,26 +208,22 @@
     (say 0 "io: r" (dec (* 8 bytes)) " " (hex a 8) " -> " (hex v 4) " pc " (hex (mips-pc *cpu*) 8)))
   nil)
 
-(defmacro in-lane (v off)
-  "the word that a narrow store of V at OFF puts on the bus: V in its byte lanes, 0 in the others"
-  `(wrap 32 (ash ,v (* 8 (logand ,off 3)))))
-
 ;; the devices know their ports by the offset from 1F801000h
 (defbusmap io (:bits 29 :order :le :sizes (8 16 32) :aligned t :open 0)
   (gp0            #x1F801810 1 :write (gpu-port-write 0 v))
   (log            #x1F801000 #x2000 :access :wo :when (= *io-trace* 1) :write (io-log-store a bytes v) :also t)
-  (memory-control #x1F801000 #x24 :width 32 :part :read :read (memctl-read off) :write (memctl-write off (in-lane v off)))
+  (memory-control #x1F801000 #x24 :width 32 :part :lines :read (memctl-read off) :write (memctl-write off v))
   (no-register    (:decode #x1FFFFFE3 #x1F801020) :access :wo :write (memctl-write (logand a #x3F) v))
   (no-register    #x1F801024 #x1C :width 32 :part :read :read (memctl-read (+ #x24 off)))
   (sio0           #x1F801040 #x10 :width 32 :part :read :read (sio-read (logand a #xFFF)) :write (sio-write (logand a #xFFF) v))
-  (ram-size       #x1F801060 4 :width 32 :part :read :value *ram-size* :write (setq *ram-size* (in-lane v off)))
-  (interrupts     #x1F801070 8 :width 32 :part :read :read (intc-read off) :write (intc-write off (in-lane v off)))
+  (ram-size       #x1F801060 4 :width 32 :part :lines :value *ram-size*)
+  (interrupts     #x1F801070 8 :width 32 :part :lines :read (intc-read off) :write (intc-write off v))
   (dma-length     #x1F801084 4 :count 7 :stride #x10 :sizes (8 16) :access :wo :width 32 :part t
                   :read (dma-read (logand a #xFFF)) :write (dma-write (logand a #xFFF) v))
-  (dma            #x1F801080 #x80 :width 32 :part :read
-                  :read (dma-read (logand a #xFFF)) :write (dma-write (logand a #xFFC) (in-lane v off)))
-  (timers         #x1F801100 #x30 :width 32 :part :read
-                  :read (rcnt-read (logand a #xFFF)) :write (rcnt-write (logand a #xFFC) (in-lane v off)))
+  (dma            #x1F801080 #x80 :width 32 :part :lines
+                  :read (dma-read (logand a #xFFF)) :write (dma-write (logand a #xFFF) v))
+  (timers         #x1F801100 #x30 :width 32 :part :lines
+                  :read (rcnt-read (logand a #xFFF)) :write (rcnt-write (logand a #xFFF) v))
   (cdrom          #x1F801800 4 :sizes (8) :read (cdrom-read8 a) :write (cdrom-write8 a v))
   ;; two bytes of its FIFO
   (cdrom-data     #x1F801802 2 :sizes (16) :access :ro :read (logior (cdrom-read8 a) (ash (cdrom-read8 a) 8)))
@@ -283,7 +279,7 @@
 ;; the SPU their access time less the instruction's cycle; every other port 2 *(unverified)*: no document gives one; it
 ;; is DuckStation's (its bus.cpp, "BUS_CYCLES(2)"), and Amberlith's ps1cycles measures I_STAT's
 (defbusmap bus (:bits 32 :order :le :sizes (8 16 32) :aligned t :default (:read (bus-error) :write (bus-error))
-                :for ((mips-bus :sizes (32))))
+                :for ((isa.mips::mips-bus)))
   (cache-control  #xFFFE0130 4 :sizes (32) :value *cache-ctl*)
   (kseg2          #xC0000000 #x40000000 :read (bus-error) :write (bus-error))
   (isolated       #x00000000 #xA0000000 :access :wo :when (isolated-p)
@@ -308,7 +304,7 @@
                   :before-read (load-wait (dev-load-cycles +dev-exp1+ bytes))))
 
 ;; an instruction fetch: neither the scratchpad nor the cache control register, and its bus error is IBE
-(defbusmap fetch (:bits 32 :order :le :sizes (8 16 32) :aligned t :access :ro :default (:read (fetch-error)))
+(defbusmap fetch (:bits 32 :order :le :sizes (32) :aligned t :access :ro :default (:read (fetch-error)))
   (kseg2       #xC0000000 #x40000000 :read (fetch-error))       ; *(unverified)*: nothing there is known to be code
   (ram         (:decode #x1F800000 #x00000000) :rom 0 :mirror #x200000
                :before-read (fetch-wait a) :after-read (setq *fetch-word* v))
@@ -324,15 +320,6 @@
                :before-read (fetch-wait a) :after-read (setq *fetch-word* v)))
 
 (defun mips-bus-fetch32 (a) (declare (type u32 a)) (fetch-read32 a))
-(defun mips-bus-read16 (a) (declare (type u32 a)) (bus-read16 a))
-(defun mips-bus-read8 (a) (declare (type u32 a)) (bus-read8 a))
-;; SB and SH give the bus the data lines (src/isa/mips/bus.lisp): the PS1 takes the access's lanes of them
-(defun mips-bus-write16 (a lines)
-  (declare (type u32 a lines))
-  (bus-write16 a (ldb (byte 16 (* 8 (logand a 2))) lines)))
-(defun mips-bus-write8 (a lines)
-  (declare (type u32 a lines))
-  (bus-write8 a (ldb (byte 8 (* 8 (logand a 3))) lines)))
 
 ;; the R3000A has no 64- or 128-bit accesses
 (defun mips-bus-read64 (a) (declare (type u32 a) (ignore a)) (bus-error))
