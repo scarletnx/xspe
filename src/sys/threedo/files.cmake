@@ -9,6 +9,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/madam.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/clio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
