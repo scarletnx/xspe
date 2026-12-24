@@ -11,6 +11,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/madam.lisp
     ${CMAKE_CURRENT_LIST_DIR}/clio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdl.lisp
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
