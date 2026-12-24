@@ -12,7 +12,6 @@ commands src/dev/storage/nvme/nvm.lisp
 commands src/dev/storage/sdcard/sdcard.lisp
 commands src/dev/storage/sdcard/sdio.lisp
 commands src/dev/usb/core/usbdev.lisp
-commands src/isa/pica/cmd.lisp
 commands src/sys/cyber/mt679.lisp
 commands src/sys/dreamcast/maple.lisp
 commands src/sys/dreamcast/pvr.lisp
