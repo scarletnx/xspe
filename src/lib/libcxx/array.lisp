@@ -14,6 +14,10 @@
     (:concept "__container_compatible_range" (:clause "[container.intro.reqmts]" :template ((:type R) (:type T)))
       (and ("ranges::input_range" R) ("convertible_to" ("ranges::range_reference_t" R) T)))
 
+    ;; what the deduction guides of the containers take to be an allocator
+    (:concept "__qualifies_as_allocator" (:clause "[container.adaptors.general]" :template ((:type A)))
+      (requires ((a (:ref A)) (n :size)) (:type (:dep A "value_type")) (:expr (mcall a "allocate" n))))
+
     ;; elem == value, for the erase of the node containers: VALUE is not copied
     (:class "__equals" (:clause "[container.intro.reqmts]" :template ((:type U)) :key :struct)
       (:field "value" (:ref (:const U)))
