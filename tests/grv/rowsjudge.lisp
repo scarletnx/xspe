@@ -11,7 +11,8 @@
 ;;;; (present/pixelpicture.lisp). What the processor makes of the same lines, tools/ci/picture-sweep.py has judged.
 ;;;;
 ;;;; A picture that changed more pages than there is room for is the processor's alone (*NAME-PARTLY*, lib/picrows.lisp), and
-;;;; what its first lines saw is gone: such a state is passed over, and counted.
+;;;; what its first lines saw is gone: such a state is passed over, and counted. Where the picture is narrower than its :SIZE,
+;;;; the pixels past its last one are asked as that one.
 
 (in-package :isel)
 
@@ -26,20 +27,22 @@
 
 (defmacro define-rows-judge (name &key rows states (pictures *rows-pictures*))
   (let* ((r (cdr (or (assoc rows lib::*picture-rows*) (error "define-rows-judge ~S: no DEFINE-PICTURE-ROWS ~S is loaded" name rows)))) (isa (getf r :isa)) (memories (getf r :memories))
-         (paged (remove-if-not (lambda (m) (getf m :page)) memories)) (np (length paged)) (stride (getf r :stride)) (text (string-downcase (symbol-name name))))
+         (paged (remove-if-not (lambda (m) (getf m :page)) memories)) (np (length paged)) (stride (getf r :stride))
+         (now (when (symbolp (first (getf r :now))) (first (getf r :now)))) (text (string-downcase (symbol-name name)))) ; NOW: the picture's pixels a line, when it is no constant
     (labels ((sym (fmt) (intern (string-upcase (format nil fmt name)) :isel))
              (rows-sym (fmt) (intern (string-upcase (format nil fmt rows)) (symbol-package rows)))
              (row (i) `(aref ,(getf r :rows) (+ (* *rows-y* ,stride) ,i))))
       (let ((nodes (sym "~A-nodes")) (*nodes* (sym "*~A-nodes*")) (read (sym "~A-read")) (graph (sym "~A-graph"))
             (next (sym "*~A-next*")) (over (sym "*~A-over*")) (take (sym "~A-take")))
         `(progn
-           ;; address: a memory's number and 1 above bit 27, 0 for the row, which has the line's number last; then the word's place, four bytes each
+           ;; address: a memory's number and 1 above bit 27, 0 for the row, which has the line's number and its last pixel's after the
+           ;; values; then the word's place, four bytes each
            (defun judge-memory (addr)
              (declare (type u32 addr))
              (let ((at (ash (logand addr #x0FFFFFFF) -2)))
                (declare (type u32 at))
                (case (ash addr -28)
-                 (0 (if (= at ,stride) *rows-y* ,(row 'at)))
+                 (0 (cond ((= at ,stride) *rows-y*) ,@(when now `(((= at ,(+ stride 1)) (- ,now 1)))) (t ,(row 'at))))
                  ,@(loop for m in memories for k from 1
                          collect
                          (list k
@@ -63,7 +66,10 @@
              "the graph of the draw's program -> the colour's node"
              (pixel-begin)
              (dotimes (k (length ,*nodes*)) (setf (aref ,*nodes* k) (pixel-const 0)))
-             (setf (aref ,*nodes* (pixel-register ,nodes ,(getf r :x))) (judge-x))
+             (setf (aref ,*nodes* (pixel-register ,nodes ,(getf r :x))) 
+                   ,(if now
+                        `(let ((last (judge-load (grv "const" :imm ,(* 4 (+ stride 1)))))) (declare (type u32 last)) (grv "select" (grv "ult" (judge-x) last) (judge-x) last))
+                        '(judge-x)))
              (judge-gives ,nodes ,*nodes* ,(getf r :y) (judge-load (grv "const" :imm ,(* 4 stride))))
              ,@(loop for v in (getf r :values) for i from np
                      collect `(setf (aref ,*nodes* (pixel-register ,nodes ,@(if (consp v) v (list v)))) (judge-load (grv "const" :imm ,(* 4 i)))))
@@ -88,7 +94,7 @@
                        (host-write-string ,(format nil "~A: ~D pictures, passed over: " text pictures)) (host-write-udec ,over) (host-newline))
                      (setq *rows-draw* (judge-below ,(getf r :draws))))
              :line ((y) (let ((a (aref ,(getf r :first) *rows-draw*)) (b (aref ,(getf r :first) (+ *rows-draw* 1)))) (declare (type u32 a b)) (setq *rows-y* (+ a (mod y (- b a))))))
-             :today ((x y) (,(rows-sym "~A-pixel") x *rows-y*))
+             :today ((x y) (,(rows-sym "~A-pixel") ,(if now `(min x (- ,now 1)) 'x) *rows-y*))
              :graph ((,graph))
              :say ((host-write-string "  line ") (host-write-udec *rows-y*) (host-newline)))
            (define-entry main "main" ()

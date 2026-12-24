@@ -19,7 +19,6 @@
 (defconstant +vram-size+ #x00800000)
 (defconstant +ram+       #x0C000000)
 (defconstant +ram-size+  #x01000000)
-(defconstant +screen+    #x10000000)
 (defconstant +max-w+ 640)
 (defconstant +max-h+ 480)
 (defconstant +gd-buf+      #x11000000)

@@ -12,7 +12,7 @@
 (defun screen-pixel (x y)
   "Rendered Saturn pixel at (X, Y) as #x00RRGGBB."
   (declare (type u32 x y))
-  (mem-read 32 (+ +screen+ (* 4 (+ x (* y *screen-w*)))) :le))
+  (vdp2-picture-pixel x y))
 
 (define-picture-hash saturn-frame-hash (saturn-size) (x y) (screen-pixel x y))
 
