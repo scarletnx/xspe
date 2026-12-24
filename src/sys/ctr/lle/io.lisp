@@ -1043,8 +1043,8 @@
 (declaim (type (simple-array u32 (512)) *pdc-lut*))
 (defparameter *pdc-lut*      (make-array 512 :element-type 'u32 :initial-element 0))
 
-(defmacro gpu-word (off) "PICA200's register at OFF" `(ctr-gpu-io-read (+ #x1EF00000 ,off)))
-(defmacro gpu-store (off v) `(ctr-gpu-io-write (+ #x1EF00000 ,off) ,v))
+(defmacro gpu-word (off) "PICA200's register at OFF" `(ctr-gpu-io-read32 (+ #x1EF00000 ,off)))
+(defmacro gpu-store (off v) `(ctr-gpu-io-write32 (+ #x1EF00000 ,off) ,v))
 (defmacro gpu-ack (bit irq) `(progn (setq *gpu-irq-latch* (logandc2 *gpu-irq-latch* ,bit)) (lle-irq11 ,irq 0)))
 
 ;; the window is PICA200's, and the PDCs' registers lie over it: the top screen's from 400h, the bottom one's from 500h
