@@ -246,10 +246,9 @@
   (declare (type (unsigned-byte 128) mag) (type (unsigned-byte 8) neg w))
   (the (unsigned-byte 128) (if (= neg 1) (logxor mag (- (ash (wrap 128 1) w) 1)) mag)))
 
-(defun u11-divide (cpu ai u kind)
+(defu1100sem u11-divide ((ai (unsigned-byte 8)) (u (unsigned-byte 64)) (kind (unsigned-byte 8)))
   "DI (KIND 0), DSF (1) and DF (2) of the A at control register AI by U; a divide fault keeps the registers
    ([U1108-R1] 4, the divide faults)"
-  (declare (type u1100 cpu) (type (unsigned-byte 8) ai kind) (type (unsigned-byte 64) u))
   (let* ((cr (u1100-cr cpu)) (hi (aref cr ai)) (lo (aref cr (+ ai 1)))
          (d72 (oc72 hi lo)) (sd (bit-at hi 35)) (su (bit-at u 35))
          (mu (wrap 128 (oc-mag u 36))) (ma (wrap 128 (oc-mag hi 36)))
