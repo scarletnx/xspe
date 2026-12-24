@@ -10,7 +10,7 @@
 
 (defmacro or1k-link ()
   `(feature-case
-     (:delay-slot (link-address))
+     (:delay-slot (wrap 32 (link-address)))
      (t (wrap 32 (+ (insn-pc) 4)))))
 
 ;;; ---- jumps and branches ---------------------------------------------------
