@@ -4,6 +4,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/holly.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/pvr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/aica.lisp
     ${CMAKE_CURRENT_LIST_DIR}/maple.lisp
