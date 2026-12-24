@@ -333,6 +333,8 @@ the regions layout on Windows yet.
 
 ```
 src/core          the shared vocabulary: types, bits, floats, vectors, memory, ISAs, gfx, audio, crypto, costs, host
+                  layers.lisp: DEFLAYERS, a picture of layers and sprites; (:chip NAME COUNT WIDTH :dot) is a table
+                  that a dot reads at its own place and the program may write mid-line (a palette)
 src/lib           file formats any machine may use: ELF, ISO 9660, inflate, guest structs (cryptographic modes in src/core/crypto); the audio
                   state's output (audout.lisp)
 src/isa/ppc       PowerPC (64-bit + VMX) and its CPU models (model/cell.lisp)

@@ -11,6 +11,8 @@
 ;;;;     (:size 256 192)                    ; dots a line, lines
 ;;;;     (:memory vram 16384 8)             ; words, bits a word; read as (vram PLACE) by anything
 ;;;;     (:chip r 16 8)                     ; the same, but no dot can read it: registers, a table of sprites
+;;;;     (:chip pal 32 8 :dot)              ; a table that a dot reads, at a place of its own: in a :BEAM's span, so the program may
+;;;;                                        ; write it mid-line. Bits a word divide 32; the place's bits cannot reach past the table
 ;;;;     (:colours 32)                      ; how many colour numbers there are; the machine gives each one's colour
 ;;;;     (:let (NAME FORM) ...)             ; names for what follows. X and Y are the dot's place
 ;;;;     (:cells tile vram (8 8) 4 BIT)     ; cells of 8 x 8 dots of 4 bits. BIT says where bit PLANE of the dot at COLUMN and ROW
@@ -147,8 +149,28 @@
                  ((= /= < <= > >=) (mapc #'num (cdr x)) :bool)
                  ((and or not) :bool))))))
 
+  (defun layers-table-p (file) "a :CHIP that a dot reads" (eq (fifth file) :dot))
+  (defun layers-table-words (file) (ceiling (* (third file) (fourth file)) 32))
+  (defun layers-table-at (file)
+    "the word of a span where FILE's table begins: the tables lie first, in the order they were said"
+    (loop for f in (reverse *layers-files*) until (eq f file) when (layers-table-p f) sum (layers-table-words f)))
+
+  (defun layers-table-read (file place)
+    "the instruction's reading of FILE's table at PLACE, which a dot changes: the word of the dot's span, the entry in it"
+    (let* ((width (fourth file)) (per (floor 32 width)) (at (layers-table-at file))
+           (word `(reg spans (logand (+ (reg span-at) ,@(when (> at 0) (list at)) ,(if (= per 1) place `(ash ,place ,(- (1- (integer-length per))))))
+                                     *layers-span-mask*))))
+      (cond ((= per 1) word)
+            (t `(logand (ash ,word (- (ash (logand ,place ,(1- per)) ,(1- (integer-length width))))) ,(1- (ash 1 width)))))))
+
   (defun layers-place (place file)
     "PLACE, one of LAYERS-FORM, held inside FILE"
+    ;; a table that a dot reads is not clamped: the bits of the place cannot reach past it
+    (when (and (layers-table-p file) (= (layers-rate place) +rate-dot+))
+      (destructuring-bind (lo hi) (let ((*layers-kept* t)) (layers-range place))
+        (unless (and (<= 0 lo) (< hi (third file)))
+          (error "deflayers: a dot's place in ~A goes from ~D to ~D by its bits, and ~A has ~D words" (first file) lo hi (first file) (third file))))
+      (return-from layers-place place))
     (destructuring-bind (lo hi) (let ((*layers-kept* (= (layers-rate place) +rate-dot+))) (layers-range place))
       (cond ((and (<= 0 lo) (< hi (third file))) place)
             ((= (logcount (third file)) 1) `(logand ,place ,(1- (third file))))
@@ -255,8 +277,10 @@
           ((< (layers-rate x) +rate-dot+) (layers-before x))
           ((atom x) x)
           ((layers-file x)
-           (when (eq (second (layers-file x)) :chip) (error "deflayers: a dot reads ~S, and ~A is a :CHIP; what a dot reads is a :MEMORY" x (car x)))
-           `(reg ,(car x) ,(layers-dot (second x))))
+           (cond ((layers-table-p (layers-file x)) (layers-table-read (layers-file x) (layers-dot (second x))))
+                 ((eq (second (layers-file x)) :chip)
+                  (error "deflayers: a dot reads ~S, and ~A is a :CHIP; what a dot reads is a :MEMORY, or a :CHIP said :DOT" x (car x)))
+                 (t `(reg ,(car x) ,(layers-dot (second x))))))
           ;; of a sum what no dot changes is one value; a number stays, so that places beside one another share the value
           ((eq (car x) '+)
            (let* ((numbers (remove-if-not #'integerp (cdr x)))
@@ -480,26 +504,40 @@
                               (multiple-value-bind (word bit) (floor at 32) (incf at w) (list i word bit w))))
               (max 1 (ceiling at 32)))))
 
-  (defun layers-beam (picture beam line wide high)
+  (defun layers-beam (picture beam line wide high tables)
     "what a :BEAM needs, a plist: a word a dot, what was given there and the number of the line's span; and each span's values, LINE, in :WORDS words"
     (destructuring-bind (most given) beam
       (multiple-value-bind (packed words) (layers-packed line (lambda (l) (layers-width (third l))))
+        ;; the tables that a dot reads lie first in the span, their entries as line values that no register takes
+        (let ((before (loop for f in tables sum (layers-table-words f))))
+          (setq packed (mapcar (lambda (p) (list (first p) (+ (second p) before) (third p) (fourth p))) packed)
+                words (if (and line (> before 0)) (+ before words) (max words before)))
+          (setq packed (append (loop for f in tables
+                                     append (loop with per = (floor 32 (fourth f)) with at = (layers-table-at f)
+                                                  for i below (third f)
+                                                  collect (list (list (list (first f) i) nil (list 0 (1- (ash 1 (fourth f))))) (+ at (floor i per)) (* (mod i per) (fourth f)) (fourth f))))
+                               packed)))
         (let* ((outs (layers-packed given (lambda (g) (max 1 (integer-length (second g)))))) (bits (loop for (nil nil nil w) in outs sum w))
                (width (+ bits (integer-length (1- most)))))
           (when (> width 32) (error "deflayers ~A: a dot of the :BEAM has ~D bits" picture width))
           (list :most most :bits bits :width width :wide wide :dots (* wide high)
                 :outs (loop for ((own) nil bit w) in outs collect (list own bit w))
                 :words words :room (ash 1 (integer-length (1- (* high most words)))) :first (layers-sym "FIRST-SPAN")
-                :line (loop for ((form reg range) word bit w) in packed collect (list reg word bit w (layers-kept form range))))))))
+                :line (loop for ((form reg range) word bit w) in packed
+                            collect (list reg word bit w (if reg (layers-kept form range) (if (< w 32) `(logand ,form ,(1- (ash 1 w))) form)))))))))
 
   (defun layers-beam-body (beam x y)
     "the :BEAM's instruction: the registers of the dot's span"
     (destructuring-bind (&key bits width wide dots outs words room first line &allow-other-keys) beam
       (flet ((field (word bit w) (let ((v (if (= bit 0) word `(ash ,word ,(- bit))))) (if (= (+ bit w) 32) v `(logand ,v ,(1- (ash 1 w)))))))
         `(let* ((given (reg beam (min (+ (* (reg ,y) ,wide) (reg ,x)) ,(1- dots)))) (at (+ (reg ,first) (* ,words ,(field 'given bits (- width bits)))))
-                ,@(loop for w below words collect `(,(layers-sym "SPAN-~D" w) (reg spans (logand ,(if (= w 0) 'at `(+ at ,w)) ,(1- room))))))
+                ;; a table's words are read where a dot reads the table
+                ,@(loop for w below words
+                        when (find-if (lambda (l) (and (first l) (= (second l) w))) line)
+                          collect `(,(layers-sym "SPAN-~D" w) (reg spans (logand ,(if (= w 0) 'at `(+ at ,w)) ,(1- room))))))
            ,@(loop for (own bit w) in outs collect `(set-reg ,own ,(field 'given bit w)))
-           ,@(loop for (reg word bit w) in line collect `(set-reg ,reg ,(field (layers-sym "SPAN-~D" word) bit w)))))))
+           ,@(when (find nil line :key #'first) '((set-reg span-at at)))
+           ,@(loop for (reg word bit w) in line when reg collect `(set-reg ,reg ,(field (layers-sym "SPAN-~D" word) bit w)))))))
 
   (defun layers-pairs (picture clause)
     "a :PAIRS -> a plist: what the machine tells each clock of the chip"
@@ -520,7 +558,12 @@
       (dolist (c clauses)
         (ecase (car c)
           (:size (setq wide (second c) high (third c)) (layers-name x +rate-dot+ (list 0 (1- wide)) (list 0 (layers-ones (1- wide)))) (layers-name y +rate-line+ (list 0 (1- high))))
-          ((:memory :chip) (push (list (second c) (car c) (third c) (fourth c)) *layers-files*))
+          ((:memory :chip)
+           (destructuring-bind (name words bits &optional dot) (cdr c)
+             (when dot
+               (unless (and (eq dot :dot) (eq (car c) :chip)) (error "deflayers: ~S after ~S's bits: only a :CHIP takes a word there, :DOT" dot name))
+               (unless (member bits '(1 2 4 8 16 32)) (error "deflayers: ~A is read by a dot and its words have ~D bits: a width that divides 32 is taken" name bits)))
+             (push (list* name (car c) words bits (when dot (list dot))) *layers-files*)))
           (:colours (setq colours (second c)))
           (:beam (unless wide (error "deflayers ~A: the :BEAM comes after the :SIZE" name))
            (setq beam (list (second c)
@@ -539,6 +582,8 @@
           (:mix (when mix (error "deflayers ~A: one :MIX is taken" name)) (setq mix (second c)))))
       (unless (and wide colours backdrop) (error "deflayers ~A: :SIZE, :COLOURS and :BACKDROP are needed" name))
       (setq parts (reverse parts))
+      (let ((table (find-if #'layers-table-p *layers-files*)))
+        (when (and table (not beam)) (error "deflayers: ~A is a :CHIP read by a dot, which lies in a :BEAM's span: there is no :BEAM" (first table))))
       (loop for (what range) in (cons (list "the backdrop" (layers-range backdrop)) (loop for (nil part nil . p) in parts collect (list part (getf p :colour))))
             unless (and (consp range) (<= 0 (first range)) (< (second range) colours))
               do (error "deflayers ~A: ~A has colour numbers of ~S, and there are ~D" name what range colours))
@@ -549,7 +594,9 @@
              (mixed (when mix
                       (layers-mixed name mix (list* (list 'number (1- colours)) (list 'rank behind) values-of) colours)))
              (mix-stage (when mix (incf stage)))
-             (ground (layers-dot backdrop)) (line (reverse *layers-line*)) (beam (when beam (layers-beam name beam line wide high))) (beam-stage (when beam (incf stage))) (memories (remove :chip (reverse *layers-files*) :key #'second))
+             (ground (layers-dot backdrop)) (line (reverse *layers-line*))
+             (tables (remove-if-not #'layers-table-p (reverse *layers-files*)))
+             (beam (when beam (layers-beam name beam line wide high tables))) (beam-stage (when beam (incf stage))) (memories (remove :chip (reverse *layers-files*) :key #'second))
              ;; a power of two, more than the lines can fill: a place in the list is inside it by a mask
              (room (let ((most (loop for (kind nil nil . p) in parts when (eq kind :sprites) sum (* high (getf p :most) (getf p :words))))) (if (= most 0) 0 (ash 1 (integer-length most)))))
              (number-width (integer-length (1- colours))) (rank-width (integer-length behind))
@@ -559,6 +606,7 @@
                           `((beam :count ,(getf beam :dots) :width ,(getf beam :width) :doc "what the chip gave at each dot, and the number of the line's span there")
                             (spans :count ,(getf beam :room) :width 32 :doc "the registers' values, each line's spans together")
                             (,(getf beam :first) :width ,(integer-length (1- (getf beam :room))) :doc "where the line's spans begin")
+                            ,@(when tables `((span-at :width 32 :doc "where the dot's span begins")))
                             ,@(loop for (own nil w) in (getf beam :outs) collect (list own :width w))))
                       (colours :count ,colours :width 24 :doc "the colours by their numbers, #xRRGGBB")
                       (x :width ,(layers-width (list 0 (1- wide)))) (y :width ,(layers-width (list 0 (1- high))))
@@ -573,6 +621,9 @@
                       (rgb :width 24)))
              (steps (+ (if mix 3 2) (if beam 1 0) (loop for (kind nil nil . p) in parts sum (if (eq kind :sprites) (1+ (getf p :most)) 1)))))
         (flet ((insn (n stage field doc body) `(definsn ,name ,(layers-sym "~A" n) ,(format nil "~8,'0B ~A" stage field) (:doc ,doc) ,body)))
+          (when tables
+            (let ((mask (1- (getf beam :room))))
+              (setq parts (subst mask '*layers-span-mask* parts) mixed (subst mask '*layers-span-mask* mixed))))
           `(progn
              (eval-when (:compile-toplevel :load-toplevel :execute)
                (setq *layers*
