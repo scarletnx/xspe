@@ -105,16 +105,21 @@
 
 (define-q35-ports portb (#x61 #x61))
 
-(defun portb-port-read (port size)
-  (declare (type u32 port size) (ignorable port size))
+;; 61h: bits 0 counter 2's GATE and 1 the speaker's data, kept with 2 and 3; 4 the refresh toggle, 5 counter 2's OUT
+(defun portb-status ()
   (let ((refresh (logand (floor *ticks* (floor +cpu-hz+ 66666)) 1)))
     (declare (type u32 refresh))
     (logior (logand *portb* 3) (ash refresh 4) (ash (i8254-out *pit* 2 (pit-now)) 5))))
 
+(defdevice portb-regs :size 1 :width 8)
+(defdevreg portb-regs nmi-sc 0 :place *portb* :keep #x0F :read (portb-status) :moves t
+  :write ((i8254-set-gate *pit* 2 (logand v 1) (pit-now))))
+(define-device-access portb-regs :read portb-regs-read :write portb-regs-write)
+
+(defun portb-port-read (port size) (declare (type u32 port size) (ignorable port size)) (portb-regs-read 0))
 (defun portb-port-write (port size v)
   (declare (type u32 port size v) (ignorable port size))
-  (setq *portb* (logand v #x0F))
-  (i8254-set-gate *pit* 2 (logand v 1) (pit-now))
+  (portb-regs-write 0 (logand v #xFF))
   nil)
 
 ;;; ---- the RTC ---------------------------------------------------------------------------------------
@@ -171,19 +176,34 @@
 ;;; ---- port 80h, 92h, APM, F0h ------------------------------------------------------------------------
 
 (define-q35-ports post (#x80 #x80))
-(defun post-port-read (port size) (declare (type u32 port size) (ignorable port size)) *post*)
-(defun post-port-write (port size v) (declare (type u32 port size v) (ignorable port size)) (setq *post* (logand v #xFF)) nil)
+(defdevice post-regs :size 1 :width 8)
+(defdevreg post-regs code 0 :place *post*)
+(define-device-access post-regs :read post-regs-read :write post-regs-write)
 
-(define-q35-ports port92 (#x92 #x92))
-(defun port92-port-read (port size)
-  (declare (type u32 port size) (ignorable port size))
-  (if (= *a20-mask* #xFFFFFFFF) 2 0))
-(defun port92-port-write (port size v)
+(defun post-port-read (port size) (declare (type u32 port size) (ignorable port size)) (post-regs-read 0))
+(defun post-port-write (port size v)
   (declare (type u32 port size v) (ignorable port size))
-  (let ((m (if (logbitp 1 v) #xFFFFFFFF #xFFEFFFFF)))
+  (post-regs-write 0 (logand v #xFF))
+  nil)
+
+;; 92h: bit 1 is the A20 gate as the map has it; bit 0 written 1 asks for a reset
+(defun a20-gate (on)
+  (let ((m (if (= on 1) #xFFFFFFFF #xFFEFFFFF)))
     (declare (type u32 m))
     (unless (= m *a20-mask*) (setq *a20-mask* m) (map-changed)))
-  (when (logbitp 0 v) (setq *reset-req* 1))
+  nil)
+
+(defdevice port92-regs :size 1 :width 8)
+(defdevreg port92-regs control-a 0 :keep 0 :read (if (= *a20-mask* #xFFFFFFFF) 2 0)
+  :write ((a20-gate (logand (ash v -1) 1))
+          (when (logbitp 0 v) (setq *reset-req* 1))))
+(define-device-access port92-regs :read port92-regs-read :write port92-regs-write)
+
+(define-q35-ports port92 (#x92 #x92))
+(defun port92-port-read (port size) (declare (type u32 port size) (ignorable port size)) (port92-regs-read 0))
+(defun port92-port-write (port size v)
+  (declare (type u32 port size v) (ignorable port size))
+  (port92-regs-write 0 (logand v #xFF))
   nil)
 
 ;; B2h: APM_CNT, an SMI when SMI_EN has GBL_SMI_EN (bit 0) and APMC_EN (bit 5), APM_STS (bit 5 of SMI_STS) set
