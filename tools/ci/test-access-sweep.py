@@ -433,6 +433,12 @@ def on_the_tree(ctil):
     r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'nx', f'--ctil={ctil}', '--file', 'src/sys/nx/adsp/adsp.lisp'], capture_output=True, text=True)
     if r.returncode != 2 or '--mode lle loads it' not in r.stderr:
         out.append(f'a file of another mode: exit {r.returncode}, wanted 2 and the mode:\n{r.stdout[-500:]}{r.stderr[-500:]}')
+    # a machine with several modes, whose files ask whether there is a recompiler: the same text twice, both ways
+    clock = 'src/sys/nds/rtc.lisp'
+    r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'nds', f'--ctil={ctil}', '--file', clock, '--was', clock, '--fn', 'rtc-lower',
+                        '--settings', '1'], capture_output=True, text=True, cwd=HERE.parents[1])
+    if r.returncode or r.stdout.count('no difference in') != 2 or 'not as mle or lle' not in r.stdout:
+        out.append(f'a machine with modes and a recompiler: exit {r.returncode}, wanted 0 and no difference twice:\n{r.stdout[-500:]}{r.stderr[-500:]}')
     spec = importlib.util.spec_from_file_location('access_sweep', HERE / 'access-sweep.py')
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)

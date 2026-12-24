@@ -136,6 +136,9 @@ CASES = [
      'sequences differ'),
     ('an answer that is a structure', ['--set', 'toy-card', '--feed', '(progn (toy-byte k item) *chip*)', *CARD[4:]], [], [], 1,
      'NO PASS: --feed answers a structure'),
+    ('a command that no sequence runs', ['--set', 'toy-card', '--feed', '(toy-byte k (if (and (= k 0) (= item #x40)) 0 item))', *CARD[4:]], [], [], 1,
+     'NO PASS: no sequence ran: TONE'),
+    ('the commands that ran', [*CARD, '--no-plant'], [], [], 1, 'commands that ran: CHECK KEEP TONE'),
     ('a set that is not there', ['--set', 'toy-none', *CARD[2:]], [], [], 2, ''),
 ]
 
