@@ -10,4 +10,6 @@
     #:+sp-bg+ #:+sp-obj+ #:+sp-bgext+ #:+sp-objext+ #:+sp-lcdc+
     #:e2d-out #:e2d-shown #:e2d-dispcnt #:e2d-capcnt #:e2d-lines #:e2d-captured
     ;; a line (line.lisp, cap.lisp)
-    #:e2d-line #:e2d-rgb6 #:e2d-capture-line #:e2d-vblank))
+    #:e2d-line #:e2d-rgb6 #:e2d-capture-line #:e2d-vblank
+    ;; the composition of a line, which each board defines (E2D-COMPOSE), by the rules of a pixel (lines.lisp)
+    #:e2d-compose #:p2 #:make-p2 #:p2-compose #:p2-sync #:p2-vram #:p2-palette #:+p2-unit-ext+ #:+p2-unit-pal+))

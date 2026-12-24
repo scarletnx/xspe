@@ -1,0 +1,60 @@
+;;;; compose.lisp - the machine's E2D-COMPOSE (src/sys/gba/compose.lisp) on frames whose memories change between their
+;;;; lines, drawn through GPU-LINE. The golden is what the composition as written by hand
+;;;; (tests/isa/nds2d/before.lisp) draws from the same writes (the same program with that file in the place of
+;;;; lines.lisp and compose.lisp).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.gba)
+
+(declaim (type u32 *t-seed*))
+(defvar *t-seed* #x2545F491)
+
+(defun t-random ()
+  (setq *t-seed* (logxor *t-seed* (wrap 32 (ash *t-seed* 13)))
+        *t-seed* (logxor *t-seed* (ash *t-seed* -17))
+        *t-seed* (logxor *t-seed* (wrap 32 (ash *t-seed* 5))))
+  *t-seed*)
+
+(defun t-fill (at words)
+  "WORDS pseudo-random words from AT, as the CPU writes them"
+  (declare (type u32 at words))
+  (dotimes (i words) (bus-write 32 (+ at (* 4 i)) (t-random))))
+
+(defun t-writes (line)
+  "what is written after line LINE's HBlank"
+  (declare (type u32 line))
+  (when (= line 39) (t-fill #x06000000 64))
+  (when (= line 79) (t-fill #x06000800 32))                      ; the map
+  (when (= line 99) (bus-write 16 #x05000002 #x1234))
+  (when (= line 119) (t-fill #x06010000 64))                     ; above the backgrounds' 64 KiB
+  nil)
+
+(defun t-frame (f)
+  (declare (type u32 f))
+  (gpu-frame-start)
+  (dotimes (l 160)
+    (gpu-line l)
+    (t-writes l))
+  (gpu-vblank)
+  (let ((h #x811C9DC5))
+    (declare (type u32 h))
+    (dotimes (i 38400) (setq h (wrap 32 (* (logxor h (aref *gba-frame* i)) 16777619))))
+    (say 0 "frame " (udec f) ": " (udec h)))
+  nil)
+
+(define-entry main "main" ()
+  (board-power-on)
+  (gba-gpu-reset)
+  (io-reset)
+  (t-fill #x06000000 24576)
+  (dotimes (i 512) (bus-write 16 (+ #x05000000 (* 2 i)) (logand (t-random) #x7FFF)))
+  ;; mode 0: BG0 a text background of 16 colours, BG1 one of 256 whose tiles are at 48 KiB, so that its last tiles lie
+  ;; above the backgrounds' 64 KiB
+  (bus-write 16 #x04000008 #x0100)
+  (bus-write 16 #x0400000A #x028C)
+  (bus-write 16 #x04000000 #x0300)
+  (t-frame 0)
+  (bus-write 16 #x04000000 #x0404)                              ; mode 4: a bitmap of 256 colours
+  (t-frame 1)
+  (bus-write 16 #x04000000 #x0414)                              ; its second frame
+  (t-frame 2))

@@ -143,6 +143,14 @@
 (defconstant +changed-all+ (- (ash 1 44) 1))
 (defparameter *picture-changed* +changed-all+)
 
+;; The board's copies of what the engines compose from (compose.lisp) take the same marks, on their own: the live
+;; memories' in *COMPOSE-CHANGED*, those that bands.lisp has moved into its copy in *COMPOSE-COPIED*. *COMPOSE-BANDS*
+;; is 1 while the lines of that copy are made.
+(declaim (type u64 *compose-changed* *compose-copied*) (type u8 *compose-bands*))
+(defparameter *compose-changed* +changed-all+)
+(defparameter *compose-copied* +changed-all+)
+(defparameter *compose-bands* 0)
+
 (defun picture-wrote (g)
   "a CPU's write at the store's address G, in the palettes, in OAM or from the VRAM store up"
   (declare (type u32 g))
@@ -151,7 +159,9 @@
                    ((and (>= g +vram-store+) (< g (+ +vram-store+ +vram-size+))) (ash (- g +vram-store+) -14))
                    (t 64))))
     (declare (type u32 bit))
-    (when (< bit 64) (setq *picture-changed* (logior *picture-changed* (wrap 64 (ash 1 bit))))))
+    (when (< bit 64)
+      (setq *picture-changed* (logior *picture-changed* (wrap 64 (ash 1 bit)))
+            *compose-changed* (logior *compose-changed* (wrap 64 (ash 1 bit))))))
   nil)
 
 (defmacro mark-picture (g)
@@ -174,7 +184,8 @@
     (unless (= old nv)
       (when (or (bank-textures-p bank old) (bank-textures-p bank nv)) (setq *textures-changed* 1))
       (setf (aref *vramcnt* bank) nv)
-      (setq *picture-changed* (logior *picture-changed* (ash 1 +changed-map+)))
+      (setq *picture-changed* (logior *picture-changed* (ash 1 +changed-map+))
+            *compose-changed* (logior *compose-changed* (ash 1 +changed-map+)))
       (vram-remap)))
   nil)
 

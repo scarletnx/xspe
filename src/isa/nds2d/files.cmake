@@ -7,6 +7,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/obj.lisp
     ${CMAKE_CURRENT_LIST_DIR}/line.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/cap.lisp)
-# the rules of a pixel (pixel.lisp): no machine draws by them yet, so the tests alone load them
-set(XSPE_NDS2D_PIXEL ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp ${CMAKE_CURRENT_LIST_DIR}/objpixel.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/cap.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp)
+# a board composes a line by the rules of a pixel (pixel.lisp) through its own E2D-COMPOSE: its machine.cmake
+# names the loops over them (XSPE_MACHINE_LOOPS) and loads lines.lisp beside its hook. The objects' rules
+# (objpixel.lisp) draw on no machine yet, so the tests alone load them.
+set(XSPE_NDS2D_PIXEL ${CMAKE_CURRENT_LIST_DIR}/objpixel.lisp)
