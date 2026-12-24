@@ -133,3 +133,4 @@ a kit for a Cortex-A73, made on it
   sha256-blocks: sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4
   adler32-update: words-add, bytes-times-low, bytes-times-high, pairs-sum, pairs-add
 not varied: the state's own place, a message over the end of a guest page, a CPU (lower_lib_steps)
+[exit 0]
