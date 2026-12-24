@@ -1,6 +1,5 @@
 ;;;; mem.lisp - CPS-1 68000 24-bit memory map, CPS-A/B registers, JAMMA inputs & bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 68000 24-bit address space (big-endian):
 ;;;;   000000h-3FFFFFh  Program ROM (up to 4 MiB)
@@ -46,12 +45,8 @@
         (setq *jamma-p1p2* (logior (logand *jamma-p1p2* #x00FF) (ash b 8)))))
   nil)
 
-(defun prom-read8 (off)
-  (declare (type u32 off))
-  (if (> *prom-size* 0)
-      (mem-read 8 (+ +prom+ (if (< off *prom-size*) off (mod off *prom-size*))))
-      #xFF))
-
+;;; BY HAND (#1259): the CPS-A/B and input window as 16-bit registers by their offset. Wanted: the declared
+;;; registers (DEFDEVICE) with their byte strobes.
 (defun cps-io-read16 (off)
   (declare (type u16 off))
   (cond
@@ -93,85 +88,46 @@
     (t nil))
   nil)
 
+;; a register of the window through the 68000's byte strobes: the even address is the high byte
+(defun cps-io-load (off bytes)
+  (declare (type u32 off bytes))
+  (ash (cps-io-read16 (logand off #x1FE)) (- (* 8 (- 2 bytes (logand off 1))))))
+
+(defun cps-io-store (off bytes v)
+  (declare (type u32 off bytes) (type u16 v))
+  (let* ((reg (logand off #x1FE))
+         (shift (* 8 (- 2 bytes (logand off 1))))
+         (mask (ash (- (ash 1 (* 8 bytes)) 1) shift)))
+    (declare (type u32 reg shift mask))
+    (cps-io-write16 reg (logior (logand (cps-io-read16 reg) (logxor mask #xFFFF)) (ash v shift))))
+  nil)
+
+;; the sound latches take what is written, at either byte; the rest of the window keeps the byte not written
+(defbusmap cps-map (:bits 24 :sizes (8 16) :open #xFF)
+  (prom       #x000000 #x400000 :rom +prom+ :wraps *prom-size* :width 8 :when (> *prom-size* 0))
+  (sound-cmd  #x800180 2 :write (cps-io-write16 #x180 v))
+  (sound-fade #x800188 2 :write (cps-io-write16 #x188 v))
+  (io         #x800000 #x200 :read cps-io-load :write cps-io-store)
+  (gfxram     #x900000 #x30000 :ram +gfxram+)
+  (ram        #xFF0000 #x10000 :ram +ram+ :after-write (code-line-check a)))
+
 (defun cps-read8 (a)
   (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((< addr #x400000) (prom-read8 addr))
-      ((and (>= addr #x800000) (< addr #x800200))
-       (let ((w (cps-io-read16 (logand addr #x01FE))))
-         (declare (type u16 w))
-         (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-      ((and (>= addr #x900000) (< addr #x930000))
-       (mem-read 8 (+ +gfxram+ (- addr #x900000))))
-      ((>= addr #xFF0000)
-       (mem-read 8 (+ +ram+ (logand addr #xFFFF))))
-      (t #xFF))))
-
-(defun cps-read16 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (cond
-      ((< addr #x400000) (logior (ash (prom-read8 addr) 8) (prom-read8 (+ addr 1))))
-      ((and (>= addr #x800000) (< addr #x800200))
-       (cps-io-read16 (logand addr #x01FE)))
-      ((and (>= addr #x900000) (< addr #x930000))
-       (gfxram-read16 (- addr #x900000)))
-      ((>= addr #xFF0000)
-       (let ((off (logand addr #xFFFF)))
-         (declare (type u16 off))
-         (logior (ash (mem-read 8 (+ +ram+ off)) 8)
-                 (mem-read 8 (+ +ram+ (logand (+ off 1) #xFFFF))))))
-      (t #xFFFF))))
+  (cps-map-read8 a))
 
 (defun cps-write8 (a v)
   (declare (type u32 a) (type u8 v))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((and (>= addr #x800000) (< addr #x800200))
-       (let ((off (logand addr #x01FE)))
-         (declare (type u16 off))
-         (if (or (= off #x180) (= off #x188))
-             (cps-io-write16 off v)
-             (let* ((cur (cps-io-read16 off))
-                    (nw (if (= (logand addr 1) 0)
-                            (logior (ash v 8) (logand cur #xFF))
-                            (logior (logand cur #xFF00) v))))
-               (declare (type u16 cur nw))
-               (cps-io-write16 off nw)))))
-      ((and (>= addr #x900000) (< addr #x930000))
-       (mem-write 8 (+ +gfxram+ (- addr #x900000)) v))
-      ((>= addr #xFF0000)
-       (let ((off (logand addr #xFFFF)))
-         (declare (type u16 off))
-         (mem-write 8 (+ +ram+ off) v)
-         (code-line-check addr)))
-      (t nil)))
-  nil)
+  (cps-map-write8 a v))
+
+;;; BY HAND (#1259): a word drops A0. Wanted: a DEFBUSMAP word for a bus that drops the low address bits of a wide
+;;; access.
+(defun cps-read16 (a)
+  (declare (type u32 a))
+  (cps-map-read16 (logand a #xFFFFFE)))
 
 (defun cps-write16 (a v)
   (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (cond
-      ((and (>= addr #x800000) (< addr #x800200))
-       (cps-io-write16 (logand addr #x01FE) v))
-      ((and (>= addr #x900000) (< addr #x930000))
-       (let ((off (- addr #x900000)))
-         (declare (type u32 off))
-         (mem-write 8 (+ +gfxram+ off) (ash v -8))
-         (mem-write 8 (+ +gfxram+ (+ off 1)) (logand v #xFF))))
-      ((>= addr #xFF0000)
-       (let ((off (logand addr #xFFFF)))
-         (declare (type u16 off))
-         (mem-write 8 (+ +ram+ off) (ash v -8))
-         (mem-write 8 (+ +ram+ (logand (+ off 1) #xFFFF)) (logand v #xFF))
-         (code-line-check addr)))
-      (t nil)))
-  nil)
+  (cps-map-write16 (logand a #xFFFFFE) v))
 
 (defun cps-peek16 (a)
   (declare (type u32 a))
