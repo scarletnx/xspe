@@ -12,21 +12,29 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[1]
-CORE = 'package types bits rules float dioph dtree fmode undef refusal host native console mem isa commands'.split()
+CORE = 'package types bits rules float dioph dtree fmode undef refusal host native console mem isa regs devreg commands'.split()
 
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
 (defstruct (chip (:conc-name chip-)) (mode 0 :type u8) (left 0 :type u32) (at 0 :type u32) (word 0 :type u32) (sum 0 :type u32) (wide 0 :type u64))
 (defparameter *chip* (make-chip))
+(defdevice port :size 8 :width 8)
+(defdevreg port level 0 :var *level*)
 (defun chip-kick (x) (setf (chip-sum *chip*) x) 0)
+(declaim (notinline chip-wrote))
+(defmacro def-chip-hook (name) `(defun ,name (x) (declare (ignore x)) nil))
+(def-chip-hook chip-wrote)
 """
 HEAD = """(in-package :toy)
-(declaim (type u8 *cmd* *addr*) (type u32 *mode*) (type (simple-array u8 (16)) *kept*))
+(declaim (type u8 *cmd* *addr*) (type u32 *mode*) (type (simple-array u8 (16)) *kept*)
+         (type (simple-array (signed-byte 16) (8)) *tone*) (type s32 *bias*))
 (defparameter *cmd* 0)
 (defparameter *addr* 0)
 (defparameter *mode* 0)
 (defparameter *name* "toy")
 (defparameter *kept* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *tone* (make-array 8 :element-type '(signed-byte 16) :initial-element 0))
+(defparameter *bias* 0)
 """
 OLD = HEAD + """
 (defun toy-byte (step b)
@@ -34,10 +42,11 @@ OLD = HEAD + """
   (cond ((= step 0) (setq *cmd* b) (if (= *mode* 3) #x80 0))
         (t (case *cmd*
              (#x10 (case step
-                     (1 (setq *addr* b) #x5A)
+                     (1 (setq *addr* b) (chip-wrote step) #x5A)
                      (2 (if (= b (logxor *addr* #xC3)) #x47 #x4E))
                      (t #xFF)))
              (#x20 (if (< step 4) (progn (setf (aref *kept* step) b) 2) (chip-kick step)))
+             (#x40 (setf (aref *tone* 2) (sext 8 b)) (if (< *bias* 0) *level* (logand (aref *tone* (logand step 7)) #xFF)))
              (t #xFF)))))
 (defun toy-take (c w)
   (declare (type chip c) (type u32 w))
@@ -51,8 +60,10 @@ OLD = HEAD + """
 """
 NEW = HEAD + """
 (defcommands toy-card :width 8 :item b :answers u32 :unknown (#xFF))
-(definsn toy-card check "00010000" (:then ((setq *addr* b) #x5A) ((if (= b (logxor *addr* #xC3)) #x47 #x4E))))
+(definsn toy-card check "00010000" (:then ((setq *addr* b) (chip-wrote 1) #x5A) ((if (= b (logxor *addr* #xC3)) #x47 #x4E))))
 (definsn toy-card keep  "00100000" (:then (:times 3 (setf (aref *kept* (+ i 1)) b) 2) (:times t (chip-kick (+ i 4)))))
+(definsn toy-card tone  "01000000"
+  (:then (:times t (setf (aref *tone* 2) (sext 8 b)) (if (< *bias* 0) *level* (logand (aref *tone* (logand (+ i 1) 7)) #xFF)))))
 (define-commands toy-card :item toy-item)
 (defun toy-byte (step b)
   (declare (type u32 step) (type u8 b))
@@ -81,11 +92,16 @@ CASES = [
     ('another answer to a right sum alone', CARD, [], [('#x47 #x4E', '#x46 #x4E')], 1, 'sequences differ'),
     ('another place', CARD, [], [('(+ i 1)) b)', '(+ i 2)) b)')], 1, 'sequences differ'),
     ('an answer in one mode alone', CARD, [], [('(= *mode* 3) #x80 0', '(= *mode* 3) #x81 0')], 1, 'sequences differ'),
+    ('a place in a signed table', CARD, [], [('(logand (+ i 1) 7)', '(logand (+ i 2) 7)')], 1, 'sequences differ'),
+    ('a signed value that is kept', CARD, [], [('(setf (aref *tone* 2) (sext 8 b))', '(setf (aref *tone* 2) b)')], 1, 'sequences differ'),
+    ('a sign', CARD, [], [('(< *bias* 0)', '(< *bias* 1)')], 1, 'sequences differ'),
+    ("a register's variable", CARD, [], [('*level* (logand', '(logand *level* 127) (logand')], 1, 'sequences differ'),
     ("a function's argument", CARD, [], [('(chip-kick (+ i 4))', '(chip-kick (+ i 5))')], 1, 'events (CHIP-KICK'),
+    ('the argument of a hook that does nothing', CARD, [], [('(chip-wrote 1)', '(chip-wrote 2)')], 1, 'events (CHIP-WROTE'),
     ('a mode of the unit', WORDS, [], [('(= (chip-mode c) 2)', '(= (chip-mode c) 1)')], 1, 'sequences differ'),
     ('a field of too many bits', WORDS, [], [('value:8"', 'value:8" (:doc "x")'), ('------ n:2', '----- n:3')], 1,
      'sequences differ'),
-    ('the end of a long command', [*WORDS, '--repeat', '40'], [('(logand w 3)', '(logand w 255)')],
+    ('the end of a long command', [*WORDS, '--repeat', '160'], [('(logand w 3)', '(logand w 255)')],
      [('------ n:2', 'n:8'), ('(= (chip-mode c) 2)', '(= (chip-mode c) (if (> i 100) 3 2))')], 1, 'sequences differ'),
     ('a long command as before', WORDS, [('(logand w 3)', '(logand w 255)')], [('------ n:2', 'n:8')], 0, 'still open after'),
     ('counts that vary, and no word of it', WORDS[:-2], [], [], 2, ''),

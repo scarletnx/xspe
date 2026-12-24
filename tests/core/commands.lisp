@@ -66,6 +66,16 @@
 (definsn cs-chip two    "01110000 x:8 y:8" (setq *cs-addr* (logior (ash x 8) y)) (logxor x y))
 (define-commands cs-chip :take cs-take :item cs-item)
 
+;; commands that act when the chip select goes up
+(defcommands cr-chip :width 8 :with ((base u32)) :item b :word *cs-word* :step *cs-step* :answers u32 :unknown (#xFF))
+(definsn cr-chip write "00000010" (:doc "an address, bytes, and at the end what their number makes of it")
+  (:then ((setq *cs-addr* b) 0)
+         (:times t (setq *cs-addr* (+ *cs-addr* (* b 256))) 0)
+         (:end (when (> i 1) (setq *cs-addr* (+ *cs-addr* (* i 65536) (* base 1048576)))))))
+(definsn cr-chip sleep "1011 how:4" (:then (:end (setq *cs-addr* (+ how (* i 16))))) 1)
+(definsn cr-chip wake  "00000110" (setq *cs-addr* 0) 2)
+(define-commands cr-chip :take cr-take :release cr-release)
+
 ;; a packet in the unit's memory: its operands over several bytes, the high one first; and a word's halves, the low one first
 (declaim (type (simple-array u8 (8)) *cp*) (type (simple-array u16 (4)) *ch*))
 (defparameter *cp* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -87,6 +97,9 @@
   `(progn ,@(mapcar (lambda (w) `(cq-take ,q 3 ,w)) words) (cq-line ,q ,n)))
 (defmacro cs-bytes (n &rest bytes)
   `(progn (setq *cs-step* 0) ,@(mapcar (lambda (b) `(cs-line ,n (cs-take 7 ,b))) bytes)))
+
+(defmacro cr-bytes (n &rest bytes)
+  `(progn (setq *cs-step* 0) ,@(mapcar (lambda (b) `(cs-line ,n (cr-take 7 ,b))) bytes) (cr-release 7) (cs-line ,n 0)))
 
 (define-entry main "main" ()
   (let ((q *cq*))
@@ -116,6 +129,13 @@
   (cs-bytes 28 #x20 0 0)
   (cs-bytes 29 #x70 #xA5 #x5A 0)
   (cs-bytes 30 #xEE 0 0)
+  (cr-bytes 31 #x02 #x12 3 4)
+  (cr-bytes 32 #x02 #x12)
+  (cr-bytes 33 #xB5)
+  (cr-bytes 34 #xBA 0)
+  (cr-bytes 35 #xEE 0)
+  (cr-bytes 36 #x06)
+  (cr-bytes 37)
   (setf (aref *cp* 0) #x2B (aref *cp* 1) #xE1 (aref *cp* 2) #x23 (aref *cp* 3) #x45 (aref *cp* 4) #xFF (aref *cp* 5) 2)
   (put-line "packet: " (hex (cp-run) 8))
   (setf (aref *cp* 0) #x47)
@@ -126,4 +146,13 @@
   (put-line "halves: " (hex (ch-run) 8))
   (setf (aref *ch* 0) #x0207)
   (put-line "halves: " (hex (ch-run) 8))
+  (let ((n (+ #x100 (aref *cp* 5))))        ; a word made here, N cut to its 8 bits, and two read when this is built
+    (declare (type u32 n))
+    (put-line "words: " (hex (command-word cq-code few (n n)) 8) " " (hex (command-word cq-code nop) 8)))
+  (macrolet ((read-line-of (&rest words)
+               `(put-line ,(format nil "read:~{ ~A~}"
+                                   (mapcar (lambda (w) (multiple-value-bind (name fields) (command-of 'cq-code w)
+                                                         (format nil "~(~A~)~{ ~(~A~) ~D~}" name fields)))
+                                           words)))))
+    (read-line-of #x83000007 #x8F000000))
   0)
