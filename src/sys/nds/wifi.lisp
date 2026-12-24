@@ -622,31 +622,30 @@
 
 ;;; ---- the bus -----------------------------------------------------------------------------------------------
 
-;;; BY HAND (#1259): the chip's space: the registers, their mirror, its RAM. Wanted: DEFBUSMAP.
+;; the window by halfwords, 32 KiB again and again: the registers, a hole, the RAM, and elsewhere the registers'
+;; halfwords without their effects. A byte has no line: a bus has 8 where it has 16, and WIFI-READ takes its byte from a halfword
+(defbusmap wifi-window (:bits 15 :order :le :sizes (8 16) :aligned :even :open #xFF)
+  (registers #x0000 #x1000 :sizes (16) :read (wifi-reg-read off) :write (wifi-reg-write off v))
+  (hole      #x2000 #x2000 :sizes (16) :read #xFFFF :write :ignored)
+  (ram       #x4000 #x2000 :sizes (16) :read (wram off) :write (setf (wram off) v))
+  (shadow    #x0000 #x8000 :sizes (16) :mirror #x1000 :read (wreg off) :write (setf (wreg off) v)))
+
 (defun wifi-read16 (a)
   (declare (type u32 a))
-  (let ((off (logand a #x7FFE)) (v 0))
-    (declare (type u32 off v))
+  (let ((v 0))
+    (declare (type u32 v))
     (when (logbitp 1 *powcnt2*)
       (wifi-run)
-      (setq v (cond ((< off #x1000) (wifi-reg-read off))
-                    ((and (>= off #x2000) (< off #x4000)) #xFFFF)
-                    ((and (>= off #x4000) (< off #x6000)) (wram off))
-                    (t (wreg (logand off #xFFF)))))
+      (setq v (wifi-window-read16 a))
       (wifi-schedule))
     v))
 
 (defun wifi-write16 (a v)
   (declare (type u32 a) (type u16 v))
-  (let ((off (logand a #x7FFE)))
-    (declare (type u32 off))
-    (when (logbitp 1 *powcnt2*)
-      (wifi-run)
-      (cond ((< off #x1000) (wifi-reg-write off v))
-            ((and (>= off #x2000) (< off #x4000)) nil)
-            ((and (>= off #x4000) (< off #x6000)) (setf (wram off) v))
-            (t (setf (wreg (logand off #xFFF)) v)))
-      (wifi-schedule)))
+  (when (logbitp 1 *powcnt2*)
+    (wifi-run)
+    (wifi-window-write16 a v)
+    (wifi-schedule))
   nil)
 
 (defun wifi-read (width a)
