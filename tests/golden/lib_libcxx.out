@@ -21,11 +21,28 @@ mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 string_view: std::hash: needs of std::hash differ
 string: std::hash: needs of std::hash differ
 string: std::string: std::string is needed as CLASS and declared as ALIAS
+thread: std::hash: needs of std::hash differ
+future: std::decay_t: needs of std::decay_t differ
+future: std::decay_t: needs of std::decay_t differ
+atomic: std::integral: needs of std::integral differ
+atomic: std::integral: needs of std::integral differ
+atomic: std::floating_point: needs of std::floating_point differ
+atomic: std::floating_point: needs of std::floating_point differ
+atomic: std::floating_point: needs of std::floating_point differ
+atomic: std::floating_point: needs of std::floating_point differ
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-68 headers, 26 refusals, 10 names promised and not yet declared
-7410 declarations, 1018 refused
+chrono: std::chrono::duration: ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::minutes: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::hours: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::days: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::weeks: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::months: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::system_clock::to_time_t: unknown name std::time_t
+chrono: std::chrono::system_clock::from_time_t: unknown name std::time_t
+79 headers, 43 refusals, 11 names promised and not yet declared
+8424 declarations, 1284 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -49,12 +66,29 @@ mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 string_view: std::hash: needs of std::hash differ
 string: std::hash: needs of std::hash differ
 string: std::string: std::string is needed as CLASS and declared as ALIAS
+thread: std::hash: needs of std::hash differ
+future: std::decay_t: needs of std::decay_t differ
+future: std::decay_t: needs of std::decay_t differ
+atomic: std::integral: needs of std::integral differ
+atomic: std::integral: needs of std::integral differ
+atomic: std::floating_point: needs of std::floating_point differ
+atomic: std::floating_point: needs of std::floating_point differ
+atomic: std::floating_point: needs of std::floating_point differ
+atomic: std::floating_point: needs of std::floating_point differ
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+chrono: std::chrono::duration: ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::minutes: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::hours: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::days: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::weeks: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::months: std::ratio takes 2 to 2 template arguments, given 1
+chrono: std::chrono::system_clock::to_time_t: unknown name std::time_t
+chrono: std::chrono::system_clock::from_time_t: unknown name std::time_t
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
 any: std::no_entity: unknown name no_such_function
