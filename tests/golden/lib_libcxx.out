@@ -40,10 +40,8 @@ chrono: std::chrono::hours: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::days: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::weeks: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::months: std::ratio takes 2 to 2 template arguments, given 1
-chrono: std::chrono::system_clock::to_time_t: unknown name std::time_t
-chrono: std::chrono::system_clock::from_time_t: unknown name std::time_t
-86 headers, 44 refusals, 28 names promised and not yet declared
-8935 declarations, 1398 refused
+96 headers, 42 refusals, 25 names promised and not yet declared
+9309 declarations, 1770 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -89,8 +87,6 @@ chrono: std::chrono::hours: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::days: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::weeks: std::ratio takes 2 to 2 template arguments, given 1
 chrono: std::chrono::months: std::ratio takes 2 to 2 template arguments, given 1
-chrono: std::chrono::system_clock::to_time_t: unknown name std::time_t
-chrono: std::chrono::system_clock::from_time_t: unknown name std::time_t
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
 any: std::no_entity: unknown name no_such_function
