@@ -30,6 +30,7 @@
   (when (= n 0) (return-from rom-load-bytes 1))
   (setq *prom-size* 0 *srom-size* 0 *tchr-size* 0 *schr-size* 0
         *adpcma-size* 0 *adpcmb-size* 0)
+  (setq *rom-number* (wrap 32 (+ *rom-number* 1)))   ; the ROMs change in this load
   (if (and (>= n 28)
            (= (mem-read 8 buf) #x54)       ; T
            (= (mem-read 8 (+ buf 1)) #x46) ; F

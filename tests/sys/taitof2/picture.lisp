@@ -53,6 +53,8 @@
 
 (in-package :sys.taitof2)
 
+(defvar *rom-number* 0)   ; the machine's; the old text of a sweep has none
+
 (defun picture-word () (wrap 16 (random-bits)))
 
 (defun picture-byte () "a byte of a cell: often a dot of 0" (case (random-below 4) (0 0) (1 (logand (random-bits) #x0F)) (2 (logand (random-bits) #xF0)) (t (logand (random-bits) #xFF))))
@@ -76,6 +78,7 @@
           (let ((few (random-below 2)) (about (random-below 216)))
             (declare (type u32 few about))
             (dotimes (i #x10000) (mem-write 8 (+ +tchr+ i) (picture-byte)) (mem-write 8 (+ +schr+ i) (picture-byte)))
+            (setq *rom-number* (wrap 32 (+ *rom-number* 1)))
             (dotimes (i #x3000)
               (tf2-write16 (+ #x300000 (* 4 i)) (picture-word))
               (tf2-write16 (+ #x300002 (* 4 i)) (if (= few 0) (picture-word) (random-below 16))))

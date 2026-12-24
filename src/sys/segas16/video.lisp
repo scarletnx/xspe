@@ -26,6 +26,7 @@
     (mem-write 8 (+ +sprrom+ 16 i) #x11)
     (mem-write 8 (+ +sprrom+ 144 i) #x22))
   (setq *tile-size* 128 *spr-size* 272)
+  (setq *rom-number* (wrap 32 (+ *rom-number* 1)))
   nil)
 
 (defun s16-pal-rgb (pal-idx)
@@ -45,8 +46,8 @@
 ;; changes its memory in between: the RAM has pages, so that each line keeps what it saw
 (define-layer-rows s16 isa.s16vid:s16b
   (tram i (mem-read 8 (+ +tileram+ i)) :page 4096)
-  (tchr i (mem-read 8 (+ +tilerom+ i)))
-  (schr i (mem-read 8 (+ +sprrom+ i)))
+  (tchr i (mem-read 8 (+ +tilerom+ i)) :still *rom-number*)
+  (schr i (mem-read 8 (+ +sprrom+ i)) :still *rom-number*)
   (sizes i (if (= i 0) *tile-size* *spr-size*))
   (obj i (mem-read 8 (+ +sprram+ i)))
   (colours i (s16-pal-rgb i) :page 256))

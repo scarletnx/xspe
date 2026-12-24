@@ -59,7 +59,7 @@
 ;; frame finds it (:PAGE). Its last 64 KiB are the first again: a place that runs over the end comes back to the start.
 (define-layer-rows cps isa.cpsa:cps1
   (gfx i (mem-read 8 (+ +gfxram+ (if (< i #x30000) i (- i #x30000)))) :page 4096)
-  (rom i (mem-read 8 (+ +gfxrom+ i)))
+  (rom i (mem-read 8 (+ +gfxrom+ i)) :still *rom-number*)
   (a i (aref *cps-a* i))
   (b i (aref *cps-b* i))
   (sizes i *gfx-size*)

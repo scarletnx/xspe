@@ -24,6 +24,7 @@
   "load a tagged CPS1 bundle (68k/Z80/GFX/ADPCM sections) or a raw 68000 Program ROM"
   (declare (type u32 src n))
   (setq *prom-size* 0 *srom-size* 0 *gfx-size* 0 *adpcm-size* 0)
+  (setq *rom-number* (wrap 32 (+ *rom-number* 1)))   ; the ROMs change in this load
   (if (= n 0)
       (progn (say 0 "cps1: empty image") 1)
       (if (= (cps-bundle-magic-p src n) 1)

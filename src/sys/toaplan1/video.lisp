@@ -31,8 +31,8 @@
 ;; the picture is ISA.TILEVID:TP1 (src/isa/tilevid), made of the memories as they are when it is asked for
 (define-layer-rows tp1 isa.tilevid:tp1
   (tmap i (mem-read 8 (+ +tmap+ i)))
-  (tchr i (mem-read 8 (+ +tchr+ i)))
-  (schr i (mem-read 8 (+ +schr+ i)))
+  (tchr i (mem-read 8 (+ +tchr+ i)) :still *rom-number*)
+  (schr i (mem-read 8 (+ +schr+ i)) :still *rom-number*)
   (r i (aref *vid-regs* i))
   (obj i (mem-read 8 (+ +sprram+ i)))
   (colours i (tp1-pal-rgb i)))

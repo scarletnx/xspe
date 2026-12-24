@@ -5,6 +5,8 @@
 
 (in-package :sys.cps1)
 
+(defvar *rom-number* 0)   ; the machine's; the old text of a sweep has none
+
 (defun picture-word () (wrap 16 (random-bits)))
 
 (defun picture-byte () "a byte of a cell: often a dot of 0 or 15" (case (random-below 4) (0 0) (1 (logior (logand (random-bits) #xF0) #x0F)) (2 (logior (logand (random-bits) #x0F) #xF0)) (t (logand (random-bits) #xFF))))
@@ -40,7 +42,8 @@
   :state ((k)
           (cps1-power-on)
           (when (= k 0)   ; the whole ROM, once: the states after it read the same
-            (dotimes (i +gfxrom-max+) (mem-write 8 (+ +gfxrom+ i) (picture-byte))))
+            (dotimes (i +gfxrom-max+) (mem-write 8 (+ +gfxrom+ i) (picture-byte)))
+            (setq *rom-number* (wrap 32 (+ *rom-number* 1))))
           (setq *gfx-size* (picture-size k))
           (let ((about (random-below 200)) (end (random-of 256 256 (random-below 256))))
             (declare (type u32 about end))

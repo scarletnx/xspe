@@ -16,6 +16,7 @@
   (setq *prom-size* 0 *tchr-size* 0 *schr-size* 0 *adpcm-size* 0)
   (dotimes (i #x10000) (mem-write 8 (+ +tchr+ i) 0))
   (dotimes (i #x10000) (mem-write 8 (+ +schr+ i) 0))
+  (setq *rom-number* (wrap 32 (+ *rom-number* 1)))   ; the ROMs change in this load
   (dotimes (i #x10000) (mem-write 8 (+ +adpcm+ i) 0))
   (when (< n 8) (return-from rom-load-bytes -1))
   (if (and (>= n 20)

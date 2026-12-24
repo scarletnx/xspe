@@ -38,6 +38,8 @@
 (defparameter *insn-limit* 0)
 (defparameter *prom-size* 0)
 (defparameter *srom-size* 0)
+(declaim (type u32 *rom-number*))
+(defparameter *rom-number* 0 "another one after every change of the ROMs that the picture keeps (:STILL)")
 (defparameter *tchr-size* 0)
 (defparameter *schr-size* 0)
 (defparameter *vline* 0)

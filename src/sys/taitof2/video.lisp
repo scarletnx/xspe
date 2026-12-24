@@ -31,8 +31,8 @@
 ;; the picture is ISA.TILEVID:F2 (src/isa/tilevid), made of the memories as they are when it is asked for
 (define-layer-rows tf2 isa.tilevid:f2
   (tmap i (mem-read 8 (+ +scnram+ i)))
-  (tchr i (mem-read 8 (+ +tchr+ i)))
-  (schr i (mem-read 8 (+ +schr+ i)))
+  (tchr i (mem-read 8 (+ +tchr+ i)) :still *rom-number*)
+  (schr i (mem-read 8 (+ +schr+ i)) :still *rom-number*)
   (r i (aref *scn-ctrl* i))
   (obj i (mem-read 8 (+ +objram+ i)))
   (colours i (tf2-pal-rgb i)))

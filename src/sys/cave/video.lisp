@@ -31,8 +31,8 @@
 ;; the picture is ISA.TILEVID:CAVE (src/isa/tilevid), made of the memories as they are when it is asked for
 (define-layer-rows cave isa.tilevid:cave
   (tmap i (mem-read 8 (+ +tmap+ i)))
-  (tchr i (mem-read 8 (+ +tchr+ i)))
-  (schr i (mem-read 8 (+ +schr+ i)))
+  (tchr i (mem-read 8 (+ +tchr+ i)) :still *rom-number*)
+  (schr i (mem-read 8 (+ +schr+ i)) :still *rom-number*)
   (r i (aref *vid-regs* i))
   (obj i (mem-read 8 (+ +sprram+ i)))
   (colours i (cave-pal-rgb i)))
