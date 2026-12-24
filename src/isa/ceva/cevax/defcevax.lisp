@@ -23,18 +23,16 @@
     `(definsn ceva ,name ,encoding ,@(nreverse opts)
        (block cevax-sem ,@body 0))))
 
-(defun cevax-fetch-cell (cpu byte-addr)
+(defsemantics ceva cevax-fetch-cell ((byte-addr (unsigned-byte 32)))
   "Read 16-bit cell at logical BYTE-ADDR using 16-byte line reversal when enabled."
-  (declare (type cevax cpu) (type (unsigned-byte 32) byte-addr))
   (let ((phys (if (= (cevax-line-rev cpu) 1)
                   (cevax-lmap (logand byte-addr #x3FFFF))
                   (logand byte-addr #x3FFFF))))
     (with-isa (ceva)
       (mem 16 phys))))
 
-(defun cevax-next-word (cpu)
+(defsemantics ceva cevax-next-word ()
   "Read next 16-bit execution-order cell at NPC and advance NPC by 2."
-  (declare (type cevax cpu))
   (let* ((addr (cevax-npc cpu))
          (w (cevax-fetch-cell cpu addr)))
     (setf (cevax-npc cpu) (logand (+ addr 2) #x3FFFF))
