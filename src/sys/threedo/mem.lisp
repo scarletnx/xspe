@@ -40,7 +40,7 @@
 
 ;; The boot ROM lies over DRAM while the overlay holds, for reads alone. NVRAM has a byte every four: an
 ;; access of 32 bits there is one of that byte. An ASIC register read narrower than 32 bits is a byte lane.
-(defbusmap td-map (:bits 32 :sizes (8 16 32) :order :le :aligned t :peek ((8 td-peek8))
+(defbusmap td-map (:bits 32 :sizes (8 16 32) :order :le :aligned t :peek ((8 td-peek8) (32 td-map-peek32))
                    :default (:read (progn (setq *unmapped* (wrap 32 (+ *unmapped* 1))) 0)
                              :write (setq *unmapped* (wrap 32 (+ *unmapped* 1)))
                              :peek 0))
@@ -51,26 +51,14 @@
   (nvram   #x03140000 #x00020000 :read (mem-read 8 (+ +nvram+ (ash off -2)))
                                  :write (mem-write 8 (+ +nvram+ (ash off -2)) (logand v #xFF)) :quiet t)
   (madam   #x03300000 #x00100000 :read (ash (madam-read32 off) (- (* 8 (logand a 3))))
-                                 :write (madam-write32 off v))
+                                 :write (madam-write32 off v) :quiet t)
   (clio    #x03400000 #x00100000 :read (ash (clio-read32 off) (- (* 8 (logand a 3))))
-                                 :write (clio-write32 off v)))
+                                 :write (clio-write32 off v) :quiet t))
 
-;;; BY HAND (#1259): a 32-bit peek reads MADAM and CLIO, an 8-bit one does not. Wanted: a peek of a line by size.
 (defun td-peek32 (a)
   "side-effect-free little-endian 32-bit read from 3DO physical address A"
   (declare (type u32 a))
-  (let ((al (logand a #xFFFFFFFC)))
-    (declare (type u32 al))
-    (cond
-      ((and (>= al #x03300000) (< al #x03400000))
-       (madam-read32 (- al #x03300000)))
-      ((and (>= al #x03400000) (< al #x03500000))
-       (clio-read32 (- al #x03400000)))
-      (t
-       (logior (td-peek8 al)
-               (ash (td-peek8 (+ al 1)) 8)
-               (ash (td-peek8 (+ al 2)) 16)
-               (ash (td-peek8 (+ al 3)) 24))))))
+  (td-map-peek32 (logand a #xFFFFFFFC)))
 
 ;; 16 and 32 bits are aligned down; 16 bits are two bytes, each decoded again
 (defun td-read8 (a)
