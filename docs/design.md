@@ -425,6 +425,7 @@ src/isa/tms9918a  Texas Instruments' TMS9918A: a pixel of its picture as instruc
 src/isa/segavdp   the pictures of Sega's video display processors as layers and sprites (DEFLAYERS); so far mode 4 of the 315-5124
 src/isa/tia       the TIA's picture as layers over a beam: its registers are written while a line is drawn
 src/isa/tilevid   arcade boards of tile maps and one list of sprites as layers and sprites (DEFLAYERS): CAVE, Taito F2, Toaplan 1
+src/isa/neolspc   LSPC2's strips of sprites and fixed layer as layers and sprites (DEFLAYERS): the Neo Geo
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions
 src/isa/apple2video  the Apple II's video: a pixel of its picture as instructions
 src/isa/bbcvula     the BBC Micro's Video ULA: a pixel of its picture as instructions

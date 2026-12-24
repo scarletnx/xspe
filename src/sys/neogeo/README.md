@@ -14,7 +14,7 @@ and a raw P-ROM / single-file `.neo` container loader.
 | `package.lisp` | `:sys.neogeo` package and exports |
 | `sched.lisp` | 24 MHz master clock, memory layout constants, CPUs, and LSPC event slots |
 | `cart.lisp` | Raw P-ROM and `.neo` (`NEO\x01`) container loader plus optional BIOS/S/M/C ROM loaders |
-| `lspc.lisp` | LSPC2 VRAM (SCB1-4 + 40x32 fix map), dual-bank palette RAM, IRQs, and 320x224 scanline renderer |
+| `lspc.lisp` | LSPC2 VRAM (SCB1-4 + 40x32 fix map), dual-bank palette RAM, IRQs, and 320x224 picture (its pixel is src/isa/neolspc) |
 | `z80bus.lisp` | 4 MHz Z80 bus (banked M1 ROM, 2 KiB RAM, 68000 sound latch/NMI, YM2610 register stubs) |
 | `mem.lisp` | 68000 24-bit memory map, system control latches, backup RAM, watchdog, controller/DIP registers |
 | `present.lisp`, `show.lisp` | 320x224 picture hashing and presenter hook |
@@ -27,7 +27,7 @@ and a raw P-ROM / single-file `.neo` container loader.
   and watchdog registers (`300000h-38FFFFh`), system latches (`3A0000h`: shadow mode, vector swap,
   backup RAM lock/unlock, palette bank select), LSPC2 registers (`3C0000h`), dual-bank 8 KiB palette RAM
   (`400000h`), 2 KiB memory card (`800000h`), 128 KiB BIOS (`C00000h`), and 64 KiB MVS Backup RAM (`D00000h`).
-- **LSPC2 video:** 320x224 scanline renderer supporting backdrop colour (palette entry `FFFh`),
+- **LSPC2 video:** 320x224 picture (its pixel is src/isa/neolspc) supporting backdrop colour (palette entry `FFFh`),
   up to 380 sprites (SCB1/SCB3/SCB4, sticky chaining, H/V flip, 4bpp 16x16 C-ROM tiles), and the 40x28
   Fix layer (4bpp 8x8 S-ROM tiles), plus VBlank (level 1) and raster timer (level 2) autovectored IRQs.
 - **Z80 sound CPU:** 4 MHz Z80 with banked M1 ROM, 2 KiB RAM, 68000 command/reply latch (`320000h` <->

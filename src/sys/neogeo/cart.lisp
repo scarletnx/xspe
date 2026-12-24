@@ -15,6 +15,7 @@
   (declare (type u32 dst src len))
   (dotimes (i len)
     (mem-write 8 (+ dst i) (mem-read 8 (+ src i))))
+  (setq *rom-number* (wrap 32 (+ *rom-number* 1)))   ; DST may be a ROM of the picture
   nil)
 
 (defun cart-parse-neo (buf file-size)
@@ -77,6 +78,7 @@
   (declare (type u32 path-arg))
   (arg-file-load (size path-arg +srom+ 32 +srom-max+) "neogeo" "the Fix S-ROM"
     (setq *srom-size* size)
+    (setq *rom-number* (wrap 32 (+ *rom-number* 1)))
     (say 1 "neogeo: S-ROM loaded (" (udec size) " bytes)")
     0))
 
@@ -84,6 +86,7 @@
   (declare (type u32 path-arg))
   (arg-file-load (size path-arg +crom+ 128 +crom-max+) "neogeo" "the Sprite C-ROM"
     (setq *crom-size* size)
+    (setq *rom-number* (wrap 32 (+ *rom-number* 1)))
     (say 1 "neogeo: C-ROM loaded (" (udec size) " bytes)")
     0))
 
