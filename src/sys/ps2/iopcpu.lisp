@@ -160,8 +160,7 @@
 ;; counted as a register not modelled
 (defbusmap iop-map (:bits 29 :order :le :sizes (8 16 32) :aligned t
                     :default (:read (progn (iop-io-unmodelled a 0) 0) :write (iop-io-unmodelled a 1)))
-  (ram  #x00000000 #x800000 :ram +iop-flat+ :mirror #x200000
-                            :after-write (code-written (+ +iop-flat+ off) bytes)) ; the recompilers' code lines (mem.lisp)
+  (ram  #x00000000 #x800000 :ram +iop-flat+ :mirror #x200000)
   (spr  #x1F800000 #x400    :ram +iop-spr-flat+)
   (usb  #x1F801600 #x5C     :write iop-usb-write-lanes :share 100)
   (io   #x1F801000 #xF000   :read (ash (iop-io-read32 (logand a #x1FFFFFFC)) (- (* 8 (logand a 3))))
