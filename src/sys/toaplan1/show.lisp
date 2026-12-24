@@ -3,4 +3,5 @@
 
 (in-package :sys.toaplan1)
 
-(define-picture-show tp1-show (tp1-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/tilevid, run by the graphics chip on what each line saw (video.lisp)
+(define-picture-show tp1-show (tp1-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::tilevid-tp1-nodes :rows tp1-rows)
