@@ -122,3 +122,11 @@
   DEFBUSMAP T1: SUB gives the access as it is to another map, and has a :MIRROR
 (progn (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x200 :ram 0)))
   DEFBUSMAP T1: declared already, with 1 lines and not alike: the later one would take its functions' names
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, which has a line with :RAM or :ROM or :FLAT and no :FLAT of its own to ask
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0 :flat (t2-flat 0)) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat #xFFFFFFFF)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, whose :flat says 0 where there is no memory, and here it is 4294967295
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :peek (8)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, which has a line with :RAM or :ROM or :PEEK or :QUIET and no :PEEK of its own to ask
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0 :fetch (t2-fetch 16)) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :fetch (t1-fetch 8)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, whose :fetch has 16 bits, and here it has 8

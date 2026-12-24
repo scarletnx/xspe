@@ -62,3 +62,7 @@
 (progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :read 5)))
 (progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :mirror 16)))
 (progn (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x200 :ram 0)))
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (sub 0 #x100 :map t2)))
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0 :flat (t2-flat 0)) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat #xFFFFFFFF)) (sub 0 #x100 :map t2)))
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :peek (8)) (sub 0 #x100 :map t2)))
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0 :fetch (t2-fetch 16)) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :fetch (t1-fetch 8)) (sub 0 #x100 :map t2)))
