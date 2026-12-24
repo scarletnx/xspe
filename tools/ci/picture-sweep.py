@@ -38,6 +38,9 @@ is the same in two memories, a read from a wrong place looks right. --plant plac
 
     ;; equal: tiles as tiles^2048 in (tiles (+ (* 8 name) row)): the board has 2 KiB, twice
 
+--part 2/8 plants the second eighth of them, every eighth one: a machine whose pictures take long goes in pieces, each on
+a computer of its own. All parts together plant what a run without it does.
+
 Exit code 0: the same, all met. 1: a difference, the first ones with the line's pixels; something not met; a planted fault
 not found. 2: could not run.
 """
@@ -242,6 +245,14 @@ def command(args, files):
     return [str(args.ctil), '--eval', '-P', str(args.root / 'tools/ctil/lisp/prelude.lisp'), *map(str, files)]
 
 
+def part(said: str):
+    """'2/8' -> (1, 8): every eighth one from the second on"""
+    m = re.fullmatch(r'(\d+)/(\d+)', said)
+    if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
+        raise argparse.ArgumentTypeError(f'{said!r} is no part I/N, with I from 1 to N')
+    return int(m.group(1)) - 1, int(m.group(2))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('machine')
@@ -254,6 +265,7 @@ def main() -> int:
     ap.add_argument('--states', type=int, default=0, help="how many random pictures (default: the state file's own number)")
     ap.add_argument('--plant', nargs='?', const='all', choices=('all', 'places'),
                     help='change each number of the description, one at a time, and each place that it reads; places: only these')
+    ap.add_argument('--part', type=part, default=(0, 1), metavar='I/N', help='of the faults that --plant has, every Nth one from the Ith on')
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) // 2))
     ap.add_argument('--timeout', type=int, default=900)
     ap.add_argument('--keep', type=Path, help='a folder for what is run')
@@ -545,6 +557,8 @@ def plant(args, root: Path, files, states: str, lines, work: Path, program, coun
     if not jobs:
         print('picture-sweep: no description to plant a fault in (src/isa, changed since --base)', file=sys.stderr)
         return 1
+    every, (first, step) = len(jobs), args.part
+    jobs = jobs[first::step]
 
     def one(k, job):
         f, t, (start, end, news, *names) = job
@@ -571,7 +585,7 @@ def plant(args, root: Path, files, states: str, lines, work: Path, program, coun
     program('plant', count)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         found = list(pool.map(lambda x: one(*x), enumerate(jobs)))
-    print(f'  {len(jobs)} faults planted, {sum(found)} found')
+    print(f'  {len(jobs)} faults planted, {sum(found)} found' + (f' (part {first + 1} of {step}, of {every} faults)' if step > 1 else ''))
     equal = re.findall(r'^;; equal: (\S+) as (.+?) in (.+?): (.+)$', states, re.M)
     bad = 0
     for ok, (f, t, (start, end, news, *names)) in zip(found, jobs):
