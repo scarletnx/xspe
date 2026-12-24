@@ -1196,6 +1196,11 @@ xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78
     ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/zstdhw.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/zstdhw.lisp
     ${xspe_tests}/core/decomphw.lisp)
+# which instructions of x86 and A64 the steps of the kernels are (src/core/stepplan.lisp, by what both do), each plan against
+# the step's text with planted faults, and SHA-256, SHA-1, the CRCs, GHASH and Adler-32 with both ISAs' plans against their text
+xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/stephost.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/stephost.lisp
+    ${xspe_tests}/core/steps.lisp)
 # the A64 host's kernel files loaded together, as one ctil run makes them all for an A64 host (cmake/hosthw.cmake):
 # a name defined in two of them stops that build, and the tests above load each alone
 set(core_a64hwset_kernels aesctr aesgcm decomphw zstdhw)

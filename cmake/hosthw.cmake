@@ -23,6 +23,10 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     set(XSPE_AESGCM_PLANS ${XSPE_GEN_DIR}/aesgcmpl.lisp)
     set(XSPE_STEP_PLANS ${XSPE_GEN_DIR}/stepspl.lisp)
     set(XSPE_STEP_H ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/step/step.h)
+    if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+        message(STATUS "The kernels in steps (src/core/step.lisp: SHA, CRC, GHASH, Adler-32) are software in this kit, also on "
+            "a CPU that has instructions for them: xcc cannot take one (CTIL_STEP_ASM)")
+    endif()
 
     set(_hosthw_bmodel "")
     if(DEFINED XSPE_BUILD_MODEL_LISP AND EXISTS "${XSPE_BUILD_MODEL_LISP}")

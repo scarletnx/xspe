@@ -111,6 +111,15 @@ if(XSPE_DECOMPHW_PLANS)
     endif()
     xspe_lower_run(lower_lib_decomphw lib_decomphw NO_ECL ${lib_decomphw_files} ${CMAKE_CURRENT_LIST_DIR}/decomphw_run.lisp)
 endif()
+# The kernels that are written in steps (src/core/step.lisp: SHA-256, SHA-1) as a kit has them, on this machine's CPU with the
+# instructions that the build found for it: published vectors, each length to 300, each kernel against its text, 2 MiB in pieces
+include(${PROJECT_SOURCE_DIR}/cmake/steps.cmake)
+set(lib_steps_files ${XSPE_CORE} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB})
+xspe_insert_step_plans(lib_steps_files)
+if(XSPE_STEP_PLANS)
+    set(lib_steps_resolutes RESOLUTES unix,step)
+endif()
+xspe_lower_run(lower_lib_steps lib_steps NO_ECL ${lib_steps_files} ${CMAKE_CURRENT_LIST_DIR}/steps_run.lisp ${lib_steps_resolutes})
 # The FidelityFX upscaler's CPU passes (src/lib/fxup.lisp, the Xbox HLE's generic dispatch) on hand-built images: a
 # 1x1 and a flat 2x2 upscale with a jitter, RCAS of a flat image and at sharpness 0, FNV-1a; evaluated and lowered
 # (both print the same)
