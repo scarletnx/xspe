@@ -69,7 +69,8 @@
 ;; TOS 1.x lies at FC0000h and TOS 2.x at E00000h (prg.lisp). The devices are a byte wide to a word access,
 ;; the Shifter's words apart, and what nothing decodes is a Bus Error. A word chooses its line by its first
 ;; byte (:aligned).
-(defbusmap st-map (:bits 24 :sizes (8 16) :open 0 :aligned t :stop (/= (m68k-exc *cpu*) 0) :peek ((8 st-peek8)))
+(defbusmap st-map (:bits 24 :sizes (8 16) :order :be :open 0 :aligned t :stop (/= (m68k-exc *cpu*) 0)
+                   :peek ((8 st-peek8)))
   (overlay  #x000000 #x000008 :rom +rom+ :when (> *rom-size* 0))
   (ram      #x000000 #x1000000 :ram +ram+ :limit *ram-size*)
   (tos1     #xFC0000 #x030000 :rom +rom+ :limit *rom-size* :when (= *rom-base* #x00FC0000))

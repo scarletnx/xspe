@@ -64,7 +64,7 @@
         (dafb-write32 (+ off i) (logand (ash v (- (* 8 (- bytes 1 i)))) #xFF))))
   nil)
 
-(defbusmap q8 (:sizes (8 16 32) :peek (8)
+(defbusmap q8 (:sizes (8 16 32) :order :be :peek (8)
                :default (:read (progn (setq *unmapped* (wrap 32 (+ *unmapped* bytes))) 0)
                          :write (setq *unmapped* (wrap 32 (+ *unmapped* bytes)))
                          :peek 0))

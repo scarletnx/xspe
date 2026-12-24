@@ -24,7 +24,7 @@
   nil)
 
 ;; CIA-A is on the low byte of a word and CIA-B on the high one; chip RAM is +CHIP-SIZE+ long
-(defbusmap ami-map (:bits 24 :sizes (8 16) :aligned t :default (:read (ami-unmapped) :write (ami-unmapped)))
+(defbusmap ami-map (:bits 24 :sizes (8 16) :order :be :aligned t :default (:read (ami-unmapped) :write (ami-unmapped)))
   (overlay #x000000 #x040000 :rom +kick-rom+ :when (and (= *ciaa-ovl* 1) (= *kick-loaded* 1)))
   (chip    #x000000 #x100000 :ram +chip-ram+)
   (slow    #xC00000 #x080000 :ram +slow-ram+)
@@ -38,7 +38,7 @@
                              :write ami-custom-write))
 
 ;; a peek of memory has no effect and sees no overlay; elsewhere it is a read (the CIAs' and the counter's effects)
-(defbusmap ami-mem-peek (:bits 24 :sizes (8 16) :access :ro :aligned t :default (:read (ami-read16 a)))
+(defbusmap ami-mem-peek (:bits 24 :sizes (8 16) :order :be :access :ro :aligned t :default (:read (ami-read16 a)))
   (chip #x000000 #x100000 :ram +chip-ram+)
   (slow #xC00000 #x080000 :ram +slow-ram+)
   (kick #xF80000 #x080000 :rom +kick-rom+))

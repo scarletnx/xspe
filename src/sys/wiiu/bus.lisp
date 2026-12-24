@@ -99,7 +99,7 @@
 
 ;; by physical address, after the BATs (below); an access is decided by where it starts. A narrower write to
 ;; nothing counts its read and its write
-(defbusmap wiiu (:sizes (8 16 32) :aligned t
+(defbusmap wiiu (:sizes (8 16 32) :order :be :aligned t
                  :default (:read (progn (setq *wiiu-unmapped* (+ *wiiu-unmapped* 1)) 0)
                            :write (setq *wiiu-unmapped* (+ *wiiu-unmapped* (- 2 (ash bytes -2))))))
   (mem1-phys   #x00000000 #x02000000 :ram +mem1-base+)

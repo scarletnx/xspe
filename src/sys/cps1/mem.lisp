@@ -103,7 +103,7 @@
   nil)
 
 ;; the sound latches take what is written, at either byte; the rest of the window keeps the byte not written
-(defbusmap cps-map (:bits 24 :sizes (8 16) :open #xFF)
+(defbusmap cps-map (:bits 24 :sizes (8 16) :order :be :open #xFF)
   (prom       #x000000 #x400000 :rom +prom+ :wraps *prom-size* :width 8 :when (> *prom-size* 0))
   (sound-cmd  #x800180 2 :write (cps-io-write16 #x180 v))
   (sound-fade #x800188 2 :write (cps-io-write16 #x188 v))

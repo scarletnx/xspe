@@ -67,7 +67,7 @@
 
 ;; one flat space, big-endian: no access is translated, the physical aliases are the allocators' alone
 ;; (X360-PHYS-TRANSLATE)
-(defbusmap x360 (:bits 32 :aligned t :open 0)
+(defbusmap x360 (:bits 32 :order :be :aligned t :open 0)
   (ram #x00000000 #x100000000 :ram 0))
 
 (defun x360-peek32 (va)
