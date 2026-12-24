@@ -198,6 +198,8 @@
 (defparameter *zv-off-start* (zv-bytes "28b52ffd2008650000284142434445015405030008"))
 ;; by hand: the same one byte before the start
 (defparameter *zv-off-before* (zv-bytes "28b52ffd2008650000284142434445015405030009"))
+;; by hand: a table description whose accuracy log (20) is past the table's, its counts past 16 bits
+(defparameter *zv-big-log* (zv-bytes "28b52ffd200885000028414243444501940fffffffff030008"))
 (defparameter *zv-skip* (zv-bytes "502a4d1804000000deadbeef"))
 (defparameter *zv-badcheck* (zv-bytes "28b52ffd2403190000616263990977ac"))
 (defparameter *zv-dict* (zv-bytes "28b52ffd2101190000616263990977ad"))
@@ -342,6 +344,7 @@
   (zv-check-fn zbic-frame "ZBIC Huffman literals in 1 stream, FSE tables, checksum" *zv-zbic1* 1007 5373 "80C22A070CE73BB07499BAAC09CEA1C4839D47356D6E2E9469EDE7DA0BA65706")
   (zv-check-fn zbic-frame "ZBIC FSE sequence tables with -1 counts" *zv-zbic2* 32 8 "3D425D6AD0489BBDD31171AAC99096520BC5AF415A493EF6C8274953F3144BD1")
   (zv-refused "by hand: a match one byte before the output's start" *zv-off-before* zstd-e-format)
+  (zv-refused "by hand: a table whose accuracy log is 20" *zv-big-log* zstd-e-format)
   (zv-refused "a checksum that is not the content's" *zv-badcheck* zstd-e-check)
   (zv-refused "a dictionary" *zv-dict* zstd-e-dict)
   (zv-refused "a frame cut short" *zv-cut* zstd-e-format)

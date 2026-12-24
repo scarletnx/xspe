@@ -422,7 +422,7 @@
     (zf-need-loc bits nbits in end err 4)
     (setq al (wrap 32 (+ 5 (wrap 32 (logand bits 15))))
           bits (ash bits -4) nbits (wrap 32 (- nbits 4))
-          remaining (ash 1 al))
+          remaining (if (> al max-al) 0 (ash 1 al)))   ; past MAX-AL: refused before a count can pass 16 bits
     (loop while (and (> remaining 0) (<= s max-sym) (= err 0)) do
       (let* ((n (integer-length (+ remaining 1))) (lower (wrap 32 (- (ash 1 (wrap 32 (- n 1))) 1)))
              (threshold (- (the (signed-byte 32) (ash 1 n)) 1 (+ remaining 1))) (v 0))

@@ -240,8 +240,8 @@
                (declare (type u32 b))
                (loop while (and (= b 255) (< in size)) do
                  (setq b (mem-read 8 (+ blk in)) len (+ len b) in (+ in 1)))
-               (when (= b 255) (setq bad 1))
-               len)))
+               ;; cut short: a length that no room and no block has, so the check after it refuses
+               (if (= b 255) #x7FFFFFFF len))))
       (loop while (and (= bad 0) (< in size)) do
         (let* ((token (mem-read 8 (+ blk in)))
                (lits (ash token -4))
