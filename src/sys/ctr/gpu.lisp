@@ -292,6 +292,7 @@
          (setq *gpu-io-irq* (logior *gpu-io-irq* #x10))))))
   nil)
 
+;;; BY HAND (#4131): the graphics unit's own registers, 768 words: which of them run a list, by number. Wanted: DEFDEVICE.
 (defun ctr-gpu-io-write (addr value)
   "VALUE to the GPU register at physical ADDR"
   (declare (type u32 addr value))
