@@ -8,7 +8,7 @@ The picture of the Z80 arcade board with a star field (package `:isa.galaxvid`),
 |---|---|
 | `files.cmake` | Area file list |
 | `package.lisp` | `:isa.galaxvid` package and exports |
-| `screen.lisp` | `deflayers screen`: a map with a scroll a column, sprites, bullets and stars |
+| `screen.lisp` | `deflayers screen`: a map with a scroll a column, sprites, bullets and the star field |
 
 ## Tests
 

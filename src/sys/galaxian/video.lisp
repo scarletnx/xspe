@@ -27,19 +27,19 @@
     (declare (type u8 v r3 g3 b2) (type u32 r g b))
     (logior (ash r 16) (ash g 8) b)))
 
-;; the 252 stars: a place (x in bits 0 to 7, y before the scroll in 8 to 15) and six bits of colour (16 to 21)
-(declaim (type (simple-array u32 (252)) *stars*))
-(defparameter *stars* (make-array 252 :element-type 'u32 :initial-element 0))
+;; the star field before the scroll, 256 dots a line: 64 and six bits of colour where a star is, the later of two
+(declaim (type (simple-array u8 (65536)) *star-field*))
+(defparameter *star-field* (make-array 65536 :element-type 'u8 :initial-element 0))
 
 (defun gx-stars-init ()
-  "the stars out of the 17-bit shift register, a step each"
+  "the 252 stars out of the 17-bit shift register, a step each"
   (let ((lfsr #x15A3B))
     (declare (type u32 lfsr))
     (dotimes (i 252)
       (let ((fb (logand (logxor (ash lfsr -16) (ash lfsr -13)) 1)))
         (setq lfsr (logand (logior (ash lfsr 1) fb) #x1FFFF)))
-      (setf (aref *stars* i)
-            (logior (mod (logand lfsr #xFF) +screen-w+) (ash (logand (ash lfsr -8) #xFF) 8) (ash (logand lfsr #x3F) 16)))))
+      (setf (aref *star-field* (+ (ash (logand (ash lfsr -8) #xFF) 8) (mod (logand lfsr #xFF) +screen-w+)))
+            (logior 64 (logand lfsr #x3F)))))
   nil)
 
 (defun gx-star-rgb (k)
@@ -56,7 +56,7 @@
   (tiles i (mem-read 8 (+ +tile-chr+ i)))
   (shapes i (mem-read 8 (+ +spr-chr+ i)))
   (r i (if (= i 0) *stars-on* *star-scroll*))
-  (stars i (aref *stars* i))
+  (field i (aref *star-field* i))
   ;; 0 the black behind all, to 31 the PROM's, to 95 the stars', 96 and 97 the bullets'
   (colours i (cond ((= i 0) 0) ((< i 32) (gx-prom-rgb i)) ((< i 96) (gx-star-rgb (- i 32))) ((= i 96) #xFFFF00) (t #xFFFFFF))))
 
