@@ -26,12 +26,13 @@
 (defstruct (screen (:conc-name screen-))
   (memory (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (1048576)))
   (clut (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
-  (x 0 :type u32) (kind 0 :type u32) (addr 0 :type u32) (bg 0 :type u32) (data 0 :type u32) (rgb 0 :type u32))
+  (x 0 :type u32) (y 0 :type u32) (kind 0 :type u32) (addr 0 :type u32) (bg 0 :type u32) (data 0 :type u32) (rgb 0 :type u32))
 
 (defregs screen
   (memory :count 1048576 :width 32 :doc "DRAM, then VRAM; the last quarter is nothing")
   (clut :count 32 :width 24 :storage 32 :doc "the colour table, #xRRGGBB")
-  (x :width 9 :storage 32) (kind :width 3 :storage 32) (addr :width 32 :doc "the line's first byte")
+  (x :width 9 :storage 32) (y :width 9 :storage 32 :doc "the picture's line: no instruction reads it, the list says what it shows")
+  (kind :width 3 :storage 32) (addr :width 32 :doc "the line's first byte")
   (bg :width 24 :storage 32) (data :width 16 :storage 32 :doc "the dot") (rgb :width 24 :storage 32))
 
 (defisa screen :width 8 :word 8 :endian :big :state screen

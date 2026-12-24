@@ -32,14 +32,15 @@
   (memory (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (65536)))
   (hues (make-array 48 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (48)))
   (colours (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (4)))
-  (x 0 :type u32) (kind 0 :type u32) (scan 0 :type u32) (row 0 :type u32) (glyphs 0 :type u32)
+  (x 0 :type u32) (y 0 :type u32) (kind 0 :type u32) (scan 0 :type u32) (row 0 :type u32) (glyphs 0 :type u32)
   (data 0 :type u32) (bits 0 :type u32) (colour 0 :type u32) (rgb 0 :type u32))
 
 (defregs screen
   (memory :count 65536 :width 8 :doc "the 6502's memory")
   (hues :count 48 :width 8 :doc "the hues' weights")
   (colours :count 4 :width 8 :doc "COLBK and COLPF0 to COLPF2")
-  (x :width 9 :storage 32) (kind :width 2 :storage 32) (scan :width 16 :storage 32 :doc "the line's first byte")
+  (x :width 9 :storage 32) (y :width 9 :storage 32 :doc "the picture's line: no instruction reads it, the list says what it shows")
+  (kind :width 2 :storage 32) (scan :width 16 :storage 32 :doc "the line's first byte")
   (row :width 3 :storage 32) (glyphs :width 16 :storage 32 :doc "the character set's base")
   (data :width 8 :storage 32 :doc "the byte of the dot's eight") (bits :width 8 :storage 32 :doc "a character's glyph byte")
   (colour :width 8 :storage 32) (rgb :width 24 :storage 32))

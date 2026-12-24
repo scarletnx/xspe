@@ -56,7 +56,7 @@
 
 (define-picture-rows vdl-rows
   :isa isa.vdl:screen :step isa.vdl:screen-step :state (isa.vdl:make-screen)
-  :size (320 240) :x isa.vdl::x :colour isa.vdl::rgb
+  :size (320 240) :x isa.vdl::x :y isa.vdl::y :colour isa.vdl::rgb
   :program (2 k (isa.vdl:screen-insn k *line-kind*))
   :values ((isa.vdl::kind *line-kind*) (isa.vdl::addr *line-addr*) (isa.vdl::bg *vdl-bg-rgb*))
   :memories ((isa.vdl::memory 1048576 i (if (< (* 4 i) isa.vdl:+memory-bytes+) (mem-read 32 (+ +dram+ (* 4 i)) :le) 0)

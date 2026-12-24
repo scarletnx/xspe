@@ -48,7 +48,7 @@
 
 (define-picture-rows a8-rows
   :isa isa.antic:screen :step isa.antic:screen-step :state (isa.antic:make-screen)
-  :size (320 192) :x isa.antic::x :colour isa.antic::rgb
+  :size (320 192) :x isa.antic::x :y isa.antic::y :colour isa.antic::rgb
   :program (4 k (isa.antic:screen-insn k *line-kind*))
   :values ((isa.antic::kind *line-kind*) (isa.antic::scan *line-scan*) (isa.antic::row *line-row*)
            (isa.antic::glyphs (ash (logand *antic-chbase* #xFC) 8)))

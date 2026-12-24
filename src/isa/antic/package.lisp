@@ -3,6 +3,6 @@
 
 (defpackage :isa.antic
   (:use :cl :core)
-  (:export #:screen #:make-screen #:screen-memory #:screen-hues #:screen-colours #:screen-x #:screen-kind #:screen-scan
+  (:export #:screen #:make-screen #:screen-memory #:screen-hues #:screen-colours #:screen-x #:screen-y #:screen-kind #:screen-scan
            #:screen-row #:screen-glyphs #:screen-rgb #:screen-insn #:screen-step #:+screen-steps+
            #:+blank+ #:+text+ #:+four+ #:+two+ #:*hue-weights*))
