@@ -11,6 +11,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_GC_MODEL}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/pi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exi.lisp
