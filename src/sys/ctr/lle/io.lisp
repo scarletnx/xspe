@@ -1,7 +1,6 @@
 ;;;; io.lisp - HID, GPIO, MIC, I2C + MCU/RTC (:dev.bus.i2c / :dev.timer.rtc), SDMMC (:dev.storage.sdhci),
 ;;;;           NTRCARD/CTRCARD, NDMA, CDMA PL330, Y2R, and PDC/GPU forwarding to ctr-lcd-set-fb / ctr-gpu-io-*.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 
@@ -478,8 +477,8 @@
 (defdevreg mcu-regs volume #x09 :place *mcu-volume*)
 (defdevreg mcu-regs battery #x0B :read #x50 :access :ro)
 (defdevreg mcu-regs shell #x0F :read (if (/= *mcu-shell-open* 0) #x02 0) :access :ro)
-(defdevreg mcu-regs irq-status (#x10 :count 4 :stride 1) :read (mcu-irq-take i) :read-acts t :write ((mcu-irq-ack i v)))
-(defdevreg mcu-regs irq-mask (#x18 :count 4 :stride 1) :read (logand (ash *mcu-irq-mask* (- (* 8 i))) #xFF)
+(defdevreg mcu-regs irq-status (#x10 :count 4 :stride 1) :keep 0 :read (mcu-irq-take i) :read-acts t :write ((mcu-irq-ack i v)))
+(defdevreg mcu-regs irq-mask (#x18 :count 4 :stride 1) :keep 0 :read (logand (ash *mcu-irq-mask* (- (* 8 i))) #xFF)
   :write ((mcu-irq-mask-byte i v)))
 (defdevreg mcu-regs lcd-power #x22 :place *mcu-lcd-power*)
 (defdevreg mcu-regs volume-slider #x27 :place *mcu-volume*)
@@ -487,7 +486,7 @@
 (defdevreg mcu-regs wifi-led #x2A :place *mcu-wifi-led*)
 (defdevreg mcu-regs cam-led #x2B :place *mcu-cam-led*)
 (defdevreg mcu-regs led-3d #x2C :place *mcu-3d-led*)
-(defdevreg mcu-regs rtc (#x30 :count 7 :stride 1) :read (logand (rtc-read *rtc* i) #xFF) :write ((rtc-write *rtc* i v)))
+(defdevreg mcu-regs rtc (#x30 :count 7 :stride 1) :keep 0 :read (logand (rtc-read *rtc* i) #xFF) :write ((rtc-write *rtc* i v)))
 (define-device-access mcu-regs :read mcu-rtc-read :write mcu-rtc-write)
 
 ;; ---- the bus's own two bytes: DATA and CNT
@@ -820,9 +819,9 @@
 
 (defdevice nspi-regs :size #x20 :width 32 :order :le :aligned t :with ((bus u8)))
 (defdevreg nspi-regs cnt 0 :place (aref *nspi-cnt* bus) :keep #x7FFF :write ((nspi-cnt-written bus written)))
-(defdevreg nspi-regs done #x04 :access :wo :write ((nspi-done-written v)))
+(defdevreg nspi-regs done #x04 :access :wo :keep 0 :write ((nspi-done-written v)))
 (defdevreg nspi-regs blklen #x08 :place (aref *nspi-blklen* bus) :keep #xFFFFF)
-(defdevreg nspi-regs fifo #x0C :read (nspi-fifo-pop bus) :read-acts t :write ((nspi-fifo-written bus written)))
+(defdevreg nspi-regs fifo #x0C :keep 0 :read (nspi-fifo-pop bus) :read-acts t :write ((nspi-fifo-written bus written)))
 (defdevreg nspi-regs status #x10 :read (nspi-status bus) :access :ro)
 (defdevreg nspi-regs autopoll #x14 :place (aref *nspi-autopoll* bus))
 (defdevreg nspi-regs int-mask #x18 :place (aref *nspi-int-mask* bus) :write ((nspi-update-irq bus)))
