@@ -12,6 +12,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/dma.lisp
     ${CMAKE_CURRENT_LIST_DIR}/apu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lcd.lisp
