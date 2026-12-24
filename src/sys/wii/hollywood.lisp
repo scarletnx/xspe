@@ -1425,7 +1425,7 @@
 (defdevreg hw-ctl spare1   #x188 :place *hw-spare1* :reset 0)     ; (UNVERIFIED live)
 ;; bit 12 (boot0 disabled) stays once set. Bits 0 to 3 say 9 once the bus stands still for a flush, asked for with bit 25
 ;; of 188h *(inferred: [MINI] memory.c _ahb_flush_to asks for it so and waits for a 9; what the number means is not known)*
-(defdevreg hw-ctl boot0    #x18C :place *hw-boot0* :reset 0 :keep #xFFFFEFFF :fields ((boot0-off 12 1 :w1s))
+(defdevreg hw-ctl boot0    #x18C :place *hw-boot0* :reset 0 :fields ((low 0 12) (boot0-off 12 1 :w1s) (high 13 19))
   :read (if (logbitp 25 *hw-spare1*) (logior (logandc2 *hw-boot0* 15) 9) *hw-boot0*))
 (defdevreg hw-ctl clocks   #x190 :place *hw-clocks* :reset 0)     ; (UNVERIFIED)
 (defdevreg hw-ctl resets   #x194 :place *hw-resets* :reset #xFFFFFFFF :access :ro :write ((hw-resets-write v)))
