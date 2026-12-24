@@ -448,9 +448,9 @@
     (:needs :function "next" (:header "iterator" :clause "[iterator.operations]"))
     (:needs :function "distance" (:header "iterator" :clause "[iterator.operations]"))
     (:class "boyer_moore_searcher" (:clause "[func.search.bm]" :template ((:type It) (:pack Rest))
-                                    :refused "its tables need unordered_map, of a later group"))
+                                    :refused "not drafted: the searcher's tables"))
     (:class "boyer_moore_horspool_searcher" (:clause "[func.search.bmh]" :template ((:type It) (:pack Rest))
-                                             :refused "its tables need unordered_map, of a later group"))
+                                             :refused "not drafted: the searcher's tables"))
 
     ;; [unord.hash]: the value is the integer's; what a pointer's or a floating value's representation gives is not said
     (:class "hash" (:clause "[unord.hash]" :template ((:type T)) :key :struct))
