@@ -18,11 +18,8 @@
 (defcrusoe lsu-ldi3    :lsu #x08B :immediate nil "ldi_3 (UNVERIFIED CMS image)")
 (defcrusoe lsu-sti2    :lsu #x08F :immediate nil "sti_2 (UNVERIFIED CMS image)")
 
-(defun crusoe-lsu-read (cpu space addr width)
+(defsemantics crusoe crusoe-lsu-read ((space (unsigned-byte 8)) (addr (unsigned-byte 32)) (width (unsigned-byte 8)))
   "Read from Crusoe space SPACE (#psr cell or flat memory) with misaligned shift."
-  (declare (type crusoe-cpu cpu)
-           (type (unsigned-byte 8) space width)
-           (type (unsigned-byte 32) addr))
   (if (= space +sel-psr+)
       (aref (crusoe-psr-cells cpu) (logand (ash addr -2) 63))
       (cond ((= width 0) (crusoe-mem-r8 cpu addr))
@@ -33,11 +30,9 @@
                  (declare (type (unsigned-byte 32) aligned sh w))
                  (if (= sh 0) w (ash w (- sh))))))))
 
-(defun crusoe-lsu-store (cpu sel addr val width)
+(defsemantics crusoe crusoe-lsu-store ((sel (unsigned-byte 8)) (addr (unsigned-byte 32)) (val (unsigned-byte 32))
+                                       (width (unsigned-byte 8)))
   "Execute or buffer (#b) an LSU store into space (sel & 7)."
-  (declare (type crusoe-cpu cpu)
-           (type (unsigned-byte 8) sel width)
-           (type (unsigned-byte 32) addr val))
   (let ((space (logand sel 7))
         (cnt (crusoe-sb-count cpu)))
     (declare (type (unsigned-byte 8) space cnt))

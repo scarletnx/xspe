@@ -239,9 +239,8 @@
   (crusoe-sr-write cpu 0 0 (crusoe-sr-read cpu 0 1))
   nil)
 
-(defun crusoe-cond-p (cpu cond)
+(defsemantics crusoe crusoe-cond-p ((cond (unsigned-byte 8)))
   "Evaluate 4-bit BRU condition CODE against latched condition producer."
-  (declare (type crusoe-cpu cpu) (type (unsigned-byte 8) cond))
   (let ((kind (crusoe-flag-kind cpu))
         (a (crusoe-flag-a cpu))
         (b (crusoe-flag-b cpu))
