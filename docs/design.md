@@ -428,6 +428,7 @@ src/isa/tilevid   arcade boards of tile maps and one list of sprites as layers a
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions
 src/isa/apple2video  the Apple II's video: a pixel of its picture as instructions
 src/isa/bbcvula     the BBC Micro's Video ULA: a pixel of its picture as instructions
+src/isa/cpsa      CPS-1's maps and blocks of tiles as layers and sprites (DEFLAYERS)
 src/isa/cpcga       the Amstrad CPC's Gate Array: a pixel of its picture as instructions
 src/isa/zxula     the ZX Spectrum's ULA: a pixel of its picture as instructions
 src/isa/s16vid    the picture of Sega's System 16B as layers and sprites (DEFLAYERS): two planes and sprites of free size

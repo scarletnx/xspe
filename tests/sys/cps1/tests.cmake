@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The CPS-1 arcade board (src/sys/cps1), in a build of it (XSPE_MACHINE=cps1):
+# - cps1_picture, cps1_graph: random states of the picture, the processor's and the graph's;
 # - cps1_dev: CPS-A/B registers & 16x16 hardware multiplier, GFX RAM palette/Scroll1/OBJ,
 #   68k-to-Z80 sound latch, YM2151 OPM & OKI MSM6295 wiring;
 # - cps1_low / lower_cps1_low: runs a dual-CPU 68000+Z80 bundle drawing Scroll1 + OBJ sprites,
@@ -8,7 +9,8 @@
 if(XSPE_MACHINE STREQUAL "cps1")
     set(cps1_t ${CMAKE_CURRENT_LIST_DIR})
     set(cps1_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80}
-                  ${XSPE_YM2151} ${XSPE_MSM6295} ${XSPE_CPS1})
+                  ${XSPE_YM2151} ${XSPE_MSM6295} ${XSPE_CPSA} ${XSPE_CPS1})
+    xspe_picture_tests(cps1 ${cps1_lisp})
     xspe_eval_test(cps1_dev ${cps1_lisp} ${cps1_t}/dev.lisp)
     xspe_eval_test(cps1_low ${cps1_lisp} ${cps1_t}/low.lisp ${cps1_t}/run.lisp)
     xspe_lower_test(cps1_low ${cps1_lisp} ${cps1_t}/low.lisp)

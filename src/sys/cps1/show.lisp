@@ -3,4 +3,5 @@
 
 (in-package :sys.cps1)
 
-(define-picture-show cps1-show (cps1-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; a graphics chip draws the same picture by the layers' instructions (src/isa/cpsa/cps1.lisp)
+(define-picture-show cps1-show (cps1-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::cpsa-cps1-nodes :rows cps-rows)

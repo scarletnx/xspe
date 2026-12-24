@@ -1,0 +1,85 @@
+;;;; cps1.lisp - the picture of Capcom's CPS-A and CPS-B: three maps and a table of blocks of tiles.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The scroll maps are column by column, 64 x 64 cells of two words: the cell's number and its attributes, whose low
+;;;; five bits are a palette, whose bit 5 and 6 turn the cell over. A cell's dots are 4 bits, the left one in the high
+;;;; half of a byte, and dot 15 lets through. A sprite entry is a block of W x H tiles of 16 x 16 dots, the next tile to
+;;;; the right is the next number and the next row is 16 on. The table ends at an attribute word of #xFFxx. A tile whose
+;;;; bytes lie past the ROM's size lets through. GFX is the graphics RAM of 192 KiB with its first 64 KiB once more
+;;;; above it, so that a place that runs over the end comes back to the start.
+
+(in-package :isa.cpsa)
+
+(deflayers cps1
+  "CPS-1: three scrolling maps and 256 blocks of tiles"
+  (:size 384 224)
+  (:memory gfx 262144 8)
+  (:memory rom 4194304 8)
+  (:chip a 32 16)
+  (:chip b 32 16)
+  (:chip sizes 1 32)
+  (:colours 2048)
+  (:let (control (b #x13))
+        (raw-obj (ash (logand (a 0) 1023) 8))
+        (raw-1 (ash (logand (a 1) 1023) 8))
+        (raw-2 (ash (logand (a 2) 1023) 8))
+        (raw-3 (ash (logand (a 3) 1023) 8))
+        (obj-base (if (< raw-obj #x30000) raw-obj (- raw-obj #x30000)))
+        (base-1 (if (< raw-1 #x30000) raw-1 (- raw-1 #x30000)))
+        (base-2 (if (< raw-2 #x30000) raw-2 (- raw-2 #x30000)))
+        (base-3 (if (< raw-3 #x30000) raw-3 (- raw-3 #x30000))))
+  (:cells tile8 rom (8 8) 4 (+ (* 256 cell) (* 32 row) (* 8 (ash column -1)) (* 4 (logxor (logand column 1) 1)) plane))
+  (:cells tile16 rom (16 16) 4 (+ (* 1024 cell) (* 64 row) (* 8 (ash column -1)) (* 4 (logxor (logand column 1) 1)) plane))
+  (:cells tile32 rom (32 32) 4 (+ (* 4096 cell) (* 128 row) (* 8 (ash column -1)) (* 4 (logxor (logand column 1) 1)) plane))
+  (:backdrop 0)
+  (:layer scroll1
+    (:when (logbitp 2 control))
+    (:at (logand (+ x (a 6)) 511) (logand (+ y (a 7)) 511))
+    (:let (at (+ base-1 (* 4 (+ (* 64 (ash px -3)) (ash py -3)))))
+          (code (logior (ash (gfx at) 8) (gfx (+ at 1))))
+          (attr (gfx (+ at 3))))
+    (:cell tile8 code :flip-x (logbitp 5 attr) :flip-y (logbitp 6 attr))
+    (:shows (and (/= dot 15) (< (+ (* 32 code) (* 4 row) (ash column -1)) (sizes 0))))
+    (:colour (logior (* 16 (+ 32 (logand attr 31))) dot))
+    (:rank 1))
+  (:layer scroll2
+    (:when (logbitp 3 control))
+    (:at (logand (+ x (a 8)) 1023) (logand (+ y (a 9)) 1023))
+    (:let (at (+ base-2 (* 4 (+ (* 64 (ash px -4)) (ash py -4)))))
+          (code (logior (ash (gfx at) 8) (gfx (+ at 1))))
+          (attr (gfx (+ at 3))))
+    (:cell tile16 code :flip-x (logbitp 5 attr) :flip-y (logbitp 6 attr))
+    (:shows (and (/= dot 15) (< (+ (* 128 code) (* 8 row) (ash column -1)) (sizes 0))))
+    (:colour (logior (* 16 (+ 64 (logand attr 31))) dot))
+    (:rank 3))
+  (:layer scroll3
+    (:when (logbitp 4 control))
+    (:at (logand (+ x (a 10)) 2047) (logand (+ y (a 11)) 2047))
+    (:let (at (+ base-3 (* 4 (+ (* 64 (ash px -5)) (ash py -5)))))
+          (code (logior (ash (gfx at) 8) (gfx (+ at 1))))
+          (attr (gfx (+ at 3))))
+    (:cell tile32 code :flip-x (logbitp 5 attr) :flip-y (logbitp 6 attr))
+    (:shows (and (/= dot 15) (< (+ (* 512 code) (* 16 row) (ash column -1)) (sizes 0))))
+    (:colour (logior (* 16 (+ 96 (logand attr 31))) dot))
+    (:rank 4))
+  (:sprites object (n 256 :last)
+    (:when (logbitp 1 control))
+    (:let (at (+ obj-base (* 8 n)))
+          (left (logand (logior (ash (gfx at) 8) (gfx (+ at 1))) 1023))
+          (top (logand (logior (ash (gfx (+ at 2)) 8) (gfx (+ at 3))) 1023))
+          (code (logior (ash (gfx (+ at 4)) 8) (gfx (+ at 5))))
+          (shape (gfx (+ at 6)))
+          (look (gfx (+ at 7))))
+    (:end (= shape #xFF))
+    (:size (* 16 (+ 1 (logand shape 15))) (* 16 (+ 1 (ash shape -4))))
+    (:row (logand (- y top) 1023))
+    (:most 256)
+    (:around 1024)
+    (:left left)
+    (:let (dx (if (logbitp 5 look) (- 15 (logand across 15)) (logand across 15)))
+          (dy (if (logbitp 6 look) (- 15 (logand row 15)) (logand row 15)))
+          (place (+ (* 128 (+ code (ash across -4) (* 16 (ash row -4)))) (* 8 dy) (ash dx -1))))
+    (:dot (if (< place (sizes 0)) (if (logbitp 0 dx) (logand (rom place) 15) (ash (rom place) -4)) 15))
+    (:shows (/= dot 15))
+    (:colour (logior (* 16 (logand look 31)) dot))
+    (:rank 2)))
