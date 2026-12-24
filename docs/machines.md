@@ -54,7 +54,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Sega Dreamcast (SH-4 + AICA ARM7DI/PCM/ADPCM + Holly IRQs/DMAs + PowerVR2 TA/3D rasterizer + Maple controller + GD-ROM SPI/DMA) | `dreamcast` | `src/sys/dreamcast` |
 | Panasonic 3DO Interactive Multiplayer (ARM60 `arm7di`, 2 MiB DRAM, 1 MiB VRAM, MADAM/SPORT, CLIO timers/IRQs, VDL RGB555 scan-out, AIF/Opera loader, a first part of Portfolio) | `threedo` | `src/sys/threedo` |
 | Zeebo (ARM11 `arm11`, 32 MiB SDRAM, 2 MiB MDP VRAM, Adreno 130/MSM MMIO, BREW vtable/SWI HLE, `.MOD`/ELF32 loader) | `zeebo` | `src/sys/zeebo` |
-| SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |
+| SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, YM2610 sound, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |
 | MSX1 (Z80, TMS9918A VDP, AY-3-8910 PSG + joystick, i8255A PPI slot banking, 64 KiB RAM, `AB`-header cartridge loader) | `msx1` | `src/sys/msx1` |
 | ColecoVision (Z80, TMS9918A VDP with VBlank NMI, SN76489 PSG, 1 KiB mirrored RAM, dual-mode controllers, cartridge loader) | `coleco` | `src/sys/coleco` |
 | Sinclair ZX Spectrum 48K (Z80, ULA 320x240 bitmap/attribute/border video, 1-bit EAR beeper, 8x5 keyboard, Kempston, `.sna` loader) | `zxspec` | `src/sys/zxspec` |
@@ -85,7 +85,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo Virtual Boy (V810 VUE at 20 MHz, 64 KiB WRAM, 64 KiB SRAM, VIP stereo 384x224 dual-eye Worlds/BGs/Affine/OBJ, VSU 6-ch wavetable+noise audio, Timer, dual-D-pad controller, `.vb` ROM loader) | `vb` | `src/sys/vb` |
 | Microsoft Xbox (the machine, the XBE loader and the kernel's exports, mle; the guest stops at IA-32 forms not described yet; NV2A not connected) | `xbox` | `src/sys/xbox` |
 | Microsoft Xbox 360 (tri-core IBM Xenon `xenon`, 512 MiB unified big-endian memory, XEX2/ELF64 loader, `xboxkrnl.exe`/`xam.xex` ordinal HLE, `VdSwap` display scan-out) | `x360` | `src/sys/x360` |
-| Fujitsu FM Towns Marty (IA-32 system mode, 4 MiB RAM, two-layer GRB555/paletted VRAM, 16x16 sprites, I/O ports, Towns OS/Phar Lap `.EXP`/ELF32 HLE) | `towns` | `src/sys/towns` |
+| Fujitsu FM Towns Marty (IA-32 system mode, 4 MiB RAM, two-layer GRB555/paletted VRAM, 16x16 sprites, RF5C68 sound, I/O ports, Towns OS/Phar Lap `.EXP`/ELF32 HLE) | `towns` | `src/sys/towns` |
 | Java (JVM) | `jvm` | `src/sys/jvm` |
 | Adobe Flash Player (AVM1 and AVM2) | `flash` | `src/sys/flash` |
 | SUBLEQ (number files, [SQRUN]'s form; the console's output, a file as input) | `subleq` | `src/sys/subleq` |

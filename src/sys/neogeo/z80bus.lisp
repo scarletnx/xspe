@@ -1,4 +1,4 @@
-;;;; z80bus.lisp - Neo Geo Z80 sound CPU (4 MHz): M1 ROM banking, 2 KiB RAM, 68000 sound latch, YM2610 stubs.
+;;;; z80bus.lisp - Neo Geo Z80 sound CPU (4 MHz): M1 ROM banking, 2 KiB RAM, 68000 sound latch, YM2610.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.neogeo)
@@ -17,10 +17,8 @@
 (defdevice z80-ports :size #x100 :width 8 :rest #xFF)
 (defdevreg z80-ports command #x00 :var *sound-cmd*       ; a read takes the NMI back, a write clears it
   :read (progn (setf (z80-nmi *z80*) 0) *sound-cmd*) :read-acts t :write ((setq *sound-cmd* 0)))
-(defdevreg z80-ports ym-addr0 #x04 :var *ym-addr0* :read 0)       ; the YM2610 is a stub: its status reads ready
-(defdevreg z80-ports ym-data0 #x05 :access :ro :read 0)
-(defdevreg z80-ports ym-addr1 #x06 :var *ym-addr1* :read 0)
-(defdevreg z80-ports ym-data1 #x07 :access :ro :read 0)
+(defdevreg z80-ports ym2610 (#x04 :count 4) :keep 0 :read (ym2610-read i) :moves t     ; [MAME] src/mame/snk/neogeo.cpp:1798
+  :write ((ym2610-write i v) (setf (z80-irq *z80*) (ym2610-irq-p))))
 ;; a read of 08h-0Bh chooses a ROM bank by the port address's high byte; a write of 08h lets the NMI through
 (defdevreg z80-ports bank3   #x08 :access :ro :read (progn (setq *z80-bank3* (logand (ash off -8) #xFF)) 0) :read-acts t
   :write ((setq *z80-nmi-en* 1)))
@@ -49,20 +47,39 @@
   nil)
 
 (defun z80-catch-up ()
-  "run the 4 MHz Z80 up to *NOW* when an M1 ROM is loaded"
+  "run the 4 MHz Z80 and the YM2610 up to *NOW*; without an M1 ROM, the chip alone"
   (if (= *mrom-size* 0)
-      (setq *z80-master* *now*)
+      (progn (neogeo-audio-advance (wrap 32 (- *now* *z80-master*)))
+             (setq *z80-master* *now*))
       (let ((cpu *z80*) (target *now*))
         (declare (type z80 cpu) (type u64 target))
         (loop while (< *z80-master* target) do
+          (setf (z80-irq cpu) (ym2610-irq-p))
           (let ((before (z80-cycles cpu)))
             (declare (type u64 before))
             (z80-step cpu)
-            (setq *z80-insns* (wrap 64 (+ *z80-insns* 1))
-                  *z80-master* (+ *z80-master* (* (- (z80-cycles cpu) before) +z80-clocks+)))))))
+            (let ((dt (wrap 32 (* (- (z80-cycles cpu) before) +z80-clocks+))))
+              (declare (type u32 dt))
+              (setq *z80-insns* (wrap 64 (+ *z80-insns* 1))
+                    *z80-master* (+ *z80-master* dt))
+              (neogeo-audio-advance dt))))))
   nil)
 
 ;;; ---- the Z80's memory (src/isa/z80/bus.lisp): the sound ROM in five windows, four of them banked ----
+
+;;; ---- the YM2610's sample ROMs (redefining src/dev/audio/ym2610/ym2610.lisp) ----------------------
+
+(defun dev.audio.ym2610::ym2610-adpcma-read (addr)
+  (declare (type u32 addr))
+  (if (< addr *adpcma-size*)
+      (mem-read 8 (+ +adpcma+ addr))
+      0))
+
+(defun dev.audio.ym2610::ym2610-adpcmb-read (addr)
+  (declare (type u32 addr))
+  (cond ((= *adpcmb-size* 0) (ym2610-adpcma-read addr))
+        ((< addr *adpcmb-size*) (mem-read 8 (+ +adpcmb+ addr)))
+        (t 0)))
 
 ;; without a sound ROM every fetch is HALT
 (defbusmap ng-z80 (:bits 16 :sizes (8) :open #xFF :for ((isa.z80::z80-bus)))

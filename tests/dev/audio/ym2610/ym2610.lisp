@@ -21,6 +21,57 @@
 (defun wr-a (r v) (ym2610-write 0 r) (ym2610-write 1 v))
 (defun wr-b (r v) (ym2610-write 2 r) (ym2610-write 3 v))
 
+(defun rises (sample)
+  "how often SAMPLE comes up through zero, or out of it, in 20000 samples"
+  (let ((n 0) (low nil))
+    (dotimes (i 20000)
+      (ym2610-step)
+      (let ((v (funcall sample)))
+        (cond ((<= v 0) (setq low t))
+              (low (setq n (+ n 1) low nil)))))
+    n))
+
+(defun peaks ()
+  "the highest and the lowest left level in 3000 samples, FM at full volume on its four channels and ADPCM-A on its six"
+  (let ((hi 0) (lo 0))
+    (dotimes (i 3000)
+      (ym2610-step)
+      (setq hi (max hi (ym2610-sample-l)) lo (min lo (ym2610-sample-l))))
+    (values hi lo)))
+
+(defun full-volume ()
+  (ym2610-reset)
+  (dolist (bank '(0 1))
+    (dotimes (c 2)
+      (let ((ch (+ c 1)))
+        (dotimes (s 4)
+          (let ((w (if (= bank 0) #'wr-a #'wr-b)))
+            (funcall w (+ #x30 (* 4 s) ch) 1) (funcall w (+ #x40 (* 4 s) ch) 0) (funcall w (+ #x50 (* 4 s) ch) #x1F)
+            (funcall w (+ #x60 (* 4 s) ch) 0) (funcall w (+ #x70 (* 4 s) ch) 0) (funcall w (+ #x80 (* 4 s) ch) #x0F)))
+        (let ((w (if (= bank 0) #'wr-a #'wr-b)))
+          (funcall w (+ #xA4 ch) #x22) (funcall w (+ #xA0 ch) #x6A) (funcall w (+ #xB0 ch) #x07)
+          (funcall w (+ #xB4 ch) #xC0)))))
+  (wr-a #x28 #xF1) (wr-a #x28 #xF2) (wr-a #x28 #xF5) (wr-a #x28 #xF6)
+  (wr-b #x01 #x3F)
+  (dotimes (ch 6) (wr-b (+ 8 ch) #xDF) (wr-b (+ #x20 ch) #xFF))
+  (wr-b #x00 #x3F)
+  nil)
+
+(defun fm-pitch (name hi lo want)
+  (ym2610-reset)
+  (wr-a #x31 #x01) (wr-a #x41 0) (wr-a #x45 #x7F) (wr-a #x49 #x7F) (wr-a #x4D #x7F) ; one operator alone, MUL 1
+  (wr-a #x51 #x1F) (wr-a #x81 #x0F)
+  (wr-a #xA5 hi) (wr-a #xA1 lo) (wr-a #xB1 #x07) (wr-a #xB5 #xC0)
+  (wr-a #x28 #xF1)
+  (let ((got (rises #'ym2610-sample-l)))
+    (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
+
+(defun ssg-pitch (name period want)
+  (ym2610-reset)
+  (wr-a 0 (logand period #xFF)) (wr-a 1 (ash period -8)) (wr-a 7 #x3E) (wr-a 8 #x0F)
+  (let ((got (rises #'ym2610-ssg)))
+    (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
+
 (defun run-tests ()
   (ym2610-reset)
   ;; 1. SSG register read/write & tone output (delegated to dev.audio.ay8910)
@@ -77,6 +128,49 @@
   ;; Both ADPCM-A Ch0 and ADPCM-B should have reached their 256-byte end and set Status 1 flags
   (chk "aa-end" (logand (ym2610-read 2) #x01) 1)
   (chk "ab-end" (if (/= (logand (ym2610-read 2) #x80) 0) 1 0) 1)
+
+  ;; 4. pitch: what the registers and the chip's clock M give, counted in samples of M / 144
+  ;;    FM ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:357-383): a period of 2^21 / (F-number << block) samples
+  (fm-pitch "fm block 4 fnum 26Ah" #x22 #x6A 94)        ; 20000 * (618 << 4) / 2^21 = 94.3
+  (fm-pitch "fm block 3 fnum 400h" #x1C #x00 78)        ; 20000 * (1024 << 3) / 2^21 = 78.1
+  ;;    SSG ([MAME] 3rdparty/ymfm/src/ymfm_ssg.cpp:131-144, ymfm_opn.cpp:1795): M / (64 TP) Hz
+  (ssg-pitch "ssg TP 125" 125 360)                      ; 20000 * 144 / (64 * 125)
+  (ssg-pitch "ssg TP 400" 400 112)                      ; 112.5
+
+  ;; 5. ADPCM-A's accumulator has 12 bits and wraps ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:204-207): six of the
+  ;;    largest nibble add 30, 69, 165, 391, 926 and 2186
+  (ym2610-reset)
+  (dotimes (i 5) (opnb-adpcma-decode 0 7))
+  (chk "aa-acc-5" (aref *opnb-aa-acc* 0) 1581)
+  (opnb-adpcma-decode 0 7)
+  (chk "aa-acc-wraps" (aref *opnb-aa-acc* 0) -329)      ; 3767 - 4096
+
+  ;; 6. detune and key code ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:299-350, ymfm_fm.ipp:179-197): F-number 26Ah
+  ;;    in block 4 has key code 16, where DT1 3 adds 8 to the increment 4944 and DT1 7 takes 8 off
+  (ym2610-reset)
+  (wr-a #xA5 #x22) (wr-a #x31 #x01) (wr-a #x35 #x31) (wr-a #x39 #x71) (wr-a #xA1 #x6A)
+  (chk "pinc-dt0" (aref *opnb-pinc* 0) 4944)
+  (chk "pinc-dt3" (aref *opnb-pinc* 2) 4952)          ; registers go slot 1, 3, 2, 4
+  (chk "pinc-dt7" (aref *opnb-pinc* 1) 4936)
+  ;;    decay at rate 8: key code 16 is 2 at KS 0 and 16 at KS 3, so rate 9 and rate 16 (32 and 512 after 8 steps)
+  (chk "ksr-ks0" (dev.audio.ym2610::opnb-ksr 0 0) 2)
+  (wr-a #x51 #xC0)
+  (chk "ksr-ks3" (dev.audio.ym2610::opnb-ksr 0 0) 16)
+  (chk "ksr-rate" (dev.audio.ym2610::opnb-rate 8 16) 16)
+  (chk "ksr-rate-0" (dev.audio.ym2610::opnb-rate 0 16) 0)
+  (chk "ksr-release" (dev.audio.ym2610::opnb-release 7 0) 7)
+
+  ;; 7. the FM and ADPCM sum is held within 16 bits ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191), and the SSG
+  ;;    is an output of its own, the three channels at full volume 32760 (ymfm_opn.cpp:488-500 gives 32764)
+  (full-volume)
+  (multiple-value-bind (hi lo) (peaks)
+    (chk "clamp-hi" hi 32767)
+    (chk "clamp-lo" lo -32768))
+  (ym2610-reset)
+  (wr-a 7 #x3F) (wr-a 8 15) (wr-a 9 15) (wr-a 10 15)    ; the three SSG channels held at their level
+  (dotimes (i 8) (ym2610-step))
+  (chk "ssg-full" (ym2610-ssg) 32760)
+  (chk "ssg-not-in-fm" (ym2610-sample-l) 0)
 
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))

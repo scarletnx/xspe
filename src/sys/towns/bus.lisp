@@ -7,6 +7,7 @@
 ;;;;   81000000h..8101FFFFh  128 KiB Sprite RAM
 ;;;;   C2000000h..C203FFFFh  256 KiB Font ROM
 ;;;;   C2180000h..C2180FFFh  4 KiB CMOS NVRAM
+;;;;   C2200000h..C2200FFFh  the PCM's wave RAM, a bank of 4 KiB; the Marty's 24-bit bus has it at 00F80000h too
 ;;;;   FFFC0000h..FFFFFFFFh  256 KiB System ROM (including FFFE0000h trap page)
 
 (in-package :sys.towns)
@@ -39,6 +40,8 @@
   (sram   #x81000000 #x00020000 :value (aref *sram* off))
   (font   #xC2000000 #x00040000 :value (aref *font-rom* off) :write :ignored)
   (cmos   #xC2180000 #x00001000 :value (aref *cmos* off))
+  (wave   #xC2200000 #x00001000 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
+  (wave24 #x00F80000 #x00001000 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
   (sysrom #xFFFC0000 #x00040000 :value (aref *sys-rom* off) :write :ignored))
 
 (defun phys-read (pa size)

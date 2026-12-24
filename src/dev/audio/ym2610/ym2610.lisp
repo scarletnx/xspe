@@ -35,7 +35,7 @@
          (type (simple-array s32 (6)) *opnb-aa-acc*)
          (type fm-timers *opnb-timers*)
          (type u8 *opnb-addr-a* *opnb-addr-b* *opnb-status0* *opnb-status1*
-               *opnb-flag-mask* *opnb-eg-div* *opnb-aa-div* *opnb-aa-tl*
+               *opnb-flag-mask* *opnb-eg-div* *opnb-aa-div* *opnb-aa-tl* *opnb-ssg-halves*
                *opnb-ab-on* *opnb-ab-rep* *opnb-ab-pan* *opnb-ab-vol* *opnb-ab-nib*)
          (type u16 *opnb-ab-deltan*)
          (type u32 *opnb-ab-pos* *opnb-ab-start* *opnb-ab-end* *opnb-ab-frac* *opnb-ab-step*)
@@ -83,6 +83,7 @@
 (defparameter *opnb-eg-div* 0)
 (defparameter *opnb-aa-div* 0)
 (defparameter *opnb-aa-tl* 0)
+(defparameter *opnb-ssg-halves* 0)
 
 ;; 1 ADPCM-B Delta-T channel
 (defparameter *opnb-ab-on* 0)
@@ -123,7 +124,7 @@
   (fm-timers-reset *opnb-timers*)
   (setq *opnb-addr-a* 0 *opnb-addr-b* 0 *opnb-status0* 0 *opnb-status1* 0
         *opnb-flag-mask* 0
-        *opnb-eg-div* 0 *opnb-aa-div* 0 *opnb-aa-tl* 0
+        *opnb-eg-div* 0 *opnb-aa-div* 0 *opnb-aa-tl* 0 *opnb-ssg-halves* 0
         *opnb-ab-on* 0 *opnb-ab-rep* 0 *opnb-ab-pan* 3 *opnb-ab-vol* 0
         *opnb-ab-nib* 0 *opnb-ab-deltan* 0 *opnb-ab-pos* 0 *opnb-ab-start* 0
         *opnb-ab-end* 0 *opnb-ab-frac* 0 *opnb-ab-step* 127 *opnb-ab-acc* 0
@@ -153,13 +154,16 @@
          (fn-hi (opnb-ch-reg ch #xA4))
          (fnum (logior fn-lo (ash (logand fn-hi #x07) 8)))
          (block (logand (ash fn-hi -3) 7))
-         (base (ash (the u32 fnum) block)))
-    (declare (type u8 fn-lo fn-hi block) (type u16 fnum) (type u32 base))
+         ;; the OPN's 20-bit increment ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:357-373)
+         (base (ash (ash (the u32 fnum) block) -1))
+         (kc (fm-keycode fnum block)))
+    (declare (type u8 fn-lo fn-hi block kc) (type u16 fnum) (type u32 base))
     (dotimes (s 4)
       (let* ((op (+ (* ch 4) s))
-             (mul (logand (opnb-op-reg ch s #x30) #x0F)))
-        (declare (type u8 op mul))
-        (setf (aref *opnb-pinc* op) (logand (fm-mul-inc base mul) #xFFFFF)))))
+             (mul (logand (opnb-op-reg ch s #x30) #x0F))
+             (dt (logand (ash (opnb-op-reg ch s #x30) -4) 7)))
+        (declare (type u8 op mul dt))
+        (setf (aref *opnb-pinc* op) (logand (fm-mul-inc (fm-detune base dt kc) mul) #xFFFFF)))))
   nil)
 
 ;; this chip's own envelope, moved as DEFFM asks: (STEP EG STATE OP AR D1R D2R D1L RR); a rate is read in its state alone
@@ -205,6 +209,26 @@
                 (setf (aref ,egs i) 1023 (aref ,states i) 0)
                 (setf (aref ,egs i) neg))))))))
 
+;; key scaling: the key code, shifted by KS (bits 7-6 of 50h), is added to twice a rate; this envelope counts in the
+;; rate's 5 bits, so the half step is dropped ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:344-350)
+(defun opnb-ksr (ch slot)
+  "what the note of channel CH adds to twice the rates of operator SLOT"
+  (declare (type u8 ch slot))
+  (let ((hi (opnb-ch-reg ch #xA4)))
+    (declare (type u8 hi))
+    (ash (fm-keycode (logior (opnb-ch-reg ch #xA0) (ash (logand hi 7) 8)) (logand (ash hi -3) 7))
+         (- (logxor (ash (opnb-op-reg ch slot #x50) -6) 3)))))
+
+(defun opnb-rate (r ksr)
+  "the 5-bit rate R scaled by KSR; a rate of 0 stays"
+  (declare (type u8 r ksr))
+  (if (= r 0) 0 (min 31 (+ r (ash ksr -1)))))
+
+(defun opnb-release (rr ksr)
+  "the 4-bit release rate RR (in 5 bits 2 RR + 1) scaled by KSR, back in 4 bits"
+  (declare (type u8 rr ksr))
+  (ash (min 31 (+ (* rr 2) 1 (ash ksr -1))) -1))
+
 ;; the connections are this chip's own, not the OPM's eight: for each, what modulates the operators 1, 2 and 3, and
 ;; what is heard
 (deffm opnb-fm (ch 4 slot 4)
@@ -221,9 +245,11 @@
   (:phase *opnb-phase* *opnb-pinc* -3)
   (:level (logand (opnb-op-reg ch slot #x40) #x7F) *opnb-eg* 1020)
   (:envelope *opnb-eg-state* opnb-step-op-eg
-             (logand (opnb-op-reg ch slot #x50) #x1F) (logand (opnb-op-reg ch slot #x60) #x1F)
-             (logand (opnb-op-reg ch slot #x70) #x1F) (ash (opnb-op-reg ch slot #x80) -4)
-             (logand (opnb-op-reg ch slot #x80) #x0F)))
+             (opnb-rate (logand (opnb-op-reg ch slot #x50) #x1F) (opnb-ksr ch slot))
+             (opnb-rate (logand (opnb-op-reg ch slot #x60) #x1F) (opnb-ksr ch slot))
+             (opnb-rate (logand (opnb-op-reg ch slot #x70) #x1F) (opnb-ksr ch slot))
+             (ash (opnb-op-reg ch slot #x80) -4)
+             (opnb-release (logand (opnb-op-reg ch slot #x80) #x0F) (opnb-ksr ch slot))))
 
 ;;; ---- ADPCM-A (6 channels) & ADPCM-B (Delta-T 1 channel) ----------------------------------------
 
@@ -236,9 +262,8 @@
          (acc (aref *opnb-aa-acc* ch)))
     (declare (type u8 si) (type u16 step) (type u32 diff) (type s32 acc))
     (setq acc (if (/= (logand nib 8) 0) (- acc (the s32 diff)) (+ acc (the s32 diff))))
-    (when (> acc 2047) (setq acc 2047))
-    (when (< acc -2048) (setq acc -2048))
-    (setf (aref *opnb-aa-acc* ch) acc)
+    ;; 12 bits that wrap ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:204-207)
+    (setf (aref *opnb-aa-acc* ch) (sext 12 (logand acc #xFFF)))
     (let ((nsi (+ (the s32 si) (the s32 (aref *opnb-adpcma-idx* nib)))))
       (declare (type s32 nsi))
       (when (< nsi 0) (setq nsi 0))
@@ -409,9 +434,12 @@
   (:fm out (opnb-fm ch))
   (:wave out (if (logbitp 7 (opnb-ch-reg ch #xB4)) 1 0) (if (logbitp 6 (opnb-ch-reg ch #xB4)) 1 0)))
 
-(defvoice opnb-ssg ()                   ; the AY's three tones, halved, to both sides
-  (:do (ay-step))
-  (:level (ash (ay-sample) -1) (ash (ay-sample) -1)))
+;; the SSG steps once in 32 of the chip's clocks and a sample is 144: 9 steps in 2 samples ([MAME]
+;; 3rdparty/ymfm/src/ymfm_opn.cpp:1795). The sample reads the level that the last step left: it is a level held, as
+;; every AY in the tree is read
+(defvoice opnb-ssg-clock ()
+  (:every 2 :by 9 *opnb-ssg-halves*)
+  (:do (ay-step)))
 
 (defvoice opnb-aa-clock ()              ; ADPCM-A goes at a third of the FM's rate, and is heard in that step alone
   (:every 3 :up *opnb-aa-div*)
@@ -437,8 +465,21 @@
   (:wave *opnb-ab-acc* (if (logbitp 1 *opnb-ab-pan*) *opnb-ab-vol* 0) (if (logbitp 0 *opnb-ab-pan*) *opnb-ab-vol* 0)
          :shift -10))
 
-;; one FM sample a step (~55555 Hz at 8 MHz)
+;; one FM sample a step (~55555 Hz at 8 MHz), left and right: the FM's and both ADPCMs' sum, held within 16 bits
+;; ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191). The SSG is an output of its own, which each board weighs
+(defun ym2610-step ()
+  "one sample"
+  (let ((l 0) (r 0))
+    (declare (type s32 l r))
+    (voices-sound (opnb-clocks opnb-ssg-clock opnb-channel opnb-aa-clock opnb-adpcma opnb-adpcmb) l r)
+    (setq *opnb-out-l* (max -32768 (min 32767 l)) *opnb-out-r* (max -32768 (min 32767 r))))
+  nil)
+
+(defun ym2610-sample-l () *opnb-out-l*)
+(defun ym2610-sample-r () *opnb-out-r*)
+;; the SSG's three channels summed, times 2/3 of the source's amplitudes, up to 32760 against its 32764 ([MAME]
+;; 3rdparty/ymfm/src/ymfm_opn.cpp:488-500): the AY's levels are a quarter of that
+(defun ym2610-ssg () (ash (ay-sample) 2))
+
 (defsoundchip ym2610 :divider 144 :reset (ym2610-reset) :step (ym2610-step)
-  :out ((ym2610-sample-l) (ym2610-sample-r))
-  :voices (opnb-clocks opnb-channel opnb-ssg opnb-aa-clock opnb-adpcma opnb-adpcmb)
-  :latch (*opnb-out-l* *opnb-out-r*))
+  :out ((ym2610-sample-l) (ym2610-sample-r)))
