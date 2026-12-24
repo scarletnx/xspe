@@ -8,6 +8,7 @@
 list(APPEND XSPE_LISP
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/i2c.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/uart.lisp
