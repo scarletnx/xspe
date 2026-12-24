@@ -3,4 +3,5 @@
 # noise register and a 4-bit pulse register.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/tiasound.lisp)
