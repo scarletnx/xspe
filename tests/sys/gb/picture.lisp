@@ -51,12 +51,12 @@
 ;; equal: 7 as 8 in (:rank (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
 ;; equal: 1 as 2 or 3 or 4 or 5 in (:rank (if (or: ATTR is 0 on a Game Boy: it is read only when (r 7) is 1
 ;; equal: 10 as 11 in (:most 10): OAM-SCAN picks 10 at most (the given *nobj*)
-;; equal: and as or in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
-;; equal: = as /= in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
-;; equal: 9 as 10 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
-;; equal: 1 as 2 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
-;; equal: 8 as 9 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
-;; equal: 0 as 1 in (:order (if (and: (r 9) is 0 on a Game Boy, so the objects are in the order of their X whatever this says
+;; equal: and as or in (:order (if (and: (r 9) is 0 and (r 8) is 1 on a Game Boy (no other value can be written), so the order is by X whatever this says
+;; equal: = as /= in (:order (if (and: (r 9) is 0 and (r 8) is 1 on a Game Boy (no other value can be written), so the order is by X whatever this says
+;; equal: 9 as 10 in (:order (if (and: (r 9) is 0 and (r 8) is 1 on a Game Boy (no other value can be written), so the order is by X whatever this says
+;; equal: 1 as 2 in (:order (if (and: (r 9) is 0 and (r 8) is 1 on a Game Boy (no other value can be written), so the order is by X whatever this says
+;; equal: 8 as 9 in (:order (if (and: (r 9) is 0 and (r 8) is 1 on a Game Boy (no other value can be written), so the order is by X whatever this says
+;; equal: 0 as 1 in (:order (if (and: (r 9) is 0 and (r 8) is 1 on a Game Boy (no other value can be written), so the order is by X whatever this says
 ;; equal: 1 as 2 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
 ;; equal: 3 as 2 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
 ;; equal: 3 as 4 in (:cell tile (+ (if (and: (r 7) is 0 on a Game Boy (the given *cgb*), so this is not reached or cannot differ
