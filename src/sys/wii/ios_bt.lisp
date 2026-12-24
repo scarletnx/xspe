@@ -260,6 +260,15 @@
         (aref *bt-tmp* (+ off 5)) #x00)
   nil)
 
+(defun bt-put-addr (off cmd-pa cmd-len)
+  "the BD_ADDR that the command at CMD-PA begins with, or virtual Wiimote 1's if it is too short, into *BT-TMP* at OFF"
+  (declare (type u32 off cmd-pa cmd-len))
+  (if (>= cmd-len 9)
+      ;; THE: the bus reaches this function itself, so its value's type is not known yet when this is lowered
+      (dotimes (i 6) (setf (aref *bt-tmp* (+ off i)) (the u8 (gc-read8 (+ cmd-pa 3 i)))))
+      (bt-write-wiimote-addr off))
+  nil)
+
 (defmacro bt-tmp-put-ascii (off s)
   `(progn
      ,@(loop for i from 0 below (length s)
@@ -360,9 +369,7 @@
                (aref *bt-tmp* 2) 0      ; status = OK
                (aref *bt-tmp* 3) (logand +bt-conn-handle+ #xFF)
                (aref *bt-tmp* 4) (logand (ash +bt-conn-handle+ -8) #xFF))
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 5))
+         (bt-put-addr 5 cmd-pa cmd-len)
          (setf (aref *bt-tmp* 11) #x01  ; link_type = ACL
                (aref *bt-tmp* 12) #x00) ; encryption = disabled
          (bt-evt-push 13))
@@ -386,9 +393,7 @@
          (setf (aref *bt-tmp* 0) #x07   ; Remote Name Request Complete
                (aref *bt-tmp* 1) 255    ; 1 status + 6 bdaddr + 248 name bytes
                (aref *bt-tmp* 2) 0)
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 3 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 3))
+         (bt-put-addr 3 cmd-pa cmd-len)
          (bt-tmp-put-ascii 9 "Nintendo RVL-CNT-01")
          (bt-evt-push 257))
         ((= opcode #x0C1A)              ; HCI_Write_Scan_Enable
@@ -413,9 +418,7 @@
                (aref *bt-tmp* 2) 0      ; status = OK
                (aref *bt-tmp* 3) (logand +bt-conn-handle+ #xFF)
                (aref *bt-tmp* 4) (logand (ash +bt-conn-handle+ -8) #xFF))
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 5))
+         (bt-put-addr 5 cmd-pa cmd-len)
          (setf (aref *bt-tmp* 11) #x01  ; link_type = ACL
                (aref *bt-tmp* 12) #x00) ; encryption = disabled
          (bt-evt-push 13)
@@ -430,9 +433,7 @@
                  (aref *bt-tmp* 2) reason
                  (aref *bt-tmp* 3) 0
                  (aref *bt-tmp* 4) 0)
-           (if (>= cmd-len 9)
-               (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
-               (bt-write-wiimote-addr 5))
+           (bt-put-addr 5 cmd-pa cmd-len)
            (setf (aref *bt-tmp* 11) #x01
                  (aref *bt-tmp* 12) #x00)
            (bt-evt-push 13)))
@@ -443,9 +444,7 @@
                (aref *bt-tmp* 3) (logand opcode #xFF)
                (aref *bt-tmp* 4) (logand (ash opcode -8) #xFF)
                (aref *bt-tmp* 5) 0)     ; status = OK
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 6 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 6))
+         (bt-put-addr 6 cmd-pa cmd-len)
          (bt-evt-push 12))
         ((= opcode #x0411)              ; HCI_Authentication_Requested
          (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
@@ -506,9 +505,7 @@
            (setf (aref *bt-tmp* 0) #x12 ; Role Change
                  (aref *bt-tmp* 1) 8
                  (aref *bt-tmp* 2) 0)
-           (if (>= cmd-len 9)
-               (dotimes (i 6) (setf (aref *bt-tmp* (+ 3 i)) (gc-read8 (+ cmd-pa 3 i))))
-               (bt-write-wiimote-addr 3))
+           (bt-put-addr 3 cmd-pa cmd-len)
            (setf (aref *bt-tmp* 9) role)
            (bt-evt-push 10)))
         ((= opcode #x080D)              ; HCI_Write_Link_Policy_Settings
