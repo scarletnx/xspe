@@ -64,55 +64,76 @@
       (:function "operator^=" ((x (:ref "perms")) (y "perms")) (:ref "perms") (:clause "[fs.enum.perms]" :noexcept t)
         (op "=" x (op "^" x y))
         (ret x))
-      (:function "operator&" ((x "perm_options") (y "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]" :constexpr t :noexcept t)
+      (:function "operator&" ((x "perm_options") (y "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]"
+            :constexpr t :noexcept t)
         (ret (cast "perm_options" (op "&" (cast :int x) (cast :int y)))))
-      (:function "operator|" ((x "perm_options") (y "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]" :constexpr t :noexcept t)
+      (:function "operator|" ((x "perm_options") (y "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]"
+            :constexpr t :noexcept t)
         (ret (cast "perm_options" (op "|" (cast :int x) (cast :int y)))))
-      (:function "operator^" ((x "perm_options") (y "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]" :constexpr t :noexcept t)
+      (:function "operator^" ((x "perm_options") (y "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]"
+            :constexpr t :noexcept t)
         (ret (cast "perm_options" (op "^" (cast :int x) (cast :int y)))))
-      (:function "operator~" ((x "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]" :constexpr t :noexcept t)
+      (:function "operator~" ((x "perm_options")) "perm_options" (:clause "[fs.enum.perm.opts]" :constexpr t :noexcept
+            t)
         (ret (cast "perm_options" (op "~" (cast :int x)))))
-      (:function "operator&=" ((x (:ref "perm_options")) (y "perm_options")) (:ref "perm_options") (:clause "[fs.enum.perm.opts]" :noexcept t)
+      (:function "operator&=" ((x (:ref "perm_options")) (y "perm_options")) (:ref "perm_options") (:clause
+            "[fs.enum.perm.opts]" :noexcept t)
         (op "=" x (op "&" x y))
         (ret x))
-      (:function "operator|=" ((x (:ref "perm_options")) (y "perm_options")) (:ref "perm_options") (:clause "[fs.enum.perm.opts]" :noexcept t)
+      (:function "operator|=" ((x (:ref "perm_options")) (y "perm_options")) (:ref "perm_options") (:clause
+            "[fs.enum.perm.opts]" :noexcept t)
         (op "=" x (op "|" x y))
         (ret x))
-      (:function "operator^=" ((x (:ref "perm_options")) (y "perm_options")) (:ref "perm_options") (:clause "[fs.enum.perm.opts]" :noexcept t)
+      (:function "operator^=" ((x (:ref "perm_options")) (y "perm_options")) (:ref "perm_options") (:clause
+            "[fs.enum.perm.opts]" :noexcept t)
         (op "=" x (op "^" x y))
         (ret x))
-      (:function "operator&" ((x "copy_options") (y "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]" :constexpr t :noexcept t)
+      (:function "operator&" ((x "copy_options") (y "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]"
+            :constexpr t :noexcept t)
         (ret (cast "copy_options" (op "&" (cast :int x) (cast :int y)))))
-      (:function "operator|" ((x "copy_options") (y "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]" :constexpr t :noexcept t)
+      (:function "operator|" ((x "copy_options") (y "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]"
+            :constexpr t :noexcept t)
         (ret (cast "copy_options" (op "|" (cast :int x) (cast :int y)))))
-      (:function "operator^" ((x "copy_options") (y "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]" :constexpr t :noexcept t)
+      (:function "operator^" ((x "copy_options") (y "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]"
+            :constexpr t :noexcept t)
         (ret (cast "copy_options" (op "^" (cast :int x) (cast :int y)))))
-      (:function "operator~" ((x "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]" :constexpr t :noexcept t)
+      (:function "operator~" ((x "copy_options")) "copy_options" (:clause "[fs.enum.copy.opts]" :constexpr t :noexcept
+            t)
         (ret (cast "copy_options" (op "~" (cast :int x)))))
-      (:function "operator&=" ((x (:ref "copy_options")) (y "copy_options")) (:ref "copy_options") (:clause "[fs.enum.copy.opts]" :noexcept t)
+      (:function "operator&=" ((x (:ref "copy_options")) (y "copy_options")) (:ref "copy_options") (:clause
+            "[fs.enum.copy.opts]" :noexcept t)
         (op "=" x (op "&" x y))
         (ret x))
-      (:function "operator|=" ((x (:ref "copy_options")) (y "copy_options")) (:ref "copy_options") (:clause "[fs.enum.copy.opts]" :noexcept t)
+      (:function "operator|=" ((x (:ref "copy_options")) (y "copy_options")) (:ref "copy_options") (:clause
+            "[fs.enum.copy.opts]" :noexcept t)
         (op "=" x (op "|" x y))
         (ret x))
-      (:function "operator^=" ((x (:ref "copy_options")) (y "copy_options")) (:ref "copy_options") (:clause "[fs.enum.copy.opts]" :noexcept t)
+      (:function "operator^=" ((x (:ref "copy_options")) (y "copy_options")) (:ref "copy_options") (:clause
+            "[fs.enum.copy.opts]" :noexcept t)
         (op "=" x (op "^" x y))
         (ret x))
-      (:function "operator&" ((x "directory_options") (y "directory_options")) "directory_options" (:clause "[fs.enum.dir.opts]" :constexpr t :noexcept t)
+      (:function "operator&" ((x "directory_options") (y "directory_options")) "directory_options" (:clause
+            "[fs.enum.dir.opts]" :constexpr t :noexcept t)
         (ret (cast "directory_options" (op "&" (cast :int x) (cast :int y)))))
-      (:function "operator|" ((x "directory_options") (y "directory_options")) "directory_options" (:clause "[fs.enum.dir.opts]" :constexpr t :noexcept t)
+      (:function "operator|" ((x "directory_options") (y "directory_options")) "directory_options" (:clause
+            "[fs.enum.dir.opts]" :constexpr t :noexcept t)
         (ret (cast "directory_options" (op "|" (cast :int x) (cast :int y)))))
-      (:function "operator^" ((x "directory_options") (y "directory_options")) "directory_options" (:clause "[fs.enum.dir.opts]" :constexpr t :noexcept t)
+      (:function "operator^" ((x "directory_options") (y "directory_options")) "directory_options" (:clause
+            "[fs.enum.dir.opts]" :constexpr t :noexcept t)
         (ret (cast "directory_options" (op "^" (cast :int x) (cast :int y)))))
-      (:function "operator~" ((x "directory_options")) "directory_options" (:clause "[fs.enum.dir.opts]" :constexpr t :noexcept t)
+      (:function "operator~" ((x "directory_options")) "directory_options" (:clause "[fs.enum.dir.opts]" :constexpr t
+            :noexcept t)
         (ret (cast "directory_options" (op "~" (cast :int x)))))
-      (:function "operator&=" ((x (:ref "directory_options")) (y "directory_options")) (:ref "directory_options") (:clause "[fs.enum.dir.opts]" :noexcept t)
+      (:function "operator&=" ((x (:ref "directory_options")) (y "directory_options")) (:ref "directory_options")
+            (:clause "[fs.enum.dir.opts]" :noexcept t)
         (op "=" x (op "&" x y))
         (ret x))
-      (:function "operator|=" ((x (:ref "directory_options")) (y "directory_options")) (:ref "directory_options") (:clause "[fs.enum.dir.opts]" :noexcept t)
+      (:function "operator|=" ((x (:ref "directory_options")) (y "directory_options")) (:ref "directory_options")
+            (:clause "[fs.enum.dir.opts]" :noexcept t)
         (op "=" x (op "|" x y))
         (ret x))
-      (:function "operator^=" ((x (:ref "directory_options")) (y "directory_options")) (:ref "directory_options") (:clause "[fs.enum.dir.opts]" :noexcept t)
+      (:function "operator^=" ((x (:ref "directory_options")) (y "directory_options")) (:ref "directory_options")
+            (:clause "[fs.enum.dir.opts]" :noexcept t)
         (op "=" x (op "^" x y))
         (ret x))
       (:alias "file_time_type" (:clause "[fs.filesystem.syn]") ("chrono::time_point" "chrono::file_clock"))
@@ -151,12 +172,15 @@
          (:method "operator=" ((source (:rref "string_type"))) (:ref "path") ()
            (op "=" (@ "p_") ("move" source))
            (ret (deref this)))
-         (:method "operator=" ((source (:ref (:const Source)))) (:ref "path") (:template ((:type Source)) :refused "not drafted: the source requirements and conversion"))
+         (:method "operator=" ((source (:ref (:const Source)))) (:ref "path") (:template ((:type Source)) :refused
+               "not drafted: the source requirements and conversion"))
          (:method "assign" ((source (:rref "string_type"))) (:ref "path") ()
            (op "=" (@ "p_") ("move" source))
            (ret (deref this)))
-         (:method "assign" ((source (:ref (:const Source)))) (:ref "path") (:template ((:type Source)) :refused "not drafted: the source requirements and conversion"))
-         (:method "assign" ((first InputIterator) (last InputIterator)) (:ref "path") (:template ((:type InputIterator)) :refused "not drafted: the source requirements and conversion"))
+         (:method "assign" ((source (:ref (:const Source)))) (:ref "path") (:template ((:type Source)) :refused
+               "not drafted: the source requirements and conversion"))
+         (:method "assign" ((first InputIterator) (last InputIterator)) (:ref "path") (:template ((:type InputIterator))
+               :refused "not drafted: the source requirements and conversion"))
          (:method "operator/=" ((p (:ref (:const "path")))) (:ref "path")
                   (:refused "system: the native path format's roots"))
          (:method "operator+=" ((x (:ref (:const "path")))) (:ref "path") () (op "+=" (@ "p_") (field x "p_")) (ret
@@ -170,7 +194,8 @@
            (ret (op "/=" (deref this) (make "path" source))))
          (:method "append" ((source (:ref (:const Source)))) (:ref "path") (:template ((:type Source)))
            (ret (op "/=" (deref this) (make "path" source))))
-         (:method "append" ((first InputIterator) (last InputIterator)) (:ref "path") (:template ((:type InputIterator)))
+         (:method "append" ((first InputIterator) (last InputIterator)) (:ref "path") (:template ((:type
+               InputIterator)))
            (ret (op "/=" (deref this) (make "path" first last))))
          (:method "operator+=" ((x ("basic_string_view" "value_type"))) (:ref "path") ()
            (op "+=" (@ "p_") x)
@@ -181,7 +206,8 @@
            (ret (op "+=" (deref this) (mcall (make "path" x) "native"))))
          (:method "operator+=" ((x EcharT)) (:ref "path") (:template ((:type EcharT)))
            (ret (op "+=" (deref this) (make ("basic_string_view" EcharT) (addr x) 1))))
-         (:method "concat" ((first InputIterator) (last InputIterator)) (:ref "path") (:template ((:type InputIterator)))
+         (:method "concat" ((first InputIterator) (last InputIterator)) (:ref "path") (:template ((:type
+               InputIterator)))
            (ret (op "+=" (deref this) (make "path" first last))))
          (:method "clear" () :void (:noexcept t) (mcall (@ "p_") "clear"))
          (:method "make_preferred" () (:ref "path") (:refused "system: the native path format"))
@@ -194,15 +220,19 @@
          (:method "native" () (:ref (:const "string_type")) (:const t :noexcept t) (ret (@ "p_")))
          (:method "c_str" () (:ptr (:const "value_type")) (:const t :noexcept t) (ret (mcall (@ "p_") "c_str")))
          (:method "operator string_type" () "string_type" (:const t) (ret (@ "p_")))
-         (:method "string" ((a (:ref (:const Allocator)) :default (make Allocator))) ("basic_string" EcharT traits Allocator)
-           (:const t :template ((:type EcharT) (:type traits :default ("char_traits" EcharT)) (:type Allocator :default ("allocator" EcharT))) :refused "not drafted: the encoding conversion"))
+         (:method "string" ((a (:ref (:const Allocator)) :default (make Allocator))) ("basic_string" EcharT traits
+               Allocator)
+           (:const t :template ((:type EcharT) (:type traits :default ("char_traits" EcharT)) (:type Allocator :default
+                 ("allocator" EcharT))) :refused "not drafted: the encoding conversion"))
          (:method "string" () "std::string" (:const t) (ret (@ "p_")))
          (:method "wstring" () "std::wstring" (:const t :refused "not drafted: the encoding conversion"))
          (:method "u8string" () "std::u8string" (:const t :refused "not drafted: the encoding conversion"))
          (:method "u16string" () "std::u16string" (:const t :refused "not drafted: the encoding conversion"))
          (:method "u32string" () "std::u32string" (:const t :refused "not drafted: the encoding conversion"))
-         (:method "generic_string" ((a (:ref (:const Allocator)) :default (make Allocator))) ("basic_string" EcharT traits Allocator)
-           (:const t :template ((:type EcharT) (:type traits :default ("char_traits" EcharT)) (:type Allocator :default ("allocator" EcharT))) :refused "not drafted: the encoding conversion"))
+         (:method "generic_string" ((a (:ref (:const Allocator)) :default (make Allocator))) ("basic_string" EcharT
+               traits Allocator)
+           (:const t :template ((:type EcharT) (:type traits :default ("char_traits" EcharT)) (:type Allocator :default
+                 ("allocator" EcharT))) :refused "not drafted: the encoding conversion"))
          (:method "generic_string" () "std::string" (:const t :refused "system: the native path format"))
          (:method "generic_wstring" () "std::wstring" (:const t :refused "system: the native path format"))
          (:method "generic_u8string" () "std::u8string" (:const t :refused "system: the native path format"))
@@ -218,7 +248,8 @@
            (ret (mcall this "compare" (make "path" s))))
          (:method "root_name" () "path" (:const t :refused "system: the native path format"))
          (:method "root_directory" () "path" (:const t :refused "system: the native path format"))
-         (:method "root_path" () "path" (:const t) (ret (op "/" (mcall this "root_name") (mcall this "root_directory"))))
+         (:method "root_path" () "path" (:const t) (ret (op "/" (mcall this "root_name") (mcall this
+               "root_directory"))))
          (:method "relative_path" () "path" (:const t :refused "system: the native path format"))
          (:method "parent_path" () "path" (:const t :refused "system: the native path format"))
          (:method "filename" () "path" (:const t)
@@ -427,7 +458,8 @@
         ("copy" from to "copy_options::none" ec))
       (:function "copy" ((from (:ref (:const "path"))) (to (:ref (:const "path"))) (options "copy_options")) :void
         (:clause "[fs.op.copy]" :refused "system: the file system"))
-      (:function "copy" ((from (:ref (:const "path"))) (to (:ref (:const "path"))) (options "copy_options") (ec (:ref "error_code"))) :void
+      (:function "copy" ((from (:ref (:const "path"))) (to (:ref (:const "path"))) (options "copy_options") (ec (:ref
+            "error_code"))) :void
         (:clause "[fs.op.copy]" :refused "system: the file system"))
       (:function "copy_file" ((from (:ref (:const "path"))) (to (:ref (:const "path")))) :bool
         (:clause "[fs.op.copy.file]")
@@ -437,7 +469,8 @@
         (ret ("copy_file" from to "copy_options::none" ec)))
       (:function "copy_file" ((from (:ref (:const "path"))) (to (:ref (:const "path"))) (option "copy_options")) :bool
         (:clause "[fs.op.copy.file]" :refused "system: the file system"))
-      (:function "copy_file" ((from (:ref (:const "path"))) (to (:ref (:const "path"))) (option "copy_options") (ec (:ref "error_code"))) :bool
+      (:function "copy_file" ((from (:ref (:const "path"))) (to (:ref (:const "path"))) (option "copy_options") (ec
+            (:ref "error_code"))) :bool
         (:clause "[fs.op.copy.file]" :refused "system: the file system"))
       (:function "copy_symlink" ((from (:ref (:const "path"))) (to (:ref (:const "path")))) :void
         (:clause "[fs.op.copy.symlink]" :refused "system: the file system"))
@@ -530,11 +563,13 @@
       (:function "last_write_time" ((p (:ref (:const "path"))) (new_time "file_time_type") (ec (:ref "error_code")))
                :void
         (:clause "[fs.op.last.write.time]" :noexcept t :refused "system: the file system"))
-      (:function "permissions" ((p (:ref (:const "path"))) (prms "perms") (opts "perm_options" :default "perm_options::replace")) :void
+      (:function "permissions" ((p (:ref (:const "path"))) (prms "perms") (opts "perm_options" :default
+            "perm_options::replace")) :void
         (:clause "[fs.op.permissions]" :refused "system: the file system"))
       (:function "permissions" ((p (:ref (:const "path"))) (prms "perms") (ec (:ref "error_code"))) :void
         (:clause "[fs.op.permissions]" :noexcept t :refused "system: the file system"))
-      (:function "permissions" ((p (:ref (:const "path"))) (prms "perms") (opts "perm_options") (ec (:ref "error_code"))) :void
+      (:function "permissions" ((p (:ref (:const "path"))) (prms "perms") (opts "perm_options") (ec (:ref
+            "error_code"))) :void
         (:clause "[fs.op.permissions]" :refused "system: the file system"))
       (:function "proximate" ((p (:ref (:const "path"))) (ec (:ref "error_code"))) "path"
         (:clause "[fs.op.proximate]")
@@ -629,7 +664,8 @@
          (:method "replace_filename" ((p (:ref (:const "filesystem::path"))) (ec (:ref "error_code"))) :void ()
            (mcall (@ "path_") "replace_filename" p)
            (mcall this "refresh" ec))
-         (:method "refresh" ((ec (:ref "error_code"))) :void (:noexcept t :refused "system: read the file's attributes"))
+         (:method "refresh" ((ec (:ref "error_code"))) :void (:noexcept t :refused
+               "system: read the file's attributes"))
          (:method "assign" ((p (:ref (:const "filesystem::path")))) :void ()
            (op "=" (@ "path_") p)
            (mcall this "refresh"))
@@ -673,11 +709,16 @@
            (ret ("filesystem::is_socket" (mcall this "status" ec))))
          (:method "is_symlink" ((ec (:ref "error_code"))) :bool (:const t :noexcept t)
            (ret ("filesystem::is_symlink" (mcall this "symlink_status" ec))))
-         (:method "file_size" ((ec (:ref "error_code"))) "uintmax_t" (:const t :noexcept t :refused "system: the file's attributes"))
-         (:method "hard_link_count" ((ec (:ref "error_code"))) "uintmax_t" (:const t :noexcept t :refused "system: the file's attributes"))
-         (:method "last_write_time" ((ec (:ref "error_code"))) "file_time_type" (:const t :noexcept t :refused "system: the file's attributes"))
-         (:method "status" ((ec (:ref "error_code"))) "file_status" (:const t :noexcept t :refused "system: the file's attributes"))
-         (:method "symlink_status" ((ec (:ref "error_code"))) "file_status" (:const t :noexcept t :refused "system: the file's attributes"))
+         (:method "file_size" ((ec (:ref "error_code"))) "uintmax_t" (:const t :noexcept t :refused
+               "system: the file's attributes"))
+         (:method "hard_link_count" ((ec (:ref "error_code"))) "uintmax_t" (:const t :noexcept t :refused
+               "system: the file's attributes"))
+         (:method "last_write_time" ((ec (:ref "error_code"))) "file_time_type" (:const t :noexcept t :refused
+               "system: the file's attributes"))
+         (:method "status" ((ec (:ref "error_code"))) "file_status" (:const t :noexcept t :refused
+               "system: the file's attributes"))
+         (:method "symlink_status" ((ec (:ref "error_code"))) "file_status" (:const t :noexcept t :refused
+               "system: the file's attributes"))
          (:method "operator==" ((rhs (:ref (:const "directory_entry")))) :bool (:const t
                   :noexcept t) (ret (op "==" (@ "path_") (field rhs "path_"))))
          (:method "operator<=>" ((rhs (:ref (:const "directory_entry")))) "std::strong_ordering" (:const t
@@ -701,13 +742,17 @@
          (:ctor ((p (:ref (:const "path")))) (:explicit t :refused "system: open the directory"))
          (:ctor ((p (:ref (:const "path"))) (options "directory_options")) (:refused "system: open the directory"))
          (:ctor ((p (:ref (:const "path"))) (ec (:ref "error_code"))) (:refused "system: open the directory"))
-         (:ctor ((p (:ref (:const "path"))) (options "directory_options") (ec (:ref "error_code"))) (:refused "system: open the directory"))
+         (:ctor ((p (:ref (:const "path"))) (options "directory_options") (ec (:ref "error_code"))) (:refused
+               "system: open the directory"))
          (:ctor ((rhs (:ref (:const "directory_iterator")))) (:refused "system: the walk's state"))
          (:ctor ((rhs (:rref "directory_iterator"))) (:noexcept t :refused "system: the walk's state"))
          (:dtor (:refused "system: the walk's state"))
-         (:method "operator=" ((rhs (:ref (:const "directory_iterator")))) (:ref "directory_iterator") (:refused "system: the walk's state"))
-         (:method "operator=" ((rhs (:rref "directory_iterator"))) (:ref "directory_iterator") (:noexcept t :refused "system: the walk's state"))
-         (:method "increment" ((ec (:ref "error_code"))) (:ref "directory_iterator") (:refused "system: read the next entry"))
+         (:method "operator=" ((rhs (:ref (:const "directory_iterator")))) (:ref "directory_iterator") (:refused
+               "system: the walk's state"))
+         (:method "operator=" ((rhs (:rref "directory_iterator"))) (:ref "directory_iterator") (:noexcept t :refused
+               "system: the walk's state"))
+         (:method "increment" ((ec (:ref "error_code"))) (:ref "directory_iterator") (:refused
+               "system: read the next entry"))
          (:method "operator==" ((s "default_sentinel_t")) :bool (:const t :noexcept t)
            (ret (op "==" (deref this) (make "directory_iterator"))))
          (:method "operator*" () (:ref (:const "directory_entry")) (:const t :refused "system: the walk's state"))
@@ -732,14 +777,18 @@
          (:ctor () (:noexcept t :defaulted t))
          (:ctor ((p (:ref (:const "path")))) (:explicit t :refused "system: open the directory"))
          (:ctor ((p (:ref (:const "path"))) (options "directory_options")) (:refused "system: open the directory"))
-         (:ctor ((p (:ref (:const "path"))) (options "directory_options") (ec (:ref "error_code"))) (:refused "system: open the directory"))
+         (:ctor ((p (:ref (:const "path"))) (options "directory_options") (ec (:ref "error_code"))) (:refused
+               "system: open the directory"))
          (:ctor ((p (:ref (:const "path"))) (ec (:ref "error_code"))) (:refused "system: open the directory"))
          (:ctor ((rhs (:ref (:const "recursive_directory_iterator")))) (:refused "system: the walk's state"))
          (:ctor ((rhs (:rref "recursive_directory_iterator"))) (:noexcept t :refused "system: the walk's state"))
          (:dtor (:refused "system: the walk's state"))
-         (:method "operator=" ((rhs (:ref (:const "recursive_directory_iterator")))) (:ref "recursive_directory_iterator") (:refused "system: the walk's state"))
-         (:method "operator=" ((rhs (:rref "recursive_directory_iterator"))) (:ref "recursive_directory_iterator") (:noexcept t :refused "system: the walk's state"))
-         (:method "increment" ((ec (:ref "error_code"))) (:ref "recursive_directory_iterator") (:refused "system: read the next entry"))
+         (:method "operator=" ((rhs (:ref (:const "recursive_directory_iterator")))) (:ref
+               "recursive_directory_iterator") (:refused "system: the walk's state"))
+         (:method "operator=" ((rhs (:rref "recursive_directory_iterator"))) (:ref "recursive_directory_iterator")
+               (:noexcept t :refused "system: the walk's state"))
+         (:method "increment" ((ec (:ref "error_code"))) (:ref "recursive_directory_iterator") (:refused
+               "system: read the next entry"))
          (:method "operator==" ((s "default_sentinel_t")) :bool (:const t :noexcept t)
            (ret (op "==" (deref this) (make "recursive_directory_iterator"))))
          (:method "pop" ((ec (:ref "error_code"))) :void (:refused "system: leave a directory"))
@@ -761,16 +810,20 @@
         (ret (make "recursive_directory_iterator")))
 )
     (:namespace "ranges"
-      (:variable "enable_borrowed_range" :bool (:clause "[fs.class.directory.iterator]" :specializes ("filesystem::directory_iterator")
+      (:variable "enable_borrowed_range" :bool (:clause "[fs.class.directory.iterator]" :specializes
+            ("filesystem::directory_iterator")
                                        :constexpr t :inline t)
         t)
-      (:variable "enable_borrowed_range" :bool (:clause "[fs.class.rec.dir.itr]" :specializes ("filesystem::recursive_directory_iterator")
+      (:variable "enable_borrowed_range" :bool (:clause "[fs.class.rec.dir.itr]" :specializes
+            ("filesystem::recursive_directory_iterator")
                                        :constexpr t :inline t)
         t)
-      (:variable "enable_view" :bool (:clause "[fs.class.directory.iterator]" :specializes ("filesystem::directory_iterator")
+      (:variable "enable_view" :bool (:clause "[fs.class.directory.iterator]" :specializes
+            ("filesystem::directory_iterator")
                                        :constexpr t :inline t)
         t)
-      (:variable "enable_view" :bool (:clause "[fs.class.rec.dir.itr]" :specializes ("filesystem::recursive_directory_iterator")
+      (:variable "enable_view" :bool (:clause "[fs.class.rec.dir.itr]" :specializes
+            ("filesystem::recursive_directory_iterator")
                                        :constexpr t :inline t)
         t))
     (:class "hash" (:clause "[fs.path.hash]" :specializes ("filesystem::path") :key :struct)

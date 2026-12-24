@@ -143,9 +143,11 @@
       (:method "fetch_xor" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
                :refused "atomics: read, modify and write"))
       (:method "operator+=" ((operand T)) T (:noexcept t)
-         (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add" operand)) (cast ("make_unsigned_t" T) operand)))))
+         (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add" operand)) (cast ("make_unsigned_t" T)
+               operand)))))
       (:method "operator-=" ((operand T)) T (:noexcept t)
-         (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub" operand)) (cast ("make_unsigned_t" T) operand)))))
+         (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub" operand)) (cast ("make_unsigned_t" T)
+               operand)))))
       (:method "operator&=" ((operand T)) T (:noexcept t)
          (ret (op "&" (mcall this "fetch_and" operand) operand)))
       (:method "operator|=" ((operand T)) T (:noexcept t)
@@ -153,9 +155,11 @@
       (:method "operator^=" ((operand T)) T (:noexcept t)
          (ret (op "^" (mcall this "fetch_xor" operand) operand)))
       (:method "operator++" ((postfix :int)) T (:noexcept t) (ret (mcall this "fetch_add" 1)))
-      (:method "operator++" () T (:noexcept t) (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add" 1)) (cast ("make_unsigned_t" T) 1)))))
+      (:method "operator++" () T (:noexcept t) (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add"
+            1)) (cast ("make_unsigned_t" T) 1)))))
       (:method "operator--" ((postfix :int)) T (:noexcept t) (ret (mcall this "fetch_sub" 1)))
-      (:method "operator--" () T (:noexcept t) (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub" 1)) (cast ("make_unsigned_t" T) 1))))))
+      (:method "operator--" () T (:noexcept t) (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub"
+            1)) (cast ("make_unsigned_t" T) 1))))))
     (:class "atomic" (:clause "[atomics.types.float]" :template ((:type T :is "floating_point"))
              :key :struct :specializes (T))
       (:alias "value_type" () T)
@@ -334,9 +338,11 @@
       (:method "fetch_xor" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:const t :noexcept t
                :refused "atomics: read, modify and write"))
       (:method "operator+=" ((operand T)) T (:const t :noexcept t)
-         (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add" operand)) (cast ("make_unsigned_t" T) operand)))))
+         (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add" operand)) (cast ("make_unsigned_t" T)
+               operand)))))
       (:method "operator-=" ((operand T)) T (:const t :noexcept t)
-         (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub" operand)) (cast ("make_unsigned_t" T) operand)))))
+         (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub" operand)) (cast ("make_unsigned_t" T)
+               operand)))))
       (:method "operator&=" ((operand T)) T (:const t :noexcept t)
          (ret (op "&" (mcall this "fetch_and" operand) operand)))
       (:method "operator|=" ((operand T)) T (:const t :noexcept t)
@@ -344,9 +350,11 @@
       (:method "operator^=" ((operand T)) T (:const t :noexcept t)
          (ret (op "^" (mcall this "fetch_xor" operand) operand)))
       (:method "operator++" ((postfix :int)) T (:const t :noexcept t) (ret (mcall this "fetch_add" 1)))
-      (:method "operator++" () T (:const t :noexcept t) (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add" 1)) (cast ("make_unsigned_t" T) 1)))))
+      (:method "operator++" () T (:const t :noexcept t) (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this
+            "fetch_add" 1)) (cast ("make_unsigned_t" T) 1)))))
       (:method "operator--" ((postfix :int)) T (:const t :noexcept t) (ret (mcall this "fetch_sub" 1)))
-      (:method "operator--" () T (:const t :noexcept t) (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub" 1)) (cast ("make_unsigned_t" T) 1)))))
+      (:method "operator--" () T (:const t :noexcept t) (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this
+            "fetch_sub" 1)) (cast ("make_unsigned_t" T) 1)))))
       (:variable "required_alignment" :size (:static t :constexpr t :refused "atomics: a fact of the ABI"))
       (:ctor ((obj (:ref T))) (:explicit t :refused "atomics: a reference that all accesses go through"))
       (:ctor ((x (:ref (:const "atomic_ref")))) (:noexcept t :refused "atomics: a second reference"))
@@ -477,7 +485,8 @@
              "memory_order")) :void
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (mcall (deref obj) "store" desired order))
-    (:function "atomic_store_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (desired (:dep ("atomic" T) "value_type")) (order
+    (:function "atomic_store_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (desired (:dep ("atomic" T) "value_type"))
+          (order
              "memory_order")) :void
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (mcall (deref obj) "store" desired order))
@@ -491,7 +500,8 @@
              "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "load" order)))
-    (:function "atomic_load_explicit" ((obj (:ptr (:const (:volatile ("atomic" T))))) (order "memory_order")) (:dep ("atomic" T)
+    (:function "atomic_load_explicit" ((obj (:ptr (:const (:volatile ("atomic" T))))) (order "memory_order")) (:dep
+          ("atomic" T)
              "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "load" order)))
@@ -507,7 +517,8 @@
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "exchange" desired order)))
-    (:function "atomic_exchange_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (desired (:dep ("atomic" T) "value_type"))
+    (:function "atomic_exchange_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (desired (:dep ("atomic" T)
+          "value_type"))
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "exchange" desired order)))
@@ -524,7 +535,8 @@
              "memory_order")) :bool
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "compare_exchange_weak" (deref expected) desired success failure)))
-    (:function "atomic_compare_exchange_weak_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (expected (:ptr (:dep ("atomic" T)
+    (:function "atomic_compare_exchange_weak_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (expected (:ptr (:dep
+          ("atomic" T)
              "value_type"))) (desired (:dep ("atomic" T) "value_type")) (success "memory_order") (failure
              "memory_order")) :bool
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
@@ -533,7 +545,8 @@
              "value_type"))) (desired (:dep ("atomic" T) "value_type"))) :bool
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "compare_exchange_strong" (deref expected) desired)))
-    (:function "atomic_compare_exchange_strong" ((obj (:ptr (:volatile ("atomic" T)))) (expected (:ptr (:dep ("atomic" T)
+    (:function "atomic_compare_exchange_strong" ((obj (:ptr (:volatile ("atomic" T)))) (expected (:ptr (:dep ("atomic"
+          T)
              "value_type"))) (desired (:dep ("atomic" T) "value_type"))) :bool
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "compare_exchange_strong" (deref expected) desired)))
@@ -551,7 +564,8 @@
              (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_add" operand)))
-    (:function "atomic_fetch_add" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T) "difference_type")))
+    (:function "atomic_fetch_add" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T)
+          "difference_type")))
              (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_add" operand)))
@@ -567,7 +581,8 @@
              (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_sub" operand)))
-    (:function "atomic_fetch_sub" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T) "difference_type")))
+    (:function "atomic_fetch_sub" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T)
+          "difference_type")))
              (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_sub" operand)))
@@ -591,7 +606,8 @@
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_and" operand order)))
-    (:function "atomic_fetch_and_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T) "value_type"))
+    (:function "atomic_fetch_and_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T)
+          "value_type"))
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_and" operand order)))
@@ -607,7 +623,8 @@
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_or" operand order)))
-    (:function "atomic_fetch_or_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T) "value_type"))
+    (:function "atomic_fetch_or_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T)
+          "value_type"))
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_or" operand order)))
@@ -623,21 +640,24 @@
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_xor" operand order)))
-    (:function "atomic_fetch_xor_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T) "value_type"))
+    (:function "atomic_fetch_xor_explicit" ((obj (:ptr (:volatile ("atomic" T)))) (operand (:dep ("atomic" T)
+          "value_type"))
              (order "memory_order")) (:dep ("atomic" T) "value_type")
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "fetch_xor" operand order)))
     (:function "atomic_wait" ((obj (:ptr (:const ("atomic" T)))) (old (:dep ("atomic" T) "value_type"))) :void
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (mcall (deref obj) "wait" old))
-    (:function "atomic_wait" ((obj (:ptr (:const (:volatile ("atomic" T))))) (old (:dep ("atomic" T) "value_type"))) :void
+    (:function "atomic_wait" ((obj (:ptr (:const (:volatile ("atomic" T))))) (old (:dep ("atomic" T) "value_type")))
+          :void
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (mcall (deref obj) "wait" old))
     (:function "atomic_wait_explicit" ((obj (:ptr (:const ("atomic" T)))) (old (:dep ("atomic" T) "value_type")) (order
              "memory_order")) :void
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (mcall (deref obj) "wait" old order))
-    (:function "atomic_wait_explicit" ((obj (:ptr (:const (:volatile ("atomic" T))))) (old (:dep ("atomic" T) "value_type")) (order
+    (:function "atomic_wait_explicit" ((obj (:ptr (:const (:volatile ("atomic" T))))) (old (:dep ("atomic" T)
+          "value_type")) (order
              "memory_order")) :void
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (mcall (deref obj) "wait" old order))
@@ -655,7 +675,8 @@
       (mcall (deref obj) "notify_all"))
     (:function "atomic_flag_test" ((obj (:ptr (:const "atomic_flag")))) :bool (:clause "[atomics.flag]" :noexcept t)
       (ret (mcall (deref obj) "test")))
-    (:function "atomic_flag_test" ((obj (:ptr (:const (:volatile "atomic_flag"))))) :bool (:clause "[atomics.flag]" :noexcept t)
+    (:function "atomic_flag_test" ((obj (:ptr (:const (:volatile "atomic_flag"))))) :bool (:clause "[atomics.flag]"
+          :noexcept t)
       (ret (mcall (deref obj) "test")))
     (:function "atomic_flag_test_explicit" ((obj (:ptr (:const "atomic_flag"))) (order "memory_order"))
              :bool (:clause "[atomics.flag]" :noexcept t)
@@ -665,7 +686,8 @@
       (ret (mcall (deref obj) "test" order)))
     (:function "atomic_flag_test_and_set" ((obj (:ptr "atomic_flag"))) :bool (:clause "[atomics.flag]" :noexcept t)
       (ret (mcall (deref obj) "test_and_set")))
-    (:function "atomic_flag_test_and_set" ((obj (:ptr (:volatile "atomic_flag")))) :bool (:clause "[atomics.flag]" :noexcept t)
+    (:function "atomic_flag_test_and_set" ((obj (:ptr (:volatile "atomic_flag")))) :bool (:clause "[atomics.flag]"
+          :noexcept t)
       (ret (mcall (deref obj) "test_and_set")))
     (:function "atomic_flag_test_and_set_explicit" ((obj (:ptr "atomic_flag")) (order "memory_order"))
              :bool (:clause "[atomics.flag]" :noexcept t)
@@ -686,22 +708,26 @@
     (:function "atomic_flag_wait" ((obj (:ptr (:const "atomic_flag"))) (old :bool)) :void (:clause "[atomics.flag]"
              :noexcept t)
       (mcall (deref obj) "wait" old))
-    (:function "atomic_flag_wait" ((obj (:ptr (:const (:volatile "atomic_flag")))) (old :bool)) :void (:clause "[atomics.flag]"
+    (:function "atomic_flag_wait" ((obj (:ptr (:const (:volatile "atomic_flag")))) (old :bool)) :void (:clause
+          "[atomics.flag]"
              :noexcept t)
       (mcall (deref obj) "wait" old))
     (:function "atomic_flag_wait_explicit" ((obj (:ptr (:const "atomic_flag"))) (old :bool) (order "memory_order"))
              :void (:clause "[atomics.flag]" :noexcept t)
       (mcall (deref obj) "wait" old order))
-    (:function "atomic_flag_wait_explicit" ((obj (:ptr (:const (:volatile "atomic_flag")))) (old :bool) (order "memory_order"))
+    (:function "atomic_flag_wait_explicit" ((obj (:ptr (:const (:volatile "atomic_flag")))) (old :bool) (order
+          "memory_order"))
              :void (:clause "[atomics.flag]" :noexcept t)
       (mcall (deref obj) "wait" old order))
     (:function "atomic_flag_notify_one" ((obj (:ptr "atomic_flag"))) :void (:clause "[atomics.flag]" :noexcept t)
       (mcall (deref obj) "notify_one"))
-    (:function "atomic_flag_notify_one" ((obj (:ptr (:volatile "atomic_flag")))) :void (:clause "[atomics.flag]" :noexcept t)
+    (:function "atomic_flag_notify_one" ((obj (:ptr (:volatile "atomic_flag")))) :void (:clause "[atomics.flag]"
+          :noexcept t)
       (mcall (deref obj) "notify_one"))
     (:function "atomic_flag_notify_all" ((obj (:ptr "atomic_flag"))) :void (:clause "[atomics.flag]" :noexcept t)
       (mcall (deref obj) "notify_all"))
-    (:function "atomic_flag_notify_all" ((obj (:ptr (:volatile "atomic_flag")))) :void (:clause "[atomics.flag]" :noexcept t)
+    (:function "atomic_flag_notify_all" ((obj (:ptr (:volatile "atomic_flag")))) :void (:clause "[atomics.flag]"
+          :noexcept t)
       (mcall (deref obj) "notify_all"))
     (:function "atomic_thread_fence" ((order "memory_order")) :void
       (:clause "[atomics.fences]" :noexcept t :refused "atomics: a fence"))
