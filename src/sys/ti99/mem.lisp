@@ -43,8 +43,10 @@
 
 ;;; ---- TMS9900 bus (src/isa/tms9900/bus.lisp): 64 KiB of memory -------------------------------------
 
-;; the cartridge's bank is chosen by the address of a write into it; bit 1 picks the video chip's port
-(defbusmap ti99 (:bits 16 :sizes (8) :open #xFF :for ((isa.tms9900::tms9900)))
+;; the cartridge's bank is chosen by the address of a write into it; bit 1 picks the video chip's port.  A word
+;; ignores A0 and is its two bytes, the even one first
+(defbusmap ti99 (:bits 16 :sizes (8 16) :width 8 :order :be :aligned :even :peek (8) :open #xFF
+                 :for ((isa.tms9900::tms9900)))
   (console  #x0000 #x2000 :rom +console-rom+)
   (low      #x2000 #x2000 :ram +low-ram+)
   (dsr      #x4000 #x2000 :rom +dsr-rom+)
@@ -60,31 +62,10 @@
   (speech-out   #x9400 #x0400 :write (tms5220-write v))
   (high     #xA000 #x6000 :ram +high-ram+))
 
-;;; BY HAND (#1259): a word ignores its address's bit 0, which no line of a table can say (and ti99-peek16 reads
-;;; the video chip as a read does). Wanted: DEFBUSMAP.
+;; a peek of a word is a read of it, the video chip's ports too
 (defun ti99-peek16 (addr)
   (declare (type u32 addr))
-  (let ((ea (logand addr #xFFFE)))
-    (declare (type u32 ea))
-    (logior (ash (ti99-read8 ea) 8)
-            (ti99-read8 (+ ea 1)))))
-
-;;; ---- TMS9900 Bus & CRU Callbacks (redefining src/isa/tms9900/bus.lisp) -------------------
-
-(defun isa.tms9900::tms9900-read16 (a)
-  (declare (type u32 a))
-  (let ((ea (logand a #xFFFE)))
-    (declare (type u32 ea))
-    (logior (ash (ti99-read8 ea) 8)
-            (ti99-read8 (+ ea 1)))))
-
-(defun isa.tms9900::tms9900-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((ea (logand a #xFFFE)))
-    (declare (type u32 ea))
-    (ti99-write8 ea (logand (ash v -8) #xFF))
-    (ti99-write8 (+ ea 1) (logand v #xFF)))
-  nil)
+  (ti99-read16 addr))
 
 ;;; ---- the CRU: a space of 4096 bits of its own -----------------------------------------------------
 
