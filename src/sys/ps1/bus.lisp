@@ -279,7 +279,7 @@
 ;; the SPU their access time less the instruction's cycle; every other port 2 *(unverified)*: no document gives one; it
 ;; is DuckStation's (its bus.cpp, "BUS_CYCLES(2)"), and Amberlith's ps1cycles measures I_STAT's
 (defbusmap bus (:bits 32 :order :le :sizes (8 16 32) :aligned t :default (:read (bus-error) :write (bus-error))
-                :for ((isa.mips::mips-bus)))
+                :for ((isa.mips::mips-bus :none ((64 128) (bus-error))))) ; accesses that the R3000A has not
   (cache-control  #xFFFE0130 4 :sizes (32) :value *cache-ctl*)
   (kseg2          #xC0000000 #x40000000 :read (bus-error) :write (bus-error))
   (isolated       #x00000000 #xA0000000 :access :wo :when (isolated-p)
@@ -320,12 +320,6 @@
                :before-read (fetch-wait a) :after-read (setq *fetch-word* v)))
 
 (defun mips-bus-fetch32 (a) (declare (type u32 a)) (fetch-read32 a))
-
-;; the R3000A has no 64- or 128-bit accesses
-(defun mips-bus-read64 (a) (declare (type u32 a) (ignore a)) (bus-error))
-(defun mips-bus-read128 (a) (declare (type u32 a) (ignore a)) (bus-error))
-(defun mips-bus-write64 (a v) (declare (type u32 a) (type u64 v) (ignore a v)) (bus-error) nil)
-(defun mips-bus-write128 (a v) (declare (type u32 a) (type u128 v) (ignore a v)) (bus-error) nil)
 
 ;;; ---- the machine's reset ----------------------------------------------------------------------
 
