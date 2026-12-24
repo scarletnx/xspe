@@ -138,8 +138,7 @@
   (c-dy (make-array 5 :element-type '(signed-byte 32) :initial-element 0)
    :type (simple-array (signed-byte 32) (5)))
   (dzpix 0 :type s32) (dzenc 0 :type u8)
-  ;; EDGE-X's flags; Z-TEST's results; the coverage being worked on
-  (under 0 :type u8) (over 0 :type u8)
+  ;; Z-TEST's results; the coverage being worked on
   (zpass 0 :type u8) (zblend 0 :type u8) (zwrapped 0 :type u8) (zsa 0 :type u8) (zsb 0 :type u8)
   (cvg 0 :type u8)
   ;; fill-mode triangles (LLE): the lines of masks waiting, the last span
@@ -562,7 +561,7 @@
 (defun pair-sync-full (r) (declare (type rdp r) (ignorable r)) nil)
 
 ;; a primitive's pixels, defined again by a machine that draws them in lines (line.lisp; src/sys/n64/rdplines.lisp)
-(declaim (notinline draw-pixels draw-pixels-end))
+(declaim (notinline draw-pixels draw-pixels-end draw-row fill-span-queued))   ; the last two: tests/isa/rdp/walk.lisp
 
 (defmacro with-pair (rdp pair-form &optional (form nil))
   "PAIR-FORM when RDP's drawing goes to a paired presenter (:voodoo or :rdp-grv, with the

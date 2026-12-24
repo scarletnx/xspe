@@ -138,52 +138,6 @@
 
 ;;; ---- the edge walker ------------------------------------------------------------------------
 
-(defun edge-x (rdp x)
-  "an edge's place in eighths of a pixel (quarters, the lowest bit 'and a bit more'), clamped to
-   the scissor; PX-UNDER and PX-OVER say it was clamped. X is s11.16 in a 32-bit register; the
-   comparisons look at its bits as the chip does"
-  (declare (type rdp rdp) (type s64 x))
-  (let* ((px (rdp-px rdp)) (v (wrap 32 x))
-         (sticky (bool (/= (logand (ash v -1) #x1FFF) 0)))
-         (near (logior (logand (ash v -13) #x1FFE) sticky))
-         (lo (ash (px-clip-xh px) 1)) (hi (ash (px-clip-xl px) 1))
-         (under (or (logbitp 27 v) (and (< near lo) (not (logbitp 26 v))))))
-    (declare (type u32 near))
-    (setq near (if under lo (logior (logand (ash v -13) #x3FFE) sticky)))
-    (let ((over (or (logbitp 13 near) (>= (logand near #x1FFF) hi))))
-      (when over (setq near hi))
-      (setf (px-under px) (bool under) (px-over px) (bool over))
-      (logand near #x1FFF))))
-
-(defmacro left-cvg (x fmask) `(logand (ash #xF (- (ash (+ (logand ,x 7) 1) -1))) ,fmask))
-(defmacro right-cvg (x fmask) `(logand (ash #xF0 (- (ash (+ (logand ,x 7) 1) -1))) ,fmask))
-
-(defun span-coverage (rdp lo hi)
-  "the coverage masks of pixels LO..HI of the span into PX-CVGBUF"
-  (declare (type rdp rdp) (type s32 lo hi))
-  (let* ((px (rdp-px rdp)) (buf (px-cvgbuf px)) (flip (on (px-flip px))))
-    (loop for k from lo to hi do (setf (aref buf (- k lo)) #xFF))
-    (dotimes (i 4)
-      (let* ((fmask (if (logbitp 0 i) 5 #xA)) (shift (if (< i 2) 4 0))
-             (clear (logand (lognot (ash fmask shift)) #xFF)))
-        (if (on (aref (px-sp-invalid px) i))
-            (loop for k from lo to hi do (setf (aref buf (- k lo)) (logand (aref buf (- k lo)) clear)))
-            (let* ((left (if flip (aref (px-sp-major px) i) (aref (px-sp-minor px) i)))
-                   (right (if flip (aref (px-sp-minor px) i) (aref (px-sp-major px) i)))
-                   (li (ash left -3)) (ri (ash right -3)))
-              (loop for k from lo to (min li hi) do (setf (aref buf (- k lo)) (logand (aref buf (- k lo)) clear)))
-              (loop for k from (max ri lo) to hi do (setf (aref buf (- k lo)) (logand (aref buf (- k lo)) clear)))
-              (cond ((> ri li)
-                     (when (and (>= li lo) (<= li hi))
-                       (setf (aref buf (- li lo)) (logior (aref buf (- li lo)) (ash (left-cvg left fmask) shift))))
-                     (when (and (>= ri lo) (<= ri hi))
-                       (setf (aref buf (- ri lo)) (logior (aref buf (- ri lo)) (ash (right-cvg right fmask) shift)))))
-                    ((and (= ri li) (>= li lo) (<= li hi))
-                     (setf (aref buf (- li lo))
-                           (logior (aref buf (- li lo))
-                                   (ash (logand (left-cvg left fmask) (right-cvg right fmask)) shift)))))))))
-    nil))
-
 ;;; ---- fill-mode triangles (LLE) ----------------------------------------------------------------
 ;;; A span of a fill-mode triangle as the RDP writes it ([AETHER64]
 ;;; fill_span_queued, measured against snapper64's captures): from its
@@ -287,6 +241,9 @@
       (setf (px-fill-prev-words px) (+ (- (ash rx -1) (ash lx -1)) 1)
             (px-fl-y px) y (px-fl-lx px) lx (px-fl-rx px) rx (px-fl-drawn px) 1))
     nil))
+
+(defvar *walk* (make-rdpw))
+(declaim (type rdpw *walk*))
 
 ;;; ---- spans ----------------------------------------------------------------------------------
 
@@ -392,7 +349,7 @@
            (declare (type s64 lo hi))
            (loop for base from lo to hi by 1024 do
              (let ((top (min (+ base 1023) hi)))
-               (span-coverage rdp base top)
+               (rdp-cover rdp *walk* base top)
                (draw-pixels rdp y base top rx flip scdiff)))))))
     nil))
 
@@ -410,100 +367,47 @@
     (draw-span rdp y lo hi)))
 
 (defun walk-edges (rdp)
-  "walk the primitive's edges (PX-E-...) a quarter row at a time, drawing each row's span"
+  "walk the primitive's edges (PX-E-...) a quarter row at a time (walk.lisp), drawing each row's span"
   (declare (type rdp rdp))
-  (let* ((px (rdp-px rdp)) (flip (on (px-flip px)))
-         (edx (px-e-dx px)) (ede (px-e-de px)) (edy (px-e-dy px))
-         (ddx (px-d-dx px)) (cdx (px-c-dx px)) (cdy (px-c-dy px))
-         (wv (px-wv px)) (wdiff (px-wdiff px)) (wdxh (px-wdxh px)) (spv (px-sp-v px)))
+  (let* ((px (rdp-px rdp)) (flip (on (px-flip px))) (s *walk*)
+         (yl (px-e-yl px)) (ym (px-e-ym px))
+         (yllimit (min yl (px-clip-yl px))) (yhlimit (max (px-e-yh px) (px-clip-yh px)))
+         (ylfar (logior yllimit 3)) (yhclose (logand yhlimit (lognot 3)))
+         (ldflag (if (= (logxor (px-e-dxneg px) (px-flip px)) 0) 3 0))
+         (queued (fill-queued-p px)))
+    (declare (type rdpw s) (type s32 ylfar))
     (setf (px-fq-len px) 0 (px-fill-prev-words px) 0 (px-fl-drawn px) 0)
-    ;; what the pixel pipeline needs of the gradients
-    (dotimes (k 8)
-      (setf (aref ddx k) (if (= k 7) (aref edx k) (logand (aref edx k) (lognot #x1F)))))
-    (dotimes (k 4)
-      (setf (aref cdx k) (sext 13 (ash (aref ddx k) -14)) (aref cdy k) (sext 13 (ash (aref edy k) -14))))
-    (setf (aref cdx 4) (sext 22 (ash (aref edx 7) -10)) (aref cdy 4) (sext 22 (ash (aref edy 7) -10)))
-    (if (on (px-z-prim px))
-        (setf (px-dzpix px) (rdp-prim-dz rdp))
-        (let* ((dy (ldb (byte 16 16) (aref edy 7))) (dx (ldb (byte 16 16) (aref edx 7)))
-               (sum (+ (if (logbitp 15 dy) (logand (lognot dy) #x7FFF) dy)
-                       (if (logbitp 15 dx) (logand (lognot dx) #x7FFF) dx))))
-          (setf (px-dzpix px) (normalize-dz (logand sum #xFFFF)))))
-    (setf (px-dzenc px) (log2-16 (logand (px-dzpix px) #xFFFF)))
-    ;; the attributes are given at the top of the first row but wanted at the quarter row the
-    ;; span is latched on: where that is the last one, three quarters of a row down the edge
-    (let* ((offset (not (on (logxor (px-e-dxneg px) (px-flip px)))))
-           (ldflag (if offset 3 0)))
-      (dotimes (k 8)
-        (let ((deh (logand (aref ede k) (lognot #x1FF))) (dyh (logand (aref edy k) (lognot #x1FF))))
-          (setf (aref wdiff k) (if offset (sext 32 (+ (- deh (ash deh -2) dyh) (ash dyh -2))) 0)
-                (aref wdxh k) (logand (ash (aref edx k) -8) (lognot 1))
-                (aref wv k) (wrap 32 (aref (px-e-v px) k)))))
-      (let* ((xright (logand (px-e-xh px) (lognot 1))) (xleft (logand (px-e-xm px) (lognot 1)))
-             (xright-inc (logand (ash (px-e-dxhdy px) -2) (lognot 1)))
-             (xleft-inc (logand (ash (px-e-dxmdy px) -2) (lognot 1)))
-             (yl (px-e-yl px)) (ym (px-e-ym px))
-             (yllimit (min yl (px-clip-yl px))) (yhlimit (max (px-e-yh px) (px-clip-yh px)))
-             (ylfar (logior yllimit 3)) (yhclose (logand yhlimit (lognot 3)))
-             (allover 1) (allunder 1) (allinval 1) (far-minor 0) (near-major 0))
-        (declare (type s64 xright xleft xright-inc xleft-inc) (type s32 ylfar far-minor near-major)
-                 (type u8 allover allunder allinval))
-        (when (> (ash yl -2) (ash ylfar -2)) (setq ylfar (+ ylfar 4)))
-        (loop for k from (px-e-ystart px) to ylfar do
-          (when (= k ym)
-            (setq xleft (logand (px-e-xl px) (lognot 1))
-                  xleft-inc (logand (ash (px-e-dxldy px) -2) (lognot 1))))
-          (let ((spix (logand k 3)))
-            (when (>= k yhclose)
-              (let ((invalid (or (< k yhlimit) (>= k yllimit))))
-                (when (= spix 0)
-                  (setq far-minor (if flip 0 #x7FFFFFFF) near-major (if flip #x7FFFFFFF 0)
-                        allover 1 allunder 1 allinval 1))
-                (let ((major 0) (minor 0)
-                      (ql (sext 14 (ash xleft -14))) (qr (sext 14 (ash xright -14))))
-                  (declare (type s32 major minor))
-                  (setq major (edge-x rdp xright)
-                        allover (logand allover (px-over px)) allunder (logand allunder (px-under px)))
-                  (setq minor (edge-x rdp xleft)
-                        allover (logand allover (px-over px)) allunder (logand allunder (px-under px)))
-                  (setf (aref (px-sp-major px) spix) major (aref (px-sp-minor px) spix) minor)
-                  ;; the edges crossed: nothing on this quarter row
-                  (when (if flip (< ql qr) (< qr ql)) (setq invalid t))
-                  (setf (aref (px-sp-invalid px) spix) (bool invalid))
-                  (setq allinval (logand allinval (bool invalid)))
-                  (unless invalid
-                    (let ((mi (ash minor -3)) (ma (ash major -3)))
-                      (if flip
-                          (setq far-minor (max far-minor mi) near-major (min near-major ma))
-                          (setq far-minor (min far-minor mi) near-major (max near-major ma)))))))
-              (when (= spix ldflag)
-                (setf (px-sp-unscrx px) (sext 12 (ash xright -16)))
-                (let ((xfrac (logand (ash xright -8) #xFF)))
-                  (declare (type u32 xfrac))
-                  (setf (px-sp-xfrac px) xfrac)
-                  ;; the others' start is WALK-PIXELS' to find
-                  (when (= (px-cycle px) +cycle-copy+)
-                    (loop for a from 4 to 5 do
-                      (setf (aref spv a)
-                            (sext 32 (logand (+ (logand (aref wv a) (lognot #x1FF)) (aref wdiff a)
-                                                (- (* xfrac (aref wdxh a))))
-                                             #xFFFFFC00)))))))
-              (when (= spix 3)
-                (setf (px-sp-lx px) far-minor (px-sp-rx px) near-major)
-                (unless (or (on allinval) (on allover) (on allunder))
-                  (if (fill-queued-p px)
-                      ;; LLE: fill-mode triangles into 32-bit images, from snapper64's captures
-                      (when (>= near-major far-minor)
-                        (fill-span-queued rdp (ash k -2) far-minor near-major (px-sp-unscrx px))
-                        (setf (rdp-pixels rdp) (wrap 64 (+ (rdp-pixels rdp) (+ (- near-major far-minor) 1)))))
-                      (draw-row rdp (ash k -2))))))
-            (when (= spix 3)
-              (dotimes (a 8) (setf (aref wv a) (wrap 32 (+ (aref wv a) (aref ede a))))))
-            (setq xleft (sext 32 (+ xleft xleft-inc)) xright (sext 32 (+ xright xright-inc)))))
-        (when (fill-queued-p px)
-          ;; the end of a fill-mode triangle: the oldest line still queued over the last span
-          (when (on (px-fl-drawn px))
-            (fill-line-out rdp (px-fl-y px) (px-fl-lx px) (px-fl-rx px) 0)))))
+    (rdp-walk-begin rdp s)
+    (when (> (ash yl -2) (ash ylfar -2)) (setq ylfar (+ ylfar 4)))
+    (loop for k from (px-e-ystart px) to ylfar do
+      (when (= k ym) (rdp-walk-step s #x04000000))
+      (let ((spix (logand k 3)))
+        (when (>= k yhclose)
+          (when (= spix 0) (rdp-walk-step s #x05000000))
+          (rdp-walk-step s #x06000000)
+          (rdp-walk-step s #x06000001)
+          (rdp-walk-step s (logior #x07000000 (if (or (< k yhlimit) (>= k yllimit)) 4 0) spix))
+          (when (= spix ldflag)
+            (rdp-walk-step s #x08000000)
+            (when (= (px-cycle px) +cycle-copy+)
+              (rdp-walk-step s #x09000000)
+              (rdp-walk-step s #x09000001)))
+          (when (= spix 3)
+            (rdp-walk-step s #x0A000000)
+            (unless (or (= (rdpw-allinval s) 1) (= (rdpw-allover s) 1) (= (rdpw-allunder s) 1))
+              (rdp-walk-row rdp s)
+              (if queued
+                  ;; LLE: fill-mode triangles into 32-bit images, from snapper64's captures
+                  (let ((near-major (px-sp-rx px)) (far-minor (px-sp-lx px)))
+                    (when (>= near-major far-minor)
+                      (fill-span-queued rdp (ash k -2) far-minor near-major (px-sp-unscrx px))
+                      (setf (rdp-pixels rdp) (wrap 64 (+ (rdp-pixels rdp) (+ (- near-major far-minor) 1))))))
+                  (draw-row rdp (ash k -2))))))
+        (when (= spix 3) (rdp-walk-step s #x0B000000))
+        (rdp-walk-step s #x0C000000)))
+    ;; the end of a fill-mode triangle: the oldest line still queued over the last span
+    (when (and queued (on (px-fl-drawn px)))
+      (fill-line-out rdp (px-fl-y px) (px-fl-lx px) (px-fl-rx px) 0))
     (draw-pixels-end rdp)
     nil))
 

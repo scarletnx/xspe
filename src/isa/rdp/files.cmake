@@ -8,6 +8,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/tmem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prim.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/walk.lisp
     ${CMAKE_CURRENT_LIST_DIR}/raster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cmd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
