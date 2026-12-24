@@ -22,7 +22,7 @@ Package `ISA.RSX` (uses `CL` and `CORE`).
 | `vp.lisp`, `fp.lisp` | the vertex and fragment programs as ISAs: encodings, decoders, semantics on the shading machine (`src/core/shade.lisp`), interpreters, assemblers ([docs/shade.md](../../../docs/shade.md)) |
 | `xfer.lisp` | NV0039 (memory to memory), NV3062/NV309E (2D surfaces), NV308A (image from CPU), NV3089 (scaled image): scaffold |
 | `dispatch.lisp` | `rsx-method`, generated from the table: store the register, run the body |
-| `fifo.lisp` | `rsx-command`, `rsx-run` (the command processor); `rsx-assemble` / `rsx-disassemble-fifo` / `rsx-decode-command` (bidirectional command buffers); `rsx-emit-*` (static-subset host pushbuffer emitters) |
+| `fifo.lisp` | `rsx-fifo` (the command headers, a DEFCOMMANDS set), `rsx-command`, `rsx-run` (the command processor); `rsx-assemble` / `rsx-disassemble-fifo` / `rsx-decode-command` (bidirectional command buffers); `rsx-emit-*` (static-subset host pushbuffer emitters) |
 | `cost.lisp` | declarative NV47/G71 cost model (`rsx-nv47`, `*rsx-cost*`, `defcostkinds :rsx`), `define-pass-host :rsx`, first-class heterogeneous `cell-register-pass-host` (`:cell`), bidirectional `rsx-state-change-plan` / `rsx-op-plan`, Cell bus contention (`cell-bus`), and `cell-topology-cost` / `cell-best-domain` composition over `:ppu`, `:spu`, `:rsx`, `:mfc-dma` |
 
 ## The method form
