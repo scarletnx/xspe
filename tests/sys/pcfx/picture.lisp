@@ -4,6 +4,7 @@
 ;; equal: 4 as 5 in (bit-field entry 12 4): the word has no bit 16
 ;; equal: 64 as 65 in (n 64): the 65th sprite reads the first one's words, and is behind it
 ;; equal: 64 as 65 in (:most 64): there are 64 sprites
+;; equal: 8 as 9 in (bit-field (vce 4) 8 8): register 4 has 16 bits, so a ninth bit of its upper byte is 0
 
 (in-package :sys.pcfx)
 
@@ -34,14 +35,20 @@
     (picture-reg i #x13 (logior at (ash (random-below 2) 15))))
   nil)
 
+(defun picture-field (same)
+  "a priority of 3 bits: any, one alike or one apart from SAME, none, or the highest bit alone"
+  (declare (type u32 same))
+  (random-of (random-below 8) same (logand (- same 1) 7) (logand (- same 1) 7) (logand (+ same 1) 7) 0 4))
+
 (defun picture-priorities ()
-  "four priorities of 3 bits, often alike or one apart, so that the order of equal ones and of neighbours is seen"
+  "four priorities, often alike or one apart, so that the order of equal ones and of neighbours is seen; often a field is 0
+beside one that is not, so that each field's place and width are seen"
   (let ((same (random-of (random-below 8) (+ 1 (random-below 6)))))
     (declare (type u32 same))
-    (picture-vce 8 (logior (random-of (random-below 8) same same (logand (+ same 1) 7))
-                           (ash (random-of (random-below 8) same (logand (- same 1) 7) (logand (+ same 1) 7)) 3)
-                           (ash (random-of (random-below 8) same (logand (- same 1) 7) (logand (+ same 1) 7)) 6)
-                           (ash (random-of (random-below 8) same (logand (- same 1) 7) (logand (+ same 1) 7)) 9)
+    (picture-vce 8 (logior (picture-field same)
+                           (ash (picture-field same) 3)
+                           (ash (picture-field same) 6)
+                           (ash (picture-field same) 9)
                            (ash (random-below 16) 12))))
   nil)
 
@@ -59,9 +66,9 @@
                 (dotimes (j 8) (picture-word c (case all (0 0) (1 #xFFFF) (t (logand (random-bits) #xFFFF)))))))
             (picture-reg c #x0F (logand (random-bits) #xFF))
             (picture-sprites c (random-below 240))
-            (picture-reg c 7 (logxor (logand (random-of (random-bits) (random-below 1024)) #xFFFF) (ash (logand k 1) 15)))
-            (picture-reg c 8 (logxor (logand (random-of (random-bits) (random-below 512)) #xFFFF) (ash (logand k 1) 9)))
-            (picture-reg c 9 (logxor (logand (random-bits) #xFFFF) (* (logand k 1) #x0201)))
+            (picture-reg c 7 (logxor (logand (random-of (random-bits) (random-below 1024)) #xFFFF) (* (logand k 1) #xFFFF)))
+            (picture-reg c 8 (logxor (logand (random-of (random-bits) (random-below 512)) #xFFFF) (* (logand k 1) #xFFFF)))
+            (picture-reg c 9 (logxor (logand (random-bits) #xFFFF) (* (logand k 1) #xFFFF)))
             (picture-reg c 5 (logior (if (= (logand (+ k c) 7) 7) 0 #x80) (if (= (logand (+ k c) 7) 6) 0 #x40) (logand (random-bits) #xFF3F))))
           (picture-colours 0 512)
           (picture-vce 0 (logior (if (= (logand k 7) 5) 0 #x1000) (if (= (logand k 7) 4) 0 #x2000) (logand (random-bits) #xCFFF)))
