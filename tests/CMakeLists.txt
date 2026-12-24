@@ -1186,16 +1186,6 @@ xspe_eval_test(core_aesgcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/aesgcm.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/aesgcm.lisp
     ${xspe_tests}/core/aesgcm.lisp)
-# native SIMD LZ4 & Inflate decompression kernels emitted from core:decomp-plan (src/core/decompplan.lisp +
-# src/isa/{x86,a64}/decomphw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4, :skl, :core2, :legacy)
-# and A64 kernels (:a78c TBL AdvSIMD) executed live on xspe's A64 interpreter with canary and corrupt checks
-xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/zstdhw.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/zstdhw.lisp
-    ${xspe_tests}/core/decomphw.lisp)
 # which instructions of x86 and A64 the steps of the kernels are (src/core/stepplan.lisp, by what both do), each plan against
 # the step's text with planted faults, and SHA-256, SHA-1, the CRCs, GHASH and Adler-32 with both ISAs' plans against their text
 xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
@@ -1203,7 +1193,7 @@ xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} 
     ${xspe_tests}/core/steps.lisp)
 # the A64 host's kernel files loaded together, as one ctil run makes them all for an A64 host (cmake/hosthw.cmake):
 # a name defined in two of them stops that build, and the tests above load each alone
-set(core_a64hwset_kernels aesctr aesgcm decomphw zstdhw)
+set(core_a64hwset_kernels aesctr aesgcm)
 list(TRANSFORM core_a64hwset_kernels REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/\\1.lisp")
 xspe_eval_test(core_a64hwset ${XSPE_CORE} ${XSPE_A64_A78C} ${core_a64hwset_kernels} ${xspe_tests}/core/a64hwset.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over

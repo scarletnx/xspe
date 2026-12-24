@@ -119,15 +119,6 @@
     #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-blocks #:ghash-finish #:ghash #:ghash-sw
     #:*ghash-hw-rk* #:*ghash-state*
     #:adler32-update                                    ; adler.lisp
-    ;; SIMD Decompression (decomphw.lisp)
-    #:decomp-hw-probe-caps #:decomp-hw-dynamic-ok-p
-    #:decomp-xxh64-hw-run #:decomp-zst-huf4x-hw-commit #:decomp-zst-seq-hw-commit
-    #:*decomp-hw-static* #:*decomp-hw-kind* #:*decomp-hw-caps-probed* #:*decomp-hw-caps*
-    #:*decomp-xxh64-hw-req* #:*decomp-xxh64-hw-pad* #:*decomp-xxh64-hw-len*
-    #:*decomp-zst-huf4x-hw-req* #:*decomp-zst-huf4x-hw-pad* #:*decomp-zst-huf4x-hw-len*
-    #:*decomp-zst-seq-hw-req* #:*decomp-zst-seq-hw-pad* #:*decomp-zst-seq-hw-len*
-    #:*decomp-xxh64-tbl* #:*decomp-zst-hf-tbl* #:*decomp-zst-seq-tbl*
-    #:*decomp-hw-state*
     ;; Stitched AES-GCM (core/crypto/aes-gcm.lisp)
     #:aes-gcm-encrypt #:aes-gcm-decrypt #:aes-gcm-encrypt-sw #:aes-gcm-decrypt-sw
     #:gcm-hw-probe-caps #:gcm-hw-dynamic-ok-p

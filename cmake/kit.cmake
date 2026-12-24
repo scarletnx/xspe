@@ -8,7 +8,6 @@ include(${PROJECT_SOURCE_DIR}/src/files.cmake)
 # the kit's plans taken from a set that another machine searched, each proved here (XSPE_PLAN_SET): after the files above,
 # which give the mode (cmake/switch.cmake), a part of a set's name
 include(${CMAKE_CURRENT_LIST_DIR}/planset.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/decomphw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/aesgcm.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/steps.cmake)
@@ -373,22 +372,6 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     # the kernels' steps as this host runs them (src/core/step.lisp, cmake/steps.lisp)
     xspe_insert_step_plans(kit_lisp)
-    # host native SIMD decompression kernels (src/core/decompplan.lisp, cmake/decomphw.lisp),
-    # loaded right before src/lib/decomphw.lisp so its DEFVARs keep the pre-generated kernels
-    if(XSPE_DECOMPHW_PLANS)
-        set(_decomp_at -1)
-        set(_decomp_idx 0)
-        foreach(_f IN LISTS kit_lisp)
-            if(_f MATCHES "/lib/decomphw\\.lisp$")
-                set(_decomp_at ${_decomp_idx})
-                break()
-            endif()
-            math(EXPR _decomp_idx "${_decomp_idx} + 1")
-        endforeach()
-        if(_decomp_at GREATER_EQUAL 0)
-            list(INSERT kit_lisp ${_decomp_at} ${XSPE_DECOMPHW_PLANS})
-        endif()
-    endif()
     # host native stitched AES-GCM kernels (src/core/crypto/gcmplan.lisp, cmake/aesgcm.lisp),
     # loaded right before src/core/crypto/aes-gcm.lisp so its DEFVARs keep the pre-generated kernels
     if(XSPE_AESGCM_PLANS)
