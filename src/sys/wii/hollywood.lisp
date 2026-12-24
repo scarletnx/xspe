@@ -642,8 +642,7 @@
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
         *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
   (dotimes (i 16)
-    (setf (aref *hw-gpio* i) 0
-          (aref *ipc-reply-q* i) 0
+    (setf (aref *ipc-reply-q* i) 0
           (aref *ipc-reply-cmd-q* i) 0
           (aref *ipc-reply-res-q* i) 0
           (aref *hw-aes-key* i) 0
@@ -681,6 +680,7 @@
   (hw-aes-registers-reset)
   (hw-sha-registers-reset)
   (hw-ehci-registers-reset)
+  (hw-gpio-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1387,6 +1387,38 @@
 (defdevreg hw-ehci portsc    (#x40054 :count 4) :place (aref *hw-ehci-portsc* i) :reset 0)
 (define-device-access hw-ehci)
 
+(defun hw-gpio-in ()
+  "HW_GPIO_IN: the output pins from HW_GPIO_OUT, the input pins as they are driven, the SEEPROM's DO among them"
+  (let* ((dir (aref *hw-gpio* 9))
+         (ext (logior (logandc2 (aref *hw-gpio* 10) +hw-gpio-eep-miso+)
+                      (if (/= *hw-seeprom-miso* 0) +hw-gpio-eep-miso+ 0))))
+    (declare (type u32 dir ext))
+    (logior (logand (aref *hw-gpio* 8) dir)
+            (logandc2 ext dir))))
+
+;; the GPIO: HW_GPIOB_* at 0C0h, Broadway's view, and HW_GPIO_* at 0E0h, Starlet's (UNVERIFIED live); word N of *HW-GPIO*
+;; is the register at 0C0h + 4 N
+(hw-device hw-gpio)
+(defdevreg hw-gpio gpiob-out     #x0C0 :place (aref *hw-gpio* 0) :reset 0)
+(defdevreg hw-gpio gpiob-dir     #x0C4 :place (aref *hw-gpio* 1) :reset 0)
+(defdevreg hw-gpio gpiob-in      #x0C8 :place (aref *hw-gpio* 2) :reset 0 :access :ro :read (hw-gpiob-in))
+(defdevreg hw-gpio gpiob-intlvl  #x0CC :place (aref *hw-gpio* 3) :reset 0)
+(defdevreg hw-gpio gpiob-intflag #x0D0 :place (aref *hw-gpio* 4) :reset 0 :fields ((pins 0 32 :w1c))
+  :write ((hw-gpiob-update-irq)))
+(defdevreg hw-gpio gpiob-intmask #x0D4 :place (aref *hw-gpio* 5) :reset 0 :write ((hw-gpiob-update-irq)))
+(defdevreg hw-gpio gpiob-straps  #x0D8 :place (aref *hw-gpio* 6) :reset 0)
+(defdevreg hw-gpio gpiob-owner   #x0DC :place (aref *hw-gpio* 7) :reset 0)
+;; a write of GPIO_OUT clocks the 93C56 SEEPROM
+(defdevreg hw-gpio gpio-out      #x0E0 :place (aref *hw-gpio* 8) :reset 0 :write ((hw-seeprom-step v)))
+(defdevreg hw-gpio gpio-dir      #x0E4 :place (aref *hw-gpio* 9) :reset 0)
+(defdevreg hw-gpio gpio-in       #x0E8 :place (aref *hw-gpio* 10) :reset 0 :read (hw-gpio-in))
+(defdevreg hw-gpio gpio-intlvl   #x0EC :place (aref *hw-gpio* 11) :reset 0)
+(defdevreg hw-gpio gpio-intflag  #x0F0 :place (aref *hw-gpio* 12) :reset 0 :fields ((pins 0 32 :w1c)))
+(defdevreg hw-gpio gpio-intmask  #x0F4 :place (aref *hw-gpio* 13) :reset 0)
+(defdevreg hw-gpio gpio-straps   #x0F8 :place (aref *hw-gpio* 14) :reset 0)
+(defdevreg hw-gpio gpio-owner    #x0FC :place (aref *hw-gpio* 15) :reset 0)
+(define-device-access hw-gpio)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1406,18 +1438,7 @@
         ((= off #x064) *hw-ahbprot*)
         ((= off #x070) *hw-aipprot*)
         ((= off #x088) *hw-usb-frc-rst*)
-        ((and (>= off #x0C0) (< off #x100))
-         (let ((i (ash (- off #x0C0) -2)))
-           (declare (type u32 i))
-           (cond ((= i 2) (hw-gpiob-in))
-                 ((= i 10)
-                  (let* ((dir (aref *hw-gpio* 9))
-                         (ext (logior (logandc2 (aref *hw-gpio* 10) +hw-gpio-eep-miso+)
-                                      (if (/= *hw-seeprom-miso* 0) +hw-gpio-eep-miso+ 0))))
-                    (declare (type u32 dir ext))
-                    (logior (logand (aref *hw-gpio* 8) dir)
-                            (logandc2 ext dir))))
-                 (t (aref *hw-gpio* i)))))
+        ((and (>= off #x0C0) (< off #x100)) (hw-gpio-read off))
         ((= off #x180) *hw-spare0*)      ; HW_SPARE0 (UNVERIFIED live)
         ((= off #x184) *hw-di-flags*)    ; HW_DIFLAGS (UNVERIFIED live)
         ((= off #x188) *hw-spare1*)      ; HW_SPARE1 (UNVERIFIED live)
@@ -1546,22 +1567,7 @@
         ((= off #x064) (setq *hw-ahbprot* v))
         ((= off #x070) (setq *hw-aipprot* v))
         ((= off #x088) (setq *hw-usb-frc-rst* v))
-        ((and (>= off #x0C0) (< off #x100))
-         (let ((i (ash (- off #x0C0) -2)))
-           (declare (type u32 i))
-           (cond ((= i 2) nil)          ; HW_GPIOB_IN is read-only
-                 ((= i 4)               ; HW_GPIOB_INTFLAG is W1C
-                  (setf (aref *hw-gpio* 4) (logandc2 (aref *hw-gpio* 4) v))
-                  (hw-gpiob-update-irq))
-                 ((= i 5)               ; HW_GPIOB_INTMASK
-                  (setf (aref *hw-gpio* 5) v)
-                  (hw-gpiob-update-irq))
-                 ((= i 8)               ; HW_GPIO_OUT (drives 93C56 SEEPROM bit-bang)
-                  (setf (aref *hw-gpio* 8) v)
-                  (hw-seeprom-step v))
-                 ((= i 12)              ; HW_GPIO_INTFLAG is W1C
-                  (setf (aref *hw-gpio* 12) (logandc2 (aref *hw-gpio* 12) v)))
-                 (t (setf (aref *hw-gpio* i) v)))))
+        ((and (>= off #x0C0) (< off #x100)) (hw-gpio-write off v))
         ((= off #x180) (setq *hw-spare0* v)) ; HW_SPARE0 (UNVERIFIED live)
         ((= off #x184) (setq *hw-di-flags* v)) ; HW_DIFLAGS (UNVERIFIED live)
         ((= off #x188) (setq *hw-spare1* v))   ; HW_SPARE1 (UNVERIFIED live)
