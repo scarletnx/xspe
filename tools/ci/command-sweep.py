@@ -18,7 +18,9 @@ The sequences: a first item of every value of the bits that the new set decodes 
 --repeat times with other operands, then --length items (default: four more than the longest command of a fixed length
 takes), then another command that exists. The state is compared after each item, so a transfer cut at any length is in it, and
 what comes after the cut too. Operands and items are random numbers, small ones, single bits, all ones and the texts' numbers.
-A command with a long count: --long HEX:N, the first item and how many follow it. --right FORM: one item in eight is what FORM
+A command whose count varies is fed to its end (at most FILL items): --open FORM, the same on both sides, says while one still waits for
+items, '(> (vif-left *v*) 0)'; one that no sequence brings to its end is no pass. --long HEX:N: this first item and N that follow it,
+for a count above that. --right FORM: one item in eight is what FORM
 gives at that moment, where a right transfer needs one that chance does not find: a checksum, a key.
 
 The state: every variable that the old or new file names, and every slot of the structures among them and of --let's
@@ -62,10 +64,12 @@ _spec.loader.exec_module(acc)
 bare = acc.bare
 
 SETTINGS = 64
+FILL = 1100  # so many items more, at most, for a command that is still open
 SMALL = 2048  # an array of so many elements is set and compared with each sequence
 
 LISP = r"""
 (defparameter *cs-first* nil)
+(defparameter *cs-open* nil) ; the sequences whose command was still open after all the items
 (defun cs-value (i turn bits)
   (let ((h (* (+ i 1 (* turn 977)) 11400714819323198485)))
     (ldb (byte bits 0) (case (ldb (byte 3 50) h)
@@ -84,8 +88,16 @@ LISP = r"""
       (let ((item (aref items n)))
         (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil)
         (if (= item -2) (setq item (cs-right)))
+        (when (= item -3)                               ; to the command's end; the state is compared there
+          (dotimes (j *cs-fill*)
+            (unless (cs-open) (return))
+            (setq h (sweep-mix h (sweep-num (cs-feed (cs-value j seq *cs-width*) k seq))) k (+ k 1)))
+          (when (cs-open) (push seq *cs-open*))
+          (setq h (sweep-mix (sweep-mix (sweep-mix h *sweep-sum*) *sweep-order*) (cs-state)))
+          (when *sweep-show*
+            (format t "at ~D: to the command's end, number ~D events~{ ~A~} state~{ ~A~}~%" n k (reverse *sweep-events*) (cs-state t))))
         (if (< item 0)
-            (progn (cs-cut) (setq k 0))
+            (unless (= item -3) (cs-cut) (setq k 0))
             (let* ((r (sweep-num (cs-feed item k seq))) (s (cs-state)))
               (when *sweep-show*
                 (format t "at ~D: item ~X, number ~D = ~X events~{ ~A~} state~{ ~A~}~%" n item k r (reverse *sweep-events*) (cs-state t)))
@@ -125,9 +137,9 @@ def structures(texts):
     return out
 
 
-def program(package, numbers, stubs, lets, scalars, small, large, settings, start, feed, cut, right):
+def program(package, numbers, stubs, lets, scalars, small, large, settings, start, feed, cut, right, still, width):
     lines = [f'(in-package {package})', f'(defparameter *sweep-numbers* #({" ".join(map(str, numbers))}))',
-             '(defparameter *sweep-full* 0)', acc.LISP, LISP]
+             '(defparameter *sweep-full* 0)', f'(defparameter *cs-fill* {FILL})', f'(defparameter *cs-width* {width})', acc.LISP, LISP]
     lines += [f'(defparameter {v} {form})' for v, form in lets]
     for i, (name, answer) in enumerate(stubs):
         lines.append(f"(when (fboundp '{name}) (setf (symbol-function '{name}) "
@@ -152,6 +164,7 @@ def program(package, numbers, stubs, lets, scalars, small, large, settings, star
     lines.append(f'(defun cs-feed (item k seq) (declare (ignorable item k seq)) {feed})')
     lines.append(f'(defun cs-cut () {cut or "nil"} nil)')
     lines.append(f'(defun cs-right () {right})')
+    lines.append(f'(defun cs-open () {still or "nil"})')
     return '\n'.join(lines) + '\n'
 
 
@@ -164,6 +177,7 @@ def sequences_text(seqs):
 ALL = """(cs-fill-large)
 (dotimes (i (length *cs-seqs*)) (format t "h ~D ~X~%" i (cs-sequence i (aref *cs-seqs* i))))
 (format t "large ~X~%" (cs-large))
+(dolist (i *cs-open*) (format t "open ~D~%" i))
 """
 
 # a planted fault: found at the first sequence that gives something else than HASHES, or by the large arrays at the end
@@ -225,12 +239,12 @@ class Generator:
         c = self.rnd.choice(self.commands)
         return self.operands(c['match'] | (self.rnd.getrandbits(self.width) & self.decoded & ~c['mask']), c['fields'])
 
-    def make(self, repeat, length, cut, long):
+    def make(self, repeat, length, cut, long, still):
         seqs = []
         for word in self.first_items():
             fields = [f for c in self.of(word) for f in c['fields']]
             for k in range(repeat if fields or self.of(word) else 1 + repeat // 3):
-                s = [self.operands(word, fields)] + [self.follows() for _ in range(length)]
+                s = [self.operands(word, fields)] + [self.follows() for _ in range(length)] + ([-3] if still else [])
                 if cut:
                     at = self.rnd.randrange(1, length + 1)
                     s += [-1, self.known()] + [self.follows() for _ in range(at)] + [-1, self.known(), self.item(), self.item()]
@@ -240,7 +254,7 @@ class Generator:
         self.rnd.shuffle(seqs)
         for text in long:
             word, count = text.split(':')
-            seqs.append([int(word, 16)] + [self.rnd.getrandbits(self.width) for _ in range(int(count))] + ([-1] if cut else []) + [self.known()])
+            seqs.append([int(word, 16)] + [self.rnd.getrandbits(self.width) for _ in range(int(count))] + ([-3] if still else []) + ([-1] if cut else []) + [self.known()])
         return seqs
 
 
@@ -266,7 +280,8 @@ def planted(old, new):
                     break
             dead.append((m.start(), at) if m.group(0) == '(declare' else (m.start(), m.end()))
         for m in NUMBER.finditer(text):
-            if any(a <= m.start() < b for a, b in dead):
+            # a wrap's width is the type of what it gives, no decode; the evaluator has no carry to lose
+            if any(a <= m.start() < b for a, b in dead) or re.search(r'\((?:wrap|bswap)\s+$', text[:m.start()]):
                 continue
             hexed = m.group(0).lower().startswith('#x')
             n = int(m.group(0)[2:], 16) if hexed else int(m.group(0))
@@ -319,6 +334,7 @@ def main() -> int:
     ap.add_argument('--among', action='append', default=[], metavar='NAME=HEX,HEX')
     ap.add_argument('--fixed', action='append', default=[], metavar='NAME')
     ap.add_argument('--event', action='append', default=[], metavar='NAME')
+    ap.add_argument('--open', metavar='FORM')
     ap.add_argument('--unseen', action='append', default=[], metavar='TEXT')
     ap.add_argument('--no-plant', action='store_true')
     ap.add_argument('--jobs', type=int, default=max(2, (os.cpu_count() or 2) // 2), help='the runs of planted faults side by side')
@@ -471,12 +487,17 @@ def sweep(args, root, work) -> int:
                              'fields': [(int(a), int(b)) for a, b in zip(w[5::2], w[6::2])]})
         elif line.startswith('array '):
             lengths[line.split(' ', 2)[2]] = int(w[1])
+    vary = [c for c in commands if c['takes'] is None]
+    if vary and not args.open:
+        print(f'command-sweep: the count of {" ".join(c["name"] for c in vary)} varies: --open FORM says while a command still waits for items',
+              file=sys.stderr)
+        return 2
     small = [(a, b) for a, b in arrays if b and lengths[a] <= SMALL]
     large = [(a, b) for a, b in arrays if b and SMALL < lengths[a] <= 1 << 20]
     huge = [a for a, b in arrays if (a, b) not in small and (a, b) not in large]
     length = args.length or max([c['takes'] for c in commands if c['takes'] is not None] + [4]) + 4
     gen = Generator(width, commands, numbers, rnd, args.right)
-    seqs = gen.make(args.repeat, length, args.cut, args.long)
+    seqs = gen.make(args.repeat, length, args.cut, args.long, args.open)
     settings = []
     for k in range(SETTINGS):
         def value(name, bits):
@@ -486,7 +507,7 @@ def sweep(args, root, work) -> int:
             return acc.within(x, given.get(names_of[name]))
         settings.append([value(n, b) for n, b in scalars.items()])
     text = program(package, numbers, stubs, lets, list(scalars), small, large, settings, args.start, args.feed,
-                   None if args.cut in (None, 'nil') else args.cut, f'(ldb (byte {width} 0) {args.right or 0})') + sequences_text(seqs)
+                   None if args.cut in (None, 'nil') else args.cut, f'(ldb (byte {width} 0) {args.right or 0})', args.open, width) + sequences_text(seqs)
 
     old_files = []
     for f in files:
@@ -519,11 +540,18 @@ def sweep(args, root, work) -> int:
     print(f'{args.machine}: {" ".join(decoded)}, {args.set}: {len(commands)} commands; {len(seqs)} sequences of {len(firsts)} first items, '
           f'{sum(len(s) for s in seqs)} items; {len(scalars)} variables and slots, {len(arrays)} arrays, {len(stubs)} functions as events')
     print(f'  events: {" ".join(bare(s) for s, _ in stubs) or "none"}' + (f'; run as they are: {" ".join(live)}' if live else ''))
-    for option in ('right', 'start', 'stored', 'among', 'fixed', 'unseen'):
+    for option in ('right', 'open', 'start', 'stored', 'among', 'fixed', 'unseen'):
         given_so = getattr(args, option) or []
         for x in [given_so] if isinstance(given_so, str) else given_so:
-            print(f'  {"one item in eight" if option == "right" else "taken as given"}: --{option} {x}')
+            print(f'  {dict(right="one item in eight", open="a command waits for items while").get(option, "taken as given")}: --{option} {x}')
     code = 0
+    still = {int(line.split()[1]) for line in results[1].stdout.splitlines() if line.startswith('open ')}
+    ended = {c['name'] for i, s in enumerate(seqs) if i not in still for c in gen.of(s[0])}
+    if vary:
+        print(f'  {len(seqs) - len(still)} sequences to the end of their command, {len(still)} still open after {FILL} items more')
+    if [c for c in vary if c['name'] not in ended]:
+        print(f'  NO PASS: never came to the last item (--long HEX:N): {" ".join(c["name"] for c in vary if c["name"] not in ended)}')
+        code = 1
     if lost:
         print(f'  NO PASS: asked for and not varied (--fixed NAME takes one as given): {" ".join(lost)}')
         code = 1
