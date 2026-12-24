@@ -123,7 +123,9 @@
                           (bin (next-local-name encl (nth 2 form)))
                           (c (make-cls :name (nth 2 form) :bin bin :kind (nth 1 form) :nest :local :encl encl
                                        :ast form :line (nth 8 form)
-                                       :mods (copy-list (nth 3 form)))))
+                                       ;; an enum, record or interface is static here as in a class
+                                       :mods (class-mods (nth 1 form) (nth 3 form) nil
+                                                         (if (eq (nth 1 form) :class) :local :member) form))))
                      (setf (gethash x *decl*) c)
                      (name-inner (nth 7 form) c)))
       (t (do ((r x (cdr r))) ((not (consp r))) (name-inner (car r) encl))))))
@@ -137,7 +139,7 @@
            (progn (complete-header c) t)
            (dolist (s (if (cls-super c) (cons (cls-super c) (cls-ifaces c)) (cls-ifaces c)) nil)
              (let ((r (member-class (ct-cls s) name (cons c seen))))
-               (when (and r (not (mod-p :private (cls-mods r)))) (return r)))))))
+               (when (and r (inherited-p (cls-mods r) (cls-encl r) c)) (return r)))))))
 
 (defun local-class (name c env)
   "the local class NAME that a method of the class C declares, or NIL"
