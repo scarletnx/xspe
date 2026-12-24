@@ -208,10 +208,9 @@
     (2 3)  ; RP  -> :rup
     (t 4))) ; RM -> :rdn
 
-(defun la-accrue-fflags (cpu cflags)
+(defsemantics loongarch la-accrue-fflags ((cflags (unsigned-byte 8)))
   "Update FCSR0 Cause [28:24] and sticky Flags [20:16] from core float flags
    (bit0=NV bit1=DZ bit2=OF bit3=UF bit4=NX; LoongArch order is V Z O U I)."
-  (declare (type loongarch cpu) (type (unsigned-byte 8) cflags))
   (let* ((la5 (logior (if (/= (logand cflags 1) 0) #x10 0)
                       (if (/= (logand cflags 2) 0) #x08 0)
                       (if (/= (logand cflags 4) 0) #x04 0)
