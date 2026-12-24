@@ -3,6 +3,7 @@
 """tools/ci/access-sweep.py CTIL on a toy machine (test ci_access_sweep): the same decode written another way passes, and
 each planted fault is found, also behind a state that only a chip's or the CPU's fields bring about. What the sweep cannot
 vary is no pass. Prints OK, or each case that differs."""
+import concurrent.futures
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 PRELUDE = HERE.parents[1] / 'tools/ctil/lisp/prelude.lisp'
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:build-case))
 (in-package :core)
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
@@ -22,6 +23,27 @@ CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:me
 (defun host-mem-write8 (a v) (list a v))
 (defun mem-read (n a) (if (= n 8) (host-mem-read8 a) (host-mem-read16 a)))
 (defun mem-write (n a v) (when (= n 8) (host-mem-write8 a v)))
+(defparameter *features* '(:hle :interp))
+(defmacro build-case (&rest clauses)
+  (cons 'progn (cdr (find-if (lambda (c) (or (eq (car c) t) (member (car c) *features*))) clauses))))
+"""
+# the build's words, as cmake writes them, and the watch of code lines that DEFINE-CODE-WATCH makes
+BUILD = """(in-package :core)
+(setq *features* '(:hle :interp))
+"""
+WATCH = """(in-package :toy)
+(defparameter *code-lines* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *code-dirty* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *code-ndirty* 0)
+(defparameter *code-overflow* 0)
+(defun code-line-check (p)
+  (let ((ln (logand (ash p -8) 15)))
+    (when (/= (aref *code-lines* ln) 0)
+      (setf (aref *code-lines* ln) 0)
+      (if (< *code-ndirty* 4)
+          (setf (aref *code-dirty* *code-ndirty*) ln *code-ndirty* (+ *code-ndirty* 1))
+          (setq *code-overflow* 1)))))
+(defmacro toy-store (a v) `(progn (build-case (:interp nil) (t (code-line-check ,a))) (mem-write 8 ,a ,v)))
 """
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
@@ -35,6 +57,11 @@ CHIP = """(defpackage :toy (:use :cl :core))
 (defun chip-out (c) (chip-port c))
 (defun chip-read (c r) (setf (chip-flags c) 0) r)
 (defun chip-kick (c) (setf (chip-flags c) 0) nil)
+(defun chip-busy-p (r) (chip-kick *chip*) (= r 1))
+(defun chip-place (r) (logand r 3))
+(declaim (type (simple-array u8 (1)) *pair*))
+(defparameter *pair* (make-array 1 :element-type 'u8 :initial-element 5))
+(defun toy-low-p (a) (< a #xD00))
 """
 BUS = """(in-package :toy)
 (declaim (type u8 *latch* *column* *ctrl*) (type (simple-array u8 (10)) *keys*) (type (simple-array u8 (16384)) *video*))
@@ -67,12 +94,19 @@ BUS = """(in-package :toy)
   (cond ((= a #x003) (when (= v 2) (chip-kick *chip*)))
         ((= a #x007) (when (logbitp 6 v) (chip-kick *chip*)))
         ((< a #x400) (setf (aref *video* (* a 8)) v))
+        ((>= a #xE00) (toy-store a v))
         ((= a #x500) (when (= v #x39) (chip-kick *chip*)))
         ((= a #x501) (setq *ctrl* (logand v #x19)))
         ((= a #x502) (setf (aref *keys* 3) v)))
   nil)
 """
 GONE = BUS[BUS.index('(defun io-write8'):BUS.index('(defun toy-read8')]
+
+TO_LOAD = """(defun toy-load (width a)
+  (declare (type u8 width) (type u16 a))
+  (case width (8 (toy-read8 a)) (16 (logand *latch* 3)) (t (logand (* a 257) #xFFFF))))
+"""
+TO_PORT = "(defun toy-port-write (v) (declare (type u8 v)) (setf (aref *keys* 3) (if (= v #x40) 1 0)) nil)\n"
 
 # name, what is replaced in the old text, in the new text, options, exit code, a piece of the output
 CASES = [
@@ -114,41 +148,60 @@ CASES = [
      ['--among', '*column*=0,3,7'], 0, '*column* is ever one of 0 3 7'),
     ('one of a few values, and not the same for them', [('(t *latch*)', '(t (if (= *column* 7) 1 2))')],
      [('(t *latch*)', '(t (if (> *column* 2) 1 2))')], ['--among', '*column*=0,3,7'], 1, 'in toy-read8'),
+    ('a line of code that only a build with the recompiler watches', [], [('(toy-store a v)', '(mem-write 8 a v)')], [], 1,
+     'queued by toy-write8 (old), nothing (new)'),
+    ('a line of code watched as before', [], [('((>= a #xE00) (toy-store a v))', '((> a #xDFF) (toy-store a v))')], [], 0,
+     'queued by toy-write8'),
+    ('a formula of the address is no event', [('(chip-read *chip* (logand a 3))', '(chip-read *chip* (chip-place a))')], [], [], 0,
+     'no difference'),
+    ("a mask on a device's answer", [('(chip-read *chip* (logand a 3))', '(logand (chip-read *chip* 0) #x7E)')],
+     [('(chip-read *chip* (logand a 3))', '(logand (chip-read *chip* 0) #x7F)')], [], 1, 'in toy-read8'),
+    ('a predicate of a device both ways', [('(t *latch*)', '(t (if (chip-busy-p 0) 1 2))')], [('(t *latch*)', '(t (chip-busy-p 0) 1)')],
+     [], 1, 'in toy-read8'),
+    ('a size in bits', [('(defun toy-write8', TO_LOAD + '(defun toy-write8')],
+     [('(defun toy-write8', TO_LOAD.replace('*latch* 3', '*latch* 7') + '(defun toy-write8')], [], 1, 'in toy-load'),
+    ('a register that takes a byte alone', [('(defun toy-write8', TO_PORT + '(defun toy-write8')],
+     [('(defun toy-write8', TO_PORT.replace('#x40', '#x41') + '(defun toy-write8')], ['--fn', 'toy-port-write'], 1, 'in toy-port-write'),
+    ('an old side that runs for aligned addresses alone', [('(defun toy-write8', TO_LOAD.replace('#xFFFF)', '(aref *pair* (logand a 1)))')
+                                                           + '(defun toy-write8')],
+     [('(defun toy-write8', TO_LOAD.replace('#xFFFF)', '(aref *pair* 0))') + '(defun toy-write8')], ['--fn', 'toy-load'], 0,
+     'of that size; the old side does not run else'),
     ('a function called in one place alone', [], [('(t *latch*)', '(t 0)')], ['--only', 'toy-read8=toy::toy-low-p'], 0, 'no difference'),
 ]
 
 
-def main():
-    ctil = sys.argv[1]
-    failed = 0
+def changed(text, changes, name):
+    for a, b in changes:
+        assert text.count(a) == 1, (name, a)
+        text = text.replace(a, b)
+    return text
+
+
+def sweep(ctil, case):
+    """the case on a toy machine of its own: what is wrong with its result, or None"""
+    name, before, after, options, code, piece = case
     with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
         root = Path(tmp).resolve()
-        (root / 'src/core').mkdir(parents=True)
-        (root / 'src/toy').mkdir()
-        (root / 'tools/ctil/lisp').mkdir(parents=True)
-        (root / 'tools/ctil/lisp/prelude.lisp').write_text(PRELUDE.read_text(encoding='utf-8'), encoding='utf-8')
-        core, chip, bus, was = root / 'src/core/core.lisp', root / 'src/toy/chip.lisp', root / 'src/toy/bus.lisp', root / 'was.lisp'
-        core.write_text(CORE, encoding='utf-8')
-        chip.write_text(CHIP + '(defun toy-low-p (a) (< a #xD00))\n', encoding='utf-8')
-        for name, before, after, options, code, piece in CASES:
-            texts = []
-            for changes in (before, after):
-                text = BUS
-                for a, b in changes:
-                    assert text.count(a) == 1, (name, a)
-                    text = text.replace(a, b)
-                texts.append(text)
-            was.write_text(texts[0], encoding='utf-8')
-            bus.write_text(texts[1], encoding='utf-8')
-            r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'toy', '--ctil', ctil, '--root', str(root), '--bits', '12',
-                                '--file', 'src/toy/bus.lisp', '--was', str(was), *options, '--lisp', str(core), str(chip), str(bus)],
-                               capture_output=True, text=True)
-            if r.returncode != code or piece not in r.stdout:
-                failed += 1
-                print(f'{name}: exit {r.returncode}, wanted {code} and "{piece}":\n{r.stdout[:1500]}{r.stderr[-1500:]}')
-    if not failed:
-        print('OK')
-    return 1 if failed else 0
+        files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
+                 'src/toy/bus.lisp': changed(BUS, after, name)}
+        for f, text in {**files, 'was.lisp': changed(BUS, before, name), 'tools/ctil/lisp/prelude.lisp': PRELUDE.read_text(encoding='utf-8')}.items():
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_text(text, encoding='utf-8')
+        r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'toy', '--ctil', ctil, '--root', str(root), '--bits', '12',
+                            '--file', 'src/toy/bus.lisp', '--was', str(root / 'was.lisp'), *options, '--lisp', *(str(root / f) for f in files)],
+                           capture_output=True, text=True)
+    if r.returncode != code or piece not in r.stdout:
+        return f'{name}: exit {r.returncode}, wanted {code} and "{piece}":\n{r.stdout[:1500]}{r.stderr[-1500:]}'
+    return None
+
+
+def main():
+    """CTIL [WORDS]: every case, or those that have WORDS in their name"""
+    words = ' '.join(sys.argv[2:])
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        wrong = [w for w in pool.map(lambda case: sweep(sys.argv[1], case), [c for c in CASES if words in c[0]]) if w]
+    print('\n'.join(wrong) or 'OK')
+    return 1 if wrong else 0
 
 
 if __name__ == '__main__':
