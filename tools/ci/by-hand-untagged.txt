@@ -9,7 +9,6 @@ commands src/dev/storage/ata/atapi.lisp
 commands src/dev/storage/ckd/ccw.lisp
 commands src/dev/storage/nvme/admin.lisp
 commands src/dev/storage/nvme/nvm.lisp
-commands src/dev/storage/pflash/pflash.lisp
 commands src/dev/storage/sdcard/sdcard.lisp
 commands src/dev/storage/sdcard/sdio.lisp
 commands src/dev/usb/core/usbdev.lisp
@@ -19,7 +18,6 @@ commands src/sys/dreamcast/maple.lisp
 commands src/sys/dreamcast/pvr.lisp
 commands src/sys/gc/di.lisp
 commands src/sys/nds/rtc.lisp
-commands src/sys/nds/save.lisp
 commands src/sys/nds/spi.lisp
 commands src/sys/ps2/ipu.lisp
 commands src/sys/ps3/hw/lv1.lisp
