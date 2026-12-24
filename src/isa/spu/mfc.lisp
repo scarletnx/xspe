@@ -121,8 +121,8 @@
 ;;;
 ;;; [CBEARCH] 1.02: Tables 7-2, 7-4 and 7-5 (p. 58 to 60) and each command's own page, the row's last number. A row is
 ;;; (NAME PAGE . facts) of an instruction above, and SPU-COMMAND gives it as (NAME OPCODE PAGE . facts), the opcode that of the
-;;; encoding, +NAME+ too, and with :may, the bits that may be added to it. What a command takes is written to the channels that carry it
-;;; (chan.lisp, DEFINE-SPU-CHANNELS). The facts:
+;;; encoding, +NAME+ too, and with :may, the bits that may be added to it. What a command takes is written to the channels that
+;;; carry it (chan.lisp, DEFINE-SPU-CHANNELS). The facts:
 ;;;   :moves     (from to), each :main or :local
 ;;;   :takes     what it wants to be told
 ;;;   :most      the bytes of one command at most; :bytes how many it always moves. A number of bytes is a multiple of 16,
@@ -135,8 +135,8 @@
   (defparameter *spu-command-bits*
     '((:barrier "it, and every later command of its tag, after every earlier one of its tag")
       (:fence "it after every earlier command of its tag"))
-    "(name order), a field of the encoding each: among the commands of one queue. It holds in the local store, and for who else reads main memory
-     where both commands reach memory of the same attributes, there at least as strong as lwsync between two stores; between
+    "(name order), a field of the encoding each: among the commands of one queue. It holds in the local store, and for who
+     else reads main memory where both commands reach memory of the same attributes, there at least as strong as lwsync between two stores; between
      two kinds of memory it takes a command of its own, mfc-sync or mfc-eieio (7.9, p. 73, 74)")
   (defparameter *spu-ends*
     '((:tag :select :tags :ask (:tags-when 2) :read mfc-rdtagstat :says (:local))
@@ -158,7 +158,8 @@
 (defmacro define-spu-commands (&rest rows)
   (let ((rows (loop for (name . facts) in rows
                     for may = (loop for (bit) in *spu-command-bits*
-                                    when (find (symbol-name bit) (insn-fields (find-insn 'mfc name)) :key (lambda (f) (symbol-name (first f))) :test #'string=)
+                                    when (find (symbol-name bit) (insn-fields (find-insn 'mfc name))
+                                               :key (lambda (f) (symbol-name (first f))) :test #'string=)
                                       collect bit)
                     collect `(,name ,(isa-encode 'mfc name) ,@facts ,@(when may (list :may (reverse may)))))))
     `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (setq *spu-commands* ',rows))
