@@ -285,7 +285,7 @@ if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         list(APPEND rec_r3k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_r3k_lisp "${rec_auto_gen}" mips x86)
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block mips ps1)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest mips ps1)
         list(APPEND rec_r3k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_r3000a_ps1
@@ -321,7 +321,7 @@ if(XSPE_MACHINE STREQUAL "ps1" AND XSPE_HAVE_I486)
         list(APPEND rec_r3k_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_r3k_i386_lisp "${rec_auto_gen}" mips i386)
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block mips ps1)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest mips ps1)
         list(APPEND rec_r3k_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     string(REPLACE ";" "\\;" rec_r3k_cc "-DCC=${CMAKE_C_COMPILER};-m32;-march=pentium-m")
@@ -404,6 +404,23 @@ if(XSPE_MACHINE MATCHES "^(cave|cps1|neogeo|segas16|taitof2|toaplan1)$"
     set_tests_properties(lower_rec_m68000_${XSPE_MACHINE} PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS lower_rec_m68000_${XSPE_MACHINE} OPTS --workers ${xspe_rec_workers})
 endif()
+# The Dreamcast's SH-4 recompiled onto x86-64 (src/rec/sh.lisp, dreamcast.lisp) against its interpreter on the machine
+# itself (src/sys/dreamcast), in a Dreamcast build on an x86-64 machine: programs drawn from the description, with
+# interrupts, traps, SLEEP and stores into their own code, end in the same state at the same time (shdiff.lisp)
+if(XSPE_MACHINE STREQUAL "dreamcast" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    set(rec_sh4_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_DREAMCAST}
+        ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SHX86})
+    foreach(f package regmap)
+        list(APPEND rec_sh4_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_sh4_lisp "${rec_auto_gen}" sh x86)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest sh dreamcast)
+        list(APPEND rec_sh4_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_lower_test(rec_sh4_dreamcast ${rec_sh4_lisp} ${CMAKE_CURRENT_LIST_DIR}/shdiff.lisp)
+    set_tests_properties(lower_rec_sh4_dreamcast PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS lower_rec_sh4_dreamcast OPTS --workers ${xspe_rec_workers})
+endif()
 # The PSP's Allegrex recompiled onto x86-64 (src/rec/mips.lisp, psp.lisp, mipsx86m.lisp) against its interpreter on
 # the PSP machine itself (src/sys/psp), in a PSP build on an x86-64 machine: random programs run by the machine's
 # CPU-STEPS with the recompiler off and on end in the same state (alxdiff.lisp; the build alxpsp.lisp describes)
@@ -414,7 +431,7 @@ if(XSPE_MACHINE STREQUAL "psp" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         list(APPEND rec_alx_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_alx_lisp "${rec_auto_gen}" mips x86)
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block mips psp)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest mips psp)
         list(APPEND rec_alx_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_allegrex_psp
@@ -438,7 +455,7 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_ee_lisp "${rec_auto_gen}" mips x86)
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block mips ps2)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest mips ps2)
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_r5900_ps2
@@ -475,7 +492,7 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     endforeach()
     xspe_rec_auto_regmap(rec_iop_lisp "${rec_auto_gen}" mips x86)
     xspe_rec_auto_regmap(rec_iop_lisp "${rec_auto_gen}" r3000a x86 ":key :r3000a")
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block mips ps2)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest mips ps2)
         list(APPEND rec_iop_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     list(APPEND rec_iop_lisp ${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp ${CMAKE_CURRENT_LIST_DIR}/iopdiff.lisp)
