@@ -72,9 +72,12 @@
     (t (mem-read 8 (+ +ram+ a)))))
 
 (defun apple2-write8 (a v)
+  "a write below 6000h may be one that a line of the picture reads: its page is marked"
   (declare (type u16 a) (type u8 v))
   (cond
-    ((< a #xC000) (mem-write 8 (+ +ram+ a) v))
+    ((< a #xC000)
+     (mem-write 8 (+ +ram+ a) v)
+     (when (< a #x6000) (mark-picture-page *vram-marks* 256 a)))
     ((< a #xC100) (a2-softswitch (logand a #xFF) 1))
     ((and (>= a #xD000) (= *lc-write-ram* 1))
      (mem-write 8 (+ +ram+ a) v))

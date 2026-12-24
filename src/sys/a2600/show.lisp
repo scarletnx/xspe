@@ -8,7 +8,7 @@
 ;;;; pixel is a palette entry (pal.lisp) as #xRRGGBBAA; the window shows the rows
 ;;;; the frame's own lines put in it, win-height rows (tia.lisp) (README.md, a
 ;;;; choice: no source gives the lines a television shows). A frame that ends
-;;;; early leaves the rows below it as the last frame put them there.
+;;;; early is dark below its last row: the beam never comes there.
 
 (in-package :sys.a2600)
 
