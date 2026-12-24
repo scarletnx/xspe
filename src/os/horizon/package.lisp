@@ -19,7 +19,7 @@
     #:+npad-max+ #:+npad-hotplug+ #:*hotplug* #:+am-events+ #:+npad-entries+ #:+nv-fds+ #:+nv-ctrl-slots+ #:+nv-fd-events+ #:+ev-requests+ #:+ev-am+
     #:+ev-hid+ #:+ev-nv-ctrl+ #:+ev-nv-fd+ #:+vi-events+ #:+ev-vi+ #:+ev-devices+ #:+event-max+
     #:+audio-in-microphone+ #:+am-graphics-supervisor+ #:*am-gsv-other*
-    #:+nvn-pool-cpu-gva+ #:+nvn-gva-base-default+ #:+nvn-push-constants+
+    #:+nvn-pool-cpu-gva+ #:+nvn-gva-base-default+ #:+nvn-push-constants+ #:+nvn-device-info-nvn2+
     #:+nvn-api-major+ #:+nvn-api-minor+
     #:+nvn-glslc-max-major+ #:+nvn-glslc-min-major+ #:+nvn-glslc-max-minor+ #:+nvn-glslc-min-minor+
     ;; the wide space (loader/lz4.lisp)
