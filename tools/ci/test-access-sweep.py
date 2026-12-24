@@ -211,6 +211,14 @@ TO_DEV = """(defstruct (toy-dev (:include dev::dev)) (kicks 0 :type u8))
   (dev::dev-store d off v)
   nil)
 """
+# a value that its callers cut to its lanes, and a register of a row that lacks bits
+TO_CUT = """(defun toy-cut-write (off v mask)
+  (declare (type u8 off) (type u32 v mask))
+  (let ((k (logand off 3))) (setf (aref *acks* k) (logior (logand (aref *acks* k) (lognot mask)) v)))
+  nil)
+"""
+TO_WORD = "(defun toy-word-read (off) (declare (type u8 off)) (let ((k (logand off 3))) (aref *acks* k)))\n"
+ACKS = "(declaim (type (simple-array u32 (4)) *acks*))\n(defparameter *acks* (make-array 4 :element-type 'u32 :initial-element 0))\n"
 # a function that has taken the name of an inherited slot's accessor
 TO_NAME = TO_DEV + """(defun toy-dev-regs (d off) (declare (type toy-dev d) (type u16 off)) (aref (dev::dev-regs d) (logand (ash off -2) 63)))
 """
@@ -360,6 +368,21 @@ CASES = [
      [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#xFFFFFFFF')) + '(defun toy-write8')],
      ['--fn', 'toy-dev-write'], 0,
      'no difference'),
+    ('a value within its lanes', [('(defun toy-write8', ACKS + TO_CUT + '(defun toy-write8')],
+     [('(defun toy-write8', ACKS + TO_CUT.replace(' v)))', ' (logand v mask))))') + '(defun toy-write8')], ['--within', 'v=mask'], 0,
+     'v of toy-cut-write has only bits that its mask has'),
+    ('a value within its lanes and another fault', [('(defun toy-write8', ACKS + TO_CUT + '(defun toy-write8')],
+     [('(defun toy-write8', ACKS + TO_CUT.replace('(lognot mask)', '(lognot (logand mask 255))') + '(defun toy-write8')],
+     ['--within', 'toy-cut-write.v=mask'], 1, 'in toy-cut-write'),
+    ('two arguments as a pair', [], [], ['--among', 'toy-write8.a,toy-write8.v=1:2,3:4'], 2, 'only these are kept together'),
+    ('a bit that one word of a row lacks', [('(defun toy-write8', ACKS + TO_WORD + '(defun toy-write8')],
+     [('(defun toy-write8', ACKS + TO_WORD.replace('(aref *acks* k)', '(logand (aref *acks* k) (if (= k 2) 15 #xFFFFFFFF))') + '(defun toy-write8')],
+     ['--stored', '*acks*[2]=F'], 0, 'only the bits F of *acks*[2] are ever set'),
+    ('a bit that another word of a row lacks', [('(defun toy-write8', ACKS + TO_WORD + '(defun toy-write8')],
+     [('(defun toy-write8', ACKS + TO_WORD.replace('(aref *acks* k)', '(logand (aref *acks* k) (if (= k 1) 15 #xFFFFFFFF))') + '(defun toy-write8')],
+     ['--stored', '*acks*[2]=F'], 1, 'in toy-word-read'),
+    ('a word of a row that holds more than said', [('(defun toy-write8', ACKS + TO_CUT + '(defun toy-write8')],
+     [('(defun toy-write8', ACKS + TO_CUT + '(defun toy-write8')], ['--stored', '*acks*[2]=F'], 1, 'leaves another value in *acks*[2]'),
     ("a function by the name of an inherited slot's accessor", [('(defun toy-write8', TO_NAME + '(defun toy-write8')],
      [('(defun toy-write8', TO_NAME.replace('(ash off -2) 63', '(ash off -2) 31') + '(defun toy-write8')], [], 1, 'in toy-dev-regs'),
     ("a bit that the baseline device's store has and its register lacks", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],

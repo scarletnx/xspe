@@ -48,7 +48,10 @@ What a reader of the result has to believe is an option, and the output repeats 
     --among 'dma-read.a=B0..DE/2' the argument a of dma-read is B0h, B2h ... DEh. See its callers
     --among '*a*,*b*=1:2,3:4' two that go together: 1 and 2, or 3 and 4
                               Both take a slot or an array by its name (via-ier, *keys*), the parameter P of the function F
-                              as F.P (ahci-read.off=FFF), and what the device function F answers as 'F()'
+                              as F.P (ahci-read.off=FFF), and what the device function F answers as 'F()'. One element of an
+                              array is 'keys[17]', its index in hex; two that go together are variables or slots
+    --within 'i2c-write.v=mask' the argument v has only bits that the argument mask has: a value cut to its lanes. See the
+                              callers. 'v=mask' says it of each function that has both
     --only 'fetch16=code-p'   fetch16 is compared where (code-p address) holds: nobody calls it elsewhere. See its callers
     --among 'phys-read.size=1,2,4' the sizes of an access: 1, 2 and 4, and 8 where the function or a caller of it names that
     --window 8000:40          each address (in steps of 4, or :STEP) from 8000h to 803Fh too: registers whose addresses no text
@@ -708,9 +711,9 @@ LISP = sweep_hash.LISP + r"""
                                    (setq h (sweep-mix (sweep-mix (sweep-mix h i) k) (sweep-num (aref x k))) *sweep-stored* t)
                                    (setf (aref was k) (aref x k))))))))
   h)
-(defun sweep-pattern (k x name value)
+(defun sweep-pattern (k x name value &optional mend)
   ;; what the array X, whose name has the number NAME, holds before the setting K, as the guest's memory does. A long one has its first
-  ;; 4096 elements again in each block of 4096, each time turned by another number of places
+  ;; 4096 elements again in each block of 4096, each time turned by another number of places. MEND brings single elements inside
   (when (and (arrayp x) (or (= k 0) (<= (length x) 32768)))
     (let ((n (length x)) (memory (sweep-memory (sweep-mix name k))))
       (if (= (mod k 4) 1)
@@ -721,6 +724,7 @@ LISP = sweep_hash.LISP + r"""
               (let* ((turn (logand (sweep-at memory at) 4095)) (mid (- (+ at 4096) turn)))
                 (replace x x :start1 at :end1 (min n mid) :start2 turn)
                 (when (< mid n) (replace x x :start1 mid :end1 (min n (+ at 4096))))))))
+      (when mend (funcall mend x))
       (push (cons x (copy-seq x)) (aref *sweep-patterns* k)))))
 (defun sweep-fill (k)
   ;; each array gets one of 8 patterns, all ones in two of them (a mask on what is read); a large one (over 32768 elements) has the
@@ -819,6 +823,7 @@ class Function:
     def __init__(self, name, params, body, structs):
         self.name, self.body = name, body
         self.params, self.at, self.instances, self.eights = [], None, {}, False
+        self.within = {}  # an argument -> the one that has all its bits (--within)
         types = {}
         for m in re.finditer(r'\(type\s+(\([^()]*\)|[^\s()]+)((?:\s+[^\s()]+)+)\s*\)', body[:900]):
             for v in m.group(2).split():
@@ -888,8 +893,8 @@ class Function:
                 out.append(fitted(f'(ldb (byte (* 8 {in_bytes}) 0) {value})' if sized and p in VALUE_NAMES else value, bits))
             else:
                 out.append(fitted(f'(mod i {min(1 << bits, 4)})', bits))
-        return '(list ' + ' '.join(x if p == size else limited(x, given.get(f'{bare(self.name)}.{p}'))
-                                   for x, (p, _) in zip(out, self.params)) + ')'
+        by_name = {p: x if p == size else limited(x, given.get(f'{bare(self.name)}.{p}')) for x, (p, _) in zip(out, self.params)}
+        return '(list ' + ' '.join(f'(logand {x} {by_name[self.within[p]]})' if p in self.within else x for p, x in by_name.items()) + ')'
 
 
 # What may be known of a QUANTITY, by its kind and N. A quantity is a variable, a structure's slot or an array by its (accessor's)
@@ -947,6 +952,11 @@ def quantity(v):
     return bare(v[1:].split()[0] if v[0] == '(' else v)
 
 
+def elements_given(q, given):
+    """what is known of single elements of the array Q: {index: ...}"""
+    return {int(k[len(q) + 1:-1], 16): v for k, v in given.items() if k.startswith(q + '[')}
+
+
 def answered(form, given, answer):
     if given == FIRST:
         return f"(progn {form} {'nil' if answer == ':truth' else 0})"
@@ -973,9 +983,18 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         lines.append(f'(defparameter *sweep-few-{k}* #({" ".join(map(str, few))}))')
     for i, (where, names) in enumerate(watched):
         lines.append(f"(sweep-watch {i} :{where} '({' '.join(chr(34) + n + chr(34) for n in names[:4])}) {names[4]})")
+    single = {a: elements_given(quantity(a), given) for a, _ in arrays}
+
+    def mend(a):
+        return ' (lambda (x) ' + ' '.join(f'(setf (aref x {i}) {limited(f"(aref x {i})", g)})' for i, g in single[a].items()) + ')' if single[a] else ''
+
+    def element(a, k, whole, one):
+        """a form for the element K of A: WHOLE for what is known of all of them, or by its index ONE for what is known of it alone"""
+        rest = whole(given[quantity(a)]) if quantity(a) in given else whole(None)
+        return f'(case {k} {" ".join(f"({i} {one(g)})" for i, g in single[a].items())} (t {rest}))' if single[a] else rest
     # each function begins with the same arrays, whatever the one before it stored: one side may lack that one
     lines.append(f"(dolist (k '({' '.join(map(str, sorted({0, until % 8}) if alone else range(8)))})) " + ' '.join(
-        f'(sweep-pattern k {a} {zlib.crc32(a.encode())} (lambda (v) {limited(fitted(f"(ldb (byte {int(b)} 0) v)", b), given.get(quantity(a)))}))'
+        f'(sweep-pattern k {a} {zlib.crc32(a.encode())} (lambda (v) {limited(fitted(f"(ldb (byte {int(b)} 0) v)", b), given.get(quantity(a)))}){mend(a)})'
         for a, b in arrays if b and given.get(quantity(a)) != FIRST) + ' nil)')
     lines.append('(setq *sweep-objects* (remove nil (list ' + ' '.join(
         f"(when (and (boundp '{v}) {v} (not (integerp {v}))) (list {v} (sweep-mix 6 {zlib.crc32(bare(v).encode())})))" for v in holders) + ')))')
@@ -999,8 +1018,10 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
     lines.append('(defun sweep-outside (&optional large) (append ' + ' '.join(
         f'(when (and (integerp {v}) {outside(v, given[quantity(v)])}) (list "{quantity(v)}"))' for v in names if quantity(v) in given)
         + ' ' + ' '.join(
-        f'(when (and (arrayp {a}) (or large (<= (length {a}) 64)) (some (lambda (v) {outside("v", given[quantity(a)])}) {a})) (list "{quantity(a)}"))'
-        for a, _ in arrays if quantity(a) in given) + '))')
+        f'(when (and (arrayp {a}) (or large (<= (length {a}) 64)) (let ((k -1)) (some (lambda (v) (setq k (+ k 1)) '
+        + element(a, 'k', lambda g: outside('v', g), lambda g: 'nil') + f') {a}))) (list "{quantity(a)}"))'
+        for a, _ in arrays if quantity(a) in given) + ' ' + ' '.join(
+        f'(when (and (arrayp {a}) {outside(f"(aref {a} {i})", g)}) (list "{quantity(a)}[{i:x}]"))' for a in single for i, g in single[a].items()) + '))')
     parts = range((len(names) + 11) // 12)
     lines.append(f'(defun sweep-put () {" ".join(f"(sweep-put-{p})" for p in parts)} nil)')
     # what they are now, what is not as it was when the setting began, all of it, and in words
@@ -1044,7 +1065,7 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         changers.append(f'(lambda (h) (let ((v (sweep-walk-number h {int(bits_of[n])}))) {" ".join(here)}))')
     for i, (a, b) in enumerate(arrays):
         if b and given.get(quantity(a)) != FIRST:
-            v = limited(fitted(f'(sweep-walk-number h {int(b)})', b), given.get(quantity(a)))
+            v = f"(let ((v {fitted(f'(sweep-walk-number h {int(b)})', b)})) {element(a, 'k', lambda g: limited('v', g), lambda g: limited('v', g))})"
             changed.append({quantity(a)})
             changers.append(f'(lambda (h) (let ((was (aref *sweep-held* {i}))) (when (and was (> (length was) 0)) (let ((k (mod (ash h -20) (length was)))) '
                             f'(setf (aref {a} k) {v} (aref was k) (aref {a} k))))))')
@@ -1098,6 +1119,7 @@ def main() -> int:
     ap.add_argument('--stored', action='append', default=[], metavar='VAR=HEX', help='the bits of a variable that are ever set')
     ap.add_argument('--among', action='append', default=[], metavar='VAR=HEX,HEX',
                     help='the only values that a variable ever has; A,B=1:2,3:4 the only pairs')
+    ap.add_argument('--within', action='append', default=[], metavar='FN.V=MASK', help='the argument V has only bits that the argument MASK has')
     ap.add_argument('--only', action='append', default=[], metavar='FN=PREDICATE', help='FN only where PREDICATE holds of the address')
     ap.add_argument('--fixed', action='append', default=[], metavar='NAME',
                     help='a variable or slot that the decode asks for and the sweep cannot vary: taken as given')
@@ -1324,6 +1346,11 @@ def main() -> int:
             if any(len(row) != len(names) for row in rows):
                 print(f'access-sweep: --among {",".join(names)}={m}: {len(names)} names want {len(names)} numbers with : between', file=sys.stderr)
                 return 2
+            apart = [v for v in names if v not in map(quantity, [*variables, *places])] if len(names) > 1 else []
+            if apart:
+                print(f'access-sweep: --among {",".join(names)}={m}: {apart[0]} is no variable or slot, and only these are kept together '
+                      '(--within F.V=MASK: a value cut to its lanes)', file=sys.stderr)
+                return 2
             stored.update((v, ('among', column)) for v, column in zip(names, zip(*rows)))
             together.update((v, names[0]) for v in names[1:])
         for v in variables:
@@ -1335,7 +1362,16 @@ def main() -> int:
         for x in [x.split('=', 1)[0] for x in GIVEN.get(args.machine, [])[1::2]]:  # the machine's, of whatever file
             if x not in known:
                 stored.pop(x, None)
-        for x in [v for v in stored if v not in known] + [f for f in only if f not in [g.name.lower() for g in functions]]:
+        for x, mask in (x.split('=', 1) for x in args.within):
+            name, _, p = x.lower().rpartition('.')
+            of = [f for f in functions if (not name or bare(f.name) == bare(name)) and {p, mask.lower()} <= {q for q, _ in f.params}]
+            if not of or p == mask.lower():
+                print(f'access-sweep: --within {x}={mask}: no function of this sweep has these two arguments', file=sys.stderr)
+                return 2
+            for f in of:
+                f.within[p] = mask.lower()
+        for x in [v for v in stored if v not in known and not re.fullmatch(r'(.+)\[[0-9a-f]+\]', v)
+                  or '[' in v and v.split('[')[0] not in map(quantity, [a for a, _ in arrays])] + [f for f in only if f not in [g.name.lower() for g in functions]]:
             print(f'access-sweep: {x} is no variable, slot, parameter (F.P), answer (F()) or function of this sweep', file=sys.stderr)
             return 2
         # a variable that is an array's index as it stands: only where the old side does not run without its limit
@@ -1715,6 +1751,9 @@ def main() -> int:
                   + (f', and the text asks for {" ".join(sorted(builds))}' if builds else ''))
         for f, p in only.items():
             print(f'  taken as given: {f} is called only where {p} holds')
+        for f in functions:
+            for v, mask in f.within.items():
+                print(f'  taken as given: {v} of {f.name} has only bits that its {mask} has')
         with_rec = functions and recompiled((old_files, new_files), work)
         sides.close()  # each side takes some 100 MiB, and what is asked now runs on two others
         if with_rec:
