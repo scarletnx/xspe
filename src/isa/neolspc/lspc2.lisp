@@ -37,7 +37,7 @@
     (:skip (= n 0))
     (:along left 511 (if (= n 0) 0 (if hangs (logand (+ left 16) 511) (logand (ash place -7) 511))))
     (:along top 511 (if (= n 0) 0 (if hangs top (logand (- 496 (ash look -7)) 511))))
-    (:along tiles 32 (if (= n 0) 0 (if hangs tiles (if (< (logand look 63) 32) (logand look 63) 32))))
+    (:along tiles 32 (if (= n 0) 0 (if hangs tiles (min (logand look 63) 32))))
     (:size 16 (* 16 tiles))
     (:row (logand (- (+ y 16) top) 511))
     (:most 381)
