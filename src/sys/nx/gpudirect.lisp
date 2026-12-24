@@ -4,9 +4,11 @@
 
 (in-package :mxdx12)
 
-(defparameter *mx-dx12-dtex-handles* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-dx12-dsep-tex* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-dx12-dsamp* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-dx12-dtex-handles* (make-array 160 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-dx12-dsep-tex* (make-array 160 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-dx12-dsamp* (make-array 160 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-dx12-dubo-addr* (make-array 30 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-dx12-dubo-size* (make-array 30 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-dx12-dtic-pool* 0)
 (defparameter *mx-dx12-dtic-max* 0)
 (defparameter *mx-dx12-dtsc-pool* 0)
@@ -14,10 +16,13 @@
 (defparameter *mx-dx12-direct-said* 0)
 
 (defun mx-dx12-direct-reset ()
-  (dotimes (i 40)
+  (dotimes (i 160)
     (setf (aref *mx-dx12-dtex-handles* i) 0
           (aref *mx-dx12-dsep-tex* i) 0
           (aref *mx-dx12-dsamp* i) 0))
+  (dotimes (i 30)
+    (setf (aref *mx-dx12-dubo-addr* i) 0
+          (aref *mx-dx12-dubo-size* i) 0))
   (setq *mx-dx12-dtic-pool* 0 *mx-dx12-dtic-max* 0
         *mx-dx12-dtsc-pool* 0 *mx-dx12-dtsc-max* 0
         *mx-dx12-direct-said* 0)
@@ -25,7 +30,7 @@
 
 (defun mx-dx12-direct-set-tex (stage slot handle kind)
   (declare (type (unsigned-byte 32) stage slot kind) (type (unsigned-byte 64) handle))
-  (when (and (< stage 2) (< slot 20))
+  (when (and (< stage 8) (< slot 20))
     (let ((idx (+ (* stage 20) slot)))
       (declare (type (unsigned-byte 32) idx))
       (case kind
@@ -50,7 +55,7 @@
     (declare (type (unsigned-byte 32) tic tsc idx))
     (when (/= h 0)
       (setq tic (logand h #xFFFFF) tsc (ldb (byte 12 20) h)))
-    (when (< idx 40)
+    (when (< idx 160)
       (when (= h 0)
         (let ((ch (aref *mx-dx12-dtex-handles* idx)))
           (declare (type (unsigned-byte 64) ch))
@@ -145,6 +150,21 @@
     (declare (type (unsigned-byte 32) e0 e1))
     (flet ((resolve-unit (stage entry u word) (mx-dx12-direct-unit p gfx stage entry u word)))
       (present:present-dx12gfx-bind-units 20 e0 e1 resolve-unit))))
+
+(defun mx-dx12-direct-set-ubo (stage index addr size)
+  (declare (type (unsigned-byte 32) stage index) (type (unsigned-byte 64) addr size))
+  (when (and (or (= stage 6) (= stage 7)) (< index 15))
+    (let ((slot (+ (if (= stage 6) 0 15) index)))
+      (declare (type (unsigned-byte 32) slot))
+      (setf (aref *mx-dx12-dubo-addr* slot) addr
+            (aref *mx-dx12-dubo-size* slot) (logand size #xFFFFFFFF))))
+  nil)
+
+(defun mx-dx12-direct-draw-mesh (p gfx task mesh ps is-3d a b c)
+  (declare (type present:present p) (type gfx gfx) (type (unsigned-byte 64) task mesh ps)
+           (type (unsigned-byte 32) is-3d a b c)
+           (ignore p gfx task mesh ps is-3d a b c))
+  8)
 
 (defun mx-dx12-direct-draw (p gfx vs-a vs-b ps-a)
   (declare (type present:present p) (type gfx gfx) (type (unsigned-byte 64) vs-a vs-b ps-a))

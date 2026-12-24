@@ -361,7 +361,9 @@
            ("GEOMETRY" #x2)
            ("TESS_CONTROL" #x3)
            ("TESS_EVALUATION" #x4)
-           ("COMPUTE" #x5)))
+           ("COMPUTE" #x5)
+           ("TASK" #x6)
+           ("MESH" #x7)))
 (defnvn-type nvn-nvnshaderstagebits :hook :i32 :kind :enum :c "NVNshaderStageBits" :underlying "s32"
   :values (("VERTEX_BIT" #x1)
            ("FRAGMENT_BIT" #x2)

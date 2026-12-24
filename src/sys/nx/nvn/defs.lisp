@@ -90,6 +90,8 @@
 (defconstant +nvn-stage-tess-ctrl+ 3)
 (defconstant +nvn-stage-tess-eval+ 4)
 (defconstant +nvn-stage-compute+ 5)
+(defconstant +nvn-stage-task+ 6)
+(defconstant +nvn-stage-mesh+ 7)
 
 (defconstant +nvn-stage-vertex-bit+ #x01)
 (defconstant +nvn-stage-fragment-bit+ #x02)
@@ -354,9 +356,9 @@
 (defconstant +nvn-pool-cpu-uncached+ #x02)                       ; NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED_BIT
 (defconstant +nvn-pool-cpu-cached+ #x04)                         ; NVN_MEMORY_POOL_FLAGS_CPU_CACHED_BIT
 (defconstant +nvn-pool-virtual+ #x200)                           ; NVN_POOL_VIRTUAL (ScarletNX nvn_object.c)
-(defconstant +nvn-scratch-cpu+ #x7FD0000000) ; 1 MiB internal scratch (init pushbuffers, syncs, QMDs)
+(defconstant +nvn-scratch-cpu+ #x7FD0000000) ; 2 MiB internal scratch (init pushbuffers, syncs, QMDs, banks)
 (defconstant +nvn-scratch-gpu+ #x01000000)   ; mapped at 16 MiB in GMMU
-(defconstant +nvn-scratch-size+ #x100000)
+(defconstant +nvn-scratch-size+ #x200000)
 (defconstant +nvn-scratch-ring+ #xF8000)     ; the ring's end: the driver's constant banks are past it (cmdbind.lisp)
 
 (declaim (type (unsigned-byte 64) *nvn-gva-next* *nvn-scratch-next* *nvn-refused* *nvn-words-written* *nvn-submits*

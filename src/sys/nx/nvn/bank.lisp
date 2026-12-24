@@ -39,10 +39,16 @@
 (defconstant +bank2-samp+ #x568)
 (defconstant +bank-point-max+ #x44FFFE00)   ; 2047.9375, Maxwell's largest point size, as NVN's driver writes it
 
+(defconstant +nvn-bank-task-base+ #x100000)
+
 (defun nvn-bank-gpu (stage bank)
-  "the GPU address of constant bank BANK (0 or 2) of NVNshaderStage STAGE (0 to 5)"
+  "the GPU address of constant bank BANK (0 or 2) of NVNshaderStage STAGE (0 to 7)"
   (declare (type (unsigned-byte 32) stage bank))
-  (+ +nvn-scratch-gpu+ +nvn-scratch-ring+ (* stage +bank-stride+) (if (= bank 0) 0 +bank0-select+)))
+  (let ((off (if (< stage +nvn-stage-task+)
+                 (+ +nvn-scratch-ring+ (* stage +bank-stride+))
+                 (+ +nvn-bank-task-base+ (* (- stage +nvn-stage-task+) +bank-stride+)))))
+    (declare (type (unsigned-byte 32) off))
+    (+ +nvn-scratch-gpu+ off (if (= bank 0) 0 +bank0-select+))))
 
 (defun nvn-bank-bytes (bank)
   (declare (type (unsigned-byte 32) bank))
@@ -51,7 +57,8 @@
 (defun nvn-bank-ssbo (stage)
   "the byte offset in bank 0 of STAGE's table of storage buffer descriptors"
   (declare (type (unsigned-byte 32) stage))
-  (case stage (0 #x110) (3 #x210) (4 #x310) (2 #x410) (1 #x510) (otherwise #x310)))
+  (case stage (0 #x110) (3 #x210) (4 #x310) (2 #x410) (1 #x510)
+    (6 #x670) (7 #x770) (otherwise #x310)))
 
 (defun nvn-emit-bank-select (cb stage bank offset)
   "select bank BANK of STAGE for the LOAD_CONSTANT_BUFFER words that follow, from byte OFFSET"
@@ -71,7 +78,7 @@
   (when (= *nvn-banks-started* 0)
     (setq *nvn-banks-started* 1)
     (nvn-scratch-ensure)
-    (dotimes (s 6)
+    (dotimes (s 8)
       (let ((b0 (nvn-bank-gpu s 0))
             (b2 (nvn-bank-gpu s 2)))
         (declare (type (unsigned-byte 64) b0 b2))

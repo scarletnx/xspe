@@ -546,6 +546,8 @@
 (defun nvn-cmd-draw-mesh-tasks (cb first count)
   "launch COUNT mesh/task workgroups starting at FIRST on GA10F (UNVERIFIED on retail hardware)"
   (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) first count))
+  (when (and (nvn-direct-p) (/= cb 0) (>= first 0) (> count 0))
+    (nvn-direct-record cb +nvn-dop-draw-mesh+ 0 (wrap 32 first) (wrap 32 count)))
   (mx-model-case
    (:ga10f
     (when (and (/= cb 0) (>= first 0) (> count 0))
@@ -557,6 +559,8 @@
 (defun nvn-cmd-draw-mesh-tasks-3d (cb x y z)
   "launch X*Y*Z 3D mesh/task workgroups on GA10F (UNVERIFIED on retail hardware)"
   (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) x y z))
+  (when (and (nvn-direct-p) (/= cb 0) (> x 0) (> y 0) (> z 0))
+    (nvn-direct-record cb +nvn-dop-draw-mesh+ 1 (wrap 32 x) (wrap 32 y) (wrap 32 z)))
   (mx-model-case
    (:ga10f
     (when (and (/= cb 0) (> x 0) (> y 0) (> z 0))
@@ -572,6 +576,10 @@
   "record an indirect/multi-indirect GA10F mesh task draw for submit-time expansion (UNVERIFIED on retail hardware)"
   (declare (type (unsigned-byte 64) cb ind count-gva) (type (unsigned-byte 32) is-3d)
            (type (signed-byte 32) max-count) (type (signed-byte 64) stride))
+  (when (and (nvn-direct-p) (/= cb 0) (/= ind 0) (> max-count 0))
+    (nvn-direct-record cb +nvn-dop-draw-mesh-ind+ is-3d ind count-gva
+                       (wrap 32 max-count) (if (and (> stride 0) (<= stride #x7FFFFFFF))
+                                               (wrap 32 stride) 0)))
   (mx-model-case
    (:ga10f
     (when (and (/= cb 0) (/= ind 0) (> max-count 0))

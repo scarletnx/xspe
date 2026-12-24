@@ -26,14 +26,14 @@
 (in-package :sys.nx.nvn)
 
 (defun nvn-bind-stage-ok (stage)
-  "1 when STAGE is an NVNshaderStage (0 to 5), else 0 (said once)"
+  "1 when STAGE is an NVNshaderStage (0 to 7), else 0 (said once)"
   (declare (type (signed-byte 32) stage))
-  (if (and (>= stage 0) (<= stage 5))
+  (if (and (>= stage 0) (<= stage 7))
       1
       (progn
         (strongly (machine)
           (when (nvn-refuse 40)
-            (say 0 "nvn: a bind to shader stage " (udec (wrap 32 stage)) ", which is not 0 to 5: not written")))
+            (say 0 "nvn: a bind to shader stage " (udec (wrap 32 stage)) ", which is not 0 to 7: not written")))
         0)))
 
 (defun nvn-handles-fit (base first n)
@@ -158,7 +158,9 @@
           (when (nvn-direct-p)
             (let ((grp (nvn-mx-cb-group (wrap 32 stage))))
               (declare (type (unsigned-byte 32) grp))
-              (when (< grp 5)
+              (when (or (< grp 5)
+                        (= (wrap 32 stage) +nvn-stage-task+)
+                        (= (wrap 32 stage) +nvn-stage-mesh+))
                 (dotimes (i n)
                   (let ((idx (wrap 32 (+ first i))))
                     (declare (type (unsigned-byte 32) idx))
