@@ -132,6 +132,9 @@
 (gbt-body "two values weighed" '(fadd :f32 :rne (fmul :f32 :rne p s) (fmul :f32 :rne (fsub :f32 :rne #x3F800000 p) q)) '((p 0 #xFFFFFFFF) (q 0 #xFFFFFFFF) (s 0 #xFFFFFFFF)))
 (gbt-body "rounded down and held" '(max -64 (min 64 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn s) -2147483648 2147483647))) '((s 0 #xFFFFFFFF)))
 (gbt-body "a choice by a float's order" '(if (= (flt :f32 s q) 1) (fneg :f32 s) (if (= (feq :f32 s 0) 1) 7 (fcvt-to-int :f32 :rtz q 0 4294967295))) '((s 0 #xFFFFFFFF) (q 0 #xFFFFFFFF)))
+(gbt-body "a float compared, as a number" '(feq :f32 s 0) '((s 0 #xFFFFFFFF)))
+(gbt-body "a colour between a line's two ends" '(max 0 (min 255 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn (fadd :f32 :rne (int-to-f :f32 :rne a) (fmul :f32 :rne w (int-to-f :f32 :rne (- b a))))) -2147483648 2147483647)))
+          '((a 0 255) (b 0 255) (w 0 #x3F800000)))
 
 ;;; ---- past 32 bits, and names: what a body is before the pass writes it out
 (gbt-body "shifted right by 32" '(ash p -32) '((p 0 #xFFFFFFFF)))

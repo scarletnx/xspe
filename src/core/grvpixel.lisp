@@ -149,7 +149,7 @@
              (pixel-const (- (ash 1 width) 1))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(define-pixel-nodes pixel-register pixel-registers pixel-storage *pixel-store-storage* pixel-begin pixel-const pixel-word pixel-field *pixel-word-nodes* *pixel-word-n* pixel-given +pixel-unset+ *pixel-unset* pixel-buffer-word *pixel-store-n*
+  (export '(define-pixel-nodes pixel-register pixel-registers pixel-storage *pixel-store-storage* pixel-begin pixel-const pixel-word pixel-field pixel-seen *pixel-word-nodes* *pixel-word-n* pixel-given +pixel-unset+ *pixel-unset* pixel-buffer-word *pixel-store-n*
             *pixel-store-place* *pixel-store-value* *pixel-store-when* *pixel-why*))
 
   (defvar *pixel-programs* nil "((name isa ((file . number) ...) (storage ...)) ...): DEFINE-PIXEL-NODES's")
