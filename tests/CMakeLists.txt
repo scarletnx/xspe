@@ -1344,6 +1344,7 @@ foreach(area
         sys/cdc1604
         sys/cdc3600
         sys/cdc3300
+        sys/cdc48
         sys/cy205
         sys/adsp
         sys/cdsp
