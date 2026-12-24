@@ -1,6 +1,5 @@
 ;;;; bus.lisp - N-Gage 32-bit little-endian memory map and A32 bus hooks (XSPE_A32_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.ngage)
 
@@ -18,31 +17,20 @@
       (and (>= a +thunk-base+) (< a (+ +thunk-base+ #x10000)))
       (and (>= a +code-base+) (< a (+ +code-base+ +code-size+)))))
 
-(defun ng-read8 (a)
-  (declare (type u32 a))
-  (cond ((ram-addr-p a) (mem-read 8 a))
-        ((and (>= a #xFF000000) (< a #xFF010000))
-         (let ((w (hw-read32 (logand a #xFFC)))
-               (sh (* 8 (logand a 3))))
-           (declare (type u32 w) (type u8 sh))
-           (ldb (byte 8 sh) w)))
-        (t (setq *ng-unmapped* (+ *ng-unmapped* 1)) 0)))
+;;; ---- the reads, from the table: the CPU's (XSPE_A32_BUS) and NG-READ8/16/32 -----------------------------
+;; a narrow read of a register is its lane of the 32 bits
+(defbusmap ng (:bits 32 :sizes (8 16 32) :order :le :aligned t :access :ro
+                 :default (:read (progn (setq *ng-unmapped* (+ *ng-unmapped* 1)) 0))
+                 :for ((isa.a32::arm-bus :width 32 :sizes (8 16 32 64))))
+  (ram    #x00000000 #x1000000 :ram 0)
+  (vram   #x04000000 #x0100000 :ram +vram-base+)
+  (thunks #x0F000000 #x0010000 :ram +thunk-base+)
+  (code   #x10000000 #x1000000 :ram +code-base+)
+  (mmio #xFF000000 #x10000
+        :read (ldb (byte (* 8 bytes) (* 8 (logand a (- 4 bytes)))) (hw-read32 (logand off #xFFC)))))
 
-(defun ng-read16 (a)
-  (declare (type u32 a))
-  (cond ((ram-addr-p a) (mem-read 16 a :le))
-        ((and (>= a #xFF000000) (< a #xFF010000))
-         (let ((w (hw-read32 (logand a #xFFC))))
-           (declare (type u32 w))
-           (if (= (logand a 2) 0) (ldb (byte 16 0) w) (ldb (byte 16 16) w))))
-        (t (setq *ng-unmapped* (+ *ng-unmapped* 1)) 0)))
-
-(defun ng-read32 (a)
-  (declare (type u32 a))
-  (cond ((ram-addr-p a) (mem-read 32 a :le))
-        ((and (>= a #xFF000000) (< a #xFF010000)) (hw-read32 (logand a #xFFC)))
-        (t (setq *ng-unmapped* (+ *ng-unmapped* 1)) 0)))
-
+;;; BY HAND (#1259): the writes. Wanted: DEFBUSMAP with a narrow write of a 32-bit register (read, merge,
+;;; write; a 32-bit write does not read), which no word of a line says.
 (defun ng-write8 (a v)
   (declare (type u32 a) (type u8 v))
   (cond ((ram-addr-p a) (mem-write 8 a v))
@@ -79,16 +67,10 @@
 
 (defun ng-peek32 (a)
   (declare (type u32 a))
-  (if (ram-addr-p a) (mem-read 32 a :le) (ng-read32 a)))
+  (ng-read32 a))
 
-;;; ---- XSPE_A32_BUS hooks (redefine ISA.A32:ARM-BUS-*) ---------------------------------------
+;;; ---- XSPE_A32_BUS write hooks (redefine ISA.A32:ARM-BUS-*) ---------------------------------------
 
-(defun arm-bus-read8 (a)  (declare (type u32 a)) (ng-read8 a))
-(defun arm-bus-read16 (a) (declare (type u32 a)) (ng-read16 a))
-(defun arm-bus-read32 (a) (declare (type u32 a)) (ng-read32 a))
-(defun arm-bus-read64 (a)
-  (declare (type u32 a))
-  (logior (ng-read32 a) (ash (ng-read32 (wrap 32 (+ a 4))) 32)))
 (defun arm-bus-write8 (a v)  (declare (type u32 a) (type u8 v))  (ng-write8 a v))
 (defun arm-bus-write16 (a v) (declare (type u32 a) (type u16 v)) (ng-write16 a v))
 (defun arm-bus-write32 (a v) (declare (type u32 a v))            (ng-write32 a v))
