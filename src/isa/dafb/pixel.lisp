@@ -56,7 +56,7 @@
   `(let ((v (logand (ash (reg data) (- ,at)) 31))) (logior (ash v 3) (ash v -2))))
 
 (definsn screen colour1 "00010 000" (:doc "a set bit is black")
-  (set-reg rgb (if (= (logand (ash (if (whole (place1) 1) (reg data) 0) (- (logand (reg x) 7) 31)) 1) 1) 0 #xFFFFFF)))
+  (set-reg rgb (if (= (logand (ash (if (whole (place1) 1) (reg data) 0) (- (logxor (logand (reg x) 7) 31))) 1) 1) 0 #xFFFFFF)))
 (definsn screen colour8 "00010 001" (:doc "the RAMDAC's colour of the byte")
   (set-reg rgb (reg palette (if (whole (place 1) 1) (ash (reg data) -24) 0))))
 (definsn screen colour16 "00010 010" (:doc "0RRRRRGGGGGBBBBB")

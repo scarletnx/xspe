@@ -58,9 +58,9 @@
   :isa isa.vdl:screen :step isa.vdl:screen-step :state (isa.vdl:make-screen)
   :size (320 240) :x isa.vdl::x :y isa.vdl::y :colour isa.vdl::rgb
   :program (2 k (isa.vdl:screen-insn k *line-kind*))
-  :values ((isa.vdl::kind *line-kind*) (isa.vdl::addr *line-addr*) (isa.vdl::bg *vdl-bg-rgb*))
+  :values ((isa.vdl::addr *line-addr*) (isa.vdl::bg *vdl-bg-rgb*))
   :memories ((isa.vdl::memory 1048576 i (if (< (* 4 i) isa.vdl:+memory-bytes+) (mem-read 32 (+ +dram+ (* 4 i)) :le) 0)
-                              :page 1024 :copies 512 :seen (p (vdl-line-seen-p p)))
+                              :page 1024 :copies 1024 :seen (p (vdl-line-seen-p p)))
              (isa.vdl::clut 32 i (vdl-clut-entry i) :page 32 :marks *vdl-clut-marks* :copies 241)))
 
 (defun vdl-line (y kind addr)

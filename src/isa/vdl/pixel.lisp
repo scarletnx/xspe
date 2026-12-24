@@ -48,7 +48,7 @@
 (definsn screen fetch-fill "00000 001" (:doc "nothing is read") (set-reg data 0))
 (definsn screen fetch-linear "00000 010" (:doc "a halfword, at an even byte")
   (let ((a (logand (at 2) #xFFFFFFFE)))
-    (set-reg data (logand (ash (if (< a +memory-bytes+) (word-at a) 0) (* -8 (logand a 2))) #xFFFF))))
+    (set-reg data (logand (ash (if (< a +memory-bytes+) (word-at a) 0) (- (ash (logand a 2) 3))) #xFFFF))))
 (definsn screen fetch-top "00000 011" (:doc "the lower half of the dot's word") (long-dot 0))
 (definsn screen fetch-bottom "00000 100" (:doc "the upper half") (long-dot -16))
 

@@ -50,7 +50,7 @@
   :isa isa.antic:screen :step isa.antic:screen-step :state (isa.antic:make-screen)
   :size (320 192) :x isa.antic::x :y isa.antic::y :colour isa.antic::rgb
   :program (4 k (isa.antic:screen-insn k *line-kind*))
-  :values ((isa.antic::kind *line-kind*) (isa.antic::scan *line-scan*) (isa.antic::row *line-row*)
+  :values ((isa.antic::scan *line-scan*) (isa.antic::row *line-row*)
            (isa.antic::glyphs (ash (logand *antic-chbase* #xFC) 8)))
   :memories ((isa.antic::memory 65536 i (mem-read 8 (+ +ram+ i)))
              (isa.antic::hues 48 i (aref isa.antic:*hue-weights* i))

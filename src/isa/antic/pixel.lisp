@@ -62,12 +62,12 @@
 (definsn screen glyph-two "000001 11" (:doc "no glyph") (set-reg bits (reg data)))
 
 (defmacro dot () "the dot's bit of the byte, the leftmost in bit 7"
-  `(logand (ash (reg bits) (- (logand (reg x) 7) 7)) 1))
+  `(logand (ash (reg bits) (- (logxor (logand (reg x) 7) 7))) 1))
 (defmacro colour-is (i) `(set-reg colour (reg colours (logand ,i 3))))
 (definsn screen pick-blank "000010 00" (:doc "the background") (colour-is 0))
 (definsn screen pick-text "000010 01" (:doc "COLPF1 where the glyph has a bit, else COLPF2") (colour-is (- 3 (dot))))
 (definsn screen pick-four "000010 10" (:doc "two bits a pair of dots")
-  (colour-is (ash (reg bits) (- (- 6 (logand (reg x) 6))))))
+  (colour-is (ash (reg bits) (- (logxor (logand (reg x) 6) 6)))))
 (definsn screen pick-two "000010 11" (:doc "COLPF1 where the bit is set, else COLPF2") (colour-is (- 3 (dot))))
 
 (defmacro channel (c)
