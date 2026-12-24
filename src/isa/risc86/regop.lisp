@@ -9,9 +9,8 @@
 
 ;;; ---- Width-parametric static helpers (zero bignum allocation) -----------------------------
 
-(defun risc86-add-core (cpu reg2 old a b cin sz ss)
+(defsemantics risc86 risc86-add-core ((reg2 u8) (old u64) (a u64) (b u64) (cin u8) (sz u8) (ss u8))
   "Compute A + B + CIN at width SZ, merge into REG2, and update flags."
-  (declare (type risc86-cpu cpu) (type u8 reg2 cin sz ss) (type u64 old a b))
   (let* ((bits (risc86-size-bits sz))
          (mask (risc86-size-mask sz))
          (s1 (wrap 64 (+ a b)))
@@ -31,9 +30,8 @@
     (risc86-update-flags cpu sz res cf of af ss))
   0)
 
-(defun risc86-sub-core (cpu reg2 old a b bin sz ss)
+(defsemantics risc86 risc86-sub-core ((reg2 u8) (old u64) (a u64) (b u64) (bin u8) (sz u8) (ss u8))
   "Compute A - B - BIN at width SZ, merge into REG2, and update flags."
-  (declare (type risc86-cpu cpu) (type u8 reg2 bin sz ss) (type u64 old a b))
   (let* ((bits (risc86-size-bits sz))
          (mask (risc86-size-mask sz))
          (res (logand (wrap 64 (- (wrap 64 (- a b)) bin)) mask))

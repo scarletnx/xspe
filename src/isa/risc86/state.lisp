@@ -251,9 +251,8 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
     (declare (type u64 src))
     (if (/= (logand src +fl-cf+) 0) 1 0)))
 
-(defun risc86-update-flags (cpu sz res cf of af ss)
+(defsemantics risc86 risc86-update-flags ((sz u8) (res u64) (cf u8) (of u8) (af u8) (ss u8))
   "Update microcode EFLAGS and, when SS=1, synchronise architectural RFLAGS."
-  (declare (type risc86-cpu cpu) (type u8 sz cf of af ss) (type u64 res))
   (let* ((mask (risc86-size-mask sz))
          (bits (risc86-size-bits sz))
          (r (logand res mask))

@@ -22,11 +22,9 @@
     (declare (type u64 base idx scale disp))
     (wrap 64 (+ (wrap 64 (+ base idx)) disp))))
 
-(defun risc86-ldst-exec (cpu seg reg2 reg1 reg0 op3 imm wordsz width ldst non-faulting)
+(defsemantics risc86 risc86-ldst-exec ((seg u8) (reg2 u8) (reg1 u8) (reg0 u8) (op3 u8) (imm u64) (wordsz u8)
+                                       (width u8) (ldst u8) (non-faulting u8))
   "Execute a LdStOp load (LDST=1) or store (LDST=0) against segment SEG."
-  (declare (type risc86-cpu cpu)
-           (type u8 seg reg2 reg1 reg0 op3 wordsz width ldst non-faulting)
-           (type u64 imm))
   (let ((ea (risc86-ldst-ea cpu reg1 reg0 op3 imm wordsz width)))
     (declare (type u64 ea))
     (if (/= ldst 0)
