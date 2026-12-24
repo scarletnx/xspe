@@ -6,13 +6,12 @@
 ;;;; With *VK-RASTER* 1 (--raster 1) the presenter keeps a copy of VRAM on
 ;;;; the GPU (src/present/raster.lisp): every primitive the GPU draws is
 ;;;; drawn there from the GPU's own rules (src/isa/psxgpu/prim.lisp and
-;;;; pixel.lisp, by src/present/pixeldraws.lisp), and what VRAM gets
-;;;; otherwise (fills, copies, transfers from the CPU) is uploaded from the
-;;;; machine's VRAM; the display area is shown from that copy. The
-;;;; processor draws every primitive as well (src/isa/psxgpu/draw.lisp):
-;;;; the machine's VRAM is what the CPU reads and what the frame hashes are
-;;;; made of. --raster-check N compares
-;;;; the two every N frames.
+;;;; pixel.lisp, by src/present/pixeldraws.lisp), and the display area is
+;;;; shown from that copy. Who has a part of VRAM, and so what is uploaded
+;;;; and read back and when, follows from what each command reads and writes
+;;;; (src/isa/psxgpu/own.lisp). With --raster 1 the processor draws every
+;;;; primitive as well (draw.lisp), and --raster-check N compares the two
+;;;; every N frames; with --raster 2 the card alone draws what it takes.
 ;;;;
 ;;;; In a build whose GPU host is the Voodoo (src/present/vdraster.lisp) the
 ;;;; copy is the card's back buffer: a primitive the card does not draw comes
@@ -49,15 +48,30 @@
                                   (case *video-aspect* (0 4) (1 16) (t 0)) (case *video-aspect* (0 3) (1 9) (t 0)))))
   nil)
 
+(defun vram-readback (x y w h)
+  "the presenter's rectangle to the machine's VRAM"
+  (declare (type u32 x y w h))
+  (let ((r (present:present-raster-read x y w h)))
+    (if (/= r 0)
+        (say 0 "raster: " (udec w) "x" (udec h) " at " (udec x) "," (udec y) " was not read back (" (dec r) "): VRAM is stale there")
+        (dotimes (j h)
+          (dotimes (i w)
+            (setf (aref (gpu-vram *gpu*) (+ (* 1024 (+ y j)) x i)) (present:present-raster-get (* 2 (+ i (* j w))) 2))))))
+  nil)
+
+(defun isa.psxgpu::vram-card-move (to x y w h)
+  (declare (type u8 to) (type u32 x y w h))
+  (if (= to 2) (raster-upload x y w h) (vram-readback x y w h))
+  nil)
+
 (defun ps1-raster-open ()
   "the presenter's copy of VRAM, from the machine's -> 0, or negative (drawn in software only then)"
   (let ((r (present:present-raster-open 1024 512)))
     (if (/= r 0)
         (setq *vk-raster* 0)
-        (progn (setq *vk-raster* 1) (raster-upload 0 0 1024 512)))
+        (progn (setq *vk-raster* 1) (raster-upload 0 0 1024 512) (vram-new)))
     r))
 
-;;; BY HAND (#4247): who has a part of VRAM, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 (defun raster-upload (x y w h)
   "VRAM's rectangle (in VRAM) to the presenter's copy"
   (declare (type u32 x y w h))
@@ -111,6 +125,8 @@
   (declare (type gpu gpu) (type u32 x y w h))
   (let ((n 0))
     (declare (type u32 n))
+    (when (and (> w 0) (> h 0))
+      (vram-display 2 x y w h))
     (when (and (> w 0) (> h 0) (= (present:present-raster-read x y w h) 0))
       (dotimes (j h)
         (dotimes (i w)
@@ -120,11 +136,19 @@
 
 (macrolet ((px-card () `(present:define-pixel-draws (px-card ,@(first *px-draws*)) ,@(rest *px-draws*)))) (px-card))
 
+(build-case
+  ;; these draw whole primitives, after the processor: GPU-DRAWN
+  ((:gpu-voodoo :gpu-pica))
+  (t (defun isa.psxgpu::vram-card-draw (p command from to)
+       (declare (type prim p) (type u32 command) (type s32 from to))
+       (px-card p command from to))))
+
 (defun gpu-drawn (gpu command)
-  "the primitive the processor drew, to the presenter: by its rules, or said in the abstract state to a card with other
+  "with --raster 1, the primitive the processor drew, to the presenter (with 2 the card has drawn it, part by part, in
+   VRAM-CARD-DRAW): by its rules, or said in the abstract state to a card with other
    means (src/present/vdraster.lisp), whose 2 is the part that the processor does: the rectangle it wants from VRAM"
   (declare (type prim gpu) (type u32 command) (ignorable command))
-  (when (= *vk-raster* 1)
+  (when (and (= *vk-raster* 1) (= *vram-card* 1))
     (build-case
       ((:gpu-voodoo :gpu-pica)
        (let ((r (present:present-raster-draw (gpu-gfx gpu))))
@@ -138,21 +162,9 @@
            (gpu-written gpu 0 (wrap 32 from) 1024 (wrap 32 (max 0 (- to from))))))))
   nil)
 
-(defun gpu-written (gpu x y w h)
-  "the rectangle, wrapped at VRAM's edges: up to four pieces"
-  (declare (type u32 x y w h) (ignorable gpu))
-  (when (and (= *vk-raster* 1) (> w 0) (> h 0))
-    (let* ((x0 (logand x 1023)) (y0 (logand y 511))
-           (w0 (min w (- 1024 x0))) (h0 (min h (- 512 y0)))
-           (w1 (- (min w 1024) w0)) (h1 (- (min h 512) h0)))
-      (raster-upload x0 y0 w0 h0)
-      (when (> w1 0) (raster-upload 0 y0 w1 h0))
-      (when (> h1 0) (raster-upload x0 0 w0 h1))
-      (when (and (> w1 0) (> h1 0)) (raster-upload 0 0 w1 h1))))
-  nil)
-
 (defun ps1-raster-check ()
   "the presenter's VRAM against the machine's: say how many pixels differ, the first of them -> that count"
+  (vram-display 2 0 0 1024 512)
   (if (/= (present:present-raster-read 0 0 1024 512) 0)
       0
       (let ((n 0) (first #xFFFFFFFF))
@@ -183,11 +195,20 @@
            (present:present-show-black))
           ;; 1: the presenter's memory cannot show it (24-bit on a Voodoo): the picture below
           ((and (= *vk-raster* 1)
+                (progn
+                  ;; what the processor wrote is uploaded before the card shows it; a 24-bit picture's columns are 1.5 halfwords
+                  (if (= *show-vram* 1)
+                      (vram-display 2 0 0 1024 512)
+                      (vram-display 2 (gpu-disp-x *gpu*) (gpu-disp-y *gpu*) (if (gpu-24bit-p *gpu*) (ash (+ (* 3 w) 1) -1) w) h))
+                  t)
                 (= (if (= *show-vram* 1)
                        (present:present-raster-show 0 0 1024 512 0)
                        (present:present-raster-show (gpu-disp-x *gpu*) (gpu-disp-y *gpu*) w h
                                                     (if (gpu-24bit-p *gpu*) 1 0)))
                    0))
            nil)
-          (t (ps1-show-pixels))))
+          (t (if (= *show-vram* 1)
+                 (gpu-processor-reads *gpu* 0 0 1024 512)
+                 (gpu-processor-reads *gpu* (gpu-disp-x *gpu*) (gpu-disp-y *gpu*) (if (gpu-24bit-p *gpu*) (ash (+ (* 3 w) 1) -1) w) h))
+             (ps1-show-pixels))))
   nil)

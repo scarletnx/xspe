@@ -1,0 +1,83 @@
+;;;; gpurects.lisp - the rectangles of a memory with two copies (src/core/gfx/gpuown.lisp): random accesses by either side or
+;;;; both, against one memory that takes every write at once.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+(declaim (type gpuown-rects *g*))
+(defparameter *g* (make-gpuown-rects))
+(declaim (type (simple-array (unsigned-byte 32) (8192)) *one* *two* *ref*))
+(defparameter *one* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *two* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ref* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type u32 *dice* *moved*))
+(defparameter *dice* 7)
+(defparameter *moved* 0)
+
+(defun rects-dice (n)
+  (declare (type u32 n))
+  (setq *dice* (logand (+ (* *dice* 1103515245) 12345) #x7FFFFFFF))
+  (mod (ash *dice* -12) n))
+
+(defun rects-move (to x y w h)
+  (declare (type u8 to) (type u32 x y w h))
+  (setq *moved* (+ *moved* (* w h)))
+  (dotimes (j h)
+    (dotimes (i w)
+      (let ((at (+ (* 128 (+ y j)) x i)))
+        (if (= to +gpuown-card+)
+            (setf (aref *two* at) (aref *one* at))
+            (setf (aref *one* at) (aref *two* at)))))))
+
+(define-gpuown-commands (rects *g* rects-move)
+  (read (x y w h) (:read x y w h))
+  (write (x y w h) (:write x y w h))
+  (whole (x y w h) (:whole x y w h)))
+
+(defun rects-run (commands)
+  "a memory of 128 by 64 in tiles of 8 by 4 -> the commands after which a read pixel was wrong on the side that read it"
+  (declare (type u32 commands))
+  (let ((bad 0))
+    (declare (type u32 bad))
+    (gpuown-rect-configure *g* 128 64 3 2)
+    (dotimes (n commands)
+      (let* ((side (+ 1 (rects-dice 3))) (how (rects-dice 3))
+             ;; past the edges too, and more than the memory is wide
+             (x (rects-dice 256)) (y (rects-dice 128))
+             (w (rects-dice (if (= (rects-dice 8) 0) 200 40))) (h (rects-dice (if (= (rects-dice 8) 0) 100 20))))
+        (declare (type u8 side how) (type u32 x y w h))
+        (case how
+          (0 (rects-read side x y w h))
+          (1 (rects-write side x y w h))
+          (t (rects-whole side x y w h)))
+        (dotimes (j (min h 64))
+          (dotimes (i (min w 128))
+            (let* ((at (+ (* 128 (mod (+ y j) 64)) (mod (+ x i) 128)))
+                   ;; a part's write keeps a bit of what was there
+                   (new (+ (* n 65536) at)))
+              (declare (type u32 at new))
+              (cond ((= how 0)
+                     (when (and (logbitp 0 side) (/= (aref *one* at) (aref *ref* at))) (setq bad (+ bad 1)))
+                     (when (and (logbitp 1 side) (/= (aref *two* at) (aref *ref* at))) (setq bad (+ bad 1))))
+                    ((= how 1)
+                     (when (logbitp 0 side) (setf (aref *one* at) (wrap 32 (+ (* 3 (aref *one* at)) new))))
+                     (when (logbitp 1 side) (setf (aref *two* at) (wrap 32 (+ (* 3 (aref *two* at)) new))))
+                     (setf (aref *ref* at) (wrap 32 (+ (* 3 (aref *ref* at)) new))))
+                    (t (when (logbitp 0 side) (setf (aref *one* at) new))
+                       (when (logbitp 1 side) (setf (aref *two* at) new))
+                       (setf (aref *ref* at) new))))))))
+    bad))
+
+(defun main ()
+  (let ((bad (rects-run 3000)))
+    (declare (type u32 bad))
+    (host-write-string "gpurects: 3000 accesses, wrong pixels ") (host-write-udec bad)
+    (host-write-string ", pixels moved ") (host-write-udec *moved*)
+    (host-newline))
+  ;; sizes that no tiles make
+  (host-write-string "gpurects: refused ")
+  (host-write-udec (+ (- 1 (gpuown-rect-configure *g* 100 64 3 2)) (- 1 (gpuown-rect-configure *g* 8192 8192 3 3))
+                      (- 1 (gpuown-rect-configure *g* 128 0 3 2))))
+  (host-write-string " of 3")
+  (host-newline)
+  0)

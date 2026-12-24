@@ -44,6 +44,9 @@
   (when (= (mod *frames* *present-every*) 0)
     (ps1-show))
   (when (and (/= *hash-every* 0) (= (mod *frames* *hash-every*) 0))
+    (gpu-processor-reads *gpu* (gpu-disp-x *gpu*) (gpu-disp-y *gpu*)
+                         (if (gpu-24bit-p *gpu*) (ash (+ (* 3 (gpu-display-width *gpu*)) 1) -1) (gpu-display-width *gpu*))
+                         (gpu-display-height *gpu*))
     (say 0 "frame " (udec *frames*) " hash " (hex (ps1-frame-hash) 16) " size "
          (udec (gpu-display-width *gpu*)) "x" (udec (gpu-display-height *gpu*))
          " draws " (udec (gpu-draws *gpu*))))

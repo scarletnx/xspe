@@ -22,6 +22,12 @@ xspe_lower_test(psxgpu_draw ${XSPE_CORE} ${XSPE_PSXGPU} ${psxgpu_draws})
 xspe_lower_test(psxgpu_lines ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
     ${PROJECT_SOURCE_DIR}/src/isa/psxgpu/loops.lisp ${PROJECT_SOURCE_DIR}/src/isa/psxgpu/line.lisp ${psxgpu_draws})
 
+# who has a part of VRAM, the processor or the card (own.lisp), the card's copy a second array, with faults planted in the copies
+set(psxgpu_own ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${XSPE_PSXGPU} ${PROJECT_SOURCE_DIR}/src/isa/psxgpu/own.lisp
+    ${psxgpu_t}/any.lisp ${psxgpu_t}/own.lisp)
+xspe_eval_test(psxgpu_own ${psxgpu_own} ${psxgpu_t}/run.lisp)
+xspe_lower_test(psxgpu_own ${psxgpu_own})
+
 # rastdiff.c builds against xps1emu's gpu.c, gpu_raster.c and gpu_defer.c
 # (XSPE_XPS1EMU_DIR, tests/isa/mips/tests.cmake) and writes the cases
 if(EXISTS ${XSPE_XPS1EMU_DIR}/gpu_raster.c)

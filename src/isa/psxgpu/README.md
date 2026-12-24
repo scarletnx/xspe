@@ -20,6 +20,7 @@ Package `ISA.PSXGPU` (uses `CL` and `CORE`). Pair name: `psxgpu`.
 | `pixel.lisp` | `defisa px`, `defpx`: the rules of a pixel as instructions, and the program a primitive's registers give |
 | `prim.lisp` | `defisa px-setup`, `defisa px-row`: what is worked out once for a primitive, and once for each of its rows |
 | `draw.lisp` | `gpu-draw`: a primitive into VRAM by those rules, and the time it takes; `gpu-block`: a fill or a copy; `gpu-transfer`, `gpu-upload-pixel`: what goes between the CPU and VRAM |
+| `own.lisp` | who has a part of VRAM where a card keeps a copy of it: the rectangle that each command reads and writes, and from that what is uploaded, read back and when (`src/core/gfx/gpuown.lisp`); loaded by a machine with a presenter and by its test |
 | `loops.lisp`, `line.lisp` | the pixel's rules as loops over lines of 64 pixels, and `px-draw-part` through them, for a kit |
 
 ## The command form

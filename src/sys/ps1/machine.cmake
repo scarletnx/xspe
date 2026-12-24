@@ -34,8 +34,9 @@ set(XSPE_MACHINE_HLE_AREAS sys/ps1/bios)
 set(XSPE_MACHINE_PIXELS psxgpu:px)
 set(XSPE_MACHINE_LOOPS psxgpu:px-loops:src/isa/psxgpu/loops.lisp)
 set(XSPE_MACHINE_GPUS vk mtl voodoo pica)
-# the GPU's pixels in lines, by the loops that the kit's build writes; the picture shown; the entry
-set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/psxgpu/line.lisp ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# the GPU's pixels in lines, by the loops that the kit's build writes; who has a part of VRAM; the picture shown; the entry
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/psxgpu/line.lisp ${CMAKE_CURRENT_LIST_DIR}/../../isa/psxgpu/own.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
 # (cmake/lv2plat.cmake), 0xOFFSET+MIB each: the RAM and its mirrors, the scratchpad and the registers, the BIOS's,
 # staging's start (src/lib/util.lisp). The GPU's memory is no part of guest memory

@@ -47,7 +47,7 @@
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the displayed picture every N frames (default 0: never)")
   (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N; default 1)" :range (1 nil))
   (:flag "--show-vram" *opt-vram* "show all of VRAM instead of the display area")
-  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on the GPU host too (Vulkan: exactly; the Voodoo: planned with the CPU), VRAM shown from there (default 0 on Vulkan, 1 on the Voodoo; 0: in software only)" :range (0 1))
+  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on the GPU host too (Vulkan: exactly; the Voodoo: planned with the CPU), VRAM shown from there; 2 (Vulkan): the card alone draws what it takes, and VRAM is read back when the processor needs it (default 0 on Vulkan, 1 on the Voodoo; 0: in software only)" :range (0 2))
   (:number "--raster-check" *opt-raster-check* "N" "with --raster 1: every N frames, Vulkan's VRAM against the reference's (default 0: never)")
   (:number "--raster-check-draws" *opt-raster-check-draws* "N" "with --raster 1: after each primitive the GPU host drew, its rectangle against the reference's; the first N that differ are named with their state (default 0: never)")
   (:number "--cpi" *opt-cpi* "N" "CPU cycles every instruction takes, 1 to 64, instead of the R3000A's costs (default: those, 1 from the instruction cache, a fetch from RAM or the BIOS ROM at its access time, and a load's wait for its memory)" :range (1 64))
@@ -92,9 +92,18 @@
          (option-error
            (host-write-string "--exe side-loads IMAGE with the HLE BIOS, and --bios puts a BIOS image in the ROM: give one"))
          -1)
-        ((and (= *opt-raster* 1) (= *opt-no-gpu* 1) (build-case (:gpu-voodoo nil) (:gpu-pica nil) (t t)))
+        ((and (= *opt-raster* 2) (build-case (:gpu-voodoo t) (:gpu-pica t) (t nil)))
          (option-error
-           (host-write-string "--raster 1 draws the GPU's primitives on the presenter, and --no-gpu opens none"))
+           (host-write-string "--raster 2 has the card draw alone, which this GPU host does not do: --raster 1 is its most"))
+         -1)
+        ((and (/= *opt-raster* 0) (= *opt-no-gpu* 1) (build-case (:gpu-voodoo nil) (:gpu-pica nil) (t t)))
+         (option-error
+           (host-write-string "--raster draws the GPU's primitives on the presenter, and --no-gpu opens none: --raster is ")
+           (host-write-udec *opt-raster*))
+         -1)
+        ((and (or (/= *opt-raster-check* 0) (/= *opt-raster-check-draws* 0)) (= *opt-raster* 2))
+         (option-error
+           (host-write-string "--raster 2 draws nothing on the processor to compare with: --raster-check and --raster-check-draws take --raster 1"))
          -1)
         ((and (/= *opt-raster-check* 0) (= *opt-raster* 0))
          (option-error
@@ -127,8 +136,10 @@
 
 (defun machine-open ()
   "the presenter is open: with --raster 1 the GPU's primitives are drawn on it too"
-  (when (= *opt-raster* 1)
+  (when (/= *opt-raster* 0)
     (let ((v (sys.ps1::ps1-raster-open)))
+      (when (= v 0)
+        (setq isa.psxgpu:*vram-card* *opt-raster*))
       (unless (= v 0)
         (say 0 "run: no rasterizer on the GPU host (" (dec v) "): VRAM is drawn in software only"))))
   0)
@@ -153,7 +164,8 @@
       (sys.ps1::card-changed p)
       (sys.ps1.bios::bu-changed p)))
   (when (= sys.ps1::*vk-raster* 1)
-    (sys.ps1::raster-upload 0 0 1024 512))
+    (sys.ps1::raster-upload 0 0 1024 512)
+    (isa.psxgpu:vram-new))
   nil)
 
 (defun machine-status ()

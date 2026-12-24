@@ -240,6 +240,10 @@ elseif(XSPE_GPU STREQUAL "nvrm")
 else()
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VK})
 endif()
+# a machine with a video memory on both sides asks on every host who has a part of it (../core/gfx/gpuown.lisp)
+if(NOT "${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp" IN_LIST XSPE_LISP)
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp)
+endif()
 # What a machine's pair can take of the presenter: its files.cmake reads these, never XSPE_GPU (check-sys.py)
 #   XSPE_PRESENT_SWRASTER      the shared software rasterizer takes the machine's draws (swraster.lisp, swshade.lisp's
 #                              hooks): on the CPU (with nvrm and d3dkmt_nv too), and where an AMD GPU or an Adreno draws its triangles

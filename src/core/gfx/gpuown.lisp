@@ -13,6 +13,10 @@
 ;;;; page still land the owner.  Non-CPU-addressable GPU machines (such as PS1/PS2
 ;;;; VRAM transfer-command machines) call gpuown-configure with page-size = 0 and
 ;;;; drive gpuown-touch directly from DMA/transfer commands.
+;;;;
+;;;; The second part is for a 2D memory with a copy on each side (the processor's and the card's): a grid of tiles that says
+;;;; which side is ahead in each, the rectangles that an access has to copy first (gpuown-rect), and the form that names
+;;;; what each command of a machine reads and writes (define-gpuown-commands), from which the copies follow.
 
 (in-package :core)
 
@@ -31,7 +35,11 @@
             go-bytes-saved go-bytes-landed go-present-seq
             gpuown-configure gpuown-reset gpuown-advance-present gpuown-granule-cooldown-p
             gpuown-watch gpuown-begin gpuown-lookup gpuown-trapped-p
-            gpuown-touch gpuown-release gpuown-invalidate)))
+            gpuown-touch gpuown-release gpuown-invalidate
+            gpuown-rects make-gpuown-rects gpuown-rect-configure gpuown-rect
+            gr-owner gr-owned gr-move-x gr-move-y gr-move-w gr-move-h gr-move-to
+            +gpuown-cpu+ +gpuown-card+ +gpuown-both+ +gpuown-read+ +gpuown-write+ +gpuown-whole+
+            define-gpuown-commands)))
 
 (defconstant +gpuown-max+ 512)
 (defconstant +gpuown-granule-shift+ 16)
@@ -586,3 +594,117 @@
           (setq removed (+ removed 1)))))
     (setf (go-lower-trap o) (if (and (> removed 0) (= (gpuown-trapped-p o base size) 0)) 1 0))
     removed))
+
+;;; ---- a 2D memory with a copy on the processor and one on the card ----------------------------------------------
+;;; A tile's owner is the side whose copy is ahead, 0 when both copies are equal. Sides are bits, so that a command which
+;;; both sides do is +GPUOWN-BOTH+. A rectangle wraps at the memory's edges.
+
+(defconstant +gpuown-cpu+ 1)
+(defconstant +gpuown-card+ 2)
+(defconstant +gpuown-both+ 3)
+(defconstant +gpuown-read+ 0)           ; the pixels are read
+(defconstant +gpuown-write+ 1)          ; some of them are written, or read and written
+(defconstant +gpuown-whole+ 2)          ; every one of them is written and none is read
+(defconstant +gpuown-tiles+ 1024)
+
+(defstruct (gpuown-rects (:conc-name gr-))
+  (width 0 :type u32) (height 0 :type u32)
+  (x-shift 0 :type u8) (y-shift 0 :type u8)
+  (across 0 :type u32) (down 0 :type u32)       ; tiles in a row and in a column
+  (owned 0 :type u32)                           ; tiles whose owner is not 0
+  (owner (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (1024)))
+  ;; what the last GPUOWN-RECT has to copy, each to the side GR-MOVE-TO from the other
+  (moves 0 :type u32)
+  (move-x (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (1024)))
+  (move-y (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (1024)))
+  (move-w (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (1024)))
+  (move-h (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (1024)))
+  (move-to (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (1024))))
+
+(defun gpuown-rect-configure (g width height x-shift y-shift)
+  "a memory of WIDTH by HEIGHT pixels, both copies equal, in tiles of 2^X-SHIFT by 2^Y-SHIFT -> 1, or 0 where the sizes are
+   not multiples of the tile's or make more than 1024 tiles"
+  (declare (type gpuown-rects g) (type u32 width height) (type u8 x-shift y-shift))
+  (let ((across (ash width (- x-shift))) (down (ash height (- y-shift))))
+    (declare (type u32 across down))
+    (if (or (= across 0) (= down 0) (/= (ash across x-shift) width) (/= (ash down y-shift) height) (> (* across down) +gpuown-tiles+))
+        0
+        (progn
+          (setf (gr-width g) width (gr-height g) height (gr-x-shift g) x-shift (gr-y-shift g) y-shift
+                (gr-across g) across (gr-down g) down (gr-owned g) 0 (gr-moves g) 0)
+          (fill (gr-owner g) 0)
+          1))))
+
+(defun gpuown-move (g x y w h to)
+  "the tiles of this rectangle are to be copied to the side TO: joined to an earlier rectangle where the two make one"
+  (declare (type gpuown-rects g) (type u32 x y w h) (type u8 to))
+  (let ((n (gr-moves g)))
+    (declare (type u32 n))
+    (dotimes (k n)
+      (when (= (aref (gr-move-to g) k) to)
+        ;; the next tile of a row
+        (when (and (= (aref (gr-move-y g) k) y) (= (aref (gr-move-h g) k) h) (= (+ (aref (gr-move-x g) k) (aref (gr-move-w g) k)) x))
+          (setf (aref (gr-move-w g) k) (+ (aref (gr-move-w g) k) w))
+          (return-from gpuown-move nil))
+        ;; the same columns one row further
+        (when (and (= (aref (gr-move-x g) k) x) (= (aref (gr-move-w g) k) w) (= (+ (aref (gr-move-y g) k) (aref (gr-move-h g) k)) y))
+          (setf (aref (gr-move-h g) k) (+ (aref (gr-move-h g) k) h))
+          (return-from gpuown-move nil))))
+    (setf (aref (gr-move-x g) n) x (aref (gr-move-y g) n) y (aref (gr-move-w g) n) w (aref (gr-move-h g) n) h
+          (aref (gr-move-to g) n) to (gr-moves g) (+ n 1)))
+  nil)
+
+(defun gpuown-rect (g side x y w h how)
+  "SIDE is about to access the rectangle X, Y, W, H as HOW says -> how many rectangles have to be copied first (GR-MOVE-X,
+   -Y, -W, -H, each to the side GR-MOVE-TO from the other one). The tiles' owners are those after the access"
+  (declare (type gpuown-rects g) (type u8 side how) (type u32 x y w h))
+  (setf (gr-moves g) 0)
+  (when (or (= w 0) (= h 0) (and (= how +gpuown-read+) (= (gr-owned g) 0)))
+    (return-from gpuown-rect 0))
+  (let* ((width (gr-width g)) (height (gr-height g)) (xs (gr-x-shift g)) (ys (gr-y-shift g))
+         (tw (ash 1 xs)) (th (ash 1 ys)) (across (gr-across g)) (down (gr-down g))
+         (x0 (mod x width)) (y0 (mod y height))
+         (wc (min w width)) (hc (min h height))
+         (nx (min across (+ (ash (+ (mod x0 tw) (- wc 1)) (- xs)) 1)))
+         (ny (min down (+ (ash (+ (mod y0 th) (- hc 1)) (- ys)) 1)))
+         (owners (gr-owner g)))
+    (declare (type u32 width height tw th across down x0 y0 wc hc nx ny) (type u8 xs ys))
+    (dotimes (j ny)
+      (let* ((ty (mod (+ (ash y0 (- ys)) j) down))
+             (full-y (<= (+ (mod (- (+ (ash ty ys) height) y0) height) th) hc))
+             (full-y (or (= hc height) full-y)))
+        (declare (type u32 ty) (type boolean full-y))
+        (dotimes (i nx)
+          (let* ((tx (mod (+ (ash x0 (- xs)) i) across))
+                 (at (+ tx (* ty across)))
+                 (owner (aref owners at))
+                 (full (and full-y (or (= wc width) (<= (+ (mod (- (+ (ash tx xs) width) x0) width) tw) wc))))
+                 (new owner))
+            (declare (type u32 tx at) (type u8 owner new) (type boolean full))
+            (when (and (/= owner 0) (/= owner side) (not (and (= how +gpuown-whole+) full)))
+              (gpuown-move g (ash tx xs) (ash ty ys) tw th (- 3 owner))
+              (setq new 0))
+            (unless (= how +gpuown-read+)
+              (setq new (if (= side +gpuown-both+) 0 side)))
+            (unless (= new owner)
+              (when (= owner 0) (setf (gr-owned g) (+ (gr-owned g) 1)))
+              (when (= new 0) (setf (gr-owned g) (- (gr-owned g) 1)))
+              (setf (aref owners at) new)))))))
+  (gr-moves g))
+
+(defmacro define-gpuown-commands ((prefix grid move) &body commands)
+  "COMMANDS, each (NAME (ARG ...) USE ...), a USE being (:read X Y W H), (:write X Y W H) or (:whole X Y W H): what the command
+   reads, writes in part, and writes every pixel of. Each makes a function PREFIX-NAME of the side that does the command and
+   ARG ..., all u32, to be called before the command touches the memory: it calls (MOVE TO X Y W H) for each rectangle
+   that has to be copied to the side TO first, its reads' before its writes'"
+  `(progn
+     ,@(loop for (name args . uses) in commands collect
+             `(defun ,(intern (format nil "~A-~A" prefix name) (symbol-package prefix)) (side ,@args)
+                (declare (type u8 side) (type u32 ,@args))
+                ,@(loop for kind in '((:read +gpuown-read+) (:write +gpuown-write+) (:whole +gpuown-whole+)) append
+                        (loop for (how x y w h) in uses
+                              when (eq how (first kind))
+                              collect `(dotimes (i (gpuown-rect ,grid side ,x ,y ,w ,h ,(second kind)))
+                                         (,move (aref (gr-move-to ,grid) i) (aref (gr-move-x ,grid) i) (aref (gr-move-y ,grid) i)
+                                                (aref (gr-move-w ,grid) i) (aref (gr-move-h ,grid) i)))))
+                nil))))

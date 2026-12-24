@@ -67,10 +67,39 @@
   (declare (type prim p) (type u32 command) (type s32 from to))
   (px-draw-one-by-one p command from to))
 
+(defun px-charge-part (p command from to)
+  "the drawing time of a part that the card draws: what DO-PX-PIXELS charges"
+  (declare (type prim p) (type u32 command) (type s32 from to))
+  (if (= (bit-field command 29 3) 2)
+      (gpu-charge p (* 2 (pixel-steps-of p)))
+      (loop for r from from below to do
+        (setf (pixel-y p) (wrap 32 r))
+        (px-row-step p command)
+        (gpu-charge p (px-row-time p command))))
+  nil)
+
+;;; a machine with a card defines these (own.lisp): before VRAM is read or written, and who draws a part. The tests' judge
+;;; knows none of them
+(declaim (notinline gpu-before-take gpu-card-part gpu-before-block gpu-before-transfer))
+(defun gpu-before-take (p command)
+  (declare (type prim p) (type u32 command) (ignorable p command))
+  nil)
+(defun gpu-card-part (p command from to)
+  "-> 1 when the card alone draws this part"
+  (declare (type prim p) (type u32 command) (type s32 from to) (ignorable p command from to))
+  0)
+(defun gpu-before-block (p command sx sy x y w h)
+  (declare (type prim p) (type u32 command sx sy x y w h) (ignorable p command sx sy x y w h))
+  nil)
+(defun gpu-before-transfer (p command x y w h)
+  (declare (type prim p) (type u32 command x y w h) (ignorable p command x y w h))
+  nil)
+
 (defun px-draw (p command more)
   "the primitive of the abstract state, whose first word is COMMAND, into VRAM; MORE: the time that a quad's second triangle takes
    to begin"
   (declare (type prim p) (type u32 command more))
+  (gpu-before-take p command)
   (px-take p command)
   (px-assemble p command 0)
   (do-px-parts (p command from to)
@@ -82,7 +111,9 @@
       (setf (gpu-draws p) (wrap 64 (+ (gpu-draws p) 1))))
     ;; a line's columns in the drawing area are the same in each of its rows, so all that its pixels share is there before them
     (when (= (bit-field command 29 3) 2) (setf (pixel-y p) (wrap 32 from)) (px-row-step p command))
-    (px-draw-part p command from to))
+    (if (= (gpu-card-part p command from to) 1)
+        (px-charge-part p command from to)
+        (px-draw-part p command from to)))
   nil)
 
 (declaim (notinline gpu-draw))         ; the tests' judge takes its place (tests/isa/psxgpu/before.lisp)
@@ -103,6 +134,9 @@
     (when fill (gpu-charge p 46))
     (if fill (px-block p command one 0 two) (px-block p command two one three))
     (px-assemble p command 0)
+    (gpu-before-block p command (logand one 1023) (logand (ash one -16) 511)
+                      (aref (prim-ex p) 0) (wrap 32 (prim-row0 p))
+                      (wrap 32 (- (aref (prim-ex p) 1) (aref (prim-ex p) 0))) (wrap 32 (- (prim-row1 p) (prim-row0 p))))
     (setq pixels (gpu-pixels p))
     (px-draw-part p command (sext 32 (prim-row0 p)) (sext 32 (prim-row1 p)))
     (unless fill (setf (gpu-pixels p) pixels)))         ; a copy's are not counted as drawn
@@ -120,6 +154,7 @@
   (declare (type prim p) (type u32 command at size))
   (px-block p command at 0 size)
   (let* ((x (aref (prim-ex p) 0)) (y (prim-row0 p)) (w (- (aref (prim-ex p) 1) x)) (h (- (prim-row1 p) y)))
+    (gpu-before-transfer p command x (wrap 32 y) (wrap 32 w) (wrap 32 h))
     (if (= (bit-field command 29 3) 5)
         (progn (px-assemble p command 0)
                (setf (gpu-xfer-x p) x (gpu-xfer-y p) y (gpu-xfer-w p) w (gpu-xfer-h p) h (gpu-xfer-i p) 0 (gpu-xfer-n p) (* w h)))

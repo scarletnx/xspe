@@ -1,0 +1,6 @@
+own: 80 commands, the first wrong one 0; parts the card drew 31, refused 12; uploads 17, read backs 28
+fault 1: planted 1, found at command 5
+fault 2: planted 1, found at command 7
+fault 3: planted 1, found at command 12
+fault 4: planted 1, found at command 5
+[exit 0]
