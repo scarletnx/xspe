@@ -15,6 +15,7 @@
 ;;;;
 ;;;;   :ram PLACE       guest memory from PLACE on; :rom PLACE the same, never written. A package with a MEM-WRITE of
 ;;;;                    its own (one that tells a recompiler of stores into code) has its own called here too
+;;;;   :wide t          (with :ram or :rom) PLACE is one of the wide space (WMEM-READ, mem.lisp), not of the flat 4 GiB
 ;;;;   :value PLACE     a place (a variable, an array's element): the read gives it, the write stores V there,
 ;;;;                    under :store-mask M when only those bits are kept
 ;;;;   :read FORM       the device's answer, with OFF (from the line's first byte), A (the address) and BYTES; a
@@ -29,7 +30,7 @@
 ;;;;   :mirror N        the line shows N bytes again and again (N a power of two: address bits that nobody decodes)
 ;;;;   :from FORM       the bank: what is added to OFF, after :mirror
 ;;;;   :wraps FORM      the chip is so many bytes long and begins again past them
-;;;;   :limit FORM      the memory ends there: past it the next line answers
+;;;;   :limit FORM      the memory has so many bytes from PLACE: an access that passes them is the next line's, whole
 ;;;;
 ;;;;   :window (BASE BYTES)   the line lies where a register says (a TCM, a base address register): BYTES from BASE now,
 ;;;;                    both forms of the state. OFF counts from there. The line's own BASE and SIZE are all the places
@@ -61,7 +62,8 @@
 ;;;;
 ;;;; Options:
 ;;;;
-;;;;   :bits N          how wide the address is (:mask M where the bits that count are not the lowest ones)
+;;;;   :bits N          how wide the address is, at most 60 (:mask M where the bits that count are not the lowest ones).
+;;;;                    Over 32 A is a u64 in every function and form, OFF too
 ;;;;   :sizes (8 ...)   the accesses there are; :order :be or :le; :width W the whole bus's
 ;;;;   :aligned t       no access crosses its own size (the CPU sees to it). Else an access that crosses the end of a
 ;;;;                    line, or of its mirror, is two of half the size. :aligned :even: the bus has no address bit 0,
@@ -100,6 +102,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(defbusmap find-busmap busmap-edges))
 
+  (defparameter *bus-top* #xFFFFFFFF "the last address of the map that is being made")
+
+  (defun bus-address-type (&optional (top *bus-top*)) (if (> top #xFFFFFFFF) 'u64 'u32))
+
   (defparameter *busmaps* nil "(PREFIX OPTIONS LINES) of each map, the last declared first")
 
   (defun find-busmap (prefix)
@@ -113,7 +119,7 @@
   (defparameter *bus-line-words*
     '(:ram :rom :value :store-mask :read :write :access :mirror :from :wraps :limit :when :also :width :part
       :before-read :before-write :before :after-read :after-write :after :quiet :peek :share :lane :sizes
-      :window :count :stride))
+      :window :count :stride :wide))
 
   ;; the words of a decision: a line says it, a form must not
   (defparameter *bus-deciding* '(if cond case ecase when unless and or typecase lambda loop dolist dotimes let let* progn))
@@ -163,6 +169,9 @@
         (when (eq (first kinds) :device)
           (dolist (key '(:from :wraps :limit))
             (when (getf props key) (error "DEFBUSMAP ~S: ~S is a device and has a memory's ~S" prefix name key))))
+        (when (and (getf props :wide) (eq (first kinds) :device)) (error "DEFBUSMAP ~S: ~S is :wide and no memory" prefix name))
+        (when (and (not (eq (first kinds) :device)) (not (or (getf props :wide) mirror (getf props :window))) (> (- hi lo) #x100000000))
+          (error "DEFBUSMAP ~S: ~S has ~X bytes, more than the flat 4 GiB: :wide" prefix name (- hi lo)))
         (when (and mirror (not (and (integerp mirror) (= 0 (logand mirror (1- mirror))))))
           (error "DEFBUSMAP ~S: ~S mirrors ~S bytes, no power of two" prefix name mirror)))
       (let ((lane (getf props :lane)) (sizes (getf props :sizes)))
@@ -318,10 +327,10 @@ the space is one too: the access goes on at 0"
   (defun bus-access-names (line n value &optional word)
     "what the names in a line's forms stand for: the access of N bits, or the WORD (its bits) that it is a part of"
     (let ((low (if word (1- (floor word 8)) 0)) (off (bl-off line)))
-      `(("OFF" . ,(if word `(logand ,off ,(logxor low #xFFFFFFFF)) off))
+      `(("OFF" . ,(if word `(logand ,off ,(logxor low (max *bus-top* #xFFFFFFFF))) off))
         ("A" . ,(cond ((not word) 'a)
                       ((bl line :window) `(- a (logand ,off ,low)))
-                      (t `(logand a ,(logxor low #xFFFFFFFF)))))
+                      (t `(logand a ,(logxor low (max *bus-top* #xFFFFFFFF))))))
         ("BYTES" . ,(floor (or word n) 8)) ("V" . ,value))))
 
   (defun bus-device-form (names key form)
@@ -355,7 +364,7 @@ the space is one too: the access goes on at 0"
                        (t (let ((m (bl line :store-mask))) `(setf ,place ,(if m `(logand v ,m) 'v)))))))
         (if write
             `(progn ,@(around :before-write :before 'v)
-                    ,(cond ((bl line :ram) `(,(bus-memory-name "MEM-WRITE") ,n (+ ,(bl line :ram) pos) v ,order))
+                    ,(cond ((bl line :ram) `(,(bus-memory-name (if (bl line :wide) "WMEM-WRITE" "MEM-WRITE")) ,n (+ ,(bl line :ram) pos) v ,order))
                            ((and word (not (eq (bl line :write) :ignored)))
                             `(let* ((shift ,shift) (old ,(device word))
                                     (v (logior (logand old (lognot (ash ,(1- (ash 1 n)) shift))) (ash v shift))))
@@ -364,7 +373,7 @@ the space is one too: the access goes on at 0"
                            (t (store)))
                     ,@(around :after-write :after 'v)
                     nil)
-            (let ((read (cond ((bl-memory line) `(,(bus-memory-name "MEM-READ") ,n (+ ,(bl-memory line) pos) ,order))
+            (let ((read (cond ((bl-memory line) `(,(bus-memory-name (if (bl line :wide) "WMEM-READ" "MEM-READ")) ,n (+ ,(bl-memory line) pos) ,order))
                               (word `(let ((shift ,shift) (word ,(device word)))
                                        (declare (type (integer 0 ,(- word n)) shift) (type ,(bus-size-type word) word))
                                        (ldb (byte ,n 0) (ash word (- shift)))))
@@ -400,15 +409,15 @@ the space is one too: the access goes on at 0"
           (when (and limit) (setq body `(if (<= (+ pos ,bytes) ,limit) ,body ,(if (eq dir :write) `(progn ,next nil) next))))
           (when memory
             (let ((pos (if from `(+ ,from ,(bl-off l)) (bl-off l))))
-              (setq body `(let ((pos ,(if wraps `(mod ,pos ,wraps) pos))) (declare (type u32 pos)) ,body))))
+              (setq body `(let ((pos ,(if wraps `(mod ,pos ,wraps) pos))) (declare (type ,(if (bl l :wide) 'u64 'u32) pos)) ,body))))
           (cond ((bl l :window)
                  ;; WIN is the place in the window, far above LEN for an address before it
                  (destructuring-bind (base len) (bl l :window)
                    (let ((cross (and (> bytes 1) (not aligned))))
-                     `(let ((win (logand (- a ,base) #xFFFFFFFF)) (len ,len))
-                        (declare (type u32 win len))
+                     `(let ((win (logand (- a ,base) ,(max *bus-top* #xFFFFFFFF))) (len ,len))
+                        (declare (type ,(bus-address-type) win len))
                         (if (and ,@tests ,(if cross
-                                              `(or (< win len) (and (>= win ,(- #x100000001 bytes)) (/= len 0)))
+                                              `(or (< win len) (and (>= win ,(- (+ (max *bus-top* #xFFFFFFFF) 2) bytes)) (/= len 0)))
                                               '(< win len)))
                             ,(if cross `(if (<= (+ win ,bytes) len) ,body ,split) body)
                             ,next)))))
@@ -436,9 +445,9 @@ the space is one too: the access goes on at 0"
 
   (defun bus-access-defun (name dir n body mask)
     `(defun ,name (a ,@(when (eq dir :write) '(v)))
-       (declare (type u32 a) ,@(when (eq dir :write) `((type ,(bus-size-type n) v))))
+       (declare (type ,(bus-address-type mask) a) ,@(when (eq dir :write) `((type ,(bus-size-type n) v))))
        (let ((a ,(if (= mask #xFFFFFFFF) 'a `(logand a ,mask))))
-         (declare (type u32 a) (ignorable a))
+         (declare (type ,(bus-address-type mask) a) (ignorable a))
          ,body)
        ,@(when (eq dir :write) '(nil))))
 
@@ -507,9 +516,10 @@ the space is one too: the access goes on at 0"
 
   (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p flat let)
     "the bus functions of a whole table"
-    (let* ((space (ash 1 bits)) (mask (or mask (1- space)))
+    (let* ((space (ash 1 bits)) (*bus-top* (1- space)) (mask (or mask (1- space)))
            (all (mapcar (lambda (l) (parse-bus-line prefix bits l)) (bus-rows prefix lines)))
            (forms nil))
+      (unless (<= 1 bits 60) (error "DEFBUSMAP ~S: ~S address bits, and 1 to 60 are built" prefix bits))
       (unless lines (error "DEFBUSMAP ~S: no line" prefix))
       (when (and (eq (symbol-package prefix) (find-package :core)) (not (eq *package* (find-package :core))))
         (error "DEFBUSMAP ~S: the name is CORE's, so its functions would be: call it ~A-MAP" prefix prefix))
