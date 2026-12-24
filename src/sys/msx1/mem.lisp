@@ -133,8 +133,6 @@
   (ppi-ctrl #xAB 1 :read (ppi-read 3) :write (ppi-write 3 v)
             :after-write (progn (isa.z80::z80-rec-invalidate) (msx1-kbd-latch))))
 
-;;; BY HAND (#1259): true for the whole space when the cartridge's slot is selected, also where a read gives FFh.
-;;; Wanted: DEFBUSMAP's :rom-p.
 (defun msx1-slot-of (addr)
   "primary slot number (0..3) selected for 16-bit address ADDR via i8255 Port A"
   (declare (type u16 addr))
@@ -142,6 +140,8 @@
     (declare (type u8 page))
     (logand (ash (ppi-out-a) (- (* page 2))) 3)))
 
+;;; BY HAND (#1259): true for the whole space when the cartridge's slot is selected, also where a read gives FFh.
+;;; Wanted: DEFBUSMAP's :rom-p.
 (defun isa.z80::z80-rec-code-p (addr)
   (declare (type u32 addr))
   (let* ((a (logand addr #xFFFF))
