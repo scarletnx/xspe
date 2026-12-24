@@ -138,6 +138,13 @@ TO_ROW = """(defun toy-row-write (row a v)
   nil)
 """
 
+TO_WIDE = """(defun toy-wide-write (a v)
+  (declare (type u16 a) (type u32 v))
+  (when (logbitp 0 a) (setf (chip-port *chip*) v))
+  nil)
+"""
+TO_FAR = "(defun toy-far-read (a) (declare (type u16 a)) (aref *keys* (- a #xE00)))\n"
+
 TO_CLEAR = """(declaim (type (simple-array u32 (4)) *raised*))
 (defparameter *raised* (make-array 4 :element-type 'u32 :initial-element 0))
 (defun toy-ack-write (off v)
@@ -267,6 +274,10 @@ CASES = [
      [], 0, '*latch* is never 0; the old side does not run else'),
     ('an argument that the old side stops on', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
      [('(defun toy-write8', TO_ROW + '(defun toy-write8')], [], 0, 'row of toy-row-write is below 3'),
+    ('an argument that the old side takes as a byte alone', [('(defun toy-write8', TO_WIDE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_WIDE + '(defun toy-write8')], [], 0, 'v of toy-wide-write is below 256'),
+    ('an address that the old side stops on', [('(defun toy-write8', TO_FAR + '(defun toy-write8')],
+     [('(defun toy-write8', TO_FAR + '(defun toy-write8')], [], 1, "--among 'toy-far-read.a=LOW..HIGH/STEP' where its callers"),
     ('an argument compared with a number', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
      [('(defun toy-write8', TO_ROW.replace('(< row 2)', '(< row 1)') + '(defun toy-write8')], [], 1, 'in toy-row-write'),
     ('what a macro of another file calls', [('(setf (aref *keys* 3) v)', '(toy-ring v)')], [('(setf (aref *keys* 3) v)', '(toy-ring 0)')],
