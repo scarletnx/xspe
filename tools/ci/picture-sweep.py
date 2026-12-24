@@ -509,10 +509,17 @@ def place_faults(text: str):
     WORDS BITS), (reg NAME A) of a DEFREGS' file of 512 or more. The place stays in the memory, so what shows is the pixels"""
     forms = read_forms(text)
     layers, files = {}, {}
-    for form in forms:
-        for k in form.kids[1:] if form.kids else []:
-            if form.head() == 'deflayers' and k.head() == ':memory':
+
+    def memories(n):
+        # a DEFLAYERS may be what a DEFMACRO writes: its (:memory ...) lies within
+        for k in n.kids or []:
+            if n.head() == 'deflayers' and k.head() == ':memory':
                 layers[k.kids[1].text.lower()] = (int(k.kids[2].text), int(k.kids[3].text))
+            memories(k)
+
+    for form in forms:
+        memories(form)
+        for k in form.kids[1:] if form.kids else []:
             if form.head() == 'defregs' and k.kids:
                 said = [x.text.lower() for x in k.kids]
                 if ':count' in said and ':width' in said and ':alias' not in said and int(said[said.index(':count') + 1]) >= 512:
@@ -541,8 +548,9 @@ def place_faults(text: str):
         for k in n.kids:
             walk(k)
 
-    for form in forms:
-        if form.head() in ('deflayers', 'definsn', 'defmacro'):
+    for form in [g for f in forms for g in (f.kids[2:] if f.head() == 'eval-when' else [f])]:
+        # and a DEFUN of a description, which writes layers for its DEFMACRO
+        if form.head() in ('deflayers', 'definsn', 'defmacro') or (form.head() == 'defun' and layers):
             for k in form.kids[2:]:
                 walk(k)
     return out

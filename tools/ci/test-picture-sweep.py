@@ -47,6 +47,11 @@ same('a layer\'s places', places('(deflayers a "" (:memory m 1024 8) (:memory p 
      [('(m (+ 9 x) y)', '(m (logand (logxor 256 (+ (+ 9 x) y)) 1023))', 'm', 'm^256'), ('(m (+ 9 x) y)', '(m (logand (logxor 512 (+ (+ 9 x) y)) 1023))', 'm', 'm^512'),
       ('(m (+ 9 x) y)', '(logand (p (mod (+ (+ 9 x) y) 40)) 255)', 'm', 'p'),
       ('(p n)', '(p (mod (logxor 32 n) 40))', 'p', 'p^32'), ('(p n)', '(logand (m (logand n 1023)) 65535)', 'p', 'm')])
+# a description that a macro writes: its memories lie inside the DEFMACRO
+same('a macro\'s places', places('(defmacro d (name) `(deflayers ,name "" (:memory m 1024 8) (:layer l (:at (m x) y))))'),
+     [('(m x)', '(m (logand (logxor 256 x) 1023))', 'm', 'm^256'), ('(m x)', '(m (logand (logxor 512 x) 1023))', 'm', 'm^512')])
+# and the DEFUN of the description that writes layers for it, inside EVAL-WHEN
+same('a helper\'s places', len(places('(eval-when () (defun l () `((:layer l (:at (m x) y))))) (defmacro d () `(deflayers a "" (:memory m 1024 8) ,@(l)))')), 2)
 same('a register file\'s', places('(defregs a (m :count 512 :width 8) (r :count 4 :width 8)) (definsn a b "1" (set-reg r 0 (reg m (reg r 1))))'),
      [('(reg m (reg r 1))', '(reg m (logand (logxor 256 (reg r 1)) 511))', 'm', 'm^256')])
 
