@@ -3,4 +3,4 @@
 
 (defpackage :isa.tilevid
   (:use :cl :core)
-  (:export #:cave))
+  (:export #:cave #:f2))
