@@ -129,14 +129,14 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | Machine | Processor | Kind | In xspe | Source if missing |
 |---|---|---|---|---|
 | `dreamcast` | SH-4 | CPU | yes: `sh`, model `sh4` | |
-| `dreamcast` | PowerVR2 (CLX2) and its tile accelerator | GPU commands (display lists) | no: `tile` is Tilera's VLIW CPU, not PowerVR2 | KallistiOS' `dc/pvr.h` (KOS licence, BSD-style) *(unverified)*; hand |
+| `dreamcast` | PowerVR2 (CLX2) and its tile accelerator | GPU commands (display lists) | its drawing: `pvr2`; the display lists are decoded in `src/sys/dreamcast/pvr.lisp`. `tile` is Tilera's VLIW CPU | KallistiOS' `dc/pvr.h` (KOS licence, BSD-style) *(unverified)*; hand |
 | `dreamcast` | AICA's ARM7DI (ARMv3) | sound CPU | yes: `a32`, model `arm7di` | |
 | `dreamcast` | AICA's DSP | effects DSP (microprogram) | **no** | MAME's `aicadsp.cpp` (BSD-3-Clause, facts); hand |
 | `saturn` | two SH-2, the CD block's SH-1 | CPUs | yes: `sh`, models `sh2`, `sh1` | |
 | `saturn` | 68EC000 | sound CPU | yes: `m68k`, model `m68000` | |
 | `saturn` | the SCU's DSP | DSP | **no** | Sega's *SCU User's Manual* (ST-097-R5), chapter 4 *(unverified)*; MAME's `scudsp` (BSD-3-Clause, facts); hand |
 | `saturn` | the SCSP's DSP | effects DSP (microprogram) | **no** | Sega's *SCSP User's Manual* (ST-077-R2) *(unverified)*; MAME's `scspdsp.cpp` (BSD-3-Clause, facts); hand |
-| `saturn` | VDP1 | GPU commands (command tables) | no | Sega's *VDP1 User's Manual* (ST-013-R3) *(unverified)*; hand |
+| `saturn` | VDP1 | GPU commands (command tables) | its drawing: `satvdp`; the command table is read in `src/sys/saturn/vdp.lisp` | Sega's *VDP1 User's Manual* (ST-013-R3) *(unverified)*; hand |
 | `neogeo` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `neogeo` | Z80 | sound CPU | yes: `z80` | |
 | `pce` | HuC6280 (a 65C02 with block moves, an MMU, ST0-ST2) | CPU | model: `m6502` has no HuC6280 model | MAME's `h6280` (BSD-3-Clause, facts); hand (a model) |

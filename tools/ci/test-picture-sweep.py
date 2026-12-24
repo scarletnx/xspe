@@ -44,9 +44,9 @@ def places(text):
 
 # a read of a memory: 256 off, half the memory off, and out of the other one, each still in its memory
 same('a layer\'s places', places('(deflayers a "" (:memory m 1024 8) (:memory p 40 16) (:layer l (:let (n (m (+ 9 x) y)) (q (p n)))))'),
-     [('(m (+ 9 x) y)', '(m (logand (logxor 256 (+ (+ 9 x) y)) 1023))', 'm', 'm^256'), ('(m (+ 9 x) y)', '(m (logand (logxor 512 (+ (+ 9 x) y)) 1023))', 'm', 'm^512'),
+     [('(m (+ 9 x) y)', '(m (mod (+ 256 (+ (+ 9 x) y)) 1024))', 'm', 'm^256'), ('(m (+ 9 x) y)', '(m (mod (+ 512 (+ (+ 9 x) y)) 1024))', 'm', 'm^512'),
       ('(m (+ 9 x) y)', '(logand (p (mod (+ (+ 9 x) y) 40)) 255)', 'm', 'p'),
-      ('(p n)', '(p (mod (logxor 32 n) 40))', 'p', 'p^32'), ('(p n)', '(logand (m (logand n 1023)) 65535)', 'p', 'm')])
+      ('(p n)', '(p (mod (+ 32 n) 40))', 'p', 'p^32'), ('(p n)', '(logand (m (logand n 1023)) 65535)', 'p', 'm')])
 same('a register file\'s', places('(defregs a (m :count 512 :width 8) (r :count 4 :width 8)) (definsn a b "1" (set-reg r 0 (reg m (reg r 1))))'),
      [('(reg m (reg r 1))', '(reg m (logand (logxor 256 (reg r 1)) 511))', 'm', 'm^256')])
 

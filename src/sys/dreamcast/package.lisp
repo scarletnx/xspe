@@ -1,7 +1,7 @@
 ;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.dreamcast
-  (:use :cl :core :lib :isa.sh)
+  (:use :cl :core :lib :isa.sh :isa.pvr2 :dev.video.fbpicture)
   (:export
    #:*cpu*
    #:*aica-cpu*
@@ -28,7 +28,6 @@
    #:+vram-size+
    #:+ram+
    #:+ram-size+
-   #:+screen+
    #:+gd-buf+
    #:+gd-buf-size+
    #:*bios-size*

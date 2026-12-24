@@ -173,7 +173,7 @@
     (destructuring-bind (insn steps operands) cut
       (let* ((key (isa-state (find-isa isa)))
              (named (multiple-value-list (pixel-word-fields steps))) (steps (second named)) (fields (append (insn-fields insn) (first named)))
-             (ranges (append (loop for ((file) . v) in operands collect (list v 0 (1- (ash 1 (pixel-width key file)))))
+             (ranges (append (loop for ((file) . v) in operands collect (list v 0 (1- (regs-limit key file))))
                              (loop for (f nil w) in fields collect (list f 0 (1- (ash 1 w))))))
              (binds (append (loop for (r . v) in operands collect (let ((n (position r registers :test #'equal))) (list v `(pixel-given (aref nodes ,n) ,n))))
                             (loop for (f at w) in fields collect (list f `(pixel-field (ldb (byte ,w ,at) insn) ,at ,w)))))
@@ -187,11 +187,11 @@
                      (let ((n (rf-count (regs-file key memory))))
                        (unless (and (<= 0 lo) (< hi n))
                          (body-cut-refuse "a place that can leave its memory: from, to, the memory's words" lo hi memory n)))))
-                 ;; what is read later has the range of its width: a write has to keep to it
+                 ;; what is read later has the range that its register says (its width, or :BELOW): a write has to keep to it
                  (fits (file v)
                    (destructuring-bind (lo hi) (range v)
-                     (unless (and (<= 0 lo) (< hi (ash 1 (pixel-width key file))))
-                       (body-cut-refuse "a write wider than its register: from, to, the register's bits" lo hi file (pixel-width key file)))))
+                     (unless (and (<= 0 lo) (< hi (regs-limit key file)))
+                       (body-cut-refuse "a write wider than its register: from, to, the register, its values are below" lo hi file (regs-limit key file)))))
                  (storage (memory) (position (body-storage key memory) storages :test #'same-name-p))
                  (whole (x)
                    "the form X with the forms of the steps that it names"

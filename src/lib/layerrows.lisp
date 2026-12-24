@@ -135,14 +135,15 @@
                              (if (eq kind :layer)
                                  `(when ,(read-as (getf p :when)) ,(add (word stage)))
                                  (let ((n (getf p :n)) (row (getf p :row)) (words (getf p :words)) (after (getf p :after)))
-                                   `(let ((have 0) (first-one ,*used*) (to 0) (met 0) ,@(loop for (c) in (getf p :carried) collect (list c 0)))
-                                      (declare (type u32 have first-one to met ,@(mapcar #'first (getf p :carried))) (ignorable first-one met))
+                                   `(let ((have 0) (first-one ,*used*) (to 0) (met 0) ,@(loop for (c) in (append (getf p :carried) (getf p :along)) collect (list c 0)))
+                                      (declare (type u32 have first-one to met ,@(mapcar #'first (append (getf p :carried) (getf p :along)))) (ignorable first-one met))
                                       ,(put-value (getf p :first) *used*)
                                       (when ,(read-as (getf p :when))
                                         ,(walk p
                                           (layer-rows-let
-                                            (getf p :before) (list (getf p :end) (getf p :skip) (getf p :next) (getf p :raw) (getf p :tall) (said-of p) after) reads
+                                            (getf p :before) (list (getf p :end) (getf p :skip) (getf p :next) (getf p :raw) (getf p :tall) (getf p :along) (said-of p) after) reads
                                             `(progn
+                                               ,@(loop for (was now) in (getf p :along) collect `(setq ,was ,now))
                                                ,@(when (getf p :end) `((when ,(read-as (getf p :end)) (return))))
                                                (let ((row ,(read-as (getf p :raw))))
                                                  (declare (type s32 row))
