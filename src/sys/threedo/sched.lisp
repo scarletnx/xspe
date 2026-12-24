@@ -24,7 +24,6 @@
 (defconstant +rom-max+    #x00100000)
 (defconstant +nvram+      #x00400000)     ; 32 KiB NVRAM ($03140000-$0315FFFF, byte-on-word-stride)
 (defconstant +nvram-size+ #x00008000)
-(defconstant +screen+     #x00500000)     ; 320 x 240 x 4 bytes (#x00RRGGBB)
 (defconstant +load-base+  #x00010000)     ; default AIF / raw binary load address
 
 (declaim (type arm *cpu*))

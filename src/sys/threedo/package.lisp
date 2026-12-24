@@ -10,7 +10,7 @@
     #:td-clock-usec #:td-power-on #:td-step #:td-run #:td-cycles
     ;; memory regions (sched.lisp)
     #:+dram+ #:+dram-size+ #:+vram+ #:+vram-size+ #:+nvram+ #:+nvram-size+
-    #:+rom+ #:+rom-max+ #:+screen+ #:+load-base+
+    #:+rom+ #:+rom-max+ #:+load-base+
     ;; MADAM, CLIO, VDL and bus (madam.lisp, clio.lisp, vdl.lisp, mem.lisp)
     #:*madam-mctl* #:*madam-sysbits* #:*sport-src* #:*sport-color* #:*sport-mask*
     #:madam-read32 #:madam-write32 #:sport-fill #:sport-copy

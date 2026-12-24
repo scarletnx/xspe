@@ -17,7 +17,7 @@ overrides), and an AIF / Opera / raw ARM60 binary loader.
 | `sched.lisp` | 12.5 MHz NTSC timing (792 cycles/line, 263 lines/frame) and guest memory layout |
 | `madam.lisp` | MADAM ASIC (`$03300000`): revision/config, DMA control, SPORT 2 KiB VRAM fill/copy |
 | `clio.lisp` | CLIO ASIC (`$03400000`): `VCNT`, `VDLPTR`, `DISPCTL`, INT0/INT1 IRQ/FIQ, 16 timers |
-| `vdl.lisp` | Video Display List (VDL) chain parser, 32-entry CLUT, and 320x240 linear/`LRFORM` RGB555 renderer |
+| `vdl.lisp` | Video Display List (VDL) chain parser, 32-entry CLUT, and what each line of the 320x240 picture is (the dot itself: src/isa/vdl) |
 | `mem.lisp` | 32-bit 3DO memory map, cycle clock, and `arm-bus` callbacks |
 | `loader.lisp` | ARM Image Format (AIF), Opera volume header detector, raw ARM60 binary, and `--bios` loader |
 | `present.lisp`, `show.lisp` | 320x240 picture hashing and presenter hook |

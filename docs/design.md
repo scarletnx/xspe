@@ -384,6 +384,7 @@ src/isa/hppa      Hewlett-Packard PA-RISC (HPPA): PA-RISC 1.1 (hppa32) and PA-RI
 src/isa/rx        Renesas RX: RXv1, RXv2, and RXv3 as models of one description (gen/ from QEMU's
                   target/rx/insns.decode, tools/isagen/rx.lisp); variable-length CISC, DSP accumulators, string/RMPA,
                   single-precision IEEE 754 FPU (202/202); no machine yet
+src/isa/vdl       the 3DO's display: a dot of a line of each kind through the colour table, as instructions
 src/isa/xtensa    Cadence Tensilica Xtensa: one configuration a build as a model (de233, kc705be, lx106), the
                   core and its options (FPU, TLB, debug, timer, cache, system), the encodings generated from QEMU's
                   tables of the three (tools/isagen/xtensa.lisp), the register window, XEA2 exceptions and
