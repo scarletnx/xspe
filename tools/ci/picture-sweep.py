@@ -532,7 +532,9 @@ def place_faults(text: str):
             held = (lambda x, w: f'(logand {x} {w - 1})' if w & (w - 1) == 0 else f'(mod {x} {w})')
             for off in sorted({256, 1 << ((words - 1).bit_length() - 1)}):
                 if off < words:
-                    out.append((n.start, n.end, [read.format(held(f'(logxor {off} {place})', words))], (name, f'{name}^{off}')))
+                    # added in a DEFLAYERS: it takes no bits of a place that could be below 0
+                    away = f'(mod (+ {off} {place}) {words})' if of is layers else held(f'(logxor {off} {place})', words)
+                    out.append((n.start, n.end, [read.format(away)], (name, f'{name}^{off}')))
             other = next((x for x in of if x != name), None)
             if other:
                 words2 = of[other][0]
@@ -564,7 +566,7 @@ def plant(args, root: Path, files, states: str, lines, work: Path, program, coun
         f, t, (start, end, news, *names) = job
         found = [shows(f'{k}-{i}', f, t[:start] + new + t[end:]) for i, new in enumerate(news)]
         # a place that the machine refuses says nothing of the states: only its pixels do
-        return any(x == 'shown' or x and not names for x in found)
+        return 'found' if any(x == 'shown' or x and not names for x in found) else 'refused' if any(found) else 'not found'
 
     def shows(tag, f, planted):
         p = work / f'planted-{tag}.lisp'
@@ -585,18 +587,18 @@ def plant(args, root: Path, files, states: str, lines, work: Path, program, coun
     program('plant', count)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         found = list(pool.map(lambda x: one(*x), enumerate(jobs)))
-    print(f'  {len(jobs)} faults planted, {sum(found)} found' + (f' (part {first + 1} of {step}, of {every} faults)' if step > 1 else ''))
+    print(f'  {len(jobs)} faults planted, {found.count("found")} found' + (f' (part {first + 1} of {step}, of {every} faults)' if step > 1 else ''))
     equal = re.findall(r'^;; equal: (\S+) as (.+?) in (.+?): (.+)$', states, re.M)
     bad = 0
     for ok, (f, t, (start, end, news, *names)) in zip(found, jobs):
-        if ok:
+        if ok == 'found':
             continue
         row = t.count('\n', 0, start) + 1
         said = t.splitlines()[row - 1].strip()
         old, new = names[0] if names else (t[start:end], ' or '.join(news) or 'nothing')
         why = next((e[3] for e in equal if e[0] == old and e[1] == new and e[2] in said), '')
         bad |= not why
-        print(f'    {"equal" if why else "not found"}: {Path(f).relative_to(root)}:{row}: {old} as {new}: {why or said[:110]}')
+        print(f'    {"equal" if why else ok}: {Path(f).relative_to(root)}:{row}: {old} as {new}: {why or said[:110]}')
     return int(bad)
 
 
