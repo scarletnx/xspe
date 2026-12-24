@@ -64,7 +64,9 @@ BUS = """(in-package :toy)
   (if (< a #x3FF) (logior (ash (toy-read8 a) 8) (toy-read8 (+ a 1))) #xFFFF))
 (defun toy-write8 (a v)
   (declare (type u16 a) (type u8 v))
-  (cond ((< a #x400) (setf (aref *video* (* a 8)) v))
+  (cond ((= a #x003) (when (= v 2) (chip-kick *chip*)))
+        ((= a #x007) (when (logbitp 6 v) (chip-kick *chip*)))
+        ((< a #x400) (setf (aref *video* (* a 8)) v))
         ((= a #x500) (when (= v #x39) (chip-kick *chip*)))
         ((= a #x501) (setq *ctrl* (logand v #x19)))
         ((= a #x502) (setf (aref *keys* 3) v)))
@@ -87,6 +89,15 @@ CASES = [
     ('a bank in fields of the CPU under a local name', [], [('(= (toy-bank) 3)', '(= (toy-bank) 9)')], [], 1, 'in toy-read8'),
     ('an index over its whole range', [], [('(aref *keys* *column*)', '(aref *keys* (min *column* 8))')], [], 1, '*column* is below 10'),
     ('a value written that the text names', [], [('(= v #x39)', '(= v #x3A)')], [], 1, 'in toy-write8'),
+    ('a small value written', [], [('(= v 2)', '(= v 4)')], [], 1, 'in toy-write8'),
+    ('a small value written, that no text names', [], [('(when (= v 2) (chip-kick *chip*))', '(when (= (logand v 63) 34) (chip-kick *chip*))')],
+     [], 1, 'in toy-write8'),
+    ('a single bit written', [], [('(logbitp 6 v)', '(logbitp 5 v)')], [], 1, 'in toy-write8'),
+    ('an address after the size', [('(defun toy-read16 (a)', '(defun toy-read16 (bytes a)')],
+     [('(defun toy-read16 (a)', '(defun toy-read16 (bytes a)'), ('(ash (toy-read8 a) 8)', '(ash (toy-read8 a) 7)')], [], 1, 'in toy-read16'),
+    ('a function with one answer', [('(defun toy-write8', '(defun toy-peek8 (a) (declare (type u16 a)) (logand a 0))\n(defun toy-write8')],
+     [('(defun toy-write8', '(defun toy-peek8 (a) (declare (type u16 a)) (logand a 0))\n(defun toy-write8')], [], 1,
+     'NO PASS: the same answer for every address'),
     ('a function that is gone stored something', [], [(GONE, '')], [], 0, 'gone: io-write8'),
     ('a byte stored elsewhere', [], [('(aref *keys* 3)', '(aref *keys* 4)')], [], 1, 'in toy-write8'),
     ('a byte stored elsewhere in a large array', [], [('(* a 8)', '(* a 9)')], [], 1, 'a large array differs'),

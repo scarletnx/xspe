@@ -335,13 +335,22 @@ LISP = r"""
     (when (and rd (fboundp rd)) (setf (symbol-function rd) (lambda (a) (sweep-load n a))))
     (when (and wr (fboundp wr)) (setf (symbol-function wr) (lambda (a v) (sweep-store n a v))))))
 (defun sweep-value (i setting bits)
-  (let ((h (* (+ i 1 (* setting 977)) 11400714819323198485)))
-    (ldb (byte bits 0) (if (= 0 (ldb (byte 2 40) h)) (aref *sweep-numbers* (mod (ldb (byte 16 42) h) (length *sweep-numbers*))) h))))
+  ;; one setting in four writes small numbers and one single bits, each address another one of them each time; else a number
+  ;; of the texts one time in four, or a random one
+  (let ((h (* (+ i 1 (* setting 977)) 11400714819323198485)) (turn (+ i (floor setting 4))))
+    (ldb (byte bits 0) (case (if (< setting *sweep-full*) 9 (mod setting 4))
+                         (0 (mod turn 8))
+                         (1 (ash 1 (mod turn bits)))
+                         (t (if (= 0 (ldb (byte 2 40) h))
+                                (aref *sweep-numbers* (mod (ldb (byte 16 42) h) (length *sweep-numbers*)))
+                                h))))))
 (defun sweep-array (x large)
   (let ((h 5)) (if (not (eq large (> (length x) 8192))) 0 (dotimes (i (length x) h) (setq h (sweep-mix h (sweep-num (aref x i))))))))
 (defun sweep-fill (x bits)
   (when (and (arrayp x) (<= (length x) 1048576))
     (dotimes (i (length x)) (setf (aref x i) (ldb (byte bits 0) (* (+ i 3) 11400714819323198485))))))
+(defparameter *sweep-same* t) ; every access gave the same as the first of its setting
+(defparameter *sweep-filled* nil)
 (defparameter *sweep-broken* nil)
 (defun sweep-kept (name)
   (dolist (b (sweep-outside))
@@ -352,7 +361,7 @@ LISP = r"""
   ;; AT gives the arguments of access I. A difference of the state is put back before the next access
   (funcall set)
   (sweep-kept name)
-  (let ((start (funcall state)) (h 0) (o 0) (block 0))
+  (let ((start (funcall state)) (h 0) (o 0) (block 0) (first nil))
     (dotimes (i count)
       (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil)
       (let* ((args (funcall at i)) (r (sweep-num (apply fn args))) (s (funcall state)))
@@ -361,6 +370,8 @@ LISP = r"""
           (when (= block (third *sweep-show*))
             (format t "at ~A ~D ~D~{ ~X~} = ~X events~{ ~A~} state ~{ ~A~}~%" name setting block args r
                     (reverse *sweep-events*) (funcall state t))))
+        (let ((all (sweep-mix (sweep-mix r *sweep-sum*) s)))
+          (if first (unless (= first all) (setq *sweep-same* nil)) (setq first all)))
         (setq h (sweep-mix (sweep-mix (sweep-mix h r) *sweep-sum*) s) o (sweep-mix o *sweep-order*))
         (unless (= s start) (funcall set)))
       (when (or (= (logand i 255) 255) (= i (1- count)))
@@ -373,7 +384,7 @@ LISP = r"""
 class Function:
     def __init__(self, name, params, body):
         self.name = name
-        self.params = []
+        self.params, self.at = [], 0
         types = {}
         for m in re.finditer(r'\(type\s+(\([^()]*\)|[^\s()]+)((?:\s+[^\s()]+)+)\s*\)', body[:600]):
             for v in m.group(2).split():
@@ -383,12 +394,15 @@ class Function:
             if p.startswith('&'):
                 break
             self.params.append((p, types.get(p)))
+        # the address: the first parameter, or a later one that has its name where the first is a size
+        if self.params and self.params[0][0] in SIZE_NAMES:
+            self.at = next((k for k, (p, _) in enumerate(self.params) if p in ADDRESS_NAMES), 0)
 
     def arguments(self, address_expr, width_hint):
         """a Lisp list of the arguments of access I at address A"""
         out = []
         for k, (p, bits) in enumerate(self.params):
-            if k == 0:
+            if k == self.at:
                 out.append(f'(logand {address_expr} {(1 << (bits or 32)) - 1})')
             elif p in SIZE_NAMES:
                 out.append('(ash 1 (mod i 3))')
@@ -415,7 +429,8 @@ def within(value, given):
 
 
 def program(package, functions, lists, settings, variables, places, arrays, stubs, stored, only, constants):
-    lines = [f'(in-package {package})', f'(defparameter *sweep-numbers* #({" ".join(map(str, constants))}))', LISP]
+    lines = [f'(in-package {package})', f'(defparameter *sweep-numbers* #({" ".join(map(str, constants))}))',
+             f'(defparameter *sweep-full* {FULL})', LISP]
     for i, (token, answer) in enumerate(stubs):
         lines.append(f"(when (fboundp '{token}) (setf (symbol-function '{token}) "
                      f"(lambda (&rest args) (sweep-call {i + 100} '{bare(token)} args {answer}))))")
@@ -453,7 +468,7 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         elif f.name.lower() in only:
             call = f"(lambda (&rest args) (if ({only[f.name.lower()]} (first args)) (apply '{f.name} args) 0))"
         args = f.arguments('(aref at i)', int(m.group(1)) if m else 32)
-        lines.append(f"""(when (fboundp '{f.name}) (sweep-fill-all))
+        lines.append(f"""(when (fboundp '{f.name}) (sweep-fill-all) (setq *sweep-same* t *sweep-filled* (list (sweep-arrays) (sweep-arrays t))))
 (if (fboundp '{f.name})
   (dotimes (setting {len(settings)})
     (when (or (null *sweep-show*) (and (string= (first *sweep-show*) "{f.name}") (= (second *sweep-show*) setting)))
@@ -462,7 +477,8 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         (sweep-run "{f.name}" {call} setting #'sweep-put #'sweep-state #'sweep-arrays
                    (length at) (lambda (i) {args}))))
     (when (and (null *sweep-show*) (= setting {len(settings) - 1}))
-      (format t "h {f.name} ~D large ~X 0~%" setting (sweep-arrays t))))
+      (format t "h {f.name} ~D large ~X 0~%" setting (sweep-arrays t))
+      (when (and *sweep-same* (equal *sweep-filled* (list (sweep-arrays) (sweep-arrays t)))) (format t "same {f.name}~%"))))
   (format t "gone {f.name}~%"))""")
     return '\n'.join(lines) + '\n'
 
@@ -537,7 +553,7 @@ def main() -> int:
                 if f.name in args.fn and f.params:
                     functions.append(f)
             elif ACCESS.search(f.name) and f.params:
-                (functions if f.params[0][0] in ADDRESS_NAMES else left).append(f)
+                (functions if f.params[f.at][0] in ADDRESS_NAMES else left).append(f)
         if not functions:
             print(f'access-sweep: no access function in {" ".join(decoded)}', file=sys.stderr)
             return 2
@@ -619,19 +635,19 @@ def main() -> int:
                 widths[cpu.lower()] = int(narrow.group(1)) if narrow else widths[m.group(1).lower()]
         lists, known = [], {}
         for f in functions:
-            wide = f.params[0][1] or 32
+            wide = f.params[f.at][1] or 32
             stem = re.sub(r'-(read|write|peek|fetch)\d+$', '', f.name.lower())
             key = (min(wide, args.bits or widths.get(stem, bits)), wide)
             if key not in known:
                 known[key] = len(lists)
                 lists.append(addresses(*key, old, new, rnd))
             f.addresses = known[key]
-        stored = {bare(v): ('bits', int(m, 16)) for v, m in (x.split('=') for x in args.stored)}
-        stored.update((bare(v), ('among', tuple(int(x, 16) for x in m.split(',')))) for v, m in (x.split('=') for x in args.among))
+        stored = {bare(v): ('bits', int(m, 16)) for v, m in (x.split('=', 1) for x in args.stored)}
+        stored.update((bare(v), ('among', tuple(int(x, 16) for x in m.split(',')))) for v, m in (x.split('=', 1) for x in args.among))
         for v in variables:
             if bare(v) in GIVEN_CHIPS:
                 stored.setdefault(bare(v), ('bits', GIVEN_CHIPS[bare(v)]))
-        only = {f.lower(): p for f, p in (x.split('=') for x in args.only)}
+        only = {f.lower(): p for f, p in (x.split('=', 1) for x in args.only)}
         for x in [v for v in stored if v not in [bare(w) for w in variables]] + [f for f in only if f not in [g.name.lower() for g in functions]]:
             print(f'access-sweep: {x} is no variable or function of this sweep', file=sys.stderr)
             return 2
@@ -731,9 +747,14 @@ def main() -> int:
             print(f'access-sweep: {len(lines_o)} blocks of the old side, {len(lines_n)} of the new', file=sys.stderr)
             return 2
         bad = [(a, b) for a, b in zip(lines_o, lines_n) if a[:5] != b[:5] or (a != b and not args.any_order)]
+        # one answer for every address under every setting: the calls do not reach the decode, or there is none
+        same = [line.split()[1] for line in n.splitlines() if line.startswith('same ') and line.split()[1].lower() not in
+                {v.lower() for v in args.fixed}]
+        if same:
+            print(f'  NO PASS: the same answer for every address, so nothing is compared (--fixed NAME takes it so): {" ".join(same)}')
         if not bad:
             print(f'  no difference in {len(lines_o)} blocks')
-            return 1 if broken or fixed else 0
+            return 1 if broken or fixed or same else 0
         print(f'  {len(bad)} of {len(lines_o)} blocks differ, in {" ".join(sorted({a[1] for a, _ in bad}))}')
         for name in list(dict.fromkeys(a[1] for a, _ in bad))[:4]:
             a = next(x for x, _ in bad if x[1] == name)
