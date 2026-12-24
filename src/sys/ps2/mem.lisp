@@ -112,25 +112,23 @@
 ;; a device's answer may move with time, or the read change it: it proves no turn of a loop that waits (waits.lisp)
 (defun ee-nothing-read () (setq *wait-broken* 1) 0)
 
-;; the registers are words and doublewords. A narrower read takes its bytes of the word, a narrower write puts them into
-;; the word that a read gives and writes that
-(defun ee-io-read (p bytes)
-  (declare (type (unsigned-byte 32) p bytes))
-  (setq *wait-broken* 1)
-  (if (= bytes 8)
-      (io-read64 p)
-      (ash (io-read32 (logand p #xFFFFFFFC)) (- (* 8 (logand p 3))))))
-
-(defun ee-io-write (p bytes v)
-  (declare (type (unsigned-byte 32) p bytes v))
-  (if (= bytes 4)
-      (io-write32 p v)
-      (let ((a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
-        (declare (type (unsigned-byte 32) a sh))
-        (io-write32 a (if (= bytes 1)
-                          (dpb v (byte 8 sh) (io-read32 a))
-                          (dpb v (byte 16 sh) (io-read32 a))))))
-  nil)
+;; the EE's registers, by physical address. They are words; the FIFOs take a quadword at once, and VIF1's gives doublewords
+(defbusmap io (:bits 29 :order :le :sizes (8 16 32 64 128) :aligned t :open 0)
+  (vif0-fifo #x10004000 #x1000 :sizes (128) :write (vif-fifo-qword 0 (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
+  (vif1-fifo #x10005000 #x1000 :sizes (128)
+             :write (vif-fifo-qword 1 (ldb (byte 64 0) v) (ldb (byte 64 64) v)) :after-write (path3-flush))
+  (vif1-out  #x10005000 #x1000 :sizes (64) :width 64 :read (vif1-fifo-read64))
+  (gif-fifo  #x10006000 #x1000 :sizes (128) :write (gif-path-qword 3 (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
+  (ipu-fifo  #x10007010 #x10 :sizes (128) :write (ipu-fifo-write (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
+  (ipu-page  #x10007000 #x1000 :sizes (128) :write :ignored)
+  (timers    #x10000000 #x2000 :width 32 :part t
+             :read (tm-reg-read (logand off #x1FF0)) :write (tm-reg-write (logand off #x1FF0) v))
+  (ipu       #x10002000 #x100 :width 32 :part t :read (ipu-read32 a) :write (ipu-write32 a v))
+  (gif       #x10003000 #x800 :width 32 :part t :read (ee-read a) :write (gif-reg-write a v))
+  (vif       #x10003800 #x800 :width 32 :part t :read (vif-reg-read a) :write (vif-reg-write a v))
+  (dmac      #x10008000 #x6000 :width 32 :part t :read (dmac-reg-read a) :write (dmac-reg-write a v))
+  (dmac-ctrl #x1000E000 #x1000 :width 32 :part t :read (ee-read a) :write (dmac-reg-write a v))
+  (others    #x10000000 #x10000 :width 32 :part t :read (ee-read a) :write (ee-write a v)))
 
 (defun ee-gs-read (off bytes)
   (declare (type (unsigned-byte 32) off bytes))
@@ -147,11 +145,7 @@
   (ram-uc   #x20000000 #x20000000 :mirror #x2000000 :ram 0)
   (ram-kseg (:decode #xD0000000 #x80000000) :mirror #x2000000 :ram 0)
   (spr      #x70000000 #x00004000 :ram +spr-flat+)
-  (io       (:decode #x5F000000 #x10000000) :width 64 :read (ee-io-read (logand a #x1FFFFFFF) bytes))
-  ;; a quadword is written at once: a FIFO takes it so
-  (io-quad  (:decode #x5F000000 #x10000000)
-            :sizes (128) :write (io-write128 (logand a #x1FFFFFFF) (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
-  (io-write (:decode #x5F000000 #x10000000) :width 32 :write (ee-io-write (logand a #x1FFFFFFF) bytes v))
+  (io       (:decode #x5F000000 #x10000000) :map io :before-read (setq *wait-broken* 1))
   (vu       (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
   (gs       (:decode #x5FFFE000 #x12000000)
             :mirror #x2000 :read ee-gs-read
