@@ -115,6 +115,15 @@
 (defparameter *nvn-dx12-ps-addr* 0)
 (defparameter *nvn-dx12-task-addr* 0)
 (defparameter *nvn-dx12-mesh-addr* 0)
+(defparameter *nvn-dx12-task-threads* 0)
+(defparameter *nvn-dx12-task-payload* 0)
+(defparameter *nvn-dx12-mesh-threads* 0)
+(defparameter *nvn-dx12-mesh-payload* 0)
+(defparameter *nvn-dx12-mesh-flags* 0)
+(defparameter *nvn-dx12-mesh-prim-vtx* 0)
+(defparameter *nvn-dx12-mesh-max-v* 0)
+(defparameter *nvn-dx12-mesh-max-p* 0)
+(defparameter *nvn-dx12-mesh-prim-sph* 0)
 (defparameter *nvn-dx12-tex-pool* 0)
 (defparameter *nvn-dx12-tex-max* 0)
 (defparameter *nvn-dx12-smp-pool* 0)
@@ -284,6 +293,10 @@
     (present::present-copy-gfx *nvn-dx12-gfx* *nvn-dx12-gfx-fresh*)
     (setq *nvn-dx12-vs-addr* 0 *nvn-dx12-vs-prefix* 0 *nvn-dx12-ps-addr* 0
           *nvn-dx12-task-addr* 0 *nvn-dx12-mesh-addr* 0
+          *nvn-dx12-task-threads* 0 *nvn-dx12-task-payload* 0
+          *nvn-dx12-mesh-threads* 0 *nvn-dx12-mesh-payload* 0
+          *nvn-dx12-mesh-flags* 0 *nvn-dx12-mesh-prim-vtx* 0
+          *nvn-dx12-mesh-max-v* 0 *nvn-dx12-mesh-max-p* 0 *nvn-dx12-mesh-prim-sph* 0
           *nvn-dx12-tex-pool* 0 *nvn-dx12-tex-max* 0 *nvn-dx12-smp-pool* 0 *nvn-dx12-smp-max* 0)
     (dotimes (i 160)
       (setf (aref *nvn-dx12-tex-handles* i) 0
@@ -737,12 +750,24 @@
            " is3d " (udec is-3d)
            " data " (hex a 10) "," (hex b 10) "," (hex c 10)))
     (when (and p (= (present:pr-open p) 1))
-      (let ((rc (if (/= is-3d 0)
-                    (mxdx12::mx-dx12-direct-draw-mesh p gfx *nvn-dx12-task-addr*
-                                                     *nvn-dx12-mesh-addr* *nvn-dx12-ps-addr* 1 a b c)
-                    (mxdx12::mx-dx12-direct-draw-mesh p gfx *nvn-dx12-task-addr*
-                                                     *nvn-dx12-mesh-addr* *nvn-dx12-ps-addr* 0 a b 0))))
-        (declare (type (unsigned-byte 32) rc))
+      (let* ((key1 (logior (logand *nvn-dx12-task-threads* #xFFFF)
+                           (ash (logand *nvn-dx12-task-payload* #xFFFF) 16)
+                           (ash (logand *nvn-dx12-mesh-threads* #xFFFF) 32)
+                           (ash (logand *nvn-dx12-mesh-payload* #xFFFF) 48)))
+             (key2 (logior (logand *nvn-dx12-mesh-flags* #x1)
+                           (ash (logand *nvn-dx12-mesh-prim-vtx* #xFF) 1)
+                           (ash (logand *nvn-dx12-mesh-max-v* #xFFFF) 9)
+                           (ash (logand *nvn-dx12-mesh-max-p* #xFFFF) 25)))
+             (key3 (logand *nvn-dx12-mesh-prim-sph* #xFFFFFFFF))
+             (rc (if (/= is-3d 0)
+                     (mxdx12::mx-dx12-direct-draw-mesh p gfx *nvn-dx12-task-addr*
+                                                      *nvn-dx12-mesh-addr* *nvn-dx12-ps-addr* 1 a b c
+                                                      key1 key2 key3)
+                     (mxdx12::mx-dx12-direct-draw-mesh p gfx *nvn-dx12-task-addr*
+                                                      *nvn-dx12-mesh-addr* *nvn-dx12-ps-addr* 0 a b 0
+                                                      key1 key2 key3))))
+        (declare (type (unsigned-byte 64) key1 key2) (type (unsigned-byte 32) key3)
+                 (type (unsigned-byte 32) rc))
         (if (= rc 1)
             (setq *nvn-direct-mesh-ok* (+ *nvn-direct-mesh-ok* 1))
             (progn
@@ -818,13 +843,22 @@
            (present:present-flush p)
            (present:present-wait))))
       ((= code +nvn-dop-bind-program+)
-       (let ((stage (logand a #xFF)) (addr b) (prefix c))
-         (declare (type (unsigned-byte 32) stage) (type (unsigned-byte 64) addr prefix))
+       (let ((stage (logand a #xFF)) (addr b) (prefix c) (info d) (info2 e) (info3 f))
+         (declare (type (unsigned-byte 32) stage) (type (unsigned-byte 64) addr prefix info info2 info3))
          (case stage
            (0 (setq *nvn-dx12-vs-addr* addr *nvn-dx12-vs-prefix* prefix))
            (1 (setq *nvn-dx12-ps-addr* addr))
-           (6 (setq *nvn-dx12-task-addr* addr))
-           (7 (setq *nvn-dx12-mesh-addr* addr)))))
+           (6 (setq *nvn-dx12-task-addr* addr
+                    *nvn-dx12-task-threads* (ldb (byte 16 0) info)
+                    *nvn-dx12-task-payload* (ldb (byte 16 16) info)))
+           (7 (setq *nvn-dx12-mesh-addr* addr
+                    *nvn-dx12-mesh-threads* (ldb (byte 16 0) info)
+                    *nvn-dx12-mesh-payload* (ldb (byte 16 16) info)
+                    *nvn-dx12-mesh-flags* (logand info2 #x1)
+                    *nvn-dx12-mesh-prim-vtx* (ldb (byte 8 1) info2)
+                    *nvn-dx12-mesh-max-v* (ldb (byte 16 9) info2)
+                    *nvn-dx12-mesh-max-p* (ldb (byte 16 25) info2)
+                    *nvn-dx12-mesh-prim-sph* (logand info3 #xFFFFFFFF))))))
       ((= code +nvn-dop-bind-blend+)
        (let* ((w a)
               (tgt (ldb (byte 3 0) w)))

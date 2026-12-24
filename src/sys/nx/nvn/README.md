@@ -12,7 +12,7 @@ puller and channels (`maxwell-submit-begin`, `maxwell-submit-entry`,
 `maxwell-run`). `src/isa/sm53`'s engines derive the abstract graphics state
 and perform all draws, clears, copies, blits and sync.
 
-`src/sys/nx/gpudirect.lisp` loads after `src/sys/nx/gpupresent.lisp` in Direct3D 12 builds and replays the recorded direct ops through the DX12 presenter. The direct path currently covers render targets, viewports/scissors/depth ranges, state objects, vertex/index/uniform/storage buffers, texture/sampler pools and draws, clears and barriers. Compute dispatches and task/mesh draws are recorded but not replayed yet.
+`src/sys/nx/gpudirect.lisp` loads after `src/sys/nx/gpupresent.lisp` in Direct3D 12 builds and replays the recorded direct ops through the DX12 presenter. The direct path currently covers render targets, viewports/scissors/depth ranges, state objects, vertex/index/uniform/storage buffers, texture/sampler pools and draws, clears and barriers. Compute dispatches and task/mesh draws are recorded but not replayed yet. Task/mesh section fields (workgroup threads, payload, has-task, primitive vertices, max vertices/primitives, per-primitive SPH) are kept in a side table by program and copied into bind-program records; mesh draws refuse with reason 8 until DX12 mesh pipelines are added.
 
 | File | What |
 |---|---|

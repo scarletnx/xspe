@@ -425,6 +425,25 @@
 (defparameter *nvn-xfb-sel* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-xfb-next* 0)
 
+(defconstant +nvn-mesh-progs+ 64)
+(declaim (type (simple-array (unsigned-byte 64) (64)) *nvn-mesh-prog*)
+         (type (simple-array (unsigned-byte 16) (64)) *nvn-mesh-task-threads* *nvn-mesh-task-payload*
+               *nvn-mesh-threads* *nvn-mesh-payload* *nvn-mesh-max-v* *nvn-mesh-max-p*)
+         (type (simple-array (unsigned-byte 8) (64)) *nvn-mesh-flags* *nvn-mesh-prim-vtx*)
+         (type (simple-array (unsigned-byte 32) (64)) *nvn-mesh-prim-sph*)
+         (type (unsigned-byte 32) *nvn-mesh-next*))
+(defparameter *nvn-mesh-prog* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-mesh-task-threads* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-task-payload* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-threads* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-payload* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-max-v* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-max-p* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-mesh-flags* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nvn-mesh-prim-vtx* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nvn-mesh-prim-sph* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-mesh-next* 0)
+
 (defconstant +nvn-q-stats+ 16)
 (declaim (type (simple-array (unsigned-byte 64) (16)) *nvn-q-stat-q* *nvn-q-cmd-used* *nvn-q-ctl-used* *nvn-q-comp-used*)
          (type (unsigned-byte 32) *nvn-q-stat-next*))
@@ -675,7 +694,18 @@
     (setf (aref *nvn-comp-c0-rec* i) 0))
   (dotimes (i +nvn-sub-progs+)
     (setf (aref *nvn-sub-prog* i) 0
-          (aref *nvn-c0-prog* i) 0))
+          (aref *nvn-c0-prog* i) 0
+          (aref *nvn-xfb-prog* i) 0
+          (aref *nvn-mesh-prog* i) 0
+          (aref *nvn-mesh-task-threads* i) 0
+          (aref *nvn-mesh-task-payload* i) 0
+          (aref *nvn-mesh-threads* i) 0
+          (aref *nvn-mesh-payload* i) 0
+          (aref *nvn-mesh-max-v* i) 0
+          (aref *nvn-mesh-max-p* i) 0
+          (aref *nvn-mesh-flags* i) 0
+          (aref *nvn-mesh-prim-vtx* i) 0
+          (aref *nvn-mesh-prim-sph* i) 0))
   (dotimes (i (* +nvn-sub-progs+ 6))
     (setf (aref *nvn-sub-map* i) 0))
   (dotimes (i (* +nvn-sub-progs+ +nvn-c0-rec-bytes+))

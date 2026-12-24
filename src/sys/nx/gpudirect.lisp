@@ -14,6 +14,7 @@
 (defparameter *mx-dx12-dtsc-pool* 0)
 (defparameter *mx-dx12-dtsc-max* 0)
 (defparameter *mx-dx12-direct-said* 0)
+(defparameter *mx-dx12-direct-mesh-said* 0)
 
 (defun mx-dx12-direct-reset ()
   (dotimes (i 160)
@@ -25,7 +26,7 @@
           (aref *mx-dx12-dubo-size* i) 0))
   (setq *mx-dx12-dtic-pool* 0 *mx-dx12-dtic-max* 0
         *mx-dx12-dtsc-pool* 0 *mx-dx12-dtsc-max* 0
-        *mx-dx12-direct-said* 0)
+        *mx-dx12-direct-said* 0 *mx-dx12-direct-mesh-said* 0)
   nil)
 
 (defun mx-dx12-direct-set-tex (stage slot handle kind)
@@ -160,10 +161,24 @@
             (aref *mx-dx12-dubo-size* slot) (logand size #xFFFFFFFF))))
   nil)
 
-(defun mx-dx12-direct-draw-mesh (p gfx task mesh ps is-3d a b c)
-  (declare (type present:present p) (type gfx gfx) (type (unsigned-byte 64) task mesh ps)
-           (type (unsigned-byte 32) is-3d a b c)
-           (ignore p gfx task mesh ps is-3d a b c))
+(defun mx-dx12-direct-draw-mesh (p gfx task mesh ps is-3d a b c key1 key2 key3)
+  (declare (type present:present p) (type gfx gfx) (type (unsigned-byte 64) task mesh ps key1 key2)
+           (type (unsigned-byte 32) is-3d a b c key3)
+           (ignore p gfx a b c))
+  (unless (= *mx-dx12-direct-mesh-said* 0)
+    (return-from mx-dx12-direct-draw-mesh 8))
+  (setq *mx-dx12-direct-mesh-said* 1)
+  (say 0 "nvn direct dx12: first mesh draw task " (hex task 10) " mesh " (hex mesh 10)
+       " ps " (hex ps 10) " is3d " (udec is-3d)
+       " task-threads " (udec (ldb (byte 16 0) key1))
+       " task-payload " (udec (ldb (byte 16 16) key1))
+       " mesh-threads " (udec (ldb (byte 16 32) key1))
+       " mesh-payload " (udec (ldb (byte 16 48) key1))
+       " flags " (udec (logand key2 #x1))
+       " prim-vtx " (udec (ldb (byte 8 1) key2))
+       " max-v " (udec (ldb (byte 16 9) key2))
+       " max-p " (udec (ldb (byte 16 25) key2))
+       " prim-sph " (hex key3 8))
   8)
 
 (defun mx-dx12-direct-draw (p gfx vs-a vs-b ps-a)
