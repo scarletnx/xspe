@@ -2867,6 +2867,17 @@ static int cm_file(Cmk *m, Strs *a)
 		setvar(m, a->v[2], realpath(a->v[1], buf) ? buf : a->v[1]);
 		return ST_OK;
 	}
+	if (!strcmp(op, "SIZE")) { /* file(SIZE FILE VAR), in bytes */
+		if (need(m, a, 3))
+			return ST_FATAL;
+		struct stat sb;
+		if (stat(a->v[1], &sb))
+			return fail(m, "file(SIZE): %s: %s", a->v[1], strerror(errno));
+		char num[32];
+		snprintf(num, sizeof num, "%lld", (long long)sb.st_size);
+		setvar(m, a->v[2], num);
+		return ST_OK;
+	}
 	if (!strcmp(op, "RELATIVE_PATH")) {
 		/* file(RELATIVE_PATH VAR DIR FILE): FILE from DIR, by the words of the paths (no links followed, as
 		   CMake; empty words dropped): the common folders dropped, "../" for each other folder of DIR, then the
@@ -2996,6 +3007,26 @@ static char *path_normal(const char *p)
 /* cmake_path(SET <var> [NORMALIZE] <input>), cmake_path(GET <var> PARENT_PATH|FILENAME <out>) and
    cmake_path(ABSOLUTE_PATH <var> [BASE_DIRECTORY <dir>] [NORMALIZE] [OUTPUT_VARIABLE <out>]), on the words of
    the path as CMake's; the other forms are refused by name */
+/* are the first names of the path Q those of P, as CMake's IS_PREFIX compares them: "/"s in a row are one, and P's last
+   "/" asks for one in Q too */
+static int path_is_prefix(const char *p, const char *q)
+{
+	for (int first = 1;; first = 0) {
+		size_t i = strspn(p, "/"), j = strspn(q, "/");
+		if (first && *p && !i != !j)
+			return 0;
+		p += i;
+		q += j;
+		if (!*p)
+			return first || !i || j;
+		size_t n = strcspn(p, "/");
+		if (n != strcspn(q, "/") || strncmp(p, q, n))
+			return 0;
+		p += n;
+		q += n;
+	}
+}
+
 static int cm_cmake_path(Cmk *m, Strs *a)
 {
 	if (need(m, a, 2))
@@ -3055,7 +3086,17 @@ static int cm_cmake_path(Cmk *m, Strs *a)
 		free(v);
 		return ST_OK;
 	}
-	return fail(m, "cmake_path(%s): the GUI's reader takes SET, GET and ABSOLUTE_PATH", op);
+	if (!strcmp(op, "IS_PREFIX")) {
+		int norm = a->n == 5 && !strcmp(a->v[3], "NORMALIZE");
+		if (a->n != (size_t)(4 + norm))
+			return fail(m, "cmake_path(IS_PREFIX %s) wants a path, [NORMALIZE] and an output variable", var);
+		char *p = norm ? path_normal(in) : xstrdup(in), *q = norm ? path_normal(a->v[2]) : xstrdup(a->v[2]);
+		setvar(m, a->v[3 + norm], path_is_prefix(p, q) ? "ON" : "OFF");
+		free(p);
+		free(q);
+		return ST_OK;
+	}
+	return fail(m, "cmake_path(%s): the GUI's reader takes SET, GET, ABSOLUTE_PATH and IS_PREFIX", op);
 }
 
 static int run_file(Cmk *m, const char *path);
@@ -3691,32 +3732,64 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 		else if (mode == 1)
 			strs_push(&dirs, x);
 	}
+	const char *winv = lookup(m, "WIN32");
+	int win = GUI_PATH_DOS || (winv && *winv && !false_const(winv));
 	if (!nodef) {
 		if (kind == 0) {
 			const char *path = getenv("PATH");
 			Strs p = {0};
 			if (path) {
+				const char *list = GUI_PATH_DOS ? ";" : ":";
 				char *pp = xstrdup(path);
-				for (char *s = strtok(pp, ":"); s; s = strtok(NULL, ":"))
+				for (char *s = strtok(pp, list); s; s = strtok(NULL, list))
 					strs_push(&p, s);
 				free(pp);
 			}
 			strs_copy(&dirs, &p);
 			strs_free(&p);
-		} else if (kind == 1) {
-			strs_push(&dirs, "/usr/local/include");
-			strs_push(&dirs, "/usr/include");
 		} else {
-			if (sizeof(void *) == 8) {
-				strs_push(&dirs, "/usr/local/lib64");
-				strs_push(&dirs, "/usr/lib64");
-				strs_push(&dirs, "/lib64");
-				strs_push(&dirs, "/usr/lib/x86_64-linux-gnu");
-				strs_push(&dirs, "/usr/lib/aarch64-linux-gnu");
+			if (win) {
+				/* As CMake does: for each X/bin on PATH, also search X/include and X/lib. */
+				const char *path = getenv("PATH");
+				if (path) {
+					const char *list = GUI_PATH_DOS ? ";" : ":";
+					const char *sub = kind == 1 ? "/include" : "/lib";
+					char *pp = xstrdup(path);
+					for (char *s = strtok(pp, list); s; s = strtok(NULL, list)) {
+						char *d = xstrdup(s);
+						for (char *p = d; *p; p++)
+							if (*p == '\\')
+								*p = '/';
+						size_t len = strlen(d);
+						while (len > 1 && d[len - 1] == '/')
+							d[--len] = 0;
+						if (len > 4 && d[len - 4] == '/' && ieq(d + len - 3, "bin")) {
+							Buf b = {0};
+							buf_put(&b, d, len - 4);
+							buf_puts(&b, sub);
+							strs_push(&dirs, b.p);
+							free(b.p);
+						}
+						free(d);
+					}
+					free(pp);
+				}
 			}
-			strs_push(&dirs, "/usr/local/lib");
-			strs_push(&dirs, "/usr/lib");
-			strs_push(&dirs, "/lib");
+			if (kind == 1) {
+				strs_push(&dirs, "/usr/local/include");
+				strs_push(&dirs, "/usr/include");
+			} else {
+				if (sizeof(void *) == 8) {
+					strs_push(&dirs, "/usr/local/lib64");
+					strs_push(&dirs, "/usr/lib64");
+					strs_push(&dirs, "/lib64");
+					strs_push(&dirs, "/usr/lib/x86_64-linux-gnu");
+					strs_push(&dirs, "/usr/lib/aarch64-linux-gnu");
+				}
+				strs_push(&dirs, "/usr/local/lib");
+				strs_push(&dirs, "/usr/lib");
+				strs_push(&dirs, "/lib");
+			}
 		}
 	}
 	{
@@ -3734,7 +3807,7 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			if (path_is_abs(names.v[i]) && access(names.v[i], X_OK) == 0)
 				found = xstrdup(names.v[i]);
 			else
-				found = search_dirs(&dirs, names.v[i], "");
+				found = search_dirs(&dirs, names.v[i], GUI_PATH_DOS ? ".exe|" : "");
 		} else if (kind == 1) {
 			found = search_dirs(&dirs, names.v[i], "");
 			if (found) {
@@ -3745,12 +3818,18 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			Buf b = {0};
 			buf_puts(&b, "lib");
 			buf_puts(&b, names.v[i]);
-			found = search_dirs(&dirs, b.p, ".so|.a|.dylib");
+			found = search_dirs(&dirs, b.p, win ? ".dll.a|.a|.lib" : ".so|.a|.dylib");
 			free(b.p);
+			if (!found && win)
+				found = search_dirs(&dirs, names.v[i], ".dll.a|.lib|.a");
 			if (!found && strchr(names.v[i], '.'))
 				found = search_dirs(&dirs, names.v[i], "");
 		}
 	}
+	if (found && win)
+		for (char *p = found; *p; p++)
+			if (*p == '\\')
+				*p = '/';
 	int rc = ST_OK;
 	if (found)
 		map_put(&m->cache, var, found);

@@ -8,7 +8,8 @@
 #             linux-arm64; cbcaot/cbcaot_a64, cbcaot_exe/cbcaot_exe_a64, libcbcaot_lib.dylib, libc on
 #             macos-x86_64/macos-arm64; cbcaot.exe, cbcaot_exe_win64.exe, libc on windows-x86_64; cbcaot_a64.exe,
 #             cbcaot_exe_winarm64.exe, libc on windows-arm64) xcc's link: tools/cbcaot, its runtime and xcc's
-#             C library, so that xspe makes a kit with xcc where no system C compiler is
+#             C library, so that xspe makes a kit with xcc where no system C compiler is. That has been seen on
+#             linux-x86_64 and linux-arm64: Windows is issue #4410, macOS not tried
 #   xspe      the GUI: xmb on Linux/macOS/Windows (xspe.exe on Windows), xspe.apk on Android, xspe.app on iOS,
 #             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
@@ -547,7 +548,7 @@ fi
 
 # ---- xcc's link: cbcaot, its runtime and xcc's C library (Linux x86-64 and Linux arm64) ----
 # xcc links a program by cbcaot --exec (tools/xcc/README.md, "The link"), so that xspe makes a kit where no system C
-# compiler is: the GUI's build takes the xcc beside it when cc is not on the PATH, and xcc takes cbcaot, cbcaot_exe
+# compiler is: the GUI's build takes the xcc beside it when no other is on the PATH, and xcc takes cbcaot, cbcaot_exe
 # and libc beside itself (on linux-arm64: cbcaot_a64, cbcaot_exe_a64, libcbcaot_lib_a64.so and libc, N2b).
 # On x86-64 cbcaot is built for the x86-64-v3 level (XSPE_CPU_MODEL): its x86 pair needs the VEX forms.
 if [ "$target" = linux-x86_64 ] && [ "$host" = linux-x86_64 ]; then
@@ -675,8 +676,11 @@ if [ "$os" != dos ]; then
 		pkg-config --exists sdl3 freetype2 || die "--system-deps: pkg-config has no sdl3 or no freetype2"
 	else
 		sdl_shared=OFF sdl_static=ON
-		if [ "$os" = android ]; then
-			sdl_shared=ON sdl_static=OFF # SDLActivity loads libSDL3.so [SDL3-ANDROID]
+		if [ "$os" = android ] || [ "$os" = windows ]; then
+			# Android: SDLActivity loads libSDL3.so [SDL3-ANDROID]. Windows: xspe.exe and the kits it makes
+			# share one SDL3.dll (the archive carries its headers and import library so kits do not depend on
+			# our C runtime or SDL's system libraries).
+			sdl_shared=ON sdl_static=OFF
 		fi
 		build_dep() { # build_dep KEY ARGS...
 			key=$1
@@ -767,6 +771,14 @@ windows)
 	echo "dist.sh: tools/gui: make win-xmb"
 	make -C "$gui" -j"$jobs" WINCC="$cc" HOSTCC="$hostcc" WINPKG="$pkgc" win-xmb
 	cp "$gui/w64/xmb.exe" "$stage/xspe.exe"
+	if [ $sysdeps = 0 ]; then
+		cp "$deps/bin/SDL3.dll" "$stage/SDL3.dll"
+		mkdir -p "$stage/sdl3/include/SDL3" "$stage/sdl3/lib"
+		cp "$deps"/include/SDL3/*.h "$stage/sdl3/include/SDL3/"
+		cp "$deps/lib/libSDL3.dll.a" "$stage/sdl3/lib/libSDL3.dll.a"
+		sdlsrc=$(ls -d "$work/sdl3"/*/ | head -n 1)
+		cp "${sdlsrc}LICENSE.txt" "$stage/sdl3/LICENSE.txt"
+	fi
 	;;
 dos)
 	echo "dist.sh: tools/gui: make dos"
@@ -1000,6 +1012,32 @@ esac
 # ---- LICENSE, README, the archive ----
 
 cp "$tree/COPYING" "$stage/LICENSE"
+# with cbcaot beside it xcc makes a program of this system. A README promises a kit by it only where one was made and run
+xcc_files=
+if [ -n "$(find "$stage" -maxdepth 1 -name 'cbcaot*')" ]; then
+	xcc_files="
+  cbcaot*, libc/  what xcc links a program with (tools/cbcaot, tools/xcc/libc)"
+fi
+case $target in
+windows-*)
+	kitcc="xspe makes a kit with a C compiler that has the
+headers of Windows: put the folder of llvm-mingw's clang.exe or of MinGW-w64's
+gcc.exe on the PATH. The xcc of this archive cannot make a kit on Windows yet."
+	xcc_note="xcc cannot make a kit on Windows yet: it has no windows.h." ;;
+linux-x86_64 | linux-arm64)
+	kitcc="xspe makes a kit with a C compiler: cc, gcc or
+clang on the PATH, or without one the xcc of this archive. A kit by xcc has no
+Vulkan, FFmpeg or other library of the system."
+	xcc_note="xspe makes a kit with xcc where no other C compiler is on the PATH. For that
+keep xcc, cbcaot* and libc/ in one folder." ;;
+*)
+	kitcc="xspe makes a kit with a C compiler: put cc, gcc or
+clang on the PATH."
+	case $target in
+	macos-*) xcc_note="Without another C compiler xspe tries xcc, which has not been tested on macOS." ;;
+	*) xcc_note="xcc cannot replace the C compiler that makes a kit on $target." ;;
+	esac ;;
+esac
 case $os in
 linux | macos)
 	if [ "$bundle_src" = 1 ]; then
@@ -1008,8 +1046,7 @@ linux | macos)
     ./xspe --src src
 
 --src names the source tree, from which xspe makes a kit (an emulator for one
-console). xspe makes a kit with a C compiler: cc on the PATH, or the one that
-CC names. xcc cannot make a kit yet (\"xcc\", below)."
+console). $kitcc"
 	else
 		start="Start it from this folder:
 
@@ -1018,8 +1055,7 @@ CC names. xcc cannot make a kit yet (\"xcc\", below)."
 On first launch, xspe downloads its source tree from GitHub into src/ using
 libgit2. Use Settings -> Update xspe sources (or ./xspe --sync ensure --src src)
 to pull updates from origin/main, or pass --src DIR for an existing checkout.
-xspe makes a kit with a C compiler: cc on the PATH, or the one that CC names.
-xcc cannot make a kit yet (\"xcc\", below)."
+$kitcc"
 	fi
 	if [ "$os" = macos ]; then
 		start="$start
@@ -1032,23 +1068,21 @@ xspe or xcc, remove the quarantine first:
 	;;
 windows)
 	if [ "$bundle_src" = 1 ]; then
-		start="Start it from this folder:
+		start="Start it from this folder (keep xspe.exe and SDL3.dll together):
 
     xspe.exe --src src
 
 --src names the source tree, from which xspe makes a kit (an emulator for one
-console). xspe makes a kit with a C compiler: cc on the PATH, or the one that
-CC names. xcc cannot make a kit yet (\"xcc\", below)."
+console). $kitcc"
 	else
-		start="Start it from this folder:
+		start="Start it from this folder (keep xspe.exe and SDL3.dll together):
 
     xspe.exe
 
 On first launch, xspe downloads its source tree from GitHub into src/ using
 libgit2. Use Settings -> Update xspe sources (or xspe.exe --sync ensure --src src)
 to pull updates from origin/main, or pass --src DIR for an existing checkout.
-xspe makes a kit with a C compiler: cc on the PATH, or the one that CC names.
-xcc cannot make a kit yet (\"xcc\", below)."
+$kitcc"
 	fi
 	;;
 dos)
@@ -1098,6 +1132,12 @@ on a device; on the simulator, run it with xcrun simctl spawn."
 	;;
 esac
 
+sdl3_files=
+if [ "$os" = windows ] && [ -f "$stage/SDL3.dll" ]; then
+	sdl3_files="
+  SDL3.dll  SDL 3 shared by xspe.exe and kits (keep beside xspe.exe)
+  sdl3/     SDL 3 headers, import library and zlib licence for building kits"
+fi
 if [ "$os" = dos ]; then
 	contents="  XSPE.EXE  xmb, the kit builder GUI, on the VGA (tools/gui, make dos)
   XSPE.COM  the 32-bit MS-DOS kit loader (tools/dosload)
@@ -1105,13 +1145,13 @@ if [ "$os" = dos ]; then
   src/      the source code of this build
   LICENSE   the licence: GPL-3.0-or-later"
 elif [ "$bundle_src" = 1 ]; then
-	contents="  $item     the window of xspe (xmb, tools/gui)
-  $xcc_name      a C compiler (tools/xcc)
+	contents="  $item     the window of xspe (xmb, tools/gui)$sdl3_files
+  $xcc_name      a C compiler (tools/xcc)$xcc_files
   src/     the source code of this build
   LICENSE  the licence: GPL-3.0-or-later"
 else
-	contents="  $item     the window of xspe (xmb, tools/gui; clones/updates src/ via libgit2)
-  $xcc_name      a C compiler (tools/xcc)
+	contents="  $item     the window of xspe (xmb, tools/gui; clones/updates src/ via libgit2)$sdl3_files
+  $xcc_name      a C compiler (tools/xcc)$xcc_files
   LICENSE  the licence: GPL-3.0-or-later"
 fi
 
@@ -1148,8 +1188,9 @@ for this computer. Its programs run on the kit of the machine "cbc":
     ./$xcc_name --exe hello.cbc hello.c src/tools/xcc/libc/*.c
 
 The C library of xcc is in src/tools/xcc/libc. xcc with no arguments, and
-src/tools/xcc/README.md, tell more. xcc cannot yet replace the C compiler that
-makes a kit.
+src/tools/xcc/README.md, tell more.
+
+$xcc_note
 
 The source
 ----------
@@ -1157,16 +1198,9 @@ The source
 $src_note
 EOR
 
+# the archive is all of the stage: what a step above put there needs no second list here
 cd "$stage"
-if [ "$bundle_src" = 1 ]; then
-	items="$xcc_name $item src LICENSE README"
-else
-	items="$xcc_name $item LICENSE README"
-fi
-[ -f cbcaot ] && items="$items cbcaot cbcaot_exe libc"
-[ -f cbcaot_a64 ] && items="$items cbcaot_a64 cbcaot_exe_a64 libc"
-[ -f libcbcaot_lib_a64.so ] && items="$items libcbcaot_lib_a64.so"
-[ -f libcbcaot_lib.dylib ] && items="$items libcbcaot_lib.dylib"
+items=$(ls)
 name=xspe-$short-$target
 case $os in
 android | ios | windows | dos)

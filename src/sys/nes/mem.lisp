@@ -81,42 +81,32 @@
 
 ;; the first line that has the address and the direction answers: a register that is read only or write only lets the
 ;; other direction go on to the lines after it
-(defbusmap nes-bus (:bits 16 :sizes (8) :open 0 :peek ((8 nes-peek8)))
-  (ram        #x0000 #x2000 :ram +ram+ :mirror #x800 :share 300000)
+(defbusmap nes-bus (:bits 16 :sizes (8) :open 0 :peek ((8 nes-peek8))
+                    ;; the data bus keeps the last byte that it carried: every write's, and a read's by its line, but
+                    ;; $4015's: that register is read inside the 2A03, onto its internal data bus only, and its bit 5
+                    ;; is that bus's; every CPU access drives the internal bus, the DMAs only the external one
+                    ;; [ACCURACYCOIN "Open Bus", error 7; "Internal Data Bus"]
+                    :for ((nes :before-write (setq *bus* v))))
+  (ram        #x0000 #x2000 :ram +ram+ :mirror #x800 :after-read (setq *bus* v) :share 300000)
   (ppu        #x2000 #x2000 :read (ppu-read (logand a 7)) :write (ppu-write (logand a 7) v) :peek (values *latch*)
-              :share 50000)
+              :after-read (setq *bus* v) :share 50000)
   (oam-dma    #x4014 1 :write (nes-oam-request v))
   (apu-status #x4015 1 :read (logior (apu-status) (logand *ibus* #x20)) :peek (values *bus*))
-  (pad-0      #x4016 1 :read (logior (pad-read 0) (logand *bus* #xE0)) :write (pad-strobe v) :peek (values *bus*))
-  (pad-1      #x4017 1 :read (logior (pad-read 1) (logand *bus* #xE0)) :peek (values *bus*))
+  (pad-0      #x4016 1 :read (logior (pad-read 0) (logand *bus* #xE0)) :write (pad-strobe v) :peek (values *bus*)
+              :after-read (setq *bus* v))
+  (pad-1      #x4017 1 :read (logior (pad-read 1) (logand *bus* #xE0)) :peek (values *bus*) :after-read (setq *bus* v))
   (apu        #x4000 #x18 :write (apu-write a v))
   ;; the APU's test registers: nothing, on a retail console
   (apu-test   #x4018 #x08 :write :ignored :access :wo)
   (no-drive   #x4000 #x20 :value *bus* :access :ro)
-  (cart       #x4020 #xBFE0 :read (cart-read a *bus*) :write (cart-write a v) :quiet t :share 600000))
-
-;;; BY HAND (#1259): the data bus keeps the last byte, which a map's :open and :after-read cannot say: every read
-;;; goes to it but $4015's, every write does. Wanted: a DEFBUSMAP word for a bus that keeps what it carried.
-(defun nes-read (a)
-  "a read cycle's access at A: the byte the CPU reads, which the data bus keeps, but $4015's: that register is
-   read inside the 2A03, onto its internal data bus only, and its bit 5 is that bus's; every CPU access drives the
-   internal bus, the DMAs only the external one [ACCURACYCOIN \"Open Bus\", error 7; \"Internal Data Bus\"]"
-  (declare (type u16 a))
-  (if (= a #x4015)
-      (nes-bus-read8 a)
-      (setq *bus* (nes-bus-read8 a))))
-
-(defun nes-write (a v)
-  "a write cycle's access of V at A"
-  (declare (type u16 a) (type u8 v))
-  (setq *bus* v)
-  (nes-bus-write8 a v))
+  (cart       #x4020 #xBFE0 :read (cart-read a *bus*) :write (cart-write a v) :after-read (setq *bus* v) :quiet t
+              :share 600000))
 
 (defun read-cycle (a)
   "a read cycle at A; PPUSTATUS's sprite flags are the ones at the cycle's end (ppu.lisp)"
   (declare (type u16 a))
   (cycle-begin *read-at*)
-  (let ((v (nes-read a)))
+  (let ((v (nes-read8 a)))
     (declare (type u8 v))
     (cycle-end (- *cpu-div* *read-at*))
     (when (and (>= a #x2000) (< a #x4000) (= (logand a 7) 2))
@@ -127,7 +117,7 @@
 (defun write-cycle (a v)
   (declare (type u16 a) (type u8 v))
   (cycle-begin *write-at*)
-  (nes-write a v)
+  (nes-write8 a v)
   (setq *ibus* v)
   (cycle-end (- *cpu-div* *write-at*))
   nil)
@@ -143,7 +133,7 @@
    \"Internal Data Bus\"; NESDEV \"DMA\"]"
   (declare (type u16 d a))
   (cycle-begin *read-at*)
-  (let ((v (if (= (logand d #xFFE0) #x4000) *bus* (nes-read d))))
+  (let ((v (if (= (logand d #xFFE0) #x4000) *bus* (nes-read8 d))))
     (declare (type u8 v))
     (when (= (logand a #xFFE0) #x4000)
       (case (logand d #x1F)

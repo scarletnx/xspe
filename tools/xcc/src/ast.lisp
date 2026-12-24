@@ -14,7 +14,7 @@
     '("num" "fnum" "charlit" "str" "id" "call" "index" "member" "arrow" "postinc" "postdec" "preinc" "predec"
       "addr" "deref" "plus" "neg" "bnot" "lnot" "sizeof-e" "sizeof-t" "cast" "bin" "land" "lor" "cond" "assign"
       "comma" "compound" "init" "block" "expr" "if" "while" "do" "for" "return" "break" "continue" "goto"
-      "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig")))
+      "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig" "asm")))
 
 (macrolet ((kinds ()
              `(progn ,@(loop for name in *ca-kinds* for i from 0
@@ -30,6 +30,7 @@
 (defconstant +cs-enumc+ 5) (defconstant +cs-typedef+ 6)
 (defconstant +cs-ctor-last+ 65537)
 (defconstant +cs-inl-keyword+ 1) (defconstant +cs-inl-always+ 2) (defconstant +cs-inl-never+ 4)
+(defconstant +cs-inl-gnu+ 8)
 (defconstant +cs-attr-unused+ 1) (defconstant +cs-attr-noreturn+ 2) (defconstant +cs-attr-weak+ 4)
 (defconstant +cs-attr-used+ 8)
 
@@ -70,7 +71,7 @@
   v)
 
 (defstore sy *sy*
-  (n) (name +syms-cap+) (ty +syms-cap+) (scope +syms-cap+) (kind +syms-cap+ (unsigned-byte 8))
+  (n) (name +syms-cap+) (cname +syms-cap+) (ty +syms-cap+) (scope +syms-cap+) (kind +syms-cap+ (unsigned-byte 8))
   (stclass +syms-cap+ (unsigned-byte 8)) (addr-taken +syms-cap+ (unsigned-byte 8))
   (assigned +syms-cap+ (unsigned-byte 8)) (used +syms-cap+ (unsigned-byte 8)) (attr +syms-cap+ (unsigned-byte 8))
   (val +syms-cap+ (signed-byte 64)) (decl +syms-cap+) (ntok +syms-cap+) (tls +syms-cap+ (unsigned-byte 8))
@@ -115,7 +116,7 @@
       (progn (xcc-full +full-syms+) 0)
       (let ((i (sy n)))
         (declare (type (unsigned-byte 32) i))
-        (setf (sy n) (+ i 1) (sy name i) name (sy ty i) ty (sy scope i) depth (sy kind i) kind (sy stclass i) 0
+        (setf (sy n) (+ i 1) (sy name i) name (sy cname i) name (sy ty i) ty (sy scope i) depth (sy kind i) kind (sy stclass i) 0
               (sy addr-taken i) 0 (sy assigned i) 0 (sy used i) 0 (sy attr i) 0 (sy tls i) 0 (sy ctor i) 0
               (sy inl i) 0 (sy align i) 0 (sy val i) 0 (sy decl i) 0 (sy ntok i) 0)
         i)))

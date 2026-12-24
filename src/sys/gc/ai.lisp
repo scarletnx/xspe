@@ -24,7 +24,7 @@
 (defparameter *ai-start* 0)            ; the cycle *AISCNT* was taken at
 
 ;; (no offset wraps: an offset with no register is counted)
-(defdevice ai :size #x100000000
+(defdevice ai :size #x100000000 :aligned t
   :rest (progn (io-unknown +dev-ai+ off 32 0 0) 0)
   :rest-write ((io-unknown +dev-ai+ off 32 1 v)))
 (defdevreg ai aicr #x00 :var *aicr*
@@ -36,7 +36,7 @@
 (defdevreg ai aivr #x04 :var *aivr*)
 (defdevreg ai aiscnt #x08 :access :ro :read (ai-count) :moves t)
 (defdevreg ai aiit #x0C :var *aiit* :write ((ai-schedule)))
-(define-device-access ai :read ai-register-read :write ai-register-write)
+(define-device-access ai :read ai-read32 :write ai-write32)
 
 (defun ai-rate () (if (logbitp 1 *aicr*) 48000 32000))
 
@@ -71,17 +71,3 @@
   (sched-cancel ev-ai)
   nil)
 
-;;; BY HAND (#4131): an unaligned offset is no register, which a device's declaration cannot say (it drops the
-;;; offset's bits 1..0). Wanted: DEFDEVICE.
-(defun ai-read32 (off)
-  (declare (type u32 off))
-  (if (= (logand off 3) 0)
-      (ai-register-read off)
-      (progn (io-unknown +dev-ai+ off 32 0 0) 0)))
-
-(defun ai-write32 (off v)
-  (declare (type u32 off v))
-  (if (= (logand off 3) 0)
-      (ai-register-write off v)
-      (io-unknown +dev-ai+ off 32 1 v))
-  nil)

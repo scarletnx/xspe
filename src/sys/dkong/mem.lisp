@@ -10,7 +10,7 @@
 
 ;;; ---- Z80 bus (redefining src/isa/z80/bus.lisp) -------------------------------------------------
 
-(defbusmap dk (:bits 16 :sizes (8) :open #xFF :peek (8) :for ((isa.z80::z80-bus))
+(defbusmap dk (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8)) :for ((isa.z80::z80-bus))
                :rom-p isa.z80::z80-rec-code-p)
   (rom    #x0000 #x4000 :rom +zrom+ :wraps *zrom-size* :when (> *zrom-size* 0))
   (no-rom #x0000 #x4000 :read 0 :quiet t)
@@ -32,20 +32,3 @@
   (flip   #x7D82 1 :value *flip-screen* :store-mask 1 :access :wo)
   (nmi-en #x7D84 1 :value *nmi-en* :store-mask 1 :access :wo)
   (palette #x7D85 3 :value *pal-bank* :store-mask 3 :access :wo))
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port) (ignore port))
-  #xFF)
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v) (ignore port v))
-  nil)
-
-;;; BY HAND (#1259): the recompiler's fetch, the ROM alone under 14 address bits. Wanted: a declared fetch.
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #x3FFF)))
-    (declare (type u16 a))
-    (if (> *zrom-size* 0)
-        (mem-read 8 (+ +zrom+ (mod a *zrom-size*)))
-        #xFF)))

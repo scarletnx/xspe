@@ -127,188 +127,151 @@
   nil)
 
 ;;; ---------------------------------------------------------------------------
-;;; gdrom-exec-spi - decode and execute one SPI command packet
+;;; The SPI commands: a packet of twelve bytes, six words of *gd-pkt*, the first byte the low one of word 0
 ;;; ---------------------------------------------------------------------------
 
-(defun gdrom-exec-spi ()
-  "Execute the SPI command assembled in *gd-pkt*."
-  (let* ((cmd-byte (logand (aref *gd-pkt* 0) #xFF))
-         (cmd-high (ash (aref *gd-pkt* 0) -8)))
-    (cond
-      ;; TEST_UNIT_READY (0x00)
-      ((= cmd-byte #x00)
-       (setf *gd-status* #x50)
-       (setf *gd-ireason* 3)
-       (holly-raise-ext +ist-ext-gdrom+)
-       nil)
+(defun gd-packet-byte (k)
+  "byte K of the packet"
+  (declare (type u32 k))
+  (ldb (byte 8 (* 8 (logand k 1))) (aref *gd-pkt* (ash k -1))))
 
-      ;; REQUEST_SENSE (0x10) - return disc format info
-      ((= cmd-byte #x10)
-       ;; Zero first 10 bytes then fill sense data
-       (dotimes (i 10)
-         (setf (aref *gd-pio-buf* i) 0))
-       ;; byte0 = #x01 (PAUSE), byte1 = #x10 (GD format)
-       (setf (aref *gd-pio-buf* 0) #x01)
-       (setf (aref *gd-pio-buf* 1) #x10)
-       ;; bytes 2..4 = FAD 150 = #x96, LE: byte2=#x96 byte3=#x00 byte4=#x00
-       ;; Actually spec says bytes 2..4 = #x00 #x00 #x96 (big-endian FAD)
-       (setf (aref *gd-pio-buf* 2) #x00)
-       (setf (aref *gd-pio-buf* 3) #x00)
-       (setf (aref *gd-pio-buf* 4) #x96)
-       ;; bytes 5..9 remain zero
-       (gdrom-start-pio 10)
-       nil)
+(defun gd-spi-done ()
+  "a command with no data: DRDY | DSC, the interrupt reason of a completion"
+  (setf *gd-status* #x50)
+  (setf *gd-ireason* 3)
+  (holly-raise-ext +ist-ext-gdrom+)
+  nil)
 
-      ;; REQUEST_MODE (0x11) - return 32-byte mode page
-      ((= cmd-byte #x11)
-       (dotimes (i 32)
-         (setf (aref *gd-pio-buf* i) 0))
-       ;; Inquiry/version string at offset 0x10 ("SEGA GD-ROM     ")
-       (setf (aref *gd-pio-buf* 16) 83 (aref *gd-pio-buf* 17) 69
-             (aref *gd-pio-buf* 18) 71 (aref *gd-pio-buf* 19) 65
-             (aref *gd-pio-buf* 20) 32 (aref *gd-pio-buf* 21) 71
-             (aref *gd-pio-buf* 22) 68 (aref *gd-pio-buf* 23) 45)
-       (gdrom-start-pio 32)
-       nil)
+(defcommands gd-spi
+  :width 8 :items ((k) (gd-packet-byte k))
+  :unknown ((setf *gd-status* #x50)
+            (holly-raise-ext +ist-ext-gdrom+))
+  :doc "the GD-ROM drive's SPI commands: the packet's bytes, multi-byte fields high byte first")
 
-      ;; SET_MODE (0x12) - accept mode parameters and complete
-      ((= cmd-byte #x12)
-       (setf *gd-status* #x50)
-       (setf *gd-ireason* 3)
-       (holly-raise-ext +ist-ext-gdrom+)
-       nil)
+(definsn gd-spi test-unit "00000000" (:doc "00h TEST_UNIT_READY")
+  (gd-spi-done))
+(definsn gd-spi request-sense "00010000" (:doc "10h REQUEST_SENSE: ten bytes, PAUSE, GD format, FAD 150")
+  (dotimes (i 10)
+    (setf (aref *gd-pio-buf* i) 0))
+  (setf (aref *gd-pio-buf* 0) #x01)
+  (setf (aref *gd-pio-buf* 1) #x10)
+  (setf (aref *gd-pio-buf* 2) #x00)
+  (setf (aref *gd-pio-buf* 3) #x00)
+  (setf (aref *gd-pio-buf* 4) #x96)
+  (gdrom-start-pio 10))
+(definsn gd-spi request-mode "00010001" (:doc "11h REQUEST_MODE: a 32-byte mode page, the version string at 10h")
+  (dotimes (i 32)
+    (setf (aref *gd-pio-buf* i) 0))
+  (setf (aref *gd-pio-buf* 16) 83 (aref *gd-pio-buf* 17) 69
+        (aref *gd-pio-buf* 18) 71 (aref *gd-pio-buf* 19) 65
+        (aref *gd-pio-buf* 20) 32 (aref *gd-pio-buf* 21) 71
+        (aref *gd-pio-buf* 22) 68 (aref *gd-pio-buf* 23) 45)
+  (gdrom-start-pio 32))
+(definsn gd-spi set-mode "00010010" (:doc "12h SET_MODE: the parameters are taken and the command completes")
+  (gd-spi-done))
+(definsn gd-spi get-toc "00010100 ------- select:1" (:doc "14h GET_TOC: the 408-byte table of contents")
+  (if (= *dc-disc-open* 1)
+      (progn
+        (dc-disc-fill-toc select *dc-disc-buf*)
+        (dotimes (i 408)
+          (setf (aref *gd-pio-buf* i) (mem-read 8 (+ *dc-disc-buf* i)))))
+      (progn
+        (dotimes (i 408)
+          (setf (aref *gd-pio-buf* i) 0))
+        ;; track 1 at offset 0: start FAD = 150 (#x96), ctrl 4, track 1
+        (setf (aref *gd-pio-buf* 0) #x96)
+        (setf (aref *gd-pio-buf* 1) #x00)
+        (setf (aref *gd-pio-buf* 2) #x01)
+        (setf (aref *gd-pio-buf* 3) #x41)
+        ;; the lead-out entry at offset 99*4 = 396
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 0)) #x96)
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 1)) #x00)
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 2)) #x01)
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 3)) #x41)
+        ;; first and last session at offset 99*4+4 = 400
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 4)) #x00)
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 5)) #x00)
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 6)) #x01)
+        (setf (aref *gd-pio-buf* (+ (* 99 4) 7)) #x01)))
+  (gdrom-start-pio 408))
+(definsn gd-spi get-session "00010101 -------- session:8" (:doc "15h GET_SES: six bytes of session SESSION (0: the disc)")
+  (let* ((fad (cond ((= session 0) *dc-disc-end*)
+                    ((= session 1) 150)
+                    (t (aref *dc-tr-fad* (max 1 *dc-disc-hd-start*)))))
+         (tr (cond ((= session 0) 2)
+                   ((= session 1) 1)
+                   (t (max 1 *dc-disc-hd-start*)))))
+    (declare (type u32 fad tr))
+    (setf (aref *gd-pio-buf* 0) #x02
+          (aref *gd-pio-buf* 1) 0
+          (aref *gd-pio-buf* 2) (wrap 8 tr)
+          (aref *gd-pio-buf* 3) (ldb (byte 8 16) fad)
+          (aref *gd-pio-buf* 4) (ldb (byte 8 8) fad)
+          (aref *gd-pio-buf* 5) (ldb (byte 8 0) fad)))
+  (gdrom-start-pio 6))
+(definsn gd-spi cd-play "00100000 parameter:8 start:24 ---------------- ---- repeat:4 end:24 --------"
+  (:doc "20h CD_PLAY: CDDA from START to END, REPEAT times")
+  (setq *cdda-start* start *cdda-fad* start
+        *cdda-end* (if (> end start) end *dc-disc-end*)
+        *cdda-repeat* repeat
+        *cdda-pos* 588
+        *cdda-playing* (if (= *dc-disc-open* 1) 1 0))
+  (gd-spi-done))
+(definsn gd-spi cd-seek "00100001 ---- type:4" (:doc "21h CD_SEEK: 3 pauses, 4 goes on, the others stop")
+  (cond ((= type 3) (setq *cdda-playing* 2))
+        ((= type 4) (when (= *cdda-playing* 2) (setq *cdda-playing* 1)))
+        (t (setq *cdda-playing* 0 *cdda-pos* 588)))
+  (gd-spi-done))
+(definsn gd-spi cd-read "00110000 parameter:8 fad:24 ------------------------ length:24 --------"
+  (:doc "30h CD_READ: LENGTH sectors from FAD, by G1 DMA when the Features register's bit 0 is set, else PIO")
+  (setf *gd-dma-fad* fad)
+  ;; at least one sector
+  (setf *gd-dma-secs* (if (< length 1) 1 length))
+  (if (= (logand *gd-features* 1) 1)
+      (progn
+        (setf *gd-status* #x50)
+        (holly-raise-ext +ist-ext-gdrom+))
+      (progn
+        (gdrom-read-sector fad)
+        (gdrom-start-pio 2048))))
+(definsn gd-spi get-scd "01000000" (:doc "40h GET_SCD: the 14 bytes of the subchannel Q audio status")
+  (dotimes (i 14) (setf (aref *gd-pio-buf* i) 0))
+  (setf (aref *gd-pio-buf* 1) (case *cdda-playing* (1 #x11) (2 #x12) (3 #x13) (t #x15))
+        (aref *gd-pio-buf* 4) #x01
+        (aref *gd-pio-buf* 5) (wrap 8 (max 1 (dc-disc-track-of *cdda-fad*)))
+        (aref *gd-pio-buf* 6) 1
+        (aref *gd-pio-buf* 8) (ldb (byte 8 16) *cdda-fad*)
+        (aref *gd-pio-buf* 9) (ldb (byte 8 8) *cdda-fad*)
+        (aref *gd-pio-buf* 10) (ldb (byte 8 0) *cdda-fad*))
+  (gdrom-start-pio 14))
+(definsn gd-spi check "0111000 -" (:doc "70h, 71h: Sega check commands, taken")
+  (gd-spi-done))
+(define-commands gd-spi :run gd-spi-command)
 
-      ;; GET_SES (0x15) - return 6-byte session info
-      ((= cmd-byte #x15)
-       (let* ((ses (logand (aref *gd-pkt* 1) #xFF))
-              (fad (cond ((= ses 0) *dc-disc-end*)
-                         ((= ses 1) 150)
-                         (t (aref *dc-tr-fad* (max 1 *dc-disc-hd-start*)))))
-              (tr (cond ((= ses 0) 2)
-                        ((= ses 1) 1)
-                        (t (max 1 *dc-disc-hd-start*)))))
-         (declare (type u32 ses fad tr))
-         (setf (aref *gd-pio-buf* 0) #x02
-               (aref *gd-pio-buf* 1) 0
-               (aref *gd-pio-buf* 2) (wrap 8 tr)
-               (aref *gd-pio-buf* 3) (ldb (byte 8 16) fad)
-               (aref *gd-pio-buf* 4) (ldb (byte 8 8) fad)
-               (aref *gd-pio-buf* 5) (ldb (byte 8 0) fad)))
-       (gdrom-start-pio 6)
-       nil)
+;;; ---------------------------------------------------------------------------
+;;; The ATA commands, a write of the Command register
+;;; ---------------------------------------------------------------------------
 
-      ;; CD_PLAY (0x20) - start CDDA playback over FAD range
-      ((= cmd-byte #x20)
-       (let* ((b2 (logand (aref *gd-pkt* 1) #xFF))
-              (b3 (ash (aref *gd-pkt* 1) -8))
-              (b4 (logand (aref *gd-pkt* 2) #xFF))
-              (sfad (logior (ash b2 16) (ash b3 8) b4))
-              (b8 (logand (aref *gd-pkt* 4) #xFF))
-              (b9 (ash (aref *gd-pkt* 4) -8))
-              (b10 (logand (aref *gd-pkt* 5) #xFF))
-              (efad (logior (ash b8 16) (ash b9 8) b10)))
-         (declare (type u32 b2 b3 b4 sfad b8 b9 b10 efad))
-         (setq *cdda-start* sfad *cdda-fad* sfad
-               *cdda-end* (if (> efad sfad) efad *dc-disc-end*)
-               *cdda-repeat* (logand (ash (aref *gd-pkt* 3) -8) #xF)
-               *cdda-pos* 588
-               *cdda-playing* (if (= *dc-disc-open* 1) 1 0)))
-       (setf *gd-status* #x50 *gd-ireason* 3)
-       (holly-raise-ext +ist-ext-gdrom+)
-       nil)
+(defun gd-ata-done ()
+  (setf *gd-status* #x50)
+  (setf *gd-ireason* 3)
+  (holly-raise-ext +ist-ext-gdrom+))
 
-      ;; CD_SEEK (0x21) - pause/stop/seek CDDA
-      ((= cmd-byte #x21)
-       (let ((ptype (logand cmd-high #xF)))
-         (declare (type u32 ptype))
-         (cond ((= ptype 3) (setq *cdda-playing* 2))
-               ((= ptype 4) (when (= *cdda-playing* 2) (setq *cdda-playing* 1)))
-               (t (setq *cdda-playing* 0 *cdda-pos* 588))))
-       (setf *gd-status* #x50 *gd-ireason* 3)
-       (holly-raise-ext +ist-ext-gdrom+)
-       nil)
+(defcommands gd-ata
+  :width 8
+  :unknown ((setf *gd-status* #x50)
+            (holly-raise-ext +ist-ext-gdrom+))
+  :doc "the ATA commands that the drive takes")
 
-      ;; GET_SCD (0x40) - return 14-byte subchannel Q audio status
-      ((= cmd-byte #x40)
-       (dotimes (i 14) (setf (aref *gd-pio-buf* i) 0))
-       (setf (aref *gd-pio-buf* 1) (case *cdda-playing* (1 #x11) (2 #x12) (3 #x13) (t #x15))
-             (aref *gd-pio-buf* 4) #x01
-             (aref *gd-pio-buf* 5) (wrap 8 (max 1 (dc-disc-track-of *cdda-fad*)))
-             (aref *gd-pio-buf* 6) 1
-             (aref *gd-pio-buf* 8) (ldb (byte 8 16) *cdda-fad*)
-             (aref *gd-pio-buf* 9) (ldb (byte 8 8) *cdda-fad*)
-             (aref *gd-pio-buf* 10) (ldb (byte 8 0) *cdda-fad*))
-       (gdrom-start-pio 14)
-       nil)
-
-      ;; GET_TOC (0x14) - return 408-byte Table of Contents
-      ((= cmd-byte #x14)
-       (if (= *dc-disc-open* 1)
-           (let ((ses (logand cmd-high 1)))
-             (declare (type u32 ses))
-             (dc-disc-fill-toc ses *dc-disc-buf*)
-             (dotimes (i 408)
-               (setf (aref *gd-pio-buf* i) (mem-read 8 (+ *dc-disc-buf* i)))))
-           (progn
-             ;; Zero entire 408 bytes
-             (dotimes (i 408)
-               (setf (aref *gd-pio-buf* i) 0))
-             ;; Track 1 entry at offset 0: start FAD = 150 (#x96), ctrl=4, track#=1
-             (setf (aref *gd-pio-buf* 0) #x96)
-             (setf (aref *gd-pio-buf* 1) #x00)
-             (setf (aref *gd-pio-buf* 2) #x01)
-             (setf (aref *gd-pio-buf* 3) #x41)
-             ;; Lead-out track entry at offset 99*4 = 396
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 0)) #x96)
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 1)) #x00)
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 2)) #x01)
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 3)) #x41)
-             ;; First/last session info at offset 99*4+4 = 400
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 4)) #x00)
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 5)) #x00)
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 6)) #x01)
-             (setf (aref *gd-pio-buf* (+ (* 99 4) 7)) #x01)))
-       (gdrom-start-pio 408)
-       nil)
-
-      ;; CD_READ (0x30) - read sectors via DMA or PIO
-      ((= cmd-byte #x30)
-       (let* ((b2 (logand (aref *gd-pkt* 1) #xFF))
-              (b3 (ash (aref *gd-pkt* 1) -8))
-              (b4 (logand (aref *gd-pkt* 2) #xFF))
-              (fad (logior (ash b2 16) (ash b3 8) b4))
-              (b8 (logand (aref *gd-pkt* 4) #xFF))
-              (b9 (ash (aref *gd-pkt* 4) -8))
-              (b10 (logand (aref *gd-pkt* 5) #xFF))
-              (secs (logior (ash b8 16) (ash b9 8) b10)))
-         (setf *gd-dma-fad* fad)
-         ;; Ensure at least 1 sector
-         (setf *gd-dma-secs* (if (< secs 1) 1 secs))
-         ;; Check DMA mode: features bit 0 set
-         (if (= (logand *gd-features* 1) 1)
-             ;; DMA mode: set status, raise GD-ROM interrupt for G1 DMA
-             (progn
-               (setf *gd-status* #x50)
-               (holly-raise-ext +ist-ext-gdrom+)
-               nil)
-           ;; PIO mode: read first sector and start PIO transfer
-           (progn
-             (gdrom-read-sector fad)
-             (gdrom-start-pio 2048)
-             nil))))
-
-      ;; Sega check commands (0x70, 0x71)
-      ((or (= cmd-byte #x70) (= cmd-byte #x71))
-       (setf *gd-status* #x50)
-       (setf *gd-ireason* 3)
-       (holly-raise-ext +ist-ext-gdrom+)
-       nil)
-
-      ;; Unknown command: just set status and raise interrupt
-      (t
-       (setf *gd-status* #x50)
-       (holly-raise-ext +ist-ext-gdrom+)
-       nil))))
+(definsn gd-ata packet "10100000" (:doc "A0h PACKET: the twelve bytes of an SPI command follow on the data port")
+  (setf *gd-wait-pkt* 1)
+  (setf *gd-pkt-pos* 0)
+  (setf *gd-status* #x58)       ; DRDY | DSC | DRQ
+  (setf *gd-ireason* 1))        ; CoD=1, IO=0
+(definsn gd-ata device-reset "00001000" (:doc "08h DEVICE RESET") (gd-ata-done))
+(definsn gd-ata set-features "11101111" (:doc "EFh SET FEATURES") (gd-ata-done))
+(definsn gd-ata identify-device "11101100" (:doc "ECh IDENTIFY DEVICE") (gd-ata-done))
+(define-commands gd-ata :run gd-ata-command)
 
 ;;; ---------------------------------------------------------------------------
 ;;; gdrom-dma-start - G1 DMA transfer from GD-ROM buffer to Main RAM
@@ -349,155 +312,51 @@
         (holly-raise-nrm +ist-gdrom-dma+))
       nil))
 
-(defun gdrom-read32 (pa)
-  "Read a 32-bit value from GD-ROM registers at physical address PA."
-  (declare (type u32 pa))
-  (let ((reg (logand pa #xFF)))
-    (declare (type u32 reg))
-    (cond
-      ;; Status register at offset #x18
-      ((= reg #x18)
-       *gd-status*)
-
-      ;; Data port at offset #x80 - pop 16-bit LE word from PIO buffer
-      ((= reg #x80)
-       (let* ((pos *gd-pio-pos*)
-              (lo-byte (if (< pos 2048) (aref *gd-pio-buf* pos) 0))
-              (hi-byte (if (and (< (+ pos 1) *gd-pio-len*) (< (+ pos 1) 2048))
-                           (aref *gd-pio-buf* (+ pos 1))
-                           0)))
-         (declare (type u32 pos) (type u8 lo-byte hi-byte))
-         ;; Advance position by 2
-         (setf *gd-pio-pos* (+ pos 2))
-         ;; If we've consumed all data, signal completion
-         (if (>= *gd-pio-pos* *gd-pio-len*)
-             (progn
-               (setf *gd-status* #x50)
-               (setf *gd-ireason* 3)
-               (holly-raise-ext +ist-ext-gdrom+)))
-         ;; Return 16-bit LE word
-         (logior lo-byte (ash hi-byte 8))))
-
-      ;; Error register at #x84
-      ((= reg #x84)
-       *gd-error*)
-
-      ;; Interrupt reason at #x88
-      ((= reg #x88)
-       *gd-ireason*)
-
-      ;; Sector number at #x8C
-      ((= reg #x8C)
-       *gd-sectnum*)
-
-      ;; BYCTL low byte at #x90
-      ((= reg #x90)
-       (logand *gd-byctl* #xFF))
-
-      ;; BYCTL high byte at #x94
-      ((= reg #x94)
-       (logand (ash *gd-byctl* -8) #xFF))
-
-      ;; Drive selector at #x98
-      ((= reg #x98)
-       *gd-drvsel*)
-
-      ;; Command/status read at #x9C - clear interrupt and return status
-      ((= reg #x9C)
-       (progn
-         (holly-clear-ext +ist-ext-gdrom+)
-         *gd-status*))
-
-      ;; Default: return 0
-      (t 0))))
-
 ;;; ---------------------------------------------------------------------------
-;;; gdrom-write32 - handle 32-bit writes to GD-ROM register space
+;;; The registers: the ATA task file at 005F7000h, 256 bytes
 ;;; ---------------------------------------------------------------------------
 
-(defun gdrom-write32 (pa v)
-  "Write a 32-bit value V to GD-ROM registers at physical address PA."
-  (declare (type u32 pa v))
-  (let ((reg (logand pa #xFF)))
-    (declare (type u32 reg))
-    (cond
-      ;; Device control at offset #x18 - bit 2 = SRST
-      ((= reg #x18)
-       (if (logbitp 2 v)
-           (gdrom-reset))
-       nil)
+(defun gd-data-read ()
+  "the next 16-bit little-endian word of the PIO buffer; the last one ends the transfer"
+  (let* ((pos *gd-pio-pos*)
+         (lo-byte (if (< pos 2048) (aref *gd-pio-buf* pos) 0))
+         (hi-byte (if (and (< (+ pos 1) *gd-pio-len*) (< (+ pos 1) 2048))
+                      (aref *gd-pio-buf* (+ pos 1))
+                      0)))
+    (declare (type u32 pos) (type u8 lo-byte hi-byte))
+    (setf *gd-pio-pos* (+ pos 2))
+    (when (>= *gd-pio-pos* *gd-pio-len*)
+      (setf *gd-status* #x50)
+      (setf *gd-ireason* 3)
+      (holly-raise-ext +ist-ext-gdrom+))
+    (logior lo-byte (ash hi-byte 8))))
 
-      ;; Data port write at #x80 - assemble SPI packet words
-      ((= reg #x80)
-       (if (= *gd-wait-pkt* 1)
-           (let ((pos *gd-pkt-pos*))
-             ;; Store 16-bit LE word into packet array
-             (setf (aref *gd-pkt* pos) (logand v #xFFFF))
-             ;; Increment packet position
-             (setf *gd-pkt-pos* (+ pos 1))
-             ;; When all 6 words received, execute the SPI command
-             (if (= *gd-pkt-pos* 6)
-                 (progn
-                   (setf *gd-wait-pkt* 0)
-                   (gdrom-exec-spi))))
-           nil)
-       nil)
+(defun gd-data-write (v)
+  "a 16-bit word of an SPI packet; the sixth runs the command"
+  (declare (type u32 v))
+  (when (= *gd-wait-pkt* 1)
+    (let ((pos *gd-pkt-pos*))
+      (setf (aref *gd-pkt* pos) (logand v #xFFFF))
+      (setf *gd-pkt-pos* (+ pos 1))
+      (when (= *gd-pkt-pos* 6)
+        (setf *gd-wait-pkt* 0)
+        (gd-spi-command))))
+  nil)
 
-      ;; Features register at #x84
-      ((= reg #x84)
-       (setf *gd-features* (logand v #xFF))
-       nil)
-
-      ;; Sector count at #x88
-      ((= reg #x88)
-       (setf *gd-sectcnt* (logand v #xFF))
-       nil)
-
-      ;; Sector number at #x8C
-      ((= reg #x8C)
-       (setf *gd-sectnum* (logand v #xFF))
-       nil)
-
-      ;; BYCTL low byte at #x90
-      ((= reg #x90)
-       (setf *gd-byctl* (logior (logand *gd-byctl* #xFF00) (logand v #xFF)))
-       nil)
-
-      ;; BYCTL high byte at #x94
-      ((= reg #x94)
-       (setf *gd-byctl* (logior (logand *gd-byctl* #x00FF)
-                                (ash (logand v #xFF) 8)))
-       nil)
-
-      ;; Drive selector at #x98
-      ((= reg #x98)
-       (setf *gd-drvsel* (logand v #xFF))
-       nil)
-
-      ;; GD_COMMAND at #x9C - issue ATA-like commands
-      ((= reg #x9C)
-       (let ((cmd (logand v #xFF)))
-         (cond
-           ;; PACKET command (#xA0): begin SPI packet assembly
-           ((= cmd #xA0)
-            (setf *gd-wait-pkt* 1)
-            (setf *gd-pkt-pos* 0)
-            ;; DRDY | DSC | DRQ = #x58
-            (setf *gd-status* #x58)
-            ;; CoD=1, IO=0 -> ireason = 1
-            (setf *gd-ireason* 1))
-
-           ;; IDENTIFY_PACKET_DEVICE (#x08), PACKET (#xEF), STANDBY IMMEDIATE (#xEC)
-           ((or (= cmd #x08) (= cmd #xEF) (= cmd #xEC))
-            (setf *gd-status* #x50)
-            (setf *gd-ireason* 3)
-            (holly-raise-ext +ist-ext-gdrom+))
-
-           ;; Unknown command
-           (t
-            (setf *gd-status* #x50)
-            (holly-raise-ext +ist-ext-gdrom+))))
-       nil)
-
-      ;; Default: ignore write
-      (t nil))))
+(defdevice gdrom :size #x100 :aligned t)
+(defdevreg gdrom alt-status    #x18 :access :ro :read *gd-status*)
+(defdevreg gdrom devctl        #x18 :access :wo :write ((when (logbitp 2 v) (gdrom-reset))))   ; bit 2: SRST
+(defdevreg gdrom data-in       #x80 :access :ro :read (gd-data-read) :read-acts t)
+(defdevreg gdrom data-out      #x80 :access :wo :write ((gd-data-write v)))
+(defdevreg gdrom error         #x84 :access :ro :read *gd-error*)
+(defdevreg gdrom features      #x84 :access :wo :place *gd-features* :keep #xFF)
+(defdevreg gdrom ireason       #x88 :access :ro :read *gd-ireason*)
+(defdevreg gdrom sector-count  #x88 :access :wo :place *gd-sectcnt* :keep #xFF)
+(defdevreg gdrom sector-number #x8C :place *gd-sectnum* :keep #xFF)
+(defdevreg gdrom byctl-lo      #x90 :place (ldb (byte 8 0) *gd-byctl*) :keep #xFF)
+(defdevreg gdrom byctl-hi      #x94 :place (ldb (byte 8 8) *gd-byctl*) :keep #xFF)
+(defdevreg gdrom drive-select  #x98 :place *gd-drvsel* :keep #xFF)
+;; a read of the status clears the interrupt
+(defdevreg gdrom status        #x9C :access :ro :read (progn (holly-clear-ext +ist-ext-gdrom+) *gd-status*) :read-acts t)
+(defdevreg gdrom command       #x9C :access :wo :write ((gd-ata-command (logand v #xFF))))
+(define-device-access gdrom :read gdrom-read32 :write gdrom-write32)

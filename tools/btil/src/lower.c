@@ -16,6 +16,9 @@
  *  - Global variables become C data initialised from their compile-time
  *    values; struct and array values are pointers to that storage.
  */
+#ifndef _WIN32
+#define _DEFAULT_SOURCE /* mkdtemp under -std=c99 */
+#endif
 #include "lower.h"
 #include "engine.h"
 #include "gpudisp.h"
@@ -25,6 +28,9 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 /* The C prefix (--prefix, default "kit"): every name the generated C shares
  * with the resolutes (the ctilrt.h helpers and types, host functions,
@@ -278,31 +284,6 @@ static L getprop(L sym, const char *ind)
 }
 
 static int sym_is(L x, nview name) { return SYMBOLP(x) && NV_EQ(SYM_NV(x), name); }
-
-/* X (a function's body) assigns SYM: SETQ, PSETQ or SETF of it, INCF or DECF of it, or
- * MULTIPLE-VALUE-SETQ into it, anywhere but quoted */
-static int body_assigns(L x, L sym)
-{
-	L p;
-	if (!CONSP(x) || sym_is(CAR(x), NV(QUOTE)))
-		return 0;
-	if (sym_is(CAR(x), NV(SETQ)) || sym_is(CAR(x), NV(PSETQ)) || sym_is(CAR(x), NV(SETF))) {
-		for (p = CDR(x); CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL)
-			if (CAR(p) == sym)
-				return 1;
-	} else if (sym_is(CAR(x), NV(INCF)) || sym_is(CAR(x), NV(DECF))) {
-		if (CONSP(CDR(x)) && CAR(CDR(x)) == sym)
-			return 1;
-	} else if (sym_is(CAR(x), NV(MULTIPLE_VALUE_SETQ)) && CONSP(CDR(x))) {
-		for (p = CAR(CDR(x)); CONSP(p); p = CDR(p))
-			if (CAR(p) == sym)
-				return 1;
-	}
-	for (p = x; CONSP(p); p = CDR(p))
-		if (body_assigns(CAR(p), sym))
-			return 1;
-	return 0;
-}
 
 /* ---- types --------------------------------------------------------------------- */
 
@@ -1567,6 +1548,146 @@ static L mexpand1(L form, L fenv)
 	r = macroexpand_1(form, fenv, &e);
 	memo_put(form, 104, cons(cons(macro_key(fenv), r), v != ABSENT ? v : NIL));
 	return r;
+}
+
+static int body_assigns_form(L x, L sym, L fenv, int depth);
+
+static int body_assigns_list(L forms, L sym, L fenv, int depth)
+{
+	for (; CONSP(forms); forms = CDR(forms))
+		if (body_assigns_form(CAR(forms), sym, fenv, depth))
+			return 1;
+	return 0;
+}
+
+static int fenv_local_fn(L fenv, L op)
+{
+	for (; CONSP(fenv); fenv = CDR(fenv)) {
+		L e = CAR(fenv);
+		if (CONSP(e) && CAR(e) == op)
+			return CDR(e) == T;
+	}
+	return 0;
+}
+
+static int body_assigns_ll(L params, L body, L sym, L fenv, int depth)
+{
+	L p;
+	for (p = params; CONSP(p); p = CDR(p)) {
+		L x = CAR(p);
+		if (x == S_OPTIONAL || x == S_KEY || x == S_REST || x == S_BODY ||
+		    x == S_AUX || x == S_ALLOW_OTHER_KEYS)
+			continue;
+		if (CONSP(x)) {
+			L v = CAR(x);
+			if (CONSP(CDR(x)) && body_assigns_form(CAR(CDR(x)), sym, fenv, depth + 1))
+				return 1;
+			if (CONSP(v))
+				v = car(CDR(v));
+			if (v == sym || (CONSP(CDR(x)) && CONSP(CDR(CDR(x))) && CAR(CDR(CDR(x))) == sym))
+				return 0;
+		} else if (x == sym) {
+			return 0;
+		}
+	}
+	return body_assigns_list(body, sym, fenv, depth + 1);
+}
+
+/* X (a form) assigns SYM under FENV: expands macros (honouring MACROLET and FLET/LABELS
+ * shadowing) and tracks lexical shadowing (LET/LET*, MULTIPLE-VALUE-BIND, LAMBDA, FLET/LABELS) */
+static int body_assigns_form(L x, L sym, L fenv, int depth)
+{
+	L op, a, p;
+	if (!CONSP(x))
+		return 0;
+	if (depth > 2000)
+		return 1;
+	op = CAR(x);
+	a = CDR(x);
+	if (!SYMBOLP(op)) {
+		if (CONSP(op) && CAR(op) == S_LAMBDA)
+			return body_assigns_ll(car(CDR(op)), CDR(CDR(op)), sym, fenv, depth + 1) ||
+			       body_assigns_list(a, sym, fenv, depth + 1);
+		return body_assigns_list(x, sym, fenv, depth + 1);
+	}
+	if (op == S_QUOTE || op == S_DECLARE || sym_is(op, NV(GO)))
+		return 0;
+	if (op == S_FUNCTION) {
+		L f = car(a);
+		return CONSP(f) && CAR(f) == S_LAMBDA ? body_assigns_ll(car(CDR(f)), CDR(CDR(f)), sym, fenv, depth + 1) : 0;
+	}
+	if (op == S_LAMBDA)
+		return body_assigns_ll(car(a), cdr(a), sym, fenv, depth + 1);
+	if (sym_is(op, NV(SETQ))) {
+		for (p = a; CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL) {
+			if (CAR(p) == sym)
+				return 1;
+			if (CONSP(CDR(p)) && body_assigns_form(CAR(CDR(p)), sym, fenv, depth + 1))
+				return 1;
+		}
+		return 0;
+	}
+	if (sym_is(op, NV(PSETQ)) || sym_is(op, NV(SETF))) {
+		for (p = a; CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL)
+			if (CAR(p) == sym)
+				return 1;
+	} else if (sym_is(op, NV(INCF)) || sym_is(op, NV(DECF))) {
+		if (CONSP(a) && CAR(a) == sym)
+			return 1;
+	} else if (sym_is(op, NV(MULTIPLE_VALUE_SETQ)) && CONSP(a)) {
+		for (p = CAR(a); CONSP(p); p = CDR(p))
+			if (CAR(p) == sym)
+				return 1;
+	}
+	if (sym_is(op, NV(LET)) || sym_is(op, NV(LET_star))) {
+		int seq = sym_is(op, NV(LET_star)), shadowed = 0;
+		for (p = car(a); CONSP(p); p = CDR(p)) {
+			L b = CAR(p);
+			L bvar = CONSP(b) ? CAR(b) : b;
+			L binit = (CONSP(b) && CONSP(CDR(b))) ? CAR(CDR(b)) : NIL;
+			if ((!seq || !shadowed) && body_assigns_form(binit, sym, fenv, depth + 1))
+				return 1;
+			if (bvar == sym)
+				shadowed = 1;
+		}
+		return shadowed ? 0 : body_assigns_list(cdr(a), sym, fenv, depth + 1);
+	}
+	if (sym_is(op, NV(MULTIPLE_VALUE_BIND))) {
+		if (body_assigns_form(car(cdr(a)), sym, fenv, depth + 1))
+			return 1;
+		for (p = car(a); CONSP(p); p = CDR(p))
+			if (CAR(p) == sym)
+				return 0;
+		return body_assigns_list(cdr(cdr(a)), sym, fenv, depth + 1);
+	}
+	if (sym_is(op, NV(MACROLET)))
+		return body_assigns_list(cdr(a), sym, fenv_add_macrolet(car(a), fenv), depth + 1);
+	if (sym_is(op, NV(FLET)) || sym_is(op, NV(LABELS))) {
+		int labels = sym_is(op, NV(LABELS));
+		L inner = fenv;
+		for (p = car(a); CONSP(p); p = CDR(p))
+			if (CONSP(CAR(p)))
+				inner = cons(cons(fn_name_sym(CAR(CAR(p))), T), inner);
+		for (p = car(a); CONSP(p); p = CDR(p))
+			if (CONSP(CAR(p)) && CONSP(CDR(CAR(p))) &&
+			    body_assigns_ll(CAR(CDR(CAR(p))), CDR(CDR(CAR(p))), sym, labels ? inner : fenv, depth + 1))
+				return 1;
+		return body_assigns_list(cdr(a), sym, inner, depth + 1);
+	}
+	if (sym_is(op, NV(BLOCK)) || sym_is(op, NV(RETURN_FROM)) || sym_is(op, NV(THE)) || sym_is(op, NV(EVAL_WHEN)))
+		return body_assigns_list(cdr(a), sym, fenv, depth + 1);
+	if (!(SYM_FLAGS(op) & SF_SPECOP) && !fenv_local_fn(fenv, op)) {
+		L m = mexpand1(x, fenv);
+		if (m != x)
+			return body_assigns_form(m, sym, fenv, depth + 1);
+	}
+	return body_assigns_list(a, sym, fenv, depth + 1);
+}
+
+/* BODY (a list of forms) assigns SYM under FENV */
+static int body_assigns(L body, L sym, L fenv)
+{
+	return body_assigns_list(body, sym, fenv, 0);
 }
 
 /* ---- forward declarations -------------------------------------------------- */
@@ -3754,10 +3875,12 @@ static cv lw_setq(fctx *c, L form)
 				uint32_t e = store_entry(c, lv->key, sym);
 				if (e && !ts_assigned[e]) {
 					ts_assigned[e] = 1;
-					if (lv->has_const)
+					if (lv->has_const || (lv->t && lv->t->isconst))
 						c->changed = 1;
 				}
 				lv->has_const = 0;
+				if (lv->t && lv->t->isconst)
+					lv->t = lv->t->k == LT_INT ? lt_int(lv->t->sgn, lv->t->bits) : lt_k(LT_KW);
 			}
 			if (!lv->declared && lv->key != ABSENT) {
 				lt *j = lt_clamp(lt_join(lv->t, lt_clamp(v.t)));
@@ -4725,13 +4848,13 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				plt[i] = lt_storage(lt_clamp(v[i].t->k == LT_NIL ? lt_k(LT_BOOL) : v[i].t));
 			}
 			if (plt[i] && plt[i]->k == LT_INT && nconst < 8 && const_int(c, CAR(a2), &k) && iv_fits_i64(k) &&
-			    !body_assigns(FN_BODY(fn), CAR(p))) {
+			    !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
 				lt *ct = lt_int(plt[i]->sgn, plt[i]->bits);
 				ct->isconst = 1;
 				ct->cval = k;
 				plt[i] = ct;
 			} else if (plt[i] && plt[i]->k == LT_KW && nconst < 8 && const_kw(c, CAR(a2), &k) &&
-				   !body_assigns(FN_BODY(fn), CAR(p))) {
+				   !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
 				/* a constant keyword specialises as an integer does: its tests fold */
 				plt[i] = lt_kw_const((int)iv_to_i64(k));
 			}
@@ -8677,31 +8800,36 @@ static L flet_lift(fctx *c, L form, int labels)
 	}
 	/* the captured variables: what any body may read of the enclosing function's, its own
 	 * parameters aside (the innermost binding of a name only) */
-	for (v = c->vars; v; v = v->next) {
-		int shadowed = 0, used = 0;
-		var *w;
-		for (w = c->vars; w != v; w = w->next)
-			if (w->sym == v->sym)
-				shadowed = 1;
-		if (shadowed)
-			continue;
-		for (d = defs; CONSP(d) && !used; d = CDR(d)) {
-			L refs = lambda_refs(car(CDR(CAR(d))), CDR(CDR(CAR(d))), c->fenv);
-			L q;
-			for (q = refs; CONSP(q); q = CDR(q))
-				if (CAR(q) == v->sym)
-					used = 1;
-		}
-		if (!used)
-			continue;
+	{
+		L inner = c->fenv;
 		for (d = defs; CONSP(d); d = CDR(d))
-			if (body_assigns(CDR(CDR(CAR(d))), v->sym))
-				ctil_error(form, "%s %s assigns %s of the function around it: a lifted function has a copy, not the variable",
-					   labels ? "LABELS function" : "FLET function", SYM_NAME(CAR(CAR(d))), SYM_NAME(v->sym));
-		if (body_assigns(forms, v->sym))
-			ctil_error(form, "%s: %s is assigned while its local functions may read it: a lifted function has a copy",
-				   labels ? "LABELS" : "FLET", SYM_NAME(v->sym));
-		caps = cons(v->sym, caps);
+			inner = cons(cons(fn_name_sym(CAR(CAR(d))), T), inner);
+		for (v = c->vars; v; v = v->next) {
+			int shadowed = 0, used = 0;
+			var *w;
+			for (w = c->vars; w != v; w = w->next)
+				if (w->sym == v->sym)
+					shadowed = 1;
+			if (shadowed)
+				continue;
+			for (d = defs; CONSP(d) && !used; d = CDR(d)) {
+				L refs = lambda_refs(car(CDR(CAR(d))), CDR(CDR(CAR(d))), labels ? inner : c->fenv);
+				L q;
+				for (q = refs; CONSP(q); q = CDR(q))
+					if (CAR(q) == v->sym)
+						used = 1;
+			}
+			if (!used)
+				continue;
+			for (d = defs; CONSP(d); d = CDR(d))
+				if (body_assigns_ll(car(CDR(CAR(d))), CDR(CDR(CAR(d))), v->sym, labels ? inner : c->fenv, 0))
+					ctil_error(form, "%s %s assigns %s of the function around it: a lifted function has a copy, not the variable",
+						   labels ? "LABELS function" : "FLET function", SYM_NAME(CAR(CAR(d))), SYM_NAME(v->sym));
+			if (body_assigns(forms, v->sym, inner))
+				ctil_error(form, "%s: %s is assigned while its local functions may read it: a lifted function has a copy",
+					   labels ? "LABELS" : "FLET", SYM_NAME(v->sym));
+			caps = cons(v->sym, caps);
+		}
 	}
 	for (p = caps; CONSP(p); p = CDR(p)) {
 		L g = make_symbol(SYM_NAME(CAR(p)));
@@ -10767,11 +10895,24 @@ static void lower_spec(spec *s)
 		s->redo = 0;
 		s->provisional = 0;
 		for (i = 0, p = params; i < s->nargs; i++, p = CDR(p)) {
-			var *v = bind_local(&c, CAR(p), s->plt[i], 1, ABSENT);
+			lt *pt = s->plt[i];
+			int assigned = 0;
+			if ((pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
+				uint32_t e = store_entry(&c, s->fn, CAR(p));
+				if (!e) {
+					store_seed(&c, s->fn, CAR(p), pt);
+					e = store_entry(&c, s->fn, CAR(p));
+				}
+				if (e && ts_assigned[e]) {
+					assigned = 1;
+					pt = pt->k == LT_INT ? lt_int(pt->sgn, pt->bits) : lt_k(LT_KW);
+				}
+			}
+			var *v = bind_local(&c, CAR(p), pt, 1, s->fn);
 			v->c = param_name(CAR(p), i);
-			if ((s->plt[i]->k == LT_INT || s->plt[i]->k == LT_KW) && s->plt[i]->isconst) {
+			if (!assigned && (pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
 				v->has_const = 1;
-				v->cval = s->plt[i]->cval;
+				v->cval = pt->cval;
 			}
 		}
 		body = parse_body(FN_BODY(s->fn), NULL, NULL);
@@ -12034,6 +12175,31 @@ static void pfx_add(FILE *dst, unsigned char *outbuf, size_t *outn, const void *
 	}
 }
 
+/* a temporary file that goes with its last close: in TMPDIR where that is set, for tmpfile() takes /tmp alone, which
+ * a quota or a small tmpfs may not let hold a kit's C. A folder of its own holds it for a moment: mkdtemp takes no
+ * name that is there already, and xcc's library, by which ctil is built too, has it and no mkstemp */
+static FILE *ctil_tmpfile(void)
+{
+#ifndef _WIN32
+	const char *dir = getenv("TMPDIR");
+	if (dir && *dir) {
+		char folder[4096], path[4096 + 2];
+		int n = snprintf(folder, sizeof folder, "%s/ctil-XXXXXX", dir);
+		if (n > 0 && (size_t)n < sizeof folder) {
+			FILE *f;
+			if (!mkdtemp(folder))
+				return NULL;
+			snprintf(path, sizeof path, "%s/c", folder);
+			f = fopen(path, "w+b");
+			unlink(path);
+			rmdir(folder);
+			return f;
+		}
+	}
+#endif
+	return tmpfile();
+}
+
 static void emit_pfx_copy(FILE *src, FILE *dst)
 {
 	unsigned char buf[65536];
@@ -12041,6 +12207,10 @@ static void emit_pfx_copy(FILE *src, FILE *dst)
 	size_t outn = 0;
 	size_t plen = strlen(ctil_prefix);
 	size_t got;
+	/* a write that failed (a full disk, a quota) leaves a file cut short, and fclose alone does not say so.
+	 * Checked before rewind, which clears the error */
+	if (fflush(src) != 0 || ferror(src))
+		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
 	rewind(src);
 	while ((got = fread(buf, 1, sizeof buf, src)) > 0) {
 		unsigned char *p = buf, *end = buf + got, *hit;
@@ -12055,6 +12225,8 @@ static void emit_pfx_copy(FILE *src, FILE *dst)
 			pfx_add(dst, outbuf, &outn, p, (size_t)(end - p));
 	}
 	pfx_flush(dst, outbuf, &outn);
+	if (ferror(src) || fflush(dst) != 0 || ferror(dst))
+		ctil_error(ABSENT, "cannot write the emitted C (full disk or quota)");
 }
 
 static void emit_preamble(FILE *out, const char *resolutes, const char *engine)
@@ -12213,7 +12385,7 @@ static void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *sto
 
 static void emit_host_header(const char *path)
 {
-	FILE *tmp = tmpfile(), *hf;
+	FILE *tmp = ctil_tmpfile(), *hf;
 	gvar *g;
 	if (!tmp)
 		ctil_error(ABSENT, "cannot make a temporary file");
@@ -12577,7 +12749,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			if (sh_path[i] == '/' || sh_path[i] == '\\')
 				sh_base = sh_path + i + 1;
 		/* 1. Shared header: preamble, CTIL_PART_VIS, structs, wprotos, extern spec protos, extern gvars */
-		tmp = tmpfile();
+		tmp = ctil_tmpfile();
 		if (!tmp)
 			ctil_error(ABSENT, "cannot make a temporary file");
 		emit_preamble(tmp, resolutes, NULL);
@@ -12664,7 +12836,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			}
 		}
 		/* 3. Part 0 (out): gvars, part0_defs, ctil_globals_init, emit_state, slice 0 of specs, wrappers */
-		tmp = tmpfile();
+		tmp = ctil_tmpfile();
 		if (!tmp)
 			ctil_error(ABSENT, "cannot make a temporary file");
 		fprintf(tmp, "/* Generated by ctil from the description (part 0 of %d). Do not edit. */\n", nparts);
@@ -12693,7 +12865,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		for (p = 1; p < nparts; p++) {
 			FILE *pf;
 			ctil_part_path(ctil_opt.emit_out_path, p, part_path, sizeof part_path);
-			tmp = tmpfile();
+			tmp = ctil_tmpfile();
 			if (!tmp)
 				ctil_error(ABSENT, "cannot make a temporary file");
 			fprintf(tmp, "/* Generated by ctil from the description (part %d of %d). Do not edit. */\n", p, nparts);
@@ -12723,7 +12895,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		return;
 	}
 	FILE *final = out;
-	out = tmpfile();
+	out = ctil_tmpfile();
 	if (!out)
 		ctil_error(ABSENT, "cannot make a temporary file");
 	setvbuf(out, NULL, _IOFBF, 262144);

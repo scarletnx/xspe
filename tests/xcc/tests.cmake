@@ -26,6 +26,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCC=${CMAKE_C_COMPILER}
             "-DCORE=${XSPE_CORE}" "-DCBC=${XSPE_CBC}" -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_packed -P ${cc_t}/packed.cmake)
+    add_test(NAME xcc_winhdr
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCC=${CMAKE_C_COMPILER}
+            "-DCORE=${XSPE_CORE}" "-DCBC=${XSPE_CBC}" -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_winhdr -P ${cc_t}/winhdr.cmake)
     foreach(target x86_64-sysv aarch64-aapcs mipsel-o32 arm-aapcs i386-sysv)
         string(REPLACE "-" "_" cc_target_id ${target})
         xspe_cc_test(xcc_layout_${cc_target_id} "-t ${target} --tree" layout.c)
@@ -381,8 +385,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_float_home} -DSRC=${cc_t}/float_home.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_float_home -P ${cc_t}/float_home.cmake)
             # random words of the bitcode through cbcaot, against words.py's own evaluation of them, and random programs of
-            # floats with host calls and loop idioms, against the build's C compiler (randfloat.py): for the build's
-            # processor and for the baseline one (SSE2, two-address float words)
+            # floats with host calls and loop idioms, against clang or, without one, the build's C compiler (randrun.py):
+            # for the build's processor and for the baseline one (SSE2, two-address float words)
             find_package(Python3 COMPONENTS Interpreter QUIET)
             if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
                 foreach(cpu host baseline)

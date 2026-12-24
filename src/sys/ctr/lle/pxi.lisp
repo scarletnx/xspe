@@ -80,7 +80,16 @@
 ;; SEND-EMPTY to RECV-FULL are of the two FIFOs as they stand. CLEAR-SEND empties this side's. Bits 0 and 8 of the
 ;; stored word are as the reset left them and are never read.
 (defdevice pxi9 :size 16 :order :le :lanes t)
-(defdevreg pxi9 sync #x0 :place *pxi-sync9* :access :ro)
+;; Byte 1 written goes to the other side's byte 0; bit 31 is this side's enable of its own interrupt. Bits 29 and 30
+;; raise the other side's, where that side's bit 31 is set.
+(defdevreg pxi9 sync #x0 :place *pxi-sync9*
+  :fields ((from-other 0 8 :ro)
+           (to-other 8 8)
+           (irq50 29 1 :act ((when (logbitp 31 *pxi-sync11*) (pxi-pulse-irq11 #x50))))
+           (irq51 30 1 :act ((when (logbitp 31 *pxi-sync11*) (pxi-pulse-irq11 #x51))))
+           (enable 31))
+  :write ((when (/= (logand mask #xFF00) 0)
+            (setq *pxi-sync11* (logior (logandc2 *pxi-sync11* #xFF) (ldb (byte 8 8) written))))))
 (defdevreg pxi9 cnt  #x4 :place *pxi-cnt9* :read (pxi-cnt-value *pxi-cnt9* *pxi-9n* *pxi-11n*)
   :fields ((reset-bit-0 0 1 :ro)
            (send-empty-irq 2)
@@ -105,7 +114,13 @@
 (define-device-access pxi9 :read pxi9-register-read :write pxi9-register-write :parts (pxi9-part-read pxi9-part-write))
 
 (defdevice pxi11 :size 16 :order :le :lanes t)
-(defdevreg pxi11 sync #x0 :place *pxi-sync11* :access :ro)
+(defdevreg pxi11 sync #x0 :place *pxi-sync11*
+  :fields ((from-other 0 8 :ro)
+           (to-other 8 8)
+           (irq9 30 1 :act ((when (logbitp 31 *pxi-sync9*) (lle-irq9 12))))
+           (enable 31))
+  :write ((when (/= (logand mask #xFF00) 0)
+            (setq *pxi-sync9* (logior (logandc2 *pxi-sync9* #xFF) (ldb (byte 8 8) written))))))
 (defdevreg pxi11 cnt  #x4 :place *pxi-cnt11* :read (pxi-cnt-value *pxi-cnt11* *pxi-11n* *pxi-9n*)
   :fields ((reset-bit-0 0 1 :ro)
            (send-empty-irq 2)
@@ -129,36 +144,6 @@
 (defdevreg pxi11 recv #xC :access :ro :read (pxi11-recv) :read-acts t)
 (define-device-access pxi11 :read pxi11-register-read :write pxi11-register-write :parts (pxi11-part-read pxi11-part-write))
 
-;;; BY HAND (#4131): SYNC's byte 1 goes to the other side's byte 0 where it is written, and a device's write does not
-;;; see which lanes it has. Wanted: DEFDEVICE.
-(defun pxi-sync-write (arm9-p lmask wval)
-  (declare (type u8 arm9-p) (type u32 lmask wval))
-  (if (= arm9-p 1)
-      (progn
-        (when (/= (logand lmask #xFF00) 0)
-          (let ((sent (ldb (byte 8 8) wval)))
-            (declare (type u8 sent))
-            (setq *pxi-sync9* (logior (logandc2 *pxi-sync9* #xFF00) (ash sent 8))
-                  *pxi-sync11* (logior (logandc2 *pxi-sync11* #xFF) sent))))
-        (when (logbitp 31 lmask)
-          (setq *pxi-sync9* (logior (logandc2 *pxi-sync9* #x80000000)
-                                    (logand wval #x80000000))))
-        (when (logbitp 31 *pxi-sync11*)
-          (when (and (logbitp 29 lmask) (logbitp 29 wval)) (pxi-pulse-irq11 #x50))
-          (when (and (logbitp 30 lmask) (logbitp 30 wval)) (pxi-pulse-irq11 #x51))))
-      (progn
-        (when (/= (logand lmask #xFF00) 0)
-          (let ((sent (ldb (byte 8 8) wval)))
-            (declare (type u8 sent))
-            (setq *pxi-sync11* (logior (logandc2 *pxi-sync11* #xFF00) (ash sent 8))
-                  *pxi-sync9* (logior (logandc2 *pxi-sync9* #xFF) sent))))
-        (when (logbitp 31 lmask)
-          (setq *pxi-sync11* (logior (logandc2 *pxi-sync11* #x80000000)
-                                     (logand wval #x80000000))))
-        (when (and (logbitp 31 *pxi-sync9*) (logbitp 30 lmask) (logbitp 30 wval))
-          (lle-irq9 12))))
-  nil)
-
 (defun pxi-read (arm9-p addr width)
   (declare (type u8 arm9-p width) (type u32 addr))
   (if (= arm9-p 1)
@@ -171,7 +156,11 @@
     (#x0 (let* ((shift (* (logand addr 3) 8))
                 (mask (case width (1 #xFF) (2 #xFFFF) (t #xFFFFFFFF))))
            (declare (type u32 shift mask))
-           (pxi-sync-write arm9-p (wrap 32 (ash mask shift)) (wrap 32 (ash (logand val mask) shift)))))
+           (let ((w (wrap 32 (ash (logand val mask) shift))) (lanes (wrap 32 (ash mask shift))))
+             (declare (type u32 w lanes))
+             (if (= arm9-p 1)
+                 (pxi9-register-write 0 w lanes)
+                 (pxi11-register-write 0 w lanes)))))
     ;; SEND takes the value as it is, whatever the access's width and byte
     (#x8 (if (= arm9-p 1)
              (pxi9-register-write addr val #xFFFFFFFF)
