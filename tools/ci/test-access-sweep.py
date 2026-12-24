@@ -6,6 +6,7 @@ vary is no pass. Prints each case that differs."""
 import argparse
 import concurrent.futures
 import importlib.util
+import os
 import subprocess
 import sys
 import tempfile
@@ -143,13 +144,31 @@ TO_ROW = """(defun toy-row-write (row a v)
   nil)
 """
 
-TO_WIDE = """(defun toy-wide-write (a v)
+TO_BYTE = """(defun toy-wide-write (a v)
   (declare (type u16 a) (type u32 v))
   (when (logbitp 0 a) (setf (chip-port *chip*) v))
   nil)
 """
 TO_FAR = "(defun toy-far-read (a) (declare (type u16 a)) (aref *keys* (- a #xE00)))\n"
 
+TO_LIST = """(defun toy-list-read (a) (declare (type u8 a)) (list a (aref *keys* 1)))
+(defun toy-name-read (a) (declare (type u8 a)) (chip-read *chip* 'left) a)
+(defun toy-text-read (a) (declare (type u8 a)) (if (= a 1) "left" "none"))
+(defun toy-made-read (a) (declare (type u8 a)) (chip-read (make-chip) a))
+"""
+# decisions that ask three things at once, an array's element for a number, and two variables for being the same
+TO_ASK = """(declaim (type u8 *pos* *reg* *chosen*) (type u32 *pc* *guard*) (type (simple-array u8 (8)) *power*))
+(defparameter *pos* 0)
+(defparameter *reg* 0)
+(defparameter *chosen* 0)
+(defparameter *pc* 0)
+(defparameter *guard* 5)
+(defparameter *power* (make-array 8 :element-type 'u8 :initial-element 0))
+(defun toy-power-write (a v) (declare (type u8 a v))
+  (when (and (= *pos* 1) (logbitp 7 *chosen*) (= (logand *reg* #x87) 3)) (setf (aref *power* 3) (logand (+ a v) 3))) nil)
+(defun toy-bank-read (a) (declare (type u8 a)) (if (= (logand (aref *power* 2) #x87) #x82) (mem-read 8 a) 0))
+(defun toy-guard-read (a) (declare (type u8 a)) (if (>= *pc* *guard*) (mem-read 8 a) 0))
+"""
 # a read of each kind of memory, right and at a place that only looks right where a memory's contents repeat, or where two are alike
 MEMORIES = {'guest': '(mem-read 8 (+ a #x20000 {}))', 'wide': '(wmem-read 8 (+ a #x740000000 {}))', 'bytes': '(aref *rom* (+ a {}))',
             'halves': '(aref *halves* (+ a {}))', 'bits': '(aref *marks* (+ a {}))'}
@@ -301,10 +320,18 @@ CASES = [
      [], 0, '*latch* is never 0; the old side does not run else'),
     ('an argument that the old side stops on', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
      [('(defun toy-write8', TO_ROW + '(defun toy-write8')], [], 0, 'row of toy-row-write is below 3'),
-    ('an argument that the old side takes as a byte alone', [('(defun toy-write8', TO_WIDE + '(defun toy-write8')],
-     [('(defun toy-write8', TO_WIDE + '(defun toy-write8')], [], 0, 'v of toy-wide-write is below 256'),
+    ('an argument that the old side takes as a byte alone', [('(defun toy-write8', TO_BYTE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_BYTE + '(defun toy-write8')], [], 0, 'v of toy-wide-write is below 256'),
     ('an address that the old side stops on', [('(defun toy-write8', TO_FAR + '(defun toy-write8')],
      [('(defun toy-write8', TO_FAR + '(defun toy-write8')], [], 1, "--among 'toy-far-read.a=LOW..HIGH/STEP' where its callers"),
+    ('answers and arguments that are no numbers', [('(defun toy-write8', TO_LIST + '(defun toy-write8')],
+     [('(defun toy-write8', TO_LIST.replace('*keys* 1', '*keys* 2').replace('left', 'right') + '(defun toy-write8')], [], 1,
+     'blocks differ, in toy-list-read toy-name-read toy-text-read\n'),
+    ('a structure that no variable holds', [('(defun toy-write8', TO_LIST + '(defun toy-write8')],
+     [('(defun toy-write8', TO_LIST + '(defun toy-write8')], [], 0, 'is given or passed on by toy-made-read'),
+    ('decisions that ask several things', [('(defun toy-write8', TO_ASK + '(defun toy-write8')],
+     [('(defun toy-write8', TO_ASK.replace('(+ a v) 3', '(+ a v) 1').replace('(aref *power* 2)', '(aref *power* 0)').replace('>=', '>')
+       + '(defun toy-write8')], [], 1, 'blocks differ, in toy-bank-read toy-guard-read toy-power-write'),
     ('reads and stores at their places', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
      [('(defun toy-write8', places(False)[0] + '(defun toy-write8')], ['--settings', '6'], 0, 'no difference in'),
     ('reads and stores away by a step, or in another memory', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
@@ -423,16 +450,19 @@ def on_the_tree(ctil):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='every case, or those that have WORDS in their name')
+    ap = argparse.ArgumentParser(description='every case, or those that have one of WORDS in their name; each one to stderr as it ends')
     ap.add_argument('ctil')
     ap.add_argument('words', nargs='*')
     args = ap.parse_args()
-    cases = [c for c in CASES if ' '.join(args.words) in c[0]]
+    cases = [c for c in CASES if not args.words or any(w in c[0] for w in args.words)]
     if not cases:
-        print(f'no case has "{" ".join(args.words)}" in its name')
+        print(f'no case has one of {args.words} in its name')
         return 2
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        wrong = [w for w in pool.map(lambda case: sweep(args.ctil, case), cases) if w]
+    with concurrent.futures.ThreadPoolExecutor(max(1, int(os.environ.get('LOCK_JOBS') or 4))) as pool:
+        wrong = []
+        for nth, (case, w) in enumerate(zip(cases, pool.map(lambda case: sweep(args.ctil, case), cases)), 1):
+            print(f'{nth} of {len(cases)}, {case[0]}: {"WRONG" if w else "right"}', file=sys.stderr, flush=True)
+            wrong += [w] * bool(w)
     if not args.words:
         wrong += on_the_tree(args.ctil)
     print('\n'.join([*wrong, f'{len(cases)} cases, {len(wrong)} wrong']))
