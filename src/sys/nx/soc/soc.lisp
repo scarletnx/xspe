@@ -2142,27 +2142,27 @@
   (sdmmc4 #x700B0600 #x200
      :read (tsdmmc-read *sdmmc4* off)
      :write (soc-sdmmc-write 4 *sdmmc4* off v mask))
-  (xusb-fpci #x70090000 #x8000
+  (xusb-host #x70090000 #x8000
      :read (txusb-read *xusb* 3 off)
      :write (txusb-write *xusb* 3 off v mask)
      :mirror #x4000)
-  (xusb-ipfs #x70098000 #x1000
+  (xusb-host-cfg #x70098000 #x1000
      :read (txusb-read *xusb* 2 off)
      :write (txusb-write *xusb* 2 off v mask))
-  (xusb-padctl #x70099000 #x1000
+  (xusb-host-ipfs #x70099000 #x1000
      :read (txusb-read *xusb* 1 off)
      :write (txusb-write *xusb* 1 off v mask))
-  (xusb-b0 #x7009F000 #x1000
+  (xusb-padctl #x7009F000 #x1000
      :read (txusb-read *xusb* 0 off)
      :write (txusb-write *xusb* 0 off v mask))
-  (xusb-dctl #x700D0000 #x8000
+  (xusb-dev #x700D0000 #x8000
      :read (txusb-read *xusb* 6 off)
      :write (txusb-write *xusb* 6 off v mask)
      :mirror #x4000)
-  (xusb-b5 #x700D8000 #x1000
+  (xusb-dev-cfg #x700D8000 #x1000
      :read (txusb-read *xusb* 5 off)
      :write (txusb-write *xusb* 5 off v mask))
-  (xusb-b4 #x700D9000 #x1000
+  (xusb-dev-ipfs #x700D9000 #x1000
      :read (txusb-read *xusb* 4 off)
      :write (txusb-write *xusb* 4 off v mask))
   (soctherm #x700E2000 #x1000
