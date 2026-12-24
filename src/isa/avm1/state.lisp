@@ -197,9 +197,8 @@
                 (return 0))
               (setq i (+ i 1)))))))
 
-(defun avm1-make-obj (cpu cap)
+(defsemantics avm1 avm1-make-obj ((cap (unsigned-byte 32)))
   "allocate an object record with capacity CAP entries, or 0 if out of heap"
-  (declare (type avm1 cpu) (type (unsigned-byte 32) cap))
   (let* ((c (if (< cap 8) 8 cap))
          (o (avm1-alloc cpu +obj-header+))
          (e (avm1-alloc cpu (wrap 32 (* c +ent-size+)))))
