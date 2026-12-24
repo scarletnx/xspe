@@ -8,14 +8,15 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/save.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/gpio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
-    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/dma.lisp
     ${CMAKE_CURRENT_LIST_DIR}/apu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lcd.lisp
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp)

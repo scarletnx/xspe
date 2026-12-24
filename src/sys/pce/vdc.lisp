@@ -114,51 +114,54 @@
       (pce-update-irq)))
   nil)
 
-;;; BY HAND (#4131): the VDC's 16-bit registers behind AR, reached a byte at a time, what a write does going by the byte.
-;;; Wanted: DEFDEVREG (src/core/devreg.lisp).
-(defun vdc-read8 (port)
-  (declare (type u32 port))
-  (case (logand port 3)
-    (0 (let ((sr *vdc-sr*))
-         (declare (type u8 sr))
-         ;; Reading VDC status clears pending flags & releases IRQ1
-         (setq *vdc-sr* 0 *vdc-irq-line* 0)
-         (pce-update-irq)
-         sr))
-    (2 (if (= *vdc-ar* 2)
-           (ldb (byte 8 0) *vdc-read-buf*)
-           (ldb (byte 8 0) (aref *vdc-regs* *vdc-ar*))))
-    (3 (if (= *vdc-ar* 2)
-           (let ((hi (ldb (byte 8 8) *vdc-read-buf*))
-                 (marr (logand (+ (aref *vdc-regs* 1) (vdc-inc-step)) #x7FFF)))
-             (declare (type u8 hi) (type u16 marr))
-             (setf (aref *vdc-regs* 1) marr)
-             (setq *vdc-read-buf* (vram-r16 marr))
-             hi)
-           (ldb (byte 8 8) (aref *vdc-regs* *vdc-ar*))))
-    (t 0)))
+;;; ---- HuC6270 VDC: its ports ----------------------------------------------------------------
 
-(defun vdc-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (case (logand port 3)
-    (0 (setq *vdc-ar* (logand v #x1F)))
-    (2 (if (= *vdc-ar* 2)
-           (setq *vdc-write-lo* v)
-           (setf (aref *vdc-regs* *vdc-ar*)
-                 (logior (logand (aref *vdc-regs* *vdc-ar*) #xFF00) v))))
-    (3 (if (= *vdc-ar* 2)
-           (let ((mawr (aref *vdc-regs* 0))
-                 (word (logior *vdc-write-lo* (ash v 8))))
-             (declare (type u16 mawr word))
-             (vram-w16 mawr word)
-             (setf (aref *vdc-regs* 0) (logand (+ mawr (vdc-inc-step)) #x7FFF)))
-           (progn
-             (setf (aref *vdc-regs* *vdc-ar*)
-                   (logior (logand (aref *vdc-regs* *vdc-ar*) #x00FF) (ash v 8)))
-             (cond ((= *vdc-ar* #x01) (setq *vdc-read-buf* (vram-r16 (aref *vdc-regs* 1))))
-                   ((= *vdc-ar* #x12) (vdc-run-vram-dma))
-                   ((= *vdc-ar* #x13) (vdc-run-satb-dma)))))))
-  nil)
+;;; the 16-bit registers behind AR, at twice their numbers, a byte at a time: what a write or a read does goes by the high one
+(defdevice vdc-reg :size #x40 :width 16 :lanes :both :order :le)
+
+(defmacro defvdcreg (name number &rest write)
+  "register NUMBER; WRITE, what its high byte's write does"
+  `(defdevreg vdc-reg ,name ,(* 2 number) :place (aref *vdc-regs* ,number)
+     ,@(when write `(:write ((when (/= 0 (logand mask #xFF00)) ,@write))))))
+
+(defvdcreg mawr #x00)
+(defvdcreg marr #x01 (setq *vdc-read-buf* (vram-r16 (aref *vdc-regs* 1))))
+;; VRR/VWR: the word at MARR, read ahead; a written word goes to MAWR's address with its high byte. Each moves its address
+(defdevreg vdc-reg data #x04 :keep 0
+  :read (prog1 *vdc-read-buf*
+          (when (/= 0 (logand mask #xFF00))
+            (let ((marr (logand (+ (aref *vdc-regs* 1) (vdc-inc-step)) #x7FFF)))
+              (declare (type u16 marr))
+              (setf (aref *vdc-regs* 1) marr)
+              (setq *vdc-read-buf* (vram-r16 marr)))))
+  :read-acts t
+  :write ((when (/= 0 (logand mask #x00FF))
+            (setq *vdc-write-lo* (ldb (byte 8 0) written)))
+          (when (/= 0 (logand mask #xFF00))
+            (let ((mawr (aref *vdc-regs* 0)))
+              (declare (type u16 mawr))
+              (vram-w16 mawr (logior *vdc-write-lo* (logand written #xFF00)))
+              (setf (aref *vdc-regs* 0) (logand (+ mawr (vdc-inc-step)) #x7FFF))))))
+(defdevreg vdc-reg plain-low (#x06 :count 15 :stride 2) :place (aref *vdc-regs* (+ 3 i)))
+(defvdcreg lenr  #x12 (vdc-run-vram-dma))
+(defvdcreg dvssr #x13 (vdc-run-satb-dma))
+(defdevreg vdc-reg plain-high (#x28 :count 12 :stride 2) :place (aref *vdc-regs* (+ 20 i)))
+(define-device-access vdc-reg :parts (vdc-reg-get vdc-reg-put))
+
+(defdevice vdc-port :size 4 :width 8)
+;; a read of the status clears it and releases IRQ1
+(defdevreg vdc-port status 0 :access :ro
+  :read (prog1 *vdc-sr*
+          (setq *vdc-sr* 0 *vdc-irq-line* 0)
+          (pce-update-irq))
+  :read-acts t)
+(defdevreg vdc-port address 0 :access :wo :place *vdc-ar* :keep #x1F)
+;; the selected register's low and high byte
+(defdevreg vdc-port selected (2 :count 2) :keep 0
+  :read (vdc-reg-get (+ (* 2 *vdc-ar*) i) 1)
+  :read-acts t
+  :write ((vdc-reg-put (+ (* 2 *vdc-ar*) i) 1 written)))
+(define-device-access vdc-port :read vdc-read8 :write vdc-write8)
 
 (defun grb333-to-rgb888 (c)
   "Convert HuC6260 9-bit GRB333 colour (GGG RRR BBB) to 24-bit #x00RRGGBB."
