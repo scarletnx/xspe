@@ -1,5 +1,5 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-14355 declarations, 1944 refused
+14383 declarations, 1944 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
@@ -24,6 +24,7 @@ any: std::both::f: the class has no member none
 any: std::pointer_order: :POINTER-PRECEDES takes 2 operands
 any: std::pointer_builtin: :builtin-pointer-comparison asks about an (op ...)
 any: std::type_as_value: traits::same is a type, not a value
+any: std::positions::erase: an iterator that is a pointer makes a 0 ambiguous with a size
 any: std::adl_qualified: an adl call names std::swap unqualified
 any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
 any: std::adl_no_argument: an adl call of swap needs an argument

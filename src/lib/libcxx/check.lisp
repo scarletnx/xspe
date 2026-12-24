@@ -620,6 +620,49 @@
            (cxx-refuse "no body and no reason (:defaulted, :deleted, :refused ...)")))
     (cxx-exprs body vars)))
 
+;; a parameter's type with its aliases followed
+(defun cxx-unalias (x)
+  (if (stringp x)
+      (let ((e (first (cxx-lookup x))))
+        (if (and e (eq (first e) :alias) (not (equal (fifth e) x))) (cxx-unalias (fifth e)) x))
+      x))
+
+(defun cxx-integer-type-p (x)
+  (member x '(:short :ushort :int :uint :long :ulong :llong :ullong :size :ptrdiff)))
+
+;; The draft leaves an iterator's type to the implementation, and its overload sets give a position beside a size.
+;; Whether X is such a type that is a pointer and Y an integer there: a call with 0 is then ambiguous, both
+;; conversions being of one rank ([over.ics.rank])
+(defun cxx-pointer-iterator-p (x y)
+  (and (member x '("iterator" "const_iterator") :test #'equal)
+       (let ((type (cxx-unalias x)))
+         (and (consp type) (eq (first type) :ptr)))
+       (cxx-integer-type-p (cxx-unalias y))))
+
+;; whether the call of N arguments can be ambiguous between the parameter lists A and B for that reason
+(defun cxx-zero-ambiguous-p (a b n)
+  (let ((differ nil))
+    (dotimes (i n (and differ t))
+      (let ((x (second (nth i a)))
+            (y (second (nth i b))))
+        (cond ((or (cxx-pointer-iterator-p x y) (cxx-pointer-iterator-p y x)) (setq differ t))
+              ((not (equal (cxx-unalias x) (cxx-unalias y))) (return-from cxx-zero-ambiguous-p nil)))))))
+
+(defun cxx-overloads (members)
+  (let ((seen '()))
+    (dolist (m members)
+      (when (and (consp m) (eq (first m) :method) (not (member :ellipsis (third m))))
+        (let* ((params (third m))
+               (least (count-if (lambda (p) (not (getf (cddr p) :default))) params)))
+          (dolist (old seen)
+            (when (equal (second m) (first old))
+              (loop for n from (max 1 least (third old)) to (min (length params) (length (second old))) do
+                (when (cxx-zero-ambiguous-p params (second old) n)
+                  (let ((*cxx-where* (format nil "~A::~A" *cxx-class* (second m))))
+                    (cxx-refuse "an iterator that is a pointer makes a 0 ambiguous with a size"))
+                  (return)))))
+          (setq seen (cons (list (second m) params least) seen)))))))
+
 (defun cxx-class (scope name attrs members clause vars)
   (cxx-attributes :class attrs)
   (let* ((q (format nil "~A~A" scope (cxx-class-name name attrs)))
@@ -643,7 +686,8 @@
             ((eq (first m) :friend)
              (let ((*cxx-class* nil))
                (cxx-decl (second m) (format nil "~A::" q) clause vars)))
-            (t (cxx-decl m (format nil "~A::" q) clause vars))))))
+            (t (cxx-decl m (format nil "~A::" q) clause vars))))
+    (cxx-overloads (cxx-flat members))))
 
 ;; fields, bases and the names that a friend adds, before anything is checked
 (defun cxx-members (d scope)
