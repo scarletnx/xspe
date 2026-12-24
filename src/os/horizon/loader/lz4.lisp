@@ -13,6 +13,10 @@
 ;;;; into what is decoded; the match may overlap what it writes (RLE when
 ;;;; offset is 1, broadcast for offsets 2/4, doubling for 3/5/6/7, bulk 64-bit
 ;;;; or host-mem-move copy once offset >= 8). The last sequence has literals only.
+;;;;
+;;;; One text for every host (core/step.lisp). Away from the input's and the output's ends the copies are wild, 16 bytes
+;;;; a time, and a match nearer than 8 bytes is written as 16 bytes of its pattern (BYTES-PICK, core/bytestep.lisp: a
+;;;; byte shuffle where the host has one). The last 20 bytes of input and 32 of output are copied exactly.
 
 (in-package :os.horizon)
 
@@ -26,6 +30,17 @@
 (defmacro ww32 (a v) `(wmem-write 32 (wa ,a) ,v))
 (defmacro ww64 (a v) `(wmem-write 64 (wa ,a) ,v))
 
+;; BYTES-PICK's indices for a match OFF back, 1 to 15: the pattern of OFF bytes over 16 (I mod OFF), and how far one such
+;; 16 bytes brings the match on: the whole patterns in it. Three words for each OFF, the first OFF unused
+(declaim (type (simple-array (unsigned-byte 64) (48)) *lz4-pattern*))
+(defmacro lz4-pattern-table ()
+  `(make-array 48 :element-type '(unsigned-byte 64)
+                  :initial-contents
+                  '(0 0 0 ,@(loop for off from 1 to 15
+                                  append (flet ((word (from) (loop for k below 8 sum (ash (mod (+ from k) off) (* 8 k)))))
+                                           (list (word 0) (word 8) (* off (floor 16 off))))))))
+(defparameter *lz4-pattern* (lz4-pattern-table))
+
 (defmacro define-lz4-decoder (name doc dst-type dst-bits flat-p rd8 rd16 rd32 rd64 wr8 wr16 wr32 wr64)
   (labels ((a+ (x y) `(wrap ,dst-bits (+ ,x ,y)))
            (a- (x y) `(wrap ,dst-bits (- ,x ,y)))
@@ -33,18 +48,15 @@
            (u- (x y) `(wrap 32 (- ,x ,y)))
            (sr16 (x) (if flat-p `(mem-read 16 ,x) `(mem-read 16 ,x :le)))
            (sr32 (x) (if flat-p `(mem-read 32 ,x) `(mem-read 32 ,x :le)))
-           (sr64 (x) (if flat-p `(mem-read 64 ,x) `(mem-read 64 ,x :le))))
-    `(defun ,name (src size dst max)
+           (sr64 (x) (if flat-p `(mem-read 64 ,x) `(mem-read 64 ,x :le)))
+           ;; the decoded bytes' 64 bits with the first one lowest, whatever the host's order
+           (dr64 (x) (if flat-p `(mem-read 64 (wrap 32 ,x) :le) `(,rd64 ,x)))
+           (dw64 (x v) (if flat-p `(mem-write 64 (wrap 32 ,x) ,v :le) `(,wr64 ,x ,v))))
+    `(define-kernel ,name (src size dst max)
        ,doc
        (declare (type u32 src size) (type ,dst-type dst max))
        (let ((in 0) (out 0) (bad 0))
          (declare (type u32 in) (type ,dst-type out) (type u8 bad))
-         ,@(when flat-p
-             `((when (= (lib:decomp-lz4-hw-run src size dst max) 1)
-                 (if (/= (aref lib:*decomp-hw-state* 4) 0)
-                     (setq bad 1)
-                     (setq in (wrap 32 (aref lib:*decomp-hw-state* 2))
-                           out (wrap 32 (aref lib:*decomp-hw-state* 3)))))))
          (loop
            (when (or (>= in size) (= bad 1)) (return))
            (let* ((token (mem-read 8 ,(u+ 'src 'in)))
@@ -71,6 +83,16 @@
                          ,@(when flat-p
                              `(((>= lits 32)
                                 (host-mem-move d s lits))))
+                         ;; the wild copy: 16 bytes a time, past the literals' end. At least 20 bytes of input are left
+                         ;; after them, so it reads nothing past the input, and a block that is right has 19 more
+                         ;; bytes of output after them, which write over what is too much; 32 of MAX are left for it
+                         ((and (>= ,(u- (u- 'size 'in) 'lits) 20) (>= ,(a- (a- 'max 'out) 'lits) 32))
+                          (let ((i 0))
+                            (declare (type u32 i))
+                            (loop while (< i lits) do
+                              (,wr64 ,(a+ 'd 'i) ,(sr64 (u+ 's 'i)))
+                              (,wr64 ,(a+ 'd (u+ 'i 8)) ,(sr64 (u+ 's (u+ 'i 8))))
+                              (setq i ,(u+ 'i 16)))))
                          ((<= lits 15)
                           (cond
                             ((>= lits 8)
@@ -139,6 +161,34 @@
                                      ,@(when flat-p
                                          `(((and (>= off len) (>= len 32))
                                             (host-mem-move d ,(a- 'd 'off) len))))
+                                     ;; wild, as the literals. 8 bytes back or more, each 8 are there before they are
+                                     ;; read (16 bytes are two reads and two writes); nearer, 16 bytes of the pattern again and again
+                                     ((and (>= ,(u- 'size 'in) 20) (>= ,(a- (a- 'max 'out) 'len) 32))
+                                      (if (>= off 8)
+                                          (let ((i 0) (s ,(a- 'd 'off)))
+                                            (declare (type u32 i) (type ,dst-type s))
+                                            (loop while (< i len) do
+                                              (,wr64 ,(a+ 'd 'i) (,rd64 ,(a+ 's 'i)))
+                                              (,wr64 ,(a+ 'd (u+ 'i 8)) (,rd64 ,(a+ 's (u+ 'i 8))))
+                                              (setq i ,(u+ 'i 16))))
+                                          (let* ((x ,(dr64 (a- 'd 'off)))
+                                                 (y ,(dr64 (a+ (a- 'd 'off) 8)))
+                                                 (at (* 3 off))
+                                                 (j (aref *lz4-pattern* at))
+                                                 (k (aref *lz4-pattern* (+ at 1)))
+                                                 (step (wrap 32 (aref *lz4-pattern* (+ at 2))))
+                                                 (i 0))
+                                            (declare (type u64 x y j k) (type u32 at step i))
+                                            (multiple-value-bind (p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15)
+                                                (bytes-pick ,@(loop for v in '(x y) append (loop for b below 8 collect `(ldb (byte 8 ,(* 8 b)) ,v)))
+                                                            ,@(loop for v in '(j k) append (loop for b below 8 collect `(ldb (byte 8 ,(* 8 b)) ,v))))
+                                              (let ((lo (logior ,@(loop for b below 8 collect `(ash (the u64 ,(intern (format nil "P~D" b) :os.horizon)) ,(* 8 b)))))
+                                                    (hi (logior ,@(loop for b below 8 collect `(ash (the u64 ,(intern (format nil "P~D" (+ b 8)) :os.horizon)) ,(* 8 b))))))
+                                                (declare (type u64 lo hi))
+                                                (loop while (< i len) do
+                                                  ,(dw64 (a+ 'd 'i) 'lo)
+                                                  ,(dw64 (a+ 'd (u+ 'i 8)) 'hi)
+                                                  (setq i ,(u+ 'i 'step)))))))) 
                                      ((>= off 8)
                                       (let ((s ,(a- 'd 'off)))
                                         (declare (type ,dst-type s))
