@@ -953,3 +953,17 @@ if(XCC_LISP_SRCS)
 endif()
 xspe_eval_test(xcc_ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnf.lisp)
 xspe_lower_test(ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnflow.lisp)
+# the C++ front end's parser (tools/xcc/cxx): cxxparse's trees (xcc_cxx_tree) and what it refuses
+# (xcc_cxx_refuse)
+if(TARGET cxxparse)
+    function(xcc_cxx_test name tree files)
+        add_test(NAME ${name}
+            COMMAND ${CMAKE_COMMAND} -DCXXPARSE=$<TARGET_FILE:cxxparse> "-DFILES=${files}" -DTREE=${tree}
+                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out -DACCEPT=${XSPE_ACCEPT}
+                -P ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cxx/run.cmake)
+        set_tests_properties(${name} PROPERTIES LABELS golden)
+    endfunction()
+    xcc_cxx_test(xcc_cxx_tree ON "tree.cpp;more.cpp")
+    xcc_cxx_test(xcc_cxx_refuse OFF
+        "syntax.cpp;modules.cpp;body.cpp;fold.cpp;notype.cpp;delims.cpp;literal.cpp;badchar.cpp")
+endif()
