@@ -354,10 +354,10 @@
 ;; the physical map, declared once; the build chooses the mechanism (src/core/bus.lisp). :share is
 ;; the devices' accesses a million memory accesses, an estimate: a timer tick's handler's few
 ;; register accesses among a slice's loads and stores
-(defbusmap isa.hexagon::hex-bus hexagon :order :le :sizes (8 16 32 64)
-  :devices ((fastl2vic #x099e0000 #x10000 :read fastl2vic-read :write fastl2vic-write)
-            (vtcm #x09c00000 #x200000 :ram t)
-            (ss-csr #x0a380000 #x10000 :read dev-none-read :write dev-none-write)
-            (l2vic #x0a390000 #x1000 :read l2vic-read :write l2vic-write :share 10)
-            (qtimer-ac #x0a3a0000 #x1000 :read qtimer-ac-read :write qtimer-ac-write)
-            (qtimer #x0a3a1000 #x3000 :read qtimer-read :write qtimer-write :share 10)))
+(defbusmap isa.hexagon::hex-bus (:state hexagon :order :le :sizes (8 16 32 64))
+  (fastl2vic #x099e0000 #x10000 :read fastl2vic-read :write fastl2vic-write)
+  (vtcm #x09c00000 #x200000 :ram t)
+  (ss-csr #x0a380000 #x10000 :read dev-none-read :write dev-none-write)
+  (l2vic #x0a390000 #x1000 :read l2vic-read :write l2vic-write :share 10)
+  (qtimer-ac #x0a3a0000 #x1000 :read qtimer-ac-read :write qtimer-ac-write)
+  (qtimer #x0a3a1000 #x3000 :read qtimer-read :write qtimer-write :share 10))
