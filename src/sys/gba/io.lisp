@@ -174,13 +174,10 @@
 
 (defun io-write (width a v)
   (declare (type u8 width) (type u32 a v))
-  (if (and (>= (logand a #xFFFFFF) #x0A0) (< (logand a #xFFFFFF) #x0A8))
-      ;; the FIFOs take each access whole: a word, a halfword or a byte pushes a word
-      (progn (run-events) (apu-fifo-write (logand a #xFFFFFF) width v))
-      (case width
-        (8 (gba-io-bus-write8 a (logand v #xFF)))
-        (16 (gba-io-bus-write16 a (logand v #xFFFF)))
-        (t (gba-io-bus-write32 a v))))
+  (case width
+    (8 (gba-io-bus-write8 a (logand v #xFF)))
+    (16 (gba-io-bus-write16 a (logand v #xFFFF)))
+    (t (gba-io-bus-write32 a v)))
   nil)
 
 ;;; ---- the keys --------------------------------------------------------------------------------------
