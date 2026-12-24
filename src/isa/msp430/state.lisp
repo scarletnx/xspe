@@ -56,54 +56,50 @@
   (declare (type (unsigned-byte 32) a))
   (if (msp430x-p) (logand a #xFFFFF) (logand a #xFFFF)))
 
-(defun msp430-rget (cpu reg)
-  (declare (type msp430 cpu) (type (unsigned-byte 8) reg))
+(defsemantics msp430 msp430-rget ((reg (unsigned-byte 8)))
   (cond ((= reg 0) (msp430-addr-mask (msp430-npc cpu)))
         ((= reg 3) 0)
-        (t (msp430-addr-mask (aref (msp430-r cpu) (logand reg 15))))))
+        (t (msp430-addr-mask (reg gpr (logand reg 15))))))
 
-(defun msp430-rset (cpu reg val)
+(defsemantics msp430 msp430-rset ((reg (unsigned-byte 8)) (val (unsigned-byte 32)))
   "Write VAL to register REG (0..15); R0 updates NPC (even-aligned), R1 is even-aligned, R3 ignored."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) reg) (type (unsigned-byte 32) val))
   (let ((r (logand reg 15))
         (v (msp430-addr-mask val)))
     (cond
       ((= r 0)
        (let ((ev (logand v #xFFFFE)))
-         (setf (aref (msp430-r cpu) 0) ev
-               (msp430-npc cpu) ev)))
+         (set-reg gpr 0 ev)
+         (setf (msp430-npc cpu) ev)))
       ((= r 1)
-       (setf (aref (msp430-r cpu) 1) (logand v #xFFFFE)))
+       (set-reg gpr 1 (logand v #xFFFFE)))
       ((= r 2)
-       (setf (aref (msp430-r cpu) 2) (logand v #x01FF)))
+       (set-reg gpr 2 (logand v #x01FF)))
       ((= r 3) nil)
-      (t (setf (aref (msp430-r cpu) r) v))))
+      (t (set-reg gpr r v))))
   nil)
 
 (defun msp430-sr (cpu)
   (declare (type msp430 cpu))
   (aref (msp430-r cpu) 2))
 
-(defun msp430-set-flags (cpu v n z c)
+(defsemantics msp430 msp430-set-flags ((v (unsigned-byte 1)) (n (unsigned-byte 1)) (z (unsigned-byte 1)) (c (unsigned-byte 1)))
   "Set SR V(8), N(2), Z(1), C(0) bits while preserving GIE/LPM control bits."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) v n z c))
-  (let ((keep (logand (aref (msp430-r cpu) 2) #x00F8)))
-    (setf (aref (msp430-r cpu) 2)
-          (logior keep
-                  (if (/= v 0) +sr-v+ 0)
-                  (if (/= n 0) +sr-n+ 0)
-                  (if (/= z 0) +sr-z+ 0)
-                  (if (/= c 0) +sr-c+ 0))))
+  (let ((keep (logand (reg gpr 2) #x00F8)))
+    (set-reg gpr 2
+             (logior keep
+                     (if (/= v 0) +sr-v+ 0)
+                     (if (/= n 0) +sr-n+ 0)
+                     (if (/= z 0) +sr-z+ 0)
+                     (if (/= c 0) +sr-c+ 0))))
   nil)
 
-(defun msp430-fetch-word (cpu)
+(defsemantics msp430 msp430-fetch-word ()
   "Fetch 16-bit immediate/index word at current NPC and advance NPC (and R0) by 2."
-  (declare (type msp430 cpu))
   (let* ((a (msp430-addr-mask (msp430-npc cpu)))
          (w (msp430-load 16 a))
          (next (msp430-addr-mask (+ a 2))))
-    (setf (msp430-npc cpu) next
-          (aref (msp430-r cpu) 0) next)
+    (setf (msp430-npc cpu) next)
+    (set-reg gpr 0 next)
     w))
 
 ;;; ---- Operand width & memory access (8 / 16 / 20 bits) ----------------------
@@ -121,7 +117,8 @@
   (declare (type (unsigned-byte 8) bits))
   (case bits (8 #xFF) (16 #xFFFF) (t #xFFFFF)))
 
-(defun msp430-mem-read (bits addr)
+(defun-in-place msp430-mem-read (bits addr)
+  "the BITS (8, 16 or 20) at ADDR, words and 20-bit values at an even address"
   (declare (type (unsigned-byte 8) bits) (type (unsigned-byte 32) addr))
   (let ((a (msp430-addr-mask addr)))
     (case bits
@@ -129,7 +126,8 @@
       (16 (msp430-load 16 (logand a #xFFFFE)))
       (t  (logand (msp430-load 32 (logand a #xFFFFE)) #xFFFFF)))))
 
-(defun msp430-mem-write (bits addr val)
+(defun-in-place msp430-mem-write (bits addr val)
+  "VAL to the BITS (8, 16 or 20) at ADDR, words and 20-bit values at an even address"
   (declare (type (unsigned-byte 8) bits) (type (unsigned-byte 32) addr val))
   (let ((a (msp430-addr-mask addr)))
     (case bits
@@ -138,31 +136,28 @@
       (t  (msp430-store 32 (logand a #xFFFFE) (logand val #xFFFFF)))))
   nil)
 
-(defun msp430-push (cpu bits val)
+(defsemantics msp430 msp430-push ((bits (unsigned-byte 5)) (val (unsigned-byte 32)))
   "Push 16-bit (2 bytes) or 20-bit (4 bytes) value onto SP."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) bits) (type (unsigned-byte 32) val))
   (let* ((dec (if (= bits 20) 4 2))
-         (sp (msp430-addr-mask (wrap 32 (- (aref (msp430-r cpu) 1) dec)))))
-    (setf (aref (msp430-r cpu) 1) (logand sp #xFFFFE))
+         (sp (msp430-addr-mask (wrap 32 (- (reg gpr 1) dec)))))
+    (set-reg gpr 1 (logand sp #xFFFFE))
     (if (= bits 20)
         (msp430-mem-write 20 sp val)
         (msp430-mem-write 16 sp (logand val #xFFFF))))
   nil)
 
-(defun msp430-pop (cpu bits)
+(defsemantics msp430 msp430-pop ((bits (unsigned-byte 5)))
   "Pop 16-bit (2 bytes) or 20-bit (4 bytes) value from SP."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) bits))
-  (let* ((sp (msp430-addr-mask (aref (msp430-r cpu) 1)))
+  (let* ((sp (msp430-addr-mask (reg gpr 1)))
          (v (if (= bits 20) (msp430-mem-read 20 sp) (msp430-mem-read 16 sp)))
          (inc (if (= bits 20) 4 2)))
-    (setf (aref (msp430-r cpu) 1) (logand (msp430-addr-mask (+ sp inc)) #xFFFFE))
+    (set-reg gpr 1 (logand (msp430-addr-mask (+ sp inc)) #xFFFFE))
     v))
 
 ;;; ---- Source & destination effective addressing -----------------------------
 
-(defun msp430-idx-addr (cpu reg ext4)
+(defsemantics msp430 msp430-idx-addr ((reg (unsigned-byte 4)) (ext4 (unsigned-byte 4)))
   "Compute indexed/symbolic/absolute address for REG with fetched 16-bit displacement and 4-bit EXT4."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) reg ext4))
   (let* ((pc-of-disp (msp430-addr-mask (msp430-npc cpu)))
          (disp16 (msp430-fetch-word cpu))
          (ext-on (and (msp430x-p) (/= (msp430-ext-active cpu) 0)))
@@ -177,9 +172,8 @@
                (logand (+ base disp16) #xFFFF)
                (msp430-addr-mask (+ base full))))))))
 
-(defun msp430-read-src (cpu rs as bits)
+(defsemantics msp430 msp430-read-src ((rs (unsigned-byte 4)) (as (unsigned-byte 2)) (bits (unsigned-byte 5)))
   "Evaluate MSP430/MSP430X source operand (constant generators, reg, indexed, indirect, postinc)."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) rs as bits))
   (let ((mask (msp430-width-mask bits))
         (srxt (if (/= (msp430-ext-active cpu) 0) (msp430-ext-srxt cpu) 0)))
     (cond

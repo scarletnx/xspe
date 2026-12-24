@@ -28,10 +28,9 @@ Returns (logior (ash carry 24) result)."
         (setq res (logior res (ash (logand s #xF) sh)))))
     (logior (ash c 24) res)))
 
-(defun msp430-add-op (cpu bits dst src cin set-flags)
+(defsemantics msp430 msp430-add-op ((bits (unsigned-byte 5)) (dst (unsigned-byte 32)) (src (unsigned-byte 32))
+                                    (cin (unsigned-byte 1)) (set-flags (unsigned-byte 1)))
   "Compute (DST + SRC + CIN) at BITS width; update V/N/Z/C if SET-FLAGS /= 0 -> masked result."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) bits cin set-flags)
-           (type (unsigned-byte 32) dst src))
   (let* ((mask (msp430-width-mask bits))
          (sb (msp430-sign-bit bits))
          (a (logand dst mask))
@@ -46,10 +45,9 @@ Returns (logior (ash carry 24) result)."
         (msp430-set-flags cpu v nr z c)))
     res))
 
-(defun msp430-sub-op (cpu bits dst src cin set-flags)
+(defsemantics msp430 msp430-sub-op ((bits (unsigned-byte 5)) (dst (unsigned-byte 32)) (src (unsigned-byte 32))
+                                    (cin (unsigned-byte 1)) (set-flags (unsigned-byte 1)))
   "Compute (DST + (~SRC & mask) + CIN) at BITS width (MSP430 SUB/SUBC/CMP: C=1 means no borrow)."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) bits cin set-flags)
-           (type (unsigned-byte 32) dst src))
   (let* ((mask (msp430-width-mask bits))
          (sb (msp430-sign-bit bits))
          (a (logand dst mask))
@@ -327,19 +325,19 @@ Returns (logior (ash carry 24) result)."
 
 ;;; ---- MSP430X Multi-Bit Rotates/Shifts (RRCM, RRAM, RLAM, RRUM) -------------
 
-(defun msp430-do-rotm (cpu kind cnt w rd)
+(defsemantics msp430 msp430-do-rotm ((kind (unsigned-byte 2)) (cnt (unsigned-byte 2)) (w (unsigned-byte 1))
+                                     (rd (unsigned-byte 4)))
   "Multi-bit rotate/shift (0=rrcm, 1=rram, 2=rlam, 3=rrum) by (cnt+1) bits (16 if w=1 else 20)."
-  (declare (type msp430 cpu) (type (unsigned-byte 8) kind cnt w rd))
   (let* ((bits (if (/= w 0) 16 20))
          (mask (msp430-width-mask bits))
          (sb (msp430-sign-bit bits))
          (n (+ cnt 1))
          (v (logand (msp430-rget cpu rd) mask))
-         (c (logand (msp430-sr cpu) 1)))
+         (c (logand (reg gpr 2) 1)))
     (declare (type (unsigned-byte 8) bits sb n c) (type (unsigned-byte 32) mask v))
-    (dotimes (k n)
-      (declare (ignore k))
-      (case kind
+    (dotimes (k 4)                     ; N of them
+      (when (< k n)
+       (case kind
         (0 (let ((cout (logand v 1)))                     ; RRCM
              (setq v (logior (ash c sb) (ash v -1))
                    c cout)))
@@ -351,7 +349,7 @@ Returns (logior (ash carry 24) result)."
                    c cout)))
         (t (let ((cout (logand v 1)))                     ; RRUM
              (setq v (ash v -1)
-                   c cout)))))
+                   c cout))))))
     (msp430-set-flags cpu 0 (bit-at v sb) (b2i (= v 0)) c)
     (msp430-rset cpu rd v))
   nil)
