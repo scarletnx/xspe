@@ -3,7 +3,6 @@
 bus src/dev/bus/sample/sample.lisp
 bus src/sys/md/mem.lisp
 bus src/sys/neogeo/z80bus.lisp
-bus src/sys/ps3/hw/mem.lisp
 bus src/sys/q35/isa.lisp
 bus src/sys/xbox/ports.lisp
 commands src/dev/audio/msm6295/msm6295.lisp
@@ -68,7 +67,6 @@ device src/dev/crypto/sample/sample.lisp
 device src/dev/gpu/sample/sample.lisp
 device src/dev/input/sample/sample.lisp
 device src/dev/io/sample/sample.lisp
-device src/dev/irq/gic/gic.lisp
 device src/dev/irq/ioapic/ioapic.lisp
 device src/dev/irq/lapic/lapic.lisp
 device src/dev/irq/sample/sample.lisp
@@ -76,20 +74,9 @@ device src/dev/mem/sample/sample.lisp
 device src/dev/misc/sample/sample.lisp
 device src/dev/net/sample/sample.lisp
 device src/dev/soc/sample/sample.lisp
-device src/dev/soc/tegra/apbdma.lisp
-device src/dev/soc/tegra/dc.lisp
-device src/dev/soc/tegra/dfll.lisp
-device src/dev/soc/tegra/dsi.lisp
-device src/dev/soc/tegra/gpio.lisp
-device src/dev/soc/tegra/host1x.lisp
-device src/dev/soc/tegra/i2c.lisp
-device src/dev/soc/tegra/spi.lisp
-device src/dev/soc/tegra/uart.lisp
 device src/dev/storage/ata/bmdma.lisp
 device src/dev/storage/nvme/nvme.lisp
 device src/dev/storage/sample/sample.lisp
-device src/dev/storage/sdcard/sdio.lisp
-device src/dev/storage/sdhci/sdhci.lisp
 device src/dev/timer/hpet/hpet.lisp
 device src/dev/timer/i8254/i8254.lisp
 device src/dev/timer/rtc/rtc.lisp
@@ -99,7 +86,6 @@ device src/dev/usb/ohci/ohci.lisp
 device src/dev/usb/sample/sample.lisp
 device src/dev/usb/xhci/xhci.lisp
 device src/dev/video/sample/sample.lisp
-device src/isa/spu/chan.lisp
 device src/sys/adsp/dev.lisp
 device src/sys/ctr/gpu.lisp
 device src/sys/dkong/sound.lisp
@@ -114,12 +100,6 @@ device src/sys/jaguar/tom.lisp
 device src/sys/mac/quadra800/via.lisp
 device src/sys/nes/mapper.lisp
 device src/sys/pcfx/vdc.lisp
-device src/sys/ps3/hw/encdec.lisp
-device src/sys/ps3/hw/iic.lisp
-device src/sys/ps3/hw/patac.lisp
-device src/sys/ps3/hw/rsx.lisp
-device src/sys/ps3/hw/sbpic.lisp
-device src/sys/ps3/hw/sc.lisp
 device src/sys/ps3/hw/spe.lisp
 device src/sys/q35/chipset.lisp
 device src/sys/q35/legacy.lisp
