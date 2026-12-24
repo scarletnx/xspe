@@ -12,7 +12,7 @@
 (defparameter *bw-regs* 0)
 (defparameter *bw-lost* 0)
 
-(declaim (type u32 *by-tcm* *by-size* *by-bar*) (type u8 *by-on* *by-seg*))
+(declaim (type u32 *by-tcm* *by-bar*) (type u64 *by-size*) (type u8 *by-on* *by-seg*))
 (defparameter *by-tcm* #x100)
 (defparameter *by-size* #x80)
 (defparameter *by-bar* #xFEE00001)
@@ -124,6 +124,24 @@
   (lo    (:decode #xFFF9 #x101) :value (ldb (byte 8 0) (aref *ch-regs* (ash off -1))))
   (some  #x200 1 :value (ldb (byte 4 6) *bz-word*) :store-mask 7))
 
+;; where the byte lies that a read gives: a memory that is read through its controller, banks that a register opens for
+;; reads and for writes apart
+(declaim (type u32 *ci-open*))
+(defparameter *ci-open* 0)
+(defbusmap ci (:bits 16 :sizes (8) :open 0 :flat (ci-flat #xFFFFFFFF))
+  (bank    #x1000 #x100 :count 4 :stride #x400 :read (bz-read 0 bytes) :flat (+ #x50000 (* i #x1000) off) :when (logbitp i *ci-open*))
+  (bank-w  #x1000 #x100 :count 4 :stride #x400 :write (bz-note v) :when (logbitp (+ i 4) *ci-open*))
+  (rows    #x1000 #x1000 :read (bz-read 0 bytes) :write (bz-note v) :flat (logxor a #xF0))
+  (chip    #x3000 #x10 :read (bz-read 0 bytes))
+  (ram     #x0000 #x100 :ram +bw-ram+))
+
+;; memory that a recompiler reads code from: a line tells it of the writes, one says that another does
+(define-code-watch :base #x700000 :bytes #x1000 :views (0 #x800000))
+(defbusmap cw (:bits 24 :sizes (8 16) :order :be :open 0 :aligned t)
+  (code  #x700000 #x1000 :ram +bw-ram+ :after-write (code-line-check a))
+  (alias #xF00000 #x1000 :ram +bw-ram+ :after-write nil)
+  (other #x000000 #x1000 :ram +bw-top+))
+
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -227,6 +245,11 @@
   (setq *by-on* 1 *by-tcm* #xFFFFFFC0)
   (bw-line 41 (by-read32 #xFFFFFFFE))
   (bw-line 42 (by-read8 #x0000003F))
+  ;; one that is the whole space, a length that 32 bits do not hold
+  (setq *by-size* #x100000000 *by-tcm* #x1010)
+  (bw-line 86 (by-read32 #x100E))
+  (bw-line 87 (by-read32 #x0123))
+  (setq *by-size* #x80 *by-tcm* #xFFFFFFC0)
   ;; a device in one, 8 bits wide
   (bw-line 43 (by-read32 #xFEE00004))
   (bw-line 44 (by-read8 #xFEE00010))
@@ -308,4 +331,13 @@
   (setq *bz-word* #xFFFFFFFF)
   (ch-write8 #x200 #xFA)
   (bz-line 83 (logior (ash *bz-word* 32) (ch-read8 #x200)))
+  (setq *ci-open* #x24)
+  (bz-line 84 (logior (ash (ci-flat #x1412) 32) (ci-flat #x1812)))
+  (bz-line 85 (logior (ash (ci-flat #x3004) 32) (ci-flat #x0034)))
+  (code-mark #x700280)
+  (cw-write8 #x700180 1)
+  (cw-write8 #xF00280 2)
+  (bz-line 88 (logior (ash (cw-read16 #x700280) 8) *code-ndirty*))
+  (cw-write16 #x7002FE 3)
+  (bz-line 89 (logior (ash (aref *code-dirty* 0) 8) *code-ndirty*))
   0)

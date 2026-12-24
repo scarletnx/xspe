@@ -60,8 +60,13 @@
 ;;;;   :sizes (8 ...)   the line answers these accesses alone, the others go on to the next line
 ;;;;   :before-read F, :before-write F, :before F (both)  what comes first: a copy elsewhere that is written back
 ;;;;   :after-read F, :after-write F, :after F (both)   what follows the access: an interrupt line, a code watch. V is
-;;;;                    the value, read or written. No peek does any of these
+;;;;                    the value, read or written. No peek does any of these. A :ram line over memory that a
+;;;;                    recompiler reads code from (DEFINE-CODE-WATCH, mem.lisp, before the map) must have one for the
+;;;;                    writes, or say :after-write nil: somebody else tells the recompiler. Where the package has a
+;;;;                    MEM-WRITE of its own, that one does
 ;;;;   :quiet t         reading the device changes nothing, so a peek may; :peek FORM another answer for the peek
+;;;;   :flat FORM       a device through which memory is read (a DRAM controller with its rows): where in the guest memory
+;;;;                    the byte at A lies, for the map's :flat
 ;;;;   :share S         accesses in a million, to put the busy lines nearest the root of the decode
 ;;;;
 ;;;; Options:
@@ -87,7 +92,7 @@
 ;;;;                    :peek answers it as the open bus does
 ;;;;   :rom-p FN        makes (FN a): does ROM answer a read here now? (a recompiler asks)
 ;;;;   :flat (FN MISS)  makes (FN a): where in the guest memory the byte lies that a read here gives now, or MISS for a
-;;;;                    device and where no line answers (an HLE that copies, a DMA)
+;;;;                    device without a :flat and where no line answers (an HLE that copies, a DMA)
 ;;;;   :for ((PREFIX :bits N :sizes (8 ..) :width W :before FORM :after FORM) ...)
 ;;;;                    CPU buses that reach this map: how many address lines each brings, :width as a line's, and
 ;;;;                    what an access costs it (:before, :after: forms with A, BYTES and GIVEN)
@@ -126,7 +131,7 @@
   (defparameter *bus-line-words*
     '(:ram :rom :value :store-mask :read :write :access :mirror :from :wraps :limit :when :also :width :part
       :before-read :before-write :before :after-read :after-write :after :quiet :peek :share :lane :sizes
-      :window :count :stride :wide))
+      :window :count :stride :wide :flat))
 
   ;; the words of a decision: a line says it, a form must not
   (defparameter *bus-deciding* '(if cond case ecase when unless and or typecase lambda loop dolist dotimes let let* progn))
@@ -176,6 +181,8 @@
         (when (eq (first kinds) :device)
           (dolist (key '(:from :wraps :limit))
             (when (getf props key) (error "DEFBUSMAP ~S: ~S is a device and has a memory's ~S" prefix name key))))
+        (when (and (getf props :flat) (not (eq (first kinds) :device)))
+          (error "DEFBUSMAP ~S: ~S is memory, and the map knows where its bytes lie: no :flat" prefix name))
         (when (and (getf props :wide) (eq (first kinds) :device)) (error "DEFBUSMAP ~S: ~S is :wide and no memory" prefix name))
         (when (and (not (eq (first kinds) :device)) (not (or (getf props :wide) mirror (getf props :window))) (> (- hi lo) #x100000000))
           (error "DEFBUSMAP ~S: ~S has ~X bytes, more than the flat 4 GiB: :wide" prefix name (- hi lo)))
@@ -203,8 +210,8 @@
               (when sym (error "DEFBUSMAP ~S: ~S's :window reads the access's ~A" prefix name sym)))))
         (unless (and (listp sizes) (null (set-difference sizes '(8 16 32 64 128))))
           (error "DEFBUSMAP ~S: ~S's :sizes ~S are no sizes of an access" prefix name sizes)))
-      (dolist (key '(:read :write :peek)) (bus-form-check prefix name key (getf props key)))
-      (dolist (key '(:before :before-read))
+      (dolist (key '(:read :write :peek :flat)) (bus-form-check prefix name key (getf props key)))
+      (dolist (key '(:before :before-read :flat))
         (when (bus-named-in (getf props key) '("V")) (error "DEFBUSMAP ~S: ~S's ~S has V, and nothing is read yet" prefix name key)))
       (let ((sym (bus-named-in (getf props :when) '("A" "OFF" "V" "BYTES" "GIVEN"))))
         (when sym (error "DEFBUSMAP ~S: ~S's :when reads the access's ~A: an address is decoded by lines" prefix name sym)))
@@ -352,6 +359,20 @@ the space is one too: the access goes on at 0"
     "MEM-READ or MEM-WRITE as the map's own package sees it"
     (or (find-symbol name *package*) (find-symbol name (find-package :core))))
 
+  (defun bus-watch-check (prefix line)
+    "an error when LINE writes memory that a recompiler reads code from and nobody hears of it"
+    (let ((watch (cdr (assoc (package-name *package*) *code-watches* :test #'string=)))
+          (props (bl-props line)))
+      (when (and watch (getf props :ram) (bl-answers-p line :write)
+                 (eq (bus-memory-name (if (getf props :wide) "WMEM-WRITE" "MEM-WRITE")) (if (getf props :wide) 'wmem-write 'mem-write))
+                 (null (getf props :after)) (eq (getf props :after-write 'unsaid) 'unsaid)
+                 (some (lambda (view)
+                         (let ((base (+ view (getf watch :base))))
+                           (and (< (bl-lo line) (+ base (getf watch :bytes))) (< base (bl-hi line)))))
+                       (cons 0 (getf watch :views))))
+        (error "DEFBUSMAP ~S: ~S writes memory that a recompiler reads code from (DEFINE-CODE-WATCH): :after-write (code-line-check ...), or :after-write nil where another tells it"
+               prefix (bl-name line)))))
+
   (defun bus-store-form (place value)
     "VALUE stored into PLACE; into some bits of a wider one when it is (ldb (byte WIDTH LOW) WIDER)"
     (if (and (consp place) (symbolp (first place)) (string= (symbol-name (first place)) "LDB"))
@@ -414,7 +435,9 @@ the space is one too: the access goes on at 0"
                (body (cond ((< (min (if (bl l :lane) 8 (or (bl l :width) n)) (or width n)) n) split)
                            ((and (eq dir :peek) (not (bus-peeks-p l))) miss)
                            ((eq dir :rom-p) (and (bl l :rom) t))
-                           ((eq dir :flat) (if memory `(+ ,memory pos) miss))
+                           ((eq dir :flat) (cond (memory `(+ ,memory pos))
+                                                 ((bl l :flat) (bus-put (bl l :flat) (bus-access-names l n 'v nil)))
+                                                 (t miss)))
                            (t (bus-line-form l dir n order aligned))))
                (tests (remove nil (list (bl l :when)
                                         (and (bl-test l) (not bytewise) `(= (logand a ,(car (bl-test l))) ,(cdr (bl-test l))))))))
@@ -432,7 +455,7 @@ the space is one too: the access goes on at 0"
                  (destructuring-bind (base len) (bl l :window)
                    (let ((cross (and (> bytes 1) (not aligned))))
                      `(let ((win (logand (- a ,base) ,(max *bus-top* #xFFFFFFFF))) (len ,len))
-                        (declare (type ,(bus-address-type) win len))
+                        (declare (type ,(bus-address-type) win) (type u64 len))
                         (if (and ,@tests ,(if cross
                                               `(or (< win len) (and (>= win ,(- (+ (max *bus-top* #xFFFFFFFF) 2) bytes)) (/= len 0)))
                                               '(< win len)))
@@ -558,6 +581,9 @@ the space is one too: the access goes on at 0"
       (unless (or open default) (error "DEFBUSMAP ~S: say what an address gives that no line has: :open or :default" prefix))
       (when (and open default) (error "DEFBUSMAP ~S: :open and :default both" prefix))
       (when open (unless (<= 0 open 255) (error "DEFBUSMAP ~S: :open ~S is no byte" prefix open)))
+      (dolist (l all) (bus-watch-check prefix l))
+      (let ((l (and (not flat) (find-if (lambda (l) (bl l :flat)) all))))
+        (when l (error "DEFBUSMAP ~S: ~S has a :flat, and the map makes no function of it" prefix (bl-name l))))
       (bus-shadowed prefix all space)
       (labels ((miss (dir n)
                  (cond (open (if (eq dir :write) nil (bus-open-form n open)))
