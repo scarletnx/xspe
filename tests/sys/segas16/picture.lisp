@@ -13,7 +13,7 @@
 
 (in-package :sys.segas16)
 
-(defvar *rom-number* 0)   ; the machine's; the old text of a sweep has none
+;; a sweep against a text that has no PICTURE-ROMS-CHANGED is told: --was picture-roms-changed=progn
 
 (defun picture-word () (wrap 16 (random-bits)))
 
@@ -44,7 +44,7 @@
           (s16-power-on)
           (when (= k 0)                    ; both ROMs whole, once: the states after it read the same
             (dotimes (i #x40000) (mem-write 8 (+ +tilerom+ i) (picture-byte)) (mem-write 8 (+ +sprrom+ i) (picture-byte)))
-            (setq *rom-number* (wrap 32 (+ *rom-number* 1))))
+            (picture-roms-changed))
           (setq *tile-size* (picture-size (+ k 1)) *spr-size* (picture-size k))
           (let ((few (random-below 2)) (about (random-below 216))
                 (end (random-of 128 128 (random-below 128))))
@@ -64,7 +64,7 @@
             (picture-sprite 128 about 999)   ; past the list: no picture reads it
             (when (= (logand k 3) 0)         ; sprite 0 reads over the end of its ROM
               (mem-write 8 (+ +sprrom+ *spr-size*) #x55)
-              (setq *rom-number* (wrap 32 (+ *rom-number* 1)))
+              (picture-roms-changed)
               (s16-write16 #x440000 (logior about (ash (+ about 16) 8)))
               (s16-write16 #x440002 (+ 189 100))
               (s16-write16 #x440004 4)

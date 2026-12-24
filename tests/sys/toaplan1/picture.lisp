@@ -46,7 +46,7 @@
 
 (in-package :sys.toaplan1)
 
-(defvar *rom-number* 0)   ; the machine's; the old text of a sweep has none
+;; a sweep against a text that has no PICTURE-ROMS-CHANGED is told: --was picture-roms-changed=progn
 
 (defun picture-word () (wrap 16 (random-bits)))
 
@@ -71,7 +71,7 @@
           (let ((few (random-below 2)) (about (random-below 232)))
             (declare (type u32 few about))
             (dotimes (i #x10000) (mem-write 8 (+ +tchr+ i) (picture-byte)) (mem-write 8 (+ +schr+ i) (picture-byte)))
-            (setq *rom-number* (wrap 32 (+ *rom-number* 1)))
+            (picture-roms-changed)
             (dotimes (i #x4000)
               (tp1-write16 (+ #x100000 (* 4 i)) (picture-word))
               (tp1-write16 (+ #x100002 (* 4 i)) (if (= few 0) (picture-word) (random-below 16))))

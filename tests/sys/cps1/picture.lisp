@@ -5,7 +5,7 @@
 
 (in-package :sys.cps1)
 
-(defvar *rom-number* 0)   ; the machine's; the old text of a sweep has none
+;; a sweep against a text that has no PICTURE-ROMS-CHANGED is told: --was picture-roms-changed=progn
 
 (defun picture-word () (wrap 16 (random-bits)))
 
@@ -43,7 +43,7 @@
           (cps1-power-on)
           (when (= k 0)   ; the whole ROM, once: the states after it read the same
             (dotimes (i +gfxrom-max+) (mem-write 8 (+ +gfxrom+ i) (picture-byte)))
-            (setq *rom-number* (wrap 32 (+ *rom-number* 1))))
+            (picture-roms-changed))
           (setq *gfx-size* (picture-size k))
           (let ((about (random-below 200)) (end (random-of 256 256 (random-below 256))))
             (declare (type u32 about end))

@@ -35,6 +35,7 @@
 (defparameter *prom-size* 0)
 (declaim (type u32 *rom-number*))
 (defparameter *rom-number* 0 "another one after every change of the ROMs that the picture keeps (:STILL)")
+(defun picture-roms-changed () "the ROMs are other ones" (setq *rom-number* (wrap 32 (+ *rom-number* 1))) nil)
 (defparameter *tchr-size* 0)
 (defparameter *schr-size* 0)
 (defparameter *adpcm-size* 0)

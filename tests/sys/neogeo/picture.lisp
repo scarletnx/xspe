@@ -6,7 +6,7 @@
 
 (in-package :sys.neogeo)
 
-(defvar *rom-number* 0)   ; the machine's; the old text of a sweep has none
+;; a sweep against a text that has no PICTURE-ROMS-CHANGED is told: --was picture-roms-changed=progn
 (defvar *picture-filled* 0)
 
 (defun picture-word () (wrap 16 (random-bits)))
@@ -30,7 +30,8 @@
     (mem-write 32 (+ +crom+ (* 4 i)) (random-bits) :le))
   (dotimes (i (ash +srom-max+ -2))
     (mem-write 32 (+ +srom+ (* 4 i)) (random-bits) :le))
-  (setq *rom-number* (wrap 32 (+ *rom-number* 1)) *picture-filled* 1))
+  (picture-roms-changed)
+  (setq *picture-filled* 1))
 
 (define-picture-states neogeo-picture
   :size (320 224) :states 4
