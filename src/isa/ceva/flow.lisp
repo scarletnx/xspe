@@ -3,22 +3,13 @@
 
 (in-package :isa.ceva)
 
-(defun ceva-block-repeat (cpu lc end-addr)
-  (declare (type ceva cpu) (type (unsigned-byte 16) lc) (type (unsigned-byte 32) end-addr))
+(defsemantics ceva ceva-block-repeat ((lc (unsigned-byte 16)) (end-addr (unsigned-byte 32)))
   (let ((bcn (logand (ceva-bcn cpu) 3)))
     (setf (aref (ceva-bkrep-start cpu) bcn) (ceva-npc cpu)
           (aref (ceva-bkrep-end cpu) bcn) (logand end-addr #x3FFFF)
           (aref (ceva-bkrep-cnt cpu) bcn) lc
           (ceva-lp cpu) 1
           (ceva-bcn cpu) (+ bcn 1))))
-
-(defun ceva-block-break (cpu)
-  (declare (type ceva cpu))
-  (let ((bcn (ceva-bcn cpu)))
-    (when (> bcn 0)
-      (let ((n (- bcn 1)))
-        (setf (ceva-bcn cpu) n)
-        (when (= n 0) (setf (ceva-lp cpu) 0))))))
 
 (defceva nop (:asm) 
   (progn))
@@ -42,7 +33,11 @@
   (when (ceva-cond-p cpu cond) (if (= reladdr7 #x7F) (setf (ceva-stop cpu) 1) (setf (ceva-npc cpu) (logand (+ (ceva-npc cpu) (ceva-sext7-16 reladdr7)) #x3FFFF)))))
 
 (defceva break (:asm) 
-  (ceva-block-break cpu))
+  (let ((bcn (ceva-bcn cpu)))
+    (when (> bcn 0)
+      (let ((n (- bcn 1)))
+        (setf (ceva-bcn cpu) n)
+        (when (= n 0) (setf (ceva-lp cpu) 0))))))
 
 (defceva call (:asm word2 address18_2 cond) 
   (when (ceva-cond-p cpu cond) (ceva-push-pc cpu (ceva-npc cpu)) (setf (ceva-npc cpu) (logior word2 (ash address18_2 16)))))
