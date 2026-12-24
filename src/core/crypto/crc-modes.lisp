@@ -10,7 +10,6 @@
 (in-package :lib)
 
 (declaim (type (simple-array u32 (2048)) *crc32-s8* *crc32c-s8*)
-         (type (simple-array (unsigned-byte 8) (240)) *ghash-hw-rk*)
          (type (simple-array (unsigned-byte 8) (16)) *ghash-state* *ghash-h* *ghash-blk*)
          (type (simple-array u64 (16)) *ghash-powers* *ghash-sw-hi* *ghash-sw-lo*)
          (type (simple-array u32 (16)) *ghash-red-tbl*)
@@ -26,7 +25,6 @@
 ;; H^8 .. H^1, each times x, its low word first: for GHASH-BLOCKS, and as bytes with a mask and the polynomial behind
 ;; them for AES-GCM's kernels (isa/*/aesgcm.lisp)
 (defparameter *ghash-powers* (make-array 16 :element-type 'u64 :initial-element 0))
-(defparameter *ghash-hw-rk*  (make-array 240 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ghash-sw-hi*  (make-array 16 :element-type 'u64 :initial-element 0))
 (defparameter *ghash-sw-lo*  (make-array 16 :element-type 'u64 :initial-element 0))
 (defparameter *ghash-key-ready* 0)
@@ -139,12 +137,6 @@
         (aref arr (+ off 7)) (ldb (byte 8 0) v))
   nil)
 
-(defun ghash-put-rk-u64-le (off v)
-  (declare (type u32 off) (type u64 v))
-  (dotimes (i 8)
-    (setf (aref *ghash-hw-rk* (+ off i)) (ldb (byte 8 (* 8 i)) v)))
-  nil)
-
 (defun ghash-gf128-mul-u64 (xhi xlo yhi ylo)
   "Exact NIST SP 800-38D GF(2^128) product of (XHI:XLO) and (YHI:YLO) -> *ghash-mul-hi*/*ghash-mul-lo*."
   (declare (type u64 xhi xlo yhi ylo))
@@ -172,7 +164,7 @@
   nil)
 
 (defun ghash-store-rk-power (slot hi lo)
-  "Store mul_x_ref(HI:LO) at slot SLOT (0..7) of *ghash-powers*, and in little-endian 128-bit format of *ghash-hw-rk*."
+  "Store mul_x_ref(HI:LO) at slot SLOT (0..7) of *ghash-powers*."
   (declare (type u32 slot) (type u64 hi lo))
   (let* ((carry (ash hi -63))
          (nhi (wrap 64 (logior (ash hi 1) (ash lo -63))))
@@ -181,13 +173,11 @@
     (when (= carry 1)
       (setq nhi (logxor nhi #xC200000000000000)
             nlo (logxor nlo 1)))
-    (setf (aref *ghash-powers* (* 2 slot)) nlo (aref *ghash-powers* (+ (* 2 slot) 1)) nhi)
-    (ghash-put-rk-u64-le (* 16 slot) nlo)
-    (ghash-put-rk-u64-le (+ (* 16 slot) 8) nhi))
+    (setf (aref *ghash-powers* (* 2 slot)) nlo (aref *ghash-powers* (+ (* 2 slot) 1)) nhi))
   nil)
 
 (defun ghash-build-tables ()
-  "Populate 4-bit Shoup SW table (*ghash-sw-hi*/lo) and the powers of H (*ghash-powers*, *ghash-hw-rk*: H^8..H^1 + masks)."
+  "Populate 4-bit Shoup SW table (*ghash-sw-hi*/lo) and the powers of H (*ghash-powers*: H^8 .. H^1)."
   (let ((hhi (ghash-pack-be64 *ghash-h* 0))
         (hlo (ghash-pack-be64 *ghash-h* 8)))
     (declare (type u64 hhi hlo))
@@ -219,14 +209,7 @@
         (ghash-store-rk-power (- 7 k) phi plo)
         (when (< k 7)
           (ghash-gf128-mul-u64 phi plo hhi hlo)
-          (setq phi *ghash-mul-hi* plo *ghash-mul-lo*))))
-    ;; bswap128 mask duplicated across 32 bytes at rk+128..159
-    (dotimes (lane 2)
-      (dotimes (b 16)
-        (setf (aref *ghash-hw-rk* (+ 128 (* 16 lane) b)) (- 15 b))))
-    ;; Gueron reduction polynomial #xC200000000000000 duplicated at rk+160..175
-    (ghash-put-rk-u64-le 160 #xC200000000000000)
-    (ghash-put-rk-u64-le 168 #xC200000000000000))
+          (setq phi *ghash-mul-hi* plo *ghash-mul-lo*)))))
   (setq *ghash-key-ready* 1)
   nil)
 
@@ -286,37 +269,37 @@
     (ghash-unpack-be64 *ghash-state* 8 ylo))
   nil)
 
-;; NBLOCKS blocks at guest EA into *ghash-state*: eight at once times H^8 .. H^1, or one times H, summed in three
-;; products (low, middle, high) and reduced once by x^128 + x^127 + x^126 + x^121 + 1, the polynomial reflected
+;; the M blocks at guest EA, eight at most, into the state whose high half is Y1 and whose low half Y0: each times the power
+;; of H that is as high as it is far from the last, summed in three products (low, middle, high) and reduced once by
+;; x^128 + x^127 + x^126 + x^121 + 1, the polynomial reflected
+(define-step-macro ghash-some ((y1 y0) m ea)
+  (labels ((into (a b step &rest words)
+             `(multiple-value-bind (p0 p1) (,step ,@words) (setq ,a (logxor ,a p0) ,b (logxor ,b p1))))
+           (reduce-half ()
+             `(multiple-value-bind (p0 p1) (clmul-low l0 l1 #xC200000000000000 0)
+                (let ((l l0)) (declare (type u64 l)) (setq l0 (logxor l1 p0) l1 (logxor l p1))))))
+    `(let ((l0 0) (l1 0) (m0 0) (m1 0) (h0 0) (h1 0))
+       (declare (type u64 l0 l1 m0 m1 h0 h1))
+       ,@(loop for i below m for slot = (* 2 (+ (- 8 m) i))
+               collect `(with-step-words (64 (+ ,ea ,(* 16 i)) w0 w1)
+                          (let ((x1 ,(if (= i 0) `(logxor (bswap 64 w0) ,y1) '(bswap 64 w0)))
+                                (x0 ,(if (= i 0) `(logxor (bswap 64 w1) ,y0) '(bswap 64 w1)))
+                                (k0 (aref *ghash-powers* ,slot)) (k1 (aref *ghash-powers* ,(+ slot 1))))
+                            (declare (type u64 x1 x0 k0 k1))
+                            ,(into 'l0 'l1 'clmul-low 'x0 'x1 'k0 'k1) ,(into 'h0 'h1 'clmul-high 'x0 'x1 'k0 'k1)
+                            ,(into 'm0 'm1 'clmul-cross 'x0 'x1 'k0 'k1) ,(into 'm0 'm1 'clmul-cross 'k0 'k1 'x0 'x1))))
+       (setq l1 (logxor l1 m0) h0 (logxor h0 m1))
+       ,(reduce-half) ,(reduce-half)
+       (setq ,y0 (logxor l0 h0) ,y1 (logxor l1 h1)))))
+
 (define-kernel ghash-blocks (ea nblocks)
+  "NBLOCKS blocks at guest EA into *ghash-state*"
   (declare (type u32 ea nblocks))
   (if-step clmul-low
-    (let ((y1 (ghash-pack-be64 *ghash-state* 0)) (y0 (ghash-pack-be64 *ghash-state* 8)) (p ea) (n nblocks)
-          (l0 0) (l1 0) (m0 0) (m1 0) (h0 0) (h1 0))
-      (declare (type u64 y1 y0 l0 l1 m0 m1 h0 h1) (type u32 p n))
-      (macrolet ((into (a b step x0 x1 k0 k1)
-                   `(multiple-value-bind (p0 p1) (,step ,x0 ,x1 ,k0 ,k1) (setq ,a (logxor ,a p0) ,b (logxor ,b p1))))
-                 ;; the next block, with what came before it, times the power at SLOT
-                 (block-times (slot)
-                   `(with-step-words (64 p w0 w1)
-                      (let ((x1 (logxor (bswap 64 w0) y1)) (x0 (logxor (bswap 64 w1) y0))
-                            (k0 (aref *ghash-powers* ,(* 2 slot))) (k1 (aref *ghash-powers* ,(+ (* 2 slot) 1))))
-                        (declare (type u64 x1 x0 k0 k1))
-                        (setq y1 0 y0 0 p (+ p 16) n (- n 1))
-                        (into l0 l1 clmul-low x0 x1 k0 k1) (into h0 h1 clmul-high x0 x1 k0 k1)
-                        (into m0 m1 clmul-cross x0 x1 k0 k1) (into m0 m1 clmul-cross k0 k1 x0 x1))))
-                 (reduce-half ()
-                   `(multiple-value-bind (p0 p1) (clmul-low l0 l1 #xC200000000000000 0)
-                      (let ((l l0)) (declare (type u64 l)) (setq l0 (logxor l1 p0) l1 (logxor l p1)))))
-                 (reduce-sum ()
-                   `(progn (setq l1 (logxor l1 m0) h0 (logxor h0 m1))
-                           (reduce-half) (reduce-half)
-                           (setq y0 (logxor l0 h0) y1 (logxor l1 h1) l0 0 l1 0 m0 0 m1 0 h0 0 h1 0))))
-        (loop while (>= n 8) do
-          (block-times 0) (block-times 1) (block-times 2) (block-times 3)
-          (block-times 4) (block-times 5) (block-times 6) (block-times 7)
-          (reduce-sum))
-        (loop while (> n 0) do (block-times 7) (reduce-sum)))
+    (let ((y1 (ghash-pack-be64 *ghash-state* 0)) (y0 (ghash-pack-be64 *ghash-state* 8)) (p ea) (n nblocks))
+      (declare (type u64 y1 y0) (type u32 p n))
+      (loop while (>= n 8) do (ghash-some (y1 y0) 8 p) (setq p (+ p 128) n (- n 8)))
+      (loop while (> n 0) do (ghash-some (y1 y0) 1 p) (setq p (+ p 16) n (- n 1)))
       (ghash-unpack-be64 *ghash-state* 0 y1)
       (ghash-unpack-be64 *ghash-state* 8 y0))
     (ghash-blocks-sw ea nblocks))

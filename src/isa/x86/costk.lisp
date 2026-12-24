@@ -20,8 +20,7 @@
   ;; backedge and thirty shared bytes for counter updates and loop control.
   :profiles
   ((skl :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
-        :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
-        :crc-costs ((:clmul :pclmul) (:crc32 :crc32))
+        :requires-key :cpuid
         :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
         :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
         :load-use-latency 4 :uop-cache-size 1536 :taken-branch-penalty 1
@@ -67,8 +66,7 @@
                          (:branch 1 1 1 ("p5"))
                          (:serialize 40 40 20 ("p0" "p1" "p5") :serializing t)))
    (znver4 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
-           :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
-           :crc-costs ((:clmul :pclmul) (:crc32 :crc32))
+           :requires-key :cpuid
            :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
            :load-use-latency 4 :uop-cache-size 6912 :taken-branch-penalty 1
@@ -91,8 +89,7 @@
                           (:branch 1 0.5 1 ("ALU0" "ALU3"))
                           (:serialize 35 35 46 ("ALU0" "ALU1" "ALU2" "ALU3") :serializing t)))
    (znver5 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
-           :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
-           :crc-costs ((:clmul :pclmul) (:crc32 :crc32))
+           :requires-key :cpuid
            :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 49152 :l1d-ways 12
            :load-use-latency 4 :uop-cache-size 6144 :taken-branch-penalty 1

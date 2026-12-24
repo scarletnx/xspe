@@ -98,6 +98,5 @@ the states:
   *nca-aes-key-lo*, which has a key or its rounds, is in none yes
   *nca-aes-key-hi*, which has a key or its rounds, is in none yes
   *nca-aes-rk*, which has a key or its rounds, is in none    yes
-  *nca-aes-rk32*, which has a key or its rounds, is in none  yes
 all checks pass
 [exit 0]

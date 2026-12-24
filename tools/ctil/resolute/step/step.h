@@ -68,7 +68,7 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(host_step_lanes8)(uint8_t a, uint8_t b, uint8_t 
 	CTIL_STEP_LANES(8, 16, a, b, c, d, e, f, g, h, i0, j, k, l0, m, n0, o, p);
 }
 
-/* 16 bytes of guest memory, the first the lowest (HOST-STEP-READ); where they are not one span, as two words */
+/* 16 bytes of guest memory, the first the lowest (HOST-STEP-READ, HOST-STEP-WRITE); where they are not one span, as two words */
 CTIL_SPLIT CTIL_N(u128) CTIL_N(host_step_read_split)(uint32_t ea)
 {
 	return CTIL_N(mk128)(__builtin_bswap64(CTIL_N(host_mem_read64)((uint32_t)(ea + 8))), __builtin_bswap64(CTIL_N(host_mem_read64)(ea)));
@@ -86,6 +86,25 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(host_step_read)(uint32_t ea)
 	}
 #endif
 	return CTIL_N(host_step_read_split)(ea);
+}
+CTIL_SPLIT void CTIL_N(host_step_write_split)(uint32_t ea, CTIL_N(u128) v)
+{
+	CTIL_N(host_mem_write64)(ea, __builtin_bswap64(v.lo));
+	CTIL_N(host_mem_write64)((uint32_t)(ea + 8), __builtin_bswap64(v.hi));
+}
+CTIL_INLINE void CTIL_N(host_step_write)(uint32_t ea, CTIL_N(u128) v)
+{
+#if CTIL_STEP_ASM
+	if (CTIL_MEM_FITS(ea, 16)) {
+		uint8_t *p = CTIL_N(mem_span)(ea, 16);
+		if (__builtin_expect(CTIL_MEM_SPAN_OK(p), 1)) {
+			const CTIL_N(stepv) x = CTIL_N(step_in)(v);
+			memcpy(p, &x, 16);
+			return;
+		}
+	}
+#endif
+	CTIL_N(host_step_write_split)(ea, v);
 }
 
 #include "stepgen.h"

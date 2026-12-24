@@ -4627,31 +4627,6 @@ uint32_t CTIL_N(host_code_epoch_kern)(void)
 	return __atomic_load_n(&code_resets, __ATOMIC_ACQUIRE);
 }
 
-uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
-{
-	uint32_t bytes;
-	uint8_t *p;
-	if (!code_base || blocks == 0 || blocks > (UINT32_MAX >> 4))
-		return 0;
-	bytes = blocks << 4;
-	if (bytes - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(ea, bytes))
-		return 0;
-	p = CTIL_N(mem_span)(ea, bytes);
-	if (!p)
-		return 0;
-	{
-#if defined(__x86_64__)
-		void (__attribute__((sysv_abi)) *fn)(uint8_t *, uint32_t, const uint8_t *, uint8_t *);
-#else
-		void (*fn)(uint8_t *, uint32_t, const uint8_t *, uint8_t *);
-#endif
-		void *cp = code_base + entry;
-		memcpy(&fn, &cp, sizeof fn);
-		fn(p, blocks, rk, iv);
-	}
-	return 1;
-}
-
 uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t src_len,
                                      uint32_t dst_ea, uint32_t dst_len,
                                      uint32_t aux_ea, uint32_t aux_len,

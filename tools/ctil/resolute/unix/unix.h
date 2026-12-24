@@ -83,7 +83,6 @@ uint32_t CTIL_N(host_auxv_ok)(void);
 uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which);
 uint64_t CTIL_N(host_a64_features_from_hwcap)(uint64_t h1, uint64_t h2);
 uint64_t CTIL_N(host_a64_features)(void);
-uint64_t CTIL_N(host_crypto_mask)(uint32_t kind);
 uint32_t CTIL_N(host_cputopo_probe)(void);
 uint32_t CTIL_N(host_cputopo_count)(void);
 uint64_t CTIL_N(host_cputopo_field)(uint32_t idx, uint32_t field);
@@ -237,7 +236,6 @@ uint32_t CTIL_N(host_code_epoch_grv)(void);
 /* a compiled native kernel over a contiguous guest-memory span (src/lib/hosts.lisp) */
 uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_epoch_kern)(void);
-uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv);
 uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t src_len,
                                      uint32_t dst_ea, uint32_t dst_len,
                                      uint32_t aux_ea, uint32_t aux_len,

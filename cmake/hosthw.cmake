@@ -1,30 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build-time generation of all host native SIMD/crypto kernel tables in a single bulk ctil invocation:
-#   - AES-CTR / CBC-DEC / XTS (static + dynamic tiered) -> aesctrpl.lisp, aesctrpl_dyn.lisp
-#   - Stitched AES-GCM                                  -> aesgcmpl.lisp
-#   - SIMD decompression (LZ4 / Inflate / Zstd)         -> decomphwpl.lisp
-#   - the steps of the kernels with one text for every host (src/core/step.lisp: SHA, CRC, GHASH, Adler-32)
-#                                                       -> stepspl.lisp, stepgen.h (their C)
-# Included via cmake/{aesctr,aesgcm,decomphw,steps}.cmake by kit.cmake and tests/lib/tests.cmake.
+#   - SIMD decompression (LZ4 / Inflate / Zstd) -> decomphwpl.lisp
+#   - the steps of the kernels with one text for every host (src/core/step.lisp: AES, SHA, CRC, GHASH, Adler-32)
+#                                               -> stepspl.lisp, stepgen.h (their C)
+# Included via cmake/{decomphw,steps}.cmake by kit.cmake and tests/lib/tests.cmake.
 include_guard(GLOBAL)
 
-set(XSPE_AESCTR_PLANS "")
-set(XSPE_AESCTR_PLANS_DYN "")
 set(XSPE_DECOMPHW_PLANS "")
-set(XSPE_AESGCM_PLANS "")
 # the kernels' steps (src/core/step.lisp) as this build runs them, and the C resolute that has them
 set(XSPE_STEP_PLANS "")
 set(XSPE_STEP_H "")
 
 if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM STREQUAL "dos")
-    set(XSPE_AESCTR_PLANS ${XSPE_GEN_DIR}/aesctrpl.lisp)
-    set(XSPE_AESCTR_PLANS_DYN ${XSPE_GEN_DIR}/aesctrpl_dyn.lisp)
     set(XSPE_DECOMPHW_PLANS ${XSPE_GEN_DIR}/decomphwpl.lisp)
-    set(XSPE_AESGCM_PLANS ${XSPE_GEN_DIR}/aesgcmpl.lisp)
     set(XSPE_STEP_PLANS ${XSPE_GEN_DIR}/stepspl.lisp)
     set(XSPE_STEP_H ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/step/step.h)
     if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
-        message(STATUS "The kernels in steps (src/core/step.lisp: SHA, CRC, GHASH, Adler-32) are software in this kit, also on "
+        message(STATUS "The kernels in steps (src/core/step.lisp: AES, SHA, CRC, GHASH, Adler-32) are software in this kit, also on "
             "a CPU that has instructions for them: xcc cannot take one (CTIL_STEP_ASM)")
     endif()
 
@@ -54,35 +46,14 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     set(_hosthw_manifest ${XSPE_GEN_DIR}/hosthw.bulk)
     set(_hosthw_m "")
 
-    # 0: AES-CTR (static or dynamic per XSPE_CPU_MODEL)
-    string(APPEND _hosthw_m "OUT|${XSPE_AESCTR_PLANS}\n")
-    string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/aesctr.lisp\n")
-    if(DEFINED XSPE_CPU_MODEL AND XSPE_CPU_MODEL STREQUAL "dynamic")
-        string(APPEND _hosthw_m "LOAD|${PROJECT_SOURCE_DIR}/cmake/aesctr_dyn.lisp\n")
-    endif()
-    string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp\n")
-    string(APPEND _hosthw_m "END\n")
-
-    # 1: AES-CTR dynamic tiered
-    string(APPEND _hosthw_m "OUT|${XSPE_AESCTR_PLANS_DYN}\n")
-    string(APPEND _hosthw_m "RELOAD|${PROJECT_SOURCE_DIR}/cmake/aesctr_dyn.lisp\n")
-    string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp\n")
-    string(APPEND _hosthw_m "END\n")
-
-    # 2: Stitched AES-GCM
-    string(APPEND _hosthw_m "OUT|${XSPE_AESGCM_PLANS}\n")
-    string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/aesgcm.lisp\n")
-    string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/aesgcm.lisp\n")
-    string(APPEND _hosthw_m "END\n")
-
-    # 3: SIMD decompression (LZ4 / Inflate / Zstd)
+    # 0: SIMD decompression (LZ4 / Inflate / Zstd)
     string(APPEND _hosthw_m "OUT|${XSPE_DECOMPHW_PLANS}\n")
     string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/decomphw.lisp\n")
     string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/zstdhw.lisp\n")
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/decomphw.lisp\n")
     string(APPEND _hosthw_m "END\n")
 
-    # 4: the kernels' steps, which the build host's instructions run, found by what they do
+    # 1: the kernels' steps, which the build host's instructions run, found by what they do
     string(APPEND _hosthw_m "OUT|${XSPE_STEP_PLANS}\n")
     foreach(_se IN LISTS XSPE_STEPS)
         string(APPEND _hosthw_m "LOAD|${_se}\n")
@@ -92,7 +63,7 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/steps.lisp\n")
     string(APPEND _hosthw_m "END\n")
 
-    # 5: the C of those instructions
+    # 2: the C of those instructions
     string(APPEND _hosthw_m "OUT|${XSPE_GEN_DIR}/stepgen.h\n")
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/stepsc.lisp\n")
     string(APPEND _hosthw_m "END\n")
@@ -107,16 +78,11 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     endif()
 
     set(_hosthw_outs
-        ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN}
-        ${XSPE_AESGCM_PLANS} ${XSPE_DECOMPHW_PLANS}
-        ${XSPE_STEP_PLANS} ${XSPE_GEN_DIR}/stepgen.h)
+        ${XSPE_DECOMPHW_PLANS} ${XSPE_STEP_PLANS} ${XSPE_GEN_DIR}/stepgen.h)
     set(_hosthw_deps
         ${_hosthw_base} ${XSPE_STEPS}
-        ${_hosthw_dir}/aesctr.lisp ${_hosthw_dir}/aesgcm.lisp
         ${_hosthw_dir}/decomphw.lisp ${_hosthw_dir}/zstdhw.lisp
         ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp ${_hosthw_dir}/stephost.lisp
-        ${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp ${PROJECT_SOURCE_DIR}/cmake/aesctr_dyn.lisp
-        ${PROJECT_SOURCE_DIR}/cmake/aesgcm.lisp
         ${PROJECT_SOURCE_DIR}/cmake/decomphw.lisp
         ${PROJECT_SOURCE_DIR}/cmake/steps.lisp ${PROJECT_SOURCE_DIR}/cmake/stepsc.lisp
         ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
@@ -130,8 +96,6 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         JOB_POOL isel_plan
         VERBATIM)
     add_custom_target(hosthw_plans ALL DEPENDS ${_hosthw_outs})
-    add_custom_target(aesctr_plans DEPENDS hosthw_plans)
-    add_custom_target(aesgcm_plans DEPENDS hosthw_plans)
     add_custom_target(decomphw_plans DEPENDS hosthw_plans)
     add_custom_target(step_plans DEPENDS hosthw_plans)
 endif()

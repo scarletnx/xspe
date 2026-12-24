@@ -136,6 +136,14 @@
 (define-kernel-as ghash-x86 lib:ghash-blocks *x86-plans*)
 (define-kernel-as ghash-a64 lib:ghash-blocks *a64-plans*)
 
+;; AES's modes: (name kernel)
+(defmacro define-aes-as (&rest kernels)
+  `(progn ,@(loop for k in kernels
+                  append (loop for (isa plans) in '(("X86" *x86-plans*) ("A64" *a64-plans*))
+                               collect `(define-kernel-as ,(intern (format nil "~A-~A" k isa) :core) ,(find-symbol (string k) :lib) ,plans)))))
+(define-aes-as aes-encrypt-blocks aes-decrypt-blocks aes-cbc-encrypt-blocks aes-cbc-decrypt-blocks aes-ctr-blocks
+               aes-xts-encrypt-blocks aes-xts-decrypt-blocks aes-gcm-encrypt-blocks aes-gcm-decrypt-blocks)
+
 (define-kernel-as adler32-x86 lib:adler32-update *x86-plans*)
 (define-kernel-as adler32-a64 lib:adler32-update *a64-plans*)
 (define-kernel-as adler32-x86-floor lib:adler32-update *x86-floor-plans*)
@@ -159,6 +167,35 @@
                                                (funcall f (+ #x10010 n) n) (coerce lib:*ghash-state* 'list)))
                                         (not (equal (run k) (run text)))))))
             kernels)))
+(defun aes-differs (kernel ivp)
+  "for x86's and A64's plans, how many of 12 cases (random round keys of 10, 12 or 14 rounds, IV and GHASH state, 0 to 19 random
+   blocks) end KERNEL with other blocks, another IV or another GHASH state than its text"
+  (let ((text (find-symbol (format nil "~A" kernel) :lib)) (*step-seed* 9))
+    (dotimes (i 16) (mem-write 8 (+ #x10000 i) (step-random 8)))
+    (lib:ghash-set-key #x10000)
+    (loop for isa in '("X86" "A64")
+          collect
+          (let ((*step-seed* 8) (f (find-symbol (format nil "~A-~A/HOST" kernel isa) :core)))
+            (loop for c below 12
+                  count (let* ((n (nth c '(0 1 2 7 8 9 15 16 17 3 5 19))) (nr (+ 10 (* 2 (mod c 3)))) (ea (+ #x10000 (mod (* 5 c) 16)))
+                               (rk (make-array 60 :element-type '(unsigned-byte 32)))
+                               (iv (loop repeat 16 collect (step-random 8))) (y (loop repeat 16 collect (step-random 8)))
+                               (data (loop repeat (* 4 n) collect (step-random 32))))
+                          (dotimes (i 60) (setf (aref rk i) (step-random 32)))
+                          (when (oddp c) (setq iv (append (subseq iv 0 (nth (mod c 3) '(12 8 0))) (loop repeat (nth (mod c 3) '(3 7 15)) collect 255) '(253))))
+                          (flet ((run (f)
+                                   (let ((at (make-array 16 :element-type '(unsigned-byte 8) :initial-contents iv)))
+                                     (loop for w in data for i from 0 do (mem-write 32 (+ ea (* 4 i)) w))
+                                     (loop for b in y for i from 0 do (setf (aref lib:*ghash-state* i) b))
+                                     (if ivp (funcall f rk nr at ea n) (funcall f rk nr ea n))
+                                     (list (loop for i below (* 4 n) collect (mem-read 32 (+ ea (* 4 i))))
+                                           (coerce at 'list) (coerce lib:*ghash-state* 'list)))))
+                            (not (equal (run f) (run text))))))))))
+(format t "12 cases of 0 to 19 blocks, x86, a64:~{ ~A ~A~^,~}~%"
+        (loop for (k ivp) in '(("AES-ENCRYPT-BLOCKS") ("AES-DECRYPT-BLOCKS") ("AES-CBC-ENCRYPT-BLOCKS" t) ("AES-CBC-DECRYPT-BLOCKS" t)
+                               ("AES-CTR-BLOCKS" t) ("AES-XTS-ENCRYPT-BLOCKS" t) ("AES-XTS-DECRYPT-BLOCKS" t) ("AES-GCM-ENCRYPT-BLOCKS" t)
+                               ("AES-GCM-DECRYPT-BLOCKS" t))
+              append (list (string-downcase k) (aes-differs k ivp))))
 (format t "24 cases of 0 to 253 bytes: crc32 x86, a64 ~A; crc32c x86, a64 ~A; 11 of 0 to 10 blocks: ghash x86, a64 ~A;~%  ~
            24 of 0 to 253 bytes: adler32 x86, a64, and both with what every CPU has ~A~%"
         (crc-differs '(crc32-x86/host crc32-a64/host) 'lib:crc32-bytes)

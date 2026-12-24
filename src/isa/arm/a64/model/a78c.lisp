@@ -49,8 +49,6 @@
   ;; Estimate from the Cortex-A78AE Software Optimization Guide, section 4.
   ;; Latency, reciprocal throughput and operations per instruction. Reserve
   ;; twelve vector registers for keys and scratch. Two extra XORs per lane.
-  :aes-costs ((:key-first 2 0.5 1) (:mix 2 0.5 1))
-  :crc-costs ((:clmul 2 0.5 1) (:crc32 2 0.5 1))
   :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
   :uop-cache-size 1536 :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1

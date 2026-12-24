@@ -9,11 +9,8 @@
 #     (package :lib) operate over guest memory and compile-time NIDs;
 #     src/lib/files.cmake loads them in exact order after media.lisp so :lib and
 #     its guest-memory helpers are already defined.
-#   - shastep.lisp, crcstep.lisp, dotstep.lisp, the steps of the kernels, are
+#   - aesstep.lisp, shastep.lisp, crcstep.lisp, dotstep.lisp, the steps of the kernels, are
 #     XSPE_STEPS (src/files.cmake).
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/crc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/crcplan.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/gcmplan.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/plan.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/crc.lisp)

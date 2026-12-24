@@ -8,58 +8,24 @@
 ;;;;  - each length from 0 to 300 at changing addresses: the digest of all answers, by Python (hashlib, zlib, and CRC-32C
 ;;;;    and GHASH in twenty lines of it)
 ;;;;  - the kernel against its own text: random states, each address modulo 16
-;;;;  - 16 bytes of guest memory at once (HOST-STEP-READ), also past the memory's end
+;;;;  - 16 bytes of guest memory at once (HOST-STEP-READ, HOST-STEP-WRITE), also past the memory's end
 ;;;;  - 2 MiB, 13 bytes more for the CRCs and GHASH, in unequal pieces, by Python as well
+;;;; What it is made of (RUN-CHECK, DIGEST-IS, TEXT-OF) is run_checks.lisp.
 
 (in-package :lib)
 
 (declaim (type (simple-array (unsigned-byte 32) (8)) *run-a* *run-b*) (type (simple-array (unsigned-byte 32) (5)) *run-a1* *run-b1*)
-         (type u32 *run-fails* *run-seed*) (type (simple-array (unsigned-byte 8) (16)) *run-g*))
+         (type (simple-array (unsigned-byte 8) (16)) *run-g*))
 (defparameter *run-g* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *run-a* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *run-b* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *run-a1* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *run-b1* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *run-fails* 0)
-(defparameter *run-seed* 1)
-
-(defun run-random ()
-  (setq *run-seed* (wrap 32 (+ (* *run-seed* 1664525) 1013904223)))
-  (the u32 (logxor *run-seed* (ash *run-seed* -15))))
-
-(defun run-fill (ea n seed)
-  (declare (type u32 ea n seed))
-  (dotimes (i n) (mem-write 8 (+ ea i) (logand (+ (* i 73) seed) #xFF))))
-
-(defmacro run-check (name &rest forms)
-  "NAME and whether all of FORMS hold"
-  `(let ((ok (if (and ,@forms) 1 0)))
-     (declare (type u32 ok))
-     (when (= ok 0) (setq *run-fails* (+ *run-fails* 1)))
-     (host-write-string (if (= ok 1) ,(format nil "~A: ok" name) ,(format nil "~A: WRONG" name)))
-     (host-newline)))
-
-(defmacro digest-is (ea hex)
-  "whether the digest HEX stands at EA"
-  `(let ((ok 1))
-     (declare (type u32 ok))
-     ,@(loop for i below (length hex) by 8
-             collect `(when (/= (mem-read 32 (+ ,ea ,(floor i 2)) :be) ,(parse-integer hex :start i :end (+ i 8) :radix 16)) (setq ok 0)))
-     (= ok 1)))
-
-(defmacro hex-at (ea hex)
-  "the bytes HEX to EA, a whole number of words"
-  `(progn ,@(loop for i below (length hex) by 8
-                  collect `(mem-write 32 (+ ,ea ,(floor i 2)) ,(parse-integer hex :start i :end (+ i 8) :radix 16) :be))))
 
 (defmacro message-is (f buf out text hex)
   `(progn ,@(loop for c across text for i from 0 collect `(mem-write 8 (+ ,buf ,i) ,(char-code c)))
           (,f ,buf ,(length text) ,out)
           (digest-is ,out ,hex)))
-
-;; the kernel's text, which has a name of its own where the build found instructions for its steps
-(defmacro kernel-text (name) (or (find-symbol (format nil "~A/TEXT" name) :lib) name))
-(defmacro text-of (name &rest args) `(,(macroexpand-1 `(kernel-text ,name)) ,@args))
 
 (defmacro as-its-text (kernel words a b buf)
   "whether KERNEL ends in the state that its text ends in, for random states and blocks"
@@ -234,5 +200,9 @@
     (dotimes (i 16) (mem-write 8 (wrap 32 (+ #xFFFFFFF8 i)) (+ i 1)) (mem-write 8 (+ buf i 3) (+ i 1)))
     (run-check "16 bytes at once, and past the memory's top"
       (= (core::host-step-read (+ buf 3)) #x100F0E0D0C0B0A090807060504030201)
-      (= (core::host-step-read #xFFFFFFF8) #x100F0E0D0C0B0A090807060504030201)))
+      (= (core::host-step-read #xFFFFFFF8) #x100F0E0D0C0B0A090807060504030201)
+      (progn (core::host-step-write (+ buf 21) #x1F1E1D1C1B1A19181716151413121110)
+             (core::host-step-write #xFFFFFFF8 #x2F2E2D2C2B2A29282726252423222120)
+             (and (= (mem-read 64 (+ buf 21) :le) #x1716151413121110) (= (mem-read 64 (+ buf 29) :le) #x1F1E1D1C1B1A1918)))
+      (and (= (mem-read 64 #xFFFFFFF8 :le) #x2726252423222120) (= (mem-read 64 0 :le) #x2F2E2D2C2B2A2928))))
   (if (> *run-fails* 0) 1 0))

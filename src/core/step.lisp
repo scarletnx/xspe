@@ -21,7 +21,9 @@
 ;;;; whose words all stand alone, as the first, may be an instruction on general registers as well.
 ;;;;   (define-kernel name (params) body...)   the function NAME, its steps as this build found them
 ;;;;   (if-step name form other)               in a kernel: FORM where the build found NAME, else OTHER, for work that is
-;;;;                                           done another way without the instruction (a checksum by a table)
+;;;;                                           done another way without the instruction (a checksum by a table);
+;;;;                                           NAME a list: one of them
+;;;;   (define-step-macro name (param ...) body...)   a macro for several kernels, whose text names steps
 ;;;;
 ;;;; A plan (what the search answers, <build>/gen/stepspl.lisp) is
 ;;;;   (:calls ((insn operand ...) ...)      each instruction and its operands: (width word ...) the words of a vector's
@@ -42,7 +44,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-step define-kernel find-step if-step
-            with-step-words
+            with-step-words write-step-words define-step-macro
             step-name step-width step-params step-widths step-groups step-body step-insn-name step-lanes step-lane
             *steps* *step-plans* *step-floor* *kernels*))
 
@@ -63,6 +65,8 @@
     "the same with only what every CPU of the build has, for a build that asks: when the answer is no")
 
   (defvar *kernels* nil "((name params . body) ...): the kernels' texts, for whoever compiles one with other plans")
+
+  (defvar *step-macros* nil "((name . body) ...): the macros whose texts name steps, of DEFINE-STEP-MACRO")
 
   (defun find-step (name)
     (or (find name *steps* :key #'step-name) (error "no step ~S" name)))
@@ -122,12 +126,29 @@
              (declare (type (unsigned-byte ,w) ,@vars))
              ,@body)))))
 
+  (defun step-write-form (wide w ea words)
+    "the WORDS of W bits written to EA, one behind the other, the lowest byte first: each by itself, or, WIDE, 128 bits at once"
+    (let* ((at (gensym "EA")) (n (/ 128 w)) (many (if wide (* n (floor (length words) n)) 0)))
+      `(let ((,at ,ea))
+         (declare (type (unsigned-byte 32) ,at))
+         ,@(loop for i below many by n
+                 for a = `(+ ,at ,(/ (* i w) 8)) and v = `(step-lanes ,w ,@(subseq words i (+ i n)))
+                 collect (if (mem-wide-p)
+                             `(let ((v ,v))
+                                (declare (type (unsigned-byte 128) v))
+                                (mem-write 64 ,a (step-lane 64 v 0) :le)
+                                (mem-write 64 (+ ,a 8) (step-lane 64 v 1) :le))
+                             `(host-step-write (wrap 32 ,a) ,v)))
+         ,@(loop for x in (nthcdr many words) for i from many
+                 collect `(mem-write ,w (+ ,at ,(/ (* i w) 8)) ,x :le)))))
+
   (defun step-macros (plans)
     "MACROLET's definitions of the steps, each as PLANS has it, and with a plan of the words that they are read from. A step
      that the build found and PLANS has not is one that STEP-PLANS-OF did not see"
     (append (when plans
               `((with-step-words ((w ea &rest vars) &body body) (step-words-form t w ea vars body))
-                (if-step (name form other) (if (member name ',(mapcar #'car plans)) form other))))
+                (write-step-words ((w ea) &rest words) (step-write-form t w ea words))
+                (if-step (name form other) (if (intersection (if (consp name) name (list name)) ',(mapcar #'car plans)) form other))))
             (mapcar (lambda (s)
                       `(,(step-name s) (&rest args)
                         (let ((s (find-step ',(step-name s))) (plan ',(cdr (assoc (step-name s) plans))))
@@ -139,7 +160,17 @@
 ;; (with-step-words (w ea var ...) body...): the words of W bits at guest EA, as an instruction takes them where there is one
 (defmacro with-step-words ((w ea &rest vars) &body body) (step-words-form nil w ea vars body))
 
-;; (if-step name form other): FORM where the build found the step NAME, else OTHER
+;; (write-step-words (w ea) word ...): the words of W bits to guest EA, in the same way
+(defmacro write-step-words ((w ea) &rest words) (step-write-form nil w ea words))
+
+;; (define-step-macro name (param ...) body...): a macro that a kernel may name; the steps that its text names are the kernel's
+(defmacro define-step-macro (name params &body body)
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *step-macros* (cons '(,name ,@body) (remove ',name *step-macros* :key #'car))))
+     (defmacro ,name ,params ,@body)))
+
+;; (if-step name form other): FORM where the build found the step NAME, or one of the list NAME, else OTHER
 (defmacro if-step (name form other) (declare (ignore name form)) other)
 
 ;; (define-step name (width param ...) body...): a pure function of words of WIDTH bits, its values words of WIDTH bits.
@@ -160,13 +191,18 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun step-plans-of (form)
-    "the plans of the steps that FORM names, and of those in the text of a step that has none"
+    "the plans of the steps that FORM names, of those in the text of a step that has none, and of a DEFINE-STEP-MACRO's"
     (let ((seen nil) (out nil))
       (labels ((walk (x)
                  (cond ((and (consp x) (eq (car x) 'if-step))
                         (destructuring-bind (name form other) (cdr x)
-                          (if (assoc name *step-plans*) (progn (walk name) (walk form)) (walk other))))
+                          (if (some (lambda (n) (assoc n *step-plans*)) (if (consp name) name (list name)))
+                              (progn (walk name) (walk form))
+                              (walk other))))
                        ((consp x) (walk (car x)) (walk (cdr x)))
+                       ((and x (symbolp x) (not (member x seen)) (assoc x *step-macros*))
+                        (push x seen)
+                        (walk (cdr (assoc x *step-macros*))))
                        ((and x (symbolp x) (not (member x seen)) (find x *steps* :key #'step-name))
                         (push x seen)
                         (let ((plan (assoc x *step-plans*)))
@@ -226,6 +262,9 @@
 (defhost host-step-read ((ea (unsigned-byte 32))) (unsigned-byte 128)
   (logior (bswap 64 (host-mem-read64 ea)) (ash (bswap 64 (host-mem-read64 (wrap 32 (+ ea 8)))) 64)))
 (storeless-hosts host-step-read)
+(defhost host-step-write ((ea (unsigned-byte 32)) (v (unsigned-byte 128))) nil
+  (host-mem-write64 ea (bswap 64 (wrap 64 v)))
+  (host-mem-write64 (wrap 32 (+ ea 8)) (bswap 64 (wrap 64 (ash v -64)))))
 
 ;; ---- lanes: words into 128 bits, the lowest first, and one out of them (tools/ctil/resolute/step/step.h) ----
 

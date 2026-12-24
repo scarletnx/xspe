@@ -48,49 +48,6 @@ xspe_lower_run(lower_lib_loopnet lib_loopnet ${lib_loopnet})
 set(lib_cipher ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/cipher.lisp)
 xspe_eval_test(lib_cipher ${lib_cipher} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
-# Lowered native hardware AES-CTR execution (core:aes-counter-plan -> <build>/gen/aesctrpl.lisp): runs the emitted
-# host DEFINSN kernel on the host CPU and verifies bit-exactness against software aes-ctr-sw across AES-128/192/256,
-# unaligned/partial buffers, 32/64/128-bit counter wraparound, sequential IV continuity, and runtime feature fallback.
-include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
-if(XSPE_AESCTR_PLANS)
-    set(lib_aesctr_hw_files ${XSPE_CORE} ${XSPE_LIB})
-    set(_aes_at -1)
-    set(_aes_idx 0)
-    foreach(_f IN LISTS lib_aesctr_hw_files)
-        if(_f MATCHES "/core/crypto/aes-modes\\.lisp$")
-            set(_aes_at ${_aes_idx})
-            break()
-        endif()
-        math(EXPR _aes_idx "${_aes_idx} + 1")
-    endforeach()
-    if(_aes_at GREATER_EQUAL 0)
-        set(lib_aesctr_hw_dyn_files ${lib_aesctr_hw_files})
-        list(INSERT lib_aesctr_hw_files ${_aes_at} ${XSPE_AESCTR_PLANS})
-        list(INSERT lib_aesctr_hw_dyn_files ${_aes_at} ${XSPE_AESCTR_PLANS_DYN})
-    endif()
-    xspe_lower_run(lower_lib_aesctr_hw lib_aesctr_hw NO_ECL ${lib_aesctr_hw_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
-    xspe_lower_run(lower_lib_aesctr_dyn lib_aesctr_hw GOLDEN ${XSPE_GOLDEN_DIR}/lower_lib_aesctr_hw.out NO_ECL ${lib_aesctr_hw_dyn_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
-endif()
-# Lowered native stitched single-pass AES-GCM execution (core:aes-gcm-plan -> <build>/gen/aesgcmpl.lisp):
-# runs the emitted host DEFINSN stitched kernels and verifies bit-exactness against NIST SP 800-38D vectors
-# and software AES-GCM across 0..540B, unaligned offsets, 2 MiB + odd tail, AAD, non-96b IV, and tamper checks.
-include(${PROJECT_SOURCE_DIR}/cmake/aesgcm.cmake)
-if(XSPE_AESGCM_PLANS)
-    set(lib_aesgcm_files ${XSPE_CORE} ${XSPE_LIB})
-    set(_gcm_at -1)
-    set(_gcm_idx 0)
-    foreach(_f IN LISTS lib_aesgcm_files)
-        if(_f MATCHES "/core/crypto/aes-gcm\\.lisp$")
-            set(_gcm_at ${_gcm_idx})
-            break()
-        endif()
-        math(EXPR _gcm_idx "${_gcm_idx} + 1")
-    endforeach()
-    if(_gcm_at GREATER_EQUAL 0)
-        list(INSERT lib_aesgcm_files ${_gcm_at} ${XSPE_AESGCM_PLANS})
-    endif()
-    xspe_lower_run(lower_lib_aesgcm lib_aesgcm NO_ECL ${lib_aesgcm_files} ${CMAKE_CURRENT_LIST_DIR}/aesgcm_run.lisp)
-endif()
 # Lowered native SIMD LZ4 & Inflate decompression execution (core:decomp-plan -> <build>/gen/decomphwpl.lisp):
 # runs the emitted host DEFINSN kernels via host-code-run-spans and verifies bit-exactness, strict zero-overrun
 # canary safety, offsets 1..64, long literals/matches, corrupt refusals, and 1 MiB zlib round-trip.
@@ -111,7 +68,7 @@ if(XSPE_DECOMPHW_PLANS)
     endif()
     xspe_lower_run(lower_lib_decomphw lib_decomphw NO_ECL ${lib_decomphw_files} ${CMAKE_CURRENT_LIST_DIR}/decomphw_run.lisp)
 endif()
-# The kernels that are written in steps (src/core/step.lisp: SHA-256, SHA-1) as a kit has them, on this machine's CPU with the
+# The kernels that are written in steps (src/core/step.lisp: SHA, CRC, GHASH, Adler-32) as a kit has them, on this machine's CPU with the
 # instructions that the build found for it: published vectors, each length to 300, each kernel against its text, 2 MiB in pieces
 include(${PROJECT_SOURCE_DIR}/cmake/steps.cmake)
 set(lib_steps_files ${XSPE_CORE} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB})
@@ -119,7 +76,11 @@ xspe_insert_step_plans(lib_steps_files)
 if(XSPE_STEP_PLANS)
     set(lib_steps_resolutes RESOLUTES unix,step)
 endif()
+list(APPEND lib_steps_files ${CMAKE_CURRENT_LIST_DIR}/run_checks.lisp)
 xspe_lower_run(lower_lib_steps lib_steps NO_ECL ${lib_steps_files} ${CMAKE_CURRENT_LIST_DIR}/steps_run.lisp ${lib_steps_resolutes})
+# AES and its modes the same way: ECB, CBC, CTR, XTS and GCM with keys of 128 and 256 bits against digests of plain Python's
+# answers, counters that carry, GCM's refusals, each kernel against its text
+xspe_lower_run(lower_lib_aes lib_aes NO_ECL ${lib_steps_files} ${CMAKE_CURRENT_LIST_DIR}/aes_run.lisp ${lib_steps_resolutes})
 # The FidelityFX upscaler's CPU passes (src/lib/fxup.lisp, the Xbox HLE's generic dispatch) on hand-built images: a
 # 1x1 and a flat 2x2 upscale with a jitter, RCAS of a flat image and at sharpness 0, FNV-1a; evaluated and lowered
 # (both print the same)

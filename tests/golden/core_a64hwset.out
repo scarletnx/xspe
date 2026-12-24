@@ -1,5 +1,3 @@
-aes-ctr: 1244 bytes, ok
-aes-gcm: 2148 bytes, ok
 lz4: 584 bytes, ok
 xxh64: 556 bytes, ok
 [exit 0]

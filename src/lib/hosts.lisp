@@ -271,12 +271,6 @@
 (defhost host-code-epoch-kern () u32
   0)
 
-;; run a committed native kernel on contiguous guest memory [EA, EA + 16*BLOCKS) -> 1 if ran, 0 to fall back
-(defhost host-code-run-mem ((entry u32) (ea u32) (blocks u32)
-                            (rk (simple-array u8 (240)))
-                            (iv (simple-array u8 (16)))) u32
-  (progn entry ea blocks rk iv 0))
-
 ;; run a committed native kernel on up to 3 contiguous guest-memory spans:
 ;;   src [src-ea, src-ea + src-len), dst [dst-ea, dst-ea + dst-len),
 ;;   and optional aux [aux-ea, aux-ea + aux-len) (skipped when aux-len = 0),
@@ -291,30 +285,6 @@
                               (tbl (simple-array u8 (8192)))
                               (state (simple-array u64 (16)))) u32
   (progn entry src-ea src-len dst-ea dst-len aux-ea aux-len tbl state 0))
-
-;; startup-cached crypto feature bitmask for KIND (1 x86-64, 2 AArch64), probed once at startup
-;; in tools/ctil/resolute/common/cpuidrt.h; 0 in reference Lisp
-(defhost host-crypto-mask ((kind u32)) u64
-  (progn kind 0))
-
-(defun host-crypto-features-ok-p (kind req)
-  "true when the startup-cached host crypto feature bitmask satisfies every required bit in REQ for KIND:
-   KIND 1 (x86-64):
-     bit 0 (#x01): AES       CPUID.1:ECX[25]
-     bit 1 (#x02): AVX       CPUID.1:ECX[28] + OSXSAVE + XCR0[2:1]=11b
-     bit 2 (#x04): AVX2      CPUID.7.0:EBX[5] + OSXSAVE + XCR0[2:1]=11b
-     bit 3 (#x08): VAES      CPUID.7.0:ECX[9] + OSXSAVE + XCR0[2:1]=11b
-     bit 4 (#x10): AVX512F   CPUID.7.0:EBX[16] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
-     bit 5 (#x20): AVX512BW  CPUID.7.0:EBX[30] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
-     bit 6 (#x40): AVX512VL  CPUID.7.0:EBX[31] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
-     bit 7 (#x80): VPCLMULQDQ CPUID.7.0:ECX[10] + OSXSAVE + XCR0[2:1]=11b
-   KIND 2 (AArch64): Linux/Android AT_HWCAP[3] AES.
-   Uses a single cached bit-test (zero runtime CPUID/XGETBV). Returns nil in reference Lisp."
-  (declare (type u32 kind req))
-  (let ((mask (host-crypto-mask kind)))
-    (declare (type u64 mask))
-    (and (/= mask 0)
-         (= (logand mask (the u64 req)) (the u64 req)))))
 
 ;;; ---- console -----------------------------------------------------------------------
 

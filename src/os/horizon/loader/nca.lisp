@@ -68,8 +68,7 @@
          (type (simple-array u64 (24)) *nca-ncz-blk-id* *nca-ncz-blk-used*)
          (type (simple-array u8 (4)) *nca-aes-valid*)
          (type (simple-array u64 (4)) *nca-aes-key-lo* *nca-aes-key-hi* *nca-aes-used*)
-         (type (simple-array u8 (704)) *nca-aes-rk*)
-         (type (simple-array u32 (176)) *nca-aes-rk32*)
+         (type (simple-array u32 (176)) *nca-aes-rk*)
          (type (simple-array u8 (48)) *nca-key*)
          (type u32 *nca-said* *ncz-plain-fast-hits*)
          (type u64 *nca-ncz-blk-clock* *nca-ncz-blk-hits* *nca-ncz-blk-misses*
@@ -107,13 +106,12 @@
 (defparameter *nca-aes-key-lo* (make-array 4 :element-type 'u64 :initial-element 0))
 (defparameter *nca-aes-key-hi* (make-array 4 :element-type 'u64 :initial-element 0))
 (defparameter *nca-aes-used* (make-array 4 :element-type 'u64 :initial-element 0))
-(defparameter *nca-aes-rk* (make-array 704 :element-type 'u8 :initial-element 0))
-(defparameter *nca-aes-rk32* (make-array 176 :element-type 'u32 :initial-element 0))
+(defparameter *nca-aes-rk* (make-array 176 :element-type 'u32 :initial-element 0))
 (defparameter *nca-aes-clock* 0)
 (defparameter *nca-aes-hits* 0)
 (defparameter *nca-aes-misses* 0)
 ;; keys are in no state, which is a file: neither these nor what is made of them. The cache fills again after a load
-(define-run-variables *nca-key* *nca-aes-valid* *nca-aes-key-lo* *nca-aes-key-hi* *nca-aes-used* *nca-aes-rk* *nca-aes-rk32*)
+(define-run-variables *nca-key* *nca-aes-valid* *nca-aes-key-lo* *nca-aes-key-hi* *nca-aes-used* *nca-aes-rk*)
 (defparameter *nca-sparse-state* (make-array 12 :element-type 'u32 :initial-element 0))
 (defparameter *nca-sparse-tbl* (make-array 12 :element-type 'u32 :initial-element 0))
 (defparameter *nca-sparse-count* (make-array 12 :element-type 'u32 :initial-element 0))
@@ -182,8 +180,7 @@
           (aref *nca-aes-key-lo* s) 0
           (aref *nca-aes-key-hi* s) 0
           (aref *nca-aes-used* s) 0))
-  (dotimes (i 704) (setf (aref *nca-aes-rk* i) 0))
-  (dotimes (i 176) (setf (aref *nca-aes-rk32* i) 0))
+  (dotimes (i 176) (setf (aref *nca-aes-rk* i) 0))
   (setq *nca-aes-clock* 0 *nca-aes-hits* 0 *nca-aes-misses* 0)
   nil)
 
@@ -926,30 +923,24 @@
               (when (/= (aref lib::*aes-key* i) (aref key-arr (+ off i)))
                 (setq same 0))))
           (when (= same 0)
-            (let ((rk-base (* hit 176))
-                  (rk32-base (* hit 44)))
-              (declare (type u32 rk-base rk32-base))
+            (let ((rk-base (* hit 44)))
+              (declare (type u32 rk-base))
               (dotimes (i 16)
                 (setf (aref lib::*aes-key* i) (aref key-arr (+ off i))))
-              (dotimes (i 176)
-                (setf (aref lib::*aes-rk* i) (aref *nca-aes-rk* (+ rk-base i))))
               (dotimes (i 44)
-                (setf (aref lib::*aes-rk32* i) (aref *nca-aes-rk32* (+ rk32-base i))))
+                (setf (aref lib::*aes-rk* i) (aref *nca-aes-rk* (+ rk-base i))))
               (setq lib::*aes-key-bits* 128
                     lib::*aes-rounds* 10
                     lib::*aes-drk-valid* 0))))
-        (let ((rk-base (* victim 176))
-              (rk32-base (* victim 44)))
-          (declare (type u32 rk-base rk32-base))
+        (let ((rk-base (* victim 44)))
+          (declare (type u32 rk-base))
           (setq *nca-aes-misses* (+ *nca-aes-misses* 1))
           (dotimes (i 16)
             (setf (aref lib::*aes-key* i) (aref key-arr (+ off i))))
           (setq lib::*aes-key-bits* 128)
           (lib::aes-expand-key 4)
-          (dotimes (i 176)
-            (setf (aref *nca-aes-rk* (+ rk-base i)) (aref lib::*aes-rk* i)))
           (dotimes (i 44)
-            (setf (aref *nca-aes-rk32* (+ rk32-base i)) (aref lib::*aes-rk32* i)))
+            (setf (aref *nca-aes-rk* (+ rk-base i)) (aref lib::*aes-rk* i)))
           (setf (aref *nca-aes-valid* victim) 1
                 (aref *nca-aes-key-lo* victim) lo
                 (aref *nca-aes-key-hi* victim) hi

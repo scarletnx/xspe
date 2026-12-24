@@ -82,7 +82,7 @@
     #:media-lisp-open #:media-lisp-open-config #:media-lisp-close #:media-lisp-put #:media-lisp-input
     #:media-lisp-decode #:media-lisp-flush #:media-lisp-channels #:media-lisp-sample
     #:media-lisp-width #:media-lisp-height #:media-lisp-components #:media-lisp-color #:media-lisp-image
-    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-file-time #:host-file-replace #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-mem #:host-code-run-spans #:host-crypto-features-ok-p #:host-arg #:host-program #:host-self-dir #:host-user-dir #:user-home #:user-settings #:host-file-exec-p #:host-exec-run #:child-slots #:host-child-start #:host-child-read #:host-child-end #:host-child-stop #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
+    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-file-time #:host-file-replace #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-spans #:host-arg #:host-program #:host-self-dir #:host-user-dir #:user-home #:user-settings #:host-file-exec-p #:host-exec-run #:child-slots #:host-child-start #:host-child-read #:host-child-end #:host-child-stop #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
     ;; pads and the audio sink (hosts.lisp)
     #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-key-event #:host-file-dirent #:host-file-dirent-size #:host-audio-block #:host-audio-period
     #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*
@@ -109,15 +109,11 @@
     ;; AES (core/crypto/aes-modes.lisp)
     #:*aes-iv* #:aes-set-key #:aes-set-key-table #:aes-set-iv #:aes-set-iv-table #:aes-set-iv-zero
     #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt
-    #:aes-cbc-decrypt-sw #:aes-ctr #:aes-ctr-sw
-    #:*aes-ctr-hw-kind* #:*aes-ctr-hw-tiers* #:*aes-ctr-hw-static* #:*aes-ctr-hw-req*
-    #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad* #:*aes-ctr-hw-bpv* #:*aes-ctr-hw-active*
-    #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*
-    #:aes-ctr-hw-select #:aes-xts #:aes-xts-bits #:aes-xts-sw
+    #:aes-ctr #:aes-xts #:aes-xts-bits
     ;; CRC-32, CRC-32C, and GHASH (core/crypto/crc-modes.lisp)
     #:crc32-update #:crc32-bytes #:crc32c #:crc32c-update #:crc32c-bytes #:crc32c-kernel
     #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-blocks #:ghash-finish #:ghash #:ghash-sw
-    #:*ghash-hw-rk* #:*ghash-state*
+    #:*ghash-state*
     #:adler32-update                                    ; adler.lisp
     ;; SIMD Decompression (decomphw.lisp)
     #:decomp-hw-probe-caps #:decomp-hw-dynamic-ok-p #:decomp-lz4-hw-run #:decomp-inf-hw-commit
@@ -130,12 +126,8 @@
     #:*decomp-zst-seq-hw-req* #:*decomp-zst-seq-hw-pad* #:*decomp-zst-seq-hw-len*
     #:*decomp-lz4-tbl* #:*decomp-inf-tbl* #:*decomp-xxh64-tbl* #:*decomp-zst-hf-tbl* #:*decomp-zst-seq-tbl*
     #:*decomp-hw-state*
-    ;; Stitched AES-GCM (core/crypto/aes-gcm.lisp)
-    #:aes-gcm-encrypt #:aes-gcm-decrypt #:aes-gcm-encrypt-sw #:aes-gcm-decrypt-sw
-    #:gcm-hw-probe-caps #:gcm-hw-dynamic-ok-p
-    #:*gcm-hw-static* #:*gcm-hw-kind* #:*gcm-hw-req* #:*gcm-hw-width* #:*gcm-hw-pad* #:*gcm-hw-bpv*
-    #:*gcm-hw-caps-probed* #:*gcm-hw-caps*
-    #:*gcm128-enc-hw-len* #:*gcm128-dec-hw-len* #:*gcm256-enc-hw-len* #:*gcm256-dec-hw-len*
+    ;; AES-GCM (core/crypto/aes-gcm.lisp)
+    #:aes-gcm-encrypt #:aes-gcm-decrypt
     ;; zlib and DEFLATE (inflate.lisp), Zstd (zstd.lisp), LZMA (lzma.lisp), FLAC (flac.lisp), CHD (chd.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check
