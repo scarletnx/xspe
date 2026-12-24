@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Three have 24 sprites of 4 bytes: top, left, number and paint, the next one's number. Each is 8 dots wide and 8 or 4 high,
-;;;; and its dots are one byte's bits. LISTED goes from sprite to sprite, sets them in the order of their left edges, counts
+;;;; and its dots are one byte's bits. LISTED goes from sprite to sprite, 24 or 7 of them, sets them in the order of their left edges, counts
 ;;;; its dots round at 64 and tells of two that meet even when they have no paint. TABLED takes them as they lie, the last one
 ;;;; in front, skips some, and sets them in the order of their numbers. MIXED has the first one in front, 20 dots of sprites a
 ;;;; line, the last sprite cut there; one whose left edge is under 8, after one where it is not 0, hides itself and the rest;
@@ -26,7 +26,7 @@
      (:sprites objects ,(first sprites) (:when (logbitp 1 (r 0))) ,@(rest sprites))))
 
 (layers-and-sprites listed "sprites in a list" (n 24)
-  (:next (logand (ram (+ (* 4 n) 3)) 31)) (:end (= (ram (* 4 n)) 255))
+  (:next (logand (ram (+ (* 4 n) 3)) 31) (if (logbitp 2 (r 0)) 7 24)) (:end (= (ram (* 4 n)) 255))
   (:size 8 tall) (:row (- y (ram (* 4 n)))) (:most 4 fifth)
   (:left (ram (+ (* 4 n) 1))) (:around 64) (:order (ram (+ (* 4 n) 1)))
   (:let (paint (logand (ram (+ (* 4 n) 2)) 15)) (bits (ram (+ 128 (* 8 (ash (ram (+ (* 4 n) 2)) -4)) row))))
@@ -117,7 +117,7 @@
     ;; which sprites
     (when (logbitp 1 (aref *chip* 0))
       (loop
-        (when (or (= steps 24) (>= n 24) (and (= kind 0) (> steps 0) (= n 0)) (and (= kind 0) (= (byte-of n 0) 255))) (return))
+        (when (or (= steps (if (and (= kind 0) (logbitp 2 (aref *chip* 0))) 7 24)) (>= n 24) (and (= kind 0) (> steps 0) (= n 0)) (and (= kind 0) (= (byte-of n 0) 255))) (return))
         (let ((row (- (the s32 y) (the s32 (byte-of n 0)))))
           (declare (type s32 row))
           (when (and (>= row 0) (< row tall) (or (/= kind 1) (not (logbitp 7 (byte-of n 3)))))
@@ -226,7 +226,7 @@
           (aref *ram* (+ (* 4 n) 3)) (random-of (+ n 1) (+ n 1) (+ n 1) (random-below 32) 0 (+ 128 n 1))
           (aref *ram* (+ (* 4 n) 2)) (logand (random-of (random-bits) (random-bits) (logior (random-bits) 15)) 255)))
   (when (= (random-below 4) 0) (setf (aref *ram* (* 4 (random-below 24))) 255))
-  (setf (aref *chip* 0) (logior (random-below 2) (if (= (random-below 8) 0) 0 2)) (aref *chip* 1) (logand (random-bits) 255)
+  (setf (aref *chip* 0) (logior (random-below 2) (* 4 (random-below 2)) (if (= (random-below 8) 0) 0 2)) (aref *chip* 1) (logand (random-bits) 255)
         (aref *chip* 2) (logand (random-bits) 255) (aref *chip* 3) (logand (random-bits) 255))
   nil)
 

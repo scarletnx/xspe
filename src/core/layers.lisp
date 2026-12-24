@@ -26,7 +26,8 @@
 ;;;;     (:sprites objects (n 64)           ; a table of 64, N the number in it; the first is in front, with (n 64 :last) the last
 ;;;;       (:when TEST) (:let ...)
 ;;;;       (:end TEST) (:skip TEST)         ; the table ends before N; N is no sprite
-;;;;       (:next FORM)                     ; the table is a list: after N comes FORM, and 0, or a number past the table, ends it
+;;;;       (:next FORM STEPS)               ; the table is a list: after N comes FORM, and 0, or a number past the table, ends it. STEPS,
+;;;;                                        ; which the line may change, are how many it looks at; left out, as many as the table has
 ;;;;       (:size WIDE TALL)
 ;;;;       (:row FORM)                      ; which row of it the line shows: the name ROW. It is on the line for 0 to TALL - 1
 ;;;;       (:most 8 overflow)               ; so many on a line, and what the machine calls it when there is one more
@@ -351,7 +352,7 @@
     (let* ((*layers-names* *layers-names*) (*layers-lets* nil) (*layers-own* nil) (on t) (dot nil) (shows nil) (colour nil) (rank nil)
            (across nil) (down nil) (wide nil) (tall nil)
            (count nil) (last nil) (n nil) (end nil) (skip nil) (raw nil) (row nil) (left nil) (around nil) (most nil) (event nil) (late 0)
-           (next nil) (key nil) (meet nil) (solid nil) (carried nil) (told nil) (values nil) (drawn t))
+           (next nil) (steps nil) (key nil) (meet nil) (solid nil) (carried nil) (told nil) (values nil) (drawn t))
       (when (eq kind :sprites)
         (destructuring-bind (name entries &optional order) (pop clauses)
           (unless (member order '(nil :last)) (error "deflayers: the sprites' order is ~S: left out, the first in front, or :LAST" order))
@@ -387,7 +388,7 @@
              (ecase (car c)
                (:end (setq end (form c "the :END" +rate-sprite+)))
                (:skip (setq skip (form c "the :SKIP" +rate-sprite+)))
-               (:next (setq next (form c "the :NEXT" +rate-sprite+)))
+               (:next (setq next (form c "the :NEXT" +rate-sprite+) steps (if (cddr c) (form (cdr c) "the steps of a :NEXT" +rate-line+) count)))
                (:order (setq key (form c "the :ORDER" +rate-sprite+))
                 (unless (and (consp (layers-range key)) (<= 0 (first (layers-range key)))) (error "deflayers: the :ORDER ~S can be below 0" (second c))))
                (:carry (destructuring-bind (name most f) (cdr c)
@@ -436,7 +437,7 @@
                                ,@(loop for (name nil form) in values collect `(,(layers-sym "NEW-~A" name) (if here ,form (reg ,name)))))
                           ,@(loop for (name) in values collect `(set-reg ,name ,(layers-sym "NEW-~A" name)))
                           (set-reg sprite-number new-number) (set-reg sprite-rank new-rank) (set-reg taken new-taken))
-                       :n n :count count :end end :skip skip :next next :key key :last last :carried (reverse carried) :told (reverse told) :raw (or raw (error "deflayers: sprites without a :ROW")) :row row :tall tall :most most :event event
+                       :n n :count count :end end :skip skip :next next :steps steps :key key :last last :carried (reverse carried) :told (reverse told) :raw (or raw (error "deflayers: sprites without a :ROW")) :row row :tall tall :most most :event event
                        :first first-one :how-many how-many :words words
                        :before (funcall sprite-lets (subseq lets 0 late)) :after (funcall sprite-lets (nthcdr late lets))
                        :meet meet :solid (or solid shows) :wide wide :left left :around around :across across
@@ -571,7 +572,7 @@
                              :parts ,(loop for (kind part stage . p) in parts
                                            collect (list* kind part stage :when (getf p :when)
                                                           (when (eq kind :sprites)
-                                                            (append (loop for key in '(:n :count :end :skip :next :key :last :carried :told :raw :row :tall :most :event :first :how-many :words :own
+                                                            (append (loop for key in '(:n :count :end :skip :next :steps :key :last :carried :told :raw :row :tall :most :event :first :how-many :words :own
                                                                                        :meet :solid :wide :left :around :across)
                                                                           append (list key (getf p key)))
                                                                     (list :before (layers-typed (getf p :before)) :after (layers-typed (getf p :after)) :dots (layers-typed (getf p :dots)))))))

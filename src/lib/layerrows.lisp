@@ -120,7 +120,7 @@
                    (if (getf p :next)
                        `(let ((link 0))
                           (declare (type u32 link))
-                          (dotimes (seen ,(getf p :count))
+                          (dotimes (seen ,(read-as (getf p :steps)))
                             (when (or (>= link ,(getf p :count)) (and (> seen 0) (= link 0))) (return))
                             (let ((,n link)) (declare (type u32 ,n)) ,body)))
                        `(dotimes (,n ,(getf p :count)) ,body)))))
