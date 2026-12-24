@@ -102,7 +102,7 @@
   nil)
 
 ;; the sound latches take what is written, at either byte; the rest of the window keeps the byte not written
-(defbusmap cps-map (:bits 24 :sizes (8 16) :order :be :open #xFF)
+(defbusmap cps-map (:bits 24 :sizes (8 16) :order :be :aligned :even :open #xFF)
   (prom       #x000000 #x400000 :rom +prom+ :wraps *prom-size* :width 8 :when (> *prom-size* 0))
   (sound-cmd  #x800180 2 :write (cps-io-write16 #x180 v))
   (sound-fade #x800188 2 :write (cps-io-write16 #x188 v))
@@ -118,15 +118,13 @@
   (declare (type u32 a) (type u8 v))
   (cps-map-write8 a v))
 
-;;; BY HAND (#1259): a word drops A0. Wanted: a DEFBUSMAP word for a bus that drops the low address bits of a wide
-;;; access.
 (defun cps-read16 (a)
   (declare (type u32 a))
-  (cps-map-read16 (logand a #xFFFFFE)))
+  (cps-map-read16 a))
 
 (defun cps-write16 (a v)
   (declare (type u32 a) (type u16 v))
-  (cps-map-write16 (logand a #xFFFFFE) v))
+  (cps-map-write16 a v))
 
 (defun cps-peek16 (a)
   (declare (type u32 a))
