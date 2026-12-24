@@ -51,10 +51,10 @@
     (:most 8)
     (:left (+ (r (* 2 n)) (if (logbitp n (r #x10)) 256 0) 8))
     (:let (base (+ (* (vm (+ (* (ash (r #x18) -4) #x400) #x3F8 n)) 64) (* (if tall (ash row -1) row) 3)))
-          (bits (logior (ash (vm base) 16) (ash (vm (+ base 1)) 8) (vm (+ base 2))))
           (src (if wide (ash across -1) across))
+          (byte (vm (+ base (ash src -3))))
           (many (logbitp n (r #x1C))))
-    (:dot (if many (logand (ash bits (* 2 (- (ash src -1) 11))) 3) (logand (ash bits (- src 23)) 1)))
+    (:dot (if many (logand (ash (ash byte (logand src 6)) -6) 3) (logand (ash (ash byte (logand src 7)) -7) 1)))
     (:shows (and (>= x 32) (< x 352) (/= dot 0)))
     (:colour (if many
                  (case dot (1 (logand (r #x25) 15)) (2 (logand (r (+ #x27 n)) 15)) (t (logand (r #x26) 15)))
