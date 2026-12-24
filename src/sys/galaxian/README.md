@@ -10,7 +10,7 @@ Classic 1979 Z80 starfield/tilemap arcade hardware (`package :sys.galaxian`): a 
 | CPU | Zilog Z80 at 3.072 MHz (`src/isa/z80`), VBlank NMI at scanline 240 (`7001h` enable) |
 | Memory | `0000h–3FFFh` 16 KiB Program ROM, `4000h–47FFh` 2 KiB Work RAM, `5000h–53FFh` 1 KiB Tile VRAM, `5800h–583Fh` 32-column Scroll/Attr RAM, `5840h–585Fh` 8 × 4 B Sprites, `5860h–587Fh` 8 Bullets |
 | I/O & Audio | `6000h` P1/Coin, `6800h` P2/Start & discrete triggers, `7000h` DIPs, `7001h` NMI enable, `7004h` Starfield enable, `7800h` Watchdog/Pitch, `8000h–8003h` AY-3-8910 PSG (`src/dev/audio/ay8910`) |
-| Video | 224×256 portrait: LFSR colour starfield + 28×32 visible column-scrolled 8×8 2-bpp tiles + 8 16×16 sprites + 8 bullets through 32-entry `BBGGGRRR` palette PROM |
+| Video | 224×256 portrait: LFSR colour starfield + 28×32 visible column-scrolled 8×8 2-bpp tiles + 8 16×16 sprites + 8 bullets through 32-entry `BBGGGRRR` palette PROM; the picture is `src/isa/galaxvid/screen.lisp` |
 | Loader | Flat Z80 ROM (up to 16 KiB) or `"GALX"` bundle (`Z80 ROM` + `Tile CHR` + `Sprite CHR` + `Palette PROM`) |
 
 ## Build and Tests

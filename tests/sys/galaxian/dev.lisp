@@ -28,7 +28,7 @@
   (isa.z80::z80-bus-write8 #x587F 100)
   ;; Enable starfield
   (isa.z80::z80-bus-write8 #x7004 1)
-  (gx-video-render)
+  (dotimes (y +screen-h+) (gx-vid-line y))
   (chk "tile-red"    (gx-pixel 2 2) #xFF0000)
   (chk "spr-green"   (gx-pixel 52 36) #x00FF00)
   (chk "bullet-yel"  (gx-pixel 100 101) #xFFFF00)

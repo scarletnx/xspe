@@ -2,7 +2,8 @@
 # Galaxian-class Z80 arcade board (src/sys/galaxian), in a build of it (XSPE_MACHINE=galaxian).
 if(XSPE_MACHINE STREQUAL "galaxian")
     set(gx_t ${CMAKE_CURRENT_LIST_DIR})
-    set(gx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_AY8910} ${XSPE_GALAXIAN})
+    set(gx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_GALAXVID} ${XSPE_AY8910} ${XSPE_GALAXIAN})
+    xspe_picture_tests(galaxian ${gx_lisp})
     xspe_eval_test(galaxian_dev ${gx_lisp} ${gx_t}/dev.lisp)
     xspe_eval_test(galaxian_low ${gx_lisp} ${gx_t}/low.lisp ${gx_t}/run.lisp)
     xspe_lower_test(galaxian_low ${gx_lisp} ${gx_t}/low.lisp)

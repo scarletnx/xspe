@@ -3,4 +3,5 @@
 
 (in-package :sys.galaxian)
 
-(define-picture-show gx-show (gx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/galaxvid/screen.lisp, run by the graphics chip on what each line saw (video.lisp)
+(define-picture-show gx-show (gx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::galaxvid-screen-nodes :rows gx-vid-rows)

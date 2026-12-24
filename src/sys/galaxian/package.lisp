@@ -11,5 +11,5 @@
     #:+screen-w+ #:+screen-h+ #:+zrom+ #:+wram+ #:+vram+ #:+objram+
     #:+tile-chr+ #:+spr-chr+ #:+pal-prom+
     #:gx-clock-usec #:gx-size #:gx-pixel #:gx-frame-hash #:gx-show #:gx-frame
-    #:gx-peek8 #:gx-video-render #:gx-power-on #:gx-step #:gx-run
+    #:gx-peek8 #:gx-vid-line #:gx-power-on #:gx-step #:gx-run
     #:rom-load #:rom-load-bytes))

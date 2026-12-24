@@ -18,7 +18,7 @@
 (defun gx-show () nil)
 
 (defun gx-frame ()
-  (gx-video-render)
+  (dotimes (y +screen-h+) (gx-vid-line y))
   (when (= *stars-on* 1)
     (setq *star-scroll* (logand (+ *star-scroll* 1) #xFF)))
   (picture-frame-end *frames* 1 gx-show *hash-every* gx-frame-hash (gx-size))
