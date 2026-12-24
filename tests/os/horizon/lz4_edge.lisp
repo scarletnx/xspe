@@ -234,14 +234,13 @@
   (declare (type u32 blk size out max))
   (let ((in 0) (n 0) (bad 0))
     (declare (type u32 in n bad))
-    (flet ((more (len)
-             (declare (type u32 len))
-             (let ((b 255))
-               (declare (type u32 b))
-               (loop while (and (= b 255) (< in size)) do
-                 (setq b (mem-read 8 (+ blk in)) len (+ len b) in (+ in 1)))
-               ;; cut short: a length that no room and no block has, so the check after it refuses
-               (if (= b 255) #x7FFFFFFF len))))
+    ;; a macro: it assigns IN, which a lifted function could not. A length cut short is one that no room and no block has
+    (macrolet ((more (len)
+                 `(let ((l ,len) (b 255))
+                    (declare (type u32 l b))
+                    (loop while (and (= b 255) (< in size)) do
+                      (setq b (mem-read 8 (+ blk in)) l (+ l b) in (+ in 1)))
+                    (if (= b 255) #x7FFFFFFF l))))
       (loop while (and (= bad 0) (< in size)) do
         (let* ((token (mem-read 8 (+ blk in)))
                (lits (ash token -4))
