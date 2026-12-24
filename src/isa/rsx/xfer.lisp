@@ -22,6 +22,15 @@
         (mem-write 32 (wrap 32 (+ a 12)) 0))))
   nil)
 
+(defun rsx-xfer-rect-event (rsx kind address stride row-bytes rows)
+  "emit transfer event KIND for 2D guest rectangle (ADDRESS, STRIDE, ROW-BYTES, ROWS)"
+  (declare (type rsx rsx) (type u8 kind) (type u32 address stride row-bytes rows))
+  (when (and (/= address 0) (> row-bytes 0) (> rows 0))
+    (setf (rsx-sync-addr rsx) address (rsx-sync-stride rsx) stride
+          (rsx-sync-row rsx) row-bytes (rsx-sync-rows rsx) rows)
+    (rsx-event rsx kind))
+  nil)
+
 ;;; ---- NV0039: memory to memory ----------------------------------------------------------------------
 
 (define-rsx-registers
@@ -56,22 +65,44 @@
          (length (mreg NV0039_LINE_LENGTH_IN))
          (fmt (mreg NV0039_FORMAT))
          (in-inc (max 1 (ldb (byte 8 0) fmt)))
-         (out-inc (max 1 (ldb (byte 8 8) fmt))))
-    ;; a surface that was drawn is in memory before it is read
-    (setf (rsx-sync-addr rsx) in)
-    (rsx-event rsx +rsx-event-sync+)
-    (dotimes (line (mreg NV0039_LINE_COUNT))
+         (out-inc (max 1 (ldb (byte 8 8) fmt)))
+         (lcnt (mreg NV0039_LINE_COUNT))
+         (src-row (wrap 32 (* length in-inc)))
+         (dst-row (wrap 32 (* length out-inc)))
+         (src-rows (if (and (> lcnt 0) (= pitch-in 0)) 1 lcnt))
+         (dst-rows (if (and (> lcnt 0) (= pitch-out 0)) 1 lcnt))
+         (src-stride (if (= pitch-in 0) src-row
+                         (if (< pitch-in 0) (wrap 32 (- 0 pitch-in)) (wrap 32 pitch-in))))
+         (dst-stride (if (= pitch-out 0) dst-row
+                         (if (< pitch-out 0) (wrap 32 (- 0 pitch-out)) (wrap 32 pitch-out))))
+         (src-lo (if (and (> lcnt 0) (< pitch-in 0))
+                     (wrap 32 (- in (wrap 32 (* (- lcnt 1) src-stride))))
+                     in))
+         (dst-lo (if (and (> lcnt 0) (< pitch-out 0))
+                     (wrap 32 (- out (wrap 32 (* (- lcnt 1) dst-stride))))
+                     out))
+         ;; An output step > 1 leaves bytes untouched between written elements, so even a whole-rect
+         ;; overlap must write back before invalidation.
+         (dst-pre-ev (if (> out-inc 1) +rsx-event-sync+ +rsx-event-prepare-write+)))
+    (declare (type u32 lcnt src-row dst-row src-rows dst-rows src-stride dst-stride src-lo dst-lo)
+             (type u8 dst-pre-ev))
+    ;; flush dirty surfaces read by source, and flush partially-overlapped (or sparse) surfaces at destination
+    ;; (wholly-overwritten dense surfaces need no write-back before being dropped)
+    (rsx-xfer-rect-event rsx +rsx-event-sync+ src-lo src-stride src-row src-rows)
+    (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)
+    (dotimes (line lcnt)
       (let ((src (wrap 32 (+ in (* line pitch-in)))) (dst (wrap 32 (+ out (* line pitch-out)))))
         (rsx-display-wrote rsx dst (* length out-inc))
         (if (and (= in-inc 1) (= out-inc 1))
             (rsx-copy-line src dst length)
             (dotimes (b length)
               (mem-write 8 (wrap 32 (+ dst (* b out-inc))) (mem-read 8 (wrap 32 (+ src (* b in-inc)))))))))
+    (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)
     (when (/= value 0)
       (rsx-dma-notify rsx (mreg NV0039_SET_CONTEXT_DMA_NOTIFIES)))
-    (let ((lcnt (mreg NV0039_LINE_COUNT)) (len64 length))
-      (declare (type u64 lcnt len64))
-      (rsx-stream-note-xfer rsx in out (* lcnt len64)))
+    (let ((lcnt64 lcnt) (len64 length))
+      (declare (type u64 lcnt64 len64))
+      (rsx-stream-note-xfer rsx in out (* lcnt64 len64)))
     (setf (rsx-transfers rsx) (wrap 32 (+ (rsx-transfers rsx) 1)))))
 
 ;;; ---- NV3062 / NV309E: the 2D surfaces the image classes write ----------------------------------------
@@ -152,7 +183,32 @@
          (conv (mreg NV308A_SET_COLOR_CONVERSION))
          (skip (and (= op 1) (= value 0))))
     (declare (ignorable conv))
-    (when (= i 0) (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1))))
+    (when (= i 0)
+      (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1)))
+      (let ((dst-lo 0) (dst-stride 0) (dst-row 0) (dst-rows 0))
+        (declare (type u32 dst-lo dst-stride dst-row dst-rows))
+        (if swz
+            (let* ((base (rsx-address rsx (mreg NV309E_SET_CONTEXT_DMA_IMAGE) (mreg NV309E_SET_OFFSET)))
+                   (fmt (mreg NV309E_SET_FORMAT))
+                   (shift (min 24 (+ (ldb (byte 8 16) fmt) (ldb (byte 8 24) fmt))))
+                   (span (max 4 (wrap 32 (* bpp (ash 1 shift))))))
+              (declare (type u32 base fmt shift span))
+              (setq dst-lo base dst-stride span dst-row span dst-rows 1))
+            (let* ((base (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN)))
+                   (pitch (ldb (byte 16 16) (mreg NV3062_SET_PITCH)))
+                   (rows (max 1 out-h))
+                   (row-b (max 4 (* (max 1 out-w) bpp))))
+              (declare (type u32 base pitch rows row-b))
+              (setq dst-lo (wrap 32 (+ base (* py pitch) (* px bpp)))
+                    dst-stride (if (> pitch 0) pitch row-b)
+                    dst-row row-b
+                    dst-rows rows)))
+        ;; Operation 1 skips zero words and swizzled uploads may touch only part of the Morton span,
+        ;; so write back every overlapping surface before dropping it.
+        (let ((pre-ev (if (or (= op 1) swz) +rsx-event-sync+ +rsx-event-prepare-write+)))
+          (declare (type u8 pre-ev))
+          (rsx-xfer-rect-event rsx pre-ev dst-lo dst-stride dst-row dst-rows))
+        (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)))
     (unless skip
       (let* ((row-words (if (and (> in-w 0) (> bpp 0)) (max 1 (ash (* in-w bpp) -2)) 0))
              (wy (if (> row-words 0) (floor i row-words) 0))
@@ -240,10 +296,33 @@
              (dx0 (- x0 out-x))
              (dy0 (- y0 out-y)))
         (when (and (> w-clip 0) (> h-clip 0))
-          (setf (rsx-sync-addr rsx) src)
-          (rsx-event rsx +rsx-event-sync+)
-          (let ((s-stride (if (> in-pitch 0) in-pitch (* in-w sbpp)))
-                (d-stride (if (> out-pitch 0) out-pitch (* out-w dbpp))))
+          (let* ((s-stride (if (> in-pitch 0) in-pitch (* in-w sbpp)))
+                 (d-stride (if (> out-pitch 0) out-pitch (* out-w dbpp)))
+                 (src-row (* in-w sbpp))
+                 (dst-lo (if is-swz dst (wrap 32 (+ dst (* y0 d-stride) (* x0 dbpp)))))
+                 (dst-stride (if is-swz
+                                 (let* ((fmt (mreg NV309E_SET_FORMAT))
+                                        (shift (min 24 (+ (ldb (byte 8 16) fmt) (ldb (byte 8 24) fmt)))))
+                                   (declare (type u32 fmt shift))
+                                   (max 4 (wrap 32 (* dbpp (ash 1 shift)))))
+                                 d-stride))
+                 (dst-row (if is-swz dst-stride (* w-clip dbpp)))
+                 (dst-rows (if is-swz 1 h-clip))
+                 (swz-whole (and is-swz
+                                 (= x0 0) (= y0 0)
+                                 (let* ((fmt (mreg NV309E_SET_FORMAT))
+                                        (sw (ash 1 (min 12 (ldb (byte 8 16) fmt))))
+                                        (sh (ash 1 (min 12 (ldb (byte 8 24) fmt)))))
+                                   (declare (type u32 fmt sw sh))
+                                   (and (>= w-clip sw) (>= h-clip sh)))))
+                 ;; Operation 1 skips zero source pixels and a partial swizzled blit leaves Morton
+                 ;; pixels untouched, so write back every overlapping surface before dropping it.
+                 (dst-pre-ev (if (or (= op 1) (and is-swz (not swz-whole)))
+                                 +rsx-event-sync+ +rsx-event-prepare-write+)))
+            (declare (type u32 s-stride d-stride src-row dst-lo dst-stride dst-row dst-rows)
+                     (type u8 dst-pre-ev))
+            (rsx-xfer-rect-event rsx +rsx-event-sync+ src s-stride src-row in-h)
+            (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)
             (cond
               (is-swz
                (dotimes (y h-clip)
@@ -295,6 +374,7 @@
                        (unless (and (= op 1) (= px 0))
                          (if (= sbpp 4)
                              (mem-write 32 (wrap 32 (+ drow (* 4 x))) px)
-                             (mem-write 16 (wrap 32 (+ drow (* 2 x))) px))))))))))
+                             (mem-write 16 (wrap 32 (+ drow (* 2 x))) px)))))))))
+            (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows))
           (rsx-stream-note-blit rsx src dst w-clip h-clip sbpp (if is-swz 1 0))))))
   (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1))))
