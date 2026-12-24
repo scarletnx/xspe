@@ -39,9 +39,27 @@
 
 (defun picture-table () (ash (logand (vreg 5) (if (h40-p) #x7E #x7F)) 9))
 
+(defvar *picture-crowd* 0)     ; 1: a state whose sprites all lie on the same lines, past what a line holds
+
+(defun picture-crowd-sprites (near)
+  "a list of sprites on the lines about NEAR, none at X 0, linked in their order but for links of 64 and 80, most of
+   them across the line and some about its two right ends"
+  (declare (type u32 near))
+  (dotimes (n 128)
+    (picture-at 1 (+ (picture-table) (* 8 n)))
+    (picture-word (logand (+ near (random-below 4)) 1023))
+    (picture-word (logior (ash (random-below 16) 8)
+                          (random-of (+ n 1) (+ n 1) (+ n 1) (+ n 1) (+ n 1) (+ n 1) (+ n 1) (random-of 64 80 (+ n 1) (+ n 1)))))
+    (picture-word (random-bits))
+    (picture-word (logand (random-of (+ 128 (random-below 336)) (+ 128 (random-below 336)) (+ 368 (random-below 24))
+                                     (+ 432 (random-below 24)))
+                          511)))
+  nil)
+
 (defun picture-sprites (near)
   "a list of sprites, most of them on a few lines about NEAR, some at X 0, linked mostly in their order"
   (declare (type u32 near))
+  (when (= *picture-crowd* 1) (return-from picture-sprites (picture-crowd-sprites near)))
   (dotimes (n 128)
     (picture-at 1 (+ (picture-table) (* 8 n)))
     (picture-word (logand (random-of (random-bits) (+ near (random-below 24)) (+ near (random-below 8)) (+ near (random-below 80))) 1023))
@@ -63,7 +81,8 @@
   :size (320 224) :states 24
   :state ((k)
           (vdp-power-on)
-          (setq *said-mode4* 1 *said-v30* 1 *said-ilace* 1 *said-size* 1 *picture-changes* (logand k 1))
+          (setq *said-mode4* 1 *said-v30* 1 *said-ilace* 1 *said-size* 1 *picture-changes* (logand k 1)
+                *picture-crowd* (if (and (>= k 6) (>= (logand k 7) 5)) 1 0))
           ;; the registers that say where things lie, then the memories
           (picture-reg 1 4)
           (picture-reg 12 (logior (if (= (logand k 3) 3) 0 1) (if (logbitp 2 k) 8 0)))
