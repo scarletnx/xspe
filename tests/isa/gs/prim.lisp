@@ -12,7 +12,8 @@
 ;;;; FRAME's and ZBUF's buffer are compared. After the first states the two memories are compared whole. Then each instruction
 ;;;; of the set-up, the row, and those of the pixel that a primitive gives it, is left out in turn, and some pixel must differ.
 ;;;;
-;;;; In one state of six every pixel of the window is tried, as a graph does, and COVER finds the row's.
+;;;; In one state of six every pixel of the window is tried, as a graph does, and COVER finds the row's; not where the scissor
+;;;; begins left of the window, whose pixels the old text drew too.
 ;;;;
 ;;;; Needs no GPU. The judge is tests/grv/judge.lisp's.
 
@@ -197,7 +198,7 @@
     (when (= (gsm-owned *b*) 1)
       (setq *owned* (+ *owned* 1))
       (gs-own-pages *b* *gd* (gs-prim-vertices kind)))
-    (by-rules *b* (if (and (>= kind 3) (chance 6)) 1 0))
+    (by-rules *b* (if (and (>= kind 3) (>= (logand (aref (gsm-reg *b*) (+ #x40 ctx)) 2047) *wx*) (chance 6)) 1 0))
     (setq *wide* (+ *wide* (gsm-wide *b*))))
   nil)
 
