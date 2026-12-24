@@ -346,6 +346,7 @@ src/isa/rv64      RISC-V RV32/RV64/RV128: full RV32G (118/118), RV64G (156/156),
                   semantics (rv32i/g, rv64i/g, rv128i/g models) in both roles (gen/ from
                   riscv-opcodes and QEMU insn32.decode; worked example of isa.md)
 src/isa/cbc       the C bitcode: what tools/xcc lowers C to (a guest so far)
+src/isa/mdvdp     the picture of the Mega Drive's VDP in mode 5: two planes, a window and linked sprites, shadow and highlight (DEFLAYERS)
 src/isa/mips      MIPS: the PS1's R3000A, PS2's R5900, N64's VR4300/RSP, PSP's Allegrex, and Cavium Octeon as models of one description (gen/ from binutils)
 src/isa/m68k      the Motorola 680x0: the 68000 to the 68060, the CPU32 and the SCC68070 as models of one
                   description (gen/ from binutils, tools/isagen/m68k.lisp); used by src/sys/md
