@@ -18,7 +18,7 @@
   DEFBUSMAP T1: LATE never answers: the lines before it cover it
 (defbusmap t1 (:bits 8 :sizes (8) :open 0) (port (:decode #xC0 #x81) :read (foo off)))
   DEFBUSMAP T1: PORT decodes 129 under 192, in 8 address bits
-(defbusmap t1 (:bits 16 :sizes (8 32) :open 0) (ram 0 #x100 :ram 0))
+(defbusmap t1 (:bits 16 :sizes (8 32) :order :be :open 0) (ram 0 #x100 :ram 0))
   DEFBUSMAP T1: 32 bits without 16
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read *tb-latch*))
   DEFBUSMAP T1: DEV's :READ is the variable *TB-LATCH*: that is :value
@@ -62,3 +62,11 @@
   DEFBUSMAP T1: RAM has 200000000 bytes, more than the flat 4 GiB: :wide
 (defbusmap t1 (:bits 40 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :wide t))
   DEFBUSMAP T1: DEV is :wide and no memory
+(defbusmap t1 (:bits 16 :sizes (8 16) :open 0) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: say :order :be or :le: it has accesses of more than a byte
+(defbusmap t1 (:bits 16 :sizes (8) :peek (8 16) :open 0) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: say :order :be or :le: it has accesses of more than a byte
+(defbusmap t1 (:state t1 :sizes (8 16)) (dev 0 #x100 :read foo :write foo))
+  DEFBUSMAP T1: say :order :be or :le: it has accesses of more than a byte
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :when (logbitp 0 given)))
+  DEFBUSMAP T1: RAM's :when reads the access's GIVEN: an address is decoded by lines
