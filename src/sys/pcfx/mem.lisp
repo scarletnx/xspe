@@ -109,7 +109,7 @@
       (dotimes (v 2)
         (when (= (+ *scanline* 64) (logand (vdc-reg v #x06) #x3FF))
           (vdc-raise v #x04 #x04)))
-      (vce-render-line *scanline*))
+      (vce-scanline *scanline*))
     (setq *scanline* (+ *scanline* 1))
     (cond ((= *scanline* +screen-h+)
            (dotimes (v 2)

@@ -10,7 +10,7 @@
     #:+cpu-hz+ #:+screen-w+ #:+screen-h+
     #:+ram-base+ #:+ram-size+ #:+bios-base+ #:+bios-size+ #:+bram-base+ #:+bram-size+
     #:+vram0-base+ #:+satb0-base+ #:+vram1-base+ #:+satb1-base+ #:+kram-base+ #:+kram-size+
-    #:+screen+ #:+stage-base+
+    #:+stage-base+
     #:pcfx-clock-usec #:pcfx-reset #:pcfx-power-on #:pcfx-step #:pcfx-run
     ;; Memory, I/O, ICU & Timer (mem.lisp)
     #:*icu-mask* #:*icu-prio0* #:*icu-prio1* #:*icu-pending*
@@ -22,7 +22,7 @@
     #:*vdc-sr* #:*vdc-regs* #:*vdc-dmas* #:*vce-regs* #:*vce-pal* #:*king-regs*
     #:vram-r16 #:vram-w16 #:satb-r16 #:satb-w16 #:kram-r16 #:kram-w16
     #:vdc-read16 #:vdc-write16 #:vce-read16 #:vce-write16 #:king-read32 #:king-write32
-    #:yuv844-to-rgb888 #:vce-render-line
+    #:yuv844-to-rgb888 #:vce-scanline #:vce-line #:vce-pixel
     #:pcfx-size #:screen-pixel #:pcfx-frame-hash #:pcfx-show #:pcfx-frame #:*hash-every*
     ;; Loader (loader.lisp)
     #:pcfx-load-bytes #:pcfx-load-file))

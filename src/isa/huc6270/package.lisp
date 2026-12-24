@@ -3,4 +3,4 @@
 
 (defpackage :isa.huc6270
   (:use :cl :core)
-  (:export #:vdc #:make-vdc #:vdc-step))
+  (:export #:vdc #:make-vdc #:vdc-step #:vdc-pair #:make-vdc-pair #:vdc-pair-step))

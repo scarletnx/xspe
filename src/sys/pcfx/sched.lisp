@@ -22,7 +22,6 @@
 (defconstant +satb1-base+ #x00340000)   ; 512 B HuC6270 VDC-B SATB (256 x 16-bit words)
 (defconstant +kram-base+  #x00380000)   ; 512 KiB HuC6272 KING KRAM (262144 x 16-bit words)
 (defconstant +kram-size+  #x00080000)
-(defconstant +screen+     #x00400000)   ; 256x240 32-bit XRGB8888 output framebuffer
 (defconstant +stage-base+ #x00600000)   ; Loader staging buffer (up to 2 MiB)
 (defconstant +stage-max+  #x00200000)
 

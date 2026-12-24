@@ -63,3 +63,29 @@
   (:backdrop (if (logbitp 7 (r 5)) 0 256))
   (huc6270-sprites sprite block satb (logbitp 6 (r 5)) 256 0)
   (huc6270-map map tile vram 0 (logbitp 7 (r 5)) 0 1))
+
+(define-vdc-picture vdc-pair
+  "the picture of two HuC6270s, VDC-A and VDC-B, before 512 colours: the HuC6261 puts each map and table by a priority of 0 to 7"
+  (:size 256 240)
+  (:memory vram0 32768 16)
+  (:memory vram1 32768 16)
+  (:chip r 64 16)
+  (:chip satb0 256 16)
+  (:chip satb1 256 16)
+  (:chip vce 16 16)
+  (:colours 512)
+  (huc6270-map-cells tile0 vram0)
+  (huc6270-map-cells tile1 vram1)
+  (huc6270-sprite-cells block0 vram0)
+  (huc6270-sprite-cells block1 vram1)
+  (:backdrop 0)
+  ;; of equal priorities the one said first is in front: A's sprites, B's, A's map, B's. The colours of each chip begin
+  ;; where register 4 says, twice its byte; a priority of 0 hides
+  (huc6270-sprites a-sprite block0 satb0 (and (logbitp 12 (vce 0)) (/= (bit-field (vce 8) 3 3) 0) (logbitp 6 (r 5)))
+                   (+ (* (logand (vce 4) 255) 2) 256) (- 7 (bit-field (vce 8) 3 3)))
+  (huc6270-sprites b-sprite block1 satb1 (and (logbitp 13 (vce 0)) (/= (bit-field (vce 8) 9 3) 0) (logbitp 6 (r 37)))
+                   (+ (* (bit-field (vce 4) 8 8) 2) 256) (- 7 (bit-field (vce 8) 9 3)))
+  (huc6270-map a-map tile0 vram0 0 (and (logbitp 12 (vce 0)) (/= (bit-field (vce 8) 0 3) 0) (logbitp 7 (r 5)))
+               (* (logand (vce 4) 255) 2) (- 7 (bit-field (vce 8) 0 3)))
+  (huc6270-map b-map tile1 vram1 32 (and (logbitp 13 (vce 0)) (/= (bit-field (vce 8) 6 3) 0) (logbitp 7 (r 37)))
+               (* (bit-field (vce 4) 8 8) 2) (- 7 (bit-field (vce 8) 6 3))))

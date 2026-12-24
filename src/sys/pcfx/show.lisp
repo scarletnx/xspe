@@ -3,4 +3,5 @@
 
 (in-package :sys.pcfx)
 
-(define-picture-show pcfx-show (pcfx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/huc6270/vdc.lisp, run by the graphics chip on what each line saw (vdc.lisp)
+(define-picture-show pcfx-show (pcfx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::huc6270-vdc-pair-nodes :rows vce-rows)

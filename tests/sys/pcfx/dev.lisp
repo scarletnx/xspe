@@ -85,7 +85,7 @@
   (vce-write16 0 #x00) (vce-write16 4 #x3000)     ; enable VDC-A & VDC-B
   (vce-write16 0 #x04) (vce-write16 4 #x0000)     ; palette offsets = 0
   (vce-write16 0 #x08) (vce-write16 4 #x0081)     ; VDC-A BG prio=1, VDC-B BG prio=2
-  (vce-render-line 0)
+  (vce-scanline 0)
   (chk "comp-vdca-only" (screen-pixel 4 0) (yuv844-to-rgb888 #x505F))
   (chk "comp-vdcb-wins" (screen-pixel 12 0) (yuv844-to-rgb888 #x9632))
   (chk "comp-backdrop"  (screen-pixel 100 0) (yuv844-to-rgb888 #x20F7))
