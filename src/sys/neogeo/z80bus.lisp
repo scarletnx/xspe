@@ -1,6 +1,5 @@
 ;;;; z80bus.lisp - Neo Geo Z80 sound CPU (4 MHz): M1 ROM banking, 2 KiB RAM, 68000 sound latch, YM2610 stubs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Z80 memory map:
 ;;;;   0000h-7FFFh  M1 ROM fixed 32 KiB
@@ -20,25 +19,33 @@
 (in-package :sys.neogeo)
 
 (declaim (type u64 *z80-master*)
-         (type u8 *sound-cmd* *sound-reply* *z80-nmi-en* *ym-addr0* *ym-addr1*
-               *z80-bank0* *z80-bank1* *z80-bank2* *z80-bank3*))
+         (type u8 *z80-nmi-en* *z80-bank0* *z80-bank1* *z80-bank2* *z80-bank3*))
 
 (defparameter *z80-master* 0)
-(defparameter *sound-cmd* 0)
-(defparameter *sound-reply* 0)
 (defparameter *z80-nmi-en* 1)
-(defparameter *ym-addr0* 0)
-(defparameter *ym-addr1* 0)
 (defparameter *z80-bank0* 2)            ; default linear mapping: 8000h -> bank 2 (16 KiB)
 (defparameter *z80-bank1* 6)            ; C000h -> bank 6 (8 KiB)
 (defparameter *z80-bank2* 14)           ; E000h -> bank 14 (4 KiB)
 (defparameter *z80-bank3* 30)           ; F000h -> bank 30 (2 KiB)
 
+;; the Z80's ports, the low byte of the port address
+(defdevice z80-ports :size #x100 :width 8 :rest #xFF)
+(defdevreg z80-ports command #x00 :var *sound-cmd*       ; a read takes the NMI back, a write clears it
+  :read (progn (setf (z80-nmi *z80*) 0) *sound-cmd*) :read-acts t :write ((setq *sound-cmd* 0)))
+(defdevreg z80-ports ym-addr0 #x04 :var *ym-addr0* :read 0)       ; the YM2610 is a stub: its status reads ready
+(defdevreg z80-ports ym-data0 #x05 :access :ro :read 0)
+(defdevreg z80-ports ym-addr1 #x06 :var *ym-addr1* :read 0)
+(defdevreg z80-ports ym-data1 #x07 :access :ro :read 0)
+(defdevreg z80-ports nmi-on  #x08 :access :wo :place *z80-nmi-en* :write ((setq *z80-nmi-en* 1)))
+(defdevreg z80-ports reply   #x0C :access :wo :var *sound-reply*)
+(defdevreg z80-ports nmi-off #x18 :access :wo :place *z80-nmi-en* :write ((setq *z80-nmi-en* 0)))
+(define-device-access z80-ports :read z80-port-read :write z80-port-write)
+
 (defun z80-power-on ()
   (z80-reset *z80*)
-  (setq *z80-master* 0 *z80-insns* 0 *sound-cmd* 0 *sound-reply* 0
-        *z80-nmi-en* 1 *ym-addr0* 0 *ym-addr1* 0
+  (setq *z80-master* 0 *z80-insns* 0 *z80-nmi-en* 1
         *z80-bank0* 2 *z80-bank1* 6 *z80-bank2* 14 *z80-bank3* 30)
+  (z80-ports-registers-reset)
   (dotimes (i #x800) (mem-write 8 (+ +zram+ i) 0))
   nil)
 
@@ -93,32 +100,18 @@
   nil)
 
 (defun z80-io-read8 (port)
+  "a read of ports 08h-0Bh selects a ROM bank by the port address's high byte; the others are Z80-PORTS'"
   (declare (type u32 port))
-  (let ((lo (logand port #xFF))
-        (hi (logand (ash port -8) #xFF)))
-    (declare (type u8 lo hi))
-    (case lo
-      (#x00 (setf (z80-nmi *z80*) 0) *sound-cmd*)
-      ((#x04 #x06) 0)                   ; YM2610 status: ready
-      ((#x05 #x07) 0)
+  (let ((hi (logand (ash port -8) #xFF)))
+    (declare (type u8 hi))
+    (case (logand port #xFF)
       (#x08 (setq *z80-bank3* (logand hi #xFF)) 0)
       (#x09 (setq *z80-bank2* (logand hi #x7F)) 0)
       (#x0A (setq *z80-bank1* (logand hi #x3F)) 0)
       (#x0B (setq *z80-bank0* (logand hi #x1F)) 0)
-      (t #xFF))))
+      (t (z80-port-read port)))))
 
 (defun z80-io-write8 (port v)
   (declare (type u32 port) (type u8 v))
-  (let ((lo (logand port #xFF)))
-    (declare (type u8 lo))
-    (case lo
-      (#x00 (setq *sound-cmd* 0))
-      (#x04 (setq *ym-addr0* v))
-      (#x05 nil)
-      (#x06 (setq *ym-addr1* v))
-      (#x07 nil)
-      (#x08 (setq *z80-nmi-en* 1))
-      (#x0C (setq *sound-reply* v))
-      (#x18 (setq *z80-nmi-en* 0))
-      (t nil)))
+  (z80-port-write port v)
   nil)
