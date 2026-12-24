@@ -34,7 +34,7 @@
    #:tmio-sd-set-inserted #:tmio-sd-set-absent-quiet
    #:*tmio-sd-len* #:*tmio-sd-fh* #:*tmio-sd-size* #:*tmio-sd-inserted*
    #:tmio-read-sector #:tmio-write-sector
-   #:lle-io-read #:lle-io-write #:lle-read8 #:lle-read16 #:lle-read32
+   #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
    ;; Boot & Execution Loop
 #:lle-reset #:lle-coldboot-reset #:lle-parse-firm #:lle-load-firm-mem
