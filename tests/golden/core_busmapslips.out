@@ -98,3 +98,9 @@
   DEFBUSMAP T1: what T2-BUS does before a read has V, and nothing is read yet
 (defbusmap t1 (:bits 16 :sizes (32) :order :be :open 0 :aligned t :for ((t2-bus :width 16))) (ram 0 #x100 :ram 0))
   DEFBUSMAP T1: T2-BUS has 32 bits, :width 16 and no access of 16
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :befor (foo a)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :for T2-BUS has no word :BEFOR
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :none (16 0)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :for T2-BUS's :none (16 0) is not ((BITS ..) FORM)
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :none ((8 16) 0)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :for T2-BUS has accesses of 8 bits and has none (:none)

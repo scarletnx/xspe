@@ -50,3 +50,6 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :fetch (t1-fetch 16)) (dev 0 #x100 :read 0 :width 8 :fetch t))
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :before (foo v)))) (ram 0 #x100 :ram 0))
 (defbusmap t1 (:bits 16 :sizes (32) :order :be :open 0 :aligned t :for ((t2-bus :width 16))) (ram 0 #x100 :ram 0))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :befor (foo a)))) (ram 0 #x100 :ram 0))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :none (16 0)))) (ram 0 #x100 :ram 0))
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :none ((8 16) 0)))) (ram 0 #x100 :ram 0))

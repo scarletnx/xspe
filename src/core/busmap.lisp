@@ -105,6 +105,8 @@
 ;;;;                    CPU buses that reach this map: how many address lines each brings, :width as a line's, and
 ;;;;                    what comes with each of its accesses, what it costs or a chip that sees them all: :before,
 ;;;;                    :before-read, :before-write, :after, :after-read, :after-write, forms with A, BYTES, GIVEN and V
+;;;;                    :none ((N ..) FORM): the accesses of N bits, that the CPU's code names and the CPU has not: they
+;;;;                    reach no line, FORM is what one does (a bus error), and a read gives its value
 ;;;;
 ;;;; :read and :write hold no IF, COND or CASE: a decision about the address is a line, one about the state a :when,
 ;;;; one about the device the device's (DEFDEVICE, devreg.lisp). What does not fit stays by hand with its reason
@@ -625,6 +627,15 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
       (when open (unless (<= 0 open 255) (error "DEFBUSMAP ~S: :open ~S is no byte" prefix open)))
       (when (and lanes (not aligned))
         (error "DEFBUSMAP ~S: say :aligned: a write of ~D bits gives the data lines (DEFBUS :lanes), and one that crosses them has none" prefix (first lanes)))
+      (dolist (f for)
+        (loop for (key) on (if (consp f) (rest f)) by #'cddr
+              unless (member key '(:bits :sizes :width :none :before :before-read :before-write :after :after-read :after-write))
+                do (error "DEFBUSMAP ~S: :for ~S has no word ~S" prefix (first f) key))
+        (let ((none (and (consp f) (getf (rest f) :none))) (own (and (consp f) (getf (rest f) :sizes sizes))))
+          (when (and none (not (and (= (length none) 2) (consp (first none)) (subsetp (first none) '(8 16 32 64 128)))))
+            (error "DEFBUSMAP ~S: :for ~S's :none ~S is not ((BITS ..) FORM)" prefix (first f) none))
+          (when (intersection (first none) own)
+            (error "DEFBUSMAP ~S: :for ~S has accesses of ~D bits and has none (:none)" prefix (first f) (first (intersection (first none) own))))))
       (dolist (l all) (bus-watch-check prefix l))
       (let ((l (and (not fetch) (find-if (lambda (l) (bl l :fetch)) all))))
         (when l (error "DEFBUSMAP ~S: ~S has a :fetch, and the map makes no function of it" prefix (bl-name l))))
@@ -680,6 +691,12 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                          (cpu-width (getf how :width 128)) (lanes (bus-data-lanes cpu)) (write (eq dir :write))
                          (own (mapcar (lambda (n) (cons n (bus-fn cpu (symbol-name dir) n)))
                                       (sort (copy-list (getf how :sizes sizes)) #'<))))
+                    (dolist (n (first (getf how :none)))
+                      (push (bus-access-defun
+                             (bus-fn cpu (symbol-name dir) n) dir n
+                             (bus-put (second (getf how :none)) `(("A" . a) ("BYTES" . ,(floor n 8)) ("GIVEN" . given)))
+                             mask order :lanes (and write (member n lanes)))
+                            forms))
                     (dolist (e own)
                       (let* ((n (car e))
                              (names-of `(("A" . ,(if (= 0 (dropped n)) 'a `(logand a ,(logandc2 mask (dropped n))))) ("BYTES" . ,(floor n 8)) ("GIVEN" . a)
