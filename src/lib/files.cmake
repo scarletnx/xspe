@@ -45,7 +45,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/aes-gcm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/mac.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/sha256.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/adlerhw.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/adler.lisp
     ${CMAKE_CURRENT_LIST_DIR}/decomphw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/inflate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gdeflate.lisp
