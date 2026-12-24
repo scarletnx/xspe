@@ -45,7 +45,8 @@
 ;;;;     :read FORM               ; the value read, in place of the stored one
 ;;;;     :read-acts t             ; a read changes something (a semaphore, a FIFO). Without it a read is taken to change nothing
 ;;;;     :moves t                 ; what is read moves with time alone, with no access and no event between (a clock, the bytes
-;;;;                              ; left of a sound). Without it the value stands still until one of the two
+;;;;                              ; left of a sound), computed by :read or stored by the device's own step (a count
+;;;;                              ; that goes down). Without it the value stands still until one of the two
 ;;;;     :write (FORM ...)        ; what a write does, after the value is stored
 ;;;;     :replaces t)             ; the register of this name that the included device has
 ;;;;
@@ -294,8 +295,7 @@ a function's macros may be expanded when it is first called)"
           (when (and keep fields) (error "~A: :keep and :fields both say what a write stores" where))
           (when (and keep (eq access :ro)) (error "~A: :keep ~X, and a write to a :ro register stores nothing" where keep))
           (when (and read-acts (not read-p)) (error "~A: :read-acts, and no :read says what a read does" where))
-          (when (and moves (or (eq access :wo) (not (or read-p (find :is fields :key #'fourth)))))
-            (error "~A: :moves, and nothing computes what a read gives" where))
+          (when (and moves (eq access :wo)) (error "~A: :moves, and a :wo register reads the device's :rest (:rest-moves)" where))
           (when (and read-p (eq access :wo)) (error "~A: a :wo register reads the device's :rest, and here is :read" where))
           (let* ((fs (mapcar (lambda (f) (parse-field where f width)) fields))
                  (r (list :name name :owner (first d) :width width :offset base :count count :indexed (consp offset) :stride stride :dims (or dims (list (list count stride))) :unit unit
