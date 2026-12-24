@@ -56,7 +56,6 @@ coprocessor src/sys/ps1/mdec.lisp
 coprocessor src/sys/ps2/ipu.lisp
 device src/sys/ctr/gpu.lisp
 device src/sys/dkong/sound.lisp
-device src/sys/williams/video.lisp
 picture src/dev/gpu/nvgpu/blit.lisp
 picture src/dev/video/tms9918/tms9918.lisp
 picture src/dev/video/vga/draw.lisp
