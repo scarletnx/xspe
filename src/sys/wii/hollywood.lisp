@@ -270,63 +270,52 @@
 
 ;; the two full-speed USB controllers; the lle kit has the shared OHCI in their place (lle/usb.lisp)
 (declaim (notinline hw-ohci-read hw-ohci-write))
+(defun hw-ohci-command (i v)
+  "HcCommandStatus written: HCR (bit 0) self-clears and resets controller I's state"
+  (declare (type u32 i v))
+  (cond ((/= (logand v 1) 0)
+         (setf (aref *hw-ohci-ctrl* i) 0
+               (aref *hw-ohci-cmdsts* i) 0
+               (aref *hw-ohci-intsts* i) 0
+               (aref *hw-ohci-intena* i) 0
+               (aref *hw-ohci-hcca* i) 0
+               (aref *hw-ohci-fminterval* i) 0
+               (aref *hw-ohci-rhstatus* i) 0
+               (aref *hw-ohci-rhport* (ash i 1)) 0
+               (aref *hw-ohci-rhport* (+ (ash i 1) 1)) 0)
+         (hw-ohci-update-irq i))
+        (t (setf (aref *hw-ohci-cmdsts* i) v)))
+  nil)
+
+;; the registers of either full-speed controller, HC 0 or 1 (UNVERIFIED live)
+(defdevice hw-ohci-regs :size #x10000 :aligned t :with ((hc u32))
+  :rest (progn (io-unknown +dev-hw+ off 32 0 0) 0)
+  :rest-write ((io-unknown +dev-hw+ off 32 1 v)))
+(defdevreg hw-ohci-regs revision   #x00 :access :ro :read #x00000010) ; 1.0
+(defdevreg hw-ohci-regs control    #x04 :place (aref *hw-ohci-ctrl* hc))
+(defdevreg hw-ohci-regs cmdstatus  #x08 :place (aref *hw-ohci-cmdsts* hc) :access :ro :write ((hw-ohci-command hc v)))
+(defdevreg hw-ohci-regs intstatus  #x0C :place (aref *hw-ohci-intsts* hc) :fields ((causes 0 32 :w1c))
+  :write ((hw-ohci-update-irq hc)))
+(defdevreg hw-ohci-regs intenable  #x10 :place (aref *hw-ohci-intena* hc) :fields ((causes 0 32 :w1s))
+  :write ((hw-ohci-update-irq hc)))
+(defdevreg hw-ohci-regs intdisable #x14 :place (aref *hw-ohci-intena* hc) :fields ((causes 0 32 :w1c)) ; reads as intenable
+  :write ((hw-ohci-update-irq hc)))
+(defdevreg hw-ohci-regs hcca       #x18 :place (aref *hw-ohci-hcca* hc))
+(defdevreg hw-ohci-regs fminterval #x34 :place (aref *hw-ohci-fminterval* hc))
+(defdevreg hw-ohci-regs rhdesca    #x48 :access :ro :read #x00000002) ; 2 ports
+(defdevreg hw-ohci-regs rhstatus   #x50 :place (aref *hw-ohci-rhstatus* hc))
+(defdevreg hw-ohci-regs rhport     (#x54 :count 2) :place (aref *hw-ohci-rhport* (+ (ash hc 1) i)))
+(define-device-access hw-ohci-regs)
+
 (defun hw-ohci-read (off)
   "minimal OHCI registers (UNVERIFIED live)"
   (declare (type u32 off))
-  (let ((i (if (< off #x60000) 0 1))
-        (r (logand off #xFFFF)))
-    (declare (type u32 i r))
-    (cond ((= r #x00) #x00000010) ; HcRevision 1.0
-          ((= r #x04) (aref *hw-ohci-ctrl* i))
-          ((= r #x08) (aref *hw-ohci-cmdsts* i))
-          ((= r #x0C) (aref *hw-ohci-intsts* i))
-          ((or (= r #x10) (= r #x14)) (aref *hw-ohci-intena* i))
-          ((= r #x18) (aref *hw-ohci-hcca* i))
-          ((= r #x34) (aref *hw-ohci-fminterval* i))
-          ((= r #x48) #x00000002) ; HcRhDescriptorA (2 ports)
-          ((= r #x50) (aref *hw-ohci-rhstatus* i))
-          ((or (= r #x54) (= r #x58))
-           (aref *hw-ohci-rhport* (+ (ash i 1) (ash (- r #x54) -2))))
-          (t (io-unknown +dev-hw+ off 32 0 0) 0))))
+  (hw-ohci-regs-read (if (< off #x60000) 0 1) off))
 
 (defun hw-ohci-write (off v)
   "minimal OHCI registers (UNVERIFIED live)"
   (declare (type u32 off v))
-  (let ((i (if (< off #x60000) 0 1))
-        (r (logand off #xFFFF)))
-    (declare (type u32 i r))
-    (cond ((= r #x00) nil)       ; HcRevision is read-only
-          ((= r #x04) (setf (aref *hw-ohci-ctrl* i) v))
-          ((= r #x08)
-           (cond ((/= (logand v 1) 0) ; HCR self-clears and resets controller state
-                  (setf (aref *hw-ohci-ctrl* i) 0
-                        (aref *hw-ohci-cmdsts* i) 0
-                        (aref *hw-ohci-intsts* i) 0
-                        (aref *hw-ohci-intena* i) 0
-                        (aref *hw-ohci-hcca* i) 0
-                        (aref *hw-ohci-fminterval* i) 0
-                        (aref *hw-ohci-rhstatus* i) 0
-                        (aref *hw-ohci-rhport* (ash i 1)) 0
-                        (aref *hw-ohci-rhport* (+ (ash i 1) 1)) 0)
-                  (hw-ohci-update-irq i))
-                 (t (setf (aref *hw-ohci-cmdsts* i) v))))
-          ((= r #x0C)            ; HcInterruptStatus is W1C
-           (setf (aref *hw-ohci-intsts* i) (logandc2 (aref *hw-ohci-intsts* i) v))
-           (hw-ohci-update-irq i))
-          ((= r #x10)            ; HcInterruptEnable is W1S
-           (setf (aref *hw-ohci-intena* i) (logior (aref *hw-ohci-intena* i) v))
-           (hw-ohci-update-irq i))
-          ((= r #x14)            ; HcInterruptDisable is W1C on enable mask
-           (setf (aref *hw-ohci-intena* i) (logandc2 (aref *hw-ohci-intena* i) v))
-           (hw-ohci-update-irq i))
-          ((= r #x18) (setf (aref *hw-ohci-hcca* i) v))
-          ((= r #x34) (setf (aref *hw-ohci-fminterval* i) v))
-          ((= r #x48) nil)       ; HcRhDescriptorA is read-only
-          ((= r #x50) (setf (aref *hw-ohci-rhstatus* i) v))
-          ((or (= r #x54) (= r #x58))
-           (setf (aref *hw-ohci-rhport* (+ (ash i 1) (ash (- r #x54) -2))) v))
-          (t (io-unknown +dev-hw+ off 32 1 v))))
-  nil)
+  (hw-ohci-regs-write (if (< off #x60000) 0 1) off v))
 
 (defun hw-di-irq (on)
   "assert +HW-IRQ-DI+ (bit 2) in *HW-ARM-IRQ-FLAG* when DI raises an interrupt (UNVERIFIED live)"
