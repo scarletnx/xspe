@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Toaplan 1 68000 24-bit memory map, video/sound/JAMMA wiring.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 68000 memory map:
 ;;;;   000000h-07FFFFh  512 KiB Program ROM
@@ -28,64 +27,45 @@
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   nil)
 
-(defun tp1-prom-read8 (off)
+;; The shared RAM is read and written after the Z80 has caught up with the 68000
+(defun tp1-shram-read (off)
   (declare (type u32 off))
-  (if (> *prom-size* 0)
-      (mem-read 8 (+ +prom+ (mod off *prom-size*)))
-      0))
+  (z80-catch-up)
+  (mem-read 8 (+ +shram+ off)))
 
-(defun tp1-read8 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((< addr #x080000) (tp1-prom-read8 addr))
-      ((and (>= addr #x080000) (< addr #x090000)) (mem-read 8 (+ +ram+ (- addr #x080000))))
-      ((and (>= addr #x0C0000) (< addr #x0C0800)) (mem-read 8 (+ +palram+ (- addr #x0C0000))))
-      ((and (>= addr #x100000) (< addr #x110000)) (mem-read 8 (+ +tmap+ (- addr #x100000))))
-      ((and (>= addr #x140000) (< addr #x140800)) (mem-read 8 (+ +sprram+ (- addr #x140000))))
-      ((and (>= addr #x180000) (< addr #x180020))
-       (let ((w (aref *vid-regs* (ash (logand addr #x1F) -1))))
-         (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-      ((and (>= addr #x1C0000) (< addr #x1C0800))
-       (z80-catch-up)
-       (mem-read 8 (+ +shram+ (- addr #x1C0000))))
-      ((and (>= addr #x1E0000) (< addr #x1E0010))
-       (let ((w (case (logand addr #x0E) (0 *jamma-p1*) (2 *jamma-p2*) (4 *jamma-sys*) (t *jamma-dip*))))
-         (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-      (t #xFF))))
+(defun tp1-shram-write (off v)
+  (declare (type u32 off) (type u8 v))
+  (z80-catch-up)
+  (mem-write 8 (+ +shram+ off) v)
+  nil)
 
+;; the video registers and the inputs are words, their high byte at the even address
+(defbusmap tp1 (:bits 24 :sizes (8) :open #xFF)
+  (prom    #x000000 #x80000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
+  (no-prom #x000000 #x80000 :read 0)
+  (ram     #x080000 #x10000 :ram +ram+ :after-write (code-line-check a))
+  (palram  #x0C0000 #x00800 :ram +palram+)
+  (tmap    #x100000 #x10000 :ram +tmap+)
+  (sprram  #x140000 #x00800 :ram +sprram+)
+  (vid-hi  (:decode #xFFFFE1 #x180000) :value (ldb (byte 8 8) (aref *vid-regs* (ash off -1))))
+  (vid-lo  (:decode #xFFFFE1 #x180001) :value (ldb (byte 8 0) (aref *vid-regs* (ash off -1))))
+  (shram   #x1C0000 #x00800 :read (tp1-shram-read off) :write (tp1-shram-write off v))
+  (p1-hi   #x1E0000 1 :value (ldb (byte 8 8) *jamma-p1*) :access :ro)
+  (p1-lo   #x1E0001 1 :value (ldb (byte 8 0) *jamma-p1*) :access :ro)
+  (p2-hi   #x1E0002 1 :value (ldb (byte 8 8) *jamma-p2*) :access :ro)
+  (p2-lo   #x1E0003 1 :value (ldb (byte 8 0) *jamma-p2*) :access :ro)
+  (sys-hi  #x1E0004 1 :value (ldb (byte 8 8) *jamma-sys*) :access :ro)
+  (sys-lo  #x1E0005 1 :value (ldb (byte 8 0) *jamma-sys*) :access :ro)
+  (dip-hi  (:decode #xFFFFF1 #x1E0000) :value (ldb (byte 8 8) *jamma-dip*) :access :ro)
+  (dip-lo  (:decode #xFFFFF1 #x1E0001) :value (ldb (byte 8 0) *jamma-dip*) :access :ro))
+
+;;; BY HAND (#1259): a word drops A0 and is its two bytes, the even one first. Wanted: a DEFBUSMAP word for a bus
+;;; that drops the low address bits of a wide access.
 (defun tp1-read16 (a)
   (declare (type u32 a))
   (let ((addr (logand a #xFFFFFE)))
     (declare (type u32 addr))
     (logior (ash (tp1-read8 addr) 8) (tp1-read8 (+ addr 1)))))
-
-(defun tp1-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((and (>= addr #x080000) (< addr #x090000))
-       (let ((off (- addr #x080000)))
-         (declare (type u32 off))
-         (mem-write 8 (+ +ram+ off) v)
-         (code-line-check addr)))
-      ((and (>= addr #x0C0000) (< addr #x0C0800)) (mem-write 8 (+ +palram+ (- addr #x0C0000)) v))
-      ((and (>= addr #x100000) (< addr #x110000)) (mem-write 8 (+ +tmap+ (- addr #x100000)) v))
-      ((and (>= addr #x140000) (< addr #x140800)) (mem-write 8 (+ +sprram+ (- addr #x140000)) v))
-      ((and (>= addr #x180000) (< addr #x180020))
-       (let* ((idx (ash (logand addr #x1F) -1))
-              (cur (aref *vid-regs* idx)))
-         (setf (aref *vid-regs* idx)
-               (if (= (logand addr 1) 0)
-                   (logior (ash (the u16 v) 8) (logand cur #xFF))
-                   (logior (logand cur #xFF00) v)))))
-      ((and (>= addr #x1C0000) (< addr #x1C0800))
-       (z80-catch-up)
-       (mem-write 8 (+ +shram+ (- addr #x1C0000)) v))
-      (t nil)))
-  nil)
 
 (defun tp1-write16 (a v)
   (declare (type u32 a) (type u16 v))
