@@ -2,8 +2,9 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950] ranges.tex (all of [ranges]): names, template parameters, constraints, signatures,
 ;;;; noexcept, constexpr, explicit, nodiscard and clause names of the synopses, and the bodies against Effects and
-;;;; Returns, read once by hand. No body was run or compiled. Not read: the iterator adaptors that the views name
-;;;; (counted_iterator, common_iterator, const_iterator), which are <iterator>'s.
+;;;; Returns, from one reading; the bodies were not compared again once written, and none was compiled or run.
+;;;; Not read: the iterator adaptors that the views name (counted_iterator, common_iterator, const_iterator), which
+;;;; are <iterator>'s.
 ;;;; Not written (:refused at the place): the iterators of zip_transform_view and adjacent_transform_view, the
 ;;;; iterator and end of cartesian_product_view, iter_swap of zip and adjacent, iter_move and iter_swap of
 ;;;; join_with_view, its converting iterator constructor, chunk_by's find-prev, the template template forms of
@@ -18,7 +19,7 @@
 (in-package :libcxx)
 
 (defcxx "ranges" (:clause "[ranges]" :uses ("type_traits" "concepts" "utility" "iterator" "optional" "memory" "tuple"
-                                           "functional" "array" "variant" "compare" "initializer_list" "algorithm"))
+                                           "functional" "variant" "compare" "initializer_list"))
   (:namespace "std"
     (:needs :concept "copyable" (:header "concepts" :arity 1 :clause "[concepts.object]"))
     (:needs :concept "totally_ordered" (:header "concepts" :arity 1 :clause "[concept.totallyordered]"))
@@ -35,6 +36,7 @@
     (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))
     (:needs :class "char_traits" (:header "string" :arity 1 :clause "[char.traits]"))
 
+    (:needs :class "array" (:header "array" :clause "[array]"))
     (:needs :class "tuple_size" (:header "tuple" :clause "[tuple.helper]"))
     (:needs :class "tuple_element" (:header "tuple" :clause "[tuple.helper]"))
 
@@ -48,6 +50,12 @@
     (:namespace "ranges"
       (:needs :object "find_if" (:header "algorithm" :clause "[alg.find]"))
       (:needs :object "find_if_not" (:header "algorithm" :clause "[alg.find]"))
+      (:needs :object "find" (:header "algorithm" :clause "[alg.find]"))
+      (:needs :object "search" (:header "algorithm" :clause "[alg.search]"))
+      (:needs :object "mismatch" (:header "algorithm" :clause "[mismatch]"))
+      (:needs :object "adjacent_find" (:header "algorithm" :clause "[alg.adjacent.find]"))
+      (:needs :object "copy" (:header "algorithm" :clause "[alg.copy]"))
+      (:needs :object "min" (:header "algorithm" :clause "[alg.min.max]"))
       ;; ---- [range.access]: the customisation point objects ---------------------------------------------------------
       ;; (t (:rref T)) is the draft's t, the reified object; T is a reference exactly when E is an lvalue
       (:concept "__may_access" (:clause "[range.access.general]" :template ((:type T)))
@@ -3214,12 +3222,12 @@
          (:method "size" () :auto (:constexpr t :requires ("sized_range" V))
            (let ((sz ("ranges::size" (@ "base_"))))
              (declare (type :auto sz))
-             (op "-=" sz ("std::min" sz (cast (:decltype sz) (- N 1))))
+             (op "-=" sz ("ranges::min" sz (cast (:decltype sz) (- N 1))))
              (ret sz)))
          (:method "size" () :auto (:const t :constexpr t :requires ("sized_range" (:const V)))
            (let ((sz ("ranges::size" (@ "base_"))))
              (declare (type :auto sz))
-             (op "-=" sz ("std::min" sz (cast (:decltype sz) (- N 1))))
+             (op "-=" sz ("ranges::min" sz (cast (:decltype sz) (- N 1))))
              (ret sz)))))
       (:variable "enable_borrowed_range" :bool
         (:clause "[range.adjacent.view]" :template ((:type V) (:value N :size)) :specializes (("adjacent_view" V N))
