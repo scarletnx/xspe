@@ -6,7 +6,6 @@ bus src/sys/neogeo/z80bus.lisp
 bus src/sys/ps3/hw/mem.lisp
 bus src/sys/q35/isa.lisp
 bus src/sys/xbox/ports.lisp
-commands src/dev/audio/msm6295/msm6295.lisp
 commands src/dev/audio/sb16/dsp.lisp
 commands src/dev/bus/css/css.lisp
 commands src/dev/bus/virtio/ccw.lisp
