@@ -1446,6 +1446,7 @@ foreach(area
         os/dragonfly
         os/dos
         os/sysv
+        os/solaris
         sys/ps3
         os/horizon
         sys/ounce
