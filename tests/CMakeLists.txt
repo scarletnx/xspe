@@ -2409,6 +2409,9 @@ if(Python3_Interpreter_FOUND)
             --jobs ${XSPE_CTIL_WORKERS} ${_cm_cache_args})
         add_test(NAME ci_check_machines_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-machines.py $<TARGET_FILE:ctil>)
+        # the sweep that compares a machine's decode with the one it replaces, on a toy machine with planted faults
+        add_test(NAME ci_access_sweep COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-access-sweep.py $<TARGET_FILE:ctil>)
         add_test(NAME ci_check_reads_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-reads.py $<TARGET_FILE:ctil>)
         add_test(NAME ci_check_recompilers_selftest COMMAND ${Python3_EXECUTABLE}
