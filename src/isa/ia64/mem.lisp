@@ -69,10 +69,8 @@
     (when (= (aref (ia64-alat-tag cpu) i) (+ tag 1)) (setf (aref (ia64-alat-tag cpu) i) 0)))
   0)
 
-(defun ia64-alat-write (cpu tag addr size)
+(defsemantics ia64 ia64-alat-write ((tag (unsigned-byte 16)) (addr (unsigned-byte 64)) (size (unsigned-byte 8)))
   "an entry for TAG at ADDR of SIZE bytes, replacing TAG's; 0"
-  (declare (type ia64 cpu) (type (unsigned-byte 16) tag) (type (unsigned-byte 64) addr)
-           (type (unsigned-byte 8) size))
   (with-isa (ia64)
     (ia64-alat-inval cpu tag)
     (let ((k (ia64-alat-next cpu)))
