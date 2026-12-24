@@ -31,8 +31,7 @@
 
 (in-package :isa.cdc60)
 
-(defun cdc60-exchange (cpu a toggle)
-  (declare (type cdc60 cpu) (type (unsigned-byte 32) a) (type (unsigned-byte 8) toggle))
+(defcdc60sem cdc60-exchange ((a (unsigned-byte 32)) (toggle (unsigned-byte 8)))
   (let ((a (wrap 18 a)))
     (if (>= (+ a #o20) (cdc60-cmwords cpu))
         (the (unsigned-byte 8) 0)

@@ -70,3 +70,7 @@
      (defmodel ,name :family cdc60 ,@props)
      (defisa ,name :width 30 :endian :big :state cdc60
        :doc ,(format nil "CDC 60-bit central processor, the model ~(~A~)" name))))
+
+(defmacro defcdc60sem (name (&rest params) &body body)
+  "DEFSEMANTICS for the models' one state, in the first model's ISA"
+  `(defsemantics ,(cdc60-model-isa (first (cdc60-models))) ,name ,params ,@body))
