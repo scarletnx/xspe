@@ -19,6 +19,7 @@ Package `ISA.RDP` (uses `CL` and `CORE`). Pair name: `rdp`.
 | `state.lisp` | the machine (`rdp`): render state, the eight tiles (SoA), TMEM, the command buffer, the counters, RDRAM's hidden bits and their accessors; the per-primitive context (`rpx`); the tables (coverage, blender divider, Z format, dither) |
 | `tmem.lisp` | Load Block, Load Tile, Load TLUT one 64-bit word a step; the texture unit: shift, clamp, mirror, mask, every format and size, TLUT, point and bilinear (three-tap) filter, mid-texel, the convert unit (YUV); copy mode's texels |
 | `pixel.lisp` | the pixel pipeline: colour and Z image access, Z compress and test (the four Z modes), the combiner (one or two cycles), chroma key, coverage and alpha, alpha compare, the blender and its divider, dither (magic square, Bayer, noise) |
+| `prim.lisp` | a primitive's edges and attributes from its command, as instructions (`rdp-setup`) |
 | `raster.lisp` | the rasteriser: the edge walker (quarter rows, the chip's bit tests), coverage, attribute setup and correction, spans; triangles, fill and texture rectangles, fill and copy mode; the fill-mode triangle queue (LLE) |
 | `cmd.lisp` | `defisa rdp`, `defrdp` (an encoding plus the words the command takes), every command |
 | `exec.lisp` | `rdp-words`, `rdp-execute`, `rdp-run`, `rdp-process`, `rdp-sync-full`, `rdp-flush`; the tail (LLE) |

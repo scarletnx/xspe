@@ -20,6 +20,10 @@ xspe_eval_test(rdp_gaps ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/asm.lisp ${rdp_t}/draw
     ${rdp_t}/run.lisp)
 xspe_lower_test(rdp_gaps ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/asm.lisp ${rdp_t}/draw.lisp ${rdp_t}/gaps.lisp)
 
+# A primitive's set-up as instructions (src/isa/rdp/prim.lisp) against how it was written by hand, on random commands
+xspe_eval_test(rdp_setup ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/setup.lisp ${rdp_t}/run.lisp)
+xspe_lower_test(rdp_setup ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/setup.lisp)
+
 # A pixel's rules as instructions (src/isa/rdp/rules.lisp) against the reference (pixel.lisp) on random states, and
 # each one left out in turn (tests/grv/judge.lisp); no GPU
 set(rdp_pixel ${XSPE_CORE} ${XSPE_RDP} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

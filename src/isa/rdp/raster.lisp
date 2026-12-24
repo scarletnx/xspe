@@ -509,56 +509,29 @@
 
 ;;; ---- primitives -----------------------------------------------------------------------------
 
-(defun clear-edges (px)
-  (declare (type rpx px))
-  (dotimes (k 8)
-    (setf (aref (px-e-v px) k) 0 (aref (px-e-dx px) k) 0 (aref (px-e-de px) k) 0 (aref (px-e-dy px) k) 0))
-  (setf (px-e-dxhdy px) 0 (px-e-dxmdy px) 0 (px-e-dxldy px) 0 (px-e-dxneg px) 0)
-  nil)
-
-(defun parse-attr (rdp index base lane same)
-  "lane LANE of an attribute block of eight words from BASE of the command (or, SAME, all eight
-   the command's first): words 0/2 the integer/fraction of the value, 1/3 of d/dx, 4/6 d/de,
-   5/7 d/dy"
-  (declare (type rdp rdp) (type u8 index base lane same))
-  (let* ((px (rdp-px rdp)) (cmd (rdp-cmd rdp)) (sh (- 48 (* 16 lane))))
-    (macrolet ((half (i) `(ldb (byte 16 sh) (aref cmd (if (on same) 0 (+ base ,i))))))
-      (setf (aref (px-e-v px) index) (sext 32 (logior (ash (half 0) 16) (half 2)))
-            (aref (px-e-dx px) index) (sext 32 (logior (ash (half 1) 16) (half 3)))
-            (aref (px-e-de px) index) (sext 32 (logior (ash (half 4) 16) (half 6)))
-            (aref (px-e-dy px) index) (sext 32 (logior (ash (half 5) 16) (half 7)))))
-    nil))
+(defvar *setup* (make-rdpp))
+(declaim (type rdpp *setup*))
 
 (defun triangle-setup (rdp op)
   "the edges and attributes of a triangle command (OP 08h-0Fh: shade, texture, Z) in the
    command buffer into the primitive's context (PX-E-...); a host pair reads them there"
   (declare (type rdp rdp) (type u8 op))
-  (let* ((px (rdp-px rdp)) (cmd (rdp-cmd rdp))
-         (w0 (aref cmd 0)) (w1 (aref cmd 1)) (w2 (aref cmd 2)) (w3 (aref cmd 3))
-         (yh (sext 14 (ldb (byte 14 0) w0))))
-    (clear-edges px)
-    (setf (px-flip px) (ldb (byte 1 55) w0)
-          (px-e-yl px) (sext 14 (ldb (byte 14 32) w0)) (px-e-ym px) (sext 14 (ldb (byte 14 16) w0))
-          (px-e-yh px) yh (px-e-ystart px) (logand yh (lognot 3))
-          (px-e-xl px) (sext 28 (ldb (byte 32 32) w1)) (px-e-xh px) (sext 28 (ldb (byte 32 32) w2))
-          (px-e-xm px) (sext 28 (ldb (byte 32 32) w3))
-          (px-e-dxldy px) (sext 30 w1) (px-e-dxhdy px) (sext 30 w2) (px-e-dxmdy px) (sext 30 w3)
-          (px-e-dxneg px) (ldb (byte 1 31) w2))
-    (let ((q 4))
-      (declare (type u8 q))
-      (if (logbitp 2 op)
-          (progn (dotimes (k 4) (parse-attr rdp k q k 0)) (setq q (+ q 8)))
-          ;; no shade: if the combiner asks for it, every shade word reads as the command's
-          ;; first (a console's, snapper64 "Undefined Shade"; [AETHER64])
-          (dotimes (k 4) (parse-attr rdp k 0 k 1)))
-      (when (logbitp 1 op)
-        (dotimes (k 3) (parse-attr rdp (+ 4 k) q k 0))
-        (setq q (+ q 8)))
-      (when (logbitp 0 op)
-        (let ((z0 (aref cmd q)) (z1 (aref cmd (+ q 1))))
-          (setf (aref (px-e-v px) 7) (sext 32 (ash z0 -32)) (aref (px-e-dx px) 7) (sext 32 z0)
-                (aref (px-e-de px) 7) (sext 32 (ash z1 -32)) (aref (px-e-dy px) 7) (sext 32 z1)))))
-    nil))
+  (let ((s *setup*) (q 4))
+    (declare (type rdpp s) (type u32 q))
+    (dotimes (k 22) (setf (aref (rdpp-cmd s) k) (aref (rdp-cmd rdp) k)))
+    (rdp-setup-step s #x00000000)
+    (rdp-setup-step s #x01000000)
+    (rdp-setup-step s #x02000000)
+    ;; no shade: if the combiner asks for it, every shade word reads as the command's first
+    ;; (a console's, snapper64 "Undefined Shade"; [AETHER64])
+    (dotimes (k 4)
+      (rdp-setup-step s (logior #x03000000 (if (logbitp 2 op) 0 #x400) (ash k 8) (ash q 3) k)))
+    (when (logbitp 2 op) (setq q (+ q 8)))
+    (when (logbitp 1 op)
+      (dotimes (k 3) (rdp-setup-step s (logior #x03000000 (ash k 8) (ash q 3) (+ 4 k))))
+      (setq q (+ q 8)))
+    (when (logbitp 0 op) (rdp-setup-step s (logior #x04000000 q)))
+    (rdp-setup-take rdp s)))
 
 (defun draw-triangle (rdp op)
   "a triangle command (OP 08h-0Fh: shade, texture, Z) in the command buffer"
@@ -570,13 +543,12 @@
   "a rectangle (W its first word) as a primitive with two vertical edges, the left one major;
    in fill and copy mode the bottom row is drawn whole"
   (declare (type rdp rdp) (type u64 w))
-  (let* ((px (rdp-px rdp)) (yl (ldb (byte 12 32) w)) (yh (ldb (byte 12 0) w)))
-    (clear-edges px)
-    (when (>= (px-cycle px) +cycle-copy+) (setq yl (logior yl 3)))
-    (setf (px-flip px) 1 (px-e-yl px) yl (px-e-ym px) yl (px-e-yh px) yh (px-e-ystart px) (logand yh (lognot 3))
-          (px-e-xl px) (ash (ldb (byte 12 44) w) 14) (px-e-xm px) (ash (ldb (byte 12 44) w) 14)
-          (px-e-xh px) (ash (ldb (byte 12 12) w) 14))
-    nil))
+  (let ((s *setup*))
+    (declare (type rdpp s))
+    (setf (rdpp-first s) w)
+    (rdp-setup-step s #x00000000)
+    (rdp-setup-step s (logior #x05000000 (if (>= (px-cycle (rdp-px rdp)) +cycle-copy+) 1 0)))
+    (rdp-setup-take rdp s)))
 
 (defun draw-fill-rect (rdp w window-lo window-hi)
   "Fill Rectangle (first word W); with WINDOW-LO >= 0 (LLE, the tail) only the pixels that read
@@ -598,17 +570,14 @@
 
 (defun tex-rect-setup (rdp flip)
   "Texture Rectangle (FLIP: S and T swapped) in the command buffer into the primitive's
-   context: S and T s10.5, the steps s5.10; as span values texels carry 21 fraction bits"
+   context"
   (declare (type rdp rdp) (type u8 flip))
-  (let* ((px (rdp-px rdp)) (w1 (aref (rdp-cmd rdp) 1))
-         (s (sext 16 (ldb (byte 16 48) w1))) (tt (sext 16 (ldb (byte 16 32) w1)))
-         (ds (ash (sext 16 (ldb (byte 16 16) w1)) 11)) (dt (ash (sext 16 (ldb (byte 16 0) w1)) 11)))
-    (rect-edges rdp (aref (rdp-cmd rdp) 0))
-    (setf (aref (px-e-v px) 4) (sext 32 (ash s 16)) (aref (px-e-v px) 5) (sext 32 (ash tt 16)))
-    (if (on flip)
-        (setf (aref (px-e-dx px) 5) dt (aref (px-e-de px) 4) ds (aref (px-e-dy px) 4) ds)
-        (setf (aref (px-e-dx px) 4) ds (aref (px-e-de px) 5) dt (aref (px-e-dy px) 5) dt))
-    nil))
+  (rect-edges rdp (aref (rdp-cmd rdp) 0))
+  (let ((s *setup*))
+    (declare (type rdpp s))
+    (setf (aref (rdpp-cmd s) 1) (aref (rdp-cmd rdp) 1))
+    (rdp-setup-step s (logior #x06000000 flip))
+    (rdp-setup-take rdp s)))
 
 (defun draw-tex-rect (rdp flip)
   "Texture Rectangle (FLIP: S and T swapped) in the command buffer"
