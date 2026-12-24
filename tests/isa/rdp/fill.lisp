@@ -24,18 +24,41 @@
               (rdp-gap rdp +gap-beyond+)))))
     nil))
 
+;; the queue the old text kept in the RDP
+(defstruct (oldq (:conc-name oldq-))
+  (count (make-array 4 :element-type 'u8 :initial-element 0) :type (simple-array u8 (4)))
+  (first (make-array 4 :element-type 'u8 :initial-element 0) :type (simple-array u8 (4)))
+  (last (make-array 4 :element-type 'u8 :initial-element 0) :type (simple-array u8 (4)))
+  (len 0 :type u8))
+
+(defvar *oldq* (make-oldq))
+(declaim (type oldq *oldq*))
+
+(defun old-fill-q-push (count first last reader-waiting)
+  "a line of masks into the queue: a fourth pushes the oldest out, unless that one has masks and
+   this step also writes memory (then it is written first)"
+  (declare (type u8 count first last reader-waiting))
+  (let* ((q *oldq*) (c (oldq-count q)) (f (oldq-first q)) (l (oldq-last q)))
+    (when (and (= (oldq-len q) 3) (not (and (on reader-waiting) (/= (aref c 0) 0))))
+      (dotimes (i 2)
+        (setf (aref c i) (aref c (+ i 1)) (aref f i) (aref f (+ i 1)) (aref l i) (aref l (+ i 1))))
+      (setf (oldq-len q) 2))
+    (let ((n (oldq-len q)))
+      (setf (aref c n) count (aref f n) first (aref l n) last (oldq-len q) (+ n 1)))
+    nil))
+
 (defun old-fill-line-out (rdp y lx rx j)
   "the oldest queued line into slot J of the span (Y, LX..RX), and off the queue; nothing if
    none is queued"
   (declare (type rdp rdp) (type s32 y lx rx j))
-  (let* ((px (rdp-px rdp)) (c (px-fq-count px)) (f (px-fq-first px)) (l (px-fq-last px)))
-    (when (> (px-fq-len px) 0)
+  (let* ((px (rdp-px rdp)) (q *oldq*) (c (oldq-count q)) (f (oldq-first q)) (l (oldq-last q)))
+    (when (> (oldq-len q) 0)
       (let ((count (aref c 0)) (first (aref f 0)) (last (aref l 0))
             (top (ash rx -1)) (first-word (ash lx -1))
             (row (wrap 32 (+ (px-fb-addr px) (* y (px-fb-width px) 4)))))
-        (dotimes (i (- (px-fq-len px) 1))
+        (dotimes (i (- (oldq-len q) 1))
           (setf (aref c i) (aref c (+ i 1)) (aref f i) (aref f (+ i 1)) (aref l i) (aref l (+ i 1))))
-        (setf (px-fq-len px) (- (px-fq-len px) 1))
+        (setf (oldq-len q) (- (oldq-len q) 1))
         (block words
           (dotimes (i count)
             (let ((wd (- top (* 8 j) i)) (m #xFF))
@@ -69,7 +92,7 @@
         (loop for j from 0 while (or (< j lines) (< j slots)) do
           (when (< j lines)
             (let ((left (- masks (* 8 j))))
-              (fill-q-push px (min left 8) (if (= j 0) (logand s 7) 0) (if (<= left 8) (logand e 7) 7)
+              (old-fill-q-push (min left 8) (if (= j 0) (logand s 7) 0) (if (<= left 8) (logand e 7) 7)
                            (bool (< j slots)))))
           (when (< j slots)
             (old-fill-line-out rdp y lx rx j))))
@@ -141,7 +164,7 @@
   (let* ((px (rdp-px rdp)) (seed *seed*) (old (< what 3)) (kind (mod what 3)))
     (declare (type u64 seed))
     (clear-window)
-    (setf (rdp-pixels rdp) 0 (aref (rdp-gaps rdp) +gap-beyond+) 0 (px-fq-len px) 0 (px-fill-prev-words px) (below 4)
+    (setf (rdp-pixels rdp) 0 (aref (rdp-gaps rdp) +gap-beyond+) 0 (oldq-len *oldq*) 0 (rdpf-queued *fill*) 0 (px-fill-prev-words px) (below 4)
           (px-fb-addr px) +at+ (px-fb-width px) (+ 1 (below 64)) (px-fb-size px) (if (= (below 4) 0) (below 4) (+ 1 (below 2)))
           (rdp-fill-color rdp) (logand (any64) #xFFFFFFFF)
           (rdp-rdram-size rdp) (if (= (below 4) 0) (+ +at+ (below 2048)) #x800000))

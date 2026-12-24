@@ -1,4 +1,5 @@
-;;;; fill.lisp - the pixels of fill and copy mode, and a fill-mode triangle's span as the chip writes it, as instructions.
+;;;; fill.lisp - the pixels of fill and copy mode, and a fill-mode triangle's span and its queue of lines as the chip writes
+;;;; them, as instructions.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The ISA RDP-FILL works out what is written; raster.lisp writes it, since a write of RDRAM also sets the hidden bits,
@@ -14,7 +15,10 @@
   ;; a fill-mode triangle's span
   (lx 0 :type u32) (rx 0 :type u32) (unscrx 0 :type u32)
   (from 0 :type u32) (to 0 :type u32) (masks 0 :type u32) (lines 0 :type u32) (slots 0 :type u32)
-  (count 0 :type u32) (first 0 :type u32) (last 0 :type u32) (mask 0 :type u32))
+  (count 0 :type u32) (first 0 :type u32) (last 0 :type u32) (mask 0 :type u32)
+  ;; the lines of masks that wait to be written, the oldest first, and how many
+  (queue (make-array 4 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4)))
+  (queued 0 :type u32))
 
 (defregs rdpf
   (r :width 8 :storage 32 :doc "copy mode's texel") (g :width 8 :storage 32) (b :width 8 :storage 32) (a :width 8 :storage 32)
@@ -27,7 +31,9 @@
   (masks :width 32 :doc "its 64-bit words, and the lines and slots of eight") (lines :width 32) (slots :width 32)
   (count :width 8 :storage 32 :doc "a line of masks: its words, and the first and last byte") (first :width 3 :storage 32)
   (last :width 3 :storage 32)
-  (mask :width 8 :storage 32 :doc "the byte mask of a word, bit 7 the first byte"))
+  (mask :width 8 :storage 32 :doc "the byte mask of a word, bit 7 the first byte")
+  (queue :count 4 :width 14 :storage 32 :doc "the lines of masks that wait, the oldest first: count, first << 8, last << 11")
+  (queued :width 3 :storage 32))
 
 (defisa rdp-fill :width 32 :state rdpf :doc "what fill and copy mode write")
 
@@ -82,5 +88,30 @@
     (when (= i 0) (setq m (logand m (ash #xFF (- (reg first))))))
     (when (= i (- (reg count) 1)) (setq m (logand m (wrap 32 (ash #xFF (- 7 (reg last)))))))
     (set-reg mask (logand m #xFF))))
+
+;;; ---- the queue of lines ------------------------------------------------------------------------
+
+(defmacro drop-oldest ()
+  '(progn (set-reg queue 0 (reg queue 1)) (set-reg queue 1 (reg queue 2)) (set-reg queue 2 (reg queue 3))))
+
+(definsn rdp-fill push "00000110 ----------------------- reader:1"
+  (:doc "the line in COUNT, FIRST and LAST into the queue: a fourth pushes the oldest out, unless that one has masks and this
+         step also writes memory (READER; then it is written first)")
+  (let ((n (reg queued)))
+    (declare (type u32 n))
+    (when (and (= n 3) (not (and (= reader 1) (/= (logand (reg queue 0) #xFF) 0))))
+      (drop-oldest)
+      (setq n 2))
+    (set-reg queue n (logior (reg count) (ash (reg first) 8) (ash (reg last) 11)))
+    (set-reg queued (+ n 1))))
+
+(definsn rdp-fill pop "00000111 ------------------------"
+  (:doc "the oldest line off the queue into COUNT, FIRST and LAST; a count of 0 where none waits")
+  (if (= (reg queued) 0)
+      (set-reg count 0)
+      (let ((v (reg queue 0)))
+        (set-reg count (logand v #xFF)) (set-reg first (logand (ash v -8) 7)) (set-reg last (logand (ash v -11) 7))
+        (drop-oldest)
+        (set-reg queued (- (reg queued) 1)))))
 
 (define-executor rdp-fill-step rdp-fill)

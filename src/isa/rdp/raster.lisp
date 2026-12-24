@@ -181,39 +181,21 @@
               (rdp-gap rdp +gap-beyond+)))))
     nil))
 
-(defun fill-q-push (px count first last reader-waiting)
-  "a line of masks into the queue: a fourth pushes the oldest out, unless that one has masks and
-   this step also writes memory (then it is written first)"
-  (declare (type rpx px) (type u8 count first last reader-waiting))
-  (let ((c (px-fq-count px)) (f (px-fq-first px)) (l (px-fq-last px)))
-    (when (and (= (px-fq-len px) 3) (not (and (on reader-waiting) (/= (aref c 0) 0))))
-      (dotimes (i 2)
-        (setf (aref c i) (aref c (+ i 1)) (aref f i) (aref f (+ i 1)) (aref l i) (aref l (+ i 1))))
-      (setf (px-fq-len px) 2))
-    (let ((n (px-fq-len px)))
-      (setf (aref c n) count (aref f n) first (aref l n) last (px-fq-len px) (+ n 1)))
-    nil))
-
 (defun fill-line-out (rdp y lx rx j)
   "the oldest queued line into slot J of the span (Y, LX..RX), and off the queue; nothing if
    none is queued"
   (declare (type rdp rdp) (type s32 y lx rx j))
-  (let* ((px (rdp-px rdp)) (c (px-fq-count px)) (f (px-fq-first px)) (l (px-fq-last px)) (s *fill*))
+  (let* ((px (rdp-px rdp)) (s *fill*)
+         (top (ash rx -1)) (first-word (ash lx -1))
+         (row (wrap 32 (+ (px-fb-addr px) (* y (px-fb-width px) 4)))))
     (declare (type rdpf s))
-    (when (> (px-fq-len px) 0)
-      (setf (rdpf-count s) (aref c 0) (rdpf-first s) (aref f 0) (rdpf-last s) (aref l 0))
-      (let ((count (aref c 0))
-            (top (ash rx -1)) (first-word (ash lx -1))
-            (row (wrap 32 (+ (px-fb-addr px) (* y (px-fb-width px) 4)))))
-        (dotimes (i (- (px-fq-len px) 1))
-          (setf (aref c i) (aref c (+ i 1)) (aref f i) (aref f (+ i 1)) (aref l i) (aref l (+ i 1))))
-        (setf (px-fq-len px) (- (px-fq-len px) 1))
-        (block words
-          (dotimes (i count)
-            (let ((wd (- top (* 8 j) i)))
-              (when (< wd first-word) (return-from words))
-              (rdp-fill-step s (logior #x05000000 i))
-              (fill-word rdp row wd (rdpf-mask s)))))))
+    (rdp-fill-step s #x07000000)
+    (block words
+      (dotimes (i (rdpf-count s))
+        (let ((wd (- top (* 8 j) i)))
+          (when (< wd first-word) (return-from words))
+          (rdp-fill-step s (logior #x05000000 i))
+          (fill-word rdp row wd (rdpf-mask s)))))
     nil))
 
 (defun fill-span-queued (rdp y lx rx unscrx)
@@ -235,7 +217,7 @@
       (loop for j from 0 while (or (< j lines) (< j slots)) do
         (when (< j lines)
           (rdp-fill-step s (logior #x04000000 j))
-          (fill-q-push px (rdpf-count s) (rdpf-first s) (rdpf-last s) (bool (< j slots))))
+          (rdp-fill-step s (logior #x06000000 (if (< j slots) 1 0))))
         (when (< j slots)
           (fill-line-out rdp y lx rx j))))
     (setf (px-fill-prev-words px) (+ (- (ash rx -1) (ash lx -1)) 1)
@@ -376,7 +358,7 @@
          (ldflag (if (= (logxor (px-e-dxneg px) (px-flip px)) 0) 3 0))
          (queued (fill-queued-p px)))
     (declare (type rdpw s) (type s32 ylfar))
-    (setf (px-fq-len px) 0 (px-fill-prev-words px) 0 (px-fl-drawn px) 0)
+    (setf (rdpf-queued *fill*) 0 (px-fill-prev-words px) 0 (px-fl-drawn px) 0)
     (rdp-walk-begin rdp s)
     (when (> (ash yl -2) (ash ylfar -2)) (setq ylfar (+ ylfar 4)))
     (loop for k from (px-e-ystart px) to ylfar do

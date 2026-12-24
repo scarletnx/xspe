@@ -105,7 +105,7 @@
          (edx (px-e-dx px)) (ede (px-e-de px)) (edy (px-e-dy px))
          (ddx (px-d-dx px)) (cdx (px-c-dx px)) (cdy (px-c-dy px))
          (wv (px-wv px)) (wdiff (px-wdiff px)) (wdxh (px-wdxh px)) (spv (px-sp-v px)))
-    (setf (px-fq-len px) 0 (px-fill-prev-words px) 0 (px-fl-drawn px) 0)
+    (setf (rdpf-queued *fill*) 0 (px-fill-prev-words px) 0 (px-fl-drawn px) 0)
     ;; what the pixel pipeline needs of the gradients
     (dotimes (k 8)
       (setf (aref ddx k) (if (= k 7) (aref edx k) (logand (aref edx k) (lognot #x1F)))))
