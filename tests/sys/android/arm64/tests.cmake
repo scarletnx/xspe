@@ -43,6 +43,7 @@ if(XSPE_A64_A57)
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/sched.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/abi.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/loop.lisp
+        ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/lle/soc.lisp)
     xspe_eval_test(android_lle ${android_lle_lisp} ${CMAKE_CURRENT_LIST_DIR}/lle.lisp)
 endif()
