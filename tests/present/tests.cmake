@@ -810,6 +810,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${present_t}/mxvid.lisp
         ${present_t}/mxldg.lisp
         ${present_t}/mxops.lisp
+        ${present_t}/mxstaged.lisp
         ${present_t}/mxkit.lisp)
     add_test(NAME present_mx_kit
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mx_kit.rsp
@@ -832,6 +833,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${CMAKE_CURRENT_BINARY_DIR}/mxdraw
         # the bank's colour and draw 3's varying converted; draw 5's texel comes through exact
         -DUNORM_TOL=1 "-DUNORM_LINES=^(corner|middle) ")
+    # two draws of one frame from buffers that the program fills again between them
+    _present_mx_kit_test(present_mxstaged mxstaged ${PROJECT_SOURCE_DIR}/tests/golden/present_mxstaged.out
+        ${CMAKE_CURRENT_BINARY_DIR}/mxstaged -DUNORM_TOL=1 "-DUNORM_LINES=^(left|right) ")
     # bindless SM53 textures (TEX.B via MOV.C / LOP.C OR pair / updated cbuf, TLD.B via LDC)
     _present_mx_kit_test(present_mxbindless mxbindless ${PROJECT_SOURCE_DIR}/tests/golden/present_mxbindless.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxbindless)
@@ -1072,6 +1076,11 @@ xspe_eval_test(present_gsgrv ${XSPE_CORE} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/i
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp
     ${present_t}/gsgrv.lisp)
+# GameCube/Wii GX TEV stages (src/core/gfx/gxtev.lisp) built as host-neutral grv graphs and run on grvrun against isa.gx reference (no GPU needed)
+if(XSPE_GX)
+    xspe_eval_test(present_gxtev ${XSPE_CORE} ${XSPE_GX} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/gxtev.lisp)
+endif()
 # the work of the compressed texture codecs' decoders, counted from their rows (src/core/gfx/texdeck.lisp) as the graphs
 # run on sample blocks, each texel against core's codec (no GPU needed)
 xspe_eval_test(present_texdecw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
@@ -1124,6 +1133,11 @@ xspe_eval_test(present_mxgen_d3dkmt ${present_mxgen_d3dkmt_lisp}
 # the software path's surface table: a colour and a depth target at one address, the depth unused and used (no GPU needed)
 xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swalias.lisp)
+# RSX clear followed by a transfer into the shown display buffer, on both software and Vulkan presenters (#4446, no GPU needed)
+if(present_rsx)
+    xspe_eval_test(present_rsx_xfer_sw ${present_sw_lisp} ${present_t}/rsxxfer.lisp ${present_t}/rsxxfer_sw.lisp)
+    xspe_eval_test(present_rsx_xfer_vk ${present_lisp_pinned} ${present_t}/rsxxfer.lisp ${present_t}/rsxxfer_vk.lisp)
+endif()
 # an indexed draw's vertices: each one through the vertex program once, however often it is named (no GPU needed)
 xspe_eval_test(present_sw_vertex ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swvertex.lisp)
@@ -1195,7 +1209,7 @@ if(present_rsx)
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
         ${present_t}/rsxscene.lisp ${present_t}/ps3am.lisp)
@@ -1207,7 +1221,7 @@ if(present_rsx)
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
         ${present_t}/rsxscene.lisp ${present_t}/ps3am.lisp)
@@ -1219,7 +1233,7 @@ if(present_rsx)
             ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
             ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
             ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+            ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp ${CMAKE_CURRENT_BINARY_DIR}/am3dclear-${step}.lisp ${present_t}/am3dclear.lisp)
         add_test(NAME amdgpu_clear_hw_gfx902_${step}
@@ -1232,7 +1246,7 @@ if(present_rsx)
     add_test(NAME amdgpu_draw_hw_gfx1033
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/amdgpu_draw_hw_gfx1033.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DNAME=amdgpu_draw_hw "-DRES=amdgpu;screen"
-            "-DINPUT=${XSPE_CORE};${XSPE_BUILD_LISP};${XSPE_LIB};${XSPE_RSX};${XSPE_RDNA_GFX1033_KIT};${XSPE_ISEL_CORE};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp;${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp;${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp;${XSPE_PRESENT_AMPKG};${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp;${PROJECT_SOURCE_DIR}/src/present/amframe.lisp;${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp;${PROJECT_SOURCE_DIR}/src/present/swshade.lisp;${PROJECT_SOURCE_DIR}/src/present/swraster.lisp;${PROJECT_SOURCE_DIR}/src/present/am3d.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp;${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp;${present_t}/rsxscene_big.lisp;${present_t}/rsxscene.lisp;${present_t}/am3ddraw.lisp"
+            "-DINPUT=${XSPE_CORE};${XSPE_BUILD_LISP};${XSPE_LIB};${XSPE_RSX};${XSPE_RDNA_GFX1033_KIT};${XSPE_ISEL_CORE};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp;${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp;${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp;${XSPE_PRESENT_AMPKG};${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp;${PROJECT_SOURCE_DIR}/src/present/amframe.lisp;${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp;${PROJECT_SOURCE_DIR}/src/present/swshade.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp;${PROJECT_SOURCE_DIR}/src/present/swraster.lisp;${PROJECT_SOURCE_DIR}/src/present/am3d.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp;${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp;${present_t}/rsxscene_big.lisp;${present_t}/rsxscene.lisp;${present_t}/am3ddraw.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amdgpu_draw_hw_gfx1033 -P ${PROJECT_SOURCE_DIR}/tests/hostisa/gpu/hw.cmake)
     set_tests_properties(amdgpu_draw_hw_gfx1033 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # RDNA 3D presenter (am3d.lisp) wired to core:gpustate (:rdna state-shadow, PM4/GTT dedup,
@@ -1244,7 +1258,7 @@ if(present_rsx)
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
         ${present_t}/am3d_gpustate.lisp)
@@ -1257,7 +1271,7 @@ if(present_rsx)
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
         ${present_t}/am3d_gfx.lisp)
@@ -1274,7 +1288,7 @@ if(present_rsx)
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
         ${present_t}/am3d_gfx11.lisp)
@@ -1287,7 +1301,7 @@ if(present_rsx)
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
         ${present_t}/am3d_vp.lisp)
@@ -1301,7 +1315,7 @@ if(present_rsx)
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
         ${present_t}/am3d_opt.lisp)

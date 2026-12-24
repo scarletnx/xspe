@@ -588,7 +588,7 @@ xspe_eval_test(core_planwalk ${XSPE_CORE} ${xspe_tests}/core/planwalk.lisp)
 # a device's registers, each declared once (src/core/devreg.lisp): each kind of field, a derived device, each slip's reason
 xspe_eval_test(core_devreg ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devregbox.lisp ${xspe_tests}/core/devreg.lisp)
 list(JOIN XSPE_CORE "|" core_devreg_files)
-add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${core_devreg_files}|${XSPE_CORE_DEVREG}|${xspe_tests}/core/devregbox.lisp" -DSLIPS=${xspe_tests}/core/devregslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_devregslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/devregslips
     -P ${xspe_tests}/core/devregslips.cmake)
@@ -1534,6 +1534,7 @@ xspe_lower_test(gpustate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gpustate
 xspe_lower_test(regplace ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/regplace.lisp)
 # keywords as run-time values: compared, stored, specialised on (lower_keyword)
 xspe_lower_test(keyword ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/keyword.lisp)
+xspe_lower_test(paramconst ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paramconst.lisp)
 # FLET and LABELS lifted to functions of their own (lower_flet)
 xspe_lower_test(flet ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/flet.lisp)
 # multiple values: VALUES, MULTIPLE-VALUE-BIND, NTH-VALUE, FLOOR's two (lower_mvalues)
@@ -2326,10 +2327,10 @@ if(Python3_Interpreter_FOUND)
     # the CI's choice of machines and heavy tests for a change (tools/ci/suite-set.py), on fixed trees
     # ctil's static containers against the largest program that Windows starts, on every host
     if(TARGET ctil)
-        add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/bigtable.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bigtable
             -P ${xspe_tests}/ctil/bigtable.cmake)
-        add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/madename
             -P ${xspe_tests}/ctil/madename.cmake)
         add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})

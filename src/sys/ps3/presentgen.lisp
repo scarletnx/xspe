@@ -53,7 +53,9 @@
             ((= kind +rsx-event-flip+)
              (setq *gen-flips* (wrap 32 (+ *gen-flips* 1)))
              (gen-show-display rsx))
-            ((= kind +rsx-event-sync+) nil))))
+            ((= kind +rsx-event-sync+) nil)
+            ((= kind +rsx-event-prepare-write+) nil)
+            ((= kind +rsx-event-write+) nil))))
   nil)
 
 (defun ps3-present-summary ()

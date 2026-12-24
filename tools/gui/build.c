@@ -18,6 +18,7 @@
 #include "cmk.h"
 #include "mach.h"
 #include "proc.h"
+#include "prog.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -239,7 +240,15 @@ static Node *target_node(Graph *g, Target *t);
 static char *target_file(Graph *g, Target *t)
 {
 	(void)g;
-	return cat(t->bindir, "/", t->output_name ? t->output_name : t->name);
+	char *f = cat(t->bindir, "/", t->output_name ? t->output_name : t->name);
+#ifdef _WIN32 /* as CMake names it; the compiler puts .exe only behind a name without a dot, not behind a kit's */
+	if (t->kind == TGT_EXE) {
+		char *exe = cat(f, ".exe", NULL);
+		free(f);
+		return exe;
+	}
+#endif
+	return f;
 }
 
 /* the generator expressions the build uses: $<TARGET_FILE:t>, $<TARGET_OBJECTS:t> (as a list), $<CONFIG> */
@@ -392,7 +401,7 @@ static char *obj_path(Graph *g, Target *t, const char *src)
 {
 	char *rel = xstrdup(src[0] == '/' ? src + 1 : src);
 	for (char *p = rel; *p; p++)
-		if (*p == '/')
+		if (*p == '/' || (GUI_PATH_DOS && (*p == '\\' || *p == ':'))) /* on Windows D:\... and D:/... */
 			*p = '_';
 	char *dir = cat(g->o->out, "/gui/obj/", t->name);
 	char *o = cat(dir, "/", rel);
@@ -481,7 +490,7 @@ static Node *target_node(Graph *g, Target *t)
 				strs_push(&libs, lt->libs.v[k]);
 		} else if (!strcmp(l, "Threads::Threads"))
 			strs_push(&libs, "-pthread");
-		else if (l[0] == '/')
+		else if (path_is_abs(l))
 			strs_push(&libs, l);
 		else if (l[0] == '-') /* ("-framework Metal" is two words of the command, as CMake writes it there) */
 			words(l, &libs);
@@ -579,6 +588,11 @@ static Node *target_node(Graph *g, Target *t)
 		list_split(g->cflags_type, &a);
 		for (size_t k = 0; k < t->lopts.n; k++)
 			strs_push(&a, t->lopts.v[k]);
+		/* a kit by xcc has xcc's own C library: with -lm alone xcc takes the system's shared one where its
+		   libm.so is (tools/xcc/README.md, "The link"), whose variable arguments it cannot all pass */
+		const char *id = cmk_get(g->m, "CMAKE_C_COMPILER_ID");
+		if (id && !strcmp(id, "XCC"))
+			strs_push(&a, "-static");
 		for (size_t k = 0; k < n->objs.n; k++)
 			strs_push(&a, n->objs.v[k]);
 		strs_push(&a, "-o");
@@ -896,24 +910,21 @@ static int run_graph(Graph *g, Node *root, int jobs)
 
 /* ---- the compiler ---- */
 
-static char *which(const char *name)
+/* the folder of the compiler CC first on the PATH: on Windows its own programs, and those it makes, find their DLLs there */
+static void cc_folder_first(const char *cc)
 {
-	if (strchr(name, '/'))
-		return access(name, X_OK) == 0 ? xstrdup(name) : NULL;
-	const char *path = getenv("PATH");
+	size_t parent, last;
+	const char *old = getenv("PATH");
+	path_split(cc, GUI_PATH_DOS, &parent, &last);
+	if (!GUI_PATH_DOS || !parent || (old && !strncmp(old, cc, parent) && (old[parent] == ';' || !old[parent])))
+		return;
+	size_t size = parent + (old ? strlen(old) : 0) + 2;
+	char *path = malloc(size);
 	if (!path)
-		return NULL;
-	char *pp = xstrdup(path);
-	char *found = NULL;
-	for (char *s = strtok(pp, ":"); s && !found; s = strtok(NULL, ":")) {
-		char *f = cat(s, "/", name);
-		if (access(f, X_OK) == 0)
-			found = f;
-		else
-			free(f);
-	}
-	free(pp);
-	return found;
+		return;
+	snprintf(path, size, "%.*s%s%s", (int)parent, cc, old ? ";" : "", old ? old : "");
+	setenv("PATH", path, 1);
+	free(path);
 }
 
 /* CMAKE_C_COMPILER_ID and CMAKE_C_COMPILER_VERSION from the compiler's own words */
@@ -986,8 +997,9 @@ static int cc_ptr; /* the bytes of a pointer in what the compiler makes, CMake's
    checks its compiler: one that cannot (xcc with no cbcaot or library beside it, a sandbox that refuses its
    programs) is said here with its exit status, before a check or a file of the kit. The program is not run (cc_ptr is read
    out of its file, as CMake does it). Once a process: the GPUs of
-   kit_options configure again with the same compiler. 0 when it works */
-static int cc_works(const char *cc, const char *out)
+   kit_options configure again with the same compiler. With NEXT the search goes on past one that cannot, which is then no
+   error. 0 when it works */
+static int cc_works(const char *cc, const char *out, int next)
 {
 	static char done[PATH_MAX];
 	static int rc;
@@ -1015,11 +1027,22 @@ static int cc_works(const char *cc, const char *out)
 	}
 	fclose(f);
 	char *argv[] = {(char *)cc, "-o", exe, src, NULL};
-	rc = run_capture(argv, NULL, NULL, NULL, 0);
-	if (rc) {
+	char *said = NULL, *wrong = NULL;
+	rc = run_capture(argv, NULL, &said, &wrong, 0);
+	/* gcc without a word: the cc1 that it started ended before main, as Windows found no DLL for it (0xC0000135) */
+	const char *words = !said || *said || *wrong ? "its messages are above"
+			    : GUI_PATH_DOS  ? "it printed nothing, as gcc does when Windows does not find a DLL of its: the whole "
+					      "folder of the compiler must be there and on the PATH, not its .exe alone"
+					    : "it printed nothing";
+	printf("%s%s", said ? said : "", wrong ? wrong : "");
+	free(said);
+	free(wrong);
+	if (rc && next) {
+		printf("-- passed over: %s cannot make a program of CMakeFiles/cctest.c: exit status %d (%s)\n", cc, rc, words);
+	} else if (rc) {
 		snprintf(conf_err, sizeof conf_err, "the C compiler cannot make a program of CMakeFiles/cctest.c: exit "
 			 "status %d", rc);
-		printf("error: %s (%s, its messages are above)\n", conf_err, cc);
+		printf("error: %s (%s, %s)\n", conf_err, cc, words);
 	} else {
 		printf("-- Check for working C compiler: %s - works\n", cc);
 		cc_ptr = 0;
@@ -1041,27 +1064,50 @@ static int cc_works(const char *cc, const char *out)
 	return rc;
 }
 
-/* the bundled xcc beside SELF (a dist's; libxcc.so in an Android app's native library folder,
-   tools/dist/dist.sh), else xcc on the PATH */
+/* what the search for a C compiler passed over: the first of MSYS2's or Cygwin's POSIX layer, whose programs are not
+   Windows', and how many that make no program */
+static struct {
+	const char *out; /* cc_works' folder; none: the compiler is given by name, and not tried here */
+	int first;	 /* its folder comes first on the PATH before it runs */
+	char layer[PATH_MAX];
+	int broken;
+} cc_search;
+
+static int cc_takes(const char *path)
+{
+	if (!prog_runs(path))
+		return 0;
+	if (cc_search.first)
+		cc_folder_first(path);
+	char *argv[] = {(char *)path, "-dumpmachine", NULL}, *machine = NULL;
+	int layer = GUI_PATH_DOS && run_capture(argv, NULL, &machine, NULL, 1) == 0 && machine && prog_posix_layer(machine);
+	free(machine);
+	if (layer) {
+		if (!cc_search.layer[0])
+			snprintf(cc_search.layer, sizeof cc_search.layer, "%s", path);
+		printf("-- passed over: %s makes programs of MSYS2 or Cygwin, not of Windows\n", path);
+		return 0;
+	}
+	if (cc_search.out && cc_works(path, cc_search.out, 1)) {
+		cc_search.broken++;
+		return 0;
+	}
+	return 1;
+}
+
+static char *find_cc(const char *const *names, size_t n, const char *list)
+{
+	char out[PATH_MAX];
+	for (size_t i = 0; i < n; i++)
+		if (prog_find(names[i], list, GUI_PATH_DOS, cc_takes, out, sizeof out))
+			return xstrdup(out);
+	return NULL;
+}
+
 static char *find_xcc(const char *self)
 {
-	char *cc = NULL;
-	char *dir = xstrdup(self), *slash = strrchr(dir, '/');
-	if (slash) {
-		*slash = 0;
-		char *x = cat(dir, "/", "xcc");
-		cc = which(x);
-		free(x);
-		if (!cc) {
-			x = cat(dir, "/", "libxcc.so");
-			cc = which(x);
-			free(x);
-		}
-	}
-	free(dir);
-	if (!cc)
-		cc = which("xcc");
-	return cc;
+	char out[PATH_MAX];
+	return prog_xcc(self, getenv("PATH"), GUI_PATH_DOS, prog_runs, out, sizeof out) ? xstrdup(out) : NULL;
 }
 
 static Cmk *configure(const BuildOpts *o, char **ccp)
@@ -1070,32 +1116,56 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	Cmk *m = cmk_new(say, NULL);
 	struct utsname u;
 	uname(&u);
-	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc (falling back to xcc) */
+	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc, gcc or clang, else xcc */
 	const char *ccdef = NULL;
 	for (const char **d = o->defs; d && *d; d++)
 		if (!strncmp(*d, "CMAKE_C_COMPILER=", 17))
 			ccdef = *d + 17;
 	char *cc = NULL;
+	memset(&cc_search, 0, sizeof cc_search);
 	if (ccdef && !strcmp(ccdef, "xcc")) {
 		cc = find_xcc(o->self);
+	} else if (ccdef && *ccdef) {
+		cc_search.first = strpbrk(ccdef, "/\\") != NULL;
+		cc = find_cc(&ccdef, 1, getenv("PATH"));
 	} else {
-		cc = which(ccdef && *ccdef ? ccdef : "cc");
-		if (!cc && !(ccdef && *ccdef)) {
+		static const char *const names[] = {"cc", "gcc", "clang"};
+		const size_t n = sizeof names / sizeof *names;
+		char bins[PATH_MAX];
+		cc_search.out = o->out;
+		cc = find_cc(names, n, getenv("PATH"));
+		if (!cc && cc_search.layer[0] && prog_msys_bins(cc_search.layer, bins, sizeof bins)) {
+			cc_search.first = 1;
+			cc = find_cc(names, n, bins);
+		}
+		if (!cc && !cc_search.layer[0]) {
 			cc = find_xcc(o->self);
 			if (cc)
-				printf("-- cc is not on the PATH: the C compiler is xcc, %s\n", cc);
+				printf("-- no cc, gcc or clang %s: the C compiler is xcc, %s\n",
+				       cc_search.broken ? "that works is on the PATH" : "is on the PATH", cc);
 		}
 	}
 	if (!cc) {
-		printf("error: no C compiler: %s is not on the PATH, nor xcc beside this program or on it (or give "
-		       "-D CMAKE_C_COMPILER=...)\n", ccdef && *ccdef ? ccdef : "cc");
+		if (cc_search.layer[0])
+			printf("error: %s makes programs of MSYS2 or Cygwin, not of Windows, and so no kit. Install a C compiler for "
+			       "Windows, MSYS2's of UCRT64 (pacman -S mingw-w64-ucrt-x86_64-gcc) or llvm-mingw, and put the folder of "
+			       "its gcc.exe or clang.exe on the PATH\n",
+			       cc_search.layer);
+		else if (ccdef && *ccdef)
+			printf("error: no C compiler: -D CMAKE_C_COMPILER=%s was not found\n", ccdef);
+		else if (cc_search.broken)
+			printf("error: no C compiler: of cc, gcc and clang, those on the PATH make no program (each is named above with "
+			       "its messages), and no xcc is beside this program or on it (or give -D CMAKE_C_COMPILER=...)\n");
+		else
+			printf("error: no C compiler: none of cc, gcc and clang is on the PATH, nor xcc beside this program "
+			       "or on it (or give -D CMAKE_C_COMPILER=...)\n");
 		cmk_free(m);
 		return NULL;
 	}
 	char id[64], ver[64];
 	compiler_id(cc, id, sizeof id, ver, sizeof ver);
 	printf("-- the C compiler: %s (%s %s)\n", cc, id, ver);
-	if (cc_works(cc, o->out)) {
+	if (cc_works(cc, o->out, 0)) {
 		cmk_free(m);
 		free(cc);
 		return NULL;
@@ -1481,7 +1551,8 @@ int kit_build(const BuildOpts *o)
 		snprintf(s, sizeof s, "-std=%s%s", ext && (!strcmp(ext, "OFF") || !strcmp(ext, "0")) ? "c" : "gnu", std);
 		g.std = xstrdup(s);
 	}
-	printf("-- the build: the target %s, %s/%s\n", pre, kit->bindir, kit->output_name);
+	char *file = target_file(&g, kit);
+	printf("-- the build: the target %s, %s\n", pre, file);
 	fflush(stdout);
 	Node *root = target_node(&g, kit);
 #ifdef __DJGPP__
@@ -1490,9 +1561,10 @@ int kit_build(const BuildOpts *o)
 	int rc = run_graph(&g, root, o->jobs > 0 ? o->jobs : 1);
 #endif
 	if (rc == 0)
-		printf("== made %s/%s\n", kit->bindir, kit->output_name);
+		printf("== made %s\n", file);
 	else
 		printf("== the build failed\n");
+	free(file);
 	fflush(stdout);
 	for (size_t i = 0; i < g.nnodes; i++) {
 		Node *n = g.nodes[i];
