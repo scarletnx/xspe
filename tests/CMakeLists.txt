@@ -432,6 +432,15 @@ add_test(NAME core_partstop
 set_tests_properties(core_partstop PROPERTIES
     PASS_REGULAR_EXPRESSION "vc gone: unsourced: .KEY.: its address alone" FAIL_REGULAR_EXPRESSION "past it")
 xspe_eval_test(core_call ${XSPE_CORE} ${xspe_tests}/core/call.lisp)
+# ctil --emit that cannot write its whole output is an error, not a file cut short (the file size limit stands for a
+# full disk or a quota; tools/ctil/tests/emitfull.lisp)
+if(NOT WIN32)
+    list(TRANSFORM XSPE_CORE REPLACE "(.+)" "'\\1'" OUTPUT_VARIABLE xspe_core_quoted)
+    list(JOIN xspe_core_quoted " " xspe_core_args)
+    add_test(NAME ctil_emit_full COMMAND sh -c
+        "trap '' XFSZ; ulimit -f 4; exec '$<TARGET_FILE:ctil>' --emit '${CMAKE_CURRENT_BINARY_DIR}/emit_full.c' ${xspe_core_args} '${PROJECT_SOURCE_DIR}/tools/ctil/tests/emitfull.lisp'")
+    set_tests_properties(ctil_emit_full PROPERTIES PASS_REGULAR_EXPRESSION "ctil: [^\n]*cannot write")
+endif()
 xspe_eval_test(core_sigmatch ${XSPE_CORE} ${xspe_tests}/core/sigmatch.lisp)
 # what a guest's barriers order and the host barriers that cover it (src/core/order.lisp), the PowerPC's own barriers
 # stepped in a build whose guest threads run at once (orderbuild.lisp)
