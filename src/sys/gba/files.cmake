@@ -8,6 +8,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/save.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/gpio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
