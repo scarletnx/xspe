@@ -52,6 +52,31 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(horizon_dump ${hz_files} ${hz_area} ${hz_out}/paths.lisp ${hz_t}/dump.lisp)
     set_tests_properties(horizon_dump PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
+# The horizon resolute (XSPE_PLATFORM=horizon, tools/ctil/resolute/horizon): a program of its own with a test's main
+# in place of a kit's machine (hzhost/fstest.c), built as cmake/horizonplat.cmake builds a kit, with the SVCs and
+# requests that tools/horizon/hzgen.lisp makes. The NRO is built with Clang, ld.lld and llvm-objcopy only: a build with
+# GNU cc registers neither this test nor those of a Switch kit that runs the NRO (docs/nx-host.md, "Tests").
+# (-DRUN_CACHE=OFF: ctil only writes hzsys.h, a second's work, as in a kit's build)
+find_program(XSPE_LLVM_OBJCOPY_T NAMES llvm-objcopy llvm-objcopy-23)
+if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    set(hz_host ${CMAKE_CURRENT_BINARY_DIR}/hzhost)
+    add_test(NAME horizon_host_nro
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCC=${CMAKE_C_COMPILER} -DLD=${XSPE_LD_LLD}
+            -DOBJCOPY=${XSPE_LLVM_OBJCOPY_T} -DTOP=${PROJECT_SOURCE_DIR} -DOUT=${hz_host}
+            -P ${hz_t}/hzhost/build.cmake)
+    set_tests_properties(horizon_host_nro PROPERTIES FIXTURES_SETUP horizon_host TIMEOUT 300)
+    if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "nx" AND XSPE_SERVICES AND NOT XSPE_BOOT_DIRECT)
+        # strict: the same program with a bss that the loader did not zero, and with the registers cleared that a
+        # console clears in an SVC (hzhost/build.cmake)
+        foreach(d root strict)
+            string(REPLACE "_root" "" t kit_nx_horizon_host_${d})
+            add_test(NAME ${t} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+                --fs-root ${hz_host}/${d} ${hz_host}/${d}/nx/sdmc/switch/fstest.nro)
+            set_tests_properties(${t} PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300
+                PASS_REGULAR_EXPRESSION "3 words of options from /switch/fstest.txt.*fstest: all checks passed.*exit status 7")
+        endforeach()
+    endif()
+endif()
 # In a build of the Switch (XSPE_MACHINE=nx): the emulator binary loads the
 # NRO and the ExeFS and relocates them. With the kernel (the services switch) the
 # step that boots it launches the file system and the main thread, which runs

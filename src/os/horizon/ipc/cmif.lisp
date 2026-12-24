@@ -46,8 +46,6 @@
 
 (in-package :os.horizon.ipc)
 
-(defconstant +sfci+ #x49434653)  ; "SFCI", the CmifInHeader's magic
-
 ;;; ---- one message for each kind -----------------------------------------------------------------
 
 (defconstant said-max 128)

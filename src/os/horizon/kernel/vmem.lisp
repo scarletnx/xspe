@@ -141,6 +141,11 @@
 (defconstant msf-can-alias #x8000)
 (defconstant msf-can-transfer #x20000)
 (defconstant msf-can-change-attr #x1000000)
+(defconstant memory-info-size #x28)              ; MemoryInfo: the block's base, size and state's type
+(defconstant memory-info-base-at 0)
+(defconstant memory-info-size-at 8)
+(defconstant memory-info-state-at 16)
+
 (defconstant perm-none 0)
 (defconstant perm-r 1)
 (defconstant perm-w 2)
@@ -488,13 +493,15 @@
     (host-newline))
   nil)
 
-;; svcSetHeapSize
+;; svcSetHeapSize: a heap of whole units
+(defconstant +heap-unit+ #x200000)
+
 (defsvc set-heap-size
   (let ((fixed (+ *vm-code* *vm-stack*))
         (hsize (aspace-heap-size))
         (hmax (if (= *npdm-is64* 0) (aspace-heap-size) +heap-size-max+)))
     (declare (type (unsigned-byte 64) fixed hsize hmax))
-    (cond ((or (/= (logand size #x1FFFFF) 0) (>= size hmax)) rc-invalid-size)
+    (cond ((or (/= (logand size (1- +heap-unit+)) 0) (>= size hmax)) rc-invalid-size)
           ((or (> fixed hsize) (> size (- hsize fixed))) rc-out-of-memory)
           (t (let ((r (vm-heap-set size)))
                (declare (type (unsigned-byte 32) r))
@@ -541,18 +548,18 @@
 
 ;; svcQueryMemory
 (defsvc query-memory
-  (if (not (vm-writable out-memory-info #x28))
+  (if (not (vm-writable out-memory-info memory-info-size))
       rc-invalid-pointer
       (let ((p out-memory-info) (as-end (aspace-end)))
         (declare (type (unsigned-byte 64) p as-end))
         (if (>= address as-end)
-            (progn (ww64 p as-end) (ww64 (+ p 8) (wrap 64 (- 0 as-end)))
-                   (ww32 (+ p 16) ms-inaccessible) (ww32 (+ p 20) 0) (ww32 (+ p 24) 0))
+            (progn (ww64 (+ p memory-info-base-at) as-end) (ww64 (+ p memory-info-size-at) (wrap 64 (- 0 as-end)))
+                   (ww32 (+ p memory-info-state-at) ms-inaccessible) (ww32 (+ p 20) 0) (ww32 (+ p 24) 0))
             (let ((i (vm-index address)))
               (declare (type (unsigned-byte 32) i))
-              (ww64 p (aref *vm-addr* i))
-              (ww64 (+ p 8) (- (vm-end i) (aref *vm-addr* i)))
-              (ww32 (+ p 16) (logand (aref *vm-state* i) #xFF))
+              (ww64 (+ p memory-info-base-at) (aref *vm-addr* i))
+              (ww64 (+ p memory-info-size-at) (- (vm-end i) (aref *vm-addr* i)))
+              (ww32 (+ p memory-info-state-at) (logand (aref *vm-state* i) #xFF))
               (ww32 (+ p 20) (aref *vm-attr* i))
               (ww32 (+ p 24) (aref *vm-perm* i))))
         (ww32 (+ p 28) 0) (ww32 (+ p 32) 0) (ww32 (+ p 36) 0)   ; the IPC and device references, padding
