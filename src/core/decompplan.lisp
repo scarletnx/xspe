@@ -1,7 +1,7 @@
 ;;;; decompplan.lisp - discover SIMD decompression tiles from DEFINSN semantics and price loops.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Architecture-neutral planner in package :core (mirrors src/core/crypto/adlerplan.lisp):
+;;;; Architecture-neutral planner in package :core (mirrors src/core/crypto/plan.lisp):
 ;;;; inspects DEFINSN bodies for unaligned 128-bit/256-bit vector copy (:vec-ld16, :vec-st16,
 ;;;; :vec-ld32, :vec-st32), 16-byte table byte-shuffle (:vec-shuf16), and flag-free variable
 ;;;; 64-bit shifts (:var-shl64, :var-shr64), gates forms by model features and cost tables

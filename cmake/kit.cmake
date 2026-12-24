@@ -8,12 +8,10 @@ include(${PROJECT_SOURCE_DIR}/src/files.cmake)
 # the kit's plans taken from a set that another machine searched, each proved here (XSPE_PLAN_SET): after the files above,
 # which give the mode (cmake/switch.cmake), a part of a set's name
 include(${CMAKE_CURRENT_LIST_DIR}/planset.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/adlerhw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/decomphw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/aesgcm.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/crchw.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/shahw.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/steps.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/texdec.cmake)
 string(TOUPPER ${XSPE_PREFIX} xspe_env_prefix)
 # The binary's name (docs/run.md, "The binary's name"): <prefix>.<console>.<model>.<mode> in lower case,
@@ -192,6 +190,9 @@ else()
     set(xspe_resolutes unix,${xspe_gpu_resolutes})
 endif()
 string(REGEX REPLACE ",$" "" xspe_resolutes "${xspe_resolutes}")
+if(XSPE_STEP_PLANS)
+    string(APPEND xspe_resolutes ",step")
+endif()
 
 if(XSPE_HOST_MISSING)
     # src/files.cmake warned what the host lacks
@@ -367,54 +368,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             list(INSERT kit_lisp ${_aes_at} ${XSPE_AESCTR_PLANS})
         endif()
     endif()
-    # host native SHA-256 / SHA-1 kernels (src/core/crypto/shaplan.lisp, cmake/shahw.lisp), loaded right before
-    # src/core/crypto/sha1.lisp so sha1.lisp and sha256.lisp DEFVARs keep the pre-generated kernel tables
-    if(XSPE_SHAHW_PLANS)
-        set(_sha_at -1)
-        set(_sha_idx 0)
-        foreach(_f IN LISTS kit_lisp)
-            if(_f MATCHES "/core/crypto/sha1\\.lisp$")
-                set(_sha_at ${_sha_idx})
-                break()
-            endif()
-            math(EXPR _sha_idx "${_sha_idx} + 1")
-        endforeach()
-        if(_sha_at GREATER_EQUAL 0)
-            list(INSERT kit_lisp ${_sha_at} ${XSPE_SHAHW_PLANS})
-        endif()
-    endif()
-    # host native CRC-32 / CRC-32C / GHASH kernels (src/core/crypto/crcplan.lisp, cmake/crchw.lisp),
-    # loaded right before src/core/crypto/crc-modes.lisp so its DEFVARs keep the pre-generated kernels
-    if(XSPE_CRCHW_PLANS)
-        set(_crc_at -1)
-        set(_crc_idx 0)
-        foreach(_f IN LISTS kit_lisp)
-            if(_f MATCHES "/core/crypto/crc-modes\\.lisp$")
-                set(_crc_at ${_crc_idx})
-                break()
-            endif()
-            math(EXPR _crc_idx "${_crc_idx} + 1")
-        endforeach()
-        if(_crc_at GREATER_EQUAL 0)
-            list(INSERT kit_lisp ${_crc_at} ${XSPE_CRCHW_PLANS})
-        endif()
-    endif()
-    # host native SIMD Adler-32 kernel (src/core/crypto/adlerplan.lisp, cmake/adlerhw.lisp),
-    # loaded right before src/lib/adlerhw.lisp so its DEFVARs keep the pre-generated kernel
-    if(XSPE_ADLERHW_PLANS)
-        set(_adler_at -1)
-        set(_adler_idx 0)
-        foreach(_f IN LISTS kit_lisp)
-            if(_f MATCHES "/lib/adlerhw\\.lisp$")
-                set(_adler_at ${_adler_idx})
-                break()
-            endif()
-            math(EXPR _adler_idx "${_adler_idx} + 1")
-        endforeach()
-        if(_adler_at GREATER_EQUAL 0)
-            list(INSERT kit_lisp ${_adler_at} ${XSPE_ADLERHW_PLANS})
-        endif()
-    endif()
+    # the kernels' steps as this host runs them (src/core/step.lisp, cmake/steps.lisp)
+    xspe_insert_step_plans(kit_lisp)
     # host native SIMD decompression kernels (src/core/decompplan.lisp, cmake/decomphw.lisp),
     # loaded right before src/lib/decomphw.lisp so its DEFVARs keep the pre-generated kernels
     if(XSPE_DECOMPHW_PLANS)
@@ -833,7 +788,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     target_include_directories(${XSPE_PREFIX} PRIVATE ${CMAKE_BINARY_DIR} ${xspe_rt_inc}/common ${xspe_rt_inc}/unix ${xspe_rt_inc}/android ${xspe_rt_inc}/win32
         ${xspe_rt_inc}/vulkan ${xspe_rt_inc}/dx12 ${xspe_rt_inc}/metal ${xspe_rt_inc}/voodoo ${xspe_rt_inc}/screen
         ${xspe_rt_inc}/pica ${xspe_rt_inc}/dx8 ${xspe_rt_inc}/hsa ${xspe_rt_inc}/d3dkmt ${xspe_rt_inc}/amdgpu ${xspe_rt_inc}/d3dkmt_nv ${xspe_rt_inc}/nvrm ${xspe_rt_inc}/adreno
-        ${xspe_rt_inc}/window ${XSPE_GEN_DIR})
+        ${xspe_rt_inc}/window ${xspe_rt_inc}/step ${XSPE_GEN_DIR})
     if(xspe_rocm_rt)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_ROCM_DIR}/include)
         target_link_libraries(${XSPE_PREFIX} PRIVATE ${CMAKE_DL_LIBS})

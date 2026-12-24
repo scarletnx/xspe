@@ -994,8 +994,7 @@
                (inf-align-byte)
                (return (- *inf-out* dst))))))))
 
-;; ADLER32 is defined in src/lib/adlerhw.lisp (native DEFINSN SIMD with 8-byte parallel SW fallback).
-;; CRC32 is defined in src/core/crypto/crc-modes.lisp (hardware CLMUL/CRC32 with slicing-by-8 fallback).
+;; ADLER32 is defined in src/lib/adler.lisp, CRC32 in src/core/crypto/crc-modes.lisp.
 
 (defun zlib-inflate (src n dst max)
   "the zlib stream of N bytes at SRC into at most MAX bytes at DST -> the

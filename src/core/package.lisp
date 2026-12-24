@@ -223,8 +223,7 @@
     #:aes-mix-columns #:aes-inv-mix-columns #:aes-sub-word #:aes-rot-word
     ;; carryless multiply and reflected CRC-32 (crypto/crc.lisp, crypto/crcplan.lisp)
     #:clmul #:crc32-le #:crc32-bitrev #:crc32-poly-mod #:crc32-fold-const
-    #:crc32-barrett-mu #:crc32-reflected-poly33 #:crc32-fold-table #:crc32-slice8-table
-    #:crc-tiles #:crc-plan #:ghash-plan
+    #:crc32-slice8-table #:crc-tiles
     #:aes-gcm-plan #:aes-gcm-stitched-kernel
     ;; undefined values and a model's choices (undef.lisp): docs/norm.md, topic 6
     #:undefined #:undefined-behavior #:model-choice #:unsourced #:no-core-body #:*undefined*

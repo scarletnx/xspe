@@ -957,8 +957,9 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # GOLDEN file: the expected output, where it is not the golden directory's <test>.out
 # KEEP regex: compare only the golden file's records that match it (goldcmp.cmake), for a build that runs part
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
+# RESOLUTES list: ctil's -R (unix,step), where the program needs more than the unix resolute
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY;PARTS;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY;PARTS;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN")
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
@@ -968,6 +969,9 @@ function(xspe_lower_run test name)
     endif()
     if(run_ONLY)
         list(APPEND keep "-DONLY=${run_ONLY}")
+    endif()
+    if(run_RESOLUTES)
+        list(APPEND keep "-DRESOLUTES=${run_RESOLUTES}")
     endif()
     if(run_STDERR_DROP)
         list(APPEND keep "-DSTDERR_DROP=${run_STDERR_DROP}")
@@ -1154,15 +1158,6 @@ xspe_eval_test(core_round_plan ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp ${xspe_tests}/core/roundplan.lisp)
 # native AES-CTR kernels emitted from core:aes-counter-plan (src/isa/{x86,a64}/aesctr.lisp): x86-64 bytes decoded
 # end-to-end by x86-decode (:znver4, :skl, :core2 fallback), and A64 kernels executed on xspe's own A64 interpreter
-# native SIMD Adler-32 kernels emitted from core:adler-plan (src/core/crypto/adlerplan.lisp +
-# src/isa/{x86,a64}/adlerhw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4 512b,
-# :skl 256b, :core2 128b) and A64 kernels (:a78c UDOT, :a57 ARMv8.0 widening) executed on A64 interpreter
-xspe_eval_test(core_adlerhw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/adlerhw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/adlerhw.lisp
-    ${xspe_tests}/core/adlerhw.lisp)
 # bit-exact against lib:aes-ctr across AES-128/192/256, tails, and 64/128-bit counter wraparound
 xspe_eval_test(core_aesctr_hw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
@@ -1180,15 +1175,6 @@ xspe_eval_test(core_aesgcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/aesgcm.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/aesgcm.lisp
     ${xspe_tests}/core/aesgcm.lisp)
-# native CRC-32 / CRC-32C / GHASH kernels emitted from core:crc-plan / core:ghash-plan
-# (src/isa/{x86,a64}/crchw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4 256b,
-# :skl 128b, SSE4.2 CRC32C, :core2 fallback) and A64 kernels executed on xspe's A64 interpreter
-xspe_eval_test(core_crchw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/crchw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/crchw.lisp
-    ${xspe_tests}/core/crchw.lisp)
 # native SIMD LZ4 & Inflate decompression kernels emitted from core:decomp-plan (src/core/decompplan.lisp +
 # src/isa/{x86,a64}/decomphw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4, :skl, :core2, :legacy)
 # and A64 kernels (:a78c TBL AdvSIMD) executed live on xspe's A64 interpreter with canary and corrupt checks
@@ -1199,19 +1185,14 @@ xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78
     ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/zstdhw.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/zstdhw.lisp
     ${xspe_tests}/core/decomphw.lisp)
-# native SHA-256 and SHA-1 kernels emitted from core:sha256-block-plan / sha1-block-plan
-# (src/core/crypto/shaplan.lisp + src/isa/{x86,a64}/shahw.lisp): x86-64 bytes decoded end-to-end by
-# x86-decode (:znver4, :skl/:core2 fallback), and A64 kernels executed on xspe's own A64 interpreter
-# bit-exact against NIST FIPS 180-4 and :lib across empty, multi-block, and boundary lengths
-xspe_eval_test(core_shahw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/shahw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/shahw.lisp
-    ${xspe_tests}/core/shahw.lisp)
+# which instructions of x86 and A64 the steps of the kernels are (src/core/stepplan.lisp, by what both do), each plan against
+# the step's text with planted faults, and SHA-256, SHA-1, the CRCs, GHASH and Adler-32 with both ISAs' plans against their text
+xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/stephost.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/stephost.lisp
+    ${xspe_tests}/core/steps.lisp)
 # the A64 host's kernel files loaded together, as one ctil run makes them all for an A64 host (cmake/hosthw.cmake):
 # a name defined in two of them stops that build, and the tests above load each alone
-set(core_a64hwset_kernels aesctr crchw aesgcm adlerhw decomphw zstdhw shahw)
+set(core_a64hwset_kernels aesctr aesgcm decomphw zstdhw)
 list(TRANSFORM core_a64hwset_kernels REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/\\1.lisp")
 xspe_eval_test(core_a64hwset ${XSPE_CORE} ${XSPE_A64_A78C} ${core_a64hwset_kernels} ${xspe_tests}/core/a64hwset.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over
