@@ -3,7 +3,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram #xFF00 #x200 :ram 0))
   DEFBUSMAP T1: RAM lies at 65280, 512 bytes, in 16 address bits
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :bank 3))
-  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE)
+  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :PART :BEFORE-READ :BEFORE-WRITE :BEFORE :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :read (foo off)))
   DEFBUSMAP T1: RAM is one of :ram, :rom, and a :value with :read and :write, not (:RAM :DEVICE)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :mirror 100))
@@ -35,7 +35,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((off (foo)))) (ram 0 #x100 :ram 0 :when (= off 1)))
   DEFBUSMAP T1: RAM's :when reads the access's OFF: an address is decoded by lines
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :aligned :odd) (ram 0 #x100 :ram 0))
-  DEFBUSMAP T1: :aligned :ODD is not t or :even
+  DEFBUSMAP T1: :aligned :ODD is not t, :even or :own
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat t1-flat) (ram 0 #x100 :ram 0))
   DEFBUSMAP T1: :flat T1-FLAT is not (FN MISS)
 (let ((*package* (find-package :cl-user))) (bus-table-map 'u16 '((ram 0 #x100 :ram 0)) :bits 16 :sizes '(8) :order :be :open 0))
@@ -48,3 +48,11 @@
   DEFBUSMAP T1: RAM lies where a :window says: no :decode, :lane or :also
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :count 3 :stride #x80))
   DEFBUSMAP T1: RAM :count 3 :stride 128: two or more, each past the one before
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :part t))
+  DEFBUSMAP T1: DEV :part T is t or :read, of a device with :width 16, 32 or 64 and a :read or :value
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :write (foo off v) :width 32 :part t))
+  DEFBUSMAP T1: DEV :part T is t or :read, of a device with :width 16, 32 or 64 and a :read or :value
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 2 #x100 :read (foo off) :width 32 :part :read))
+  DEFBUSMAP T1: DEV has words of 32 bits and does not begin and end at one
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :before (foo v)))
+  DEFBUSMAP T1: RAM's :BEFORE has V, and nothing is read yet
