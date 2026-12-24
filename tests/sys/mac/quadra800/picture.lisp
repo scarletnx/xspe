@@ -37,7 +37,7 @@
               (let ((pitch (if (= stride 0) (ash 80 (if (= depth 0) 0 (+ depth 2))) stride)))
                 (declare (type u32 pitch))
                 (dotimes (y 480)
-                  (random-from k y)
+                  (lib::random-from k y)
                   (picture-words (+ base (logand (* y pitch) #xFFFFFFFC)) (+ 2 (ash (if (= depth 0) 80 (ash 640 (- depth 1))) -2)))))
               (picture-words (- +vram-size+ 4096) 1024))))
   :line ((y)
