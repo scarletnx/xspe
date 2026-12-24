@@ -21,4 +21,4 @@ xspe_eval_test(nds2d_pixel ${nds2d_judge} ${nds2d_t}/few.lisp ${nds2d_t}/pixel.l
 xspe_lower_test(nds2d_pixel ${nds2d_judge} ${nds2d_t}/many.lisp ${nds2d_t}/pixel.lisp ${nds2d_t}/pixel-main.lisp)
 # the same pixel as loops over a line (loops.lisp) against the line's own code, on the same random states
 xspe_lower_test(nds2d_lines ${nds2d_judge} ${XSPE_PIXEL_LOOPS} ${PROJECT_SOURCE_DIR}/src/isa/nds2d/loops.lisp
-    ${nds2d_t}/few.lisp ${nds2d_t}/pixel.lisp ${nds2d_t}/lines.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp ${nds2d_t}/few.lisp ${nds2d_t}/pixel.lisp ${nds2d_t}/lines.lisp)
