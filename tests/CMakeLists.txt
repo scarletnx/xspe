@@ -522,6 +522,7 @@ xspe_eval_test(core_bus_inline_low ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests
 # a machine's whole table of memory and devices (src/core/busmap.lisp): each word of it, and what it refuses
 xspe_eval_test(core_busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp ${xspe_tests}/core/run.lisp)
 list(JOIN XSPE_CORE "|" core_busmap_files)
 add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
     "-DFILES=${core_busmap_files}|${XSPE_CORE_BUSMAP}" -DSLIPS=${xspe_tests}/core/busmapslips.lisp
@@ -1749,6 +1750,7 @@ xspe_lower_test(pt_sparse_mt ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_mt.lisp $
 xspe_lower_test(bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus_inline_low.lisp)
 xspe_lower_test(busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp)
 xspe_lower_test(buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp)
+xspe_lower_test(buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp)
 xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
 xspe_lower_test(devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
