@@ -5,7 +5,8 @@
 # - c64_kit: runs a generated .prg file through the c64 binary and checks --peek and --frame-hash.
 if(XSPE_MACHINE STREQUAL "c64")
     set(c64_t ${CMAKE_CURRENT_LIST_DIR})
-    set(c64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_C64})
+    set(c64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_VIC2} ${XSPE_C64})
+    xspe_picture_tests(c64 ${c64_lisp})
     xspe_eval_test(c64_dev ${c64_lisp} ${c64_t}/dev.lisp)
     xspe_eval_test(c64_low ${c64_lisp} ${c64_t}/low.lisp ${c64_t}/run.lisp)
     xspe_lower_test(c64_low ${c64_lisp} ${c64_t}/low.lisp)

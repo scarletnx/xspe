@@ -23,7 +23,6 @@
 (defconstant +basic+   #x00011000)      ; 8 KiB BASIC ROM
 (defconstant +kernal+  #x00013000)      ; 8 KiB KERNAL ROM
 (defconstant +chargen+ #x00015000)      ; 4 KiB Character ROM
-(defconstant +screen+  #x00020000)      ; 384 x 272 x 4 bytes (#x00RRGGBB)
 
 (declaim (type m6502 *cpu*))
 (defvar *cpu* (make-m6502))
