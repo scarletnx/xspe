@@ -61,7 +61,7 @@
               (setf (aref *bg-pal* (* 2 k)) (logand c #xFF) (aref *bg-pal* (+ (* 2 k) 1)) (ash c -8))
               (setf (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k))) (logand c #xFF)
                     (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k) 1)) (ash c -8)))))))
-  nil)
+  (palettes-changed))
 
 ;;; ---- the registers ------------------------------------------------------------------------------------
 
@@ -96,10 +96,10 @@
         ((= a #xFF54) (setq *hdma-dst-lo* (logand v #xF0)))
         ((= a #xFF55) (hdma-write v))
         ((= a #xFF68) (setq *bcps* (logand v #xBF)))
-        ((= a #xFF69) (unless (vram-blocked-p) (setf (aref *bg-pal* (logand *bcps* 63)) v))
+        ((= a #xFF69) (unless (vram-blocked-p) (setf (aref *bg-pal* (logand *bcps* 63)) v) (palettes-changed))
                       (when (logbitp 7 *bcps*) (setq *bcps* (logior #x80 (logand (+ *bcps* 1) 63)))))
         ((= a #xFF6A) (setq *ocps* (logand v #xBF)))
-        ((= a #xFF6B) (unless (vram-blocked-p) (setf (aref *obj-pal* (logand *ocps* 63)) v))
+        ((= a #xFF6B) (unless (vram-blocked-p) (setf (aref *obj-pal* (logand *ocps* 63)) v) (palettes-changed))
                       (when (logbitp 7 *ocps*) (setq *ocps* (logior #x80 (logand (+ *ocps* 1) 63)))))
         ((= a #xFF6C) (setq *opri* (logand v 1)))
         ((= a #xFF70) (setq *svbk* (max 1 (logand v 7))))
@@ -118,7 +118,8 @@
         (dst (logior (ash *hdma-dst-hi* 8) *hdma-dst-lo*)))
     (declare (type u16 src dst))
     (dotimes (k 16)
-      (mem-write 8 (+ +vram+ (* *vbk* #x2000) (logand (+ dst k) #x1FFF)) (gb-peek8 (logand (+ src k) #xFFFF))))
+      (mem-write 8 (+ +vram+ (* *vbk* #x2000) (logand (+ dst k) #x1FFF)) (gb-peek8 (logand (+ src k) #xFFFF)))
+      (mark-picture-page *gb-vram-marks* 512 (+ (* *vbk* #x2000) (logand (+ dst k) #x1FFF))))
     (let ((s (logand (+ src 16) #xFFFF)) (d (logand (+ dst 16) #x1FFF)))
       (declare (type u16 s d))
       (setq *hdma-src-hi* (ash s -8) *hdma-src-lo* (logand s #xFF) *hdma-dst-hi* (ash d -8) *hdma-dst-lo* (logand d #xFF))))
