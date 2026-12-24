@@ -37,9 +37,8 @@
       ((/= (logand q 1) 0) (+ q 1))
       (t q))))
 
-(defun bfin-mac-extract (cpu acc mmod p32-p)
+(defsemantics bfin32 bfin-mac-extract ((acc (signed-byte 64)) (mmod (unsigned-byte 8)) (p32-p (unsigned-byte 8)))
   "Extract 16-bit (P32-P=0) or 32-bit (P32-P=1) result from 40-bit signed ACC."
-  (declare (type bfin cpu) (type (signed-byte 64) acc) (type (unsigned-byte 8) mmod p32-p))
   (let ((rnd-biased (bfin-astat-bit cpu +astat-rnd-mod+)))
     (if (/= p32-p 0)
         ;; 32-bit extraction
@@ -64,10 +63,9 @@
           ((= mmod +m-s2rnd+) (wrap 16 (bfin-sat16 (bfin-round-unbiased (ash acc 1) 16 rnd-biased))))
           (t (wrap 16 (bfin-sat16 (bfin-round-unbiased acc 16 rnd-biased))))))))
 
-(defun bfin-mac-exec-one (cpu which op h0 h1 src0 src1 mmod mixed-p)
+(defsemantics bfin32 bfin-mac-exec-one ((which (unsigned-byte 8)) (op (unsigned-byte 8)) (h0 (unsigned-byte 8)) (h1 (unsigned-byte 8)) (src0 (unsigned-byte 8)) (src1 (unsigned-byte 8)) (mmod (unsigned-byte 8)) (mixed-p (unsigned-byte 8)))
   "Run one MAC unit (WHICH=0 for A0, 1 for A1); update accumulator and return signed 40-bit value."
-  (declare (type bfin cpu) (type (unsigned-byte 8) which op h0 h1 src0 src1 mmod mixed-p))
-  (let* ((cur (bfin-acc-sext40 (if (= which 0) (bfin-a0 cpu) (bfin-a1 cpu))))
+  (let* ((cur (bfin-acc-sext40 (if (= which 0) (reg a0) (reg a1))))
          (unsigned-p (or (= mmod +m-fu+) (= mmod +m-tfu+) (= mmod +m-iu+))))
     (if (= op 3)
         cur
@@ -85,8 +83,8 @@
                (ovf (if (/= sat raw) 1 0)))
           (bfin-set-av cpu which ovf)
           (if (= which 0)
-              (setf (bfin-a0 cpu) (bfin-acc-pack40 sat))
-              (setf (bfin-a1 cpu) (bfin-acc-pack40 sat)))
+              (set-reg a0 (bfin-acc-pack40 sat))
+              (set-reg a1 (bfin-acc-pack40 sat)))
           sat))))
 
 ;;; ---- MNOP (32-bit: multi-issue NOP) ---------------------------------------
@@ -155,9 +153,8 @@
          (r (if (/= sub-p 0) (- as bs) (+ as bs))))
     (wrap 16 (if (/= sat-p 0) (bfin-sat16 r) r))))
 
-(defun bfin-alu32-op (cpu a b sub-p sat-p)
+(defsemantics bfin32 bfin-alu32-op ((a (unsigned-byte 32)) (b (unsigned-byte 32)) (sub-p (unsigned-byte 8)) (sat-p (unsigned-byte 8)))
   "32-bit signed add or sub with optional saturation and flag update; -> u32."
-  (declare (type bfin cpu) (type (unsigned-byte 32) a b) (type (unsigned-byte 8) sub-p sat-p))
   (let* ((as (bfin-sext32 a 32))
          (bs (bfin-sext32 b 32))
          (raw (if (/= sub-p 0) (- as bs) (+ as bs)))
