@@ -531,7 +531,6 @@
       (:function "operator<=>" ((x (:ref (:const "year"))) (y (:ref (:const "year")))) "std::strong_ordering"
         (:clause "[time.cal.year.nonmembers]" :constexpr t :noexcept t)
         (ret (op "<=>" (cast :int x) (cast :int y))))
-      (:needs :class "std::strong_ordering" (:header "compare" :clause "[cmp.strongord]"))
       (:function "operator+" ((x (:ref (:const "day"))) (y (:ref (:const "days")))) "day"
         (:clause "[time.cal.day.nonmembers]" :constexpr t :noexcept t)
         (ret (make "day" (cast :uint (+ (cast :int x) (mcall y "count"))))))

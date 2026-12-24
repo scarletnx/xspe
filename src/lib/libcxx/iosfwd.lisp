@@ -5,7 +5,7 @@
 
 (defcxx "iosfwd" (:clause "[iosfwd]" :uses ("iosfwd" "memory"))
   (:namespace "std"
-    (:needs :class "char_traits" (:header "string" :clause "[char.traits]"))
+    (:needs :class "char_traits" (:header "string" :arity 1 :clause "[char.traits]"))
     (:needs :class "basic_ios" (:header "ios" :clause "[ios]"))
     (:needs :class "basic_streambuf" (:header "streambuf" :clause "[streambuf]"))
     (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))

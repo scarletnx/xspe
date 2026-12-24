@@ -6,7 +6,7 @@
 (defcxx "stacktrace" (:clause "[stacktrace]" :uses ("stacktrace" "memory" "vector" "iosfwd" "utility"))
   (:namespace "std"
     (:needs :alias "string" (:header "string" :clause "[string.syn]"))
-    (:needs :class "hash" (:header "functional" :clause "[unord.hash]"))
+    (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:class "stacktrace_entry" (:clause "[stacktrace.entry]")
       (:public
        (:alias "native_handle_type" () (:ptr :void))

@@ -5,7 +5,7 @@
 (in-package :libcxx)
 
 (defcxx "filesystem" (:clause "[filesystems]"
-                      :uses ("filesystem" "system_error" "chrono" "utility" "memory" "iosfwd"))
+                      :uses ("filesystem" "system_error" "chrono" "utility" "memory" "iosfwd" "cstdint"))
   (:namespace "std"
     (:needs :class "basic_string" (:header "string" :clause "[basic.string]"))
     (:needs :alias "string" (:header "string" :clause "[string.syn]"))
@@ -15,7 +15,7 @@
     (:needs :alias "u32string" (:header "string" :clause "[string.syn]"))
     (:needs :class "system_error" (:header "system_error" :clause "[syserr.syserr]"))
     (:needs :class "error_code" (:header "system_error" :clause "[syserr.errcode]"))
-    (:needs :class "hash" (:header "functional" :clause "[unord.hash]"))
+    (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :class "strong_ordering" (:header "compare" :clause "[cmp.strongord]"))
     (:namespace "filesystem"
       (:enum "file_type" (:clause "[fs.enum.file.type]" :scoped t)
@@ -36,7 +36,6 @@
         (:field "capacity" "uintmax_t")
         (:field "free" "uintmax_t")
         (:field "available" "uintmax_t"))
-      (:needs :alias "uintmax_t" (:header "cstdint" :clause "[cstdint.syn]"))
 
       (:class "path" (:clause "[fs.class.path]")
         (:public

@@ -140,5 +140,5 @@
         ("future" ("invoke_result_t" ("decay_t" F) (:pack ("decay_t" Args))))
       (:clause "[futures.async]" :template ((:type F) (:pack Args)) :nodiscard t
        :refused "system: create a thread or a deferred state"))
-    (:needs :alias "decay_t" (:header "type_traits" :clause "[meta.trans.other]"))
+    (:needs :alias "decay_t" (:header "type_traits" :arity 1 :clause "[meta.trans.other]"))
     (:needs :class "allocator_arg_t" (:header "memory" :clause "[allocator.tag]"))))

@@ -451,5 +451,5 @@
     (:alias "atomic_uintmax_t" (:clause "[atomics.alias]") ("atomic" "uintmax_t"))
     (:class "atomic_signed_lock_free" (:clause "[atomics.alias]" :refused "atomics: a fact of the ABI"))
     (:class "atomic_unsigned_lock_free" (:clause "[atomics.alias]" :refused "atomics: a fact of the ABI"))
-    (:needs :concept "integral" (:header "concepts" :clause "[concepts.arithmetic]"))
-    (:needs :concept "floating_point" (:header "concepts" :clause "[concepts.arithmetic]"))))
+    (:needs :concept "integral" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
+    (:needs :concept "floating_point" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))))

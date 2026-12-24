@@ -6,7 +6,7 @@
 (defcxx "thread" (:clause "[thread.threads]" :uses ("thread" "type_traits" "utility" "stop_token" "chrono"
                                                     "ostream" "iosfwd" "memory"))
   (:namespace "std"
-    (:needs :class "hash" (:header "functional" :clause "[unord.hash]"))
+    (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :class "system_error" (:header "system_error" :clause "[syserr.syserr]"))
 
     (:class "thread" (:clause "[thread.thread.class]")
