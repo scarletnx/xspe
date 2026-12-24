@@ -526,7 +526,7 @@
   (tia-picture-pixel x 0))
 
 (defun test-short-frame ()
-  "a frame that VSYNC ends in the middle of a row: that row is dark from there on, and those below are the frame's that was shown before"
+  "a frame that VSYNC ends in the middle of a row: that row is dark from there on, and so are those below, where the beam never comes"
   (tia-power-on)
   (dotimes (frame 2)
     (setq *frame-lines* (win-first) *hclk* 0)
@@ -539,7 +539,11 @@
   (check "the row before is the frame's" (tia-picture-pixel 159 1) (colour #x56))
   (check "so is the begun row up to the beam" (tia-picture-pixel 79 2) (colour #x56))
   (check "from the beam on it is dark" (tia-picture-pixel 80 2) (colour 0))
-  (check "a row below is the last frame's" (tia-picture-pixel 0 3) (colour #x24))
+  (check "a row below is dark, whatever the last frame had there" (tia-picture-pixel 0 3) (colour 0))
+  (check "so is the last one" (tia-picture-pixel 159 (- (win-height) 1)) (colour 0))
+  (tia-write #x00 2)
+  (tia-write #x00 0)
+  (check "a frame without a row leaves the picture" (tia-picture-pixel 159 1) (colour #x56))
   nil)
 
 (defun test-picture ()
