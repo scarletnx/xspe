@@ -15,4 +15,5 @@ endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/model/${_sn_model}.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/sn76489.lisp)
