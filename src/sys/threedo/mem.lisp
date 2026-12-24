@@ -1,6 +1,10 @@
 ;;;; mem.lisp - 3DO 32-bit memory map, cycle clock and ARM60 (XSPE_A32_BUS) bus callbacks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
+;;;; The ARM60 runs big-endian [3DOKIT]: a word's first byte is its most significant
+;;;; one, in memory and in the ASICs' registers. LDR from an address off a word
+;;;; boundary rotates as the a32 model does (little-endian form) *(unverified)*.
+;;;;
 ;;;; 3DO physical address map:
 ;;;;   $00000000-$001FFFFF  2 MiB DRAM (boot ROM overlay when *ROM-OVERLAY* = 1)
 ;;;;   $00200000-$002FFFFF  1 MiB VRAM
@@ -39,8 +43,9 @@
   nil)
 
 ;; The boot ROM lies over DRAM while the overlay holds, for reads alone. NVRAM has a byte every four: an
-;; access of 32 bits there is one of that byte. An ASIC register read narrower than 32 bits is a byte lane.
-(defbusmap td-map (:bits 32 :sizes (8 16 32) :order :le :aligned t :peek ((8 td-peek8) (32 td-map-peek32))
+;; access of 32 bits there is one of that byte. An ASIC register read narrower than 32 bits is a byte lane,
+;; the lowest address the register's highest byte.
+(defbusmap td-map (:bits 32 :sizes (8 16 32) :order :be :aligned t :peek ((8 td-peek8) (32 td-map-peek32))
                    :default (:read (progn (setq *unmapped* (wrap 32 (+ *unmapped* 1))) 0)
                              :write (setq *unmapped* (wrap 32 (+ *unmapped* 1)))
                              :peek 0))
@@ -50,13 +55,13 @@
   (rom     #x03000000 #xFD000000 :rom +rom+ :limit *rom-size*)
   (nvram   #x03140000 #x00020000 :read (mem-read 8 (+ +nvram+ (ash off -2)))
                                  :write (mem-write 8 (+ +nvram+ (ash off -2)) (logand v #xFF)) :quiet t)
-  (madam   #x03300000 #x00100000 :read (ash (madam-read32 off) (- (* 8 (logand a 3))))
+  (madam   #x03300000 #x00100000 :read (ash (madam-read32 off) (- (* 8 (- 4 bytes (logand a 3)))))
                                  :write (madam-write32 off v) :quiet t)
-  (clio    #x03400000 #x00100000 :read (ash (clio-read32 off) (- (* 8 (logand a 3))))
+  (clio    #x03400000 #x00100000 :read (ash (clio-read32 off) (- (* 8 (- 4 bytes (logand a 3)))))
                                  :write (clio-write32 off v) :quiet t))
 
 (defun td-peek32 (a)
-  "side-effect-free little-endian 32-bit read from 3DO physical address A"
+  "side-effect-free big-endian 32-bit read from 3DO physical address A"
   (declare (type u32 a))
   (td-map-peek32 (logand a #xFFFFFFFC)))
 
@@ -69,8 +74,8 @@
   (declare (type u32 a))
   (let ((al (logand a #xFFFFFFFE)))
     (declare (type u32 al))
-    (logior (td-read8 al)
-            (ash (td-read8 (+ al 1)) 8))))
+    (logior (ash (td-read8 al) 8)
+            (td-read8 (+ al 1)))))
 
 (defun td-read32 (a)
   (declare (type u32 a))
@@ -85,8 +90,8 @@
   (declare (type u32 a) (type u16 v))
   (let ((al (logand a #xFFFFFFFE)))
     (declare (type u32 al))
-    (td-write8 al (logand v #xFF))
-    (td-write8 (+ al 1) (logand (ash v -8) #xFF)))
+    (td-write8 al (logand (ash v -8) #xFF))
+    (td-write8 (+ al 1) (logand v #xFF)))
   nil)
 
 (defun td-write32 (a v)
