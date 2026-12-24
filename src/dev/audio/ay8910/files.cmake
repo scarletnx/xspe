@@ -4,4 +4,5 @@
 # generator (all 10 shapes), 4-bit logarithmic amplitude DAC, and dual 8-bit I/O ports A & B.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/ay8910.lisp)
