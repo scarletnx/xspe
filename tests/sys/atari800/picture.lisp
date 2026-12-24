@@ -46,6 +46,12 @@
       (picture-jump #x41 start))
   nil)
 
+;; given: (< x +screen-w+): a byte is put, and a pixel asked, only inside the screen: the callers ask first
+;; given: (< y +screen-h+): no line at or past the screen's end is given to them: the callers ask first
+;; given: *hue-r* FF: the hues' weights are the chip's own table
+;; given: *hue-g* FF: the hues' weights are the chip's own table
+;; given: *hue-b* FF: the hues' weights are the chip's own table
+
 (define-picture-states atari800-picture-state
   :size (320 192) :states 16
   :state ((k)
@@ -60,6 +66,18 @@
             (picture-list start (random-of (random-below 8) 60 120 (+ 20 (random-below 40))))
             (antic-write 2 (logand start 255))
             (antic-write 3 (logand (ash start -8) 255)))
+          ;; blank lines down to the screen's end, and a mode there that would pass it
+          (when (and (>= k 8) (<= k 10))
+            (let ((start (random-below #x8000)))
+              (declare (type u32 start))
+              (setq *picture-at* start)
+              (dotimes (i 23) (picture-emit #x70))
+              (if (= k 8)
+                  (progn (picture-emit #x00) (picture-emit 2))
+                  (progn (picture-emit (if (= k 9) #x60 #x50)) (picture-emit #xD)))
+              (picture-jump #x41 start)
+              (antic-write 2 (logand start 255))
+              (antic-write 3 (logand (ash start -8) 255))))
           (antic-write 0 (if (= (logand k 7) 5) (logand (random-bits) #xDF) (logior (logand (random-bits) #xFF) #x20))))
   :line ((y)
          (when (= y 191) (antic-render-frame)))
