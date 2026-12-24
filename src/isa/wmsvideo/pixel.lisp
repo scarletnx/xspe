@@ -31,7 +31,7 @@
 (definsn screen fetch "00000000" (:doc "the byte of the column and the line")
   (set-reg data (reg memory (logand (+ (ash (ash (reg x) -1) 8) (logand (reg y) 255)) #xFFFF))))
 (definsn screen pick "00000001" (:doc "the upper four bits are the left dot's")
-  (set-reg colour (reg palette (logand (ash (reg data) (* -4 (- 1 (logand (reg x) 1)))) 15))))
+  (set-reg colour (reg palette (logand (ash (reg data) (- (ash (logxor (logand (reg x) 1) 1) 2))) 15))))
 
 (defmacro wide3 (v) `(logior (ash ,v 5) (ash ,v 2) (ash ,v -1)))
 (defmacro colour-of (c)

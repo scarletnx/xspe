@@ -38,7 +38,7 @@
 (defmacro word (a) `(reg memory (logand (ash ,a -2) #x3FFFF)))
 (defmacro next-word (a) `(reg memory (logand (+ (ash ,a -2) 1) #x3FFFF)))
 (defmacro fetch (a) `(set-reg data (logand (ash (word ,a) (* 8 (logand ,a 3))) #xFFFFFFFF)))
-(defmacro join (a) "the rest of the dot, from the word after" `(set-reg data (logior (reg data) (ash (ash (next-word ,a) -1) (- (* 8 (logand ,a 3)) 31)))))
+(defmacro join (a) "the rest of the dot, from the word after" `(set-reg data (logior (reg data) (ash (ash (next-word ,a) -1) (- (logxor (* 8 (logand ,a 3)) 31))))))
 
 (definsn screen fetch1 "00000 000" (:doc "1 bit: the dot's byte") (fetch (place1)))
 (definsn screen fetch8 "00000 001" (:doc "8 bits") (fetch (place 1)))
