@@ -1,3 +1,4 @@
+a CPU with the instructions of the decoders runs them: ok
 lz4-decode-flat: literals 0..600 + canary + bounds: ok
 lz4-decode (wide): literals 0..600 + canary + bounds: ok
 lz4-decode-flat: matches off 1..128 x len 4..600 + canary: ok

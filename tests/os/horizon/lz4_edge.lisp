@@ -381,6 +381,13 @@
   (stage-reset)
   (host-wmem-reserve +aspace-bits+)
   (setq *le-fails* 0)
+  ;; PSHUFB wants SSSE3 (CPUID 1, ECX bit 9); TBL every A64 has. (NAME/WAY) 1: all of the host's instructions
+  (if (or (and (= 1 (host-cpuid-ok)) (= 0 (logand (the u32 (host-cpuid 1 0 2)) #x200)))
+          (= 0 (core::host-step-asm))
+          (and (= 1 (lz4-decode/way)) (= 1 (lz4-decode-flat/way))))
+      (host-write-string "a CPU with the instructions of the decoders runs them: ok")
+      (progn (setq *le-fails* (+ *le-fails* 1)) (host-write-string "the decoders run their text: WRONG")))
+  (host-newline)
   (le-test-literals)
   (le-test-matches)
   (le-test-refusals)
