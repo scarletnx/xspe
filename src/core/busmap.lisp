@@ -58,9 +58,9 @@
 ;;;;                    word's in :read and :write. :part :read: a narrower write goes to :write as it is. :part :lines:
 ;;;;                    the device latches the whole word, V is LINES. A device whose read has an effect, or whose bits
 ;;;;                    react to a 1, wants the lanes instead (DEFDEVICE :parts)
-;;;;   :lane (K N)      a chip of 8 bits on byte K of each N bytes of the bus (0 the lowest address): OFF counts its own
-;;;;                    registers (:mirror too), the other bytes go on to the next line, and a wider access is taken
-;;;;                    byte by byte
+;;;;   :lane (K N)      a chip of 8 bits on byte K of each N bytes of the bus (0 the lowest address), a device or a memory:
+;;;;                    OFF counts its own bytes (:mirror, :from and the others too), the other bytes go on to the next
+;;;;                    line, and a wider access is taken byte by byte. In a :window BASE is a multiple of N
 ;;;;   :sizes (8 ...)   the line answers these accesses alone, the others go on to the next line
 ;;;;   :before-read F, :before-write F, :before F (both)  what comes first: a copy elsewhere that is written back
 ;;;;   :after-read F, :after-write F, :after F (both)   what follows the access: an interrupt line, a code watch. V is
@@ -201,8 +201,8 @@
         (when lane
           (unless (and (consp lane) (= (length lane) 2) (every #'integerp lane) (< -1 (first lane) (second lane)) (= (logcount (second lane)) 1))
             (error "DEFBUSMAP ~S: ~S's :lane ~S is not (K N), byte K of each N, a power of two" prefix name lane))
-          (when (or decode (/= 0 (mod lo (second lane))) (/= 0 (mod hi (second lane))) (getf props :ram) (getf props :rom) (getf props :width))
-            (error "DEFBUSMAP ~S: ~S has a :lane: a device from a multiple of ~D to another, with no :width" prefix name (second lane)))
+          (when (or decode (/= 0 (mod lo (second lane))) (/= 0 (mod hi (second lane))) (getf props :width))
+            (error "DEFBUSMAP ~S: ~S has a :lane: from a multiple of ~D to another, with no :width" prefix name (second lane)))
           (setq test (cons (1- (second lane)) (first lane))))
         (let ((part (getf props :part)) (width (getf props :width)))
           (when part
@@ -215,8 +215,8 @@
         (let ((window (getf props :window)))
           (when window
             (unless (and (consp window) (= (length window) 2)) (error "DEFBUSMAP ~S: ~S's :window ~S is not (BASE BYTES)" prefix name window))
-            (when (or decode lane (getf props :also))
-              (error "DEFBUSMAP ~S: ~S lies where a :window says: no :decode, :lane or :also" prefix name))
+            (when (or decode (getf props :also))
+              (error "DEFBUSMAP ~S: ~S lies where a :window says: no :decode or :also" prefix name))
             (let ((sym (bus-named-in window '("A" "OFF" "V" "BYTES" "GIVEN"))))
               (when sym (error "DEFBUSMAP ~S: ~S's :window reads the access's ~A" prefix name sym)))))
         (unless (and (listp sizes) (null (set-difference sizes '(8 16 32 64 128))))
@@ -331,7 +331,8 @@ the space is one too: the access goes on at 0"
 
   (defun bl-off (line)
     "the access's offset in LINE, under a mask of the line's size: ctil then knows that it is no negative number"
-    (let ((off (cond ((bl line :window) 'win)
+    (let ((off (cond ((and (bl line :window) (bl line :lane)) `(ash win ,(- (integer-length (1- (second (bl line :lane)))))))
+                     ((bl line :window) 'win)
                      ((bl line :lane)
                       `(ash (logand (- a ,(bl-lo line)) ,(1- (ash 1 (integer-length (1- (- (bl-hi line) (bl-lo line)))))))
                             ,(- (integer-length (1- (second (bl line :lane)))))))
@@ -462,8 +463,9 @@ the space is one too: the access goes on at 0"
           (let ((word (bus-part l dir n)))
             (when (and word (> bytes 1) (not aligned))
               (setq body `(if (> (logand ,(bl-off l) ,(1- (floor word 8))) ,(floor (- word n) 8)) ,split ,body))))
-          (when (and limit) (setq body `(if (<= (+ pos ,bytes) ,limit) ,body ,(if (eq dir :write) `(progn ,next nil) next))))
-          (when memory
+          ;; each byte of an access that a chip on one lane has a part in is decoded again, and finds its own place
+          (when (and limit (not bytewise)) (setq body `(if (<= (+ pos ,bytes) ,limit) ,body ,(if (eq dir :write) `(progn ,next nil) next))))
+          (when (and memory (not bytewise))
             (let ((pos (if from `(+ ,from ,(bl-off l)) (bl-off l))))
               (setq body `(let ((pos ,(if wraps `(mod ,pos ,wraps) pos))) (declare (type ,(if (bl l :wide) 'u64 'u32) pos)) ,body))))
           (cond ((bl l :window)
