@@ -488,9 +488,10 @@ the space is one too: the access goes on at 0"
 
   (defun bus-data-lanes (prefix)
     "the sizes in bits of the writes that give PREFIX the CPU's 32 data lines, not the value (DEFBUS :lanes, bus.lisp)"
-    (let ((sizes nil))
+    ;; PREFIX may be written in a package that has the CPU's functions imported and not the prefix: the functions say whose it is
+    (let ((sizes nil) (home (symbol-package (bus-fn prefix "WRITE" 8))))
       (maphash (lambda (state mem)
-                 (when (eq (symbol-package state) (symbol-package prefix)) (setq sizes (getf (getf mem :busflat) :lanes))))
+                 (when (eq (symbol-package state) home) (setq sizes (getf (getf mem :busflat) :lanes))))
                *mems*)
       sizes))
 
