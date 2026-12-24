@@ -37,6 +37,6 @@
     (:most 4)
     (:left left)
     (:let (bits (v (+ #x180 (* 8 n) (if tall (ash row -1) row)))))
-    (:dot (logand (ash bits (- across 7)) 1))
+    (:dot (logand (ash (ash bits across) -7) 1))
     (:colour (logand (ash (v (if (< n 2) #xF8 #xF9)) -3) 7))
     (:rank 0)))
