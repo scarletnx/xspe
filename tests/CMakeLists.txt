@@ -1223,6 +1223,7 @@ foreach(area
         dev/audio/sb16
         dev/audio/sid
         dev/audio/sn76489
+        dev/audio/soundchip
         dev/audio/spu
         dev/audio/spu2
         dev/audio/tiasound
