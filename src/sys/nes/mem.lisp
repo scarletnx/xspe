@@ -1,6 +1,5 @@
 ;;;; mem.lisp - the NES's memory map under the 2A03, its bus cycles, the data bus, the sprite DMA.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; [NESDEV] "CPU memory map", "Open bus behavior", "DMA". The map:
 ;;;;
@@ -72,41 +71,46 @@
   (pad-cycle (if (get-cycle-p) 0 1))
   nil)
 
+;;; ---- the map: NES-BUS-READ8, -WRITE8, NES-PEEK8 ---------------------------------------------------
+
+(defun nes-oam-request (v)
+  "$4014: the page of the sprite DMA, which halts the CPU at its next read cycle"
+  (declare (type u8 v))
+  (setq *dma-page* v *dma-pending* 1)
+  nil)
+
+;; the first line that has the address and the direction answers: a register that is read only or write only lets the
+;; other direction go on to the lines after it
+(defbusmap nes-bus (:bits 16 :sizes (8) :open 0 :peek ((8 nes-peek8)))
+  (ram        #x0000 #x2000 :ram +ram+ :mirror #x800 :share 300000)
+  (ppu        #x2000 #x2000 :read (ppu-read (logand a 7)) :write (ppu-write (logand a 7) v) :peek (values *latch*)
+              :share 50000)
+  (oam-dma    #x4014 1 :write (nes-oam-request v))
+  (apu-status #x4015 1 :read (logior (apu-status) (logand *ibus* #x20)) :peek (values *bus*))
+  (pad-0      #x4016 1 :read (logior (pad-read 0) (logand *bus* #xE0)) :write (pad-strobe v) :peek (values *bus*))
+  (pad-1      #x4017 1 :read (logior (pad-read 1) (logand *bus* #xE0)) :peek (values *bus*))
+  (apu        #x4000 #x18 :write (apu-write a v))
+  ;; the APU's test registers: nothing, on a retail console
+  (apu-test   #x4018 #x08 :write :ignored :access :wo)
+  (no-drive   #x4000 #x20 :value *bus* :access :ro)
+  (cart       #x4020 #xBFE0 :read (cart-read a *bus*) :write (cart-write a v) :quiet t :share 600000))
+
+;;; BY HAND (#1259): the data bus keeps the last byte, which a map's :open and :after-read cannot say: every read
+;;; goes to it but $4015's, every write does. Wanted: a DEFBUSMAP word for a bus that keeps what it carried.
 (defun nes-read (a)
   "a read cycle's access at A: the byte the CPU reads, which the data bus keeps, but $4015's: that register is
    read inside the 2A03, onto its internal data bus only, and its bit 5 is that bus's; every CPU access drives the
    internal bus, the DMAs only the external one [ACCURACYCOIN \"Open Bus\", error 7; \"Internal Data Bus\"]"
   (declare (type u16 a))
   (if (= a #x4015)
-      (logior (apu-status) (logand *ibus* #x20))
-      (setq *bus*
-            (cond ((< a #x2000) (mem-read 8 (+ +ram+ (logand a #x7FF))))
-                  ((< a #x4000) (ppu-read (logand a 7)))
-                  ((= a #x4016) (logior (pad-read 0) (logand *bus* #xE0)))
-                  ((= a #x4017) (logior (pad-read 1) (logand *bus* #xE0)))
-                  ((< a #x4020) *bus*)
-                  (t (cart-read a *bus*))))))
+      (nes-bus-read8 a)
+      (setq *bus* (nes-bus-read8 a))))
 
 (defun nes-write (a v)
   "a write cycle's access of V at A"
   (declare (type u16 a) (type u8 v))
   (setq *bus* v)
-  (cond ((< a #x2000) (mem-write 8 (+ +ram+ (logand a #x7FF)) v))
-        ((< a #x4000) (ppu-write (logand a 7) v))
-        ((= a #x4014) (setq *dma-page* v *dma-pending* 1))
-        ((= a #x4016) (pad-strobe v))
-        ((< a #x4018) (apu-write a v))
-        ((< a #x4020) nil)
-        (t (cart-write a v)))
-  nil)
-
-(defun nes-peek8 (a)
-  "the byte at A with no cycle and no effect: the instruction's bytes read ahead, the run's --peek"
-  (declare (type u16 a))
-  (cond ((< a #x2000) (mem-read 8 (+ +ram+ (logand a #x7FF))))
-        ((< a #x4000) *latch*)
-        ((< a #x4020) *bus*)
-        (t (cart-read a *bus*))))
+  (nes-bus-write8 a v))
 
 (defun read-cycle (a)
   "a read cycle at A; PPUSTATUS's sprite flags are the ones at the cycle's end (ppu.lisp)"
@@ -128,6 +132,8 @@
   (cycle-end (- *cpu-div* *write-at*))
   nil)
 
+;;; BY HAND (#1259): a second master's reads, decoded by its own address and the halted CPU's together.
+;;; Wanted: a map with two masters.
 (defun dma-read-cycle (d a)
   "a DMA's read cycle at D, the CPU halted at its read of A. The 2A03 decodes its registers from the CPU's bits
    15-5 and the DMA's bits 4-0: with A in $4000-$401F the register at $4000 | (D & $1F) answers as well, $4015 inside
