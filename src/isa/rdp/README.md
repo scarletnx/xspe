@@ -21,6 +21,7 @@ Package `ISA.RDP` (uses `CL` and `CORE`). Pair name: `rdp`.
 | `pixel.lisp` | the pixel pipeline: colour and Z image access, Z compress and test (the four Z modes), the combiner (one or two cycles), chroma key, coverage and alpha, alpha compare, the blender and its divider, dither (magic square, Bayer, noise) |
 | `prim.lisp` | a primitive's edges and attributes from its command, as instructions (`rdp-setup`) |
 | `walk.lisp` | the edge walker's set-up and quarter rows, as instructions (`rdp-walk`) |
+| `fill.lisp` | what fill and copy mode write, and a fill-mode triangle's span, as instructions (`rdp-fill`) |
 | `raster.lisp` | the rasteriser: the edge walker (quarter rows, the chip's bit tests), coverage, attribute setup and correction, spans; triangles, fill and texture rectangles, fill and copy mode; the fill-mode triangle queue (LLE) |
 | `cmd.lisp` | `defisa rdp`, `defrdp` (an encoding plus the words the command takes), every command |
 | `exec.lisp` | `rdp-words`, `rdp-execute`, `rdp-run`, `rdp-process`, `rdp-sync-full`, `rdp-flush`; the tail (LLE) |

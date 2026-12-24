@@ -26,6 +26,9 @@ xspe_lower_test(rdp_setup ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/setup.lisp)
 # and the edge walker (src/isa/rdp/walk.lisp)
 xspe_eval_test(rdp_walk ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/walk.lisp ${rdp_t}/run.lisp)
 xspe_lower_test(rdp_walk ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/walk.lisp)
+# and the pixels of fill and copy mode (src/isa/rdp/fill.lisp)
+xspe_eval_test(rdp_fill ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/fill.lisp ${rdp_t}/run.lisp)
+xspe_lower_test(rdp_fill ${XSPE_CORE} ${XSPE_RDP} ${rdp_t}/fill.lisp)
 
 # A pixel's rules as instructions (src/isa/rdp/rules.lisp) against the reference (pixel.lisp) on random states, and
 # each one left out in turn (tests/grv/judge.lisp); no GPU
