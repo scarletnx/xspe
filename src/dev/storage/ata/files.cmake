@@ -7,6 +7,7 @@
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_COMMANDS}
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/ata.lisp
     ${CMAKE_CURRENT_LIST_DIR}/atapi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bmdma.lisp)

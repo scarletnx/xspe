@@ -147,6 +147,7 @@
     (setq h (progs-disk-mix64 h lr))
     (setq h (progs-disk-mix64 h allow-fpow))
     (setq h (progs-disk-mix64 h (host-vkp-shader-int64)))
+    (setq h (progs-disk-mix64 h (host-vkp-image-cube-array)))
     (setq h (progs-disk-mix64 h (logior (the u64 sb-set) (ash (the u64 sb-base) 8)
                                         (ash (the u64 sb-readonly) 16)
                                         (ash (the u64 img-set) 24) (ash (the u64 img-base) 32))))
@@ -204,20 +205,29 @@
           (when (> nw 0) (setq isel:*gs-words-n* nw))
           nw))))
 
-(declaim (type u32 *vkgfx-int64-refused*))
+(declaim (type u32 *vkgfx-int64-refused* *vkgfx-cube-arr-refused*))
 (defparameter *vkgfx-int64-refused* 0 "the modules this device could not take, for their 64-bit integers")
+(defparameter *vkgfx-cube-arr-refused* 0 "the modules this device could not take, for SampledCubeArray")
 
 (defun present-vkgfx-takes (n)
-  "N, the words of the SPIR-V module just compiled, or 0, which is a refusal, where it has 64-bit integers and the
-   device has no shaderInt64: counted, and said the first time. What would draw with it is skipped"
+  "N, the words of the SPIR-V module just compiled, or 0, which is a refusal, where it requires shaderInt64 or
+   imageCubeArray and the device lacks it: counted, and said the first time. What would draw with it is skipped"
   (declare (type u32 n))
-  (when (or (= n 0) (= isel:*gs-int64* 0) (= (host-vkp-shader-int64) 1))
-    (return-from present-vkgfx-takes n))
-  (when (= *vkgfx-int64-refused* 0)
-    (host-write-string "present: a shader with 64-bit integers is refused, for the device has no shaderInt64; what it")
-    (host-write-string " would draw is skipped, and counted in the status line") (host-newline))
-  (setq *vkgfx-int64-refused* (+ *vkgfx-int64-refused* 1))
-  0)
+  (when (= n 0)
+    (return-from present-vkgfx-takes 0))
+  (when (and (/= isel:*gs-int64* 0) (= (host-vkp-shader-int64) 0))
+    (when (= *vkgfx-int64-refused* 0)
+      (host-write-string "present: a shader with 64-bit integers is refused, for the device has no shaderInt64; what it")
+      (host-write-string " would draw is skipped, and counted in the status line") (host-newline))
+    (setq *vkgfx-int64-refused* (+ *vkgfx-int64-refused* 1))
+    (return-from present-vkgfx-takes 0))
+  (when (and (/= isel:*gs-cap-cube-arr* 0) (= (host-vkp-image-cube-array) 0))
+    (when (= *vkgfx-cube-arr-refused* 0)
+      (host-write-string "present: a shader with SampledCubeArray is refused, for the device has no imageCubeArray; what it")
+      (host-write-string " would draw is skipped") (host-newline))
+    (setq *vkgfx-cube-arr-refused* (+ *vkgfx-cube-arr-refused* 1))
+    (return-from present-vkgfx-takes 0))
+  n)
 
 (defmacro present-vkgfx-module
     ((ctx p key stage &key (sb-set 1) (sb-base 2) (sb-readonly 1) (img-set 0) (img-base 20)
@@ -1288,6 +1298,24 @@
            1)
           (t (setf (aref (vgx-mark-address ctx) i) 0 (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
              0))))
+
+(defun present-vkgfx-invalidate-rect (ctx address stride row-bytes rows)
+  "guest memory 2D rect (ADDRESS, STRIDE, ROW-BYTES, ROWS) was overwritten: drop any marked target whose rows meet it"
+  (declare (type vkgfx ctx) (type u64 address) (type u32 stride row-bytes rows))
+  (when (or (= address 0) (= row-bytes 0) (= rows 0) (= (vgx-marks ctx) 0))
+    (return-from present-vkgfx-invalidate-rect 0))
+  (let ((dropped 0))
+    (declare (type u32 dropped))
+    (dotimes (i 128 dropped)
+      (let ((ma (aref (vgx-mark-address ctx) i)))
+        (declare (type u64 ma))
+        (when (and (/= ma 0)
+                   (> (present-rows-overlap ma (aref (vgx-mark-pitch ctx) i)
+                                            (aref (vgx-mark-row ctx) i) (aref (vgx-mark-rows ctx) i)
+                                            address stride row-bytes rows) 0))
+          (setf (aref (vgx-mark-address ctx) i) 0
+                (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
+          (setq dropped (+ dropped 1)))))))
 
 (defmacro define-present-vkgfx-texel-bytes ()
   (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (not (tf-codec f))
@@ -2411,6 +2439,10 @@
 (defun present-replay-target-current-p (address)
   (declare (type u64 address))
   (present-vkgfx-target-current-p *vkgfx* address))
+
+(defun present-replay-invalidate-rect (address stride row-bytes rows)
+  (declare (type u64 address) (type u32 stride row-bytes rows))
+  (present-vkgfx-invalidate-rect *vkgfx* address stride row-bytes rows))
 
 (defun present-replay-overwritten () (vgx-overwritten *vkgfx*))
 

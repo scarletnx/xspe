@@ -37,7 +37,9 @@
     #:rsx-level-extent #:rsx-level-blocks #:rsx-texture-row-bytes #:rsx-texture-level-bytes
     #:rsx-texture-face-bytes #:rsx-texture-level-offset #:rsx-texel-offset
     #:rsx-rtt-channel #:rsx-depth-texture-format-p #:rsx-rtt-depth-color-bits #:rsx-guest-index
-    #:rsx-event #:+rsx-event-clear+ #:+rsx-event-draw+ #:+rsx-event-flip+ #:+rsx-event-sync+ #:+rsx-event-vblank+ #:rsx-sync-addr
+    #:rsx-event #:+rsx-event-clear+ #:+rsx-event-draw+ #:+rsx-event-flip+ #:+rsx-event-sync+ #:+rsx-event-vblank+
+    #:+rsx-event-write+ #:+rsx-event-prepare-write+
+    #:rsx-sync-addr #:rsx-sync-stride #:rsx-sync-row #:rsx-sync-rows
     #:+rsx-running+ #:+rsx-idle+ #:+rsx-spin+ #:+rsx-blocked+ #:+rsx-limit+ #:+rsx-error+
     ;; the vertex program (vp.lisp): two ISAs over one word, the interpreter, assembler/disassembler
     #:rsx-vpv #:rsx-vps #:vp-decode-vec #:vp-decode-sca #:vp-execute-vec #:vp-execute-sca #:vp-word
@@ -49,7 +51,7 @@
     #:fp-src-bits #:fp-assemble #:fp-disassemble #:fp-constant #:fp-swap-word #:fp-memory-words
     #:fp-encode-words #:fp-decode-words
     ;; the command processor (fifo.lisp, dispatch.lisp)
-    #:rsx-method #:rsx-command #:rsx-run #:rsx-assemble #:rsx-assemble-labels
+    #:rsx-fifo #:rsx-method #:rsx-command #:rsx-run #:rsx-assemble #:rsx-assemble-labels
     #:rsx-decode-command #:rsx-disassemble-fifo
     #:rsx-emit-word #:rsx-emit-header #:rsx-emit-ni-header #:rsx-emit-method1
     #:rsx-emit-jump #:rsx-emit-call #:rsx-emit-return #:rsx-emit-nop

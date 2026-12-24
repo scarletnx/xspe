@@ -11,8 +11,9 @@ build: ctil's evaluator, one run a side. access-sweep.py does the same for regis
         --feed '(card-answer (logand seq 1) (+ k 1) item)' --cut
 
 FORM feeds one item: ITEM is the word or byte, K its number since the unit was last selected (from 0), SEQ the number of the
-sequence. It has the same text on both sides. --cut: the sequences are cut and begun again, as a chip select does it (K is 0
-again; a FORM after --cut is run there); without it a sequence is one stream.
+sequence. Its answer, a number, a list of numbers or an array, is compared. It has the same text on both sides. --cut: the
+sequences are cut and begun again, as a chip select does it (K is 0 again; a FORM after --cut is run there); without it a
+sequence is one stream.
 
 The sequences: a first item of every value of the bits that the new set decodes (all bytes, where they are bytes), each
 --repeat times with other operands, then --length items (default: four more than the longest command of a fixed length
@@ -42,8 +43,11 @@ What a reader of the result has to believe is an option, and the output repeats 
     --fixed NAME              this variable or slot keeps its first value; NO PASS says which ones the decode asks for
     --event NAME              this function of the file itself is an event, too: what its arguments become is another matter
 
-Exit code 0: no difference, all of the state varied that the decode asks for, every planted fault found. 1: not so. 2: could not
-run.
+The output names the new set's commands that ran, each of its body or of its rows at least once. One that no sequence brought to
+run is no pass: "no difference" says nothing about it.
+
+Exit code 0: no difference, all of the state varied that the decode asks for, every command run, every planted fault found. 1: not
+so. 2: could not run.
 """
 
 import argparse
@@ -94,6 +98,12 @@ from the right block of another medium, is another number"
 (defun cs-store (bits a v) (sweep-store bits a v 32 (sweep-memory 77) nil))
 (defun cs-hash-large (x name) (if (equalp x (aref (cs-pattern name) 64)) 9 (cs-hash x))) ; 9: nothing was stored in it
 (defun cs-hash (x) (let ((h 5)) (dotimes (i (length x)) (setq h (sweep-mix h (sweep-num (aref x i))))) h))
+(defparameter *cs-odd* nil) ; the feed answered something that is not compared
+(defun cs-answer (x)
+  (setq *sweep-odd* nil)
+  (let ((n (if (and (arrayp x) (not (stringp x))) (cs-hash x) (sweep-num x))))
+    (when *sweep-odd* (setq *cs-odd* t))
+    n))
 (defun cs-sequence (seq items)
   ;; -> the hash of all that the sequence gave
   (setq *sweep-turn* (mod seq 64))
@@ -107,14 +117,14 @@ from the right block of another medium, is another number"
           (let ((more (sweep-memory seq)))
             (dotimes (j *cs-fill*)
               (unless (cs-open) (return))
-              (setq h (sweep-mix h (sweep-num (cs-feed (cs-value j more *cs-width*) k seq))) k (+ k 1))))
+              (setq h (sweep-mix h (cs-answer (cs-feed (cs-value j more *cs-width*) k seq))) k (+ k 1))))
           (when (cs-open) (push seq *cs-open*))
           (setq h (sweep-mix (sweep-mix (sweep-mix h *sweep-sum*) *sweep-order*) (cs-state)))
           (when *sweep-show*
             (format t "at ~D: to the command's end, number ~D events~{ ~A~} state~{ ~A~}~%" n k (reverse *sweep-events*) (cs-state t))))
         (if (< item 0)
             (unless (= item -3) (cs-cut) (setq k 0))
-            (let* ((r (sweep-num (cs-feed item k seq))) (s (cs-state)))
+            (let* ((r (cs-answer (cs-feed item k seq))) (s (cs-state)))
               (when *sweep-show*
                 (format t "at ~D: item ~X, number ~D = ~X events~{ ~A~} state~{ ~A~}~%" n item k r (reverse *sweep-events*) (cs-state t)))
               (setq h (sweep-mix (sweep-mix (sweep-mix (sweep-mix h r) *sweep-sum*) *sweep-order*) s) k (+ k 1))))))
@@ -224,10 +234,35 @@ def sequences_text(seqs):
     return '\n'.join(out) + '\n'
 
 
+# read right after src/core/commands.lisp: each body and each row of the set's commands says that it ran. The form does not know it
+RAN = """(in-package :core)
+(defparameter *cs-ran* nil)
+(defun cs-ran (name) (pushnew name *cs-ran*) nil)
+(setf (symbol-function 'define-command)
+  (let ((was #'define-command)) (lambda (set name encoding options body)
+    (if (string/= (symbol-name set) (string-upcase "SET"))
+        (funcall was set name encoding options body)
+        (let ((ran `(cs-ran ',name)))
+          (funcall was set name encoding
+                   (mapcar (lambda (o)
+                             (if (eq (first o) :then)
+                                 (cons :then (mapcar (lambda (row)
+                                                       (cond ((atom row) (list ran row))
+                                                             ((eq (first row) :times) (list* :times (second row) ran (cddr row)))
+                                                             ((keywordp (first row)) row)
+                                                             (t (cons ran row))))
+                                                     (rest o)))
+                                 o))
+                           options)
+                   (cons ran (or body (if (getf (command-set set) :answers) '(0) '(nil))))))))))
+"""
+
 ALL = """(cs-fill-large)
 (dotimes (i (length *cs-seqs*)) (format t "h ~D ~X~%" i (cs-sequence i (aref *cs-seqs* i))))
 (format t "large ~X~%" (cs-large))
 (dolist (i *cs-open*) (format t "open ~D~%" i))
+(when *cs-odd* (format t "odd~%"))
+(dolist (c core::*cs-ran*) (format t "ran ~A~%" c))
 """
 
 # a planted fault: found at the first sequence that gives something else than HASHES, or by the large arrays at the end
@@ -412,7 +447,7 @@ def evaluate(args, root, files, path):
 
 
 def sweep(args, root, work) -> int:
-    files = args.lisp or acc.machine_files(root, args.machine, args.mode, work)
+    files = list(args.lisp or acc.machine_files(root, args.machine, args.mode, work))
     base = (acc.git('merge-base', args.base, 'HEAD', cwd=root) or args.base).strip()
     changed = (acc.git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split()
     inside = {str(Path(f).resolve().relative_to(root)): f for f in files if Path(f).resolve().is_relative_to(root)}
@@ -562,6 +597,13 @@ def sweep(args, root, work) -> int:
     text = program(package, numbers, stubs, lets, scalars, small, large, settings, args.start, args.feed,
                    None if args.cut in (None, 'nil') else args.cut, f'(ldb (byte {width} 0) {args.right or 0})', args.open, width) + sequences_text(seqs)
 
+    form = next((i for i, f in enumerate(files) if Path(f).as_posix().endswith('src/core/commands.lisp')), None)
+    if form is None:
+        print('command-sweep: src/core/commands.lisp is not among the files', file=sys.stderr)
+        return 2
+    ran_file = work / 'ran.lisp'
+    ran_file.write_text(RAN.replace('"SET"', f'"{args.set}"'), encoding='utf-8')
+    files.insert(form + 1, ran_file)
     old_files = []
     for f in files:
         rel = str(Path(f).resolve().relative_to(root)) if Path(f).resolve().is_relative_to(root) else None
@@ -600,6 +642,11 @@ def sweep(args, root, work) -> int:
     code = 0
     still = {int(line.split()[1]) for line in results[1].stdout.splitlines() if line.startswith('open ')}
     ended = {c['name'] for i, s in enumerate(seqs) if i not in still for c in gen.of(s[0])}
+    ran = {line.split()[1] for line in results[1].stdout.splitlines() if line.startswith('ran ')}
+    print(f'  commands that ran: {" ".join(c["name"] for c in commands if c["name"] in ran) or "none"}')
+    if [c for c in commands if c['name'] not in ran]:
+        print(f'  NO PASS: no sequence ran: {" ".join(c["name"] for c in commands if c["name"] not in ran)}')
+        code = 1
     if vary:
         print(f'  {len(seqs) - len(still)} sequences to the end of their command, {len(still)} still open after {FILL} items more')
     if [c for c in vary if c['name'] not in ended]:
@@ -607,6 +654,9 @@ def sweep(args, root, work) -> int:
         code = 1
     if lost:
         print(f'  NO PASS: asked for and not varied (--fixed NAME takes one as given): {" ".join(lost)}')
+        code = 1
+    if any(line == 'odd' for r in results for line in r.stdout.splitlines()):
+        print('  NO PASS: --feed answers a structure or a function, which is not compared: end it with what is to be compared, or with nil')
         code = 1
     if huge:
         print(f'  NO PASS: arrays that are not compared (--fixed NAME takes one as given): {" ".join(huge)}')

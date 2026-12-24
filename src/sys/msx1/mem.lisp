@@ -77,18 +77,12 @@
   (msx1-kbd-latch)
   nil)
 
-(defun msx1-slot-of (addr)
-  "primary slot number (0..3) selected for 16-bit address ADDR via i8255 Port A"
-  (declare (type u16 addr))
-  (let ((page (ash addr -14)))
-    (declare (type u8 page))
-    (logand (ash (ppi-out-a) (- (* page 2))) 3)))
-
 ;;; ---- Z80 bus (src/isa/z80/bus.lisp): 64 KiB of slots, and the ports -------------------------------
 
 ;; Each page has the slot that two bits of PPI port A name. A cartridge of up to 32 KiB (cartN) stands in pages
 ;; 1 and 2, a longer one (romN) from 0000h on.
-(defbusmap msx1 (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8)) :for ((isa.z80::z80-bus)))
+(defbusmap msx1 (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8))
+                 :rom-p isa.z80::z80-rec-code-p :for ((isa.z80::z80-bus)))
   ;; page 0
   (bios0 #x0000 #x4000 :rom +bios+ :from #x0000 :limit *bios-size* :when (= (ldb (byte 2 0) (ppi-out-a)) 0))
   (rom0 #x0000 #x4000 :rom +cart+ :from #x0000 :limit *cart-size*
@@ -132,20 +126,3 @@
   (ppi-c #xAA 1 :read (ppi-read 2) :write (ppi-write 2 v) :after-write (msx1-kbd-latch))
   (ppi-ctrl #xAB 1 :read (ppi-read 3) :write (ppi-write 3 v)
             :after-write (progn (isa.z80::z80-rec-invalidate) (msx1-kbd-latch))))
-
-(defun msx1-slot-of (addr)
-  "primary slot number (0..3) selected for 16-bit address ADDR via i8255 Port A"
-  (declare (type u16 addr))
-  (let ((page (ash addr -14)))
-    (declare (type u8 page))
-    (logand (ash (ppi-out-a) (- (* page 2))) 3)))
-
-;;; BY HAND (#1259): true for the whole space when the cartridge's slot is selected, also where a read gives FFh.
-;;; Wanted: DEFBUSMAP's :rom-p.
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (let* ((a (logand addr #xFFFF))
-         (slot (msx1-slot-of a)))
-    (declare (type u16 a) (type u8 slot))
-    (or (and (= slot 0) (> *bios-size* 0) (< a *bios-size*))
-        (and (= slot 1) (> *cart-size* 0)))))

@@ -101,6 +101,7 @@ if(XSPE_MACHINE STREQUAL "wii")
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/starlet.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp
+            ${XSPE_CORE_DEVREG}
             ${PROJECT_SOURCE_DIR}/src/dev/usb/core/package.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/usb/core/core.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/usb/core/hidkbd.lisp

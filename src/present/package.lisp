@@ -191,7 +191,7 @@
     #:host-vkp-query-begin #:host-vkp-query-end #:host-vkp-query-room #:host-vkp-query-clear #:host-vkp-query-read
     #:host-vkp-raster-open #:host-vkp-recs-open #:host-vkp-recs-put32 #:host-vkp-recs-put-span #:host-vkp-raster-pipeline
     #:host-vkp-raster-barrier #:host-vkp-raster-dispatch #:host-vkp-raster-dispatch-recs #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-read-runs #:host-vkp-raster-output
-    #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-raster-data-range
+    #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-image-cube-array #:host-vkp-raster-data-range
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch #:host-vkp-upload-to-guest
     ;; block-compressed texture decode compute shaders (texdec.lisp)
     #:+texdec-bc1+ #:+texdec-bc2+ #:+texdec-bc3+ #:+texdec-bc4-unorm+ #:+texdec-bc4-snorm+
@@ -271,7 +271,7 @@
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
     #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
     #:present-replay-record-readback #:present-replay-mark-target #:present-replay-target-current-p
-    #:present-replay-overwritten
+    #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten
     #:present-replay-async-enable #:present-replay-async-enqueue
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats

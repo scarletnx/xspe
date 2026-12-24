@@ -338,29 +338,49 @@
     (unless (= s 0) (setf (xhci-slots o) (logior (xhci-slots o) (ash 1 (- s 1)))))
     s))
 
-(defun command (o d3)
-  "the command whose fourth word is D3 done ([XHCI] 4.6) -> its completion code and slot, CC + 256 x slot, or 0
-   when it is refused"
-  (declare (type xhci o) (type u32 d3))
-  (let ((ty (ldb (byte 6 10) d3)) (s (ldb (byte 8 24) d3)))
-    (declare (type u32 ty s))
-    (cond ((= ty 23) +cc-success+)                                            ; No Op
-          ((= ty 9) (let ((k (enable-slot o)))                                ; Enable Slot
-                      (declare (type u32 k))
-                      (if (= k 0) +cc-no-slots+ (logior +cc-success+ (ash k 8)))))
-          ((and (>= ty 10) (<= ty 17) (not (slot-on-p o s))) (logior +cc-slot-not-enabled+ (ash s 8)))
-          ((= ty 10)                                                          ; Disable Slot
-           (setf (xhci-slots o) (logand (xhci-slots o) (lognot (ash 1 (- s 1)))))
-           (logior +cc-success+ (ash s 8)))
-          ((and (= ty 11) (logbitp 9 d3))
-           (dev-refuse o 4 "xhci: Address Device with BSR set is refused (a slot in the Default state is not described): the command ring stops there")
-           0)
-          ((= ty 11) (logior +cc-transaction+ (ash s 8)))                     ; Address Device: no device answers
-          ((and (>= ty 12) (<= ty 17)) (logior +cc-context-state+ (ash s 8))) ; the slot only Enabled
-          ((= ty 21)
-           (dev-refuse o 5 "xhci: Get Port Bandwidth is refused (the ports' bandwidth is not described): the command ring stops there")
-           0)
-          (t +cc-trb+))))
+(defun slot-answer (o slot cc)
+  "completion code CC and SLOT, for a command of an enabled slot; Slot Not Enabled for another"
+  (declare (type xhci o) (type u32 slot cc))
+  (logior (if (slot-on-p o slot) cc +cc-slot-not-enabled+) (ash slot 8)))
+
+(defcommands trb
+  :width 32 :state (xhci o) :answers u32 :unknown (+cc-trb+)
+  :doc "the command TRBs, by their fourth word ([XHCI] 6.4.3) -> the completion code + 256 x slot, 0 when it is
+        refused. The Link TRB is the ring's (RING-COMMANDS)")
+
+(definsn trb no-op "---------------- 010111 ----------"
+  +cc-success+)
+(definsn trb enable-slot "---------------- 001001 ----------"
+  (let ((k (enable-slot o)))
+    (declare (type u32 k))
+    (if (= k 0) +cc-no-slots+ (logior +cc-success+ (ash k 8)))))
+(definsn trb disable-slot "slot:8 -------- 001010 ----------"
+  (if (slot-on-p o slot)
+      (progn (setf (xhci-slots o) (logand (xhci-slots o) (lognot (ash 1 (- slot 1)))))
+             (logior +cc-success+ (ash slot 8)))
+      (slot-answer o slot +cc-success+)))
+(definsn trb address-device "slot:8 -------- 001011 bsr:1 ---------" (:doc "no device answers")
+  (cond ((not (slot-on-p o slot)) (slot-answer o slot +cc-transaction+))
+        ((= bsr 1)
+         (dev-refuse o 4 "xhci: Address Device with BSR set is refused (a slot in the Default state is not described): the command ring stops there")
+         0)
+        (t (slot-answer o slot +cc-transaction+))))
+(definsn trb configure-endpoint "slot:8 -------- 001100 ----------" (:doc "the slot only Enabled, here and below")
+  (slot-answer o slot +cc-context-state+))
+(definsn trb evaluate-context "slot:8 -------- 001101 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb reset-endpoint "slot:8 -------- 001110 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb stop-endpoint "slot:8 -------- 001111 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb set-tr-dequeue-pointer "slot:8 -------- 010000 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb reset-device "slot:8 -------- 010001 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb get-port-bandwidth "---------------- 010101 ----------"
+  (dev-refuse o 5 "xhci: Get Port Bandwidth is refused (the ports' bandwidth is not described): the command ring stops there")
+  0)
+(define-commands trb :run command)
 
 (defun ring-commands (o)
   "the command ring served from its dequeue pointer while the TRBs' cycle bit is RCS ([XHCI] 4.9.3)"
@@ -408,13 +428,12 @@
   (halt o)
   (irq-update o))
 
-(defun command-write (o v)
-  "USBCMD written ([XHCI] 5.4.1)"
-  (declare (type xhci o) (type u32 v))
+(defun command-write (o v was)
+  "USBCMD written over WAS ([XHCI] 5.4.1)"
+  (declare (type xhci o) (type u32 v was))
   (if (logbitp 1 v)
       (xhci-reset o)
-      (let ((was (xhci-r o +r-cmd+)))
-        (declare (type u32 was))
+      (progn
         (setf (xhci-r o +r-cmd+) (logand v +c-writable+))
         (when (logbitp 8 v) (dev-clear-bits o +r-sts+ +s-sre+))       ; CSS
         (when (logbitp 9 v) (dev-set-bits o +r-sts+ +s-sre+))         ; CRS: nothing saved
@@ -440,54 +459,59 @@
     (setf (xhci-r o +r-crcr+) 0 (xhci-r o +r-crcr-hi+) 0))
   nil)
 
-(defun port-index (o off)
-  "the port whose PORTSC is at byte offset OFF, or 255 when OFF is none's"
-  (declare (type xhci o) (type u32 off))
-  (usb-port-index off +r-port+ (xhci-ports o) 16 255))
+;;; The registers ([XHCI] 5.3-5.6). A write is by byte lanes; V is the word that the lanes make of the old one (OLD),
+;;; WRITTEN the bytes written. The capabilities, PAGESIZE and the reserved words are not writable.
+(defdevice xhci-regs :size #x4000 :lanes t :state (xhci o :declared t) :rest (xhci-r o off))
+(defdevreg xhci-regs caps    #x00 :access :ro :place (xhci-r o +r-caps+))
+(defdevreg xhci-regs hcsparams1 #x04 :access :ro :place (xhci-r o +r-hcs1+))
+(defdevreg xhci-regs hcsparams2 #x08 :access :ro :place (xhci-r o +r-hcs2+))
+(defdevreg xhci-regs hccparams1 #x10 :access :ro :place (xhci-r o +r-hcc1+))
+(defdevreg xhci-regs dboff   #x14 :access :ro :place (xhci-r o +r-dboff+))
+(defdevreg xhci-regs rtsoff  #x18 :access :ro :place (xhci-r o +r-rtsoff+))
+(defdevreg xhci-regs usbcmd  #x40 :place (xhci-r o +r-cmd+) :write ((command-write o v old)))
+(defdevreg xhci-regs usbsts  #x44 :place (xhci-r o +r-sts+)
+  :fields ((halted 0 2 :ro) (hse 2 1 :w1c) (eint 3 1 :w1c) (pcd 4 1 :w1c) (state 5 5 :ro) (sre 10 1 :w1c) (other 11 21 :ro))
+  :write ((irq-update o)))
+(defdevreg xhci-regs pagesize #x48 :access :ro :place (xhci-r o +r-pagesize+))
+(defdevreg xhci-regs dnctrl  #x54 :place (xhci-r o +r-dnctrl+) :fields ((notify 0 16) (other 16 16 :ro)))
+;; CRCR is written and reads as CRR alone; its high word takes the pointer
+(defdevreg xhci-regs crcr-low  #x58 :place (xhci-r o +r-crcr+) :read (if (= (xhci-crr o) 1) 8 0))
+(defdevreg xhci-regs crcr-high #x5C :place (xhci-r o +r-crcr-hi+) :read 0 :write ((crcr-write-hi o)))
+(defdevreg xhci-regs dcbaap-low  #x70 :place (xhci-r o +r-dcbaap+) :fields ((low 0 6 :ro) (base 6 26)))
+(defdevreg xhci-regs dcbaap-high #x74 :place (xhci-r o +r-dcbaap-hi+))
+(defdevreg xhci-regs config  #x78 :place (xhci-r o +r-config+) :fields ((slots 0 8) (other 8 24 :ro)))
+;; PORTSC of the ports that there are: a 1 to a change bit does nothing, none is set; the wake enables are kept
+(defdevreg xhci-regs portsc (#x440 :count 15 :stride 16) :place (xhci-r o (+ +r-port+ (* i 16)))
+  :fields ((low 0 25 :ro) (wake 25 3) (high 28 4 :ro)) :when (< i (xhci-ports o)))
+;; interrupter 0
+(defdevreg xhci-regs iman    #x1020 :place (xhci-r o +r-iman+) :fields ((ip 0 1 :w1c) (ie 1 1) (other 2 30 :ro))
+  :write ((irq-update o)))
+(defdevreg xhci-regs imod    #x1024 :place (xhci-r o +r-imod+) :write ((interrupter-update o)))
+(defdevreg xhci-regs erstsz  #x1028 :place (xhci-r o +r-erstsz+) :fields ((size 0 16) (other 16 16 :ro)))
+(defdevreg xhci-regs erstba-low  #x1030 :place (xhci-r o +r-erstba+) :fields ((low 0 6 :ro) (base 6 26)))
+(defdevreg xhci-regs erstba-high #x1034 :place (xhci-r o +r-erstba-hi+) :write ((event-ring-start o)))
+(defdevreg xhci-regs erdp-low  #x1038 :place (xhci-r o +r-erdp+) :fields ((desi 0 3) (ehb 3 1 :w1c) (pointer 4 28))
+  :write ((erdp-moved o)))
+(defdevreg xhci-regs erdp-high #x103C :place (xhci-r o +r-erdp-hi+) :write ((erdp-moved o)))
+;; the doorbells: the host's (a 0 rings the command ring), the slots' (which read 0 and are written by nothing here)
+(defdevreg xhci-regs doorbell0 #x2000 :keep 0 :read 0
+  :write ((when (and (= (logand written #xFF) 0) (xhci-running-p o))
+            (setf (xhci-crr o) 1)
+            (ring-commands o))))
+(defdevreg xhci-regs doorbells (#x2004 :count 32) :keep 0 :read 0)
+;; above them the words keep what is written
+(defdevreg xhci-regs above (#x2084 :count 2015) :place (xhci-r o (+ #x2084 (* i 4))))
+(define-device-access xhci-regs :read xhci-regs-read :write xhci-regs-write)
 
 (defun xhci-read (o off)
   "the register word at byte offset OFF"
   (declare (type xhci o) (type u32 off))
-  (cond ((= off +r-crcr+) (if (= (xhci-crr o) 1) 8 0))
-        ((= off +r-crcr-hi+) 0)
-        ((and (>= off +r-db+) (< off (+ +r-db+ (* 4 (+ +xhci-slots+ 1))))) 0)
-        (t (dev-read o off))))
+  (xhci-regs-read o off))
 
 (defun xhci-write (o off v mask)
   "the lanes MASK selects of V to the register word at byte offset OFF"
   (declare (type xhci o) (type u32 off v mask))
-  (cond ((< off +r-cmd+) nil)                                    ; the capabilities
-        ((= off +r-cmd+) (command-write o (dev-merge (xhci-r o off) v mask)))
-        ((= off +r-sts+) (dev-w1c o off (logand v +s-w1c+) mask) (irq-update o))
-        ((= off +r-dnctrl+) (dev-store o off v (logand mask #xFFFF)))
-        ((= off +r-crcr+) (dev-store o off v mask))
-        ((= off +r-crcr-hi+) (dev-store o off v mask) (crcr-write-hi o))
-        ((= off +r-dcbaap+) (dev-store o off v (logand mask #xFFFFFFC0)))
-        ((= off +r-dcbaap-hi+) (dev-store o off v mask))
-        ((= off +r-config+) (dev-store o off v (logand mask #xFF)))
-        ((< (port-index o off) 255)
-         (dev-store o off v (logand mask +p-wake+)))             ; a 1 to a change bit: none is set
-        ((< off +r-mfindex+) nil)                                ; PAGESIZE, the ports' other words, the reserved
-        ((= off +r-iman+)
-         (dev-w1c o off (logand v 1) mask)
-         (dev-store o off v (logand mask 2))
-         (irq-update o))
-        ((= off +r-imod+) (dev-store o off v mask) (interrupter-update o))
-        ((= off +r-erstsz+) (dev-store o off v (logand mask #xFFFF)))
-        ((= off +r-erstba+) (dev-store o off v (logand mask #xFFFFFFC0)))
-        ((= off +r-erstba-hi+) (dev-store o off v mask) (event-ring-start o))
-        ((= off +r-erdp+)
-         (dev-w1c o off (logand v 8) mask)
-         (dev-store o off v (logand mask #xFFFFFFF7))
-         (erdp-moved o))
-        ((= off +r-erdp-hi+) (dev-store o off v mask) (erdp-moved o))
-        ((= off +r-db+)
-         (when (and (= (logand v mask #xFF) 0) (xhci-running-p o))
-           (setf (xhci-crr o) 1)
-           (ring-commands o)))
-        ((and (> off +r-db+) (< off (+ +r-db+ (* 4 (+ +xhci-slots+ 1))))) nil)
-        ((< off +r-db+) nil)                                     ; MFINDEX, the other runtime words
-        (t (dev-store o off v mask)))
+  (xhci-regs-write o off v mask)
   (when (= (xhci-fault o) 1) (system-error o))
   nil)
 

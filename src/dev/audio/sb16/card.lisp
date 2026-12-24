@@ -42,16 +42,6 @@
   (opl-catch-up (sb-opl b) (aud-clock-sample now (sb-hz b) +opl-rate+))
   nil)
 
-(defun sb-port-p (b port)
-  "1 when PORT is one of the card's (its 16 from the base)"
-  (declare (type sb b) (type u32 port))
-  (isa-card-hit (sb-card b) port 0 16))
-
-(defun sb-mpu-p (b port base)
-  "1 when PORT is the SB16's MPU-401 at BASE"
-  (declare (type sb b) (type u32 port base))
-  (if (and (= (sb-version b) +sb-16+) (= (isa-card-present (sb-card b)) 1) (>= port base) (<= port (+ base 1))) 1 0))
-
 ;;; The ports from the base. The window is all of an offset, so a port outside the card's 16 does not wrap into it.
 ;; a write of the DSP's data port may start a DMA at the time of the write: the accesses take both
 (defdevice card :size #x100000000 :width 8 :state (sb b :declared t) :with ((dma isadma) (now u64)) :rest #xFF)

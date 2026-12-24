@@ -20,17 +20,17 @@
 (defparameter *jamma-p2* #xFFFF)
 (defparameter *jamma-sys* #xFFFF)
 (defparameter *jamma-dip* #xFFFF)
-;; Work RAM; its lines are the recompiler's, in no state
+;; Work RAM
 (define-code-watch :base #x100000 :bytes #x10000 :views (0))
-(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun cave-mem-power-on ()
   (setq *jamma-p1* #xFFFF *jamma-p2* #xFFFF *jamma-sys* #xFFFF *jamma-dip* #xFFFF)
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   nil)
 
-;; the video registers and the inputs are words, their high byte at the even address
-(defbusmap cave (:bits 24 :sizes (8) :open #xFF)
+;; the video registers and the inputs are words, their high byte at the even address.  A word drops A0 and is its two
+;; bytes, the even one first
+(defbusmap cave (:bits 24 :sizes (8 16) :width 8 :order :be :aligned :even :peek (8) :open #xFF)
   (prom    #x000000 #x100000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
   (no-prom #x000000 #x100000 :read 0)
   (ram     #x100000 #x10000 :ram +ram+ :after-write (code-line-check a))
@@ -50,22 +50,6 @@
   (sys-lo  #x600005 1 :value (ldb (byte 8 0) *jamma-sys*) :access :ro)
   (dip-hi  (:decode #xFFFFF1 #x600000) :value (ldb (byte 8 8) *jamma-dip*) :access :ro)
   (dip-lo  (:decode #xFFFFF1 #x600001) :value (ldb (byte 8 0) *jamma-dip*) :access :ro))
-
-;;; BY HAND (#1259): a word drops A0 and is its two bytes, the even one first. Wanted: a DEFBUSMAP word for a bus
-;;; that drops the low address bits of a wide access.
-(defun cave-read16 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (logior (ash (cave-read8 addr) 8) (cave-read8 (+ addr 1)))))
-
-(defun cave-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (cave-write8 addr (ash v -8))
-    (cave-write8 (+ addr 1) (logand v #xFF)))
-  nil)
 
 (defun cave-peek16 (a)
   (declare (type u32 a))

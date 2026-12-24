@@ -17,9 +17,8 @@
 (defparameter *io-sys* #xFF)
 (defparameter *io-dip1* #xFF)
 (defparameter *io-dip2* #xFF)
-;; Work RAM: FF0000h, and FFFF0000h by a short absolute address; its lines are the recompiler's, in no state
+;; Work RAM: FF0000h, and FFFF0000h by a short absolute address
 (define-code-watch :base #xFF0000 :bytes #x10000 :views (0 #xFF000000))
-(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun s16-mem-power-on ()
   (setq *io-p1* #xFF *io-p2* #xFF *io-sys* #xFF *io-dip1* #xFF *io-dip2* #xFF)
@@ -54,7 +53,8 @@
   nil)
 
 ;; the board's I/O decodes A0-A3: the inputs at odd addresses, the sound latch at 0 and 1
-(defbusmap s16-map (:bits 24 :sizes (8) :open #xFF)
+;; a word drops A0 and is its two bytes, the even one first
+(defbusmap s16-map (:bits 24 :sizes (8 16) :width 8 :order :be :aligned :even :peek (8) :open #xFF)
   (prom    #x000000 #x400000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
   (tileram #x400000 #x010000 :ram +tileram+)
   (sprram  #x440000 #x001000 :ram +sprram+)
@@ -76,21 +76,13 @@
   (declare (type u32 a) (type u8 v))
   (s16-map-write8 a v))
 
-;;; BY HAND (#1259): a word drops A0 and is its two bytes, the even one first. Wanted: a DEFBUSMAP word for a bus
-;;; that drops the low address bits of a wide access.
 (defun s16-read16 (a)
   (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (logior (ash (s16-read8 addr) 8) (s16-read8 (wrap 32 (+ addr 1))))))
+  (s16-map-read16 a))
 
 (defun s16-write16 (a v)
   (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (s16-write8 addr (ash v -8))
-    (s16-write8 (wrap 32 (+ addr 1)) (logand v #xFF)))
-  nil)
+  (s16-map-write16 a v))
 
 (defun s16-peek16 (a)
   (declare (type u32 a))

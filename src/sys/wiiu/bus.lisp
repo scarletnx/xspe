@@ -52,22 +52,6 @@
     (declare (type u64 pa))
     (if (= pa +ppc-no-bat+) ea (wrap 32 pa))))
 
-;;; BY HAND (#1259): ram-backing-addr, the memory lines of the table below a second time: the picture and Cafe OS ask
-;;; where a physical address's memory lies. Wanted: the table answers that.
-(defun ram-backing-addr (pa)
-  "Return guest backing address for RAM/ROM/thunk PA, or #xFFFFFFFF if MMIO or unmapped."
-  (declare (type u32 pa))
-  (cond ((< pa +mem1-size+) (+ +mem1-base+ pa))
-        ((and (>= pa +code-base+) (< pa (+ +code-base+ +code-size+))) pa)
-        ((and (>= pa +mem0-base+) (< pa (+ +mem0-base+ +mem0-size+))) pa)
-        ((and (>= pa +hle-thunk-base+) (< pa (+ +hle-thunk-base+ +hle-thunk-size+))) pa)
-        ((and (>= pa +mem2-base+) (< pa (+ +mem2-base+ +mem2-size+))) pa)
-        ((and (>= pa +lc-base+) (< pa (+ +lc-base+ +lc-size+))) pa)
-        ((and (>= pa #xFFC00000) (< pa #xFFC04000)) (+ +lc-base+ (- pa #xFFC00000)))
-        ((and (>= pa +mem1-base+) (< pa (+ +mem1-base+ +mem1-size+))) pa)
-        ((and (>= pa #xF8000000) (< pa (+ #xF8000000 +mem0-size+))) (+ +mem0-base+ (- pa #xF8000000)))
-        (t #xFFFFFFFF)))
-
 ;; the registers are words. A narrower read takes its lanes of one, a narrower write reads it and writes it back
 (defun wiiu-reg-off (a bytes)
   (declare (type u32 a bytes))
@@ -100,6 +84,8 @@
 ;; by physical address, after the BATs (below); an access is decided by where it starts. A narrower write to
 ;; nothing counts its read and its write
 (defbusmap wiiu (:sizes (8 16 32) :order :be :aligned t
+                 ;; where a physical address's memory lies: the picture and Cafe OS ask
+                 :flat (ram-backing-addr #xFFFFFFFF)
                  :default (:read (progn (setq *wiiu-unmapped* (+ *wiiu-unmapped* 1)) 0)
                            :write (setq *wiiu-unmapped* (+ *wiiu-unmapped* (- 2 (ash bytes -2))))))
   (mem1-phys   #x00000000 #x02000000 :ram +mem1-base+)

@@ -76,6 +76,19 @@
   (setq *dw-log* 0)
   nil)
 
+;; two packages of one build with a device of the same name: each asks for its own
+(defdevice dw-twin :size 4)
+(defdevreg dw-twin one 0 :keep #xFF)
+(define-device-access dw-twin)
+(defpackage :devwords-other (:use :cl :core))
+(in-package :devwords-other)
+(defdevice dw-twin :size 8 :width 16)
+(defdevreg dw-twin two 6)
+(define-device-access dw-twin)
+(defun twin-put (x) (declare (type (unsigned-byte 16) x)) (dw-twin-write 6 x) (setf (devreg dw-twin two) (logxor (devreg dw-twin two) 1)) nil)
+(in-package :core)
+(defun dw-twins () (dw-twin-write 0 #x123) (devwords-other::twin-put #x4567) (+ (ash (devreg dw-twin one) 16) (devwords-other::dw-twin-read 6)))
+
 (defun dw-long (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -172,4 +185,5 @@
   (dw-line 46 (devreg dw-chip slots 2))
   (dw-chip-put 8 4 #x55555555)
   (dw-line 47 (devreg dw-chip slots 2))
+  (dw-line 48 (dw-twins))
   0)

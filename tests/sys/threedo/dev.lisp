@@ -3,6 +3,13 @@
 
 (in-package :sys.threedo)
 
+(defmacro say-lanes (name a)
+  "the word at the address A as the bus gives it in one read of 32 bits, two of 16 and four of 8"
+  `(say 0 ,(format nil "lanes ~A " name) (hex (td-read32 ,a) 8)
+        " = " (hex (td-read16 ,a) 4) " " (hex (td-read16 ,(+ a 2)) 4)
+        " = " (hex (td-read8 ,a) 2) " " (hex (td-read8 ,(+ a 1)) 2)
+        " " (hex (td-read8 ,(+ a 2)) 2) " " (hex (td-read8 ,(+ a 3)) 2)))
+
 (defun test-threedo-dev ()
   (setq *rom-size* 0)
   (td-power-on 1)
@@ -20,6 +27,8 @@
   (td-write32 #x00200000 #x03E07C00)
   (td-write32 #x03140000 #x5A)
   (td-write32 #x03140004 #xA5)
+  (say 0 "bytes " (hex (td-read8 #x00001000) 2) " " (hex (td-read8 #x00001003) 2)
+       " half " (hex (td-read16 #x00001002) 4) " rev byte0 " (hex (td-read8 #x03400000) 2))
   (say 0 "mem dram " (hex (td-read32 #x00001000) 8)
        " vram " (hex (td-read32 #x00200000) 8)
        " nvram " (hex (td-read8 #x03140000) 2) " " (hex (td-read8 #x03140004) 2))
@@ -38,6 +47,9 @@
     (say 0 "madam rev " (hex rev 8)
          " fill " (hex (td-read32 #x00200800) 8)
          " copy " (hex (td-read32 #x00201000) 8)))
+  ;; a peek has what a read has, in the ASICs' registers and in NVRAM, whose word is its one byte
+  (say 0 "peek madam " (hex (td-peek32 #x03300044) 8) " byte " (hex (td-peek8 #x03300045) 2)
+       " nvram " (hex (td-peek32 #x03140004) 8) " read " (hex (td-read32 #x03140004) 8))
 
   ;; 3. CLIO Timer 1 underflow -> INT0 bit 3 -> IRQ, and FIQ routing
   (td-write32 #x03400108 10)            ; T1 counter = 10
@@ -63,7 +75,7 @@
   (say 0 "rgb555 red " (hex (vdl-rgb555 #x7C00) 6)
        " grn " (hex (vdl-rgb555 #x03E0) 6)
        " blu " (hex (vdl-rgb555 #x001F) 6))
-  ;; LRFORM pixel pair at VRAM $00202000: row 0 = #x7C00 (red), row 1 = #x03E0 (green)
+  ;; LRFORM pixel pair at VRAM $00202000: row 0 = #x03E0 (green), row 1 = #x7C00 (red)
   (td-write32 #x00202000 #x03E07C00)
   ;; VDL node at DRAM $00002000: 2 lines, 1 extra CLUT cmd (map R=31 -> $AA), use_fb=1, lrform=1
   (td-write32 #x00002000 (logior 2 (ash 1 9) (ash 1 17) (ash 1 23)))
@@ -83,9 +95,28 @@
     (dotimes (i 5) (mem-write 8 (+ buf 1 i) #x5A))
     (mem-write 8 (+ buf 78) #x08)       ; block size = 2048 (big-endian at +76)
     (mem-write 8 (+ buf 83) #x10)       ; block count = 16
-    (mem-write 8 (+ buf 99) #x02)       ; root block = 2
+    (mem-write 8 (+ buf 103) #x02)      ; the root's first copy: block 2
     (let ((rc (image-load-bytes buf 132)))
       (declare (type s32 rc))
-      (say 0 "opera rc " (udec rc) " detected " (udec *opera-detected*)))))
+      (say 0 "opera rc " (udec rc) " detected " (udec *opera-detected*))))
+
+  ;; 6. One byte order on the whole bus: a word's first byte is its highest one, whatever the width of the read or
+  ;; the write, in RAM, in the ROM and its overlay, and in the ASICs' registers (SPORT_COLOR, the VDL's address)
+  (dotimes (i 4) (td-write8 (+ #x00003000 i) (+ #x11 (* i #x11))))
+  (td-write16 #x00203000 #x1122)
+  (td-write16 #x00203002 #x3344)
+  (td-write32 #x03300044 #x11223344)
+  (td-write32 #x03400030 #x11223344)
+  (dotimes (i 4) (mem-write 8 (+ +rom+ i) (+ #x55 (* i #x11))))
+  (setq *rom-size* 4 *rom-overlay* 1)
+  (say-lanes "dram" #x00003000)
+  (say-lanes "vram" #x00203000)
+  (say-lanes "overlay" #x00000000)
+  (say-lanes "rom" #x03000000)
+  (say-lanes "madam" #x03300044)
+  (say-lanes "clio" #x03400030)
+  (say 0 "peek dram " (hex (td-peek32 #x00003000) 8) " rom " (hex (td-peek32 #x03000000) 8)
+       " madam " (hex (td-peek32 #x03300044) 8))
+  (setq *rom-size* 0 *rom-overlay* 0))
 
 #+ctil (test-threedo-dev)

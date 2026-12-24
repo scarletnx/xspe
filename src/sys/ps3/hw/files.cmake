@@ -5,6 +5,8 @@
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
+    ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/be.lisp
     ${CMAKE_CURRENT_LIST_DIR}/beregs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/iic.lisp
@@ -22,6 +24,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/rsxregs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rsx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sc.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/flash.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${XSPE_CORE_COMMANDS}
