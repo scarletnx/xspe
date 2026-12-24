@@ -1,4 +1,4 @@
-;;;; array.lisp - <array>, and the two exposition helpers that the containers share.
+;;;; array.lisp - <array>, and container-compatible-range, which the containers share.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :libcxx)
@@ -6,22 +6,9 @@
 (defcxx "array" (:clause "[array]" :uses ("type_traits" "concepts" "utility" "iterator" "ranges" "initializer_list"
                                           "stdexcept" "compare" "algorithm" "tuple"))
   (:namespace "std"
-    (:needs :concept "three_way_comparable_with" (:header "compare" :clause "[cmp.concept]"))
-    (:needs :variable "weak_ordering::less" (:header "compare" :clause "[cmp.weakord]"))
-    (:needs :variable "weak_ordering::greater" (:header "compare" :clause "[cmp.weakord]"))
-    (:needs :variable "weak_ordering::equivalent" (:header "compare" :clause "[cmp.weakord]"))
+    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:needs :class "tuple_size" (:header "tuple" :clause "[tuple.helper]"))
     (:needs :class "tuple_element" (:header "tuple" :clause "[tuple.helper]"))
-
-    ;; synth-three-way: <=> where the types have it, else two uses of <
-    (:object "__synth_three_way" (:clause "[expos.only.entity]")
-      (:call ((a (:ref (:const T))) (b (:ref (:const U)))) :auto (:template ((:type T) (:type U)) :constexpr t)
-        (if-constexpr ("three_way_comparable_with" T U)
-          (ret (op "<=>" a b))
-          (progn
-            (when (op "<" a b) (ret "weak_ordering::less"))
-            (when (op "<" b a) (ret "weak_ordering::greater"))
-            (ret "weak_ordering::equivalent")))))
 
     ;; container-compatible-range<R, T> ([container.intro.reqmts])
     (:concept "__container_compatible_range" (:clause "[container.intro.reqmts]" :template ((:type R) (:type T)))
@@ -103,6 +90,7 @@
 
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
+    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "operator==" ((x (:ref (:const ("array" T N)))) (y (:ref (:const ("array" T N))))) :bool
       (:clause "[array.syn]" :template ((:type T) (:value N :size)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))

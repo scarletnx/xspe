@@ -18,7 +18,7 @@
       (:method "extent" ((r "rank_type")) "index_type"
         (:constexpr t :const t :noexcept t :refused "needs an array of rank_dynamic() stored extents"))
       (:ctor () (:constexpr t :noexcept t :refused "needs the stored dynamic extents")))
-    (:needs :alias "make_unsigned_t" (:header "type_traits" :clause "[meta.trans.sign]"))
+    (:needs :alias "make_unsigned_t" (:header "type_traits" :arity 1 :clause "[meta.trans.sign]"))
     (:alias "dextents" (:clause "[mdspan.extents.dextents]" :template ((:type IndexType) (:value Rank :size)))
       ("__dextents" IndexType Rank))
     (:class "__dextents" (:clause "[mdspan.extents.dextents]" :template ((:type IndexType) (:value Rank :size))

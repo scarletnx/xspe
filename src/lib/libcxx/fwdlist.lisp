@@ -361,7 +361,7 @@
       (:clause "[forward.list.syn]" :template ((:type T) (:type Allocator)))
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
-    (:needs :object "__synth_three_way" (:header "array" :clause "[expos.only.entity]"))
+    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "swap" ((x (:ref ("forward_list" T Allocator))) (y (:ref ("forward_list" T Allocator)))) :void
       (:clause "[forward.list.overview]" :template ((:type T) (:type Allocator)) :constexpr t :noexcept
        (noexcept-p (mcall x "swap" y)))

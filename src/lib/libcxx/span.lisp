@@ -12,7 +12,7 @@
     (:needs :enum "byte" (:header "cstddef" :clause "[cstddef.syn]"))
     (:namespace "ranges"
       (:needs :concept "contiguous_range" (:header "ranges" :clause "[range.refinements]"))
-      (:needs :concept "sized_range" (:header "ranges" :clause "[range.sized]"))
+      (:needs :concept "sized_range" (:header "ranges" :arity 1 :clause "[range.sized]"))
       (:needs :object "data" (:header "ranges" :clause "[range.prim.data]")))
     (:variable "dynamic_extent" :size (:clause "[span.syn]" :inline t :constexpr t) (max-of :size))
 

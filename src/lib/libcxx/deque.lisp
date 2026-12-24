@@ -357,7 +357,7 @@
 
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :object "__synth_three_way" (:header "array" :clause "[expos.only.entity]"))
+    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "operator==" ((x (:ref (:const ("deque" T Allocator)))) (y (:ref (:const ("deque" T Allocator))))) :bool
       (:clause "[deque.syn]" :template ((:type T) (:type Allocator)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))

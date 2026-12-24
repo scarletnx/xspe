@@ -691,7 +691,7 @@
         (ret (- n (mcall c "size")))))
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :object "__synth_three_way" (:header "array" :clause "[expos.only.entity]"))
+    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "operator==" ((x (:ref (:const ("map" Key T Compare Allocator))))
                              (y (:ref (:const ("map" Key T Compare Allocator))))) :bool
       (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)) :constexpr t)

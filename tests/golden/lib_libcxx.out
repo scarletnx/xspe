@@ -13,39 +13,10 @@ generator: std::is_reference_v: needs of std::is_reference_v differ
 random: std::string: needs of std::string differ
 random: std::string: needs of std::string differ
 random: std::unsigned_integral: needs of std::unsigned_integral differ
-array: std::__synth_three_way: duplicate name std::__synth_three_way (also in compare)
-array: std::__synth_three_way: duplicate name std::__synth_three_way (also in compare)
-array: std::__synth_three_way: duplicate name std::__synth_three_way (also in utility)
 vector: std::hash: needs of std::hash differ
-vector: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-vector: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-vector: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 unordered_map: std::hash: needs of std::hash differ
 unordered_set: std::hash: needs of std::hash differ
-flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 bitset: std::hash: needs of std::hash differ
-span: std::ranges::sized_range: needs of std::ranges::sized_range differ
-mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 string_view: std::hash: needs of std::hash differ
 string: std::hash: needs of std::hash differ
@@ -53,8 +24,8 @@ string: std::string: std::string is needed as CLASS and declared as ALIAS
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-68 headers, 55 refusals, 10 names promised and not yet declared
-7413 declarations, 1018 refused
+68 headers, 26 refusals, 10 names promised and not yet declared
+7410 declarations, 1018 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -70,39 +41,10 @@ generator: std::is_reference_v: needs of std::is_reference_v differ
 random: std::string: needs of std::string differ
 random: std::string: needs of std::string differ
 random: std::unsigned_integral: needs of std::unsigned_integral differ
-array: std::__synth_three_way: duplicate name std::__synth_three_way (also in compare)
-array: std::__synth_three_way: duplicate name std::__synth_three_way (also in compare)
-array: std::__synth_three_way: duplicate name std::__synth_three_way (also in utility)
 vector: std::hash: needs of std::hash differ
-vector: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-vector: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-vector: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-forward_list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 unordered_map: std::hash: needs of std::hash differ
 unordered_set: std::hash: needs of std::hash differ
-flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
-flat_set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 bitset: std::hash: needs of std::hash differ
-span: std::ranges::sized_range: needs of std::ranges::sized_range differ
-mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 mdspan: std::make_unsigned_t: needs of std::make_unsigned_t differ
 string_view: std::hash: needs of std::hash differ
 string: std::hash: needs of std::hash differ

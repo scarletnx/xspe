@@ -15,7 +15,7 @@
     (:needs :function "inplace_merge" (:header "algorithm" :clause "[alg.merge]"))
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :object "__synth_three_way" (:header "array" :clause "[expos.only.entity]"))
+    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
     (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
     (:class "sorted_unique_t" (:clause "[flat.map.syn]" :key :struct)
