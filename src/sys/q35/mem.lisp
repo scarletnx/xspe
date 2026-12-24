@@ -119,15 +119,17 @@
     (and (logbitp 3 c) (or (logbitp 6 c) (= (i386-smm *cpu*) 1)))))
 
 (defun low-read8 (pa)
-  "a byte below 1 MiB outside RAM: the video window (or SMRAM) or PAM"
+  "a byte of an access that touches A0000h-FFFFFh: the video window (or SMRAM), PAM, or the RAM on either side"
   (declare (type u32 pa))
-  (cond ((< pa #xC0000) (if (smram-p) (wmem-read 8 pa) (vga-read pa 1)))
+  (cond ((ram-p pa 1) (wmem-read 8 pa))
+        ((< pa #xC0000) (if (smram-p) (wmem-read 8 pa) (vga-read pa 1)))
         ((logbitp 0 (aref *pam* (pam-segment pa))) (wmem-read 8 pa))
         (t (rom-low-read8 pa))))
 
 (defun low-write8 (pa v)
   (declare (type u32 pa v))
-  (cond ((< pa #xC0000) (if (smram-p) (progn (code-touched pa) (wmem-write 8 pa (wrap 8 v))) (vga-write pa 1 v)))
+  (cond ((ram-p pa 1) (code-touched pa) (wmem-write 8 pa (wrap 8 v)))
+        ((< pa #xC0000) (if (smram-p) (progn (code-touched pa) (wmem-write 8 pa (wrap 8 v))) (vga-write pa 1 v)))
         ((logbitp 1 (aref *pam* (pam-segment pa))) (code-touched pa) (wmem-write 8 pa (wrap 8 v)))
         (t nil))
   nil)
