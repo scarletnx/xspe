@@ -64,7 +64,7 @@
         (:function "numbers" () :int (:clause "[any]") (ret (+ (draft 5489) (draft 5) 5489)))
         (:function "literals" () :void (:clause "[any]")
           (ret (decimal "3.25" :double) (decimal "3" :double) (character "a" :char) (character "ab" :char)))
-        (:macro "PLANTED_NAMESPACE" :object (:clause "[any]") 1)
+        (:macro "PLANTED_NAMESPACE" :constant (:clause "[any]") 1)
         (:function "variadic" ((format :int) :ellipsis) :void (:clause "[any]") (ret format))
         (:function "ellipsis_first" (:ellipsis (x :int)) :void (:clause "[any]") (ret x))
         (:function "caught" () :void (:clause "[any]" :noexcept t)
@@ -87,7 +87,7 @@
           (ret (typeid p) (dynamic-cast (:ptr "s") p) (const-cast (:ref :int) p) (op "~" (sizeof-pack Ts))
                (unreachable))))
       (:macro "PLANTED_MACRO" (x :ellipsis) (:clause "[any]") (frob x))
-      (:macro "PLANTED_OBJECT" :object (:clause "[any]") 1)))))
+      (:macro "PLANTED_OBJECT" :constant (:clause "[any]") 1)))))
 
 ;; the planted header takes the name <any>, so the library's own <any> stands aside
 (dolist (e (cxx-check (append (remove "any" *cxx-headers* :key #'first :test #'string=) *planted*)))

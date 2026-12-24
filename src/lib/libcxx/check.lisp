@@ -594,12 +594,12 @@
   (cond ((cxx-attr attrs :refused) (when rest (cxx-refuse "a body and a status")))
         ((/= (length rest) 1) (cxx-refuse shape))))
 
-;; (:macro "name" params attributes body...): PARAMS is :object, or a list of names that :ellipsis can end
+;; (:macro "name" params attributes body...): PARAMS is :constant, or a list of names that :ellipsis can end
 (defun cxx-macro (scope params attrs body)
   (cxx-attributes :macro attrs)
   (unless (equal scope "") (cxx-refuse "a macro has no namespace"))
   (let ((vars '()))
-    (unless (eq params :object)
+    (unless (eq params :constant)
       (loop for (p . more) on params do
         (cond ((eq p :ellipsis) (when more (cxx-refuse ":ellipsis ends a parameter list")))
               ((and p (symbolp p)) (setq vars (cons (cons p :var) vars)))

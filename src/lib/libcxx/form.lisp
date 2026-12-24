@@ -66,8 +66,8 @@
   '(:is-class :is-union :is-enum :is-same :is-base-of :is-convertible :is-constructible :is-nothrow-constructible
     :is-assignable :is-trivially-constructible :is-trivially-destructible :is-trivially-copyable :is-empty
     :underlying-type :launder :addressof :constant-evaluated
-    ;; [support.runtime]: the variable arguments, which the ABI defines
-    :va-start :va-arg :va-end :va-copy
+    ;; [support.runtime]: the variable arguments and a member's offset, which the ABI defines; CHAR_BIT
+    :va-start :va-arg :va-end :va-copy :offsetof :char-bits
     ;; <type_traits> ([meta]): properties of a class or a type that no expression of the language asks for
     :is-trivial :is-standard-layout :is-polymorphic :is-abstract :is-final :is-aggregate :is-scoped-enum
     :is-member-object-pointer :is-member-function-pointer :is-destructible :is-nothrow-destructible

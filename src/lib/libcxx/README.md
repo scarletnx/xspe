@@ -41,7 +41,7 @@ header can name, itself included, through the headers it uses.
 | alias | `(:alias name attributes type)` |
 | enumeration | `(:enum name attributes enumerator...)` |
 | deduction guide | `(:guide class params result attributes)` |
-| macro | `(:macro name params attributes body...)`, outside every namespace; `params` is `:object` or names |
+| macro | `(:macro name params attributes body...)`, outside every namespace; `params` is `:constant` or names |
 | function object (customisation point, algorithm object, adaptor) | `(:object name attributes (:call params result attributes body...)...)` |
 | a libc function in `std` | `(:using-c name attributes)`; libc must declare it |
 | a promise of another header | `(:needs kind name (:header h :arity n :clause c))` |
