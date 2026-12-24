@@ -223,9 +223,8 @@
 
 ;;; ---- registers by number -------------------------------------------------------------
 
-(defun gcdsp-rd-reg (cpu n)
+(defsemantics gcdsp gcdsp-rd-reg ((n (unsigned-byte 5)))
   "the value register N gives a move (header)"
-  (declare (type gcdsp cpu) (type (unsigned-byte 5) n))
   (with-isa (gcdsp)
     (case n
       ((0 1 2 3) (reg ar n))
