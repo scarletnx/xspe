@@ -208,8 +208,7 @@
                 (return 0))
               (setq i (+ i 1)))))))
 
-(defun avm2-make-obj (cpu cls cap)
-  (declare (type avm2 cpu) (type (unsigned-byte 32) cls cap))
+(defsemantics avm2 avm2-make-obj ((cls (unsigned-byte 32)) (cap (unsigned-byte 32)))
   (let* ((c (if (< cap 8) 8 cap))
          (o (avm2-alloc cpu +avm2-obj-header+))
          (e (avm2-alloc cpu (wrap 32 (* c +avm2-ent-size+)))))
