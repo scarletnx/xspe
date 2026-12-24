@@ -4,6 +4,10 @@
 ;; given: *vce-pal* FE00: a write keeps nine bits (VCE-WRITE8)
 ;; equal: 0 as 1 in 256 0): the sprites are said first, so of equal ranks they are in front of the map
 ;; equal: 1 as 2 in (huc6270-map map: a rank is an order, and behind the sprites is all that the map has to be
+;; equal: 12 as 13 in (bit-field entry 0 12): a cell's bit 11 and above are past the memory's end
+;; equal: 4 as 5 in (bit-field entry 12 4): the word has no bit 16
+;; equal: 64 as 65 in (n 64): the 65th sprite reads the first one's words, and is behind it
+;; equal: 64 as 65 in (:most 64): there are 64 sprites
 
 (in-package :sys.pce)
 
