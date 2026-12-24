@@ -708,9 +708,8 @@
   (cond ((= format 0) 1) ((= format 1) 2) ((= format 2) 4) ((= format 3) 2)
         (t (agx-refuse +agx-refuse-format+ format) 0)))
 
-(defun agx-mem (cpu store base off shift format mask r size32)
+(defsemantics agx agx-mem ((store (unsigned-byte 32)) (base (unsigned-byte 64)) (off (unsigned-byte 64)) (shift (unsigned-byte 32)) (format (unsigned-byte 32)) (mask (unsigned-byte 32)) (r (unsigned-byte 32)) (size32 (unsigned-byte 32)))
   "a device load (STORE 0) or store (1) of thread CPU"
-  (declare (type agx cpu) (type (unsigned-byte 64) base off) (type (unsigned-byte 32) store shift format mask r size32))
   (let* ((item (agx-item-bytes format)) (sh (if (= shift 3) 2 shift)) (halves (if (= size32 1) 2 1)) (k 0))
     (declare (type (unsigned-byte 32) item k))
     (cond ((= mask 0) (agx-refuse +agx-refuse-short+ 0))
@@ -1143,9 +1142,7 @@
     (agx-local-write addr 4 nv)
     (dst 0 old)))
 
-(defun agx-lmem (cpu store base off format mask r size32)
-  (declare (type agx cpu) (type (unsigned-byte 64) base off)
-           (type (unsigned-byte 32) store format mask r size32))
+(defsemantics agx agx-lmem ((store (unsigned-byte 32)) (base (unsigned-byte 64)) (off (unsigned-byte 64)) (format (unsigned-byte 32)) (mask (unsigned-byte 32)) (r (unsigned-byte 32)) (size32 (unsigned-byte 32)))
   (let* ((item (agx-item-bytes format)) (halves (if (= size32 1) 2 1)) (k 0))
     (declare (type (unsigned-byte 32) item halves k))
     (cond ((= mask 0) (agx-refuse +agx-refuse-short+ 0))
@@ -1168,9 +1165,7 @@
   (agx-lmem cpu 1 (src 1) (src 2) (mod "format") (mod "mask") (opnd-val :srcs 0)
             (opnd-mod :srcs 0 "size32")))
 
-(defun agx-smem (cpu lane store off shift format mask r size32)
-  (declare (type agx cpu) (type (unsigned-byte 64) off)
-           (type (unsigned-byte 32) lane store shift format mask r size32))
+(defsemantics agx agx-smem ((lane (unsigned-byte 32)) (store (unsigned-byte 32)) (off (unsigned-byte 64)) (shift (unsigned-byte 32)) (format (unsigned-byte 32)) (mask (unsigned-byte 32)) (r (unsigned-byte 32)) (size32 (unsigned-byte 32)))
   (let* ((item (agx-item-bytes format)) (sh (if (= shift 3) 2 shift)) (halves (if (= size32 1) 2 1)) (k 0))
     (declare (type (unsigned-byte 32) item sh halves k))
     (cond ((= mask 0) (agx-refuse +agx-refuse-short+ 0))
@@ -1371,13 +1366,8 @@
 
 (declaim (notinline agx-tex-sample agx-img-write))
 
-(defun agx-tex-sample (cpu is-int tex-addr samp-addr coord-reg coord-bits dim mask query-lod shadow
-                       zs-case zs-reg dst-reg dst-size32)
+(defsemantics agx agx-tex-sample ((is-int (unsigned-byte 32)) (tex-addr (unsigned-byte 64)) (samp-addr (unsigned-byte 64)) (coord-reg (unsigned-byte 32)) (coord-bits (unsigned-byte 32)) (dim (unsigned-byte 32)) (mask (unsigned-byte 32)) (query-lod (unsigned-byte 32)) (shadow (unsigned-byte 32)) (zs-case (unsigned-byte 32)) (zs-reg (unsigned-byte 32)) (dst-reg (unsigned-byte 32)) (dst-size32 (unsigned-byte 32)))
   "Sample/fetch texels from VM backing at TEX-ADDR into DST-REG; notinline hook for host override"
-  (declare (type agx cpu) (type (unsigned-byte 64) tex-addr samp-addr)
-           (type (unsigned-byte 32) is-int coord-reg coord-bits dim mask query-lod shadow
-                 zs-case zs-reg dst-reg dst-size32)
-           (ignorable samp-addr))
   (let* ((chalves (if (= coord-bits 32) 2 1))
          (dhalves (if (= dst-size32 1) 2 1))
          (raw-x (logand (agx-gpr-read cpu coord-reg chalves) #xFFFFFFFF))
@@ -1418,11 +1408,8 @@
                  (agx-gpr-write cpu (+ dst-reg (* k dhalves)) dhalves v))
                (incf k)))))))
 
-(defun agx-img-write (cpu tex-addr coord-reg coord-bits src-reg src-bits dim blk)
+(defsemantics agx agx-img-write ((tex-addr (unsigned-byte 64)) (coord-reg (unsigned-byte 32)) (coord-bits (unsigned-byte 32)) (src-reg (unsigned-byte 32)) (src-bits (unsigned-byte 32)) (dim (unsigned-byte 32)) (blk (unsigned-byte 32)))
   "Write texel/block from SRC-REG into VM image backing at TEX-ADDR; notinline hook for host override"
-  (declare (type agx cpu) (type (unsigned-byte 64) tex-addr)
-           (type (unsigned-byte 32) coord-reg coord-bits src-reg src-bits dim blk)
-           (ignorable blk))
   (when (/= tex-addr 0)
     (let* ((chalves (if (= coord-bits 32) 2 1))
            (shalves (if (= src-bits 32) 2 1))
