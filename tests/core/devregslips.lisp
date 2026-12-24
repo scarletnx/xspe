@@ -18,6 +18,7 @@
 (defdevreg wide-port new #x14 :replaces t)
 (defdevice third :size #x10 :include box)
 (defdevice third :size #x30)
+(defdevice third :size #x10 :rest-write ((setq nothing mask)))
 (devreg box length)
 (devreg box nothing)
 (devreg box plain 1)
