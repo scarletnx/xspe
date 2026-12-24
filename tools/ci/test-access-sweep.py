@@ -51,6 +51,15 @@ WATCH = """(in-package :toy)
 (defmacro toy-ring (v) `(chip-ring ,v))
 (defmacro toy-store (a v) `(progn (build-case (:interp nil) (t (code-line-check ,a))) (mem-write 8 ,a ,v)))
 """
+DEV = """(defpackage :dev (:use :cl :core) (:export #:dev #:dev-regs #:dev-store))
+(in-package :dev)
+(defstruct (dev (:conc-name dev-))
+  (regs (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64))))
+(defun dev-store (d off v)
+  (declare (type dev d) (type u16 off) (type u32 v))
+  (setf (aref (dev-regs d) (logand (ash off -2) 63)) v)
+  nil)
+"""
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
 (defstruct (chip (:conc-name chip-))
@@ -143,6 +152,19 @@ TO_BIG = """(declaim (type (simple-array u8 (65536)) *big*))
   (setf (aref *big* (logand (* off 8) #xFFFF)) v)
   nil)
 """
+TO_DEV = """(defstruct (toy-dev (:include dev::dev)) (kicks 0 :type u8))
+(defun toy-dev-write (d off v)
+  (declare (type toy-dev d) (type u16 off) (type u32 v))
+  (dev::dev-store d off v)
+  nil)
+"""
+TO_SCU = """(defparameter *toy-scu* (dev::make-dev))
+(defun toy-scu-write (off v)
+  (declare (type u16 off) (type u32 v))
+  (dev::dev-store *toy-scu* off v)
+  nil)
+"""
+TO_REGS = '(setf (aref (dev::dev-regs d) (logand (ash off -2) 63)) (logand v MASK))'
 TO_WIDE = """(defun toy-wide-write (off v size)
   (declare (type u16 off) (type (unsigned-byte 64) v) (type u8 size))
   (when (and (= off #x518) (= size 8)) (chip-read *chip* (logand v #xFFFFFFF0)))
@@ -255,10 +277,26 @@ CASES = [
      [('(defun toy-write8', TO_CLEAR.replace('#xFFFFFFFF)', '#x7FFFFFFF)') + '(defun toy-write8')], [], 1, 'in toy-ack-write'),
     *((f'a port that answers {n} bytes in place of 2', [('(defun toy-write8', TO_PORT_IN + '(defun toy-write8')],
        [('(defun toy-write8', TO_PORT_IN.replace('(= size 2)', f'(= size {n})') + '(defun toy-write8')], [], 1, 'in toy-port-in') for n in (1, 4)),
+    ('a value that the new side has narrower', [('(defun toy-write8', TO_PORT.replace('(type u8 v)', '(type u32 v)') + '(defun toy-write8')],
+     [('(defun toy-write8', TO_PORT + '(defun toy-write8')], ['--fn', 'toy-port-write'], 1, "--stored 'toy-port-write.v=FF' where every caller"),
     ('lanes of 16 bits', [('(defun toy-write8', TO_LANES + '(defun toy-write8')],
      [('(defun toy-write8', TO_LANES.replace('mask #xFF00)', 'mask #xFFFF)') + '(defun toy-write8')], [], 1, 'in toy-lane-write'),
     ('the last of a row of ports', [('(defun toy-write8', TO_PORTS + '(defun toy-write8')],
      [('(defun toy-write8', TO_PORTS.replace(' 7)', ' 6)') + '(defun toy-write8')], ['--bits', '24'], 1, 'in toy-ports-read'),
+    ("the baseline device's store in place of its function", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
+     [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#xFFFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-dev-write'], 0,
+     'no difference'),
+    ("a bit that the baseline device's store has and its register lacks", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
+     [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#x7FFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-dev-write'], 1,
+     'in toy-dev-write'),
+    ("a bit that a baseline device in a variable has and its register lacks", [('(defun toy-write8', TO_SCU + '(defun toy-write8')],
+     [('(defun toy-write8', TO_SCU.replace('(dev::dev-store *toy-scu* off v)', TO_REGS.replace('MASK', '#x7FFFFFFF').replace(' d)', ' *toy-scu*)'))
+       + '(defun toy-write8')], ['--fn', 'toy-scu-write'], 1, 'in toy-scu-write'),
+    ("a baseline device in a variable, its store in place of its function", [('(defun toy-write8', TO_SCU + '(defun toy-write8')],
+     [('(defun toy-write8', TO_SCU.replace('(dev::dev-store *toy-scu* off v)', TO_REGS.replace('MASK', '#xFFFFFFFF').replace(' d)', ' *toy-scu*)'))
+       + '(defun toy-write8')], ['--fn', 'toy-scu-write'], 0, 'no difference'),
     ("a bit of an 8-byte register's mask", [('(defun toy-write8', TO_WIDE + '(defun toy-write8')],
      [('(defun toy-write8', TO_WIDE.replace('FFFFFFF0', 'F7FFFFF0') + '(defun toy-write8')], [], 1, 'in toy-wide-write'),
     ('an access of 8 bytes', [('(defun toy-write8', TO_PHYS + '(defun toy-write8')],
@@ -304,7 +342,8 @@ def sweep(ctil, case):
     name, before, after, options, code, piece = case
     with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
         root = Path(tmp).resolve()
-        files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
+        files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/dev/dev/dev.lisp': DEV,
+                 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
                  'src/toy/bus.lisp': changed(BUS, after, name)}
         for f, text in {**files, 'was.lisp': changed(BUS, before, name), 'tools/ctil/lisp/prelude.lisp': PRELUDE.read_text(encoding='utf-8')}.items():
             (root / f).parent.mkdir(parents=True, exist_ok=True)
