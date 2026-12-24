@@ -588,6 +588,8 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
     "-DFILES=${core_devreg_files}|${XSPE_CORE_DEVREG}|${xspe_tests}/core/devregbox.lisp" -DSLIPS=${xspe_tests}/core/devregslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_devregslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/devregslips
     -P ${xspe_tests}/core/devregslips.cmake)
+# devices of 8 and 16 bits, two registers at one offset, accesses of a part of a word
+xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
@@ -1743,6 +1745,7 @@ xspe_lower_test(pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp
 xspe_lower_test(pt_sparse_mt ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_mt.lisp ${xspe_tests}/core/pt_sparse_mt.h ${xspe_tests}/core/pt_sparse_mt.c)
 xspe_lower_test(bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus_inline_low.lisp)
 xspe_lower_test(busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp)
+xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)
