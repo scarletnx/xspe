@@ -1,8 +1,7 @@
-;;;; android-view.lisp - Java classes of android-view, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-view.lisp - Java classes of android-view, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -391,7 +390,13 @@
   (:fields "~Object;" (:private :final) "action" "token")
   (:field "dueTime" "J" (:private :final))
   (:method "<init>" "(~Object;~Object;J)V" (action token due-time) (:private :constructor)
-    (dex-invoke-direct this "~Record;" "<init>" "()V")))
+    (dex-invoke-direct this "~Record;" "<init>" "()V")
+    (java-set-field "action" action)
+    (java-set-field "token" token)
+    (java-set-field "dueTime" due-time))
+  (:get "action" "action")
+  (:get "token" "token")
+  (:get "dueTime" "dueTime"))
 (java-class "Landroid/view/CollapsibleActionView;"
   (:super "~Object;" :access (:public :abstract :interface) :source t)
   (:method "onActionViewExpanded" "()V" () (:public :abstract))

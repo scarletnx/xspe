@@ -1,8 +1,7 @@
-;;;; android-net.lisp - Java classes of android-net, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-net.lisp - Java classes of android-net, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -373,8 +372,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~NetworkInfo;")
   (:enums "CONNECTING" "CONNECTED" "SUSPENDED" "DISCONNECTING" "DISCONNECTED" "UNKNOWN")
   (:field "$VALUES" "[~NetworkInfo$State;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "CONNECTING"
@@ -399,8 +397,7 @@
   (:enums "IDLE" "SCANNING" "CONNECTING" "AUTHENTICATING" "OBTAINING_IPADDR" "CONNECTED" "SUSPENDED"
     "DISCONNECTING" "DISCONNECTED" "FAILED" "BLOCKED" "VERIFYING_POOR_LINK" "CAPTIVE_PORTAL_CHECK")
   (:field "$VALUES" "[~NetworkInfo$DetailedState;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "IDLE" :self (java-new :self "(~String;I)V" (dex-const-string "IDLE") 0))

@@ -2216,7 +2216,7 @@
 
 (defun soc-sdmmc-write (n h o v mask)
   "a write to SDMMC controller N; with --log 2: each command, and the interrupt status it leaves"
-  (declare (type u32 n o v mask) (type sdhci h))
+  (declare (type u32 n o v mask) (type tegra-sdmmc h))
   (tsdmmc-write h o v mask)
   (when (and (= o #x0C) (logbitp 31 mask))
     (say 2 "nx sdmmc" (udec n) ": CMD" (udec (ldb (byte 6 24) v)) " arg " (hex (dev-read h 8) 8)

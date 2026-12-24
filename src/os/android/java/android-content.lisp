@@ -1,8 +1,7 @@
-;;;; android-content.lisp - Java classes of android-content, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-content.lisp - Java classes of android-content, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -4719,9 +4718,13 @@
   (:field "assets" "~AssetManager;" (:private :final))
   (:field "handle" "J" (:private :final))
   (:method "<init>" "(~AssetManager;J)V" (assets handle) (:private :constructor)
-    (dex-invoke-direct this "~Record;" "<init>" "()V"))
+    (dex-invoke-direct this "~Record;" "<init>" "()V")
+    (java-set-field "assets" assets)
+    (java-set-field "handle" handle))
   (:method "run" "()V" () (:public)
-    (dex-invoke-virtual (java-field "assets") "~AssetManager;" "destroyTheme" "(J)V" (java-field "handle"))))
+    (dex-invoke-virtual (java-field "assets") "~AssetManager;" "destroyTheme" "(J)V" (java-field "handle")))
+  (:get "assets" "assets")
+  (:get "handle" "handle"))
 (java-class "~TypedArray;"
   (:super "~Object;" :interfaces ("~AutoCloseable;") :access (:public) :source t)
   (:field "STYLE_NUM_ENTRIES" "I" (:static :final) 7)

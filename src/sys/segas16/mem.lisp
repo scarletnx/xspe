@@ -60,6 +60,8 @@
   (sprram  #x440000 #x001000 :ram +sprram+)
   (palram  #x840000 #x001000 :ram +palram+)
   (latch   (:decode #xFFFF0E #xC40000) :write (s16-sound-write v))
+  ;; the even byte of an I/O word reads open: a line, so that a word there is its two bytes
+  (io-even (:decode #xFFFF01 #xC40000) :read #xFF)
   (io-sys  (:decode #xFFFF0F #xC40001) :value *io-sys* :access :ro)
   (io-p1   (:decode #xFFFF0F #xC40003) :value *io-p1* :access :ro)
   (io-p2   (:decode #xFFFF0F #xC40005) :value *io-p2* :access :ro)

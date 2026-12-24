@@ -43,7 +43,7 @@ set(XSPE_MACHINE_REC_ALSO_IS)
 # are i486 code; the machine's part is tests/rec/vrn64.lisp's, the build it stands in tests/rec/vrbuild.lisp's (first,
 # as a build's gen/build.lisp: the MIPS description reads the build as its macros expand)
 # what stands for the N64 in every test of src/rec/n64.lisp: its stand-in, and the machine's own files that need no device
-set(rec_n64_stand ${XSPE_CORE_WAITTURN} ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
+set(rec_n64_stand ${XSPE_CORE_UNIT} ${XSPE_CORE_WAITTURN} ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/n64/waits.lisp)
 if(NOT DEFINED XSPE_HAVE_I486)
     message(FATAL_ERROR "XSPE_HAVE_I486 is not defined: its check (tests/CMakeLists.txt, check_c_source_runs) must run before the i486 tests read it")
@@ -795,7 +795,7 @@ set(rec_spukit ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_SPU} ${
 foreach(f package emitspu spujobs spuguest genspu regmap)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-foreach(f rspspum hosts emit spurun vec space gen spurungen)
+foreach(f ../isa/spu/abi spumap hosts emit spurun vec space gen spurungen)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/spuunit.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
@@ -985,7 +985,7 @@ xspe_eval_test(rec_regmapvec ${rec_lisp_pinned_mode} ${rec_t}/regmapvec.lisp)
 # the register maps derived from the hosts' descriptions (regmap.lisp, REGMAP-DERIVE): each CPU host's, RV64's from
 # its ABI alone; every x86-64 pair's against the table it wrote by hand; a pin without a reason refused
 xspe_eval_test(rec_regmapderive ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_t}/regmapderive.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${rec_t}/regmapderive.lisp)
 # fewer instances in the table than the machine runs: refused, both counts said
 xspe_eval_test(rec_lcodemach ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
 # the SPU plan search these three share

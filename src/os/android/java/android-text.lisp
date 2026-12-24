@@ -1,8 +1,7 @@
-;;;; android-text.lisp - Java classes of android-text, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-text.lisp - Java classes of android-text, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -1871,8 +1870,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~Layout;")
   (:enums "ALIGN_NORMAL" "ALIGN_OPPOSITE" "ALIGN_CENTER" "ALIGN_LEFT" "ALIGN_RIGHT")
   (:field "$VALUES" "[~Layout$Alignment;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "ALIGN_NORMAL"
@@ -2687,7 +2685,9 @@
   (:field "kind" "I" (:private :final))
   (:field "fallback" "Z" (:private :final))
   (:method "<init>" "(IZ)V" (kind fallback) (:private :constructor)
-    (dex-invoke-direct this "~Record;" "<init>" "()V"))
+    (dex-invoke-direct this "~Record;" "<init>" "()V")
+    (java-set-field "kind" kind)
+    (java-set-field "fallback" fallback))
   (:method "isRtl" "([CII)Z" (array start count) (:public)
     (java-return (dex-invoke-virtual this :self "isRtl" "(~CharSequence;II)Z"
                    (java-new "~String;" "([CII)V" array start count) 0 count)))
@@ -2715,7 +2715,9 @@
                   (java-return 1))
                 (when (dex-if-nez (dex-invoke-static "~TextDirectionHeuristics;" "ltr" "(C)Z" c))
                   (java-return 0)))))
-          (java-return (java-field "fallback")))))))
+          (java-return (java-field "fallback"))))))
+  (:get "kind" "kind")
+  (:get "fallback" "fallback"))
 (java-class "~TextPaint;"
   (:super "~Paint;" :access (:public) :source t)
   (:fields "I" (:public) "bgColor" "baselineShift" "linkColor")
@@ -3103,8 +3105,7 @@
   (:super "~Enum;" :access (:public :static :final :enum) :source t :outer "~TextUtils;")
   (:enums "START" "MIDDLE" "END" "MARQUEE" "END_SMALL")
   (:field "$VALUES" "[~TextUtils$TruncateAt;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "START" :self (java-new :self "(~String;I)V" (dex-const-string "START") 0))

@@ -1,8 +1,7 @@
-;;;; android-util.lisp - Java classes of android-util, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; android-util.lisp - Java classes of android-util, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -783,8 +782,7 @@
   (:enums "EMPTY_ARRAY" "NONEMPTY_ARRAY" "EMPTY_OBJECT" "DANGLING_NAME" "NONEMPTY_OBJECT" "EMPTY_DOCUMENT"
     "NONEMPTY_DOCUMENT" "CLOSED")
   (:field "$VALUES" "[~JsonReader$Scope;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "EMPTY_ARRAY"
@@ -817,8 +815,7 @@
   (:enums "BEGIN_ARRAY" "END_ARRAY" "BEGIN_OBJECT" "END_OBJECT" "NAME" "STRING" "NUMBER" "BOOLEAN" "NULL"
     "END_DOCUMENT")
   (:field "$VALUES" "[~JsonToken;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "BEGIN_ARRAY"
@@ -1086,8 +1083,7 @@
   (:enums "EMPTY_ARRAY" "NONEMPTY_ARRAY" "EMPTY_OBJECT" "DANGLING_NAME" "NONEMPTY_OBJECT" "EMPTY_DOCUMENT"
     "NONEMPTY_DOCUMENT" "CLOSED")
   (:field "$VALUES" "[~JsonWriter$Scope;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "EMPTY_ARRAY"
@@ -1843,7 +1839,10 @@
       (java-return c)))
   (:method "get" "(I)Z" (key) (:public)
     (java-return (dex-invoke-virtual this :self "get" "(IZ)Z" key
-                   (dex-invoke-static "~Boolean;" "valueOf" "(Z)~Boolean;" (java-static "defaultValue")))))
+                   (dex-invoke-virtual
+                     (dex-check-cast "~Boolean;"
+                       (dex-invoke-static "~Boolean;" "valueOf" "(Z)~Boolean;" (java-static "defaultValue")))
+                     "~Boolean;" "booleanValue" "()Z"))))
   (:method "defaultValue" "()Z" () (:private :static)
     (java-return (dex-sget-boolean "Landroid/util/SparseBooleanArray$booleanDefault;" "VALUE" "Z")))
   (:method "get" "(IZ)Z" (key def) (:public)
@@ -1930,7 +1929,10 @@
       (java-return c)))
   (:method "get" "(I)I" (key) (:public)
     (java-return (dex-invoke-virtual this :self "get" "(II)I" key
-                   (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" (java-static "defaultValue")))))
+                   (dex-invoke-virtual
+                     (dex-check-cast "~Integer;"
+                       (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" (java-static "defaultValue")))
+                     "~Integer;" "intValue" "()I"))))
   (:method "defaultValue" "()I" () (:private :static)
     (java-return (dex-sget "Landroid/util/SparseIntArray$intDefault;" "VALUE" "I")))
   (:method "get" "(II)I" (key def) (:public)
@@ -2018,7 +2020,9 @@
       (java-return c)))
   (:method "get" "(I)J" (key) (:public)
     (java-return (dex-invoke-virtual this :self "get" "(IJ)J" key
-                   (dex-invoke-static "~Long;" "valueOf" "(J)~Long;" (java-static "defaultValue")))))
+                   (dex-invoke-virtual
+                     (dex-check-cast "~Long;" (dex-invoke-static "~Long;" "valueOf" "(J)~Long;"
+                                                (java-static "defaultValue"))) "~Long;" "longValue" "()J"))))
   (:method "defaultValue" "()J" () (:private :static)
     (java-return (dex-sget-wide "Landroid/util/SparseLongArray$longDefault;" "VALUE" "J")))
   (:method "get" "(IJ)J" (key def) (:public)

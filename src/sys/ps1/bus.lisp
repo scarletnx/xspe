@@ -199,13 +199,13 @@
 
 (defun io-log-store (a bytes v)
   (declare (type u32 a bytes v))
-  (say 0 "io: w" (dec (* 8 bytes)) " " (hex a 8) " " (hex v 8) " pc " (hex (mips-pc *cpu*) 8))
+  (say 0 "io: w" (dec (* 8 bytes)) " " (hex a 8) " " (hex v (* 2 bytes)) " pc " (hex (mips-pc *cpu*) 8))
   nil)
 
 (defun io-log-load (a bytes v)
   (declare (type u32 a bytes v))
   (when (and (= *io-trace* 1) (< bytes 4))
-    (say 0 "io: r" (dec (* 8 bytes)) " " (hex a 8) " -> " (hex v 4) " pc " (hex (mips-pc *cpu*) 8)))
+    (say 0 "io: r" (dec (* 8 bytes)) " " (hex a 8) " -> " (hex v (* 2 bytes)) " pc " (hex (mips-pc *cpu*) 8)))
   nil)
 
 ;; the devices know their ports by the offset from 1F801000h

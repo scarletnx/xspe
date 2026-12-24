@@ -275,6 +275,9 @@ they belong to.
   as mirrored at http://www.ece.stonybrook.edu/~midor/ESE545/). The SPU's
   instructions (src/isa/spu); section 9 (p. 195-201: the extended-range
   single precision, double precision, the FPSCR) is src/isa/spu/float.lisp.
+- **[SPUABI]** IBM, Sony, Toshiba. *SPU Application Binary Interface
+  Specification* *(unverified: from memory, no copy read; which registers a
+  call takes, gives back and keeps)*. src/isa/spu/abi.lisp's cell-spu.
 - **[PPC64ELF]** *64-bit PowerPC ELF Application Binary Interface Supplement*,
   version 1.9. 2004. Function descriptors (OPDs), the TOC, calling convention
   (src/sys/ps3/lv2/abi.lisp).
@@ -2312,7 +2315,7 @@ they belong to.
 - **[SCARLETNX-ANDROID]** ScarletNX, https://github.com/scarletnx/ScarletNX, commit
   `0f247545850ba123ba0e30045d08fa2c74bbc99e` (2026-12-14), GPL-3.0-or-later:
   `src/android/framework`, the Java side of its Android app driver (its `android.*`,
-  `org.*`, `snx.*`), translated whole by tools/dexpar/jsrc.java into src/os/android/java.
+  `org.*`, `snx.*`), translated whole by tools/dexpar into src/os/android/java.
 - **[SAILARM]** sail-arm, https://github.com/rems-project/sail-arm, commit
   `5416ef6b43e9527c38dc71fb752259c1d01a47e1`, the Armv9.4-A model
   (`arm-v9.4-a/src/instrs64.sail`, `v8_base.sail`): Arm's ASL translated to
@@ -4004,7 +4007,14 @@ effects, rules) and short quotes, never their text as a whole.
   SHA-256 `575d903286081248bbd765fc736802c8480fe63e00b4a6b6de141402b4fcaae1`).
   The numeric rules the instructions refer to: integer division and
   remainder (15.17.2, 15.17.3: % of floats is not IEEE's remainder), the
-  shifts (15.19), the narrowing conversions (5.1.3).
+  shifts (15.19), the narrowing conversions (5.1.3). tools/dexpar parses and
+  attributes Java from it (the sections are named in its files).
+- **[JAVASE21]** Oracle, *Java Platform, Standard Edition and Java Development
+  Kit, Version 21 API Specification*,
+  https://docs.oracle.com/en/java/javase/21/docs/api/. Facts only: the
+  supertypes and member signatures that tools/dexpar/jdk.lisp declares.
+  Written from memory, then compared with the signatures that javac (OpenJDK
+  25.0.4) has for `--release 21`: every one is there as declared.
 
 ### Flash (src/isa/avm1, src/isa/avm2, src/lib/swf.lisp, src/lib/abc.lisp)
 

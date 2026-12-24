@@ -131,7 +131,7 @@
 ;; every other device latches all 32 lines, so an SB or SH to SP memory, PIF RAM, the cartridge or a register writes the
 ;; whole word ([AETHER64] r4300.c phys_store8, phys_store16: "outside RDRAM the bus cannot write part of a word";
 ;; [N64SYSTEMTEST] pif_memory, sp_memory, cart_memory/write.rs, mi/repeat.rs, measured on the console). A read notes the
-;; device for a program that waits (DEVICE-READ-NOTED); what the RSP shares waits for its window (rspthr.lisp, RSP-SYNC)
+;; device for a program that waits (DEVICE-READ-NOTED); what the RSP shares waits for its window (rspunit.lisp, RSP-SYNC)
 (defbusmap isa.mips::mips-bus (:bits 32 :sizes (8 16 32 64) :order :be :aligned t :open 0)
   (repeat-64  #x00000000 #x03F00000 :sizes (64) :write (rdram-repeat a v 1) :when (repeat-armed-p))
   (repeat     #x00000000 #x03F00000 :write (rdram-repeat a lines 0) :when (repeat-armed-p))

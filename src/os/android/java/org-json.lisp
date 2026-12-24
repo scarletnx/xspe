@@ -1,8 +1,7 @@
-;;;; org-json.lisp - Java classes of org-json, their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).
+;;;; org-json.lisp - Java classes of org-json, their methods' bodies in DEX constructs (tools/dexpar).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
@@ -906,8 +905,7 @@
   (:super "~Enum;" :access (:static :final :enum) :source t :outer "~JSONStringer;")
   (:enums "EMPTY_ARRAY" "NONEMPTY_ARRAY" "EMPTY_OBJECT" "DANGLING_KEY" "NONEMPTY_OBJECT" "NULL")
   (:field "$VALUES" "[~JSONStringer$Scope;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "EMPTY_ARRAY"
