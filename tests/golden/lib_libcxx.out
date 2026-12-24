@@ -1,5 +1,5 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-10570 declarations, 2143 refused
+10561 declarations, 2124 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
@@ -32,7 +32,7 @@ any: std::adl_pill_type: unknown type parameter X
 any: std::adl_pill_type: unknown type parameter X
 any: std::adl_pill_arity: the deleted swap takes 1 arguments, the call gives 2
 any: std::v: a variable has no attribute :COLOUR
-any: std::static_member: s has no member gone
+any: std::static_member: plain has no member gone
 any: std::static_dependent: undeclared variable Z
 any: std::static_args: (static type name) takes no argument: say scall
 any: std::numbers: (draft n) is for a number over 255 that the draft states: 5

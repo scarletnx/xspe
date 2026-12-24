@@ -30,11 +30,11 @@
                                        :bases ((:public "false_type"))))
     (:class "is_error_condition_enum" (:clause "[system.error.syn]" :specializes ("errc") :key :struct
                                        :bases ((:public "true_type"))))
-    (:variable "is_error_code_enum_v" :bool (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t
-                                             :refused "a dependent static member, ::value, has no word"))
+    (:variable "is_error_code_enum_v" :bool (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_error_code_enum" T) "value"))
     (:variable "is_error_condition_enum_v" :bool
-      (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t
-       :refused "a dependent static member, ::value, has no word"))
+      (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_error_condition_enum" T) "value"))
 
     (:class "error_category" (:clause "[syserr.errcat]")
       (:public
@@ -102,7 +102,7 @@
        (:method "default_error_condition" () "error_condition" (:const t :noexcept t)
          (ret (mcall (mcall this "category") "default_error_condition" (mcall this "value"))))))
     (:variable "__is_error_code_enum_v" :bool (:clause "[syserr.errcode.overview]" :template ((:type E)) :constexpr t)
-      (field (make ("is_error_code_enum" E)) "value"))
+      (static ("is_error_code_enum" E) "value"))
     (:class "error_condition" (:clause "[syserr.errcondition.overview]")
       (:private
        (:field "val_" :int)
@@ -126,7 +126,7 @@
          (ret (mcall (mcall this "category") "message" (mcall this "value"))))
        (:method "operator bool" () :bool (:const t :explicit t :noexcept t) (ret (/= (@ "val_") 0)))))
     (:variable "__is_error_condition_enum_v" :bool (:clause "[syserr.errcondition.overview]" :template ((:type E)) :constexpr t)
-      (field (make ("is_error_condition_enum" E)) "value"))
+      (static ("is_error_condition_enum" E) "value"))
     (:function "make_error_code" ((e "errc")) "error_code"
       (:clause "[syserr.errcode.nonmembers]" :noexcept t)
       (ret (make "error_code" (cast :int e) ("generic_category"))))

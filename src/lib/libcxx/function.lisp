@@ -291,10 +291,10 @@
                                   :bases ((:public "false_type"))))
     (:class "is_placeholder" (:clause "[func.bind.isplace]" :template ((:type T)) :key :struct
                               :bases ((:public ("integral_constant" :int 0)))))
-    (:variable "is_bind_expression_v" :bool (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t
-                                             :refused "a dependent static member, ::value, has no word"))
-    (:variable "is_placeholder_v" :int (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t
-                                        :refused "a dependent static member, ::value, has no word"))
+    (:variable "is_bind_expression_v" :bool (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_bind_expression" T) "value"))
+    (:variable "is_placeholder_v" :int (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_placeholder" T) "value"))
     (:function "bind" ((f (:rref F)) (bound_args (:pack (:rref BoundArgs)))) :auto
       (:clause "[func.bind.bind]" :template ((:type F) (:pack BoundArgs)) :constexpr t
        :refused "each bound argument is rewritten by its kind, a pack of per-element choices"))

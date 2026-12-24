@@ -15,7 +15,7 @@
       (:alias "difference_type" () (:dep Ptr "difference_type"))
       (:alias "rebind" (:template ((:type U))) (:dep Ptr "rebind" U))
       (:method "pointer_to" ((r (:ref (:dep Ptr "element_type")))) "pointer" (:static t :constexpr t)
-        (ret (mcall (make Ptr) "pointer_to" r))))
+        (ret (scall Ptr "pointer_to" r))))
     (:class "pointer_traits" (:clause "[pointer.traits]" :template ((:type T)) :specializes ((:ptr T)) :key :struct)
       (:alias "pointer" () (:ptr T))
       (:alias "element_type" () T)
@@ -29,8 +29,8 @@
       (ret p))
     (:function "to_address" ((p (:ref (:const Ptr)))) :auto
       (:clause "[pointer.conversion]" :template ((:type Ptr)) :constexpr t :noexcept t)
-      (if-constexpr (requires () (:expr (mcall (make ("pointer_traits" Ptr)) "to_address" p)))
-        (ret (mcall (make ("pointer_traits" Ptr)) "to_address" p))
+      (if-constexpr (requires () (:expr (scall ("pointer_traits" Ptr) "to_address" p)))
+        (ret (scall ("pointer_traits" Ptr) "to_address" p))
         (ret ("to_address" (mcall p "operator->")))))
     (:function "align" ((alignment :size) (size :size) (ptr (:ref (:ptr :void))) (space (:ref :size))) (:ptr :void)
       (:clause "[ptr.align]" :refused "needs a pointer's address as an integer, which the form does not name"))
@@ -46,8 +46,8 @@
                               :specializes (T Alloc :void) :key :struct :bases ((:public "true_type"))
                               :requires ("is_convertible_v" Alloc (:dep T "allocator_type"))))
     (:variable "uses_allocator_v" :bool
-      (:clause "[allocator.uses.trait]" :template ((:type T) (:type Alloc)) :inline t :constexpr t
-       :refused "uses_allocator<T,Alloc>::value: no word for a dependent static member"))
+      (:clause "[allocator.uses.trait]" :template ((:type T) (:type Alloc)) :inline t :constexpr t)
+      (static ("uses_allocator" T Alloc) "value"))
     (:class "allocator_arg_t" (:clause "[allocator.tag]" :key :struct)
       (:ctor () (:explicit t :defaulted t)))
     (:variable "allocator_arg" "allocator_arg_t" (:clause "[allocator.tag]" :inline t :constexpr t)

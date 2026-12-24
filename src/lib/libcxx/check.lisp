@@ -416,15 +416,16 @@
        (every (lambda (c) (or (digit-char-p c) (member c '(#\. #\e #\- #\+)))) s)
        (some (lambda (c) (member c '(#\. #\e))) s)))
 
-;; whether CLASS has the member NAME; where CLASS is not a class that this library defines, it cannot be told
+;; whether CLASS has the member NAME. It can be told only of a class that is no template, whose bases are such
+;; classes too: a specialisation of a template can give a member that its primary does not
 (defun cxx-static-member-p (class name)
   (multiple-value-bind (es q) (cxx-lookup class)
-    (or (not (and es (eq (first (first es)) :class)))
-        (some (lambda (e) (eq (first e) :alias)) es)
-        (loop for c = q then (first (gethash c *cxx-bases*))
-              while c
-              thereis (or (gethash (format nil "~A::~A" c name) *cxx-table*)
-                          (gethash (format nil "~A::~A" c name) *cxx-fields*))))))
+    (let ((e (first es)))
+      (or (not (and e (eq (first e) :class) (eql (third e) 0) (eql (fourth e) 0)))
+          (gethash (format nil "~A::~A" q name) *cxx-table*)
+          (gethash (format nil "~A::~A" q name) *cxx-fields*)
+          (let ((base (first (gethash q *cxx-bases*))))
+            (and base (cxx-static-member-p base name)))))))
 
 ;; (try body (:catch (name type) form...)... (:catch :all form...))
 (defun cxx-try (x vars)

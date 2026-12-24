@@ -115,7 +115,7 @@
                 (:refused
                 "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "ignore" ((n "streamsize" :default 1) (delim "int_type"
-                :default (mcall (make traits) "eof"))) (:ref "basic_istream")
+                :default (scall traits "eof"))) (:ref "basic_istream")
                 (:refused
                 "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "peek" () "int_type"

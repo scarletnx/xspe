@@ -143,12 +143,8 @@
                             :key :struct :bases ((:public ("integral_constant" :size ("__count_v" (:pack Types)))))))
     (:class "variant_size" (:clause "[variant.helper]" :template ((:type T)) :specializes ((:const T)) :key :struct
                             :bases ((:public ("integral_constant" :size ("variant_size_v" T))))))
-    (:variable "variant_size_v" :size (:clause "[variant.helper]" :template ((:type T)) :inline t :constexpr t
-                                       :refused "variant_size<T>::value: no word for a dependent static member"))
-    (:variable "variant_size_v" :size
-      (:clause "[variant.helper]" :template ((:pack Types)) :specializes (("variant" (:pack Types))) :inline t
-       :constexpr t)
-      ("__count_v" (:pack Types)))
+    (:variable "variant_size_v" :size (:clause "[variant.helper]" :template ((:type T)) :inline t :constexpr t)
+      (static ("variant_size" T) "value"))
     (:class "variant_alternative" (:clause "[variant.helper]" :template ((:value I :size) (:type T)) :key :struct))
     (:class "variant_alternative" (:clause "[variant.helper]" :template ((:value I :size) (:type H) (:pack Rest))
                                    :specializes (I ("variant" H (:pack Rest))) :key :struct)

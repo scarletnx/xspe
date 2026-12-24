@@ -139,19 +139,8 @@
                           :key :struct :bases ((:public ("integral_constant" :size ("__count_v" (:pack Types)))))))
     (:class "tuple_size" (:clause "[tuple.helper]" :template ((:type T)) :specializes ((:const T)) :key :struct
                           :bases ((:public ("integral_constant" :size ("tuple_size_v" T))))))
-    ;; a program's own tuple_size is not seen: the form has no word for a dependent static member, X::value
-    (:variable "tuple_size_v" :size (:clause "[tuple.helper]" :template ((:type T)) :inline t :constexpr t
-                                     :refused "tuple_size<T>::value: no word for a dependent static member"))
-    (:variable "tuple_size_v" :size
-      (:clause "[tuple.helper]" :template ((:pack Types)) :specializes (("tuple" (:pack Types))) :inline t
-       :constexpr t)
-      ("__count_v" (:pack Types)))
-    (:variable "tuple_size_v" :size
-      (:clause "[pair.astuple]" :template ((:type T1) (:type T2)) :specializes (("pair" T1 T2)) :inline t :constexpr t)
-      2)
-    (:variable "tuple_size_v" :size
-      (:clause "[tuple.helper]" :template ((:type T)) :specializes ((:const T)) :inline t :constexpr t)
-      ("tuple_size_v" T))
+    (:variable "tuple_size_v" :size (:clause "[tuple.helper]" :template ((:type T)) :inline t :constexpr t)
+      (static ("tuple_size" T) "value"))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type T)) :key :struct))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type H) (:pack Rest))
                              :specializes (I ("tuple" H (:pack Rest))) :key :struct)

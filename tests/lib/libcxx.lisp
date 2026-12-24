@@ -56,7 +56,8 @@
         (:variable "v" :int (:clause "[any]" :colour t) 0)
         ;; the words of the form: each fault is refused, and what stands with no refusal below is well formed
         (:class "s" (:clause "[any]" :template ((:type X :default :int))) (:variable "here" :int (:static t) 0))
-        (:function "static_member" () :int (:clause "[any]") (ret (+ (static "s" "here") (static "s" "gone"))))
+        (:class "plain" (:clause "[any]") (:variable "here" :int (:static t) 0))
+        (:function "static_member" () :int (:clause "[any]") (ret (+ (static "plain" "here") (static "plain" "gone") (static "s" "any"))))
         (:function "static_dependent" () :int (:clause "[any]" :template ((:type X)))
           (ret (+ (static X "value") (scall (:dep X "y") "f" 1) (scall X "g" z))))
         (:function "static_args" () :int (:clause "[any]" :template ((:type X))) (ret (static X "value" 1)))
