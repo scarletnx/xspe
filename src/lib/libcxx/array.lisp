@@ -48,7 +48,12 @@
             (op "=" (deref (p+ (@ "elems_") i)) u)
             (setq i (+ i 1)))))
       (:method "swap" ((y (:ref "array"))) :void
-        (:constexpr t :refused "swaps the elements through argument-dependent lookup of swap"))
+        (:constexpr t :noexcept (noexcept-p (adl "swap" (:using "std::swap") (deref (@ "elems_")) (deref (@ "elems_")))))
+        (let ((i 0))
+          (declare (type :size i))
+          (loop while (< i N) do
+            (adl "swap" (:using "std::swap") (deref (p+ (@ "elems_") i)) (deref (p+ (field y "elems_") i)))
+            (setq i (+ i 1)))))
       (:method "begin" () "iterator" (:constexpr t :noexcept t) (ret (@ "elems_")))
       (:method "begin" () "const_iterator" (:constexpr t :const t :noexcept t) (ret (@ "elems_")))
       (:method "end" () "iterator" (:constexpr t :noexcept t) (ret (p+ (@ "elems_") N)))

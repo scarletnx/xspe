@@ -26,11 +26,19 @@ deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and de
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+unordered_map: std::hash: needs of std::hash differ
+unordered_set: std::hash: needs of std::hash differ
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-48 headers, 31 refusals, 7 names promised and not yet declared
-5174 declarations, 736 refused
+52 headers, 39 refusals, 7 names promised and not yet declared
+5869 declarations, 763 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -59,6 +67,14 @@ deque: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and de
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
 list: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+map: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+set: std::__synth_three_way: std::__synth_three_way is needed as OBJECT and declared as FUNCTION
+unordered_map: std::hash: needs of std::hash differ
+unordered_set: std::hash: needs of std::hash differ
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
