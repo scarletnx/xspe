@@ -384,20 +384,10 @@
   (dsp-retime b now))
 
 (defcommands sb-dsp
-  :width 8 :order :le :state (sb b) :with ((dma isadma) (now u64) (prev u32) (prev-n u32)) :items ((k) (aref (sb-args b) (- k 1)))
+  :width 8 :order :le :state (sb b) :with ((dma isadma) (now u64)) :items ((k) (aref (sb-args b) (- k 1)))
   :word (sb-cmd b) :left (sb-need b) :at (sb-nargs b) :item byte
-  :unknown ((sb-dsp-refused b 0 insn))
-  :done ((when (= (sb-nargs b) +sb-refused-byte+) (setf (sb-cmd b) prev (sb-nargs b) prev-n)))
+  :unknown ((sb-refuse b 0 insn))
   :doc "the Sound Blaster's DSP commands")
-
-;; A refused byte is no command: the last one and its count of parameters stand. They are put back only once the take
-;; is over (:done), which runs the command of SB-CMD when nothing is waited for.
-(defconstant +sb-refused-byte+ 255)     ; in SB-NARGS from the refusal to :done
-
-(defun sb-dsp-refused (b why byte)
-  (declare (type sb b) (type u32 why) (type u8 byte))
-  (setf (sb-nargs b) +sb-refused-byte+)
-  (sb-refuse b why byte))
 
 ;; a command that the DSP has from version SINCE on; before it the byte is refused, and takes nothing
 (defmacro sb-since (since name opcode operands (&rest options) &body body)
@@ -406,7 +396,7 @@
        ,@options (:when (>= (sb-version b) ,since))
        ,@body)
      (definsn sb-dsp ,(intern (format nil "~A-REFUSED" name)) ,opcode (:doc "not in this model's DSP")
-       (sb-dsp-refused b 1 insn))))
+       (sb-refuse b 1 insn))))
 
 ;; all models
 (definsn sb-dsp direct-dac "00010000 v:8" (:doc "10h: V is the output until the next") (put-mono b (u8-s16 v)))
@@ -453,7 +443,7 @@
 (sb-since +sb-16+ output-rate "01000001" "hi:8 lo:8" ((:doc "41h: the output rate in Hz"))
   (setf (sb-rate b) (max 5000 (min 45000 (logior (ash hi 8) lo))))
   (dsp-retime b now))
-(sb-since +sb-16+ input-rate "01000010" "hi:8 lo:8" ((:doc "42h: the input rate; there is no input device"))
+(sb-since +sb-16+ input-rate "01000010" "-------- --------" ((:doc "42h: the input rate; there is no input device"))
   nil)
 (sb-since +sb-16+ dma-16 "1011 in:1 auto:1 --" "-- stereo:1 signed:1 ---- length:16"
     ((:doc "Bxh: 16-bit DMA on the 16-bit channel, LENGTH + 1 samples (a stereo frame is two)"))
@@ -483,5 +473,5 @@
 (defun dsp-write (b dma now v)
   "a byte V written to 2xCh: a command or its next parameter"
   (declare (type sb b) (type isadma dma) (type u64 now) (type u32 v))
-  (sb-dsp-take b dma now (sb-cmd b) (sb-nargs b) (logand v #xFF))
+  (sb-dsp-take b dma now (logand v #xFF))
   nil)
