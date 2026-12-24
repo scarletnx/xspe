@@ -23,7 +23,6 @@ commands src/dev/storage/pflash/pflash.lisp
 commands src/dev/storage/sdcard/sdcard.lisp
 commands src/dev/storage/sdcard/sdio.lisp
 commands src/dev/usb/core/usbdev.lisp
-commands src/dev/usb/xhci/xhci.lisp
 commands src/isa/nv2a/pfifo.lisp
 commands src/isa/pica/cmd.lisp
 commands src/isa/rsx/fifo.lisp
