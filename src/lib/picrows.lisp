@@ -11,6 +11,7 @@
 ;;;;                                                ; of the picture's size, read as its line 0 begins
 ;;;;     :x isa.mc6847::x :y isa.mc6847::y :colour isa.mc6847::rgb
 ;;;;     :program (4 k WORD)                       ; a line's program: so many instructions, number K the form WORD
+;;;;     :idle 0                                   ; the word that does nothing: where a line's program has it, it is over
 ;;;;     :values ((isa.mc6847::base FORM) ...)     ; a line's registers; one of a file of several is (file number)
 ;;;;     :memories ((isa.mc6847::memory 65536 i FORM :page 512 :marks ARRAY :seen (p FORM))
 ;;;;                (isa.mc6847::palette 16 i FORM)))
@@ -112,7 +113,7 @@
           (when (>= ,count ,lines) (setq ,count 0 ,address (wrap 16 (+ ,address ,bytes))))
           nil))
 
-(defmacro define-picture-rows (name &key isa step state size now x y colour program values memories)
+(defmacro define-picture-rows (name &key isa step state size now x y colour program idle values memories)
   (let* ((key (isa-state (find-isa isa))) (w (eval (first size))) (h (eval (second size))) (nw (first program))
          (mems (loop for m in memories for i from 0 collect (append (rows-memory name key m) (list :number i))))
          (paged (remove-if-not (lambda (m) (getf m :page)) mems)) (np (length paged)) (stride (+ np (length values))))
@@ -193,7 +194,10 @@
                    ,(put y 'y)
                    (dotimes (x ,*wide*)
                      ,(put x 'x)
-                     (dotimes (k ,nw) (,step s (aref ,*words* (+ d k))))
+                     (dotimes (k ,nw)
+                       ,(if idle
+                            `(let ((word (aref ,*words* (+ d k)))) (when (= word ,idle) (return)) (,step s word))
+                            `(,step s (aref ,*words* (+ d k)))))
                      (setf (aref ,*picture* (+ (* y ,*wide*) x)) (,(slot colour) s))))))
              nil)
 
