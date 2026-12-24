@@ -264,9 +264,8 @@
   (declare (type (unsigned-byte 8) bank) (type (unsigned-byte 1) cct f16))
   (cond ((= bank +b-internal+) (if (= cct 1) 15 7)) (vector (if (= f16 1) 15 3)) (t (if (= f16 1) 3 1))))
 
-(defun dual-alu (cpu code base count wmask cct)
+(defsemantics usse dual-alu ((code (unsigned-byte 4)) (base (unsigned-byte 4)) (count (unsigned-byte 4)) (wmask (unsigned-byte 4)) (cct (unsigned-byte 1)))
   "VDUAL operation CODE of the sources in slots BASE.. -> a vec4"
-  (declare (type usse cpu) (type (unsigned-byte 4) code base count wmask) (type (unsigned-byte 1) cct))
   (let* ((dot (or (= code 1) (= code 2)))
          (smask (if (dual-vector-load code) (if dot (if (= cct 1) 15 7) wmask) 1))
          (a (usse-load cpu base smask 0))

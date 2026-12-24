@@ -388,9 +388,8 @@
                 x)))
     (if (logtest flags +f-neg+) (if (= float 1) (fneg :f32 a) (wrap 32 (- a))) a)))
 
-(defun usse-load (cpu k mask shift)
+(defsemantics usse usse-load ((k (unsigned-byte 4)) (mask (unsigned-byte 4)) (shift (unsigned-byte 32)))
   "slot K's components of MASK, read at register offset SHIFT -> a vec4 (component c in lane c)"
-  (declare (type usse cpu) (type (unsigned-byte 4) k mask) (type (unsigned-byte 32) shift))
   (let* ((o (usse-ops cpu)) (bank (aref (uo-bank o) k)) (num (aref (uo-num o) k)) (type (aref (uo-type o) k))
          (swz (aref (uo-swz o) k)) (flags (aref (uo-flags o) k))
          (int (= bank +b-internal+))
@@ -429,10 +428,8 @@
     (otherwise (usse-unsupported cpu +why-type+)))
   nil)
 
-(defun usse-store (cpu k v mask shift float)
+(defsemantics usse usse-store ((k (unsigned-byte 4)) (v (unsigned-byte 128)) (mask (unsigned-byte 4)) (shift (unsigned-byte 32)) (float (unsigned-byte 1)))
   "the components of MASK of the vec4 V (FLOAT 1: f32 bits) into slot K, at register offset SHIFT"
-  (declare (type usse cpu) (type (unsigned-byte 4) k mask) (type (unsigned-byte 128) v) (type (unsigned-byte 32) shift)
-           (type (unsigned-byte 1) float))
   (let* ((o (usse-ops cpu)) (bank (aref (uo-bank o) k)) (num (aref (uo-num o) k)) (type (aref (uo-type o) k))
          (int (= bank +b-internal+))
          (type (if int (if (usse-float-type-p type) +t-f32+ (if (usse-signed-type-p type) +t-i32+ +t-u32+)) type)))

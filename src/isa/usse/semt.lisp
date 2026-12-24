@@ -84,11 +84,10 @@
        (usse-test-compare (usse-float-of 2) (usse-signed-of 2) (if (= zero-test 1) 1 0) sign-test
                           (usse-test-alu ,op ,x ,y) 0)))
 
-(defun usse-test (cpu insn op type mask)
+(defsemantics usse usse-test ((insn (unsigned-byte 64)) (op (unsigned-byte 8)) (type (unsigned-byte 8)) (mask (unsigned-byte 4)))
   "the test of OP of src1 and src2's components of MASK (bit c: component c held) -> a 4-bit mask of the
    components where it holds: the dot product (one result, in the first held) and the derivatives; the
    other operations are lane maps (USSE-TEST-LANE)"
-  (declare (type usse cpu) (type (unsigned-byte 64) insn) (type (unsigned-byte 8) op type) (type (unsigned-byte 4) mask))
   (let* ((sign (fld 42 2)) (eq (if (= (fld 40 2) 1) 1 0)) (float (if (usse-float-type-p type) 1 0))
          (signed (if (usse-signed-type-p type) 1 0))
          (a (usse-load cpu 2 mask 0)) (b (usse-load cpu 3 mask 0)) (r 0))

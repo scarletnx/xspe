@@ -28,9 +28,8 @@
          ((= ,compare 2) (b2i (< (sext 32 ,x) 0)))
          (t (b2i (<= (sext 32 ,x) 0)))))
 
-(defun ops-vmov (cpu insn)
+(defsemantics usse ops-vmov ((insn (unsigned-byte 64)))
   "-> 1 when the move type is known"
-  (declare (type usse cpu) (type (unsigned-byte 64) insn))
   (let* ((o (usse-ops cpu)) (move (fld 46 2)) (type (fld 40 3))
          (doubled (if (or (= type +t-c10+) (= type +t-f16+) (= type +t-f32+)) 1 0)) (bits (if (= doubled 1) 7 6)))
     (usse-dest o 0 (fld 18 6) (fld 32 2) (bit1 51) doubled bits)
