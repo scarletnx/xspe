@@ -13,7 +13,6 @@ commands src/dev/net/bt/bcm.lisp
 commands src/dev/soc/tegra/dsi.lisp
 commands src/dev/soc/tegra/host1x.lisp
 commands src/dev/storage/ata/atapi.lisp
-commands src/dev/storage/ckd/ccw.lisp
 commands src/dev/storage/nvme/admin.lisp
 commands src/dev/storage/nvme/nvm.lisp
 commands src/dev/storage/pflash/pflash.lisp
