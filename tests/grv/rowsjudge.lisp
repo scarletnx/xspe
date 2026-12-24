@@ -4,11 +4,14 @@
 ;;;; For any machine that keeps its lines with LIB:DEFINE-PICTURE-ROWS (so with DEFINE-LAYER-ROWS) and has random states
 ;;;; (picstates.lisp). Loaded after judge.lisp and the pixel search:
 ;;;;
-;;;;   (define-rows-judge vdp-judge :rows sys.sms::vdp-rows :states sys.sms::sms-picture :pictures 6)
+;;;;   (define-rows-judge vdp-judge :rows sys.sms::vdp-rows :states sys.sms::sms-picture)
 ;;;;
-;;;; (VDP-JUDGE) makes PICTURES of the states, and of each eight draws at random places: the draw's program as a graph, its
+;;;; (VDP-JUDGE), and the program's entry, makes *ROWS-PICTURES* of the states, and of each eight draws at random places: the draw's program as a graph, its
 ;;;; registers the line's row, its memories read through the line's bands and their copies, as the presenter reads them
 ;;;; (present/pixelpicture.lisp). What the processor makes of the same lines, tools/ci/picture-sweep.py has judged.
+;;;;
+;;;; A picture that changed more pages than there is room for is the processor's alone (*NAME-PARTLY*, lib/picrows.lisp), and
+;;;; what its first lines saw is gone: such a state is passed over, and counted.
 
 (in-package :isel)
 
@@ -16,13 +19,14 @@
 (defparameter *rows-y* 0 "the line that is judged")
 (defparameter *rows-draw* 0)
 
-(defmacro define-rows-judge (name &key rows states (pictures 6))
+(defmacro define-rows-judge (name &key rows states (pictures *rows-pictures*))
   (let* ((r (cdr (or (assoc rows lib::*picture-rows*) (error "define-rows-judge ~S: no DEFINE-PICTURE-ROWS ~S is loaded" name rows)))) (isa (getf r :isa)) (memories (getf r :memories))
          (paged (remove-if-not (lambda (m) (getf m :page)) memories)) (np (length paged)) (stride (getf r :stride)) (text (string-downcase (symbol-name name))))
     (labels ((sym (fmt) (intern (string-upcase (format nil fmt name)) :isel))
              (rows-sym (fmt) (intern (string-upcase (format nil fmt rows)) (symbol-package rows)))
              (row (i) `(aref ,(getf r :rows) (+ (* *rows-y* ,stride) ,i))))
-      (let ((nodes (sym "~A-nodes")) (*nodes* (sym "*~A-nodes*")) (read (sym "~A-read")) (graph (sym "~A-graph")))
+      (let ((nodes (sym "~A-nodes")) (*nodes* (sym "*~A-nodes*")) (read (sym "~A-read")) (graph (sym "~A-graph"))
+            (next (sym "*~A-next*")) (over (sym "*~A-over*")) (take (sym "~A-take")))
         `(progn
            ;; address: a memory's number and 1 above bit 27, 0 for the row; then the word's place, four bytes each
            (defun judge-memory (addr)
@@ -60,11 +64,29 @@
              (dotimes (k ,(getf r :words)) (,nodes (aref ,(getf r :program) (+ (* *rows-draw* ,(getf r :words)) k)) ,*nodes*))
              (unless (= *pixel-why* 0) (host-write-string ,(format nil "~A: the program is no graph, " text)) (host-write-udec *pixel-why*) (host-newline))
              (aref ,*nodes* (pixel-register ,nodes ,(getf r :colour))))
-           (defparameter ,(sym "*~A-next*") 0)
+           (declaim (type u32 ,next ,over))
+           (defparameter ,next 0 "the state that comes")
+           (defparameter ,over 0 "the states passed over")
+           (defun ,take ()
+             "the next state's picture, one that a graphics chip would draw"
+             (loop
+               (,(intern (format nil "~A-MAKE" states) (symbol-package states)) ,next) (,(rows-sym "~A-finish"))
+               (setq ,next (+ ,next 1))
+               (when (= ,(getf r :partly) 0) (return nil))
+               (setq ,over (+ ,over 1))
+               (when (> ,over ,(* 4 pictures)) (return nil))))
            (define-judge ,name :size ,(getf r :size) :states ,(* 8 pictures) :lines 3
-             :state ((when (= (logand n 7) 0) (,(intern (format nil "~A-MAKE" states) (symbol-package states)) (ash n -3)) (,(rows-sym "~A-finish")))
+             :state ((when (= n 0) (setq ,next 0 ,over 0))
+                     (when (= (logand n 7) 0) (,take))
+                     (when (= n ,(1- (* 8 pictures)))
+                       (host-write-string ,(format nil "~A: ~D pictures, passed over: " text pictures)) (host-write-udec ,over) (host-newline))
                      (setq *rows-draw* (judge-below ,(getf r :draws))))
              :line ((y) (let ((a (aref ,(getf r :first) *rows-draw*)) (b (aref ,(getf r :first) (+ *rows-draw* 1)))) (declare (type u32 a b)) (setq *rows-y* (+ a (mod y (- b a))))))
              :today ((x y) (,(rows-sym "~A-pixel") x *rows-y*))
              :graph ((,graph))
-             :say ((host-write-string "  line ") (host-write-udec *rows-y*) (host-newline))))))))
+             :say ((host-write-string "  line ") (host-write-udec *rows-y*) (host-newline)))
+           (define-entry main "main" ()
+             (let ((bad (,name)))
+               (declare (type u32 bad))
+               (when (> ,over ,(* 4 pictures)) (host-write-string ,(format nil "~A: too few states have a picture that a graphics chip draws" text)) (host-newline) (setq bad 1))
+               (if (= bad 0) 0 1))))))))

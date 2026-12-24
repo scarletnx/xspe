@@ -11,7 +11,8 @@
 ;;;;     :also (FORM ...))         ; numbers that the lines leave: flags, counters
 ;;;;
 ;;;; It gives (sms-picture from states step): for each line of each STEP-th state its number, a hash of its pixels, and the :ALSO.
-;;;; (sms-picture-line state y) prints the pixels of one line.
+;;;; (sms-picture-line state y) prints the pixels of one line. (LIB::PICTURE-SUMS n), of the file's one form, prints a hash
+;;;; for each of the first N states: the golden test (sums.lisp).
 ;;;;
 ;;;; A state decides what is compared, so it is random where the picture reads and near a rule's edges on purpose:
 ;;;; (RANDOM-BELOW n), (RANDOM-OF a b ...), and (RANDOM-NEAR n) for N and its neighbours. The same state has the same numbers in
@@ -72,6 +73,20 @@
                (host-write-udec k) (host-write-string " ") (host-write-udec y) (host-write-string " ") (host-write-hex hash 16)
                (dotimes (i ,n) (host-write-string " ") (host-write-hex (aref ,flags (+ (* y ,n) i)) 1))
                (host-newline))))
+         nil)
+       (defun picture-sums (states)
+         (declare (type u32 states))
+         (dotimes (k states)
+           (,make k)
+           (let ((hash #xCBF29CE484222325))
+             (declare (type u64 hash))
+             (dotimes (y ,h)
+               (dotimes (x ,w)
+                 (let ((v (let ((,(first (first pixel)) x) (,(second (first pixel)) y)) (declare (type u32 ,(first (first pixel)) ,(second (first pixel)))) ,@(rest pixel))))
+                   (declare (type u32 v))
+                   (setq hash (wrap 64 (* (logxor hash v) #x100000001B3)))))
+               (dotimes (i ,n) (setq hash (wrap 64 (* (logxor hash (aref ,flags (+ (* y ,n) i))) #x100000001B3)))))
+             (host-write-string "picture ") (host-write-udec k) (host-write-string " ") (host-write-hex hash 16) (host-newline)))
          nil)
        (defun ,one (k y)
          (declare (type u32 k y))

@@ -73,17 +73,27 @@
   (defun layers-known (own) (or (cdr (assoc own *layers-env*)) (error "deflayers: ~S has no meaning here" own)))
   (defun layers-ones (n) "the smallest 2^k - 1 that is not below N" (1- (ash 1 (integer-length n))))
 
-  (defun layers-name (name rate range)
-    "NAME is known from here on -> its own name, another one where the picture has NAME already"
+  (defun layers-name (name rate range &optional (kept range))
+    "NAME is known from here on -> its own name, another one where the picture has NAME already. KEPT is its range by *LAYERS-KEPT*"
     (let ((own (if (assoc name *layers-env* :test #'same-name-p) (layers-sym "~A-~D" name (length *layers-env*)) name)))
-      (push (list own rate range) *layers-env*)
+      (push (list own rate range kept) *layers-env*)
       (push (cons name own) *layers-names*)
       own))
 
   ;; ---- a form: its words, how large it can be, what it changes with
 
+  (defvar *layers-kept* nil "true: a part that no dot changes is as large as its register can be, as the search for a pixel's code takes it")
+
+  (defun layers-before-p (x) "no dot changes X, and it is no number" (< +rate-never+ (layers-rate x) +rate-dot+))
+
   (defun layers-range (x)
     "the least and the most that X, one of LAYERS-FORM, can be, (lo hi); or :BOOL, a test"
+    (when (and *layers-kept* (layers-before-p x))
+      (let* ((*layers-kept* nil) (r (layers-range x)))
+        (return-from layers-range
+          (cond ((eq r :bool) r)
+                ((< (first r) 0) (let ((top (ash 1 (1- (layers-width r))))) (list (- top) (1- top))))
+                (t (list 0 (layers-ones (second r))))))))
     (labels ((num (y) (let ((r (layers-range y))) (if (eq r :bool) (error "deflayers: a test where a number is wanted: ~S" y) r)))
              (bits (y) (let ((r (num y))) (if (< (first r) 0) (error "deflayers: bits of a number that can be below 0: ~S" y) r)))
              (above-0 (y) (let ((r (num y))) (if (< (first r) 1) (error "deflayers: a division by a number that can be 0: ~S" y) r)))
@@ -91,13 +101,16 @@
                (let ((all (list (funcall f (first a) (first b)) (funcall f (first a) (second b))
                                 (funcall f (second a) (first b)) (funcall f (second a) (second b)))))
                  (list (reduce #'min all) (reduce #'max all))))
-             (fold (f) (reduce (lambda (a b) (ends f a b)) (mapcar #'num (cdr x)))))
+             (fold (f &optional (parts (cdr x))) (reduce (lambda (a b) (ends f a b)) (mapcar #'num parts))))
       (cond ((integerp x) (list x x))
             ((member x '(t nil)) :bool)
-            ((atom x) (second (layers-known x)))
+            ((atom x) (if *layers-kept* (third (layers-known x)) (second (layers-known x))))
             ((layers-file x) (list 0 (1- (ash 1 (fourth (layers-file x))))))
             (t (ecase (car x)
-                 (+ (fold #'+)) (* (fold #'*)) (min (fold #'min)) (max (fold #'max))
+                 (+ (let ((before (if *layers-kept* (remove-if-not #'layers-before-p (cdr x)) nil)))
+                      ;; LAYERS-DOT makes one value of them
+                      (if (cdr before) (fold #'+ (cons `(+ ,@before) (remove-if #'layers-before-p (cdr x)))) (fold #'+))))
+                 (* (fold #'*)) (min (fold #'min)) (max (fold #'max))
                  (- (if (cddr x) (fold #'-) (let ((r (num (second x)))) (list (- (second r)) (- (first r))))))
                  (ash (ends #'ash (num (second x)) (num (third x))))
                  (logand (let ((plain (remove-if (lambda (r) (< (first r) 0)) (mapcar #'num (cdr x)))))
@@ -114,7 +127,7 @@
 
   (defun layers-place (place file)
     "PLACE, one of LAYERS-FORM, held inside FILE"
-    (destructuring-bind (lo hi) (layers-range place)
+    (destructuring-bind (lo hi) (let ((*layers-kept* (= (layers-rate place) +rate-dot+))) (layers-range place))
       (cond ((and (<= 0 lo) (< hi (third file))) place)
             ((= (logcount (third file)) 1) `(logand ,place ,(1- (third file))))
             (t (error "deflayers: a place from ~D to ~D in ~A, which has ~D words" lo hi (first file) (third file))))))
@@ -159,7 +172,7 @@
 
   (defun layers-bind (name form)
     "NAME is FORM, one of LAYERS-FORM, from here on -> its own name"
-    (let ((own (layers-name name (layers-rate form) (layers-range form))))
+    (let ((own (layers-name name (layers-rate form) (layers-range form) (let ((*layers-kept* t)) (layers-range form)))))
       (push (list own form) *layers-lets*)
       own))
 
@@ -216,7 +229,7 @@
           ;; of a sum what no dot changes is one value; a number stays, so that places beside one another share the value
           ((eq (car x) '+)
            (let* ((numbers (remove-if-not #'integerp (cdr x)))
-                  (before (remove-if-not (lambda (y) (< +rate-never+ (layers-rate y) +rate-dot+)) (cdr x)))
+                  (before (remove-if-not #'layers-before-p (cdr x)))
                   (all (append (when before (list (layers-before (if (cdr before) `(+ ,@before) (first before)))))
                                (mapcar #'layers-dot (remove-if-not (lambda (y) (= (layers-rate y) +rate-dot+)) (cdr x)))
                                (when numbers (list (reduce #'+ numbers))))))
@@ -359,7 +372,7 @@
                        `(let* ((,x (reg x)) (live (< ,slot (reg ,how-many)))
                                (at (if live (+ (reg ,first-one) (* ,words ,(if last `(- (- (reg ,how-many) 1) ,slot) slot))) 0))
                                ,@(loop for w below words when (some (lambda (o) (= (floor (third o) 32) w)) own)
-                                       collect `(,(layers-sym "BITS-~D" w) (reg list ,(if (= w 0) 'at `(+ at ,w)))))
+                                       collect `(,(layers-sym "BITS-~D" w) (reg list (logand ,(if (= w 0) 'at `(+ at ,w)) *layers-room*))))
                                ,@(loop for (nil name at width) in own
                                        collect (let ((word (layers-sym "BITS-~D" (floor at 32))) (low (mod at 32)))
                                                  (list name (cond ((= width 32) word) ((= low 0) `(logand ,word ,(1- (ash 1 width)))) (t `(logand (ash ,word ,(- low)) ,(1- (ash 1 width))))))))
@@ -385,7 +398,7 @@
           (backdrop nil) (parts nil) (groups 0) (stage 1) (x (layers-sym "X")) (y (layers-sym "Y")))
       (dolist (c clauses)
         (ecase (car c)
-          (:size (setq wide (second c) high (third c)) (layers-name x +rate-dot+ (list 0 (1- wide))) (layers-name y +rate-line+ (list 0 (1- high))))
+          (:size (setq wide (second c) high (third c)) (layers-name x +rate-dot+ (list 0 (1- wide)) (list 0 (layers-ones (1- wide)))) (layers-name y +rate-line+ (list 0 (1- high))))
           ((:memory :chip) (push (list (second c) (car c) (third c) (fourth c)) *layers-files*))
           (:colours (setq colours (second c)))
           (:let (dolist (l (cdr c))
@@ -405,7 +418,8 @@
             unless (and (consp (getf p :rank)) (<= 0 (first (getf p :rank)))) do (error "deflayers ~A: ~A has ranks of ~S" name part (getf p :rank)))
       (let* ((behind (1+ (reduce #'max (loop for (nil nil nil . p) in parts collect (second (getf p :rank))) :initial-value 0)))
              (ground (layers-dot backdrop)) (line (reverse *layers-line*)) (memories (remove :chip (reverse *layers-files*) :key #'second))
-             (room (loop for (kind nil nil . p) in parts when (eq kind :sprites) sum (* high (getf p :most) (getf p :words))))
+             ;; a power of two, more than the lines can fill: a place in the list is inside it by a mask
+             (room (let ((most (loop for (kind nil nil . p) in parts when (eq kind :sprites) sum (* high (getf p :most) (getf p :words))))) (if (= most 0) 0 (ash 1 (integer-length most)))))
              (number-width (integer-length (1- colours))) (rank-width (integer-length behind))
              (files `(,@(loop for (m nil words bits) in memories collect (list m :count words :width bits))
                       ,@(when (> room 0) `((list :count ,room :width 32 :doc "the lines' sprites, each line's together")))
@@ -414,7 +428,7 @@
                       ,@(loop for (form reg range) in line collect (list reg :width (layers-width range) :doc (format nil "the line's ~(~S~)" form)))
                       ,@(loop for (kind nil nil . p) in parts
                               when (eq kind :sprites)
-                                append `((,(getf p :first) :width ,(integer-length room) :doc "where the line's sprites begin in the list")
+                                append `((,(getf p :first) :width ,(integer-length (1- room)) :doc "where the line's sprites begin in the list")
                                          (,(getf p :how-many) :width ,(integer-length (getf p :most)) :doc "how many they are")))
                       (number :width ,number-width :doc "the colour number in front") (rank :width ,rank-width :doc "its rank")
                       ,@(when (> groups 0) `((sprite-number :width ,number-width :doc "the sprites' colour number") (sprite-rank :width ,rank-width) (taken :width 1 :doc "1: a sprite has the dot")))
@@ -449,7 +463,7 @@
              ,@(loop for (kind part stage . p) in parts
                      append (if (eq kind :layer)
                                 (list (insn part stage "--------" (format nil "the layer ~(~A~)" part) (getf p :body)))
-                                (list (insn part stage "slot:8" (format nil "one of the line's ~(~A~): the first that shows has the dot" part) (getf p :body))
+                                (list (insn part stage "slot:8" (format nil "one of the line's ~(~A~): the first that shows has the dot" part) (subst (1- room) '*layers-room* (getf p :body)))
                                       (insn (layers-sym "~A-OVER" part) (1+ stage) "--------" (format nil "the dot of ~(~A~) among the layers" part)
                                             (append (layers-in-front '(= (reg taken) 1) '(reg sprite-number) '(reg sprite-rank)) '((set-reg taken 0)))))))
              ,(insn "COLOUR" (1+ stage) "--------" "the colour of the number" '(set-reg rgb (reg colours (reg number))))
