@@ -43,6 +43,7 @@ FULL = 3  # so many settings see every address: the first values and two random 
 ACCESS = re.compile(r'read|write|peek|poke|fetch|code-p|rom-p|load|store', re.I)
 DEFUN = re.compile(r'^\s*\(defun\s+([^\s()]+)\s+\(([^()]*(?:\([^()]*\)[^()]*)*)\)', re.M)
 VALUE_NAMES = {'v', 'val', 'value', 'data', 'x', 'w', 'b', 'byte', 'lines'}
+ADDRESS_NAMES = {'a', 'addr', 'address', 'ea', 'pa', 'va', 'off', 'offset', 'o', 'port', 'p', 'reg', 'r'}
 SIZE_NAMES = {'bytes', 'size', 'n', 'len', 'width'}
 
 
@@ -299,18 +300,24 @@ def main() -> int:
         machine_texts = {f: without_comments(Path(p).read_text(encoding='utf-8'))
                          for f, p in inside.items() if not f.startswith(('src/core/', 'src/lib/'))}
 
-        functions = []
+        functions, left = [], []
         for m in DEFUN.finditer(old):
             f = Function(m.group(1), m.group(2), old[m.end():])
-            if f.params and f.params[0][0] not in ('cpu', 'm') and (f.name in args.fn if args.fn else ACCESS.search(f.name)):
-                functions.append(f)
+            if args.fn:
+                if f.name in args.fn and f.params:
+                    functions.append(f)
+            elif ACCESS.search(f.name) and f.params:
+                (functions if f.params[0][0] in ADDRESS_NAMES else left).append(f)
         if not functions:
             print(f'access-sweep: no access function in {" ".join(decoded)}', file=sys.stderr)
             return 2
 
         # what the old text calls and another file of the machine defines answers from the call itself
         own = {bare(m.group(1)) for m in DEFUN.finditer(old)}
-        elsewhere = {bare(m.group(1)) for f, t in machine_texts.items() if f not in decoded for m in DEFUN.finditer(t)}
+        elsewhere = {}
+        for f, t in machine_texts.items():
+            if f not in decoded:
+                elsewhere.update((bare(m.group(1)), t[m.end():].split('\n(', 1)[0]) for m in DEFUN.finditer(t))
         heads = dict.fromkeys(re.findall(r'\(([^\s()\'`,#"]+)', old))
         stubs, seen = [], set()
         for h in heads:
@@ -318,7 +325,11 @@ def main() -> int:
             if b in elsewhere and b not in own and b not in seen:
                 seen.add(b)
                 m = re.search(r'(16|32|64)$', b)
-                stubs.append((h, ':truth' if b.endswith('-p') else hex((1 << int(m.group(1))) - 1).replace('0x', '#x') if m else '#xFF'))
+                if b.endswith('-p'):  # a predicate gives 1 and 0 or T and NIL: its body says which
+                    answer = '1' if re.search(r'\b1\s+0\)', elsewhere[b]) else ':truth'
+                else:
+                    answer = hex((1 << int(m.group(1))) - 1).replace('0x', '#x') if m else '#xFF'
+                stubs.append((h, answer))
 
         elements = {}
         types = declared_types(list(machine_texts.values()) + olds + news, elements)
@@ -326,7 +337,7 @@ def main() -> int:
         variables = [v for v in named if types.get(v.lower())]
         arrays = [(v, elements.get(v.lower())) for v in named if v.lower() in types and types[v.lower()] is None]
         places = sorted(set(re.findall(r'\([^\s()]+\s+\*cpu\*\)', old)))
-        places = [p for p in places if bare(p[1:].split()[0]) not in elsewhere | own]
+        places = [p for p in places if bare(p[1:].split()[0]) not in elsewhere and bare(p[1:].split()[0]) not in own]
         bits = args.bits or max([int(b) for b in re.findall(r':bits\s+(\d+)', new)] or [32])
         rnd = random.Random(zlib.crc32(args.machine.encode()))
         # a function's own width: its parameter's type, and its map's :bits where the new text has them
@@ -382,6 +393,8 @@ def main() -> int:
                     + max(0, len(settings) - FULL) * len(lists[f.addresses][1]) for f in live)
         print(f'{args.machine}: {len(live)} functions of {" ".join(decoded)}, {count} accesses, {len(settings)} settings of '
               f'{len(variables)} variables, {len(stubs)} device functions as events')
+        if left:
+            print(f'  not called by themselves, their first argument is no address (--fn NAME does): {" ".join(f.name for f in left)}')
         for g in gone:
             print(f'  gone: {g} (nobody may call it)')
         if len(lines_o) != len(lines_n) or not lines_o:
