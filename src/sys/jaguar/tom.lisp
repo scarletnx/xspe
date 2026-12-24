@@ -37,7 +37,7 @@
 (defparameter *clut* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *gpu-sram* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 
-;;; The registers and the CLUT, 16 bits each. $3000-$3FFF is the GPU's SRAM and no register (tom-read16).
+;;; The registers and the CLUT, 16 bits each. $3000-$3FFF is the GPU's SRAM and no register (the bus map below).
 ;;; A 32-bit register is two, the high word first (but OLP's).
 (defdevice tom :size #x10000 :width 16)
 (defdevreg tom memcon1 #x0000 :var *memcon1* :reset #x1861) ; bit 0 ROMHI=1 after boot (0 when Boot ROM overlays $000000)
@@ -410,38 +410,26 @@
 
 ;;; ---- Tom MMIO register & GPU SRAM access ($F00000-$F0FFFF) ---------------------------------
 
-(defun gpu-sram-r8 (off)
-  (declare (type u32 off))
-  (aref *gpu-sram* (logand off #xFFF)))
-
 (defun gpu-sram-w8 (off v)
   (declare (type u32 off) (type u8 v))
   (setf (aref *gpu-sram* (logand off #xFFF)) v)
   nil)
 
-(defun tom-read16 (off)
-  "Read 16-bit register/CLUT/GPU-SRAM from Tom ($F00000 + OFF)."
+(defun gpu-sram-r16 (off)
   (declare (type u32 off))
-  (let ((o (logand off #xFFFE)))
-    (declare (type u32 o))
-    (if (and (>= o #x3000) (< o #x4000))
-        (let ((s (- o #x3000)))
-          (declare (type u32 s))
-          (logior (ash (gpu-sram-r8 s) 8) (gpu-sram-r8 (+ s 1))))
-        (tom-reg-read o))))
+  (logior (ash (aref *gpu-sram* off) 8) (aref *gpu-sram* (+ off 1))))
 
-(defun tom-write16 (off v)
-  "Write 16-bit register/CLUT/GPU-SRAM to Tom ($F00000 + OFF)."
+(defun gpu-sram-w16 (off v)
   (declare (type u32 off) (type u16 v))
-  (let ((o (logand off #xFFFE)))
-    (declare (type u32 o))
-    (if (and (>= o #x3000) (< o #x4000))
-        (let ((s (- o #x3000)))
-          (declare (type u32 s))
-          (gpu-sram-w8 s (ldb (byte 8 8) v))
-          (gpu-sram-w8 (+ s 1) (ldb (byte 8 0) v)))
-        (tom-reg-write o v)))
+  (setf (aref *gpu-sram* off) (ldb (byte 8 8) v)
+        (aref *gpu-sram* (+ off 1)) (ldb (byte 8 0) v))
   nil)
+
+;; The GPU's SRAM lies in the middle of the registers, as Jerry's does (jerry.lisp): TOM-READ16 and TOM-WRITE16 take the
+;; offset from $F00000, the bytes are the board's.
+(defbusmap tom (:bits 16 :sizes (8 16) :order :be :aligned :even :open 0)
+  (gpu-sram  #x3000 #x1000  :read (gpu-sram-r16 off) :write (gpu-sram-w16 off v) :sizes (16))
+  (registers #x0000 #x10000 :read (tom-reg-read off) :write (tom-reg-write off v) :sizes (16)))
 
 (defun tom-read32 (off)
   (declare (type u32 off))

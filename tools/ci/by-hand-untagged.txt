@@ -2,7 +2,6 @@
 # Who describes one takes its line out. New code by hand does not go in here.
 bus src/dev/bus/sample/sample.lisp
 bus src/sys/neogeo/z80bus.lisp
-bus src/sys/xbox/ports.lisp
 commands src/dev/audio/msm6295/msm6295.lisp
 commands src/dev/audio/sb16/dsp.lisp
 commands src/dev/audio/tms5220/tms5220.lisp
@@ -74,7 +73,6 @@ device src/dev/usb/sample/sample.lisp
 device src/dev/video/sample/sample.lisp
 device src/sys/ctr/gpu.lisp
 device src/sys/dkong/sound.lisp
-device src/sys/jaguar/tom.lisp
 device src/sys/williams/video.lisp
 picture src/dev/gpu/nvgpu/blit.lisp
 picture src/dev/video/tms9918/tms9918.lisp

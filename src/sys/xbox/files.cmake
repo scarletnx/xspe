@@ -9,6 +9,5 @@ list(APPEND XSPE_LISP
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
-    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/ports.lisp
     ${CMAKE_CURRENT_LIST_DIR}/xbe.lisp)
