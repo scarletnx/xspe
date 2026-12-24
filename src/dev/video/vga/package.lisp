@@ -7,4 +7,4 @@
     #:vga #:make-vga #:vga-reset #:vga-set-vram #:vga-set-rom #:vga-port-read #:vga-port-write
     #:vga-mem-read #:vga-mem-write #:vga-lfb-read #:vga-lfb-write #:vga-mmio-read #:vga-mmio-write
     #:vga-cfg-read #:vga-cfg-write #:vga-bar0 #:vga-bar2 #:vga-lfb-p #:vga-mmio-p #:vga-rom-read #:vga-rom-p
-    #:vga-size #:vga-pixel #:vga-vbe-p #:vga-text-p #:vga-vram #:+vga-vram-bytes+ #:+vga-rom-bytes+))
+    #:vga-size #:vga-picture #:vga-pixel #:vga-vbe-p #:vga-text-p #:vga-vram #:+vga-vram-bytes+ #:+vga-rom-bytes+))
