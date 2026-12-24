@@ -5,4 +5,5 @@
 # register map's place, its mixer and, on the GBA, the DMA FIFOs.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/psg.lisp)
