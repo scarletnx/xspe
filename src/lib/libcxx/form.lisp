@@ -63,7 +63,15 @@
 (defparameter *cxx-intrinsics*
   '(:is-class :is-union :is-enum :is-same :is-base-of :is-convertible :is-constructible :is-nothrow-constructible
     :is-assignable :is-trivially-constructible :is-trivially-destructible :is-trivially-copyable :is-empty
-    :underlying-type :launder :addressof :constant-evaluated))
+    :underlying-type :launder :addressof :constant-evaluated
+    ;; <type_traits> ([meta]): properties of a class or a type that no expression of the language asks for
+    :is-trivial :is-standard-layout :is-polymorphic :is-abstract :is-final :is-aggregate :is-scoped-enum
+    :is-member-object-pointer :is-member-function-pointer :is-destructible :is-nothrow-destructible
+    :is-trivially-assignable :is-nothrow-assignable :is-nothrow-convertible :has-virtual-destructor
+    :has-unique-object-representations :reference-constructs-from-temporary :reference-converts-from-temporary
+    :is-layout-compatible :is-pointer-interconvertible-base-of
+    ;; make_signed and make_unsigned ([meta.trans.sign]): which type has the same size is the ABI's
+    :signed-counterpart :unsigned-counterpart))
 
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*
