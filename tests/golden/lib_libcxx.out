@@ -6,14 +6,15 @@ iterator: std::add_pointer_t: needs of std::add_pointer_t differ
 iterator: std::is_pointer_v: needs of std::is_pointer_v differ
 numeric: std::make_unsigned_t: needs of std::make_unsigned_t differ
 numeric: std::integral: needs of std::integral differ
+generator: std::is_reference_v: needs of std::is_reference_v differ
 random: std::string: needs of std::string differ
 random: std::string: needs of std::string differ
 random: std::unsigned_integral: needs of std::unsigned_integral differ
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-41 headers, 14 refusals, 10 names promised and not yet declared
-4348 declarations, 647 refused
+45 headers, 15 refusals, 9 names promised and not yet declared
+4502 declarations, 688 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ
 iterator: std::decay_t: needs of std::decay_t differ
@@ -22,6 +23,7 @@ iterator: std::add_pointer_t: needs of std::add_pointer_t differ
 iterator: std::is_pointer_v: needs of std::is_pointer_v differ
 numeric: std::make_unsigned_t: needs of std::make_unsigned_t differ
 numeric: std::integral: needs of std::integral differ
+generator: std::is_reference_v: needs of std::is_reference_v differ
 random: std::string: needs of std::string differ
 random: std::string: needs of std::string differ
 random: std::unsigned_integral: needs of std::unsigned_integral differ
