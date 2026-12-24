@@ -56,6 +56,22 @@ WATCH = """(in-package :toy)
 (defun chip-ring (v) (setq *rung* v) nil)
 (defmacro toy-ring (v) `(chip-ring ,v))
 (defmacro toy-store (a v) `(progn (build-case (:interp nil) (t (code-line-check ,a))) (mem-write 8 ,a ,v)))
+(declaim (type (simple-array u32 (64)) *toy-io*))
+(defparameter *toy-io* (make-array 64 :element-type 'u32 :initial-element 0))
+(defmacro toy-io (n) `(aref *toy-io* (logand ,n 63)))
+(defmacro toy-dma (n) `(toy-io (+ ,n 8)))
+(declaim (type u32 *place* *border*))
+(defparameter *place* 0)
+(defparameter *border* 0)
+(defun chip-where (c) (setf (chip-flags c) 0) (the (unsigned-byte 32) *place*))
+(defun chip-take (a size) (chip-kick *chip*) (if (= size 4) (logxor a *place*) (logand a #xFF)))
+(defmacro define-core-state (&rest slots)
+  "a CPU's state, some of it only in some builds"
+  `(defstruct (core-state (:conc-name core-)) ,@slots ,@(when (< 1 2) '((line 0 :type u8)))))
+(define-core-state
+  (pc 0 :type u32)
+  (exc 0 :type u8))
+(defparameter *core-a* (make-core-state))
 """
 DEV = """(defpackage :dev (:use :cl :core) (:export #:dev #:dev-regs #:dev-store))
 (in-package :dev)
@@ -254,6 +270,12 @@ TO_PORTS = """(defbusmap toy-ports (:bits 24) (port #xF01084 4 :count 7 :stride 
   (let ((at (- (logand a #xFFFFFF) #xF01084)))
     (if (and (>= at 0) (< (floor at 4096) 7) (< (mod at 4096) 4)) (floor at 4096) #xFF)))
 """
+TO_TAKE = """(defun toy-take-read (a size) (declare (type u16 a) (type u8 size)) (chip-take a size))
+"""
+TO_TICK = """(defun toy-tick ()
+  (when (logbitp 5 (toy-dma 0)) (mem-write 8 (logand (toy-dma 1) #xFFFF) (aref *keys* 2)))
+  nil)
+"""
 TO_TABLE = """(declaim (type (simple-array u8 (4)) *toy-place*))
 (defparameter *toy-place* (make-array 4 :element-type 'u8 :initial-contents '(3 1 0 2)))
 (defun toy-table-read (r) (declare (type u16 r)) (aref *keys* (aref *toy-place* (logand r 3))))
@@ -350,6 +372,34 @@ CASES = [
      'blocks differ, in ' + ' '.join(places(True)[1])),
     ('an argument compared with a number', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
      [('(defun toy-write8', TO_ROW.replace('(< row 2)', '(< row 1)') + '(defun toy-write8')], [], 1, 'in toy-row-write'),
+    ('a register that only a macro of another file names', [('(when (= v 2) (chip-kick *chip*))', '(when (logbitp 5 (toy-dma 3)) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(when (logbitp 6 (toy-dma 3)) (chip-kick *chip*))')], [], 1, 'in toy-write8'),
+    ('a store into it', [('(setf (aref *keys* 3) v)', '(setf (toy-dma 3) v)')], [('(setf (aref *keys* 3) v)', '(setf (toy-dma 3) (logand v #x7F))')],
+     [], 1, 'in toy-write8'),
+    ('a function without arguments', [('(defun toy-write8', TO_TICK + '(defun toy-write8')],
+     [('(defun toy-write8', TO_TICK.replace('(toy-dma 1)', '(logxor (toy-dma 1) 1)') + '(defun toy-write8')], ['--fn', 'toy-tick'], 1, 'in toy-tick'),
+    ('a function without arguments, the same', [('(defun toy-write8', TO_TICK + '(defun toy-write8')],
+     [('(defun toy-write8', TO_TICK.replace('(when (logbitp 5 (toy-dma 0))', '(when (/= 0 (logand (toy-dma 0) #x20))') + '(defun toy-write8')],
+     ['--fn', 'toy-tick'], 0, 'no difference'),
+    ("a slot of a structure that a macro leaves", [('(when (= v 2) (chip-kick *chip*))', '(when (>= (core-pc *core-a*) *border*) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(when (> (core-pc *core-a*) *border*) (chip-kick *chip*))')], [], 1, 'in toy-write8'),
+    ("a slot that the macro itself has", [('(when (= v 2) (chip-kick *chip*))', '(when (logbitp 3 (core-line *core-a*)) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(when (logbitp 4 (core-line *core-a*)) (chip-kick *chip*))')], [], 1, 'in toy-write8'),
+    ("a called function's answer against a variable", [('(when (= v 2) (chip-kick *chip*))', '(when (>= (chip-where *chip*) *border*) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(when (> (chip-where *chip*) *border*) (chip-kick *chip*))')], [], 1, 'in toy-write8'),
+    ("a called function's answer against a number", [('(when (= v 2) (chip-kick *chip*))', '(when (>= (chip-where *chip*) #x40000) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))', '(when (> (chip-where *chip*) #x40000) (chip-kick *chip*))')], [], 1, 'in toy-write8'),
+    ("the top byte of a word that a called function answers", [('(defun toy-write8', TO_TAKE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_TAKE.replace('(chip-take a size)', '(logand (chip-take a size) #xFFFFFF)') + '(defun toy-write8')], [], 1, 'in toy-take-read'),
+    ("a byte that a called function answers, cut to its width", [('(defun toy-write8', TO_TAKE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_TAKE.replace('(chip-take a size)', '(ldb (byte (* 8 size) 0) (chip-take a size))') + '(defun toy-write8')],
+     ['--among', 'toy-take-read.size=1,2,4'], 0, 'no difference'),
+    ('a device that only the new text calls', [], [('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (chip-kick *chip*) (chip-ring v))')], [], 1,
+     'in toy-write8'),
+    ('a device that only a macro of the new text calls', [], [('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (chip-kick *chip*) (toy-ring v))')], [], 1,
+     'in toy-write8'),
+    ('a variable that only a macro of the new text asks', [],
+     [('(when (= v 2) (chip-kick *chip*))', '(when (and (= v 2) (= 0 (logand (toy-dma 3) 32))) (chip-kick *chip*))')], [], 1, 'in toy-write8'),
     ('what a macro of another file calls', [('(setf (aref *keys* 3) v)', '(toy-ring v)')], [('(setf (aref *keys* 3) v)', '(toy-ring 0)')],
      [], 1, 'in toy-write8'),
     ('two that go together', [('(t *latch*)', '(t (if (= *latch* 3) *column* 0))')], [('(t *latch*)', '(t (if (= *latch* 3) 7 0))')],
