@@ -80,7 +80,8 @@ the ISA's again (`p_mips__a` for `p_core__a`). Nothing else of their C changed.
 
 ## DEFBUSMAP: a machine's map
 
-A machine's bus is one table, memory and devices in it (`src/core/busmap.lisp`, whose header is the reference):
+A machine's bus is one table, memory and devices in it (`src/core/busmap.lisp`, whose header is the reference; the
+PS1's `src/sys/ps1/bus.lisp` is one with mirrors, bus errors, byte lanes and a cost for each region):
 
 ```lisp
 (defbusmap PREFIX (:bits 16 :sizes (8 16) :order :le :open #xFF)
