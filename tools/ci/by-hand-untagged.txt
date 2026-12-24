@@ -11,7 +11,6 @@ commands src/dev/audio/msm6295/msm6295.lisp
 commands src/dev/audio/tms5220/tms5220.lisp
 commands src/dev/bus/css/css.lisp
 commands src/dev/bus/virtio/ccw.lisp
-commands src/dev/net/bt/bcm.lisp
 commands src/dev/net/c3705/ca.lisp
 commands src/dev/soc/tegra/dsi.lisp
 commands src/dev/soc/tegra/host1x.lisp
