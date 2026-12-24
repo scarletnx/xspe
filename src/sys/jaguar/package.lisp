@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.jaguar
-  (:use :cl :core :lib :isa.m68k)
+  (:use :cl :core :lib :isa.m68k :isa.jagtom)
   (:export
     ;; CPU, clocks & memory layout (sched.lisp, loop.lisp)
     #:*cpu* #:*now* #:*insns* #:*frames* #:*scanline* #:*frame-limit* #:*insn-limit* #:*jag-stop*
