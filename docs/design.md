@@ -433,7 +433,7 @@ src/isa/cpcga       the Amstrad CPC's Gate Array: a pixel of its picture as inst
 src/isa/zxula     the ZX Spectrum's ULA: a pixel of its picture as instructions
 src/isa/s16vid    the picture of Sega's System 16B as layers and sprites (DEFLAYERS): two planes and sprites of free size
 src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS
-src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, a reference rasterizer
+src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, its drawing as instructions
 src/isa/rdp       the N64's RDP: its commands as an ISA, TMEM, the rasteriser and pixel pipeline drawing into RDRAM
 src/isa/ndsgx     the DS's 3D engine: geometry commands as an ISA, polygon RAM, polygons on the abstract graphics
                   state and its reference rasterizer, the seven texture formats
