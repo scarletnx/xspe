@@ -30,18 +30,6 @@
            (setf (cevax-ddma-ctrl cpu) (logand val (lognot (ash 1 29)))))))
   0)
 
-(defun cevax-cpm-read (cpu addr)
-  "Read CPM DMA/control register at ADDR (bit 29 busy clear)."
-  (declare (type cevax cpu) (type (unsigned-byte 32) addr))
-  (logand (cond ((= addr #x08) (cevax-pdma-ext cpu))
-                ((= addr #x0C) (cevax-pdma-int cpu))
-                ((= addr #x10) (cevax-pdma-ctrl cpu))
-                ((= addr #x1C) (cevax-ddma-ext cpu))
-                ((= addr #x20) (cevax-ddma-int cpu))
-                ((= addr #x24) (cevax-ddma-ctrl cpu))
-                (t 0))
-          (lognot (ash 1 29))))
-
 ;;; ---- Scalar load / store / stack ----
 
 (defcevax ls0_ld_1 "0100 001 d3:1 0 inc:1 p:3 d20:3"
@@ -98,13 +86,18 @@
     (when inc
       (setf (aref (cevax-r cpu) p) (wrap 32 (+ ea 4))))))
 
+;; Return 1 if store/cmpzs predicate code SPRED (0..3 prs0..3, 4..6 prg0..2, 7 always) holds.
 (defcevax ls0_st_2 "1-00 0 pred:3 0011 1000"
   (:doc "LS0.st{dw} src,(rP)[+][,?pred] (2-cell)")
   (let* ((c1 (cevax-next-word cpu))
          (inc (logbitp 6 c1))
          (p (ldb (byte 3 3) c1))
          (ea (aref (cevax-r cpu) p)))
-    (when (= (cevax-store-pred-p cpu pred) 1)
+    (when (= (let ((spred pred))
+               (cond ((= spred 7) 1)
+                     ((< spred 4) (cevax-pred-get cpu (+ #x10 spred)))
+                     ((< spred 7) (cevax-pred-get cpu (+ #x14 (- spred 4))))
+                     (t 0))) 1)
       (let* ((kind (ldb (byte 4 12) c1))
              (val (cond ((= kind #x0) (cevax-a-store32 cpu (ldb (byte 4 9) c1)))
                         ((= kind #x8) (aref (cevax-r cpu) (ldb (byte 3 9) c1)))
@@ -114,12 +107,21 @@
         (when inc
           (setf (aref (cevax-r cpu) p) (wrap 32 (+ ea 4))))))))
 
+;; Read CPM DMA/control register at ADDR (bit 29 busy clear).
 (defcevax sc_in_cpm "1-11 0011 1011 1000"
   (:doc "SC.in{dw,cpm} (rP),reg")
   (let* ((c1 (cevax-next-word cpu))
          (p (ldb (byte 3 5) c1))
          (reg (logior (if (logbitp 8 c1) 8 0) (logand c1 7)))
-         (val (cevax-cpm-read cpu (aref (cevax-r cpu) p))))
+         (val (let ((addr (aref (cevax-r cpu) p)))
+                (logand (cond ((= addr #x08) (cevax-pdma-ext cpu))
+                              ((= addr #x0C) (cevax-pdma-int cpu))
+                              ((= addr #x10) (cevax-pdma-ctrl cpu))
+                              ((= addr #x1C) (cevax-ddma-ext cpu))
+                              ((= addr #x20) (cevax-ddma-int cpu))
+                              ((= addr #x24) (cevax-ddma-ctrl cpu))
+                              (t 0))
+                        (lognot (ash 1 29))))))
     (cevax-vu-reg-set cpu reg val)))
 
 (defcevax sc_out_cpm "1-11 0011 1011 1001"
