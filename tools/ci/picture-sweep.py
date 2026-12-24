@@ -519,7 +519,7 @@ def plant(args, root: Path, files, states: str, lines, work: Path, program, coun
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         found = list(pool.map(lambda x: one(*x), enumerate(jobs)))
     print(f'  {len(jobs)} faults planted, {sum(found)} found')
-    equal = re.findall(r'^;; equal: (\S+) as (\S+) in (.+?): (.+)$', states, re.M)
+    equal = re.findall(r'^;; equal: (\S+) as (.+?) in (.+?): (.+)$', states, re.M)
     bad = 0
     for ok, (f, t, (start, end, news)) in zip(found, jobs):
         if ok:
