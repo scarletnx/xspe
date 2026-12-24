@@ -39,7 +39,8 @@
   nil)
 
 ;; the video registers and the inputs are words, their high byte at the even address
-(defbusmap tp1 (:bits 24 :sizes (8) :open #xFF)
+;; a word drops A0 and is its two bytes, the even one first
+(defbusmap tp1 (:bits 24 :sizes (8 16) :width 8 :order :be :aligned :even :peek (8) :open #xFF)
   (prom    #x000000 #x80000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
   (no-prom #x000000 #x80000 :read 0)
   (ram     #x080000 #x10000 :ram +ram+ :after-write (code-line-check a))
@@ -57,22 +58,6 @@
   (sys-lo  #x1E0005 1 :value (ldb (byte 8 0) *jamma-sys*) :access :ro)
   (dip-hi  (:decode #xFFFFF1 #x1E0000) :value (ldb (byte 8 8) *jamma-dip*) :access :ro)
   (dip-lo  (:decode #xFFFFF1 #x1E0001) :value (ldb (byte 8 0) *jamma-dip*) :access :ro))
-
-;;; BY HAND (#1259): a word drops A0 and is its two bytes, the even one first. Wanted: a DEFBUSMAP word for a bus
-;;; that drops the low address bits of a wide access.
-(defun tp1-read16 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (logior (ash (tp1-read8 addr) 8) (tp1-read8 (+ addr 1)))))
-
-(defun tp1-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (tp1-write8 addr (ash v -8))
-    (tp1-write8 (+ addr 1) (logand v #xFF)))
-  nil)
 
 (defun tp1-peek16 (a)
   (declare (type u32 a))
