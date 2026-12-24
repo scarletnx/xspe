@@ -13,4 +13,5 @@
 (in-package :sys.a2600)
 
 ;; src/lib/picture.lisp: the presenter's picture from the frame's pixels, or black
-(define-picture-show a2600-show (+ +win-w+ (* 65536 (win-height))) (x y) (aref *pix* (+ (* y +win-w+) x)))
+(define-picture-show a2600-show (+ +win-w+ (* 65536 (win-height))) (x y) (logior (ash (tia-picture-pixel x y) 8) #xFF)
+  :nodes core::tia-picture-nodes :rows tia-picture-rows)
