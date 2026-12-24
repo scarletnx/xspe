@@ -137,7 +137,7 @@
 
 (defun snd-byte-read (port)
   (declare (type u32 port))
-  (cond ((and (= *opt-gus* 1) (= (gus-port-p *gus* port) 1)) (gus-read *gus* port *ticks*))
+  (cond ((and (= *opt-gus* 1) (= (gus-port-p *gus* port) 1)) (gus-read *gus* *isadma* port *ticks*))
         ((and (> (sb-version-opt) 0) (= (sb-port-p *sb* port) 1)) (sb-read *sb* *isadma* port *ticks*))
         ((and (> (sb-version-opt) 0) (= (sb-mpu-p *sb* port *opt-sb-mpu*) 1))
          (sb-catch-up *sb* *isadma* *ticks*)
