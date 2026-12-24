@@ -8,7 +8,7 @@
            #:or1k-lr-valid #:or1k-lr-addr #:or1k-spr
            #:or1k-pc #:or1k-npc #:or1k-nnpc #:or1k-jmp #:or1k-exc #:or1k-trap-imm
            #:+exc-none+ #:+exc-illegal+ #:+exc-sys+ #:+exc-trap+ #:+exc-range+ #:+exc-cust+
-           #:or1k-load #:or1k-store #:or1k-spr-read #:or1k-spr-write
+           #:or1k-load #:or1k-store
            #:or1k-encodings #:or1k-encoding #:or1k-feature
            #:or1k-execute #:or1k-decode #:or1k-fetch #:or1k-reset-pc #:or1k-step #:or1k-run
            #:or1k-emit32 #:or1k-assemble #:or1k-load-program

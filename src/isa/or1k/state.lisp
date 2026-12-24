@@ -72,43 +72,6 @@
 
 ;;; ---- SPR accessors ([OR1KARCH] ch. 4) -------------------------------------
 
-(defun or1k-spr-read (cpu idx)
-  "Read 16-bit SPR address IDX (group in bits 15:11, reg in bits 10:0)."
-  (declare (type or1k cpu) (type (unsigned-byte 16) idx))
-  (cond
-    ((and (>= idx #x0400) (<= idx #x041F))
-     (aref (or1k-r cpu) (- idx #x0400)))
-    (t (case idx
-         (#x0011 (logior (or1k-sr cpu) #x8000)) ; SR (FO bit 15 always 1)
-         (#x0012 (or1k-ppc cpu))                ; PPC
-         (#x0014 (or1k-fpcsr cpu))              ; FPCSR
-         (#x0020 (or1k-epcr cpu))               ; EPCR0
-         (#x0030 (or1k-eear cpu))               ; EEAR0
-         (#x0040 (or1k-esr cpu))                ; ESR0
-         (#x2801 (or1k-maclo cpu))              ; MACLO
-         (#x2802 (or1k-machi cpu))              ; MACHI
-         (t (aref (or1k-spr cpu) (logand idx #x0FFF)))))))
-
-(defun or1k-spr-write (cpu idx val)
-  "Write 32-bit VAL to 16-bit SPR address IDX."
-  (declare (type or1k cpu) (type (unsigned-byte 16) idx) (type (unsigned-byte 32) val))
-  (let ((v (wrap 32 val)))
-    (cond
-      ((and (>= idx #x0400) (<= idx #x041F))
-       (let ((r (- idx #x0400)))
-         (when (/= r 0) (setf (aref (or1k-r cpu) r) v))))
-      (t (case idx
-           (#x0011 (setf (or1k-sr cpu) (logior v #x8000)))
-           (#x0012 (setf (or1k-ppc cpu) v))
-           (#x0014 (setf (or1k-fpcsr cpu) v))
-           (#x0020 (setf (or1k-epcr cpu) v))
-           (#x0030 (setf (or1k-eear cpu) v))
-           (#x0040 (setf (or1k-esr cpu) v))
-           (#x2801 (setf (or1k-maclo cpu) v))
-           (#x2802 (setf (or1k-machi cpu) v))
-           (t (setf (aref (or1k-spr cpu) (logand idx #x0FFF)) v))))))
-  nil)
-
 ;;; ---- double-precision register pair & FP helpers (ORFPX32 / ORFPX64A32) ---
 
 (defun or1k-dreg-hi-idx (reg off)

@@ -57,8 +57,35 @@
 
 (defor1k l-mfspr (:asm "l.mfspr" rd ra uimm16) (:doc "Move From Special-Purpose Register")
   (let ((idx (wrap 16 (logior (reg gpr ra) uimm16))))
-    (set-reg gpr rd (or1k-spr-read cpu idx))))
+    (set-reg gpr rd (cond
+                      ((and (>= idx #x0400) (<= idx #x041F))
+                       (reg gpr (- idx #x0400)))
+                      (t (case idx
+                           (#x0011 (logior (reg sr) #x8000)) ; SR (FO bit 15 always 1)
+                           (#x0012 (or1k-ppc cpu))                ; PPC
+                           (#x0014 (reg fpcsr))              ; FPCSR
+                           (#x0020 (reg epcr))               ; EPCR0
+                           (#x0030 (or1k-eear cpu))               ; EEAR0
+                           (#x0040 (reg esr))                ; ESR0
+                           (#x2801 (reg maclo))              ; MACLO
+                           (#x2802 (reg machi))              ; MACHI
+                           (t (aref (or1k-spr cpu) (logand idx #x0FFF)))))))))
 
 (defor1k l-mtspr (:asm "l.mtspr" ra rb (usplit16 immhi immlo)) (:doc "Move To Special-Purpose Register")
   (let ((idx (wrap 16 (logior (reg gpr ra) (or1k-split-u16)))))
-    (or1k-spr-write cpu idx (reg gpr rb))))
+    (let ((val (reg gpr rb)))
+      (let ((v (wrap 32 val)))
+        (cond
+          ((and (>= idx #x0400) (<= idx #x041F))
+           (let ((r (- idx #x0400)))
+             (when (/= r 0) (set-reg gpr r v))))
+          (t (case idx
+               (#x0011 (set-reg sr (logior v #x8000)))
+               (#x0012 (setf (or1k-ppc cpu) v))
+               (#x0014 (set-reg fpcsr v))
+               (#x0020 (set-reg epcr v))
+               (#x0030 (setf (or1k-eear cpu) v))
+               (#x0040 (set-reg esr v))
+               (#x2801 (set-reg maclo v))
+               (#x2802 (set-reg machi v))
+               (t (setf (aref (or1k-spr cpu) (logand idx #x0FFF)) v)))))))))
