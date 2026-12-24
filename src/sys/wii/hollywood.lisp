@@ -341,29 +341,6 @@
     (hw-update-irqs))
   nil)
 
-(defun hw-sdhc-read32 (ch reg)
-  "read 32-bit SDHC0/SDHC1 register REG (000h-FFCh; UNVERIFIED live)"
-  (declare (type u32 ch reg))
-  (let ((base (if (= ch 0) 0 16)))
-    (declare (type u32 base))
-    (cond ((= reg #x00) (aref *hw-sdhc* (+ base 0)))
-          ((= reg #x04) (aref *hw-sdhc* (+ base 1)))
-          ((= reg #x08) (aref *hw-sdhc* (+ base 2)))
-          ((= reg #x0C) (aref *hw-sdhc* (+ base 3)))
-          ((= reg #x10) (aref *hw-sdhc* (+ base 4)))
-          ((= reg #x14) (aref *hw-sdhc* (+ base 5)))
-          ((= reg #x18) (aref *hw-sdhc* (+ base 6)))
-          ((= reg #x1C) (aref *hw-sdhc* (+ base 7)))
-          ((= reg #x24) (aref *hw-sdhc* (+ base 8)))
-          ((= reg #x28) (aref *hw-sdhc* (+ base 9)))
-          ((= reg #x2C) (aref *hw-sdhc* (+ base 10)))
-          ((= reg #x30) (aref *hw-sdhc* (+ base 11)))
-          ((= reg #x34) (aref *hw-sdhc* (+ base 12)))
-          ((= reg #x38) (aref *hw-sdhc* (+ base 13)))
-          ((= reg #x40) +sdhc-caps+)
-          ((= reg #xFC) 0)
-          (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 0 0) 0))))
-
 (defun hw-sdhc-dma (ch v)
   "execute SDHC0/SDHC1 block SDMA transfer for TRANSFER_MODE_COMMAND value V (UNVERIFIED live)"
   (declare (type u32 ch v))
@@ -397,60 +374,66 @@
             (logior (aref *hw-sdhc* (+ base 11)) #x02))))
   nil)
 
-(defun hw-sdhc-write32 (ch reg v)
-  "write 32-bit SDHC0/SDHC1 register REG (000h-FFCh; UNVERIFIED live)"
-  (declare (type u32 ch reg v))
-  (let ((base (if (= ch 0) 0 16)))
-    (declare (type u32 base))
-    (cond ((= reg #x00) (setf (aref *hw-sdhc* (+ base 0)) v))
-          ((= reg #x04) (setf (aref *hw-sdhc* (+ base 1)) v))
-          ((= reg #x08) (setf (aref *hw-sdhc* (+ base 2)) v))
-          ((= reg #x0C)
-           (setf (aref *hw-sdhc* (+ base 3)) v)
-           (let ((cmd (ldb (byte 6 24) v))
-                 (arg (aref *hw-sdhc* (+ base 2))))
-             (declare (type u32 cmd arg))
-             ;; Populate RESPONSE0..3 (CMD8 SEND_IF_COND echoes voltage/check pattern in R7).
-             (setf (aref *hw-sdhc* (+ base 4)) (if (= cmd 8) (logand arg #x0FFF) 0)
-                   (aref *hw-sdhc* (+ base 5)) 0
-                   (aref *hw-sdhc* (+ base 6)) 0
-                   (aref *hw-sdhc* (+ base 7)) 0)
-             ;; Latch COMMAND_COMPLETE (bit 0) when enabled in INT_STATUS_EN.
-             (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x01) 0)
-               (setf (aref *hw-sdhc* (+ base 11))
-                     (logior (aref *hw-sdhc* (+ base 11)) #x01)))
-             ;; Execute SDMA block transfer when DATA_PRESENT (bit 21) and DMA_EN (bit 0) are set.
-             (when (and (/= (logand v #x00200000) 0)
-                        (/= (logand v #x00000001) 0))
-               (hw-sdhc-dma ch v))
-             (hw-sdhc-update-irq ch)))
-          ((and (>= reg #x10) (<= reg #x1C)) nil)  ; RESP0..3 are read-only
-          ((= reg #x24) nil)                       ; PRESENT_STATE is read-only
-          ((= reg #x28) (setf (aref *hw-sdhc* (+ base 9)) v))
-          ((= reg #x2C)
-           (if (/= (logand v #x01000000) 0)
-               (progn
-                 (dotimes (i 16) (setf (aref *hw-sdhc* (+ base i)) 0))
-                 (hw-sdhc-update-irq ch))
-               (let ((nv (logandc2 v #x07000000)))
-                 (declare (type u32 nv))
-                 (setq nv (if (/= (logand nv #x01) 0)
-                              (logior nv #x02)
-                              (logandc2 nv #x02)))
-                 (setf (aref *hw-sdhc* (+ base 10)) nv))))
-          ((= reg #x30)
-           (setf (aref *hw-sdhc* (+ base 11)) (logandc2 (aref *hw-sdhc* (+ base 11)) v))
-           (hw-sdhc-update-irq ch))
-          ((= reg #x34)
-           (setf (aref *hw-sdhc* (+ base 12)) v)
-           (hw-sdhc-update-irq ch))
-          ((= reg #x38)
-           (setf (aref *hw-sdhc* (+ base 13)) v)
-           (hw-sdhc-update-irq ch))
-          ((= reg #x40) nil)                       ; CAPABILITIES is read-only
-          ((= reg #xFC) nil)                       ; HOST_VER is read-only
-          (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 1 v))))
+(defun hw-sdhc-command (ch v)
+  "TRANSFER_MODE_COMMAND written on controller CH: the response, COMMAND_COMPLETE and the transfer that V asks for"
+  (declare (type u32 ch v))
+  (let* ((base (ash ch 4))
+         (cmd (ldb (byte 6 24) v))
+         (arg (aref *hw-sdhc* (+ base 2))))
+    (declare (type u32 base cmd arg))
+    ;; Populate RESPONSE0..3 (CMD8 SEND_IF_COND echoes voltage/check pattern in R7).
+    (setf (aref *hw-sdhc* (+ base 4)) (if (= cmd 8) (logand arg #x0FFF) 0)
+          (aref *hw-sdhc* (+ base 5)) 0
+          (aref *hw-sdhc* (+ base 6)) 0
+          (aref *hw-sdhc* (+ base 7)) 0)
+    ;; Latch COMMAND_COMPLETE (bit 0) when enabled in INT_STATUS_EN.
+    (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x01) 0)
+      (setf (aref *hw-sdhc* (+ base 11))
+            (logior (aref *hw-sdhc* (+ base 11)) #x01)))
+    ;; Execute SDMA block transfer when DATA_PRESENT (bit 21) and DMA_EN (bit 0) are set.
+    (when (and (/= (logand v #x00200000) 0)
+               (/= (logand v #x00000001) 0))
+      (hw-sdhc-dma ch v))
+    (hw-sdhc-update-irq ch))
   nil)
+
+(defun hw-sdhc-clock-write (ch v)
+  "CLOCK_CONTROL and SOFTWARE_RESET written: reset all (bit 24) clears the controller; the clock is stable as soon as enabled"
+  (declare (type u32 ch v))
+  (let ((base (ash ch 4)))
+    (declare (type u32 base))
+    (if (/= (logand v #x01000000) 0)
+        (progn
+          (dotimes (i 16) (setf (aref *hw-sdhc* (+ base i)) 0))
+          (hw-sdhc-update-irq ch))
+        (let ((nv (logandc2 v #x07000000)))
+          (declare (type u32 nv))
+          (setq nv (if (/= (logand nv #x01) 0)
+                       (logior nv #x02)
+                       (logandc2 nv #x02)))
+          (setf (aref *hw-sdhc* (+ base 10)) nv))))
+  nil)
+
+;; the two SD host controllers' 32-bit registers, CH 0 at 0D070000h and 1 at 0D080000h (UNVERIFIED live); CH's are the
+;; sixteen words of *HW-SDHC* from 16 CH on
+(defdevice hw-sdhc :size #x1000 :aligned t :with ((ch u32))
+  :rest (progn (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) off) 32 0 0) 0)
+  :rest-write ((io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) off) 32 1 v)))
+(defdevreg hw-sdhc sysaddr  #x00 :place (aref *hw-sdhc* (ash ch 4)))
+(defdevreg hw-sdhc block    #x04 :place (aref *hw-sdhc* (+ (ash ch 4) 1)))
+(defdevreg hw-sdhc argument #x08 :place (aref *hw-sdhc* (+ (ash ch 4) 2)))
+(defdevreg hw-sdhc command  #x0C :place (aref *hw-sdhc* (+ (ash ch 4) 3)) :write ((hw-sdhc-command ch v)))
+(defdevreg hw-sdhc response (#x10 :count 4) :place (aref *hw-sdhc* (+ (ash ch 4) 4 i)) :access :ro)
+(defdevreg hw-sdhc present  #x24 :place (aref *hw-sdhc* (+ (ash ch 4) 8)) :access :ro)
+(defdevreg hw-sdhc hostctl  #x28 :place (aref *hw-sdhc* (+ (ash ch 4) 9)))
+(defdevreg hw-sdhc clockctl #x2C :place (aref *hw-sdhc* (+ (ash ch 4) 10)) :access :ro :write ((hw-sdhc-clock-write ch v)))
+(defdevreg hw-sdhc intsts   #x30 :place (aref *hw-sdhc* (+ (ash ch 4) 11)) :fields ((causes 0 32 :w1c))
+  :write ((hw-sdhc-update-irq ch)))
+(defdevreg hw-sdhc intsten  #x34 :place (aref *hw-sdhc* (+ (ash ch 4) 12)) :write ((hw-sdhc-update-irq ch)))
+(defdevreg hw-sdhc intsigen #x38 :place (aref *hw-sdhc* (+ (ash ch 4) 13)) :write ((hw-sdhc-update-irq ch)))
+(defdevreg hw-sdhc caps     #x40 :access :ro :read +sdhc-caps+)
+(defdevreg hw-sdhc version  #xFC :access :ro :read 0)
+(define-device-access hw-sdhc :read hw-sdhc-read32 :write hw-sdhc-write32)
 
 (defun hw-gpiob-in ()
   "effective HW_GPIOB_IN: output pins from OUT (0), input pins from *HW-GPIOB-EXT-IN* (UNVERIFIED live)"
