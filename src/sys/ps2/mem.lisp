@@ -1,6 +1,5 @@
 ;;;; mem.lisp - the EE's memory map: RAM and its mirrors, the scratchpad, VU memories, the IOP's RAM, the I/O ranges; the bus the R5900 sees.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; [EEUM] "Memory Map", ps2tek "EE Memory Map" [PS2TEK]. Physical:
 ;;;;
@@ -97,36 +96,6 @@
 (defconstant +vu1-micro+ #x11008000)
 (defconstant +vu1-data+ #x1100C000)
 
-;; what a virtual address is: below 2^32 the flat address of memory; else
-;; the kind (above bit 32) and the physical address of a device
-(defconstant +map-io+ #x100000000)      ; EE registers, #x10000000-#x10FFFFFF
-(defconstant +map-gs+ #x200000000)      ; GS privileged registers
-(defconstant +map-none+ #x300000000)    ; nothing there: reads 0, writes are lost
-
-(defun ee-phys-map (p)
-  "the map of physical address P (29 bits)"
-  (declare (type (unsigned-byte 32) p))
-  (cond ((< p #x10000000) (logand p (- +ram-size+ 1)))
-        ((< p #x11000000) (+ +map-io+ p))
-        ((< p #x11010000) p)
-        ((< p #x12000000) +map-none+)
-        ((< p #x12002000) (+ +map-gs+ (- p #x12000000)))
-        ((and (>= p #x1C000000) (< p #x1C200000)) p)
-        (t +map-none+)))
-
-(defun ee-map (va)
-  "the map of virtual address VA: flat memory (< 2^32) or a device (MAP- kinds)"
-  (declare (type (unsigned-byte 32) va))
-  (if (< va #x80000000)
-      (case (ash va -28)
-        ((0 2 3) (logand va (- +ram-size+ 1)))
-        (1 (ee-phys-map va))
-        (7 (if (< (logand va #x0FFFFFFF) #x4000) (+ +spr-flat+ (logand va #x3FFF)) +map-none+))
-        (t +map-none+))
-      (if (< va #xC0000000)
-          (ee-phys-map (logand va #x1FFFFFFF))
-          +map-none+)))
-
 ;;; ---- RAM as the EE sees it (little-endian), at physical addresses ---------------------------
 
 (defun ram-read8 (pa) (declare (type (unsigned-byte 32) pa)) (mem-read 8 pa))
@@ -138,11 +107,63 @@
 (defun ram-write32 (pa v) (declare (type (unsigned-byte 32) pa) (type (unsigned-byte 32) v)) (mem-write 32 pa (bswap 32 v)))
 (defun ram-write64 (pa v) (declare (type (unsigned-byte 32) pa) (type (unsigned-byte 64) v)) (mem-write 64 pa (bswap 64 v)))
 
+;;; ---- the EE's map ------------------------------------------------------------------------------
+
+;; a device's answer may move with time, or the read change it: it proves no turn of a loop that waits (waits.lisp)
+(defun ee-nothing-read () (setq *wait-broken* 1) 0)
+
+;; the registers are words and doublewords. A narrower read takes its bytes of the word, a narrower write puts them into
+;; the word that a read gives and writes that
+(defun ee-io-read (p bytes)
+  (declare (type (unsigned-byte 32) p bytes))
+  (setq *wait-broken* 1)
+  (if (= bytes 8)
+      (io-read64 p)
+      (ash (io-read32 (logand p #xFFFFFFFC)) (- (* 8 (logand p 3))))))
+
+(defun ee-io-write (p bytes v)
+  (declare (type (unsigned-byte 32) p bytes v))
+  (if (= bytes 4)
+      (io-write32 p v)
+      (let ((a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
+        (declare (type (unsigned-byte 32) a sh))
+        (io-write32 a (if (= bytes 1)
+                          (dpb v (byte 8 sh) (io-read32 a))
+                          (dpb v (byte 16 sh) (io-read32 a))))))
+  nil)
+
+(defun ee-gs-read (off bytes)
+  (declare (type (unsigned-byte 32) off bytes))
+  (setq *wait-broken* 1)
+  (let ((v (gs-priv-read *gsm* off)))
+    (declare (type (unsigned-byte 64) v))
+    (if (>= bytes 8) v (ash v (- (* 8 (logand off 7)))))))
+
+;; by virtual address, the kernel's mappings in place (above). Physical 10000000h-1FFFFFFFh is there in kuseg, kseg0 and
+;; kseg1; the mask leaves 30000000h in, which is RAM and stands before. The CPU's accesses are aligned
+(defbusmap ee (:order :le :sizes (8 16 32 64 128) :aligned t :flat (ee-flat #xFFFFFFFF)
+               :default (:read (ee-nothing-read) :write nil))
+  (ram      #x00000000 #x10000000 :mirror #x2000000 :ram 0 :share 900000)
+  (ram-uc   #x20000000 #x20000000 :mirror #x2000000 :ram 0)
+  (ram-kseg (:decode #xD0000000 #x80000000) :mirror #x2000000 :ram 0)
+  (spr      #x70000000 #x00004000 :ram +spr-flat+)
+  (io       (:decode #x5F000000 #x10000000) :width 64 :read (ee-io-read (logand a #x1FFFFFFF) bytes))
+  ;; a quadword is written at once: a FIFO takes it so
+  (io-quad  (:decode #x5F000000 #x10000000)
+            :sizes (128) :write (io-write128 (logand a #x1FFFFFFF) (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
+  (io-write (:decode #x5F000000 #x10000000) :width 32 :write (ee-io-write (logand a #x1FFFFFFF) bytes v))
+  (vu       (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
+  (gs       (:decode #x5FFFE000 #x12000000)
+            :mirror #x2000 :read ee-gs-read
+            :write (gs-priv-write *gsm* off (ldb (byte 64 0) v) (* 8 (max 4 (min 8 bytes)))))
+  (iop-ram  (:decode #x5FE00000 #x1C000000)
+            :mirror #x200000 :ram +iop-flat+))
+
 (defun ee-addr (va)
   "the flat address of the EE's virtual address VA when it is memory, else 0 (HLE arguments)"
   (declare (type (unsigned-byte 32) va))
-  (let ((m (ee-map va)))
-    (if (< m #x100000000) m 0)))
+  (let ((f (ee-flat va)))
+    (if (= f #xFFFFFFFF) 0 f)))
 
 ;;; ---- the bus (src/isa/mips/state.lisp, "A machine's bus") -------------------------------------
 
@@ -150,83 +171,41 @@
 (declaim (type (unsigned-byte 8) *iop-bus*))
 (defparameter *iop-bus* 0)
 
+;;; BY HAND (#1259): two CPUs reach their maps by the same names. Wanted: each CPU of a machine has its own bus.
 (defmacro define-ee-bus (n)
   (let ((read (intern (format nil "MIPS-BUS-READ~D" n) :isa.mips))
-        (write (intern (format nil "MIPS-BUS-WRITE~D" n) :isa.mips)))
+        (write (intern (format nil "MIPS-BUS-WRITE~D" n) :isa.mips))
+        (ee-read (intern (format nil "EE-READ~D" n) :sys.ps2)) (ee-write (intern (format nil "EE-WRITE~D" n) :sys.ps2)))
     `(progn
        (defun ,read (va)
          (declare (type (unsigned-byte 32) va))
-         ,@(if (<= n 32)
-               `((if (= *iop-bus* 1)
-                     (iop-bus-read ,n va)
-                     (progn
-                       ,@(when (= n 32)
-                           ;; a fetch after the EE's VCALLMS: VU0's program runs first (vu.lisp)
-                           '((when (logbitp 0 (aref (mips-cop2c *ee*) 29)) (vu0-callms-pending))))
-                       (ee-bus-read ,n va))))
-               `((ee-bus-read ,n va))))
+         ,(if (<= n 32)
+              `(if (= *iop-bus* 1)
+                   (iop-bus-read ,n va)
+                   (progn
+                     ,@(when (= n 32)
+                         ;; a fetch after the EE's VCALLMS: VU0's program runs first (vu.lisp)
+                         '((when (logbitp 0 (aref (mips-cop2c *ee*) 29)) (vu0-callms-pending))))
+                     (,ee-read va)))
+              `(,ee-read va)))
        ;; SB and SH give the data lines (src/isa/mips/bus.lisp): the value is
        ;; the byte or halfword of the access's lanes (little-endian), for the
        ;; EE's map as for the IOP's
        (defun ,write (va ,(if (< n 32) 'lines 'v))
          (declare (type (unsigned-byte 32) va) (type (unsigned-byte ,(max n 32)) ,(if (< n 32) 'lines 'v)))
          ,(let ((body (if (<= n 32)
-                          `(if (= *iop-bus* 1) (iop-bus-write ,n va v) (ee-bus-write ,n va v))
-                          `(ee-bus-write ,n va v))))
+                          `(if (= *iop-bus* 1) (iop-bus-write ,n va v) (,ee-write va v))
+                          `(,ee-write va v))))
             (if (< n 32)
                 `(let ((v (ldb (byte ,n (* 8 (logand va ,(- 4 (/ n 8))))) lines))) ,body)
                 body))
          nil))))
-
-(defmacro ee-bus-read (n va)
-  `(if (< ,va +ram-size+)
-       ,(if (= n 8) `(mem-read 8 ,va) `(bswap ,n (mem-read ,n ,va)))
-       (let ((m (ee-map ,va)))
-         (if (< m #x100000000)
-             ,(if (= n 8) '(mem-read 8 m) `(bswap ,n (mem-read ,n m)))
-             (ee-device-read m ,n)))))
-
-(defmacro ee-bus-write (n va v)
-  `(if (< ,va +ram-size+)
-       ,(if (= n 8) `(mem-write 8 ,va ,v) `(mem-write ,n ,va (bswap ,n ,v)))
-       (let ((m (ee-map ,va)))
-         (if (< m #x100000000)
-             ,(if (= n 8) `(mem-write 8 m ,v) `(mem-write ,n m (bswap ,n ,v)))
-             (ee-device-write m ,n ,v)))))
 
 (define-ee-bus 8)
 (define-ee-bus 16)
 (define-ee-bus 32)
 (define-ee-bus 64)
 (define-ee-bus 128)
-
-(defun ee-device-read (m bits)
-  "a read of BITS at device map M"
-  (declare (type (unsigned-byte 64) m) (type (unsigned-byte 8) bits))
-  ;; what a device gives may move with time or change it: no turn of a loop that waits is proved by it (waits.lisp)
-  (setq *wait-broken* 1)
-  (let ((kind (ash m -32)) (p (ldb (byte 32 0) m)))
-    (case kind
-      (1 (if (= bits 128)
-             (logior (io-read64 p) (ash (io-read64 (+ p 8)) 64))
-             (ldb (byte bits 0) (if (= bits 64) (io-read64 p) (ash (io-read32 (logand p #xFFFFFFFC)) (- (* 8 (logand p 3))))))))
-      (2 (let ((v (gs-priv-read *gsm* p)))
-           (if (>= bits 64) v (ldb (byte bits (* 8 (logand p 7))) v))))
-      (t 0))))
-
-(defun ee-device-write (m bits v)
-  "a write of BITS of V at device map M"
-  (declare (type (unsigned-byte 64) m) (type (unsigned-byte 8) bits) (type (unsigned-byte 128) v))
-  (let ((kind (ash m -32)) (p (ldb (byte 32 0) m)))
-    (case kind
-      (1 (cond ((= bits 128) (io-write128 p (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
-               ((= bits 64) (io-write32 p (ldb (byte 32 0) v)) (io-write32 (+ p 4) (ldb (byte 32 32) v)))
-               ((= bits 32) (io-write32 p (ldb (byte 32 0) v)))
-               (t (let* ((a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
-                    (io-write32 a (dpb (ldb (byte bits 0) v) (byte bits sh) (io-read32 a)))))))
-      (2 (gs-priv-write *gsm* p (ldb (byte 64 0) v) (if (>= bits 64) 64 32)))
-      (t nil)))
-  nil)
 
 (defun mips-bus-read32-peek (va)
   "a word of memory at VA without touching a device (--peek)"
