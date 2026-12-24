@@ -19,7 +19,7 @@ together. It is not a type checker. A declaration that passes it can still be wr
 | one file a header | `typetrt concepts except new initlist utility memory optional iterator ranges algorith vector cstring` |
 
 Each header file is a worked example and is partial: it declares what the examples need. Test: `lib_libcxx`
-(`tests/lib/libcxx.lisp`) checks the headers and one planted fault of each kind. It has not run under ECL.
+(`tests/lib/libcxx.lisp`) checks the headers and 20 planted faults. It has not run under ECL.
 
 ## The form
 
