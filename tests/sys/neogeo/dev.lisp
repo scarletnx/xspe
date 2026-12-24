@@ -91,4 +91,14 @@
 (ng-cycles 600)
 (check "z80 sound reply" (ng-read8 #x320000) #x35)
 
+;; 7. A peek shows what a read gives where the read changes nothing: the memory card, the inputs, the sound's last answer
+(ng-write16 #x800006 #x0077)
+(check "peek of the memory card" (ng-peek16 #x800006) #xFF77)
+(setq *p1-cnt* #xE1 *dipsw* #xD2 *p2-cnt* #xE3)
+(check "peek of p1cnt and the switches" (ng-peek16 #x300000) #xE1D2)
+(check "peek of the sound's answer" (ng-peek16 #x320000) #x35FF)
+(check "peek of p2cnt" (ng-peek16 #x340000) #xE3FF)
+(check "peek of status_b" (ng-peek16 #x380000) (ng-read16 #x380000))
+(check "peek where nothing answers" (ng-peek16 #xE00000) 0)
+
 (format t "neogeo_dev: ~D failures~%" *fails*)
