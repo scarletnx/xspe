@@ -8,29 +8,14 @@
         (m6809-firq *cpu*) (pia-irq-p *pia1*))
   nil)
 
-;;; BY HAND (#1259): the SAM's registers, set and cleared by the address's low bit. Wanted: DEFDEVICE.
-(defun sam-write (addr)
-  "update MC6883 SAM control bits from write to FFC0h-FFDFh (even clears bit, odd sets bit)"
-  (declare (type u16 addr))
-  (let* ((idx (logand (- addr #xFFC0) #x1F))
-         (bit-num (ash idx -1))
-         (set-p (= (logand idx 1) 1)))
-    (declare (type u8 idx bit-num))
-    (cond
-      ((< bit-num 3) ; V0..V2
-       (if set-p
-           (setq *sam-vmode* (logior *sam-vmode* (ash 1 bit-num)))
-           (setq *sam-vmode* (logand *sam-vmode* (logxor #xFF (ash 1 bit-num))))))
-      ((and (>= bit-num 3) (< bit-num 10)) ; F0..F6 (video base = F * 512)
-       (let ((fbit (- bit-num 3)))
-         (declare (type u8 fbit))
-         (if set-p
-             (setq *sam-vbase* (logior *sam-vbase* (ash 1 (+ fbit 9))))
-             (setq *sam-vbase* (logand *sam-vbase* (logxor #xFFFF (ash 1 (+ fbit 9))))))))
-      ((= bit-num 15) ; TY (all-RAM mode)
-       (setq *sam-allram* (if set-p 1 0)))
-      (t nil)))
-  nil)
+;;; The MC6883's control bits, FFC0h-FFDFh: each has two addresses, a write to the even one clears it, to the odd one sets
+;;; it (I0), whatever the byte. V0-V2 the video mode, F0-F6 the picture's address in 512 bytes, TY the map that is all RAM.
+(defmacro sam-bit (place bit) `(setq ,place (if (= i0 0) (logand ,place (lognot (ash 1 ,bit))) (logior ,place (ash 1 ,bit)))))
+(defdevice sam :size 32 :width 8)
+(defdevreg sam video-mode (0 :count (2 3) :stride (1 2)) :access :wo :keep 0 :write ((sam-bit *sam-vmode* i1)))
+(defdevreg sam picture (6 :count (2 7) :stride (1 2)) :access :wo :keep 0 :write ((sam-bit *sam-vbase* (+ i1 9))))
+(defdevreg sam all-ram (30 :count 2) :access :wo :keep 0 :write ((setq *sam-allram* i)))
+(define-device-access sam :write sam-strobe)
 
 ;;; ---- 6809 bus (src/isa/m6809) ------------------------------------------------------------------
 
@@ -48,7 +33,7 @@
          :peek (mem-read 8 (+ +ram+ a)))
   (pia1  #xFF20 #x20 :mirror 4 :read (pia-read *pia1* off) :write (coco-pia1-write off v) :after (coco-update-irqs)
          :peek (mem-read 8 (+ +ram+ a)))
-  (sam   #xFFC0 #x20 :write (sam-write a))
+  (sam   #xFFC0 #x20 :write (sam-strobe off v))
   ;; what reaches the RAM marks the picture's page first
   (marks #x0000 #x10000 :write (mark-picture-page *ram-marks* 512 a) :also t)
   (rom   #xC000 #x3F00 :rom +rom+ :wraps *rom-size* :when (and (= *sam-allram* 0) (> *rom-size* 0)))

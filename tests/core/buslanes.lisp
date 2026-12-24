@@ -1,7 +1,7 @@
 ;;;; buslanes.lisp - DEFBUSMAP under a CPU whose narrow writes give its 32 data lines (DEFBUS :lanes), and an instruction's fetch. Evaluated and lowered.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-;; two toy CPUs, one for each byte order: a write of a byte or a half gives the register shifted to the address's lanes
+;; toy CPUs, of either byte order: a write of a byte or a half gives the register shifted to the address's lanes
 (defpackage :isa.toybe (:use :cl :core))
 (defpackage :isa.toyle (:use :cl :core))
 (in-package :isa.toybe)
@@ -14,6 +14,12 @@
 (defstruct (toy (:conc-name toy-)) (r0 0 :type u32))
 (defmem toy :order :le)
 (defbus toy-bus toy :order :le :sizes (8 16 32) :fetch 32 :lanes (:sizes (8 16) :shift toy-shift))
+(defpackage :isa.toyown (:use :cl :core))
+(in-package :isa.toyown)
+(defmacro toy-shift (bytes a) `(* 8 (- ,(- 4 bytes) (logand ,a ,(- 4 bytes)))))
+(defstruct (toy (:conc-name toy-)) (r0 0 :type u32))
+(defmem toy :order :be)
+(defbus toy-bus toy :order :be :sizes (8 16 32) :fetch 32 :lanes (:sizes (8 16) :shift toy-shift))
 (in-package :core)
 
 (defconstant +bn-ram+ #x10000)
@@ -53,6 +59,16 @@
   (ram     #x0000 #x1000 :ram +bn-ram+)
   (word    #x3000 #x100 :read bn-dev :write (bn-two off v) :width 32 :part :lines)
   (boot    #x3300 #x100 :read bn-dev :width 32 :part :read))
+
+;; a machine's package that has the CPU's functions imported, and not their prefix: they are the CPU's all the same. The CPU's
+;; code names accesses of 64 and 128 bits, which this one has not: no line is reached
+(defpackage :buslanes-own (:use :cl :core) (:import-from :isa.toyown #:toy-bus-write8 #:toy-bus-write16 #:toy-bus-write32 #:toy-bus-read8 #:toy-bus-read16 #:toy-bus-read32))
+(in-package :buslanes-own)
+(defbusmap own (:bits 16 :sizes (8 16 32) :order :be :aligned t :open 0
+                :for ((toy-bus :none ((64 128) (core::bn-lost a bytes)))))
+  (ram     #x0000 #x1000 :ram core::+bn-ram+)
+  (word    #x3000 #x100 :read (core::bn-dev off bytes) :write (core::bn-two off v) :width 32 :part :lines))
+(in-package :core)
 
 ;; words alone, none of a half: nothing here is made in halves
 (defbusmap bo (:bits 16 :sizes (32) :order :be :aligned t :open 0) (ram 0 #x1000 :ram +bn-ram+) (word #x3000 #x100 :read bn-dev))
@@ -123,5 +139,14 @@
   (bn-line 35 (bn-read8 #x3007))
   (bn-line 36 (isa.toyle::toy-bus-fetch32 #x200))
   (bn-line 37 (isa.toyle::toy-bus-fetch32 #x3300))
+  (isa.toyown::toy-bus-write8 #x3009 #xAA12BBCC)
+  (bn-line 38 0)
+  (isa.toyown::toy-bus-write16 #x302 #x11223344)
+  (bn-line 39 (isa.toyown::toy-bus-read32 #x300))
   (bn-line 40 (logior (ash (bo-read32 #x200) 32) (bo-read32 #x3004)))
+  ;; the accesses that the CPU has not: A and BYTES in the log, and no line
+  (buslanes-own::toy-bus-write64 #x20 #x1122334455667788)
+  (buslanes-own::toy-bus-write128 #x40 1)
+  (bn-line 41 (isa.toyown::toy-bus-read32 #x20))
+  (bn-line 42 (+ (buslanes-own::toy-bus-read64 #x3001) (wrap 64 (buslanes-own::toy-bus-read128 #x3002))))
   0)

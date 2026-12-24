@@ -91,16 +91,6 @@
                             (setf (aref *vsu-intl* ch) (logandc2 (aref *vsu-intl* ch) #x80)))))))
 (define-device-access vsu :write vsu-write8)
 
-(defun vsu-write16 (pa v)
-  (declare (type u32 pa) (type u16 v))
-  (vsu-write8 pa (ldb (byte 8 0) v))
-  nil)
-
-(defun vsu-write32 (pa v)
-  (declare (type u32 pa) (type u32 v))
-  (vsu-write8 pa (ldb (byte 8 0) v))
-  nil)
-
 ;;; ---- Sample event ----
 (defun vsu-sample-event ()
   (let ((suml 0) (sumr 0))

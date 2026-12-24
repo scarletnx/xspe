@@ -98,3 +98,5 @@
   defdevreg BOX OTHER: :count (2 2) :stride (4) are no rows, each a multiple of the one before and no shorter
 (defdevreg box other (#x34 :count (2 2) :stride (4 #x1000)))
   defdevreg BOX OTHER: its rows from 52 leave a window of 40 bytes
+(defdevice box :size #x40)
+  defdevice BOX: the package CORE has a device of this name already, of 64 bytes and with 12 registers of its own: the later one would take its place

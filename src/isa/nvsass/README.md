@@ -28,6 +28,16 @@ The run-time emitters are one interface over two encodings: `sasssch.lisp` keeps
 
 `sidl-isa.lisp` bridges those SIDL tables into the unified `core:defisa` (`nvsass-sidl`), 64 bits wide for `sm60`/`sm61` and 128 bits for `sm75..sm121f` (`sm53` has its own encoding path), exposing scheduling control-word helpers (`nvsass-ctrl-pack`, `nvsass-set-ctrl`, `nvsass-ctrl-unpack`), `nvsass-sidl-bitstring`, `define-nvsass-sidl-isa`, `nvsass-encode`, and `nvsass-disassemble`.
 
+## Blackwell's encodings (`retarget.lisp`)
+
+A `sm120*` or `sm121*` build runs SM89's instruction bodies and its run-time emitter at DocumentSASS's SM120
+places. `retarget.lisp` matches each field of `gen/sm89-enc.lisp` to SM89's SIDL class by its bits, and takes the
+place of the same name in SM120's class. A split field grows range by range, a bit that the table names no field for
+stays, and an instruction with no class or no place there gets no encoder (`MOV` from a constant bank: the emitter
+uses `LDC`), so that a use of it does not compile. The table gives places and no values: a wider format field takes
+SM89's value with zeros above. Only the emitter is retargeted: such a build's interpreter still decodes SM89's
+places. The check is `sm120_retarget`, and on a card `d3dkmt_nv_grv_sm120_hw`.
+
 ## Roadmap
 
 1. **Scaffold & shared cost query layer** (done): package, model descriptors, `nvsass-model-*` compile-time dispatch helpers, and shared DocumentSASS queries.
