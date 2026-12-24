@@ -1287,6 +1287,26 @@
         (aref arr 15) (logand v #xFF))
   nil)
 
+;; every block of Hollywood's registers is a device of its own, its offsets those of the whole window
+(defmacro hw-device (name)
+  `(defdevice ,name :size #x100000000 :aligned t
+     :rest (progn (io-unknown +dev-hw+ off 32 0 0) 0)
+     :rest-write ((io-unknown +dev-hw+ off 32 1 v))))
+
+;; the flash's controller (flash.lisp has its storage and resets it)
+(hw-device hw-nand)
+(defdevreg hw-nand ctrl    #x10000 :place *hw-nand-ctrl* :access :ro
+  :write ((when (= (flash-ctrl-write v) 1)
+            (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
+                  *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))
+            (hw-update-irqs))))
+(defdevreg hw-nand conf    #x10004 :place *hw-nand-conf*)
+(defdevreg hw-nand addr0   #x10008 :place *hw-nand-addr0*)
+(defdevreg hw-nand addr1   #x1000C :place *hw-nand-addr1*)
+(defdevreg hw-nand databuf #x10010 :place *hw-nand-databuf*)
+(defdevreg hw-nand eccbuf  #x10014 :place *hw-nand-eccbuf*)
+(define-device-access hw-nand)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
@@ -1341,13 +1361,7 @@
         ((and (>= off #x6840) (< off #x6880)) (aref *hw-boot-code* (ash (- off #x6840) -2)))
         ;; Hollywood AI MMIO window (0D806C00h-0D806C0Fh / 0D006C00h-0D006C0Fh)
         ((and (>= off #x6C00) (< off #x6C10)) (ai-read32 (- off #x6C00)))
-        ;; the flash's controller (flash.lisp)
-        ((= off #x10000) *hw-nand-ctrl*)
-        ((= off #x10004) *hw-nand-conf*)
-        ((= off #x10008) *hw-nand-addr0*)
-        ((= off #x1000C) *hw-nand-addr1*)
-        ((= off #x10010) *hw-nand-databuf*)
-        ((= off #x10014) *hw-nand-eccbuf*)
+        ((and (>= off #x10000) (< off #x10018)) (hw-nand-read off))
         ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
         ((= off #x20000) *hw-aes-ctrl*)
         ((= off #x20004) *hw-aes-src*)
@@ -1510,17 +1524,7 @@
            (setq *hw-otp-at* (logand v #x1F))))
         ((= off #x1F0) nil)             ; HW_OTP_DATA is read-only
         ((= off #x214) nil)             ; HW_VERSION is read-only
-        ;; the flash's controller (flash.lisp)
-        ((= off #x10000)
-         (when (= (flash-ctrl-write v) 1)
-           (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
-                 *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))
-           (hw-update-irqs)))
-        ((= off #x10004) (setq *hw-nand-conf* v))
-        ((= off #x10008) (setq *hw-nand-addr0* v))
-        ((= off #x1000C) (setq *hw-nand-addr1* v))
-        ((= off #x10010) (setq *hw-nand-databuf* v))
-        ((= off #x10014) (setq *hw-nand-eccbuf* v))
+        ((and (>= off #x10000) (< off #x10018)) (hw-nand-write off v))
         ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
         ((= off #x20000)
          (setq *hw-aes-ctrl* (logandc2 v #x80000000))
