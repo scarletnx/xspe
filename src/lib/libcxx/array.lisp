@@ -48,7 +48,8 @@
             (op "=" (deref (p+ (@ "elems_") i)) u)
             (setq i (+ i 1)))))
       (:method "swap" ((y (:ref "array"))) :void
-        (:constexpr t :noexcept (noexcept-p (adl "swap" (:using "std::swap") (deref (@ "elems_")) (deref (@ "elems_")))))
+        (:constexpr t :noexcept (noexcept-p (adl "swap" (:using "std::swap") (deref (@ "elems_"))
+                                             (deref (@ "elems_")))))
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i N) do

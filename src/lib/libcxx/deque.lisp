@@ -366,7 +366,8 @@
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
     (:function "swap" ((x (:ref ("deque" T Allocator))) (y (:ref ("deque" T Allocator)))) :void
-      (:clause "[deque.overview]" :template ((:type T) (:type Allocator)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+      (:clause "[deque.overview]" :template ((:type T) (:type Allocator)) :constexpr t :noexcept
+       (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:function "erase" ((c (:ref ("deque" T Allocator))) (value (:ref (:const U))))
         (:dep ("deque" T Allocator) "size_type")

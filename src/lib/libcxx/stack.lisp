@@ -63,12 +63,15 @@
       (:clause "[stack.ops]" :template ((:type T) (:type Container)) :constexpr t)
       (ret (op ">=" (field x "c") (field y "c"))))
     (:function "operator<=>" ((x (:ref (:const ("stack" T Container)))) (y (:ref (:const ("stack" T Container))))) :auto
-      (:clause "[stack.ops]" :template ((:type T) (:type Container)) :constexpr t :requires ("three_way_comparable" Container))
+      (:clause "[stack.ops]" :template ((:type T) (:type Container)) :constexpr t :requires
+       ("three_way_comparable" Container))
       (ret (op "<=>" (field x "c") (field y "c"))))
     (:function "swap" ((x (:ref ("stack" T Container))) (y (:ref ("stack" T Container)))) :void
-      (:clause "[stack.special]" :template ((:type T) (:type Container)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+      (:clause "[stack.special]" :template ((:type T) (:type Container)) :constexpr t :noexcept
+       (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    (:class "uses_allocator" (:clause "[stack.syn]" :template ((:type T) (:type Container) (:type Alloc)) :specializes (("stack" T Container) Alloc) :key :struct)
+    (:class "uses_allocator" (:clause "[stack.syn]" :template ((:type T) (:type Container) (:type Alloc)) :specializes
+                              (("stack" T Container) Alloc) :key :struct)
       (:variable "value" (:const :bool) (:static t :constexpr t) ("uses_allocator_v" Container Alloc)))
     (:guide "stack" ((c Container)) ("stack" (:dep Container "value_type") Container)
       (:clause "[stack.defn]" :template ((:type Container))))

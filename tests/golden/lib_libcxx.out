@@ -53,7 +53,7 @@ string: std::string: std::string is needed as CLASS and declared as ALIAS
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
-68 headers, 55 refusals, 11 names promised and not yet declared
+68 headers, 55 refusals, 10 names promised and not yet declared
 7413 declarations, 1018 refused
 iterator: std::integral: needs of std::integral differ
 iterator: std::totally_ordered: needs of std::totally_ordered differ

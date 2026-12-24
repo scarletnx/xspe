@@ -390,7 +390,8 @@
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
     (:function "swap" ((x (:ref ("list" T Allocator))) (y (:ref ("list" T Allocator)))) :void
-      (:clause "[list.overview]" :template ((:type T) (:type Allocator)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+      (:clause "[list.overview]" :template ((:type T) (:type Allocator)) :constexpr t :noexcept
+       (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:function "erase" ((c (:ref ("list" T Allocator))) (value (:ref (:const U))))
         (:dep ("list" T Allocator) "size_type")

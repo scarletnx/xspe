@@ -12,11 +12,13 @@
     (:needs :class "wint_t" (:header "cwctype" :clause "[cwctype.syn]"))
     (:class "mbstate_t" (:clause "[cwchar.syn]" :refused "an object type of the implementation"))
     (:function "fwprintf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar)))) :int
-      (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no fwprintf"))
+      (:clause "[cwchar.syn]" :refused
+       "a C variadic function: the form has no ellipsis, and libc declares no fwprintf"))
     (:function "fwscanf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar)))) :int
       (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no fwscanf"))
     (:function "swprintf" ((a0 (:ptr :wchar)) (a1 :size) (a2 (:ptr (:const :wchar)))) :int
-      (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no swprintf"))
+      (:clause "[cwchar.syn]" :refused
+       "a C variadic function: the form has no ellipsis, and libc declares no swprintf"))
     (:function "swscanf" ((a0 (:ptr (:const :wchar))) (a1 (:ptr (:const :wchar)))) :int
       (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no swscanf"))
     (:function "wprintf" ((a0 (:ptr (:const :wchar)))) :int
@@ -135,8 +137,10 @@
       (:clause "[cwchar.syn]" :refused "libc declares no mbrtowc"))
     (:function "wcrtomb" ((a0 (:ptr :char)) (a1 :wchar) (a2 (:ptr "mbstate_t"))) :size
       (:clause "[cwchar.syn]" :refused "libc declares no wcrtomb"))
-    (:function "mbsrtowcs" ((a0 (:ptr :wchar)) (a1 (:ptr (:ptr (:const :char)))) (a2 :size) (a3 (:ptr "mbstate_t"))) :size
+    (:function "mbsrtowcs" ((a0 (:ptr :wchar)) (a1 (:ptr (:ptr (:const :char)))) (a2 :size)
+                            (a3 (:ptr "mbstate_t"))) :size
       (:clause "[cwchar.syn]" :refused "libc declares no mbsrtowcs"))
-    (:function "wcsrtombs" ((a0 (:ptr :char)) (a1 (:ptr (:ptr (:const :wchar)))) (a2 :size) (a3 (:ptr "mbstate_t"))) :size
+    (:function "wcsrtombs" ((a0 (:ptr :char)) (a1 (:ptr (:ptr (:const :wchar)))) (a2 :size)
+                            (a3 (:ptr "mbstate_t"))) :size
       (:clause "[cwchar.syn]" :refused "libc declares no wcsrtombs"))
     ))

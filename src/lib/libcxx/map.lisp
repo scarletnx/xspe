@@ -286,7 +286,8 @@
                      (setq up (field (deref x) "parent")))
                    (progn
                      (when (not (mcall this "is_red" (if on_left (field (deref w) "right") (field (deref w) "left"))))
-                       (op "=" (field (deref (if on_left (field (deref w) "left") (field (deref w) "right"))) "red") nil)
+                       (op "=" (field (deref (if on_left (field (deref w) "left")
+                                              (field (deref w) "right"))) "red") nil)
                        (op "=" (field (deref w) "red") t)
                        (if on_left (mcall this "rotate_right" w) (mcall this "rotate_left" w))
                        (setq w (if on_left (field (deref up) "right") (field (deref up) "left"))))
@@ -338,7 +339,8 @@
            (declare (type (:ptr "__tree_links") up p) (type :bool left))
            (loop while (not (nullp p)) do
              (setq up p)
-             (setq left (op "invoke" (@ "comp_") (mcall this "key_of" (field (deref n) "value")) (mcall this "key_at" p)))
+             (setq left (op "invoke" (@ "comp_") (mcall this "key_of" (field (deref n) "value"))
+                         (mcall this "key_at" p)))
              (setq p (if left (field (deref p) "left") (field (deref p) "right"))))
            (let ((j up))
              (declare (type (:ptr "__tree_links") j))
@@ -355,7 +357,8 @@
            (declare (type (:ptr "__tree_links") up p) (type :bool left))
            (loop while (not (nullp p)) do
              (setq up p)
-             (setq left (op "invoke" (@ "comp_") (mcall this "key_of" (field (deref n) "value")) (mcall this "key_at" p)))
+             (setq left (op "invoke" (@ "comp_") (mcall this "key_of" (field (deref n) "value"))
+                         (mcall this "key_at" p)))
              (setq p (if left (field (deref p) "left") (field (deref p) "right"))))
            (mcall this "link" n up left)
            (ret (make "iterator" n))))
@@ -442,7 +445,9 @@
        (:method "clear" () :void (:noexcept t)
          (loop while (> (@ "size_") 0) do (mcall this "erase" (mcall this "begin"))))
        ;; the links are embedded in the objects: the root and the first element are hung on the other head
-       (:method "swap" ((x (:ref "__tree"))) :void (:noexcept (noexcept-p (adl "swap" (:using "std::swap") (@ "comp_") (field x "comp_"))))
+       (:method "swap" ((x (:ref "__tree"))) :void (:noexcept
+                                                    (noexcept-p
+                                                     (adl "swap" (:using "std::swap") (@ "comp_") (field x "comp_"))))
          (adl "swap" (:using "std::swap") (@ "comp_") (field x "comp_"))
          ("std::swap" (field (@ "head_") "left") (field (field x "head_") "left"))
          ("std::swap" (@ "first_") (field x "first_"))
@@ -451,39 +456,53 @@
          (mcall x "adopt_root"))
        (:method "find" ((k (:ref (:const "key_type")))) "iterator" ()
          (ret (make "iterator" (mcall this "match" k))))
-       (:method "find" ((k (:ref (:const K)))) "iterator" (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))))
+       (:method "find" ((k (:ref (:const K)))) "iterator" (:template ((:type K)) :requires
+                                                           (requires () (:type (:dep Compare "is_transparent"))))
          (ret (make "iterator" (mcall this "match" k))))
        (:method "lower_bound" ((k (:ref (:const "key_type")))) "iterator" ()
          (ret (make "iterator" (mcall this "lower" k))))
-       (:method "lower_bound" ((k (:ref (:const K)))) "iterator" (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))))
+       (:method "lower_bound" ((k (:ref (:const K)))) "iterator"
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))))
          (ret (make "iterator" (mcall this "lower" k))))
        (:method "upper_bound" ((k (:ref (:const "key_type")))) "iterator" ()
          (ret (make "iterator" (mcall this "upper" k))))
-       (:method "upper_bound" ((k (:ref (:const K)))) "iterator" (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))))
+       (:method "upper_bound" ((k (:ref (:const K)))) "iterator"
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))))
          (ret (make "iterator" (mcall this "upper" k))))
        (:method "equal_range" ((k (:ref (:const "key_type")))) ("pair" "iterator" "iterator") ()
-         (ret (make ("pair" "iterator" "iterator") (make "iterator" (mcall this "lower" k)) (make "iterator" (mcall this "upper" k)))))
-       (:method "equal_range" ((k (:ref (:const K)))) ("pair" "iterator" "iterator") (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))))
-         (ret (make ("pair" "iterator" "iterator") (make "iterator" (mcall this "lower" k)) (make "iterator" (mcall this "upper" k)))))
+         (ret (make ("pair" "iterator" "iterator") (make "iterator" (mcall this "lower" k))
+               (make "iterator" (mcall this "upper" k)))))
+       (:method "equal_range" ((k (:ref (:const K)))) ("pair" "iterator" "iterator")
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))))
+         (ret (make ("pair" "iterator" "iterator") (make "iterator" (mcall this "lower" k))
+               (make "iterator" (mcall this "upper" k)))))
        (:method "find" ((k (:ref (:const "key_type")))) "const_iterator" (:const t)
          (ret (make "const_iterator" (mcall this "match" k))))
-       (:method "find" ((k (:ref (:const K)))) "const_iterator" (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
+       (:method "find" ((k (:ref (:const K)))) "const_iterator"
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
          (ret (make "const_iterator" (mcall this "match" k))))
        (:method "lower_bound" ((k (:ref (:const "key_type")))) "const_iterator" (:const t)
          (ret (make "const_iterator" (mcall this "lower" k))))
-       (:method "lower_bound" ((k (:ref (:const K)))) "const_iterator" (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
+       (:method "lower_bound" ((k (:ref (:const K)))) "const_iterator"
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
          (ret (make "const_iterator" (mcall this "lower" k))))
        (:method "upper_bound" ((k (:ref (:const "key_type")))) "const_iterator" (:const t)
          (ret (make "const_iterator" (mcall this "upper" k))))
-       (:method "upper_bound" ((k (:ref (:const K)))) "const_iterator" (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
+       (:method "upper_bound" ((k (:ref (:const K)))) "const_iterator"
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
          (ret (make "const_iterator" (mcall this "upper" k))))
        (:method "equal_range" ((k (:ref (:const "key_type")))) ("pair" "const_iterator" "const_iterator") (:const t)
-         (ret (make ("pair" "const_iterator" "const_iterator") (make "const_iterator" (mcall this "lower" k)) (make "const_iterator" (mcall this "upper" k)))))
-       (:method "equal_range" ((k (:ref (:const K)))) ("pair" "const_iterator" "const_iterator") (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
-         (ret (make ("pair" "const_iterator" "const_iterator") (make "const_iterator" (mcall this "lower" k)) (make "const_iterator" (mcall this "upper" k)))))
+         (ret (make ("pair" "const_iterator" "const_iterator") (make "const_iterator" (mcall this "lower" k))
+               (make "const_iterator" (mcall this "upper" k)))))
+       (:method "equal_range" ((k (:ref (:const K)))) ("pair" "const_iterator" "const_iterator")
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
+         (ret (make ("pair" "const_iterator" "const_iterator") (make "const_iterator" (mcall this "lower" k))
+               (make "const_iterator" (mcall this "upper" k)))))
        (:method "contains" ((k (:ref (:const "key_type")))) :bool (:const t)
          (ret (not (p= (mcall this "match" k) (mcall this "head")))))
-       (:method "contains" ((k (:ref (:const K)))) :bool (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
+       (:method "contains" ((k (:ref (:const K)))) :bool (:template ((:type K)) :requires
+                                                          (requires ()
+                                                           (:type (:dep Compare "is_transparent"))) :const t)
          (ret (not (p= (mcall this "match" k) (mcall this "head")))))
        (:method "count" ((k (:ref (:const "key_type")))) "size_type" (:const t)
          (let ((n 0) (p (mcall this "lower" k)) (e (mcall this "upper" k)))
@@ -492,7 +511,9 @@
              (setq n (+ n 1))
              (setq p ("__tree_next" p)))
            (ret n)))
-       (:method "count" ((k (:ref (:const K)))) "size_type" (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t)
+       (:method "count" ((k (:ref (:const K)))) "size_type" (:template ((:type K)) :requires
+                                                             (requires ()
+                                                              (:type (:dep Compare "is_transparent"))) :const t)
          (let ((n 0) (p (mcall this "lower" k)) (e (mcall this "upper" k)))
            (declare (type :size n) (type (:ptr "__tree_links") p e))
            (loop while (not (p= p e)) do
@@ -507,7 +528,8 @@
              (op "=" (field (deref (mcall this "root")) "parent") (mcall this "head")))))
       )
 
-    (:class "map" (:clause "[map.overview]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key)) (:type Allocator :default ("allocator" ("pair" (:const Key) T))))
+    (:class "map" (:clause "[map.overview]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key))
+                                                       (:type Allocator :default ("allocator" ("pair" (:const Key) T))))
                   :bases ((:public ("__tree" Key ("pair" (:const Key) T) Compare Allocator))))
       (:alias "base" () ("__tree" Key ("pair" (:const Key) T) Compare Allocator))
       (:alias "key_type" () (:dep "base" "key_type"))
@@ -569,8 +591,10 @@
       (:method "emplace_hint" ((position "const_iterator") (args (:pack (:rref Args)))) "iterator"
         (:template ((:pack Args)))
         (ret (field (mcall this "emplace_unique" (expand (tcall "forward" (Args) args))) "first")))
-      (:method "insert" ((x (:ref (:const "value_type")))) ("pair" "iterator" :bool) () (ret (mcall this "emplace_unique" x)))
-      (:method "insert" ((x (:rref "value_type"))) ("pair" "iterator" :bool) () (ret (mcall this "emplace_unique" ("move" x))))
+      (:method "insert" ((x (:ref (:const "value_type")))) ("pair" "iterator" :bool) ()
+       (ret (mcall this "emplace_unique" x)))
+      (:method "insert" ((x (:rref "value_type"))) ("pair" "iterator" :bool) ()
+       (ret (mcall this "emplace_unique" ("move" x))))
       (:method "insert" ((position "const_iterator") (x (:ref (:const "value_type")))) "iterator" ()
         (ret (mcall this "emplace_hint" position x)))
       (:method "insert" ((position "const_iterator") (x (:rref "value_type"))) "iterator" ()
@@ -611,13 +635,17 @@
         (:template ((:pack Args)))
         (let ((i (mcall this "lower_bound" k)))
           (declare (type "iterator" i))
-          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k (field (deref i) "first")))) (ret (make ("pair" "iterator" :bool) i nil)))
+          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k
+                                                          (field (deref i) "first"))))
+                                                            (ret (make ("pair" "iterator" :bool) i nil)))
           (ret (mcall this "emplace_unique" (make "piecewise_construct_t") ("forward_as_tuple" k)
                       ("forward_as_tuple" (expand (tcall "forward" (Args) args)))))))
-      (:method "insert_or_assign" ((k (:ref (:const Key))) (obj (:rref M))) ("pair" "iterator" :bool) (:template ((:type M)))
+      (:method "insert_or_assign" ((k (:ref (:const Key))) (obj (:rref M))) ("pair" "iterator" :bool)
+       (:template ((:type M)))
         (let ((i (mcall this "lower_bound" k)))
           (declare (type "iterator" i))
-          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k (field (deref i) "first"))))
+          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k
+                                                          (field (deref i) "first"))))
             (op "=" (field (deref i) "second") (tcall "forward" (M) obj))
             (ret (make ("pair" "iterator" :bool) i nil)))
           (ret (mcall this "emplace_unique" k (tcall "forward" (M) obj)))))
@@ -627,13 +655,16 @@
         (:template ((:pack Args)))
         (let ((i (mcall this "lower_bound" k)))
           (declare (type "iterator" i))
-          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k (field (deref i) "first")))) (ret (make ("pair" "iterator" :bool) i nil)))
+          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k
+                                                          (field (deref i) "first"))))
+                                                            (ret (make ("pair" "iterator" :bool) i nil)))
           (ret (mcall this "emplace_unique" (make "piecewise_construct_t") ("forward_as_tuple" ("move" k))
                       ("forward_as_tuple" (expand (tcall "forward" (Args) args)))))))
       (:method "insert_or_assign" ((k (:rref Key)) (obj (:rref M))) ("pair" "iterator" :bool) (:template ((:type M)))
         (let ((i (mcall this "lower_bound" k)))
           (declare (type "iterator" i))
-          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k (field (deref i) "first"))))
+          (when (and (op "!=" i (mcall this "end")) (not (op "invoke" (mcall this "key_comp") k
+                                                          (field (deref i) "first"))))
             (op "=" (field (deref i) "second") (tcall "forward" (M) obj))
             (ret (make ("pair" "iterator" :bool) i nil)))
           (ret (mcall this "emplace_unique" ("move" k) (tcall "forward" (M) obj)))))
@@ -648,7 +679,8 @@
           (when (op "==" i (mcall this "end")) (throw (make "out_of_range" (text "map::at"))))
           (ret (field (deref i) "second"))))
       )
-    (:function "erase_if" ((c (:ref ("map" Key T Compare Allocator))) (pred Predicate)) (:dep ("map" Key T Compare Allocator) "size_type")
+    (:function "erase_if" ((c (:ref ("map" Key T Compare Allocator))) (pred Predicate))
+     (:dep ("map" Key T Compare Allocator) "size_type")
       (:clause "[map.erasure]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator) (:type Predicate)))
       (let ((n (mcall c "size")) (i (mcall c "begin")))
         (declare (type :size n) (type (:dep ("map" Key T Compare Allocator) "iterator") i))
@@ -660,22 +692,28 @@
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
     (:needs :object "__synth_three_way" (:header "array" :clause "[expos.only.entity]"))
-    (:function "operator==" ((x (:ref (:const ("map" Key T Compare Allocator)))) (y (:ref (:const ("map" Key T Compare Allocator))))) :bool
+    (:function "operator==" ((x (:ref (:const ("map" Key T Compare Allocator))))
+                             (y (:ref (:const ("map" Key T Compare Allocator))))) :bool
       (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))
-    (:function "operator<=>" ((x (:ref (:const ("map" Key T Compare Allocator)))) (y (:ref (:const ("map" Key T Compare Allocator))))) :auto
+    (:function "operator<=>" ((x (:ref (:const ("map" Key T Compare Allocator))))
+                              (y (:ref (:const ("map" Key T Compare Allocator))))) :auto
       (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)) :constexpr t)
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
     (:function "swap" ((x (:ref ("map" Key T Compare Allocator))) (y (:ref ("map" Key T Compare Allocator)))) :void
-      (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+      (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare)
+                                                  (:type Allocator)) :constexpr t :noexcept
+                                                    (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:namespace "pmr"
       (:needs :class "polymorphic_allocator" (:header "memory_resource" :clause "[mem.poly.allocator.class]"))
       (:alias "map" (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare)))
         ("std::map" Key T Compare ("polymorphic_allocator" ("pair" (:const Key) T)))))
 
-    (:class "multimap" (:clause "[multimap.overview]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key)) (:type Allocator :default ("allocator" ("pair" (:const Key) T))))
+    (:class "multimap" (:clause "[multimap.overview]" :template
+                        ((:type Key) (:type T) (:type Compare :default ("less" Key))
+                         (:type Allocator :default ("allocator" ("pair" (:const Key) T))))
                   :bases ((:public ("__tree" Key ("pair" (:const Key) T) Compare Allocator))))
       (:alias "base" () ("__tree" Key ("pair" (:const Key) T) Compare Allocator))
       (:alias "key_type" () (:dep "base" "key_type"))
@@ -725,7 +763,8 @@
           (mcall this "clear")
           (mcall this "insert" (mcall x "begin") (mcall x "end")))
         (ret (deref this)))
-      (:method "operator=" ((x (:rref "multimap"))) (:ref "multimap") (:refused "needs the allocator propagation traits"))
+      (:method "operator=" ((x (:rref "multimap"))) (:ref "multimap")
+       (:refused "needs the allocator propagation traits"))
       (:method "operator=" ((il ("initializer_list" "value_type"))) (:ref "multimap") ()
         (mcall this "clear")
         (mcall this "insert" (mcall il "begin") (mcall il "end"))
@@ -767,8 +806,10 @@
       (:method "merge" ((source (:ref ("std::__tree" Key "value_type" C2 Allocator)))) :void
         (:template ((:type C2)) :refused "splices nodes of another specialisation: needs access to its private links"))
       )
-    (:function "erase_if" ((c (:ref ("multimap" Key T Compare Allocator))) (pred Predicate)) (:dep ("multimap" Key T Compare Allocator) "size_type")
-      (:clause "[multimap.erasure]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator) (:type Predicate)))
+    (:function "erase_if" ((c (:ref ("multimap" Key T Compare Allocator))) (pred Predicate))
+     (:dep ("multimap" Key T Compare Allocator) "size_type")
+      (:clause "[multimap.erasure]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)
+                                               (:type Predicate)))
       (let ((n (mcall c "size")) (i (mcall c "begin")))
         (declare (type :size n) (type (:dep ("multimap" Key T Compare Allocator) "iterator") i))
         (loop while (op "!=" i (mcall c "end")) do
@@ -776,15 +817,20 @@
               (setq i (mcall c "erase" i))
               (op "++" i)))
         (ret (- n (mcall c "size")))))
-    (:function "operator==" ((x (:ref (:const ("multimap" Key T Compare Allocator)))) (y (:ref (:const ("multimap" Key T Compare Allocator))))) :bool
+    (:function "operator==" ((x (:ref (:const ("multimap" Key T Compare Allocator))))
+                             (y (:ref (:const ("multimap" Key T Compare Allocator))))) :bool
       (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))
-    (:function "operator<=>" ((x (:ref (:const ("multimap" Key T Compare Allocator)))) (y (:ref (:const ("multimap" Key T Compare Allocator))))) :auto
+    (:function "operator<=>" ((x (:ref (:const ("multimap" Key T Compare Allocator))))
+                              (y (:ref (:const ("multimap" Key T Compare Allocator))))) :auto
       (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)) :constexpr t)
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
-    (:function "swap" ((x (:ref ("multimap" Key T Compare Allocator))) (y (:ref ("multimap" Key T Compare Allocator)))) :void
-      (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare) (:type Allocator)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+    (:function "swap" ((x (:ref ("multimap" Key T Compare Allocator)))
+                       (y (:ref ("multimap" Key T Compare Allocator)))) :void
+      (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare)
+                                                  (:type Allocator)) :constexpr t :noexcept
+                                                    (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:namespace "pmr"
       (:needs :class "polymorphic_allocator" (:header "memory_resource" :clause "[mem.poly.allocator.class]"))

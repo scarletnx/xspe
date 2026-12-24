@@ -4,7 +4,8 @@
 (in-package :libcxx)
 
 (defcxx "queue" (:clause "[container.adaptors]" :uses ("type_traits" "concepts" "utility" "memory" "initializer_list"
-                                                    "iterator" "ranges" "compare" "deque" "vector" "functional" "algorithm"))
+                                                    "iterator" "ranges" "compare" "deque" "vector" "functional"
+                                                      "algorithm"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
     (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
@@ -69,15 +70,20 @@
       (:clause "[queue.ops]" :template ((:type T) (:type Container)) :constexpr t)
       (ret (op ">=" (field x "c") (field y "c"))))
     (:function "operator<=>" ((x (:ref (:const ("queue" T Container)))) (y (:ref (:const ("queue" T Container))))) :auto
-      (:clause "[queue.ops]" :template ((:type T) (:type Container)) :constexpr t :requires ("three_way_comparable" Container))
+      (:clause "[queue.ops]" :template ((:type T) (:type Container)) :constexpr t :requires
+       ("three_way_comparable" Container))
       (ret (op "<=>" (field x "c") (field y "c"))))
     (:function "swap" ((x (:ref ("queue" T Container))) (y (:ref ("queue" T Container)))) :void
-      (:clause "[queue.special]" :template ((:type T) (:type Container)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+      (:clause "[queue.special]" :template ((:type T) (:type Container)) :constexpr t :noexcept
+       (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    (:class "uses_allocator" (:clause "[queue.syn]" :template ((:type T) (:type Container) (:type Alloc)) :specializes (("queue" T Container) Alloc) :key :struct)
+    (:class "uses_allocator" (:clause "[queue.syn]" :template ((:type T) (:type Container) (:type Alloc)) :specializes
+                              (("queue" T Container) Alloc) :key :struct)
       (:variable "value" (:const :bool) (:static t :constexpr t) ("uses_allocator_v" Container Alloc)))
 
-    (:class "priority_queue" (:clause "[priority.queue]" :template ((:type T) (:type Container :default ("vector" T)) (:type Compare :default ("less" (:dep Container "value_type")))))
+    (:class "priority_queue" (:clause "[priority.queue]" :template
+                              ((:type T) (:type Container :default ("vector" T))
+                               (:type Compare :default ("less" (:dep Container "value_type")))))
       (:alias "value_type" () (:dep Container "value_type"))
       (:alias "reference" () (:dep Container "reference"))
       (:alias "const_reference" () (:dep Container "const_reference"))
@@ -124,10 +130,15 @@
                                       (noexcept-p (adl "swap" (:using "std::swap") (@ "comp") (field q "comp")))))
          (adl "swap" (:using "std::swap") (@ "c") (field q "c"))
          (adl "swap" (:using "std::swap") (@ "comp") (field q "comp")))))
-    (:function "swap" ((x (:ref ("priority_queue" T Container Compare))) (y (:ref ("priority_queue" T Container Compare)))) :void
-      (:clause "[priority_queue.special]" :template ((:type T) (:type Container) (:type Compare)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+    (:function "swap" ((x (:ref ("priority_queue" T Container Compare)))
+                       (y (:ref ("priority_queue" T Container Compare)))) :void
+      (:clause "[priority_queue.special]" :template ((:type T) (:type Container)
+                                                     (:type Compare)) :constexpr t :noexcept
+                                                       (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    (:class "uses_allocator" (:clause "[priority_queue.syn]" :template ((:type T) (:type Container) (:type Compare) (:type Alloc)) :specializes (("priority_queue" T Container Compare) Alloc) :key :struct)
+    (:class "uses_allocator" (:clause "[priority_queue.syn]" :template
+                              ((:type T) (:type Container) (:type Compare) (:type Alloc)) :specializes
+                                (("priority_queue" T Container Compare) Alloc) :key :struct)
       (:variable "value" (:const :bool) (:static t :constexpr t) ("uses_allocator_v" Container Alloc)))
     (:guide "queue" ((c Container)) ("queue" (:dep Container "value_type") Container)
       (:clause "[queue.defn]" :template ((:type Container))))

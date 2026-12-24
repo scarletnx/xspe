@@ -103,7 +103,8 @@
          (ret (make "reverse_iterator" (mcall this "end"))))
        (:method "rend" () "reverse_iterator" (:constexpr t :const t :noexcept t)
          (ret (make "reverse_iterator" (mcall this "begin"))))))
-    (:guide "span" ((first It) (last EndOrSize)) ("span" (:dep ("remove_reference" ("iter_reference_t" It)) "type") "dynamic_extent")
+    (:guide "span" ((first It) (last EndOrSize)) ("span" (:dep
+      ("remove_reference" ("iter_reference_t" It)) "type") "dynamic_extent")
       (:clause "[span.deduct]" :template ((:type It) (:type EndOrSize))))
 
     (:function "as_bytes" ((s ("span" ElementType Extent)))

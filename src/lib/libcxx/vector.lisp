@@ -11,6 +11,7 @@
     (:needs :function "rotate" (:header "algorithm" :clause "[alg.rotate]"))
     (:needs :function "remove" (:header "algorithm" :clause "[alg.remove]"))
     (:needs :function "remove_if" (:header "algorithm" :clause "[alg.remove]"))
+    (:needs :function "bit_width" (:header "bit" :clause "[bit.pow.two]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
     (:needs :class "hash" (:header "functional" :clause "[unord.hash]"))
     (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
@@ -114,7 +115,9 @@
          (mcall this "append_range" (tcall "forward" (R) rg)))
        (:ctor ((x (:ref (:const "vector"))) (a (:ref (:const Allocator)))) (:constexpr t)
          (:init ("(delegate)" (field x "data_") (p+ (field x "data_") (field x "size_")) a)))
-       (:ctor ((x (:rref "vector")) (a (:ref (:const Allocator)))) (:constexpr t :refused "needs the allocator equality of [container.alloc.reqmts] to choose between stealing and moving"))
+       (:ctor ((x (:rref "vector")) (a (:ref (:const Allocator))))
+        (:constexpr t :refused
+         "needs the allocator equality of [container.alloc.reqmts] to choose between stealing and moving"))
 
        (:method "assign" ((first I) (last I)) :void (:constexpr t :template ((:type I :is "input_iterator")))
          (mcall this "clear")
@@ -299,15 +302,18 @@
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
     (:needs :object "__synth_three_way" (:header "array" :clause "[expos.only.entity]"))
-    (:function "operator==" ((x (:ref (:const ("vector" T Allocator)))) (y (:ref (:const ("vector" T Allocator))))) :bool
+    (:function "operator==" ((x (:ref (:const ("vector" T Allocator))))
+                             (y (:ref (:const ("vector" T Allocator))))) :bool
       (:clause "[vector.syn]" :template ((:type T) (:type Allocator)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))
-    (:function "operator<=>" ((x (:ref (:const ("vector" T Allocator)))) (y (:ref (:const ("vector" T Allocator))))) :auto
+    (:function "operator<=>" ((x (:ref (:const ("vector" T Allocator))))
+                              (y (:ref (:const ("vector" T Allocator))))) :auto
       (:clause "[vector.syn]" :template ((:type T) (:type Allocator)) :constexpr t)
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
     (:function "swap" ((x (:ref ("vector" T Allocator))) (y (:ref ("vector" T Allocator)))) :void
-      (:clause "[vector.overview]" :template ((:type T) (:type Allocator)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+      (:clause "[vector.overview]" :template ((:type T) (:type Allocator)) :constexpr t :noexcept
+       (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:function "erase" ((c (:ref ("vector" T Allocator))) (value (:ref (:const U))))
         (:dep ("vector" T Allocator) "size_type")
@@ -365,7 +371,6 @@
        (:field "words_" "word_vector")
        (:field "size_" "size_type" :default 0)
        (:variable "digits" :size (:static t :constexpr t) ("bit_width" (max-of :ulong))))
-      (:needs :function "bit_width" (:header "bit" :clause "[bit.pow.two]"))
       (:public
        (:ctor () (:constexpr t :noexcept t) (progn))
        (:ctor ((n "size_type") (value :bool)) (:constexpr t)
@@ -401,4 +406,5 @@
          ("std::swap" (@ "size_") (field x "size_")))))
     (:class "hash" (:clause "[vector.bool]" :template ((:type Allocator))
                     :specializes (("vector" :bool Allocator)) :key :struct)
-      (:method "operator()" ((v (:ref (:const ("vector" :bool Allocator))))) :size (:const t :refused "needs a word-wise hash of the implementation")))))
+      (:method "operator()" ((v (:ref (:const ("vector" :bool Allocator))))) :size
+       (:const t :refused "needs a word-wise hash of the implementation")))))

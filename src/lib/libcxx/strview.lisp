@@ -3,7 +3,8 @@
 
 (in-package :libcxx)
 
-(defcxx "string_view" (:clause "[string.view]" :uses ("type_traits" "concepts" "utility" "memory" "initializer_list" "iterator" "ranges"
+(defcxx "string_view" (:clause "[string.view]" :uses ("type_traits" "concepts" "utility" "memory" "initializer_list"
+                                                      "iterator" "ranges"
                                     "compare" "functional" "stdexcept" "iosfwd" "ostream" "istream"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
@@ -132,12 +133,19 @@
     ;; a class that inherits them
     (:class "__traits_of" (:clause "[char.traits.require]" :template ((:type Traits)) :key :struct
                             :bases ((:public Traits)))
-      (:method "compare" ((a (:ptr (:const (:dep Traits "char_type")))) (b (:ptr (:const (:dep Traits "char_type")))) (n :size)) :int (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "length" ((s (:ptr (:const (:dep Traits "char_type"))))) :size (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "find" ((s (:ptr (:const (:dep Traits "char_type")))) (n :size) (a (:ref (:const (:dep Traits "char_type"))))) (:ptr (:const (:dep Traits "char_type"))) (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "copy" ((d (:ptr (:dep Traits "char_type"))) (s (:ptr (:const (:dep Traits "char_type")))) (n :size)) (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "move" ((d (:ptr (:dep Traits "char_type"))) (s (:ptr (:const (:dep Traits "char_type")))) (n :size)) (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "assign" ((d (:ptr (:dep Traits "char_type"))) (n :size) (a (:dep Traits "char_type"))) (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member")))
+      (:method "compare" ((a (:ptr (:const (:dep Traits "char_type")))) (b (:ptr (:const (:dep Traits "char_type"))))
+                          (n :size)) :int (:static t :constexpr t :refused "is Traits' own member"))
+      (:method "length" ((s (:ptr (:const (:dep Traits "char_type"))))) :size
+       (:static t :constexpr t :refused "is Traits' own member"))
+      (:method "find" ((s (:ptr (:const (:dep Traits "char_type")))) (n :size)
+                       (a (:ref (:const (:dep Traits "char_type"))))) (:ptr (:const (:dep Traits "char_type")))
+                         (:static t :constexpr t :refused "is Traits' own member"))
+      (:method "copy" ((d (:ptr (:dep Traits "char_type"))) (s (:ptr (:const (:dep Traits "char_type")))) (n :size))
+       (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member"))
+      (:method "move" ((d (:ptr (:dep Traits "char_type"))) (s (:ptr (:const (:dep Traits "char_type")))) (n :size))
+       (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member"))
+      (:method "assign" ((d (:ptr (:dep Traits "char_type"))) (n :size) (a (:dep Traits "char_type")))
+       (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member")))
 
     (:class "basic_string_view" (:clause "[string.view.template]"
                                  :template ((:type CharT) (:type Traits :default ("char_traits" CharT))))
@@ -241,13 +249,16 @@
          (:constexpr t :const t)
          (ret (mcall this "compare" pos1 n1 (make "view" s n2))))
        (:method "starts_with" ((x "view")) :bool (:constexpr t :const t :noexcept t)
-         (ret (and (>= (@ "size_") (mcall x "size")) (= ("tr::compare" (@ "data_") (mcall x "data") (mcall x "size")) 0))))
+         (ret (and (>= (@ "size_") (mcall x "size")) (= ("tr::compare" (@ "data_") (mcall x "data")
+                                                         (mcall x "size")) 0))))
        (:method "starts_with" ((c "value_type")) :bool (:constexpr t :const t :noexcept t)
          (ret (mcall this "starts_with" (make "view" (addr c) 1))))
        (:method "starts_with" ((s "const_pointer")) :bool (:constexpr t :const t)
          (ret (mcall this "starts_with" (make "view" s))))
        (:method "ends_with" ((x "view")) :bool (:constexpr t :const t :noexcept t)
-         (ret (and (>= (@ "size_") (mcall x "size")) (= ("tr::compare" (p+ (@ "data_") (- (@ "size_") (mcall x "size"))) (mcall x "data") (mcall x "size")) 0))))
+         (ret (and (>= (@ "size_") (mcall x "size")) (= ("tr::compare"
+                                                         (p+ (@ "data_") (- (@ "size_") (mcall x "size")))
+                                                           (mcall x "data") (mcall x "size")) 0))))
        (:method "ends_with" ((c "value_type")) :bool (:constexpr t :const t :noexcept t)
          (ret (mcall this "ends_with" (make "view" (addr c) 1))))
        (:method "ends_with" ((s "const_pointer")) :bool (:constexpr t :const t)
@@ -275,14 +286,16 @@
              (when (= i 0) (ret "npos"))
              (setq i (- i 1)))
            (ret "npos")))
-       (:method "find_first_of" ((v "view") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_first_of" ((v "view") (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t :noexcept t)
          (let ((i pos))
            (declare (type :size i))
            (loop while (< i (@ "size_")) do
              (when (not (nullp ("tr::find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i))
              (setq i (+ i 1)))
            (ret "npos")))
-       (:method "find_last_of" ((v "view") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_last_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
          (let ((i (@ "size_")))
            (declare (type :size i))
            (when (< pos i) (setq i (+ pos 1)))
@@ -290,14 +303,16 @@
              (setq i (- i 1))
              (when (not (nullp ("tr::find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i)))
            (ret "npos")))
-       (:method "find_first_not_of" ((v "view") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_first_not_of" ((v "view") (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t :noexcept t)
          (let ((i pos))
            (declare (type :size i))
            (loop while (< i (@ "size_")) do
              (when (nullp ("tr::find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))) (ret i))
              (setq i (+ i 1)))
            (ret "npos")))
-       (:method "find_last_not_of" ((v "view") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_last_not_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
          (let ((i (@ "size_")))
            (declare (type :size i))
            (when (< pos i) (setq i (+ pos 1)))
@@ -311,35 +326,47 @@
          (ret (mcall this "find" (make "view" s n) pos)))
        (:method "find" ((s "const_pointer") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t)
          (ret (mcall this "find" (make "view" s) pos)))
-       (:method "rfind" ((c "value_type") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "rfind" ((c "value_type") (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
          (ret (mcall this "rfind" (make "view" (addr c) 1) pos)))
        (:method "rfind" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type" (:constexpr t :const t)
          (ret (mcall this "rfind" (make "view" s n) pos)))
        (:method "rfind" ((s "const_pointer") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t)
          (ret (mcall this "rfind" (make "view" s) pos)))
-       (:method "find_first_of" ((c "value_type") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_first_of" ((c "value_type") (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t :noexcept t)
          (ret (mcall this "find_first_of" (make "view" (addr c) 1) pos)))
-       (:method "find_first_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type" (:constexpr t :const t)
+       (:method "find_first_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type"
+        (:constexpr t :const t)
          (ret (mcall this "find_first_of" (make "view" s n) pos)))
        (:method "find_first_of" ((s "const_pointer") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t)
          (ret (mcall this "find_first_of" (make "view" s) pos)))
-       (:method "find_last_of" ((c "value_type") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_last_of" ((c "value_type") (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
          (ret (mcall this "find_last_of" (make "view" (addr c) 1) pos)))
-       (:method "find_last_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type" (:constexpr t :const t)
+       (:method "find_last_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type"
+        (:constexpr t :const t)
          (ret (mcall this "find_last_of" (make "view" s n) pos)))
-       (:method "find_last_of" ((s "const_pointer") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t)
+       (:method "find_last_of" ((s "const_pointer") (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t)
          (ret (mcall this "find_last_of" (make "view" s) pos)))
-       (:method "find_first_not_of" ((c "value_type") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_first_not_of" ((c "value_type") (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t :noexcept t)
          (ret (mcall this "find_first_not_of" (make "view" (addr c) 1) pos)))
-       (:method "find_first_not_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type" (:constexpr t :const t)
+       (:method "find_first_not_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type"
+        (:constexpr t :const t)
          (ret (mcall this "find_first_not_of" (make "view" s n) pos)))
-       (:method "find_first_not_of" ((s "const_pointer") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t)
+       (:method "find_first_not_of" ((s "const_pointer") (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t)
          (ret (mcall this "find_first_not_of" (make "view" s) pos)))
-       (:method "find_last_not_of" ((c "value_type") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
+       (:method "find_last_not_of" ((c "value_type") (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
          (ret (mcall this "find_last_not_of" (make "view" (addr c) 1) pos)))
-       (:method "find_last_not_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type" (:constexpr t :const t)
+       (:method "find_last_not_of" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type"
+        (:constexpr t :const t)
          (ret (mcall this "find_last_not_of" (make "view" s n) pos)))
-       (:method "find_last_not_of" ((s "const_pointer") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t)
+       (:method "find_last_not_of" ((s "const_pointer") (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t)
          (ret (mcall this "find_last_not_of" (make "view" s) pos)))
        ))
     (:function "operator==" ((x ("basic_string_view" CharT Traits)) (y ("basic_string_view" CharT Traits))) :bool
@@ -348,20 +375,26 @@
     (:function "operator<=>" ((x ("basic_string_view" CharT Traits)) (y ("basic_string_view" CharT Traits))) :auto
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
       (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0))))
-    (:function "operator==" ((x ("basic_string_view" CharT Traits)) (y ("type_identity_t" ("basic_string_view" CharT Traits)))) :bool
+    (:function "operator==" ((x ("basic_string_view" CharT Traits))
+                             (y ("type_identity_t" ("basic_string_view" CharT Traits)))) :bool
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
       (ret (= (mcall x "compare" y) 0)))
-    (:function "operator<=>" ((x ("basic_string_view" CharT Traits)) (y ("type_identity_t" ("basic_string_view" CharT Traits)))) :auto
+    (:function "operator<=>" ((x ("basic_string_view" CharT Traits))
+                              (y ("type_identity_t" ("basic_string_view" CharT Traits)))) :auto
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
       (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0))))
-    (:function "operator==" ((x ("type_identity_t" ("basic_string_view" CharT Traits))) (y ("basic_string_view" CharT Traits))) :bool
+    (:function "operator==" ((x ("type_identity_t" ("basic_string_view" CharT Traits)))
+                             (y ("basic_string_view" CharT Traits))) :bool
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
       (ret (= (mcall x "compare" y) 0)))
-    (:function "operator<=>" ((x ("type_identity_t" ("basic_string_view" CharT Traits))) (y ("basic_string_view" CharT Traits))) :auto
+    (:function "operator<=>" ((x ("type_identity_t" ("basic_string_view" CharT Traits)))
+                              (y ("basic_string_view" CharT Traits))) :auto
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
       (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0))))
-    (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (str ("basic_string_view" CharT Traits))) (:ref ("basic_ostream" CharT Traits))
-      (:clause "[string.view.io]" :template ((:type CharT) (:type Traits)) :refused "needs basic_ostream's formatted output"))
+    (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (str ("basic_string_view" CharT Traits)))
+     (:ref ("basic_ostream" CharT Traits))
+      (:clause "[string.view.io]" :template ((:type CharT) (:type Traits)) :refused
+       "needs basic_ostream's formatted output"))
     (:alias "string_view" (:clause "[string.view.synop]") ("basic_string_view" :char))
     (:alias "u8string_view" (:clause "[string.view.synop]") ("basic_string_view" :char8))
     (:alias "u16string_view" (:clause "[string.view.synop]") ("basic_string_view" :char16))

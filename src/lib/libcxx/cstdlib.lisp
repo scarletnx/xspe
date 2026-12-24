@@ -73,9 +73,11 @@
       (:clause "[cstdlib.syn]" :refused "libc declares no mbstowcs"))
     (:function "wcstombs" ((a0 (:ptr :char)) (a1 (:ptr (:const :wchar))) (a2 :size)) :size
       (:clause "[cstdlib.syn]" :refused "libc declares no wcstombs"))
-    (:function "bsearch" ((a0 (:ptr (:const :void))) (a1 (:ptr (:const :void))) (a2 :size) (a3 :size) (a4 (:ptr (:fn :int (:ptr (:const :void)) (:ptr (:const :void)))))) (:ptr :void)
+    (:function "bsearch" ((a0 (:ptr (:const :void))) (a1 (:ptr (:const :void))) (a2 :size) (a3 :size)
+                          (a4 (:ptr (:fn :int (:ptr (:const :void)) (:ptr (:const :void)))))) (:ptr :void)
       (:clause "[cstdlib.syn]" :refused "libc declares no bsearch"))
-    (:function "qsort" ((a0 (:ptr :void)) (a1 :size) (a2 :size) (a3 (:ptr (:fn :int (:ptr (:const :void)) (:ptr (:const :void)))))) :void
+    (:function "qsort" ((a0 (:ptr :void)) (a1 :size) (a2 :size)
+                        (a3 (:ptr (:fn :int (:ptr (:const :void)) (:ptr (:const :void)))))) :void
       (:clause "[cstdlib.syn]" :refused "libc declares no qsort"))
     (:function "rand" () :int
       (:clause "[cstdlib.syn]" :refused "libc declares no rand"))

@@ -92,7 +92,8 @@
                (zero CharT :default (cast CharT (deref (text "0"))))
                (one CharT :default (cast CharT (deref (text "1")))))
          (:constexpr t :explicit t :template ((:type CharT)) :throws ("invalid_argument"))
-         (:init ("(delegate)" (make ("basic_string" CharT ("char_traits" CharT) ("allocator" CharT)) str) 0 n zero one)))
+         (:init ("(delegate)" (make ("basic_string" CharT ("char_traits" CharT)
+                                     ("allocator" CharT)) str) 0 n zero one)))
 
        (:method "operator&=" ((rhs (:ref (:const "bitset")))) (:ref "bitset") (:constexpr t :noexcept t)
          (let ((i 0))
@@ -260,4 +261,5 @@
       (:clause "[bitset.operators]" :template ((:type CharT) (:type Traits) (:value N :size))
        :refused "needs the stream's locale to widen the characters"))
     (:class "hash" (:clause "[bitset.hash]" :template ((:value N :size)) :specializes (("bitset" N)) :key :struct)
-      (:method "operator()" ((x (:ref (:const ("bitset" N))))) :size (:const t :noexcept t :refused "needs the words of the bitset, which are private")))))
+      (:method "operator()" ((x (:ref (:const ("bitset" N))))) :size
+       (:const t :noexcept t :refused "needs the words of the bitset, which are private")))))

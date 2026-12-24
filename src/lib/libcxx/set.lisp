@@ -16,7 +16,8 @@
     (:needs :class "__node_handle" (:header "map" :clause "[container.node]"))
     (:needs :class "__insert_return" (:header "map" :clause "[container.insert.return]"))
 
-    (:class "set" (:clause "[set.overview]" :template ((:type Key) (:type Compare :default ("less" Key)) (:type Allocator :default ("allocator" Key)))
+    (:class "set" (:clause "[set.overview]" :template ((:type Key) (:type Compare :default ("less" Key))
+                                                       (:type Allocator :default ("allocator" Key)))
                   :bases ((:public ("__tree" Key Key Compare Allocator))))
       (:alias "base" () ("__tree" Key Key Compare Allocator))
       (:alias "key_type" () (:dep "base" "key_type"))
@@ -71,8 +72,10 @@
       (:method "emplace_hint" ((position "const_iterator") (args (:pack (:rref Args)))) "iterator"
         (:template ((:pack Args)))
         (ret (field (mcall this "emplace_unique" (expand (tcall "forward" (Args) args))) "first")))
-      (:method "insert" ((x (:ref (:const "value_type")))) ("pair" "iterator" :bool) () (ret (mcall this "emplace_unique" x)))
-      (:method "insert" ((x (:rref "value_type"))) ("pair" "iterator" :bool) () (ret (mcall this "emplace_unique" ("move" x))))
+      (:method "insert" ((x (:ref (:const "value_type")))) ("pair" "iterator" :bool) ()
+       (ret (mcall this "emplace_unique" x)))
+      (:method "insert" ((x (:rref "value_type"))) ("pair" "iterator" :bool) ()
+       (ret (mcall this "emplace_unique" ("move" x))))
       (:method "insert" ((position "const_iterator") (x (:ref (:const "value_type")))) "iterator" ()
         (ret (mcall this "emplace_hint" position x)))
       (:method "insert" ((position "const_iterator") (x (:rref "value_type"))) "iterator" ()
@@ -105,7 +108,8 @@
       (:method "merge" ((source (:ref ("std::__tree" Key "value_type" C2 Allocator)))) :void
         (:template ((:type C2)) :refused "splices nodes of another specialisation: needs access to its private links"))
       )
-    (:function "erase_if" ((c (:ref ("set" Key Compare Allocator))) (pred Predicate)) (:dep ("set" Key Compare Allocator) "size_type")
+    (:function "erase_if" ((c (:ref ("set" Key Compare Allocator))) (pred Predicate))
+     (:dep ("set" Key Compare Allocator) "size_type")
       (:clause "[set.erasure]" :template ((:type Key) (:type Compare) (:type Allocator) (:type Predicate)))
       (let ((n (mcall c "size")) (i (mcall c "begin")))
         (declare (type :size n) (type (:dep ("set" Key Compare Allocator) "iterator") i))
@@ -117,22 +121,27 @@
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
     (:needs :object "__synth_three_way" (:header "array" :clause "[expos.only.entity]"))
-    (:function "operator==" ((x (:ref (:const ("set" Key Compare Allocator)))) (y (:ref (:const ("set" Key Compare Allocator))))) :bool
+    (:function "operator==" ((x (:ref (:const ("set" Key Compare Allocator))))
+                             (y (:ref (:const ("set" Key Compare Allocator))))) :bool
       (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare) (:type Allocator)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))
-    (:function "operator<=>" ((x (:ref (:const ("set" Key Compare Allocator)))) (y (:ref (:const ("set" Key Compare Allocator))))) :auto
+    (:function "operator<=>" ((x (:ref (:const ("set" Key Compare Allocator))))
+                              (y (:ref (:const ("set" Key Compare Allocator))))) :auto
       (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare) (:type Allocator)) :constexpr t)
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
     (:function "swap" ((x (:ref ("set" Key Compare Allocator))) (y (:ref ("set" Key Compare Allocator)))) :void
-      (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare) (:type Allocator)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+      (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare)
+                                                  (:type Allocator)) :constexpr t :noexcept
+                                                    (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:namespace "pmr"
       (:needs :class "polymorphic_allocator" (:header "memory_resource" :clause "[mem.poly.allocator.class]"))
       (:alias "set" (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare)))
         ("std::set" Key Compare ("polymorphic_allocator" Key))))
 
-    (:class "multiset" (:clause "[multiset.overview]" :template ((:type Key) (:type Compare :default ("less" Key)) (:type Allocator :default ("allocator" Key)))
+    (:class "multiset" (:clause "[multiset.overview]" :template
+                        ((:type Key) (:type Compare :default ("less" Key)) (:type Allocator :default ("allocator" Key)))
                   :bases ((:public ("__tree" Key Key Compare Allocator))))
       (:alias "base" () ("__tree" Key Key Compare Allocator))
       (:alias "key_type" () (:dep "base" "key_type"))
@@ -175,7 +184,8 @@
           (mcall this "clear")
           (mcall this "insert" (mcall x "begin") (mcall x "end")))
         (ret (deref this)))
-      (:method "operator=" ((x (:rref "multiset"))) (:ref "multiset") (:refused "needs the allocator propagation traits"))
+      (:method "operator=" ((x (:rref "multiset"))) (:ref "multiset")
+       (:refused "needs the allocator propagation traits"))
       (:method "operator=" ((il ("initializer_list" "value_type"))) (:ref "multiset") ()
         (mcall this "clear")
         (mcall this "insert" (mcall il "begin") (mcall il "end"))
@@ -214,7 +224,8 @@
       (:method "merge" ((source (:ref ("std::__tree" Key "value_type" C2 Allocator)))) :void
         (:template ((:type C2)) :refused "splices nodes of another specialisation: needs access to its private links"))
       )
-    (:function "erase_if" ((c (:ref ("multiset" Key Compare Allocator))) (pred Predicate)) (:dep ("multiset" Key Compare Allocator) "size_type")
+    (:function "erase_if" ((c (:ref ("multiset" Key Compare Allocator))) (pred Predicate))
+     (:dep ("multiset" Key Compare Allocator) "size_type")
       (:clause "[multiset.erasure]" :template ((:type Key) (:type Compare) (:type Allocator) (:type Predicate)))
       (let ((n (mcall c "size")) (i (mcall c "begin")))
         (declare (type :size n) (type (:dep ("multiset" Key Compare Allocator) "iterator") i))
@@ -223,15 +234,20 @@
               (setq i (mcall c "erase" i))
               (op "++" i)))
         (ret (- n (mcall c "size")))))
-    (:function "operator==" ((x (:ref (:const ("multiset" Key Compare Allocator)))) (y (:ref (:const ("multiset" Key Compare Allocator))))) :bool
+    (:function "operator==" ((x (:ref (:const ("multiset" Key Compare Allocator))))
+                             (y (:ref (:const ("multiset" Key Compare Allocator))))) :bool
       (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare) (:type Allocator)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))
-    (:function "operator<=>" ((x (:ref (:const ("multiset" Key Compare Allocator)))) (y (:ref (:const ("multiset" Key Compare Allocator))))) :auto
+    (:function "operator<=>" ((x (:ref (:const ("multiset" Key Compare Allocator))))
+                              (y (:ref (:const ("multiset" Key Compare Allocator))))) :auto
       (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare) (:type Allocator)) :constexpr t)
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
-    (:function "swap" ((x (:ref ("multiset" Key Compare Allocator))) (y (:ref ("multiset" Key Compare Allocator)))) :void
-      (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare) (:type Allocator)) :constexpr t :noexcept (noexcept-p (mcall x "swap" y)))
+    (:function "swap" ((x (:ref ("multiset" Key Compare Allocator)))
+                       (y (:ref ("multiset" Key Compare Allocator)))) :void
+      (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare)
+                                                  (:type Allocator)) :constexpr t :noexcept
+                                                    (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:namespace "pmr"
       (:needs :class "polymorphic_allocator" (:header "memory_resource" :clause "[mem.poly.allocator.class]"))
