@@ -22,6 +22,12 @@ address's width, for the mask. Which settings: each scalar variable that the old
 random numbers of its declared type, 0, 1, all ones and powers of two, from a fixed seed. The arrays hold a pattern, so
 that a wrong index is seen.
 
+Two things a reader of the result has to believe, so they are options and the output repeats them:
+
+    --stored '*ctrl*=19'      only the bits 19h of *ctrl* are ever set: a register that a write masks. The random settings
+                              keep to them, and an access that sets another bit is a difference. See who else sets it
+    --only 'rec-peek8=code-p' rec-peek8 is compared where (code-p address) holds: nobody calls it elsewhere. See its callers
+
 Exit code 0: no difference. 1: a difference, the first ones shown, each with the address, the settings and both sides.
 2: could not run. A function that the new files no longer have is named and not compared: see that nobody calls it
 (check-machines.py --names). An array that the old text names is compared after each 256 accesses, not after each one.
@@ -155,13 +161,21 @@ LISP = r"""
 (defun sweep-fill (x bits)
   (when (and (arrayp x) (<= (length x) 65536))
     (dotimes (i (length x)) (setf (aref x i) (ldb (byte bits 0) (* (+ i 3) 11400714819323198485))))))
+(defparameter *sweep-broken* nil)
+(defun sweep-kept (name)
+  (dolist (b (sweep-outside))
+    (unless (member b *sweep-broken* :test #'string=)
+      (push b *sweep-broken*)
+      (format t "broken ~A ~A~%" name b))))
 (defun sweep-run (name fn setting set state arrays count at)
   ;; AT gives the arguments of access I. A difference of the state is put back before the next access
   (funcall set)
+  (sweep-kept name)
   (let ((start (funcall state)) (h 0) (o 0) (block 0))
     (dotimes (i count)
       (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil)
       (let* ((args (funcall at i)) (r (sweep-num (apply fn args))) (s (funcall state)))
+        (sweep-kept name)
         (when *sweep-show*
           (when (= block (third *sweep-show*))
             (format t "at ~A ~D ~D~{ ~X~} = ~X events~{ ~A~} state ~{ ~A~}~%" name setting block args r
@@ -206,7 +220,7 @@ class Function:
         return '(list ' + ' '.join(out) + ')'
 
 
-def program(package, functions, lists, settings, variables, places, arrays, stubs):
+def program(package, functions, lists, settings, variables, places, arrays, stubs, stored, only):
     lines = [f'(in-package {package})', LISP]
     for i, (token, answer) in enumerate(stubs):
         lines.append(f"(when (fboundp '{token}) (setf (symbol-function '{token}) "
@@ -223,6 +237,8 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         part = [f'(setf {n} (if (integerp (aref *sweep-first* {lo + j})) (aref *sweep-set* {lo + j}) (aref *sweep-first* {lo + j})))'
                 for j, n in enumerate(names[lo:lo + 12])]
         lines.append(f'(defun sweep-put-{lo // 12} () {" ".join(part)} nil)')
+    lines.append('(defun sweep-outside () (append ' + ' '.join(
+        f'(when (and (integerp {v}) (/= 0 (logand {v} (lognot {m})))) (list "{v}"))' for v, m in stored.items()) + '))')
     parts = range((len(names) + 11) // 12)
     lines.append(f'(defun sweep-put () {" ".join(f"(sweep-put-{p})" for p in parts)} nil)')
     digest = '7'
@@ -236,13 +252,16 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         'nil' if s is None else '(vector ' + ' '.join(map(str, s)) + ')' for s in settings) + '))')
     for f in functions:
         m = re.search(r'(8|16|32|64|128)$', f.name)
+        call = f"(symbol-function '{f.name})"
+        if f.name.lower() in only:
+            call = f"(lambda (&rest args) (if ({only[f.name.lower()]} (first args)) (apply '{f.name} args) 0))"
         args = f.arguments('(aref at i)', int(m.group(1)) if m else 32)
         lines.append(f"""(if (fboundp '{f.name})
   (dotimes (setting {len(settings)})
     (when (or (null *sweep-show*) (and (string= (first *sweep-show*) "{f.name}") (= (second *sweep-show*) setting)))
       (setq *sweep-set* (or (aref *sweep-settings* setting) *sweep-first*))
       (let ((at (if (< setting {FULL}) *sweep-many-{f.addresses}* *sweep-few-{f.addresses}*)))
-        (sweep-run "{f.name}" (symbol-function '{f.name}) setting #'sweep-put #'sweep-state #'sweep-arrays
+        (sweep-run "{f.name}" {call} setting #'sweep-put #'sweep-state #'sweep-arrays
                    (length at) (lambda (i) {args})))))
   (format t "gone {f.name}~%"))""")
     return '\n'.join(lines) + '\n'
@@ -266,6 +285,8 @@ def main() -> int:
     ap.add_argument('--bits', type=int, help='the width of the address (default: the largest :bits of the new text, or 32)')
     ap.add_argument('--settings', type=int, default=48)
     ap.add_argument('--any-order', action='store_true', help='the same events in another order are no difference')
+    ap.add_argument('--stored', action='append', default=[], metavar='VAR=HEX', help='the bits of a variable that are ever set')
+    ap.add_argument('--only', action='append', default=[], metavar='FN=PREDICATE', help='FN only where PREDICATE holds of the address')
     ap.add_argument('--timeout', type=int, default=300)
     ap.add_argument('--keep', type=Path, help='a folder for the two programs')
     args = ap.parse_args()
@@ -357,9 +378,14 @@ def main() -> int:
                 known[key] = len(lists)
                 lists.append(addresses(*key, old, new, rnd))
             f.addresses = known[key]
+        stored = {v.lower(): int(m, 16) for v, m in (x.split('=') for x in args.stored)}
+        only = {f.lower(): p for f, p in (x.split('=') for x in args.only)}
+        for x in [v for v in stored if v not in [w.lower() for w in variables]] + [f for f in only if f not in [g.name.lower() for g in functions]]:
+            print(f'access-sweep: {x} is no variable or function of this sweep', file=sys.stderr)
+            return 2
         settings = [None]
         for k in range(args.settings - 1):
-            settings.append([setting_value(rnd, types[v.lower()], k + 1) for v in variables]
+            settings.append([setting_value(rnd, types[v.lower()], k + 1) & stored.get(v.lower(), -1) for v in variables]
                             + [0 if k % 4 else rnd.randrange(2) for _ in places])
 
         new_files = [str(f) for f in files]
@@ -373,7 +399,7 @@ def main() -> int:
                 old_files.append(str(p))
             else:
                 old_files.append(str(f))
-        text = program(package, functions, lists, settings, variables, places, arrays, stubs)
+        text = program(package, functions, lists, settings, variables, places, arrays, stubs, stored, only)
 
         def both(program_text, tag):
             with concurrent.futures.ThreadPoolExecutor(2) as pool:
@@ -395,6 +421,14 @@ def main() -> int:
               f'{len(variables)} variables, {len(stubs)} device functions as events')
         if left:
             print(f'  not called by themselves, their first argument is no address (--fn NAME does): {" ".join(f.name for f in left)}')
+        for v, m in stored.items():
+            print(f'  taken as given: only the bits {m:X} of {v} are ever set')
+        for f, p in only.items():
+            print(f'  taken as given: {f} is called only where {p} holds')
+        broken = sorted({(side, *line.split()[1:]) for side, out in (('old', o), ('new', n)) for line in out.splitlines()
+                         if line.startswith('broken ')})
+        for side, f, v in broken:
+            print(f'  not so: {f} ({side}) leaves another bit of {v} set')
         for g in gone:
             print(f'  gone: {g} (nobody may call it)')
         if len(lines_o) != len(lines_n) or not lines_o:
@@ -403,7 +437,7 @@ def main() -> int:
         bad = [(a, b) for a, b in zip(lines_o, lines_n) if a[:5] != b[:5] or (a != b and not args.any_order)]
         if not bad:
             print(f'  no difference in {len(lines_o)} blocks')
-            return 0
+            return 1 if broken else 0
         print(f'  {len(bad)} of {len(lines_o)} blocks differ, in {" ".join(sorted({a[1] for a, _ in bad}))}')
         for name in list(dict.fromkeys(a[1] for a, _ in bad))[:4]:
             a = next(x for x, _ in bad if x[1] == name)
