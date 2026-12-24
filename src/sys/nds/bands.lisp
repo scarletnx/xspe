@@ -116,8 +116,8 @@
       (dotimes (i +vram-pages+)
         (let ((e (aref *vram-page* i)))
           (declare (type u32 e))
-          (setf (aref *bands-page* i) (if (= e 0) 0 (+ (- e +vram-store+) +bands-store+)))))))
-  (setq *compose-copied* (logior *compose-copied* marks) *picture-changed* 0)
+          (setf (aref *bands-page* i) (if (= e 0) 0 (+ (- e +vram-store+) +bands-store+))))))
+    (setq *compose-copied* (logior *compose-copied* marks) *picture-changed* 0))
   nil)
 
 (defun bands-marks-seen ()
