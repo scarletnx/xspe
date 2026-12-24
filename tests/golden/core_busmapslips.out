@@ -30,10 +30,6 @@
   DEFBUSMAP T1: CHIP has a :lane: from a multiple of 2 to another, with no :width
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :sizes (8 12) :read (foo off)))
   DEFBUSMAP T1: DEV's :sizes (8 12) are no sizes of an access
-(defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((slot (foo a)))) (ram 0 #x100 :ram 0 :when (= slot 1)))
-  DEFBUSMAP T1: :let SLOT reads the access's A: an address is decoded by lines
-(defbusmap t1 (:bits 16 :sizes (8) :open 0 :let ((off (foo)))) (ram 0 #x100 :ram 0 :when (= off 1)))
-  DEFBUSMAP T1: RAM's :when reads the access's OFF: an address is decoded by lines
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :aligned :odd) (ram 0 #x100 :ram 0))
   DEFBUSMAP T1: :aligned :ODD is not t, :even or :own
 (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat t1-flat) (ram 0 #x100 :ram 0))

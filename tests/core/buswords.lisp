@@ -5,9 +5,8 @@
 
 (in-package :core)
 
-(declaim (type u8 *bw-port* *bw-asked* *bw-dev* *bw-regs*) (type u32 *bw-lost*))
+(declaim (type u8 *bw-port* *bw-dev* *bw-regs*) (type u32 *bw-lost*))
 (defparameter *bw-port* 0)
-(defparameter *bw-asked* 0)
 (defparameter *bw-dev* 0)
 (defparameter *bw-regs* 0)
 (defparameter *bw-lost* 0)
@@ -23,10 +22,8 @@
 (defconstant +bw-rom+ #x20000)
 (defconstant +bw-top+ #x30000)
 
-;; the slot register: counts how often it is asked
-(defun bw-slot ()
-  (setq *bw-asked* (wrap 8 (+ *bw-asked* 1)))
-  (logand *bw-port* 3))
+;; the slot register
+(defun bw-slot () (logand *bw-port* 3))
 (defun bw-chip-read (reg)
   (declare (type u32 reg))
   (wrap 8 (+ #xC0 reg)))
@@ -44,11 +41,11 @@
   0)
 
 ;; a bus of 16 data lines and no address bit 0: slots, two chips on the two halves, a chip that takes words alone
-(defbusmap bw (:bits 24 :sizes (8 16) :order :be :aligned :even :let ((slot (bw-slot)))
+(defbusmap bw (:bits 24 :sizes (8 16) :order :be :aligned :even
                :default (:read (bw-fault a) :write (bw-fault a) :peek 0) :flat (bw-flat #xFFFFFFFF))
-  (rom     #x000000 #x001000 :rom +bw-rom+ :when (= slot 0))
-  (cart    #x000000 #x001000 :rom +bw-rom+ :from #x100 :when (= slot 1))
-  (low     #x000000 #x001000 :ram +bw-ram+ :when (= slot 3))
+  (rom     #x000000 #x001000 :rom +bw-rom+ :when (= (bw-slot) 0))
+  (cart    #x000000 #x001000 :rom +bw-rom+ :from #x100 :when (= (bw-slot) 1))
+  (low     #x000000 #x001000 :ram +bw-ram+ :when (= (bw-slot) 3))
   (ram     #x100000 #x001000 :ram +bw-ram+ :mirror #x800)
   (odd     #xB00000 #x000020 :lane (1 2) :mirror 8 :read (bw-chip-read off) :write (bw-chip-write off v))
   (even    #xB00000 #x000020 :lane (0 2) :read (wrap 8 (+ #xE0 off)) :write :ignored)
@@ -200,12 +197,11 @@
   (declare (type u32 tag x))
   (host-write-udec tag)
   (host-write-string " ") (host-write-hex x 8)
-  (host-write-string " asked ") (host-write-udec *bw-asked*)
   (host-write-string " dev ") (host-write-hex *bw-dev* 2)
   (host-write-string " regs ") (host-write-hex *bw-regs* 2)
   (host-write-string " lost ") (host-write-hex *bw-lost* 6)
   (host-newline)
-  (setq *bw-asked* 0 *bw-dev* 0 *bw-regs* 0 *bw-lost* 0)
+  (setq *bw-dev* 0 *bw-regs* 0 *bw-lost* 0)
   nil)
 
 ;; memory chips of 8 bits on one half of the bus: a card behind the odd bytes, again and again; a cartridge's RAM where registers
@@ -227,7 +223,7 @@
   (dotimes (i #x1200)
     (mem-write 8 (+ +bw-rom+ i) (logand (+ i (ash i -8)) #xFF))
     (mem-write 8 (+ +bw-ram+ i) 0))
-  ;; the slot is asked once an access, and not where no line asks for it
+  ;; the slots: the first, the second, one that is empty; and a line without one
   (bw-line 1 (bw-read8 #x000023))
   (setq *bw-port* 1)
   (bw-line 2 (bw-read8 #x000023))
