@@ -369,8 +369,17 @@
           (ret (+ a (cast T (truncate (cast ("make_unsigned_t" T)
                                        (- (cast ("make_unsigned_t" T) b) (cast ("make_unsigned_t" T) a))) 2))))))
     (:function "midpoint" ((a T) (b T)) T
-      (:clause "[numeric.ops.midpoint]" :template ((:type T :is "floating_point")) :constexpr t :noexcept t :refused
-        "one inexact operation needs the least normal value"))
+      (:clause "[numeric.ops.midpoint]" :template ((:type T :is "floating_point")) :constexpr t :noexcept t)
+      ;; one inexact operation: the sum is halved where it cannot overflow, and no number below twice the least
+      ;; normal one is halved
+      (let ((x (if (< a 0) (- a) a)) (y (if (< b 0) (- b) b))
+            (least (op "*" (intrinsic :float-limit T (text "min")) (cast T 2)))
+            (greatest (op "/" (max-of T) (cast T 2))))
+        (declare (type T x y least greatest))
+        (cond ((and (<= x greatest) (<= y greatest)) (ret (op "/" (+ a b) (cast T 2))))
+              ((< x least) (ret (+ a (op "/" b (cast T 2)))))
+              ((< y least) (ret (+ (op "/" a (cast T 2)) b)))
+              (t (ret (+ (op "/" a (cast T 2)) (op "/" b (cast T 2))))))))
     (:function "midpoint" ((a (:ptr T)) (b (:ptr T))) (:ptr T)
       (:clause "[numeric.ops.midpoint]" :template ((:type T)) :constexpr t :requires ("is_object_v" T))
       (ret (p+ a (truncate (p- b a) 2))))
