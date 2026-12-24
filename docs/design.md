@@ -393,6 +393,7 @@ src/isa/uxn       Uxn, the 8-bit stack machine of Varvara: the 256 opcodes from 
                   modes, a Uxntal assembler; a guest (its machine: src/sys/varvara), and a host for C
                   (src/isel/aot.lisp + src/isel/uxn.lisp)
 src/isa/uxnscreen what Varvara's Screen draws by a control byte: rectangles and sprites as instructions
+src/isa/vecbeam   a vector screen's beam: the integrators' step, a segment's walk and its dots as instructions
 src/isa/bf        brainfuck: the cell width, the tape length and the end of input as models of one
                   description (Müller's compiler and interpreter, and three others); a guest, the CPU only
 src/isa/malbolge  Malbolge: the 10-trit machine of 1998 and Malbolge Unshackled (3-adic values to a bound of
