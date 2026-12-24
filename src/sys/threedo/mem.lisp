@@ -1,6 +1,5 @@
 ;;;; mem.lisp - 3DO 32-bit memory map, cycle clock and ARM60 (XSPE_A32_BUS) bus callbacks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 3DO physical address map:
 ;;;;   $00000000-$001FFFFF  2 MiB DRAM (boot ROM overlay when *ROM-OVERLAY* = 1)
@@ -39,22 +38,24 @@
     (setq *line-cycle* lc))
   nil)
 
-(defun td-peek8 (a)
-  "side-effect-free 8-bit read from 3DO physical address A"
-  (declare (type u32 a))
-  (cond
-    ((and (< a *rom-size*) (= *rom-overlay* 1))
-     (mem-read 8 (+ +rom+ a)))
-    ((< a +dram-size+)
-     (mem-read 8 (+ +dram+ a)))
-    ((and (>= a #x00200000) (< a #x00300000))
-     (mem-read 8 (+ +vram+ (- a #x00200000))))
-    ((and (>= a #x03000000) (< a (+ #x03000000 *rom-size*)))
-     (mem-read 8 (+ +rom+ (- a #x03000000))))
-    ((and (>= a #x03140000) (< a #x03160000))
-     (mem-read 8 (+ +nvram+ (ash (- a #x03140000) -2))))
-    (t 0)))
+;; The boot ROM lies over DRAM while the overlay holds, for reads alone. NVRAM has a byte every four: an
+;; access of 32 bits there is one of that byte. An ASIC register read narrower than 32 bits is a byte lane.
+(defbusmap td-map (:bits 32 :sizes (8 16 32) :order :le :aligned t :peek ((8 td-peek8))
+                   :default (:read (progn (setq *unmapped* (wrap 32 (+ *unmapped* 1))) 0)
+                             :write (setq *unmapped* (wrap 32 (+ *unmapped* 1)))
+                             :peek 0))
+  (overlay #x00000000 #x100000000 :rom +rom+ :limit *rom-size* :when (= *rom-overlay* 1))
+  (dram    #x00000000 #x00200000 :ram +dram+)
+  (vram    #x00200000 #x00100000 :ram +vram+)
+  (rom     #x03000000 #xFD000000 :rom +rom+ :limit *rom-size*)
+  (nvram   #x03140000 #x00020000 :read (mem-read 8 (+ +nvram+ (ash off -2)))
+                                 :write (mem-write 8 (+ +nvram+ (ash off -2)) (logand v #xFF)) :quiet t)
+  (madam   #x03300000 #x00100000 :read (ash (madam-read32 off) (- (* 8 (logand a 3))))
+                                 :write (madam-write32 off v))
+  (clio    #x03400000 #x00100000 :read (ash (clio-read32 off) (- (* 8 (logand a 3))))
+                                 :write (clio-write32 off v)))
 
+;;; BY HAND (#1259): a 32-bit peek reads MADAM and CLIO, an 8-bit one does not. Wanted: a peek of a line by size.
 (defun td-peek32 (a)
   "side-effect-free little-endian 32-bit read from 3DO physical address A"
   (declare (type u32 a))
@@ -71,26 +72,10 @@
                (ash (td-peek8 (+ al 2)) 16)
                (ash (td-peek8 (+ al 3)) 24))))))
 
+;; 16 and 32 bits are aligned down; 16 bits are two bytes, each decoded again
 (defun td-read8 (a)
   (declare (type u32 a))
-  (cond
-    ((and (< a *rom-size*) (= *rom-overlay* 1))
-     (mem-read 8 (+ +rom+ a)))
-    ((< a +dram-size+)
-     (mem-read 8 (+ +dram+ a)))
-    ((and (>= a #x00200000) (< a #x00300000))
-     (mem-read 8 (+ +vram+ (- a #x00200000))))
-    ((and (>= a #x03000000) (< a (+ #x03000000 *rom-size*)))
-     (mem-read 8 (+ +rom+ (- a #x03000000))))
-    ((and (>= a #x03140000) (< a #x03160000))
-     (mem-read 8 (+ +nvram+ (ash (- a #x03140000) -2))))
-    ((and (>= a #x03300000) (< a #x03400000))
-     (logand (ash (madam-read32 (- a #x03300000)) (- (* 8 (logand a 3)))) #xFF))
-    ((and (>= a #x03400000) (< a #x03500000))
-     (logand (ash (clio-read32 (- a #x03400000)) (- (* 8 (logand a 3)))) #xFF))
-    (t
-     (setq *unmapped* (wrap 32 (+ *unmapped* 1)))
-     0)))
+  (td-map-read8 a))
 
 (defun td-read16 (a)
   (declare (type u32 a))
@@ -101,42 +86,11 @@
 
 (defun td-read32 (a)
   (declare (type u32 a))
-  (let ((al (logand a #xFFFFFFFC)))
-    (declare (type u32 al))
-    (cond
-      ((and (< (+ al 3) *rom-size*) (= *rom-overlay* 1))
-       (mem-read 32 (+ +rom+ al) :le))
-      ((< (+ al 3) +dram-size+)
-       (mem-read 32 (+ +dram+ al) :le))
-      ((and (>= al #x00200000) (< (+ al 3) #x00300000))
-       (mem-read 32 (+ +vram+ (- al #x00200000)) :le))
-      ((and (>= al #x03000000) (< (+ al 3) (+ #x03000000 *rom-size*)))
-       (mem-read 32 (+ +rom+ (- al #x03000000)) :le))
-      ((and (>= al #x03140000) (< al #x03160000))
-       (mem-read 8 (+ +nvram+ (ash (- al #x03140000) -2))))
-      ((and (>= al #x03300000) (< al #x03400000))
-       (madam-read32 (- al #x03300000)))
-      ((and (>= al #x03400000) (< al #x03500000))
-       (clio-read32 (- al #x03400000)))
-      (t
-       (setq *unmapped* (wrap 32 (+ *unmapped* 1)))
-       0))))
+  (td-map-read32 (logand a #xFFFFFFFC)))
 
 (defun td-write8 (a v)
   (declare (type u32 a) (type u8 v))
-  (cond
-    ((< a +dram-size+)
-     (mem-write 8 (+ +dram+ a) v))
-    ((and (>= a #x00200000) (< a #x00300000))
-     (mem-write 8 (+ +vram+ (- a #x00200000)) v))
-    ((and (>= a #x03140000) (< a #x03160000))
-     (mem-write 8 (+ +nvram+ (ash (- a #x03140000) -2)) v))
-    ((and (>= a #x03300000) (< a #x03400000))
-     (madam-write32 (- a #x03300000) v))
-    ((and (>= a #x03400000) (< a #x03500000))
-     (clio-write32 (- a #x03400000) v))
-    (t
-     (setq *unmapped* (wrap 32 (+ *unmapped* 1)))))
+  (td-map-write8 a v)
   nil)
 
 (defun td-write16 (a v)
@@ -149,21 +103,7 @@
 
 (defun td-write32 (a v)
   (declare (type u32 a v))
-  (let ((al (logand a #xFFFFFFFC)))
-    (declare (type u32 al))
-    (cond
-      ((< (+ al 3) +dram-size+)
-       (mem-write 32 (+ +dram+ al) v :le))
-      ((and (>= al #x00200000) (< (+ al 3) #x00300000))
-       (mem-write 32 (+ +vram+ (- al #x00200000)) v :le))
-      ((and (>= al #x03140000) (< al #x03160000))
-       (mem-write 8 (+ +nvram+ (ash (- al #x03140000) -2)) (logand v #xFF)))
-      ((and (>= al #x03300000) (< al #x03400000))
-       (madam-write32 (- al #x03300000) v))
-      ((and (>= al #x03400000) (< al #x03500000))
-       (clio-write32 (- al #x03400000) v))
-      (t
-       (setq *unmapped* (wrap 32 (+ *unmapped* 1))))))
+  (td-map-write32 (logand a #xFFFFFFFC) v)
   nil)
 
 ;;; ---- ARM60 bus callbacks (src/isa/a32/bus.lisp) -------------------------------------
