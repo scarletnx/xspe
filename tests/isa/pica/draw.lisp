@@ -9,7 +9,7 @@
 
 (defpackage :pica-draw-test
   (:use :cl :core :isa.pica)
-  (:import-from :isa.pica #:pica-pix #:pica-pix-unassigned #:pica-pix-step #:pf #:pf-p #:pf-c #:pf-at #:pf-base #:pf-word #:pf-bytes
+  (:import-from :isa.pica #:pica-tri #:pica-tri-unassigned #:pica-tri-step #:pica-pix #:pica-pix-unassigned #:pica-pix-step #:pf #:pf-p #:pf-c #:pf-at #:pf-base #:pf-word #:pf-bytes
                 #:pf-half #:pf-bx #:pf-by #:pf-raw))
 (in-package :pica-draw-test)
 
@@ -17,7 +17,9 @@
 (declaim (type u64 *seed*) (type u32 *plant* *out* *fault*))
 (defparameter *seed* 88172645463325252)
 (defparameter *plant* 0 "0 none; 1 reads 256 bytes off, 2 half the memory off, 3 another memory")
-(defparameter *out* 255 "the stage that is left out") (defparameter *fault* 255 "the stage whose result has a bit turned over")
+(defparameter *out* 255 "the stage of PICA-PIX that is left out") (defparameter *fault* 255 "the one whose result has a bit turned over")
+(defparameter *tri-out* 255 "the same of PICA-TRI") (defparameter *tri-fault* 255)
+(defparameter *ran* 0 "the pixels that the instructions stored, over all")
 
 (defun random-64 ()
   (let ((x *seed*))
@@ -27,14 +29,6 @@
 (defun below (n) (declare (type u32 n)) (wrap 32 (mod (ash (random-64) -20) n)))
 (defun word () (wrap 32 (ash (random-64) -16)))
 
-(defun isa.pica:pica-read32 (pa)
-  (declare (type u32 pa))
-  (let ((a (case *plant* (1 (logxor pa 256)) (2 (logxor pa #x04000000)) (3 (logxor pa #x80000000)) (otherwise pa))))
-    (declare (type u32 a))
-    (let ((h (wrap 32 (* (logxor a #x9E3779B9) #x2545F491))))
-      (declare (type u32 h))
-      (wrap 32 (* (logxor h (ash h -15)) #x6C078965)))))
-
 ;;; ---- the executor, with a stage left out or spoiled ----------------------------------------------
 
 (define-executor step-of pica-pix :illegal pica-pix-unassigned :parts ((stage 8) (value 32)))
@@ -43,14 +37,7 @@
   (declare (type pf p) (type u8 stage) (type u32 value))
   (unless (= stage *out*)
     (step-of p stage value)
-    (when (= stage *fault*)
-      (cond ((= stage 0) (setf (pf-base p) (logxor (pf-base p) 64)))
-            ((= stage 1) (setf (pf-at p) (logxor (pf-at p) 1)))
-            ((= stage 2) (setf (pf-word p) (logxor (pf-word p) 8)))
-            ((and (>= stage 24) (< stage 30)) (setf (pf-raw p) (logxor (pf-raw p) 1)))
-            ((= stage 41) (setf (aref (pf-c p) 3) (logxor (aref (pf-c p) 3) 1)))
-            ((= stage 42) (setf (aref (pf-c p) 3) (logxor (aref (pf-c p) 3) 1)))
-            (t (setf (aref (pf-c p) 0) (logxor (aref (pf-c p) 0) 1))))))
+    (when (= stage *fault*) (pix-fault p stage)))
   nil)
 
 ;;; ---- a state, both ways --------------------------------------------------------------------------
@@ -90,8 +77,7 @@
 
 (defun say (name value) (host-write-string name) (host-write-udec value) (host-write-string (string #\Newline)))
 
-(defun main ()
-  (say "states that differ: " (differ))
+(defun codec-plants ()
   (let ((stages #(0 1 2 16 17 18 19 20 21 24 25 26 27 28 29 32 33 34 35 36 37 38 40 41 42))
         (planted 0) (found 0))
     (declare (type u32 planted found))
@@ -99,7 +85,6 @@
       (let ((s (aref stages i)))
         (declare (type u32 s))
         (dotimes (kind 2)
-          ;; a stage that writes nothing but zeroes, left out, leaves the colour before it: the formats that are none
           (setq *out* (if (= kind 0) s 255) *fault* (if (= kind 1) s 255) planted (+ planted 1))
           (if (= (seen) 1) (setq found (+ found 1)) (say (if (= kind 0) "not seen without stage " "not seen with a bit turned in stage ") s)))))
     (setq *out* 255 *fault* 255)
@@ -109,4 +94,12 @@
     (setq *plant* 0)
     (say "planted: " planted)
     (say "found: " found))
+  nil)
+
+(defun main ()
+  (say "states that differ: " (differ))
+  (say "triangles that differ: " (triangles-apart +triangles+))
+  (say "pixels they stored: " *ran*)
+  (codec-plants)
+  (triangle-plants)
   nil)

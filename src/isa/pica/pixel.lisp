@@ -10,7 +10,7 @@
 ;; a 32-bit word: the texture format, or nothing
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun pf-encoding (stage word)
-    (format nil "~8,'0B ~A" stage (ecase word (tfmt "---------------------------- n:4") (none "--------------------------------")))))
+    (format nil "~8,'0B ~A" stage (ecase word (tfmt "---------------------------- n:4") (word "v:32") (none "--------------------------------")))))
 
 (defmacro defpf (name stage word doc &body body)
   `(definsn pica-pix ,name ,(pf-encoding stage word) (:doc ,doc) ,@body))
@@ -128,12 +128,6 @@
 
 ;;; ---- and the functions that the tree calls ----------------------------------------------------
 
-(defun pica-pix-unassigned (p stage value)
-  (declare (type pf p) (type u8 stage) (type u32 value) (ignore p value))
-  (error "no rule of the PICA's pixel is at stage ~D" stage))
-(declaim (notinline pica-pix-step))
-(define-executor pica-pix-step pica-pix :illegal pica-pix-unassigned :parts ((stage 8) (value 32)))
-
 (defmacro pf-run (p name &optional (word 0))
   "one instruction of PICA-PIX on P"
   `(pica-pix-step ,p (wrap 8 (ash ,(insn-match (find-insn 'pica-pix name)) -32))
@@ -142,7 +136,7 @@
 (declaim (type pf *pica-pf*))
 (defvar *pica-pf* (make-pf))
 
-(defun pf-colour (p)
+(defun pf-rgba (p)
   "the colour in C as #xAABBGGRR"
   (declare (type pf p))
   (logior (aref (pf-c p) 0) (ash (aref (pf-c p) 1) 8) (ash (aref (pf-c p) 2) 16) (ash (aref (pf-c p) 3) 24)))
@@ -152,7 +146,7 @@
   (setf (pf-raw p) v)
   (case n (0 (pf-run p rgba8)) (1 (pf-run p rgb8)) (2 (pf-run p rgb565)) (3 (pf-run p rgb5a1)) (4 (pf-run p rgba4))
         (otherwise (pf-run p no-colour)))
-  (pf-colour p))
+  (pf-rgba p))
 
 (defun pica-pixel-decode (n v)
   "a pixel of colour buffer format N (its bytes as a little-endian value V) as #xAABBGGRR (common/color.h)"
@@ -176,7 +170,7 @@
     (declare (type pf p))
     (setf (pf-raw p) lo (pf-raw2 p) hi (pf-bx p) x (pf-by p) y (aref (pf-c p) 3) 0)
     (pf-run p etc1)
-    (pf-colour p)))
+    (pf-rgba p)))
 
 (defun pf-texel (p n)
   "the texel (TX, TY) of P's texture of format N into C"
@@ -210,4 +204,4 @@
     (declare (type pf p))
     (setf (pf-address p) address (pf-width p) width (pf-tx p) x (pf-ty p) y)
     (pf-texel p n)
-    (pf-colour p)))
+    (pf-rgba p)))

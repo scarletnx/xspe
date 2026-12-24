@@ -25,8 +25,12 @@ marked *(unverified)*.
 | `sem.lisp` | the 39 instructions of pica.decode: arithmetic (formats 1, 1i, 1c, 5, 5i) and flow control (formats 2, 3) |
 | `exec.lisp` | the decoder, the executor, `pica-step` with the scopes' closing, `pica-run` |
 | `asm.lisp` | `pica-assemble`, `pica-opdesc-word`, `pica-disassemble` |
-| `frag.lisp` | the fragment units: the TEV operation, its scale and the blend as declared expressions (`*pica-tev-op-expr*`, `*pica-tev-scale-expr*`, `*pica-blend-expr*`) and the functions made from them; the operand modifiers, the six stages (`pica-tev`), fog, the comparisons, stencil actions, logic ops |
-| `raster.lisp` | the reference PICA200: a batch's triangles clipped, rasterized at pixel centres in 12.4 and coloured into the buffers in memory (`pica-raster-batch`) |
+| `frag.lisp` | the fragment's equations as declared expressions: the TEV operation and its scale, the blend and its factors (`*pica-tev-op-expr*`, `*pica-tev-scale-expr*`, `*pica-blend-expr*`, `*pica-blend-factor-expr*`), and the functions made from them |
+| `rstate.lisp` | the reference's state and its two ISAs: a triangle's and a row's (`PICA-TRI`), a texel's and a pixel's (`PICA-PIX`) |
+| `pixel.lisp` | `PICA-PIX`: where a texel lies, the buffer and texture formats, ETC1; `pica-texel`, `pica-pixel-decode` and `pica-pixel-encode` run them |
+| `prim.lisp` | `PICA-TRI`: the quaternions, the clipping, the screen, culling, the box, the fill rule, a row |
+| `frag-rules.lisp` | `PICA-PIX`: coverage, weights, depth, colour, textures, the six TEV stages, alpha, fog, stencil and depth, blending, logic op, masks |
+| `raster.lisp` | the reference PICA200: the order the instructions run in, and what is fetched from and stored to memory between them (`pica-raster-batch`) |
 | `splan.lisp` | the state planner: wanted abstract gfx state to register values, by inverting `pica-derive` with core's probes (`pica-state-plan`); what no register value gives is refused by name |
 | `cost.lisp` | the `:role :gpu` cost model `pica200` (pixel, shader instruction, setup, register write); every figure an open gap (refs.md [PICAGAPS]) |
 | `list.lisp` | the command list writer, the inverse of `cmd.lisp`'s reader (`pica-list-put`, `pica-list-head`, `pica-list-finish`); a GPU-host file only |
