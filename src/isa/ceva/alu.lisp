@@ -46,9 +46,8 @@
     ((9 11)  (ceva-sext32-40 (ash u16val 16)))
     (t       u16val)))
 
-(defun ceva-do-alm (cpu op val40 ax)
+(defsemantics ceva ceva-do-alm ((op (unsigned-byte 4)) (val40 (unsigned-byte 64)) (ax (unsigned-byte 1)))
   "Execute Alm/Alu operation OP (0..15) with 40-bit operand VAL40 and Ax (0=a0, 1=a1)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) op ax) (type (unsigned-byte 64) val40))
   (let ((acc (ceva-get-ax cpu ax))
         (a (logand val40 #xFFFFFFFFFF)))
     (case (logand op #xF)
@@ -85,9 +84,8 @@
          (ceva-do-mul cpu 0 1 1)))
       (t 0))))
 
-(defun ceva-do-alb (cpu op imm16 bv)
+(defsemantics ceva ceva-do-alb ((op (unsigned-byte 3)) (imm16 (unsigned-byte 16)) (bv (unsigned-byte 16)))
   "Execute Alb bit/word op OP (0..7) on 16-bit BV with IMM16 -> (values result modified-p)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) op) (type (unsigned-byte 16) imm16 bv))
   (let ((res 0) (modp t))
     (case (logand op 7)
       (0 (setq res (logior imm16 bv)) (ceva-set-st0-bit cpu 10 (logand (ash res -15) 1)))
@@ -111,9 +109,8 @@
     (ceva-set-st0-bit cpu 11 (if (= res 0) 1 0))
     (values res modp)))
 
-(defun ceva-do-moda (cpu op ab-idx cond)
+(defsemantics ceva ceva-do-moda ((op (unsigned-byte 4)) (ab-idx (unsigned-byte 2)) (cond (unsigned-byte 4)))
   "Execute Moda4/Moda3 operation OP on Ab accumulator AB-IDX when COND passes."
-  (declare (type ceva cpu) (type (unsigned-byte 8) op ab-idx cond))
   (when (ceva-cond-p cpu cond)
     (let ((v (ceva-get-ab cpu ab-idx)))
       (case (logand op #xF)
@@ -252,36 +249,12 @@
 (defceva sub_imm8_a1 (:asm imm8) (ceva-sat-set-a1-inline (ceva-addsub40 cpu (reg a1) imm8 1)))
 (defceva mov_imm8_a1l (:asm imm8) (ceva-sat-set-a1-inline imm8))
 
-(defun ceva-read-alm-reg5 (cpu op r5)
-  (declare (type ceva cpu) (type (unsigned-byte 8) op r5))
-  (let ((i (logand r5 #x1F))
-        (logic-p (or (= op 0) (= op 1) (= op 2) (= op 4) (= op 5))))
-    (cond
-      ((and (= i 11) logic-p) (ceva-product-bus40 cpu 0))
-      ((= i 11) (logand (ceva-product-bus40 cpu 0) #xFFFFFFFFFF))
-      ((and (= i 24) logic-p) (ceva-a0 cpu))
-      ((and (= i 25) logic-p) (ceva-a1 cpu))
-      ((= i 24) (ceva-a0 cpu))
-      ((= i 25) (ceva-a1 cpu))
-      (t (ceva-alm-extend op (ceva-read-reg5 cpu r5))))))
-
-(defun ceva-read-exp-reg5 (cpu r5)
-  (declare (type ceva cpu) (type (unsigned-byte 8) r5))
+(defsemantics ceva ceva-read-exp-reg5 ((r5 (unsigned-byte 8)))
   (let ((i (logand r5 #x1F)))
     (cond ((= i 24) (ceva-a0 cpu))
           ((= i 25) (ceva-a1 cpu))
           ((= i 11) (ceva-product-bus40 cpu 0))
           (t (ceva-sext32-40 (ash (ceva-read-reg5 cpu r5) 16))))))
-
-(defun ceva-do-divs (cpu da ax)
-  (declare (type ceva cpu) (type (unsigned-byte 16) da) (type (unsigned-byte 8) ax))
-  (let* ((db (ceva-get-ax cpu ax))
-         (sub40 (logand (- db (ash da 15)) #xFFFFFFFFFF)))
-    (if (logbitp 39 sub40)
-        (let ((r (logand (ash db 1) #xFFFFFFFFFF)))
-          (ceva-set-acc-flags cpu r) (ceva-set-ax cpu ax r))
-        (let ((r (logand (+ (ash sub40 1) 1) #xFFFFFFFFFF)))
-          (ceva-set-acc-flags cpu r) (ceva-set-ax cpu ax r)))))
 
 (defceva norm (:asm ax rn stepzids) 
   (let* ((v (ceva-get-ax cpu ax)) (sv (ceva-exp40 v))) (ceva-dmem-write cpu (ceva-rn-step cpu rn stepzids) sv) (ceva-sat-and-set-ax cpu ax (ceva-shift40 cpu v sv))))
@@ -293,7 +266,17 @@
   (ceva-do-alm cpu alm (ceva-alm-extend alm (ceva-dmem-read cpu (ceva-rn-step cpu rn stepzids))) ax))
 
 (defceva alm_2 (:asm alm register ax) 
-  (ceva-do-alm cpu alm (ceva-read-alm-reg5 cpu alm register) ax))
+  (ceva-do-alm cpu alm (let ((op alm) (r5 register))
+                         (let ((i (logand r5 #x1F))
+                               (logic-p (or (= op 0) (= op 1) (= op 2) (= op 4) (= op 5))))
+                           (cond
+                             ((and (= i 11) logic-p) (ceva-product-bus40 cpu 0))
+                             ((= i 11) (logand (ceva-product-bus40 cpu 0) #xFFFFFFFFFF))
+                             ((and (= i 24) logic-p) (ceva-a0 cpu))
+                             ((and (= i 25) logic-p) (ceva-a1 cpu))
+                             ((= i 24) (ceva-a0 cpu))
+                             ((= i 25) (ceva-a1 cpu))
+                             (t (ceva-alm-extend op (ceva-read-reg5 cpu r5)))))) ax))
 
 (defceva alm_r6 (:asm ax) 
   (ceva-do-alm cpu 0 (ceva-alm-extend 0 (aref (ceva-r cpu) 6)) ax))
@@ -587,7 +570,14 @@
   (let ((v (ceva-sat40 cpu (ceva-get-ax cpu ax)))) (ceva-set-acc-flags cpu v) (ceva-set-ax cpu ax1 v)))
 
 (defceva divs (:asm memimm8 ax) 
-  (ceva-do-divs cpu (ceva-read-memimm8 cpu memimm8) ax))
+  (let ((da (ceva-read-memimm8 cpu memimm8)))
+    (let* ((db (ceva-get-ax cpu ax))
+           (sub40 (logand (- db (ash da 15)) #xFFFFFFFFFF)))
+      (if (logbitp 39 sub40)
+          (let ((r (logand (ash db 1) #xFFFFFFFFFF)))
+            (ceva-set-acc-flags cpu r) (ceva-set-ax cpu ax r))
+          (let ((r (logand (+ (ash sub40 1) 1) #xFFFFFFFFFF)))
+            (ceva-set-acc-flags cpu r) (ceva-set-ax cpu ax r))))))
 
 (defceva cmp (:asm ax bx) 
   (ceva-set-acc-flags cpu (ceva-addsub40 cpu (ceva-get-ab cpu bx) (ceva-get-ax cpu ax) 1)))
