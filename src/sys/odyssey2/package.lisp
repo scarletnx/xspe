@@ -8,6 +8,6 @@
     #:*frame-limit* #:*insn-limit* #:*o2-stop* #:*hash-every* #:*audio-on*
     #:*audio-samples* #:*audio-nonzero* #:*vdc-regs* #:*rom-bank* #:*rom-size*
     #:+screen-w+ #:+screen-h+ #:+bios-rom+ #:+cart-rom+ #:+xram+
-    #:o2-clock-usec #:o2-size #:o2-pixel #:o2-frame-hash #:o2-show #:o2-frame
+    #:o2-clock-usec #:o2-size #:o2-line #:o2-pixel #:o2-frame-hash #:o2-show #:o2-frame
     #:o2-peek8 #:o2-vdc-read #:o2-vdc-write #:o2-vdc-render
     #:o2-power-on #:o2-step #:o2-run #:rom-load #:rom-load-bytes))

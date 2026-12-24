@@ -335,6 +335,7 @@ the regions layout on Windows yet.
 src/core          the shared vocabulary: types, bits, floats, vectors, memory, ISAs, gfx, audio, crypto, costs, host
 src/lib           file formats any machine may use: ELF, ISO 9660, inflate, guest structs (cryptographic modes in src/core/crypto); the audio
                   state's output (audout.lisp)
+src/isa/i8244     the picture of Intel's 8244/8245 as layers and sprites (DEFLAYERS)
 src/isa/ppc       PowerPC (64-bit + VMX) and its CPU models (model/cell.lisp)
 src/isa/spu       the SPU and MFC
 src/isa/rsx       the RSX (GPU): methods on the abstract graphics state, the FIFO
