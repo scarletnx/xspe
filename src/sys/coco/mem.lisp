@@ -1,6 +1,5 @@
 ;;;; mem.lisp - TRS-80 Color Computer memory map: dual MC6821 PIAs, MC6883 SAM, and 6809 bus.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.coco)
 
@@ -9,6 +8,7 @@
         (m6809-firq *cpu*) (pia-irq-p *pia1*))
   nil)
 
+;;; BY HAND (#1259): the SAM's registers, set and cleared by the address's low bit. Wanted: DEFDEVICE.
 (defun sam-write (addr)
   "update MC6883 SAM control bits from write to FFC0h-FFDFh (even clears bit, odd sets bit)"
   (declare (type u16 addr))
@@ -32,54 +32,24 @@
       (t nil)))
   nil)
 
-(defun coco-peek8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((and (>= addr #x8000) (< addr #xFF00) (= *sam-allram* 0) (> *rom-size* 0)
-          (>= addr #xC000))
-     (mem-read 8 (+ +rom+ (mod (- addr #xC000) *rom-size*))))
-    (t (mem-read 8 (+ +ram+ addr)))))
+;;; ---- 6809 bus (src/isa/m6809) ------------------------------------------------------------------
 
-(defun coco-bus-read8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((and (>= addr #xFF00) (< addr #xFF20))
-     (let ((v (pia-read *pia0* (logand addr 3))))
-       (declare (type u8 v))
-       (coco-update-irqs)
-       v))
-    ((and (>= addr #xFF20) (< addr #xFF40))
-     (let ((v (pia-read *pia1* (logand addr 3))))
-       (declare (type u8 v))
-       (coco-update-irqs)
-       v))
-    ((and (>= addr #xC000) (< addr #xFF00) (= *sam-allram* 0) (> *rom-size* 0))
-     (mem-read 8 (+ +rom+ (mod (- addr #xC000) *rom-size*))))
-    (t (mem-read 8 (+ +ram+ addr)))))
-
-(defun coco-bus-write8 (addr val)
-  (declare (type u16 addr) (type u8 val))
-  (cond
-    ((and (>= addr #xFF00) (< addr #xFF20))
-     (pia-write *pia0* (logand addr 3) val)
-     (coco-update-irqs))
-    ((and (>= addr #xFF20) (< addr #xFF40))
-     (pia-write *pia1* (logand addr 3) val)
-     (setq *vdg-ctrl* (logand (pia-out-b *pia1*) #xF8))
-     (coco-dac-update)
-     (coco-update-irqs))
-    ((and (>= addr #xFFC0) (< addr #xFFE0))
-     (sam-write addr))
-    (t
-     (mark-picture-page *ram-marks* 512 addr)
-     (mem-write 8 (+ +ram+ addr) val)))
+(defun coco-pia1-write (reg v)
+  "PIA1's register REG takes V: its port B is the VDG's mode, its port A and CB2 the DAC"
+  (declare (type u8 reg v))
+  (pia-write *pia1* reg v)
+  (setq *vdg-ctrl* (logand (pia-out-b *pia1*) #xF8))
+  (coco-dac-update)
   nil)
 
-(defun isa.m6809:m6809-bus-read8 (a)
-  (declare (type u32 a))
-  (coco-bus-read8 (logand a #xFFFF)))
-
-(defun isa.m6809:m6809-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (coco-bus-write8 (logand a #xFFFF) v)
-  nil)
+;; A peek of a PIA's window reads the RAM under it. The vectors (FFF2h-FFFFh) read the RAM, ROM or not.
+(defbusmap coco-bus (:bits 16 :sizes (8) :open #xFF :peek ((8 coco-peek8)) :for ((isa.m6809::m6809-bus)))
+  (pia0  #xFF00 #x20 :mirror 4 :read (pia-read *pia0* off) :write (pia-write *pia0* off v) :after (coco-update-irqs)
+         :peek (mem-read 8 (+ +ram+ a)))
+  (pia1  #xFF20 #x20 :mirror 4 :read (pia-read *pia1* off) :write (coco-pia1-write off v) :after (coco-update-irqs)
+         :peek (mem-read 8 (+ +ram+ a)))
+  (sam   #xFFC0 #x20 :write (sam-write a))
+  ;; what reaches the RAM marks the picture's page first
+  (marks #x0000 #x10000 :write (mark-picture-page *ram-marks* 512 a) :also t)
+  (rom   #xC000 #x3F00 :rom +rom+ :wraps *rom-size* :when (and (= *sam-allram* 0) (> *rom-size* 0)))
+  (ram   #x0000 #x10000 :ram +ram+))
