@@ -201,7 +201,11 @@
           ((< addr #x200000) (mem-read 16 (+ +ram+ (logand addr #xFFFE))))
           ((< addr #x300000) (logior (ash (prom-bank-read8 (- addr #x200000)) 8)
                                      (prom-bank-read8 (- (+ addr 1) #x200000))))
+          ((< addr #x320000) (logior (ash *p1-cnt* 8) *dipsw*))
+          ((< addr #x340000) (logior (ash *sound-reply* 8) #xFF)) ; the Z80's last answer, not caught up
+          ((< addr #x3C0000) (ng-read16 addr))
           ((and (>= addr #x400000) (< addr #x800000)) (pal-read16 (ash (logand addr #x1FFE) -1)))
+          ((and (>= addr #x800000) (< addr #xC00000)) (logior #xFF00 (mem-read 8 (+ +memcard+ (ash (logand addr #xFFE) -1)))))
           ((and (>= addr #xC00000) (< addr #xD00000))
            (if (> *bios-size* 0)
                (mem-read 16 (+ +bios+ (mod (logand addr #x1FFFE) *bios-size*)))
