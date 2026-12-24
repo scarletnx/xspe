@@ -50,6 +50,25 @@ items: 11 2 2 0
 30: 0FF, step 1, address 000000
 30: 0FF, step 2, address 000000
 30: 0FF, step 3, address 000000
+31: 000, step 1, address 000000
+31: 000, step 2, address 000012
+31: 000, step 3, address 000312
+31: 000, step 4, address 000712
+31: 000, step 0, address 730712
+32: 000, step 1, address 730712
+32: 000, step 2, address 000012
+32: 000, step 0, address 000012
+33: 001, step 1, address 000012
+33: 000, step 0, address 000005
+34: 001, step 1, address 000005
+34: 0FF, step 2, address 000005
+34: 000, step 0, address 00001A
+35: 0FF, step 1, address 00001A
+35: 0FF, step 2, address 00001A
+35: 000, step 0, address 00001A
+36: 002, step 0, address 000000
+36: 000, step 0, address 000000
+37: 000, step 0, address 000000
 packet: 70014345
 packet: 070F7D9A
 packet: 00000000

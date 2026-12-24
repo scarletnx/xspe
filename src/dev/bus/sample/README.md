@@ -7,5 +7,5 @@ Instructional template showing how to model a reusable bus or bridge under `src/
 
 - **Layout & package:** Declare `:dev.bus.sample` in `package.lisp` and list files in `files.cmake` ([src/dev/README.md](../../README.md)).
 - **Declarative decoding & routing:** Derive from `:dev` ([src/dev/dev/dev.lisp](../../dev/dev.lisp)), keep slot/window tables fixed-size and allocation-free, and report unmapped accesses once via `dev-refuse`.
-- **Abstract bus interface:** CPU-to-memory bus routing uses `defbus` / `defbusmap` in [src/core/bus.lisp](../../../core/bus.lisp) (see [docs/bus.md](../../../../docs/bus.md)).
+- **Abstract bus interface:** CPU-to-memory bus routing uses `defbus` ([src/core/bus.lisp](../../../core/bus.lisp)) and `defbusmap` ([src/core/busmap.lisp](../../../core/busmap.lisp)) (see [docs/bus.md](../../../../docs/bus.md)).
 - **No `machine.cmake` or host specifics:** Board address maps belong in `src/sys/<machine>/`.
