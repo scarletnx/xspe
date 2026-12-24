@@ -175,7 +175,8 @@
        (:ctor ((s "const_pointer") (n "size_type")) (:constexpr t) (:init ("data_" s) ("size_" n)))
        (:ctor ((n :nullptr)) (:deleted t))
        (:ctor ((first It) (last End)) (:constexpr t :template ((:type It :is "contiguous_iterator") (:type End))
-                                               :requires (and ("sized_sentinel_for" End It) ("is_same_v" ("iter_value_t" It) CharT)
+                                               :requires (and ("sized_sentinel_for" End It)
+                                                          ("is_same_v" ("iter_value_t" It) CharT)
                                                               (not ("is_convertible_v" End "size_type"))))
          (:init ("data_" ("to_address" first)) ("size_" (cast "size_type" (op "-" last first)))))
        (:ctor ((r (:rref R))) (:constexpr t :explicit t :template ((:type R :is "ranges::contiguous_range"))
@@ -296,7 +297,8 @@
          (let ((i pos))
            (declare (type :size i))
            (loop while (< i (@ "size_")) do
-             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i))
+             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))))
+              (ret i))
              (setq i (+ i 1)))
            (ret "npos")))
        (:method "find_last_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
@@ -306,7 +308,8 @@
            (when (< pos i) (setq i (+ pos 1)))
            (loop while (> i 0) do
              (setq i (- i 1))
-             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i)))
+             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))))
+              (ret i)))
            (ret "npos")))
        (:method "find_first_not_of" ((v "view") (pos "size_type" :default 0)) "size_type"
         (:constexpr t :const t :noexcept t)

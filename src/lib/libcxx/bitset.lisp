@@ -81,7 +81,8 @@
            (loop while (< i len) do
              (let ((c (op "[]" str (+ pos i))))
                (declare (type CharT c))
-               (unless (or (scall Traits "eq" c zero) (scall Traits "eq" c one)) (throw (make "invalid_argument" (text "bitset")))))
+               (unless (or (scall Traits "eq" c zero) (scall Traits "eq" c one))
+                (throw (make "invalid_argument" (text "bitset")))))
              (setq i (+ i 1)))
            (when (< N len) (setq len N))
            (setq i 0)

@@ -114,19 +114,23 @@
        (:ctor ((a (:ref (:const Allocator)))) (:constexpr t :explicit t :noexcept t) (:init ("zero_") ("alloc_" a)))
        (:ctor ((str (:ref (:const "basic_string")))) (:constexpr t)
          (:init ("(delegate)" (mcall str "data") (mcall str "size")
-                              (scall "alloc_traits" "select_on_container_copy_construction" (mcall str "get_allocator")))))
+                              (scall "alloc_traits" "select_on_container_copy_construction"
+                               (mcall str "get_allocator")))))
        (:ctor ((str (:rref "basic_string"))) (:constexpr t :noexcept t)
          (:init ("zero_") ("alloc_" ("move" (field str "alloc_"))))
          (mcall this "steal" str))
-       (:ctor ((str (:ref (:const "basic_string"))) (a (:ref (:const Allocator)))) (:constexpr t) (:init ("(delegate)" (mcall str "data") (mcall str "size") a)))
+       (:ctor ((str (:ref (:const "basic_string"))) (a (:ref (:const Allocator)))) (:constexpr t)
+        (:init ("(delegate)" (mcall str "data") (mcall str "size") a)))
        (:ctor ((str (:rref "basic_string")) (a (:ref (:const Allocator)))) (:constexpr t)
          (:init ("(delegate)" a))
          (if (op "==" (@ "alloc_") (field str "alloc_"))
              (mcall this "steal" str)
              (mcall this "append" (mcall str "data") (mcall str "size"))))
-       (:ctor ((str (:rref "basic_string")) (pos "size_type") (a (:ref (:const Allocator)) :default (make Allocator))) (:constexpr t)
+       (:ctor ((str (:rref "basic_string")) (pos "size_type") (a (:ref (:const Allocator)) :default (make Allocator)))
+        (:constexpr t)
          (:init ("(delegate)" ("move" str) pos "npos" a)))
-       (:ctor ((str (:rref "basic_string")) (pos "size_type") (n "size_type") (a (:ref (:const Allocator)) :default (make Allocator))) (:constexpr t :throws ("out_of_range"))
+       (:ctor ((str (:rref "basic_string")) (pos "size_type") (n "size_type")
+               (a (:ref (:const Allocator)) :default (make Allocator))) (:constexpr t :throws ("out_of_range"))
          (:init ("(delegate)" a))
          (when (> pos (mcall str "size")) (throw (make "out_of_range" (text "basic_string"))))
          (if (op "==" (@ "alloc_") (field str "alloc_"))
@@ -173,7 +177,8 @@
          (:constexpr t :explicit t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer"))
          (:init ("(delegate)" a))
          (mcall this "append" t_))
-       (:ctor ((t_ (:ref (:const S))) (pos "size_type") (n "size_type") (a (:ref (:const Allocator)) :default (make Allocator)))
+       (:ctor ((t_ (:ref (:const S))) (pos "size_type") (n "size_type")
+               (a (:ref (:const Allocator)) :default (make Allocator)))
          (:constexpr t :template ((:type S)) :requires ("is_convertible_v" (:ref (:const S)) "view"))
          (:init ("(delegate)" a))
          (let ((v t_))
@@ -416,7 +421,8 @@
            (mcall this "splice" 0 (@ "size_") (mcall tmp "data") (mcall tmp "size"))
            (ret (deref this))))
        (:method "assign" ((str (:rref "basic_string"))) (:ref "basic_string")
-         (:constexpr t :noexcept (or (static "alloc_traits::propagate_on_container_move_assignment" "value") "alloc_traits::is_always_equal"))
+         (:constexpr t :noexcept (or (static "alloc_traits::propagate_on_container_move_assignment" "value")
+                                  "alloc_traits::is_always_equal"))
          (when (p= ("addressof" str) this) (ret (deref this)))
          (if-constexpr (static "alloc_traits::propagate_on_container_move_assignment" "value")
            (progn
@@ -454,7 +460,8 @@
              (declare (type "view" w))
              (mcall this "splice" pos1 0 (mcall w "data") (mcall w "size"))
              (ret (deref this)))))
-       (:method "replace" ((pos1 "size_type") (n1 "size_type") (t_ (:ref (:const S))) (pos2 "size_type") (n2 "size_type" :default "npos"))
+       (:method "replace" ((pos1 "size_type") (n1 "size_type") (t_ (:ref (:const S))) (pos2 "size_type")
+                           (n2 "size_type" :default "npos"))
         (:ref "basic_string") (:constexpr t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer"))
          (let ((v t_))
            (declare (type "view" v))
@@ -555,48 +562,60 @@
          (let ((v t_))
            (declare (type "view" v))
            (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find" v pos))))
-       (:method "find" ((str (:ref (:const "basic_string"))) (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find" (make "view" (mcall str "data") (mcall str "size")) pos)))
+       (:method "find" ((str (:ref (:const "basic_string"))) (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t :noexcept t)
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find"
+               (make "view" (mcall str "data") (mcall str "size")) pos)))
        (:method "rfind" ((t_ (:ref (:const S))) (pos "size_type" :default "npos")) "size_type"
          (:constexpr t :const t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer")
           :noexcept ("is_nothrow_convertible_v" (:ref (:const S)) "view"))
          (let ((v t_))
            (declare (type "view" v))
            (ret (mcall (make "view" (mcall this "data") (@ "size_")) "rfind" v pos))))
-       (:method "rfind" ((str (:ref (:const "basic_string"))) (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "rfind" (make "view" (mcall str "data") (mcall str "size")) pos)))
+       (:method "rfind" ((str (:ref (:const "basic_string"))) (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "rfind"
+               (make "view" (mcall str "data") (mcall str "size")) pos)))
        (:method "find_first_of" ((t_ (:ref (:const S))) (pos "size_type" :default 0)) "size_type"
          (:constexpr t :const t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer")
           :noexcept ("is_nothrow_convertible_v" (:ref (:const S)) "view"))
          (let ((v t_))
            (declare (type "view" v))
            (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_first_of" v pos))))
-       (:method "find_first_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_first_of" (make "view" (mcall str "data") (mcall str "size")) pos)))
+       (:method "find_first_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t :noexcept t)
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_first_of"
+               (make "view" (mcall str "data") (mcall str "size")) pos)))
        (:method "find_last_of" ((t_ (:ref (:const S))) (pos "size_type" :default "npos")) "size_type"
          (:constexpr t :const t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer")
           :noexcept ("is_nothrow_convertible_v" (:ref (:const S)) "view"))
          (let ((v t_))
            (declare (type "view" v))
            (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_last_of" v pos))))
-       (:method "find_last_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_last_of" (make "view" (mcall str "data") (mcall str "size")) pos)))
+       (:method "find_last_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_last_of"
+               (make "view" (mcall str "data") (mcall str "size")) pos)))
        (:method "find_first_not_of" ((t_ (:ref (:const S))) (pos "size_type" :default 0)) "size_type"
          (:constexpr t :const t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer")
           :noexcept ("is_nothrow_convertible_v" (:ref (:const S)) "view"))
          (let ((v t_))
            (declare (type "view" v))
            (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_first_not_of" v pos))))
-       (:method "find_first_not_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_first_not_of" (make "view" (mcall str "data") (mcall str "size")) pos)))
+       (:method "find_first_not_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default 0)) "size_type"
+        (:constexpr t :const t :noexcept t)
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_first_not_of"
+               (make "view" (mcall str "data") (mcall str "size")) pos)))
        (:method "find_last_not_of" ((t_ (:ref (:const S))) (pos "size_type" :default "npos")) "size_type"
          (:constexpr t :const t :template ((:type S)) :requires ("__is_view_like" S "view" "const_pointer")
           :noexcept ("is_nothrow_convertible_v" (:ref (:const S)) "view"))
          (let ((v t_))
            (declare (type "view" v))
            (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_last_not_of" v pos))))
-       (:method "find_last_not_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_last_not_of" (make "view" (mcall str "data") (mcall str "size")) pos)))
+       (:method "find_last_not_of" ((str (:ref (:const "basic_string"))) (pos "size_type" :default "npos")) "size_type"
+        (:constexpr t :const t :noexcept t)
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "find_last_not_of"
+               (make "view" (mcall str "data") (mcall str "size")) pos)))
        (:method "find" ((c "value_type") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
          (ret (mcall this "find" (make "view" (addr c) 1) pos)))
        (:method "find" ((s "const_pointer") (pos "size_type") (n "size_type")) "size_type" (:constexpr t :const t)
@@ -663,12 +682,16 @@
            (declare (type "view" v))
            (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare" pos1 n1 v pos2 n2))))
        (:method "compare" ((str (:ref (:const "basic_string")))) :int (:constexpr t :const t :noexcept t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare" (make "view" (mcall str "data") (mcall str "size")))))
-       (:method "compare" ((pos1 "size_type") (n1 "size_type") (str (:ref (:const "basic_string")))) :int (:constexpr t :const t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare" pos1 n1 (make "view" (mcall str "data") (mcall str "size")))))
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare"
+               (make "view" (mcall str "data") (mcall str "size")))))
+       (:method "compare" ((pos1 "size_type") (n1 "size_type") (str (:ref (:const "basic_string")))) :int
+        (:constexpr t :const t)
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare" pos1 n1
+               (make "view" (mcall str "data") (mcall str "size")))))
        (:method "compare" ((pos1 "size_type") (n1 "size_type") (str (:ref (:const "basic_string"))) (pos2 "size_type")
                            (n2 "size_type" :default "npos")) :int (:constexpr t :const t)
-         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare" pos1 n1 (make "view" (mcall str "data") (mcall str "size")) pos2 n2)))
+         (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare" pos1 n1
+               (make "view" (mcall str "data") (mcall str "size")) pos2 n2)))
        (:method "compare" ((s "const_pointer")) :int (:constexpr t :const t)
          (ret (mcall (make "view" (mcall this "data") (@ "size_")) "compare" s)))
        (:method "compare" ((pos1 "size_type") (n1 "size_type") (s "const_pointer")) :int (:constexpr t :const t)
@@ -696,16 +719,19 @@
          (ret (mcall (make "view" (mcall this "data") (@ "size_")) "contains" x)))
        ))
     (:guide "basic_string" ((first I) (last I) (a Allocator :default (make Allocator)))
-        ("basic_string" (:dep ("iterator_traits" I) "value_type") ("char_traits" (:dep ("iterator_traits" I) "value_type")) Allocator)
+        ("basic_string" (:dep ("iterator_traits" I) "value_type")
+         ("char_traits" (:dep ("iterator_traits" I) "value_type")) Allocator)
       (:clause "[string.cons]" :template ((:type I :is "input_iterator")
-                                          (:type Allocator :default ("allocator" (:dep ("iterator_traits" I) "value_type"))))
+                                          (:type Allocator :default
+                                           ("allocator" (:dep ("iterator_traits" I) "value_type"))))
        :requires ("__qualifies_as_allocator" Allocator)))
     (:guide "basic_string" ((tag "from_range_t") (rg (:rref R)) (a Allocator :default (make Allocator)))
         ("basic_string" ("ranges::range_value_t" R) ("char_traits" ("ranges::range_value_t" R)) Allocator)
       (:clause "[string.cons]" :template ((:type R :is "ranges::input_range")
                                           (:type Allocator :default ("allocator" ("ranges::range_value_t" R))))
        :requires ("__qualifies_as_allocator" Allocator)))
-    (:guide "basic_string" ((v ("basic_string_view" CharT Traits)) (a (:ref (:const Allocator)) :default (make Allocator)))
+    (:guide "basic_string" ((v ("basic_string_view" CharT Traits))
+                            (a (:ref (:const Allocator)) :default (make Allocator)))
         ("basic_string" CharT Traits Allocator)
       (:clause "[string.cons]" :explicit t :template ((:type CharT) (:type Traits)
                                                       (:type Allocator :default ("allocator" CharT)))
@@ -831,7 +857,8 @@
                           (str (:ref ("basic_string" CharT Traits Allocator)))) (:ref ("basic_istream" CharT Traits))
       (:clause "[string.io]" :template ((:type CharT) (:type Traits) (:type Allocator)) :refused "needs basic_istream"))
     (:function "getline" ((is (:rref ("basic_istream" CharT Traits)))
-                          (str (:ref ("basic_string" CharT Traits Allocator))) (delim CharT)) (:ref ("basic_istream" CharT Traits))
+                          (str (:ref ("basic_string" CharT Traits Allocator))) (delim CharT))
+     (:ref ("basic_istream" CharT Traits))
       (:clause "[string.io]" :template ((:type CharT) (:type Traits) (:type Allocator)) :refused "needs basic_istream"))
     (:function "getline" ((is (:rref ("basic_istream" CharT Traits)))
                           (str (:ref ("basic_string" CharT Traits Allocator)))) (:ref ("basic_istream" CharT Traits))
@@ -945,8 +972,10 @@
                                                        "needs std::format"))
     (:function "to_wstring" ((val :ldouble)) "wstring" (:clause "[string.conversions]" :refused
                                                         "needs std::format"))
-    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes (("basic_string" :char ("char_traits" :char) A)) :key :struct)
-      (:method "operator()" ((s (:ref (:const ("basic_string" :char ("char_traits" :char) A))))) :size (:const t :noexcept t)
+    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
+                    (("basic_string" :char ("char_traits" :char) A)) :key :struct)
+      (:method "operator()" ((s (:ref (:const ("basic_string" :char ("char_traits" :char) A))))) :size
+       (:const t :noexcept t)
         (let ((h 0) (i 0))
           (declare (type :size h i))
           (loop while (< i (mcall s "size")) do
@@ -954,8 +983,10 @@
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
             (setq i (+ i 1)))
           (ret h))))
-    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes (("basic_string" :char8 ("char_traits" :char8) A)) :key :struct)
-      (:method "operator()" ((s (:ref (:const ("basic_string" :char8 ("char_traits" :char8) A))))) :size (:const t :noexcept t)
+    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
+                    (("basic_string" :char8 ("char_traits" :char8) A)) :key :struct)
+      (:method "operator()" ((s (:ref (:const ("basic_string" :char8 ("char_traits" :char8) A))))) :size
+       (:const t :noexcept t)
         (let ((h 0) (i 0))
           (declare (type :size h i))
           (loop while (< i (mcall s "size")) do
@@ -963,8 +994,10 @@
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
             (setq i (+ i 1)))
           (ret h))))
-    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes (("basic_string" :char16 ("char_traits" :char16) A)) :key :struct)
-      (:method "operator()" ((s (:ref (:const ("basic_string" :char16 ("char_traits" :char16) A))))) :size (:const t :noexcept t)
+    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
+                    (("basic_string" :char16 ("char_traits" :char16) A)) :key :struct)
+      (:method "operator()" ((s (:ref (:const ("basic_string" :char16 ("char_traits" :char16) A))))) :size
+       (:const t :noexcept t)
         (let ((h 0) (i 0))
           (declare (type :size h i))
           (loop while (< i (mcall s "size")) do
@@ -972,8 +1005,10 @@
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
             (setq i (+ i 1)))
           (ret h))))
-    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes (("basic_string" :char32 ("char_traits" :char32) A)) :key :struct)
-      (:method "operator()" ((s (:ref (:const ("basic_string" :char32 ("char_traits" :char32) A))))) :size (:const t :noexcept t)
+    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
+                    (("basic_string" :char32 ("char_traits" :char32) A)) :key :struct)
+      (:method "operator()" ((s (:ref (:const ("basic_string" :char32 ("char_traits" :char32) A))))) :size
+       (:const t :noexcept t)
         (let ((h 0) (i 0))
           (declare (type :size h i))
           (loop while (< i (mcall s "size")) do
@@ -981,8 +1016,10 @@
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
             (setq i (+ i 1)))
           (ret h))))
-    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes (("basic_string" :wchar ("char_traits" :wchar) A)) :key :struct)
-      (:method "operator()" ((s (:ref (:const ("basic_string" :wchar ("char_traits" :wchar) A))))) :size (:const t :noexcept t)
+    (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
+                    (("basic_string" :wchar ("char_traits" :wchar) A)) :key :struct)
+      (:method "operator()" ((s (:ref (:const ("basic_string" :wchar ("char_traits" :wchar) A))))) :size
+       (:const t :noexcept t)
         (let ((h 0) (i 0))
           (declare (type :size h i))
           (loop while (< i (mcall s "size")) do
@@ -1010,7 +1047,8 @@
         ))
     (:namespace "pmr"
       (:needs :class "polymorphic_allocator" (:header "memory_resource" :clause "[mem.poly.allocator.class]"))
-      (:alias "basic_string" (:clause "[string.syn]" :template ((:type CharT) (:type Traits :default ("char_traits" CharT))))
+      (:alias "basic_string" (:clause "[string.syn]" :template
+                              ((:type CharT) (:type Traits :default ("char_traits" CharT))))
         ("std::basic_string" CharT Traits ("polymorphic_allocator" CharT))))
     (:namespace "pmr"
       (:alias "string" (:clause "[string.syn]") ("pmr::basic_string" :char ("char_traits" :char)))

@@ -498,7 +498,8 @@
            (ret (- n (@ "size_")))))
        (:method "erase" ((k (:rref K))) "size_type"
          (:template ((:type K)) :requires (and (requires () (:type (:dep Compare "is_transparent")))
-                  (not ("is_convertible_v" (:rref K) "iterator")) (not ("is_convertible_v" (:rref K) "const_iterator"))))
+                  (not ("is_convertible_v" (:rref K) "iterator"))
+                                           (not ("is_convertible_v" (:rref K) "const_iterator"))))
          (let ((first (make "iterator" (mcall this "lower" k)))
                (last (make "iterator" (mcall this "upper" k)))
                (n (@ "size_")))
@@ -514,7 +515,8 @@
                (ret (mcall this "extract_node" (make "const_iterator" p))))))
        (:method "extract" ((k (:rref K))) "node_type"
          (:template ((:type K)) :requires (and (requires () (:type (:dep Compare "is_transparent")))
-                  (not ("is_convertible_v" (:rref K) "iterator")) (not ("is_convertible_v" (:rref K) "const_iterator"))))
+                  (not ("is_convertible_v" (:rref K) "iterator"))
+                                           (not ("is_convertible_v" (:rref K) "const_iterator"))))
          (let ((p (mcall this "match" k)))
            (declare (type (:ptr "__tree_links") p))
            (if (p= p (mcall this "head"))
@@ -832,30 +834,46 @@
        (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
     (:guide "map" ((first I) (last I) (comp Compare :default (make Compare)) (a Allocator :default (make Allocator)))
-        ("map" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I)) Compare Allocator)
+        ("map" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I))
+         Compare Allocator)
       (:clause "[map.overview]"
        :template ((:type I :is "input_iterator")
-                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))))) (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))) ("tuple_element_t" 1 ("iter_value_t" I))))))
+                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))))
+                  (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t"
+                                                                          ("tuple_element_t" 0 ("iter_value_t" I))))
+                                                          ("tuple_element_t" 1 ("iter_value_t" I))))))
        :requires (not ("__qualifies_as_allocator" Compare))))
     (:guide "map" ((first I) (last I) (a Allocator))
-        ("map" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I)) ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))) Allocator)
+        ("map" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I))
+         ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))) Allocator)
       (:clause "[map.overview]" :template ((:type I :is "input_iterator") (:type Allocator))
        :requires ("__qualifies_as_allocator" Allocator)))
-    (:guide "map" ((tag "from_range_t") (rg (:rref R)) (comp Compare :default (make Compare)) (a Allocator :default (make Allocator)))
-        ("map" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R))) ("tuple_element_t" 1 ("ranges::range_value_t" R)) Compare Allocator)
+    (:guide "map" ((tag "from_range_t") (rg (:rref R)) (comp Compare :default (make Compare))
+                   (a Allocator :default (make Allocator)))
+        ("map" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))
+         ("tuple_element_t" 1 ("ranges::range_value_t" R)) Compare Allocator)
       (:clause "[map.overview]"
        :template ((:type R :is "ranges::input_range")
-                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R))))) (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))) ("tuple_element_t" 1 ("ranges::range_value_t" R))))))
+                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))))
+                  (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t"
+                                                                          ("tuple_element_t" 0
+                                                                           ("ranges::range_value_t" R))))
+                                                          ("tuple_element_t" 1 ("ranges::range_value_t" R))))))
        :requires (not ("__qualifies_as_allocator" Compare))))
     (:guide "map" ((tag "from_range_t") (rg (:rref R)) (a Allocator))
-        ("map" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R))) ("tuple_element_t" 1 ("ranges::range_value_t" R)) ("less" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))) Allocator)
+        ("map" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))
+         ("tuple_element_t" 1 ("ranges::range_value_t" R)) ("less" ("remove_const_t"
+                                                                    ("tuple_element_t" 0 ("ranges::range_value_t" R))))
+         Allocator)
       (:clause "[map.overview]" :template ((:type R :is "ranges::input_range") (:type Allocator))
        :requires ("__qualifies_as_allocator" Allocator)))
-    (:guide "map" ((il ("initializer_list" ("pair" Key T))) (comp Compare :default (make Compare)) (a Allocator :default (make Allocator)))
+    (:guide "map" ((il ("initializer_list" ("pair" Key T))) (comp Compare :default (make Compare))
+                   (a Allocator :default (make Allocator)))
         ("map" Key T Compare Allocator)
       (:clause "[map.overview]"
        :template ((:type Key) (:type T)
-                  (:type Compare :default ("less" Key)) (:type Allocator :default ("allocator" ("pair" (:const Key) T))))
+                  (:type Compare :default ("less" Key)) (:type Allocator :default
+                                                         ("allocator" ("pair" (:const Key) T))))
        :requires (not ("__qualifies_as_allocator" Compare))))
     (:guide "map" ((il ("initializer_list" ("pair" Key T))) (a Allocator))
         ("map" Key T ("less" Key) Allocator)
@@ -863,7 +881,8 @@
        :requires ("__qualifies_as_allocator" Allocator)))
     (:namespace "pmr"
       (:needs :class "polymorphic_allocator" (:header "memory_resource" :clause "[mem.poly.allocator.class]"))
-      (:alias "map" (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key))))
+      (:alias "map" (:clause "[associative.map.syn]" :template
+                     ((:type Key) (:type T) (:type Compare :default ("less" Key))))
         ("std::map" Key T Compare ("polymorphic_allocator" ("pair" (:const Key) T)))))
 
     (:class "multimap" (:clause "[multimap.overview]" :template
@@ -1019,31 +1038,48 @@
                                                   (:type Allocator)) :noexcept
        (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    (:guide "multimap" ((first I) (last I) (comp Compare :default (make Compare)) (a Allocator :default (make Allocator)))
-        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I)) Compare Allocator)
+    (:guide "multimap" ((first I) (last I) (comp Compare :default (make Compare))
+                        (a Allocator :default (make Allocator)))
+        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I))
+         Compare Allocator)
       (:clause "[multimap.overview]"
        :template ((:type I :is "input_iterator")
-                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))))) (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))) ("tuple_element_t" 1 ("iter_value_t" I))))))
+                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))))
+                  (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t"
+                                                                          ("tuple_element_t" 0 ("iter_value_t" I))))
+                                                          ("tuple_element_t" 1 ("iter_value_t" I))))))
        :requires (not ("__qualifies_as_allocator" Compare))))
     (:guide "multimap" ((first I) (last I) (a Allocator))
-        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I)) ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))) Allocator)
+        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I))
+         ("less" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))) Allocator)
       (:clause "[multimap.overview]" :template ((:type I :is "input_iterator") (:type Allocator))
        :requires ("__qualifies_as_allocator" Allocator)))
-    (:guide "multimap" ((tag "from_range_t") (rg (:rref R)) (comp Compare :default (make Compare)) (a Allocator :default (make Allocator)))
-        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R))) ("tuple_element_t" 1 ("ranges::range_value_t" R)) Compare Allocator)
+    (:guide "multimap" ((tag "from_range_t") (rg (:rref R)) (comp Compare :default (make Compare))
+                        (a Allocator :default (make Allocator)))
+        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))
+         ("tuple_element_t" 1 ("ranges::range_value_t" R)) Compare Allocator)
       (:clause "[multimap.overview]"
        :template ((:type R :is "ranges::input_range")
-                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R))))) (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))) ("tuple_element_t" 1 ("ranges::range_value_t" R))))))
+                  (:type Compare :default ("less" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))))
+                  (:type Allocator :default ("allocator" ("pair" (:const ("remove_const_t"
+                                                                          ("tuple_element_t" 0
+                                                                           ("ranges::range_value_t" R))))
+                                                          ("tuple_element_t" 1 ("ranges::range_value_t" R))))))
        :requires (not ("__qualifies_as_allocator" Compare))))
     (:guide "multimap" ((tag "from_range_t") (rg (:rref R)) (a Allocator))
-        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R))) ("tuple_element_t" 1 ("ranges::range_value_t" R)) ("less" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))) Allocator)
+        ("multimap" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))
+         ("tuple_element_t" 1 ("ranges::range_value_t" R)) ("less" ("remove_const_t"
+                                                                    ("tuple_element_t" 0 ("ranges::range_value_t" R))))
+         Allocator)
       (:clause "[multimap.overview]" :template ((:type R :is "ranges::input_range") (:type Allocator))
        :requires ("__qualifies_as_allocator" Allocator)))
-    (:guide "multimap" ((il ("initializer_list" ("pair" Key T))) (comp Compare :default (make Compare)) (a Allocator :default (make Allocator)))
+    (:guide "multimap" ((il ("initializer_list" ("pair" Key T))) (comp Compare :default (make Compare))
+                        (a Allocator :default (make Allocator)))
         ("multimap" Key T Compare Allocator)
       (:clause "[multimap.overview]"
        :template ((:type Key) (:type T)
-                  (:type Compare :default ("less" Key)) (:type Allocator :default ("allocator" ("pair" (:const Key) T))))
+                  (:type Compare :default ("less" Key)) (:type Allocator :default
+                                                         ("allocator" ("pair" (:const Key) T))))
        :requires (not ("__qualifies_as_allocator" Compare))))
     (:guide "multimap" ((il ("initializer_list" ("pair" Key T))) (a Allocator))
         ("multimap" Key T ("less" Key) Allocator)
@@ -1051,6 +1087,7 @@
        :requires ("__qualifies_as_allocator" Allocator)))
     (:namespace "pmr"
       (:needs :class "polymorphic_allocator" (:header "memory_resource" :clause "[mem.poly.allocator.class]"))
-      (:alias "multimap" (:clause "[associative.map.syn]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key))))
+      (:alias "multimap" (:clause "[associative.map.syn]" :template
+                          ((:type Key) (:type T) (:type Compare :default ("less" Key))))
         ("std::multimap" Key T Compare ("polymorphic_allocator" ("pair" (:const Key) T)))))
     ))

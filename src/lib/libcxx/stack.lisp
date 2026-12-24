@@ -44,7 +44,8 @@
          (:template ((:type I :is "input_iterator") (:type Alloc)) :requires ("uses_allocator_v" Container Alloc))
          (:init ("c" first last a)))
        (:ctor ((tag "from_range_t") (rg (:rref R)) (a (:ref (:const Alloc))))
-         (:template ((:type R :is ("__container_compatible_range" T)) (:type Alloc)) :requires ("uses_allocator_v" Container Alloc))
+         (:template ((:type R :is ("__container_compatible_range" T)) (:type Alloc)) :requires
+          ("uses_allocator_v" Container Alloc))
          (:init ("c" (tcall "ranges::to" (Container R) (tcall "forward" (R) rg) a))))
        (:method "empty" () :bool (:const t :nodiscard t) (ret (mcall (@ "c") "empty")))
        (:method "size" () "size_type" (:const t) (ret (mcall (@ "c") "size")))
@@ -80,7 +81,8 @@
     (:function "operator>=" ((x (:ref (:const ("stack" T Container)))) (y (:ref (:const ("stack" T Container))))) :bool
       (:clause "[stack.ops]" :template ((:type T) (:type Container)))
       (ret (op ">=" (field x "c") (field y "c"))))
-    (:function "operator<=>" ((x (:ref (:const ("stack" T Container)))) (y (:ref (:const ("stack" T Container))))) ("compare_three_way_result_t" Container)
+    (:function "operator<=>" ((x (:ref (:const ("stack" T Container)))) (y (:ref (:const ("stack" T Container)))))
+     ("compare_three_way_result_t" Container)
       (:clause "[stack.ops]" :template ((:type T) (:type Container)) :requires
        ("three_way_comparable" Container))
       (ret (op "<=>" (field x "c") (field y "c"))))
@@ -99,10 +101,12 @@
     (:guide "stack" ((tag "from_range_t") (rg (:rref R))) ("stack" ("ranges::range_value_t" R))
       (:clause "[stack.defn]" :template ((:type R :is "ranges::input_range"))))
     (:guide "stack" ((c Container) (a Alloc)) ("stack" (:dep Container "value_type") Container)
-      (:clause "[stack.defn]" :template ((:type Container) (:type Alloc)) :requires ("uses_allocator_v" Container Alloc)))
+      (:clause "[stack.defn]" :template ((:type Container) (:type Alloc)) :requires
+       ("uses_allocator_v" Container Alloc)))
     (:guide "stack" ((first I) (last I) (a Alloc)) ("stack" ("iter_value_t" I) ("deque" ("iter_value_t" I) Alloc))
       (:clause "[stack.defn]" :template ((:type I :is "input_iterator") (:type Alloc))))
-    (:guide "stack" ((tag "from_range_t") (rg (:rref R)) (a Alloc)) ("stack" ("ranges::range_value_t" R) ("deque" ("ranges::range_value_t" R) Alloc))
+    (:guide "stack" ((tag "from_range_t") (rg (:rref R)) (a Alloc))
+     ("stack" ("ranges::range_value_t" R) ("deque" ("ranges::range_value_t" R) Alloc))
       (:clause "[stack.defn]" :template ((:type R :is "ranges::input_range") (:type Alloc))))
     (:needs :concept "three_way_comparable" (:header "compare" :clause "[cmp.concept]"))
     (:needs :class "uses_allocator" (:header "memory" :clause "[allocator.uses.trait]"))
