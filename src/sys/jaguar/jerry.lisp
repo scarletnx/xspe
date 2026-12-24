@@ -68,6 +68,7 @@
   (setf (aref *dsp-sram* (logand off #x1FFF)) v)
   nil)
 
+;;; BY HAND (#1259): the DSP's SRAM in the middle of the registers' space. Wanted: DEFBUSMAP.
 (defun jerry-read16 (off)
   "Read 16-bit register/SRAM from Jerry ($F10000 + OFF)."
   (declare (type u32 off))

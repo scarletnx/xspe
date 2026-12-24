@@ -104,6 +104,7 @@
                 (t 0))))
     (mod (+ (* bank #x2000) (logand a #x1FFF)) (max 1 *cart-ram-size*))))
 
+;;; BY HAND (#1259): the cartridge's space: the ROM's two banks, the RAM or the clock in its place. Wanted: DEFBUSMAP.
 (defun cart-read (a)
   "a read of the cartridge's space: ROM ($0000-$7FFF) or its RAM ($A000-$BFFF)"
   (declare (type u16 a))

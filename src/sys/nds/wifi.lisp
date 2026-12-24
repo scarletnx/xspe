@@ -622,6 +622,7 @@
 
 ;;; ---- the bus -----------------------------------------------------------------------------------------------
 
+;;; BY HAND (#1259): the chip's space: the registers, their mirror, its RAM. Wanted: DEFBUSMAP.
 (defun wifi-read16 (a)
   (declare (type u32 a))
   (let ((off (logand a #x7FFE)) (v 0))
