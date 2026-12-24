@@ -61,19 +61,19 @@
   nil)
 
 ;; the power chip's registers, by the index byte's low 3 bits: melonDS's write masks, the other bits stay as they are
-(defdevice nds-power :size 8 :width 8)
-(defdevreg nds-power power0 0 :place (aref *pm-regs* 0) :fields ((writable 0 7) (kept 7 1 :ro))
+(defdevice nds-power-chip :size 8 :width 8)
+(defdevreg nds-power-chip power0 0 :place (aref *pm-regs* 0) :fields ((writable 0 7) (kept 7 1 :ro))
   :write ((when (logbitp 6 v)
             ;; the run stops here: no vertical blank comes
             (saves-flush)
             (say 0 "nds: the ARM7 turned the power off (power chip register 0, bit 6): the run ends")
             (setq *board-stop* 2))))
-(defdevreg nds-power power1 1 :place (aref *pm-regs* 1) :access :ro)
-(defdevreg nds-power power2 2 :place (aref *pm-regs* 2) :fields ((writable 0) (kept 1 7 :ro)))
-(defdevreg nds-power power3 3 :place (aref *pm-regs* 3) :fields ((writable 0 2) (kept 2 6 :ro)))
-(defdevreg nds-power power4 4 :place (aref *pm-regs* 4) :fields ((writable 0 4) (kept 4 4 :ro)))
-(defdevreg nds-power power-rest (5 :count 3) :place (aref *pm-regs* (+ 5 i)) :access :ro)
-(define-device-access nds-power :read power-read :write power-write)
+(defdevreg nds-power-chip power1 1 :place (aref *pm-regs* 1) :access :ro)
+(defdevreg nds-power-chip power2 2 :place (aref *pm-regs* 2) :fields ((writable 0) (kept 1 7 :ro)))
+(defdevreg nds-power-chip power3 3 :place (aref *pm-regs* 3) :fields ((writable 0 2) (kept 2 6 :ro)))
+(defdevreg nds-power-chip power4 4 :place (aref *pm-regs* 4) :fields ((writable 0 4) (kept 4 4 :ro)))
+(defdevreg nds-power-chip power-rest (5 :count 3) :place (aref *pm-regs* (+ 5 i)) :access :ro)
+(define-device-access nds-power-chip :read power-read :write power-write)
 
 (defun pm-write (v)
   "a byte to the power chip"
