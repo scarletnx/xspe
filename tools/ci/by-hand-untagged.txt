@@ -54,7 +54,6 @@ commands src/sys/wii/flash.lisp
 coprocessor src/isa/mips/gte.lisp
 coprocessor src/sys/ps1/mdec.lisp
 coprocessor src/sys/ps2/ipu.lisp
-device src/dev/gpu/sample/sample.lisp
 device src/dev/input/sample/sample.lisp
 device src/dev/io/sample/sample.lisp
 device src/dev/irq/sample/sample.lisp
@@ -63,7 +62,6 @@ device src/dev/misc/sample/sample.lisp
 device src/dev/net/sample/sample.lisp
 device src/dev/soc/sample/sample.lisp
 device src/dev/timer/sample/sample.lisp
-device src/dev/video/sample/sample.lisp
 device src/sys/ctr/gpu.lisp
 device src/sys/dkong/sound.lisp
 device src/sys/williams/video.lisp
