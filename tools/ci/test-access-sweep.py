@@ -6,7 +6,6 @@ vary is no pass. Prints each case that differs."""
 import argparse
 import concurrent.futures
 import importlib.util
-import os
 import subprocess
 import sys
 import tempfile
@@ -536,13 +535,14 @@ def on_the_tree(ctil):
 def main():
     ap = argparse.ArgumentParser(description='every case, or those that have one of WORDS in their name; each one to stderr as it ends')
     ap.add_argument('ctil')
+    ap.add_argument('--jobs', type=int, default=4, help='cases at a time')
     ap.add_argument('words', nargs='*')
     args = ap.parse_args()
     cases = [c for c in CASES if not args.words or any(w in c[0] for w in args.words)]
     if not cases:
         print(f'no case has one of {args.words} in its name')
         return 2
-    with concurrent.futures.ThreadPoolExecutor(max(1, int(os.environ.get('LOCK_JOBS') or 4))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max(1, args.jobs)) as pool:
         wrong = []
         for nth, (case, w) in enumerate(zip(cases, pool.map(lambda case: sweep(args.ctil, case), cases)), 1):
             print(f'{nth} of {len(cases)}, {case[0]}: {"WRONG" if w else "right"}', file=sys.stderr, flush=True)
