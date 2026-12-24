@@ -5,6 +5,7 @@ each planted fault is found, also behind a state that only a chip's or the CPU's
 vary is no pass. Prints each case that differs."""
 import argparse
 import concurrent.futures
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 PRELUDE = HERE.parents[1] / 'tools/ctil/lisp/prelude.lisp'
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:build-case #:defbusmap))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:wmem-read #:wmem-write #:build-case #:defbusmap))
 (in-package :core)
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
@@ -24,6 +25,10 @@ CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:me
 (defun host-mem-write8 (a v) (list a v))
 (defun mem-read (n a) (if (= n 8) (host-mem-read8 a) (host-mem-read16 a)))
 (defun mem-write (n a v) (when (= n 8) (host-mem-write8 a v)))
+(defun host-wmem-read8 (a) (logand a 0))
+(defun host-wmem-write8 (a v) (list a v))
+(defun wmem-read (n a) (when (= n 8) (host-wmem-read8 a)))
+(defun wmem-write (n a v) (when (= n 8) (host-wmem-write8 a v)))
 (defparameter *features* '(:hle :interp))
 (defmacro defbusmap (&rest lines) (list 'quote (length lines)))
 (defmacro build-case (&rest clauses)
@@ -50,6 +55,15 @@ WATCH = """(in-package :toy)
 (defun chip-ring (v) (setq *rung* v) nil)
 (defmacro toy-ring (v) `(chip-ring ,v))
 (defmacro toy-store (a v) `(progn (build-case (:interp nil) (t (code-line-check ,a))) (mem-write 8 ,a ,v)))
+"""
+DEV = """(defpackage :dev (:use :cl :core) (:export #:dev #:dev-regs #:dev-store))
+(in-package :dev)
+(defstruct (dev (:conc-name dev-))
+  (regs (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64))))
+(defun dev-store (d off v)
+  (declare (type dev d) (type u16 off) (type u32 v))
+  (setf (aref (dev-regs d) (logand (ash off -2) 63)) v)
+  nil)
 """
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
@@ -129,6 +143,35 @@ TO_ROW = """(defun toy-row-write (row a v)
   nil)
 """
 
+TO_WIDE = """(defun toy-wide-write (a v)
+  (declare (type u16 a) (type u32 v))
+  (when (logbitp 0 a) (setf (chip-port *chip*) v))
+  nil)
+"""
+TO_FAR = "(defun toy-far-read (a) (declare (type u16 a)) (aref *keys* (- a #xE00)))\n"
+
+# a read of each kind of memory, right and at a place that only looks right where a memory's contents repeat, or where two are alike
+MEMORIES = {'guest': '(mem-read 8 (+ a #x20000 {}))', 'wide': '(wmem-read 8 (+ a #x740000000 {}))', 'bytes': '(aref *rom* (+ a {}))',
+            'halves': '(aref *halves* (+ a {}))', 'bits': '(aref *marks* (+ a {}))'}
+OTHER = {'guest': '(wmem-read 8 (+ a #x20000))', 'wide': '(mem-read 8 (logand (+ a #x740000000) #xFFFFFFFF))', 'bytes': '(aref *ram* a)',
+         'halves': '(aref *halves2* a)', 'bits': '(aref *flags* a)', 'row': '(aref *acks* (logand a 3))'}
+STEPS = {'256': 256, 'bank': 0x2000, '64k': 0x10000, '2m': 0x200000}
+
+
+def places(wrong):
+    """a read function for each memory and step, and one for each memory beside another; WRONG: by that step away, or out of the other one"""
+    sizes = {'rom': ('u8', 0x210000), 'ram': ('u8', 256), 'halves': ('u16', 0x210000), 'halves2': ('u16', 256),
+             'marks': ('(unsigned-byte 1)', 0x210000), 'flags': ('(unsigned-byte 1)', 256), 'messages': ('u32', 4), 'acks': ('u32', 4)}
+    out = [f"(declaim (type (simple-array {t} ({n})) *{v}*))\n(defparameter *{v}* (make-array {n} :element-type '{t} :initial-element 0))\n"
+           for v, (t, n) in sizes.items()]
+    reads = {f'toy-{m}-{s}-read': form.format(by if wrong else 0) for m, form in MEMORIES.items() for s, by in STEPS.items()}
+    reads |= {f'toy-{m}-other-read': form if wrong else MEMORIES[m].format(0) if m in MEMORIES else '(aref *messages* (logand a 3))'
+              for m, form in OTHER.items()}
+    stores = {f'toy-wide-{s}-write': f'(wmem-write 8 (+ a #x740000000 {by if wrong else 0}) v)' for s, by in STEPS.items()}
+    return ''.join(out + [f'(defun {f} (a) (declare (type u8 a)) {form})\n' for f, form in reads.items()]
+                   + [f'(defun {f} (a v) (declare (type u8 a v)) {form} nil)\n' for f, form in stores.items()]), sorted([*reads, *stores])
+
+
 TO_CLEAR = """(declaim (type (simple-array u32 (4)) *raised*))
 (defparameter *raised* (make-array 4 :element-type 'u32 :initial-element 0))
 (defun toy-ack-write (off v)
@@ -143,6 +186,19 @@ TO_BIG = """(declaim (type (simple-array u8 (65536)) *big*))
   (setf (aref *big* (logand (* off 8) #xFFFF)) v)
   nil)
 """
+TO_DEV = """(defstruct (toy-dev (:include dev::dev)) (kicks 0 :type u8))
+(defun toy-dev-write (d off v)
+  (declare (type toy-dev d) (type u16 off) (type u32 v))
+  (dev::dev-store d off v)
+  nil)
+"""
+TO_SCU = """(defparameter *toy-scu* (dev::make-dev))
+(defun toy-scu-write (off v)
+  (declare (type u16 off) (type u32 v))
+  (dev::dev-store *toy-scu* off v)
+  nil)
+"""
+TO_REGS = '(setf (aref (dev::dev-regs d) (logand (ash off -2) 63)) (logand v MASK))'
 TO_WIDE = """(defun toy-wide-write (off v size)
   (declare (type u16 off) (type (unsigned-byte 64) v) (type u8 size))
   (when (and (= off #x518) (= size 8)) (chip-read *chip* (logand v #xFFFFFFF0)))
@@ -245,6 +301,15 @@ CASES = [
      [], 0, '*latch* is never 0; the old side does not run else'),
     ('an argument that the old side stops on', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
      [('(defun toy-write8', TO_ROW + '(defun toy-write8')], [], 0, 'row of toy-row-write is below 3'),
+    ('an argument that the old side takes as a byte alone', [('(defun toy-write8', TO_WIDE + '(defun toy-write8')],
+     [('(defun toy-write8', TO_WIDE + '(defun toy-write8')], [], 0, 'v of toy-wide-write is below 256'),
+    ('an address that the old side stops on', [('(defun toy-write8', TO_FAR + '(defun toy-write8')],
+     [('(defun toy-write8', TO_FAR + '(defun toy-write8')], [], 1, "--among 'toy-far-read.a=LOW..HIGH/STEP' where its callers"),
+    ('reads and stores at their places', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
+     [('(defun toy-write8', places(False)[0] + '(defun toy-write8')], ['--settings', '6'], 0, 'no difference in'),
+    ('reads and stores away by a step, or in another memory', [('(defun toy-write8', places(False)[0] + '(defun toy-write8')],
+     [('(defun toy-write8', places(True)[0] + '(defun toy-write8')], ['--settings', '6'], 1,
+     'blocks differ, in ' + ' '.join(places(True)[1])),
     ('an argument compared with a number', [('(defun toy-write8', TO_ROW + '(defun toy-write8')],
      [('(defun toy-write8', TO_ROW.replace('(< row 2)', '(< row 1)') + '(defun toy-write8')], [], 1, 'in toy-row-write'),
     ('what a macro of another file calls', [('(setf (aref *keys* 3) v)', '(toy-ring v)')], [('(setf (aref *keys* 3) v)', '(toy-ring 0)')],
@@ -255,10 +320,26 @@ CASES = [
      [('(defun toy-write8', TO_CLEAR.replace('#xFFFFFFFF)', '#x7FFFFFFF)') + '(defun toy-write8')], [], 1, 'in toy-ack-write'),
     *((f'a port that answers {n} bytes in place of 2', [('(defun toy-write8', TO_PORT_IN + '(defun toy-write8')],
        [('(defun toy-write8', TO_PORT_IN.replace('(= size 2)', f'(= size {n})') + '(defun toy-write8')], [], 1, 'in toy-port-in') for n in (1, 4)),
+    ('a value that the new side has narrower', [('(defun toy-write8', TO_PORT.replace('(type u8 v)', '(type u32 v)') + '(defun toy-write8')],
+     [('(defun toy-write8', TO_PORT + '(defun toy-write8')], ['--fn', 'toy-port-write'], 1, "--stored 'toy-port-write.v=FF' where every caller"),
     ('lanes of 16 bits', [('(defun toy-write8', TO_LANES + '(defun toy-write8')],
      [('(defun toy-write8', TO_LANES.replace('mask #xFF00)', 'mask #xFFFF)') + '(defun toy-write8')], [], 1, 'in toy-lane-write'),
     ('the last of a row of ports', [('(defun toy-write8', TO_PORTS + '(defun toy-write8')],
      [('(defun toy-write8', TO_PORTS.replace(' 7)', ' 6)') + '(defun toy-write8')], ['--bits', '24'], 1, 'in toy-ports-read'),
+    ("the baseline device's store in place of its function", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
+     [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#xFFFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-dev-write'], 0,
+     'no difference'),
+    ("a bit that the baseline device's store has and its register lacks", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
+     [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#x7FFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-dev-write'], 1,
+     'in toy-dev-write'),
+    ("a bit that a baseline device in a variable has and its register lacks", [('(defun toy-write8', TO_SCU + '(defun toy-write8')],
+     [('(defun toy-write8', TO_SCU.replace('(dev::dev-store *toy-scu* off v)', TO_REGS.replace('MASK', '#x7FFFFFFF').replace(' d)', ' *toy-scu*)'))
+       + '(defun toy-write8')], ['--fn', 'toy-scu-write'], 1, 'in toy-scu-write'),
+    ("a baseline device in a variable, its store in place of its function", [('(defun toy-write8', TO_SCU + '(defun toy-write8')],
+     [('(defun toy-write8', TO_SCU.replace('(dev::dev-store *toy-scu* off v)', TO_REGS.replace('MASK', '#xFFFFFFFF').replace(' d)', ' *toy-scu*)'))
+       + '(defun toy-write8')], ['--fn', 'toy-scu-write'], 0, 'no difference'),
     ("a bit of an 8-byte register's mask", [('(defun toy-write8', TO_WIDE + '(defun toy-write8')],
      [('(defun toy-write8', TO_WIDE.replace('FFFFFFF0', 'F7FFFFF0') + '(defun toy-write8')], [], 1, 'in toy-wide-write'),
     ('an access of 8 bytes', [('(defun toy-write8', TO_PHYS + '(defun toy-write8')],
@@ -304,7 +385,8 @@ def sweep(ctil, case):
     name, before, after, options, code, piece = case
     with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
         root = Path(tmp).resolve()
-        files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
+        files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/dev/dev/dev.lisp': DEV,
+                 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
                  'src/toy/bus.lisp': changed(BUS, after, name)}
         for f, text in {**files, 'was.lisp': changed(BUS, before, name), 'tools/ctil/lisp/prelude.lisp': PRELUDE.read_text(encoding='utf-8')}.items():
             (root / f).parent.mkdir(parents=True, exist_ok=True)
@@ -315,6 +397,29 @@ def sweep(ctil, case):
     if r.returncode != code or piece not in r.stdout:
         return f'{name}: exit {r.returncode}, wanted {code} and "{piece}":\n{r.stdout[:1500]}{r.stderr[-1500:]}'
     return None
+
+
+def on_the_tree(ctil):
+    """what the sweep makes of the machines' own lists of files: what is wrong, a line each"""
+    out = []
+    # the sound processor beside the switch's CPUs runs in the mode where the firmware does
+    r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'nx', f'--ctil={ctil}', '--file', 'src/sys/nx/adsp/adsp.lisp'], capture_output=True, text=True)
+    if r.returncode != 2 or '--mode lle loads it' not in r.stderr:
+        out.append(f'a file of another mode: exit {r.returncode}, wanted 2 and the mode:\n{r.stdout[-500:]}{r.stderr[-500:]}')
+    spec = importlib.util.spec_from_file_location('access_sweep', HERE / 'access-sweep.py')
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
+        main = Path(tmp) / 'main.lisp'
+        main.write_text('(in-package :toy)\n(declaim (type u64 *time* *n*) (type cpu *cpu*))\n(defvar *cpu* (make-cpu))\n(defparameter *time* 0) ; ns\n'
+                        '(defparameter *free* #x10)\n(defun run () *time*)\n', encoding='utf-8')
+        made = [Path(f).read_text(encoding='utf-8') for f in tool.own_numbers(str(main), Path(tmp))]
+        if made != ['(in-package :toy)\n(declaim (type u64 *time*))\n(defparameter *time* 0)\n(defparameter *free* #x10)\n']:
+            out.append(f'the numbers of a main.lisp: {made}')
+        main.write_text('(defpackage :toy (:use :cl))\n(in-package :toy)\n(defparameter *time* 0)\n', encoding='utf-8')
+        if tool.own_numbers(str(main), Path(tmp)):
+            out.append('the numbers of a main.lisp with a package of its own, which no device names')
+    return out
 
 
 def main():
@@ -328,7 +433,9 @@ def main():
         return 2
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         wrong = [w for w in pool.map(lambda case: sweep(args.ctil, case), cases) if w]
-    print('\n'.join([*wrong, f'{len(cases) - len(wrong)} of {len(cases)} cases are right']))
+    if not args.words:
+        wrong += on_the_tree(args.ctil)
+    print('\n'.join([*wrong, f'{len(cases)} cases, {len(wrong)} wrong']))
     return 1 if wrong else 0
 
 

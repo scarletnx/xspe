@@ -60,3 +60,11 @@
   DEFINE-COMMANDS CR-CHIP: WRITE has an :end, and without :left or a :release nobody knows it
 (command-word cq-code few (m 1))
   COMMAND-WORD CQ-CODE FEW: no field M
+(command-case cq-code 0 ((lots) 1) (t 2))
+  unknown instruction LOTS in ISA CQ-CODE
+(command-case cq-code 0 ((few nop) 1) (nop 2))
+  COMMAND-CASE CQ-CODE: NOP stands there twice
+(command-case cq-code 0 (t 2) (nop 1))
+  COMMAND-CASE CQ-CODE: a clause after the one of all others
+(command-case cs-chip 0 ((wren) 1) (t 2))
+  COMMAND-CASE CS-CHIP: WREN has a :when, which only the unit can ask
