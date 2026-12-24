@@ -9,7 +9,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/disc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rcnt.lisp
-    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/dma.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cdrom.lisp
     ${CMAKE_CURRENT_LIST_DIR}/card.lisp
