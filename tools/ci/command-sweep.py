@@ -77,7 +77,8 @@ LISP = r"""
                          (1 (if (logbitp 41 h) -1 (ash 1 (mod (ldb (byte 8 42) h) bits))))
                          (2 (aref *sweep-numbers* (mod (ldb (byte 16 32) h) (length *sweep-numbers*))))
                          (t (ash h -7))))))
-(defun cs-fill (x turn bits) (dotimes (i (length x)) (setf (aref x i) (cs-value i turn bits))))
+(defun cs-fill (x turn bits &optional lo hi)  ; LO and HI: the bounds of a type that has a sign
+  (dotimes (i (length x)) (setf (aref x i) (let ((v (cs-value i turn bits))) (if lo (sweep-fit v lo hi) v)))))
 (defun cs-hash (x) (let ((h 5)) (dotimes (i (length x)) (setq h (sweep-mix h (sweep-num (aref x i))))) h))
 (defun cs-sequence (seq items)
   ;; -> the hash of all that the sequence gave
@@ -137,6 +138,10 @@ def structures(texts):
     return out
 
 
+def bounds(bits):
+    return f'{bits} {bits.lo} {bits.hi}' if isinstance(bits, acc.Range) else f'{bits}'
+
+
 def program(package, numbers, stubs, lets, scalars, small, large, settings, start, feed, cut, right, still, width):
     lines = [f'(in-package {package})', f'(defparameter *sweep-numbers* #({" ".join(map(str, numbers))}))',
              '(defparameter *sweep-full* 0)', f'(defparameter *cs-fill* {FILL})', f'(defparameter *cs-width* {width})', acc.LISP, LISP]
@@ -146,12 +151,13 @@ def program(package, numbers, stubs, lets, scalars, small, large, settings, star
                      f"(lambda (&rest args) (sweep-call {i + 100} '{bare(name)} args {answer}))))")
     lines.append('(defparameter *cs-settings* (vector ' + ' '.join(
         '#(' + ' '.join(map(str, s)) + ')' for s in settings) + '))')
-    parts = range(0, len(scalars), 12)
+    names = list(scalars)
+    parts = range(0, len(names), 12)
     for lo in parts:
         lines.append(f'(defun cs-put-{lo} (s) ' + ' '.join(
-            f'(setf {n} (aref s {lo + j}))' for j, n in enumerate(scalars[lo:lo + 12])) + ' nil)')
+            f'(setf {n} {acc.fitted(f"(aref s {lo + j})", scalars[n])})' for j, n in enumerate(names[lo:lo + 12])) + ' nil)')
     lines.append('(defun cs-put (setting) (let ((s (aref *cs-settings* setting))) ' + ' '.join(f'(cs-put-{lo} s)' for lo in parts)
-                 + ' ' + ' '.join(f'(cs-fill {a} (+ setting {100 * i}) {b})' for i, (a, b) in enumerate(small))
+                 + ' ' + ' '.join(f'(cs-fill {a} (+ setting {100 * i}) {bounds(b)})' for i, (a, b) in enumerate(small))
                  + ' ' + ' '.join(start) + ' s))')
     digest = '7'
     for n in scalars:
@@ -160,7 +166,7 @@ def program(package, numbers, stubs, lets, scalars, small, large, settings, star
                  + f') {digest}))')
     lines.append('(defun cs-small () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash {a})))' for a, _ in small) + ' h))')
     lines.append('(defun cs-large () (let ((h 0)) ' + ' '.join(f'(setq h (sweep-mix h (cs-hash {a})))' for a, _ in large) + ' h))')
-    lines.append('(defun cs-fill-large () ' + ' '.join(f'(cs-fill {a} {900 + i} {b})' for i, (a, b) in enumerate(large)) + ' nil)')
+    lines.append('(defun cs-fill-large () ' + ' '.join(f'(cs-fill {a} {900 + i} {bounds(b)})' for i, (a, b) in enumerate(large)) + ' nil)')
     lines.append(f'(defun cs-feed (item k seq) (declare (ignorable item k seq)) {feed})')
     lines.append(f'(defun cs-cut () {cut or "nil"} nil)')
     lines.append(f'(defun cs-right () {right})')
@@ -507,7 +513,7 @@ def sweep(args, root, work) -> int:
                  rnd.choice(numbers) if kind in (3, 4) else rnd.getrandbits(bits)) & (1 << bits) - 1
             return acc.within(x, given.get(names_of[name]))
         settings.append([value(n, b) for n, b in scalars.items()])
-    text = program(package, numbers, stubs, lets, list(scalars), small, large, settings, args.start, args.feed,
+    text = program(package, numbers, stubs, lets, scalars, small, large, settings, args.start, args.feed,
                    None if args.cut in (None, 'nil') else args.cut, f'(ldb (byte {width} 0) {args.right or 0})', args.open, width) + sequences_text(seqs)
 
     old_files = []
