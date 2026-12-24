@@ -1240,6 +1240,7 @@ foreach(area
         dev/audio/sb16
         dev/audio/sid
         dev/audio/sn76489
+        dev/audio/soundchip
         dev/audio/spu
         dev/audio/spu2
         dev/audio/tiasound
@@ -1360,6 +1361,7 @@ foreach(area
         sys/cdc1604
         sys/cdc3600
         sys/cdc3300
+        sys/cdc48
         sys/cy205
         sys/adsp
         sys/cdsp
