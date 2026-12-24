@@ -102,6 +102,28 @@
 (defbusmap cl (:bits 16 :sizes (8 16 32) :order :le :open 0 :aligned t)
   (words  #x1000 #x10 :read bz-read :write bz-write :width 32 :part t))
 
+;; a chip of 8 bits and an open bus that see the address that the processor gave, where all others see an aligned one; what an
+;; access costs its processor goes by its size and its address
+(defun ce-chip (at bytes) (declare (type u32 at bytes)) (bz-note bytes) (wrap 32 (* #x01010101 (+ #x40 (logand at 15)))))
+(defun ce-put (at v) (declare (type u32 at v)) (bz-note (logand at 15)) (bz-note (logand v 15)) nil)
+(defun ce-open (a given bytes)
+  (declare (type u32 a given bytes))
+  (let ((x (+ (* 16 (logand a 15)) (logand given 15)))) (if (= bytes 1) x (+ #x100 x))))
+(defun ce-cost (bytes a given) (declare (type u32 bytes a given)) (bz-note bytes) (bz-note (logand a 15)) (bz-note (logand given 15)) nil)
+(defbusmap ce (:bits 16 :sizes (8 16 32) :order :le :aligned :own :default (:read (ce-open a given bytes) :write (ce-put given v))
+               :for ((cf :bits 12 :sizes (8 16 32) :before (ce-cost bytes a given))
+                     (cg :bits 16 :sizes (8 16 32) :width 16 :after (ce-cost bytes a given))))
+  (chip   #x0200 #x10 :read (ce-chip given bytes) :write (ce-put given v))
+  (words  #x0300 #x10 :read (wrap 32 (+ (* #x1000000 (logand a 255)) (logand given 255))) :width 32 :part :read))
+
+;; registers of 16 bits as two bytes of a bus, each a line, and some bits of one
+(declaim (type (simple-array u16 (4)) *ch-regs*))
+(defparameter *ch-regs* (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0))
+(defbusmap ch (:bits 16 :sizes (8 16) :order :be :open 0 :width 8)
+  (hi    (:decode #xFFF9 #x100) :value (ldb (byte 8 8) (aref *ch-regs* (ash off -1))))
+  (lo    (:decode #xFFF9 #x101) :value (ldb (byte 8 0) (aref *ch-regs* (ash off -1))))
+  (some  #x200 1 :value (ldb (byte 4 6) *bz-word*) :store-mask 7))
+
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -263,4 +285,27 @@
   (cb-write16 #x1003 #xAABB)
   (cl-write16 #x1003 #xCCDD)
   (bz-line 72 (aref *bz-words* 0))
+  ;; the address as it was given
+  (bz-line 73 (logior (ash (ce-read32 #x0203) 32) (ash (ce-read16 #x0207) 16) (ce-read8 #x0209)))
+  (ce-write32 #x0206 #xD)
+  (bz-line 74 (ce-read16 #x0305))
+  (bz-line 75 (ce-read32 #x0407))
+  (bz-line 76 (ce-read8 #x0407))
+  (ce-write16 #x0407 5)
+  (bz-line 77 0)
+  ;; what comes before an access of one processor, and after each half of another's
+  (bz-line 78 (cf-read32 #xF206))
+  (cf-write16 #x0207 9)
+  (bz-line 79 0)
+  (bz-line 80 (cg-read32 #x0206))
+  ;; some bits of a wider place: the others stay
+  (dotimes (i 4) (setf (aref *ch-regs* i) (+ #x1111 (* i #x1111))))
+  (ch-write8 #x102 #xAB)
+  (ch-write8 #x105 #xCD)
+  (ch-write16 #x106 #x9876)
+  (bz-line 81 (logior (ash (aref *ch-regs* 0) 48) (ash (aref *ch-regs* 1) 32) (ash (aref *ch-regs* 2) 16) (aref *ch-regs* 3)))
+  (bz-line 82 (ch-read16 #x102))
+  (setq *bz-word* #xFFFFFFFF)
+  (ch-write8 #x200 #xFA)
+  (bz-line 83 (logior (ash *bz-word* 32) (ch-read8 #x200)))
   0)

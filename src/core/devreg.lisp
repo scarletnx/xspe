@@ -13,7 +13,8 @@
 ;;;;     :ports t                 ; an offset is a port: registers may lie at any byte, and an access of SIZE bytes goes whole
 ;;;;                              ; to the one at its first byte. The reader is (NAME-READ off size), cut to SIZE bytes, the
 ;;;;                              ; writer (NAME-WRITE off size word); no :lanes and no :parts. The bodies see SIZE
-;;;;     :aligned t               ; an offset inside a word has no register (without it: that word's)
+;;;;     :aligned t               ; a word at an offset inside a word has no register (without it: that word's); an access of
+;;;;                              ; a part of a word (:PARTS) goes to the word that it lies in, OFF that word's in the bodies
 ;;;;     :with ((NAME TYPE) ...)  ; what the reader and the writer take besides, after the instance (a DMA controller, the
 ;;;;                              ; time): the bodies call it NAME
 ;;;;     :state (STRUCT VAR)      ; the registers are slots of STRUCT, VAR the instance in the bodies; without it: globals
@@ -52,7 +53,8 @@
 ;;;;     :read NAME :write NAME :reset NAME       ; other names for them
 ;;;;     :parts (READ WRITE))                     ; and (READ off bytes), (WRITE off bytes v): an access of a part of a
 ;;;;                                              ; word, or of a whole one. This is what a line of DEFBUSMAP calls.
-;;;;                                              ; One that would pass the word's end is at the last place where it fits
+;;;;                                              ; One that would pass the word's end is at the last place where it fits;
+;;;;                                              ; with :aligned each drops the offset's bits below its own size
 ;;;;
 ;;;; A device whose registers are reached through an index register and a data register is two: the inner one is declared as
 ;;;; any other, its offsets the indices, and the data register's :read and :write call it.
@@ -595,8 +597,11 @@
              (let* ((bytes (floor width 8)) (most (max bytes 4))
                     ;; the bits of BYTES bytes; 1 shifted by 64 is no number of 64 bits
                     (part (if (= width 64) `(ash #xFFFFFFFFFFFFFFFF (- (* 8 bytes) 64)) `(- (ash 1 (* 8 bytes)) 1)))
+                    (aligned (and (> bytes 1) (getf (cdr d) :aligned)))
                     ;; one that would pass the word's end is at the last place where it fits
-                    (at `(min (logand off ,(- bytes 1)) (- ,bytes bytes)))
+                    (at `(min (logand off ,@(when aligned '((lognot (- bytes 1)))) ,(- bytes 1)) (- ,bytes bytes)))
+                    ;; the offset of a part's word: the reader and the writer have no register inside one
+                    (off (if aligned `(if (< bytes ,bytes) (logand off ,(logxor (- bytes 1) #xFFFFFFFF)) off) 'off))
                     (shift (if (eq order :be) `(* 8 (- ,bytes bytes ,at)) `(* 8 ,at))))
                `((defun ,(first parts) (,@args off bytes)
                    ,(format nil "the BYTES bytes that ~(~A~) gives at OFF, within a word" name)
@@ -605,7 +610,7 @@
                         `(progn bytes (,reader ,@args off ,@(when (eq lanes :both) '(255))))
                         `(let ((shift ,shift))
                            (declare (type (integer 0 ,(max 24 (- width 8))) shift))
-                           (logand (ash (,reader ,@args off ,@(when (eq lanes :both) `((wrap ,width (ash ,part shift))))) (- shift)) ,part))))
+                           (logand (ash (,reader ,@args ,off ,@(when (eq lanes :both) `((wrap ,width (ash ,part shift))))) (- shift)) ,part))))
                  (defun ,(second parts) (,@args off bytes v)
                    ,(format nil "the BYTES bytes V written to ~(~A~) at OFF, within a word" name)
                    ,(typed `((type (integer 1 ,most) bytes) (type ,(if (= width 64) 'u64 'u32) v)))
@@ -613,7 +618,7 @@
                         `(progn bytes (,writer ,@args off (logand v 255) ,@(when lanes '(255))))
                         `(let ((shift ,shift))
                            (declare (type (integer 0 ,(max 24 (- width 8))) shift))
-                           (,writer ,@args off (wrap ,width (ash v shift)) (wrap ,width (ash ,part shift)))))
+                           (,writer ,@args ,off (wrap ,width (ash v shift)) (wrap ,width (ash ,part shift)))))
                    nil))))))))
 
 (defmacro define-quiet-reads (name &rest windows)

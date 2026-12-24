@@ -525,7 +525,7 @@ xspe_eval_test(core_busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/b
 xspe_eval_test(core_buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp ${xspe_tests}/core/run.lisp)
 list(JOIN XSPE_CORE "|" core_busmap_files)
-add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${core_busmap_files}|${XSPE_CORE_BUSMAP}" -DSLIPS=${xspe_tests}/core/busmapslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_busmapslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/busmapslips
     -P ${xspe_tests}/core/devregslips.cmake)
@@ -2384,6 +2384,10 @@ if(Python3_Interpreter_FOUND)
     # "No getenv"): the tree against the reads still to remove (tools/ci/getenv-left.txt), and the check on small trees
     add_test(NAME getenv_ban COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-getenv.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_getenv COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-getenv.py)
+    # what is still written by hand only gets less (tools/ci/check-by-hand.py, docs/landing.md "Written by hand"): the
+    # BY HAND lines and the places without one against a number for each issue, and the check on small trees
+    add_test(NAME by_hand_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-by-hand.py ${PROJECT_SOURCE_DIR})
+    add_test(NAME ci_check_by_hand COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-by-hand.py)
     # the one-sided plan golden files (tools/ci/goldplan.py, tests/goldcmp.cmake): fake golden pairs, cheaper and
     # gained passing, dearer and lost failing, through goldplan.py and through goldcmp.cmake in cmake -P
     add_test(NAME ci_goldplan COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-goldplan.py
