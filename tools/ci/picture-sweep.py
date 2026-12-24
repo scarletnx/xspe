@@ -51,7 +51,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # what a machine's list has that no picture needs: the search, the presenters, the host's own instructions
 LEFT_OUT = re.compile(
     r'src/(isa/x86|isa/arm64|present|isel|run|hostisa|rec)/|/cmake/|src/core/(body|pixelcuts|pixelloops|grv|satfraig|matchcore|coverbatch|laneplan|fmodelexact)'
-    r'|src/core/gfx/(gxtev|gputrack)|/gen/(?!build\.lisp)|/(main|show)\.lisp$')
+    r'|src/core/gfx/(gxtev|gputrack)|_sw/gen/(?!build\.lisp)|/(main|show)\.lisp$')
 ORDERS = {'<': (1, 2), '>=': (1, 2), '>': (2, 3), '<=': (2, 3)}  # which of a - b = -1, 0, 1 it has to see
 TESTS = {'=', '/=', 'eql', 'logbitp', 'zerop', 'evenp', 'oddp', 'plusp', 'minusp', 'logtest'}
 PLACES = {'setf', 'setq', 'incf', 'decf', 'push', 'pop'}
@@ -439,8 +439,9 @@ def sweep(args, root: Path, states: Path, work: Path) -> int:
     return bad
 
 
-def faults(text: str):
-    """(start, end, [new, ...]) of each fault planted in the descriptions of TEXT: one of the NEWs has to show"""
+def faults(text: str, macros=frozenset()):
+    """(start, end, [new, ...]) of each fault planted in the descriptions of TEXT, the calls of MACROS (the names of the
+    descriptions' own DEFMACROs) too: one of the NEWs has to show"""
     turned = {'<': '<=', '<=': '<', '>': '>=', '>=': '>', '=': '/=', '/=': '=', 'min': 'max', 'max': 'min', 'and': 'or', 'or': 'and'}
     out, ranks = [], []
 
@@ -472,7 +473,7 @@ def faults(text: str):
             walk(k)
 
     for form in read_forms(text):
-        if form.head() in ('deflayers', 'definsn', 'defmacro'):
+        if form.head() in ('deflayers', 'definsn', 'defmacro') or form.head() in macros:
             for k in form.kids[2:]:
                 # its size, its memories' and how many colours there are: the machine's side refuses another
                 if k.head() not in (':size', ':memory', ':chip', ':colours'):
@@ -486,11 +487,9 @@ def faults(text: str):
 def plant(args, root: Path, files, states: str, lines, work: Path, program, count) -> int:
     changed = subprocess.run(['git', 'diff', '--name-only', args.base, '--', 'src/isa'], cwd=root, capture_output=True, text=True).stdout.split()
     changed += subprocess.run(['git', 'ls-files', '--others', '--exclude-standard', 'src/isa'], cwd=root, capture_output=True, text=True).stdout.split()
-    jobs = []
-    for f in files:
-        if any(f.endswith('/' + c) for c in changed):
-            t = Path(f).read_text(encoding='utf-8')
-            jobs += [(f, t, x) for x in faults(t)]
+    texts = {f: Path(f).read_text(encoding='utf-8') for f in files if any(f.endswith('/' + c) for c in changed)}
+    macros = {form.kids[1].text.lower() for t in texts.values() for form in read_forms(t) if form.head() == 'defmacro'}
+    jobs = [(f, t, x) for f, t in texts.items() for x in faults(t, macros)]
     if not jobs:
         print('picture-sweep: no description to plant a fault in (src/isa, changed since --base)', file=sys.stderr)
         return 1

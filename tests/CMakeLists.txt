@@ -2325,6 +2325,8 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
     # what a release of tools/dist/publish.py keeps, takes out and refuses
     add_test(NAME ci_dist_publish COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-dist-publish.py)
+    # what the comparison of pictures (tools/ci/picture-sweep.py) plants, and leaves out, on fixed texts
+    add_test(NAME ci_picture_sweep COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-picture-sweep.py)
     # the tests a commit range reaches in a configured tree (tools/ci/affected-tests.py), on a throwaway project
     # configured with this build's CMake, and its Ninja where the build has one
     if(CMAKE_GENERATOR MATCHES "Ninja")
