@@ -209,7 +209,7 @@
           (aref *gd-pio-buf* 4) (ldb (byte 8 8) fad)
           (aref *gd-pio-buf* 5) (ldb (byte 8 0) fad)))
   (gdrom-start-pio 6))
-(definsn gd-spi cd-play "00100000 parameter:8 start:24 ---------------- ---- repeat:4 end:24 --------"
+(definsn gd-spi cd-play "00100000 -------- start:24 ---------------- ---- repeat:4 end:24 --------"
   (:doc "20h CD_PLAY: CDDA from START to END, REPEAT times")
   (setq *cdda-start* start *cdda-fad* start
         *cdda-end* (if (> end start) end *dc-disc-end*)
@@ -222,7 +222,7 @@
         ((= type 4) (when (= *cdda-playing* 2) (setq *cdda-playing* 1)))
         (t (setq *cdda-playing* 0 *cdda-pos* 588)))
   (gd-spi-done))
-(definsn gd-spi cd-read "00110000 parameter:8 fad:24 ------------------------ length:24 --------"
+(definsn gd-spi cd-read "00110000 -------- fad:24 ------------------------ length:24 --------"
   (:doc "30h CD_READ: LENGTH sectors from FAD, by G1 DMA when the Features register's bit 0 is set, else PIO")
   (setf *gd-dma-fad* fad)
   ;; at least one sector

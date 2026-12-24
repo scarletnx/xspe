@@ -146,7 +146,7 @@ length, 0 for none and -1 when no device answers")
 
 (definsn si-pad status "00000000" (:doc "00h: the type") (si-pad-type))
 (definsn si-pad reset "11111111" (:doc "FFh: the type") (si-pad-type))
-(definsn si-pad poll "01000000 reserved:5 mode:3" (:doc "40h: INBUFH and INBUFL in the analog mode that the second byte has")
+(definsn si-pad poll "01000000 ----- mode:3" (:doc "40h: INBUFH and INBUFL in the analog mode that the second byte has")
   (let* ((analog (if (>= len 2) mode 0))
          (hi (pad-hi n s))
          (lo (pad-lo n s analog)))
