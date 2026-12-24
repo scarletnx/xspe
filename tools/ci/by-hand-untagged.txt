@@ -77,7 +77,6 @@ device src/sys/ctr/gpu.lisp
 device src/sys/dkong/sound.lisp
 device src/sys/jaguar/tom.lisp
 device src/sys/nes/mapper.lisp
-device src/sys/williams/video.lisp
 picture src/dev/gpu/nvgpu/blit.lisp
 picture src/dev/video/tms9918/tms9918.lisp
 picture src/dev/video/vga/draw.lisp
