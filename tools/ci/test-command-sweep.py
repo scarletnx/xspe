@@ -21,6 +21,9 @@ CHIP = """(defpackage :toy (:use :cl :core))
 (defdevice port :size 8 :width 8)
 (defdevreg port level 0 :var *level*)
 (defun chip-kick (x) (setf (chip-sum *chip*) x) 0)
+(declaim (notinline chip-wrote))
+(defmacro def-chip-hook (name) `(defun ,name (x) (declare (ignore x)) nil))
+(def-chip-hook chip-wrote)
 """
 HEAD = """(in-package :toy)
 (declaim (type u8 *cmd* *addr*) (type u32 *mode*) (type (simple-array u8 (16)) *kept*)
@@ -39,7 +42,7 @@ OLD = HEAD + """
   (cond ((= step 0) (setq *cmd* b) (if (= *mode* 3) #x80 0))
         (t (case *cmd*
              (#x10 (case step
-                     (1 (setq *addr* b) #x5A)
+                     (1 (setq *addr* b) (chip-wrote step) #x5A)
                      (2 (if (= b (logxor *addr* #xC3)) #x47 #x4E))
                      (t #xFF)))
              (#x20 (if (< step 4) (progn (setf (aref *kept* step) b) 2) (chip-kick step)))
@@ -57,7 +60,7 @@ OLD = HEAD + """
 """
 NEW = HEAD + """
 (defcommands toy-card :width 8 :item b :answers u32 :unknown (#xFF))
-(definsn toy-card check "00010000" (:then ((setq *addr* b) #x5A) ((if (= b (logxor *addr* #xC3)) #x47 #x4E))))
+(definsn toy-card check "00010000" (:then ((setq *addr* b) (chip-wrote 1) #x5A) ((if (= b (logxor *addr* #xC3)) #x47 #x4E))))
 (definsn toy-card keep  "00100000" (:then (:times 3 (setf (aref *kept* (+ i 1)) b) 2) (:times t (chip-kick (+ i 4)))))
 (definsn toy-card tone  "01000000"
   (:then (:times t (setf (aref *tone* 2) (sext 8 b)) (if (< *bias* 0) *level* (logand (aref *tone* (logand (+ i 1) 7)) #xFF)))))
@@ -94,6 +97,7 @@ CASES = [
     ('a sign', CARD, [], [('(< *bias* 0)', '(< *bias* 1)')], 1, 'sequences differ'),
     ("a register's variable", CARD, [], [('*level* (logand', '(logand *level* 127) (logand')], 1, 'sequences differ'),
     ("a function's argument", CARD, [], [('(chip-kick (+ i 4))', '(chip-kick (+ i 5))')], 1, 'events (CHIP-KICK'),
+    ('the argument of a hook that does nothing', CARD, [], [('(chip-wrote 1)', '(chip-wrote 2)')], 1, 'events (CHIP-WROTE'),
     ('a mode of the unit', WORDS, [], [('(= (chip-mode c) 2)', '(= (chip-mode c) 1)')], 1, 'sequences differ'),
     ('a field of too many bits', WORDS, [], [('value:8"', 'value:8" (:doc "x")'), ('------ n:2', '----- n:3')], 1,
      'sequences differ'),

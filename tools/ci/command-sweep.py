@@ -27,7 +27,8 @@ The state: every variable that the old or new file names, and every slot of the 
 (--let '*v*=(make-vif)' makes one). Before each sequence the scalars and the arrays of up to 2048 elements get values, of one of
 64 settings; larger arrays hold a pattern from the start and are compared at the end. Guest memory is a pattern and a write to
 it an event. A function of another file of the machine is an event with its arguments and answers with a number made of them,
-unless it only reads; so is a hook of the file itself (declaimed notinline), which a machine defines again.
+unless it only reads; so is a hook (declaimed notinline, in whatever file of the machine), which a build defines again: what
+stands there may do nothing, and a call of it that is lost is a fault all the same.
 
 Then the old text's own numbers are changed, one after the other, each in two ways, and the sweep has to see each of these
 planted faults (--no-plant: not now). One that it does not see is printed with its line: a number that the sweep never uses is
@@ -417,10 +418,11 @@ def sweep(args, root, work) -> int:
     heads = [h for h in re.findall(r'\(([^\s()]+)', args.feed)]
     in_old = reached(old_raw, heads)
 
-    # the functions of the other files, and this one's hooks: events, but for those that only read
+    # the functions of the other files: events, but for those that only read. A hook is one whatever it does, and whoever makes it
     own = {bare(n) for n in functions(old_raw)} | {bare(n) for n in functions(new_raw)}
     hooks = [h for names in re.findall(r'\(notinline([^()]*)\)', old) for h in names.split() if bare(h) in own and h not in heads]
-    forced = {bare(e) for e in [*args.event, *hooks]}
+    told = {bare(h) for t in texts.values() for names in re.findall(r'\(notinline([^()]*)\)', t) for h in names.split()}
+    forced = {bare(e) for e in [*args.event, *hooks]} | told - own - {bare(h) for h in heads}
     elsewhere = {bare(m.group(1)) for f, t in texts.items() if f not in decoded for m in acc.DEFUN.finditer(t)}
     readers = acc.Readers(texts.values())
     named = {v.lower(): v for v in sorted(set(re.findall(r'(?<![\w:])\*[^\s()\'`,"]+\*', both)))}
