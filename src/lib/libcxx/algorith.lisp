@@ -10,9 +10,8 @@
 ;;;; [algorithms.results]: members and conversions. [alg.fold], [alg.find.last], [alg.random.sample], [alg.shift]
 ;;;; and the returns of [alg.unique]: the bodies against the text. Other bodies: read for what they return and
 ;;;; change, against the text only where that was in doubt; they were not compared clause by clause.
-;;;; Not checked: complexity bounds (some ranges forms skip the shortcut that a bound asks, equal of sized
-;;;; ranges among them), stability, preconditions, Mandates and [algorithms.parallel] beyond the constraint on
-;;;; ExecutionPolicy. The form has no [[no_unique_address]] for the result types.
+;;;; Not checked: complexity bounds (some forms may skip the shortcut that a bound asks), stability, preconditions,
+;;;; Mandates and [algorithms.parallel] beyond the constraint on ExecutionPolicy. The form has no [[no_unique_address]] for the result types.
 
 (in-package :libcxx)
 
@@ -2447,6 +2446,9 @@
                   (:type Pred :default "ranges::equal_to") (:type Proj1 :default "identity")
                   (:type Proj2 :default "identity")) :constexpr t :requires
            ("indirectly_comparable" I1 I2 Pred Proj1 Proj2))
+          ;; sizes that are known and differ answer without a call of pred
+          (if-constexpr (and ("sized_sentinel_for" S1 I1) ("sized_sentinel_for" S2 I2))
+            (when (op "!=" (op "-" last1 first1) (op "-" last2 first2)) (ret nil)))
           (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
             (unless (op "invoke" pred (op "invoke" proj1 (deref first1)) (op "invoke" proj2 (deref first2)))
               (ret nil))
@@ -2459,6 +2461,8 @@
                   (:type Pred :default "ranges::equal_to") (:type Proj1 :default "identity")
                   (:type Proj2 :default "identity")) :constexpr t :requires
            ("indirectly_comparable" ("iterator_t" R1) ("iterator_t" R2) Pred Proj1 Proj2))
+          (if-constexpr (and ("sized_range" R1) ("sized_range" R2))
+            (when (op "!=" ("ranges::distance" r1) ("ranges::distance" r2)) (ret nil)))
           (ret ("ranges::equal" ("ranges::begin" r1) ("ranges::end" r1) ("ranges::begin" r2) ("ranges::end" r2) pred
                  proj1 proj2))))
       (:object "is_permutation" (:clause "[alg.is.permutation]")
