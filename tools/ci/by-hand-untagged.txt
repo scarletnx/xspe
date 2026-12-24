@@ -47,7 +47,6 @@ commands src/sys/nds/save.lisp
 commands src/sys/nds/spi.lisp
 commands src/sys/ps1/cdrom.lisp
 commands src/sys/ps1/mdec.lisp
-commands src/sys/ps2/ds2.lisp
 commands src/sys/ps2/ipu.lisp
 commands src/sys/ps3/hw/flash.lisp
 commands src/sys/ps3/hw/lv1.lisp
