@@ -57,7 +57,9 @@
 (defun zx-write8 (addr v)
   (declare (type u16 addr) (type u8 v))
   (when (>= addr #x4000)
-    (mem-write 8 (+ +ram+ addr) v))
+    (mem-write 8 (+ +ram+ addr) v)
+    (when (< addr (+ #x4000 isa.zxula:+screen-bytes+))
+      (mark-picture-page *vram-marks* 256 (- addr #x4000))))
   nil)
 
 (defun zx-peek8 (addr)

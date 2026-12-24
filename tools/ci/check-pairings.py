@@ -39,9 +39,9 @@ LEGACY_HOST_EMITTING_FILES = frozenset()
 
 # Built-in guest/host/pair tokens so checks also catch pairings in small synthetic test trees.
 KNOWN_GUEST_TOKENS = frozenset({
-    'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'arc', 'arm',
-    'avm1', 'avm2', 'avr', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
-    'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
+    'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'apple2video', 'arc', 'arm',
+    'avm1', 'avm2', 'avr', 'bbcvula', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
+    'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cpcga', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
     'cy180', 'cy200', 'dex', 'dx12', 'dxbc', 'dxil', 'epiphany', 'ez80', 'f8',
     'frv', 'gbsm83', 'gcdsp', 'gcn', 'gs', 'gx', 'gxm', 'h8300', 'hexagon', 'hppa',
     'hps', 'i386', 'i432', 'i915', 'ia64', 'ip2k', 'iq2000', 'jvm', 'lm32',
@@ -53,7 +53,7 @@ KNOWN_GUEST_TOKENS = frozenset({
     'sm86', 'sm89', 'sparc', 'spc700', 'spirv', 'spu', 'spv', 'sq', 'stm8', 'subleq',
     'tia', 'tile', 'tms9900', 'tms9918a', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
     'usse', 'uxn', 'v810', 'vax', 'vd', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
-    'xstormy16', 'xtensa', 'z80',
+    'xstormy16', 'xtensa', 'z80', 'zxula',
 })
 
 KNOWN_HOST_TOKENS = frozenset({
