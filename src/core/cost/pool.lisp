@@ -84,11 +84,6 @@
         (setq *pool-costs* (append *pool-costs* (list entry))))
       entry))
 
-  (defmacro defpoolcost (model &rest props)
-    "Declare measured thread-pool costs for cost model MODEL at compile and load time."
-    `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (register-pool-cost ',model ,@props)))
-
   (defun pool-cost-model-entries (model want)
     "Read :pool-costs entries declared on MODEL's cost model or on any DEFCOSTKINDS :profiles entry."
     (let ((raw nil))
@@ -106,60 +101,83 @@
           (when raw (return))))
       (pool-cost-normalize-entries raw)))
 
+  (defun pool-costs-direct (model want)
+    "Direct pool-cost plists for MODEL (key WANT) from *POOL-COSTS*, :pool-costs prop, or :profiles."
+    (or (loop for e in *pool-costs*
+              when (and (consp e) (string= (pool-cost-model-key (car e)) want))
+                collect (cdr e))
+        (pool-cost-model-entries model want)))
+
   (defun pool-costs (model &optional threads)
     "the plist of the pool's costs on cost model MODEL (cost-model, symbol, or string, any case),
      or nil when none was measured. Checks *POOL-COSTS* first (honoring REGISTER-POOL-COST and
-     dynamic overrides), then falls back to MODEL's :pool-costs property (via COST-MODEL-PROP or
-     DEFCOSTKINDS :profiles). When THREADS is a positive integer and multiple entries share MODEL,
-     prefers an exact :threads match and otherwise picks the closest measured thread count (ties
-     prefer fewer threads)."
+     dynamic overrides), then MODEL's :pool-costs property (via COST-MODEL-PROP or DEFCOSTKINDS
+     :profiles), and finally walks MODEL's :fallback chain when MODEL is a loaded cost model.
+     When THREADS is a positive integer and multiple entries share MODEL, prefers an exact :threads
+     match and otherwise picks the closest measured thread count (ties prefer fewer threads)."
     (let* ((want (pool-cost-model-key model))
-           (registered
-             (loop for e in *pool-costs*
-                   when (and (consp e) (string= (pool-cost-model-key (car e)) want))
-                     collect (cdr e)))
-           (entries (or registered (pool-cost-model-entries model want))))
-      (pool-cost-pick entries threads)))
+           (entries (pool-costs-direct model want)))
+      (when (and (null entries) (fboundp 'find-cost-model) (fboundp 'costm-fallback))
+        (let ((cur (funcall 'find-cost-model model nil))
+              (visited nil))
+          (loop while (and cur (null entries)) do
+            (push cur visited)
+            (let* ((fb (funcall 'costm-fallback cur))
+                   (next (and fb (funcall 'find-cost-model fb nil))))
+              (if (and next (not (member next visited :test #'eq)))
+                  (setq cur next
+                        entries (pool-costs-direct next (pool-cost-model-key next)))
+                  (setq cur nil))))))
+      (pool-cost-pick entries threads))))
 
-  ;; Committed host measurements registered via REGISTER-POOL-COST so standalone core tests
-  ;; (tests/core/pool_costs.lisp) and ctil's plan engine work without loading every ISA's cost files.
-  ;; New models may either call DEFPOOLCOST/REGISTER-POOL-COST or attach :pool-costs directly on
-  ;; DEFCOSTMODEL / DEFARCHCOST / DEFCOSTKINDS :profiles.
-  (dolist (row
-           '(;; Intel Core i5-9400 (Coffee Lake, 6 cores, no SMT), FreeBSD 15.0, clang 19, on fbsd-srv, 2026-12-10:
-             ;; idle, clock 3.85 cycles/ns
-             ("SKL" :threads 6 :start 22400 :item 72 :call 6
-              :machine "i5-9400, FreeBSD 15.0, tools/ctil/tests/poolbench.c 2026-12-10")
-             ;; Intel Core i7-14700K (Raptor Lake, 8P+12E = 20 cores / 28 threads), Linux 7.2.15-tkg-eevdf-gentoo-llvm22-raptorlake, 2026-12-21:
-             ;; clock 5.587 cycles/ns (start 102214, item 65.0, call 4.0)
-             ("RPL" :threads 28 :start 102214 :item 65 :call 4
-              :machine "Intel Core i7-14700K (16+12), Linux 7.2.15-tkg-eevdf-gentoo-llvm22-raptorlake, tools/ctil/tests/poolbench.c 2026-12-21")
-             ;; AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx (8 threads), Linux 7.3.9-1-cachyos, clang 23.1.7, 2026-12-20:
-             ;; clock 3.64 cycles/ns (start 69296, item 55.2, call 5.8)
-             ("ZNVER1" :threads 8 :start 69296 :item 55 :call 6
-              :machine "AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx, Linux 7.3.9-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-20")
-             ;; AMD Ryzen 7 3700X (Zen 2, 8 cores / 16 threads), Gentoo Linux, clang 22, 2026-12-20:
-             ;; idle, clock 4.026 cycles/ns (start 78808, item 28.8, call 5.0)
-             ("ZNVER2" :threads 16 :start 78808 :item 29 :call 5
-              :machine "Ryzen 7 3700X, Gentoo Linux, clang 22, tools/ctil/tests/poolbench.c 2026-12-20")
-             ;; AMD Ryzen 5 3600 6-Core Processor (12 threads), Linux 7.3.9-1-cachyos, clang 23.1.7, 2026-12-20:
-             ;; clock 4.02 cycles/ns (start 107860, item 29.9, call 5.0)
-             ("ZNVER2" :threads 12 :start 107860 :item 30 :call 5
-              :machine "AMD Ryzen 5 3600 6-Core Processor, Linux 7.3.9-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-20")
-             ;; AMD Custom APU 0932 (Steam Deck, Zen 2, 4 cores / 8 threads), Linux 7.3.9-valve1-1-neptune-73, 2026-12-20:
-             ;; clock 2.529 cycles/ns (start 37531, item 35.7, call 4.3)
-             ("ZNVER2" :threads 8 :start 37531 :item 36 :call 4
-              :machine "AMD Custom APU 0932 (Steam Deck), Linux 7.3.9-valve1-1-neptune-73, tools/ctil/tests/poolbench.c 2026-12-20")
-             ;; AMD Ryzen 5 7500F (Zen 4, 6 cores / 12 threads), Linux 6.18.60, clang 23.1.6, 2026-12-14:
-             ;; idle, clock 5.20 cycles/ns (median of 3x9 runs: start 51746, item 44.3, call 6.0)
-             ("ZNVER4" :threads 12 :start 51746 :item 44 :call 6
-              :machine "Ryzen 5 7500F, Linux 6.18.60, clang 23.1.6, tools/ctil/tests/poolbench.c 2026-12-14")
-             ;; AMD Ryzen 9 9950X3D (Zen 5, 16 cores / 32 threads), Linux 7.3.10-1-cachyos, clang 23.1.7, 2026-12-21:
-             ;; idle, clock 5.461 cycles/ns (median of 5x9 runs: start 189511, item 52.6, call 6.0)
-             ("ZNVER5" :threads 32 :start 189511 :item 53 :call 6
-              :machine "AMD Ryzen 9 9950X3D 16-Core Processor, Linux 7.3.10-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-21")
-             ;; Generic CPU cost model (src/core/cost/generic.lisp): independent medians across the
-             ;; 7 SKL..ZNVER4 measured entries above (:threads 12, :start 69296, :item 44, :call 5).
-             ("GENERIC-CPU" :threads 12 :start 69296 :item 44 :call 5
-              :machine "median of measured entries in *pool-costs* (generic.lisp methodology)")))
-    (apply #'register-pool-cost (car row) (cdr row))))
+(defmacro defpoolcost (model &rest props)
+  "Declare measured thread-pool costs for cost model MODEL at compile and load time."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (register-pool-cost ',model ,@props)))
+
+(defmacro defpoolcosts (&rest entries)
+  "Declare a batch of measured thread-pool cost ENTRIES ((model :threads W ...) ...)."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     ,@(mapcar (lambda (e) `(register-pool-cost ',(car e) ,@(cdr e))) entries)))
+
+;; Committed host measurements registered via DEFPOOLCOSTS so standalone core tests
+;; (tests/core/pool_costs.lisp) and ctil's plan engine work without loading every ISA's cost files.
+;; New models may either call DEFPOOLCOST/REGISTER-POOL-COST or attach :pool-costs directly on
+;; DEFCOSTMODEL / DEFARCHCOST / DEFCOSTKINDS :profiles.
+(defpoolcosts
+  ;; Intel Core i5-9400 (Coffee Lake, 6 cores, no SMT), FreeBSD 15.0, clang 19, on fbsd-srv, 2026-12-10:
+  ;; idle, clock 3.85 cycles/ns
+  ("SKL" :threads 6 :start 22400 :item 72 :call 6
+   :machine "i5-9400, FreeBSD 15.0, tools/ctil/tests/poolbench.c 2026-12-10")
+  ;; Intel Core i7-14700K (Raptor Lake, 8P+12E = 20 cores / 28 threads), Linux 7.2.15-tkg-eevdf-gentoo-llvm22-raptorlake, 2026-12-21:
+  ;; clock 5.587 cycles/ns (start 102214, item 65.0, call 4.0)
+  ("RPL" :threads 28 :start 102214 :item 65 :call 4
+   :machine "Intel Core i7-14700K (16+12), Linux 7.2.15-tkg-eevdf-gentoo-llvm22-raptorlake, tools/ctil/tests/poolbench.c 2026-12-21")
+  ;; AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx (8 threads), Linux 7.3.9-1-cachyos, clang 23.1.7, 2026-12-20:
+  ;; clock 3.64 cycles/ns (start 69296, item 55.2, call 5.8)
+  ("ZNVER1" :threads 8 :start 69296 :item 55 :call 6
+   :machine "AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx, Linux 7.3.9-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-20")
+  ;; AMD Ryzen 7 3700X (Zen 2, 8 cores / 16 threads), Gentoo Linux, clang 22, 2026-12-20:
+  ;; idle, clock 4.026 cycles/ns (start 78808, item 28.8, call 5.0)
+  ("ZNVER2" :threads 16 :start 78808 :item 29 :call 5
+   :machine "Ryzen 7 3700X, Gentoo Linux, clang 22, tools/ctil/tests/poolbench.c 2026-12-20")
+  ;; AMD Ryzen 5 3600 6-Core Processor (12 threads), Linux 7.3.9-1-cachyos, clang 23.1.7, 2026-12-20:
+  ;; clock 4.02 cycles/ns (start 107860, item 29.9, call 5.0)
+  ("ZNVER2" :threads 12 :start 107860 :item 30 :call 5
+   :machine "AMD Ryzen 5 3600 6-Core Processor, Linux 7.3.9-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-20")
+  ;; AMD Custom APU 0932 (Steam Deck, Zen 2, 4 cores / 8 threads), Linux 7.3.9-valve1-1-neptune-73, 2026-12-20:
+  ;; clock 2.529 cycles/ns (start 37531, item 35.7, call 4.3)
+  ("ZNVER2" :threads 8 :start 37531 :item 36 :call 4
+   :machine "AMD Custom APU 0932 (Steam Deck), Linux 7.3.9-valve1-1-neptune-73, tools/ctil/tests/poolbench.c 2026-12-20")
+  ;; AMD Ryzen 5 7500F (Zen 4, 6 cores / 12 threads), Linux 6.18.60, clang 23.1.6, 2026-12-14:
+  ;; idle, clock 5.20 cycles/ns (median of 3x9 runs: start 51746, item 44.3, call 6.0)
+  ("ZNVER4" :threads 12 :start 51746 :item 44 :call 6
+   :machine "Ryzen 5 7500F, Linux 6.18.60, clang 23.1.6, tools/ctil/tests/poolbench.c 2026-12-14")
+  ;; AMD Ryzen 9 9950X3D (Zen 5, 16 cores / 32 threads), Linux 7.3.10-1-cachyos, clang 23.1.7, 2026-12-21:
+  ;; idle, clock 5.461 cycles/ns (median of 5x9 runs: start 189511, item 52.6, call 6.0)
+  ("ZNVER5" :threads 32 :start 189511 :item 53 :call 6
+   :machine "AMD Ryzen 9 9950X3D 16-Core Processor, Linux 7.3.10-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-21")
+  ;; Generic CPU cost model (src/core/cost/generic.lisp): independent medians across the
+  ;; 7 SKL..ZNVER4 measured entries above (:threads 12, :start 69296, :item 44, :call 5).
+  ("GENERIC-CPU" :threads 12 :start 69296 :item 44 :call 5
+   :machine "median of measured entries in *pool-costs* (generic.lisp methodology)"))

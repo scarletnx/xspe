@@ -794,7 +794,9 @@
 ;; register bit) or (:a64 bit) (HOST-STEP-HAS). What needs a feature without a probe is used only where HAS says yes.
 ;; PRICE a function of a DEFINSN, (latency cycles) by the build's cost model, the cycles that it keeps its units from another
 ;; one, or nil where the model has none (STEP-SIDES)
-(defmacro define-step-host (isa &key needs has probed probes price)
+(defmacro define-step-host (isa &key needs has probed probes probe-encoders price)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
+     ,@(loop for (kind . enc) in probe-encoders
+             collect `(register-step-probe-encoder ',kind ',enc))
      (setq *step-hosts* (acons ',isa (list :needs ,needs :has ,has :probed ,probed :probes ,probes :price ,price)
                                (remove ',isa *step-hosts* :key #'car)))))

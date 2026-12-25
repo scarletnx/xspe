@@ -239,15 +239,18 @@
                 (m (and arch-sym (funcall 'find-cost-model arch-sym nil))))
            (when m
              (return-from solver-resolve-arch-cost-model (values m arch-sym)))
-           ;; Fall back to any loaded :cpu cost model declaring :isa == isa-kw
+           ;; Fall back to the highest-priority loaded :cpu cost model declaring :isa == isa-kw
            (when (and isa-kw (boundp '*cost-models*))
-             (let ((hit (find-if (lambda (cm)
-                                   (and (eq (funcall 'costm-role cm) :cpu)
-                                        (eq (funcall 'costm-isa cm) isa-kw)))
-                                 *cost-models*)))
-               (when hit
+             (let ((best nil) (best-p -1))
+               (dolist (cm *cost-models*)
+                 (when (and (eq (funcall 'costm-role cm) :cpu)
+                            (eq (funcall 'costm-isa cm) isa-kw))
+                   (let ((p (if (fboundp 'costm-priority) (funcall 'costm-priority cm) 0)))
+                     (when (or (null best) (> p best-p))
+                       (setq best cm best-p p)))))
+               (when best
                  (return-from solver-resolve-arch-cost-model
-                   (values hit (funcall 'costm-name hit))))))
+                   (values best (funcall 'costm-name best))))))
            ;; Finally use arch-cost-model's generic fallback (e.g. GENERIC-CPU)
            (let* ((fb-sym (and isa-kw (fboundp 'arch-cost-model)
                                (funcall 'arch-cost-model isa-kw)))
@@ -306,6 +309,8 @@
                (facts (list :cost-model m-id
                             :cost-model-isa (funcall 'costm-isa m)
                             :cost-model-unit (funcall 'costm-unit m)
+                            :cost-model-priority (and (fboundp 'costm-priority)
+                                                      (funcall 'costm-priority m))
                             :issue-width issue-width
                             :in-order-p in-order-p
                             :rob-entries rob-entries

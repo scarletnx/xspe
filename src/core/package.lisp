@@ -62,10 +62,13 @@
     #:gfx-sync-draw-inputs #:gfx-detile-region-full-fits-p #:gfx-detile-region-band-fits-p
     #:gfx-detile-region-slice-fits-p
     ;; cost models (cost.lisp): one per host ISA, chosen at build time
-    #:defcostmodel #:defarchcost #:def-isa-cost-accessors #:register-arch-cost-model #:arch-cost-model
+    #:defcostmodel #:defarchcost #:def-isa-cost-accessors #:register-arch-cost-model
+    #:*arch-cost-models* #:*arch-gcc-cost-models* #:arch-cost-model #:arch-gcc-cost-model
+    #:*cost-priority-levels* #:cost-priority-rank #:cost-model-priority #:cost-gcc-model-p
+    #:defpoolcosts #:*gpu-slot-command-defaults* #:register-gpu-slot-command
     #:cost-entry #:make-cost-entry #:cost-entry-p #:cost-lat #:cost-rtp #:cost-uops
     #:cost-ports #:cost-src #:cost-model #:cost-model-p #:costm-name #:costm-isa #:costm-role #:costm-unit
-    #:costm-doc #:costm-props #:*cost-models* #:*cost-cpu* #:*cost-gpu* #:*cost-gpu-device* #:find-cost-model
+    #:costm-doc #:costm-props #:costm-priority #:costm-fallback #:*cost-models* #:*cost-cpu* #:*cost-gpu* #:*cost-gpu-device* #:find-cost-model
     #:cost-class-entry #:cost-model-classes #:cost-model-prop #:join-xfer-count #:expr-field-range
     #:cost-units #:cost-key-hash
     #:defcostkinds #:*cost-kinds* #:cost-kind-units #:defvkcost #:defapicall #:*api-call-fields* #:*api-calls* #:register-api-call #:api-call-props #:costm-commands #:cost-command-groups #:cost-fit-price #:cost-command-price
