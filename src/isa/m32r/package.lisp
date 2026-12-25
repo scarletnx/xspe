@@ -13,4 +13,5 @@
            #:m32r-encodings #:m32r-encoding #:m32r-bits #:m32r-feature #:m32r-pipe
            #:m32r-execute #:m32r-decode #:m32r-fetch16 #:m32r-step #:m32r-run
            #:m32r-emit16 #:m32r-emit32 #:m32r-assemble
-           #:m32r-gcc #:m32r-insn-cost #:m32r-insn-cost-units))
+           #:m32r-gcc #:m32rx-gcc #:m32r2-gcc
+           #:m32r-insn-cost #:m32r-insn-cost-units))

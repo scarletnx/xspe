@@ -31,4 +31,5 @@
    #:csky-load-program #:csky-mem-r8 #:csky-mem-r16 #:csky-mem-r32
    #:csky-mem-w8 #:csky-mem-w16 #:csky-mem-w32
    ;; cost model
-   #:csky-gcc #:csky-insn-cost #:csky-insn-cost-units))
+   #:csky-gcc #:ck801-gcc #:ck802-gcc #:ck803-gcc #:ck807-gcc #:ck810-gcc #:ck860-gcc
+   #:csky-insn-cost #:csky-insn-cost-units))

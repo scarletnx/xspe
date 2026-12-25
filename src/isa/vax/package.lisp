@@ -18,4 +18,5 @@
     ;; the guest role (exec.lisp, exc.lisp, asm.lisp), per model: vax780-step, nvax-run ...
     #:vax-reset #:vax-assemble
     ;; the host role (enc.lisp, cost.lisp)
-    #:vax-insn-cost #:vax-insn-cost-units))
+    #:vax-insn-cost #:vax-insn-cost-units
+    #:vax-780-gcc #:vax-microvax2-gcc #:vax-8600-gcc #:vax-nvax-gcc))

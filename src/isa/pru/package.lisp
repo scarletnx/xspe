@@ -62,6 +62,9 @@
    #:pru-emit32
    #:pru-emit-program
    #:pru-gcc
+   #:pru-v1-gcc
+   #:pru-v2-gcc
+   #:pru-v3-gcc
    #:pru-insn-cost
    #:pru-insn-cost-units
    #:+enc-refused+

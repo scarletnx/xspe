@@ -23,5 +23,6 @@
    ;; encoding & memory helpers
    #:c6x-encodings #:c6x-encode #:c6x-decode-name #:c6x-load-program
    #:c6x-mem-r8 #:c6x-mem-r16 #:c6x-mem-r32 #:c6x-mem-w8 #:c6x-mem-w16 #:c6x-mem-w32
-   ;; cost model
-   #:c674x-gcc #:c6x-insn-cost #:c6x-insn-cost-units))
+   ;; cost models
+   #:c62x-gcc #:c64x-gcc #:c64xp-gcc #:c67x-gcc #:c67xp-gcc #:c674x-gcc
+   #:c6x-insn-cost #:c6x-insn-cost-units))

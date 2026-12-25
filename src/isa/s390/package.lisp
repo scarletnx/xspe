@@ -27,5 +27,8 @@
    #:s370xa-step #:s370xa-run #:s370xa-start #:s370xa-decode16 #:s370xa-decode32 #:s370xa-decode48
    #:esa390-step #:esa390-run #:esa390-start #:esa390-decode16 #:esa390-decode32 #:esa390-decode48
    #:zarch-step #:zarch-run #:zarch-start #:zarch-decode16 #:zarch-decode32 #:zarch-decode48
-   ;; cost model (cost.lisp)
-   #:s390-z15-gcc #:s390-insn-cost #:s390-insn-cost-units))
+   ;; cost models (cost.lisp)
+   #:s390-z900-gcc #:s390-z990-gcc #:s390-z9-109-gcc #:s390-z9-ec-gcc
+   #:s390-z10-gcc #:s390-z196-gcc #:s390-zec12-gcc #:s390-z13-gcc
+   #:s390-z14-gcc #:s390-z15-gcc #:s390-z16-gcc #:s390-z17-gcc
+   #:s390-insn-cost #:s390-insn-cost-units))

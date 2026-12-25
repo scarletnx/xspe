@@ -20,13 +20,268 @@
 
   (defvar *ppc-cost* nil "the Cell PPU cost model symbol (CELL-PPU)")
 
+  (defun ppc-merge-props (base extra)
+    (let ((out (copy-list base)))
+      (loop for (k v) on extra by #'cddr do (setf (getf out k) v))
+      out))
+
+  (defun ppc-expand-rows (rows)
+    (loop for r in rows
+          append (if (consp (car r))
+                     (mapcar (lambda (k) (cons k (cdr r))) (car r))
+                     (list r))))
+
+  (defun ppc-merge-rows (base extra)
+    (let* ((eb (ppc-expand-rows base))
+           (ee (ppc-expand-rows extra))
+           (ov (mapcar #'car ee)))
+      (append (remove-if (lambda (r) (member (car r) ov :test #'eq)) eb) ee)))
+
+  ;; GCC PowerPC -mcpu= fallback baselines from gcc/config/rs6000/rs6000-cpus.def,
+  ;; rs6000.cc, 601.md, 603.md, 604.md, 7xx.md, 7450.md, cell.md, e300c2c3.md,
+  ;; e500mc.md, e5500.md, e6500.md, power4.md..power10.md [GCC16] *(unverified)*.
+  ;; Registered BEFORE hardware-calibrated CELL-PPU with :default nil so CELL-PPU
+  ;; always stays at the head of *COST-MODELS* and retains priority.
+  (defparameter *ppc-gcc-bases*
+    '(;; Classic 32-bit PowerPC (601, 603/603e, 604/604e)
+      (ppc-classic32
+       (:issue-width 2 :in-order nil :load-use-latency 2 :mispredict 5
+        :l1i-line 32 :l1d-line 32 :gpr-regs 32 :vector-regs 0 :xlen 32)
+       (((:alu :setcc :shift :bitcnt :select :carry :bitmanip) 1 0.5 "FXU0 FXU1")
+        (:mul 5 2.0 "FXU0") (:mulh 5 2.0 "FXU0")
+        (:div32 36 36.0 "FXU0") (:div64 72 72.0 2 "FXU0")
+        (:branch 1 1.0 "BRU") (:syscall 800 800.0 "BRU")
+        (:load 2 1.0 "LSU") (:store 1 1.0 "LSU") (:atomic 20 18.0 "LSU")
+        (:fence 10 10.0 "LSU") (:pause 4 4.0 "SYS") (:timestamp 4 4.0 "SYS")
+        ((:fadd :fmul :fma :fcmp :fcvt :cvt-f2i :cvt-i2f :fminmax :fround :mov-f2i :mov-i2f) 3 1.0 "FPU")
+        ((:fdiv32 :fsqrt32) 18 18.0 "FPU") ((:fdiv64 :fsqrt64) 33 33.0 "FPU")
+        (:libm 36 28.0 16 "FPU")))
+      ;; G3 / G4 (750, 7400, 7450) with optional 128-bit AltiVec/VMX
+      (ppc-g3g4
+       (:issue-width 3 :in-order nil :load-use-latency 2 :mispredict 7
+        :l1i-line 32 :l1d-line 32 :gpr-regs 32 :vector-regs 32 :xlen 32)
+       (((:alu :setcc :shift :bitcnt :select :carry :bitmanip) 1 0.5 "FXU0 FXU1")
+        (:mul 4 1.0 "FXU0") (:mulh 5 2.0 "FXU0")
+        (:div32 19 19.0 "FXU0") (:div64 38 38.0 2 "FXU0")
+        (:branch 1 1.0 "BRU") (:syscall 800 800.0 "BRU")
+        (:load 2 1.0 "LSU") (:store 1 1.0 "LSU") (:atomic 20 18.0 "LSU")
+        (:fence 10 10.0 "LSU") (:pause 4 4.0 "SYS") (:timestamp 4 4.0 "SYS")
+        ((:fadd :fmul :fma :fcmp :fcvt :cvt-f2i :cvt-i2f :fminmax :fround :mov-f2i :mov-i2f) 3 1.0 "FPU")
+        ((:fdiv32 :fsqrt32) 17 17.0 "FPU") ((:fdiv64 :fsqrt64) 31 31.0 "FPU")
+        (:libm 32 24.0 16 "FPU")
+        (:valu 1 1.0 "VIU1") (:vcomplex 4 1.0 "VIU2") (:vperm 2 1.0 "VPU")
+        ((:vfadd :vfmul :vfma) 4 1.0 "VFPU") (:vload 3 1.0 "LSU") (:vstore 1 1.0 "LSU")))
+      ;; Embedded BookE / 4xx / Freescale e300..e6500 / A2 / Titan
+      (ppc-embedded
+       (:issue-width 2 :in-order t :load-use-latency 3 :mispredict 8
+        :l1i-line 64 :l1d-line 64 :gpr-regs 32 :vector-regs 32)
+       (((:alu :setcc :shift :bitcnt :select :carry :bitmanip) 1 0.5 "SFX0 SFX1")
+        (:mul 4 1.0 "CFX") (:mulh 4 1.0 "CFX")
+        (:div32 16 14.0 "CFX") (:div64 26 24.0 "CFX")
+        (:branch 1 1.0 "BRU") (:syscall 800 800.0 "BRU")
+        (:load 3 1.0 "LSU") (:store 1 1.0 "LSU") (:atomic 22 18.0 "LSU")
+        (:fence 10 10.0 "LSU") (:pause 6 6.0 "SYS") (:timestamp 4 4.0 "SYS")
+        ((:fadd :fmul :fma :fcmp :fcvt :cvt-f2i :cvt-i2f :fminmax :fround :mov-f2i :mov-i2f) 6 1.0 "FPU")
+        ((:fdiv32 :fsqrt32) 22 20.0 "FPU") ((:fdiv64 :fsqrt64) 36 34.0 "FPU")
+        (:libm 36 28.0 16 "FPU")
+        (:valu 1 1.0 "VSU") (:vcomplex 4 1.0 "VSU") (:vperm 2 1.0 "VPU")
+        ((:vfadd :vfmul :vfma) 6 1.0 "VFPU") (:vload 3 1.0 "LSU") (:vstore 1 1.0 "LSU")))
+      ;; 64-bit POWER4..POWER7 & PPC 970 (G5)
+      (ppc-power-mid
+       (:issue-width 4 :in-order nil :load-use-latency 3 :mispredict 14
+        :l1i-line 128 :l1d-line 128 :gpr-regs 32 :vector-regs 32 :xlen 64)
+       (((:alu :setcc :shift :bitcnt :select :carry :bitmanip) 2 0.5 "FXU0 FXU1")
+        (:mul 5 1.0 "FXU0 FXU1") (:mulh 7 2.0 "FXU0 FXU1")
+        (:div32 36 35.0 "FXU0") (:div64 68 67.0 "FXU0")
+        (:branch 1 1.0 "BRU") (:syscall 1200 1200.0 "BRU")
+        (:load 3 0.5 "LSU0 LSU1") (:store 1 0.5 "LSU0 LSU1") (:atomic 24 20.0 "LSU0")
+        (:fence 12 12.0 "LSU0") (:pause 8 8.0 "SYS") (:timestamp 6 4.0 "SYS")
+        ((:fadd :fmul :fma :fcmp :fcvt :cvt-f2i :cvt-i2f :fminmax :fround :mov-f2i :mov-i2f) 6 0.5 "FPU0 FPU1")
+        ((:fdiv32 :fsqrt32) 33 32.0 "FPU0") ((:fdiv64 :fsqrt64) 36 35.0 "FPU0")
+        (:libm 28 20.0 16 "FPU0")
+        (:valu 2 1.0 "VSFX") (:vcomplex 5 1.0 "VCFX") (:vperm 2 1.0 "VPERM")
+        ((:vfadd :vfmul :vfma) 6 1.0 "VFP") (:vload 4 0.5 "LSU0 LSU1") (:vstore 1 0.5 "LSU0 LSU1")))
+      ;; Modern 64-bit POWER8..POWER11 (wide superscalar OoO, VSX/VMX, MMA)
+      (ppc-power-mod
+       (:issue-width 8 :in-order nil :load-use-latency 4 :mispredict 16
+        :l1i-line 128 :l1d-line 128 :gpr-regs 32 :vector-regs 64 :xlen 64)
+       (((:alu :setcc :shift :bitcnt :select :carry :bitmanip) 2 0.25 "FXU0 FXU1 FXU2 FXU3")
+        ((:mul :mulh) 4 0.5 "FXU0 FXU1")
+        (:div32 18 12.0 "FXU0") (:div64 24 16.0 "FXU0")
+        (:branch 1 0.5 "BRU") (:syscall 1000 1000.0 "BRU")
+        (:load 4 0.25 "LSU0 LSU1 LSU2 LSU3") (:store 1 0.5 "LSU0 LSU1")
+        (:atomic 20 14.0 "LSU0") (:fence 10 10.0 "LSU0")
+        (:pause 8 8.0 "SYS") (:timestamp 4 2.0 "SYS")
+        ((:fadd :fmul :fma :fcmp :fcvt :cvt-f2i :cvt-i2f :fminmax :fround) 6 0.25 "VSU0 VSU1 VSU2 VSU3")
+        ((:mov-f2i :mov-i2f) 4 0.5 "VSU0 VSU1")
+        ((:fdiv32 :fsqrt32) 22 10.0 "VSU0 VSU1") ((:fdiv64 :fsqrt64) 28 14.0 "VSU0 VSU1")
+        (:libm 20 12.0 16 "VSU0")
+        (:valu 2 0.25 "VSU0 VSU1 VSU2 VSU3") (:vcomplex 6 0.5 "VSU0 VSU1")
+        (:vperm 3 0.5 "VSU0 VSU1") ((:vfadd :vfmul :vfma) 6 0.25 "VSU0 VSU1 VSU2 VSU3")
+        (:vload 5 0.25 "LSU0 LSU1 LSU2 LSU3") (:vstore 1 0.5 "LSU0 LSU1")))))
+
   (defun register-ppc-cost (name unit doc props base-rows &optional extra-aliases)
     "Register a PPC cost model in core without clobbering the build's *COST-CPU*."
     (let ((cpu *cost-cpu*)
           (rows (derive-cpu-cost-rows base-rows :extra-aliases extra-aliases :derived-src nil)))
       (core::register-cost-model name :ppc :cpu unit doc props rows)
       (setq *cost-cpu* cpu *ppc-cost* name)
-      name))
+      name)))
+
+(defmacro def-ppc-gcc-models (&body specs)
+  "Register PowerPC GCC -mcpu= fallback cost models from family baselines with delta overrides."
+  `(progn
+     ,@(loop for (name base tune doc extra-props extra-rows) in specs
+             for b = (or (assoc base *ppc-gcc-bases*)
+                         (error "unknown PPC GCC baseline ~S for ~S" base name))
+             for props = (ppc-merge-props
+                          (second b)
+                          (list* :source :gcc :priority :gcc :gcc-fallback t
+                                 :gcc-backend "rs6000" :gcc-tune tune extra-props))
+             for rows = (ppc-merge-rows (third b) extra-rows)
+             collect `(defarchcost ,name :isa :ppc :default nil
+                        :doc ,doc :props ,props :rows ,rows))))
+
+(def-ppc-gcc-models
+  ;; Classic 32-bit PowerPC (601, 603, 604) & G3/G4 (750, 7400, 7450)
+  (ppc-601-gcc ppc-classic32 "601"
+   "PowerPC 601 (MPC601) 3-issue transitional Power/PPC core (GCC -mcpu=601) [GCC16] *(unverified)*"
+   (:gcc-arch "601" :features ("ppc32"))
+   ((:alu 1 1.0 "FXU") (:mul 5 5.0 "FXU") (:fadd 4 1.0 "FPU") (:fmul 5 2.0 "FPU")))
+  (ppc-603-gcc ppc-classic32 "603"
+   "PowerPC 603 low-power 32-bit core (GCC -mcpu=603) [GCC16] *(unverified)*"
+   (:gcc-arch "603" :features ("ppc32"))
+   ((:alu 1 1.0 "FXU") (:mul 5 5.0 "FXU") (:div32 37 37.0 "FXU")))
+  (ppc-603e-gcc ppc-classic32 "603e"
+   "PowerPC 603e enhanced low-power 32-bit core (GCC -mcpu=603e) [GCC16] *(unverified)*"
+   (:gcc-arch "603e" :features ("ppc32"))
+   ((:alu 1 1.0 "FXU") (:mul 5 5.0 "FXU") (:div32 37 37.0 "FXU")))
+  (ppc-604-gcc ppc-classic32 "604"
+   "PowerPC 604 4-issue superscalar OoO 32-bit core (GCC -mcpu=604) [GCC16] *(unverified)*"
+   (:gcc-arch "604" :issue-width 4 :features ("ppc32"))
+   ((:mul 4 2.0 "MCIU") (:div32 20 20.0 "MCIU")))
+  (ppc-604e-gcc ppc-classic32 "604e"
+   "PowerPC 604e 4-issue superscalar OoO 32-bit core (GCC -mcpu=604e) [GCC16] *(unverified)*"
+   (:gcc-arch "604e" :issue-width 4 :features ("ppc32"))
+   ((:mul 3 1.0 "MCIU") (:div32 20 20.0 "MCIU")))
+  (ppc-750-gcc ppc-g3g4 "750"
+   "PowerPC 750 (G3 / Gekko / Broadway / Espresso family) core (GCC -mcpu=750) [GCC16] *(unverified)*"
+   (:gcc-arch "750" :vector-regs 0 :features ("ppc32"))
+   ((:mul 5 2.0 "FXU0") (:div32 19 19.0 "FXU0")))
+  (ppc-7400-gcc ppc-g3g4 "7400"
+   "PowerPC 7400 (G4) with 128-bit AltiVec/VMX (GCC -mcpu=7400) [GCC16] *(unverified)*"
+   (:gcc-arch "7400" :features ("ppc32" "vmx"))
+   nil)
+  (ppc-7450-gcc ppc-g3g4 "7450"
+   "PowerPC 7450 (G4+) 7-stage superscalar with AltiVec/VMX (GCC -mcpu=7450) [GCC16] *(unverified)*"
+   (:gcc-arch "7450" :issue-width 4 :load-use-latency 3 :mispredict 9 :features ("ppc32" "vmx"))
+   (((:alu :setcc :shift :bitcnt :select :carry :bitmanip) 1 0.33 "FXU0 FXU1 FXU2")
+    (:load 3 1.0 "LSU") ((:fadd :fmul :fma) 5 1.0 "FPU") (:div32 23 23.0 "FXU3")))
+  ;; Embedded PowerPC (405, 440, 476, A2, e300, e500, e5500, e6500, Titan)
+  (ppc-405-gcc ppc-embedded "405"
+   "IBM PowerPC 405 single-issue embedded core (GCC -mcpu=405) [GCC16] *(unverified)*"
+   (:gcc-arch "405" :xlen 32 :issue-width 1 :vector-regs 0 :features ("ppc32" "mulhw"))
+   (((:alu :setcc :shift :bitcnt) 1 1.0 "FXU") (:mul 3 1.0 "MAC") (:div32 35 35.0 "FXU")))
+  (ppc-440-gcc ppc-embedded "440"
+   "IBM PowerPC 440 dual-issue BookE embedded core (GCC -mcpu=440) [GCC16] *(unverified)*"
+   (:gcc-arch "440" :xlen 32 :vector-regs 0 :features ("ppc32" "booke"))
+   ((:mul 4 1.0 "FXU") (:div32 34 34.0 "FXU")))
+  (ppc-476-gcc ppc-embedded "476"
+   "IBM PowerPC 476FP 11-stage OoO BookE embedded core (GCC -mcpu=476) [GCC16] *(unverified)*"
+   (:gcc-arch "476" :xlen 32 :in-order nil :vector-regs 0 :features ("ppc32" "booke" "fsqrt"))
+   ((:mul 4 1.0 "CFX") (:div32 20 20.0 "CFX")))
+  (ppc-a2-gcc ppc-embedded "a2"
+   "IBM PowerPC A2 4-thread in-order 64-bit Book3E core (GCC -mcpu=a2) [GCC16] *(unverified)*"
+   (:gcc-arch "a2" :xlen 64 :load-use-latency 6 :mispredict 14 :vector-regs 0 :features ("ppc64" "booke" "fsqrt"))
+   ((:load 6 1.0 "LSU") (:mul 5 1.0 "XU") (:div32 38 38.0 "XU") (:div64 70 70.0 "XU")))
+  (ppc-e300c2-gcc ppc-embedded "e300c2"
+   "Freescale e300c2 dual-IU 32-bit embedded core (GCC -mcpu=e300c2) [GCC16] *(unverified)*"
+   (:gcc-arch "e300c2" :xlen 32 :vector-regs 0 :features ("ppc32"))
+   ((:mul 5 2.0 "FXU") (:div32 37 37.0 "FXU")))
+  (ppc-e300c3-gcc ppc-embedded "e300c3"
+   "Freescale e300c3 dual-IU + FPU 32-bit embedded core (GCC -mcpu=e300c3) [GCC16] *(unverified)*"
+   (:gcc-arch "e300c3" :xlen 32 :vector-regs 0 :features ("ppc32"))
+   ((:mul 5 2.0 "FXU") (:div32 37 37.0 "FXU")))
+  (ppc-e500mc-gcc ppc-embedded "e500mc"
+   "Freescale e500mc dual-issue 32-bit Book3E core (GCC -mcpu=e500mc) [GCC16] *(unverified)*"
+   (:gcc-arch "e500mc" :xlen 32 :vector-regs 0 :features ("ppc32" "booke" "isel"))
+   ((:mul 4 1.0 "CFX") (:div32 16 14.0 "CFX")))
+  (ppc-e500mc64-gcc ppc-embedded "e500mc64"
+   "Freescale e500mc64 dual-issue 64-bit Book3E core (GCC -mcpu=e500mc64) [GCC16] *(unverified)*"
+   (:gcc-arch "e500mc64" :xlen 64 :vector-regs 0 :features ("ppc64" "booke" "isel"))
+   ((:mul 4 1.0 "CFX") (:div32 16 14.0 "CFX") (:div64 26 24.0 "CFX")))
+  (ppc-e5500-gcc ppc-embedded "e5500"
+   "Freescale/NXP e5500 64-bit Book3E 7-stage core (GCC -mcpu=e5500) [GCC16] *(unverified)*"
+   (:gcc-arch "e5500" :xlen 64 :vector-regs 0 :features ("ppc64" "booke" "isel" "popcnt"))
+   ((:mul 4 1.0 "CFX") (:div32 16 14.0 "CFX") (:div64 26 24.0 "CFX")))
+  (ppc-e6500-gcc ppc-embedded "e6500"
+   "Freescale/NXP e6500 64-bit 2-thread Book3E core with AltiVec/VMX (GCC -mcpu=e6500) [GCC16] *(unverified)*"
+   (:gcc-arch "e6500" :xlen 64 :vector-regs 32 :features ("ppc64" "booke" "isel" "popcnt" "vmx"))
+   ((:mul 4 1.0 "CFX") (:div32 16 14.0 "CFX") (:div64 26 24.0 "CFX")))
+  (ppc-titan-gcc ppc-embedded "titan"
+   "APM Titan dual-issue OoO 32-bit PowerPC core (GCC -mcpu=titan) [GCC16] *(unverified)*"
+   (:gcc-arch "titan" :xlen 32 :in-order nil :vector-regs 0 :features ("ppc32" "booke"))
+   ((:mul 3 1.0 "CFX") (:div32 24 24.0 "CFX")))
+  ;; 64-bit Server / Console / POWER4..POWER11 (CELL-PPU keeps hardware priority below!)
+  (ppc-970-gcc ppc-power-mid "970"
+   "IBM PowerPC 970 (G5) 64-bit OoO core with AltiVec/VMX (GCC -mcpu=970) [GCC16] *(unverified)*"
+   (:gcc-arch "970" :features ("ppc64" "vmx" "fsqrt"))
+   nil)
+  (ppc-cell-gcc ppc-power-mid "cell"
+   "IBM Cell PPE GCC fallback scheduling model (GCC -mcpu=cell; CELL-PPU takes hardware priority) [GCC16] *(unverified)*"
+   (:gcc-arch "cell" :issue-width 2 :in-order t :load-use-latency 2 :mispredict 23
+    :features ("ppc64" "vmx" "fsqrt"))
+   (((:alu :setcc :shift :bitcnt) 2 1.0 "FXU") (:mul 9 2.0 "FXU") (:mulh 11 4.0 "FXU")
+    (:load 2 1.0 "LSU") (:store 1 1.0 "LSU")
+    ((:fadd :fmul :fma :fcmp :fcvt :cvt-f2i :cvt-i2f :fminmax :fround) 10 1.0 "FPU")
+    ((:fdiv32 :fsqrt32) 56 56.0 "FPU") ((:fdiv64 :fsqrt64) 74 74.0 "FPU")
+    (:vcomplex 7 1.0 "VCFX") ((:vfadd :vfmul :vfma) 12 1.0 "VFP") (:vload 3 1.0 "LSU") (:vstore 2 1.0 "LSU")))
+  (ppc-power4-gcc ppc-power-mid "power4"
+   "IBM POWER4 64-bit OoO PowerISA 2.00 server core (GCC -mcpu=power4) [GCC16] *(unverified)*"
+   (:gcc-arch "power4" :vector-regs 0 :features ("ppc64" "fsqrt"))
+   nil)
+  (ppc-power5-gcc ppc-power-mid "power5"
+   "IBM POWER5 2-way SMT OoO PowerISA 2.02 server core (GCC -mcpu=power5) [GCC16] *(unverified)*"
+   (:gcc-arch "power5" :vector-regs 0 :features ("ppc64" "fsqrt" "popcntb"))
+   nil)
+  (ppc-power5p-gcc ppc-power-mid "power5+"
+   "IBM POWER5+ 2-way SMT OoO PowerISA 2.02+ server core (GCC -mcpu=power5+) [GCC16] *(unverified)*"
+   (:gcc-arch "power5+" :vector-regs 0 :features ("ppc64" "fsqrt" "popcntb" "fprnd"))
+   nil)
+  (ppc-power6-gcc ppc-power-mid "power6"
+   "IBM POWER6 high-frequency in-order PowerISA 2.05 core with VMX (GCC -mcpu=power6) [GCC16] *(unverified)*"
+   (:gcc-arch "power6" :in-order t :issue-width 2 :load-use-latency 4 :mispredict 18
+    :features ("ppc64" "vmx" "fsqrt" "popcntb" "fprnd" "dfp"))
+   ((:load 4 1.0 "LSU") (:mul 6 1.0 "FXU") (:div32 32 30.0 "FXU") (:div64 56 54.0 "FXU")))
+  (ppc-power7-gcc ppc-power-mid "power7"
+   "IBM POWER7 4-way SMT OoO PowerISA 2.06 core with VSX (GCC -mcpu=power7) [GCC16] *(unverified)*"
+   (:gcc-arch "power7" :issue-width 6 :vector-regs 64 :features ("ppc64" "vmx" "vsx" "fsqrt" "popcntd" "isel"))
+   (((:alu :setcc :shift :bitcnt) 2 0.5 "FXU0 FXU1")
+    (:div32 28 24.0 "FXU0") (:div64 40 36.0 "FXU0")
+    ((:fdiv32 :fsqrt32) 27 14.0 "VSU") ((:fdiv64 :fsqrt64) 33 18.0 "VSU")))
+  (ppc-power8-gcc ppc-power-mod "power8"
+   "IBM POWER8 8-way SMT OoO PowerISA 2.07 core with VSX2 and crypto (GCC -mcpu=power8) [GCC16] *(unverified)*"
+   (:gcc-arch "power8" :issue-width 8 :features ("ppc64" "vmx" "vsx" "fsqrt" "popcntd" "isel" "crypto" "htm"))
+   (((:alu :setcc :shift :bitcnt) 2 0.5 "FXU0 FXU1")
+    (:load 4 0.5 "LSU0 LSU1") (:vload 5 0.5 "LSU0 LSU1")))
+  (ppc-power9-gcc ppc-power-mod "power9"
+   "IBM POWER9 OoO PowerISA 3.0B core with VSX3 and IEEE float128 (GCC -mcpu=power9) [GCC16] *(unverified)*"
+   (:gcc-arch "power9" :issue-width 8 :features ("ppc64" "vmx" "vsx" "fsqrt" "popcntd" "isel" "crypto" "isa30"))
+   ((:div32 16 10.0 "FXU0") (:div64 22 14.0 "FXU0")))
+  (ppc-power10-gcc ppc-power-mod "power10"
+   "IBM Power10 8-wide OoO PowerISA 3.1 core with prefixed insns and MMA (GCC -mcpu=power10) [GCC16] *(unverified)*"
+   (:gcc-arch "power10" :issue-width 8 :features ("ppc64" "vmx" "vsx" "fsqrt" "popcntd" "isel" "crypto" "isa31" "mma"))
+   ((:div32 14 8.0 "FXU0") (:div64 20 12.0 "FXU0")
+    ((:fadd :fmul :fma :vfadd :vfmul :vfma) 5 0.25 "VSU0 VSU1 VSU2 VSU3")))
+  (ppc-power11-gcc ppc-power-mod "power11"
+   "IBM Power11 8-wide OoO PowerISA 3.1C core with enhanced MMA (GCC -mcpu=power11) [GCC16] *(unverified)*"
+   (:gcc-arch "power11" :issue-width 8 :features ("ppc64" "vmx" "vsx" "fsqrt" "popcntd" "isel" "crypto" "isa31" "mma"))
+   ((:div32 14 8.0 "FXU0") (:div64 19 11.0 "FXU0")
+    ((:fadd :fmul :fma :vfadd :vfmul :vfma) 5 0.25 "VSU0 VSU1 VSU2 VSU3"))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; Hardware-calibrated Cell PPU registered LAST so it stays at the head of
+  ;; *COST-MODELS* and retains priority over all GCC fallback models above.
 
   (register-ppc-cost
    'cell-ppu :cycle

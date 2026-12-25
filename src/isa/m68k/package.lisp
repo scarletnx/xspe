@@ -27,4 +27,6 @@
     #:m68k-bus-peek16 #:m68k-bus-iack
     ;; the host role (enc.lisp, cost.lisp)
     #:m68k-encoder-name #:m68k-emit16 #:m68k-insn-cost #:m68k-insn-cost-units
-    #:m68020-gcc #:m68040-gcc #:m68060-gcc #:m68k-cost-model-for))
+    #:m68000-gcc #:m68010-gcc #:m68020-gcc #:m68030-gcc #:m68040-gcc #:m68060-gcc
+    #:m68k-cpu32-gcc #:m68k-cfv1-gcc #:m68k-cfv2-gcc #:m68k-cfv3-gcc
+    #:m68k-cfv4-gcc #:m68k-cfv4e-gcc #:m68k-cost-model-for))

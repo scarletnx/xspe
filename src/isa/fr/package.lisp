@@ -37,6 +37,8 @@
    #:fr-assemble
    #:fr-emit
    #:fr-gcc
+   #:fr30-gcc
+   #:fr60-gcc
    #:fr-insn-cost
    #:fr-insn-cost-units
    #:+enc-refused+

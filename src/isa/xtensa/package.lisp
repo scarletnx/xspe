@@ -21,5 +21,6 @@
     ;; the guest role (exec.lisp, asm.lisp)
     #:xtensa-execute #:xtensa-decode #:xtensa-step #:xtensa-run #:xtensa-start #:xtensa-reset
     #:xtensa-fetch #:xtensa-insn-length #:xtensa-rotate #:xtensa-assemble #:xtensa-labels
-    ;; cost model (cost.lisp)
-    #:xtensa-lx6-gcc #:xtensa-insn-cost #:xtensa-insn-cost-units))
+    ;; cost models (cost.lisp)
+    #:xtensa-lx6-gcc #:xtensa-lx7-gcc #:xtensa-call0-gcc #:xtensa-windowed-gcc
+    #:xtensa-insn-cost #:xtensa-insn-cost-units))

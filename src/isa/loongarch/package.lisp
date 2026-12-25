@@ -18,5 +18,8 @@
            #:la-csr-read #:la-csr-write #:la-fcsr-read #:la-fcsr-write
            #:la-crc32 #:la-crcc32
            #:loongarch-la464-gcc #:loongarch-la664-gcc
+           #:loongarch-loongarch64-gcc #:loongarch-la64v1-0-gcc #:loongarch-la64v1-1-gcc
+           #:loongarch-la32v1-0-gcc #:loongarch-la32rv1-0-gcc
+           #:loongarch-la264-gcc #:loongarch-la364-gcc
            #:la-insn-cost #:la-insn-cost-units
            #:loongarch-insn-cost #:loongarch-insn-cost-units))

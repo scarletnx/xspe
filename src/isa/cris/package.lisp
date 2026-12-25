@@ -29,4 +29,5 @@
            #:cris-execute #:cris-decode #:cris-fetch16
            #:cris-step #:cris-run #:cris-step-sys #:cris-run-sys
            #:cris-emit16 #:cris-emit32 #:cris-assemble
+           #:crisv0-gcc #:crisv3-gcc #:crisv8-gcc #:crisv10-gcc #:crisv32-gcc
            #:cris-gcc #:cris-insn-cost #:cris-insn-cost-units))

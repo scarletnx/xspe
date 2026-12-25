@@ -295,3 +295,62 @@
     "the price of instruction NAME on model M: its time with register
      operands (a branch taken), in nanoseconds; nil without a fact (header)"
     (pdp11-insn-time m name :src 0 :dst (if (member (symbol-name (pdp11-word-name name)) '("JMP" "JSR") :test #'string=) 1 0))))
+
+;; GCC-derived fallback cost models from gcc/config/pdp11/pdp11.cc and pdp11.md
+;; [GCC16] *(unverified)*, registered with :default nil and :priority :gcc so
+;; PDP-11's own handbook *PDP11-TIMING* / PDP11-INSN-COST-UNITS keeps priority.
+(defmacro define-pdp11-gcc-models (&body specs)
+  `(progn
+     ,@(loop for (name cpu arch doc . kw) in specs
+             collect
+             (destructuring-bind (&key (alu 2) (sh 3) (br 2) (ld 4) (st 4) (mul 14)
+                                       div32 fp soft-div soft-float feat)
+                 kw
+               `(defarchcost ,name :isa :pdp11 :default nil :src :gcc-rtx
+                  :doc ,(format nil "~A derived from GCC gcc/config/pdp11/pdp11.cc [GCC16] *(unverified)*" doc)
+                  :props (:source :gcc :priority :gcc :gcc-backend "pdp11"
+                          :gcc-cpu ,cpu :gcc-tune ,cpu :arch ,arch
+                          :issue-width 1 :in-order t :load-use-latency ,ld :mispredict ,(+ br 1)
+                          :gpr-regs 8 :cpu-features ,feat :features ,feat)
+                  ,@(when soft-div `(:soft-div ,soft-div))
+                  ,@(when soft-float `(:soft-float ,soft-float))
+                  :rows
+                  (((:alu :carry :setcc) ,alu ,alu "ALU")
+                   ((:shift :bitmanip) ,sh ,sh "ALU")
+                   (:select ,(+ alu 2) ,(+ alu 2) 2 "ALU" :gcc-est)
+                   ((:bitcnt :bitdeposit) ,(+ sh 4) ,(+ sh 4) "ALU" :gcc-est)
+                   (:mul ,mul ,mul "ALU") (:mulh ,(+ mul 6) ,(+ mul 6) "ALU")
+                   ,@(when div32
+                       `((:div32 ,div32 ,div32 "ALU")
+                         (:div64 ,(* div32 3) ,(* div32 3) 4 "ALU" :gcc-soft)))
+                   (:branch ,br ,br "ALU") (:load ,ld ,ld "MEM") (:store ,st ,st "MEM")
+                   (:atomic ,(+ ld 6) ,(+ ld 6) "MEM") (:fence ,(+ ld 2) ,(+ ld 2) "MEM" :gcc-est)
+                   (:pause 4 4 "ALU") (:timestamp 8 8 "ALU") (:crc 24 24 8 "ALU" :gcc-soft)
+                   ,@(when fp
+                       (destructuring-bind (fa fm fd32 fd64) fp
+                         `((:libm ,(* 3 fd32) ,(* 3 fd32) 24 "FP11" :gcc-est)
+                           ((:fadd :fround :fcmp :fcvt :cvt-i2f :cvt-f2i) ,fa ,fa "FP11")
+                           (:fminmax ,(+ fa 2) ,(+ fa 2) 2 "FP11" :gcc-est)
+                           (:fmul ,fm ,fm "FP11") (:fma ,(+ fa fm) ,(+ fa fm) 2 "FP11" :gcc-est)
+                           (:fdiv32 ,fd32 ,fd32 "FP11") (:fdiv64 ,fd64 ,fd64 "FP11")
+                           (:frcp ,fd32 ,fd32 "FP11" :gcc-est)
+                           (:fsqrt32 ,(+ fd32 10) ,(+ fd32 10) "FP11" :gcc-est)
+                           (:fsqrt64 ,(+ fd64 16) ,(+ fd64 16) "FP11" :gcc-est)
+                           ((:mov-f2i :mov-i2f) ,ld ,ld "MEM"))))))))))
+
+(define-pdp11-gcc-models
+  (pdp11-10-gcc "10" "pdp11-10" "DEC PDP-11/10 (base 16-bit CISC, no EIS/FPU)"
+   :alu 4 :sh 4 :br 4 :ld 6 :st 6 :mul 32 :soft-div (64 140)
+   :soft-float (90 120 200 360 220 400 68 40) :feat ("pdp11-10"))
+  (pdp11-40-gcc "40" "pdp11-40" "DEC PDP-11/40 (16-bit CISC + EIS)"
+   :alu 3 :sh 4 :br 3 :ld 5 :st 5 :mul 14 :div32 26
+   :soft-float (72 96 164 300 180 330 56 32) :feat ("pdp11-40" "eis"))
+  (pdp11-45-gcc "45" "pdp11-45" "DEC PDP-11/45 (Schottky TTL + EIS + FP11-B + split I/D)"
+   :alu 2 :sh 3 :br 2 :ld 4 :st 4 :mul 10 :div32 20 :fp (6 8 14 20)
+   :feat ("pdp11-45" "eis" "fp11" "split-id"))
+  (pdp11-70-gcc "70" "pdp11-70" "DEC PDP-11/70 (cached + EIS + FP11-C + 22-bit MMU)"
+   :alu 1 :sh 2 :br 2 :ld 2 :st 2 :mul 10 :div32 20 :fp (5 7 13 18)
+   :feat ("pdp11-70" "eis" "fp11" "split-id" "22bit"))
+  (pdp11-j11-gcc "j11" "j11" "DEC KDJ11-A / J-11 (CMOS VLSI + EIS + microcode FP11 + 22-bit)"
+   :alu 1 :sh 2 :br 2 :ld 2 :st 2 :mul 16 :div32 34 :fp (18 28 46 64)
+   :feat ("j11" "eis" "fp11" "split-id" "22bit" "csm")))

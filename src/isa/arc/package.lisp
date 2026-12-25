@@ -29,4 +29,6 @@
            #:arc-encodings #:arc-meta
            #:arc32-execute #:arc16-execute #:arc32-decode #:arc16-decode
            #:arc-step #:arc-run #:arc-asm #:arc-load-program
+           #:arc600-gcc #:arc601-gcc #:arc700-gcc #:arcem-gcc
+           #:archs-gcc #:archs34-gcc #:archs38-gcc #:archs4x-gcc
            #:arc-gcc #:arc-insn-cost #:arc-insn-cost-units))

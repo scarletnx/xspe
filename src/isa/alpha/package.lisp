@@ -45,4 +45,6 @@
     ;; the canonical quiet NaN, for software completion (ieee.lisp)
     #:+canonical-nan-t+ #:+canonical-nan-s+
     ;; the host role (enc.lisp, cost.lisp)
-    #:alpha-encoder-name #:alpha-emit32 #:alpha-insn-cycles #:alpha-insn-cost-units))
+    #:alpha-encoder-name #:alpha-emit32 #:alpha-insn-cycles #:alpha-insn-cost-units
+    #:alpha-ev4-gcc #:alpha-ev5-gcc #:alpha-ev56-gcc
+    #:alpha-pca56-gcc #:alpha-ev6-gcc #:alpha-ev67-gcc))

@@ -64,4 +64,17 @@
     ;; the host role (enc.lisp, cost.lisp)
     #:mips-emit32 #:mips-encoder-name
     #:mips-gcc #:mips-r4000 #:mips-r5900
+    ;; GCC MIPS -march/-mtune fallback cost models (cost.lisp)
+    #:mips-mips1-gcc #:mips-mips2-gcc #:mips-mips3-gcc #:mips-mips4-gcc
+    #:mips-mips32-gcc #:mips-mips32r2-gcc #:mips-mips32r5-gcc #:mips-mips32r6-gcc
+    #:mips-mips64-gcc #:mips-mips64r2-gcc #:mips-mips64r5-gcc #:mips-mips64r6-gcc
+    #:mips-r3000-gcc #:mips-r4300-gcc #:mips-r4600-gcc #:mips-r5000-gcc
+    #:mips-r8000-gcc #:mips-r10000-gcc #:mips-allegrex-gcc
+    #:mips-4kc-gcc #:mips-4kp-gcc #:mips-5kc-gcc #:mips-20kc-gcc
+    #:mips-24kc-gcc #:mips-24kf-gcc #:mips-34kc-gcc #:mips-74kc-gcc
+    #:mips-1004kc-gcc #:mips-m4k-gcc #:mips-m5100-gcc #:mips-interaptiv-gcc
+    #:mips-octeon-gcc #:mips-octeon2-gcc #:mips-octeon3-gcc
+    #:mips-sb1-gcc #:mips-xlr-gcc #:mips-xlp-gcc
+    #:mips-loongson2e-gcc #:mips-loongson2f-gcc #:mips-loongson3a-gcc
+    #:mips-p5600-gcc #:mips-p6600-gcc #:mips-i6400-gcc #:mips-i6500-gcc
     #:mips-insn-cost #:mips-insn-cost-units))

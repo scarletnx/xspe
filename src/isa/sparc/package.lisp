@@ -37,4 +37,10 @@
            #:sparc-execute #:sparc-decode #:sparc-fetch #:sparc-reset-pc
            #:sparc-step #:sparc-run #:sparc-step-sys #:sparc-run-sys
            #:sparc-emit32 #:sparc-assemble #:sparc-load-program
-           #:sparc-ultrasparc-gcc #:sparc-insn-cost #:sparc-insn-cost-units))
+           #:sparc-v7-gcc #:sparc-v8-gcc #:sparc-supersparc-gcc #:sparc-hypersparc-gcc
+           #:sparc-leon-gcc #:sparc-leon3-gcc #:sparc-leon5-gcc
+           #:sparc-sparclet-gcc #:sparc-sparclite-gcc #:sparc-v9-gcc
+           #:sparc-ultrasparc-gcc #:sparc-ultrasparc3-gcc
+           #:sparc-niagara-gcc #:sparc-niagara2-gcc #:sparc-niagara3-gcc
+           #:sparc-niagara4-gcc #:sparc-niagara7-gcc #:sparc-m8-gcc
+           #:sparc-insn-cost #:sparc-insn-cost-units))

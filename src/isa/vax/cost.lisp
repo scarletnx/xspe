@@ -113,3 +113,53 @@
                insn)))
     (when (and i (insn-body i))
       (cost-sem-entry (insn-body i) model nil i))))
+
+;; GCC-derived fallback cost models from gcc/config/vax/vax.cc and vax.md
+;; [GCC16] *(unverified)*, registered with :default nil and :priority :gcc so
+;; VAX's own per-model *VAX-CLASS-CYCLES* / VAX-INSN-COST-UNITS keeps priority.
+(defmacro define-vax-gcc-models (&body specs)
+  `(progn
+     ,@(loop for (name cpu doc . kw) in specs
+             collect
+             (destructuring-bind (&key (alu 2) (sh 4) (br 3) (ld 4) (st 4) (mul 15) (div 40)
+                                       (fa 10) (fm 15) (fd32 30) (fd64 44) feat)
+                 kw
+               `(defarchcost ,name :isa :vax :default nil :src :gcc-rtx
+                  :doc ,(format nil "~A derived from GCC gcc/config/vax/vax.cc [GCC16] *(unverified)*" doc)
+                  :props (:source :gcc :priority :gcc :gcc-backend "vax"
+                          :gcc-cpu ,cpu :gcc-tune ,cpu :arch "vax"
+                          :issue-width 1 :in-order t :load-use-latency ,ld :mispredict ,(+ br 2)
+                          :gpr-regs 16 :cpu-features ,feat :features ,feat)
+                  :rows
+                  (((:alu :carry :setcc) ,alu ,alu "ALU")
+                   ((:shift :bitmanip) ,sh ,sh "ALU")
+                   (:select ,(+ alu 2) ,(+ alu 2) 2 "ALU" :gcc-est)
+                   ((:bitcnt :bitdeposit) ,(+ sh 2) ,(+ sh 2) "ALU")
+                   (:mul ,mul ,mul "ALU") (:mulh ,(+ mul 4) ,(+ mul 4) "ALU")
+                   (:div32 ,div ,div "ALU") (:div64 ,(+ div 12) ,(+ div 12) "ALU")
+                   (:branch ,br ,br "ALU") (:load ,ld ,ld "MEM") (:store ,st ,st "MEM")
+                   (:atomic ,(+ ld 8) ,(+ ld 8) "MEM") (:fence ,(+ ld 4) ,(+ ld 4) "MEM" :gcc-est)
+                   (:pause 4 4 "ALU") (:timestamp 12 12 "ALU") (:crc 20 20 4 "ALU")
+                   (:libm ,(* 3 fd32) ,(* 3 fd32) 24 "FPU" :gcc-est)
+                   ((:fadd :fround :fcmp :fcvt :cvt-i2f :cvt-f2i) ,fa ,fa "FPU")
+                   (:fminmax ,(+ fa 2) ,(+ fa 2) 2 "FPU" :gcc-est)
+                   (:fmul ,fm ,fm "FPU") (:fma ,(+ fa fm) ,(+ fa fm) 2 "FPU" :gcc-est)
+                   (:fdiv32 ,fd32 ,fd32 "FPU") (:fdiv64 ,fd64 ,fd64 "FPU")
+                   (:frcp ,fd32 ,fd32 "FPU" :gcc-est)
+                   (:fsqrt32 ,(+ fd32 10) ,(+ fd32 10) "FPU" :gcc-est)
+                   (:fsqrt64 ,(+ fd64 16) ,(+ fd64 16) "FPU" :gcc-est)
+                   ((:mov-f2i :mov-i2f) ,alu ,alu "ALU")))))))
+
+(define-vax-gcc-models
+  (vax-780-gcc "vax-780" "DEC VAX-11/780 microcoded 32-bit CISC"
+   :alu 2 :sh 4 :br 3 :ld 4 :st 4 :mul 15 :div 40 :fa 10 :fm 15 :fd32 30 :fd64 44
+   :feat ("vax" "f-float" "d-float" "g-float" "h-float" "decimal" "string"))
+  (vax-microvax2-gcc "microvax2" "DEC MicroVAX II (78032 + 78132 FPU) VLSI CISC"
+   :alu 2 :sh 4 :br 3 :ld 4 :st 4 :mul 17 :div 44 :fa 11 :fm 17 :fd32 33 :fd64 48
+   :feat ("vax" "f-float" "d-float" "g-float" "movc"))
+  (vax-8600-gcc "vax-8600" "DEC VAX 8600 pipelined ECL CISC"
+   :alu 1 :sh 2 :br 2 :ld 2 :st 2 :mul 9 :div 24 :fa 6 :fm 9 :fd32 18 :fd64 26
+   :feat ("vax" "f-float" "d-float" "g-float" "h-float" "decimal" "string"))
+  (vax-nvax-gcc "nvax" "DEC NVAX superpipelined CMOS VAX"
+   :alu 1 :sh 2 :br 2 :ld 2 :st 1 :mul 8 :div 22 :fa 4 :fm 6 :fd32 16 :fd64 24
+   :feat ("vax" "f-float" "d-float" "g-float" "string")))

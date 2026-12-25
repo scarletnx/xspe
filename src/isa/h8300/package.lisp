@@ -17,4 +17,5 @@
     #:h8300-assemble
     ;; encoders (enc.lisp) and cost model (cost.lisp)
     #:h8300-encoder-name #:h8300-emit16
-    #:h8300-gcc #:h8300-insn-cost #:h8300-insn-cost-units))
+    #:h8300-gcc #:h8300h-gcc #:h8300s-gcc #:h8300sx-gcc
+    #:h8300-insn-cost #:h8300-insn-cost-units))

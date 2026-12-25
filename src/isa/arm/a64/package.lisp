@@ -22,5 +22,24 @@
     #:a64-bus-write8 #:a64-bus-write16 #:a64-bus-write32 #:a64-bus-write64 #:a64-excl-global
     #:a64-tlb-flush #:a64-tlb-flush-others
     #:*a64-watch-va* #:*a64-watch-pa* #:*a64-watch-n* #:*a64-watch*
-    ;; the host role (cost.lisp)
-    #:a64-insn-cost #:a64-insn-cost-units))
+    ;; the host role + GCC AArch64 -mcpu= fallback models (cost.lisp)
+    #:a64-insn-cost #:a64-insn-cost-units
+    #:a64-a53 #:a64-a73 #:a64-oryon-perf #:a64-oryon-prime
+    #:a64-generic-gcc #:a64-cortex-a34-gcc #:a64-cortex-a35-gcc #:a64-cortex-a53-gcc
+    #:a64-cortex-a55-gcc #:a64-cortex-a510-gcc #:a64-cortex-a520-gcc #:a64-cortex-r82-gcc
+    #:a64-cortex-a57-gcc #:a64-cortex-a65-gcc #:a64-cortex-a72-gcc #:a64-cortex-a73-gcc
+    #:a64-cortex-a75-gcc #:a64-cortex-a76-gcc #:a64-cortex-a77-gcc #:a64-cortex-a78-gcc
+    #:a64-cortex-a78c-gcc #:a64-cortex-a710-gcc #:a64-cortex-a715-gcc #:a64-cortex-a720-gcc
+    #:a64-cortex-a725-gcc
+    #:a64-cortex-x1-gcc #:a64-cortex-x2-gcc #:a64-cortex-x3-gcc #:a64-cortex-x4-gcc
+    #:a64-cortex-x925-gcc
+    #:a64-neoverse-e1-gcc #:a64-neoverse-n1-gcc #:a64-neoverse-n2-gcc #:a64-neoverse-n3-gcc
+    #:a64-neoverse-v1-gcc #:a64-neoverse-v2-gcc #:a64-neoverse-v3-gcc #:a64-neoverse-v3ae-gcc
+    #:a64-apple-a12-gcc #:a64-apple-m1-gcc #:a64-apple-m2-gcc #:a64-apple-m3-gcc #:a64-apple-m4-gcc
+    #:a64-ampere1-gcc #:a64-ampere1a-gcc #:a64-ampere1b-gcc
+    #:a64-grace-gcc #:a64-olympus-gcc
+    #:a64-falkor-gcc #:a64-saphira-gcc #:a64-oryon-1-gcc #:a64-xgene1-gcc
+    #:a64-thunderx-gcc #:a64-thunderx2t99-gcc #:a64-thunderx3t110-gcc #:a64-octeontx2-gcc
+    #:a64-a64fx-gcc #:a64-fujitsu-monaka-gcc
+    #:a64-exynos-m1-gcc #:a64-exynos-m3-gcc #:a64-exynos-m4-gcc #:a64-exynos-m5-gcc
+    #:a64-tsv110-gcc #:a64-emag-gcc #:a64-cobalt-100-gcc #:a64-demeter-gcc))

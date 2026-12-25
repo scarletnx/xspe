@@ -27,4 +27,6 @@
     #:hppa-assemble
     ;; the host role (enc.lisp, cost.lisp)
     #:hppa-encoder-name #:hppa-emit32
-    #:hppa-pa8000-gcc #:hppa-insn-cost #:hppa-insn-cost-units))
+    #:hppa-pa7000-gcc #:hppa-pa7100-gcc #:hppa-pa7100lc-gcc #:hppa-pa7200-gcc
+    #:hppa-pa7300lc-gcc #:hppa-pa8000-gcc #:hppa-pa8200-gcc #:hppa-pa8500-gcc
+    #:hppa-insn-cost #:hppa-insn-cost-units))

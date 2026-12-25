@@ -33,9 +33,22 @@
     ;; a machine's bus (bus.lisp, XSPE_A32_BUS): defined again by the machine
     #:arm-bus-read8 #:arm-bus-read16 #:arm-bus-read32 #:arm-bus-read64
     #:arm-bus-write8 #:arm-bus-write16 #:arm-bus-write32 #:arm-bus-write64
-    ;; cost model (cost.lisp)
+    ;; cost model + GCC ARM AArch32 -mcpu= fallback models (cost.lisp)
     #:a32-gcc #:a32-insn-cost #:a32-insn-cost-units
-    #:a32-fetch-units #:a32-form-units #:a32-const-units))
+    #:a32-fetch-units #:a32-form-units #:a32-const-units
+    #:a32-arm7tdmi-gcc #:a32-arm9tdmi-gcc #:a32-arm926ej-s-gcc #:a32-arm946e-s-gcc
+    #:a32-arm1020e-gcc #:a32-arm1136jf-s-gcc #:a32-arm1176jzf-s-gcc #:a32-mpcore-gcc
+    #:a32-xscale-gcc #:a32-fa526-gcc #:a32-fa626-gcc #:a32-marvell-pj4-gcc
+    #:a32-cortex-m0-gcc #:a32-cortex-m0plus-gcc #:a32-cortex-m1-gcc #:a32-cortex-m3-gcc
+    #:a32-cortex-m4-gcc #:a32-cortex-m7-gcc #:a32-cortex-m23-gcc #:a32-cortex-m33-gcc
+    #:a32-cortex-m55-gcc #:a32-cortex-m85-gcc
+    #:a32-cortex-r4-gcc #:a32-cortex-r5-gcc #:a32-cortex-r7-gcc #:a32-cortex-r8-gcc
+    #:a32-cortex-r52-gcc #:a32-cortex-r52plus-gcc
+    #:a32-cortex-a5-gcc #:a32-cortex-a7-gcc #:a32-cortex-a8-gcc #:a32-cortex-a9-gcc
+    #:a32-cortex-a12-gcc #:a32-cortex-a15-gcc #:a32-cortex-a17-gcc #:a32-cortex-a32-gcc
+    #:a32-cortex-a35-gcc #:a32-cortex-a53-gcc #:a32-cortex-a55-gcc #:a32-cortex-a57-gcc
+    #:a32-cortex-a72-gcc #:a32-cortex-a73-gcc #:a32-cortex-a75-gcc #:a32-cortex-a76-gcc
+    #:a32-krait-gcc))
 
 (in-package :isa.a32)
 
