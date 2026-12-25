@@ -38,5 +38,9 @@ ok 32 steps of a core that stores to DRAM, three asleep
 ok only the first asks the sleepers
 ok stores that change the touch number: boot ROM, IRAM, a device, below, in and above TZRAM, a device, DRAM
 ok a bump of the halt number is one of the touch number
+ok reads: the last one kept, in the ring, a hint of a wait: IRAM's end, a device, TZRAM, a device, a counter, DRAM
+ok writes in the ring: IRAM, a device, TZRAM, a device, DRAM
+ok a core's accesses give no line
+ok with --log 3 they do
 nx_ccplex_run: all passed
 [exit 0]

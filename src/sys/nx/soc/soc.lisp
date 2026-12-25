@@ -1832,8 +1832,9 @@
        (not (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+))))))
 
 (defun soc-note (pa v w)
+  "a device's access kept in the ring; the microsecond counter's, which every wait reads, left out"
   (declare (type u64 pa) (type u32 v w))
-  (when (and (soc-device-p pa) (/= pa #x60005010))
+  (unless (= pa #x60005010)
     (let ((last (* 3 (logand (- *soc-ring-n* 1) 63))))
       (unless (and (> *soc-ring-n* 0) (= (aref *soc-ring* last) (wrap 32 pa))
                    (= (aref *soc-ring* (+ last 1)) v) (= (aref *soc-ring* (+ last 2)) w))
@@ -1977,9 +1978,12 @@
 (defun soc-read32 (pa)
   "the aligned word at physical PA"
   (declare (type u64 pa))
-  (let ((v (soc-read32-at pa)))
-    (soc-note pa v 0)
-    v))
+  ;; nearly every access is the cores' to memory, of which nothing is noted
+  (if (or (< pa #x50000000) (>= pa #x80000000))
+      (soc-bus-read32 pa)
+      (let ((v (soc-read32-at pa)))
+        (when (soc-device-p pa) (soc-note pa v 0))
+        v)))
 
 ;;; ---- what a line of the bus asks and does beside the device ----------------------------------
 
@@ -2072,6 +2076,7 @@
 
 ;;; ---- the bus ---------------------------------------------------------------------------------
 
+;; The three memories' :share is what a boot of 1900 frames reads there, of a million reads.
 ;; one aligned 32-bit word with the lanes a write selects; the UART, I2C, SPI, SDMMC and XUSB groups one line an instance
 (defbusmap soc-bus (:bits 60 :sizes (32) :order :le :lanes t :aligned :own
                     :default (:read (soc-unclaimed-read given a) :write (soc-unclaimed-write given a v mask)))
@@ -2084,18 +2089,21 @@
      :write :ignored)
   (iram #x40000000 #x40000
      :ram #x40000000
-     :wide t)
+     :wide t
+     :share 68000)
   (tzram-refused #x7C010000 #x10000
      :when (soc-tzram-denied-p)
      :read (soc-tzram-deny)
      :write (soc-tzram-deny))
   (tzram #x7C010000 #x10000
      :ram #x7C010000
-     :wide t)
+     :wide t
+     :share 57000)
   (dram #x80000000 #x200000000
      :window (#x80000000 *dram-size*)
      :read (soc-dram-read a)
-     :write (soc-dram-write a v mask))
+     :write (soc-dram-write a v mask)
+     :share 860000)
   (host1x #x50000000 #x4000
      :read (th1x-read *host1x* off)
      :write (th1x-write *host1x* off v mask))
@@ -2391,24 +2399,24 @@
     (if (= w #xFFFFFFFF) #xFFFFFFFF (ldb (byte 16 (if (logbitp 1 pa) 16 0)) w))))
 
 (defun soc-read32-at (pa)
+  "the word at PA of the devices' space or TZRAM, for the reports and the wait proofs too"
   (declare (type u64 pa))
-  (when (and (>= pa #x50000000) (< pa #x80000000))
-    (setq *soc-last-read* pa)
-    (when (soc-device-p pa)
-      (if (= *wait-proving* 1)
-          (soc-wait-quiet (wrap 32 pa))
-          (when (or (= pa #x60005010) (= pa #x7000E010) (= pa #x700B0030) (= pa #x50040048))
-            (setq *soc-wait-hint* 1)))))
+  (setq *soc-last-read* pa)
+  (when (soc-device-p pa)
+    (if (= *wait-proving* 1)
+        (soc-wait-quiet (wrap 32 pa))
+        (when (or (= pa #x60005010) (= pa #x7000E010) (= pa #x700B0030) (= pa #x50040048))
+          (setq *soc-wait-hint* 1))))
   (soc-bus-read32 pa))
 
 (defun soc-write32 (pa v mask)
   "the byte lanes MASK selects of V to the aligned word at physical PA"
   (declare (type u64 pa) (type u32 v mask))
   (when (= *wait-proving* 1) (setq *wait-broken* 1))
-  (soc-note pa v 1)
   ;; a store to memory changes no register: a core that waits looks at none of it, and the one whose
   ;; exclusive it clears is woken by its event, which the CCPLEX's snoop sets and counts here itself
   (when (soc-device-p pa)
+    (soc-note pa v 1)
     (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
   (soc-bus-write32 pa v mask)
   nil)

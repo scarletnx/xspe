@@ -116,11 +116,15 @@
           (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))))))
   nil)
 
-(defun ccplex-say-device (pa v w digits)
-  "with --log 3: an access of a core at EL0 to a device (5000_0000h-7FFF_FFFFh): a driver of Horizon's
+(defmacro ccplex-say-device (pa v w digits)
+  "CCPLEX-DEVICE-LINE with --log 3 alone, so that an access costs one test without it"
+  `(when (>= *fmt-verbose* 3) (ccplex-device-line ,pa ,v ,w ,digits)))
+
+(defun ccplex-device-line (pa v w digits)
+  "said: an access of a core at EL0 to a device (5000_0000h-7FFF_FFFFh): a driver of Horizon's
    system modules. DIGITS, the hex digits of V, give its width (2, 4 or 8: a byte, a halfword, a word)"
   (declare (type u64 pa v) (type u32 w digits))
-  (when (and (>= *fmt-verbose* 3) (>= pa #x50000000) (< pa #x80000000)
+  (when (and (>= pa #x50000000) (< pa #x80000000)
              (= (a64-el (aref *ccplex* *soc-cpu*)) 0))
     (if (= w 1)
         (say 3 "nx ccplex: core " (udec *soc-cpu*) " asid " (hex (ccplex-asid (aref *ccplex* *soc-cpu*)) 4)

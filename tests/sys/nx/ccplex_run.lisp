@@ -212,4 +212,34 @@
     (check "a bump of the halt number is one of the touch number" (- *soc-touch-gen* touch) 1)))
 (test-work)
 
+(defparameter *run-lines* 0)
+(setf (fdefinition 'ccplex-device-line)
+      (lambda (pa v w digits) pa v w digits (setq *run-lines* (+ *run-lines* 1)) nil))
+
+(defun test-notes ()
+  "what the bus notes of a read and a write: of memory nothing, of TZRAM that it was the last read"
+  (setup *prog-wfi* 0)
+  (check "reads: the last one kept, in the ring, a hint of a wait: IRAM's end, a device, TZRAM, a device, a counter, DRAM"
+         (loop for pa in '(#x4003FFFC #x4FFFFFFC #x50000000 #x7C00FFFC #x7C010000 #x7C01FFFC #x7C020000 #x7FFFFFFC
+                           #x60005010 #x80000000)
+               collect (let ((n sys.nx.soc::*soc-ring-n*))
+                         (setq sys.nx.soc::*soc-last-read* 0 *soc-wait-hint* 0)
+                         (soc-read32 pa)
+                         (list (if (= sys.nx.soc::*soc-last-read* pa) 1 0) (- sys.nx.soc::*soc-ring-n* n)
+                               *soc-wait-hint*)))
+         '((0 0 0) (0 0 0) (1 1 0) (1 1 0) (1 0 0) (1 0 0) (1 1 0) (1 1 0) (1 0 1) (0 0 0)))
+  (check "writes in the ring: IRAM, a device, TZRAM, a device, DRAM"
+         (loop for pa in '(#x4003FFFC #x50000000 #x7C010000 #x7FFFFFFC #x80000000)
+               collect (let ((n sys.nx.soc::*soc-ring-n*)) (w32 pa 1) (- sys.nx.soc::*soc-ring-n* n)))
+         '(0 1 0 1 0))
+  (a64-bus-read32 #x50000000 0)
+  (a64-bus-write32 #x50000000 0 0)
+  (check "a core's accesses give no line" *run-lines* 0)
+  (setq *fmt-verbose* 3)
+  (a64-bus-read32 #x50000000 0)
+  (a64-bus-write32 #x50000000 0 0)
+  (setq *fmt-verbose* 0)
+  (check "with --log 3 they do" *run-lines* 2))
+(test-notes)
+
 (format t "nx_ccplex_run: all passed~%")
