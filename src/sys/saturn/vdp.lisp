@@ -1,4 +1,4 @@
-;;;; vdp.lisp - Saturn VDP1 (command processor & sprite/polygon framebuffer) and VDP2 (CRAM, NBG0, compositor).
+;;;; vdp.lisp - Saturn VDP1 (command processor & sprite/polygon framebuffer) and VDP2 (CRAM, NBG0, compositor) via DEFISA SATURN-VDP.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.saturn)
@@ -69,23 +69,85 @@
     (declare (type u8 r5 g5 b5 r g b))
     (logior (ash r 16) (ash g 8) b)))
 
-(defun vdp1-plot (x y col)
-  (declare (type (signed-byte 32) x y) (type u16 col))
-  (when (and (>= x 0) (>= y 0) (<= x *vdp1-clip-x2*) (<= y *vdp1-clip-y2*)
-             (< x 512) (< y 256))
-    (mem-write 16 (+ +vdp1-fb+ (* 2 (+ x (* y 512)))) col))
-  nil)
+(defun vdp2-cram-rgb (idx)
+  (declare (type u32 idx))
+  (bgr555-to-rgb888 (mem-read 16 (+ +vdp2-cram+ (logand (* idx 2) #xFFE)))))
+
+;;; ---- VDP1 / VDP2 pixel operations (DEFISA SATURN-VDP) ---------------------------------------
+
+(defmacro define-saturn-vdp-state (u32-fields)
+  `(progn
+     (defstruct (saturn-vdp-state (:conc-name sv-))
+       ,@(loop for f in u32-fields collect `(,f 0 :type u32)))
+     (defregs saturn-vdp-state
+       ,@(loop for f in u32-fields collect `(,f :width 32 :slot ,(intern (format nil "SV-~A" f) :sys.saturn))))))
+
+(define-saturn-vdp-state (x y col srca w dx dy bk-rgb nbg0-base srow v1row))
+
+(defisa saturn-vdp :width 8 :state saturn-vdp-state
+  :doc "Saturn VDP1 framebuffer clear/plot/sprite and VDP2 screen compositor pixel rules")
+
+(defmacro sv-plot-at (px py c)
+  `(let ((sx ,px) (sy ,py) (sc ,c))
+     (declare (type s32 sx sy) (type u16 sc))
+     (when (and (>= sx 0) (>= sy 0) (<= sx *vdp1-clip-x2*) (<= sy *vdp1-clip-y2*)
+                (< sx 512) (< sy 256))
+       (mem-write 16 (+ +vdp1-fb+ (* 2 (+ (wrap 32 sx) (* (wrap 32 sy) 512)))) sc))))
+
+(definsn saturn-vdp vdp1-clear-pixel "00000000"
+  (:doc "clear one pixel (X, Y) in the VDP1 framebuffer to COL")
+  (mem-write 16 (+ +vdp1-fb+ (* 2 (+ (reg x) (* (reg y) 512)))) (logand (reg col) #xFFFF)))
+
+(definsn saturn-vdp vdp1-plot-pixel "00000001"
+  (:doc "plot clipped pixel (X, Y) with 16-bit colour COL into the VDP1 framebuffer")
+  (sv-plot-at (sext 32 (reg x)) (sext 32 (reg y)) (logand (reg col) #xFFFF)))
+
+(definsn saturn-vdp vdp1-sprite-pixel "0000001 cmode5:1"
+  (:doc "fetch one VDP1 sprite texel (DX, DY) in RGB555 (cmode5=1) or paletted (cmode5=0) and plot if non-zero")
+  (let* ((dx (reg dx)) (dy (reg dy)) (w (reg w)) (srca (reg srca))
+         (px (if (= cmode5 1)
+                 (mem-read 16 (+ +vdp1-vram+ (logand (+ srca (* 2 (+ dx (* dy w)))) #x7FFFE)))
+                 (let ((idx (mem-read 8 (+ +vdp1-vram+ (logand (+ srca dx (* dy w)) #x7FFFF)))))
+                   (declare (type u8 idx))
+                   (if (= idx 0) 0 (logior #x8000 (logand (+ (reg col) idx) #x7FFF)))))))
+    (declare (type u32 dx dy w srca) (type u16 px))
+    (when (/= px 0)
+      (sv-plot-at (+ (sext 32 (reg x)) (sext 32 dx)) (+ (sext 32 (reg y)) (sext 32 dy)) px))))
+
+(definsn saturn-vdp vdp2-compose-pixel "00001 disp:1 nbg0:2"
+  (:doc "composite one VDP2 pixel (X, Y): Back Screen + NBG0 bitmap (1=256-col, 2=RGB555) + VDP1 overlay")
+  (let ((x (reg x)) (y (reg y)) (rgb (reg bk-rgb)))
+    (declare (type u32 x y rgb))
+    (cond ((= nbg0 1)
+           (let ((idx (mem-read 8 (+ +vdp2-vram+ (logand (+ (reg nbg0-base) x (* y 512)) #x7FFFF)))))
+             (declare (type u8 idx))
+             (when (/= idx 0) (setq rgb (vdp2-cram-rgb idx)))))
+          ((= nbg0 2)
+           (let ((c (mem-read 16 (+ +vdp2-vram+ (logand (+ (reg nbg0-base) (* 2 (+ x (* y 512)))) #x7FFFE)))))
+             (declare (type u16 c))
+             (when (/= c 0) (setq rgb (bgr555-to-rgb888 c))))))
+    (when (= disp 1)
+      (let ((sp (mem-read 16 (+ (reg v1row) (* x 2)))))
+        (declare (type u16 sp))
+        (when (/= sp 0)
+          (setq rgb (if (/= (logand sp #x8000) 0)
+                        (bgr555-to-rgb888 sp)
+                        (vdp2-cram-rgb (logand sp #x7FF)))))))
+    (mem-write 32 (+ (reg srow) (* x 4)) rgb :le)))
+
+(define-executor saturn-vdp-step saturn-vdp)
+(defvar *saturn-vdp* (make-saturn-vdp-state))
+(declaim (type saturn-vdp-state *saturn-vdp*))
 
 (defun vdp1-clear-fb ()
-  (let ((w (min *screen-w* 512))
-        (h (min *screen-h* 256))
-        (fill *vdp1-ewdr*))
-    (declare (type u32 w h) (type u16 fill))
+  (let ((s *saturn-vdp*) (w (min *screen-w* 512)) (h (min *screen-h* 256)))
+    (declare (type u32 w h))
+    (setf (sv-col s) *vdp1-ewdr*)
     (dotimes (y h)
-      (let ((row (+ +vdp1-fb+ (* y 1024))))
-        (declare (type u32 row))
-        (dotimes (x w)
-          (mem-write 16 (+ row (* x 2)) fill)))))
+      (setf (sv-y s) y)
+      (dotimes (x w)
+        (setf (sv-x s) x)
+        (saturn-vdp-step s 0))))
   nil)
 
 (defun vdp1-draw-poly (col ax ay bx by cx cy dx dy)
@@ -105,28 +167,30 @@
          (y1 (min *vdp1-clip-y2* (max ya yb yc yd))))
     (declare (type (signed-byte 32) xa ya xb yb xc yc xd yd x0 x1 y0 y1))
     (when (and (<= x0 x1) (<= y0 y1))
-      (loop for y from y0 to y1 do
-        (loop for x from x0 to x1 do
-          (vdp1-plot x y col)))))
+      (let ((s *saturn-vdp*))
+        (setf (sv-col s) col)
+        (loop for y from y0 to y1 do
+          (setf (sv-y s) (wrap 32 y))
+          (loop for x from x0 to x1 do
+            (setf (sv-x s) (wrap 32 x))
+            (saturn-vdp-step s 1))))))
   nil)
 
 (defun vdp1-draw-sprite (pmod col srca w h x y)
   "the W by H sprite (in pixels) of the VRAM at SRCA, at the local origin plus X, Y"
   (declare (type u16 pmod col x y) (type u32 srca w h))
-  (let* ((xa (+ *vdp1-local-x* (sext 16 x)))
+  (let* ((s *saturn-vdp*)
+         (xa (+ *vdp1-local-x* (sext 16 x)))
          (ya (+ *vdp1-local-y* (sext 16 y)))
-         (cmode (logand (ash pmod -3) 7)))
-    (declare (type u16 cmode) (type (signed-byte 32) xa ya))
+         (op (logior 2 (if (= (logand (ash pmod -3) 7) 5) 1 0))))
+    (declare (type (signed-byte 32) xa ya) (type u32 op))
+    (setf (sv-x s) (wrap 32 xa) (sv-y s) (wrap 32 ya)
+          (sv-col s) col (sv-srca s) srca (sv-w s) w)
     (dotimes (dy h)
+      (setf (sv-dy s) dy)
       (dotimes (dx w)
-        (let ((px (if (= cmode 5)
-                      (mem-read 16 (+ +vdp1-vram+ (logand (+ srca (* 2 (+ dx (* dy w)))) #x7FFFE)))
-                      (let ((idx (mem-read 8 (+ +vdp1-vram+ (logand (+ srca dx (* dy w)) #x7FFFF)))))
-                        (declare (type u8 idx))
-                        (if (= idx 0) 0 (logior #x8000 (logand (+ col idx) #x7FFF)))))))
-          (declare (type u16 px))
-          (when (/= px 0)
-            (vdp1-plot (+ xa dx) (+ ya dy) px))))))
+        (setf (sv-dx s) dx)
+        (saturn-vdp-step s op))))
   nil)
 
 ;;; VDP1's command table: 16 words a command, CMDCTRL first (bit 15 ends the table, bits 12-13 say where the next is),
@@ -175,13 +239,10 @@
 
 ;;; ---- VDP2 (05F80000h..05F801FFh) -----------------------------------------------------------
 
-(defun vdp2-cram-rgb (idx)
-  (declare (type u32 idx))
-  (bgr555-to-rgb888 (mem-read 16 (+ +vdp2-cram+ (logand (* idx 2) #xFFE)))))
-
 (defun vdp2-render-frame ()
-  "Composite VDP2 Back Screen + NBG0 bitmap + VDP1 framebuffer into +screen+."
-  (let* ((disp (/= (logand *vdp2-tvmd* #x8000) 0))
+  "Composite VDP2 Back Screen + NBG0 bitmap + VDP1 framebuffer into +screen+ via SATURN-VDP."
+  (let* ((s *saturn-vdp*)
+         (disp (/= (logand *vdp2-tvmd* #x8000) 0))
          (bgon (aref *vdp2-regs* #x10))        ; 0x020 BGON
          (chctla (aref *vdp2-regs* #x14))      ; 0x028 CHCTLA
          (mpofn (aref *vdp2-regs* #x1E))       ; 0x03C MPOFN
@@ -191,35 +252,21 @@
          (bk-rgb (if disp (bgr555-to-rgb888 (mem-read 16 (+ +vdp2-vram+ bk-off))) 0))
          (nbg0-bm (and disp (/= (logand bgon 1) 0) (/= (logand chctla 2) 0)))
          (nbg0-fmt (logand (ash chctla -4) 7))
-         (nbg0-base (* (logand mpofn 7) #x20000))
+         (nbg0-mode (cond ((and nbg0-bm (= nbg0-fmt 1)) 1)
+                          ((and nbg0-bm (= nbg0-fmt 3)) 2)
+                          (t 0)))
+         (op (logior 8 (if disp 4 0) nbg0-mode))
          (w *screen-w*)
          (h *screen-h*))
     (declare (type u16 bgon chctla mpofn bktau bktal nbg0-fmt)
-             (type u32 bk-off bk-rgb nbg0-base w h))
+             (type u32 bk-off bk-rgb nbg0-mode op w h))
+    (setf (sv-bk-rgb s) bk-rgb
+          (sv-nbg0-base s) (* (logand mpofn 7) #x20000))
     (dotimes (y h)
-      (let ((srow (+ +screen+ (* y w 4)))
-            (v1row (+ +vdp1-fb+ (* y 1024))))
-        (declare (type u32 srow v1row))
-        (dotimes (x w)
-          (let ((rgb bk-rgb))
-            (declare (type u32 rgb))
-            ;; NBG0 bitmap layer (512px stride)
-            (when nbg0-bm
-              (cond ((= nbg0-fmt 1) ; 256-colour paletted bitmap
-                     (let ((idx (mem-read 8 (+ +vdp2-vram+ (logand (+ nbg0-base x (* y 512)) #x7FFFF)))))
-                       (declare (type u8 idx))
-                       (when (/= idx 0) (setq rgb (vdp2-cram-rgb idx)))))
-                    ((= nbg0-fmt 3) ; 15-bit RGB555 direct bitmap
-                     (let ((c (mem-read 16 (+ +vdp2-vram+ (logand (+ nbg0-base (* 2 (+ x (* y 512)))) #x7FFFE)))))
-                       (declare (type u16 c))
-                       (when (/= c 0) (setq rgb (bgr555-to-rgb888 c)))))))
-            ;; VDP1 sprite/polygon overlay
-            (when disp
-              (let ((sp (mem-read 16 (+ v1row (* x 2)))))
-                (declare (type u16 sp))
-                (when (/= sp 0)
-                  (setq rgb (if (/= (logand sp #x8000) 0)
-                                (bgr555-to-rgb888 sp)
-                                (vdp2-cram-rgb (logand sp #x7FF)))))))
-            (mem-write 32 (+ srow (* x 4)) rgb :le))))))
+      (setf (sv-y s) y
+            (sv-srow s) (+ +screen+ (* y w 4))
+            (sv-v1row s) (+ +vdp1-fb+ (* y 1024)))
+      (dotimes (x w)
+        (setf (sv-x s) x)
+        (saturn-vdp-step s op))))
   nil)

@@ -103,7 +103,64 @@
     (otherwise (mem-write 16 va (ldb (byte 16 0) v) :le) (mem-write 8 (wrap 32 (+ va 2)) (ldb (byte 8 16) v) :le)))
   nil)
 
-;;; ---- the engines --------------------------------------------------------------------------------
+;;; ---- the engines (DEFISA CTR-GX-BLIT) -----------------------------------------------------------
+
+(defmacro define-ctr-gx-state (u32-fields)
+  `(progn
+     (defstruct (ctr-gx-state (:conc-name gx-))
+       ,@(loop for f in u32-fields collect `(,f 0 :type u32)))
+     (defregs ctr-gx-state
+       ,@(loop for f in u32-fields collect `(,f :width 32 :slot ,(intern (format nil "GX-~A" f) :sys.ctr))))))
+
+(define-ctr-gx-state (in out in-w out-w out-h in-fmt out-fmt in-bpp out-bpp skew val x y))
+
+(defisa ctr-gx-blit :width 8 :state ctr-gx-state
+  :doc "CTR GX MemoryFill, TextureCopy, and DisplayTransfer pixel rules")
+
+(definsn ctr-gx-blit gx-fill-unit "000000 n:2"
+  (:doc "write one MemoryFill unit of N+1 bytes (2, 3, or 4) from VAL to OUT and advance OUT")
+  (let ((bytes (+ n 1)))
+    (declare (type (unsigned-byte 3) bytes))
+    (va-write (reg out) bytes (reg val))
+    (set-reg out (wrap 32 (+ (reg out) bytes)))))
+
+(definsn ctr-gx-blit gx-copy-word "00000100"
+  (:doc "copy one 32-bit LE word from IN to OUT and advance both by 4")
+  (mem-write 32 (reg out) (mem-read 32 (reg in) :le) :le)
+  (set-reg in (wrap 32 (+ (reg in) 4)))
+  (set-reg out (wrap 32 (+ (reg out) 4))))
+
+(definsn ctr-gx-blit gx-transfer-pixel "100 flip:1 lin:1 noswiz:1 scale:2"
+  (:doc "transfer one DisplayTransfer pixel (X, Y) with tiled/linear swizzle, flip, format convert, and box filter")
+  (let* ((x (reg x)) (y (reg y)) (in-w (reg in-w)) (out-w (reg out-w)) (out-h (reg out-h))
+         (in-fmt (reg in-fmt)) (out-fmt (reg out-fmt)) (in-bpp (reg in-bpp)) (out-bpp (reg out-bpp))
+         (hs (if (/= scale 0) 1 0)) (vs (if (= scale 2) 1 0))
+         (ix (ash x hs)) (iy (ash y vs))
+         (oy (if (= flip 1) (- out-h y 1) y))
+         (src (if (= lin 1)
+                  (* (+ ix (* iy in-w)) in-bpp)
+                  (isa.pica:pica-tile8-offset ix iy in-w in-bpp)))
+         (dst (+ (reg skew)
+                 (if (= lin 1)
+                     (if (= noswiz 1) (* (+ x (* oy out-w)) out-bpp) (isa.pica:pica-tile8-offset x oy out-w out-bpp))
+                     (if (= noswiz 1) (isa.pica:pica-tile8-offset x oy out-w out-bpp) (* (+ x (* oy out-w)) out-bpp)))))
+         (c (isa.pica:pica-pixel-decode in-fmt (va-read (wrap 32 (+ (reg in) src)) in-bpp))))
+    (declare (type u32 x y in-w out-w out-h in-fmt out-fmt in-bpp out-bpp hs vs ix iy oy src dst c))
+    (when (/= scale 0)
+      (let ((r (ldb (byte 8 0) c)) (g (ldb (byte 8 8) c)) (b (ldb (byte 8 16) c)) (a (ldb (byte 8 24) c))
+            (k (if (= scale 2) 4 2)))
+        (declare (type u32 r g b a k))
+        (loop for i from 1 below k
+              do (let ((d (isa.pica:pica-pixel-decode in-fmt (va-read (wrap 32 (+ (reg in) src (* i in-bpp))) in-bpp))))
+                   (declare (type u32 d))
+                   (setq r (+ r (ldb (byte 8 0) d)) g (+ g (ldb (byte 8 8) d))
+                         b (+ b (ldb (byte 8 16) d)) a (+ a (ldb (byte 8 24) d)))))
+        (setq c (isa.pica:pica-rgba (floor r k) (floor g k) (floor b k) (floor a k)))))
+    (va-write (wrap 32 (+ (reg out) dst)) out-bpp (isa.pica:pica-pixel-encode out-fmt c))))
+
+(define-executor ctr-gx-step ctr-gx-blit)
+(defvar *ctr-gx* (make-ctr-gx-state))
+(declaim (type ctr-gx-state *ctr-gx*))
 
 (defun gpu-fill (start end value control)
   "MemoryFill of [START, END) (virtual, rounded down to 8 bytes) with VALUE: 16-bit, 24-bit (CONTROL bit 8) or
@@ -115,10 +172,12 @@
     (when (and (logbitp 0 control) (> b a))
       (ctr-gpu-sync a (- b a))
       (setq *gx-fills* (wrap 32 (+ *gx-fills* 1)))
-      (loop
-        (when (> (+ a n) b) (return))
-        (va-write a n value)
-        (setq a (+ a n)))))
+      (let ((s *ctr-gx*) (op (- n 1)))
+        (declare (type u32 op))
+        (setf (gx-out s) a (gx-val s) value)
+        (loop
+          (when (> (+ (gx-out s) n) b) (return))
+          (ctr-gx-step s op)))))
   nil)
 
 (defun gpu-display-transfer (in out insize outsize flags)
@@ -135,7 +194,7 @@
          (hs (if (/= scaling 0) 1 0)) (vs (if (= scaling 2) 1 0))
          (skew (if (and (= flip 1) (logbitp 2 flags) (>= in-w ow) (> oh 0)) (* (- in-w ow) (- oh 1) out-bpp) 0))
          (out-w (ash ow (- hs))) (out-h (ash oh (- vs))))
-    (declare (type u32 in-w in-h ow oh in-bpp out-bpp scaling out-w out-h skew))
+    (declare (type u32 in-w in-h ow oh in-fmt out-fmt in-bpp out-bpp scaling flip linear no-swizzle hs vs out-w out-h skew))
     (when (or (= in-w 0) (= in-h 0) (= out-w 0) (= out-h 0)) (return-from gpu-display-transfer 1))
     (when (or (> scaling 2) (and (= linear 1) (/= scaling 0)) (= in-bpp 0) (= out-bpp 0))
       (setq *gx-refused* (wrap 32 (+ *gx-refused* 1)))
@@ -143,31 +202,17 @@
     (ctr-gpu-sync in (* in-w in-h in-bpp))
     (ctr-gpu-sync out (* ow oh out-bpp))
     (setq *gx-transfers* (wrap 32 (+ *gx-transfers* 1)))
-    (dotimes (y out-h)
-      (dotimes (x out-w)
-        (let* ((ix (ash x hs)) (iy (ash y vs)) (oy (if (= flip 1) (- out-h y 1) y))
-               (tiled-in (isa.pica:pica-tile8-offset ix iy in-w in-bpp))
-               (linear-in (* (+ ix (* iy in-w)) in-bpp))
-               (tiled-out (isa.pica:pica-tile8-offset x oy out-w out-bpp))
-               (linear-out (* (+ x (* oy out-w)) out-bpp))
-               (src (if (= linear 1) linear-in tiled-in))
-               (dst (+ skew (if (= linear 1)
-                                (if (= no-swizzle 1) linear-out tiled-out)
-                                (if (= no-swizzle 1) tiled-out linear-out))))
-               (c (isa.pica:pica-pixel-decode in-fmt (va-read (wrap 32 (+ in src)) in-bpp))))
-          (declare (type u32 src dst c))
-          (when (/= scaling 0)
-            ;; the box filter: the next 1 or 3 source pixels, channel by channel
-            (let ((r (ldb (byte 8 0) c)) (g (ldb (byte 8 8) c)) (b (ldb (byte 8 16) c)) (a (ldb (byte 8 24) c))
-                  (k (if (= scaling 2) 4 2)))
-              (declare (type u32 r g b a k))
-              (loop for i from 1 below k
-                    do (let ((d (isa.pica:pica-pixel-decode in-fmt (va-read (wrap 32 (+ in src (* i in-bpp))) in-bpp))))
-                         (declare (type u32 d))
-                         (setq r (+ r (ldb (byte 8 0) d)) g (+ g (ldb (byte 8 8) d))
-                               b (+ b (ldb (byte 8 16) d)) a (+ a (ldb (byte 8 24) d)))))
-              (setq c (isa.pica:pica-rgba (floor r k) (floor g k) (floor b k) (floor a k)))))
-          (va-write (wrap 32 (+ out dst)) out-bpp (isa.pica:pica-pixel-encode out-fmt c))))))
+    (let ((s *ctr-gx*)
+          (op (logior #x80 (ash flip 4) (ash linear 3) (ash no-swizzle 2) scaling)))
+      (declare (type u32 op))
+      (setf (gx-in s) in (gx-out s) out (gx-in-w s) in-w (gx-out-w s) out-w (gx-out-h s) out-h
+            (gx-in-fmt s) in-fmt (gx-out-fmt s) out-fmt (gx-in-bpp s) in-bpp (gx-out-bpp s) out-bpp
+            (gx-skew s) skew)
+      (dotimes (y out-h)
+        (setf (gx-y s) y)
+        (dotimes (x out-w)
+          (setf (gx-x s) x)
+          (ctr-gx-step s op)))))
   1)
 
 (defun gpu-texture-copy (in out size in-line out-line)
@@ -178,7 +223,8 @@
          (in-gap (* 16 (ldb (byte 16 16) in-line))) (out-gap (* 16 (ldb (byte 16 16) out-line)))
          (in-width (if (/= in-gap 0) (* 16 (ldb (byte 16 0) in-line)) remaining))
          (out-width (if (/= out-gap 0) (* 16 (ldb (byte 16 0) out-line)) remaining))
-         (src in) (dst out) (left-in in-width) (left-out out-width))
+         (src in) (dst out) (left-in in-width) (left-out out-width)
+         (s *ctr-gx*))
     (declare (type u32 remaining in-gap out-gap in-width out-width src dst left-in left-out))
     (when (or (= remaining 0) (= in-width 0) (= out-width 0)) (return-from gpu-texture-copy nil))
     (ctr-gpu-sync in remaining)
@@ -188,8 +234,10 @@
       (when (= remaining 0) (return))
       (let ((n (min left-in left-out remaining)))
         (declare (type u32 n))
+        (setf (gx-in s) src (gx-out s) dst)
         (dotimes (i (floor n 4))
-          (mem-write 32 (wrap 32 (+ dst (* 4 i))) (mem-read 32 (wrap 32 (+ src (* 4 i))) :le) :le))
+          (declare (ignore i))
+          (ctr-gx-step s 4))
         (setq src (wrap 32 (+ src n)) dst (wrap 32 (+ dst n))
               left-in (- left-in n) left-out (- left-out n) remaining (- remaining n))
         (when (= left-in 0) (setq left-in in-width src (wrap 32 (+ src in-gap))))
