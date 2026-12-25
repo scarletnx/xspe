@@ -228,6 +228,21 @@
          (rec-ppc (ppcw ori :rs r :ra r :ui w0))))))
   nil)
 
+(defun rec-mov-imm32 (r v)
+  "materialize low 32 bits of V into R (upper 32 bits may be sign-extended; safe for 8/16/32-bit stores and
+   32-bit comparisons/ops): 1 word (li) when signed 16-bit, else 1-2 words (lis [+ ori])"
+  (declare (type u8 r) (type u32 v))
+  (let ((s (sext 32 v)))
+    (declare (type (signed-byte 32) s))
+    (if (and (>= s -32768) (<= s 32767))
+        (rec-ppc (ppcw addi :rt r :ra 0 :si (ldb (byte 16 0) v)))
+        (let ((hi (ldb (byte 16 16) v)) (lo (ldb (byte 16 0) v)))
+          (declare (type u32 hi lo))
+          (rec-ppc (ppcw addis :rt r :ra 0 :si hi))
+          (when (/= lo 0)
+            (rec-ppc (ppcw ori :rs r :ra r :ui lo))))))
+  nil)
+
 (defun rec-ppc-imm64-fixed (r v)
   "materialize any 64-bit value V into register R in exactly 5 words (20 bytes) so rec-cell-repatch-at
    can rewrite the link cell address in place"
@@ -293,7 +308,13 @@
          (rec-ppc-sldi +ppc-ip0+ +ppc-ip0+ ,vp))
        (rec-ppc (ppcw or :rs ,vd :ra ,vd :rb +ppc-ip0+)))))
 
-(define-rec-state rec-ppc-ctx ppc-narrow ppc-insert +ppc-ip0+ +ppc-ip1+)
+(define-rec-state rec-ppc-ctx ppc-narrow ppc-insert +ppc-ip0+ +ppc-ip1+ :custom-imm t)
+
+(defun rec-store-state-imm (off width imm)
+  "store IMM in a byte, halfword, or word of guest state using compact 1-2 word rec-mov-imm32"
+  (declare (type u32 off imm) (type u8 width))
+  (rec-mov-imm32 +ppc-ip1+ imm)
+  (rec-ppc-ctx (rec-slot-bytes width) 0 +ppc-ip1+ off))
 
 (defun rec-ppc-mem (load width r addr)
   "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at [membase + ADDR] (native big-endian)"
@@ -417,38 +438,194 @@
   nil)
 
 (defconstant +rec-chain-entry-off+ (rec-ppc-chain-entry-off)
-  "byte offset from a chained PPC64 block's C entry to its post-prologue chain entry")
+  "inline byte offset from a chained PPC64 block's C entry to its post-prologue chain entry")
 
-(define-rec-fixed-frame
-  :a0 +ppc-a0+ :a1 +ppc-a1+
-  :chain-epilogue (progn
-                    (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
-                    (rec-ppc (ppcw lwz :rt +ppc-ip1+ :ra +ppc-ip0+ :d 0))
-                    (rec-ppc (ppcw add :rt +ppc-ret0+ :ra +ppc-ret0+ :rb +ppc-ip1+))
-                    (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 32))
-  :ret-insn (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
-  :save-frame (progn
-                (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
-                (rec-ppc (ppcw std :rs +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-lr-caller-off+ -2)))
-                (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds +ppc-frame-neg-ds+))
-                (rec-ppc-emit-callee-saves t)
-                (when (= *rec-chain* 1)
-                  (rec-ppc (ppcw std :rs +ppc-a2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2))))))
+;; Shared out-of-line runtime stubs allocated once per process via host-code-stub (never reset):
+;;   *rec-ppc-prolog-stub*:   saves callee-saved frame + chain slot + sets ctx/membase (24 B call vs 96 B inline)
+;;   *rec-ppc-fb-pos-stub*:   sets r5 = chain->total + ((r6 & 0xFF) - 1) then falls into *rec-ppc-fb-stub*
+;;   *rec-ppc-fb-stub*:       ELFv1/ELFv2 C fallback step call + early-exit native count -> falls into epilogue
+;;   *rec-ppc-epilogue-stub*: adds chain->total, restores r14..r31 + LR + frame, returns (16 B jump vs 104 B inline)
+(declaim (type u64 *rec-ppc-prolog-stub* *rec-ppc-prolog-stub-global*
+                   *rec-ppc-fb-pos-stub* *rec-ppc-fb-pos-stub-global*
+                   *rec-ppc-fb-stub* *rec-ppc-fb-stub-global*
+                   *rec-ppc-epilogue-stub* *rec-ppc-epilogue-stub-global*)
+         (type u32 *rec-ppc-chain-off* *rec-ppc-chain-off-global*
+                   *rec-ppc-stub-fb-pos-off* *rec-ppc-stub-fb-off* *rec-ppc-stub-epi-off* *rec-ppc-fb-rewind*)
+         (type u8 *rec-ppc-stubs-tried* *rec-ppc-stubs-tried-global*))
+(define-tls *rec-ppc-prolog-stub* *rec-ppc-fb-pos-stub* *rec-ppc-fb-stub* *rec-ppc-epilogue-stub*
+            *rec-ppc-chain-off* *rec-ppc-fb-rewind* *rec-ppc-stubs-tried*)
+(defparameter *rec-ppc-prolog-stub* 0 "thread-local shared PPC64 chained prologue stub address, 0 inline")
+(defparameter *rec-ppc-prolog-stub-global* 0 "process-wide shared PPC64 chained prologue stub address")
+(defparameter *rec-ppc-fb-pos-stub* 0 "thread-local shared PPC64 fallback+pos stub address, 0 inline")
+(defparameter *rec-ppc-fb-pos-stub-global* 0 "process-wide shared PPC64 fallback+pos stub address")
+(defparameter *rec-ppc-fb-stub* 0 "thread-local shared PPC64 fallback-call + early-exit stub address, 0 inline")
+(defparameter *rec-ppc-fb-stub-global* 0 "process-wide shared PPC64 fallback-call + early-exit stub address")
+(defparameter *rec-ppc-epilogue-stub* 0 "thread-local shared PPC64 chained epilogue stub address, 0 inline")
+(defparameter *rec-ppc-epilogue-stub-global* 0 "process-wide shared PPC64 chained epilogue stub address")
+(defparameter *rec-ppc-chain-off* +rec-chain-entry-off+ "active byte offset from C entry to chain entry")
+(defparameter *rec-ppc-chain-off-global* +rec-chain-entry-off+ "process-wide byte offset from C entry to chain entry")
+(defparameter *rec-ppc-stub-fb-pos-off* 0 "byte offset of fallback+pos stub inside combined PPC64 runtime stub")
+(defparameter *rec-ppc-stub-fb-off* 0 "byte offset of fallback stub inside combined PPC64 runtime stub")
+(defparameter *rec-ppc-stub-epi-off* 0 "byte offset of epilogue stub inside combined PPC64 runtime stub")
+(defparameter *rec-ppc-fb-rewind* 0 "nonzero *rec-pos* to rewind past inline fallback exit when fb-stub handled it")
+(defparameter *rec-ppc-stubs-tried* 0 "1 once this thread fetched or tried initializing shared PPC64 stubs")
+(defparameter *rec-ppc-stubs-tried-global* 0 "1 once process tried initializing shared PPC64 stubs")
+
+(defun rec-ppc-emit-chain-epilogue ()
+  "add chain->total to r3 (+ppc-ret0+) and zero-extend to 32 bits"
+  (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
+  (rec-ppc (ppcw lwz :rt +ppc-ip1+ :ra +ppc-ip0+ :d 0))
+  (rec-ppc (ppcw add :rt +ppc-ret0+ :ra +ppc-ret0+ :rb +ppc-ip1+))
+  (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 32)
+  nil)
+
+(defun rec-ppc-emit-prolog-call (stub-addr)
+  "emit compact chained-block C prologue calling STUB-ADDR (r3=ctx, r4=mem, r5=chain -> returns to chain entry)"
+  (declare (type u64 stub-addr))
+  (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
+  (rec-ppc (ppcw std :rs +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-lr-caller-off+ -2)))
+  (rec-mov-imm +ppc-ip0+ stub-addr)
+  (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-ctr+))
+  (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
+  nil)
+
+(defun rec-ppc-runtime-stubs-write ()
+  "write combined shared PPC64 runtime stubs (prolog_stub, fb_stub, epilogue_stub) into *rec-code* from 0 -> len"
+  (setq *rec-pos* 0)
+  ;; 1. Shared chained prologue body: caller already saved LR at +ppc-lr-caller-off+(r1) and invoked via bctrl
+  (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds +ppc-frame-neg-ds+))
+  (rec-ppc-emit-callee-saves t)
+  (rec-ppc (ppcw std :rs +ppc-a2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
+  (rec-mov (rec-reg :context) +ppc-a0+)
+  (rec-mov (rec-reg :membase) +ppc-a1+)
+  (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
+  ;; 2a. Shared fallback-call with chain-pos: r5 = chain->total + ((r6 & #xFF) - 1), falls into 2b
+  (setq *rec-ppc-stub-fb-pos-off* *rec-pos*)
+  (rec-ppc (ppcw ld :rt +ppc-a2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
+  (rec-ppc (ppcw lwz :rt +ppc-a2+ :ra +ppc-a2+ :d 0))
+  (rec-ppc (ppcw andi. :rs +ppc-t2+ :ra +ppc-ip0+ :ui #xFF))
+  (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si (ldb (byte 16 0) -1)))
+  (rec-ppc (ppcw add :rt +ppc-a2+ :ra +ppc-a2+ :rb +ppc-ip0+))
+  ;; 2b. Shared fallback-call + early-exit stub:
+  ;;    in: r4=insn, [r5=pos], r6=(nb<<8)|(i+1), r12=C step entry/OPD, r23=ctx, LR=return to rec-load-hot
+  (setq *rec-ppc-stub-fb-off* *rec-pos*)
+  (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
+  (rec-ppc (ppcw std :rs +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-vscratch-slot+ -2)))
+  (rec-ppc (ppcw std :rs +ppc-t2+ :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
+  (rec-mov +ppc-a0+ (rec-reg :context))
+  (rec-ppc (ppcw std :rs +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
+  (rec-ppc-call-target)
+  (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
+  (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
+  (rec-ppc (ppcw andi. :rs +ppc-ret0+ :ra +ppc-ip0+ :ui #xFF))
+  (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+  (let ((early *rec-pos*))
+    (declare (type u32 early))
+    (rec-ppc (ppcw ld :rt +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-vscratch-slot+ -2)))
+    (rec-ppc (ppcw mtspr :rs +ppc-r0+ :spr +ppc-spr-lr+))
+    (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
+    (rec-patch-rel32 early))
+  ;; Early exit: credit chain->native += (r6 >> 8), set r3 = (r6 & 0xFF), fall into epilogue_stub
+  (rec-ppc (ppcw ld :rt +ppc-t2+ :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
+  (rec-ppc-srdi +ppc-ip0+ +ppc-t2+ 8)
+  (rec-ppc (ppcw ld :rt +ppc-t3+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
+  (rec-ppc (ppcw lwz :rt +ppc-ip1+ :ra +ppc-t3+ :d 16))
+  (rec-ppc (ppcw add :rt +ppc-ip1+ :ra +ppc-ip1+ :rb +ppc-ip0+))
+  (rec-ppc (ppcw stw :rs +ppc-ip1+ :ra +ppc-t3+ :d 16))
+  (rec-ppc (ppcw andi. :rs +ppc-t2+ :ra +ppc-ret0+ :ui #xFF))
+  ;; 3. Shared chained epilogue body: r3 = final count -> adds chain->total, restores frame & returns to C
+  (setq *rec-ppc-stub-epi-off* *rec-pos*)
+  (rec-ppc-emit-chain-epilogue)
+  (rec-emit-pops)
+  (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
+  *rec-pos*)
+
+(defun rec-ppc-stubs-init-locked ()
+  "materialize shared PPC64 runtime stubs once per process (*rec-code* free, caller holds rec-lock or single-threaded)"
+  (when (= *rec-ppc-stubs-tried* 0)
+    (when (= *rec-ppc-stubs-tried-global* 0)
+      (let* ((len (rec-ppc-runtime-stubs-write))
+             (base (host-code-stub *rec-code* len)))
+        (declare (type u32 len) (type u64 base))
+        (setq *rec-pos* 0)
+        (when (> base 1)
+          (setq *rec-ppc-prolog-stub-global* base
+                *rec-ppc-fb-pos-stub-global* (+ base *rec-ppc-stub-fb-pos-off*)
+                *rec-ppc-fb-stub-global* (+ base *rec-ppc-stub-fb-off*)
+                *rec-ppc-epilogue-stub-global* (+ base *rec-ppc-stub-epi-off*))
+          (rec-ppc-emit-prolog-call base)
+          (setq *rec-ppc-chain-off-global* *rec-pos* *rec-pos* 0)))
+      (setq *rec-ppc-stubs-tried-global* 1))
+    (setq *rec-ppc-prolog-stub* *rec-ppc-prolog-stub-global*
+          *rec-ppc-fb-pos-stub* *rec-ppc-fb-pos-stub-global*
+          *rec-ppc-fb-stub* *rec-ppc-fb-stub-global*
+          *rec-ppc-epilogue-stub* *rec-ppc-epilogue-stub-global*
+          *rec-ppc-chain-off* *rec-ppc-chain-off-global*
+          *rec-ppc-stubs-tried* 1))
+  nil)
+
+(defun rec-emit-epilogue ()
+  (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-epilogue-stub* 0))
+      (progn
+        (rec-mov-imm +ppc-ip0+ *rec-ppc-epilogue-stub*)
+        (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-ctr+))
+        (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 0)))
+      (progn
+        (when (= *rec-chain* 1) (rec-ppc-emit-chain-epilogue))
+        (rec-emit-pops)
+        (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))))
+  nil)
+
+(defun rec-emit-prologue ()
+  "-> the entry offset. Exit epilogue is placed at offset 0 so early exits jump to *rec-exit*."
+  (when (and (= *rec-chain* 1) (= *rec-aot* 0) (= *rec-ppc-stubs-tried* 0))
+    (cond ((= *rec-ppc-stubs-tried-global* 1)
+           (setq *rec-ppc-prolog-stub* *rec-ppc-prolog-stub-global*
+                 *rec-ppc-fb-pos-stub* *rec-ppc-fb-pos-stub-global*
+                 *rec-ppc-fb-stub* *rec-ppc-fb-stub-global*
+                 *rec-ppc-epilogue-stub* *rec-ppc-epilogue-stub-global*
+                 *rec-ppc-chain-off* *rec-ppc-chain-off-global*
+                 *rec-ppc-stubs-tried* 1))
+          ((= (host-rec-one-thread) 1)
+           (rec-ppc-stubs-init-locked))))
+  (setq *rec-npool* 0 *rec-nfix* 0 *rec-ppc-fb-rewind* 0)
+  (when (= *rec-aot-internal* 1)
+    (let ((entry (rec-prologue-begin)))
+      (declare (type u32 entry))
+      (setq *rec-aot-inner* entry *rec-dirty* (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*))))
+      (return-from rec-emit-prologue entry)))
+  (let ((entry (rec-prologue-begin)))
+    (declare (type u32 entry))
+    (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-prolog-stub* 0))
+        (rec-ppc-emit-prolog-call *rec-ppc-prolog-stub*)
+        (progn
+          (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
+          (rec-ppc (ppcw std :rs +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-lr-caller-off+ -2)))
+          (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds +ppc-frame-neg-ds+))
+          (rec-ppc-emit-callee-saves t)
+          (when (= *rec-chain* 1)
+            (rec-ppc (ppcw std :rs +ppc-a2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2))))
+          (rec-mov (rec-reg :context) +ppc-a0+)
+          (rec-mov (rec-reg :membase) +ppc-a1+)))
+    (when (= *rec-aot* 1)
+      (setq *rec-aot-save-k* (- *rec-pos* entry)))
+    (rec-prologue-finish entry)))
 
 ;;; ---- direct block-to-block linking, cell repatch, and table probe -----------------------------------
 
 (define-rec-cell-repatch 20 +ppc-t3+ rec-ppc-imm64-fixed)
 
 (defun rec-ppc-add-imm (r v sub)
-  "R += V (or -= V when SUB = 1), using 1-insn ADDI when signed 16-bit else ip1 + ADD"
+  "R += V (or -= V when SUB = 1), eliding 0 and using 1-insn ADDI when signed 16-bit else ip1 + ADD"
   (declare (type u8 r sub) (type u32 v))
-  (let ((d (if (= sub 1) (wrap 64 (- (wrap 64 v))) (wrap 64 v))))
-    (declare (type u64 d))
-    (if (and (>= (sext 64 d) -32768) (<= (sext 64 d) 32767))
-        (rec-ppc (ppcw addi :rt r :ra r :si (ldb (byte 16 0) d)))
-        (progn
-          (rec-mov-imm +ppc-ip1+ d)
-          (rec-ppc (ppcw add :rt r :ra r :rb +ppc-ip1+)))))
+  (unless (= v 0)
+    (let ((d (if (= sub 1) (wrap 64 (- (wrap 64 v))) (wrap 64 v))))
+      (declare (type u64 d))
+      (if (and (>= (sext 64 d) -32768) (<= (sext 64 d) 32767))
+          (rec-ppc (ppcw addi :rt r :ra r :si (ldb (byte 16 0) d)))
+          (progn
+            (rec-mov-imm +ppc-ip1+ d)
+            (rec-ppc (ppcw add :rt r :ra r :rb +ppc-ip1+))))))
   nil)
 
 (defun rec-ppc-record-add (base off v sub)
@@ -468,51 +645,147 @@
      (rec-ppc-bc +ppc-bo-true+ +ppc-bi-lt+ 0)
      *rec-pos*))
 
-(define-rec-probe-stub
-  :ctx rec-ppc-ctx :key +ppc-t4+ :tbl +ppc-t5+
-  :shr-key (if (= shift 0)
-               (rec-mov +ppc-a1+ +ppc-t4+)
-               (rec-ppc-srdi +ppc-a1+ +ppc-t4+ shift))
-  :mul (rec-ppc (ppcw mulld :rt +ppc-a1+ :ra +ppc-a1+ :rb +ppc-t5+))
-  :shr-slot (rec-ppc-srdi +ppc-a1+ +ppc-a1+ (- 64 bits))
-  :add1-key (rec-ppc (ppcw addi :rt +ppc-t4+ :ra +ppc-t4+ :si 1))
-  :load-tag-acq (progn
-                  (rec-ppc-sldi +ppc-t6+ +ppc-a1+ 3)
-                  (rec-ppc (ppcw ldx :rt +ppc-ip1+ :ra +ppc-t5+ :rb +ppc-t6+))
-                  (when (= (host-rec-one-thread) 0)
-                    (rec-ppc-lwsync)))
-  :beq-tag (progn (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-t4+))
-                  (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
-                  *rec-pos*)
-  :bez-tag (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip1+ :si 0))
-                  (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
-                  *rec-pos*)
-  :next-slot (progn
-               (rec-ppc (ppcw addi :rt +ppc-a1+ :ra +ppc-a1+ :si 1))
-               (rec-mov-imm +ppc-t6+ (- (ash 1 bits) 1))
-               (rec-ppc (ppcw and :rs +ppc-a1+ :ra +ppc-a1+ :rb +ppc-t6+)))
-  :jmp (rec-emit-jmp loop)
-  :load-u8 (rec-ppc (ppcw lbzx :rt +ppc-ip1+ :ra +ppc-t5+ :rb +ppc-a1+))
-  :bnz-u8 (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip1+ :si 0))
-                 (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
-                 *rec-pos*)
-  :sub1-u32 (rec-ppc (ppcw addi :rt +ppc-ip1+ :ra +ppc-ip1+ :si (ldb (byte 16 0) -1)))
-  :load-left (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 4))
-  :bgeu-u32 (progn (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra +ppc-ip1+ :rb +ppc-t5+))
-                   (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0)
-                   *rec-pos*)
-  :load-entry (progn
-                (rec-ppc-sldi +ppc-t6+ +ppc-a1+ 2)
-                (rec-ppc (ppcw lwzx :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-t6+)))
-  :add-base (rec-ppc (ppcw add :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-ip0+))
-  :inc-probed (progn
-                (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 36))
-                (rec-ppc (ppcw addi :rt +ppc-t5+ :ra +ppc-t5+ :si 1))
-                (rec-ppc (ppcw stw :rs +ppc-t5+ :ra +ppc-t2+ :d 36)))
-  :zero-ret (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra 0 :si 0))
-  :ret-insn (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0)))
+(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits &optional (ibtc 0))
+  "PPC64 table probe stub in *rec-code* from 0 -> its length:
+   when IBTC /= 0, first checks the L1 direct-mapped 2048x64-bit IBTC (bits [63:36] tag, [35:7] entry, [6:0] len)
+   with an unaligned-PC guard when SHIFT > 0 and single atomic LDX; on miss, probes block.lisp's open-addressed
+   Fibonacci hash table (with lwsync when multi-threaded) and populates IBTC via STDX on hit."
+  (declare (type u64 tags entries lens hooks base ibtc) (type u8 shift bits))
+  (setq *rec-pos* 0)
+  (let ((ibtc-miss0 0) (ibtc-miss1 0) (ibtc-miss2 0) (skip-fill0 0) (skip-fill1 0) (skip-fill2 0)
+        (loop 0) (found 0) (empty 0) (hooked 0) (unfit 0)
+        (sh-idx (logand (- 64 shift) 63)))
+    (declare (type u32 ibtc-miss0 ibtc-miss1 ibtc-miss2 skip-fill0 skip-fill1 skip-fill2
+                       loop found empty hooked unfit)
+             (type u8 sh-idx))
+    ;; r8 (+ppc-t4+): guest PC
+    (rec-ppc-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 +ppc-t4+ (rec-pc-off))
+    ;; Optional L1 direct-mapped IBTC fast path (preserves r6=+ppc-t2+ chain, r7=+ppc-t3+ cell, r8=+ppc-t4+ pc)
+    (when (/= ibtc 0)
+      (when (> shift 0)
+        (rec-ppc (ppcw andi. :rs +ppc-t4+ :ra +ppc-ip0+ :ui (- (ash 1 shift) 1)))
+        (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+        (setq ibtc-miss0 *rec-pos*))
+      ;; r5 (+ppc-a2+) = want_tag = pc >> (shift + 11); r4 (+ppc-a1+) = ((pc >> shift) & 2047) << 3
+      (rec-ppc-srdi +ppc-a2+ +ppc-t4+ (+ shift 11))
+      (rec-ppc (ppcw rldicl :rs +ppc-t4+ :ra +ppc-a1+
+                            :sh (logand sh-idx 31) :sh5 (ldb (byte 1 5) sh-idx) :mb (ppc-md6 53)))
+      (rec-ppc-sldi +ppc-a1+ +ppc-a1+ 3)
+      (rec-mov-imm +ppc-t5+ ibtc)
+      (rec-ppc (ppcw ldx :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-a1+))
+      (rec-ppc-srdi +ppc-ip1+ +ppc-ip0+ 36)
+      (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-a2+))
+      (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+      (setq ibtc-miss1 *rec-pos*)
+      (rec-ppc (ppcw andi. :rs +ppc-ip0+ :ra +ppc-ip1+ :ui #x7F))
+      (rec-ppc (ppcw addi :rt +ppc-ip1+ :ra +ppc-ip1+ :si (ldb (byte 16 0) -1)))
+      (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 4))
+      (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra +ppc-ip1+ :rb +ppc-t5+))
+      (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0)
+      (setq ibtc-miss2 *rec-pos*)
+      ;; IBTC hit: entry = (packed >> 7) & #x1FFFFFFF in 1 rldicl (rotl 57, mb 35)
+      (rec-ppc (ppcw rldicl :rs +ppc-ip0+ :ra +ppc-ip0+
+                            :sh (logand 57 31) :sh5 (ldb (byte 1 5) 57) :mb (ppc-md6 35)))
+      (rec-mov-imm +ppc-t5+ base)
+      (rec-ppc (ppcw add :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-ip0+))
+      (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 36))
+      (rec-ppc (ppcw addi :rt +ppc-t5+ :ra +ppc-t5+ :si 1))
+      (rec-ppc (ppcw stw :rs +ppc-t5+ :ra +ppc-t2+ :d 36))
+      (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
+      (unless (= ibtc-miss0 0) (rec-patch-rel32 ibtc-miss0))
+      (rec-patch-rel32 ibtc-miss1)
+      (rec-patch-rel32 ibtc-miss2))
+    ;; Open-addressed Fibonacci hash table probe (r8 still holds guest pc)
+    (if (= shift 0)
+        (rec-mov +ppc-a1+ +ppc-t4+)
+        (rec-ppc-srdi +ppc-a1+ +ppc-t4+ shift))
+    (rec-mov-imm +ppc-t5+ #x9E3779B97F4A7C15)
+    (rec-ppc (ppcw mulld :rt +ppc-a1+ :ra +ppc-a1+ :rb +ppc-t5+))
+    (rec-ppc-srdi +ppc-a1+ +ppc-a1+ (- 64 bits))
+    (rec-ppc (ppcw addi :rt +ppc-t4+ :ra +ppc-t4+ :si 1))
+    (rec-mov-imm +ppc-t5+ tags)
+    (setq loop *rec-pos*)
+    (rec-ppc-sldi +ppc-t6+ +ppc-a1+ 3)
+    (rec-ppc (ppcw ldx :rt +ppc-ip1+ :ra +ppc-t5+ :rb +ppc-t6+))
+    (when (= (host-rec-one-thread) 0)
+      (rec-ppc-lwsync))
+    (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-t4+))
+    (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
+    (setq found *rec-pos*)
+    (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip1+ :si 0))
+    (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
+    (setq empty *rec-pos*)
+    (rec-ppc (ppcw addi :rt +ppc-a1+ :ra +ppc-a1+ :si 1))
+    (rec-mov-imm +ppc-t6+ (- (ash 1 bits) 1))
+    (rec-ppc (ppcw and :rs +ppc-a1+ :ra +ppc-a1+ :rb +ppc-t6+))
+    (rec-emit-jmp loop)
+    (rec-patch-rel32 found)
+    (rec-mov-imm +ppc-t5+ hooks)
+    (rec-ppc (ppcw lbzx :rt +ppc-ip1+ :ra +ppc-t5+ :rb +ppc-a1+))
+    (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip1+ :si 0))
+    (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+    (setq hooked *rec-pos*)
+    (rec-mov-imm +ppc-t5+ lens)
+    (rec-ppc (ppcw lbzx :rt +ppc-ip1+ :ra +ppc-t5+ :rb +ppc-a1+))
+    (rec-ppc (ppcw addi :rt +ppc-ip1+ :ra +ppc-ip1+ :si (ldb (byte 16 0) -1)))
+    (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 4))
+    (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra +ppc-ip1+ :rb +ppc-t5+))
+    (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0)
+    (setq unfit *rec-pos*)
+    (rec-mov-imm +ppc-t5+ entries)
+    (rec-ppc-sldi +ppc-t6+ +ppc-a1+ 2)
+    (rec-ppc (ppcw lwzx :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-t6+))
+    ;; Populate IBTC on hash hit when entry <= #x1FFFFFFF, aligned, and want_tag <= #x0FFFFFFF
+    (when (/= ibtc 0)
+      (rec-ppc-srdi +ppc-a2+ +ppc-ip0+ 29)
+      (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-a2+ :si 0))
+      (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+      (setq skip-fill1 *rec-pos*)
+      (rec-ppc (ppcw addi :rt +ppc-a0+ :ra +ppc-t4+ :si (ldb (byte 16 0) -1)))
+      (when (> shift 0)
+        (rec-ppc (ppcw andi. :rs +ppc-a0+ :ra +ppc-a2+ :ui (- (ash 1 shift) 1)))
+        (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+        (setq skip-fill0 *rec-pos*))
+      (rec-ppc-srdi +ppc-a2+ +ppc-a0+ (+ shift 11))
+      (rec-ppc-srdi +ppc-t6+ +ppc-a2+ 28)
+      (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-t6+ :si 0))
+      (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+      (setq skip-fill2 *rec-pos*)
+      (rec-ppc (ppcw rldicl :rs +ppc-a0+ :ra +ppc-a1+
+                            :sh (logand sh-idx 31) :sh5 (ldb (byte 1 5) sh-idx) :mb (ppc-md6 53)))
+      (rec-ppc-sldi +ppc-a1+ +ppc-a1+ 3)
+      (rec-ppc (ppcw addi :rt +ppc-t6+ :ra +ppc-ip1+ :si 1))
+      (rec-ppc-sldi +ppc-a2+ +ppc-a2+ 36)
+      (rec-ppc (ppcw or :rs +ppc-t6+ :ra +ppc-t6+ :rb +ppc-a2+))
+      (rec-ppc-sldi +ppc-a2+ +ppc-ip0+ 7)
+      (rec-ppc (ppcw or :rs +ppc-t6+ :ra +ppc-t6+ :rb +ppc-a2+))
+      (rec-mov-imm +ppc-t5+ ibtc)
+      (rec-ppc (ppcw stdx :rs +ppc-t6+ :ra +ppc-t5+ :rb +ppc-a1+))
+      (unless (= skip-fill0 0) (rec-patch-rel32 skip-fill0))
+      (rec-patch-rel32 skip-fill1)
+      (rec-patch-rel32 skip-fill2))
+    (rec-mov-imm +ppc-t5+ base)
+    (rec-ppc (ppcw add :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-ip0+))
+    (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 36))
+    (rec-ppc (ppcw addi :rt +ppc-t5+ :ra +ppc-t5+ :si 1))
+    (rec-ppc (ppcw stw :rs +ppc-t5+ :ra +ppc-t2+ :d 36))
+    (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
+    (rec-patch-rel32 empty)
+    (rec-patch-rel32 hooked)
+    (rec-patch-rel32 unfit)
+    (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra 0 :si 0))
+    (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0)))
+  *rec-pos*)
 
-(define-rec-link-helpers :write-from-at t)
+(defun rec-probe-stub-write ()
+  "table probe stub (with L1 IBTC *rec-ibtc*) in *rec-code* from 0 -> its length;
+   also initializes shared PPC64 runtime stubs under rec-lock while *rec-code* is free"
+  (rec-ppc-stubs-init-locked)
+  (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
+                           (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
+                           (rec-slot-shift) +rec-slot-bits+ (host-rec-ibtc-at *rec-ibtc*)))
+
+(define-rec-link-helpers)
 
 (defun rec-emit-link-probe (hit)
   "call PPC64 table probe stub; jump to HIT if entry in ip0 (+ppc-ip0+) is nonzero"
@@ -552,13 +825,16 @@
              (rec-ppc (ppcw ld :rt +ppc-t2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
              (rec-ppc (ppcw lwz :rt +ppc-ip0+ :ra +ppc-t2+ :d 0))
              (rec-ppc (ppcw lwz :rt +ppc-a2+  :ra +ppc-t2+ :d 4))
-             (rec-ppc (ppcw lwz :rt +ppc-t5+  :ra +ppc-t2+ :d 16))
+             (when (/= *rec-native-before* 0)
+               (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 16)))
              (rec-ppc-add-imm +ppc-ip0+ n 0)
              (rec-ppc-add-imm +ppc-a2+ cost 1)
-             (rec-ppc-add-imm +ppc-t5+ *rec-native-before* 0)
+             (when (/= *rec-native-before* 0)
+               (rec-ppc-add-imm +ppc-t5+ *rec-native-before* 0))
              (rec-ppc (ppcw stw :rs +ppc-ip0+ :ra +ppc-t2+ :d 0))
              (rec-ppc (ppcw stw :rs +ppc-a2+  :ra +ppc-t2+ :d 4))
-             (rec-ppc (ppcw stw :rs +ppc-t5+  :ra +ppc-t2+ :d 16)))
+             (when (/= *rec-native-before* 0)
+               (rec-ppc (ppcw stw :rs +ppc-t5+ :ra +ppc-t2+ :d 16))))
     :zero-ret (rec-ppc (ppcw addi :rt +ppc-a0+ :ra 0 :si 0))
     :load-cell (rec-ppc-imm64-fixed +ppc-t3+ (host-code-link-at *rec-cell-now*))
     :guard-byte (progn
@@ -596,7 +872,7 @@
                   (rec-ppc-bc +ppc-bo-true+ +ppc-bi-lt+ 0)
                   *rec-pos*)
     :emit-hit (progn
-                (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si +rec-chain-entry-off+))
+                (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si *rec-ppc-chain-off*))
                 (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-ctr+))
                 (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 0)))
     :advance-way1 (rec-ppc (ppcw addi :rt +ppc-t3+ :ra +ppc-t3+ :si 32))
@@ -656,27 +932,82 @@
   (declare (type u8 dst src))
   (rec-ppc-clrldi dst src 32))
 
+(defun rec-ppc-lowbit32 (m)
+  "lowest set bit of nonzero u32 M"
+  (declare (type u32 m))
+  (logand m (wrap 32 (- m))))
+
+(defun rec-ppc-contig32-p (m)
+  "true when nonzero u32 M is a single contiguous run of 1-bits"
+  (declare (type u32 m))
+  (and (/= m 0)
+       (= (logand (wrap 32 (+ m (rec-ppc-lowbit32 m))) m) 0)))
+
 (defun rec-emit-mask-u32 (dst src mask)
-  "DST = SRC & MASK, a 32-bit mask (clobbers ip0 unless MASK is a run of low ones)"
+  "DST = SRC & MASK, zero-extended to 64 bits: 1 word (li / clrldi / rlwinm) for any contiguous 32-bit
+   1-run, 2 words (rlwinm + clrldi) for a wrapped 1-run such as #xDFFFFFFF, else mov-imm + and"
   (declare (type u8 dst src) (type u32 mask))
-  (if (and (> mask 0) (= (logand mask (+ mask 1)) 0))
-      (rec-ppc-clrldi dst src (- 64 (integer-length mask)))
-      (progn (rec-mov-imm +ppc-ip0+ mask)
-             (rec-ppc (ppcw and :rs src :ra dst :rb +ppc-ip0+))))
+  (cond
+    ((= mask 0)
+     (rec-ppc (ppcw addi :rt dst :ra 0 :si 0)))
+    ((= mask #xFFFFFFFF)
+     (rec-ppc-clrldi dst src 32))
+    ((rec-ppc-contig32-p mask)
+     (let* ((lo (- (integer-length (rec-ppc-lowbit32 mask)) 1))
+            (hi (- (integer-length mask) 1))
+            (mb (- 31 hi))
+            (me (- 31 lo)))
+       (declare (type u8 lo hi mb me))
+       (rec-ppc (ppcw rlwinm :rs src :ra dst :sh 0 :mb mb :me me :rc 0))))
+    ((rec-ppc-contig32-p (logxor mask #xFFFFFFFF))
+     (let* ((inv (logxor mask #xFFFFFFFF))
+            (lo (- (integer-length (rec-ppc-lowbit32 inv)) 1))
+            (hi (- (integer-length inv) 1))
+            (mbz (- 31 hi))
+            (mez (- 31 lo))
+            (mb (logand (+ mez 1) 31))
+            (me (logand (- mbz 1) 31)))
+       (declare (type u32 inv) (type u8 lo hi mbz mez mb me))
+       (rec-ppc (ppcw rlwinm :rs src :ra dst :sh 0 :mb mb :me me :rc 0))
+       (rec-ppc-clrldi dst dst 32)))
+    (t
+     (rec-mov-imm +ppc-ip0+ mask)
+     (rec-ppc (ppcw and :rs src :ra dst :rb +ppc-ip0+))))
+  nil)
+
+(defun rec-ppc-sub-imm32 (dst src base in-place-zext)
+  "DST = (u32)(SRC - BASE), zero-extended to 64 bits. When IN-PLACE-ZEXT = 1, SRC == DST is already
+   zero-extended 32-bit so BASE = #x80000000 reduces to 1-word XORIS."
+  (declare (type u8 dst src in-place-zext) (type u32 base))
+  (cond
+    ((= base 0)
+     (unless (and (= in-place-zext 1) (= dst src))
+       (rec-mov-u32 dst src)))
+    ((and (= in-place-zext 1) (= dst src) (= base #x80000000))
+     (rec-ppc (ppcw xoris :rs dst :ra dst :ui #x8000)))
+    (t
+     (let* ((neg (wrap 32 (- base)))
+            (s (sext 32 neg)))
+       (declare (type u32 neg) (type (signed-byte 32) s))
+       (cond
+         ((and (>= s -32768) (<= s 32767))
+          (rec-ppc (ppcw addi :rt dst :ra src :si (ldb (byte 16 0) neg))))
+         ((= (logand neg #xFFFF) 0)
+          (rec-ppc (ppcw addis :rt dst :ra src :si (ldb (byte 16 16) neg))))
+         (t
+          (rec-mov-imm32 +ppc-ip0+ neg)
+          (rec-ppc (ppcw add :rt dst :ra src :rb +ppc-ip0+))))
+       (rec-mov-u32 dst dst))))
   nil)
 
 (defun rec-emit-cmp-u32-branch (r imm cond)
   "branch out when R's low 32 bits, unsigned, stand to IMM as COND says (0: <, 1: >=, 2: >) -> patch pos"
   (declare (type u8 r cond) (type u32 imm))
-  (cond ((< imm #x10000)
-         (rec-ppc (ppcw cmpli :bf 0 :l 0 :ra r :ui imm)))
-        ((= (logand imm #xFFFF) 0)
-         ;; addis sign-extends bit 31 into 64 bits; cmplw (:l 0) compares low 32 bits unsigned
-         (rec-ppc (ppcw addis :rt +ppc-ip0+ :ra 0 :si (ash imm -16)))
-         (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra r :rb +ppc-ip0+)))
-        (t
-         (rec-mov-imm +ppc-ip0+ imm)
-         (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra r :rb +ppc-ip0+))))
+  (if (< imm #x10000)
+      (rec-ppc (ppcw cmpli :bf 0 :l 0 :ra r :ui imm))
+      (progn
+        (rec-mov-imm32 +ppc-ip0+ imm)
+        (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra r :rb +ppc-ip0+))))
   (case cond
     (0 (rec-ppc-bc +ppc-bo-true+ +ppc-bi-lt+ 0))
     (1 (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0))
@@ -862,22 +1193,12 @@
 
 (define-rec-guest-guards
   :ctx rec-ppc-ctx :ip0 +ppc-ip0+ :acc +ppc-t5+ :tmp +ppc-t6+ :a0 +ppc-a0+ :a1 +ppc-a1+
-  :sub-imm32-in-place (unless (= base 0)
-                        (rec-mov-imm +ppc-ip0+ (wrap 32 (- base)))
-                        (rec-ppc (ppcw add :rt dst :ra dst :rb +ppc-ip0+))
-                        (rec-mov-u32 dst dst))
-  :sub-imm32-copy (if (= base 0)
-                      (rec-mov-u32 dst src)
-                      (progn (rec-mov-imm +ppc-ip0+ (wrap 32 (- base)))
-                             (rec-ppc (ppcw add :rt dst :ra src :rb +ppc-ip0+))
-                             (rec-mov-u32 dst dst)))
+  :sub-imm32-in-place (rec-ppc-sub-imm32 dst dst base 1)
+  :sub-imm32-copy (rec-ppc-sub-imm32 dst src base 0)
   :sub-imm32-gpr (unless (= base 0)
-                   (rec-mov-imm +ppc-ip0+ (wrap 32 (- base)))
-                   (rec-ppc (ppcw add :rt +ppc-t6+ :ra +ppc-t6+ :rb +ppc-ip0+)))
+                   (rec-ppc-sub-imm32 +ppc-t6+ +ppc-t6+ base 0))
   :add-base-u32 (rec-ppc (ppcw add :rt h :ra base :rb +ppc-ip0+))
-  :code-line-sub (progn (rec-mov-imm l (wrap 32 (- base)))
-                        (rec-ppc (ppcw add :rt k :ra addr :rb l))
-                        (rec-mov-u32 k k))
+  :code-line-sub (rec-ppc-sub-imm32 k addr base 0)
   :code-line-shr (rec-ppc-srdi k k shift)
   :code-line-load-bnz (progn (rec-ppc (ppcw lbzx :rt +ppc-ip0+ :ra l :rb k))
                              (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
@@ -912,10 +1233,21 @@
                          *rec-pos*))
 
 (defun rec-ppc-step-continues ()
-  "branch past early exit if C bool return in r3 (low byte) is 0 -> patch pos"
-  (rec-ppc (ppcw andi. :rs +ppc-ret0+ :ra +ppc-ip0+ :ui #xFF))
-  (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
-  *rec-pos*)
+  "branch past early exit if C bool return in r3 (low byte) is 0 -> patch pos (0 when fb-stub handled exit)"
+  (if (/= *rec-ppc-fb-rewind* 0)
+      0
+      (progn
+        (rec-ppc (ppcw andi. :rs +ppc-ret0+ :ra +ppc-ip0+ :ui #xFF))
+        (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
+        *rec-pos*)))
+
+(defun rec-ppc-fb-patch (cont)
+  "patch fallback continue branch CONT, or rewind past skipped inline early-exit when fb-stub handled it"
+  (declare (type u32 cont))
+  (if (= cont 0)
+      (setq *rec-pos* *rec-ppc-fb-rewind* *rec-ppc-fb-rewind* 0)
+      (rec-patch-rel32 cont))
+  nil)
 
 (define-rec-call-helpers
   :ctx rec-ppc-ctx :ip0 +ppc-ip0+ :ip1 +ppc-ip1+
@@ -931,10 +1263,34 @@
   :load-chain-r (rec-ppc (ppcw ld :rt r :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
   :load-chain-u32 (rec-ppc (ppcw lwz :rt r :ra r :d 0))
   :add-chain-imm (rec-ppc (ppcw addi :rt r :ra r :si i))
-  :chain-add-native (progn (rec-ppc (ppcw ld :rt +ppc-t2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
-                           (rec-ppc-record-add +ppc-t2+ 16 delta 0)))
+  :chain-add-native (when (/= delta 0)
+                      (rec-ppc (ppcw ld :rt +ppc-t2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
+                      (rec-ppc-record-add +ppc-t2+ 16 delta 0)))
+
+(defun rec-ppc-fallback-call (i insn step)
+  "call C fallback STEP(ctx, insn[, pos]): uses compact shared fb-stub (or fb-pos-stub) when chained and stub is live"
+  (declare (type u32 i) (type u64 insn step))
+  (rec-mov-imm +ppc-a1+ (if (= *rec-insn-bytes* 8) insn (ldb (byte 32 0) insn)))
+  (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-fb-stub* 0)
+           (< *rec-native-before* 128) (< (+ i 1) 256))
+      (progn
+        (setq *rec-br-kept* 0)
+        (rec-mov-imm +ppc-t2+ (logior (ash *rec-native-before* 8) (+ i 1)))
+        (rec-mov-imm +ppc-ip1+ step)
+        (rec-mov-imm +ppc-ip0+ (if (= *rec-step-pos* 1) *rec-ppc-fb-pos-stub* *rec-ppc-fb-stub*))
+        (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-ctr+))
+        (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
+        (setq *rec-ppc-fb-rewind* *rec-pos*))
+      (progn
+        (when (= *rec-step-pos* 1)
+          (if (= *rec-chain* 1) (rec-ppc-chain-pos +ppc-a2+ i) (rec-mov-imm +ppc-a2+ i)))
+        (setq *rec-ppc-fb-rewind* 0)
+        (rec-mov +ppc-a0+ (rec-reg :context))
+        (rec-emit-entry-call step 0)))
+  nil)
 
 (define-rec-scalar-calls +ppc-a0+ +ppc-a1+ +ppc-a2+ +ppc-ret0+ rec-ppc-save-args rec-ppc-restore-args rec-ppc-step-continues rec-ppc-mask-clear
+  :fallback-call rec-ppc-fallback-call :fallback-patch rec-ppc-fb-patch
   :fallback-chain t :call-chain t :chain-pos rec-ppc-chain-pos)
 
 (defun rec-emit-zero-wait-note (addr pos scratch)

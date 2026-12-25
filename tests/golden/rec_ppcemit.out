@@ -13,6 +13,9 @@ ppc atomics-exec: sync + ldarx/stdcx. (100->107) + lwarx/stwcx. cas.b (#x55->#xA
 ppc subword atomics live-alias preservation: 42 cases (14 live aliases) bit-exact
 ppc elfv1-opd: 16-byte OPD {entry, toc} indirect call + 40(r1) r2 save/restore bit-exact
 ppc stack-host: init + add(near/far) + LE access(8/16/32/64) + code-line check bit-exact
+ppc ibtc-probe: cold-fill + warm-hit + unaligned-guard + short-budget + drop bit-exact
+ppc compact-guards: rlwinm mask-u32 (7/7) + N64 xoris range-guard (24 B) + 32-bit store-imm (12 B) ok
+ppc runtime-stubs: shared prolog(24 B)/epilogue(16 B)/fb-stub chain+continue+early-exit bit-exact
 order 1: 7C2004AC
 order 2: 7C2004AC
 order 3: 7C2004AC
