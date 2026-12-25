@@ -27,16 +27,16 @@
 (in-package :sys.a2600.main)
 
 (declaim (type u64 *opt-tv* *opt-difficulty* *opt-bw* *opt-p0* *opt-p1* *opt-mapper*))
-(defparameter *opt-tv* 1)
+(defparameter *opt-tv* 0)
 (defparameter *opt-difficulty* 0)
 (defparameter *opt-bw* 0)
 (defparameter *opt-p0* 0)
 (defparameter *opt-p1* 0)
 (defparameter *opt-mapper* 0)
 
-(define-machine-options "a cartridge image (2 KiB to 64 KiB; F8/F6/F4/FA auto-detected by size, or --mapper)"
-    (:number "--mapper" *opt-mapper* "N" "the cartridge board: 0 auto by size (default), 1 CV, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE")
-    (:number "--tv" *opt-tv* "N" "the TV standard: 1 NTSC (default), 2 PAL, 3 SECAM")
+(define-machine-options "a cartridge image (2 KiB to 64 KiB; F8/F6/F4/FA/DPC auto-detected by size, or --mapper)"
+    (:number "--mapper" *opt-mapper* "N" "the cartridge board: 0 auto by size (default), 1 CV, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE, 10 DPC")
+    (:number "--tv" *opt-tv* "N" "the TV standard: 0 model default, 1 NTSC, 2 PAL, 3 SECAM")
     (:number "--difficulty" *opt-difficulty* "N" "the console's difficulty switches: bit 0 player 0, bit 1 player 1; a bit set is pro (A)")
     (:flag "--bw" *opt-bw* "the colour / black and white switch at black and white")
     (:number "--p0" *opt-p0* "N" "the left port's controller: 0 joystick (default), 1 paddles")
@@ -54,9 +54,10 @@
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
   (setq *cart-mapper* (wrap 8 *opt-mapper*)
-        *region* (cond ((= *opt-tv* 2) +pal+)
+        *region* (cond ((= *opt-tv* 1) +ntsc+)
+                       ((= *opt-tv* 2) +pal+)
                        ((= *opt-tv* 3) +secam+)
-                       (t +ntsc+))
+                       (t (a2600-default-region)))
         *sw-colour* (if (= *opt-bw* 1) 0 1)
         *sw-difficulty-p0* (logand *opt-difficulty* 1)
         *sw-difficulty-p1* (logand (ash *opt-difficulty* -1) 1)
