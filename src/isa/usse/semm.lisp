@@ -133,24 +133,37 @@
                 (if (usse-float-type-p type) 1 0)))
   nil)
 
-(defusse smp "11100 pred:3 skipinv:1 nosched:1 . syncstart:1 minpack:1 src0-ext:1 src1-ext:1 src2-ext:1 fconv:2 mask-count:2 dim:2 lod-mode:2 use-pa:1 sb-mode:2 src0-type:2 src0-bank:1 dest-bank:2 src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
-  (:doc "a read of the texture of the dependent sampler src1 names, at src0, into registers from dest-n")
-  (let* ((o (usse-ops cpu)) (d (+ dim 1)) (ctype (case src0-type (0 +t-f32+) (1 +t-f16+) (otherwise +t-c10+))))
-    (usse-src0 o 1 src0-n src0-bank src0-ext 1 8)
-    (usse-src12 o 2 src1-n src1-bank src1-ext 1 8)
-    (usse-src12 o 3 src2-n src2-bank src2-ext 1 8)
+(defun ops-smp (cpu insn)
+  "Decode SMP's operands into usse-ops and (unit d lod-mode sb-mode fconv bank dest-n) into uo-sel[0..6] -> 1 if valid."
+  (declare (type usse cpu) (type (unsigned-byte 64) insn))
+  (let* ((o (usse-ops cpu)) (d (+ (fld 42 2) 1)) (lod-mode (fld 40 2)) (sb-mode (fld 37 2)) (fconv (fld 46 2))
+         (ctype (case (fld 35 2) (0 +t-f32+) (1 +t-f16+) (otherwise +t-c10+))))
+    (usse-src0 o 1 (fld 14 7) (bit1 34) (bit1 50) 1 8)
+    (usse-src12 o 2 (fld 7 7) (fld 30 2) (bit1 49) 1 8)
+    (usse-src12 o 3 (fld 0 7) (fld 28 2) (bit1 48) 1 8)
     (set-type o 1 ctype)
     (set-type o 3 ctype)
     (let* ((dep (if (= (aref (uo-bank o) 2) +b-sa+) (aref (usse-dependent cpu) (logand (aref (uo-num o) 2) 255)) 0))
            (unit (if (= dep 0) 0 (- dep 1)))
+           (bank (usse-ld-bank o (bit1 39))))
+      (if (or (= dep 0) (> d 3) (>= unit 16))
+          (progn (usse-unsupported cpu +why-encoding+) 0)
+          (let ((s (uo-sel o)))
+            (setf (aref s 0) unit (aref s 1) d (aref s 2) lod-mode (aref s 3) sb-mode
+                  (aref s 4) fconv (aref s 5) bank (aref s 6) (fld 21 7))
+            1)))))
+
+(defusse smp "11100 pred:3 skipinv:1 nosched:1 . syncstart:1 minpack:1 src0-ext:1 src1-ext:1 src2-ext:1 fconv:2 mask-count:2 dim:2 lod-mode:2 use-pa:1 sb-mode:2 src0-type:2 src0-bank:1 dest-bank:2 src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
+  (:doc "a read of the texture of the dependent sampler src1 names, at src0, into registers from dest-n")
+  (when (= (ops-smp cpu insn) 1)
+    (let* ((o (usse-ops cpu)) (s (uo-sel o))
+           (unit (aref s 0)) (d (aref s 1)) (bank (aref s 5))
            (format (usse-tex-format cpu unit))
            (type (case fconv (2 +t-f16+) (3 +t-f32+) (otherwise (usse-tex-component-type format))))
-           (bank (usse-ld-bank o use-pa))
            (sdim (if (= d 3) (gfx-code shade-dim dim-cube) (gfx-code shade-dim dim-2d)))
            (c (usse-load cpu 1 (case d (1 1) (2 3) (otherwise 7)) 0))
            (coords (if (= d 1) (vec4-bits (lane 32 c 0) 0 0 0) c)))
-      (cond ((or (= dep 0) (> d 3) (>= unit 16)) (usse-unsupported cpu +why-encoding+))
-            ((= sb-mode 2)
+      (cond ((= sb-mode 2)
              (let ((q (usse-query cpu unit coords)))
                (usse-store-input cpu bank dest-n +t-u8+
                                  (vec4-bits (lane 32 q 0) (lane 32 q 1) (lane 32 q 2) 0) 3)
@@ -195,12 +208,16 @@
   (:doc "the fragment discarded (its guard the step's)")
   (if (= (usse-fragment cpu) 1) (setf (usse-killed cpu) 1) (usse-unsupported cpu +why-encoding+)))
 
+(defun ops-depthf (o insn)
+  (declare (type usse-ops o) (type (unsigned-byte 64) insn))
+  (usse-src0 o 1 (fld 14 7) (bit1 34) (bit1 51) 1 7)
+  (set-type o 1 +t-f32+)
+  nil)
+
 (defusse depthf "11111011 skipinv:1 .11 src0-ext:1 end:1 src1-ext:1 src2-ext:1 .... nosched:1 pred:2 ... two-sided:1 feedback:2 src0-bank:1 .. src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
   (:doc "src0 is the fragment's depth")
-  (let ((o (usse-ops cpu)))
-    (usse-src0 o 1 src0-n src0-bank (bit1 51) 1 7)
-    (set-type o 1 +t-f32+)
-    (setf (usse-depth cpu) (lane 32 (usse-load cpu 1 1 0) 0) (usse-depth-written cpu) 1)))
+  (ops-depthf (usse-ops cpu) insn)
+  (setf (usse-depth cpu) (lane 32 (usse-load cpu 1 1 0) 0) (usse-depth-written cpu) 1))
 
 ;;; ---- BR -------------------------------------------------------------------------------------------
 

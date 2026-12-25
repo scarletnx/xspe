@@ -6,6 +6,10 @@ v32nmad-add f32 [1] (%1 "fadd" (:|usse-src| 2) (:|usse-src| 3))
 v16nmad-add f32 [1] (%1 "fadd" (:|usse-src| 2) (:|usse-src| 3))
 v32nmad-frc f32 [2] (%1 "ffloor" (:|usse-src| 3)) (%2 "fsub" (:|usse-src| 2) %1)
 v16nmad-frc f32 [2] (%1 "ffloor" (:|usse-src| 3)) (%2 "fsub" (:|usse-src| 2) %1)
+v32nmad-dsx f32 [1] (%1 "ddx" (:|usse-src| 2))
+v16nmad-dsx f32 [1] (%1 "ddx" (:|usse-src| 2))
+v32nmad-dsy f32 [1] (%1 "ddy" (:|usse-src| 2))
+v16nmad-dsy f32 [1] (%1 "ddy" (:|usse-src| 2))
 v32nmad-min f32 [1] (%1 "fmin2" (:|usse-src| 2) (:|usse-src| 3))
 v16nmad-min f32 [1] (%1 "fmin2" (:|usse-src| 2) (:|usse-src| 3))
 v32nmad-max f32 [1] (%1 "fmax2" (:|usse-src| 2) (:|usse-src| 3))
@@ -16,6 +20,7 @@ vcomp-log f32 [1] (%1 "flg2" (:|usse-srcc| 2))
 vcomp-exp f32 [3] (%1 "feq" (:|usse-srcc| 2) (:|usse-srcc| 2)) (%2 "fex2" (:|usse-srcc| 2)) (%3 "select" %1 %2 1065353216)
 vmov any [0] (:LEAF (:|usse-src| 2))
 vmovc any [6] 10 static choices, 10 with a plan
+limm u32 [0] (:LEAF (LOGIOR (ASH ISA.USSE::IMM-HI 26) (ASH ISA.USSE::IMM-MID 21) ISA.USSE::IMM-LO))
 vbw-and u32 [1] (%1 "and" (:|usse-src| 2) (:|vbw-src|))
 vbw-or u32 [1] (%1 "or" (:|usse-src| 2) (:|vbw-src|))
 vbw-xor u32 [1] (%1 "xor" (:|usse-src| 2) (:|vbw-src|))
@@ -24,12 +29,12 @@ vbw-rol u32 [6] (%1 "and" (:|vbw-src|) 31) (%2 "shl" (:|usse-src| 2) %1) (%3 "su
 vbw-rol16 u32 [9] (%1 "and" (:|usse-src| 2) 65535) (%2 "and" (:|vbw-src|) 15) (%3 "shl" %1 %2) (%4 "sub" 16 (:|vbw-src|)) (%5 "and" %4 15) (%6 "shr" %1 %5) (%7 "or" %3 %6) (%8 "and" %7 65535)
 vbw-shr u32 [2] (%1 "and" (:|vbw-src|) 31) (%2 "shr" (:|usse-src| 2) %1)
 vbw-asr u32 [2] (%1 "and" (:|vbw-src|) 31) (%2 "asr" (:|usse-src| 2) %1)
-i16mad u32 [2] (%1 :STATIC (NOT (OR (> ISA.USSE::SRC1-FORMAT 1) (> ISA.USSE::SRC2-FORMAT 1))) ((%1 "mul" (:|usse-srcn| 1) (:|usse-srcn| 2)) (%2 "add" %1 (:|usse-srcn| 3))) NIL)
+i16mad u32 [2] (%1 "mul" (:|usse-srcn| 1) (:|usse-srcn| 2)) (%2 "add" %1 (:|usse-srcn| 3))
 i32mad u32 [2] (%1 "mul" (:|usse-srcn| 1) (:|usse-srcn| 2)) (%2 "add" %1 (:|usse-srcn| 3))
 i32mad2 u32 [2] (%1 "mul" (:|usse-src| 1) (:|usse-src| 2)) (%2 "add" %1 (:|usse-src| 3))
 i32mad2-sn u32 [0] (:LEAF (:|usse-src| 3))
-vtst pred [12] 140 static choices, 138 with a plan
-vtstmsk any [12] 140 static choices, 138 with a plan
-usse: 57 operations, 32 covered by grv kinds; by hand or refused: v32nmad-dsx v16nmad-dsx v32nmad-dsy v16nmad-dsy v32nmad-dot v16nmad-dot vdp vdual vpck limm smlsi smbo phas nop spec sop2 sop2m sop3 i8mad i8mad2 vldst smp kill depthf br
-coverings: 32, 2103 samples, each against the USSE semantics (3577 outside a plan)
+vtst pred [12] 139 static choices, 138 with a plan
+vtstmsk any [12] 139 static choices, 138 with a plan
+usse: 57 operations, 37 covered by grv kinds; by hand or refused: v32nmad-dot v16nmad-dot vdp vdual vpck smlsi smbo phas nop spec sop2 sop2m sop3 i8mad i8mad2 vldst smp kill depthf br
+coverings: 37, 2808 samples, each against the USSE semantics (3172 outside a plan)
 [exit 0]

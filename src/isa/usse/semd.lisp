@@ -101,14 +101,16 @@
                                   12)))))
     (usse-set-mult o 1 (if fs 2 1) (if fs 2 1) 1)
     (setf (uo-count o) (fld 44 4) (uo-mode o) +r-slmsi+)
-    (if (and (= st +t-f32+) (/= (aref (uo-bank o) 3) +b-imm+))
-        (let ((same (and (= (aref (uo-num o) 2) (aref (uo-num o) 3)) (= (aref (uo-bank o) 2) (aref (uo-bank o) 3))))
-              (contiguous (or (= mask 1) (= mask 3) (= mask 7) (= mask 15)))
-              (n (logcount mask)) (s (aref (uo-swz o) 2)))
-          (if (and same contiguous (or (< n 1) (= (ldb (byte 4 0) s) 0)) (or (< n 2) (= (ldb (byte 4 4) s) 1))
-                   (or (< n 3) (= (ldb (byte 4 8) s) 2)) (or (< n 4) (= (ldb (byte 4 12) s) 3)))
-              0 1))
-        0)))
+    (let ((split (if (and (= st +t-f32+) (/= (aref (uo-bank o) 3) +b-imm+))
+                     (let ((same (and (= (aref (uo-num o) 2) (aref (uo-num o) 3)) (= (aref (uo-bank o) 2) (aref (uo-bank o) 3))))
+                           (contiguous (or (= mask 1) (= mask 3) (= mask 7) (= mask 15)))
+                           (n (logcount mask)) (s (aref (uo-swz o) 2)))
+                       (if (and same contiguous (or (< n 1) (= (ldb (byte 4 0) s) 0)) (or (< n 2) (= (ldb (byte 4 4) s) 1))
+                                (or (< n 3) (= (ldb (byte 4 8) s) 2)) (or (< n 4) (= (ldb (byte 4 12) s) 3)))
+                           0 1))
+                     0)))
+      (setf (aref (uo-sel o) 0) split (aref (uo-sel o) 1) scale)
+      split)))
 
 (defun usse-convert (v from to scale)
   "the vec4 V of type FROM as type TO: floats from integers and integers from floats (scaled to the range
@@ -122,7 +124,7 @@
 
 (defusse vpck "01000 pred:3 skipinv:1 nosched:1 unknown:1 syncstart:1 dest-ext:1 end:1 src1-ext:1 src2-ext:1 repeat-count:4 src-fmt:3 dest-fmt:3 mask:4 dest-bank:2 src1-bank:2 src2-bank:2 dest-n:7 sel3:2 scale:1 sel1:2 sel2:2 src1-n:6 sel0-bit1:1 src2-n:6 sel0-bit0:1"
   (:doc "src1's components (the selectors its swizzle) converted from the source format to the destination's")
-  (let* ((o (usse-ops cpu)) (use-src2 (ops-vpck o insn))
+  (let* ((use-src2 (ops-vpck (usse-ops cpu) insn)) (o (usse-ops cpu))
          (st (aref (uo-type o) 2)) (dt (aref (uo-type o) 0)))
     (dotimes (%r (+ 1 (uo-count o)))
       (when (= (usse-exc cpu) 0)
@@ -143,13 +145,17 @@
 
 ;;; ---- LIMM -----------------------------------------------------------------------------------------
 
+(defun ops-limm (o insn)
+  (declare (type usse-ops o) (type (unsigned-byte 64) insn))
+  (usse-dest o 0 (fld 21 7) (fld 32 2) (bit1 51) 0 7)
+  (usse-ops-begin o 1)
+  (set-type o 0 +t-u32+)
+  nil)
+
 (defusse limm "11111100 skipinv:1 nosched:1 10 dest-ext:1 end:1 imm-hi:6 pred:3 imm-mid:5 .. dest-bank:2 .... dest-n:7 imm-lo:21"
   (:doc "the 32-bit immediate into the destination")
-  (let ((o (usse-ops cpu)))
-    (usse-dest o 0 dest-n dest-bank dest-ext 0 7)
-    (usse-ops-begin o 1)
-    (set-type o 0 +t-u32+)
-    (usse-store cpu 0 (vec4-splat (logior (ash imm-hi 26) (ash imm-mid 21) imm-lo)) 1 0 0)))
+  (ops-limm (usse-ops cpu) insn)
+  (usse-int-write (vec4-splat (logior (ash imm-hi 26) (ash imm-mid 21) imm-lo))))
 
 ;;; ---- SMLSI, SMBO: the repeats' increments -------------------------------------------------------------
 

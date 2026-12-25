@@ -370,7 +370,7 @@ banks of 32-bit registers, read in a type per operand. Facts from
 | Where | What |
 |---|---|
 | `src/isa/usse` | the state, the operand model, 54 encodings and their semantics, `usse-run`, the GXP format (`gxp-parse`, `gxp-run`) |
-| `src/isel/ussegrv.lisp` | build-time USSE -> `grv` covering (`ussegrv-plans`: 32 of 57 operations covered by `grv` tiles) and run-time GXP/code -> `grv` RVSDG translator (`ussegrv-translate-graph`, `ussegrv-code-graph`) |
+| `src/isel/ussegrv.lisp` | build-time USSE -> `grv` covering (`ussegrv-plans`: 37 of 57 operations covered by `grv` tiles; conversions, modifiers, rotates, VDUAL, and SOP2 derived via SAT-proved `grv-op-plan`) and run-time GXP/code -> `grv` RVSDG translator (`ussegrv-translate-graph`, `ussegrv-code-graph`) |
 | `src/isel/grvspv.lisp` | shared `core:grv` -> SPIR-V back end (`grvspv-compile-stage`) |
 | `src/sys/vita/gpu.lisp`, `src/present/vkgfx.lisp` | GXM presenter hook; translates GXP programs via `ussegrv-translate-graph` + `grvspv-compile-stage` and caches Vulkan shader modules by key |
 

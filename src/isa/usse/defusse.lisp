@@ -101,3 +101,8 @@
   "the screen-space derivative of the vec4 V along AXIS (0 x, 1 y). Here 0"
   (declare (type usse cpu) (type (unsigned-byte 128) v) (type (unsigned-byte 1) axis) (ignorable cpu v axis))
   0)
+
+(defun usse-deriv (axis x)
+  "Lane-wise screen-space derivative of f32 lane X along AXIS (0 x, 1 y). Here 0."
+  (declare (type (unsigned-byte 1) axis) (type (unsigned-byte 32) x) (ignorable axis x))
+  0)
