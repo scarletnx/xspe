@@ -1,0 +1,123 @@
+;;;; bus.lisp - SPARC sun4m / LEON3 32-bit physical address map.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.sun4m)
+
+(defun sun4m-bus-reset ()
+  (setq *unmapped* 0)
+  (with-machine-model (sun4m)
+    (if (model-has :grlib)
+        (grlib-reset)
+        (slavio-reset)))
+  nil)
+
+(defun sun4m-mmio-p (pa)
+  "Non-zero when physical address PA targets a board MMIO/ROM/FB region rather than main RAM."
+  (declare (type u32 pa))
+  (with-machine-model (sun4m)
+    (if (model-has :grlib)
+        (if (or (>= pa #x80000000) (< pa #x40000000)) 1 0)
+        (if (>= pa *ram-size*) 1 0))))
+
+(defun sun4m-phys-read (pa size)
+  "Read SIZE bytes (1/2/4) big-endian from 32-bit physical address PA."
+  (declare (type u32 pa size))
+  (with-machine-model (sun4m)
+    (if (model-has :grlib)
+        ;; Aeroflex Gaisler LEON3 / GRLIB physical map
+        (cond
+          ((and (>= pa #x40000000) (< pa (+ #x40000000 *ram-size*)))
+           (let ((a (- pa #x40000000)))
+             (declare (type u32 a))
+             (case size (1 (mem-read 8 a)) (2 (mem-read 16 a :be)) (t (mem-read 32 a :be)))))
+          ((and (>= pa #x80000100) (< pa #x80000200)) (apbuart-read32 (- pa #x80000100)))
+          ((and (>= pa #x80000200) (< pa #x80000300)) (irqmp-read32 (- pa #x80000200)))
+          ((and (>= pa #x80000300) (< pa #x80000400)) (gptimer-read32 (- pa #x80000300)))
+          ((< pa +rom-max+)
+           (case size
+             (1 (mem-read 8 (+ +rom-mem+ pa)))
+             (2 (mem-read 16 (+ +rom-mem+ pa) :be))
+             (t (mem-read 32 (+ +rom-mem+ pa) :be))))
+          ((>= pa #xFFFFF000) 0)                         ; AMBA Plug&Play table
+          (t (setq *unmapped* (+ *unmapped* 1)) 0))
+        ;; Sun sun4m physical map
+        (let ((iommu (model-value :iommu-base))
+              (slavio (model-value :slavio-base))
+              (escc (model-value :escc-base))
+              (esp (model-value :esp-base))
+              (fb (model-value :fb-base))
+              (prom (model-value :prom-base)))
+          (declare (type u32 iommu slavio escc esp fb prom))
+          (cond
+            ((< pa *ram-size*)
+             (case size (1 (mem-read 8 pa)) (2 (mem-read 16 pa :be)) (t (mem-read 32 pa :be))))
+            ((and (/= prom 0) (>= pa prom) (< pa (+ prom +rom-max+)))
+             (let ((off (- pa prom)))
+               (declare (type u32 off))
+               (case size
+                 (1 (mem-read 8 (+ +rom-mem+ off)))
+                 (2 (mem-read 16 (+ +rom-mem+ off) :be))
+                 (t (mem-read 32 (+ +rom-mem+ off) :be)))))
+            ((and (/= iommu 0) (>= pa iommu) (< pa (+ iommu #x1000)))
+             (iommu-read32 (- pa iommu)))
+            ((and (/= escc 0) (>= pa escc) (< pa (+ escc #x200000)))
+             (escc-mmio-read (- pa escc)))
+            ((and (/= slavio 0) (>= pa slavio) (< pa (+ slavio #x1000000)))
+             (slavio-reg-read (- pa slavio) size))
+            ((and (/= esp 0) (>= pa esp) (< pa (+ esp #x100)))
+             (esp53c9x-read *esp* (logand (ash (- pa esp) -2) 15)))
+            ((and (/= fb 0) (>= pa fb) (< pa (+ fb +vram-max+)))
+             (let ((off (- pa fb)))
+               (declare (type u32 off))
+               (case size
+                 (1 (mem-read 8 (+ +vram-mem+ off)))
+                 (2 (mem-read 16 (+ +vram-mem+ off) :be))
+                 (t (mem-read 32 (+ +vram-mem+ off) :be)))))
+            (t (setq *unmapped* (+ *unmapped* 1)) 0))))))
+
+(defun sun4m-phys-write (pa size val)
+  "Write SIZE bytes (1/2/4) big-endian VAL to 32-bit physical address PA."
+  (declare (type u32 pa size val))
+  (with-machine-model (sun4m)
+    (if (model-has :grlib)
+        (cond
+          ((and (>= pa #x40000000) (< pa (+ #x40000000 *ram-size*)))
+           (let ((a (- pa #x40000000)))
+             (declare (type u32 a))
+             (case size
+               (1 (mem-write 8 a (wrap 8 val)))
+               (2 (mem-write 16 a (wrap 16 val) :be))
+               (t (mem-write 32 a val :be)))))
+          ((and (>= pa #x80000100) (< pa #x80000200)) (apbuart-write32 (- pa #x80000100) val))
+          ((and (>= pa #x80000200) (< pa #x80000300)) (irqmp-write32 (- pa #x80000200) val))
+          ((and (>= pa #x80000300) (< pa #x80000400)) (gptimer-write32 (- pa #x80000300) val))
+          (t (setq *unmapped* (+ *unmapped* 1))))
+        (let ((iommu (model-value :iommu-base))
+              (slavio (model-value :slavio-base))
+              (escc (model-value :escc-base))
+              (esp (model-value :esp-base))
+              (fb (model-value :fb-base)))
+          (declare (type u32 iommu slavio escc esp fb))
+          (cond
+            ((< pa *ram-size*)
+             (case size
+               (1 (mem-write 8 pa (wrap 8 val)))
+               (2 (mem-write 16 pa (wrap 16 val) :be))
+               (t (mem-write 32 pa val :be))))
+            ((and (/= iommu 0) (>= pa iommu) (< pa (+ iommu #x1000)))
+             (iommu-write32 (- pa iommu) val))
+            ((and (/= escc 0) (>= pa escc) (< pa (+ escc #x200000)))
+             (escc-mmio-write (- pa escc) val))
+            ((and (/= slavio 0) (>= pa slavio) (< pa (+ slavio #x1000000)))
+             (slavio-reg-write (- pa slavio) size val))
+            ((and (/= esp 0) (>= pa esp) (< pa (+ esp #x100)))
+             (esp53c9x-write *esp* (logand (ash (- pa esp) -2) 15) (wrap 8 val)))
+            ((and (/= fb 0) (>= pa fb) (< pa (+ fb +vram-max+)))
+             (let ((off (- pa fb)))
+               (declare (type u32 off))
+               (case size
+                 (1 (mem-write 8 (+ +vram-mem+ off) (wrap 8 val)))
+                 (2 (mem-write 16 (+ +vram-mem+ off) (wrap 16 val) :be))
+                 (t (mem-write 32 (+ +vram-mem+ off) val :be)))))
+            (t (setq *unmapped* (+ *unmapped* 1)))))))
+  nil)

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ASPEED (AST2400/2500/2600/1030) and Nuvoton Poleg (NPCM750) BMC boards (src/sys/arm/aspeed/)
+# as :role :machine hardware revisions.
+set(XSPE_MACHINE_NAME "ASPEED BMC")
+set(XSPE_MACHINE_MAKER "ASPEED")
+set(XSPE_MACHINE_KIND chip)
+set(XSPE_MACHINE_QUALIFIED ON)
+xspe_machine_revisions(aspeed ${CMAKE_CURRENT_LIST_DIR} ast2600)
+set(XSPE_GUESTS arm)
+set(XSPE_ARM_MODES a32)
+set(XSPE_A32_BUS ON)
+xspe_machine_models(a32 a9sys)
+set(XSPE_MACHINE_MODES lle)
+set(XSPE_MACHINE_CPU a9sys)
+set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/irq/gic dev/irq/nvic dev/io/uart dev/bus/i2c dev/bus/spi dev/storage/pflash)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+set(XSPE_MACHINE_ABI none)

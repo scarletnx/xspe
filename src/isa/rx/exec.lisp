@@ -32,7 +32,7 @@
            (when (= (rx-stop cpu) 0)
              (let* ((pc (rx-pc cpu))
                     ;; fetch 4 bytes left-aligned big-endian for the prefix-free decoder
-                    (word (mem-read 32 pc :be)))
+                    (word (bswap 32 (rx-mem-ld-u 2 pc))))
                (declare (type u32 pc word))
                (setf (rx-npc cpu) pc)
                (,execute cpu word)

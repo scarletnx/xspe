@@ -83,6 +83,8 @@
 
 ;;; ---- instruction stream fetch helpers (advance rx-npc) ----
 
+(declaim (notinline rx-fetch8 rx-fetch16 rx-fetch32 rx-mem-ld-s rx-mem-ld-u rx-mem-st))
+
 (defun rx-fetch8 (cpu)
   (declare (type rx cpu))
   (let* ((a (rx-npc cpu))
@@ -187,11 +189,11 @@
              (addr (rx-index-addr cpu ld sz rs)))
         (declare (type u8 sz) (type u32 addr))
         (case mi
-          (0 (wrap 32 (sext 8 (mem-read 8 addr :le))))
-          (1 (wrap 32 (sext 16 (mem-read 16 addr :le))))
-          (2 (mem-read 32 addr :le))
-          (3 (mem-read 16 addr :le))
-          (t (mem-read 8 addr :le))))))
+          (0 (rx-mem-ld-s 0 addr))
+          (1 (rx-mem-ld-s 1 addr))
+          (2 (rx-mem-ld-u 2 addr))
+          (3 (rx-mem-ld-u 1 addr))
+          (t (rx-mem-ld-u 0 addr))))))
 
 (defun rx-push (cpu sz val)
   (declare (type rx cpu) (type u8 sz) (type u32 val))

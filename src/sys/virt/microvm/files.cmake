@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# x86 MicroVM board files in load order.
+if(NOT DEFINED XSPE_VIRT_MICROVM_MODEL_FILES)
+    xspe_machine_revisions(virt_microvm ${CMAKE_CURRENT_LIST_DIR} microvm)
+endif()
+list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_VIRT_MICROVM_MODEL_FILES}
+    ${CMAKE_CURRENT_LIST_DIR}/board.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp)

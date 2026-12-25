@@ -172,6 +172,8 @@
 
 ;;; ---- endianness-aware physical memory accessors (mbeb vs mbel, plus rev) --
 
+(declaim (notinline mb-load mb-load-rev mb-store mb-store-rev))
+
 (defun mb-load (n addr)
   "Load N-bit value from physical ADDR in the active MicroBlaze model's native byte order."
   (declare (type (unsigned-byte 8) n) (type (unsigned-byte 32) addr))

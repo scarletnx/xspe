@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Axis CRIS DevBoard (src/sys/cris/axis/README.md): Axis DevBoard 88 (ETRAX FS)
+# with PIC, Timer0/1, SER0 UART, NAND/GPIO and Ethernet MAC over src/isa/cris
+# with XSPE_CRIS_BUS.
+set(XSPE_MACHINE_NAME "Axis CRIS DevBoard")
+set(XSPE_MACHINE_MAKER "Axis")
+set(XSPE_MACHINE_KIND chip)
+set(XSPE_MACHINE_QUALIFIED ON)
+xspe_machine_revisions(axisb ${CMAKE_CURRENT_LIST_DIR} dev88)
+set(XSPE_GUESTS cris)
+if(NOT DEFINED CACHE{XSPE_CRIS_MODEL})
+    set(XSPE_CRIS_MODEL crisv32 CACHE STRING "CRIS model: src/isa/cris/model/<model>.lisp")
+endif()
+set(XSPE_CRIS_BUS ON)
+set(XSPE_MACHINE_MODES lle)
+set(XSPE_MACHINE_CPU crisv32)
+set(XSPE_MACHINE_DEVICE_AREAS dev/dev)
+set(XSPE_MACHINE_GPUS vk sw)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+set(XSPE_MACHINE_ABI none)

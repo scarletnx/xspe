@@ -13,11 +13,19 @@ if(NOT XSPE_CRIS_MODEL IN_LIST xspe_cris_models)
 endif()
 function(xspe_cris_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
-    set(${var}
+    set(use_bus OFF)
+    if(ARGC GREATER 2)
+        set(use_bus "${ARGV2}")
+    endif()
+    set(l
         ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
-        ${d}/state.lisp
+        ${d}/state.lisp)
+    if(use_bus)
+        list(APPEND l ${d}/bus.lisp)
+    endif()
+    list(APPEND l
         ${d}/mmu.lisp
         ${d}/defcris.lisp
         ${d}/gen/opcodes.lisp
@@ -28,9 +36,9 @@ function(xspe_cris_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
-        ${d}/cost.lisp
-        PARENT_SCOPE)
+        ${d}/cost.lisp)
+    set(${var} ${l} PARENT_SCOPE)
 endfunction()
-xspe_cris_files(xspe_cris_model_files ${XSPE_CRIS_MODEL})
+xspe_cris_files(xspe_cris_model_files ${XSPE_CRIS_MODEL} "${XSPE_CRIS_BUS}")
 list(APPEND XSPE_LISP ${xspe_cris_model_files})
 list(REMOVE_DUPLICATES XSPE_LISP)

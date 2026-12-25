@@ -1,0 +1,223 @@
+;;;; p4.lisp - SH7750/SH7751R on-chip P4 peripherals (CCN, RTC, INTC, TMU0..2, SCIF, SH7751R PCI).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; SH7750/SH7751R P4 register map per [SH4SM], [SH7751R], and [QEMU] hw/sh4/sh7750.c *(unverified)*:
+;;;;   0xFE200000  SH7751R PCI controller (r2d only)
+;;;;   0xFF000000  CCN (PTEH, PTEL, TTB, TEA, MMUCR, CCR, TRA, EXPEVT, INTEVT, QACR0/1)
+;;;;   0xFFC80000  RTC (R64CNT, RSECCNT..RYRCNT, RCR1/2)
+;;;;   0xFFD00000  INTC (ICR, IPRA..IPRD)
+;;;;   0xFFD80000  TMU (TOCR, TSTR, TCOR0..2, TCNT0..2, TCR0..2)
+;;;;   0xFFE80000  SCIF (SCSMR2, SCBRR2, SCSCR2, SCFTDR2, SCFSR2, SCFRDR2, SCFCR2, SCFDR2)
+
+(in-package :sys.r2d)
+
+(declaim (type u32 *intc-icr* *intc-ipra* *intc-iprb* *intc-iprc* *intc-iprd*
+               *tmu-tocr* *tmu-tstr* *scif-smr* *scif-brr* *scif-scr* *scif-fsr* *scif-fcr*
+               *rtc-rcr1* *rtc-rcr2* *sh-pcipar* *fpga-irl-level* *fpga-irl-vec*)
+         (type (simple-array u32 (3)) *tmu-tcor* *tmu-tcnt* *tmu-tcr*)
+         (type pci-cfg *sh-pci-cfg*))
+(defparameter *intc-icr* 0)
+(defparameter *intc-ipra* 0)
+(defparameter *intc-iprb* 0)
+(defparameter *intc-iprc* 0)
+(defparameter *intc-iprd* 0)
+(defparameter *tmu-tocr* 0)
+(defparameter *tmu-tstr* 0)
+(defparameter *tmu-tcor* (make-array 3 :element-type 'u32 :initial-element #xFFFFFFFF))
+(defparameter *tmu-tcnt* (make-array 3 :element-type 'u32 :initial-element #xFFFFFFFF))
+(defparameter *tmu-tcr*  (make-array 3 :element-type 'u32 :initial-element 0))
+(defparameter *scif-smr* 0)
+(defparameter *scif-brr* #xFF)
+(defparameter *scif-scr* 0)
+(defparameter *scif-fsr* #x0060)         ; TDFE (bit 5) + TEND (bit 6) ready
+(defparameter *scif-fcr* 0)
+(defparameter *rtc-rcr1* 0)
+(defparameter *rtc-rcr2* 1)
+(defparameter *sh-pcipar* 0)
+(defparameter *sh-pci-cfg* (make-pci-cfg))
+(defparameter *fpga-irl-level* 0)
+(defparameter *fpga-irl-vec* 0)
+
+(defun intc-update ()
+  "Select highest-priority pending interrupt among TMU0..2, SCIF, and R2D FPGA IRLs."
+  (let ((best-lvl 0) (best-vec 0))
+    (declare (type u32 best-lvl best-vec))
+    ;; TMU0 (IPRA[15:12], INTEVT 0x400), TMU1 (IPRA[11:8], 0x420), TMU2 (IPRA[7:4], 0x440)
+    (dotimes (ch 3)
+      (when (and (logbitp 8 (aref *tmu-tcr* ch)) (logbitp 5 (aref *tmu-tcr* ch)))
+        (let ((lvl (ldb (byte 4 (- 12 (* ch 4))) *intc-ipra*)))
+          (declare (type u32 lvl))
+          (when (> lvl best-lvl)
+            (setq best-lvl lvl best-vec (+ #x400 (* ch #x20)))))))
+    ;; SCIF TXI (IPRC[7:4], INTEVT 0x760)
+    (when (and (logbitp 7 *scif-scr*) (logbitp 5 *scif-fsr*))
+      (let ((lvl (ldb (byte 4 4) *intc-iprc*)))
+        (declare (type u32 lvl))
+        (when (> lvl best-lvl)
+          (setq best-lvl lvl best-vec #x760))))
+    ;; R2D FPGA external IRL (when board has FPGA IRL)
+    (with-machine-model (r2d)
+      (when (and (model-has :fpga-irl) (> *fpga-irl-level* best-lvl))
+        (setq best-lvl *fpga-irl-level* best-vec *fpga-irl-vec*)))
+    (setf (sh-irq *cpu*) (wrap 8 best-lvl)
+          (sh-ivec *cpu*) (wrap 16 best-vec)))
+  nil)
+
+(defun tmu-tick (ticks)
+  "Advance enabled TMU channels by TICKS CPU ticks."
+  (declare (type u32 ticks))
+  (let ((pticks (max 1 (ash ticks -2))))  ; Pphi = CPU / 4
+    (declare (type u32 pticks))
+    (dotimes (ch 3)
+      (when (logbitp ch *tmu-tstr*)
+        (let* ((div-sel (logand (aref *tmu-tcr* ch) 7))
+               (shift (case div-sel (0 2) (1 4) (2 6) (3 8) (t 10)))
+               (dec (max 1 (ash pticks (- shift))))
+               (cur (aref *tmu-tcnt* ch)))
+          (declare (type u32 div-sel shift dec cur))
+          (if (< cur dec)
+              (progn
+                (setf (aref *tmu-tcnt* ch) (aref *tmu-tcor* ch)
+                      (aref *tmu-tcr* ch) (logior (aref *tmu-tcr* ch) #x0100))
+                (intc-update))
+              (setf (aref *tmu-tcnt* ch) (- cur dec)))))))
+  nil)
+
+;;; ---- SH7751R PCI Host Controller (0xFE200000, r2d only) ----
+
+(defun sh-pci-read (off size)
+  (declare (type u32 off size) (ignorable size))
+  (cond
+    ((< off #x100) (pci-cfg-read *sh-pci-cfg* (logand off #xFC)))
+    ((= off #x1C0) *sh-pcipar*)
+    ((= off #x220)
+     (if (and (logbitp 31 *sh-pcipar*) (= (ldb (byte 8 16) *sh-pcipar*) 0) (= (ldb (byte 8 8) *sh-pcipar*) 0))
+         (pci-cfg-read *sh-pci-cfg* (logand *sh-pcipar* #xFC))
+         #xFFFFFFFF))
+    (t 0)))
+
+(defun sh-pci-write (off size v)
+  (declare (type u32 off size v))
+  (cond
+    ((< off #x100) (pci-cfg-write *sh-pci-cfg* (logand off #xFC) v (dev-lane-mask off size)))
+    ((= off #x1C0) (setq *sh-pcipar* v))
+    ((= off #x220)
+     (when (and (logbitp 31 *sh-pcipar*) (= (ldb (byte 8 16) *sh-pcipar*) 0) (= (ldb (byte 8 8) *sh-pcipar*) 0))
+       (pci-cfg-write *sh-pci-cfg* (logand *sh-pcipar* #xFC) v (dev-lane-mask off size))))
+    (t nil))
+  nil)
+
+;;; ---- P4 On-Chip Peripheral Read/Write (0xFF000000..0xFFFFFFFF) ----
+
+(defun p4-read (a size)
+  (declare (type u32 a size) (ignorable size))
+  (cond
+    ;; CCN (0xFF000000)
+    ((= a #xFF000000) (sh-pteh *cpu*))
+    ((= a #xFF000004) (sh-ptel *cpu*))
+    ((= a #xFF000008) (sh-ttb *cpu*))
+    ((= a #xFF00000C) (sh-tea *cpu*))
+    ((= a #xFF000010) (sh-mmucr *cpu*))
+    ((= a #xFF00001C) (sh-ccr *cpu*))
+    ((= a #xFF000020) (sh-tra *cpu*))
+    ((= a #xFF000024) (sh-expevt *cpu*))
+    ((= a #xFF000028) (sh-intevt *cpu*))
+    ((= a #xFF000030) #x04050000)        ; PVR: SH7751R
+    ((= a #xFF000034) (sh-ptea *cpu*))
+    ((= a #xFF000038) (sh-qacr0 *cpu*))
+    ((= a #xFF00003C) (sh-qacr1 *cpu*))
+    ((= a #xFF000044) #x00000111)        ; PRR
+    ;; RTC (0xFFC80000)
+    ((= a #xFFC80038) *rtc-rcr1*)
+    ((= a #xFFC8003C) *rtc-rcr2*)
+    ;; INTC (0xFFD00000)
+    ((= a #xFFD00000) *intc-icr*)
+    ((= a #xFFD00004) *intc-ipra*)
+    ((= a #xFFD00008) *intc-iprb*)
+    ((= a #xFFD0000C) *intc-iprc*)
+    ((= a #xFFD00010) *intc-iprd*)
+    ;; TMU (0xFFD80000)
+    ((= a #xFFD80000) *tmu-tocr*)
+    ((= a #xFFD80004) *tmu-tstr*)
+    ((= a #xFFD80008) (aref *tmu-tcor* 0))
+    ((= a #xFFD8000C) (aref *tmu-tcnt* 0))
+    ((= a #xFFD80010) (aref *tmu-tcr* 0))
+    ((= a #xFFD80014) (aref *tmu-tcor* 1))
+    ((= a #xFFD80018) (aref *tmu-tcnt* 1))
+    ((= a #xFFD8001C) (aref *tmu-tcr* 1))
+    ((= a #xFFD80020) (aref *tmu-tcor* 2))
+    ((= a #xFFD80024) (aref *tmu-tcnt* 2))
+    ((= a #xFFD80028) (aref *tmu-tcr* 2))
+    ;; SCIF (0xFFE80000)
+    ((= a #xFFE80000) *scif-smr*)
+    ((= a #xFFE80004) *scif-brr*)
+    ((= a #xFFE80008) *scif-scr*)
+    ((= a #xFFE80010) *scif-fsr*)
+    ((= a #xFFE80014) 0)                 ; SCFRDR2
+    ((= a #xFFE80018) *scif-fcr*)
+    ((= a #xFFE8001C) 0)                 ; SCFDR2 (RX/TX FIFO empty)
+    ((= a #xFFE80024) 0)                 ; SCLSR2
+    (t 0)))
+
+(defun p4-write (a size v)
+  (declare (type u32 a size v) (ignorable size))
+  (cond
+    ;; CCN
+    ((= a #xFF000000) (setf (sh-pteh *cpu*) v))
+    ((= a #xFF000004) (setf (sh-ptel *cpu*) v))
+    ((= a #xFF000008) (setf (sh-ttb *cpu*) v))
+    ((= a #xFF00000C) (setf (sh-tea *cpu*) v))
+    ((= a #xFF000010) (setf (sh-mmucr *cpu*) v))
+    ((= a #xFF00001C) (setf (sh-ccr *cpu*) v))
+    ((= a #xFF000020) (setf (sh-tra *cpu*) v))
+    ((= a #xFF000024) (setf (sh-expevt *cpu*) v))
+    ((= a #xFF000028) (setf (sh-intevt *cpu*) v))
+    ((= a #xFF000034) (setf (sh-ptea *cpu*) v))
+    ((= a #xFF000038) (setf (sh-qacr0 *cpu*) v))
+    ((= a #xFF00003C) (setf (sh-qacr1 *cpu*) v))
+    ;; RTC
+    ((= a #xFFC80038) (setq *rtc-rcr1* (logand v #xFF)))
+    ((= a #xFFC8003C) (setq *rtc-rcr2* (logand v #xFF)))
+    ;; INTC
+    ((= a #xFFD00000) (setq *intc-icr* (logand v #xFFFF)) (intc-update))
+    ((= a #xFFD00004) (setq *intc-ipra* (logand v #xFFFF)) (intc-update))
+    ((= a #xFFD00008) (setq *intc-iprb* (logand v #xFFFF)) (intc-update))
+    ((= a #xFFD0000C) (setq *intc-iprc* (logand v #xFFFF)) (intc-update))
+    ((= a #xFFD00010) (setq *intc-iprd* (logand v #xFFFF)) (intc-update))
+    ;; TMU
+    ((= a #xFFD80000) (setq *tmu-tocr* (logand v 1)))
+    ((= a #xFFD80004) (setq *tmu-tstr* (logand v 7)))
+    ((= a #xFFD80008) (setf (aref *tmu-tcor* 0) v))
+    ((= a #xFFD8000C) (setf (aref *tmu-tcnt* 0) v))
+    ((= a #xFFD80010) (setf (aref *tmu-tcr* 0) (logand v #x013F)) (intc-update))
+    ((= a #xFFD80014) (setf (aref *tmu-tcor* 1) v))
+    ((= a #xFFD80018) (setf (aref *tmu-tcnt* 1) v))
+    ((= a #xFFD8001C) (setf (aref *tmu-tcr* 1) (logand v #x013F)) (intc-update))
+    ((= a #xFFD80020) (setf (aref *tmu-tcor* 2) v))
+    ((= a #xFFD80024) (setf (aref *tmu-tcnt* 2) v))
+    ((= a #xFFD80028) (setf (aref *tmu-tcr* 2) (logand v #x013F)) (intc-update))
+    ;; SCIF
+    ((= a #xFFE80000) (setq *scif-smr* (logand v #xFFFF)))
+    ((= a #xFFE80004) (setq *scif-brr* (logand v #xFF)))
+    ((= a #xFFE80008) (setq *scif-scr* (logand v #xFFFF)) (intc-update))
+    ((= a #xFFE8000C)
+     (setq *scif-chars* (+ *scif-chars* 1))
+     (host-write-char (logand v #xFF)))
+    ((= a #xFFE80010) (setq *scif-fsr* (logior #x0060 (logand *scif-fsr* v))) (intc-update))
+    ((= a #xFFE80018) (setq *scif-fcr* (logand v #xFFFF)))
+    (t nil))
+  nil)
+
+(defun p4-reset ()
+  (setq *intc-icr* 0 *intc-ipra* 0 *intc-iprb* 0 *intc-iprc* 0 *intc-iprd* 0
+        *tmu-tocr* 0 *tmu-tstr* 0
+        *scif-smr* 0 *scif-brr* #xFF *scif-scr* 0 *scif-fsr* #x0060 *scif-fcr* 0
+        *rtc-rcr1* 0 *rtc-rcr2* 1 *sh-pcipar* 0
+        *fpga-irl-level* 0 *fpga-irl-vec* 0)
+  (dotimes (i 3)
+    (setf (aref *tmu-tcor* i) #xFFFFFFFF
+          (aref *tmu-tcnt* i) #xFFFFFFFF
+          (aref *tmu-tcr* i) 0))
+  ;; SH7751R PCI host bridge (Vendor 1054h Hitachi, Device 350Eh SH7751R)
+  (pci-cfg-init *sh-pci-cfg* #x1054 #x350E #x00 #x060000 #x0007)
+  nil)

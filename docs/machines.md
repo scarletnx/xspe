@@ -105,6 +105,41 @@ checks that it does). Replace both when the machine's first area is written.
 | IBM System/370 (one S/370 CPU in the BC and EC modes with DAT, keys and prefixing; the channels, a 3215 console, printers, a card reader and punch, CKD DASDs; configured from a Hercules configuration; IPLs MVS 3.8j TK4-) | `s390` | `src/sys/s390` |
 | Generic Q35 machine (x86-64, SeaBIOS and OVMF boot to the UEFI shell) | `q35` | `src/sys/q35` |
 | Dell Dimension XPS H266 (Pentium II, 440FX and PIIX3, PC87307; lle: Dell's BIOS boots FreeDOS from the IDE disk) | `xpsh266` | `src/sys/xpsh266` |
+| ARM Virt (AArch64 `virt`/`virtgic2`/`sbsaref` and AArch32 `virt32`: GICv3/GICv2, PL011, PL031, PL061, CFI pflash, fw_cfg, PCIe ECAM, 32 VirtIO-MMIO slots, PSCI 1.0, SBSA AHCI/xHCI/Bochs VBE) | `virt/arm` | `src/sys/virt/arm` |
+| RISC-V Virt (`rv64virt`, `rv32virt`, `sifiveu`, `sifivee`, `spike`, `shaktic`, `icicle`: CLINT, PLIC, NS16550A/SiFive/Shakti UART, Goldfish RTC, SiFive Test, CFI pflash, fw_cfg, PCIe ECAM, 8 VirtIO-MMIO slots, SBI, HTIF) | `virt/riscv` | `src/sys/virt/riscv` |
+| LoongArch Virt (`la64`: PCH-PIC, EIOINTC, NS16550A, Goldfish/LS7A RTC, ACPI GED, CFI pflash, fw_cfg, PCIe ECAM, VirtIO-MMIO) | `virt/loong` | `src/sys/virt/loong` |
+| m68k Virt (MC68040: 6x Goldfish PIC on IPL 1..6, Goldfish TTY, Goldfish RTC, VirtCtrl, 128 VirtIO-MMIO slots, Linux/m68k `bootinfo`) | `virt/m68k` | `src/sys/virt/m68k` |
+| OpenRISC Virt (`virt` and `or1ksim`: OMPIC, NS16550A, Goldfish RTC, SiFive Test/syscon reset, PCIe ECAM, 8 VirtIO-MMIO slots) | `virt/or1k` | `src/sys/virt/or1k` |
+| Xtensa Virt (`virt`, `sim`, `lx60`, `lx200`, `ml605`, `kc705`: NS16550A, XTFPGA board regs, CFI pflash, PCIe ECAM, VirtIO-MMIO, SIMCALL semihosting) | `virt/xtensa` | `src/sys/virt/xtensa` |
+| s390x CCW Virt (`ccwvirt` / `s390-ccw-virtio`: z/Architecture, Channel Subsystem CSS, VirtIO-CCW blk/rng/net, SCLP `SERVC` console, `DIAG 500h`/`308h`, IPL) | `virt/s390x` | `src/sys/virt/s390x` |
+| x86 MicroVM (`qemu64` IA-32/IA-32e: LAPIC, IOAPIC, COM1 NS16550A, MC146818 RTC, fw_cfg, 8 VirtIO-MMIO slots, ACPI GED reset/shutdown) | `virt/microvm` | `src/sys/virt/microvm` |
+| ARM Versatile / RealView / Integrator/CP (`verspb`, `versab`, `rveb`, `rvpba8`, `rvpbxa9`, `integcp`: PL190/GIC, PL011, SP804, PL031, PL110/PL111, PL061, PCI/SMC) | `arm/versatil` | `src/sys/arm/versatil` |
+| ARM Versatile Express & Calxeda Highbank/Midway (`vexpa9`, `vexpa15`, `highbank`, `midway`: GIC, PL011, SP804, PL031, PL111/HDLCD, CFI pflash, MMCI/SDHCI) | `arm/vexpress` | `src/sys/arm/vexpress` |
+| Raspberry Pi (`raspi0`, `raspi1ap`, `raspi2b`, `raspi3ap`, `raspi3b`, `raspi4b`: BCM2835/2836/2837/2711, PL011 + mini-UART, system timer, VideoCore mailbox/framebuffer, GPIO, SDHCI, GIC-400 on Pi 4B) | `arm/raspi` | `src/sys/arm/raspi` |
+| ARM Cortex-M Boards (`lm3s811`, `lm3s6965`, `mps2an385`, `mps2an386`, `mps2an500`, `mps2an505`, `mps2an511`, `mps2an521`, `mps3an524`, `mps3an547`, `microbit`, `netduin2`, `netduinp`, `stm32vl`, `bl475e`, `olimex405`: NVIC, SysTick, CMSDK/PL011/STM32/nRF51 UART, Flash/SRAM map) | `arm/cortexm` | `src/sys/arm/cortexm` |
+| Allwinner Boards (`cubie` A10, `orangepi` H3, `bpim2u` R40: A10-PIC/GIC-400, DW-APB 16550A UART, Timer, CCU, SDHCI/MMC, EMAC/GMAC) | `arm/allwin` | `src/sys/arm/allwin` |
+| NXP i.MX Boards (`sabrelt` i.MX6Q, `imx6ul`, `imx7d`, `imx25pdk`, `kzm` i.MX31: GIC/AVIC, i.MX UART/EPIT/GPT/CCM/SRC, USDHC/ESDHC) | `arm/imx` | `src/sys/arm/imx` |
+| ASPEED & Nuvoton BMC Boards (`palmetto`, `romulus`, `wspoon`, `ast2500`, `ast2600`, `rainier`, `fuji`, `bletchl`, `ast1030`, `fby35`, `npcm750`: VIC/GIC/NVIC, 16550A UART, SCU/GCR, Timer, I2C, SPI/FMC flash) | `arm/aspeed` | `src/sys/arm/aspeed` |
+| AMD/Xilinx Zynq / ZynqMP / Versal (`zynqa9`, `zcu102`, `versal`: GIC, Cadence/PL011 UART, TTC timer, SLCR/CRL, OCM, SDHCI) | `arm/xilinx` | `src/sys/arm/xilinx` |
+| ARM Handheld & Legacy SoCs (`mainst`, `spitz`, `akita`, `borzoi`, `terrier`, `tosa`, `connex`, `verdex`, `musicpal`, `n800`, `n810`, `sx1`, `cheetah`, `collie`, `z2`: PXA255/270, OMAP1/2, SA-1110, Marvell MV88W8618) | `arm/pxaomap` | `src/sys/arm/pxaomap` |
+| IBM PowerPC pSeries / PowerNV (`pseries` sPAPR hypercalls/VIO VTY/RTAS/XICS/XIVE/PHB, `powernv8`, `powernv9`, `powernv10` OPAL/XSCOM/PSI/LPC UART/PNOR) | `ppc/pseries` | `src/sys/ppc/pseries` |
+| Apple PowerPC Mac (`mac99` Core99 UniNorth/KeyLargo/OpenPIC/PMU/ADB/ESCC/ATA/VGA, `g3beige` Grackle/Heathrow/CUDA/ADB/ESCC/ATA/VGA) | `ppc/mac` | `src/sys/ppc/mac` |
+| PowerPC Embedded / PReP (`ppce500`, `mpc8544`, `prep40p`, `bamboo`, `ref405ep`, `sam460ex`, `ml507`, `amigaone`, `pegasos2`: MPIC/i8259/UIC/XPS INTC, NS16550A, RTC, PCI, ATA, CFI flash) | `ppc/embedded` | `src/sys/ppc/embedded` |
+| MIPS Boards (`malta` GT-64120/PIIX4/i8259/i8254/RTC/NS16550A/PCI/ATA/VGA, `mipssim`, `magnum`, `pica61`, `fuloong`, `boston`, `loong3v`) | `mips/malta` | `src/sys/mips/malta` |
+| Sun SPARC sun4m / LEON3 (`ss5`, `ss4`, `ss10`, `ss20`, `ss600mp`, `lx`, `voyager`, `classic`, `book` Slavio/IOMMU/ESCC/ESP/TCX/CG3, and `leon3` GRLIB APBUART/IRQMP/GPTIMER) | `sparc/sun4m` | `src/sys/sparc/sun4m` |
+| Sun SPARC64 sun4u / sun4v (`sun4u` Sabre/Simba PCI/NS16550A/RTC/ATA/VGA/OpenBIOS, `sun4v`, and `niagara` UltraSPARC T1/T2 HV) | `sparc/sun4u` | `src/sys/sparc/sun4u` |
+| PC (i440FX / ISA / XenFV: Intel 82441FX PMC + PIIX3 ISA/IDE + PIIX4 ACPI PM + APIC, ISA-only `isapc`, and XenFV `5853:0001` models via `XSPE_PC_MODELS`) | `pc/i440fx` | `src/sys/pc/i440fx` |
+| DEC Alpha Clipper (EV67 + 21272 Tsunami/Typhoon Cchip/Dchip/Pchip0, Cypress 82C693 PCI-ISA, dual 8259A, 8254 PIT, MC146818 RTC, NS16550A, ATA IDE, std VGA, SRM HWRPB/PALcode) | `alpha/clipper` | `src/sys/alpha/clipper` |
+| HP PA-RISC (B160L 32-bit PA-1.1 with Lasi/Dino/Artist/VGA and C3700 64-bit PA-2.0 with Astro/Elroy/SuperIO, NS16550A, PS/2, SeaBIOS-hppa via `XSPE_PARISC_MODELS`) | `hppa/parisc` | `src/sys/hppa/parisc` |
+| Renesas SuperH R2D-PLUS / SHIX (SH-4 `sh4` with `XSPE_SH_BUS`: R2D-PLUS SH7751R FPGA IRL/SM501/PCI/CF-ATA/pflash and minimal SH7750 `shix` via `XSPE_R2D_MODELS`) | `sh/r2d` | `src/sys/sh/r2d` |
+| Arduino (AVR: `uno`, `duemil`, `mega`, `mega2560`; ATmega328P/1280/2560 Flash/SRAM/EEPROM, USART0–3, Timer0–5, GPIO ports, ELF32/Intel HEX/raw loader) | `avr/arduino` | `src/sys/avr/arduino` |
+| m68k ColdFire & NeXT (`mcf5208` M5208EVB, `an5206` Arnewsh 5206, `nextcube` NeXTcube MC68040; ColdFire INTC/UART/PIT/FEC and NeXT SCR/INT/Z8530 SCC/NCR 53C90 SCSI/1120x832 VRAM) | `m68k/boards` | `src/sys/m68k/boards` |
+| AMD/Xilinx MicroBlaze Boards (`s3adsp` Spartan-3A DSP 1800A, `ml605` Virtex-6 ML605, `zynqpmu` ZynqMP PMU; XPS/AXI INTC, Timer, UARTLite/16550A, CFI Flash, PMU IOM) | `mblaze/boards` | `src/sys/mblaze/boards` |
+| Intel/Altera Nios II Boards (`m50ghrd` MAX 10 10M50 GHRD with MMU, `nommu` generic No-MMU; Altera Interval Timer, JTAG UART, Avalon/16550A UART, System ID, IIC) | `nios2/boards` | `src/sys/nios2/boards` |
+| Renesas RX GDBSim (`rx62n7` R5F562N7, `rx62n8` R5F562N8; RX62N ICU, SCI0–2 UART, CMT0/1, TPU0–5, Flash/Data Flash/SRAM/SDRAM) | `rx/gdbsim` | `src/sys/rx/gdbsim` |
+| Infineon TriCore TriBoard (`testbrd` testboard, `tc277` AURIX TC277 TFT Kit; PFLASH/DFLASH/DSPR/PSPR/LMU, STM0, ASCLIN0, SCU, 256-node IR) | `tricore/triboard` | `src/sys/tricore/triboard` |
+| Axis CRIS DevBoard (`dev88` Axis DevBoard 88 / ETRAX FS; CRISv32, PIC, Timer0/1, SER0 UART, NAND/GPIO, Ethernet MAC, Flash/SRAM/DDR) | `cris/axis` | `src/sys/cris/axis` |
+| LatticeMico32 Boards (`evr` lm32-evr, `uclinux` lm32-uclinux, `milkymst` Milkymist One SoC; LM32/Milkymist UART, Timers, SysCtl, CFI Flash, SDRAM) | `lm32/boards` | `src/sys/lm32/boards` |
 | C bitcode (`src/isa/cbc` runner for `tools/xcc` programs) | `cbc` | `src/sys/cbc` |
 
 ## Directory layout and OS layers

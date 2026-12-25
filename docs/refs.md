@@ -10725,3 +10725,95 @@ code is never translated or copied. Cite the file and the commit.
   `UL_COMPARE_AND_WAIT = 1`, `ULF_WAKE_ALL = 0x100`, `ULF_NO_ERRNO = 0x01000000`),
   https://github.com/apple-oss-distributions/xnu *(unverified: from memory)*. Facts only; used for
   `tools/ctil/resolute/unix/darwinw.h` and `unix.c`.
+
+### QEMU Machine Families (src/sys/virt, arm, ppc, mips, sparc, pc, alpha, hppa, sh, avr, m68k, mblaze, nios2, rx, tricore, cris, lm32)
+
+- **[ARMPSCI]** Arm Limited. *Arm Power State Coordination Interface (PSCI) Platform Design Document*, DEN 0022D / DEN 0022E, Version 1.0 / 1.1. Used for `src/sys/virt/arm/cpu.lisp`.
+- **[SBSA]** Arm Limited. *Arm Server Base System Architecture (SBSA)*, DEN 0029, Level 3..7. Used for `src/sys/virt/arm/model/sbsaref.lisp`.
+- **[ZARCHPOP]** IBM. *z/Architecture Principles of Operation*, SA22-7832. Used for `src/sys/virt/s390x/`.
+- **[ARM-DUI0184B]** Arm Ltd. *Integrator/CP Compact Platform Baseboard User Guide*, ARM DUI 0184B *(unverified: from memory)*. Used for `src/sys/arm/versatil/model/integcp.lisp`.
+- **[ARM-DUI0224I]** Arm Ltd. *ARM Versatile/PB926EJ-S User Guide*, ARM DUI 0224I *(unverified: from memory)*. Used for `src/sys/arm/versatil/model/verspb.lisp`.
+- **[ARM-DUI0225D]** Arm Ltd. *ARM Versatile/AB926EJ-S User Guide*, ARM DUI 0225D *(unverified: from memory)*. Used for `src/sys/arm/versatil/model/versab.lisp`.
+- **[ARM-DUI0303E]** Arm Ltd. *RealView Emulation Baseboard User Guide*, ARM DUI 0303E *(unverified: from memory)*. Used for `src/sys/arm/versatil/model/rveb.lisp`.
+- **[ARM-DUI0417D]** Arm Ltd. *RealView Platform Baseboard for Cortex-A8 User Guide*, ARM DUI 0417D *(unverified: from memory)*. Used for `src/sys/arm/versatil/model/rvpba8.lisp`.
+- **[ARM-DUI0440B]** Arm Ltd. *RealView Platform Baseboard Explore for Cortex-A9 User Guide*, ARM DUI 0440B *(unverified: from memory)*. Used for `src/sys/arm/versatil/model/rvpbxa9.lisp`.
+- **[ARM-DUI0447J]** Arm Ltd. *Versatile Express Motherboard V2M-P1 Technical Reference Manual*, ARM DUI 0447J *(unverified: from memory)*. Used for `src/sys/arm/vexpress/`.
+- **[CALXEDA-HB]** Calxeda. *EnergyCore ECX-1000 / ECX-2000 Technical Reference Manual* *(unverified: facts only)*. Used for `src/sys/arm/vexpress/model/{highbank,midway}.lisp`.
+- **[BCM2835-PERI]** Broadcom. *BCM2835 ARM Peripherals*, 2012 *(unverified: from memory)*. Used for `src/sys/arm/raspi/`.
+- **[BCM2711-PERI]** Raspberry Pi Trading Ltd. *BCM2711 ARM Peripherals*, 2020 *(unverified: from memory)*. Used for `src/sys/arm/raspi/model/raspi4b.lisp`.
+- **[LM3S811-DS]** Texas Instruments. *Stellaris LM3S811 Microcontroller Data Sheet* *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/lm3s811.lisp`.
+- **[LM3S6965-DS]** Texas Instruments. *Stellaris LM3S6965 Microcontroller Data Sheet* *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/lm3s6965.lisp`.
+- **[ARM-AN385]** Arm Ltd. *Application Note AN385: ARM Cortex-M3 SMM on V2M-MPS2*, ARM DAI 0385C *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps2an385.lisp`.
+- **[ARM-AN386]** Arm Ltd. *Application Note AN386: ARM Cortex-M4 SMM on V2M-MPS2*, ARM DAI 0386C *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps2an386.lisp`.
+- **[ARM-AN500]** Arm Ltd. *Application Note AN500: ARM Cortex-M7 SMM on V2M-MPS2*, ARM DAI 0500C *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps2an500.lisp`.
+- **[ARM-AN505]** Arm Ltd. *Application Note AN505: ARM Cortex-M33 IoTKit on V2M-MPS2+*, ARM DAI 0505B *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps2an505.lisp`.
+- **[ARM-AN511]** Arm Ltd. *Application Note AN511: DesignStart Cortex-M3 on V2M-MPS2+*, ARM DAI 0511A *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps2an511.lisp`.
+- **[ARM-AN521]** Arm Ltd. *Application Note AN521: SSE-200 on V2M-MPS2+*, ARM DAI 0521A *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps2an521.lisp`.
+- **[ARM-AN524]** Arm Ltd. *Application Note AN524: SSE-200 on V2M-MPS3*, ARM DAI 0524A *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps3an524.lisp`.
+- **[ARM-AN547]** Arm Ltd. *Application Note AN547: Corstone-300 on V2M-MPS3*, ARM DAI 0547A *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/mps3an547.lisp`.
+- **[NRF51-RM]** Nordic Semiconductor. *nRF51 Series Reference Manual*, v3.0 *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/microbit.lisp`.
+- **[STM32F1-RM]** STMicroelectronics. *RM0041: STM32F100xx Reference Manual* *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/stm32vl.lisp`.
+- **[STM32F2-RM]** STMicroelectronics. *RM0033: STM32F205xx Reference Manual* *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/netduin2.lisp`.
+- **[STM32F4-RM]** STMicroelectronics. *RM0090: STM32F405xx Reference Manual* *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/{netduinp,olimex405}.lisp`.
+- **[STM32L4-RM]** STMicroelectronics. *RM0351: STM32L475xx Reference Manual* *(unverified: from memory)*. Used for `src/sys/arm/cortexm/model/bl475e.lisp`.
+- **[ALLWIN-A10]** Allwinner Technology. *Allwinner A10 User Manual*, v1.50 *(unverified: from memory)*. Used for `src/sys/arm/allwin/model/cubie.lisp`.
+- **[ALLWIN-H3]** Allwinner Technology. *Allwinner H3 Datasheet*, v1.2 *(unverified: from memory)*. Used for `src/sys/arm/allwin/model/orangepi.lisp`.
+- **[ALLWIN-R40]** Allwinner Technology. *Allwinner R40 User Manual*, v1.0 *(unverified: from memory)*. Used for `src/sys/arm/allwin/model/bpim2u.lisp`.
+- **[IMX6DQ-RM]** NXP Semiconductors. *i.MX 6Dual/6Quad Applications Processor Reference Manual*, IMX6DQRM *(unverified: from memory)*. Used for `src/sys/arm/imx/model/sabrelt.lisp`.
+- **[IMX6UL-RM]** NXP Semiconductors. *i.MX 6UltraLite Applications Processor Reference Manual*, IMX6ULRM *(unverified: from memory)*. Used for `src/sys/arm/imx/model/imx6ul.lisp`.
+- **[IMX7D-RM]** NXP Semiconductors. *i.MX 7Dual Applications Processor Reference Manual*, IMX7DRM *(unverified: from memory)*. Used for `src/sys/arm/imx/model/imx7d.lisp`.
+- **[IMX25-RM]** Freescale Semiconductor. *i.MX25 Multimedia Applications Processor Reference Manual*, IMX25RM *(unverified: from memory)*. Used for `src/sys/arm/imx/model/imx25pdk.lisp`.
+- **[IMX31-RM]** Freescale Semiconductor. *MCIMX31/MCIMX31L Multimedia Applications Processor Reference Manual* *(unverified: from memory)*. Used for `src/sys/arm/imx/model/kzm.lisp`.
+- **[ASPEED-2400]** ASPEED Technology. *AST2400 Integrated Remote Management Processor Datasheet* *(unverified: facts only)*. Used for `src/sys/arm/aspeed/model/palmetto.lisp`.
+- **[ASPEED-2500]** ASPEED Technology. *AST2500 Integrated Remote Management Processor Datasheet* *(unverified: facts only)*. Used for `src/sys/arm/aspeed/model/{romulus,wspoon,ast2500}.lisp`.
+- **[ASPEED-2600]** ASPEED Technology. *AST2600 Integrated Remote Management Processor Datasheet* *(unverified: facts only)*. Used for `src/sys/arm/aspeed/model/{ast2600,rainier,fuji,bletchl}.lisp`.
+- **[ASPEED-1030]** ASPEED Technology. *AST1030 MiniBMC Security Controller Datasheet* *(unverified: facts only)*. Used for `src/sys/arm/aspeed/model/{ast1030,fby35}.lisp`.
+- **[NPCM7XX-DS]** Nuvoton Technology. *NPCM7xx Poleg Baseboard Management Controller Datasheet* *(unverified: facts only)*. Used for `src/sys/arm/aspeed/model/npcm750.lisp`.
+- **[UG585]** Xilinx. *Zynq-7000 SoC Technical Reference Manual*, UG585 *(unverified: from memory)*. Used for `src/sys/arm/xilinx/model/zynqa9.lisp`.
+- **[UG1085]** Xilinx. *Zynq UltraScale+ Device Technical Reference Manual*, UG1085 *(unverified: from memory)*. Used for `src/sys/arm/xilinx/model/zcu102.lisp`.
+- **[AM011]** AMD/Xilinx. *Versal Adaptive SoC Technical Reference Manual*, AM011 *(unverified: from memory)*. Used for `src/sys/arm/xilinx/model/versal.lisp`.
+- **[PXA255-DM]** Intel Corporation. *Intel PXA255 Processor Developer's Manual*, order number 278693 *(unverified: from memory)*. Used for `src/sys/arm/pxaomap/model/{tosa,connex}.lisp`.
+- **[PXA270-DM]** Intel Corporation. *Intel PXA27x Processor Family Developer's Manual*, order number 280000 *(unverified: from memory)*. Used for `src/sys/arm/pxaomap/model/{mainst,spitz,akita,borzoi,terrier,verdex,z2}.lisp`.
+- **[OMAP310-TRM]** Texas Instruments. *OMAP5910 / OMAP310 Dual-Core Processor Technical Reference Manual*, SPRU602 *(unverified: from memory)*. Used for `src/sys/arm/pxaomap/model/{sx1,cheetah}.lisp`.
+- **[OMAP2420-TRM]** Texas Instruments. *OMAP2420 Multimedia Processor Technical Reference Manual*, SPRU994 *(unverified: from memory)*. Used for `src/sys/arm/pxaomap/model/{n800,n810}.lisp`.
+- **[SA1110-DM]** Intel Corporation. *Intel StrongARM SA-1110 Microprocessor Developer's Manual*, order number 278240 *(unverified: from memory)*. Used for `src/sys/arm/pxaomap/model/collie.lisp`.
+- **[LOPAPR]** Power.org / OpenPOWER Foundation. *Linux on Power Architecture Platform Reference (LoPAPR)*, Version 1.1, March 2016 *(unverified: from memory)*. Used for `src/sys/ppc/pseries/`.
+- **[OPAL-SPEC]** OpenPOWER Foundation / Skiboot. *OPAL Firmware Specification* *(unverified: from memory)*. Used for `src/sys/ppc/pseries/`.
+- **[POWER9-UM]** IBM. *POWER9 Processor User's Manual* *(unverified: from memory)*. Used for `src/sys/ppc/pseries/`.
+- **[CHRP]** Apple Computer, IBM, Motorola. *PowerPC Microprocessor Common Hardware Reference Platform (CHRP): A System Architecture*, Version 1.0, 1995 *(unverified)*. Used for `src/sys/ppc/mac/` and `src/sys/ppc/embedded/`.
+- **[MPC8544RM]** Freescale Semiconductor. *MPC8544E PowerQUICC III Integrated Processor Family Reference Manual* *(unverified: from memory)*. Used for `src/sys/ppc/embedded/`.
+- **[PREP]** IBM. *PowerPC Reference Platform Specification (PReP)*, Version 1.1, 1994 *(unverified)*. Used for `src/sys/ppc/embedded/`.
+- **[PPC440UM]** AMCC / IBM. *PowerPC 405EP / 440EP / 460EX Embedded Processor User's Manual* *(unverified: from memory)*. Used for `src/sys/ppc/embedded/`.
+- **[GT64120]** Galileo Technology / Marvell. *GT-64120 / GT-64120A System Controller Data Sheet* *(unverified)*. Used for `src/sys/mips/malta/`.
+- **[MALTA-UM]** MIPS Technologies. *MIPS Malta-R Development Platform User's Manual*, MD00627 *(unverified)*. Used for `src/sys/mips/malta/`.
+- **[BONITO64]** Algorithmics Ltd. *Bonito64 System Controller Data Sheet* *(unverified)*. Used for `src/sys/mips/malta/`.
+- **[LOONGSON3]** Loongson Technology. *Loongson 3A Processor User's Manual* *(unverified: from memory)*. Used for `src/sys/mips/malta/`.
+- **[SUN4M]** Sun Microsystems. *Sun-4M System Architecture* *(unverified: from memory)*. Used for `src/sys/sparc/sun4m/`.
+- **[GRLIB]** Aeroflex Gaisler / Frontgrade Gaisler. *GRLIB IP Core User's Manual* *(unverified: from memory)*. Used for `src/sys/sparc/sun4m/`.
+- **[US2I-UM]** Sun Microsystems. *UltraSPARC IIi User's Manual* *(unverified: from memory)*. Used for `src/sys/sparc/sun4u/`.
+- **[SUN4V-HV]** Sun Microsystems / Oracle. *UltraSPARC Architecture 2005 / sun4v Hypervisor API Specification* *(unverified: from memory)*. Used for `src/sys/sparc/sun4u/`.
+- **[IBMAT]** IBM Corporation. *IBM Personal Computer AT Technical Reference*, March 1984. Used for `src/sys/pc/i440fx/`.
+- **[21272HRM]** Compaq Computer Corporation. *21272 Core Logic Chipset Technical Reference Manual* *(unverified: from memory)*. Used for `src/sys/alpha/clipper/`.
+- **[PA11]** Hewlett-Packard Company. *PA-RISC 1.1 Architecture and Instruction Set Reference Manual*, 3rd ed., February 1994. Used for `src/sys/hppa/parisc/`.
+- **[PA20]** Gerry Kane. *PA-RISC 2.0 Architecture*, Prentice Hall / Hewlett-Packard, 1996. Used for `src/sys/hppa/parisc/`.
+- **[HP-LASI]** Hewlett-Packard Company. *Lasi Core I/O ASIC External Reference Specification* *(unverified: from memory)*. Used for `src/sys/hppa/parisc/`.
+- **[HP-DINO]** Hewlett-Packard Company. *Dino GSC-to-PCI Bridge External Reference Specification* *(unverified: from memory)*. Used for `src/sys/hppa/parisc/`.
+- **[HP-ASTRO]** Hewlett-Packard Company. *Astro & Elroy I/O Architecture External Reference Specification* *(unverified: from memory)*. Used for `src/sys/hppa/parisc/`.
+- **[SH7751R]** Renesas Electronics. *SH7751, SH7751R Group Hardware Manual* *(unverified: from memory)*. Used for `src/sys/sh/r2d/`.
+- **[R2DPLUS]** Renesas Electronics. *RTS7751R2D Plus (R2D-PLUS) Evaluation Board Manual* *(unverified: from memory)*. Used for `src/sys/sh/r2d/`.
+- **[SM501]** Silicon Motion, Inc. *SM501 Mobile Multimedia Companion Chip Databook* *(unverified: from memory)*. Used for `src/sys/sh/r2d/`.
+- **[ATMEGA328P]** Microchip Technology. *ATmega48A/PA/88A/PA/168A/PA/328/P Data Sheet*, DS40002061B *(unverified: from memory)*. Used for `src/sys/avr/arduino/`.
+- **[ATMEGA2560]** Microchip Technology. *ATmega640/V-1280/V-1281/V-2560/V-2561/V Data Sheet*, DS40002211A *(unverified: from memory)*. Used for `src/sys/avr/arduino/`.
+- **[MCF5208RM]** Freescale Semiconductor. *MCF5208 Reference Manual*, MCF5208RM *(unverified: from memory)*. Used for `src/sys/m68k/boards/`.
+- **[MCF5206UM]** Motorola / Freescale Semiconductor. *MCF5206 ColdFire Integrated Microprocessor User's Manual*, MCF5206UM *(unverified: from memory)*. Used for `src/sys/m68k/boards/`.
+- **[NEXTHW]** NeXT Computer, Inc. *NeXTcube / NeXTstation Hardware Reference* *(unverified: from memory)*. Used for `src/sys/m68k/boards/`.
+- **[XILINTC]** Xilinx. *XPS Interrupt Controller (v2.01a) / AXI Interrupt Controller (PG099) Product Guide* *(unverified: from memory)*. Used for `src/sys/mblaze/boards/`.
+- **[XILTMR]** Xilinx. *XPS Timer/Counter (v1.02a) / AXI Timer (PG079) Product Guide* *(unverified: from memory)*. Used for `src/sys/mblaze/boards/`.
+- **[XILUARTL]** Xilinx. *XPS UART Lite / AXI UART Lite (PG142) Product Guide* *(unverified: from memory)*. Used for `src/sys/mblaze/boards/`.
+- **[ZYNQMPTRM]** AMD/Xilinx. *Zynq UltraScale+ Device Technical Reference Manual*, UG1085 *(unverified: from memory)*. Used for `src/sys/mblaze/boards/`.
+- **[ALTERAIP]** Intel / Altera. *Embedded Peripherals IP User Guide*, UG-01085 *(unverified: from memory)*. Used for `src/sys/nios2/boards/`.
+- **[RX62NHW]** Renesas Electronics. *RX62N Group, RX621 Group User's Manual: Hardware*, R01UH0033EJ *(unverified: from memory)*. Used for `src/sys/rx/gdbsim/`.
+- **[TC27XUM]** Infineon Technologies. *AURIX TC27x D-Step User's Manual* *(unverified: from memory)*. Used for `src/sys/tricore/triboard/`.
+- **[ETRAXFS]** Axis Communications. *ETRAX FS Designer's Reference* *(unverified: from memory)*. Used for `src/sys/cris/axis/`.
+- **[LM32SYS]** Lattice Semiconductor. *LatticeMico32 Hardware Developer User Guide / Peripherals* *(unverified: from memory)*. Used for `src/sys/lm32/boards/`.
+- **[MILKYMIST]** Milkymist Project. *Milkymist One System-on-Chip Architecture Specification* *(unverified: from memory)*. Used for `src/sys/lm32/boards/`.

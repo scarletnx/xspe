@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# ARM Virt (`src/sys/virt/arm`)
+
+Virtual ARM reference platforms modelled as `:role :machine` revisions of family `virt_arm`
+(`-DXSPE_MACHINE=virt/arm`, revisions selected with `-DXSPE_VIRT_ARM_MODELS=...`):
+
+| Revision | Architecture | Interrupt Controller | Peripherals |
+|---|---|---|---|
+| `virt` (default) | AArch64 (`a57`) | GICv3 (GICD + GICR) | PL011 UART, PL031 RTC, PL061 GPIO, CFI pflash, fw_cfg, PCIe ECAM, 32 VirtIO-MMIO slots, PSCI 1.0 |
+| `virtgic2` | AArch64 (`a57`) | GICv2 (GICD + GICC) | Same peripheral map as `virt` with GICv2 |
+| `virt32` | AArch32 (`a9sys`) | GICv2 (GICD + GICC) | 32-bit ARMv7-A `virt` map with PL011, PL031, PL061, CFI pflash, fw_cfg, PCIe ECAM, 32 VirtIO-MMIO slots, PSCI |
+| `sbsaref` | AArch64 (`a57`) | GICv3 (GICD + GICR) | SBSA Reference platform: PL011 UART, PL031 RTC, CFI pflash, AHCI, xHCI, Bochs VBE, PCIe ECAM |
+
+## References
+
+- Arm Architecture Reference Manual for A-profile (`[ARMARM]`), GIC Architecture Specification
+  (`GICv2`/`GICv3`), Arm Power State Coordination Interface (`[ARMPSCI]`), Server Base System
+  Architecture (`[SBSA]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
+- Platform-specific base addresses and SPI assignments matching QEMU's `virt` and `sbsa-ref`
+  boards are marked `*(unverified)*` citing `[QEMU]`.

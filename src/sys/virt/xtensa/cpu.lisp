@@ -1,0 +1,90 @@
+;;;; cpu.lisp - Xtensa Virt / sim / XTFPGA CPU boot, SIMCALL, MMIO interception and run loop.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.virt.xtensa)
+
+;; Xtensa SIMCALL encoding (24-bit little-endian: 0x005100) [XTISA]
+(defconstant +xt-simcall+ #x005100)
+
+(defun xt-handle-simcall (cpu)
+  "Handle Xtensa SIMCALL semihosting (a2=call: 1=SYS_exit, 5=SYS_write) *(unverified)* [QEMU]."
+  (declare (type xtensa cpu))
+  (let ((ar (xtensa-ar cpu)))
+    (let ((op (aref ar 2)))
+      (declare (type u32 op))
+      (cond
+        ((= op 1) ; SYS_exit (a3 = exit code)
+         (setq *exit-status* (aref ar 3) *stop-why* +stop-exit+)
+         (setf (aref ar 2) 0))
+        ((= op 5) ; SYS_write (a3 = fd, a4 = buf, a5 = count)
+         (let ((fd (aref ar 3)) (buf (aref ar 4)) (cnt (min (aref ar 5) 4096)))
+           (declare (type u32 fd buf cnt))
+           (when (or (= fd 1) (= fd 2))
+             (dotimes (i cnt) (host-write-char (mem-read 8 (wrap 32 (+ buf i))))))
+           (setf (aref ar 2) cnt (aref ar 3) 0)))
+        (t
+         (setf (aref ar 2) #xFFFFFFFF (aref ar 3) 38))))) ; -ENOSYS
+  (setf (xtensa-pc cpu) (wrap 32 (+ (xtensa-pc cpu) 3))
+        (xtensa-npc cpu) (xtensa-pc cpu))
+  nil)
+
+(defun xt-try-mmio-insn (cpu w)
+  "Intercept Xtensa LSAI loads/stores (op0=2, r=0..6: l8ui/l16ui/l32i/s8i/s16i/s32i/l16si)
+   targeting MMIO addresses outside RAM -> 1 if handled."
+  (declare (type xtensa cpu) (type u32 w))
+  (let ((op0 (ldb (byte 4 0) w)))
+    (declare (type u32 op0))
+    (when (/= op0 2) (return-from xt-try-mmio-insn 0))
+    (let ((r (ldb (byte 4 12) w))
+          (s (ldb (byte 4 8) w))
+          (tt (ldb (byte 4 4) w))
+          (imm8 (ldb (byte 8 16) w)))
+      (declare (type u32 r s tt imm8))
+      (unless (or (<= r 2) (and (>= r 4) (<= r 6)) (= r 9))
+        (return-from xt-try-mmio-insn 0))
+      (let* ((sh (case r ((0 4) 0) ((1 5 9) 1) (t 2)))
+             (addr (wrap 32 (+ (aref (xtensa-ar cpu) s) (ash imm8 sh)))))
+        (declare (type u32 sh addr))
+        (when (< addr *ram-size*) (return-from xt-try-mmio-insn 0))
+        (case r
+          (0 (setf (aref (xtensa-ar cpu) tt) (logand (xt-mmio-read addr 1) #xFF)))
+          (1 (setf (aref (xtensa-ar cpu) tt) (logand (xt-mmio-read addr 2) #xFFFF)))
+          (2 (setf (aref (xtensa-ar cpu) tt) (xt-mmio-read addr 4)))
+          (9 (setf (aref (xtensa-ar cpu) tt) (wrap 32 (sext 16 (xt-mmio-read addr 2)))))
+          (4 (xt-mmio-write addr 1 (aref (xtensa-ar cpu) tt)))
+          (5 (xt-mmio-write addr 2 (aref (xtensa-ar cpu) tt)))
+          (6 (xt-mmio-write addr 4 (aref (xtensa-ar cpu) tt))))
+        (setf (xtensa-pc cpu) (wrap 32 (+ (xtensa-pc cpu) 3))
+              (xtensa-npc cpu) (xtensa-pc cpu))
+        1))))
+
+(defun xt-virt-boot ()
+  (xt-virt-reset)
+  (let ((sp (- *ram-size* #x1000)))
+    (declare (type u32 sp))
+    (xtensa-start *cpu* *entry* sp))
+  (setq *insns* 0 *cycles* 0 *ticks* 0)
+  nil)
+
+(defun xt-virt-run-slice (budget)
+  (declare (type u32 budget))
+  (let ((c *cpu*))
+    (dotimes (i budget)
+      (when (/= *stop-why* +stop-none+) (return))
+      (let ((w (xtensa-fetch c (xtensa-pc c))))
+        (declare (type u32 w))
+        (cond
+          ((= w +xt-simcall+)
+           (with-machine-model (virt_xtensa)
+             (feature-case
+               (:semihost (xt-handle-simcall c))
+               (t (xtensa-step c)))))
+          ((= (xt-try-mmio-insn c w) 0)
+           (xtensa-step c))))
+      (setq *insns* (+ *insns* 1) *cycles* (+ *cycles* 1) *ticks* (+ *ticks* 1))
+      (when (>= (xtensa-stop c) 2)
+        (say 0 "virt-xtensa: CPU refused (" (udec (xtensa-refused c)) ") at pc " (hex (xtensa-pc c) 8))
+        (setq *stop-why* +stop-fault+))))
+  (when (= *stop-why* +stop-reset+)
+    (xt-virt-boot))
+  *stop-why*)

@@ -1,0 +1,157 @@
+;;;; grlib.lisp - Aeroflex Gaisler LEON3 GRLIB AMBA Plug&Play, APBUART, IRQMP, and GPTIMER.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; From [GRLIB] (GRLIB IP Core User's Manual):
+;;;;   0x80000100  APBUART (DATA 0x00, STATUS 0x04, CTRL 0x08, SCALER 0x0C)
+;;;;   0x80000200  IRQMP   (LEVEL 0x00, PEND 0x04, FORCE 0x08, CLEAR 0x0C, MPSTAT 0x10, MASK0 0x40)
+;;;;   0x80000300  GPTIMER (SCALER 0x00, SRELOAD 0x04, CONFIG 0x08; T0 0x10..0x18, T1 0x20..0x28)
+;;;;   0xFFFFF000  AMBA Plug&Play AHB/APB descriptor table *(unverified)* [QEMU].
+
+(in-package :sys.sun4m)
+
+(declaim (type u32 *apb-ctrl* *apb-scaler* *apb-rx-head* *apb-rx-cnt*
+                   *irqmp-level* *irqmp-pend* *irqmp-force* *irqmp-mask0*
+                   *gpt-scaler* *gpt-sreload*
+                   *gpt0-cnt* *gpt0-rel* *gpt0-ctrl*
+                   *gpt1-cnt* *gpt1-rel* *gpt1-ctrl*)
+         (type (simple-array u8 (32)) *apb-rx*))
+(defparameter *apb-ctrl* 0)
+(defparameter *apb-scaler* 0)
+(defparameter *apb-rx* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *apb-rx-head* 0)
+(defparameter *apb-rx-cnt* 0)
+(defparameter *irqmp-level* 0)
+(defparameter *irqmp-pend* 0)
+(defparameter *irqmp-force* 0)
+(defparameter *irqmp-mask0* 0)
+(defparameter *gpt-scaler* 39)
+(defparameter *gpt-sreload* 39)
+(defparameter *gpt0-cnt* 0)
+(defparameter *gpt0-rel* 0)
+(defparameter *gpt0-ctrl* 0)
+(defparameter *gpt1-cnt* 0)
+(defparameter *gpt1-rel* 0)
+(defparameter *gpt1-ctrl* 0)
+
+(defun grlib-reset ()
+  (setq *apb-ctrl* 0 *apb-scaler* 0 *apb-rx-head* 0 *apb-rx-cnt* 0
+        *irqmp-level* 0 *irqmp-pend* 0 *irqmp-force* 0 *irqmp-mask0* 0
+        *gpt-scaler* 39 *gpt-sreload* 39
+        *gpt0-cnt* 0 *gpt0-rel* 0 *gpt0-ctrl* 0
+        *gpt1-cnt* 0 *gpt1-rel* 0 *gpt1-ctrl* 0)
+  nil)
+
+(defun grlib-pil ()
+  "Highest-numbered unmasked pending IRQ (1..15) in GRLIB IRQMP, or 0."
+  (let ((active (logand (logior *irqmp-pend* *irqmp-force*) *irqmp-mask0*))
+        (pil 0))
+    (declare (type u32 active) (type u8 pil))
+    (dotimes (i 15)
+      (let ((lvl (+ i 1)))
+        (declare (type u8 lvl))
+        (when (logbitp lvl active) (setq pil lvl))))
+    pil))
+
+(defun grlib-tick (cycles)
+  "Advance enabled GRLIB GPTIMER timers and latch IRQ 8 / IRQ 9 on underflow."
+  (declare (type u32 cycles))
+  (let ((dt (max 1 (floor cycles (max 1 (+ *gpt-sreload* 1))))))
+    (declare (type u32 dt))
+    (when (logbitp 0 *gpt0-ctrl*)
+      (if (> *gpt0-cnt* dt)
+          (setq *gpt0-cnt* (- *gpt0-cnt* dt))
+          (progn
+            (when (logbitp 3 *gpt0-ctrl*)
+              (setq *gpt0-ctrl* (logior *gpt0-ctrl* #x10)
+                    *irqmp-pend* (logior *irqmp-pend* (ash 1 8))))
+            (if (logbitp 1 *gpt0-ctrl*)
+                (setq *gpt0-cnt* *gpt0-rel*)
+                (setq *gpt0-cnt* 0 *gpt0-ctrl* (logandc2 *gpt0-ctrl* 1))))))
+    (when (logbitp 0 *gpt1-ctrl*)
+      (if (> *gpt1-cnt* dt)
+          (setq *gpt1-cnt* (- *gpt1-cnt* dt))
+          (progn
+            (when (logbitp 3 *gpt1-ctrl*)
+              (setq *gpt1-ctrl* (logior *gpt1-ctrl* #x10)
+                    *irqmp-pend* (logior *irqmp-pend* (ash 1 9))))
+            (if (logbitp 1 *gpt1-ctrl*)
+                (setq *gpt1-cnt* *gpt1-rel*)
+                (setq *gpt1-cnt* 0 *gpt1-ctrl* (logandc2 *gpt1-ctrl* 1)))))))
+  nil)
+
+(defun apbuart-read32 (off)
+  (declare (type u32 off))
+  (case (logand off #x0C)
+    (#x00 (if (= *apb-rx-cnt* 0) 0
+              (let ((b (aref *apb-rx* *apb-rx-head*)))
+                (declare (type u8 b))
+                (setq *apb-rx-head* (logand (+ *apb-rx-head* 1) 31)
+                      *apb-rx-cnt* (- *apb-rx-cnt* 1))
+                b)))
+    (#x04 (logior #x06 (if (> *apb-rx-cnt* 0) 1 0)))     ; TS(2)=1, TE(1)=1, DR(0)
+    (#x08 *apb-ctrl*)
+    (#x0C *apb-scaler*)
+    (t 0)))
+
+(defun apbuart-write32 (off val)
+  (declare (type u32 off val))
+  (case (logand off #x0C)
+    (#x00 (host-write-char (wrap 8 val))
+          (when (logbitp 3 *apb-ctrl*)
+            (setq *irqmp-pend* (logior *irqmp-pend* (ash 1 3)))))
+    (#x08 (setq *apb-ctrl* val))
+    (#x0C (setq *apb-scaler* (logand val #xFFF)))
+    (t nil))
+  nil)
+
+(defun irqmp-read32 (off)
+  (declare (type u32 off))
+  (case (logand off #xFC)
+    (#x00 *irqmp-level*)
+    (#x04 *irqmp-pend*)
+    (#x08 *irqmp-force*)
+    (#x10 0)                                            ; 1 CPU active (NCPU=0)
+    (#x40 *irqmp-mask0*)
+    (t 0)))
+
+(defun irqmp-write32 (off val)
+  (declare (type u32 off val))
+  (case (logand off #xFC)
+    (#x00 (setq *irqmp-level* (logand val #xFFFE)))
+    (#x04 (setq *irqmp-pend* (logand val #xFFFE)))
+    (#x08 (setq *irqmp-force* (logior *irqmp-force* (logand val #xFFFE))))
+    (#x0C (setq *irqmp-pend* (logandc2 *irqmp-pend* val)
+                *irqmp-force* (logandc2 *irqmp-force* val)))
+    (#x40 (setq *irqmp-mask0* (logand val #xFFFE)))
+    (t nil))
+  nil)
+
+(defun gptimer-read32 (off)
+  (declare (type u32 off))
+  (case (logand off #x3C)
+    (#x00 *gpt-scaler*)
+    (#x04 *gpt-sreload*)
+    (#x08 #x00000142)                                   ; 2 timers, IRQ 8, separate IRQs
+    (#x10 *gpt0-cnt*)
+    (#x14 *gpt0-rel*)
+    (#x18 *gpt0-ctrl*)
+    (#x20 *gpt1-cnt*)
+    (#x24 *gpt1-rel*)
+    (#x28 *gpt1-ctrl*)
+    (t 0)))
+
+(defun gptimer-write32 (off val)
+  (declare (type u32 off val))
+  (case (logand off #x3C)
+    (#x00 (setq *gpt-scaler* (logand val #xFFFF)))
+    (#x04 (setq *gpt-sreload* (logand val #xFFFF)))
+    (#x10 (setq *gpt0-cnt* val))
+    (#x14 (setq *gpt0-rel* val))
+    (#x18 (setq *gpt0-ctrl* (logand val #x3F))
+          (when (logbitp 2 val) (setq *gpt0-cnt* *gpt0-rel*)))
+    (#x20 (setq *gpt1-cnt* val))
+    (#x24 (setq *gpt1-rel* val))
+    (#x28 (setq *gpt1-ctrl* (logand val #x3F))
+          (when (logbitp 2 val) (setq *gpt1-cnt* *gpt1-rel*)))
+    (t nil))
+  nil)
