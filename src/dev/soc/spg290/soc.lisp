@@ -1,0 +1,72 @@
+;;;; soc.lisp - Composed Sunplus SPG290 SoC container (zero package globals).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Aggregates all SPG290 peripheral blocks into a single `spg290-soc` struct
+;;;; inheriting from `:dev` so machines under `src/sys/` (such as `src/sys/hyperscan/`)
+;;;; wire their physical bus map and S+core7 CPU interrupts cleanly to one SoC instance.
+
+(in-package :dev.soc.spg290)
+
+(defstruct (spg290-soc (:include dev) (:conc-name spg-))
+  (clk-dev   (make-spg-clk)   :type spg-clk)
+  (miu-dev   (make-spg-miu)   :type spg-miu)
+  (intc-dev  (make-spg-intc)  :type spg-intc)
+  (timer-dev (make-spg-timer) :type spg-timer)
+  (gpio-dev  (make-spg-gpio)  :type spg-gpio)
+  (uart-dev  (make-spg-uart)  :type spg-uart)
+  (spi-dev   (make-spg-spi)   :type spg-spi)
+  (i2c-dev   (make-spg-i2c)   :type spg-i2c)
+  (dma-dev   (make-spg-dma)   :type spg-dma)
+  (cdide-dev (make-spg-cdide) :type spg-cdide)
+  (ppu-dev   (make-spg-ppu)   :type spg-ppu)
+  (spu-dev   (make-spg-spu)   :type spg-spu))
+
+(defun spg290-reset (s pal-p)
+  "Reset every peripheral block of SPG290 SoC instance S (PAL-P=1 for PAL, 0 for NTSC)."
+  (declare (type spg290-soc s) (type u8 pal-p))
+  (dev-reset s)
+  (sclk-reset  (spg-clk-dev s))
+  (smiu-reset  (spg-miu-dev s))
+  (sintc-reset (spg-intc-dev s))
+  (stmr-reset  (spg-timer-dev s))
+  (sgpio-reset (spg-gpio-dev s))
+  (suart-reset (spg-uart-dev s))
+  (sspi-reset  (spg-spi-dev s))
+  (si2c-reset  (spg-i2c-dev s))
+  (sdma-reset  (spg-dma-dev s))
+  (scd-reset   (spg-cdide-dev s))
+  (sppu-reset  (spg-ppu-dev s) pal-p)
+  (sspu-reset  (spg-spu-dev s))
+  nil)
+
+(defun spg290-sync-irqs (s)
+  "Propagate peripheral IRQ outputs into the SPG290 64-source INTC and update SoC IRQ line."
+  (declare (type spg290-soc s))
+  (let ((ic (spg-intc-dev s))
+        (ppu-irq (dev-irq (spg-ppu-dev s)))
+        (spu-irq (dev-irq (spg-spu-dev s)))
+        (tmr-irq (dev-irq (spg-timer-dev s))))
+    (declare (type spg-intc ic) (type u32 ppu-irq spu-irq tmr-irq))
+    (sintc-set-line ic +spg-irq-ppu-vblank+ (if (logbitp 0 ppu-irq) 1 0))
+    (sintc-set-line ic +spg-irq-ppu-hblank+ (if (logbitp 1 ppu-irq) 1 0))
+    (sintc-set-line ic +spg-irq-spu-ch+     (if (logbitp 0 spu-irq) 1 0))
+    (sintc-set-line ic +spg-irq-spu-fifo+   (if (logbitp 1 spu-irq) 1 0))
+    (dotimes (k +spg-timer-count+)
+      (sintc-set-line ic (+ +spg-irq-timer0+ k) (if (logbitp k tmr-irq) 1 0)))
+    (sintc-set-line ic +spg-irq-dma+   (if (/= (dev-irq (spg-dma-dev s)) 0) 1 0))
+    (sintc-set-line ic +spg-irq-uart+  (if (/= (dev-irq (spg-uart-dev s)) 0) 1 0))
+    (sintc-set-line ic +spg-irq-spi+   (if (/= (dev-irq (spg-spi-dev s)) 0) 1 0))
+    (sintc-set-line ic +spg-irq-i2c+   (if (/= (dev-irq (spg-i2c-dev s)) 0) 1 0))
+    (sintc-set-line ic +spg-irq-gpio+  (if (/= (dev-irq (spg-gpio-dev s)) 0) 1 0))
+    (sintc-set-line ic +spg-irq-cdide+ (if (/= (dev-irq (spg-cdide-dev s)) 0) 1 0))
+    (sintc-set-line ic +spg-irq-wdt+   (sclk-wdt-irq-p (spg-clk-dev s)))
+    (setf (dev-irq s) (sintc-irq-active-p ic)))
+  nil)
+
+(defun spg290-tick (s cycles)
+  "Advance SPG290 timers and watchdog by CYCLES CPU clocks and refresh INTC lines."
+  (declare (type spg290-soc s) (type u32 cycles))
+  (stmr-tick (spg-timer-dev s) cycles)
+  (sclk-tick (spg-clk-dev s) cycles)
+  (spg290-sync-irqs s)
+  nil)

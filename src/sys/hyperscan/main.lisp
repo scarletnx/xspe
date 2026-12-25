@@ -1,0 +1,98 @@
+;;;; main.lisp - Mattel HyperScan executable kit entry point.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(defpackage :sys.hyperscan.main
+  (:use :cl :core :lib :dev :dev.soc.spg290 :sys.hyperscan :run))
+
+(in-package :sys.hyperscan.main)
+
+(declaim (type u64 *opt-hash* *opt-model* *opt-entry*)
+         (type u32 *opt-bios* *opt-card* *opt-regs*))
+(defparameter *opt-bios*  arg-none)
+(defparameter *opt-card*  arg-none)
+(defparameter *opt-model* 0)
+(defparameter *opt-entry* 0)
+(defparameter *opt-hash*  0)
+(defparameter *opt-regs*  0)
+
+(define-machine-options "IMAGE: HyperScan ISO9660 disc (.iso/.bin), HYPER.EXE (S+core7 ELF32/raw), or 8 MiB Flash ROM"
+  (:path   "--bios"       *opt-bios*  "FILE" "8 MiB HyperScan NOR Flash BIOS image (required for full LLE boot)" :needs (:lle))
+  (:path   "--card"       *opt-card*  "FILE" "HyperScan ISO-15693 RFID trading card image (96/104/112/256/264 bytes)")
+  (:number "--model"      *opt-model* "N"    "select subscribed hardware revision index (0=NTSC, 1=PAL; default 0)")
+  (:number "--entry"      *opt-entry* "ADDR" "override start PC address (decimal or #x hex)")
+  (:number "--frame-hash" *opt-hash*  "N"    "print a hash of the display every N frames (default 0: never)")
+  (:flag   "--regs"       *opt-regs*         "print S+core7 GPRs, CR0..CR5 and PC at exit"))
+
+(define-state :packages (:sys.hyperscan))
+
+(defun apply-options ()
+  (setq *fmt-verbose* (min *opt-log* 3)
+        *hash-every* *opt-hash*)
+  (set-active-model-index hyperscanhw (wrap 8 *opt-model*))
+  nil)
+
+(defun virtual-usec () (hs-clock-usec))
+(defun machine-size () (hs-size))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options)))
+
+(defun machine-peek (address)
+  (declare (type u32 address))
+  (hs-peek32 address))
+
+(defun machine-boot ()
+  (apply-options)
+  (hs-reset)
+  (when (/= *opt-bios* arg-none)
+    (let ((rb (hs-load-bios-file *opt-bios*)))
+      (declare (type s32 rb))
+      (when (/= rb fmt-ok) (return-from machine-boot rb))))
+  (when (/= *opt-card* arg-none)
+    (let ((rc (rfid-load-file *rfid* *opt-card*)))
+      (declare (type s32 rc))
+      (when (/= rc fmt-ok) (return-from machine-boot rc))))
+  (let ((r (if (= *opt-image* arg-none)
+               (if (= *bios-loaded* 1)
+                   (progn (setq *entry-pc* +reset-vec+) fmt-ok)
+                   fmt-e-io)
+               (hs-load-image-file *opt-image*))))
+    (declare (type s32 r))
+    (when (= r fmt-ok)
+      (when (/= *opt-entry* 0)
+        (setq *entry-pc* (wrap 32 *opt-entry*)))
+      (hs-boot)
+      (say 1 "hyperscan: boot PC=" (hex (isa.score::score-pc *cpu*) 8)
+           " SP=" (hex (aref (isa.score::score-r *cpu*) 0) 8)))
+    r))
+
+(defun machine-open ()
+  (let ((p (spg-ppu-dev *soc*)))
+    (declare (type spg-ppu p))
+    (present:present-video-mode (sppu-width p) (sppu-height p) 4 3))
+  0)
+
+(define-machine-frame hs-run *hs-stop* *frame-limit* *insn-limit* :exit-code *exit-code*)
+
+(defun machine-status ()
+  (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)
+       " line " (udec *scanline*) " pc " (hex (isa.score::score-pc *cpu*) 8))
+  nil)
+
+(defun machine-summary (real-us)
+  (declare (type u64 real-us))
+  (let ((virtual (virtual-usec)))
+    (declare (type u64 virtual))
+    (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
+         ", dmas " (udec *dma-xfers*) ", hle " (udec *hle-calls*)
+         ", exit " (udec *exit-code*) ", pc " (hex (isa.score::score-pc *cpu*) 8))
+    (say-run-times virtual real-us *frames* *insns*)
+    (when (= *opt-regs* 1)
+      (dotimes (i 32)
+        (host-write-string "r") (host-write-udec i) (host-write-string " ")
+        (host-write-hex (aref (isa.score::score-r *cpu*) i) 8) (host-newline))
+      (host-write-string "pc ") (host-write-hex (isa.score::score-pc *cpu*) 8) (host-newline)
+      (host-write-string "psr ") (host-write-hex (aref (isa.score::score-cr *cpu*) 0) 8) (host-newline)
+      (host-write-string "cond ") (host-write-hex (aref (isa.score::score-cr *cpu*) 1) 8) (host-newline)))
+  nil)
+
+(define-machine-entry)
