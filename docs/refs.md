@@ -1259,6 +1259,15 @@ they belong to.
   same as in the copy [MESAFD] keeps (`src/freedreno/vulkan/msm_kgsl.h`),
   against which tests/isa/adreno/kmdlayout.lisp checks every size, offset
   and ioctl number.
+- **[MOTMSM-SM8975]** Motorola Mobility LLC. *kernel-msm* release tag
+  `MMI-A172CW.36-19-4` (Motorola Signature 27, codename `wukong`, Android 17,
+  Qualcomm SM8975 / `hawi`),
+  https://github.com/MotorolaMobilityLLC/kernel-msm/releases/tag/MMI-A172CW.36-19-4,
+  GPL-2.0-only: read for hardware facts only, nothing ported. Platform
+  identification (SM8975 / `hawi`, Oryon 3 2+3+3 clusters, Adreno 850,
+  GICv3.1+ESPI at `0x17000000`/`0x17080000`, 19.2 MHz QTimer at `0x17810000`),
+  `src/isa/adreno/model/a850.lisp`, `src/isa/arm/a64/model/oryon3.lisp`,
+  `src/dev/soc/qcom/`, `src/sys/arm/qcom/`.
 
 ### GPU: Intel i915 (src/isa/i915)
 
