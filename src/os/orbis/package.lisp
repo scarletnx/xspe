@@ -17,22 +17,24 @@
     ;; the machine's parameters (params.lisp)
     #:*self-magics* #:self-magic-p #:+self-version+ #:+thunk-base+ #:+thunk-size+ #:+module-base+ #:+module-end+
     #:+kdata-base+ #:+kdata-end+ #:+kmem-base+ #:+kmem-end+ #:+kmem2-base+ #:+kmem2-end+ #:+stage-limit+ #:+stack-base+ #:+stack-end+ #:+tcb-base+ #:+tcb-end+
-    #:+direct-memory-size+
+    #:+direct-memory-size+ #:+orbis-ncpu+ #:+orbis-physmem+ #:+orbis-tsc-freq+ #:+orbis-sw-version+
     ;; NIDs (nid.lisp)
     #:orbis-nid #:lib-hash #:compute-orbis-nid #:compute-lib-hash #:nid-string #:nid-decode #:id-decode #:name-hash
     ;; SELF and ELF (self.lisp), modules (module.lisp), linking (link.lisp), boot (boot.lisp)
     #:orbis-image #:module-load #:module-reset #:*mod-count* #:*mod-base* #:*mod-end* #:*mod-entry*
-    #:*mod-init* #:*mod-name* #:*mod-namelen* #:*mod-procparam* #:*mod-tls-image* #:*mod-tls-filesz*
-    #:*mod-tls-memsz* #:*mod-tls-align* #:*mod-tls-modid* #:*mod-tls-offset* #:*mod-started* #:*mod-type*
-    #:*mod-init-array* #:*mod-init-arraysz* #:*mod-preinit-array* #:*mod-preinit-arraysz*
+    #:*mod-init* #:*mod-fini* #:*mod-name* #:*mod-namelen* #:*mod-procparam* #:*mod-moduleparam*
+    #:*mod-tls-image* #:*mod-tls-filesz* #:*mod-tls-memsz* #:*mod-tls-align* #:*mod-tls-modid* #:*mod-tls-offset*
+    #:*mod-started* #:*mod-type* #:*mod-data* #:*mod-datasz* #:*mod-fp*
+    #:*mod-init-array* #:*mod-init-arraysz* #:*mod-fini-array* #:*mod-fini-arraysz*
+    #:*mod-preinit-array* #:*mod-preinit-arraysz*
     #:link-all #:link-module #:export-find #:hle-resolve #:+unk-thunks+ #:+unk-max+ #:*unk-count* #:*unk-nid* #:*unk-lib*
     #:*unk-name* #:*unk-calls* #:*unk-module* #:*tls-static-size* #:*tls-static-align*
     #:*link-lle* #:*link-hle* #:*link-unknown* #:*exp-count*
     #:orbis-load-game #:*game-dir* #:*game-dir-len* #:module-say
-    ;; the HLE (hle.lisp), the CPU (cpu.lisp), the start (boot.lisp)
+    ;; the HLE/MLE (hle.lisp, syscall.lisp), the CPU (cpu.lisp), the start (boot.lisp)
     #:defhle #:defhle-todo #:hle-arg #:define-orbis-dispatch #:*hle-log* #:*hle-todo-calls* #:*hle-unknown-calls*
-    #:*cpu* #:*cpu-insns* #:*cpu-stopped* #:*exit-code* #:cpu-run #:cpu-reset #:guest-call #:cpu-push #:cpu-pop
-    #:*cpu-nested* #:xmm #:cpu-clear
+    #:*cpu* #:*cpu-insns* #:*cpu-stopped* #:*exit-code* #:cpu-run #:orbis-cpu-run #:cpu-reset #:guest-call #:cpu-push #:cpu-pop
+    #:*cpu-nested* #:xmm #:cpu-clear #:*orbis-syscalls* #:orbis-syscall-enter #:orbis-syscall-dispatch #:orbis-ps5-syscall
     #:+cpu-go+ #:+cpu-returned+ #:+cpu-stop+ #:orbis-start #:gpr #:say-trail #:hle-tick #:*cpu-rip-set*
     #:thread-say-all #:sched-timer-next #:sched-timer-due #:stack-arg
     ;; the display (display.lisp): scan-out buffers, flips, vblanks; DISPLAY-SHOW is the machine's

@@ -43,10 +43,13 @@
    #:dc-peek32
    #:*sb-istnrm*
    #:*sb-istext*
+   #:*sb-isterr*
    #:*sb-iml6nrm*
    #:*pvr-line*
    #:*pvr-renders*
    #:*ta-poly-count*
+   #:*ta-next-opb*
+   #:*ta-itp-current*
    #:*aica-samples*
    #:*aica-last-l*
    #:*aica-last-r*
@@ -54,6 +57,11 @@
    #:*audio-on*
    #:*maple-dma-count*
    #:*gd-sectors-read*
+   #:sh4io-reset
+   #:sh4-intc-update
+   #:scif-rx-push
+   #:flash-reset
+   #:maple-vblank-trigger
    #:*dc-disc-open*
    #:*bios-call-count*
    #:*gdc-read-count*

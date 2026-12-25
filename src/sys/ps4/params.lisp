@@ -56,3 +56,9 @@
 ;; console's 5 GiB do not fit the flat space; the second part of the
 ;; kernel's range
 (defconstant +direct-memory-size+ (- +kmem2-end+ +kmem2-base+))
+
+;; machine-level Orbis constants for shared MLE syscalls (sysctl, sysconf, clocks)
+(defconstant +orbis-ncpu+ 6)
+(defconstant +orbis-physmem+ #x200000000)       ; 8 GiB unified GDDR5
+(defconstant +orbis-tsc-freq+ 1600000000)       ; 1.6 GHz Jaguar clock
+(defconstant +orbis-sw-version+ #x11000000)     ; 11.000.000

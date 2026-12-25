@@ -52,3 +52,9 @@
 (defconstant +stage-limit+ #x08000000)
 
 (defconstant +direct-memory-size+ (- +kmem2-end+ +kmem2-base+))
+
+;; machine-level Prospero constants for shared MLE syscalls (sysctl, sysconf, clocks)
+(defconstant +orbis-ncpu+ 7)
+(defconstant +orbis-physmem+ #x400000000)       ; 16 GiB unified GDDR6
+(defconstant +orbis-tsc-freq+ 1600000000)       ; guest instruction clock (matches ksys.lisp)
+(defconstant +orbis-sw-version+ #x01000000)     ; 01.000.000

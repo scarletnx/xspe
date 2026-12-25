@@ -13,15 +13,15 @@ set(XSPE_GUESTS x86 gcn pm4)
 # build-time parameters for this machine (SELF version, address layout)
 set(XSPE_MACHINE_OS orbis)
 set(XSPE_ORBIS_PARAMS ${CMAKE_CURRENT_LIST_DIR}/params.lisp)
-# the Orbis HLE and the PS4's (the OS's libraries by NID), in areas of their
-# own: nothing of the loader, the CPU, the memory map or the GPU depends on
-# them (they call its hooks). They are HLE areas (docs/design.md, "Build
-# switches"): in the build with the hle switch on (XSPE_MODE=hle, the
-# default). XSPE_MODE=lle leaves them out: the machine loads and runs raw,
-# every import unresolved, until there is a kernel and firmware to run.
-set(XSPE_MACHINE_MODES hle lle)
+# the Orbis kernel/services and the PS4's libraries (by NID and raw SYSCALL),
+# in service areas of their own: nothing of the loader, the CPU, the memory map
+# or the GPU depends on them (they call its hooks). In hle and mle modes
+# (XSPE_SERVICES=ON) they are built: hle also patches shipped libc.prx exports
+# (build-has :hle, libc.lisp), while mle runs shipped modules unmodified on the
+# Orbis kernel syscalls and services. XSPE_MODE=lle leaves them out.
+set(XSPE_MACHINE_MODES hle mle lle)
 set(XSPE_MACHINE_AREAS os/orbis/hle sys/ps4/hle)
-set(XSPE_MACHINE_HLE_AREAS os/orbis/hle sys/ps4/hle)
+set(XSPE_MACHINE_SERVICE_AREAS os/orbis/hle sys/ps4/hle)
 # the binary only: the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)

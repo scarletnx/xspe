@@ -57,7 +57,7 @@
 
 (defun machine-run (until)
   (declare (type u64 until) (ignorable until))
-  (let ((r (cpu-run 1000000)))
+  (let ((r (orbis-cpu-run 1000000)))
     (when (= r +cpu-go+) (hle-tick) (display-tick))
     (if (= r +cpu-go+) +run-go+ +run-exit+)))
 

@@ -52,8 +52,10 @@
 (declaim (type u32 *gd-dma-fad*))
 (defparameter *gd-dma-fad* 150)
 
-(declaim (type u32 *gd-dma-secs*))
+(declaim (type u32 *gd-dma-secs* *gd-pio-fad* *gd-pio-rem-secs*))
 (defparameter *gd-dma-secs* 0)
+(defparameter *gd-pio-fad* 150)
+(defparameter *gd-pio-rem-secs* 0)
 
 ;;; ---------------------------------------------------------------------------
 ;;; gdrom-reset - zero all buffers and state, restore defaults
@@ -79,6 +81,8 @@
   (setf *gd-drvsel* #xA0)
   (setf *gd-dma-fad* 150)
   (setf *gd-dma-secs* 0)
+  (setf *gd-pio-fad* 150)
+  (setf *gd-pio-rem-secs* 0)
   nil)
 
 ;;; ---------------------------------------------------------------------------
@@ -169,6 +173,10 @@
   (gdrom-start-pio 32))
 (definsn gd-spi set-mode "00010010" (:doc "12h SET_MODE: the parameters are taken and the command completes")
   (gd-spi-done))
+(definsn gd-spi req-error "00010011" (:doc "13h REQ_ERROR: ten bytes of sense error data (no error)")
+  (dotimes (i 10) (setf (aref *gd-pio-buf* i) 0))
+  (setf (aref *gd-pio-buf* 0) #xF0)
+  (gdrom-start-pio 10))
 (definsn gd-spi get-toc "00010100 ------- select:1" (:doc "14h GET_TOC: the 408-byte table of contents")
   (if (= *dc-disc-open* 1)
       (progn
@@ -222,18 +230,23 @@
         ((= type 4) (when (= *cdda-playing* 2) (setq *cdda-playing* 1)))
         (t (setq *cdda-playing* 0 *cdda-pos* 588)))
   (gd-spi-done))
-(definsn gd-spi cd-read "00110000 -------- fad:24 ------------------------ length:24 --------"
-  (:doc "30h CD_READ: LENGTH sectors from FAD, by G1 DMA when the Features register's bit 0 is set, else PIO")
-  (setf *gd-dma-fad* fad)
-  ;; at least one sector
-  (setf *gd-dma-secs* (if (< length 1) 1 length))
-  (if (= (logand *gd-features* 1) 1)
-      (progn
-        (setf *gd-status* #x50)
-        (holly-raise-ext +ist-ext-gdrom+))
-      (progn
-        (gdrom-read-sector fad)
-        (gdrom-start-pio 2048))))
+(definsn gd-spi cd-read "0011000-" (:doc "30h/31h CD_READ/CD_READ2: sectors from FAD via G1 DMA (Features bit 0) or multi-sector PIO")
+  (let* ((fad (logior (ash (gd-packet-byte 2) 16) (ash (gd-packet-byte 3) 8) (gd-packet-byte 4)))
+         (length (logior (ash (gd-packet-byte 8) 16) (ash (gd-packet-byte 9) 8) (gd-packet-byte 10)))
+         (secs (if (< length 1) 1 length)))
+    (declare (type u32 fad length secs))
+    (setf *gd-dma-fad* fad)
+    (setf *gd-dma-secs* secs)
+    (if (= (logand *gd-features* 1) 1)
+        (progn
+          (setf *gd-pio-rem-secs* 0)
+          (setf *gd-status* #x50)
+          (holly-raise-ext +ist-ext-gdrom+))
+        (progn
+          (setf *gd-pio-fad* (+ fad 1))
+          (setf *gd-pio-rem-secs* (- secs 1))
+          (gdrom-read-sector fad)
+          (gdrom-start-pio 2048)))))
 (definsn gd-spi get-scd "01000000" (:doc "40h GET_SCD: the 14 bytes of the subchannel Q audio status")
   (dotimes (i 14) (setf (aref *gd-pio-buf* i) 0))
   (setf (aref *gd-pio-buf* 1) (case *cdda-playing* (1 #x11) (2 #x12) (3 #x13) (t #x15))
@@ -268,7 +281,14 @@
   (setf *gd-pkt-pos* 0)
   (setf *gd-status* #x58)       ; DRDY | DSC | DRQ
   (setf *gd-ireason* 1))        ; CoD=1, IO=0
+(definsn gd-ata nop-cmd "00000000" (:doc "00h NOP") (gd-ata-done))
 (definsn gd-ata device-reset "00001000" (:doc "08h DEVICE RESET") (gd-ata-done))
+(definsn gd-ata identify-packet "10100001" (:doc "A1h IDENTIFY PACKET DEVICE: 512-byte ATAPI identify block")
+  (dotimes (i 512) (setf (aref *gd-pio-buf* i) 0))
+  (setf (aref *gd-pio-buf* 0) #x85 (aref *gd-pio-buf* 1) #x80) ; ATAPI CD-ROM, 12-byte packets
+  (gdrom-start-pio 512))
+(definsn gd-ata standby "11100000" (:doc "E0h STANDBY IMMEDIATE") (gd-ata-done))
+(definsn gd-ata idle "11100001" (:doc "E1h IDLE IMMEDIATE") (gd-ata-done))
 (definsn gd-ata set-features "11101111" (:doc "EFh SET FEATURES") (gd-ata-done))
 (definsn gd-ata identify-device "11101100" (:doc "ECh IDENTIFY DEVICE") (gd-ata-done))
 (define-commands gd-ata :run gd-ata-command)
@@ -307,8 +327,10 @@
           (declare (type u32 sectors))
           (setf *gd-sectors-read*
                 (+ *gd-sectors-read* (if (< sectors 1) 1 sectors))))
-        (setf *sb-gdst* 0)
-        (setf *gd-status* #x50)
+        (setf *sb-gdst* 0
+              *sb-gdstard* (wrap 32 (+ *sb-gdstar* len))
+              *sb-gdlend* len
+              *gd-status* #x50)
         (holly-raise-nrm +ist-gdrom-dma+))
       nil))
 
@@ -326,9 +348,16 @@
     (declare (type u32 pos) (type u8 lo-byte hi-byte))
     (setf *gd-pio-pos* (+ pos 2))
     (when (>= *gd-pio-pos* *gd-pio-len*)
-      (setf *gd-status* #x50)
-      (setf *gd-ireason* 3)
-      (holly-raise-ext +ist-ext-gdrom+))
+      (if (> *gd-pio-rem-secs* 0)
+          (progn
+            (gdrom-read-sector *gd-pio-fad*)
+            (setf *gd-pio-fad* (+ *gd-pio-fad* 1)
+                  *gd-pio-rem-secs* (- *gd-pio-rem-secs* 1))
+            (gdrom-start-pio 2048))
+          (progn
+            (setf *gd-status* #x50)
+            (setf *gd-ireason* 3)
+            (holly-raise-ext +ist-ext-gdrom+))))
     (logior lo-byte (ash hi-byte 8))))
 
 (defun gd-data-write (v)

@@ -141,12 +141,29 @@
   (setf (aref *mod-started* m) 1)
   (if (/= (aref *mod-init* m) 0) (+ (aref *mod-base* m) (aref *mod-init* m)) (aref *mod-entry* m)))
 
+(defun module-run-array (arr sz args argp)
+  "call each non-null, non-sentinel function pointer in a DT_PREINIT_ARRAY / DT_INIT_ARRAY"
+  (declare (type u64 arr sz args argp))
+  (when (and (/= arr 0) (>= sz 8))
+    (dotimes (i (floor sz 8))
+      (let ((fn (mem-read 64 (+ arr (* 8 i)) :le)))
+        (declare (type u64 fn))
+        (when (and (/= fn 0) (/= fn #xFFFFFFFFFFFFFFFF))
+          (guest-call fn args argp 0 0)))))
+  nil)
+
 (defun module-start (m args argp)
-  "start module M with ARGS, ARGP and 0 -> its result"
+  "start module M with ARGS, ARGP and 0 (DT_PREINIT_ARRAY, DT_INIT/entry, DT_INIT_ARRAY) -> its result"
   (declare (type u32 m) (type u64 args argp))
-  (let ((a (module-start-addr m)))
+  (let ((base (aref *mod-base* m)) (a (module-start-addr m)))
+    (declare (type u64 base a))
     (say 1 "orbis: start " (text (wrap 32 (aref *mod-name* m)) (aref *mod-namelen* m)) " at " (hex a 8))
-    (guest-call a args argp 0 0)))
+    (when (/= (aref *mod-preinit-arraysz* m) 0)
+      (module-run-array (+ base (aref *mod-preinit-array* m)) (aref *mod-preinit-arraysz* m) args argp))
+    (let ((r (guest-call a args argp 0 0)))
+      (when (/= (aref *mod-init-arraysz* m) 0)
+        (module-run-array (+ base (aref *mod-init-array* m)) (aref *mod-init-arraysz* m) args argp))
+      r)))
 
 (defun orbis-start ()
   "start the loaded program: the modules' inits, then the executable's entry (to run)"

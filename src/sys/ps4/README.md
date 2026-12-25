@@ -48,6 +48,6 @@ command line refuses and what a run says first are in
 the machine's own.
 
 <!-- modes -->
-Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 
 The machine declares no option of its own.

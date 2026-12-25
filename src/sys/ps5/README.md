@@ -43,6 +43,7 @@ PS5's, as an ELF and in SELFs with the PS4's and the PS5's magic (test
 | `hle/agcdcb.lisp` | libSceAgc's command buffer: the packets of its Dcb and Cb functions as [KYTYPS5] has them (indirect register sets, markers, events, ACQUIRE_MEM, index size, draws, dispatches, the queue reset, the wait for a buffer, the flip), the GPU-to-CPU calls KytyPS5 names AgcCbNop, AgcDcbWriteData, AgcDcbWaitRegMem and their patches, the submission (and AgcDriverSubmitAcb's) and its graphics event (AgcDriverGetEqContextId), the interpolant mapping and the primitive state (the mapping also by the NID a game imports it by, dbOlWdppb4o, as KytyPS5 names it) |
 | `hle/vr2.lisp` | libSceHmd2 and libSceVrTracker2 with no PS VR2 attached: NOT_DETECTED, VR mode refused, nothing tracked ([KYTYPS5]) |
 | `hle/tts2.lisp` | libSceTextToSpeech2: opened, speaks nothing ([KYTYPS5]'s 0, [ANYPS5]'s refusals) |
+| `hle/sysps5.lisp` | Prospero OS (PS5) MLE syscall extensions (`676..707`: `cpumode_yield`, `wait6`, Capsicum, `accept4`, `ppoll`, NUMA, APR `700..704`, `get_phys_page_size`, app mount) |
 | `hle/dispatch.lisp` | the NID dispatch of every HLE function of the build (`define-orbis-dispatch`) |
 | `main.lisp` | the binary's entry: the shared loader's `orbis-load-game`, then the interpreter, the HLE's tick and the display's |
 
@@ -130,6 +131,6 @@ command line refuses and what a run says first are in
 the machine's own.
 
 <!-- modes -->
-Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 
 The machine declares no option of its own.

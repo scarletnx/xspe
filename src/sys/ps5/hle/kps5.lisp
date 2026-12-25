@@ -87,31 +87,7 @@
   (cond ((> (wrap 32 i) 7) #x80020016) ((or (= addr 0) (= len 0)) #x8002000E)
         (t (mem-write 64 addr (aref *prt-addr* i) :le) (mem-write 64 len (aref *prt-len* i) :le) 0)))
 
-;;; ---- batches and pools ------------------------------------------------------------------------------
-
-(defun batch-map (entries n processed)
-  (declare (type u64 entries n processed))
-  (let ((done 0) (err 0))
-    (declare (type u64 done err))
-    (dotimes (i n)
-      (when (= err 0)
-        (let* ((e (+ entries (* 32 i))) (start (mem-read 64 e :le)) (len (mem-read 64 (+ e 16) :le))
-               (op (mem-read 32 (+ e 28) :le)))
-          (setq err
-                (cond ((= op 0)
-                       (let* ((top *stage-top*) (cell (stage-alloc 8)))
-                         (mem-write 64 cell start :le)
-                         (prog1 (direct-map cell len (mem-read 8 (+ e 24)) #x10 (mem-read 64 (+ e 8) :le) 0 0)
-                           (setq *stage-top* top))))
-                      ((= op 1) (kmem-unmap start len) 0)
-                      ((or (= op 2) (= op 4)) 0)
-                      (t #x80020016)))
-          (when (= err 0) (setq done (+ done 1))))))
-    (when (/= processed 0) (mem-write 32 processed done :le))
-    err))
-;; (entries n *processed flags)
-(defhle "libkernel" "sceKernelBatchMap" :ret :i32 :args ((entries :addr) (n :i32) (processed :addr)) (batch-map entries (wrap 32 n) processed))
-(defhle "libkernel" "sceKernelBatchMap2" :ret :i32 :args ((entries :addr) (n :i32) (processed :addr) (flags :i32)) (batch-map entries (wrap 32 n) processed))
+;;; ---- pools (sceKernelBatchMap/BatchMap2 live in shared src/os/orbis/hle/kobj.lisp) ------------------
 
 ;; (start end len align *phys): the pool's direct memory, in 64 KiB pages
 (defhle "libkernel" "sceKernelMemoryPoolExpand" :ret :i32 :args ((start :i64) (end :i64) (len :usize) (align :usize) (phys :addr))
@@ -132,7 +108,7 @@
 (defhle "libkernel" "sceKernelMemoryPoolGetBlockStats" :ret :i32 :args ((out :addr) (size :usize))
   (cond ((= out 0) #x80020016) ((< size 16) #x80020016) (t (guest-zero (wrap 32 out) 16) 0)))
 
-;;; ---- tool and JIT memory: none --------------------------------------------------------------------
+;;; ---- tool memory: none (JIT shared memory lives in shared src/os/orbis/hle/kobj.lisp) ---------------
 
 (defhle "libkernel" "sceKernelAvailableToolMemorySize" :ret :i32 :args ((out :i64) (search-end :i64) (alignment :usize) (phys-addr-out :addr) (size-out :addr)) (when (/= out 0) (mem-write 64 out 0 :le)) 0)
 (defhle "libkernel" "sceKernelAllocateToolMemory" :ret :i32 :args ((len :i32) (type :i64) (out :i64) (len-2 :usize) (alignment :usize) (memory-type :i32) (phys-addr-out :addr)) #x8002000C)
@@ -140,9 +116,6 @@
 (defhle "libkernel" "sceKernelReleaseToolMemory" :ret :i32 :args ((addr :i64) (len :usize)) #x80020016)
 (defhle "libkernel" "sceKernelGetToolMemoryRange" :ret :i32 :args ((start :i32) (end :addr) (end-2 :addr))
   (when (/= start 0) (mem-write 64 start 0 :le)) (when (/= end 0) (mem-write 64 end 0 :le)) 0)
-(defhle "libkernel" "sceKernelJitCreateSharedMemory" :ret :i32 :args ((name :addr) (len :usize) (prot :i32) (out :addr)) #x8002000C)
-(defhle "libkernel" "sceKernelJitCreateAliasOfSharedMemory" :ret :i32 :args ((fd :i32) (prot :i32) (out :addr)) #x80020009)
-(defhle "libkernel" "sceKernelJitMapSharedMemory" :ret :i32 :args ((fd :i32) (prot :i32) (out :addr)) #x80020009)
 
 ;;; ---- the process (PS5) ------------------------------------------------------------------------------
 
@@ -157,12 +130,6 @@
 (defhle "libkernel" "sceKernelGetModuleInfo2" :ret :i32 :args ((handle :i32) (info :addr))
   (if (or (= handle 0) (> handle *mod-count*)) #x80020003 (put-module-info (wrap 32 (- handle 1)) info)))
 (defhle "libkernel" "sceKernelPrintBacktraceWithModuleInfo" :ret :i32 :args () 0)
-;; sysarch(op *params): AMD64_GET_FSBASE 128, SET_FSBASE 129 (the thread's TLS base, kept by thread.lisp)
-(defhle "libkernel" "sysarch" :ret :i32 :args ((op :i32) (params :addr))
-  (cond ((= params 0) (posix-ret (kerr -14)))
-        ((= op 128) (mem-write 64 params (isa.x86:x86-fsbase cpu) :le) 0)
-        ((= op 129) (setf (isa.x86:x86-fsbase cpu) (mem-read 64 params :le)) 0)
-        (t (posix-ret (kerr -22)))))
 
 ;;; ---- GPU command writers: no packet here ------------------------------------------------------------
 

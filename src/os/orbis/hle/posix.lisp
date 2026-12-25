@@ -73,13 +73,23 @@
 (defposix ("ftruncate" "_ftruncate") (fd len) (fd-truncate fd len))
 (defhle "libkernel" "sceKernelFtruncate" :ret :i32 :args ((fd :i32) (len :i64)) (fd-truncate fd len))
 
-;; ioctl: no descriptor here is a terminal or a device a request reaches, so every request on one
-;; is ENOTTY, as FreeBSD answers TIOCGWINSZ on a file or a pipe (the C library's stdio asks it of
-;; standard output to choose its buffering); one on no descriptor is EBADF
-(defposix ("ioctl" "_ioctl") (fd req arg)
-  (if (or (< fd 3) (fd-ok fd))
-      (progn (say 2 "kernel: ioctl " (udec fd) " request " (hex req 8) ": ENOTTY") (kerr -25))
-      (kerr -9)))
+;; ioctl: virtual devices (/dev/dmem0, etc.) dispatch through ORBIS-DEV-IOCTL (kobj.lisp); any other
+;; open descriptor answers ENOTTY (FreeBSD TIOCGWINSZ on a file/pipe); invalid FD answers EBADF
+(declaim (notinline orbis-dev-ioctl))
+(defun orbis-dev-ioctl (fd req arg)
+  (declare (type u64 fd req arg) (ignorable fd req arg))
+  (kerr -25))
+
+(defun fd-ioctl (fd req arg)
+  (declare (type u64 fd req arg))
+  (cond ((and (fd-ok fd) (>= (aref *fd-kind* fd) +fd-dev-dmem+))
+         (orbis-dev-ioctl fd req arg))
+        ((or (< fd 3) (fd-ok fd))
+         (say 2 "kernel: ioctl " (udec fd) " request " (hex req 8) ": ENOTTY")
+         (kerr -25))
+        (t (kerr -9))))
+
+(defposix ("ioctl" "_ioctl") (fd req arg) (fd-ioctl fd req arg))
 
 ;; fcntl: F_GETFD (1) and F_SETFD (2), the close-on-exec flag a program with no exec keeps nowhere;
 ;; F_GETFL (3), the access mode of the descriptor's kind (O_RDONLY 0 for standard input and the game's
@@ -135,19 +145,31 @@
 ;;; is the guest's, nothing else maps there). Recorded in vrange so sceKernelVirtualQuery and
 ;;; sceKernelQueryMemoryProtection observe mmap'd regions ([FPPS4] ps4_map_mm.pas).
 
+(declaim (notinline fd-mmap-extra))
+(defun fd-mmap-extra (addr len prot flags fd off)
+  "hook for kobj.lisp to map jitshm / shm / blockpool descriptors -> mapped addr, kernel error, or 0"
+  (declare (type u64 addr len prot flags fd off) (ignorable addr len prot flags fd off))
+  0)
+
 (defun do-mmap-prot (addr len prot flags fd off)
   "the address mapped, or a kernel error"
   (declare (type u64 addr len prot flags fd off))
   (if (= len 0)
       (kerr -22)
-      (let* ((mlen (page-up len #x4000))
-             (p (if (and (/= addr 0) (logbitp 4 flags))
-                    (progn (kmem-claim addr mlen) addr)
-                    (kmem-alloc mlen #x4000))))
-        (cond ((= p 0) (kerr -12))                                ; ENOMEM
-              ((logbitp 12 flags) (vrange-add p mlen 0 prot +vr-flexible+ 0) p)
-              ((fd-ok fd) (file-read fd p len off) (vrange-add p mlen 0 prot +vr-flexible+ 0) p)
-              (t (kmem-unmap p mlen) (kerr -9))))))
+      (let ((extra (if (and (not (logbitp 12 flags)) (fd-ok fd) (>= (aref *fd-kind* fd) +fd-jitshm+))
+                       (fd-mmap-extra addr len prot flags fd off)
+                       0)))
+        (declare (type u64 extra))
+        (if (/= extra 0)
+            extra
+            (let* ((mlen (page-up len #x4000))
+                   (p (if (and (/= addr 0) (logbitp 4 flags))
+                          (progn (kmem-claim addr mlen) addr)
+                          (kmem-alloc mlen #x4000))))
+              (cond ((= p 0) (kerr -12))                                ; ENOMEM
+                    ((logbitp 12 flags) (vrange-add p mlen 0 prot +vr-flexible+ 0) p)
+                    ((fd-ok fd) (file-read fd p len off) (vrange-add p mlen 0 prot +vr-flexible+ 0) p)
+                    (t (kmem-unmap p mlen) (kerr -9))))))))
 
 (defun do-mmap (addr len flags fd off)
   (declare (type u64 addr len flags fd off))
@@ -196,14 +218,17 @@
   (declare (type u32 m) (type u64 info))
   (guest-zero (wrap 32 (+ info 8)) 344)
   (guest-move (wrap 32 (+ info 8)) (wrap 32 (aref *mod-name* m)) (min 255 (aref *mod-namelen* m)))
-  (let ((text (if (= (aref *mod-textsz* m) 0) (aref *mod-base* m) (aref *mod-text* m))))
+  (let* ((text (if (= (aref *mod-textsz* m) 0) (aref *mod-base* m) (aref *mod-text* m)))
+         (data (if (/= (aref *mod-datasz* m) 0) (aref *mod-data* m) (+ text (aref *mod-textsz* m))))
+         (datasz (if (/= (aref *mod-datasz* m) 0) (aref *mod-datasz* m) (- (aref *mod-end* m) data))))
     (mem-write 64 (+ info 264) text :le)
     (mem-write 32 (+ info 272) (aref *mod-textsz* m) :le)
     (mem-write 32 (+ info 276) 5 :le)
-    (mem-write 64 (+ info 280) (+ text (aref *mod-textsz* m)) :le)
-    (mem-write 32 (+ info 288) (- (aref *mod-end* m) (+ text (aref *mod-textsz* m))) :le)
+    (mem-write 64 (+ info 280) data :le)
+    (mem-write 32 (+ info 288) datasz :le)
     (mem-write 32 (+ info 292) 3 :le))
   (mem-write 32 (+ info 328) 2 :le)
+  (dotimes (i 20) (mem-write 8 (+ info 332 i) (aref *mod-fp* (+ (* m 20) i))))
   0)
 
 (defun module-of-addr (a)

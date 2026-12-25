@@ -37,6 +37,14 @@ The Xbox 360 machine built on `src/isa/ppc` (model `xenon`, 64-bit big-endian Po
   XAM input/lifecycle (`XamInputGetState`, `XamLoaderTerminateTitle`).
 - **Display (`present.lisp`, `show.lisp`):** Big-endian `X8R8G8B8` and `R5G6B5` framebuffer
   scan-out via `VdSwap`, frame hashing (`--frame-hash`), and presenter integration.
+- **Full-system hardware LLE ([hw/README.md](hw/README.md), `-DXSPE_MODE=lle`):** Tri-core
+  6-thread Xenon CPU over PowerISA 2.02 Book III (`:oea64`), Xenon IIC (`0x200_0005_0000`),
+  on-die 1BL Boot ROM / 64 KiB SRAM / Security Engine & 12 × 64-bit eFuses / BIU POST bus,
+  PCIe root complex / config space / Southbridge IRQ router, SMC 16-byte FIFO / UART / RTC,
+  SFCX NAND flash controller & 26-bit ECC, SATA-I ODD/HDD with Bus Master DMA, dual OHCI +
+  EHCI USB (`src/dev/usb/{ohci,ehci}`), Fast Ethernet, Audio + XMA hardware decoder, Xenos
+  (R500) MMIO / PM4 CP ring buffer / 10 MiB eDRAM / `D1GRPH` scan-out & ANA/HANA encoder, and
+  6 motherboard revision `defmodel`s (`xenon`, `zephyr`, `falcon`, `jasper`, `trinity`, `corona`).
 
 ## What is not described yet
 
@@ -51,14 +59,18 @@ The Xbox 360 machine built on `src/isa/ppc` (model `xenon`, 64-bit big-endian Po
 cmake -B build-x360 -G Ninja -DXSPE_MACHINE=x360 -DXSPE_ENABLE_TESTING=ON
 cmake --build build-x360 --target kit.x360.xenon.hle
 ctest --test-dir build-x360 -R '^(x360_|lower_x360_)' --output-on-failure
+
+# Full-system LLE (Xenon default; select revision with -DXSPE_X360HW_MODELS=jasper etc.)
+cmake -B build-x360-lle -G Ninja -DXSPE_MACHINE=x360 -DXSPE_MODE=lle
+cmake --build build-x360-lle
 ```
 
 ## References
 
-Cited in `docs/refs.md` under *Xbox 360 (src/sys/x360)* (`[FREE60]`, `[XENIA]`, `[PPCISA]`).
+Cited in `docs/refs.md` under *Xbox 360 (src/sys/x360)* (`[FREE60]`, `[XENIA]`, `[PPCISA]`, `[PPCISA-B3]`, `[OHCI]`, `[EHCI]`, `[XENON-EMU]`).
 
 <!-- modes -->
-Modes: `hle` (`-DXSPE_MODE`).
+Modes: `hle`, `lle` (`-DXSPE_MODE`).
 
 <!-- options -->
 | Option | Default | |

@@ -19,13 +19,16 @@
 
 (in-package :os.orbis)
 
-;; ELF types (e_type): the Orbis ones besides ET_EXEC / ET_DYN
+;; ELF types (e_type): the Orbis/Prospero ones besides ET_EXEC / ET_DYN
 (defconstant et-sce-exec #xFE00)
+(defconstant et-sce-replay-exec #xFE01)
+(defconstant et-sce-relexec #xFE04)
+(defconstant et-sce-stublib #xFE0C)
 (defconstant et-sce-dynexec #xFE10)
 (defconstant et-sce-dynamic #xFE18)
 (defconstant em-x86-64 62)
 
-;; program header types
+;; program header types (Orbis/Prospero ELF extensions; *(unverified: from [PROSPERITY])* / [SHADPS4])
 (defconstant pt-dynamic 2)
 (defconstant pt-interp 3)
 (defconstant pt-sce-rela #x60000000)
@@ -34,6 +37,11 @@
 (defconstant pt-sce-moduleparam #x61000002)
 (defconstant pt-sce-relro #x61000010)
 (defconstant pt-gnu-eh-frame #x6474E550)
+(defconstant pt-gnu-stack #x6474E551)
+(defconstant pt-gnu-relro #x6474E552)
+(defconstant pt-sce-comment #x6FFFFF00)
+(defconstant pt-sce-libversion #x6FFFFF01)
+(defconstant pt-sce-segsym #x700000A8)
 
 (define-guest-struct self-header (:order :le)
   (magic u32) (version u8) (mode u8) (endian u8) (attributes u8) (category u8) (program-type u8)

@@ -68,9 +68,11 @@
                          :write (dc-note-unmapped a 1)))
   (ram      (:decode #x1C000000 #x0C000000) :mirror #x1000000 :ram +ram+ :after-write (dc-note-ram-write off))
   ;; the recompiler reads code in main memory alone (REC-CODE-P), so a write to the two others needs no word to it
-  (vram     (:decode #x1F800000 #x04000000) :mirror #x800000 :ram +vram+ :after-write nil)
-  (vram-32  (:decode #x1F800000 #x05000000)
-            :read vram-32-read :write vram-32-write :peek (mem-read 32 (+ +vram+ (logand off #x7FFFFF)) :le))
+  ;; Area 1 VRAM: 64-bit linear at 04000000h/06000000h and 32-bit interleaved at 05000000h/07000000h [KOS-PVR]
+  (vram     (:decode #x1D000000 #x04000000) :mirror #x800000 :ram +vram+ :after-write nil)
+  (vram-32  (:decode #x1D000000 #x05000000)
+            :read vram-32-read :write vram-32-write
+            :peek (mem-read 32 (+ +vram+ (vram-off-32 (logand off #x7FFFFF))) :le))
   (p4       #xFF000000 #x01000000 :read (p4-periph-read a) :write (p4-periph-write a v))
   ;; the tile accelerator's inputs take words, and read as 0
   (ta-fifo  (:decode #x1F800000 #x10000000) :sizes (32) :write (ta-fifo-write32 (dc-pa a) v))
@@ -92,14 +94,14 @@
             :width 32 :part :read :read (aica-rtc-read off) :write (aica-rtc-part-write off bytes v))
   (aica-ram (:decode #x1FE00000 #x00800000) :mirror #x200000 :ram +aica-ram+ :after-write nil)
   (bios     (:decode #x1FE00000 #x00000000) :mirror #x200000 :rom +bios+)
-  (flash    (:decode #x1FFE0000 #x00200000) :mirror #x20000 :rom +flash+)
-  (bios-w   (:decode #x1FE00000 #x00000000) :write :ignored)
-  (flash-w  (:decode #x1FFE0000 #x00200000) :write :ignored))
+  (flash    (:decode #x1FFE0000 #x00200000) :mirror #x20000
+            :read flash-read :write flash-write :peek flash-peek)
+  (bios-w   (:decode #x1FE00000 #x00000000) :write :ignored))
 
 ;;; ---- the sound CPU's (ARM7DI) -------------------------------------------------------------------
 
 (defbusmap arm7 (:order :le :width 32 :sizes (8 16 32 64) :aligned :own :open 0 :for ((isa.a32::arm-bus)))
-  (ram  #x00000000 #x00200000 :ram +aica-ram+)
+  (ram  #x00000000 #x00800000 :mirror #x200000 :ram +aica-ram+)
   (aica #x00800000 #x00010000
         :width 32 :part :read :read (aica-read off) :write (aica-part-write off bytes v))
   (rtc  #x00810000 #x00010000

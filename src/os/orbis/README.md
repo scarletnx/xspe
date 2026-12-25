@@ -33,6 +33,8 @@ guest address layout. Nothing here tests the machine at run time
 | `hle/services.lisp` | the system services a game initializes: UserService (user 1, its login event), AppContent, CommonDialog, Sysmodule (a game's own system modules, `sce_module/libSceNpToolkit.prx`..., load as guest code), SystemService, Ime (a keyboard that types nothing), DiscMap (no bitmap), signals and exception handlers (none delivered), Pad (HOST-HID-SAMPLE, ORBIS-PAD), Move (none), Ajm (a context), Zlib (`lib:inflate` / `lib:deflate`) |
 | `hle/audio.lisp` | libSceAudioOut (`sceAudioOutOpen`/`SetVolume`/`Output` pacing and host PCM submission via `aout-host-output`), AudioOut2, AudioIn, Audio3d, Ajm |
 | `hle/net.lisp` | libkernel's BSD sockets (`__sys_socketex`, bind, listen, accept, connect, getsockname, sendto, recvfrom, poll; read, write and close of a socket): descriptors of kernel.lisp's table on the network state (src/lib/net.lisp, the run's `--net`, the console's loopback by default), FreeBSD's numbers and errno; a call that would block waits for a change of the state |
+| `hle/kobj.lisp` | MLE kernel objects shared by PS4 and PS5: `/dev/dmem*` ioctls, JIT/POSIX shared memory (`jitshm`, `shm_open`, `physhm_open`), blockpools, batch maps, named objects, resource budgets, integer-ID event flags/semaphores/event ports, FreeBSD `kqueue`/`kevent` over `equeue.lisp`, full `_umtx_op` (ops 0..24 with timeouts), `thr_new`/ucontext, `sysarch`, `__sysctl` MIBs, and `dynlib_*` helpers |
+| `hle/syscall.lisp` | MLE raw x86-64 `SYSCALL` (`0F 05`) and `libkernel::syscall`/`__syscall` dispatcher: FreeBSD 9 + Orbis OS syscalls (1..675) with the `orbis-ps5-syscall` hook for PS5 Prospero extensions (676..707 in `src/sys/ps5/hle/sysps5.lisp`) |
 | `hle/videoout.lisp` | libSceVideoOut: the main port, buffers, flips, flip and vblank events, statuses (the PS5's version 2 buffers are src/sys/ps5/hle/videoout.lisp's) |
 | `hle/npcom.lisp` | libSceNpCommon's C functions: NpId and online id comparisons, title ids, base64, hex, numbers, JSON/XML/URL escapes, UTF-8 counting, JIDs, the mutexes, conds, event flags and semaphores over thread.lisp's, the language codes, sce::np::Time and its comparisons ([ANYPS5]) |
 | `hle/npcomx.lisp` | libSceNpCommon's allocators and heaps (the C library's heap), sce::np::Object's new and delete, and its classes: Mutex, Cond, Semaphore, EventFlag, NpTitleId, NpTitleSecret, NpCommId, RefObject, the memory streams, StreamReader/Writer, RingBuf(Memory) (vtables of thunks; a game's allocator or stream guest-called) |
@@ -121,8 +123,10 @@ calls and `libc.prx`'s own reach the same heap. All other `libc` / `libcs`
 helpers are fallback-only (used only when no loaded guest module exports
 the symbol), and the rest of `libc.prx` (stdio over the kernel's files, the
 conversions, setjmp, math, `rand`/`strtok`, Dinkumware's C++ library, whose
-objects the game's inline code lays out) runs as guest code. In lle mode
-every shipped module loads as it is.
+objects the game's inline code lays out) runs as guest code. In mle mode
+`libc.prx` is not patched and runs as guest code over the kernel service
+layer (`hle/kobj.lisp`, `hle/syscall.lisp`, raw `SYSCALL` dispatch). In lle
+mode every shipped module loads as it is.
 
 Modules start with their DT_INIT, or with none their entry
 (`libSceFios2.prx` has none; shadPS4's `Module::Start` then calls the
@@ -142,3 +146,7 @@ unknown thunk are bound again).
 * KytyPS5 [KYTYPS5] (GPL-2.0-only): facts only, the PS5's format of the
   dynamic section (`src/loader/elf.h`, `src/loader/runtimeLinker.cpp`);
   no code is translated from it.
+* Prosperity [PROSPERITY] (GPL-2.0-only): facts only, PS4/PS5 Orbis and
+  Prospero syscall tables, `/dev/dmem*` ioctls, `namedobj`, `budget`,
+  `jitshm`, `blockpool`, `dynlib`, and APR syscall layouts; no code is
+  translated from it.

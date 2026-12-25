@@ -14,19 +14,22 @@ controller polling via `lib:hid`, GD-ROM ATA/SPI & G1 DMA, and `1ST_READ.BIN` / 
 | `machine.cmake` | Selects `sh` (`sh4`) + `a32` (`arm7di`), `XSPE_SH_BUS`, `XSPE_A32_BUS`, `vk`/`sw`, and entry |
 | `files.cmake` | Load order for the machine's hardware description |
 | `package.lisp` | `:sys.dreamcast` package and exports |
-| `sched.lisp` | 200 MHz SH-4 clock, 525-line SPG + 44.1 kHz AICA event slots, guest memory layout |
-| `holly.lisp` | Holly System Bus (`005F6800h`), IRQs (`SB_IML2/4/6`), Ch2/PVR/G2 DMAs, SH-4 P4 TMU/INTC/SCIF/DMAC |
-| `pvr.lisp` | PowerVR2 CLX2 registers, SPG timing, VRAM scan-out, Tile Accelerator FIFO & triangle rasteriser |
-| `aica.lisp` | 64-channel AICA PCM/ADPCM mixer (`core:audio`), RTC, timers, and ARM7DI (`arm7di`) execution |
-| `maple.lisp` | `defhid-pad dc-pad` mapping (`lib:hid`) and Maple Bus descriptor DMA |
-| `gdrom.lisp` | GD-ROM ATA/SPI commands (`005F7000h`) and G1 DMA (`SB_GDSTAR`/`GDLEN`/`GDST`) |
-| `bus.lisp` | SH-4 29-bit physical + P4 memory map and AICA ARM7DI memory bus |
+| `model/` | Hardware revision models (`va0`, `va1` default, `va2`, `naomi`) via `defmodel :role :machine` |
+| `sched.lisp` | 200 MHz SH-4 clock, SPG + 44.1 kHz AICA + TMU event slots, guest memory layout |
+| `sh4io.lisp` | SH-4 (SH7750) P4 on-chip peripherals: BSC/GPIO, DMAC 0-3 + DDT, CPG/RTC, INTC, TMU 0-2, SCIF, UBC |
+| `holly.lisp` | Holly System Bus (`005F6800h`), IRQs (`SB_IML2/4/6`, `ISTNRM`/`EXT`/`ERR`), Ch2/Sort/PVR/G1/G2 DMAs |
+| `pvr.lisp` | PowerVR2 CLX2 registers, SPG timing, TA OPB/ISP/TSP pointers, YUV converter, and triangle rasteriser |
+| `aica.lisp` | 64-channel AICA PCM/ADPCM/noise/LPF/DSP mixer (`core:audio`), Wave-DMA, 1 Hz RTC, timers, and ARM7DI |
+| `maple.lisp` | `defhid-pad dc-pad` mapping (`lib:hid`) and Maple Bus descriptor/VBlank DMA (pad/VMU/jump/kbd/mouse) |
+| `gdrom.lisp` | GD-ROM ATA/ATAPI-SPI commands (`005F7000h`), multi-sector PIO, and G1 DMA (`SB_GDSTAR`/`GDLEN`/`GDST`) |
+| `flash.lisp` | Macronix MX29LV001T 128 KiB Flash ROM (`00200000h`) JEDEC read/program/erase/autoselect state machine |
+| `bus.lisp` | SH-4 29-bit physical + P4 memory map (64-bit/32-bit VRAM mirrors) and AICA ARM7DI memory bus |
 | `loader.lisp` | Little-endian SH-4 ELF32, `1ST_READ.BIN`, Boot ROM, Flash, and GD-ROM disc image loaders |
 | `present.lisp`, `show.lisp` | Screen pixel reader, frame hashing, and presenter show hook |
-| `loop.lisp`, `main.lisp` | Reset, SH-4 + HLE syscall stub boot, run loop, and CLI options |
+| `loop.lisp`, `main.lisp` | Reset, LLE cold reset (`A0000000h`) / HLE syscall stub boot, run loop, and CLI options |
 
 <!-- modes -->
-Modes: `hle` (`-DXSPE_MODE`).
+Modes: `hle`, `mle`, `lle` (`-DXSPE_MODE`).
 
 <!-- options -->
 | Option | Default | |

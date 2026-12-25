@@ -256,6 +256,12 @@
   (maple-write-u32 (+ recv 4)  #x01000000)
   (maple-write-u32 (+ recv 8)  #xFE060F00)
   (maple-write-u32 (+ recv 20) #x000000FF))
+(definsn maple-main all-status-info "-------- source:8 -------- 00000010" (:doc "AllStatusRequest (02h): extended 48-word device info")
+  (maple-write-u32 recv (logior #x06 (ash source 8) (ash rsrc 16) (ash 48 24)))
+  (dotimes (i 48) (maple-write-u32 (+ recv 4 (* 4 i)) 0))
+  (maple-write-u32 (+ recv 4)  (case kind (1 #x40000000) (2 #x00020000) (t #x01000000)))
+  (maple-write-u32 (+ recv 8)  (case kind (1 #x00000201) (2 #x000E0100) (t #xFE060F00)))
+  (maple-write-u32 (+ recv 20) #x000000FF))
 (definsn maple-main device-reset "-------- source:8 -------- 00000011" (:doc "DeviceReset: ACK")
   (maple-write-u32 recv (logior #x07 (ash source 8) (ash rsrc 16))))
 (definsn maple-main device-kill "-------- source:8 -------- 00000100" (:doc "DeviceKill: ACK")
@@ -436,6 +442,12 @@ of its number, and the data words")
 ;;; 6. Maple DMA handler
 ;;; ---------------------------------------------------------------------------
 
+(defun maple-vblank-trigger ()
+  "Run Maple DMA on VBlank-in when hardware VBlank trigger mode (SB_MDTSEL=1 & SB_MDEN=1) is armed."
+  (when (and (= *sb-mdtsel* 1) (= *sb-mden* 1))
+    (maple-dma-start))
+  nil)
+
 (defun maple-dma-start ()
   "Process Maple DMA descriptors when *sb-mden* is asserted."
   (when (= *sb-mden* 1)
@@ -445,6 +457,7 @@ of its number, and the data words")
     (let ((addr (logand *sb-mdstar* #x00FFFFE0))
           (done 0))
       (declare (type u32 addr) (type u8 done))
+      (setq *sb-mtxdad* addr)
       (dotimes (desc 256)
         (when (= done 0)
           (let* ((h1       (mem-read 32 (+ +ram+ (logand addr #x00FFFFFF)) :le))
@@ -452,7 +465,7 @@ of its number, and the data words")
                  (last     (ldb (byte 1 31) h1)))
             (declare (type u32 h1 pattern last))
             (if (/= pattern 0)
-                ;; Non-zero transfer pattern (e.g. 6/7 NOP padding, 2 gun, 3/4 reset): 1 word only
+                ;; Non-zero transfer pattern (6/7 NOP padding, 2 gun, 3/4 bus reset): 1 word only
                 (setq addr (+ addr 4))
                 (let* ((recv      (mem-read 32 (+ +ram+ (logand (+ addr 4) #x00FFFFFF)) :le))
                        (len-words (+ (logand h1 #xFF) 1))
@@ -460,6 +473,8 @@ of its number, and the data words")
                        (mhdr      (maple-frame addr 0))
                        (dst       (ldb (byte 8 8) mhdr)))     ; the unit that the frame goes to
                   (declare (type u32 recv len-words port mhdr dst))
+                  (setq *sb-mtxdad* addr
+                        *sb-mrxdad* recv)
 
                   ;; Ports 0..3 Controllers (dst bit 5 = 0x20), Port 0 Sub 1 VMU (0x01), Port 0 Sub 2 Jump Pack (0x02)
                   (cond

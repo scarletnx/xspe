@@ -15,8 +15,6 @@
 
 (in-package :os.orbis)
 
-(defconstant +wait-umtx+ 24)
-
 ;;; ---- descriptors ----------------------------------------------------------------------------------
 
 (defun fd-copy (from to)
@@ -61,18 +59,13 @@
 (defposix ("preadv") (fd iov count off) (iov-at fd iov count off 0))
 (defposix ("pwritev") (fd iov count off) (iov-at fd iov count off 1))
 
-;; no pipes, FIFOs, socket pairs, shared-memory objects, mounts or kqueues here
+;; no pipes, FIFOs, socket pairs, or mounts here (shm_open, physhm_open, kqueue, kevent, _umtx_op
+;; live in shared src/os/orbis/hle/kobj.lisp)
 (defposix ("pipe") (fds) (if (= fds 0) (kerr -14) (kerr -24)))
 (defposix ("pipe2") (fds flags) (cond ((= fds 0) (kerr -14)) ((/= (logand flags (lognot #x100004)) 0) (kerr -22)) (t (kerr -24))))
 (defposix ("socketpair") (domain type proto fds) (if (= fds 0) (kerr -14) (kerr -45)))
 (defposix ("mkfifo") (path mode) (if (= (path-there path) 0) (kerr -17) (kerr -45)))
-(defposix ("shm_open") (path flags mode) (kerr -45))
-(defposix ("shm_unlink") (path) (kerr -2))
-(defposix ("physhm_open") (path flags mode) (kerr -45))
-(defposix ("physhm_unlink") (path) (kerr -2))
 (defposix ("nmount") (iov n flags) (if (or (/= (logand n 1) 0) (< n 4) (> n 1024)) (kerr -22) (kerr -1)))
-(defposix ("kqueue") () (kerr -78))
-(defposix ("kevent") (kq changes nch events nev ts) (kerr -9))
 (defposix ("sendfile") (fd s off n hdtr sbytes) (if (= (sock-of s) +net-sockets+) (sock-bad s) (kerr -45)))
 (defposix ("sockatmark") (s) (if (= (sock-of s) +net-sockets+) (sock-bad s) 0))
 ;; pselect(nfds rd wr ex *timespec *sigmask): select's answer, the mask not used (no signals)
@@ -185,24 +178,6 @@
             r)))))
 (defhle "libkernel" "inet_ntop" :ret :u64 :args ((af :u64) (src :u64) (dst :u64) (size :u64)) (inet-ntop af src dst size))
 (defhle "libkernel" "__inet_ntop" :ret :u64 :args ((af :u64) (src :u64) (dst :u64) (size :u64)) (inet-ntop af src dst size))
-
-;;; ---- _umtx_op ---------------------------------------------------------------------------------------
-
-;; (obj op val uaddr1 uaddr2): WAIT 2 (u64), WAKE 3, WAIT_UINT 11, WAIT_UINT_PRIVATE 15, WAKE_PRIVATE 16;
-;; a wait whose word is not VAL returns at once; a timeout (uaddr2, a timespec) is not kept
-(defposix ("_umtx_op") (obj op val u1 u2)
-  (let ((o (wrap 32 op)))
-    (cond ((= obj 0) (kerr -14))
-          ((or (= o 2) (= o 11) (= o 15))
-           (cond ((= (thread-phase) 1) (set-thread-phase 0) 0)
-                 ((/= (if (= o 2) (mem-read 64 obj :le) (mem-read 32 obj :le)) (if (= o 2) val (wrap 32 val))) 0)
-                 (t (set-thread-phase 1) (when (= (thread-block +wait-umtx+ obj 0) 0) (set-thread-phase 0)) 0)))
-          ((or (= o 3) (= o 16))
-           (let ((n 0))
-             (declare (type u64 n))
-             (loop while (and (< n (wrap 32 val)) (= (thread-wake-one +wait-umtx+ obj) 1)) do (setq n (+ n 1)))
-             0))
-          (t (kerr -22)))))
 
 ;;; ---- the event queues' and loader's inner calls -----------------------------------------------------
 

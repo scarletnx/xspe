@@ -725,8 +725,38 @@
 (defparameter *fd-kind* (make-array 64 :element-type 'u64 :initial-element 0))
 (defconstant +fd-app+ 0)
 (defconstant +fd-fs+ 1)
-(defconstant +fd-dirent+ 3)              ; a directory of a writable mount (getdents)
 (defconstant +fd-sock+ 2)                ; a socket (net.lisp): the network state's id + 1
+(defconstant +fd-dirent+ 3)              ; a directory of a writable mount (getdents)
+;; virtual device & kernel object FDs for MLE (/dev/dmem*, /dev/null, /dev/zero, /dev/urandom,
+;; /dev/notification0, jitshm, blockpool, kqueue, shm; *(unverified: from [PROSPERITY])*)
+(defconstant +fd-dev-dmem+ 4)
+(defconstant +fd-dev-null+ 5)
+(defconstant +fd-dev-zero+ 6)
+(defconstant +fd-dev-rand+ 7)
+(defconstant +fd-dev-notif+ 8)
+(defconstant +fd-jitshm+ 9)
+(defconstant +fd-blockpool+ 10)
+(defconstant +fd-kqueue+ 11)
+(defconstant +fd-shm+ 12)
+
+(declaim (type u64 *dev-rand-state*))
+(defparameter *dev-rand-state* #x9E3779B97F4A7C15)
+
+(defun dev-rand-next ()
+  "deterministic 64-bit xorshift* PRNG for /dev/urandom and /dev/random"
+  (let ((x *dev-rand-state*))
+    (declare (type u64 x))
+    (setq x (logxor x (ash x -12)))
+    (setq x (wrap 64 (logxor x (ash x 25))))
+    (setq x (logxor x (ash x -27)))
+    (setq *dev-rand-state* x)
+    (wrap 64 (* x #x2545F4914F6CDD1D))))
+
+(declaim (notinline fd-close-extra))
+(defun fd-close-extra (fd kind)
+  "hook for kobj.lisp to clean up kqueue/jitshm/blockpool/shm descriptors on close"
+  (declare (type u64 fd kind) (ignorable fd kind))
+  nil)
 
 ;; the writable mounts: "/savedataN" is the host-fs directory kept at *mount-path* + 256 N (its
 ;; length in *mount-len*, 0 when not mounted); "/data" is mount +data-mount+, past them, the host-fs
@@ -878,14 +908,35 @@
           do (when (and (< fd 0) (= (aref *fd-host* i) 0)) (setq fd i)))
     fd))
 
+(defun dev-kind-of (path)
+  "virtual device kind for /dev/* guest PATH -> +fd-dev-*+, or 0 when not a virtual device"
+  (declare (type u64 path))
+  (cond ((not (bytes= path "/dev/")) 0)
+        ((or (and (bytes= (+ path 5) "dmem0") (= (mem-read 8 (+ path 10)) 0))
+             (and (bytes= (+ path 5) "dmem1") (= (mem-read 8 (+ path 10)) 0))
+             (and (bytes= (+ path 5) "dmem2") (= (mem-read 8 (+ path 10)) 0))
+             (and (bytes= (+ path 5) "dmem") (= (mem-read 8 (+ path 9)) 0)))
+         +fd-dev-dmem+)
+        ((and (bytes= (+ path 5) "null") (= (mem-read 8 (+ path 9)) 0)) +fd-dev-null+)
+        ((and (bytes= (+ path 5) "zero") (= (mem-read 8 (+ path 9)) 0)) +fd-dev-zero+)
+        ((or (and (bytes= (+ path 5) "urandom") (= (mem-read 8 (+ path 12)) 0))
+             (and (bytes= (+ path 5) "random") (= (mem-read 8 (+ path 11)) 0)))
+         +fd-dev-rand+)
+        ((and (bytes= (+ path 5) "notification0") (= (mem-read 8 (+ path 18)) 0)) +fd-dev-notif+)
+        ((and (bytes= (+ path 5) "console") (= (mem-read 8 (+ path 12)) 0)) +fd-dev-null+)
+        (t 0)))
+
 (defun file-open (path flags)
   "open guest path PATH (FreeBSD's open flags: O_WRONLY 1, O_RDWR 2, O_APPEND 8, O_CREAT #x200,
    O_TRUNC #x400, O_EXCL #x800) -> a descriptor, or a negative errno"
   (declare (type u64 path flags))
-  (let* ((top *stage-top*) (m (mount-of path)) (fd (fd-free)) (r -2))
-    (declare (type (signed-byte 32) fd) (type (signed-byte 64) r))
+  (let* ((top *stage-top*) (dk (dev-kind-of path)) (m (if (= dk 0) (mount-of path) -1)) (fd (fd-free)) (r -2))
+    (declare (type (signed-byte 32) fd) (type (signed-byte 64) r) (type u64 dk))
     (cond
       ((< fd 0) (setq r -24))                                     ; EMFILE
+      ((/= dk 0)
+       (setf (aref *fd-host* fd) 1 (aref *fd-pos* fd) 0 (aref *fd-size* fd) 0 (aref *fd-kind* fd) dk)
+       (setq r fd))
       ((>= m 0)
        (let* ((p (fs-path path (wrap 32 m)))
               (hf (logior (logand flags 3) (if (logbitp 9 flags) #o100 0) (if (logbitp 11 flags) #o200 0)
@@ -940,16 +991,39 @@
 (defun file-read (fd buf n off)
   "N bytes of FD at OFF into BUF -> the bytes read"
   (declare (type u64 fd buf n off))
-  (let ((r (if (= (aref *fd-kind* fd) +fd-fs+)
-               (if (< (host-fs-seek (fd-h fd) off 0) 0) -1 (host-fs-read (fd-h fd) (wrap 32 buf) n))
-               (host-file-read (fd-h fd) off (wrap 32 buf) (wrap 32 (min n #xFFFFFFFF))))))
-    (if (< r 0) 0 r)))
+  (let ((k (aref *fd-kind* fd)))
+    (declare (type u64 k))
+    (cond ((= k +fd-dev-null+) 0)
+          ((= k +fd-dev-zero+) (kmem-zero buf n) n)
+          ((= k +fd-dev-rand+)
+           (let ((i 0))
+             (declare (type u64 i))
+             (loop while (<= (+ i 8) n) do (mem-write 64 (+ buf i) (dev-rand-next) :le) (setq i (+ i 8)))
+             (when (< i n)
+               (let ((rv (dev-rand-next)))
+                 (declare (type u64 rv))
+                 (loop while (< i n) do
+                   (mem-write 8 (+ buf i) (logand rv #xFF))
+                   (setq rv (ash rv -8) i (+ i 1)))))
+             n))
+          ((>= k +fd-dev-dmem+) 0)
+          (t (let ((r (if (= k +fd-fs+)
+                          (if (< (host-fs-seek (fd-h fd) off 0) 0) -1 (host-fs-read (fd-h fd) (wrap 32 buf) n))
+                          (host-file-read (fd-h fd) off (wrap 32 buf) (wrap 32 (min n #xFFFFFFFF))))))
+               (if (< r 0) 0 r))))))
 
 (defun file-write (fd buf n off)
   "N bytes of BUF to FD at OFF -> the bytes written, or a kernel error (EBADF for an /app0 file)"
   (declare (type u64 fd buf n off))
   (cond ((or (= fd 1) (= fd 2)) (host-write-bytes (wrap 32 buf) (wrap 32 n)) n)
-        ((not (and (fd-ok fd) (= (aref *fd-kind* fd) +fd-fs+))) (kerr -9))
+        ((not (fd-ok fd)) (kerr -9))
+        ((or (= (aref *fd-kind* fd) +fd-dev-null+) (= (aref *fd-kind* fd) +fd-dev-zero+)) n)
+        ((= (aref *fd-kind* fd) +fd-dev-notif+)
+         (when (> n #x2D)
+           (let ((msg (wrap 32 (+ buf #x2D))))
+             (say 0 "notification: " (text msg (cstr-len msg (wrap 32 (min 1023 (- n #x2E))))))))
+         n)
+        ((/= (aref *fd-kind* fd) +fd-fs+) (kerr -9))
         (t (let ((r (if (< (host-fs-seek (fd-h fd) off 0) 0) -5 (host-fs-write (fd-h fd) (wrap 32 buf) n))))
              (if (< r 0) (kerr (fs-errno r)) r)))))
 
@@ -966,13 +1040,16 @@
 (defun fd-close (fd)
   (declare (type u64 fd))
   (if (fd-ok fd)
-      (progn (cond ((fd-shared-p fd))                        ; a dup's: the other keeps the host's
-                   ((= (aref *fd-kind* fd) +fd-fs+) (host-fs-close (fd-h fd)))
-                   ((= (aref *fd-kind* fd) +fd-dirent+))
-                   ((= (aref *fd-kind* fd) +fd-sock+) (net-close (fd-h fd)) (onet-woken))
-                   (t (host-file-close (fd-h fd))))
-             (setf (aref *fd-host* fd) 0)
-             0)
+      (let ((k (aref *fd-kind* fd)))
+        (declare (type u64 k))
+        (cond ((fd-shared-p fd))                        ; a dup's: the other keeps the host's
+              ((= k +fd-fs+) (host-fs-close (fd-h fd)))
+              ((= k +fd-dirent+))
+              ((= k +fd-sock+) (net-close (fd-h fd)) (onet-woken))
+              ((>= k +fd-dev-dmem+) (fd-close-extra fd k))
+              (t (host-file-close (fd-h fd))))
+        (setf (aref *fd-host* fd) 0)
+        0)
       (kerr -9)))
 
 (defun fd-read-at (fd buf n)

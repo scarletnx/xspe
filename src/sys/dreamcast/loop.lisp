@@ -18,25 +18,31 @@
   (setq *code-overflow* 0)
   (dotimes (i 4194304) (setf (aref *code-lines* i) 0))
   (sched-reset)
+  (sh4io-reset)
   (holly-reset)
   (pvr-reset)
   (aica-reset)
   (maple-reset)
   (gdrom-reset)
+  (flash-reset)
   (bios-reset)
   nil)
 
 (defun dreamcast-boot ()
-  "Start the SH-4 CPU: cold reset at 0xA0000000 when a real Boot ROM is loaded, else HLE handoff."
-  (if (> *bios-size* 0)
-      (progn
-        (isa.sh::sh4-start *cpu* #xA0000000 0)
-        (setf (sh-vbr *cpu*) 0))
-      (let ((sp (if (/= *dc-disc-open* 0) #x8C00F400 #x8CFFFF00)))
-        (declare (type u32 sp))
-        (isa.sh::sh4-start *cpu* *entry* sp)
-        (setf (sh-vbr *cpu*) (if (/= *dc-disc-open* 0) #x8C00F400 #x8C000000))
-        (bios-install-hle)))
+  "Start the SH-4 CPU: cold reset at 0xA0000000 in LLE or when a real Boot ROM is loaded, else HLE handoff."
+  (build-case
+    (:lle
+     (isa.sh::sh4-reset *cpu*))
+    (t
+     (if (> *bios-size* 0)
+         (progn
+           (isa.sh::sh4-start *cpu* #xA0000000 0)
+           (setf (sh-vbr *cpu*) 0))
+         (let ((sp (if (/= *dc-disc-open* 0) #x8C00F400 #x8CFFFF00)))
+           (declare (type u32 sp))
+           (isa.sh::sh4-start *cpu* *entry* sp)
+           (setf (sh-vbr *cpu*) (if (/= *dc-disc-open* 0) #x8C00F400 #x8C000000))
+           (bios-install-hle)))))
   nil)
 
 (declaim (type (simple-array u32 (32)) *dc-pc-ring*)
@@ -49,11 +55,14 @@
   (declare (type sh cpu) (type u32 cpi))
   (setf (aref *dc-pc-ring* (logand *dc-pc-idx* 31)) (sh-pc cpu))
   (setq *dc-pc-idx* (wrap 32 (+ *dc-pc-idx* 1)))
-  (when (= *bios-size* 0)
-    (let ((pa (logand (sh-pc cpu) #x1FFFFFFF)))
-      (declare (type u32 pa))
-      (when (and (>= pa +bios-stub-sysinfo+) (<= pa +bios-stub-system+) (= (logand pa #xF) 0))
-        (dc-bios-syscall cpu pa))))
+  (build-case
+    (:lle nil)
+    (t
+     (when (= *bios-size* 0)
+       (let ((pa (logand (sh-pc cpu) #x1FFFFFFF)))
+         (declare (type u32 pa))
+         (when (and (>= pa +bios-stub-sysinfo+) (<= pa +bios-stub-system+) (= (logand pa #xF) 0))
+           (dc-bios-syscall cpu pa))))))
   (isa.sh::sh4-step cpu)
   (setq *insns* (wrap 64 (+ *insns* 1)))
   (setq *now* (+ *now* cpi))

@@ -95,13 +95,15 @@
     (= r 1)))
 
 (defun hle-patch-module (m)
-  "when module M is libc.prx: each essential exported function (STT_FUNC, at least 5 bytes long,
-   listed in *LIBC-PATCH-NIDS*) the HLE defines (not a TODO) begins with JMP rel32 to its thunk.
-   Non-essential libc helpers are left untouched in libc.prx and used only as fallbacks when no
-   loaded guest module exports the NID. One whose address another intercepted export shares is left
-   as it is (a PS5 game's libc.prx can be stubs that share one address)."
+  "when building with :hle and module M is libc.prx: each essential exported function (STT_FUNC, at
+   least 5 bytes long, listed in *LIBC-PATCH-NIDS*) the HLE defines (not a TODO) begins with JMP
+   rel32 to its thunk. Non-essential libc helpers are left untouched in libc.prx and used only as
+   fallbacks when no loaded guest module exports the NID. In mle mode (:hle off), shipped libc.prx
+   runs unmodified as guest code on the Orbis kernel syscalls and services. One whose address
+   another intercepted export shares is left as it is (a PS5 game's libc.prx can be stubs that
+   share one address)."
   (declare (type u32 m))
-  (when (guest-str= (aref *mod-name* m) (aref *mod-namelen* m) "libc.prx")
+  (when (and (build-has :hle) (guest-str= (aref *mod-name* m) (aref *mod-namelen* m) "libc.prx"))
     (let ((k 0) (shared 0))
       (declare (type u32 k shared))
       (dotimes (i (floor (aref *mod-symsz* m) (guest-sizeof oelf-sym)))

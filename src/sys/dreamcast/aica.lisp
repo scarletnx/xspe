@@ -28,6 +28,18 @@
 (declaim (type (simple-array u32 (64)) *aica-adpcm-pos*))
 (defparameter *aica-adpcm-pos* (make-array 64 :element-type 'u32 :initial-element 0))
 
+(declaim (type (simple-array s32 (64)) *aica-adpcm-loop-last* *aica-adpcm-loop-step*)
+         (type (simple-array u8 (64)) *aica-adpcm-loop-saved*)
+         (type (simple-array u32 (64)) *aica-lfo-phase*)
+         (type u32 *aica-noise-lfsr* *aica-rtc-sub* *aica-vreg*))
+(defparameter *aica-adpcm-loop-last* (make-array 64 :element-type 's32 :initial-element 0))
+(defparameter *aica-adpcm-loop-step* (make-array 64 :element-type 's32 :initial-element 127))
+(defparameter *aica-adpcm-loop-saved* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *aica-lfo-phase* (make-array 64 :element-type 'u32 :initial-element 0))
+(defparameter *aica-noise-lfsr* #x0001)
+(defparameter *aica-rtc-sub* 0)
+(defparameter *aica-vreg* 0)
+
 ;;; Yamaha's ADPCM: the step goes by 0.9, 1.2, 1.6, 2.0 or 2.4
 (defadpcm aica
   (:step 127 24576)
@@ -120,15 +132,21 @@
 
 (defdevice aica :size #x8000 :order :le :lanes t :aligned t
   :rest (aica-rows-read off) :rest-write ((aica-rows-write off v mask)))
-(defdevreg aica mvol #x2800 :var *aica-mvol* :reset 15 :keep 15)
+;; 2800h: MVOL[3:0], VER[7:4], DAC18B[8], MEM8MB[9], MONO[15] *(unverified: from [WASHDC])*
+(defdevreg aica mvol #x2800 :var *aica-mvol* :reset 15 :keep #x830F)
 (defdevreg aica ring #x2804 :keep 0 :read (aica-ring)
   :write ((aica-ring-set (logior (logandc2 (aica-ring) mask) written))))
 (defdevreg aica mslc #x280C :var *aica-mslc* :keep #xFFFF)
-;; the loop flag of the channel that MSLC names: a read clears it, and so does a narrow write, which reads the word
-(defdevreg aica loop #x2810 :access :ro :read (aica-loop-flag) :read-acts t
-  :write ((unless (= mask #xFFFFFFFF) (aica-loop-flag))))
+;; 2810h: LP[15] (cleared on read), SGC[14:13] (EG state), EG[12:0] (AEG or FEG per AFSEL)
+(defdevreg aica loop #x2810 :access :ro :read (aica-slot-monitor) :read-acts t
+  :write ((unless (= mask #xFFFFFFFF) (aica-slot-monitor))))
 (defdevreg aica position #x2814 :access :ro
   :read (ldb (byte 16 16) (aref *aica-ch-phase* (ldb (byte 6 8) *aica-mslc*))))
+;; 2880h..2888h: AICA internal Wave-DMA (DMEA / DRGA / DGATE / DDIR / DEXE / DLG) *(unverified: from [WASHDC])*
+(defdevreg aica dmea  #x2880 :var *aica-dmea*  :keep #x007FFFFC)
+(defdevreg aica drga  #x2884 :var *aica-drga*  :keep #x7FFC)
+(defdevreg aica dctrl #x2888 :var *aica-dctrl* :keep #x7FFF
+  :write ((when (logbitp 12 written) (aica-wave-dma))))
 (defdevreg aica tima #x2890 :var *aica-tima* :keep #x7FF)
 (defdevreg aica timb #x2894 :var *aica-timb* :keep #x7FF)
 (defdevreg aica timc #x2898 :var *aica-timc* :keep #x7FF)
@@ -144,8 +162,12 @@
 (defdevreg aica mcipd #x28B8 :var *aica-mcipd* :access :ro
   :write ((when (logbitp 5 written) (setq *aica-mcipd* (logior *aica-mcipd* 32)) (aica-update-irqs))))
 (defdevreg aica mcire #x28BC :keep 0 :write ((setq *aica-mcipd* (logandc2 *aica-mcipd* written)) (aica-update-irqs)))
+;; 2C00h: bit 0 = ARMRST, bits 9..8 = VREG (video cable type mirrored by Boot ROM)
 (defdevreg aica arm-rst #x2C00 :var *aica-arm-rst* :reset 1 :keep 1
-  :write ((when (and (= old 1) (evenp v)) (aica-arm-reset)) (setq *aica-armed* (logxor (logand v 1) 1))))
+  :read (logior *aica-arm-rst* (ash (logand *aica-vreg* 3) 8))
+  :write ((setq *aica-vreg* (ldb (byte 2 8) v))
+          (when (and (= old 1) (evenp v)) (aica-arm-reset))
+          (setq *aica-armed* (logxor (logand v 1) 1))))
 (defdevreg aica fiq-pend #x2D00 :var *aica-fiq-pend* :access :ro)
 (defdevreg aica fiq-end #x2D04 :keep 0 :write ((setq *aica-fiq-pend* 0) (aica-update-irqs)))
 (define-device-access aica :parts (aica-part-read aica-part-write))
@@ -153,9 +175,9 @@
 ;; the clock, which is set only while its last register lets it
 (defdevice aica-rtc :size 16 :order :le :lanes t :aligned t)
 (defdevreg aica-rtc hi 0 :var *aica-rtc-hi* :reset #x5000 :access :ro
-  :write ((when (= *aica-rtc-en* 1) (setq *aica-rtc-hi* v))))
+  :write ((when (= *aica-rtc-en* 1) (setq *aica-rtc-hi* (logand v #xFFFF)))))
 (defdevreg aica-rtc lo 4 :var *aica-rtc-lo* :access :ro
-  :write ((when (= *aica-rtc-en* 1) (setq *aica-rtc-lo* v))))
+  :write ((when (= *aica-rtc-en* 1) (setq *aica-rtc-lo* (logand v #xFFFF) *aica-rtc-sub* 0))))
 (defdevreg aica-rtc en 8 :var *aica-rtc-en* :keep 1)
 (define-device-access aica-rtc :parts (aica-rtc-part-read aica-rtc-part-write))
 
@@ -240,7 +262,11 @@
     (setf (aref *aica-ch-phase* i) 0)
     (setf (aref *aica-adpcm-last* i) 0)
     (setf (aref *aica-adpcm-step* i) 127)
-    (setf (aref *aica-adpcm-pos* i) 0))
+    (setf (aref *aica-adpcm-pos* i) 0)
+    (setf (aref *aica-adpcm-loop-last* i) 0)
+    (setf (aref *aica-adpcm-loop-step* i) 127)
+    (setf (aref *aica-adpcm-loop-saved* i) 0)
+    (setf (aref *aica-lfo-phase* i) 0))
   (dotimes (i 18) (setf (aref *aica-ef-regs* i) 0))
   (dotimes (i 128) (setf (aref *aica-dsp-coef* i) 0 (aref *aica-dsp-temp* i) 0))
   (dotimes (i 64) (setf (aref *aica-dsp-madrs* i) 0))
@@ -248,7 +274,9 @@
   (dotimes (i 32) (setf (aref *aica-dsp-mems* i) 0))
   (dotimes (i 16) (setf (aref *aica-dsp-mixs* i) 0 (aref *aica-dsp-efreg* i) 0))
   (setf (aref *aica-dsp-exts* 0) 0 (aref *aica-dsp-exts* 1) 0
-        *aica-rbp* 0 *aica-rbl* 0 *aica-dsp-mdec* 0 *aica-dsp-active* 0)
+        *aica-rbp* 0 *aica-rbl* 0 *aica-dsp-mdec* 0 *aica-dsp-active* 0
+        *aica-noise-lfsr* #x0001 *aica-rtc-sub* 0
+        *aica-vreg* (machine-model-value dreamcast :cable-type))
   (aica-registers-reset)
   (aica-rtc-registers-reset)
   (setf *aica-armed* 0
@@ -295,6 +323,10 @@
                   (aref *aica-adpcm-last* ch) 0
                   (aref *aica-adpcm-step* ch) 127
                   (aref *aica-adpcm-pos* ch) 0
+                  (aref *aica-adpcm-loop-last* ch) 0
+                  (aref *aica-adpcm-loop-step* ch) 127
+                  (aref *aica-adpcm-loop-saved* ch) 0
+                  (aref *aica-lfo-phase* ch) 0
                   (aref *aica-eg-state* ch) (if (or (= ar 0) (>= ar 31)) 1 0)
                   (aref *aica-eg-val* ch) (if (or (= ar 0) (>= ar 31)) 0 1023)
                   (aref *aica-feg-state* ch) 0
@@ -310,22 +342,34 @@
 (defmacro aica-chreg (ch n) `(aref *aica-ch-regs* (+ (ash ,ch 5) ,n)))
 (defun aica-pcms (ch) (declare (type u32 ch)) (ldb (byte 2 7) (aica-chreg ch 0)))
 (defun aica-lpctl (ch) (declare (type u32 ch)) (ldb (byte 1 9) (aica-chreg ch 0)))
+(defun aica-ssctl (ch) (declare (type u32 ch)) (ldb (byte 1 10) (aica-chreg ch 0)))
 (defun aica-lsa (ch) (declare (type u32 ch)) (logand (aica-chreg ch 2) #xFFFF))
 (defun aica-lea (ch) (declare (type u32 ch)) (logand (aica-chreg ch 3) #xFFFF))
 (defun aica-isel (ch) (declare (type u32 ch)) (logand (aica-chreg ch 8) #xF))
 (defun aica-imxl (ch) (declare (type u32 ch)) (ldb (byte 4 4) (aica-chreg ch 8)))
 
+(defun aica-noise-sample ()
+  "Advance 16-bit Galois LFSR white noise generator for AICA SSCTL=1 channels."
+  (let* ((x *aica-noise-lfsr*)
+         (bit (logand x 1))
+         (nxt (logxor (ash x -1) (if (= bit 1) #xB400 0))))
+    (declare (type u32 x bit nxt))
+    (setq *aica-noise-lfsr* (if (= nxt 0) #x0001 nxt))
+    (if (= bit 1) 16384 -16384)))
+
 (defun aica-fetch-sample (ch)
-  "the sample of channel CH at its phase, 0 once it has ended: 16 or 8 bits, or 4-bit ADPCM decoded up to it"
+  "the sample of channel CH at its phase, 0 once it has ended: 16 or 8 bits, 4-bit ADPCM, or LFSR noise"
   (declare (type u32 ch))
   (let ((sa (logand (logior (ash (logand (aica-chreg ch 0) #x7F) 16) (logand (aica-chreg ch 1) #xFFFF)) #x001FFFFF))
         (pcms (aica-pcms ch))
+        (ssctl (aica-ssctl ch))
         (sidx (ash (aref *aica-ch-phase* ch) -16))
         (sample 0))
-    (declare (type u32 sa pcms sidx) (type s32 sample))
+    (declare (type u32 sa pcms ssctl sidx) (type s32 sample))
     (when (/= (aref *aica-ch-active* ch) 0)
       (setq sample
             (cond
+              ((= ssctl 1) (aica-noise-sample))
               ((= pcms 0)
                (let* ((addr (+ sa (* 2 sidx)))
                       (v (mem-read 16 (+ +aica-ram+ (logand addr #x001FFFFE)) :le)))
@@ -337,13 +381,19 @@
                  (declare (type u32 addr) (type u8 v))
                  (ash (if (>= v 128) (- (the s32 v) 256) (the s32 v)) 8)))
               (t
-               ;; Yamaha AICA 4-bit ADPCM: low nibble first (even pos), high nibble second (odd pos)
+               ;; Yamaha AICA 4-bit ADPCM: low nibble first (even pos), high nibble second (odd pos);
+               ;; capture predictor/step when passing LSA for click-free looped ADPCM (PCMS=2/3).
                (let ((pos (aref *aica-adpcm-pos* ch))
                      (last (aref *aica-adpcm-last* ch))
-                     (step (aref *aica-adpcm-step* ch)))
-                 (declare (type u32 pos) (type s32 last step))
+                     (step (aref *aica-adpcm-step* ch))
+                     (lsa (aica-lsa ch)))
+                 (declare (type u32 pos lsa) (type s32 last step))
                  (loop
                    (when (> pos sidx) (return last))
+                   (when (and (= pos lsa) (= (aref *aica-adpcm-loop-saved* ch) 0))
+                     (setf (aref *aica-adpcm-loop-last* ch) last
+                           (aref *aica-adpcm-loop-step* ch) step
+                           (aref *aica-adpcm-loop-saved* ch) 1))
                    (let ((b (mem-read 8 (+ +aica-ram+ (logand (+ sa (ash pos -1)) #x001FFFFF)))))
                      (declare (type u8 b))
                      (adpcm-decode aica (if (logbitp 0 pos) (ash b -4) b) last step)
@@ -702,7 +752,12 @@
            (:branch (:while (= (aica-lpctl ch) 1))
                     (:branch (:while (/= (aref *aica-ch-active* ch) 0))    ; an ended channel keeps its play position
                              (:set (aref *aica-ch-phase* ch) (ash (aica-lsa ch) 16)))
-                    (:while (or (= (aica-pcms ch) 2) (= (aica-lsa ch) 0)))
+                    (:while (>= (aica-pcms ch) 2))
+                    (:branch (:while (and (= (aica-pcms ch) 3) (= (aref *aica-adpcm-loop-saved* ch) 1)))
+                             (:set (aref *aica-adpcm-pos* ch) (aica-lsa ch))
+                             (:set (aref *aica-adpcm-last* ch) (aref *aica-adpcm-loop-last* ch))
+                             (:set (aref *aica-adpcm-step* ch) (aref *aica-adpcm-loop-step* ch)))
+                    (:while (or (= (aica-pcms ch) 2) (= (aref *aica-adpcm-loop-saved* ch) 0)))
                     (:set (aref *aica-adpcm-pos* ch) 0)
                     (:set (aref *aica-adpcm-last* ch) 0)
                     (:set (aref *aica-adpcm-step* ch) 127))
@@ -741,9 +796,24 @@
 (defsoundchip aica :divider 1 :step (aica-voices-step) :out ((aica-mix-left) (aica-mix-right))
   :voices (aica-slot aica-cdda aica-effects aica-return) :latch (*aica-suml* *aica-sumr*))
 
+(defun aica-tick-rtc ()
+  "Advance the 1 Hz AICA Real-Time Clock every 44,100 samples when writes are locked (*aica-rtc-en* = 0)."
+  (setq *aica-rtc-sub* (+ *aica-rtc-sub* 1))
+  (when (>= *aica-rtc-sub* 44100)
+    (setq *aica-rtc-sub* 0)
+    (when (= *aica-rtc-en* 0)
+      (let ((sec (wrap 32 (+ (logior (ash (logand *aica-rtc-hi* #xFFFF) 16)
+                                     (logand *aica-rtc-lo* #xFFFF))
+                             1))))
+        (declare (type u32 sec))
+        (setq *aica-rtc-hi* (ldb (byte 16 16) sec)
+              *aica-rtc-lo* (ldb (byte 16 0) sec)))))
+  nil)
+
 (defun aica-sample-event ()
-  "Main AICA sample event: tick timers, step ARM7DI, a clock of the voices, the master volume, push core:audio."
+  "Main AICA sample event: tick timers & RTC, step ARM7DI, clock voices, apply MVOL/MONO, push core:audio."
   (aica-tick-timers)
+  (aica-tick-rtc)
   (when (= *aica-arm-rst* 0)
     (dotimes (k 64)
       (isa.a32::arm-step *aica-cpu*)))
@@ -752,9 +822,16 @@
   (let ((mvol (aref *aica-db-gain* (logand *aica-mvol* 15))))
     (declare (type s32 mvol))
     (aica-voices-step)
-    (setq *aica-last-l* (min 32767 (max -32768 (ash (* (aica-mix-left) mvol) -8)))
-          *aica-last-r* (min 32767 (max -32768 (ash (* (aica-mix-right) mvol) -8)))
-          *aica-samples* (+ *aica-samples* 1)))
+    (let ((ml (aica-mix-left))
+          (mr (aica-mix-right)))
+      (declare (type s32 ml mr))
+      (when (logbitp 15 *aica-mvol*) ; MONO downmix
+        (let ((avg (ash (+ ml mr) -1)))
+          (declare (type s32 avg))
+          (setq ml avg mr avg)))
+      (setq *aica-last-l* (min 32767 (max -32768 (ash (* ml mvol) -8)))
+            *aica-last-r* (min 32767 (max -32768 (ash (* mr mvol) -8)))
+            *aica-samples* (+ *aica-samples* 1))))
   (when (= *aica-out* 0)
     (setq *aica-out* (if (and (= *audio-on* 1) (= (aout-start 44100) 1)) 1 2))
     (when (= *aica-out* 1) (aud-rs-set *aica-rs* 44100 (aout-rate) (aout-rule 0))))
@@ -773,12 +850,46 @@
   (setq *aica-rbp* (logand v #xFFF) *aica-rbl* (ldb (byte 2 13) v))
   nil)
 
-(defun aica-loop-flag ()
-  "bit 15: the channel that MSLC names has passed its loop's end since the last time this was asked"
-  (let* ((ch (ldb (byte 6 8) *aica-mslc*)) (lp (aref *aica-ch-lp* ch)))
-    (declare (type u32 ch) (type u8 lp))
+(defun aica-slot-monitor ()
+  "0x2810: LP[15] (cleared on read), SGC[14:13] (EG state 0..3), EG[12:0] (AEG or FEG per MSLC.AFSEL)."
+  (let* ((ch (ldb (byte 6 8) *aica-mslc*))
+         (afsel (ldb (byte 1 14) *aica-mslc*))
+         (lp (aref *aica-ch-lp* ch))
+         (sgc (logand (aref *aica-eg-state* ch) 3))
+         (eg (if (= afsel 1)
+                 (logand (wrap 32 (aref *aica-feg-val* ch)) #x1FFF)
+                 (logand (wrap 32 (aref *aica-eg-val* ch)) #x3FF))))
+    (declare (type u32 ch eg) (type u8 afsel lp sgc))
     (setf (aref *aica-ch-lp* ch) 0)
-    (ash (the u32 lp) 15)))
+    (logior (ash (the u32 lp) 15) (ash (the u32 sgc) 13) eg)))
+
+(defun aica-wave-dma ()
+  "Execute AICA internal Wave-DMA (DMEA <-> DRGA, DDIR bit 13, DGATE bit 14, DLG bits 11..0) *(unverified: from [WASHDC])*."
+  (let* ((dmea (logand *aica-dmea* #x001FFFFC))
+         (drga (logand *aica-drga* #x7FFC))
+         (dgate (ldb (byte 1 14) *aica-dctrl*))
+         (ddir  (ldb (byte 1 13) *aica-dctrl*))
+         (words (max 1 (logand *aica-dctrl* #xFFF))))
+    (declare (type u32 dmea drga words) (type u8 dgate ddir))
+    (dotimes (i words)
+      (let ((ra (logand (+ dmea (* i 4)) #x001FFFFC))
+            (ga (logand (+ drga (* i 4)) #x7FFC)))
+        (declare (type u32 ra ga))
+        (cond
+          ((= dgate 1)
+           (if (= ddir 0)
+               (aica-rows-write ga 0 #xFFFFFFFF)
+               (mem-write 32 (+ +aica-ram+ ra) 0 :le)))
+          ((= ddir 0)
+           (aica-rows-write ga (mem-read 32 (+ +aica-ram+ ra) :le) #xFFFFFFFF))
+          (t
+           (mem-write 32 (+ +aica-ram+ ra) (aica-rows-read ga) :le)))))
+    (setq *aica-dctrl* (logandc2 *aica-dctrl* #x1000))
+    ;; Bit 4 of SCIPD/MCIPD is AICA DMA completion interrupt
+    (setq *aica-scipd* (logior *aica-scipd* #x10)
+          *aica-mcipd* (logior *aica-mcipd* #x10))
+    (aica-update-irqs))
+  nil)
 
 (defun aica-dsp-step-written (old new)
   "the DSP runs while a step of its program is not 0: they are counted"

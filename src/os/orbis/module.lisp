@@ -36,10 +36,10 @@
 
 (in-package :os.orbis)
 
-(defconstant +max-modules+ 32)
-(defconstant +max-libs+ 1024)
+(defconstant +max-modules+ 64)
+(defconstant +max-libs+ 2048)
 
-;; dynamic tags
+;; dynamic tags (PS4 Orbis & PS5 Prospero extensions; [SHADPS4], [KYTYPS5], *(unverified: from [PROSPERITY])*)
 (defconstant dt-init #x0C)
 (defconstant dt-fini #x0D)
 (defconstant dt-init-array #x19)
@@ -48,19 +48,27 @@
 (defconstant dt-fini-arraysz #x1C)
 (defconstant dt-preinit-array #x20)
 (defconstant dt-preinit-arraysz #x21)
+(defconstant dt-sce-fingerprint #x61000007)
+(defconstant dt-sce-filename #x61000009)
 (defconstant dt-sce-module-info #x6100000D)
 (defconstant dt-sce-needed-module #x6100000F)
+(defconstant dt-sce-module-attr #x61000011)
 (defconstant dt-sce-export-lib #x61000013)
 (defconstant dt-sce-import-lib #x61000015)
+(defconstant dt-sce-export-lib-attr #x61000017)
+(defconstant dt-sce-import-lib-attr #x61000019)
 (defconstant dt-sce-hash #x61000025)
 (defconstant dt-sce-pltgot #x61000027)
 (defconstant dt-sce-jmprel #x61000029)
+(defconstant dt-sce-pltrel #x6100002B)
 (defconstant dt-sce-pltrelsz #x6100002D)
 (defconstant dt-sce-rela #x6100002F)
 (defconstant dt-sce-relasz #x61000031)
+(defconstant dt-sce-relaent #x61000033)
 (defconstant dt-sce-strtab #x61000035)
 (defconstant dt-sce-strsz #x61000037)
 (defconstant dt-sce-symtab #x61000039)
+(defconstant dt-sce-syment #x6100003B)
 (defconstant dt-sce-symtabsz #x6100003F)
 ;; the PS5's format: the standard tags of the tables, the modules' and libraries' own
 (defconstant dt-pltrelsz #x02)
@@ -71,10 +79,13 @@
 (defconstant dt-relasz #x08)
 (defconstant dt-strsz #x0A)
 (defconstant dt-jmprel #x17)
+(defconstant dt-sce-module-attr-1 #x61000041)
 (defconstant dt-sce-module-info-1 #x61000043)
 (defconstant dt-sce-needed-module-1 #x61000045)
 (defconstant dt-sce-export-lib-1 #x61000047)
 (defconstant dt-sce-import-lib-1 #x61000049)
+(defconstant dt-sce-export-lib-attr-1 #x6100004B)
+(defconstant dt-sce-import-lib-attr-1 #x6100004D)
 
 ;; the module table: one row per module, a column per field (guest addresses
 ;; are absolute; the tables' are into the copied dynamic library data)
@@ -86,11 +97,17 @@
 
 (define-module-table
   *mod-base* *mod-end* *mod-type* *mod-entry* *mod-name* *mod-namelen*
-  *mod-init* *mod-fini* *mod-init-array* *mod-init-arraysz* *mod-preinit-array* *mod-preinit-arraysz*
+  *mod-init* *mod-fini* *mod-init-array* *mod-init-arraysz* *mod-fini-array* *mod-fini-arraysz*
+  *mod-preinit-array* *mod-preinit-arraysz* *mod-module-attr*
   *mod-strtab* *mod-strsz* *mod-symtab* *mod-symsz* *mod-rela* *mod-relasz* *mod-jmprel* *mod-jmprelsz*
   *mod-pltgot* *mod-procparam* *mod-moduleparam* *mod-ehhdr* *mod-ehhdrsz* *mod-text* *mod-textsz*
+  *mod-data* *mod-datasz*
   *mod-tls-image* *mod-tls-filesz* *mod-tls-memsz* *mod-tls-align* *mod-tls-modid* *mod-tls-offset*
   *mod-started*)
+
+;; 20-byte module fingerprints (DT_SCE_FINGERPRINT), indexed by (+ (* m 20) i)
+(declaim (type (simple-array u8 (1280)) *mod-fp*))
+(defparameter *mod-fp* (make-array 1280 :element-type 'u8 :initial-element 0))
 
 (declaim (type u32 *mod-count* *lib-count*) (type u64 *mod-next*))
 (defparameter *mod-count* 0)
@@ -102,16 +119,16 @@
 (defconstant lib-export 1)
 (defconstant lib-needed-module 2)
 (defconstant lib-own-module 3)
-(declaim (type (simple-array u64 (1024)) *lib-name* *lib-hash*)
-         (type (simple-array u32 (1024)) *lib-module* *lib-kind* *lib-id* *lib-version* *lib-namelen*))
+(declaim (type (simple-array u64 (2048)) *lib-name* *lib-hash*)
+         (type (simple-array u32 (2048)) *lib-module* *lib-kind* *lib-id* *lib-version* *lib-namelen*))
 (defparameter *lib-count* 0)
-(defparameter *lib-module* (make-array 1024 :element-type 'u32 :initial-element 0))
-(defparameter *lib-kind* (make-array 1024 :element-type 'u32 :initial-element 0))
-(defparameter *lib-id* (make-array 1024 :element-type 'u32 :initial-element 0))
-(defparameter *lib-version* (make-array 1024 :element-type 'u32 :initial-element 0))
-(defparameter *lib-name* (make-array 1024 :element-type 'u64 :initial-element 0))
-(defparameter *lib-namelen* (make-array 1024 :element-type 'u32 :initial-element 0))
-(defparameter *lib-hash* (make-array 1024 :element-type 'u64 :initial-element 0))
+(defparameter *lib-module* (make-array 2048 :element-type 'u32 :initial-element 0))
+(defparameter *lib-kind* (make-array 2048 :element-type 'u32 :initial-element 0))
+(defparameter *lib-id* (make-array 2048 :element-type 'u32 :initial-element 0))
+(defparameter *lib-version* (make-array 2048 :element-type 'u32 :initial-element 0))
+(defparameter *lib-name* (make-array 2048 :element-type 'u64 :initial-element 0))
+(defparameter *lib-namelen* (make-array 2048 :element-type 'u32 :initial-element 0))
+(defparameter *lib-hash* (make-array 2048 :element-type 'u64 :initial-element 0))
 
 (defun module-reset ()
   (setq *mod-count* 0 *mod-next* +module-base+ *lib-count* 0))
@@ -119,13 +136,16 @@
 (defmacro define-module-clear (&rest names)
   `(defun module-clear (m)
      (declare (type u32 m))
-     (setf ,@(loop for n in names append `((aref ,n m) 0)))))
+     (setf ,@(loop for n in names append `((aref ,n m) 0)))
+     (dotimes (i 20) (setf (aref *mod-fp* (+ (* m 20) i)) 0))
+     nil))
 
 (define-module-clear
   *mod-base* *mod-end* *mod-init* *mod-fini* *mod-init-array* *mod-init-arraysz*
-  *mod-preinit-array* *mod-preinit-arraysz* *mod-strtab* *mod-strsz* *mod-symtab* *mod-symsz*
+  *mod-fini-array* *mod-fini-arraysz* *mod-preinit-array* *mod-preinit-arraysz* *mod-module-attr*
+  *mod-strtab* *mod-strsz* *mod-symtab* *mod-symsz*
   *mod-rela* *mod-relasz* *mod-jmprel* *mod-jmprelsz* *mod-pltgot* *mod-procparam* *mod-moduleparam*
-  *mod-ehhdr* *mod-ehhdrsz* *mod-text* *mod-textsz*
+  *mod-ehhdr* *mod-ehhdrsz* *mod-text* *mod-textsz* *mod-data* *mod-datasz*
   *mod-tls-image* *mod-tls-filesz* *mod-tls-memsz* *mod-tls-align* *mod-tls-modid* *mod-tls-offset*
   *mod-started*)
 
@@ -145,26 +165,28 @@
       (setq *lib-count* (+ i 1)))))
 
 (defun lib-find (m id kind)
-  "the row of module M's library (or module, by KIND) with ID; imports, then exports -> row or -1"
+  "the row of module M's library (or module, by KIND) with ID; exact KIND first, then fallback within
+   the library or module pair so a module that imports and exports the same library ID resolves cleanly"
   (declare (type u32 m id kind))
-  (let ((found -1))
-    (declare (type (signed-byte 32) found))
+  (let ((found -1) (fallback -1))
+    (declare (type (signed-byte 32) found fallback))
     (dotimes (i *lib-count*)
-      (when (and (< found 0) (= (aref *lib-module* i) m) (= (aref *lib-id* i) id)
-                 (if (= kind lib-import)
-                     (or (= (aref *lib-kind* i) lib-import) (= (aref *lib-kind* i) lib-export))
-                     (or (= (aref *lib-kind* i) lib-needed-module) (= (aref *lib-kind* i) lib-own-module))))
-        (setq found i)))
-    ;; an own export may share an id with an import: exports are a second pass
-    found))
+      (when (and (< found 0) (= (aref *lib-module* i) m) (= (aref *lib-id* i) id))
+        (cond ((= (aref *lib-kind* i) kind) (setq found i))
+              ((and (< fallback 0)
+                    (if (or (= kind lib-import) (= kind lib-export))
+                        (or (= (aref *lib-kind* i) lib-import) (= (aref *lib-kind* i) lib-export))
+                        (or (= (aref *lib-kind* i) lib-needed-module) (= (aref *lib-kind* i) lib-own-module))))
+               (setq fallback i)))))
+    (if (>= found 0) found fallback)))
 
 (defun module-dynamic (m dyn data)
   "read the dynamic entries at DYN (in guest memory) into module M's row; DATA is the address
    the tables' values are relative to: the dynamic library data (the PS4's format, DT_SCE_ tags),
    or the module's base (the PS5's, standard tags)"
   (declare (type u32 m) (type u64 dyn data))
-  (let ((first-lib *lib-count*) (stroff 0) (e dyn))
-    (declare (type u64 stroff e))
+  (let ((first-lib *lib-count*) (stroff 0) (fpoff 0) (has-fp 0) (e dyn))
+    (declare (type u64 stroff fpoff e) (type u8 has-fp))
     (loop
       (let ((tag (mem-read 64 e :le)) (v (mem-read 64 (+ e 8) :le)))
         (when (= tag 0) (return))
@@ -172,8 +194,12 @@
               ((= tag dt-fini) (setf (aref *mod-fini* m) v))
               ((= tag dt-init-array) (setf (aref *mod-init-array* m) v))
               ((= tag dt-init-arraysz) (setf (aref *mod-init-arraysz* m) v))
+              ((= tag dt-fini-array) (setf (aref *mod-fini-array* m) v))
+              ((= tag dt-fini-arraysz) (setf (aref *mod-fini-arraysz* m) v))
               ((= tag dt-preinit-array) (setf (aref *mod-preinit-array* m) v))
               ((= tag dt-preinit-arraysz) (setf (aref *mod-preinit-arraysz* m) v))
+              ((= tag dt-sce-fingerprint) (setq fpoff v has-fp 1))
+              ((or (= tag dt-sce-module-attr) (= tag dt-sce-module-attr-1)) (setf (aref *mod-module-attr* m) v))
               ((or (= tag dt-sce-strtab) (= tag dt-strtab)) (setq stroff v))
               ((or (= tag dt-sce-strsz) (= tag dt-strsz)) (setf (aref *mod-strsz* m) v))
               ((or (= tag dt-sce-symtab) (= tag dt-symtab)) (setf (aref *mod-symtab* m) (+ data v)))
@@ -188,6 +214,8 @@
               ((or (= tag dt-sce-needed-module) (= tag dt-sce-needed-module-1)) (lib-add m lib-needed-module v))
               ((or (= tag dt-sce-module-info) (= tag dt-sce-module-info-1)) (lib-add m lib-own-module v)))
         (setq e (+ e 16))))
+    (when (= has-fp 1)
+      (dotimes (i 20) (setf (aref *mod-fp* (+ (* m 20) i)) (mem-read 8 (+ data fpoff i)))))
     (let ((strtab (+ data stroff)))
       (setf (aref *mod-strtab* m) strtab)
       ;; the rows' names: offsets into the string table -> addresses, lengths, hashes
@@ -216,8 +244,11 @@
                  (cond ((= data 1) (setq r fmt-e-nokey))
                        ((and (= data 0) (/= filesz 0)) (setq r fmt-e-format))
                        ((> filesz memsz) (setq r fmt-e-format))
-                       (t (when (and (logbitp 0 (guest-ref oelf-phdr flags ph)) (= (aref *mod-textsz* m) 0))
-                            (setf (aref *mod-text* m) (+ base vaddr) (aref *mod-textsz* m) memsz))
+                       (t (let ((pflags (guest-ref oelf-phdr flags ph)))
+                            (cond ((and (logbitp 0 pflags) (= (aref *mod-textsz* m) 0))
+                                   (setf (aref *mod-text* m) (+ base vaddr) (aref *mod-textsz* m) memsz))
+                                  ((and (logbitp 1 pflags) (= (aref *mod-datasz* m) 0))
+                                   (setf (aref *mod-data* m) (+ base vaddr) (aref *mod-datasz* m) memsz))))
                           (guest-zero (wrap 32 (+ base vaddr)) memsz)
                           (guest-move (wrap 32 (+ base vaddr)) (wrap 32 data) filesz)
                           (say 2 "orbis: segment " (hex (+ base vaddr) 8) " size " (hex memsz 8)

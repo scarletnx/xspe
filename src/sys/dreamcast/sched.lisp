@@ -85,20 +85,23 @@
   (code-range-check (+ #x0C000000 (logand off #x00FFFFFF)) len)
   nil)
 
-(defconstant +ev-spg+ 0)
+(defconstant +ev-spg+  0)
 (defconstant +ev-aica+ 1)
+(defconstant +ev-tmu+  2)
 
-(declaim (notinline pvr-spg-event aica-sample-event))
+(declaim (notinline pvr-spg-event aica-sample-event tmu-event))
 (defun pvr-spg-event () nil)
 (defun aica-sample-event () nil)
+(defun tmu-event () nil)
 
 (defun dc-dispatch-event (slot)
   (declare (type u8 slot))
-  (when (= slot +ev-spg+) (pvr-spg-event))
+  (when (= slot +ev-spg+)  (pvr-spg-event))
   (when (= slot +ev-aica+) (aica-sample-event))
+  (when (= slot +ev-tmu+)  (tmu-event))
   nil)
 
-(define-event-slots ev-count 2 dc-dispatch-event)
+(define-event-slots ev-count 3 dc-dispatch-event)
 
 (defun dreamcast-clock-usec ()
   (floor *now* 200))

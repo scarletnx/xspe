@@ -104,9 +104,9 @@
 (defparameter *sym-nid* 0)     ; what sym-parse read
 (defparameter *sym-lib* -1)    ; the library's row in module.lisp's table, -1 when none
 
-(defun sym-parse (m ea)
-  "read the symbol name \"NID#L#M\" at EA of module M -> T when it has that form"
-  (declare (type u32 m) (type u64 ea))
+(defun sym-parse-kind (m ea kind)
+  "read the symbol name \"NID#L#M\" at EA of module M preferring KIND (lib-import or lib-export) -> T when valid"
+  (declare (type u32 m kind) (type u64 ea))
   (if (or (/= (cstr-len (wrap 32 ea) 11) 11) (/= (mem-read 8 (+ ea 11)) 35))
       nil
       (let ((n 0))
@@ -114,8 +114,13 @@
         (loop while (and (< n 4) (/= (mem-read 8 (+ ea 12 n)) 35) (/= (mem-read 8 (+ ea 12 n)) 0))
               do (setq n (+ n 1)))
         (setq *sym-nid* (nid-decode ea)
-              *sym-lib* (if (or (= n 0) (> n 3)) -1 (lib-find m (id-decode (+ ea 12) n) lib-import)))
+              *sym-lib* (if (or (= n 0) (> n 3)) -1 (lib-find m (id-decode (+ ea 12) n) kind)))
         (>= *sym-lib* 0))))
+
+(defun sym-parse (m ea)
+  "read the symbol name \"NID#L#M\" at EA of module M -> T when it has that form"
+  (declare (type u32 m) (type u64 ea))
+  (sym-parse-kind m ea lib-import))
 
 (defun module-sym (m i) (+ (aref *mod-symtab* m) (* i (guest-sizeof oelf-sym))))
 
@@ -126,7 +131,7 @@
     (let* ((s (module-sym m i)) (info (guest-ref oelf-sym info s))
            (bind (ash info -4)) (type (logand info 15)))
       (when (and (/= (guest-ref oelf-sym value s) 0) (or (= bind 1) (= bind 2)) (or (= type 1) (= type 2))
-                 (sym-parse m (+ (aref *mod-strtab* m) (guest-ref oelf-sym name s))))
+                 (sym-parse-kind m (+ (aref *mod-strtab* m) (guest-ref oelf-sym name s)) lib-export))
         (export-add (aref *lib-hash* *sym-lib*) *sym-nid* (+ (aref *mod-base* m) (guest-ref oelf-sym value s)))))))
 
 (defun bind-unknown (m lib nid name)
@@ -198,15 +203,29 @@
              (type (ldb (byte 32 0) info)) (sym (ldb (byte 32 32) info))
              (addend (guest-ref oelf-rela addend r)))
         (case type
-          (8 (mem-write 64 where (wrap 64 (+ base addend)) :le))                         ; RELATIVE
+          ((8 38) (mem-write 64 where (wrap 64 (+ base addend)) :le))                     ; RELATIVE, RELATIVE64
           ((1 6 7) (let ((s (bind-symbol m sym)))                                           ; 64, GLOB_DAT, JUMP_SLOT
                      (mem-write 64 where (if (or (= s 0) (/= type 1)) s (wrap 64 (+ s addend))) :le)))
-          (16 (mem-write 64 where (aref *mod-tls-modid* m) :le))                          ; DTPMOD64
+          (2 (let ((s (bind-symbol m sym)))                                                 ; PC32
+               (mem-write 32 where (wrap 32 (- (+ s addend) where)) :le)))
+          (5 (let ((s (bind-symbol m sym)) (sz (guest-ref oelf-sym size (module-sym m sym)))) ; COPY
+               (when (and (/= s 0) (> sz 0)) (guest-move (wrap 32 where) (wrap 32 s) (wrap 32 sz)))))
+          ((10 11) (let ((s (bind-symbol m sym)))                                           ; 32, 32S
+                     (mem-write 32 where (wrap 32 (+ s addend)) :le)))
+          (16 (mem-write 64 where (aref *mod-tls-modid* m) :le))                            ; DTPMOD64
           (17 (mem-write 64 where (wrap 64 (+ (guest-ref oelf-sym value (module-sym m sym)) addend)) :le))
           (18 (mem-write 64 where (wrap 64 (+ (- (guest-ref oelf-sym value (module-sym m sym))
                                                  (aref *mod-tls-offset* m))
                                               addend))
                          :le))
+          (21 (mem-write 32 where (wrap 32 (+ (guest-ref oelf-sym value (module-sym m sym)) addend)) :le)) ; DTPOFF32
+          (23 (mem-write 32 where (wrap 32 (+ (- (guest-ref oelf-sym value (module-sym m sym))
+                                                 (aref *mod-tls-offset* m))
+                                              addend))
+                         :le))                                                              ; TPOFF32
+          (24 (let ((s (bind-symbol m sym)))                                                ; PC64
+                (mem-write 64 where (wrap 64 (- (+ s addend) where)) :le)))
+          (37 (mem-write 64 where (guest-call (wrap 64 (+ base addend)) 0 0 0 0) :le))      ; IRELATIVE
           (0 nil)
           (otherwise (say 1 "orbis: relocation type " (udec type) " at " (hex where 8) " not done")))))))
 
