@@ -174,3 +174,4 @@
   nil)
 
 (lock-free-hosts host-wait-late)
+(host-does :thread-join host-wait-run)
