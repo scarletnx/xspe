@@ -134,5 +134,17 @@
     (check "unpack alpha" (ref-unpack (t-format) (logior #x8000 (ash 6 10) (ash 12 5) 25) 3) #x3F800000)
     (check "varying loc" (+ (ref-varying-location #xA000) (* 100 (ref-varying-location #x9000))
                             (* 10000 (ref-varying-location #x40000000))) 991301)
+    ;; DEFISA GXM-FRAG registration and direct stage execution
+    (check "defisa gxm-frag registered"
+           (if (and (find-isa 'gxm-frag) (find-insn 'gxm-frag 'viewport) (find-insn 'gxm-frag 'edge-test)
+                    (find-insn 'gxm-frag 'interp) (find-insn 'gxm-frag 'pixel-out))
+               1 0)
+           1)
+    (let ((gf (make-gxm-frag)))
+      (setf (gf-vx gf) (f32-bits 0.5) (gf-vy gf) (f32-bits -0.5) (gf-vw gf) (f32-bits 1.0)
+            (gf-vox gf) (f32-bits 32.0) (gf-vsx gf) (f32-bits 32.0)
+            (gf-voy gf) (f32-bits 16.0) (gf-vsy gf) (f32-bits -16.0))
+      (gxm-frag-step gf 1)
+      (check "gxm-frag viewport" (+ (* 100 (truncate (bits-f32 (gf-vx gf)))) (truncate (bits-f32 (gf-vy gf)))) 4824))
     (ref-summary)
     (format t "gxm ref: ~D checks differ~%" bad)))

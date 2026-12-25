@@ -55,6 +55,10 @@ ok   nccTable0 word 1 on TMU0: 3405691582
 ok   tex-bpp 0/10: 12
 ok   expand565 #xF800: 4294901760
 ok   compare mask 0..7: 15781034
+ok   defisa vd-frag registered: 1
+ok   vd-frag lfb-rgb555 lane 0: 4294901760
+ok   vd-frag lfb-rgb555 lane 1: 4278190335
+ok   vd-frag blend-1: 252
 gfx: draws 23, clears 4, flips 1, stages 3, fog source 1, dither rule 1
 refused: NIL
 failures: 0

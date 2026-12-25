@@ -278,6 +278,18 @@
            (when (vd-compare f 3 2) (setq m (logior m (ash 1 (+ f 16)))))))
        #xF0CCAA)
 
+;;; 11. DEFISA VD-FRAG registration and direct stage execution
+(check "defisa vd-frag registered"
+       (if (and (find-isa 'vd-frag) (find-insn 'vd-frag 'clip-stipple) (find-insn 'vd-frag 'depth-test)
+                (find-insn 'vd-frag 'tmu-combine) (find-insn 'vd-frag 'chroma-mask)
+                (find-insn 'vd-frag 'color-combine) (find-insn 'vd-frag 'fog) (find-insn 'vd-frag 'blend)
+                (find-insn 'vd-frag 'dither) (find-insn 'vd-frag 'lfb-rgb555))
+           1 0)
+       1)
+(check "vd-frag lfb-rgb555 lane 0" (vdf-run 8 lm 0 v #x7C00) #xFFFF0000)
+(check "vd-frag lfb-rgb555 lane 1" (vdf-run 8 lm (vd-set-field lfbMode lanes 0 1) v #x7C00) #xFF0000FF)
+(check "vd-frag blend-1" (vd-blend-1 1 5 128 248 255) 252)
+
 ;;; the abstract state's view of the last writes
 (let ((gfx (vd-gfx *vt*)))
   (format t "gfx: draws ~D, clears ~D, flips ~D, stages ~D, fog source ~D, dither rule ~D~%"

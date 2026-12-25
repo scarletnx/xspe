@@ -13,6 +13,8 @@ keep-mask all: 0 (want 0)
 keep-mask r-only: 65504 (want 65504)
 unpack alpha: 1065353216 (want 1065353216)
 varying loc: 991301 (want 991301)
+defisa gxm-frag registered: 1 (want 1)
+gxm-frag viewport: 4824 (want 4824)
 sgx reference: 5 draws, 300 pixels
 sgx reference: refused a vertex attribute of a format other than F32 or UNTYPED: 1
 gxm ref: 0 checks differ

@@ -1,4 +1,4 @@
-;;;; ref.lisp - the reference SGX's draw: the programs on the USSE interpreter, a rasterizer, the surface in device memory.
+;;;; ref.lisp - the reference SGX's draw: USSE interpreter, DEFISA GXM-FRAG raster/fragment pipeline, device memory.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Where the SGX is the GPU host and there is no Vita, the platform's SceGxm is this reference
@@ -154,6 +154,97 @@
        ,(sgx-blend-form 'op 'sf 'df 's 'd 's 'd t))))
 (define-ref-blend)
 
+;;; ---- raster and fragment stages (DEFISA GXM-FRAG) --------------------------------------------
+
+(defmacro ref-edge (ax ay bx by px py)
+  "the edge function of A -> B at P (16ths of a pixel): positive on its right in y-down coordinates"
+  `(- (* (- ,bx ,ax) (- ,py ,ay)) (* (- ,by ,ay) (- ,px ,ax))))
+
+(defmacro ref-on-edge-in (ax ay bx by)
+  "a point on the edge A -> B is drawn: the triangle lies to its right or below (top-left)"
+  `(if (= ,by ,ay) (> ,bx ,ax) (< ,by ,ay)))
+
+(defmacro define-gxm-frag-state (u64-fields u32-fields)
+  `(progn
+     (defstruct (gxm-frag (:conc-name gf-))
+       ,@(loop for f in u64-fields collect `(,f 0 :type u64))
+       ,@(loop for f in u32-fields collect `(,f 0 :type u32)))
+     (defregs gxm-frag
+       ,@(loop for f in u64-fields collect `(,f :width 64 :slot ,(intern (format nil "GF-~A" f) :isa.gxm)))
+       ,@(loop for f in u32-fields collect `(,f :width 32 :slot ,(intern (format nil "GF-~A" f) :isa.gxm))))))
+
+(define-gxm-frag-state
+  (ax ay bx by cx cy px py e0 e1 e2)
+  (vx vy vw vox vsx voy vsy q0 q1 q2 invq a0 a1 a2 sr sg sb sa old code cop csf cdf aop asf adf mask out covered))
+
+(defisa gxm-frag :width 4 :state gxm-frag
+  :doc "SGX reference raster/fragment stages: 0/1 viewport (off/on), 2 edge-test, 3 interp, 4/5 pixel-out (opaque/blend)")
+
+(definsn gxm-frag viewport "000 v:1"
+  (:doc "clip-space (VX, VY, VW) -> window (VX, VY) and 1/W (VW), applying viewport offset/scale when V=1")
+  (let* ((x (bits-f32 (reg vx))) (y (bits-f32 (reg vy))) (w (bits-f32 (reg vw)))
+         (q (if (= w 0.0) 1.0 (/ 1.0 w))))
+    (declare (type single-float x y w q))
+    (if (= v 1)
+        (progn (set-reg vx (f32-bits (+ (bits-f32 (reg vox)) (* (bits-f32 (reg vsx)) x q))))
+               (set-reg vy (f32-bits (+ (bits-f32 (reg voy)) (* (bits-f32 (reg vsy)) y q)))))
+        (progn (set-reg vx (f32-bits (* x q)))
+               (set-reg vy (f32-bits (* y q)))))
+    (set-reg vw (f32-bits q))))
+
+(definsn gxm-frag edge-test "0010"
+  (:doc "evaluate triangle edge functions (16ths of a pixel) and SGX top-left coverage rule at (PX, PY)")
+  (let* ((ax (sext 64 (reg ax))) (ay (sext 64 (reg ay)))
+         (bx (sext 64 (reg bx))) (by (sext 64 (reg by)))
+         (cx (sext 64 (reg cx))) (cy (sext 64 (reg cy)))
+         (px (sext 64 (reg px))) (py (sext 64 (reg py)))
+         (e0 (ref-edge bx by cx cy px py))
+         (e1 (ref-edge cx cy ax ay px py))
+         (e2 (ref-edge ax ay bx by px py)))
+    (declare (type s64 ax ay bx by cx cy px py e0 e1 e2))
+    (set-reg e0 (wrap 64 e0))
+    (set-reg e1 (wrap 64 e1))
+    (set-reg e2 (wrap 64 e2))
+    (set-reg covered (if (and (or (> e0 0) (and (= e0 0) (ref-on-edge-in bx by cx cy)))
+                              (or (> e1 0) (and (= e1 0) (ref-on-edge-in cx cy ax ay)))
+                              (or (> e2 0) (and (= e2 0) (ref-on-edge-in ax ay bx by))))
+                         1 0))))
+
+(definsn gxm-frag interp "0011"
+  (:doc "perspective-correct F32 varying interpolation from weights (Q0, Q1, Q2), INVQ, and values (A0, A1, A2)")
+  (set-reg out (f32-bits (* (bits-f32 (reg invq))
+                            (+ (* (bits-f32 (reg q0)) (bits-f32 (reg a0)))
+                               (* (bits-f32 (reg q1)) (bits-f32 (reg a1)))
+                               (* (bits-f32 (reg q2)) (bits-f32 (reg a2))))))))
+
+(definsn gxm-frag pixel-out "010 b:1"
+  (:doc "blend (when B=1, blend.lisp), pack in surface format CODE (DEFTEXFMT), and merge via colour write mask")
+  (let* ((code (reg code)) (old (reg old))
+         (sr (reg sr)) (sg (reg sg)) (sb (reg sb)) (sa (reg sa))
+         (v (if (= b 1)
+                (let ((op (reg cop)) (sf (reg csf)) (df (reg cdf)) (da (ref-unpack code old 3)))
+                  (declare (type u32 op sf df da))
+                  (ref-pack code
+                            (ref-blend-color op sf df sr (ref-unpack code old 0) sa da)
+                            (ref-blend-color op sf df sg (ref-unpack code old 1) sa da)
+                            (ref-blend-color op sf df sb (ref-unpack code old 2) sa da)
+                            (ref-blend-alpha (reg aop) (reg asf) (reg adf) sa da)))
+                (ref-pack code sr sg sb sa)))
+         (keep (ref-keep-mask code (reg mask))))
+    (declare (type u64 v) (type u32 code old sr sg sb sa keep))
+    (set-reg out (logior (logand (ldb (byte 32 0) v) (wrap 32 (lognot keep))) (logand keep old)))))
+
+(define-executor gxm-frag-step gxm-frag)
+(defvar *gxm-frag* (make-gxm-frag))
+(declaim (type gxm-frag *gxm-frag*))
+
+(defmacro gf-run (op &rest pairs)
+  `(let ((gf *gxm-frag*))
+     (setf ,@(loop for (slot val) on pairs by #'cddr
+                   append `((,(intern (format nil "GF-~A" slot) :isa.gxm) gf) ,val)))
+     (gxm-frag-step gf ,op)
+     (gf-out gf)))
+
 ;;; ---- the vertices ------------------------------------------------------------------------------
 
 (defconstant +ref-max-vertices+ 64)
@@ -210,8 +301,12 @@
     (when (= (isa.usse:gxp-valid p) 0)
       (ref-refuse +ref-program+)
       (return-from ref-vertices 0))
-    (let ((words (ref-vertex-layout (isa.usse:gxp-vo1 p) (isa.usse:gxp-vo2 p))))
-      (declare (type u32 words))
+    (let ((words (ref-vertex-layout (isa.usse:gxp-vo1 p) (isa.usse:gxp-vo2 p)))
+          (gf *gxm-frag*)
+          (vop (if (= (sgx-viewport-on g) 1) 1 0)))
+      (declare (type u32 words vop))
+      (setf (gf-vox gf) (f32-bits (aref v 0)) (gf-vsx gf) (f32-bits (aref v 1))
+            (gf-voy gf) (f32-bits (aref v 2)) (gf-vsy gf) (f32-bits (aref v 3)))
       (dotimes (k n)
         (let* ((ibytes (if (= (sgx-index-format g) 0) 2 4))
                (index (ref-dev-read ibytes (wrap 32 (+ (sgx-indices g) (* ibytes k)))))
@@ -223,15 +318,12 @@
           (unless (= (isa.usse:gxp-run cpu p 0 100000) 0)
             (ref-refuse +ref-program+)
             (return-from ref-vertices 0))
-          (let* ((out (isa.usse:usse-out cpu))
-                 (x (bits-f32 (aref out 0))) (y (bits-f32 (aref out 1))) (w (bits-f32 (aref out 3)))
-                 (q (if (= w 0.0) 1.0 (/ 1.0 w))))
-            (declare (type single-float x y w q))
-            (if (= (sgx-viewport-on g) 1)
-                (setf (aref *ref-vout* base) (f32-bits (+ (aref v 0) (* (aref v 1) x q)))
-                      (aref *ref-vout* (+ base 1)) (f32-bits (+ (aref v 2) (* (aref v 3) y q))))
-                (setf (aref *ref-vout* base) (f32-bits (* x q)) (aref *ref-vout* (+ base 1)) (f32-bits (* y q))))
-            (setf (aref *ref-vout* (+ base 2)) (f32-bits q))
+          (let ((out (isa.usse:usse-out cpu)))
+            (setf (gf-vx gf) (aref out 0) (gf-vy gf) (aref out 1) (gf-vw gf) (aref out 3))
+            (gxm-frag-step gf vop)
+            (setf (aref *ref-vout* base) (gf-vx gf)
+                  (aref *ref-vout* (+ base 1)) (gf-vy gf)
+                  (aref *ref-vout* (+ base 2)) (gf-vw gf))
             (dotimes (i (min words (- +ref-vwords+ 3)))
               (setf (aref *ref-vout* (+ base 3 i)) (aref out (+ 4 i))))))))
     1))
@@ -280,34 +372,25 @@
     (setq *ref-in-count* k))
   1)
 
-(defmacro ref-edge (ax ay bx by px py)
-  "the edge function of A -> B at P (16ths of a pixel): positive on its right in y-down coordinates"
-  `(- (* (- ,bx ,ax) (- ,py ,ay)) (* (- ,by ,ay) (- ,px ,ax))))
-
-(defmacro ref-on-edge-in (ax ay bx by)
-  "a point on the edge A -> B is drawn: the triangle lies to its right or below (top-left)"
-  `(if (= ,by ,ay) (> ,bx ,ax) (< ,by ,ay)))
-
 (defun ref-pixel (g p x y l0 l1 l2 v0 v1 v2 code bytes)
   "the fragment at X Y with weights L0 L1 L2 of vertices V0 V1 V2 (their *REF-VOUT* bases): the
    program run, its colour written -> 1, or 0 refused"
   (declare (type sgx g) (type isa.usse:gxp p) (type s64 x y) (type single-float l0 l1 l2)
            (type u32 v0 v1 v2 code bytes))
-  (let* ((cpu *ref-cpu*) (vo *ref-vout*)
+  (let* ((cpu *ref-cpu*) (vo *ref-vout*) (gf *gxm-frag*)
          (q0 (* l0 (bits-f32 (aref vo (+ v0 2))))) (q1 (* l1 (bits-f32 (aref vo (+ v1 2)))))
          (q2 (* l2 (bits-f32 (aref vo (+ v2 2))))) (qs (+ q0 q1 q2))
          (r (if (= qs 0.0) 0.0 (/ 1.0 qs))))
     (declare (type single-float q0 q1 q2 qs r))
     (isa.usse:usse-reset cpu 1)
+    (setf (gf-q0 gf) (f32-bits q0) (gf-q1 gf) (f32-bits q1) (gf-q2 gf) (f32-bits q2) (gf-invq gf) (f32-bits r))
     (dotimes (k *ref-in-count*)
       (let ((at (aref *ref-loc-at* (aref *ref-in-loc* k))))
         (dotimes (c (* 4 (aref *ref-in-n* k)))
           (setf (aref (isa.usse:usse-pa cpu) (+ (* 4 (aref *ref-in-pa* k)) c))
                 (if (or (= at #xFF) (>= c (aref *ref-loc-n* (aref *ref-in-loc* k))))
                     0
-                    (f32-bits (* r (+ (* q0 (bits-f32 (aref vo (+ v0 3 at c))))
-                                      (* q1 (bits-f32 (aref vo (+ v1 3 at c))))
-                                      (* q2 (bits-f32 (aref vo (+ v2 3 at c))))))))))))
+                    (gf-run 3 a0 (aref vo (+ v0 3 at c)) a1 (aref vo (+ v1 3 at c)) a2 (aref vo (+ v2 3 at c))))))))
     (unless (= (isa.usse:gxp-run cpu p 0 100000) 0)
       (ref-refuse +ref-program+)
       (return-from ref-pixel 0))
@@ -316,22 +399,18 @@
              (o (if (and (not native) (= (isa.usse:gxp-out-type p) 1)) (isa.usse:gxp-out-reg p) 0))
              (bank (if native (isa.usse:usse-out cpu) (isa.usse:usse-pa cpu)))
              (at (wrap 32 (+ (sgx-color-data g) (* bytes (+ x (* y (sgx-color-stride g)))))))
-             (sr (aref bank o)) (sg (aref bank (+ o 1))) (sb (aref bank (+ o 2))) (sa (aref bank (+ o 3)))
              (old (ref-dev-read bytes at))
              (gfx (sgx-gfx g))
-             (v (if (= (gs blend 0 enable) 1)
-                    ;; blended over the stored pixel (blend.lisp)
-                    (let ((op (gs blend 0 color-op)) (sf (gs blend 0 src-color)) (df (gs blend 0 dst-color))
-                          (da (ref-unpack code old 3)))
-                      (declare (type u32 op sf df da))
-                      (ref-pack code (ref-blend-color op sf df sr (ref-unpack code old 0) sa da)
-                                (ref-blend-color op sf df sg (ref-unpack code old 1) sa da)
-                                (ref-blend-color op sf df sb (ref-unpack code old 2) sa da)
-                                (ref-blend-alpha (gs blend 0 alpha-op) (gs blend 0 src-alpha) (gs blend 0 dst-alpha) sa da)))
-                    (ref-pack code sr sg sb sa)))
-             (keep (ref-keep-mask code (ldb (byte 4 0) (sgx-blend-info g)))))
-        (declare (type u64 v) (type u32 keep at sr sg sb sa old))
-        (ref-dev-write bytes at (logior (logand v (lognot keep)) (logand keep old)))
+             (bl (= (gs blend 0 enable) 1)))
+        (declare (type u32 o at old))
+        (when bl
+          (setf (gf-cop gf) (gs blend 0 color-op) (gf-csf gf) (gs blend 0 src-color) (gf-cdf gf) (gs blend 0 dst-color)
+                (gf-aop gf) (gs blend 0 alpha-op) (gf-asf gf) (gs blend 0 src-alpha) (gf-adf gf) (gs blend 0 dst-alpha)))
+        (ref-dev-write bytes at
+                       (gf-run (if bl 5 4)
+                               code code old old
+                               sr (aref bank o) sg (aref bank (+ o 1)) sb (aref bank (+ o 2)) sa (aref bank (+ o 3))
+                               mask (ldb (byte 4 0) (sgx-blend-info g))))
         (setq *ref-pixels* (+ *ref-pixels* 1))))
     1))
 
@@ -342,7 +421,7 @@
 (defun ref-triangle (g p v0 v1 v2 code bytes)
   "the triangle of vertices V0 V1 V2 (*REF-VOUT* bases) -> 1, or 0 refused"
   (declare (type sgx g) (type isa.usse:gxp p) (type u32 v0 v1 v2 code bytes))
-  (let* ((gfx (sgx-gfx g)) (vo *ref-vout*)
+  (let* ((gfx (sgx-gfx g)) (vo *ref-vout*) (gf *gxm-frag*)
          (ax (ref-sub (aref vo v0))) (ay (ref-sub (aref vo (+ v0 1))))
          (bx (ref-sub (aref vo v1))) (by (ref-sub (aref vo (+ v1 1))))
          (cx (ref-sub (aref vo v2))) (cy (ref-sub (aref vo (+ v2 1))))
@@ -356,6 +435,9 @@
     ;; one winding: B and C swapped for the other
     (when (< area 0)
       (setq t1 bx t2 by tv v1 bx cx by cy v1 v2 cx t1 cy t2 v2 tv area (- area)))
+    (setf (gf-ax gf) (wrap 64 ax) (gf-ay gf) (wrap 64 ay)
+          (gf-bx gf) (wrap 64 bx) (gf-by gf) (wrap 64 by)
+          (gf-cx gf) (wrap 64 cx) (gf-cy gf) (wrap 64 cy))
     (let* ((sx (gs scissor 0 x)) (sy (gs scissor 0 y))
            (x0 (max sx 0 (floor (min ax bx cx) 16)))
            (y0 (max sy 0 (floor (min ay by cy) 16)))
@@ -369,17 +451,16 @@
           (declare (type s64 x))
           (loop
             (when (> x x1) (return))
-            (let* ((px (+ (* 16 x) 8)) (py (+ (* 16 y) 8))
-                   (e0 (ref-edge bx by cx cy px py)) (e1 (ref-edge cx cy ax ay px py))
-                   (e2 (ref-edge ax ay bx by px py)))
-              (declare (type s64 px py e0 e1 e2))
-              (when (and (or (> e0 0) (and (= e0 0) (ref-on-edge-in bx by cx cy)))
-                         (or (> e1 0) (and (= e1 0) (ref-on-edge-in cx cy ax ay)))
-                         (or (> e2 0) (and (= e2 0) (ref-on-edge-in ax ay bx by))))
-                (when (= (ref-pixel g p x y (/ (float e0 1.0) fa) (/ (float e1 1.0) fa) (/ (float e2 1.0) fa)
-                                    v0 v1 v2 code bytes)
-                         0)
-                  (return-from ref-triangle 0))))
+            (setf (gf-px gf) (wrap 64 (+ (* 16 x) 8)) (gf-py gf) (wrap 64 (+ (* 16 y) 8)))
+            (gxm-frag-step gf 2)
+            (when (= (gf-covered gf) 1)
+              (when (= (ref-pixel g p x y
+                                  (/ (float (sext 64 (gf-e0 gf)) 1.0) fa)
+                                  (/ (float (sext 64 (gf-e1 gf)) 1.0) fa)
+                                  (/ (float (sext 64 (gf-e2 gf)) 1.0) fa)
+                                  v0 v1 v2 code bytes)
+                       0)
+                (return-from ref-triangle 0)))
             (setq x (+ x 1))))
         (setq y (+ y 1))))
     1))
