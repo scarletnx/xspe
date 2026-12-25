@@ -123,19 +123,24 @@
 ;;; ---- fixed-frame prologue, epilogue, and fixed-imm64 cell repatch ----------------------------------
 
 (defmacro define-rec-fixed-frame (&key a0 a1 save-frame after-save-k
-                                       chain-epilogue fp-epilogue ret-insn)
+                                       chain-epilogue fp-epilogue ret-insn
+                                       pre-prologue alt-epilogue alt-prologue)
   "define REC-EMIT-EPILOGUE and REC-EMIT-PROLOGUE for fixed-frame RISC hosts"
   `(progn
      (defun rec-emit-epilogue ()
-       (when (= *rec-chain* 1)
-         ,chain-epilogue)
-       ,@(when fp-epilogue (list fp-epilogue))
-       (rec-emit-pops)
-       ,ret-insn
+       ,(if alt-epilogue
+            alt-epilogue
+            `(progn
+               (when (= *rec-chain* 1)
+                 ,chain-epilogue)
+               ,@(when fp-epilogue (list fp-epilogue))
+               (rec-emit-pops)
+               ,ret-insn))
        nil)
 
      (defun rec-emit-prologue ()
        "-> the entry offset. Exit epilogue is placed at offset 0 so early exits jump to *rec-exit*."
+       ,@(when pre-prologue (list pre-prologue))
        (setq *rec-npool* 0 *rec-nfix* 0)
        (when (= *rec-aot-internal* 1)
          (let ((entry (rec-prologue-begin)))
@@ -144,9 +149,12 @@
            (return-from rec-emit-prologue entry)))
        (let ((entry (rec-prologue-begin)))
          (declare (type u32 entry))
-         ,save-frame
-         (rec-mov (rec-reg :context) ,a0)
-         (rec-mov (rec-reg :membase) ,a1)
+         ,(if alt-prologue
+              alt-prologue
+              `(progn
+                 ,save-frame
+                 (rec-mov (rec-reg :context) ,a0)
+                 (rec-mov (rec-reg :membase) ,a1)))
          (when (= *rec-aot* 1)
            (setq *rec-aot-save-k* (- *rec-pos* entry)))
          ,@(when after-save-k (list after-save-k))
@@ -169,18 +177,21 @@
 (defmacro define-rec-probe-stub (&key ctx key tbl shr-key mul shr-slot add1-key
                                       load-tag-acq beq-tag bez-tag next-slot jmp
                                       load-u8 bnz-u8 sub1-u32 load-left bgeu-u32
-                                      load-entry add-base inc-probed zero-ret ret-insn)
+                                      load-entry add-base inc-probed zero-ret ret-insn
+                                      ibtc-probe ibtc-fill)
   "define REC-PROBE-STUB-WRITE-AT: one host-neutral open-addressed Fibonacci hash table probe
-   over block.lisp's table with acquire tag ordering, hook/budget checks, and chain->probed count."
-  `(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits)
+   over block.lisp's table with optional L1 IBTC fast path (:ibtc-probe / :ibtc-fill), acquire
+   tag ordering, hook/budget checks, and chain->probed count."
+  `(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits &optional (ibtc 0))
      "table probe stub in *rec-code* from 0 -> its length: tags (u64), entries (u32), lens and
       hooks (u8) at host addresses TAGS/ENTRIES/LENS/HOOKS, entry offset from BASE, key hashed
-      from bit SHIFT into 2^BITS slots"
-     (declare (type u64 tags entries lens hooks base) (type u8 shift bits))
+      from bit SHIFT into 2^BITS slots (optional IBTC u64[2048] at host address IBTC)"
+     (declare (type u64 tags entries lens hooks base ibtc) (type u8 shift bits) (ignorable ibtc))
      (setq *rec-pos* 0)
      (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
        (declare (type u32 loop found empty hooked unfit))
        (,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off))
+       ,@(when ibtc-probe `((when (/= ibtc 0) ,ibtc-probe)))
        ,shr-key
        (rec-mov-imm ,tbl #x9E3779B97F4A7C15)
        ,mul
@@ -204,6 +215,7 @@
        (setq unfit ,bgeu-u32)
        (rec-mov-imm ,tbl entries)
        ,load-entry
+       ,@(when ibtc-fill `((when (/= ibtc 0) ,ibtc-fill)))
        (rec-mov-imm ,tbl base)
        ,add-base
        ,inc-probed
