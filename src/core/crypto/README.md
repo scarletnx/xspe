@@ -24,6 +24,7 @@ Two packages share this folder with zero symbol churn:
 | `plan.lisp` | `CORE` | Arch-neutral AES round-tile discovery and counter-mode loop planner (`aes-round-tiles`, `aes-counter-plan`) |
 | `shastep.lisp` | `CORE` | the steps of SHA-256 and SHA-1 (`define-step`: four rounds, four schedule words, four big-endian words), each a function of words; the build finds the host's instructions for them (`src/core/step.lisp`, below) |
 | `crcstep.lisp` | `CORE` | the steps of the CRCs and of GHASH: a CRC of eight bytes, the carry-less products of two pairs of words |
+| `adlerstep.lisp` | `CORE` | the steps of Adler-32: 4-way byte dot products, pairwise byte multiply-add, byte SAD, and widening pairwise add/multiply-accumulate |
 | `sha1.lisp` | `LIB` | SHA-1 (FIPS 180-4) at compile time (`sha1-bytes`, `sha1-hex`) for NID derivation |
 | `aes-modes.lisp` | `LIB` | AES-128/256 ECB, CBC, CTR, and XTS-AES-128 ([IEEE1619], little- and big-endian tweaks) in place over guest memory |
 | `crc-modes.lisp` | `LIB` | CRC-32, CRC-32C, and GHASH (NIST SP 800-38D) in the steps of `crcstep.lisp`, by eight tables and by Shoup's 4-bit table where the host has no instruction |
@@ -34,9 +35,9 @@ Two packages share this folder with zero symbol churn:
 
 ## A kernel is one text
 
-`sha256.lisp`, `sha1blocks.lisp` and `crc-modes.lisp` hold one text a kernel (`define-kernel`), for
+`sha256.lisp`, `sha1blocks.lisp`, `crc-modes.lisp` and `src/lib/adlerhw.lisp` hold one text a kernel (`define-kernel`), for
 every host. What a host may have an instruction for is a step with a name (`define-step`, in `shastep.lisp`,
-`crcstep.lisp`): a function of words, written as the standard writes it, and one step in terms of another
+`crcstep.lisp`, `adlerstep.lisp`): a function of words, written as the standard writes it, and one step in terms of another
 where the hosts cut the work differently. The build host asks each step of its ISA's `DEFINSN`s, by what they do alone
 (`src/core/stepplan.lisp`). What it finds, for x86 and for A64, stands in `tests/golden/core_steps.out`: SHA256RNDS2 and
 SHA256MSG1 there, SHA256H with SHA256H2 and SHA256SU0 here. A step that no instruction does is its text, whose own steps

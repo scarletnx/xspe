@@ -1,5 +1,5 @@
 ;;;; steps_run.lisp - the kernels that are written in steps (core/step.lisp) on this machine's CPU: SHA-256, SHA-1, the
-;;;; CRCs, GHASH.
+;;;; CRCs, GHASH, Adler-32.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Compiled as a kit compiles them, with the steps that the build found for its host (cmake/hosthw.cmake), so what
@@ -180,7 +180,8 @@
       (runs-the-hosts sha1-blocks (run-cpu-has-p 7 1 #x20000000 #x100000) (run-cpu-has-p 1 2 #x80200 #x100000))
       (runs-the-hosts crc32-bytes (run-cpu-has-p 1 2 #x80202 #x480000))
       (runs-the-hosts crc32c-bytes (run-cpu-has-p 1 2 #x180202 #x480000))
-      (runs-the-hosts ghash-blocks (run-cpu-has-p 1 2 #x80202 #x80000)))
+      (runs-the-hosts ghash-blocks (run-cpu-has-p 1 2 #x80202 #x80000))
+      (runs-the-hosts adler32-bytes (run-cpu-has-p 1 2 #x200 #x20)))
     (run-check "sha256, the published vectors"
       (message-is sha256-message buf out "" "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
       (message-is sha256-message buf out "abc" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
@@ -212,18 +213,37 @@
     (run-check "sha1, 2 MiB in pieces"
       (in-pieces sha1-init sha1-blocks *run-a1* 5 buf tail "e69c3b485cd9343482ec63bfeb99726dc4b7f9c6"))
     (run-fill buf #x20000D 42)
-    (run-check "crc32, crc32c, ghash, 2 MiB in pieces"
+    (run-check "crc32, crc32c, ghash, adler32, 2 MiB in pieces"
       (word-in-pieces crc32-update buf #xd67be608) (word-in-pieces crc32c-update buf #x1b48eb7c)
+      (let ((c 1) (p buf))
+        (declare (type u32 c p))
+        (setq c (adler32-update c p 1) p (+ p 1)
+              c (adler32-update c p 15) p (+ p 15)
+              c (adler32-update c p 16) p (+ p 16)
+              c (adler32-update c p 128) p (+ p 128)
+              c (adler32-update c p 33) p (+ p 33)
+              c (adler32-update c p 512) p (+ p 512)
+              c (adler32-update c p 7) p (+ p 7)
+              c (adler32-update c p 63) p (+ p 63)
+              c (adler32-update c p 64) p (+ p 64)
+              c (adler32-update c p 65) p (+ p 65)
+              c (adler32-update c p 1048576) p (+ p 1048576)
+              c (adler32-update c p (- (+ buf #x20000D) p)))
+        (= c #x684af471))
       (progn (run-key tail) (ghash-set-key tail)
              (ghash-update buf 16) (ghash-update (+ buf 16) 496) (ghash-update (+ buf 512) 1048576)
              (ghash-update (+ buf 1049088) (- #x20000D 1049088))
              (ghash-finish out)
              (digest-is out "5f2dab8af972cb1eaf382fce2110e3e8")))
-    (run-check "crc32, crc32c, ghash, the published vectors"
+    (run-check "crc32, crc32c, ghash, adler32, the published vectors"
       (progn (dotimes (i 9) (mem-write 8 (+ buf i) (+ 49 i)))
              (= (crc32 buf 9) #xCBF43926))
       (= (crc32c buf 9) #xE3069283)
+      (= (adler32 buf 9) #x091E01DE)
+      (= (adler32 buf 0) 1)
       (multiple-value-bind (c ran) (crc32c-kernel buf 9) (= c (if (= ran 1) #xE3069283 0)))
+      (progn (dotimes (i 16660) (mem-write 8 (+ buf i) #xFF))
+             (= (adler32 buf 16660) #x7e87d6ad))
       (progn (hex-at buf "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091473f598500000000000000000000000000000200")
              (ghash tail buf 80 out)
              (digest-is out "7f1b32b81b820d02614f8895ac1d4eac")))
@@ -231,6 +251,8 @@
       (each-length-word crc32 buf out all "e96b48d71e266e8ba547dfd4c704f3c2c5251cb027256492041911976a8b92ee"))
     (run-check "crc32c, each length from 0 to 300"
       (each-length-word crc32c buf out all "a87de20a67cdfe679573d23374a868e943186064f5a7b1048ed23875ffd0cdcb"))
+    (run-check "adler32, each length from 0 to 300"
+      (each-length-word adler32 buf out all "2e0df572d797abe7852ac567514243a5a4e8f858dc4dedce374319de67263c24"))
     (run-check "ghash, each length from 0 to 300"
       (progn (dotimes (n 301)
                (let ((ea (+ buf (mod n 17))))
@@ -241,6 +263,7 @@
              (digest-is out "e9d76311b1af9cf5126bd53960f83f2addb23a960d4b2409aec9b13d5017397e")))
     (run-check "crc32 as its text" (crc-as-its-text crc32-bytes buf))
     (run-check "crc32c as its text" (crc-as-its-text crc32c-bytes buf))
+    (run-check "adler32 as its text" (crc-as-its-text adler32-bytes buf))
     (run-check "ghash as its text" (= (ghash-as-its-text buf) 1))
     (dotimes (i 16) (mem-write 8 (wrap 32 (+ #xFFFFFFF8 i)) (+ i 1)) (mem-write 8 (+ buf i 3) (+ i 1)))
     (run-check "16 bytes at once, and past the memory's top"

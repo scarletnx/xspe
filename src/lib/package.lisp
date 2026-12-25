@@ -147,10 +147,8 @@
     #:crc32-update #:crc32-bytes #:crc32c #:crc32c-update #:crc32c-bytes #:crc32c-kernel
     #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-blocks #:ghash-finish #:ghash #:ghash-sw
     #:*ghash-hw-rk* #:*ghash-state*
-    ;; SIMD Adler-32 (adlerhw.lisp)
-    #:adler32-update #:adler32-update-sw #:adler-hw-probe-caps #:adler-hw-dynamic-ok-p
-    #:*adler-hw-static* #:*adler-hw-kind* #:*adler-hw-caps-probed* #:*adler-hw-caps*
-    #:*adler32-hw-req* #:*adler32-hw-width* #:*adler32-hw-pad* #:*adler32-hw-len* #:*adler32-hw-rk*
+    ;; Adler-32 (adlerhw.lisp)
+    #:adler32-update #:adler32-update-sw #:adler32-bytes
     ;; a decompressor's match (match.lisp)
     #:*match-pattern* #:*match-whole* #:copy-strides #:copy-match-wide
     ;; Stitched AES-GCM (core/crypto/aes-gcm.lisp)

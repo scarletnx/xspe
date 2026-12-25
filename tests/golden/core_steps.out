@@ -52,6 +52,21 @@ x86
     2 side by side: (vpternlogd.ymm.ymm.ymm/m256.imm8 150); 0 of 438 differ
     4 side by side: (vpternlogq.zmm.zmm.zmm/m512.imm8 150); 0 of 438 differ
   clmul-fold: its text
+  adler-dot4: vpdpbsud.xmm.xmm.xmm/m128; 0 of 466 inputs differ; 37 of 37 planted faults seen
+    2 side by side: vpdpbsud.ymm.ymm.ymm/m256; 0 of 466 differ
+    4 side by side: vpdpbusd.zmm.zmm.zmm/m512; 0 of 466 differ
+  adler-mad-u8: vpmaddubsw.xmm.xmm.xmm/m128; 0 of 330 inputs differ; 38 of 38 planted faults seen
+    2 side by side: vpmaddubsw.ymm.ymm.ymm/m256; 0 of 330 differ
+    4 side by side: vpmaddubsw.zmm.zmm.zmm/m512; 0 of 330 differ
+  adler-mad-s16: vpmaddwd.xmm.xmm.xmm/m128; 0 of 314 inputs differ; 18 of 18 planted faults seen
+    2 side by side: vpmaddwd.ymm.ymm.ymm/m256; 0 of 314 differ
+    4 side by side: vpmaddwd.zmm.zmm.zmm/m512; 0 of 314 differ
+  adler-sad2: vpsadbw.xmm.xmm.xmm/m128; 0 of 326 inputs differ; 18 of 18 planted faults seen
+    2 side by side: vpsadbw.ymm.ymm.ymm/m256; 0 of 326 differ
+    4 side by side: vpsadbw.zmm.zmm.zmm/m512; 0 of 326 differ
+  adler-pad-u8: its text
+  adler-pad-u16-acc: its text
+  adler-mlal8: its text
   step-pick: vpshufb.xmm.xmm.xmm/m128; 0 of 298 inputs differ; 46 of 46 planted faults seen
     2 side by side: vpshufb.ymm.ymm.ymm/m256; 0 of 298 differ
     4 side by side: vpshufb.zmm.zmm.zmm/m512; 0 of 298 differ
@@ -94,13 +109,21 @@ a64
   words-xor: (eor-advsimd 1); 0 of 306 inputs differ; 4 of 4 planted faults seen
   words-xor3: its text
   clmul-fold: its text
+  adler-dot4: (udot-advsimd-vec 1 2); 0 of 466 inputs differ; 37 of 37 planted faults seen
+  adler-mad-u8: its text
+  adler-mad-s16: its text
+  adler-sad2: its text
+  adler-pad-u8: (uaddlp-advsimd 1 0); 0 of 202 inputs differ; 15 of 23 planted faults seen
+  adler-pad-u16-acc: (uadalp-advsimd 1 1); 0 of 322 inputs differ; 10 of 14 planted faults seen
+  adler-mlal8: (umlal-advsimd-vec 0 0); 0 of 330 inputs differ; 31 of 31 planted faults seen
   step-pick: (tbl-advsimd 1 0); 0 of 298 inputs differ; 46 of 46 planted faults seen
   step-wrong-s0: its text
   step-wrong-rounds: its text
-what every x86-64 CPU has: sha-add4 (paddd.xmm.xmm/m128), sha1-next-x2 (xorps.xmm.xmm/m128), words-xor (xorps.xmm.xmm/m128)
-what every A64 CPU has: bytes-pick ((tbl-advsimd 1 0)), sha-add4 ((add-advsimd-single-simd 1 2)), sha1-next-x2 ((eor-advsimd 1)), sha-order4 ((rev32-advsimd 1 0)), words-xor ((eor-advsimd 1)), step-pick ((tbl-advsimd 1 0))
+what every x86-64 CPU has: sha-add4 (paddd.xmm.xmm/m128), sha1-next-x2 (xorps.xmm.xmm/m128), words-xor (xorps.xmm.xmm/m128), adler-mad-s16 (pmaddwd.xmm.xmm/m128), adler-sad2 (psadbw.xmm.xmm/m128)
+what every A64 CPU has: bytes-pick ((tbl-advsimd 1 0)), sha-add4 ((add-advsimd-single-simd 1 2)), sha1-next-x2 ((eor-advsimd 1)), sha-order4 ((rev32-advsimd 1 0)), words-xor ((eor-advsimd 1)), adler-pad-u8 ((uaddlp-advsimd 1 0)), adler-pad-u16-acc ((uadalp-advsimd 1 1)), adler-mlal8 ((umlal-advsimd-vec 0 0)), step-pick ((tbl-advsimd 1 0))
 kernels against their text, 16 cases of 0 to 3 blocks: sha256 x86, a64 (0 0); sha1 x86, a64 (0 0)
 24 cases of 0 to 851 bytes: crc32 x86, a64 (0 0); crc32c x86, a64 (0 0); 19 of 0 to 18 blocks: ghash x86, a64 (0 0)
+24 cases of 0 to 851 bytes: adler32 x86-dot, x86-mad, a64-dot, a64-floor (0 0 0 0)
 sha256 0 bytes: ok
 sha256 3 bytes: ok
 sha256 56 bytes: ok
@@ -109,13 +132,14 @@ sha1 0 bytes: ok
 sha1 3 bytes: ok
 sha1 56 bytes: ok
 sha1 112 bytes: ok
-the check values of 9 bytes: crc32 ok, crc32c ok
+the check values of 9 bytes: crc32 ok, crc32c ok, adler32 ok
 a kit for x86-64-v2
   sha1-blocks: sha1-e-sum, sha1-rounds4-ch-e, sha1-rounds4-parity1-e, sha1-rounds4-maj-e, sha1-rounds4-parity2-e, sha1-next-x2, sha1-next-turn; it asks sha, else: sha1-next-x2
   crc32-bytes: words-xor, clmul-low, clmul-high; it asks pclmulqdq, else: its text
   crc32c-bytes: words-xor, clmul-low, clmul-high, crc32c-word8; it asks pclmulqdq, else: crc32c-word8
   ghash-blocks: clmul-low, words-xor, clmul-high, clmul-cross; it asks pclmulqdq, else: its text
   sha256-blocks: sha-add4, sha256-rounds2, sha256-next-s0, sha256-next-s1; it asks sha, else: its text
+  adler32-bytes: sha-add4, adler-sad2, adler-mad-u8, adler-mad-s16
   inf-spans: bytes-pick
   hf-spans: its text
   zs-spans: bytes-pick
@@ -125,6 +149,7 @@ a kit for x86-64-v3
   crc32c-bytes: words-xor, clmul-low, clmul-high, crc32c-word8; it asks pclmulqdq, else: crc32c-word8
   ghash-blocks: clmul-low, words-xor, clmul-high, clmul-cross; it asks pclmulqdq, else: its text
   sha256-blocks: sha-add4, sha256-rounds2, sha256-next-s0, sha256-next-s1; it asks sha, else: its text
+  adler32-bytes: sha-add4, adler-sad2, adler-mad-u8, adler-mad-s16
   inf-spans: bytes-pick
   hf-spans: its text
   zs-spans: bytes-pick
@@ -134,6 +159,7 @@ a kit for znver2, made on it
   crc32c-bytes: words-xor, clmul-low, clmul-high, crc32c-word8
   ghash-blocks: clmul-low, words-xor, clmul-high, clmul-cross
   sha256-blocks: sha-add4, sha256-rounds2, sha256-next-s0, sha256-next-s1
+  adler32-bytes: sha-add4, adler-sad2, adler-mad-u8, adler-mad-s16
   inf-spans: bytes-pick
   hf-spans: its text
   zs-spans: bytes-pick
@@ -143,6 +169,7 @@ a kit for skx, made on it
   crc32c-bytes: words-xor, clmul-low, clmul-high, crc32c-word8
   ghash-blocks: clmul-low, words-xor, words-xor3, clmul-high, clmul-cross
   sha256-blocks: its text
+  adler32-bytes: sha-add4, adler-sad2, adler-mad-u8, adler-mad-s16
   inf-spans: bytes-pick
   hf-spans: its text
   zs-spans: bytes-pick
@@ -152,6 +179,7 @@ a kit for any A64 CPU
   crc32c-bytes: words-xor, clmul-low, clmul-high, crc32c-word8; it asks pmull, crc32, else: its text
   ghash-blocks: clmul-low, words-xor, clmul-high, clmul-cross; it asks pmull, else: its text
   sha256-blocks: sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4; it asks sha2, else: sha-order4
+  adler32-bytes: sha-add4, adler-dot4; it asks dotprod, else: sha-add4, adler-pad-u8, adler-pad-u16-acc, adler-mlal8
   inf-spans: bytes-pick
   hf-spans: its text
   zs-spans: bytes-pick
@@ -161,6 +189,7 @@ a kit for a Cortex-A73, made on it
   crc32c-bytes: words-xor, clmul-low, clmul-high, crc32c-word8
   ghash-blocks: clmul-low, words-xor, clmul-high, clmul-cross
   sha256-blocks: sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4
+  adler32-bytes: sha-add4, adler-pad-u8, adler-pad-u16-acc, adler-mlal8
   inf-spans: bytes-pick
   hf-spans: its text
   zs-spans: bytes-pick
@@ -170,6 +199,7 @@ a kit for an A64 device of these features
   crc32c-bytes: words-xor, clmul-low, clmul-high, crc32c-word8; it asks pmull, else: crc32c-word8
   ghash-blocks: clmul-low, words-xor, clmul-high, clmul-cross; it asks pmull, else: its text
   sha256-blocks: sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4
+  adler32-bytes: sha-add4, adler-dot4; it asks dotprod, else: sha-add4, adler-pad-u8, adler-pad-u16-acc, adler-mlal8
   inf-spans: bytes-pick
   hf-spans: its text
   zs-spans: bytes-pick

@@ -1377,15 +1377,6 @@ xspe_eval_test(core_round_plan ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp ${xspe_tests}/core/roundplan.lisp)
 # native AES-CTR kernels emitted from core:aes-counter-plan (src/isa/{x86,a64}/aesctr.lisp): x86-64 bytes decoded
 # end-to-end by x86-decode (:znver4, :skl, :core2 fallback), and A64 kernels executed on xspe's own A64 interpreter
-# native SIMD Adler-32 kernels emitted from core:adler-plan (src/core/crypto/adlerplan.lisp +
-# src/isa/{x86,a64}/adlerhw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4 512b,
-# :skl 256b, :core2 128b) and A64 kernels (:a78c UDOT, :a57 ARMv8.0 widening) executed on A64 interpreter
-xspe_eval_test(core_adlerhw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/adlerhw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/adlerhw.lisp
-    ${xspe_tests}/core/adlerhw.lisp)
 # bit-exact against lib:aes-ctr across AES-128/192/256, tails, and 64/128-bit counter wraparound
 xspe_eval_test(core_aesctr_hw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
@@ -1410,7 +1401,7 @@ xspe_eval_test(core_aesgcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
 xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/stephost.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/stephost.lisp
     ${xspe_tests}/core/steps.lisp)
-set(core_a64hwset_kernels aesctr aesgcm adlerhw)
+set(core_a64hwset_kernels aesctr aesgcm)
 list(TRANSFORM core_a64hwset_kernels REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/\\1.lisp")
 xspe_eval_test(core_a64hwset ${XSPE_CORE} ${XSPE_A64_A78C} ${core_a64hwset_kernels} ${xspe_tests}/core/a64hwset.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over
