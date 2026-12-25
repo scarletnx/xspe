@@ -193,6 +193,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.SCORE`
 - `ISA.SH`
 - `ISA.SM53`
+- `ISA.SM8500`
 - `ISA.NVSASS`
 - `ISA.SPIRV`
 - `ISA.SPU`
