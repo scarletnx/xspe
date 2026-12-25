@@ -20,6 +20,26 @@
     '((1 1) (1 4) (#x80000001 1) (#x80000001 7) (#x12345678 15) (#xFEDCBA98 24) (#x80000001 31))
     "distinguishing (value shift-amount) pairs separating logical/arithmetic/rotate shifts")
 
+  (defun solv-pairs (wb)
+    "distinguishing operand pairs at register width WB (extending *SOLV-PAIRS-32* for 64-bit)"
+    (if (> wb 32)
+        (let* ((hi (ash 1 (1- wb)))
+               (max-s (1- hi))
+               (all1 (1- (ash 1 wb))))
+          (append *solv-pairs-32*
+                  (list (list (logior hi 1) max-s)
+                        (list max-s (logior hi 1))
+                        (list all1 0))))
+        *solv-pairs-32*))
+
+  (defun solv-shift-samples (wb)
+    "distinguishing (value shift-amount) pairs at register width WB"
+    (if (> wb 32)
+        (let ((hi (logior (ash 1 (1- wb)) 1)))
+          (append *solv-shift-samples*
+                  (list (list hi 1) (list hi 7) (list hi (1- wb)))))
+        *solv-shift-samples*))
+
   (defun solv-sext (w v)
     (let ((m (logand v (1- (ash 1 w)))))
       (if (logbitp (1- w) m) (- m (ash 1 w)) m)))
@@ -188,15 +208,26 @@
                      core::*isas*)
             (or best (error "emitsolv: no loaded DEFISA for host ~S (ABI ~S)" h (host-abi)))))))
 
+  (defun host-isa ()
+    "the loaded DEFISA symbol of the active recompiler host"
+    (rec-host-isa-sym))
+
+  (defun solv-host-context (&optional ctx)
+    "return CTX if supplied, else derive ahead-of-time solver context for active (host-isa, host-abi)"
+    (or ctx
+        (when (fboundp 'core:derive-solver-context)
+          (core:derive-solver-context :isa (host-isa) :abi (host-abi)))))
+
   (defun rec-ensure-isel-host ()
     "register an automatic DEFINSN isel host table for the active host when not already in isel::*isel-hosts*"
     (let* ((h (rec-host-key))
            (ih (host-layer h :isel-host)))
       (unless (assoc ih isel::*isel-hosts*)
-        (let* ((isa (rec-host-isa-sym))
+        (let* ((isa (host-isa))
+               (ctx (solv-host-context))
                (info (find-isa isa))
-               (be-p (eq (isa-endian info) :big))
-               (wb (or (abi (host-abi) :word-bits) 32))
+               (be-p (eq (or (core:solver-context-fact ctx :endian) (isa-endian info)) :big))
+               (wb (or (core:solver-context-fact ctx :word-bits) (abi (host-abi) :word-bits) 32))
                (hfn-sym (find-symbol (concatenate 'string (symbol-name ih) "-HOST") :isel))
                (hfn (and hfn-sym (fboundp hfn-sym) (symbol-function hfn-sym)))
                (a32-isas-sym (find-symbol "A32-HOST-ISAS" :isel))
@@ -300,16 +331,17 @@
         (setq args (append args (list (rec-field-key (car bv)) (cdr bv)))))
       (cons insn-name args)))
 
-  (defun solv-zero-reg ()
+  (defun solv-zero-reg (&optional ctx)
     "the hardwired zero GPR number of the active host ISA/ABI, or nil"
-    (let ((z (abi-reserved (host-abi) :zero)))
+    (let ((z (or (and ctx (core:solver-context-fact ctx :zero-reg))
+                 (abi-reserved (host-abi) :zero))))
       (and z (abi-reg-number (host-abi) z))))
 
   ;;; ---- 1. ALU, Move, and Shift discovery from isel host tiles ------------------------------------
 
   (defun solv-find-binop (fn comm-p wb)
     "search non-trapping 2-GPR host tiles matching (FN a b) at width WB -> declarative template steps or nil"
-    (let ((best nil) (best-sc 999999))
+    (let ((best nil) (best-sc 999999) (pairs (solv-pairs wb)))
       (dolist (tl (solv-host-tiles))
         (let ((params (getf tl :params))
               (okinds (getf tl :okinds))
@@ -332,7 +364,7 @@
                                      (multiple-value-bind (got ok)
                                          (solv-try-eval body (list (cons pa av) (cons pb bv)))
                                        (and ok (integerp got) (= (solv-wrap wb got) want)))))
-                                 *solv-pairs-32*)
+                                 pairs)
                       (setq best (list tl pa pb) best-sc sc)
                       (return)))))))))
       (when best
@@ -362,9 +394,9 @@
                               ,(solv-pack-step iname fixed (list (cons dest 'dst) (cons pb 'b)))))))
                 (t nil))))))))
 
-  (defun solv-find-mov (wb has-add has-or)
+  (defun solv-find-mov (wb has-add has-or &optional ctx)
     "search 1-GPR identity tile for :mov, else synthesize via :add with zero reg or :or(src, src)"
-    (let ((best nil) (best-sc 999999))
+    (let ((best nil) (best-sc 999999) (pairs (solv-pairs wb)) (zreg (solv-zero-reg ctx)))
       (dolist (tl (solv-host-tiles))
         (let ((params (getf tl :params)) (okinds (getf tl :okinds)) (body (getf tl :body)))
           (when (and (not (getf tl :traps)) (not (getf tl :low-regs))
@@ -378,15 +410,15 @@
                                     (let ((av (solv-wrap wb (first pair))))
                                       (multiple-value-bind (got ok) (solv-try-eval body (list (cons p1 av)))
                                         (and ok (integerp got) (= (solv-wrap wb got) av)))))
-                                  *solv-pairs-32*))
+                                  pairs))
                   (setq best tl best-sc sc)))))))
       (cond
         (best
          (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed best)
            (let ((p1 (first (getf best :params))))
              (list (solv-pack-step iname fixed (list (cons dest 'dst) (cons p1 'src)))))))
-        ((and (solv-zero-reg) has-add)
-         `((:add dst src ,(solv-zero-reg))))
+        ((and zreg has-add)
+         `((:add dst src ,zreg)))
         (has-or
          '((:or dst src src)))
         (t nil))))
@@ -397,6 +429,7 @@
                 (:shli (lambda (v n) (solv-wrap wb (ash v n))))
                 (:shri (lambda (v n) (ash (solv-wrap wb v) (- n))))
                 (:srai (lambda (v n) (solv-wrap wb (ash (solv-sext wb v) (- n)))))))
+          (samples (solv-shift-samples wb))
           (best-imm nil) (best-imm-sc 999999)
           (best-var nil) (best-var-sc 999999))
       (dolist (tl (solv-host-tiles))
@@ -419,7 +452,7 @@
                                      (multiple-value-bind (got ok)
                                          (solv-try-eval body (list (cons pr v) (cons pimm n)))
                                        (and ok (integerp got) (= (solv-wrap wb got) want)))))
-                                 *solv-shift-samples*)
+                                 samples)
                       (setq best-imm (list tl pr pimm) best-imm-sc sc)))))
               ;; 2. Variable shift: two :i64 params (normal count n, or negated -n for bidirectional shifts)
               (when (and (< sc best-var-sc) (equal okinds '(:i64 :i64)))
@@ -434,7 +467,7 @@
                                        (multiple-value-bind (got ok)
                                            (solv-try-eval body (list (cons pr v) (cons pc cn)))
                                          (and ok (integerp got) (= (solv-wrap wb got) want)))))
-                                   *solv-shift-samples*)
+                                   samples)
                         (setq best-var (list tl pr pc neg) best-var-sc sc)
                         (return))))))))))
       (cond
@@ -509,7 +542,7 @@
                                                             (multiple-value-bind (got ok)
                                                                 (solv-try-eval (cdr rw) (list (cons (list :reg sf) v) (cons sh-f n)))
                                                               (and ok (integerp got) (= (solv-wrap wb got) want)))))
-                                                        *solv-shift-samples*))
+                                                        samples))
                                      (let ((zero-ok (multiple-value-bind (g0 ok0)
                                                         (solv-try-eval (cdr rw) (list (cons (list :reg sf) #x12345678) (cons sh-f 0)))
                                                       (and ok0 (integerp g0) (= (solv-wrap wb g0) #x12345678)))))
@@ -524,10 +557,11 @@
 
   ;;; ---- 2. Immediate & Memory discovery from DEFINSN / isel tiles ----------------------------------
 
-  (defun solv-find-imm (wb)
+  (defun solv-find-imm (wb &optional ctx)
     "discover 32-bit constant materialization (:imm) from host tiles and DEFINSN PC-relative literal loads"
     (let ((small-imm nil) (small-bits 0) (small-signed nil)
-          (hi16-tile nil) (lo16-or nil) (lo16-movt nil) (lo16-movw nil) (lit-pool nil))
+          (hi16-tile nil) (lo16-or nil) (lo16-movt nil) (lo16-movw nil) (lit-pool nil)
+          (zreg (solv-zero-reg ctx)))
       (dolist (tl (solv-host-tiles))
         (let ((params (getf tl :params)) (okinds (getf tl :okinds)) (body (getf tl :body)))
           (when (and (not (getf tl :traps)) (not (getf tl :low-regs)) (eq (getf tl :rkind) :i64)
@@ -583,12 +617,12 @@
                     (declare (ignore dest))
                     (let* ((insn (core::reloc-find-insn (rec-host-isa-sym) iname))
                            (ib (insn-body insn)))
-                      (when (or (solv-zero-reg)
+                      (when (or zreg
                                 (solv-tree-has (lambda (x) (and (consp x) (symbolp (car x))
                                                                 (string-equal (symbol-name (car x)) "REG0")
                                                                 (member pr x)))
                                                ib))
-                        (let ((z (or (solv-zero-reg) 0))
+                        (let ((z (or zreg 0))
                               (fw (third finfo)))
                           (when (and (= fw 16) (null hi16-tile))
                             (multiple-value-bind (g1 ok1) (solv-try-eval body (list (cons pr 0) (cons pimm 1)))
@@ -763,9 +797,10 @@
                      :addr-aot '((:lit-load r 0 sym 4)))))))
         (t nil))))
 
-  (defun solv-find-add-sp (wb imm-info)
+  (defun solv-find-add-sp (wb imm-info &optional ctx)
     "discover stack pointer adjustment (:add-sp) from add-imm tiles or fallback (:imm + :add)"
-    (let ((sp (abi-reg-number (host-abi) (abi (host-abi) :sp)))
+    (let ((sp (abi-reg-number (host-abi) (or (and ctx (core:solver-context-fact ctx :sp))
+                                             (abi (host-abi) :sp))))
           (add-lo (getf imm-info :add-imm))
           (best-add nil) (best-sub nil))
       (unless add-lo
@@ -842,11 +877,14 @@
         (walk expr nil))
       (when found (values (first found) (second found) (third found)))))
 
-  (defun solv-find-mem-ops (wb)
-    "discover 1/2/4-byte load and store forms (with disp range, alignment, sign-ext, and load-delay) from DEFINSN"
-    (let* ((isa (rec-host-isa-sym))
+  (defun solv-find-mem-ops (wb &optional ctx)
+    "discover 1/2/4(/8)-byte load and store forms (with disp range, alignment, sign-ext, and load-delay) from DEFINSN"
+    (let* ((isa (host-isa))
            (ctrl (find-control isa nil))
            (load-delay (and ctrl (getf ctrl :load-delay)))
+           (sizes (if (>= (or (and ctx (core:solver-context-fact ctx :word-bits)) wb) 64)
+                      '(1 2 4 8)
+                      '(1 2 4)))
            (loads (make-hash-table :test 'eql))
            (stores (make-hash-table :test 'eql)))
       (labels ((record (tbl sz entry)
@@ -950,7 +988,7 @@
                             (cond
                               (sr
                                (let ((dst-f (third sr)) (base-f (first (remove (third sr) rfs))))
-                                 (dolist (sz '(1 2 4))
+                                 (dolist (sz sizes)
                                    (multiple-value-bind (ae sp) (solv-mem-extract (fourth sr) (* 8 sz) nil)
                                      (when ae
                                        (let ((ai (analyze-addr insn fixed base-f ae)))
@@ -959,7 +997,7 @@
                                                                           :reg-f dst-f :base-f base-f :signed sp :delay nil)
                                                                     ai)))))))))
                               (wrf
-                               (dolist (sz '(1 2 4))
+                               (dolist (sz sizes)
                                  (multiple-value-bind (ae sp ve) (solv-mem-extract wrf (* 8 sz) t)
                                    (declare (ignore sp))
                                    (when (and ae ve)
@@ -1007,7 +1045,7 @@
                                      (dst-f (if (eq (caar reg-w) :reg) (second (car reg-w)) (cdr reg-w)))
                                      (base-f (first (remove dst-f rfs))))
                                 (when (and (symbolp dst-f) (symbolp base-f) val-e)
-                                  (dolist (sz '(1 2 4))
+                                  (dolist (sz sizes)
                                     (multiple-value-bind (ae sp) (solv-mem-extract val-e (* 8 sz) nil)
                                       (when ae
                                         (let ((ai (analyze-addr insn fixed base-f ae)))
@@ -1017,7 +1055,7 @@
                                                                            :delay (and ld-reg (eq (caar reg-w) :place) t))
                                                                      ai))))))))))
                             (when (and mem-eff (= (length lw) 1) (= (length rfs) 2))
-                              (dolist (sz '(1 2 4))
+                              (dolist (sz sizes)
                                 (multiple-value-bind (ae sp ve) (solv-mem-extract (cdr mem-eff) (* 8 sz) t)
                                   (declare (ignore sp))
                                   (when (and ae ve)
@@ -1052,18 +1090,21 @@
                            ((> sc 1) `(and (= (logand off ,(1- sc)) 0) (<= off ,max-o)))
                            (t `(<= off ,max-o)))))
                  (make-body (tbl load-p)
-                   `((cond
-                       ,@(loop for sz in '(1 2 4)
-                               for e = (gethash sz tbl)
-                               collect `((and ,(if (= sz 4) `(>= size 4) `(= size ,sz)) ,(guard-one e))
-                                         ,(emit-one e load-p sz)))
-                       (t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip0+)) +isa-ip0+)
-                                            ((and (/= base +isa-ip1+) (/= r +isa-ip1+)) +isa-ip1+)
-                                            (t +isa-ip2+))))
-                            (declare (type u8 addr))
-                            (:imm addr off)
-                            (:add addr base addr)
-                            ,(if load-p '(:load-mem size r addr 0) '(:store-mem size r addr 0))))))))
+                   (let* ((has8 (and (member 8 sizes) (gethash 8 tbl)))
+                          (active (if has8 '(1 2 4 8) '(1 2 4)))
+                          (top-sz (if has8 8 4)))
+                     `((cond
+                         ,@(loop for sz in active
+                                 for e = (gethash sz tbl)
+                                 collect `((and ,(if (= sz top-sz) `(>= size ,sz) `(= size ,sz)) ,(guard-one e))
+                                           ,(emit-one e load-p sz)))
+                         (t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip0+)) +isa-ip0+)
+                                              ((and (/= base +isa-ip1+) (/= r +isa-ip1+)) +isa-ip1+)
+                                              (t +isa-ip2+))))
+                              (declare (type u8 addr))
+                              (:imm addr off)
+                              (:add addr base addr)
+                              ,(if load-p '(:load-mem size r addr 0) '(:store-mem size r addr 0)))))))))
           (list :load-mem (make-body loads t)
                 :store-mem (make-body stores nil))))))
 
@@ -1102,9 +1143,11 @@
                   (values c tgt t))))
           (t (values nil nil nil))))))
 
-  (defun solv-writes-link-p (isa ws)
+  (defun solv-writes-link-p (isa ws &optional ctx)
     "true when symexec writes WS write the ABI link register or push a return address to SP"
-    (let* ((a (host-abi)) (lk (abi a :link)) (lw (isel::latest-writes ws)))
+    (let* ((a (host-abi))
+           (lk (or (and ctx (core:solver-context-fact ctx :link)) (abi a :link)))
+           (lw (isel::latest-writes ws)))
       (cond
         ((stringp lk)
          (let ((lnum (abi-reg-number a lk)))
@@ -1121,15 +1164,18 @@
          (some (lambda (w) (and (consp (car w)) (eq (caar w) :effect) (member (second (car w)) '(mem-write wr)))) lw))
         (t nil))))
 
-  (defun solv-analyze-pcrel (isa target-expr insn fixed)
+  (defun solv-analyze-pcrel (isa target-expr insn fixed &optional ctx)
     "if TARGET-EXPR is PC-relative (+ pc delta (sext w field << shift)), return plist (:field :width :shift :pc-delta :reach)"
     (let* ((ctrl (find-control isa nil))
            (pc-r (and ctrl (getf ctrl :pc)))
            (pc-p (and pc-r (list :place pc-r)))
            (npc-r (and ctrl (getf ctrl :npc)))
            (npc-p (and npc-r (list :place npc-r)))
-           (ib (or (and ctrl (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes))
-                   (floor (isa-word-bits (find-isa isa)) 8))))
+           (ib (or (and ctx (core:solver-context-fact ctx :fixed-insn-bytes))
+                   (and ctrl (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes))
+                   (floor (or (and ctx (core:solver-context-fact ctx :isa-word-bits))
+                              (isa-word-bits (find-isa isa)))
+                          8))))
       (when (and pc-r
                  (or (solv-tree-has (lambda (x) (or (equal x pc-r) (equal x pc-p))) target-expr)
                      (and npc-r (solv-tree-has (lambda (x) (or (equal x npc-r) (equal x npc-p))) target-expr)))
@@ -1271,10 +1317,26 @@
                   (return)))))))
       (nreverse vals)))
 
-  (defun solv-find-control (wb imm-info)
+  (defun solv-count-template-insns (steps)
+    "count the number of emitted host instruction words in a straight-line :emit template STEPS"
+    (labels ((count-one (form)
+               (cond
+                 ((not (consp form)) 0)
+                 ((member (car form) '(declare :mark :note)) 0)
+                 ((member (car form) '(let let*))
+                  (reduce #'+ (cddr form) :key #'count-one :initial-value 0))
+                 ((eq (car form) 'progn)
+                  (reduce #'+ (cdr form) :key #'count-one :initial-value 0))
+                 ((member (car form) '(:delay :word)) 1)
+                 ((and (symbolp (car form)) (not (keywordp (car form)))) 1)
+                 (t 0))))
+      (reduce #'+ steps :key #'count-one :initial-value 0)))
+
+  (defun solv-find-control (wb imm-info &optional ctx)
     "discover :jump, :jump-reg, :ret, :call-aot, :save-link, :restore-link, :branch-{eq,ne,geu,z},
      :entries (for reloc patcher), and :jump-reloc / :jump-aot directly from DEFINSN semantics"
-    (let* ((isa (rec-host-isa-sym))
+    (let* ((isa (host-isa))
+           (ctx (solv-host-context ctx))
            (ctrl (find-control isa nil))
            (pc-form (and ctrl (getf ctrl :pc)))
            (npc-form (and ctrl (getf ctrl :npc)))
@@ -1290,8 +1352,17 @@
                                           (null (core::rf-role rf)) (not (core::rf-scratch rf)))
                                   collect (core::rf-slot rf)))
            (a (host-abi))
-           (lk (abi a :link))
-           (zreg (solv-zero-reg))
+           (lk (or (core:solver-context-fact ctx :link) (abi a :link)))
+           (zreg (solv-zero-reg ctx))
+           (has-flags (or (core:solver-context-fact ctx :has-flags) (not (null flag-slots))))
+           (insn-bytes (or (core:solver-context-fact ctx :fixed-insn-bytes)
+                           (floor (or (core:solver-context-fact ctx :isa-word-bits)
+                                      (isa-word-bits (find-isa isa)))
+                                  8)))
+           (ptr-bytes (or (core:solver-context-fact ctx :pointer-bytes)
+                          (core:solver-context-fact ctx :word-bytes)
+                          (floor wb 8)))
+           (pairs (solv-pairs wb))
            (uncond-jump nil) (direct-call nil) (ind-call nil)
            (jump-reg nil) (ret-insn nil)
            (special-jumps nil) ;; (insn fixed rf-sym delay-p) for CTR/LR-like jumps
@@ -1389,8 +1460,8 @@
                           (when (null real-traps)
                             (multiple-value-bind (c tgt delay-p) (solv-pc-write-info isa ws)
                               (when (and c tgt)
-                                (let ((links-p (solv-writes-link-p isa ws))
-                                      (pcrel (solv-analyze-pcrel isa tgt insn fx)))
+                                (let ((links-p (solv-writes-link-p isa ws ctx))
+                                      (pcrel (solv-analyze-pcrel isa tgt insn fx ctx)))
                                   (cond
                                     ;; Unconditional PC-relative jump (non-linking)
                                     ((and (eq c t) (not links-p) pcrel)
@@ -1446,7 +1517,7 @@
                                          ((null crfs)
                                           (push (list insn fx c pcrel delay-p) flag-brs))))))))))))))))
               ;; (c) Pure flag-setting compare instructions (filter by :flag or DEFREGS flag slots)
-              (when (and (not is-flow) (<= 1 (length rfs) 2)
+              (when (and has-flags (not is-flow) (<= 1 (length rfs) 2)
                          (solv-tree-has (lambda (x) (and (consp x) (or (eq (car x) :flag) (member (car x) flag-slots)))) body)
                          (not (solv-tree-has (lambda (x) (and (consp x) (member (car x) '(mem-read mem-write rd wr)))) body)))
                 (let* ((fx (append (when cond-f (list (cons cond-f 14)))
@@ -1508,7 +1579,7 @@
                             (multiple-value-bind (got ok)
                                 (solv-try-eval expr (list (cons (list :reg r1) av) (cons (list :reg r2) bv)))
                               (and ok (eq (not (null got)) want)))))
-                        *solv-pairs-32*)))
+                        pairs)))
           ;; 1. Direct register compare-and-branch (MIPS, RV64)
           (dolist (db direct-brs)
             (destructuring-bind (insn fx r1 r2 c pcrel delay-p) db
@@ -1552,7 +1623,7 @@
                                    (multiple-value-bind (got ok)
                                        (solv-try-eval bd (list (cons (first ps) av) (cons (second ps) bv)))
                                      (and ok (integerp got) (= (solv-wrap wb got) want)))))
-                               *solv-pairs-32*)
+                               pairs)
                     (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed tl)
                       ;; Emit sltu ip2, a, b; branch if ip2 == 0
                       (let ((eq-db (find-if (lambda (db) (match-pred :eq (fifth db) (third db) (fourth db))) direct-brs)))
@@ -1704,7 +1775,9 @@
                            ,@(when jdelay '((:delay))))))))
                  (call-reloc (core:abi-reloc-elf a :call-reloc))
                  (addr-reloc (core:abi-reloc-elf a :addr-reloc))
-                 (rel-p (eq (core:abi-reloc-elf a :rel-kind) :rel))
+                 (rel-p (eq (or (core:solver-context-fact ctx :reloc-kind)
+                                (core:abi-reloc-elf a :rel-kind))
+                            :rel))
                  (call-steps
                    (cond
                      ((and direct-call (not (eql call-reloc addr-reloc))
@@ -1724,6 +1797,13 @@
                         `((:lit-load +isa-ip0+ 0 addr kind)
                           ,(solv-pack-step (insn-name ci) cfx (list (cons crf '+isa-ip0+)))
                           ,@(when cdelay '((:delay))))))
+                     ((and ind-call (getf imm-info :addr-aot))
+                      (destructuring-bind (ci cfx crf cdelay) ind-call
+                        (append (subst '+isa-ip0+ 'r
+                                       (subst '(:note addr kind p) '(:note sym 4 p)
+                                              (getf imm-info :addr-aot) :test #'equal))
+                                `(,(solv-pack-step (insn-name ci) cfx (list (cons crf '+isa-ip0+)))
+                                  ,@(when cdelay '((:delay)))))))
                      (t nil)))
                  (jump-aot-steps
                    (when need-long-jump
@@ -1773,31 +1853,30 @@
                                    (not (member (car st) '(if when unless cond case setq dotimes))))
                               (incf total ib))
                              (t (return-from count-steps-bytes 0)))))))
-              (let ((ib (floor (isa-word-bits (find-isa isa)) 8)))
-                (list :entries entries
-                      :jump-reloc need-long-jump
-                      :jump-len (cond (need-long-jump (if (getf imm-info :lit-pool) 0
-                                                          (count-steps-bytes jump-aot-steps ib)))
-                                      (uncond-jump (if (third uncond-jump) (* 2 ib) ib))
-                                      (t 4))
-                      :jump jump-steps
-                      :jump-aot jump-aot-steps
-                      :jump-reg jreg-steps
-                      :ret ret-steps
-                      :call-aot call-steps
-                      :branch-eq br-eq
-                      :branch-ne br-ne
-                      :branch-geu br-geu
-                      :branch-z br-z-eq
-                      :lit-pool lit-pool-full
-                      :save-link (when read-link
-                                   `(,(solv-pack-step (insn-name (first read-link)) (second read-link)
-                                                      (list (cons (third read-link) '+isa-ip0+)))
-                                     (:store-mem ,(floor wb 8) +isa-ip0+ +isa-sp+ off)))
-                      :restore-link (when write-link
-                                      `((:load-mem ,(floor wb 8) +isa-ip0+ +isa-sp+ off)
-                                        ,(solv-pack-step (insn-name (first write-link)) (second write-link)
-                                                         (list (cons (third write-link) '+isa-ip0+))))))))))))))
+              (list :entries entries
+                    :jump-reloc need-long-jump
+                    :jump-len (cond (need-long-jump (if (getf imm-info :lit-pool) 0
+                                                        (count-steps-bytes jump-aot-steps insn-bytes)))
+                                    (uncond-jump (if (third uncond-jump) (* 2 insn-bytes) insn-bytes))
+                                    (t insn-bytes))
+                    :jump jump-steps
+                    :jump-aot jump-aot-steps
+                    :jump-reg jreg-steps
+                    :ret ret-steps
+                    :call-aot call-steps
+                    :branch-eq br-eq
+                    :branch-ne br-ne
+                    :branch-geu br-geu
+                    :branch-z br-z-eq
+                    :lit-pool lit-pool-full
+                    :save-link (when read-link
+                                 `(,(solv-pack-step (insn-name (first read-link)) (second read-link)
+                                                    (list (cons (third read-link) '+isa-ip0+)))
+                                   (:store-mem ,ptr-bytes +isa-ip0+ +isa-sp+ off)))
+                    :restore-link (when write-link
+                                    `((:load-mem ,ptr-bytes +isa-ip0+ +isa-sp+ off)
+                                      ,(solv-pack-step (insn-name (first write-link)) (second write-link)
+                                                       (list (cons (third write-link) '+isa-ip0+))))))))))))
 
   ;;; ---- top-level cached solver for active host ----------------------------------------------------
 
@@ -1807,24 +1886,32 @@
     "derive and cache all emission shapes for the active host from DEFINSN + DEFABI + isel tiles"
     (let ((h (rec-host-key)))
       (unless (and *isa-solved* (eq (car *isa-solved*) h))
-        (let* ((wb (or (abi (host-abi) :word-bits) 32))
+        (let* ((a (host-abi))
+               (ctx (core:derive-solver-context :isa (host-isa) :abi a))
+               (wb (or (core:solver-context-fact ctx :word-bits) (abi a :word-bits) 32))
+               (fixed-ib (core:solver-context-fact ctx :fixed-insn-bytes))
                (add-s (solv-find-binop #'+ t wb))
                (sub-s (solv-find-binop #'- nil wb))
                (and-s (solv-find-binop #'logand t wb))
                (or-s  (solv-find-binop #'logior t wb))
-               (mov-s (solv-find-mov wb add-s or-s))
+               (mov-s (solv-find-mov wb add-s or-s ctx))
                (shli-s (solv-find-shift :shli wb))
                (shri-s (solv-find-shift :shri wb))
                (srai-s (solv-find-shift :srai wb))
-               (imm-info (solv-find-imm wb))
-               (add-sp-s (solv-find-add-sp wb imm-info))
-               (mem-info (solv-find-mem-ops wb))
-               (ctrl-info (solv-find-control wb imm-info))
-               (ips (host-derived-scratch-regs (host-abi)))
-               (a (host-abi)))
+               (imm-info (solv-find-imm wb ctx))
+               (add-sp-s (solv-find-add-sp wb imm-info ctx))
+               (mem-info (solv-find-mem-ops wb ctx))
+               (ctrl-info (solv-find-control wb imm-info ctx))
+               (ips (host-derived-scratch-regs a)))
           (setq *isa-solved*
                 (cons h
-                      (append (list :ip0 (abi-reg-number a (first ips))
+                      (append (list :context ctx
+                                    :isa-word-bits (core:solver-context-fact ctx :isa-word-bits)
+                                    :fixed-insn-bytes fixed-ib
+                                    :endian (core:solver-context-fact ctx :endian)
+                                    :has-delay-slot (core:solver-context-fact ctx :has-delay-slot)
+                                    :has-flags (core:solver-context-fact ctx :has-flags)
+                                    :ip0 (abi-reg-number a (first ips))
                                     :ip1 (abi-reg-number a (second ips))
                                     :ip2 (abi-reg-number a (third ips))
                                     :add add-s :sub sub-s :and and-s :or or-s :mov mov-s
@@ -1832,6 +1919,7 @@
                                     :add-sp add-sp-s
                                     :imm (getf imm-info :imm)
                                     :addr-aot (getf imm-info :addr-aot))
+                              (when fixed-ib (list :insn-bytes fixed-ib))
                               mem-info
                               ctrl-info)))))
       (cdr *isa-solved*)))
