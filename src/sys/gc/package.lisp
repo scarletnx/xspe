@@ -28,8 +28,12 @@
     #:gc-frame-hash #:gc-show #:*hash-every* #:*present-every* #:xfb-picture-size #:xfb-pixel
     ;; GPU presenter hooks (gpuvk.lisp when XSPE_GPU_HAS_VK, else gpugen.lisp)
     #:gc-gpu-set-raster-check #:gc-gpu-write-back-all #:gc-gpu-forget-all #:gc-gpu-say-status
-    ;; the expansion interface's UART: the text a program writes to it (exi.lisp)
+    ;; the expansion interface's UART and memory cards (exi.lisp, memcard.lisp)
     #:*uart-bytes*
+    #:mc-open #:mc-insert #:mc-eject #:mc-flush #:mc-reset #:mc-present-p
+    #:mc-field-step #:mc-note #:mc-loaded #:mc-slot-changed #:mc-set-locked
+    #:sram-set-card-flash-id #:mc-header-valid-p
+    #:*mc-on* #:*mc-size* #:*mc-id* #:*mc-data* #:*mc-status* #:*mc-dirty*
     ;; audio (dsp.lisp)
     #:*audio-on*
     ;; GX (gx.lisp: src/isa/gx's machine)

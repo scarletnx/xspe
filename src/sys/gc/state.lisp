@@ -28,6 +28,7 @@
 (defun state-note ()
   "a state is about to be saved"
   (setq *stage-end* lib::*stage-top*)
+  (mc-note)
   nil)
 
 (defun state-loaded ()
@@ -42,4 +43,7 @@
   (when (and (= *wii-part-open* 1) (/= (wii-open-partition *wii-part-off*) 0))
     (say 0 "wii: the disc's partition that was open in the state cannot be opened again from this run's disc and keys:"
          " the disc's reads fail"))
+  (dotimes (p 2)
+    (when (= (mc-loaded p) 1)
+      (mc-slot-changed (wrap 8 p))))
   nil)

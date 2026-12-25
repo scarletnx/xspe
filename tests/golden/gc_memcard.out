@@ -1,0 +1,13 @@
+empty: ext=0/0 extint=0 id=FFFFFFFF sram-csum=FF/FF
+insert: ext=1/1 extint=1/1 pi=1/0
+ids: a=00000010 b=00000004 flash=C221
+status: init=C1 clr=C1 sleep=E1 wake=C1
+unlock: locked=81 step1=81 step2=C1
+erase: st=C0/C0/C0/41 irq=1/0 pi=0/0/1/0 bytes=FF/FF
+dma: irq=1 ok=1 b80=20 bFF=9F
+imm-wrap: A0A1A2A3 A4A5A6A7 B0B1B2B3 B4B5B6B7 at2000=B0 at21F8=A0
+f2-edge: empty-st=41 empty-irq=0 cap=77/77/FF
+slot-b: irq=1/1 val=5A/FF slot-a=20
+flash-id: valid=1 csum=1A check=1 b0=82 b11=0F
+eject: ext=0 extint=1 pi=1 read=FFFFFFFF
+[exit 0]

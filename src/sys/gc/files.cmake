@@ -7,6 +7,9 @@
 if(NOT XSPE_GC_MODEL)
     set(XSPE_GC_MODEL ${CMAKE_CURRENT_LIST_DIR}/model.lisp)
 endif()
+if(NOT "${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp" IN_LIST XSPE_LISP)
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/start.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
@@ -18,6 +21,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/pi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exi.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/memcard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/si.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dsp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ax.lisp

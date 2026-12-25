@@ -1,0 +1,23 @@
+blank: r=0 len=2097152 id=00000010 b0=FF writes=1
+persist: r=0 dirty=1/0 writes=1/2 bytes=CAFEBABE
+size-512k: r=0 sz=524288 id=00000004 b0=AA writes=0
+size-8m: r=0 sz=8388608 id=00000040 b0=AA writes=0
+fmt-sram: r=0 valid=1 csum-ok=yes
+memcard: /gc/cardA.raw has 0 bytes, not a standard card size (512 KiB, 1, 2, 4 or 8 MiB): nothing is run, the file stays as it is
+bad-empty: r=-1 on=0 writes=0 kept=0
+memcard: /gc/cardA.raw has 12345 bytes, not a standard card size (512 KiB, 1, 2, 4 or 8 MiB): nothing is run, the file stays as it is
+bad-short: r=-1 on=0 writes=0 kept=12345
+memcard: /gc/cardA.raw has 16777216 bytes, not a standard card size (512 KiB, 1, 2, 4 or 8 MiB): nothing is run, the file stays as it is
+bad-huge: r=-1 on=0 writes=0 kept=16777216
+save: cannot write /gc/cardA.raw: the file stays as it was; tried again later
+save: /gc/cardA.raw is written again
+retry: dirty=1/1/0 writes=1/1/2 b10=99
+card: the card in slot 1 is not as it was when the state was made: it stays as it is now, and the game finds that it was changed
+swap: chg=1 on=0/0/1 ext=0/1 extint=1/1
+run-vars: size=yes id=yes saved-size=saved
+card: the card in slot 1 is not as it was when the state was made: it stays as it is now, and the game finds that it was changed
+swap-size: chg=1 on=0/1 ei=1/1 sz=524288
+card: the card in slot 1 is not as it was when the state was made: it stays as it is now, and the game finds that it was changed
+swap-sram: chg=1 diff=yes match=yes csum-ok=yes
+guards: top-restored=yes zero-dma=0/0/0 oob=0 oom=-6 mem0=12345678
+[exit 0]

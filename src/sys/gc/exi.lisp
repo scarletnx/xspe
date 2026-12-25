@@ -23,9 +23,10 @@
 ;;;; once), the RTC (4 bytes, big-endian) and the SRAM (64 bytes) at
 ;;;; 800000h and 800004h, the UART at 800400h (what a program prints:
 ;;;; the console's log: one stream of bytes across transfers, each line said
-;;;; at its newline or carriage return, or at 255 bytes). No other device is in a slot or on
-;;;; a channel (EXT 0; a transfer to an empty place reads 0): no memory
-;;;; cards, no network adapter.
+;;;; at its newline or carriage return, or at 255 bytes). Channels 0 and 1's
+;;;; device 0 (CS bit 7) are memory card Slots A and B (memcard.lisp; with
+;;;; --cards EXT reads 1 and insertion/removal latches EXTINT). An empty slot
+;;;; has EXT 0 and pulls MISO high (FFh); no network adapter is described.
 ;;;;
 ;;;; The RTC counts seconds since 2000-01-01 from 0 at power on with the
 ;;;; machine's time, so a run is the same each time (the console's would
@@ -58,14 +59,19 @@
 (defdevice exi :size #x100000000 :aligned t :order :be :lanes t
   :rest (progn (io-unknown +dev-exi+ off 32 0 0) 0)
   :rest-write ((io-unknown +dev-exi+ off 32 1 v)))
-;; the masks, CLK and CS as written, a status bit written 1 cleared; EXT (bit 12) reads 0: nothing is in a slot
-(defdevreg exi csr (#x00 :count 3 :stride #x14) :place (exi-reg i 0) :read (logandc2 (exi-reg i 0) #x1000)
+;; the masks, CLK and CS as written, a status bit written 1 cleared; EXT (bit 12) reads 1 when a card is in slot A or B
+(defdevreg exi csr (#x00 :count 3 :stride #x14) :place (exi-reg i 0)
+  :read (if (and (< i 2) (= (mc-present-p (wrap 8 i)) 1))
+            (logior (exi-reg i 0) #x1000)
+            (logandc2 (exi-reg i 0) #x1000))
   :fields ((exiintmsk 0) (exiint 1 1 :w1c) (tcintmsk 2) (tcint 3 1 :w1c) (clk 4 3) (cs 7 3) (extintmsk 10) (extint 11 1 :w1c)
            (romdis 13))
-  ;; a device deselected: its command ends ([DOLPHIN] CEXIIPL::SetCS); the UART's line goes on, its bytes one
-  ;; stream across transfers. Channel 2 has no slot's mask, and ROMDIS is channel 0's alone.
+  ;; a device deselected: its command ends ([DOLPHIN] CEXIIPL::SetCS, CEXIMemoryCard::SetCS); the UART's line goes on,
+  ;; its bytes one stream across transfers. Channel 2 has no slot's mask, and ROMDIS is channel 0's alone.
   :write ((when (and (= i 0) (logbitp 8 old) (not (logbitp 8 v)))
             (setq *ipl-got* 0 *ipl-cursor* 0 *ipl-command* 0))
+          (when (and (< i 2) (/= (logand old #x80) (logand v #x80)))
+            (mc-set-cs (wrap 8 i) (if (logbitp 7 v) 1 0)))
           (setf (exi-reg i 0) (logandc2 (exi-reg i 0) (case i (0 0) (1 #x2000) (t #x2400))))
           (exi-update-interrupts)))
 (defdevreg exi mar    (#x04 :count 3 :stride #x14) :place (exi-reg i 1))
@@ -87,7 +93,9 @@
       (let ((w (logior (ash (aref *sram* (+ 12 (* 2 k))) 8) (aref *sram* (+ 13 (* 2 k))))))
         (setq sum (wrap 16 (+ sum w)) inv (wrap 16 (+ inv (logxor w #xFFFF))))))
     (setf (aref *sram* 0) (ash sum -8) (aref *sram* 1) (logand sum #xFF)
-          (aref *sram* 2) (ash inv -8) (aref *sram* 3) (logand inv #xFF)))
+          (aref *sram* 2) (ash inv -8) (aref *sram* 3) (logand inv #xFF)
+          ;; valid flash_id_checksum (~sum(flash_id[0..11]) & FFh) for empty 12-byte flash IDs
+          (aref *sram* 58) #xFF (aref *sram* 59) #xFF))
   nil)
 
 (defun exi-reset ()
@@ -176,10 +184,28 @@
     (pi-set +int-exi+ on))
   nil)
 
+(defun exi-raise-exiint (ch)
+  "latch EXIINT (bit 1) on channel CH and update PI +int-exi+"
+  (declare (type u8 ch))
+  (setf (exi-reg ch 0) (logior (exi-reg ch 0) 2))
+  (exi-update-interrupts))
+
+(defun exi-raise-extint (ch)
+  "latch EXTINT (bit 11) on channel CH (0 or 1) and update PI +int-exi+"
+  (declare (type u8 ch))
+  (when (< ch 2)
+    (setf (exi-reg ch 0) (logior (exi-reg ch 0) #x800))
+    (exi-update-interrupts))
+  nil)
+
 (defun exi-device-byte (ch in)
-  "a byte through channel CH's selected device"
+  "a byte through channel CH's selected device; an empty slot pulls MISO high (FFh)"
   (declare (type u8 ch in))
-  (if (and (= ch 0) (logbitp 8 (exi-reg 0 0))) (ipl-byte in) 0))
+  (let ((csr (exi-reg ch 0)))
+    (declare (type u32 csr))
+    (cond ((and (= ch 0) (logbitp 8 csr)) (ipl-byte in))
+          ((and (< ch 2) (logbitp 7 csr) (= (mc-present-p ch) 1)) (mc-byte ch in))
+          (t #xFF))))
 
 (defun exi-transfer (ch)
   "the transfer channel CH's CR asks for, done at once"
@@ -189,14 +215,19 @@
     (if (logbitp 1 cr)
         ;; DMA: LENGTH bytes between memory at MAR and the device
         (let ((mar (logand (exi-reg ch 1) (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
-              (len (logand (exi-reg ch 2) #x03FFFFE0)))
+              (len (logand (exi-reg ch 2) #x03FFFFE0))
+              (mc (and (< ch 2) (logbitp 7 (exi-reg ch 0)) (= (mc-present-p ch) 1))))
           (declare (type u32 mar len))
           (cond ((= rw 0)
-                 (dotimes (i len)
-                   (gc-write8 (+ mar i) (exi-device-byte ch 0))))
+                 (if mc
+                     (mc-dma-read ch mar len)
+                     (dotimes (i len)
+                       (gc-write8 (+ mar i) (exi-device-byte ch 0)))))
                 ((= rw 1)
-                 (dotimes (i len)
-                   (exi-device-byte ch (gc-read8 (+ mar i)))))
+                 (if mc
+                     (mc-dma-write ch mar len)
+                     (dotimes (i len)
+                       (exi-device-byte ch (gc-read8 (+ mar i))))))
                 (t
                  (io-unknown +dev-exi+ (+ (* ch #x14) #xC) 32 1 cr))))
         ;; immediate: TLEN + 1 bytes of DATA, the first in the high byte

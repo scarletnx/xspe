@@ -8357,7 +8357,7 @@ code is never translated or copied. Cite the file and the commit.
   numbers, written again in Lisp. The GameCube's hardware (src/sys/gc):
   Source/Core/Core/HW/ProcessorInterface.cpp and .h, VideoInterface.cpp
   and .h, EXI/EXI_Channel.cpp and .h, EXI/EXI.cpp, EXI/EXI_DeviceIPL.cpp
-  and .h, Sram.cpp and .h, SI/SI.cpp and .h, SI/SI_Device.cpp and .h,
+  and .h, EXI/EXI_DeviceMemoryCard.cpp and .h, GCMemcardRaw.cpp, Sram.cpp and .h, SI/SI.cpp and .h, SI/SI_Device.cpp and .h,
   SI/SI_DeviceGCController.cpp and .h, InputCommon/GCPadStatus.h, DSP.cpp
   and .h, DSP/DSPAccelerator.cpp, DSPHLE/DSPHLE.cpp, DSPHLE/UCodes/INIT.cpp,
   DSPHLE/UCodes/UCodes.cpp, DSPHLE/UCodes/AX.cpp, DSPHLE/UCodes/AX.h,

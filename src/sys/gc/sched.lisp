@@ -46,7 +46,9 @@
 (defconstant ev-ai 3)                  ; the AI's sample counter reaches AIIT (ai.lisp)
 (defconstant ev-aid 4)                 ; an audio DMA block completes (dsp.lisp)
 (defconstant ev-dsp-mail 5)            ; deferred DSP->CPU mail / DSPINT delivery (dsp.lisp)
-(define-event-slots ev-count 6 run-event)
+(defconstant ev-exi0 6)                ; EXI memory card slot A erase/program done (memcard.lisp)
+(defconstant ev-exi1 7)                ; EXI memory card slot B erase/program done (memcard.lisp)
+(define-event-slots ev-count 8 run-event)
 
 ;;; ---- the time base and the decrementer --------------------------------------------------------
 

@@ -24,18 +24,20 @@
 (defparameter *opt-hash* 0)
 (defparameter *opt-cpi* 1)
 (defparameter *opt-raster-check* 0)
-(declaim (type u32 *opt-keys* *opt-titles* *opt-nand* *opt-nand-rw* *opt-otp* *opt-make-nand*))
+(declaim (type u32 *opt-keys* *opt-titles* *opt-nand* *opt-nand-rw* *opt-otp* *opt-make-nand* *opt-cards*))
 (defparameter *opt-keys* arg-none)
 (defparameter *opt-titles* arg-none)
 (defparameter *opt-nand* arg-none)
 (defparameter *opt-nand-rw* 0)
 (defparameter *opt-otp* arg-none)
 (defparameter *opt-make-nand* arg-none)
+(defparameter *opt-cards* 0)
 
 (define-machine-options "IMAGE: a DOL or GameCube/Wii disc image (.iso, .gcm, .rvz, .wia, .wbfs)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the VI's picture every N frames (default 0: never)")
   (:number "--cpi" *opt-cpi* "N" "core cycles an instruction takes, 1 to 64 (default 1)" :range (1 64))
   (:number "--raster-check" *opt-raster-check* "N" "every N-th EFB copy or CPU read of the EFB after a draw, the GPU's EFB against the reference rasterizer's (default 0: never)")
+  (:flag "--cards" *opt-cards* "memory cards in slots A and B: FS-ROOT/gc/cardA.raw and cardB.raw (default: no cards)")
   (:path "--keys" *opt-keys* "FILE" "the Wii's common key, from your own console, for an encrypted disc: a line wii_common_key = 32 hex digits, or the key's 16 bytes alone (default: none, and such a disc is refused)")
   (:path "--titles" *opt-titles* "DIR" "the Wii's titles, from your own console: a folder for each, DIR/TITLE/VERSION, with its tmd, its tik and its contents (.app)")
   (:path "--nand" *opt-nand* "FILE" "the Wii's flash (XSPE_MODE=lle): 21000000h bytes, or 400h more with the console's keys; what is written goes to FILE.xov")
@@ -48,9 +50,10 @@
 ;; addresses of the disc's reader with the memory they are of, and where the stage ended.
 ;; Version 3 has the Wii's other CPU, Starlet, in the lle kit (no other build has that package), and what it leaves Broadway;
 ;; version 4 which flash it was made with; version 5 has no key of a disc, nor of the console's one-time memory; version 6
-;; no lines of code of a recompiler (DEFINE-CODE-WATCH); version 7 holds HID2 in its own CPU state slot.
+;; no lines of code of a recompiler (DEFINE-CODE-WATCH); version 7 holds HID2 in its own CPU state slot; version 8 has
+;; EXI memory card slots and their events.
 (define-state :packages (:sys.gc :sys.wii.lle) :variables (*state-version*))
-(defconstant gc-state-version 7)
+(defconstant gc-state-version 8)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
@@ -109,6 +112,9 @@
       (when (/= (wii-files-load titles titles-n nand nand-n *opt-nand-rw* otp otp-n make make-n) 0)
         (return-from machine-boot fmt-e-io))))
   (let ((r (dol-load *opt-image*)))
+    (when (and (= r 0) (= *opt-cards* 1))
+      (setq r (mc-open 0))
+      (when (= r 0) (setq r (mc-open 1))))
     (when (= r 0) (image-boot))
     r))
 
@@ -132,6 +138,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (save-files-last (mc-flush))
   (let ((virtual (virtual-usec)))
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", pc " (hex (wrap 32 (ppu-pc *cpu*)) 8)
          ", unmapped accesses " (udec *gc-unmapped*) ", UART bytes " (udec *uart-bytes*))

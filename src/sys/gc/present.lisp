@@ -133,6 +133,8 @@
   (with-time-bucket-void (:present)
     (si-poll-field)
     (vi-bt-poll-field)
+    (mc-field-step)
+    (mc-flush)
     (setq *frames* (+ *frames* 1)
           *frame-done* 1)
     (picture-frame-end *frames* *present-every* gc-show *hash-every* gc-frame-hash (xfb-picture-size)))

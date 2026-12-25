@@ -11,12 +11,12 @@
 (check "state-version included in define-state"
        (not (null (member '*state-version* core::*ctil-state*)))
        t)
-(check "gc-state-version is 7" gc-state-version 7)
+(check "gc-state-version is 8" gc-state-version 8)
 
-;; Saving writes version 7; loading a matching version-7 state passes
+;; Saving writes version 8; loading a matching version-8 state passes
 (machine-before-save)
-(check "before-save sets *state-version* to 7" *state-version* 7)
-(check "matching version 7 state is accepted" (machine-state-check 0) 0)
+(check "before-save sets *state-version* to 8" *state-version* 8)
+(check "matching version 8 state is accepted" (machine-state-check 0) 0)
 
 ;; Loading a state from before ARAM moved (no *state-version* in file -> stays 0 after before-load) is refused by name
 (machine-before-load)
@@ -26,12 +26,18 @@
 (setq *state-version* 1)
 (check "version 1 state is refused" (machine-state-check 0) -4)
 
-;; One of version 4 has the open partition's key in it
-;; and one of version 5 the lines of code that a recompiler had read
+;; One of version 4 has the open partition's key in it,
+;; version 5 the lines of code that a recompiler had read,
+;; version 6 predates HID2 in its own CPU state slot,
+;; and version 7 predates EXI memory card slots
 (setq *state-version* 4)
 (check "version 4 state is refused" (machine-state-check 0) -4)
 (setq *state-version* 5)
 (check "version 5 state is refused" (machine-state-check 0) -4)
+(setq *state-version* 6)
+(check "version 6 state is refused" (machine-state-check 0) -4)
+(setq *state-version* 7)
+(check "version 7 state is refused" (machine-state-check 0) -4)
 
 ;; Host load failure stays rejected
 (machine-before-save)

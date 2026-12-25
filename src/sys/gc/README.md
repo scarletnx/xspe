@@ -27,6 +27,7 @@ PowerPC manual's ([PPC32PEM]); each file says which it takes and what it leaves 
 | `pi.lisp` | the processor interface: the interrupt causes and mask, the CPU's FIFO registers, the Flipper's revision |
 | `vi.lisp` | the video interface: its registers, the half-lines of each field, DI0-DI3, the beam's position, the XFB's address, width, stride and weave |
 | `exi.lisp` | the expansion interface: three channels, immediate and DMA transfers, the IPL device's RTC, SRAM and UART |
+| `memcard.lisp` | EXI memory cards on slots A and B (device 0): declarative flash commands, delayed erase/program completion (`EXIINT`), unlock challenge, SRAM flash ID helper, and `--cards` raw image persistence |
 | `si.lisp` | the serial interface: four channels, the poll, the communication buffer, a standard controller on each connected host pad |
 | `dsp.lisp` | the DSP's interface: the mailboxes, the control register, the init microcode's mail, ARAM and its DMA, the audio DMA's registers and 32/48 kHz sample output |
 | `ax.lisp` | GameCube AX and Wii AXWii DSP HLE command-list processor, DSP-ADPCM/PCM voice decoder, SRC, filters, and stereo/AUX mixer |
@@ -66,6 +67,7 @@ Modes: `hle` (the only one; `-DXSPE_MODE`).
 | `--frame-hash N` | 0: never | print `frame F hash H size WxH` every N frames: an FNV-1a hash of the VI's picture (needs no GPU) |
 | `--cpi N` | 1 | the core cycles (486 MHz) an instruction takes, 1 to 64 |
 | `--raster-check N` | 0: never | every N-th EFB copy or CPU read of the EFB after a draw, the GPU's EFB read back and compared with the reference rasterizer's, which draws beside it (`raster check copy C: EFB equal`, or `N of M pixels differ, the first (x,y) gpu RRGGBB, reference RRGGBB`); the GPU's EFB then carries on from the reference's; refused with `--no-gpu` |
+| `--cards` | off: no cards inserted | EXI memory cards in slots A and B: `FS-ROOT/gc/cardA.raw` and `cardB.raw`, made blank (2 MiB, unformatted) when absent, auto-sized for existing 512 KiB–8 MiB `.raw` cards, and written back whole at field end after a change |
 | `--keys FILE` | none: an encrypted disc is refused | the Wii only: the common key, from your own console ([wii](../wii/README.md), "The common key") |
 | `--nand FILE` | none: one erased block | the Wii's `lle` kit only: the console's flash with its spare bytes, 21000000h bytes, or 400h more with the console's keys ([wii](../wii/README.md), "The flash") |
 | `--nand-rw` | off: what is written goes to `FILE.xov` | the flash's file is written in place |
@@ -101,7 +103,8 @@ and the C stick the right one (`si.lisp`).
   cover closed, and HLE-booted via the `0420h` main DOL offset, FST and `bi2.bin` (no guest apploader
   code runs); DI `INQUIRY`, `READ`, `READ_DISC_ID`, `SEEK` and `REQUEST_ERROR` answer synchronously and
   raise PI's DI interrupt. With no disc mounted (a standalone DOL), the cover reads open and a DI command
-  stops the run (said). No memory cards, no IPL ROM image (its bytes read 0, said once).
+  stops the run (said). EXI memory cards on slots A and B work with `--cards` (`FS-ROOT/gc/cardA.raw`
+  and `cardB.raw`); no IPL ROM image is loaded (its bytes read 0, said once).
 - Any register or address no device describes is said once (64 places at most), counted, and
   reads 0.
 
@@ -114,7 +117,7 @@ and the C stick the right one (`si.lisp`).
 3. The DSP: its microcodes run (`src/isa/gcdsp`, with a DSP ROM given locally) or in HLE; the
    audio DMA and the AI's sound out
 4. The disc interface's audio streaming and real guest apploader execution (disc DMA reads and HLE apploader boot work)
-5. The page table walk; memory cards on EXI
+5. The page table walk
 
 ## Quirks to keep in mind
 
@@ -140,6 +143,9 @@ detection, HLE apploader boot of its main DOL/FST/`bi2.bin`, cover-closed status
 DMA), `gc_rvz` and `lower_gc_rvz` (the same logical disc read as raw, WIA, stored RVZ and
 Zstandard RVZ, including a cross-group FST and packed junk), `gc_dsp_ax` with `gc_dsp_ax_low` /
 `lower_gc_dsp_ax_low` (AX DSP HLE voice decoding, filters, AUX mix, updates, compressor, delayed
-completion mail, and lowered C99 execution), and `gc_low` with `lower_gc_low` (a DOL of ours
+completion mail, and lowered C99 execution), `gc_memcard` / `lower_gc_memcard` / `gc_memcard_file`
+(EXI memory card detection, ID, status, unlock, sector/chip erase, immediate and DMA page program
+and read, delayed `EXIINT`, SRAM flash ID checksum, raw card persistence, and save-state swap), and
+`gc_low` with `lower_gc_low` (a DOL of ours
 boots, draws its XFB and takes the VI's and the decrementer's interrupts; evaluated and lowered
 to C). The CPU's own are `tests/isa/ppc` (`ppu_g32`, `ppu_oea`, `ppu_ps`).
