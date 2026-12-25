@@ -1,0 +1,17 @@
+## rename, exists
+rename onto a file that exists fails = nz
+that file is unchanged = bbb
+the source too = aaa
+## end
+## rename, itself
+rename onto itself = 0
+it keeps its content = ccc
+## end
+## text mode
+text written, read as binary = 6 "a\r\nb\r\n"
+CR LF read as text = 4 "a\nb\n"
+## end
+## append
+fopen "a" appends = abcde
+fopen "r+" writes in place = aXcde
+## end

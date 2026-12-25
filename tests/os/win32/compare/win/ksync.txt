@@ -1,0 +1,214 @@
+## virtual memory
+reserve = nz 0
+VirtualQuery = 48
+reserved region = 2000 30000 1 20000 0
+commit rounds to pages = 1
+committed region = 1000 2000 4
+fresh memory is zero = 0
+a second commit keeps the data = 5
+VirtualProtect = 1 4
+protect splits the region = 2 1000 4
+VirtualProtect on reserved memory = 0 487
+VirtualProtect, no old pointer = 0 998
+decommit = 1
+decommitted = 2000
+commit again gives zeroes = 0
+MEM_RELEASE with a size = 0 87
+MEM_RELEASE inside = 0 487
+MEM_RELEASE = 1
+free = 10000
+MEM_RELEASE again = 0 487
+the same address again = 1
+an address in use = 0 487
+size 0 = 0 87
+protection 0 = 0 87
+size 2^46 = 0 1455
+  !doc 0 8
+size -1 = 0 87
+MEM_WRITE_WATCH = nz
+GetWriteWatch = 0
+pages written = 2 1 1 4096
+GetSystemInfo = 4096 65536
+at least one processor in the mask = 1
+GlobalMemoryStatusEx = 1 1
+IsBadReadPtr = 1 0
+ReadProcessMemory = 1 7 4
+ReadProcessMemory bad address = 0 299
+## end
+## heaps
+GetProcessHeap = nz
+HeapAlloc = 0 100
+HEAP_ZERO_MEMORY = 1
+HeapReAlloc grows, zeroes = 1 5000
+HeapReAlloc shrinks = 10 3
+HEAP_REALLOC_IN_PLACE_ONLY too large = 0
+HeapFree = 1
+HeapFree NULL = 1
+HeapAlloc -1 = 0
+HeapAlloc -32 = 0
+HeapAlloc 0 = nz 0
+HeapValidate = 1
+HeapCreate = nz
+alloc in it = nz
+over its maximum = 0
+HeapDestroy = 1
+200 blocks do not overlap = 1
+LocalAlloc LocalSize = 50 0
+LocalFree = 0
+GlobalAlloc MOVEABLE = nz 1 70
+GlobalHandle = 1
+GlobalUnlock = 0 0
+GlobalUnlock again = 0 158
+GlobalReAlloc = 7000 4 0
+GlobalFlags lock count = 1
+GlobalFree = 0
+HeapWalk = 1
+## end
+## threads
+CreateThread = nz 1
+wait for it = 0
+GetExitCodeThread = 1 42 1
+its handle stays signalled = 0
+GetThreadId = 1
+ExitThread = 77
+CREATE_SUSPENDED does not run = 258 0
+STILL_ACTIVE = 259
+SuspendThread = 1
+ResumeThread twice = 2 1
+then it runs = 0 1
+8 threads wait = 258
+one manual event releases all = 0 8
+their result = 100
+QueueUserAPC = nz
+the APC ran, SleepEx says so = 5 192
+GetThreadPriority = 0
+SetThreadPriority = 1 2
+TerminateThread = 1
+it ends = 0
+its exit code = 5
+it had run = 1
+SwitchToThread, Sleep(0) = 0 1
+SetThreadDescription = 1
+GetThreadDescription = L"main"
+GetThreadTimes = 1
+ResumeThread bad handle = 4294967295 6
+SetThreadAffinityMask = 1
+## end
+## waits
+CreateEvent = nz 0
+an auto event is taken once = 0 258
+wait 60 ms = 258
+it took 45 to 400 ms = 1
+the same name = nz 183
+the same object = 0
+same name, a mutex = 0 6
+OpenEvent missing = 0 2
+OpenEvent = nz
+wait on a bad handle = 4294967295 6
+wait on NULL = 4294967295 6
+70 handles = 4294967295 87
+0 handles = 4294967295 87
+wait any takes the first = 1 2 258
+wait all with one missing = 258
+and it took nothing = 0
+wait all = 0
+a mutex again by its owner = 0
+another thread cannot = 258
+ReleaseMutex twice = 1 1
+ReleaseMutex too often = 0 288
+abandoned mutex = 128
+semaphore = 0 258
+ReleaseSemaphore = 1 0
+over its maximum = 0 298 55
+CreateSemaphore 5 of 3 = 0 87
+PulseEvent = 1
+it released the waiting thread = 0
+and the event is clear = 258
+SignalObjectAndWait = 0
+ResetEvent = 1
+SetWaitableTimer 30 ms = 1
+not yet, then = 258 0
+periodic = 0 0 0
+CancelWaitableTimer = 1
+DuplicateHandle = 1
+the duplicate lives on = 0
+GetHandleInformation = 1 0
+Sleep 50 by QueryPerformanceCounter = 1
+## end
+## locks
+4 threads add under a critical section = 0
+their sum = 8000
+TryEnterCriticalSection = 1
+again by its owner = 1
+another thread cannot = 0
+after leaving it can = 1
+WakeAllConditionVariable = 0
+all woken = 4
+SleepConditionVariableCS times out = 0 1460
+condition variable with an SRW lock = 0
+shared beside shared, not exclusive = 1
+then exclusive = 1
+exclusive twice = 0
+InitOnceExecuteOnce = 1 1 1
+its context = 1
+InitOnceBeginInitialize = 1 1
+InitOnceComplete = 1
+begin after complete = 1 0
+WaitOnAddress woken = 1
+WaitOnAddress times out = 0 1460
+WaitOnAddress, value differs = 1
+a barrier of 3 = 0
+one of them gets TRUE = 1
+InterlockedPushEntrySList = 0
+QueryDepthSList = 2
+InterlockedPopEntrySList = 1
+InterlockedFlushSList = 1
+empty = 0
+## end
+## TLS and FLS
+TlsAlloc = 1
+a new slot is 0 = 0
+TlsSetValue = 1
+FlsAlloc = 1
+another thread sees 0; its FLS callback ran at its end = 1 7
+TlsGetValue clears the error = 1 0
+100 more slots = 100
+TlsFree = 1
+the slot again is 0 = 1 0
+TlsSetValue 5000 = 0 87
+TlsFree 5000 = 0 87
+FlsFree calls back = 1 3
+## end
+## thread pool, timers, completion ports
+CreateThreadpoolWork = nz
+20 callbacks = 20
+QueueUserWorkItem = 1
+it ran = 0 21
+TrySubmitThreadpoolCallback = 1
+it ran = 0 300
+a pool timer = 0 1
+RegisterWaitForSingleObject = 1
+it was called = 0 100
+UnregisterWait = 1
+CreateTimerQueueTimer = 1
+it was called = 0 200
+DeleteTimerQueueEx = 1
+CreateIoCompletionPort = nz
+PostQueuedCompletionStatus = 1
+GetQueuedCompletionStatus = 1 5 6 1
+it times out = 0 258
+## end
+## fibers
+ConvertThreadToFiber = nz
+CreateFiber = nz
+order = 5: 4 1 1 9
+IsThreadAFiber = 1
+ConvertFiberToThread = 1
+## end
+## a wait inside a callback
+a wait inside a callback waits = 0
+## end
+## a thread that returns
+wait for a thread that returns = 0
+its exit code is what it returned = 42
+## end

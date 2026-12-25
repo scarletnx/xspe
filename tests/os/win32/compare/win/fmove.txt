@@ -1,0 +1,44 @@
+## moves
+MoveFile = 1
+target has the content = aaa
+source is gone = (none)
+MoveFile onto an existing file = 0 183
+that file is unchanged = aaa
+the source too = ccc
+MoveFileEx REPLACE_EXISTING = 1
+the new content, no old tail = ddd
+source is gone 2 = (none)
+MoveFileEx REPLACE_EXISTING onto itself = 1
+it keeps its content = fff
+MoveFile onto itself = 1
+it keeps its content 2 = ggg
+MoveFile, only the case changes = 1
+it keeps its content 3 = hhh
+MoveFile of a directory = 1
+its file came along = xxx
+MoveFile, source missing = 0 2
+MoveFile into a missing directory = 0 3
+the source stays = iii
+## end
+## sizes
+SetEndOfFile, smaller = 1
+GetFileSize = 4
+SetEndOfFile, larger = 1
+GetFileSize 2 = 8
+FILE_APPEND_DATA writes at the end = abcd
+ReadFile with OVERLAPPED past the end = 0 38 0
+ReadFile at the end = 1 0
+WriteFile on a handle opened to read = 0 5
+the file is unchanged = abc
+## end
+## sharing and creation
+a second open when the first shares nothing = -1 32
+DeleteFile of an open file = 0 32
+it is still there = aaa
+FILE_FLAG_DELETE_ON_CLOSE = nz
+gone after the close = (none)
+CREATE_NEW on an existing file = -1 80
+OPEN_ALWAYS on an existing file = nz 183
+OPEN_ALWAYS keeps the content = ccc
+CREATE_ALWAYS on an existing file = nz 183
+## end

@@ -1,0 +1,20 @@
+## CRT
+strlen (api-ms-win-crt-string) = 5
+malloc (api-ms-win-crt-heap) = nz
+atoi (api-ms-win-crt-convert) = 42
+sqrt(9) (api-ms-win-crt-math) = 3
+## end
+## WaitOnAddress
+WaitOnAddress, value differs (api-ms-win-core-synch-l1-2-0) = 1
+## end
+## by name
+api-ms-win-core-synch-l1-1-0.dll = nz nz
+api-ms-win-core-synch-l1-2-0.dll = nz nz
+api-ms-win-core-synch-l1-2-0.dll = nz nz
+api-ms-win-core-synch-l1-2-0.dll = nz nz
+api-ms-win-core-synch-l1-2-1.dll = nz nz
+kernelbase.dll = nz nz
+api-ms-win-crt-heap-l1-1-0.dll = nz nz
+api-ms-win-core-file-l1-1-0.dll = nz nz
+api-ms-win-core-fibers-l1-1-0.dll = nz nz
+## end

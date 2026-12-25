@@ -1,0 +1,228 @@
+## files
+OPEN_EXISTING missing = -1 2
+directory missing = -1 3
+empty name = -1 3
+CREATE_ALWAYS new = nz 0
+WriteFile = 1 5
+GetFileSize = 5
+ReadFile at end = 1 0
+SetFilePointer = 1
+ReadFile = 3 "ell"
+SetFilePointer before start = 4294967295 131
+position stays = 4
+SetFilePointerEx past the end = 1 100
+WriteFile there = 1
+size grows = 101
+the hole is zero = 0000
+SetEndOfFile shrinks = 1
+size 3 = 3
+content after shrink = 3 "hel"
+ReadFile with an offset = 1 2 "el"
+position after it = 3
+ReadFile with an offset past the end = 0 38 0
+second open, share 0 = -1 32
+DeleteFile while open = 0 32
+CloseHandle = 1
+ReadFile on a closed handle = 0 6
+CloseHandle again = 0 6
+CREATE_NEW exists = -1 80
+OPEN_ALWAYS exists = nz 183
+WriteFile on a read handle = 0 5
+ReadFile on a write handle = 0 5
+CREATE_ALWAYS exists = nz 183 0
+TRUNCATE_EXISTING without write = -1 87
+disposition 9 = -1 87
+FILE_APPEND_DATA appends = "abcd"
+WriteFile 70000 = 1 70000
+ReadFile 70000 = 70000 1
+FILE_FLAG_DELETE_ON_CLOSE = -1
+DeleteFile = 1
+DeleteFile missing = 0 2
+NUL = nz
+write to NUL = 1 3
+GetFileType NUL = 2
+## end
+## attributes, copy, move, directories
+GetFileAttributes = 20
+GetFileAttributes missing = -1 2
+GetFileAttributes, directory missing = -1 3
+GetFileAttributes . = 10
+SetFileAttributes READONLY = 1
+it is READONLY = 1
+DeleteFile READONLY = 0 5
+open READONLY to write = -1 5
+GetFileAttributesEx = 1 5
+GetFileAttributesEx level 5 = 0 87
+GetFileInformationByHandle = 1 1
+one file has one index = 1
+size, links = 5 1
+SetFileTime = 1
+GetFileTime gives it back = 0
+a new file's time is now = 1
+CopyFile = 1
+CopyFile, fail if exists = 0 80
+CopyFile over = 1
+CopyFile missing = 0 2
+MoveFile, target exists = 0 183
+MoveFileEx REPLACE = 1
+source gone = -1
+MoveFile missing = 0 2
+MoveFileEx REPLACE onto itself = 1
+it still has its content = 5
+MoveFile onto itself = 1
+MoveFile, other case = 1
+CreateDirectory = 1
+CreateDirectory exists = 0 183
+CreateDirectory, parent missing = 0 3
+RemoveDirectory not empty = 0 145
+DeleteFile on a directory = 0 5
+RemoveDirectory on a file = 0 267
+MoveFile a directory = 1
+its file came along = 1
+RemoveDirectory missing = 0 2
+ReplaceFile = 1
+ReplaceFile: replacement gone, backup there = -1 1
+## end
+## FindFirstFile
+FindFirstFile = nz k_f1.dat 3
+FindNextFile = 1 k_f2.dat 4
+FindNextFile end = 0 18
+FindClose = 1
+FindClose again = 0 998
+  !doc 0 6
+FindFirstFile none = -1 2
+FindFirstFile, directory missing = -1 3
+FindFirstFile, no wildcard = nz k_f1.dat
+FindFirstFile, other case = nz k_f1.dat
+FindFirstFileW ? = nz L"k_f3.txt"
+an empty directory has . and .. = 2 2
+FindFirstFile with a trailing \ = -1 87
+  !doc -1 2
+FindFirstFileEx = nz
+k_f*.* takes names with no dot = 4
+## end
+## paths
+GetFullPathName c:\a\b.txt = c:\a\b.txt file=b.txt len=1
+GetFullPathName c:\a\..\b\.\c.txt = c:\b\c.txt file=c.txt len=1
+GetFullPathName c:/a/b = c:\a\b file=b len=1
+GetFullPathName c:\a\ = c:\a\ file=NULL len=1
+GetFullPathName c:\..\..\x = c:\x file=x len=1
+GetFullPathName c:\a\\b = c:\a\b file=b len=1
+GetFullPathName c:\a.   = c:\a file=a len=1
+GetFullPathName \\srv\share\x = \\srv\share\x file=x len=1
+GetFullPathName c:\ = c:\ file=NULL len=1
+GetFullPathName NUL = \\.\NUL file=NULL len=1
+GetFullPathName d:\x\y = d:\x\y file=y len=1
+GetFullPathName \\?\c:\a\..\b = \\?\c:\b file=b len=1
+GetFullPathName too small: needs = 11
+  !doc 12
+GetFullPathName NULL = 0 123
+  !doc 0 87
+GetCurrentDirectory = 1
+GetCurrentDirectory too small = 1
+GetCurrentDirectory(0,NULL) = 1
+SetCurrentDirectory = 1
+a file made in the current directory = 1
+and not above it = -1
+back again = 1
+SetCurrentDirectory missing = 0 2
+SetCurrentDirectory on a file = 0 267
+GetTempPath ends in \ = 1 1
+the temporary directory exists = 1
+GetTempFileName = 1
+it made the file = 1
+GetTempFileName 0x123 = 123
+its name = .\abc123.tmp
+  !doc .\abc123.TMP
+GetModuleFileName = 1
+GetModuleFileName too small = 5 122 4
+GetModuleFileName bad module = 0 126
+GetSystemDirectory = 1
+GetWindowsDirectory needs = 1
+GetDriveType C:\ = 3
+GetDriveType Q:\ = 1
+GetLogicalDrives has C = 4
+GetLogicalDriveStrings = 1
+GetDiskFreeSpaceEx = 1 1
+GetDiskFreeSpace = 1 1
+GetVolumeInformation = 1 255 NTFS
+SearchPath missing = 0 2
+SearchPath kernel32 .dll = 1
+GetLongPathName = K_LONG NAME.TXT
+  !doc k_long name.txt
+GetShortPathName = nz
+## end
+## file mappings
+CreateFileMapping = nz
+MapViewOfFile = "0123456789\x00\x00"
+FlushViewOfFile = 1
+UnmapViewOfFile = 1
+the file has the write = "01X3456789"
+a larger mapping grows the file = 8192
+FILE_MAP_COPY stays private = Z0
+mapping of an empty file = 0 1006
+a named mapping in memory = nz 0
+the same name = nz 183
+two views share memory = 77 1
+a view with an offset = 9
+offset not a multiple of 64K = 0 1132
+view past the end = 0 5
+UnmapViewOfFile bad address = 0 487
+OpenFileMapping missing = 0 2
+OpenFileMapping = nz
+CreateFileMapping size 0 in memory = 0 87
+## end
+## environment
+GetEnvironmentVariable missing = 0 203
+SetEnvironmentVariable = 1
+GetEnvironmentVariable = 5 hello
+too small: needs = 6
+other case = 5
+GetEnvironmentVariableW = 5 L"hello"
+an empty variable = 0 0
+ExpandEnvironmentStrings = [hello] %K_NONE% x 19
+SetEnvironmentVariable NULL removes = 1
+it is gone = 0 203
+name with = = 0 87
+GetEnvironmentStrings = 1 0
+FreeEnvironmentStrings = 1
+a value of 30000 = 1
+its size = 30001
+## end
+## modules
+GetModuleHandle kernel32.dll = nz
+no extension, other case = 1 1
+GetModuleHandle missing = 0 126
+GetModuleHandle NULL has MZ = 1
+GetProcAddress = 1
+GetProcAddress missing = 0 127
+GetProcAddress, other case = 0 127
+a call through it = 1
+LoadLibrary missing = 0 126
+LoadLibrary version = nz
+its GetFileVersionInfoSizeA = nz
+FreeLibrary = 1
+LoadLibraryEx by its full path = nz
+PathFileExistsA = nz
+GetModuleHandleEx FROM_ADDRESS = 1 1
+FreeLibrary(NULL) = 0 126
+  !doc 0 6
+FindResource none = 0
+## end
+## console and pipes
+GetFileType stdout = 1
+GetStdHandle bad = -1
+GetStdHandle in = nz
+GetStdHandle err = nz
+GetConsoleMode = 0
+GetConsoleCP GetConsoleOutputCP = 65001 65001
+SetConsoleTitle = 1
+GetConsoleScreenBufferInfo = 0
+GetConsoleMode bad handle = 0 6
+CreatePipe = 1
+PeekNamedPipe = 1 2 4 "ab"
+ReadFile on a pipe = 3 "abc"
+GetFileType pipe = 3
+what was left = 1 "d"
+ReadFile, other end closed = 0 109
+## end

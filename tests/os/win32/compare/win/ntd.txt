@@ -1,0 +1,55 @@
+## strings
+RtlInitAnsiString = 3 4
+RtlAnsiStringToUnicodeString = 0
+its result = 6 8 L"abc"
+RtlCompareUnicodeString, case ignored = 0 1
+RtlEqualUnicodeString = 1 0
+RtlAppendUnicodeToString = 0
+over its maximum = c0000023 6
+RtlIntegerToUnicodeString 16 = 0 L"FF"
+  !doc 0 L"ff"
+RtlIntegerToUnicodeString 0 = 0 L"255"
+RtlIntegerToUnicodeString 7 = c000000d
+RtlUnicodeStringToInteger = 0 1f
+RtlHashUnicodeString ignores case = 0 1
+RtlPrefixUnicodeString = 1
+RtlStringFromGUID = 0 L"{12345678-1234-5678-0102-030405060708}"
+RtlGUIDFromString = 0 1
+## end
+## Rtl
+RtlComputeCrc32 abc = 352441c2
+bit maps = 40 1 0
+RtlFindClearBits = 0 43 -1
+RtlFindClearBitsAndSet = 43 50
+RtlSecondsSince1970ToTime = 116444736000000000
+RtlTimeToSecondsSince1970 = 1 0
+RtlUniform = nz
+RtlGetVersion, RtlGetNtVersionNumbers agree = 1
+RtlDosPathNameToNtPathName_U = 1
+its result = L"\\??\\c:\\b.txt"
+LdrGetProcedureAddress = 0 1
+LdrGetProcedureAddress missing = c0000139
+LdrGetDllHandle missing = c0000135
+## end
+## Nt
+NtAllocateVirtualMemory = 0 1 8192
+NtFreeVirtualMemory = 0 8192
+bad protection = c00000bb
+  !doc c0000045
+NtCreateEvent = 0
+NtWaitForSingleObject 10 ms = 102
+NtSetEvent = 0 0
+NtQueryEvent = 0 0 1
+NtWaitForSingleObject = 0
+NtClose = 0
+NtClose again = c0000008
+wait on a bad handle = c0000008
+NtDelayExecution = 0
+NtQueryPerformanceCounter = 0 1
+NtQueryInformationProcess basic = 0 48 1
+wrong length = c0000004
+bad class = c0000003
+NtQuerySystemInformation basic = 0 1
+process list, no room = c0000004
+the size it asks for = 1
+## end

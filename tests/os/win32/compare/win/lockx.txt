@@ -1,0 +1,42 @@
+## lock alone
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+## lock, Sleep(0) inside
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+## lock, SwitchToThread inside
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+## lock, Sleep(1) inside
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+## Sleep(0), no lock
+wait all = 0
+threads done = 4
+sum = 630
+most inside at once = 2
+## end
+## Sleep(1), no lock
+wait all = 0
+threads done = 4
+sum = 278
+most inside at once = 4
+## end
+## SwitchToThread, no lock
+wait all = 0
+threads done = 4
+sum = 764
+most inside at once = 2
+## end

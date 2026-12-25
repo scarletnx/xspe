@@ -1,0 +1,33 @@
+## wave
+waveOutGetNumDevs = 3
+waveOutOpen = 0
+WOM_OPEN came = 1
+waveOutWrite of a header that is not prepared = 33
+waveOutPrepareHeader = 0
+waveOutWrite, paused = 0
+INQUEUE DONE while paused = 1 0
+waveOutUnprepareHeader while it plays = 33
+WOM_DONE comes = 0
+50 ms of sound took 30 ms at least = 1
+DONE = 1
+waveOutUnprepareHeader = 0
+waveOutClose = 0
+WOM_DONE WOM_CLOSE = 1 1
+## end
+## mem
+MMIOINFO: size, cchBuffer, pchBuffer = 100 28 32
+mmioOpen of memory = nz
+mmioRead 8 = 8 "ABCDEFGH"
+mmioSeek = 60
+mmioRead over the end = 4
+mmioClose = 0
+## end
+## block
+connect = 0
+accept = 1
+select 200 ms, nothing = 0
+it waited = 1
+select of nothing = -1 10022
+recv with a time limit of 200 ms = -1 10060 1
+recv waits for another thread's send = 4 0
+## end

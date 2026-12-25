@@ -1,0 +1,406 @@
+## strings
+strcmp = -1 1 0
+_stricmp _strnicmp = 0 -1 0
+strncmp memcmp = 0 1
+strncpy pads = "ab\x00\x00\x00###"
+strncpy cuts = "abc###"
+strcat strncat = "abcdef"
+strtok = a
+strtok 2 = b
+strtok 3 = c
+strtok end = 0
+strtok_s = x y
+strspn strcspn = 2 3 0
+strpbrk = bc
+strrchr = /b
+strchr NUL = nz
+strstr = cde
+strstr empty = abc
+_strrev = 1cBa
+_strupr = 1CBA
+_strlwr = 1cba
+strnlen = 3 5
+memmove = aabcdf
+memchr = cd
+memchr none = 0
+_memicmp = 0
+_strdup = dup
+_strset = xxx
+_strnset = yyx
+strcpy_s fits = 0 errno=0 handler=0
+strcpy_s small = 34 errno=34 handler=1
+strcpy_s small: buffer = "\x00"
+strcpy_s NULL = 22 errno=22 handler=1
+strcpy_s src NULL = 22 errno=22 handler=1
+strcat_s small = 34 errno=34 handler=1
+strcat_s fits = 0 errno=0 handler=0
+strcat_s = abcd
+strncpy_s _TRUNCATE = 80 errno=0 handler=0
+strncpy_s _TRUNCATE: buffer = abc
+strncpy_s small = 34 errno=34 handler=1
+strncpy_s n = 0 errno=0 handler=0
+strncat_s _TRUNCATE = 80 errno=0 handler=0
+strncat_s = abcxy
+memcpy_s small = 34 errno=34 handler=1
+memmove_s = 0 errno=0 handler=0
+_strlwr_s = 0 errno=0 handler=0
+_strupr_s unterminated = 22 errno=22 handler=1
+wcslen wcscmp = 3 0 -1
+_wcsicmp _wcsnicmp = 0 0
+wcstok = L"a"
+wcstok 2 = L"b"
+wcsstr = L"cd"
+wcsrchr = L"/b"
+_wcsupr in the C locale = L"AB\xe9\u03b1"
+wcsncpy = L"ab\x00\x00\u2323"
+wcscpy_s small = 34 errno=34 handler=1
+wcscpy_s = 0 errno=0 handler=0
+wcscat_s = 0 errno=0 handler=0
+wcscat_s: buffer = L"abcdef"
+_wcsdup = L"d"
+strcoll _stricoll = 0 -1
+strxfrm = 4 "abcd"
+strerror ENOENT = No such file or directory
+strerror 999 = Unknown error
+strerror_s = 0 errno=0 handler=0
+strerror_s: buffer = Invalid argument
+## end
+## sort and search
+qsort = -2 0 1 3 3 4 5 7 8 9
+bsearch = 7
+bsearch none = 0
+qsort_s = 9 8 -2 1
+qsort of 0 and 1 = 9
+qsort 5000 = 0
+qsort 5000 sorted = 0
+qsort of 8-byte records = aaa bbb ccc
+_lfind = 0
+## end
+## multibyte and locale
+setlocale(LC_ALL, NULL) = C
+mbstowcs = 3 L"abc\x00\u2323"
+mbstowcs NULL = 3
+mbstowcs cut = 2 L"ab\u2323"
+wcstombs = 3 "abc"
+wcstombs, not in the locale = -1 42
+mbtowc e9 in C = 1 L"\xe9"
+mblen NUL = 0
+wctomb = 1
+btowc = 97 65535
+wctob = 97 -1
+mbrtowc = 1 L"a"
+mbrtowc NUL = 0
+mbstowcs_s = 0 errno=0 handler=0
+mbstowcs_s n = 4
+mbstowcs_s _TRUNCATE = 80 errno=0 handler=0
+mbstowcs_s _TRUNCATE: buffer = L"ab"
+mbstowcs_s small = 34 errno=34 handler=1
+wcstombs_s = 0 errno=0 handler=0
+wcstombs_s n = 4 abc
+setlocale(LC_ALL, "") = nz
+setlocale .UTF-8 = nz
+wcstombs UTF-8 = 3 "\xe3\x81\x82"
+mbstowcs UTF-8 = 1 L"\u3042"
+setlocale nonsense = 0
+localeconv = .|
+___mb_cur_max _getmbcp = 1 1
+## end
+## ctype
+isalpha = 52 b84564c0
+isdigit = 10 0f7ab8a0
+isalnum = 62 c7c01d60
+isspace = 6 f26d7d60
+isupper = 26 7771f260
+islower = 26 40d37260
+isxdigit = 22 d891bfe0
+ispunct = 32 fcece0c0
+isprint = 95 6511d5ff
+isgraph = 94 c4acfe20
+iscntrl = 33 239f3201
+isblank = 2 a3d99520
+iswalpha = 117 5d391cbd
+iswspace = 8 ec9e8a00
+iswupper = 56 960a4d5e
+iswpunct = 65 c4d7f4e3
+iswprint = 190 1fc0d420
+iswcntrl = 66 d11b4dc2
+isalpha isupper isdigit values = 2 1 2 4
+  !doc 258 1 2 4
+toupper tolower = A a 1
+towupper towlower = 65 97 233 913
+  !doc 65 97 233 945
+iswctype alpha = 1
+__isascii iswalpha(3b1) = 256 1
+## end
+## time
+_gmtime64 0 = 1970-1-1 0:0:0 w4 y0 dst0
+_gmtime64 leap day = 2000-2-29 0:0:0 w2 y59 dst0
+_gmtime64 2099 = 2099-12-31 23:59:59 w4 y364 dst0
+_gmtime64 -1 = 1969-12-31 23:59:59 w4 y364 dst0
+  !doc NULL
+_gmtime64 year 3001 = NULL
+_localtime64 with TZ=UTC0 = 2001-9-9 1:46:40 w0 y251 dst0
+_mktime64 normalizes = 949366800
+_mktime64 tm = 2000-2-1 1:0:0 w2 y31 dst0
+_mkgmtime64 month 14 = 1014940800
+_mktime64 1960 = -1
+asctime = Sun Sep  9 01:46:40 2001
+
+  !doc Sun Sep 09 01:46:40 2001
+
+_ctime64 = Sun Sep  9 01:46:40 2001
+
+  !doc Sun Sep 09 01:46:40 2001
+
+strftime %Y-%m-%d %H:%M:%S = 19 2001-09-09 01:46:40
+strftime %a %A %b %B = 24 Sun Sunday Sep September
+strftime %I %p %j %M = 12 01 AM 252 46
+strftime %x %X = 17 09/09/01 01:46:40
+strftime %c = 24 Sun Sep  9 01:46:40 2001
+strftime %U %w %W %y %C %% = 15 36 0 36 01 20 %
+  !doc 14 36 0 35 01 20 %
+strftime %F %T = 19 2001-09-09 01:46:40
+strftime %#m %#d %#I %r = 17 9 9 1 01:46:40 AM
+  !doc 20 9 9 1 01:46:40 AM
+strftime %z %Z = 9 +0000 UTC
+strftime %D %R = 14 09/09/01 01:46
+strftime %G %g %V %u = 12 2001 01 36 7
+strftime %#c = 35 Sunday, September 09, 2001 01:46:40
+strftime too small = 0
+wcsftime = 4 L"2001"
+_difftime64 = 4024000000000000
+_time64 = 1 1
+_gmtime64_s = 0 errno=0 handler=0
+_gmtime64_s tm = 1970-1-1 0:0:5 w4 y0 dst0
+clock = 1
+_ftime64 = 1
+_strdate = 8
+timespec_get = 1
+_get_timezone = 0
+## end
+## files
+fopen missing = 0 2
+fopen missing r+ = 0 2
+fopen bad mode = 0 22 1
+fopen w = nz
+fputs >= 0 = 1
+fprintf = 5
+fputc = 88
+ftell in text mode = 14
+ftell = 17
+fclose = 0
+fread binary = 17
+text mode wrote = "one\r\ntwo\r\n1234\r\nX"
+feof ferror = 16 0
+fgetc at the end = -1
+feof after rewind = 0
+fseek ftell = 0 14
+fread 2 of 4-byte parts = 2
+fread stops at the end: whole parts = 4
+fseek before the start = -1 22
+fgets text = one
+
+fgets cut = "tw"
+ungetc fgetc = 111 111
+fgetpos = 0
+fsetpos = 1
+fscanf = 1
+fscanf value = 1234
+feof = nz
+fgets at the end = 0
+text mode reads CR LF as LF = 4 "a\nb\n"
+fopen a+ = nz
+a+ reads from the start = 111
+r+b changes in place = "oNe\r"
+setvbuf = 0
+_fileno = 1
+_filelength = 18
+_stat64 = 0 18 1
+_stat64 missing = -1 2
+_stat64 . = 0 0
+_access = 0 -1 0
+rename = 0 -1
+remove = 0 -1
+_open = 1
+_write = 5
+_tell = 5
+_lseek = 1
+_read = 2 "\nb"
+_eof = 0
+_setmode = 32768
+_chsize = 0
+_lseeki64 end = 2
+_dup = 1
+_close = 0 0
+_close again = -1 9 1
+_open O_EXCL = -1 17
+_mkdir = 0 -1 17
+_rmdir = 0 -1
+fopen_s missing = 2 errno=2 handler=0
+tmpfile = nz
+tmpnam = nz
+_getcwd = nz
+_wfopen ccs=UTF-8 = nz
+ccs=UTF-8 bytes = 8 "\xef\xbb\xbf\xe3\x81\x82\r\n"
+_findfirst64 = r_f1.dat
+_findnext64 = 0 r_f2.dat
+_findnext64 end = -1 2
+_findclose = 0
+_findfirst64 none = -1
+## end
+## heap
+malloc(0) = nz 1
+  !doc nz 0
+malloc 100: alignment, _msize = 0 100
+realloc keeps = 1 5000
+realloc to 0 frees = 0
+calloc overflow = 0 12
+malloc(-1) = 0 12
+calloc wraps to 16 = 0 12
+calloc zeroes = 1
+_recalloc zeroes = 1
+_expand smaller = 1
+_aligned_malloc 256 = 0
+_aligned_realloc _aligned_msize = 0 1000
+_aligned_malloc 3 = 0 22 1
+_aligned_malloc(-1) = 0 12
+_heapchk = -2
+_get_heap_handle = nz
+## end
+## mathematics
+sin 1.0 = 3feaed548f090cee
+cos 1.0 = 3fe14a280fb5068c
+tan 1.0 = 3ff8eb245cbee3a6
+sin 1e22 = bfeb453ab76bf397
+cos 1e6 = 3fedf9df9906d32c
+asin 0.5 = 3fe0c152382d7366
+acos 0.5 = 3ff0c152382d7366
+atan 1.0 = 3fe921fb54442d18
+exp 1.0 = 4005bf0a8b145769
+exp 710.0 = 7ff0000000000000
+exp -746.0 = 0000000000000000
+log 10.0 = 40026bb1bbb55516
+log 0.0 = fff0000000000000
+log -1.0 = fff8000000000000
+log10 1000.0 = 4008000000000000
+log2 8.0 = 4008000000000000
+sqrt 2.0 = 3ff6a09e667f3bcd
+sqrt -1.0 = fff8000000000000
+cbrt 27.0 = 4008000000000000
+sinh 1.0 = 3ff2cd9fc44eb982
+cosh 1.0 = 3ff8b07551d9f550
+tanh 1.0 = 3fe85efab514f394
+exp2 3.0 = 4020000000000000
+expm1 1e-10 = 3ddb7cdfd9dda4e3
+log1p 1e-10 = 3ddb7cdfd9d1d693
+erf 0.5 = 3fe0a7ef5c18edd2
+tgamma 5.0 = 4038000000000000
+lgamma 10.0 = 40299a8921a7f7cf
+pow 2.0 10.0 = 4090000000000000
+pow 2.0 0.5 = 3ff6a09e667f3bcd
+pow -8.0 1.0 / 3 = fff8000000000000
+pow 0.0 -1.0 = 7ff0000000000000
+pow 0.0 0.0 = 3ff0000000000000
+pow 1.1 100.0 = 40caea4e6126bb95
+fmod 10.5 3.0 = 3ff8000000000000
+fmod -10.5 3.0 = bff8000000000000
+fmod 1.0 0.0 = 7ff8000000000000
+atan2 1.0 -1.0 = 4002d97c7f3321d2
+atan2 0.0 -1.0 = 400921fb54442d18
+hypot 3.0 4.0 = 4014000000000000
+remainder 5.0 3.0 = bff0000000000000
+fmax 1.0 __builtin_nan("") = 3ff0000000000000
+fmin -0.0 0.0 = 8000000000000000
+fdim 5.0 3.0 = 4000000000000000
+copysign 1.0 -2.0 = bff0000000000000
+nextafter 1.0 2.0 = 3ff0000000000001
+floor -1.5 = c000000000000000
+ceil -1.5 = bff0000000000000
+ceil -0.5 = 8000000000000000
+trunc -1.7 = bff0000000000000
+round 2.5 = 4008000000000000
+round -2.5 = c008000000000000
+round 0.49999999999999994 = 0000000000000000
+rint 2.5 = 4000000000000000
+nearbyint 3.5 = 4010000000000000
+fabs -0.0 = 0000000000000000
+logb 8.0 = 4008000000000000
+lrint 3.5 = 4
+lround -2.5 = -3
+llround 2.5 = 3
+ilogb = 3 -2147483648
+frexp 10 = 3fe4000000000000 4
+modf -3.25 = bfd0000000000000 c008000000000000
+ldexp 0.75 4 = 4028000000000000
+ldexp 1.0 2000 = 7ff0000000000000
+ldexp 1.0 -1074 = 0000000000000001
+scalbn 1.0 -1080 = 0000000000000000
+sinf 1.0f = 3feaed5480000000
+cosf 1.0f = 3fe14a2800000000
+expf 1.0f = 4005bf0a80000000
+logf 10.0f = 40026bb1c0000000
+sqrtf 2.0f = 3ff6a09e60000000
+floorf -1.5f = c000000000000000
+roundf 2.5f = 4008000000000000
+powf 1.1 10 = 4004bffc60000000
+atan2f = 4002d97c80000000
+fmodf = 3ff1999980000000
+tanf 1 = 3ff8eb2460000000
+_dclass = 1 2 0 -1 -2
+_finite _isnan = 0 1 1
+_fpclass = 512 4
+_controlfp(0,0) = 0008001f
+  !doc 0009001f
+fma = 4016000000000000
+_statusfp _clearfp = 0 3f
+div = 1 0
+div negative = -2 -1
+abs llabs = 5 5
+## end
+## environment
+getenv missing = 0
+_putenv = 0
+getenv = hello
+getenv, other case = hello
+_putenv reaches GetEnvironmentVariable = hello
+_putenv_s = 0
+getenv 2 = two
+getenv_s = 0 errno=0 handler=0
+getenv_s n = 4 two
+getenv_s small = 34 errno=0 handler=0
+  !doc 34 errno=34 handler=0
+_dupenv_s = 0 errno=0 handler=0
+_dupenv_s value = 4 two
+_wgetenv = L"two"
+_putenv removes = 0
+getenv removed = 0
+_putenv no = = -1
+SetEnvironmentVariable does not reach getenv = 0
+## end
+## misc
+rand after srand(1) = 41 18467 6334
+rand after srand(12345) = 7584
+rand_s = 0
+_splitpath = c: \dir\sub\ file.tar .gz
+_splitpath plain = [] [] [noext] []
+_makepath = c:dir\file.txt
+_fullpath = c:\b\c.txt
+_fullpath too small = 0
+_byteswap = 44332211 3412
+_byteswap_uint64 = 8877665544332211
+_rotl _rotr = 23456781 81234567
+_rotl64 = 2345678112345678
+_initterm = 2 1 2
+_initterm_e stops = 5 2
+_initialize_onexit_table = 0
+_execute_onexit_table = 0
+onexit order = 2 2 1
+_beginthreadex = nz
+_beginthreadex ran = 0 42 7
+signal = 0
+raise = 15
+setjmp longjmp = 5 1
+__p___argc __p___argv = nz nz
+_get_errno = 4
+__doserrno = nz
+## end

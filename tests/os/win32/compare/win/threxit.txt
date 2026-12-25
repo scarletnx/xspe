@@ -1,0 +1,10 @@
+## CreateThread
+CreateThread, returns 42, argument 41 = 0 42
+## end
+## _beginthreadex
+_beginthreadex, returns 43, argument 41 = 0 43
+## end
+## _beginthread
+_beginthread = nz
+it ran, the process lives = 1
+## end

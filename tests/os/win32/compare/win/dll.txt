@@ -1,0 +1,22 @@
+## start
+a function of a DLL imported at start = 42
+its module = nz
+## end
+## late
+LoadLibrary = nz
+GetProcAddress = nz
+the DLL it needs is loaded = nz
+GetProcAddress by ordinal 1 = nz
+GetProcAddress of nothing = 0 127
+one() calls two(), both DllMains ran = 1021
+a second LoadLibrary gives the same = 1
+FreeLibrary = 1
+FreeLibrary, the last = 1
+it is gone = 0
+## end
+## none
+LoadLibrary of nothing = 0 126
+GetProcAddress of kernel32 = nz
+a call through it = 1
+LoadLibrary of a system DLL = nz
+## end

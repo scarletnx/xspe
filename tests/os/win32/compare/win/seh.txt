@@ -1,0 +1,32 @@
+## RaiseException
+RaiseException, __finally then __except = 2: 1 2
+its record = e0001234 5 6
+## end
+## access violation
+## exit -1073741819 in group 1
+## division by zero
+## exit -1073741676 in group 2
+## continue execution
+continue execution = 7
+## end
+## vectored handler
+AddVectoredExceptionHandler = nz
+it handled the exception = 1 55
+RemoveVectoredExceptionHandler = 1 0
+## end
+## handler repairs a page
+a handler opens the page, the write goes on = 3 1
+## end
+## unhandled filter
+SetUnhandledExceptionFilter = 0
+the unhandled filter is called = e0000066
+## end
+## stack walk
+CaptureStackBackTrace = 1
+RtlLookupFunctionEntry = 1 1
+RtlVirtualUnwind to the caller = 1
+done = 1
+## end
+## 50 frames
+50 frames up = 5 e0000077
+## end

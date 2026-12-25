@@ -1,0 +1,8 @@
+## windows with no parent
+WS_OVERLAPPEDWINDOW = nz 0
+WS_POPUP = nz 0
+WS_POPUP | WS_VISIBLE, topmost = nz 0
+WS_POPUPWINDOW = nz 0
+WS_CHILD = 0 1406
+HWND_MESSAGE = nz
+## end

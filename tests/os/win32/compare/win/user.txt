@@ -1,0 +1,120 @@
+## rectangles
+IntersectRect = 1 5,5,10,10
+UnionRect = 1 0,0,20,20
+IntersectRect touching = 0 0,0,0,0
+SubtractRect = 1 0,0,5,10
+SubtractRect corner = 1 0,0,10,10
+InflateRect = 1 -2,-3,12,13
+OffsetRect = 5,6,15,16
+PtInRect right edge, corner = 0 1
+IsRectEmpty = 1 0
+EqualRect = 1 0
+SetRectEmpty = 1
+AdjustWindowRectEx overlapped = -8,-31,108,108
+AdjustWindowRectEx popup = 0,0,100,100
+## end
+## wsprintf
+wsprintf integers = 44 [-5|   42|42   |00042|ff|FF|0xff|4294967295]
+  !doc 48 [-5|   42|42   |00042|ff|FF|0xff|4294967295]
+wsprintf strings = 33 [abc|     abc|abc     |ab|z|wide]
+  !doc 36 [abc|     abc|abc     |ab|z|wide]
+wsprintf sizes = 49 -5 123456789abc 7 5 0000000000001234
+wsprintf NULL = 2 % 
+  !doc 8 % (null)
+wsprintfW = 5 L"w 3 a"
+wsprintf stops at 1024 = 1024 1024
+  !doc 1024 1023
+wsprintf has no floats = 1 f
+## end
+## characters, keys, metrics
+CharUpperA = ABC
+CharLowerA = abc
+CharUpper of one letter = 65
+IsCharAlpha IsCharUpper = 1 0 1 0
+IsCharAlphaNumeric IsCharLower = 1 1
+CharNextA = bc
+CharPrevA = abc
+CharUpperBuff = 2
+its buffer = ABc
+MapVirtualKey A = 1e
+MapVirtualKey back = 41
+MapVirtualKey to a letter = 41
+VkKeyScan = 41 100
+GetKeyNameText = A
+GetAsyncKeyState = 0
+GetKeyboardState = 1
+GetSystemMetrics = 1 23 16 1
+LoadCursor = nz
+LoadIcon = nz
+GetSysColor window = ffffff
+RegisterWindowMessage = 1
+GetDoubleClickTime = 500
+## end
+## windows
+RegisterClass = 1
+RegisterClass again = 0 1410
+GetClassInfo = 49988 16
+  !doc 1 16
+GetClassInfo missing = 0 1411
+CreateWindow, class missing = 0 1407
+CreateWindowEx = nz
+WM_NCCREATE WM_NCCALCSIZE WM_CREATE = 1 1 1
+their order = 129 131 1
+lpCreateParams reaches WM_CREATE = 55
+IsWindow = 1
+IsWindowVisible = 0
+GetWindowText = title 5
+GetWindowText cut = 3 oth
+GetClassName = k_cls
+GetWindowRect = 10,20,310,220
+GetClientRect of a popup = 0,0,300,200
+SetWindowLongPtr extra = 0
+GetWindowLongPtr extra = 77
+GetWindowLongPtr out of range = 0 1413
+GWL_STYLE = 80000000
+SetWindowPos = 1
+WM_WINDOWPOSCHANGING, CHANGED, WM_SIZE = 1 1 1
+after it = 30,40,230,140
+ClientToScreen = 35 46
+ScreenToClient = 5 6
+SetProp = 1
+GetProp = 9
+RemoveProp = 9 0
+FindWindow = 1
+GetParent IsChild = 1 1
+GetWindow GW_CHILD = 1
+a child is placed in its parent = 40,60,340,260
+a window id = 42
+GetDlgItem = 1
+DestroyWindow = 1
+WM_DESTROY WM_NCDESTROY = 1 1
+both are gone = 0 0
+a gone handle = 0 1400
+UnregisterClass = 1
+## end
+## messages
+PeekMessage, nothing = 0
+SendMessage = 5
+SendMessage inside SendMessage = 46
+InSendMessage, own thread = 0
+PeekMessage with a filter = 1 1027
+PeekMessage NOREMOVE = 1 1024
+GetQueueStatus = 8
+GetMessage DispatchMessage = 1 1 2
+SetTimer = nz
+WM_TIMER = 1 275 5
+after 10 to 300 ms = 1
+KillTimer = 1
+a timer function = 1 1
+PostThreadMessage from another thread wakes GetMessage = 1 1033 1 2 1
+a send from another thread waits for us = 0
+GetMessage serves it, then returns the post = 1 1029
+the sender has the result = 34
+MsgWaitForMultipleObjects times out = 258
+MsgWaitForMultipleObjects = 0
+TranslateMessage = 1
+it posts WM_CHAR = 1 97
+SendMessageTimeout = nz 5
+PostMessage to a bad window = 0 1400
+WM_QUIT ends GetMessage = 0 18 9
+## end
