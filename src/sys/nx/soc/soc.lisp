@@ -1978,6 +1978,8 @@
 (defun soc-read32 (pa)
   "the aligned word at physical PA"
   (declare (type u64 pa))
+  (when-guest-profile
+    (when (or (< pa #x50000000) (>= pa #x80000000)) (guest-prof-note-ram-read pa)))
   ;; nearly every access is the cores' to memory, of which nothing is noted
   (if (or (< pa #x50000000) (>= pa #x80000000))
       (soc-bus-read32 pa)
@@ -2359,7 +2361,8 @@
      :read usb1-read
      :write usb1-write))
 
-;; Declarative quiescence for BPMP MMIO reads during wait-turn proofs (core/waitturn.lisp).
+;; Declarative quiescence for BPMP MMIO reads during wait-turn proofs (core/waitturn.lisp), and what the guest profiler
+;; counts as a clock's read (:kind :timer) or a device's (core/guestprof.lisp).
 ;; Units are BPMP instruction ticks: (+ (* *soc-us* +bpmp-insns-per-us+) *bpmp-tick*).
 ;;   - TMR TIMERUS_CNTR_1US (6000_5010h): (wrap 32 *soc-us*), stands still until the next microsecond.
 ;;   - SDMMC1..4 INT_STATUS (700B_0030h + i*200h) and PRESENT_STATE (700B_0024h + i*200h): pure read-only
@@ -2370,12 +2373,12 @@
 ;;   - RTC SECONDS (7000_E008h): stands still until the next second boundary.
 ;;   - BPCACHE INT_RAW_EVENT (5004_0048h): pure read-only, never changed by SOC-ADVANCE.
 (define-wait-quiet soc-wait-quiet (pa)
-  (#x60005010 4 :until (* (+ *soc-us* 1) +bpmp-insns-per-us+))
+  (#x60005010 4 :until (* (+ *soc-us* 1) +bpmp-insns-per-us+) :kind :timer)
   (#x700B0030 4 :count 4 :stride #x200 :until #xFFFFFFFFFFFFFFFF)
   (#x700B0024 4 :count 4 :stride #x200 :until #xFFFFFFFFFFFFFFFF)
-  (#x7000E010 4 :until (* (+ (floor *soc-us* 1000) 1) 1000 +bpmp-insns-per-us+))
-  (#x7000E00C 4 :until (* (+ (floor *soc-us* 1000) 1) 1000 +bpmp-insns-per-us+))
-  (#x7000E008 4 :until (* (+ (floor *soc-us* 1000000) 1) 1000000 +bpmp-insns-per-us+))
+  (#x7000E010 4 :until (* (+ (floor *soc-us* 1000) 1) 1000 +bpmp-insns-per-us+) :kind :timer)
+  (#x7000E00C 4 :until (* (+ (floor *soc-us* 1000) 1) 1000 +bpmp-insns-per-us+) :kind :timer)
+  (#x7000E008 4 :until (* (+ (floor *soc-us* 1000000) 1) 1000000 +bpmp-insns-per-us+) :kind :timer)
   (#x50040048 4 :until #xFFFFFFFFFFFFFFFF))
 
 (declaim (inline soc-ram-fetch-word soc-ram-fetch-half))
@@ -2401,6 +2404,10 @@
 (defun soc-read32-at (pa)
   "the word at PA of the devices' space or TZRAM, for the reports and the wait proofs too"
   (declare (type u64 pa))
+  ;; during a proof the read below tells the profiler too (DEFINE-WAIT-QUIET)
+  (when-guest-profile
+    (cond ((not (soc-device-p pa)) (guest-prof-note-ram-read pa))
+          ((= *wait-proving* 0) (soc-wait-quiet (wrap 32 pa)))))
   (setq *soc-last-read* pa)
   (when (soc-device-p pa)
     (if (= *wait-proving* 1)
@@ -2412,6 +2419,8 @@
 (defun soc-write32 (pa v mask)
   "the byte lanes MASK selects of V to the aligned word at physical PA"
   (declare (type u64 pa) (type u32 v mask))
+  (when-guest-profile
+    (if (soc-device-p pa) (guest-prof-note-dev-write) (guest-prof-note-ram-write)))
   (when (= *wait-proving* 1) (setq *wait-broken* 1))
   ;; a store to memory changes no register: a core that waits looks at none of it, and the one whose
   ;; exclusive it clears is woken by its event, which the CCPLEX's snoop sets and counts here itself

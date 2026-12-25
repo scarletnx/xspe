@@ -1,0 +1,52 @@
+ok clock poll: every instruction counted once
+ok clock poll: turns were counted unrun
+ok clock poll: its class
+ok clock poll: the others are quiet
+ok clock poll: the same stepped
+   (3194 0 0 0 0 6)
+ok clock and device poll: every instruction counted once
+ok clock and device poll: turns were counted unrun
+ok clock and device poll: its class
+ok clock and device poll: the others are quiet
+ok clock and device poll: the same stepped
+   (0 3194 0 0 0 6)
+ok device poll: every instruction counted once
+ok device poll: turns were counted unrun
+ok device poll: its class
+ok device poll: the others are quiet
+ok device poll: the same stepped
+   (0 0 3196 0 0 4)
+ok memory poll: every instruction counted once
+ok memory poll: turns were counted unrun
+ok memory poll: its class
+ok memory poll: the others are quiet
+ok memory poll: the same stepped
+   (0 0 0 3196 0 4)
+ok halted: every instruction counted once
+ok halted: turns were counted unrun
+ok halted: its class
+ok halted: the others are quiet
+ok halted: the same stepped
+   (0 0 0 0 3200 0)
+ok work: a loop that stores: every instruction counted once
+ok work: a loop that stores: turns were counted unrun
+ok work: a loop that stores: its class
+ok work: a loop that stores: the others are quiet
+ok work: a loop that stores: the same stepped
+   (0 0 0 0 0 3200)
+ok work: a plain count: every instruction counted once
+ok work: a plain count: turns were counted unrun
+ok work: a plain count: its class
+ok work: a plain count: the others are quiet
+ok work: a plain count: the same stepped
+   (0 0 0 0 0 3200)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok with a main core running: every instruction once, a clock poll
+ok with a main core running: hardly any with the others quiet
+guestprof cpu=bpmp total=3200 others_quiet=0 (0.0%)
+  class timer-poll=3194(99.8%,q=0) timer-dev=0(0.0%,q=0) dev-poll=0(0.0%,q=0) ram-loop=0(0.0%,q=0) halted=0(0.0%,q=0) work=6(0.1%,q=0)
+  stretch max=3194 b11=1/3194
+  loop #1 pc=40010000 class=timer-poll insns=3194 turns=1065
+nx_bpmp_guestprof: all passed
+[exit 0]

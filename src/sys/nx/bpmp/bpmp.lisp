@@ -50,15 +50,23 @@
 
 ;;; ---- the bus ---------------------------------------------------------------------------------------
 
+(defmacro bpmp-bus-read (a size)
+  "SOC-READ; with the guest profiler, a read at the BPMP's own pc is its fetch, which comes over the same bus"
+  (if-guest-profile
+    `(let ((at ,a))
+       (declare (type u32 at))
+       (if (= at (arm-pc *bpmp*)) (guest-prof-in-fetch (soc-read at ,size)) (soc-read at ,size)))
+    `(soc-read ,a ,size)))
+
 (defun arm-bus-read8 (a)
   (declare (type u32 a))
   (if (= *ape-master* 1) (adsp-read-any a 1) (soc-read a 1)))
 (defun arm-bus-read16 (a)
   (declare (type u32 a))
-  (if (= *ape-master* 1) (adsp-read-any a 2) (soc-read (logand a #xFFFFFFFE) 2)))
+  (if (= *ape-master* 1) (adsp-read-any a 2) (bpmp-bus-read (logand a #xFFFFFFFE) 2)))
 (defun arm-bus-read32 (a)
   (declare (type u32 a))
-  (if (= *ape-master* 1) (adsp-read-any a 4) (soc-read (logand a #xFFFFFFFC) 4)))
+  (if (= *ape-master* 1) (adsp-read-any a 4) (bpmp-bus-read (logand a #xFFFFFFFC) 4)))
 (defun arm-bus-read64 (a)
   (declare (type u32 a))
   (if (= *ape-master* 1)
@@ -131,6 +139,7 @@
     (if (or (/= evp 0) (= *soc-irom-loaded* 1))
         (progn
           (flow-cop-wake)
+          (guest-prof-ext-change bpmp)
           (setf (arm-pc cpu) vec (arm-exc cpu) 0)
           1)
         0)))
@@ -235,8 +244,12 @@
   "one single step of the BPMP, CCPLEX, ADSP and SoC clock"
   (declare (type u64 limit))
   (let ((c *bpmp*))
-    (when (= (bpmp-sync-lines) 0)
-      (bpmp-exec-insn c))
+    (if-guest-profile
+      (if (= (bpmp-sync-lines) 0)
+          (guest-prof-step bpmp (arm-pc c) (bpmp-exec-insn c))
+          (guest-prof-halt bpmp 1))
+      (when (= (bpmp-sync-lines) 0)
+        (bpmp-exec-insn c)))
     (ccplex-step)
     (adsp-step)
     (when (/= *soc-pmc-reset-req* 0)
@@ -331,7 +344,7 @@
   :slots ((arm-npc cpu))
   :pc (arm-pc cpu) :fetch (bpmp-wait-fetch cpu) :insns bpmp-wait-insn-ok-p
   :step (bpmp-wait-step cpu) :stop (bpmp-wait-stop-p cpu)
-  :most 64 :clock (+ (* *soc-us* +insns-per-us+) *bpmp-tick*) :cpi 1)
+  :most 64 :clock (+ (* *soc-us* +insns-per-us+) *bpmp-tick*) :cpi 1 :prof bpmp)
 
 (declaim (inline bpmp-ccplex-off-p bpmp-ccplex-all-quiet-p bpmp-ccplex-events))
 (defun bpmp-ccplex-core-off-p (n)
@@ -365,6 +378,12 @@
           (ash (isa.a64:a64-event (aref *ccplex* 1)) 1)
           (ash (isa.a64:a64-event (aref *ccplex* 2)) 2)
           (ash (isa.a64:a64-event (aref *ccplex* 3)) 3)))
+
+;; the guest profiler's BPMP; the others are quiet while the four A57 are off or wait and the ADSP does nothing
+(define-guest-prof-cpu bpmp
+  :label "bpmp"
+  :quiet-others (if (and (= (bpmp-ccplex-all-quiet-p) 1) (= (adsp-quiet-p) 1)) 1 0)
+  :pc-bits 32)
 
 (defun bpmp-run-halted (limit)
   "fast path while BPMP is FLOW-halted with no pending COP IRQ/FIQ, no pending exception/reset, and quiet ADSP:
@@ -531,7 +550,7 @@
           (declare (type u64 left))
           (when (< left rem) (setq rem (wrap 32 left)))))
       (loop while (< ran rem) do
-        (bpmp-exec-insn c)
+        (guest-prof-step bpmp (arm-pc c) (bpmp-exec-insn c))
         (setq *bpmp-insns* (+ *bpmp-insns* 1)
               *bpmp-tick* (+ *bpmp-tick* 1)
               ran (+ ran 1))
@@ -569,7 +588,13 @@
               (= (adsp-quiet-p) 1)
               (< *bpmp-tick* +insns-per-us+)
               (or (= limit 0) (< *bpmp-insns* limit)))
-         (bpmp-run-halted limit))
+         (if-guest-profile
+           (let ((i0 *bpmp-insns*))
+             (declare (type u64 i0))
+             (bpmp-run-halted limit)
+             ;; a restart sets the count back
+             (when (> *bpmp-insns* i0) (guest-prof-halt bpmp (- *bpmp-insns* i0))))
+           (bpmp-run-halted limit)))
         ((and (= *flow-cop-halted* 0)
               (= (lic-cop-irq-pending-p) 0)
               (= (lic-cop-fiq-pending-p) 0)
@@ -633,4 +658,6 @@
   *bpmp-stop*)
 
 (defun nx-direct-insns () *bpmp-insns*)
-(defun nx-direct-summary () (bpmp-say-summary) (ccplex-say-summary) (adsp-say-summary))
+(if-guest-profile
+  (defun nx-direct-summary () (bpmp-say-summary) (ccplex-say-summary) (adsp-say-summary) (guest-prof-report bpmp))
+  (defun nx-direct-summary () (bpmp-say-summary) (ccplex-say-summary) (adsp-say-summary)))
