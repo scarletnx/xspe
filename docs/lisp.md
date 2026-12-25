@@ -150,6 +150,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.BPF`
 - `ISA.CBC`
 - `ISA.CLIPPER`
+- `ISA.CP1610`
 - `ISA.CRIS`
 - `ISA.CUDA`
 - `ISA.DEX`

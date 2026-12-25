@@ -2,24 +2,28 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.coleco.main
-  (:use :cl :core :lib :isa.z80 :dev.video.tms9918 :dev.audio.sn76489 :sys.coleco :run))
+  (:use :cl :core :lib :isa.z80 :dev.video.tms9918 :dev.audio.sn76489 :dev.audio.ay8910 :sys.coleco :run))
 
 (in-package :sys.coleco.main)
 
-(declaim (type u64 *opt-hash*)
+(declaim (type u64 *opt-hash* *opt-sgm*)
          (type u32 *opt-bios*))
 (defparameter *opt-hash* 0)
+(defparameter *opt-sgm* 0)
 (defparameter *opt-bios* arg-none)
 
-(define-machine-options "IMAGE: a ColecoVision cartridge ROM (.col, .rom, up to 32 KiB)"
+(define-machine-options "IMAGE: a ColecoVision cartridge ROM (.col, .rom, up to 1 MiB MegaCart)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)")
-  (:path "--bios" *opt-bios* "FILE" "optional 8 KiB ColecoVision BIOS ROM"))
+  (:path "--bios" *opt-bios* "FILE" "optional 8 KiB ColecoVision BIOS ROM")
+  (:flag "--sgm" *opt-sgm* "enable Opcode Super Game Module (32 KiB RAM + AY-3-8910 PSG)"))
 
-(define-state :packages (:dev.video.tms9918 :dev.audio.sn76489 :sys.coleco))
+(define-state :packages (:dev.video.tms9918 :dev.audio.sn76489 :dev.audio.ay8910 :sys.coleco))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
         *hash-every* *opt-hash*)
+  (when (/= *opt-sgm* 0)
+    (coleco-sgm-enable 1))
   nil)
 
 (defun virtual-usec () (coleco-clock-usec))
