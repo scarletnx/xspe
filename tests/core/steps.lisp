@@ -41,6 +41,7 @@
   (defvar *x86-found* (list *x86-steps* *x86-floor*))
   (defvar *a64-found* (list *a64-steps* *a64-floor*))
   (defvar *x86-plans* (step-plans-hosts *x86-steps*))
+  (defvar *x86-mad-plans* (remove 'adler-dot4 *x86-plans* :key #'car))
   (defvar *a64-plans* (step-plans-hosts *a64-steps*))
   (defvar *x86-floor-plans* (step-plans-hosts *x86-floor*))
   (defvar *a64-floor-plans* (step-plans-hosts *a64-floor*)))
@@ -147,6 +148,10 @@
 (define-kernel-as crc32c-a64 lib:crc32c-bytes *a64-plans*)
 (define-kernel-as ghash-x86 lib:ghash-blocks *x86-plans*)
 (define-kernel-as ghash-a64 lib:ghash-blocks *a64-plans*)
+(define-kernel-as adler32-x86 lib:adler32-bytes *x86-plans*)
+(define-kernel-as adler32-x86-mad lib:adler32-bytes *x86-mad-plans*)
+(define-kernel-as adler32-a64 lib:adler32-bytes *a64-plans*)
+(define-kernel-as adler32-a64-floor lib:adler32-bytes *a64-floor-plans*)
 
 (defun crc-differs (kernels text)
   "how many of 24 cases (a random value, 0 to 851 random bytes at changing addresses) each of KERNELS answers otherwise than TEXT"
@@ -170,6 +175,8 @@
         (crc-differs '(crc32-x86/host crc32-a64/host) 'lib:crc32-bytes)
         (crc-differs '(crc32c-x86/host crc32c-a64/host) 'lib:crc32c-bytes)
         (ghash-differs '(ghash-x86/host ghash-a64/host) 'lib:ghash-blocks))
+(format t "24 cases of 0 to 851 bytes: adler32 x86-dot, x86-mad, a64-dot, a64-floor ~A~%"
+        (crc-differs '(adler32-x86/host adler32-x86-mad/host adler32-a64/host adler32-a64-floor/host) 'lib:adler32-bytes))
 
 ;; [FIPS180] and NIST's examples for it: the empty message, 24 bits, 448 bits, 896 bits
 (defun digest (f text bytes)
@@ -194,8 +201,9 @@
       do (loop for text in (list "" "abc" *448* *896*) for want in digests
                do (format t "~(~A~) ~D bytes: ~A~%" name (length text) (if (string= (digest f text bytes) want) "ok" "WRONG"))))
 (loop for c across "123456789" for i from 0 do (mem-write 8 (+ #x20003 i) (char-code c)))
-(format t "the check values of 9 bytes: crc32 ~A, crc32c ~A~%" (if (= (lib:crc32 #x20003 9) #xCBF43926) "ok" "WRONG")
-        (if (= (lib:crc32c #x20003 9) #xE3069283) "ok" "WRONG"))
+(format t "the check values of 9 bytes: crc32 ~A, crc32c ~A, adler32 ~A~%" (if (= (lib:crc32 #x20003 9) #xCBF43926) "ok" "WRONG")
+        (if (= (lib:crc32c #x20003 9) #xE3069283) "ok" "WRONG")
+        (if (= (lib:adler32 #x20003 9) #x091E01DE) "ok" "WRONG"))
 ;; ---- what a kit runs, by what its build knows of the CPU -------------------------------------------------------------
 ;;
 ;; It hangs on features alone (cmake/hostcpu.cmake), never on a cost model: znver2 and skx (Skylake's server core) have models
