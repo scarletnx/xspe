@@ -36,12 +36,16 @@ The NEC PC-FX machine (`-DXSPE_MACHINE=pcfx`, target `kit.pcfx.v810.lle`) built 
   - **HuC6261 VCE** (`0300h`/`0304h`): 512x16-bit YUV844 palette converted to RGB888, layer enables
     (Reg `00h`), 7up palette offsets (Reg `04h`), and priority-ordered per-scanline compositing
     (Reg `08h`) into a 256x240 NTSC framebuffer.
-  - **HuC6272 KING** (`0600h`/`0604h`): 512 KiB KRAM read/write with auto-increment (Regs `08h`–`0Bh`)
-    plus SCSI/CD-ROM, BG0–BG3, microprogram, and ADPCM register bank stubs; **HuC6271 RAINBOW**
-    (`0700h`/`0704h`) and **HuC6230 SoundBox** (`0800h`–`08FFh`) register banks.
+  - **HuC6272 KING** (`0600h`/`0604h`): 512 KiB KRAM read/write with auto-increment (Regs `08h`–`0Bh`),
+    Main RAM→KRAM DMA controller (Regs `0Dh`–`0Fh`) with completion status and ICU source 4 IRQ,
+    plus SCSI/CD-ROM, BG0–BG3, microprogram, and ADPCM register banks; **HuC6271 RAINBOW**
+    (`0700h`/`0704h`, status & ICU source 0) and **HuC6230 SoundBox** (`0800h`–`08FFh`, 6-channel
+    wavetable/DDA/noise/LFO PSG state + dual ADPCM registers).
 - **ICU, Timer & Joypads (`mem.lisp`):** 7-source priority interrupt controller (`0E00h` mask,
-  `0E40h`/`0E80h` 3-bit priorities mapping to V810 IRQ levels 9–15), 1.43 MHz programmable countdown
-  timer (`0F00h`/`0F80h`/`0FC0h`), and FX-PAD ports (`0000h`/`0040h`/`0080h`/`00C0h`).
+  `0E40h`/`0E80h` 3-bit priorities mapping to V810 IRQ levels 9–15, wiring RAINBOW/Timer/VDC-B/Pad/KING/VDC-A),
+  1.43 MHz programmable countdown timer (`0F00h`/`0F80h`/`0FC0h`), and FX-PAD ports (`0000h`/`0040h`/`0080h`/`00C0h`)
+  with serial TX latch, data-ready bit, and Pad IRQ (ICU source 3).
+- **Hardware model (`model/pcfx.lisp`):** `pcfx` `defmodel` (`:role :machine`, `-DXSPE_PCFX_MODELS`).
 
 ## Options
 
@@ -62,7 +66,7 @@ hardware).
 
 - HuC6272 KING BG0–BG3 scanline rendering (rotation/affine modes) and SCSI CD-ROM disc image transport
 - HuC6271 RAINBOW motion-JPEG / IDCT macroblock decoding
-- HuC6230 SoundBox 6-channel PSG and dual ADPCM audio synthesis output
+- HuC6230 SoundBox 48 kHz PCM audio mixer output (6-channel wavetable/DDA/LFO PSG and ADPCM registers are tracked)
 - High-resolution 341px / interlace HuC6261 display modes and cellophane blending
 
 ## Inputs

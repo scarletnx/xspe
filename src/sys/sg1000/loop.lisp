@@ -9,7 +9,8 @@
   (setq *cycles* 0 *insns* 0 *frames* 0 *sg-stop* 0 *frame-done* 0
         *scanline* 0 *line-cycles* 0)
   (when (= clear-ram 1)
-    (dotimes (i #x400) (mem-write 8 (+ +ram+ i) 0)))
+    (dotimes (i #x800) (mem-write 8 (+ +ram+ i) 0))
+    (dotimes (i #x2000) (mem-write 8 (+ +exp-ram+ i) 0)))
   (tms-reset)
   (ppi-reset)
   (sg1000-audio-power-on)

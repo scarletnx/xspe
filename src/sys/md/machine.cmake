@@ -10,6 +10,8 @@
 set(XSPE_MACHINE_NAME "Sega Mega Drive / Genesis")
 set(XSPE_MACHINE_MAKER "Sega")
 set(XSPE_MACHINE_KIND home)
+# Mega Drive hardware revisions (src/core/model.lisp, :role :machine): ntsc_u by default (zero-cost folding)
+xspe_machine_revisions(md ${CMAKE_CURRENT_LIST_DIR} ntsc_u)
 set(XSPE_GUESTS m68k z80 mdvdp)
 # the picture the graphics chip runs (src/isa/mdvdp)
 set(XSPE_MACHINE_PIXELS mdvdp:mode5)

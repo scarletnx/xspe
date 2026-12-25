@@ -3,8 +3,12 @@
 # layout (sched.lisp), cartridge / .neo loader (cart.lisp), picture hashing (present.lisp), LSPC2
 # video and palette RAM (lspc.lisp), YM2610 sound (audio.lisp), Z80 sound subsystem (z80bus.lisp), 68000 memory map and I/O
 # (mem.lisp), and reset / run loop (loop.lisp).
+if(NOT DEFINED XSPE_NEOGEO_MODEL_FILES)
+    xspe_machine_revisions(neogeo ${CMAKE_CURRENT_LIST_DIR} mvs)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_NEOGEO_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
     ${XSPE_CORE_DEVREG}

@@ -31,6 +31,7 @@ vectors at 0 and 4.
 | `mem.lisp` | the 68000's memory map, mirrors, Z80 window and control registers, TMSS, SRAM, the bus functions and interrupt acknowledge |
 | `z80bus.lisp` | the Z80's memory map (`defbusmap`), 9-bit serial bank register, VBlank IRQ, and catch-up loop |
 | `boot.lisp` | power on and 68000/Z80 reset |
+| `model/` | hardware revision `defmodel`s (`ntsc_u`, `ntsc_j`, `pal`, `md_nomad`; `-DXSPE_MD_MODELS`) |
 | `loop.lisp` | the run loop |
 | `show.lisp` | the screen through the presenter (the binary's) |
 | `main.lisp` | the binary's entry: its options, region choice, boot, a frame's run, status and summary |
@@ -52,21 +53,21 @@ read as facts references only, never translated.
   are not modelled (`src/isa/m68k` has no cycle model yet).
 - Each active line is drawn whole at its start from the VDP's state then; the V counter
   steps at the line's start.
-- VDP DMA completes at once when triggered and holds the 68000 for the VDP's transfer
-  bandwidth time; the DMA busy bit and FIFO are not modelled.
+- VDP 68000-to-VRAM DMA completes at once and holds the 68000 for its bandwidth time;
+  fill and copy DMAs assert the status DMA busy flag (bit 1) for their duration, and
+  data-port writes track the 4-entry FIFO empty/full status bits (bits 9/8).
 - Colour levels use a linear 3-bit DAC scale (and linear half/half+half for shadow and
   highlight); the console's non-linear DAC curve is not modelled yet.
 
 ## What is not described yet
 
-- **YM2612 details:** CSM auto-key-on on Timer A overflow, busy flag timing, and ladder
-  distortion.
+- **YM2612 details:** ladder distortion (CSM auto-key-on on Timer A overflow is
+  modelled; busy flag timing is active in LLE builds).
 - **I/O details:** external TH interrupt (level 2) and serial port transfers.
 - **VDP features:** mode 4 (Master System), interlace mode 2 (double resolution), NTSC
-  V30 rolling, HV counter latch (register 0 bit 1), mid-line register/CRAM changes, VDP
-  FIFO and DMA busy polling, and the SAT internal cache.
-- **Cartridge features:** interleaved `.smd` images and mappers larger than 4 MiB
-  (SSF2 bankswitching).
+  V30 rolling, mid-line register/CRAM changes, and the SAT internal cache.
+- **Cartridge features:** interleaved `.smd` images (SSF2 512 KiB bankswitching up to
+  8 MiB is modelled).
 - **68000 cycle model and broader recompiler coverage:** `src/isa/m68k` uses bus-cycle
   timing only; instructions with effective-address calls (`mcall ea`) or wide shift flag
   trees run through the interpreter entry inside recompiled blocks until the matcher

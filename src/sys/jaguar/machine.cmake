@@ -8,6 +8,8 @@
 set(XSPE_MACHINE_NAME "Atari Jaguar")
 set(XSPE_MACHINE_MAKER "Atari")
 set(XSPE_MACHINE_KIND home)
+# Jaguar hardware revisions (src/core/model.lisp, :role :machine): ntsc by default
+xspe_machine_revisions(jaguar ${CMAKE_CURRENT_LIST_DIR} ntsc)
 set(XSPE_GUESTS m68k)
 xspe_machine_models(m68k m68000 REQUIRE m68000)
 set(XSPE_M68K_BUS ON)

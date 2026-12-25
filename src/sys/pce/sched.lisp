@@ -10,14 +10,14 @@
 (defconstant +screen-h+ 240)
 
 ;; Disjoint flat guest memory backing windows
-(defconstant +rom-base+   #x00000000)   ; up to 1 MiB HuCard ROM
-(defconstant +rom-max+    #x00100000)
+(defconstant +rom-base+   #x01000000)   ; up to 2.5 MiB HuCard ROM (supports SF2 bankswitching)
+(defconstant +rom-max+    #x00280000)
 (defconstant +bram-base+  #x001EE000)   ; 8 KiB Backup RAM
-(defconstant +ram-base+   #x001F0000)   ; 8 KiB Work RAM
+(defconstant +ram-base+   #x001F0000)   ; 8 KiB (PCE) or 32 KiB (SuperGrafx) Work RAM
 (defconstant +vram-base+  #x00200000)   ; 64 KiB VDC VRAM (32768 x 16-bit LE words)
 (defconstant +satb-base+  #x00220000)   ; 512 B VDC Sprite Attribute Table Buffer (256 words)
 (defconstant +screen+     #x00240000)   ; 256x240 32-bit XRGB8888 output framebuffer
-(defconstant +stage-base+ #x00400000)   ; HuCard loader staging buffer
+(defconstant +stage-base+ #x02000000)   ; HuCard loader staging buffer
 
 (declaim (type m6502 *cpu*)
          (type u8 *pce-stop* *frame-done*)

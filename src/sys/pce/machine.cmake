@@ -8,6 +8,8 @@
 set(XSPE_MACHINE_NAME "PC Engine / TurboGrafx-16")
 set(XSPE_MACHINE_MAKER "NEC")
 set(XSPE_MACHINE_KIND home)
+# PCE hardware revisions (src/core/model.lisp, :role :machine): ntsc by default
+xspe_machine_revisions(pce ${CMAKE_CURRENT_LIST_DIR} ntsc)
 set(XSPE_GUESTS m6502 huc6270)
 xspe_machine_models(m6502 huc6280 REQUIRE huc6280)
 set(XSPE_M6502_BUS ON)

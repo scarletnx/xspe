@@ -11,8 +11,8 @@
 ;;;; So an iNES image has PRG RAM at $6000 whatever its mapper, as the format
 ;;;; says and AccuracyCoin's notes allow; a NES 2.0 one has what its header gives.
 ;;;;
-;;;; The mappers 0 to 4 (NROM, MMC1, UxROM, CNROM, MMC3) are mapper.lisp's; an
-;;;; image with another is refused by its number.
+;;;; The mappers 0 to 4 and 7 (NROM, MMC1, UxROM, CNROM, MMC3, AxROM) are
+;;;; mapper.lisp's; an image with another is refused by its number.
 ;;;;
 ;;;; The saves (--saves): a battery's PRG RAM in the file nes/NAME.sav of the
 ;;;; platform's file system root, NAME the image's file name, read at power on
@@ -84,13 +84,13 @@
                        (say 0 "cart: the header gives " (udec prg) " bytes of PRG ROM and " (udec chr)
                             " of CHR ROM, which the image's " (dec size) " bytes do not hold")
                        fmt-e-format)
-                      ((> m 4)
+                      ((and (> m 4) (/= m 7))
                        (host-file-close h)
                        (host-write-string "cart: mapper ")
                        (host-write-udec m)
                        (host-write-string " ")
                        (say-mapper-name m)
-                       (say 0 "is not described yet (0 NROM, 1 MMC1, 2 UxROM, 3 CNROM and 4 MMC3 are; "
+                       (say 0 "is not described yet (0 NROM, 1 MMC1, 2 UxROM, 3 CNROM, 4 MMC3 and 7 AxROM are; "
                             "src/sys/nes/README.md)")
                        fmt-e-unsupported)
                       (t

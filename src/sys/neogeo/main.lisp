@@ -29,7 +29,7 @@
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
         *hash-every* *opt-hash*
-        *aes-mode* (wrap 8 *opt-aes*))
+        *aes-mode* (if (/= *opt-aes* 0) 1 (machine-model-value sys.neogeo::neogeo :aes)))
   nil)
 
 (defun virtual-usec () (neogeo-clock-usec))

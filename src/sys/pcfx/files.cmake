@@ -4,8 +4,12 @@
 # compositor & HuC6272 KING/RAINBOW/SoundBox (vdc.lisp), picture hashing
 # (present.lisp), 32-bit memory & I/O bus, ICU & programmable timer (mem.lisp),
 # BIOS/ELF32/flat loader (loader.lisp), and reset / run loop (loop.lisp).
+if(NOT DEFINED XSPE_PCFX_MODEL_FILES)
+    xspe_machine_revisions(pcfx ${CMAKE_CURRENT_LIST_DIR} pcfx)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_PCFX_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/vdc.lisp

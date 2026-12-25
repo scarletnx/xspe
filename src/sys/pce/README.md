@@ -11,10 +11,13 @@ The PC Engine / TurboGrafx-16 machine built on `src/isa/m6502` (model `huc6280`,
   `$2100` stack page, `ST0`/`ST1`/`ST2` direct VDC immediate stores, `TAM`/`TMA`, `SXY`/`SAX`/`SAY`,
   `CLA`/`CLX`/`CLY`, `CSL`/`CSH`, `BSR`, `SET`, `TST`, and 7-byte block transfers
   `TII`/`TDD`/`TIN`/`TIA`/`TAI` with interrupts held off).
-- **Memory map & hardware page (`bus.lisp`):** Up to 1 MiB HuCard ROM (banks `00h..7Fh`,
-  supporting power-of-2 and 384 KiB split layouts), 8 KiB Work RAM (banks `F8h..FBh`), 8 KiB
-  Backup RAM (`F7h`), and hardware I/O page (`FFh`: VDC, VCE, PSG registers, 7-bit prescaled
-  Timer with Timer IRQ `FFFAh`, Joypad mux, and IRQ disable/status controller).
+- **Memory map & hardware page (`bus.lisp`):** Up to 2.5 MiB HuCard ROM (banks `00h..7Fh`,
+  supporting power-of-2, 384 KiB split, and Street Fighter II' 2.5 MiB bankswitching via `1FF0h–1FF3h`),
+  8 KiB Work RAM (32 KiB on `supergrafx`), 8 KiB Backup RAM (`F7h`), and hardware I/O page (`FFh`:
+  VDC, SuperGrafx HuC6202 VPC, VCE dot-clock/262-263-line control, 6-channel wavetable/DDA/noise/LFO PSG
+  registers, 7-bit prescaled Timer with Timer IRQ `FFFAh`, Joypad mux, and IRQ disable/status controller).
+- **Hardware revision models (`model/`):** `ntsc` (PC Engine / CoreGrafx), `supergrafx` (32 KiB RAM + VPC),
+  and `pce_turboexpress` (TurboExpress / PC Engine GT handheld; `-DXSPE_PCE_MODELS`).
 - **Video (`vdc.lisp`, `present.lisp`, `show.lisp`):** HuC6270 VDC (64 KiB VRAM, 8x8 4bpp
   planar background tilemap with `BXR`/`BYR` scrolling, 64 SATB 4bpp sprites with H/V flip and
   size selection, synchronous VRAM-to-VRAM and VRAM-to-SATB DMA, `RCR` scanline compare and
@@ -25,9 +28,9 @@ The PC Engine / TurboGrafx-16 machine built on `src/isa/m6502` (model `huc6280`,
 
 ## What is not described yet
 
-- HuC6280 PSG 6-channel wavetable audio synthesis output
+- HuC6280 PSG 48 kHz PCM audio mixer output (6-channel wavetable/DDA/noise/LFO registers are tracked)
 - `SET` T-flag memory-operand override for `ORA`/`AND`/`EOR`/`ADC`
-- CD-ROM² / Super System Card / Arcade Card extensions and 512px/352px high-resolution VDC modes
+- CD-ROM² / Super System Card / Arcade Card extensions and 512px/352px high-resolution VDC raster output
 
 ## Building and testing
 

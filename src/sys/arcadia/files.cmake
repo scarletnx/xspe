@@ -4,8 +4,12 @@
 # 2637 UVI 128x208 tile/UDG/sprite renderer (uvi.lisp), S2650 memory map & I/O
 # (mem.lisp), cartridge ROM loader (loader.lisp), picture hash (present.lisp),
 # and frame loop (loop.lisp).
+if(NOT DEFINED XSPE_ARCADIA_MODEL_FILES)
+    xspe_machine_revisions(arcadia ${CMAKE_CURRENT_LIST_DIR} ntsc)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_ARCADIA_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/uvi.lisp

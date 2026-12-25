@@ -24,13 +24,16 @@ GO=1) is cleanly refused by name until the JRISC ISA is added.
     16bpp RGB16/CRY16, 24bpp), GPU (Type 2), Branch (Type 3), and Stop (Type 4) objects per
     scanline into a 320x240 framebuffer, performing hardware `DATA`/`HEIGHT` phrase updates (`[JAG-SRM]`).
   - **Blitter (`$F02200`–`$F0229F`):** `A1`/`A2` base, flags, pixel, step, `B_COUNT`, `B_PATD`, and
-    synchronous `B_CMD` fill (`PATDSEL`) and copy (`SRCEN`) in 8/16/32bpp.
+    synchronous `B_CMD` fill (`PATDSEL`), copy (`SRCEN`), 4-bit LFU logic ops (bits 21–24), and
+    `DSTA2` (bit 11) in 8/16/32bpp.
   - **GPU Control & Local SRAM (`$F02100`–`$F0211F`, `$F03000`–`$F03FFF`):** 4 KiB R/W SRAM; writing
     `G_CTRL` bit 0 (`GPUGO`) cleanly refuses JRISC GPU execution by name.
 - **Jerry (`jerry.lisp`, `$F10000`–`$F1FFFF`):**
-  - `JPIT1`/`JPIT2` programmable timer cascading through `J_INT` into Tom `INT1` bit 4,
-    `JOYSTICK`/`JOYBUTS` (active-low joypad matrix + NTSC flag), 8 KiB DSP local SRAM
-    (`$F1B000`–`$F1CFFF`), and clean JRISC DSP refusal on `D_CTRL` bit 0 (`DSPGO`).
+  - `JPIT1`/`JPIT2` and `JPIT3`/`JPIT4` dual programmable timers cascading through `J_INT` into Tom
+    `INT1` bit 4, `JOYSTICK`/`JOYBUTS` (active-low joypad matrix + model NTSC/PAL flag), I2S audio
+    register latches (`$F1A148`–`$F1A154`), 8 KiB DSP local SRAM (`$F1B000`–`$F1CFFF`), and clean
+    JRISC DSP refusal on `D_CTRL` bit 0 (`DSPGO`).
+- **Hardware models (`model/`):** `ntsc` and `pal` `defmodel` revisions (`-DXSPE_JAGUAR_MODELS`).
 - **Loader & Presenter (`loader.lisp`, `present.lisp`, `show.lisp`, `main.lisp`):**
   - Cartridge ROM (`.j64`/`.rom`, header entry at `+$404`), Atari/DRI `.ABS`, flat 68000 binary,
     and optional `--boot-rom` loader; 320x240 display scan-out and `--frame-hash`.

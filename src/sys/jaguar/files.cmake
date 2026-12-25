@@ -4,8 +4,12 @@
 # Tom video/Object Processor/CRY16/RGB16/Blitter/GPU refusal (tom.lisp), 24-bit bus &
 # m68k hooks (bus.lisp), 320x240 picture hashing (present.lisp), Cartridge/ABS/ROM loader
 # (loader.lisp), and NTSC scanline / VI IRQ run loop (loop.lisp).
+if(NOT DEFINED XSPE_JAGUAR_MODEL_FILES)
+    xspe_machine_revisions(jaguar ${CMAKE_CURRENT_LIST_DIR} ntsc)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_JAGUAR_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_BUSMAP}

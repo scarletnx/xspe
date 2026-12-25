@@ -7,6 +7,8 @@
 set(XSPE_MACHINE_NAME "3DO Interactive Multiplayer")
 set(XSPE_MACHINE_MAKER "Panasonic")
 set(XSPE_MACHINE_KIND home)
+# 3DO hardware revisions (src/core/model.lisp, :role :machine): fz1 by default
+xspe_machine_revisions(threedo ${CMAKE_CURRENT_LIST_DIR} fz1)
 set(XSPE_GUESTS arm vdlvid)
 set(XSPE_ARM_MODES a32)
 xspe_machine_models(a32 arm7di REQUIRE arm7di)

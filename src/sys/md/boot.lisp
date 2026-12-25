@@ -21,6 +21,7 @@
   (dotimes (k #x2000) (mem-write 8 (+ +zram+ k) 0))
   (vdp-power-on)
   (io-power-on)
+  (ssf-reset)
   (sn-reset)
   (ym-power-on)
   (z80-power-on)

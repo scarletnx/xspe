@@ -4,9 +4,13 @@
 # (render.lisp), the I/O chip and the pads (io.lisp), the YM2612's timers (ym.lisp), the memory map and the bus's
 # cycles (mem.lisp), power on (boot.lisp) and the run loop (loop.lisp). Each file's globals are defined before a
 # later file reads them.
+if(NOT DEFINED XSPE_MD_MODEL_FILES)
+    xspe_machine_revisions(md ${CMAKE_CURRENT_LIST_DIR} ntsc_u)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_MD_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp

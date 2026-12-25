@@ -18,11 +18,16 @@
          (type (simple-array u16 (512)) *vce-pal*)
          (type (simple-array u8 (128)) *vdc0-vram-marks* *vdc1-vram-marks*)
          (type (simple-array u8 (16)) *vce-pal-marks*)
-         (type u8 *king-ar* *rainbow-ar*)
-         (type u32 *king-kram-ra* *king-kram-wa* *king-kram-mode*)
+         (type u8 *king-ar* *rainbow-ar* *king-irq* *rainbow-irq*
+               *sb-ch* *sb-main-bal* *sb-lfo-freq* *sb-lfo-ctrl*)
+         (type u32 *king-kram-ra* *king-kram-wa* *king-kram-mode* *king-status* *king-dma-count*)
+         (type u16 *rainbow-status*)
          (type (simple-array u32 (128)) *king-regs*)
          (type (simple-array u16 (16)) *rainbow-regs*)
-         (type (simple-array u8 (32)) *soundbox-regs*))
+         (type (simple-array u8 (32)) *soundbox-regs*)
+         (type (simple-array u16 (6)) *sb-freq*)
+         (type (simple-array u8 (6)) *sb-ctrl* *sb-bal* *sb-widx* *sb-dda* *sb-noise*)
+         (type (simple-array u8 (192)) *sb-wave*))
 
 (defparameter *vdc-ar* (make-array 2 :element-type 'u8 :initial-element 0))
 (defparameter *vdc-sr* (make-array 2 :element-type 'u8 :initial-element 0))
@@ -44,16 +49,34 @@
 (defparameter *king-kram-ra* 0)
 (defparameter *king-kram-wa* 0)
 (defparameter *king-kram-mode* 0)
+(defparameter *king-status* 0)
+(defparameter *king-irq* 0)             ; ICU source 4 (KING SCSI/DMA/Subchannel/ADPCM IRQ)
+(defparameter *king-dma-count* 0)
 (defparameter *king-regs* (make-array 128 :element-type 'u32 :initial-element 0))
 
 (defparameter *rainbow-ar* 0)
+(defparameter *rainbow-status* 0)
+(defparameter *rainbow-irq* 0)          ; ICU source 0 (RAINBOW HSync/decode IRQ)
 (defparameter *rainbow-regs* (make-array 16 :element-type 'u16 :initial-element 0))
 (defparameter *soundbox-regs* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *sb-ch* 0)
+(defparameter *sb-main-bal* 0)
+(defparameter *sb-lfo-freq* 0)
+(defparameter *sb-lfo-ctrl* 0)
+(defparameter *sb-freq* (make-array 6 :element-type 'u16 :initial-element 0))
+(defparameter *sb-ctrl* (make-array 6 :element-type 'u8 :initial-element 0))
+(defparameter *sb-bal* (make-array 6 :element-type 'u8 :initial-element 0))
+(defparameter *sb-widx* (make-array 6 :element-type 'u8 :initial-element 0))
+(defparameter *sb-dda* (make-array 6 :element-type 'u8 :initial-element 0))
+(defparameter *sb-noise* (make-array 6 :element-type 'u8 :initial-element 0))
+(defparameter *sb-wave* (make-array 192 :element-type 'u8 :initial-element 0))
 
 (defun vdc-reset ()
   "Reset both HuC6270 VDCs, HuC6261 VCE, HuC6272 KING, HuC6271 RAINBOW and HuC6230 SoundBox."
   (setq *vdc-dmas* 0 *vce-ar* 0 *king-ar* 0 *king-kram-ra* 0 *king-kram-wa* 0 *king-kram-mode* 0
-        *rainbow-ar* 0)
+        *king-status* 0 *king-irq* 0 *king-dma-count* 0
+        *rainbow-ar* 0 *rainbow-status* 0 *rainbow-irq* 0
+        *sb-ch* 0 *sb-main-bal* 0 *sb-lfo-freq* 0 *sb-lfo-ctrl* 0)
   (dotimes (i 2)
     (setf (aref *vdc-ar* i) 0
           (aref *vdc-sr* i) 0
@@ -65,6 +88,10 @@
   (dotimes (i 512) (setf (aref *vce-pal* i) 0))
   (dotimes (i 128) (setf (aref *king-regs* i) 0))
   (dotimes (i 32) (setf (aref *soundbox-regs* i) 0))
+  (dotimes (i 6)
+    (setf (aref *sb-freq* i) 0 (aref *sb-ctrl* i) 0 (aref *sb-bal* i) 0
+          (aref *sb-widx* i) 0 (aref *sb-dda* i) 0 (aref *sb-noise* i) 0))
+  (dotimes (i 192) (setf (aref *sb-wave* i) 0))
   nil)
 
 (defun vdc-reg (idx reg)
@@ -299,7 +326,30 @@
   (declare (type u32 addr-reg))
   (ldb (byte 10 18) addr-reg))
 
-;;; HuC6272: the registers that AR selects, at 4 * AR; three of them are KRAM's mode and addresses, one its data
+;;; HuC6272: the registers that AR selects, at 4 * AR; KRAM mode/addresses/data (08h..0Bh),
+;;; DMA control/address/size (0Dh..0Fh), SCSI (00h..07h), BG0-3 (10h..4Fh), ADPCM (50h..5Fh)
+;;; [MAME src/devices/video/huc6272.cpp].
+(defun king-run-dma ()
+  "Execute synchronous KING DMA between Main RAM (reg 0Eh) and KRAM (reg 0Dh trigger, reg 0Fh byte count)."
+  (let* ((ctrl (aref *king-regs* #x0D))
+         (ram-addr (logand (aref *king-regs* #x0E) #x1FFFFE))
+         (nbytes (logand (aref *king-regs* #x0F) #x7FFFE))
+         (words (ash nbytes -1))
+         (step (king-kram-step *king-kram-wa*))
+         (waddr (logand *king-kram-wa* #x3FFFF)))
+    (declare (type u32 ctrl ram-addr nbytes words step waddr))
+    (dotimes (i words)
+      (kram-w16 waddr (mem-read 16 (+ +ram-base+ (logand (+ ram-addr (* i 2)) #x1FFFFE)) :le))
+      (setq waddr (logand (+ waddr (if (= step 0) 1 step)) #x3FFFF)))
+    (setq *king-kram-wa* (logior (logand *king-kram-wa* #xFFFC0000) waddr)
+          *king-dma-count* (+ *king-dma-count* 1)
+          *king-status* (logior *king-status* #x02))
+    (setf (aref *king-regs* #x0D) (logand ctrl #xFFFFFFFE))
+    (when (logbitp 1 ctrl)
+      (setq *king-irq* 1)
+      (pcfx-update-irq)))
+  nil)
+
 (defdevice huc6272 :size #x200
   :rest (aref *king-regs* (ash off -2)) :rest-write ((setf (aref *king-regs* (ash off -2)) v)))
 (defdevreg huc6272 kram-mode          #x20 :place *king-kram-mode*)
@@ -323,10 +373,20 @@
             (setq *king-kram-wa*
                   (logior (logand *king-kram-wa* #xFFFC0000)
                           (logand (+ waddr step) #x3FFFF))))))
+(defdevreg huc6272 dma-ctrl           #x34 :place (aref *king-regs* #x0D)
+  :write ((when (logbitp 0 v) (king-run-dma))))
+(defdevreg huc6272 dma-addr           #x38 :place (aref *king-regs* #x0E))
+(defdevreg huc6272 dma-size           #x3C :place (aref *king-regs* #x0F))
 (define-device-access huc6272 :read huc6272-read :write huc6272-write)
 
 (defdevice king-port :size 8)
-(defdevreg king-port status #x0 :access :ro :read 0) ; idle: no SCSI or DMA error pending
+(defdevreg king-port status #x0 :access :ro :read-acts t
+  :read (let ((s *king-status*))
+          (declare (type u32 s))
+          (setq *king-status* (logand *king-status* #xFFFFFFFC)
+                *king-irq* 0)
+          (pcfx-update-irq)
+          s))
 (defdevreg king-port ar     #x0 :access :wo :place *king-ar* :keep #x7F)
 (defdevreg king-port data   #x4 :keep 0 :read-acts t
   :read (huc6272-read (* 4 (logand *king-ar* #x7F)))
@@ -344,10 +404,15 @@
   (king-port-write off val)
   nil)
 
-;;; ---- HuC6271 RAINBOW & HuC6230 SoundBox register stubs --------------------------------------
+;;; ---- HuC6271 RAINBOW (FX-GA) & HuC6230 SoundBox (6-ch PSG + dual ADPCM) ---------------------
 
 (defdevice rainbow-port :size 8)
-(defdevreg rainbow-port status #x0 :access :ro :read 0)
+(defdevreg rainbow-port status #x0 :access :ro :read-acts t
+  :read (let ((s *rainbow-status*))
+          (declare (type u16 s))
+          (setq *rainbow-status* 0 *rainbow-irq* 0)
+          (pcfx-update-irq)
+          s))
 (defdevreg rainbow-port ar     #x0 :access :wo :place *rainbow-ar* :keep #x0F)
 (defdevreg rainbow-port data   #x4 :keep 0
   :read (aref *rainbow-regs* *rainbow-ar*)
@@ -372,8 +437,39 @@
   (soundbox-reg-read off))
 
 (defun soundbox-write8 (off val)
+  "HuC6230 SoundBox write: 6-ch HuC6280-derived PSG (00h..09h) + dual ADPCM (0Ah..1Fh) [MAME huc6230.cpp]."
   (declare (type u32 off) (type u8 val))
-  (soundbox-reg-write off val)
+  (let ((r (logand off #x1F))
+        (ch *sb-ch*))
+    (declare (type u8 r ch))
+    (soundbox-reg-write r val)
+    (case r
+      (0 (setq *sb-ch* (logand val 7)))
+      (1 (setq *sb-main-bal* val))
+      (2 (when (< ch 6)
+           (setf (aref *sb-freq* ch) (logior (logand (aref *sb-freq* ch) #xF00) val))))
+      (3 (when (< ch 6)
+           (setf (aref *sb-freq* ch) (logior (logand (aref *sb-freq* ch) #x0FF) (ash (logand val #x0F) 8)))))
+      (4 (when (< ch 6)
+           (setf (aref *sb-ctrl* ch) val)
+           (when (= (logand val #xC0) #x40)
+             (setf (aref *sb-widx* ch) 0))))
+      (5 (when (< ch 6) (setf (aref *sb-bal* ch) val)))
+      (6 (when (< ch 6)
+           (let ((s (logand val #x1F))
+                 (ctrl (aref *sb-ctrl* ch)))
+             (declare (type u8 s ctrl))
+             (cond ((= (logand ctrl #xC0) #xC0) (setf (aref *sb-dda* ch) s))
+                   ((= (logand ctrl #xC0) #x00)
+                    (let ((idx (aref *sb-widx* ch)))
+                      (declare (type u8 idx))
+                      (setf (aref *sb-wave* (+ (* ch 32) idx)) s
+                            (aref *sb-widx* ch) (logand (+ idx 1) #x1F))))
+                   (t nil)))))
+      (7 (when (or (= ch 4) (= ch 5)) (setf (aref *sb-noise* ch) val)))
+      (8 (setq *sb-lfo-freq* val))
+      (9 (setq *sb-lfo-ctrl* val))
+      (t nil)))
   nil)
 
 ;;; ---- Per-scanline Dual-VDC + HuC6261 Priority Compositor (256x240) --------------------------

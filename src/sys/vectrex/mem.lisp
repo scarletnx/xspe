@@ -3,6 +3,12 @@
 
 (in-package :sys.vectrex)
 
+(declaim (type (simple-array s8 (4)) *joy-axis*)
+         (type s8 *dac-zero-ref* *dac-audio*))
+(defparameter *joy-axis* (make-array 4 :element-type 's8 :initial-element 0)) ; P1X, P1Y, P2X, P2Y (-128..127)
+(defparameter *dac-zero-ref* 0)
+(defparameter *dac-audio* 0)
+
 (defun vec-s8 (b)
   (declare (type u8 b))
   (if (logbitp 7 b) (- b 256) b))
@@ -12,7 +18,8 @@
   nil)
 
 (defun vec-via-sync ()
-  "propagate MOS 6522 VIA outputs to DAC/integrators, ZERO/BLANK, and AY-3-8912 PSG"
+  "propagate MOS 6522 VIA outputs to DAC/integrators, ZERO/BLANK, analog comparator PB5, and AY-3-8912 PSG
+   [MAME src/mame/gce/vectrex.cpp]"
   (let* ((pa (via-out-a *via*))
          (pb (via-out-b *via*))
          (pcr (via-pcr *via*))
@@ -27,13 +34,18 @@
       ((and (= bdir 1) (= bc1 0)) (ay-write-data pa))
       ((and (= bdir 0) (= bc1 1)) (via-set-in-a *via* (ay-read-data)))
       (t nil))
-    ;; DAC X is always Port A; MUX=0 routes Port A to Y(0) or Z(2)
+    ;; DAC X is always Port A; MUX=0 routes Port A to Y(0), ZERO-REF(1), Z(2), Audio(3)
     (setq *dac-x* (vec-s8 pa))
     (when mux-en
       (case sel
         (0 (setq *dac-y* (vec-s8 pa)))
+        (1 (setq *dac-zero-ref* (vec-s8 pa)))
         (2 (setq *dac-z* (logand pa #x7F)))
-        (t nil)))
+        (t (setq *dac-audio* (vec-s8 pa)))))
+    ;; Analog joystick comparator on VIA PB5: 1 when selected axis > DAC X voltage [MAME vectrex.cpp]
+    (let ((cmp (if (> (aref *joy-axis* sel) *dac-x*) #x20 0)))
+      (declare (type u8 cmp))
+      (via-set-in-b *via* (logior (logand pb #xDF) cmp)))
     ;; RAMP = Port B bit 7 (0 = integrating, 1 = hold)
     (setq *beam-ramp* (if (logbitp 7 pb) 1 0))
     ;; ZERO = CA2 (PCR bits 3:1: 110 = low/zeroed, 111 = high/active)

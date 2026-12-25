@@ -10,7 +10,8 @@ Emerson Arcadia 2001 home console (`package :sys.arcadia`): a Signetics 2650 CPU
 | CPU | Signetics 2650 at 894.9 kHz (`src/isa/s2650`), VBlank wired to PSU Sense pin and VRLE interrupt vector `0003h` |
 | Video | Signetics 2637 UVI (`uvi.lisp`, 128×208, 8 colours): 16×13 / 16×26 tilemaps (`1800h–18CFh`, `1A00h–1ACFh`), built-in 8×8 character set + 8 user-definable 8×8 glyphs (`1980h–19BFh`), 4 hardware 8×8 sprites (`18F0h–18F7h`) with collision detection |
 | Audio | Signetics 2637 UVI 3-channel audio (`audio.lisp`): dual programmable tone dividers (`18FAh`/`18FCh`) + 15-bit LFSR noise (`18FBh`), 48 kHz stereo mixer |
-| Memory | `0000h–0FFFh` 4 KiB Cart ROM Bank 0, `1800h–1AFFh` UVI Screen/UDG/Scratchpad RAM & registers, `2000h–2FFFh` 4 KiB Cart ROM Bank 1 |
+| Memory | `0000h–0FFFh` 4 KiB Cart ROM Bank 0, `1800h–1AFFh` UVI Screen/UDG/Scratchpad RAM & registers (`1900h–1908h` 12-key keypad/console keys), `2000h–2FFFh` 4 KiB Cart ROM Bank 1 |
+| Models | Hardware revision `defmodel`s `ntsc` (Arcadia 2001, 262 lines) and `pal` (MPT-03 / Leisure Vision, 312 lines; `-DXSPE_ARCADIA_MODELS`) |
 | Loader | Flat 4 KiB / 8 KiB cartridge ROM image |
 
 ## Options

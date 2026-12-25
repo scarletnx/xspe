@@ -6,6 +6,8 @@
 set(XSPE_MACHINE_NAME "Master System")
 set(XSPE_MACHINE_MAKER "Sega")
 set(XSPE_MACHINE_KIND home)
+# SMS/Mark III/GG hardware revisions (src/core/model.lisp, :role :machine): sms1 by default
+xspe_machine_revisions(sms ${CMAKE_CURRENT_LIST_DIR} sms1)
 set(XSPE_GUESTS z80 segavdp)
 set(XSPE_MACHINE_REC z80)
 # block-table cap for banked Z80 ROM/RAM (2^14 slots, 2^13 blocks; host limit stays upper bound)

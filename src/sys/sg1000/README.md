@@ -11,7 +11,7 @@ ROM loader.
 
 | File | Role |
 |---|---|
-| `machine.cmake` | Selects `z80`, shared `dev/video/tms9918`, `dev/audio/sn76489`, `dev/io/i8255`, `vk`/`sw` presenter |
+| `machine.cmake` | Selects `z80`, shared `dev/video/tms9918`, `dev/audio/sn76489`, `dev/io/i8255`, `vk`/`sw` presenter, hardware revision `defmodel`s (`sg1000`, `sc3000`, `omv`) |
 | `files.cmake` | Load order for the machine description |
 | `package.lisp` | `:sys.sg1000` package and exports |
 | `sched.lisp` | NTSC 3.579545 MHz timing (228 T-states/line, 262 lines/frame) and guest memory layout |
@@ -35,7 +35,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 
 ## Gaps
 
-- SC-3000 keyboard matrix scanning, 8 KiB expansion RAM cartridges and Dahjee/Taiwan RAM mappers are not described yet.
+- Host keyboard-to-SC-3000 matrix key feeding and automatic CRC/heuristic detection of Dahjee/Castle 8 KiB RAM cartridges (bus windows and SC-3000 PPI row selection are wired).
 
 ## Tests
 

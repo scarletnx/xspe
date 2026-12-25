@@ -5,6 +5,8 @@
 set(XSPE_MACHINE_NAME "Nintendo Virtual Boy")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND handheld)
+# Virtual Boy hardware revisions (src/core/model.lisp, :role :machine): vb by default
+xspe_machine_revisions(vb ${CMAKE_CURRENT_LIST_DIR} vb)
 set(XSPE_GUESTS v810)
 set(XSPE_V810_MODEL v810vue)
 set(XSPE_V810_BUS ON)

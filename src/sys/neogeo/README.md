@@ -9,7 +9,7 @@ and a raw P-ROM / single-file `.neo` container loader.
 
 | File | Role |
 |---|---|
-| `machine.cmake` | Selects `m68k` (`m68000`), `z80`, `XSPE_M68K_BUS`, and binary entry |
+| `machine.cmake` | Selects `m68k` (`m68000`), `z80`, `XSPE_M68K_BUS`, hardware revision `defmodel`s (`mvs`, `aes`, `cd`), and binary entry |
 | `files.cmake` | Load order for the machine's description |
 | `package.lisp` | `:sys.neogeo` package and exports |
 | `sched.lisp` | 24 MHz master clock, memory layout constants, CPUs, and LSPC event slots |
@@ -29,8 +29,12 @@ and a raw P-ROM / single-file `.neo` container loader.
   backup RAM lock/unlock, palette bank select), LSPC2 registers (`3C0000h`), dual-bank 8 KiB palette RAM
   (`400000h`), 2 KiB memory card (`800000h`), 128 KiB BIOS (`C00000h`), and 64 KiB MVS Backup RAM (`D00000h`).
 - **LSPC2 video:** 320x224 scanline renderer supporting backdrop colour (palette entry `FFFh`),
-  up to 380 sprites (SCB1/SCB3/SCB4, sticky chaining, H/V flip, 4bpp 16x16 C-ROM tiles), and the 40x28
-  Fix layer (4bpp 8x8 S-ROM tiles), plus VBlank (level 1) and raster timer (level 2) autovectored IRQs.
+  up to 380 sprites (SCB1/SCB3/SCB4, sticky chaining, H/V flip, 4bpp 16x16 C-ROM tiles), the 40x28
+  Fix layer (4bpp 8x8 S-ROM tiles), auto-animation counter, all `REG_LSPCMODE` (`3C0006h`) timer
+  IRQ reload modes (bits 4 enable, 5 reload on TIMERLOW, 6 reload on 0, 7 reload on VBlank),
+  8-frame watchdog reset, and VBlank (level 1) / raster timer (level 2) autovectored IRQs.
+- **Calendar RTC & models (`mem.lisp`, `model/`):** MVS `uPD4990A` serial calendar RTC (`380051h` /
+  `320001h` bit 7) and hardware revision `defmodel`s (`mvs`, `aes`, `cd`; `-DXSPE_NEOGEO_MODELS`).
 - **Z80 sound CPU:** 4 MHz Z80 with banked M1 ROM, 2 KiB RAM, 68000 command/reply latch (`320000h` <->
   Z80 ports `00h`/`0Ch`) with NMI delivery.
 - **Sound:** YM2610 (FM, SSG, ADPCM-A, ADPCM-B), run with the Z80 to the 68000's time, 48 kHz stereo.
@@ -39,8 +43,7 @@ and a raw P-ROM / single-file `.neo` container loader.
 
 - Sound: the YM2610 is heard (FM, SSG, ADPCM-A and ADPCM-B; ports `04h-07h`, its IRQ to the Z80). The ADPCM
   samples are a `.neo` container's V1 and V2: a raw P-ROM has none.
-- Sprite horizontal/vertical
-  shrinking tables (SCB2), calendar RTC (`uPD4990A`), and 68000 recompiler glue are not described yet.
+- Sprite horizontal/vertical shrinking tables (SCB2), Neo Geo CD CD-ROM transport, and full `uPD4990A` host wall-clock sync are not described yet.
 
 ## Tests
 

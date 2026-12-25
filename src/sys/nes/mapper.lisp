@@ -26,6 +26,9 @@
 ;;;;   it), $E001 on. The counter is clocked by a rise of the PPU's A12 after it was
 ;;;;   low for 3 CPU cycles (PPU-BUS): at 0 or after a reload it takes the latch,
 ;;;;   else it counts down, and at 0 with the IRQ on it asserts the IRQ.
+;;;; - AxROM (7): a write to $8000-$FFFF picks the 32 KiB PRG bank (bits 0-2,
+;;;;   bit 3 for 512 KiB ROMs) and single-screen nametable (bit 4: 0 lower, 1
+;;;;   upper) [NESDEV "AxROM"; MAME src/devices/bus/nes/axrom.cpp].
 ;;;;
 ;;;; PRG RAM's size is the header's (cart.lisp). Power on fixes MMC1's last bank at
 ;;;; $C000 and leaves MMC3's PRG RAM on.
@@ -103,10 +106,13 @@
         *mmc3-select* 0 *mmc3-ram* #x80 *irq-latch* 0 *irq-count* 0 *irq-reload* 0 *irq-on* 0
         *a12* 0 *a12-low-at* 0)
   (dotimes (k 8) (setf (aref *mmc3-r* k) 0))
-  ;; NROM, UxROM and CNROM: the first banks, the last 16 KiB at $C000
+  ;; NROM, UxROM, CNROM: the first banks, the last 16 KiB at $C000; AxROM: bank 0 (32 KiB) + one-screen lower
   (let ((last8 (- (floor *prg-size* 8192) 1)))
     (declare (type u32 last8))
-    (prg-window 0 0) (prg-window 1 1) (prg-window 2 (- last8 1)) (prg-window 3 last8))
+    (if (= *mapper* 7)
+        (progn (dotimes (w 4) (prg-window w w))
+               (setq *mirror* 3))
+        (progn (prg-window 0 0) (prg-window 1 1) (prg-window 2 (- last8 1)) (prg-window 3 last8))))
   (dotimes (w 8) (chr-window w w))
   (mapper-banks)
   nil)
@@ -151,6 +157,10 @@
     (2 (prg-window 0 (* v 2)) (prg-window 1 (+ (* v 2) 1)))
     (3 (dotimes (w 8) (chr-window w (+ (* v 8) w))))
     (4 (mmc3-reg-write (logior (logand (ash a -12) 6) (logand a 1)) v))
+    (7 (let ((b (* (logand v #x0F) 4)))
+         (declare (type u32 b))
+         (dotimes (w 4) (prg-window w (+ b w)))
+         (setq *mirror* (if (logbitp 4 v) 4 3))))
     (t nil))
   nil)
 

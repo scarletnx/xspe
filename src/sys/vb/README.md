@@ -15,7 +15,8 @@ control, and dual-D-pad controller through `lib:hid`.
 | `files.cmake` | Load order for the machine's hardware description |
 | `package.lisp` | `:sys.vb` package and exports |
 | `sched.lisp` | 20 MHz V810 clock, 50.27 Hz frame + 44.1 kHz audio slots, guest memory layout |
-| `hw.lisp` | 5-source IRQ mux, hardware timer, wait control, `defhid-pad vb-pad` dual-D-pad latch |
+| `hw.lisp` | 5-source IRQ mux, Link/Comm port (`CCR`/`CCSR`/`CDTR`/`CDRR`, IRQ3), hardware timer, wait control, `defhid-pad vb-pad` dual-D-pad latch |
+| `model/` | hardware revision `defmodel` (`vb`; `-DXSPE_VB_MODELS`) |
 | `vip.lisp` | VIP registers (`0005E000h`), `FB`/`CHR_RAM`/`DRAM`, Worlds/BGs/Affine/OBJ, stereo scan-out |
 | `vsu.lisp` | VSU registers (`01000000h`), 5 wavetables + LFSR noise, `aud-rs-feed` -> `aout-frame` |
 | `bus.lisp` | 27-bit memory map and V810 memory/I/O bus callbacks |

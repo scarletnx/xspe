@@ -38,7 +38,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 
 ## Gaps
 
-- Analog joystick comparator sampling (PB5), 3D Imager spinning wheel, and Light Pen CA1 capture are not described yet.
+- 3D Imager spinning wheel, Light Pen CA1 capture, and DAC direct audio mixing are not described yet (analog joystick PB5 comparator and S/H MUX channels 0–3 are wired, with `model/vectrex.lisp` `defmodel`).
 
 ## Tests
 

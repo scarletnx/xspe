@@ -7,6 +7,8 @@
 set(XSPE_MACHINE_NAME "SG-1000")
 set(XSPE_MACHINE_MAKER "Sega")
 set(XSPE_MACHINE_KIND home)
+# SG-1000/SC-3000 hardware revisions (src/core/model.lisp, :role :machine): sg1000 by default
+xspe_machine_revisions(sg1000 ${CMAKE_CURRENT_LIST_DIR} sg1000)
 set(XSPE_GUESTS z80 tms9918a)
 set(XSPE_MACHINE_REC z80)
 # block-table cap for 64 KiB Z80 space (2^13 slots, 2^12 blocks; host limit stays upper bound)

@@ -13,8 +13,9 @@
 (defconstant +screen-h+ 192)
 
 ;; Guest flat-memory regions (well below stage-base 60000000h)
-(defconstant +ram+  #x00000000)         ; 1 KiB Work RAM (mirrored C000h-FFFFh)
-(defconstant +cart+ #x00010000)         ; up to 48 KiB Cartridge ROM (0000h-BFFFh)
+(defconstant +ram+     #x00000000)      ; 1 KiB (SG-1000) or 2 KiB (SC-3000/OMV) Work RAM
+(defconstant +exp-ram+ #x00002000)      ; 8 KiB cartridge expansion RAM (Castle / Dahjee Type A/B)
+(defconstant +cart+    #x00010000)      ; up to 48 KiB Cartridge ROM (0000h-BFFFh)
 
 (declaim (type z80 *cpu*))
 (defvar *cpu* (make-z80))

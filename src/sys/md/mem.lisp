@@ -117,6 +117,8 @@
               :when (and (= *sram-on* 1) (= *sram-kind* 2)) :after-write (setq *cart-dirty* 1))
   (sram-word  #x000000 #x400000 :window (*sram-start* (- (+ *sram-end* 1) *sram-start*)) :ram +sram+ :limit *sram-size*
               :when (and (= *sram-on* 1) (= *sram-kind* 3)) :after-write (setq *cart-dirty* 1))
+  (ssf-byte   #x000000 #x400000 :sizes (8) :when (= *ssf-on* 1) :quiet t :read (ssf-rom-read8 a) :write :ignored)
+  (ssf-word   #x000000 #x400000 :sizes (16) :when (= *ssf-on* 1) :quiet t :read (ssf-rom-read16 a) :write :ignored)
   (rom        #x000000 #x400000 :rom +rom+ :limit *rom-size*)
   (no-rom     #x000000 #x400000 :width 8 :read #xFF :quiet t :write :ignored)
   (zbyte      #xA00000 #x010000 :sizes (8) :before (z80-catch-up) :read (zspace-read8 off) :write (zspace-write8 off v))
@@ -128,7 +130,8 @@
   (zctl-word  #xA11000 #x001000 :sizes (16) :before (z80-catch-up)
               :read (ash (zctl-read8 off) 8) :write (zctl-write8 off (ldb (byte 8 8) v)))
   (sram-ctl   #xA130F0 2 :lane (1 2) :write (setq *sram-on* (logand v 1) *sram-wp* (ldb (byte 1 1) v)))
-  (cart-regs  #xA13000 #x000100 :width 8 :write :ignored) ; a cartridge's own registers: none described
+  (ssf-ctl    #xA130F2 14 :lane (1 2) :write (ssf-bank-write (+ off 1) v))
+  (cart-regs  #xA13000 #x000100 :width 8 :write :ignored) ; other cartridge registers: none described
   (tmss       #xA14000 4 :value *tmss* :width 32 :part t :access :wo)
   (data-byte  (:decode #xE700FC #xC00000) :sizes (8) :write (vdp-data-write (* v #x101)))
   (data       (:decode #xE700FC #xC00000) :width 16 :part t :read (vdp-data-read) :write (vdp-data-write v))

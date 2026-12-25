@@ -41,7 +41,8 @@
   "--region's console, or the header's: the version register's bits and the clocks"
   (let* ((r (header-regions))
          (which (if (/= *opt-region* 0) *opt-region*
-                    (cond ((logbitp 2 r) 1) ((logbitp 3 r) 2) ((logbitp 0 r) 3) (t 1)))))
+                    (cond ((logbitp 2 r) 1) ((logbitp 3 r) 2) ((logbitp 0 r) 3)
+                          (t (machine-model-value sys.md::md :region-idx))))))
     (declare (type u8 r) (type u64 which))
     (setq *overseas* (if (= which 3) 0 1) *pal* (if (= which 2) 1 0))
     (cond ((= which 1) (say-on 1 "run: console us (NTSC, export)"))
