@@ -10695,3 +10695,21 @@ code is never translated or copied. Cite the file and the commit.
   NCR 53C90 SCSI, MB8795 Ethernet, 82077AA Floppy, Canon MO, DSP56001 Host
   Interface, Soundbox/KMS, and 1120x832 MegaPixel Mono & Color displays
   (`src/sys/next`).
+
+### Tiger Game.com, WonderSwan, and Atari Lynx (src/isa/sm8500, src/sys/gamecom, src/sys/wswan, src/sys/lynx)
+
+- **[MAME-SM8500]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only, no text taken:
+  `src/devices/cpu/sm8500/sm8500.cpp` and `sm85ops.h` (Sharp SM8500/SM8521 register file mapped via `PS0[7:3]`,
+  `PS1` flags `C/Z/S/V/D/H/B/I`, 8/16-bit `SP`, `DM` prefix, instruction semantics) and
+  `src/mame/tiger/gamecom.cpp`, `gamecom_v.cpp`, `gamecom_a.cpp` (Game.com 200x160 4-shade LCD, dual VRAM banks,
+  DMA bit-blitter, dual cartridge slots, touchscreen, timers, and 4-channel sound).
+- **[MAME-WSWAN]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only, no text taken:
+  `src/mame/bandai/wswan.cpp`, `wswan_v.cpp`, `wswan_s.cpp`, and `src/devices/bus/wswan/rom.cpp` (3.072 MHz V30MZ
+  real-mode memory/port map, 16/64 KiB RAM, 1/2 KiB 93LCx6 internal EEPROM, ASWAN/SPHINX 224x144 mono & 4096-colour
+  4bpp planar/packed PPU, SCR1/SCR2/128 sprites/windows, GDMA/SDMA, 4-ch wavetable/voice/sweep/noise + HyperVoice,
+  Bandai 2001/2003 banking, Seiko S-3511A RTC, `.ws`/`.wsc` footer).
+- **[MAME-LYNX]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only, no text taken:
+  `src/mame/atari/lynx.cpp` and `src/devices/sound/lynx.cpp` (4 MHz 65SC02, 64 KiB RAM, 512 B Boot ROM, `MAPCTL`
+  `FFF9h`, Suzy SCB sprite engine with literal/packed RLE, 8 sprite types, scaling/stretching/tilting, collision
+  buffer, 16x16->32 multiply & 32/16 divide, Mikey 160x102 12-bit RGB444 LCD DMA, 8 cascaded timers `TIM0-TIM7`,
+  4-ch 12-bit LFSR audio with integrate mode & Lynx II stereo panning, ComLynx UART, `.lnx`/`.lyx`/`.o` formats).
