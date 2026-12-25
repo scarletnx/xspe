@@ -32,7 +32,7 @@ add_custom_command(OUTPUT ${grvnv_plans}
     COMMENT "isel: grv's plans on NVIDIA SASS (sm89.lisp's proved tiles)"
     JOB_POOL isel_plan
     VERBATIM)
-add_custom_target(grvnv_plans DEPENDS ${grvnv_plans})
+add_custom_target(grvnv_plans ALL DEPENDS ${grvnv_plans})
 foreach(_m 60 61)
     xspe_eval_test(sm${_m}_grv ${XSPE_CORE} ${XSPE_NVSASS_SM${_m}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans} ${nvsass_t}/grvtchk.lisp ${nvsass_t}/sm6x_grv.lisp ${nvsass_t}/grvkern.lisp)

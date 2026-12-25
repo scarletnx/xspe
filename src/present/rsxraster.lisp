@@ -3167,3 +3167,19 @@
         (host-write-string "]=") (host-write-udec (aref *rsxr-refuse-n* r))
         (host-newline))))
   nil)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(present-rsxr-gx-tev-vp present-rsxr-gx-tev-fp)))
+
+(defun present-rsxr-gx-tev-vp ()
+  "Compile core:gx-tev-vs-graph as an RSX vertex program via isel:grvrsx-vp-compile -> instruction count or 0."
+  (when (= (core:gx-tev-vs-graph) 0)
+    (return-from present-rsxr-gx-tev-vp 0))
+  (isel::grvrsx-vp-compile 0 #x7FF))
+
+(defun present-rsxr-gx-tev-fp (g)
+  "Compile core:gx-tev-fp-graph for GFX state G as an RSX fragment program via isel:grvrsx-fp-compile -> slot count or 0."
+  (declare (type core:gfx g))
+  (when (= (core:gx-tev-fp-graph g 1) 0)
+    (return-from present-rsxr-gx-tev-fp 0))
+  (isel::grvrsx-fp-compile 1))

@@ -57,6 +57,95 @@
 ;; (copy-format ctl): the texture format a copy's control word CTL gives, its bit 3 apart from the others
 (defmacro copy-format (ctl) `(logior (gx-field COPY format ,ctl) (logand ,ctl (gx-mask COPY format-high))))
 
+(defmacro bt601 (c cr cg cb bias)
+  `(+ (ash (+ (* ,cr (ch ,c 0)) (* ,cg (ch ,c 1)) (* ,cb (ch ,c 2)) 128) -8) ,bias))
+
+;;; ---- declarative EFB copy, filter, Y'CbCr, packing, and tiling rules (DEFISA GX-COPY) ---------
+
+(defstruct (gx-copy-regs (:conc-name gxc-))
+  (p0 0 :type u32) (p1 0 :type u32) (p2 0 :type u32) (z 0 :type u32)
+  (w0 0 :type u32) (w1 0 :type u32) (w2 0 :type u32)
+  (dest 0 :type u32) (stride 0 :type u32) (tx 0 :type u32) (ty 0 :type u32)
+  (out 0 :type u32))
+
+(defregs gx-copy-regs
+  (p0 :width 32 :slot gxc-p0) (p1 :width 32 :slot gxc-p1) (p2 :width 32 :slot gxc-p2) (z :width 32 :slot gxc-z)
+  (w0 :width 32 :slot gxc-w0) (w1 :width 32 :slot gxc-w1) (w2 :width 32 :slot gxc-w2)
+  (dest :width 32 :slot gxc-dest) (stride :width 32 :slot gxc-stride)
+  (tx :width 32 :slot gxc-tx) (ty :width 32 :slot gxc-ty)
+  (out :width 32 :slot gxc-out))
+
+(defisa gx-copy :width 8 :state gx-copy-regs
+  :doc "GX EFB vertical copy filter, BT.601 Y'CbCr XFB conversion, copy format packing, and tiled addressing rules")
+
+(definsn gx-copy COPY_VFILTER "00000000"
+  (:doc "3-row vertical EFB copy filter on P0, P1, P2 with 64th weights W0, W1, W2 -> #xRRGGBBAA in OUT")
+  (let ((pa (reg p0)) (p (reg p1)) (pb (reg p2))
+        (a0 (logand (reg w0) #xFF)) (a1 (logand (reg w1) #xFF)) (a2 (logand (reg w2) #xFF))
+        (res 0))
+    (declare (type u32 pa p pb res) (type u8 a0 a1 a2))
+    (when (= (+ a0 a1 a2) 0) (setq a1 64))
+    (dotimes (i 4)
+      (setq res (wrap 32 (logior (ash res 8) (min 255 (ash (+ (* a0 (ch pa i)) (* a1 (ch p i)) (* a2 (ch pb i))) -6))))))
+    (set-reg out res)))
+
+(definsn gx-copy COPY_XFB_RGB "00000001"
+  (:doc "ITU-R BT.601 inverse Y'CbCr (P0 = Y<<16 | Cb<<8 | Cr) -> #xRRGGBBAA in OUT")
+  (let* ((raw (reg p0))
+         (yy (- (ldb (byte 8 16) raw) 16))
+         (b (- (ldb (byte 8 8) raw) 128))
+         (r (- (ldb (byte 8 0) raw) 128))
+         (c (* 298 yy)))
+    (declare (type u32 raw) (type (signed-byte 32) yy b r c))
+    (set-reg out (logior (ash (clamp8 (ash (+ c (* 409 r) 128) -8)) 24)
+                         (ash (clamp8 (ash (- c (* 100 b) (* 208 r) -128) -8)) 16)
+                         (ash (clamp8 (ash (+ c (* 516 b) 128) -8)) 8)
+                         #xFF))))
+
+(definsn gx-copy COPY_XFB_PAIR "00000010"
+  (:doc "two #xRRGGBBAA pixels P0, P1 -> big-endian BT.601 Y0 Cb Y1 Cr word in OUT")
+  (let ((c0 (reg p0)) (c1 (reg p1)))
+    (declare (type u32 c0 c1))
+    (set-reg out (logior (ash (clamp8 (bt601 c0 66 129 25 16)) 24)
+                         (ash (clamp8 (ash (+ (bt601 c0 -38 -74 112 128) (bt601 c1 -38 -74 112 128)) -1)) 16)
+                         (ash (clamp8 (bt601 c1 66 129 25 16)) 8)
+                         (clamp8 (ash (+ (bt601 c0 112 -94 -18 128) (bt601 c1 112 -94 -18 128)) -1))))))
+
+(definsn gx-copy COPY_TILE_AT "000001 bsel:2"
+  (:doc "tiled destination byte address for DEST, STRIDE, TX, TY and texel width BSEL (0=4b, 1=8b, 2=16b, 3=32b)")
+  (let ((dst (reg dest)) (st (reg stride)) (x (reg tx)) (y (reg ty)))
+    (declare (type u32 dst st x y))
+    (set-reg out
+      (wrap 32
+        (case bsel
+          (0 (+ dst (* 32 (+ (* (ash y -3) st) (ash x -3))) (* 4 (logand y 7)) (ash (logand x 7) -1)))
+          (1 (+ dst (* 32 (+ (* (ash y -2) st) (ash x -3))) (* 8 (logand y 3)) (logand x 7)))
+          (t (+ dst (* 32 (+ (* (ash y -2) st) (ash (ash x -2) (if (= bsel 2) 0 1))))
+                (* 2 (+ (* 4 (logand y 3)) (logand x 3))))))))))
+
+(definsn gx-copy COPY_PACK "01 depth:1 inten:1 fmt:4"
+  (:doc "pack pixel P0 (#xRRGGBBAA) and depth Z into copy format FMT (INTEN intensity, DEPTH Z24) -> OUT or #xFFFFFFFF")
+  (let* ((c (reg p0)) (zv (reg z))
+         (r (ch c 0)) (gg (ch c 1)) (b (ch c 2)) (a (ch c 3))
+         (c0 (if (= inten 1) (clamp8 (bt601 c 66 129 25 16)) r)))
+    (declare (type u32 c zv) (type u8 r gg b a c0))
+    (set-reg out
+      (cond ((= depth 1) (if (= fmt 6) (logior #xFF000000 (logand zv #xFFFFFF)) #xFFFFFFFF))
+            ((and (= inten 1) (>= fmt 4)) #xFFFFFFFF)
+            (t (case fmt
+                 (0 (ash c0 -4)) ((1 8) c0) (2 (logior (logand a #xF0) (ash c0 -4))) (3 (logior (ash a 8) c0))
+                 (4 (texfmt-pack-rgb565 (ash r -3) (ash gg -2) (ash b -3)))
+                 (5 (if (= a 255)
+                        (logior #x8000 (ash (ash r -3) 10) (ash (ash gg -3) 5) (ash b -3))
+                        (logior (ash (ash a -5) 12) (ash (ash r -4) 8) (ash (ash gg -4) 4) (ash b -4))))
+                 (6 (logior (ash a 24) (ash r 16) (ash gg 8) b))
+                 (7 a) (9 gg) (10 b) (t #xFFFFFFFF)))))))
+
+(define-executor gx-copy-step gx-copy)
+
+(declaim (type gx-copy-regs *gx-copy-regs*))
+(defvar *gx-copy-regs* (make-gx-copy-regs))
+
 (defun filtered (g x y top bottom)
   "pixel (X, Y) through the vertical filter, lines TOP and BOTTOM the copy's first and last"
   (declare (type flipper g) (type u32 x y top bottom))
@@ -66,26 +155,20 @@
          (w2 (+ (gx-field COPY_FILTER_1 c5 k1) (gx-field COPY_FILTER_1 c6 k1)))
          (ya (if (or (= y 0) (and (= y top) (gx-flag COPY clamp-top ctl))) y (- y 1)))
          (yb (if (and (= y bottom) (gx-flag COPY clamp-bottom ctl)) y (+ y 1)))
-         (pa (efb-rgba g x ya)) (p (efb-rgba g x y)) (pb (efb-rgba g x yb))
-         (out 0))
-    (declare (type u32 ctl k0 k1 ya yb pa p pb out) (type (unsigned-byte 8) w0 w1 w2))
-    (when (= (+ w0 w1 w2) 0) (setq w1 64))
-    (dotimes (i 4)
-      (setq out (wrap 32 (logior (ash out 8) (min 255 (ash (+ (* w0 (ch pa i)) (* w1 (ch p i)) (* w2 (ch pb i))) -6))))))
-    out))
-
-(defmacro bt601 (c cr cg cb bias)
-  `(+ (ash (+ (* ,cr (ch ,c 0)) (* ,cg (ch ,c 1)) (* ,cb (ch ,c 2)) 128) -8) ,bias))
+         (st *gx-copy-regs*))
+    (declare (type u32 ctl k0 k1 ya yb) (type (unsigned-byte 8) w0 w1 w2))
+    (setf (gxc-p0 st) (efb-rgba g x ya) (gxc-p1 st) (efb-rgba g x y) (gxc-p2 st) (efb-rgba g x yb)
+          (gxc-w0 st) w0 (gxc-w1 st) w1 (gxc-w2 st) w2)
+    (gx-copy-step st #x00)
+    (gxc-out st)))
 
 (defun xfb-rgb (y cb cr)
   "the colour the VI shows for a pixel's Y', Cb and Cr (8 bits each) as #xRRGGBBAA"
   (declare (type u8 y cb cr))
-  (let* ((yy (- y 16)) (b (- cb 128)) (r (- cr 128)) (c (* 298 yy)))
-    (declare (type (signed-byte 32) yy b r c))
-    (logior (ash (clamp8 (ash (+ c (* 409 r) 128) -8)) 24)
-            (ash (clamp8 (ash (- c (* 100 b) (* 208 r) -128) -8)) 16)
-            (ash (clamp8 (ash (+ c (* 516 b) 128) -8)) 8)
-            #xFF)))
+  (let ((st *gx-copy-regs*))
+    (setf (gxc-p0 st) (logior (ash y 16) (ash cb 8) cr))
+    (gx-copy-step st #x01)
+    (gxc-out st)))
 
 (defun xfb-kept-match-p (dest lines kw kxfb-h top bottom stride w h interlaced)
   "whether a kept GPU display copy at DEST (row pitch LINES bytes, KW x KXFB-H)
@@ -103,10 +186,10 @@
 (defun xfb-pair (c0 c1)
   "a display copy's two pixels of colours C0 and C1 as their bytes Y0 Cb Y1 Cr, big-endian"
   (declare (type u32 c0 c1))
-  (logior (ash (clamp8 (bt601 c0 66 129 25 16)) 24)
-          (ash (clamp8 (ash (+ (bt601 c0 -38 -74 112 128) (bt601 c1 -38 -74 112 128)) -1)) 16)
-          (ash (clamp8 (bt601 c1 66 129 25 16)) 8)
-          (clamp8 (ash (+ (bt601 c0 112 -94 -18 128) (bt601 c1 112 -94 -18 128)) -1))))
+  (let ((st *gx-copy-regs*))
+    (setf (gxc-p0 st) c0 (gxc-p1 st) c1)
+    (gx-copy-step st #x02)
+    (gxc-out st)))
 
 (defun copy-gaps (g ctl)
   "what a copy of control word CTL asks for that is not described, counted"
@@ -130,18 +213,10 @@
   "texel bits of copy format FMT for the pixel C (#xRRGGBBAA, Z its depth): 4, 8, 16 or 32 of them
    in the low bits, or #xFFFFFFFF for a format not described"
   (declare (type (unsigned-byte 4) fmt) (type (unsigned-byte 1) intensity depth) (type u32 c z))
-  (let* ((r (ch c 0)) (gg (ch c 1)) (b (ch c 2)) (a (ch c 3)) (c0 (if (= intensity 1) (clamp8 (bt601 c 66 129 25 16)) r)))
-    (declare (type u8 r gg b a c0))
-    (cond ((= depth 1) (if (= fmt 6) (logior #xFF000000 (logand z #xFFFFFF)) #xFFFFFFFF))
-          ((and (= intensity 1) (>= fmt 4)) #xFFFFFFFF)
-          (t (case fmt
-               (0 (ash c0 -4)) ((1 8) c0) (2 (logior (logand a #xF0) (ash c0 -4))) (3 (logior (ash a 8) c0))
-               (4 (texfmt-pack-rgb565 (ash r -3) (ash gg -2) (ash b -3)))
-               (5 (if (= a 255)
-                      (logior #x8000 (ash (ash r -3) 10) (ash (ash gg -3) 5) (ash b -3))
-                      (logior (ash (ash a -5) 12) (ash (ash r -4) 8) (ash (ash gg -4) 4) (ash b -4))))
-               (6 (logior (ash a 24) (ash r 16) (ash gg 8) b))
-               (7 a) (9 gg) (10 b) (t #xFFFFFFFF))))))
+  (let ((st *gx-copy-regs*))
+    (setf (gxc-p0 st) c (gxc-z st) z)
+    (gx-copy-step st (logior #x40 (ash depth 5) (ash intensity 4) fmt))
+    (gxc-out st)))
 
 (defun copy-texel (g fmt intensity depth c z)
   "COPY-TEXEL-BITS, a format not described counted (+gap-format+) and stored as 0"
@@ -160,11 +235,12 @@
    32-byte units apart (tex.lisp's layouts): a 4-bit texel's byte, the even column's in its high
    nibble; a 32-bit texel's alpha and red, its green and blue 32 bytes on"
   (declare (type (unsigned-byte 6) bits) (type u32 dest stride tx ty))
-  (case bits
-    (4 (+ dest (* 32 (+ (* (ash ty -3) stride) (ash tx -3))) (* 4 (logand ty 7)) (ash (logand tx 7) -1)))
-    (8 (+ dest (* 32 (+ (* (ash ty -2) stride) (ash tx -3))) (* 8 (logand ty 3)) (logand tx 7)))
-    (t (+ dest (* 32 (+ (* (ash ty -2) stride) (ash (ash tx -2) (if (= bits 16) 0 1))))
-          (* 2 (+ (* 4 (logand ty 3)) (logand tx 3)))))))
+  (let ((st *gx-copy-regs*)
+        (bsel (case bits (4 0) (8 1) (16 2) (t 3))))
+    (declare (type (unsigned-byte 2) bsel))
+    (setf (gxc-dest st) dest (gxc-stride st) stride (gxc-tx st) tx (gxc-ty st) ty)
+    (gx-copy-step st (logior #x04 bsel))
+    (gxc-out st)))
 
 (defmacro store-tiled-texel (bits a tx v read8 write8 write16)
   `(case ,bits

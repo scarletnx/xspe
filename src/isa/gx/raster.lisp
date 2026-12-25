@@ -131,40 +131,169 @@
     ((0 1 2 3) (aref (fl-tr g) (+ (* 4 arg) 3)))
     (4 (ch tex 3)) (5 (ch ras 3)) (6 k) (t 0)))
 
+;;; ---- declarative pixel pipeline rules (DEFISA GX-PIXEL) ---------------------------------------
+
+(defstruct (gx-pixel-regs (:conc-name gxp-))
+  (a 0 :type u32) (b 0 :type u32) (c 0 :type u32) (d 0 :type u32)
+  (src 0 :type u32) (dst 0 :type u32) (old 0 :type u32)
+  (p0 0 :type u32) (p1 0 :type u32) (dalpha 0 :type u32)
+  (out 0 :type u32))
+
+(defregs gx-pixel-regs
+  (a :width 32 :slot gxp-a) (b :width 32 :slot gxp-b)
+  (c :width 32 :slot gxp-c) (d :width 32 :slot gxp-d)
+  (src :width 32 :slot gxp-src) (dst :width 32 :slot gxp-dst) (old :width 32 :slot gxp-old)
+  (p0 :width 32 :slot gxp-p0) (p1 :width 32 :slot gxp-p1) (dalpha :width 32 :slot gxp-dalpha)
+  (out :width 32 :slot gxp-out))
+
+(defisa gx-pixel :width 16 :state gx-pixel-regs
+  :doc "GX TEV integer combine/compare/clamp, alpha/depth compare, blending, ROP, and EFB masking rules")
+
+(defun blend-factor (code src dst c alpha-src-dst)
+  "a blend factor CODE for channel C of SRC and DST (#xRRGGBBAA) as 256ths; ALPHA-SRC-DST 0 for a
+   source factor (code 2, 3 the destination colour), 1 for a destination one (the source colour)"
+  (declare (type (unsigned-byte 3) code) (type u32 src dst) (type (unsigned-byte 2) c) (type (unsigned-byte 1) alpha-src-dst))
+  (let* ((base (case (ash code -1)
+                 (0 0) (1 (ch (if (= alpha-src-dst 0) dst src) c))
+                 (2 (ch src 3)) (t (ch dst 3))))
+         (f (if (logbitp 0 code) (- 255 base) base)))
+    (declare (type u8 base f))
+    (+ f (ash f -7))))
+
+(defun logic-op (op s d)
+  "4-bit boolean ROP OP on 8-bit channels S and D (bits 0..3 select minterms s&d, s&~d, ~s&d, ~s&~d)"
+  (declare (type (unsigned-byte 4) op) (type u8 s d))
+  (let ((ns (logxor s 255)) (nd (logxor d 255)))
+    (declare (type u8 ns nd))
+    (logior (if (logbitp 0 op) (logand s d) 0)
+            (if (logbitp 1 op) (logand s nd) 0)
+            (if (logbitp 2 op) (logand ns d) 0)
+            (if (logbitp 3 op) (logand ns nd) 0))))
+
+(definsn gx-pixel TEV_COMBINE "00000000 00 sub:1 sc:2 bi:2 0"
+  (:doc "TEV channel combine: (d + bias) +/- ((1-c)*a + c*b) scaled by SC -> signed OUT")
+  (let* ((a8 (logand (reg a) 255)) (b8 (logand (reg b) 255)) (c8 (logand (reg c) 255))
+         (dv (sext 32 (reg d)))
+         (cc (+ c8 (ash c8 -7)))
+         (lerp (+ (* a8 (- 256 cc)) (* b8 cc)))
+         (shl (case sc (1 1) (2 2) (t 0)))
+         (tmp (ash (+ (ash lerp shl) (cond ((= sc 3) 0) ((= sub 1) 127) (t 128))) -8))
+         (dd (+ dv (case bi (1 128) (2 -128) (t 0))))
+         (res (ash (+ (ash dd shl) (if (= sub 1) (- tmp) tmp)) (if (= sc 3) -1 0))))
+    (declare (type u8 a8 b8 c8) (type (unsigned-byte 2) shl) (type (unsigned-byte 9) cc)
+             (type (signed-byte 32) dv lerp tmp dd res))
+    (set-reg out (wrap 32 res))))
+
+(definsn gx-pixel TEV_CLAMP "00000001 0000000 cl:1"
+  (:doc "TEV output clamp on signed OUT: [0, 255] when CL=1, [-1024, 1023] when CL=0")
+  (let ((v (sext 32 (reg out))))
+    (declare (type (signed-byte 32) v))
+    (set-reg out (wrap 32 (if (= cl 1)
+                              (clamp8 v)
+                              (cond ((< v -1024) -1024) ((> v 1023) 1023) (t v)))))))
+
+(definsn gx-pixel TEV_COMPARE "00000010 00000 mode:3"
+  (:doc "TEV compare MODE (R8, GR16, BGR24, RGB8; > or ==) on packed SRC/DST -> 3-bit mask in OUT")
+  (let* ((s (reg src)) (dt (reg dst))
+         (ar (ch s 0)) (ag (ch s 1)) (ab (ch s 2))
+         (br (ch dt 0)) (bg (ch dt 1)) (bb (ch dt 2))
+         (eqp (logbitp 0 mode)))
+    (declare (type u32 s dt) (type u8 ar ag ab br bg bb))
+    (macrolet ((cmp (x y) `(if eqp (= ,x ,y) (> ,x ,y))))
+      (set-reg out
+        (case (ash mode -1)
+          (0 (if (cmp ar br) 7 0))
+          (1 (if (cmp (logior (ash ag 8) ar) (logior (ash bg 8) br)) 7 0))
+          (2 (if (cmp (logior (ash ab 16) (ash ag 8) ar) (logior (ash bb 16) (ash bg 8) br)) 7 0))
+          (t (logior (if (cmp ar br) 1 0) (if (cmp ag bg) 2 0) (if (cmp ab bb) 4 0))))))))
+
+(definsn gx-pixel CMP_OP "00000011 00000 fn:3"
+  (:doc "unsigned compare FN (0 never..7 always) of A against B -> 0 or 1 in OUT")
+  (let ((av (reg a)) (bv (reg b)))
+    (declare (type u32 av bv))
+    (set-reg out (if (case fn (0 nil) (1 (< av bv)) (2 (= av bv)) (3 (<= av bv))
+                       (4 (> av bv)) (5 (/= av bv)) (6 (>= av bv)) (t t))
+                     1 0))))
+
+(definsn gx-pixel ALPHA_LOGIC "00000100 000000 op:2"
+  (:doc "two-clause alpha-test combiner OP (0 AND, 1 OR, 2 XOR, 3 XNOR) on P0, P1 -> 0 or 1 in OUT")
+  (let ((x (/= (reg p0) 0)) (y (/= (reg p1) 0)))
+    (set-reg out (if (case op (0 (and x y)) (1 (or x y)) (2 (not (eq x y))) (t (eq x y))) 1 0))))
+
+(definsn gx-pixel BLEND_SUB "00000101 00000000"
+  (:doc "reverse-subtract pixel blend clamp8(DST - SRC) per channel -> OUT")
+  (let ((s (reg src)) (dt (reg dst)) (res 0))
+    (declare (type u32 s dt res))
+    (dotimes (i 4)
+      (setq res (wrap 32 (logior (ash res 8) (clamp8 (- (ch dt i) (ch s i)))))))
+    (set-reg out res)))
+
+(definsn gx-pixel BLEND_FAC "00000110 00 sf:3 df:3"
+  (:doc "factor pixel blend min(255, (s*SF + d*DF) >> 8) per channel -> OUT")
+  (let ((s (reg src)) (dt (reg dst)) (res 0))
+    (declare (type u32 s dt res))
+    (dotimes (i 4)
+      (let ((sc (ch s i)) (dc (ch dt i)))
+        (declare (type u8 sc dc))
+        (setq res (wrap 32 (logior (ash res 8)
+                                   (min 255 (ash (+ (* sc (blend-factor sf s dt i 0))
+                                                    (* dc (blend-factor df s dt i 1)))
+                                                 -8)))))))
+    (set-reg out res)))
+
+(definsn gx-pixel ROP_PIX "00000111 0000 op:4"
+  (:doc "4-bit boolean ROP OP on SRC and DST per channel -> OUT")
+  (let ((s (reg src)) (dt (reg dst)) (res 0))
+    (declare (type u32 s dt res))
+    (dotimes (i 4)
+      (setq res (wrap 32 (logior (ash res 8) (logic-op op (ch s i) (ch dt i))))))
+    (set-reg out res)))
+
+(definsn gx-pixel EFB_MASK "00001000 0000 da:1 rgb6:1 cm:1 am:1"
+  (:doc "apply constant alpha (DA), RGBA6 6-bit quantization (RGB6), and colour/alpha write masks (CM, AM) to OUT against OLD")
+  (let ((res (reg out)) (ov (reg old)))
+    (declare (type u32 res ov))
+    (when (= da 1)
+      (setq res (logior (logand res #xFFFFFF00) (logand (reg dalpha) #xFF))))
+    (when (= rgb6 1)
+      (setq res (rgba (texfmt-widen (ldb (byte 6 26) res) 6 8) (texfmt-widen (ldb (byte 6 18) res) 6 8)
+                      (texfmt-widen (ldb (byte 6 10) res) 6 8) (texfmt-widen (ldb (byte 6 2) res) 6 8))))
+    (set-reg out (logior (if (= cm 1) (logand res #xFFFFFF00) (logand ov #xFFFFFF00))
+                         (if (and (= am 1) (= rgb6 1)) (logand res #xFF) (logand ov #xFF))))))
+
+(define-executor gx-pixel-step gx-pixel)
+
+(declaim (type gx-pixel-regs *gx-pixel-regs*))
+(defvar *gx-pixel-regs* (make-gx-pixel-regs))
+
 (defun tev-combine (a b c d env)
   "one channel of a stage: A B C D through the operation ENV (a colour or alpha environment word)"
   (declare (type (signed-byte 16) a b c d) (type u32 env))
-  (let* ((a8 (logand a 255)) (b8 (logand b 255)) (c8 (logand c 255))
-         ;; TEV_ALPHA has these where TEV_COLOR does
-         (bias (gx-field TEV_COLOR bias env)) (sub (gx-field TEV_COLOR subtract env))
-         (scale (gx-field TEV_COLOR scale env))
-         (cc (+ c8 (ash c8 -7)))
-         (lerp (+ (* a8 (- 256 cc)) (* b8 cc)))
-         (shl (case scale (1 1) (2 2) (t 0)))
-         (tmp (ash (+ (ash lerp shl) (cond ((= scale 3) 0) ((= sub 1) 127) (t 128))) -8))
-         (dd (+ d (case bias (1 128) (2 -128) (t 0))))
-         (result (ash (+ (ash dd shl) (if (= sub 1) (- tmp) tmp)) (if (= scale 3) -1 0))))
-    (declare (type (unsigned-byte 8) a8 b8 c8) (type (unsigned-byte 2) bias scale shl) (type (unsigned-byte 1) sub)
-             (type (unsigned-byte 9) cc) (type (signed-byte 32) lerp tmp dd result))
-    result))
+  (let ((st *gx-pixel-regs*)
+        (bias (gx-field TEV_COLOR bias env))
+        (sub (gx-field TEV_COLOR subtract env))
+        (scale (gx-field TEV_COLOR scale env)))
+    (declare (type (unsigned-byte 2) bias scale) (type (unsigned-byte 1) sub))
+    (setf (gxp-a st) (wrap 32 a) (gxp-b st) (wrap 32 b)
+          (gxp-c st) (wrap 32 c) (gxp-d st) (wrap 32 d))
+    (gx-pixel-step st (logior (ash sub 5) (ash scale 3) (ash bias 1)))
+    (sext 32 (gxp-out st))))
 
 (defun tev-clamp (v env)
   (declare (type (signed-byte 32) v) (type u32 env))
-  (if (gx-flag TEV_COLOR clamp env)
-      (clamp8 v)
-      (cond ((< v -1024) -1024) ((> v 1023) 1023) (t v))))
+  (let ((st *gx-pixel-regs*))
+    (setf (gxp-out st) (wrap 32 v))
+    (gx-pixel-step st (logior #x0100 (if (gx-flag TEV_COLOR clamp env) 1 0)))
+    (sext 32 (gxp-out st))))
 
 (defun tev-compare-color (ar ag ab br bg bb mode)
   "whether a compare operation MODE ((scale << 1) | sub) holds for colour operands A and B, per
    channel for 6-7: bit 0 red, 1 green, 2 blue"
   (declare (type (unsigned-byte 8) ar ag ab br bg bb) (type (unsigned-byte 3) mode))
-  (let ((eqp (logbitp 0 mode)))
-    (macrolet ((cmp (x y) `(if eqp (= ,x ,y) (> ,x ,y))))
-      (case (ash mode -1)
-        (0 (if (cmp ar br) 7 0))
-        (1 (if (cmp (logior (ash ag 8) ar) (logior (ash bg 8) br)) 7 0))
-        (2 (if (cmp (logior (ash ab 16) (ash ag 8) ar) (logior (ash bb 16) (ash bg 8) br)) 7 0))
-        (t (logior (if (cmp ar br) 1 0) (if (cmp ag bg) 2 0) (if (cmp ab bb) 4 0)))))))
+  (let ((st *gx-pixel-regs*))
+    (setf (gxp-src st) (rgba ar ag ab 0) (gxp-dst st) (rgba br bg bb 0))
+    (gx-pixel-step st (logior #x0200 mode))
+    (ldb (byte 3 0) (gxp-out st))))
 
 (defun tev-compare (g cenv kc ras tex mode)
   "TEV-COMPARE-COLOR of MODE on the colour operands A and B of a stage: its colour word CENV and constant
@@ -224,16 +353,21 @@
 (defun compare-holds (func a b)
   "a compare function (0 never, 1 <, 2 =, 3 <=, 4 >, 5 /=, 6 >=, 7 always) of A against B"
   (declare (type (unsigned-byte 3) func) (type u32 a b))
-  (case func
-    (0 nil) (1 (< a b)) (2 (= a b)) (3 (<= a b)) (4 (> a b)) (5 (/= a b)) (6 (>= a b)) (t t)))
+  (let ((st *gx-pixel-regs*))
+    (setf (gxp-a st) a (gxp-b st) b)
+    (gx-pixel-step st (logior #x0300 func))
+    (/= (gxp-out st) 0)))
 
 (defun alpha-test-passes (g a)
   (declare (type flipper g) (type u8 a))
   (let* ((w (gx-reg g ALPHA_TEST))
-         (p0 (compare-holds (gx-field ALPHA_TEST func0 w) a (gx-field ALPHA_TEST ref0 w)))
-         (p1 (compare-holds (gx-field ALPHA_TEST func1 w) a (gx-field ALPHA_TEST ref1 w))))
-    (case (gx-field ALPHA_TEST logic w)
-      (0 (and p0 p1)) (1 (or p0 p1)) (2 (not (eq p0 p1))) (t (eq p0 p1)))))
+         (p0 (if (compare-holds (gx-field ALPHA_TEST func0 w) a (gx-field ALPHA_TEST ref0 w)) 1 0))
+         (p1 (if (compare-holds (gx-field ALPHA_TEST func1 w) a (gx-field ALPHA_TEST ref1 w)) 1 0))
+         (st *gx-pixel-regs*))
+    (declare (type u32 w p0 p1))
+    (setf (gxp-p0 st) p0 (gxp-p1 st) p1)
+    (gx-pixel-step st (logior #x0400 (gx-field ALPHA_TEST logic w)))
+    (/= (gxp-out st) 0)))
 
 (defun depth-test (g i z)
   "the depth test of pixel I at Z: true when it passes (or is off); Z written when it passes and
@@ -247,56 +381,29 @@
             (progn (when (gx-flag Z_MODE update w) (setf (aref (fl-depth g) i) z)) t)
             nil))))
 
-(defun blend-factor (code src dst c alpha-src-dst)
-  "a blend factor CODE for channel C of SRC and DST (#xRRGGBBAA) as 256ths; ALPHA-SRC-DST 0 for a
-   source factor (code 2, 3 the destination colour), 1 for a destination one (the source colour)"
-  (declare (type (unsigned-byte 3) code) (type u32 src dst) (type (unsigned-byte 2) c) (type (unsigned-byte 1) alpha-src-dst))
-  (let* ((base (case (ash code -1)
-                 (0 0) (1 (ch (if (= alpha-src-dst 0) dst src) c))
-                 (2 (ch src 3)) (t (ch dst 3))))
-         (f (if (logbitp 0 code) (- 255 base) base)))
-    (declare (type u8 base f))
-    (+ f (ash f -7))))
-
-(defun logic-op (op s d)
-  "4-bit boolean ROP OP on 8-bit channels S and D (bits 0..3 select minterms s&d, s&~d, ~s&d, ~s&~d)"
-  (declare (type (unsigned-byte 4) op) (type u8 s d))
-  (let ((ns (logxor s 255)) (nd (logxor d 255)))
-    (declare (type u8 ns nd))
-    (logior (if (logbitp 0 op) (logand s d) 0)
-            (if (logbitp 1 op) (logand s nd) 0)
-            (if (logbitp 2 op) (logand ns d) 0)
-            (if (logbitp 3 op) (logand ns nd) 0))))
-
 (defun efb-store (g i src)
   "the pixel I of the EFB after blending SRC (#xRRGGBBAA) into it, as BP 41h-43h say"
   (declare (type flipper g) (type u32 i src))
   (let* ((cm (gx-reg g BLEND_MODE)) (fmt (gx-get g PE_CONTROL format))
          (old (aref (fl-color g) i))
          (dst (if (= fmt 1) old (logior (logand old #xFFFFFF00) #xFF)))
-         (out 0))
-    (declare (type u32 cm old dst out) (type (unsigned-byte 3) fmt))
+         (st *gx-pixel-regs*))
+    (declare (type u32 cm old dst) (type (unsigned-byte 3) fmt))
     (unless (<= fmt 1) (gx-gap g +gap-format+))
-    (dotimes (c 4)
-      (let ((s (ch src c)) (d (ch dst c)))
-        (declare (type u8 s d))
-        (setq out (logior (ash out 8)
-                          (cond ((gx-flag BLEND_MODE subtract cm) (clamp8 (- d s)))
-                                ((gx-flag BLEND_MODE blend cm)
-                                 (min 255 (ash (+ (* s (blend-factor (gx-field BLEND_MODE src cm) src dst c 0))
-                                                  (* d (blend-factor (gx-field BLEND_MODE dst cm) src dst c 1)))
-                                               -8)))
-                                ((gx-flag BLEND_MODE logic cm) (logic-op (gx-field BLEND_MODE op cm) s d))
-                                (t s))))))
-    ;; the constant alpha, then each channel's 6 high bits in RGBA6
-    (when (gx-flag DST_ALPHA on (gx-reg g DST_ALPHA))
-      (setq out (logior (logand out #xFFFFFF00) (gx-get g DST_ALPHA alpha))))
-    (when (= fmt 1)
-      (setq out (rgba (texfmt-widen (ldb (byte 6 26) out) 6 8) (texfmt-widen (ldb (byte 6 18) out) 6 8)
-                      (texfmt-widen (ldb (byte 6 10) out) 6 8) (texfmt-widen (ldb (byte 6 2) out) 6 8))))
-    (setf (aref (fl-color g) i)
-          (logior (if (gx-flag BLEND_MODE color cm) (logand out #xFFFFFF00) (logand old #xFFFFFF00))
-                  (if (and (gx-flag BLEND_MODE alpha cm) (= fmt 1)) (logand out #xFF) (logand old #xFF))))
+    (setf (gxp-src st) src (gxp-dst st) dst (gxp-old st) old (gxp-out st) src
+          (gxp-dalpha st) (gx-get g DST_ALPHA alpha))
+    (cond
+      ((gx-flag BLEND_MODE subtract cm) (gx-pixel-step st #x0500))
+      ((gx-flag BLEND_MODE blend cm)
+       (gx-pixel-step st (logior #x0600 (ash (gx-field BLEND_MODE src cm) 3) (gx-field BLEND_MODE dst cm))))
+      ((gx-flag BLEND_MODE logic cm)
+       (gx-pixel-step st (logior #x0700 (gx-field BLEND_MODE op cm)))))
+    (gx-pixel-step st (logior #x0800
+                              (if (gx-flag DST_ALPHA on (gx-reg g DST_ALPHA)) 8 0)
+                              (if (= fmt 1) 4 0)
+                              (if (gx-flag BLEND_MODE color cm) 2 0)
+                              (if (gx-flag BLEND_MODE alpha cm) 1 0)))
+    (setf (aref (fl-color g) i) (gxp-out st))
     nil))
 
 ;;; ---- a triangle ------------------------------------------------------------------------------
