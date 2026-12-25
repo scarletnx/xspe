@@ -355,6 +355,19 @@
                (say 0 "s390: DASD " (hex addr 4) " has no image")
                (dasd-attach a (aref *tok-at* 2) (aref *tok-len* 2) 0)))
           ((tok-is 1 "3705") (conf-3705 a))
+          ((or (tok-is 1 "2400") (tok-is 1 "3420") (tok-is 1 "3480") (tok-is 1 "3490"))
+           (let ((m (cond ((tok-is 1 "2400") dev.storage.tape3420:+tape3420-model-2400+)
+                          ((tok-is 1 "3480") dev.storage.tape3420:+tape3420-model-3480+)
+                          ((tok-is 1 "3490") dev.storage.tape3420:+tape3420-model-3490+)
+                          (t dev.storage.tape3420:+tape3420-model-3420+))))
+             (declare (type u32 m))
+             (tape3420-attach a m)))
+          ((or (tok-is 1 "3270") (tok-is 1 "3274") (tok-is 1 "3278"))
+           (ibm3270-attach a dev.io.ibm3270:+ibm3270-mode-3270+))
+          ((or (tok-is 1 "2540") (tok-is 1 "2501"))
+           (ibm1403-attach a (if (= (logand a #x00F) #x00D)
+                                 dev.io.ibm1403:+ibm1403-dev-cdp+
+                                 dev.io.ibm1403:+ibm1403-dev-cdr+)))
           (t
            (css-install (wrap 8 (ash a -8)))          ; its channel is there, the device not operational
            (when (say-once (tok-key 1))

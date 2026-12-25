@@ -86,18 +86,23 @@
 (defdevreg cy205-con data-out #x00 :access :wo :keep 0 :write ((cy205-con-emit (wrap 8 v))))
 ;; bit 0: TX ready; bit 1: RX ready
 (defdevreg cy205-con status #x04 :access :ro :read (logior 1 (if (< *con-in-pos* *con-in-len*) 2 0)))
-(defdevreg cy205-con ident #x08 :access :ro :read #x02050018) ; station channel ID
+(defdevreg cy205-con ident #x08 :access :ro :read (with-machine-model (cy205hw) (model-value :station-id))) ; station channel ID
 (define-device-access cy205-con)
 
 (defun cy205-io-read (cpu off)
-  "Read 32-bit console channel register at byte offset OFF."
+  "Read 32-bit station console or OpenSIMH channel register at byte offset OFF."
   (declare (type cy200 cpu) (type u32 off))
-  (if (logtest off 3) 0 (cy205-con-read cpu off)))
+  (cond ((logtest off 3) 0)
+        ((>= off #x100) (cy205-simh-read off))
+        (t (cy205-con-read cpu off))))
 
 (defun cy205-io-write (cpu off val)
-  "Write 32-bit console channel register at byte offset OFF."
+  "Write 32-bit station console or OpenSIMH channel register at byte offset OFF."
   (declare (type cy200 cpu) (type u32 off val))
-  (unless (logtest off 3) (cy205-con-write cpu off val))
+  (unless (logtest off 3)
+    (if (>= off #x100)
+        (cy205-simh-write off val)
+        (cy205-con-write cpu off val)))
   nil)
 
 ;;; ---- Monitor Exchange Jump (EXJ) Dispatcher (codes 1..4) ------------------

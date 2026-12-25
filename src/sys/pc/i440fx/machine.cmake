@@ -26,10 +26,10 @@ set(XSPE_MACHINE_IMAGE_ARGS --bios no-such-bios.bin)
 set(XSPE_MACHINE_CPU ${XSPE_I386_MODELS})
 # shared devices of src/dev (dev/dev first, dev/bus/pci before dev/bus/i440fx, dev/storage/blk before dev/storage/ata)
 set(XSPE_MACHINE_DEVICE_AREAS
-    dev/dev dev/bus/pci dev/bus/i440fx dev/bus/isa
+    dev/dev dev/bus/pci dev/bus/i440fx dev/bus/isa dev/bus/s100
     dev/irq/i8259 dev/irq/ioapic dev/irq/lapic
     dev/timer/i8254 dev/timer/rtc dev/timer/acpipm
-    dev/io/uart dev/misc/fwcfg
-    dev/storage/blk dev/storage/ata dev/storage/pflash
+    dev/io/uart dev/io/i8251 dev/io/ttysimh dev/misc/fwcfg
+    dev/storage/blk dev/storage/ata dev/storage/pflash dev/storage/simhdisk
     dev/video/vga dev/input/ps2)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

@@ -91,7 +91,7 @@
           (setq *key-in* (ascii-to-console c) *type-next* (+ *frames* 5)))))
   nil)
 
-(define-state :packages (:sys.cyber :sys.cyber.main))
+(define-state :packages (:sys.cyber :sys.cyber.main :dev.bus.cdcchan :dev.storage.cdc6681 :dev.io.cdccon :dev.io.ttysimh))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))
@@ -123,6 +123,7 @@
   (apply-options)
   (read-type-text)
   (cyber-power-on)
+  (cyber-simh-reset)
   (setf (aref *ch-eq* +chan-console+) 2 (aref *ch-eq* +chan-tape+) (if (= *mt-ctl* 669) +eq-mt669+ +eq-mt679+)
         (aref *ch-eq* +chan-clock+) 4 (aref *ch-eq* +chan-disk+) 5)
   (let ((h (open-arg *opt-image*)))
@@ -144,6 +145,7 @@
   "a frame: +frame-rounds+ rounds, the screens shown, a key offered"
   (declare (type u64 until) (ignore until))
   (cyber-run +frame-rounds+)
+  (cyber-simh-tick +frame-rounds+)
   (setq *frames* (+ *frames* 1))
   (dsp-show)
   (dsp-frame-end)

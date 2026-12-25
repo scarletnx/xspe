@@ -14,5 +14,6 @@ set(XSPE_MACHINE_IMAGE_OPTIONAL ON)
 set(XSPE_MACHINE_CPU ev67)
 set(XSPE_MACHINE_DEVICE_AREAS
     dev/dev dev/bus/pci dev/irq/i8259 dev/timer/i8254 dev/timer/rtc
-    dev/io/uart dev/storage/blk dev/storage/ata dev/video/vga)
+    dev/io/uart dev/storage/blk dev/storage/ata dev/storage/mscp
+    dev/net/deqna dev/video/vga)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

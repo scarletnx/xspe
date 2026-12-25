@@ -302,6 +302,9 @@
        (xen-io-read (- port (xen-io-base)) size))
       ((vga-port-p port) (dev.video.vga:vga-port-read *vga* port size))
       ((/= (ide-reg port) #xFF) (ide-port-read (ide-reg port) size))
+      ((pc-simh-port-p port)
+       (prog1 (pc-simh-io-read port size)
+         (pc-isa-irq 5 (pc-simh-irq-p))))
       (t
        (let ((v 0))
          (declare (type u32 v))
@@ -332,6 +335,9 @@
        (xen-io-write (- port (xen-io-base)) size v))
       ((vga-port-p port) (dev.video.vga:vga-port-write *vga* port size v))
       ((/= (ide-reg port) #xFF) (ide-port-write (ide-reg port) size v))
+      ((pc-simh-port-p port)
+       (pc-simh-io-write port size v)
+       (pc-isa-irq 5 (pc-simh-irq-p)))
       (t (dotimes (k size) (legacy-write8 (+ port k) (ldb (byte 8 (* 8 k)) v))))))
   nil)
 
@@ -346,6 +352,8 @@
     (when (model-has :acpi)
       (acpipm-advance *pm* (pm-now))
       (pc-isa-irq 9 (acpipm-sci *pm*))))
+  (pc-simh-tick 1)
+  (pc-isa-irq 5 (pc-simh-irq-p))
   nil)
 
 (defun ticks-of (n hz)
@@ -370,6 +378,7 @@
   (apic-reset)
   (ide-reset)
   (vga-board-reset)
+  (pc-simh-reset)
   (setq *cf8* 0 *rc* 0 *reset-req* 0)
   (i386-reset *cpu*)
   (setf (i386-apicbase *cpu*) #xFEE00900)

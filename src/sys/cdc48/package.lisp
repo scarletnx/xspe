@@ -8,18 +8,23 @@
 (defpackage :sys.cdc48
   (:use :cl :core :lib :isa.cdc48)
   (:export
+    #:cdc48hw
     #:define-cdc48-machine #:machine-fact #:isa-fact #:feature-p #:machine-name #:model-name
     ;; the processor, core and the run (io.lisp, loop.lisp)
     #:*cpu* #:*insns* #:*slices* #:*loaded* #:*insn-limit* #:*slice-limit* #:*stop* #:*slice-done*
     #:+mwords+ #:+word-bits+ #:+octal-digits+ #:+origins+ #:+buffer+ #:core-word #:core-set-word #:clear-core #:power-on #:cpu-step #:cpu-run
-    ;; the console, the paper tape, the cards and the channels (io.lisp)
+    ;; the console, the paper tape, the cards and the channels (io.lisp, simhdev.lisp)
     #:*selected-equip* #:*tty-host-echo* #:*tty-out* #:*tty-out-len* #:tty-reset #:bcd-to-ascii
     #:*pt-in-buf* #:*pt-in-pos* #:*pt-in-len* #:*pt-out-buf* #:*pt-out-len* #:pt-load-bytes #:card-load-bytes
     #:*chan-active* #:*chan-done* #:*chan-int-mask* #:io-reset #:tick-channels
+    #:*cdc48-chan* #:*cdc48-6681* #:*cdc48-con* #:*cdc48-tty*
+    #:cdc48-simh-reset #:cdc48-simh-tick #:cdc48-simh-read #:cdc48-simh-write #:cdc48-simh-irq-p
     ;; the core image (loader.lisp)
     #:load-octal-bytes))
 
 (in-package :sys.cdc48)
+
+(define-model-family cdc48hw :role :machine)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *machine-row* nil "the build's machine: (MODEL :usec N :cards T-OR-NIL :shown-b N)")

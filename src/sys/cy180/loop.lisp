@@ -13,6 +13,7 @@
       (mem-write 64 (* i 8) 0 :be)))
   (cy180-mmu-reset)
   (cy180-io-reset)
+  (cy180-simh-reset)
   (cy180-reset *cpu* (cy180-make-pva ring seg start-off) mon)
   nil)
 
@@ -21,6 +22,7 @@
   (declare (type cy180 cpu))
   (cy180-step cpu)
   (setq *insns* (wrap 64 (+ *insns* 1)))
+  (cy180-simh-tick 1)
   (when (= (cy180-exc cpu) +exc-trap+)
     (cy180-handle-trap cpu))
   nil)

@@ -85,20 +85,25 @@
 (defdevreg cy180-con data-out #x00 :access :wo :keep 0 :write ((cy180-con-emit (wrap 8 v))))
 ;; bit 0: TX ready; bit 1: RX ready
 (defdevreg cy180-con status #x04 :access :ro :read (logior 1 (if (< *con-in-pos* *con-in-len*) 2 0)))
-(defdevreg cy180-con ident #x08 :access :ro :read #x01800865) ; Maintenance channel: Cyber 180-865 ID
+(defdevreg cy180-con ident #x08 :access :ro :read (with-machine-model (cy180hw) (model-value :model-id))) ; Maintenance channel ID
 (defdevreg cy180-con pva #x10 :access :ro
   :read (logior (ash (cy180-pva-ring (cy180-p cpu)) 16) (cy180-pva-seg (cy180-p cpu))))
 (define-device-access cy180-con)
 
 (defun cy180-io-read (cpu off)
-  "Read 32-bit console channel register at byte offset OFF."
+  "Read 32-bit console or OpenSIMH channel register at byte offset OFF."
   (declare (type cy180 cpu) (type u32 off))
-  (if (logtest off 3) 0 (cy180-con-read cpu off)))
+  (cond ((logtest off 3) 0)
+        ((>= off #x100) (cy180-simh-read off))
+        (t (cy180-con-read cpu off))))
 
 (defun cy180-io-write (cpu off val)
-  "Write 32-bit console channel register at byte offset OFF."
+  "Write 32-bit console or OpenSIMH channel register at byte offset OFF."
   (declare (type cy180 cpu) (type u32 off val))
-  (unless (logtest off 3) (cy180-con-write cpu off val))
+  (unless (logtest off 3)
+    (if (>= off #x100)
+        (cy180-simh-write off val)
+        (cy180-con-write cpu off val)))
   nil)
 
 ;;; ---- Monitor Syscall Dispatcher (SYSC trap codes 1..4) --------------------

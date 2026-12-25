@@ -13,6 +13,7 @@
       (mem-write 64 (* i 8) 0 :be)))
   (cy205-mmu-reset)
   (cy205-io-reset)
+  (cy205-simh-reset)
   (cy200-reset *cpu* start-bit-addr mon)
   nil)
 
@@ -21,6 +22,7 @@
   (declare (type cy200 cpu))
   (cy200-step cpu)
   (setq *insns* (wrap 64 (+ *insns* 1)))
+  (cy205-simh-tick 1)
   (when (= (cy200-exc cpu) +exc-exchange+)
     (cy205-handle-exchange cpu))
   nil)

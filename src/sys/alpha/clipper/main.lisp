@@ -30,7 +30,7 @@
         -1)
       0))
 
-(define-state :packages (:sys.clipper :dev.bus.pci :dev.storage.blk)
+(define-state :packages (:sys.clipper :dev.bus.pci :dev.storage.blk :dev.storage.mscp :dev.net.deqna)
   :variables (*frames* *next-frame*)
   :except (dev.storage.blk::*blk-n* dev.storage.blk::*blk-files* dev.storage.blk::*blk-ovfs*
            dev.storage.blk::*blk-counts* dev.storage.blk::*blk-sizes* dev.storage.blk::*blk-bases*

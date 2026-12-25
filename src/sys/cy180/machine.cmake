@@ -9,6 +9,7 @@
 set(XSPE_MACHINE_NAME "CDC Cyber 180")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)
+xspe_machine_revisions(cy180hw ${CMAKE_CURRENT_LIST_DIR} cy860)
 set(XSPE_GUESTS cy180)
 set(XSPE_CY180_MODEL cy180)
 set(XSPE_CY180_BUS ON)

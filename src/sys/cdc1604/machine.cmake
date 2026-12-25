@@ -8,6 +8,7 @@
 set(XSPE_MACHINE_NAME "CDC 1604")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)
+xspe_machine_revisions(cdc48hw ${CMAKE_CURRENT_LIST_DIR}/../cdc48 m1604)
 set(XSPE_GUESTS cdc48)
 xspe_machine_models(cdc48 cdc1604 REQUIRE cdc1604)
 set(XSPE_CDC48_IO OFF)

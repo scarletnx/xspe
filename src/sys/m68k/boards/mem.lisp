@@ -45,7 +45,11 @@
   (next-io      #x02000000 #x00020000 :read next-io-read :write next-io-write
                                       :when (with-machine-model (m68kb) (model-has :nextcube)))
   (next-ram     #x04000000 #x04000000 :ram +ram-backing+ :when (with-machine-model (m68kb) (model-has :nextcube)))
-  (next-vram    #x0B000000 #x00040000 :ram +vram-backing+ :when (with-machine-model (m68kb) (model-has :nextcube))))
+  (next-vram    #x0B000000 #x00040000 :ram +vram-backing+ :when (with-machine-model (m68kb) (model-has :nextcube)))
+  ;; ---- MVME101-style 68k retro board (MC6850 ACIA) ----
+  (mvme101-ram  #x00000000 #x01000000 :ram +ram-backing+ :when (with-machine-model (m68kb) (model-has :mvme101)))
+  (mvme101-acia #x00FF0000 #x00000010 :read acia-io-read :write acia-io-write
+                                      :when (with-machine-model (m68kb) (model-has :mvme101))))
 
 (defun mb-peek16 (a)
   (declare (type u32 a))

@@ -10,6 +10,7 @@
 set(XSPE_MACHINE_NAME "CDC 6600")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)
+xspe_machine_revisions(cyberhw ${CMAKE_CURRENT_LIST_DIR}/../cyber m6600)
 set(XSPE_GUESTS cdc12 cdc60)
 xspe_machine_models(cdc12 pp6000 REQUIRE pp6000)
 xspe_machine_models(cdc60 cdc6600 REQUIRE cdc6600)

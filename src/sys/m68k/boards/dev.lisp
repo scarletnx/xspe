@@ -15,6 +15,7 @@
 
 (declaim (type m68k *cpu*)
          (type z8530 *next-scc*)
+         (type mc6850 *acia*)
          (type esp53c9x *next-scsi*)
          (type fb *next-fb*)
          (type u64 *mb-cycles* *mb-insns* *mb-frames* *mb-tx-chars*)
@@ -23,6 +24,7 @@
 
 (defparameter *cpu* (make-m68k))
 (defparameter *next-scc* (make-z8530))
+(defparameter *acia* (make-mc6850))
 (defparameter *next-scsi* (make-esp53c9x))
 (defparameter *next-fb* (make-fb))
 (defparameter *mb-cycles* 0)
@@ -419,6 +421,35 @@
     (setq *next-fb-hash* h)
     h))
 
+;;; ---- Classic 68k MC6850 ACIA console (#x00FF0000: +0 ctrl/stat, +2 data) ---
+
+(defun acia-sync-irq ()
+  (when (with-machine-model (m68kb) (model-has :mvme101))
+    (setf (m68k-irq *cpu*) (if (/= (mc6850-irq-p *acia*) 0) 4 0)
+          (m68k-ivec *cpu*) +ivec-autovector+))
+  nil)
+
+(defun acia-drain-tx ()
+  (loop
+    (let ((b (mc6850-take-tx *acia*)))
+      (declare (type u32 b))
+      (when (= b 0) (return))
+      (host-write-char (logand b #xFF))
+      (setq *mb-tx-chars* (wrap 64 (+ *mb-tx-chars* 1)))))
+  nil)
+
+(defun acia-io-read (off bytes)
+  (declare (type u32 off bytes) (ignorable bytes))
+  (prog1 (mc6850-read *acia* (logand (ash off -1) 1))
+    (acia-sync-irq)))
+
+(defun acia-io-write (off bytes v)
+  (declare (type u32 off bytes v) (ignorable bytes))
+  (mc6850-write *acia* (logand (ash off -1) 1) (logand v #xFF))
+  (acia-drain-tx)
+  (acia-sync-irq)
+  nil)
+
 (defun mb-dev-reset ()
   (setq *cf-iprh* 0 *cf-iprl* 0 *cf-imrh* #xFFFFFFFF *cf-imrl* #xFFFFFFFF
         *cf-intfrch* 0 *cf-intfrcl* 0 *sim-imr* #x3FFE *sim-ipr* 0
@@ -438,6 +469,7 @@
           (aref *pit-pcntr* i) #xFFFF (aref *pit-presc* i) 0))
   (dotimes (i 128) (setf (aref *fec-regs* i) 0))
   (z8530-reset *next-scc*)
+  (mc6850-reset *acia*)
   (esp53c9x-reset *next-scsi*)
   (dev-reset *next-fb*)
   (setf (fb-addr *next-fb*) +vram-backing+

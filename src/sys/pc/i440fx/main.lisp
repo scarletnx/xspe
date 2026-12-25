@@ -41,7 +41,8 @@
                 -1)
                (t 0)))))
 
-(define-state :packages (:sys.pc :dev.bus.pci :dev.input.ps2 :dev.storage.blk)
+(define-state :packages (:sys.pc :dev.bus.pci :dev.bus.s100 :dev.io.i8251 :dev.io.ttysimh
+                         :dev.input.ps2 :dev.storage.blk :dev.storage.simhdisk)
   :variables (*frames* *next-frame*)
   :except (dev.storage.blk::*blk-n* dev.storage.blk::*blk-files* dev.storage.blk::*blk-ovfs*
            dev.storage.blk::*blk-counts* dev.storage.blk::*blk-sizes* dev.storage.blk::*blk-bases*

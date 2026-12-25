@@ -10817,3 +10817,65 @@ code is never translated or copied. Cite the file and the commit.
 - **[ETRAXFS]** Axis Communications. *ETRAX FS Designer's Reference* *(unverified: from memory)*. Used for `src/sys/cris/axis/`.
 - **[LM32SYS]** Lattice Semiconductor. *LatticeMico32 Hardware Developer User Guide / Peripherals* *(unverified: from memory)*. Used for `src/sys/lm32/boards/`.
 - **[MILKYMIST]** Milkymist Project. *Milkymist One System-on-Chip Architecture Specification* *(unverified: from memory)*. Used for `src/sys/lm32/boards/`.
+
+### OpenSIMH peripheral references (`src/dev/`, `src/sys/pdp11/`, `src/sys/vax/`, `src/sys/s390/`, `src/sys/cyber/`)
+
+- **[UNIBUS]** Digital Equipment Corporation. *PDP-11 UNIBUS Design Description* (EK-UNIBU-TD) *(unverified)*. Used for `src/dev/bus/unibus/` and `src/sys/pdp11/`.
+- **[QBUS]** Digital Equipment Corporation. *Microcomputer Interfaces / Q22-Bus Technical Manual* (EB-23144-18) *(unverified)*. Used for `src/dev/bus/unibus/`, `src/sys/pdp11/`, and `src/sys/vax/`.
+- **[VAX780HB]** Digital Equipment Corporation. *VAX-11/780 Hardware Handbook* (EB-21710-20) *(unverified)*. Used for `src/dev/bus/sbi/` and `src/sys/vax/`.
+- **[VAX750HB]** Digital Equipment Corporation. *VAX-11/750 Hardware Handbook* (EB-21711-20) *(unverified)*. Used for `src/dev/bus/sbi/` and `src/sys/vax/`.
+- **[VAXBI]** Digital Equipment Corporation. *VAXBI System Reference Manual* (EK-VAXBI-RM) *(unverified)*. Used for `src/dev/bus/sbi/` and `src/sys/vax/`.
+- **[VAX6000]** Digital Equipment Corporation. *VAX 6000 Platform Technical Summary / XMI Interconnect* *(unverified)*. Used for `src/dev/bus/sbi/` and `src/sys/vax/`.
+- **[CQBIC]** Digital Equipment Corporation. *KA630 / KA650 CPU System Maintenance and CQBIC Technical Manual* *(unverified)*. Used for `src/dev/bus/sbi/` and `src/sys/vax/`.
+- **[RH11]** Digital Equipment Corporation. *RH11-AB Option Description* (EK-RH11-OP) *(unverified)*. Used for `src/dev/bus/massbus/`.
+- **[RH70]** Digital Equipment Corporation. *RH70 MASSBUS Controller Technical Manual* (EK-RH70-TM) *(unverified)*. Used for `src/dev/bus/massbus/`.
+- **[RH780]** Digital Equipment Corporation. *VAX-11/780 MASSBUS Adapter Technical Description* (EK-MBA78-TD) *(unverified)*. Used for `src/dev/bus/massbus/`.
+- **[PDP11PER]** Digital Equipment Corporation. *PDP-11 Peripherals Handbook* (1976/1981) *(unverified)*. Used for `src/dev/timer/kw11/`, `src/dev/io/{dl11,dz11,dh11,pc11,cr11}/`, and `src/sys/pdp11/`.
+- **[DL11]** Digital Equipment Corporation. *DL11 Asynchronous Line Interface Manual* (EK-DL11-TM) *(unverified)*.
+- **[DZ11]** Digital Equipment Corporation. *DZ11 Asynchronous Multiplexer Technical Manual* (EK-DZ11-TM) *(unverified)*.
+- **[DZV11]** Digital Equipment Corporation. *DZV11 Asynchronous Multiplexer Technical Manual* (EK-DZV11-TM) *(unverified)*.
+- **[DHU11]** Digital Equipment Corporation. *DHU11 Programmer's Manual* (EK-DHU11-PM) *(unverified)*.
+- **[DHV11]** Digital Equipment Corporation. *DHV11 Technical Manual* (EK-DHV11-TM) *(unverified)*.
+- **[PC11]** Digital Equipment Corporation. *PC11/PR11 Paper Tape Reader/Punch Manual* (DEC-11-HPCA-D) *(unverified)*.
+- **[CR11]** Digital Equipment Corporation. *CR11/CM11 Card Reader System Manual* (EK-CR11-TM) *(unverified)*.
+- **[CD11]** Digital Equipment Corporation. *CD11 High-Speed Card Reader Manual* (EK-CD11-TM) *(unverified)*.
+- **[LP11]** Digital Equipment Corporation. *LP11 Line Printer Manual* (EK-LP11-TM) *(unverified)*.
+- **[VT11]** Digital Equipment Corporation. *VT11 Graphic Display Processor Manual* (EK-VT11-TM) *(unverified)*.
+- **[VS60]** Digital Equipment Corporation. *VS60 Graphic Display System Technical Manual* (EK-VS60-TM) *(unverified)*.
+- **[QVSS]** Digital Equipment Corporation. *VCB01 Video Subsystem Technical Manual* (EK-VCB01-TM) *(unverified)*.
+- **[QDSS]** Digital Equipment Corporation. *VCB02 Video Subsystem Technical Manual* (EK-VCB02-TM) *(unverified)*.
+- **[DEC-MSCP]** Digital Equipment Corporation. *Mass Storage Control Protocol Basic Disk Functions Manual* (AA-L619A-TK, 1982) *(unverified)*.
+- **[DEC-UDA50]** Digital Equipment Corporation. *UDA50 Programmer's Documentation Kit* (EK-UDA50-UG) *(unverified)*.
+- **[DEC-RL11]** Digital Equipment Corporation. *RL01/RL02 Disk Subsystem User's Guide* (EK-RL012-UG) *(unverified)*.
+- **[DEC-RK11]** Digital Equipment Corporation. *RK11-D Disk Drive Control Maintenance Manual* (EK-RK11D-MM) *(unverified)*.
+- **[DEC-RK611]** Digital Equipment Corporation. *RK611/RK06 Disk Subsystem User's Guide* (EK-RK611-UG) *(unverified)*.
+- **[DEC-RP06]** Digital Equipment Corporation. *RP05/RP06 Disk Drive User's Guide* (EK-RP056-UG) *(unverified)*.
+- **[DEC-RP11]** Digital Equipment Corporation. *RP11-C Disk Pack Drive Controller Maintenance Manual* (EK-RP11C-MM) *(unverified)*.
+- **[DEC-RX11]** Digital Equipment Corporation. *RX8/RX11 Floppy Disk System Maintenance Manual* (EK-RX01-MM) *(unverified)*.
+- **[DEC-RX211]** Digital Equipment Corporation. *RX02 Floppy Disk System User's Guide* (EK-RX02-UG) *(unverified)*.
+- **[DEC-RF11]** Digital Equipment Corporation. *RF11/RS11 Fixed-Head Disk System Manual* (DEC-11-HRFA-D) *(unverified)*.
+- **[DEC-RC11]** Digital Equipment Corporation. *RC11/RS64 Fixed-Head Disk System Manual* (DEC-11-HRCA-D) *(unverified)*.
+- **[DEC-TM11]** Digital Equipment Corporation. *TM11/TU10 Magnetic Tape System Manual* (DEC-11-HTMAA-D) *(unverified)*.
+- **[DEC-TS11]** Digital Equipment Corporation. *TS11 Magnetic Tape Subsystem User's Guide* (EK-TS11-UG) *(unverified)*.
+- **[DEC-TMSCP]** Digital Equipment Corporation. *TMSCP Basic Tape Functions Manual* (AA-EY64A-TK) *(unverified)*.
+- **[DEC-TU58]** Digital Equipment Corporation. *TU58 DECtape II User's Guide* (EK-0TU58-UG) *(unverified)*.
+- **[DEC-TC11]** Digital Equipment Corporation. *TC11 DECtape System Manual* (DEC-11-HTCA-D) *(unverified)*.
+- **[DEC-TM02]** Digital Equipment Corporation. *TM02 Magnetic Tape Formatter Maintenance Manual* (EK-TM02-MM) *(unverified)*.
+- **[DEC-DEQNA]** Digital Equipment Corporation. *DEQNA Ethernet User's Guide* (EK-DEQNA-UG) *(unverified)*.
+- **[DEC-DELQA]** Digital Equipment Corporation. *DELQA User's Guide* (EK-DELQA-UG) *(unverified)*.
+- **[DEC-DEUNA]** Digital Equipment Corporation. *DEUNA User's Guide* (EK-DEUNA-UG) *(unverified)*.
+- **[DEC-DELUA]** Digital Equipment Corporation. *DELUA User's Guide* (EK-DELUA-UG) *(unverified)*.
+- **[DEC-DMC11]** Digital Equipment Corporation. *DMC11 Network Link Technical Manual* (EK-DMC11-TM) *(unverified)*.
+- **[DEC-DUP11]** Digital Equipment Corporation. *DUP11 Synchronous Line Interface Maintenance Manual* (EK-DUP11-MM) *(unverified)*.
+- **[DEC-SGEC]** Digital Equipment Corporation. *SGEC (Second Generation Ethernet Controller) Technical Manual* *(unverified)*.
+- **[DEC-DEBNA]** Digital Equipment Corporation. *DEBNA/DEBNI VAXBI Ethernet Adapter User's Guide* (EK-DEBNA-UG) *(unverified)*.
+- **[BBN-1822]** Bolt Beranek and Newman. *Specifications for the Interconnection of a Host and an IMP*, BBN Report No. 1822 *(unverified)*.
+- **[IBM3420]** IBM. *IBM 3803 Model 1 / 3420 Magnetic Tape Subsystems Component Description* (GA32-0020) and *IBM 3480 Magnetic Tape Subsystem Reference* (GA32-0042) *(unverified)*.
+- **[IBM3270]** IBM. *IBM 3270 Information Display System Data Stream Programmer's Reference* (GA23-0059) *(unverified)*.
+- **[IBM2821]** IBM. *IBM 2821 Control Unit Component Description* (GA24-3312) and *IBM 3211 Printer Reference* (GA24-3543) *(unverified)*.
+- **[CDC6000IO]** Control Data Corporation. *CDC 6000 / Cyber 170 Hardware Reference Manual* (60420000), *6681 Data Channel Converter / 7154 Mass Storage / 669 Tape / DD60 Display Console Reference Manuals* *(unverified)*.
+- **[DGNOVAIO]** Data General Corporation. *Nova / Eclipse Line Peripherals (4046/4231/6060 DKP, 4019 DKC, 4047 DP, 4030 MTA) Technical Reference Manuals* *(unverified)*.
+- **[HP2100IO]** Hewlett-Packard Company. *HP 13037 Disc Controller, 13210 (7900), CS/80 Instruction Set, and 13181/13183 Magnetic Tape Operating and Service Manuals* *(unverified)*.
+- **[I8251A]** Intel Corporation. *8251A Programmable Communication Interface Datasheet* (205222) *(unverified)*.
+- **[MC6850]** Motorola Inc. *MC6850 Asynchronous Communications Interface Adapter (ACIA) Datasheet* (DS9494) *(unverified)*.
+- **[IEEE696]** IEEE. *IEEE Standard 696-1983 Interface Devices (S-100 Bus)* *(unverified)*.

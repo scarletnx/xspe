@@ -27,12 +27,13 @@
          (type u64 *insns* *tod-per-insn* *itimer-acc* *cpuver* *cpuserial* *cpumodel* *mainsize*))
 (defvar *cpu* (make-s390))
 (defparameter *insns* 0)
-(defparameter *tod-per-insn* 1024)
+(defparameter *tod-per-insn* (with-machine-model (s390hw) (model-value :tod-per-insn)))
 (defparameter *itimer-acc* 0)
-(defparameter *mainsize* #x1000000 "bytes of main storage (MAINSIZE)")
-(defparameter *cpuver* #xFD)
+(defparameter *mainsize* (ash (with-machine-model (s390hw) (model-value :default-ram-mib)) 20)
+  "bytes of main storage (MAINSIZE)")
+(defparameter *cpuver* (with-machine-model (s390hw) (model-value :cpuver)))
 (defparameter *cpuserial* #x000611)
-(defparameter *cpumodel* #x3033)
+(defparameter *cpumodel* (with-machine-model (s390hw) (model-value :cpumodel)))
 
 (defun s390-power-on (tod)
   "the CPU powered on, its storage cleared, its TOD clock at TOD"

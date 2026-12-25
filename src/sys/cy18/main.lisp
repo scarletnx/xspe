@@ -28,7 +28,7 @@
 ;;;; their controllers, not described (README.md).
 
 (defpackage :sys.cy18.main
-  (:use :cl :core :lib :isa.cdc16 :run))
+  (:use :cl :core :lib :isa.cdc16 :sys.cy18 :run))
 
 (in-package :sys.cy18.main)
 
@@ -74,7 +74,7 @@
 (defparameter *in-size* 0)
 (defparameter *tty-read* 0)                ; read mode selected (director bit 9)
 
-(define-state :packages (:sys.cy18.main))
+(define-state :packages (:sys.cy18 :sys.cy18.main :dev.bus.cdcchan :dev.storage.cdc6681 :dev.io.cdccon :dev.io.ttysimh))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *opt-no-gpu* 1))
@@ -90,19 +90,25 @@
 
 (defun cdc16-io-out (cpu q a)
   (declare (type cdc16 cpu) (type (unsigned-byte 32) q a) (ignore cpu))
-  (cond ((/= (ldb (byte 4 7) q) 1) (the (unsigned-byte 32) +io-reject+))
-        ((= (logand q 1) 1)
-         ;; Select Write Mode (bit 8) or Read Mode (bit 9); Clear Controller (bit 0): read mode
-         (cond ((/= (logand a #x100) 0) (setq sys.cy18.main::*tty-read* 0))
-               ((/= (logand a #x201) 0) (setq sys.cy18.main::*tty-read* 1)))
-         (the (unsigned-byte 32) 0))
-        (t (host-write-char (logand a #x7F)) (the (unsigned-byte 32) 0))))
+  (let ((eq (ldb (byte 4 7) q)))
+    (declare (type (unsigned-byte 32) eq))
+    (cond ((and (>= eq 2) (<= eq 5)) (sys.cy18:cy18-simh-out eq q a))
+          ((/= eq 1) (the (unsigned-byte 32) +io-reject+))
+          ((= (logand q 1) 1)
+           ;; Select Write Mode (bit 8) or Read Mode (bit 9); Clear Controller (bit 0): read mode
+           (cond ((/= (logand a #x100) 0) (setq sys.cy18.main::*tty-read* 0))
+                 ((/= (logand a #x201) 0) (setq sys.cy18.main::*tty-read* 1)))
+           (the (unsigned-byte 32) 0))
+          (t (host-write-char (logand a #x7F)) (the (unsigned-byte 32) 0)))))
 
 (defun cdc16-io-in (cpu q)
   (declare (type cdc16 cpu) (type (unsigned-byte 32) q) (ignore cpu))
-  (cond ((/= (ldb (byte 4 7) q) 1) (the (unsigned-byte 32) +io-reject+))
-        ((= (logand q 1) 1) (the (unsigned-byte 32) (logior 9 (ash sys.cy18.main::*tty-read* 9))))
-        (t (sys.cy18.main::tty-key))))
+  (let ((eq (ldb (byte 4 7) q)))
+    (declare (type (unsigned-byte 32) eq))
+    (cond ((and (>= eq 2) (<= eq 5)) (sys.cy18:cy18-simh-in eq q))
+          ((/= eq 1) (the (unsigned-byte 32) +io-reject+))
+          ((= (logand q 1) 1) (the (unsigned-byte 32) (logior 9 (ash sys.cy18.main::*tty-read* 9))))
+          (t (sys.cy18.main::tty-key)))))
 
 (in-package :sys.cy18.main)
 
@@ -156,6 +162,7 @@
 
 (defun machine-boot ()
   (apply-options)
+  (cy18-simh-reset)
   (setq *c18-loaded* 0)
   (let ((r (load-image *opt-image*)))
     (when (and (= r fmt-ok) (/= *opt-input* arg-none))
@@ -172,6 +179,7 @@
 (defun machine-run (until)
   (declare (type u64 until) (ignorable until))
   (let* ((cpu *cpu*) (k (cpu-run cpu #xFFFF +slice+)))
+    (cy18-simh-tick k)
     (setq *c18-insns* (+ *c18-insns* k) *c18-slices* (+ *c18-slices* 1))
     (cond ((/= (cdc16-exc cpu) 0)
            (say 0 "cy18: an instruction not described at P " (hex (cdc16-pc cpu) 4) ": "

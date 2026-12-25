@@ -10,6 +10,7 @@
 set(XSPE_MACHINE_NAME "CDC 3300")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)
+xspe_machine_revisions(cdc48hw ${CMAKE_CURRENT_LIST_DIR}/../cdc48 m3300)
 set(XSPE_GUESTS cdc48)
 xspe_machine_models(cdc48 cdc3300 REQUIRE cdc3300)
 set(XSPE_CDC48_IO OFF)

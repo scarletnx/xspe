@@ -40,7 +40,8 @@
   (:number "--insn-time" *opt-insn-time* "UNITS" "TOD clock units per instruction (4096 a microsecond; default 1024)" :range (1 #x100000)))
 
 ;; the unit-record devices' host files are the run's
-(define-state :packages (:sys.s390 :sys.s390.main :dev.bus.css :dev.storage.ckd :dev.net.c3705)
+(define-state :packages (:sys.s390 :sys.s390.main :dev.bus.css :dev.storage.ckd :dev.net.c3705
+                         :dev.storage.tape3420 :dev.io.ibm3270 :dev.io.ibm1403)
               :variables (dev.storage.blk:*blk-disks*) :except (sys.s390::*ur-file* dev.net.c3705::*tn-lsock* dev.net.c3705::*tn-sock*))
 
 ;; the disks' files are the run's and not the state's: a state made with others is refused (src/dev/storage/blk)
@@ -85,6 +86,7 @@
      (host-wmem-reserve 44)
      (css-reset)
      (dev.net.c3705:c3705-reset)
+     (s390-simh-reset)
      (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4000)))
        (declare (type u32 p) (type s32 n))
        (if (or (<= n 0) (= (conf-load p (wrap 32 n)) 0))
@@ -92,6 +94,7 @@
            (let ((tod (+ +tod-1970+ (* (if (= *opt-deterministic* 1) (* +date-2026+ 1000000) (host-time-usec 1))
                                         4096))))
              (declare (type u64 tod))
+             (s390-simh-attach-defaults)
              (s390-power-on tod)
              (setq *tod0* tod)
              (add-rules)

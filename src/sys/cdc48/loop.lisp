@@ -9,6 +9,7 @@
   (setq *insns* 0 *slices* 0 *insn-limit* 0 *slice-limit* 0 *stop* 0 *slice-done* 0)
   (when (= clear-core 1) (clear-core))
   (io-reset)
+  (cdc48-simh-reset)
   (let ((cpu *cpu*) (b (logand bank 7)))
     (declare (type cdc48 cpu) (type u8 b))
     (cdc48-init-cpu cpu keys)
@@ -30,6 +31,7 @@
   (macrolet ((step-cpu () `(,(cdc48-sym (model-name) "STEP") cpu))) (step-cpu))
   (setq *insns* (wrap 64 (+ *insns* 1)))
   (tick-channels)
+  (cdc48-simh-tick 1)
   nil)
 
 (defun cpu-run (max-steps)

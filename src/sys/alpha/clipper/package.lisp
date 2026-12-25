@@ -15,8 +15,9 @@
     #:*ram-size* #:*pal-loaded* #:*entry-pc* #:*palbr*
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:+cpu-halt+ #:cpu-run #:say-cpu #:*intrs*
-    ;; isa.lisp
-    #:clipper-picture-size #:clipper-show))
+    ;; isa.lisp & simhdev.lisp
+    #:clipper-picture-size #:clipper-show
+    #:*deqna* #:*mscp* #:clipper-simh-reset #:clipper-simh-tick))
 
 (in-package :sys.clipper)
 

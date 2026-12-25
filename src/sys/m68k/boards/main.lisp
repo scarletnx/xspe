@@ -16,7 +16,7 @@
   (:path "--rom" *opt-rom* "FILE" "optional NeXTcube boot ROM image")
   (:flag "--regs" *opt-regs* "print D0..D7, A0..A7, SR and PC at exit"))
 
-(define-state :packages (:sys.m68kb :dev.bus.pci :dev.storage.blk))
+(define-state :packages (:sys.m68kb :dev.io.mc6850 :dev.bus.pci :dev.storage.blk))
 
 (defconstant +mb-slice+ 100000)
 
@@ -102,6 +102,7 @@
     (with-machine-model (m68kb)
       (feature-case
         (:coldfire (pit-tick 4))
+        (:mc6850 (mc6850-tick *acia* 4) (acia-sync-irq))
         (t nil)))
     (when (>= (m68k-stop cpu) 2)
       (m68k-report-stop cpu (if (= (m68k-stop cpu) 3) (mb-peek16 (m68k-pc cpu)) 0) 8)

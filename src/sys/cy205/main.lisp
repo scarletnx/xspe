@@ -24,7 +24,7 @@
 (defconstant +text-buf+   #x02100000)
 (defconstant +text-room+  #x00F00000)
 
-(define-state :packages (:sys.cy205 :sys.cy205.main))
+(define-state :packages (:sys.cy205 :sys.cy205.main :dev.bus.cdcchan :dev.storage.cdc6681 :dev.io.cdccon :dev.io.ttysimh))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

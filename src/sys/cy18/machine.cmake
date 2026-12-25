@@ -7,6 +7,7 @@
 set(XSPE_MACHINE_NAME "CDC Cyber 18")
 set(XSPE_MACHINE_MAKER "Control Data")
 set(XSPE_MACHINE_KIND computer)
+xspe_machine_revisions(cy18hw ${CMAKE_CURRENT_LIST_DIR} cy18_20)
 set(XSPE_GUESTS cdc16)
 xspe_machine_models(cdc16 cy18)
 set(XSPE_CDC16_IO OFF)

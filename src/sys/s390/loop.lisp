@@ -119,6 +119,7 @@
   (let ((cpu *cpu*) (k 0))
     (declare (type u32 k))
     (con-poll)
+    (s390-simh-tick 1)
     (css-go-on)
     (io-pending)
     (loop while (and (< k n) (= *stop-why* +stop-none+) (< (s390-tod cpu) until))

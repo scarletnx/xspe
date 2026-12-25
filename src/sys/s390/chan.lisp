@@ -91,6 +91,9 @@
   (declare (type u8 kind cmd chained) (type u16 unit) (type u32 count))
   (cond ((= kind +kind-dasd+) (dasd-ccw unit cmd count chained))
         ((= kind +kind-3705+) (dev.net.c3705:c3705-ccw unit cmd count))
+        ((= kind +kind-tape3420+) (tape3420-css-ccw unit cmd count))
+        ((= kind +kind-ibm3270+) (ibm3270-css-ccw unit cmd count))
+        ((= kind +kind-ibm1403+) (ibm1403-css-ccw unit cmd count))
         (t (ur-ccw kind unit cmd count))))
 
 

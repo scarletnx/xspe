@@ -16,8 +16,10 @@
     ;; mem.lisp
     #:*ram-size* #:*ram-top* #:*ram-high* #:*a20-mask* #:*bios-ea* #:*bios-size*
     #:ram-split #:ram-end #:pc-phys-read #:pc-phys-write
-    ;; board.lisp
+    ;; board.lisp & simhdev.lisp
     #:pc-reset #:pc-isa-irq
+    #:*s100* #:*i8251* #:*simhdisk* #:*ttysimh*
+    #:pc-simh-reset #:pc-simh-tick #:pc-simh-irq-p
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:+cpu-off+ #:cpu-run #:*cpu-stopped* #:*cpu-faulted* #:say-cpu
     ;; options

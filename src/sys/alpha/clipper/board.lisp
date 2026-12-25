@@ -123,6 +123,9 @@
   (when (/= (rtc-line *rtc*) 0)
     (clipper-isa-irq 8 1)
     (typhoon-raise-clock))
+  (clipper-simh-tick)
+  (clipper-isa-irq 10 (clipper-deqna-irq-p))
+  (clipper-isa-irq 11 (clipper-mscp-irq-p))
   nil)
 
 (defun clipper-reset ()

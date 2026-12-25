@@ -10,6 +10,7 @@ list(APPEND XSPE_LISP
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/typhoon.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/simhdev.lisp
     ${CMAKE_CURRENT_LIST_DIR}/isa.lisp
     ${CMAKE_CURRENT_LIST_DIR}/srm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/board.lisp

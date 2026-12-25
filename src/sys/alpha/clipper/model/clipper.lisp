@@ -7,8 +7,8 @@
 (in-package :sys.clipper)
 
 (defmodel clipper :family clipper :role :machine
-  :doc "DEC/Compaq Alpha Clipper (EV67 + 21272 Tsunami/Typhoon + PCI/ISA)"
-  :features (:tsunami :typhoon :pci :i8259 :i8254 :rtc :uart :ata :vga :srm)
+  :doc "DEC/Compaq Alpha Clipper (EV67 + 21272 Tsunami/Typhoon + PCI/ISA + DEQNA + MSCP)"
+  :features (:tsunami :typhoon :pci :i8259 :i8254 :rtc :uart :ata :vga :srm :deqna :mscp)
   :sys-type 34
   :sys-variation 7
   :default-ram-mib 128

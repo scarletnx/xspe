@@ -10,11 +10,14 @@
 set(XSPE_MACHINE_NAME "IBM System/370")
 set(XSPE_MACHINE_MAKER "IBM")
 set(XSPE_MACHINE_KIND computer)
+xspe_machine_revisions(s390hw ${CMAKE_CURRENT_LIST_DIR} ibm3033)
 set(XSPE_GUESTS s390)
 xspe_machine_models(s390 s370 REQUIRE s370)
 set(XSPE_S390_BUS ON)
 set(XSPE_MACHINE_MODES lle)
 set(XSPE_MACHINE_CPU s370)
-set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/storage/blk dev/storage/ckd dev/bus/css dev/net/c3705)
+set(XSPE_MACHINE_DEVICE_AREAS
+    dev/dev dev/storage/blk dev/storage/ckd dev/bus/css dev/net/c3705
+    dev/storage/tape3420 dev/io/ibm3270 dev/io/ibm1403)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 set(XSPE_MACHINE_ABI none)

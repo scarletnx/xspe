@@ -10,6 +10,8 @@
 (defpackage :sys.cyber
   (:use :cl :core :lib)
   (:export
+    ;; machine hardware revisions (model/*.lisp)
+    #:cyberhw
     ;; the model (the machine's model.lisp)
     #:+pp-count+ #:+cm-words-max+ #:+cm-words-default+ #:+cp-per-round+ #:+chan-console+ #:+chan-tape+
     #:+chan-clock+ #:+chan-disk+ #:+scr+ #:+mt-ctl+
@@ -18,8 +20,15 @@
     #:pp-pc #:pp-a #:pp-word #:pp-state #:cm-word #:*cm-words*
     ;; the deadstart (dstart.lisp)
     #:*panel* #:*panel-count* #:deadstart #:panel-set #:panel-669
-    ;; the equipment (chan.lisp, console.lisp, mt679.lisp, mt669.lisp, dd844.lisp)
+    ;; the equipment (chan.lisp, console.lisp, mt679.lisp, mt669.lisp, dd844.lisp, simhdev.lisp)
     #:*ch-eq* #:*ch-active* #:*ch-full* #:*ch-data* #:*ch-sel* #:*ch-fcode*
     #:mt-attach #:mt-say #:dd-attach #:*mt-pad* #:+eq-mt679+ #:+eq-mt669+
     #:dsp-text-dump #:dsp-frame-end #:*dsp-chars* #:*dsp-frames* #:+scr-w+ #:+scr-h+ #:*scr* #:*key-in*
-    #:dsp-show))
+    #:dsp-show
+    #:*cyber-cdcchan* #:*cyber-6681* #:*cyber-cdccon* #:*cyber-tty*
+    #:cyber-simh-reset #:cyber-simh-tick #:cyber-simh-read #:cyber-simh-write
+    #:cyber-simh-func #:cyber-simh-in12 #:cyber-simh-out12 #:cyber-simh-irq-p))
+
+(in-package :sys.cyber)
+
+(define-model-family cyberhw :role :machine)

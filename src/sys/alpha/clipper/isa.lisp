@@ -176,6 +176,10 @@
        (prog1 (rtc-read *rtc* *rtc-index*) (clipper-isa-irq 8 (rtc-line *rtc*))))
       ((and (>= port #x3F8) (<= port #x3FF))
        (prog1 (uart-read *uart* (- port #x3F8)) (clipper-isa-irq 4 (uart-line *uart*))))
+      ((clipper-simh-port-p port)
+       (prog1 (clipper-simh-io-read port size)
+         (clipper-isa-irq 10 (clipper-deqna-irq-p))
+         (clipper-isa-irq 11 (clipper-mscp-irq-p))))
       (t (ldb (byte (* 8 size) 0) #xFFFFFFFF)))))
 
 (defun isa-io-write (port size v)
@@ -203,6 +207,10 @@
          (declare (type u32 c))
          (when (/= c 0) (host-write-char (- c 256))))
        (clipper-isa-irq 4 (uart-line *uart*)))
+      ((clipper-simh-port-p port)
+       (clipper-simh-io-write port size v)
+       (clipper-isa-irq 10 (clipper-deqna-irq-p))
+       (clipper-isa-irq 11 (clipper-mscp-irq-p)))
       (t nil)))
   nil)
 
@@ -226,5 +234,6 @@
     (dev.video.vga:vga-set-vram *vga* (stage-alloc dev.video.vga:+vga-vram-bytes+) dev.video.vga:+vga-vram-bytes+)
     (vga-load-rom))
   (dev.video.vga:vga-reset *vga*)
+  (clipper-simh-reset)
   (setq *rtc-index* 0 *isa-lines* 0 *ide-lines* 0)
   nil)
