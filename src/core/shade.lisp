@@ -47,8 +47,8 @@
 
 ;;; ---- enumerations: canonical codes (gfx-code reads them) -------------------------------------------
 
-;; the stages, in the order of the PROGRAM group's elements (gfx.lisp, 6 of them)
-(defgfxenum shade-stage vertex fragment tess-control tess-eval geometry compute)
+;; the stages: the first 6 match the PROGRAM group's elements (gfx.lisp); task and mesh follow
+(defgfxenum shade-stage vertex fragment tess-control tess-eval geometry compute task mesh)
 
 ;; what an input or output slot carries
 (defgfxenum shade-slot
@@ -77,7 +77,11 @@
   tess-level-outer                      ; tess-control output / tess-eval input: outer tessellation levels (4)
   tess-level-inner                      ; tess-control output / tess-eval input: inner tessellation levels (2)
   patch-vertices-in                     ; tess-control / tess-eval input: input patch vertex count
-  patch-varying)                        ; tess-control output / tess-eval input: per-patch varying (index = location)
+  patch-varying                         ; tess-control output / tess-eval input: per-patch varying (index = location)
+  mesh-prim-indices                     ; mesh output: per-primitive vertex indices (1/2/3 indices per primitive)
+  mesh-prim-count                       ; mesh output: active vertex and primitive output counts
+  mesh-cull-prim                        ; mesh output: per-primitive cull flag (non-zero culls primitive)
+  task-payload)                         ; task output / mesh input: workgroup payload passed from task to mesh
 
 (defgfxenum shade-interp smooth flat noperspective)
 
@@ -85,6 +89,9 @@
 (defgfxenum tess-domain none tri quad isoline)
 (defgfxenum tess-spacing none equal frac-even frac-odd)
 (defgfxenum tess-winding none cw ccw)
+
+;; mesh shader output primitive topology (0 = none/unset)
+(defgfxenum mesh-topo none points lines triangles)
 
 ;; texture dimensionality (a 1D texture is a 2D one of height 1 on hosts that prefer it)
 (defgfxenum shade-dim dim-1d dim-2d dim-3d dim-cube)
@@ -462,7 +469,16 @@
   (tess-winding 0 :type u8)
   (tess-point-mode 0 :type u1)
   (tess-patch-verts 0 :type u8)
-  (tess-patch-attrs 0 :type u8))
+  (tess-patch-attrs 0 :type u8)
+  ;; task/mesh stage header: mesh output topology (mesh-topo code), max output vertices/primitives,
+  ;; workgroup local size (x/y/z), and task->mesh payload size in bytes
+  (mesh-out-topo 0 :type u8)
+  (mesh-max-verts 0 :type u16)
+  (mesh-max-prims 0 :type u16)
+  (mesh-local-size-x 0 :type u16)
+  (mesh-local-size-y 0 :type u16)
+  (mesh-local-size-z 0 :type u16)
+  (task-payload-bytes 0 :type u32))
 
 (defun shade-iface-reset (f stage)
   "make F the empty interface of STAGE (a shade-stage code)"
@@ -472,7 +488,10 @@
         (sif-gs-in-prim f) 0 (sif-gs-out-prim f) 0 (sif-gs-max-verts f) 0
         (sif-gs-invocations f) 0 (sif-gs-stream-mask f) 0
         (sif-tess-domain f) 0 (sif-tess-spacing f) 0 (sif-tess-winding f) 0
-        (sif-tess-point-mode f) 0 (sif-tess-patch-verts f) 0 (sif-tess-patch-attrs f) 0)
+        (sif-tess-point-mode f) 0 (sif-tess-patch-verts f) 0 (sif-tess-patch-attrs f) 0
+        (sif-mesh-out-topo f) 0 (sif-mesh-max-verts f) 0 (sif-mesh-max-prims f) 0
+        (sif-mesh-local-size-x f) 0 (sif-mesh-local-size-y f) 0 (sif-mesh-local-size-z f) 0
+        (sif-task-payload-bytes f) 0)
   (dotimes (i 32)
     (setf (aref (sif-in-kind f) i) 0 (aref (sif-in-index f) i) 0 (aref (sif-in-interp f) i) 0
           (aref (sif-out-kind f) i) 0 (aref (sif-out-index f) i) 0))
@@ -498,7 +517,14 @@
         (sif-tess-winding dst) (sif-tess-winding src)
         (sif-tess-point-mode dst) (sif-tess-point-mode src)
         (sif-tess-patch-verts dst) (sif-tess-patch-verts src)
-        (sif-tess-patch-attrs dst) (sif-tess-patch-attrs src))
+        (sif-tess-patch-attrs dst) (sif-tess-patch-attrs src)
+        (sif-mesh-out-topo dst) (sif-mesh-out-topo src)
+        (sif-mesh-max-verts dst) (sif-mesh-max-verts src)
+        (sif-mesh-max-prims dst) (sif-mesh-max-prims src)
+        (sif-mesh-local-size-x dst) (sif-mesh-local-size-x src)
+        (sif-mesh-local-size-y dst) (sif-mesh-local-size-y src)
+        (sif-mesh-local-size-z dst) (sif-mesh-local-size-z src)
+        (sif-task-payload-bytes dst) (sif-task-payload-bytes src))
   (dotimes (i 32)
     (setf (aref (sif-in-kind dst) i) (aref (sif-in-kind src) i)
           (aref (sif-in-index dst) i) (aref (sif-in-index src) i)
@@ -742,6 +768,8 @@
             sif-gs-in-prim sif-gs-out-prim sif-gs-max-verts sif-gs-invocations sif-gs-stream-mask
             sif-tess-domain sif-tess-spacing sif-tess-winding sif-tess-point-mode
             sif-tess-patch-verts sif-tess-patch-attrs
+            sif-mesh-out-topo sif-mesh-max-verts sif-mesh-max-prims
+            sif-mesh-local-size-x sif-mesh-local-size-y sif-mesh-local-size-z sif-task-payload-bytes
             sh-temp sh-in sh-out sh-const sh-cc sh-addr sh-ip sh-next sh-stack sh-sp sh-loop-count
             sh-loop-index sh-loop-step sh-loop-start sh-loop-end sh-loops sh-if-else sh-if-end sh-ifs sh-base
             sh-branch-bits sh-facing
