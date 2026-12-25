@@ -1,0 +1,396 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## virtual memory
+reserve = nz 0
+VirtualQuery = 48
+reserved region = 2000 30000 1 20000 0
+commit rounds to pages = 1
+committed region = 1000 1000 4
+  !doc 1000 2000 4
+cpu: stop 1 at 00401382 form 490 fault 15 after 0 instructions
+cpu: form movzx.r32.r/m8
+cpu: rax 0000000000000001 rcx 0000000000000008 rdx 0000000013FFE390 rbx 0000000000013EA0
+cpu: rsp 0000000013FFFCE0 rbp 0000000000000000 rsi 0000000014C90000 rdi 0000000000013E30
+cpu: trail 40556A 405573 405578 40557D 405583 405584 40558B 40558C 40558D 40558E 40558F 405591 405593 405595 405597 401382
+run: the program ended
+run: instructions 3100, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## heaps
+GetProcessHeap = nz
+HeapAlloc = 0 100
+HEAP_ZERO_MEMORY = 1
+HeapReAlloc grows, zeroes = 1 5000
+HeapReAlloc shrinks = 10 3
+HEAP_REALLOC_IN_PLACE_ONLY too large = 0
+HeapFree = 1
+HeapFree NULL = 1
+HeapAlloc -1 = 0
+HeapAlloc -32 = 0
+HeapAlloc 0 = nz 0
+HeapValidate = 1
+HeapCreate = nz
+alloc in it = nz
+over its maximum = nz
+  !doc 0
+HeapDestroy = 1
+200 blocks do not overlap = 1
+LocalAlloc LocalSize = 50 0
+LocalFree = 0
+GlobalAlloc MOVEABLE = nz 0 70
+  !doc nz 1 70
+GlobalHandle = 1
+GlobalUnlock = 0 0
+GlobalUnlock again = 0 0
+  !doc 0 158
+GlobalReAlloc = 7000 4 0
+GlobalFlags lock count = 0
+  !doc 1
+GlobalFree = 0
+win32: stub KERNEL32.dll!HeapWalk (14C90000, 13FFF7B0, 4072CB, 13FFDE14) from 40225D
+HeapWalk = 0
+  !doc 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 8933333, stub calls 1, unknown calls 0, exit 0, real 120 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.12 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## threads
+CreateThread = nz 1
+wait for it = 0
+GetExitCodeThread = 1 42 1
+its handle stays signalled = 0
+GetThreadId = 1
+ExitThread = 77
+CREATE_SUSPENDED does not run = 258 0
+STILL_ACTIVE = 259
+SuspendThread = 1
+ResumeThread twice = 2 1
+then it runs = 0 1
+8 threads wait = 258
+one manual event releases all = 0 8
+their result = 100
+win32: stub KERNEL32.dll!QueueUserAPC (405770, 44, 5, 40B0E0) from 4027E2
+QueueUserAPC = 0
+  !doc nz
+the APC ran, SleepEx says so = 0 0
+  !doc 5 192
+GetThreadPriority = 0
+SetThreadPriority = 1 2
+TerminateThread = 1
+it ends = 0
+its exit code = 5
+it had run = 1
+SwitchToThread, Sleep(0) = 0 1
+SetThreadDescription = 1
+GetThreadDescription = L"main"
+win32: stub KERNEL32.dll!GetThreadTimes (FFFFFFFFFFFFFFFE, 13FFFDD8, 13FFFDD0, 13FFFDC8) from 402A85
+GetThreadTimes = 0
+  !doc 1
+ResumeThread bad handle = 4294967295 6
+SetThreadAffinityMask = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 11007, stub calls 2, unknown calls 0, exit 0, real 5111 ms
+run: paced, fell behind real time: virtual 0.00 s in real 5.11 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## waits
+CreateEvent = nz 0
+an auto event is taken once = 0 258
+wait 60 ms = 258
+it took 45 to 400 ms = 1
+the same name = nz 183
+the same object = 0
+same name, a mutex = 0 6
+OpenEvent missing = 0 2
+OpenEvent = nz
+wait on a bad handle = 4294967295 6
+wait on NULL = 4294967295 6
+70 handles = 4294967295 87
+0 handles = 4294967295 87
+wait any takes the first = 1 2 258
+wait all with one missing = 258
+and it took nothing = 0
+wait all = 0
+a mutex again by its owner = 0
+another thread cannot = 258
+ReleaseMutex twice = 1 1
+ReleaseMutex too often = 1 57005
+  !doc 0 288
+abandoned mutex = 0
+  !doc 128
+semaphore = 258 258
+  !doc 0 258
+ReleaseSemaphore = 0 -1
+  !doc 1 0
+over its maximum = 0 298 55
+CreateSemaphore 5 of 3 = nz 0
+  !doc 0 87
+PulseEvent = 1
+it released the waiting thread = 258
+  !doc 0
+and the event is clear = 258
+win32: stub KERNEL32.dll!SignalObjectAndWait (3C, 3C, 64, 0) from 4033C6
+SignalObjectAndWait = 0
+ResetEvent = 1
+win32: stub KERNEL32.dll!CreateWaitableTimerA (0, 0, 0, 13FFE1F4) from 40340A
+win32: stub KERNEL32.dll!SetWaitableTimer (0, 13FFFBD0, 0, 0) from 403441
+SetWaitableTimer 30 ms = 0
+  !doc 1
+not yet, then = 4294967295 4294967295
+  !doc 258 0
+periodic = 4294967295 4294967295 4294967295
+  !doc 0 0 0
+win32: stub KERNEL32.dll!CancelWaitableTimer (0, 13FFE210, E, 13FFE1F4) from 403507
+CancelWaitableTimer = 0
+  !doc 1
+DuplicateHandle = 1
+the duplicate lives on = 0
+win32: stub KERNEL32.dll!GetHandleInformation (48, 13FFFBA4, 4072CB, 13FFE1F4) from 4035CD
+GetHandleInformation = 0 9
+  !doc 1 0
+Sleep 50 by QueryPerformanceCounter = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 18672, stub calls 6, unknown calls 0, exit 0, real 1441 ms
+run: paced, fell behind real time: virtual 0.00 s in real 1.44 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## locks
+4 threads add under a critical section = 0
+their sum = 8000
+TryEnterCriticalSection = 1
+again by its owner = 1
+another thread cannot = 0
+after leaving it can = 1
+WakeAllConditionVariable = 0
+all woken = 4
+SleepConditionVariableCS times out = 0 1460
+condition variable with an SRW lock = 0
+shared beside shared, not exclusive = 1
+then exclusive = 1
+exclusive twice = 0
+InitOnceExecuteOnce = 1 1 1
+its context = 1
+InitOnceBeginInitialize = 1 1
+InitOnceComplete = 1
+begin after complete = 1 0
+WaitOnAddress woken = 1
+WaitOnAddress times out = 0 1460
+WaitOnAddress, value differs = 1
+win32: stub KERNEL32.dll!InitializeSynchronizationBarrier (40BD00, 3, 0, 13FFE444) from 403EFD
+win32: stub KERNEL32.dll!EnterSynchronizationBarrier (40BD00, 0, 0, 0) from 4057AD
+a barrier of 3 = 0
+one of them gets TRUE = 0
+  !doc 1
+win32: stub KERNEL32.dll!InitializeSListHead (14C90060, 0, 40, 13FFE444) from 404015
+win32: stub KERNEL32.dll!InterlockedPushEntrySList (14C90060, 14C90090, 40, 13FFE444) from 404025
+InterlockedPushEntrySList = 0
+win32: stub KERNEL32.dll!QueryDepthSList (14C90060, 14C900A0, 4072CB, 13FFE444) from 40405E
+QueryDepthSList = 0
+  !doc 2
+win32: stub KERNEL32.dll!InterlockedPopEntrySList (14C90060, 13FFE460, A, 13FFE444) from 40408B
+InterlockedPopEntrySList = 0
+  !doc 1
+win32: stub KERNEL32.dll!InterlockedFlushSList (14C90060, 13FFE460, A, 13FFE444) from 4040B0
+InterlockedFlushSList = 0
+  !doc 1
+empty = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 147839, stub calls 11, unknown calls 0, exit 0, real 124 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.12 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## TLS and FLS
+TlsAlloc = 1
+a new slot is 0 = 0
+TlsSetValue = 1
+FlsAlloc = 1
+another thread sees 0; its FLS callback ran at its end = 1 0
+  !doc 1 7
+TlsGetValue clears the error = 1 0
+100 more slots = 63
+  !doc 100
+TlsFree = 1
+the slot again is 0 = 1 0
+TlsSetValue 5000 = 0 87
+TlsFree 5000 = 0 87
+FlsFree calls back = 1 0
+  !doc 1 3
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 5471, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## thread pool, timers, completion ports
+win32: stub KERNEL32.dll!CreateThreadpoolWork (405AC0, 0, 0, 0) from 404497
+CreateThreadpoolWork = 0
+  !doc nz
+win32: stub KERNEL32.dll!SubmitThreadpoolWork (0, 13FFE470, B, 13FFE454) from 4044D5
+win32: stub KERNEL32.dll!WaitForThreadpoolWorkCallbacks (0, 0, B, 13FFE454) from 4044E4
+20 callbacks = 0
+  !doc 20
+win32: stub KERNEL32.dll!CloseThreadpoolWork (0, 13FFE470, B, 13FFE454) from 404511
+win32: stub KERNEL32.dll!QueueUserWorkItem (405AD0, 0, 0, 13FFE454) from 404523
+QueueUserWorkItem = 0
+  !doc 1
+it ran = 258 0
+  !doc 0 21
+win32: stub KERNEL32.dll!TrySubmitThreadpoolCallback (405AF0, 0, 0, 13FFE454) from 404594
+TrySubmitThreadpoolCallback = 0
+  !doc 1
+it ran = 258 0
+  !doc 0 300
+win32: stub KERNEL32.dll!CreateThreadpoolTimer (405B10, 0, 0, 13FFE454) from 4045E9
+win32: stub KERNEL32.dll!SetThreadpoolTimer (0, 13FFFE28, 0, 0) from 404617
+a pool timer = 258 0
+  !doc 0 1
+win32: stub KERNEL32.dll!WaitForThreadpoolTimerCallbacks (0, 1, 0, 0) from 40466A
+win32: stub KERNEL32.dll!CloseThreadpoolTimer (0, 1, 0, 0) from 404673
+win32: stub KERNEL32.dll!RegisterWaitForSingleObject (13FFFE18, 14, 405B30, 0) from 4046B7
+RegisterWaitForSingleObject = 0
+  !doc 1
+it was called = 258 0
+  !doc 0 100
+win32: stub KERNEL32.dll!UnregisterWait (0, 13FFE470, E, 13FFE454) from 404712
+UnregisterWait = 0
+  !doc 1
+win32: stub KERNEL32.dll!CreateTimerQueue (8, 13FFE470, A, 13FFE454) from 404750
+win32: stub KERNEL32.dll!CreateTimerQueueTimer (13FFFE20, 0, 405B30, 0) from 404796
+CreateTimerQueueTimer = 0
+  !doc 1
+it was called = 258 0
+  !doc 0 200
+win32: stub KERNEL32.dll!DeleteTimerQueueEx (0, FFFFFFFFFFFFFFFF, E, 13FFE454) from 4047F4
+DeleteTimerQueueEx = 0
+  !doc 1
+win32: stub KERNEL32.dll!CreateIoCompletionPort (FFFFFFFFFFFFFFFF, 0, 0, 0) from 40481E
+CreateIoCompletionPort = 0
+  !doc nz
+win32: stub KERNEL32.dll!PostQueuedCompletionStatus (0, 5, 6, 7) from 404872
+PostQueuedCompletionStatus = 0
+  !doc 1
+win32: stub KERNEL32.dll!GetQueuedCompletionStatus (0, 13FFFE04, 13FFFE10, 13FFFE08) from 4048B4
+GetQueuedCompletionStatus = 0 0 0 0
+  !doc 1 5 6 1
+it times out = 0 57005
+  !doc 0 258
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 7884, stub calls 39, unknown calls 0, exit 0, real 10000 ms
+run: paced, fell behind real time: virtual 0.00 s in real 10.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## fibers
+win32: stub KERNEL32.dll!ConvertThreadToFiber (3, 4070E8, 2, 13FFFE64) from 40496C
+ConvertThreadToFiber = 0
+  !doc nz
+win32: stub KERNEL32.dll!CreateFiber (0, 405B60, 4, 13FFE4A4) from 4049AB
+CreateFiber = 0
+  !doc nz
+win32: stub KERNEL32.dll!SwitchToFiber (0, 13FFE4C0, B, 13FFE4A4) from 4049D7
+order = 2: 1 0 0 0
+  !doc 5: 4 1 1 9
+win32: stub KERNEL32.dll!DeleteFiber (0, 13FFE4C0, 13, 13FFE4A4) from 404A59
+win32: stub KERNEL32.dll!IsThreadAFiber (0, 13FFE4C0, 13, 13FFE4A4) from 404A5F
+IsThreadAFiber = 0
+  !doc 1
+win32: stub KERNEL32.dll!ConvertFiberToThread (8, 13FFE4C0, A, 13FFE4A4) from 404A88
+ConvertFiberToThread = 0
+  !doc 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 2347, stub calls 7, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## a wait inside a callback
+a wait inside a callback waits = 258
+  !doc 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 887, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ksync.exe at 00400000-00420000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 134 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 134 virtual, 0 unknown
+win32: entry 00401000
+## a thread that returns
+wait for a thread that returns = 0
+its exit code is what it returned = 42
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1186, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

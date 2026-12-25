@@ -1,0 +1,198 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 user.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 89 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 89 virtual, 0 unknown
+win32: entry 00401000
+## rectangles
+IntersectRect = 1 5,5,10,10
+UnionRect = 1 0,0,20,20
+IntersectRect touching = 0 0,0,0,0
+SubtractRect = 1 0,0,5,10
+SubtractRect corner = 1 0,0,10,10
+InflateRect = 1 -2,-3,12,13
+OffsetRect = 5,6,15,16
+PtInRect right edge, corner = 0 1
+IsRectEmpty = 1 0
+EqualRect = 1 0
+SetRectEmpty = 1
+AdjustWindowRectEx overlapped = -4,-23,104,104
+AdjustWindowRectEx popup = 0,0,100,100
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 6709, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 user.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 89 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 89 virtual, 0 unknown
+win32: entry 00401000
+## wsprintf
+wsprintf integers = 42 [-5|   42|42   |00042|ff|FF|ff|4294967295]
+  !doc 48 [-5|   42|42   |00042|ff|FF|0xff|4294967295]
+wsprintf strings = 24 [abc|abc|abc|abc|z|wide]
+  !doc 36 [abc|     abc|abc     |ab|z|wide]
+wsprintf sizes = 49 -5 123456789abc 7 65541 0000000000001234
+  !doc 49 -5 123456789abc 7 5 0000000000001234
+wsprintf NULL = 2 % 
+  !doc 8 % (null)
+wsprintfW = 5 L"w 3 a"
+wsprintf stops at 1024 = 1024 1023
+wsprintf has no floats = 0 
+  !doc 1 f
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 17623, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 user.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 89 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 89 virtual, 0 unknown
+win32: entry 00401000
+## characters, keys, metrics
+CharUpperA = ABC
+CharLowerA = abc
+CharUpper of one letter = 65
+IsCharAlpha IsCharUpper = 1 0 1 0
+IsCharAlphaNumeric IsCharLower = 1 1
+CharNextA = bc
+CharPrevA = abc
+CharUpperBuff = 2
+its buffer = ABc
+MapVirtualKey A = 1e
+MapVirtualKey back = 41
+MapVirtualKey to a letter = 41
+VkKeyScan = 41 100
+win32: stub USER32.dll!GetKeyNameTextA (1E0000, 13FFFD10, 10, 13FFE364) from 401D82
+GetKeyNameText = ABc
+  !doc A
+GetAsyncKeyState = 0
+GetKeyboardState = 1
+win32: the registry is not read: SystemParametersInfo and the metrics give the entries' defaults
+win32: no monitor model: the screen is host window 0's size, 0 before that window is open
+GetSystemMetrics = 0 19 3 1
+LoadCursor = nz
+LoadIcon = nz
+GetSysColor window = ffffff
+RegisterWindowMessage = 1
+GetDoubleClickTime = 500
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 7998, stub calls 1, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 user.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 89 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 89 virtual, 0 unknown
+win32: entry 00401000
+## windows
+RegisterClass = 1
+RegisterClass again = 0 1410
+GetClassInfo = 1 16
+GetClassInfo missing = 0 57005
+  !doc 0 1411
+CreateWindow, class missing = 0 1407
+win32: NtUserCreateWindowEx: the window proc is not called (no user callback yet)
+win32: NtUserCreateWindowEx: the non-client area and the track sizes are not made (the client is the window)
+CreateWindowEx = nz
+WM_NCCREATE WM_NCCALCSIZE WM_CREATE = 1 0 1
+  !doc 1 1 1
+their order = 129 0 1
+  !doc 129 131 1
+lpCreateParams reaches WM_CREATE = 55
+IsWindow = 1
+IsWindowVisible = 0
+GetWindowText = title 5
+GetWindowText cut = 3 oth
+GetClassName = k_cls
+GetWindowRect = 10,20,310,220
+GetClientRect of a popup = 0,0,300,200
+SetWindowLongPtr extra = 0
+GetWindowLongPtr extra = 77
+GetWindowLongPtr out of range = 0 1413
+GWL_STYLE = 80000000
+win32: NtUserSetWindowPos: the window proc is not called (no user callback yet)
+SetWindowPos = 1
+WM_WINDOWPOSCHANGING, CHANGED, WM_SIZE = 0 0 0
+  !doc 1 1 1
+after it = 30,40,230,140
+ClientToScreen = 35 46
+ScreenToClient = 5 6
+SetProp = 1
+GetProp = 9
+RemoveProp = 9 0
+FindWindow = 1
+GetParent IsChild = 1 1
+GetWindow GW_CHILD = 1
+a child is placed in its parent = 10,20,310,220
+  !doc 40,60,340,260
+win32: stub USER32.dll!GetDlgCtrlID (24, FFFFFFF4, 2A, 13FFE304) from 402B0C
+a window id = 0
+  !doc 42
+win32: stub USER32.dll!GetDlgItem (22, 2A, B, 13FFE304) from 402B33
+GetDlgItem = 0
+  !doc 1
+win32: NtUserDestroyWindow: the window proc is not called (no user callback yet)
+DestroyWindow = 1
+WM_DESTROY WM_NCDESTROY = 1 1
+both are gone = 0 0
+a gone handle = 0 1400
+UnregisterClass = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 16867, stub calls 2, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 user.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 89 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 89 virtual, 0 unknown
+win32: entry 00401000
+## messages
+PeekMessage, nothing = 0
+win32: NtUserCreateWindowEx: the window proc is not called (no user callback yet)
+win32: NtUserCreateWindowEx: the non-client area and the track sizes are not made (the client is the window)
+SendMessage = 5
+SendMessage inside SendMessage = 46
+InSendMessage, own thread = 1
+  !doc 0
+PeekMessage with a filter = 1 1027
+PeekMessage NOREMOVE = 1 1024
+GetQueueStatus = 8
+GetMessage DispatchMessage = 1 1 2
+SetTimer = nz
+WM_TIMER = 1 275 5
+after 10 to 300 ms = 1
+KillTimer = 1
+a timer function = 1 1
+PostThreadMessage from another thread wakes GetMessage = 1 1033 1 2 1
+a send from another thread waits for us = 1
+  !doc 0
+GetMessage serves it, then returns the post = 1 1029
+the sender has the result = 34
+MsgWaitForMultipleObjects times out = 258
+MsgWaitForMultipleObjects = 0
+TranslateMessage = 1
+it posts WM_CHAR = 1 97
+SendMessageTimeout = nz 5
+PostMessage to a bad window = 1 57005
+  !doc 0 1400
+WM_QUIT ends GetMessage = 1 1024 0
+  !doc 0 18 9
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 11754, stub calls 0, unknown calls 0, exit 0, real 141 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.14 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

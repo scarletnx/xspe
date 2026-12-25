@@ -1,0 +1,73 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 apiset.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-crt-convert-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-heap-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-math-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-string-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 11 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 11 virtual, 0 unknown
+win32: entry 00401000
+## CRT
+strlen (api-ms-win-crt-string) = 5
+malloc (api-ms-win-crt-heap) = nz
+atoi (api-ms-win-crt-convert) = 42
+sqrt(9) (api-ms-win-crt-math) = 3
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1894, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 apiset.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-crt-convert-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-heap-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-math-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-string-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 11 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 11 virtual, 0 unknown
+win32: entry 00401000
+## WaitOnAddress
+WaitOnAddress, value differs (api-ms-win-core-synch-l1-2-0) = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 951, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 apiset.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-crt-convert-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-heap-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-math-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-crt-string-l1-1-0.dll has no host DLL in the table: its own name
+pe: the API set api-ms-win-core-synch-l1-2-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 11 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 11 virtual, 0 unknown
+win32: entry 00401000
+## by name
+pe: module 1 kernelbase.dll at 00410000-00430000 entry 00000000 own base 410000
+win32: kernelbase.dll is the virtual DLL's image (1431 functions)
+api-ms-win-core-synch-l1-1-0.dll = nz nz
+api-ms-win-core-synch-l1-2-0.dll = nz nz
+api-ms-win-core-synch-l1-2-0.dll = nz nz
+api-ms-win-core-synch-l1-2-0.dll = nz nz
+api-ms-win-core-synch-l1-2-1.dll = nz nz
+kernelbase.dll = nz nz
+pe: module 2 ucrtbase.dll at 00430000-00450000 entry 00000000 own base 430000
+win32: ucrtbase.dll is the virtual DLL's image (2486 functions)
+win32: ucrtbase.dll: 1 data exports are not in its image (they have no thunk)
+api-ms-win-crt-heap-l1-1-0.dll = nz nz
+api-ms-win-core-file-l1-1-0.dll = nz nz
+api-ms-win-core-fibers-l1-1-0.dll = nz nz
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 4989, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

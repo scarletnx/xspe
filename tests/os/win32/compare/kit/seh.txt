@@ -1,0 +1,140 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## RaiseException
+win32: unhandled exception E0001234 at 0040123C
+run: the program ended
+run: instructions 277, stub calls 0, unknown calls 0, exit 3758101044, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+## exit 52 in group 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## access violation
+cpu: stop 1 at 00401324 form 465 fault 15 after 0 instructions
+cpu: form mov.r/m32.imm32
+cpu: rax 0000000000000001 rcx 0000000000000008 rdx 00000000004030E8 rbx 0000000000000000
+cpu: rsp 0000000013FFFE30 rbp 0000000000000000 rsi 00000000004031A0 rdi 0000000000000000
+cpu: trail 4011B1 4011B8 4011BD 4011E0 4011E4 4011E7 4011EA 4011F1 4011FA 4011FF 401205 401206 40120A 4011C2 401320 401324
+run: the program ended
+run: instructions 275, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## division by zero
+cpu: stop 1 at 00401391 form 313 fault 1 after 0 instructions
+cpu: form idiv.r/m32
+cpu: rax 0000000000000005 rcx 0000000000000008 rdx 0000000000000000 rbx 0000000000000000
+cpu: rsp 0000000013FFFE30 rbp 0000000000000000 rsi 00000000004031B0 rdi 0000000000000000
+cpu: trail 4011E0 4011E4 4011E7 4011EA 4011F1 4011FA 4011FF 401205 401206 40120A 4011C2 401380 401384 40138C 401390 401391
+run: the program ended
+run: instructions 278, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## continue execution
+win32: unhandled exception 40000001 at 0040140A
+run: the program ended
+run: instructions 290, stub calls 0, unknown calls 0, exit 1073741825, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+## exit 1 in group 3
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## vectored handler
+AddVectoredExceptionHandler = nz
+it handled the exception = 1 55
+RemoveVectoredExceptionHandler = 1 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1672, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## handler repairs a page
+cpu: stop 1 at 00401551 form 463 fault 15 after 0 instructions
+cpu: form mov.r/m8.imm8
+cpu: rax 0000000056454801 rcx 0000000000000001 rdx 0000000000402280 rbx 0000000000000000
+cpu: rsp 0000000013FFFE30 rbp 0000000000000000 rsi 0000000014C90000 rdi 0000000056454801
+cpu: trail 4011C2 401510 401511 401512 401516 401520 401525 401527 40152D 401533 401539 40153C 401543 401548 40154E 401551
+run: the program ended
+run: instructions 306, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## unhandled filter
+SetUnhandledExceptionFilter = 0
+the unhandled filter is called = e0000066
+## end
+win32: the program exited (0)
+win32: unhandled exception E0000066 at 004015D1
+run: the program ended
+run: instructions 1310, stub calls 0, unknown calls 0, exit 3758096486, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+## exit 102 in group 6
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## stack walk
+win32: stub KERNEL32.dll!RtlCaptureStackBackTrace (0, 10, 13FFF8B0, 0) from 402338
+CaptureStackBackTrace = 0
+  !doc 1
+win32: stub KERNEL32.dll!RtlLookupFunctionEntry (402370, 13FFF898, 0, 13FFDEE4) from 402386
+RtlLookupFunctionEntry = 0 0
+  !doc 1 1
+done = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1312, stub calls 2, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 seh.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## 50 frames
+win32: unhandled exception E0000077 at 004024B8
+run: the program ended
+run: instructions 569, stub calls 0, unknown calls 0, exit 3758096503, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+## exit 119 in group 8

@@ -1,0 +1,61 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 dll.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: module 1 dll-stat.dll at 00410000-00420000 entry 00411000 own base 180000000
+win32: 2 modules; imports: 1 from modules, 11 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 2 modules; imports: 1 from modules, 11 virtual, 0 unknown
+pe: DllMain of dll-stat.dll
+win32: entry 00401000
+## start
+a function of a DLL imported at start = 42
+its module = nz
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1003, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 dll.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: module 1 dll-stat.dll at 00410000-00420000 entry 00411000 own base 180000000
+win32: 2 modules; imports: 1 from modules, 11 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 2 modules; imports: 1 from modules, 11 virtual, 0 unknown
+pe: DllMain of dll-stat.dll
+win32: entry 00401000
+## late
+pe: module 2 dll-one.dll at 00420000-00430000 entry 00421000 own base 180000000
+pe: module 3 dll-two.dll at 00430000-00440000 entry 00431000 own base 180000000
+pe: DllMain of dll-one.dll
+cpu: stop 1 at 00431020 form 32 fault 15 after 5 instructions
+cpu: form add.r/m8.r8
+cpu: rax 0000000000000001 rcx 0000000000420000 rdx 0000000000000001 rbx 0000000000000000
+cpu: rsp 0000000013FFFDA8 rbp 0000000000000000 rsi 0000000000403120 rdi 0000000000000000
+cpu: trail 4011C2 401270 401272 401274 401275 401276 401277 40127B 401280 401286 40128D 421000 421004 421007 421009 431020
+run: the program ended
+run: instructions 257, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 dll.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: module 1 dll-stat.dll at 00410000-00420000 entry 00411000 own base 180000000
+win32: 2 modules; imports: 1 from modules, 11 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 2 modules; imports: 1 from modules, 11 virtual, 0 unknown
+pe: DllMain of dll-stat.dll
+win32: entry 00401000
+## none
+LoadLibrary of nothing = 0 126
+pe: module 2 kernel32.dll at 00420000-00440000 entry 00000000 own base 420000
+win32: kernel32.dll is the virtual DLL's image (1361 functions)
+GetProcAddress of kernel32 = nz
+a call through it = 1
+pe: module 3 version.dll at 00440000-00450000 entry 00000000 own base 440000
+win32: version.dll is the virtual DLL's image (16 functions)
+LoadLibrary of a system DLL = nz
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1820, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

@@ -1,0 +1,398 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## semaphore
+a semaphore of 1 = nz 258 258
+  !doc nz 0 258
+ReleaseSemaphore = 1 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1388, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## StrToIntEx
+StrToIntEx 0xff = 1 255
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 745, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## StrCmpNI -1
+StrCmpNIA(a, b, -1) returns = 1
+  !doc nz
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 743, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## StrCpyNW -1
+StrCpyNW with -1 leaves its buffer = 1
+  !doc 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 795, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## environment and window
+variables lost before a window = 0
+win32: NtUserCreateWindowEx: the window proc is not called (no user callback yet)
+win32: NtUserCreateWindowEx: the non-client area and the track sizes are not made (the client is the window)
+the window = nz
+variables lost or changed by a window, the first = 1 18
+  !doc 0 -1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 4531, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## MFllMulDiv
+pe: module 1 mfplat.dll at 00410000-00420000 entry 00000000 own base 410000
+win32: mfplat.dll is the virtual DLL's image (226 functions)
+MFllMulDiv = nz
+10^10 * 3 / 2 = 15000000000
+2^62 * 4 / 4 = 4611686018427387904
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 2110, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## FindFirstFile empty
+## exit 134 in group 6
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## FindFirstFile .\
+FindFirstFile(".\") = nz 57005
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 813, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## malloc -1
+malloc(-1) = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 522, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## HeapAlloc -1
+HeapAlloc(-1) = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 557, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## _aligned_malloc -1
+## exit 134 in group 10
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## _abs64
+_abs64(INT64_MIN) = 8000000000000000
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1160, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## sprintf_s 0
+## exit 134 in group 12
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## vectored handlers
+two handlers have two handles = 0
+  !doc 1
+removing both, then the first again = nz 0 0
+  !doc nz nz 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1513, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## VerifyVersionInfo
+VerifyVersionInfo >= 6.1 SP1, 6.3, 5.1 SP2 = 0 0 0
+  !doc 1 1 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1159, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## getenv
+SetEnvironmentVariable = 1
+getenv does not see it (documented) = NULL
+win32: stub ucrtbase.dll!_putenv (40475C, 0, 40447B, 13FFE454) from 401CA8
+_putenv = 0
+GetEnvironmentVariable sees _putenv's = 
+  !doc 2
+getenv sees _putenv's = NULL
+  !doc 2
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 2252, stub calls 1, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## printf widths
+%2000d = 2000 2000 55
+%.1500d = 1500 1500
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1575, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## scanf widths
+sscanf %2d%d = 1 12345 0
+  !doc 2 12 345
+sscanf %3s = 1 abc
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1385, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## fread wraps
+fread(size 2^32 + 1, 4) = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 658, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## O_EXCL
+_open O_CREAT | O_EXCL twice = nz 1
+  !doc nz -1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 895, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## inet_pton 4
+## exit 134 in group 20
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## inet_pton 6
+## exit 134 in group 21
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## WSAEVENT
+WaitForSingleObject on a set WSAEVENT = 4294967295
+  !doc 0
+SetEvent on it = 0
+  !doc 1
+CloseHandle on it = 0
+  !doc 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1769, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## WSAPoll, WSARecv
+WSAPoll for reading, nothing there = 1 10
+  !doc 0 0
+WSARecv into two buffers = 0 3 
+  !doc 0 6 def
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1605, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## send -1
+send with a length of -1 = -1
+its error = 10022
+  !doc 10057
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1144, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## CommandLineToArgvW
+CommandLineToArgvW = 3 b c
+LocalFree of it = nz
+  !doc 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1114, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## VariantChangeType
+## exit 134 in group 26
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 audit.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 70 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 70 virtual, 0 unknown
+win32: entry 00401000
+## AES-GCM tag
+AES-GCM, the known case = 0 0388dace60b6a392 ab6e47d42cec13bd
+decrypt with a tag of 12 bytes = c000a002
+  !doc 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 2946, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

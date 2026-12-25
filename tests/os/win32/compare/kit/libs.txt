@@ -1,0 +1,345 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 libs.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 149 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 149 virtual, 0 unknown
+win32: entry 00401000
+## shlwapi
+PathRemoveFileSpec c:\a\b.txt = c:\a
+PathRemoveFileSpec c:\a = c:\
+PathRemoveFileSpec a.txt = 
+PathAddBackslash c:\a = c:\a\
+PathRemoveBackslash c:\a\ = c:\a
+PathRemoveBackslash c:\ = c:\
+PathStripPath c:\a\b.txt = b.txt
+PathRemoveExtension c:\a.b\c.txt = c:\a.b\c
+PathRemoveExtension c:\a.b\c = c:\a.b\c
+win32: stub SHLWAPI.dll!PathQuoteSpacesA (13FFFCF0, 406247, 406237, 13FFE274) from 4015A3
+PathQuoteSpaces a b = a b
+  !doc "a b"
+win32: stub SHLWAPI.dll!PathUnquoteSpacesA (13FFFCF0, 40624B, E, 13FFE274) from 4015F5
+PathUnquoteSpaces "a b" = "a b"
+win32: stub SHLWAPI.dll!PathRemoveBlanksA (13FFFCF0, 406274, 13FFEFE2, 0) from 401647
+PathRemoveBlanks   a b  =   a b 
+  !doc a b
+win32: stub SHLWAPI.dll!PathStripToRootA (13FFFCF0, 40628B, C, 13FFE274) from 40169C
+PathStripToRoot c:\a\b = c:\a\b
+  !doc c:\
+win32: stub SHLWAPI.dll!PathRemoveArgsA (13FFFCF0, 4062A1, C, 13FFE274) from 4016F2
+PathRemoveArgs a.exe b c = a.exe b c
+  !doc a.exe
+PathFindExtension = .txt
+PathFindExtension none = 
+PathFindFileName = c.txt
+PathCombine = c:\a\b
+PathCombine .. = c:\b
+PathCombine absolute = d:\b
+PathCombine rooted = c:\b
+PathCanonicalize = 1 c:\b\c
+PathAppend = 1 c:\a\b
+PathRenameExtension = 1 a.dat
+win32: stub SHLWAPI.dll!PathAddExtensionA (13FFFCF0, 4063B9, 4063A5, 13FFE274) from 4018EC
+PathAddExtension = 0 a
+  !doc 1 a.dat
+PathIsRelative = 1 0 1
+win32: stub SHLWAPI.dll!PathIsRootA (4061C3, 0, 4063D7, 13FFE274) from 401968
+PathIsRoot = 0 0 0
+  !doc 1 0 1
+win32: stub SHLWAPI.dll!PathIsUNCA (40641C, 13FFE290, E, 13FFE274) from 4019AB
+PathIsUNC = 0 0
+  !doc 1 0
+win32: stub SHLWAPI.dll!PathMatchSpecA (4061C7, 406436, C, 13FFE274) from 4019EC
+PathMatchSpec = 0 0 0
+  !doc 1 1 0
+PathFileExists = 0 0
+  !doc 1 0
+PathIsDirectory = 0
+  !doc nz
+win32: stub SHLWAPI.dll!PathCommonPrefixA (40628B, 40649A, 13FFFCF0, 13FFE274) from 401AA6
+PathCommonPrefix = a 0
+  !doc c:\a 4
+win32: stub SHLWAPI.dll!PathRelativePathToA (13FFFCF0, 40628B, 10, 40649A) from 401AEF
+PathRelativePathTo = 0 a
+  !doc 1 ..\c
+win32: stub SHLWAPI.dll!PathGetDriveNumberA (4061BE, 13FFE290, F, 13FFE274) from 401B21
+PathGetDriveNumber = 0
+  !doc 2
+win32: stub SHLWAPI.dll!PathCompactPathExA (13FFFCF0, 4064F8, 11, 0) from 401B57
+PathCompactPathEx = 0 a
+  !doc 1 ...\filename.txt
+win32: stub SHLWAPI.dll!PathGetArgsA (406521, 13FFE290, 1B, 13FFE274) from 401B82
+PathGetArgs = NULL
+  !doc b c
+StrStrI = cde
+StrToInt = 123 -5 0
+StrToIntEx hex = 1 255
+win32: stub SHLWAPI.dll!StrCmpNA (406599, 40659D, 2, 13FFE274) from 401C81
+win32: stub SHLWAPI.dll!StrCmpLogicalW (4065A2, 4065AA, 2, 13FFE274) from 401CA1
+StrCmpN StrCmpLogical = 0 0 0
+  !doc 0 1 -1
+win32: stub SHLWAPI.dll!StrTrimA (13FFFCF0, 4065C4, F, 13FFE274) from 401CEF
+StrTrim = 0   ab  
+  !doc 1 ab
+win32: stub SHLWAPI.dll!StrFormatByteSizeA (400, 13FFFCF0, 40, 13FFE274) from 401D28
+StrFormatByteSize = NULL
+  !doc 1.00 KB
+StrFormatByteSize 1.5e6 = NULL
+  !doc 1.43 MB
+win32: stub SHLWAPI.dll!wnsprintfA (13FFFCF0, 4, 4062C8, 406599) from 401D85
+StrCatBuff, wnsprintf = 0   ab   122
+  !doc 0 abc 122
+win32: stub SHLWAPI.dll!HashData (406599, 3, 13FFFC1C, 4) from 401DCB
+HashData = 0
+its value = 00000000
+win32: stub SHLWAPI.dll!UrlIsA (40664A, 0, 16, 13FFE274) from 401E17
+UrlIs = 0
+  !doc 1
+win32: stub SHLWAPI.dll!UrlEscapeA (406247, 13FFFCF0, 13FFFC14, 0) from 401E57
+UrlEscape = 0   ab  
+  !doc 0 a%20b
+SHGetValue missing = 2
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 21523, stub calls 30, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 libs.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 149 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 149 virtual, 0 unknown
+win32: entry 00401000
+## version
+GetFileVersionInfoSize missing = 0 1
+pe: module 1 kernel32.dll at 00420000-00440000 entry 00000000 own base 420000
+win32: kernel32.dll is the virtual DLL's image (1361 functions)
+GetFileVersionInfoSize kernel32 = 1 0
+GetFileVersionInfo = 1
+VerQueryValue \ = 1 52 feef04bd
+VerQueryValue translation = 1
+its value = 4 4b00409
+VerQueryValue string = 0
+  !doc 1
+VerQueryValue missing = 0
+VerLanguageName = English (United States)
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 4742, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 libs.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 149 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 149 virtual, 0 unknown
+win32: entry 00401000
+## bcrypt
+hash status = 0
+hash of abc = 900150983cd24fb0d6963f7d28e17f72
+hash status = 0
+hash of abc = a9993e364706816aba3e25717850c26c9cd0d89d
+hash status = 0
+hash of abc = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+hash status = c000022d
+  !doc 0
+hash of abc = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+  !doc cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+hash status = c000022d
+  !doc 0
+hash of abc = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+  !doc ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+HMAC-SHA256 = f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8
+OpenAlgorithmProvider missing = c0000225
+BCryptGenRandom = 0
+BCryptGenRandom, no provider = 0
+  !doc c0000008
+chaining mode CBC = 0
+BCryptGenerateSymmetricKey = 0
+BCryptEncrypt = 0 16
+ciphertext = f2d11f0627a8d83b5191f4f9590923d0
+BCryptDecrypt = 0
+back = "0123456789ABCDEF"
+BCryptEncrypt with padding = 0 32
+BCryptEncrypt, 5 bytes, no padding = c000000d
+  !doc c0000206
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 25941, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 libs.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 149 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 149 virtual, 0 unknown
+win32: entry 00401000
+## advapi32
+RegOpenKeyEx missing = 2
+RegCreateKeyEx = 0 1
+RegSetValueEx = 0
+RegQueryValueEx = 0 1 6 hello
+too small = 234 6
+its size = 0 6
+RegQueryValueExW = 0 12 L"hello"
+value missing = 2
+RegGetValue DWORD = 0 12345678
+RegGetValue, wrong type = 1630
+RegEnumValue = 0 1
+RegEnumValue end = 259
+RegQueryInfoKey = 0 0 2 1
+RegEnumKeyEx = 0 sub
+RegDeleteKey with a subkey = 5
+RegDeleteValue = 0
+RegDeleteValue again = 2
+RegCloseKey = 0
+RegCloseKey again = 6
+win32: stub ADVAPI32.dll!RegDeleteTreeA (FFFFFFFF80000001, 406DF8, 406E37, 13FFE274) from 402D8C
+RegDeleteTree = 0
+it is gone = 0
+  !doc 2
+ProductName = 0
+GetUserName = 1 1
+CryptAcquireContext = 1
+CryptCreateHash MD5 = 1
+CryptGetHashParam = 1 16
+MD5 of abc = 900150983cd24fb0d6963f7d28e17f72
+CryptHashData after it = 0 8009000c
+CryptGenRandom = 1
+OpenProcessToken = 1
+GetTokenInformation user = 1
+win32: stub ADVAPI32.dll!IsValidSid (13FFFD20, 0, 406644, 13FFE274) from 403087
+IsValidSid = 0
+  !doc 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 13602, stub calls 2, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 libs.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 149 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 149 virtual, 0 unknown
+win32: entry 00401000
+## ws2_32
+socket before WSAStartup = 256 0
+  !doc -1 10093
+WSAStartup = 0 202
+htons htonl = 3412 78563412
+inet_addr = 100007f ffffffff
+inet_ntoa = 127.0.0.1
+inet_pton inet_ntop = 1 0:0:0:0:0:0:0:1
+  !doc 1 ::1
+inet_pton bad = 0
+socket = 1
+bind = 0
+listen = 0
+getsockname = 0 1
+ioctlsocket FIONBIO = 0
+accept would block = -1 10035
+select = 0
+  !doc 1
+accept = 0 7f000001
+  !doc 1 7f000001
+recv = -1 "0:0:"
+  !doc 4 "ping"
+send = -1
+  !doc 2
+recv after the other side ends = -1
+  !doc 0
+the client had = 4294967295
+  !doc 2
+getsockopt SO_ERROR = -1 9
+  !doc 0 0
+closesocket = -1
+  !doc 0
+closesocket again = -1 10038
+connect, nobody there = -1 10061
+getaddrinfo 127.0.0.1 = 0 7f000001
+gethostname = 0
+sendto = 3
+select UDP = 1
+recvfrom = 3
+win32: stub WS2_32.dll!WSAEventSelect (104, 90000, 1, 13FFDFE4) from 403918
+WSAEventSelect = 0
+WSAWaitForMultipleEvents = 258
+  !doc 0
+win32: stub WS2_32.dll!WSAEnumNetworkEvents (104, 90000, 13FFF9D0, 13FFDFE4) from 4039C2
+WSAEnumNetworkEvents = 0 0
+  !doc 0 1
+WSACleanup = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 13985, stub calls 2, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 libs.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 149 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 149 virtual, 0 unknown
+win32: entry 00401000
+## winmm
+timeGetDevCaps = 0 1
+timeBeginPeriod timeEndPeriod = 0 0
+timeBeginPeriod 0 = 97
+timeGetTime over 50 ms = 1
+winmm: timeSetEvent registered timer (async callback thread not driven)
+timeSetEvent periodic = 1
+5 ticks come = 258
+  !doc 0
+timeKillEvent = 0
+none after it = 1
+a timer sets an event = 258
+  !doc 0
+timeKillEvent bad = 97
+waveOutGetNumDevs = 1
+joyGetNumDevs = 4
+joyGetPosEx 15 = 1
+timeGetSystemTime = 0 1
+mmioOpen = nz
+mmioDescend RIFF = 0
+mmioDescend data = 0 8
+mmioRead = 8 0102030405060708
+mmioClose = 0
+mmioOpen missing = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 7243, stub calls 0, unknown calls 0, exit 0, real 6101 ms
+run: paced, fell behind real time: virtual 0.00 s in real 6.10 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 libs.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 149 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 149 virtual, 0 unknown
+win32: entry 00401000
+## xinput
+XInputGetState = 0 0
+XInputGetState = 1 1167
+XInputGetState = 2 1167
+XInputGetState = 3 1167
+XInputGetState 4 = 1167
+  !doc 160
+XInputGetState 1000000 = 1167
+  !doc 160
+XInputGetCapabilities 4 = 1167
+  !doc 160
+XInputSetState 4 = 1167
+  !doc 160
+XInputGetBatteryInformation 9 = 1167
+  !doc 160
+XInputGetKeystroke 9 = 1167
+  !doc 160
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 4817, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

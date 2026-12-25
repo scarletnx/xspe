@@ -1,0 +1,135 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ntd.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-crt-string-l1-1-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 46 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 46 virtual, 0 unknown
+win32: entry 00401000
+## strings
+RtlInitAnsiString = 3 4
+RtlAnsiStringToUnicodeString = 0
+its result = 6 8 L"abc"
+RtlCompareUnicodeString, case ignored = 0 1
+RtlEqualUnicodeString = 1 0
+win32: stub ntdll.dll!RtlAppendUnicodeToString (13FFFD90, 403208, 4031D8, 13FFE3E4) from 40139F
+RtlAppendUnicodeToString = 0
+over its maximum = 0 0
+  !doc c0000023 6
+win32: stub ntdll.dll!RtlIntegerToUnicodeString (FF, 10, 13FFFD90, 13FFE3E4) from 401408
+RtlIntegerToUnicodeString 16 = 0 L""
+  !doc 0 L"ff"
+RtlIntegerToUnicodeString 0 = 0 L""
+  !doc 0 L"255"
+RtlIntegerToUnicodeString 7 = 0
+  !doc c000000d
+win32: stub ntdll.dll!RtlUnicodeStringToInteger (13FFFD90, 0, 13FFFD8C, 13FFE3E4) from 4014A3
+RtlUnicodeStringToInteger = 0 0
+  !doc 0 1f
+win32: stub ntdll.dll!RtlHashUnicodeString (13FFFDD0, 13FFE401, 0, 13FFFD8C) from 4014DD
+RtlHashUnicodeString ignores case = 0 0
+  !doc 0 1
+win32: stub ntdll.dll!RtlPrefixUnicodeString (13FFFD90, 13FFFDD0, 0, 13FFE3E4) from 401553
+RtlPrefixUnicodeString = 0
+  !doc 1
+win32: stub ntdll.dll!RtlStringFromGUID (13FFFDB0, 13FFFD90, A, 13FFE3E4) from 40158B
+RtlStringFromGUID = 0 L"AB"
+  !doc 0 L"{12345678-1234-5678-0102-030405060708}"
+win32: stub ntdll.dll!RtlGUIDFromString (13FFFD90, 13FFFDA0, 34, 13FFE3E4) from 4015BC
+RtlGUIDFromString = 0 0
+  !doc 0 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 8105, stub calls 11, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ntd.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-crt-string-l1-1-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 46 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 46 virtual, 0 unknown
+win32: entry 00401000
+## Rtl
+win32: stub ntdll.dll!RtlComputeCrc32 (0, 403140, 3, 13FFFE64) from 401658
+RtlComputeCrc32 abc = 0
+  !doc 352441c2
+win32: stub ntdll.dll!RtlInitializeBitMap (13FFFD00, 13FFFCD0, 64, 13FFE304) from 401691
+win32: stub ntdll.dll!RtlSetBits (13FFFD00, 3, 28, 13FFE304) from 4016A5
+win32: stub ntdll.dll!RtlNumberOfSetBits (13FFFD00, 3, 28, 13FFE304) from 4016B2
+win32: stub ntdll.dll!RtlAreBitsSet (13FFFD00, 3, 28, 13FFE304) from 4016CC
+bit maps = 0 0 0
+  !doc 40 1 0
+win32: stub ntdll.dll!RtlFindClearBits (13FFFD00, 3, 0, 13FFE304) from 40171D
+RtlFindClearBits = 0 0 0
+  !doc 0 43 -1
+win32: stub ntdll.dll!RtlFindClearBitsAndSet (13FFFD00, A, 0, 13FFE304) from 401773
+RtlFindClearBitsAndSet = 0 0
+  !doc 43 50
+win32: stub ntdll.dll!RtlSecondsSince1970ToTime (0, 13FFFCC0, E, 13FFE304) from 4017AC
+RtlSecondsSince1970ToTime = 0
+  !doc 116444736000000000
+win32: stub ntdll.dll!RtlTimeToSecondsSince1970 (13FFFCC0, 13FFFCA4, 1B, 13FFE304) from 4017DB
+RtlTimeToSecondsSince1970 = 0 1
+  !doc 1 0
+win32: stub ntdll.dll!RtlUniform (13FFFCA4, 13FFE320, C, 13FFE304) from 401812
+RtlUniform = 0
+  !doc nz
+RtlGetVersion, RtlGetNtVersionNumbers agree = 1
+win32: stub ntdll.dll!RtlDosPathNameToNtPathName_U (4034C4, 13FFFCE0, 0, 0) from 4018CA
+RtlDosPathNameToNtPathName_U = 0
+  !doc 1
+its result = 0
+  !doc L"\\??\\c:\\b.txt"
+pe: module 1 ntdll.dll at 00410000-00430000 entry 00000000 own base 410000
+win32: ntdll.dll is the virtual DLL's image (1461 functions)
+win32: ntdll.dll: 7 data exports are not in its image (they have no thunk)
+win32: stub ntdll.dll!LdrGetProcedureAddress (410000, 13FFFCF0, 0, 13FFFCB8) from 401953
+LdrGetProcedureAddress = 0 0
+  !doc 0 1
+LdrGetProcedureAddress missing = 0
+  !doc c0000139
+win32: stub ntdll.dll!LdrGetDllHandle (0, 0, 13FFFCE0, 13FFFCA8) from 4019F0
+LdrGetDllHandle missing = 0
+  !doc c0000135
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 6470, stub calls 18, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 ntd.exe at 00400000-00410000 entry 00401000 own base 140000000
+pe: the API set api-ms-win-crt-string-l1-1-0.dll has no host DLL in the table: its own name
+win32: 1 modules; imports: 0 from modules, 46 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 46 virtual, 0 unknown
+win32: entry 00401000
+## Nt
+NtAllocateVirtualMemory = 0 1 8192
+NtFreeVirtualMemory = 0 8192
+bad protection = c0000045
+NtCreateEvent = 0
+NtWaitForSingleObject 10 ms = 102
+NtSetEvent = 0 0
+NtQueryEvent = 0 0 1
+NtWaitForSingleObject = 0
+NtClose = 0
+NtClose again = c0000008
+wait on a bad handle = c0000008
+NtDelayExecution = 0
+NtQueryPerformanceCounter = 0 1
+NtQueryInformationProcess basic = 0 48 1
+wrong length = c0000004
+win32: NtQueryInformationProcess class: not implemented
+bad class = c0000002
+  !doc c0000003
+NtQuerySystemInformation basic = 0 1
+process list, no room = c0000004
+the size it asks for = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 8939, stub calls 0, unknown calls 0, exit 0, real 20 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.02 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

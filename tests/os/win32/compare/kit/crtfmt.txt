@@ -1,0 +1,351 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## printf integers
+printf %d %i %u = "42|-42|42"
+printf flags = "+42| 42|00042|42   |   42"
+printf flags2 = "00042|  +42|-0042|+00042"
+printf alt = "0x2a|0X2A|052|0|0"
+printf zero precision = "|0|   "
+printf prec+width = "  042|042  |  042"
+printf star = "   42|42   |00042"
+printf hh h = "-1|255|-1|65535"
+printf l is 32-bit = "-1|4294967295|ffffffff"
+printf ll = "-9223372036854775808|18446744073709551615|ffffffffffffffff"
+printf I64 I32 = "-5|5|-5|5"
+printf z j t I = "1234567890123|1234567890123|1234567890123|1234567890123"
+printf %p = "000000000000BEEF|0000000000000000"
+printf %% %c = "%|a|b"
+printf %c width = "  x|x  "
+printf limits = "2147483647|-2147483648"
+printf prec 40 = "0000000000000000000000000000000000000042"
+printf octal = "52|052|0000052"
+printf hex = "deadbeef|DEADBEEF|0xdeadbeef|00deadbeef"
+printf alt width = "0x00002a|    0x2a|0x2a    "
+printf unknown conversion = "[y|7]"
+printf lone percent at the end = "abc"
+printf %'d = "'d"
+win32: stub ucrtbase.dll!_set_invalid_parameter_handler (406B60, 13FFE4A0, 13, 13FFE484) from 40225B
+printf %n is off = 3 n=3 handler=0
+  !doc -1 n=-1 handler=1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 33483, stub calls 1, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## printf strings
+printf %s = "abc|  abc|abc  |ab|   ab"
+printf %s NULL = "(null)|(null)|  (null)"
+  !doc (null)|(nu|  (null)
+printf %S %ls %ws = "wide|wid|wide"
+printf %ws %hs = "ws|w"
+  !doc wide|nar
+printf %S NULL = "(null)"
+printf %s empty precision = ""
+printf %.3s of a string with no NUL = "xyz"
+printf %0s pads with zeros = " abc|  abc"
+  !doc 0abc|00abc
+printf %S past Latin-1 = "[B]"
+printf %S Latin-1 in the C locale = "[\xe9]"
+  !doc [é]
+printf %Z ANSI_STRING = "Z"
+  !doc ans
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 10593, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## printf floats
+printf f .0f g e = "1.500000|2|1.5|1.500000e+00"
+printf round half to even (exact) = "1|2|3|4"
+  !doc 0|2|2|4
+printf .55f of 0.1 = "0.100000000000000"
+  !doc 0.1000000000000000055511151231257827021181583404541015625
+printf .50f of 1 = "1.000000000000000"
+  !doc 1.00000000000000000000000000000000000000000000000000
+printf inf nan = "inf|-inf|nan|INF|NAN"
+printf the default NaN = "-nan"
+  !doc -nan(ind)
+printf inf width, 0 flag = "  inf|inf  |  inf"
+printf -0 = "-0.000000|-0|-0.0"
+printf %g exponents = "1e+100|1e-100|1e+06|100000|0.0001|1e-05"
+printf %.17g %#.16g = "0.1|0.1|0.100000000000000"
+  !doc 0.1|0.10000000000000001|0.1000000000000000
+printf alt = "1.00000|1.|1.e+00"
+printf DBL_MAX %f = "1.797693e+308"
+  !doc 179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123347747976816429447296448.000000
+printf smallest denormal = "4.940656e-324|4.94066e-324"
+printf flags = "+1.50| 1.50|0001.50|1.50   "
+printf %a = "a|a|A|a"
+  !doc 0x1.8000000000000p+0|0x1.8p+0|0X1.8P+0|0x1p+0
+printf %a 0 = "a"
+  !doc 0x0.0000000000000p+0
+printf rounding = "9.995|10.00|9.99|10.0"
+printf %e carries = "1.0e+01|9.9e+00|1e+01"
+printf Lf = "Lg|1.5"
+  !doc 1.5|1.5
+printf large = "123456789.12|1.23457e+08|1.2345678912e+08"
+printf %e with LEGACY_THREE_DIGIT_EXPONENTS = 1.500000e+00
+  !doc 1.500000e+000
+printf %f of inf with LEGACY_MSVCRT_COMPATIBILITY = inf
+  !doc 1.#INF00
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 33201, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## printf bounds
+snprintf(6) of 6 = 6 "abcde\x00####"
+snprintf(7) of 6 = 6 "abcdef\x00###"
+snprintf(NULL, 0) = 6 "##########"
+snprintf(buf, 0) = 6 "##########"
+_snprintf(5) of 6 = -1 "abcd\x00#####"
+  !doc -1 "abcde#####"
+_snprintf(6) of 6 = -1 "abcde\x00####"
+  !doc 6 "abcdef####"
+_snprintf(7) of 6 = 6 "abcdef\x00###"
+_snprintf(NULL, 0) (_vscprintf) = 6 "##########"
+options 0, 5 of 6 = -1 "abcd\x00#####"
+win32: stub ucrtbase.dll!_set_invalid_parameter_handler (406B60, 0, 408FB8, 13FFE494) from 403CBB
+sprintf_s(10) of 3 = 3 "abc\x00######" errno=0 handler=0
+sprintf_s(4) of 6 = -1 "abc\x00######" errno=0 handler=0
+  !doc -1 "\x00bcd#
+_snprintf_s(5, _TRUNCATE) of 6 = -1 "abcd\x00#####" errno=0 handler=0
+_snprintf_s(5, 3) of 6 = -1 "abc\x00######" errno=0 handler=0
+_snprintf_s(5, 9) of 6 = -1 "abcd\x00#####" errno=0 handler=0
+_snprintf_s(8, 9) of 6 = 6 "abcdef\x00###" errno=0 handler=0
+sprintf_s(NULL) = -1 "##########" errno=22 handler=0
+sprintf_s(fmt NULL) = -1 "##########" errno=22 handler=0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 20585, stub calls 1, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## wprintf
+swprintf %s is wide = 9 L"abc|wid|1\x00\u2323\u2323"
+swprintf %S is narrow, %ls = 7 L"nar|wid\x00\u2323\u2323\u2323\u2323"
+swprintf %hs %c %C = 7 L"nar|a|b\x00\u2323\u2323\u2323\u2323"
+swprintf non-Latin %g = 5 L"\u3042 1.5\x00\u2323\u2323\u2323\u2323\u2323\u2323"
+swprintf %s NULL = 6 L"(null)\x00\u2323\u2323\u2323\u2323\u2323"
+swprintf truncated, options 2 = 6 L"abc\x00\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323"
+swprintf truncated, options 0 = -1 L"abc\x00\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323"
+swprintf truncated, options 1 = -1 L"abc\x00\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323"
+swprintf %s with LEGACY_WIDE_SPECIFIERS = 7 L"abc|nar\x00\u2323\u2323\u2323\u2323"
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 18088, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## scanf
+sscanf %d %d = 2 12 34
+sscanf %i = 3 31 8 7
+sscanf %[a-z] %n = 1 -5  7
+  !doc 2 -5 abc 7
+sscanf %3s = 2 abc def
+sscanf %lf %f = 2 4097700000000000 4002000000000000
+sscanf inf = 1 7ff0000000000000
+sscanf empty = -1
+sscanf no match = 0
+sscanf %c takes a space = 1 ' '
+sscanf ' %c' = 1 'x'
+sscanf %* = 1 12345 8
+  !doc 2 12 5
+sscanf %d overflow = 1 1215752191
+sscanf %lld = 1 9223372036854775807
+sscanf %I64d = 1 -7
+sscanf %hd wraps = 1 4464
+sscanf %x = 2 255 255
+sscanf 0xzz = 1
+sscanf %[]a] = 0 abc
+  !doc 1 a]
+sscanf %[^0-9] = 0 abc 0
+  !doc 2 abc 123
+sscanf %% = 1 5 2
+sscanf %S = 0 L""
+  !doc 1 L"wide"
+sscanf 1e = 1
+sscanf runs out = 3 1 2 3
+win32: stub ucrtbase.dll!_set_invalid_parameter_handler (406B60, 0, 409651, 13FFE414) from 404AE4
+sscanf_s %s too small = 1 "abcdef"
+sscanf_s %s fits = 1 "abc\x00##"
+sscanf, buffer count 3 = 1 123456
+win32: stub ucrtbase.dll!__stdio_common_vswscanf (0, 4096B4, FFFFFFFFFFFFFFFF, 4096C4) from 406E4D
+swscanf %s is wide = 0 123456 L""
+  !doc 2 12 L"wide"
+swscanf %S is narrow = 0 123456 abc
+  !doc 2 12 nar
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 16911, stub calls 3, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## strtod strtol
+strtod 1.5 = 3ff8000000000000 +3 errno=0
+strtod 0.1 = 3fb999999999999a +3 errno=0
+strtod 1e309 = 7ff0000000000000 +5 errno=0
+  !doc 7ff0000000000000 +5 errno=34
+strtod 1e-400 = 0000000000000000 +6 errno=0
+  !doc 0000000000000000 +5 errno=34
+strtod 1.7976931348623157e+308 = 7fefffffffffffff +23 errno=0
+strtod 5e-324 = 0000000000000001 +6 errno=0
+strtod 2.2250738585072014e-308 = 0010000000000000 +23 errno=0
+strtod 2.2250738585072011e-308 = 000fffffffffffff +23 errno=0
+strtod 9007199254740993 = 4340000000000000 +16 errno=0
+strtod 1e23 = 44b52d02c7e14af6 +4 errno=0
+strtod inf = 7ff0000000000000 +3 errno=0
+strtod -INFINITY = fff0000000000000 +9 errno=0
+strtod nan = 7ff8000000000000 +3 errno=0
+strtod 0x10.8 = 4030800000000000 +6 errno=0
+strtod 0x1p1 = 4000000000000000 +5 errno=0
+strtod abc = 0000000000000000 +0 errno=0
+strtod  = 0000000000000000 +0 errno=0
+strtod 1e = 3ff0000000000000 +1 errno=0
+strtod 1e+ = 3ff0000000000000 +1 errno=0
+strtod   -.5 = bfe0000000000000 +5 errno=0
+strtod . = 0000000000000000 +0 errno=0
+strtod -0 = 8000000000000000 +2 errno=0
+strtod 1.00000000000000011102230246251565404236316680908204 = 3ff0000000000001 +52 errno=0
+strtod 1.0000000000000001110223024625156540423631668090820312 = 3ff0000000000000 +54 errno=0
+strtof 3.4028236e38 = 7ff0000000000000 errno=0
+strtof 1e39 = 7ff0000000000000 errno=0
+  !doc 7ff0000000000000 errno=34
+strtof 0.1 = 3fb99999a0000000
+strtol 123 10 = 123 +3 errno=0
+strtol   -123 10 = -123 +6 errno=0
+strtol 0x1f 0 = 31 +4 errno=0
+strtol 010 0 = 8 +3 errno=0
+strtol 99999999999 10 = 2147483647 +11 errno=34
+strtol -99999999999 10 = -2147483648 +12 errno=34
+strtol z 36 = 35 +1 errno=0
+strtol xyz 10 = 0 +0 errno=0
+strtol 0x 16 = 0 +1 errno=0
+strtol 0x1f 16 = 31 +4 errno=0
+strtol 101 2 = 5 +3 errno=0
+win32: stub ucrtbase.dll!_set_invalid_parameter_handler (406B60, 0, 409E65, 13FFE464) from 40591E
+strtol 1 1 = 0 +0 errno=22
+strtol 1 37 = 0 +0 errno=22
+strtol base 1 and 37: handler = 0
+strtoul -1 10 = 4294967295 +2 errno=0
+strtoul 4294967295 10 = 4294967295 +10 errno=0
+strtoul 4294967296 10 = 4294967295 +10 errno=34
+strtoll 9999999999999999999 = 9223372036854775807 errno=34
+strtoull 99999999999999999999 = 18446744073709551615 errno=34
+_strtoi64 = -7
+_strtoui64 ffff... = 18446744073709551615
+atoi  42abc = 42
+atoi overflow = 2147483647
+atol = -3
+_atoi64 = 1234567890123
+atof 2.5 = 4004000000000000
+wcstod = 3ff8000000000000 +3
+wcstol = -12
+wcstoul = 4294967295
+_wtoi = 42
+_wtof = 4004000000000000
+_wtoi64 = -5
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 55955, stub calls 1, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 crtfmt.exe at 00400000-00420000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 39 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 39 virtual, 0 unknown
+win32: entry 00401000
+## itoa family
+win32: stub ucrtbase.dll!_itoa (FFFFFFD6, 13FFFD50, A, 13FFFE64) from 405DF4
+_itoa = NULL
+  !doc -42
+_itoa -42 base 16 = NULL
+  !doc ffffffd6
+_itoa base 2 = NULL
+  !doc 101010
+_itoa min = NULL
+  !doc -2147483648
+win32: stub ucrtbase.dll!_ultoa (FFFFFFFF, 13FFFD50, A, 13FFE3A4) from 405EAB
+_ultoa = NULL
+  !doc 4294967295
+win32: stub ucrtbase.dll!_i64toa (8000000000000000, 13FFFD50, A, 13FFE3A4) from 405EDC
+_i64toa = NULL
+  !doc -9223372036854775808
+win32: stub ucrtbase.dll!_itow (FFFFFFF9, 13FFFDA0, A, 13FFE3A4) from 405F10
+_itow = 0
+  !doc L"-7"
+win32: stub ucrtbase.dll!_i64tow (50F, 13FFFDA0, 24, 13FFE3A4) from 405F43
+_i64tow 36 = 0
+  !doc L"zz"
+win32: stub ucrtbase.dll!_set_invalid_parameter_handler (406B60, 13FFE3C0, E, 13FFE3A4) from 405F68
+win32: stub ucrtbase.dll!_itoa_s (4D2, 13FFFD50, 4, A) from 405F8B
+_itoa_s too small = 0
+  !doc 34
+_itoa_s handler = 0
+  !doc 1
+_itoa_s fits = 0 
+  !doc 0 1234
+win32: stub ucrtbase.dll!_gcvt (8, 6, 13FFFD50, 13FFE3A4) from 406018
+_gcvt = NULL
+  !doc 1.5
+_gcvt 1e10 = NULL
+  !doc 1.e+010
+_gcvt .001 = NULL
+  !doc 0.001
+win32: stub ucrtbase.dll!_ecvt (8, 4, 13FFFD4C, 13FFFD48) from 4060AF
+_ecvt = NULL 0 0
+  !doc 3142 1 0
+win32: stub ucrtbase.dll!_fcvt (8, 2, 13FFFD4C, 13FFFD48) from 4060F7
+_fcvt = NULL 0 0
+  !doc 314 1 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 6474, stub calls 16, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

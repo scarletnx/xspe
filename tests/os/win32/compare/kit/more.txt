@@ -1,0 +1,78 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 more.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 35 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 35 virtual, 0 unknown
+win32: entry 00401000
+## wave
+waveOutGetNumDevs = 1
+waveOutOpen = 0
+WOM_OPEN came = 0
+  !doc 1
+waveOutWrite of a header that is not prepared = 33
+waveOutPrepareHeader = 0
+waveOutWrite, paused = 0
+INQUEUE DONE while paused = 0 1
+  !doc 1 0
+waveOutUnprepareHeader while it plays = 0
+  !doc 33
+WOM_DONE comes = 258
+  !doc 0
+50 ms of sound took 30 ms at least = 1
+DONE = 1
+waveOutUnprepareHeader = 0
+waveOutClose = 0
+WOM_DONE WOM_CLOSE = 0 0
+  !doc 1 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 5337, stub calls 0, unknown calls 0, exit 0, real 3000 ms
+run: paced, fell behind real time: virtual 0.00 s in real 3.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 more.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 35 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 35 virtual, 0 unknown
+win32: entry 00401000
+## mem
+MMIOINFO: size, cchBuffer, pchBuffer = 100 28 32
+mmioOpen of memory = nz
+mmioRead 8 = 0 ""
+  !doc 8 "ABCDEFGH"
+mmioSeek = 0
+  !doc 60
+mmioRead over the end = 0
+  !doc 4
+mmioClose = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 3632, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 more.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 35 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 35 virtual, 0 unknown
+win32: entry 00401000
+## block
+connect = 0
+accept = 1
+select 200 ms, nothing = 0
+it waited = 0
+  !doc 1
+select of nothing = 0 0
+  !doc -1 10022
+recv with a time limit of 200 ms = -1 10035 0
+  !doc -1 10060 1
+recv waits for another thread's send = -1 10035
+  !doc 4 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 3549, stub calls 0, unknown calls 0, exit 0, real 200 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.20 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

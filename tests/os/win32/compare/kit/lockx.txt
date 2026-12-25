@@ -1,0 +1,119 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 lockx.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 12 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 12 virtual, 0 unknown
+win32: entry 00401000
+## lock alone
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 27116, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 lockx.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 12 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 12 virtual, 0 unknown
+win32: entry 00401000
+## lock, Sleep(0) inside
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 28749, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 lockx.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 12 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 12 virtual, 0 unknown
+win32: entry 00401000
+## lock, SwitchToThread inside
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 27967, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 lockx.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 12 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 12 virtual, 0 unknown
+win32: entry 00401000
+## lock, Sleep(1) inside
+wait all = 0
+threads done = 4
+sum = 800
+most inside at once = 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 27181, stub calls 0, unknown calls 0, exit 0, real 17 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.01 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 lockx.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 12 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 12 virtual, 0 unknown
+win32: entry 00401000
+## Sleep(0), no lock
+wait all = 0
+threads done = 4
+sum = 200
+most inside at once = 4
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 24690, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 lockx.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 12 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 12 virtual, 0 unknown
+win32: entry 00401000
+## Sleep(1), no lock
+wait all = 0
+threads done = 4
+sum = 200
+most inside at once = 4
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 23122, stub calls 0, unknown calls 0, exit 0, real 4 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 lockx.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 12 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 12 virtual, 0 unknown
+win32: entry 00401000
+## SwitchToThread, no lock
+wait all = 0
+threads done = 4
+sum = 200
+most inside at once = 4
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 23908, stub calls 0, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

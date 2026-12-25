@@ -1,0 +1,95 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 fmove.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## moves
+MoveFile = 1
+target has the content = aaa
+source is gone = (none)
+MoveFile onto an existing file = 0 183
+that file is unchanged = aaa
+the source too = ccc
+MoveFileEx REPLACE_EXISTING = 1
+the new content, no old tail = ddd
+source is gone 2 = (none)
+MoveFileEx REPLACE_EXISTING onto itself = 1
+it keeps its content = (none)
+  !doc fff
+MoveFile onto itself = 0
+  !doc 1
+it keeps its content 2 = ggg
+MoveFile, only the case changes = 0
+  !doc 1
+it keeps its content 3 = hhh
+MoveFile of a directory = 0
+  !doc 1
+its file came along = (none)
+  !doc xxx
+MoveFile, source missing = 0 2
+MoveFile into a missing directory = 0 3
+the source stays = iii
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 8632, stub calls 0, unknown calls 0, exit 0, real 2 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 fmove.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## sizes
+win32: SetEndOfFile to a smaller size: the host cannot truncate
+SetEndOfFile, smaller = 0
+  !doc 1
+GetFileSize = 10
+  !doc 4
+SetEndOfFile, larger = 0
+  !doc 1
+GetFileSize 2 = 10
+  !doc 8
+FILE_APPEND_DATA writes at the end = cd
+  !doc abcd
+ReadFile with OVERLAPPED past the end = 1 57005 0
+  !doc 0 38 0
+ReadFile at the end = 1 0
+WriteFile on a handle opened to read = 1 57005
+  !doc 0 5
+the file is unchanged = abczz
+  !doc abc
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 4831, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 fmove.exe at 00400000-00410000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 16 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 16 virtual, 0 unknown
+win32: entry 00401000
+## sharing and creation
+a second open when the first shares nothing = nz 0
+  !doc -1 32
+DeleteFile of an open file = 1 57005
+  !doc 0 32
+it is still there = (none)
+  !doc aaa
+FILE_FLAG_DELETE_ON_CLOSE = nz
+gone after the close = (none)
+CREATE_NEW on an existing file = -1 183
+  !doc -1 80
+OPEN_ALWAYS on an existing file = nz 183
+OPEN_ALWAYS keeps the content = ccc
+CREATE_ALWAYS on an existing file = nz 183
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 5289, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

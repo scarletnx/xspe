@@ -1,0 +1,422 @@
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## files
+OPEN_EXISTING missing = -1 2
+directory missing = -1 3
+empty name = -1 5
+  !doc -1 3
+CREATE_ALWAYS new = nz 0
+WriteFile = 1 5
+GetFileSize = 5
+ReadFile at end = 1 0
+SetFilePointer = 1
+ReadFile = 3 "ell"
+SetFilePointer before start = 4294967295 131
+position stays = 4
+SetFilePointerEx past the end = 1 100
+WriteFile there = 1
+size grows = 101
+the hole is zero = 0000
+win32: SetEndOfFile to a smaller size: the host cannot truncate
+SetEndOfFile shrinks = 0
+  !doc 1
+size 3 = 101
+  !doc 3
+content after shrink = 10 "hello\x00\x00\x00\x00\x00"
+  !doc 3 "hel"
+ReadFile with an offset = 1 2 "el"
+position after it = 3
+ReadFile with an offset past the end = 1 57005 1
+  !doc 0 38 0
+second open, share 0 = nz 0
+  !doc -1 32
+DeleteFile while open = 1 57005
+  !doc 0 32
+CloseHandle = 1
+ReadFile on a closed handle = 0 6
+CloseHandle again = 0 6
+CREATE_NEW exists = -1 183
+  !doc -1 80
+OPEN_ALWAYS exists = nz 183
+WriteFile on a read handle = 1 57005
+  !doc 0 5
+ReadFile on a write handle = 1 57005
+  !doc 0 5
+CREATE_ALWAYS exists = nz 183 0
+TRUNCATE_EXISTING without write = nz 0
+  !doc -1 87
+disposition 9 = -1 87
+FILE_APPEND_DATA appends = "cd"
+  !doc "abcd"
+WriteFile 70000 = 1 70000
+ReadFile 70000 = 70000 1
+FILE_FLAG_DELETE_ON_CLOSE = -1
+DeleteFile = 1
+DeleteFile missing = 0 2
+NUL = -1
+  !doc nz
+write to NUL = 0 0
+  !doc 1 3
+GetFileType NUL = 0
+  !doc 2
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 1279838, stub calls 0, unknown calls 0, exit 0, real 15 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.01 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## attributes, copy, move, directories
+GetFileAttributes = 80
+  !doc 20
+GetFileAttributes missing = -1 2
+GetFileAttributes, directory missing = -1 3
+GetFileAttributes . = 10
+win32: stub KERNEL32.dll!SetFileAttributesA (40766C, 1, 4076DF, 13FFE3B4) from 402269
+SetFileAttributes READONLY = 0
+  !doc 1
+it is READONLY = 0
+  !doc 1
+DeleteFile READONLY = 1 57005
+  !doc 0 5
+open READONLY to write = -1 2
+  !doc -1 5
+GetFileAttributesEx = 1 5
+GetFileAttributesEx level 5 = 0 87
+GetFileInformationByHandle = 1 1
+one file has one index = 0
+  !doc 1
+size, links = 5 1
+win32: stub KERNEL32.dll!SetFileTime (18, 0, 0, 13FFFDE4) from 402594
+SetFileTime = 0
+  !doc 1
+win32: stub KERNEL32.dll!GetFileTime (18, 13FFFD70, 13FFFDEC, 13FFFD60) from 4025CE
+GetFileTime gives it back = 1
+  !doc 0
+a new file's time is now = 0
+  !doc 1
+win32: stub KERNEL32.dll!CopyFileA (40766C, 407820, 1, 13FFE3B4) from 4026EB
+CopyFile = 0
+  !doc 1
+CopyFile, fail if exists = 0 57005
+  !doc 0 80
+CopyFile over = 0
+  !doc 1
+CopyFile missing = 0 57005
+  !doc 0 2
+MoveFile, target exists = 1 0
+  !doc 0 183
+MoveFileEx REPLACE = 0
+  !doc 1
+source gone = -1
+MoveFile missing = 0 2
+MoveFileEx REPLACE onto itself = 1
+it still has its content = 99
+  !doc 5
+MoveFile onto itself = 0
+  !doc 1
+MoveFile, other case = 0
+  !doc 1
+CreateDirectory = 1
+CreateDirectory exists = 0 183
+CreateDirectory, parent missing = 0 3
+RemoveDirectory not empty = 0 145
+DeleteFile on a directory = 0 5
+RemoveDirectory on a file = 0 267
+MoveFile a directory = 0
+  !doc 1
+its file came along = 0
+  !doc 1
+RemoveDirectory missing = 0 145
+  !doc 0 2
+win32: stub KERNEL32.dll!ReplaceFileA (407A3C, 407A45, 407A50, 0) from 402C60
+ReplaceFile = 0
+  !doc 1
+ReplaceFile: replacement gone, backup there = 128 0
+  !doc -1 1
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 17430, stub calls 10, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## FindFirstFile
+FindFirstFile = nz k_f1.dat 3
+FindNextFile = 1 k_f2.dat 4
+FindNextFile end = 0 18
+FindClose = 1
+FindClose again = 0 6
+FindFirstFile none = -1 2
+FindFirstFile, directory missing = -1 2
+  !doc -1 3
+FindFirstFile, no wildcard = nz k_f1.dat
+FindFirstFile, other case = nz k_f1.dat
+FindFirstFileW ? = nz L"k_f3.txt"
+an empty directory has . and .. = 2 2
+FindFirstFile with a trailing \ = nz 57005
+  !doc -1 2
+FindFirstFileEx = nz
+k_f*.* takes names with no dot = 3
+  !doc 4
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 7609, stub calls 0, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## paths
+GetFullPathName c:\a\b.txt = C:\a\b.txt file=b.txt len=1
+  !doc c:\a\b.txt file=b.txt len=1
+GetFullPathName c:\a\..\b\.\c.txt = C:\b\c.txt file=c.txt len=1
+  !doc c:\b\c.txt file=c.txt len=1
+GetFullPathName c:/a/b = C:\a\b file=b len=1
+  !doc c:\a\b file=b len=1
+GetFullPathName c:\a\ = C:\a file=a len=1
+  !doc c:\a\ file=NULL len=1
+GetFullPathName c:\..\..\x = C:\x file=x len=1
+  !doc c:\x file=x len=1
+GetFullPathName c:\a\\b = C:\a\b file=b len=1
+  !doc c:\a\b file=b len=1
+GetFullPathName c:\a.   = C:\a.   file=a.   len=1
+  !doc c:\a file=a len=1
+GetFullPathName \\srv\share\x = C:\srv\share\x file=x len=1
+  !doc \\srv\share\x file=x len=1
+GetFullPathName c:\ = C:\ file=NULL len=1
+  !doc c:\ file=NULL len=1
+GetFullPathName NUL = C:\NUL file=NUL len=1
+  !doc \\.\NUL file=NULL len=1
+GetFullPathName d:\x\y = D:\x\y file=y len=1
+  !doc d:\x\y file=y len=1
+GetFullPathName \\?\c:\a\..\b = \\?\c:\a\..\b file=b len=1
+GetFullPathName too small: needs = 11
+  !doc 12
+GetFullPathName NULL = 0 87
+GetCurrentDirectory = 1
+GetCurrentDirectory too small = 1
+GetCurrentDirectory(0,NULL) = 1
+SetCurrentDirectory = 1
+a file made in the current directory = 1
+and not above it = -1
+back again = 1
+SetCurrentDirectory missing = 0 2
+SetCurrentDirectory on a file = 0 267
+GetTempPath ends in \ = 1 1
+the temporary directory exists = 0
+  !doc 1
+win32: stub KERNEL32.dll!GetTempFileNameA (13FFFB70, 407625, 0, 13FFFCA0) from 40405D
+GetTempFileName = 0
+  !doc 1
+it made the file = 1
+GetTempFileName 0x123 = 0
+  !doc 123
+its name = C:\
+  !doc .\abc123.TMP
+GetModuleFileName = 1
+GetModuleFileName too small = 4 122 4
+  !doc 5 122 4
+GetModuleFileName bad module = 0 126
+GetSystemDirectory = 1
+GetWindowsDirectory needs = 1
+win32: stub KERNEL32.dll!GetDriveTypeA (40803C, 0, 4072A2, 13FFE144) from 4042B7
+GetDriveType C:\ = 0
+  !doc 3
+GetDriveType Q:\ = 0
+  !doc 1
+win32: stub KERNEL32.dll!GetLogicalDrives (8, 13FFE160, A, 13FFE144) from 4042FB
+GetLogicalDrives has C = 0
+  !doc 4
+win32: stub KERNEL32.dll!GetLogicalDriveStringsA (12C, 13FFFB70, A, 13FFE144) from 404329
+GetLogicalDriveStrings = 0
+  !doc 1
+win32: stub KERNEL32.dll!GetDiskFreeSpaceExA (40803C, 13FFFDD8, 13FFFB60, 13FFFB58) from 40438A
+GetDiskFreeSpaceEx = 0 0
+  !doc 1 1
+win32: stub KERNEL32.dll!GetDiskFreeSpaceA (40803C, 13FFFAFC, 13FFFAF8, 13FFFB4C) from 404401
+GetDiskFreeSpace = 0 0
+  !doc 1 1
+win32: stub KERNEL32.dll!GetVolumeInformationA (40803C, 13FFFB00, 40, 13FFFB6C) from 404490
+GetVolumeInformation = 0 0 
+  !doc 1 255 NTFS
+win32: stub KERNEL32.dll!SearchPathA (0, 4080E3, 0, 12C) from 4044F5
+SearchPath missing = 0 57005
+  !doc 0 2
+SearchPath kernel32 .dll = 0
+  !doc 1
+win32: stub KERNEL32.dll!GetLongPathNameA (408142, 13FFFB70, 12C, 0) from 4045DE
+GetLongPathName = 0
+  !doc k_long name.txt
+win32: stub KERNEL32.dll!GetShortPathNameA (408122, 13FFFB70, 12C, 13FFE144) from 404613
+GetShortPathName = 0
+  !doc nz
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 28010, stub calls 13, unknown calls 0, exit 0, real 1 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## file mappings
+win32: stub KERNEL32.dll!CreateFileMappingA (10, 0, 4, 0) from 4046E0
+CreateFileMapping = 0
+  !doc nz
+win32: stub KERNEL32.dll!MapViewOfFile (0, 2, 0, 0) from 40471D
+MapViewOfFile = "            "
+  !doc "0123456789\x00\x00"
+the file has the write = "0123456789"
+  !doc "01X3456789"
+a larger mapping grows the file = 10
+  !doc 8192
+mapping of an empty file = 0 57005
+  !doc 0 1006
+a named mapping in memory = 0 57005
+  !doc nz 0
+the same name = 0 57005
+  !doc nz 183
+offset not a multiple of 64K = 0 57005
+  !doc 0 1132
+view past the end = 0 57005
+  !doc 0 5
+win32: stub KERNEL32.dll!UnmapViewOfFile (12340000, 13FFE480, C, 13FFE464) from 404BEC
+UnmapViewOfFile bad address = 0 57005
+  !doc 0 487
+win32: stub KERNEL32.dll!OpenFileMappingA (4, 0, 4076A6, 13FFE464) from 404C4D
+OpenFileMapping missing = 0 57005
+  !doc 0 2
+OpenFileMapping = 0
+  !doc nz
+CreateFileMapping size 0 in memory = 0 57005
+  !doc 0 87
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 8506, stub calls 17, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## environment
+GetEnvironmentVariable missing = 0 203
+SetEnvironmentVariable = 1
+GetEnvironmentVariable = 5 hello
+too small: needs = 6
+other case = 5
+GetEnvironmentVariableW = 5 L"hello"
+an empty variable = 0 0
+win32: stub KERNEL32.dll!ExpandEnvironmentStringsA (4084A3, 13FFFC70, 12C, 13FFE2D4) from 404F29
+ExpandEnvironmentStrings = hello 0
+  !doc [hello] %K_NONE% x 19
+SetEnvironmentVariable NULL removes = 1
+it is gone = 0 203
+name with = = 1 57005
+  !doc 0 87
+GetEnvironmentStrings = 1 0
+FreeEnvironmentStrings = 1
+a value of 30000 = 1
+its size = 8000
+  !doc 30001
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 128628, stub calls 2, unknown calls 0, exit 0, real 2 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## modules
+pe: module 1 kernel32.dll at 00430000-00450000 entry 00000000 own base 430000
+win32: kernel32.dll is the virtual DLL's image (1361 functions)
+GetModuleHandle kernel32.dll = nz
+no extension, other case = 1 1
+GetModuleHandle missing = 0 126
+GetModuleHandle NULL has MZ = 1
+GetProcAddress = 1
+GetProcAddress missing = 0 127
+GetProcAddress, other case = 0 127
+a call through it = 1
+LoadLibrary missing = 0 126
+pe: module 2 version.dll at 00450000-00460000 entry 00000000 own base 450000
+win32: version.dll is the virtual DLL's image (16 functions)
+LoadLibrary version = nz
+its GetFileVersionInfoSizeA = nz
+FreeLibrary = 1
+pe: module 3 shlwapi.dll at 00460000-00470000 entry 00000000 own base 460000
+win32: shlwapi.dll is the virtual DLL's image (851 functions)
+LoadLibraryEx by its full path = nz
+PathFileExistsA = nz
+GetModuleHandleEx FROM_ADDRESS = 1 1
+FreeLibrary(NULL) = 1 57005
+  !doc 0 6
+win32: stub KERNEL32.dll!FindResourceA (0, 4076A6, A, 13FFE484) from 4054CF
+FindResource none = 0
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 7052, stub calls 1, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+run: machine win32, mode hle; cpu interpreted (no recompiler for this machine on x86); time paced; guest threads on the deterministic scheduler
+run: network loop, the console's loopback alone (--net: loop, off, lan, host)
+pe: module 0 kfile.exe at 00400000-00430000 entry 00401000 own base 140000000
+win32: 1 modules; imports: 0 from modules, 81 virtual, 0 unknown (0 functions)
+win32: entry 00401000 of 1 modules; imports: 0 from modules, 81 virtual, 0 unknown
+win32: entry 00401000
+## console and pipes
+GetFileType stdout = 2
+GetStdHandle bad = -1
+GetStdHandle in = nz
+GetStdHandle err = nz
+GetConsoleMode = 1
+win32: stub KERNEL32.dll!GetConsoleCP (8, 13FFE440, 14, 13FFE424) from 4055F6
+win32: stub KERNEL32.dll!GetConsoleOutputCP (8, 13FFE440, 14, 13FFE424) from 4055FE
+GetConsoleCP GetConsoleOutputCP = 0 0
+win32: stub KERNEL32.dll!SetConsoleTitleA (408806, 13FFE440, 27, 13FFE424) from 405627
+SetConsoleTitle = 0
+win32: stub KERNEL32.dll!GetConsoleScreenBufferInfo (8, 13FFFE12, 15, 13FFE424) from 40564C
+GetConsoleScreenBufferInfo = 0
+GetConsoleMode bad handle = 0 6
+CreatePipe = 1
+PeekNamedPipe = 1 2 4 "ab"
+ReadFile on a pipe = 3 "abc"
+GetFileType pipe = 3
+what was left = 1 "d"
+ReadFile, other end closed = 0 109
+## end
+win32: the program exited (0)
+run: the program ended
+run: instructions 5866, stub calls 4, unknown calls 0, exit 0, real 0 ms
+run: paced, fell behind real time: virtual 0.00 s in real 0.00 s, 0.00 of real speed
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
